@@ -8,19 +8,23 @@ import { marinaLamps, surveyedMarinaBlock } from './marina-landmarks/residential
 import { meshGroundHeight, circleBlockedBand } from '../src/sim/world.ts';
 import { createBreakableProps } from './breakable-props.mjs';
 import { propsNear, PROP_SPECS } from '../src/sim/props.ts';
-import { bodyAfter } from '../src/sim/car.ts';
+import { knockedMatrix } from './knockables/pose.js';
+import { tiltOf } from './knockables/body.mjs';
+import { weightOf } from './knockables/weights.mjs';
 import { createConcreteMaterial } from './harbor-grade/concrete.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { MARINA_WALK_WIDTH, curbGeometry, withEndRamps } from './curbs.mjs';
-import { finishFerryCurb } from './street-fixes/forecourt.mjs';
+import { bankCurb, finishFerryCurb, footCurb } from './street-fixes/forecourt.mjs';
 import { createNeighborhoodCurbs } from './neighborhood-curbs.mjs';
 
 import { sidewalkFinish } from './city-surfaces/neighborhoods.mjs';
 import { isHowardMedianPaving } from './embarcadero/median-paving.mjs';
 import { createLampModels } from './street-lamp-models.js';
+import { installSidewalkAge } from './city/street-age.mjs';
+import { createCurbPaint } from './curb-paint.mjs';
 import { dressParkWalks } from './ggp-ground/kerbs.js';
 
-export function createCurbView(scene, route, routeCurbs, world, roads, markings, forecourtStrips = []) {
+export function createCurbView(scene, route, routeCurbs, world, roads, markings, forecourtStrips = [], { aged = false } = {}) {
   const ferry = new Set(forecourtStrips);
   const names=new Map(roads.edges.filter(e=>e.name==='Market St'||e.name==='Van Ness Ave').map(e=>[e.id,e.name]));
   const brick=new T.TextureLoader().load(new URL('./pier39/plaza-pavers.webp',import.meta.url).href);
@@ -31,26 +35,33 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
   concrete.anisotropy=8;
   const stone = createConcreteMaterial({ name:'street-sidewalk-finishes',brick,concrete });
   stone.side = T.DoubleSide;
+  const curbZone = aged ? createCurbPaint(roads, markings) : null;
+  if (aged) installSidewalkAge(stone);
   function add(geometry, segments) {
     const { positions, indices } = geometry;
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.BufferAttribute(positions, 3));
     // Each sidewalk has its own along-street and across-street metre axes.
     const slab = new Float32Array(segments.length * 24), part = new Float32Array(segments.length * 12);
+    const zones = curbZone && new Float32Array(segments.length * 24);
     let vertex = 0;
     for (const segment of segments) {
       const finish=isHowardMedianPaving(segment) ? -4 :
         segment.width===MARINA_WALK_WIDTH ? -3 : sidewalkFinish(names.get(segment.edge),segment.a.x,segment.a.z);
       for (const point of [segment.a, segment.b]) {
+        const zone = zones && curbZone(segment.edge, point.x, point.z, segment.side);
         for (let face = 0; face < 6; face++, vertex++) {
           slab[vertex*2] = point.s ?? point.x*segment.dx/segment.len + point.z*segment.dz/segment.len;
           slab[vertex*2+1] = face >= 3 ? segment.width : 0;
+          if (zones) zones.set(zone, vertex*2);
           part[vertex] = face === 2 || face === 3 ? finish : 3;
         }
         if (ferry.has(segment)) finishFerryCurb(positions, slab, part, vertex - 6);
+        else { footCurb(positions, slab, vertex - 6); bankCurb(positions, slab, part, vertex - 6); }
       }
     }
     g.setAttribute('slab', new T.BufferAttribute(slab, 2));
+    if (zones) g.setAttribute('curbZone', new T.BufferAttribute(zones, 2));
     g.setAttribute('part', new T.BufferAttribute(part, 1));
     g.setIndex(new T.BufferAttribute(indices, 1));
     g.computeVertexNormals();
@@ -109,7 +120,7 @@ function fixtureEmission(style) {
     polygonOffset:true,polygonOffsetFactor:-1,opacity:0});
 }
 
-export function createRoadside(scene, route, world, curbs, roads) {
+export function createRoadside(scene, route, world, curbs, roads, knocks = null) {
   const fixtures = [], lamps = { mast: [], lantern: [], ferry: [] };
   const bySegment = new Map();
   const obstruction = (x, z, r) => {
@@ -199,7 +210,7 @@ export function createRoadside(scene, route, world, curbs, roads) {
     if (!bySegment.has(key)) bySegment.set(key, []);
     bySegment.get(key).push(item);
   }
-  // A small curbside work zone gives the driver loose objects with actual mass.
+  // A small curbside work zone: three loose cones, knockables like the rest (knockables/knocks.mjs).
   const cones = [61, 65, 69].map((s, i) => {
     const p = route.at(s, route.street(s).width / 2 - 0.65),
       root = new T.Group();
@@ -212,17 +223,16 @@ export function createRoadside(scene, route, world, curbs, roads) {
     const band = new T.Mesh(new T.CylinderGeometry(0.08, 0.11, 0.09, 14), mat('#e1dfd2'));
     band.position.y = 0.32;
     root.add(band);
+    root.matrixAutoUpdate = false;
     scene.add(root);
     return {
+      key: 'cone-' + i,
+      kind: 'cone',
       x: p.x,
+      y: 0,
       z: p.z,
-      r: 0.2,
-      person: false,
-      body: { key: 'cone-' + i, x: p.x, z: p.z, vx: 0, vz: 0, mass: 3.6 },
+      yaw: 0,
       root,
-      tilt: 0,
-      spin: 0,
-      home: p,
     };
   });
   // Asset pass: the textured cone model replaces the three primitive cones once it has loaded.
@@ -338,61 +348,44 @@ export function createRoadside(scene, route, world, curbs, roads) {
       const obstacle = breakables.obstacle(prop, car);
       if (obstacle) out.push(obstacle);
     }
-    for (const c of cones) if (Math.hypot(car.x - c.x, car.z - c.z) < 12) out.push(c);
+    for (const c of cones) if (!knocks?.knocked(c.key) && Math.hypot(car.x - c.x, car.z - c.z) < 12) out.push({ x: c.x, z: c.z, r: 0.2, person: false, knock: c.key });
     return out;
   }
   function update(dt, contacts) {
     breakables.update(contacts);
     lampFalls.update(dt);
     for (const c of cones) {
-      const hit = contacts.find((h) => h.key === c.body.key);
-      if (hit) {
-        Object.assign(c.body, bodyAfter(c.body, hit));
-        c.spin = Math.min(9, Math.hypot(c.body.vx, c.body.vz) * 1.1);
-      }
-      const speed = Math.hypot(c.body.vx, c.body.vz),
-        drag = speed > 0 ? Math.max(0, 1 - (3.6 * dt) / speed) : 0;
-      if (speed > 0.01) {
-        c.x += c.body.vx * dt;
-        c.z += c.body.vz * dt;
-        c.body.x = c.x;
-        c.body.z = c.z;
-        c.body.vx *= drag;
-        c.body.vz *= drag;
-      }
-      c.tilt = Math.min(1.24, c.tilt + c.spin * dt);
-      c.spin *= Math.exp(-dt * 3);
-      c.root.position.set(c.x, meshGroundHeight(world, c.x, c.z) + 0.22 + curbs.contact(c.x, c.z), c.z);
-      if (speed > 0.5) c.root.rotation.y = Math.atan2(c.body.vx, c.body.vz);
-      c.root.rotation.x = c.tilt;
+      const pose = knocks?.pose(c.key) ?? null;
+      if (pose === c.drawn && (!pose || c.settled)) continue;
+      drawCone(c, pose);
     }
+  }
+  function drawCone(c, pose) {
+    c.drawn = pose; c.settled = !pose || pose.rest;
+    if (pose) knockedMatrix(pose, c.root.matrix);
+    else c.root.matrix.makeTranslation(c.x, c.y, c.z);
+    c.root.matrixWorldNeedsUpdate = true;
   }
   function reset() {
     breakables.reset();
     for (const c of cones) {
-      c.body.x = c.x = c.home.x;
-      c.body.z = c.z = c.home.z;
-      c.body.vx = c.body.vz = c.tilt = c.spin = 0;
+      c.y = meshGroundHeight(world, c.x, c.z) + 0.22 + curbs.contact(c.x, c.z);
+      drawCone(c, null);
     }
     update(0, []);
   }
   reset();
+  knocks?.add({ near: (point, reach) => cones.filter((c) => Math.abs(c.x - point.x) < reach + 1 && Math.abs(c.z - point.z) < reach + 1) });
   return {
     nearby,
     breakables,
     update,
     reset,
     hydrants: hydrantLayer,
-    cones: () =>
-      cones.map((c) => ({
-        id: c.body.key,
-        x: c.x,
-        z: c.z,
-        vx: c.body.vx,
-        vz: c.body.vz,
-        tilt: c.tilt,
-        mass: c.body.mass,
-      })),
+    cones: () => cones.map((c) => {
+      const pose = knocks?.pose(c.key);
+      return { id: c.key, x: pose?.x ?? c.x, z: pose?.z ?? c.z, vx: pose?.vx ?? 0, vz: pose?.vz ?? 0, tilt: pose ? tiltOf(pose) : 0, mass: weightOf('cone').kg };
+    }),
     setWeather(id) {
       lightWash.opacity = id === 'clear' ? 0 : id === 'fog' ? .23 : .4;
       emitters.mast.opacity = id === 'clear' ? 0 : id==='fog' ? .55 : .94;

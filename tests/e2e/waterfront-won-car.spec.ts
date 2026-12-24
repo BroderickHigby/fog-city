@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// A car won from a rival, parked from the garage ("Park it by your taxi"), stands in the street by
+// A car won from a rival, parked from the garage ("Park it by your car"), stands in the street by
 // the taxi: the game has a record of it that is not taken, so it is drawn, solid and has a door.
 // Before, the record was the one of a car the player starts in (taken): the garage said "Parked
 // behind your taxi" and nothing was in the street (playthrough progress-rematch-wes, 2026-12-14).
@@ -16,7 +16,7 @@ type Game = { __waterfront: Hooks; fogCityProgress: Progress };
 const WON = "parked:won:wes-pickup";
 const WON_SPORTS = "parked:won:dax-spider";
 
-/** The garage: the car's tile, then "Park it by your taxi". Then the car is in the street (its model loads in real time) and the garage has closed. */
+/** The garage: the car's tile, then "Park it by your car". Then the car is in the street (its model loads in real time) and the garage has closed. */
 async function parkFromGarage(page: Page, car: string, id: string) {
   await page.evaluate(async () => { await (window as unknown as Game).fogCityProgress.open("paint"); });
   await page.waitForFunction((c) => Boolean(document.querySelector(`#pg-garage:not([hidden]) .pg-cars [data-car="${c}"]`)), car, { timeout: 300_000 });
@@ -60,7 +60,7 @@ test("a won car parked from the garage stands in the street by the taxi", async 
   });
   expect(before, "no won car is in the street yet").toBe(0);
 
-  // ---- The garage: the car's tile, then "Park it by your taxi".
+  // ---- The garage: the car's tile, then "Park it by your car".
   await parkFromGarage(page, "wes-pickup", WON);
   const after = await wonCars(page);
   expect(after.strays, "one won car, set down by the taxi").toHaveLength(1);
@@ -70,7 +70,7 @@ test("a won car parked from the garage stands in the street by the taxi", async 
   expect(after.strays[0]!.d).toBeLessThan(14.5);
   // (it is not a car of the parked fleet: the parked view draws the cars of the start only)
   expect(after.parked).toHaveLength(0);
-  expect(after.vehicle, "the player still drives the taxi").toBe("taxi");
+  expect(after.vehicle, "the player still drives their own car").toBe("foschia-spider");
 
   // ---- A sports car the same way (Dax's spider): its view is a sports view, with springs and a driver's seat.
   // One won car is out at a time: the spider takes the pickup's place.
@@ -82,5 +82,5 @@ test("a won car parked from the garage stands in the street by the taxi", async 
   expect(sports.strays[0]!.d).toBeGreaterThan(7.5);
   expect(sports.strays[0]!.d).toBeLessThan(14.5);
   expect(sports.parked).toHaveLength(0);
-  expect(sports.vehicle).toBe("taxi");
+  expect(sports.vehicle).toBe("foschia-spider");
 });

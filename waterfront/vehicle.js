@@ -14,6 +14,7 @@ import { finishGlass } from './cab-glass.js';
 import { SCUFFS, scuffUniforms, streetShine } from './car-finish/street-shine.js';
 import { createScuffs } from './car-finish/scuffs.mjs';
 import { fitHeadlight } from './taxi-lighting/lens.js';
+import { headPools, setOwnPool, setPoolWeather } from './night-lights/head-pools.mjs';
 import { registerSpot } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { loadCabModel, upgradeCabMaps } from './load-time/cab-detail.js';
 import openCabUrl from './assets/cab/cab-cross-open-web.glb?url';
@@ -62,6 +63,13 @@ function taxiSign() {
 // carries extras.drive; these are the numbers vehicle.js otherwise holds for the taxi:
 // head lamp bulb centres and beam per side, chase-camera rig and bonnet-camera eye height.
 export const SPORTS_RIDES = {
+  // The player's own two-seater (player-car.mjs; built by assets/cab/foschia/).
+  'foschia-spider': {
+    name: 'Foschia Spider',
+    url: new URL('./assets/cab/foschia-spider.glb', import.meta.url).href,
+    bulbs: [[0.48, 0.55, -2.14], [0.63, 0.575, -2.00]], beam: [0.56, 0.56, -2.08],
+    chase: { boom: 0.9, rise: 0.7, aim: 1.0 }, eye: 1.08,
+  },
   'riptide-spider': {
     name: 'Riptide Spider',
     url: new URL('./assets/cab/riptide-spider.glb', import.meta.url).href,
@@ -192,6 +200,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     body.add(beam, beam.target);
     return registerSpot(beam);
   });
+  const lampAt = new T.Vector3(), lampWay = new T.Vector3();
   // A sports car's dark lamps (beams, rear spill) are not among the scene's lights: showing the
   // car by day then changes no light count, so no material in the scene needs a new program.
   const rideLights = [];
@@ -258,7 +267,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     setVisible(visible) { chassis.visible=visible; if(!visible)shadow.visible=false; },
     lighting,
     setWeather(id, weather = id, { instant = false } = {}) {
-      lighting.setWeather(id);
+      lighting.setWeather(weather === 'night' ? 'night' : id);
+      setPoolWeather(weather);
       targetReflectionStrength = weather === 'night' ? .16 : 1;
       if (instant) setReflectionStrength(targetReflectionStrength);
       const beamIntensity = weather === 'night' ? 44 : id === 'clear' ? 0 : id === 'fog' ? 18 : 24;
@@ -302,6 +312,10 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       if (steeringWheel) steeringWheel.rotation.z = steeringWheel.userData.radPerSteer * c.steer;
       lighting.update(c, brake, dt);
       dimLights();
+      if (headPools.level && chassis.visible) {
+        body.updateWorldMatrix(true, false);
+        setOwnPool(lampAt.set(0, beams[0].position.y, beams[0].position.z).applyMatrix4(body.matrixWorld), lampWay.set(0, 0, -1).transformDirection(body.matrixWorld));
+      }
       if (scuffs.list.length) {
         body.updateWorldMatrix(true, false);
         scuffed.fcToCar.value.copy(body.matrixWorld).invert();

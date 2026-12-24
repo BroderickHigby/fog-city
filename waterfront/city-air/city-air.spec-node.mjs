@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { buildRoofs, buildRoofsSteps, roofPlan, cleanRing, inside } from './roof-detail.mjs';
+import { EAVE_M, FASCIA_M, PITCH } from './hip-roof.mjs';
 import { patchBuildingAir, patchRoadAir, patchFarAir, installCityAir } from './shaders.js';
 import { washingtonSquareTrees, northBeachStreetTrees, WASHINGTON_SQUARE } from './trees.mjs';
 import { createSharedMaterials } from '../../src/render/materials.ts';
@@ -50,6 +51,25 @@ test('triangles face outward (winding matches the normals)', () => {
     const n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
     const i = B.idx[t] * 3;
     assert.ok(n[0] * B.nrm[i] + n[1] * B.nrm[i + 1] + n[2] * B.nrm[i + 2] >= -1e-9);
+  }
+});
+
+test('a Presidio barracks gets a hipped tile roof with eaves, the same house in the city does not', () => {
+  const here = flat('fed-1', 40, 14, 9, -6800, -1000), town = flat('fed-1', 40, 14, 9, -3000, -1000);
+  assert.ok(roofPlan(here).hip && !roofPlan(town).hip);
+  assert.equal(roofPlan({ ...here, meta: { use: 'office' } }).hip, null, 'an assessed building keeps its own roof');
+  assert.equal(roofPlan(flat('fed-2', 60, 45, 9, -6800, -1000)).hip, null, 'nor a hall');
+  const { base, near } = buildRoofs([here]);
+  assert.equal(near.idx.length, 0);
+  assert.ok(base.idx.length / 3 < 20);
+  const box = (k) => { const v = base.pos.filter((_, i) => i % 3 === k); return [Math.min(...v), Math.max(...v)]; };
+  const close = (a, b) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-6, `${a} is not ${b}`));
+  close(box(0), [-6800 - EAVE_M, -6760 + EAVE_M]);
+  close(box(2), [-1000 - EAVE_M, -986 + EAVE_M]);
+  close(box(1), [19, 19 + FASCIA_M + (7 + EAVE_M) * PITCH]);
+  for (let t = 0; t < base.idx.length; t += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => new THREE.Vector3().fromArray(base.pos, base.idx[t + k] * 3));
+    assert.ok(b.sub(a).cross(c.sub(a)).normalize().dot(new THREE.Vector3().fromArray(base.nrm, base.idx[t] * 3)) > 0.99);
   }
 });
 

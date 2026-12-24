@@ -12,7 +12,8 @@ function write(storage, value) {
 
 export function createIdentity({ base, storage = null, fetch = globalThis.fetch, timeoutMs = 20_000 }) {
   let kept = read(storage); // { token, guest: { id, secret }, account }
-  let pending = null, config = null;
+  // (live: the server has answered for this session since the page opened, so it is not asked again for each room)
+  let pending = null, config = null, live = false;
 
   async function call(method, path, body, token = null) {
     const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -26,6 +27,7 @@ export function createIdentity({ base, storage = null, fetch = globalThis.fetch,
   function keep(data) {
     kept = { token: data.token, guest: data.guest ?? (data.account.signedIn ? undefined : kept.guest), account: data.account };
     write(storage, kept);
+    live = true;
     return kept.account;
   }
 
@@ -35,8 +37,9 @@ export function createIdentity({ base, storage = null, fetch = globalThis.fetch,
     get token() { return kept.token ?? null; },
     /** { googleClientId } from the server (null when Google sign-in is off), asked once. */
     async config() { config ??= (await call('GET', '/mp/config')).data ?? null; return config; },
-    /** The session for this device: continues the one kept, or makes a guest. { ok, account } | { offline } | { ok: false, message }. */
+    /** The session for this device: continues the one kept, or makes a guest; asked once a page. { ok, account } | { offline } | { ok: false, message }. */
     start() {
+      if (live && !pending) return Promise.resolve({ ok: true, account: kept.account });
       pending ??= call('POST', '/mp/session', { token: kept.token, guest: kept.guest }).then((r) => (r.ok ? { ok: true, account: keep(r.data) } : r)).finally(() => { pending = null; });
       return pending;
     },
@@ -56,11 +59,11 @@ export function createIdentity({ base, storage = null, fetch = globalThis.fetch,
       return kept.account ?? null;
     },
     /** Back to a guest on this device: the Google account stays on the server, this device forgets it. */
-    signOut() { kept = {}; write(storage, kept); },
+    signOut() { kept = {}; live = false; write(storage, kept); },
     /** "Delete my data": the account on the server, and everything kept here. */
     async remove() {
       const r = await call('DELETE', '/mp/me', null, kept.token);
-      if (r.ok || r.status === 401) { kept = {}; write(storage, kept); return { ok: true }; }
+      if (r.ok || r.status === 401) { kept = {}; live = false; write(storage, kept); return { ok: true }; }
       return r;
     },
     async quick(not = []) { return call('GET', '/mp/quick' + (not.length ? '?not=' + not.join(',') : '')); },

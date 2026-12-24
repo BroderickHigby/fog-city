@@ -77,6 +77,12 @@ export function tickShift(shift, dt, { tour = false } = {}) {
  */
 export const shiftOver = (s) => s.fares.length >= SHIFT.fares || (s.t >= SHIFT.seconds && !s.current && !s.booked);
 
+/** The shift's card asks for a choice in the middle of the screen: only for a player at the wheel of a standing
+ * cab. In Ride along, or on the move, the total is a short note at the top and the drive goes on. */
+export const shiftCardFits = (g) => g.mode === 'driver' && Math.abs(g.car?.speed ?? 0) < 3 && !g.target;
+/** An open shift card makes way for the drive: a fare is booked, Ride along took over, or the player drives off. */
+export const shiftCardLeaves = (g) => g.mode === 'tour' || Boolean(g.target) || Math.abs(g.car?.speed ?? 0) > 6;
+
 /** A passenger is booked and waits at the curb: the shift does not end before this fare does. */
 /**
  * Whether the shift may ask dispatch for its next rider now (index.js askRider): from the driver's seat, with

@@ -9,6 +9,8 @@
 // three-storey and taller flats, scattered skylights, and pale cap-sheet or dark torch-down
 // roofs. Visual only: colliders and the shipped tile meshes do not change.
 
+import { addHipRoof, hipRoof } from './hip-roof.mjs';
+
 /** FNV-1a, so the same parcel id always gets the same roof (streaming, reloads). */
 export function hashId(s) {
   let h = 0x811c9dc5;
@@ -161,7 +163,7 @@ export function roofPlan(b) {
   const tower = H >= 30;
   const commercial = tower || use.includes('office') || use.includes('retail') || use.includes('commercial') || area > 900;
   const year = Number.isFinite(meta.year) ? meta.year : null;
-  return { pts, H, area, shed, tower, commercial, residential: !commercial && !shed, year };
+  return { pts, H, area, shed, tower, commercial, residential: !commercial && !shed, year, hip: hipRoof(b, pts, H, area) };
 }
 
 /**
@@ -174,6 +176,12 @@ export function addRoof(base, near, b, plan = roofPlan(b), neighbourTop = null) 
   const id = String(b.id), y = b.topY;
   const r = (n) => rand(id, n);
   const b0 = base.idx.length, n0 = near.idx.length;
+  // A hipped tile roof in the Presidio: nothing else stands on it.
+  if (plan.hip) {
+    addHipRoof(base, plan.hip, y, r, area < 260);
+    fixWinding(base, b0);
+    return { base: base.idx.length - b0, near: 0 };
+  }
   const ccw = ringArea(pts) > 0;
   const trim = commercial ? CONCRETE[Math.floor(r(1) * CONCRETE.length)] : TRIM[Math.floor(r(1) * TRIM.length)];
   // Parapet: the outer face continues the wall, a pale cap, a darker inner face.

@@ -11,6 +11,7 @@
 // people step around its lamps and palms too; the world's street props are always avoided);
 // density (default 1); lively (default true: the fare's rider waves hard, runs, jumps in and hops out,
 // lively-fares/pace.mjs; false: the plain rider).
+// knocks (optional: knockables/knocks.mjs): with it the market stalls come apart when a car hits them.
 // update(): camera is optional (without it, the cab's heading stands in for the view).
 // The fare's passenger replaces the marker's capsule rider (createMarkers(scene,ground,!promenade)
 // hides it). Gate the pickup on them: updateFare(...,promenade.passenger()?.state==='boarded'), or
@@ -37,10 +38,10 @@ function roadsideCircles(route,roadside,areas){
   return out;
 }
 
-export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roadside=null,convertible=false,vaultExit=convertible,riderReady,density=1,low=false,traffic=[],curbTop,apronHeight,deckHeight,initialFocus,assets,areas=AREAS,lively=true}={}){
+export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roadside=null,convertible=false,vaultExit=convertible,riderReady,density=1,low=false,traffic=[],curbTop,apronHeight,deckHeight,initialFocus,assets,areas=AREAS,lively=true,knocks=null}={}){
   if(!scene||!route||!world||!curbs)throw TypeError('createPromenade needs scene, route, world and curbs');
   const state=createCrowd(route,world,curbs,{obstacles:roadsideCircles(route,roadside,areas),areas,convertible,vaultExit,riderReady,density,traffic,curbTop,apronHeight,deckHeight,lively});
-  const view=await createPromenadeView(scene,state,{assetRoot,low,initialFocus,assets});
+  const view=await createPromenadeView(scene,state,{assetRoot,low,initialFocus,assets,knocks});
   let carry=0,disposed=false,walker=null;
   return {
     group:view.group, openingPeople:view.openingPeople,

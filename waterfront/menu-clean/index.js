@@ -153,7 +153,7 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
       primaryBox.replaceChildren(p);
       // (a touch screen has no E key: its "Find a fare" button, main.js, finds the fare)
       const touchHint = globalThis.matchMedia?.('(pointer: coarse)').matches;
-      hint.textContent = plan.primary === 'sticky-intro-race' ? '4.8 km · 8 cars · Earn $1,000'
+      hint.textContent = plan.primary === 'sticky-intro-race' ? 'Earn $1,000'
         : touchHint ? 'Drive anywhere. Tap Find a fare to pick up riders.' : 'Drive anywhere. Pick up fares with E.';
       primaryBox.append(hint);
       if (plan.alt) { const a = items.get(plan.alt); a.classList.add('mc-alt'); a.classList.remove('quiet'); primaryBox.append(a); }
@@ -224,6 +224,18 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     if (card && card.querySelector('.mc-name')) {
       if (e.up || e.down || e.left || e.right) step(e.down || e.right ? 1 : -1, card);
       if (e.a && !(active instanceof HTMLInputElement)) active.click();
+      return;
+    }
+    // (the Presidio run's results card, sticky/presidio-run.mjs: the d-pad moves, A chooses, B is "Keep driving".
+    // It holds the focus even when the player clicked the road, so a pad can always leave it)
+    const runCard = document.querySelector('.sticky-card[data-kind="sticky-run-card"]');
+    if (runCard) {
+      const buttons = [...runCard.querySelectorAll('button')];
+      if (!runCard.contains(active)) buttons[0]?.focus({ preventScroll: true });
+      const at = Math.max(0, buttons.indexOf(document.activeElement));
+      if (e.up || e.down || e.left || e.right) buttons[(at + (e.down || e.right ? 1 : -1) + buttons.length) % buttons.length]?.focus({ preventScroll: true });
+      if (e.a) document.activeElement?.click();
+      else if (e.b) buttons.at(-1)?.click();
       return;
     }
     if (intro.hidden) return;

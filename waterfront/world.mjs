@@ -1,3 +1,4 @@
+import { correctRouteSignals } from './embarcadero/signal-arms.mjs';
 import { sutroExterior } from './sutro-baths/site.mjs';
 import { canneryWorld } from './embarcadero/cannery-north-site.mjs';
 import { jeffersonDisplayWorld } from './embarcadero/jefferson-display-site.mjs';
@@ -25,6 +26,7 @@ import { correctEmbarcaderoRoads } from './embarcadero/junctions.mjs';
 import { correctHillstoneKerb } from './street-fixes/hillstone-kerb.mjs';
 import { correctEmbarcaderoStreetDetail } from './embarcadero/street-detail.mjs';
 import { registerMissionPalms } from './embarcadero/mission-palms.mjs';
+import { registerMedianPalms } from './embarcadero/median-palms.mjs';
 import { registerHillstoneTrees } from './businesses/hillstone/trees.mjs';
 import { propsFromStreetDetail, propIndex } from '../src/sim/props.ts';
 import { replaceFortPointTiles } from './fort-point/index.mjs';
@@ -57,6 +59,7 @@ import {surveyPier41WaterTile} from './pier41/water.mjs';
 import {replacePier41BuildingTile} from './pier41/building-records.mjs';
 import { replaceFerryArchTile } from './fishermans-wharf/ferry-arch-site.mjs';
 import { replacePier39EntranceTile } from './pier39/entrance-colliders.mjs';
+import { removeTreeTowers } from './presidio/tree-towers.mjs';
 import { westBluffBoundary, replaceHutTile } from './marine-drive/west-bluff-site.mjs';
 import { beachBoundary } from './aquatic-park/beach-access.mjs';
 import { dryWharfDecks } from './fishermans-wharf/sites.mjs';
@@ -102,11 +105,11 @@ export function prepareStreetDetail(source) {
   // bracket its position; the near-side signal retains the surveyed stop line.
   const drumm = detail.furniture?.signals?.find(s => s.id === 'sig:n24574000:c4970000');
   const farId = 'sig:n24574000:c4970000:far';
-  const furniture = drumm && !detail.furniture.signals.some(s => s.id === farId)
+  const furniture = correctRouteSignals(drumm && !detail.furniture.signals.some(s => s.id === farId)
     ? {...detail.furniture, signals:[...detail.furniture.signals, {
         ...drumm, id:farId, approach:'c4970000', x:-248.65, z:94.73, arm:5.8, armLabel:'Sacramento',
       }]}
-    : detail.furniture;
+    : detail.furniture);
   if (!detail.signs?.corners) return {...detail,furniture};
   // Clay at Grant and Grant at Washington. Only style the photographed streets here.
   const corners = detail.signs.corners.map(corner => {
@@ -163,7 +166,7 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
   }
   const gradedTiles = gradeNorthWaterfrontTiles(restoreMarinaHouseTiles(neighborhoodTiles.map(addFieldBuilding).map(smoothStreetTile).map(gradeTelegraphTile).map(gradePotreroTile).map(gradeLincolnTile)));
   yield;
-  const streetTiles = dryWharfDecks(correctStreetTiles(gradedTiles.map(tile=>splitPowerhouse(tile)).map(replaceMiraSite).map(correctBryantCollider).map(correctSomaCollider), replacedPortBuildings)).map(replacePier39EntranceTile).map(replaceFerryArchTile).map(replacePier41BuildingTile).map(surveyPier41WaterTile).map(replaceFranciscanTile).map(replacePier45ShedsTile).map(replaceHydePierTile).map(replaceHydeClubsTile).map(replaceHaslettTile).map(replaceTurnaroundTile).map(addMunicipalGate).map(tile=>replaceHutTile(tile,replacedPortBuildings));
+  const streetTiles = dryWharfDecks(correctStreetTiles(gradedTiles.map(tile=>splitPowerhouse(tile)).map(replaceMiraSite).map(correctBryantCollider).map(correctSomaCollider), replacedPortBuildings)).map(replacePier39EntranceTile).map(replaceFerryArchTile).map(replacePier41BuildingTile).map(surveyPier41WaterTile).map(replaceFranciscanTile).map(replacePier45ShedsTile).map(replaceHydePierTile).map(replaceHydeClubsTile).map(replaceHaslettTile).map(replaceTurnaroundTile).map(addMunicipalGate).map(tile=>replaceHutTile(tile,replacedPortBuildings)).map(tile=>removeTreeTowers(tile,replacedPortBuildings));
   yield;
   const fields = new Map(streetTiles.map(tile=>[tile.tileId,tile.ground]));
   const gates = bridgeGates(roads,(x,z)=>{
@@ -387,7 +390,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
 function prepareTables({ streetTrees, rawMarkings, rawFurniture, rawSigns, rawLawns, signals }, roads, world) {
   const lawns = addPlazaLawns(rawLawns);
   // The ballpark plazas use tall fan palms. Keep their surveyed location and the same tree IDs for collisions.
-  const wharfTrees = registerSkyStarTrees(registerHillstoneTrees(registerMissionPalms(streetTrees)));
+  const wharfTrees = registerSkyStarTrees(registerHillstoneTrees(registerMedianPalms(registerMissionPalms(streetTrees))));
   const fanClass = wharfTrees.classes.length;
   const ballparkPalms = BALLPARK_TREES.map(([id, x, z, , height]) => [id, x, z, fanClass, height]);
   // Rincon Park by Harrison: crown widths from SF's 2025 8 cm orthophoto.

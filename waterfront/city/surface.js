@@ -15,6 +15,7 @@ import { installRinconPaving } from './rincon-paving.js';
 import { installPlazaPaving } from '../embarcadero/plaza-paving.js';
 import { installPierHalfPaving } from './pier-half-paving.js';
 import { installAsphaltWear } from './asphalt-wear.mjs';
+import { installLotAge, installWallAge } from './street-age.mjs';
 import { createRoadLight } from '../night-lights/road-light.js';
 import { installWallLight } from './wall-light.mjs';
 
@@ -49,7 +50,7 @@ export function withoutRoadPaint(material) {
 }
 
 /** The shared tile materials, road paint removed, scene fog left as the atmosphere owner set it. */
-export function createCityMaterials({ heightFog = false, streetWear = true, wallLight = false } = {}) {
+export function createCityMaterials({ heightFog = false, streetWear = true, agedRoads = true, wallLight = false } = {}) {
   const before = FOG_CHUNKS.map((k) => THREE.ShaderChunk[k]);
   const proto = THREE.Material.prototype.onBeforeCompile;
   const shared = createSharedMaterials();
@@ -68,8 +69,12 @@ export function createCityMaterials({ heightFog = false, streetWear = true, wall
   const probes = [withoutRoadPaint(shared.roadUv), withoutRoadPaint(shared.freewayUv)];
   const roadLight = createRoadLight();
   for (const road of [shared.road, shared.roadUv, shared.freewayUv]) {
-    installAsphaltWear(road, { streets: streetWear });
+    installAsphaltWear(road, { streets: streetWear, aged: agedRoads });
     roadLight.bind(road, { elevated: road === shared.freewayUv });
+  }
+  if (streetWear) {
+    for (const wall of [shared.building, shared.buildingFlat]) installWallAge(wall);
+    installLotAge(shared.ground);
   }
   return {
     roadLight,
