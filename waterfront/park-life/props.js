@@ -4,6 +4,7 @@
 // branded. Props are placed in a group's frame or attached to a person's hand or head.
 import * as T from 'three';
 import { BAND_HEIGHT, SHELL_EDGE } from './headphones.js';
+import { musicProps, MUSIC_TINTS } from '../street-music/props.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const col = (hex) => { const c = new T.Color(hex); return [c.r, c.g, c.b]; };
@@ -230,9 +231,10 @@ const SHAPES = {
   cone: () => merge([cyl(0.032, 0.004, 0.11, 0, -0.02, 0, 0xd6a058), cyl(0.034, 0.036, 0.03, 0, 0.05, 0, 0xfaf2dc), cyl(0.026, 0.006, 0.05, 0, 0.09, 0, 0xf7ecd8)]),
   laptop, basketball: basketballGeo, stroller,
   easel: () => easelFrame(),
+  ...musicProps({ merge, paint, box, cyl, col }), // (street-music/props.js)
   guitar, sax, 'mic-stand': micStand, 'drum-kit': drumKit, amp, bottle, sandwich, watermelon, bowl, camera, tripod, bike, cart, 'guitar-case': guitarCase, 'guide-flag': guideFlag,
 };
-const TINTED = { hoop: [0xff4f8b, 0x18d1b7, 0xf4c430, 0x7a5ea8], frisbee: [0xf4c430, 0xff4f8b, 0x3a7bff], ball: [0xe23b3b, 0x3a7bff, 0xf4c430], headphones: [0x39d0ff, 0xff3b7a, 0x6cff5a, 0xffb627], stroller: [0x3a6f9a, 0xc8352e, 0x4b5a3a], bike: [0x2f6fb3, 0xc8352e, 0x3f9b6b, 0xf4c430, 0xe8e4da, 0x1f2a38], cart: [0xe57aa1, 0x4aa3a0, 0xf0b23a, 0x5b86c4], blanket: [0xffffff, 0xc7dcff, 0xffe6a8, 0xcff0d0] };
+const TINTED = { ...MUSIC_TINTS, hoop: [0xff4f8b, 0x18d1b7, 0xf4c430, 0x7a5ea8], frisbee: [0xf4c430, 0xff4f8b, 0x3a7bff], ball: [0xe23b3b, 0x3a7bff, 0xf4c430], headphones: [0x39d0ff, 0xff3b7a, 0x6cff5a, 0xffb627], stroller: [0x3a6f9a, 0xc8352e, 0x4b5a3a], bike: [0x2f6fb3, 0xc8352e, 0x3f9b6b, 0xf4c430, 0xe8e4da, 0x1f2a38], cart: [0xe57aa1, 0x4aa3a0, 0xf0b23a, 0x5b86c4], blanket: [0xffffff, 0xc7dcff, 0xffe6a8, 0xcff0d0] };
 const GLOW = new Set(['headphones']);
 
 export class Props {

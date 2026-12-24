@@ -9,7 +9,7 @@ import { pathPoint } from '../../src/sim/roads.ts';
 import { roadHalfWidth } from '../../src/render/roads.ts';
 import { placeGroups } from '../park-life/places.mjs';
 import { castGroup, ACTIVITIES } from '../park-life/activities.mjs';
-import { STYLES, bandsOf, createLiveMix } from './bands.mjs';
+import { STYLES, bandsOf, createLiveMix, createStartle } from './bands.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url)), json = (f) => JSON.parse(read(f));
 const { route, roads } = prepareWorld(read('world.colliders.bin'), json('roads.json'), json('boundary.json'));
@@ -73,18 +73,18 @@ test('between two bands Bay FM has the air again: at least 35 % of the drive', (
 });
 
 test('a band answers the car: it loses its beat when the car comes at it, and plays on', () => {
-  const mix = createLiveMix(), b = { id: 'a', tune: 'brass', x: 0, z: 0 };
+  const mix = createLiveMix(), startle = createStartle(), b = { id: 'a', tune: 'brass', x: 0, z: 0 };
   let jolted = 0, on = null;
   for (let t = 0; t < 8; t += DT) {
-    const x = Math.max(3, 60 - 12 * t), r = mix.step({ x, z: 0, fx: -1, fz: 0, speed: x > 3 ? 12 : 0, bands: [b], dt: DT });
-    if (r.jolt) jolted++;
+    const x = Math.max(3, 60 - 12 * t), r = mix.step({ x, z: 0, fx: -1, fz: 0, bands: [b], dt: DT });
+    jolted += startle.step({ x, z: 0, fx: -1, fz: 0, speed: x > 3 ? 12 : 0 }, [b], DT).length;
     if (jolted && t > 6.5) on = r.voices[0].level;
   }
   assert.equal(jolted, 1);
   assert.ok(on > 0.8);
   // a car that passes on the road does not stop the music
-  const calm = createLiveMix();
-  for (let t = -4; t < 4; t += DT) assert.ok(!calm.step({ x: 14, z: -15 * t, fx: 0, fz: -1, speed: 15, bands: [b], dt: DT }).jolt);
+  const calm = createStartle();
+  for (let t = -4; t < 4; t += DT) assert.equal(calm.step({ x: 14, z: -15 * t, fx: 0, fz: -1, speed: 15 }, [b], DT).length, 0);
 });
 
 test('nothing stands on the road: every act keeps 0.4 m of sidewalk to every street', () => {
@@ -117,4 +117,25 @@ test('a band has the players its music needs, and they fit their place', () => {
     assert.ok(ms.length >= 8, activity);
     for (let t = 0; t < 50; t += 0.7) for (const m of spec.frame(g, t, ms).members) assert.ok(Math.hypot(m.x, m.z) < spec.radius + 0.6, `${activity} ${m.x} ${m.z}`);
   }
+});
+
+// The tests of the task board (FOG-49, 2026-12-24)
+test('Ferry Building to Fort Mason at 40 mph: something new to see or hear at least every 30 s', () => {
+  const v = 40 * 0.44704, seen = new Set(), news = [FROM], FORT_MASON = 4674;
+  for (let s = FROM; s < FORT_MASON; s += 1) { const p = pathPoint(route.path, s); for (const g of acts) if (!seen.has(g.id) && Math.hypot(g.x - p.x, g.z - p.z) < SEEN_M) { seen.add(g.id); news.push(s); } }
+  const gaps = [...news.slice(1), FORT_MASON].map((s, i) => (s - news[i]) / v);
+  assert.ok(Math.max(...gaps) <= 30, Math.max(...gaps).toFixed(1) + ' s');
+});
+
+test('a band is heard from 100 feet, louder as he comes near, from its own side; two sounds are never both at full level', () => {
+  const mix = createLiveMix(), hear = (z, side = 12) => { let r; for (let i = 0; i < 300; i++) r = mix.step({ x: 0, z, fx: 0, fz: -1, bands: [{ id: 'a', tune: 'jazz', x: side, z: 0 }], dt: DT }); return r; };
+  const far = hear(Math.sqrt(30.5 ** 2 - 144)), near = hear(0);
+  assert.ok(far.voices[0].level > 0.3 && near.voices[0].level > far.voices[0].level + 0.2);
+  assert.ok(far.radio < 0.6, 'the radio at 100 feet: ' + far.radio.toFixed(2));
+  assert.ok(near.voices[0].pan > 0.2 && hear(0, -12).voices[0].pan < -0.2);
+  const drive2 = createLiveMix();
+  drive(15, (t, s, p) => {
+    const { voices, radio } = drive2.step({ ...p, bands, dt: DT }), loud = [radio, ...voices.map((v) => v.level)].sort((a, b) => b - a);
+    assert.ok(loud[0] < 0.75 || (loud[1] ?? 0) < 0.75, `at ${s.toFixed(0)} m: ${loud.map((l) => l.toFixed(2))}`);
+  });
 });

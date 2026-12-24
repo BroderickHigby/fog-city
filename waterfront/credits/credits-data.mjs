@@ -7,6 +7,7 @@ export const OSM_NOTICE = '© OpenStreetMap contributors';
 export const OSM_COPYRIGHT_URL = 'https://www.openstreetmap.org/copyright';
 
 const CC_BY_4 = 'https://creativecommons.org/licenses/by/4.0/';
+const CC_BY_3 = 'https://creativecommons.org/licenses/by/3.0/';
 const CC_BY_2 = 'https://creativecommons.org/licenses/by/2.0/';
 const CC_BY_SA_4 = 'https://creativecommons.org/licenses/by-sa/4.0/';
 const CC_BY_SA_3 = 'https://creativecommons.org/licenses/by-sa/3.0/';
@@ -89,6 +90,7 @@ export const GAME_CREDITS = [
       { what: 'Crash sounds: a sheet-metal hit (cut and pitched)', who: 'dslrguide (Freesound)', licence: 'CC0 1.0', licenceUrl: CC0, url: 'https://freesound.org/people/dslrguide/sounds/321482/' },
       { what: 'Crash sounds: a plastic barrier struck by a car (cut)', who: 'Pól (Freesound)', licence: 'CC0 1.0', licenceUrl: CC0, url: 'https://freesound.org/people/P%C3%B3l/sounds/385940/' },
       { what: 'Crash sounds: glass breaking (cut)', who: 'Sanderboah (Freesound)', licence: 'CC0 1.0', licenceUrl: CC0, url: 'https://freesound.org/people/Sanderboah/sounds/806423/' },
+      { what: 'Street bands: single notes of the winds, strings and guitar (the tunes are our own)', who: 'tonejs-instruments (Nicholaus Brosowsky)', licence: 'CC BY 3.0', licenceUrl: CC_BY_3, url: 'https://github.com/nbrosowsky/tonejs-instruments' },
       { what: 'Underbody scrape, recorded inside a car (cut and looped)', who: 'mmmtoop (Freesound)', licence: 'CC0 1.0', licenceUrl: CC0, url: 'https://freesound.org/people/mmmtoop/sounds/674024/' },
     ],
     more: [{ label: 'Bay FM music: every track with its artist and licence', href: 'radio' }],

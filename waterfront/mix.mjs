@@ -16,6 +16,8 @@ export const ENGINE_LEVEL = 0.55;
 export const ENGINE_DUCKED = 0.6;
 /** How far a line from Dax or the street pushes the music back (Bay FM's own host has MUSIC_DUCKED). */
 export const LINE_DUCK = 0.34;
+/** The live music of the street acts (street-music/) at its closest: about as loud as Bay FM is alone (its share then: MIX.radioLeft in bands.mjs). */
+export const STREET_MUSIC_LEVEL = 1.15;
 
 /**
  * A limiter for the end of a chain: { input, output }. Web Audio's compressor adds a gain of its own

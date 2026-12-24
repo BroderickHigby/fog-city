@@ -44,7 +44,8 @@ export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roa
   const busy=!low&&!/[?&]busy=0/.test(globalThis.location?.search??'');
   // (people walk round the street acts of park-life, which a phone does not have)
   const acts=busy?streetActs.map(({x,z,radius})=>({x,z,r:radius*.92,kind:'act'})):[];
-  const state=createCrowd(route,world,curbs,{obstacles:[...roadsideCircles(route,roadside,areas),...acts],areas,doorMove,riderReady,density,traffic,standing,curbTop,apronHeight,deckHeight,lively,busy,tumble});
+  const stalls=busy?streetActs.filter(a=>a.activity==='market-stand'):[];
+  const state=createCrowd(route,world,curbs,{stalls,obstacles:[...roadsideCircles(route,roadside,areas),...acts],areas,doorMove,riderReady,density,traffic,standing,curbTop,apronHeight,deckHeight,lively,busy,tumble});
   const view=await createPromenadeView(scene,state,{assetRoot,low,initialFocus,assets,knocks});
   let carry=0,disposed=false,walker=null;
   return {

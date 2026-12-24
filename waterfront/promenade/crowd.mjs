@@ -152,6 +152,8 @@ export function createCrowd(route,world,curbs,options={}){
   const extra=options.obstacles??[];
   const areas=options.areas ?? AREAS;
   const {tracks,tents,pigeons}=buildTracks(route,world,curbs,extra,areas);
+  // More stalls of the farmers market, whose people the street acts bring (park-life 'market-stand'): last, so the others keep theirs.
+  for(const {x,z,heading} of options.stalls??[])tents.push({x,z,heading});
   const people=[],density=options.density??1;
   let id=0;
   const spawn=(track,props,s,u,dir)=>{const w=person(id++,track,s,u,dir,props);people.push(w);return w;};

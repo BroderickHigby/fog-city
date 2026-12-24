@@ -31,6 +31,7 @@ import { secondsToGreen, signalAspect } from '../src/sim/traffic-signals.ts';
 import radioCredits from './assets/radio/credits.html?url&no-inline';
 import {BAY_FM_HOSTS, savedBayFmHost} from './radio.js';
 import { createStreetAudio } from './street-audio.js';
+import { createStreetMusic } from './street-music/index.js';
 import { createNosSound } from './nos-sound.mjs';
 import { BUS_LEVEL } from './mix.mjs';
 import { ROOF_STEP_M, circleBlocked, circleBlockedBand, meshGroundHeight, surfaceHeight } from '../src/sim/world.ts';
@@ -943,7 +944,7 @@ async function start() {
   let cameraMode = 'chase',
     carSound,
     streetAudio,
-    nosSound, lineOnAir = false, lineEndedAt = -Infinity,
+    nosSound, streetMusic, lineOnAir = false, lineEndedAt = -Infinity,
     overheard,
     requestedVoices = false,
     cableAudio,
@@ -1705,6 +1706,7 @@ async function start() {
       streetAudio = createStreetAudio(audioContext, bus, () => !muted, voiceBudget);
       nosSound = createNosSound({ ctx: audioContext, bus, audible: () => !muted, onBang: (size) => radio.dip(.55 * size) });
       cableAudio = createCableAudio(audioContext, bus);
+      streetMusic = createStreetMusic({ ctx: audioContext, bus, giveWay: (share) => radio.giveWay(share) });
     } catch {
       /* Keyboard driving remains available on devices without a sound context. */
     }
@@ -2932,7 +2934,9 @@ async function start() {
     groundCover.update(sceneryViewer,camera.position.y);
     goldenGatePark.update(camera.position);
     presidioForest.update(camera.position);
-    parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, promenade, sidewalk });
+    const life = parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, promenade, sidewalk });
+    // (live music from the street acts as the player passes, and Bay FM steps back for it: street-music/)
+    streetMusic?.frame({ listener: streetViewer, mover: walking.player ? null : car, life, on: mode !== 'intro' && mode !== 'flight' && !racePaused, line: lineOnAir, dt });
     pier39.update(camera.position);
     pier39Garage(scene, camera.position);
     coitPlaza.update(camera.position);
@@ -3326,7 +3330,7 @@ async function start() {
         radio: radio?.status(),
         voice: voiceBudget?.info() ?? null,
         engineSound: carSound?.info() ?? null,
-        nosSound: nosSound?.info() ?? null,
+        nosSound: nosSound?.info() ?? null, streetMusic: streetMusic?.info() ?? null,
         speechSynthesisSpeaking: Boolean(globalThis.speechSynthesis?.speaking),
         harbor: harbor?.info() ?? null,
         harborReflection: sky.harborReflection?.info(),

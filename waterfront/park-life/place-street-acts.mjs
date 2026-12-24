@@ -18,7 +18,17 @@ const { world, route, roads } = prepareWorld(read('world.colliders.bin'), json('
 world.props = propsFromStreetDetail({ furniture: json('street-furniture.json'), trees: json('street-trees.json'), signs: json('street-signs.json') });
 /** Acts in the order they come along the drive, and how far apart (m along the route, about 8 s at 30 mph). */
 const ORDER = ['busker', 'tour-group', 'cart-line', 'street-dancers', 'steps-friends', 'busker-duo', 'cart-line', 'tour-group'];
-const EVERY = 105, FROM = 40, TO = 6980, MARKET = [100, 325];
+const EVERY = 105, FROM = 2350, TO = 6980, MARKET = [100, 325];
+/** The first minutes, Ferry Building to Pier 39: closer together, and every second act plays (never one tune twice in a row). */
+const FIRST = ['brass-band', 'tour-group', 'bucket-drummers', 'juggler', 'busker-duo', 'balloon-seller', 'steel-pan', 'steps-friends',
+  'street-dancers', 'cart-line', 'busker', 'balloon-seller', 'brass-band', 'juggler', 'fiddlers', 'tour-group', 'bucket-drummers', 'cart-line',
+  'busker-duo', 'steps-friends', 'steel-pan', 'balloon-seller', 'street-dancers', 'juggler', 'brass-band', 'cart-line'];
+const SMALL = ['steps-friends', 'balloon-seller', 'juggler', 'busker', 'tour-group'];
+const FIRST_EVERY = 84, FIRST_FROM = 40, FIRST_TO = 2300;
+/** More of the farmers market: stalls beside its two rows (route metres; the row's own distance from the curb), and its music. */
+const STALLS = [104.5, 111, 117.5, 303, 309.5, 316], STALL_U = 6.85, MARKET_ACTS = [['balloon-seller', 178], ['fiddlers', 246]];
+/** The first acts keep their numbers when more are added: this many stand before the rest of the drive in the file, the others at its end. */
+const FIRST_IN_FILE = 20;
 
 // The streetcar's rails (streetcar/), with a car's half width and a step to spare
 const rails = buildAlignment(roads, json('muni.json'), (x, z) => meshGroundHeight(world, x, z)).tracks.map((t) => ({ half: 2.2,
@@ -41,7 +51,7 @@ const P = (p) => (Array.isArray(p) ? (p.length === 2 ? [p[0], 0, p[1]] : p) : [p
 const others = placeGroups(PLAN.filter((p) => !p.act)).filter((g) => !g.path);
 const out = [], frames = { 1: makeFrame(route, 20, 6990, 1), '-1': makeFrame(route, 20, 6990, -1) };
 
-function open(x, z, r) {
+function open(x, z, r, apart = 2) {
   const g = meshGroundHeight(world, x, z);
   if (lineGap(lines, x, z) < r + 0.4 || lineGap(trails, x, z) < r) return false;
   for (let a = 0; a < 16; a++) for (const k of [0.45, 0.75, 1]) {
@@ -49,30 +59,43 @@ function open(x, z, r) {
     if (solidAt(world, px, pz, 0.4) || Math.abs(meshGroundHeight(world, px, pz) - g) > 0.3) return false;
   }
   return !propsNear(world, x, z, r + 1).some((q) => Math.hypot(q.x - x, q.z - z) < r + q.r)
-    && ![...others, ...out].some((o) => Math.hypot(o.x - x, o.z - z) < o.radius + r + 2);
+    && ![...others, ...out].some((o) => Math.hypot(o.x - x, o.z - z) < o.radius + r + apart);
 }
-let k = 0;
-for (let s0 = FROM; s0 < TO; s0 += EVERY) {
-  const act = ORDER[k % ORDER.length], r = ACTIVITIES[act].radius, sides = k % 2 ? [-1, 1] : [1, -1];
-  let found = null;
-  for (let ds = 0; ds < EVERY && !found; ds += 5) for (const side of sides) {
+/** Finds a place for `act` from s0 on, on one of `sides`, and adds it. */
+function place(act, s0, every, sides, market = false) {
+  const r = ACTIVITIES[act].radius;
+  for (let ds = 0; ds < every; ds += 5) for (const side of sides) {
     const s = s0 + ds;
-    if (side > 0 && s > MARKET[0] && s < MARKET[1]) continue;
-    for (let u = STRIP_WIDTH + r + 0.3; u < STRIP_WIDTH + r + 9 && !found; u += 1) {
+    if (!market && side > 0 && s > MARKET[0] && s < MARKET[1]) continue;
+    for (let u = STRIP_WIDTH + r + 0.3; u < STRIP_WIDTH + r + 9; u += 1) {
       const p = framePoint(frames[side], s, u, {});
-      if (open(p.x, p.z, r)) found = { s, side, u, p };
+      if (!open(p.x, p.z, r)) continue;
+      // Players stand with their back to the building or the bay and turned toward the cars that come; a cart has its back to it too.
+      const front = act === 'cart-line' ? [-p.nx, -p.nz] : [-p.nx * 0.55 - p.tx * 0.84, -p.nz * 0.55 - p.tz * 0.84];
+      // (the group faces its -z; the players' side is +z)
+      return add(act, p, Math.atan2(-front[0], front[1]), s, side);
     }
-    if (found) break;
   }
-  if (!found) continue;
-  const { p, side } = found;
-  // Players stand with their back to the building or the bay and turned toward the cars that come; a cart has its back to it too.
-  const front = act === 'cart-line' ? [-p.nx, -p.nz] : [-p.nx * 0.55 - p.tx * 0.84, -p.nz * 0.55 - p.tz * 0.84];
-  // (the group faces its -z; the players' side is +z)
-  const heading = Math.atan2(-front[0], front[1]);
-  out.push({ activity: act, x: +p.x.toFixed(2), z: +p.z.toFixed(2), heading: +heading.toFixed(3), s: found.s, side, radius: r });
-  k++;
+  return false;
 }
+const add = (activity, p, heading, s, side) => !!out.push({ activity, x: +p.x.toFixed(2), z: +p.z.toFixed(2), heading: +heading.toFixed(3), s, side, radius: ACTIVITIES[activity].radius });
+for (const s of STALLS) {
+  const p = framePoint(frames[1], s, STALL_U, {});
+  if (open(p.x, p.z, ACTIVITIES['market-stand'].radius - 0.6, 0.6)) add('market-stand', p, Math.atan2(-p.nx, p.nz), s, 1);
+}
+for (const [act, s] of MARKET_ACTS) if (!place(act, s - 10, 25, [1], true)) console.warn('no room for', act, 'in the market');
+let k = 0;
+for (let s0 = FIRST_FROM; s0 < FIRST_TO; s0 += FIRST_EVERY) {
+  const sides = k % 2 ? [-1, 1] : [1, -1];
+  // (a narrow sidewalk has no room for a band: one of the small acts stands there)
+  if (place(FIRST[k % FIRST.length], s0, FIRST_EVERY, sides)) k++; else SMALL.filter((act) => !out.some((o) => o.activity === act && s0 - o.s < 320)).some((act) => place(act, s0, FIRST_EVERY, sides));
+}
+const first = out.length;
+k = 20;
+for (let s0 = FROM; s0 < TO; s0 += EVERY) if (place(ORDER[k % ORDER.length], s0, EVERY, k % 2 ? [-1, 1] : [1, -1])) k++;
+const early = out.splice(0, first).sort((a, b) => a.s - b.s);
+out.unshift(...early.slice(0, FIRST_IN_FILE));
+out.push(...early.slice(FIRST_IN_FILE));
 fs.writeFileSync(new URL('./street-acts.json', import.meta.url), '[\n' + out.map((g) => '  ' + JSON.stringify(g)).join(',\n') + '\n]\n');
-console.log(out.length, 'acts;', ORDER.map((a) => a + ' ' + out.filter((g) => g.activity === a).length).join(', '));
+console.log(out.length, 'acts;', [...new Set(out.map((g) => g.activity))].map((a) => a + ' ' + out.filter((g) => g.activity === a).length).join(', '));
 console.log('s', out.map((g) => g.s * g.side).join(' '));
