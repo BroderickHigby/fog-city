@@ -353,7 +353,7 @@ export class Session {
     return entry;
   }
 
-  /** A picture of the game now: drawing on for three frames (the game stands still meanwhile), then off again. */
+  /** A picture of the game now: drawing on for three frames (the game stands still meanwhile), then off again. Null when the machine is too slow for one. */
   async picture(name) {
     if (!this.o.out || !this.page || this.crashed || this.stopped) return null;
     mkdirSync(this.o.out, { recursive: true });
@@ -363,7 +363,11 @@ export class Session {
     // the game may still be held: the session stops, so the rest of the run fails at once and not at each wait)
     try {
       await this.call(async () => { const pt = window.__pt; pt.wasDrawing = pt.drawing(); pt.hold(true); pt.draw(true); await pt.frames(3); });
-      await this.page.screenshot({ path: file, type: 'jpeg', quality: 70, timeout: 30000 });
+      // (a machine that still loads the city may need more than 30 s for one: the run notes it in `errors` and plays on
+      // without this picture. On 2026-12-24 one such picture failed the wait for green, and with it the whole loop)
+      const late = await this.page.screenshot({ path: file, type: 'jpeg', quality: 70, timeout: 30000 }).then(() => null, (e) => e);
+      if (late && !/Timeout \d+ms/.test(late.message)) throw late;
+      if (late) { this.errors.push({ kind: 'picture', text: `No picture "${name}": ${late.message.split('\n')[0]}`, at: this.last?.t ?? null }); return null; }
     } finally {
       const freed = await this.call(() => { const pt = window.__pt; if (pt.wasDrawing !== undefined) pt.draw(pt.wasDrawing); delete pt.wasDrawing; pt.hold(false); }).then(() => true, () => false);
       if (!freed && !this.crashed) await this.stop('The game is still held after a picture: the page did not answer when the runner let it go (it hangs, or it is out of memory)');

@@ -1,5 +1,6 @@
-// Session.picture() and close(): the game is let go also when a call for a picture times out, a page that does not
-// answer the release stops the session, and the last look at close takes no pictures (CodeRabbit on PR 249).
+// Session.picture() and close(): the game is let go also when a call for a picture times out, a picture that takes too
+// long does not end the run, a page that does not answer the release stops the session, and the last look at close
+// takes no pictures (CodeRabbit on PR 249).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
@@ -54,6 +55,21 @@ test('a picture whose hold times out lets the game go, and the error reaches the
   assert.equal(page.pt.drawn, false, 'drawing is back as it was');
   assert.equal(s.pictures.length, 0);
   assert.equal(s.stopped, null, 'the release worked: the session goes on');
+});
+
+test('a picture that takes too long is noted, and the run plays on; any other fault of a picture reaches the caller', async () => {
+  const page = fakePage(() => false);
+  const s = session(page);
+  page.screenshot = () => Promise.reject(new Error('page.screenshot: Timeout 30000ms exceeded.\nCall log:\n  - taking page screenshot'));
+  const step = await s.step('wait for green', async () => { await s.picture('grid'); return { green: true }; });
+  assert.equal(step.ok, true, 'the step goes on without the picture');
+  assert.equal(page.pt.held, 0, 'the game is no longer held');
+  assert.equal(page.pt.drawn, false, 'drawing is back as it was');
+  assert.deepEqual(s.pictures, []);
+  assert.deepEqual(s.errors.map((e) => [e.kind, e.text]), [['picture', 'No picture "grid": page.screenshot: Timeout 30000ms exceeded.']]);
+  page.screenshot = () => Promise.reject(new Error('page.screenshot: Target page, context or browser has been closed'));
+  await assert.rejects(() => s.picture('grid'), /has been closed/);
+  assert.equal(page.pt.held, 0);
 });
 
 test('a picture whose release gets no answer stops the session: later calls fail at once', async () => {
