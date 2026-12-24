@@ -1877,6 +1877,8 @@ async function start() {
   race = createRace({ courseReady: c => !world.startArea || routeInStartArea(c.route, c.start, c.closed ? c.start + c.lapLength : c.finish), scene, vehicleSurface, route: northRoute, ground, puddleAt: tirePuddleAt, $, meter, traffic, takeover, audio: () => streetAudio, world, crosswalks: markings.junctions, chase, camera,
     spectators: { segments: northSegments, floor: footSupportHeight, low },
     body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)], feel: (c, s) => surface.sample(c, s, curbs.contact), tireHeight, surface: (x, z) => surface.kind(x, z),
+      // (Dax calls the player's car a cab only when it is one: race/voice.mjs lineFits)
+      cab: () => !ownRide,
       // (the taxi the player left parked: Dax takes it when the player takes his car, and drives it)
       taxi: { get: () => taxiPark?.car ?? null, set: (c, springs) => { if (taxiPark) { taxiPark.car = c; if (springs) taxiPark.springs = springs; } }, view: cab },
       // (a race holds the streetcars and cable cars short of its course; null lets them go on)

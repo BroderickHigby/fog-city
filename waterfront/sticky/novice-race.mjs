@@ -51,7 +51,7 @@ export function runNoviceRace({ world, course, cells, ground = () => 0, seed = 1
     const spread = spreadOn(you.best - course.start, leaderGone(course, rivals));
     const drive = (it) => rivalDrive(course, it, { leadM: it.d.progress.best - you.best, speed: Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0), left: finish - it.d.progress.best, mean: (you.best - course.start) / Math.max(1, t), spread });
     const r = stepRivals(rivals, { route, world, dt, racing: true, finish, gates, people: [], targetOffset, ground, tireHeight, boostSpots: course.boostSpots ?? [],
-      done: (it) => at.has(it.key), viewer: { x: car.x, z: car.z }, player: youIn ? null : carView('player', car, near),
+      done: (it) => at.has(it.key), viewer: { x: car.x, z: car.z }, player: youIn ? null : carView('player', car, near), finished: youIn ? carView('player', car, near) : null,
       pace: (it) => drive(it).pace,
       chase: (it) => (youIn ? 0 : drive(it).chase),
       leadS: (it) => (it.d.progress.best - you.best) / 20, cells: (it) => readyCells(cells, pickups, tick, it.d.progress.s) });

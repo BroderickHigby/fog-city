@@ -197,12 +197,21 @@ export function carView(key, car, near, moving = null) {
 }
 const viewOf = (it, ctx) => carView(it.key, it.d.car, ctx.route.nearest(it.d.car.x, it.d.car.z, it.d.progress.s), movedSpeed(it.d, ctx.dt));
 
+/** Past the line: cars stand two by two, `gap` m apart, the first ones in up to `most` m past it, none within `least` m of it. */
+export const PARKING = Object.freeze({ most: 170, end: 12, gap: 8, side: 3.2, least: 25 });
+/** The place past the line of the car that came in after `n` others: { s, lane }. */
+export function parkingPlace(route, finish, n) {
+  const far = Math.min(PARKING.most, route.length - finish - PARKING.end);
+  return { s: finish + Math.max(PARKING.least, far - PARKING.gap * Math.floor(n / 2)), lane: n % 2 ? -PARKING.side : PARKING.side };
+}
+
 /**
  * One tick of every rival in `list`, in order: each sees the others (and the player, `ctx.player` a
  * carView or null) as cars, their circles among its obstacles; a contact on another rival's body is
  * that rival's (receiveHit). ctx: stepDax's (route, world, dt, racing, hold, finish, targetOffset, feel,
  * tireHeight, ground, boostSpots), people (a list, or people(point): the people round a rival) and
  * obstacles(point) (the street's), done(item) (in at the line), viewer ({ x, z }: the player, whom a reset is never shown to), pace(item)
+ * finished (a carView of the player's car once he is in: he races no more, and they still stop behind it),
  * and leadS(item) (the band), cells(item) (readyCells), chase(item) (fieldChase, a big field only). Returns { list, events: [{ key, ...event }], hits: [{ by, on, speed }] }.
  */
 export function stepRivals(list0, ctx) {
@@ -219,7 +228,7 @@ export function stepRivals(list0, ctx) {
     const it = list[i];
     if (it.out || it.loose) continue; // (a loose car, loose-cars.mjs: the others see it and steer round it)
     const cars = [];
-    if (ctx.player) cars.push(ctx.player);
+    if (ctx.player ?? ctx.finished) cars.push(ctx.player ?? ctx.finished);
     const far = pack && farOff(it.d.car, ctx.viewer), here = { x: it.d.car.x, z: it.d.car.z };
     // (what stands round it may be `old` ticks old: ctx.obstacles(point, old), ctx.people(point, old))
     const old = far ? OLD.far : pack && ctx.viewer && Math.hypot(here.x - ctx.viewer.x, here.z - ctx.viewer.z) > SMOOTH.off ? OLD.near : 0;
@@ -232,7 +241,8 @@ export function stepRivals(list0, ctx) {
       if (!list[j].loose && Math.abs(o.x - it.d.car.x) < 14 && Math.abs(o.z - it.d.car.z) < 14) obstacles.push(...daxCircles(list[j].d, list[j].key));
     }
     const people = typeof ctx.people === 'function' ? ctx.people(here, old) : ctx.people ?? [];
-    // (a car in at the line races no more: it rolls to a stop on its line)
+    // (a car in at the line races no more: it rolls on to its own place past it, the first one furthest)
+    if (pack && !it.d.park && ctx.done?.(it) && ctx.finish !== undefined) it.d = { ...it.d, park: parkingPlace(ctx.route, ctx.finish, list.filter((o) => o.d.park).length) };
     const r = stepDax(it.d, { ...ctx, ...(far ? FLAT : pack && smooth(views[i], it.d.car, ctx) ? NO_CURB : null), racing: ctx.racing && !ctx.done?.(it), cars, player: undefined, you: ctx.player ?? null, obstacles, people, pace: ctx.pace?.(it) ?? 1, pack, look: pack ? lookOf(it.d.car, ctx.viewer) : 1, chase: pack ? ctx.chase?.(it) ?? 0 : 0, leadS: ctx.leadS?.(it) ?? 0, cells: ctx.cells?.(it) ?? [] });
     it.d = r.dax;
     views[i] = viewOf(it, ctx);
