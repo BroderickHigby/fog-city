@@ -4,6 +4,7 @@ import {beachSandTexture,sandShader} from '../landscape/sand-detail.js';
 // Coordinates: Fog City metres (src/geo/project.ts: origin the Ferry Building clock tower,
 // +x east, +y up, +z south). Rings are [x, z] pairs in either winding.
 import * as T from 'three';
+import { spendLists } from '../spent-lists.mjs';
 
 const color = new T.Color();
 
@@ -280,6 +281,7 @@ export class Builder {
     g.setAttribute('color', new T.Float32BufferAttribute(this.c, 3));
     g.computeVertexNormals();
     g.computeBoundingSphere();
+    spendLists(this, 'p', 'c');
     return g;
   }
 }

@@ -19,7 +19,7 @@ export function lombardQueueCars(world) {
     const seed = Math.imul(i + 11, 2654435761) >>> 0, model = parkedModel(seed | 0x10000, specs, sportsVehicles);
     const [x, z] = fromUV(u, v), heading = headingOf(du, dv);
     const y = meshGroundHeight(world, x, z), state = makeCar(x, z, heading, y);
-    const car = { id: 'lombard-queue:' + i, model, mass: model.mass, home: state, state, seed, awake: false };
+    const car = { id: 'lombard-queue:' + i, model, mass: model.mass, home: state, state, seed, awake: false, standing: true };
     if (!vehicleCircles(car).some((c) => circleBlockedBand(world, c.x, c.z, c.r + 0.1, y + 0.3, y + 1.5))) cars.push(car);
   });
   return cars;

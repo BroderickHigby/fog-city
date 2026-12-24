@@ -121,7 +121,7 @@ test("a new player races the first race from the menu to the finish with the key
   page.on("pageerror", (e) => errors.push(e.message));
 
   // No weather, no view: what a first visit gets (perf adds the test hooks, opening=1 keeps the opening with them).
-  await page.goto("/waterfront/?opening=1&perf=1&mute=1&quality=low&analytics=off", { waitUntil: "domcontentloaded" });
+  await page.goto("/waterfront/?opening=1&perf=1&mute=1&quality=low&raceCars=24&analytics=off", { waitUntil: "domcontentloaded" });
   const race = page.locator("#sticky-intro-race");
   await expect(race).toBeEnabled({ timeout: 300_000 });
   await page.waitForFunction(() => (window as unknown as { __waterfront?: Hooks }).__waterfront?.info().mode === "intro", null, { timeout: 300_000 });
@@ -284,7 +284,7 @@ test("a new player races the first race from the menu to the finish with the key
   });
   expect(result).toMatchObject({ reward: 100_000, purse: 0 });
   expect(result!.position).toBeGreaterThanOrEqual(1);
-  expect(result!.order).toHaveLength(8);
+  expect(result!.order).toHaveLength(24);
   const raceLines = Object.entries(earnings.recent).filter(([k]) => !LOOP_LINE.test(k));
   const loopCents = Object.entries(earnings.recent).reduce((sum, [k, v]) => sum + (LOOP_LINE.test(k) ? v : 0), 0);
   expect({ cents: earnings.cents - loopCents, rides: earnings.rides }).toEqual({ cents: 100_000, rides: 0 });

@@ -76,3 +76,10 @@ test('water: one mesh, one material, the bay code is in the shader, the lagoon h
   assert.equal(water.uniforms.uBoatA.value.length, BAY_BOATS);
   assert.equal(typeof water.mesh.onBeforeRender, 'function');
 });
+
+test('the Bay stays plain water until its shore picture is on the GPU', () => {
+  // An empty picture reads as "0 m from land" everywhere, which drew the whole Bay as white surf.
+  const src = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.match(src, /uBayMix: \{ value: on && shore\.userData\.ready \? 1 : 0 \}/);
+  assert.match(src, /t\.onUpdate = \(\) => \{ t\.userData\.ready = true; \}/);
+});

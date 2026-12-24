@@ -29,7 +29,7 @@ export function createLiveRace({ courseOf, send, serverNow, place, release, read
   }
   function begin(m) {
     const course = courseOf(m.course);
-    const slots = course ? gridSlots(course) : [];
+    const slots = course ? gridSlots(course, 8) : [];
     const slot = slots[(m.grid?.[me] ?? 0) % Math.max(1, slots.length)];
     const pose = slot && { x: slot.x, z: slot.z, heading: slot.heading, y: ground(slot.x, slot.z) };
     if (!pose || !place(pose, course)) { send({ t: 'race', a: 'quit' }); return; }

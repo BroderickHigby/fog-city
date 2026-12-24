@@ -17,7 +17,7 @@ import { planKerb } from '../street-life/plan.mjs';
 import { createParked } from '../parked.mjs';
 import { keepOutLookup } from '../street-life/keep-out.mjs';
 import { courseKeepOut, leavesForRace, COURSE_KEEP_OUT, RACE_TRAFFIC } from '../race/race-traffic.mjs';
-import { gridSlots, gridOrder, orderFor, OPENING_SLOT } from '../race/field.mjs';
+import { gridSlots, gridOrder, orderFor, OPENING_SLOT, FIELD_SIZE } from '../race/field.mjs';
 
 const city = await loadRaceCity();
 const course = city.courses.find((c) => c.id === 'opening');
@@ -175,9 +175,9 @@ test('the corridor is the course\'s own street: cars parked on the streets besid
   assert.equal(kept.size, 1 + Math.floor((course.finish + K.after - from) / K.step));
 });
 
-test('all eight grid places, the first corner and the finish line stand inside the corridor', () => {
+test('every grid place, the first corner and the finish line stand inside the corridor', () => {
   const slots = gridSlots(course);
-  assert.equal(slots.length, 8);
+  assert.equal(slots.length, FIELD_SIZE.full);
   for (const [i, g] of slots.entries()) assert.ok(kept(g), 'grid place ' + i);
   for (const s of [course.start, course.route.districts.find((d) => d.name === 'Pier 39').s, course.finish, course.finish + 100]) {
     const w = course.route.street(s).width;
@@ -211,11 +211,11 @@ test('the opening course is closed to traffic: every car on it leaves for the ra
 test('every opening race puts the player on the place the menu showed, whatever the session', () => {
   const grid = openingGrid(city.roads), slots = gridSlots(course), at = new Set();
   for (let seed = 1; seed <= 400; seed++) {
-    const o = orderFor(course, seed), p = slots[o.player];
+    const o = orderFor(course, seed, FIELD_SIZE.full - 1), p = slots[o.player];
     assert.ok(Math.hypot(p.x - grid.x, p.z - grid.z) < .01, `seed ${seed}: slot ${o.player}`);
-    assert.equal(new Set([o.player, ...o.rivals]).size, 8, 'no rival on the player\'s place');
+    assert.equal(new Set([o.player, ...o.rivals]).size, FIELD_SIZE.full, 'no rival on the player\'s place');
     // (the rivals stand in the seed's order, as they would have: only the player's own place is fixed)
-    const drawn = gridOrder(seed);
+    const drawn = gridOrder(seed, FIELD_SIZE.full - 1);
     if (drawn.player === OPENING_SLOT) assert.deepEqual(o, drawn);
   }
   // any other course still draws the player's place
@@ -226,7 +226,7 @@ test('every opening race puts the player on the place the menu showed, whatever 
 test('the place the game loads on is the player\'s grid place of the opening race', () => {
   const grid = openingGrid(city.roads), slots = gridSlots(course);
   assert.ok(grid, 'the real city has the opening course');
-  assert.ok(Math.hypot(grid.x - slots[3].x, grid.z - slots[3].z) < .01 && Math.abs(wrap(grid.heading - slots[3].heading)) < 1e-6, 'the fourth grid place');
+  assert.ok(Math.hypot(grid.x - slots[OPENING_SLOT].x, grid.z - slots[OPENING_SLOT].z) < .01 && Math.abs(wrap(grid.heading - slots[OPENING_SLOT].heading)) < 1e-6, 'its grid place');
   // on The Embarcadero, behind the start line, facing down the course, inside the road
   const n = course.route.nearest(grid.x, grid.z), st = course.route.street(n.s);
   assert.equal(st.name, 'The Embarcadero');

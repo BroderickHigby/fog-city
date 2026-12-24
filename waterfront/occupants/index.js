@@ -47,7 +47,7 @@ async function loadSeated(bytes,file,seat,renderer,compact){
   // The standing one is the idle's first frame, taken before the mixer stops (stopping an action
   // puts the bones back in their bind pose, which is what the seated solve starts from).
   let stand=null;
-  if(idle){const mixer=new T.AnimationMixer(root);mixer.clipAction(idle).play();mixer.update(0);stand=snapshotPose(root);mixer.stopAllAction();mixer.uncacheRoot(root);}
+  if(idle){const mixer=new T.AnimationMixer(root);mixer.clipAction(idle).play();mixer.update(0);stand=snapshotPose(root);mixer.stopAllAction();}
   stand??=snapshotPose(root);
   const rig=seatCharacter(root,seat);
   const poses={stand,seated:snapshotPose(root)};

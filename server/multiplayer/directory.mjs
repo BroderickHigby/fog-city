@@ -133,6 +133,9 @@ export function createDirectory({ kv, now = Date.now, googleClientId = '', googl
       return { token: await mint(account), account: profile(account), ...(guest ? { guest } : {}) };
     },
 
+    /** Whether session(body) would continue an account this server has, so no new one is made. */
+    async known(body = {}) { return Boolean(await accountOf(body.token) ?? await guestOf(body.guest)); },
+
     /** Who a session token is, for a room: { account, name, signedIn, pid }, { banned: true }, or null. */
     async verify(token) {
       let account = await accountOf(token);

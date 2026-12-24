@@ -184,6 +184,7 @@ test('the account on this device: made once, kept, renamed, and turned into a Go
     { token: 't2', account: { id: 'a', name: 'FogRunner-0001', signedIn: false, stats: {} } },
     { account: { id: 'a', name: 'Karl', signedIn: false, stats: {} } },
     { token: 't3', account: { id: 'a', name: 'Karl', signedIn: true, stats: {} } },
+    { token: 't4', guest: { id: 'g2', secret: 's2' }, account: { id: 'b', name: 'FogRunner-0002', signedIn: false, stats: {} } },
   ];
   const fetch = async (url, init) => { calls.push({ url, method: init.method, body: init.body ? JSON.parse(init.body) : null, auth: init.headers.authorization ?? null }); return { ok: true, status: 200, json: async () => answers[calls.length - 1] }; };
   const id = createIdentity({ base: 'https://rooms.example', storage, fetch });
@@ -200,6 +201,13 @@ test('the account on this device: made once, kept, renamed, and turned into a Go
   assert.equal(calls[3].body.google, 'google-credential');
   // (a Google account is not opened by the guest key any more: the device forgets it)
   assert.equal(JSON.parse(kept.get('fogcity.mp.v1')).guest, undefined);
+  // (entering another room asks the server nothing: each sign-in counts against the player's address)
+  const asked = calls.length;
+  assert.equal((await again.start()).account.name, again.account.name);
+  assert.equal(calls.length, asked);
+  again.signOut();
+  await again.start();
+  assert.equal(calls.length, asked + 1, 'signed out: this device needs a new guest');
   const down = createIdentity({ base: 'https://rooms.example', storage: null, fetch: async () => { throw Error('offline'); } });
   assert.deepEqual(await down.start(), { offline: true });
 });
