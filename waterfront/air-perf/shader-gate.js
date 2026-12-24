@@ -176,14 +176,15 @@ function inView(cam, object) {
   return frustum.intersectsSphere(ball.copy(bounds).applyMatrix4(object.matrixWorld));
 }
 /** The city's own surfaces: without them the car drives over open water (Mac, first visit, 2026-12-24). */
-const ESSENTIAL = /^fc:(ground|road|building|freeway)/;
+const ESSENTIAL = /^(fc:(ground|road|building|freeway)|deck-surface:)/; // (the pier decks' program is the dearest of all: 0.4 to 0.5 s)
 /** A landmark nearer than this is as important as the street: the walls of the Ferry Building came 5 s late (Mac). */
 const LANDMARK_M = 100;
 /** Any other one is sent out this often; then it stands no longer in front of the others (its object is not drawn there). */
 const MENU_TRIES = 3;
 /** Once nothing else is on the way, the start waits this long at most for the menu to draw the programs that are left.
+ *  (Mac, first visit: 8 s of it took no more stops away than the first seconds did, and the player waits.)
  *  It gives up sooner when fewer than LEFT_A_SECOND go out a second: such a chip would not finish anyway. */
-export const LEFT_MS = 8000, LEFT_LOOK_MS = 2000, LEFT_A_SECOND = 4;
+export const LEFT_MS = 4000, LEFT_LOOK_MS = 2000, LEFT_A_SECOND = 4;
 /** Only the time in which these programs are the reason counts: ask() is called while they are, pause() when the start
  *  waits for something else. left: programs not drawn yet; dear: they are not stored; drawn: how many went out so far. */
 export function createLeftOver({ now = () => performance.now() } = {}) {
