@@ -37,10 +37,10 @@ export function createHud(page = document) {
       for (const it of race.rivals) put(it.key, it.d.progress.best);
       put('player', race.progress.best);
     },
-    /** The result. `best`: the best time so far (seconds), or null after the first race; `record`: this race beat it. */
-    finish(place, seconds, { best = null, record = false } = {}) {
+    /** The result. `best`: the best time so far (seconds), or null after the first race; `record`: this race beat it; `next`: what the button starts. */
+    finish(place, seconds, { best = null, record = false, next = 'Race again' } = {}) {
       set('end-place', String(place)); set('end-nth', ordinal(place)); set('end-time', clock(seconds));
-      set('end-best', record ? 'Your best time' : best ? `Best ${clock(best)}` : ''); $('end-best').classList.toggle('record', record);
+      set('end-best', record ? 'Your best time' : best ? `Best ${clock(best)}` : ''); $('end-best').classList.toggle('record', record); set('again', next);
     },
   };
 }

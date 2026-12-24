@@ -5,6 +5,7 @@ import { NodeIO } from '@gltf-transform/core';
 import { BufferAttribute, BufferGeometry, DoubleSide, FrontSide, Mesh, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { characterFor } from '../../src/render/crowd-humans.ts';
+import { saveCrowdMemory } from '../../src/render/crowd-avatar-compact.ts';
 import { RIDER_FILES } from '../occupants/roster.mjs';
 import { createPortraits, sculptFace } from './portraits.mjs';
 
@@ -77,4 +78,29 @@ test('the two-part rider reuses the same face for a profile and releases it once
   assert.equal(released,0);
   portraits.dispose();
   assert.equal(released,2);
+});
+
+test('the faces go with the body they were made from, and a phone keeps one for each character',async t=>{
+  t.after(()=>saveCrowdMemory());
+  const slot=RIDER_FILES.findIndex(file=>file.endsWith('/Male_Adult_12.glb'));
+  const {source,sourcePrimitives}=await head(RIDER_FILES[slot]), portraits=createPortraits();
+  function fit(){
+    const mesh=new Mesh(source);
+    mesh.material.side=DoubleSide;
+    Object.assign(mesh.userData,{crowdCompact:true,sourcePrimitives});
+    portraits.fit(mesh,slot);
+    assert.equal(mesh.material.side,FrontSide);
+    return mesh.geometry;
+  }
+  const face=fit();
+  assert.notEqual(face,source);
+  let released=0;
+  face.addEventListener('dispose',()=>released++);
+  source.dispose();
+  assert.equal(released,1);
+  assert.notEqual(fit(),face,'a body that comes back gets a new face');
+  portraits.dispose();
+  assert.equal(released,1);
+  saveCrowdMemory({plain:true});
+  assert.equal(fit(),source);
 });

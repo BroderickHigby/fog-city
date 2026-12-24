@@ -141,6 +141,7 @@ function chooseQuality(choice) {
     else if (choice !== 'cinema') localStorage.setItem(KEY, choice);
   } catch {} // The URL also works when storage is blocked.
   const params = new URLSearchParams(location.search);
+  params.delete('graphicsRetry');
   if (choice === 'auto') params.delete('quality');
   else params.set('quality', choice);
   const search = params.toString();

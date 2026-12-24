@@ -118,7 +118,7 @@ function facadeLettering(slot, name, { font, fill, width, height }) {
  *  - world: the sim world from loadWorld() (ground heights; required unless `ground` is given)
  *  - ground: (x, z) => drawn ground height (default meshGroundHeight(world, x, z))
  *  - roads: roads.json (the prepared graph from loadWorld; keeps the fitness pad off the street)
- *  - harborPlan: harbor.plan from createHarbor(); computed with planHarbor() when absent
+ *  - harborPlan: harbor.plan from createHarbor(); read from ../harbor/placed-plan.mjs when absent
  *  - hideBuildings: (ids, records) => void, hides the DataSF buildings the landmarks replace; records
  *    are their BuildingCollider entries (from `world`) for the far skyline's hull mask
  *  - waterY: the drawn water plane (0)
@@ -221,7 +221,7 @@ export function* marinaLandmarksSteps(scene, options = {}) {
   const streetGap = roads ? streetGapFn(roads) : null;
   yield* add('fitness', (k, n) => buildFitness(k, n, { ground, streetGap }));
   const harborReady = wanted.has('harbor') && !plan
-    ? import('../harbor/plan.mjs').then(({ planHarbor }) => { plan = planHarbor({ world, ground, roads, waterY, surveyedFuelDock: true }); })
+    ? import('../harbor/placed-plan.mjs').then(({ placedPlan }) => { plan = placedPlan(waterY); })
     : Promise.resolve();
   const addHarbor = () => add('harbor', (k, n) => ({
     ...buildHarborAdditions(k, n, { ground, plan, waterY }),

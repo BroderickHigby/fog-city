@@ -79,7 +79,11 @@ export function createWardrobe() {
         if (!mesh.userData.crowdCompact || !mesh.material.roughnessMap) return;
         if (print) return retro.fit(mesh, print, file);
         const key = mesh.material.id * dyes.length + slot;
-        if (!styles.has(key)) styles.set(key, dyed(mesh.material, slot));
+        if (!styles.has(key)) {
+          styles.set(key, dyed(mesh.material, slot));
+          // (a body that goes takes its picture along: crowd-humans.ts)
+          mesh.material.map?.addEventListener('dispose', () => styles.delete(key));
+        }
         mesh.material = styles.get(key);
       });
     },

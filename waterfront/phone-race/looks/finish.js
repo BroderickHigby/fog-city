@@ -1,8 +1,9 @@
-// The finish arch on Marina Boulevard, and a checkered line on the road at the start and the finish.
-// Two draws, no pictures of its own: the checks, the cloth and the wear come from the shader and the shared 512 px picture.
+// The finish arch on Marina Boulevard, and a checkered line on the road at the start and the finish. The way back begins under
+// the same arch and ends at another one before the Ferry Building, which only stands there on that way. Two draws, no pictures of its own: the checks, the cloth and the wear come from the shader and the shared 512 px picture.
 import * as T from 'three';
 import { arch, line } from './finish-shape.mjs';
 import { curbTop } from './barrier-shape.mjs';
+import { backFinish } from '../way-back.mjs';
 import { loadPicture } from './picture.js';
 
 const LIFT_M = .2, CHECK_M = .5;
@@ -38,7 +39,7 @@ function paint(name, body, grain, options) {
   return m;
 }
 
-/** Add them. Returns { group, update(), dispose(), info() }. */
+/** Add them. Returns { group, update(), turn(back), dispose(), info() }. */
 export async function build({ scene, data, ground, shadows = true }) {
   const grain = await loadPicture(), group = new T.Group(), { start, finish, points, step } = data.race, top = curbTop(data.curbs.segments), drop = function () { this.array = null; };
   group.name = 'phone-finish'; let triangles = 0;
@@ -61,10 +62,14 @@ export async function build({ scene, data, ground, shadows = true }) {
     return mesh;
   };
   // the towers stand on the walk, behind the curb
-  const half = Math.max(finish.left, finish.right) + .85, foot = Math.min(...[-1, 1].map((side) => { const [x, z] = place(finish, side * half, 0); return top(x, z) ?? ground(x, z) + LIFT_M; }));
-  add('arch', [{ shape: arch(half), at: finish, y: foot }], paint('finish-arch', ARCH, grain, { roughness: .55, envMapIntensity: 1.1 })).castShadow = shadows;
+  const archAt = (at) => { const half = Math.max(at.left, at.right) + .85; return { shape: arch(half), at, y: Math.min(...[-1, 1].map((side) => { const [x, z] = place(at, side * half, 0); return top(x, z) ?? ground(x, z) + LIFT_M; })) }; };
+  const cloth = paint('finish-arch', ARCH, grain, { roughness: .55, envMapIntensity: 1.1 }), checks = paint('finish-line', LINE, grain, { roughness: .8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), theirs = backFinish(data.race);
+  add('arch', [archAt(finish)], cloth).castShadow = shadows;
   const lineAt = (at) => { const p = points[Math.round(at.s / step)], wide = at.left ?? p[4]; return { shape: line(wide - .45, (x, z) => ground(...place(at, x, z)) + LIFT_M + .012), at, y: 0 }; };
-  add('lines', [lineAt(start), lineAt(finish)], paint('finish-line', LINE, grain, { roughness: .8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })).renderOrder = 2;
-  scene.add(group);
-  return { group, update() {}, dispose() { group.removeFromParent(); for (const mesh of group.children) { mesh.geometry.dispose(); mesh.material.dispose(); } }, info: () => ({ draws: 2, triangles }) };
+  add('lines', [lineAt(start), lineAt(finish)], checks).renderOrder = 2;
+  const back = [add('arch-back', [archAt(theirs)], cloth), add('line-back', [lineAt(theirs)], checks)];
+  back[0].castShadow = shadows; back[1].renderOrder = 2;
+  const turn = (on) => { for (const mesh of back) mesh.visible = on; };
+  turn(false); scene.add(group);
+  return { group, update() {}, turn, dispose() { group.removeFromParent(); for (const mesh of group.children) { mesh.geometry.dispose(); mesh.material.dispose(); } }, info: () => ({ draws: 2, triangles }) };
 }

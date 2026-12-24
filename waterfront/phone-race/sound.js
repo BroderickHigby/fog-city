@@ -1,7 +1,8 @@
 // The sound of the small phone game: the car's recorded engine, and a radio with one song after another. Making it and waking the phone's
 // sound hold an iPad for almost half a second, so the app does both behind the loading picture. A browser gives no sound before
 // the first tap: there it wakes with that tap. One hears nothing before the first race, and nothing while the app is away.
-// `quiet`: all of it runs and nothing is heard. `stored`: the songs are on the device, so the radio is opened early too.
+// `quiet`: all of it runs and nothing is heard, until `fresh()`. `stored`: the songs are on the device, so the radio is opened
+// early too. `note(name, more)` hears about a song that stood still.
 import { RECORDED, engineFor, stepPowertrain } from '../car-sound.mjs';
 import { SampleEngine } from '../../src/audio/sample-engine.ts';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
@@ -11,17 +12,21 @@ import { radio, songs } from 'virtual:radio'; // (all songs in one file: songs.m
 const LEVEL = .5, MUSIC = .7, ENGINE = .7, ROAD = .5, KEY = 'fogcity.phone.sound'; // (ROAD: how much of the road one hears under the engine, as in car-sound.mjs)
 // Together they measure about -18 LUFS, near what other games on a phone have, and the engine is 3 LU over the songs (it was 8).
 
-export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, quiet = false, stored = false } = {}) {
+export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, quiet = false, stored = false, note = () => {} } = {}) {
   let ctx = null, bus = null, motor = null, music = null, player = null, car = null, song = 0, engine = null, away = false, begun = false, woke = 0, broken = 0, look = null, stood = 0;
   let on = true, place = 0, lost = -1;
   try { on = localStorage.getItem(KEY) !== '0'; } catch { /* storage is optional */ }
   const level = () => (on && !quiet ? LEVEL : 0), play = () => player.play().catch(() => {});
+  /** On an iPhone and iPad a game with songs stops the music of other apps. A silent one must not. */
+  const share = () => { if (navigator.audioSession) navigator.audioSession.type = quiet ? 'ambient' : 'auto'; };
   /**
    * The radio goes round and round. Not with the player's own `loop`: a large file with it can stop the whole page for good in
    * WebKit on Linux as it was until the end of 2025 (https://bugs.webkit.org/show_bug.cgi?id=302541), the engine of our test drives.
+   * A quiet one is not `muted`: in the iPhone simulator WebKit finds no sound in a muted player, takes the song for over and
+   * starts it again, 350 times a second. `level()` makes it quiet.
    */
   function addRadio() {
-    player = new Audio(); player.preload = stored ? 'auto' : 'none'; player.muted = quiet;
+    player = new Audio(); player.preload = stored ? 'auto' : 'none';
     player.addEventListener('ended', () => { if (on && !away) play(); }); // (a player at its end begins at the start)
     ctx.createMediaElementSource(player).connect(music); music.connect(bus); music.gain.value = MUSIC * songs[0].loud;
     player.addEventListener('timeupdate', () => {
@@ -33,8 +38,15 @@ export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, 
       const at = place === lost ? 0 : place; lost = place; // (twice at the same place: from the start, not every server can give a part of a file)
       if (player.src && broken++ < 5) setTimeout(() => { player.src = radio; player.currentTime = at; if (begun && on && !away) play(); }, 4000);
     });
+    const heard = [], from = performance.now();
+    for (const name of ['waiting', 'stalled', 'suspend', 'playing', 'pause', 'seeking', 'ended', 'emptied']) player.addEventListener(name, () => { heard.push(`${name} ${((performance.now() - from) / 1000).toFixed(1)}`); if (heard.length > 6) heard.shift(); });
     if (stored) player.src = radio;
-    look = watchPlayer(player, () => { stood++; player.pause(); play(); });
+    look = watchPlayer(player, () => {
+      const { buffered, currentTime, readyState, networkState } = player; let ahead = 0;
+      for (let i = 0; i < buffered.length; i++) if (buffered.start(i) <= currentTime + .1 && buffered.end(i) > currentTime) ahead = buffered.end(i) - currentTime;
+      note('radio', { at: +currentTime.toFixed(1), ahead: Math.round(ahead), ready: readyState, net: networkState, sound: ctx.state, heard: heard.join(', ') });
+      stood++; player.pause(); play();
+    });
   }
   async function prepareCar() {
     const { set, tuning } = RECORDED[engineFor(model, null)], { sets } = await (await fetch(base + 'audio/engine/manifest.json')).json();
@@ -54,6 +66,7 @@ export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, 
     const Context = globalThis.AudioContext ?? globalThis.webkitAudioContext;
     if (ctx || !Context) return;
     try {
+      share();
       ctx = new Context();
       bus = ctx.createGain(); bus.gain.value = level();
       const limit = ctx.createDynamicsCompressor(); music = ctx.createGain(); motor = ctx.createGain();
@@ -73,6 +86,8 @@ export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, 
       if (!player.src) player.src = radio;
       if (on) play();
     },
+    /** After a silent test drive: as before the first race, and from now on one hears it. */
+    fresh() { quiet = begun = false; if (!ctx) return; share(); player.pause(); car?.set(null); bus.gain.setTargetAtTime(level(), ctx.currentTime, .05); },
     get on() { return on; },
     set on(value) {
       on = value;

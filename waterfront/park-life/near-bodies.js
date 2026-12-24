@@ -2,14 +2,16 @@
 // Rocketbox, MIT), posed from the same rig.mjs joints as the instanced figures: the pelvis, chest
 // and head take the solved frames as rotations, and each limb bone is turned so its child joint
 // lies along the solved limb. Outfits load only when someone is near; until then, and if a file
-// fails, the instanced figure stays.
+// fails, the instanced figure stays. Parks, race fans, the baths and the two jumps share one copy of
+// each outfit. On a phone (crowd-avatar-compact.ts saveCrowdMemory) an outfit nobody wears for a
+// while goes, and is read again when it is next wanted.
 import * as T from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
-import { CROWD_FILES } from '../../src/render/crowd-humans.ts';
-import { compactCrowdAvatar } from '../../src/render/crowd-avatar-compact.ts';
+import { compactCrowdAvatar, crowdMemory } from '../../src/render/crowd-avatar-compact.ts';
 import { HumanFeet } from '../../src/render/human-feet.ts';
-import { HAIR_ALPHA_CUT } from '../../src/render/player-body.ts';
+import { HAIR_ALPHA_CUT, disposeBodyPrototype } from '../../src/render/player-body.ts';
+import { CAST } from '../occupants/roster.mjs';
 import { discoLook, discoWardrobe } from '../promenade/disco.mjs';
 import { headphoneMount, pressHair } from './headphones.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
@@ -20,27 +22,23 @@ const BONES = ['Pelvis', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'MJaw',
   ...['L', 'R'].flatMap((s) => ['Clavicle', 'UpperArm', 'Forearm', 'Hand', 'Thigh', 'Calf', 'Foot', 'Toe0'].map((n) => s + '_' + n))];
 
 const LIMBS = ['Pelvis', 'L_UpperArm', 'R_UpperArm', 'L_Forearm', 'R_Forearm', 'L_Hand', 'R_Hand', 'L_Thigh', 'R_Thigh', 'L_Calf', 'R_Calf', 'L_Foot', 'R_Foot'];
-export const outfitOf = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];
+export const outfitOf = (m) => CAST[(m.seed >>> 3) % CAST.length];
 
 export function parkPrint(m) {
   if (m.kind !== 'adult' || m.sport || m.vest || m.skates || m.role === 'runner' || m.role === 'skater') return null;
   return discoLook(m.seed, outfitOf(m), m.role === 'dancer');
 }
 
-export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false } = {}) {
-  const wardrobe = discoWardrobe(), dancers = discoWardrobe();
-  const loader = createGltfLoader();
-  const templates = new Map(); // url -> { state, gltf, height }
-  const pool = [];
-  const group = new T.Group(); group.name = 'park-life near bodies'; parent.add(group);
-  const q = new T.Quaternion(), q2 = new T.Quaternion(), pq = new T.Quaternion(), aq = new T.Quaternion(), aqi = new T.Quaternion();
-  const v1 = new T.Vector3(), v2 = new T.Vector3(), v3 = new T.Vector3(), m3 = new T.Matrix4();
-  let clock = 0;
+const templates = new Map(); // url -> { state, gltf, height, worn: the bodies made from it, asked: when it was last wanted (ms) }
+const wardrobe = discoWardrobe(), dancers = discoWardrobe();
+let loader = null, sweeper = null;
 
-  function request(url) {
-    if (templates.has(url)) return templates.get(url);
-    const rec = { state: 'loading' };
+function request(url) {
+  let rec = templates.get(url);
+  if (!rec) {
+    rec = { state: 'loading', worn: 0 };
     templates.set(url, rec);
+    loader ??= createGltfLoader();
     loader.loadAsync(CITY_ASSET_ROOT + url).then(async (gltf) => {
       try { await compactCrowdAvatar(gltf.scene, { alphaTest: HAIR_ALPHA_CUT }); } catch { /* keep the authored primitives */ }
       const box = new T.Box3().setFromObject(gltf.scene);
@@ -48,11 +46,32 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
       // park-fun: a body whose limb bones cannot be found would stand in its bind pose (a T-pose): keep the instanced figure
       rec.state = LIMBS.every((n) => gltf.scene.getObjectByName('Bip01_' + n)) ? 'ready' : 'failed';
     }).catch(() => { rec.state = 'failed'; });
-    return rec;
+    // (a timer: a park that falls asleep does not call end() any more)
+    if (crowdMemory().keepS < Infinity && !sweeper) { sweeper = setInterval(sweepOutfits, 2000); sweeper.unref?.(); }
   }
+  rec.asked = performance.now();
+  return rec;
+}
+/** Lets the outfits go that nobody has worn or wanted for the time a phone keeps them. */
+export function sweepOutfits(now = performance.now(), keepS = crowdMemory().keepS) {
+  for (const [url, rec] of templates) {
+    if (rec.state !== 'ready' || rec.worn || now - rec.asked <= keepS * 1000) continue;
+    templates.delete(url);
+    disposeBodyPrototype(rec.gltf.scene, { keepPrograms: true });
+  }
+  if (!templates.size) { clearInterval(sweeper); sweeper = null; }
+}
+
+export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false } = {}) {
+  const pool = [];
+  const group = new T.Group(); group.name = 'park-life near bodies'; parent.add(group);
+  const q = new T.Quaternion(), q2 = new T.Quaternion(), pq = new T.Quaternion(), aq = new T.Quaternion(), aqi = new T.Quaternion();
+  const v1 = new T.Vector3(), v2 = new T.Vector3(), v3 = new T.Vector3(), m3 = new T.Matrix4();
+  let clock = 0;
 
   function makeBody(url, print, phones) {
     const rec = templates.get(url);
+    rec.worn++;
     const body = clone(rec.gltf.scene);
     const anchor = new T.Group();
     group.add(anchor);
@@ -92,7 +111,7 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
       soles[side] = foot.getWorldQuaternion(new T.Quaternion()).premultiply(aqi)
         .premultiply(q.setFromAxisAngle(up, yaw));
     }
-    return { url, print, phones, anchor, body, bones, base, feet, soles, stance, restY, height: rec.height, flip: left > 0, member: null, seen: 0 };
+    return { url, rec, print, phones, anchor, body, bones, base, feet, soles, stance, restY, height: rec.height, flip: left > 0, member: null, seen: 0 };
   }
 
   // Rotate a bone by dq (a rotation in the anchor's frame), keeping its children attached.
@@ -185,6 +204,13 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
     return b.feet ? b.stance.position.y * s : 0;
   }
 
+  function release(b) {
+    b.anchor.removeFromParent();
+    const skeletons = new Set(); b.body.traverse((o) => { if (o.isSkinnedMesh) skeletons.add(o.skeleton); });
+    for (const s of skeletons) s.dispose();
+    b.rec.worn--; b.rec.asked = performance.now();
+  }
+
   return {
     group,
     /** Of the candidates (nearest first), those that get a skinned body this frame. */
@@ -217,14 +243,11 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
       for (let i = pool.length - 1; i >= 0; i--) {
         const b = pool[i];
         if (!b.used) b.anchor.visible = false;
-        if (!b.used && clock - b.seen > FORGET_S) {
-          b.anchor.removeFromParent();
-          const skeletons = new Set(); b.body.traverse((o) => { if (o.isSkinnedMesh) skeletons.add(o.skeleton); });
-          for (const s of skeletons) s.dispose();
-          pool.splice(i, 1);
-        }
+        if (!b.used && clock - b.seen > FORGET_S) { release(b); pool.splice(i, 1); }
       }
     },
+    /** The place falls asleep: its bodies go now, since end() will not be called. */
+    rest() { for (const b of pool) release(b); pool.length = 0; },
     info: () => ({ pool: pool.length, templates: [...templates.values()].map((r) => r.state) }),
   };
 }

@@ -4,9 +4,11 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { chaseOf, createPhoneRace, fightOf, HZ, leadAt, paceOf, RULES } from './race.mjs';
 import { FILES, readPhoneRace } from './data/read.mjs';
+import { speedFor } from './help.mjs';
 
 const [pack, boundary, street, race] = FILES.map((name, i) => { const bytes = fs.readFileSync(new URL('./data/' + name, import.meta.url)); return i ? JSON.parse(bytes) : new Uint8Array(bytes); });
 const data = readPhoneRace({ pack, boundary, street, race });
+const parked = JSON.parse(fs.readFileSync(new URL('./looks/parked.json', import.meta.url))).rows, wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const make = (options) => createPhoneRace(data, { seed: 1, cars: 6, ...options });
 
 test('six cars on the grid; nothing moves before the start', () => {
@@ -99,6 +101,67 @@ test('a car that a hard hit rolled over is on its wheels again soon, still movin
   }
   assert.ok(longest > .5, 'at least one car rolled over in this test');
   assert.ok(longest < RULES.roll + .1, `it rolled for ${longest.toFixed(1)} s`);
+});
+
+test('a rival who has spun faces the race again soon, also with his nose in a barrier', () => {
+  // (the barrier held it, and he crept along the street the wrong way for ten seconds)
+  for (const [metre, side, turn] of [[900, -1, -2], [900, 0, 3], [900, 1, 2], [2300, -1, -2], [2300, 0, 3], [3300, 1, 3]]) {
+    const it = make(), { route } = it.course, stop = { throttle: 0, brake: 1, steer: 0, drift: false, boost: false };
+    it.start(); while (it.progress.best < metre - 60) it.step(it.autopilot());
+    for (let i = 0; i < HZ * 4; i++) it.step(stop); // (the player stays behind)
+    const { key } = it.rivals[0], he = () => it.rivals.find((r) => r.key === key).d, off = () => Math.abs(wrap(he().car.heading - route.at(he().progress.s).heading));
+    const s = he().progress.s, p = route.at(s, side * (route.street(s).width / 2 - 1.6)); he().car = { ...he().car, x: p.x, z: p.z, heading: p.heading + turn, speed: 9, lateral: 0 };
+    let ticks = 0; while (ticks < HZ * 20 && off() > .4) { it.step(stop); ticks++; }
+    assert.ok(ticks < HZ * 5, `metre ${metre}, side ${side}, turned by ${turn}: ${(ticks / HZ).toFixed(1)} s`);
+  }
+});
+
+test('a corner does not hold the rivals: nobody comes out of it into the back of a slow car', () => {
+  // (they counted their lead with the player's speed of the moment: with the player in a corner they waited behind it at 30 mph)
+  let slow = 0, races = 0;
+  for (const back of [false, true]) {
+    const it = make({ parked }); if (back) it.grid(1, true);
+    const { route, finish } = it.course; it.start(); races++;
+    for (let i = 0; i < HZ * 260 && it.phase !== 'done'; i++) {
+      it.step(it.autopilot({ lateral: 13, drift: false }));
+      if (it.phase === 'race') for (const { d } of it.rivals) { const { s } = d.progress; if (s > 150 && s < finish - 20 && d.car.speed < 24.5 && speedFor(route, s, 47, 15) > 40 && speedFor(route, s - 45, 47, 15) > 36) slow++; }
+    }
+  }
+  assert.ok(slow / HZ / races < 4, `five rivals drove under 55 mph on open street for ${(slow / HZ / races).toFixed(1)} s in a race`);
+});
+
+test('a boost at Go does not end in the back of the car ahead', () => {
+  // (the robot player, 2026-12-24: at 124 mph into the one before him, who did 95, in every race)
+  for (const back of [false, true]) {
+    const it = make({ parked }); if (back) it.grid(1, true);
+    const at = (car) => it.course.route.nearest(car.x, car.z, it.course.start), first = it.rivals.map((r) => at(r.d.car)).sort((a, b) => b.s - a.s).slice(0, 2), own = at(it.car);
+    assert.ok(Math.abs(first[0].d - first[1].d) > 6 && first.every((q) => Math.abs(q.d - own.d) > 1.2), 'the first row stands apart: the player sees a free street');
+  }
+  for (const [back, wait] of [[false, 0], [false, 1], [true, 1]]) for (const seed of [1, 2, 3]) {
+    const it = make({ seed, parked }); if (back) it.grid(seed, true);
+    let hardest = 0; it.start();
+    while (it.phase !== 'race' || it.seconds < 6) {
+      it.step({ ...it.autopilot({ lateral: 12, boost: false }), boost: it.phase === 'race' && it.seconds >= wait && it.seconds < wait + .1 });
+      for (const e of it.events) if (e.type === 'hit' && e.car) hardest = Math.max(hardest, e.speed);
+    }
+    assert.ok(hardest < 7, `${back ? 'the way back' : 'the way there'}, boost ${wait} s after Go, race ${seed}: a bump at ${Math.round(hardest * 2.237)} mph`);
+  }
+});
+
+test('a rival gets out of the way of a player who comes up much faster in his lane', () => {
+  // (he is put 45 m ahead of the player, at 60 mph; the player does 105 mph and keeps to the lane)
+  const it = make({ parked }), { route } = it.course, last = it.rivals.reduce((a, r) => (r.slot > a.slot ? r : a)).key, he = () => it.rivals.find((r) => r.key === last).d, bumps = [];
+  const at = (car, s, d, speed) => { const p = route.at(s, route.lane(s) + d); return { ...car, x: p.x, z: p.z, heading: p.heading, speed, lateral: 0 }; };
+  const drive = (own) => { it.step(it.autopilot({ boost: false, lane: route.lane(it.progress.s) + own })); return it.events.reduce((most, e) => (e.type === 'hit' && e.car ? Math.max(most, e.speed) : most), 0); };
+  it.start();
+  for (const [metre, own, his] of [[450, 0, .4], [700, 2, 1.6], [950, -2, -1.6], [1200, 0, -.4], [1450, 2, 2.4], [1700, -2, -1.6]]) {
+    while (it.progress.best < metre) drive(own);
+    const s = it.progress.s, d = he(); it.rivals.filter((r) => r.key !== last).forEach((r, i) => { r.d.car = at(r.d.car, s - 150 - 20 * i, 0, 30); r.d.progress = { ...r.d.progress, s: s - 150 - 20 * i, best: s - 150 - 20 * i }; });
+    d.car = at(d.car, s + 45, his, 27); d.progress = { ...d.progress, s: s + 45, best: s + 45 };
+    let hardest = 0; for (let i = 0; i < HZ * 3.5; i++) hardest = Math.max(hardest, drive(own));
+    bumps.push(Math.round(hardest * 2.237));
+  }
+  assert.ok(bumps.every((mph) => mph < 16), `bumps at ${bumps.join(', ')} mph`);
 });
 
 test('a big field: the player starts in the last row and comes forward through it', () => {

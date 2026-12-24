@@ -11,6 +11,7 @@
 // `angle` turns the piece's +z (out of the wall, or a car's nose) to the world: +z -> (sin a, cos a).
 import { BAY, bayHeight, CORNICE, GARAGE, STAIRS, AWNING, SHOP, TILE_ROOF, CAR_TYPES, lin } from './kit.mjs';
 import { cleanRing, inside, rand, roofPlan, ringArea } from '../city-air/roof-detail.mjs';
+import { outlineOf } from '../../src/sim/outlines.ts';
 import { AIR_TREE_CLASSES } from '../city-air/trees.mjs';
 import { NB_EMBARCADERO, SB_BIKE_LANE } from '../street-repairs/sites.mjs';
 import { STREET_COLORS } from '../fleet-colors.mjs';
@@ -204,7 +205,7 @@ export function planBuilding(b, ctx) {
   if (!b || b.underY !== undefined || !(b.topY > b.baseY)) return out;
   const meta = b.meta ?? {}, kind = String(meta.kind ?? '').toLowerCase();
   if (['seawall', 'wall', 'plain', 'pier', 'shed'].includes(kind)) return out;
-  const pts = cleanRing(b.footprint);
+  const pts = cleanRing(outlineOf(b));
   if (!pts || Math.abs(ringArea(pts)) < 20) return out;
   const id = String(b.id), r = (n) => rand(id, 40 + n);
   const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cz = pts.reduce((s, p) => s + p[1], 0) / pts.length;
@@ -542,11 +543,12 @@ function buildingGrid(buildings) {
 export function footprintsNear(box, records, margin = 8) {
   const out = [];
   for (const b of records ?? []) {
-    if (!Array.isArray(b?.footprint)) continue;
+    const ring = b && outlineOf(b);
+    if (!Array.isArray(ring)) continue;
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    for (const [x, z] of b.footprint) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
     if (x1 < box[0] - margin || x0 > box[2] + margin || z1 < box[1] - margin || z0 > box[3] + margin) continue;
-    const pts = cleanRing(b.footprint);
+    const pts = cleanRing(ring);
     if (pts) out.push({ pts, box: [x0, x1, z0, z1] });
   }
   return out;

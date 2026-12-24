@@ -40,7 +40,7 @@ import { NORTH_PIER_BUILDINGS, addNorthPierFronts, addNorthPierSides } from './n
 import { CENTRAL_BULKHEADS, PIER_ONE, PIER_SEVEN, SUPPRESS, SOUTH_STOPS, VERIFIED, EXCLUDE, PIERS } from './sites.mjs';
 import { createBoatGeometries, REF, triangles } from '../harbor/models.js';
 import { MOTION_GLSL, PERIOD, sizeFactor, swellPhase, waveFactor } from '../harbor/motion.mjs';
-import { HULL_COLORS, CANVAS_COLORS } from '../harbor/plan.mjs';
+import { HULL_COLORS, CANVAS_COLORS } from '../harbor/parts.mjs';
 import { PRESETS } from '../art/presets.js';
 import { meshGroundHeight, groundWater } from '../../src/sim/world.ts';
 

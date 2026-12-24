@@ -12,6 +12,7 @@ import { contactShadow } from './cars.js';
 import { createCaster } from './caster.js';
 import { coatMaterial, oneShape } from './one-shape.js';
 import { createRacers } from './looks/racer.js';
+import { plateCorners, plateLetters } from './looks/plate-letters.mjs';
 import { rimShape } from './looks/rim-shape.mjs';
 import { VIEW, inTheWay, levels } from './rivals-levels.mjs';
 
@@ -34,7 +35,7 @@ function finish(source) {
   return m;
 }
 
-const ALLOY = new T.MeshStandardMaterial({ name: 'alloy', color: '#a4a8ad', metalness: .85, roughness: .3 }), PLATE = new T.MeshStandardMaterial({ name: 'plate', color: '#b9bec2', roughness: .5, metalness: 0 }), WHEELS = ['FL', 'FR', 'RL', 'RR'];
+const ALLOY = new T.MeshStandardMaterial({ name: 'alloy', color: '#a4a8ad', metalness: .85, roughness: .3 }), PLATE = new T.MeshStandardMaterial({ name: 'plate', color: '#b9bec2', roughness: .5, metalness: 0 }), INK = new T.MeshStandardMaterial({ name: 'ink', color: '#1d2733', roughness: .6, metalness: 0 }), WHEELS = ['FL', 'FR', 'RL', 'RR'];
 /** A clean rim in the place of the model's own one. at: the wheel's place on the car, whose left side is at x < 0. */
 function rimFor(geometry, at) {
   geometry.computeBoundingBox();
@@ -42,6 +43,13 @@ function rimFor(geometry, at) {
   const { index, ...rows } = rimShape({ radius: (max.y - min.y + max.z - min.z) / 4, from: min.x, to: max.x, out }), g = new T.BufferGeometry();
   for (const [name, list] of Object.entries(rows)) g.setAttribute(name, new T.BufferAttribute(Float32Array.from(list), 3));
   return g.setIndex(index).translate(0, c.y, c.z);
+}
+
+/** The letters of a plate without its picture. */
+function lettersOn({ attributes: { position, normal } }) {
+  const read = (attribute, i) => new T.Vector3().fromBufferAttribute(attribute, i).toArray(), { index, ...rows } = plateLetters(plateCorners([0, 1, 2, 3].map((i) => read(position, i)), read(normal, 0))), g = new T.BufferGeometry();
+  for (const [name, list] of Object.entries(rows)) g.setAttribute(name, new T.BufferAttribute(list, 3));
+  return g.setIndex(index);
 }
 
 let coat = null; // (one material for all of them)
@@ -63,6 +71,7 @@ function createBatch(renderer, source, finished, shadows, { thrower = null, plat
   source.traverse((o) => { if (o.isMesh) (own.get(hub(o)) ?? body).push({ geometry: o.geometry, material: o.material, name: o.material.name, at: new T.Matrix4().multiplyMatrices(back, o.matrixWorld) }); });
   for (const it of body) if (it.name === 'paint' || (plate && it.name === 'plate')) put(it.geometry, done(it.material), [it.at], it.name === 'paint');
   const plain = body.filter((it) => it.name !== 'paint' && !(plate && it.name === 'plate')).map((it) => ({ ...it, material: it.name === 'plate' ? PLATE : done(it.material) }));
+  if (!plate) for (const it of body) if (it.name === 'plate' && it.geometry.attributes.position.count === 4) plain.push({ geometry: lettersOn(it.geometry), material: INK, at: it.at });
   if (plain.length) put(oneShape(plain), coat ??= coatMaterial(), [new T.Matrix4()]);
   // The two wheels of an axle are one shape; the right one is turned round, so that its outer face looks out too.
   for (const [left, right] of [[0, 1], [2, 3]]) {

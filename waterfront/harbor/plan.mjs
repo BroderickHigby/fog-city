@@ -11,23 +11,17 @@
 //  - a gangway only from a kept walkway up to drawn land.
 // Coordinates: metres, +x east, +z south (north is -z), y up; headings are compass bearings
 // (radians clockwise from north). The water plane is y = waterY (0 in Fog City).
+//
+// The game does not run this: it takes 0.7 s and some 130 MB of short-lived data, in the middle of a drive.
+// make-placed.mjs runs it once and writes the result to placed.mjs, which the game reads (placed-plan.mjs).
 import { TRACED } from './traced.mjs';
 import { GANGWAYS, BREAKWATERS, PHOTO } from './layout.mjs';
 import { harborSurfaces } from '../harbor-grade/grade.mjs';
 import { meshGroundHeight, groundWater } from '../../src/sim/world.ts';
+import { DECK_TOP, FINGER_TOP, DECK_CLEARANCE, HULL_MARGIN, STREET_MARGIN, PILE_TOP, CANVAS_COLORS, rectCorners } from './parts.mjs';
 
-/** Floating deck top above the water, metres (concrete marina floats ride about 0.4 m high). */
-export const DECK_TOP = 0.42;
-/** Arms (fingers) sit a little lower than the walkways they hang from. */
-export const FINGER_TOP = 0.38;
-/** A deck must float at least this far above the drawn ground under it. */
-export const DECK_CLEARANCE = 0.14;
-/** Hull clearance to drawn land, metres. */
-export const HULL_MARGIN = 0.6;
-/** Hull clearance to a street's edge, metres. */
-export const STREET_MARGIN = 6;
-/** Guide piles stand this high above the water. */
-export const PILE_TOP = 3.4;
+export { DECK_TOP, FINGER_TOP, DECK_CLEARANCE, HULL_MARGIN, STREET_MARGIN, PILE_TOP, HULL_COLORS, CANVAS_COLORS, rectCorners } from './parts.mjs';
+
 /**
  * The game's bank is traced from a coarser shore than the photo, and along a sea wall its toe can
  * reach under a photographed row. Such a row (walkway, arms and hulls together) may move up to
@@ -44,18 +38,6 @@ export function hash01(s) {
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
   h ^= h >>> 13; h = Math.imul(h, 0x5bd1e995); h ^= h >>> 15;
   return (h >>> 0) / 4294967296;
-}
-
-/** Corners [[x, z] x4] of a rectangle centred at (x, z), long axis along `heading`. */
-export function rectCorners(x, z, heading, length, width) {
-  const fx = Math.sin(heading), fz = -Math.cos(heading), rx = -fz, rz = fx;
-  const l = length / 2, w = width / 2;
-  return [
-    [x + fx * l + rx * w, z + fz * l + rz * w],
-    [x + fx * l - rx * w, z + fz * l - rz * w],
-    [x - fx * l - rx * w, z - fz * l - rz * w],
-    [x - fx * l + rx * w, z - fz * l + rz * w],
-  ];
 }
 
 /** Separating-axis overlap of two convex quads, with an extra gap. */
@@ -162,10 +144,8 @@ export function streetClearance(streets, x, z) {
   return Math.min(best, Infinity) === Infinity ? STREET_CELL - streets.reach : best;
 }
 
-// Hull colours (paint) and canvas (sail covers, dodgers, bimini tops): plain marine colours, no marks.
-export const HULL_COLORS = [0xf2f1ec, 0xf4f3ef, 0xeeede6, 0xf0efe9, 0xe9e6db, 0x1d2b45, 0x22392f, 0x7a1f22, 0xd8cfb4, 0x2b2d31, 0x3b5b7a];
+/** How often each hull colour comes (HULL_COLORS). */
 const HULL_WEIGHTS = [26, 22, 18, 14, 6, 4, 3, 2, 2, 2, 1];
-export const CANVAS_COLORS = [0x1e3554, 0x24496b, 0x2d3b4c, 0x6b5a3e, 0x6b2a2e, 0x2c4a3a, 0x8a8f94, 0x14202e];
 function pickWeighted(u, weights) {
   const total = weights.reduce((a, b) => a + b, 0);
   let acc = 0;

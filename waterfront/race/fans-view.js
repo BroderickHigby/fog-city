@@ -1,6 +1,7 @@
 import * as T from 'three';
-import { characterFor, CROWD_FILES } from '../../src/render/crowd-humans.ts';
+import { characterFor } from '../../src/render/crowd-humans.ts';
 import { ContactShadows } from '../../src/render/contact-shadows.ts';
+import { CAST } from '../occupants/roster.mjs';
 import { Figures, lookFor } from '../park-life/figures.js';
 import { createNearBodies, parkPrint } from '../park-life/near-bodies.js';
 import { bodyDims, rand, solvePose } from '../park-life/rig.mjs';
@@ -46,7 +47,7 @@ function member(f) {
   const d = bodyDims({ height: 1.54 + .38 * rand(f.seed, 10), build: 2 * rand(f.seed, 11) - 1 });
   // Deal the skinned cast along the street in the same shuffled blocks as
   // the city walkers. near-bodies picks its GLB from (seed >>> 3) % length.
-  const seed = f.seed + 8 * (characterFor(f.slot) - (f.seed >>> 3) % CROWD_FILES.length);
+  const seed = f.seed + 8 * (characterFor(f.slot, CAST.length) - (f.seed >>> 3) % CAST.length);
   const m = { kind: 'adult', role, seed, d };
   m.look = lookFor(m, parkPrint(m));
   return m;
@@ -68,6 +69,17 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
   const stats = { total: fans.length, budget, drawn: 0, skinned: 0, signs: 0 };
   let time = 0;
 
+  /** The signs go after the finish: the next race paints its own again. (Their materials are left to the garbage
+   * collector: disposing the last one frees its shader, and the next race would stop to compile it.) */
+  function dropCards() {
+    for (const card of cards.values()) {
+      card.removeFromParent();
+      card.geometry.dispose();
+      card.material.map.dispose();
+    }
+    cards.clear();
+  }
+
   let lastFurniture, occupied;
   function frame(dt, viewer, active, furniture) {
     root.visible = active;
@@ -75,6 +87,7 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
     if (!active) {
       // Release pooled skeletons after the finish as well as during the drive.
       near.begin(); near.end(dt);
+      dropCards();
       return;
     }
     time += dt;

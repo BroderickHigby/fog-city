@@ -97,5 +97,11 @@ test('each supported rig keeps one draw, head attachment, shoe contact and share
     a.material.addEventListener('dispose', () => released++);
     wardrobe.dispose();
     assert.equal(released, 2);
+    // A body that goes takes the costume cut from it along.
+    const c = dress();
+    c.geometry.addEventListener('dispose', () => released++);
+    original.geometry.dispose();
+    assert.equal(released, 3);
+    assert.equal(c.geometry.attributes.position.array.length, 0);
   }
 });

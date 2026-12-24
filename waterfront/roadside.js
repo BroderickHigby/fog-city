@@ -20,6 +20,7 @@ import { createNeighborhoodCurbs } from './neighborhood-curbs.mjs';
 import { sidewalkFinish } from './city-surfaces/neighborhoods.mjs';
 import { isHowardMedianPaving } from './embarcadero/median-paving.mjs';
 import { createLampModels } from './street-lamp-models.js';
+import { dropShapes } from '../src/render/drop-geometry.ts';
 import { installSidewalkAge } from './city/street-age.mjs';
 import { createCurbPaint } from './curb-paint.mjs';
 import { dressParkWalks } from './ggp-ground/kerbs.js';
@@ -82,7 +83,7 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
     onRemove(chunk, mesh) {
       if (mesh) {
         scene.remove(mesh);
-        mesh.geometry.dispose();
+        dropShapes(mesh);
       }
     },
   });

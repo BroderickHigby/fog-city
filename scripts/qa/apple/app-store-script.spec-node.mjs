@@ -2,9 +2,9 @@
 // ios/app-store.sh archives the app and sends it to App Store Connect. It runs only on a Mac with Xcode, so
 // these checks use its dry run: they read the export options it writes and the xcodebuild commands it prints.
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,20 +14,23 @@ const script = path.join(root, 'ios/app-store.sh');
 const TEAM = 'ABCDE12345';
 const KEY_ID = 'KEY0123456';
 const ISSUER = '01234567-89ab-cdef-0123-456789abcdef';
+const HOME = mkdtempSync(path.join(tmpdir(), 'app-store-')); // (every folder of these tests is in it)
+after(() => rmSync(HOME, { recursive: true, force: true }));
 
-function scratch() {
-  const dir = mkdtempSync(path.join(tmpdir(), 'app-store-'));
+/** An empty folder with a built game: the small race of the iPhone and iPad app, or the full game's App Store edition for the Mac. */
+function scratch(game = 'small race') {
+  const dir = mkdtempSync(path.join(HOME, 'run-'));
   const site = path.join(dir, 'site');
-  mkdirSync(path.join(site, 'city-assets/tiles/sf'), { recursive: true });
-  writeFileSync(path.join(site, 'index.html'), '<!doctype html><title>Fog City</title>\n');
-  writeFileSync(path.join(site, 'release.json'), '{"revision":"0000000000000000000000000000000000000000"}\n');
-  writeFileSync(path.join(site, 'city-assets/tiles/sf/roads.json'), '{}\n');
+  const files = { 'index.html': '<!doctype html><title>Fog City</title>\n', 'release.json': '{"revision":"0000000000000000000000000000000000000000"}\n' };
+  if (game === 'small race') files['street/street-list.json'] = '{}\n';
+  else Object.assign(files, { 'city-assets/tiles/sf/roads.json': '{}\n', 'app-store.json': '{"edition":"app-store","songs":15}\n' });
+  for (const [name, text] of Object.entries(files)) { mkdirSync(path.dirname(path.join(site, name)), { recursive: true }); writeFileSync(path.join(site, name), text); }
   return { dir, site, out: path.join(dir, 'out') };
 }
 
 /** A stand-in for Xcode's command-line tools that reports one Xcode version. */
 function fakeXcode(build, developer) {
-  const bin = mkdtempSync(path.join(tmpdir(), 'fake-xcode-'));
+  const bin = mkdtempSync(path.join(HOME, 'fake-xcode-'));
   writeFileSync(path.join(bin, 'xcodebuild'), `#!/bin/sh\n[ "$1" = -version ] && printf 'Xcode 27\\nBuild version ${build}\\n'\nexit 0\n`, { mode: 0o755 });
   writeFileSync(path.join(bin, 'xcode-select'), `#!/bin/sh\necho '${developer}'\n`, { mode: 0o755 });
   return bin;
@@ -72,12 +75,21 @@ test('the Mac archive builds and stamps the game from this checkout when no buil
   const r = run(['FogCityMac', s.out], { FOG_CITY_TEAM: TEAM, FOG_CITY_BUILD: '7' });
   assert.equal(r.status, 0, r.stderr);
   const head = spawnSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
-  assert.ok(lines(r.stdout, 'node ').some((line) => line.includes('waterfront/build.mjs --public-release --check-host-limits')), r.stdout);
+  assert.ok(lines(r.stdout, 'node ').some((line) => line.includes('waterfront/build.mjs --public-release --app-store --check-host-limits')), r.stdout);
   assert.ok(lines(r.stdout, 'node ').some((line) => line.includes(`stamp-pages.mjs ${s.out}/site ${head}`)), r.stdout);
   const [archive] = lines(r.stdout, 'xcodebuild archive ');
   assert.ok(archive.includes('-scheme FogCityMac') && archive.includes('-destination generic/platform=macOS'), archive);
   assert.ok(archive.includes(`FOG_CITY_SITE_DIR=${s.out}/site`), archive);
   assert.match(readFileSync(path.join(s.out, 'ExportOptions.plist'), 'utf8'), /<key>destination<\/key><string>export<\/string>/);
+});
+
+test('the iPhone and iPad archive builds the small race from this checkout when no built game is given', () => {
+  const s = scratch();
+  const r = run(['FogCityGame', s.out], { FOG_CITY_TEAM: TEAM, FOG_CITY_BUILD: '7' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(lines(r.stdout, 'node ').some((line) => line.includes(`waterfront/phone-race/build.mjs ${s.out}/site`)), r.stdout);
+  assert.doesNotMatch(r.stdout, /waterfront\/build\.mjs|stamp-pages/, 'the small race writes its commit itself, and the full game stays out of the phone');
+  assert.ok(lines(r.stdout, 'xcodebuild archive ')[0].includes(`FOG_CITY_SITE_DIR=${s.out}/site`), r.stdout);
 });
 
 test('an App Store Connect API key goes to Xcode by its path; the script never reads the key', () => {
@@ -97,6 +109,35 @@ test('an App Store Connect API key goes to Xcode by its path; the script never r
   assert.match(defaultPath.stdout, new RegExp(`-authenticationKeyPath \\S*/\\.appstoreconnect/private_keys/AuthKey_${KEY_ID}\\.p8 `));
 });
 
+test('a certificate and a profile on this Mac sign the export; the archive keeps automatic development signing', () => {
+  const s = scratch();
+  const phone = run(['FogCityGame', s.out, 'upload'], {
+    FOG_CITY_TEAM: TEAM, FOG_CITY_SITE_DIR: s.site, FOG_CITY_PROFILE: 'Fog City iOS', FOG_CITY_CERTIFICATE: `iPhone Distribution: Fog & Co (${TEAM})`,
+  });
+  assert.equal(phone.status, 0, phone.stderr);
+  const options = readFileSync(path.join(s.out, 'ExportOptions.plist'), 'utf8');
+  assert.match(options, /<key>signingStyle<\/key><string>manual<\/string>/);
+  assert.ok(options.includes(`<key>signingCertificate</key><string>iPhone Distribution: Fog &amp; Co (${TEAM})</string>`), options);
+  assert.ok(options.includes('<key>provisioningProfiles</key><dict><key>fun.fogcity.player</key><string>Fog City iOS</string></dict>'), options);
+  assert.doesNotMatch(options, /automatic|installerSigningCertificate/);
+  assert.match(phone.stdout, /^Export options: app-store-connect, destination upload, signed with the profile "Fog City iOS" /m);
+  assert.ok(lines(phone.stdout, 'xcodebuild archive ')[0].includes('CODE_SIGN_STYLE=Automatic'), phone.stdout);
+
+  const mac = scratch('full game');
+  const env = { FOG_CITY_TEAM: TEAM, FOG_CITY_SITE_DIR: mac.site, FOG_CITY_PROFILE: 'Fog City Mac', FOG_CITY_CERTIFICATE: 'Apple Distribution' };
+  assert.equal(run(['FogCityMac', mac.out], { ...env, FOG_CITY_INSTALLER_CERTIFICATE: 'Mac Installer Distribution' }).status, 0);
+  assert.ok(readFileSync(path.join(mac.out, 'ExportOptions.plist'), 'utf8').includes('<key>installerSigningCertificate</key><string>Mac Installer Distribution</string>'));
+  for (const [scheme, given, message] of [
+    ['FogCityMac', env, /FOG_CITY_INSTALLER_CERTIFICATE/],
+    ['FogCityGame', { ...env, FOG_CITY_CERTIFICATE: '' }, /FOG_CITY_PROFILE and FOG_CITY_CERTIFICATE together/],
+    ['FogCityGame', { ...env, FOG_CITY_PROFILE: '' }, /FOG_CITY_PROFILE and FOG_CITY_CERTIFICATE together/],
+  ]) {
+    const stopped = run([scheme, scratch().out], given);
+    assert.equal(stopped.status, 2, stopped.stdout);
+    assert.match(stopped.stderr, message);
+  }
+});
+
 test('the build number defaults to the UTC date and time, as the Mac download does', () => {
   const s = scratch();
   const r = run(['FogCityGame', s.out], { FOG_CITY_TEAM: TEAM, FOG_CITY_SITE_DIR: s.site });
@@ -105,7 +146,8 @@ test('the build number defaults to the UTC date and time, as the Mac download do
 });
 
 test('wrong input stops before anything runs', () => {
-  const s = scratch();
+  const s = scratch(), mac = scratch('full game'), website = scratch('full game');
+  rmSync(path.join(website.site, 'app-store.json'));
   const cases = [
     [[], {}, /Usage/],
     [['FogCityWatch', s.out], { FOG_CITY_TEAM: TEAM }, /Usage/],
@@ -116,6 +158,9 @@ test('wrong input stops before anything runs', () => {
     [['FogCityGame', s.out], { FOG_CITY_TEAM: TEAM, FOG_CITY_ASC_KEY_ID: KEY_ID }, /FOG_CITY_ASC_ISSUER_ID/],
     [['FogCityGame', s.out], { FOG_CITY_TEAM: TEAM, FOG_CITY_ASC_ISSUER_ID: ISSUER }, /FOG_CITY_ASC_KEY_ID/],
     [['FogCityGame', s.out], { FOG_CITY_TEAM: TEAM, FOG_CITY_SITE_DIR: s.dir }, /missing index\.html/],
+    [['FogCityGame', s.out], { FOG_CITY_TEAM: TEAM, FOG_CITY_SITE_DIR: mac.site }, /carries the small race.*phone-race\/build\.mjs/],
+    [['FogCityMac', s.out], { FOG_CITY_TEAM: TEAM, FOG_CITY_SITE_DIR: s.site }, /missing city-assets\/tiles\/sf\/roads\.json/],
+    [['FogCityMac', s.out], { FOG_CITY_TEAM: TEAM, FOG_CITY_SITE_DIR: website.site }, /is the website's\. Build it with --app-store/],
     [['FogCityGame', s.site], { FOG_CITY_TEAM: TEAM }, /must be empty/],
   ];
   for (const [args, env, message] of cases) {

@@ -198,8 +198,9 @@ function setShadows(root) {
  * after: a promise; the larger files the city first needs when it is built (the signal poles, the Ferry Building
  * preview) are asked for once it resolves, so they do not share the line with the files the world waits for
  * (load-time/after-downloads.mjs).
+ * handheld: a phone or tablet at Low (load-time/quality.js) gets small street and wall pictures.
  */
-export function loadCityAppearance({ heightFog = false, streetDetail = true, ferryStart = false, after = null } = {}) {
+export function loadCityAppearance({ heightFog = false, streetDetail = true, ferryStart = false, after = null, handheld = false } = {}) {
   const later = load => after ? Promise.resolve(after).then(load) : load();
   setGpuMaterialsEnabled(false);
   const assets = looseAssets(CITY_ASSET_ROOT);
@@ -216,8 +217,9 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true, fer
   installNearCover(shared.ground);
   if (!low) installSteepGround(shared.ground);
   const transitPaint = installThirdStreetPaint(shared);
-  const surfaces = loadSurfaceTextures(shared, bytes, { anisotropy: 8, waitForMaps: waitForSurfaceMaps, onAsphaltAlbedo: crosswalkFinish.setScan });
-  const facadeKit = loadFacadeTextures(shared, bytes, { anisotropy: 8 });
+  const tier = handheld ? 'low' : 'high';
+  const surfaces = loadSurfaceTextures(shared, bytes, { anisotropy: 8, tier, waitForMaps: waitForSurfaceMaps, onAsphaltAlbedo: crosswalkFinish.setScan });
+  const facadeKit = loadFacadeTextures(shared, bytes, { anisotropy: 8, tier });
   void facadeKit.ready.then(r => { if (r.error) console.warn('[city] facade kit', r.error); });
   const windowAtlas = loadWindowAtlas(shared, bytes, { anisotropy: 8, tier: low ? 'low' : 'high' });
   const loader = createTileLoader();

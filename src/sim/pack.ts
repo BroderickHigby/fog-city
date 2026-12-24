@@ -10,6 +10,7 @@
 // Pure: a DataView over the caller's bytes, no I/O. Decoding the whole city (583 tiles,
 // 177,921 buildings) takes about 0.2 s in Node.
 
+import { packedBuilding, type Rings } from "./outlines.ts";
 import type { BuildingCollider, Heightfield, TileCollider } from "./world.ts";
 
 export const FCWC_MAGIC = "FCWC";
@@ -66,6 +67,12 @@ export function decodeColliderPack(bytes: Uint8Array): ColliderPack {
   const verticesOff = align4(buildingsOff + buildingCount * BUILDING_RECORD_BYTES);
   if (bytes.byteLength < verticesOff + vertexBytes) throw new Error("FCWC: truncated");
 
+  // The corners of every building, in one list that the buildings read (outlines.ts).
+  const starts = new Uint32Array(buildingCount + 1);
+  for (let bi = 0; bi < buildingCount; bi++) starts[bi + 1] = starts[bi]! + Math.max(1, dv.getUint16(buildingsOff + bi * BUILDING_RECORD_BYTES + 6, true));
+  const corners = new Int32Array(2 * starts[buildingCount]!);
+  const rings: Rings = { corners, starts };
+
   let vOff = verticesOff;
   const vEnd = verticesOff + vertexBytes;
   const tiles: PackedTile[] = [];
@@ -95,7 +102,9 @@ export function decodeColliderPack(bytes: Uint8Array): ColliderPack {
       const height = dv.getUint16(br + 10, true);
       let x = dv.getInt32(br + 12, true);
       let z = dv.getInt32(br + 16, true);
-      const footprint: Array<[number, number]> = [[x / 100, z / 100]];
+      let c = 2 * starts[bi]!;
+      corners[c++] = x;
+      corners[c++] = z;
       for (let i = 1; i < n; i++) {
         if (vOff + 4 > vEnd) throw new Error("FCWC: vertex stream ends early");
         const dx = dv.getInt16(vOff, true);
@@ -109,10 +118,11 @@ export function decodeColliderPack(bytes: Uint8Array): ColliderPack {
           z += dv.getInt16(vOff + 2, true);
           vOff += 4;
         }
-        footprint.push([x / 100, z / 100]);
+        corners[c++] = x;
+        corners[c++] = z;
       }
       const id = `201006.${pad7(num)}${part ? `-${part}` : ""}${flags & 1 ? "-tower" : ""}`;
-      buildings.push({ id, footprint, baseY: base / 100, topY: (base + height) / 100 });
+      buildings.push(packedBuilding(rings, bi, id, base / 100, (base + height) / 100));
     }
     tiles.push({
       tileId: `t${ix}_${iz}`,

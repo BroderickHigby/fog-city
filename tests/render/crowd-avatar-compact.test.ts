@@ -91,8 +91,14 @@ describe("compact prototype preservation", () => {
     }
     expect(result[0]!.skeleton.bones.map(b => b.name)).toEqual(originals[0]!.skeleton.bones.map(b => b.name));
     expect(result[0]!.geometry.getAttribute("position").count).toBe(originals.reduce((sum, mesh) => sum + mesh.geometry.getAttribute("position").count, 0));
-    expect(Object.keys(result[0]!.geometry.attributes).sort()).toEqual([...new Set([...Object.keys(originals[0]!.geometry.attributes),"uv1","uv2"])].sort());
-    for (const attr of Object.keys(originals[0]!.geometry.attributes).filter(name=>!["uv","uv1","uv2"].includes(name))) {
+    // The files' vertex colours are white throughout, and nothing reads a second set: neither goes to the graphics chip.
+    const kept = Object.keys(originals[0]!.geometry.attributes).filter(name => !["color", "color_1"].includes(name));
+    for (const mesh of originals) { const color = mesh.geometry.getAttribute("color");
+      for (let i = 0; color && i < color.count; i++) for (let k = 0; k < color.itemSize; k++) if (color.getComponent(i, k) !== 1) throw new Error(`${file} has a tinted vertex`);
+    }
+    expect(Object.keys(result[0]!.geometry.attributes).sort()).toEqual([...new Set([...kept,"uv1","uv2"])].sort());
+    expect((result[0]!.material as THREE.MeshStandardMaterial).vertexColors).toBe(false);
+    for (const attr of kept.filter(name=>!["uv","uv1","uv2"].includes(name))) {
       const merged = result[0]!.geometry.getAttribute(attr); let at = 0;
       for (const mesh of originals) { const a = mesh.geometry.getAttribute(attr);
         expect(merged.itemSize).toBe(a.itemSize);expect(merged.normalized).toBe(a.normalized);expect(merged.array.constructor).toBe(a.array.constructor);
@@ -236,6 +242,7 @@ describe("a crowd body on a phone (saveCrowdMemory)", () => {
       const { map, normalMap } = mesh.material as THREE.MeshStandardMaterial;
       for (const texture of [map, normalMap]) if (texture) texture.source = new THREE.Source({ width: 256, height: 512 });
       mesh.geometry.setAttribute("uv", new THREE.Float32BufferAttribute([-.01, .25, .5, .25, .25, .9], 2)); // (inside the gutter, as the real bodies are)
+      mesh.geometry.setAttribute("tangent", new THREE.Float32BufferAttribute([1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1], 4));
     }
     const compact = await compactCrowdAvatar(root), material = compact.material as THREE.MeshStandardMaterial;
     owned.push({ dispose() { compact.geometry.dispose(); material.map!.dispose(); material.normalMap!.dispose(); material.roughnessMap!.dispose(); material.dispose(); compact.skeleton.dispose(); } });
@@ -265,6 +272,17 @@ describe("a crowd body on a phone (saveCrowdMemory)", () => {
       expect(texture.source.dataReady).toBe(false);
       expect(texture.onUpdate).toBeNull();
     }
+  });
+
+  it("reads normal maps at their own side, and leaves out the tangents of a plain body", async () => {
+    saveCrowdMemory({ side: 256, dataSide: 128, plain: true });
+    const { map, normalMap, canvases, geometry } = await body();
+    expect(new Set(canvases)).toEqual(new Set(["128x256", "64x128"]));
+    expect(map.image.width).toBe(128 + 32);
+    expect(normalMap.image.width).toBe(64 + 32);
+    expect(geometry.getAttribute("tangent")).toBeUndefined();
+    saveCrowdMemory({ side: 256 });
+    expect((await body()).geometry.getAttribute("tangent")).toBeDefined();
   });
 
   it("keeps the full side and the bytes everywhere else", async () => {

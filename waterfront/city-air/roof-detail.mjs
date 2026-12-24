@@ -8,6 +8,7 @@
 // dark inner face, light wells as dark notches on the party walls, a stair head on most
 // three-storey and taller flats, scattered skylights, and pale cap-sheet or dark torch-down
 // roofs. Visual only: colliders and the shipped tile meshes do not change.
+import { outlineOf } from '../../src/sim/outlines.ts';
 
 import { addHipRoof, hipRoof } from './hip-roof.mjs';
 
@@ -151,7 +152,7 @@ function fixWinding(B, from) {
 
 /** How a parcel reads from the air: its kind decides parapet, equipment and finishes. */
 export function roofPlan(b) {
-  const pts = cleanRing(b.footprint);
+  const pts = cleanRing(outlineOf(b));
   if (!pts || b.underY !== undefined || !(b.topY > b.baseY)) return null;
   const H = b.topY - b.baseY, area = Math.abs(ringArea(pts));
   if (H < 3.2 || area < 10) return null;
@@ -326,7 +327,7 @@ export function* buildRoofsSteps(buildings, skip = () => false, chunk = 6) {
   // Parcels by 20 m cell, for the party-wall test: the top of whatever stands at (x, z).
   const grid = new Map(), rings = new Map();
   for (const b of buildings) {
-    const pts = b && typeof b.id === 'string' && b.underY === undefined ? cleanRing(b.footprint) : null;
+    const pts = b && typeof b.id === 'string' && b.underY === undefined ? cleanRing(outlineOf(b)) : null;
     if (!pts) continue;
     rings.set(b.id, pts);
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;

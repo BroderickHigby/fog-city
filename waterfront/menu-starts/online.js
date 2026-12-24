@@ -1,3 +1,4 @@
+import { startupStep } from '../load-time/startup.mjs';
 import { startLoadingPhoto } from './loading-photo.mjs';
 
 // A normal web visit can stop at the platform choice. Bundled apps, game
@@ -21,6 +22,7 @@ export function prepareOnline($, eligible, cancel) {
   function load() {
     if (!assets.isConnected) return;
     assets.remove();
+    startupStep('download');
     if (eligible) onlineStartMs = performance.now();
     // (before the packs: the bar then goes under the picture, load-time/bar.js)
     startLoadingPhoto();
@@ -32,8 +34,9 @@ export function prepareOnline($, eligible, cancel) {
     window.__fcStartPacks();
     document.head.append(graph);
   }
-  if (!eligible) { load(); return null; }
+  // (the page of the App Store edition offers no other platform: app-store/edition.mjs)
   const platforms = $('platforms');
+  if (!eligible || !platforms) { load(); return null; }
   $('play-iphone').onclick = () => $('phone-play').showModal();
   $('start-options').addEventListener('click', load, { once: true });
   return {

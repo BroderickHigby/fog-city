@@ -7,7 +7,7 @@ import { rgb } from './geometry.js';
 import { polyFrame } from './moscone.js';
 import { SURVEY } from './survey.mjs';
 import { EAST_WALL, GANGWAY_MATCH_M } from './sites.mjs';
-import { DECK_TOP } from '../harbor/plan.mjs';
+import { DECK_TOP } from '../harbor/parts.mjs';
 
 const C = {
   concrete: rgb(0xa9a49a),
