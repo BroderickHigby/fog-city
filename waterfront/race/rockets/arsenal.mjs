@@ -39,6 +39,20 @@ export const BLAST = Object.freeze({
   up: Object.freeze({ explode: 9.5, flip: 6.2 }), away: Object.freeze({ explode: 6.5, flip: 6 }), spin: Object.freeze({ explode: 3.4, flip: 2.6 }),
 });
 
+/** Who is out of a race after a blast: at most `most` of the rivals, and a rival's rocket only at a car's `hits`th direct hit. */
+// (every direct hit put its car out: 12 to 16 of 23 rivals in each of 14 bot races, 2026-12-24, so a place was won by staying
+// whole. Now most hits cost a rival the seconds of a flip and the way back up; a race of 24 loses 7 cars at most)
+export const OUT = Object.freeze({ most: 1 / 3, hits: 2 });
+/**
+ * The blast as the race takes it: an 'explode' stays one when it puts the car out, else it is a 'flip' (as hard a throw, but he
+ * drives on). `taken`: direct hits the car took before this one, `out` rivals out so far, `field` the rivals at the start.
+ */
+export function verdict(b, { taken = 0, out = 0, field = 0 } = {}) {
+  if (b.outcome !== 'explode' || b.key === 'player') return b;
+  const last = b.struck && (b.by === 'player' || taken + 1 >= OUT.hits) && out < Math.max(1, Math.floor(field * OUT.most));
+  return last ? b : { ...b, outcome: 'flip' };
+}
+
 /** A seeded sequence in [0, 1) (mulberry32). */
 export function seq(seed) {
   let a = seed >>> 0;
@@ -234,7 +248,7 @@ export function blastAt(at, cars, struck = null, by = null, rand = seq(1)) {
     const roll = side * w, pitch = (rand() - .5) * w * .9, yaw = (rand() - .5) * w * .6;
     // (a roll is about the forward axis, a pitch about the right axis: world vectors)
     const rx = -f.z, rz = f.x;
-    out.push({ key: c.key, outcome, by, d,
+    out.push({ key: c.key, outcome, by, d, struck: c.key === struck,
       kick: { x: ux * away * light, y: up * light, z: uz * away * light },
       spin: { x: (f.x * roll + rx * pitch) * light, y: yaw * light, z: (f.z * roll + rz * pitch) * light } });
   }

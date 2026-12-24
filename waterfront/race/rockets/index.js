@@ -8,7 +8,7 @@
 // back on the course (it only flipped) or out of the race (it exploded). At most `loose` cars are thrown
 // at once (fewer on phones); past that a blast only shoves. A blast on the player: his own car's tumble
 // (suspension.mjs) and a lift, so the race's own reset puts him back.
-import { createArsenal, stepArsenal, launcherHud, ROCKET } from './arsenal.mjs';
+import { createArsenal, stepArsenal, launcherHud, verdict, ROCKET } from './arsenal.mjs';
 import { loadEngine, loadedEngine, createWreckWorld, rotate } from '../../physics/engine.mjs';
 import { createRocketView } from './view.js';
 import { createRocketHud } from './hud.js';
@@ -52,6 +52,8 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
   const loose = new Map(); // key -> { t, outcome, rest, prev, now, root }
   const stats = { launches: 0, bursts: 0, pops: 0, exploded: 0, flipped: 0, shoved: 0, playerHits: 0, released: 0, settled: 0 };
   const wreckage = new Map(); // key -> the same, for a car that is out: still in the wreck world, so what runs into it moves it
+  const taken = new Map(), outs = new Set(); // (this race: direct hits by car, the cars out)
+  let fieldSize = 0;
   const maxLoose = small ? ROCKETS.loose.small : ROCKETS.loose.big;
   const ensureView = () => (view ??= createRocketView({ scene, small, ground }));
   const ensureHud = () => (hud ??= createRocketHud({ parent: hudParent, onFire: () => trigger() }));
@@ -84,6 +86,7 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
     if (id === raceId) return;
     raceId = id;
     pendingPlayer = null; pendingBump = null;
+    taken.clear(); outs.clear(); fieldSize = 0;
     if (!loose.size && !wreckage.size && !arsenal.rockets.length) return;
     loose.clear();
     wreckage.clear();
@@ -128,6 +131,7 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
     const l = loose.get(key);
     if (!l || l.exploded) return;
     l.exploded = true; l.outcome = 'explode';
+    outs.add(key);
     stats.exploded++;
     ensureView().events([{ type: 'explode', key, pose: () => wrecks?.pose(key) ?? null }]);
     audio?.boom(1);
@@ -143,7 +147,9 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
     }
     const c = byKey.get(b.key);
     if (!c) return;
-    if (!throwCar(c, b)) stats.shoved++;
+    const v = verdict(b, { taken: taken.get(b.key) ?? 0, out: outs.size, field: fieldSize });
+    if (b.struck) taken.set(b.key, (taken.get(b.key) ?? 0) + 1);
+    if (!throwCar(c, v)) stats.shoved++;
   }
 
   /** True when this race's course has rockets (not the opening race, unless everywhere). */
@@ -176,6 +182,7 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
       return;
     }
     idle = 0;
+    fieldSize = Math.max(fieldSize, race.raceCars().length);
     const list = cars(), byKey = new Map(list.map((c) => [c.key, c]));
     const rivals = list.filter((c) => c.key !== 'player' && !c.loose && c.state === 'driving').map((c) => c.key);
     // (no rockets until the engine is ready to throw what they hit)

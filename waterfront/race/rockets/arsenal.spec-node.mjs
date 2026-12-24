@@ -1,7 +1,7 @@
 // Rockets (arsenal.mjs): firing, lock-on, hits, bursts, what a blast does, and people kept safe.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createArsenal, stepArsenal, fire, lockOn, blastAt, launcherHud, ROCKET, BLAST } from './arsenal.mjs';
+import { createArsenal, stepArsenal, fire, lockOn, blastAt, verdict, launcherHud, ROCKET, BLAST } from './arsenal.mjs';
 
 const car = (key, x, z, heading = 0, extra = {}) => ({ key, x, y: 0, z, heading, speed: 0, half: { x: .95, y: .75, z: 2.3 }, mass: 1500, ...extra });
 const run = (a, ctx, ticks) => { const all = { events: [], blasts: [] }; for (let i = 0; i < ticks; i++) { const r = stepArsenal(a, ctx(i)); a = r.arsenal; all.events.push(...r.events); all.blasts.push(...r.blasts); } return { a, ...all }; };
@@ -94,4 +94,17 @@ test('a rocket that meets a wall bursts at the wall, so a person beyond it is ju
 test('the same burst throws a heavy car slower than a light one', () => {
   const car = (mass) => blastAt({ x: 0, y: 0, z: 0 }, [{ key: 'a', x: 4, y: 0, z: 0, heading: 0, mass, half: { x: .95, y: .75, z: 2.2 } }])[0].kick;
   assert.ok(Math.abs(car(2800).y * 2 - car(1400).y) < 1e-9 && Math.abs(car(2800).x * 2 - car(1400).x) < 1e-9);
+});
+
+test('a direct hit of the player puts a rival out; a rival\'s rocket only at the second; never over a third of the field', () => {
+  const hit = { key: 'race:moss', by: 'race:kit', outcome: 'explode', struck: true }, field = 23;
+  assert.equal(verdict(hit, { taken: 0, out: 0, field }).outcome, 'flip');
+  assert.equal(verdict(hit, { taken: 1, out: 0, field }).outcome, 'explode');
+  assert.equal(verdict({ ...hit, by: 'player' }, { taken: 0, out: 0, field }).outcome, 'explode');
+  assert.equal(verdict({ ...hit, by: 'player' }, { taken: 0, out: 6, field }).outcome, 'explode');
+  assert.equal(verdict({ ...hit, by: 'player' }, { taken: 3, out: 7, field }).outcome, 'flip', 'seven of 23 are out');
+  assert.equal(verdict({ ...hit, by: 'player', struck: false }, { taken: 3, out: 0, field }).outcome, 'flip', 'a car beside the burst drives on');
+  assert.equal(verdict({ ...hit, by: 'player' }, { out: 0, field: 1 }).outcome, 'explode', 'a duel');
+  const own = { key: 'player', by: 'race:kit', outcome: 'explode', struck: true };
+  assert.equal(verdict(own, { field }), own);
 });
