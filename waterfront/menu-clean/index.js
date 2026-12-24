@@ -9,6 +9,7 @@
 import { arrangeMenu, LABELS, PAUSE_NAME_PASS, padEdges, stepIndex } from './model.mjs';
 import { nameKeeper } from './name.mjs';
 import { flightAvailable } from '../flight-access.mjs';
+import { openingHintNow } from '../race/opening-prize.mjs';
 
 const CSS = `
 #intro .mc-front { display: grid; gap: 12px; }
@@ -156,7 +157,7 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
       primaryBox.replaceChildren(p);
       // (a touch screen has no E key: its "Find a fare" button, main.js, finds the fare)
       const touchHint = globalThis.matchMedia?.('(pointer: coarse)').matches;
-      hint.textContent = plan.primary === 'sticky-intro-race' ? 'Earn $1,000'
+      hint.textContent = plan.primary === 'sticky-intro-race' ? openingHintNow()
         : touchHint ? 'Drive anywhere. Tap Find a fare to pick up riders.' : 'Drive anywhere. Pick up fares with E.';
       primaryBox.append(hint);
       if (plan.alt) { const a = items.get(plan.alt); a.classList.add('mc-alt'); a.classList.remove('quiet'); primaryBox.append(a); }

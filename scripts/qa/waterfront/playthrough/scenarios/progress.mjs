@@ -6,6 +6,7 @@
 import { StepFailed } from '../session.mjs';
 import { PAINTS, HORNS, forSale, priceText } from '../../../../../waterfront/progress/catalog.mjs';
 import { signedDollars } from '../../../../../waterfront/taximeter.mjs';
+import { PURSE } from './races.mjs';
 
 const page = new URL('./progress.page.js', import.meta.url);
 const dollars = (cents) => '$' + (cents / 100).toFixed(2);
@@ -159,15 +160,23 @@ const firstPurchase = {
     });
     if (!kept.ok) return;
 
-    await s.step('The opening race again after the reload: does it pay $1,000 again?', async () => {
-      const before = (await s.view()).earnings.cents;
+    // (the owner decision of 2026-12-23: the opening race pays its $1,000 once per player, saved; a later
+    // opening race pays the purse by place, waterfront/race/opening-prize.mjs)
+    await s.step('The opening race again after the reload: it pays the purse by place, not the $1,000 again', async () => {
+      const v0 = await s.view(), before = v0.earnings.cents, seen = new Set(Object.keys(v0.earnings.recent ?? {}));
       if (!await s.click('#sticky-intro-race', { must: false })) return { offered: false };
       await s.until('the race to leave the menu', (v) => v.mode === 'driver' && v.race.phase !== 'idle', { sim: 20, wall: 90 });
       await raceToEnd(s, 'the finish line');
       const end = await s.until('the race to end', (v) => v.race.phase === 'idle' && v.race.result, { sim: 30 });
-      await s.until('the reward on the meter', (v) => v.earnings.cents !== before, { sim: 15 }).catch(() => null);
-      const v = await s.view();
-      return { offered: true, place: end.race.result?.position, before: dollars(before), after: dollars(v.earnings.cents), paidAgain: v.earnings.cents - before };
+      const place = end.race.result?.position, want = PURSE[place - 1] ?? 0;
+      // (only the race's own wallet lines: the game loops may book a rank or a gig line beside them)
+      const raceLines = (v) => Object.entries(v.earnings.recent ?? {}).filter(([id]) => id.startsWith('race:') && !seen.has(id));
+      const paid = (v) => raceLines(v).reduce((sum, [, cents]) => sum + cents, 0);
+      await s.until('the purse on the meter', (v) => paid(v) === want, { sim: 15 }).catch(() => null);
+      const v = await s.view(), lines = raceLines(v);
+      if (lines.some(([id]) => id.endsWith(':finish'))) throw new StepFailed('The opening race paid its $1,000 again after the reload: the prize pays once per player', { place, lines });
+      if (paid(v) !== want) throw new StepFailed(`The opening race after the reload paid ${dollars(paid(v))} for place ${place}, not the purse ${dollars(want)}`, { place, lines });
+      return { offered: true, place, before: dollars(before), after: dollars(v.earnings.cents), purse: dollars(want), lines: Object.fromEntries(lines) };
     });
 
     await s.step('Buy the most expensive item the money now reaches', async () => {

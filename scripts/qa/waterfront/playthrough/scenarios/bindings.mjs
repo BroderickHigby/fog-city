@@ -172,13 +172,19 @@ export const scenario = {
       return { list: list && (list.open ?? list), race: b.race, after: end.race.phase, cents: end.earnings.cents };
     });
 
-    await s.step('H twice a minute after the first drive: the guide says it challenges Dax', async () => {
+    await s.step('H twice a minute after the first drive: the guide says it works when Dax calls', async () => {
+      // (Dax calls once, on the first drive: the "Honk to race Dax (H)" notice, race/state.mjs. The guide says
+      // "H twice when Dax calls", the owner decision of 2026-12-23; after the call, T starts a race.)
       await s.pass(50);
       const a = await look(s);
+      const guide = await s.eval(() => [...document.querySelectorAll('#intro-keys .binding-list > div')]
+        .map((row) => [row.querySelector('dt')?.textContent ?? '', (row.querySelector('dd')?.textContent ?? '').replace(/\s+/g, ' ').trim()])
+        .find(([action]) => /Dax/.test(action)) ?? null);
       const v = await honk();
-      if (!['offered', 'grid', 'countdown'].includes(v.race)) throw new StepFailed(`Two honks ${Math.round(v.t)} s into the game gave the race phase "${v.race}": the guide's "Challenge Dax: H twice" did nothing`, { a, v });
-      await stopRace();
-      return { race: v.race };
+      const raced = ['offered', 'grid', 'countdown'].includes(v.race);
+      if (!raced && !/\bwhen Dax calls\b/.test(guide?.[1] ?? '')) throw new StepFailed(`Two honks ${Math.round(v.t)} s into the game gave the race phase "${v.race}", and the guide's "${guide?.join(': ') ?? 'Challenge Dax'}" does not say they work only when Dax calls`, { a, v, guide });
+      if (raced) await stopRace();
+      return { race: v.race, guide: guide?.join(': ') ?? null };
     });
 
     await s.step('R returns the car to the route', async () => {

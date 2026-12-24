@@ -220,7 +220,8 @@ export function attachSticky(ctx) {
     // for the board: its answer only adds the best time to the notice, when it comes while the notice shows.)
     leaveRace();
     const placeText = ordinal(place) + ' of ' + of;
-    // (a paid first race or an unpaid "Race again" both book the loop's fare to Fort Point)
+    // (any finish books the loop's fare to Fort Point. The $1,000 pays once per player, race/opening-prize.mjs, and a
+    // later finish pays the purse by place)
     const booked = act.startParkRide();
     run = booked ? raceDone(run, { place, of, seconds }, runT) : runOff(run);
     const line = r.reward ? placeText + ' · ' + time(seconds)
@@ -545,7 +546,8 @@ export function attachSticky(ctx) {
     if (onOpening && raceInfo.openingRun && result && (info.phase === 'result' || info.phase === 'banner') && opening.finishShown !== info.raceId) {
       opening.finishShown = info.raceId;
       toastUntil = 0;
-      if (raceInfo.how === 'line' && (result.reward > 0 || result.seconds > 0) && raceInfo.field.crossed.player > 0) showFinish(raceInfo);
+      // (a finish to the line: the first pays $1,000, a later one the purse by place, race/opening-prize.mjs)
+      if (raceInfo.how === 'line' && (result.reward > 0 || result.how === 'line' || result.seconds > 0) && raceInfo.field.crossed.player > 0) showFinish(raceInfo);
       else { run = runOff(run); leaveRace(); offerAgain('Race unfinished', 'No finish reward', false); }
     }
     // (the finish card stays after the race's own result time, until a choice; a honked rematch closes it)
