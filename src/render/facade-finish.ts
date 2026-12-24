@@ -34,13 +34,13 @@ const HOUSES = [
   0xd0b98e, 0xc8af84, 0xd4bd94, 0xbca680, // beige and tan
   0xc9bfab, 0xbab09c, 0xd4cab6, // warm gray
   0xead08a, 0xeec5ae, 0xc6cfae, 0xbccfc6, 0xe4bf7c, // yellow, pink, sage, pale blue-green, gold
-  0x9c4a30, 0x826a48, // brick red, brown shingle
+  0xa04c2a, 0x826a48, // brick red, brown shingle
 ] as const;
 
 const FINISHES = [
   { colors: [0xc9b594, 0xd9cdb2, 0xc2b19c, 0xbeb9aa, 0xd6c4a6], sash: [DOUBLE_HUNG, SIX_OVER_ONE, PAIRED_CASEMENT, TRANSOM, SIX_OVER_SIX] },
   { colors: [0xd8c4a4, 0xb9b5a6, 0xd2bf9f, 0xc4b5a2, 0xcac5b8], sash: [DECO, TRANSOM, PICTURE, PAIRED_CASEMENT] },
-  { colors: [0xa65c40, 0xb0764f, 0xba985e, 0xb8ad9a, 0x9c8a74, 0x8e4a32], sash: [INDUSTRIAL, INDUSTRIAL_PIVOT, SIX_OVER_SIX, DECO] },
+  { colors: [0xa9603a, 0xb0764f, 0xba985e, 0xb8ad9a, 0x9c8a74, 0x945230], sash: [INDUSTRIAL, INDUSTRIAL_PIVOT, SIX_OVER_SIX, DECO] },
   { colors: HOUSES, sash: [DOUBLE_HUNG, SIX_OVER_ONE, SIX_OVER_SIX, PAIRED_CASEMENT, PICTURE, TRANSOM] },
   { colors: [0x7d8d8c, 0xc2bbab, 0xafada5, 0x958e80, 0xa9a08f], sash: [RIBBON, AWNING, SINGLE, PICTURE] },
 ] as const;
