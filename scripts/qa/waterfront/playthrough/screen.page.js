@@ -34,6 +34,11 @@ const screenWatch = (() => {
     for (let e = n; e && e !== document.body; e = e.parentElement) if (e.id && !LAYERS.has(e.id)) return e.id;
     return n.tagName.toLowerCase() + (typeof n.className === 'string' && n.className ? '.' + n.className.trim().split(/\s+/).join('.') : '');
   }
+  // (the touch buttons have no ids: "Drift" and "Boost" are two panels, not one that is covered twice a second)
+  function panelOf(n) {
+    const name = nameOf(n), button = /^button\b/.test(name) && n.closest('button');
+    return button ? `${name} ${lineOf(button)}`.trim() : name;
+  }
   /** Is `n` on the screen: a size, not hidden, not a full-screen effect, not the game's own picture? */
   function shows(n) {
     const r = n.getBoundingClientRect();
@@ -59,7 +64,7 @@ const screenWatch = (() => {
       if (/^(SCRIPT|STYLE)$/.test(n.tagName) || !shows(n)) continue;
       const box = drawn(n);
       if (!box?.width || (box.width > innerWidth * .8 && box.height > innerHeight * .8) || opacityOf(n) < .4) continue;
-      all.push({ n, box, words: wordsBox(n), what: nameOf(n) });
+      all.push({ n, box, words: wordsBox(n), what: panelOf(n) });
     }
     const boxOf = new Map(all.map((a) => [a.n, a]));
     const over = (a, b) => b.what !== a.what && !related(a.n, b.n) && !apart(a.words, b.box);

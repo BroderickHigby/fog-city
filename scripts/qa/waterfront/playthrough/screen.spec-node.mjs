@@ -51,6 +51,9 @@ test('words that another panel lies on are found, with both texts and the share 
     // (the panel under the words is their background: only the caption's own words can be the covered ones then)
     const under = await look('#caption { z-index: -1; }');
     assert.ok(under.every((c) => c.what === 'caption' && c.by === 'note'), JSON.stringify(under));
+    // (touch buttons without ids: each one is a panel)
+    await page.evaluate(() => document.getElementById('hud').insertAdjacentHTML('beforeend', '<button style="top: 200px; width: 80px">Drift</button><button style="top: 200px; left: 200px; width: 80px">Boost</button><div id="fare" style="top: 195px; height: 40px; background: #123">Pick-up</div>'));
+    assert.deepEqual((await look('#caption { top: 20px; }')).map((c) => [c.what, c.by, c.text]), [['button Drift', 'fare', 'Drift'], ['button Boost', 'fare', 'Boost']]);
     assert.equal(await page.evaluate(() => document.querySelectorAll('style').length), 1, 'the look leaves the page as it was');
     await page.setViewportSize({ width: 480, height: 300 });
     assert.deepEqual(await look(), [], 'a window smaller than any phone’s is a bot’s own');
