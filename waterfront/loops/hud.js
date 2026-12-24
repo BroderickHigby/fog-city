@@ -67,30 +67,35 @@ const CSS = `
 @media (pointer:coarse){#loops-hud .lp-tap::after{content:"";position:absolute;inset:-8px 0}}
 /* Every touch screen (a tablet too): the street card with its small map and "Find a fare" sits under the place name, so the
    left column starts under the card, never over it (the gig tracker is a button: it would take the card's taps). The
-   phone places below win on a phone. (--pad-top and --map-height are the game's touch layout, style.css, on body.) */
+   phone places below win on a phone. (The --pad and --map sizes are the game's touch layout, style.css, on body: --pad-top
+   is under the notch.) */
 @media (pointer:coarse){
   #loops-hud .loops-col[data-slot=left],#loops-hud.perf .loops-col[data-slot=left]{top:calc(var(--pad-top,10px) + var(--map-height,74px) + 158px);left:var(--pad-left,16px)}
-  /* (the game's own lines, the fare step and Bay FM's caption button, stand on the right under the Playground button,
+  /* (the game's own lines, the fare step and Bay FM's caption button, stand on the right under the map button,
      where the right column is: the flow card steps aside while they show; on a phone held sideways they are apart) */
   body:has(#hud-messages>:is(#notice,#caption-toggle):not([hidden])) #loops-hud .loops-col[data-slot=right]{visibility:hidden}
 }
 /* Phones. Landscape: the street card fills the left side under the header, so the left column is at the top in the
-   middle; the right column is under the Menu, Photo and Playground buttons. Portrait: under the street card. */
+   middle; the right column is under the Menu, Photo and map buttons. Portrait: under the street card. */
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape){
-  #loops-hud .loops-col[data-slot=left],#loops-hud.perf .loops-col[data-slot=left]{top:8px;left:50%;transform:translateX(-50%);width:min(270px,38vw);align-items:center}
+  /* (in the top row between the place name and the buttons: Race, Photo, Menu, and Multiplayer when the game is online) */
+  #loops-hud{--place:225px;--buttons:203px}body:has(#mp-open) #loops-hud{--buttons:287px}
+  #loops-hud .loops-col[data-slot=left],#loops-hud.perf .loops-col[data-slot=left]{top:8px;left:calc(var(--pad-left,12px) + var(--place) + 8px);right:calc(var(--pad-right,12px) + var(--buttons) + 8px);width:auto;max-width:270px;margin-inline:auto;align-items:center}
   #loops-hud .loops-col[data-slot=right]{top:112px;right:max(16px,env(safe-area-inset-right));width:210px}
   body:has(#race-caption:not([hidden])) #loops-hud .loops-col[data-slot=left]>:not(:first-child){visibility:hidden}
   body:has(#hud-messages>:is(#notice,#caption-toggle):not([hidden])) #loops-hud .loops-col[data-slot=right]{visibility:visible}
 }
+/* (a small one: the place name and the cash are no wider than the street card under them) */
+@media (pointer:coarse) and (max-height:480px) and (max-width:740px) and (orientation:landscape){#loops-hud{--place:148px}#hud header{max-width:148px}#hud #ride-count{display:none}}
 @media (pointer:coarse) and (max-width:460px) and (orientation:portrait){
-  #loops-hud .loops-col[data-slot=left],#loops-hud.perf .loops-col[data-slot=left]{top:232px;left:10px;width:min(250px,calc(100vw - 20px))}
-  #loops-hud .loops-col[data-slot=right]{top:112px;right:10px;width:min(190px,calc(50vw - 14px))}
-  body:has(#race-caption:not([hidden])) #loops-hud .loops-col[data-slot=right]{top:214px}
-  /* (in a fare the Playground button moves under the street card, down to about 234 px: the column goes under it) */
+  #loops-hud .loops-col[data-slot=left],#loops-hud.perf .loops-col[data-slot=left]{top:calc(var(--pad-top,10px) + 222px);left:var(--pad-left,12px);width:min(250px,calc(100vw - 24px))}
+  #loops-hud .loops-col[data-slot=right]{top:calc(var(--pad-top,10px) + 102px);right:var(--pad-right,12px);width:min(190px,calc(50vw - 16px))}
+  body:has(#race-caption:not([hidden])) #loops-hud .loops-col[data-slot=right]{top:calc(var(--pad-top,10px) + 204px)}
+  /* (in a fare the map button moves under the street card: the column goes under it) */
   body:has(#trip-meter:not([hidden])) #loops-hud .loops-col[data-slot=left]{top:calc(var(--pad-top,10px) + var(--map-height,74px) + 164px)}
-  /* (the waypoint's label with its × is in the middle, down to 267 px: the column goes under it, never over it,
-     since the gig tracker is a button and would take its taps) */
-  body:has(#pg-way:not([hidden])) #loops-hud .loops-col[data-slot=left]{top:268px}
+  /* (the waypoint's label with its × is in the middle, just under the street card: the column goes under it, never over
+     it, since the gig tracker is a button and would take its taps) */
+  body:has(#pg-way:not([hidden])) #loops-hud .loops-col[data-slot=left]{top:calc(var(--pad-top,10px) + 258px)}
   /* (Bay FM's caption, opened, reaches down over the column: the column steps aside, the notes wait meanwhile) */
   body:has(#caption-toggle[aria-expanded=true]:not([hidden])) #loops-hud .loops-col[data-slot=left]{visibility:hidden}
 }

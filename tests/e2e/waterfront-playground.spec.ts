@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { fullDriveScreen, misplaced, PHONE_CONTROLS, PHONE_SCREENS, phoneHolder } from "./phone-screens.ts";
 
 // The Playground's own screens (waterfront/playground): the start card, the run box with its Stop button, the result card
 // and the city map, on a computer and on a phone. (Owner, 2026-12-24: "Way too much text and stuff going on on this
@@ -8,6 +9,7 @@ type Challenge = { id: string; kind: string; name: string; start: { x: number; z
 type W = {
   __fogPlayground: {
     list(): Challenge[]; phase(): string; openMap(): void; closeMap(): void; state(): { last: { failed?: string } | null };
+    setWaypoint(at: { id: string }): unknown; clearWaypoint(): void; start(id: string): unknown;
     map(): { open: boolean; size: [number, number]; project(x: number, z: number): { x: number; y: number }; look(x: number, z: number, k?: number): void };
   };
   __stand: { stand(x: number, z: number): boolean; first: string };
@@ -130,3 +132,41 @@ for (const [shape, use] of Object.entries(SHAPES)) {
     });
   });
 }
+
+test.describe("phones of every size", () => {
+  test.use(SHAPES["a phone held upright"]);
+
+  test("nothing of a challenge is under the notch, past an edge or on the game's own buttons", async ({ page }) => {
+    const errors = await openGame(page), hold = await phoneHolder(page), wrong: string[] = [];
+    await fullDriveScreen(page);
+    const everyPhone = async (what: string, pieces: string, controls?: string) => {
+      for (const screen of PHONE_SCREENS) {
+        await hold(screen);
+        wrong.push(...(await misplaced(page, screen, pieces, controls)).map((fault) => `${what}: ${fault}`));
+      }
+    };
+    await everyPhone("a drive", "#pg-open");
+    const { far, photo } = await page.evaluate(() => {
+      const pg = (window as unknown as W).__fogPlayground, list = pg.list(), byName = [...list].sort((a, b) => b.name.length - a.name.length);
+      return { far: byName[0]!, photo: list.find((c) => c.kind === "photo")! };
+    });
+    await page.evaluate((id) => { (window as unknown as W).__fogPlayground.setWaypoint({ id }); }, photo.id);
+    await expect(page.locator("#pg-way")).toBeVisible();
+    await everyPhone("a waypoint", "#pg-open, #pg-arrow .lab");
+    await page.evaluate(() => (window as unknown as W).__fogPlayground.clearWaypoint());
+    // The start card with the longest name: it may stand over the street card, not over the thumbs' controls.
+    await page.evaluate((c) => { (window as unknown as W).__stand.stand(c.start.x, c.start.z); }, far);
+    await phase(page, "intro");
+    await everyPhone("the start card", ".pg-card", PHONE_CONTROLS.replace("#navcard, ", ""));
+    await page.evaluate((id) => { (window as unknown as W).__fogPlayground.start(id); }, photo.id);
+    await phase(page, "run");
+    await page.addStyleTag({ content: "#pg-toast{opacity:1!important}" });
+    await page.evaluate(() => { document.getElementById("pg-toast")!.textContent = "Ferry Building clock tower: 2 to go"; });
+    await everyPhone("a run", "#pg-run, #pg-arrow .lab, #pg-toast");
+    await expect(page.locator("#pg-count")).toBeHidden();
+    await page.evaluate(() => { const go = document.getElementById("pg-count")!; go.textContent = "GO!"; go.hidden = false; document.getElementById("pg-toast")!.hidden = true; });
+    await everyPhone("the start of a run", "#pg-run, #pg-arrow .lab, #pg-count");
+    expect(wrong).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+});

@@ -50,6 +50,10 @@ const CSS = `
 .pg-card h2{margin:4px 0 4px;font:800 27px/1.1 system-ui}.pg-card p{margin:0 0 10px;color:#d9e0dc}
 .pg-card .meta{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:#a9b6b3;margin-bottom:12px}
 .pg-card .meta b{color:#f8f1df}.pg-card .row{display:flex;gap:8px}.pg-card .row button{flex:1}
+/* (a phone: smaller, and never on the thumbs' controls: held sideways over the speed, held upright over the buttons) */
+@media (pointer:coarse) and (max-height:480px) and (orientation:landscape),(pointer:coarse) and (max-width:460px) and (orientation:portrait){.pg-card{padding:13px 16px 14px}.pg-card h2{font-size:22px}}
+@media (pointer:coarse) and (max-height:480px) and (orientation:landscape){.pg-card{bottom:calc(var(--pad-bottom,12px) + 52px)}}
+@media (pointer:coarse) and (max-width:460px) and (orientation:portrait){.pg-card{bottom:calc(var(--pad-bottom,12px) + var(--pad-height,176px) + 10px)}}
 .pg-dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:5px;vertical-align:-1px;box-shadow:0 0 0 1px rgba(0,0,0,.4)}
 .pg-result{bottom:auto;top:50%;transform:translate(-50%,-50%);text-align:center}
 .pg-result .score{font:800 54px/1 system-ui;margin:8px 0 2px;letter-spacing:-.01em}
@@ -81,7 +85,7 @@ const CSS = `
 }
 /* A run has the clean screen of a fare (sticky/loop-hud.mjs): its box where the place and the cash were, its arrow at the top,
    the speed and the controls. What starts something else waits for its end; the camera stays in a photo hunt. */
-body.pg-live :is(#hud header small,#place,.shift-meter,#race-start,#sticky-next,#sticky-arrow,#bayfm-line,#caption-toggle,#act-hint,#act-prompt),
+body.pg-live :is(#hud header small,#place,.shift-meter,#race-start,#mp-open,#sticky-next,#sticky-arrow,#bayfm-line,#caption-toggle,#act-hint,#act-prompt),
 body.pg-live:not(.pg-shoot) #album-photo-btn{display:none!important}
 #pg-arrow{position:absolute;left:50%;top:150px;width:56px;height:56px;margin-left:-28px}
 #pg-arrow svg{width:100%;height:100%;filter:drop-shadow(0 3px 6px rgba(0,0,0,.6))}
@@ -91,18 +95,22 @@ body.pg-live:not(.pg-shoot) #album-photo-btn{display:none!important}
 #pg-arrow #pg-way{display:grid;place-items:center;width:20px;height:20px;margin:-2px -7px -2px 4px;padding:0;border:0;background:none;color:#cbb0ff;font-weight:700;font-size:16px;line-height:1}
 #pg-arrow #pg-way[hidden]{display:none}#pg-arrow #pg-way:hover{color:#fff}
 @media (pointer:coarse){#pg-arrow #pg-way{width:44px;height:44px;margin:-13px -14px -13px -6px;font-size:18px}}
-/* (a phone held sideways: smaller, and up under the top strip, clear of the car) */
-@media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#pg-arrow{top:62px;width:40px;height:40px;margin-left:-20px}#pg-arrow .lab{top:42px}}
+/* (a phone held sideways: smaller, and up under the top strip, clear of the car; its label fits beside the street card,
+   and in a run beside the wider run box, where a long one takes two lines) */
+@media (pointer:coarse) and (max-height:480px) and (orientation:landscape){
+  #pg-arrow{top:62px;width:40px;height:40px;margin-left:-20px;--side:158px}body.pg-live #pg-arrow{--side:238px}
+  #pg-arrow .lab{top:42px;width:max-content;max-width:calc(100vw - 2*(var(--pad-left,12px) + var(--side)));white-space:normal;text-align:center;text-wrap:balance;border-radius:12px}
+}
 /* (held upright: the label goes under the street card) */
-@media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#pg-arrow{top:176px}}
+@media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#pg-arrow{top:calc(var(--pad-top,10px) + 166px)}}
 /* (in a run nothing else is at the top; on a phone held upright the arrow goes under the run box) */
 body.pg-live #pg-arrow{top:max(16px,var(--pad-top,0px))}
 @media (pointer:coarse) and (max-width:460px) and (orientation:portrait){body.pg-live #pg-arrow{top:calc(var(--pad-top,10px) + 134px)}}
 #pg-count{position:absolute;left:50%;top:34%;transform:translate(-50%,-50%);font:900 120px/1 system-ui;color:#f7c774;text-shadow:0 6px 24px rgba(0,0,0,.6)}
 #pg-toast{z-index:3;position:absolute;left:50%;top:26%;transform:translateX(-50%);background:rgba(15,26,29,.88);padding:8px 18px;border-radius:12px;font:600 17px system-ui;transition:opacity .3s;opacity:0;text-align:center}
 /* (on a phone between the run box and the edge, under the arrow's label; held upright under both) */
-@media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#pg-toast{top:132px;width:max-content;max-width:calc(100vw - 2*(var(--pad-left,12px) + 240px));font-size:15px}#pg-count{font-size:84px}}
-@media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#pg-toast{top:264px;width:max-content;max-width:calc(100vw - 32px);font-size:15px}#pg-count{font-size:84px}}
+@media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#pg-toast{top:132px;width:max-content;max-width:calc(100vw - 2*(var(--pad-left,12px) + 240px));font-size:15px}#pg-count{top:142px;font-size:84px}}
+@media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#pg-toast{top:calc(var(--pad-top,10px) + 254px);width:max-content;max-width:calc(100vw - 32px);font-size:15px}#pg-count{top:max(34%,calc(var(--pad-top,10px) + 264px));font-size:84px}}
 #pg-open{position:absolute;left:24px;bottom:calc(214px + env(safe-area-inset-bottom));font-size:13px!important;padding:7px 13px!important}
 #pg-open svg{display:none;width:19px;height:19px}
 /* Phones (test-health): the left side holds the place name, shift total and map, so the button sits on the right under
@@ -112,8 +120,6 @@ body.pg-live #pg-arrow{top:max(16px,var(--pad-top,0px))}
   #pg-layer #pg-open{display:grid;place-items:center;width:44px;height:44px;padding:0!important;border:1px solid #d9d9c45c;border-radius:6px;background:var(--panel,rgba(15,26,29,.87))}
   #pg-open svg{display:block}#pg-open span{position:absolute;clip-path:inset(50%)}
 }
-@media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#pg-open{left:auto;right:24px;top:70px;bottom:auto}}
-@media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#pg-open{left:auto;right:14px;top:62px;bottom:auto}}
 @media (pointer:coarse){body:has(#race-status:not([hidden])) #pg-open{display:none}}
 #pg-mini{position:absolute;pointer-events:none}
 @media (pointer:fine) and (max-width:640px){#pg-run{top:auto;bottom:210px}}

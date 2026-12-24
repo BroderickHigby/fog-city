@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { paintedOver } from "./painted-over.ts";
+import { fullDriveScreen, misplaced, PHONE_SCREENS, phoneHolder } from "./phone-screens.ts";
 
 // The loops' cards, notes and Career panel (waterfront/loops): one card at a time, each thing told once, short pages.
 // (Owner, 2026-12-24: "Way too much text and stuff going on on this screen. Remove whatever we don't need. Esp for a
@@ -271,3 +272,40 @@ for (const [shape, use] of Object.entries(SHAPES)) {
     });
   });
 }
+
+test.describe("phones of every size", () => {
+  test.use(SHAPES["a phone held upright"]);
+
+  test("no card and no note is under the notch, past an edge or on the game's own buttons", async ({ page }) => {
+    const errors = await openLoops(page), hold = await phoneHolder(page), wrong: string[] = [];
+    await fullDriveScreen(page);
+    const cards = await page.evaluate(() => {
+      // (the longest a line gets: a rider, a place and what it pays)
+      const list = [...document.querySelectorAll<HTMLElement>("#loops-hud .loops-col > *")].filter((n) => n.id !== "hud-notes");
+      for (const n of list) if (!n.textContent?.trim()) n.append("Dolores leaves the napkin deck at the Ferry Building, +$30");
+      return list.map((n) => n.id);
+    });
+    expect(cards.length).toBeGreaterThan(6);
+    for (const screen of PHONE_SCREENS) {
+      await hold(screen);
+      for (const id of cards) {
+        await page.evaluate(async ([id, cards]) => {
+          for (const other of cards) document.getElementById(other)!.hidden = other !== id;
+          await (window as any).__frames(2);
+        }, [id, cards] as const);
+        wrong.push(...await misplaced(page, screen, "#loops-hud .loops-col > *"));
+      }
+      await page.evaluate(async (cards) => {
+        const w = window as any;
+        for (const id of cards) document.getElementById(id)!.hidden = true;
+        w.__fogLoops.notes.note({ title: "Curb-scrape silver paint is yours", line: "In the garage", label: "New rank 4 · Hill starter", kind: "rank", priority: 2 });
+        await w.__frames(3);
+        await Promise.all(document.querySelector("#hud-notes .note")!.getAnimations().map((slide) => slide.finished));
+      }, cards);
+      wrong.push(...await misplaced(page, screen, "#hud-notes .note"));
+      await page.evaluate(() => (window as any).__notes());
+    }
+    expect([...new Set(wrong)]).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+});

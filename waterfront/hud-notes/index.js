@@ -26,7 +26,7 @@ const CSS = `
    note stands in the strip above the game's own lines (the fare step, Bay FM; loops/hud.js): two short lines, the label
    and the title, each cut with an ellipsis when long, and no glyph, so it is never taller than the strip. */
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#hud-notes{top:96px;left:max(16px,env(safe-area-inset-left));width:230px}#hud-notes span,#hud-notes .glyph{display:none}#hud-notes .note>div{min-width:0}#hud-notes small,#hud-notes b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#hud-notes b{font-size:15px}}
-@media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#hud-notes{top:132px;left:10px;width:min(250px,calc(100vw - 20px))}}
+@media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#hud-notes{top:calc(var(--pad-top,10px) + 122px);left:var(--pad-left,12px);width:min(250px,calc(100vw - 24px))}}
 `;
 const KIND_LABEL = Object.freeze({ rank: 'Career', gig: 'Gig', street: 'Streets', district: 'Streets', relic: 'Relic', flow: 'Flow', challenge: 'Challenge', info: '' });
 
