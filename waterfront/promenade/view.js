@@ -21,6 +21,7 @@ import {portraitScale,shapeSilhouettes} from './silhouettes.mjs';
 import {createPortraits} from './portraits.mjs';
 import {createStandbyLooks} from './standby.mjs';
 import {warmPeople,promenadeBytes} from './warm-people.mjs';
+import {readyAhead} from '../air-perf/shader-gate.js';
 import {createGlances,glanceYaw} from './glances.mjs';
 import {createGestures} from './gestures.mjs';
 import {cheerHop,thrillWeight} from './thrills.mjs';
@@ -231,10 +232,30 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   const gestures=createGestures(),glances=createGlances(),wardrobe=createWardrobe(),portraits=createPortraits();
   let time=0,hornAt=-Infinity;
   const seen=new Set(),nearNow=new Set(),offset={x:0,z:0},frustum=new T.Frustum(),pv=new T.Matrix4(),sphere=new T.Sphere(new T.Vector3(),1.3);
-  const stats={near:0,lod0:0,lod1:0,nearDraws:0,peopleDraws:0,propDraws:0,visible:0};
+  const stats={near:0,lod0:0,lod1:0,nearDraws:0,peopleDraws:0,propDraws:0,visible:0,rehearsed:0};
   let lastPeople=[],lastLookSweep=0;
   const fallers=new Map();
-  function render(car,dt,camera,otherPeople=[],player=null){
+  // The people round the cab get their bodies and clothes while the menu looks elsewhere, one a frame, hidden. The first
+  // frame of a drive made them all (40 ms) and waited for their programs (70 ms; Mac, 2026-12-24).
+  function rehearse(car,otherPeople){
+    const near=[];
+    for(const people of [state.people,otherPeople])for(const w of people){
+      if(w.onFare||w.visible===false)continue;
+      const d=Math.hypot(w.x-car.x,w.z-car.z);if(d<nearM)near.push({w,d});
+    }
+    near.sort((a,b)=>a.d-b.d||a.w.id-b.w.id);
+    let made=false;
+    for(const {w} of near.slice(0,nearCap)){
+      const bodies=w.jog?runners:humans;
+      if(made&&!bodies.rootOf(w.id))continue;
+      if(!bodies.prepare(w.id))continue;
+      made=true;stats.rehearsed++;
+      const root=bodies.rootOf(w.id);
+      if(!w.jog){portraits.fit(root,w.id);if(canDress(w))wardrobe.dress(root,w.id);}
+      readyAhead(root);
+    }
+  }
+  function render(car,dt,camera,otherPeople=[],player=null,rehearsing=false){
     gestures.begin();glances.begin();
     let films=0;
     time+=dt;
@@ -321,6 +342,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       const startTime=moving?time-stepStride(look,w.jog&&speed>=1.85?speed*.6:speed,dt,walkMps,walkDuration):-look.phase;
       setVatInstance(mesh,i,{clip,startTime,rate:1,variant:look.variant,palette:look.palette,wet:0});
     }
+    if(rehearsing)rehearse(car,otherPeople);
     humans.end();runners.end();bags.end();
     phones.count=films;phones.visible=films>0;if(films)phones.instanceMatrix.needsUpdate=true;
     seen.clear();for(const id of nearNow)seen.add(id);
