@@ -127,8 +127,20 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   const player = new Audio();
   const gain = context.createGain();
   gain.gain.value = .55;
-  context.createMediaElementSource(player).connect(gain);
+  // (the player's own gain: the start song's one move on WebKit fades through it, bay-fm/first-track.mjs)
+  const moveGain = context.createGain();
+  context.createMediaElementSource(player).connect(moveGain);
+  moveGain.connect(gain);
   gain.connect(bus);
+  const fade = (level, seconds) => {
+    const at = context.currentTime;
+    moveGain.gain.cancelScheduledValues(at);
+    moveGain.gain.setValueAtTime(moveGain.gain.value, at);
+    moveGain.gain.linearRampToValueAtTime(level, at + seconds);
+    return new Promise(resolve => setTimeout(resolve, seconds * 1000));
+  };
+  // ?songOpener=0: on WebKit, the native player takes the first song's URL as before (to compare starts)
+  const nativeOpening = new URLSearchParams(globalThis.location?.search ?? '').get('songOpener') !== '0';
   player.preload = 'none';
   // A muted link overrides the saved station for this launch only.
   let enabled = !startMuted && remembered('bayFmOn', musicByDefault);
@@ -179,7 +191,7 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
           }
           report();
           play();
-        }, !document.body.classList.contains('city-ready'));
+        }, !document.body.classList.contains('city-ready'), { nativeOpening, fade });
       }
       if (!cancelStream) player.src = url;
     }
@@ -236,7 +248,8 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     blocked = false;
     report();
   });
-  player.addEventListener('ended', next);
+  // (the first song's opening on WebKit can end before the rest is in: it then goes on from the URL)
+  player.addEventListener('ended', () => { if (!cancelStream?.ended?.()) next(); });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { host.cancel(); player.pause(); } else play();
   });

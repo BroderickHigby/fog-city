@@ -37,6 +37,7 @@ import { paceDelivery } from '../air-perf/deliveries.js';
 import { openingRigFiles } from './opening-rigs.mjs';
 import { countBody, loadSignals } from './signals.mjs';
 import { afterFrame, createLaterHold } from './after-frame.mjs';
+import { FAST_LINE_BYTES_PER_S, lineRate } from './line-rate.mjs';
 import { cityLoadMs } from '../menu-starts/online.js';
 import { shareFetch } from './shared-fetch.mjs';
 import { releaseParser } from './release-parser.mjs';
@@ -67,16 +68,33 @@ const EARLY_M = 400;
 // Start the warm-up budget when the city is requested. Taking time to choose a
 // platform must not defer the full landmark and walkers on a fast connection.
 const WARMUP_BUDGET_MS = 5200;
+// diagnosis: ?slowStart=1 makes every start a slow one, ?slowStart=0 none
+const FORCED_SLOW = params.get('slowStart') === '1' ? true : params.get('slowStart') === '0' ? false : null;
 let slowOpening = false, slowKnown = false;
-const overBudget = () => ON && !params.has('trailer') && !params.has('qa') &&
-  Boolean(navigator.connection?.saveData || cityLoadMs() > WARMUP_BUDGET_MS);
+const mayHold = () => ON && !params.has('trailer') && !params.has('qa');
+const overBudget = () => mayHold() && (FORCED_SLOW ?? Boolean(navigator.connection?.saveData || cityLoadMs() > WARMUP_BUDGET_MS));
+/**
+ * A slow start: past the budget, or on a slow line. The time the start's files take says as much about the
+ * processor as about the line (a fast one brought 12 Mbit/s under the budget), so the line's speed is also
+ * read from the downloads since Play Online themselves (./line-rate.mjs).
+ */
+function slowNow() {
+  const rate = typeof performance === 'undefined' ? null
+    : lineRate(performance.getEntriesByType?.('resource') ?? [], performance.now() - cityLoadMs());
+  log.lineRate = rate === null ? null : Math.round(rate);
+  return overBudget() || (mayHold() && FORCED_SLOW === null && rate !== null && rate < FAST_LINE_BYTES_PER_S);
+}
+/** Once the start's own files are in (main.js): the choice for the rest of the start. */
 export function prioritizeStreet() {
-  slowOpening = overBudget();
+  slowOpening = slowNow();
   slowKnown = true;
   return slowOpening;
 }
-/** A slow opening, also before main.js asks: past the budget, prioritizeStreet() can only say yes. */
-const slowStart = () => (slowKnown ? slowOpening : overBudget());
+/**
+ * A slow opening, also before main.js asks (the held files are asked for while the city is built, after the
+ * choice; one asked for before it is held by the reading then, and goes at the first frame or once the line is free).
+ */
+const slowStart = () => (slowKnown ? slowOpening : slowNow());
 const EARLY = (POLICY.early ?? []).map((s) => new RegExp(s));
 /** No request moving for this long before playable: the start waits on a held file. */
 const STALL_MS = 60000;
@@ -108,7 +126,7 @@ const assetKey = (url) => assetKeyOf(url, typeof location === 'undefined' ? unde
 // --- the gate -----------------------------------------------------------------------------------
 const held = []; // { url, kind, place, release }
 let playable = false, inflight = 0, inflightNear = 0, lastMove = 0, viewer = null;
-const stalled = [], log = { started: 0, held: 0, released: 0, early: 0, later: 0 };
+const stalled = [], log = { started: 0, held: 0, released: 0, early: 0, later: 0, lineRate: null };
 // On a slow start, what the first frame does not wait for comes after it (./after-frame.mjs).
 // The line is busy while a large file still arrives: the street pack and the data packs the page
 // fetches itself (build.mjs counts their bytes in the plan: the gate does not see those requests), and

@@ -7,7 +7,8 @@
 // (scripts/qa/waterfront/load-bar.mjs prints the lists of a build for comparison). The game's
 // script files and the street pack are added by the build itself. A file that is listed but not
 // fetched makes the bar a little slow, one that is fetched but not listed a little fast: neither
-// stops it. Files the start asks for but does not wait for (./after-frame.mjs) are not listed.
+// stops it. Files the start asks for but does not wait for (./after-frame.mjs) are not listed, nor
+// the loading picture (menu-starts/stills): it comes before all of them, in one of two sizes.
 // `assets/<name>-*.<ext>` is a file the build names with a hash.
 import { gzipSync } from 'node:zlib';
 import fs from 'node:fs/promises';
@@ -16,18 +17,18 @@ import path from 'node:path';
 export const OPENING = Object.freeze({
   first: [
     'assets/atmosphere-*.js', // (not at low quality)
-    'assets/race-grid-foschia-spider-day-*.webp', // (or the night picture, which is as large)
     'assets/foschia-spider-*.glb', // the player's default car (player-car.mjs)
     'assets/cab-contact-shadow-*.png',
     'assets/urban_street_01_512-*.hdr',
-    'assets/ferry-preview-*.glb',
     'assets/street-tables-start-*.bin', // the street data, packed (load-time/street-tables.mjs)
-    'assets/walk-0-*.bin', // the walkers' animation, packed (load-time/crowd-pack.mjs)
-    'assets/walk-1-*.bin',
-    'city-assets/models/street/signal-kit.glb',
     'city-assets/tiles/sf/manifest.json',
   ],
   late: [
+    // Asked for once the taxi and the sky picture are in (load-time/after-downloads.mjs).
+    'assets/ferry-preview-*.glb',
+    'assets/walk-0-*.bin', // the walkers' animation, packed (load-time/crowd-pack.mjs)
+    'assets/walk-1-*.bin',
+    'city-assets/models/street/signal-kit.glb',
     'assets/walking-dog-*.glb',
     'assets/grid-fleet-*.glb', // the far cars of the race grid (load-time/grid-fleet.mjs)
     'city-assets/models/humanoid-crowd.glb',
