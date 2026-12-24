@@ -41,6 +41,8 @@ Add `?perf=1` for frame timings and read-only `window.__waterfront.info()` telem
 
 On High and Ultra the street blurs along its own movement from about 35 mph. Turn it off with **Speed blur** in the drive menu or `?speedBlur=0`; the system's reduced-motion setting also turns it off. Car paint reflects the street on every quality above Low (`?shine=0` compares without it). Hard hits leave scuffs in your cab's paint until it is recovered or restarted.
 
+On every quality but Low, headlamps light the road at night, at dusk and in fog: the taxi's and those of the five nearest street cars (`night-lights/head-pools.mjs`, added in the road's own shader, with no extra light or draw). Tires raise dust off sand and grass (`car-finish/dust.mjs`), drawn with the tire smoke.
+
 ## Driving and art
 
 The cab uses the shared fixed-step vehicle model for steering, wheel slip, weight transfer, grade, walls and vehicle collisions. Four additional unsprung wheel masses meet the waterfront’s 16 cm sidewalk faces. Braking transfers load to the front tires. Cornering loads the outside tires. Turf, sand and soft marsh change grip and rolling resistance under individual tires. If only one side runs onto a soft shoulder, the drag on that side pulls the nose toward it. Each spring supports the chassis and pushes against its wheel. The side of the car that climbs the curb rises first. Under hard braking the left and right wheels can deliver different impulses. With one side on grass, the wheel on pavement can pull the nose toward that side. A front wheel needs contact to turn the car. Rolling tires leave impressions on soft ground and displace surface water on wet pavement.

@@ -1597,6 +1597,7 @@ async function start() {
     if (instant) scene.environmentIntensity = reflectionIntensity;
     sky.setWeather(weather, { instant });
     city.setWeather(weather);
+    trails.setWeather(weather);
     bikeShare?.setWeather(weather);
     marinaHouses?.setWeather(weather);
     marinaRestaurants?.setWeather(weather);
@@ -1889,6 +1890,12 @@ async function start() {
     },
     place(p, course) { if (navigation !== course) changeLeg(course); return recoverCab(p) !== false; },
     release() { if (navigation !== northRoute) changeLeg(northRoute); },
+    travel(point) {
+      const pose = recoveryPose(point, roads, world, ground, nearbyObjects);
+      let there = false;
+      if (pose) keepDrivingKeys(keys, controls, () => { there = recoverCab(pose) !== false; });
+      return there;
+    },
     blocked: () => (race.active() ? 'race' : streetBlocked()), cityReady: () => cityReady, vehicle: () => riding?.record?.model?.id ?? (openTop ? 'taxi' : 'taxi-sedan'),
   }).then((m) => { multiplayer = m; }).catch((error) => console.warn('Multiplayer unavailable', error));
   function recover() { const p = multiplayer?.reset() ?? race.reset(); if (p === null) return; keepDrivingKeys(keys, controls, () => { if (recoverCab(p) && p?.speed) car = { ...car, speed: p.speed }; }); }
@@ -2449,6 +2456,7 @@ async function start() {
     if (crashReset(suspension) || race.autoRejoin?.()) { recover(); return; } // (a flipped car is put back: race/crash-view.js; the prompt: reset-hint/)
     const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle, puddleAt: tirePuddleAt });
     trails.tick(tires, DT);
+    race.setTires(tires);
     const actuator = pad?.vibrationActuator;
     if (
       mode === 'driver' &&
