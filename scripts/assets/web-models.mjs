@@ -34,15 +34,19 @@ import { sameAccessors } from './compress-glb.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const WEB_MODELS_DIR = path.join(ROOT, 'waterfront/assets/web-models');
 export const MANIFEST = path.join(WEB_MODELS_DIR, 'manifest.json');
+/** The street models of the public release (public/models/street/*.glb in waterfront/public-assets.txt). */
+const STREET_MODELS = readFileSync(path.join(ROOT, 'waterfront/public-assets.txt'), 'utf8').split(/\r?\n/)
+  .filter((file) => /^models\/street\/[^/]+\.glb$/.test(file)).sort();
 /** Files (paths under public/) that get a web copy. The driver has its own (waterfront/assets/driver-web.glb). */
 export const WEB_MODEL_FILES = Object.freeze([
   'models/ferry-building.glb',
   'models/crowd/dax.glb',
   ...['01', '02', '03', '05', '07', '09', '11'].map((n) => `models/crowd/Female_Adult_${n}.glb`),
   ...['02', '03', '04', '06', '08', '10', '12'].map((n) => `models/crowd/Male_Adult_${n}.glb`),
+  ...STREET_MODELS,
 ]);
 /** Files whose pictures ship GPU-compressed (KTX2). Bump KTX2_METHOD when that recipe changes. */
-export const KTX2_FILES = Object.freeze(['models/ferry-building.glb']);
+export const KTX2_FILES = Object.freeze(['models/ferry-building.glb', ...STREET_MODELS]);
 export const KTX2_METHOD = 1;
 const KTX2_QUALITY = 160;
 /** Bump when the method changes: --check then asks for every copy to be made again. */

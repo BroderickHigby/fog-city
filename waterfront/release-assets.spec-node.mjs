@@ -144,7 +144,7 @@ test('the standalone Ferry Building retains every mesh and image byte within hos
 });
 
 test('the Ferry Building and crowd bodies ship as checked web copies with the same rig, nodes and picture sizes', async t => {
-  const {WEB_MODEL_FILES, readManifest, sha256, METHOD} = await import('../scripts/assets/web-models.mjs');
+  const {WEB_MODEL_FILES, KTX2_FILES, readManifest, sha256, METHOD} = await import('../scripts/assets/web-models.mjs');
   const manifest = readManifest();
   assert.equal(manifest.method, METHOD);
   assert.deepEqual(Object.keys(manifest.files).sort(), [...WEB_MODEL_FILES].sort());
@@ -162,7 +162,7 @@ test('the Ferry Building and crowd bodies ship as checked web copies with the sa
         m.getOcclusionTexture(), m.getEmissiveTexture()].map(tex => tex?.getSize()?.join('x') ?? null)),
     };
   };
-  let before = 0, after = 0;
+  let before = 0, after = 0, gpuBefore = 0, gpuAfter = 0;
   for (const file of WEB_MODEL_FILES) {
     assert(inventory.includes(file), file + ' is in the public release');
     const src = await readFile(new URL('../public/' + file, import.meta.url));
@@ -171,9 +171,13 @@ test('the Ferry Building and crowd bodies ship as checked web copies with the sa
     assert.equal(manifest.files[file].source, sha256(src), file + ' web copy is out of date');
     assert.equal(manifest.files[file].web, sha256(web));
     assert.deepEqual(await look(web), await look(src), file);
-    before += src.length; after += web.length;
+    // A copy with GPU-compressed pictures is made to take less memory on the graphics chip, not fewer bytes:
+    // the small street models grow a little, because their mipmaps are in the file.
+    if (KTX2_FILES.includes(file) && file !== 'models/ferry-building.glb') { gpuBefore += src.length; gpuAfter += web.length; }
+    else { before += src.length; after += web.length; }
   }
   assert(after < before * .5, `web copies ${after} of ${before} bytes`);
+  assert(gpuAfter < gpuBefore * 1.1, `street models with GPU-compressed pictures ${gpuAfter} of ${gpuBefore} bytes`);
 
   // The release build picks the copy, and refuses one made from another source.
   const repo = await realpath(await mkdtemp(path.join(tmpdir(), 'waterfront-web-')));

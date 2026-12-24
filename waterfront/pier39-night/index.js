@@ -9,7 +9,7 @@
 //
 // Returns { group, ready, info(), dispose() }.
 import * as T from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { LANTERN, SHOP_GLOW, lanternPlan } from './plan.mjs';
 
@@ -107,7 +107,7 @@ export function attachPier39Night(scene, { ground = () => 0, assetRoot = '/', lo
     if (o.isMesh && k && glowAtNight(o.material, k)) state.shopsLit++;
   });
 
-  const loadModel = load ?? ((url) => new GLTFLoader().loadAsync(url).then((g) => g.scene));
+  const loadModel = load ?? ((url) => createGltfLoader().loadAsync(url).then((g) => g.scene));
   const ready = loadModel(assetRoot + LANTERN.model).then((root) => {
     root.updateMatrixWorld(true);
     const parts = [];

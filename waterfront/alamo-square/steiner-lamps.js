@@ -3,7 +3,7 @@
 // each lens and a warm pool of light on the street below. All night effects read the shared fcNight, so no
 // per-frame or weather hook is needed. Positions: steiner-plan.mjs.
 import * as T from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { STEINER_LAMPS, LAMP_SCALE, LAMP_REACH, lampYaw, lampPoints } from './steiner-plan.mjs';
@@ -96,7 +96,7 @@ export function createSteinerLamps(ground) {
   placeGlare();
   // The mast model (loads in the browser only).
   if (typeof document !== 'undefined') {
-    new GLTFLoader().load(CITY_ASSET_ROOT + 'models/street/lamp-cobra.glb', (gltf) => {
+    createGltfLoader().load(CITY_ASSET_ROOT + 'models/street/lamp-cobra.glb', (gltf) => {
       gltf.scene.updateMatrixWorld(true);
       gltf.scene.traverse((m) => {
         if (!m.isMesh) return;

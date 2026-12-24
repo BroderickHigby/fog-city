@@ -81,6 +81,378 @@
    "source": "ecea52827cb058947ccf6059677261353d26618b3c309d55b0c8180847067acc",
    "web": "f1296e3686b83fa1869350f24a361b8f1cef91b3393911251797bde109b7db97",
    "bytes": 992788
+  },
+  "models/street/bench-city.glb": {
+   "source": "caa431f3eb25bf9983080d8ede2f70b69876312a2f6eee49bf26b2798a0936b5",
+   "web": "fa3ce036d50e19e766b6c722f0a5cb3822ac92ac7de401785b9269cbe15d0399",
+   "bytes": 524980,
+   "ktx2": 1
+  },
+  "models/street/bench-city_b.glb": {
+   "source": "cddee61b0fa17b13efe9cb92e8e4503a783b21080065c25c52d80f5a2aff2dbb",
+   "web": "824e7f93b06a12b5cea93c320495e753b159d34ff80abb49261fd8943f1ccb70",
+   "bytes": 528760,
+   "ktx2": 1
+  },
+  "models/street/bench-city_b_lod1.glb": {
+   "source": "65911e986b08f163a2bcec68ebc5ed322eca99632f0427a7aee88530e3a518ad",
+   "web": "6362b8bbf791c1aead8854070abd1998cc01075409dd63c2be880515c5406fc6",
+   "bytes": 157960,
+   "ktx2": 1
+  },
+  "models/street/bench-city_lod1.glb": {
+   "source": "13dd791844307f3c7ce07bda255934529a9305f1629da4b86f3adf508befcb9a",
+   "web": "3319ba451931f9eb96d2568ff1d2d465950b2fe50ebac9f4a20c5a37275bd18c",
+   "bytes": 155612,
+   "ktx2": 1
+  },
+  "models/street/bench-promenade.glb": {
+   "source": "59208a6f58f6c467993318ae38e72614b9b8ed385309a124553d7bd985d292ac",
+   "web": "bfa203ce6446fc5717f379e390e358d950e0b68556a54a0cab40b3aacf762fa9",
+   "bytes": 724608,
+   "ktx2": 1
+  },
+  "models/street/bench-promenade_b.glb": {
+   "source": "c0e2aafdf8a5e85542a68a3663d4aab5d69da3514f6d27e56f7b49f87aa532f1",
+   "web": "5440a27f8ef8575442764a1025c87e62f57249e0c7c1cd43cdbc84ac382c7288",
+   "bytes": 725292,
+   "ktx2": 1
+  },
+  "models/street/bench-promenade_b_lod1.glb": {
+   "source": "1582f2ec82c15b6cbeb1cf339a2e8b43b20bce0ab966b2215b2d0b2b877af262",
+   "web": "db8caad565c051410c2d8a582e4501c4dddf722705f554ff5176a09e43f3f852",
+   "bytes": 187720,
+   "ktx2": 1
+  },
+  "models/street/bench-promenade_lod1.glb": {
+   "source": "a3bd5eeae8570170a80f045adf0f3b223010309de987c4cb1eb1d0ae5302f469",
+   "web": "2db14b52e80441d7f9db551ff8193bd8910fed9ae4fe8551b207f01ebef92c73",
+   "bytes": 188300,
+   "ktx2": 1
+  },
+  "models/street/bike-rack-ring.glb": {
+   "source": "41566b508df0c8d4f7649127843f76714827288bf3b4cd89f78c5ecdd4afb854",
+   "web": "ccde0430872367c0aa8141586dcb1d9a3b5ad8da18c0c952bfe42e78b7473995",
+   "bytes": 322872,
+   "ktx2": 1
+  },
+  "models/street/bike-rack-ring_lod1.glb": {
+   "source": "e3b745ce7c24d25fb7f44e6e92b561f300346e0a50370a22075795c6f2e405e4",
+   "web": "b7ea8275785b8527313fa859b681e48b1d17d01a7c8c45db248599c61179df77",
+   "bytes": 97672,
+   "ktx2": 1
+  },
+  "models/street/bike-rack-u.glb": {
+   "source": "f90d2120a46c4718b2a5ae27bf30a09cda5dde835fd2dcdcd9f0a8aae255156f",
+   "web": "10e994a8508867f1186f9425eb405033737e2f928615e0bad15979e22998956b",
+   "bytes": 342296,
+   "ktx2": 1
+  },
+  "models/street/bike-rack-u_lod1.glb": {
+   "source": "fc102af25e4872bc0fc7eeb851ecba411ff92edda7ccfbecdb3ccc6490fd7bc7",
+   "web": "4f0d6c86725cc72fffd56fa80e97f1f94f76bea4ebd197e4bee60e7b8fc4158c",
+   "bytes": 107404,
+   "ktx2": 1
+  },
+  "models/street/bollard-cast.glb": {
+   "source": "df90adbfdf0c57771a93dbb655f3e847a1cac032c21a6dfad1db98effce500d1",
+   "web": "1da9b27e9fc44e5456a1a72b7e60601a13d79f908f800cb1a66f65e44651b5f3",
+   "bytes": 506124,
+   "ktx2": 1
+  },
+  "models/street/bollard-cast_lod1.glb": {
+   "source": "cde9fbd7ee201b735084a4a7d77e7443548678936683ee5e1b2f15cb3e848c29",
+   "web": "db483dad105e5c2f2bb5d5b78c91a9e9722c30f20b767c37605ad4168f70a9d9",
+   "bytes": 144100,
+   "ktx2": 1
+  },
+  "models/street/bollard-pipe.glb": {
+   "source": "2549492eb8b780f7b1ebec56745d29ca2144a639f28e72a028afec28b99a9906",
+   "web": "860fc93d018032aa158b0d01c3814c8b29af7d44e6618b1b354eba9ac7dffa5a",
+   "bytes": 240612,
+   "ktx2": 1
+  },
+  "models/street/bollard-pipe_lod1.glb": {
+   "source": "1af26e58ed8552540b2caf53f6a52dfbba756dd8771f6ce7fe66c4831f4d13a4",
+   "web": "416723fe085cf5853e42c553edc40142058bda12ef7a647cd9563a5121a09607",
+   "bytes": 99264,
+   "ktx2": 1
+  },
+  "models/street/bus-shelter.glb": {
+   "source": "1f706dc3b62c8f79bf2ab95ce1a68e4084900ca94d68fda97f2ad1b055320c70",
+   "web": "e62958153bf0f76df474ed6b38344fad844b9741c9e28ab55dd0173c7555a45e",
+   "bytes": 1623844,
+   "ktx2": 1
+  },
+  "models/street/bus-shelter_lod1.glb": {
+   "source": "2d7e0cec7e0d7266f63b97241df800486367e1f4d8f193418ed2d7379df7410b",
+   "web": "9dab32ed19128341d134c4e68439038dde7dc3456eda478f58716c6d3bd5729b",
+   "bytes": 526804,
+   "ktx2": 1
+  },
+  "models/street/drain-curb-inlet.glb": {
+   "source": "5a7f7e08f1a07eb4cd728b12276dd031be9da4285a38d276365dcb9f1761b368",
+   "web": "50ca10ed6bcfeb4e6674fa2b2ddbb9549edda1fb007bdf7ff8a7be012bcf9ab9",
+   "bytes": 403068,
+   "ktx2": 1
+  },
+  "models/street/fire-alarm-box.glb": {
+   "source": "ab317e13ec0f54bc8468d28ed1381b7120ae1b6cb2c017fbd8d440325d184b47",
+   "web": "b077adcf8f23f4e4e53b0f9ac16d1009e51936d384350cc02a6fa07f61866dd0",
+   "bytes": 686684,
+   "ktx2": 1
+  },
+  "models/street/fire-alarm-box_lod1.glb": {
+   "source": "ca42a8a11ee7d9239d2af6d37aad4d71d996ca8ee600a1deac2ba449c93ecdf9",
+   "web": "c2199b94a4018a85f2a11f900af7b22175e86e256ee7139e6cdc56ef5b15bd46",
+   "bytes": 225132,
+   "ktx2": 1
+  },
+  "models/street/hydrant.lod0.glb": {
+   "source": "b4fdcf85ac614a6ba54add2ec4211f402e195ad14bd1fa2299716d2339db8c1b",
+   "web": "1d253f52971b276d8b3c7a33dc85e5447a29abefa7dff30bd673b5b71fc7584b",
+   "bytes": 825080,
+   "ktx2": 1
+  },
+  "models/street/lamp-cobra-b.glb": {
+   "source": "01f7e955a8bf6f24cd669a49d73cc85a70f6551d100f9bd72c7f76875f93a20f",
+   "web": "33a5fd95d6398ec7f66f2091cf4d9685b630e5e7d70136c0f132500ec52f9549",
+   "bytes": 402428,
+   "ktx2": 1
+  },
+  "models/street/lamp-cobra-b_lod1.glb": {
+   "source": "7dd56c95c365ca8e49d59e5027b8d9e156d42e6b9b98203b1f96b1880e0fd171",
+   "web": "108ec816a89f0512ad06672b7e38d87f0bd46054b31f917fa377e802065951c2",
+   "bytes": 302336,
+   "ktx2": 1
+  },
+  "models/street/lamp-cobra-c.glb": {
+   "source": "dcd47c9c790f02a47694860850b5b36107dcc701178def597d58668547ac3fc8",
+   "web": "46597b2cd4c4314b7273a388f5c2b365fa2b2458daec6abed1f0c466d3fd6855",
+   "bytes": 401140,
+   "ktx2": 1
+  },
+  "models/street/lamp-cobra-c_lod1.glb": {
+   "source": "691176b3341b824a84850cc36287f931f573ef36fbec410dcd36e1e6bb097e52",
+   "web": "280f76a2bb303a8f5d64dc4aec24a0af3588e0ca35c35597f45d2920ef420b13",
+   "bytes": 301048,
+   "ktx2": 1
+  },
+  "models/street/lamp-cobra.glb": {
+   "source": "9e86afbdf819befb2aefc3a316f69a32fd5183341445bcf4f579d7f166b4beab",
+   "web": "2f7f6dcd6c668bbe5a29819e3d4fd96c7b9eeeac5ac894ad98774fcd5762a9be",
+   "bytes": 402924,
+   "ktx2": 1
+  },
+  "models/street/lamp-cobra_lod1.glb": {
+   "source": "76e76fb4f98a732c7dcbb784ff867977d2000afc3823bb68b32e92081d30a09b",
+   "web": "718958a4617ac649a719300cc2febe804b22eaf335e47d7f43c477b0c8b4e9e7",
+   "bytes": 302832,
+   "ktx2": 1
+  },
+  "models/street/lamp-marina-lantern.glb": {
+   "source": "7096e9a6922f021a75ab439dd9b3228a834d89f4a05b4b0e39275d1f4baa58dc",
+   "web": "36fd6e965730b5f51f2cced1e1ecf864744d5f8da21af1a982cabc6ff827807f",
+   "bytes": 337692,
+   "ktx2": 1
+  },
+  "models/street/lamp-marina-lantern_lod1.glb": {
+   "source": "aeba4187b51eb850e0a82c0f58e5d990eecdce27a9fa7ffe7f169a3072ffcdb1",
+   "web": "413b4cbf59365c20aeb43360ad00786afcd41f51b44a7b3a0993f78d3e5d9f21",
+   "bytes": 255704,
+   "ktx2": 1
+  },
+  "models/street/lamp-promenade.glb": {
+   "source": "a8eee80f94eeb4a14df12ef0e7a6f76466f84955034212763857812003b49178",
+   "web": "5097b540ae982c74676d99ca285268143b1dfa20f4559c91875a57418c0483f7",
+   "bytes": 363948,
+   "ktx2": 1
+  },
+  "models/street/lamp-promenade_lod1.glb": {
+   "source": "dfac43e0936011e22090ad974ffe1c6ab642c25feca2be8d1d6b643400cdd7cb",
+   "web": "bcae95d99e3de6a9d623594d073befbce8ded82b7f0df3102e9a81b479b3cc92",
+   "bytes": 247332,
+   "ktx2": 1
+  },
+  "models/street/lid-manhole-round.glb": {
+   "source": "aabe943f53c5cbc77da6006021df41d740cbd4cb0738c012e8ae9b9242e4f24f",
+   "web": "a9c29eebcb9670529cf52b8e1bca4ca33ea1c1a4342f0f5100b1206e0ccce5b3",
+   "bytes": 505992,
+   "ktx2": 1
+  },
+  "models/street/lid-utility-small.glb": {
+   "source": "08a0bef1f06e6157674537907c84762afe9e09cd94f8675c90645b6e2aebba27",
+   "web": "145f5cef57692a2efc9c91b4b2ea454d55285efd943522723fb61a8a0df52027",
+   "bytes": 320536,
+   "ktx2": 1
+  },
+  "models/street/lid-vault-twin.glb": {
+   "source": "0c8b005691a6142fdfafd900d340a553a5751959867bdad50be00f2cbef5f76c",
+   "web": "5d7da7851c297fcc5d8b54951495707b5fd4d8fbb818202a9e90aba6183dcd12",
+   "bytes": 263392,
+   "ktx2": 1
+  },
+  "models/street/litter-bin.glb": {
+   "source": "92719515d7230e6f0ef529787409e2ad2f0b9aaa52affcac371ca9a27970b6fd",
+   "web": "37657b48fa4fd55bdb751a33cd20f6793e8c22e89aac8c7995a7a76d08a7ea3c",
+   "bytes": 708388,
+   "ktx2": 1
+  },
+  "models/street/litter-bin_lod1.glb": {
+   "source": "e1ef4ac5011d636dff16dd64fb100117480aaba8a730aabeb3c466dcb4996733",
+   "web": "8aadfd5a05895b39f92d46c8546190b9910fe74b2dd45e9a798d79cc0a4b79b1",
+   "bytes": 201852,
+   "ktx2": 1
+  },
+  "models/street/news-rack-row.glb": {
+   "source": "cfd6d3088e7bff2087b71ff786bab687f0b340a12f28bb3878e6ff0c994869f1",
+   "web": "702222c8637df573b1874f3d5e29feaa1f5c9ea75aa78aff7564666f2b702471",
+   "bytes": 625316,
+   "ktx2": 1
+  },
+  "models/street/news-rack-row_lod1.glb": {
+   "source": "77f1cbcb3a6a56e67e07087c13b560f028cacb9d867534b18b014da8399ef8a6",
+   "web": "f6ad658c0a892285a88af8813749fe635aa7164d5c30bcf6a1578b7b0a476b0e",
+   "bytes": 198888,
+   "ktx2": 1
+  },
+  "models/street/news-rack.glb": {
+   "source": "c3eeedf340a4e0667fb19b23185a114863f21e6789a16f1fbe135e7b70ce73b4",
+   "web": "fe1218812b987fbf335b5b7637dbca511647ffa39d7118adff48b2a872c01a0e",
+   "bytes": 412820,
+   "ktx2": 1
+  },
+  "models/street/news-rack_lod1.glb": {
+   "source": "7a692780594c084866f97c7653c2a3aeea6b44ec99cc6518519f0dc116ed8d3f",
+   "web": "1fcfdc6130b2d2792aec69c8aeb4401aed088b2514625887d43486fd0b40710a",
+   "bytes": 140352,
+   "ktx2": 1
+  },
+  "models/street/parking-meter-double.glb": {
+   "source": "15e3d1c7ae7ba03aa6ee229d79594a33132246371f820ca4e0a7d64bc81edcb5",
+   "web": "96bbc406461507fdf256d68e2293a4e30bbea4ce39ff2398db4841642973caf2",
+   "bytes": 642984,
+   "ktx2": 1
+  },
+  "models/street/parking-meter-double_lod1.glb": {
+   "source": "cbc028369f43aee70e71bfab670520c932ff266e4c5265a8afe48533702de94b",
+   "web": "83c752d281319a36233fb1652f270bd3691d7dcc624eaa5f50492e190ece3f62",
+   "bytes": 200512,
+   "ktx2": 1
+  },
+  "models/street/parking-meter-single.glb": {
+   "source": "3dd0ae21e38f4af60153708a7a593d2f2879f2c07c4bc555a641385b2859db52",
+   "web": "ffd1fd26abef2351d32062a75352dda3368e40d9bfc9f6901d20bb6d06284b5e",
+   "bytes": 488240,
+   "ktx2": 1
+  },
+  "models/street/parking-meter-single_lod1.glb": {
+   "source": "afbb3949f96e9b1e7c6ea8fec33718d79930851c384577fb8d105a19badfb18a",
+   "web": "12664f9ae5839250e5b43dc454b102e14a41b908342c560fa327ca7ad7844cd8",
+   "bytes": 153956,
+   "ktx2": 1
+  },
+  "models/street/planter-concrete.glb": {
+   "source": "75fd5d4905a0dc9b2c21ba1ab816286a8e8add5870bfa2936346afe110b705aa",
+   "web": "f9082236e30a1344e36300852d9fd6a88bb2da38ab9aaa74aa328a232d293fda",
+   "bytes": 554984,
+   "ktx2": 1
+  },
+  "models/street/planter-concrete_lod1.glb": {
+   "source": "d57e19953b0ba95e4dc46fc9923966b88534f64a2f088f6c26abfb07fa499180",
+   "web": "5fcb72ce4917693377486741832af2a9f8483746897f06bc678696652874d10f",
+   "bytes": 171684,
+   "ktx2": 1
+  },
+  "models/street/sign-kit.glb": {
+   "source": "d863f35b0db4f8996185c2947c884dbb5fa841c62057911f0da9ff3092d5bcdd",
+   "web": "73601779eaaef6a15d5c2cea78a5fa662b46be8a3c8cf194f67dc56ed96dcade",
+   "bytes": 818208,
+   "ktx2": 1
+  },
+  "models/street/sign-kit_lod1.glb": {
+   "source": "acfd53bbbb4cb16255c6240c76d196588d0564ba5a45a2c82894199006ac9706",
+   "web": "97af42f2084ead5c6ccf60ff204a7b2ced6c21befa24c7acb4fa91a7e61788ed",
+   "bytes": 754220,
+   "ktx2": 1
+  },
+  "models/street/signal-cabinet.glb": {
+   "source": "0ceb7183a579bb759c9e26e367897ec8f4cf32fa50689a7d1a246af4730daee3",
+   "web": "7c55006bfd5306f35896d712b63e1e02b4e438e50c5645ae1865cdadb5afc054",
+   "bytes": 495812,
+   "ktx2": 1
+  },
+  "models/street/signal-cabinet_b.glb": {
+   "source": "04092a2b225e840b36c882a566441eb34e38c05ee7dfdaa9716285ae208ceec6",
+   "web": "b4691e51d6e6d30b958c480aace60d78091d3eb76052d014fa940883576f723e",
+   "bytes": 493724,
+   "ktx2": 1
+  },
+  "models/street/signal-cabinet_b_lod1.glb": {
+   "source": "a42de9322d59b95bbeab13ed49ff33440ac5a64e1ff1d5645d3bcfad813ca058",
+   "web": "17849e71684e11b10552c086def90b60e79d6cf755333a646f9a64cd23cef0b0",
+   "bytes": 115080,
+   "ktx2": 1
+  },
+  "models/street/signal-cabinet_lod1.glb": {
+   "source": "404a0dce58961a88a258ea52d0bb6a1db3cc7d205e34c65ac4556016543717ca",
+   "web": "ff79529cd5b6be28aa50e800ad63c1ff654e2aa956115e8174e466bbbeacb482",
+   "bytes": 116544,
+   "ktx2": 1
+  },
+  "models/street/signal-kit.glb": {
+   "source": "7ff37586b576a817e833d751fe56ab06e38196b743cb093a9cd46035ff559650",
+   "web": "250509fc6753426b76d69c5717db0b335694536c1654936502e4233ad6418d6d",
+   "bytes": 537776,
+   "ktx2": 1
+  },
+  "models/street/signal-kit_lod1.glb": {
+   "source": "9292a450384c362dfa48eb6785d744742eb9f3952e3f6825ff40b5364d4590d4",
+   "web": "cc0ad2a0ef29a19d0ab827045399e0156ba6e58bd5b9195da9880cf12273dfa8",
+   "bytes": 396648,
+   "ktx2": 1
+  },
+  "models/street/traffic-cone.lod0.glb": {
+   "source": "78c51d818f9346f5aa54f90a4857a17f66f556956a78ae018c42f18f297c256f",
+   "web": "d4dfacfdda73a8a4fc2b89852cd955cde472079c2172a0e262efbbccb3f628dd",
+   "bytes": 283940,
+   "ktx2": 1
+  },
+  "models/street/tree-grate.glb": {
+   "source": "02c4d0607cc16d21a0251c09922de1b5bb98c0eda56dccb828a316964acd2f75",
+   "web": "5fcae94db454684d929c9588ab710403d99b10ec100b0f616428ef3aa3e638b1",
+   "bytes": 690000,
+   "ktx2": 1
+  },
+  "models/street/tree-grate_lod1.glb": {
+   "source": "0f9812caab56b05fc88da9f752774b48cd7b1e1ab02a6a6330123183199fb09d",
+   "web": "ce7fb546de76f77f8262f7e11e044a74e86557bf3255a1b93de9a1061f1a6f20",
+   "bytes": 137236,
+   "ktx2": 1
+  },
+  "models/street/utility-cabinet.glb": {
+   "source": "937bcd81c381a41420e534df4e908e0b5d67db8f8398351b00046a0d1b92b60f",
+   "web": "6c32a7c74509101fc91a32bc35f187d93a41847fbea956a63378074b3e4117a1",
+   "bytes": 406616,
+   "ktx2": 1
+  },
+  "models/street/utility-cabinet_b.glb": {
+   "source": "e560af7963267e85da664b53b54172d2022229a40a2d881461b425103b38fdfa",
+   "web": "ad50dfc28e6da99fb53943a8d89656cde08ee2a370e97e41a94e755b5c484b2b",
+   "bytes": 407172,
+   "ktx2": 1
+  },
+  "models/street/utility-cabinet_b_lod1.glb": {
+   "source": "a7078c61b0c42821d2d1dc6c8cc725eeaa700c95c1c61648483dd4fb4f3f68ff",
+   "web": "78fb1bf91ca8da26742cdcd974bcad7ea2a227231f822ac81593c09d10737318",
+   "bytes": 116696,
+   "ktx2": 1
+  },
+  "models/street/utility-cabinet_lod1.glb": {
+   "source": "052fa24ab11a18b5405b43103ac7ae84dfe6e2bd32c131e83cd8ba8f267bdddd",
+   "web": "0efba0bcf76daaf7903269e6724fc0a43320d581aa8d68987fcfc97eb5a1efea",
+   "bytes": 116320,
+   "ktx2": 1
   }
  }
 }

@@ -27,8 +27,7 @@
 //          furniture.update(camera.position) once a frame. ?furniture=0 turns it off.
 import * as T from 'three';
 import { cullInstances, passCullFor } from '../src/render/pass-cull.ts';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { createGltfLoader } from '../src/render/gltf-loader.ts';
 import { CHUNK_M } from './neighborhood-curbs.mjs';
 import { FURNITURE_KINDS, planFurniture, hash01 } from './street-furniture-plan.mjs';
 import { knockMass } from './knockables/knocks.mjs';
@@ -48,7 +47,7 @@ function placeholderParts(kind) {
 }
 
 async function modelParts(url) {
-  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url);
+  const gltf = await createGltfLoader().loadAsync(url);
   const root = gltf.scene;
   root.updateMatrixWorld(true);
   const parts = [];

@@ -4,7 +4,7 @@
 // the sidewalk, the grand stair at Fulton and Steiner, the playground, the restroom, the tennis court, the flower
 // bed, park lamps, benches and bins. Also the round street trees in front of Postcard Row.
 import * as T from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import survey from './park-survey.json' with { type: 'json' };
 import { parkRing, streetPoint, ALONG, TOWARD } from './site.mjs';
@@ -86,7 +86,7 @@ function createTrees(parent, terrain, { shadows, passCull = null, clearTreeSite 
   const byForm = new Map();
   for (const t of trees) { if (!byForm.has(t.form)) byForm.set(t.form, []); byForm.get(t.form).push(t); }
   const sets = []; // { form, level, meshes: [InstancedMesh] }
-  const loader = new GLTFLoader();
+  const loader = createGltfLoader();
   const o = new T.Object3D(), tint = new T.Color();
   let loaded = 0, failed = 0;
   const files = new Set([...byForm.keys()].map((f) => FORMS[f].file));
@@ -458,7 +458,7 @@ function furniture(group, m, terrain, survey, classes, shadows, passCull = null)
   for (const l of lamps) parkLamp(m, l.x, terrain(l.x, l.z) - 0.05, l.z);
   const benches = pathEdgeSites(survey, classes, { spacing: 17, offset: 0.9, avoid: lamps, max: 22 });
   // Two benches on the east lawn's top path, facing the row and the skyline.
-  const loader = new GLTFLoader(), o = new T.Object3D();
+  const loader = createGltfLoader(), o = new T.Object3D();
   const place = (url, sites, turn) => loader.load(CITY_ASSET_ROOT + url, (gltf) => {
     gltf.scene.updateMatrixWorld(true);
     gltf.scene.traverse((mesh) => {
