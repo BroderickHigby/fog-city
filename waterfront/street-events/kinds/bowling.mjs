@@ -18,7 +18,7 @@ export const BOWL = Object.freeze({
   rows: 4, apart: 1.3, // ten in a triangle, its point toward the player (m between two of a row)
   kg: 16, size: Object.freeze([0.8, 2.13, 0.8]), // (as in knockables/weights.mjs 'street-pin' and actors/pins.js)
   each: 100, strike: 1000, // cents
-  aside: Object.freeze([0.95, 2.2]), // the lane's middle is so far beside the player's (m): up to 1.3 the car takes all ten
+  aside: Object.freeze([0.87, 2.2]), // the lane's middle is so far beside the player's (m): up to 1.3 the car takes all ten
   parked: 2.2, // the cars parked along a curb take so much of the street (m)
   before: 17, after: 1.3, segments: 5, strips: 4, // the wooden lane: so far before the first pin and past the last (m), its boards
   warnS: 2.2, // so long before the car is there they see it

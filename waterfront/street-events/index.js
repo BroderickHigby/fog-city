@@ -88,10 +88,13 @@ export function attachStreetEvents(ctx, { kinds = KINDS, reactions = REACTIONS }
   const past = [], broken = new Set(); // (a kind that threw does not come again in this session)
   const guard = (what, on, fn) => { try { return fn(); } catch (error) { broken.add(on.kind.id); console.warn('[street-events] ' + on.kind.id + ' ' + what, error); return 'broken'; } };
   const watching = reactions.filter(wanted).map((r) => ({ r, eye: guard('watch', { kind: r }, () => r.watch(env)), wait: 0 })).filter((w) => w.eye !== 'broken');
-  function finish(on) { if (on) guard('end', on, () => on.run.end()); }
+  // (every event has its own stop in the traffic: one that ends while the next is on must not lift the other's)
+  const scenes = new Map(), stops = () => traffic.scene([...scenes.values()].flat());
+  const envOf = (on) => ({ ...env, traffic: { ...traffic, scene(points) { if (points.length) scenes.set(on, points.map(({ x, z }) => ({ x, z }))); else if (!scenes.delete(on)) return; stops(); } } });
+  function finish(on) { if (!on) return; guard('end', on, () => on.run.end()); if (scenes.delete(on)) stops(); }
   function begin(kind, at) {
     const on = { kind, at, run: null, serial: ++serial, t: 0, how: null };
-    on.run = guard('start', on, () => kind.start(env, at));
+    on.run = guard('start', on, () => kind.start(envOf(on), at));
     if (!on.run || on.run === 'broken') { director.over('lost'); return false; }
     live = on;
     return true;
@@ -115,7 +118,7 @@ export function attachStreetEvents(ctx, { kinds = KINDS, reactions = REACTIONS }
   }
   function react(r, what) {
     const on = { kind: r, run: null, t: 0 };
-    on.run = guard('start', on, () => r.start(env, what));
+    on.run = guard('start', on, () => r.start(envOf(on), what));
     if (!on.run || on.run === 'broken') return false;
     aside = on;
     return true;
