@@ -14,8 +14,9 @@ import { coinGeometry } from './coins.js';
 import { robotGeometry } from './robots.js';
 import { unicornGeometry } from './unicorn.js';
 import { droneGeometry } from './drones.js';
+import { flameGeometry, pipesGeometry } from './rocket.js';
 
-const SIZES = Object.freeze({ boxes: 320, coins: 64, robots: 64, unicorn: 2, drones: 6 });
+const SIZES = Object.freeze({ boxes: 320, coins: 64, robots: 64, unicorn: 2, drones: 6, flames: 24, pipes: 1 });
 
 export function createActors({ scene, shadows = false, rand }) {
   const material = new T.MeshLambertMaterial({ vertexColors: true });
@@ -26,6 +27,8 @@ export function createActors({ scene, shadows = false, rand }) {
     robots: pool('robots', robotGeometry()),
     unicorn: pool('unicorn', unicornGeometry()),
     drones: pool('drones', droneGeometry()),
+    flames: pool('flames', flameGeometry()),
+    pipes: pool('pipes', pipesGeometry()),
   };
   void warm(pools.boxes.mesh);
   const confetti = createConfetti(pools.boxes, { rand });
