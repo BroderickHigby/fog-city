@@ -26,6 +26,8 @@ const LISTEN = () => {
 };
 /** How far the player that plays now has come, seconds. */
 const SONG = () => Math.max(0, ...[...window.__players].map((it) => (it.paused ? 0 : it.currentTime)));
+/** What the players say about themselves, for the report of a song that stands still. */
+const PLAYERS = () => JSON.stringify([...window.__players].map((it) => ({ at: +it.currentTime.toFixed(2), paused: it.paused, ready: it.readyState, network: it.networkState, held: it.buffered.length ? +it.buffered.end(it.buffered.length - 1).toFixed(1) : 0, error: it.error?.message ?? null })));
 
 /** devices: Playwright's. Returns { titleSeconds, raceSeconds, songSeconds, revision }; throws with the reason. */
 export async function phoneVisit({ site, browser, devices, shot = null, log = () => {}, startMs = 120000, raceMs = 180000 }) {
@@ -60,7 +62,7 @@ export async function phoneVisit({ site, browser, devices, shot = null, log = ()
     log(`drives at ${drives.mph} mph after ${drives.elapsedMs / 1000} s`);
     const from = await page.evaluate(SONG); let at = from;
     for (let i = 0; i < 60 && !(at > from + .5); i++) { await new Promise((next) => setTimeout(next, 250)); at = await page.evaluate(SONG); }
-    assert.ok(at > from + .5, `No song plays in the race (it stands at ${at} s)`);
+    if (!(at > from + .5)) throw Error(`No song plays in the race: ${await page.evaluate(PLAYERS)}`);
     if (shot) await page.screenshot({ path: shot });
     const [revision, robots] = await page.evaluate(() => ['fogcity-revision', 'robots'].map((name) => document.querySelector(`meta[name="${name}"]`)?.content ?? null));
     assert.equal(robots, 'noindex', 'Search engines must leave the test page out');
