@@ -133,6 +133,8 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
       else setTimeout(next, 0);
     },
     pending() { return queue.length + (busy ? 1 : 0); },
+    /** Parts still to build that a drive from `at` builds (within DRIVE_NEAR_M, or with no site), and one now building. */
+    pendingNear(at) { return queue.filter((j) => !j.site || Math.hypot(j.site[0] - at.x, j.site[1] - at.z) < DRIVE_NEAR_M).length + (busy ? 1 : 0); },
     info() { return { ...stats, pending: queue.length, order: stats.order.slice() }; },
   };
 }
