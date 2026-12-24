@@ -12,18 +12,18 @@ permissions:
   contents: read
 jobs:
   repeat:
-    name: WebKit ${{ matrix.off }} ${{ matrix.part }}
+    name: WebKit ${{ matrix.without }} ${{ matrix.part }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { off: songOpener, part: 1 }
-          - { off: none, part: 1 }
-          - { off: songOpener, part: 2 }
-          - { off: none, part: 2 }
-          - { off: loadingPhoto, part: 1 }
-          - { off: slowStart, part: 1 }
-          - { off: songOpener, part: 3 }
+          - { without: songOpener, part: 1 }
+          - { without: none, part: 1 }
+          - { without: songOpener, part: 2 }
+          - { without: none, part: 2 }
+          - { without: loadingPhoto, part: 1 }
+          - { without: slowStart, part: 1 }
+          - { without: songOpener, part: 3 }
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -39,7 +39,7 @@ jobs:
         run: bash .github/scripts/playwright-install.sh install --with-deps webkit
       - name: Starts
         env:
-          OFF: ${{ matrix.off }}
+          OFF: ${{ matrix.without }}
         run: |
           (sudo apt-get install -y -qq gdb > /dev/null 2>&1 || true)
           sudo sysctl -q -w kernel.core_pattern=/tmp/core.%e.%p
