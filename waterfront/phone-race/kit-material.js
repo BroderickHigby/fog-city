@@ -56,7 +56,8 @@ export function createKitMaterials(uniforms) {
     over: make({ name: 'phone:over', side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
     decal: make({ name: 'phone:decal', side: T.DoubleSide, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 }),
     // (light through the leaves, and one normal for both faces: a crown is one volume, as in the full game)
-    leaf: leafLook(make({ name: 'phone:leaf', side: T.DoubleSide, alphaTest: .42 }), { vary: 0 }),
+    // The packed leaf pictures are a fresh green; the street's planes and palms in photos are a darker olive.
+    leaf: leafLook(make({ name: 'phone:leaf', color: '#dccbae', side: T.DoubleSide, alphaTest: .42 }), { vary: 0, through: .8 }),
     glass: make({ name: 'phone:glass', side: T.DoubleSide, transparent: true, depthWrite: false }),
   };
 }

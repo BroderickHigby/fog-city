@@ -103,7 +103,8 @@ async function boot() {
     }
     if (race.phase === 'done') { over += DT; if (drives && over > 4 && !done) go(); }
   }
-  const viewer = { x: 0, z: 0, dx: 0, dz: 0 }, forward = new T.Vector3(), look = { yaw: 0, pitch: 0 };
+  const viewer = { x: 0, z: 0, dx: 0, dz: 0 }, forward = new T.Vector3(), look = { yaw: 0, pitch: 0 }, ASIDE = .17;
+  let aside = 0;
   /** Draw the player's car at `pose`, `s` metres along the route. */
   function show(pose, springs, s, dt, alpha, title) {
     player.place(pose, springs, dt, race.phase === 'grid' || input.brake > .1);
@@ -111,8 +112,11 @@ async function boot() {
     const ease = 1 - Math.exp(-dt * 3), boost = race.boost.firing ? 1 : 0;
     fx.on += ((title ? 0 : 1) - fx.on) * ease; fx.kick += (boost - fx.kick) * (1 - Math.exp(-dt * (boost ? 6 : 2.5)));
     fx.drift += ((race.drifting ? 1 : 0) - fx.drift) * ease; fx.shake *= Math.exp(-dt * 6); fx.seconds = clock;
-    look.yaw = title ? 2.62 + Math.sin(clock * .16) * .16 : 0; look.pitch = title ? -.13 : 0;
-    follow(pose, dt, reset, springs.offset ?? 0, title ? look : undefined); reset = false;
+    look.yaw = title ? 2.36 + Math.sin(clock * .16) * .13 : 0; look.pitch = title ? -.08 : 0;
+    follow(pose, dt, reset, springs.offset ?? 0, title ? look : undefined);
+    // (on the first picture the car stands to the right of the name)
+    aside = reset ? (title ? ASIDE : 0) : aside + ((title ? ASIDE : 0) - aside) * ease; reset = false;
+    if (aside > .001) { const { clientWidth: w, clientHeight: h } = renderer.domElement; camera.setViewOffset(w, h, -aside * w, 0, w, h); } else if (camera.view?.enabled) camera.clearViewOffset();
     camera.updateMatrixWorld();
     camera.getWorldDirection(forward);
     Object.assign(viewer, { x: camera.position.x, z: camera.position.z, dx: forward.x, dz: forward.z });
