@@ -20,6 +20,7 @@ import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wa
 import { earlyGrid, gridAudio } from './menu-starts/grid.js';
 import { bindStartMenu, fillControlGuide } from './start-menu.js';
 import { withKey } from './key-names.mjs';
+import { stepPickup } from './pickup-left.mjs';
 import { makeMarinaFare } from './marina-fare.mjs';
 import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispatch.mjs';
 import { createFareClearways, kerbFree, boxDistance, UNPLANNED_STOP_M } from './fare-kerb.mjs';
@@ -2043,7 +2044,7 @@ async function start() {
     lastHud = -1;
     return true;
   }
-  let bookedAt = -Infinity;
+  let bookedAt = -Infinity, pickupNear = null;
   function requestRider() {
     if (race.locked()) { race.refuse(); return; }
     // (the same key again lets the rider out; not in the first moment, when it is the key's second press)
@@ -2404,6 +2405,11 @@ async function start() {
     if (riding?.tram) { streetAudio?.horn(false); if (horn && !hornHeld) { if (riding.tram.system === 'cable') cablecars.ring(riding.tram.id); else ringBell(); bellCount++; } }
     else streetAudio?.horn(horn);
     if(horn&&!hornHeld)promenade?.horn(car);
+    if (mode === 'driver' && fare?.phase === 'pickup') {
+      const who = walking.player ?? car, r = stepPickup(pickupNear, { trip: fare.tripId, metres: Math.hypot(fare.pickup.x - who.x, fare.pickup.z - who.z) });
+      pickupNear = r.near;
+      if (r.left) letRiderOut();
+    }
     // (a race started with a rider in the car: they are out before its first tick)
     if (race.locked() && !walking.player && (fareTarget(fare) || lettingRiderOut())) { letRiderOut(); promenade?.resetRide(); }
     race.tick({ car, horn: horn && !hornHeld, blocked: raceBlocked(), dt: DT, throttle: manual.throttle, touch: touchDriving, walker: walking.player, worldReady: readyHold ? cityReady : undefined, // (air-perf 4: undefined: a race start waits for nothing, as before)
