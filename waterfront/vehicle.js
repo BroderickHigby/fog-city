@@ -14,6 +14,7 @@ import { finishGlass } from './cab-glass.js';
 import { SCUFFS, scuffUniforms, streetShine } from './car-finish/street-shine.js';
 import { createScuffs } from './car-finish/scuffs.mjs';
 import { fitHeadlight } from './taxi-lighting/lens.js';
+import { setShadeWeather, skyShadeOn, skyShadeQuad } from './car-finish/sky-shade.mjs';
 import { headPools, setOwnPool, setPoolWeather } from './night-lights/head-pools.mjs';
 import { registerSpot } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { loadCabModel, upgradeCabMaps } from './load-time/cab-detail.js';
@@ -77,6 +78,7 @@ export const SPORTS_RIDES = {
   },
 };
 function contactShadow(anisotropy) {
+  if (skyShadeOn) return skyShadeQuad(1.94, 4.84);
   // Car-shaped soft shadow: the cab's footprint seen from above, blurred (grey = alpha, image top = front).
   // Made by assets/cab/make-contact-shadow.mjs from cab-cross-open.glb.
   const alphaMap = new T.TextureLoader().load(contactShadowUrl);
@@ -262,6 +264,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     setWeather(id, weather = id, { instant = false } = {}) {
       lighting.setWeather(weather === 'night' ? 'night' : id);
       setPoolWeather(weather);
+      setShadeWeather(weather);
       targetReflectionStrength = weather === 'night' ? .16 : 1;
       if (instant) setReflectionStrength(targetReflectionStrength);
       const beamIntensity = weather === 'night' ? 44 : id === 'clear' ? 0 : id === 'fog' ? 18 : 24;

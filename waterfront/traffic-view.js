@@ -6,6 +6,8 @@ import { electricVehicles, sportsVehicles, streetVehicles } from './street-vehic
 import * as T from 'three';
 import { STREET_COLORS } from './fleet-colors.mjs';
 import { fleetPaint } from './taxi-lighting/fleet-materials.js';
+import { parkingShade } from './parked-detail.mjs';
+import { skyShadeOn } from './car-finish/sky-shade.mjs';
 import { warm } from './load-time/warm.js';
 // Each moving car starts with its shared grid body or distant mesh.
 // After the menu is playable it swaps to the normal three distance tiers.
@@ -96,7 +98,9 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
     fleet.drop(old.lamps);
     cars[i] = next;
   }
+  const shade = skyShadeOn ? parkingShade(scene, traffic.vehicles.length) : null;
   function update(player, dt) {
+    let shaded = 0;
     traffic.vehicles.forEach((v, i) => {
       const car = cars[i],
         { root, lamps, wheels } = car,
@@ -113,6 +117,10 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
       }
       lamps.update(v.braking, c.speed, dt);
       placeVehicle(root, null, c, null, vehicleSurface, undefined, v.rock);
+      if (shade && distance < 65 && c.grounded !== false) {
+        root.updateMatrix();
+        shade.place(shaded++, root.matrix, v.model.bodyWidthM, v.model.lengthM);
+      }
       wheels.forEach((w, k) => {
         if (w) {
           w.rotation.order = 'YXZ';
@@ -121,6 +129,7 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
         }
       });
     });
+    shade?.finish(shaded);
     fleet.update();
   }
   return { group, update, lighting: fleet };
