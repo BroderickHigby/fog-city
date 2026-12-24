@@ -33,11 +33,69 @@ export interface LeafLookOptions {
   sky?: number;
   /** Difference in hue and brightness from tree to tree and from bough to bough, 0..1. */
   vary?: number;
+  /** Color of the leaf picture: saturation (1 keeps it), then a factor for red, green and blue. See LEAF_GRADE. */
+  grade?: readonly [number, number, number, number];
+  /** Cut the leaf picture into single needles or leaves up close. */
+  comb?: "" | "needles" | "leaves";
   /** Add the wrapped and transmitted light (false when the material already has its own, foliage.ts FC_LEAF_LIGHT). */
   light?: boolean;
 }
 
-const DEFAULTS = { through: 1.25, wrap: 0.6, throughTint: [1.12, 1.22, 0.5] as const, specular: 0.22, sky: 1, vary: 1, volume: true, light: true };
+/**
+ * The leaf atlases as leaves look outdoors. The broad leaves were one bright, pure green; street trees are darker and
+ * more olive. The needles were so dark that a crown read as black clumps: Monterey pine and cypress are olive green.
+ */
+export const LEAF_GRADE = {
+  broadleaf: [0.7, 0.92, 0.78, 0.9], conifer: [0.85, 2.1, 1.85, 1.5],
+} as const satisfies Record<string, readonly [number, number, number, number]>;
+/** The grade for a leaf picture file, or none. */
+export const leafGrade = (file: string | undefined): readonly [number, number, number, number] =>
+  file?.includes("leaf-atlas-broadleaf") ? LEAF_GRADE.broadleaf : file?.includes("leaf-atlas-conifer") ? LEAF_GRADE.conifer : [1, 1, 1, 1];
+
+/** 0 in a gap, 1 on a needle or a leaf: strands that run up the spray and fan out, or dapples, at frequency f. */
+export const LEAF_COMB_PARS = `
+#ifndef FC_NEEDLES
+float fcLeafHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+float fcLeafNoise( vec2 p ) {
+  vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( fcLeafHash( i ), fcLeafHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( fcLeafHash( i + vec2( 0.0, 1.0 ) ), fcLeafHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
+}
+#endif
+float fcNeedles( vec2 uv, float f ) {
+  vec2 p = uv * f;
+  #ifndef FC_NEEDLES
+    // Broad leaves: uneven dapples instead of strands (value noise at two sizes; sines drew rows of slats).
+    return clamp( 0.65 * fcLeafNoise( p * 0.36 ) + 0.55 * fcLeafNoise( p * 0.83 + 5.2 ) - 0.02, 0.0, 1.0 );
+  #endif
+  float bend = 1.6 * sin( p.y * 0.31 + 2.0 * sin( p.x * 0.17 ) );
+  return clamp( 0.5 + 0.38 * sin( p.x * 1.0 + p.y * 0.55 + bend ) + 0.3 * sin( p.x * 0.83 - p.y * 0.62 - bend * 0.7 + 1.7 ), 0.0, 1.0 );
+}
+`;
+
+/** Fragment code before the alpha test: single needles (define FC_NEEDLES) or leaves (FC_LEAVES) in a leaf picture. */
+export const LEAF_COMB = `#if defined( USE_MAP ) && ( defined( FC_NEEDLES ) || defined( FC_LEAVES ) )
+  // Needles and leaves: a sharper small copy than three picks, and gaps combed between them along the spray. The small
+  // copies of a spray's picture are one rounded green shape, and a crown of those looks like scales.
+  {
+    vec4 fcSharp = texture2D( map, vMapUv, - 1.2 );
+    // The comb is as fine as the screen can show (a strand is 3 to 6 pixels wide) and never finer than a needle.
+    float fcRoom = log2( 1.5 / max( length( vec2( dFdx( vMapUv.x ), dFdy( vMapUv.x ) ) ), 1e-6 ) / 40.0 ), fcFine = clamp( fcRoom, 0.0, 4.0 );
+    float fcOctave = floor( fcFine );
+    // A spray seen edge-on squeezes the pattern to slats, and a far one is smaller than the pattern: keep both whole.
+    float fcWide = length( dFdx( vMapUv ) ), fcTall = length( dFdy( vMapUv ) );
+    float fcOpen = smoothstep( 0.2, 0.5, min( fcWide, fcTall ) / max( max( fcWide, fcTall ), 1e-6 ) ) * smoothstep( - 1.2, - 0.2, fcRoom );
+    float fcStrand = mix( fcNeedles( vMapUv, 40.0 * exp2( fcOctave ) ), fcNeedles( vMapUv, 80.0 * exp2( fcOctave ) ), smoothstep( 0.3, 0.9, fcFine - fcOctave ) );
+    #ifdef FC_NEEDLES
+      diffuseColor.a = fcSharp.a * ( 1.0 - 0.8 * fcOpen * smoothstep( 0.5, 0.15, fcStrand ) );
+      diffuseColor.rgb *= 0.62 + 0.75 * fcStrand;
+    #else
+      diffuseColor.a = fcSharp.a * ( 1.0 - 0.75 * fcOpen * smoothstep( 0.42, 0.12, fcStrand ) );
+      diffuseColor.rgb *= 0.74 + 0.5 * fcStrand;
+    #endif
+  }
+#endif`;
+
+const DEFAULTS = { through: 1.25, wrap: 0.6, throughTint: [1.12, 1.22, 0.5] as const, specular: 0.22, sky: 1, vary: 1, volume: true, light: true, comb: "" as const, grade: [1, 1, 1, 1] as const };
 const f = (v: number): string => v.toFixed(3);
 
 function directTerm(kind: "Physical" | "Lambert", o: Required<LeafLookOptions>): string {
@@ -77,7 +135,8 @@ export function leafLook<M extends THREE.Material>(material: M, options: LeafLoo
   if (m.alphaTest > 0) m.alphaToCoverage = true;
   const before = material.onBeforeCompile, ownKey = material.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey;
   const previousKey = ownKey ? material.customProgramCacheKey.bind(material) : (): string => before.toString();
-  const signature = `leaf-look-v3:${kind}:${f(o.through)}:${f(o.wrap)}:${o.throughTint.map(f).join(",")}:${f(o.specular)}:${f(o.sky)}:${f(o.vary)}:${o.volume ? 1 : 0}:${o.light ? 1 : 0}`;
+  if (o.comb) m.defines = { ...m.defines, [o.comb === "needles" ? "FC_NEEDLES" : "FC_LEAVES"]: "" };
+  const signature = `leaf-look-v4:${o.comb}:${kind}:${f(o.through)}:${f(o.wrap)}:${o.throughTint.map(f).join(",")}:${f(o.specular)}:${f(o.sky)}:${f(o.vary)}:${o.volume ? 1 : 0}:${o.light ? 1 : 0}:${o.grade.map(f).join(",")}`;
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
     const pars = kind === "Physical" ? "#include <lights_physical_pars_fragment>" : "#include <lights_lambert_pars_fragment>";
@@ -89,14 +148,25 @@ export function leafLook<M extends THREE.Material>(material: M, options: LeafLoo
     // Sky light that reaches a leaf through the crown, whichever way the leaf faces.
     reflectedLight.indirectDiffuse += ${f(0.3 * o.sky)} * RECIPROCAL_PI * hemisphereLights[ 0 ].skyColor * diffuseColor.rgb;
   #endif`);
+    // The core of a crown keeps some light: the models' own dark core, this look's and the shadow together made it black.
+    fs = fs.replace("#include <color_fragment>", `#include <color_fragment>
+  #if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA ) || defined( USE_INSTANCING_COLOR )
+    float fcCore = max( vColor.r, max( vColor.g, vColor.b ) );
+    diffuseColor.rgb *= max( fcCore, 0.36 ) / max( fcCore, 0.06 );
+  #endif`);
     if (o.vary > 0) {
       shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vFcLeafTone;").replace("#include <begin_vertex>", "#include <begin_vertex>" + VARY_VERTEX);
       fs = fs.replace("#include <common>", "#include <common>\nvarying vec3 vFcLeafTone;").replace("#include <color_fragment>", `#include <color_fragment>\n  diffuseColor.rgb *= mix( vec3( 1.0 ), vFcLeafTone, ${f(o.vary)} );`);
     }
+    if (o.comb) fs = LEAF_COMB_PARS + fs.replace("#include <alphatest_fragment>", LEAF_COMB + "\n#include <alphatest_fragment>");
+    const [saturation, ...factor] = o.grade;
+    if (o.grade.some((v) => v !== 1)) fs = fs.replace("#include <map_fragment>", `#include <map_fragment>
+  diffuseColor.rgb = max( mix( vec3( dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), diffuseColor.rgb, ${f(saturation)} ), 0.0 ) * vec3( ${factor.map(f).join(", ")} );`);
     shader.fragmentShader = fs;
   };
   material.customProgramCacheKey = () => previousKey() + "|" + signature;
   material.userData.fcLeafLook = signature;
+  material.userData.fcLeafGrade = o.grade;
   material.needsUpdate = true;
   return material;
 }

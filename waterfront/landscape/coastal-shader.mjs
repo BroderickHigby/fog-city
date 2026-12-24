@@ -14,7 +14,7 @@ export const TURF_COLOR = /* glsl */ `
 vec3 turfColor( vec3 photo, float luma ) {
   float dry = smoothstep( -0.09, 0.055, photo.r - photo.g );
   vec3 leaf = mix( vec3( 0.32, 0.94, 0.21 ), vec3( 0.42, 0.83, 0.185 ), dry );
-  return mix( leaf * min( luma, 0.28 ), photo, 0.16 );
+  return mix( leaf * min( luma, 0.26 ), photo, 0.34 );
 }
 `;
 const FRAGMENT_PARS = /* glsl */ `
@@ -34,6 +34,11 @@ ${grassNoiseGLSL('coast')}
 const FRAGMENT_TURF = /* glsl */ `
   float shore = smoothstep(.28,.80,beach);
   float turf = texture2D( turfMap, vec2( vMapUv.x, 1.0 - vMapUv.y ) ).r * ( 1.0 - shore );
+  // One texel of the outline is 0.75 m: end the turf at a line, frayed by clumps, not in a smear.
+  float outline = max( length( dFdx( coastXZ ) ), length( dFdy( coastXZ ) ) );
+  float fray = ( coastNoise( coastXZ / 0.9 ) - 0.5 ) * 0.34 + ( coastNoise( coastXZ / 0.27 ) - 0.5 ) * 0.24;
+  float soft = clamp( outline * 0.6, 0.07, 0.5 );
+  turf = smoothstep( 0.45 - soft, 0.45 + soft, turf + fray * ( 1.0 - smoothstep( 0.2, 0.9, outline ) ) * step( 0.02, turf ) );
   vec3 photo = diffuseColor.rgb;
   float luma = dot( photo, vec3( 0.2126, 0.7152, 0.0722 ) );
   // Metres of ground per screen pixel. Each layer fades before its texels shimmer. Along the
@@ -54,7 +59,11 @@ const FRAGMENT_TURF = /* glsl */ `
   vec3 sand = beachSample(coastXZ);
   float wetSand = 1.-smoothstep(.15,1.05,coastWorld.y);
   vec3 sandBase = mix(vec3(.53,.42,.275),vec3(.28,.215,.15),wetSand);
-  photo = mix(photo, mix(sandBase,photo,.28) * beachTone(sand), shore);
+  // Beach grass and dune scrub: where the photographed sand is dark above the wet line (turf.mjs stands tufts there).
+  float duneGrass = shore * ( 1.0 - smoothstep( 0.18, 0.27, luma + ( coastNoise( coastXZ / 1.3 ) - 0.5 ) * 0.11 + ( coastNoise( coastXZ / 0.31 ) - 0.5 ) * 0.06 * fine ) )
+    * smoothstep( 1.3, 1.9, coastWorld.y );
+  vec3 duneTone = mix( vec3( 0.105, 0.115, 0.045 ), vec3( 0.25, 0.225, 0.105 ), coastNoise( coastXZ / 2.1 ) ) * mix( 1.0, grainA, fine * 0.8 );
+  photo = mix(photo, mix( mix(sandBase,photo,.28) * beachTone(sand), duneTone, duneGrass * 0.88 ), shore);
   // Warp the scan gently between clumps so its grain stays sharp but doesn't line up.
   vec2 growth = vec2( coastNoise( coastXZ / 1.8 ), coastNoise( coastXZ / 5.3 ) );
   vec3 bladeB = texture2D( blades, mat2( 0.79, -0.61, 0.61, 0.79 ) * coastXZ * 0.137 + 0.37 ).rgb;

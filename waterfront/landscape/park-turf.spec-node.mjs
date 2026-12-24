@@ -2,7 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { goldenGateGrass, panhandleGrass, alamoGrass, parkTufts, parkRaster, PANHANDLE_BOUNDS, ALAMO_BOUNDS, DRIVE_CLEAR } from './park-turf.mjs';
 import { CHUNK_M, TUFT_STRIDE } from './turf.mjs';
-import { BLADE_QUALITY } from './blades.js';
+import * as T from 'three';
+import { BLADE_QUALITY, createBladeField } from './blades.js';
+import { plantTrees as alamoTrees } from '../alamo-square/park.js';
+import { squareTrunkRadius } from '../alamo-square/conifers.js';
+import { createParkBlades, RETRY_MS, MAX_TRIES } from './park-blades.js';
 import { DATA, PATH_WIDTH, plantTrees, COURTS, PLAYGROUND } from '../panhandle/site.mjs';
 import { parkRing } from '../alamo-square/site.mjs';
 import { onFeature, classAt } from '../alamo-square/park-plan.mjs';
@@ -50,6 +54,42 @@ test('Alamo Square blades grow on surveyed turf only', () => {
     assert.equal(classAt(survey, classes, x, z), 1);
     assert.ok(insidePolygon(x, z, parkRing()) && !onFeature(x, z, 0.5));
   }
+});
+
+test('Alamo Square blades keep off the tree trunks', () => {
+  const [x0, z0, x1, z1] = ALAMO_BOUNDS, survey = { grid: { cell: 1, x0, z0, nx: x1 - x0, nz: z1 - z0 } };
+  const classes = new Uint8Array(survey.grid.nx * survey.grid.nz).fill(1), trunks = alamoTrees().map((t) => [t.x, t.z, squareTrunkRadius(t)]);
+  const under = (all) => all.filter(({ x, z }) => trunks.some(([tx, tz, r]) => Math.hypot(x - tx, z - tz) < r - 1e-3)).length;
+  assert.ok(under(tufts(alamoGrass({ survey, classes }), ALAMO_BOUNDS, 2)) > 0, 'the survey alone does not know the trunks');
+  assert.equal(under(tufts(alamoGrass({ survey, classes, trunks }), ALAMO_BOUNDS, 2)), 0);
+});
+
+test('a lawn whose picture cannot be read loses its blades, and the other lawns keep theirs', () => {
+  const field = createBladeField(new T.Scene(), { ground: flat }), warn = console.warn; let warned = 0;
+  const lawn = () => () => ({ share: 1, low: 0.05, high: 0.1, lift: 0.03, color: [0.1, 0.2, 0.1] });
+  field.addSite(parkRaster('bad', [0, 0, 16, 16], () => { throw new Error('no 2D context'); }));
+  field.addSite(parkRaster('good', [0, 0, 16, 16], lawn));
+  console.warn = () => { warned++; };
+  try { for (let i = 0; i < 20; i++) field.update({ x: 4 + i, z: 4, heading: 0 }, i, 1); } finally { console.warn = warn; }
+  assert.equal(warned, 1);
+  assert.ok(field.info().tufts > 0);
+});
+
+test('a park whose data fails to load is asked for again, a few times only', async () => {
+  let time = 0, asked = 0;
+  const sites = [], warn = console.warn; console.warn = () => {};
+  try {
+    const park = { id: 'p', bounds: [0, 0, 10, 10], load: async () => { if (++asked < 3) throw new Error('offline'); return () => null; } };
+    const blades = createParkBlades({ addSite: (s) => sites.push(s) }, { parks: [park], now: () => time });
+    const step = async () => { blades.update({ x: 5, z: 5 }); await new Promise((done) => setImmediate(done)); };
+    await step(); await step();
+    assert.equal(asked, 1, 'not every frame');
+    for (let i = 0; i < 6; i++) { time += RETRY_MS; await step(); }
+    assert.deepEqual([asked, sites.length], [3, 1]);
+    asked = -100; const never = createParkBlades({ addSite() {} }, { parks: [park], now: () => time });
+    for (let i = 0; i < 9; i++) { time += RETRY_MS; never.update({ x: 5, z: 5 }); await new Promise((done) => setImmediate(done)); }
+    assert.equal(asked, -100 + MAX_TRIES);
+  } finally { console.warn = warn; }
 });
 
 test('Golden Gate Park blades keep off drives, stop at the park edge and wait for the mask', () => {

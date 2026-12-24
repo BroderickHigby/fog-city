@@ -14,7 +14,8 @@
 // No network use, no new asset, no clock (time comes in), no Math.random.
 import * as T from 'three';
 import { createRiderRig, solveFrame, readPose } from '../boarding/pose.mjs';
-import { keysOf, sample, gripAt } from './choreography.mjs';
+import { keysOf, sample } from './choreography.mjs';
+import { createFrame, applySample } from './frame.mjs';
 import { DRIVER_ID, TIMING, choosePlan, durationOf, doorAt, eventsIn, suspensionKick, cameraWeight, cameraSubject, worldXZ, localXZ, approachPath, carXZ, smooth } from './script.mjs';
 
 export * from './script.mjs';
@@ -33,13 +34,14 @@ const _v = new T.Vector3(), _m = new T.Matrix4(), _box = new T.Box3(), _b = new 
  * car frame): for door_FL and door_FR the node's position is the hinge, extras.openAngle the
  * swing (rad, + for a right door), and the shut door's own bounds give its length, top and
  * thickness. extras.sillY (optional) is the sill's top; the default is the hinge's height.
- * A door hinged at its rear edge, or without extras.openAngle, is left out.
+ * A door hinged at its rear edge, or without extras.openAngle, is left out. `nodes`: other door
+ * nodes by side (the fare's rear door: waterfront/boarding).
  */
-export function readDoors(model) {
+export function readDoors(model, nodes = DOOR_NODES) {
   const doors = {};
   model.updateWorldMatrix(true, true);
   const toModel = new T.Matrix4().copy(model.matrixWorld).invert();
-  for (const [side, name] of Object.entries(DOOR_NODES)) {
+  for (const [side, name] of Object.entries(nodes)) {
     const node = model.getObjectByName(name), x = node?.userData;
     if (!node || !Number.isFinite(x.openAngle) || x.openAngle === 0) continue;
     if (x.hingeAxis && !(Math.abs(x.hingeAxis[1]) > 0.9)) continue;
@@ -99,13 +101,7 @@ export function createDriverDoor({ occupants, model, cabin = null } = {}) {
   // A hand taken off the keyed motion for a moment (waterfront/driver-takeover): {side, p, x, y, w, lean, twist}.
   let reaching = null;
   const G = { heading: 0, origin: new T.Vector3(), inv: new T.Matrix4(), groupQ: new T.Quaternion(), upright: new T.Quaternion() };
-  const frame = {
-    hips: new T.Vector3(), yaw: 0, upright: G.upright, lean: 0, side: 0, twist: 0, nod: 0, look: 0, seat: 0, exact: 0, splay: 1,
-    openTop: true, vaultEntry: false,
-    feet: { L: { ankle: new T.Vector3(), yaw: 0, toeDown: 0 }, R: { ankle: new T.Vector3(), yaw: 0, toeDown: 0 } },
-    hands: { L: { w: 0, curl: 0, at: null, knee: false, p: null, x: null, y: null, own: [new T.Vector3(), new T.Vector3(), new T.Vector3()] },
-      R: { w: 0, curl: 0, at: null, knee: false, p: null, x: null, y: null, own: [new T.Vector3(), new T.Vector3(), new T.Vector3()] } },
-  };
+  const frame = createFrame(G.upright);
   const off = new T.Vector3(), _p = new T.Vector3(), _q = new T.Vector3();
 
   /** The driver's body and its measures (once it has loaded): the rig, and `metrics` in the car frame. */
@@ -141,35 +137,11 @@ export function createDriverDoor({ occupants, model, cabin = null } = {}) {
     if (node && Number.isFinite(node.rotation.y) && node.userData.openAngle) return node.rotation.y / node.userData.openAngle;
     return seq ? doorAt(seq.kind, seq.plan, t) : 0;
   }
-  function grip(h, name, fraction, k) {
-    const g = gripAt(seq.plan.layout, name, fraction);
-    if (!g) return false;
-    if (k == null) { h.p.fromArray(g.p).sub(off); h.x.fromArray(g.x); h.y.fromArray(g.y); }
-    else { h.p.lerp(_q.fromArray(g.p).sub(off), k); h.x.lerp(_q.fromArray(g.x), k); h.y.lerp(_q.fromArray(g.y), k); }
-    return true;
-  }
   /** The solver's targets at sequence time t, in the driver root's parent frame. */
   function targets(t) {
     const s = sample(seq.keys, t, metrics, ground);
-    frame.hips.fromArray(s.hips).sub(off);
-    for (const c of ['yaw', 'lean', 'side', 'twist', 'nod', 'look', 'seat', 'exact', 'splay']) frame[c] = s[c];
+    applySample(frame, s, seq.plan.layout, drawn(seq.plan.side, t), off);
     frame.upright = G.upright;
-    const fraction = drawn(seq.plan.side, t);
-    for (const side of ['L', 'R']) {
-      frame.feet[side].ankle.fromArray(s.feet[side].ankle).sub(off);
-      frame.feet[side].yaw = s.feet[side].yaw;
-      const h = frame.hands[side], k = s.hands[side];
-      h.w = k.w; h.curl = k.curl; h.knee = false;
-      // (the solver keeps its own vectors for a hand on the thigh: these are this module's)
-      [h.p, h.x, h.y] = h.own;
-      // (the solver's elbow rule: a hand on the card from the seat keeps the elbow down and in)
-      const elbow = (name) => (name === 'pushOpen' || name === 'pullShut' ? 'armrest' : name);
-      h.at = elbow(k.at);
-      if (!k.at) h.w = 0;
-      else if (k.at === 'knee') h.knee = true; // (a change to or from the thigh always passes through an idle key)
-      else if (grip(h, k.at, fraction)) { if (k.to && k.to !== 'knee') grip(h, k.to, fraction, k.blend); }
-      else h.w = 0;
-    }
     if (reaching && reaching.w > 0) {
       // the hand goes to a point of the car frame instead (blended from the key's own grip, if it has one)
       const h = frame.hands[reaching.side], w = Math.min(1, reaching.w);

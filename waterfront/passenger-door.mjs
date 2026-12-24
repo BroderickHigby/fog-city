@@ -1,4 +1,7 @@
 import { doorFor, BOARD, ALIGHT, crossed } from './boarding/script.mjs';
+import { DOOR_IN, DOOR_OUT } from './boarding/door-times.mjs';
+
+const EVENTS = { board: BOARD.events, alight: ALIGHT.events, 'door-in': DOOR_IN, 'door-out': DOOR_OUT };
 
 // The board point is the standing person's center outside the swept door. The
 // taxi asset exports it in the same space as its wheels (+X right, +Z rear).
@@ -19,8 +22,8 @@ export function createPassengerDoor() {
       const before = mode === previousMode ? previousTime : 0;
       fraction = doorFor(mode, time) ?? 0;
       previousMode = mode; previousTime = time;
-      if (!mode || mode === 'vault' || mode === 'vault-out') return null;
-      const events = mode === 'board' ? BOARD.events : ALIGHT.events;
+      if (!mode) return null;
+      const events = EVENTS[mode];
       if (crossed(before, time, events.shut)) return 'shut';
       if (crossed(before, time, events.latch)) return 'unlatch';
       return null;
