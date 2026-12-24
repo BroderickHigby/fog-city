@@ -117,9 +117,6 @@ async function playwright(report, n) {
   log(n, `browser started (${browser.version()})`);
   const context = await browser.newContext({ viewport: { width: viewWidth, height: viewHeight } });
   const page = await context.newPage();
-  // (when either goes away by itself, Playwright only says "has been closed": 2026-12-24, WebKit)
-  page.on('crash', () => log(n, 'the page crashed'));
-  browser.on('disconnected', () => log(n, 'the browser is gone'));
   page.on('pageerror', (error) => report.errors.push('page error: ' + error.message));
   page.on('console', (message) => { if (message.type() === 'error' && message.text().startsWith('[waterfront]')) report.errors.push(message.text().slice(0, 600)); });
   // (warnings are not failures, but say why a step is slow, e.g. "The rest of the city could not load")

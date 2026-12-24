@@ -1,5 +1,5 @@
-# SCRATCH, not for main: starts the live game many times in Safari's engine and says why a browser goes away
-# (2026-12-24, 11:17 UTC: one hourly visit ended with "Target page, context or browser has been closed").
+# SCRATCH, not for main: starts the live game many times in Safari's engine, with one part of the start switched off
+# in each group, to find the part that stops the page (2026-12-24: 6 of 14 visits since the release of PR 330).
 name: Scratch - repeated starts in WebKit
 on:
   pull_request:
@@ -12,13 +12,20 @@ permissions:
   contents: read
 jobs:
   repeat:
-    name: Starts in WebKit (${{ matrix.options || 'as it is' }})
+    name: WebKit ${{ matrix.off }} ${{ matrix.part }}
     strategy:
       fail-fast: false
       matrix:
-        options: ['', 'songOpener=0']
+        include:
+          - { off: songOpener, part: 1 }
+          - { off: none, part: 1 }
+          - { off: songOpener, part: 2 }
+          - { off: none, part: 2 }
+          - { off: loadingPhoto, part: 1 }
+          - { off: slowStart, part: 1 }
+          - { off: songOpener, part: 3 }
     runs-on: ubuntu-24.04
-    timeout-minutes: 28
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
@@ -30,60 +37,77 @@ jobs:
       - env:
           PLAYWRIGHT_TRY_SECONDS: "300"
         run: bash .github/scripts/playwright-install.sh install --with-deps webkit
-      - name: Ten starts
+      - name: Starts
         env:
-          OPTIONS: ${{ matrix.options }}
-          DEBUG: pw:browser
+          OFF: ${{ matrix.off }}
         run: |
+          (sudo apt-get install -y -qq gdb > /dev/null 2>&1 || true)
+          sudo sysctl -q -w kernel.core_pattern=/tmp/core.%e.%p
+          ulimit -c unlimited
           cat > scripts/qa/waterfront/scratch-repeat.mjs <<'JS'
           import { webkit } from '@playwright/test';
           import { execSync } from 'node:child_process';
-          const url = 'https://fogcity.fun/' + (process.env.OPTIONS ? '?' + process.env.OPTIONS : '');
+          const off = process.env.OFF, url = 'https://fogcity.fun/';
           const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-          const free = () => execSync("free -m | awk 'NR==2{print $7}'").toString().trim();
+          const within = (ms, what, p) => Promise.race([p, sleep(ms).then(() => { throw Error(what + ' did not answer in ' + ms / 1000 + ' s'); })]);
           const started = Date.now();
-          let good = 0, bad = 0;
-          for (let n = 1; n <= 10 && Date.now() - started < 20 * 60000; n++) {
+          let good = 0, bad = 0, stacks = 0;
+          const say = (text) => console.log('RESULT ' + text);
+          for (let n = 1; n <= 8 && Date.now() - started < 13 * 60000; n++) {
             const t0 = Date.now(), at = () => ((Date.now() - t0) / 1000).toFixed(1);
             const browser = await webkit.launch({ headless: false });
             let last = '';
-            browser.on('disconnected', () => console.log(`RESULT ${n}: browser gone at ${at()} s`));
             const page = await (await browser.newContext({ viewport: { width: 960, height: 600 } })).newPage();
-            page.on('crash', () => console.log(`RESULT ${n}: page crashed at ${at()} s`));
-            page.on('pageerror', (e) => console.log(`RESULT ${n}: page error ${e.message}`));
+            page.on('crash', () => say(`${n}: page crashed at ${at()} s`));
+            page.on('pageerror', (e) => say(`${n}: page error ${e.message}`));
+            page.on('requestfinished', (r) => { if (/\.mp3/.test(r.url())) say(`${n}: song request done at ${at()} s ${r.headers().range ?? 'whole'}`); });
+            if (off !== 'none') await page.addInitScript((name) => { const get = URLSearchParams.prototype.get; URLSearchParams.prototype.get = function (key) { return key === name ? '0' : get.call(this, key); }; }, off);
+            await page.addInitScript(() => {
+              const log = (window.__media = []), note = (what) => log.push(Math.round(performance.now()) + ' ' + what);
+              for (const name of ['loadstart', 'loadedmetadata', 'canplay', 'playing', 'pause', 'seeking', 'seeked', 'emptied', 'ended', 'error', 'stalled'])
+                document.addEventListener(name, (e) => note(name), true);
+              const set = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src').set;
+              Object.defineProperty(HTMLMediaElement.prototype, 'src', { ...Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src'), set(v) { note('src ' + String(v).slice(0, 30)); set.call(this, v); if (!this.__noted) { this.__noted = true; for (const name of ['loadstart', 'loadedmetadata', 'playing', 'pause', 'seeking', 'seeked', 'emptied', 'ended', 'error']) this.addEventListener(name, () => note('el ' + name)); } } });
+              const play = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { note('play()'); return play.call(this); };
+            });
             try {
               await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 });
-              await page.locator('#early-race').click();
-              const end = Date.now() + 150000;
+              await page.locator('#early-race').click({ timeout: 20000 });
+              const end = Date.now() + 130000;
               let driving = null;
               while (Date.now() < end) {
-                const s = await page.evaluate(() => {
-                  const audio = performance.getEntriesByType('resource').filter((r) => /\.(mp3|m4a|ogg)/.test(r.name)).length;
-                  return { mode: window.__waterfront?.info?.()?.mode ?? window.__fcRace?.info?.()?.mode ?? null, ready: document.body.classList.contains('city-ready'), failed: Boolean(document.getElementById('game-recovery')?.open), audio, marks: (window.__fcLoad?.info().detail.marks ?? []).slice(-3) };
-                });
+                const s = await within(20000, 'The page', page.evaluate(() => ({ ready: document.body.classList.contains('city-ready'), failed: Boolean(document.getElementById('game-recovery')?.open), at: Math.round(performance.now()), media: (window.__media ?? []).slice(-12) })));
                 last = JSON.stringify(s);
                 if (s.failed) throw Error('failure dialog');
-                if (s.ready && driving === null) { driving = at(); }
-                if (driving !== null && Number(at()) - driving > 25) break;
-                await sleep(1000);
+                if (s.ready && driving === null) driving = at();
+                if (driving !== null && Number(at()) - driving > 12) break;
+                await sleep(500);
               }
-              if (driving === null) throw Error('did not start in 150 s');
+              if (driving === null) throw Error('did not start in 130 s');
               good++;
-              console.log(`RESULT ${n}: good, game shows at ${driving} s, ${free()} MB free`);
+              say(`${n}: good, game shows at ${driving} s; ${last}`);
             } catch (error) {
               bad++;
-              console.log(`RESULT ${n}: BAD at ${at()} s, ${free()} MB free: ${error.message.split('\n')[0]} last ${last}`);
+              say(`${n}: BAD at ${at()} s: ${error.message.split('\n')[0]}; ${last}`);
+              if (/did not answer/.test(error.message) && stacks++ < 2) try {
+                const pid = execSync('pgrep -f WebKitWebProcess | tail -1').toString().trim();
+                console.log('STACK of ' + pid + '\n' + execSync(`sudo timeout 100 gdb -p ${pid} -batch -ex "set pagination off" -ex "thread apply all bt 40" 2>/dev/null | grep -vE "^\\[New|warning" | cut -c1-220 | head -400`, { maxBuffer: 1e8 }).toString());
+              } catch (e) { console.log('no stack: ' + e.message); }
             }
-            await Promise.race([browser.close().catch(() => {}), sleep(20000)]);
+            await Promise.race([browser.close().catch(() => {}), sleep(15000)]);
+            try { execSync('pkill -9 -f WebKitWebProcess; pkill -9 -f MiniBrowser'); } catch { /* none left */ }
           }
-          console.log(`RESULT all: ${good} good, ${bad} bad (${url})`);
+          say(`all: ${good} good, ${bad} bad (off: ${off})`);
           process.exit(0);
           JS
-          xvfb-run -a -s '-screen 0 1280x1024x24' node scripts/qa/waterfront/scratch-repeat.mjs > "$RUNNER_TEMP/all.log" 2>&1 || true
-          grep RESULT "$RUNNER_TEMP/all.log" || true
-          echo "--- the browser's own lines about its end"
-          grep -nE "did exit|signal|SIG|rror|ssert|CRITICAL|fault" "$RUNNER_TEMP/all.log" | cut -c1-300 | sort -t: -k2 -u | head -60 || true
+          timeout 1200 xvfb-run -a -s '-screen 0 1280x1024x24' node scripts/qa/waterfront/scratch-repeat.mjs 2>&1 | tee "$RUNNER_TEMP/all.log" | grep --line-buffered RESULT || true
+          echo "--- stacks"
+          sed -n '/^STACK/,$p' "$RUNNER_TEMP/all.log" | grep -v RESULT | head -500 || true
           echo "--- the kernel"
           sudo dmesg | grep -iE "segfault|oom|killed|trap|general protection" | tail -30 || true
-          echo "--- the last lines before each bad end"
-          grep -n "BAD" "$RUNNER_TEMP/all.log" | cut -d: -f1 | while read -r l; do sed -n "$((l > 40 ? l - 40 : 1)),${l}p" "$RUNNER_TEMP/all.log" | cut -c1-240; echo "======"; done || true
+          echo "--- cores"
+          ls -la /tmp/core.* 2>/dev/null || true
+          for c in $(ls /tmp/core.*WebProc* 2>/dev/null | head -2); do
+            exe=$(find ~/.cache/ms-playwright -name WebKitWebProcess -type f | head -1)
+            echo "CORE $c"; sudo timeout 120 gdb "$exe" "$c" -batch -ex "set pagination off" -ex "bt 45" -ex "thread apply all bt 12" 2>/dev/null | grep -vE "^\[New" | cut -c1-220 | head -300 || true
+          done
