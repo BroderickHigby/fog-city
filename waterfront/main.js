@@ -17,7 +17,7 @@ import { createTrailLife } from './marina-trail/view.js';
 import * as T from 'three';
 import { trackLoads, prioritizeStreet } from './load-time/index.js';
 import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
-import { earlyGrid, gridAudio } from './menu-starts/grid.js';
+import { earlyGrid, earlySound, gridAudio } from './menu-starts/grid.js';
 import { bindStartMenu, fillControlGuide } from './start-menu.js';
 import { makeMarinaFare } from './marina-fare.mjs';
 import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispatch.mjs';
@@ -34,7 +34,7 @@ import { carCircles, makeCar, sampleGround, CAR } from '../src/sim/car.ts';
 import { createWaterCrash, dryCabPose, respawnNearWater, waterEntry, waterLevel } from './water-crash.mjs';
 import { createWaterCrashView } from './water-crash-view.js';
 import { recoveryPose, clearTourLane, createTourStallMonitor, createStandoffMonitor, facedByTraffic } from './recovery.mjs';
-import { createCarSound, powertrainFor, stepPowertrain } from './car-sound.mjs';
+import { carSoundSteps, createCarSound, powertrainFor, stepPowertrain } from './car-sound.mjs';
 import { loadWorld, waterfrontCurbs } from './world.mjs';
 import {
   advanceCab,
@@ -1658,7 +1658,19 @@ async function start() {
   function cycleWeather() {
     chooseWeather(weatherIds[(weatherIds.indexOf(weather) + 1) % weatherIds.length]);
   }
+  // (2026-12-24) The menu makes the sound context and the engine's loops ahead, one step a frame, once the city stands:
+  // together they were 190 ms of the click on Drive. ?earlySound=0: in the click, as before. Not on phones.
+  let soundSteps = params.get('earlySound') === '0' || pageQuality.handheld ? null : (function* () {
+    const context = earlySound();
+    yield;
+    yield* carSoundSteps(context, powertrainFor(riding, undefined, ownCar));
+  })();
+  const readyPeople = params.get('readyPeople') !== '0' && !pageQuality.handheld; // (promenade/view.js rehearse)
+  function readySound() {
+    try { if (soundSteps?.next().done) soundSteps = null; } catch { soundSteps = null; /* the click tries again */ }
+  }
   function sound() {
+    soundSteps = null;
     try {
       ({ audioContext, bus, radio, voiceBudget } = gridAudio(Boolean(openingStart), () => muted));
       if (carSound) return;
@@ -2920,7 +2932,7 @@ async function start() {
     sky.update(dt, camera, seconds);
     scene.environmentIntensity = T.MathUtils.damp(scene.environmentIntensity, reflectionIntensity, 2.4, dt);
     markers(fare, fareTarget(fare), seconds, car);
-    promenade?.draw(rendered.car,dt,camera,guests);
+    promenade?.draw(rendered.car,dt,camera,guests,readyPeople && mode==='intro' && cityReady);
     // Street conversations belong to the walk. Never load clips for the grid or the race.
     const listen = onFootNow && mode === 'driver' && !muted && !document.hidden && $('options').hidden
       && audioContext?.state === 'running' && promenade && !race.locked() && !multiplayer?.racing() && !doorBusy();
@@ -3066,6 +3078,7 @@ async function start() {
     if (!world.startArea) startQueue.pump(camera.position, (mode === 'intro' || mode === 'flight' || parkedDriver) && !pageQuality.handheld);
     // (air-perf 4) Is the city round the player complete? The menu's view stands still until it is, and a kept start begins.
     cityReady = worldReady.check();
+    if (mode === 'intro' && cityReady && !document.hidden) readySound();
     airPhase.settling = readyHold && !cityReady && (mode === 'intro' || race.worldHold());
     if (mode === 'intro') {
       menuPan.hold(readyHold && !cityReady);

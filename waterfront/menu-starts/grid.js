@@ -14,7 +14,12 @@ const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 attachMenuClean({ $ });
 
-let audio, isMuted = () => false;
+let audio, early, isMuted = () => false;
+/** The sound context, made while the menu shows: opening it took 120 ms of the click on Drive (Mac, 2026-12-24).
+ *  It stays silent and suspended; the click (gridAudio) starts it, as the browser wants. */
+export function earlySound() {
+  return audio?.audioContext ?? (early ??= new AudioContext());
+}
 export function gridAudio(opening, muted) {
   if (muted) isMuted = muted;
   if (!audio) audio = openRadio(opening);
@@ -77,7 +82,7 @@ export const earlyGrid = opening
 document.documentElement.classList.remove('menu-coming');
 
 function openRadio(opening) {
-  const audioContext = new AudioContext();
+  const audioContext = earlySound();
   const bus = audioContext.createGain();
   bus.gain.value = isMuted() ? 0 : 0.48;
   bus.connect(audioContext.destination);
