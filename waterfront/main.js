@@ -859,6 +859,7 @@ async function start() {
   const clearSpawn=(x,z,heading)=>dryCabPose(world,ground,levelAt,nearbyObjects,x,z,heading);
   const updateBusinesses=createBusinessFronts(scene);
   const passing = createTourPassing();
+  let tourPlaced = false;
   const tourStall = createTourStallMonitor(), standoff = createStandoffMonitor();
   // (a fare's stops are booked clear of the kerb-parked cars that stand: no car is moved for a stop, fare-kerb.mjs)
   // (a stop whose kerb is not planned yet is booked only out of sight of the cab: its cars are planned round it unseen)
@@ -1737,6 +1738,7 @@ async function start() {
     if (mode === 'intro') { startHold.cancel(); showStartHold(null); }
     if (next === 'tour' && race.locked()) { race.refuse(); menu(false); return; }
     tourStall.reset();
+    tourPlaced = false;
     const entering = mode === 'intro';
     if (next === 'tour') {
       touch.clear(); touchDriving = false;
@@ -1891,7 +1893,7 @@ async function start() {
     player: () => (walking.player || riding?.tram ? null : { car }), seed: 1,
     people: peopleBy,
     sound: () => (audioContext ? { ctx: audioContext, bus, audible: () => !muted } : null) });
-  attachProfile({ race, ghosts });
+  const profile = attachProfile({ race, ghosts }); // (its board client also takes the Presidio run's loop time: sticky/presidio-run.mjs)
   /** Why no race can start now, or null. */
   const streetBlocked = () => fareTarget(fare) || lettingRiderOut() ? 'fare'
     : walking.player || doorWalk || doorBusy() || staged || rideLoading ? 'foot'
@@ -2373,6 +2375,9 @@ async function start() {
     if (mode === 'tour' && !autopilot && !fareTarget(fare) && !lettingRiderOut() && simTick>=nextDispatchTick && $('options').hidden) {
       nextDispatchTick=simTick+60;
       acceptHail(promenade?.localHail(car,canLoad,true));
+      // (Ride along began off the streets, such as beside a building in the Presidio: no street under the cab to
+      // book from, and its route is far away. Once, the cab goes to the nearest clear lane, as with R.)
+      if (!fareTarget(fare) && !tourPlaced && pos.dist > 25) { tourPlaced = true; if (recoverCab()) return; }
     }
     // (a stop's kerb is given back to the parked cars once the cab has driven away from it; the cab may be
     // parked while the player is in another car, and a settled fare no longer holds its stops)
@@ -2726,7 +2731,9 @@ async function start() {
     if (riding?.tram && performance.now() < tramRefused) actPrompt = { label: 'No room to step off here', action: null };
     if (race.locked() && !walking.player && !race.canLeave(car)) actPrompt = { label: '', action: null };
     const navigating = fare?.parkRide && fareTarget(fare) && !walking.player && !riding;
-    if (navigating) actPromptView.hide();
+    // ("Stop to get out" while driving the taxi says nothing a player needs: the F prompt shows once stopped)
+    const idleHint = !walking.player && !riding && !actPrompt.action && actPrompt.label === 'Stop to get out';
+    if (navigating || idleHint) actPromptView.hide();
     else actPromptView.set(actPrompt.label, Boolean(actPrompt.action));
     const action = $('touch-interact');
     action.hidden = !actPrompt.action;
@@ -2742,7 +2749,9 @@ async function start() {
     const menuLabel = touchScreen.matches ? touchLabel || 'Get out' : actPrompt.label || 'Get out · F';
     if (button.textContent !== menuLabel) button.textContent = menuLabel;
     button.disabled = !actPrompt.action;
-    if (!race.locked() && !navigating && !touringBaths(walking.player)) actPromptView.hint();
+    // (not during the Presidio run or on its results card: sticky/presidio-run.mjs, the first loop teaches driving first)
+    const inRun = document.body.classList.contains('presidio-run') || document.body.classList.contains('sticky-run-card');
+    if (!race.locked() && !navigating && !inRun && !touringBaths(walking.player)) actPromptView.hint();
   }
   // ?perf test hooks (window.__waterfront.film): a script-driven clock (each frame runs only the
   // time the script hands it) and a fixed side camera on the walker, for frame-by-frame film.
@@ -3264,7 +3273,7 @@ async function start() {
       }),
     });
   // The sticky loop (waterfront/sticky): the opening race, the fare run, ride along help.
-  const sticky = attachSticky({ $, race, meter, roads, params, touch, touchScreen, get: () => ({ mode, car, fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, touringBaths: touringBaths(walking.player), hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
+  const sticky = attachSticky({ $, race, meter, roads, params, touch, touchScreen, board: profile?.client ?? null, get: () => ({ mode, car, fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, touringBaths: touringBaths(walking.player), hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
     road: { heading: navigation.at(pos.s).heading, d: pos.d, lane: navigation.lane(pos.s) }, vehicles: traffic.vehicles, menuOpen: !$('options').hidden }),
     act: { chooseMode, closeMenu: () => menu(false), launchByTouch: () => engageTouch(true), requestRider, reserveParkRide, startParkRide, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }), along: (d) => navigation.at(Math.min(navigation.length - 5, pos.s + d), navigation.lane(Math.min(navigation.length - 5, pos.s + d))) } });
   // Lively fares (waterfront/lively-fares): the rider's line, the meter's flourish, the tip, the rating, the next arrow.
