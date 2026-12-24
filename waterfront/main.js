@@ -19,6 +19,7 @@ import { trackLoads, prioritizeStreet } from './load-time/index.js';
 import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
 import { earlyGrid, gridAudio } from './menu-starts/grid.js';
 import { bindStartMenu, fillControlGuide } from './start-menu.js';
+import { withKey } from './key-names.mjs';
 import { makeMarinaFare } from './marina-fare.mjs';
 import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispatch.mjs';
 import { createFareClearways, kerbFree, boxDistance, UNPLANNED_STOP_M } from './fare-kerb.mjs';
@@ -55,7 +56,7 @@ import { impactFeedback } from './gamepad-feedback.mjs';
 import { trackRoute } from './route-progress.mjs';
 import { createTaximeter, priceFare, scoreRide, chargeWaterCrash, controlSeconds, creditTrafficStop, dollars, signedDollars, LATE_CENTS_PER_S } from './taximeter.mjs';
 import { createRockets } from './race/rockets/index.js';
-import { createRace, carLimits, stepCarBody, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState } from './race/index.js';
+import { createRace, carLimits, stepCarBody, wholeCar, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState } from './race/index.js';
 import { attachProfile } from './profile/index.js';
 import { attachGhosts } from './ghost/index.js';
 import { startMultiplayer } from './multiplayer/setup.mjs';
@@ -886,6 +887,17 @@ async function start() {
   // Autopilot to the map's waypoint (waterfront/autopilot.mjs): Ride Along's driving on a way to { stop }. Any driver input ends it.
   let autopilot = null, autopilotEnded = null;
   let rules = intersections.forRoute(navigation);
+  // A number that got lost in the car's state would stop the sound and the picture, and the player would lose
+  // his game: the car stands where it last was whole. Asked at the start of a step (the steering remembers the
+  // speed it saw), after its pushes (the sound stops at such a number) and before the picture (so does the camera).
+  let lostNumbers = 0, wholeCarBefore = car, springsBefore = suspension;
+  function keepWhole() {
+    if (wholeCar(car)) { wholeCarBefore = car; springsBefore = suspension; return; }
+    lostNumbers++; // (the bots look at it)
+    console.error('[waterfront] the car lost a number', JSON.stringify(car));
+    car = previousCar = { ...wholeCarBefore, speed: 0, lateral: 0, yawRate: 0, vy: 0 };
+    suspension = previousSprings = springsBefore;
+  }
   let simTick = 0,
     ruleState = {},
     waitingFor = null, signalWait = null,
@@ -1473,15 +1485,18 @@ async function start() {
   }
   function syncWalkingControls(clearKeys = true, keepCamera = false) {
     const outside = Boolean(walking.player);
-    $('walk').textContent = outside ? 'Get back in · F' : riding ? 'Get out · E' : 'Get out · F';
+    $('walk').textContent = outside ? withKey('Get back in', 'F') : withKey('Get out', riding ? 'E' : 'F');
     $('ride').disabled = outside || Boolean(riding);
     // The speedometer shows in every vehicle (taxi or sports car) and hides on foot.
     $('meter').hidden = outside;
     $('jump').hidden = !outside;
     // (no grab step on foot any more: Space jumps on; item 9 of 2026-11-29)
     $('grab').hidden = true;
+    // On foot the left stick walks as well as turns (touch-driving.mjs walkInput) and the right one is away.
     driveStick.parentElement.hidden = outside;
-    for (const key of ['w', 's']) document.querySelector('#touch [data-key="' + key + '"]').hidden = !outside;
+    steering.parentElement.title = outside ? 'Push up to walk, down to step back, left or right to turn' : 'Drag left or right to steer';
+    steering.parentElement.querySelector('.stick-legend').textContent = outside ? 'Walk' : 'Steer';
+    steering.setAttribute('aria-label', outside ? 'Walk and turn' : 'Steering');
     for (const key of ['drift', 'horn']) document.querySelector('#touch [data-key="' + key + '"]').hidden = outside;
     const boost = document.querySelector('#touch [data-key="shift"]');
     boost.textContent = outside ? 'Run' : 'Boost';
@@ -1678,7 +1693,7 @@ async function start() {
     muted = !muted;
     if (muted) { radio?.cancelBreak(); streetAudio?.silenceSpeech(); }
     if (bus) bus.gain.setTargetAtTime(muted ? 0 : 0.48, audioContext.currentTime, 0.05);
-    $('mute').textContent = muted ? 'Sound off · M' : 'Sound on · M';
+    $('mute').textContent = withKey(muted ? 'Sound off' : 'Sound on', 'M');
     $('mute').setAttribute('aria-pressed', String(!muted));
   }
   function streetViewUrl(x, z, forwardX, forwardZ) {
@@ -2305,6 +2320,7 @@ async function start() {
     };
   }
   function step() {
+    keepWhole();
     const safe=waterCrash.advance(DT);
     if(safe)recoverCab(safe);
     const crashPhase=waterCrash.info().phase;
@@ -2497,7 +2513,7 @@ async function start() {
     const parkedTaxi = taxiPark && !race.ownsTaxi() && Math.hypot(taxiPark.car.x - car.x, taxiPark.car.z - car.z) < 12 ? carCircles(taxiPark.car) : [];
     const aboard = Boolean(riding?.tram);
     const obstacles = walking.player || aboard ? [] : knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)]));
-    chase.cars = carsAmong(obstacles); // (the camera comes in front of a car that stands behind: chase-room.mjs)
+    chase.cars = carsAmong([...obstacles, ...race.bodies(car)]); // (the camera comes in front of a car behind: chase-room.mjs)
     let advanced = car;
     if (!walking.player && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,
       dimensions: riding?.view.family ? riding.view.drive.dimensions ?? undefined : undefined, limits, roadFeel, tireHeight, dt: DT, player: true, rideSurface: rampTrucks.rideSurface(car) }));
@@ -2505,6 +2521,7 @@ async function start() {
       car = knocks.step(car, DT, contacts);
       // (a rocket blast's lift and roll on the player's car: waterfront/race/rockets)
       if (rockets) ({ car, suspension } = rockets.applyToPlayer(car, suspension, contacts));
+      keepWhole();
     } else if (doorSettle > 0) {
       // The body is still settling from the driver's weight and the door: let the springs finish.
       doorSettle--;
@@ -2820,6 +2837,7 @@ async function start() {
     }
     // (the open menu pauses a race and its steps: the pad still works the menu, as the keys do)
     if (menuPadThisFrame({ mode, menuOpen: !$('options').hidden, simSteps: !racePaused })) menuPad(currentPad());
+    keepWhole();
     rendered = drivingPose(previousCar, car, previousSprings, suspension, accumulator / DT, vehicleSurface);
     rendered.suspension = race.lean(bodyFilter.apply(rendered.car, rendered.suspension, dt), dt);
     cab.driverDoor.setAlpha(accumulator / DT);
@@ -3225,7 +3243,7 @@ async function start() {
         cameraMode,
         fallenProps: street.breakables.count()+southWaterfront.fallenLamps(), knocks: knocks.info(car),
         weather,
-        car: { ...car },
+        car: { ...car }, lostNumbers,
         rendered,
         waterCrash: waterCrash.info(), resetHint: resetHint.info(),
         controls: { ...lastInput },

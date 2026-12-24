@@ -112,9 +112,8 @@ export function stepHelp(h, { speed, dist, upright: up = true }, dt) {
 /** True unless the car's roll or pitch is past HELP.tipped (rad). */
 export const upright = (car) => Math.abs(car.roll ?? 0) < HELP.tipped && Math.abs(car.pitch ?? 0) < HELP.tipped;
 
-/** "1:02.4" */
+/** "1:02.4". Rounded to a tenth first: 119.96 seconds are "2:00.0", not "1:60.0". */
 export function raceClock(seconds) {
-  const whole = Math.max(0, seconds);
-  const m = Math.floor(whole / 60), rest = whole - m * 60;
-  return m + ':' + rest.toFixed(1).padStart(4, '0');
+  const tenths = Math.round(Math.max(0, seconds) * 10), rest = tenths % 600;
+  return (tenths - rest) / 600 + ':' + (rest / 10).toFixed(1).padStart(4, '0');
 }

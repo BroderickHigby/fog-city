@@ -355,7 +355,8 @@ export function courseLine(course, w = 120, h = 54) {
 /**
  * The list the Start race button opens: the courses nearest first, each with its name, its ladder level and
  * what first place pays (ladder.mjs), length, laps and a small map line. The nearest says "Race here" when
- * the player is at its start, else "Go to the start"; one more press (the row, T or Enter for the first, 1 to 9) starts it; Escape closes.
+ * the player is at its start, else "Go to the start"; one more press (the row, T or Enter for the first, 1 to 9) starts it.
+ * Escape, its × or a press beside it closes it (a phone has no Escape key).
  * onPick(courseId). records (records.mjs): the player's best time and place per course, and the ladder's count of wins.
  */
 export const MENU = Object.freeze({ here: 300 });
@@ -365,15 +366,18 @@ export function createCourseMenu({ onPick, records = null }) {
   if (!doc?.body) return { open: () => {}, close: () => {}, isOpen: () => open, pickFirst: () => {}, pickSelected: () => {}, move: () => {}, selected: () => sel, items: () => items };
   const el = doc.createElement('div');
   el.id = 'race-courses'; el.hidden = true; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Choose a race course');
-  el.style.cssText = 'position:fixed;right:16px;top:70px;z-index:40;width:min(360px,calc(100vw - 32px));max-height:calc(100vh - 136px);overflow:auto;padding:10px;border-radius:8px;background:rgba(16,20,26,.94);color:#eef1f5;font:14px/1.3 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.4)';
+  el.style.cssText = 'position:fixed;right:16px;top:70px;z-index:40;width:min(360px,calc(100vw - 32px));max-height:calc(100dvh - 136px);overflow:auto;padding:0 10px 10px;border-radius:8px;background:rgba(16,20,26,.94);color:#eef1f5;font:14px/1.3 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.4)';
   doc.body.append(el);
   function render() {
     const wins = records ? ladderWins(items.map((it) => it.course), records) : null;
     const ladder = wins?.won ? `<br><span style="color:#ffd23a;font-size:12px;font-weight:400">Levels won: ${wins.won} of ${wins.of}</span>` : '';
-    el.innerHTML = `<div style="font-weight:700;margin:0 4px 8px">Race · choose a course <span style="opacity:.6;font-weight:400">· T or 1–${Math.min(9, items.length)}</span>${ladder}</div>`;
+    const keys = globalThis.matchMedia?.('(pointer: coarse)').matches ? '' : ` <span style="opacity:.6;font-weight:400">· T or 1–${Math.min(9, items.length)}</span>`;
+    el.innerHTML = `<div style="position:sticky;top:0;z-index:1;display:flex;align-items:center;margin:0 -10px 4px;padding:4px 6px 4px 14px;background:#10141a"><div style="flex:1;font-weight:700">Race · choose a course${keys}${ladder}</div>`
+      + '<button type="button" aria-label="Close" style="width:44px;height:44px;border:0;background:none;color:inherit;font:26px/1 system-ui,sans-serif;cursor:pointer">×</button></div>';
+    el.querySelector('button').onclick = () => close();
     items.forEach((it, i) => {
       const b = doc.createElement('button');
-      b.type = 'button';
+      b.type = 'button'; b.dataset.course = it.course.id;
       b.style.cssText = 'display:flex;gap:10px;align-items:center;width:100%;margin:0 0 6px;padding:8px;border:1px solid rgba(255,255,255,.14);border-radius:6px;background:rgba(255,255,255,.06);color:inherit;font:inherit;text-align:left;cursor:pointer';
       const c = it.course, len = miles(c.length) + ' mi';
       const where = i === 0 && it.dist < MENU.here ? 'Race here' : i === 0 ? 'Go to the start · ' + distanceText(it.dist) + ' away' : distanceText(it.dist) + ' away';
@@ -389,7 +393,7 @@ export function createCourseMenu({ onPick, records = null }) {
   }
   // (the gamepad's highlight: a visible border on the row that View, T or Enter starts)
   function mark() {
-    [...el.querySelectorAll('button')].forEach((b, i) => {
+    [...el.querySelectorAll('button[data-course]')].forEach((b, i) => {
       const on = i === sel;
       b.style.border = on ? '2px solid #ffd23a' : '1px solid rgba(255,255,255,.14)';
       b.style.padding = on ? '7px' : '8px';
@@ -405,10 +409,12 @@ export function createCourseMenu({ onPick, records = null }) {
     if (n >= 1 && n <= items.length) { pick(n - 1); e.preventDefault(); e.stopPropagation(); }
   }
   doc.addEventListener('keydown', key, true);
+  // (the race button's own press starts the marked row: index.js startPress)
+  doc.addEventListener('pointerdown', (e) => { if (open && !el.contains(e.target) && !e.target.closest?.('#race-start')) close(); }, true);
   function close() { open = false; el.hidden = true; }
   return {
     /** Open the list for a player at (x, z). */
-    open(courses, x, z) { items = coursesByDistance(courses, x, z); sel = 0; open = true; render(); el.hidden = false; },
+    open(courses, x, z) { items = coursesByDistance(courses, x, z); sel = 0; open = true; render(); el.hidden = false; el.scrollTop = 0; },
     close, isOpen: () => open, pickFirst: () => pick(0), pick,
     /** View, T or Enter: the highlighted row (row 1 until the d-pad moves it). */
     pickSelected: () => pick(sel),

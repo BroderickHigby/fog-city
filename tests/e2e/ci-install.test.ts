@@ -28,12 +28,11 @@ describe("Playwright install in CI", () => {
     for (const s of steps) expect(stepLimit(s), `the step's limit cuts off the script's last try:\n${s}`).toBeGreaterThan(SCRIPT_TOTAL + 60);
   });
 
-  it("the bot workflow installs Chromium through the retry script, with a step time limit", () => {
+  it("the bot workflow plays in the machine's own Google Chrome and installs no browser", () => {
     const bots = readFileSync(join(ROOT, ".github/workflows/waterfront-playthrough.yml"), "utf8");
-    expect(bots, "waterfront-playthrough.yml runs playwright install without the retry script").not.toMatch(/run: pnpm exec playwright install/);
-    const steps = bots.split(/\n(?=\s+- name: )/).filter((s) => s.includes("playwright-install.sh install"));
-    expect(steps.length, "one install step for the 18 machines").toBe(1);
-    expect(stepLimit(steps[0]!), `the step's limit cuts off the script's last try:\n${steps[0]}`).toBeGreaterThan(SCRIPT_TOTAL + 60);
+    expect(bots, "waterfront-playthrough.yml installs a browser").not.toMatch(/playwright install|playwright-install\.sh/);
+    expect(bots).toMatch(/run: google-chrome --version/);
+    expect(bots, "without this the bots look for Playwright's Chromium, which nobody installed").toMatch(/PLAYTHROUGH_CHANNEL: chrome/);
   });
 });
 
