@@ -11,6 +11,7 @@ let installed = false;
 export function installLookAround(): void {
   if (installed) return;
   installed = true;
+  (globalThis as { __fcLookAround?: Set<THREE.Object3D> }).__fcLookAround = lookAround; // (scripts/qa/waterfront/late-meter.js leaves these out)
   const inView = THREE.Frustum.prototype.intersectsObject;
   THREE.Frustum.prototype.intersectsObject = function (object) {
     return (lookAround.size > 0 && lookAround.has(object)) || inView.call(this, object);

@@ -5,6 +5,8 @@
 // player: something near the car is not there yet. So, for every draw the game asks for in a scene pass, this meter
 // compares the count of WebGL draw calls before and after: no call means the object was left out. It also reads the
 // scene every CENSUS_MS, and calls an object new when it is asked for less than NEW_MS after it joined the scene.
+// An object prepared out of view (air-perf/look-around.js) does not count, and an object that leaves the view while it
+// waits counts only for the time it was asked for.
 // window.__lateMeter.report(metres) lists the objects within that distance of the car that came late.
 (() => {
   const CENSUS_MS = 300, NEW_MS = 700;
@@ -43,18 +45,18 @@
     let here = null, hereFrame = -1;
     renderer.renderBufferDirect = function (camera, sc, geometry, material, object, group) {
       const before = draws, out = ask.call(this, camera, sc, geometry, material, object, group);
-      if (!on || sc !== scene || object.count === 0 || object.frustumCulled === false || object.name.endsWith(':shadow')) return out;
+      if (!on || sc !== scene || object.count === 0 || object.frustumCulled === false || object.name.endsWith(':shadow') || globalThis.__fcLookAround?.has(object)) return out;
       const drawn = draws !== before, w = waits.get(object);
       if (drawn && !w && seen.has(object)) return out;
       const now = performance.now();
       if (hereFrame !== frame) { here = car(); hereFrame = frame; }
       if (!drawn) {
-        if (!w) waits.set(object, { at: now, frame, d: distance(object, here), name: nameOf(object), again: seen.has(object) });
-        else w.d = Math.min(w.d, distance(object, here));
+        if (!w) waits.set(object, { at: now, frame, last: now, lastFrame: frame, d: distance(object, here), name: nameOf(object), again: seen.has(object) });
+        else { w.d = Math.min(w.d, distance(object, here)); w.last = now; w.lastFrame = frame; }
         return out;
       }
       seen.add(object);
-      if (w) { waits.delete(object); done.push({ why: w.again ? 'again' : 'held', t: w.at - start, ms: now - w.at, frames: frame - w.frame, d: w.d, name: w.name }); return out; }
+      if (w) { waits.delete(object); done.push({ why: w.again ? 'again' : 'held', t: w.at - start, ms: w.last - w.at + (frame - w.lastFrame < 5 ? now - w.last : 0), frames: w.lastFrame - w.frame + 1, d: w.d, name: w.name }); return out; }
       const since = joined.get(object);
       if (since === undefined || since > start && now - since < NEW_MS) done.push({ why: 'new', t: now - start, ms: 0, frames: 0, d: distance(object, here), name: nameOf(object) });
       return out;
@@ -67,7 +69,7 @@
   window.__lateMeter = {
     start() { on = true; start = performance.now(); waits.clear(); done.length = 0; },
     report(metres = 46) {
-      const now = performance.now(), rows = done.concat([...waits.values()].map((w) => ({ why: 'missing', t: w.at - start, ms: now - w.at, frames: frame - w.frame, d: w.d, name: w.name }))).filter((r) => r.d <= metres);
+      const rows = done.concat([...waits.values()].map((w) => ({ why: frame - w.lastFrame < 5 ? 'missing' : 'left', t: w.at - start, ms: w.last - w.at, frames: w.lastFrame - w.frame, d: w.d, name: w.name }))).filter((r) => r.d <= metres);
       const round = (r) => ({ ...r, t: +(r.t / 1000).toFixed(1), ms: Math.round(r.ms), d: Math.round(r.d) });
       return { metres, count: rows.length, held: rows.filter((r) => r.why !== 'new').length, new: rows.filter((r) => r.why === 'new').length,
         heldMs: Math.round(rows.reduce((s, r) => s + r.ms, 0)), over100ms: rows.filter((r) => r.ms > 100).length, rows: rows.sort((a, b) => b.ms - a.ms).slice(0, 400).map(round) };
