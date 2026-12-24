@@ -78,8 +78,13 @@ export const STILL_PREVIEW = Object.freeze([40, 18]);
 /** The copy for a screen whose shorter side is `shortSide` CSS pixels: phones get the smaller one. */
 export const stillSize = (shortSide) => (shortSide > 0 && shortSide < 600 ? 'phone' : 'wide');
 
-/** The file of one copy: <id>-<look>.webp, <id>-<look>.phone.webp or <id>-<look>.preview.webp. */
-export const stillFile = (id, look, size = 'wide') => `${id}-${look}${size === 'wide' ? '' : '.' + size}.webp`;
+/**
+ * The file of one copy: <id>-<look>.webp, <id>-<look>.phone.webp or <id>-<look>.preview.webp with the taxi in it, and
+ * <id>-<car>-<look>… with another car the player can drive (../player-car.mjs).
+ */
+export const stillFile = (id, look, size = 'wide', car = 'taxi') =>
+  `${id}-${car === 'taxi' ? '' : car + '-'}${look}${size === 'wide' ? '' : '.' + size}.webp`;
 
 /** The loading picture's file for a start, or null when it has none (the page then shows no street at all). */
-export const startStill = (id, weather, size = 'wide') => (STILL_STARTS.includes(id) ? stillFile(id, startLook(weather), size) : null);
+export const startStill = (id, weather, size = 'wide', car = 'taxi') =>
+  (STILL_STARTS.includes(id) ? stillFile(id, startLook(weather), size, car) : null);

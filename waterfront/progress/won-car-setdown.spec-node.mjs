@@ -1,4 +1,4 @@
-// "Park it by your taxi": the spot is checked again after the car's view loads (won-car.mjs
+// "Park it by your car": the spot is checked again after the car's view loads (won-car.mjs
 // setDownWhenFree), and the taxi counts as something in the way.
 import assert from 'node:assert/strict';
 import test from 'node:test';
