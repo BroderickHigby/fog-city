@@ -8,57 +8,65 @@ import { SUN } from './sky-light.mjs';
 import { loadPicture } from './picture.js';
 
 const OPENINGS = /* glsl */ `
-float box2( vec2 p, vec2 a, vec2 b ) { vec2 d = max( a - p, p - b ); return max( d.x, d.y ); }
-// an arch: straight up to 'spring', then round; negative inside
-float arch( vec2 p, float half_, float sill, float spring ) {
-  float d = p.y > spring ? length( vec2( p.x, p.y - spring ) ) - half_ : abs( p.x ) - half_;
-  return max( d, sill - p.y );
+// One opening: half its width, its foot, its top (of an arch: where the round part begins), 1 for an arch. All convex.
+float edgeOf( vec2 q, vec4 o ) { // metres to its edge, negative inside
+  float d = q.y > o.z ? ( o.w > .5 ? length( vec2( q.x, q.y - o.z ) ) - o.x : max( abs( q.x ) - o.x, q.y - o.z ) ) : max( abs( q.x ) - o.x, o.w > .5 ? -1e3 : q.y - o.z );
+  return max( d, o.y - q.y );
 }
+float leave( vec2 q, vec2 v, vec4 o ) { // how much of v a ray from q, inside, goes until it meets a side
+  float t = ( o.x - sign( v.x ) * q.x ) / max( abs( v.x ), 1e-4 );
+  if ( q.y + v.y * t > o.z ) {
+    if ( o.w > .5 ) { vec2 c = vec2( q.x, q.y - o.z ); float a = dot( v, v ), b = dot( c, v ); t = ( sqrt( max( b * b - a * ( dot( c, c ) - o.x * o.x ), 0. ) ) - b ) / a; }
+    else t = ( o.z - q.y ) / v.y;
+  }
+  return max( v.y < 0. ? min( t, ( o.y - q.y ) / v.y ) : t, 0. );
+}
+void take( inout float d, inout vec4 shape, inout vec2 inner, vec2 q, vec4 o ) { float e = edgeOf( q, o ); if ( e < d ) { d = e; shape = o; inner = q; } }
 float bays( float x, float len, float want, out float id, out float size ) { float n = max( 1., floor( len / want + .5 ) ); size = len / n; id = floor( x / size ); return ( fract( x / size ) - .5 ) * size; }
-// metres to the nearest opening of this wall (negative: inside). what: 1 window, 2 open passage, 3 dark gap; deep: metres
-float opening( vec2 p, vec2 size, float look, out float what, out float deep, out vec2 inner, out float id ) {
-  float d = 1e3, w; what = 1.; deep = .5; inner = p; id = 0.;
+// Metres to the nearest opening of this wall (negative: inside), and that opening: its shape, and p in its own metres.
+// what: 1 window, 2 open passage, 3 dark gap; deep: metres
+float opening( vec2 p, vec2 size, float look, out float what, out float deep, out vec2 inner, out vec4 shape, out float id ) {
+  float d = 1e3, w, y = p.y; what = 1.; deep = .5; inner = p; shape = vec4( 1. ); id = 0.;
   if ( look < 1.5 ) { // the wings: an arcade below, tall arched windows above
-    float x = bays( p.x, size.x, 4.13, id, w ), low = arch( vec2( x, p.y ), 1.5, .0, 3.25 ), high = arch( vec2( x, p.y ), 1.3, 6.3, 10.6 );
-    inner = vec2( x, p.y ); d = min( low, high );
-    if ( low < high ) { what = 2.; deep = 1.6; } else deep = .75;
+    float x = bays( p.x, size.x, 4.13, id, w );
+    take( d, shape, inner, vec2( x, y ), vec4( 1.5, .0, 3.25, 1. ) ); take( d, shape, inner, vec2( x, y ), vec4( 1.3, 6.3, 10.6, 1. ) );
+    if ( shape.y < 1. ) { what = 2.; deep = 1.6; } else deep = .75;
   } else if ( look < 2.5 ) { // the hall: three great arches over three wide doors, small bays at the ends
-    float mid = size.x * .5, k = clamp( floor( ( p.x - mid ) / 9.6 + .5 ), -1., 1. ), x = p.x - mid - k * 9.6;
-    float high = arch( vec2( x, p.y ), 3.2, 6.4, 8.55 ), low = box2( vec2( x, p.y ), vec2( -3.2, 0. ), vec2( 3.2, 4.4 ) );
-    float e = abs( p.x - mid ) - 18.3, end = min( arch( vec2( e, p.y ), 1.7, 5.2, 5.6 ), max( box2( vec2( e, p.y ), vec2( -2., 9.2 ), vec2( 2., 11.3 ) ), .16 - abs( abs( e ) - .72 ) ) );
-    end = min( end, box2( vec2( e, p.y ), vec2( -1.7, 0. ), vec2( 1.7, 4.2 ) ) );
-    d = min( min( high, low ), end ); inner = vec2( end < min( high, low ) ? e : x, p.y ); id = k + 4.; deep = 1.;
-    if ( p.y < 4.6 ) { what = 2.; deep = 2.4; }
+    float u = p.x - size.x * .5, k = clamp( floor( u / 9.6 + .5 ), -1., 1. ), x = u - k * 9.6, e = u - sign( u ) * 18.3;
+    take( d, shape, inner, vec2( x, y ), vec4( 3.2, 6.4, 8.55, 1. ) ); take( d, shape, inner, vec2( x, y ), vec4( 3.2, .0, 4.4, 0. ) );
+    take( d, shape, inner, vec2( e, y ), vec4( 1.7, 5.2, 5.6, 1. ) ); take( d, shape, inner, vec2( e, y ), vec4( 1.7, .0, 4.2, 0. ) );
+    take( d, shape, inner, vec2( abs( e ) < .72 ? e : e - sign( e ) * 1.44, y ), vec4( .56, 9.2, 11.3, 0. ) );
+    id = k + 4.; if ( shape.y < 1. ) { what = 2.; deep = 2.4; } else deep = 1.;
   } else if ( look < 3.5 ) { // the tower's shaft: three small windows
-    float x = p.x - size.x * .5; inner = vec2( x, p.y ); deep = .5;
-    d = min( box2( vec2( x, p.y ), vec2( -.35, 30.6 ), vec2( .35, 32.6 ) ), box2( vec2( abs( x ) - 3.1, p.y ), vec2( -.3, 25.6 ), vec2( .3, 27.8 ) ) );
+    float x = p.x - size.x * .5;
+    take( d, shape, inner, vec2( x, y ), vec4( .35, 30.6, 32.6, 0. ) ); take( d, shape, inner, vec2( x - sign( x ) * 3.1, y ), vec4( .3, 25.6, 27.8, 0. ) );
   } else if ( look < 4.5 ) { // open colonnade
-    float edge = size.x > 5. ? size.x * .17 : 0., x = bays( p.x - edge, size.x - 2. * edge, size.x > 5. ? 1.75 : 1.2, id, w );
-    d = max( box2( vec2( x, p.y ), vec2( - w * .5 + .26, .9 ), vec2( w * .5 - .26, size.y - .8 ) ), max( edge - p.x, p.x - size.x + edge ) ); what = 3.; deep = 1.5; inner = vec2( x, p.y );
+    float edge = size.x > 5. ? size.x * .17 : 0., x = bays( p.x - edge, size.x - 2. * edge, size.x > 5. ? 1.75 : 1.2, id, w ); what = 3.; deep = 1.5;
+    take( d, shape, inner, vec2( x, y ), vec4( w * .5 - .26, .9, size.y - .8, 0. ) ); d = max( d, max( edge - p.x, p.x - size.x + edge ) );
   } else if ( look < 5.5 ) { // square lights under the tower's cornice
-    float x = bays( p.x - 1.2, size.x - 2.4, 1.42, id, w ); d = max( box2( vec2( x, p.y ), vec2( -.42, .45 ), vec2( .42, 1.35 ) ), max( 1.2 - p.x, p.x - size.x + 1.2 ) ); what = 3.; deep = .4; inner = vec2( x, p.y );
+    float x = bays( p.x - 1.2, size.x - 2.4, 1.42, id, w ); what = 3.; deep = .4;
+    take( d, shape, inner, vec2( x, y ), vec4( .42, .45, 1.35, 0. ) ); d = max( d, max( 1.2 - p.x, p.x - size.x + 1.2 ) );
   } else if ( look < 6.5 ) { // pier offices: pairs of tall windows below, a row of small ones above
-    float x = bays( p.x, size.x, 5.4, id, w ), small = box2( vec2( abs( x ) - .95, p.y ), vec2( -.52, 6. ), vec2( .52, 7.7 ) ), tall = box2( vec2( abs( x ) - 1.05, p.y ), vec2( -.8, 1.15 ), vec2( .8, 4.3 ) );
-    if ( mod( id, 5. ) == 2. ) { tall = box2( vec2( x, p.y ), vec2( -1.9, .0 ), vec2( 1.9, 4.3 ) ); if ( p.y < 4.8 ) { inner = vec2( x, p.y ); what = 1.; } }
-    d = min( small, tall ); inner = vec2( tall < small && mod( id, 5. ) == 2. ? x : abs( x ) - 1., p.y ); deep = .42;
+    float x = bays( p.x, size.x, 5.4, id, w ); deep = .42;
+    take( d, shape, inner, vec2( x - sign( x ) * .95, y ), vec4( .52, 6., 7.7, 0. ) );
+    if ( mod( id, 5. ) == 2. ) take( d, shape, inner, vec2( x, y ), vec4( 1.9, .0, 4.3, 0. ) ); else take( d, shape, inner, vec2( x - sign( x ) * 1.05, y ), vec4( .8, 1.15, 4.3, 0. ) );
   } else if ( look < 7.5 ) { // a pier's great door
-    float x = p.x - size.x * .5; inner = vec2( x, p.y ); d = arch( inner, 4.6, 0., 5.6 ); deep = 2.6;
+    take( d, shape, inner, vec2( p.x - size.x * .5, y ), vec4( 4.6, .0, 5.6, 1. ) ); deep = 2.6;
   } else if ( look > 10.5 && look < 11.5 ) { // towers: deep punched windows, bands of glass, or all glass
-    float own = fract( sin( floor( size.y ) * 12.9898 + dot( floor( vKind.yzw * 255. + .5 ), vec3( 3.1, 7.7, 1.3 ) ) ) * 4375.85 ), y = p.y - 5.4, floor_ = floor( y / 3.7 ), up = y - floor_ * 3.7;
-    float x = bays( p.x, size.x, own < .45 ? 2.9 : own < .7 ? 5.8 : 1.6, id, w ); inner = vec2( x, up ); id += floor_ * 17.;
-    if ( p.y < 5.4 ) { d = box2( vec2( x, p.y ), vec2( - w * .5 + .35, .0 ), vec2( w * .5 - .35, 4.3 ) ); inner = vec2( x, p.y ); deep = 1.2; what = 2.; }
-    else if ( own < .45 ) { d = box2( inner, vec2( - w * .5 + .38, .75 ), vec2( w * .5 - .38, 3.15 ) ); deep = .5; }
-    else if ( own < .7 ) { d = box2( inner, vec2( - w * .5 + .12, 1. ), vec2( w * .5 - .12, 2.95 ) ); deep = .3; }
-    else { d = box2( inner, vec2( - w * .5 + .07, .55 ), vec2( w * .5 - .07, 3.62 ) ); deep = .1; }
-    d = max( d, max( p.y - size.y + 1.6, max( .5 - p.x, p.x - size.x + .5 ) ) );
+    float own = fract( sin( floor( size.y ) * 12.9898 + dot( floor( vKind.yzw * 255. + .5 ), vec3( 3.1, 7.7, 1.3 ) ) ) * 4375.85 ), floor_ = floor( ( y - 5.4 ) / 3.7 ), foot = 5.4 + floor_ * 3.7, lid = size.y - 1.6 - foot;
+    float x = bays( p.x, size.x, own < .45 ? 2.9 : own < .7 ? 5.8 : 1.6, id, w ); id += floor_ * 17.; vec4 o;
+    if ( y < 5.4 ) { o = vec4( w * .5 - .35, .0, 4.3, 0. ); deep = 1.2; what = 2.; foot = 0.; }
+    else if ( own < .45 ) { o = vec4( w * .5 - .38, .75, min( 3.15, lid ), 0. ); deep = .5; }
+    else if ( own < .7 ) { o = vec4( w * .5 - .12, 1., min( 2.95, lid ), 0. ); deep = .3; }
+    else { o = vec4( w * .5 - .07, .55, min( 3.62, lid ), 0. ); deep = .1; }
+    take( d, shape, inner, vec2( x, y - foot ), o ); d = max( d, max( .5 - p.x, p.x - size.x + .5 ) );
   } else if ( look > 11.5 ) { // blocks of a few storeys: sash windows over tall openings at the street
-    float own = fract( sin( floor( size.y ) * 7.13 + dot( floor( vKind.yzw * 255. + .5 ), vec3( 3.1, 7.7, 1.3 ) ) ) * 4375.85 ), tall = 3.4 + .5 * own, y = p.y - 4.4, floor_ = floor( y / tall ), up = y - floor_ * tall;
-    float x = bays( p.x - .6, size.x - 1.2, 2.7 + 1.5 * own, id, w ); deep = .28; inner = vec2( x, up );
-    if ( p.y < 4.4 ) { d = box2( vec2( x, p.y ), vec2( - w * .5 + .4, .35 ), vec2( w * .5 - .4, 3.4 ) ); inner = vec2( x, p.y ); deep = .4; }
-    else { d = box2( inner, vec2( - .62 - .3 * own, .85 ), vec2( .62 + .3 * own, 2.75 ) ); id += floor_ * 17.; }
-    d = max( d, max( p.y - size.y + 1.1, max( .6 - p.x, p.x - size.x + .6 ) ) );
+    float own = fract( sin( floor( size.y ) * 7.13 + dot( floor( vKind.yzw * 255. + .5 ), vec3( 3.1, 7.7, 1.3 ) ) ) * 4375.85 ), tall = 3.4 + .5 * own, floor_ = floor( ( y - 4.4 ) / tall ), foot = 4.4 + floor_ * tall;
+    float x = bays( p.x - .6, size.x - 1.2, 2.7 + 1.5 * own, id, w ); vec4 o = vec4( .62 + .3 * own, .85, min( 2.75, size.y - 1.1 - foot ), 0. ); deep = .28;
+    if ( y < 4.4 ) { o = vec4( w * .5 - .4, .35, 3.4, 0. ); deep = .4; foot = 0.; } else id += floor_ * 17.;
+    take( d, shape, inner, vec2( x, y - foot ), o ); d = max( d, max( .6 - p.x, p.x - size.x + .6 ) );
   } else if ( look > 9.5 ) { // a plain long side with a row of windows
-    float x = bays( p.x, size.x, 3.2, id, w ); d = box2( vec2( x, p.y ), vec2( -1.2, size.y * .3 ), vec2( 1.2, min( size.y * .78, size.y * .3 + 4.6 ) ) ); deep = .15; inner = vec2( x, p.y );
+    float x = bays( p.x, size.x, 3.2, id, w ); take( d, shape, inner, vec2( x, y ), vec4( 1.2, size.y * .3, min( size.y * .78, size.y * .3 + 4.6 ), 0. ) ); deep = .15;
   }
   return d;
 }`;
@@ -78,11 +86,11 @@ float frontSun = 1., frontGlass = 0.; vec3 frontGlow = vec3( 0. );
   }
   if ( look > 7.5 && look < 8.5 ) stone *= .8 + .4 * stain.g;
   else if ( upright_ ) {
-    vec3 A = vec3( - N.z, 0., N.x ); // along the wall
+    vec3 A = vec3( N.z, 0., - N.x ); // along the wall, the way p.x grows: to the right for someone in front of it
     vec3 to = normalize( vAt - cameraPosition ); float in_ = max( - dot( to, N ), .04 );
     vec2 slide = vec2( dot( to, A ), to.y ) / in_, sunward = vec2( dot( sunDir, A ), sunDir.y ) / max( dot( sunDir, N ), .05 );
     float sunlit = step( .0, dot( sunDir, N ) );
-    float what, deep, id; vec2 inner; float d = opening( p, size, look, what, deep, inner, id );
+    float what, deep, id; vec2 inner; vec4 shape; float d = opening( p, size, look, what, deep, inner, shape, id );
     float open = ( look < .5 || ( look > 8.5 && look < 9.5 ) ) ? 0. : clamp( .5 - d / px, 0., 1. );
     // --- the wall itself ---
     if ( look > .5 && look < 2.5 || look > 5.5 && look < 7.5 ) {
@@ -102,7 +110,7 @@ float frontSun = 1., frontGlass = 0.; vec3 frontGlow = vec3( 0. );
     if ( look > 1.5 && look < 2.5 ) { // pairs of round columns between the arches
       float m = size.x * .5, c = 1e3; vec2 at_ = vec2( abs( p.x - m ), p.y );
       for ( int i = 0; i < 3; i ++ ) { float cx = i == 0 ? 4.8 : i == 1 ? 14.4 : 21.4; c = min( c, abs( abs( at_.x - cx ) - .62 ) ); }
-      float r = c / .44; if ( r < 1. && p.y > 1.4 ) { float side = sqrt( 1. - r * r ); stone *= mix( .5, 1.16, side ); frontSun *= mix( .35, 1., side ); open = 0.; }
+      float r = c / .44; if ( r < 1. && p.y > 1.4 ) { float side = sqrt( max( 1. - r * r, min( 6. * px, 1. ) ) ); stone *= mix( .5, 1.16, side ); frontSun *= mix( .35, 1., side ); open = 0.; }
       if ( c < .62 && ( p.y < 1.4 || p.y > 11.5 ) ) { stone *= 1.08; open = 0.; }
     }
     if ( look > 2.5 && look < 3.5 ) { // the clock, and flat pilasters at the corners
@@ -124,13 +132,12 @@ float frontSun = 1., frontGlass = 0.; vec3 frontGlow = vec3( 0. );
     frontSun *= mix( .22, 1., smoothstep( hang * .85, hang * 1.15, down * step( .01, hang ) + ( hang < .01 ? 1. : 0. ) ) );
     // --- into the opening ---
     if ( open > 0. ) {
-      vec2 q = p + slide * deep; float w2, d2, i2; vec2 in2; float e = opening( q, size, look, w2, d2, in2, i2 );
+      vec2 way = slide * deep, back = sunward * deep; float t = leave( inner, way, shape );
       vec3 seen; float lit, glassy = 0.;
-      if ( e > .0 ) { // the side of the opening
-        float t = clamp( - d / max( e - d, .001 ), 0., 1. ); vec2 s = p + slide * deep * t + sunward * deep * t; float a1, a2, a3; vec2 a4;
-        lit = sunlit * step( opening( s, size, look, a1, a2, a4, a3 ), .05 ); seen = stone * .8; lit *= .75;
+      if ( t < 1. ) { // the side of the opening: in the sun, where a step toward the sun leads into the open and meets no other side
+        lit = sunlit * step( edgeOf( inner + way * t + sunward * max( deep * t, .12 ), shape ), 0. ) * .75; seen = stone * .8;
       } else {
-        float a1, a2, a3; vec2 a4, s = q + sunward * deep; lit = sunlit * step( opening( s, size, look, a1, a2, a4, a3 ), 0. );
+        vec2 in2 = inner + way; float e = edgeOf( in2, shape ); lit = sunlit * step( edgeOf( in2 + back, shape ), 0. );
         if ( what > 2.5 ) { seen = stone * .16; lit *= .5; }
         else {
           // bars, frames, and what stands behind the glass
@@ -138,7 +145,7 @@ float frontSun = 1., frontGlass = 0.; vec3 frontGlow = vec3( 0. );
           vec2 g = abs( fract( in2 / pane ) - .5 ) * pane; float bar = max( clamp( ( .035 - ( .5 * pane.x - g.x ) ) / px + .5, 0., 1. ), clamp( ( .035 - ( .5 * pane.y - g.y ) ) / px + .5, 0., 1. ) );
           bar = max( bar, clamp( ( .09 + e ) / px + .5, 0., 1. ) ); bar *= mix( .35, 1., smoothstep( .16, .03, px ) );
           if ( look < 2.5 && what < 1.5 ) bar = max( bar, max( clamp( ( .11 - abs( in2.y - ( look < 1.5 ? 10.6 : 8.55 ) ) ) / px + .5, 0., 1. ), clamp( ( .07 - abs( abs( in2.x ) - ( look < 1.5 ? .43 : 1.07 ) ) ) / px + .5, 0., 1. ) ) ); // the heavy frame, seen from far
-          float room = fract( sin( dot( vec2( i2, floor( q.y / 5. ) ), vec2( 12.99, 78.2 ) ) ) * 43758.5 );
+          float room = fract( sin( dot( vec2( id, shape.y ), vec2( 12.99, 78.2 ) ) ) * 43758.5 );
           seen = vec3( .020, .024, .026 ) + vec3( .05, .04, .026 ) * room * smoothstep( 1.6, -.4, abs( in2.x ) );
           if ( what > 1.5 ) { seen = vec3( .028, .024, .02 ); frontGlow += open * vec3( 1., .62, .3 ) * .055 * smoothstep( .5, 1., room ) * ( 1. - bar ); }
           vec3 frame_ = what > 1.5 ? vec3( .05, .06, .058 ) : look > 5.5 ? vec3( .10, .15, .14 ) : vec3( .20, .205, .185 );
@@ -148,7 +155,8 @@ float frontSun = 1., frontGlass = 0.; vec3 frontGlow = vec3( 0. );
           frontGlow += open * mirror * mix( mix( vec3( .52, .63, .74 ), vec3( .16, .30, .55 ), smoothstep( .0, .6, r.y ) ), vec3( .80, .84, .88 ), .6 * smoothstep( .45, .7, cloud ) ) * ( .45 + .75 * room );
         }
       }
-      stone = mix( stone, seen, open ); frontSun = mix( frontSun, mix( .0, 1., lit ), open ); frontGlass = open * glassy;
+      stone = mix( stone, seen, open ); frontSun = mix( frontSun, mix( .10, 1., lit ), open ); // (.10: what the sunny ground and the other side throw back)
+      frontGlass = open * glassy;
     }
   }
   diffuseColor.rgb = stone;
@@ -167,7 +175,7 @@ export function frontMaterial(map) {
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += frontGlow;')
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= frontSun; reflectedLight.directSpecular *= frontSun;');
   };
-  material.customProgramCacheKey = () => 'phone-look:fronts:5';
+  material.customProgramCacheKey = () => 'phone-look:fronts:6';
   return material;
 }
 
