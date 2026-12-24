@@ -78,16 +78,13 @@ export function clock(seconds) {
   return m + ':' + ((tenths - m * 600) / 10).toFixed(1).padStart(4, '0');
 }
 
-/** The card's rows: [label, value] in the order they show. */
+/** The card's rows: [label, value], three at most (owner, 2026-12-24: less text, above all on a phone). */
 export function resultRows(run, record, rank = null) {
   const money = (cents) => '$' + (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const r = run.result, ordinal = (n) => n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th');
-  const rows = [
-    ['Race', ordinal(run.race.place) + ' of ' + run.race.of + ' · ' + clock(run.race.seconds)],
-    ['Fare to Fort Point', money(run.fare.cents) + (run.fare.late ? ' · late' : ' · ' + Math.round(run.fare.leftSeconds) + ' s to spare')],
-    ['Cash earned', money(r.cents)],
-    ['Best loop', record.best === null ? '—' : clock(record.best)],
+  const ordinal = (n) => n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th');
+  return [
+    ['Race', ordinal(run.race.place) + ' of ' + run.race.of],
+    ['Fare', money(run.fare.cents) + (run.fare.late ? ' · late' : '')],
+    ['Best', (record.best === null ? '—' : clock(record.best)) + (rank ? ' · #' + rank.rank + ' online' : '')],
   ];
-  if (rank) rows.push(['Online', '#' + rank.rank + ' of ' + rank.of]);
-  return rows;
 }

@@ -7,29 +7,24 @@
 
 /** The controls by device ('keys' | 'touch' | 'pad'). */
 export const CONTROLS = Object.freeze({
-  keys: Object.freeze({ gas: 'W', steer: 'A and D', brake: 'S', drift: 'Space', reset: 'press R' }),
-  touch: Object.freeze({ gas: 'the right stick up', steer: 'the left stick', brake: 'the right stick down', drift: 'the Drift button', reset: 'tap Reset' }),
-  pad: Object.freeze({ gas: 'RT', steer: 'the left stick', brake: 'LT', drift: 'RB', reset: 'press d-pad up' }),
+  keys: Object.freeze({ steer: 'A D steer · S brakes', drift: 'Space drifts · R resets', brake: 'S' }),
+  touch: Object.freeze({ steer: 'Left stick steers', drift: 'Hold Drift in tight corners', brake: 'Pull the right stick' }),
+  pad: Object.freeze({ steer: 'Left stick steers · LT brakes', drift: 'RB drifts · D-pad ↑ resets', brake: 'LT' }),
 });
 
 /**
  * The steps in the order a player meets them. `when(s)` is true while the step may show; `done(s)` ends it
- * for good; `show` is the most seconds it stays. `s` is the coach's view of the game (see coachView).
+ * for good; `show` is the most seconds it stays. `s` is the coach's view of the game (see stepCoach). One
+ * short line each (owner, 2026-12-24: "way too much text", above all on a phone).
  */
 export const STEPS = Object.freeze([
-  { id: 'steer', show: 7, when: (s) => s.race === 'racing' && s.raceT > 2, done: (s) => s.raceT > 20,
-    text: (c) => `Steer with ${c.steer}. ${cap(c.brake)} brakes. Beat the field to the Marina` },
-  { id: 'drift', show: 6, when: (s) => s.race === 'racing' && s.raceT > 35, done: (s) => s.raceT > 90,
-    text: (c) => `${cap(c.drift)} pulls the handbrake: drift the tight corners. Stuck? ${cap(c.reset)}` },
-  { id: 'pickup', show: 30, when: (s) => s.fare === 'pickup', done: (s) => s.fare === 'drop',
-    text: (c) => `Your first fare. Stop in the green circle with ${c.brake} and your rider gets in` },
-  { id: 'clock', show: 8, when: (s) => s.fare === 'drop', done: (s) => s.toDrop !== null && s.toDrop < 150,
-    text: () => 'To Fort Point under the bridge. Follow the arrow and beat the clock: time left is your tip' },
-  { id: 'drop', show: 20, when: (s) => s.fare === 'drop' && s.toDrop !== null && s.toDrop < 150, done: (s) => s.fare !== 'drop',
-    text: (c) => `Stop in the gold circle with ${c.brake} to let your rider out` },
+  { id: 'steer', show: 6, when: (s) => s.race === 'racing' && s.raceT > 2, done: (s) => s.raceT > 20, text: (c) => c.steer },
+  { id: 'drift', show: 5, when: (s) => s.race === 'racing' && s.raceT > 35, done: (s) => s.raceT > 90, text: (c) => c.drift },
+  { id: 'pickup', show: 30, when: (s) => s.fare === 'pickup', done: (s) => s.fare === 'drop', text: () => 'Stop in the green circle' },
+  { id: 'clock', show: 6, when: (s) => s.fare === 'drop', done: (s) => s.toDrop !== null && s.toDrop < 150, text: () => 'Fort Point before the clock runs out' },
+  { id: 'drop', show: 20, when: (s) => s.fare === 'drop' && s.toDrop !== null && s.toDrop < 150, done: (s) => s.fare !== 'drop', text: () => 'Stop in the gold circle' },
 ]);
 
-const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** A coach for a player who has `seen` these step ids before (from storage). `on`: the first loop. */
 export const createCoach = ({ on = true, seen = [] } = {}) => ({ on, seen: [...seen], current: null, t: 0 });

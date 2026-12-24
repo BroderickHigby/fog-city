@@ -1,0 +1,36 @@
+// The Presidio run's clean screen (owner, 2026-12-24: "Way too much text and stuff going on on this screen.
+// Remove whatever we don't need. Esp for a mobile game"). While the loop runs, the screen keeps only what
+// the player needs at that moment:
+//  - the race: the place, the speed (and the boost bottles), the small map with the next turn;
+//  - the fare: the time to the drop-off, the speed, the small map with the next turn;
+//  - always: the Menu button, the touch controls (not the horn), one tutorial line, the reset hint when stuck.
+// Everything else waits for the menu or for the end of the loop: the place name, cash and rides, Playground,
+// Photo, the race button, "Next:", Bay FM, the street-name lines, the second direction arrow, the fare's
+// price, the notice line that repeats the clock, "Now passing" text, the get-out prompt. On a phone the
+// rider's spoken lines go too (the voice still plays), and the race's gap line.
+// Pure apart from the CSS text: `loopHud(view)` says whether the clean screen is on.
+
+/** On while the guided opening race is on its grid, counting down or racing, or the loop's fare is booked. */
+export function loopHud({ openingRun = false, racePhase = 'idle', runPhase = 'off', parkRide = false } = {}) {
+  if (openingRun && ['grid', 'countdown', 'racing', 'banner'].includes(racePhase)) return true;
+  return parkRide || runPhase === 'race' || runPhase === 'fare';
+}
+
+const H = 'body.loop-hud';
+export const LOOP_HUD_CSS = [
+  // (gone for the whole loop)
+  `${H} #hud header small, ${H} #place, ${H} .shift-meter, ${H} #race-start, ${H} #pg-open, ${H} #pg-way, ${H} #album-photo-btn,`
+  + ` ${H} #sticky-next, ${H} #sticky-arrow, ${H} #caption-toggle, ${H} #bayfm-line, ${H} #notice, ${H} #act-prompt, ${H} #act-hint,`
+  + ` ${H} #race-start-hint, ${H} #sticky-toast small, ${H} #sticky-toast b + *, ${H} #pg-toast, ${H} #sticky-finish-note small { display: none !important; }`,
+  // (the fare: the clock only, not the price)
+  `${H} #trip-meter > div:first-child { display: none !important; }`,
+  // (the small map card: the turn arrow and its distance, not the street name or the Find a fare button)
+  `${H} #navcard #street, ${H} #navcard #hail { display: none !important; }`,
+  // (the horn is a toy for free roam, not a loop control)
+  `${H} #touch [data-key="horn"] { display: none !important; }`,
+  // (a phone: less again; the voices still play)
+  `@media (pointer: coarse), (max-height: 500px) { ${H} #lively-caption, ${H} #race-caption, ${H} #race-gap, ${H} #race-clock, ${H} #sticky-toast { display: none !important; } }`,
+  // (the results card: nothing under the thumbs but its own buttons)
+  `body.sticky-run-card #touch, body.sticky-run-card #meter { visibility: hidden !important; }`,
+  `body.sticky-run-card .sticky-card button { min-height: 44px; }`,
+].join('\n');

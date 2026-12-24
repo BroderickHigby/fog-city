@@ -54,11 +54,9 @@ test('the best loop is kept on this device', () => {
 test('the card rows and the board course', () => {
   const run = fareDone(raceDone(startRun(0), { place: 1, of: 8, seconds: 201.25 }, 201), receipt, { seconds: 290, allowance: 413 }, 501);
   const rows = resultRows(run, { best: 490.1 }, { rank: 4, of: 37 });
-  assert.deepEqual(rows.map((r) => r[0]), ['Race', 'Fare to Fort Point', 'Cash earned', 'Best loop', 'Online']);
-  assert.equal(rows[0][1], '1st of 8 · 3:21.3');
-  assert.equal(rows[1][1], '$64.06 · 123 s to spare');
-  assert.equal(rows[2][1], '$1,064.06');
-  assert.equal(rows[4][1], '#4 of 37');
+  assert.deepEqual(rows, [['Race', '1st of 8'], ['Fare', '$64.06'], ['Best', '8:10.1 · #4 online']]);
+  assert.equal(resultRows({ ...run, fare: { ...run.fare, cents: 106406, late: 30 } }, { best: null })[1][1], '$1,064.06 · late');
+  assert.equal(resultRows(run, { best: null })[2][1], '—');
   assert.equal(clock(59.96), '1:00.0');
   assert.equal(clock(523.4), '8:43.4');
   assert.equal(COURSES[RUN.id].name, RUN.name);

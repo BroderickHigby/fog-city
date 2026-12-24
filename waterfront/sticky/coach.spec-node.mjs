@@ -23,8 +23,9 @@ test('the first loop: each step shows once, in the order the player meets it', (
   frames.push([view({ fare: 'complete' }), .5]);
   const { coach, lines } = play(createCoach(), frames, 'keys');
   assert.equal(lines.length, STEPS.length, lines.join('\n'));
-  assert.match(lines[0], /A and D/);
+  assert.match(lines[0], /A D steer/);
   assert.match(lines[1], /Space/);
+  for (const line of lines) assert.ok(line.length <= 40, 'one short line: ' + line);
   assert.match(lines[2], /green circle/);
   assert.match(lines[3], /Fort Point/);
   assert.match(lines[4], /gold circle/);
@@ -38,7 +39,7 @@ test('a line goes when its job is done or its time is up', () => {
   let r = stepCoach(createCoach(), view({ race: 'countdown' }), .1);
   assert.equal(r.line, null, 'the grid has its own line');
   r = stepCoach(r.coach, view({ race: 'racing', raceT: 3 }), .1);
-  assert.match(r.line, /Steer/);
+  assert.match(r.line, /steer/);
   r = stepCoach(r.coach, view({ race: 'racing', raceT: 11 }), 8);
   assert.equal(r.line, null, 'shown for its time');
 });
