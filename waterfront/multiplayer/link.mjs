@@ -3,8 +3,8 @@
 // dropped connection. No DOM: the WebSocket, the clock and the timers are handed in, so node tests run it.
 import { MP, decode, encode } from './protocol.mjs';
 
-/** Close codes after which coming back is pointless: full, old game version, sent too much, sent nonsense. */
-const FINAL = new Set([4003, 4004, 4007, 4008]);
+/** Close codes after which coming back is pointless: full, old game version, account closed (banned), sent too much, sent nonsense. */
+const FINAL = new Set([4003, 4004, 4005, 4007, 4008]);
 const RETRY_MS = [500, 1000, 2000, 4000, 8000];
 
 /**

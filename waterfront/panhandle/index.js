@@ -271,8 +271,8 @@ export function createPanhandle(scene, ground) {
     const eucBark = barkMat('bark-plane.webp', 'bark-plane-normal.webp'), eucLeaf = leafMat('leaf-atlas-broadleaf.webp', 'leaf-atlas-broadleaf-normal.webp', 0xc9d4b2);
     const eucVariants = [0, 1, 2].map((v) => ['hero', 'near'].map((lv) => { const e = eucalyptus(v, lv, 36); return { bark: geo(e.bark), leaves: bendLeafNormals(geo(e.leaves), { amount: 0.45, occlusion: 0.3 }), barkMat: eucBark, leafMat: eucLeaf }; }));
     // Monterey cypress is dark, but not black-green: lift it and let the sun through its outer sprays
-    const cyprLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xb9c9a6, { through: 0.7 });
-    const pineLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xd2dcbc, { through: 0.7 });
+    const cyprLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xb9c9a6, { through: 0.9, sky: 2.4 });
+    const pineLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xd2dcbc, { through: 0.9, sky: 2.4 });
     for (const lods of [cypress, pine, spread, round]) for (const l of lods) bendLeafNormals(l.leaves);
     const species = [eucVariants, [fromGlb(cypress, cyprLeaf)], [fromGlb(pine, pineLeaf)], [fromGlb(spread), fromGlb(round)]];
     // each variant's native height (from its hero level)

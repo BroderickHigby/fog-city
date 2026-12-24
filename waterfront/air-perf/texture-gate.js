@@ -51,6 +51,11 @@
 // ?texFar=0 turns it off; ?texFar=<metres> sets FAR_M (NEAR_M follows at 7/9).
 // Large pictures go up in strips (2026-12-23, `strips`): a few rows a frame inside the budget, one picture at a
 // time, while the texture still counts as waiting (strip-upload.mjs). ?texStrips=0 turns it off.
+// Phones are capped (2026-12-23). iPhone Safari stops a page near 2 GB, and decoded pictures count there. With
+// capPx (a phone or tablet at Low: device-profile.mjs), a picture file larger than capPx a side is decoded at capPx:
+// a glTF map's createImageBitmap reads the size from the file's first bytes and asks for the smaller copy, and
+// an <img> texture's decode does the same. A decode that comes back after its DECODE_MS wait is closed: it is
+// not used, and its pixels would wait for the garbage collector.
 // Any failure (no createImageBitmap, an SVG, a fetch error) releases the texture as it was. Off with
 // ?quality=cinema, ?trailer=, ?texGate=0. window.__airPerf.info().textureGate has its counts.
 import * as T from 'three';
@@ -134,6 +139,57 @@ export const uploadKey = (t) => [t.wrapS, t.wrapT, t.wrapR, t.magFilter, t.minFi
 /** A decode not done in this time gives up: the texture uploads its <img> as before. */
 const DECODE_MS = 10000; // (air-perf 3: was 4 s; a decode now waits its turn in the gate's lanes)
 
+/** A picture file's pixel size from its first bytes (PNG, GIF, WebP, JPEG), or null. */
+export function imageSizeFromBytes(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const u16be = (i) => (b[i] << 8) | b[i + 1], u16le = (i) => b[i] | (b[i + 1] << 8);
+  const u32be = (i) => b[i] * 16777216 + ((b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]);
+  const u24le = (i) => b[i] | (b[i + 1] << 8) | (b[i + 2] << 16);
+  const ok = (w, h) => (w > 0 && h > 0 ? [w, h] : null);
+  if (b.length >= 24 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return ok(u32be(16), u32be(20)); // PNG: IHDR
+  if (b.length >= 10 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return ok(u16le(6), u16le(8)); // GIF
+  if (b.length >= 16 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) {
+    const kind = String.fromCharCode(b[12], b[13], b[14], b[15]); // WebP
+    if (kind === 'VP8 ' && b.length >= 30) return ok(u16le(26) & 0x3fff, u16le(28) & 0x3fff);
+    if (kind === 'VP8L' && b.length >= 25) { const v = (b[21] | (b[22] << 8) | (b[23] << 16) | (b[24] << 24)) >>> 0; return ok((v & 0x3fff) + 1, ((v >>> 14) & 0x3fff) + 1); }
+    if (kind === 'VP8X' && b.length >= 30) return ok(u24le(24) + 1, u24le(27) + 1);
+    return null;
+  }
+  if (b.length >= 4 && b[0] === 0xff && b[1] === 0xd8) { // JPEG: the first frame header (SOF0 to SOF15, not DHT, JPG or DAC)
+    let i = 2;
+    while (i + 8 < b.length) {
+      if (b[i] !== 0xff) { i++; continue; }
+      const m = b[i + 1];
+      if (m === 0xff) { i++; continue; }
+      if (m === 0xd9 || m === 0xda) return null; // (end of image, or the scan before any frame header)
+      if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return ok(u16be(i + 7), u16be(i + 5));
+      i += 2 + u16be(i + 2);
+    }
+  }
+  return null;
+}
+/** The size a picture is decoded at when its longer side is over capPx (no cap at 0), or null. */
+export function cappedSize(w, h, capPx) {
+  const side = Math.max(w, h);
+  if (!(capPx > 0) || !(side > capPx)) return null;
+  const k = capPx / side;
+  return [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))];
+}
+/** Bytes read for a picture file's size (a JPEG's frame header can follow its metadata). */
+export const HEAD_BYTES = 65536;
+/** The decode, or a rejection when it takes longer than ms. A decode that comes back later is not used: it is
+ * closed (onLate is called), or its pixels would wait for the garbage collector. */
+export function withinTime(decoded, ms, onLate = () => {}) {
+  let used = false, late = false;
+  const kept = decoded.then((bmp) => {
+    if (late) { try { bmp?.close?.(); } catch { /* closed */ } onLate(bmp); return null; }
+    used = true;
+    return bmp;
+  });
+  return Promise.race([kept, new Promise((_, no) => setTimeout(() => { if (!used) { late = true; no(new Error('slow')); } }, ms))]);
+}
+
 /** The createImageBitmap options that give the pixels WebGL would upload for this texture. */
 export function bitmapOptions(texture, sameColor = true) {
   return {
@@ -183,8 +239,8 @@ export function waitForSurfaceMaps(maps) {
   return new Promise(resolve => surfaceSets.add({ maps, resolve }));
 }
 
-export function installTextureGate({ renderer = null, enabled = true, halve = false, evict = false, far = false, farM = FAR_M, strips = false } = {}) {
-  const stats = { on: false, halve, evict, far: Boolean(far && evict), shrunk: 0, grown: 0, growing: 0, placed: 0, evicted: 0, evictedMB: 0, restored: 0, halved: 0, held: 0, decoded: 0, released: 0, failed: 0, shared: 0, waiting: 0, queued: 0, ready: 0, inflight: 0, frames: 0, uploadMs: 0, uploaded: 0, wanted: 0, decodeMs: 0, fromBlob: 0, refetched: 0, forced: 0, skippedDraws: 0, workerHalves: 0, stripped: 0, sharedUploads: 0 };
+export function installTextureGate({ renderer = null, enabled = true, halve = false, evict = false, far = false, farM = FAR_M, capPx = 0, strips = false } = {}) {
+  const stats = { on: false, halve, evict, far: Boolean(far && evict), capPx, capped: 0, lateClosed: 0, shrunk: 0, grown: 0, growing: 0, placed: 0, evicted: 0, evictedMB: 0, restored: 0, halved: 0, held: 0, decoded: 0, released: 0, failed: 0, shared: 0, waiting: 0, queued: 0, ready: 0, inflight: 0, frames: 0, uploadMs: 0, uploaded: 0, wanted: 0, decodeMs: 0, fromBlob: 0, refetched: 0, forced: 0, skippedDraws: 0, workerHalves: 0, stripped: 0, sharedUploads: 0 };
   if (!enabled || typeof window === 'undefined' || typeof createImageBitmap !== 'function') return stats;
   const proto = T.Texture.prototype;
   const desc = Object.getOwnPropertyDescriptor(proto, 'needsUpdate');
@@ -221,7 +277,18 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   const isBitmap = (x) => typeof ImageBitmap !== 'undefined' && x instanceof ImageBitmap;
   const decode = (urgent, ...args) => new Promise((resolve, reject) => { lanes[urgent ? 0 : 1].push({ args, resolve, reject }); pumpDecodes(); })
     .then((bmp) => { if ((evict || halve) && isBitmap(bmp) && typeof Blob !== 'undefined' && args[0] instanceof Blob) origin.set(bmp, { blob: args[0], opts: args[1] ? { ...args[1] } : undefined }); return bmp; });
-  window.createImageBitmap = (...args) => decode(false, ...args);
+  // (capPx: a picture file over the cap is decoded at the cap, so its full size is never in the page's memory)
+  const capArgs = (args) => {
+    const [source, opts] = args;
+    if (!(capPx > 0) || args.length > 2 || typeof Blob === 'undefined' || !(source instanceof Blob) || opts?.resizeWidth || opts?.resizeHeight) return null;
+    return source.slice(0, HEAD_BYTES).arrayBuffer().then((head) => {
+      const size = imageSizeFromBytes(new Uint8Array(head)), to = size && cappedSize(size[0], size[1], capPx);
+      if (!to) return args;
+      stats.capped++;
+      return [source, { ...(opts ?? {}), resizeWidth: to[0], resizeHeight: to[1], resizeQuality: 'medium' }];
+    }, () => args);
+  };
+  window.createImageBitmap = (...args) => { const c = capArgs(args); return c ? c.then((a) => decode(false, ...a)) : decode(false, ...args); };
 
   // --- decoded pictures are closed once the GPU has them (see the head of this file) ---
   const records = new WeakMap(); // TextureSource -> { origin, w, h, keys: uploads the GPU has, owed: Set(WeakRef(texture)) marked for an upload three has not done yet, at, gone, restoring }
@@ -516,8 +583,10 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     const img = texture.image;
     const opts = bitmapOptions(texture, sameColor(texture));
     const half = halve && playable ? halvedSize(img.naturalWidth, img.naturalHeight) : null;
-    if (half) Object.assign(opts, { resizeWidth: half[0], resizeHeight: half[1], resizeQuality: 'medium' });
-    const key = `${opts.imageOrientation}|${opts.premultiplyAlpha}|${opts.colorSpaceConversion}|${half ?? ''}`;
+    const cap = cappedSize(half?.[0] ?? img.naturalWidth, half?.[1] ?? img.naturalHeight, capPx); // (a phone: never over capPx)
+    const size = cap ?? half;
+    if (size) Object.assign(opts, { resizeWidth: size[0], resizeHeight: size[1], resizeQuality: 'medium' });
+    const key = `${opts.imageOrientation}|${opts.premultiplyAlpha}|${opts.colorSpaceConversion}|${size ?? ''}`;
     let byFlags = sources.get(img);
     if (!byFlags) sources.set(img, (byFlags = new Map()));
     if (byFlags.has(key)) { stats.shared++; return byFlags.get(key); }
@@ -528,12 +597,13 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     if (blob) stats.fromBlob++; else stats.refetched++;
     const bytes = blob ? Promise.resolve(blob) : url && !/^(data:image\/svg|blob:)|\.svg(\?|$)/i.test(url) ? cachedBlob(url) : null;
     const fromBytes = bytes && !(blob && /svg/i.test(blob.type))
-      ? Promise.race([bytes.then((b) => decode(urgent, b, opts)), new Promise((_, no) => setTimeout(() => no(new Error('slow')), DECODE_MS))])
+      ? withinTime(bytes.then((b) => decode(urgent, b, opts)), DECODE_MS, () => { stats.lateClosed++; })
       : Promise.reject(new Error('no bytes'));
     const p = fromBytes.catch(() => null).then((bmp) => {
       if (!bmp) return null;
       const s = new T.TextureSource(bmp);
       if (half) stats.halved++;
+      if (cap) stats.capped++;
       return s;
     });
     byFlags.set(key, p);
