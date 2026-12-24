@@ -72,6 +72,18 @@ test('a picture that takes too long is noted, and the run plays on; any other fa
   assert.equal(page.pt.held, 0);
 });
 
+test('--film: a picture every so many seconds of game time while the bot waits, and none without it', async () => {
+  const film = async (seconds) => {
+    const page = fakePage(() => false), s = session(page);
+    s.o.film = seconds;
+    page.pt.view = () => ({ ready: true, t: (page.pt.t += .5), car: { x: 0, z: 0, speed: 0 }, race: { phase: 'racing', s: 0 }, fare: {} });
+    await s.until('ten seconds', (v) => v.t > 11, { every: 1 });
+    return s.pictures;
+  };
+  assert.deepEqual((await film(4)).map((p) => /film-\d+-\d+s/.exec(String(p.file ?? p))?.[0]), ['film-001-2s', 'film-002-6s', 'film-003-10s']);
+  assert.deepEqual(await film(undefined), []);
+});
+
 test('a picture whose release gets no answer stops the session: later calls fail at once', async () => {
   const page = fakePage((n) => n >= 2);
   const s = session(page);

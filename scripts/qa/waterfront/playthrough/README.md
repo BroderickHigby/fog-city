@@ -75,6 +75,7 @@ about one second. Two things make a run take about its game time:
 
 - **No drawing.** The WebGL draw calls do nothing unless a picture is taken. The game's frame still runs
   in full (streaming, HUD, the modules with their own frame loops). A frame then costs about 0.1 s.
+  `--film 15` takes a picture every 15 seconds of game time, to look at a whole run by eye.
 - **One clock.** `performance.now`, `Date`, timers and `requestAnimationFrame` run on one virtual clock.
   Each frame takes `--slice` seconds of game time (0.1 by default: the game at 10 frames a second), and
   the game's `?perf` film clock steps the simulation by exactly that. Every timer in the game agrees with

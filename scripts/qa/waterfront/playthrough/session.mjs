@@ -282,6 +282,7 @@ export class Session {
     let told = Date.now();
     for (;;) {
       const v = await this.view();
+      await this.filmed(v);
       if (Date.now() - told > 30000 && v.ready) {
         told = Date.now();
         this.log(`... ${what}: game ${v.t.toFixed(0)} s, at ${v.car.x.toFixed(0)}, ${v.car.z.toFixed(0)}, ${(v.car.speed * 2.237).toFixed(0)} mph, race ${v.race.phase} ${Math.round(v.race.s)} m, fare ${v.fare.phase ?? 'none'} ${Math.round(v.route.s)} of ${Math.round(v.route.length)} m${v.bot.plan?.why ? ', ' + v.bot.plan.why : ''}${v.memory?.heapMB ? `, heap ${v.memory.heapMB} MB` : ''}`);
@@ -351,6 +352,14 @@ export class Session {
     entry.wallSeconds = +((Date.now() - entry.wallStart) / 1000).toFixed(1);
     delete entry.wallStart;
     return entry;
+  }
+
+  /** With `--film N`: a picture every N seconds of the page's game time, to look at a run by eye. */
+  async filmed(v) {
+    if (!this.o.film || !v.ready || this.closing || v.t < (this.nextFilm ?? 0)) return;
+    this.nextFilm = v.t + this.o.film;
+    this.films = (this.films ?? 0) + 1;
+    await this.picture(`film-${String(this.films).padStart(3, '0')}-${Math.round(v.t)}s`);
   }
 
   /** A picture of the game now: drawing on for three frames (the game stands still meanwhile), then off again. Null when the machine is too slow for one. */
