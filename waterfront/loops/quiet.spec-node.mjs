@@ -5,8 +5,9 @@ import { loopState } from './state.mjs';
 
 const classes = (...on) => ({ contains: (c) => on.includes(c) });
 
-test('the ten-minute loop\'s clean screen and its results card are quiet; other classes are not', () => {
-  assert.deepEqual([...QUIET_CLASSES], ['loop-hud', 'sticky-run-card']);
+test('the ten-minute loop\'s clean screen, its results card and the note of one that ended early are quiet; other classes are not', () => {
+  assert.deepEqual([...QUIET_CLASSES], ['loop-hud', 'sticky-run-card', 'loop-again']);
+  assert.equal(isQuiet(classes('loop-again', 'sticky-shift')), true);
   assert.equal(isQuiet(classes('loop-hud')), true);
   assert.equal(isQuiet(classes('sticky-run-card')), true);
   assert.equal(isQuiet(classes('sticky-shift', 'daily-on', 'album-photo')), false);

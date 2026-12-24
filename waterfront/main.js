@@ -848,6 +848,7 @@ async function start() {
   const clearSpawn=(x,z,heading)=>dryCabPose(world,ground,levelAt,nearbyObjects,x,z,heading);
   const updateBusinesses=createBusinessFronts(scene);
   const passing = createTourPassing();
+  let tourPlaced = false;
   const tourStall = createTourStallMonitor(), standoff = createStandoffMonitor();
   // (a fare's stops are booked clear of the kerb-parked cars that stand: no car is moved for a stop, fare-kerb.mjs)
   // (a stop whose kerb is not planned yet is booked only out of sight of the cab: its cars are planned round it unseen)
@@ -1720,6 +1721,7 @@ async function start() {
     if (mode === 'intro') { startHold.cancel(); showStartHold(null); }
     if (next === 'tour' && race.locked()) { race.refuse(); menu(false); return; }
     tourStall.reset();
+    tourPlaced = false;
     const entering = mode === 'intro';
     if (next === 'tour') {
       touch.clear(); touchDriving = false;
@@ -2357,6 +2359,9 @@ async function start() {
     if (mode === 'tour' && !autopilot && !fareTarget(fare) && !lettingRiderOut() && simTick>=nextDispatchTick && $('options').hidden) {
       nextDispatchTick=simTick+60;
       acceptHail(promenade?.localHail(car,canLoad,true));
+      // (Ride along began off the streets, such as beside a building in the Presidio: no street under the cab to
+      // book from, and its route is far away. Once, the cab goes to the nearest clear lane, as with R.)
+      if (!fareTarget(fare) && !tourPlaced && pos.dist > 25) { tourPlaced = true; if (recoverCab()) return; }
     }
     // (a stop's kerb is given back to the parked cars once the cab has driven away from it; the cab may be
     // parked while the player is in another car, and a settled fare no longer holds its stops)

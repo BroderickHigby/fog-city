@@ -19,6 +19,11 @@ test('the clean screen keeps the controls and takes the extras away', () => {
   assert.ok(/min-height: 44px/.test(LOOP_HUD_CSS), 'thumb-size buttons on the results card');
 });
 
+test('the note of a loop that ended early has nothing over it, and the Race button stays', () => {
+  for (const id of ['#bayfm-line', '#notice', '#pg-open', '#hail']) assert.ok(LOOP_HUD_CSS.includes(`body.loop-again ${id}`), id);
+  assert.ok(!/body\.loop-again #race-start[ ,{]/.test(LOOP_HUD_CSS));
+});
+
 test('an ordinary fare or shift gets the calm screen; free roam, walking and the loop do not take its class', () => {
   assert.equal(driveHud({ fare: 'drop' }), true);
   assert.equal(driveHud({ shiftOn: true }), true);

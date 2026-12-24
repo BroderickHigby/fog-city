@@ -1,7 +1,8 @@
 // The loops keep quiet during the ten-minute loop (waterfront/sticky: the opening race from the Ferry Building, the
 // first fare to Fort Point, its results card). Owner, 2026-12-24, on that screen: "Way too much text and stuff going
 // on on this screen. Remove whatever we don't need. Esp for a mobile game". While its clean screen (body class
-// `loop-hud`) or its results card (`sticky-run-card`) is up:
+// `loop-hud`), its results card (`sticky-run-card`) or the note of a loop that ended early (`loop-again`: the note and
+// the Race button, nothing over them) is up:
 //   - nothing of the loops is on the HUD: no cards, no notes, no flow chain, no rank chip (hud.js hides them);
 //   - nothing new starts: no gig line, rider's request, happening, regular or lost item. Of the modules' frames only
 //     those in RUNS_QUIET run: they count (streets driven) or hold (the sounds: a held cue drops in time), or only
@@ -17,7 +18,7 @@
 // Pure: no DOM, no clock.
 
 /** The body classes under which the loops say nothing and start nothing. */
-export const QUIET_CLASSES = Object.freeze(['loop-hud', 'sticky-run-card']);
+export const QUIET_CLASSES = Object.freeze(['loop-hud', 'sticky-run-card', 'loop-again']);
 /** The modules whose frame runs in the quiet (loops/index.js MODULES ids). */
 export const RUNS_QUIET = Object.freeze(['career', 'streets', 'sounds']);
 /** At most this many notes wait in the quiet; the oldest go first. */

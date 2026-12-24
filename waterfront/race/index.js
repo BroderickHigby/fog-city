@@ -1031,7 +1031,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     if (!b.shown && menu.isOpen()) menu.close();
     if (btn.hidden === b.shown) btn.hidden = !b.shown;
     if (b.shown) {
-      const label = btn.ownerDocument?.defaultView?.matchMedia('(pointer: coarse)').matches
+      const label = retry ? 'Race again' + (startHint.device() === 'touch' ? '' : startHint.device() === 'pad' ? ' · View' : ' · T') : btn.ownerDocument?.defaultView?.matchMedia('(pointer: coarse)').matches
         ? b.label.replace('Start race', 'Race').replace(' · T', '')
         : b.label;
       if (btn.textContent !== label) btn.textContent = label;
