@@ -33,12 +33,19 @@ export {SEATS,CABIN,STEERING_WHEEL,WHEEL,GRIP,HANDS_PER_STEER,rimTurn,gripAngles
 /** The rider's character file for a passenger id (crowd.mjs state.passenger.id). */
 export function riderFileFor(id){return RIDER_FILES[characterFor(id,RIDER_FILES.length)];}
 
+/**
+ * GLTFLoader plugin: this body's pictures are decoded before the city's (air-perf/texture-gate.js reads fcUrgent, the
+ * browser ignores it). The rider waits at the cab's door until the body is built; behind the pictures of a district
+ * that streams in, that took a minute at 2 frames a second.
+ */
+export const waitedFor=parser=>({name:'FC_waited_for',beforeRoot(){const l=parser.textureLoader;if(l?.isImageBitmapLoader)l.setOptions({...l.options,fcUrgent:true});}});
+
 /** Load and seat one character. Resolves to {root, mesh, rig, file, cost, ms}. */
 async function loadSeated(bytes,file,seat,renderer,compact){
   const t0=performance.now();
   const data=await bytes(file);
   const fetched=performance.now();
-  const gltf=await createGltfLoader().parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
+  const gltf=await createGltfLoader().register(waitedFor).parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
   const root=gltf.scene;
   const mesh=await compact(root);
   // The character's own standing idle (frame 0) is the start of the seated solve.

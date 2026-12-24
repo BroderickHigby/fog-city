@@ -2,29 +2,20 @@
 // city. Data only, plus the pure functions that turn it into points in the game's frame. No DOM, no
 // three.js. The city is open from the start (owner, 2026-11-29): every challenge is there at once.
 //
-// Kinds:
-//  jump      a crest on a real hill (found and test-jumped with the game's car on the real terrain, see
-//            playground.spec-node.mjs) or a Crissy Field ramp truck (waterfront/stunts). Score: the
-//            distance and the air time, times the landing.
-//  trial     a time trial between landmarks, along the streets: the race course builder
-//            (race/courses.mjs buildCourse) joins the road nodes; the gates and the progress are the
-//            race's own (race/course.mjs).
-//  delivery  five drops on a clock, picked on the streets round the start (drops.mjs).
-//  drift     a zone: drift points for 30 s, counted only inside the ring.
-//  trap      a speed trap: the speed through the gate.
-//  photo     a photo hunt: frame three sights; each photo goes to the album when the album is there.
+// The kinds (jump, trial, delivery, drift, trap, photo, and what comes after): one module each in kinds/,
+// listed in kinds/index.mjs. This file keeps the first 43 challenges and the districts. The rest of the city's
+// things to do are in areas/ (one module per part of town).
 //
 // People are never hurt: a run in which the car touches a person ends with no score (index.js).
 import { toLocal } from '../../src/geo/project.ts';
+import { SIGHT } from './kinds/photo.mjs';
 
-export const KINDS = Object.freeze({
-  jump: Object.freeze({ label: 'Stunt jump', colour: '#ff8a3d', glyph: 'J' }),
-  trial: Object.freeze({ label: 'Time trial', colour: '#62b8ff', glyph: 'T' }),
-  delivery: Object.freeze({ label: 'Delivery', colour: '#7ee8c3', glyph: 'D' }),
-  drift: Object.freeze({ label: 'Drift zone', colour: '#ff5fb4', glyph: 'Z' }),
-  trap: Object.freeze({ label: 'Speed trap', colour: '#f7c774', glyph: 'S' }),
-  photo: Object.freeze({ label: 'Photo hunt', colour: '#b99bff', glyph: 'P' }),
-});
+import { KIND_CHALLENGES } from './kinds/index.mjs';
+import { AREA_CHALLENGES, AREA_DISTRICTS, AREA_SIGHTS } from './areas/index.mjs';
+
+// (the kinds' own parts, by their old names: the specs read them from this file)
+export { KINDS, RULES, resolveChallenge } from './kinds/index.mjs';
+export { forward } from './kinds/shared.mjs';
 
 /** The ten districts (plus Nob Hill) and the main sight of each: the plan's "within 300 m" is measured from it. */
 export const DISTRICTS = Object.freeze([
@@ -41,32 +32,25 @@ export const DISTRICTS = Object.freeze([
   { id: 'nob', name: 'Nob Hill', sight: 'Grace Cathedral', lat: 37.7919, lon: -122.4135 },
 ].map((d) => Object.freeze({ ...d, ...toLocal(d.lat, d.lon) })));
 
-// Sights a photo hunt asks for: where they stand, and how far away a photo of them still counts.
-const SIGHT = Object.freeze({
-  ferry: { name: 'Ferry Building clock tower', lat: 37.7955, lon: -122.3935, range: 450 },
-  bayBridge: { name: 'Bay Bridge', lat: 37.7983, lon: -122.3778, range: 2600 },
-  transamerica: { name: 'Transamerica Pyramid', lat: 37.7952, lon: -122.4028, range: 1400 },
-  salesforce: { name: 'Salesforce Tower', lat: 37.7898, lon: -122.3969, range: 3500 },
-  pier39: { name: 'Pier 39 gate', lat: 37.8087, lon: -122.4098, range: 220 },
-  alcatraz: { name: 'Alcatraz', lat: 37.8267, lon: -122.4230, range: 3200 },
-  wharfSign: { name: 'Fisherman\'s Wharf crab sign', lat: 37.8080, lon: -122.4177, range: 160 },
-  coit: { name: 'Coit Tower', lat: 37.8024, lon: -122.4058, range: 1800 },
-  lombard: { name: 'Lombard Street bends', lat: 37.8021, lon: -122.4187, range: 160 },
-  palace: { name: 'Palace of Fine Arts rotunda', lat: 37.8029, lon: -122.4484, range: 700 },
-  goldenGate: { name: 'Golden Gate Bridge', lat: 37.8140, lon: -122.4779, range: 4500 },
-  conservatory: { name: 'Conservatory of Flowers', lat: 37.7726, lon: -122.4603, range: 300 },
-  deYoung: { name: 'de Young tower', lat: 37.7715, lon: -122.4687, range: 900 },
-  spreckels: { name: 'Spreckels Temple of Music', lat: 37.7698, lon: -122.4686, range: 250 },
-  oracle: { name: 'Oracle Park', lat: 37.7786, lon: -122.3893, range: 600 },
-  cityHall: { name: 'City Hall dome', lat: 37.7793, lon: -122.4192, range: 900 },
-  sutro: { name: 'Sutro Tower', lat: 37.7552, lon: -122.4529, range: 6000 },
-  ladies: { name: 'The Painted Ladies', lat: 37.7763, lon: -122.4329, range: 260 },
-  grace: { name: 'Grace Cathedral', lat: 37.7919, lon: -122.4135, range: 350 },
-  dragonGate: { name: 'Dragon Gate', lat: 37.7907, lon: -122.4056, range: 200 },
-});
+/**
+ * Districts beyond the first eleven, for the challenges a kind brings itself (kinds/README.md). They are not
+ * held to the plan's "three things within 300 m of the main sight" (placement.spec-node.mjs asks that of
+ * DISTRICTS only), so a new part of town can start with one thing to do.
+ */
+export const MORE_DISTRICTS = Object.freeze([
+  { id: 'bernal-heights', name: 'Bernal Heights', lat: 37.7405, lon: -122.4161 },
+  { id: 'castro-upper-market', name: 'Castro/Upper Market', lat: 37.7625, lon: -122.4367 },
+  { id: 'inner-sunset', name: 'Inner Sunset', lat: 37.7575, lon: -122.4618 },
+  { id: 'lincoln-park', name: 'Lincoln Park', lat: 37.7847, lon: -122.5019 },
+  { id: 'noe-valley', name: 'Noe Valley', lat: 37.7491, lon: -122.4344 },
+  { id: 'potrero-hill', name: 'Potrero Hill', lat: 37.7583, lon: -122.3928 },
+  { id: 'presidio-heights', name: 'Presidio Heights', lat: 37.7866, lon: -122.4511 },
+].map((d) => Object.freeze({ ...d, ...toLocal(d.lat, d.lon) })));
+/** Every district of the Playground: the first eleven, MORE_DISTRICTS, then the areas' (areas/README.md). */
+export const ALL_DISTRICTS = Object.freeze([...DISTRICTS, ...MORE_DISTRICTS, ...AREA_DISTRICTS]);
 
 /** The sights as map landmarks: a short name and the place in the game's frame. */
-export const LANDMARKS = Object.freeze(Object.values(SIGHT).map((s) => Object.freeze({ name: s.name.replace(/ (clock tower|gate|crab sign|bends|rotunda|tower|dome)$/, ''), ...toLocal(s.lat, s.lon) })));
+export const LANDMARKS = Object.freeze([...Object.values(SIGHT), ...AREA_SIGHTS].map((s) => Object.freeze({ name: s.name.replace(/ (clock tower|gate|crab sign|bends|rotunda|tower|dome)$/, ''), ...toLocal(s.lat, s.lon) })));
 
 /**
  * Every challenge. Points: `at` {lat, lon} or {x, z} (local metres). Jumps: `crest` and `heading` (compass
@@ -194,52 +178,8 @@ export const CHALLENGES = Object.freeze([
     targets: ['grace', 'dragonGate', 'transamerica'] },
 ].map((c) => Object.freeze(c)));
 
-/** Run rules per kind (seconds, radii in m, speeds in m/s). */
-export const RULES = Object.freeze({
-  markerReach: 10, // m: drive into a marker to see its card
-  markerSpeed: 9, // m/s: and be slower than this
-  rearm: 25, // m: leave this far before the same card shows again
-  countdown: 3, // s
-  jump: Object.freeze({ seconds: 30, lane: 14, before: 15, after: 90 }),
-  trial: Object.freeze({ cruise: 21 }), // m/s: par = route length / cruise
-  delivery: Object.freeze({ seconds: 150, drops: 5, reach: 10, stop: 3, ring: Object.freeze([110, 520]), apart: 110 }),
-  drift: Object.freeze({ seconds: 30, minSlipDeg: 10, minSpeed: 7 }),
-  trap: Object.freeze({ seconds: 40, gate: 12 }),
-  photo: Object.freeze({ seconds: 240, cone: 24, stop: 4 }),
-});
+/** Every challenge of the Playground: the first 43, those a kind brings itself (its module's `challenges`), then the areas'. */
+export const ALL_CHALLENGES = Object.freeze([...CHALLENGES, ...KIND_CHALLENGES, ...AREA_CHALLENGES]);
 
-const local = (p) => (p.lat !== undefined ? toLocal(p.lat, p.lon) : { x: p.x, z: p.z });
-export const forward = (heading) => ({ fx: Math.sin(heading), fz: -Math.cos(heading) });
-
-/**
- * A challenge with its points in local metres: `start` {x, z, heading?} (the marker), and per kind:
- * jump: crest, heading, start pose; trap: gate; drift: center, radius; photo: targets [{id, name, x, z, range}];
- * delivery: start only (drops come from drops.mjs). `trucks` (optional): the stunt course's trucks by id.
- */
-export function resolveChallenge(c, { trucks = null } = {}) {
-  if (c.kind === 'jump') {
-    let crest, heading, runUp = c.runUp;
-    if (c.truck) {
-      const t = trucks?.find((k) => k.id === c.truck);
-      if (!t) return null;
-      // (the lip of the deck: 9.1 m along from the truck's toe; the run-up starts 28 m before the toe)
-      crest = { x: t.x + 9.1 * t.fx, z: t.z + 9.1 * t.fz };
-      heading = t.heading; runUp = 37;
-    } else { crest = local(c.crest); heading = c.heading; }
-    const { fx, fz } = forward(heading);
-    return { ...c, crest, heading, runUp, start: { x: crest.x - fx * runUp, z: crest.z - fz * runUp, heading } };
-  }
-  if (c.kind === 'trap') {
-    const gate = local(c.gate), { fx, fz } = forward(c.heading);
-    return { ...c, gate, start: { x: gate.x - fx * c.runUp, z: gate.z - fz * c.runUp, heading: c.heading } };
-  }
-  if (c.kind === 'drift') { const center = local(c.at); return { ...c, center, start: { ...center } }; }
-  if (c.kind === 'photo') {
-    return { ...c, start: local(c.at), targets: c.targets.map((id) => ({ id, ...SIGHT[id], ...local(SIGHT[id]) })) };
-  }
-  if (c.kind === 'delivery') return { ...c, start: local(c.at) };
-  return { ...c }; // trial: start comes from its course (index.js)
-}
-
-export const districtOf = (id) => DISTRICTS.find((d) => d.id === id);
+export const districtOf = (id) => ALL_DISTRICTS.find((d) => d.id === id);
 export const sightInfo = (id) => SIGHT[id];
