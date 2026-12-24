@@ -6,8 +6,8 @@
 // starts; a hand-over from memory to the player in mid-song had to wait 40 s behind the city's late files.)
 
 export const MEMORY_SONG = Object.freeze({
-  firstBytes: 128 * 1024, // 5.4 s of a 192 kbps song: enough to start with
-  nextBytes: 256 * 1024, // 10.9 s more than the seconds below, each time that less than those are here (so the first time at once)
+  firstBytes: 128 * 1024, // 5.4 s of a 192 kbps song, 8.2 s at 128 kbps: enough to start with
+  nextBytes: 256 * 1024, // 10.9 s (16.4 s) more than the seconds below, each time that less than those are here (so the first time at once)
   lowS: 8, // (the page can stand still for a second or two while it builds the city)
   // A slow computer keeps more from the start: its page stands still for 4 to 8 s at a time, twice in a row, and takes no
   // music in meanwhile. It has few processor cores, or its page stood still for `slowS` seconds already.
@@ -26,9 +26,11 @@ const SPARE = 4;
 const SOON_S = .1;
 
 /**
- * What the start of an MP3 file says about it: the first byte of its music, the bytes and seconds of a frame, and the
- * seconds of the whole song. The tag in front is no music, and neither is a first frame with a table about the file (Info,
- * Xing). Null for a file whose frames are not all of one size: there a place in the song is no place in the file.
+ * What the start of an MP3 file says about it: the first byte of its music, the bytes and seconds of a frame, the seconds of
+ * the whole song, and what the second and third byte of each frame say (without the bit for padding). The tag in front is no
+ * music, and neither is a first frame with a table about the file (Info, Xing).
+ * A 44.1 kHz song has frames of, say, 417 and 418 bytes, 417.96 on average: `frameBytes` is that average, and each frame
+ * lies less than a byte beside its place. Null when there is no music at all.
  */
 export function mp3File(bytes, total) {
   let at = 0;
@@ -44,12 +46,26 @@ export function mp3File(bytes, total) {
       : [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160])[index];
     const hertz = [44100, 48000, 32000][rate] / (first ? 1 : version === 2 ? 2 : 4);
     const frameBytes = (first ? 144000 : 72000) * kbps / hertz, frameS = (first ? 1152 : 576) / hertz;
-    if (!Number.isInteger(frameBytes)) return null;
     const table = at + 4 + (first ? (mono ? 17 : 32) : mono ? 9 : 17), name = String.fromCharCode(...bytes.subarray(table, table + 4));
-    const start = name === 'Info' || name === 'Xing' ? at + frameBytes : at;
-    return { start, frameBytes, frameS, seconds: Math.floor((total - start) / frameBytes) * frameS };
+    const kind = [bytes[at + 1], bytes[at + 2] & ~2], file = { start: at, frameBytes, frameS, kind };
+    if (name === 'Info' || name === 'Xing') file.start += frameSize(bytes, at, file);
+    return { ...file, seconds: Math.floor((total - file.start + 1) / frameBytes) * frameS };
   }
   return null;
+}
+const isFrame = (bytes, at, { kind }) => bytes[at] === 0xff && bytes[at + 1] === kind[0] && (bytes[at + 2] & ~2) === kind[1];
+const frameSize = (bytes, at, { frameBytes }) => Math.floor(frameBytes) + (bytes[at + 2] >> 1 & 1);
+
+/** The first byte to ask for when the music shall come from frame `n` on (a frame can lie a byte before its place). */
+export const frameByte = ({ start, frameBytes }, n) => start + Math.floor(n * frameBytes) - (n && frameBytes % 1 ? 1 : 0);
+/** The whole frames at the start of `bytes`, which came from `frameByte`: from which byte to which, and how many. */
+export function wholeFrames(bytes, file) {
+  const size = at => frameSize(bytes, at, file), known = at => at >= bytes.length || isFrame(bytes, at, file);
+  let from = 0, count = 0;
+  while (from < 3 && !(isFrame(bytes, from, file) && known(from + size(from)))) from++;
+  let to = from;
+  for (; isFrame(bytes, to, file) && to + size(to) <= bytes.length; count++) to += size(to);
+  return { from, to, count };
 }
 
 /**
@@ -90,7 +106,7 @@ export function songFromMemory({ context, to, url, idle, cores = globalThis.navi
   const missing = () => (whole() ? 0 : (idle() ? lowIdleS : slow ? lowSlowS : lowS) - (end() - now())); // (seconds of music that ought to be here)
   const toSample = seconds => Math.round(seconds * sampleRate) / sampleRate;
   // A part begins only at a frame that is a whole number of samples from the start (each fifth one for a 48 kHz song on a
-  // 44.1 kHz output). Then the decoder makes the same samples for it as for the part before.
+  // 44.1 kHz output, each 49th the other way round). Then the decoder makes the same samples for it as for the part before.
   const step = () => { for (let n = 1; n < 50; n++) if (Math.abs(n * file.frameS * sampleRate % 1 - .5) > .499) return n; return 1; };
 
   /** The part sounds from the song's second `from` on, at the time when the song is there. */
@@ -129,8 +145,8 @@ export function songFromMemory({ context, to, url, idle, cores = globalThis.navi
   async function more() {
     const takeOver = parts.length ? end() - SPARE * file.frameS : place;
     const frame = file ? Math.max(0, Math.floor((Math.round(takeOver / file.frameS) - SPARE) / step()) * step()) : 0;
-    const byte = file ? file.start + frame * file.frameBytes : 0;
-    const size = file ? nextBytes + Math.ceil(Math.max(0, missing()) / file.frameS) * file.frameBytes : firstBytes;
+    const byte = file ? frameByte(file, frame) : 0;
+    const size = file ? nextBytes + Math.ceil(Math.max(0, missing()) / file.frameS * file.frameBytes) : firstBytes;
     const answer = await fetch(url, { priority: 'high', signal, headers: { Range: `bytes=${byte}-${byte + size - 1}` } });
     const range = answer.status === 206 && answer.headers.get('Content-Range')?.match(/^bytes (\d+)-(\d+)\/(\d+)$/)?.map(Number);
     if (!range || range[1] !== byte) throw Error('No part of the song');
@@ -138,13 +154,14 @@ export function songFromMemory({ context, to, url, idle, cores = globalThis.navi
     if (bytes.length !== range[2] + 1 - byte) throw Error('The part of the song is not whole');
     if (!file) {
       file = mp3File(bytes, range[3]);
-      if (!file) throw Error('Not a song with frames of one size');
+      if (!file) throw Error('Not a song');
       bytes = bytes.subarray(file.start);
     }
-    const frames = Math.floor(bytes.length / file.frameBytes);
-    const buffer = await context.decodeAudioData(bytes.slice(0, frames * file.frameBytes).buffer);
+    const music = wholeFrames(bytes, file), to = (frame + music.count) * file.frameS;
+    if (to <= takeOver) throw Error('The frames of the song are not all of one kind'); // (a place in it is no place in the file)
+    const buffer = await context.decodeAudioData(bytes.slice(music.from, music.to).buffer);
     if (signal.aborted) return;
-    const next = { buffer, first: frame * file.frameS, from: takeOver, to: (frame + frames) * file.frameS, source: null };
+    const next = { buffer, first: frame * file.frameS, from: takeOver, to, source: null };
     const here = now(), last = parts.at(-1);
     if (last) {
       const beside = besidePlace(last, next, next.from, file.frameS);

@@ -1,10 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { MEMORY_SONG, besidePlace, mp3File, songFromMemory } from './memory-song.mjs';
+import { MEMORY_SONG, besidePlace, frameByte, mp3File, songFromMemory, wholeFrames } from './memory-song.mjs';
 
 const RATE = 8000, FRAME_S = 1152 / 48000, FRAME = 576; // (a slow sound output, and the frames of a 192 kbps song at 48 kHz)
 const HEAD = [0xff, 0xfb, 0xb4, 0x64];
+const SONG = { head: HEAD, frameS: FRAME_S, at: n => n * FRAME };
+/** A 128 kbps song at 44.1 kHz: frames of 417 bytes, or of 418 with the bit for padding. */
+const UNEVEN = { head: [0xff, 0xfb, 0x90, 0x64], frameS: 1152 / 44100, at: n => Math.floor(n * 18432000 / 44100) };
+/** The bytes of a song whose frames carry their number. */
+function songFile(frames, { head, at }) {
+  const file = new Uint8Array(at(frames)), least = at(1);
+  for (let n = 0; n < frames; n++) file.set([head[0], head[1], head[2] | (at(n + 1) - at(n) > least ? 2 : 0), head[3], n >> 8, n & 255], at(n));
+  return file;
+}
 /** The music: a random sample for each place. */
 function noise(i) {
   let n = Math.imul(i ^ i >>> 15, 0x2c1b3c6d);
@@ -12,11 +21,10 @@ function noise(i) {
   return ((n ^ n >>> 15) >>> 0) / 2 ** 32 - .5;
 }
 
-/** A song whose frames carry their number, a sound output with a clock of its own that decodes them, and a server with byte ranges. */
-function radio(t, { frames = 5701, status = 206, hold = () => false, leavesOut = 0, decode = i => noise(i), rate = RATE, cores = 8 } = {}) {
+/** A song, a sound output with a clock of its own that decodes it, and a server with byte ranges. */
+function radio(t, { frames = 5701, kind = SONG, status = 206, hold = () => false, leavesOut = 0, decode = i => noise(i), rate = RATE, cores = 8 } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const file = new Uint8Array(frames * FRAME);
-  for (let n = 0; n < frames; n++) file.set([...HEAD, n >> 8, n & 255], n * FRAME);
+  const file = songFile(frames, kind), { frameS } = kind;
   let time = 0;
   const sources = [], calls = [], held = [], said = [];
   const context = {
@@ -29,8 +37,11 @@ function radio(t, { frames = 5701, status = 206, hold = () => false, leavesOut =
     },
     async decodeAudioData(data) {
       const bytes = new Uint8Array(data), first = bytes[4] << 8 | bytes[5], out = first ? leavesOut : 0; // (it may leave out frames that need the one before)
-      const samples = Float32Array.from({ length: (bytes.length / FRAME - out) * FRAME_S * rate }, (_, i) => decode((first + out) * FRAME_S * rate + i, first));
-      return { sampleRate: rate, duration: samples.length / rate, getChannelData: () => samples, songFrom: (first + out) * FRAME_S };
+      let count = 0;
+      while (kind.at(first + count) - kind.at(first) < bytes.length) count++;
+      assert.deepEqual([bytes[0], bytes[1], kind.at(first + count) - kind.at(first)], [0xff, 0xfb, bytes.length]); // (whole frames, from the first byte on)
+      const samples = Float32Array.from({ length: Math.round((count - out) * frameS * rate) }, (_, i) => decode(Math.round((first + out) * frameS * rate) + i, first));
+      return { sampleRate: rate, duration: samples.length / rate, getChannelData: () => samples, songFrom: (first + out) * frameS };
     },
   };
   t.mock.method(globalThis, 'fetch', (url, { headers, signal }) => {
@@ -171,6 +182,26 @@ test('on an output with another rate than the song each part begins at a whole s
   for (const [from] of f.calls) assert.equal(from / FRAME % 5, 0);
 });
 
+test('a song at 44.1 kHz, whose frames are not all of one size, plays to its end on both kinds of output', async t => {
+  for (const [rate, step] of [[44100 / 9, 1], [48000 / 6, 49]]) await t.test(`${step} at a time`, async t => { // (128 samples a frame, or 208.98)
+    const f = radio(t, { kind: UNEVEN, frames: 1500, rate });
+    await f.wait(14);
+    f.idle = true;
+    await f.wait(24.5);
+    assert.deepEqual(f.said, ['playing']);
+    await f.wait(1.5);
+    assert.deepEqual([f.said, f.song.duration], [['playing', 'ended'], 1500 * UNEVEN.frameS]);
+    const start = f.sources[0].at, starts = f.sources.map(source => Math.round(source.buffer.songFrom / UNEVEN.frameS));
+    assert.ok(starts.length > 2);
+    for (const n of starts) assert.equal(n % step, 0);
+    for (let at = start; at < start + 39.1; at += .0101) {
+      const here = f.sounding(at);
+      assert.equal(here.length, 1, `${here.length} sources at ${at.toFixed(2)} s`);
+      near(here[0], at - start, 1 / rate);
+    }
+  });
+});
+
 test('parts that do not fit are not played: the player must take the song at this place', async t => {
   const f = radio(t, { decode: (i, first) => noise(i + (first ? 77 : 0)) });
   await f.wait(3);
@@ -263,22 +294,40 @@ test('the place of a new part: as it says, a frame late, or nowhere', () => {
 test('the music of an MP3 file: after its tag and after the table about the file', () => {
   const plain = new Uint8Array(24000);
   plain.set(HEAD);
-  assert.deepEqual(mp3File(plain, 57600), { start: 0, frameBytes: FRAME, frameS: FRAME_S, seconds: 100 * FRAME_S });
+  assert.deepEqual(mp3File(plain, 57600), { start: 0, frameBytes: FRAME, frameS: FRAME_S, kind: [0xfb, 0xb4], seconds: 100 * FRAME_S });
   const tagged = new Uint8Array(24000);
   tagged.set([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 95]); // (an ID3 tag of 10 + 95 bytes)
   tagged.set(HEAD, 105);
   assert.equal(mp3File(tagged, 57600).start, 105);
   tagged.set([...'Info'].map(c => c.charCodeAt(0)), 105 + 4 + 32);
   assert.equal(mp3File(tagged, 57600).start, 105 + FRAME);
-  plain[2] = 0xb0; // (44.1 kHz: frames of 626 and 627 bytes)
-  assert.equal(mp3File(plain, 57600), null);
   assert.equal(mp3File(new Uint8Array(40000), 57600), null);
 });
 
-test('the radio\'s first song has frames of one size from its music to its last byte', () => {
-  const bytes = readFileSync(new URL('../assets/radio/suno/all-i-want-is-tonight.mp3', import.meta.url));
-  const { start, frameBytes, seconds } = mp3File(bytes, bytes.length);
-  assert.deepEqual([start, frameBytes, (bytes.length - start) % frameBytes], [681, FRAME, 0]);
-  near(seconds, 136.824, 1e-6);
-  for (let at = start; at < bytes.length; at += frameBytes) assert.deepEqual([...bytes.subarray(at, at + 2)], HEAD.slice(0, 2));
+test('frames of 417 and 418 bytes: a frame lies less than a byte beside its place, and is found', () => {
+  const bytes = songFile(300, UNEVEN), file = mp3File(bytes, bytes.length);
+  assert.deepEqual([file.start, file.frameBytes.toFixed(3), file.seconds], [0, '417.959', 300 * UNEVEN.frameS]);
+  for (let n = 0; n < 300; n++) {
+    const at = frameByte(file, n), { from, to, count } = wholeFrames(bytes.subarray(at, at + 2000), file);
+    assert.deepEqual([bytes[at + from + 4] << 8 | bytes[at + from + 5], count], [n, Math.min(4, 300 - n)]);
+    assert.equal(to - from, UNEVEN.at(n + count) - UNEVEN.at(n));
+  }
+  assert.equal(wholeFrames(new Uint8Array(3000), file).count, 0);
+});
+
+test('each song of the radio can be played so: its frames are where they are looked for, from its music to its last byte', () => {
+  const list = [...readFileSync(new URL('../radio.js', import.meta.url), 'utf8').matchAll(/from '\.(\/assets\/radio\/[^']+\.mp3)\?url'/g)].map(([, name]) => name);
+  assert.ok(list.length > 9);
+  for (const name of list) {
+    const bytes = readFileSync(new URL('..' + name, import.meta.url)), file = mp3File(bytes, bytes.length);
+    const all = wholeFrames(bytes.subarray(file.start), file);
+    assert.deepEqual([all.from, file.start + all.to], [0, bytes.length], name);
+    near(all.count * file.frameS, file.seconds, 1e-6);
+    const places = [];
+    for (let at = file.start; at < bytes.length; at += Math.floor(file.frameBytes) + (bytes[at + 2] >> 1 & 1)) places.push(at);
+    for (let n = 0; n < all.count; n++) {
+      const at = frameByte(file, n);
+      assert.equal(at + wholeFrames(bytes.subarray(at, at + 2000), file).from, places[n], `${name}, frame ${n}`);
+    }
+  }
 });

@@ -6,8 +6,8 @@
 // The page of memory-song.mjs: after the press the first song plays from memory while the page is as busy as the game's
 // start. Every sample on its way to the speakers is recorded and compared with the song. The answer: window.__heard.
 import { mp3File, songFromMemory } from '../../../waterfront/bay-fm/memory-song.mjs';
-const url = '../../../waterfront/assets/radio/suno/all-i-want-is-tonight.mp3';
 const q = new URLSearchParams(location.search), seconds = Number(q.get('seconds') ?? 30), idleAt = Number(q.get('idle') ?? 6);
+const url = `../../../waterfront${q.get('song') ?? '/assets/radio/suno/all-i-want-is-tonight.mp3'}`;
 
 // The recorder works on the sound thread, where a busy page does not matter.
 const recorder = `registerProcessor('recorder', class extends AudioWorkletProcessor {
@@ -22,7 +22,7 @@ const recorder = `registerProcessor('recorder', class extends AudioWorkletProces
 });`;
 
 document.getElementById('go').addEventListener('click', async () => {
-  const context = new AudioContext(), rate = context.sampleRate, bus = context.createGain(), quiet = context.createGain();
+  const context = new AudioContext(q.has('rate') ? { sampleRate: Number(q.get('rate')) } : {}), rate = context.sampleRate, bus = context.createGain(), quiet = context.createGain();
   quiet.gain.value = 1e-4; // (the speakers get next to nothing: somebody may work at this computer)
   bus.connect(quiet).connect(context.destination);
   const player = new Audio(); // (it plays the next song, long after the press)
