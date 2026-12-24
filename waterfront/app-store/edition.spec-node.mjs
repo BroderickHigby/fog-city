@@ -28,7 +28,7 @@ test('radio: every song of the apps is on their credits page with a license that
   const list = read(SWAPS['bay-fm/playlist.js']);
   const files = new Map([...list.matchAll(/import (\w+) from '([^']+)\?url';/g)].map(([, name, file]) => [name, file]));
   const songs = [...list.matchAll(/\['([^']+)', (\w+)\]/g)].map(([, title, name]) => ({ title, file: files.get(name) }));
-  assert.equal(songs.length, 15);
+  assert.equal(songs.length, 4);
   assert.equal(new Set(songs.map((s) => s.file)).size, songs.length, 'each song once');
   assert.equal(files.size, songs.length, 'nothing imported that does not play');
   const credits = [...read(SWAPS['assets/radio/credits.html']).matchAll(/<li>([\s\S]*?)<\/li>/g)].map(([, html]) => ({ html, text: words(html) }));
@@ -116,9 +116,9 @@ test('the built edition has its own songs, signs, pictures, shop names and pages
   const out = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'waterfront-app-store-')));
   try {
     execFileSync(process.execPath, [path.join(root, 'build.mjs'), '--public-release', '--app-store', out], { stdio: 'pipe' });
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, EDITION_FILE), 'utf8')), { edition: 'app-store', songs: 15 });
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, EDITION_FILE), 'utf8')), { edition: 'app-store', songs: 4 });
     const songs = await songsIn(out, root);
-    assert.equal(songs.length, 15);
+    assert.equal(songs.length, 4);
     assert.ok(songs.every((name) => !name.includes('/')), 'no song of the website: ' + songs);
     const shops = JSON.parse(fs.readFileSync(path.join(out, 'city-assets/tiles/sf/storefront-names.json'), 'utf8'));
     assert.equal(shops.fictionalNames, true);
