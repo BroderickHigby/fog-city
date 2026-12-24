@@ -1,5 +1,22 @@
 // Everything the race can show is drawn once behind the loading picture: its shader, its shape and its pictures are then
 // on the graphics chip. Before, an iPad stopped for three quarters of a second when the first race came to a new kind of wall.
+import { BackSide, DoubleSide, MeshDepthMaterial } from 'three';
+
+/** The shadow shader of a solid thing. It needs no picture and always culls the same side, whatever it draws. */
+function solidShadow(side) {
+  const material = new MeshDepthMaterial({ side });
+  for (const [key, value] of [['side', side], ['map', null], ['alphaMap', null]]) Object.defineProperty(material, key, { get: () => value, set() {} });
+  return material;
+}
+
+/**
+ * Give everything solid its own shadow shader. three has one for all of them, which takes the picture of the mesh it
+ * draws: so with other things in view it needs new shaders, in the middle of a race.
+ */
+export function steadyShadows(scene) {
+  const one = solidShadow(BackSide), both = solidShadow(DoubleSide);
+  scene.traverse((it) => { if (it.isMesh && it.castShadow && !it.customDepthMaterial && !(it.material.alphaTest > 0) && !it.material.alphaToCoverage) it.customDepthMaterial = it.material.side === DoubleSide ? both : one; });
+}
 
 /** One frame with one mesh of every kind (the same material and the same corners), wherever it stands. Changes nothing else. */
 export function drawEveryKind(renderer, scene, camera) {
