@@ -153,7 +153,7 @@ function withMacro(material, {macro = true, skipColor = null, skipRoughness = 0.
     }` : '';
   const skip = skipColor ? /* glsl */ `
     #ifdef USE_COLOR
-      deckSkip = all(lessThan(abs(vColor.rgb - vec3(${skipColor.map((v) => v.toFixed(4)).join(', ')})), vec3(0.0005)));
+      deckSkip = all(lessThan(abs(vColor.rgb - vec3(${skipColor.map((v) => v.toFixed(4)).join(', ')})), vec3(0.001))); // (a phone keeps a colour to 0.0005: air-perf/thin-lists.js)
     #endif
     if (deckSkip) diffuseColor.rgb = vec3(1.0);` : '';
   // detail {kind, axis, uniforms}: a set's colour map multiplied over the material's own map, from world x/z.

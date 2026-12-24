@@ -73,7 +73,7 @@ const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.crea
 // (typing a name never reaches the game's key handlers)
 // (`pass`: the keys that still reach the game: Escape closes; in the pause menu up and down move the focus)
 const quietKeys = (node, pass = ['Escape']) => { for (const t of ['keydown', 'keyup', 'keypress']) node.addEventListener(t, (e) => { if (!pass.includes(e.key)) e.stopPropagation(); }); };
-const STATIC = new Set(['load-status', 'load-bar']);
+const STATIC = new Set(['load-status', 'load-bar', 'load-retry']);
 const STATIC_CLASSES = ['quick-keys', 'touch-guide', 'sight-links', 'start-fields', 'entry'];
 
 /** The items now in the start menu, keyed as model.mjs names them. */

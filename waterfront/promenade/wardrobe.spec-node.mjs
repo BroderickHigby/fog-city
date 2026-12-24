@@ -52,6 +52,12 @@ test('copies of a body rotate colours without copying textures or changing the o
   assert.equal(cloth.map, original.map);
   let disposed = 0;
   cloth.addEventListener('dispose', () => disposed++);
+  // A body that goes takes its picture along; its dyes are made again for the next copy.
+  original.map.dispose();
+  assert.notEqual(dress(id), cloth);
+  assert.equal(disposed, 0, 'the last one would take its shader along');
+  const again = dress(id);
+  again.addEventListener('dispose', () => disposed++);
   wardrobe.dispose();
   assert.equal(disposed, 1);
 });

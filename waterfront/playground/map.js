@@ -202,7 +202,8 @@ export function createCityMap(opts) {
     c.setTransform(dpr * k, 0, 0, dpr * k, dpr * (W / 2 - view.x * k), dpr * (H / 2 - view.z * k));
     const half = { x: W / 2 / k, z: H / 2 / k }, box = [view.x - half.x, view.z - half.z, view.x + half.x, view.z + half.z];
     const seen = (f) => f.x1 >= box[0] && f.x0 <= box[2] && f.z1 >= box[1] && f.z0 <= box[3];
-    const features = atlas.query(box);
+    // (the buildings only once they are a few pixels across)
+    const features = atlas.query(box, k >= 0.3 ? 1.5 / k : Infinity);
     c.lineJoin = c.lineCap = 'round';
     // land: the ground cells that are not water (a hair wider than a cell, so no seams show)
     c.fillStyle = MAP_INK.land;
@@ -233,8 +234,7 @@ export function createCityMap(opts) {
       for (const kind of ['meadow', 'sand', 'wetland']) fillRings(site.areas.filter((a) => a.kind === kind).map((a) => ({ rings: [a.ring] })), kind === 'meadow' ? MAP_INK.park : MAP_INK[kind]);
     }
     fillRings(features.filter((f) => f.kind === 'water'), MAP_INK.shallows);
-    // the blocks: buildings once they are a few pixels across
-    if (k >= 0.3) fillRings(features.filter((f) => f.kind === 'building' && (f.bounds[2] - f.bounds[0]) * k >= 1.5), MAP_INK.block, k >= 0.9 ? MAP_INK.blockEdge : null);
+    if (k >= 0.3) fillRings(features.filter((f) => f.kind === 'building'), MAP_INK.block, k >= 0.9 ? MAP_INK.blockEdge : null);
     c.strokeStyle = MAP_INK.shore; c.lineWidth = 1.4 / k; c.beginPath();
     for (const f of features) if (f.kind === 'shore') f.points.forEach(([x, z], i) => (i ? c.lineTo(x, z) : c.moveTo(x, z)));
     c.stroke();

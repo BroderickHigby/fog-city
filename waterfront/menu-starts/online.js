@@ -1,3 +1,5 @@
+import { startupStep } from '../load-time/startup.mjs';
+
 // A normal web visit can stop at the platform choice. Bundled apps, game
 // invitations, direct camera / route links and explicit launches still boot.
 export function offerPlatforms(protocol, params, ua = '') {
@@ -19,6 +21,7 @@ export function prepareOnline($, eligible, cancel) {
   function load() {
     if (!assets.isConnected) return;
     assets.remove();
+    startupStep('download');
     if (eligible) onlineStartMs = performance.now();
     const graph = document.importNode(assets.content, true);
     graph.querySelector('script').addEventListener('error', () => {
@@ -28,8 +31,9 @@ export function prepareOnline($, eligible, cancel) {
     window.__fcStartPacks();
     document.head.append(graph);
   }
-  if (!eligible) { load(); return null; }
+  // (the page of the App Store edition offers no other platform: app-store/edition.mjs)
   const platforms = $('platforms');
+  if (!eligible || !platforms) { load(); return null; }
   $('play-iphone').onclick = () => $('phone-play').showModal();
   $('start-options').addEventListener('click', load, { once: true });
   return {

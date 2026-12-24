@@ -3,6 +3,7 @@ import { addDavisServiceWall } from './davis-north-return.js';
 import {agricultureKit} from './agriculture-materials.js';
 import {masonryTextures} from '../ballpark/materials.js';
 import {DAVIS_EAST as site} from './davis-east-tile.mjs';
+import { dropGeometry } from '../../src/render/drop-geometry.ts';
 
 const brick=0xd0b2a7, sheltered=0xa28179, iron=0x352f2d, rebate=0x473c35;
 const groundGlass=0x94a4a1, upperGlass=0xc5d2d1;
@@ -300,7 +301,7 @@ export function createDavisEastFront(edge) {
   }
   group.userData.setNight=value=>{night.value=T.MathUtils.clamp(value,0,1);materials.warm.emissiveIntensity=night.value*1.38;};
   group.userData.dispose=()=>{
-    for(const mesh of group.children)mesh.geometry.dispose();
+    for(const mesh of group.children)dropGeometry(mesh.geometry);
     for(const material of Object.values(materials))material.dispose();
     for(const texture of textures)texture.dispose();
   };

@@ -16,6 +16,7 @@ import { benchSites, LAYER_KINDS } from './street-furniture-kit/placements.mjs';
 import { createTrailLife } from './marina-trail/view.js';
 import * as T from 'three';
 import { trackLoads, prioritizeStreet } from './load-time/index.js';
+import { startupStep } from './load-time/startup.mjs';
 import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
 import { earlyGrid, gridAudio } from './menu-starts/grid.js';
 import { bindStartMenu, fillControlGuide } from './start-menu.js';
@@ -199,7 +200,8 @@ import { installAirPerf, airWetPavement } from './air-perf/governor.js';
 import { openShaderGate } from './air-perf/shader-gate.js'; // (Air frame-rate watch, Medium wet mirror)
 import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
-import { createStartQueue, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
+import { createStartQueue, createLateWarm, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
+import { createStartPicture } from './air-perf/start-picture.js'; // (a phone's first picture, over several frames)
 import { onlineStartMs } from './menu-starts/online.js';
 import { pageQuality } from './load-time/quality.js';
 import { HANDHELD_CANVAS_PX, handheldTexturePx } from './device-profile.mjs';
@@ -245,6 +247,8 @@ import { createPatioLayer } from './patio-layer.js';
 import { arrowMovesMenuFocus, menuItems, stepMenuFocus } from './menu-nav.mjs';
 import { track, startAnalytics } from './analytics.mjs';
 import { failureReport, MAX_ERROR_REPORTS, startFailureMessage, NO_WEBGL } from './failure-report.mjs';
+import { watchGraphics, lighterAddress } from './graphics-check/recover.mjs';
+import { ios } from './load-time/ios.mjs';
 import { findContext } from './graphics-check/check.mjs';
 import { showGraphicsHelp } from './graphics-check/screen.js';
 import { CRASH_REPORT, takeLastRun, restartReport, createRunRecord } from './crash-report.mjs';
@@ -274,7 +278,7 @@ const runQuality = pageQuality.cinema ? 'cinema' : pageQuality.level;
 runRecord.begin({ mode: 'loading', weather: startingWeather, quality: runQuality }); // (from the first moment: a loss of graphics or a restart while the city loads is on the record too)
 addEventListener('pagehide', () => runRecord.end());
 const recovery = $('game-recovery');
-let needsReload = false;
+let needsReload = false, graphicsWatch = null;
 const retryGame = $('retry-game');
 retryGame.onclick = () => location.reload();
 recovery.addEventListener('cancel', event => event.preventDefault());
@@ -298,6 +302,7 @@ function browserFacts() {
 }
 let failureReported = false, errorsReported = 0, startDone = false;
 function failGame(error, message) {
+  graphicsWatch?.dispose();
   needsReload = true;
   console.error('[waterfront]', error);
   showRecovery(message);
@@ -335,26 +340,41 @@ async function start() {
   // (a stencil buffer: the race's tyre smoke is kept off the player's own car with it, race/tyre-smoke-view.js)
   // (no WebGL 2 at all, e.g. graphics acceleration turned off: say so plainly, before anything loads)
   // (graphics-check/: the usual settings first, then easier ones a reluctant GPU accepts; none at all -> the help screen)
-  const graphics = findContext(() => document.createElement('canvas'), undefined, { shadows: !low });
+  const graphics = findContext(() => document.createElement('canvas'), undefined, { shadows: !low, reuse: ios && low });
   if (!graphics.ok) throw Object.assign(Error('This browser has no WebGL 2 context (' + graphics.reason + ')'), { name: 'NoWebGL', reason: graphics.reason });
   if (graphics.step > 0) track('graphics_fallback', { step: graphics.step });
-  const renderer = new T.WebGLRenderer({ ...graphics.attributes, antialias: graphics.attributes.antialias && !low });
-  // (a phone or tablet at Low: three scales any larger picture down to this on upload; the texture gate already decodes
-  // picture files smaller: device-profile.mjs)
-  if (pageQuality.handheld) renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, Math.max(HANDHELD_CANVAS_PX, handheldTexturePx(params)));
-  let graphicsPaused = false;
-  renderer.domElement.addEventListener('webglcontextlost', event => {
-    event.preventDefault();
-    graphicsPaused = true;
-    runRecord.note({ graphicsLost: true });
-    if (needsReload) return;
-    // (a phone's page has let its shapes go once the chip held them (air-perf/geometry-release.js): it has to load again)
-    if (airPerf?.shapesLost()) { needsReload = true; return showRecovery('Graphics stopped. Reload the game to go on.'); }
-    showRecovery('Graphics paused. Fog City will resume if the graphics connection returns.');
+  const renderer = new T.WebGLRenderer({
+    ...graphics.attributes, antialias: graphics.attributes.antialias && !low,
+    ...(graphics.context && { context: graphics.context, canvas: graphics.context.canvas }),
   });
-  renderer.domElement.addEventListener('webglcontextrestored', () => {
-    graphicsPaused = false;
-    if (!needsReload && recovery.open) recovery.close();
+  if (pageQuality.handheld) renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, Math.max(HANDHELD_CANVAS_PX, handheldTexturePx(params)));
+  let playing = false;
+  let airPerf;
+  const retry = () => {
+    graphicsWatch.dispose();
+    if (ios) location.replace(lighterAddress(location.href));
+    else location.reload();
+  };
+  graphicsWatch = watchGraphics({
+    canvas: renderer.domElement, gl: renderer.getContext(), page: document,
+    notify(message) {
+      runRecord.note({ graphicsLost: true });
+      retryGame.onclick = retry;
+      // Once the phone releases CPU geometry a restored context has no
+      // vertices to upload. Use the same one-shot startup retry in that case.
+      if (airPerf?.shapesLost()) {
+        needsReload = true;
+        graphicsWatch?.startupFailed();
+        return showRecovery('Graphics stopped. Reload the game to go on.');
+      }
+      showRecovery(message);
+    },
+    resume() {
+      retryGame.onclick = () => location.reload();
+      if (!needsReload && recovery.open) recovery.close();
+    },
+    canRetry: () => ios && !playing && !params.has('graphicsRetry'),
+    retry,
   });
   setGltfRenderer(renderer);
   renderer.shadowMap.enabled = !low;
@@ -367,7 +387,7 @@ async function start() {
   renderer.setPixelRatio(shotRatio ?? Math.min(devicePixelRatio, low ? 1 : 1.5));
   renderer.toneMapping = T.ACESFilmicToneMapping;
   const sceneLook = createLook(renderer, { level: lookLevelFromParams(params), manualShadows: graphics.manualShadows });
-  const airPerf = installAirPerf({ renderer, look: sceneLook });
+  airPerf = installAirPerf({ renderer, look: sceneLook });
   const viewport = $('world');
   viewport.append(renderer.domElement);
   const scene = new T.Scene(),
@@ -387,7 +407,7 @@ async function start() {
   resizeView();
   new ResizeObserver(resizeView).observe(viewport);
   const lightBalance = installLightBalance({ renderer, scene, enabled: lightBalanceAllowed(params) });
-  if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), lightBalance: { ...lightBalance }, ready: (() => { try { const ci = city.info(); return { cityReady, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info(), near: ci.near, tiles: ci.tiles, far: ci.far && { loaded: ci.far.loaded, queued: ci.far.queued, loading: ci.far.loading } }; } catch { return null; } })() }); }
+  if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), lightBalance: { ...lightBalance }, ready: (() => { try { const ci = city.info(); return { cityReady, firstPicture: startPicture.info(), latePrograms: lateWarm?.info() ?? null, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info(), near: ci.near, tiles: ci.tiles, far: ci.far && { loaded: ci.far.loaded, queued: ci.far.queued, loading: ci.far.loading } }; } catch { return null; } })() }); }
   trackLoads({ scene, camera, renderer });
   airPhase.view = { scene, camera }; // (air-perf/texture-gate.js: far textures are small)
   // Cab models load alongside the city. They only sample its decks at render time.
@@ -427,6 +447,7 @@ async function start() {
   };
   const startArea = extras?.rest ? { rest: later(extras.rest, 'rest'), restTables: extras.restTables ? later(extras.restTables, 'rest-tables') : () => null, now: !stagedStart, pause: nextTask } : null;
   markLoad('start');
+  startupStep('start');
   const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, clearTreeSite, parking, lawns, districts, boundary, full: fullWorld }, cab, env, appearance] =
     await Promise.all([
       low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r)),
@@ -449,7 +470,7 @@ async function start() {
   const terrainGround = (x, z) => meshGroundHeight(world, x, z);
   sceneLook.attach(scene, sky, { ground: terrainGround });
   markLoad('world');
-  introMenu.status('Preparing streets and traffic…');
+  startupStep('world');
   const sightId=params.get('sight');
   const photoId = params.get('photo');
   let photoView = null;
@@ -762,8 +783,27 @@ async function start() {
   // Select the skyline budget independently from street-level detail.
   const glContext = renderer.getContext(), glDebug = glContext.getExtension?.('WEBGL_debug_renderer_info');
   const rendererName = String(glContext.getParameter(glDebug ? glDebug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER) ?? '');
+  /** The menu's view where it does not follow the car: a review camera, or the Ferry plaza. True when it is set. */
+  function fixedMenuView() {
+    if (reviewCamera) {
+      camera.position.fromArray(reviewCamera.eye);
+      camera.lookAt(...reviewCamera.target);
+      if (camera.fov !== reviewCamera.fov) { camera.fov = reviewCamera.fov; camera.updateProjectionMatrix(); }
+      return true;
+    }
+    if (initial !== 24 || localStart || south) return false;
+    camera.position.set(-89, 10.4, 124);
+    camera.lookAt(-5, 19, 0);
+    return true;
+  }
+  // (the warm-up below asks what the camera sees, so it stands where the first picture is taken from: until 2026-12-24
+  // it was still at the world's origin then, and the ground, the houses and the road of that picture were not asked for)
+  if (!flightStart && !fixedMenuView()) createChase(camera, world)(car, 0, true);
+  // (a phone or tablet puts its first picture together over several frames, large parts first: air-perf/start-picture.js)
+  const startPicture = createStartPicture({ renderer, scene, camera, enabled: !params.has('warmPrograms') && (params.get('startPicture') ?? (pageQuality.handheld ? '1' : '0')) !== '0' });
+  if (startPicture.on) startPicture.ask();
   markLoad('streets');
-  introMenu.status('Loading the starting block…');
+  startupStep('streets');
   const cityLoad = createCity(scene, startupFocus, terrainGround, {
     rendererName,
     appearance,
@@ -781,6 +821,7 @@ async function start() {
   });
   const [city, [trafficView, showParked, promenade]] = await Promise.all([cityLoad, transportViews]);
   markLoad('city');
+  startupStep('city');
   // The first frame's files are in, and the line is idle while the rest of the start is built and the first
   // frame is drawn (2 to 3 s): the rest of the street tiles take the line now (load-time/start-area.mjs).
   // A request that begins at the first frame waits behind every file the game then asks for: at 12 Mbit/s
@@ -791,8 +832,11 @@ async function start() {
     apronHeight: forecourt.height,
     fixtures: () => [...(bikeShare?.footprints() ?? []), ...(patio?.footprints() ?? [])],
   });
-  if (!params.has('warmPrograms')) warmPrograms(renderer, scene, camera, 'view'); // (what the first frame shows is first in the GPU's queue)
-  warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
+  if (startPicture.on) startPicture.ask(); // (the city is there now)
+  else if (!params.has('warmPrograms')) warmPrograms(renderer, scene, camera, 'view'); // (what the first frame shows is first in the GPU's queue)
+  // (a phone builds the rest from the menu or a parked car, a few at a time)
+  const lateWarm = pageQuality.handheld && !params.has('warmPrograms') ? createLateWarm({ renderer, scene, camera }) : null;
+  if (!lateWarm) warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
   createStreetCrossings(scene, ground, !low);
   attachNightLights(scene, { roads, ground, roadLight: city.roadLight });
   let ballpark = null;
@@ -802,14 +846,7 @@ async function start() {
   const rincon = createRinconArt(scene,sculptureGround);
   const publicArt = createPublicArt(scene,{world,quality:low?'low':'high',shadows:!low,loopGround:sculptureGround});
   let harbor = null, marinaLandmarks = null;
-  startQueue.later('harbor', LATE_SITES.harbor, (m) => m.createHarbor(scene, {
-    world,
-    surveyedFuelDock:true,
-    ground: harborGrade.drawnGround,
-    roads,
-    waterY: sky.waterY,
-    quality: low ? 'low' : 'high',
-  }), r => {
+  startQueue.later('harbor', LATE_SITES.harbor, (m) => m.createHarbor(scene, { waterY: sky.waterY, quality: low ? 'low' : 'high' }), r => {
     harbor = r;
     startQueue.later('marina-landmarks', LATE_SITES.fortMason, (m) => m.createMarinaLandmarks(scene, {
       groceryName: 'Safeway',
@@ -1703,12 +1740,15 @@ async function start() {
   // the far cells that stand in for the rest, and the files, maps and shaders of what is being drawn near by.
   const readyAll = params.get('readyAll') === '1';
   const worldReady = createReadiness({ busy: () => (!(readyAll ? city.settled() : city.settledNear?.() ?? city.settled()) ? 'city' : params.get('readyHold') === '1' && startQueue.pending() ? 'districts' : (readyAll ? airPerf?.busy?.() : (airPerf?.busyNear ?? airPerf?.busy)?.()) ?? null) });
-  const startHold = createStartHold({ ready: () => !readyHold || cityReady });
+  // A driver can tap before the last road tile arrives. Recheck the same
+  // 60 m surface on each held frame instead of waiting for distant districts.
+  const startHold = createStartHold({ ready: choice => !readyHold || cityReady ||
+    (ios && choice === 'driver' && introMenu.ready && openingStart && !startRide && canDriveFromGrid(params, city, car)) });
   const startLabels = { driver: ['drive', 'Take the wheel'], tour: ['tour', 'Ride along'] };
   function showStartHold(choice) {
     for (const [key, [id, label]] of Object.entries(startLabels)) $(id).textContent = key === choice ? 'Getting the city ready…' : label;
     $('load-status').hidden = choice === null && cityReady;
-    $('load-status').textContent = choice ? 'Your drive starts as soon as the streets round the cab are built. Press again to start now.' : 'Finishing the streets round your cab…';
+    $('load-status').textContent = choice ? 'Preparing the road. Tap again to drive now.' : 'Finishing nearby streets…';
   }
   function chooseMode(next, startNow = false) {
     if (mode === 'intro' && !startNow && !startHold.ask(next)) { showStartHold(next); return; }
@@ -2567,13 +2607,7 @@ async function start() {
         camera.lookAt(player.x+Math.sin(angle),camera.position.y+Math.tan(look.pitch),player.z-Math.cos(angle));
       }
     } else if(mode==='intro' && (!openingStart || params.get('menuPan') === '1') && !reviewCamera && menuPan.aim(camera, dt, car)){ // the menu pans round the postcard views (menu-postcards/)
-    } else if(mode==='intro' && reviewCamera){
-      camera.position.fromArray(reviewCamera.eye);
-      camera.lookAt(...reviewCamera.target);
-      if(camera.fov!==reviewCamera.fov){camera.fov=reviewCamera.fov;camera.updateProjectionMatrix();}
-    } else if (mode === 'intro' && initial === 24 && !localStart && !south) {
-      camera.position.set(-89, 10.4, 124);
-      camera.lookAt(-5, 19, 0);
+    } else if (mode === 'intro' && fixedMenuView()) { // (a review camera, or the Ferry plaza)
     } else if (riding?.tram?.system === 'cable' && cameraMode !== 'chase') {
       // On the running board holding a pole (or at the grip): the rider's own eye; look around with the mouse.
       if (camera.fov !== 64) { camera.fov = 64; camera.updateProjectionMatrix(); }
@@ -2705,13 +2739,17 @@ async function start() {
   let filmClock = null, filmCam = null;
   function nextFrame(ms) {
     if (needsReload) return;
-    if (graphicsPaused) {
+    if (graphicsWatch.paused()) {
       previous = ms;
     } else {
-      try { frame(ms); }
-      catch (error) {
-        failGame(error, 'Fog City could not draw the street. Reload to try again.');
-        return;
+      try {
+        frame(ms);
+        if (!playing && mode !== 'intro' && (Math.abs(car.speed) > .1 || walking.player || race.locked())) playing = true;
+      } catch (error) {
+        if (!graphicsWatch.paused()) {
+          failGame(error, 'Fog City could not draw the street. Reload to try again.');
+          return;
+        }
       }
     }
     requestAnimationFrame(nextFrame);
@@ -2965,12 +3003,14 @@ async function start() {
     // (air-perf 4) While the game waits for the city with the view held still (the menu, a race start's dark
     // screen), the picture is drawn 4 times a second, not every frame: the frame's time goes to the build.
     const settleNow = performance.now();
-    if (!(airPhase.settling && settleDraws && introMenu.ready && !warming && settleNow - lastSettleDraw < SETTLE_DRAW_MS)) {
+    if (!(airPhase.settling && settleDraws && introMenu.ready && !startPicture.filling() && !warming && settleNow - lastSettleDraw < SETTLE_DRAW_MS)) {
       lastSettleDraw = settleNow;
       sceneLook.render(scene, camera);
+      if (graphicsWatch.paused()) return;
     }
-    if (!introMenu.ready) {
+    if (!introMenu.ready && startPicture.ready()) {
       const walkIn=atBaths && !reviewCamera && !params.has('enter');
+      startupStep('playable');
       introMenu.firstFrame(startSelectedMode);
       if (world.startArea) upgradeWorld();
       earlyGrid?.finish((tapped, held, lead) => {
@@ -2989,6 +3029,7 @@ async function start() {
     if (!world.startArea) startQueue.pump(camera.position, (mode === 'intro' || mode === 'flight' || parkedDriver) && !pageQuality.handheld);
     // (air-perf 4) Is the city round the player complete? The menu's view stands still until it is, and a kept start begins.
     cityReady = worldReady.check();
+    if (cityReady && (mode === 'intro' || parkedDriver)) lateWarm?.step();
     airPhase.settling = readyHold && !cityReady && (mode === 'intro' || race.worldHold());
     if (mode === 'intro') {
       menuPan.hold(readyHold && !cityReady);
@@ -3296,10 +3337,13 @@ async function start() {
   window.__fcStartArea = { info: () => ({ staged: stagedStart, pending: Boolean(world.startArea) || worldRefreshing, tries: upgradeTries, misses: startAreaMisses?.() ?? null }), upgrade: upgradeWorld };
   await firstPeople(promenade?.openingPeople, streetFirst ? 0 : undefined);
   markLoad('built');
-  openShaderGate(); // (the first frame draws what the GPU has linked: air-perf/shader-gate.js)
+  startupStep('built');
+  openShaderGate(startPicture); // (the first frame draws what the GPU has linked: air-perf/shader-gate.js)
   startDone = true;
   startQueue.started();
   previous = performance.now();
   requestAnimationFrame(nextFrame);
 }
-start().catch(error => failGame(error, startFailureMessage(error)));
+start().catch(error => {
+  if (!graphicsWatch?.startupFailed()) failGame(error, startFailureMessage(error));
+});

@@ -23,6 +23,7 @@ import * as THREE from 'three';
 import { buildKit } from './kit.mjs';
 import { planBuilding, planKerb, sharedRoadIndex, districtLookup, pointGrid, footprintsNear } from './plan.mjs';
 import { cleanRing } from '../city-air/roof-detail.mjs';
+import { outlineOf } from '../../src/sim/outlines.ts';
 import { EXCLUDED_IDS } from './excluded-ids.mjs';
 import { NORTH_BEACH_BOX, AIR_TREE_CLASSES } from '../city-air/trees.mjs';
 import { foliagePlacements } from '../../src/render/street-trees.ts';
@@ -249,7 +250,7 @@ export function createStreetLife(parent, options = {}) {
     for (const id of t.ids) {
       const b = t.records.get(id);
       if (!b) continue;
-      const pts = cleanRing(b.footprint);
+      const pts = cleanRing(outlineOf(b));
       if (pts) {
         let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
         for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }

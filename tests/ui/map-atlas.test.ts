@@ -1,9 +1,12 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { drawMap, mapCacheInfo, mapScale, releaseMapCache } from "../../src/ui/minimap.ts";
 import { atlasFor, MAP_COLORS, MapAtlas, routeSegments } from "../../src/ui/map-atlas.ts";
 import { mapCoordinates } from "../../src/ui/navigation.ts";
 import { uiProjection } from "../../src/ui/projection.ts";
 import { createInitialState } from "../../src/sim/step.ts";
+import { isPacked, outlineOf } from "../../src/sim/outlines.ts";
+import { decodeColliderPack } from "../../src/sim/pack.ts";
 import { buildWorld } from "../../src/sim/world.ts";
 import type { RoadGraph } from "../../src/render/types.ts";
 import type { MapGeography, UiView } from "../../src/ui/types.ts";
@@ -48,6 +51,19 @@ it("paints building footprints, parks and shoreline in the same metre frame with
   const target=canvas(),v=view();drawMap(target.value,{...v,map:{...v.map!,geography:source}},200);
   expect(target.context.moves).toContainEqual([120,120]);expect(target.context.lines).toContainEqual([140,140]);
   expect(source.tiles[0]!.buildings[0]!.footprint).toEqual([[20,20],[40,20],[40,40],[20,40]]);
+});
+it("indexes the city pack's buildings without making their point lists, and leaves out those too small to draw",()=>{
+  const pack=decodeColliderPack(new Uint8Array(readFileSync("public/tiles/sf/world.colliders.bin"))),tile=pack.tiles.find(t=>t.buildings.length>200)!,packed=tile.buildings;
+  const plain=packed.map(b=>({id:b.id,footprint:outlineOf(b).map(([x,z])=>[x,z] as [number,number]),baseY:b.baseY,topY:b.topY}));
+  const atlas=new MapAtlas({...geography(),tiles:[{...tile,ground:null}]}),same=new MapAtlas({...geography(),tiles:[{...tile,ground:null,buildings:plain}]});
+  const middle=outlineOf(packed[0]!)[0]!,box:[number,number,number,number]=[middle[0]-150,middle[1]-150,middle[0]+150,middle[1]+150];
+  const houses=(a:MapAtlas,least?:number)=>a.query(box,least).filter(f=>f.kind==="building");
+  const rows=(a:MapAtlas,least?:number)=>houses(a,least).map(f=>({bounds:f.bounds,rings:f.kind==="building"?f.rings:[],shade:f.kind==="building"?f.shade:-1}));
+  expect(rows(atlas).length).toBeGreaterThan(5);expect(rows(atlas)).toEqual(rows(same));expect(atlas.features).toBe(same.features);
+  expect(packed.every(isPacked)).toBe(true);
+  const wide=houses(atlas,12);expect(wide.length).toBeGreaterThan(0);expect(wide.length).toBeLessThan(houses(atlas).length);
+  expect(wide.every(f=>f.bounds[2]-f.bounds[0]>=12)).toBe(true);
+  expect(houses(atlas,Infinity)).toHaveLength(0);expect(atlas.query(box,Infinity).length).toBe(atlas.query(box).length-houses(atlas).length);
 });
 it("uses actual directed curved route edges for the phone and mini map",()=>{
   const state=createInitialState(buildWorld([]),1,["p"],{x:0,z:0,heading:0}),source=geography();

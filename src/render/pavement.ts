@@ -1,5 +1,6 @@
 // Shared pavement exclusion for park tint and grass. Read-only geometry, built once
 // from the road graph and building footprints; no renderer or per-frame scene work.
+import { outlineOf } from "../sim/outlines.ts";
 import type { TileCollider } from "../sim/world.ts";
 import { roadHalfWidth, sidewalkWidth } from "./roads.ts";
 import type { RoadGraph } from "./types.ts";
@@ -160,6 +161,6 @@ export function createPavementMask(roads: RoadGraph | null | undefined, collider
     const r = junction.halfWidth * 2;
     mask.addPolygon([[node.x - r, node.z - r], [node.x + r, node.z - r], [node.x + r, node.z + r], [node.x - r, node.z + r]]);
   }
-  for (const tile of colliders?.values() ?? []) for (const building of tile.buildings) mask.addPolygon(building.footprint);
+  for (const tile of colliders?.values() ?? []) for (const building of tile.buildings) mask.addPolygon(outlineOf(building));
   return mask;
 }

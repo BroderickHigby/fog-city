@@ -3,13 +3,21 @@
 #   FogCityGame  the iPhone and iPad app     FogCityMac  the Mac app
 # Both use the bundle ID fun.fogcity.player, so one App Store record sells both (Universal Purchase).
 #
-# The archive carries the built game (README.md, "Online or bundled"). When FOG_CITY_SITE_DIR is not
-# set, the script builds the game from this checkout and stamps it with the commit. Signing is
+# The archive carries the built game (README.md, "Online or bundled") in its App Store edition, which has its
+# own songs, ballpark signs, shop names and menu links (waterfront/app-store/edition.mjs). When FOG_CITY_SITE_DIR is not
+# set, the script builds that game from this checkout and stamps it with the commit. Signing is
 # automatic for the team FOG_CITY_TEAM: Xcode makes or gets the distribution certificate and the App
 # Store profile. Xcode uses the team's Apple Account (Xcode > Settings > Accounts), or an App Store
 # Connect API key when FOG_CITY_ASC_KEY_ID and FOG_CITY_ASC_ISSUER_ID are set. The key file is
 # ~/.appstoreconnect/private_keys/AuthKey_<key ID>.p8 (or FOG_CITY_ASC_KEY_PATH). The script gives
 # Xcode the path of the file and never reads the key.
+#
+# An API key without the Admin role can archive and upload, but it cannot sign with a certificate that
+# Apple keeps ("Cloud signing permission error"). Then the App Store signature needs a distribution
+# certificate and an App Store profile that are on this Mac:
+#   FOG_CITY_PROFILE      the profile's name, for fun.fogcity.player
+#   FOG_CITY_CERTIFICATE  the certificate's name or SHA-1 hash (security find-identity -v -p codesigning)
+#   FOG_CITY_INSTALLER_CERTIFICATE  the Mac app only: the certificate that signs its .pkg
 #
 #   export (default)   write the signed .ipa (iPhone and iPad) or .pkg (Mac) to OUTPUT/export
 #   upload             send it to App Store Connect. After Apple processes it (about 5 to 30 minutes)
@@ -60,6 +68,24 @@ if [[ -n "$key_id$issuer" ]]; then
   auth=(-authenticationKeyPath "$key" -authenticationKeyID "$key_id" -authenticationKeyIssuerID "$issuer")
 fi
 
+# The App Store signature: by Xcode (automatic), or with a certificate and a profile on this Mac.
+xml() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<< "$1"; }
+signing='  <key>signingStyle</key><string>automatic</string>'
+signed='signed by Xcode (automatic)'
+profile=${FOG_CITY_PROFILE:-}
+certificate=${FOG_CITY_CERTIFICATE:-}
+installer=${FOG_CITY_INSTALLER_CERTIFICATE:-}
+if [[ -n "$profile$certificate$installer" ]]; then
+  [[ -n "$profile" && -n "$certificate" ]] || fail "Set FOG_CITY_PROFILE and FOG_CITY_CERTIFICATE together, or neither (automatic signing)."
+  [[ "$scheme" != FogCityMac || -n "$installer" ]] || fail "The Mac app's .pkg needs FOG_CITY_INSTALLER_CERTIFICATE too."
+  signed="signed with the profile \"$profile\""
+  signing="  <key>signingStyle</key><string>manual</string>
+  <key>signingCertificate</key><string>$(xml "$certificate")</string>
+  <key>provisioningProfiles</key><dict><key>fun.fogcity.player</key><string>$(xml "$profile")</string></dict>"
+  [[ "$scheme" != FogCityMac ]] || signing+="
+  <key>installerSigningCertificate</key><string>$(xml "$installer")</string>"
+fi
+
 # App Review refuses an app built with a beta Xcode (TestFlight takes it). A beta's build number has
 # a 5 before its last three digits and a letter at the end (27A5209h); a release's has not (27B52).
 if command -v xcodebuild > /dev/null; then
@@ -104,12 +130,13 @@ site=${FOG_CITY_SITE_DIR:-}
 if [[ -z "$site" ]]; then
   [[ -d "$root/node_modules" || -n "$dry" ]] || fail "Run pnpm install --frozen-lockfile first, or set FOG_CITY_SITE_DIR to a built game."
   site="$out/site"
-  step site-build node "$root/waterfront/build.mjs" --public-release --check-host-limits "$site"
+  step site-build node "$root/waterfront/build.mjs" --public-release --app-store --check-host-limits "$site"
   step site-stamp node "$root/scripts/qa/waterfront/stamp-pages.mjs" "$site" "$commit"
 else
   for required in index.html release.json city-assets/tiles/sf/roads.json; do
     [[ -s "$site/$required" ]] || fail "Incomplete built game in FOG_CITY_SITE_DIR: missing $required"
   done
+  [[ -s "$site/app-store.json" ]] || fail "The game in FOG_CITY_SITE_DIR is the website's. Build it with --app-store (waterfront/app-store/edition.mjs)."
   site=$(cd "$site" && pwd)
   grep -q "\"$commit\"" "$site/release.json" || echo "Note: the game in FOG_CITY_SITE_DIR was not built from this commit ($commit)."
 fi
@@ -122,7 +149,7 @@ cat > "$out/ExportOptions.plist" <<PLIST
   <key>method</key><string>app-store-connect</string>
   <key>destination</key><string>$mode</string>
   <key>teamID</key><string>$team</string>
-  <key>signingStyle</key><string>automatic</string>
+$signing
   <key>uploadSymbols</key><true/>
   <key>manageAppVersionAndBuildNumber</key><false/>
 </dict>
@@ -130,10 +157,10 @@ cat > "$out/ExportOptions.plist" <<PLIST
 PLIST
 
 echo "Archive $scheme, build $build, team $team, commit $commit"
-echo "Export options: app-store-connect, destination $mode (ExportOptions.plist)"
+echo "Export options: app-store-connect, destination $mode, $signed (ExportOptions.plist)"
 archive="$out/$scheme.xcarchive"
 # The project signs a local build to run on this Mac only (no team in the repository). An archive
-# gets the team and automatic signing here.
+# gets the team and automatic development signing here; the export puts the App Store signature on it.
 step archive xcodebuild archive -project "$root/ios/FogCity.xcodeproj" -scheme "$scheme" \
   -configuration Release -destination "$destination" -archivePath "$archive" \
   -allowProvisioningUpdates ${auth[@]+"${auth[@]}"} \

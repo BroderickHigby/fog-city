@@ -19,6 +19,7 @@
 
 import * as THREE from "three";
 import { freezeStaticRoot } from "./static-scene.ts";
+import { dropGeometry } from "./drop-geometry.ts";
 import { disposeRenderObjects } from "./gpu-instance-ownership.ts";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { createTileLoader } from "./gltf-loader.ts";
@@ -638,7 +639,7 @@ export class TileStreamer {
     rec.group.removeFromParent();
     const release=():void=>{
       disposeRenderObjects(rec.group);
-      for (const g of rec.geometries) g.dispose();
+      for (const g of rec.geometries) dropGeometry(g);
       for (const mat of rec.ownedMaterials) mat.dispose();
       for (const t of rec.textures) t.dispose();
       rec.props?.dispose();
@@ -704,12 +705,13 @@ function disposeMaterial(m: THREE.Material): void {
   m.dispose();
 }
 
+/** Frees a model that nothing will draw again. */
 export function disposeObject(root: THREE.Object3D): void {
   disposeRenderObjects(root);
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
-    mesh.geometry.dispose();
+    dropGeometry(mesh.geometry);
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const m of mats) disposeMaterial(m);
   });

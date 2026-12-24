@@ -1,17 +1,17 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {ContactShadows} from '../../src/render/contact-shadows.ts';
-import {CROWD_FILES} from '../../src/render/crowd-humans.ts';
-import {compactCrowdAvatar} from '../../src/render/crowd-avatar-compact.ts';
-import {HAIR_ALPHA_CUT} from '../../src/render/player-body.ts';
+import {compactCrowdAvatar,crowdMemory} from '../../src/render/crowd-avatar-compact.ts';
+import {HAIR_ALPHA_CUT,disposeBodyPrototype} from '../../src/render/player-body.ts';
 import {CITY_ASSET_ROOT} from '../asset-root.mjs';
-import {RUNNERS} from '../promenade/runners/index.js';
+import {CAST} from '../occupants/roster.mjs';
+import {JOGGERS} from '../promenade/runners/index.js';
 import {greenVisit,greenMoment} from './green-social.mjs';
 import {createGreenActor} from './green-poses.js';
 
 const CENTRE=[-4230,-1197], ENTER=118, LEAVE=150;
-const social=CROWD_FILES.map(file=>({id:file.split('/').at(-1).replace('.glb',''),url:CITY_ASSET_ROOT+file}));
-const sport=RUNNERS.map(({id,url})=>({id,url}));
+const social=CAST.map(file=>({id:file.split('/').at(-1).replace('.glb',''),url:CITY_ASSET_ROOT+file}));
+const sport=JOGGERS.map(({id,url})=>({id,url}));
 const costumes=new Map([...social,...sport].map(model=>[model.id,model.url]));
 
 export function createGreenVisitors(scene,ground,seed){
@@ -72,6 +72,12 @@ export function createGreenVisitors(scene,ground,seed){
     started=false;group.visible=false;
     for(const {pair} of ready)for(const {anchor,actor} of pair){anchor.removeFromParent();actor.dispose();}
     ready=[];sites=[];
+    if(crowdMemory().keepS===Infinity)return;
+    // A phone does not keep the outfits for the next visit.
+    for(const [id,loaded] of templates){
+      templates.delete(id);
+      loaded.then(gltf=>disposeBodyPrototype(gltf.scene,{keepPrograms:true}),()=>{});
+    }
   }
 
   function update(dt,camera){

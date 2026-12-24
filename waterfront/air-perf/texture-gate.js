@@ -56,6 +56,8 @@
 //     no colour (normals, roughness) are decoded at dataPx: glTF ones are named by load-time/data-maps.mjs;
 //   - pictures from PHONE_MIN_PIXELS are closed after their upload and have a small far copy (512 x 512 elsewhere);
 //   - an object whose bounds nobody has asked for yet gets them here (elsewhere it counts as near);
+//   - a picture that only instance sets wear is far while they are empty: small at its first upload, and small again
+//     when they have been empty for PHONE_EMPTY_MS. A race across the city left 50 MB of such pictures;
 //   - a slow decode is waited for (PHONE_WAIT_MS from its start): the way out, the <img> itself, is the full-size picture;
 //   - few pictures are open at once while the city loads (the page is largest then): each is closed soon after its
 //     upload (PHONE_EVICT_AFTER_MS), and a decode waits while the open ones and those being decoded weigh over
@@ -65,6 +67,7 @@
 // Any failure (no createImageBitmap, an SVG, a fetch error) releases the texture as it was. Off with
 // ?quality=cinema, ?trailer=, ?texGate=0. window.__airPerf.info().textureGate has its counts.
 import * as T from 'three';
+import { createCanvasCopies } from './canvas-copies.js';
 import { phase } from './ready.js';
 
 /** <img> textures from this many pixels are decoded off the main thread (smaller ones decode quickly). */
@@ -128,6 +131,9 @@ export const PHONE_MIN_PIXELS = 192 * 192;
 export const PHONE_WAIT_MS = 60000;
 /** On a phone: how long after its last upload a picture is kept (a copy with other settings that comes later decodes it again). */
 export const PHONE_EVICT_AFTER_MS = 500;
+/** On a phone: how long a picture stays full when every instance set that wears it is empty (a hydrant's close model is
+ *  empty between two hydrants, and the next one is a few seconds away). */
+export const PHONE_EMPTY_MS = 20000;
 /** On a phone: what the open pictures and those being decoded may weigh together. This many decodes run whatever they
  *  weigh: a model is placed, and its pictures go to the graphics chip and close, only when all of them are decoded. */
 export const PHONE_OPEN_MB = 64;
@@ -260,7 +266,7 @@ export function waitForSurfaceMaps(maps) {
 }
 
 export function installTextureGate({ renderer = null, enabled = true, halve = false, evict = false, far = false, farM = FAR_M, capPx = 0, dataPx = capPx,
-  keepMs = capPx > 0 ? PHONE_EVICT_AFTER_MS : EVICT_AFTER_MS, openMB = capPx > 0 ? PHONE_OPEN_MB : Infinity } = {}) {
+  keepMs = capPx > 0 ? PHONE_EVICT_AFTER_MS : EVICT_AFTER_MS, openMB = capPx > 0 ? PHONE_OPEN_MB : Infinity, canvasFar = capPx > 0 } = {}) {
   const minPixels = capPx > 0 ? PHONE_MIN_PIXELS : EVICT_MIN_PIXELS;
   const stats = { on: false, halve, evict, far: Boolean(far && evict), farM, capPx, dataPx, keepMs, capped: 0, lateClosed: 0, open: 0, openMB: 0, decodingMB: 0, openPeakMB: 0, shrunk: 0, grown: 0, growing: 0, placed: 0, evicted: 0, evictedMB: 0, restored: 0, halved: 0, held: 0, decoded: 0, released: 0, failed: 0, shared: 0, waiting: 0, queued: 0, ready: 0, inflight: 0, frames: 0, uploadMs: 0, uploaded: 0, wanted: 0, decodeMs: 0, fromBlob: 0, refetched: 0, forced: 0, skippedDraws: 0, workerHalves: 0 };
   if (!enabled || typeof window === 'undefined' || typeof createImageBitmap !== 'function') return stats;
@@ -342,15 +348,26 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
 
   // --- decoded pictures are closed once the GPU has them (see the head of this file) ---
   const records = new WeakMap(); // TextureSource -> { origin, w, h, keys: uploads the GPU has, owed: Set(WeakRef(texture)) marked for an upload three has not done yet, at, gone, restoring }
+  // A restored context has no uploads. Invalidate lazily so we don't need
+  // strong references to the textures of every block ever visited.
+  let generation = 0;
+  function record(source) {
+    const rec = records.get(source);
+    if (rec && rec.generation !== generation) {
+      rec.keys.clear();
+      rec.generation = generation;
+    }
+    return rec;
+  }
   const kept = new Set(); // sources whose picture is still open, after an upload
   const hooked = new WeakSet(), refs = new WeakMap(); // (a texture that is collected before its upload does not hold its picture)
   const refOf = (texture) => { let r = refs.get(texture); if (!r) refs.set(texture, (r = new WeakRef(texture))); return r; };
   const recordFor = (source) => {
-    let rec = records.get(source);
+    let rec = record(source);
     if (!rec) {
       const o = isBitmap(source.data) ? origin.get(source.data) : null;
       if (!o || source.data.width * source.data.height < minPixels) return null;
-      records.set(source, (rec = { origin: o, base: o, small: false, w: source.data.width, h: source.data.height, keys: new Set(), owed: new Set(), at: 0, gone: false, restoring: null }));
+      records.set(source, (rec = { origin: o, base: o, small: false, w: source.data.width, h: source.data.height, generation, keys: new Set(), owed: new Set(), at: 0, gone: false, restoring: null }));
     }
     return rec;
   };
@@ -365,17 +382,17 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     const before = texture.onUpdate;
     texture.onUpdate = function (t) {
       if (typeof before === 'function') before.call(this, t);
-      const r = records.get(t.source);
+      const r = record(t.source);
       if (!r) return;
       r.keys.add(uploadKey(t)); r.owed.delete(refOf(t)); r.at = performance.now();
       if (!r.gone) kept.add(t.source);
     };
     // (three may delete the GPU copy with the texture: its settings are then no longer known to be uploaded)
-    texture.addEventListener('dispose', () => { const r = records.get(texture.source); if (r) { r.keys.delete(uploadKey(texture)); r.owed.delete(refOf(texture)); } });
+    texture.addEventListener('dispose', () => { const r = record(texture.source); if (r) { r.keys.delete(uploadKey(texture)); r.owed.delete(refOf(texture)); } });
   };
   function evictOld(now) {
     for (const source of kept) {
-      const rec = records.get(source);
+      const rec = record(source);
       if (!rec || rec.gone || !isBitmap(source.data)) { kept.delete(source); continue; }
       if (rec.restoring || now - rec.at < keepMs) continue;
       for (const ref of rec.owed) { const t = ref.deref(); if (!t || t.source !== source) rec.owed.delete(ref); }
@@ -408,8 +425,9 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
 
   // --- far pictures are small (see the head of this file) ---
   const farOn = Boolean(far && evict), nearM = farM * NEAR_M / FAR_M;
+  const canvases = canvasFar && renderer ? createCanvasCopies(renderer) : null; // (pictures without a file: canvas-copies.js)
   let placed = new Map(); // TextureSource -> { d, textures: Set } from the last full reading of the scene
-  let scanList = null, scanI = 0, scanSeen = null, scanAt = -Infinity, scans = 0, moving = 0, viewScale = 1;
+  let scanList = null, scanShown = null, scanI = 0, scanSeen = null, scanAt = -Infinity, scans = 0, moving = 0, viewScale = 1;
   const scanEye = new T.Vector3(), doneEye = new T.Vector3(NaN, NaN, NaN), here = new T.Vector3();
   const eye = new T.Vector3(), centre = new T.Vector3(), one = new T.Sphere(), all = new T.Sphere(), m4 = new T.Matrix4();
   const instanced = new WeakMap(); // InstancedMesh -> { v, n, sphere } (its instances' bounds, in its own space)
@@ -456,15 +474,15 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     const d = centre.distanceTo(eye) - sphere.radius * object.matrixWorld.getMaxScaleOnAxis();
     return d > 0 ? d * viewScale : 0;
   }
-  const again = (source) => (records.has(source) ? records.get(source) : isBitmap(source?.data) && origin.has(source.data) ? recordFor(source) : null);
+  const again = (source) => (records.has(source) ? record(source) : isBitmap(source?.data) && origin.has(source.data) ? recordFor(source) : null);
   /** A few hundred objects a frame; when the whole scene has been read, the pictures change size. */
   function scan(now) {
     const scene = phase.view?.scene;
     if (!scene) return;
     if (!scanList) {
       if (now - scanAt < (phase.settling ? 0 : SCAN_EVERY_MS) || !lookFrom()) return;
-      scanList = []; scanEye.copy(eye);
-      scene.traverse((o) => { if (o.material && o.geometry) scanList.push(o); });
+      scanList = []; scanShown = []; scanEye.copy(eye);
+      list(scene, true);
       scanI = 0; scanSeen = new Map();
     }
     const end = phase.settling ? scanList.length : Math.min(scanList.length, scanI + SCAN_PER_FRAME); // (while the game waits for the city: the whole scene at once, so no picture uploads before its distance is known)
@@ -476,8 +494,11 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
         if (!m) continue;
         for (let i = 0; i < SLOTS.length; i++) {
           const t = m[SLOTS[i]];
-          if (!t || t.isTexture !== true || !t.source || !again(t.source)) continue;
+          if (!t || t.isTexture !== true || !t.source) continue;
+          const filed = again(t.source);
+          if (!filed && !canvases) continue;
           if (d < 0) { d = distanceOf(o); if (Number.isNaN(d) && capPx > 0) d = Infinity; } // (a phone: worn, by an instance set that is empty now: far away until it holds something)
+          if (!filed) { canvases.saw(t, scanShown[scanI] ? d : Infinity); continue; }
           if (Number.isNaN(d)) break;
           const e = scanSeen.get(t.source);
           if (!e) scanSeen.set(t.source, { d, textures: new Set([t]) }); else { if (d < e.d) e.d = d; e.textures.add(t); }
@@ -485,18 +506,26 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       }
     }
     if (scanI < scanList.length) return;
-    placed = scanSeen; scanList = scanSeen = null; scanAt = now; scans++; stats.placed = placed.size; doneEye.copy(scanEye);
+    placed = scanSeen; scanList = scanShown = scanSeen = null; scanAt = now; scans++; stats.placed = placed.size; doneEye.copy(scanEye);
     resizePlaced();
+    if (canvases) { canvases.read(now); stats.canvases = canvases.info(); }
+  }
+  /** Everything that wears a material, with whether it is shown: an object in a hidden group is not. */
+  function list(object, shown) {
+    shown &&= object.visible;
+    if (object.material && object.geometry) { scanList.push(object); scanShown.push(shown); }
+    for (const child of object.children) list(child, shown);
   }
   const owes = (rec, source) => { for (const ref of rec.owed) { const t = ref.deref(); if (!t || t.source !== source) rec.owed.delete(ref); } return rec.owed.size > 0; };
   /** After a reading: near small pictures grow (nearest first), far full ones shrink. */
   function resizePlaced() {
     const grow = [], shrink = [];
     for (const [source, e] of placed) {
-      const rec = records.get(source);
+      const rec = record(source);
       if (!rec || rec.moving || rec.restoring || rec.fixed) continue;
+      if (e.d < Infinity) rec.emptyAt = null; else rec.emptyAt ??= scanAt; // (at Infinity every set that wears it is empty)
       if (rec.small) { if (e.d < nearM && rec.keys.size) grow.push([source, e, rec]); } // (a small copy still waiting for its first upload grows after it)
-      else if (e.d > farM && e.d < Infinity && rec.keys.size && farSize(rec.w, rec.h, minPixels) && !owes(rec, source)) shrink.push([source, e, rec]); // (at Infinity its set is empty for the moment: a hydrant's close model between two hydrants keeps its picture)
+      else if (e.d > farM && (e.d < Infinity || scanAt - rec.emptyAt >= PHONE_EMPTY_MS) && rec.keys.size && farSize(rec.w, rec.h, minPixels) && !owes(rec, source)) shrink.push([source, e, rec]);
     }
     stats.growing = grow.length + swaps.filter((w) => !w.small).length;
     grow.sort((a, b) => a[1].d - b[1].d);
@@ -511,7 +540,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       const o = { ...rec.base, opts };
       origin.set(bitmap, o);
       const next = new T.TextureSource(bitmap);
-      records.set(next, { origin: o, base: rec.base, small, w: bitmap.width, h: bitmap.height, keys: new Set(), owed: new Set(), at: 0, gone: false, restoring: null });
+      records.set(next, { origin: o, base: rec.base, small, w: bitmap.width, h: bitmap.height, generation, keys: new Set(), owed: new Set(), at: 0, gone: false, restoring: null });
       return next;
     });
   };
@@ -551,12 +580,12 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   }
   /** A decoded picture nothing in the scene wears yet: its model may be placed in a moment. */
   // (at least two readings of the scene since it was decoded, and PLACE_WAIT_MS: a slow machine reads the scene less often)
-  const unplaced = (r, now) => farOn && !r.sized && (now - r.at < PLACE_WAIT_MS || scans - (r.scans ??= scans) < 2) && !placed.has(r.texture.source) && Boolean(again(r.texture.source)) && !records.get(r.texture.source).small;
+  const unplaced = (r, now) => farOn && !r.sized && (now - r.at < PLACE_WAIT_MS || scans - (r.scans ??= scans) < 2) && !placed.has(r.texture.source) && Boolean(again(r.texture.source)) && !record(r.texture.source).small;
 
   const release = (texture) => { waiting.delete(texture); stats.released++; owe(texture); plainSet.call(texture, true); };
   /** A waiting texture's turn: false when it must first wait for other pixels (a small copy, or a picture closed meanwhile). */
   const turn = (r) => {
-    const texture = r.texture, rec = records.get(texture.source);
+    const texture = r.texture, rec = record(texture.source);
     if (rec?.gone && !rec.keys.has(uploadKey(texture))) { restore(texture, rec); return false; }
     if (farOn && !r.sized && playable && shrinkFirst(texture, r.at)) return false;
     return true;
@@ -669,9 +698,26 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     const direct = renderer.renderBufferDirect;
     // (air-perf 4) A material no draw has shown yet is left out while one of its maps waits: the object comes
     // in complete a few frames later, not black first. A material already on screen draws as before.
-    const firstHeld = new WeakMap();
+    let firstHeld = new WeakMap(), checked = null;
+    if (evict) renderer.domElement?.addEventListener('webglcontextrestored', () => {
+      generation++;
+      checked = new WeakSet();
+      firstHeld = new WeakMap();
+    });
     renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
       if (material) {
+        // Three re-uploads retained images itself. Re-decode only the closed
+        // bitmaps of visible materials, through the normal bounded queue.
+        if (checked && !checked.has(material)) {
+          checked.add(material);
+          material.__fcShown = false;
+          for (const slot of SLOTS) {
+            const t = material[slot];
+            if (!t?.source || waiting.has(t)) continue;
+            const rec = record(t.source);
+            if (rec?.gone && !rec.keys.has(uploadKey(t))) restore(t, rec);
+          }
+        }
         if (waiting.size) {
           let held = false;
           for (let i = 0; i < SLOTS.length; i++) {
@@ -709,6 +755,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   let playable = false, lastFrameAt = performance.now();
   function frame() {
     requestAnimationFrame(frame);
+    if (renderer?.getContext?.()?.isContextLost?.()) return;
     startDecodes();
     if (!playable) playable = document.body?.classList.contains('city-ready') ?? false;
     const t0 = performance.now();
@@ -800,7 +847,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     get: desc.get,
     set(value) {
       if (value === true && stats.on) {
-        const rec = evict && this.source ? records.get(this.source) : null;
+        const rec = evict && this.source ? record(this.source) : null;
         if (rec && (rec.gone || rec.restoring)) {
           if (waiting.has(this)) return;
           // (the GPU has this picture with these settings: nothing to upload; else the bytes are decoded again)
@@ -813,6 +860,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
           return;
         }
         if (this.image?.__fcBlob) delete this.image.__fcBlob; // (a small image: its bytes are not needed)
+        canvases?.changed(this);
         owe(this);
       }
       plainSet.call(this, value);
@@ -822,7 +870,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   // (for picture checks: every picture now worn at its small size, with the nearest wearer the gate knows of)
   globalThis.__fcTexSmall = () => {
     const out = [];
-    for (const [source, e] of placed) { const rec = records.get(source); if (rec?.small) out.push({ name: [...e.textures][0]?.name ?? '', d: Math.round(e.d), w: rec.w, h: rec.h }); }
+    for (const [source, e] of placed) { const rec = record(source); if (rec?.small) out.push({ name: [...e.textures][0]?.name ?? '', d: Math.round(e.d), w: rec.w, h: rec.h }); }
     return out.sort((a, b) => a.d - b.d);
   };
   globalThis.__fcBlobImages = true;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Builder, rgb } from '../marina-landmarks/geometry.js';
 import { masonryTextures } from '../ballpark/materials.js';
 import { AGRICULTURE } from './agriculture-site.mjs';
+import { dropGeometry } from '../../src/render/drop-geometry.ts';
 
 // Collect all surfaces of a finish into one draw, including the rooms behind the glass.
 export function agricultureKit() {
@@ -112,7 +113,7 @@ export function finishAgriculture(group,builders) {
   }
   group.userData.setNight=value=>{materials.lit.emissiveIntensity=2.65*value;};
   group.userData.dispose=()=>{
-    for (const mesh of group.children) mesh.geometry.dispose();
+    for (const mesh of group.children) dropGeometry(mesh.geometry);
     for (const mat of Object.values(materials)) mat.dispose();
     for (const tex of textures) tex.dispose();
   };

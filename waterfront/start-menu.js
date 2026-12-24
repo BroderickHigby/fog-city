@@ -39,7 +39,6 @@ export function bindStartMenu({ cityStarts, params, sights }) {
   return {
     ready: false,
     enter,
-    status(message) { status.textContent = message; },
     firstFrame(start) {
       this.ready = true;
       document.querySelector('#loading-view').hidden = true;

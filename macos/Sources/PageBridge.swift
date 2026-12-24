@@ -10,6 +10,7 @@ enum PageBridge {
     /// - Hides the link to the Mac download: the player already has the app.
     /// - Keeps WebKit's page menu (Reload, Back) off the game view. Other pages keep it for Copy.
     /// - Passes uncaught page errors to the app's launch record. Nothing leaves the device.
+    /// - Says when the page's first picture is on the screen (`painted` below).
     /// - Supplies `crypto.randomUUID` where WebKit withholds it (a page that WebKit does not count as a
     ///   secure context). The taximeter gives each booking its id with it.
     static func script(shell: String) -> String {
@@ -39,6 +40,11 @@ enum PageBridge {
             tell('error', event.message ? event.message + file : 'Could not load ' + (source || 'a file'));
           }, true);
           addEventListener('unhandledrejection', (event) => tell('rejection', event.reason?.message ?? event.reason));
+          addEventListener('DOMContentLoaded', () => {
+            const painted = () => tell('painted', 'first picture');
+            requestAnimationFrame(() => requestAnimationFrame(painted));
+            setTimeout(painted, 2000); // (a page that gets no frames)
+          });
         })()
         """
     }
@@ -65,6 +71,12 @@ enum PageBridge {
         case "rejection": return "Page promise failed: " + detail
         default: return nil
         }
+    }
+
+    /// True for the message that the page's first picture is on the screen. An app that shows a view of its own
+    /// until then takes it away now: the document can be complete some seconds before WebKit draws it.
+    static func painted(_ body: Any) -> Bool {
+        (body as? [String: Any])?["kind"] as? String == "painted"
     }
 
     /// What the player is doing now. The app asks this every few seconds. A controller press and a

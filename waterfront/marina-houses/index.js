@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { buildingRecordMap } from '../city/building-records.mjs';
+import { outlineOf } from '../../src/sim/outlines.ts';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { LOTS } from './lots.mjs';
 import { planHouse } from './plan.mjs';
@@ -66,7 +67,12 @@ export function createMarinaHouses(scene, world, {quality='high',onLot=null}={})
   addScanStucco(materials.matte);
   if(BOULEVARD.fine)for(const key of ['matte','trim'])if(materials[key])addSkyFill(materials[key]);
   const groups=new Map(),replacedIds=[],profiles={},lots=[];
-  const nearTiles=new Map(world.tiles.map(tile=>[tile.tileId,tile.buildings??[]]));
+  // Every building of the tiles round the row, by its first corner.
+  const nearTiles=new Map(world.tiles.map(tile=>[tile.tileId,tile])),starts=new Map();
+  const startsIn=id=>{
+    if(!starts.has(id))starts.set(id,(nearTiles.get(id)?.buildings??[]).map(b=>({b,at:outlineOf(b)[0]})));
+    return starts.get(id);
+  };
   for (const [id,number,angle,style] of LOTS) {
     const b=lookup.get(id);
     if (!b) continue;
@@ -86,9 +92,8 @@ export function createMarinaHouses(scene, world, {quality='high',onLot=null}={})
     const tileX=Math.floor(lot.x/500),tileZ=Math.floor(lot.z/500);
     const neighbours=[];
     for(let ix=tileX-1;ix<=tileX+1;ix++)for(let iz=tileZ-1;iz<=tileZ+1;iz++){
-      for(const n of nearTiles.get('t'+ix+'_'+iz)??[]){
-        if(Math.abs(n.footprint[0][0]-lot.x)<70 && Math.abs(n.footprint[0][1]-lot.z)<70)neighbours.push(n);
-      }
+      for(const {b:n,at} of startsIn('t'+ix+'_'+iz))
+        if(Math.abs(at[0]-lot.x)<70 && Math.abs(at[1]-lot.z)<70)neighbours.push(n);
     }
     buildHouse(g.shell,g.detail,lot,neighbours);
     lots.push(lot);onLot?.(lot);
@@ -99,6 +104,7 @@ export function createMarinaHouses(scene, world, {quality='high',onLot=null}={})
     if(lookup.has(id+'-tower'))replacedIds.push(id+'-tower');
     profiles[style]=(profiles[style]||0)+1;
   }
+  starts.clear();
   let triangles=0,draws=0,homes=0,fineTriangles=0;
   const batches=[];
   for(const [block,g] of groups) {
