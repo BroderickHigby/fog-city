@@ -24,7 +24,7 @@ export const VAN = Object.freeze({
   swing: 7.4, // the weave: s from one side to the other and back
   rate: 2.6, // it moves across the road no faster than this (m/s)
   purse: 34, every: 0.6, slowly: 1.5, // coins in it; s between two, and while the player is far
-  near: 95, // the player so near: it pours (m)
+  near: 75, starts: 95, // the player so near: it pours; and an everyday van begins its show (m)
   burst: 10, bursts: 4, rest: 1.1, // a bump: coins, how many times, s between two
   reach: 1.7, // a coin so near the player's body is theirs (m): a line to steer for, never a hard one
   most: 40, // coins on the road at once
@@ -115,14 +115,16 @@ export const van = Object.freeze({
     for (const i of [5, 6]) boxes.tint(i, '#26313a');
 
     let t = 0, phase = out ? 'side' : 'calm', out0 = 0, nearAt = null, dryAt = null, thrown = 0, bursts = 0, picked = 0;
-    let next = 0, think = 0, dist = Infinity, lead = 0, aside = 0, wish = 0, seen = pace, phi = 0, side = 1, awayS = 0, frontS = 0, offS = 0, quiet = 0, hurry = 0, hey = 0, hitWas = 0, open = 0, hold = Infinity, grown = 0, last = null, flight = null, taken = null, how = null, room = 1, bump = 0;
+    let next = 0, think = 0, dist = Infinity, lead = 0, aside = 0, wish = 0, seen = pace, phi = 0, awayS = 0, frontS = 0, offS = 0, quiet = 0, hurry = 0, hey = 0, hitWas = 0, open = 0, hold = Infinity, grown = 0, last = null, flight = null, taken = null, how = null, room = 1, bump = 0;
     const bands = [], spot = { x: 0, z: 0 };
 
+    /** Is somebody within `m` of this place? Nothing is thrown at people. */
+    const someone = (x, z, m) => { spot.x = x; spot.z = z; return env.people(spot).some((o) => Math.hypot(o.x - x, o.z - z) < o.r + m); };
     /** One coin out of the back: it lands a little behind the van, in the line the van drew. */
     function pour() {
       const c = v.state, s = Math.sin(c.heading), k = Math.cos(c.heading), ahead = lead < -3 ? 1 : -1; // (the player got in front: over the roof to them)
       const x = c.x + s * ahead * 2.6, z = c.z - k * ahead * 2.6, sp = ahead > 0 ? c.speed + 9 : c.speed * 0.5, drift = (env.rand() - 0.5) * 0.7;
-      if (env.people({ x, z }).some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 3)) return;
+      if (someone(x, z, 3)) return;
       loot.drop(x, c.y + 1.25, z, { vx: s * sp + k * drift, vz: -k * sp + s * drift, vy: ahead > 0 ? 7 : 3.2 + env.rand() });
       thrown++;
       env.sound.play(PLINK, c);
@@ -135,7 +137,9 @@ export const van = Object.freeze({
       c.speed = Math.min(VAN.fast + 4, Math.max(c.speed, seen + 4));
       thrown = Math.min(VAN.purse, thrown + 3);
       for (let i = 0; i < VAN.burst; i++) {
-        const a = (i + 0.5) / VAN.burst * 2 - 1, sp = Math.max(6, c.speed) + 1 + 6 * env.rand(), w = a * 2.6;
+        const a = (i + 0.5) / VAN.burst * 2 - 1, w = a * 2.6;
+        let sp = Math.max(6, c.speed) + 1 + 6 * env.rand();
+        if (someone(c.x + s * sp * 1.4 + k * w, c.z - k * sp * 1.4 + s * w, 3)) sp *= 0.3;
         loot.drop(c.x + s * 0.6 + k * a * 0.7, c.y + 2.5, c.z - k * 0.6 + s * a * 0.7, { vx: s * sp + k * w, vz: -k * sp + s * w, vy: 6 + 2.5 * env.rand() });
       }
       env.sound.play(JACKPOT, c);
@@ -162,7 +166,7 @@ export const van = Object.freeze({
       };
       for (const o of traffic.vehicles) if (o !== v && o.active && !o.taken && !o.gone) look(o.state, 2.5);
       if (lead < 0) look(car, 2.7);
-      const mid = street.oneway ? 0 : 0.35, weave = clamp(mid + side * Math.sin(phi) * Math.min(room, 2.3), -room, room);
+      const mid = street.oneway ? 0 : 0.35, weave = clamp(mid + Math.sin(phi) * Math.min(room, 2.3), -room, room);
       const to = phase === 'side' || phase === 'calm' || (out && t - out0 < 0.7) ? own : free(coming ? Math.max(own * 0.7, weave) : weave, bands, room);
       if (to !== null) {
         hold = Infinity;
@@ -186,7 +190,7 @@ export const van = Object.freeze({
       chute = env.actors.chute.take(1);
       // (the big one: thrown up and out over the road ahead, where the player sees all of it, and down where they will be)
       const pos = v.path.nearest(c.x, c.z), me = v.path.nearest(car.x, car.z), first = Math.max(pos.s + 4, me.s + seen * VAN.outS + VAN.showM);
-      flight = { path: v.path, s: pos.s, d: pos.d, to: clamp(me.d, -room, room), v1: (first - pos.s) / VAN.outS, v2: Math.max(0, seen - VAN.showM / VAN.meetS), vs: 0, x: c.x, y: c.y + VAN.roofM + 0.55 * VAN.lastSize, z: c.z, vy: VAN.up, t: 0, open: 0 };
+      flight = { path: v.path, s: pos.s, d: pos.d, to: clamp(me.d, -room, room), v1: (first - pos.s) / VAN.outS, v2: Math.max(0, seen - VAN.showM / VAN.meetS), vs: 0, x: c.x, y: 0, z: c.z, high: VAN.roofM + 0.55 * VAN.lastSize, vy: VAN.up, t: 0, open: 0 };
       env.sound.play(FLOAT, c);
     }
     /** The big coin in the air: up, the parachute opens, and down; near the car or on the road it is a coin like the others. */
@@ -198,11 +202,13 @@ export const van = Object.freeze({
       f.vs = f.t < VAN.outS ? f.v1 : f.vs + (f.v2 - f.vs) * Math.min(1, dt * 6);
       f.s = Math.min(f.s + f.vs * dt, f.path.length - 1); f.d += (f.to - f.d) * Math.min(1, dt * 2.5);
       const p = f.path.at(f.s, f.d); // (over the road, round its bends too)
-      f.x = p.x; f.z = p.z; f.y += f.vy * dt;
-      if (f.vy < 0 && f.y - env.ground(f.x, f.z) < 5 && env.people(f).some((o) => Math.hypot(o.x - f.x, o.z - f.z) < o.r + 2.4)) f.y -= f.vy * dt; // (it hangs in the air while somebody is under it)
-      const floor = env.ground(f.x, f.z) + 0.95 * VAN.lastSize, caught = f.open === 1 && f.y - car.y < 5 && gapTo(car, f.x, f.z) < VAN.reach + 1;
-      if (!caught && f.y > floor) return;
-      loot.drop(f.x, caught ? car.y + 2 : floor, f.z, { cents: VAN.last, size: VAN.lastSize });
+      f.x = p.x; f.z = p.z;
+      const under = f.vy < 0 && f.high < 5 && someone(f.x, f.z, 2.4); // (it hangs in the air while somebody is under it)
+      if (!under) f.high += f.vy * dt;
+      f.y = env.ground(f.x, f.z) + f.high;
+      const caught = f.open === 1 && f.y - car.y < 5 && gapTo(car, f.x, f.z) < VAN.reach + 1;
+      if (!caught && f.high > 0.95 * VAN.lastSize) return;
+      loot.drop(f.x, caught ? car.y + 2 : f.y, f.z, { cents: VAN.last, size: VAN.lastSize });
       env.actors.confetti.burst(f.x, f.y + 1.5, f.z, { n: 26, up: 4, out: 3, along: [car.speed * Math.sin(car.heading) * 0.7, -car.speed * Math.cos(car.heading) * 0.7], colors: NOTES, size: 0.32 });
       if (caught) env.sound.play(JACKPOT);
       last = t; taken = caught ? t : null; spot.x = f.x; spot.z = f.z; flight = null; chute?.free();
@@ -240,7 +246,7 @@ export const van = Object.freeze({
           if (left < 3) begin(c);
         } else if (phase === 'calm') { // (an everyday van, until the player is near)
           v.cruise = 6;
-          if (dist < Math.max(VAN.near, seen * 4.5)) begin(c);
+          if (dist < Math.max(VAN.starts, seen * 4.5)) begin(c);
         } else if (phase === 'flee') {
           const flee = lead > 0 ? fleeSpeed(dist, seen) : clamp(seen + 4, 8, VAN.fast);
           v.cruise = hurry > 0 ? Math.min(VAN.fast + 3, Math.max(flee, seen * 1.25 + 2)) : t - out0 < 2.5 && out ? Math.max(12, flee) : flee;
