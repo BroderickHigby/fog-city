@@ -44,8 +44,8 @@ const CSS = `
   #cold-card .cc-big{font-size:19px}
   #cold-card.run .cc-big{display:none}
 }
-/* (a strip with no room for the pay beside the line and the button: the line stays) */
-@container cold (max-width:235px){#cold-card .cc-meta{display:none}}
+/* (a strip with no room for the pay beside the line and the button: the line stays; one too long for it goes on below) */
+@container cold (max-width:235px){#cold-card .cc-meta{display:none}#cold-card.run .cc-line{white-space:normal;overflow:visible;font-size:12.5px}}
 `;
 
 /**
