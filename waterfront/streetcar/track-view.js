@@ -10,7 +10,7 @@ import {LAYOUT,SPEC} from './layout.mjs';
 import {pathAt} from './alignment.mjs';
 import {spendLists} from '../spent-lists.mjs';
 
-const COLORS={slab:'#7c7a73',slabSide:'#67655f',groove:'#252422',rail:'#c4c2bb',bumper:'#4a4c4b',stripe:'#d8b23a',island:'#aaa69b',edge:'#e0c25a',pole:'#3d4a45',wire:'#222423'};
+const COLORS={slab:'#7c7a73',slabSide:'#67655f',groove:'#252422',rail:'#c4c2bb',bumper:'#4a4c4b',stripe:'#d8b23a',island:'#aaa69b',edge:'#e0c25a',pole:'#356787',wire:'#222423'};
 const lin=hex=>{const c=new T.Color(hex);return [c.r,c.g,c.b];};
 const RGB=Object.fromEntries(Object.entries(COLORS).map(([k,v])=>[k,lin(v)]));
 /** Linear vertex colours, exported so tests can find the drawn rail heads. */
