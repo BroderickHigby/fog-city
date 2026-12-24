@@ -9,11 +9,13 @@
 //   boundary.json        the finished shore and world edge, for buildWalls
 //   street.json          props to hit, undersides of decks, the race street's curbs
 //   route.json           the race: line, itinerary, start grid, finish
+// Bay Street is 14.5 m wide here, not 18 m as in the full game (phone-bay-street.mjs).
 // --check writes nothing and fails when a committed file is not what the city gives now.
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadWorld, waterfrontCurbs } from '../../waterfront/world.mjs';
 import { buildItinerary } from '../../waterfront/route.mjs';
+import { bayStreet } from './phone-bay-street.mjs';
 import { COURSE_RULES, buildCourse } from '../../waterfront/race/courses.mjs';
 import { OPENING_COURSE, OPENING_SIGHTS } from '../../waterfront/sticky/opening-course.mjs';
 import { gridSlots } from '../../waterfront/race/field.mjs';
@@ -184,17 +186,18 @@ export async function bake(city) {
   // The heights of route.json are those of the page's own (rounded) ground.
   const small = buildWorld(decodeColliderPack(pack).tiles);
   const { northSegments } = waterfrontCurbs(route, roads, world);
+  const ground = (x, z) => roadGround(small, x, z), bay = bayStreet({ ground, race: raceRoute(roads, ground), street: {
+    version: 1,
+    attribution: 'Trees, signals, stop signs, street signs and street centerlines: City and County of San Francisco, DataSF (see waterfront/CREDITS.md)',
+    undersides: undersides(tiles),
+    curbs: curbLines(northSegments.filter(({ a }) => inside(a.x, a.z))),
+    props: world.props.filter(p => inside(p.x, p.z)),
+  } });
   return new Map([
     ['world.colliders.bin', pack],
     ['boundary.json', lines(boundary)],
-    ['street.json', lines({
-      version: 1,
-      attribution: 'Trees, signals, stop signs, street signs and street centerlines: City and County of San Francisco, DataSF (see waterfront/CREDITS.md)',
-      undersides: undersides(tiles),
-      curbs: curbLines(northSegments.filter(({ a }) => inside(a.x, a.z))),
-      props: world.props.filter(p => inside(p.x, p.z)),
-    })],
-    ['route.json', lines(raceRoute(roads, (x, z) => roadGround(small, x, z)))],
+    ['street.json', lines(bay.street)],
+    ['route.json', lines(bay.race)],
   ]);
 }
 

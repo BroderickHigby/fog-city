@@ -6,7 +6,7 @@ import { crossings, finder } from './road-shape.mjs';
 
 const read = (name) => fs.readFileSync(new URL('../data/' + name, import.meta.url)), json = (name) => JSON.parse(read(name));
 const data = readPhoneRace({ pack: new Uint8Array(read(FILES[0])), boundary: json(FILES[1]), street: json(FILES[2]), race: json(FILES[3]) });
-const { rows } = json('../looks/parked.json'), near = finder(data.race), cross = crossings(data.race, data.curbs.segments, data.world.props), HALF = 9;
+const { rows } = json('../looks/parked.json'), near = finder(data.race), cross = crossings(data.race, data.curbs.segments, data.world.props), HALF = 7.25;
 
 test('parked cars stand in the parking lanes of Bay Street and leave the race its lanes', () => {
   assert.ok(rows.flatMap((row) => row.cars).length > 60);

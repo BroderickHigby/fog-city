@@ -1,5 +1,7 @@
 // The race street as plain numbers: the carriageway in stations along the race line, and the curbs beside it.
 // No three.js here, so it is tested in node. route: route.json; ground(x, z): height; curbs: readPhoneRace().curbs.
+import { CURB_HEIGHT } from '../../curbs.mjs';
+
 export const STATION_M = 2.5, ACROSS = 8, LINE_PAST = 40;
 
 /** Where cross streets meet the race street: [{ from, to, signal }] in metres of the race. */
@@ -65,7 +67,10 @@ export function roadShape(route, ground, cross, { lift = .2 } = {}) {
   return { position, road, index, chunks };
 }
 
-/** The curb stones: face, rounded edge and top strip, from the same segments the wheels feel. tone: 0 face, 1 edge, 2 walk. */
+/**
+ * The curb stones: face, rounded edge and top strip, from the same segments the wheels feel (their y is the foot of the stone,
+ * CURB_HEIGHT under its top). They lie 1 cm over the packed street's own. tone: 0 face, 1 edge, 2 walk.
+ */
 export function curbShape(segments, reach) {
   const position = [], normal = [], data = [];
   let along = 0, before = null;
@@ -74,7 +79,7 @@ export function curbShape(segments, reach) {
     before = to;
     const start = along; along += len;
     if (reach && !reach(from, to)) continue;
-    const { x: ax, z: az, y: ay, nx: anx, nz: anz, outerY: aOuter } = from, { x: bx, z: bz, y: by, nx: bnx, nz: bnz, outerY: bOuter } = to;
+    const { x: ax, z: az, nx: anx, nz: anz } = from, { x: bx, z: bz, nx: bnx, nz: bnz } = to, up = CURB_HEIGHT + .01, ay = from.y + up, by = to.y + up, aOuter = from.outerY + up, bOuter = to.outerY + up;
     const strip = (o0, y0a, y0b, o1, y1a, y1b, n, tone) => {
       const a = [ax + anx * o0, y0a, az + anz * o0], b = [bx + bnx * o0, y0b, bz + bnz * o0], c = [bx + bnx * o1, y1b, bz + bnz * o1], d = [ax + anx * o1, y1a, az + anz * o1];
       const u = start, v = start + len;
@@ -83,9 +88,9 @@ export function curbShape(segments, reach) {
       const corners = [[a, u, o0, anx, anz], [b, v, o0, bnx, bnz], [c, v, o1, bnx, bnz], [d, u, o1, anx, anz]];
       for (const i of facing > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) { const [p, m, o, nx, nz] = corners[i]; position.push(...p); normal.push(...n(nx, nz)); data.push(o, m, tone, 0); }
     };
-    strip(0, ay - .3, by - .3, .02, ay - .025, by - .025, (x, z) => [-x, 0, -z], 0);
-    strip(.02, ay - .025, by - .025, .05, ay, by, (x, z) => [-x * .6, .8, -z * .6], 1);
-    strip(.05, ay, by, width, aOuter, bOuter, () => [0, 1, 0], 2);
+    strip(-.01, ay - .3, by - .3, .01, ay - .025, by - .025, (x, z) => [-x, 0, -z], 0);
+    strip(.01, ay - .025, by - .025, .04, ay, by, (x, z) => [-x * .6, .8, -z * .6], 1);
+    strip(.04, ay, by, width, aOuter, bOuter, () => [0, 1, 0], 2);
   }
   return { position, normal, data };
 }

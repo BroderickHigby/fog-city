@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { bake, loadCity, CARS, PLAYER_SLOT } from '../../../scripts/assets/phone-route.mjs';
+import { bake, loadCity, raceRoute, CARS, PLAYER_SLOT } from '../../../scripts/assets/phone-route.mjs';
+import { middleLine } from '../../../scripts/assets/phone-bay-street.mjs';
+import { makeRoute } from '../../route.mjs';
+import { finder } from '../looks/road-shape.mjs';
 import { readPhoneRace, FILES } from './read.mjs';
 import { groundWater, circleBlocked, circleBlockedBand } from '../../../src/sim/world.ts';
 import { wallsNear } from '../../../src/sim/boundary.ts';
@@ -18,6 +21,8 @@ const [pack, boundary, street, race] = FILES.map((name, i) => i ? JSON.parse(fil
 const small = readPhoneRace({ pack, boundary, street, race });
 const city = await loadCity();
 const course = buildCourse(city.roads, OPENING_COURSE);
+// Bay Street has its real width here: its line, its left curb and what stands there differ from the full game (phone-bay-street.mjs).
+const near = finder(race), onBay = (x, z, reach = 0) => { for (const a of [-reach, 0, reach]) for (const b of [-reach, 0, reach]) if (near(x + a, z + b)?.s > 2835 && near(x + a, z + b).s < 3910) return true; return false; };
 
 /** Points beside the race's street, `step` m along it and from -reach to +reach m across. */
 function* beside(step, reach, across) {
@@ -52,22 +57,22 @@ test('the same water, buildings and shore beside the street', () => {
 });
 
 test('the same props and curbs beside the street', () => {
-  for (const [x, z] of beside(40, 100, 50)) assert.deepEqual(propsNear(small.world, x, z, 30), propsNear(city.world, x, z, 30));
+  for (const [x, z] of beside(40, 100, 50)) if (!onBay(x, z, 30)) assert.deepEqual(propsNear(small.world, x, z, 30), propsNear(city.world, x, z, 30));
   const full = waterfrontCurbs(city.route, city.roads, city.world).routeCurbs;
   let most = 0;
-  for (const [x, z] of beside(1.7, 14, .7)) most = Math.max(most, Math.abs(small.curbs.contact(x, z) - full.contact(x, z)));
+  for (const [x, z] of beside(1.7, 14, .7)) if (!onBay(x, z)) most = Math.max(most, Math.abs(small.curbs.contact(x, z) - full.contact(x, z)));
   assert.ok(most < .005, 'curb contact off by ' + most);
 });
 
 test('the race is the opening race', () => {
-  const { route } = course;
+  const route = makeRoute({ ...race.itinerary, edges: middleLine(raceRoute(city.roads, () => 0).itinerary.edges) }), later = route.length - course.route.length;
   assert.equal(small.route.length, route.length);
   for (let s = 0; s <= route.length; s += 7) {
     assert.deepEqual(small.route.at(s, 2), route.at(s, 2));
     assert.equal(small.route.lane(s), route.lane(s));
     assert.equal(small.route.street(s).width, route.street(s).width);
   }
-  assert.deepEqual([race.start.s, race.finish.s, race.raceMetres, race.gates], [course.start, course.finish, course.length, [...course.gates]]);
+  assert.deepEqual([race.start.s, race.finish.s, race.raceMetres, race.gates], [course.start, course.finish + later, course.finish + later - course.start, [...course.gates]]);
   assert.equal(race.grid.length, CARS);
   gridSlots(course, CARS).forEach((slot, i) => {
     assert.ok(Math.hypot(slot.x - race.grid[i].x, slot.z - race.grid[i].z) < .001);

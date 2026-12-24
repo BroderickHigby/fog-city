@@ -2,7 +2,10 @@
 // and writes where each one stands, so that looks/things.js can draw light ones in their place.
 // node scripts/assets/phone-street-things.mjs STREET_DIR waterfront/phone-race/looks/things.json   (the street as baked, not the stripped one)
 import fs from 'node:fs';
+import { bayThings } from './phone-bay-street.mjs';
 import { looseParts, openStreet } from './phone-street-file.mjs';
+import { FILES, readPhoneRace } from '../../waterfront/phone-race/data/read.mjs';
+import { roadGround } from '../../waterfront/crossings/streets.mjs';
 
 const [dir, out] = process.argv.slice(2);
 if (!dir || !out) throw new Error('usage: phone-street-things.mjs STREET_DIR OUT.json');
@@ -70,5 +73,6 @@ for (const p of small) {
   put('bench', mid(low, 'x'), Math.min(...low.map((q) => q.lo[1])) - .41, mid(low, 'z'), turn(mid(low, 'x') - mid(high, 'x'), mid(low, 'z') - mid(high, 'z')));
 }
 rows.sort((a, b) => a[6] - b[6]);
-fs.writeFileSync(out, '[\n' + rows.map((r) => JSON.stringify(r)).join(',\n') + '\n]\n');
+const [pack, boundary, street, race] = FILES.map((name, i) => { const b = fs.readFileSync(new URL('../../waterfront/phone-race/data/' + name, import.meta.url)); return i ? JSON.parse(b) : new Uint8Array(b); }), { world } = readPhoneRace({ pack, boundary, street, race });
+fs.writeFileSync(out, '[\n' + bayThings(rows, race, (x, z) => roadGround(world, x, z)).map((r) => JSON.stringify(r)).join(',\n') + '\n]\n');
 console.log(Object.entries(Object.groupBy(rows, (r) => r[0])).map(([k, v]) => `${v.length} ${k}`).join(', '), '| heads found', heads.length);

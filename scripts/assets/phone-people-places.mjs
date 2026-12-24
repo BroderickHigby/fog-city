@@ -115,17 +115,19 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   // --- the people ---
   const random = dice(20261224), rows = [], taken = [], pick = (all) => all[Math.floor(random() * all.length)], round = (v) => +v.toFixed(2);
   const clear = (x, z, r) => taken.every((t) => Math.hypot(t.x - x, t.z - z) > r);
+  // (at a corner the next street's own width counts: a place beside one street can lie on the other)
+  const offRoad = (q) => { let best = Infinity, p = points[0]; for (const it of points) { const d = Math.hypot(it[0] - q.x, it[1] - q.z); if (d < best) { best = d; p = it; } } const lat = (q.x - p[0]) * Math.cos(p[3]) + (q.z - p[1]) * Math.sin(p[3]); return Math.abs(lat) - (lat < 0 ? p[4] : p[5]) > .6; };
   let next = 0; const body = () => (next = (next + 1 + Math.floor(random() * 2)) % 8); // (never the same two side by side)
   /** Somebody who stands and looks at the road (or, away: at a friend). */
   function stand(s, side, clip, off = null, turn = 0) {
     const fit = lanes.filter((l) => l.side === side && (off === null ? l.off > 1.2 && l.off < 5 : Math.abs(l.off - off) < .3) && l.floor[s] != null); if (!fit.length) return false;
-    const lane = pick(fit), p = at(s, 0), lat = side * ((side < 0 ? p.left : p.right) + lane.off + (random() - .5) * .3), q = at(s + (random() - .5) * .6, lat); if (!clear(q.x, q.z, .75)) return false;
+    const lane = pick(fit), p = at(s, 0), lat = side * ((side < 0 ? p.left : p.right) + lane.off + (random() - .5) * .3), q = at(s + (random() - .5) * .6, lat); if (!clear(q.x, q.z, .75) || !offRoad(q)) return false;
     taken.push(q); rows.push(['stand', body(), clip, round(q.x), round(q.z), round(lane.floor[s]), round(Math.atan2(Math.sin(q.h - side * Math.PI / 2 + turn + (random() - .5) * .5), Math.cos(q.h - side * Math.PI / 2 + turn + (random() - .5) * .5))), round(random())]); return true;
   }
   /** Somebody who walks (or runs) `long` metres on the same line, one way or the other. */
   function walk(s, side, clip, long) {
     const fit = lanes.filter((l) => l.side === side && l.off > 1.3 && free(l, s, s + long)); if (!fit.length) return false;
-    const lane = pick(fit), p = at(s, 0), lat = side * ((side < 0 ? p.left : p.right) + lane.off), back = random() < .5, a = at(back ? s + long : s, lat), b = at(back ? s : s + long, lat), rise = lane.floor.slice(s, s + long + 1); if (!clear(a.x, a.z, 1.6)) return false; if (back) rise.reverse();
+    const lane = pick(fit), p = at(s, 0), lat = side * ((side < 0 ? p.left : p.right) + lane.off), back = random() < .5, a = at(back ? s + long : s, lat), b = at(back ? s : s + long, lat), rise = lane.floor.slice(s, s + long + 1); if (!clear(a.x, a.z, 1.6) || [0, 1, 2, 3, 4, 5, 6].some((i) => !offRoad({ x: a.x + (b.x - a.x) * i / 6, z: a.z + (b.z - a.z) * i / 6 }))) return false; if (back) rise.reverse();
     taken.push(a); rows.push([clip, body(), 0, round(a.x), round(a.z), round(rise[0]), round(b.x), round(b.z), round(random()), rise.map((y) => Math.round((y - rise[0]) * 100))]); return true;
   }
   // `n` of them, spread evenly from metre a to metre b, each tried at a few places near its own

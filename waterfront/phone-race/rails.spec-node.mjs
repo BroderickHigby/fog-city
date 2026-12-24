@@ -41,7 +41,7 @@ test('every parked car stands behind the rail, close to it', () => {
     assert.ok(out > rail && out < rail + .3, `${car.x}, ${car.z}: ${out} beside ${rail}`);
     assert.ok(circleBlocked(world, car.x, car.z, .3));
   }
-  assert.equal(besideRows(route, rows).street(rows[0].from + 5).width, 18 - 2 * RAIL.row);
+  assert.equal(besideRows(route, rows).street(rows[0].from + 5).width, 14.5 - 2 * RAIL.row);
   assert.equal(besideRows(route, rows).street(500).width, route.street(500).width);
 });
 
