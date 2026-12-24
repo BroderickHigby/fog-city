@@ -29,8 +29,7 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
   private var lightPicture = false
   private var canOpenGame = false
   private var recovery: UIView?
-  private let opening = UIStackView()
-  private let preparing = UIActivityIndicatorView(style: .medium)
+  private var opening: UIView?
   private var check: GameCheck?
   private var shots: StoreShotRunner?
   private var events: [String] = []
@@ -74,44 +73,32 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
       + (info["CFBundleVersion"] as? String ?? "?") + ")"
   }
 
-  // WebKit can take several seconds to produce its very first frame. Keep
-  // this underneath the transparent web view so the page's own progress
-  // bar replaces it as soon as the page paints (PageBridge.painted): that
-  // can be some seconds before or after didFinish.
-  private func prepareOpeningView() {
-    let title = UILabel()
-    title.font = UIFont(name: "Georgia", size: 36) ?? .preferredFont(forTextStyle: .largeTitle)
-    title.text = "FogCity"
-    title.textColor = .white
-    preparing.color = UIColor(red: 1, green: 0.78, blue: 0.42, alpha: 1)
-    opening.axis = .vertical
-    opening.spacing = 14
-    opening.alignment = .center
-    opening.isUserInteractionEnabled = false
-    opening.addArrangedSubview(title)
-    opening.addArrangedSubview(preparing)
-    opening.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(opening)
-    let safe = view.safeAreaLayoutGuide
-    NSLayoutConstraint.activate([
-      opening.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
-      opening.centerYAnchor.constraint(equalTo: safe.centerYAnchor),
-      opening.widthAnchor.constraint(lessThanOrEqualTo: safe.widthAnchor, constant: -32),
-    ])
-    preparing.startAnimating()
+  // The loading picture: the game, full screen, with no words. It is the launch screen's own view
+  // (LaunchScreen.storyboard), under the clear web view, because WebKit can take several seconds to
+  // produce its very first frame. It goes when the page has drawn its copy of the picture
+  // (PageBridge.painted): some seconds before or after didFinish.
+  private func showOpening() {
+    guard opening == nil,
+      let picture = UIStoryboard(name: "LaunchScreen", bundle: nil).instantiateInitialViewController()?.view
+    else { return }
+    picture.frame = view.bounds
+    picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    picture.isUserInteractionEnabled = false
+    view.insertSubview(picture, at: 0)
+    opening = picture
   }
 
   private func finishOpening() {
-    preparing.stopAnimating()
-    opening.isHidden = true
+    opening?.removeFromSuperview()
+    opening = nil
   }
 
   override func viewDidLoad() {
     super.viewDidLoad()
-    // The color of the launch screen and of the page's own theme (#172326): no flash between them.
+    // The color behind the launch screen's picture (LaunchScreen.storyboard has the same).
     let backdrop = UIColor(named: "LaunchBackground") ?? .black
     view.backgroundColor = backdrop
-    prepareOpeningView()
+    showOpening()
     if !qa, let last = UserDefaults.standard.string(forKey: Self.eventsKey) {
       UserDefaults.standard.set(last, forKey: Self.previousKey)
     }
@@ -250,8 +237,7 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     guard canOpenGame else { return }
     recovery?.removeFromSuperview()
     recovery = nil
-    opening.isHidden = false
-    preparing.startAnimating()
+    showOpening()
     if storeShots {
       // The screenshot run opens each scene itself, then ends the app as the check does.
       guard shots == nil,

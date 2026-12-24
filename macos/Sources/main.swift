@@ -69,6 +69,8 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     private var entryURL = gameSite
     private var canOpenGame = false
     private var errorPane: NSView?
+    /// The loading photo, over the web view until the page has drawn its own copy (PageBridge.painted).
+    private var openingCover: NSView?
     private var smokeRunner: GameSmoke?
     private var shotRunner: StoreShotRunner?
     private var launchEvents: [String] = []
@@ -157,6 +159,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         window.title = smoke ? "Fog City — Automated QA" : storeShots ? "Fog City — App Store screenshots" : "Fog City"
         if !qa { window.setFrameAutosaveName("Fog City Game") }
         makeMenus()
+        showOpeningCover()
         if storeShots {
             // In front, so that WebKit draws every frame, but the keyboard stays with the user's app.
             window.orderFrontRegardless()
@@ -304,10 +307,38 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         if !qa { UserDefaults.standard.set(launchEvents.joined(separator: "\n"), forKey: "fogCityLaunchEvents") }
     }
 
-    /// Uncaught errors of the game page (PageBridge). The first few go into the launch record, once each.
+    /// The picture of the game that the page shows while it loads: the same file, in the same place, from the window's first
+    /// moment. The build of the game names it (waterfront/build.mjs, opening-picture.json). The online game has no files in the
+    /// app, so there the window is dark until the page draws.
+    private func showOpeningCover() {
+        guard !qa, openingCover == nil, let game = Bundle.main.url(forResource: "Game", withExtension: nil),
+              let list = try? Data(contentsOf: game.appendingPathComponent("opening-picture.json")),
+              let name = (try? JSONDecoder().decode([String: String].self, from: list))?["wide"],
+              let picture = NSImage(contentsOf: game.appendingPathComponent(name)) else { return }
+        let cover = NSView(frame: web.bounds)
+        cover.autoresizingMask = [.width, .height]
+        cover.wantsLayer = true
+        cover.layer?.contents = picture
+        cover.layer?.contentsGravity = .resizeAspectFill
+        cover.layer?.masksToBounds = true
+        web.addSubview(cover)
+        openingCover = cover
+    }
+
+    private func hideOpeningCover() {
+        openingCover?.removeFromSuperview()
+        openingCover = nil
+    }
+
+    /// Messages of the game page (PageBridge): its first picture is on the screen, or an uncaught error.
+    /// The first few errors go into the launch record, once each.
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.webView === web, message.frameInfo.isMainFrame, let line = PageBridge.line(from: message.body),
-              pageErrors.count < 8, !pageErrors.contains(line) else { return }
+        guard message.webView === web, message.frameInfo.isMainFrame else { return }
+        if PageBridge.painted(message.body) {
+            hideOpeningCover()
+            return
+        }
+        guard let line = PageBridge.line(from: message.body), pageErrors.count < 8, !pageErrors.contains(line) else { return }
         pageErrors.append(line)
         record(line)
         smokeRunner?.note(line)
@@ -364,6 +395,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             return
         }
         record("Opening " + (bundled ? "bundled game" : "online game"))
+        showOpeningCover()
         web.load(URLRequest(url: gameAddress(bundled: bundled, qa: smoke)))
     }
 
@@ -540,6 +572,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     private func showError(_ reason: String, retryable: Bool = true) {
         guard errorPane == nil else { return }
         record("Could not load: " + reason)
+        hideOpeningCover()
         let pane = NSVisualEffectView(frame: web.bounds)
         pane.autoresizingMask = [.width, .height]
         pane.material = .windowBackground

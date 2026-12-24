@@ -42,7 +42,10 @@ enum PageBridge {
           addEventListener('unhandledrejection', (event) => tell('rejection', event.reason?.message ?? event.reason));
           addEventListener('DOMContentLoaded', () => {
             const painted = () => tell('painted', 'first picture');
-            requestAnimationFrame(() => requestAnimationFrame(painted));
+            // (the page's own loading picture, of the full game or of the small phone game: until it is decoded, the app's copy shows)
+            const picture = document.querySelector('#loading-view[src], #cover[src]');
+            const decoded = picture ? picture.decode().catch(() => {}) : Promise.resolve();
+            decoded.then(() => requestAnimationFrame(() => requestAnimationFrame(painted)));
             setTimeout(painted, 2000); // (a page that gets no frames)
           });
         })()
