@@ -14,7 +14,7 @@
 import { buildItinerary, makeRoute } from '../../route.mjs';
 import { COURSE_RULES, windowedRoute } from '../../race/courses.mjs';
 import { advanceProgress, createProgress, crossed, wrongWay } from '../../race/course.mjs';
-import { clock, makeRun, medalFor } from './shared.mjs';
+import { clock, makeRun, medalFor, parClock } from './shared.mjs';
 import { countdownText, miles } from '../../units.mjs';
 
 /**
@@ -126,7 +126,7 @@ export function cargoScore(seconds, par, peak) {
   const score = Math.round(1000 * par / Math.max(1, seconds)) + (calm ? RULES.bonus : 0);
   let medal = medalFor(seconds, RULES.medals.map((k) => k * par), true);
   if (medal === 'gold' && !calm) medal = 'silver';
-  const detail = `${clock(seconds)} · par ${clock(par)} · slosh peak ${Math.round(Math.min(1, peak) * 100)}%` + (calm ? ` · calm +${RULES.bonus}` : '');
+  const detail = `${clock(seconds)} · par ${parClock(par)} · slosh peak ${Math.round(Math.min(1, peak) * 100)}%` + (calm ? ` · calm +${RULES.bonus}` : '');
   return { score, medal, detail };
 }
 
@@ -205,7 +205,7 @@ export const cargo = Object.freeze({
     const p = course.startPose;
     return { ...c, course, start: { x: p.x, z: p.z, heading: p.heading } };
   },
-  goal: (c, where) => `Par ${clock(c.par)} · ` + (where === 'card' ? 'gold: slosh under half' : `${miles(c.course.length)} mi`),
+  goal: (c, where) => `Par ${parClock(c.par)} · ` + (where === 'card' ? 'gold: slosh under half' : `${miles(c.course.length)} mi`),
   /** `extra.course`: the course to run (the challenge's own when left out); `extra.slosh`: the jar (SLOSH). */
   createRun(ch, extra = {}) {
     const c = extra.course ?? ch.course, par = ch.par, P = extra.slosh ?? SLOSH;
@@ -224,8 +224,8 @@ export const cargo = Object.freeze({
       const ahead = c.route.at(Math.min(c.finish, st.progress.best + 45));
       const left = Math.max(0, c.finish - st.progress.best), toGo = countdownText(left) + ' to go', off = st.progress.dist > 25;
       // (one line, so the run box stays clear of the steering pad on a phone held sideways)
-      hud({ clock: s.t, progress: 1 - left / c.length, target: { x: ahead.x, z: ahead.z, label: toGo },
-        lines: [wrongWay(st.progress) ? 'Wrong way!' : off ? 'Back to the route' : s.t < st.hintUntil ? `${st.hint} · ${toGo}` : `${toGo} · par ${clock(par)}`],
+      hud({ clock: s.t, progress: 1 - left / c.length, target: { x: ahead.x, z: ahead.z, label: toGo, way: true },
+        lines: [wrongWay(st.progress) ? 'Wrong way!' : off ? 'Back to the route' : s.t < st.hintUntil ? st.hint : 'Par ' + parClock(par)],
         meter: { label: `Slosh ${Math.floor(jar.level * 100)}%`, value: jar.level, tone: '#e9d3a6', warn: 0.75 } });
     });
   },

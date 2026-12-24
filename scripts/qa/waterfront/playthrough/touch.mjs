@@ -265,7 +265,7 @@ export class TouchPlayer {
   async look(where, { ignore = [] } = {}) {
     const got = await this.s.eval(() => window.__pt.touchControls());
     const shown = got.controls.filter((c) => !ignore.some((re) => re.test(c.label)));
-    // (a control in a panel that scrolls may be under the fold: only its size and cover count there)
+    // (a control in a panel that scrolls may be under the fold: its place on the screen does not count)
     const fixed = shown.filter((c) => !c.scroll);
     let problems = layoutProblems(fixed, got.viewport, got.safe);
     const scrolled = shown.filter((c) => c.scroll);

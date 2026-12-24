@@ -88,8 +88,9 @@ export function attachGigs(ctx) {
       const g = moved.gig, title = titleOf(g);
       book();
       ctx.emit?.('gig', { id: gigs.payId(g), title, size: moved.size, cents: g.cents });
-      // (a large gig is a session's project: its pay is a big moment)
-      ctx.notes?.note?.({ title: 'Paid ' + money(g.cents), line: title, kind: 'gig', tone: 'mint', glyph: '✓', priority: moved.size === 'L' ? 2 : 1 });
+      // (its own row on the HUD says what it paid, so a note does only while the row is not on the screen; a large gig is a
+      // session's project: its pay is a big moment)
+      if (moved.size === 'L' || !ctx.hud?.shows?.(tracker.node, 'paid')) ctx.notes?.note?.({ title: 'Paid ' + money(g.cents), line: title, kind: 'gig', tone: 'mint', glyph: '✓', priority: moved.size === 'L' ? 2 : 1 });
     }
   }, TYPES);
 
@@ -145,6 +146,6 @@ export function attachGigs(ctx) {
         { id: 'gig-pay', label: 'Gig pay', value: money(t.paidCents) },
       ];
     },
-    sections: [{ id: 'gigs', title: 'Gigs', order: 10, badge: page.badge, render: page.render }],
+    sections: [{ id: 'gigs', title: 'Gigs', order: 10, main: true, badge: page.badge, render: page.render }],
   };
 }

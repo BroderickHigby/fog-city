@@ -104,7 +104,7 @@ export const west = Object.freeze({
       targets: ['goldenGate', SIGHTS.bakerBeach, 'sutro'] },
     // ---------------- Sunset/Parkside
     { id: 'trap-great-highway', kind: 'trap', district: 'sunset-parkside', name: 'Great Highway speed trap',
-      line: 'South on the Great Highway, the dunes on your right. As fast as the taxi goes.', gate: { x: -10145.7, z: 4799.6 }, heading: 3.039, runUp: 340 },
+      line: 'South on the Great Highway, the dunes on your right. As fast as the car goes.', gate: { x: -10145.7, z: 4799.6 }, heading: 3.039, runUp: 340 },
     { id: 'deliver-noriega', kind: 'delivery', district: 'sunset-parkside', name: 'Noriega Street run',
       line: 'Five breakfast burritos for a surf-forecast startup. It forecast fog. Stop at each door.', at: { x: -8328.8, z: 4637.2 } },
     { id: 'photo-ocean-beach', kind: 'photo', district: 'sunset-parkside', name: 'Ocean Beach postcards',

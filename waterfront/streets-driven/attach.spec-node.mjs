@@ -67,8 +67,8 @@ test('a drive tells the bus, the notes and the wallet, and keeps the record', as
   assert.equal(streets[2].district, 'east');
   // 400 of 2,200 m: the city passed 1, 5 and 10%; each paid once under its own id.
   assert.deepEqual(got.pay.map((p) => p.id), ['streets:city:1', 'streets:city:5', 'streets:city:10']);
-  assert.equal(got.notes[0].title, 'New street · EW 0');
   assert.ok(got.notes.some((n) => n.title === '10% of San Francisco driven'));
+  assert.equal(got.notes.some((n) => n.title.startsWith('New street')), false, 'the street sign names it');
   assert.equal(m.isDriven('c1003'), true);
   assert.equal(m.info().blocks, 4);
   assert.ok(m.version() > 1);

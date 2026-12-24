@@ -118,18 +118,18 @@ const top3 = (e) => num(e.position) >= 1 && e.position <= 3;
 
 // ---------------------------------------------------------------- one line of help
 const HOW = Object.freeze({
-  fare: 'Find a fare (E), then pick up the rider. Ride along does not count.',
-  race: 'Start race (T) is at the top right. Racing Dax stakes $1,000.',
-  rematch: 'A rival asked for a rematch. Menu, Garage and shop, Rivals: Race the rematch. No stake.',
-  playground: 'The map (L) shows every Playground challenge. Drive to one, then Start (Y).',
-  postcard: 'Menu, Postcard album: an empty frame says where to stand. Photo (P) takes the picture.',
-  daily: 'Three fares, then a race. It starts from the start screen, under More (reload the page to get there).',
-  flow: 'Near misses, drifts and jumps in free roam build a chain. It banks as tips when it ends clean.',
+  fare: 'Drive the rider yourself. Ride along does not count.',
+  race: 'Start race is at the top right. Racing Dax stakes $1,000.',
+  rematch: 'Menu, Garage and shop, Rivals: Race the rematch. No stake.',
+  playground: 'The map shows every challenge. Drive to one and start it.',
+  postcard: 'Menu, Postcard album: an empty frame says where to stand.',
+  daily: 'Three fares, then a race. It starts from the start screen, under More.',
+  flow: 'Near misses, drifts and jumps build a chain. End it clean to bank it.',
   tips: 'Tips come from the chains you bank in free roam.',
   blocks: 'Any block you have not driven before counts.',
-  names: 'The first block of a street you have never driven counts.',
-  district: 'Every district counts the streets you have driven. Pass 25, 50, 75 or 100% in any one.',
-  relic: 'A faint beam marks a relic. The Relics page has a riddle for each one.',
+  names: 'Any street you have never driven counts.',
+  district: 'Drive 25, 50, 75 or 100% of the streets in any district.',
+  relic: 'A faint beam marks a relic. The Relics page has a riddle for each.',
 });
 
 const cityPlace = (id) => districtOf(id) ?? { name: 'that district', at: 'in that district' };
@@ -160,14 +160,14 @@ export const TEMPLATES = Object.freeze([
   T('race-rematch-win', 'L', 'race', 50000, 1, () => 'Win a rematch', { when: (e) => Boolean(e.rematch) && e.won === true, on: (o) => Boolean(o.rematch), how: HOW.rematch }),
 
   // ---------------- the Playground: jumps, trials, deliveries, drift zones, speed traps, photo hunts
-  T('first-medal', 'L', 'challenge', 40000, 1, () => 'Win a Playground medal', { w: 0, when: medal, on: playground, how: HOW.playground }),
-  T('pg-try', 'S', 'challenge', 6000, 1, () => 'Finish a Playground challenge', { on: closeBy(1200), how: HOW.playground }),
-  T('pg-best', 'S', 'challenge', 7000, 1, () => 'Set a new Playground best', { when: (e) => e.isNew === true, on: closeBy(1200), how: 'A first run sets one. So does beating your own score. The map (L) shows every challenge.' }),
-  T('pg-medal', 'M', 'challenge', 15000, 1, () => 'Win a Playground medal', { when: medal, on: playground, how: HOW.playground }),
-  T('pg-new-medal', 'M', 'challenge', 20000, 1, () => 'Win a new Playground medal', { when: betterMedal, on: (o) => playground(o) && o.challenges.some((c) => o.medals?.[c.id] !== 'gold'),
+  T('first-medal', 'L', 'challenge', 40000, 1, () => 'Win a medal in a challenge', { w: 0, when: medal, on: playground, how: HOW.playground }),
+  T('pg-try', 'S', 'challenge', 6000, 1, () => 'Finish a challenge', { on: closeBy(1200), how: HOW.playground }),
+  T('pg-best', 'S', 'challenge', 7000, 1, () => 'Set a new best in a challenge', { when: (e) => e.isNew === true, on: closeBy(1200), how: 'A first run sets one. So does beating your own score. The map shows every challenge.' }),
+  T('pg-medal', 'M', 'challenge', 15000, 1, () => 'Win a medal in a challenge', { when: medal, on: playground, how: HOW.playground }),
+  T('pg-new-medal', 'M', 'challenge', 20000, 1, () => 'Win a new medal in a challenge', { when: betterMedal, on: (o) => playground(o) && o.challenges.some((c) => o.medals?.[c.id] !== 'gold'),
     how: 'A better medal than you had on that challenge. Bronze counts where you had none.' }),
-  T('pg-kind', 'M', 'challenge', 17000, 1, (g) => `Win a medal ${PLAYGROUND_KINDS[g.arg]?.at ?? 'in the Playground'}`, { when: (e, g) => medal(e) && e.kind === g.arg, on: namedKinds, how: HOW.playground }),
-  T('pg-district', 'M', 'challenge', 18000, 1, (g) => `Win a medal ${playgroundPlace(g.arg)?.at ?? 'in the Playground'}`, { when: (e, g) => medal(e) && e.district === g.arg, on: namedDistricts, near: 5, how: HOW.playground }),
+  T('pg-kind', 'M', 'challenge', 17000, 1, (g) => `Win a medal ${PLAYGROUND_KINDS[g.arg]?.at ?? 'in a challenge'}`, { when: (e, g) => medal(e) && e.kind === g.arg, on: namedKinds, how: HOW.playground }),
+  T('pg-district', 'M', 'challenge', 18000, 1, (g) => `Win a medal ${playgroundPlace(g.arg)?.at ?? 'in a challenge'}`, { when: (e, g) => medal(e) && e.district === g.arg, on: namedDistricts, near: 5, how: HOW.playground }),
   T('pg-gold', 'L', 'challenge', 50000, 1, () => 'Win a gold medal', { when: (e) => e.medal === 'gold', on: playground, how: 'Gold takes a near-perfect run. The start card of a challenge shows its target.' }),
   T('pg-kinds-3', 'L', 'challenge', 45000, 3, (g) => `Win medals in ${g.need} kinds of challenge`, { rule: 'distinct', field: 'kind', when: medal, on: (o) => kindsOf(o).length >= 3, how: HOW.playground }),
   T('pg-medals-5', 'L', 'challenge', 50000, 5, (g) => `Win medals in ${g.need} challenges`, { rule: 'distinct', field: 'id', when: medal, on: (o) => num(o.challenges?.length) >= 5, how: HOW.playground }),

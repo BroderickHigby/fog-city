@@ -8,11 +8,11 @@
 //   record.mjs   the save record, fog-city-feats.v1
 //   page.js      the Feats page
 //
-// attachFeats(ctx) (waterfront/loops/index.js) returns { frame, info, summary, sections, poke, list }. The other
+// attachFeats(ctx) (waterfront/loops/index.js) returns { frame, info, summary, sections, begun, poke, list }. The other
 // loops are read only through events and, guarded and read only, __fogPlayground (the medals), __album (its pages)
 // and __fogLoops.module('relics').list() (the relic sets).
 import { FEATS, FEAT_BY_ID, GROUPS } from './list.mjs';
-import { createJudge, createTotals, countFeats } from './judge.mjs';
+import { begunFeats, createJudge, createTotals, countFeats } from './judge.mjs';
 import { createFeatStore } from './record.mjs';
 import { MILE } from '../units.mjs';
 import { renderFeats } from './page.js';
@@ -138,6 +138,8 @@ export function attachFeats(ctx) {
     }],
     /** Run the judge now from the game's state (a test that steps the sim does not wait for a drawn frame). */
     poke() { run(ctx.get(), ctx.state()); return judge.info(); },
+    /** The feats begun and not done, the nearest to done first (the Career page's "Do next"): [{ id, name, xp, have, need, unit }]. */
+    begun: () => { learn(); return begunFeats(FEATS, rec, totals).map(({ feat: f, have, need }) => ({ id: f.id, name: f.name, xp: f.xp, have, need, unit: f.unit })); },
     /** The feats and which are done (tests, and a later map layer): [{ id, group, name, xp, done }]. */
     list: () => FEATS.map((f) => ({ id: f.id, group: f.group, name: f.name, xp: f.xp, done: store.has(f.id) })),
   };

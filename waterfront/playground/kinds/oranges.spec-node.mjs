@@ -70,14 +70,14 @@ test('resolve: the block from the road graph, top first, with its start, crate, 
 });
 
 test('a car that stands still: the crate spills in its bursts and every orange rolls to Bottom St, on the roadway', () => {
-  let widest = 0, sawCrate = false, sawOrange = false, firstHud = null;
+  let widest = 0, sawLost = false, sawOrange = false, firstHud = null;
   const { out, events, state } = play(ch, {
     each: (step, st) => {
       firstHud ??= step.hud;
       const c = st.cargo;
       for (let i = 0; i < c.n; i++) if (c.state[i] !== PIECE.WAIT && c.s[i] > 0 && c.s[i] < ch.lipAt) widest = Math.max(widest, Math.abs(c.u[i]));
       if (step.status === 'running') {
-        sawCrate ||= / more in the crate$/.test(step.hud.lines[1]);
+        sawLost ||= / got away$/.test(step.hud.lines[1]);
         sawOrange ||= step.hud.target?.label === 'Orange';
       }
     },
@@ -98,10 +98,10 @@ test('a car that stands still: the crate spills in its bursts and every orange r
   for (let i = 0; i < 10; i++) assert.ok(state.cargo.state[i] === PIECE.LOST && state.cargo.s[i] >= ch.lostAt, `piece ${i} at ${state.cargo.s[i]}`);
   assert.ok(widest <= ch.halfWidth - CARGO.orange.radius + 1e-9, String(widest));
   // the run box
-  assert.match(firstHud.lines[0], /^Caught 0 · \d+ still rolling$/);
+  assert.deepEqual(firstHud.lines, ['Caught 0 of 10']);
   assert.equal(firstHud.meter.label, 'On the street');
   assert.equal(firstHud.meter.tone, CARGO.orange.colour); // (the gauge in the cargo's own colour)
-  assert.ok(sawCrate && sawOrange);
+  assert.ok(sawLost && sawOrange);
 });
 
 test('the arrow points at the nearest orange, but not at one already at the bumper, and at the crate before the spill', () => {

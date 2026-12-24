@@ -32,7 +32,7 @@ import {BAY_FM_HOSTS, savedBayFmHost} from './radio.js';
 import { createStreetAudio } from './street-audio.js';
 import { ROOF_STEP_M, circleBlocked, circleBlockedBand, meshGroundHeight, surfaceHeight } from '../src/sim/world.ts';
 import { carCircles, makeCar, sampleGround, CAR } from '../src/sim/car.ts';
-import { createWaterCrash, dryCabPose, respawnNearWater, waterEntry, waterLevel } from './water-crash.mjs';
+import { createWaterCrash, crashSpawn, dryCabPose, waterEntry, waterLevel } from './water-crash.mjs';
 import { createWaterCrashView } from './water-crash-view.js';
 import { recoveryPose, clearTourLane, createTourStallMonitor, createStandoffMonitor, facedByTraffic } from './recovery.mjs';
 import { createCarSound, powertrainFor, stepPowertrain } from './car-sound.mjs';
@@ -54,7 +54,7 @@ import { createCab, addReflection, REFLECTION_HDR_URL, SPORTS_RIDES } from './ve
 import { setGltfRenderer } from '../src/render/gltf-loader.ts';
 import { impactFeedback } from './gamepad-feedback.mjs';
 import { trackRoute } from './route-progress.mjs';
-import { createTaximeter, priceFare, scoreRide, controlSeconds, creditTrafficStop, dollars, signedDollars } from './taximeter.mjs';
+import { createTaximeter, priceFare, scoreRide, chargeWaterCrash, controlSeconds, creditTrafficStop, dollars, signedDollars, LATE_CENTS_PER_S } from './taximeter.mjs';
 import { createRockets } from './race/rockets/index.js';
 import { createRace, carLimits, stepCarBody, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState } from './race/index.js';
 import { attachProfile } from './profile/index.js';
@@ -191,6 +191,7 @@ import {
   tireContactLimits,
 } from './landscape/driving-surface.mjs';
 import { createChase } from './chase.js';
+import { carsAmong } from './chase-room.mjs';
 import { createBusinessFronts } from './businesses/index.js';
 import businessSites from './businesses/sites.json';
 import { createCity, loadCityAppearance } from './city.js';
@@ -998,7 +999,7 @@ async function start() {
     flight.update(0);
     $('intro').hidden = $('hud').hidden = true;
     flightPanel.hidden = false;
-    $('flight-return').textContent = returnMode === 'intro' ? 'Back to start' : walking.player ? 'Return to walking' : returnMode === 'tour' ? 'Resume ride along' : 'Return to taxi';
+    $('flight-return').textContent = returnMode === 'intro' ? 'Back to start' : walking.player ? 'Return to walking' : returnMode === 'tour' ? 'Resume ride along' : 'Return to car';
     document.body.classList.add('playing');
     if (bus) bus.gain.setTargetAtTime(0, audioContext.currentTime, .05);
     $('world').focus({ preventScroll:true });
@@ -1777,7 +1778,7 @@ async function start() {
   // (2026-12-04) A start waits for what is near (?readyAll=1: for the whole city, as before): the full tiles within 450 m,
   // the far cells that stand in for the rest, and the files, maps and shaders of what is being drawn near by.
   const readyAll = params.get('readyAll') === '1';
-  const worldReady = createReadiness({ busy: () => (!(readyAll ? city.settled() : city.settledNear?.() ?? city.settled()) ? 'city' : params.get('readyHold') === '1' && startQueue.pending() ? 'districts' : (readyAll ? airPerf?.busy?.() : (airPerf?.busyNear ?? airPerf?.busy)?.()) ?? null) });
+  const worldReady = createReadiness({ busy: () => (!(readyAll ? city.settled() : city.settledNear?.() ?? city.settled()) ? 'city' : params.get('readyHold') === '1' && startQueue.pendingNear(car) ? 'districts' : (readyAll ? airPerf?.busy?.() : (airPerf?.busyNear ?? airPerf?.busy)?.()) ?? null) });
   // A driver can tap before the last road tile arrives. Recheck the same
   // 60 m surface on each held frame instead of waiting for distant districts.
   const startHold = createStartHold({ ready: choice => !readyHold || cityReady ||
@@ -1908,7 +1909,7 @@ async function start() {
     cameraInput.clear();
     chase(car, 0, true);
     accumulator = 0;
-    $('fare').textContent = 'Start taxi fare';
+    $('fare').textContent = 'Start a fare';
     menu(false);
     lastHud = -1;
   }
@@ -2349,8 +2350,12 @@ async function start() {
     if(crashPhase==='driving' && !walking.player) {
       const entry=waterEntry(car,DT,levelAt);
       if(entry) {
-        const spawn=respawnNearWater(entry,clearSpawn) ?? recoveryPose(car,roads,world,ground,nearbyObjects);
+        // (with a fare on, the cab comes back on a street lane and the rider aboard pays the crash fee:
+        // water-crash.mjs crashSpawn, taximeter.mjs chargeWaterCrash)
+        const onFare=Boolean(fareTarget(fare));
+        const spawn=crashSpawn(entry,clearSpawn,()=>recoveryPose(car,roads,world,ground,nearbyObjects),onFare);
         if(waterCrash.begin(entry,spawn)) {
+          if(onFare && !riding) fare=chargeWaterCrash(fare);
           streetAudio?.horn(false);
           streetAudio?.waterBurst();
           return;
@@ -2422,7 +2427,7 @@ async function start() {
       fare.settled=true;
       nextDispatchTick=simTick+120;
       lastReceipt={amount:priceFare(fare),quote:fare.quoteCents,metres:Math.round(fare.metres),depleted:!!fare.depleted,
-        damage:fare.damageCents??0,late:Math.floor((fare.overdue??0)*50+1e-7)}; // (what damage and lateness took: priceFare)
+        damage:fare.damageCents??0,late:Math.floor((fare.overdue??0)*LATE_CENTS_PER_S+1e-7)}; // (what damage and lateness took: priceFare)
       track('fare_complete',{mode:mode==='tour'?'ride_along':'drive',cents:lastReceipt.amount,metres:lastReceipt.metres});
       emitGameEvent('fare',{mode:mode==='tour'?'ride_along':'drive',cents:lastReceipt.amount,quote:lastReceipt.quote,metres:lastReceipt.metres,tripId:fare.tripId});
       meter.settle(fare).then(()=>{lastHud=-1;});
@@ -2530,6 +2535,7 @@ async function start() {
     const parkedTaxi = taxiPark && !race.ownsTaxi() && Math.hypot(taxiPark.car.x - car.x, taxiPark.car.z - car.z) < 12 ? carCircles(taxiPark.car) : [];
     const aboard = Boolean(riding?.tram);
     const obstacles = walking.player || aboard ? [] : knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)]));
+    chase.cars = carsAmong(obstacles); // (the camera comes in front of a car that stands behind: chase-room.mjs)
     let advanced = car;
     if (!walking.player && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,
       dimensions: riding?.view.family ? riding.view.drive.dimensions ?? undefined : undefined, limits, roadFeel, tireHeight, dt: DT, player: true, rideSurface: rampTrucks.rideSurface(car) }));
@@ -2699,7 +2705,7 @@ async function start() {
       const look=cameraInput.sample(dt,currentPad());
       const film=mode!=='intro' && !look.userLooking && !riding ? cab.boarding.cameraHint(promenade?.passenger(),
         fare?.phase === 'drop' && Math.abs(car.speed) < 3 && Math.hypot(car.x-fare.drop.x,car.z-fare.drop.z) < 8) : null;
-      chase(car, dt, false, suspension.offset, film ?? look);
+      chase(car, dt, false, suspension.offset, chase.beside(car, film) ?? look);
     } else if (cameraMode === 'cabin') {
       cab.interior.view(camera, cameraInput.sample(dt,currentPad()));
     } else {
@@ -3061,14 +3067,14 @@ async function start() {
       $('earnings').textContent=signedDollars(shift.cents);
       document.querySelector('.shift-meter').classList.toggle('debt', shift.cents < 0);
       document.querySelector('.shift-label').textContent = walletLabel(shift.cents);
-      $('ride-count').textContent=shift.rides+(shift.rides===1?' ride':' rides');
+      $('ride-count').textContent=shift.rides+(shift.rides===1?' ride':' rides');$('ride-count').hidden=!shift.rides;
       updatePrompt();
       $('fare').disabled = Boolean(walking.player) || Boolean(riding) || lettingRiderOut();
       $('fare').textContent = lettingRiderOut()
         ? 'Passenger exiting'
         : fareTarget(fare)
           ? 'Cancel fare'
-          : 'Start taxi fare';
+          : 'Start a fare';
       lastHud = seconds;
     }
     $('hud').classList.toggle('launching', race.launching());

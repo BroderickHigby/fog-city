@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { RELICS, SETS } from '../relics/relics.mjs';
-import { RADAR_M } from '../relics/rules.mjs';
+import { BEAM_M } from '../relics/rules.mjs';
 import { CIRCLE, WAKE_M, WAKE_TICKS, circleOf, createWaker, hash32, relicMarks } from './relic-circles.mjs';
 import { KEY, createMapStore, parse } from './store.mjs';
 
@@ -27,7 +27,7 @@ test('a circle holds its relic, never at its middle, and never moves', () => {
     const moved = circleOf({ ...r, x: r.x + 100, z: r.z - 50 });
     assert.ok(Math.abs(moved.x - c.x - 100) < 1e-6 && Math.abs(moved.z - c.z + 50) < 1e-6);
   }
-  assert.equal(RADAR_M, WAKE_M, 'the map wakes a circle where the radar wakes');
+  assert.equal(BEAM_M, WAKE_M, 'the map learns of a relic where its light shows');
 });
 
 test('the fifty circles point every way: the middle of a circle says nothing about the side its relic is on', () => {

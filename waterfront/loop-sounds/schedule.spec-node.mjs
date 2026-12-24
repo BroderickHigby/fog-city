@@ -152,13 +152,13 @@ test('the radar pings at once when it wakes, then more often as the car nears', 
   assert.equal(pingTicks(Infinity), RULES.pingFar);
   let last = Infinity;
   for (let m = 300; m >= 0; m -= 10) { const t = pingTicks(m); assert.ok(t <= last); last = t; }
-  assert.ok(pingTicks(170) > 100 && pingTicks(40) < 60, 'Warm: about 2 s apart; Hot: under a second');
+  assert.ok(pingTicks(110) > 120 && pingTicks(30) < 60, 'Warm: more than 2 s apart; Hot: under a second');
   const { s, step } = rig();
-  let r = step(1, { band: 1, metres: 290 });
+  let r = step(1, { band: 1, metres: 160 });
   assert.equal(r.ping, 1, 'the radar wakes: a ping');
   let gap = 0;
-  do { r = step(1, { band: 1, metres: 290 }); gap++; } while (!r.ping && gap < 500);
-  assert.equal(gap, pingTicks(290));
+  do { r = step(1, { band: 1, metres: 160 }); gap++; } while (!r.ping && gap < 500);
+  assert.equal(gap, pingTicks(160));
   gap = 0;
   do { r = step(1, { band: 4, metres: 30 }); gap++; } while (!r.ping && gap < 500);
   assert.equal(gap, pingTicks(30), 'nearer: sooner, from the last ping');

@@ -1,13 +1,12 @@
 // The Gigs page of the Career panel (waterfront/gigs): the three open gigs as cards (size, title, a bar,
-// the pay, one line of help, a waypoint where the gig has a place), the swap, and the totals.
+// the pay, one line of help, a waypoint where the gig has a place), the wait for the next swap, and what was done.
 // Built with the panel blocks of loops/ui.js, so it reads like the other pages. The page draws itself
 // again only when the gigs changed (the rules' version) or the swap's wait moved on by a minute.
-import { addStyle, count, el, money, TONES } from '../loops/ui.js';
+import { addStyle, el, fold, money, row, rowIf, TONES } from '../loops/ui.js';
 import { SIZES, SIZE_NAME, howOf, progressWords, share, titleOf } from './templates.mjs';
 import { SIZE_TONE } from './tracker.js';
 
 const CSS = `
-.gigs-page .gigs-lead{margin:0 0 12px;color:#a9b8b4;font-size:14px;line-height:1.4}
 .gigs-page .gigs-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:10px}
 .gigs-page .gig-card{display:flex;flex-direction:column;gap:7px;border-top:3px solid var(--t)}
 .gigs-page .gig-card.done{border-color:${TONES.mint}}
@@ -21,9 +20,7 @@ const CSS = `
 .gigs-page .gig-acts .lp-btn{line-height:1.2;text-align:left}
 .gigs-page .gig-acts .lp-btn.warn{border-color:${TONES.coral};color:${TONES.coral}}
 .gigs-page .gigs-swap{margin:12px 0 0;font-size:14px;line-height:1.4}
-.gigs-page .gigs-swap b{color:${TONES.gold}}
-.gigs-page .lp-row small{display:block;color:#a9b8b4;font:500 12px/1.3 system-ui,sans-serif}
-.gigs-page .lp-row .paid{color:${TONES.mint}}
+.gigs-page .gigs-done{margin-top:14px}
 @media (pointer:coarse){.gigs-page .gig-acts .lp-btn{min-height:44px;padding:10px 14px}}
 `;
 
@@ -40,6 +37,7 @@ export const waitText = (ticks) => { const m = waitMinutes(ticks); return m === 
 export function createPage({ gigs, swap, place = () => null }) {
   addStyle('gigs-page-css', CSS);
   let host = null, drawn = -1, waited = -1, asking = null, note = null;
+  const memo = {};
 
   function card(size) {
     const g = gigs.slot(size);
@@ -47,10 +45,10 @@ export function createPage({ gigs, swap, place = () => null }) {
     const top = (pay) => el('div', { class: 'gig-top' }, el('span', { class: 'lp-pill', text: SIZE_NAME[size], style: { '--t': tone } }), pay);
     if (!g) {
       return el('article', { class: 'lp-card gig-card dim', style: { '--t': tone }, data: { size } }, top(null),
-        el('p', { class: 'gig-how', text: 'Nothing on offer right now. A new gig comes as soon as there is one.' }));
+        el('p', { class: 'gig-how', text: 'Nothing right now.' }));
     }
     const title = titleOf(g), how = howOf(g);
-    const words = g.done ? 'Done. Paid ' + money(g.cents) + '.' : progressWords(g) || 'Not done yet';
+    const words = g.done ? 'Done' : g.have > 0 ? progressWords(g) : null;
     const bar = el('div', { class: 'lp-bar', style: { '--t': g.done ? TONES.mint : tone }, attrs: { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(Math.round((g.done ? 1 : share(g)) * 100)), 'aria-label': title } },
       el('i', { style: { width: ((g.done ? 1 : share(g)) * 100).toFixed(1) + '%' } }));
     const acts = el('div', { class: 'gig-acts' });
@@ -81,16 +79,14 @@ export function createPage({ gigs, swap, place = () => null }) {
     }
     return el('article', { class: 'lp-card gig-card' + (g.done ? ' done' : ''), style: { '--t': tone }, data: { size } },
       top(el('b', { class: 'gig-pay', text: (g.done ? '+' : '') + money(g.cents) })),
-      el('h3', { class: 'gig-title', text: title }), bar, el('div', { class: 'gig-prog', text: words }),
+      el('h3', { class: 'gig-title', text: title }), bar, words ? el('div', { class: 'gig-prog', text: words }) : null,
       how && !g.done ? el('p', { class: 'gig-how', text: how }) : null, acts.childNodes.length ? acts : null);
   }
 
+  /** (one swap for every ten minutes of play; while one is ready the cards' own buttons say so) */
   function swapLine() {
-    const wait = gigs.swapIn();
-    if (note?.swap) return el('p', { class: 'gigs-swap', text: note.swap });
-    return wait <= 0
-      ? el('p', { class: 'gigs-swap' }, el('b', { text: 'One swap is ready. ' }), 'Trade a gig you do not want for a new one of its size.')
-      : el('p', { class: 'gigs-swap lp-muted', text: 'Next swap in ' + waitText(wait) + ' of play. One swap is free for every ten minutes.' });
+    const wait = gigs.swapIn(), text = note?.swap ?? (wait > 0 ? 'Next swap in ' + waitText(wait) : null);
+    return text ? el('p', { class: 'gigs-swap lp-muted', text }) : null;
   }
 
   function draw(keepFocus = false) {
@@ -98,16 +94,11 @@ export function createPage({ gigs, swap, place = () => null }) {
     // (the page is built again: the focus goes back to the button that had it)
     const key = keepFocus ? host.ownerDocument.activeElement?.dataset?.key ?? null : null;
     const totals = gigs.totals(), log = gigs.log();
-    const sizes = SIZES.filter((s) => totals.sizes[s] > 0).map((s) => count(totals.sizes[s]) + ' ' + SIZE_NAME[s].toLowerCase()).join(' · ');
     host.replaceChildren(el('div', { class: 'gigs-page' },
-      el('p', { class: 'gigs-lead', text: 'Three gigs are open at a time: one small, one medium, one large. Finish one and it pays at once, and a new one takes its place.' }),
       el('div', { class: 'gigs-cards' }, SIZES.map(card)),
       swapLine(),
-      el('div', { class: 'lp-h', text: 'Totals' }),
-      el('div', { class: 'lp-row' }, el('span', null, 'Gigs done', sizes ? el('small', { text: sizes }) : null), el('b', { text: count(totals.done) })),
-      el('div', { class: 'lp-row' }, el('span', { text: 'Cash earned' }), el('b', { text: money(totals.paidCents) })),
-      log.length ? el('div', { class: 'lp-h', text: 'Last gigs done' }) : null,
-      log.slice(0, 5).map((l) => el('div', { class: 'lp-row' }, el('span', null, l.title, el('small', { text: SIZE_NAME[l.size] })), el('b', { class: 'paid', text: '+' + money(l.cents) })))));
+      el('div', { class: 'gigs-done' }, rowIf('Gigs done', totals.done), rowIf('Cash earned', money(totals.paidCents))),
+      log.length ? fold('Last gigs', log.slice(0, 5).map((l) => row(l.title, '+' + money(l.cents))), { memo }) : null));
     drawn = gigs.version();
     waited = waitMinutes(gigs.swapIn());
     if (key) {
@@ -131,7 +122,7 @@ export function createPage({ gigs, swap, place = () => null }) {
       // (the wait is told in minutes: it changes once a minute at most)
       if (waitMinutes(gigs.swapIn()) !== waited) draw(true);
     },
-    badge: () => { const n = gigs.totals().done; return n > 0 ? count(n) + ' done' : null; },
+    badge: () => { const n = gigs.totals().done; return n > 0 ? n + ' done' : null; },
     isOpen: () => Boolean(host),
   };
 }

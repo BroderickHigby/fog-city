@@ -296,7 +296,7 @@ test('the first set is dealt by hand: two fares, a few new blocks, a Playground 
   assert.equal(gigs.step(0), true, 'a new player wants gigs');
   assert.deepEqual(gigs.deal(full()), ['M', 'S', 'L']);
   assert.deepEqual(SIZES.map((s) => gigs.slot(s).tpl), [FIRST_SET.S, FIRST_SET.M, FIRST_SET.L]);
-  assert.deepEqual(gigs.info().slots.map((s) => s.title), ['Drive 8 new blocks', 'Finish 2 fares', 'Win a Playground medal']);
+  assert.deepEqual(gigs.info().slots.map((s) => s.title), ['Drive 8 new blocks', 'Finish 2 fares', 'Win a medal in a challenge']);
   assert.deepEqual(gigs.info().slots.map((s) => s.cents), [4000, 12000, 40000]);
   assert.deepEqual(types(gigs), ['street', 'fare', 'challenge']);
   assert.equal(gigs.step(60), false, 'nothing to deal now');

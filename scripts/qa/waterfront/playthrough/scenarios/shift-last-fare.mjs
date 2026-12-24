@@ -4,7 +4,7 @@
 // (A playthrough from Marina Green found the fault on 2026-12-13: the rider was booked at 4:46, the card came
 // at 5:00 with "3 fares" over the pickup, and the fourth fare was paid on the meter with no tip.)
 import { StepFailed } from '../session.mjs';
-import { bookFare, pickUp, dropOff, shiftCard } from './fares.mjs';
+import { bookFare, pickUp, dropOff, shiftCard, shiftEnded } from './fares.mjs';
 
 const dollars = (cents) => '$' + (cents / 100).toFixed(2);
 const clock = (seconds) => Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
@@ -13,7 +13,7 @@ const SHIFT_SECONDS = 300, LATE_FROM = 150, SHORT = 30;
 
 /**
  * Stand `SHORT` m short of the pickup of the booked fare until the shift's five minutes are over.
- * Fails when the shift's card comes up meanwhile.
+ * Fails when the shift ends meanwhile (its card comes up, or its total comes as a note).
  */
 function standShort(s, n, booked) {
   const trip = s.last.fare.tripId;
@@ -22,13 +22,14 @@ function standShort(s, n, booked) {
     const pose = await s.eval((d) => { const p = window.__waterfront.routeAt(d); return { x: p.x, z: p.z, heading: p.heading }; }, at);
     const stop = { ...pose, s: at };
     const v = await s.drive('the end of the 5 minutes', { kind: 'route', stop },
-      (v) => v.sticky.card === 'sticky-shift-card' || v.sticky.shift.t >= SHIFT_SECONDS + 4, { sim: SHIFT_SECONDS + 60, stall: 75,
+      (v) => shiftEnded(v) || v.sticky.shift.t >= SHIFT_SECONDS + 4, { sim: SHIFT_SECONDS + 60, stall: 75,
         // (standing at the stop is this step's own choice: it counts as progress for as long as it lasts)
         progress: (v) => (v.bot.input?.arrived ? 1e6 + v.t * 100 : v.route.s),
         fail: (v) => (v.fare.tripId !== trip || v.fare.phase !== 'pickup' ? `the fare is "${v.fare.phase}" while the taxi stands ${SHORT} m short of the pickup` : null) });
-    const result = { bookedAt: booked.result.shiftSeconds, shiftSeconds: v.sticky.shift.t, shortBy: Math.round(target.s - v.route.s), fares: v.sticky.shift.fares, card: v.sticky.card };
-    if (v.sticky.card) {
-      throw new StepFailed(`The shift card came up at ${clock(v.sticky.shift.t)} with "${v.sticky.shift.fares} fares" over the pickup: the rider of fare ${n} was booked at ${clock(booked.result.shiftSeconds)} and waits at the curb ${result.shortBy} m ahead`, result);
+    const { card, total } = v.sticky, shift = total ?? v.sticky.shift;
+    const result = { bookedAt: booked.result.shiftSeconds, shiftSeconds: shift.t, shortBy: Math.round(target.s - v.route.s), fares: shift.fares, ended: card ? 'card' : total ? 'note' : null };
+    if (result.ended) {
+      throw new StepFailed(`The shift ended (its ${result.ended} came) at ${clock(shift.t)} with "${shift.fares} fares" over the pickup: the rider of fare ${n} was booked at ${clock(booked.result.shiftSeconds)} and waits at the curb ${result.shortBy} m ahead`, result);
     }
     return result;
   });
@@ -48,14 +49,14 @@ export const scenario = {
     });
     if (!open.ok) return;
     let paid = 0, held = null;
-    for (let n = 1; n <= 6 && !s.last.sticky?.card; n++) {
+    for (let n = 1; n <= 6 && !shiftEnded(s.last); n++) {
       const booked = await bookFare(s, n);
       if (!booked.ok || booked.result.card) break;
       // The first rider booked in the second half of the shift, with room to stand short of the pickup.
       if (!held && booked.result.shiftSeconds >= LATE_FROM && booked.result.shiftSeconds < SHIFT_SECONDS && booked.result.toPickup > SHORT + 15) {
         held = await standShort(s, n, booked);
         // (the fare changed while the taxi stood: nothing more to learn from this run)
-        if (!held.ok && !held.detail?.card) break;
+        if (!held.ok && !held.detail?.ended) break;
       }
       if (!(await pickUp(s, n, booked)).ok || !(await dropOff(s, n)).ok) break;
       paid++;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fareTarget, updateFare } from './journey.mjs';
-import { createTaximeter, priceFare, quoteRide, scoreRide, signedDollars } from './taximeter.mjs';
+import { chargeWaterCrash, createTaximeter, priceFare, quoteRide, scoreRide, signedDollars, WATER_CRASH_CENTS } from './taximeter.mjs';
 
 const pickup = { s: 50, x: 0, z: 0, heading: 0 };
 const drop = { s: 1050, x: 0, z: -1000, heading: 0 };
@@ -34,13 +34,25 @@ test('waiting at a signal pauses the deadline, lateness accrues by elapsed time 
   const atLight = updateFare({ ...fare, left: 1 }, car, 5, true);
   assert.equal(atLight.left, 1);
   const late = updateFare(atLight, car, 3);
-  assert.equal(priceFare(late), 2400);
+  assert.equal(priceFare(late), 2450, 'two seconds late at 25 cents a second');
   const depleted = updateFare(late, car, 300);
   assert.equal(priceFare(depleted), 0);
   assert.equal(depleted.phase, 'complete');
   assert.equal(fareTarget(depleted), null);
   assert.equal(updateFare(depleted, car, 1), depleted);
 
+});
+
+test('a crash into the water with the rider aboard costs $5 and the ride goes on; with no rider aboard nothing', () => {
+  const crashed = chargeWaterCrash(fare);
+  assert.deepEqual([WATER_CRASH_CENTS, crashed.damageCents, crashed.lastFault, priceFare(crashed)], [500, 500, 'Water crash', 2000]);
+  assert.equal(updateFare(crashed, car, 1 / 60).phase, 'drop', 'the ride goes on');
+  assert.equal(chargeWaterCrash(chargeWaterCrash(fare)).damageCents, 1000, 'each crash costs the fee');
+  for (const phase of ['pickup', 'complete']) assert.equal(chargeWaterCrash({ ...fare, phase }).damageCents ?? 0, 0, phase);
+  assert.equal(chargeWaterCrash(null), null);
+  // (a fare with less than the fee left ends there, as a collision that spends the last cent does)
+  const spent = updateFare(chargeWaterCrash({ ...fare, damageCents: 2200 }), car, 1 / 60);
+  assert.deepEqual([spent.damageCents, priceFare(spent), spent.phase, spent.depleted], [2500, 0, 'complete', true]);
 });
 
 test('the shift preserves earlier earnings and credits only the remaining fare once', async () => {
@@ -51,7 +63,7 @@ test('the shift preserves earlier earnings and credits only the remaining fare o
   await meter.settle(trip);
   await meter.settle(trip);
   const shift = createTaximeter(storage).read();
-  assert.equal(shift.cents, 44126);
+  assert.equal(shift.cents, 44176);
   assert.equal(shift.rides, 50);
 });
 

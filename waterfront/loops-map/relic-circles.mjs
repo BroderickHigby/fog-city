@@ -10,12 +10,12 @@
 // The reasons (the rule of this module):
 //   set     a relic of its set has been found: the other nine of that set show (the first find turns the hunt
 //           for its set into a plan)
-//   radar   the radar has woken for it: the player has been within RADAR_M of it (createWaker records that)
+//   radar   its light has shown: the player has been within WAKE_M of it (createWaker records that)
 // A found relic is a small mark on its own spot: its hunt is over.
 
 /** The circle: radius (m) and how far its centre lies off the relic, as a share of the radius. */
 export const CIRCLE = Object.freeze({ minR: 250, maxR: 400, minOff: 0.2, maxOff: 0.6 });
-/** The radar wakes this near an unfound relic (m): relics/rules.mjs RADAR_M, and the beam shows from there. */
+/** This near an unfound relic (m) the map learns of it: where its light shows (relics/rules.mjs BEAM_M). */
 export const WAKE_M = 300;
 /** How often the waker looks (sim ticks: twice a second). */
 export const WAKE_TICKS = 30;
@@ -66,7 +66,7 @@ export function relicMarks(relics, found, woke = () => false) {
 }
 
 /**
- * The radar's memory for the map: every WAKE_TICKS sim ticks, the relics within WAKE_M of the player are marked
+ * The memory for the map: every WAKE_TICKS sim ticks, the relics within WAKE_M of the player are marked
  * (wake(id), the map's store). relics: [{ id, x, z }]. step(ticks, x, z) with the player's place, or step(ticks) with
  * none (the start screen, a tram, the sky): returns how many were marked now. Nothing is allocated in a step.
  */

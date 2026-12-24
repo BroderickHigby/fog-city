@@ -9,6 +9,7 @@
 import { arrangeMenu, LABELS, PAUSE_NAME_PASS, padEdges, stepIndex } from './model.mjs';
 import { nameKeeper } from './name.mjs';
 import { flightAvailable } from '../flight-access.mjs';
+import { openingHintNow } from '../race/opening-prize.mjs';
 
 const CSS = `
 #intro .mc-front { display: grid; gap: 12px; }
@@ -67,6 +68,9 @@ body.sticky-finish #act-hint { display: none; } /* (the one-time F hint never co
 #options .mc-fold[open] > summary { margin-bottom: 6px; }
 #options .mc-fold > :not(summary) { margin-bottom: 6px; }
 #options .opt-group.mc-empty { display: none; }
+@media (pointer: coarse) { /* (a finger needs 44 px) */
+  #intro :is(#start-options, button.mc-alt, .mc-shortcuts button, .mc-more .mc-more-head button, .mc-more-modes button, .mc-more-fields select), .mc-name input, #options .mc-pause-name input { min-height: 44px; }
+}
 `;
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -153,7 +157,7 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
       primaryBox.replaceChildren(p);
       // (a touch screen has no E key: its "Find a fare" button, main.js, finds the fare)
       const touchHint = globalThis.matchMedia?.('(pointer: coarse)').matches;
-      hint.textContent = plan.primary === 'sticky-intro-race' ? 'Earn $1,000'
+      hint.textContent = plan.primary === 'sticky-intro-race' ? openingHintNow()
         : touchHint ? 'Drive anywhere. Tap Find a fare to pick up riders.' : 'Drive anywhere. Pick up fares with E.';
       primaryBox.append(hint);
       if (plan.alt) { const a = items.get(plan.alt); a.classList.add('mc-alt'); a.classList.remove('quiet'); primaryBox.append(a); }

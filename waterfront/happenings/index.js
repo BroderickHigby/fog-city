@@ -6,7 +6,8 @@
 //   places.mjs  the street index (built in slices), the corner picker, the street walks, districts, sights
 //   kinds.mjs   the six kinds: lines, pay, XP, clocks, and how one is made from the city around the cab
 //   rules.mjs   the gate, the time to the next one, the clock, each kind's judge, the record 'fog-city-happenings.v1'
-//   card.js     the card on the driving HUD (left column, order 15) while one is live: a click sets the waypoint
+//   card.js     the card on the driving HUD (left column, order 15): an offer for a few seconds, back while the player
+//               follows it or is near (loops/offer.mjs); a click sets the waypoint
 //   layer.js    the ring and the clock on the city map (__fogPlayground.addMapLayer)
 //   page.js     the Happenings page of the Career panel: the one live now, done and missed by kind, the last few
 //
@@ -15,7 +16,8 @@
 // The two imports that reach TypeScript (the world's water, the photo hunt's sights) are loaded when the module
 // starts, so this chunk itself has none.
 import { money } from '../loops/ui.js';
-import { KINDS, withinText, makeHappening } from './kinds.mjs';
+import { createOffer } from '../loops/offer.mjs';
+import { AREAS, KINDS, awayOf, withinText, makeHappening } from './kinds.mjs';
 import { createStreets, photoSights } from './places.mjs';
 import { createHappenings, gateOf } from './rules.mjs';
 import { createCard } from './card.js';
@@ -24,10 +26,13 @@ import { createPage } from './page.js';
 
 /** The record is written this long (s) after a change at the latest, and this often while only the time to the next one moved. */
 const WRITE_S = 2, IDLE_WRITE_S = 30;
-/** The street index takes this many edges a frame until it is ready (about half a millisecond). */
-const BUILD_EDGES = 2500;
+/** The street index takes slices of this many edges, for at most BUILD_MS a frame (at least one slice), until it is
+ *  ready (2,500 edges in one go took 2 to 5 ms a frame under SwiftShader while the code was cold). */
+const BUILD_EDGES = 250, BUILD_MS = 0.6;
 /** The last places a new happening keeps away from. */
 const RECENT = 3;
+/** A new happening's card tells its story this long (sim ticks, 6.5 s) before it says what to do. */
+const STORY_TICKS = 390;
 
 function newSeed() {
   try { return globalThis.crypto.getRandomValues(new Uint32Array(1))[0] || 1; }
@@ -74,6 +79,7 @@ export function attachHappenings(ctx) {
   function go() {
     const p = target(), set = pg()?.setWaypoint;
     if (!p || typeof set !== 'function') return false;
+    offer.look();
     try { return Boolean(set(p)); } catch { return false; }
   }
   /** The waypoint is ours when it stands at `p` (a happening's place): it moves on or goes with the happening. */
@@ -87,6 +93,10 @@ export function attachHappenings(ctx) {
   }
 
   // ---------------------------------------------------------------- the views
+  const offer = createOffer(() => waypointAt(target()));
+  /** Has the card something to say now? */
+  let up = false;
+  const view = { up: false, mine: false, near: false, car: null, paused: false, seen: 0 };
   const card = createCard({ go });
   ctx.hud?.slot?.('left', card.node, { order: 15 });
   const layer = createLayer({ live: () => hap.live(), pick: target, touch });
@@ -108,6 +118,11 @@ export function attachHappenings(ctx) {
 
   // ---------------------------------------------------------------- telling the game
   const note = (n) => { try { ctx.notes?.note?.({ kind: 'happening', label: 'Happening', ...n }); } catch { /* the notes are optional */ } };
+  /** Told once: on the card for a few seconds, or in a note while the card can not show. (What only a player who took the
+   *  happening up wants to know, tell() leaves out unless the card is `up`.) */
+  function news(onCard, n, cls = 'news') {
+    if (ctx.hud?.shows?.(card.node, cls)) card.news(onCard); else note(n);
+  }
   let photoBase = undefined, photoCam = null;
   function tell(said) {
     for (const s of said) {
@@ -117,29 +132,38 @@ export function attachHappenings(ctx) {
         recent.push({ x: h.x, z: h.z });
         if (recent.length > RECENT) recent.shift();
         photoBase = undefined; photoCam = null;
-        note({ title: h.title, line: h.line, tone: k.toneName, glyph: k.glyph, key: 'happening', priority: 1, ms: 6500 });
+        offer.make(); up = true;
+        news({ line: h.story, ticks: STORY_TICKS }, { title: h.title, line: h.line, tone: k.toneName, glyph: k.glyph, key: 'happening', priority: 1, ms: 6500 });
       } else if (s.type === 'done') {
         book();
         try { ctx.emit?.('happening', { id: h.id, kind: h.kind, title: h.title, cents: h.cents, xp: h.xp }); } catch { /* listeners never break the game */ }
-        note({ title: 'Made it: +' + money(h.cents), line: h.title + ' · ' + h.xp + ' XP', tone: 'mint', glyph: '✓', key: 'happening', priority: 1 });
+        // (the card says it for 5 s by itself, a missed one too)
+        news(null, { title: 'Made it: +' + money(h.cents), line: h.title + ' · ' + h.xp + ' XP', tone: 'mint', glyph: '✓', key: 'happening', priority: 1 }, 'over');
         if (waypointAt(h.target)) try { pg()?.clearWaypoint?.(); } catch { /* the waypoint is the Playground's */ }
       } else if (s.type === 'miss') {
-        note({ title: 'Missed: ' + h.title, line: s.why === 'fare' ? 'The ride fell through. Another comes soon.' : 'The clock ran out. Another comes soon.', tone: 'coral', glyph: '·', key: 'happening', priority: 1, moment: true });
+        const why = (s.why === 'fare' ? 'The ride fell through.' : 'The clock ran out.') + ' Another comes soon.';
+        if (up) news({ line: why, ticks: STORY_TICKS }, { title: 'Missed: ' + h.title, line: why, tone: 'coral', glyph: '·', key: 'happening', priority: 1, moment: true }, 'over');
         if (waypointAt(h.target)) try { pg()?.clearWaypoint?.(); } catch { /* the waypoint is the Playground's */ }
       } else if (s.type === 'stop') {
-        const before = h.stops[s.stop - 1];
-        note({ title: 'Stop ' + s.stop + ' of 3', line: 'On to stop ' + (s.stop + 1) + '.', tone: k.toneName, glyph: String(s.stop), key: 'happening-step', priority: 0, ms: 2200 });
+        offer.make();
+        const before = h.stops[s.stop - 1], title = 'Stop ' + s.stop + ' of 3', line = 'On to stop ' + (s.stop + 1) + '.';
+        news({ title: title + ' \u2713', line, ticks: 130 }, { title, line, tone: k.toneName, glyph: String(s.stop), key: 'happening-step', priority: 0, ms: 2200 });
         if (before && waypointAt(before)) go();
       } else if (s.type === 'broke') {
-        note({ title: s.why === 'hit' ? 'A bump in the slow zone' : 'Over 15 mph', line: 'Drive the blocks again, slowly.', tone: 'coral', glyph: '!', key: 'happening-step', priority: 1, ms: 2600, moment: true });
+        const title = s.why === 'hit' ? 'A bump: start again' : 'Over 15 mph: start again', line = 'Drive the blocks again, slowly.';
+        news({ title, line, bad: true, ticks: 180 }, { title, line, tone: 'coral', glyph: '!', key: 'happening-step', priority: 1, ms: 2600, moment: true });
       } else if (s.type === 'aboard') {
-        note({ title: 'Rush rider aboard', line: 'The bonus pays at the drop-off.', tone: k.toneName, glyph: k.glyph, key: 'happening-step', priority: 0 });
-      } else if (s.type === 'far') {
-        note({ title: 'Not a rush rider', line: 'Pick up within ' + withinText(h.r) + ' of the ring in ' + (h.district?.name ?? 'the area') + '.', tone: 'coral', glyph: '!', key: 'happening-step', priority: 0 });
-      } else if (s.type === 'photo-far') {
-        note({ title: 'Too far for the photo op', line: 'Get within ' + withinText(h.r) + ' of ' + h.sight.name + '.', tone: 'coral', glyph: 'P', key: 'happening-step', priority: 1, ms: 3000, moment: true });
+        const title = 'Rush rider aboard', line = 'The bonus pays at the drop-off.';
+        news({ title, line, ticks: 180 }, { title, line, tone: k.toneName, glyph: k.glyph, key: 'happening-step', priority: 0 });
+      } else if (s.type === 'far' && up) {
+        const line = 'Pick up within ' + withinText(h.r) + ' of the ring in ' + (h.district?.name ?? 'the area') + '.';
+        news({ title: 'Not a rush rider', line, bad: true, ticks: 240 }, { title: 'Not a rush rider', line, tone: 'coral', glyph: '!', key: 'happening-step', priority: 0 });
+      } else if (s.type === 'photo-far' && up) {
+        const line = 'Get within ' + withinText(h.r) + ' of ' + h.sight.name + '.';
+        news({ title: 'Too far: within ' + withinText(h.r), line, bad: true, ticks: 240 }, { title: 'Too far for the photo op', line, tone: 'coral', glyph: 'P', key: 'happening-step', priority: 1, ms: 3000, moment: true });
       } else if (s.type === 'photo-aim') {
-        note({ title: h.sight.name + ' is not in the frame', line: 'Face it and take the photo again.', tone: 'coral', glyph: 'P', key: 'happening-step', priority: 1, ms: 3000, moment: true });
+        const line = 'Face it and take the photo again.';
+        news({ title: 'Not in the frame: again', line, bad: true, ticks: 240 }, { title: h.sight.name + ' is not in the frame', line, tone: 'coral', glyph: 'P', key: 'happening-step', priority: 1, ms: 3000, moment: true });
       }
     }
   }
@@ -193,7 +217,7 @@ export function attachHappenings(ctx) {
       hud = ctx.$?.('hud') ?? globalThis.document?.getElementById('hud') ?? null;
       book();
     }
-    if (!streets.ready()) streets.build(BUILD_EDGES);
+    if (!streets.ready()) { const t0 = performance.now(); while (!streets.build(BUILD_EDGES) && performance.now() - t0 < BUILD_MS); }
     if (!layerAdded && f.t >= nextTry) {
       nextTry = f.t + 2;
       try { const add = pg()?.addMapLayer; if (typeof add === 'function') { add(layer); layerAdded = true; } } catch (error) { console.warn('[happenings] map layer', error); layerAdded = true; }
@@ -203,13 +227,12 @@ export function attachHappenings(ctx) {
     const said = hap.step(f.ticks, look, streets.ready() ? make : null);
     if (said.length) tell(said);
     const h = hap.live();
-    const paused = Boolean(h && h.state === 'live' && (h.kind === 'rush' ? Boolean(h.aboard) || !look.rushClock : !look.clock));
-    card.frame(h, look.car, paused);
-    // (the one explainer, in a calm moment with the card up: hud-notes gives explainers minutes apart)
-    if (h?.state === 'live' && !paused && !hap.taught() && (ctx.notes?.mayIntroduce?.() ?? true)) {
-      hap.teach();
-      note({ title: 'Happenings come and go', line: (touch() ? 'Tap' : 'Click') + ' the card for the waypoint.', tone: KINDS[h.kind].toneName, glyph: '?', key: 'happening-teach', priority: 1, ms: 5200, intro: true });
-    }
+    view.paused = Boolean(h && h.state === 'live' && (h.kind === 'rush' ? Boolean(h.aboard) || !look.rushClock : !look.clock));
+    view.seen = h && ctx.hud?.onScreen?.(card.node) ? f.ticks : 0;
+    if (h?.state === 'live') up = offer.shows(awayOf(h, look.car), AREAS.has(h.kind), f.ticks, view.seen) || Boolean(h.pass) || Boolean(h.aboard);
+    else if (h?.state === 'done') up = true; // (a missed one says so only when the card was up: the player let it go)
+    view.up = up; view.mine = offer.mine(); view.near = offer.near(); view.car = look.car;
+    card.frame(h, view);
     watchPhoto();
     if (f.t - wrote >= WRITE_S && (hap.dirty() || (f.t - wrote >= IDLE_WRITE_S && hap.gap() !== wroteGap))) { wrote = f.t; write(); }
   }
@@ -231,7 +254,7 @@ export function attachHappenings(ctx) {
   return {
     frame,
     /** For tests and pictures: the live happening, the time to the next one, the record's counts, the views. */
-    info: () => ({ live: liveInfo(), ...hap.info(), streets: streets.info(), water: Boolean(water), sights: sights?.length ?? null, card: card.info(), layer: { added: layerAdded, ...layer.info() } }),
+    info: () => ({ live: liveInfo(), ...hap.info(), streets: streets.info(), water: Boolean(water), sights: sights?.length ?? null, card: card.info(), offer: { up, ...offer.info() }, layer: { added: layerAdded, ...layer.info() } }),
     /** Start a happening of `kind` now near the cab (tests and pictures): its info, or null when the city has none here. */
     startNow(kind) {
       try { read({ g: ctx.get?.() }); } catch { /* the car as last read */ }

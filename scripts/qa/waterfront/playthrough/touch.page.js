@@ -206,12 +206,30 @@ function cutText(el) {
   if (el.matches('.thumbstick, select, input')) return null;
   const r = el.getBoundingClientRect(), st = getComputedStyle(el);
   if (st.overflow !== 'visible' && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 2)) return `text needs ${el.scrollWidth} x ${el.scrollHeight}, box ${el.clientWidth} x ${el.clientHeight}`;
-  if (!el.textContent.trim()) return null;
-  const range = document.createRange();
-  range.selectNodeContents(el);
-  const t = range.getBoundingClientRect();
+  // (a note that floats beside its button, or one that is not shown now, is no text of the button's own box)
+  const own = (n) => { for (let p = n.parentElement; p && p !== el; p = p.parentElement) { const q = getComputedStyle(p); if (/absolute|fixed/.test(q.position) || q.opacity === '0' || q.visibility === 'hidden') return false; } return true; };
+  const t = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity, width: 0, height: 0 }, range = document.createRange();
+  for (const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); walk.nextNode();) {
+    if (!walk.currentNode.data.trim() || !own(walk.currentNode)) continue;
+    range.selectNodeContents(walk.currentNode);
+    const q = range.getBoundingClientRect();
+    if (!q.width) continue;
+    Object.assign(t, { left: Math.min(t.left, q.left), top: Math.min(t.top, q.top), right: Math.max(t.right, q.right), bottom: Math.max(t.bottom, q.bottom) });
+    t.width = t.right - t.left; t.height = t.bottom - t.top;
+  }
   if (t.width && (t.left < r.left - 2 || t.right > r.right + 2 || t.top < r.top - 2 || t.bottom > r.bottom + 2)) return `text ${Math.round(t.width)} x ${Math.round(t.height)} spills out of its ${Math.round(r.width)} x ${Math.round(r.height)} box`;
   if (t.width && (t.left < 0 || t.right > innerWidth || t.top < 0 || t.bottom > innerHeight)) return 'text runs off the screen';
+  return null;
+}
+/** How far a finger may land from the middle of a control and still press it: a small sign can have a larger area round it. */
+function tapArea(el, cx, cy, far = 30) {
+  const on = (x, y) => { const top = document.elementFromPoint(x, y); return Boolean(top && (el === top || el.contains(top))); };
+  const reach = (dx, dy) => { let d = 0; while (d < far && on(cx + dx * (d + 1), cy + dy * (d + 1))) d++; return d; };
+  return { width: reach(-1, 0) + reach(1, 0), height: reach(0, -1) + reach(0, 1) };
+}
+/** The panel that scrolls `el` (the Menu, the start menu on a small phone), or null. */
+function scrollBox(el) {
+  for (let p = el.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight + 1) return p;
   return null;
 }
 pt.touchControls = () => {
@@ -219,11 +237,18 @@ pt.touchControls = () => {
   // (a control inside another listed control is part of it)
   const list = found.filter((el) => !found.some((o) => o !== el && o.contains(el)));
   const controls = list.map((el) => {
+    const at = el.getBoundingClientRect(), scroll = Boolean(el.closest('#options, #intro'));
+    // (under the fold of its panel: whether it is covered, and its text, are looked at where the player scrolls to it)
+    const box = scroll ? scrollBox(el) : null, was = box?.scrollTop, b = box?.getBoundingClientRect();
+    if (box) box.scrollTop += Math.min(0, at.top - b.top) || Math.max(0, at.bottom - b.bottom);
     const r = el.getBoundingClientRect(), cx = r.x + r.width / 2, cy = r.y + r.height / 2;
     const onScreen = cx >= 0 && cy >= 0 && cx < innerWidth && cy < innerHeight;
     const top = onScreen ? document.elementFromPoint(cx, cy) : null;
     const hit = onScreen ? Boolean(top && (el === top || el.contains(top) || (el.control && el.control === top))) : null;
-    return { label: labelOf(el), rect: { x: r.x, y: r.y, width: r.width, height: r.height }, hit, cover: hit === false ? describe(top) : null, cut: cutText(el), scroll: el.closest('#options, #intro') ? true : false };
+    const tap = hit && (r.width < 44 || r.height < 44) ? tapArea(el, cx, cy) : null;
+    const cut = cutText(el);
+    if (box) box.scrollTop = was;
+    return { label: labelOf(el), rect: { x: at.x, y: at.y, width: at.width, height: at.height }, tap, hit, cover: hit === false ? describe(top) : null, cut, scroll };
   });
   // HUD panels a control must not sit on (a control inside one is part of it)
   for (const el of document.querySelectorAll('#navcard, #meter, #hud header, #notice, #race-status, #race-count, #sticky-pay, #sticky-fare, .sticky-card, #reset-hint')) {
