@@ -9,6 +9,7 @@ test('the clean screen is on for the opening race, the run and the loop fare onl
   assert.equal(loopHud({ openingRun: false, racePhase: 'racing' }), false, 'other races keep their screen');
   assert.equal(loopHud({ runPhase: 'fare' }), true);
   assert.equal(loopHud({ parkRide: true }), true);
+  assert.equal(loopHud({ runPhase: 'done', resultCard: true }), true, 'the calm screen stays behind the results card');
 });
 
 test('the clean screen keeps the controls and takes the extras away', () => {

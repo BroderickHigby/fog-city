@@ -27,6 +27,9 @@ export function raceDone(run, race, at) {
   return { ...run, phase: 'fare', race: { place: race.place, of: race.of, seconds: race.seconds, at } };
 }
 
+/** After a loop that ended early: how long the Start race press runs the loop again (s), and the line that says so. */
+export const AGAIN_S = 60;
+export const againText = (device) => (device === 'touch' ? 'Tap Race to run it again' : (device === 'pad' ? 'View' : 'T') + ' · Race again');
 /** The race ended without the line (unfinished, called off): the run is over with no result. */
 export const runOff = (run) => (run.phase === 'off' ? run : createRun());
 

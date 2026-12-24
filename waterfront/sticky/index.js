@@ -23,7 +23,7 @@ import { autoName, pickBoard, cleanName, createLocalBoard, OPENING_RECORD } from
 import { createCoach, stepCoach, readSeen, writeSeen } from './coach.mjs';
 import { hintDevice } from '../race/nos-hint-view.js';
 import { loopHud, driveHud, LOOP_HUD_CSS } from './loop-hud.mjs';
-import { RUN, createRun, startRun, raceDone, runOff, fareDone, readRecord, saveRun, clock as runClock, resultRows } from './presidio-run.mjs';
+import { AGAIN_S, againText, RUN, createRun, startRun, raceDone, runOff, fareDone, readRecord, saveRun, clock as runClock, resultRows } from './presidio-run.mjs';
 import { nameKeeper } from '../menu-clean/name.mjs';
 import { bindRaceStart } from '../touch-driving.mjs';
 import { thumbHelp } from './thumb-help.mjs';
@@ -71,7 +71,7 @@ const CSS = `
 .sticky-card .choices{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}.sticky-card .choices button{flex:1 1 110px}
 .sticky-card .fares{font-size:13px;color:#c9d2cf;margin:8px 0 14px}
 .sticky-card .stars{font-size:30px;letter-spacing:.12em;color:#f7c774;margin:4px 0 2px}.sticky-card .stars .off{color:#46575a}.sticky-card .next-star{margin:0 0 4px;font-size:13px;color:#cdbf9f}
-#sticky-coach{position:fixed;left:50%;top:38%;transform:translateX(-50%);z-index:25;width:max-content;max-width:min(460px,calc(100vw - 28px));padding:9px 14px;border-radius:12px;background:rgba(15,26,29,.9);border:1px solid #f7c77466;color:#fbf2d9;font:600 15px/1.35 system-ui,sans-serif;text-align:center;pointer-events:none;box-shadow:0 6px 18px #0007}
+#sticky-coach{position:fixed;left:50%;top:92px;transform:translateX(-50%);z-index:25;width:max-content;max-width:min(460px,calc(100vw - 28px));padding:9px 14px;border-radius:12px;background:rgba(15,26,29,.9);border:1px solid #f7c77466;color:#fbf2d9;font:600 15px/1.35 system-ui,sans-serif;text-align:center;pointer-events:none;box-shadow:0 6px 18px #0007}
 @media (pointer:coarse){#intro.grid-start:not(.grid-options) .itinerary{display:none}#intro.grid-start #start-options{min-height:44px;min-width:44px}}
 @media (pointer:coarse),(max-height:500px){#sticky-coach{top:calc(env(safe-area-inset-top,0px) + 10px);font-size:14px;padding:7px 12px}}
 .sticky-card[data-kind=sticky-run-card]{max-height:calc(100vh - 20px);overflow:auto}
@@ -241,16 +241,31 @@ export function attachSticky(ctx) {
     finishNoteTimer = setTimeout(() => { finishNote?.remove(); finishNote = null; }, FINISH_NOTE_MS);
     return finishNote;
   }
+  // The loop ended early: a note that says why, and the Start race press (T, View or the Race button) runs the
+  // loop again instead of opening the course list, for AGAIN_S or until another race or fare begins.
+  let againUntil = 0;
+  function offerAgain(title, line, paid) {
+    showFinishNote(title, line, againText(hintDevice()));
+    againUntil = performance.now() + AGAIN_S * 1000;
+    seen.askAt = performance.now() + 14000; // (the shift asks for no new rider for 20 s: a booked one blocks the race)
+    race.retryWith?.(() => { againUntil = 0; finishNote?.remove(); finishNote = null; return startOpening(false, null, paid); });
+  }
+  function againFrame(g) {
+    if (!againUntil || (performance.now() < againUntil && !g.target && ['idle', 'offered', 'result', 'banner'].includes(info.phase))) return;
+    againUntil = 0;
+    race.retryWith?.(null);
+  }
   // ------------------------------------------------------------ the Presidio run
   function runFrame(g, onOpening, dt) {
     runT += dt;
+    againFrame(g);
     // (a run under way: other first-time hints wait, main.js any-car hint)
     document.body.classList.toggle('presidio-run', run.phase === 'race' || run.phase === 'fare');
     // (the clean screen while the loop runs, loop-hud.mjs; ?loopHud=0 shows the full HUD)
     if (params.get('loopHud') !== '0') {
-      const loop = loopHud({ openingRun: onOpening && Boolean(raceInfo?.openingRun), racePhase: info.phase, runPhase: run.phase, parkRide: Boolean(g.fare?.parkRide && g.fare.phase !== 'complete') });
+      const loop = loopHud({ openingRun: onOpening && Boolean(raceInfo?.openingRun), racePhase: info.phase, runPhase: run.phase, parkRide: Boolean(g.fare?.parkRide && g.fare.phase !== 'complete'), resultCard: card?.dataset.kind === 'sticky-run-card' });
       document.body.classList.toggle('loop-hud', loop);
-      document.body.classList.toggle('drive-hud', driveHud({ loop, fare: g.fare?.phase, shiftOn: shift.on, walking: Boolean(g.walking) }));
+      document.body.classList.toggle('drive-hud', driveHud({ loop, fare: g.fare?.phase, shiftOn: shift.on && !againUntil, walking: Boolean(g.walking) }));
     }
     // (green light of a guided opening: the loop starts; a run token for the board is asked for at once)
     if (onOpening && raceInfo?.openingRun && info.phase === 'racing' && run.phase !== 'race') {
@@ -263,7 +278,7 @@ export function attachSticky(ctx) {
       run = fareDone(run, g.receipt, runFare, runT);
       runFare = null;
       if (run.phase === 'done') showRunCard();
-      else showFinishNote('Your rider got out', 'Too many hits before Fort Point', ctx.touchScreen?.matches ? 'Tap Race to run it again' : 'T · Race again');
+      else offerAgain('Your rider got out', 'Too many hits before Fort Point', true);
       return;
     }
     // (the ride went: called off, replaced by another booking, or a race started)
@@ -511,7 +526,7 @@ export function attachSticky(ctx) {
       opening.finishShown = info.raceId;
       toastUntil = 0;
       if (raceInfo.how === 'line' && (result.reward > 0 || result.seconds > 0) && raceInfo.field.crossed.player > 0) showFinish(raceInfo);
-      else { run = runOff(run); leaveRace(); showFinishNote('Race unfinished', 'No finish reward', 'T · Race again'); }
+      else { run = runOff(run); leaveRace(); offerAgain('Race unfinished', 'No finish reward', false); }
     }
     // (the finish card stays after the race's own result time, until a choice; a honked rematch closes it)
     if (card?.dataset.kind === 'sticky-finish' && ['grid', 'countdown', 'racing'].includes(info.phase)) clearCard();
@@ -534,7 +549,7 @@ export function attachSticky(ctx) {
       const e = st.events.at(-1);
       moveNote = { text: LABELS[e.type] + (e.type === 'crash' || e.type === 'scare' ? ' · combo lost' : ' · ×' + multiplier(shift.chain)), until: now + 1800 };
     }
-    if (finishNote && g.fare?.parkRide && g.fare.phase !== 'pickup') { finishNote.remove(); finishNote = null; }
+    if (finishNote && g.fare?.parkRide && g.fare.phase === 'drop') { finishNote.remove(); finishNote = null; }
     if (info.phase === 'idle' && !g.fare?.parkRide) { fareFrame(g, dt, paused); stallFrame(g, dt, paused); }
     hud(g, now);
     const thing = nextThing(g, info);
@@ -604,7 +619,7 @@ export function attachSticky(ctx) {
     keep: () => (run.phase === 'race' || run.phase === 'fare' ? { stage: run.phase, race: run.race ?? null } : null),
     goOn: (kept) => {
       if (!kept || (kept.stage !== 'race' && kept.stage !== 'fare')) return false;
-      showFinishNote('Run cut off', 'The phone closed the game while you were away', ctx.touchScreen?.matches ? 'Tap Race to run it again' : 'T · Race again');
+      offerAgain('Run cut off', 'The phone closed the game while you were away', kept.stage === 'fare');
       return true;
     },
     finishRunForTest: ({ place = 1, of = 8, raceSeconds = 200, seconds = 500, cents = 6406, late = 0, damage = 0 } = {}) => {

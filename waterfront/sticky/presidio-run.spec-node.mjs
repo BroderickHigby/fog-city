@@ -1,7 +1,7 @@
 // The Presidio run: the ten-minute loop's result (presidio-run.mjs).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { RUN, createRun, startRun, raceDone, runOff, fareDone, readRecord, saveRun, clock, resultRows } from './presidio-run.mjs';
+import { againText, RUN, createRun, startRun, raceDone, runOff, fareDone, readRecord, saveRun, clock, resultRows } from './presidio-run.mjs';
 import { COURSES } from '../../server/leaderboard/courses.mjs';
 
 const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) }; };
@@ -65,4 +65,16 @@ test('the card rows and the board course', () => {
   assert.equal(clock(523.4), '8:43.4');
   assert.equal(COURSES[RUN.id].name, RUN.name);
   assert.ok(run.result.ms > COURSES[RUN.id].floorMs, 'an honest loop is over the board floor');
+});
+
+test('the note after an early end names the control in use', () => {
+  assert.equal(againText('touch'), 'Tap Race to run it again');
+  assert.equal(againText('pad'), 'View · Race again');
+  assert.equal(againText('keys'), 'T · Race again');
+});
+
+test('the race note goes at the boarding, and the "rider got out" note stays (the fare is then complete)', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(new URL('./index.js', import.meta.url), 'utf8');
+  assert.match(src, /finishNote && g\.fare\?\.parkRide && g\.fare\.phase === 'drop'/);
 });
