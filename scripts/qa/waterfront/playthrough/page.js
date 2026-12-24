@@ -248,7 +248,7 @@ function show(input, i) {
   if (pt.sink) { try { pt.sink(input, i); } catch (error) { bot.error = String(error?.stack ?? error); } input = null; }
   const shape = !input || input.pad === null ? { axes: [0, 0, 0, 0], buttons: {} }
     : input.pad ? { axes: [...(input.pad.axes ?? [0, 0, 0, 0])], buttons: { ...(input.pad.buttons ?? {}) } }
-      : toPad(input, Boolean(i?.race?.raceTune), Math.abs(i?.car?.speed ?? 0));
+      : toPad(input, Boolean(i?.race?.raceTune), i?.car?.speed ?? 0);
   for (const [button, until] of bot.taps) {
     if (padState.polls > until) bot.taps.delete(button);
     else shape.buttons[button] = 1;

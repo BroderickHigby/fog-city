@@ -282,6 +282,7 @@ export function nosePlan(car, things, opt = {}) {
  * The gamepad for a driver's input, as main.js manualInput reads a pad (0.1 dead zone on the stick, RT gas, LT
  * brake then reverse, RB handbrake) or, with `race`, as race/input.mjs raceKeys reads it (stick dead zone .1 to
  * .95 with a 1.5 response, triggers with a .05 dead zone, LT brake, RB drift, LB boost).
+ * `speed` is the car's speed along its nose, below 0 when it rolls backwards.
  * Returns { axes: [steer, 0, 0, 0], buttons: { index: value } }.
  */
 export function padFor(input, race = false, speed = 0) {
@@ -289,12 +290,16 @@ export function padFor(input, race = false, speed = 0) {
   if (race) {
     const axis = s === 0 ? 0 : Math.sign(s) * (.1 + .85 * Math.pow(Math.abs(s), 2 / 3));
     const trig = (x) => (x > 0 ? .05 + .95 * clamp(x, 0, 1) : 0);
-    // (LT held at a standstill for 0.3 s is reverse: a wanted reverse holds it; a wanted stop lets go below a crawl)
+    // (LT held at a standstill for 0.3 s is reverse, until LT lets go: a wanted reverse holds it; a wanted stop lets
+    // go below a crawl, and the gas stops a car that rolls backwards)
     const lt = input.reverse ? trig(input.reverse) : input.brake > 0 && speed > .6 ? trig(input.brake) : 0;
-    return { axes: [axis, 0, 0, 0], buttons: { 4: input.boost ? 1 : 0, 5: input.drift ? 1 : 0, 6: lt, 7: lt ? 0 : trig(input.throttle ?? 0) } };
+    const gas = !input.reverse && input.brake > 0 && speed < -.6 ? input.brake : input.throttle ?? 0;
+    return { axes: [axis, 0, 0, 0], buttons: { 4: input.boost ? 1 : 0, 5: input.drift ? 1 : 0, 6: lt, 7: lt ? 0 : trig(gas) } };
   }
   const axis = s === 0 ? 0 : Math.sign(s) * (.1 + .9 * Math.abs(s));
-  // LT is the signed pedal: it brakes a rolling car and then reverses it. To stand still the bot pulls the handbrake.
+  // LT is the signed pedal: it brakes a car that rolls forward and then reverses it. To stand still, and to stop a car
+  // that rolls backwards, the bot pulls the handbrake. (Between two looks a braked car begins to reverse: the bot took
+  // that for a rolling car, held LT, and backed down the street at 34 mph.)
   const rolling = speed > .5;
   const lt = input.reverse ? clamp(input.reverse, 0, 1) : input.brake > 0 && rolling ? clamp(input.brake, 0, 1) : 0;
   const handbrake = !input.reverse && input.brake > 0 && !rolling ? 1 : 0;
