@@ -27,6 +27,12 @@ ${plaza ? `// the plaza at the Ferry Building: bands of light granite between fi
   float gum = smoothstep( .80, .86, texture2D( wearMap, vWear.zx * .83 + .4 ).r ) * close; stone *= 1. - .30 * gum;
   stone *= 1. - .62 * joint;
   diffuseColor.rgb = mix( ink, stone, pale * .92 );
+} else if ( vWearUp < .3 ) { // painted walls (the pier fronts): rain marks, patches of old paint, dirt thrown up at the foot
+  vec3 ink = diffuseColor.rgb; float bright = dot( ink, vec3( .3, .55, .15 ) ), along = dot( vWear.xz, vec2( .62, .78 ) ), px = max( length( fwidth( vWear ) ), .002 );
+  vec3 patches = texture2D( wearMap, vec2( along, vWear.y ) * .037 ).rgb, runs = texture2D( wearMap, vec2( along * .19, vWear.y * .013 ) ).rgb, fine = texture2D( wearMap, vec2( along, vWear.y ) * .41 ).rgb;
+  float wear = ( .90 + .18 * patches.g ) * ( 1. - .20 * smoothstep( .45, .8, runs.g ) ) * ( 1. + ( fine.r - .5 ) * .16 * ( 1. - smoothstep( .03, .12, px ) ) );
+  if ( vWear.x > -1700. ) wear *= mix( .74, 1., smoothstep( 3.1, 5., vWear.y + patches.r * .8 ) );
+  diffuseColor.rgb = ink * mix( vec3( 1. ), vec3( 1.02, 1., .95 ) * wear, smoothstep( .16, .34, bright ) );
 }`;
 
 function add(material, body, key) {
@@ -39,7 +45,7 @@ function add(material, body, key) {
     if (!shader.fragmentShader.includes(at)) throw new Error(`no place for the wear in ${material.name}`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', HEAD + (key !== 'road' ? ' varying float vWearUp;' : '')).replace(at, body.replaceAll('SLAB', key === 'plaza' ? '.76' : '1.52') + '\n' + at);
   };
-  material.customProgramCacheKey = () => name() + ':phone-wear:2:' + key;
+  material.customProgramCacheKey = () => name() + ':phone-wear:3:' + key;
   material.needsUpdate = true;
 }
 add.map = { value: null };
