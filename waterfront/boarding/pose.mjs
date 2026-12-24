@@ -243,10 +243,6 @@ const _sq0 = new T.Quaternion(), _sq1 = new T.Quaternion();
  */
 function reachAssist(rig, f, up) {
   rig.assist = { lean: 0, drop: 0 };
-  // The open-cab vault has its own crouch, release and free-flight arc. A
-  // receding palm must let go when the legs launch, not pull the head back
-  // toward a rail that is now beyond arm's reach.
-  if (f.vaultEntry) return;
   const b = rig.bones;
   rig.armLength ??= Object.fromEntries(SIDES.map(([s]) => {
     const a = pos(b[s + '_UpperArm'], new T.Vector3()), e = pos(b[s + '_Forearm'], new T.Vector3()), w = pos(b[s + '_Hand'], new T.Vector3());
@@ -442,16 +438,10 @@ export function solveFrame(rig, f, from = null) {
     if (!foot) continue;
     // the knee goes forward of the facing, up a little, splayed out a little
     _pole.copy(fwd);
-    if (f.vaultEntry) {
-      // Fold the knees along the closed door toward the footwell as the torso
-      // turns across it. A knee driven straight toward the palm hits the metal.
-      _pole.lerp(_t.set(0, 0, -1), .72);
-      _pole.normalize();
-    }
     _pole.addScaledVector(up, 0.35 + 0.65 * seatW).addScaledVector(right, side * 0.18 * (f.splay ?? 1));
     reach(b[s + '_Thigh'], b[s + '_Calf'], b[s + '_Foot'], foot.ankle, _pole);
     // the sole flat at the idle's own pitch, toes along the foot's facing, turned out a little
-    const fy = foot.yaw + side * 0.12, p = rig.standParams.toePitch - (foot.toeDown ?? 0);
+    const fy = foot.yaw + side * 0.12, p = rig.standParams.toePitch;
     _t.set(Math.sin(fy) * Math.cos(p), Math.sin(p), -Math.cos(fy) * Math.cos(p));
     if (f.upright) _t.applyQuaternion(_q.copy(f.upright));
     aim(b[s + '_Foot'], b[s + '_Toe0'], _t);
