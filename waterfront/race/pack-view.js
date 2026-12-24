@@ -9,6 +9,7 @@
 import * as T from 'three';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { placeVehicle } from '../vehicle-ground.mjs';
+import { plateBoxes, plateColor, plateMaterial, plateOf, platesOn } from '../car-finish/plates.js';
 import { EV_BASES } from '../fleet-tiers.mjs';
 import { loadedFamily, vehicleFamily, vehicleFamilyFar, vehicleFamilyTiers } from '../family-models.js';
 
@@ -29,7 +30,7 @@ export function partsOf(source) {
   source.traverse((o) => {
     if (!o.isMesh) return;
     const key = o.geometry.uuid + '|' + o.material.uuid;
-    if (!parts.has(key)) parts.set(key, { geometry: o.geometry, material: o.material, at: [] });
+    if (!parts.has(key)) parts.set(key, { geometry: o.geometry, material: o.material, at: [], plates: platesOn ? plateBoxes(o) : null });
     parts.get(key).at.push(new T.Matrix4().multiplyMatrices(inverse, o.matrixWorld));
   });
   return [...parts.values()];
@@ -39,8 +40,9 @@ export function partsOf(source) {
 function createBatch(source, materials, shadows) {
   const group = new T.Group(), m = new T.Matrix4();
   group.name = 'race-pack:' + source.name;
-  const meshes = partsOf(source).map(({ geometry, material, at }) => {
-    const paint = material.name === 'paint', glass = /glass/.test(material.name);
+  const meshes = partsOf(source).map(({ geometry, material, at, plates }) => {
+    const paint = material.name === 'paint', glass = /glass/.test(material.name), code = Boolean(plates);
+    if (code && !materials.has(material)) materials.set(material, plateMaterial(material, plates));
     if ((paint || glass) && !materials.has(material)) {
       const own = paint ? fleetPaint(material) : Object.assign(material.clone(), { transparent: true, opacity: GLASS.opacity });
       own.color.set(paint ? '#ffffff' : GLASS.color);
@@ -48,30 +50,30 @@ function createBatch(source, materials, shadows) {
     }
     const mesh = new T.InstancedMesh(geometry, materials.get(material) ?? material, PACK_VIEW.most * at.length);
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-    if (paint) mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(PACK_VIEW.most * at.length * 3), 3).setUsage(T.DynamicDrawUsage);
+    if (paint || code) mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(PACK_VIEW.most * at.length * 3), 3).setUsage(T.DynamicDrawUsage);
     mesh.count = 0; mesh.frustumCulled = false;
     mesh.castShadow = shadows && !mesh.material.transparent; mesh.receiveShadow = shadows;
     group.add(mesh);
-    return { mesh, at, paint };
+    return { mesh, at, paint, code };
   });
   let n = 0;
   return {
     group,
     begin() { n = 0; },
-    add(world, color) {
+    add(world, color, plate) {
       if (n >= PACK_VIEW.most) return;
-      for (const { mesh, at, paint } of meshes) for (let k = 0; k < at.length; k++) {
+      for (const { mesh, at, paint, code } of meshes) for (let k = 0; k < at.length; k++) {
         mesh.setMatrixAt(n * at.length + k, m.multiplyMatrices(world, at[k]));
-        if (paint) mesh.setColorAt(n * at.length + k, color);
+        if (paint || code) mesh.setColorAt(n * at.length + k, paint ? color : plate);
       }
       n++;
     },
     end() {
-      for (const { mesh, at, paint } of meshes) {
+      for (const { mesh, at, paint, code } of meshes) {
         mesh.count = n * at.length; mesh.visible = n > 0;
         if (!n) continue;
         mesh.instanceMatrix.needsUpdate = true;
-        if (paint) mesh.instanceColor.needsUpdate = true;
+        if (paint || code) mesh.instanceColor.needsUpdate = true;
       }
     },
     dispose() { group.removeFromParent(); for (const { mesh } of meshes) mesh.dispose(); },
@@ -111,7 +113,7 @@ export function createPackView({ scene, vehicleSurface, light = false, prepareBo
       const chassis = new T.Group(), body = new T.Group();
       chassis.name = 'race-rival:' + it.key;
       chassis.add(body); scene.add(chassis);
-      c = { chassis, body, color: new T.Color(it.entry.paint), model: it.entry.model, tier: null, shown: false };
+      c = { chassis, body, color: new T.Color(it.entry.paint), plate: plateColor(plateOf(it.key)), model: it.entry.model, tier: null, shown: false };
       cars.set(it.key, c);
     }
     return c;
@@ -142,7 +144,7 @@ export function createPackView({ scene, vehicleSurface, light = false, prepareBo
         c.tier = packTier(d, light);
         c.chassis.updateMatrixWorld(true);
         const batch = drawable(c.model, c.tier);
-        if (batch) batch.add(c.body.matrixWorld, c.color); else c.shown = false;
+        if (batch) batch.add(c.body.matrixWorld, c.color, c.plate); else c.shown = false;
       }
       for (const [key, c] of cars) if (!seen.has(key)) c.shown = c.chassis.visible = false;
       for (const b of batches.values()) b?.end();
