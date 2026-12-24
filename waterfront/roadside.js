@@ -19,6 +19,7 @@ import { sidewalkFinish } from './city-surfaces/neighborhoods.mjs';
 import { isHowardMedianPaving } from './embarcadero/median-paving.mjs';
 import { createLampModels } from './street-lamp-models.js';
 import { installSidewalkAge } from './city/street-age.mjs';
+import { createCurbPaint } from './curb-paint.mjs';
 import { dressParkWalks } from './ggp-ground/kerbs.js';
 
 export function createCurbView(scene, route, routeCurbs, world, roads, markings, forecourtStrips = [], { aged = false } = {}) {
@@ -32,6 +33,7 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
   concrete.anisotropy=8;
   const stone = createConcreteMaterial({ name:'street-sidewalk-finishes',brick,concrete });
   stone.side = T.DoubleSide;
+  const curbZone = aged ? createCurbPaint(roads, markings) : null;
   if (aged) installSidewalkAge(stone);
   function add(geometry, segments) {
     const { positions, indices } = geometry;
@@ -39,20 +41,24 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
     g.setAttribute('position', new T.BufferAttribute(positions, 3));
     // Each sidewalk has its own along-street and across-street metre axes.
     const slab = new Float32Array(segments.length * 24), part = new Float32Array(segments.length * 12);
+    const zones = curbZone && new Float32Array(segments.length * 24);
     let vertex = 0;
     for (const segment of segments) {
       const finish=isHowardMedianPaving(segment) ? -4 :
         segment.width===MARINA_WALK_WIDTH ? -3 : sidewalkFinish(names.get(segment.edge),segment.a.x,segment.a.z);
       for (const point of [segment.a, segment.b]) {
+        const zone = zones && curbZone(segment.edge, point.x, point.z, segment.side);
         for (let face = 0; face < 6; face++, vertex++) {
           slab[vertex*2] = point.s ?? point.x*segment.dx/segment.len + point.z*segment.dz/segment.len;
           slab[vertex*2+1] = face >= 3 ? segment.width : 0;
+          if (zones) zones.set(zone, vertex*2);
           part[vertex] = face === 2 || face === 3 ? finish : 3;
         }
         if (ferry.has(segment)) finishFerryCurb(positions, slab, part, vertex - 6);
       }
     }
     g.setAttribute('slab', new T.BufferAttribute(slab, 2));
+    if (zones) g.setAttribute('curbZone', new T.BufferAttribute(zones, 2));
     g.setAttribute('part', new T.BufferAttribute(part, 1));
     g.setIndex(new T.BufferAttribute(indices, 1));
     g.computeVertexNormals();

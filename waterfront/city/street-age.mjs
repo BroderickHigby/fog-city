@@ -2,6 +2,8 @@
 // the roof edge, splashed dirt where a wall meets the sidewalk, sun-faded paint, and gum, spills and
 // rubber on the sidewalk itself. Arithmetic on coordinates the shaders already have: no texture, no
 // draw, no vertex data. Not installed at Low (phones).
+import { RED_M, YELLOW_M } from '../curb-paint.mjs';
+
 const FRAME = '    vec3 frameColor = mix( diffuseColor.rgb * 0.54, fcTrimColor, fcCharacter );';
 const ROUGH = '#include <roughnessmap_fragment>';
 
@@ -55,7 +57,7 @@ const SIDEWALK = /* glsl */ `
   } else if (vHgPart < 0.5 && vHgPart > -4.5) {
     float across = vHgSlab.y;
     // Decades of feet and rain take a new pour down to a mid grey.
-    hgC.rgb *= 0.84;
+    hgC.rgb *= vec3(0.71, 0.73, 0.75);
     // Foot traffic keeps the middle pale; dust and leaf stain settle by the curb.
     dirt = 0.42 * ageMid * exp(-across / 0.38) * (0.25 + hgNoise(ageP * 1.7));
     // Spills and damp: a few soft patches a meter or two wide.
@@ -72,6 +74,18 @@ const SIDEWALK = /* glsl */ `
   }
   dirt = min(dirt, 0.8);
   hgC.rgb *= mix(vec3(1.0), vec3(0.30, 0.27, 0.23), dirt);
+  // Curb paint (curb-paint.mjs) on the face and the top of the stone: red by the crosswalks, yellow loading zones.
+  if (vCurbZone.x < 60.0 && vHgSlab.y < 0.17 && (vHgPart > -3.5)) {
+    float zone = vCurbZone.x, zoneAA = max(fwidth(zone), 0.01);
+    float red = 1.0 - smoothstep(RED_M - zoneAA, RED_M + zoneAA, zone);
+    float yellow = vCurbZone.y * smoothstep(YELLOW_A - zoneAA, YELLOW_A + zoneAA, zone) * (1.0 - smoothstep(YELLOW_B - zoneAA, YELLOW_B + zoneAA, zone));
+    float inPaint = max(red, yellow);
+    // Bumpers and tires chip it; the lip of the stone goes first.
+    float chips = smoothstep(0.5, 0.72, hgNoise(vec2(vHgSlab.x * 3.1, vHgLocal.y * 9.0)) * 0.6 + hgNoise(vHgLocal.xz * 11.0) * 0.4);
+    float keep = inPaint * (1.0 - 0.75 * chips * ageMid) * (1.0 - 0.35 * dirt);
+    vec3 coat = mix(vec3(0.46, 0.035, 0.03), vec3(0.62, 0.40, 0.035), step(red, yellow)) * (0.82 + 0.3 * hgNoise(vHgLocal.xz * 0.8));
+    hgC.rgb = mix(hgC.rgb, coat / max(diffuseColor.rgb, vec3(0.05)), keep);
+  }
 }
 `;
 
@@ -109,14 +123,19 @@ export function installWallAge(material) {
   material.customProgramCacheKey = () => `${key.call(material)}|wf:wall-age-v1`;
 }
 
-/** Age the raised sidewalks (roadside.js createCurbView). */
+/** Age the raised sidewalks (roadside.js createCurbView). The geometry carries `curbZone` (curb-paint.mjs). */
 export function installSidewalkAge(material) {
   const before = material.onBeforeCompile, key = material.customProgramCacheKey;
   material.onBeforeCompile = function (shader, renderer) {
     before.call(this, shader, renderer);
-    shader.fragmentShader = replaceOnce(shader.fragmentShader, 'hgHeight = hgC.a;', `hgHeight = hgC.a;${SIDEWALK}`);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 curbZone;\nvarying vec2 vCurbZone;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCurbZone = curbZone;');
+    const surface = SIDEWALK.replaceAll('RED_M', RED_M.toFixed(2)).replaceAll('YELLOW_A', YELLOW_M[0].toFixed(2)).replaceAll('YELLOW_B', YELLOW_M[1].toFixed(2));
+    shader.fragmentShader = replaceOnce(shader.fragmentShader, 'hgHeight = hgC.a;', `hgHeight = hgC.a;${surface}`)
+      .replace('#include <common>', '#include <common>\nvarying vec2 vCurbZone;');
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:sidewalk-age-v1`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:sidewalk-age-v2`;
 }
 
 /** Age the paved city land of the tiles' ground material. */
