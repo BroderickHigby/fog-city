@@ -14,8 +14,10 @@ export const wheelOffsets = [
 const gravity = 9.81;
 const hubMass = 38;
 const sprungMass = CAR.mass - 4 * hubMass;
-const springRate = 29500,
-  damperRate = 2350;
+// (owner, 2026-12-24: "the cars are bouncing around too much", "the suspension is too light and loose". It was 29,500 and 2,350:
+// a stop or a landing rocked the body five or six times. Now firm and heavy: one move, and it sits.)
+const springRate = 48000,
+  damperRate = 5500;
 const tireRate = 188000,
   tireDamping = 900;
 const staticSpring = (sprungMass * gravity) / 4;

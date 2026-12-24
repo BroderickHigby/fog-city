@@ -154,9 +154,9 @@ test('high-centred on a raised strip, the floor slides on it with friction and t
 });
 
 test('never stuck: held still on a kerb with the throttle open for 2 s, a small push frees it', () => {
-  // A 30 cm strip 1.4 m deep: the floor lands on it between the axles at a crawl.
+  // A 32 cm strip 1.4 m deep: the floor lands on it between the axles at a crawl.
   const hold = (v) => (car) => ({ throttle: Math.max(0, Math.min(1, 0.25 + (v - car.speed) * 2)) });
-  const log = drive(island(0.3, 1.4), { v0: 0.5, gap: 0.3, input: hold(0.5), seconds: 10 });
+  const log = drive(island(0.32, 1.4), { v0: 0.5, gap: 0.3, input: hold(0.5), seconds: 10 });
   const nudges = log.at(-1).s.kerbNudges ?? 0;
   assert.ok(nudges >= 1, 'pushed free');
   assert.ok(log.at(-1).car.z < -10 - 1.4 - 1, 'over the strip: z ' + log.at(-1).car.z.toFixed(1));

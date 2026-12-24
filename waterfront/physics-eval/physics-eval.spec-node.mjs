@@ -10,6 +10,8 @@ const KNOWN = new Set([
   'race-stop', 'rival-stop', 'race-corner-40', 'race-corner-60', 'rival-corner-40', 'rival-corner-60', 'rival-grip',
   'street-corner-40', 'street-corner-60', 'tip-over', 'rollover-slide',
   'side-hit-spin-45', 'wall-5',
+  // on purpose (owner, 2026-12-24: the cars bounced too much, the springs felt light and loose)
+  'bounce',
 ]);
 
 const list = await rows();
