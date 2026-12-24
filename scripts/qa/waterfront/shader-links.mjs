@@ -114,9 +114,12 @@ await page.addInitScript(() => {
   }).observe(document, { subtree: true, attributes: true, attributeFilter: ['class'] });
 });
 await page.goto(base + (query ? (base.includes('?') ? '&' : '?') + query : ''), { waitUntil: 'commit' });
-const way = await (await page.waitForFunction(() => (document.querySelector('#intro.choosing #early-race') ? 'choose'
-  : !document.getElementById('play-assets') && document.readyState !== 'loading' ? 'direct' : null), null, { timeout: 120_000 })).jsonValue();
-const pressed = way === 'choose' ? await page.evaluate(() => (document.querySelector('#intro.choosing #early-race').click(), performance.now())) : 0;
+// (`--query opening=1` with ?perf=1 opens on the race grid, as a visitor's start does: its button starts the race)
+const way = await (await page.waitForFunction((grid) => (document.querySelector('#intro.choosing #early-race') ? 'choose'
+  : grid ? (document.querySelector('#intro.grid-start #early-race:not([hidden])') ? 'grid' : null)
+  : !document.getElementById('play-assets') && document.readyState !== 'loading' ? 'direct' : null), /(^|&)opening=1\b/.test(query), { timeout: 120_000 })).jsonValue();
+const pressed = way === 'choose' || way === 'grid'
+  ? await page.evaluate(() => (document.querySelector('#intro #early-race').click(), performance.now())) : 0;
 try {
   await page.waitForFunction(() => window.__shaderLinks?.ready() !== null, null, { timeout: wait * 1000 });
 } catch (e) {
