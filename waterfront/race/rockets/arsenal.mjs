@@ -28,6 +28,8 @@ export const ROCKET = Object.freeze({
   /** A rival's launcher (it fires only at the car ahead, now and then). */
   // (a 24-car field: .35 a second each blew up 14 cars in the first 20 s of the opening race, 2026-12-23)
   rival: Object.freeze({ rounds: 1, most: 1, reload: 30, gap: 10, range: [14, 75], cone: .1, chance: .05, after: 10 }),
+  /** s after a blast on the player's car in which no rival aims at it (five hits in one race cost him 24 s, 2026-12-24). */
+  spare: 20,
 });
 export const BLAST = Object.freeze({
   /** m: cars this close explode; cars within `reach` flip (or, far out, get shoved). */
@@ -128,7 +130,7 @@ function crosses(p, q, c) {
  * One tick. ctx: { dt, cars: [{ key, x, y, z, heading, speed, half, mass, loose?, ghost? }], ground(x, z),
  * world (the sim's, for walls; optional), people(point) ([{ x, z }] near a point; optional), fire:
  * { [key]: true } (who pulls the trigger this tick: the player's button), rivals: [keys] (who may
- * choose to fire), racing }. Returns { arsenal, events: [{ type: 'fire' | 'burst' | 'pop', ... }],
+ * choose to fire), racing, spare (no rival aims at the player now) }. Returns { arsenal, events: [{ type: 'fire' | 'burst' | 'pop', ... }],
  * blasts: [{ key, outcome: 'explode' | 'flip' | 'shove', kick: { x, y, z } (m/s), spin: { x, y, z } (rad/s), by }] }.
  */
 export function stepArsenal(a0, ctx) {
@@ -152,7 +154,7 @@ export function stepArsenal(a0, ctx) {
       if (a.launches > before) events.push({ type: 'fire', by: k, rocket: a.rockets[a.rockets.length - 1].id });
     }
     // (a rival fires now and then at a car close ahead in its sights)
-    const r = ROCKET.rival;
+    const r = ROCKET.rival, marks = ctx.spare ? cars.filter((c) => c.key !== 'player') : cars;
     // (not in the opening seconds, while the whole field is still bunched up)
     for (const k of a.racingTicks * dt >= r.after ? ctx.rivals ?? [] : []) {
       const c = byKey.get(k);
@@ -160,11 +162,11 @@ export function stepArsenal(a0, ctx) {
       const l = a.launchers[k] ?? launcher('rival');
       a.launchers[k] = l;
       if (l.rounds < 1 || l.gap > 0) continue;
-      const t = lockOn(c, cars, r.cone, r.range[1]);
+      const t = lockOn(c, marks, r.cone, r.range[1]);
       if (!t || Math.hypot(t.x - c.x, t.z - c.z) < r.range[0]) continue;
       // (a chance per second, so a car in its sights is not hit at once)
       if (rand() > r.chance * dt) continue;
-      a = fire(a, c, cars, 'rival');
+      a = fire(a, c, marks, 'rival');
       events.push({ type: 'fire', by: k, rocket: a.rockets[a.rockets.length - 1].id, at: t.key });
     }
   }

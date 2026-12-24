@@ -55,7 +55,7 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
   const stats = { launches: 0, bursts: 0, pops: 0, exploded: 0, flipped: 0, shoved: 0, playerHits: 0, released: 0, settled: 0 };
   const wreckage = new Map(); // key -> the same, for a car that is out: still in the wreck world, so what runs into it moves it
   const taken = new Map(), outs = new Set(); // (this race: direct hits by car, the cars out)
-  let fieldSize = 0;
+  let fieldSize = 0, spare = 0; // (spare: s left in which no rival aims at the player)
   const maxLoose = small ? ROCKETS.loose.small : ROCKETS.loose.big;
   const ensureView = () => (view ??= createRocketView({ scene, small, ground }));
   const ensureHud = () => (hud ??= createRocketHud({ parent: hudParent, onFire: () => trigger() }));
@@ -91,7 +91,7 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
     if (id === raceId) return;
     raceId = id;
     pendingPlayer = null; pendingBump = null;
-    taken.clear(); outs.clear(); fieldSize = 0;
+    taken.clear(); outs.clear(); fieldSize = 0; spare = 0;
     if (!loose.size && !wreckage.size && !arsenal.rockets.length) return;
     loose.clear();
     wreckage.clear();
@@ -148,6 +148,7 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
       const cur = pendingPlayer;
       pendingPlayer = { kick: { x: b.kick.x + (cur?.kick.x ?? 0), y: Math.max(b.kick.y, cur?.kick.y ?? 0), z: b.kick.z + (cur?.kick.z ?? 0) }, spin: b.spin, outcome: b.outcome, by: b.by };
       stats.playerHits++;
+      if (b.outcome !== 'shove') spare = ROCKET.spare;
       return;
     }
     const c = byKey.get(b.key);
@@ -187,12 +188,13 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
       return;
     }
     idle = 0;
+    spare = Math.max(0, spare - dt);
     fieldSize = Math.max(fieldSize, race.raceCars().length);
     const list = cars(), byKey = new Map(list.map((c) => [c.key, c]));
     const rivals = list.filter((c) => c.key !== 'player' && !c.loose && c.state === 'driving').map((c) => c.key);
     // (no rockets until the engine is ready to throw what they hit)
     const ready = Boolean(loadedEngine());
-    const r = stepArsenal(arsenal, { dt, cars: list, ground, world, people, racing: racing && ready, fire: triggered ? { player: true } : {}, rivals });
+    const r = stepArsenal(arsenal, { dt, cars: list, ground, world, people, racing: racing && ready, spare: spare > 0, fire: triggered ? { player: true } : {}, rivals });
     triggered = false;
     arsenal = r.arsenal;
     for (const e of r.events) {

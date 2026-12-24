@@ -74,8 +74,9 @@ export { activeTune, tuneParam, TUNE_START_METRE } from './tune.mjs';
 export { raceKeys, createRaceKeysState } from './input.mjs';
 
 export const DAX_PAINT = '#d4127a';
+// (45 s sent an average driver home before the line in 6 of 8 bot races, up to 1,300 m short, 2026-12-24; he now has the time to finish)
 /** The field's race rules: the race ends `dnf` s after the first car is in (a car not in by then is placed by its counted metre). */
-export const FIELD_RULES = Object.freeze({ dnf: 45 });
+export const FIELD_RULES = Object.freeze({ dnf: 90 });
 const ACTIVE = ['grid', 'countdown', 'racing', 'banner', 'result'];
 /** Every rival by key, for a name. */
 const RIVALS = new Map([...FIELD, ...PACK].map((f) => ['race:' + f.id, f]));
@@ -768,7 +769,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       nearMemory = nm.memory;
       for (const key of nm.keys) { nearCount++; gain(BOOST.gains.nearMiss, 'nearMiss'); pay('near', 'Near miss +5'); }
       // The line: each car's tick as it crosses. The race ends when the player crosses (the stake goes
-      // to whichever of the player and Dax crossed first), or 45 s after the first car in.
+      // to whichever of the player and Dax crossed first), or FIELD_RULES.dnf s after the first car in.
       const t = (state.tick - state.startTick) / HZ;
       if (!crossedAt.has('player') && crossed(you, finish, course.gates)) crossedAt.set('player', t);
       if (dax && !daxOut && !loose.has('race:dax') && !crossedAt.has('race:dax') && crossed(dax.progress, finish, course.gates)) crossedAt.set('race:dax', t);

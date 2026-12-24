@@ -108,3 +108,15 @@ test('a direct hit of the player puts a rival out; a rival\'s rocket only at the
   const own = { key: 'player', by: 'race:kit', outcome: 'explode', struck: true };
   assert.equal(verdict(own, { field }), own);
 });
+
+test('after a blast on his car the player is spared: no rival aims at him, and they still fire at each other', () => {
+  const at = (key, z) => ({ key, x: 0, y: 0, z, heading: 0, speed: 0 });
+  const run = (cars, spare) => {
+    let a = createArsenal({ seed: 4 }), n = 0;
+    for (let i = 0; i < 60 * 240; i++) { const r = stepArsenal(a, { dt: 1 / 60, cars, racing: true, rivals: ['race:kit'], spare }); a = r.arsenal; n += r.events.filter((e) => e.type === 'fire').length; }
+    return n;
+  };
+  assert.ok(run([at('race:kit', 40), at('player', 0)], false) > 0);
+  assert.equal(run([at('race:kit', 40), at('player', 0)], true), 0);
+  assert.ok(run([at('race:kit', 40), at('race:moss', 0)], true) > 0);
+});
