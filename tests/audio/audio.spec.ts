@@ -26,6 +26,26 @@ const mission = (page: Page) => page.evaluate(() => {
   return `${p?.missionId ?? ""}:${p?.stepId ?? ""}`;
 });
 
+interface ShownSubtitle { line: string; mode: string; text: string }
+/**
+ * Keeps every subtitle the page shows, from its first moment (before `page.goto`), and returns a reader of them.
+ * The opening lines play once, some 10 s in all: on a slow CI runner they were over before the test looked
+ * (four runs in December), so the test reads what was shown, not what is on the screen now.
+ */
+async function keepSubtitles(page: Page): Promise<() => Promise<ShownSubtitle[]>> {
+  await page.addInitScript(() => {
+    const shown: ShownSubtitle[] = [];
+    Object.assign(window, { __shownSubtitles: shown });
+    new MutationObserver(() => {
+      const el = document.querySelector<HTMLElement>(".fc-subtitles");
+      if (!el || el.hidden) return;
+      const now = { line: el.dataset.line ?? "", mode: el.dataset.mode ?? "", text: el.textContent ?? "" }, last = shown.at(-1);
+      if (last?.line !== now.line || last.text !== now.text || last.mode !== now.mode) shown.push(now);
+    }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "data-line", "data-mode"] });
+  });
+  return () => page.evaluate(() => (window as unknown as { __shownSubtitles: ShownSubtitle[] }).__shownSubtitles);
+}
+
 async function bootGame(page: Page, errors: string[]): Promise<void> {
   await page.goto("/?world=sf&gfx=default&radius=300&pr=0.75");
   await page.waitForFunction(() => window.__fogcity?.ready && window.__fogcityAudio, {}, { timeout: 150_000 });
@@ -86,34 +106,23 @@ test("real controls play Hot Desk with subtitles, contextual music, the car radi
   await page.route("**/audio/voice/test-tone.ogg", (route) => route.fulfill({ body: TONE, contentType: "audio/ogg" }));
   await page.route("**/audio/voice/missing-line.ogg", (route) => route.fulfill({ status: 404, body: "" }));
 
-  // Every subtitle from the first frame on. The mission says its opening lines on its own clock, so on a slow
-  // machine they can be over before the test's first look at the page: the test reads this list, not the page.
-  await page.addInitScript(() => {
-    const seen: { line: string; text: string }[] = ((window as unknown as { __cues: unknown }).__cues = []);
-    const look = () => {
-      const el = document.querySelector(".fc-subtitles");
-      const line = el?.getAttribute("data-line") ?? "", text = el?.textContent ?? "";
-      if (el && line && text && (seen.at(-1)?.line !== line || seen.at(-1)?.text !== text)) seen.push({ line, text });
-    };
-    new MutationObserver(look).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["data-line"] });
-  });
+  const shownSubtitles = await keepSubtitles(page);
   await bootGame(page, errors);
   // Nothing sounds before a gesture; the opening lines show as subtitles anyway.
   expect((await audio(page)).unlocked).toBe(false);
   const subtitles = page.locator(".fc-subtitles");
-  await expect(subtitles).toBeVisible({ timeout: 120_000 });
-  // The opening line shows cue by cue: check the line id and that the text is a piece of that line's own text.
-  const openingCue = () => page.evaluate(() => (window as unknown as { __cues: { line: string; text: string }[] }).__cues
-    .find((c) => /^hot-desk\.arrive\.line[01]$/.test(c.line) && c.text.includes("Your cofounder:")));
-  let cue = { line: "", text: "" };
-  await expect.poll(async () => (cue = (await openingCue()) ?? cue).line, { timeout: 30_000 }).toMatch(/^hot-desk\.arrive\.line[01]$/);
+  // The subtitle shows the opening line cue by cue: check a cue's line id and that its text is a piece of that
+  // line's own text.
+  const openingCue = async () => (await shownSubtitles()).find((s) => /^hot-desk\.arrive\.line[01]$/.test(s.line));
+  await expect.poll(async () => (await openingCue())?.text ?? "", { timeout: 120_000 }).toContain("Your cofounder:");
+  const cue = (await openingCue())!;
   const lineIndex = Number(cue.line.slice(-1));
   const hotDesk = JSON.parse(readFileSync(join(ROOT, "content/missions/hot-desk.json"), "utf8")) as { steps: { id: string; lines?: { text: string }[] }[] };
   const opening = hotDesk.steps.find((s) => s.id === "arrive")!.lines![lineIndex]!.text;
   const shown = cue.text.replace(/^\s*Your cofounder:\s*/, "").trim();
   expect(shown.length).toBeGreaterThan(0);
   expect(opening).toContain(shown);
-  expect((await audio(page)).subtitle?.mode).toBe("text");
+  expect(cue.mode).toBe("text");
   await page.screenshot({ path: "test-results/audio-subtitles.png" });
 
   // A real key: Escape opens the pause screen and unlocks audio. The radio (in the car at the
