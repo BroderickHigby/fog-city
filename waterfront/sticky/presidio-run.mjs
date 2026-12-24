@@ -31,7 +31,7 @@ export function raceDone(run, race, at) {
 export const AGAIN_S = 60;
 /** How long its note stays (s): time to stop, read and tap. */
 export const AGAIN_NOTE_S = 20;
-export const againText = (device) => (device === 'touch' ? 'Tap Race to run it again' : (device === 'pad' ? 'View' : 'T') + ' · Race again');
+export const againText = (device) => (device === 'touch' ? 'Tap Race again' : (device === 'pad' ? 'View' : 'T') + ' · Race again');
 /** The race ended without the line (unfinished, called off): the run is over with no result. */
 export const runOff = (run) => (run.phase === 'off' ? run : createRun());
 

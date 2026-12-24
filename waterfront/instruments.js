@@ -3,7 +3,7 @@ import { dollars } from './taximeter.mjs';
 import { createStreetMap } from './street-map.js';
 import { distanceText } from './units.mjs';
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
-const formatDistance = distanceText;
+const formatDistance = (m) => distanceText(m).replace(' ', '\u00a0'); // (a narrow card never breaks between a number and its unit)
 const marinaPickup = 'Pick up on Marina Boulevard';
 const parkDrop = 'Drop off at Fort Point';
 const streetNames = {
@@ -131,7 +131,7 @@ export function createInstruments(outbound, geography) {
         : close ? 'Stop beside the rider' : fare.parkRide ? marinaPickup : '')
         : 'Drop off passenger · '+Math.ceil(fare.left)+' s';
       dir = boarding ? 'PASSENGER BOARDING' : close ? 'HOLD THE BRAKE'
-        : (pickup ? 'PICKUP' : 'DROPOFF') + ' ' + formatDistance(distance).replace(' ', '\u00a0'); // (a narrow card breaks before the number, never inside it)
+        : (pickup ? 'PICKUP' : 'DROPOFF') + ' ' + formatDistance(distance);
       // (the card has one distance, to the stop: not a second one to the end of the drawn route)
       if (name.endsWith(' ahead')) name = streetNames[route.street(target.s).name] ?? route.street(target.s).name;
       arrow = close ? '●' : Math.abs(turn)>2.35 ? '↶' : Math.abs(turn)<.35 ? '↑' : turn>0 ? '↱' : '↰';

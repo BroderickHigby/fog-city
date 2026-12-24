@@ -68,7 +68,7 @@ test('the card rows and the board course', () => {
 });
 
 test('the note after an early end names the control in use', () => {
-  assert.equal(againText('touch'), 'Tap Race to run it again');
+  assert.equal(againText('touch'), 'Tap Race again');
   assert.equal(againText('pad'), 'View · Race again');
   assert.equal(againText('keys'), 'T · Race again');
 });
