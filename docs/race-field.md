@@ -81,3 +81,11 @@ quick cars of the same day (`QUICK_RACE` in `tune.mjs`: 0 to 60 mph in 1.9 s, ev
 | Careful (36 m/s top) | 2:34 | 2 to 4 | 1 s or less | 14 to 22 s |
 | Quick (44 m/s top) | 2:15 | 3 to 4 | under 1 s | 46 to 66 s |
 | Race test driver, with NOS and drift | 1:51 | 2 on average | | |
+
+## The spread in the other races
+
+An average driver (robot, 69 mph at most) ended 15th to 17th of 24 in most races, behind nearly every car still racing, and had driven 49 to 68 % of the
+course when the winner was in. The first five rivals keep their pace. The others part around the player while he is far behind the
+leader (`SPREAD`, `spreadOn`, `tierPace` in `race/field.mjs`). A driver close to the leader still has the whole field against him.
+The average driver of `sticky/novice-race.mjs` ends 14th to 17th of 24 without rockets (21st to 24th before) on Castro and Coit Tower.
+A race stays open 105 s after the winner (`FIELD_RULES.dnf`).
