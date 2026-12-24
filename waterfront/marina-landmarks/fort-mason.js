@@ -6,6 +6,7 @@ import { rectFrame, wallRect, sash, rollDoor, shade, gableRoof, hipRoof } from '
 import { PIER_SHEDS, STOREHOUSES, STOREHOUSE_FORM, STOREHOUSE_BRIDGES, BUILDING_A } from './sites.mjs';
 import { BUILDING_A_FLOOR, LOWER_MEADOW, LOWER_MEADOW_PATH } from '../landscape/fort-mason/lower-grade.mjs';
 import { buildUpperFortMason } from './upper-fort-mason.js';
+import { runSteps } from '../air-perf/steps.mjs';
 
 const C = {
   wall: rgb(0xddd1b6), // warm painted concrete sampled against the ground-level frontage
@@ -368,17 +369,22 @@ function buildingA(kit, near, def, ground) {
 }
 
 /** Builds Fort Mason Center into `kit` (always drawn) and `near` (detail). Returns a report. */
-export function buildFortMason(kit, near, { ground }) {
+export function* fortMasonSteps(kit, near, { ground }) {
   const report = { piers: [], storehouses: [] };
   const deck = pierDeckTop(ground);
-  for (const def of PIER_SHEDS) pier(kit, near, def, ground, deck, report.piers);
+  for (const def of PIER_SHEDS) { pier(kit, near, def, ground, deck, report.piers); yield; }
   const bases = new Map();
-  for (const def of STOREHOUSES) { const base = storehouse(kit, near, def, ground); bases.set(def.id, base); report.storehouses.push({ id: def.id, base: +base.toFixed(2) }); }
+  for (const def of STOREHOUSES) { const base = storehouse(kit, near, def, ground); bases.set(def.id, base); report.storehouses.push({ id: def.id, base: +base.toFixed(2) }); yield; }
   bridges(kit, near, bases);
+  yield;
   buildingA(kit, near, BUILDING_A, ground);
+  yield;
   kit.b.parkTurf.drape(LOWER_MEADOW, ground, .095, rgb(0x778655), 2.6);
   for (const [a,b,width] of LOWER_MEADOW_PATH) kit.ground.stripe(a,b,width,ground,.15,rgb(0x898584),1.2);
   report.buildingA = { floor: BUILDING_A_FLOOR, lowGround: Math.min(...[BUILDING_A.nw, BUILDING_A.ne, BUILDING_A.se, BUILDING_A.sw].map(([x, z]) => ground(x, z))) };
+  yield;
   report.upper = buildUpperFortMason(kit, near, {ground});
   return report;
 }
+/** buildFortMason, all its steps at once. */
+export function buildFortMason(...args) { return runSteps(fortMasonSteps(...args)); }

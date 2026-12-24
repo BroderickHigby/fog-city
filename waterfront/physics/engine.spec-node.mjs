@@ -8,6 +8,18 @@ const R = await loadEngine();
 const HZ = WRECK.hz;
 const settle = (w, key, most = 12) => { let t = 0; while (t < most && !w.atRest(key)) { w.step(); t += 1 / HZ; } return t; };
 
+test('a lost download of the engine is not kept: the next call loads it', async () => {
+  const fresh = await import('./engine.mjs?fresh');
+  let calls = 0;
+  const load = async () => { if (++calls === 1) throw new Error('lost'); return { default: { init: async () => {} } }; };
+  await assert.rejects(fresh.loadEngine(load), /lost/);
+  assert.equal(fresh.loadedEngine(), null);
+  await fresh.loadEngine(load);
+  await fresh.loadEngine(load);
+  assert.ok(fresh.loadedEngine());
+  assert.equal(calls, 2, 'loaded once after the lost one');
+});
+
 test('heading round-trips through the quaternion', () => {
   for (const h of [0, .7, -2.1, 3]) assert.ok(Math.abs(Math.atan2(Math.sin(poseOf(headingQuat(h)).heading - h), Math.cos(poseOf(headingQuat(h)).heading - h))) < 1e-6);
   assert.ok(Math.abs(poseOf(headingQuat(1)).up - 1) < 1e-9);
@@ -80,6 +92,16 @@ test('two wrecks far apart each have ground under them (a patch for each group)'
   w.remove('b');
   w.step();
   assert.equal(w.info().patches, 1, 'the patch with no car on it goes');
+  w.dispose();
+});
+
+test('wrecks that slide far leave no trail of ground patches: at most one for each wreck, never none', () => {
+  const w = createWreckWorld({ R, ground: () => 0 }), keys = ['a', 'b', 'c', 'd'];
+  keys.forEach((k, i) => w.add(k, { x: i * 9, y: 0, z: 0, vx: (i - 1.5) * 8, vz: -45, kick: { x: 0, y: 3, z: 0 }, spin: { x: 2, y: 1, z: i } }));
+  let most = 0;
+  for (let i = 0; i < HZ * 8; i++) { w.step(); most = Math.max(most, w.info().patches); }
+  assert.ok(most >= 2 && most <= keys.length, 'most patches at one time: ' + most);
+  for (const k of keys) assert.ok(w.pose(k).y > -.3 && Math.hypot(w.pose(k).x, w.pose(k).z) > 60, k + ' slid far and lies on the ground');
   w.dispose();
 });
 

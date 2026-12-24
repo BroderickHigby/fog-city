@@ -303,3 +303,144 @@ test('texture gate: a far picture is a quarter of its size; a small one is left 
   assert.notEqual(uploadKey(t), uploadKey({ ...t, anisotropy: 8 }));
   assert.notEqual(uploadKey(t), uploadKey({ ...t, colorSpace: '' }));
 });
+
+test('a queued part in steps runs a little after each frame, and all at once at the start', async () => {
+  const { createStartQueue } = await import('./start-queue.js');
+  const { runSteps } = await import('./steps.mjs');
+  let time = 0;
+  const steps = (log, n) => function* () { for (let i = 0; i < n; i++) { log.push(i); time += 3; yield; } return 'done'; };
+  assert.equal(runSteps(steps([], 4)()), 'done');
+  assert.equal(runSteps('finished'), 'finished');
+  const q = createStartQueue({ at: { x: 0, z: 0 }, now: () => time });
+  const near = [], far = [], got = [];
+  q.later('near', [100, 0], steps(near, 5), (r) => got.push(r));
+  assert.deepEqual([near.length, got], [5, ['done']], 'near the start: complete at once');
+  q.later('far', [-1600, 0], steps(far, 9), (r) => got.push(r), () => got.push('late'));
+  q.started();
+  const frame = async () => { q.pump({ x: 0, z: 0 }, false); await new Promise((ok) => setTimeout(ok, 2)); };
+  while (!far.length) await frame();
+  assert.equal(far.length, 2, 'two steps of 3 ms fill the 4 ms of a frame');
+  assert.equal(q.pending(), 1);
+  assert.equal(got.length, 1, 'not handed over before it is complete');
+  for (let i = 0; i < 6; i++) await frame();
+  assert.deepEqual([far.length, got.slice(1), q.pending()], [9, ['done', 'late'], 0]);
+});
+
+test('a part that fails in the middle of its steps is dropped and the next one is built', async (t) => {
+  const { createStartQueue } = await import('./start-queue.js');
+  t.mock.method(console, 'warn', () => {});
+  const q = createStartQueue({ at: { x: 0, z: 0 } }), got = [];
+  q.later('broken', [-1600, 0], function* () { yield; throw Error('no'); }, () => got.push('broken'));
+  q.later('fine', [-1700, 0], function* () { yield; return 1; }, () => got.push('fine'));
+  q.started();
+  for (let i = 0; i < 20 && q.pending(); i++) { q.pump({ x: 0, z: 0 }, false); await new Promise((ok) => setTimeout(ok, 2)); }
+  assert.deepEqual([got, q.info().failed, q.pending()], [['fine'], 1, 0]);
+});
+
+test('a linking shader program is asked about within a small time a frame, and not at every draw', async () => {
+  const { createReadyAsker } = await import('./shader-gate.js');
+  let t = 0;
+  const program = (linked = () => false, cost = 0.4) => ({ n: 0, isReady() { this.n++; t += cost; return linked(); } });
+  const asker = createReadyAsker({ now: () => t });
+  let done = false;
+  const a = program(() => done);
+  asker.frame();
+  for (let i = 0; i < 5; i++) assert.equal(asker.ready(a), false);
+  assert.equal(a.n, 1);
+  for (let i = 0; i < 40; i++) { asker.frame(); asker.ready(a); }
+  assert.ok(a.n >= 5 && a.n <= 9, `${a.n} questions in 40 frames`);
+  done = true;
+  for (let i = 0; i < 9; i++) { asker.frame(); asker.ready(a); }
+  const n = a.n;
+  assert.equal(asker.ready(a), true);
+  assert.equal(a.n, n); // (a linked program is not asked about again)
+  // many at once: the frame's time is the limit, and each gets its turn
+  const many = Array.from({ length: 30 }, () => program());
+  asker.frame();
+  for (const p of many) asker.ready(p);
+  assert.ok(many.filter((p) => p.n).length <= 3);
+  for (let i = 0; i < 40; i++) { asker.frame(); for (const p of many) asker.ready(p); }
+  assert.ok(many.every((p) => p.n > 0));
+});
+
+test('the first seconds of each drive have no limit on questions', async () => {
+  const { createStartWindow } = await import('./shader-gate.js');
+  const free = createStartWindow(5000);
+  assert.equal(free(false, 0), false);
+  assert.equal(free(true, 1000), true);
+  assert.equal(free(true, 5999), true);
+  assert.equal(free(true, 6000), false);
+  assert.equal(free(false, 7000), false);
+  assert.equal(free(true, 8000), true); // (back from the menu: a new drive)
+});
+
+test('in Chrome a frame stops asking once a question was slow, and asks again in the next one', async () => {
+  const { createReadyAsker } = await import('./shader-gate.js');
+  let t = 0, cost = 0.01;
+  const programs = Array.from({ length: 40 }, () => ({ n: 0, linked: false, isReady() { this.n++; t += cost; return this.linked; } }));
+  const asker = createReadyAsker({ now: () => t, turnsOff: true });
+  for (let i = 0; i < 5; i++) { asker.frame(); for (const p of programs) asker.ready(p, 2); }
+  assert.ok(programs.every((p) => p.n === 5)); // (quick questions: everyone, every frame)
+  cost = 50;
+  asker.frame();
+  for (const p of programs) asker.ready(p, 2);
+  assert.equal(programs.reduce((n, p) => n + p.n, 0), 201); // (one slow answer ends this frame's questions)
+  cost = 0.01;
+  for (const p of programs) p.linked = true;
+  asker.frame();
+  assert.ok(programs.every((p) => asker.ready(p, 2)));
+});
+
+test('questions about linked programs are limited only in the engine of Safari, unless the address says so', async () => {
+  const { asksLimited } = await import('./shader-gate.js');
+  const p = (s) => new URLSearchParams(s);
+  assert.equal(asksLimited(p(''), 'Google Inc.'), false);
+  assert.equal(asksLimited(p(''), 'Apple Computer, Inc.'), true);
+  assert.equal(asksLimited(p('askLimit=1'), 'Google Inc.'), true);
+  assert.equal(asksLimited(p('askLimit=0'), 'Apple Computer, Inc.'), false);
+});
+
+test('pictures go up in strips in every browser, unless the address says so', async () => {
+  const { stripsAllowed } = await import('./governor.js');
+  assert.equal(stripsAllowed(new URLSearchParams('')), true);
+  assert.equal(stripsAllowed(new URLSearchParams('texStrips=0')), false);
+});
+
+test('shader gate: the menu makes linked programs ready to use, a few a frame, each one once', async () => {
+  const { createPrimer } = await import('./shader-gate.js');
+  let t = 0;
+  const make = (linked) => ({ linked, uses: 0, asked: 0, isReady() { this.asked++; return this.linked; }, getUniforms() { this.uses++; t += 2; }, getAttributes() {} });
+  const programs = Array.from({ length: 10 }, () => make(true));
+  const prime = createPrimer({ now: () => t, budgetMs: 4 });
+  assert.equal(prime(programs), 2); // (2 ms each, 4 ms a frame)
+  for (let i = 0; i < 8; i++) prime(programs);
+  assert.ok(programs.every((p) => p.uses === 1));
+  // Programs that are still linking are not used, end the frame's questions, and do not stop the ones behind them.
+  const waiting = Array.from({ length: 6 }, () => make(false)), late = make(true);
+  const all = [...programs, ...waiting, late];
+  prime(all);
+  assert.equal(waiting.reduce((n, p) => n + p.asked, 0), 4);
+  for (let i = 0; i < 6; i++) prime(all);
+  assert.equal(late.uses, 1);
+  assert.ok(waiting.every((p) => p.uses === 0));
+  assert.equal(prime([]), 0);
+});
+
+test('shader gate: the menu compiles what has changed since the warm-up, and nothing twice', async () => {
+  const { createLateCompiler } = await import('./shader-gate.js');
+  const material = { version: 0 }, other = { version: 0 };
+  const mesh = (m, more = {}) => ({ isMesh: true, material: m, children: [], geometry: { attributes: { position: 1 } }, ...more });
+  const a = mesh(material), b = mesh(material), pair = mesh([material, other]), many = mesh(material, { isInstancedMesh: true });
+  const scene = { children: [a, b, pair, many, { children: [] }] };
+  const handed = [];
+  const step = createLateCompiler({ compile: (list) => handed.push(...list), read: 3, most: 2, rest: 1 });
+  for (let i = 0; i < 20; i++) step(scene);
+  assert.ok(handed.includes(pair) && handed.includes(many));
+  assert.equal(handed.filter((o) => o === a || o === b).length <= 1, true); // (the same material on the same kind of object)
+  const n = handed.length;
+  for (let i = 0; i < 20; i++) step(scene);
+  assert.equal(handed.length, n);
+  other.version++; // (its maps came in)
+  for (let i = 0; i < 20; i++) step(scene);
+  assert.deepEqual(handed.slice(n), [pair]);
+});

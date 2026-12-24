@@ -24,10 +24,14 @@ function display(body, spec, fallback, origin, aspect) {
   return { texture, ctx: canvas.getContext('2d'), canvas };
 }
 
-export function createCabInterior(body, displays, origin = new T.Vector3()) {
+/** The dials are drawn again at most this often (ms): seen from the seat, and seen from outside through the glass. A moving
+ *  needle drew and uploaded them nearly every frame; in Safari's engine each upload copies the picture back first. */
+export const DIALS_INSIDE_MS = 40, DIALS_OUTSIDE_MS = 250;
+
+export function createCabInterior(body, displays, origin = new T.Vector3(), now = () => performance.now()) {
   const cluster = display(body,displays?.cluster,CLUSTER,origin,3.15);
   const meter = display(body,displays?.meter,METER,origin,3.15);
-  let shownSpeed = -1, shownRpm = -1, shownFare;
+  let shownSpeed = -1, shownRpm = -1, shownFare, drawnAt = -Infinity, seatAt = -Infinity;
   // Both dials sweep 240 degrees. Keep the lower marks inside the 122 px display.
   const angle = fraction => Math.PI * (5 + 8 * fraction) / 6;
   function instruments(mph, rpm) {
@@ -88,7 +92,9 @@ export function createCabInterior(body, displays, origin = new T.Vector3()) {
       const mph=Math.min(120,Math.round(Math.abs(speed)*2.237));
       // Ignore sub-pixel needle movements to avoid uploading a texture every frame.
       const revs = T.MathUtils.clamp(Math.round(rpm / 25) * 25, 0, 6000);
-      if (mph !== shownSpeed || revs !== shownRpm) {
+      const t = now();
+      if ((mph !== shownSpeed || revs !== shownRpm) && t - drawnAt >= (t - seatAt < 200 ? DIALS_INSIDE_MS : DIALS_OUTSIDE_MS)) {
+        drawnAt = t;
         instruments(mph, revs);
         shownSpeed = mph;
         shownRpm = revs;
@@ -101,6 +107,7 @@ export function createCabInterior(body, displays, origin = new T.Vector3()) {
       ctx.fillText(fare,canvas.width/2,canvas.height*.73);texture.needsUpdate=true;
     },
     view(camera, look) {
+      seatAt = now();
       body.getWorldQuaternion(q);
       eye.set(.27,1.34,.21); body.localToWorld(eye);
       lookRotation.set(-.095-look.pitch,-look.yaw,0,'YXZ');

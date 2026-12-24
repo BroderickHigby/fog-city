@@ -186,8 +186,8 @@ export const CAR = {
  * with little friction, keeps most of the grip and eases the nose parallel; 20 to 45 degrees is
  * today's rule with a higher grip floor; over 45 degrees is today's rule. A hit on another car
  * spins a race car by at most `bodyKick` and scrapes with less friction (a rear-end passes at most
- * `rearPass` of the closing speed and spins nothing); a prop that breaks costs
- * at most `propLoss` of the speed and spins it by at most `propKick`. A landing below
+ * `rearPass` of the closing speed and spins nothing); a prop that breaks takes
+ * its share of the momentum by its weight and spins the car by at most `propKick`. A landing below
  * `landingFree` costs no speed, and at most `landingLoss` above it.
  */
 export const RACE_CONTACT = {
@@ -203,7 +203,6 @@ export const RACE_CONTACT = {
   // closing speed to it and spins neither car (race plan target 30).
   rearCos: 0.8660254037844387, // cos 30 degrees
   rearPass: 0.3,
-  propLoss: 0.08,
   propKick: 0.25,
   landingFree: 4,
   landingLoss: 0.05,
@@ -698,11 +697,10 @@ export function stepCar(
             ? boxHit({ mass: CAR.mass, k2: CAR.yawK2, x: metX, z: metZ, vx, vz }, body, box, CAR.bodyRestitution, race ? RACE_CONTACT.bodyFriction : CAR.boxFriction, rigid)!
             : bodyHit({ mass: CAR.mass, k2: CAR.yawK2, x, z, vx, vz }, body, res.circle!, res.nx, res.nz, CAR.bodyRestitution)!;
           if (race && body.breakSpeed !== undefined) {
-            // Race tune: a prop that breaks costs at most propLoss of the speed and spins by propKick.
-            const dvx = h.vx - vx, dvz = h.vz - vz, dv = Math.sqrt(dvx * dvx + dvz * dvz);
-            const most = RACE_CONTACT.propLoss * Math.sqrt(vx * vx + vz * vz), k = dv > most ? most / dv : 1;
-            vx += dvx * k;
-            vz += dvz * k;
+            // Race tune: a prop that breaks takes its share of the momentum by its weight, and spins the car by at
+            // most propKick.
+            vx = h.vx;
+            vz = h.vz;
             yawRate += clamp(h.kick, -RACE_CONTACT.propKick, RACE_CONTACT.propKick);
           } else if (race && nx * fx + nz * fz < -RACE_CONTACT.rearCos && h.contact.j > 1e-9) {
             // Race tune, a rear-end (the race car runs into the back of a car ahead within 30

@@ -32,6 +32,8 @@ export function createRoadLight() {
   let cells, valid = false;
   return {
     setLamps(byCell) { cells = byCell; valid = false; },
+    /** A lamp went out or came back: draw the map again. */
+    relight() { valid = false; },
     update({ x, z }, level) {
       strength.value = cells ? level : 0;
       if (!cells || level <= 0) return;
@@ -46,6 +48,7 @@ export function createRoadLight() {
       for (let i = first(left); i <= last(left); i++) {
         for (let j = first(top); j <= last(top); j++) {
           for (const lamp of cells.get(i + ',' + j) ?? []) {
+            if (lamp.out) continue;
             const u = lamp.x - 3.4 * lamp.nx - left, v = lamp.z - 3.4 * lamp.nz - top;
             if (u > -reach && u < size + reach && v > -reach && v < size + reach)
               illuminate(data, u, v, lamp.nx, lamp.nz);
