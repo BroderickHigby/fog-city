@@ -73,6 +73,8 @@ export const earlyGrid = opening
       },
     })
   : null;
+// The menu has its first look: index.html's first script kept the page's raw words out of sight until now.
+document.documentElement.classList.remove('menu-coming');
 
 function openRadio(opening) {
   const audioContext = new AudioContext();
