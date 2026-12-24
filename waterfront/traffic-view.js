@@ -1,7 +1,7 @@
 import { placeVehicle } from './vehicle-ground.mjs';
 import { vehicleFamilyFar, vehicleFamilyTiers } from './family-models.js';
 import { createFleetLighting, refineFamily } from './taxi-lighting/fleet.js';
-import { fleetTier, tierSlots } from './fleet-tiers.mjs';
+import { carPixels, fleetTier, tierSlots } from './fleet-tiers.mjs';
 import { electricVehicles, sportsVehicles, streetVehicles } from './street-vehicles.mjs';
 import * as T from 'three';
 import { STREET_COLORS } from './fleet-colors.mjs';
@@ -9,6 +9,8 @@ import { fleetPaint } from './taxi-lighting/fleet-materials.js';
 import { parkingShade } from './parked-detail.mjs';
 import { skyShadeOn } from './car-finish/sky-shade.mjs';
 import { warm } from './load-time/warm.js';
+import { pageQuality } from './load-time/quality.js';
+import { bodySize, createDistanceCars, distanceBodies, distanceCarsOn } from './car-finish/distance-cars.js';
 // Each moving car starts with its shared grid body or distant mesh.
 // After the menu is playable it swaps to the normal three distance tiers.
 export async function createTrafficView(scene, traffic, vehicleSurface) {
@@ -98,9 +100,20 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
     fleet.drop(old.lamps);
     cars[i] = next;
   }
+  // Far cars wear their family's distance body, all in one draw (car-finish/distance-cars.js). On Low, and until the
+  // file is here, they keep the family's far mesh.
+  let bodies = null;
+  if (distanceCarsOn && pageQuality.level !== 'low') void distanceBodies().then((shapes) => {
+    if (!shapes) return;
+    const layer = createDistanceCars(group, shapes, { families: [...new Set(traffic.vehicles.map((v) => v.model.id))], capacity: traffic.vehicles.length, name: 'traffic:distance' });
+    layer.mesh.visible = false;
+    return warm(layer.mesh).then(() => { bodies = layer; });
+  });
+  const tint = new T.Color();
   const shade = skyShadeOn ? parkingShade(scene, traffic.vehicles.length) : null;
   function update(player, dt) {
     let shaded = 0;
+    bodies?.begin();
     traffic.vehicles.forEach((v, i) => {
       const car = cars[i],
         { root, lamps, wheels } = car,
@@ -109,14 +122,21 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
       root.visible = distance < 310 && !v.taken;
       if (!root.visible) return;
       if (car.shown) {
-        const tier = fleetTier(distance, car.tier);
-        if (tier !== car.tier) {
+        const tier = fleetTier(distance, car.tier), body = tier === 2 && Boolean(bodies?.has(v.model.id));
+        if (tier !== car.tier || body !== car.body) {
           car.tier = tier;
-          for (const t of car.tiers) t.visible = t === car.shown[tier];
+          car.body = body;
+          for (const t of car.tiers) t.visible = !body && t === car.shown[tier];
         }
       }
       lamps.update(v.braking, c.speed, dt);
       placeVehicle(root, null, c, null, vehicleSurface, undefined, v.rock);
+      if (car.body) {
+        root.updateMatrix();
+        car.size = bodySize(carPixels(distance), car.size);
+        bodies.put(v.model.id, car.size, root.matrix, tint.set(v.paint));
+        return;
+      }
       if (shade && distance < 65 && c.grounded !== false) {
         root.updateMatrix();
         shade.place(shaded++, root.matrix, v.model.bodyWidthM, v.model.lengthM);
@@ -130,6 +150,7 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
       });
     });
     shade?.finish(shaded);
+    bodies?.finish();
     fleet.update();
   }
   return { group, update, lighting: fleet };
