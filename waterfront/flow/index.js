@@ -87,8 +87,8 @@ export function attachFlow(ctx) {
       const seconds = Math.round(FLOW.off / 60);
       view.message('off', 'Watch out for people', (lostToBump ? 'Chain lost. ' : '') + 'Flow is off for ' + seconds + ' s', VIEW.off);
       lostToBump = false;
-    } else if (h.kind === 'street' && record.show('street')) {
-      ctx.notes.note({ title: 'Moves count on the street', line: 'Sidewalks, lawns and plazas are for people: nothing scores there.', kind: 'flow', tone: 'gold', glyph: '×', priority: 1, key: 'flow-street', ms: 6500 });
+    } else if (h.kind === 'street' && (ctx.notes.mayIntroduce?.() ?? true) && record.show('street')) {
+      ctx.notes.note({ title: 'Moves count on the street', line: 'Sidewalks, lawns and plazas are for people.', kind: 'flow', tone: 'gold', glyph: '×', priority: 1, key: 'flow-street', ms: 5200, intro: true });
     }
   }
 

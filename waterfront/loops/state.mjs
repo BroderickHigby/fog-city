@@ -4,16 +4,17 @@
  * `g` is main.js's ctx.get(); `racing` the race owns the car; `run` the Playground run in progress ({ id, kind }) or null;
  * `shift` a fare shift or the daily shift is on; `card` the Playground shows a challenge's start or result card;
  * `map` the city map is open (it covers the whole HUD, the notes too); `quiet` the ten-minute loop has the screen
- * (quiet.mjs): nothing of the loops shows and nothing new starts.
+ * (quiet.mjs): nothing of the loops shows and nothing new starts; `calm` an ordinary fare or shift keeps a calm screen
+ * (quiet.mjs isCalm): the loops go on, only the HUD and the notes hold back.
  */
-export function loopState(g, { racing = false, run = null, shift = false, card = false, map = false, quiet = false } = {}) {
+export function loopState(g, { racing = false, run = null, shift = false, card = false, map = false, quiet = false, calm = false } = {}) {
   const intro = g.mode === 'intro';
   const menu = Boolean(g.menuOpen);
   const onFoot = Boolean(g.walking);
   const atWheel = g.mode === 'driver' && Boolean(g.car) && !onFoot && g.riding !== 'tram';
   const fare = g.fare && (g.fare.phase === 'pickup' || g.fare.phase === 'drop') ? g.fare.phase : null;
   return {
-    intro, menu, onFoot, racing: Boolean(racing), run, fare, shift: Boolean(shift), card: Boolean(card), map: Boolean(map), quiet: Boolean(quiet),
+    intro, menu, onFoot, racing: Boolean(racing), run, fare, shift: Boolean(shift), card: Boolean(card), map: Boolean(map), quiet: Boolean(quiet), calm: Boolean(calm) && !quiet,
     driving: atWheel && !intro,
     free: atWheel && !intro && !menu && !racing && !run && !fare && !shift && !g.autopilot && !quiet,
     roam: atWheel && !intro && !menu && !racing && !run && fare !== 'drop' && !shift && !g.autopilot && !quiet,

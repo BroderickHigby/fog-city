@@ -10,7 +10,10 @@
 //
 //   const box = ctx.hud.slot('left', el('div', { id: 'gigs-tracker' }), { order: 10 });
 //
-// All of it, the chips too, is hidden while the ten-minute loop has the screen (state.quiet, quiet.mjs).
+// All of it, the chips too, is hidden while the ten-minute loop has the screen (state.quiet, quiet.mjs). On any other
+// fare or shift (state.calm) the columns show only a child marked data-calm="now": a rider's request or a regular's line
+// for the moment it is said, and a regular's question while it waits for the answer. The game hides its place name and
+// shift total then, so on a computer the left column starts at the top.
 // The two columns are hidden while the game holds the HUD (state.hold: the start screen, a menu, a race,
 // a Playground run or card), with the driving HUD itself, in photo mode and in trailer shots; the notes stay
 // (they hold their own queue), except over a Playground card. A slot child with data-hold="keep" stays shown
@@ -55,7 +58,7 @@ const CSS = `
 #loops-hud.perf .loops-col[data-slot=left]{top:138px}
 #loops-hud .loops-col[data-slot=right]{right:16px;top:132px;align-items:flex-end}
 #loops-hud.hold .loops-col>:not([data-hold=keep]){display:none}
-#loops-hud.card .loops-col>*{display:none}
+#loops-hud.card .loops-col>*,#loops-hud.calm .loops-col>:not([data-calm=now]){display:none}
 #loops-hud .loops-col>*{max-width:100%}
 #loops-hud .loops-col #hud-notes{position:static;width:100%}
 #loops-chips{display:contents}
@@ -110,6 +113,8 @@ const CSS = `
 @media (pointer:fine) and (max-height:560px){
   #loops-hud .loops-col[data-slot=left]:has(>:is(#regular-card,#request-card,#grip-card):not([hidden]),>#viewer-card.look:not([hidden]))>:is([data-order="14"],[data-order="15"]){display:none}
 }
+/* The calm screen of a fare on a computer: the place name and the shift total are gone, the rider's words take their place. */
+@media (pointer:fine){#loops-hud.calm .loops-col[data-slot=left]{top:18px}}
 /* A narrow desktop window: the race caption (top middle, up to 520 px wide) reaches over the left column. */
 @media (pointer:fine) and (max-width:1150px){
   body:has(#race-caption:not([hidden])) #loops-hud .loops-col[data-slot=left]{visibility:hidden}
@@ -135,7 +140,7 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
   const meter = $('hud')?.querySelector('.shift-meter');
   if (meter) meter.append(chips); else layer.append(chips);
   const hosts = { ...cols, chips };
-  let hold = null, hidden = null, card = null, quiet = false;
+  let hold = null, hidden = null, card = null, quiet = false, calm = false;
   const media = (q) => { try { return globalThis.matchMedia?.(q) ?? null; } catch { return null; } };
   const short = media(SHORT), over = media(CAPTION_OVER), bayOver = media(BAYFM_OVER), sideways = media(PHONE_SIDEWAYS);
   const placed = []; // [node, home slot name, order]
@@ -159,7 +164,8 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
   short?.addEventListener?.('change', () => { for (const [node, name, order] of placed) if (node.parentNode !== hostOf(name, order)) insert(hostOf(name, order), node, order); });
 
   /** Once a frame: show or hide the columns with the game's state. In the quiet of the ten-minute loop (quiet.mjs)
-   *  nothing of the loops shows: not the columns, not the notes, not the chips in the shift total. */
+   *  nothing of the loops shows: not the columns, not the notes, not the chips in the shift total. In the calm of an
+   *  ordinary fare only what the rider says now shows. */
   function update(state) {
     const hud = $('hud');
     const q = Boolean(state?.quiet);
@@ -170,6 +176,8 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
     if (h !== hold) { hold = h; layer.classList.toggle('hold', h); }
     const c = Boolean(state?.card);
     if (c !== card) { card = c; layer.classList.toggle('card', c); }
+    const k = Boolean(state?.calm);
+    if (k !== calm) { calm = k; layer.classList.toggle('calm', k); }
   }
 
   let caption = null, toggle = null;
@@ -198,5 +206,5 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
     return Boolean(viewer && !viewer.hidden && viewer.classList.contains('look'));
   }
 
-  return { slot, update, coveredByCaption, cardsHoldNotes, layer, info: () => ({ hidden: layer.hidden, hold: Boolean(hold), card: Boolean(card), quiet, short: Boolean(short?.matches), left: cols.left.children.length, right: cols.right.children.length, chips: chips.children.length }) };
+  return { slot, update, coveredByCaption, cardsHoldNotes, layer, info: () => ({ hidden: layer.hidden, hold: Boolean(hold), card: Boolean(card), quiet, calm, short: Boolean(short?.matches), left: cols.left.children.length, right: cols.right.children.length, chips: chips.children.length }) };
 }

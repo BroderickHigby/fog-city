@@ -43,6 +43,9 @@
 //             quiet     the ten-minute loop (waterfront/sticky) has the screen: nothing of the loops shows, nothing new
 //                       starts, and only the modules in quiet.mjs RUNS_QUIET run their frames; what the notes say
 //                       waits for one short note after its results card (free and roam are false)
+//             calm      an ordinary fare or shift keeps a calm screen (quiet.mjs isCalm): the modules go on, but the HUD
+//                       shows only a slot child marked data-calm="now" (what the rider says, while they say it) and the
+//                       notes wait for one short note after the fare. Say nothing now that is stale by then
 //             onFoot, menu, intro, hold (true: nothing new on the HUD now: also while the map is open, and in the quiet) }
 //   info()     for tests and pictures; summary() rows for the Career panel: [{ id, label, value, of?, detail? }]
 //   sections   the module's own pages in the Career panel: [{ id, title, order?, badge?(), render(host) }].
@@ -63,7 +66,7 @@
 import { emitGameEvent, onGameEvent, recentGameEvents } from '../game-events.mjs';
 import { attachNotes, mayIntroduce, note, notes } from '../hud-notes/index.js';
 import { loopState, readPlayground } from './state.mjs';
-import { createHeldNotes, createQuiet, RUNS_QUIET } from './quiet.mjs';
+import { createHeldNotes, createQuiet, isCalm, RUNS_QUIET } from './quiet.mjs';
 import { createHud } from './hud.js';
 import { addStyle, PANEL_BLOCKS_CSS } from './ui.js';
 import { attachCareer } from '../career/index.js';
@@ -117,15 +120,16 @@ export function attachLoops(main) {
   };
   // (a fare shift or the daily shift is on: their own combo scores the driving)
   const shiftOn = () => { const c = document.body.classList; return c.contains('sticky-shift') || c.contains('daily-on'); };
-  const quiet = createQuiet();
+  const quiet = createQuiet(), calm = createQuiet({ is: isCalm });
   const look = (g, dt = 0) => {
     readPlayground(playground(), pg);
-    return loopState(g, { racing: Boolean(race?.locked?.()), run: runNow(), shift: shiftOn(), card: CARD_PHASES.has(pg.phase), map: pg.map, quiet: quiet(document.body.classList, dt) });
+    const classes = document.body.classList;
+    return loopState(g, { racing: Boolean(race?.locked?.()), run: runNow(), shift: shiftOn(), card: CARD_PHASES.has(pg.phase), map: pg.map, quiet: quiet(classes, dt), calm: calm(classes, dt) });
   };
   let state = look(get());
-  // (in the quiet a module's note waits here, and the wait ends in one note: quiet.mjs)
+  // (in the quiet and in the calm a module's note waits here, and the wait ends in one note: quiet.mjs)
   const held = createHeldNotes();
-  const say = (n) => (state.quiet ? held.add(n) : note(n));
+  const say = (n) => (state.quiet || state.calm ? held.add(n) : note(n));
   const hud = createHud({ $: main.$, perf: params.has('perf') });
   addStyle('loops-panel-blocks', PANEL_BLOCKS_CSS);
   const mods = [];
@@ -154,7 +158,7 @@ export function attachLoops(main) {
   attachNotes({
     // (and while Dax's or Bay FM's caption covers the column the notes are in, or on a phone held sideways the cable car
     // at the grip or a coin viewer's look fills it)
-    busy: () => state.hold || document.body.classList.contains('album-photo') || hud.coveredByCaption() || hud.cardsHoldNotes(),
+    busy: () => state.hold || state.calm || document.body.classList.contains('album-photo') || hud.coveredByCaption() || hud.cardsHoldNotes(),
     place: (layer) => { layer.dataset.hold = 'keep'; hud.slot('left', layer, { order: 100 }); },
   });
 
@@ -181,10 +185,9 @@ export function attachLoops(main) {
     const tick = g.simTick ?? lastTick;
     const ticks = Math.max(0, Math.min(600, tick - lastTick));
     lastTick = tick;
-    const was = state.quiet;
     state = look(g, dt);
     hud.update(state);
-    if (was && !state.quiet) { const n = held.take(); if (n) note(n); }
+    if (held.size() && !state.quiet && !state.calm) note(held.take());
     const f = { dt, ticks, t, g, state };
     for (const mod of mods) {
       if (mod.off || !mod.m.frame) continue;

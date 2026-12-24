@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHeldNotes, createQuiet, isQuiet, LINGER_S, MOST_HELD, QUIET_CLASSES, RUNS_QUIET } from './quiet.mjs';
+import { CALM_CLASSES, createHeldNotes, createQuiet, isCalm, isQuiet, LINGER_S, MOST_HELD, QUIET_CLASSES, RUNS_QUIET } from './quiet.mjs';
 import { loopState } from './state.mjs';
 
 const classes = (...on) => ({ contains: (c) => on.includes(c) });
@@ -35,6 +35,24 @@ test('in the quiet nothing is free to start and the HUD holds; driving still cou
   assert.equal(loopState(g).quiet, false);
   assert.ok(RUNS_QUIET.includes('streets') && RUNS_QUIET.includes('sounds'));
   assert.ok(!RUNS_QUIET.includes('requests') && !RUNS_QUIET.includes('regulars') && !RUNS_QUIET.includes('gigs') && !RUNS_QUIET.includes('happenings'));
+});
+
+test('an ordinary fare or shift is calm, not quiet: the loops go on and only the HUD and the notes hold back', () => {
+  assert.deepEqual([...CALM_CLASSES], ['drive-hud', 'sticky-shift-card']);
+  assert.equal(isCalm(classes('drive-hud')), true);
+  assert.equal(isCalm(classes('sticky-shift-card')), true, 'the shift\'s result card has the screen');
+  assert.equal(isCalm(classes('sticky-shift', 'loop-hud')), false);
+  assert.equal(isQuiet(classes('drive-hud')), false);
+  const calm = createQuiet({ is: isCalm });
+  assert.equal(calm(classes('drive-hud'), 0.016), true);
+  assert.equal(calm(classes(), LINGER_S / 2), true, 'the drop-off: the receipt comes first');
+  assert.equal(calm(classes(), LINGER_S / 2), false);
+  const g = { mode: 'driver', car: {}, fare: { phase: 'pickup', tripId: 't1' }, menuOpen: false };
+  const plain = loopState(g), s = loopState(g, { calm: true });
+  assert.deepEqual({ ...s, calm: false }, plain, 'nothing else of the state changes');
+  assert.equal(s.roam, true);
+  assert.equal(s.hold, false);
+  assert.equal(loopState(g, { calm: true, quiet: true }).calm, false, 'the quiet of the ten-minute loop goes first');
 });
 
 test('the notes made in the quiet come back as one: the most important, and how many more', () => {

@@ -16,7 +16,7 @@
 // The horn is not in the game's state, so this module counts the game's own horn inputs as main.js reads them:
 // H (not with Alt, Ctrl or Command, not typed into a field or the menu), the touch horn, the pad's first button.
 import { money } from '../loops/ui.js';
-import { KINDS, chooseRequest, createJudge, cardKey, cardText, riderLine, routeFacts, stepJudge, tipFor, verdict, verdictLine } from './rules.mjs';
+import { KINDS, chooseRequest, createJudge, createMoments, cardKey, cardText, riderLine, routeFacts, stepJudge, tipFor, verdict, verdictLine } from './rules.mjs';
 import { SIGHTS } from './sights.mjs';
 import { createRecord } from './record.mjs';
 import { createCard } from './card.js';
@@ -37,7 +37,7 @@ export function attachFareRequests(ctx) {
   ctx.hud?.slot?.('left', card.node, { order: 12 });
   const page = createPage({ totals: () => record.totals() });
 
-  let active = null; // { tripId, kind, judge, quote, ticks, asked, lost, title }
+  let active = null; // { tripId, kind, judge, moment, quote, ticks, asked, lost, title }
   let pending = null; // { tripId, ticks, polled } a rider aboard, the mood not known yet
   let seenTrip = null; // the last trip whose boarding was handled
   let forced = null; // a test's chosen kind for the next rider (api.ask)
@@ -85,7 +85,7 @@ export function attachFareRequests(ctx) {
     if (!choice.kind) return;
     const judge = createJudge(choice.kind, { car: g.car, fare, horns, sight: choice.sight });
     const title = choice.kind === 'scenic' && choice.sight ? KINDS.scenic.title + ' · ' + choice.sight.name : KINDS[choice.kind].title;
-    active = { tripId: fare.tripId, kind: choice.kind, judge, quote: fare.quoteCents ?? 0, ticks: 0, asked: false, lost: 0, title, line: riderLine(choice.kind, fare.tripId, choice.sight) };
+    active = { tripId: fare.tripId, kind: choice.kind, judge, moment: createMoments(), quote: fare.quoteCents ?? 0, ticks: 0, asked: false, lost: 0, title, line: riderLine(choice.kind, fare.tripId, choice.sight) };
   }
 
   // ------------------------------------------------------------------ the drop-off
@@ -160,8 +160,10 @@ export function attachFareRequests(ctx) {
           if (!active.asked && active.ticks >= ASK_AFTER) {
             active.asked = true;
             const k = KINDS[active.kind];
-            ctx.notes?.note?.({ label: 'Rider\'s request', title: active.title, line: '“' + active.line + '”', kind: 'request', tone: k.tone, glyph: k.glyph, key: 'request', priority: 1, ms: 4600 });
+            // (on the calm screen of a fare the card alone says it, for a moment: a note would come after the ride)
+            if (!s.calm) ctx.notes?.note?.({ label: 'Rider\'s request', title: active.title, line: '“' + active.line + '”', kind: 'request', tone: k.tone, glyph: k.glyph, key: 'request', priority: 1, ms: 4600 });
           }
+          card.now(active.moment(active.judge, active.asked, f.ticks));
         }
       } else if (fare?.tripId !== active.tripId && (active.lost += f.ticks) > LOST_AFTER) active = null;
     }

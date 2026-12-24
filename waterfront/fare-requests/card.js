@@ -1,7 +1,7 @@
 // The request card on the driving HUD (left column, order 12, under the gig tracker): only while a rider with a
 // request is aboard. Two short lines on a desktop: the request and its live state ("Scenic way · 420 m ↗"), then
 // what the rider wants ("Pass the Painted Ladies"). One line on a phone and on a short desktop window. Text only:
-// no clicks, no focus.
+// no clicks, no focus. On the calm screen of a fare it shows for a moment only (now(), rules.mjs createMoments).
 // Cheap: show() compares the words with the last ones written and touches the page only for a change.
 import { addStyle, el, TONES } from '../loops/ui.js';
 
@@ -39,7 +39,7 @@ export function createCard() {
   const title = el('span', { class: 'rq-title' }), value = el('span', { class: 'rq-value' });
   const goal = el('div', { class: 'rq-goal' });
   const node = el('div', { id: 'request-card', hidden: true, attrs: { role: 'status', 'aria-live': 'polite' } }, el('div', { class: 'rq-top' }, glyph, title, value), goal);
-  let shown = false, lastTitle = null, lastValue = null, lastGoal = null, lastState = null, lastTone = null, lastGlyph = null;
+  let shown = false, lastTitle = null, lastValue = null, lastGoal = null, lastState = null, lastTone = null, lastGlyph = null, lastNow = null;
 
   /** Show the words of rules.mjs cardText() in the kind's tone. Writes only what changed. */
   function show(text, tone = 'gold', mark = '') {
@@ -63,5 +63,7 @@ export function createCard() {
     if (shown) { node.hidden = true; shown = false; }
     return false;
   }
-  return { node, show, hide, isShown: () => shown, info: () => ({ shown, title: lastTitle, value: lastValue, goal: lastGoal, state: lastState }) };
+  /** Is this a moment the calm screen of a fare shows the card (loops/hud.js data-calm)? */
+  function now(on) { if (on !== lastNow) { lastNow = on; node.dataset.calm = on ? 'now' : ''; } }
+  return { node, show, hide, now, isShown: () => shown, info: () => ({ shown, now: Boolean(lastNow), title: lastTitle, value: lastValue, goal: lastGoal, state: lastState }) };
 }

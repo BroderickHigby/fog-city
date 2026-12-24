@@ -99,7 +99,11 @@ export function createCard({ onAnswer = () => {} } = {}) {
   function write(v) {
     // (mode classes have a prefix: the game's own style.css has a global .line)
     const cls = 'rg-m-' + v.mode + (v.question ? ' rg-q' : '');
-    if (node.className !== cls) node.className = cls;
+    if (node.className !== cls) {
+      node.className = cls;
+      // (the calm screen of a fare shows the card only while the regular talks or waits for an answer: loops/hud.js)
+      node.dataset.calm = v.mode === 'line' || v.mode === 'ask' ? 'now' : '';
+    }
     if (view?.tone !== v.tone) node.style.setProperty('--t', TONES[v.tone] ?? TONES.gold);
     if (view?.shape !== v.shape) badge.dataset.shape = v.shape;
     if (view?.glyph !== v.glyph) badge.textContent = v.glyph;

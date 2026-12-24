@@ -9,6 +9,11 @@
 //   - what the race and the fare earned is kept (XP, a rank, a gig paid), and told in one short note once the card has
 //     closed (createHeldNotes).
 // A player who leaves the loop (an unfinished race, free roam) leaves these classes too, and the loops start then.
+//
+// Any other fare or shift keeps a calm screen as well (body class `drive-hud`; the owner asked for it after a shift on
+// his Mac the same day). There the loops go on: a rider still asks for something, a regular still tells a story, streets
+// still count. But the HUD shows only what the rider says, while they say it (a slot child marked data-calm="now":
+// hud.js), and the notes wait: once the fare or the shift and its card are over, one short note tells what was earned.
 // Pure: no DOM, no clock.
 
 /** The body classes under which the loops say nothing and start nothing. */
@@ -22,20 +27,27 @@ export const MOST_HELD = 12;
  * the clean screen is back, and the loops' cards come in after the card has gone, not under it. */
 export const LINGER_S = 1;
 
-/** Is the ten-minute loop's screen up? `classes` is a DOMTokenList (or anything with contains()). */
-export const isQuiet = (classes) => QUIET_CLASSES.some((c) => Boolean(classes?.contains?.(c)));
+/** The body classes of a calm screen: an ordinary fare or shift in the cab, and the shift's result card. */
+export const CALM_CLASSES = Object.freeze(['drive-hud', 'sticky-shift-card']);
 
-/** The quiet over time: call it once a frame with the body's classes and the frame's time (s). */
-export function createQuiet({ linger = LINGER_S } = {}) {
+const any = (list) => (classes) => list.some((c) => Boolean(classes?.contains?.(c)));
+/** Is the ten-minute loop's screen up? `classes` is a DOMTokenList (or anything with contains()). */
+export const isQuiet = any(QUIET_CLASSES);
+/** Is the calm screen of an ordinary fare or shift up? */
+export const isCalm = any(CALM_CLASSES);
+
+/** The quiet (or, with `is: isCalm`, the calm) over time: call it once a frame with the body's classes and the frame's
+ *  time (s). */
+export function createQuiet({ linger = LINGER_S, is = isQuiet } = {}) {
   let left = 0;
   return (classes, dt = 0) => {
-    left = isQuiet(classes) ? linger : Math.max(0, left - Math.max(0, dt));
+    left = is(classes) ? linger : Math.max(0, left - Math.max(0, dt));
     return left > 0;
   };
 }
 
 /**
- * The notes made in the quiet: add(note) keeps one (a routine one, priority 0, is not news by then and is dropped),
+ * The notes made in the quiet or the calm: add(note) keeps one (a routine one, priority 0, is not news by then and is dropped),
  * take() gives them back as one note: the most important one (the newest of those: a loop can earn two ranks, and the
  * last is where the driver stands), with one line that says how many more there are in place of its own.
  */

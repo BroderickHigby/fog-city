@@ -304,6 +304,22 @@ export function cardKey(j) {
   return n * 4 + st;
 }
 
+/**
+ * The calm screen of a fare (loops/quiet.mjs isCalm) shows the card for a moment only: `ask` ticks when the rider asks,
+ * `news` ticks when the request is met or missed, and on the way to a sight while it is within `nearM` metres.
+ */
+export const CALM = Object.freeze({ ask: 360, news: 240, nearM: 250 });
+/** One ride's moments: step(judge, asked, ticks) once a frame gives true while the calm screen shows the card. */
+export function createMoments() {
+  let left = 0, asked = false, state = 'open';
+  return (j, askedNow, ticks) => {
+    left = Math.max(0, left - ticks);
+    if (askedNow && !asked) { asked = true; left = CALM.ask; }
+    if (j.state !== state) { state = j.state; if (asked) left = Math.max(left, CALM.news); }
+    return left > 0 || (asked && j.kind === 'scenic' && j.state === 'open' && j.distance <= CALM.nearM);
+  };
+}
+
 const ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 /** The arrow toward a bearing relative to the car's heading (radians, clockwise). */
 export function arrow(rel) {

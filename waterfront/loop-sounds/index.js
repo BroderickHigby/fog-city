@@ -130,7 +130,8 @@ export function attachLoopSounds(ctx, {
     const context = audio?.context ?? null, bus = audio?.output ?? null;
     facts.hold = holdNow(s);
     facts.silent = !context || !bus || context.state !== 'running' || audio.audible?.() === false;
-    facts.band = hunt && hunt.band > 0 ? hunt.band : 0;
+    // (no ping on the calm screen of a fare: the radar is not on it)
+    facts.band = hunt && hunt.band > 0 && !s.calm ? hunt.band : 0;
     facts.metres = hunt ? hunt.distance : Infinity;
     // (a line is looked for only when it matters: a cue waits or the radar's ping is near)
     if (!facts.hold && !facts.silent && (schedule.waiting() > 0 || schedule.pingSoon(LINE_EVERY + f.ticks, facts.band, facts.metres))) {

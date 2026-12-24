@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { KINDS, KIND_IDS, MOOD_KINDS, TUNE, arrow, cardKey, cardText, chooseRequest, createJudge, riderLine, routeFacts, stepJudge, tipFor, verdict, verdictLine } from './rules.mjs';
+import { CALM, KINDS, KIND_IDS, MOOD_KINDS, TUNE, arrow, cardKey, cardText, chooseRequest, createJudge, createMoments, riderLine, routeFacts, stepJudge, tipFor, verdict, verdictLine } from './rules.mjs';
 import { MOODS } from '../sticky/fare-run.mjs';
 import { SIGHTS } from './sights.mjs';
 
@@ -178,4 +178,33 @@ test('routeFacts finds the nearest sight within the detour and the steepest cres
   assert.equal(routeFacts(line, 0, 500, [{ id: 'x', name: 'x', x: 0, z: 400, radius: 60 }]).sight, null, '340 m off is too far');
   assert.equal(routeFacts(line, 0, 500, sights).crest, 0, 'no ground: no crest');
   assert.deepEqual(routeFacts(null, 0, 1, sights), { sight: null, crest: 0 });
+});
+
+test('the calm screen shows the request when it is asked, when it is decided, and near its sight', () => {
+  // (quiet: asked after a moment, then nothing, then the horn)
+  const j = createJudge('quiet', { car: car(), fare: fare() });
+  const m = createMoments();
+  assert.equal(m(j, false, 10), false, 'not asked yet');
+  assert.equal(m(j, true, 10), true);
+  assert.equal(m(j, true, CALM.ask - 1), true);
+  assert.equal(m(j, true, 1), false, 'said: the road again');
+  assert.equal(m(j, true, 5000), false);
+  j.state = 'missed';
+  assert.equal(m(j, true, 10), true, 'the horn: it says so');
+  assert.equal(m(j, true, CALM.news), false);
+  // (missed before the rider has said a word: told when they ask)
+  const early = createJudge('spill', { car: car(), fare: fare() }), e = createMoments();
+  early.state = 'missed';
+  assert.equal(e(early, false, 10), false);
+  assert.equal(e(early, true, 10), true);
+  // (a sight on the way: the card is back near it, and says when it is passed)
+  const s = createJudge('scenic', { car: car({ x: -900 }), fare: fare(), sight }), n = createMoments();
+  assert.equal(n(s, true, 1), true);
+  s.distance = CALM.nearM + 100;
+  assert.equal(n(s, true, CALM.ask), false);
+  s.distance = CALM.nearM;
+  assert.equal(n(s, true, 1), true);
+  s.state = 'met'; s.distance = 20;
+  assert.equal(n(s, true, 1), true);
+  assert.equal(n(s, true, CALM.news), false);
 });
