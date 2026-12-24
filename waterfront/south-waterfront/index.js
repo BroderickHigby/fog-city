@@ -26,6 +26,7 @@ import {
   addGangway, addFloat, addTerrace, addFlag, addGreen, addDock, addToe, labelAtlas,
 } from './models.js';
 import {installRinconPaving} from '../city/rincon-paving.js';
+import {deckTops} from './deck-bins.mjs';
 import {deckAxis, deckUVs, useDeckMaps} from '../deck-surfaces/index.js';
 import {applyLawnUVs, lawnHeight, lawnMaterial} from './lawns.js';
 import { addPierOneShed } from './pier-one.js';
@@ -427,20 +428,7 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
       for (let i = 1; i < s.outer.length; i++) surfaces.push({ poly: [s.outer[i - 1], s.outer[i], s.inner[i], s.inner[i - 1]], top: Math.max(s.top[i - 1], s.top[i]) });
     } else surfaces.push({ poly:w.polygon, top:w.top, heightAt:w.heightAt });
   }
-  const sbins = new Map(), scell = 32;
-  for (const s of surfaces) {
-    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-    for (const [x, z] of s.poly) { x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z); }
-    Object.assign(s, {minX: x0, maxX: x1, minZ: z0, maxZ: z1});
-    for (let cx = Math.floor(x0 / scell); cx <= Math.floor(x1 / scell); cx++) for (let cz = Math.floor(z0 / scell); cz <= Math.floor(z1 / scell); cz++) {
-      const k = key(cx, cz); if (!sbins.has(k)) sbins.set(k, []); sbins.get(k).push(s);
-    }
-  }
-  const inPoly = (x, z, poly) => {
-    let inside = false;
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, zi] = poly[i], [xj, zj] = poly[j]; if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside; }
-    return inside;
-  };
+  const deckTop = deckTops(surfaces, lawnHeight);
 
   let disposed = false, weather = 'dusk', collisionOn = collide !== false;
   const errors = [];
@@ -495,19 +483,7 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
     /** Top of the walkable deck at (x, z) (promenade strips, the Ferry decks, Pier 14, pier decks), or null. */
     deckHeight(x, z) {
       if (disposed || !Number.isFinite(x) || !Number.isFinite(z)) return null;
-      let best = null;
-      for (const s of sbins.get(key(Math.floor(x / scell), Math.floor(z / scell))) ?? []) {
-        let top;
-        if (s.heightAt) top=s.heightAt(x,z);
-        // A long pier can touch just a corner of this 32 m cell. Reject the
-        // rest before testing its edges for each posed shoe vertex. Analytic
-        // ramps and floats retain their own endpoint and rail tolerance.
-        else if (x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ && inPoly(x,z,s.poly)) {
-          top=s.bed ? lawnHeight(s.bed,x,z) : s.top;
-        }
-        if (top != null) best=best===null ? top : Math.max(best,top);
-      }
-      return best;
+      return deckTop(x, z);
     },
     /** Turn collision off or on at run time (a kill switch for the integrator). */
     setCollision(on) { collisionOn = !!on; },
