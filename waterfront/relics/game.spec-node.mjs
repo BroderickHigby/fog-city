@@ -48,8 +48,11 @@ test('far away the radar is quiet and nothing is drawn; the pool follows the pla
   assert.ok(s.distance > 300);
   assert.equal(notes.length, 0);
   hunt.frame(...atWheel(R.x + 340, R.z));
-  assert.ok([...s.live].includes(byId('pickaxe')), 'in the pool a little before the radar wakes');
+  assert.ok([...s.live].includes(byId('pickaxe')), 'in the pool a little before its light shows');
   assert.equal(s.band, 0);
+  hunt.frame(...atWheel(R.x + 200, R.z));
+  assert.equal(s.band, 0, 'the light in the street shows; the line on the HUD waits until the player is close');
+  assert.equal(notes.length, 0);
 });
 
 test('closing in, the radar warms step by step, and the first time it wakes it says what it is, once ever', () => {
@@ -66,7 +69,7 @@ test('closing in, the radar warms step by step, and the first time it wakes it s
   assert.equal(notes[0].priority, 1);
   // (a reload: the radar wakes again, the explanation does not)
   const again = rig(storage);
-  again.hunt.frame(...atWheel(R.x + 80, R.z));
+  again.hunt.frame(...atWheel(R.x + 60, R.z));
   assert.equal(again.hunt.status.band, 3);
   assert.equal(again.notes.length, 0);
 });
@@ -240,11 +243,11 @@ test('the hunt remembers where the player was last seen, for the page', () => {
 test('the explainer waits for a calm moment on the HUD: refused, it is not marked as told and comes at a later wake', () => {
   let calm = false;
   const { hunt, notes } = rig(memory(), { mayTeach: () => calm });
-  for (let d = 320; d >= 200; d -= 10) hunt.frame(...atWheel(R.x + d, R.z));
+  for (let d = 320; d >= 100; d -= 10) hunt.frame(...atWheel(R.x + d, R.z));
   assert.equal(notes.length, 0);
-  for (let d = 200; d <= 400; d += 10) hunt.frame(...atWheel(R.x + d, R.z));
+  for (let d = 100; d <= 400; d += 10) hunt.frame(...atWheel(R.x + d, R.z));
   calm = true;
-  for (let d = 400; d >= 250; d -= 10) hunt.frame(...atWheel(R.x + d, R.z));
+  for (let d = 400; d >= 150; d -= 10) hunt.frame(...atWheel(R.x + d, R.z));
   assert.equal(notes.length, 1);
   assert.equal(notes[0].title, 'Something is out here');
   assert.equal(notes[0].intro, true);
@@ -252,9 +255,9 @@ test('the explainer waits for a calm moment on the HUD: refused, it is not marke
 
 test('the explainer waits while a race has the car, and comes at the next wake in free roam', () => {
   const { hunt, notes } = rig();
-  for (let d = 320; d >= 200; d -= 10) hunt.frame(...atWheel(R.x + d, R.z, { racing: true }));
+  for (let d = 320; d >= 100; d -= 10) hunt.frame(...atWheel(R.x + d, R.z, { racing: true }));
   assert.equal(notes.length, 0, 'nothing said during the race');
-  for (let d = 200; d <= 400; d += 10) hunt.frame(...atWheel(R.x + d, R.z));
-  for (let d = 400; d >= 250; d -= 10) hunt.frame(...atWheel(R.x + d, R.z));
+  for (let d = 100; d <= 400; d += 10) hunt.frame(...atWheel(R.x + d, R.z));
+  for (let d = 400; d >= 150; d -= 10) hunt.frame(...atWheel(R.x + d, R.z));
   assert.equal(notes.filter((n) => n.title === 'Something is out here').length, 1);
 });

@@ -76,8 +76,9 @@ export function wantKey(want, speed, { race = false, tune = false } = {}) {
 
 /**
  * The thumb rules for the controls on screen. controls: [{ label, rect, hit (elementFromPoint at its
- * middle is it or in it), cut (text that does not fit), instrument (a HUD panel), inside (labels of the
- * entries that hold it) }], viewport: { width, height }, safe: { top, right, bottom, left }.
+ * middle is it or in it), tap (the size of the area that presses it, where its box is small), cut (text that
+ * does not fit), instrument (a HUD panel), inside (labels of the entries that hold it) }],
+ * viewport: { width, height }, safe: { top, right, bottom, left }.
  * Returns a list of problems: { label, rule, detail }.
  */
 export function layoutProblems(controls, viewport, safe = { top: 0, right: 0, bottom: 0, left: 0 }, { min = 44 } = {}) {
@@ -88,7 +89,8 @@ export function layoutProblems(controls, viewport, safe = { top: 0, right: 0, bo
     if (r.x + r.width <= 0 || r.y + r.height <= 0 || r.x >= viewport.width || r.y >= viewport.height) { out.push({ label: c.label, rule: 'off-screen', detail: box(r) }); continue; }
     if (r.x < inner.left - .5 || r.y < inner.top - .5 || r.x + r.width > inner.right + .5 || r.y + r.height > inner.bottom + .5) out.push({ label: c.label, rule: 'outside-safe-area', detail: box(r) });
     if (c.instrument) continue; // (a HUD panel: only where it is and what it overlaps)
-    if (r.width < min - .5 || r.height < min - .5) out.push({ label: c.label, rule: 'too-small', detail: `${Math.round(r.width)} x ${Math.round(r.height)} px` });
+    const w = Math.max(r.width, c.tap?.width ?? 0), h = Math.max(r.height, c.tap?.height ?? 0);
+    if (w < min - .5 || h < min - .5) out.push({ label: c.label, rule: 'too-small', detail: `${Math.round(w)} x ${Math.round(h)} px` });
     if (c.hit === false) out.push({ label: c.label, rule: 'covered', detail: c.cover ?? 'another element' });
     if (c.cut) out.push({ label: c.label, rule: 'text-cut', detail: c.cut });
   }

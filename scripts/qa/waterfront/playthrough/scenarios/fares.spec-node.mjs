@@ -1,0 +1,64 @@
+// fares.mjs: the end of a shift, which the game says on a card or in a short note.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { StepFailed } from '../session.mjs';
+import { answerCard, shiftCard, shiftEnd, shiftEnded } from './fares.mjs';
+
+const view = ({ card = null, total = null, shift = {}, fare = null, speed = 0, mode = 'driver', cents = 0, rides = 0 } = {}) => ({
+  mode, car: { speed }, fare: { target: fare }, earnings: { cents, rides },
+  sticky: { card, total, gaveUp: 0, shift: { on: false, t: 301, fares: 3, cents: 4320, ...shift } } });
+/** A session that shows `looks` one after the other (the last one stays), and `press` is what the page says to a click. */
+function session(looks, press = true) {
+  const s = { last: null, pressed: 0, goals: [],
+    view: async () => (s.last = looks.length > 1 ? looks.shift() : looks[0]),
+    until: async (what, done) => { for (let k = 0; k < 9; k++) { const v = await s.view(); if (done(v)) return v; } throw new StepFailed(what + ': not in time'); },
+    eval: async () => { s.pressed++; return press; },
+    goal: async (g) => { s.goals.push(g.kind); },
+    step: async (name, fn) => { try { return { ok: true, result: await fn() }; } catch (error) { return { ok: false, error: error.message, detail: error.detail }; } } };
+  return s;
+}
+const CARD = 'sticky-shift-card', NOTE = { n: 1, cents: 4320, fares: 3, t: 300.5, gaveUp: 0, meterCents: 4320, rides: 3 };
+
+test('a shift is over with its card or with its note, and not with the card of a race', () => {
+  assert.equal(shiftEnded(view()), false);
+  assert.equal(shiftEnded(view({ card: 'sticky-finish' })), false);
+  assert.equal(shiftEnded(view({ card: CARD })), true);
+  assert.equal(shiftEnded(view({ total: NOTE })), true);
+  assert.equal(shiftEnded({ sticky: null }), false);
+});
+
+test('the card: "Drive free" is pressed once, and the card closes', async () => {
+  const s = session([view(), view({ card: CARD, cents: 5320, rides: 3 }), view()]);
+  assert.deepEqual(await shiftEnd(s), { how: 'card', fares: 3, cents: 4320, seconds: 301, gaveUp: 0, meterCents: 5320, meterRides: 3 });
+  assert.equal(s.pressed, 1);
+});
+
+test('the note: nothing to press, and the meter is the one at the note', async () => {
+  // (the next fare, in the new shift, has paid since)
+  const s = session([view({ total: NOTE, shift: { on: true, t: 40, fares: 1, cents: 900 }, cents: 5220, rides: 4 })]);
+  assert.deepEqual(await shiftEnd(s), { how: 'note', fares: 3, cents: 4320, seconds: 300.5, gaveUp: 0, meterCents: 4320, meterRides: 3 });
+  assert.equal(s.pressed, 0);
+});
+
+test('the total must be the money that the meter got in the shift', async () => {
+  const good = await shiftCard(session([view({ card: CARD, cents: 5320, rides: 3 }), view({ cents: 5320, rides: 3 })]), 1000, { paid: 3 });
+  assert.equal(good.ok, true);
+  assert.deepEqual([good.result.meterCents, good.result.paid], [4320, 3]);
+  const note = await shiftCard(session([view({ total: { ...NOTE, meterCents: 5000 } })]), 1000);
+  assert.equal(note.ok, false);
+  assert.match(note.error, /^The shift note says 3 fares and \$43\.20, but the meter got \$40\.00 for 3 fares/);
+  // (a late fare that the shift gave up is the meter's alone)
+  assert.equal((await shiftCard(session([view({ total: { ...NOTE, meterCents: 5000, gaveUp: 1 } })]), 1000)).ok, true);
+});
+
+test('a card that makes way for a booked rider is no fault; one with no button, or that goes for no reason, is', async () => {
+  await answerCard(session([view({ fare: { x: 1, z: 2 } }), view()], false));
+  await answerCard(session([view({ speed: 7 }), view()], false));
+  await answerCard(session([view({ mode: 'tour' }), view()], false));
+  await assert.rejects(answerCard(session([view({ card: CARD })], false)), /has no "Drive free" button/);
+  await assert.rejects(answerCard(session([view()], false)), /went away by itself/);
+  // (a press that fails with its own words, such as a tap on a covered button)
+  const covered = async () => { throw new StepFailed('The tap lands on #radio'); };
+  await assert.rejects(answerCard(session([view({ card: CARD })]), covered), /lands on #radio/);
+  await answerCard(session([view({ fare: { x: 1, z: 2 } }), view()]), covered);
+});

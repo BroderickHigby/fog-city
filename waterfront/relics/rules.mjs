@@ -2,8 +2,11 @@
 // Pure: no DOM, no three.js, no clock. index.js feeds it the game; view.js and radar.js show the result.
 import { FOOT, distanceText } from '../units.mjs';
 
-/** The radar wakes, and the beam shows, when an unfound relic is this near (m). */
-export const RADAR_M = 300;
+/** The beam of an unfound relic shows from this near (m). */
+export const BEAM_M = 300;
+/** The radar wakes this near (m): the light in the street comes first, the line on the HUD only for a player who is close
+ *  (owner, 2026-12-24: less on the screen; a drive through the city passes the edge of a beam every few minutes). */
+export const RADAR_M = 170;
 /** Found: the car comes this near (m). */
 export const CAR_REACH_M = 5;
 /** Found: on foot, this near (m). */
@@ -24,7 +27,7 @@ export const PAY = Object.freeze({ relic: 5000, set: 25000, all: 100000 });
 /** The radar's words, by band: 0 is out of range, 5 is on top of it. No arrow and no metres: the beam does the pointing. */
 export const BAND_WORDS = Object.freeze(['', 'Faint', 'Warm', 'Warmer', 'Hot', 'Right here']);
 // A band begins inside this distance (m). Band 1 begins at RADAR_M.
-const BAND_START = Object.freeze([Infinity, RADAR_M, 170, 90, 40, 14]);
+const BAND_START = Object.freeze([Infinity, RADAR_M, 120, 75, 40, 14]);
 /** Leaving a band for a colder one takes this much more distance, so the word does not flicker at an edge. */
 const SLACK = 1.08;
 

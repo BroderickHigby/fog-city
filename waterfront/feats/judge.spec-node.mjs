@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FEATS } from './list.mjs';
 import { HILLTOPS, ROUTES, WEATHERS } from './places.mjs';
-import { RULES, countFeats, createJudge, createTotals, inDistrict, nearSegment, progressOf } from './judge.mjs';
+import { RULES, begunFeats, countFeats, createJudge, createTotals, inDistrict, nearSegment, progressOf } from './judge.mjs';
 import { freshRecord } from './record.mjs';
 
 const route = (id) => ROUTES.find((r) => r.id === id);
@@ -465,4 +465,15 @@ test('in the game the districts are looked up outside the frame: the frame only 
   judge.lookNow(rec, totals, out);
   assert.deepEqual(rec.districts, { d0: 1 });
   assert.equal(judge.wantsLook(), false);
+});
+
+test('the feats begun and not done, the nearest to done first', () => {
+  const rec = freshRecord(), totals = createTotals({ cityDistricts: ['a', 'b', 'c', 'd'] });
+  assert.deepEqual(begunFeats(FEATS, rec, totals), [], 'nothing done yet');
+  rec.n.fares = 9;
+  for (const id of ['a', 'b', 'c']) rec.districts[id] = 1;
+  const begun = () => begunFeats(FEATS, rec, totals).map((n) => [n.feat.id, n.have, n.need]);
+  assert.deepEqual(begun(), [['cab-10', 9, 10], ['city-districts-all', 3, 4], ['cab-50', 9, 50], ['city-districts-20', 3, 20]]);
+  rec.done['cab-10'] = 1;
+  assert.equal(begun()[0][0], 'city-districts-all', 'one done is not begun any more');
 });
