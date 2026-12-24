@@ -62,6 +62,10 @@ export async function createSky({ scene, renderer }, { shadows = true, land = tr
     Object.assign(c, { left: -half, right: half, top: half, bottom: -half, near: 480, far: 1000 });
     c.updateProjectionMatrix();
     sun.shadow.bias = -.0002; sun.shadow.normalBias = .03; sun.shadow.intensity = .82;
+    // three makes this picture with 4 bytes of color that nobody reads and 4 bytes of depth: 1 and 2 are enough (5 mm steps).
+    const depthTexture = new T.DepthTexture(px, px, T.UnsignedShortType);
+    Object.assign(depthTexture, { name: 'sun.shadowMap', compareFunction: T.LessEqualCompare, minFilter: T.LinearFilter, magFilter: T.LinearFilter });
+    sun.shadow.map = new T.WebGLRenderTarget(px, px, { format: T.RedFormat, type: T.UnsignedByteType, depthTexture });
   }
   const right = new T.Vector3(), up = new T.Vector3(), at = new T.Vector3();
   return {
@@ -92,7 +96,7 @@ export async function addReflection({ scene, renderer }, strength = .34) {
 export async function loadSurfaces({ pictures = 'high', anisotropy = 8 } = {}) {
   const materials = createCityMaterials({ streetWear: true }), shared = materials.shared, assets = looseAssets(CITY_ASSET_ROOT), bytes = (path) => assets.bytes(path);
   const surfaces = loadSurfaceTextures(shared, bytes, { anisotropy, tier: pictures });
-  const facades = loadFacadeTextures(shared, bytes, { anisotropy, tier: pictures });
+  const facades = loadFacadeTextures(shared, bytes, { anisotropy, tier: 'low' }); // (no wall is nearer than 8 m: its finer pictures, 50 MB, were never seen)
   const windows = loadWindowAtlas(shared, bytes, { anisotropy, tier: 'low' });
   await Promise.all([surfaces.ready, facades.ready, windows.ready]);
   return shared;

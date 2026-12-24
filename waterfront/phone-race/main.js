@@ -7,6 +7,8 @@
 //   ?looks=0          without the pieces made from street photos (looks/); ?wear=0: only without their worn walls and ground
 //   ?cars=6 &sky=0 &shadows=0 &ratio=1.5 &pictures=low   fewer or lighter things
 //   ?pixels=1500000   so many pixels, and no change of it while you play (governor.mjs)
+//   ?shadows=three ?walls=full   the shadows and the walls with all their work, as in the full game, to compare on a device
+//   ?cost=1           with ?drive=1: what each part of the street costs, place by place (cost.js), and no race
 //   ?perf=1           window.__phoneRace: the game's own objects, to look into it
 import * as T from 'three';
 import { createPhoneRace, DT, HZ } from './race.mjs';
@@ -25,6 +27,7 @@ import { build as buildFinish } from './looks/finish.js';
 import PARKED from './looks/parked.json';
 import { weather, weatherWalks } from './looks/surfaces.js';
 import { dressHomes } from './looks/homes.js';
+import { useDayWalls } from './day-walls.js';
 import { replaced } from './looks/fronts-kit.mjs';
 import { createChase } from '../chase.js';
 import { createBodyFilter } from '../driving-pose.mjs';
@@ -96,6 +99,7 @@ async function boot() {
   const shared = await loadSurfaces({ pictures: query.get('pictures') === 'low' ? 'low' : 'high' });
   const wear = query.get('looks') !== '0' && query.get('wear') !== '0';
   if (wear) { await weather(shared); dressHomes(shared); }
+  if (query.get('walls') !== 'full') useDayWalls(shared);
   step('surfaces');
   const streetView = await loadStreet({ renderer, shared, base: STREET, parts, shadows, step, without: query.get('looks') === '0' ? null : (...at) => replaced(...at) || replacedThing(...at) });
   if (wear) weatherWalks(streetView.group);
