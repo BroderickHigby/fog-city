@@ -11,6 +11,8 @@ const ARRAYS = { f: Float32Array, b: Int8Array, B: Uint8Array };
 export const PARTS = Object.freeze({ road: ['roadUv', 'road', 'ground', 'over', 'decal'], city: ['building', 'far'], street: ['solid', 'solid2', 'leaf', 'glass'], trees: ['treeBark', 'treeLeaf'] });
 const TREE_M = Object.freeze({ near: 26, mid: 95, hide: 900 }); // metres from the camera where each tree shape ends
 
+const TALL = Object.freeze([2.1, 2.0, 2.3]); // the tall trees' leaf picture is nearly black: gray-green, as eucalyptus is in the photos
+
 const drop = function () { this.array = null; };
 
 /** Take the triangles out that lie wholly where `without(x, y, z)` says so; every piece keeps its place in the list. */
@@ -93,9 +95,11 @@ export async function loadStreet({ renderer, shared, base, parts = null, without
   // --- trees: every place once, the shape by its distance ---
   if (wanted('treeLeaf')) {
     const kinds = new Map();
-    for (const [kind, lo, hi, tint, ...m] of list.trees.places) {
+    // The first tall kind has so few leaves that it falls apart into loose dark patches: the full one stands in for it.
+    for (const [packed, lo, hi, tint, ...m] of list.trees.places) {
+      const kind = packed === '1' && list.trees.kinds['1.1'] ? '1.1' : packed;
       if (!kinds.has(kind)) kinds.set(kind, { places: [], lods: [] });
-      kinds.get(kind).places.push({ lo, hi, x: m[9], y: m[10], z: m[11], tint: tint ? new T.Color(...tint.map((v) => Math.pow(v, 1 / 2.2))) : null,
+      kinds.get(kind).places.push({ lo, hi, x: m[9], y: m[10], z: m[11], tint: tint ? new T.Color(...tint.map((v) => Math.pow(v, 1 / 2.2))) : null, crown: kind === '1.1' ? new T.Color(...(tint ?? [1, 1, 1]).map((v, i) => Math.pow(v, 1 / 2.2) * TALL[i])) : null,
         matrix: new T.Matrix4().set(m[0], m[3], m[6], m[9], m[1], m[4], m[7], m[10], m[2], m[5], m[8], m[11], 0, 0, 0, 1) });
     }
     for (const [kind, k] of kinds) {
@@ -137,7 +141,7 @@ export async function loadStreet({ renderer, shared, base, parts = null, without
         if (d > TREE_M.hide || (d > 40 && dx * forward.x + dz * forward.z < 0)) continue;
         let lod = d < TREE_M.near ? 2 : d < TREE_M.mid ? 0 : 1;
         if (!lods[lod].length) lod = lods[0].length && lod === 2 ? 0 : lods[1].length ? 1 : 0;
-        for (const mesh of lods[lod]) { mesh.setMatrixAt(count[lod], p.matrix); if (p.tint) mesh.setColorAt(count[lod], p.tint); }
+        for (const mesh of lods[lod]) { mesh.setMatrixAt(count[lod], p.matrix); const color = (mesh.material === kit.leaf && p.crown) || p.tint; if (color) mesh.setColorAt(count[lod], color); }
         count[lod]++;
       }
       lods.forEach((meshes, lod) => { for (const mesh of meshes) { mesh.count = count[lod]; mesh.visible = count[lod] > 0; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; } });
