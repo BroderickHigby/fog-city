@@ -71,7 +71,7 @@ export function fillControlGuide(container, raceTune) {
       ['Drift','Space + steer'], ['Sound horn','H'], ['Return to route','R'],
     ],
     'Fares & races': [
-      ['Find a fare','E'], ['Start a race','T'], ['Challenge Dax','H twice'],
+      ['Find a fare','E'], ['Start a race','T'], ['Challenge Dax','H twice'], ['Career, gigs and relics','I'],
     ],
     'On foot': [
       ['Exit a parked taxi','F / tap S'], ['Walk','W A S D / arrows'], ['Run','Shift'],

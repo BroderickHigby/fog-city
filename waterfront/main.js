@@ -247,6 +247,7 @@ import { createBikeShareLayer } from './bike-share-layer.js';
 import { createPatioLayer } from './patio-layer.js';
 import { arrowMovesMenuFocus, menuItems, stepMenuFocus } from './menu-nav.mjs';
 import { track, startAnalytics } from './analytics.mjs';
+import { emitGameEvent } from './game-events.mjs';
 import { failureReport, MAX_ERROR_REPORTS, startFailureMessage, NO_WEBGL } from './failure-report.mjs';
 import { findContext } from './graphics-check/check.mjs';
 import { showGraphicsHelp } from './graphics-check/screen.js';
@@ -2202,7 +2203,8 @@ async function start() {
         return;
       }
       if (k !== 's') parkedTapAt = null;
-      if (k === 's' && !event.repeat && !walking.player && !keys.size && car.grounded && Math.hypot(car.speed,car.lateral) < .15)
+      // (a tap of S steps out; at a cable car's grip S is its brake only, so a short tap at a stop never steps off: F does)
+      if (k === 's' && !event.repeat && !walking.player && !riding?.tram?.gripman && !keys.size && car.grounded && Math.hypot(car.speed,car.lateral) < .15)
         parkedTapAt = performance.now();
       handleKey(k, true);
       return;
@@ -2371,6 +2373,7 @@ async function start() {
       lastReceipt={amount:priceFare(fare),quote:fare.quoteCents,metres:Math.round(fare.metres),depleted:!!fare.depleted,
         damage:fare.damageCents??0,late:Math.floor((fare.overdue??0)*50+1e-7)}; // (what damage and lateness took: priceFare)
       track('fare_complete',{mode:mode==='tour'?'ride_along':'drive',cents:lastReceipt.amount,metres:lastReceipt.metres});
+      emitGameEvent('fare',{mode:mode==='tour'?'ride_along':'drive',cents:lastReceipt.amount,quote:lastReceipt.quote,metres:lastReceipt.metres,tripId:fare.tripId});
       meter.settle(fare).then(()=>{lastHud=-1;});
     }
     // (the Ride along driver takes its next rider: not while the pause menu is open, as the booking
@@ -3317,6 +3320,26 @@ async function start() {
       },
     },
   });
+  // The loops (waterfront/loops): the cabbie rank, gigs, free-roam flow, streets driven, relics. A separate chunk, loaded
+  // when the browser is idle after the start: nothing of it is on the way to the first frame.
+  const loopsCtx = { $, scene, camera, renderer, roads, world, ground, race, meter, params, storage: store, menu, touchScreen, geography: { world, roads, districts, boundary }, audio: () => streetAudio,
+    get: () => ({ mode, car, walking: walking.player, riding: riding ? (riding.tram ? 'tram' : 'car') : null, vehicle: riding?.record?.model?.id ?? 'taxi', fare,
+      menuOpen: !$('options').hidden, cameraMode, autopilot: Boolean(autopilot), vehicles: traffic.vehicles, weather, simTick,
+      // (on a streetcar or a cable car: which one, and at a cable car's grip the grip, the brake and the bells rung)
+      tram: riding?.tram ? { id: riding.tram.id, system: riding.tram.system === 'cable' ? 'cable' : 'street', gripman: Boolean(riding.tram.gripman),
+        grip: Boolean(riding.tram.grip), brake: Boolean(riding.tram.brake), bells: bellCount } : null }),
+    cablecars,
+    act: { place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
+      travel(x, z) { const pose = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!pose) return false; waterCrash.reset(); return recoverCab(pose); } } };
+  const loadLoops = () => import('./loops/index.js').then(m => m.attachLoops(loopsCtx)).catch(error => console.warn('[loops]', error));
+  const loopsWhenIdle = () => { if (globalThis.requestIdleCallback) requestIdleCallback(loadLoops, { timeout: 5000 }); else setTimeout(loadLoops, 1500); };
+  // (on the staged start the loops wait for the rest of the city, at most a minute: their places outside the start area
+  // need its ground and buildings, and their start then does not share the frames of the world upgrade)
+  if (world.startArea) {
+    const until = performance.now() + 60000;
+    const whenWhole = () => (!world.startArea || performance.now() > until) ? loopsWhenIdle() : setTimeout(whenWhole, 500);
+    whenWhole();
+  } else loopsWhenIdle();
   // The rest of the street tiles after the first frame (load-time/start-area.mjs). The full world moves into
   // the same world object, Maps and tile list; the far districts wait for it (startQueue.pump above).
   let worldUpgrade = null, upgradeTries = 0, worldRefreshing = false;

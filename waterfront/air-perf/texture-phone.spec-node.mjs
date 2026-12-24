@@ -125,6 +125,18 @@ test('while files are decoded, their full sizes and the open pictures stay under
   assert.ok(stats.openPeakMB <= PHONE_OPEN_MB, `${stats.openPeakMB} MB`);
 });
 
+test("the pictures of a body the player waits for (the rider at the cab's door) go before a district's", async (t) => {
+  const { map, held, release } = openPhone(t, { hold: true });
+  for (let i = 0; i < 12; i++) map(`wall ${i}`, 2048);
+  await soon();
+  let ready = false;
+  window.createImageBitmap(png(1024, 1024), { premultiplyAlpha: 'none', fcUrgent: true }).then(() => { ready = true; });
+  await soon();
+  await release(held.length); // (the walls under way: the next pictures start)
+  await release(1);
+  assert.equal(ready, true, 'first of the next ones, before nine walls that asked earlier');
+});
+
 test('small files are decoded side by side', async (t) => {
   const { map, held } = openPhone(t, { hold: true });
   for (let i = 0; i < 12; i++) map(`sign ${i}`, 512);
