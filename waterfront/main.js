@@ -433,7 +433,7 @@ async function start() {
       loadWorld(fetch, openingPack, extras?.tables, startArea).then(r => (markLoad('got-world'), r)),
       loadCab(openTop, null, openingCab).then(r => (markLoad('got-cab'), r)),
       addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r)),
-      loadCityAppearance({ ferryStart: startPick?.opening }),
+      loadCityAppearance({ ferryStart: startPick?.opening, handheld: pageQuality.handheld }),
     ]);
   const streetFirst = prioritizeStreet();
   const walkingModels = loadPromenadeAssets(CITY_ASSET_ROOT, extras?.walks);
