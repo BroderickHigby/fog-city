@@ -48,7 +48,7 @@ export function withoutRoadPaint(material) {
 }
 
 /** The shared tile materials, road paint removed, scene fog left as the atmosphere owner set it. */
-export function createCityMaterials({ heightFog = false } = {}) {
+export function createCityMaterials({ heightFog = false, streetWear = true } = {}) {
   const before = FOG_CHUNKS.map((k) => THREE.ShaderChunk[k]);
   const proto = THREE.Material.prototype.onBeforeCompile;
   const shared = createSharedMaterials();
@@ -66,7 +66,7 @@ export function createCityMaterials({ heightFog = false } = {}) {
   const probes = [withoutRoadPaint(shared.roadUv), withoutRoadPaint(shared.freewayUv)];
   const roadLight = createRoadLight();
   for (const road of [shared.road, shared.roadUv, shared.freewayUv]) {
-    installAsphaltWear(road);
+    installAsphaltWear(road, { streets: streetWear });
     roadLight.bind(road, { elevated: road === shared.freewayUv });
   }
   return {

@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { addHeadLight } from '../night-lights/head-light.js';
+import { waitForSurfaceMaps } from '../air-perf/texture-gate.js';
 
 // Worn road paint: lane stripes (markings.js), crosswalk bars and stop bars (fc:road-paint via
 // city.js paintForCell) and the Third Street red transit lane (soma-streets/transit-lane.js).
@@ -20,20 +21,23 @@ const FILES = [
 ];
 let shared = null;
 
-/** The shared texture uniforms ({value}), loaded once. `ready.value` turns 1 when all four load. */
+/**
+ * The shared texture uniforms ({value}), loaded once. `ready.value` turns 1 when all four can be drawn. (Loaded is
+ * too early: a picture that the texture gate still holds reads as black, and the stripes on the road turned black.)
+ */
 export function roadPaintTextures() {
   if (shared) return shared;
   shared = { film: { value: null }, normal: { value: null }, orm: { value: null }, busLane: { value: null }, ready: { value: 0 } };
   if (typeof document === 'undefined') return shared;
   const loader = new T.TextureLoader();
-  let left = FILES.length;
+  const loaded = [];
   for (const [key, file, colorSpace] of FILES) {
     loader.load(`${CITY_ASSET_ROOT}textures/surfaces/${file}`, (texture) => {
       texture.colorSpace = colorSpace;
       texture.wrapS = texture.wrapT = T.RepeatWrapping;
       texture.anisotropy = 8;
       shared[key].value = texture;
-      if (--left === 0) shared.ready.value = 1;
+      if (loaded.push(texture) === FILES.length) Promise.resolve(waitForSurfaceMaps(loaded)).then((drawable) => { if (drawable) shared.ready.value = 1; });
     }, undefined, () => console.warn(`[road-paint] ${file} did not load; paint stays plain`));
   }
   return shared;
