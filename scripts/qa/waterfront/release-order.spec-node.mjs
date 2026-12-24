@@ -1,0 +1,63 @@
+// Which builds of main go live: the publish job's own step (.github/workflows/waterfront-pages.yml), run with stand-ins
+// for the site and for GitHub.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+
+const workflow = readFileSync(new URL('../../../.github/workflows/waterfront-pages.yml', import.meta.url), 'utf8');
+const step = /- name: Confirm this build is newer than the live site\n[\s\S]*?\n {8}run: \|\n([\s\S]*?)\n {6}- name: Publish\n/.exec(workflow)?.[1].replace(/^ {10}/gm, '');
+
+/** Does a build of commit `built` go live? The commits of main, oldest first; `live` is null when the site does not answer. */
+function publishes(t, { main, live, built }) {
+  const dir = mkdtempSync(join(tmpdir(), 'release-order-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const stub = (name, text) => { writeFileSync(join(dir, name), '#!/bin/sh\n' + text); chmodSync(join(dir, name), 0o755); };
+  stub('curl', live === null ? 'exit 22\n' : `echo '{"revision":"${live}","builtAt":"2026-12-24"}'\n`);
+  const from = main.indexOf(live), to = main.indexOf(built);
+  const order = from < 0 || to < 0 ? 'diverged' : to > from ? 'ahead' : to < from ? 'behind' : 'identical';
+  stub('gh', `case "$2" in
+    repos/o/r/compare/${live}...${built}) ${live === 'unknown' ? 'echo "{}"; exit 1' : `echo ${order}`} ;;
+    repos/o/r/git/ref/heads/main) echo ${main.at(-1)} ;;
+    *) echo "unexpected: $*" >&2; exit 9 ;;
+  esac\n`);
+  const output = join(dir, 'output');
+  // (GitHub runs a step with `bash -e`)
+  const run = spawnSync('bash', ['-e', '-c', step], { encoding: 'utf8', env: {
+    PATH: dir + delimiter + process.env.PATH, GITHUB_REPOSITORY: 'o/r', GITHUB_SHA: built, GITHUB_RUN_ID: '1', GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: join(dir, 'summary') } });
+  assert.equal(run.status, 0, run.stderr);
+  const written = readFileSync(output, 'utf8').trim();
+  assert.match(written, /^current=(true|false)$/);
+  return written === 'current=true';
+}
+
+test('a build goes live when it is newer than the live site, also after main has moved on', (t) => {
+  assert.ok(step, 'the step is in the workflow');
+  const main = ['a', 'b', 'c', 'd'];
+  assert.equal(publishes(t, { main, live: 'a', built: 'd' }), true);
+  assert.equal(publishes(t, { main, live: 'a', built: 'b' }), true, 'c and d came during the build');
+});
+
+test('an older build never replaces a newer live one', (t) => {
+  const main = ['a', 'b', 'c', 'd'];
+  assert.equal(publishes(t, { main, live: 'c', built: 'b' }), false);
+  assert.equal(publishes(t, { main, live: 'c', built: 'from another branch' }), false);
+  assert.equal(publishes(t, { main, live: 'c', built: 'c' }), true, 'the same build again does no harm');
+});
+
+test('when the live site or GitHub cannot tell, only the newest commit of main goes live', (t) => {
+  const main = ['a', 'b', 'c'];
+  for (const live of [null, 'unknown']) {
+    assert.equal(publishes(t, { main, live, built: 'c' }), true);
+    assert.equal(publishes(t, { main, live, built: 'b' }), false);
+  }
+});
+
+test('nothing goes live before its own checks have passed', () => {
+  const publish = /\n {2}publish:\n([\s\S]*?)\n {2}[a-z]+:\n/.exec(workflow)[1];
+  assert.match(publish, /\n {4}needs: build\n/);
+  assert.match(publish, /if: steps\.latest\.outputs\.current == 'true'\n {8}uses: actions\/deploy-pages@/);
+  assert.doesNotMatch(publish, /always\(\)|continue-on-error/);
+});
