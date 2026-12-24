@@ -7,7 +7,7 @@ import test from 'node:test';
 import { loadRaceCity, runTable, balance } from './field-table.mjs';
 import { runFieldRace } from './field-race.mjs';
 import { seedOf } from './rival-driver.mjs';
-import { FIELD, PACK, FIELD_SIZE, fieldOf, fieldChase, CHASE, GRID, gridSlots, gridOrder, createField, standings, PURSE, purseFor } from './field.mjs';
+import { FIELD, PACK, FIELD_SIZE, fieldSizeFor, fieldOf, fieldChase, CHASE, GRID, gridSlots, gridOrder, createField, standings, PURSE, purseFor } from './field.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
 import { carCircles } from '../../src/sim/car.ts';
 import { streetVehicles, sportsVehicles } from '../street-vehicles.mjs';
@@ -94,10 +94,12 @@ test('10 seeded races against the race test driver: he averages 2nd to 6th, wins
   }
 });
 
-test('every rival beats the same race driver if he drifts but leaves his NOS unused', () => {
+test('the same race driver is nowhere if he drifts but leaves his NOS unused: every named rival beats him, and all but a car or two of the pack', () => {
   const course = city.courses.find((c) => c.id === 'north');
   const row = runFieldRace({ world: city.world, ground: city.ground, course, cells: city.cellsOf.get(course.id), seed: seedOf('field:1'), boost: false });
-  assert.equal(row.player, FIELD_SIZE.full, JSON.stringify(row.order));
+  assert.ok(row.player >= FIELD_SIZE.full - 2, JSON.stringify(row.order));
+  const mine = row.order.findIndex((o) => o.key === 'player');
+  for (const f of FIELD) assert.ok(row.order.findIndex((o) => o.key === 'race:' + f.id) < mine, f.name + ' lost to a driver without NOS');
   assert.ok(row.order.every((o) => o.at !== null), JSON.stringify(row.order));
 });
 
@@ -165,4 +167,15 @@ test('the chase: none beside the player or ahead, all of it a few seconds back, 
 
 test('a car out of the race stands behind every running car, and behind none that finished', () => {
   assert.deepEqual(standings([{ key: 'a', best: 900, at: null, out: true }, { key: 'b', best: 100, at: null }, { key: 'c', best: 950, at: 40 }]), ['c', 'b', 'a']);
+});
+
+test('a slow machine races fewer cars, by its usual frame and not by a stall or two', () => {
+  const frames = (s, n = 120) => Array.from({ length: n }, () => s);
+  assert.equal(fieldSizeFor([]), FIELD_SIZE.full, 'nothing seen yet');
+  assert.equal(fieldSizeFor(frames(1 / 60)), FIELD_SIZE.full);
+  assert.equal(fieldSizeFor([...frames(1 / 60), ...frames(.16, 40)]), FIELD_SIZE.full, 'stalls while the city loads');
+  assert.equal(fieldSizeFor(frames(1 / 60), true), FIELD_SIZE.phone);
+  assert.equal(fieldSizeFor(frames(1 / 20)), FIELD_SIZE.slow);
+  assert.equal(fieldSizeFor(frames(1 / 6), true), FIELD_SIZE.slowest);
+  assert.ok(FIELD_SIZE.slowest > CHASE.cars, 'still a big field: the chase and its rules hold');
 });

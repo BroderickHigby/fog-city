@@ -65,7 +65,15 @@ export const PACK = Object.freeze([
 }));
 
 /** Cars in a race, the player's with them: a phone draws and steps fewer (its grid is the full one with the back rows empty). */
-export const FIELD_SIZE = Object.freeze({ full: 24, phone: 20 });
+export const FIELD_SIZE = Object.freeze({ full: 24, phone: 20, slow: 14, slowest: 10 });
+/** The race a machine can carry, by its usual frame (s) as the player drives: under 25 frames a second fewer cars, under 14 the fewest. */
+export const FIELD_FRAME = Object.freeze({ slow: 1 / 25, slowest: 1 / 14, least: 60 });
+export function fieldSizeFor(frames, phone = false) {
+  const most = phone ? FIELD_SIZE.phone : FIELD_SIZE.full;
+  if (frames.length < FIELD_FRAME.least) return most;
+  const usual = [...frames].sort((a, b) => a - b)[frames.length >> 1];
+  return usual > FIELD_FRAME.slowest ? FIELD_SIZE.slowest : usual > FIELD_FRAME.slow ? FIELD_SIZE.slow : most;
+}
 /** The rivals of a race of `size` cars: the seven, then as many of the pack as it takes. */
 export const fieldOf = (size = FIELD_SIZE.full) => [...FIELD, ...PACK].slice(0, Math.max(1, size - 1));
 
@@ -75,6 +83,8 @@ export const fieldOf = (size = FIELD_SIZE.full) => [...FIELD, ...PACK].slice(0, 
  * race is counted in route metres, so its finish, gates and cells stay where they are.
  */
 export const GRID = Object.freeze({ across: 3.1, apart: 7, front: 4, most: 4, room: 8, kerb: .3, clear: .9 });
+/** The grid of a duel and of an online race (eight cars at most): two columns behind the line, the same in every version of the game that shares a room. */
+export const SMALL_GRID = Object.freeze({ ...GRID, across: 3.6, apart: 8, most: 2, room: 0 });
 
 /**
  * The first `n` grid slots of a course (front row first, left to right): [{ i, row, col, s, offset, x,
@@ -82,17 +92,17 @@ export const GRID = Object.freeze({ across: 3.1, apart: 7, front: 4, most: 4, ro
  */
 export function gridSlots(course, n = FIELD_SIZE.full) {
   const full = n > FIELD.length + 1 ? Math.max(n, FIELD_SIZE.full) : n; // (one grid for every size of a big field)
-  const route = course.route, edge = CAR.halfWidth + GRID.kerb;
+  const G = n > FIELD.length + 1 ? GRID : SMALL_GRID, route = course.route, edge = CAR.halfWidth + G.kerb;
   const columns = (from, to) => {
     let width = Infinity;
     for (let s = from; s <= to; s += 5) width = Math.min(width, route.street(s).width);
-    return Math.max(2, Math.min(GRID.most, 1 + Math.floor((width - 2 * edge) / GRID.across)));
+    return Math.max(2, Math.min(G.most, 1 + Math.floor((width - 2 * edge) / G.across)));
   };
   const rowAt = (s, cols) => {
-    const half = route.street(s).width / 2, reach = (cols - 1) * GRID.across / 2, lo = -half + edge + reach, hi = half - edge - reach;
+    const half = route.street(s).width / 2, reach = (cols - 1) * G.across / 2, lo = -half + edge + reach, hi = half - edge - reach;
     const centre = lo > hi ? 0 : Math.max(lo, Math.min(hi, route.lane(s)));
     return Array.from({ length: cols }, (_, col) => {
-      const offset = centre + col * GRID.across - reach, p = route.at(s, offset);
+      const offset = centre + col * G.across - reach, p = route.at(s, offset);
       return { col, s, offset, x: p.x, z: p.z, heading: p.heading };
     });
   };
@@ -100,19 +110,19 @@ export function gridSlots(course, n = FIELD_SIZE.full) {
   const rowsFrom = (front, cols) => {
     const rows = [rowAt(front, cols)];
     while (rows.length * cols < full) {
-      let s = rows.at(-1)[0].s - GRID.apart, row = rowAt(s, cols);
-      while (s > 0 && row.some((a) => rows.some((r) => r.some((b) => bodyGap(a, b) < GRID.clear)))) row = rowAt(s -= .5, cols);
+      let s = rows.at(-1)[0].s - G.apart, row = rowAt(s, cols);
+      while (s > 0 && row.some((a) => rows.some((r) => r.some((b) => bodyGap(a, b) < G.clear)))) row = rowAt(s -= .5, cols);
       rows.push(row);
     }
     return rows;
   };
   // (the narrowest street of the grid sets the columns, so every row has the same)
-  let front = course.start - GRID.front, cols = GRID.most, rows = [];
+  let front = course.start - G.front, cols = G.most, rows = [];
   for (let k = 0; k < 8; k++) {
     rows = rowsFrom(front, cols);
     const back = rows.at(-1)[0].s, fit = columns(Math.max(0, back), front);
     if (fit < cols) cols = fit;
-    else if (back < GRID.room) front += GRID.room - back;
+    else if (back < G.room) front += G.room - back;
     else break;
   }
   return rows.flatMap((r, row) => r.map((slot) => ({ row, ...slot }))).slice(0, n).map((slot, i) => ({ i, ...slot }));
@@ -188,6 +198,7 @@ export function stepRivals(list0, ctx) {
   const events = [], hits = [];
   const views = list.map((it) => viewOf(it, ctx));
   const pack = ctx.pack ?? list.length >= CHASE.cars; // (more than the eight cars of a small field: rival-driver.mjs PACK_DRIVE)
+  if (pack) for (const it of list) it.slow = ctx.racing && movedSpeed(it.d, ctx.dt) < JAM_PASS.speed ? (it.slow ?? 0) + ctx.dt : 0;
   for (let i = 0; i < list.length; i++) {
     const it = list[i];
     if (it.out || it.loose) continue; // (a loose car, loose-cars.mjs: the others see it and steer round it)
@@ -195,14 +206,14 @@ export function stepRivals(list0, ctx) {
     if (ctx.player) cars.push(ctx.player);
     const obstacles = [...(ctx.obstacles?.({ x: it.d.car.x, z: it.d.car.z }) ?? [])];
     for (let j = 0; j < list.length; j++) {
-      if (j === i || list[j].out) continue;
+      if (j === i || list[j].out || (pack && passThrough(it, list[j], ctx.viewer))) continue;
       cars.push(views[j]);
       const o = list[j].d.car;
       if (Math.abs(o.x - it.d.car.x) < 14 && Math.abs(o.z - it.d.car.z) < 14) obstacles.push(...daxCircles(list[j].d, list[j].key));
     }
     const people = typeof ctx.people === 'function' ? ctx.people({ x: it.d.car.x, z: it.d.car.z }) : ctx.people ?? [];
     // (a car in at the line races no more: it rolls to a stop on its line)
-    const r = stepDax(it.d, { ...ctx, racing: ctx.racing && !ctx.done?.(it), cars, player: undefined, obstacles, people, pace: ctx.pace?.(it) ?? 1, pack, chase: pack ? ctx.chase?.(it) ?? 0 : 0, leadS: ctx.leadS?.(it) ?? 0, cells: ctx.cells?.(it) ?? [] });
+    const r = stepDax(it.d, { ...ctx, racing: ctx.racing && !ctx.done?.(it), cars, player: undefined, obstacles, people, pace: ctx.pace?.(it) ?? 1, pack, look: pack ? lookOf(it.d.car, ctx.viewer) : 1, chase: pack ? ctx.chase?.(it) ?? 0 : 0, leadS: ctx.leadS?.(it) ?? 0, cells: ctx.cells?.(it) ?? [] });
     it.d = r.dax;
     views[i] = viewOf(it, ctx);
     for (const e of r.events) events.push({ key: it.key, ...e });
@@ -217,6 +228,25 @@ export function stepRivals(list0, ctx) {
   }
   unjam(list, ctx.dt);
   return { list, events, hits };
+}
+
+/** In a big field a driver looks for a new way every `near` ticks within `view` m of the player, and every `far` ticks beyond it. */
+export const LOOK = Object.freeze({ near: 3, far: 7, view: 90 });
+const lookOf = (c, viewer) => (viewer && Math.hypot(c.x - viewer.x, c.z - viewer.z) < LOOK.view ? LOOK.near : LOOK.far);
+
+/**
+ * A corner that 24 cars reach together can lock solid. Out of the player's sight, a car that has stood `seconds` s and the
+ * others are nothing to each other until it is under way, so the jam drains; so are two that would otherwise appear one
+ * inside the other (`inside` m between their middles). Within `view` m of the player every car is solid to every other.
+ */
+export const JAM_PASS = Object.freeze({ speed: 3, seconds: 1, view: 80, inside: 1.6 });
+function passThrough(a, b, viewer) {
+  if (a.loose || b.loose || !viewer) return false;
+  const p = a.d.car, q = b.d.car;
+  if (Math.abs(p.x - q.x) > 60 || Math.abs(p.z - q.z) > 60) return false;
+  if (Math.hypot(p.x - q.x, p.z - q.z) < JAM_PASS.inside) return true;
+  if ((a.slow ?? 0) < JAM_PASS.seconds && (b.slow ?? 0) < JAM_PASS.seconds) return false;
+  return [p, q].every((c) => Math.hypot(c.x - viewer.x, c.z - viewer.z) > JAM_PASS.view);
 }
 
 /**

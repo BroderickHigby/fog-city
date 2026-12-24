@@ -9,6 +9,7 @@
 import * as T from 'three';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { placeVehicle } from '../vehicle-ground.mjs';
+import { EV_BASES } from '../fleet-tiers.mjs';
 import { loadedFamily, vehicleFamily, vehicleFamilyFar, vehicleFamilyTiers } from '../family-models.js';
 
 /**
@@ -116,7 +117,7 @@ export function createPackView({ scene, vehicleSurface, light = false, prepareBo
   /** The best file ready for a tier: the tier's own, else any the street has already loaded. */
   function drawable(model, tier) {
     const set = files.get(model) ?? {};
-    for (const [k, source] of [[tier, set[tier]], ['mid', set.mid], ['far', set.far], ['far', loadedFamily(model)]]) {
+    for (const [k, source] of [[tier, set[tier]], ['mid', set.mid], ['far', set.far], ['far', loadedFamily(model) ?? loadedFamily(EV_BASES.get(model))]]) {
       const batch = source && batchOf(source, k !== 'far');
       if (batch) return batch;
     }

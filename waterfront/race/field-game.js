@@ -228,9 +228,10 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
     /** No name tags (the trailer's clean frame, race test quiet; drift-takes-2). */
     setQuiet(on) { quiet = Boolean(on); },
     /** The rivals of a race: [{ key, entry }]; views load in the background. */
-    prepare(list) {
+    prepare(list, menu = false) {
       for (const it of list) if (!it.entry.pack) ensure(it.key, it.entry);
-      pack.prepare(list.filter((it) => it.entry.pack));
+      // (behind the start menu the pack stands in the shapes the street already has: no download holds up the start)
+      if (!menu) pack.prepare(list.filter((it) => it.entry.pack));
     },
     /** Each frame: list [{ key, entry, pose, susp, braking, placed }] in the race; viewer: the camera's ground point { x, z, dx, dz }. */
     frame(dt, list, viewer) {

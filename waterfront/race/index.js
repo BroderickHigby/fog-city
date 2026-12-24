@@ -27,7 +27,7 @@ import { buildCourses, courseCells } from './courses.mjs';
 import { prizeLine, prizeResult, prizeFor, dollars, raceLevel } from './ladder.mjs';
 import { createRaceRecords, bestRows, nextUp } from './records.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
-import { FIELD, PACK, FIELD_PACE, FIELD_SIZE, fieldOf, fieldChase, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE } from './field.mjs';
+import { FIELD, PACK, FIELD_PACE, FIELD_SIZE, fieldOf, fieldSizeFor, fieldChase, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE } from './field.mjs';
 import { nextCourseId } from './next-course.mjs';
 import { padBackCloses } from './menu-pad.mjs';
 import { prepareRaceBody, createGridBody, createFieldViews, createStandingsHud, createCourseMenu, holdParkGroups, ordinal } from './field-game.js';
@@ -62,7 +62,7 @@ import { carCircles, makeCar } from '../../src/sim/car.ts';
 // (the race's story: Dax's voice, the Presidio chase, traffic on the course: story.js)
 import { createStory } from './story.js';
 import { CONTACT_LINES } from './contact-lines.mjs';
-import { leavesForRace, yieldToRacers, trafficAhead, courseKeepOut, gridKeepOut, onCourse } from './race-traffic.mjs';
+import { leavesForRace, yieldToRacers, trafficAhead, courseKeepOut, gridKeepOut, clearKeepOut, onCourse } from './race-traffic.mjs';
 import { startTumble, TUMBLE } from '../suspension.mjs';
 import { track } from '../analytics.mjs';
 
@@ -80,7 +80,11 @@ const RIVALS = new Map([...FIELD, ...PACK].map((f) => ['race:' + f.id, f]));
 /** The rivals of the next race: fewer on a phone. `?raceCars=n` (2 to 24, the player's with them) sets the size for a measurement. */
 const handheld = Boolean(globalThis.matchMedia?.('(pointer: coarse)').matches);
 const askedCars = Number(/[?&]raceCars=(\d+)/.exec(globalThis.location?.search ?? '')?.[1]);
-const ENTRIES = fieldOf(askedCars >= 2 ? Math.min(askedCars, FIELD_SIZE.full) : handheld ? FIELD_SIZE.phone : FIELD_SIZE.full);
+// (and fewer on a machine that is slow as the player drives: its last frames, field.mjs fieldSizeFor. Read on the grid of a race.)
+const FRAMES = [];
+const seeFrame = (dt) => { if (dt > 0 && FRAMES.push(dt) > 180) FRAMES.shift(); };
+const entriesNow = () => fieldOf(askedCars >= 2 ? Math.min(askedCars, FIELD_SIZE.full) : fieldSizeFor(FRAMES, handheld));
+let entries = entriesNow();
 /** The rivals whose smoke, spray and marks are drawn: the nearest to the camera. */
 const FX_CARS = handheld ? 5 : 8;
 const RIPTIDE = sportsVehicles.find((m) => m.id === 'riptide-spider');
@@ -266,10 +270,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     const c = courses.find((item) => item.opening);
     if (!c || preview || state.phase !== 'idle') return;
     const seed = seedOf(session + ':' + (state.raceId + 1));
-    const field = createField(c, { seed, order: orderFor(c, seed, ENTRIES.length), ground, tireHeight: body?.tireHeight, entries: ENTRIES });
+    const field = createField(c, { seed, order: orderFor(c, seed, entries.length), ground, tireHeight: body?.tireHeight, entries });
     preview = { leader: field[0].d, others: field.slice(1) };
     ensureView();
-    fieldViews.prepare(preview.others);
+    fieldViews.prepare(preview.others, true);
   }
   let gridPose = null; // (the player's grid slot this race: where R puts the car on the grid and in the countdown)
   // (the daily shift's race is run for the $1,000 stake against Dax and the purse on every course: no
@@ -420,9 +424,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           const seed = seedOf(auto?.seed ?? (session + ':' + state.raceId));
           // (a rematch: the rival alone beside the player on the front row; without Dax his car stays away)
           const solo = Boolean(rematch && rematch.rival !== 'dax');
-          order = rematch ? { player: 0, rivals: [1] } : orderFor(course, seed, ENTRIES.length);
+          entries = entriesNow();
+          order = rematch ? { player: 0, rivals: [1] } : orderFor(course, seed, entries.length);
           const gridCourse = trailerGridStart === null ? course : { ...course, start: trailerGridStart };
-          const field = createField(gridCourse, { seed, order, ground, tireHeight: body?.tireHeight, entries: rematch ? FIELD.filter((f) => f.id === rematch.rival) : ENTRIES });
+          const field = createField(gridCourse, { seed, order, ground, tireHeight: body?.tireHeight, entries: rematch ? FIELD.filter((f) => f.id === rematch.rival) : entries });
           dax = solo ? null : field[0].d;
           others = solo ? field : field.slice(1);
           loose.clear();
@@ -444,7 +449,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           // (the opening race: no kerb-parked car on its street, race-traffic.mjs courseKeepOut; they stay
           // away after it, so none pops back in beside the finish)
           // (the other courses: none beside the grid, which takes the whole street)
-          body?.kerbCars?.(course.opening ? courseKeepOut(course) : gridKeepOut(course, gridSlots(gridCourse, field.length + 1)));
+          body?.kerbCars?.(course.opening ? courseKeepOut(course) : [...gridKeepOut(course, gridSlots(gridCourse, field.length + 1)), ...clearKeepOut(course)]);
           // (a sculpture in the roadway of the course is away for the race)
           body?.art?.((x, z) => onCourse(course, x, z));
           break;
@@ -894,6 +899,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     return on.sort((a, b) => far(a) - far(b)).slice(0, FX_CARS);
   }
   function frame(dt, alpha, viewer, rendered = null, wet = 0, body = null, onGridScreen = false) {
+    if (!onGridScreen) seeFrame(dt);
     lastDrawn = rendered;
     raceCost.setActive(!costOffForTest && ['grid', 'countdown', 'racing', 'banner', 'result'].includes(state.phase));
     raceCost.frame(wet);
@@ -1487,7 +1493,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         result: fieldResult && { order: fieldResult.order, position: fieldResult.position, purse: fieldResult.purse, course: fieldResult.course, reward: fieldResult.reward, level: fieldResult.level, prize: fieldResult.prize },
         cars: others.map((it) => ({ key: it.key, name: it.entry.name, model: it.entry.model, s: +it.d.progress.best.toFixed(1), v: +Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0).toFixed(1),
           x: +it.d.car.x.toFixed(1), z: +it.d.car.z.toFixed(1), heading: +it.d.car.heading.toFixed(3), resets: it.d.resets, watch: it.d.watchResets ?? 0, spins: it.d.spins, hits: it.d.hits, why: it.d.why ?? null })),
-        out: [...loose].map(([key, l]) => ({ key, state: l.state, how: l.how })), pack: fieldViews.packInfo(), size: ENTRIES.length + 1,
+        out: [...loose].map(([key, l]) => ({ key, state: l.state, how: l.how })), pack: fieldViews.packInfo(), size: entries.length + 1,
         views: fieldViews.info(), parkHeld: parkHold?.held ?? [], menu: menu.isOpen() ? menu.items() : null, menuSelected: menu.isOpen() ? menu.selected() : null,
       },
       steal: { stolen: stolen && { at: stolen.at, phase: stolen.phase }, record: record.id, view: record.viewKey, takeable: Boolean(dax && !stolen && daxSpeed() < TAKE_SPEED),

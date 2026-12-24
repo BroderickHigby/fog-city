@@ -110,7 +110,8 @@ export function createParked(world, roads, route, parking) {
     for (const v of held) v.taken = false;
     held.clear();
     const inside = keepOutLookup(zones);
-    for (const v of mapped) {
+    // (and the rows of cars added later that stand in a roadway, `standing`: lombard/queue.mjs)
+    for (const v of [...mapped, ...cars.filter((c) => c.standing)]) {
       if (v.taken || !inside(v.state)) continue;
       v.taken = true;
       held.add(v);

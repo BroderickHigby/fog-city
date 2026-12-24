@@ -109,6 +109,9 @@ export const DAX_DRIVE = Object.freeze({
  */
 export const PACK_DRIVE = Object.freeze({ queue: 2.5, rejoin: Object.freeze({ clear: 140, share: .6, most: 300 }), top: .16, nosPerS: 7 });
 
+/** Run wide: more than `past` m outside the carriageway and heading out of it by `heading` rad, he comes down to `speed` m/s. */
+export const WIDE = Object.freeze({ past: 1, heading: .25, speed: 11 });
+
 /**
  * The spin-out tune: the tyres let go (a low lateral limit), the yaw is the driver model's own
  * (no yaw response), and the brake share scrubs the slide. Only while he is loose after a hit.
@@ -253,6 +256,20 @@ function playerShape(P) {
  * by then), another car or prop, or come near a person; Infinity when the whole stretch is clear.
  */
 const o = CAR.halfLength - CAR.halfWidth;
+/** The middle of the road at route metre s, and the way it goes there. */
+function roadAt(route, s) {
+  const p = route.at(s, 0);
+  return { x: p.x, z: p.z, fx: Math.sin(p.heading), fz: -Math.cos(p.heading) };
+}
+/**
+ * What pathRoom may meet on any line from here, `length` m on: the still bodies and the people within reach, once for all the
+ * lines he tries in one look (`across`: the farthest line from his own).
+ */
+function withinReach(ctx, near, c, length, across) {
+  const W = DAX_DRIVE.path, far = length + across + 12 + CAR.halfLength + W.person;
+  const close = (q) => (q.x - c.x) ** 2 + (q.z - c.z) ** 2 < (far + (q.r ?? .3)) ** 2;
+  return { ...ctx, obstacles: (ctx.obstacles ?? []).filter((q) => !q.person && !q.dax && close(q)), people: (ctx.people ?? []).filter(close), road: { s: near.s, at: [] } };
+}
 /** How fast his line moves across at speed v (m/s): the path test and the line itself use the same. */
 const acrossRate = (v) => Math.max(DAX_DRIVE.path.rate, .1 * v);
 function pathRoom(ctx, near, v, to, length, shapes, margin, slope = 0) {
@@ -265,7 +282,9 @@ function pathRoom(ctx, near, v, to, length, shapes, margin, slope = 0) {
     const t = Math.min(1, ds / ramp), off = from + (to - from) * (1 - (1 - t) * (1 - t)) + slope * ds * (1 - t) * (1 - t);
     if (wallAt(world, route, near.s + ds, off) || wallAt(world, route, near.s + ds - o, off) || wallAt(world, route, near.s + ds + o, off)) return ds;
     if (!shapes?.length && !others.length && !people.length) continue;
-    const p = route.at(near.s + ds, off), fx = Math.sin(p.heading), fz = -Math.cos(p.heading), tau = ds / Math.max(v, 4);
+    // (the middle of the road and its way at this metre are the same for every line he tries)
+    const road = ctx.road && near.s === ctx.road.s ? (ctx.road.at[ds] ??= roadAt(route, near.s + ds)) : roadAt(route, near.s + ds);
+    const fx = road.fx, fz = road.fz, p = { x: road.x - fz * off, z: road.z + fx * off }, tau = ds / Math.max(v, 4);
     // (squared distances, and each car by its round first: a field of 24 asks this some 100,000 times a tick)
     if (shapes) for (const shape of shapes) {
       const reach = 2 * CAR.halfWidth + (shape.focus ? margin : W.carClear) + (shape.focus && margin <= W.tight ? 0 : W.corner / 2);
@@ -278,7 +297,6 @@ function pathRoom(ctx, near, v, to, length, shapes, margin, slope = 0) {
     }
     // (a car's box reaches past its circles at the corners: `corner` m more)
     for (const q of others) {
-      if (q.person || q.dax) continue;
       const reach = CAR.halfWidth + q.r + W.clear + W.corner, x = q.x - p.x, z = q.z - p.z;
       if (x * x + z * z >= (reach + o) ** 2) continue;
       for (let k = -1; k <= 1; k++) if ((fx * o * k - x) ** 2 + (fz * o * k - z) ** 2 < reach * reach) return ds;
@@ -377,7 +395,8 @@ function chooseLine(d, near, v, ctx) {
   // (the way his car is going now, across the route: his velocity, or at a crawl his nose)
   const c = d.car, going = v > 3 ? Math.atan2(Math.sin(c.heading) * c.speed + Math.cos(c.heading) * (c.lateral ?? 0), -(-Math.cos(c.heading) * c.speed + Math.sin(c.heading) * (c.lateral ?? 0))) : c.heading;
   const slope = Math.tan(clamp(wrap(going - route.at(near.s).heading) * (c.speed < -.3 ? 0 : 1), -.6, .6));
-  const room0 = (o) => pathRoom(ctx, near, v, o, length, shape, margin, slope);
+  const seen = withinReach(ctx, near, c, Math.max(length + 4, W.ahead + W.extra), Math.abs(near.d) + half + W.offRoad);
+  const room0 = (o) => pathRoom(seen, near, v, o, length, shape, margin, slope);
   if (room0(want) === Infinity) { d.commit = null; return { lane: want, why, block: null, boxed: null, slip }; }
   // At the Ferry Building the left kerb leads onto the F line. Keep the usual clearance
   // there even when looking for a way around a blocked lane.
@@ -386,7 +405,7 @@ function chooseLine(d, near, v, ctx) {
   if (d.commit && (!railMedian || d.commit.lane >= -room) && d.clock < d.commit.until && c.sinceContact !== 0) {
     const r = room0(d.commit.lane);
     if (r === Infinity || (v < 6 && r > W.lookClose)) return { lane: d.commit.lane, why: 'round', block: null, boxed: null, slip };
-    if (v > W.slowTry && !(P && (P.speed ?? 0) > 3) && pathRoom(ctx, near, W.slowTry, d.commit.lane, W.ahead + W.extra, shape, margin, slope) === Infinity)
+    if (v > W.slowTry && !(P && (P.speed ?? 0) > 3) && pathRoom(seen, near, W.slowTry, d.commit.lane, W.ahead + W.extra, shape, margin, slope) === Infinity)
       return { lane: d.commit.lane, why: 'round', block: { s: near.s + Math.max(0, r), d: want, speed: W.slowTry }, boxed: null, slip };
   }
   const reach = half + W.offRoad, options = [];
@@ -409,7 +428,7 @@ function chooseLine(d, near, v, ctx) {
   // (slowing down widens his choice: the way round a stopped car at speed is short of room).
   const movingCar = P && (P.speed ?? 0) > 3 && rel !== null && rel > -(2 * CAR.halfLength) && rel < length + 5;
   if (v > W.slowTry && !movingCar) {
-    const slow = (o) => pathRoom(ctx, near, W.slowTry, o, Math.max(W.ahead, W.slowTry * W.slowTry / (2 * DAX_DRIVE.stopBrake) + W.extra), shape, margin, slope);
+    const slow = (o) => pathRoom(seen, near, W.slowTry, o, Math.max(W.ahead, W.slowTry * W.slowTry / (2 * DAX_DRIVE.stopBrake) + W.extra), shape, margin, slope);
     for (const o of options) if (slow(o) === Infinity) {
       d.commit = { lane: o, until: d.clock + W.commit };
       return { lane: o, why: 'round', block: { s: near.s + Math.max(0, bestRoom), d: want, speed: W.slowTry }, boxed: null, slip };
@@ -433,13 +452,32 @@ function chooseLine(d, near, v, ctx) {
     let side = Math.sign((best ?? want) - near.d) || 1, room = -1;
     for (const o of options) {
       if (Math.abs(o - near.d) < 1) continue;
-      const r = pathRoom(ctx, back, 4, o, length + 4, shape, margin);
+      const r = pathRoom(seen, back, 4, o, length + 4, shape, margin);
       if (r > room) { room = r; side = Math.sign(o - near.d); }
       if (r === Infinity) break;
     }
     boxed = { side, room: bestRoom };
   }
   return { lane: best ?? want, why: 'blocked', block: { s: near.s + bestRoom + 2 * CAR.halfLength, d: best ?? want, speed: 0 }, boxed, slip };
+}
+
+/**
+ * chooseLine, which is the dearest part of a driver: in a big field he looks for a new way only every `ctx.look` ticks
+ * (field.mjs LOOK), and at once after a contact or when he meets what blocked him. Between looks the car ahead that he
+ * follows is taken on at its speed.
+ */
+function keptLine(d, near, v, ctx) {
+  const kept = d.sight;
+  if (!ctx.look || ctx.look <= 1) { if (kept) d.sight = null; return chooseLine(d, near, v, ctx); }
+  if (kept && kept.left > 0 && !d.back && d.car.sinceContact !== 0 && Math.abs(near.s - kept.s) < 20) {
+    const block = kept.line.block && { ...kept.line.block, s: kept.line.block.s + (kept.line.block.speed ?? 0) * ctx.dt };
+    const line = { ...kept.line, block };
+    d.sight = { left: kept.left - 1, s: near.s, line };
+    return line;
+  }
+  const line = chooseLine(d, near, v, ctx), b = line.block;
+  d.sight = { left: ctx.look - 1, s: near.s, line: { ...line, block: b && { s: b.s, d: b.d, speed: b.speed ?? 0 } } };
+  return line;
 }
 
 /** The speed he may drive with a car in his way (follow, or stop short of it) and with people ahead (stop short). */
@@ -568,7 +606,7 @@ export function daxDrive(d0, ctx) {
     d.leadWas = lead;
   }
   // The line: what he wants, then a clear way to it.
-  const line = chooseLine(d, near, v, ctx);
+  const line = keptLine(d, near, v, ctx);
   d.queued = line.why === 'queue' && moving < 3 ? (d.queued ?? 0) + dt : Math.max(0, (d.queued ?? 0) - dt / 2);
   if (line.why !== d.why && ['cell', 'slip', 'pass', 'inside'].includes(line.why)) tally(d, line.why);
   d.why = line.why;
@@ -589,7 +627,9 @@ export function daxDrive(d0, ctx) {
   // the straight instead of immediately braking it away. Bends and traffic still take priority.
   // (chase: a car of a big field behind the player makes ground on the straights, field.mjs fieldChase; its bends stay at its own pace)
   const target = DAX_DRIVE.top * pace * (1 + PACK_DRIVE.top * (ctx.chase ?? 0));
-  const cruise = firing(b) || v > target + .5 ? tune.boostCeiling : target;
+  // (off the road and still heading out, he lifts and gathers it up: at racing speed he ran 70 m into the next street)
+  const out = wrap(c.heading - route.at(near.s).heading) * Math.sign(near.d), wide = Math.abs(near.d) > route.street(near.s).width / 2 + WIDE.past && out > WIDE.heading;
+  const cruise = wide ? WIDE.speed : firing(b) || v > target + .5 ? tune.boostCeiling : target;
   const a = raceAutopilot(route, c, near, { lateral: DAX_DRIVE.lateral * pace * pace, cruise, lane: d.lane, drift: true, boost: false,
     pips: pipsReady(b), firing: firing(b), drifting: d.rc.drift.phase === 'drift', driftSpeed: st.driftSpeed ?? DAX_DRIVE.driftSpeed,
     brakePlan: st.brake, grip: st.grip,

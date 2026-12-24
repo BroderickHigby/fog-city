@@ -26,6 +26,11 @@ their own grid.
   what it lost. It never comes back within 140 m behind the player.
 - **Queues.** A driver behind a racer who blocks a full corner waits up to 2.5 s before he goes round. Without this
   every car of the queue backs into the one behind it.
+- **Corners.** A bend just after a crest or a landing counts with 62 % of the grip (`AUTOPILOT.lipGrip`), and a driver over
+  45 m/s reads the road further ahead. A driver who runs wide lifts (`WIDE`). Out of the player's sight, a car that has
+  stood for a second and the others pass through each other, so a jam drains (`JAM_PASS`). `clear` in `courses.mjs` keeps
+  standing cars off a stretch of a course: the row at the top of Lombard Street is away for the race. At that turn 61 cars
+  were put back in six races at first, 2 now.
 - **Prizes.** First to third pay as before. From fourth the player pays, spread over the bigger field: fourth to
   eighth of 24 cost $250, the last places $1,000.
 
@@ -41,3 +46,19 @@ their own grid.
 ## Measure
 
 `runFieldRace` in `field-race.mjs` runs a race without a browser. `entries: fieldOf(n)` sets its field.
+
+Mean place of the test driver among 24 cars, 8 seeds a course (6 for Golden Gate Park), 2026-12-24. One wreck costs him
+ten places, so a single race says little:
+
+| Level | Course | Mean | Median |
+|---|---|---|---|
+| 1 | `alamo` | 4.6 | 1 |
+| 2 | `ocean` | 3.8 | 1 |
+| 3 | `coit` | 3.2 | 2 |
+| 4 | `wharf` | 4.9 | 3 |
+| 5 | `hills` | 5.2 | 3 |
+| 6 | `castro` | 6.6 | 5 |
+| 7 | `south-beach` | 4.8 | 3.5 |
+| 8 | `lombard` | 5.4 | 4 |
+| 9 | `ggp` | 5.7 | 3.5 |
+| 10 | `golden-gate` | 6.8 | 6.5 |

@@ -94,7 +94,8 @@ const walletText = (cents: number) => "$" + (cents / 100).toLocaleString("en-US"
 
 test("a race won from the grid to the line pays the stake and a purse; a race lost takes the stake, each once", async ({ page }) => {
   test.setTimeout(600_000);
-  await page.goto("/waterfront/?view=ferry&weather=clear&quality=low&perf=1", { waitUntil: "domcontentloaded" });
+  // (raceCars: under the software renderer the game would give this slow machine a smaller field)
+  await page.goto("/waterfront/?view=ferry&weather=clear&quality=low&perf=1&raceCars=24", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => (window as unknown as { __waterfront?: Hooks }).__waterfront?.info().mode === "intro", null, { timeout: 600_000 });
   await page.evaluate(() => (document.getElementById("drive") as HTMLButtonElement).click());
   await page.waitForFunction(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().mode === "driver", null, { timeout: 600_000 });
@@ -105,7 +106,7 @@ test("a race won from the grid to the line pays the stake and a purse; a race lo
   // ---- Race 1: Ferry Building to Marina Boulevard, driven by the race's test driver.
   // Replay a competitive winning grid from the field table. The driver still has to earn
   // its NOS, pass Dax and cross every checkpoint under the normal race rules.
-  await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.raceTest({ autopilot: { race: true, seed: "field:2" } }));
+  await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.raceTest({ autopilot: { race: true, seed: "field:17" } }));
   const grid = await startRace(page, "Ferry Building to Marina Boulevard");
   expect(grid.race).toMatchObject({ phase: "grid", raceId: 1, course: { id: "opening" }, balanceBefore: 0 });
   expect(grid.race.forfeit, "the stake is on the table from the grid").toMatchObject({ stakeCents: STAKE_CENTS });
