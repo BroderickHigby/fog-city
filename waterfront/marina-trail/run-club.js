@@ -3,6 +3,7 @@ import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RUNNERS } from '../promenade/runners/index.js';
+import { bakeJack } from './jumping-jack.mjs';
 import { createGreenVisitors } from './green-visitors.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { createPieceView } from '../knockables/piece-view.js';
@@ -86,48 +87,10 @@ function buildProps(group, ground, pieces, items) {
   pieces.add(items.clubBoard.key,[boardMesh,board],items.clubBoard);
 }
 
-const forward = new T.Vector3(1,0,0), across = new T.Vector3(0,0,1);
 function warmup(gltf,leader) {
   const body=clone(gltf.scene);
-  const idle=gltf.animations.find(c=>c.name==='idle');
-  const mixer=new T.AnimationMixer(body);
-  if(idle){mixer.clipAction(idle).play();mixer.update(0);}
-  const bones = new Map();
-  for(const side of ['L','R'])for(const name of ['UpperArm','Forearm','Thigh','Calf','Foot']){
-    const bone=body.getObjectByName('Bip01_'+side+'_'+name);
-    if(bone)bones.set(side+name,{bone,rest:bone.quaternion.clone()});
-  }
-  body.updateMatrixWorld(true);
-  const q=new T.Quaternion(),axis=new T.Vector3(), footPoint=new T.Vector3();
-  const baseY=body.position.y;
-  const ankleHeight=()=>Math.min(...['LFoot','RFoot'].map(n=>bones.get(n).bone.getWorldPosition(footPoint).y));
-  const sole=ankleHeight();
-  function rotate(name,worldAxis,angle) {
-    const b=bones.get(name); if(!b)return;
-    b.bone.parent.getWorldQuaternion(q).invert();
-    axis.copy(worldAxis).applyQuaternion(q);
-    b.bone.quaternion.copy(b.rest).premultiply(q.setFromAxisAngle(axis,angle));
-  }
-  // Bake once per outfit. Each attendee can sample the same skeleton clip at a different phase.
-  const times=[], positions=[], values=new Map([...bones.keys()].map(k=>[k,[]]));
-  for(let i=0;i<=32;i++){
-    const phase=i/32, lift=Math.max(0,Math.sin(phase*Math.PI*2)), bend=Math.max(0,-Math.sin(phase*Math.PI*2));
-    body.position.y=baseY;
-    for(const [side,sign] of [['L',1],['R',-1]]){
-      rotate(side+'Thigh',forward,-.49*bend-.075*lift);
-      rotate(side+'Calf',forward,1.02*bend+.16*lift);
-      rotate(side+'Foot',forward,-.53*bend-.085*lift);
-      rotate(side+'UpperArm',across,sign*(leader?.24+lift*.97:.14+lift*1.10));
-      rotate(side+'Forearm',forward,-.32-.40*lift);
-    }
-    body.updateMatrixWorld(true);
-    positions.push(body.position.x,baseY+sole-ankleHeight()+(leader?0:.27*lift),body.position.z);
-    for(const [k,rec] of bones)values.get(k).push(...rec.bone.quaternion.toArray());
-    times.push(phase);
-  }
-  const tracks=[new T.VectorKeyframeTrack('.position',times,positions)];
-  for(const [k,rec] of bones)tracks.push(new T.QuaternionKeyframeTrack(rec.bone.name+'.quaternion',times,values.get(k)));
-  return {body, clip:new T.AnimationClip('warmup',1,tracks)};
+  // Baked once per outfit. Each attendee samples the same skeleton clip at a different phase.
+  return {body, clip:bakeJack(body,gltf.animations,{standing:leader})};
 }
 export function createRunClub(scene,ground,socialSeed,knocks=null) {
   const social=createGreenVisitors(scene,ground,socialSeed);
