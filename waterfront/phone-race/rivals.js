@@ -1,6 +1,6 @@
 // The drawn rivals of the small phone game. Every car of one model and one level of detail is drawn together: one
 // instanced draw for each part, with the car's paint as the instance's color. The nearest two cars get the full model;
-// wheels turn, and a soft shadow lies under each car, so that none of them floats.
+// wheels turn, somebody sits behind the wheel (looks/racer.js), and a soft shadow lies under each car, so that none of them floats.
 import * as T from 'three';
 import { partsOf } from '../race/pack-view.js';
 import { placeVehicle } from '../vehicle-ground.mjs';
@@ -9,8 +9,9 @@ import { createTileLoader } from '../../src/render/gltf-loader.ts';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { contactShadow } from './cars.js';
 import { createCaster } from './caster.js';
+import { createRacers } from './looks/racer.js';
 import { rimShape } from './looks/rim-shape.mjs';
-import { VIEW, levels } from './rivals-levels.mjs';
+import { VIEW, inTheWay, levels } from './rivals-levels.mjs';
 
 const LIFT_M = .205; // the drawn road lies this far above the ground the cars drive on (the same as the player's car)
 const nearLoader = createTileLoader(), nearFiles = new Map();
@@ -100,17 +101,23 @@ export async function createRivals({ scene, renderer, entries, shadows = true, l
   const more = later ? async (arrived) => { for (const id of files.keys()) await arrived(await near(id)); } : null;
   const dark = contactShadow(1.95, 4.5), under = new T.InstancedMesh(dark.geometry, dark.material, VIEW.most);
   under.name = 'phone-rivals:under'; under.renderOrder = dark.renderOrder; under.frustumCulled = false; under.count = 0; scene.add(under);
+  const racers = createRacers(VIEW.most); racers.mesh.receiveShadow = shadows; scene.add(racers.mesh);
   const lift = new T.Matrix4().makeTranslation(0, .02, 0), m = new T.Matrix4();
   function carOf({ key, entry }) {
     let c = cars.get(key);
-    if (!c) { const chassis = new T.Group(), body = new T.Group(); chassis.name = 'race-rival:' + key; chassis.add(body); scene.add(chassis); cars.set(key, c = { chassis, body, color: new T.Color(entry.paint), roll: 0, level: null }); }
+    if (!c) { const chassis = new T.Group(), body = new T.Group(); chassis.name = 'race-rival:' + key; chassis.add(body); scene.add(chassis); cars.set(key, c = { chassis, body, color: new T.Color(entry.paint), roll: 0, level: null, out: false }); }
     return c;
   }
   return {
     frame(list, viewer, dt = 0) {
-      for (const b of batches) b.begin();
+      for (const b of batches) b.begin(); racers.begin();
       for (const c of cars.values()) c.chassis.visible = false;
-      const away = list.map(({ pose }) => { const x = pose.x - (viewer?.x ?? pose.x), z = pose.z - (viewer?.z ?? pose.z), d = Math.hypot(x, z); return viewer?.dx !== undefined && x * viewer.dx + z * viewer.dz < -VIEW.behind ? null : d; }), level = levels(away);
+      const away = list.map((it) => { // (null: not in the picture)
+        const { pose } = it, x = pose.x - (viewer?.x ?? pose.x), z = pose.z - (viewer?.z ?? pose.z), d = Math.hypot(x, z);
+        if (viewer?.dx === undefined) return d;
+        const c = carOf(it), ahead = x * viewer.dx + z * viewer.dz; c.out = inTheWay(ahead, z * viewer.dx - x * viewer.dz, c.out);
+        return c.out || ahead < -VIEW.behind ? null : d;
+      }), level = levels(away);
       let n = 0;
       list.forEach((it, i) => {
         const c = carOf(it), p = it.pose;
@@ -118,10 +125,11 @@ export async function createRivals({ scene, renderer, entries, shadows = true, l
         if (!level[i]) return;
         c.chassis.visible = true; placeVehicle(c.chassis, c.body, p, it.susp, null, LIFT_M); c.chassis.updateMatrixWorld(true);
         const shapes = files.get(it.entry.model); (shapes[level[i]] ?? shapes.mid).add(c.body.matrixWorld, c.chassis.matrixWorld, it.susp?.wheels, c.color, c.roll, p.steer ?? 0);
+        if (level[i] !== 'far') racers.add(c.body.matrixWorld, it.entry.model, c.color);
         if (away[i] < 120 && n < VIEW.most) under.setMatrixAt(n++, m.multiplyMatrices(c.chassis.matrixWorld, lift));
       });
       under.count = n; under.visible = n > 0; under.instanceMatrix.needsUpdate = true;
-      for (const b of batches) b.end();
+      for (const b of batches) b.end(); racers.end();
     },
     more,
     root: (key) => cars.get(key)?.chassis ?? null,
