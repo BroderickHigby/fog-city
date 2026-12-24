@@ -31,7 +31,8 @@ const CSS = `
 @keyframes lively-bob{from{transform:translate(-50%,0)}to{transform:translate(-50%,-8px)}}
 #sticky-arrow.lively-pulse svg{animation:lively-arrow .45s ease-in-out 6 alternate}
 @keyframes lively-arrow{from{filter:drop-shadow(0 0 0 #f7c774)}to{filter:drop-shadow(0 0 14px #f7c774) brightness(1.25)}}
-body.lively-fares #sticky-pay{display:none!important}
+/* (the rider's words stand in the caption: not in the shift's box too) */
+body.lively-fares :is(#sticky-pay,#sticky-fare .mood){display:none!important}
 /* (the shift's card has the total: a tip or a stamp of the last fare over it hid its button) */
 body:has(.sticky-card) :is(#lively-tip,#lively-rating,#lively-next){visibility:hidden}
 @media (max-width:640px){#lively-tip{font-size:40px}#lively-rating{font-size:22px}}
@@ -100,7 +101,7 @@ export function attachLivelyFares(ctx) {
         for (const id of ['sticky-fare', 'trip-meter']) { const n = document.getElementById(id); if (n) { n.classList.remove('lively-glow'); void n.offsetWidth; n.classList.add('lively-glow'); } }
         break;
       case 'tip':
-        tip.replaceChildren('+' + dollars(c.cents || c.total), el('small', { textContent: c.cents ? 'Tip · fare ' + dollars(c.total) : 'Fare paid' }));
+        tip.replaceChildren('+' + dollars(c.cents || c.total), el('small', { textContent: c.cents ? 'Tip · total ' + dollars(c.total) : 'Fare paid' }));
         flash(tip, 1.9); bills(c.cents > 0 ? 7 : 3);
         break;
       case 'sound':

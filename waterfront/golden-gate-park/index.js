@@ -27,7 +27,7 @@ export function createGoldenGatePark(scene,ground,renderer,clearTreeSite) {
   patches.push({id:'concourse',bounds:[-6790,2550,-6250,2990],detail:true});
   const concourse=createMusicConcourse(scene,ground,renderer);
   const parkGround=setParkGround(scene,ground,()=>parkWalkMaterials(renderer));
-  const groves=createGroves(scene,ground,clearTreeSite);
+  const groves=createGroves(scene,ground,clearTreeSite,{low:new URLSearchParams(globalThis.location?.search??'').get('quality')==='low'});
   let gardens;
   function request(p,key){
     const slot=key==='far'?'farTexture':'nearTexture';

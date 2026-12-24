@@ -162,13 +162,18 @@ export function panhandleGrass() {
 // ------------------------------------------------------------------------------------- Alamo Square
 
 export const ALAMO_BOUNDS = Object.freeze(parkBounds().map((v, i) => (i < 2 ? Math.floor(v) : Math.ceil(v))));
-/** classes: the survey's ground classes (park-classes.png: 1 turf, 2 path, 4 bare, 5 grove floor). */
-export function alamoGrass({ survey, classes }) {
+/**
+ * classes: the survey's ground classes (park-classes.png: 1 turf, 2 path, 4 bare, 5 grove floor).
+ * trunks: [x, z, radius] of each tree's lower wood; the survey sees the crown, not the trunk.
+ */
+export function alamoGrass({ survey, classes, trunks = [] }) {
   const edge = outlineOf(parkRing()), cell = survey.grid.cell;
   return (box) => {
     const inside = insideBox(edge, box);
+    const nearTrunks = trunks.filter(([x, z, r]) => x > box[0] - r && x < box[2] + r && z > box[1] - r && z < box[3] + r);
     return (x, z) => {
       if (!inside(x, z) || classAt(survey, classes, x, z) !== 1 || onFeature(x, z, 0.5)) return null;
+      if (nearTrunks.some(([tx, tz, r]) => Math.hypot(x - tx, z - tz) < r)) return null;
       let open = 0;
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (classAt(survey, classes, x + dx * cell, z + dz * cell) === 1) open++;
       const dry = smooth(0.4, 0.7, groundFbm(x * 0.12, z * 0.12)), tone = 0.86 + 0.28 * groundNoise(x * 0.6 + 7, z * 0.6);
