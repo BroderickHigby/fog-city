@@ -18,7 +18,7 @@ export async function press(s, key) { return s.eval((k) => window.__pt.keys.pres
 
 export const golden = {
   id: 'keys-golden-path',
-  title: 'First visit by keyboard only: opening race, $1,000, Marina pickup, Golden Gate Park, E for the next fare',
+  title: 'First visit by keyboard only: opening race, $1,000, Marina pickup, Fort Point, E for the next fare',
   query: { opening: '1' },
   page: PAGE,
   minutes: 45,
@@ -76,7 +76,7 @@ export const golden = {
     });
     if (!pickup.ok) return;
 
-    const drop = await s.step('Drive to Golden Gate Park by keys', async () => {
+    const drop = await s.step('Drive to Fort Point by keys', async () => {
       const target = s.last.fare.target;
       const v = await s.drive('the drop-off', { kind: 'route', stop: { x: target.x, z: target.z, heading: target.heading, s: target.s } },
         (v) => v.fare.phase === 'complete', { sim: 1500, progress: (v) => v.route.s, stall: 90,
@@ -152,4 +152,6 @@ function sharedShift(start, name) {
   return scenario;
 }
 
+// (the keyboard page and the start key of a seed: the Presidio run by keys, presidio-run.mjs, uses them too)
+export { PAGE as KEYS_PAGE, keyOf };
 export const scenarios = [golden, ...Object.entries(STARTS).map(([start, name]) => sharedShift(start, name))];

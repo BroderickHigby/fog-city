@@ -3,7 +3,7 @@
 // protocol). The pad is hidden from the game, so it shows its touch layout and touch prompts.
 //
 //  touch-golden-path-<phone-landscape | phone-portrait>: the first visit by touch: Start race, the race on
-//    auto gas with the left stick, the $1,000, the Marina Boulevard pickup, the drive to Golden Gate Park,
+//    auto gas with the left stick, the $1,000, the Marina Boulevard pickup, the drive to Fort Point,
 //    the fare paid, Find a fare, the Menu.
 //  touch-fares-<start>: a fare shift by touch to its card, "Drive free", the Menu, getting out and in.
 //  touch-ride-<start>: More > Ride along, then "Take the wheel" by touch and a drive.
@@ -114,7 +114,7 @@ async function sticksAtRest(s, where) {
 // ------------------------------------------------------------------ the first visit by touch
 function goldenPath(name) {
   return {
-    id: 'touch-golden-path-' + name, title: `First visit by touch (${DEVICES[name].label}): race, $1,000, Marina pickup, Golden Gate Park`,
+    id: 'touch-golden-path-' + name, title: `First visit by touch (${DEVICES[name].label}): race, $1,000, Marina pickup, Fort Point`,
     query: { opening: '1' }, minutes: 50, ...device(name),
     run: withHands(async (s) => {
       const start = await s.step('Open the game on the phone (first visit)', async () => {
@@ -168,7 +168,7 @@ function goldenPath(name) {
         return { boardedAt: +v.t.toFixed(1) };
       });
       if (!pickup.ok) return;
-      const drop = await s.step('Drive to Golden Gate Park', async () => {
+      const drop = await s.step('Drive to Fort Point', async () => {
         const target = s.last.fare.target;
         let looked = false;
         const v = await s.drive('the drop-off', { kind: 'route', stop: { x: target.x, z: target.z, heading: target.heading, s: target.s } },
@@ -457,6 +457,8 @@ function layout(name) {
   };
 }
 
+// (the device, the touch boot and the touch record: the Presidio run by touch, presidio-run.mjs, uses them too)
+export { device as touchDevice, open as openByTouch, withHands };
 export const scenarios = [
   goldenPath('phone-landscape'), goldenPath('phone-portrait'),
   ...Object.entries(FARE_STARTS).map(([k, n]) => fares(k, n)),

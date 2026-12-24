@@ -74,7 +74,11 @@ time (`--workers 1`). On a machine with a GPU use `--gpu --draw` to play with ev
 
 - It is not a frame rate test (see `frame-test.mjs` for that) and not a picture test.
 - The page has `?perf=1` for the test hooks, with `?readyHold=1` to keep the wait for the city that
-  players have. `quality=low` and `mute=1` are set.
+  players have. `quality=low` and `mute=1` are set. `raceCars=8` races eight cars, as the place and prize
+  checks were first made: without it the game sizes the field by its frames (24 cars, 20 on a phone, 10 on a
+  slow machine, PR 334) and the bot's sliced clock reads as a slow machine. A scenario sets `raceCars` for
+  another field (the Presidio run races the field a player has: 24 by pad and keys, 20 by touch).
+  `PT_RACE_CARS=24` in the runner's environment gives every scenario that field.
 - A bot never writes to a hosted service: no bot time on the leaderboard, no bot in a multiplayer room, no
   bot in the analytics. The browser reaches the game's own host and this machine only (`hostGuard` in
   [session.mjs](session.mjs)), and the page has `mp=0` and `analytics=off`. The run's file lists the other
@@ -125,7 +129,8 @@ Now there are:
 
 | Scenario | What it plays |
 |---|---|
-| `golden-path` | A first visit: Start race, the opening race to Marina Boulevard, the $1,000, the Marina Boulevard pickup, the drive to Golden Gate Park, the fare on the meter, the next fare. |
+| `golden-path` | A first visit: Start race, the opening race to Marina Boulevard, the $1,000, the Marina Boulevard pickup, the drive through the Presidio to Fort Point, the fare on the meter, the next fare. |
+| `presidio-run`, `keys-presidio-run`, `touch-presidio-run-<phone-landscape \| phone-portrait>` | The owner's ten-minute loop (waterfront/sticky/presidio-run.mjs) with one input each, the Xbox-style pad, the keyboard, an iPhone by touch: Start race, the opening race, the Marina Boulevard pickup, the drive to Fort Point, the results card (loop time, stars, best loop) and "Race again" back to the grid, the menu and the card worked with that input only. A picture at each stop, and a list of the hits the fare meter charged with their places. |
 | `fares-<start>` | Drive from one of the 17 starts of the menu: fares one after the other until the shift's card (5 fares or 5 minutes), "Drive free", and a free drive after it. Fails when the card's total is not the money the meter got in the shift. |
 | `shift-last-fare` | A fare shift from Marina Green in which the taxi is still on its way to a booked rider when the 5 minutes end (the bot stands 30 m short of the pickup until then). Fails when the card comes up over the pickup, and when the card does not count every paid fare. |
 | `ride-<start>` | "More", then "Ride along" from the same 17 starts: the game's own driver takes fares for ten game minutes with the pad at rest. Fails when the taxi stands for two minutes with nothing to wait for, when no fare is paid, or when the ride ends by itself. Counts the game's rescues of its own driver. Then the player takes the wheel. |
