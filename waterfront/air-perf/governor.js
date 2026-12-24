@@ -108,10 +108,10 @@ export function installAirPerf({ renderer, look }) {
     farM: Number(params.get('texFar')) >= 50 ? Number(params.get('texFar')) : pageQuality.handheld ? HANDHELD_FAR_M : undefined, // (?texFar=1: on at the default distance; 50 or more: that many metres)
     halve: (pageQuality.level === 'low' || (pageQuality.level === 'medium' && params.get('texHalf') === '1')) && params.get('texHalf') !== '0', // (air-perf 3: half-size large maps; 2026-12-03: Low only, Medium on ?texHalf=1)
     capPx: pageQuality.handheld ? handheldTexturePx(params) : 0, dataPx: pageQuality.handheld ? handheldDataPx(params) : 0, // (a phone or tablet at Low: no picture is decoded larger: device-profile.mjs)
-    keepMs: numberFrom(params, 'texKeep'), openMB: numberFrom(params, 'texOpen') }); // (for measurements: how long a picture stays open after its upload, and the MB of open pictures where decodes wait)
+    keepMs: numberFrom(params, 'texKeep'), openMB: numberFrom(params, 'texOpen'), canvasFar: pageQuality.handheld && params.get('canvasFar') !== '0' }); // (for measurements: how long a picture stays open after its upload, and the MB of open pictures where decodes wait)
   if (pageQuality.handheld) saveCrowdMemory(HANDHELD_CROWD);
   // (a phone or tablet at Low: the page lets a shape's numbers go once the graphics chip holds them: geometry-release.js)
-  const shapes = (params.get('geomFree') ?? (pageQuality.handheld ? '1' : '0')) !== '0' ? createGeometryRelease(renderer.getContext()) : null;
+  const shapes = (params.get('geomFree') ?? (pageQuality.handheld ? '1' : '0')) !== '0' ? createGeometryRelease(renderer.getContext(), { thin: params.get('geomThin') !== '0' }) : null;
   if (shapes) setInterval(() => shapes.beat(), BEAT_MS);
   const programText = params.get('programText') === 'keep' ? null : releaseProgramText(renderer.getContext());
   // After a lost graphics context: whether the page has to load again, because its shapes were on the chip only.
