@@ -27,7 +27,10 @@ const FIRST_USE_MS = 3, SETTLE_FIRST_USE_MS = 40;
  *  (at least one question), and a program that was not linked is asked about again some frames later, not at every draw. */
 const ASK_MS = 1, SETTLE_ASK_MS = 8;
 export const ASK_AGAIN_FRAMES = [1, 2, 4, 8];
-/** Only there: in Chrome a question costs next to nothing, and asking later shows things later. ?askLimit=1 or 0 sets it. */
+/** Only there. In Chrome a question is quick until the graphics process is behind; then one took 50 ms in a frame. There a
+ *  frame stops asking after CHROME_ASK_MS and goes on in the next one, with no waiting turns: those showed 60 objects of a
+ *  start up to a second late. ?askLimit=1 (as in Safari), 0 (no limit at all). */
+const CHROME_ASK_MS = 2;
 export function asksLimited(params, vendor = globalThis.navigator?.vendor ?? '') {
   const flag = params.get('askLimit');
   return flag === null ? vendor.startsWith('Apple') : flag !== '0';
@@ -36,7 +39,7 @@ export function asksLimited(params, vendor = globalThis.navigator?.vendor ?? '')
 import { phase } from './ready.js';
 
 /** ready(program): isReady() within the frame's time for questions; false when it may not be asked now. */
-export function createReadyAsker({ now = () => performance.now() } = {}) {
+export function createReadyAsker({ now = () => performance.now(), turnsOff = false } = {}) {
   const state = new WeakMap(); // program -> { frame: when it may be asked again, no: answers "not linked" so far }
   let frame = 0, spent = 0, asked = 0, here = 0, denied = 0, turns = 0; // (turns: the frames it takes to ask everyone who waits)
   return {
@@ -49,6 +52,7 @@ export function createReadyAsker({ now = () => performance.now() } = {}) {
       if (spent >= budgetMs) { denied++; return false; }
       const t0 = now(), yes = program.isReady();
       spent += now() - t0; asked++; here++;
+      if (turnsOff) { if (yes) state.set(program, true); return yes; }
       const no = (s?.no ?? 0) + 1;
       state.set(program, yes ? true : { no, frame: frame + ASK_AGAIN_FRAMES[Math.min(no, ASK_AGAIN_FRAMES.length) - 1] + turns });
       return yes;
@@ -89,9 +93,10 @@ export function installShaderGate({ renderer, enabled = true }) {
   const fresh = new WeakSet(); // programs the gate compiled that no draw has used yet
   const known = new WeakSet();
   let firstUseMs = 0; // spent on first draws in this frame
-  const asker = createReadyAsker();
   const limited = asksLimited(new URLSearchParams(globalThis.location?.search ?? ''));
-  const isReady = (program) => !limited ? program.isReady() : asker.ready(program, phase.settling || earlyUntil !== 0 ? SETTLE_ASK_MS : ASK_MS);
+  const free = !limited && new URLSearchParams(globalThis.location?.search ?? '').get('askLimit') === '0';
+  const asker = createReadyAsker({ turnsOff: !limited });
+  const isReady = (program) => free ? program.isReady() : asker.ready(program, phase.settling || earlyUntil !== 0 ? SETTLE_ASK_MS : limited ? ASK_MS : CHROME_ASK_MS);
   const met = new WeakSet(); // programs a scene draw has asked about (early first frame)
   let earlyUntil = 0, depthMs = 0, depthLeft = false; // the early start's end (0: not in it); spent on new depth programs in this frame
   // (the texture gate leaves a new object out while its maps wait; its program is compiled meanwhile)

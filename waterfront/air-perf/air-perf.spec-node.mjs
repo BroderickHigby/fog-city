@@ -363,6 +363,23 @@ test('a linking shader program is asked about within a small time a frame, and n
   assert.ok(many.every((p) => p.n > 0));
 });
 
+test('in Chrome a frame stops asking once a question was slow, and asks again in the next one', async () => {
+  const { createReadyAsker } = await import('./shader-gate.js');
+  let t = 0, cost = 0.01;
+  const programs = Array.from({ length: 40 }, () => ({ n: 0, linked: false, isReady() { this.n++; t += cost; return this.linked; } }));
+  const asker = createReadyAsker({ now: () => t, turnsOff: true });
+  for (let i = 0; i < 5; i++) { asker.frame(); for (const p of programs) asker.ready(p, 2); }
+  assert.ok(programs.every((p) => p.n === 5)); // (quick questions: everyone, every frame)
+  cost = 50;
+  asker.frame();
+  for (const p of programs) asker.ready(p, 2);
+  assert.equal(programs.reduce((n, p) => n + p.n, 0), 201); // (one slow answer ends this frame's questions)
+  cost = 0.01;
+  for (const p of programs) p.linked = true;
+  asker.frame();
+  assert.ok(programs.every((p) => asker.ready(p, 2)));
+});
+
 test('questions about linked programs are limited only in the engine of Safari, unless the address says so', async () => {
   const { asksLimited } = await import('./shader-gate.js');
   const p = (s) => new URLSearchParams(s);
