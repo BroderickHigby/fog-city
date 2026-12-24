@@ -6,6 +6,7 @@ import { buildFrontage } from './model.js';
 import { sites as mallorcaSites } from '../mallorca-frontages/sites.mjs';
 import { buildMallorcaHouse } from '../mallorca-frontages/model.js';
 import { addResidentialLighting, addScanStucco, residentialKit } from '../marina-houses/window-light.js';
+import { runSteps } from '../air-perf/steps.mjs';
 
 const blocks = [
   {name:'North Point Street',sites:northPoint,build:buildMallorcaHouse,x:-3730,z:-924},
@@ -13,7 +14,7 @@ const blocks = [
   {name:'Mallorca Way and Alhambra Street', sites:mallorcaSites, build:buildMallorcaHouse, x:-3902, z:-783},
 ];
 
-export function createPradoFrontages(scene,world,{quality='high'}={}) {
+export function* pradoFrontagesSteps(scene,world,{quality='high'}={}) {
   const records=buildingRecordMap(world.tiles, blocks.flatMap(block => block.sites.map(s => s.id)));
   const materials={
     matte:new T.MeshStandardMaterial({vertexColors:true,roughness:.87,envMapIntensity:.42}),
@@ -28,19 +29,23 @@ export function createPradoFrontages(scene,world,{quality='high'}={}) {
   let triangles=0,draws=0;
   for(const block of blocks){
     const shellKit=residentialKit(materials),detailKit=residentialKit(materials);
-    const ids=block.sites.filter(site=>{
+    const ids=[];
+    for(const site of block.sites){
       const building=records.get(site.id);
-      return building&&block.build(shellKit,detailKit,building,site);
-    }).map(site=>site.id);
+      if(building&&block.build(shellKit,detailKit,building,site))ids.push(site.id);
+      yield;
+    }
     if(!ids.length)continue;
     replacedIds.push(...ids);
     const shell=new T.Group(),detail=new T.Group();
     shell.name=block.name;detail.name=block.name+' elevations';
-    triangles+=shellKit.build(shell,shell.name,{shadows:quality!=='low'})+detailKit.build(detail,detail.name,{shadows:false});
+    triangles+=yield* shellKit.buildSteps(shell,shell.name,{shadows:quality!=='low'});
+    triangles+=yield* detailKit.buildSteps(detail,detail.name,{shadows:false});
     draws+=shell.children.length+detail.children.length;
-    scene.add(shell,detail);
     neighborhoods.push({shell,detail,x:block.x,z:block.z,buildings:ids.length,name:block.name});
   }
+  // (all at once, when every block is complete)
+  for(const {shell,detail} of neighborhoods)scene.add(shell,detail);
   function update(viewer){
     for(const {x,z,shell,detail} of neighborhoods){
       const distance=Math.hypot(viewer.x-x,viewer.z-z);
@@ -58,3 +63,5 @@ export function createPradoFrontages(scene,world,{quality='high'}={}) {
     neighborhoods:neighborhoods.map(b=>({name:b.name,buildings:b.buildings,visible:b.detail.visible})),
   })};
 }
+/** createPradoFrontages, all its steps at once. */
+export function createPradoFrontages(...args) { return runSteps(pradoFrontagesSteps(...args)); }

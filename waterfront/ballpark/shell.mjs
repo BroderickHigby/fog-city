@@ -14,6 +14,7 @@ import { buildCoveArcade } from './cove-arcade.mjs';
 import { gateFront, coveFurnishings, endPavilion, odoulEntrance } from './waterfront-front.mjs';
 import { earclip } from './bowl.mjs';
 import { FOOTPRINT, OUTFIELD_WALL, RIGHT_WALL_FROM, HOME } from './plan.mjs';
+import { runSteps } from '../air-perf/steps.mjs';
 
 export const SHELL = Object.freeze({
   hallTop: 21, perimeterTop: 10, arcadeDepth: 3, arcadeTop: 8.6, rightWall: 7.32, rightCenterWall: 6.1,
@@ -171,7 +172,7 @@ function roofFrame(out, x, z, alongHeading, faceHeading, base, top) {
  * Build the shell. y0: field level; ground(x, z): drawn ground; bowl: buildBowl(y0) output.
  * Returns { builders, detail, info, sites }.
  */
-export function buildShell({ y0, ground, bowl }) {
+export function* shellSteps({ y0, ground, bowl }) {
   const names = ['solid', 'steel', 'brick', 'glass', 'lamp', 'seats', 'screen', 'sign', 'graphics', 'coveSurface'];
   const out = Object.fromEntries(names.map((n) => [n, new Builder('shell-' + n)]));
   const detail = { steel: new Builder('shell-detail-steel') };
@@ -180,6 +181,7 @@ export function buildShell({ y0, ground, bowl }) {
   const footAt = (a, b) => Math.min(ground(a[0], a[1]), ground(b[0], b[1]), streetAt(a, b)) - 0.5;
   const sites = {};
 
+  yield;
   // ---- Hall: King St, Willie Mays Plaza and 3rd St, from the footprint to the bowl rim. ----
   const st0 = bowl.stations[0];
   const t0 = [st0.nz, -st0.nx]; // station tangent (left field toward home)
@@ -225,6 +227,7 @@ export function buildShell({ y0, ground, bowl }) {
   let u = 0;
   for (let i = 0; i < 39; i++) {
     const a = FOOTPRINT[i], b = FOOTPRINT[i + 1];
+    yield;
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const street = Math.max(streetAt(a, b), y0 - 0.5);
     if(i>=30){
@@ -239,6 +242,7 @@ export function buildShell({ y0, ground, bowl }) {
     u = facade(out, a, b, { base: footAt(a, b), top: y0 + S.hallTop, street, bay: 7.65, pier: 2.10, plinth: 1.2, tiers, belt: [5.9], cornice: .60, frontage: 'street', u0: u });
   }
 
+  yield;
   // ---- Clock towers (122 ft) at Willie Mays Plaza and at 2nd St; small towers on the bay side. ----
   const kingHeading = Math.atan2(FOOTPRINT[13][0] - FOOTPRINT[12][0], -(FOOTPRINT[13][1] - FOOTPRINT[12][1]));
   sites.plazaTower = { x: 250.6, z: 1898.6 };
@@ -270,12 +274,14 @@ export function buildShell({ y0, ground, bowl }) {
   sites.odoulTower = { x: 318.5, z: 2001.5 };
   for (const t of [sites.marinaTower, sites.odoulTower]) clockTower(out, t.x, t.z, kingHeading, ground(t.x, t.z) - 0.3, S.smallTower, { flag: false });
 
+  yield;
   // ---- Arcade on McCovey Cove: cream precast round arches over the Portwalk. ----
   const arcadeRing = [FOOTPRINT[39], FOOTPRINT[40], [FOOTPRINT[40][0] + seIn[0] * S.arcadeDepth, FOOTPRINT[40][1] + seIn[1] * S.arcadeDepth], seCorner];
   prism(out, arcadeRing, y0 - 0.6, y0 + S.arcadeTop, { walls: new Set([1, 3]), wallColor: CREAM });
   buildCoveArcade(out,detail,FOOTPRINT[39],FOOTPRINT[40],y0+S.arcadeTop);
   coveFurnishings(out,FOOTPRINT[39],FOOTPRINT[40],y0,y0+S.arcadeTop);
 
+  yield;
   // ---- Right-field wall (24 ft brick, five arches) and the arcade seats above it. ----
   const rcBend = OUTFIELD_WALL[RIGHT_WALL_FROM], rfPole = OUTFIELD_WALL[4];
   facade(out, rcBend, rfPole, {
@@ -335,6 +341,7 @@ export function buildShell({ y0, ground, bowl }) {
     }
   }
 
+  yield;
   // ---- Outfield walls (padded) and foul poles. ----
   const padWall = (a, b, h) => {
     const dir = unit(sub(b, a)), back = [dir[1] * -0.35, -dir[0] * -0.35];
@@ -349,6 +356,7 @@ export function buildShell({ y0, ground, bowl }) {
     sites[p === OUTFIELD_WALL[0] ? 'leftPole' : 'rightPole'] = { x: p[0], z: p[1] };
   }
 
+  yield;
   // ---- Left-field bleachers: 22 rows from the 8 ft wall, open behind to the fan lot. ----
   {
     const a = OUTFIELD_WALL[0], b = OUTFIELD_WALL[1], n = 16, rows = 22;
@@ -382,6 +390,7 @@ export function buildShell({ y0, ground, bowl }) {
     sites.bleachers = { depth: pr.at(-1)[0] };
   }
 
+  yield;
   // ---- North-east and east perimeter: brick, lower, with gates. ----
   {
     const chain = FOOTPRINT.slice(40, 53).concat([FOOTPRINT[0]]);
@@ -400,6 +409,7 @@ export function buildShell({ y0, ground, bowl }) {
     }
   }
 
+  yield;
   // ---- Centre field: videoboard with an LED ring, two lattice light towers, bullpens, garden. ----
   {
     const B = S.board, fx = Math.sin(B.heading), fz = -Math.cos(B.heading), rx = Math.cos(B.heading), rz = Math.sin(B.heading);
@@ -441,6 +451,7 @@ export function buildShell({ y0, ground, bowl }) {
   Object.assign(sites, buildFanLot(out,detail,y0));
   fieldFurniture(out,detail,y0);
 
+  yield;
   // ---- Roof light frames on the rim (two on the King St side, one on the 3rd St side). ----
   {
     const tops = y0 + S.lightTop;
@@ -459,6 +470,7 @@ export function buildShell({ y0, ground, bowl }) {
     }
   }
 
+  yield;
   // ---- Upper deck rear: exposed steel truss on the bowl's back wall above the hall roof. ----
   {
     const st = bowl.stations, top = y0 + bowl.info.rimTop, bottom = y0 + S.hallTop;
@@ -485,3 +497,5 @@ export function buildShell({ y0, ground, bowl }) {
   const tri = Object.values(out).reduce((n, b) => n + b.triangles, 0);
   return { builders: out, detail, sites, info: { triangles: tri, hallPoints: hall.length } };
 }
+/** buildShell, all its steps at once. */
+export function buildShell(...args) { return runSteps(shellSteps(...args)); }

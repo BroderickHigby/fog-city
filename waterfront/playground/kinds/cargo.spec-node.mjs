@@ -9,6 +9,7 @@ import { makeCar } from '../../../src/sim/car.ts';
 import { groundWater, meshGroundHeight, pointInPolygon } from '../../../src/sim/world.ts';
 import { prepareWorld } from '../../world.mjs';
 import { createRig } from '../../race/feel.mjs';
+import { QUICK_ROAD } from '../../race/tune.mjs';
 import { keyboardSteering } from '../../keyboard-steering.mjs';
 import { createStuntCourse } from '../../stunts/course.mjs';
 import { ALL_CHALLENGES } from '../challenges.mjs';
@@ -275,8 +276,9 @@ function pilot(car, mem, pts, style, steerNow) {
   // (with `push`: the share of each half second to hold a key, from the push it wants and the grade)
   const need = ask - (-9.81 * (yy(i + 2) - yy(i - 1)) / (3 * sp) - 0.78 - 0.0012 * v * v);
   const share = (full) => { const f = Math.abs(need) / full; let sum = 0; for (let k = 1; k <= 30; k++) { sum += Math.min(1, 5.5 * k / 60) / 30; if (sum >= f) return k; } return 30; };
-  if (need > 0.25) keys.gas = mem.t < share(v < 14.5 ? 6.84 : 6.84 * 14.5 / v);
-  else if (need < -0.25 && v > 0.6) keys.brake = mem.t < share(9);
+  // (the quick car, race/tune.mjs QUICK_ROAD: full gas pulls 16 m/s^2 up to 27 m/s, the brake 4 m/s^2 more)
+  if (need > 0.25) keys.gas = mem.t < share(QUICK_ROAD.pull);
+  else if (need < -0.25 && v > 0.6) keys.brake = mem.t < share(9 + QUICK_ROAD.brake);
   return keys;
 }
 /** main.js manualInput for the keyboard: the steering rate and the pedal's wind-up. */
@@ -294,7 +296,7 @@ const STYLES = {
   brisk: { v: 15, alat: 4.5, decel: 4, avert: 8 },
   steady: { v: 12, alat: 2.6, decel: 2.0, avert: 3.0, push: 2.6 },
   // quick but smooth: what par is made of (cargo.mjs, CHALLENGES)
-  q14: { v: 14, alat: 2.8, decel: 2.2, avert: 3.5, push: 2.8 },
+  q14: { v: 14, alat: 2.6, decel: 2.0, avert: 3.0, push: 2.6 },
   q16: { v: 16, alat: 3.0, decel: 2.4, avert: 4.0, push: 3.0 },
   q18: { v: 18, alat: 3.2, decel: 2.6, avert: 4.5, push: 3.2 },
   q20: { v: 20, alat: 3.4, decel: 2.8, avert: 5.0, push: 3.4 },
@@ -318,7 +320,7 @@ function driveRun(ch, style) {
 }
 
 test('the game\'s car, quick but smooth, earns gold on every run: par is fair', () => {
-  const PAR_STYLE = { 'cargo-california': 'q20', 'cargo-lombard': 'q16', 'cargo-vermont': 'q18', 'cargo-elcamino': 'q20', 'cargo-seventeenth': 'q14', 'cargo-dolores': 'q22' };
+  const PAR_STYLE = { 'cargo-california': 'q20', 'cargo-lombard': 'q16', 'cargo-vermont': 'q16', 'cargo-elcamino': 'q20', 'cargo-seventeenth': 'q14', 'cargo-dolores': 'q22' };
   for (const c of RUNS) {
     const out = driveRun(c, PAR_STYLE[c.id]);
     assert.equal(out.status, 'done', c.id + ': ' + out.reason);
