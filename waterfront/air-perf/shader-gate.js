@@ -142,6 +142,9 @@ const EARLY_MAX_MS = 20000;
 /** In the early start a draw waits this long for its program before it stops the frame for it. */
 const EARLY_WAIT_MS = 6000;
 let open = null;
+/** People made ahead in the menu (promenade/view.js rehearse): the late compiler takes them at once, not on its next round. */
+const ahead = [];
+export function readyAhead(root) { root.traverse((o) => { if (o.isMesh) ahead.push(o); }); }
 /** main.js, once the start is built and before its first frame is drawn. */
 export function openShaderGate() { open?.(); }
 
@@ -162,9 +165,10 @@ export function installShaderGate({ renderer, enabled = true }) {
   const prime = new URLSearchParams(globalThis.location?.search ?? '').get('primePrograms') === '0' ? null : createPrimer();
   // (the pictures of a person's body are plain data, which the texture gate does not hold back: the menu sends them, one a frame)
   const bodyPictures = new Set();
-  const compileLate = prime && createLateCompiler({ compile: (list) => {
+  const compileNow = (list) => {
     for (const o of list) if (o.userData?.crowdCompact) for (const t of [o.material.map, o.material.normalMap]) if (t) bodyPictures.add(t);
-    stand.list = list; try { renderer.compile(stand, camera, scene); } catch { /* compiled by its first draw */ } stand.list = []; } });
+    stand.list = list; try { renderer.compile(stand, camera, scene); } catch { /* compiled by its first draw */ } stand.list = []; };
+  const compileLate = prime && createLateCompiler({ compile: compileNow });
   let starting = false; // (in the first seconds of a drive)
   const free = !limited && new URLSearchParams(globalThis.location?.search ?? '').get('askLimit') === '0';
   const asker = createReadyAsker({ turnsOff: !limited });
@@ -180,7 +184,8 @@ export function installShaderGate({ renderer, enabled = true }) {
   let live = false, scene = null, camera = null; // the last scene pass's scene and camera (the compile target)
   const direct = renderer.renderBufferDirect;
   renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
-    if (live && sc !== null && sc.isScene && object.frustumCulled !== false && material && !renderer.debug.checkShaderErrors) {
+    // (a person's body is never culled, but it waits like the rest: a new one stopped the frame for its program, 96 ms on the Mac)
+    if (live && sc !== null && sc.isScene && (object.frustumCulled !== false || object.userData.crowdCompact === true) && material && !renderer.debug.checkShaderErrors) {
       if (sc !== scene || cam !== camera) { scene = sc; camera = cam; }
       const program = props.get(material).currentProgram;
       const settling = phase.settling || earlyUntil !== 0; // (the early start is a wait for the city too)
@@ -257,11 +262,12 @@ export function installShaderGate({ renderer, enabled = true }) {
     const playing = document.body?.classList.contains('playing') === true;
     starting = startWindow(playing, performance.now());
     if (prime && !playing && !renderer.debug.checkShaderErrors) {
-      if (scene && !phase.settling && earlyUntil === 0) stats.late += compileLate(scene);
+      if (scene && !phase.settling && earlyUntil === 0) { if (ahead.length) compileNow(ahead.splice(0)); stats.late += compileLate(scene); }
       stats.primed += prime(renderer.info.programs ?? []);
       for (const picture of bodyPictures) { bodyPictures.delete(picture); try { renderer.initTexture(picture); } catch { /* sent by its first draw */ } break; }
-    } else if (playing && bodyPictures.size) {
+    } else if (playing) {
       bodyPictures.clear();
+      ahead.length = 0;
     }
     stats.asked = asker.asked();
     // The early phase ends when nothing waits (no program, no depth draw held back last frame), or at its limit.

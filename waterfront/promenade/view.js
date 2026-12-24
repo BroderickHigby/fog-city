@@ -20,6 +20,7 @@ import {portraitScale,shapeSilhouettes} from './silhouettes.mjs';
 import {createPortraits} from './portraits.mjs';
 import {createStandbyLooks} from './standby.mjs';
 import {warmPeople,promenadeBytes} from './warm-people.mjs';
+import {readyAhead} from '../air-perf/shader-gate.js';
 import {createGlances,glanceYaw} from './glances.mjs';
 import {flatten} from './flatten.mjs';
 import {RIDER_FILES} from '../occupants/roster.mjs';
@@ -229,10 +230,9 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       if(made&&!bodies.rootOf(w.id))continue;
       if(!bodies.prepare(w.id))continue;
       made=true;stats.rehearsed++;
-      if(w.jog)continue;
-      const root=humans.rootOf(w.id);
-      portraits.fit(root,w.id);
-      if(canDress(w))wardrobe.dress(root,w.id);
+      const root=bodies.rootOf(w.id);
+      if(!w.jog){portraits.fit(root,w.id);if(canDress(w))wardrobe.dress(root,w.id);}
+      readyAhead(root);
     }
   }
   function render(car,dt,camera,otherPeople=[],player=null,rehearsing=false){
