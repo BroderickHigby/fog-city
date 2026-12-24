@@ -506,7 +506,7 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
       $('street').textContent = paid ? 'Marine Dr' : 'Marina Boulevard';
       $('trip-price').textContent = '$118.85';
       $('trip-time').textContent = '17:44';
-      $('notice').textContent = paid ? 'Fare paid · $118.85 of $118.85' : 'Pick up on Marina Boulevard';
+      $('notice').textContent = paid ? 'Fare paid · $104.35 of $118.85' : 'Pick up on Marina Boulevard';
       $('notice').classList.add(paid ? 'fare-receipt' : 'marina-pickup');
       const roads = await fetch('/tiles/sf/roads.json').then(r => r.json());
       const car = free ? { ...openingGrid(roads), speed: 0 } : { x: -3654.8, z: -1165.7, heading: 0, speed: 25 };

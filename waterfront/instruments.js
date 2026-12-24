@@ -1,5 +1,5 @@
 import { fareDirection } from './fare-arrows.mjs';
-import { dollars } from './taximeter.mjs';
+import { createReceiptLine } from './fare-receipt.mjs';
 import { createStreetMap } from './street-map.js';
 import { distanceText } from './units.mjs';
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
@@ -21,6 +21,7 @@ export function createInstruments(outbound, geography) {
     turns=next.streets.filter((seg,i)=>i>0 && seg.name!==next.streets[i-1].name);
   }
   setRoute(outbound);
+  const receiptLine = createReceiptLine();
   const el = (id) => document.getElementById(id),
     canvas = el('map'),
     ctx = canvas.getContext('2d');
@@ -146,7 +147,7 @@ export function createInstruments(outbound, geography) {
       }
       if (!pickup && fare.tripId) note = close ? 'Pull over to let your passenger out' : fare.parkRide ? parkDrop + ' · ' + Math.ceil(fare.left) + ' s' : '';
       // (owner, 2026-12-24: two hints under the car were too much; the drop-off arrow and the map card already say where)
-    } else if (receipt) note = receipt.depleted ? 'Passenger bailed · $0.00' : 'Fare paid · ' + dollars(receipt.amount) + ' of ' + dollars(receipt.quote);
+    } else if (receipt) note = receiptLine(receipt, performance.now() / 1000);
     else if (fare?.depleted) note = 'Fare ran out · passenger getting out';
     else if (riderState==='exiting' || riderState==='alighting') note = 'Passenger getting out';
     else if (finished) note = 'Arrived at ' + destination;
