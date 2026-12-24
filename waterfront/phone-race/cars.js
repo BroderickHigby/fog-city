@@ -47,7 +47,7 @@ export async function createPlayerCar({ scene, renderer }, { url = playerUrl, dr
     const node = model.getObjectByName('wheel_' + id);
     if (!node) return null;
     const hub = new T.Group();
-    hub.position.copy(node.position); chassis.add(hub); hub.add(node); node.position.set(0, 0, 0);
+    hub.position.copy(node.position); body.add(hub); hub.add(node); node.position.set(0, 0, 0); // (a wheel stays in its arch when the body leans)
     return { hub, node, y: hub.position.y, front: id[0] === 'F', radius: node.userData.radius ?? .34, roll: 0 };
   });
   body.traverse((o) => {

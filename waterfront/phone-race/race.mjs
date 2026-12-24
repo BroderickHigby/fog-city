@@ -7,6 +7,7 @@
 import { makeCar } from '../../src/sim/car.ts';
 import { meshGroundHeight } from '../../src/sim/world.ts';
 import { restingSuspension, wheelSupports } from '../suspension.mjs';
+import { drivingPose } from '../driving-pose.mjs';
 import { collisionJolt } from '../contact-effects/jolt.mjs';
 import { CURB_BASE_LIFT } from '../curbs.mjs';
 import { courseBoostSpots, windowedRoute } from '../race/courses.mjs';
@@ -169,7 +170,7 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     get springs() { return springs; },
     order,
     /** The player's car and its springs between the last two ticks (alpha 0 to 1), for drawing. */
-    pose(alpha = 1) { return { pose: daxPoseAt({ prev: was, car }, alpha), springs: alpha < .5 ? wasSprings : springs }; },
+    pose(alpha = 1) { const shown = drivingPose(was, car, wasSprings, springs, alpha); return { pose: shown.car, springs: shown.suspension }; },
     rivalPose: (it, alpha = 1) => ({ pose: daxPoseAt(it.d, alpha), springs: it.d.susp }),
   };
 }
