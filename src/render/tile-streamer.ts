@@ -24,7 +24,7 @@ import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { createTileLoader } from "./gltf-loader.ts";
 import { BuildingDetailLayer, characterizeSteps, type BuildingCharacter, type BuildingDetailStats } from "./building-character.ts";
 import { heightOnField, type Heightfield, type TileCollider } from "../sim/world.ts";
-import { drapePavement } from "./pavement-drape.ts";
+import { drapeSteps } from "./pavement-drape.ts";
 import { makeTerrainGroundFn } from "./ground.ts";
 import { materialFor, tileLayer, type SharedMaterials } from "./materials.ts";
 import { buildTileProps, geometryFromMeshData, type NightMaterials, type TileProps } from "./props.ts";
@@ -82,6 +82,8 @@ export interface StreamerOptions {
   onTileVisible?: (id: string, visible: boolean) => void;
   /** Adjusts a ground mesh's vertex colours once when its tile loads (parks.ts). */
   tintGround?: (geo: THREE.BufferGeometry, matrixWorld: THREE.Matrix4) => void;
+  /** The same as steps, run inside the frame budget (instead of tintGround). */
+  tintSteps?: (geo: THREE.BufferGeometry, matrixWorld: THREE.Matrix4) => Iterable<void>;
   /**
    * When a tile's glb fails for good: that tile's own collider, fetched lazily, with the
    * building meta (use, year, stories) the fallback look reads; null when there is none (the
@@ -421,11 +423,12 @@ export class TileStreamer {
       let geo = mesh.geometry;
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       if (mats.length && mats.every(m => { const layer = tileLayer(m.name, mesh.name); return layer === "road" || layer === "freeway"; })) {
-        const draped = drapePavement(geo, mesh.matrixWorld, this.pavementFields(rec, geo, mesh.matrixWorld));
+        const draped = yield* drapeSteps(geo, mesh.matrixWorld, this.pavementFields(rec, geo, mesh.matrixWorld));
         if (draped) { geo.dispose(); mesh.geometry = geo = draped; }
         yield;
       }
       rec.geometries.push(geo);
+      let isGround = false;
       const next = mats.map((m) => {
         const layer = tileLayer(m.name, mesh.name);
         if (!layer) {
@@ -438,11 +441,13 @@ export class TileStreamer {
           layers.ground = true;
           dropWaterTriangles(geo, mesh.matrixWorld);
           this.opts.tintGround?.(geo, mesh.matrixWorld);
+          isGround = true;
         } else if (layer === "road" || layer === "freeway") layers.roads = true;
         disposeMaterial(m);
         return materialFor(this.opts.materials, layer, { hasNormals: !!geo.getAttribute("normal"), hasUv: !!geo.getAttribute("uv") });
       });
       mesh.material = Array.isArray(mesh.material) ? next : next[0]!;
+      if (isGround && this.opts.tintSteps) yield* this.opts.tintSteps(geo, mesh.matrixWorld);
       yield;
       // Building ranges: primitive extras (this repo) or node extras (pipeline).
       const nodeRanges = (mesh.userData as { buildings?: unknown }).buildings;
@@ -585,7 +590,7 @@ export class TileStreamer {
         if (!data) return;
         let g = geometryFromMeshData(data);
         if (name === "roads") {
-          const draped = drapePavement(g, IDENTITY, this.pavementFields(rec, g, IDENTITY));
+          const draped = yield* drapeSteps(g, IDENTITY, this.pavementFields(rec, g, IDENTITY));
           if (draped) { g.dispose(); g = draped; }
         }
         if(name==="buildings"){
@@ -595,7 +600,10 @@ export class TileStreamer {
           rec.characters.push(...yield* characterizeSteps(g,IDENTITY,colliders,this.opts.hillWindows?this.opts.ground:undefined));
         }
         rec.geometries.push(g);
-        if (name === "ground") this.opts.tintGround?.(g, IDENTITY);
+        if (name === "ground") {
+          this.opts.tintGround?.(g, IDENTITY);
+          if (this.opts.tintSteps) yield* this.opts.tintSteps(g, IDENTITY);
+        }
         const mesh = new THREE.Mesh(g, mat);
         mesh.name = name;
         mesh.matrixAutoUpdate = false;

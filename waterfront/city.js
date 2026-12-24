@@ -137,7 +137,7 @@ import { airStreamLead } from './gg-air/stream-lead.js';
 import { correctMarineDriveCollider } from './marine-drive/index.mjs';
 import { correctMarineDriveGltf, correctMarineDriveLandmark } from './marine-drive/render.js';
 import { courseGradeAt } from './city-surfaces/course-grade.mjs';
-import { TerrainCache, conformGeometry } from './city/terrain.js';
+import { TerrainCache, conformSteps } from './city/terrain.js';
 import { deckLift, streetTerrainGrade } from './crossings/streets.mjs';
 import { northWaterfrontGrade } from './landscape/north-grades.mjs';
 import { correctBayBridge } from './bay-bridge/bridge.js';
@@ -342,7 +342,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     for (const o of surfaces) {
       const pavement = o.material !== shared.ground;
       const groundRoad = o.material === shared.road || o.material === shared.roadUv;
-      moved += conformGeometry(o.geometry, o.matrixWorld, (x, z, y) => {
+      moved += yield* conformSteps(o.geometry, o.matrixWorld, (x, z, y) => {
         const delta = terrain.deltaAt(x, z);
         const drop = groundRoad ? crossingRibbonDrop(x, z, y + delta, terrain.height) : 0;
         return delta + drop + (pavement ? deckLift(x, z, terrain.height) : 0);
@@ -445,7 +445,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       far?.setTileVisible(id, visible);
       facades.setTileVisible(id, visible);
     },
-    tintGround: (geo, m) => { if (parks.length) tintParks(geo, m, parks); cover.tintNear(geo, m); },
+    tintGround: (geo, m) => { if (parks.length) tintParks(geo, m, parks); },
+    tintSteps: (geo, m) => cover.tintNearSteps(geo, m),
     // Read at each tile load; filled as colliders arrive (no effect on a streamer without spans).
     streetSpans,
   });
