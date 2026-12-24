@@ -13,6 +13,7 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
   const specs = new Map([...streetVehicles, ...sportsVehicles, ...electricVehicles].map((spec) => [spec.id, spec]));
   const farRoots = await Promise.all(traffic.vehicles.map((v) => vehicleFamilyFar(v.model.id)));
   const group = new T.Group();
+  group.name = 'traffic';
   scene.add(group);
   // Refines the shared family materials (parked cars too) and owns the moving cars' lamps.
   const fleet = await createFleetLighting(scene, group, traffic.vehicles.length, { wait: false });

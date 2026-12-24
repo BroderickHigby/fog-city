@@ -14,6 +14,7 @@ import { createRocketView } from './view.js';
 import { createRocketHud } from './hud.js';
 import { createRocketSound } from './sound.mjs';
 import { startTumble } from '../../suspension.mjs';
+import { CAR } from '../../../src/sim/car.ts';
 import { nearbyBuildings } from '../../../src/sim/world.ts';
 
 export const ROCKETS = Object.freeze({
@@ -27,6 +28,8 @@ export const ROCKETS = Object.freeze({
   drivenReach: 22,
   /** m: a thrown car never comes closer than this to a person while it moves (it stops short and slides away). */
   people: 6,
+  /** Burnt-out wrecks that stay solid where they came to rest (desktop, phones); past that the oldest is only drawn. */
+  resting: Object.freeze({ big: 12, small: 4 }),
   /** s after a race (no wreck or rocket left) before its drawing is given back. */
   release: 12,
   /** The player's car, thrown by a blast: share of the kick taken as lift, the most roll rate (rad/s). */
@@ -45,9 +48,10 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
   hudParent = globalThis.document?.body, camera = null, renderer = null, seed = 1, enabled = true, everywhere = false }) {
   if (!enabled || !race?.onTick || !race?.raceCars) return null;
   let arsenal = createArsenal({ seed });
-  let idle = 0, wrecks = null, wanting = false, triggered = false, pendingPlayer = null, view = null, hud = null, audio = null;
+  let idle = 0, wrecks = null, wanting = false, triggered = false, pendingPlayer = null, pendingBump = null, view = null, hud = null, audio = null;
   const loose = new Map(); // key -> { t, outcome, rest, prev, now, root }
   const stats = { launches: 0, bursts: 0, pops: 0, exploded: 0, flipped: 0, shoved: 0, playerHits: 0, released: 0, settled: 0 };
+  const wreckage = new Map(); // key -> the same, for a car that is out: still in the wreck world, so what runs into it moves it
   const maxLoose = small ? ROCKETS.loose.small : ROCKETS.loose.big;
   const ensureView = () => (view ??= createRocketView({ scene, small, ground }));
   const ensureHud = () => (hud ??= createRocketHud({ parent: hudParent, onFire: () => trigger() }));
@@ -69,6 +73,7 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
     if (!wrecks) return;
     for (const key of loose.keys()) race.settle?.(key, 'out');
     loose.clear();
+    wreckage.clear();
     wrecks.dispose();
     wrecks = null;
   }
@@ -78,9 +83,10 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
   function newRace(id) {
     if (id === raceId) return;
     raceId = id;
-    pendingPlayer = null;
-    if (!loose.size && !arsenal.rockets.length) return;
+    pendingPlayer = null; pendingBump = null;
+    if (!loose.size && !wreckage.size && !arsenal.rockets.length) return;
     loose.clear();
+    wreckage.clear();
     wrecks?.dispose();
     wrecks = null;
     arsenal = createArsenal({ seed: seed + arsenal.tick });
@@ -97,7 +103,7 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
         half: e.half, mass: e.mass, loose: Boolean(l), ghost: Boolean(e.ghost), state: e.state, entry: e });
     }
     const me = player();
-    if (me?.car) out.push({ key: 'player', x: me.car.x, y: me.car.y ?? 0, z: me.car.z, heading: me.car.heading, speed: me.car.speed ?? 0, half: { x: .95, y: .75, z: 2.35 }, mass: 1700 });
+    if (me?.car) out.push({ key: 'player', x: me.car.x, y: me.car.y ?? 0, z: me.car.z, heading: me.car.heading, speed: me.car.speed ?? 0, ...motion(me.car), half: { x: .95, y: .75, z: 2.35 }, mass: CAR.mass });
     return out;
   }
 
@@ -151,11 +157,11 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
   race.onTick(({ dt, phase: racePhase }) => {
     newRace(race.clock?.().raceId ?? null);
     // (he got out or boarded a streetcar with a blast still to land: it is not kept for the next car)
-    if (pendingPlayer && !player()) pendingPlayer = null;
+    if (!player()) { pendingPlayer = null; pendingBump = null; }
     // (a course without rockets runs as if no race were on, once nothing of an earlier race is left)
     const phase = armed() || loose.size || arsenal.rockets.length ? racePhase : 'idle';
     // (the race was left or ended with cars still loose: its cars are gone, so the wrecks go too)
-    if (loose.size && race.active && !race.active()) { closeWorld(); return; }
+    if ((loose.size || wreckage.size) && race.active && !race.active()) { closeWorld(); return; }
     const racing = phase === 'racing';
     if (phase === 'grid' || phase === 'countdown' || racing) { want(); ensureHud().show(true); }
     else { ensureHud?.()?.show(false); if (!loose.size) closeWorld(); }
@@ -193,39 +199,59 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
     return Math.max(.12, Math.min(1, 30 / Math.max(30, Math.hypot(c.x - me.x, c.z - me.z))));
   }
 
+  /** People are never hit: a thrown car heading at someone within PEOPLE m stops short and slides away from them. */
+  function keepClear(w, key, p) {
+    if (Math.hypot(p.vx, p.vz) < .3) return;
+    const near = people(p).filter((m) => Math.hypot(m.x - p.x, m.z - p.z) < ROCKETS.people);
+    if (!near.length) return;
+    const { steer, x, z } = clearOf(p, near);
+    if (steer) w.steer(key, x * 2, z * 2);
+  }
+
   function stepWrecks(dt, list) {
     const w = wrecks;
     if (!w) return;
-    if (loose.size) {
+    if (loose.size || wreckage.size) {
       // (cars still driving near the wrecks are boxes there, so a wreck rolls into them and is pushed)
       const near = new Set();
       for (const c of list) {
         if (c.loose || c.ghost) continue;
-        for (const k of loose.keys()) {
+        for (const k of [...loose.keys(), ...wreckage.keys()]) {
           const p = w.pose(k);
-          if (p && Math.abs(p.x - c.x) < ROCKETS.drivenReach && Math.abs(p.z - c.z) < ROCKETS.drivenReach) { near.add(c.key); w.drive(c.key, { x: c.x, y: c.y, z: c.z, heading: c.heading, half: c.half }); break; }
+          if (p && Math.abs(p.x - c.x) < ROCKETS.drivenReach && Math.abs(p.z - c.z) < ROCKETS.drivenReach) { near.add(c.key); w.drive(c.key, { x: c.x, y: c.y, z: c.z, heading: c.heading, vx: c.vx, vz: c.vz, half: c.half, mass: c.mass }); break; }
         }
       }
       for (const c of list) if (!near.has(c.key) && !c.loose && w.has(c.key)) w.remove(c.key);
     }
     w.step();
+    // (what the wrecks did to the cars that ran into them)
+    for (const c of list) {
+      const dv = !c.loose && w.taken(c.key);
+      if (!dv) continue;
+      if (c.key === 'player') pendingBump = { x: dv.x + (pendingBump?.x ?? 0), z: dv.z + (pendingBump?.z ?? 0) };
+      else race.bump?.(c.key, dv.x, dv.z);
+    }
+    for (const [key, l] of wreckage) {
+      l.prev = l.now; l.now = w.pose(key);
+      const p = l.now;
+      keepClear(w, key, p);
+      race.placeLoose(key, { x: p.x, y: p.y, z: p.z, vx: p.vx, vz: p.vz, heading: p.heading, q: p.q, up: p.up });
+    }
     for (const [key, l] of loose) {
       l.t += dt;
       l.prev = l.now;
       l.now = w.pose(key);
       const p = l.now;
-      // (people are never hit: a thrown car heading at someone within PEOPLE m stops short and slides away from them)
-      const near = people(p).filter((m) => Math.hypot(m.x - p.x, m.z - p.z) < ROCKETS.people);
-      if (near.length) {
-        const { steer, x, z } = clearOf(p, near);
-        if (steer) w.steer(key, x * 2, z * 2);
-      }
+      keepClear(w, key, p);
       race.placeLoose(key, { x: p.x, y: p.y, z: p.z, vx: p.vx, vz: p.vz, heading: p.heading, q: p.q, up: p.up });
       if (w.atRest(key)) l.rest += dt;
       const done = l.exploded ? (l.rest >= ROCKETS.wreck || l.t >= ROCKETS.most + ROCKETS.wreck) : (w.atRest(key) || l.t >= ROCKETS.most);
       if (!done) continue;
-      w.remove(key);
       loose.delete(key);
+      if (l.exploded) {
+        wreckage.set(key, l);
+        if (wreckage.size > (small ? ROCKETS.resting.small : ROCKETS.resting.big)) { const old = wreckage.keys().next().value; w.remove(old); wreckage.delete(old); }
+      } else w.remove(key);
       stats.settled++;
       race.settle(key, l.exploded ? 'out' : 'back');
     }
@@ -234,10 +260,22 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
   /** The fire key or button. */
   function trigger() { triggered = true; }
 
-  /** After the player's car step: a blast's lift and roll on his car. Returns { car, suspension }. */
-  function applyToPlayer(car, suspension) {
-    const b = pendingPlayer;
-    pendingPlayer = null;
+  /**
+   * After the player's car step: what a wreck he ran into took from his car, and a blast's lift and roll on
+   * it. `contacts`, when given, gains the wreck's hit as the car step lists its own (the springs, the crash
+   * sound). Returns { car, suspension }.
+   */
+  function applyToPlayer(car, suspension, contacts = null) {
+    const b = pendingPlayer, bump = pendingBump;
+    pendingPlayer = null; pendingBump = null;
+    if (bump && car) {
+      const s = Math.sin(car.heading), c = Math.cos(car.heading), dv = Math.hypot(bump.x, bump.z), nx = bump.x / dv, nz = bump.z / dv;
+      const along = nx * s - nz * c, across = nx * c + nz * s; // (where on his car: the side the push came from)
+      contacts?.push({ key: 'wreck', j: dv * CAR.mass, nx, nz, jt: 0, tx: -nz, tz: nx, speed: dv * 2,
+        x: car.x - s * along * CAR.halfLength - c * across * CAR.halfWidth,
+        z: car.z + c * along * CAR.halfLength - s * across * CAR.halfWidth });
+      car = { ...car, speed: (car.speed ?? 0) + dv * along, lateral: (car.lateral ?? 0) + dv * across };
+    }
     if (!b || !car || !suspension) return { car, suspension };
     const f = { x: Math.sin(car.heading), z: -Math.cos(car.heading) }, r = { x: -f.z, z: f.x };
     const along = b.kick.x * f.x + b.kick.z * f.z, across = b.kick.x * r.x + b.kick.z * r.z;
@@ -263,7 +301,7 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
       v.setScale(h / (2 * Math.tan((camera.fov ?? 60) * Math.PI / 360)));
     }
     // (the thrown cars where the wreck world has them, between its last two ticks)
-    for (const [, l] of loose) {
+    for (const [, l] of [...loose, ...wreckage]) {
       const root = l.root, a = l.prev, b = l.now;
       if (!root || !b) continue;
       const k = a ? alpha : 1, p = a ?? b;
@@ -283,6 +321,12 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
   // (_blast: a test hook, one blast on one car as the arsenal would give it)
   const _blast = (b) => { if (b.key === 'player') { applyBlast(b, new Map()); return true; } const c = cars().find((x) => x.key === b.key); return c ? throwCar(c, b) : false; };
   return { trigger, applyToPlayer, frame, info, dispose, want, armed, ROCKET, _blast };
+}
+
+/** A car's velocity over the ground from its speed along and across its heading. */
+function motion({ heading, speed = 0, lateral = 0 }) {
+  const s = Math.sin(heading), c = Math.cos(heading);
+  return { vx: s * speed + c * lateral, vz: -c * speed + s * lateral };
 }
 
 /**

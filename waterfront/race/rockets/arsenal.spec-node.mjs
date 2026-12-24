@@ -90,3 +90,8 @@ test('a rocket that meets a wall bursts at the wall, so a person beyond it is ju
   const burst = events.find((e) => e.type === 'burst');
   assert.ok(burst && burst.z > -40.2 && burst.z < -40.1, 'burst at ' + burst?.z);
 });
+
+test('the same burst throws a heavy car slower than a light one', () => {
+  const car = (mass) => blastAt({ x: 0, y: 0, z: 0 }, [{ key: 'a', x: 4, y: 0, z: 0, heading: 0, mass, half: { x: .95, y: .75, z: 2.2 } }])[0].kick;
+  assert.ok(Math.abs(car(2800).y * 2 - car(1400).y) < 1e-9 && Math.abs(car(2800).x * 2 - car(1400).x) < 1e-9);
+});

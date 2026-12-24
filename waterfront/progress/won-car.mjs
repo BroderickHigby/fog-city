@@ -1,4 +1,4 @@
-// A won car in the street (the garage's "Park it by your taxi"): the record the game keeps for it and
+// A won car in the street (the garage's "Park it by your car"): the record the game keeps for it and
 // the spot it is set down at. Pure: main.js draws the car and makes it drivable (setDownCar).
 
 /** The id of a won car's street record, and the key of its own driven view. */
@@ -30,7 +30,7 @@ export const WON_CAR_SPOTS = Object.freeze([
 ]);
 
 /**
- * The plan for "Park it by your taxi": { record, where } with the record to set down and 'behind' or
+ * The plan for "Park it by your car": { record, where } with the record to set down and 'behind' or
  * 'ahead', or null (the street has no model for the car, or no spot by the taxi has room).
  *
  * `models`: the street's vehicle models. `taxi`: the taxi's state (a compass heading: 0 is north, -z).
@@ -68,7 +68,7 @@ export async function setDownWhenFree(record, { load, inUse, blocked, show }) {
 }
 
 /**
- * "Park it by your taxi", one placement at a time: `park(item)` gives 'behind' or 'ahead' when the car is
+ * "Park it by your car", one placement at a time: `park(item)` gives 'behind' or 'ahead' when the car is
  * set down, 'driving' when the player is in it, false with no room. Only one won car is out at a time:
  * the one that is out goes back first, and comes out again if the new one finds no room.
  *

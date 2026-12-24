@@ -82,3 +82,39 @@ test('two wrecks far apart each have ground under them (a patch for each group)'
   assert.equal(w.info().patches, 1, 'the patch with no car on it goes');
   w.dispose();
 });
+
+test('a wreck slides to a stop on a flat road: it never catches on the ground', () => {
+  const w = createWreckWorld({ R, ground: () => 0 });
+  w.add('a', { x: 0, y: 0, z: 0, mass: 1400, vx: 9, vz: -23 });
+  let v = Math.hypot(9, 23), worst = 0, high = 0, t = 0;
+  while (v > 1 && t < 10) { w.step(); t += 1 / HZ; const p = w.pose('a'); worst = Math.max(worst, v - p.speed); high = Math.max(high, p.y); v = p.speed; }
+  assert.ok(worst < 1, 'the most speed lost in a tick: ' + worst.toFixed(2) + ' m/s');
+  assert.ok(high < .15, 'it does not hop: ' + high.toFixed(2));
+  const g = Math.hypot(9, 23) / t / 9.81;
+  assert.ok(g > .36 && g < .65, 'it slows at ' + g.toFixed(2) + ' g');
+  w.dispose();
+});
+
+test('a car that runs into a wreck gives it what it loses itself, and touches neither the ground nor the walls here', () => {
+  const b = { id: 'b1', footprint: [[-5, 3], [5, 3], [5, 4], [-5, 4]], baseY: 0, topY: 30 };
+  const w = createWreckWorld({ R, ground: () => 0, buildings: () => [b] });
+  const mass = 1400, half = { x: .95, y: .75, z: 2.2 };
+  w.add('wreck', { x: 0, y: 0, z: -10, mass, half });
+  for (let i = 0; i < HZ; i++) w.step();
+  let z = 6, v = 20, first = null;
+  for (let i = 0; i < HZ * 2; i++) {
+    z -= v / HZ;
+    w.drive('player', { x: 0, y: 0, z, heading: 0, vz: -v, mass, half });
+    w.step();
+    const dv = w.taken('player');
+    if (!dv) continue;
+    assert.ok(z < -5, 'only the wreck touches it: ' + z.toFixed(1));
+    v -= dv.z;
+    first ??= { v, wreck: -w.pose('wreck').vz };
+  }
+  assert.ok(first, 'they met');
+  assert.ok(first.v > 7 && first.v < 13, 'the car keeps about half: ' + first.v.toFixed(1));
+  assert.ok(Math.abs(first.v + first.wreck - 20) < 1.5, 'the wreck has the rest: ' + first.wreck.toFixed(1));
+  assert.ok(w.pose('wreck').z < z - 4, 'the car is not through it');
+  w.dispose();
+});
