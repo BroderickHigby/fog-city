@@ -67,6 +67,63 @@ export function createReadyAsker({ now = () => performance.now(), turnsOff = fal
   };
 }
 
+/** While the menu shows, linked programs that no draw has used yet are made ready to use, this long a frame (at least one).
+ *  three reads a program's uniforms on its first draw, a round trip to the graphics process. The start links about 80
+ *  programs that the menu's view never draws, so the first frame of a drive read them all: 155 ms of a 450 ms frame
+ *  (Mac, High, 2026-12-24). ?primePrograms=0 turns it off. */
+const PRIME_MS = 4;
+/** A frame asks this many programs that turn out not to be linked, then it leaves the rest for the next frame. */
+const PRIME_MISSES = 4;
+export function createPrimer({ now = () => performance.now(), budgetMs = PRIME_MS, misses = PRIME_MISSES } = {}) {
+  const done = new WeakSet();
+  let at = 0; // where the next frame goes on in the list
+  /** Returns how many programs this call made ready. */
+  return (programs) => {
+    const t0 = now();
+    let primed = 0, missed = 0;
+    for (let i = 0; i < programs.length; i++) {
+      const program = programs[at++ % programs.length];
+      if (done.has(program)) continue;
+      if (!program.isReady()) { if (++missed >= misses) break; }
+      else { program.getUniforms(); program.getAttributes(); done.add(program); primed++; }
+      if (now() - t0 >= budgetMs) break;
+    }
+    at %= Math.max(1, programs.length);
+    return primed;
+  };
+}
+
+/** Also in the menu: a material that got its maps after the start's warm-up, or an object made since, needs another program.
+ *  The scene is read READ_A_FRAME objects a frame, and up to COMPILE_A_FRAME of those are handed to renderer.compile (it only
+ *  starts the work); then a rest, and the scene is read again for what has changed. */
+const READ_A_FRAME = 300, COMPILE_A_FRAME = 12, READ_REST_FRAMES = 60;
+export function createLateCompiler({ compile, read = READ_A_FRAME, most = COMPILE_A_FRAME, rest = READ_REST_FRAMES } = {}) {
+  const done = new WeakMap(); // material -> the versions and kinds of object it was compiled for
+  let stack = null, resting = 0;
+  const kind = (o, m) => `${m.version}|${o.isInstancedMesh ? 1 : 0}${o.instanceColor ? 1 : 0}${o.isSkinnedMesh ? 1 : 0}${o.isBatchedMesh ? 1 : 0}${o.receiveShadow ? 1 : 0}|${Object.keys(o.geometry?.attributes ?? {}).join()}`;
+  /** One frame's share. Returns how many objects it handed over. */
+  return (scene) => {
+    if (!stack) { if (resting-- > 0) return 0; stack = [scene]; }
+    const list = [];
+    for (let n = 0; n < read && stack.length && list.length < most; n++) {
+      const o = stack.pop();
+      for (const c of o.children) stack.push(c);
+      if (!o.material || !(o.isMesh || o.isPoints || o.isLine || o.isSprite)) continue;
+      let fresh = false;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        const k = kind(o, m), had = done.get(m);
+        if (had?.has(k)) continue;
+        if (had) had.add(k); else done.set(m, new Set([k]));
+        fresh = true;
+      }
+      if (fresh) list.push(o);
+    }
+    if (!stack.length) { stack = null; resting = rest; }
+    if (list.length) compile(list);
+    return list.length;
+  };
+}
+
 // Early first frame (2026-12-19). Until now the gate began at the first playable frame, so that frame drew
 // every object of the start and waited, one program after the other, for the GPU to finish all of them: on a
 // first visit (no shader cache) 6.4 s of the 13.4 s before the menu answered on an M5 Max (fogcity.fun,
@@ -89,7 +146,7 @@ let open = null;
 export function openShaderGate() { open?.(); }
 
 export function installShaderGate({ renderer, enabled = true }) {
-  const stats = { on: false, skipped: 0, compiled: 0, waited: 0, timedOut: 0, firstUses: 0, firstUseWaits: 0 };
+  const stats = { on: false, skipped: 0, compiled: 0, waited: 0, timedOut: 0, firstUses: 0, firstUseWaits: 0, primed: 0, late: 0 };
   const slowLog = typeof location !== 'undefined' && new URLSearchParams(location.search).get('gateLog') === '1' ? (stats.slow = []) : null;
   const gl = renderer?.getContext?.();
   if (!enabled || !gl || !renderer.extensions?.get?.('KHR_parallel_shader_compile')) return stats;
@@ -102,6 +159,8 @@ export function installShaderGate({ renderer, enabled = true }) {
   let firstUseMs = 0; // spent on first draws in this frame
   const limited = asksLimited(new URLSearchParams(globalThis.location?.search ?? ''));
   const startWindow = createStartWindow();
+  const prime = new URLSearchParams(globalThis.location?.search ?? '').get('primePrograms') === '0' ? null : createPrimer();
+  const compileLate = prime && createLateCompiler({ compile: (list) => { stand.list = list; try { renderer.compile(stand, camera, scene); } catch { /* compiled by its first draw */ } stand.list = []; } });
   let starting = false; // (in the first seconds of a drive)
   const free = !limited && new URLSearchParams(globalThis.location?.search ?? '').get('askLimit') === '0';
   const asker = createReadyAsker({ turnsOff: !limited });
@@ -191,7 +250,12 @@ export function installShaderGate({ renderer, enabled = true }) {
     firstUseMs = 0;
     depthMs = 0;
     asker.frame();
-    starting = startWindow(document.body?.classList.contains('playing') === true, performance.now());
+    const playing = document.body?.classList.contains('playing') === true;
+    starting = startWindow(playing, performance.now());
+    if (prime && !playing && !renderer.debug.checkShaderErrors) {
+      if (scene && !phase.settling && earlyUntil === 0) stats.late += compileLate(scene);
+      stats.primed += prime(renderer.info.programs ?? []);
+    }
     stats.asked = asker.asked();
     // The early phase ends when nothing waits (no program, no depth draw held back last frame), or at its limit.
     const depthWaits = depthLeft; depthLeft = false;

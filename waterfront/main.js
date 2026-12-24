@@ -1051,6 +1051,9 @@ async function start() {
   // Ride views that still have programs to link and textures to upload. One warms up at a time,
   // hidden, two materials a frame (vehicle.js `warm`), so the frame after the E key is cheap.
   const warmViews = [];
+  let cabMet = false; // (the menu has looked at the player's car: see `warming`)
+  const cabBall = new T.Sphere(), cabView = new T.Frustum(), cabMatrix = new T.Matrix4();
+  const seesCab = () => cabView.setFromProjectionMatrix(cabMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)).intersectsSphere(cabBall.set(cab.body.getWorldPosition(cabBall.center), 4));
   // (a street family's view is keyed by its model id, or by its own record id for a car taken from traffic;
   // `ride`: the sports car a view of its own is made of, for a car set down under its own key)
   function rideView(id, model = null, ride = id) {
@@ -2992,6 +2995,10 @@ async function start() {
     $('hud').classList.toggle('launching', race.launching());
     if (mode !== 'intro' && mode !== 'flight') race.hud({ car, inCar: !walking.player && !riding?.tram, driving: mode === 'driver', blocked: raceBlocked() });
     else $('race-start').hidden = true;
+    // The player's own car is out of the menu's view: its eight large pictures and its programs were all used for the first
+    // time in the first frame of a drive (a third of its 450 ms stop). The menu warms it up; a start ends that at once.
+    if (!cabMet && mode === 'intro' && introMenu.ready && !airPhase.settling) { cabMet = true; if (!seesCab()) warmViews.unshift(cab); }
+    cab.warm.outOfView = cabMet && mode === 'intro';
     const warming = warmViews[0], warmLights = Boolean(walking.player);
     warming?.warm.before(2, warmLights);
     // (air-perf 4) While the game waits for the city with the view held still (the menu, a race start's dark

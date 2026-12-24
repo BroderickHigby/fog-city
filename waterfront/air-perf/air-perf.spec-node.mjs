@@ -407,3 +407,42 @@ test('pictures go up in strips except in the engine of Safari, unless the addres
   assert.equal(stripsAllowed(new URLSearchParams('texStrips=1'), 'Apple Computer, Inc.'), true);
   assert.equal(stripsAllowed(new URLSearchParams('texStrips=0'), 'Google Inc.'), false);
 });
+
+test('shader gate: the menu makes linked programs ready to use, a few a frame, each one once', async () => {
+  const { createPrimer } = await import('./shader-gate.js');
+  let t = 0;
+  const make = (linked) => ({ linked, uses: 0, asked: 0, isReady() { this.asked++; return this.linked; }, getUniforms() { this.uses++; t += 2; }, getAttributes() {} });
+  const programs = Array.from({ length: 10 }, () => make(true));
+  const prime = createPrimer({ now: () => t, budgetMs: 4 });
+  assert.equal(prime(programs), 2); // (2 ms each, 4 ms a frame)
+  for (let i = 0; i < 8; i++) prime(programs);
+  assert.ok(programs.every((p) => p.uses === 1));
+  // Programs that are still linking are not used, end the frame's questions, and do not stop the ones behind them.
+  const waiting = Array.from({ length: 6 }, () => make(false)), late = make(true);
+  const all = [...programs, ...waiting, late];
+  prime(all);
+  assert.equal(waiting.reduce((n, p) => n + p.asked, 0), 4);
+  for (let i = 0; i < 6; i++) prime(all);
+  assert.equal(late.uses, 1);
+  assert.ok(waiting.every((p) => p.uses === 0));
+  assert.equal(prime([]), 0);
+});
+
+test('shader gate: the menu compiles what has changed since the warm-up, and nothing twice', async () => {
+  const { createLateCompiler } = await import('./shader-gate.js');
+  const material = { version: 0 }, other = { version: 0 };
+  const mesh = (m, more = {}) => ({ isMesh: true, material: m, children: [], geometry: { attributes: { position: 1 } }, ...more });
+  const a = mesh(material), b = mesh(material), pair = mesh([material, other]), many = mesh(material, { isInstancedMesh: true });
+  const scene = { children: [a, b, pair, many, { children: [] }] };
+  const handed = [];
+  const step = createLateCompiler({ compile: (list) => handed.push(...list), read: 3, most: 2, rest: 1 });
+  for (let i = 0; i < 20; i++) step(scene);
+  assert.ok(handed.includes(pair) && handed.includes(many));
+  assert.equal(handed.filter((o) => o === a || o === b).length <= 1, true); // (the same material on the same kind of object)
+  const n = handed.length;
+  for (let i = 0; i < 20; i++) step(scene);
+  assert.equal(handed.length, n);
+  other.version++; // (its maps came in)
+  for (let i = 0; i < 20; i++) step(scene);
+  assert.deepEqual(handed.slice(n), [pair]);
+});

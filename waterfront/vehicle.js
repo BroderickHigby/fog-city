@@ -207,13 +207,15 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   // the textures upload before the first frame the player sees the car in.
   const warmth = { groups: null, at: 0, saved: null, lit: false };
   const warm = {
+    /** The car is shown but stands out of the camera's view (the start menu): it is warmed up as a hidden one is. */
+    outOfView: false,
     /** Every material has been in one draw. */
     get done() { return warmth.groups !== null && warmth.at >= warmth.groups.length; },
     /** The lamps are on and the scene has not yet been drawn with their two beams among its lights. */
     get lightsDue() { return !warmth.lit && rideLights.some(light => light.intensity > 0); },
     /** `lights`: this frame may also count the beams among the scene's lights (one more program set for every material in view). */
     before(count = 2, lights = false) {
-      if (chassis.visible) { warmth.groups ??= []; warmth.at = warmth.groups.length; warmth.lit = true; return; }
+      if (chassis.visible && !warm.outOfView) { warmth.groups ??= []; warmth.at = warmth.groups.length; warmth.lit = true; return; }
       if (!warmth.groups) {
         const by = new Map();
         chassis.traverse(o => { if (o.isMesh) for (const material of [o.material].flat()) by.set(material, [...(by.get(material) ?? []), o]); });
