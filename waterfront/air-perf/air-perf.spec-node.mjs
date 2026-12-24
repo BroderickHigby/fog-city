@@ -486,14 +486,14 @@ test('files on their way put the frame-rate watch off for 30 seconds, not for th
 
 test('new programs go out a few at a time while the graphics process is slow, and freely when it is not', async () => {
   const { createFirstDrawPace, FIRST_ALLOWANCE, BEHIND_MS } = await import('./first-draw-pace.mjs');
-  const drive = (price) => {
+  const drive = (price, usual = 1) => {
     let t = 0, freeAt = 0, cost = 0, most = 0, frames = 0, left = 100;
     const pace = createFirstDrawPace({ now: () => t, fence: () => (freeAt = Math.max(freeAt, t) + cost), passed: (at) => t >= at });
-    for (let i = 0; i < 5; i++) { cost = 1; pace.frame(); t += 16; }
+    for (let i = 0; i < 5; i++) { cost = usual; pace.frame(); t += 16; }
     while (left > 0 && frames < 5000) {
       let n = 0;
       while (left > 0 && pace.may()) { left--; n++; }
-      cost = 1 + n * price; pace.frame(); t += 16; frames++;
+      cost = usual + n * price; pace.frame(); t += 16; frames++;
       most = Math.max(most, n);
     }
     return { most, frames, left };
@@ -502,6 +502,8 @@ test('new programs go out a few at a time while the graphics process is slow, an
   assert.equal(stored.left, 0); assert.ok(stored.frames <= 12, `${stored.frames} frames`);
   assert.equal(cold.left, 0); assert.ok(cold.most <= FIRST_ALLOWANCE, `${cold.most} in one frame`);
   assert.ok(cold.frames < 100 * (60 + BEHIND_MS + 32) / 16);
+  // (a chip that needs a second for every frame: the city still fills)
+  assert.ok(drive(60, 1000).frames < 700);
 });
 
 test('the menu finds one object for each program that no frame has drawn, the smallest, and puts its pictures back', async () => {

@@ -15,12 +15,15 @@ export const BEHIND_MS = 40;
 /** What a frame's new programs may cost over a frame without any. */
 export const COST_MS = 24;
 export const FIRST_ALLOWANCE = 4, MOST = 256;
+/** When something has been held back in every frame for this long, a frame brings at least AT_LEAST, whatever they cost:
+ *  a slow graphics chip is always behind, and its city must fill all the same. */
+export const PATIENCE_MS = 5000, AT_LEAST = 4;
 
 /** The rule without a graphics context (tests drive it). fence() returns a marker, passed(marker) whether it is behind us. */
 export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () => performance.now() }) {
   const marks = []; // { mark, at, firsts, looks: how often it was not passed yet }
   const stats = { on: true, firsts: 0, held: 0, allowance: FIRST_ALLOWANCE, usual: 0, longest: 0 };
-  let here = 0, usual = null, allowance = FIRST_ALLOWANCE, looked = false;
+  let here = 0, usual = null, allowance = FIRST_ALLOWANCE, looked = false, heldSince = null, heldHere = false;
   /** Once a frame: which markers are passed, and what the new programs behind them cost. */
   function look() {
     if (looked) return;
@@ -29,24 +32,26 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
       const { mark, at, firsts, looks } = marks.shift();
       drop(mark);
       const lag = now() - at;
-      if (firsts === 0) usual = usual === null ? lag : usual + (lag - usual) * (lag < usual ? 0.3 : 0.05);
+      if (firsts === 0) usual = usual === null ? Math.min(lag, BEHIND_MS) : usual + (Math.min(lag, usual * 2 + 1) - usual) * (lag < usual ? 0.3 : 0.05); // (one long stop is not the usual)
       else {
         // (passed by the very next frame: no cost that anyone can see, however long that frame was)
         const cost = looks === 0 ? 0 : lag - (usual ?? 0);
         stats.longest = Math.max(stats.longest, Math.round(cost));
         // (as many as fit into COST_MS at this price; when they were cheap, twice as many as went out)
-        allowance = cost <= COST_MS ? Math.min(MOST, Math.max(allowance, firsts * 2)) : Math.max(1, Math.min(allowance, Math.floor(firsts * COST_MS / cost)));
+        allowance = cost <= Math.max(COST_MS, (usual ?? 0) / 2) ? Math.min(MOST, Math.max(allowance, firsts * 2)) : Math.max(1, Math.min(allowance, Math.floor(firsts * Math.max(COST_MS, (usual ?? 0) / 2) / cost)));
       }
       stats.allowance = allowance; stats.usual = Math.round(usual ?? 0);
     }
     for (const m of marks) m.looks++;
   }
-  const behind = () => { look(); return marks.length > 0 && now() - marks[0].at > (usual ?? 0) + BEHIND_MS; };
+  // (only new programs count: without any on the way, a slow frame is not theirs)
+  const behind = () => { look(); const m = marks.find((x) => x.firsts > 0); return m !== undefined && now() - m.at > (usual ?? 0) + BEHIND_MS; };
   return {
     stats, behind,
     /** May a program that no draw has used go out now? Counts it when it may. */
     may() {
-      if (behind() || here >= allowance) { stats.held++; return false; }
+      const patient = heldSince === null || now() - heldSince < PATIENCE_MS;
+      if (patient ? behind() || here >= allowance : here >= Math.max(allowance, AT_LEAST)) { stats.held++; heldHere = true; return false; }
       here++; stats.firsts++;
       return true;
     },
@@ -55,7 +60,8 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
       look();
       if (marks.length < 8) marks.push({ mark: fence(), at: now(), firsts: here, looks: 0 });
       else marks[7].firsts += here;
-      here = 0; looked = false;
+      if (!heldHere) heldSince = null; else heldSince ??= now();
+      here = 0; looked = heldHere = false;
     },
   };
 }
