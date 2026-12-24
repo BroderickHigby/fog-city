@@ -15,6 +15,11 @@ export function clearance(box, p) {
   const a = Math.abs(across) - box.hw, b = Math.abs(along) - box.hl;
   return a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b);
 }
+/** How far a body's outline can grow as a rectangle before it reaches a point (`crosses` grows it that way). */
+const roomAt = (box, p) => {
+  const { across, along } = inBox(box, p);
+  return Math.max(Math.abs(across) - box.hw, Math.abs(along) - box.hl);
+};
 function crosses(box, room, from, to) {
   const a = inBox(box, from), b = inBox(box, to);
   let lo = 0, hi = 1;
@@ -34,7 +39,7 @@ function crosses(box, room, from, to) {
 export function wayAround(from, to, boxes, blocked = () => false) {
   const near = [];
   for (const box of boxes) {
-    const room = Math.min(ROOM, clearance(box, from) - .01, clearance(box, to) - .01);
+    const room = Math.min(ROOM, roomAt(box, from) - .01, roomAt(box, to) - .01);
     if (room > -.02) near.push({ box, room });
   }
   // (a wall or a post on the way counts too, but not at the ends: a rider may wait right beside one)
@@ -50,7 +55,7 @@ export function wayAround(from, to, boxes, blocked = () => false) {
     const s = Math.sin(box.heading), c = Math.cos(box.heading), w = box.hw + room + .02, l = box.hl + room + .02;
     for (const [i, j] of [[-w, -l], [-w, l], [w, -l], [w, l]]) {
       const p = { x: box.x + i * c + j * s, z: box.z + i * s - j * c };
-      if (!near.some((o) => clearance(o.box, p) < o.room) && !blocked(p.x, p.z)) nodes.push(p);
+      if (!near.some((o) => roomAt(o.box, p) < o.room) && !blocked(p.x, p.z)) nodes.push(p);
     }
   }
   const far = nodes.map((_, i) => (i ? Infinity : 0)), back = nodes.map(() => -1), done = nodes.map(() => false);

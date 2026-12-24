@@ -278,7 +278,7 @@ export function* conifersSteps(trees, { shadows = true, textures = {}, passCull 
     return set.card?.ready() && usesCard(eye.y, t.y, t.height, Math.hypot(t.x - eye.x, t.z - eye.z)) ? set.cardMeshes : set.farMeshes;
   };
   function update(eye) {
-    if (Math.hypot(eye.x - lastX, eye.y - lastY, eye.z - lastZ) < 4) return;
+    if (Math.hypot(eye.x - lastX, eye.y - lastY, eye.z - lastZ) < 4) return false;
     lastX = eye.x; lastY = eye.y; lastZ = eye.z;
     nearTriangles = 0; farTriangles = 0;
     for (const set of sets) {
@@ -296,13 +296,12 @@ export function* conifersSteps(trees, { shadows = true, textures = {}, passCull 
       for (const m of set.cardMeshes) { m.count = c; m.instanceMatrix.needsUpdate = true; }
       nearTriangles += n * set.nearTris; farTriangles += f * set.farTris + c * 2;
     }
+    return true;
   }
   // Colours follow each tree, not its slot: a slot's colour is set to the tree it shows.
   const baseUpdate = update;
   function coloured(eye) {
-    const before = lastX;
-    baseUpdate(eye);
-    if (before === lastX) return;
+    if (!baseUpdate(eye)) return;
     for (const set of sets) {
       let n = 0, f = 0, c = 0;
       for (const t of set.list) {

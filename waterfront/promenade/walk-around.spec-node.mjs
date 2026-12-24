@@ -28,3 +28,8 @@ test('with no way around, the rider still arrives', () => {
   const to = { x: -2, z: 1 };
   assert.deepEqual(wayAround({ x: 2, z: 1 }, to, [car], () => true), [to]);
 });
+
+test('a rider who starts or ends off the corner of a car goes around it too', () => {
+  const a = { x: 1.1, z: 2.4 }, b = { x: -2, z: 1 };
+  for (const [from, to] of [[a, b], [b, a]]) for (const p of walk(from, wayAround(from, to, [car]))) assert.ok(clearance(car, p) > .15);
+});
