@@ -85,6 +85,8 @@ export interface StreamerOptions {
   fallbackCollider?: (id: string) => Promise<TileCollider | null>;
   /** Footprint records the world cut into podium and street decks (src/io/street-spans.ts); their baked ranges are redrawn as those pieces. */
   streetSpans?: readonly LandmarkWorldReplacement[];
+  /** Lift window sills that rising ground would bury. Costs four bytes a wall vertex, so phones leave it off. */
+  hillWindows?: boolean;
 }
 
 type TileState = "loading" | "building" | "ready" | "failed";
@@ -448,7 +450,7 @@ export class TileStreamer {
           const prepare=this.opts.prepareBuildingGeometry?.(rec.id,geo,mesh.matrixWorld,rec.group,colliders);
           if(prepare)yield* prepare;
           yield;
-          rec.characters.push(...characterizeBuildings(geo,mesh.matrixWorld,colliders));
+          rec.characters.push(...characterizeBuildings(geo,mesh.matrixWorld,colliders,this.opts.hillWindows?this.opts.ground:undefined));
           yield;
         }
       }
@@ -463,7 +465,7 @@ export class TileStreamer {
       rec.geometries.push(extra.geometry);
       rec.hideable.push(extra.geometry);
       const colliders=new Map((this.opts.colliders.get(rec.id)?.buildings??[]).map(b=>[b.id,b]));
-      rec.characters.push(...characterizeBuildings(extra.geometry,extra.matrixWorld,colliders));
+      rec.characters.push(...characterizeBuildings(extra.geometry,extra.matrixWorld,colliders,this.opts.hillWindows?this.opts.ground:undefined));
     }
     root.traverse((o) => (o.matrixAutoUpdate = false));
     rec.group.add(root);
@@ -567,7 +569,7 @@ export class TileStreamer {
           const colliders=new Map((rec.collider??this.opts.colliders.get(rec.id))?.buildings.map(b=>[b.id,b])??[]);
           const prepare=this.opts.prepareBuildingGeometry?.(rec.id,g,IDENTITY,rec.group,colliders);
           if(prepare)for(const _ of prepare){ /* at once */ }
-          rec.characters.push(...characterizeBuildings(g,IDENTITY,colliders));
+          rec.characters.push(...characterizeBuildings(g,IDENTITY,colliders,this.opts.hillWindows?this.opts.ground:undefined));
         }
         rec.geometries.push(g);
         if (name === "ground") this.opts.tintGround?.(g, IDENTITY);

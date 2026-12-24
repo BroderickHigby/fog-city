@@ -73,12 +73,23 @@ function mixN(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+/**
+ * Height of one row of windows. The survey's storey height is the lidar height over the assessor's
+ * storey count, and the count often leaves out the garage floor: two thirds of the city's records come
+ * out above 4.5 m a storey, which drew windows as tall as a bus. A storey that tall is shown as the two
+ * or three rows it holds, and no row's window is taller than a real sash. Mirrored by fcGrid (materials.ts).
+ */
+export function storeyRow(storeyM: number, glazing: number): number {
+  const h = Math.max(2.6, Math.min(8, storeyM));
+  return glazing < 0.35 ? h / (h >= 7.8 ? 3 : h >= 5.2 ? 2 : 1) : h / (h >= 6.6 ? 2 : 1);
+}
+
 export function facadeGrid(storeyM: number, glazing: number): FacadeGrid {
   const g = Math.max(0, Math.min(1, glazing));
-  const floorH = Math.max(2.6, Math.min(8, storeyM));
+  const floorH = storeyRow(storeyM, g);
   const colW = g < 0.2 ? 6.0 : mixN(3.2, 1.7, smooth01(0.2, 0.9, g));
   const ww = mixN(0.42, 0.9, g);
-  const wh = mixN(0.42, 0.82, g);
+  const wh = Math.min(mixN(0.42, 0.82, g), g < 0.8 ? (g < 0.35 ? 1.9 : 2.5) / floorH : 1);
   const y0 = 0.08 + 0.2 * (1 - g);
   const shopH = g >= 0.8 ? 5.0 : g >= 0.35 ? Math.max(floorH, 3.8) : 0;
   return { colW, floorH, win: [0.5 - ww / 2, 0.5 + ww / 2, y0, Math.min(0.96, y0 + wh)], lit: mixN(0.36, 0.2, g), shopH };
