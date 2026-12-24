@@ -6,6 +6,8 @@ import { isGpuMaterialsEnabled } from "./node-materials.ts";
 
 export type SurfaceName = "asphalt" | "concrete";
 export const SURFACE_TEXTURE_ROOT = "textures/surfaces/";
+/** A scan's side in pixels. low: a phone, 4 MB on the graphics chip in place of 34 MB. */
+const SCAN_PX = { high: { albedo: 1024, data: 1024 }, low: { albedo: 512, data: 256 } } as const;
 export const SURFACE_TEXTURE_FILES = ["asphalt_albedo.webp", "asphalt_normal.webp", "asphalt_orm.webp",
   "concrete_albedo.webp", "concrete_normal.webp", "concrete_orm.webp"] as const;
 
@@ -139,12 +141,17 @@ function release(texture: THREE.Texture): void {
   image?.close?.();
 }
 
-async function imageTexture(bytes: Uint8Array, colour: boolean, anisotropy: number): Promise<THREE.Texture> {
+/**
+ * own: ask for the size by name. A phone decodes a picture over 512 px a side at a smaller size, unless a size is asked
+ * for (waterfront/air-perf/texture-gate.js): the check below then refused every scan, and the streets stayed plain.
+ */
+async function imageTexture(bytes: Uint8Array, colour: boolean, anisotropy: number, px: number, own: boolean): Promise<THREE.Texture> {
   if (bytes.byteLength === 0 || bytes.byteLength > 4_000_000) throw new Error("Surface scan size is invalid");
   const blob = new Blob([bytes as BlobPart], { type: "image/webp" });
   let texture: THREE.Texture;
   if (typeof createImageBitmap === "function") {
-    const bitmap = await createImageBitmap(blob, { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" });
+    const bitmap = await createImageBitmap(blob, { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none",
+      ...(own ? { resizeWidth: px, resizeQuality: "high" } : {}) });
     texture = new THREE.Texture(bitmap);
     texture.flipY = false; // ImageBitmap was flipped exactly once while decoding.
   } else {
@@ -153,9 +160,9 @@ async function imageTexture(bytes: Uint8Array, colour: boolean, anisotropy: numb
     finally { URL.revokeObjectURL(url); }
   }
   const image = texture.image as { width: number; height: number };
-  if (image.width !== 1024 || image.height !== 1024) {
+  if (image.width !== px || image.height !== px) {
     release(texture);
-    throw new Error("Surface scan must be 1024 by 1024 pixels");
+    throw new Error(`Surface scan must be ${px} by ${px} pixels`);
   }
   texture.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
@@ -172,6 +179,7 @@ export function loadSurfaceTextures(
   bytesProvider: BytesProvider,
   options: {
     anisotropy?: number;
+    tier?: "high" | "low";
     onAsphaltAlbedo?: (texture: THREE.Texture) => void;
     /** A renderer that defers uploads can hold the scan back until every channel is drawable. */
     waitForMaps?: (textures: readonly THREE.Texture[]) => boolean | Promise<boolean>;
@@ -194,10 +202,11 @@ export function loadSurfaceTextures(
   const owned: THREE.Texture[] = [];
   const restore: Array<() => void> = [];
   const anisotropy = Math.max(1, Math.min(8, Math.floor(options.anisotropy ?? 4)));
+  const tier = options.tier ?? "high", low = tier === "low";
   const ready = Promise.all((["asphalt", "concrete"] as const).map(async kind => {
     const outcomes = await Promise.allSettled((["albedo", "normal", "orm"] as const).map(async channel => {
       const path = `${SURFACE_TEXTURE_ROOT}${kind}_${channel}.webp`;
-      return imageTexture(await bytesProvider(path), channel === "albedo", anisotropy);
+      return imageTexture(await bytesProvider(path), channel === "albedo", anisotropy, SCAN_PX[tier][channel === "albedo" ? "albedo" : "data"], low);
     }));
     const textures = outcomes.flatMap(outcome => outcome.status === "fulfilled" ? [outcome.value] : []);
     let drawable = textures.length === outcomes.length;

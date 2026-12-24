@@ -22,6 +22,7 @@ export const shine = { value: new T.Vector4(5.5, 2.2, 4, .92) };
 
 const PARS = /* glsl */ `
 uniform float fcNight;
+uniform float fcHouses; // 1: rooflines go up and down; 0: one straight line, for a car with a wide curved tail
 uniform vec4 fcShine;   // how bright by day: the horizon sky, the high sky, the walls; the share of the street in the coat
 vec3 fcWorldFromView(vec3 v) { return (vec4(v, 0.0) * viewMatrix).xyz; }
 vec3 fcStreet(vec3 env, vec3 R, float rough) {
@@ -36,7 +37,7 @@ vec3 fcStreet(vec3 env, vec3 R, float rough) {
   float along = dot(hit, vec2(0.79, 0.61)) + dot(hit, vec2(-0.61, 0.79));
   float wide = fwidth(along);
   // rooflines: smooth sums, so a curved panel never shimmers
-  float roof = 3.9 + 1.5 * sin(along * 0.21) + 1.0 * sin(along * 0.57 + 1.3) + 0.6 * sin(along * 1.13 + 4.0);
+  float roof = 3.9 + (1.5 * sin(along * 0.21) + 1.0 * sin(along * 0.57 + 1.3) + 0.6 * sin(along * 1.13 + 4.0)) * fcHouses;
   float soft = 0.4 + rough * 6.0 + wide * 0.6; // (no sharper: the meshes' packed normals would show as blocks)
   float wall = 1.0 - smoothstep(roof - soft, roof + soft, y);
   float road = 1.0 - smoothstep(-0.4 - soft * 0.5, 0.5, y);
@@ -46,7 +47,7 @@ vec3 fcStreet(vec3 env, vec3 R, float rough) {
   vec3 skyDay = mix(vec3(0.95, 0.99, 1.03) * fcShine.x, vec3(0.42, 0.7, 1.15) * fcShine.y, smoothstep(0.1, 1.1, up));
   // pale fronts with dark windows, over a dark row of parked cars: the row draws the line that a door shows
   vec3 wallDay = mix(vec3(0.5, 0.47, 0.42), vec3(0.1, 0.11, 0.13), smoothstep(0.1, 1.0, bays) * smoothstep(0.1, 1.0, floors) * detail) * fcShine.z;
-  float row = 1.25 + 0.3 * sin(along * 1.2) * detail;
+  float row = 1.25 + 0.3 * sin(along * 1.2) * detail * fcHouses;
   wallDay = mix(vec3(0.03), wallDay, smoothstep(row - soft, row + soft, y));
   vec3 day = mix(mix(skyDay, wallDay, wall), vec3(0.075, 0.078, 0.082) * fcShine.z, road);
   vec3 col = day;
@@ -105,7 +106,8 @@ export function scuffUniforms() {
 }
 
 /** Finish one car paint material in place. `scuffs`: scuffUniforms() for a car that can be marked. `look`: this car's
- *  own four numbers in place of `shine`. Idempotent. */
+ *  own four numbers in place of `shine`, and straight rooflines: the supercar's bumper turns through the whole street,
+ *  and a dozen houses in one panel looked like wet paint. Idempotent. */
 export function streetShine(material, scuffs = null, look = null) {
   if (!shineOn || material.userData.fcShine) return material;
   material.userData.fcShine = true;
@@ -116,6 +118,7 @@ export function streetShine(material, scuffs = null, look = null) {
     if (own) before.call(this, shader, renderer);
     shader.uniforms.fcNight = fcUniforms.fcNight;
     shader.uniforms.fcShine = look ? { value: new T.Vector4(...look) } : shine;
+    shader.uniforms.fcHouses = { value: look ? 0 : 1 };
     const lookup = T.ShaderChunk.envmap_physical_pars_fragment.replace(
       /(vec4 envMapColor = textureCubeUV\( envMap, envMapRotation \* reflectVec, roughness \);\s*)return envMapColor\.rgb \* envMapIntensity;/,
       '$1return fcStreet( envMapColor.rgb, reflectVec, roughness ) * envMapIntensity;');
@@ -128,6 +131,6 @@ export function streetShine(material, scuffs = null, look = null) {
         .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - 0.85 * fcScuffAt;\n#endif');
     }
   };
-  material.customProgramCacheKey = () => oldKey + '|street-shine-2' + (scuffs ? '-scuffs' : '');
+  material.customProgramCacheKey = () => oldKey + '|street-shine-3' + (scuffs ? '-scuffs' : '');
   return material;
 }
