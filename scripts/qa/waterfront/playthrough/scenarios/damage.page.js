@@ -10,7 +10,7 @@
 // view.extra.damage: { hits, fares } (the runner keeps a copy at the end of the scenario).
 (() => {
   const HZ = 60;
-  const charge = (impact) => Math.min(800, 200 + Math.round(impact * 35)); // (taximeter.mjs scoreRide)
+  const charge = (impact) => (impact < 4 ? 100 : Math.min(800, 200 + Math.round(impact * 35))); // (taximeter.mjs hitCents: a touch under 4 m/s costs $1)
   const d = (pt.damage = { hits: [], fares: [], seen: null, trip: null, receipt: null });
   const realRead = pt.bot.read;
   pt.bot.read = function () {

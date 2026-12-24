@@ -34,7 +34,7 @@ test('waiting at a signal pauses the deadline, lateness accrues by elapsed time 
   const atLight = updateFare({ ...fare, left: 1 }, car, 5, true);
   assert.equal(atLight.left, 1);
   const late = updateFare(atLight, car, 3);
-  assert.equal(priceFare(late), 2400);
+  assert.equal(priceFare(late), 2450, 'two seconds late at 25 cents a second');
   const depleted = updateFare(late, car, 300);
   assert.equal(priceFare(depleted), 0);
   assert.equal(depleted.phase, 'complete');
@@ -51,7 +51,7 @@ test('the shift preserves earlier earnings and credits only the remaining fare o
   await meter.settle(trip);
   await meter.settle(trip);
   const shift = createTaximeter(storage).read();
-  assert.equal(shift.cents, 44126);
+  assert.equal(shift.cents, 44176);
   assert.equal(shift.rides, 50);
 });
 

@@ -53,7 +53,7 @@ import { createCab, addReflection, REFLECTION_HDR_URL, SPORTS_RIDES } from './ve
 import { setGltfRenderer } from '../src/render/gltf-loader.ts';
 import { impactFeedback } from './gamepad-feedback.mjs';
 import { trackRoute } from './route-progress.mjs';
-import { createTaximeter, priceFare, scoreRide, controlSeconds, creditTrafficStop, dollars, signedDollars } from './taximeter.mjs';
+import { createTaximeter, priceFare, scoreRide, controlSeconds, creditTrafficStop, dollars, signedDollars, LATE_CENTS_PER_S } from './taximeter.mjs';
 import { createRockets } from './race/rockets/index.js';
 import { createRace, carLimits, stepCarBody, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState } from './race/index.js';
 import { attachProfile } from './profile/index.js';
@@ -2375,7 +2375,7 @@ async function start() {
       fare.settled=true;
       nextDispatchTick=simTick+120;
       lastReceipt={amount:priceFare(fare),quote:fare.quoteCents,metres:Math.round(fare.metres),depleted:!!fare.depleted,
-        damage:fare.damageCents??0,late:Math.floor((fare.overdue??0)*50+1e-7)}; // (what damage and lateness took: priceFare)
+        damage:fare.damageCents??0,late:Math.floor((fare.overdue??0)*LATE_CENTS_PER_S+1e-7)}; // (what damage and lateness took: priceFare)
       track('fare_complete',{mode:mode==='tour'?'ride_along':'drive',cents:lastReceipt.amount,metres:lastReceipt.metres});
       emitGameEvent('fare',{mode:mode==='tour'?'ride_along':'drive',cents:lastReceipt.amount,quote:lastReceipt.quote,metres:lastReceipt.metres,tripId:fare.tripId});
       meter.settle(fare).then(()=>{lastHud=-1;});
