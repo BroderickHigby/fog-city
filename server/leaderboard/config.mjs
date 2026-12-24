@@ -21,6 +21,7 @@ export function readConfig(env = process.env, warn = console.warn) {
     origins: (env.ALLOWED_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     publicUrl: (env.LEADERBOARD_PUBLIC_URL ?? `http://${host}:${port}`).replace(/\/$/, ''),
     clientIpHeader: env.CLIENT_IP_HEADER?.toLowerCase() || null,
+    adminToken: env.LEADERBOARD_ADMIN_TOKEN ?? '',
     rates: DEFAULT_RATES,
     runMaxAgeMs: 30 * 60_000,
     clockSlackMs: 3_000,
