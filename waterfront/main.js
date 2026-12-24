@@ -1139,6 +1139,7 @@ async function start() {
     strays = strays.filter(st => st.record !== v);
     view.setPaint(v.paint ?? parkedTint(v, PARKED_COLORS));
     view.setVisible(true);
+    view.sit?.(true);
     riding = { record: v, view };
     car = at?.car ?? makeCar(v.state.x, v.state.z, v.state.heading, ground(v.state.x, v.state.z));
     suspension = at?.springs ?? restingSuspension(wheelSupports(car, tireHeight));
@@ -1242,6 +1243,9 @@ async function start() {
   function parkRide() {
     const v = riding.record;
     if (!riding.tram) {
+      riding.view.sit?.(false);
+      riding.view.dash?.(car, 0, false);
+      cab.occupants.lend(null);
       v.state = v.home = parkedCarState(car, suspension, ground, wheelDeck);
       v.taken = false;
       v.awake = false;
@@ -2645,7 +2649,40 @@ async function start() {
 
   }
   const bonnetAim = new T.Vector3(), bonnetRight = new T.Vector3();
+  // The driver's own view: the camera at the eyes of the body in the seat, whose head is not drawn meanwhile.
+  const driverEye = new T.Vector3(), driverLook = new T.Quaternion(), driverTurn = new T.Quaternion(), driverEuler = new T.Euler(0, 0, 0, 'YXZ');
+  let insideOf = null;
+  /** The occupants whose driver is the player: a street car has the player's own body from the cab. */
+  const playerSeat = () => riding ? (riding.view.driverSeat ? cab.occupants : riding.view.occupants) : cab.occupants;
+  function lookFrom(occupants) {
+    if (insideOf === occupants) return;
+    insideOf?.hideHead(false);
+    insideOf = occupants;
+    insideOf?.hideHead(true);
+  }
   function view(dt, car, suspension) {
+    cab.occupants.lend(riding?.view.driverSeat ?? null);
+    const seat = playerSeat();
+    const inside = cameraMode === 'bonnet' && mode !== 'flight' && mode !== 'intro' && !walking.player && !doorBusy()
+      && !filmCam && !riding?.tram && Boolean(seat.driverEyes?.(driverEye));
+    lookFrom(inside ? seat : null);
+    (riding?.view ?? cab).dash?.(car, engine?.dash.rpm ?? 850, inside);
+    if (inside) {
+      if (camera.fov !== 66) { camera.fov = 66; camera.updateProjectionMatrix(); }
+      const look = cameraInput.sample(dt, currentPad());
+      (riding?.view ?? cab).body.getWorldQuaternion(driverLook);
+      camera.position.copy(driverEye);
+      camera.quaternion.copy(driverLook.multiply(driverTurn.setFromEuler(driverEuler.set(-.12 - look.pitch, -look.yaw, 0))));
+      // (looking back, the driver leans to the middle, between the seats: the seat's own back is not in the way)
+      const back = T.MathUtils.smoothstep(Math.abs(look.yaw), 1.3, 2.4);
+      if (back) {
+        const { body, ride } = riding?.view ?? cab;
+        camera.position.addScaledVector(bonnetRight.set(1, 0, 0).transformDirection(body.matrixWorld), .36 * back);
+        // (over the bar behind the seats of a low open car)
+        if (ride?.view) camera.position.addScaledVector(bonnetRight.set(0, 1, 0).transformDirection(body.matrixWorld), .3 * back);
+      }
+      return;
+    }
     camera.up.set(0, 1, 0);
     if (mode === 'flight') { flight.update(dt); return; }
     if (doorBusy()) {

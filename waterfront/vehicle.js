@@ -2,6 +2,8 @@ import { placeVehicle } from './vehicle-ground.mjs';
 import { crossingBlend } from './soma-streets/crossing.mjs';
 import { createCabInterior } from './cab-interior.js';
 import { createOccupants } from './occupants/index.js';
+import { createOpenView } from './any-car/cockpit.js';
+import { HANDLING } from './any-car/handling.mjs';
 import { stepAirLift } from './cablecar-jump/air-lift.mjs';
 import { createBoarding, readDoorMove } from './boarding/index.js';
 import { createDriverDoor } from './driver-door/index.js';
@@ -63,6 +65,9 @@ function taxiSign() {
 // Drivable sports cars (assets/cab/<id>.glb). Each follows the two-seat cab-open contract and
 // carries extras.drive; these are the numbers vehicle.js otherwise holds for the taxi:
 // head lamp bulb centres and beam per side, chase-camera rig and bonnet-camera eye height.
+// `dials`: where the working dials lie on its dash (model frame). `view`: the windshield as the driver sees it (any-car/cockpit.js createOpenView).
+const SPIDER_DIALS = { position: [-.37, .844, -.492], size: [.236, .075], rotation: [-.38, 0, 0] };
+const SPIDER_VIEW = { glass: [[-.7, .885], [-.19, 1.24]], half: [.71, .655], cut: .925 };
 export const SPORTS_RIDES = {
   // The player's own two-seater (player-car.mjs; built by assets/cab/foschia/).
   'foschia-spider': {
@@ -70,7 +75,7 @@ export const SPORTS_RIDES = {
     url: new URL('./assets/cab/foschia-spider.glb', import.meta.url).href,
     bulbs: [[0.48, 0.55, -2.14], [0.63, 0.575, -2.00]], beam: [0.56, 0.56, -2.08],
     chase: { boom: 0.9, rise: 0.7, aim: 1.0 }, eye: 1.08,
-    shade: { width: 1.92, length: 4.5, ahead: .21 }, headTop: 1.45,
+    shade: { width: 1.92, length: 4.5, ahead: .21 }, headTop: 1.45, dials: SPIDER_DIALS, view: SPIDER_VIEW,
     // The road's light on the parts near it, which the scene's lights do not carry: without it the tail under the bumper is one black mass.
     lift: { carbon: 5, tyre: 6, underbody: 2 },
     // Only the clear coat mirrors the sky, and the high sky weakly: with the paint under it as a second mirror, a
@@ -79,12 +84,14 @@ export const SPORTS_RIDES = {
   },
   'riptide-spider': {
     name: 'Riptide Spider',
+    dials: SPIDER_DIALS, view: SPIDER_VIEW,
     url: new URL('./assets/cab/riptide-spider.glb', import.meta.url).href,
     bulbs: [[0.48, 0.55, -2.14], [0.63, 0.575, -2.00]], beam: [0.56, 0.56, -2.08],
     chase: { boom: 0.9, rise: 0.7, aim: 1.0 }, eye: 1.08,
   },
   'longshore-roadster': {
     name: 'Longshore GT Roadster',
+    dials: { position: [-.35, .95, .131], size: [.33, .105], rotation: [-.32, 0, 0] },
     url: new URL('./assets/cab/longshore-roadster.glb', import.meta.url).href,
     bulbs: [[0.552, 0.681, -1.857], [0.674, 0.675, -1.792]], beam: [0.613, 0.678, -1.83],
     chase: { boom: 0.92, rise: 0.74, aim: 1.05 }, eye: 1.14,
@@ -138,9 +145,11 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   if (cabin.driverOffset) interiorFrame.position.fromArray(cabin.driverOffset);
   body.add(interiorFrame);
   // Gauge and meter planes come from the model when it carries cab.extras.displays (model frame).
-  const interior = createCabInterior(interiorFrame, cabNode.userData.displays, interiorFrame.position);
-  // The cluster and taxi meter displays sit where the taxi dashboard is.
+  // (those are the taxi's places: a sports car has its dials in its own dash, `dials`, shown to the driver only, and no meter)
+  const interior = ride ? createCabInterior(interiorFrame, { meter: false, cluster: ride.dials }, interiorFrame.position)
+    : createCabInterior(interiorFrame, cabNode.userData.displays, interiorFrame.position);
   if (ride) interiorFrame.visible = false;
+  const openView = ride?.view ? createOpenView(body, model, ride.view) : null;
   const occupants = createOccupants({ assetRoot: CITY_ASSET_ROOT, renderer, cabin, headTop: ride?.headTop });
   let airLift = null;
   body.add(occupants.group);
@@ -284,12 +293,19 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     body,
     cabin,
     ride,
-    drive: model.getObjectByName('cab').userData.drive ?? null,
+    // (`quick`: how this kind of car drives outside a race, any-car/handling.mjs; the player's own car keeps the shared numbers)
+    drive: HANDLING[rideId] ? { ...model.getObjectByName('cab').userData.drive, quick: HANDLING[rideId].quick } : model.getObjectByName('cab').userData.drive ?? null,
     setPaint(color) { for (const material of paints) material.color.set(color); },
     setVisible(visible) { chassis.visible = shadow.visible = visible; },
     /** How the fare gets in and out of this car (boarding/door-move.mjs); null for the roofed sedan. */
     doorMove,
     interior,
+    /** Each frame of the player's drive. `inside`: the camera is at the driver's eyes. */
+    dash(c, rpm, inside) {
+      if (ride) interiorFrame.visible = inside;
+      openView?.show(inside);
+      if (inside) { interior.watched(); interior.update(c.speed, undefined, rpm); }
+    },
     boarding,
     driverDoor,
     boardPoint: door?.userData.boardPoint,

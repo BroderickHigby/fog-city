@@ -102,6 +102,8 @@ export function createOccupants({assetRoot='/',renderer=null,driver=DRIVER_FILE,
   if(cabin?.driverOffset){driverFrame.position.fromArray(cabin.driverOffset);group.add(driverFrame);}
   // (the driver lifted in his seat in big air: cablecar-jump/air-lift.mjs, set by setDriverLift; 0 at rest)
   let driverLift=0;
+  // The driver's body lent to another car (lend), the eyes in the body's own frame, and the head put away for the view from them.
+  let lentTo=null,eyes=null,headAway=false;
   const passengerSeat=passengerSeatFor(cabin);
   const ready=loadSeated(load,driver,{...SEATS.driver,headTop},renderer,compact).then(c=>{
     if(disposed){disposeSeated(c);return false;}
@@ -149,6 +151,33 @@ export function createOccupants({assetRoot='/',renderer=null,driver=DRIVER_FILE,
       driverLift=y;driverBody.root.position.y=driverBody.poses.seated.rootPos.y+y;
     },
     get driverLift(){return driverLift;},
+    /**
+     * Seat this driver in another car while the player drives it (any-car/cockpit.js `seat`: a frame whose steering wheel
+     * is where this car's is), or take them back (null). The hands follow `steer` there, and update() shows the body
+     * there whatever driverSeated says. Cheap to call each frame.
+     */
+    lend(frame){
+      if(!driverBody||driverClaim)return false;
+      if(frame!==lentTo){lentTo=frame;(frame??driverFrame).add(driverBody.root);}
+      return true;
+    },
+    /** Where the seated driver's eyes are (world), into `out`; null before the body is there or while it is out of the seat. */
+    driverEyes(out){
+      if(!driverBody||driverClaim)return null;
+      const root=driverBody.root;
+      root.updateWorldMatrix(true,true);
+      if(!eyes){
+        // (from the head's joint: the eyes are 7.5 cm over it and 9 cm ahead)
+        eyes=root.parent.worldToLocal(driverBody.rig.bones.Head.getWorldPosition(new T.Vector3())).add(new T.Vector3(0,.075,-.09));
+        root.worldToLocal(root.parent.localToWorld(eyes));
+      }
+      return root.localToWorld(out.copy(eyes));
+    },
+    /** The driver's own view: the head is not drawn, so the camera at the eyes does not look at its inside. */
+    hideHead(hidden){
+      if(!driverBody||hidden===headAway)return;
+      headAway=hidden;driverBody.rig.bones.Head.scale.setScalar(hidden?.001:1);
+    },
     /** Load the rider for passenger `id` ahead of boarding; resolves true when it can be shown. */
     prepare(id){return disposed||id==null?Promise.resolve(false):prepareFile(riderFileFor(id));},
     /** True once passenger `id`'s rider body is loaded (waterfront/boarding gates the boarding on it). */
@@ -184,6 +213,7 @@ export function createOccupants({assetRoot='/',renderer=null,driver=DRIVER_FILE,
     claimDriver(){
       if(disposed||!driverBody)return null;
       if(!driverClaim){
+        this.lend(null);this.hideHead(false);
         // Beside the car the body is well clear of its seated culling sphere, and throws a shadow like the walker.
         driverClaim={culled:driverBody.mesh.frustumCulled,cast:driverBody.mesh.castShadow};
         driverBody.mesh.frustumCulled=false;driverBody.mesh.castShadow=true;
@@ -219,7 +249,7 @@ export function createOccupants({assetRoot='/',renderer=null,driver=DRIVER_FILE,
      */
     update(dt,{steer=0,riderId:id=null,riderSeated=false,driverSeated=true}={}){
       if(disposed)return;
-      if(driverBody&&!driverClaim)driverBody.root.visible=driverSeated;
+      if(driverBody&&!driverClaim)driverBody.root.visible=driverSeated||lentTo!==null;
       if(id!==riderId&&!claimed){riderId=id;riderFile=id==null?null:riderFileFor(id);if(riderFile)prepareFile(riderFile);}
       seated=!!riderSeated&&riderFile!==null;
       // While waterfront/boarding has the rider (getting in or out), it shows and poses the body.
