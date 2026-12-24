@@ -14,6 +14,7 @@ const from=13.045153,to=21.654954;
 const solids=new Builder(),stucco=new Builder(),glass=new Builder(),lighting={p:[],c:[]};
 addPierFiveNorthBay({p:(s,y,d)=>[s,y,d],builder:solids,stucco,glass,lighting,from,to});
 const mat=new MeshBasicMaterial({side:DoubleSide});
+const drawn=[solids,stucco,glass,lighting].map(({p,c})=>({p,c})); // (geometry() lets a builder's own lists go: ../spent-lists.mjs)
 const [body,wall,panes]=[solids,stucco,glass].map(b=>new Mesh(b.geometry(),mat));
 function trace(mesh,s,y,slope=0) {
   const ray=new Raycaster(new Vector3(s,y,0.45),new Vector3(slope,0,-1).normalize());
@@ -53,7 +54,7 @@ test('the west face has a raised light, one glazed personnel leaf and four upper
   close(trace(body,18.50,1.025),bay.doorFace);
   assert.equal(trace(wall,18.50,1.025),undefined);
   close(trace(body,19.17,1.067),bay.leverFace);
-  for(const b of [solids,stucco,glass,lighting]){
+  for(const b of drawn){
     assert.equal(b.p.length,b.c.length);
     for(let i=0;i<b.p.length;i+=3)assert.ok(b.p[i]>=from-.00001 && b.p[i]<=to+.00001);
   }

@@ -4,7 +4,7 @@
 // "Today's shift" starts from the start menu (a card in #intro) and from the fare run's end card.
 // Every player gets the same 3 fares and race today (daily.mjs). The shift runs its own fares: an
 // arrow and a beacon to the pick-up, a stop there boards the passenger, the fare clock runs to the
-// drop-off; the combo is the fare run's. Then the day's race (race.test({ course })). The end card
+// drop-off; the combo is the fare run's. Then the day's race (race.test({ course, stake: 'dax' })). The end card
 // shows the daily total, today's best, the streak, and with ?board=1 the rank and the top 10.
 // With no board (or no ?board=1) everything but the shared board works, and no request is made.
 import * as THREE from 'three';
@@ -14,6 +14,7 @@ import { DAILY_KEY, UNLOCKS_KEY, parseDaily, streakOn, nextAttempt, recordFinish
 import { createStyle, stepStyle, multiplier, LABELS } from '../sticky/combo.mjs';
 import { MOODS } from '../sticky/fare-run.mjs';
 import { createDailyView, money, moneyCents } from './daily-view.js';
+import { settledStake } from './stake.mjs';
 
 const REACH = 13; // a stop this close to the spot boards or drops the passenger (m)
 const STOPPED = 2.5; // and this slow (m/s)
@@ -106,7 +107,7 @@ export function attachDaily(ctx) {
   function startRace() {
     const ph = race.info().phase;
     if (ph !== 'idle' && ph !== 'offered') return false;
-    const ok = race.test({ course: shift.race.course });
+    const ok = race.test({ course: shift.race.course, stake: 'dax' });
     if (ok) raceStartedId = race.info().raceId;
     return ok;
   }
@@ -116,6 +117,8 @@ export function attachDaily(ctx) {
     run = raceDone(run, result?.position ?? 8, { forfeit: info?.how === 'forfeit' });
     const total = dailyTotal(run), parts = runParts(run), done = run;
     const finishDay = run.day;
+    // (the race's $1,000 stake against Dax, settled by the race itself: shown on the end card, not in the total)
+    const stake = settledStake(race.info());
     const rec = recordFinish(record, finishDay, total);
     record = rec.daily;
     // (the fares go to the wallet once per day and attempt; the race paid its own purse)
@@ -132,7 +135,7 @@ export function attachDaily(ctx) {
     document.body.classList.add('daily-end');
     if (weatherBefore && DAY_RULES[done.rule].weather) setWeather(weatherBefore);
     lastResult = { day: finishDay, total, best: rec.best, isBest: rec.isBest, fares: parts.fares, purse: parts.purse, position: parts.position, streak: rec.streak,
-      you: client?.name ?? null, boardOn, history: historyRow(record, finishDay), rule: done.rule, rank: null, players: null, top: null };
+      you: client?.name ?? null, boardOn, history: historyRow(record, finishDay), rule: done.rule, stake, rank: null, players: null, top: null };
     endView = view.endCard(lastResult, { again: () => { leaveRace(); begin(); }, free: () => { leaveRace(); closeEnd(); } });
     // the board: the finish, then the live top every 3 seconds while the card is open
     if (client) {

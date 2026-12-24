@@ -38,8 +38,10 @@ function columnMaterial(colour, opacity) {
 export function createPlaygroundView(scene, ground) {
   const root = new T.Group();
   root.name = 'playground';
-  // (?trailer=... films the city: the challenge columns and rings stay out of the picture)
-  if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('trailer')) root.visible = false;
+  // (?trailer=... films the city, and the App Store screenshots of the apps (?perf&storeShot=...,
+  // macos/Sources/StoreShots.swift) show it: the challenge columns and rings stay out of the picture)
+  const page = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
+  if (page && (page.has('trailer') || (page.has('perf') && page.has('storeShot')))) root.visible = false;
   scene.add(root);
   const columnGeo = new T.CylinderGeometry(1.5, 1.5, COLUMN_H, 20, 1, true);
   columnGeo.translate(0, COLUMN_H / 2, 0);

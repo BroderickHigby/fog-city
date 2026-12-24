@@ -4,8 +4,10 @@ import { expect, test, type Page } from "@playwright/test";
 //  1. Ferry Building to Marina Boulevard, driven by the race's own test driver (race/autopilot.mjs) from the
 //     grid over every checkpoint to the line: the player wins the $1,000 stake from Dax and a purse.
 //  2. The Fisherman's Wharf sprint with the taxi left standing on the grid: the field finishes, the race
-//     ends 45 s after the first car in, the player is last and owes Dax the $1,000 stake, with no purse.
-// The sim is run by window.__waterfront.advance (the frame loop only draws), so a race takes seconds.
+//     ends 45 s after the first car in, the player is last: a ladder race (race/ladder.mjs) pays by place,
+//     and last place costs $1,000, with no Dax wager and no purse.
+// The sim is run by window.__waterfront.advance, so a race takes seconds. (The game's own frames also step
+// the sim in real time between two calls: a page call reads a moment, not a frozen game.)
 
 const STAKE_CENTS = 100_000; // waterfront/race/state.mjs
 const PURSE = [50_000, 25_000, 10_000, 5_000, 0, 0, 0, 0]; // waterfront/race/field.mjs, by position
@@ -22,7 +24,8 @@ type RaceInfo = {
   field: { crossed: Record<string, number>; result: { order: string[]; position: number; purse: number } | null };
 };
 type Hooks = {
-  info(): { mode: string; race: RaceInfo; earnings: Wallet };
+  // (phase and target: the booked fare's, undefined with no fare)
+  info(): { mode: string; race: RaceInfo; earnings: Wallet; phase?: string; target?: unknown };
   advance(n: number): number;
   raceTest(options: { autopilot: { race: boolean; seed: string } | null }): unknown;
 };
@@ -52,21 +55,39 @@ async function runUntil(page: Page, phases: string[], seconds: number): Promise<
 /** Press Start race and choose a course from the list by its name. */
 async function startRace(page: Page, courseName: string): Promise<Snapshot> {
   // (under the software renderer a frame takes seconds: click from the page, not with the pointer)
-  await page.waitForFunction(() => {
-    const b = document.getElementById("race-start") as HTMLButtonElement;
-    return !b.hidden && !b.disabled;
-  }, null, { timeout: 120_000 });
-  await page.evaluate(() => (document.getElementById("race-start") as HTMLButtonElement).click());
-  // (the race is read in the same call as the click: the game's own frames run on between two calls, and
-  // on a slow runner the grid had already turned to the countdown by the next read, CI Dec 4)
-  const { picked, at } = await page.evaluate((name) => {
-    const b = [...document.querySelectorAll<HTMLButtonElement>("#race-courses button")].find((x) => x.textContent!.includes(name));
-    b?.click();
-    const info = (window as unknown as { __waterfront: Hooks }).__waterfront.info();
-    return { picked: Boolean(b), at: { race: info.race, wallet: info.earnings } };
-  }, courseName);
-  expect(picked, `the course list offers "${courseName}"`).toBe(true);
-  return at;
+  // The taxi stands where the last race left it. When a rider waves at that curb, the game books the rider
+  // after 0.85 s (waterfront/hail-dwell.mjs), as it does for a player, and with a fare booked the button reads
+  // "Start race · finish your fare first". So cancel such a fare with the Cancel fare button, as a player does,
+  // and run the sim while the rider gets out. (CI 50430874705: the race 1 finish on Marina Boulevard was by a
+  // waving rider, the rider got in during the wallet checks, and the button stayed off for the whole wait.)
+  // A cancel costs nothing: the wallet checks below still hold.
+  // (each check and its click are in one call: no frame runs between them. So a Cancel fare click never books
+  // a fare, and no rider is booked between the button coming on, its click and the course's click. The race
+  // is read in the same call too: on a slow runner the grid had already turned to the countdown by the next
+  // read, CI Dec 4)
+  const got: { state?: string; at?: Snapshot } = {};
+  await expect.poll(async () => {
+    const r = await page.evaluate((name) => {
+      const w = (window as unknown as { __waterfront: Hooks }).__waterfront;
+      const start = document.getElementById("race-start") as HTMLButtonElement;
+      if (!start.hidden && !start.disabled) {
+        start.click();
+        const b = [...document.querySelectorAll<HTMLButtonElement>("#race-courses button")].find((x) => x.textContent!.includes(name));
+        b?.click();
+        const info = w.info();
+        return { state: b ? "picked" : "no such course", at: { race: info.race, wallet: info.earnings } };
+      }
+      const fare = document.getElementById("fare") as HTMLButtonElement;
+      if (w.info().target && !fare.disabled) fare.click();
+      else w.advance(30);
+      return { state: start.hidden ? "(hidden)" : start.textContent ?? "", at: undefined };
+    }, courseName);
+    got.state = r.state;
+    got.at = r.at;
+    return r.state;
+  }, { message: "the Start race button came on and was pressed", timeout: 120_000, intervals: [500] }).toMatch(/^(picked|no such course)$/);
+  expect(got.state, `the course list offers "${courseName}"`).toBe("picked");
+  return got.at!;
 }
 
 const walletText = (cents: number) => "$" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -109,7 +130,8 @@ test("a race won from the grid to the line pays the stake and a purse; a race lo
   const purse1 = PURSE[result1.position - 1]!;
   expect(result1.purse).toBe(purse1);
   const place1 = ["1st", "2nd", "3rd"][result1.position - 1]!;
-  expect(r1.banner).toBe(`${place1} of ${FIELD}. You won. Dax pays $1,000. Purse +$${purse1 / 100}.`);
+  // (a rival within 0.3 s at the line adds the photo finish: race/moves.mjs)
+  expect(r1.banner!.replace(/ Photo finish: 0\.\d\d s\.$/, "")).toBe(`${place1} of ${FIELD}. You won. Dax pays $1,000. Purse +$${purse1 / 100}.`);
   await expect(page.locator("#race-count")).toHaveText(r1.banner!, { timeout: 60_000 });
   await expect(page.locator("#race-count")).toHaveClass("banner won");
 
@@ -137,19 +159,22 @@ test("a race won from the grid to the line pays the stake and a purse; a race lo
   expect(Object.keys(r2.field.crossed).length, "cars of the field finished").toBeGreaterThan(0);
   expect(result2).toMatchObject({ position: FIELD, purse: 0 });
   expect(result2.order.at(-1)).toBe("player");
-  expect(r2.banner).toBe(`8th of ${FIELD}. Dax won. You lose $1,000.`);
+  // (a ladder race pays by place, race/ladder.mjs: last place costs $1,000, as the lost stake did)
+  expect(r2.banner).toBe(`8th of ${FIELD}. You pay $1,000.`);
   await expect(page.locator("#race-count")).toHaveText(r2.banner!, { timeout: 60_000 });
   await expect(page.locator("#race-count")).toHaveClass("banner lost");
 
-  // The result card: the place, who pays whom, the race money, the purse and the balance.
+  // The result card: the place, the ladder level, what the place costs and the balance.
   const wallet2 = wallet1 - STAKE_CENTS;
   await runUntil(page, ["result"], 10);
   await expect.poll(async () => (await snapshot(page)).wallet.cents, { timeout: 60_000 }).toBe(wallet2);
   await expect(page.locator("#race-card")).toBeVisible({ timeout: 60_000 });
   await expect(page.locator("#race-card-title")).toHaveText("8th OF 8");
-  await expect(page.locator("#race-card-text")).toHaveText("Fisherman's Wharf sprint. Dax beat you: you owe him $1,000.");
+  await expect(page.locator("#race-card-text")).toHaveText("Fisherman's Wharf sprint. Level 4. You pay $1,000.");
   const rows = await page.locator("#race-card-lines > div").evaluateAll((divs) => divs.map((d) => [d.querySelector("span")!.textContent, d.querySelector("b")!.textContent]));
-  expect(rows).toEqual(expect.arrayContaining([["Race", "−$1,000"], ["Purse", "$0"], ["Balance", walletText(wallet2)], ["8. You", expect.any(String)]]));
+  expect(rows).toEqual(expect.arrayContaining([["Prize", "−$1,000"], ["Balance", walletText(wallet2)], ["8. You", expect.any(String)]]));
+  expect(rows.map(([k]) => k), "a ladder race has no Dax wager row").not.toContain("Race");
+  expect(rows.map(([k]) => k), "a ladder race has no purse row").not.toContain("Purse");
 
   // The card goes by itself; the stake was taken once and nothing else moved.
   const after2 = await runUntil(page, ["idle"], 30);

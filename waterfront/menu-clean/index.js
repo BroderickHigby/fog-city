@@ -6,7 +6,7 @@
 // and every element keeps its own listeners: this file only moves nodes (see model.mjs for the plan).
 // Also here: the driver-name row for the race result card, the name field in the pause menu, and
 // arrow-key and gamepad focus in the start menu.
-import { arrangeMenu, LABELS, padEdges, stepIndex } from './model.mjs';
+import { arrangeMenu, LABELS, PAUSE_NAME_PASS, padEdges, stepIndex } from './model.mjs';
 import { nameKeeper } from './name.mjs';
 import { flightAvailable } from '../flight-access.mjs';
 
@@ -71,8 +71,9 @@ body.sticky-finish #act-hint { display: none; } /* (the one-time F hint never co
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 // (typing a name never reaches the game's key handlers)
-const quietKeys = (node) => { for (const t of ['keydown', 'keyup', 'keypress']) node.addEventListener(t, (e) => { if (e.key !== 'Escape') e.stopPropagation(); }); };
-const STATIC = new Set(['load-status']);
+// (`pass`: the keys that still reach the game: Escape closes; in the pause menu up and down move the focus)
+const quietKeys = (node, pass = ['Escape']) => { for (const t of ['keydown', 'keyup', 'keypress']) node.addEventListener(t, (e) => { if (!pass.includes(e.key)) e.stopPropagation(); }); };
+const STATIC = new Set(['load-status', 'load-bar']);
 const STATIC_CLASSES = ['quick-keys', 'touch-guide', 'sight-links', 'start-fields', 'entry'];
 
 /** The items now in the start menu, keyed as model.mjs names them. */
@@ -150,7 +151,10 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
       const p = items.get(plan.primary);
       p.classList.add('mc-go'); p.classList.remove('quiet');
       primaryBox.replaceChildren(p);
-      hint.textContent = plan.primary === 'sticky-intro-race' ? '4.8 km · 8 cars · Earn $1,000' : 'Drive anywhere. Pick up fares with E.';
+      // (a touch screen has no E key: its "Find a fare" button, main.js, finds the fare)
+      const touchHint = globalThis.matchMedia?.('(pointer: coarse)').matches;
+      hint.textContent = plan.primary === 'sticky-intro-race' ? '4.8 km · 8 cars · Earn $1,000'
+        : touchHint ? 'Drive anywhere. Tap Find a fare to pick up riders.' : 'Drive anywhere. Pick up fares with E.';
       primaryBox.append(hint);
       if (plan.alt) { const a = items.get(plan.alt); a.classList.add('mc-alt'); a.classList.remove('quiet'); primaryBox.append(a); }
     }
@@ -298,7 +302,7 @@ function attachPauseName($) {
   const save = el('button', { type: 'button', textContent: 'Save name' });
   const note = el('p', { className: 'opt-note', role: 'status' });
   const box = el('div', { className: 'mc-pause-name' }, el('label', { className: 'opt-field', htmlFor: 'driver-name' }, el('span', { textContent: 'Driver name' })), el('div', { className: 'row' }, input, save), note);
-  quietKeys(box);
+  quietKeys(box, PAUSE_NAME_PASS);
   const fill = () => { if (document.activeElement !== input) input.value = keeper.get() ?? ''; };
   // (the name shows fresh each time the menu opens)
   new MutationObserver(fill).observe($('options'), { attributes: true, attributeFilter: ['hidden'] });

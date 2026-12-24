@@ -54,3 +54,16 @@ test('the same wear survives scan upload, aerial markings, wet reflections and t
   scans.dispose();
   assert.ok(compile(road).includes(base.slice(base.indexOf('float fcWear'), base.indexOf('#include <roughnessmap_fragment>'))));
 });
+
+test('street repairs can be turned off, and their shine lands before the rain reads it', t => {
+  const full = createCityMaterials(), plain = createCityMaterials({ streetWear: false });
+  t.after(() => { full.dispose(); plain.dispose(); });
+  const on = full.shared.roadUv, off = plain.shared.roadUv;
+  assert.match(compile(on), /fcWearGloss \+?=|fcWearGloss =/);
+  assert.ok(compile(on).length > compile(off).length);
+  assert.notEqual(on.customProgramCacheKey(), off.customProgramCacheKey());
+  const rain = installRoadPatch(on, {});
+  const src = compile(on);
+  assert.ok(src.lastIndexOf('fcWearGloss') < src.indexOf('float fcWetAmt'));
+  assert.equal(rain.restore(), true);
+});

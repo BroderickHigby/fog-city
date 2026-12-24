@@ -12,8 +12,8 @@ out=$(cd "$3" && pwd)
 if [[ -n "$(ls -A "$out")" ]]; then echo "Evidence directory must be empty." >&2; exit 2; fi
 ditto -x -k "$archive" "$out"
 app="$out/Fog City.app"
-exe="$app/Contents/MacOS/FogCity"
 info="$app/Contents/Info.plist"
+exe="$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$info")"
 site="$app/Contents/Resources/Game"
 if [[ "$mode" == release || -e "$site" ]]; then
   for required in index.html release.json city-assets/tiles/sf/roads.json; do
@@ -25,6 +25,9 @@ fi
 plutil -lint "$info"
 [[ "$(plutil -extract CFBundleIdentifier raw "$info")" == fun.fogcity.player ]]
 [[ "$(plutil -extract LSMinimumSystemVersion raw "$info")" == 15.0 ]]
+version=$(plutil -extract CFBundleShortVersionString raw "$info")
+build=$(plutil -extract CFBundleVersion raw "$info")
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$build" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || { echo "Invalid app version: $version ($build)" >&2; exit 1; }
 [[ -s "$app/Contents/Resources/FogCity.icns" ]]
 for arch in arm64 x86_64; do xcrun lipo "$exe" -verify_arch "$arch"; done
 for arch in arm64 x86_64; do
@@ -41,19 +44,26 @@ assert grants.get("com.apple.security.app-sandbox") is True
 assert grants.get("com.apple.security.network.client") is True
 assert not grants.get("com.apple.security.network.server")
 assert not grants.get("com.apple.security.get-task-allow")
+# The sandbox grants nothing else: the two device grants let WebKit read a USB or wireless game controller.
+allowed = {"com.apple.security.app-sandbox", "com.apple.security.network.client",
+           "com.apple.security.device.usb", "com.apple.security.device.bluetooth"}
+assert set(grants) <= allowed, sorted(set(grants) - allowed)
 PY
 if [[ "$mode" == release ]]; then
   grep -q '^Authority=Developer ID Application:' "$out/signature.txt"
   xcrun stapler validate "$app" > "$out/stapler.txt"
   spctl --assess --type execute --verbose=4 "$app" 2> "$out/gatekeeper.txt"
 fi
-/usr/bin/python3 -I - "$exe" "$out" "$mode" <<'PY'
+/usr/bin/python3 -I - "$exe" "$out" "$mode" "$version ($build)" <<'PY'
 import base64, json, os, subprocess, sys
 from pathlib import Path
-exe, out, mode = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
+exe, out, mode, version = sys.argv[1], Path(sys.argv[2]), sys.argv[3], sys.argv[4]
 native = mode == "release" or os.environ.get("FOG_CITY_COMPOSITOR_PROBE") == "1"
+# FOG_CITY_FRONT=1: the QA window takes the keyboard for the run (about one minute), as a player's
+# window does. Only then can the check prove that a key the game does not use plays no alert sound.
+front = not native and os.environ.get("FOG_CITY_FRONT") == "1"
 with (out/"smoke.stdout").open("w") as stdout, (out/"smoke.stderr").open("w") as stderr:
-    flags = ["--system-frames"] if native else []
+    flags = ["--system-frames"] if native else ["--front"] if front else []
     subprocess.run([exe, "--smoke-test", "--capture-drive", *flags], stdout=stdout, stderr=stderr, timeout=340, check=True)
 lines=(out/"smoke.stdout").read_text().splitlines()
 if not lines:
@@ -65,14 +75,25 @@ if image:
 (out/"smoke.json").write_text(json.dumps(result, indent=2)+"\n")
 if not (result.get("pass") and result["driving"]["soundOff"] and result["driving"]["metres"] >= 1 and result["driving"]["grounded"]):
     raise SystemExit("Game verification failed; see "+str(out/"smoke.json"))
+address = result["menu"]["url"]
+if not all(switch in address for switch in ("mp=0", "board=0", "analytics=off")):
+    raise SystemExit("Expected the check to start with the online services off: "+address)
 if mode == "release" or (Path(exe).parents[1]/"Resources"/"Game").is_dir():
     if result["source"] != "bundled" or result["driving"]["httpResources"] != 0:
         raise SystemExit("Expected the embedded city with no HTTP resources")
+if result.get("appVersion") != version:
+    raise SystemExit("The app reports version %s; its Info.plist says %s" % (result.get("appVersion"), version))
+if result["driving"].get("shell") != "mac" or result["driving"].get("macLink") not in ("none", "absent"):
+    raise SystemExit("The game page did not get the app's additions; see "+str(out/"smoke.json"))
+if front and result.get("unusedKeys", 0) < 1:
+    raise SystemExit("The unused Q key did not come back to the game window, so the alert sound check proved nothing")
+for line in result.get("pageErrors", []):
+    print("Warning, the game page reported: "+line)
 if native:
     frames = result["driving"]["presentation"]
     if frames["nativeCount"] < 1 or frames["backgroundCount"] != 0 or frames["visibility"] != "visible":
         raise SystemExit("Expected an actual visible WebKit presentation with no QA ticks")
 assert any(key.lower() == "w" and trusted for key, trusted in result["driving"]["keys"])
-print("Full game started, drove %.2f m on the ground, and closed muted." % result["driving"]["metres"])
+print("Fog City %s: the full game started, drove %.2f m on the ground, and closed muted." % (version, result["driving"]["metres"]))
 PY
 shasum -a 256 "$archive"

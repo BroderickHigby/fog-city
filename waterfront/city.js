@@ -142,6 +142,7 @@ import { deckLift, streetTerrainGrade } from './crossings/streets.mjs';
 import { northWaterfrontGrade } from './landscape/north-grades.mjs';
 import { correctBayBridge } from './bay-bridge/bridge.js';
 import { stabilizeTower } from './city/tower-detail.js';
+import { dressBasilica } from './city/dolores-basilica.mjs';
 import { RINCON_RESTAURANTS, addRinconRestaurants } from './bay-bridge/rincon-restaurants.js';
 import { ferryArrival, loadFerryPreview } from './south-waterfront/ferry-arrival.js';
 import { splitLandmarks, takeNearbyLandmarks } from './city/landmarks.js';
@@ -195,7 +196,10 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true, fer
   const assets = looseAssets(CITY_ASSET_ROOT);
   // Overlap the tile directory with the world download and the city build.
   const tileIndex = assets.json(TILE_DIR + 'manifest.json').catch(() => null);
-  const materials = createCityMaterials({ heightFog });
+  const query = new URLSearchParams(globalThis.location?.search ?? '');
+  const low = query.get('quality') === 'low';
+  // Tar, repaving, oil and grit on the asphalt; not at Low (phones). ?roadWear=0 shows the plain road.
+  const materials = createCityMaterials({ heightFog, streetWear: !low && query.get('roadWear') !== '0' });
   const crosswalkFinish = createThirdCrosswalkFinish();
   const bytes = path => assets.bytes(path);
   const shared = materials.shared;
@@ -205,7 +209,6 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true, fer
   const surfaces = loadSurfaceTextures(shared, bytes, { anisotropy: 8, waitForMaps: waitForSurfaceMaps, onAsphaltAlbedo: crosswalkFinish.setScan });
   const facadeKit = loadFacadeTextures(shared, bytes, { anisotropy: 8 });
   void facadeKit.ready.then(r => { if (r.error) console.warn('[city] facade kit', r.error); });
-  const low = typeof location !== 'undefined' && new URLSearchParams(location.search).get('quality') === 'low';
   const windowAtlas = loadWindowAtlas(shared, bytes, { anisotropy: 8, tier: low ? 'low' : 'high' });
   const loader = createTileLoader();
   const signalKit = streetDetail && loadSignalKit(CITY_ASSET_ROOT + 'models/street/signal-kit.glb');
@@ -401,13 +404,14 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     // and trees would duplicate the route's own furniture.
     roads: null,
     ground: terrain.height,
+    hillWindows: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low',
     materials: shared,
     night: createNightMaterials(),
     radius: STARTUP_RADIUS_M,
     hysteresis: TILE_HYSTERESIS_M,
     maxConcurrent: 3,
     loadGltf: loadTile,
-    onReady: prepareTile,
+    onReady: (group) => { prepareTile(group); life.ready(group); },
     // Steps: the streamer runs them inside its frame budget while a tile's glb is being built.
     *prepareBuildingGeometry(id, geometry, matrix, group, detailSources) {
       cutPierHalfConnector(id, geometry, matrix);
@@ -499,6 +503,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       }
       if (model.name === 'landmark:ferry-building') ferry.detail(model);
       stabilizeTower(model);
+      dressBasilica(model);
       correctMarineDriveLandmark(model);
       finishGoldenGateSet(model);
       if (model.name==='landmark:dragon-gate') addDragonGateTablet(model);
@@ -640,6 +645,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     frontageFootObstacles: angler.footObstacles,
     roadLight: materials.roadLight,
     streetLife: life,
+    /** Reads the street detail layers again (main.js, once the citywide street tables are in). */
+    reloadStreetDetail: () => detail?.reload(),
     /** Once per frame with the car's position ({x, z}, optional y, speed, heading, leadMax) and dt in seconds. */
     update(position, dt, camera, tick=0, walker = null) {
       if (disposed || !position) return;

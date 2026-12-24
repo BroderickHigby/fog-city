@@ -15,6 +15,18 @@
          PostHog so ad blockers that block posthog.com still let the counts through. Empty content turns them off. -->
     <meta name="fog-city-analytics" content="phc_kjHvmSKXLvmk5yuhKabVVDwEdU7u7T7jLH8VGYUbcvPn" data-host="https://fog-city-relay.broderickhigby.workers.dev" />
     <link rel="stylesheet" href="./style.css" />
+    <!-- (owner, 2026-12-23: "The game should be landscape on the iPhone") An iPhone held upright shows
+         #turn-sideways over the game, which keeps loading under it (style.css). Not on an iPad or another device,
+         not in the iPhone app (it turns only to landscape), and not after "Play upright" in this tab or with
+         ?portrait=1 (the portrait touch tests and bots). -->
+    <script>
+      (() => {
+        if (!/iPhone|iPod/.test(navigator.userAgent) || /[?&]portrait=1(&|$)/.test(location.search)) return;
+        let upright = false;
+        try { upright = sessionStorage.getItem('fogcity.portrait') === '1'; } catch { /* no storage: ask each visit */ }
+        if (!upright) document.documentElement.classList.add('turn-sideways');
+      })();
+    </script>
     <link rel="icon" href="data:," />
     <title>Fog City · The Waterfront</title>
   </head>
@@ -22,6 +34,23 @@
     <!-- The loading picture is the street the game will start on: menu-starts/index.js sets it as the page opens. -->
     <img id="loading-view" alt="" fetchpriority="high" />
     <main id="world" tabindex="-1" aria-label="Fog City waterfront driving game"></main>
+    <section id="turn-sideways" aria-labelledby="turn-sideways-title">
+      <svg viewBox="0 0 64 64" width="72" height="72" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="14" y="10" width="22" height="38" rx="4" />
+        <path d="M22 42h6" />
+        <path d="M42 14a18 18 0 0 1 10 20" />
+        <path d="M46 31l6 4 4-6" />
+      </svg>
+      <h2 id="turn-sideways-title">Turn your phone sideways</h2>
+      <p>Fog City plays in landscape. If the screen does not turn, switch off Portrait Orientation Lock in Control Center.</p>
+      <button id="turn-sideways-upright" type="button">Play upright</button>
+    </section>
+    <script>
+      document.getElementById('turn-sideways-upright').onclick = () => {
+        try { sessionStorage.setItem('fogcity.portrait', '1'); } catch { /* this page only */ }
+        document.documentElement.classList.remove('turn-sideways');
+      };
+    </script>
     <dialog id="game-recovery" aria-labelledby="recovery-message">
       <p id="recovery-message"></p>
       <button id="retry-game" type="button">Reload game</button>
@@ -101,8 +130,8 @@
     <section id="hud" hidden aria-label="Driving instruments">
       <header>
         <small>SAN FRANCISCO</small><strong id="place">Ferry Building</strong>
-        <div class="shift-meter"><span class="shift-label">Shift total</span>
-          <span id="earnings" aria-label="Shift earnings">$0.00</span>
+        <div class="shift-meter"><span class="shift-label">Cash</span>
+          <span id="earnings" aria-label="Cash">$0.00</span>
           <span id="ride-count">0 rides</span>
         </div>
       </header>
@@ -144,7 +173,9 @@
           <div id="pause-keys" class="control-groups"></div>
         </section>
         <details class="opt-group opt-sources">
-          <summary>Sources and credits</summary>
+          <summary>Privacy, sources and credits</summary>
+          <a href="./privacy/" target="_blank" rel="noopener">Privacy policy</a>
+          <a href="./support/" target="_blank" rel="noopener">Support</a>
           <a id="location-photo-source" hidden target="_blank" rel="noopener noreferrer">Original location photograph</a>
 
           <!-- local-photo-galleries -->
@@ -189,7 +220,7 @@
       <div id="race-count" aria-live="assertive" hidden></div>
       <div id="race-card" role="dialog" aria-label="Race Dax" hidden>
         <small id="race-card-title">RACE DAX</small><p id="race-card-text"></p><div id="race-card-lines"></div>
-        <div id="race-actions" hidden><button id="race-rematch">Rematch · H</button><button id="race-back">Back to the shift</button></div>
+        <div id="race-actions" hidden><button id="race-next" hidden></button><button id="race-rematch">Rematch · H</button><button id="race-back">Back to the shift</button></div>
         <i id="race-card-timer"></i>
       </div>
       <div id="race-caption" role="status" aria-live="polite" hidden></div>

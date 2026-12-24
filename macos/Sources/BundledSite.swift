@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// Serve the published static site from the signed bundle. No socket or background server is opened.
 @MainActor
 final class BundledSite: NSObject, WKURLSchemeHandler {
-    static let origin = URL(string: "fogcity-game://local/")!
+    static let origin = bundledGameSite
     private let root: URL
     private var pending: [ObjectIdentifier: Task<Void, Never>] = [:]
 

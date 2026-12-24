@@ -13,7 +13,7 @@
 // bridges (src/sim/roads.ts drivable rule, plus the renderer's no-sidewalk
 // kinds). A strip is dropped where it would touch another street's pavement
 // (elevated motorways included), a junction patch, a crosswalk mouth, a solid
-// building, open water, or a strip of a lower-ranked street.
+// building within WALL_ROOM_M of the curb line, open water, or a strip of a lower-ranked street.
 //
 // Integration (main.js). Pass the same corrected roads and markings that
 // loadWorld serves, and give tyres the combined contact:
@@ -63,6 +63,8 @@ export const CURB_REACH_M=STEP+MARINA_WALK_WIDTH+.65;
 const BEHIND=-.25, AHEAD_WEIGHT=64;
 const PAVEMENT_MARGIN=.3, OWN_MARGIN=.25, BAND_MARGIN=.05, MOUTH_MARGIN=.75, CROSSWALK_M=1+3.2;
 const BODY_M=2.2;
+/** A strip needs this much free sidewalk at its curb. The rest may run under a wall that stands closer. */
+export const WALL_ROOM_M=.6;
 const NO_SIDEWALK=new Set(['alley','freeway','ramp']);
 const chunkKey=(cx,cz)=>cx+','+cz;
 
@@ -290,12 +292,19 @@ export function createNeighborhoodCurbs(roads,world,options={}){
   const opts={...NEIGHBORHOOD_DEFAULTS,...options};
   const t0=performance.now();
   const routeIds=new Set((opts.route?.streets??[]).map(s=>s.id));
-  const index=indexStreets(roads,routeIds,opts.markings);
+  let index=indexStreets(roads,routeIds,opts.markings);
   const indexMs=performance.now()-t0;
   const height=curbGround(world);
   const live=new Map(),cells=new Map();
   let liveSegments=0,saturated=false,disposed=false,mark=0;
-  const P=index.pieces,R=index.rings,pieceSeen=new Uint32Array(P.e.length),ringSeen=new Uint32Array(R.len.length);
+  let P=index.pieces,R=index.rings,pieceSeen=new Uint32Array(P.e.length),ringSeen=new Uint32Array(R.len.length);
+  // The citywide junction paint after the start-area records (load-time/start-area.mjs): chunks planned
+  // so far lie in the start area, where the records were already complete, so they stay as they are.
+  function refreshMarkings(markings=opts.markings){
+    index=indexStreets(roads,routeIds,markings);
+    P=index.pieces;R=index.rings;pieceSeen=new Uint32Array(P.e.length);ringSeen=new Uint32Array(R.len.length);
+    paths.clear();plannedChunks.clear();
+  }
   // Edge paths are built on first use and kept for the PATH_CACHE most recent edges.
   const paths=new Map();
   function pathOf(e){
@@ -344,12 +353,16 @@ export function createNeighborhoodCurbs(roads,world,options={}){
         if(quadFlat(quad,R.x,R.z,R.off[i],R.len[i])){tally.junction++;return false;}
       }
     }
+    // The survey's street widths leave many walls less than a full strip from the curb. Dropping those
+    // strips left asphalt up to the wall, so only the part next to the curb has to be clear.
+    const [ax,az,bx,bz,cx1,cz1,dx1,dz1]=quad,ka=Math.min(1,WALL_ROOM_M/(Math.hypot(dx1-ax,dz1-az)||1)),kb=Math.min(1,WALL_ROOM_M/(Math.hypot(cx1-bx,cz1-bz)||1));
+    const front=[ax,az,bx,bz,bx+(cx1-bx)*kb,bz+(cz1-bz)*kb,ax+(dx1-ax)*ka,az+(dz1-az)*ka];
     for(let cx=Math.floor(x0/BUILDING_CELL);cx<=Math.floor(x1/BUILDING_CELL);cx++)for(let cz=Math.floor(z0/BUILDING_CELL);cz<=Math.floor(z1/BUILDING_CELL);cz++){
       const k=cellKey(cx,cz),list=world.cells.get(k),bb=world.cellBoxes.get(k);
       if(!list)continue;
       for(let i=0;i<list.length;i++){
         if(bb[i*4]>x1||bb[i*4+2]<x0||bb[i*4+1]>z1||bb[i*4+3]<z0)continue;
-        if(blocksBand(list[i],base,base+BODY_M)&&quadPolygon(quad,list[i].footprint)){tally.building++;return false;}
+        if(blocksBand(list[i],base,base+BODY_M)&&quadPolygon(front,list[i].footprint)){tally.building++;return false;}
       }
     }
     return true;
@@ -551,7 +564,7 @@ export function createNeighborhoodCurbs(roads,world,options={}){
     return height;
   }
   return {
-    update,prime,reset,dispose,contact,ready,plannedContact,
+    update,prime,reset,dispose,contact,ready,plannedContact,refreshMarkings,
     stoneTop:(x,z)=>stoneTopIn(cells.get(curbCellKey(x,z)),x,z),
     /** Route curbs and side-street curbs as one contact: (x, z) => the higher strip. */
     contactWith:routeContact=>(x,z)=>Math.max(routeContact(x,z),contact(x,z)),

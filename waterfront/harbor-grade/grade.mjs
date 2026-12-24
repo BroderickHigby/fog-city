@@ -252,23 +252,25 @@ export function buildGradeModel({ roads, ground, sites = SITES, lots = LOTS }) {
     return lastP;
   }
   function projectOnce(x, z) {
-    let best = null, bd = Infinity;
+    // (air-perf 2026-12-03: the nearest segment kept in scalars, not a new object per candidate;
+    // the car and the crowd ask the ground here thousands of times a frame near the Marina harbor)
+    let bd = Infinity, bsi = -1, bi = 0, bf = 0, bpx = 0, bpz = 0;
     for (const [si, i] of segs.get(segKey(Math.floor(x / CELL), Math.floor(z / CELL))) ?? NO_SEGS) {
       const st = S[si].stations, a = st[i - 1], b = st[i];
       const ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez || 1;
       const f = clamp(((x - a.x) * ex + (z - a.z) * ez) / l2, 0, 1);
       const px = a.x + ex * f, pz = a.z + ez * f, dist = Math.hypot(x - px, z - pz);
-      if (dist < bd) { bd = dist; best = { si, i, f, px, pz, dist }; }
+      if (dist < bd) { bd = dist; bsi = si; bi = i; bf = f; bpx = px; bpz = pz; }
     }
-    if (!best) return null;
-    const site = S[best.si], a = site.stations[best.i - 1], b = site.stations[best.i], f = best.f;
+    if (bsi < 0) return null;
+    const site = S[bsi], a = site.stations[bi - 1], b = site.stations[bi], f = bf;
     const nx = a.nx + (b.nx - a.nx) * f, nz = a.nz + (b.nz - a.nz) * f;
-    const d = (x - best.px) * nx + (z - best.pz) * nz;
+    const d = (x - bpx) * nx + (z - bpz) * nz;
     const sideSign = d >= 0 ? 1 : -1;
     return {
-      site, i: best.i, f, t: a.t + (b.t - a.t) * f, d: sideSign * best.dist,
+      site, i: bi, f, t: a.t + (b.t - a.t) * f, d: sideSign * bd,
       level: a.level + (b.level - a.level) * f, width: a.width + (b.width - a.width) * f,
-      atEnd: (best.i === 1 && f === 0) || (best.i === site.stations.length - 1 && f === 1),
+      atEnd: (bi === 1 && f === 0) || (bi === site.stations.length - 1 && f === 1),
     };
   }
   const inBox = (b, x, z, pad = 0) => x >= b[0] - pad && x <= b[2] + pad && z >= b[1] - pad && z <= b[3] + pad;

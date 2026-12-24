@@ -11,6 +11,12 @@ export const COURSES = Object.freeze({
   alamo: Object.freeze({ name: 'Alamo Square and the Panhandle', floorMs: 25_000 }),
   ocean: Object.freeze({ name: 'Ocean Beach circuit', floorMs: 30_000 }),
   'south-beach': Object.freeze({ name: 'South Beach sprint', floorMs: 35_000 }),
+  // The iconic courses (2026-12-15), floors under each course length at 70 m/s.
+  'golden-gate': Object.freeze({ name: 'Golden Gate sprint', floorMs: 45_000 }),
+  castro: Object.freeze({ name: 'Castro and Dolores Park', floorMs: 25_000 }),
+  // (2.06 km through Chinatown and uphill: 25 s is over 80 m/s, which no honest run reaches; also the daily floor's quickest race)
+  coit: Object.freeze({ name: 'Chinatown to Telegraph Hill', floorMs: 25_000 }),
+  lombard: Object.freeze({ name: 'Lombard Street', floorMs: 40_000 }),
   // (2.22 km, 31.7 s at 70 m/s. The game's course of this id is not on GitHub yet: the length is the owner's figure)
   opening: Object.freeze({ name: 'Opening race', floorMs: 30_000 }),
 });

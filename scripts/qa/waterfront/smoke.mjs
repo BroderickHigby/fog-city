@@ -26,6 +26,7 @@ await fs.mkdir(out, { recursive: true });
 const software = process.env.WATERFRONT_PROFILE === 'ci-swiftshader';
 const MENU_MS = Number(process.env.SMOKE_MENU_MS ?? (software ? 300000 : 180000));
 const DRIVE_MS = 60000, WATCH_MS = Number(process.env.SMOKE_WATCH_MS ?? 20000);
+const REST_MS = Number(process.env.SMOKE_REST_MS ?? (software ? 240000 : 120000));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // A step that never answers (a page.evaluate on a page whose main thread is stuck, a browser that will not
 // close) fails after `ms` with its name, so the run reports where it stopped. (2026-12-14: every WebKit run
@@ -56,6 +57,8 @@ const STATE = String.raw`(() => {
     online, elapsedMs: Math.round(performance.now()),
     eagerGame: online && (Boolean(document.querySelector('#world canvas')) ||
       performance.getEntriesByType('resource').some(r => /\/assets\/(game-[^/]+\.js|three\.|streets-|street-tables-)|\.(glb|mp3)$/.test(r.name))),
+    // (a staged start, load-time/start-area.mjs: true until the rest of the city is in the running game)
+    restPending: (() => { try { return Boolean(window.__fcStartArea?.info().pending); } catch { return false; } })(),
     driveReady: Boolean(document.getElementById('drive') && !document.getElementById('drive').disabled),
     revision: document.querySelector('meta[name="fogcity-revision"]')?.content ?? null };
 })()`;
@@ -162,6 +165,10 @@ async function play(report, read, drive, online) {
   report.driverSeconds = driving.elapsedMs / 1000;
   const watchEnd = Date.now() + WATCH_MS;
   await until(report, read, () => Date.now() >= watchEnd, WATCH_MS + 30000, 'Driving for a few seconds');
+  // The start shows the Ferry Building area first: the visit passes only when the rest of the city
+  // has been taken into the running game (a failed upgrade retries, and would otherwise pass unseen).
+  const whole = await until(report, read, (s) => s && !s.restPending, REST_MS, 'The rest of the city after the start area');
+  report.restSeconds = whole.elapsedMs / 1000;
   report.ok = true;
 }
 

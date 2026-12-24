@@ -274,3 +274,12 @@ test('the opening drive rewards the finish once, including behind Dax, and leave
   assert.equal(stopRace(driving).state.deltaCents, 0);
   assert.equal(stepRace({ ...driving, tick: driving.startTick + TIMING.limit }).state.deltaCents, 0);
 });
+
+test('"Honk to race Dax (H)" is not shown while a fare or the street blocks a race (playthrough race-rules)', () => {
+  let { state } = run(createRaceState(), 1, { driving: true });
+  ({ state } = run(state, TIMING.narrateAfter + 2));
+  assert.equal(noticeOpen(state), true);
+  assert.equal(noticeOpen(state, 'fare'), false);
+  assert.equal(noticeOpen(state, 'foot'), false);
+  assert.equal(noticeOpen(state, null), true);
+});
