@@ -40,8 +40,11 @@ function within(ms, what, promise) {
 const t0 = Date.now();
 const log = (n, text) => console.log(`[${String(Math.round((Date.now() - t0) / 1000)).padStart(4)} s] ${browserName} visitor ${n}: ${text}`);
 const players = browserName === 'safari' ? 1 : Math.max(1, Number(process.env.SMOKE_PLAYERS ?? 2));
+// SMOKE_VIEWPORT=960x600: a smaller window, for a browser that draws without a graphics chip.
+const [viewWidth, viewHeight] = (process.env.SMOKE_VIEWPORT || '1280x800').split('x').map(Number);
 const reports = [];
-const save = () => fs.writeFile(path.join(out, `smoke-${browserName}.json`), JSON.stringify({ site, browser: browserName, at: new Date().toISOString(), players: reports }, null, 2));
+let duringRelease = null; // the first try's reports, when a release went live during it
+const save = () => fs.writeFile(path.join(out, `smoke-${browserName}.json`), JSON.stringify({ site, browser: browserName, at: new Date().toISOString(), duringRelease, players: reports }, null, 2));
 
 // The page's state, read the same way in every browser. A failure the game showed is on window.__waterfrontFailure.
 const STATE = String.raw`(() => {
@@ -105,7 +108,7 @@ async function playwright(report, n) {
     firefoxUserPrefs: browserName === 'firefox' ? { 'webgl.force-enabled': true, 'webgl.disabled': false } : undefined,
   }));
   log(n, `browser started (${browser.version()})`);
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const context = await browser.newContext({ viewport: { width: viewWidth, height: viewHeight } });
   const page = await context.newPage();
   page.on('pageerror', (error) => report.errors.push('page error: ' + error.message));
   page.on('console', (message) => { if (message.type() === 'error' && message.text().startsWith('[waterfront]')) report.errors.push(message.text().slice(0, 600)); });
@@ -189,7 +192,6 @@ async function visit(n) {
     report.failure = error.message;
     console.error(`FAILED ${browserName} visitor ${n}: ${error.message}`);
     if (report.errors.length) console.error(report.errors.join('\n'));
-    process.exitCode = 1;
   }
 }
 // The whole check gives up before the job's own time limit, so the report and screenshots still get saved.
@@ -201,9 +203,28 @@ setTimeout(async () => {
   await save().catch(() => {});
   process.exit(1);
 }, TOTAL_MS).unref();
+// The commit the site serves now (null when the site has no release.json, as a local build may).
+const liveRevision = () => fetch(new URL(`release.json?smoke=${Date.now()}`, url), { signal: AbortSignal.timeout(20000) })
+  .then((r) => (r.ok ? r.json() : null)).then((j) => j?.revision ?? null).catch(() => null);
+// (the second visitor arrives a few seconds after the first, as a friend joining would)
+const visitAll = () => Promise.all(Array.from({ length: players }, (_, i) => sleep(i * 5000).then(() => visit(i + 1))));
 try {
-  // (the second visitor arrives a few seconds after the first, as a friend joining would)
-  await Promise.all(Array.from({ length: players }, (_, i) => sleep(i * 5000).then(() => visit(i + 1))));
+  const before = await liveRevision();
+  await visitAll();
+  // A release that goes live during a visit removes the old build's files, so the open page gets 404s for the
+  // parts it has not loaded yet (2026-12-24: 11 of them, 76 s after a release). That is a real fault for a
+  // player with the page open, so it is a warning on the run page; but it says nothing about the new build.
+  // Visit the new build once: that result decides.
+  if (reports.some((r) => !r.ok)) {
+    const after = await liveRevision();
+    if (before && after && before !== after) {
+      const missing = [...new Set(reports.flatMap((r) => r.errors).filter((e) => e.startsWith('404 ')))];
+      console.log(`::warning title=A release went live during the ${browserName} visit::${before.slice(0, 8)} was replaced by ${after.slice(0, 8)}. A player with the page open got ${missing.length} missing files. Visiting the new build once more.`);
+      duringRelease = reports.splice(0);
+      await visitAll();
+    }
+  }
+  if (reports.some((r) => !r.ok)) process.exitCode = 1;
 } finally {
   await save();
 }
