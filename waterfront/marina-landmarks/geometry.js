@@ -4,6 +4,7 @@ import {beachSandTexture,sandShader} from '../landscape/sand-detail.js';
 // Coordinates: Fog City metres (src/geo/project.ts: origin the Ferry Building clock tower,
 // +x east, +y up, +z south). Rings are [x, z] pairs in either winding.
 import * as T from 'three';
+import { pointKey } from '../fixed.mjs';
 import { spendLists } from '../spent-lists.mjs';
 import { runSteps } from '../air-perf/steps.mjs';
 
@@ -68,7 +69,7 @@ export class Builder {
   tri(a, b, c, col) {
     // Faces are drawn single-sided; keep them facing the normal of a, b, c.
     this.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
-    for (let i = 0; i < 3; i++) this.c.push(col[0], col[1], col[2]);
+    this.c.push(col[0], col[1], col[2], col[0], col[1], col[2], col[0], col[1], col[2]);
   }
 
   /** Quad a-b-c-d in order; seen from the side where a->b->c turns counter-clockwise. */
@@ -238,9 +239,10 @@ export class Builder {
     for (const [a, b, c] of triangulate(r, hs)) split(a, b, c, 0);
     const y = new Map();
     const h = (p) => {
-      const k = p[0].toFixed(3) + ',' + p[1].toFixed(3);
-      if (!y.has(k)) y.set(k, ground(p[0], p[1]) + lift);
-      return y.get(k);
+      const k = pointKey(p[0], p[1]);
+      let at = y.get(k);
+      if (at === undefined) y.set(k, at = ground(p[0], p[1]) + lift);
+      return at;
     };
     for (const [a, b, c] of out) this.tri([a[0], h(a), a[1]], [b[0], h(b), b[1]], [c[0], h(c), c[1]], col);
   }

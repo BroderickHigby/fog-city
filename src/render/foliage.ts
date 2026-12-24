@@ -85,28 +85,27 @@ export function foliageMipmaps(base: Uint8Array, size: number): Array<{ data: Ui
   target /= size * size;
   const levels = [{ data: base, width: size, height: size }];
   for (let previous = base, width = size; width > 1;) {
-    const nextWidth = width / 2, next = new Uint8Array(nextWidth * nextWidth * 4);
+    const nextWidth = width / 2, next = new Uint8Array(nextWidth * nextWidth * 4), row = width * 4;
     for (let y = 0; y < nextWidth; y++) for (let x = 0; x < nextWidth; x++) {
-      const to = (y * nextWidth + x) * 4;
+      const to = (y * nextWidth + x) * 4, a = (y * row + x * 4) * 2, b = a + row;
       for (let channel = 0; channel < 4; channel++) {
-        let sum = 0;
-        for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) sum += previous[((y * 2 + dy) * width + x * 2 + dx) * 4 + channel]!;
-        next[to + channel] = Math.round(sum / 4);
+        next[to + channel] = (previous[a + channel]! + previous[a + 4 + channel]! + previous[b + channel]! + previous[b + 4 + channel]! + 2) >> 2;
       }
     }
+    // (how many texels have each of the 256 alphas: the search below asks for the coverage at 16 scales)
+    const alphas = new Uint32Array(256);
+    for (let i = 3; i < next.length; i += 4) alphas[next[i]!]!++;
+    const coverage = (scale: number): number => {
+      let covered = 0;
+      for (let alpha = 0; alpha < 256; alpha++) if (alpha * scale >= cutoff) covered += alphas[alpha]!;
+      return covered / (nextWidth * nextWidth);
+    };
     let low = 0, high = 8;
     for (let pass = 0; pass < 14; pass++) {
       const scale = (low + high) / 2;
-      let covered = 0;
-      for (let i = 3; i < next.length; i += 4) if (next[i]! * scale >= cutoff) covered++;
-      if (covered / (nextWidth * nextWidth) < target) low = scale; else high = scale;
+      if (coverage(scale) < target) low = scale; else high = scale;
     }
-    const coverageError = (scale: number): number => {
-      let covered = 0;
-      for (let i = 3; i < next.length; i += 4) if (next[i]! * scale >= cutoff) covered++;
-      return Math.abs(covered / (nextWidth * nextWidth) - target);
-    };
-    const scale = coverageError(low) < coverageError(high) ? low : high;
+    const scale = Math.abs(coverage(low) - target) < Math.abs(coverage(high) - target) ? low : high;
     for (let i = 3; i < next.length; i += 4) next[i] = Math.min(255, Math.round(next[i]! * scale));
     levels.push({ data: next, width: nextWidth, height: nextWidth });
     previous = next; width = nextWidth;
@@ -116,34 +115,39 @@ export function foliageMipmaps(base: Uint8Array, size: number): Array<{ data: Ui
 
 /** Generated leaf spray, including warm twigs and lighter midribs; no image downloads. */
 export function createLeafTexture(size = 256): THREE.DataTexture {
-  const random = rng(0x1ea5), leaves: Array<{ x: number; y: number; a: number; rx: number; ry: number; shade: number }> = [];
+  const random = rng(0x1ea5), leaves: Array<{ x: number; y: number; cos: number; sin: number; rx: number; ry: number; reach: number; shade: number }> = [];
   // Dense enough that a crown of sprays reads as foliage rather than a lattice with sky through it.
   for (let i = 0; i < LEAVES_PER_SPRAY; i++) {
     const y = 0.1 + random() * 0.8, side = i % 2 ? 1 : -1;
-    leaves.push({ x: 0.5 + side * (0.05 + random() * 0.27), y, a: side * (0.5 + random() * 0.75), rx: 0.075 + random() * 0.03, ry: 0.11 + random() * 0.05, shade: 0.73 + random() * 0.38 });
+    const x = 0.5 + side * (0.05 + random() * 0.27), a = side * (0.5 + random() * 0.75), rx = 0.075 + random() * 0.03, ry = 0.11 + random() * 0.05;
+    leaves.push({ x, y, cos: Math.cos(a), sin: Math.sin(a), rx, ry, reach: Math.max(rx, ry) * 1.001, shade: 0.73 + random() * 0.38 });
   }
   const data = new Uint8Array(size * size * 4);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const u = (x + 0.5) / size, v = (y + 0.5) / size;
-    let alpha = 0, red = 77, green = 105, blue = 48;
-    const stem = Math.abs(u - (0.50 + 0.016 * Math.sin(v * 8)));
-    if (v > 0.04 && v < 0.95 && stem < 0.008) { alpha = 1; red = 93; green = 77; blue = 49; }
-    for (const leaf of leaves) {
-      const dx = u - leaf.x, dy = v - leaf.y, c = Math.cos(leaf.a), s = Math.sin(leaf.a);
-      const along = (dx * s + dy * c) / leaf.ry, across = (dx * c - dy * s) / leaf.rx;
-      const distance = across * across + along * along;
-      if (distance >= 1) continue;
-      const coverage = Math.min(1, (1 - distance) * size * 0.075);
-      if (coverage < alpha) continue;
-      alpha = coverage;
-      const fold = across > 0 ? 0.94 : 1.05;
-      const vein = Math.abs(across) < 0.032 ? 1.13 : 1;
-      red = 86 * leaf.shade * fold * vein;
-      green = 117 * leaf.shade * fold * vein;
-      blue = 52 * leaf.shade * fold * vein;
+  for (let y = 0; y < size; y++) {
+    const v = (y + 0.5) / size, inRow = leaves.filter(leaf => Math.abs(v - leaf.y) < leaf.reach);
+    for (let x = 0; x < size; x++) {
+      const u = (x + 0.5) / size;
+      let alpha = 0, red = 77, green = 105, blue = 48;
+      const stem = Math.abs(u - (0.50 + 0.016 * Math.sin(v * 8)));
+      if (v > 0.04 && v < 0.95 && stem < 0.008) { alpha = 1; red = 93; green = 77; blue = 49; }
+      for (const leaf of inRow) {
+        const dx = u - leaf.x, dy = v - leaf.y;
+        if (dx > leaf.reach || dx < -leaf.reach) continue;
+        const along = (dx * leaf.sin + dy * leaf.cos) / leaf.ry, across = (dx * leaf.cos - dy * leaf.sin) / leaf.rx;
+        const distance = across * across + along * along;
+        if (distance >= 1) continue;
+        const coverage = Math.min(1, (1 - distance) * size * 0.075);
+        if (coverage < alpha) continue;
+        alpha = coverage;
+        const fold = across > 0 ? 0.94 : 1.05;
+        const vein = Math.abs(across) < 0.032 ? 1.13 : 1;
+        red = 86 * leaf.shade * fold * vein;
+        green = 117 * leaf.shade * fold * vein;
+        blue = 52 * leaf.shade * fold * vein;
+      }
+      const at = (y * size + x) * 4;
+      data[at] = red; data[at + 1] = green; data[at + 2] = blue; data[at + 3] = Math.round(alpha * 255);
     }
-    const at = (y * size + x) * 4;
-    data[at] = red; data[at + 1] = green; data[at + 2] = blue; data[at + 3] = Math.round(alpha * 255);
   }
   const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
   texture.name = "sf-leaf-spray";
