@@ -11,6 +11,7 @@
 //   rails(b, on, half)                              the curbs, `half` m from the middle of the road
 //   punt(b, car, t)                                 the player's car hits it: how fast (m/s), or 0
 //   leap(b, x, y, z, seconds, high)                 off to a place, in a high bow
+//   downBy(b, seconds, high)                        it is about to be met: it falls faster, so that the car does not pass under it
 //   hurdle(b, vehicles)                             a car of the traffic is in its way: up it goes (true)
 //   keepOff(b, people)                              nobody is ever touched
 //   turnBall(b, dt), face(b, heading, k)            it tumbles as it rolls; it rights itself and looks that way
@@ -22,12 +23,12 @@ export const BALL = Object.freeze({
   r: 1.5, kg: 40, gravity: 9.81,
   bounce: 0.62, rollsUnder: 1.2, upMost: 9, // share of the speed a bounce keeps; slower than this (m/s) it rolls; never thrown up faster
   wall: 0.7, curb: 0.5, // shares a wall and a curb give back
-  drag: 0.012, roll: 0.02, most: 34, // 1/m (slows as v2); share of g; m/s
+  drag: 0.012, roll: 0.02, most: 56, // 1/m (slows as v2); share of g; m/s (a car at 90 mph must not leave it standing)
   step: 0.9, lookS: 0.14, // it keeps so far from a person (m), and that much more for its speed (s)
   jump: 6.6, jumpS: 0.32, // over a car of the traffic: up so fast (m/s), so long before they would touch (s)
 });
 export const PUNT = Object.freeze({
-  share: 1.1, plus: 7, most: 34, // it leaves at share x the car's speed + plus (m/s)
+  share: 1.1, plus: 7, most: 54, // it leaves at share x the car's speed + plus (m/s)
   up: 4.2, upShare: 0.09, // and goes up at up + upShare x the car's speed
   aim: 0.6, // turned up to so much (rad, 34 degrees) by where on the bumper it was met
   hood: 0.95, // the height of the hood where they meet (m)
@@ -139,6 +140,12 @@ export function leap(b, x, y, z, seconds, high = 0) {
   b.g = high ? 8 * high / seconds ** 2 : BALL.gravity;
   b.vx = (x - b.x) / seconds; b.vz = (z - b.z) / seconds; b.vy = (y - b.y + 0.5 * b.g * seconds * seconds) / seconds;
   b.free = seconds; b.air = true;
+}
+/** The car will be there in `seconds`: a ball that would still be higher than `high` (m over the road) then falls faster. */
+export function downBy(b, seconds, high = 0.5, P = BALL) {
+  if (b.free > 0) return;
+  const h = b.y - b.r - b.floor;
+  b.g = seconds > 0.04 && seconds < 1.4 && h > 0.05 ? clamp(2 * (h + b.vy * seconds - high) / (seconds * seconds), P.gravity, 60) : P.gravity;
 }
 /** Seen from the ball: is a car of the traffic about to touch it, or just under it? Then it jumps, off the road or off its roof. */
 export function hurdle(b, vehicles, P = BALL) {

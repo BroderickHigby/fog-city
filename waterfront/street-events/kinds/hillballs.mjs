@@ -5,7 +5,7 @@
 import { createMeeting } from '../meeting.mjs';
 import { createLoot } from '../loot.mjs';
 import { coin, cue, noteAt } from '../sounds.mjs';
-import { POP, PUNT, THUD, boing, follow, hurdle, keepOff, makeBall, moveBall, punt, rails, turnBall, walls } from '../rolling.mjs';
+import { POP, PUNT, THUD, boing, downBy, follow, hurdle, keepOff, makeBall, moveBall, punt, rails, turnBall, walls } from '../rolling.mjs';
 
 export const HILL = Object.freeze({
   r: Object.freeze([1.05, 0.9, 1.15, 0.95, 1.1, 1]), // (m; 6 to 7.5 ft)
@@ -19,7 +19,7 @@ export const HILL = Object.freeze({
   high: Object.freeze([4.6, 6.2]), low: 3, lowS: 1.3, // how fast they bounce up (m/s); this low when they meet the car within so long (s)
   flyS: 0.55, // so long after the hit it bursts
   punt: Object.freeze({ ...PUNT, share: 1.05, plus: 8, most: 50, up: 7.2, upShare: 0.05, aim: 0.35, least: 1.5, again: 9 }),
-  behindM: 30, life: 45, tail: 3,
+  behindM: 30, life: 60, tail: 3,
 });
 const ALL = cue('all-six', 0.18, [0, 2, 3, 5].map((n, i) => ({ wave: 'triangle', hz: noteAt(n), at: i * 0.07, hold: 0.05, release: i === 3 ? 0.6 : 0.16 })));
 const CONFETTI = Object.freeze(['#ff3b3b', '#ffffff', '#ffc400', '#1f8bff']);
@@ -89,6 +89,7 @@ export const hillballs = Object.freeze({
           if (hurdle(b, env.traffic.vehicles)) env.sound.play(THUD, b);
           const high = b.spring;
           if (lead > 0 && lead < close * HILL.lowS) b.spring = HILL.low;
+          downBy(b, lead > 0 && off ? (lead - 3) / close : 0, 0.6);
           moveBall(b, dt, env.ground); turnBall(b, dt);
           b.spring = high;
           if (b.landed > 2 && far < 40) env.sound.play(THUD, b, { gain: 0.8 });
@@ -117,7 +118,7 @@ export const hillballs = Object.freeze({
           if (b.gone) { block.hide(i); spots.hide(i); continue; }
           block.put(i, b.x, b.y, b.z, b.q, b.r * grow);
           const high = b.y - b.r - b.floor;
-          spots.put(i, b.x, b.floor + 0.09, b.z, 0, grow * b.r * (0.95 - Math.min(0.55, high * 0.07)));
+          spots.put(i, b.x, b.floor + 0.2, b.z, 0, grow * b.r * (0.95 - Math.min(0.55, high * 0.07)));
         }
       },
       end() { if (ended) return; ended = true; loot.end(); spots.free(); block.free(); },
