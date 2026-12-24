@@ -14,9 +14,14 @@ import { ALLOY, fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { parkingShade } from '../parked-detail.mjs';
 import { vehicleFamilyTiers } from '../family-models.js';
 import { REAL_CAR_MODELS } from './kerb-cars.mjs';
+import { pageQuality } from '../load-time/quality.js';
 
 export const REAL_CAR_RANGE_M = 45;
 export const REAL_CAR_MAX = 12;
+// The cars right beside the viewer get the family's near file (full detail, round wheel arches and window frames):
+// it is loaded already for their lamps and glass. High and up; a car keeps it until it is CLOSE_LEAVE_M away.
+export const CLOSE_M = 13, CLOSE_LEAVE_M = 16, CLOSE_MAX = 4;
+const CLOSE_ON = pageQuality.level !== 'low' && pageQuality.level !== 'medium';
 // A showcase street can ask for more real cars while the camera is on it (marina-blvd-3: Marina Boulevard).
 // Each zone: { box: [x0, z0, x1, z1], range (m), max (cars) }. The largest max sizes the instance pools.
 export const REAL_CAR_ZONES = [];
@@ -150,13 +155,16 @@ export function mergeFleetModel(root, detail = root) {
   return { parts: out, length: box.max.z - box.min.z, width: box.max.x - box.min.x, triangles };
 }
 
+const idle = () => new Promise((done) => (globalThis.requestIdleCallback ? requestIdleCallback(() => done(), { timeout: 2000 }) : setTimeout(done, 0)));
+
 /**
  * The real-car layer under `parent`. show(cars) draws up to REAL_CAR_MAX of the given kerb cars
  * (nearest first) from loaded models and returns the Set of cars it drew; a car whose model is not
  * loaded yet is left to the kit (its load starts, and onReady() fires when it lands).
  */
-export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = () => {}, max = Math.max(REAL_CAR_MAX, ...REAL_CAR_ZONES.map((zone) => zone.max)) } = {}) {
+export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = () => {}, closeUp = CLOSE_ON, whenIdle = idle, max = Math.max(REAL_CAR_MAX, ...REAL_CAR_ZONES.map((zone) => zone.max)) } = {}) {
   const fullDetail = REAL_CAR_SOURCE.near;
+  // (id + ':close' holds the near file's body)
   const models = new Map(); // id -> { state: 'loading'|'ready'|'failed', meshes, length }
   const group = new THREE.Group();
   group.name = 'street-life:real-cars';
@@ -164,21 +172,25 @@ export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = ()
   const shade = parkingShade(group, max);
   let shown = 0, triangles = 0, disposed = false;
 
-  function want(id) {
-    if (models.has(id)) return models.get(id);
+  function want(id, close = false) {
+    const key = close ? id + ':close' : id;
+    if (models.has(key)) return models.get(key);
     const rec = { state: 'loading', meshes: [], length: 4.6, triangles: 0 };
-    models.set(id, rec);
-    Promise.resolve(load(id)).then((root) => {
+    models.set(key, rec);
+    const room = close ? CLOSE_MAX : max;
+    // (one near body takes the main thread some 20 ms to merge: once a family, when the page is idle)
+    (close ? Promise.resolve(load(id)).then((root) => whenIdle().then(() => root)) : Promise.resolve(load(id))).then((root) => {
       if (disposed) return;
-      const merged = root.isObject3D ? mergeFleetModel(root) : mergeFleetModel(fullDetail ? root.near : root.mid, root.near);
+      if (close && (root.isObject3D || root.near === root.mid)) { rec.state = 'failed'; return; } // a family with one file
+      const merged = root.isObject3D ? mergeFleetModel(root) : close ? mergeFleetModel(root.near) : mergeFleetModel(fullDetail ? root.near : root.mid, root.near);
       rec.width = merged.width; rec.length = merged.length; rec.triangles = merged.triangles;
-      rec.meshes = merged.parts.map(({ key, geometry, material, shadow }) => {
-        const mesh = new THREE.InstancedMesh(geometry, material, max);
-        mesh.name = `street-life:real-car:${id}:${key}`;
+      rec.meshes = merged.parts.map(({ key: part, geometry, material, shadow }) => {
+        const mesh = new THREE.InstancedMesh(geometry, material, room);
+        mesh.name = `street-life:real-car:${id}:${part}`;
         mesh.castShadow = shadow; mesh.receiveShadow = true;
         mesh.count = 0; mesh.visible = false;
         mesh.frustumCulled = false;
-        mesh.userData.painted = key === 'paint';
+        mesh.userData.painted = part === 'paint';
         if (mesh.userData.painted) mesh.setColorAt(0, new THREE.Color(1, 1, 1));
         group.add(mesh);
         return mesh;
@@ -208,16 +220,21 @@ export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = ()
       shade.place(slot.shadow, m4, slot.rec.width, slot.rec.length);
       for (const mesh of slot.rec.meshes) { mesh.setMatrixAt(slot.i, m4); mesh.instanceMatrix.needsUpdate = true; }
     },
-    show(cars, limit = REAL_CAR_MAX) {
+    /** distance(car): metres from the viewer, for the near bodies. */
+    show(cars, limit = REAL_CAR_MAX, distance = () => Infinity) {
       showCount++;
       const drawn = new Set();
       const by = new Map();
+      let closeCount = 0;
       for (const c of cars) {
         if (drawn.size >= Math.min(max, limit)) break;
         const id = REAL_CAR_MODELS[c.type];
         if (!id) continue;
-        const rec = want(id);
+        let rec = want(id);
         if (rec.state !== 'ready') continue;
+        const near = closeUp && !fullDetail && closeCount < CLOSE_MAX && distance(c) < (c.realClose ? CLOSE_LEAVE_M : CLOSE_M) ? want(id, true) : null;
+        c.realClose = near?.state === 'ready';
+        if (c.realClose) { rec = near; closeCount++; }
         if (!by.has(rec)) by.set(rec, []);
         by.get(rec).push(c);
         drawn.add(c);

@@ -111,3 +111,24 @@ test('wheels share the lamps\' batch as metal, darker deep inside the wheel', ()
   material.onBeforeCompile(shader);
   assert.match(shader.fragmentShader, /metalnessFactor = mix\(0\.7, metalnessFactor, vColor\.a\)/);
 });
+
+test('only the cars right beside the viewer wear the near body, and they keep it a little longer', async () => {
+  const body = (n) => { const g = new T.Group(); g.add(new T.Mesh(new T.BoxGeometry(2, 1.5, 4, n), new T.MeshStandardMaterial({ name: 'paint' }))); return g; };
+  const tiers = { near: body(5), mid: body(1) };
+  const scene = new T.Group();
+  const layer = createRealCars(scene, { load: () => tiers, closeUp: true, whenIdle: () => Promise.resolve() });
+  const cars = [5, 6, 7, 8, 9, 30].map((d, i) => ({ x: d, y: 0, z: 0, half: 2, angle: 0, type: 'sedan', color: [1, 1, 1], d, i }));
+  const settle = () => new Promise(r => setImmediate(r));
+  const show = () => { layer.show(cars, 12, c => c.d); return cars.map(c => c.realClose); };
+  show(); await settle(); // the middle body
+  show(); await settle(); // the near one
+  assert.deepEqual(show(), [true, true, true, true, false, false]);
+  const batches = layer.group.children.filter(o => /real-car:/.test(o.name) && o.visible).map(o => o.count).sort();
+  assert.deepEqual(batches, [2, 4]);
+  cars[0].d = 15; assert.equal(show()[0], true);
+  cars[0].d = 17; assert.equal(show()[0], false);
+  const plain = createRealCars(new T.Group(), { load: () => tiers, closeUp: false });
+  plain.show(cars, 12, c => c.d); await settle(); plain.show(cars, 12, c => c.d);
+  assert.ok(cars.every(c => !c.realClose));
+  layer.dispose(); plain.dispose();
+});

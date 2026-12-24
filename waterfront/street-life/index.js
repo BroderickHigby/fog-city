@@ -374,14 +374,14 @@ export function createStreetLife(parent, options = {}) {
       for (const c of t.cars) {
         if (kept(c)) continue;
         const d = Math.hypot(c.x - cx, c.y - cy, c.z - cz);
-        if (d < realNear) { close.push([d, c]); cars++; }
+        if (d < realNear) { c.realD = d; close.push([d, c]); cars++; }
         else if (d < RANGES.carNear) { put(near, c.piece, c); count(near, c.piece); cars++; } else if (d < RANGES.carFar) { put(far, c.far, c); count(far, c.far); cars++; }
       }
     }
     // Real models for the nearest REAL_CAR_MAX; a car whose model is still loading keeps the kit car.
     // Only cars in the view get a real model (a car behind the camera keeps the cheap kit car).
     close.sort((a, b) => a[0] - b[0]);
-    const drawn = real.show(close.filter(([, c]) => !view || view.intersectsSphere(sphere.set(v.set(c.x, c.y + 0.8, c.z), c.half + 0.5))).map((o) => o[1]), zone?.max ?? REAL_CAR_MAX);
+    const drawn = real.show(close.filter(([, c]) => !view || view.intersectsSphere(sphere.set(v.set(c.x, c.y + 0.8, c.z), c.half + 0.5))).map((o) => o[1]), zone?.max ?? REAL_CAR_MAX, (c) => c.realD);
     for (const [, c] of close) {
       if (drawn.has(c)) { put(near, c.patch, c); count(near, c.patch); } else { put(near, c.piece, c); count(near, c.piece); }
     }
