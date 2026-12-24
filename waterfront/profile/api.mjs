@@ -3,10 +3,11 @@
 // gets { offline: true }; the game never waits on the board. No DOM here, so node tests run it.
 const KEY = 'fogcity.board.v1';
 const LOCAL_KEY = 'fogcity.board.local.v1';
-const OFF_KEY = 'fogcity.board.off.v1'; // set by "Delete my data": no new player is made until the player joins again
-const GHOST_KEY = 'fogcity.ghost.v1'; // the runs kept for ghost races (waterfront/ghost/run.mjs): "Delete my data" removes them too
+const OFF_KEY = 'fogcity.board.off.v1'; // set by "Delete my online data": no new player is made until the player joins again
+const GHOST_KEY = 'fogcity.ghost.v1'; // the runs kept for ghost races (waterfront/ghost/run.mjs): "Delete my online data" removes them too
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 export const DEFAULT_BOARD_URL = 'http://127.0.0.1:8788';
+const JOIN_TO_REPORT = 'Join the leaderboard to send a report.';
 
 /**
  * Where the board is: a <meta name="fog-city-board" content="https://..."> in the page (set when
@@ -70,9 +71,15 @@ export function localName(storage) {
   return local.name;
 }
 
-export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fetch = globalThis.fetch, timeoutMs = 8000 } = {}) {
+/**
+ * waits(): true while online play waits for the player to agree to the rules (inside the apps:
+ * online-safety/rules.mjs needsRules). Until then the client makes no player and posts nothing, as after
+ * "Delete my online data"; the lists stay readable.
+ */
+export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fetch = globalThis.fetch, timeoutMs = 8000, waits = () => false } = {}) {
   let identity = readJson(storage, KEY, null);
   let online = null; // null: not tried yet
+  const isOff = () => Boolean(waits()) || readJson(storage, OFF_KEY, false);
 
   async function call(method, path, body, signed = true) {
     if (!fetch) { online = false; return { offline: true }; }
@@ -101,7 +108,7 @@ export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fe
    * starts a race leaves nothing on the server.
    */
   async function signIn() {
-    if (readJson(storage, OFF_KEY, false)) return { off: true, data: { name: null, email: null } };
+    if (isOff()) return { off: true, data: { name: null, email: null } };
     if (identity) {
       const me = await call('GET', '/players/me');
       if (me.ok) { identity = { ...identity, name: me.data.name }; writeJson(storage, KEY, identity); return me; }
@@ -118,7 +125,7 @@ export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fe
   }
 
   async function loadOrCreatePlayer() {
-    if (readJson(storage, OFF_KEY, false)) return { off: true, data: { name: null, email: null } };
+    if (isOff()) return { off: true, data: { name: null, email: null } };
     if (identity) {
       const me = await call('GET', '/players/me');
       if (me.ok) { identity = { ...identity, name: me.data.name }; writeJson(storage, KEY, identity); return me; }
@@ -135,7 +142,7 @@ export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fe
   return {
     get online() { return online; },
     get name() { return identity?.name ?? null; },
-    get off() { return readJson(storage, OFF_KEY, false); },
+    get off() { return isOff(); },
     join() { writeJson(storage, OFF_KEY, null); },
     ensurePlayer,
     signIn,
@@ -151,7 +158,23 @@ export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fe
       if (r.ok) { identity = null; writeJson(storage, KEY, null); writeJson(storage, LOCAL_KEY, null); writeJson(storage, GHOST_KEY, null); writeJson(storage, OFF_KEY, true); }
       return r;
     },
-    startRun: (courseId) => (identity ? call('POST', '/runs', { courseId }) : Promise.resolve({ offline: true })),
+    /**
+     * Report another player's name on a list. why: 'name' | 'cheating' | 'other'; courseId: 'daily' or a
+     * course id (where the name was seen; optional). The board takes reports from players only, so a
+     * device with none makes its player first; after "Delete my online data" nothing is sent until the
+     * player joins again.
+     */
+    async report(name, why, courseId) {
+      if (isOff()) return { ok: false, message: JOIN_TO_REPORT };
+      if (!identity) {
+        const me = await ensurePlayer();
+        if (me.off) return { ok: false, message: JOIN_TO_REPORT };
+        if (me.offline) return { offline: true };
+        if (!me.ok) return me;
+      }
+      return call('POST', '/reports', { name, why, courseId });
+    },
+    startRun: (courseId) => (identity && !isOff() ? call('POST', '/runs', { courseId }) : Promise.resolve({ offline: true })),
     finishRun: (runToken, courseId, timeMs) => call('POST', '/runs/finish', { runToken, courseId, timeMs }),
     top: (courseId) => call('GET', `/courses/${encodeURIComponent(courseId)}/top`, undefined, false),
     /** Sends the packed run of the player's best time on a course (waterfront/ghost). The board takes it only for the time it holds. */

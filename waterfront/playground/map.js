@@ -422,7 +422,8 @@ export function createCityMap(opts) {
       ink.beginPath(); ink.moveTo(0, -9); ink.lineTo(6.5, 7); ink.lineTo(0, 3.5); ink.lineTo(-6.5, 7); ink.closePath();
       ink.fillStyle = ONLINE_INK; ink.strokeStyle = '#0d1a22'; ink.lineWidth = 2; ink.stroke(); ink.fill();
       ink.restore();
-      if (others.length <= 40 || k > 0.3) {
+      // (a driver the player hid has no name here: online-safety/hidden.mjs)
+      if (o.name && (others.length <= 40 || k > 0.3)) {
         ink.font = '700 11px system-ui,sans-serif';
         const w = ink.measureText(o.name).width;
         if (clear(px, py - 17, w + 8, 14)) {

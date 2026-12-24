@@ -6,13 +6,14 @@
 // meets their bodies; its contacts on a rival are that rival's. Flat pavement under every wheel. Pure.
 import { createProgress, advanceProgress, crossed, respawnPose, rejoinProgress, respawnSpeed, RESPAWN, createHelp, stepHelp, upright } from './course.mjs';
 import { receiveHit, daxCircles, daxGain, readyCells } from './rival-driver.mjs';
-import { createField, gridSlots, orderFor, stepRivals, standings, carView, FIELD } from './field.mjs';
+import { createField, gridSlots, orderFor, stepRivals, standings, carView, FIELD, FIELD_PACE } from './field.mjs';
 import { raceAutopilot } from './autopilot.mjs';
 import { RACE_TUNES } from './tune.mjs';
 import { createRaceCar, stepRaceCar, settleRaceCar } from './race-car.mjs';
 import { carLimits, stepCarBody } from './car-step.mjs';
 import { BOOST, gainBoost, pipsReady, firing, inSlipstream } from './boost.mjs';
 import { bandPace, DAX_BOOST } from './rival-rail.mjs';
+import { createMoves, stepMoves, settleMoves } from './moves.mjs';
 import { createPickups, stepPickups } from './pickups.mjs';
 import { makeCar } from '../../src/sim/car.ts';
 import { restingSuspension, wheelSupports } from '../suspension.mjs';
@@ -26,7 +27,7 @@ const HZ = 60;
  * boost (whether the test driver spends earned NOS) }. Returns
  * { order ([{ key, name, at (s) | null, best }]), player (its position 1..8), winner, hits, ... }.
  */
-export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1, paceBase = 1, seconds = 420, after = 40, entries = FIELD, boost = true, onTick = null }) {
+export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1, paceBase = 1, seconds = 420, after = 40, entries = FIELD, boost = true, onTick = null, street = null }) {
   const dt = 1 / HZ, route = course.route, finish = course.finish, gates = course.gates;
   const targetOffset = (s) => route.lane(s) - (route.street(s).oneway ? 1.8 : 2.4);
   const tireHeight = () => 0;
@@ -39,6 +40,8 @@ export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1,
   const tune = { ...RACE_TUNES.taxi, boostCeiling: RACE_TUNES.taxi.boostCeiling ?? BOOST.ceiling.taxi };
   const speeds = new Float64Array(HZ), lap = course.closed ? course.lapLength : Infinity;
   const at = new Map();
+  // (the race moves, as index.js moveTick steps them)
+  let moves = createMoves(), kick = 0, spunNow = [], touched = false, fired = null;
   const resetLog = [];
   let tick = 0, hits = 0, rivalHits = 0, hitQuiet = new Map(), respawns = 0, graceUntil = -1, first = null;
   const boostSpots = course.north ? DAX_BOOST.at : course.boostSpots ?? [];
@@ -51,9 +54,9 @@ export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1,
     const youIn = at.has('player');
     const player = youIn ? null : carView('player', car, near);
     // the rivals (index.js tick): the band from each one's lead over the player
-    const r = stepRivals(rivals, { route, world, dt, racing: true, finish, gates, people: [], targetOffset, ground, tireHeight, boostSpots,
+    const r = stepRivals(rivals, { route, world, dt, racing: true, finish, gates, people: [], targetOffset, ground, tireHeight, boostSpots, obstacles: street,
       done: (it) => at.has(it.key), viewer: { x: car.x, z: car.z },
-      player, pace: (it) => bandPace(paceBase * (course.pace ?? 1), (it.d.progress.best - you.best) / Math.max(8, Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0)), finish - it.d.progress.best),
+      player, pace: (it) => bandPace(paceBase * FIELD_PACE * (course.pace ?? 1), (it.d.progress.best - you.best) / Math.max(8, Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0)), finish - it.d.progress.best),
       leadS: (it) => (it.d.progress.best - you.best) / 20, cells: (it) => readyCells(cells, pickups, tick, it.d.progress.s % lap) .map((c) => ({ ...c, s: c.s + Math.floor(it.d.progress.s / lap) * (Number.isFinite(lap) ? lap : 0) })) });
     rivals = r.list.map((it) => (at.has(it.key) ? { ...it, d: { ...it.d } } : it));
     for (const e of r.events) if (e.type === 'reset') {
@@ -71,23 +74,33 @@ export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1,
       else { const i = rivals.findIndex((it) => it.key === c.who); rivals[i] = { ...rivals[i], d: daxGain(rivals[i].d, c.units, c.type) }; }
     }
     // the player's slipstream behind any rival
+    let wake = null;
     for (const it of rivals) {
       const n = route.nearest(it.d.car.x, it.d.car.z, it.d.progress.s);
-      if (inSlipstream({ s: near.s, d: near.d }, { s: n.s, d: n.d })) { rc = { ...rc, boost: gainBoost(rc.boost, BOOST.gains.slipPerS * dt, 'slip') }; break; }
+      if (inSlipstream({ s: near.s, d: near.d }, { s: n.s, d: n.d })) { rc = { ...rc, boost: gainBoost(rc.boost, BOOST.gains.slipPerS * dt, 'slip') }; wake = it.key; break; }
     }
+    if (!youIn) {
+      const order = standings([{ key: 'player', best: you.best, at: null }, ...rivals.map((it) => ({ key: it.key, best: it.d.progress.best, at: at.get(it.key) ?? null }))]);
+      const m = stepMoves(moves, { tick, sinceGo: t, wake, speed: car.speed, grounded: car.grounded !== false, upright: upright(car),
+        crash: !touched && car.sinceContact === 0 ? car.impactSpeed ?? 0 : 0, order, spun: spunNow, boost: { fired, firing: firing(rc.boost) } }, dt);
+      moves = m.moves; kick = m.kick; spunNow = []; touched = false; fired = null;
+      if (m.units) rc = { ...rc, boost: gainBoost(rc.boost, m.units, 'moves') };
+    } else kick = 0;
     if (help.offer && !youIn) {
       const p = respawnPose(route, you), speed = respawnSpeed(speeds[(tick + 1) % HZ]);
       you = rejoinProgress(you, p);
       car = { ...makeCar(p.x, p.z, p.heading, ground(p.x, p.z)), speed };
       susp = restingSuspension(wheelSupports(car, tireHeight));
-      rc = settleRaceCar(rc); help = createHelp(); graceUntil = tick + RESPAWN.graceTicks; respawns++;
+      rc = settleRaceCar(rc); moves = settleMoves(moves); kick = 0; help = createHelp(); graceUntil = tick + RESPAWN.graceTicks; respawns++;
     }
     const pos = route.nearest(car.x, car.z, you.s);
     const auto = youIn ? { throttle: 0, steer: 0, brake: .6, drift: false, boost: false } : raceAutopilot(route, car, pos, { lateral: 17, cruise: 60, drift: true, boost,
       pips: pipsReady(rc.boost), firing: firing(rc.boost), drifting: rc.drift.phase === 'drift' });
     const stepped = stepRaceCar(rc, tune, { drift: Boolean(auto.drift), boost: Boolean(auto.boost), steer: auto.steer, throttle: auto.throttle, brake: auto.brake }, car, dt);
     rc = stepped.raceCar;
-    const contacts = [], obstacles = [];
+    for (const e of stepped.events) if (e.from === 'boost' && e.type === 'fire') fired = e.fresh ? 'fresh' : 'queued';
+    if (kick > 0) stepped.tune.kick = (stepped.tune.kick ?? 0) + kick;
+    const contacts = [], obstacles = [...(street?.({ x: car.x, z: car.z }) ?? [])];
     if (tick >= graceUntil) for (const it of rivals) if (Math.abs(it.d.car.x - car.x) < 14 && Math.abs(it.d.car.z - car.z) < 14 && it.d.grace <= 0) obstacles.push(...daxCircles(it.d, it.key));
     const next = stepCarBody({ world, car, input: { throttle: auto.throttle, steer: auto.steer, brake: auto.brake, actions: 0 }, obstacles, contacts, suspension: susp,
       limits: carLimits(car, susp, ROAD.wheels, 0, { manual: true, tune: stepped.tune }), roadFeel: ROAD, tireHeight, dt });
@@ -96,6 +109,8 @@ export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1,
       const i = rivals.findIndex((it) => it.key === k.key);
       if (i < 0) continue;
       const got = receiveHit(rivals[i].d, k);
+      touched = true;
+      if (got.spun || (got.dax.flips ?? 0) > (rivals[i].d.flips ?? 0)) spunNow.push(k.key);
       rivals[i] = { ...rivals[i], d: got.dax };
       if (k.speed >= 2 && tick >= (hitQuiet.get(k.key) ?? 0)) { hits++; hitQuiet.set(k.key, tick + HZ / 2); }
     }
@@ -113,7 +128,7 @@ export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1,
   return {
     seed, course: course.id, playerSlot: order.player + 1,
     order: keys.map((k) => ({ key: k, name: name(k), at: byKey.get(k).at === null ? null : +byKey.get(k).at.toFixed(2), behind: byKey.get(k).at === null || winnerAt === null ? null : +(byKey.get(k).at - winnerAt).toFixed(2) })),
-    player: keys.indexOf('player') + 1, winner: name(keys[0]), hits, rivalHits, playerRespawns: respawns, resetLog,
+    player: keys.indexOf('player') + 1, winner: name(keys[0]), hits, rivalHits, playerRespawns: respawns, resetLog, moves: moves.stats,
     rivals: rivals.map((it) => ({ key: it.key, resets: it.d.resets, watch: it.d.watchResets ?? 0, spins: it.d.spins, bursts: it.d.bursts, cells: it.d.cells, mistakes: it.d.mistakes.length })),
   };
 }

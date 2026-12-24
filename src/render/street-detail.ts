@@ -285,7 +285,10 @@ export class StreetDetailLayer {
   resetFallen(): void {
     if (!this.knocked.size) return;
     for (const p of this.knocked.values()) {
-      this.drop(p.cell); this.dropTrees(p.cell);
+      // reload() may have replaced the cell since the fall: the cell there now builds again with the prop.
+      const cell = this.cells.get(p.cell.key) ?? p.cell;
+      this.drop(cell); this.dropTrees(cell);
+      if (cell !== p.cell) { this.drop(p.cell); this.dropTrees(p.cell); }
       p.dispose(); p.root.removeFromParent();
     }
     this.knocked.clear();

@@ -201,6 +201,7 @@ import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balan
 import { createStartQueue, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
 import { onlineStartMs } from './menu-starts/online.js';
 import { pageQuality } from './load-time/quality.js';
+import { handheldTexturePx } from './device-profile.mjs';
 import { browserFrame, frameRatio } from './air-perf/browser-frame.js';
 import { lookLevelFromParams } from './look/settings.js';
 import { PRESETS, WEATHER_CHOICES, startingWeatherFor } from './art/presets.js';
@@ -337,6 +338,9 @@ async function start() {
   if (!graphics.ok) throw Object.assign(Error('This browser has no WebGL 2 context (' + graphics.reason + ')'), { name: 'NoWebGL', reason: graphics.reason });
   if (graphics.step > 0) track('graphics_fallback', { step: graphics.step });
   const renderer = new T.WebGLRenderer({ ...graphics.attributes, antialias: graphics.attributes.antialias && !low });
+  // (a phone or tablet at Low: three uploads every picture at handheldTexturePx() a side or less and scales larger
+  // ones down on upload; the texture gate already decodes most pictures at that size: device-profile.mjs)
+  if (pageQuality.handheld) renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, handheldTexturePx(params));
   let graphicsPaused = false;
   renderer.domElement.addEventListener('webglcontextlost', event => {
     event.preventDefault();
@@ -350,7 +354,10 @@ async function start() {
   });
   setGltfRenderer(renderer);
   renderer.shadowMap.enabled = !low;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, low ? 1 : 1.5));
+  // (?perf&pixelRatio=device: the screen's own resolution, for the App Store screenshots that the Mac,
+  // iPhone and iPad apps take with --store-shots: macos/Sources/StoreShots.swift)
+  const shotRatio = params.has('perf') && params.get('pixelRatio') === 'device' ? devicePixelRatio : null;
+  renderer.setPixelRatio(shotRatio ?? Math.min(devicePixelRatio, low ? 1 : 1.5));
   renderer.toneMapping = T.ACESFilmicToneMapping;
   const sceneLook = createLook(renderer, { level: lookLevelFromParams(params), manualShadows: graphics.manualShadows });
   const airPerf = installAirPerf({ renderer, look: sceneLook });
@@ -1827,6 +1834,8 @@ async function start() {
       taxi: { get: () => taxiPark?.car ?? null, set: (c, springs) => { if (taxiPark) { taxiPark.car = c; if (springs) taxiPark.springs = springs; } }, view: cab },
       // (a race holds the streetcars and cable cars short of its course; null lets them go on)
       rails: (held) => { streetcars.setHold?.(held); cablecars.setHold?.(held); },
+      // (the sculptures on a course are away for its race; null puts them back)
+      art: (on) => publicArt.setAside(on),
       // (the opening race keeps kerb-parked cars off its street; [] lets them back)
       kerbCars: (zones) => { city.streetLife?.keepOut?.(zones); parked.keepOut(zones); parkedDirty = true; } },
     springs: c => restingSuspension(wheelSupports(c, tireHeight)),
@@ -2068,6 +2077,7 @@ async function start() {
   // Item 11: the Start race button (top right) and its key: one press, the race starts.
   $('race-start').onclick = () => { race.start(car, raceBlocked()); menu(false); };
   $('race-rematch').onclick = () => race.rematch();
+  $('race-next').onclick = () => race.nextRace(car);
   $('race-back').onclick = () => race.stop(car);
   $('fare').onclick = toggleFare;
   $('hail').onclick = requestRider;
@@ -2965,7 +2975,8 @@ async function start() {
     // Finish those jobs while parked, keeping moving frames for nearby streets.
     const parkedDriver = mode === 'driver' && car.grounded && Math.hypot(car.speed, car.lateral) < .15 && !race.locked();
     // (the far districts read the whole city: they wait for it: load-time/start-area.mjs)
-    if (!world.startArea) startQueue.pump(camera.position, mode === 'intro' || mode === 'flight' || parkedDriver);
+    // (a phone at Low: far districts only on approach, menu too: device-profile.mjs)
+    if (!world.startArea) startQueue.pump(camera.position, (mode === 'intro' || mode === 'flight' || parkedDriver) && !pageQuality.handheld);
     // (air-perf 4) Is the city round the player complete? The menu's view stands still until it is, and a kept start begins.
     cityReady = worldReady.check();
     airPhase.settling = readyHold && !cityReady && (mode === 'intro' || race.worldHold());
@@ -3190,7 +3201,7 @@ async function start() {
         })),
         streetDetail: city.info().streetDetail,
         masonPavement: city.info().conformed.masonPavement,
-        cityLoad: (({ tiles, far, landmarks, landmarksMissing, ferryStage, settled }) => ({ tiles, far, landmarks, landmarksMissing, ferryStage, settled: settled && startQueue.pending() === 0, startQueue: startQueue.info(),
+        cityLoad: (({ tiles, far, landmarks, landmarksMissing, ferryStage, settled }) => ({ tiles, far, landmarks, landmarksMissing, ferryStage, settled: settled && (startQueue.pending() === 0 || pageQuality.handheld), /* (a phone builds far districts only on approach) */ startQueue: startQueue.info(),
           drawn: scene.getObjectByName('waterfront-city')?.children.filter(o => o.name.startsWith('tile:')).map(o => o.name.slice(5)) ?? [] }))(city.info()),
       }),
     });
@@ -3258,13 +3269,15 @@ async function start() {
   } else loopsWhenIdle();
   // The rest of the street tiles after the first frame (load-time/start-area.mjs). The full world moves into
   // the same world object, Maps and tile list; the far districts wait for it (startQueue.pump above).
-  let worldUpgrade = null, upgradeTries = 0;
+  let worldUpgrade = null, upgradeTries = 0, worldRefreshing = false;
   function upgradeWorld() {
     if (worldUpgrade || !world.startArea) return worldUpgrade;
     markLoad('rest-asked');
     worldUpgrade = fullWorld().then(async () => {
       markLoad('full-world');
-      await afterFullWorld();
+      // The walking grid, maps and street layers still read the full world: 'pending' stays true until they have.
+      worldRefreshing = true;
+      try { await afterFullWorld(); } finally { worldRefreshing = false; }
       markLoad('full-world-done');
     }, error => {
       // Without the rest there are no buildings to hit outside the start area, and no far districts:
@@ -3290,7 +3303,7 @@ async function start() {
     await city?.streetLife?.refreshData?.();
     await city?.reloadStreetDetail?.();
   }
-  window.__fcStartArea = { info: () => ({ staged: stagedStart, pending: Boolean(world.startArea), tries: upgradeTries, misses: startAreaMisses?.() ?? null }), upgrade: upgradeWorld };
+  window.__fcStartArea = { info: () => ({ staged: stagedStart, pending: Boolean(world.startArea) || worldRefreshing, tries: upgradeTries, misses: startAreaMisses?.() ?? null }), upgrade: upgradeWorld };
   await firstPeople(promenade?.openingPeople, streetFirst ? 0 : undefined);
   markLoad('built');
   openShaderGate(); // (the first frame draws what the GPU has linked: air-perf/shader-gate.js)
