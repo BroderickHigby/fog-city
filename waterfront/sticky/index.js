@@ -23,7 +23,7 @@ import { autoName, pickBoard, cleanName, createLocalBoard, OPENING_RECORD } from
 import { createCoach, stepCoach, readSeen, writeSeen } from './coach.mjs';
 import { hintDevice } from '../race/nos-hint-view.js';
 import { loopHud, driveHud, LOOP_HUD_CSS } from './loop-hud.mjs';
-import { AGAIN_S, againText, RUN, createRun, startRun, raceDone, runOff, fareDone, readRecord, saveRun, clock as runClock, resultRows } from './presidio-run.mjs';
+import { AGAIN_S, AGAIN_NOTE_S, againText, RUN, createRun, startRun, raceDone, runOff, fareDone, readRecord, saveRun, clock as runClock, resultRows } from './presidio-run.mjs';
 import { nameKeeper } from '../menu-clean/name.mjs';
 import { bindRaceStart } from '../touch-driving.mjs';
 import { thumbHelp } from './thumb-help.mjs';
@@ -233,21 +233,21 @@ export function attachSticky(ctx) {
     }
   }
   let finishNote = null, finishNoteTimer = 0;
-  function showFinishNote(title, line, instruction, kicker = OPENING_COURSE.name) {
+  function showFinishNote(title, line, instruction, kicker = OPENING_COURSE.name, ms = FINISH_NOTE_MS) {
     finishNote?.remove(); clearTimeout(finishNoteTimer);
     finishNote = el('div', { id: 'sticky-finish-note', role: 'status' }, el('small', { textContent: kicker }), el('b', { textContent: title }), el('span', { textContent: line }),
       el('i', { textContent: instruction }));
     messages.prepend(finishNote);
-    finishNoteTimer = setTimeout(() => { finishNote?.remove(); finishNote = null; }, FINISH_NOTE_MS);
+    finishNoteTimer = setTimeout(() => { finishNote?.remove(); finishNote = null; }, ms);
     return finishNote;
   }
   // The loop ended early: a note that says why, and the Start race press (T, View or the Race button) runs the
   // loop again instead of opening the course list, for AGAIN_S or until another race or fare begins.
   let againUntil = 0;
   function offerAgain(title, line, paid) {
-    showFinishNote(title, line, againText(hintDevice()));
+    showFinishNote(title, line, againText(hintDevice()), undefined, AGAIN_NOTE_S * 1000);
     againUntil = performance.now() + AGAIN_S * 1000;
-    seen.askAt = performance.now() + 14000; // (the shift asks for no new rider for 20 s: a booked one blocks the race)
+    seen.askAt = performance.now() + AGAIN_NOTE_S * 1000 - 6000; // (no new rider is asked for while the note is up: a booked one blocks the race)
     race.retryWith?.(() => { againUntil = 0; finishNote?.remove(); finishNote = null; return startOpening(false, null, paid); });
   }
   function againFrame(g) {
@@ -265,6 +265,8 @@ export function attachSticky(ctx) {
     if (params.get('loopHud') !== '0') {
       const loop = loopHud({ openingRun: onOpening && Boolean(raceInfo?.openingRun), racePhase: info.phase, runPhase: run.phase, parkRide: Boolean(g.fare?.parkRide && g.fare.phase !== 'complete'), resultCard: card?.dataset.kind === 'sticky-run-card' });
       document.body.classList.toggle('loop-hud', loop);
+      // (the way back into the loop: the note and the Race button, nothing over them)
+      document.body.classList.toggle('loop-again', Boolean(againUntil && finishNote));
       document.body.classList.toggle('drive-hud', driveHud({ loop, fare: g.fare?.phase, shiftOn: shift.on && !againUntil, walking: Boolean(g.walking) }));
     }
     // (green light of a guided opening: the loop starts; a run token for the board is asked for at once)

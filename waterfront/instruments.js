@@ -131,7 +131,7 @@ export function createInstruments(outbound, geography) {
         : close ? 'Stop beside the rider' : fare.parkRide ? marinaPickup : '')
         : 'Drop off passenger · '+Math.ceil(fare.left)+' s';
       dir = boarding ? 'PASSENGER BOARDING' : close ? 'HOLD THE BRAKE'
-        : (pickup ? 'PICKUP' : 'DROPOFF') + ' · ' + formatDistance(distance).replace(' ', '\u00a0'); // (the number and its unit stay on one line)
+        : (pickup ? 'PICKUP' : 'DROPOFF') + ' ' + formatDistance(distance).replace(' ', '\u00a0'); // (a narrow card breaks before the number, never inside it)
       // (the card has one distance, to the stop: not a second one to the end of the drawn route)
       if (name.endsWith(' ahead')) name = streetNames[route.street(target.s).name] ?? route.street(target.s).name;
       arrow = close ? '●' : Math.abs(turn)>2.35 ? '↶' : Math.abs(turn)<.35 ? '↑' : turn>0 ? '↱' : '↰';

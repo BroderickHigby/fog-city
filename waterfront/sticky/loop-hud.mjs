@@ -48,6 +48,9 @@ export const LOOP_HUD_CSS = [
   // (a phone: what is left is larger, readable at arm's length; the turn line takes the street name's room)
   `@media (pointer: coarse), (max-height: 500px) { ${H} #navcard #direction { font-size: 14px !important; font-weight: 700; letter-spacing: .02em; }`
   + ` ${H} #trip-meter small { font-size: 12px !important; } ${H} #trip-meter strong { font-size: 20px !important; } }`,
+  // (after a loop that ended early: its note and the Race button, and nothing over them)
+  ['#bayfm-line', '#caption-toggle', '#notice', '#pg-open', '#album-photo-btn', '#hail', '#sticky-next', '#sticky-arrow', '#act-prompt', '#act-hint', '#lively-caption', '#race-caption', '#race-start-hint']
+    .map((id) => `body.loop-again ${id}`).join(', ') + ' { display: none !important; }',
   // (one line at a time: the race's money note first, in the tutorial line's place, then the tutorial line)
   `${H}:has(#sticky-finish-note) #sticky-coach { visibility: hidden; }`,
   `@media (pointer: coarse), (max-height: 500px) { ${H} #sticky-finish-note { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 10px); } }`,
