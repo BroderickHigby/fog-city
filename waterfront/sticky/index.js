@@ -611,8 +611,9 @@ export function attachSticky(ctx) {
     farePanel.dataset.key = key;
     farePanel.replaceChildren(
       el('div', { className: 'row' }, el('small', { textContent: 'Fare ' + fareNo + ' of ' + SHIFT.fares + ' · shift ' + (left > 0 ? clockText(left) : 'last fare') }), el('small', { textContent: shiftDollars(shift.cents) })),
+      // (no fare yet: no words here, the button by the small map says "Find a fare")
       el('div', { className: 'row' },
-        el('span', { className: 'clock' + (cur && cur.left < 12 ? ' urgent' : '') + (cur ? '' : ' word'), textContent: cur ? clockText(cur.left) : (g.target ? 'Pick-up' : 'Find a fare') }),
+        el('span', { className: 'clock' + (cur && cur.left < 12 ? ' urgent' : '') + (cur ? '' : ' word'), textContent: cur ? clockText(cur.left) : (g.target ? 'Pick-up' : '') }),
         el('span', { className: 'combo x' + m, textContent: '×' + m })),
       el('div', { className: 'moves', textContent: moveNote && now < moveNote.until ? moveNote.text : '' }),
       ...(moodOn ? [el('div', { className: 'mood', textContent: mood.name + ': “' + mood.line + '”' })] : []));
