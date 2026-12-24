@@ -12,6 +12,7 @@ import { bends, createRails, openings } from '../../waterfront/phone-race/rails.
 import { crossings, curbShape } from '../../waterfront/phone-race/looks/road-shape.mjs';
 import { palmPlaces } from '../../waterfront/phone-race/looks/palm-shape.mjs';
 import { thingPlaces } from '../../waterfront/phone-race/looks/things-shape.mjs';
+import { BACK_FINISH } from '../../waterfront/phone-race/way-back.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
 
 const CELL = 2, BODY = { half: .34, from: .22, to: 1.85 }, REACH = 46; // metres
@@ -194,6 +195,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   // friends. They come last, so that everybody above keeps their place. [from, to, couples, friends, walkers]
   const WIDE = { ferryWide: [START + 40, 700, 12, 6, 14], piersWide: [700, 1700, 20, 9, 24], pier39Wide: [1700, 2180, 8, 5, 8] };
   for (const [name, [from, to, couples, talks, walkers]] of Object.entries(WIDE)) report[name] = [some(couples, from, to - 26, (s) => couple(s, 1, 24)), some(talks, from, to, (s) => friends(s, 1)), some(walkers, from, to - 26, (s) => walk(s, 1, 'walk', 24))];
+  // The last yards of both races, with their hands up: the way there ends at the arch on Marina Boulevard, the way back before the clock
+  // tower. They stand in groups of up to five on both sides, close to the road. (Left of Marina Boulevard is the other half of the road.)
+  const fan = () => pick(['cheer', 'cheer', 'fist']), group = (at, side) => some(5, at - 2.2, at + 2.2, (s) => stand(s, side, fan()));
+  report.fansThere = [-30, -20, -11, -3, 6].map((more) => group(FINISH + more, 1));
+  report.fansBack = [-1, 1].map((side) => [30, 18, 7, -5, -17, -30].map((more) => group(BACK_FINISH + more, side)));
   fs.writeFileSync(out, `{\n"description": "People beside the phone race, from scripts/assets/phone-people-places.mjs. stand: [kind, body, motion, x, z, y, heading, own moment]; walk and run: [kind, body, 0, x, z, y at the start, x, z at the end, own moment, how much higher the floor is along the way, in cm]",\n"rows": [\n${rows.map((row) => JSON.stringify(row)).join(',\n')}\n]\n}\n`);
   console.log(rows.length, 'people', JSON.stringify(report));
 }
