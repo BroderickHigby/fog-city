@@ -65,3 +65,28 @@ test('curb batching preserves the two-tone canopy, grille and machined wheel fin
     }
   }
 });
+
+test('every middle body wears the near window frames, over the border of paint and glass', async () => {
+  const { FOLLOWS } = await import('./window-frames.mjs');
+  for (const id of Object.keys(FOLLOWS)) {
+    const bytes = fs.readFileSync(new URL(id + '.glb', assets));
+    const root = (await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')).scene.children[0];
+    assert.equal(root.userData.fcWindowFrames, true, id + ': run window-frames.mjs');
+    root.updateMatrixWorld(true);
+    // Look at the top of the windscreen along its width: just outside the glass there is black trim, never paint.
+    const trim = root.getObjectByName('body_lamp_cover'), glass = root.getObjectByName('body_glass');
+    const paint = root.getObjectByName('body_paint'), ray = new T.Raycaster();
+    for (const mesh of [trim, glass, paint]) mesh.material.side = T.DoubleSide;
+    for (const x of [-0.3, -0.1, 0.1, 0.3]) {
+      const seen = [];
+      for (let y = 0.9; y < 2.4; y += 0.005) {
+        ray.set(new T.Vector3(x, y + 1.6, -5), new T.Vector3(0, -0.35, 1).normalize()); // from above, as the game's camera does
+        const name = ray.intersectObjects([trim, glass, paint])[0]?.object.name ?? '';
+        if (name !== seen.at(-1)) seen.push(name);
+      }
+      const top = seen.indexOf('body_glass');
+      assert.ok(top >= 0, id + ' shows its windscreen');
+      assert.equal(seen[top + 1], 'body_lamp_cover', id + ' at x ' + x + ': ' + seen.join(' > '));
+    }
+  }
+});

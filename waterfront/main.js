@@ -195,6 +195,7 @@ import businessSites from './businesses/sites.json';
 import { createCity, loadCityAppearance } from './city.js';
 import { buildingRecords } from './city/building-records.mjs';
 import { attachNightLights } from './night-lights/index.js';
+import { createCityLamps } from './city-lamps/index.js';
 import { createLowSky } from './low-sky.js';
 import { createLook } from './look/index.js';
 import { installAirPerf, airWetPavement } from './air-perf/governor.js';
@@ -241,6 +242,7 @@ import { createCableAudio } from './cable-car/audio.js';
 import * as turnaroundSite from './hyde-pier/turnaround-site.mjs';
 import { createStreetcarRiders, stoneTop } from './streetcar/riders/index.mjs';
 import { createTrafficView } from './traffic-view.js';
+import { carScreen } from './fleet-tiers.mjs';
 import { loadGridFleet } from './family-models.js';
 import { createStreetFurnitureLayer } from './street-furniture-layer.js';
 import { createBikeShareLayer } from './bike-share-layer.js';
@@ -705,6 +707,9 @@ async function start() {
   const trails = createTireTrails(scene, ground, curbs);
   let tireSound = 0;
   const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads, knocks));
+  const cityLamps = params.get('cityLamps') === '0' ? null : createCityLamps(scene, { roads, world, ground, fixtures: street.lampFixtures,
+    surface: (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z), model: street.mastParts(), low, shadows: !low });
+  street.setCityLamps(cityLamps);
   parked.cars.push(...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landingParkedCars(southWaterfront.deckHeight));
   parked.cars.push(...steinerParkedCars(world)); // alamo-square: parked cars on Steiner at Postcard Row
   parked.cars.push(...lombardQueueCars(world)); // lombard: the queue at Hyde waiting to drive down the bends
@@ -811,7 +816,7 @@ async function start() {
   if (!params.has('warmPrograms')) warmPrograms(renderer, scene, camera, 'view'); // (what the first frame shows is first in the GPU's queue)
   warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
   createStreetCrossings(scene, ground, !low);
-  attachNightLights(scene, { roads, ground, roadLight: city.roadLight });
+  cityLamps?.lights(attachNightLights(scene, { roads, ground, roadLight: city.roadLight, standing: cityLamps?.standing }));
   let ballpark = null;
   startQueue.later('ballpark', LATE_SITES.ballpark, (m) => m.createBallpark(scene, { ground, quality, shadows: !low }), r => { ballpark = r; });
   const ferries = createFerries(scene);
@@ -2819,6 +2824,7 @@ async function start() {
     globalThis.__trailerHold?.aim(camera); // (a trailer take: the main camera on the take's pose before the scenery updates: trailer/hold-world.js)
     const sceneFocus = mode === 'flight' ? flight.pose : walking.player ?? car;
     const sceneryViewer = mode === 'intro' && surveyViewer ? surveyViewer : worldHold.focus(sceneFocus); // (trailer/hold-world.js)
+    carScreen(camera, renderer.domElement.height);
     trafficView.update(worldHold.focus(sceneFocus), mode === 'intro' || mode === 'flight' ? 0 : dt);
     showParked(sceneryViewer, parkedDirty);
     parkedDirty = false;
@@ -2878,6 +2884,7 @@ async function start() {
     littleEmbarcadero.update(camera.position);
     skyStarBoarding.update(camera.position);
     street.hydrants?.update(camera.position);
+    cityLamps?.update(camera.position);
     pier41Landings.update(camera.position);
     curbs.updateWet(dt);
     runClub.update(dt,camera.position);

@@ -12,9 +12,6 @@ const KNOWN = new Set([
   'street-corner-40', 'street-corner-60', 'tip-over', 'rollover-slide',
   'side-hit-push-20', 'side-hit-push-45', 'side-hit-spin-45', 'wall-5',
   'street-tunnel-thin-wall', 'race-tunnel-thin-wall', 'rival-tunnel-thin-wall',
-  // wrecks and street objects (physics/engine.mjs, race/rockets, knockables, promenade/ferry-stalls.js)
-  'cart-hit', 'cart-moves', 'wreck-snag', 'wreck-slide', 'wreck-driven', 'wreck-momentum', 'blast-mass', 'post-loss-race',
-  'knock-100-speed', 'knock-400-loss', 'knock-400-speed', 'knock-1000-loss', 'knock-1000-speed',
 ]);
 
 const list = await rows();
