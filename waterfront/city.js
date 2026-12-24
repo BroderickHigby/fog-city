@@ -199,7 +199,7 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true, fer
   const query = new URLSearchParams(globalThis.location?.search ?? '');
   const low = query.get('quality') === 'low';
   // Tar, repaving, oil and grit on the asphalt; not at Low (phones). ?roadWear=0 shows the plain road.
-  const materials = createCityMaterials({ heightFog, streetWear: !low && query.get('roadWear') !== '0' });
+  const materials = createCityMaterials({ heightFog, streetWear: !low && query.get('roadWear') !== '0', wallLight: !low && query.get('wallLight') !== '0' });
   const crosswalkFinish = createThirdCrosswalkFinish();
   const bytes = path => assets.bytes(path);
   const shared = materials.shared;

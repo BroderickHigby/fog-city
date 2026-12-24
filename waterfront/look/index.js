@@ -24,6 +24,7 @@ import { createPost } from './post.js';
 import { nearGate } from './gate-fog.js';
 import { createFarShadow, farCastUniform } from './far-shadow.js';
 import { roofMask, veilColors } from './open-air.js';
+import { bindWallSky } from '../city/wall-light.mjs';
 import { filterDepthComparisons, smoothShadowEdges } from './depth-filter.js';
 import { fitShadow, shadowReach } from './shadow-fit.js';
 import { createCinema } from './cinema.js';
@@ -117,6 +118,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     configureShadow();
   }
 
+  let wallSky = false;
   let masked = false;
   const realGetTarget = renderer.getRenderTarget;
   const nullTarget = () => null;
@@ -147,6 +149,8 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     const w = weatherLook(s, sky?.weather);
     const a = airLook(s, sky?.weather);
     air?.set(s.debug === 'notown' ? { ...a, town: 0 } : s.debug === 'town' ? { ...a, debug: 1 } : a);
+    // The walls' glass mirrors this sky (city/wall-light.mjs); its uniforms are shared, so once is enough.
+    if (!wallSky) wallSky = bindWallSky(scene?.getObjectByName('atmosphere-sky')?.material.uniforms);
     if (sun) sun.intensity = w.sun;
     if (hemi) hemi.intensity = w.hemi;
     const fog = scene?.fog;
