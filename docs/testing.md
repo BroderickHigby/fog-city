@@ -375,7 +375,8 @@ On every pull request and every push to main, on Ubuntu with Node 22 and pnpm (v
 plain git), `pnpm install --frozen-lockfile`, typecheck, unit tests, `pnpm build` (the static
 web build; it fails if the build breaks the host's limits), Playwright browsers with system
 dependencies. A second job runs `pnpm e2e` (with `E2E_REQUIRE` from the repository variable)
-split by spec file over six runners at once, one browser per runner (`--shard=N/6 --workers=1`,
+split by spec file over six runners at once, one browser per runner (`tests/e2e/shards.ts` deals
+the files out by the minutes they take, about half an hour each; `--workers=1`,
 `fail-fast: false`): as one job the browser suite outgrew a 90-minute limit on 2026-12-04, and two
 workers on one runner starved each other's real-time waits. The first shard then runs `pnpm shots`
 (informational: it never fails CI. Playwright's 9-minute `--global-timeout` stops it before
