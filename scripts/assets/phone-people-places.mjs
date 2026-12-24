@@ -8,13 +8,13 @@ import { fileURLToPath } from 'node:url';
 import { openStreet } from './phone-street-file.mjs';
 import { readPhoneRace, FILES } from '../../waterfront/phone-race/data/read.mjs';
 import { bends, createRails, openings } from '../../waterfront/phone-race/rails.mjs';
-import { crossings } from '../../waterfront/phone-race/looks/road-shape.mjs';
+import { crossings, curbShape } from '../../waterfront/phone-race/looks/road-shape.mjs';
 import { palmPlaces } from '../../waterfront/phone-race/looks/palm-shape.mjs';
 import { thingPlaces } from '../../waterfront/phone-race/looks/things-shape.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
 
 const CELL = 2, BODY = { half: .34, from: .22, to: 1.85 }, REACH = 46; // metres
-const FLOOR = /^(ground|over|walk|solid2?)$/, ROAD = /^road/, SOLID = /^(solid2?|walk|building|glass|over|ground)$/;
+const FLOOR = /^(ground|over|walk|solid2?|curb)$/, ROAD = /^road/, SOLID = /^(solid2?|walk|building|glass|over|ground)$/;
 
 /** Does a triangle touch an upright box? c: middle, h: half sizes (Akenine-Moeller, 2001). */
 export function touches(c, h, a, b, d) {
@@ -48,8 +48,11 @@ export function surroundings(classes, near, posts) {
   };
   return {
     layers,
-    /** The height a person stands at, or null: the highest surface within a step of `y`, and it is no road. */
-    floor(x, z, y) { const top = layers(x, z).filter((it) => it.y > y - .5 && it.y < y + .75).at(-1); return top && !ROAD.test(top.cls) && FLOOR.test(top.cls) ? top.y : null; },
+    /** The height a person stands at, or null: the highest surface within a step of `y`; it is no road, and nothing lies over the feet. */
+    floor(x, z, y) {
+      const all = layers(x, z), top = all.filter((it) => it.y > y - .5 && it.y < y + .75).at(-1);
+      return top && !ROAD.test(top.cls) && FLOOR.test(top.cls) && !all.some((it) => it.y > top.y && it.y < top.y + BODY.to) ? top.y : null;
+    },
     /** Is there room for a person who stands at (x, y, z)? */
     room(x, y, z, wide = BODY.half) {
       if ((stand.get(key(x, z)) ?? []).some((it) => Math.hypot(it.x - x, it.z - z) < it.r + wide)) return false;
@@ -76,6 +79,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 
   const { list, load } = await openStreet(dir), classes = {};
   for (const cls of Object.keys(list.classes)) if (FLOOR.test(cls) || ROAD.test(cls) || SOLID.test(cls)) { const { streams, index } = load(cls); classes[cls] = { p: streams.p, index }; }
+  // (what the game itself draws behind its curb stones: on the left of Bay Street that is the whole sidewalk)
+  const { position: stones } = curbShape(data.curbs.segments); classes.curb = { p: stones, index: Array.from({ length: stones.length / 3 }, (_, i) => i) };
   const things = thingPlaces(JSON.parse(fs.readFileSync(new URL('../../waterfront/phone-race/looks/things.json', import.meta.url)))), RADIUS = { bin: .42, bench: 1.05, lamp: .32, streetlamp: .25, mast: .25, post: .15, stake: .12, hydrant: .25, head: .3, arm: 0 };
   const cross = crossings(race, data.curbs.segments, data.world.props);
   const posts = [...Object.entries(things).flatMap(([kind, all]) => all.map(({ x, z }) => ({ x, z, r: RADIUS[kind] ?? .3 }))), ...palmPlaces(race, cross).map(({ x, z }) => ({ x, z, r: .5 })), ...list.trees.places.map((row) => ({ x: row[13], z: row[15], r: .32 }))];
@@ -128,8 +133,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   /** Somebody who stands and looks at the road (or, away: at a friend). */
   function stand(s, side, clip, off = null, turn = 0) {
     const fit = lanes.filter((l) => l.side === side && (off === null ? l.off > 1.2 && l.off < 5 : Math.abs(l.off - off) < .3) && l.floor[s] != null && ways.every((w) => !w.moves || w.side !== side || Math.abs(w.off - l.off) > .8 || s < w.a - 1 || s > w.b + 1)); if (!fit.length) return false;
-    const lane = pick(fit), p = at(s, 0), lat = side * ((side < 0 ? p.left : p.right) + lane.off + (random() - .5) * .3), q = at(s + (random() - .5) * .6, lat); if (!clear(q.x, q.z, .75) || !offRoad(q)) return false;
-    taken.push(q); ways.push({ side, off: lane.off, a: s, b: s }); rows.push(['stand', body(q.x, q.z), clip, round(q.x), round(q.z), round(lane.floor[s]), round(Math.atan2(Math.sin(q.h - side * Math.PI / 2 + turn + (random() - .5) * .5), Math.cos(q.h - side * Math.PI / 2 + turn + (random() - .5) * .5))), round(random())]); return true;
+    const lane = pick(fit), p = at(s, 0), lat = side * ((side < 0 ? p.left : p.right) + lane.off + (random() - .5) * .3), q = at(s + (random() - .5) * .6, lat), y = around.floor(q.x, q.z, lane.floor[s]); if (y === null || Math.abs(y - lane.floor[s]) > .12 || !clear(q.x, q.z, .75) || !offRoad(q)) return false;
+    taken.push(q); ways.push({ side, off: lane.off, a: s, b: s }); rows.push(['stand', body(q.x, q.z), clip, round(q.x), round(q.z), round(y), round(Math.atan2(Math.sin(q.h - side * Math.PI / 2 + turn + (random() - .5) * .5), Math.cos(q.h - side * Math.PI / 2 + turn + (random() - .5) * .5))), round(random())]); return true;
   }
   /** Somebody who walks (or runs) `long` metres on the same line, one way or the other. */
   function walk(s, side, clip, long) {
