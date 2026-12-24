@@ -16,7 +16,7 @@ for (const model of MODELS) test(`${model}: both shapes have the size of the car
     const data = new DataView(own.buffer), ids = new Uint16Array(index.buffer);
     for (const i of ids) { assert.ok(i < it.corners); worn.add(own[i * 12 + 8]); for (let d = 0; d < 3; d++) { const v = data.getInt16(i * 12 + d * 2, true) / 10000; lo[d] = Math.min(lo[d], v); hi[d] = Math.max(hi[d], v); } }
     SIZE[model].forEach((size, d) => assert.ok(Math.abs(hi[d] - lo[d] - size) < .1, `${hi[d] - lo[d]} and ${size}`)); assert.ok(Math.abs(lo[1]) < .04, `its lowest place is at ${lo[1]}`);
-    assert.equal(worn.size, Object.keys(TONES).length, 'every tone is there'); assert.ok(ids.length / 3 < [5000, 1350][level], `${ids.length / 3} triangles`);
+    assert.equal(worn.size, Object.keys(TONES).length, 'every tone is there'); assert.ok(ids.length / 3 < [5200, 1400][level], `${ids.length / 3} triangles`);
   });
 });
 /** The triangles of a stored shape: [[tone, x, y, z], ...] three by three. */

@@ -3,13 +3,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { phoneCredits, SONG_CREDITS } from './credits.mjs';
+import { SONGS } from './songs.mjs';
 
 const read = (name) => readFileSync(new URL(name, import.meta.url), 'utf8');
 const all = phoneCredits('photos.html').flatMap((group) => group.entries);
 
 test('every song of the game is credited with its author, license and source', () => {
-  const played = [...read('./sound.js').matchAll(/radio\/([a-z-]+)\.mp3/g)].map((m) => m[1]).sort();
-  assert.deepEqual(SONG_CREDITS.map((it) => it.file).sort(), played);
+  assert.deepEqual(SONG_CREDITS.map((it) => it.file).sort(), SONGS.map(([name]) => name).sort());
   const page = read('../assets/radio/credits-app-store.html');
   for (const it of SONG_CREDITS) {
     assert.ok(it.who && /^CC BY/.test(it.licence) && it.licenceUrl, it.file);

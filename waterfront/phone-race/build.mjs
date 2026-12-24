@@ -14,6 +14,7 @@ import { gzipSync } from 'node:zlib';
 import { build } from 'vite';
 import { readyCars } from '../../scripts/assets/phone-cars.mjs';
 import { askAhead } from './ahead.mjs';
+import { joinSongs, SONGS } from './songs.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url)), top = path.resolve(root, '../..'), web = process.argv.includes('--web');
 const outDir = path.resolve(process.argv.slice(2).find((it) => !it.startsWith('--')) ?? path.join(top, 'dist/phone'));
@@ -49,11 +50,21 @@ const lighter = {
   async resolveId(id, from) { if (/\/car\/[\w-]+\.glb\?url$/.test(id) && from) { const file = path.resolve(path.dirname(from), id.split('?')[0]), copy = carAt(file); if (copy !== file) return `${copy}?url`; } return null; },
   load(id) { const at = path.relative(top, id.split('?')[0]).split(path.sep).join('/'), found = NEVER_RUN.find(([file]) => file === at); return found ? found[1] : null; },
 };
+/** `import { radio, songs } from 'virtual:radio'`: the address of the file with all songs, and [{ from: seconds, loud }, ...]. */
+const oneRadio = {
+  name: 'small-race-one-radio', resolveId: (id) => (id === 'virtual:radio' ? `\0${id}` : null),
+  async load(id) {
+    if (id !== '\0virtual:radio') return null;
+    const { bytes, starts } = joinSongs(await Promise.all(SONGS.map(([name]) => fs.readFile(path.join(root, '../assets/radio', `${name}.mp3`)))));
+    const file = this.emitFile({ type: 'asset', name: 'radio.mp3', source: bytes });
+    return `export const radio = import.meta.ROLLUP_FILE_URL_${file}, songs = ${JSON.stringify(SONGS.map(([, loud], i) => ({ from: +starts[i].toFixed(2), loud })))};`;
+  },
+};
 
 await fs.mkdir(outDir, { recursive: true });
 if ((await fs.readdir(outDir)).length) throw Error('The output folder must be empty: ' + outDir);
 await build({
-  configFile: false, root, publicDir: false, base: './', logLevel: 'warn', plugins: [lighter],
+  configFile: false, root, publicDir: false, base: './', logLevel: 'warn', plugins: [lighter, oneRadio],
   build: {
     outDir, emptyOutDir: false, reportCompressedSize: false, target: 'es2022', chunkSizeWarningLimit: 4000,
     ...(process.env.FC_PROFILE_BUILD ? { minify: false } : {}),

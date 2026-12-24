@@ -1,44 +1,37 @@
-// The sound of the small phone game: the car's recorded engine and one song after another. Making it and waking the phone's
+// The sound of the small phone game: the car's recorded engine, and a radio with one song after another. Making it and waking the phone's
 // sound hold an iPad for almost half a second, so the app does both behind the loading picture. A browser gives no sound before
 // the first tap: there it wakes with that tap. One hears nothing before the first race, and nothing while the app is away.
-// `quiet`: all of it runs and nothing is heard. `stored`: the songs are on the device, so the first one is opened early too.
+// `quiet`: all of it runs and nothing is heard. `stored`: the songs are on the device, so the radio is opened early too.
 import { RECORDED, engineFor, stepPowertrain } from '../car-sound.mjs';
 import { SampleEngine } from '../../src/audio/sample-engine.ts';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
-import foolishGame from '../assets/radio/foolish-game.mp3?url';
-import thisBeat from '../assets/radio/this-beat.mp3?url';
-import funkorama from '../assets/radio/funkorama.mp3?url';
-import origami from '../assets/radio/origami.mp3?url';
+import { radio, songs } from 'virtual:radio'; // (all songs in one file: songs.mjs; build.mjs makes it. Recorded songs only, each with a Creative Commons license: credits.mjs)
 
-// Recorded songs only, each with a Creative Commons license (assets/radio/credits-app-store.html names them).
-export const SONGS = Object.freeze([foolishGame, funkorama, thisBeat, origami]);
-const LEVEL = .5, MUSIC = .5, ROAD = .5, KEY = 'fogcity.phone.sound'; // (ROAD: how much of the road one hears under the engine, as in car-sound.mjs)
+const LEVEL = .5, MUSIC = .7, ENGINE = .7, ROAD = .5, KEY = 'fogcity.phone.sound'; // (ROAD: how much of the road one hears under the engine, as in car-sound.mjs)
+// Together they measure about -18 LUFS, near what other games on a phone have, and the engine is 3 LU over the songs (it was 8).
 
 export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, quiet = false, stored = false } = {}) {
-  let ctx = null, bus = null, car = null, song = 0, engine = null, away = false, begun = false, woke = 0;
-  let players = [], turn = 0, waits = -1; // (two players: one plays, the other holds the song after it, number `waits`)
+  let ctx = null, bus = null, motor = null, music = null, player = null, car = null, song = 0, engine = null, away = false, begun = false, woke = 0, broken = 0;
   let on = true;
   try { on = localStorage.getItem(KEY) !== '0'; } catch { /* storage is optional */ }
-  const level = () => (on && !quiet ? LEVEL : 0), after = () => (song + 1) % SONGS.length;
-  const play = () => players[turn].play().catch((e) => {
-    // (a browser that lets only the player play that got the tap: that one goes on alone)
-    if (e.name === 'NotAllowedError' && turn > 0) { turn = 0; players[0].src = SONGS[song]; players[0].play().catch(() => {}); }
-  });
-  /** The next song: it waits in the other player, so nothing stands still when it begins. */
-  function next() {
-    song = after();
-    if (waits === song) { turn = 1 - turn; waits = -1; } else players[turn].src = SONGS[song];
-    play();
-  }
-  function addPlayer(music) {
-    const it = new Audio(); it.preload = stored ? 'auto' : 'none'; it.muted = quiet;
-    ctx.createMediaElementSource(it).connect(music); players.push(it);
-    it.addEventListener('ended', () => { if (it === players[turn]) next(); });
-    it.addEventListener('error', () => { if (it !== players[turn]) waits = -1; else if (it.src && it.currentTime > 0) next(); });
+  const level = () => (on && !quiet ? LEVEL : 0), play = () => player.play().catch(() => {});
+  /** The radio goes round and round. */
+  function addRadio() {
+    player = new Audio(); player.loop = true; player.preload = stored ? 'auto' : 'none'; player.muted = quiet;
+    ctx.createMediaElementSource(player).connect(music); music.connect(bus); music.gain.value = MUSIC * songs[0].loud;
+    player.addEventListener('timeupdate', () => {
+      const now = Math.max(0, songs.filter(({ from }) => player.currentTime >= from).length - 1);
+      if (now !== song) { song = now; music.gain.value = MUSIC * songs[now].loud; }
+    });
+    player.addEventListener('error', () => { // (a visitor's connection broke: on from the same place, a few times)
+      const at = player.currentTime;
+      if (player.src && broken++ < 5) setTimeout(() => { player.src = radio; player.currentTime = at; if (begun && on && !away) play(); }, 4000);
+    });
+    if (stored) player.src = radio;
   }
   async function prepareCar() {
     const { set, tuning } = RECORDED[engineFor(model, null)], { sets } = await (await fetch(base + 'audio/engine/manifest.json')).json();
-    const made = new SampleEngine(ctx, bus, sets[set], base, tuning);
+    const made = new SampleEngine(ctx, motor, sets[set], base, tuning);
     await made.ready;
     car = made;
   }
@@ -56,11 +49,10 @@ export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, 
     try {
       ctx = new Context();
       bus = ctx.createGain(); bus.gain.value = level();
-      const limit = ctx.createDynamicsCompressor(), music = ctx.createGain();
+      const limit = ctx.createDynamicsCompressor(); music = ctx.createGain(); motor = ctx.createGain();
       bus.connect(limit); limit.connect(ctx.destination);
-      music.gain.value = MUSIC; music.connect(bus);
-      addPlayer(music); addPlayer(music);
-      if (stored) players[0].src = SONGS[song];
+      motor.gain.value = ENGINE; motor.connect(bus);
+      addRadio();
       prepareCar().catch(() => { /* the songs play without the engine */ });
     } catch { ctx = null; /* the game plays on without sound */ }
   }
@@ -71,22 +63,15 @@ export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, 
       prepare(); wake();
       if (!ctx || away || begun) return;
       begun = true;
-      if (!players[0].src) players[0].src = SONGS[song];
+      if (!player.src) player.src = radio;
       if (on) play();
-      if (!stored) { players[1].play().catch(() => {}); players[1].pause(); } // (empty: with the tap a browser lets it play later)
-    },
-    /** A quiet moment, as the result screen: opening a song holds an iPad for .07 s, so the next one is opened now. */
-    ready() {
-      if (!begun || !on || away || waits >= 0) return;
-      waits = after();
-      const it = players[1 - turn]; it.preload = 'auto'; it.src = SONGS[waits];
     },
     get on() { return on; },
     set on(value) {
       on = value;
       try { localStorage.setItem(KEY, on ? '1' : '0'); } catch { /* storage is optional */ }
       if (bus) bus.gain.setTargetAtTime(level(), ctx.currentTime, .05);
-      if (begun) { if (on && !away) play(); else players[turn].pause(); }
+      if (begun) { if (on && !away) play(); else player.pause(); }
     },
     /** One tick of the engine: it follows the car. */
     step(c, input, race, dt) {
@@ -103,10 +88,10 @@ export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, 
     away(value) {
       away = value;
       if (!ctx) return;
-      if (away) { players[turn].pause(); car?.set(null); ctx.suspend?.().catch(() => {}); }
+      if (away) { player.pause(); car?.set(null); ctx.suspend?.().catch(() => {}); }
       else { wake(); if (begun && on) play(); }
     },
     get state() { return begun ? ctx.state : 'off'; },
-    info: () => ({ on, state: ctx?.state ?? 'off', woke: Math.round(woke), song, waits, playing: Boolean(players[turn] && !players[turn].paused), at: players[turn]?.currentTime ?? 0, engine: car ? { gain: +car.out.gain.value.toFixed(3) } : null }),
+    info: () => ({ on, state: ctx?.state ?? 'off', woke: Math.round(woke), song, playing: Boolean(player && !player.paused), at: player?.currentTime ?? 0, engine: car ? { gain: +car.out.gain.value.toFixed(3) } : null }),
   };
 }
