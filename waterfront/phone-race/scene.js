@@ -19,7 +19,7 @@ export function createScene(canvas, { ratio = 2, antialias = true, shadows = tru
   const renderer = new T.WebGLRenderer({ canvas, antialias, alpha: false, stencil: false, powerPreference: 'high-performance' });
   installFirstVertex(renderer);
   renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
-  renderer.shadowMap.enabled = shadows; renderer.shadowMap.type = T.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = shadows; renderer.shadowMap.type = T.PCFShadowMap;
   renderer.info.autoReset = false;
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(56, 1, .15, 14000);
   function size() {

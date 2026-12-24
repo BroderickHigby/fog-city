@@ -3,8 +3,8 @@ import WebKit
 
 /// Hosts the game page. The page is the same one the website serves: it already has touch sticks,
 /// a portrait and a landscape layout and safe-area padding. This controller adds what only an app
-/// can do: the whole screen, no accidental page gestures, a restart on a lighter picture when the
-/// device runs out of memory, and a display that stays awake during a controller drive.
+/// can do: the whole screen, no accidental page gestures, one plain screen with "Try Again" when the
+/// device runs out of memory, and a display that stays awake during a drive.
 @MainActor
 final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate,
   WKScriptMessageHandler
@@ -50,6 +50,9 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     return URLComponents(string: "?" + arguments[at + 1])?.queryItems ?? []
   }()
   private var activityTimer: Timer?
+  /// The lines of the small phone game about itself, one a second (PageBridge.trace): Documents/trace.jsonl, and
+  /// trace-before.jsonl from the launch before. For a look from a connected Mac. Nothing leaves the device.
+  private var traceFile: FileHandle?
   private let clock = ISO8601DateFormatter()
 
   override var prefersStatusBarHidden: Bool { true }
@@ -78,23 +81,15 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
   private func prepareOpeningView() {
     let title = UILabel()
     title.font = UIFont(name: "Georgia", size: 36) ?? .preferredFont(forTextStyle: .largeTitle)
-    title.text = "Fog City"
+    title.text = "FogCity"
     title.textColor = .white
-
-    let status = UILabel()
-    status.font = .preferredFont(forTextStyle: .subheadline)
-    status.text = "Opening the waterfront"
-    status.textColor = .white
     preparing.color = UIColor(red: 1, green: 0.78, blue: 0.42, alpha: 1)
-    let row = UIStackView(arrangedSubviews: [preparing, status])
-    row.spacing = 10
-    row.alignment = .center
     opening.axis = .vertical
     opening.spacing = 14
     opening.alignment = .center
     opening.isUserInteractionEnabled = false
     opening.addArrangedSubview(title)
-    opening.addArrangedSubview(row)
+    opening.addArrangedSubview(preparing)
     opening.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(opening)
     let safe = view.safeAreaLayoutGuide
@@ -121,6 +116,7 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
       UserDefaults.standard.set(last, forKey: Self.previousKey)
     }
     lightPicture = chooseLightPicture()
+    if !qa { openTrace() }
 
     let settings = WKWebViewConfiguration()
     settings.websiteDataStore = qa ? .nonPersistent() : .default()
@@ -283,6 +279,19 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     if !qa { UserDefaults.standard.set(events.joined(separator: "\n"), forKey: Self.eventsKey) }
   }
 
+  private func openTrace() {
+    let files = FileManager.default
+    guard let folder = files.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+    let now = folder.appendingPathComponent("trace.jsonl")
+    let before = folder.appendingPathComponent("trace-before.jsonl")
+    if files.fileExists(atPath: now.path) {
+      try? files.removeItem(at: before)
+      try? files.moveItem(at: now, to: before)
+    }
+    files.createFile(atPath: now.path, contents: nil)
+    traceFile = try? FileHandle(forWritingTo: now)
+  }
+
   /// Messages of the game page (PageBridge): its first picture is on the screen, or an uncaught error.
   /// The first few errors go into the launch record, once each.
   func userContentController(
@@ -291,6 +300,10 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     guard message.webView === web, message.frameInfo.isMainFrame else { return }
     if PageBridge.painted(message.body) {
       finishOpening()
+      return
+    }
+    if let line = PageBridge.trace(from: message.body) {
+      traceFile?.write(Data((clock.string(from: Date()) + " " + line + "\n").utf8))
       return
     }
     guard let line = PageBridge.line(from: message.body), pageErrors.count < 8,
@@ -487,20 +500,16 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
       if UIApplication.shared.applicationState == .active { openGame() } else { reloadWhenActive = true }
       return
     }
+    // One sentence and one button, at once: a game that starts again by itself and stops again looks broken.
     stops += 1
     record("WebKit content process terminated")
-    if stops == 1, !qa {
-      // Most often the device had no memory left for the city. Start again once, on the lighter picture,
-      // and keep that choice for this build of the app.
-      if !lightPicture {
-        lightPicture = true
-        UserDefaults.standard.set(appVersion, forKey: Self.lightKey)
-        record("Changed to the lighter picture")
-      }
-      openGame()
-    } else {
-      showRecovery("The game stopped \(stops) times")
+    if !lightPicture, !qa {
+      // Most often the device had no memory left. "Try Again" uses the lighter picture, and so does this build from now on.
+      lightPicture = true
+      UserDefaults.standard.set(appVersion, forKey: Self.lightKey)
+      record("Changed to the lighter picture")
     }
+    showRecovery("The game stopped (\(stops))")
   }
 
   /// One sentence and one button. The reason goes into the launch record only.

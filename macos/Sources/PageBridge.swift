@@ -73,6 +73,14 @@ enum PageBridge {
         }
     }
 
+    /// One line about the small phone game (waterfront/phone-race/trace.js): frames, what is drawn, how much is loaded.
+    /// The iPhone and iPad app writes these lines into a file, for a look from a connected Mac.
+    static func trace(from body: Any) -> String? {
+        guard let fields = body as? [String: Any], fields["kind"] as? String == "trace",
+              let detail = fields["detail"] as? String else { return nil }
+        return String(detail.prefix(600))
+    }
+
     /// True for the message that the page's first picture is on the screen. An app that shows a view of its own
     /// until then takes it away now: the document can be complete some seconds before WebKit draws it.
     static func painted(_ body: Any) -> Bool {

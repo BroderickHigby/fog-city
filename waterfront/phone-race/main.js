@@ -24,6 +24,8 @@ const number = (key, fallback) => { const v = Number(query.get(key)); return que
 const DATA = import.meta.glob('./data/*.{json,bin}', { eager: true, query: '?url', import: 'default' });
 const STREET = new URL('./street/', document.baseURI).href;
 const drives = query.get('drive') === '1', minutes = number('minutes', 0), shadows = query.get('shadows') !== '0';
+// (the street's own files have the closed sedan, not the taxi)
+const DRAWN = Object.freeze({ 'taxi-sedan': 'sedan' }), drawn = (entry) => (DRAWN[entry.model] ? { ...entry, model: DRAWN[entry.model] } : entry);
 const parts = query.has('parts') ? new Set(query.get('parts').split(',').filter(Boolean)) : null;
 
 const hud = createHud(), trace = createTrace(), sound = createSound();
@@ -68,7 +70,8 @@ async function boot() {
   scene.add(streetView.group);
   const player = await createPlayerCar(view, { lift: .205 });
   const rivals = createPackView({ scene, vehicleSurface: null, light: true });
-  rivals.prepare(race.rivals.map((it) => ({ key: it.key, entry: it.entry })));
+  const looks = new Map(race.entries.map((entry) => [entry, drawn(entry)]));
+  rivals.prepare(race.rivals.map((it) => ({ key: it.key, entry: looks.get(it.entry) ?? drawn(it.entry) })));
   step('cars', streetView.info());
 
   const follow = createChase(camera, data.world);
@@ -95,9 +98,8 @@ async function boot() {
     if (race.phase === 'done') { over += DT; if (drives && over > 4 && !done) go(); }
   }
   const viewer = { x: 0, z: 0, dx: 0, dz: 0 }, forward = new T.Vector3(), look = { yaw: 0, pitch: 0 };
-  function draw(alpha, dt) {
-    clock += dt;
-    const { pose, springs } = race.pose(alpha), racing = race.phase === 'race' || race.phase === 'done', title = race.phase === 'grid';
+  /** Draw the player's car at `pose`, `s` metres along the route. */
+  function show(pose, springs, s, dt, alpha, title) {
     player.place(pose, springs, dt);
     // The camera: low in front of the car on the first picture, then behind it.
     const ease = 1 - Math.exp(-dt * 3), boost = race.boost.firing ? 1 : 0;
@@ -108,13 +110,26 @@ async function boot() {
     camera.updateMatrixWorld();
     camera.getWorldDirection(forward);
     Object.assign(viewer, { x: camera.position.x, z: camera.position.z, dx: forward.x, dz: forward.z });
-    rivals.frame(race.rivals.map((it) => { const at = race.rivalPose(it, alpha); return { key: it.key, entry: it.entry, pose: at.pose, susp: at.springs }; }), viewer);
-    streetView.setPlace(race.progress.best); streetView.update(camera, clock);
+    rivals.frame(race.rivals.map((it) => { const at = race.rivalPose(it, alpha); return { key: it.key, entry: looks.get(it.entry) ?? it.entry, pose: at.pose, susp: at.springs }; }), viewer);
+    streetView.setPlace(s); streetView.update(camera, clock);
     if (light) { light.sky.update(dt, camera, clock); light.aimShadow(pose); }
     renderer.info.reset();
     renderer.render(scene, camera);
+  }
+  function draw(alpha, dt) {
+    clock += dt;
+    const { pose, springs } = race.pose(alpha), title = race.phase === 'grid';
+    show(pose, springs, race.progress.best, dt, alpha, title);
     if (!title) { hud.race(race, pose.speed); hud.count(race.count); }
-    sound.frame(racing);
+    sound.frame(race.phase === 'race' || race.phase === 'done');
+  }
+  /** For tests: the picture from the car, standing `s` metres along the route. */
+  function lookAt(s, side = 0) {
+    const { route } = race.course, p = route.at(s, route.lane(s) + side), pose = { ...race.car, x: p.x, z: p.z, y: race.ground(p.x, p.z), heading: p.heading, speed: 0, lateral: 0, pitch: 0, roll: 0, steer: 0 };
+    reset = true; fx.on = 1;
+    show(pose, race.springs, s, DT, 1, false); show(pose, race.springs, s, DT, 1, false);
+    const { render, memory } = renderer.info;
+    return { x: Math.round(p.x), z: Math.round(p.z), draws: render.calls, triangles: render.triangles, textures: memory.textures };
   }
   const numbers = () => {
     const { render, memory, programs } = renderer.info;
@@ -149,11 +164,14 @@ async function boot() {
   $('sound').setAttribute('aria-pressed', String(sound.on));
   document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && hud.screen !== 'race' && !e.repeat) { e.preventDefault(); if (held) hold(false); else go(); } });
 
+  // (the iPhone and iPad app asks this now and then, and keeps the screen on while a race runs: PageBridge.activity)
+  window.__waterfrontStatus = () => ({ mode: !held && !done && (drives || hud.screen === 'race') ? 'tour' : '' });
+
   // Every shader and picture is made ready behind the loading picture: the first metres of the race do not stop for them.
   tick(); draw(1, DT); reset = true;
   await renderer.compileAsync(scene, camera);
   for (let i = 0; i < 3; i++) { await new Promise(requestAnimationFrame); draw(1, DT); }
-  if (query.get('perf') === '1') window.__phoneRace = { race, renderer, scene, camera, street: streetView, light, trace, hud, sound, player, rivals, view, T, draw, tick, go, hold, HZ };
+  if (query.get('perf') === '1') window.__phoneRace = { race, renderer, scene, camera, street: streetView, light, trace, hud, sound, player, rivals, view, T, draw, tick, go, hold, lookAt, HZ };
   step('ready', numbers());
   if (failed) return;
   hud.show('title'); last = performance.now();

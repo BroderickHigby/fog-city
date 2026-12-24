@@ -5,12 +5,12 @@ const KEY = 'fogcity.phone.trace', KEEP = 180;
 
 export function createTrace({ on = true, page = globalThis } = {}) {
   const began = performance.now(), lines = [];
-  const app = page.webkit?.messageHandlers?.fogcityTrace;
+  const app = page.webkit?.messageHandlers?.fogCity; // (macos/Sources/PageBridge.swift)
   let frames = 0, worst = 0, last = 0, step = 'open';
   function send(line) {
     if (!on) return;
     lines.push(line); if (lines.length > KEEP) lines.shift();
-    try { app?.postMessage(JSON.stringify(line)); } catch { /* not in the app */ }
+    try { app?.postMessage({ kind: 'trace', detail: JSON.stringify(line) }); } catch { /* not in the app */ }
     try { localStorage.setItem(KEY, JSON.stringify(lines)); } catch { /* storage is optional */ }
   }
   const at = () => +((performance.now() - began) / 1000).toFixed(1);
