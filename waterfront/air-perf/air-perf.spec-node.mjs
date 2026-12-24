@@ -548,3 +548,21 @@ test('a program that three released does not keep the start waiting, and no wait
   const waits = make(false); pending.set(waits, 0);
   assert.equal(settlePending(pending, { isReady: () => assert.fail('asked'), now: 10, maxMs: 1000, most: 0 }), 1);
 });
+
+test('the start waits for the programs that are left, for 8 s at most, and not on a chip that would not finish', async () => {
+  const { createLeftOver, LEFT_MS, LEFT_LOOK_MS } = await import('./shader-gate.js');
+  let t = 0;
+  const now = () => t;
+  assert.equal(createLeftOver({ now })(100, false), false); // stored: no wait
+  assert.equal(createLeftOver({ now })(0, true), false);
+  const fast = createLeftOver({ now });
+  assert.equal(fast(130, true), true);
+  t = LEFT_LOOK_MS + 1; assert.equal(fast(100, true), true); // 15 a second
+  t = LEFT_LOOK_MS + 500; assert.equal(fast(0, true), false); // done
+  t = LEFT_MS; assert.equal(fast(60, true), false);
+  assert.equal(fast(60, true), false); // once only
+  t = 0;
+  const slow = createLeftOver({ now });
+  assert.equal(slow(130, true), true);
+  t = LEFT_LOOK_MS; assert.equal(slow(127, true), false);
+});

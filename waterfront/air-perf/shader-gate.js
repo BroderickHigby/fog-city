@@ -50,7 +50,7 @@ export function asksLimited(params, vendor = globalThis.navigator?.vendor ?? '')
 
 import { Frustum, Matrix4, Sphere, Vector3, Vector4 } from 'three';
 import { phase } from './ready.js';
-import { COST_MS, MENU_COST_MS, SETTLE_COST_MS, installFirstDrawPace } from './first-draw-pace.mjs';
+import { CHEAP_PRICE, COST_MS, MENU_COST_MS, SETTLE_COST_MS, installFirstDrawPace } from './first-draw-pace.mjs';
 import { createDrawPicker, withStandIns } from './menu-draws.mjs';
 import { mayPrepare } from './look-around.js';
 import { lookAround } from '../../src/render/look-around.ts';
@@ -177,6 +177,22 @@ function inView(cam, object) {
 }
 /** The city's own surfaces: without them the car drives over open water (Mac, first visit, 2026-12-24). */
 const ESSENTIAL = /^fc:(ground|road|building|freeway)/;
+/** A landmark nearer than this is as important as the street: the walls of the Ferry Building came 5 s late (Mac). */
+const LANDMARK_M = 100;
+/** Once nothing else is on the way, the start waits this long at most for the menu to draw the programs that are left.
+ *  It gives up sooner when fewer than LEFT_A_SECOND go out a second: such a chip would not finish anyway. */
+export const LEFT_MS = 8000, LEFT_LOOK_MS = 2000, LEFT_A_SECOND = 4;
+/** waits(left, dear): true while the start should wait. left: programs not drawn yet; dear: they are not stored. */
+export function createLeftOver({ now = () => performance.now() } = {}) {
+  let since = null, first = 0, over = false;
+  return (left, dear) => {
+    if (over || left === 0 || !dear) return false;
+    if (since === null) { since = now(); first = left; }
+    const ms = now() - since;
+    over = ms >= LEFT_MS || (ms >= LEFT_LOOK_MS && (first - left) * 1000 / ms < LEFT_A_SECOND);
+    return !over;
+  };
+}
 /** An essential program that no draw could reach after this many tries does not keep the start waiting. */
 const TRIES = 40;
 const grounds = new WeakMap(); // geometry -> wide and low
@@ -257,10 +273,12 @@ export function installShaderGate({ renderer, enabled = true }) {
     if (mine) for (let o = object; o; o = o.parent) if (o === mine) return 0;
     const bounds = object.boundingSphere ?? object.geometry?.boundingSphere;
     if (!bounds || object.frustumCulled === false) return 1;
+    let landmark = false;
+    for (let o = object; o && !landmark; o = o.parent) landmark = o.name.startsWith('landmark:');
     ball.copy(bounds).applyMatrix4(object.matrixWorld);
     const d = near.setFromMatrixPosition(camera.matrixWorld).distanceTo(ball.center) - ball.radius;
     // (a wide, low shape around the camera is ground or road: without it the bay shows through)
-    if (d < 0 && isGround(object)) return 0;
+    if ((d < 0 && isGround(object)) || (landmark && d < LANDMARK_M)) return 0;
     return d < NEAR_M ? 1 : 2;
   }
   let programsBefore = 0;
@@ -288,7 +306,7 @@ export function installShaderGate({ renderer, enabled = true }) {
     }
     if (pace.behind() || !spare) return;
     for (const { object, program } of list) {
-      if (sent.size >= Math.min(8, Math.max(1, pace.stats.allowance))) break;
+      if (sent.size >= Math.min(32, Math.max(1, pace.stats.allowance))) break;
       if (sent.has(object) || !read.has(program)) continue; // (the primer reads it first)
       sent.set(object, program); lookAround.add(object);
     }
@@ -428,7 +446,7 @@ export function installShaderGate({ renderer, enabled = true }) {
     const playing = document.body?.classList.contains('playing') === true;
     starting = startWindow(playing, performance.now());
     if (prime && !playing && !renderer.debug.checkShaderErrors) {
-      if (scene && !phase.settling && earlyUntil === 0) { if (ahead.length) compileNow(ahead.splice(0)); stats.late += compileLate(scene); }
+      if (scene && (!phase.settling || phase.programs) && earlyUntil === 0) { if (ahead.length) compileNow(ahead.splice(0)); stats.late += compileLate(scene); }
       if (!pace || pace.clear()) stats.primed += prime(renderer.info.programs ?? []);
       for (const picture of bodyPictures) { bodyPictures.delete(picture); try { renderer.initTexture(picture); } catch { /* sent by its first draw */ } break; }
       if (picker && scene) sendOut();
@@ -463,6 +481,10 @@ export function installShaderGate({ renderer, enabled = true }) {
     settlePending(pending, { isReady, now: performance.now(), maxMs: PENDING_MAX_MS });
     return queue.size + pending.size + (document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length);
   };
+  const leftOver = createLeftOver();
+  /** The last thing a start waits for (governor.js asks when nothing else is on the way). */
+  stats.leftOver = () => phase.programs = picker !== null && live && document.body?.classList.contains('playing') !== true
+    && leftOver(stats.menuLeft ?? 0, pace.stats.price >= CHEAP_PRICE);
   const start = () => {
     if (live) return;
     live = stats.on = true;
