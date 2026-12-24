@@ -50,7 +50,7 @@ test('a finished street is news only when it is a street of some length', () => 
   const done = out.notes.find((n) => n.key === 'street-done');
   assert.equal(done.title, 'Every block of EW 1');
   assert.equal(done.priority, 1);
-  assert.equal(done.line, '4 blocks · 0.4 km · 1 street done');
+  assert.equal(done.line, '4 blocks · 0.2 mi · 1 street done');
   for (const i of of('NS 1')) out = tell(tally, i);
   assert.equal(out.notes.some((n) => n.key === 'street-done'), false, 'two blocks, 200 m: no news');
 });

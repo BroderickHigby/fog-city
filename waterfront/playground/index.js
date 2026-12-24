@@ -28,7 +28,8 @@ import { createPlaygroundView } from './view.js';
 import { createKindView } from './kinds/views.js';
 import { createCityMap, MAP_CSS, MAP_INK } from './map.js';
 import { createRouteGuide } from './guide.js';
-import { createNavigator, progressOn, metres } from './waypoint.mjs';
+import { createNavigator, progressOn } from './waypoint.mjs';
+import { distanceText } from '../units.mjs';
 import { cardAllowed, jumpRefusal, jumpTarget, startRefusal } from './travel.mjs';
 import { cardPadAction } from './pad.mjs';
 import { pointInPolygon } from '../../src/sim/world.ts';
@@ -235,7 +236,7 @@ export function attachPlayground(ctx) {
     act.cancelDrive?.();
     waypoint = { id: c?.id ?? null, x: c ? c.start.x : at.x, z: c ? c.start.z : at.z, name: c ? c.name : [at.edge.name || 'Unnamed street', place].filter(Boolean).join(', ') };
     plot();
-    toast(waypoint.route ? `Waypoint set: ${waypoint.name} · ${metres(waypoint.route.length)}` : `Waypoint set: ${waypoint.name}`);
+    toast(waypoint.route ? `Waypoint set: ${waypoint.name} · ${distanceText(waypoint.route.length)}` : `Waypoint set: ${waypoint.name}`);
     cityMap.refresh();
     emit({ type: 'waypoint', id: waypoint.id, x: waypoint.x, z: waypoint.z });
     return waypointInfo();
@@ -407,7 +408,7 @@ export function attachPlayground(ctx) {
       arrow.hidden = false;
       const bearing = Math.atan2(h.target.x - me.x, -(h.target.z - me.z)), look = Math.atan2(viewDir.x, -viewDir.z);
       arrow.querySelector('svg').style.transform = `rotate(${bearing - look}rad)`;
-      arrow.querySelector('span').textContent = `${h.target.label} · ${Math.round(Math.hypot(h.target.x - me.x, h.target.z - me.z))} m`;
+      arrow.querySelector('span').textContent = `${h.target.label} · ${distanceText(Math.hypot(h.target.x - me.x, h.target.z - me.z))}`;
     } else arrow.hidden = true;
   }
 
@@ -486,7 +487,7 @@ export function attachPlayground(ctx) {
       arrow.hidden = false;
       arrow.classList.add('way');
       arrow.querySelector('svg').style.transform = `rotate(${Math.atan2(aim.x - me.x, -(aim.z - me.z)) - Math.atan2(viewDir.x, -viewDir.z)}rad)`;
-      arrow.querySelector('span').textContent = `${waypoint.name} · ${metres(waypoint.route ? Math.max(0, waypoint.route.length - waypoint.s) : Math.hypot(waypoint.x - me.x, waypoint.z - me.z))}`;
+      arrow.querySelector('span').textContent = `${waypoint.name} · ${distanceText(waypoint.route ? Math.max(0, waypoint.route.length - waypoint.s) : Math.hypot(waypoint.x - me.x, waypoint.z - me.z))}`;
     } else arrow.classList.remove('way');
     if (phase !== 'count' && phase !== 'run') count.hidden = true;
     if (part && run) { try { part.update(run.state, dt); } catch (error) { console.warn('playground view part', error); dropPart(); } }

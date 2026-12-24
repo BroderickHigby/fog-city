@@ -1,5 +1,6 @@
 // The relics' rules: who is near, which ones are drawn, when one is found and what it pays.
 // Pure: no DOM, no three.js, no clock. index.js feeds it the game; view.js and radar.js show the result.
+import { FOOT, distanceText } from '../units.mjs';
 
 /** The radar wakes, and the beam shows, when an unfound relic is this near (m). */
 export const RADAR_M = 300;
@@ -118,11 +119,8 @@ export function compass(fx, fz, tx, tz) {
   const deg = (Math.atan2(tx - fx, fz - tz) * 180) / Math.PI;
   return WINDS[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
 }
-/** A distance for a sentence, as the game writes them (650 m, 1.2 km), rounded so it does not pretend to aim. */
-export function rough(m) {
-  if (!Number.isFinite(m)) return '';
-  return m < 950 ? Math.max(50, Math.round(m / 50) * 50) + ' m' : (m < 9950 ? (m / 1000).toFixed(1) : String(Math.round(m / 1000))) + ' km';
-}
+/** A distance for a sentence, as the game writes them (450 ft, 1.2 mi), rounded so it does not pretend to aim. */
+export const rough = (m) => (Number.isFinite(m) ? distanceText(Math.max(50 * FOOT, m)) : '');
 
 /** Wallet ids: one payment each, for ever (the meter pays an id once). */
 export const walletId = Object.freeze({

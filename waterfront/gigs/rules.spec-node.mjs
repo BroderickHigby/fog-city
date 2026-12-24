@@ -145,8 +145,8 @@ test('fold counts different things once each', () => {
 test('fold: what counts for each kind of gig', () => {
   const moves = (tpl, e, more) => fold(gig(tpl, more), e).have > 0;
   // fares
-  assert.equal(moves('fare-long', fare({ metres: 999 })), false);
-  assert.equal(moves('fare-long', fare({ metres: 1000 })), true);
+  assert.equal(moves('fare-long', fare({ metres: 800 })), false);
+  assert.equal(moves('fare-long', fare({ metres: 805 })), true, 'half a mile');
   assert.equal(moves('fare-long', fare({ metres: 1400, mode: 'ride_along' })), false);
   // races
   assert.equal(moves('race-finish', race({ how: 'line' })), true);

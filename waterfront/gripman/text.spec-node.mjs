@@ -36,7 +36,7 @@ test('the card says the next goal and how far it is, and what to press', () => {
   const run = { s: 100, to: 3392.8 };
   const stop = { kind: 'stop', name: 'Geary St', on: 2, off: 1, need: 300, boarded: 120 };
   const bell = { kind: 'bell', name: 'Pacific Ave' }, mark = { kind: 'letgo', name: 'California St' };
-  assert.deepEqual(cueText({ goal: stop, d: 120.4, cue: null }, run), { glyph: '●', title: 'Stop: Geary St', short: 'Stop: Geary St', value: '120 m', tone: 'gold' });
+  assert.deepEqual(cueText({ goal: stop, d: 120.4, cue: null }, run), { glyph: '●', title: 'Stop: Geary St', short: 'Stop: Geary St', value: '400 ft', tone: 'gold' });
   assert.equal(cueText({ goal: stop, d: 6, cue: 'now' }, run).title, 'Let go now (S) to stop');
   assert.equal(cueText({ goal: stop, d: 6, cue: 'now' }, run, { touch: true }).title, 'Let go now to stop', 'the lever is on the card');
   assert.deepEqual(cueText({ goal: stop, d: 0, cue: 'board' }, run), { glyph: '●', title: 'Geary St: 2 on · 1 off', short: '2 on · 1 off', value: '3 s', tone: 'mint' });
@@ -44,21 +44,21 @@ test('the card says the next goal and how far it is, and what to press', () => {
   assert.equal(cueText({ goal: stop, d: 9, cue: 'short' }, run, { touch: true }).title, 'Short of Geary St: grip a moment');
   assert.equal(cueText({ goal: stop, d: 0, cue: 'ready' }, run, { touch: true }).title, 'All aboard: grip to go');
   assert.equal(cueText({ goal: bell, d: 30, cue: 'ring' }, run, { touch: true }).title, 'Ring (Horn) for Pacific Ave');
-  assert.deepEqual(cueText({ goal: bell, d: 40, cue: 'ring' }, run), { glyph: '♪', title: 'Ring (H) for Pacific Ave', short: 'Ring (H)', value: '40 m', tone: 'blue' });
+  assert.deepEqual(cueText({ goal: bell, d: 40, cue: 'ring' }, run), { glyph: '♪', title: 'Ring (H) for Pacific Ave', short: 'Ring (H)', value: '150 ft', tone: 'blue' });
   assert.equal(cueText({ goal: bell, d: 140, cue: null }, run).title, 'Ring for Pacific Ave');
-  assert.deepEqual(cueText({ goal: mark, d: 120, cue: null }, run), { glyph: '▲', title: 'Let go: California St', short: 'Let go: California St', value: '120 m', tone: 'gold' });
+  assert.deepEqual(cueText({ goal: mark, d: 120, cue: null }, run), { glyph: '▲', title: 'Let go: California St', short: 'Let go: California St', value: '400 ft', tone: 'gold' });
   assert.equal(cueText({ goal: mark, d: 4, cue: 'now' }, run, { touch: true }).short, 'Let go now');
   assert.equal(cueText({ goal: mark, d: 4, cue: 'now' }, run).tone, 'coral');
   assert.equal(cueText({ goal: mark, d: -1, cue: 'late' }, run).title, 'Let go! (S) California St');
-  assert.deepEqual(cueText(null, run, { to: 'Hyde & Beach' }), { glyph: '→', title: 'To Hyde & Beach', short: 'To Hyde & Beach', value: '3.3 km', tone: 'gold' });
+  assert.deepEqual(cueText(null, run, { to: 'Hyde & Beach' }), { glyph: '→', title: 'To Hyde & Beach', short: 'To Hyde & Beach', value: '2.0 mi', tone: 'gold' });
   for (const cue of [null, 'now', 'coast', 'short', 'board', 'ready', 'late', 'ring']) for (const goal of [stop, bell, mark]) {
     const x = cueText({ goal, d: 5, cue }, run, { touch: true });
     assert.ok(x.short.length <= 22, 'short enough for a phone: ' + x.short);
   }
   assert.equal(tableText({ phase: 'turn' }, { end: 'Hyde & Beach' }).title, 'Turntable · to Hyde & Beach');
   assert.equal(tableText({ phase: 'board' }, { end: 'Hyde & Beach' }).title, 'Boarding · to Hyde & Beach');
-  assert.equal(distanceText(5.6), '6 m');
-  assert.equal(distanceText(-3), '0 m');
+  assert.equal(distanceText(5.6), '20 ft');
+  assert.equal(distanceText(-3), '0 ft');
   assert.equal(scoreLine(96, 0), '96');
   assert.equal(scoreLine(88, 24.2), '88 · 24 s late');
   assert.ok(controlsText(true).includes('Horn') && controlsText(false).includes('W takes the grip'));

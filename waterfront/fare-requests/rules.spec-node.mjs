@@ -136,7 +136,7 @@ test('the words fit the card and name the sight', () => {
 
 test('the card says the request and its state in a few words', () => {
   const scenic = ride('scenic', [{ car: { x: -500, heading: 0 } }]);
-  assert.deepEqual(cardText(scenic), { title: 'Scenic way', value: '600 m →', goal: 'Pass the Painted Ladies', state: 'open' });
+  assert.deepEqual(cardText(scenic), { title: 'Scenic way', value: '0.4 mi →', goal: 'Pass the Painted Ladies', state: 'open' });
   assert.equal(cardText(ride('scenic', [{ car: { x: 90 } }])).value, '✓ seen');
   assert.equal(cardText(ride('late', [{ fare: { left: 40 } }])).value, '25 s');
   assert.equal(cardText(ride('late', [{ fare: { left: 5 } }])).value, 'too slow');

@@ -25,7 +25,7 @@ export const FEATS = Object.freeze([
   // ---------------------------------------------------------------- Air: read from the car every frame
   F('air', 'air-1s', 'Lift-off', 75, 'A full second in the air.', 'Take a hill crest fast: Russian Hill and Telegraph Hill are full of them.'),
   F('air', 'air-2s', 'Hang time', 250, 'Two seconds in the air.', 'Only the biggest crests at full speed. Chestnut St on Russian Hill throws hardest.'),
-  F('air', 'air-long', 'Long jump', 150, '25 m covered in one jump.', 'Speed is distance: hit a crest flat out and keep it straight.'),
+  F('air', 'air-long', 'Long jump', 150, '80 ft covered in one jump.', 'Speed is distance: hit a crest flat out and keep it straight.'),
   F('air', 'air-stick', 'Stick the landing', 100, 'A second of air, landed soft and straight.', 'After a second of air, come down level and pointing the way you flew.'),
   F('air', 'air-triple', 'Hop, skip, jump', 125, 'Three jumps in 20 seconds without a scrape.', 'A street of crests in a row: half a second of air each, no scrape between.'),
   F('air', 'air-25', 'Frequent flyer', 100, '25 jumps of half a second or more.', 'Every jump of half a second counts.', { goal: 25, unit: 'jumps' }),
@@ -41,9 +41,9 @@ export const FEATS = Object.freeze([
   F('streets', 'st-embarcadero', 'The whole Embarcadero', 150, 'The Embarcadero from the Wharf to the ballpark in one go.', 'Along the piers from Fisherman\'s Wharf to the ballpark, either way.'),
   F('streets', 'st-great-hwy', 'The Great Highway', 200, 'All of the Great Highway along Ocean Beach in one go.', 'From the Cliff House to Skyline Blvd, either way, on the far west edge.'),
   F('streets', 'st-hyde', 'Hyde Street, hill to bay', 125, 'Hyde St from California St to the bay in one go.', 'Follow the cable car line from California St down to Beach St.'),
-  F('streets', 'st-clean-3', 'Clean three', 75, '3 km in one drive without a scrape.', 'Keep it off the walls and the other cars for 3 km.'),
-  F('streets', 'st-clean-10', 'Clean ten', 300, '10 km in one drive without a scrape.', 'Ten kilometers without touching a thing. The Great Highway helps.'),
-  F('streets', 'st-50k', 'Fifty kilometers', 150, '50 km driven at the wheel.', 'Every kilometer you drive yourself counts.', { goal: 50, unit: 'km' }),
+  F('streets', 'st-clean-3', 'Clean two', 75, 'Two miles in one drive without a scrape.', 'Keep it off the walls and the other cars for two miles.'),
+  F('streets', 'st-clean-10', 'Clean six', 300, 'Six miles in one drive without a scrape.', 'Six miles without touching a thing. The Great Highway helps.'),
+  F('streets', 'st-50k', 'Thirty miles', 150, '30 miles driven at the wheel.', 'Every mile you drive yourself counts.', { goal: 30, unit: 'miles' }),
   // ---------------------------------------------------------------- Sights: a place at a time of day (V, or Weather in the menu)
   F('sights', 'sky-fog-fare', 'Fog runner', 75, 'A fare finished in the marine fog.', 'Set the weather to Marine fog (V), then take a fare.'),
   F('sights', 'sky-coit-night', 'Coit after dark', 100, 'Up to Coit Tower at night.', 'Set the weather to Night (V) and drive up Telegraph Hill Blvd.'),
@@ -62,7 +62,7 @@ export const FEATS = Object.freeze([
   // ---------------------------------------------------------------- Cabbie
   F('cabbie', 'cab-10', 'Regular', 75, 'Ten fares finished.', 'Press E (or tap Find a fare) and drive the rider there.', { goal: 10, unit: 'fares' }),
   F('cabbie', 'cab-50', 'Fifty fares', 250, 'Fifty fares finished.', 'A shift is five fares in a row.', { goal: 50, unit: 'fares' }),
-  F('cabbie', 'cab-long', 'Cross-town fare', 150, 'A fare of 5 km or more.', 'Some riders go a long way: take the far ones.'),
+  F('cabbie', 'cab-long', 'Cross-town fare', 150, 'A fare of 3 miles or more.', 'Some riders go a long way: take the far ones.'),
   F('cabbie', 'cab-clean-shift', 'Clean shift', 250, 'Five fares in one shift without a scrape.', 'Start a shift and drive five riders without touching a thing.'),
   F('cabbie', 'cab-requests', 'Five-star service', 150, 'Five riders\' requests met.', 'Riders ask for things on the way: do what they ask.', { goal: 5, unit: 'requests' }),
   F('cabbie', 'cab-happenings', 'Right place, right time', 100, 'Three happenings in the city.', 'Something happens somewhere for a few minutes: get there in time.', { goal: 3, unit: 'happenings' }),

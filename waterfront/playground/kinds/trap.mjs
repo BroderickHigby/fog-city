@@ -1,5 +1,6 @@
 // Speed trap: the speed through the gate. Pure: no DOM, no three.js, no clock.
 import { MPH, forward, frame, local, makeRun, medalFor } from './shared.mjs';
+import { countdownText } from '../../units.mjs';
 
 const RULES = Object.freeze({ seconds: 40, gate: 12 });
 
@@ -32,7 +33,7 @@ export const trap = Object.freeze({
       st.prevAlong = f.along;
       if (left <= 0) return { status: 'failed', reason: 'Out of time.', hud: st.hud, events };
       hud({ clock: left, progress: Math.max(0, Math.min(1, 1 + f.along / ch.runUp)), target: { x: ch.gate.x, z: ch.gate.z, label: 'Camera' },
-        lines: [`${Math.round(Math.abs(car.speed) * MPH)} mph · camera in ${Math.max(0, Math.round(-f.along))} m`] });
+        lines: [`${Math.round(Math.abs(car.speed) * MPH)} mph · camera in ${countdownText(-f.along)}`] });
     });
   },
 });

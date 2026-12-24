@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CITY_PAY, CITY_STEPS, DISTRICT_STEPS, awayText, cityPay, cityPercentText, districtFullPay, districtPay, kmNumber, kmOf, nextStep,
+  CITY_PAY, CITY_STEPS, DISTRICT_STEPS, awayText, cityPay, cityPercentText, districtFullPay, districtPay, miles, milesOf, nextStep,
   percentText, stepsPassed,
 } from './rules.mjs';
 
@@ -61,10 +61,11 @@ test('a percent never reads 0% once something is driven, nor 100% before all of 
 });
 
 test('kilometres and distances read short', () => {
-  assert.equal(kmNumber(430), '0.4');
-  assert.equal(kmNumber(48_400), '48.4');
-  assert.equal(kmNumber(1_950_600), '1,951');
-  assert.equal(kmOf(18_600, 48_400), '18.6 of 48.4 km');
-  assert.equal(awayText(347), '350 m');
-  assert.equal(awayText(2_430), '2.4 km');
+  assert.equal(miles(430), '0.3');
+  assert.equal(miles(48_400), '30.1');
+  assert.equal(miles(1_950_600), '1,212');
+  assert.equal(milesOf(18_600, 48_400), '11.6 of 30.1 mi');
+  assert.equal(awayText(47), '150 ft');
+  assert.equal(awayText(347), '0.2 mi');
+  assert.equal(awayText(2_430), '1.5 mi');
 });

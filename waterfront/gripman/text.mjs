@@ -6,6 +6,7 @@
 // riders and the bells, and it takes the credit. The gripman overrides it. The jokes are on the startup, never on the
 // crew, the riders or the city.
 import { hashText } from './goals.mjs';
+import { distanceText } from '../units.mjs';
 
 export const PRODUCT = 'ClampMind';
 
@@ -49,11 +50,7 @@ export function caption(kind, serial = 0, n = 0, vars = {}) {
   return line.replace(/\{(\w+)\}/g, (m, k) => (all[k] !== undefined ? String(all[k]) : m));
 }
 
-/** A distance for the card: "6 m", "120 m", "1.2 km". */
-export function distanceText(m) {
-  const d = Math.max(0, Math.round(m));
-  return d < 1000 ? d + ' m' : (d / 1000).toFixed(1) + ' km';
-}
+export { distanceText };
 
 /** The keys, for the card (on a touch screen the card's own lever button takes and drops the grip: no key to name). */
 export function keysFor(touch) {

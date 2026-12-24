@@ -284,8 +284,8 @@ test('the texts: clock and distance as a driver reads them, every line short and
   assert.equal(clockText(161 * 60), '2:41');
   assert.equal(clockText(1), '0:01');
   assert.equal(clockText(-5), '0:00');
-  assert.equal(distanceText(347), '350 m');
-  assert.equal(distanceText(1234), '1.2 km');
+  assert.equal(distanceText(47), '150 ft');
+  assert.equal(distanceText(1234), '0.8 mi');
   for (const k of Object.values(KINDS)) {
     for (const [title, line] of [...k.lines, ...(k.fog ?? [])]) {
       const w = { street: 'Valencia St', district: 'Mission', sight: 'Coit Tower', challenge: 'Filbert Drop', clock: '3:00' };

@@ -17,10 +17,10 @@ test('a new career starts at nothing and keeps what it is given', () => {
   assert.equal(storage.writes, 0, 'reading writes nothing');
 
   const line = career.take('fare', { mode: 'drive', metres: 900, cents: 2450 });
-  assert.deepEqual(line, { kind: 'fare', xp: 96, label: 'Fare', detail: '900 m' });
+  assert.deepEqual(line, { kind: 'fare', xp: 96, label: 'Fare', detail: '0.6 mi' });
   assert.equal(career.get().xp, 96);
   assert.equal(career.get().by.fare, 96);
-  assert.deepEqual(career.get().log, [{ k: 'fare', l: 'Fare', d: '900 m', x: 96, n: 1 }]);
+  assert.deepEqual(career.get().log, [{ k: 'fare', l: 'Fare', d: '0.6 mi', x: 96, n: 1 }]);
   assert.equal(career.dirty(), true);
   assert.equal(storage.writes, 0, 'an event is kept in memory until save()');
   assert.equal(career.save(), true);

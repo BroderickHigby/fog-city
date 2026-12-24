@@ -15,6 +15,7 @@ import { buildItinerary, makeRoute } from '../../route.mjs';
 import { COURSE_RULES, windowedRoute } from '../../race/courses.mjs';
 import { advanceProgress, createProgress, crossed, wrongWay } from '../../race/course.mjs';
 import { clock, makeRun, medalFor } from './shared.mjs';
+import { countdownText, miles } from '../../units.mjs';
 
 /**
  * The jar (tuned on the game's own car on these routes and on recorded drives in the game, cargo.spec-node.mjs):
@@ -204,7 +205,7 @@ export const cargo = Object.freeze({
     const p = course.startPose;
     return { ...c, course, start: { x: p.x, z: p.z, heading: p.heading } };
   },
-  goal: (c, where) => `Par ${clock(c.par)} · ` + (where === 'card' ? 'gold: slosh under half' : `${(c.course.length / 1000).toFixed(1)} km`),
+  goal: (c, where) => `Par ${clock(c.par)} · ` + (where === 'card' ? 'gold: slosh under half' : `${miles(c.course.length)} mi`),
   /** `extra.course`: the course to run (the challenge's own when left out); `extra.slosh`: the jar (SLOSH). */
   createRun(ch, extra = {}) {
     const c = extra.course ?? ch.course, par = ch.par, P = extra.slosh ?? SLOSH;
@@ -221,10 +222,10 @@ export const cargo = Object.freeze({
       if (crossed(st.progress, c.finish, c.gates)) return { status: 'done', result: { ...cargoScore(s.t, par, jar.peak), seconds: s.t, peak: jar.peak }, hud: st.hud, events };
       if (s.t > par * RULES.limit) return { status: 'failed', reason: 'Out of time. The starter went flat.', hud: st.hud, events };
       const ahead = c.route.at(Math.min(c.finish, st.progress.best + 45));
-      const left = Math.round(Math.max(0, c.finish - st.progress.best)), off = st.progress.dist > 25;
+      const left = Math.max(0, c.finish - st.progress.best), toGo = countdownText(left) + ' to go', off = st.progress.dist > 25;
       // (one line, so the run box stays clear of the steering pad on a phone held sideways)
-      hud({ clock: s.t, progress: 1 - left / c.length, target: { x: ahead.x, z: ahead.z, label: left + ' m to go' },
-        lines: [wrongWay(st.progress) ? 'Wrong way!' : off ? 'Back to the route' : s.t < st.hintUntil ? `${st.hint} · ${left} m to go` : `${left} m to go · par ${clock(par)}`],
+      hud({ clock: s.t, progress: 1 - left / c.length, target: { x: ahead.x, z: ahead.z, label: toGo },
+        lines: [wrongWay(st.progress) ? 'Wrong way!' : off ? 'Back to the route' : s.t < st.hintUntil ? `${st.hint} · ${toGo}` : `${toGo} · par ${clock(par)}`],
         meter: { label: `Slosh ${Math.floor(jar.level * 100)}%`, value: jar.level, tone: '#e9d3a6', warn: 0.75 } });
     });
   },

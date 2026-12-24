@@ -103,11 +103,7 @@ export function clockText(ticks) {
   const s = Math.max(0, Math.ceil((Number.isFinite(ticks) ? ticks : 0) / 60));
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 }
-/** Metres as a driver reads them: "350 m", "1.2 km". */
-export function distanceText(m) {
-  const d = Math.max(0, Number.isFinite(m) ? m : 0);
-  return d < 950 ? Math.round(d / 10) * 10 + ' m' : (d / 1000).toFixed(1) + ' km';
-}
+export { distanceText, withinText } from '../units.mjs';
 /** A line with its {words} filled in (a word with no value is left as it is: a spec catches it). */
 export function fill(text, words) {
   return String(text).replace(/\{(\w+)\}/g, (m, k) => (words[k] !== undefined && words[k] !== null ? String(words[k]) : m));

@@ -7,7 +7,7 @@
 import { MapAtlas } from '../../src/ui/map-atlas.ts';
 import coastSites from '../landscape/surfaces.json' with { type: 'json' };
 import fortMason from '../landscape/fort-mason/surfaces.json' with { type: 'json' };
-import { metres } from './waypoint.mjs';
+import { FOOT, MILE, distanceText } from '../units.mjs';
 import { ONLINE_INK, onlineCount, onlineDrivers } from '../multiplayer/online-store.mjs';
 
 export const MAP_INK = Object.freeze({
@@ -17,6 +17,8 @@ export const MAP_INK = Object.freeze({
 });
 const MEDAL = { gold: '#f7c774', silver: '#cfd8dc', bronze: '#c98a4b' };
 const coast = [...coastSites, ...fortMason];
+/** The scale bar's lengths [m, words]: the one nearest to 110 px on the page is drawn. */
+const SCALE = [[100 * FOOT, '100 ft'], [250 * FOOT, '250 ft'], [500 * FOOT, '500 ft'], [1000 * FOOT, '1,000 ft'], [MILE / 4, '¼ mi'], [MILE / 2, '½ mi'], [MILE, '1 mi'], [2 * MILE, '2 mi'], [5 * MILE, '5 mi']];
 const MAIN = new Set(['arterial', 'collector']), FREE = new Set(['freeway', 'ramp']), WALK = new Set(['stairs', 'path']);
 
 /** Icons drawn in a box from -1 to 1. Each kind brings its own (kinds/<kind>.mjs `icon`): the pin, the legend and the list all use it. */
@@ -460,10 +462,10 @@ export function createCityMap(opts) {
     ink.beginPath(); ink.moveTo(0, -14); ink.lineTo(5, -2); ink.lineTo(-5, -2); ink.closePath(); ink.fillStyle = '#ff6b5a'; ink.fill();
     ink.font = '800 10px system-ui,sans-serif'; ink.textAlign = 'center'; ink.textBaseline = 'middle'; ink.fillStyle = '#eef2f5'; ink.fillText('N', 0, 8);
     ink.restore();
-    const want = 110 / k, step = [50, 100, 200, 250, 500, 1000, 2000, 5000].reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a));
+    const want = 110 / k, [step, label] = SCALE.reduce((a, b) => (Math.abs(b[0] - want) < Math.abs(a[0] - want) ? b : a));
     ink.fillStyle = 'rgba(13,18,23,.82)'; ink.fillRect(12, H - 34, step * k + 16, 24);
     ink.strokeStyle = '#eef2f5'; ink.lineWidth = 2; ink.beginPath(); ink.moveTo(20, H - 20); ink.lineTo(20, H - 15); ink.lineTo(20 + step * k, H - 15); ink.lineTo(20 + step * k, H - 20); ink.stroke();
-    ink.font = '600 10.5px system-ui,sans-serif'; ink.textAlign = 'left'; ink.fillStyle = '#eef2f5'; ink.fillText(step >= 1000 ? step / 1000 + ' km' : step + ' m', 24, H - 25);
+    ink.font = '600 10.5px system-ui,sans-serif'; ink.textAlign = 'left'; ink.fillStyle = '#eef2f5'; ink.fillText(label, 24, H - 25);
   }
 
   function frame(now) {
@@ -502,7 +504,7 @@ export function createCityMap(opts) {
     const c = wp.id ? list.find((o) => o.id === wp.id) : null;
     selBox.style.setProperty('--k', c ? kinds[c.kind].colour : MAP_INK.route);
     const meta = el('div', { className: 'meta' });
-    meta.append(el('span', {}, el('b', { textContent: wp.route ? metres(Math.max(0, wp.route.length - (wp.s ?? 0))) : '–' }), ' by road'));
+    meta.append(el('span', {}, el('b', { textContent: wp.route ? distanceText(Math.max(0, wp.route.length - (wp.s ?? 0))) : '–' }), ' by road'));
     const row = el('div', { className: 'row' });
     const clear = el('button', { textContent: 'Clear waypoint' }); clear.onclick = () => { opts.clear(); };
     const jump = el('button', { className: 'jump', textContent: 'Jump there', title: 'Put the cab on this street now (double-click the map does the same)' }); jump.onclick = () => { opts.jump?.(); };

@@ -197,7 +197,7 @@ test('a street left for too long, a skipped gate or a scrape on a clean block en
   assert.ok(c.done.has('st-great-hwy'));
 });
 
-test('clean kilometers end at a scrape; the lifetime kilometers last', () => {
+test('clean miles end at a scrape; the lifetime miles last', () => {
   const r = rig();
   r.place(0, 0, 25);
   r.go([[0, 0], [2900, 0]], { speed: 25, every: 20 });

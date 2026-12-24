@@ -5,6 +5,7 @@
 // The DOM is written only when the band changes (in the show mode: the metres, four times a second).
 import { addStyle, el } from '../loops/ui.js';
 import { BAND_WORDS, RELIC_LIGHT } from './rules.mjs';
+import { distanceText } from '../units.mjs';
 
 const CSS = `
 #relic-radar{display:flex;align-items:center;gap:8px;padding:5px 12px 6px 9px;border-radius:10px;background:rgba(15,26,29,.84);border-left:3px solid ${RELIC_LIGHT};box-shadow:0 4px 16px rgba(0,0,0,.3);font:600 13px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;color:#f8f1df;white-space:nowrap}
@@ -53,7 +54,7 @@ export function createRadar({ showAll = false } = {}) {
     }
     if (metres && (wait -= ticks) <= 0) {
       wait = 15;
-      const text = Number.isFinite(m) ? Math.round(m) + ' m' : '';
+      const text = Number.isFinite(m) ? distanceText(m) : '';
       if (text !== lastM) { lastM = text; metres.textContent = text; }
     }
   }

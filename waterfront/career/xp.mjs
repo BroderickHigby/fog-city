@@ -24,6 +24,7 @@
 // Repeating a thing is never a farm: what can be done once pays once, and award() keeps what was paid in
 // `seen` (the career record: record.mjs) so that a medal, a postcard, a relic or a district pays nothing twice,
 // also when the event comes again after another module's record was lost.
+import { MILE, distanceText } from '../units.mjs';
 
 export const XP = Object.freeze({
   fare: 60, farePerMetre: 0.04, fareMaxMetres: 6000, rideAlong: 10,
@@ -70,11 +71,7 @@ const line = (kind, xp, label, detail = null) => ({ kind, xp, label, detail: cli
 /** An XP amount an event names, kept between the least and the most of its kind (`plain` when it names none). */
 const named = (v, r) => (Number.isFinite(v) && v > 0 ? Math.round(Math.min(r.most, Math.max(r.least, v))) : r.plain);
 
-/** Metres as a driver reads them: "850 m", "1.2 km". */
-export function distanceText(m) {
-  const d = Math.max(0, num(m)), tens = Math.round(d / 10) * 10;
-  return tens < 1000 ? tens + ' m' : (d / 1000).toFixed(d < 9950 ? 1 : 0) + ' km';
-}
+export { distanceText };
 const PLACE = ['', '1st', '2nd', '3rd'];
 export const placeText = (n) => PLACE[n] ?? n + 'th';
 
@@ -214,7 +211,7 @@ export function award(seen, type, e, env = {}) {
 
 /** What the panel says under "What earns XP": [label, what it pays], in the order a new driver meets them. */
 export const XP_GUIDE = Object.freeze([
-  ['A fare', XP.fare + ' XP, and ' + XP.farePerMetre * 100 + ' more for each 100 m'],
+  ['A fare', XP.fare + ' XP, and about ' + Math.round(XP.farePerMetre * MILE / 5) * 5 + ' more for each mile'],
   ['A race', XP.raceFinish + ' XP to finish, ' + XP.raceSecond + ' for second, ' + XP.raceWin + ' to win'],
   ['A Playground run', XP.run + ' XP, ' + XP.runBest + ' for a new best'],
   ['A first medal', 'Bronze ' + XP.medals[1] + ', silver ' + (XP.medals[1] + XP.medals[2]) + ', gold ' + (XP.medals[1] + XP.medals[2] + XP.medals[3]) + ' XP, once for each challenge'],

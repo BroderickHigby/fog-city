@@ -9,6 +9,7 @@
 // 16 cm step the tyres can climb (curbs.mjs), not a wall. A gentle touch resets `car.sinceContact` without
 // counting in `hits` (src/sim/car.ts).
 import { DEG, clock, forward, local, makeRun, medalFor, wrap } from './shared.mjs';
+import { countdownText } from '../../units.mjs';
 
 const RULES = Object.freeze({
   seconds: 60,            // to park and turn the wheels (Officer Bollard's inspection is not counted)
@@ -188,7 +189,7 @@ export const curb = Object.freeze({
       const hill = hillLine(ch);
       if (st.phase === 'approach') {
         const near = m.dist < 14;
-        const say = !near ? `The box: ${Math.round(m.dist)} m` : m.inside ? (standing ? 'Hold it there' : 'Stop inside the box')
+        const say = !near ? `The box: ${countdownText(m.dist)}` : m.inside ? (standing ? 'Hold it there' : 'Stop inside the box')
           : m.angle > R.maxAngle ? 'Line up with the curb' : 'Fit the car inside the box';
         hud({ clock: Math.max(0, left), lines: [hill, say], progress: clamp01(1 - m.dist / Math.max(1, ch.runUp)),
           target: near ? null : { x: ch.box.x, z: ch.box.z, label: 'Parking spot' },

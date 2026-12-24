@@ -109,7 +109,7 @@ test('a gig that names a place says it as the map does', () => {
   assert.equal(titleOf({ tpl: 'pg-kind', arg: 'drift', need: 1 }), 'Win a medal in a drift zone');
   assert.equal(titleOf({ tpl: 'pg-kind', arg: 'photo', need: 1 }), 'Win a medal on a photo hunt');
   assert.equal(titleOf({ tpl: 'fare-cash-m', need: 10000 }), 'Earn $100 in fares');
-  assert.equal(titleOf({ tpl: 'fare-far', need: 4000 }), 'Drive riders 4 km in all');
+  assert.equal(titleOf({ tpl: 'fare-far', need: 4024 }), 'Drive riders 2.5 miles in all');
   assert.equal(titleOf({ tpl: 'flow-points', need: 1500 }), 'Bank 1,500 points in one chain');
   // (a place the tables do not know still makes a sentence)
   assert.equal(titleOf({ tpl: 'pg-kind', arg: 'hover', need: 1 }), 'Win a medal in the Playground');
@@ -128,7 +128,9 @@ test('progress as the HUD writes it', () => {
   assert.equal(progressText({ tpl: 'street-names-m', need: 20, have: 4 }), '4/20');
   assert.equal(progressText({ tpl: 'street-blocks-l', need: 200, have: 0 }), '0/200');
   assert.equal(progressText({ tpl: 'fare-cash-m', need: 10000, have: 4275 }), '$42/$100');
-  assert.equal(progressText({ tpl: 'fare-far', need: 4000, have: 1349 }), '1.3/4 km');
+  assert.equal(progressText({ tpl: 'fare-far', need: 4024, have: 1349 }), '0.8/2.5 mi');
+  assert.equal(progressText({ tpl: 'fare-far', need: 4024, have: 4000 }), '2.4/2.5 mi', 'not done until it is driven');
+  assert.equal(progressText({ tpl: 'fare-far', need: 4024, have: 4024 }), '2.5/2.5 mi');
   assert.equal(progressText({ tpl: 'flow-x3', need: 3, have: 2 }), '×2/×3');
   assert.equal(progressText({ tpl: 'flow-x3', need: 3, have: 0 }), '×1/×3');
   assert.equal(progressText({ tpl: 'flow-x3', need: 3, have: 2.5 }), '×2.5/×3');

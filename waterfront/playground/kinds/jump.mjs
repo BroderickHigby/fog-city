@@ -2,6 +2,7 @@
 // placement.spec-node.mjs) or a Crissy Field ramp truck (waterfront/stunts). Score: the distance and the
 // air time, times the landing. Pure: no DOM, no three.js, no clock.
 import { MPH, forward, frame, local, makeRun, medalFor, wrap } from './shared.mjs';
+import { countdownText, feetText } from '../../units.mjs';
 
 const RULES = Object.freeze({ seconds: 30, lane: 14, before: 15, after: 90 });
 
@@ -22,7 +23,7 @@ export function jumpScore({ dist, air, land }, par) {
   const score = jumpPoints(dist, air, l.factor);
   // (the medals: par is the test distance from the marker's run-up; its air is about dist / 20 m/s)
   const ref = jumpPoints(par, par / 20);
-  return { score, medal: medalFor(score, [ref * 0.4, ref * 0.7, ref * 0.95]), detail: `${dist.toFixed(1)} m, ${air.toFixed(2)} s air · ${l.label}` };
+  return { score, medal: medalFor(score, [ref * 0.4, ref * 0.7, ref * 0.95]), detail: `${feetText(dist)}, ${air.toFixed(2)} s air · ${l.label}` };
 }
 
 export const jump = Object.freeze({
@@ -47,7 +48,7 @@ export const jump = Object.freeze({
     const { fx, fz } = forward(heading);
     return { ...c, crest, heading, runUp, start: { x: crest.x - fx * runUp, z: crest.z - fz * runUp, heading } };
   },
-  goal: (c) => `Gold: ${c.par} m, clean`,
+  goal: (c) => `Gold: ${feetText(c.par)}, clean`,
   createRun(ch) {
     return makeRun({ phase: 'approach', lastGround: null, takeoff: null, maxAir: 0 }, (s, st, events, hud) => {
       const car = s.car;
@@ -75,7 +76,7 @@ export const jump = Object.freeze({
       }
       if (left <= 0) return { status: 'failed', reason: 'Out of time.', hud: st.hud, events };
       hud({ clock: left, progress: Math.max(0, Math.min(1, (f.along + ch.runUp) / ch.runUp)),
-        lines: [st.phase === 'air' ? 'In the air!' : `${Math.round(car.speed * MPH)} mph · crest in ${Math.max(0, Math.round(-f.along))} m`],
+        lines: [st.phase === 'air' ? 'In the air!' : `${Math.round(car.speed * MPH)} mph · crest in ${countdownText(-f.along)}`],
         target: st.phase === 'approach' ? { x: ch.crest.x, z: ch.crest.z, label: 'Crest' } : null });
     });
   },

@@ -5,7 +5,7 @@
 //
 // Cheap by design: the frame builds two strings and writes to the page only what changed; nothing measures the page.
 import { addStyle, el, money } from '../loops/ui.js';
-import { KINDS, SLOW_MPS, clockText, distanceText } from './kinds.mjs';
+import { KINDS, SLOW_MPS, clockText, distanceText, withinText } from './kinds.mjs';
 
 /** The clock turns to a warning this near the end (ticks, 30 s). */
 export const LATE_TICKS = 1800;
@@ -50,7 +50,7 @@ export function askText(h, car, paused) {
   switch (h.kind) {
     case 'slow': return h.pass ? Math.round(Math.abs(car?.speed ?? 0) * MPH) + ' mph' + (Math.abs(car?.speed ?? 0) > SLOW_MPS ? ': slow down' : ': keep it under 15') : 'Drive the blocks under 15 mph';
     case 'convoy': return 'Stop ' + Math.min(3, (h.next ?? 0) + 1) + ' of 3';
-    case 'photo': return car && Math.hypot(car.x - h.x, car.z - h.z) <= h.r ? 'In range: take the photo' : 'Get within ' + distanceText(h.r) + ', take a photo';
+    case 'photo': return car && Math.hypot(car.x - h.x, car.z - h.z) <= h.r ? 'In range: take the photo' : 'Get within ' + withinText(h.r) + ', take a photo';
     case 'rush': return h.aboard ? 'Rider aboard: bonus at the drop-off' : car && Math.hypot(car.x - h.x, car.z - h.z) <= h.r ? 'Pick up a rider here' : 'Pick up a rider in ' + (h.district?.name ?? 'the area');
     case 'hotspot': return 'Double XP for a run';
     default: return k?.ask ?? '';

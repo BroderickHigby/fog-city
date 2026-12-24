@@ -2,7 +2,7 @@
 // counts, the streets that are close to done near the player, and every district with its bar. Built from the
 // panel blocks of loops/ui.js (.lp-*) so it looks like the other pages; its own classes begin with sd-.
 // Text only (textContent), every control is a real button, nothing here runs while the player drives.
-import { CITY_STEPS, DISTRICT_STEPS, awayText, cityPay, cityPercentText, districtPay, kmOf, nextStep, percentText } from './rules.mjs';
+import { CITY_STEPS, DISTRICT_STEPS, awayText, cityPay, cityPercentText, districtPay, milesOf, nextStep, percentText } from './rules.mjs';
 
 export const PAGE_CSS = `
 .sd-page{display:block}
@@ -53,7 +53,7 @@ export function renderStreetsPage(host, o) {
   page.append(
     el('div', { class: 'sd-top' },
       el('div', { class: 'lp-big', text: cityPercentText(city.percent) }),
-      el('div', { class: 'sd-top-text' }, el('b', { text: 'of San Francisco driven' }), el('span', { class: 'lp-muted', text: kmOf(city.driven, city.metres) + ' of streets' }))),
+      el('div', { class: 'sd-top-text' }, el('b', { text: 'of San Francisco driven' }), el('span', { class: 'lp-muted', text: milesOf(city.driven, city.metres) + ' of streets' }))),
     bar(el, city.percent, 'sd-citybar'),
     el('p', { class: 'lp-muted sd-next', text: next ? 'Next city milestone: ' + next + '% pays ' + money(cityPay(next)) : 'Every street in the city is driven.' }),
     el('p', { class: 'lp-muted sd-how', text: 'Drive through a block for the first time and it counts. Each district pays at 25, 50, 75 and 100%.' }),
@@ -86,6 +86,6 @@ export function renderStreetsPage(host, o) {
     return el('div', { class: 'sd-district' + (d.done ? ' done' : '') + (d.drivenBlocks ? '' : ' none'), data: { district: d.id } },
       el('div', { class: 'sd-d-head' }, el('b', { text: d.name, title: d.name }), d.id === here ? el('span', { class: 'lp-pill', text: 'You are here' }) : null, el('span', { class: 'sd-pct', text: percentText(d.percent) })),
       bar(el, d.percent),
-      el('div', { class: 'lp-muted sd-d-foot' }, el('span', { text: kmOf(d.driven, d.metres) }), el('span', { text: d.done ? 'Every block driven' : step + '% pays ' + money(districtPay(d.metres, step)) })));
+      el('div', { class: 'lp-muted sd-d-foot' }, el('span', { text: milesOf(d.driven, d.metres) }), el('span', { text: d.done ? 'Every block driven' : step + '% pays ' + money(districtPay(d.metres, step)) })));
   })));
 }

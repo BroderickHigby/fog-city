@@ -14,6 +14,7 @@
 import { FEATS, FEAT_BY_ID, GROUPS } from './list.mjs';
 import { createJudge, createTotals, countFeats } from './judge.mjs';
 import { createFeatStore } from './record.mjs';
+import { MILE } from '../units.mjs';
 import { renderFeats } from './page.js';
 
 const EVENTS = Object.freeze(['fare', 'race', 'challenge', 'postcard', 'relic', 'flow', 'request', 'happening', 'regular', 'lost', 'grip', 'viewer', 'angel']);
@@ -127,7 +128,7 @@ export function attachFeats(ctx) {
     info() {
       return { done: doneCount(), total: FEATS.length, told, last, judge: judge.info(), store: store.info(), frames,
         totals: { medalDistricts: totals.medalDistricts.length, albumPages: totals.albumPages.length, relicSets: totals.relicSets.length, cityDistricts: totals.cityDistricts.length },
-        hills: Object.keys(rec.hills), districts: Object.keys(rec.districts).length, km: +(rec.n.metres / 1000).toFixed(2), jumps: rec.n.jumps, fares: rec.n.fares };
+        hills: Object.keys(rec.hills), districts: Object.keys(rec.districts).length, miles: +(rec.n.metres / MILE).toFixed(2), jumps: rec.n.jumps, fares: rec.n.fares };
     },
     summary: () => [{ id: 'feats', label: 'Feats', value: doneCount(), of: FEATS.length }],
     sections: [{

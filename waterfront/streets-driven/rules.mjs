@@ -61,13 +61,5 @@ export function percentText(percent, digits = 1) {
 /** The city's percent: two digits while it is small (one block is 0.005% of San Francisco), then one. */
 export const cityPercentText = (percent) => percentText(percent, percent < 10 ? 2 : 1);
 
-const groups = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-/** Metres as kilometres: "0.4", "48.4", "1,962" (no unit: the caller adds " km"). */
-export function kmNumber(metres) {
-  const km = Math.max(0, metres) / 1000;
-  return km < 100 ? km.toFixed(1) : groups(Math.round(km));
-}
-/** "18.6 of 48.4 km". */
-export const kmOf = (part, whole) => kmNumber(part) + ' of ' + kmNumber(whole) + ' km';
-/** A distance to a place: "350 m" or "2.4 km" (as playground/waypoint.mjs metres()). */
-export const awayText = (m) => (m < 950 ? Math.round(m / 10) * 10 + ' m' : (m / 1000).toFixed(1) + ' km');
+/** Miles: "0.4", "48.4", "1,962" (the caller adds " mi"); "11.6 of 30.1 mi"; and a distance to a place: "350 ft", "1.4 mi". */
+export { miles, milesOf, distanceText as awayText } from '../units.mjs';

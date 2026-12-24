@@ -4,6 +4,7 @@
 import { buildCourse } from '../../race/courses.mjs';
 import { createProgress, advanceProgress, crossed, wrongWay } from '../../race/course.mjs';
 import { clock, makeRun, medalFor } from './shared.mjs';
+import { countdownText, miles } from '../../units.mjs';
 
 const RULES = Object.freeze({ cruise: 16 }); // m/s: par = route length / cruise
 
@@ -33,7 +34,7 @@ export const trial = Object.freeze({
     const course = buildCourse(roads, { id: c.id, name: c.name, stops: c.stops, start: 15, runOut: 20, bounds: c.bounds });
     return { ...c, course, par: trialPar(course.length), start: { x: course.startPose.x, z: course.startPose.z, heading: course.startPose.heading } };
   },
-  goal: (c) => `Par ${clock(c.par)} · ${(c.course.length / 1000).toFixed(1)} km`,
+  goal: (c) => `Par ${clock(c.par)} · ${miles(c.course.length)} mi`,
   /** `extra.course`: the course to run (the challenge's own when left out). */
   createRun(ch, extra = {}) {
     const c = extra.course ?? ch.course, par = ch.par;
@@ -44,9 +45,9 @@ export const trial = Object.freeze({
       if (crossed(st.progress, c.finish, c.gates)) return { status: 'done', result: { ...trialScore(s.t, par), seconds: s.t }, hud: st.hud, events };
       if (s.t > par * 3) return { status: 'failed', reason: 'Out of time.', hud: st.hud, events };
       const ahead = c.route.at(Math.min(c.finish, st.progress.best + 45));
-      const left = c.finish - st.progress.best;
-      hud({ clock: s.t, progress: 1 - left / c.length, target: { x: ahead.x, z: ahead.z, label: Math.round(left) + ' m to go' },
-        lines: [wrongWay(st.progress) ? 'Wrong way!' : near.dist > 25 ? 'Back to the route' : `${Math.round(left)} m to go · par ${clock(par)}`] });
+      const left = Math.max(0, c.finish - st.progress.best), toGo = countdownText(left) + ' to go';
+      hud({ clock: s.t, progress: 1 - left / c.length, target: { x: ahead.x, z: ahead.z, label: toGo },
+        lines: [wrongWay(st.progress) ? 'Wrong way!' : near.dist > 25 ? 'Back to the route' : `${toGo} · par ${clock(par)}`] });
     });
   },
 });

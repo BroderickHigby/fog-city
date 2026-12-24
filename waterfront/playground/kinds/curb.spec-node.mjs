@@ -143,7 +143,7 @@ test('a run: the box first (arrow, gap gauge), moving off during the check, touc
   let run = createRun(c);
   let out = run.step({ t: 0.1, dt: 0.1, car: car({ x: -4, z: 40, speed: 5 }), onFoot: null, view });
   assert.deepEqual(out.hud.target, { x: c.box.x, z: c.box.z, label: 'Parking spot' });
-  assert.equal(out.hud.lines[1], 'The box: 40 m');
+  assert.equal(out.hud.lines[1], 'The box: 130 ft');
   assert.equal(out.hud.meter, undefined);
   // near: no arrow, the gap gauge (red past 18 inches)
   out = run.step({ t: 0.2, dt: 0.1, car: car({ x: -2.5, z: 4, speed: 2 }), onFoot: null, view });

@@ -48,7 +48,7 @@ test('a fare: 60, and 4 for each 100 m with the rider; a ride-along pays little'
   assert.equal(xpOf(seen, 'fare', { mode: 'drive', metres: -40 }), 60);
   assert.equal(xpOf(seen, 'fare', { mode: 'ride_along', metres: 3000 }), 10, 'the game drove');
   assert.deepEqual([seen.counts.fares, seen.counts.rideAlongs, seen.counts.fareMetres], [6, 1, 900 + 2500 + 6000]);
-  assert.equal(award(freshSeen(), 'fare', { mode: 'drive', metres: 1240 }).detail, '1.2 km');
+  assert.equal(award(freshSeen(), 'fare', { mode: 'drive', metres: 1240 }).detail, '0.8 mi');
   assert.equal(award(freshSeen(), 'fare', { mode: 'drive', metres: 20 }).detail, null);
 });
 
@@ -189,13 +189,11 @@ test('a fresh record has every counter at zero, and the guide names every way to
 });
 
 test('distances and places as a driver reads them', () => {
-  assert.equal(distanceText(0), '0 m');
-  assert.equal(distanceText(84), '80 m');
-  assert.equal(distanceText(946), '950 m');
-  assert.equal(distanceText(996), '1.0 km');
-  assert.equal(distanceText(1240), '1.2 km');
-  assert.equal(distanceText(12_400), '12 km');
-  assert.equal(distanceText(NaN), '0 m');
+  assert.equal(distanceText(0), '0 ft');
+  assert.equal(distanceText(84), '300 ft');
+  assert.equal(distanceText(1240), '0.8 mi');
+  assert.equal(distanceText(12_400), '7.7 mi');
+  assert.equal(distanceText(NaN), '0 ft');
   assert.deepEqual([1, 2, 3, 4, 8].map(placeText), ['1st', '2nd', '3rd', '4th', '8th']);
 });
 

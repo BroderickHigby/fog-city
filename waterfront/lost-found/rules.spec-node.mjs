@@ -162,8 +162,8 @@ test('words: the clock, the distance, the owner\'s place', () => {
   assert.equal(clockText(250 * 60), '4:10');
   assert.equal(clockText(59), '0:01');
   assert.equal(clockText(-5), '0:00');
-  assert.equal(distanceText(1130), '1.1 km');
-  assert.equal(distanceText(344), '340 m');
+  assert.equal(distanceText(1130), '0.7 mi');
+  assert.equal(distanceText(94), '300 ft');
   assert.equal(whereText({ place: 'a demo night', street: 'Fillmore St' }), 'a demo night on Fillmore St');
   assert.equal(whereText({ place: 'a demo night', street: '' }), 'a demo night');
   assert.ok(AFTER_TICKS > 0);

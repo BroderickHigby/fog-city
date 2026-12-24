@@ -22,6 +22,7 @@
 // drives (Ride along, autopilot), never the kind asked last. In a fare shift the rider has a mood
 // (sticky/fare-run.mjs MOODS, with a line of their own at the pickup); the request keeps to it (MOOD_KINDS), so a
 // tourist who asked for "slowly" never asks for air.
+import { distanceText } from '../units.mjs';
 
 export const TUNE = Object.freeze({
   askShare: 0.55, dryRun: 2,
@@ -309,7 +310,6 @@ export function arrow(rel) {
   const turn = ((rel % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
   return ARROWS[Math.round(turn / (Math.PI / 4)) % 8];
 }
-const metres = (m) => (m >= 1000 ? (Math.round(m / 100) / 10).toFixed(1) + ' km' : Math.max(0, Math.round(m / 10) * 10) + ' m');
 const secs = (ticks) => (ticks / 60).toFixed(1);
 
 /**
@@ -324,7 +324,7 @@ export function cardText(j) {
   switch (j.kind) {
     case 'scenic':
       goal = 'Pass ' + (j.sight?.name ?? 'the sight');
-      value = met ? '✓ seen' : metres(j.distance ?? 0) + ' ' + arrow(j.bearing);
+      value = met ? '✓ seen' : distanceText(j.distance ?? 0) + ' ' + arrow(j.bearing);
       break;
     case 'late': {
       const spare = Math.ceil(j.left - j.need);

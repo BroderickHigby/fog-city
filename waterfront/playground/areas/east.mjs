@@ -57,7 +57,7 @@ export const east = Object.freeze({
     { id: 'drift-diamond-heights', kind: 'drift', district: 'glen-park', name: 'Diamond Heights bend',
       line: 'The big bend above the canyon, sideways. Points only inside the ring.', at: { x: -3688.7, z: 6059.6 }, radius: 85 },
     { id: 'tt-glen-park-village', kind: 'trial', district: 'glen-park', name: 'Down to Glen Park village',
-      line: 'From the top of Diamond Heights to the village: a hundred meters down, bends first.',
+      line: 'From the top of Diamond Heights to the village: over three hundred feet down, bends first.',
       stops: [['n22036000', 'Diamond Heights Blvd at Gold Mine Dr'], ['n21994000', 'Diamond St'], ['n21940000', 'Glen Park village']],
       bounds: [-4100, -3400, 5600, 7000] },
     // ---------------- McLaren Park (Mansell St over the hill)
@@ -107,7 +107,7 @@ export const east = Object.freeze({
       line: 'East on Ward St, off the top of the hill. Land it straight.',
       crest: { x: -729.1, z: 8518.3 }, heading: 1.249, runUp: 123, par: 15 },
     { id: 'tt-visitacion', kind: 'trial', district: 'visitacion-valley', name: 'Up Visitacion Avenue',
-      line: 'From the valley floor up to McLaren Park: a hundred meters of climb.',
+      line: 'From the valley floor up to McLaren Park: over three hundred feet of climb.',
       stops: [['n20316000', 'Visitacion Ave at Desmond St'], ['n33350000', 'Mansell St']], bounds: [-2150, -850, 8400, 9550] },
   ].map((c) => Object.freeze(c))),
 });

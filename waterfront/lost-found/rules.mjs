@@ -158,11 +158,7 @@ export function clockText(ticks) {
   const s = Math.max(0, Math.ceil(num(ticks) / 60));
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 }
-/** Metres as a driver reads them: "350 m", "1.2 km". */
-export function distanceText(m) {
-  const d = Math.max(0, num(m));
-  return d < 950 ? Math.round(d / 10) * 10 + ' m' : (d / 1000).toFixed(1) + ' km';
-}
+export { distanceText } from '../units.mjs';
 /** Where the owner is, as a note says it: "a pitch practice on Fillmore St". */
 export function whereText(c) {
   if (!c) return '';

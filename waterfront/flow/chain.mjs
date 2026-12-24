@@ -26,7 +26,7 @@ export const CHAIN = Object.freeze({
 /** The moves: their tiers (label and points; a tier's points include the tiers under it) and how to do one. */
 export const MOVES = Object.freeze({
   near: Object.freeze({
-    name: 'Near miss', how: 'Pass a moving car within a meter without touching it.',
+    name: 'Near miss', how: 'Pass a moving car within three feet without touching it.',
     tiers: Object.freeze([{ label: 'Near miss', points: 150 }, { label: 'Close shave', points: 250 }]),
   }),
   thread: Object.freeze({

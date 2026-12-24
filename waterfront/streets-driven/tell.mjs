@@ -8,7 +8,7 @@
 //   Marina 25% driven            a district milestone with its cash; "every block driven" at 100% is a big note
 //   1% of San Francisco driven   a city milestone with its cash
 // Cash only at milestones, each under a wallet id that is unique for ever ('streets:district:marina:25').
-import { CITY_STEPS, DISTRICT_STEPS, cityPercentText, kmNumber, kmOf, nextStep, percentText } from './rules.mjs';
+import { CITY_STEPS, DISTRICT_STEPS, cityPercentText, miles, milesOf, nextStep, percentText } from './rules.mjs';
 
 const dollars = (cents) => '$' + String(Math.round(cents / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 const groups = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -37,7 +37,7 @@ export function tellBlock(news, stats, { money = dollars, count = groups } = {})
     notes.push({
       kind: 'street', key: 'street-done', tone: 'mint', glyph: '✓', priority: 1,
       title: (s.free ? 'All of ' : 'Every block of ') + s.name,
-      line: count(s.blocks) + ' blocks · ' + kmNumber(s.metres) + ' km · ' + (stats.streets.done === 1 ? '1 street' : count(stats.streets.done) + ' streets') + ' done',
+      line: count(s.blocks) + ' blocks · ' + miles(s.metres) + ' mi · ' + (stats.streets.done === 1 ? '1 street' : count(stats.streets.done) + ' streets') + ' done',
     });
   }
   if (news.districtSteps.length && district) {
@@ -58,7 +58,7 @@ export function tellBlock(news, stats, { money = dollars, count = groups } = {})
     notes.push({
       kind: 'district', tone: 'gold', glyph: '★', priority: top >= 25 ? 2 : 1,
       title: top >= 100 ? 'Every street in San Francisco driven' : top + '% of San Francisco driven',
-      line: '+' + money(cents) + ' · ' + (next ? kmOf(stats.city.driven, stats.city.metres) : count(stats.city.blocks) + ' blocks'),
+      line: '+' + money(cents) + ' · ' + (next ? milesOf(stats.city.driven, stats.city.metres) : count(stats.city.blocks) + ' blocks'),
     });
   }
   return { events, notes, pay };

@@ -15,7 +15,7 @@ test('a new driver is pointed at the first rank, the nearest challenge and today
   assert.deepEqual(kinds(list), ['rank', 'challenge', 'daily']);
   assert.deepEqual([list[0].title, list[0].line, list[0].action], ['60 XP to Meter Runner', 'One fare will do it · pays $100', null]);
   assert.equal(list[1].title, 'East Beach ramp', 'the nearest with no medal, not the nearest of all');
-  assert.equal(list[1].line, 'Stunt jump · 310 m away · up to 840 XP');
+  assert.equal(list[1].line, 'Stunt jump · 0.2 mi away · up to 840 XP');
   assert.deepEqual(list[1].action, { type: 'waypoint', id: 'jump-beach', label: 'Set waypoint' });
   assert.deepEqual([list[2].title, list[2].line], ['Today\'s shift', 'Not driven yet today · 400 XP']);
   assert.deepEqual(list[2].action, { type: 'daily', label: 'Start the shift' });
@@ -81,10 +81,10 @@ test('the challenge: the nearest with no medal; when each has one, the nearest n
   const medaled = challenges.map((c) => ({ ...c, medal: c.id === 'drift-marina' ? 'silver' : 'bronze' }));
   const up = pick(medaled);
   assert.equal(up.action.id, 'drift-marina');
-  assert.equal(up.line, 'Drift zone · 120 m away · 400 XP more for gold');
+  assert.equal(up.line, 'Drift zone · 400 ft away · 400 XP more for gold');
   assert.equal(pick(challenges.map((c) => ({ ...c, medal: 'gold' }))), null);
   assert.equal(pick(challenges.map((c) => ({ ...c, medal: 3 }))), null, 'a medal as a tier number');
-  assert.equal(pick([{ id: 'new-1', kind: 'gauntlet', name: 'Lombard gauntlet', d: 50, medal: 0 }]).line, 'Challenge · 50 m away · up to 840 XP', 'a kind added later');
+  assert.equal(pick([{ id: 'new-1', kind: 'gauntlet', name: 'Lombard gauntlet', d: 50, medal: 0 }]).line, 'Challenge · 150 ft away · up to 840 XP', 'a kind added later');
   assert.equal(pick([{ id: 'far', kind: 'trap', name: 'Great Highway trap', d: 9000, medal: null }]).cost, 19);
   assert.equal(pick([null, { id: '', d: 5 }, { id: 'x', d: NaN }, { kind: 'jump', d: 3 }]), null, 'broken entries are passed over');
   assert.equal(pick('none'), null);

@@ -19,6 +19,7 @@
 //   near   with a list: deal one of the first `near` only (the list comes nearest first)
 //   w      its weight among the gigs of its type and size; 0: only dealt by hand (the first set)
 // The title is a plain order a driver reads at a glance. `how` is one line for the panel: where the thing is.
+import { MILE } from '../units.mjs';
 import { DISTRICTS, MILESTONES, PLAYGROUND_KINDS, blocksLeft, districtOf, nearestFirst, nextMilestone, playgroundPlace } from './places.mjs';
 
 export const SIZES = Object.freeze(['S', 'M', 'L']);
@@ -47,7 +48,8 @@ export function dollars(cents) {
   const c = Math.round(num(cents)), a = Math.abs(c);
   return (c < 0 ? '-' : '') + '$' + groups(Math.floor(a / 100)) + (a % 100 ? '.' + String(a % 100).padStart(2, '0') : '');
 }
-const km = (m) => String(+(m / 1000).toFixed(1)) + ' km';
+/** Miles without a trailing zero: "2.5", "3". */
+const mi = (m) => String(+(m / MILE).toFixed(1));
 
 /** A target for "points in one chain" from the player's own best: a round number near `v`. */
 export function roundNice(v) {
@@ -145,8 +147,8 @@ export const TEMPLATES = Object.freeze([
   T('fare-cash-s', 'S', 'fare', 6000, 3000, (g) => `Earn ${dollars(g.need)} in fares`, { rule: 'sum', field: 'cents', unit: 'cents', when: drove, how: HOW.fare }),
   T('fare-4', 'M', 'fare', 15000, 4, (g) => `Finish ${g.need} fares`, { when: drove, how: HOW.fare }),
   T('fare-cash-m', 'M', 'fare', 17000, 10000, (g) => `Earn ${dollars(g.need)} in fares`, { rule: 'sum', field: 'cents', unit: 'cents', when: drove, how: HOW.fare }),
-  T('fare-long', 'M', 'fare', 12000, 1, () => 'Finish a fare of 1 km or more', { when: (e) => drove(e) && num(e.metres) >= 1000, how: 'About two fares in three are this long. Ride along does not count.' }),
-  T('fare-far', 'M', 'fare', 16000, 4000, (g) => `Drive riders ${km(g.need)} in all`, { rule: 'sum', field: 'metres', unit: 'metres', when: drove, how: HOW.fare }),
+  T('fare-long', 'M', 'fare', 12000, 1, () => 'Finish a fare of half a mile or more', { when: (e) => drove(e) && num(e.metres) >= MILE / 2, how: 'Most fares are this long. Ride along does not count.' }),
+  T('fare-far', 'M', 'fare', 16000, Math.ceil(2.5 * MILE), (g) => `Drive riders ${mi(g.need)} miles in all`, { rule: 'sum', field: 'metres', unit: 'metres', when: drove, how: HOW.fare }),
   T('fare-12', 'L', 'fare', 45000, 12, (g) => `Finish ${g.need} fares`, { when: drove, how: HOW.fare }),
   T('fare-cash-l', 'L', 'fare', 55000, 40000, (g) => `Earn ${dollars(g.need)} in fares`, { rule: 'sum', field: 'cents', unit: 'cents', when: drove, how: HOW.fare }),
 
@@ -240,13 +242,14 @@ export function howOf(gig) {
   try { return typeof t.how === 'function' ? String(t.how(gig)) : t.how; } catch { return null; }
 }
 
-/** The progress as the HUD writes it ("4/12", "$42/$150", "1.3/4 km", "×2/×3"); empty for a gig with one step. */
+/** The progress as the HUD writes it ("4/12", "$42/$150", "0.8/2.5 mi", "×2/×3"); empty for a gig with one step. */
 export function progressText(gig) {
   const t = TEMPLATE[gig?.tpl];
   if (!t || gig.need <= 1) return '';
   const have = Math.max(0, Math.min(gig.need, num(gig.have)));
   if (t.unit === 'cents') return '$' + groups(Math.floor(have / 100)) + '/' + dollars(gig.need);
-  if (t.unit === 'metres') return +(have / 1000).toFixed(1) + '/' + km(gig.need);
+  // (rounded down, so the last tenth shows only when it is driven)
+  if (t.unit === 'metres') return Math.floor((have / MILE) * 10) / 10 + '/' + mi(gig.need) + ' mi';
   if (t.unit === 'times') return '×' + +Math.max(1, have).toFixed(1) + '/×' + gig.need;
   return count(have) + '/' + count(gig.need);
 }

@@ -138,6 +138,6 @@ test('the way to the nearest one, in words: a compass point and a rounded distan
   assert.equal(compass(0, 0, 100, -100), 'north-east');
   assert.equal(compass(0, 0, -100, 100), 'south-west');
   assert.equal(compass(0, 0, -100, -30), 'west', 'the nearest of the eight');
-  assert.deepEqual([10, 330, 649, 951, 1234, 9940, 12600].map(rough), ['50 m', '350 m', '650 m', '1.0 km', '1.2 km', '9.9 km', '13 km']);
+  assert.deepEqual([10, 330, 649, 951, 1234, 9940, 12600].map(rough), ['50 ft', '0.2 mi', '0.4 mi', '0.6 mi', '0.8 mi', '6.2 mi', '7.8 mi']);
   assert.equal(rough(Infinity), '');
 });

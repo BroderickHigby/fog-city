@@ -15,7 +15,7 @@
 // The two imports that reach TypeScript (the world's water, the photo hunt's sights) are loaded when the module
 // starts, so this chunk itself has none.
 import { money } from '../loops/ui.js';
-import { KINDS, distanceText, makeHappening } from './kinds.mjs';
+import { KINDS, withinText, makeHappening } from './kinds.mjs';
 import { createStreets, photoSights } from './places.mjs';
 import { createHappenings, gateOf } from './rules.mjs';
 import { createCard } from './card.js';
@@ -139,9 +139,9 @@ export function attachHappenings(ctx) {
       } else if (s.type === 'aboard') {
         note({ title: 'Rush rider aboard', line: 'The bonus pays at the drop-off.', tone: k.toneName, glyph: k.glyph, key: 'happening-step', priority: 0 });
       } else if (s.type === 'far') {
-        note({ title: 'Not a rush rider', line: 'Pick up within ' + distanceText(h.r) + ' of the ring in ' + (h.district?.name ?? 'the area') + '.', tone: 'coral', glyph: '!', key: 'happening-step', priority: 0 });
+        note({ title: 'Not a rush rider', line: 'Pick up within ' + withinText(h.r) + ' of the ring in ' + (h.district?.name ?? 'the area') + '.', tone: 'coral', glyph: '!', key: 'happening-step', priority: 0 });
       } else if (s.type === 'photo-far') {
-        note({ title: 'Too far for the photo op', line: 'Get within ' + distanceText(h.r) + ' of ' + h.sight.name + '.', tone: 'coral', glyph: 'P', key: 'happening-step', priority: 1, ms: 3000 });
+        note({ title: 'Too far for the photo op', line: 'Get within ' + withinText(h.r) + ' of ' + h.sight.name + '.', tone: 'coral', glyph: 'P', key: 'happening-step', priority: 1, ms: 3000 });
       } else if (s.type === 'photo-aim') {
         note({ title: h.sight.name + ' is not in the frame', line: 'Face it and take the photo again.', tone: 'coral', glyph: 'P', key: 'happening-step', priority: 1, ms: 3000 });
       }

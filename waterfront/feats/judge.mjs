@@ -2,7 +2,7 @@
 // paused or stepped game counts the same. Two doors:
 //
 //   step(car, facts, ticks, rec, totals, out)   once a drawn frame: the car's air, the places, whole streets in one go,
-//                                                the clean kilometers, the districts. Allocates nothing.
+//                                                the clean miles, the districts. Allocates nothing.
 //   event(type, e, facts, rec, totals, out)     a fact from the game's event bus (a fare, a banked chain, a relic...).
 //
 // Both push the ids of feats that are done now (and not yet in rec.done) into `out`, and change `rec` (the save
@@ -15,17 +15,18 @@
 // place reached by a jump of the car (the map's "Jump there", R, a test placing it): the car must have driven
 // RULES.since metres itself since. A teleport or a reset also ends every try in progress.
 import { HILLTOPS, ROUTES, SIGHTS, WEATHERS } from './places.mjs';
+import { FOOT, MILE } from '../units.mjs';
 
 export const RULES = Object.freeze({
   // Air (ticks off the ground; the flow chain's own tiers are 20, 50 and 100): a jump counts from `jump` ticks.
-  lift: 60, hang: 120, jump: 30, long: 25,
+  lift: 60, hang: 120, jump: 30, long: 80 * FOOT,
   // A stuck landing: after `stick` ticks of air, down this soft (m/s) and this level (rad, rad/s, sideways share of the
   // speed), then no scrape for `quiet` ticks.
   stick: 60, landing: 4.5, roll: 0.15, yaw: 0.5, slip: 0.2, quiet: 30,
   // Three jumps within this many ticks, no scrape between.
   triple: 1200,
-  // Clean kilometers (m), the lifetime kilometers.
-  clean3: 3000, clean10: 10000, km: 50,
+  // Clean miles (m) in one drive, the lifetime miles.
+  cleanShort: 2 * MILE, cleanLong: 6 * MILE, miles: 30,
   // Metres the car must have driven itself before a place counts (after a jump of the car, the autopilot, a menu).
   since: 60,
   // A jump of the car: further than it can drive (m, and a share of its speed), or a stand where it was fast.
@@ -33,7 +34,7 @@ export const RULES = Object.freeze({
   // The districts are looked at every this many ticks.
   districtEvery: 60,
   // Counts.
-  fares10: 10, fares50: 50, fareLong: 5000, shift: 5, requests: 5, happenings: 3, nightRelics: 3,
+  fares10: 10, fares50: 50, fareLong: 3 * MILE, shift: 5, requests: 5, happenings: 3, nightRelics: 3,
   medals5: 5, districts20: 20, courses: 3, jumps: 25,
   flowX3: 3, flowX5: 5, flowMoves: 20, flowCents: 5000,
   // Around town: lost items given back, the coin viewers (viewers/places.mjs has seven), a startup's exit multiple,
@@ -59,7 +60,7 @@ export const COUNTS = Object.freeze({
   'air-25': (r) => [r.n.jumps, RULES.jumps],
   'hills-4': (r) => [among(r.hills, HILL_IDS), 4],
   'hills-8': (r) => [among(r.hills, HILL_IDS), HILLTOPS.length],
-  'st-50k': (r) => [Math.floor(r.n.metres / 1000), RULES.km],
+  'st-50k': (r) => [Math.floor(r.n.metres / MILE), RULES.miles],
   'sky-all-weather': (r) => [among(r.weathers, WEATHERS), WEATHERS.length],
   'cab-10': (r) => [r.n.fares, RULES.fares10],
   'cab-50': (r) => [r.n.fares, RULES.fares50],
@@ -271,13 +272,13 @@ export function createJudge({ hills = HILLTOPS, routes = ROUTES, sights = SIGHTS
     if (!facts.ok) { drop(); baseline(car, v); return out; }
     const px = s.x, pz = s.z;
 
-    // The kilometers: this drive's clean ones and the lifetime ones.
+    // The miles: this drive's clean ones and the lifetime ones.
     s.since += moved;
     s.clean = hit ? 0 : s.clean + moved;
-    if (s.clean >= RULES.clean3) push(rec, out, 'st-clean-3');
-    if (s.clean >= RULES.clean10) push(rec, out, 'st-clean-10');
+    if (s.clean >= RULES.cleanShort) push(rec, out, 'st-clean-3');
+    if (s.clean >= RULES.cleanLong) push(rec, out, 'st-clean-10');
     rec.n.metres += moved; s.soft = true;
-    if (rec.n.metres >= RULES.km * 1000) push(rec, out, 'st-50k');
+    if (rec.n.metres >= RULES.miles * MILE) push(rec, out, 'st-50k');
 
     // Air.
     if (car.grounded === false) {
@@ -406,7 +407,7 @@ export function createJudge({ hills = HILLTOPS, routes = ROUTES, sights = SIGHTS
       district: s.district >= 0 ? districts[s.district].id : null, shift: s.shiftOn ? s.shiftFares + (s.shiftClean ? '' : ' (scraped)') : null, nightRelics: s.nightRelics,
     }),
     nightRelics: () => s.nightRelics,
-    /** True once since the last call when a count went up (save soon); `soft()` the kilometers only (save seldom). */
+    /** True once since the last call when a count went up (save soon); `soft()` the miles only (save seldom). */
     changed() { const c = s.changed; s.changed = false; return c; },
     soft() { const c = s.soft; s.soft = false; return c; },
   };
