@@ -2,6 +2,7 @@ export { fleetDrawLift, FLEET_DRAW_LIFT_M } from './vehicle-ground.mjs';
 import {createTileLoader} from '../src/render/gltf-loader.ts';
 import {CITY_ASSET_ROOT} from './asset-root.mjs';
 import { EV_BASES, FLEET_TIER_FILES } from './fleet-tiers.mjs';
+import { pageQuality } from './load-time/quality.js';
 
 const models = new Map();
 const loader = createTileLoader();
@@ -80,7 +81,9 @@ export function vehicleFamilyTiers(id) {
     const base = EV_BASES.get(id) ?? id;
     const midRoot = vehicleFamily(id);
     const distant = () => optionalFamily(base, FLEET_TIER_FILES[2]);
-    const pending = Promise.all([optionalFamily(id, FLEET_TIER_FILES[0]), midRoot, grid.has(base) ? midRoot.then(distant) : distant()])
+    // A phone at Low draws the middle mesh up close too: the near files are about 2 MB each (device-profile.mjs).
+    const near = pageQuality.handheld ? null : optionalFamily(id, FLEET_TIER_FILES[0]);
+    const pending = Promise.all([near, midRoot, grid.has(base) ? midRoot.then(distant) : distant()])
       .then(([near, mid, far]) => ({ near: near ?? mid, mid, far: far ?? mid }));
     tiers.set(id, pending);
     pending.catch(() => tiers.delete(id));

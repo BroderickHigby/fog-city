@@ -7,6 +7,7 @@ import { decodeGhost, ghostGap, ghostPoseAt } from './codec.mjs';
 import { HZ, createGhostRecorder } from './run.mjs';
 import { formatTime } from '../profile/watch.mjs';
 import { courseRecord } from '../sticky/board.mjs';
+import { shownName } from '../online-safety/hidden.mjs';
 
 const WAITING = new Set(['grid', 'countdown']);
 
@@ -24,7 +25,8 @@ export function createGhostRace({ race, shelf, view, line, board = () => null })
     if (current !== c || !found) return false;
     const ghost = decodeGhost(found.data);
     if (!ghost) return false;
-    Object.assign(c, { ghost, name: own ? 'Your best' : found.name, ms: found.ms, own, cursor: { i: 0 }, gap: null });
+    // (a driver the player hid races as a nameless ghost: online-safety/hidden.mjs)
+    Object.assign(c, { ghost, name: own ? 'Your best' : shownName({ name: found.name }), ms: found.ms, own, cursor: { i: 0 }, gap: null });
     view.setLabel(c.name + ' · ' + formatTime(c.ms));
     view.load();
     return true;

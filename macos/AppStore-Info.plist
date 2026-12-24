@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The keys the Xcode target (FogCityMac in ios/project.yml) adds to its generated Info.plist.
+     macos/Info.plist is the complete file for macos/package.sh; keep the two in step. -->
+<plist version="1.0"><dict>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>Fog City reads a wireless game controller.</string>
+  <key>ITSAppUsesNonExemptEncryption</key><false/>
+</dict></plist>
