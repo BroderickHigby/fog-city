@@ -108,7 +108,8 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     let settings = WKWebViewConfiguration()
     settings.websiteDataStore = qa ? .nonPersistent() : .default()
     settings.allowsInlineMediaPlayback = true
-    settings.mediaTypesRequiringUserActionForPlayback = .all
+    // (A test drive starts without a tap. Its sound engine must run as in a real game, and the page keeps it silent.)
+    settings.mediaTypesRequiringUserActionForPlayback = testOptions.contains { $0.name == "drive" } ? [] : .all
     // (An automated run in a simulator with no window: WebKit can stop handing the page its frames.
     // The frame keeper hands them over after 1.5 s without one, and the receipts count both kinds.)
     if qa { settings.preferences.inactiveSchedulingPolicy = .none }
