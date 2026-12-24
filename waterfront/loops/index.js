@@ -66,7 +66,7 @@
 //   get(): { mode, car, walking, riding, vehicle, fare, menuOpen, cameraMode, autopilot, vehicles, weather, simTick,
 //            tram: null, or on a streetcar or cable car { id, system ('cable' or 'street'), gripman, grip, brake, bells } },
 //   cablecars (the Powell-Hyde line, cable-car/index.js: read info(), pose(id), route(); nothing else),
-//   act: { place(pose), travel(x, z) } }
+//   act: { place(pose), travel(x, z), outing(stage or null) (a mission's own boat or road: main.js setOuting) } }
 // Off with ?loops=off; never on in a trailer shot (?trailer=...).
 import { emitGameEvent, onGameEvent, recentGameEvents } from '../game-events.mjs';
 import { attachNotes, mayIntroduce, note, notes } from '../hud-notes/index.js';

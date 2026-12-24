@@ -1030,6 +1030,24 @@ async function start() {
   let rockets = null; // Rockets in races and the wreck physics (waterfront/race/rockets), made with the race; ?rockets=0 turns them off
   let rocketHeld = false, rocketButtonShown = false;
   let multiplayer = null; // Live multiplayer (waterfront/multiplayer): null unless the page has a room server
+  // A stage of a mission that takes the player off the city's streets (waterfront/heist), set with setOuting, or null:
+  //   drive(car, input, dt)  moves the player in place of the car step (a boat); the taxi is not drawn then
+  //   deck(car)              { world, rideSurface, hold } while the car is on a road of the stage's own, else null
+  //                          (hold: the stage is over, the car rolls to a stop)
+  //   draw(car, dt)          each drawn frame, with the car's drawn place;  back(car): where Reset puts the player
+  //                          (no Reset while `drive` moves them)
+  //   at                     where it begins: { x, y, z, heading, speed? }
+  //   rig                    the chase camera's distances (chase.js) for the stage
+  // The player can't get out of the car (or the boat) while one is set.
+  let outing = null, plainRig = null;
+  function setOuting(next) {
+    if (plainRig) Object.assign(chase.rig, plainRig);
+    plainRig = next?.rig ? { ...chase.rig } : null;
+    if (next?.rig) Object.assign(chase.rig, next.rig);
+    outing = next ?? null;
+    if (next?.at && recoverCab(next.at)) { car = { ...car, speed: next.at.speed ?? 0 }; previousCar = car; }
+  }
+  const PAVED = Object.freeze({ wheels: ['pavement', 'pavement', 'pavement', 'pavement'], wheelDrag: null, drag: 0, grip: 1, soft: 0 }), levelRoad = () => 0;
   let cablecarJump = null; // the cable car jump: riders, ?trailer=cablecar-jump (waterfront/cablecar-jump)
   // (onFoot: the kerb cars come with their bodies, so the walker can jump onto one)
   function nearbyObjects(point, onFoot = false) {
@@ -1333,6 +1351,7 @@ async function start() {
   }
   function useKey() {
     if (mode === 'intro' || mode === 'flight') return false;
+    if (outing && !walking.player) return true;
     // (in a race only to take Dax's car: out of the taxi beside it, and on foot to it or back in)
     if (race.locked() && !walking.player && !race.canLeave(car)) { race.refuse(); return true; }
     if (doorBusy() || staged || rideLoading) return true;
@@ -1951,7 +1970,7 @@ async function start() {
     },
     blocked: () => (race.active() ? 'race' : streetBlocked()), cityReady: () => cityReady, vehicle: () => riding?.record?.model?.id ?? (openTop ? ownCar : 'taxi-sedan'),
   }).then((m) => { multiplayer = m; }).catch((error) => console.warn('Multiplayer unavailable', error));
-  function recover() { const p = multiplayer?.reset() ?? race.reset(); if (p === null) return; keepDrivingKeys(keys, controls, () => { if (recoverCab(p) && p?.speed) car = { ...car, speed: p.speed }; }); }
+  function recover() { if (outing?.drive) return; const p = outing?.back?.(car) ?? multiplayer?.reset() ?? race.reset(); if (p === null) return; keepDrivingKeys(keys, controls, () => { if (recoverCab(p) && p?.speed) car = { ...car, speed: p.speed }; }); }
   let lastReceipt=null, nextDispatchTick = 0, nearbyHail = null, pullOverArmed = false, curbDwell = 0, farePadHeld = false;
   // A booked fare's kerb is a clear loading zone: no kerb-parked car where the cab pulls in, waits or pulls out.
   // The stop is booked where no car stands; on streets still to stream in, the cars are planned round it (fare-kerb.mjs).
@@ -2317,13 +2336,28 @@ async function start() {
       actions: 0,
     };
   }
+  /** One tick of a stage that moves the player itself (a boat): the city's traffic and people wait meanwhile. */
+  function driveOuting() {
+    const input = manualInput(currentPad());
+    simTick++;
+    car = outing.drive(car, input, DT);
+    pos = trackRoute(navigation, car.x, car.z, pos?.s);
+    curbs.stream.update(car);
+    multiplayer?.tick({ car, braking: false, foot: false, away: true, horn: false });
+    waitingFor = null;
+    braking = input.throttle < 0 || input.brake > .03;
+    engine = stepPowertrain(engine, powertrainFor(null, undefined, ownCar), car.speed, Math.max(0, input.throttle), DT, { wetness: 0, soft: 0, load: 1, boost: 0, drift: 0 }, false);
+    lastInput = input;
+  }
   function step() {
     keepWhole();
+    if (outing?.drive) { driveOuting(); return; }
     const safe=waterCrash.advance(DT);
     if(safe)recoverCab(safe);
+    const deck = walking.player ? null : outing?.deck?.(car) ?? null;
     const crashPhase=waterCrash.info().phase;
     if(crashPhase==='burst')return;
-    if(crashPhase==='driving' && !walking.player) {
+    if(crashPhase==='driving' && !walking.player && !deck) {
       const entry=waterEntry(car,DT,levelAt);
       if(entry) {
         // (with a fare on, the cab comes back on a street lane and the rider aboard pays the crash fee:
@@ -2338,7 +2372,7 @@ async function start() {
         }
       }
     }
-    if(mode==='driver' && !walking.player) {
+    if(mode==='driver' && !walking.player && !deck) {
       const rescue=beachRescuePose(car,roads,ground,world,nearbyObjects);
       if(rescue)recoverCab(rescue);
     }
@@ -2479,6 +2513,7 @@ async function start() {
       (rider?.state === 'boarded' && !fareTarget(fare));
     const raceAuto = race.autopilot();
     const input = walking.player || handlingDoor ? {throttle:0,steer:0,brake:1,actions:0}
+      : deck?.hold ? {throttle:0,steer:manual.steer,brake:.6,actions:0}
       : race.brakesHeld() || multiplayer?.held() ? {throttle:0,steer:manual.steer,brake:1,actions:0}
         : raceAuto ? (pos.s > raceAuto.stopAt ? {throttle:0,steer:0,brake:1,actions:0} : raceAuto.drive?.(car, pos)
           ?? tourInput(navigation, car, pos, null, raceAuto.cruise, navigation.lane(pos.s) + (navigation.street(pos.s).oneway ? 1.8 : 0)))
@@ -2498,7 +2533,7 @@ async function start() {
       previousSuspension = suspension,
       previousPhase = fare?.phase;
     wetness += (WEATHER_CHOICES[weather].roadFilm - wetness) * wetResponse;
-    roadFeel = surface.sample(car, suspension, curbs.contact);
+    roadFeel = deck ? PAVED : surface.sample(car, suspension, curbs.contact);
     // The per-car step (waterfront/race/car-step.mjs): tyre limits, then the sim's car step and the springs.
     const limits = carLimits(car, suspension, roadFeel.wheels, wetness, { manual: mode === 'driver' && !handlingDoor, tour: mode === 'tour' && !handlingDoor,
       handbrake: touchDriving ? touch.has('drift') : foot(' ') || (pad?.buttons[5]?.value ?? 0) > .5,
@@ -2510,13 +2545,13 @@ async function start() {
     const contacts = [];
     const parkedTaxi = taxiPark && !race.ownsTaxi() && Math.hypot(taxiPark.car.x - car.x, taxiPark.car.z - car.z) < 12 ? carCircles(taxiPark.car) : [];
     const aboard = Boolean(riding?.tram);
-    const obstacles = walking.player || aboard ? [] : knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)]));
+    const obstacles = walking.player || aboard ? [] : deck ? traffic.nearby(car) : knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)]));
     chase.cars = carsAmong([...obstacles, ...race.bodies(car)]); // (the camera comes in front of a car behind: chase-room.mjs)
     let advanced = car;
-    if (!walking.player && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,
-      dimensions: riding?.view.family ? riding.view.drive.dimensions ?? undefined : undefined, limits, roadFeel, tireHeight, dt: DT, player: true, rideSurface: rampTrucks.rideSurface(car) }));
+    if (!walking.player && !aboard) ({ car, suspension, advanced } = stepCarBody({ world: deck?.world ?? world, car, input, obstacles, contacts, suspension,
+      dimensions: riding?.view.family ? riding.view.drive.dimensions ?? undefined : undefined, limits, roadFeel, tireHeight: deck ? levelRoad : tireHeight, dt: DT, player: true, rideSurface: deck?.rideSurface ?? rampTrucks.rideSurface(car) }));
     if (!walking.player && !aboard) {
-      car = knocks.step(car, DT, contacts);
+      if (!deck) car = knocks.step(car, DT, contacts);
       // (a rocket blast's lift and roll on the player's car: waterfront/race/rockets)
       if (rockets) ({ car, suspension } = rockets.applyToPlayer(car, suspension, contacts));
       keepWhole();
@@ -2530,7 +2565,7 @@ async function start() {
     resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden, dt: DT });
     if (crashReset(suspension) || race.autoRejoin?.()) { recover(); return; } // (a flipped car is put back: race/crash-view.js; the prompt: reset-hint/)
     const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle, puddleAt: tirePuddleAt });
-    trails.tick(tires, DT);
+    if (!deck) trails.tick(tires, DT);
     race.setTires(tires);
     const actuator = pad?.vibrationActuator;
     if (
@@ -2684,7 +2719,7 @@ async function start() {
       const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), [r, b] = filmCam.side;
       camera.position.set(car.x + (-fz * r - fx * b) * filmCam.dist, car.y + filmCam.y, car.z + (fx * r - fz * b) * filmCam.dist);
       camera.lookAt(car.x, car.y + filmCam.lookY, car.z);
-    } else if (cameraMode === 'chase' || mode === 'intro') {
+    } else if (cameraMode === 'chase' || mode === 'intro' || outing?.drive) {
       const look=cameraInput.sample(dt,currentPad());
       const film=mode!=='intro' && !look.userLooking && !riding ? cab.boarding.cameraHint(promenade?.passenger(),
         fare?.phase === 'drop' && Math.abs(car.speed) < 3 && Math.hypot(car.x-fare.drop.x,car.z-fare.drop.z) < 8, parkedBeside) : null;
@@ -2776,7 +2811,7 @@ async function start() {
     actPrompt = promptFor({ onFoot: Boolean(walking.player), target: actTarget, vehicle: riding?.tram ? (riding.tram.system === 'cable' ? (riding.tram.gripman ? 'grip' : 'cable') : 'tram') : riding ? 'car' : 'taxi', speed, busy, name: actTarget?.name, guide });
     if (!walking.player && !riding && !busy && (promenade?.holdCab() || door.fraction > 0)) actPrompt = { label: 'Wait for your rider', action: null };
     if (riding?.tram && performance.now() < tramRefused) actPrompt = { label: 'No room to step off here', action: null };
-    if (race.locked() && !walking.player && !race.canLeave(car)) actPrompt = { label: '', action: null };
+    if ((outing || race.locked()) && !walking.player && (outing || !race.canLeave(car))) actPrompt = { label: '', action: null };
     const navigating = fare?.parkRide && fareTarget(fare) && !walking.player && !riding;
     // ("Stop to get out" while driving the taxi says nothing a player needs: the F prompt shows once stopped)
     const idleHint = !walking.player && !riding && !actPrompt.action && actPrompt.label === 'Stop to get out';
@@ -2847,7 +2882,8 @@ async function start() {
     // A sports car the player is walking to: drawn by its ride view, at rest where it is parked.
     if (staged) staged.view.update(staged.car, staged.springs, dt, false, 0);
     const crash=waterCrash.info();
-    (riding ? riding.view : cab).setVisible(crash.visible);
+    (riding ? riding.view : cab).setVisible(crash.visible && !outing?.drive);
+    outing?.draw?.(rendered.car, dt);
     drawWaterCrash(crash);
     walking.draw(dt, eyeLevel && !filmCam && !doorBusy() && mode !== 'flight');
     race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body, mode === 'intro');
@@ -3379,7 +3415,8 @@ async function start() {
         grip: Boolean(riding.tram.grip), brake: Boolean(riding.tram.brake), bells: bellCount } : null }),
     cablecars,
     act: { place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
-      travel(x, z) { const pose = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!pose) return false; waterCrash.reset(); return recoverCab(pose); } } };
+      travel(x, z) { const pose = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!pose) return false; waterCrash.reset(); return recoverCab(pose); },
+      outing: setOuting } };
   const loadLoops = () => import('./loops/index.js').then(m => m.attachLoops(loopsCtx)).catch(error => console.warn('[loops]', error));
   const loopsWhenIdle = () => { if (globalThis.requestIdleCallback) requestIdleCallback(loadLoops, { timeout: 5000 }); else setTimeout(loadLoops, 1500); };
   // (on the staged start the loops wait for the rest of the city, at most a minute: their places outside the start area

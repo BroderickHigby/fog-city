@@ -48,6 +48,7 @@ import { correctMarineDriveTiles, MARINE_DRIVE_TREES } from './marine-drive/inde
 import { correctPresidioRoads, extendItinerary } from './presidio/mason.mjs';
 import { correctPresidioStreetDetail } from './presidio/street-detail.mjs';
 import { RAINBOW_TREES } from './public-art/pond-site.mjs';
+import { inBridgeWay } from './presidio/bridge-way.mjs';
 import upperFortTrees from './landscape/fort-mason/upper-trees.json' with {type:'json'};
 import {replacePier45ShedsTile} from './pier45/sheds-site.mjs';
 import {registerStreetCrowns} from './street-canopy/inventory.mjs';
@@ -414,7 +415,7 @@ function prepareTables({ streetTrees, rawMarkings, rawFurniture, rawSigns, rawLa
   });
   // Filter after local additions and corrections, before both rendering and collision indexing.
   const clearTreeSite = createTreeClearance(roads, markings, (x, z) => meshGroundHeight(world, x, z));
-  trees.trees = trees.trees.filter(row => clearStreetTree(clearTreeSite, row, trees.classes));
+  trees.trees = trees.trees.filter(row => clearStreetTree(clearTreeSite, row, trees.classes) && !inBridgeWay(row[1], row[2]));
   // The Presidio's forest is drawn by its own module (presidio/forest.js); here its trunks stop a car.
   const props = propsFromStreetDetail({ furniture, trees: hasForest() ? { ...trees, trees: [...trees.trees, ...forestProps()] } : trees, signs });
   return { lawns, trees, markings, furniture, signs, props, clearTreeSite, intersections: makeIntersections(roads, signals, markings, furniture) };
