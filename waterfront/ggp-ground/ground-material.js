@@ -64,7 +64,7 @@ float ggVegetation(vec3 a){
 vec3 ggGrade(vec3 a){
   float veg = ggVegetation(a), l = ggLum(a);
   float grass = veg * smoothstep(0.035, 0.09, l);
-  vec3 lawn = vec3(0.074, 0.19, 0.035);
+  vec3 lawn = vec3(0.158, 0.19, 0.062);
   vec3 toward = lawn * clamp(l / ggLum(lawn), 0.55, 1.5);
   vec3 c = mix(a, toward, 0.82 * grass);
   // the dark crowns and the woodland shade: a little more green, a little less grey
@@ -122,6 +122,9 @@ ${LAWN_BLADES_GLSL}vec4 ggLawn(vec2 xz, vec3 low, vec4 m, float fine, vec3 aer){
   float b1 = lawnBlades(xz) + 0.5, tuft = ggNoise(xz * 5.3 + 4.0);
   lawn *= 1.0 + (b1 - 0.5) * mix(1.15, 1.4, rough) + tuftFine * (tuft - 0.5) * 0.32 + patchFine * (ggNoise(xz * 1.9 + 8.0) - 0.5) * 0.2;
   lawn = mix(lawn, lawn * vec3(1.3, 1.12, 0.7), bladeFine * smoothstep(0.6, 0.85, b1) * mix(0.3, 0.6, rough));
+  // San Francisco's lawns are olive, not green: 130 136 80 in sun on JFK Drive, 128 123 79 where they are dry
+  float lawnGreen = smoothstep(1.0, 1.25, lawn.g / max(lawn.r, 1e-4));
+  lawn = mix(lawn, ggLum(lawn) * 1.12 * mix(vec3(1.0, 1.05, 0.4), vec3(1.14, 1.0, 0.42), 0.6 * patchy), 0.74 * lawnGreen);
   // paths: weathered asphalt, then decomposed granite and dirt, crisp edges at any distance
   // a ragged path edge: grass creeping over the asphalt, crumbs of granite into the grass
   m.x += (ggNoise(xz * 3.7) - 0.5) * 0.12 * tuftFine + (b1 - 0.5) * 0.05 * bladeFine;
