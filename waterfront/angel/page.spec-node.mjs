@@ -1,16 +1,16 @@
-// The Portfolio page's words (waterfront/angel/page.js): how long a deal is open, where a stake is in its story, why
+// The Portfolio page's words (waterfront/angel/page.js): a deal's last day, where a stake is in its story, why
 // a stake cannot be made. The page itself is looked at in the sandbox (no DOM here).
 //   node --test waterfront/angel/page.spec-node.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dayText, openText, whyText } from './page.js';
+import { dayText, lastDayText, whyText } from './page.js';
 import { MAX_STAKES, REASONS } from './rules.mjs';
 
-test('a deal says how long it is open', () => {
-  assert.equal(openText(0), 'last day today');
-  assert.equal(openText(-1), 'last day today');
-  assert.equal(openText(1), 'open until tomorrow');
-  assert.equal(openText(3), 'open 3 more days');
+test('a deal says when it is its last day, and nothing before', () => {
+  assert.equal(lastDayText(0), 'Last day');
+  assert.equal(lastDayText(-1), 'Last day');
+  assert.equal(lastDayText(1), null);
+  assert.equal(lastDayText(3), null);
 });
 
 test('a stake says where it is in its story', () => {

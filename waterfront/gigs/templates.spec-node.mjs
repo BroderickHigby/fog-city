@@ -112,7 +112,7 @@ test('a gig that names a place says it as the map does', () => {
   assert.equal(titleOf({ tpl: 'fare-far', need: 4024 }), 'Drive riders 2.5 miles in all');
   assert.equal(titleOf({ tpl: 'flow-points', need: 1500 }), 'Bank 1,500 points in one chain');
   // (a place the tables do not know still makes a sentence)
-  assert.equal(titleOf({ tpl: 'pg-kind', arg: 'hover', need: 1 }), 'Win a medal in the Playground');
+  assert.equal(titleOf({ tpl: 'pg-kind', arg: 'hover', need: 1 }), 'Win a medal in a challenge');
   assert.equal(titleOf({ tpl: 'street-district-m', arg: 'atlantis', need: 20 }), 'Drive 20 new blocks in that district');
   assert.equal(Object.keys(PLAYGROUND_DISTRICTS).length, 11);
   assert.equal(Object.keys(PLAYGROUND_KINDS).length, 6);

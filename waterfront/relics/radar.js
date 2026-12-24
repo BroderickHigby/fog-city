@@ -1,5 +1,5 @@
-// The relic radar: one small line in the HUD's left column (loops/hud.js, order 20), shown only while a relic
-// not yet found is within 300 m. Five bars and a word that get warmer as the player closes in: no arrow and
+// The relic radar: one small line in the HUD's left column (loops/hud.js, order 20), shown only while a relic not yet
+// found is close (rules.mjs RADAR_M). Five bars and a word that get warmer as the player closes in: no arrow and
 // no metres, because the last hundred metres are the hunt (with ?relics=show it stays up at any distance and adds
 // the metres to the nearest one, for checks).
 // The DOM is written only when the band changes (in the show mode: the metres, four times a second).

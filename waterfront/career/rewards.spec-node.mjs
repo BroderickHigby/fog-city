@@ -182,6 +182,9 @@ test('prizeRows: what the Career page shows, with the garage and without it', ()
   assert.equal(detail('boom-and-bust'), '4 of 50 found');
   assert.equal(detail('street-sign-green'), '4.27% now');
   assert.equal(detail('curb-scrape-silver'), null);
+  // (nothing found, nothing driven: nothing to tell yet)
+  const none = prizeRows({ rank: 1, relics: [], city: 0 }, null);
+  assert.deepEqual(none.filter((r) => r.detail !== null), []);
   // (earned: no detail; the city not known yet: none either)
   const done = prizeRows({ rank: 1, relics: dotcom, city: null }, null);
   assert.equal(done.find((r) => r.item.id === 'dial-up').detail, null);

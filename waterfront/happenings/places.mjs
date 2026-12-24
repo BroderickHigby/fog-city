@@ -11,8 +11,6 @@
 
 /** Streets a car may drive on (stairs and footpaths are walk-only). */
 const WALK = new Set(['stairs', 'path']);
-/** Streets a happening is never on: nobody waits for the cab on a freeway or a ramp. */
-const FAST = new Set(['freeway', 'ramp']);
 /** A stretch (a slow zone, a convoy) keeps to these: wide enough for a parade, never an alley or a service lane. */
 const STRETCH = new Set(['residential', 'collector', 'arterial']);
 

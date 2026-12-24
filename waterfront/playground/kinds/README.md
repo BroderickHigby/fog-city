@@ -64,7 +64,7 @@ export const trap = Object.freeze({
 | `icon(g)` | yes | map pins, legend, list | Draws on a 2D canvas in a box from -1 to 1. Fill and stroke are already dark ink, `lineWidth` 0.2, round caps: draw with `beginPath`/`stroke`/`fill`, set nothing else. |
 | `rules` | yes | the kind, `RULES[id]` | Numbers the kind runs by (seconds, metres, m/s). Frozen. |
 | `resolve(c, env)` | yes | `index.js` at attach, the specs | Turns challenge data into points in the game's frame. See below. |
-| `goal(c, where)` | yes | start card (`where` = `'card'`), map selection (`'map'`) | One short line: "Par 1:05.0 · 1.4 km". Gets the resolved challenge. |
+| `goal(c, where)` | yes | start card (`where` = `'card'`), map selection (`'map'`) | One short line: "Par 1:05 · 1.4 mi". Gets the resolved challenge. |
 | `createRun(ch, extra)` | yes | `index.js` at Start | Returns `{ step(sample), state }`, normally from `makeRun`. See "The run". |
 | `placed` | no | `index.js` `begin` | `true`: at Start the car is put at `start` (needs `start.heading`), standing, before the countdown. Without it the run starts where the car is. |
 | `countsUp` | no | run box | `true`: the clock shows time gone (a trial) and never turns red. Without it the clock is time left, red under 10 s. |
@@ -116,15 +116,16 @@ The body calls `hud({ clock, lines, target, progress, meter })` to fill the run 
 returns one of:
 - nothing: the run goes on (the run box keeps the last `hud`);
 - `{ status: 'done', result: { score, medal, detail, ...more }, hud: state.hud, events }`;
-- `{ status: 'failed', reason, hud: state.hud, events }` (the card says "No score" and the reason).
+- `{ status: 'failed', reason, hud: state.hud, events }` (the card shows the reason, its first sentence big: `whyEnded` in
+  `brief.mjs`).
 
 The run box (`hud`):
 
 | Field | Shown as |
 |---|---|
 | `clock` | Seconds, as `m:ss.s` (time left, or time gone with `countsUp`). |
-| `lines` | Text lines under the clock (one or two short ones; the box is 270 px wide). |
-| `target` | `{ x, z, label }` or `null`: the arrow at the top with the label and the distance, a gold light column in the world, a pin on the small map. |
+| `lines` | Text lines under the clock: one short one, two at most (the box is 230 px wide on a phone). Say what to do or what to beat; the speed is on the dash and the distance on the arrow, so not here. |
+| `target` | `{ x, z, label, way? }` or `null`: the arrow at the top with the label and the distance, a gold light column in the world, a pin on the small map. `way: true`: the point is only the way on along a course; its distance is not shown (put what is left in the label: "0.6 mi to go"). |
 | `progress` | 0 to 1: the thin bar at the bottom of the box. |
 | `meter` | Optional gauge under the lines: `{ label, value (0..1), tone?, warn? }`, a labeled bar in `tone` (mint when left out), red from `warn` (0.75 when left out). For a cargo's slosh, a pallet's heat, the oranges still rolling. |
 
@@ -276,11 +277,11 @@ frame a second on this machine, and the Playground runs once per drawn frame: `a
 - **A crooked street's nearest point.** On a hairpin the route's nearest point can be the other leg. Give
   `nearest` the car's counted metre as a hint: `race/courses.mjs` `windowedRoute` looks only from 40 m
   behind it to 160 m ahead (smooth cargo does this on Lombard St and Vermont St).
-- **A tall run box.** On a phone held sideways the run box starts 120 px from the top: two lines and a
-  meter put its Stop button over the steering pad. With a meter, keep to one line (smooth cargo does).
+- **A tall run box.** On a phone the run box stands in the street card's place, at the left under the money. Held
+  upright the arrow is right under it: two lines and a meter reach it. With a meter, keep to one line.
 - **Points, not times.** The personal best keeps the higher score; turn a time into points.
-- **Districts.** A challenge in a district that is not listed is missing from the map's list, and its card
-  shows no place name. `kinds.spec-node.mjs` catches it.
+- **Districts.** A challenge in a district that is not listed is missing from the map's list ("All places").
+  `kinds.spec-node.mjs` catches it.
 - **Ids are forever.** Renaming a challenge id orphans every player's best for it.
 - **Glyphs.** The marker badge and the small map show only the letter: two kinds with one letter look alike.
 - **The countdown.** Your body does not run during the 3 s countdown (the view's `update` does): the car is
@@ -295,3 +296,4 @@ Kept stable from cfdfb09 on: anything added is optional, and a kind written for 
 - cfdfb09: `hud.meter`, a gauge in the run box.
 - This README and `kinds.spec-node.mjs` (the registry check): no change to the interface.
 - 22fe32e: smooth cargo, a kind like any other: no change to the interface.
+- `target.way`: a point on the way, whose distance is not shown (time trial, smooth cargo).

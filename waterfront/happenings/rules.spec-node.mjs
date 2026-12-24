@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildStreets } from './places.mjs';
-import { KINDS, KIND_IDS, REACH_M, RUSH_M, SLOW_MPS, clockText, distanceText, fill, makeHappening, runXp } from './kinds.mjs';
+import { NEAR_M } from '../loops/offer.mjs';
+import { AREAS, KINDS, KIND_IDS, REACH_M, RUSH_M, SLOW_MPS, askText, awayOf, clockText, distanceText, fill, lineText, makeHappening, runXp } from './kinds.mjs';
 import { AFTER_TICKS, GAP_TICKS, RETRY_TICKS, RUSH_WAIT, STORE_KEY, createHappenings, freshRecord, gateOf, readRecord } from './rules.mjs';
 
 // A grid town 3 km square: streets every 100 m, the east part (x > 2500) is the bay.
@@ -287,7 +288,8 @@ test('the texts: clock and distance as a driver reads them, every line short and
   assert.equal(distanceText(47), '150 ft');
   assert.equal(distanceText(1234), '0.8 mi');
   for (const k of Object.values(KINDS)) {
-    for (const [title, line] of [...k.lines, ...(k.fog ?? [])]) {
+    for (const [title, story, todo] of [...k.lines, ...(k.fog ?? [])]) {
+      const line = story + ' ' + todo;
       const w = { street: 'Valencia St', district: 'Mission', sight: 'Coit Tower', challenge: 'Filbert Drop', clock: '3:00' };
       assert.ok(fill(title, w).length <= 34, 'title too long for the card: ' + fill(title, w));
       assert.ok(fill(line, w).length <= 140, 'line too long for a note: ' + fill(line, w));
@@ -295,4 +297,38 @@ test('the texts: clock and distance as a driver reads them, every line short and
       assert.ok(!/colour|kerb|centre/i.test(line), 'US spelling: ' + line);
     }
   }
+});
+
+test("the card: what to do now; a phone's one line says it once the player is there", () => {
+  const at = (x, z = 0, speed = 0) => ({ x, z, speed });
+  const live = (kind, rest = {}) => ({ kind, title: 'A title', state: 'live', x: 0, z: 0, r: 100, ...rest });
+  // a drive-by: get there; the title is enough
+  assert.equal(askText(live('driveby'), at(500)), 'Get there');
+  assert.equal(lineText(live('driveby'), at(0)), 'A title');
+  // a slow zone: the limit before its first block, and in it
+  const slow = live('slow', { off: NEAR_M + 1 });
+  assert.equal(lineText(slow, at(500)), 'A title');
+  assert.equal(lineText({ ...slow, off: NEAR_M }, at(0)), 'Under 15 mph');
+  assert.equal(lineText({ ...slow, off: 900, pass: { from: 0 } }, at(0)), 'Under 15 mph');
+  assert.equal(awayOf({ ...slow, pass: { from: 0 } }, at(0)), null, 'in the zone the way there is not the point');
+  assert.match(askText({ ...slow, pass: { from: 0 } }, at(0, 0, SLOW_MPS + 1)), /slow down$/);
+  assert.match(askText({ ...slow, pass: { from: 0 } }, at(0, 0, SLOW_MPS - 1)), /keep it under 15$/);
+  // a convoy: which stop is next
+  const convoy = live('convoy', { stops: [{ x: 0, z: 0 }, { x: 300, z: 0 }, { x: 600, z: 0 }], next: 0 });
+  assert.equal(lineText(convoy, at(0)), 'A title');
+  assert.equal(lineText({ ...convoy, next: 1 }, at(0)), 'Stop 2 of 3');
+  assert.equal(awayOf({ ...convoy, next: 1 }, at(0)), 300);
+  // a photo op and a rush: in range
+  assert.equal(lineText(live('photo'), at(101)), 'A title');
+  assert.equal(lineText(live('photo'), at(99)), 'Take the photo');
+  assert.equal(lineText(live('rush'), at(101)), 'A title');
+  assert.equal(lineText(live('rush'), at(99)), 'Pick up a rider here');
+  assert.equal(lineText(live('rush', { aboard: 't1' }), at(5000)), 'Bonus at the drop-off');
+  // (these two are areas: reached at the edge, a spot at its middle; loops/offer.mjs)
+  for (const kind of KIND_IDS) assert.equal(AREAS.has(kind), awayOf(live(kind, { stops: [{ x: 0, z: 0 }], next: 0 }), at(50)) === 0, kind);
+  // how it ended: the title, with the pay or the word beside it (card.js)
+  for (const kind of KIND_IDS) for (const state of ['done', 'missed']) assert.equal(lineText({ ...live(kind), state }, at(0)), 'A title');
+  assert.equal(askText({ ...live('slow'), state: 'done', xp: 110 }, at(0)), 'Made it · 110 XP');
+  // a phone's line has room for about 24 letters beside the distance and the clock
+  for (const text of ['Under 15 mph', 'Stop 2 of 3', 'Take the photo', 'Pick up a rider here', 'Bonus at the drop-off']) assert.ok(text.length <= 24, text);
 });

@@ -46,8 +46,9 @@ const CSS = `
   #gigs-tracker{display:none;width:100%;padding:2px 0;background:rgba(15,26,29,.86)}
   #gigs-tracker.one{display:block}
   #gigs-tracker .gt-name,#gigs-tracker .gt-line,#gigs-tracker .gt-line.lead{display:none}
-  #gigs-tracker .gt-line.on{display:flex;flex-wrap:wrap;row-gap:0;padding-top:4px}
-  #gigs-tracker .gt-tag{display:block;flex-basis:100%;letter-spacing:.1em}
+  #gigs-tracker .gt-line.on{display:flex;flex-wrap:wrap;row-gap:0;padding-block:3px}
+  #gigs-tracker .gt-tag{display:block;flex-basis:100%;line-height:1.1;letter-spacing:.1em}
+  #gigs-tracker .gt-title{-webkit-line-clamp:3}
   #gigs-tracker .gt-line.done .gt-title::before{content:none}
 }
 `;
@@ -113,16 +114,17 @@ export function createTracker({ gigs, open = () => false, media = globalThis.mat
     one = i; left = LINE_TICKS;
     rows[i].line.classList.add('on');
     node.classList.add('one');
+    node.classList.toggle('paid', rows[i].done);
   }
   function clearOne() {
     if (one >= 0) rows[one].line.classList.remove('on');
     one = -1; left = 0; waiting.length = 0;
-    node.classList.remove('one');
+    node.classList.remove('one', 'paid');
   }
   /** A row has news for a phone: now when nothing is shown, at once when it is done, else after the line that is up. */
   function cue(i, urgent) {
     if (!phone) return;
-    if (one === i) { left = LINE_TICKS; return; }
+    if (one === i) { left = LINE_TICKS; node.classList.toggle('paid', rows[i].done); return; }
     if (one < 0 || urgent) { const at = waiting.indexOf(i); if (at >= 0) waiting.splice(at, 1); showOne(i); return; }
     if (!waiting.includes(i)) waiting.push(i);
   }
@@ -135,6 +137,8 @@ export function createTracker({ gigs, open = () => false, media = globalThis.mat
         continue;
       }
       if (!r.shown) { r.shown = true; r.line.hidden = false; }
+      // (first: a new gig in the place of a paid one must not come up as paid)
+      if (g.done !== r.done) { r.done = g.done; r.line.classList.toggle('done', g.done); }
       const isNew = g.n !== r.n;
       if (isNew) {
         if (moved === i) moved = -1;
@@ -146,7 +150,6 @@ export function createTracker({ gigs, open = () => false, media = globalThis.mat
       const before = isNew ? 0 : r.have;
       const counted = g.done ? '+' + money(g.cents) : progressText(g);
       if (counted !== r.counted) { r.counted = counted; r.count.textContent = counted; }
-      if (g.done !== r.done) { r.done = g.done; r.line.classList.toggle('done', g.done); }
       const scale = g.done ? 1 : share(g);
       if (scale !== r.scale) { r.scale = scale; r.fill.style.transform = 'scaleX(' + scale.toFixed(3) + ')'; }
       if (!isNew && g.have !== before) {

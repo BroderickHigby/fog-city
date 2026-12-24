@@ -28,6 +28,8 @@ export function clock(seconds) {
   const s = Math.max(0, seconds), m = Math.floor(s / 60);
   return `${m}:${(s - m * 60).toFixed(1).padStart(4, '0')}`;
 }
+/** A par time, in whole seconds: "2:21". */
+export const parClock = (seconds) => clock(Math.round(seconds)).slice(0, -2);
 
 /**
  * People first, for every kind (kinds/index.mjs puts it in front of each run's step): when the car's
@@ -43,8 +45,9 @@ export function guard(state, sample) {
 /**
  * The frame of a run, so a kind writes only its own rules: `init` is the kind's state, and
  * `body(sample, state, events, hud)` is called once per drawn frame. It sets the run box with `hud({ clock,
- * lines, target, progress, meter? })` (`meter`: a gauge under the lines, `{ label, value 0..1, tone?, warn? }`,
- * drawn red from `warn`, 0.75 when left out), pushes to `events`, and returns a finished step
+ * lines, target, progress, meter? })` (`target`: `{ x, z, label, way? }`, the arrow's; with `way` the point is only the
+ * way on along a course, and its distance is not shown; `meter`: a gauge under the lines, `{ label, value 0..1, tone?,
+ * warn? }`, drawn red from `warn`, 0.75 when left out), pushes to `events`, and returns a finished step
  * (`{ status: 'done', result, hud, events }` or `{ status: 'failed', reason, hud, events }`) or nothing while
  * the run goes on. Returns { step(sample), state }.
  */

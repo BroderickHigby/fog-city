@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { OWN_ID, askPages, pageList, pickPage, stepPage, badgeOf } from './pages.mjs';
+import { OWN_ID, askPages, badgeOf, pageList, pickPage, rowText, stepBox, stepPage, tileOf, tilesOf } from './pages.mjs';
+import { says } from '../loops/ui.js';
 
 const render = () => {};
 const own = { id: OWN_ID, title: 'Career', render };
@@ -75,4 +76,45 @@ test('badgeOf: a short text, or nothing', () => {
   assert.equal(badgeOf(page('flow', 30)), null);
   assert.equal(badgeOf(page('streets', 40, { badge: () => 'x'.repeat(50) })).length, 12);
   assert.equal(badgeOf(null), null);
+});
+
+test('says: a value that counts something', () => {
+  for (const v of [2, '8 drafts', '3 of 50', '$670', '2,802 XP', '0.4%', '×6']) assert.equal(says(v), true, String(v));
+  for (const v of [0, -1, NaN, null, undefined, '', '0 of 50', '$0', '0.0%', 'None yet', '—', {}]) assert.equal(says(v), false, String(v));
+});
+
+test('rowText: a module\'s number as a short text', () => {
+  assert.equal(rowText({ value: 230, of: 2438 }), '230 of 2,438');
+  assert.equal(rowText({ value: '$670' }), '$670');
+  assert.equal(rowText({ value: '2', of: 7 }), '2 of 7');
+  assert.equal(rowText({}), '');
+});
+
+test('the tiles: what the player has touched in sight, the rest behind "more to try"', () => {
+  const rows = [{ module: 'flow', id: 'best', label: 'Best chain', value: 'None yet' }, { module: 'flow', id: 'tips', label: 'Flow tips', value: '$12' },
+    { module: 'relics', id: 'relics', label: 'Relics found', value: 0, of: 50 }, null];
+  const pages = pageList(own, [page('gigs', 10, { main: true, badge: () => null }), page('angel', 20, { badge: () => '2 open' }), page('flow', 30), page('relics', 50, { badge: () => '0 of 50' }),
+    page('viewers', 76, { badge: () => { throw new Error('broken'); } })]);
+  const { used, more } = tilesOf(pages, rows);
+  assert.deepEqual(used.map((t) => [t.id, t.text]), [['gigs', null], ['angel', '2 open'], ['flow', '$12']], 'a main page always, a badge or a number that says something');
+  assert.deepEqual(more.map((t) => [t.id, t.text]), [['relics', null], ['viewers', null]], 'no zero is shown');
+  // (a text too long for a tile is left out, the page stays in sight)
+  assert.deepEqual(tileOf(page('x', 1), [{ module: 'x', value: 12_345, of: 678_901_234 }]), { id: 'x', title: 'X', text: null, main: true });
+  assert.deepEqual(tilesOf([own]), { used: [], more: [] });
+});
+
+test('stepBox: a gamepad\'s cross goes to the nearest button that way', () => {
+  // a header with a close button, three rows, two tiles side by side, one under them
+  const box = (left, top, width, height) => ({ left, top, right: left + width, bottom: top + height });
+  const boxes = [box(340, 0, 44, 44), box(0, 60, 380, 50), box(0, 120, 380, 50), box(0, 200, 180, 48), box(200, 200, 180, 48), box(0, 260, 180, 48)];
+  const go = (at, ...dirs) => dirs.reduce((i, d) => stepBox(boxes, i, d), at);
+  assert.equal(go(0, 'down'), 1);
+  assert.equal(go(1, 'down', 'down'), 3);
+  assert.equal(go(3, 'right'), 4);
+  assert.equal(go(4, 'left'), 3);
+  assert.equal(go(4, 'down'), 5, 'nothing straight under it: the nearest below');
+  assert.equal(go(5, 'up', 'up', 'up', 'up'), 0);
+  assert.equal(stepBox(boxes, 5, 'down'), -1, 'the end of the page');
+  assert.equal(stepBox(boxes, 1, 'right'), -1, 'nothing beside a whole row');
+  assert.equal(stepBox([], 0, 'up'), -1);
 });

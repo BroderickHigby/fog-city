@@ -4,11 +4,15 @@
 // close), district names, landmarks, an icon for each thing to do, the player as an arrow that turns with the car,
 // and a waypoint with its way along the streets. Drag pans, the wheel or a pinch zooms, a click sets the waypoint.
 // The art is the game's own: drawn here, nothing taken from another game.
+//
+// The side says little (owner, 2026-12-24: "Way too much text ... Remove whatever we don't need. Esp for a mobile game"):
+// the place picked with its buttons, what is on now, the few things nearest to the player. Every list is folded.
 import { MapAtlas } from '../../src/ui/map-atlas.ts';
 import coastSites from '../landscape/surfaces.json' with { type: 'json' };
 import fortMason from '../landscape/fort-mason/surfaces.json' with { type: 'json' };
 import { FOOT, MILE, distanceText } from '../units.mjs';
 import { ONLINE_INK, onlineCount, onlineDrivers } from '../multiplayer/online-store.mjs';
+import { SMALL, firstView, medalsWon, nearby } from './brief.mjs';
 
 export const MAP_INK = Object.freeze({
   water: '#1c3347', shallows: '#223d54', land: '#39414a', block: '#4a545e', blockEdge: '#2f363e', park: '#3d5a41', sand: '#6d6a52', wetland: '#2f5560',
@@ -20,6 +24,10 @@ const coast = [...coastSites, ...fortMason];
 /** The scale bar's lengths [m, words]: the one nearest to 110 px on the page is drawn. */
 const SCALE = [[100 * FOOT, '100 ft'], [250 * FOOT, '250 ft'], [500 * FOOT, '500 ft'], [1000 * FOOT, '1,000 ft'], [MILE / 4, '¼ mi'], [MILE / 2, '½ mi'], [MILE, '1 mi'], [2 * MILE, '2 mi'], [5 * MILE, '5 mi']];
 const MAIN = new Set(['arterial', 'collector']), FREE = new Set(['freeway', 'ramp']), WALK = new Set(['stairs', 'path']);
+/** So many things "near you". */
+const NEAR = 4;
+/** Pixels a metre under which a pin is a dot of its kind's colour: the whole city on a phone. */
+const DOTS_K = 0.05;
 
 /** Icons drawn in a box from -1 to 1. Each kind brings its own (kinds/<kind>.mjs `icon`): the pin, the legend and the list all use it. */
 export const ICONS = {
@@ -30,7 +38,7 @@ export const ICONS = {
   },
 };
 
-/** A round pin with the kind's icon, r px, at (x, y). `ring`: a medal colour round it; `dim`: filtered out. */
+/** A round pin with the kind's icon, r px, at (x, y). `ring`: a medal colour round it; `dim`: filtered out. Too small for an icon: a dot. */
 function pin(g, x, y, r, colour, icon, { ring = null, dim = false, lift = false } = {}) {
   g.save();
   g.translate(x, y);
@@ -40,6 +48,7 @@ function pin(g, x, y, r, colour, icon, { ring = null, dim = false, lift = false 
   g.fillStyle = colour; g.fill();
   g.shadowBlur = 0;
   g.lineWidth = Math.max(1.5, r * 0.2); g.strokeStyle = ring ?? '#12171c'; g.stroke();
+  if (r < 6) { g.restore(); return; }
   g.scale(r * 0.82, r * 0.82);
   g.fillStyle = g.strokeStyle = '#12171c'; g.lineWidth = 0.2; g.lineCap = g.lineJoin = 'round';
   icon(g);
@@ -56,7 +65,7 @@ export function pinCanvas(kind, px = 22) {
 }
 
 export const MAP_CSS = `
-#pg-map{position:absolute;inset:0;background:#0d1217;pointer-events:auto;display:grid;grid-template:auto 1fr auto/1fr minmax(260px,340px);font:500 14px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;color:#eef2f5;user-select:none;-webkit-user-select:none}
+#pg-map{position:absolute;inset:0;background:#0d1217;pointer-events:auto;display:grid;grid-template:auto 1fr auto/1fr minmax(260px,320px);font:500 14px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;color:#eef2f5;user-select:none;-webkit-user-select:none}
 #pg-map .bar{grid-column:1/-1;display:flex;align-items:center;gap:18px;padding:12px 18px;background:linear-gradient(#161d24,#10161c);border-bottom:1px solid #26303a}
 #pg-map .bar h2{margin:0;font:800 20px/1 system-ui;letter-spacing:.16em;text-transform:uppercase}
 #pg-map .bar .tally{color:#9fb0bd;font-size:13px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -72,29 +81,43 @@ export const MAP_CSS = `
 #pg-map .side{overflow:auto;background:#10161c;border-left:1px solid #26303a;padding:12px 12px 20px}
 #pg-map h3{margin:14px 4px 5px;font:700 11px system-ui;color:#8fa1ae;text-transform:uppercase;letter-spacing:.16em}
 #pg-map .legend{display:grid;grid-template-columns:1fr 1fr;gap:4px}
-#pg-map .legend button{display:flex;align-items:center;gap:7px;padding:5px 8px!important;border-radius:8px!important;border:1px solid transparent!important;background:#18212a!important;font-size:12.5px!important;text-align:left;color:#eef2f5!important}
+#pg-map .legend button{display:flex;align-items:center;gap:7px;padding:5px 8px!important;border-radius:8px!important;border:1px solid transparent!important;background:#18212a!important;font-size:12.5px!important;line-height:1.2;text-align:left;color:#eef2f5!important}
 #pg-map .legend button[aria-pressed=false]{opacity:.42}
-#pg-map .legend button b{margin-left:auto;color:#8fa1ae;font-weight:600}
-#pg-map .legend .key{display:flex;align-items:center;gap:7px;padding:5px 8px;font-size:12.5px;color:#c8d2da}
+#pg-map .legend button>i{width:22px;height:22px;flex:none}
+#pg-map .legend .key{display:flex;align-items:center;gap:7px;padding:5px 8px;font-size:12.5px;line-height:1.2;color:#c8d2da}
 #pg-map .legend .key i{width:22px;height:22px;display:grid;place-items:center;flex:none}
 #pg-map .pin{flex:none;display:block}
-#pg-map .sel{position:sticky;top:-4px;z-index:2;box-shadow:0 10px 18px -8px #0b1015;margin:10px 0 2px;padding:12px 14px;border-radius:12px;background:#18212a;border-left:4px solid var(--k,${MAP_INK.route})}
+#pg-map .sel{position:sticky;top:-12px;z-index:2;box-shadow:0 10px 18px -8px #0b1015;margin:0 0 6px;padding:12px 14px;border-radius:12px;background:#18212a;border-left:4px solid var(--k,${MAP_INK.route})}
 #pg-map .sel .kick{color:var(--k,${MAP_INK.route});font:700 11px system-ui;text-transform:uppercase;letter-spacing:.14em}
-#pg-map .sel .name{font:800 19px/1.15 system-ui;margin:2px 0 4px}#pg-map .sel p{margin:0 0 8px;color:#c8d2da;font-size:13px}
-#pg-map .sel .meta{display:flex;flex-wrap:wrap;gap:4px 12px;color:#9fb0bd;font-size:12.5px;margin-bottom:10px}#pg-map .sel .meta b{color:#eef2f5}
-#pg-map .sel .row{display:flex;gap:8px}#pg-map .sel .row button{flex:1;padding:7px 10px!important;font-size:13px!important}
-#pg-map .sel .row{flex-wrap:wrap}#pg-map .sel .row button.drive{flex-basis:100%;background:${MAP_INK.route}!important;color:#fff!important;font-weight:700!important}
+#pg-map .sel .name{font:800 19px/1.15 system-ui;margin:2px 26px 4px 0}#pg-map .sel p{margin:0 0 6px;color:#c8d2da;font-size:13px}
+#pg-map .sel .meta{display:flex;flex-wrap:wrap;gap:2px 12px;color:#9fb0bd;font-size:12.5px;margin-bottom:10px}#pg-map .sel .meta b{color:#eef2f5}
+#pg-map .sel .row{display:flex;flex-wrap:wrap;gap:8px}#pg-map .sel .row button{flex:1;padding:7px 10px!important;font-size:13px!important}
+#pg-map .sel .row button.drive{flex-basis:100%;background:${MAP_INK.route}!important;color:#fff!important;font-weight:700!important}
+#pg-map .sel button.clear{position:absolute;right:0;top:0;width:40px;height:40px;padding:0!important;border:0!important;background:none!important;color:#9fb0bd!important;font:700 19px/1 system-ui!important}
+#pg-map .sel button.clear:hover{color:#fff!important}
 #pg-map .item{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:8px;font-size:13px;cursor:pointer}
 #pg-map .item:hover,#pg-map .item.on{background:#1d2832}#pg-map .item.on{box-shadow:inset 3px 0 0 ${MAP_INK.route}}
 #pg-map .item.off{display:none}
 #pg-map .item .s{margin-left:auto;color:#9fb0bd;font-variant-numeric:tabular-nums;white-space:nowrap}
+#pg-map details{margin-top:8px;border-top:1px solid #26303a}
+#pg-map summary{padding:11px 4px 9px;font-weight:700;font-size:13px;color:#c8d2da;cursor:pointer}#pg-map summary:hover{color:#fff}
 #pg-map .hints{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 20px;padding:8px 18px;background:#10161c;border-top:1px solid #26303a;color:#9fb0bd;font-size:12.5px}
 #pg-map .hints b{color:#eef2f5;font-weight:700;margin-right:5px}
-#pg-map .legend button.layer{grid-column:1/-1}#pg-map .legend button.layer>i{width:22px;height:22px;flex:none}
 #pg-map .tip.wrap{white-space:normal;width:max-content;max-width:min(280px,70vw)}
-@media (pointer:coarse){#pg-map .legend button{min-height:44px}}
 #pg-layer:has(#pg-map){z-index:32}
 @media (max-width:760px){#pg-map{grid-template:auto 52% 1fr/1fr}#pg-map .side{border-left:0;border-top:1px solid #26303a}#pg-map .hints{display:none}#pg-map .bar .tally{display:none}#pg-map .bar h2{flex:1}}
+/* A touch screen: 44 px for a finger, clear of the notch and the home bar, no line about the mouse; two fingers or a double tap
+   zoom, so no buttons for it. */
+@media (pointer:coarse){
+  #pg-map .bar{padding:max(4px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 4px max(16px,env(safe-area-inset-left))}
+  #pg-map .side{padding:10px max(10px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) 10px}
+  #pg-map .bar .close,#pg-map .side .item,#pg-map .legend button,#pg-map .sel .row button,#pg-map summary{min-height:44px}
+  #pg-map summary{line-height:22px}
+  #pg-map .sel button.clear{width:44px;height:44px}
+  #pg-map .stage .tools button{width:44px;height:44px}#pg-map .tools .zoom,#pg-map>.hints{display:none}
+}
+@media (pointer:coarse) and (max-height:480px),(pointer:coarse) and (max-width:460px){#pg-map .sel{position:relative;top:0;box-shadow:none}}
+@media (pointer:coarse) and (max-height:480px){#pg-map{grid-template-columns:1fr minmax(240px,290px)}}
 `;
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -108,7 +131,7 @@ const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.crea
 export function createCityMap(opts) {
   const { host, geography, list, kinds, landmarks, bests } = opts;
   const roads = geography.roads;
-  let atlas = null, atlasStart = false, panel = null, canvas = null, g = null, side = null, tip = null, selBox = null, raf = 0;
+  let atlas = null, atlasStart = false, panel = null, canvas = null, g = null, side = null, tip = null, selBox = null, nearBox = null, raf = 0;
   let W = 0, H = 0, dpr = 1;
   // the view: the world point at the middle of the canvas and the pixels per metre
   const view = { x: 0, z: 0, k: 0.1 };
@@ -117,11 +140,15 @@ export function createCityMap(opts) {
   let base = null, baseView = null, baseDirty = true, lastPaintMs = 0, paintAt = 0;
   const filter = new Set(Object.keys(kinds));
   let hover = null, selected = null, clock = 0;
+  const finger = globalThis.matchMedia?.('(pointer: coarse)') ?? null; // (a touch screen)
+  const unfolded = new Set(); // (the folded lists the player has opened: they stay open)
 
   // ------------------------------------------------------------ layers from outside the Playground (addLayer)
   // The loops' map layer (waterfront/loops-map) draws its own things here. A layer, every part optional but id and label:
-  //   { id, label, title, on (shown at first; default true), swatch() (the legend's picture, a node), count() (the
-  //     legend's number), version() (the ground picture is painted again when it changes),
+  //   { id, label, title, on (shown at first; default true), swatch() (the legend's picture, a node), count() (how many
+  //     things it shows, or how far the player is; '0': nothing to show now, so no place in the legend), now() (true:
+  //     its part of the side is about something on at this moment and stands in sight; the others are in the folded list),
+  //     version() (the ground picture is painted again when it changes),
   //     base(c, { k, box }) (drawn into the ground picture after the streets, in metres),
   //     top(ink, lv) (drawn each map frame over the pins, in pixels), district(id, k) (a line under a district's
   //     name: { text, colour } or null), hit(px, py, lv) (what lies under the pointer: { px, py, kick, name, pick? }),
@@ -186,6 +213,13 @@ export function createCityMap(opts) {
     const xs = list.map((c) => c.start.x), zs = list.map((c) => c.start.z), me = opts.player();
     if (me) { xs.push(me.x); zs.push(me.z); }
     fit(Math.min(...xs) - 300, Math.min(...zs) - 300, Math.max(...xs) + 300, Math.max(...zs) + 300);
+  }
+  /** On a phone the map opens on the streets round the player, or on the way to the waypoint. False on a bigger one. */
+  function lookNear() {
+    const at = firstView({ W, H, me: opts.player(), points: opts.waypoint()?.route?.points });
+    if (!at) return false;
+    Object.assign(view, at); clampView(); baseDirty = true;
+    return true;
   }
   function zoomAt(px, py, factor) {
     const before = toWorld(px, py);
@@ -284,7 +318,9 @@ export function createCityMap(opts) {
         if (placed.some(([qx, qy, qw]) => Math.abs(qx - px) < (qw + w) / 2 + 6 && Math.abs(qy - py) < 15)) continue;
         if (Math.cos(ang) < 0) ang += Math.PI;
         c.save(); c.translate(px, py); c.rotate(ang);
-        c.strokeStyle = 'rgba(18,23,28,.9)'; c.fillStyle = cls === 'street' ? '#c3ccd3' : '#f1f4f6';
+        // (dark between the words too: the light street showed there as an apostrophe, "Pine'St")
+        c.fillStyle = c.strokeStyle = 'rgba(18,23,28,.9)'; c.fillRect(-w / 2, -4.5, w, 9);
+        c.fillStyle = cls === 'street' ? '#c3ccd3' : '#f1f4f6';
         c.strokeText(r.name, 0, 0); c.fillText(r.name, 0, 0); c.restore();
         placed.push([px, py, w]); if (prior) prior.push([px, py]); else used.set(r.name, [[px, py]]);
       }
@@ -339,9 +375,11 @@ export function createCityMap(opts) {
       ink.font = `800 ${size}px system-ui,sans-serif`; ink.textAlign = 'center'; ink.textBaseline = 'middle';
       try { ink.letterSpacing = '2px'; } catch { /* older browsers: no spacing */ }
       for (const p of places) {
-        const [px, py] = toScreen(p.x, p.z);
-        if (px < -40 || py < -10 || px > W + 40 || py > H + 10) continue;
+        const [cx, py] = toScreen(p.x, p.z);
+        if (cx < -40 || py < -10 || cx > W + 40 || py > H + 10) continue;
         const w = ink.measureText(p.name).width + 14;
+        // (a name near the edge moves in, so that it is whole: "BAYVIEW HUNTERS POINT" on a phone held upright)
+        const px = cx > 0 && cx < W && w < W ? Math.max(w / 2, Math.min(W - w / 2, cx)) : cx;
         // (a line under the name from a layer: the loops' share of the district driven)
         const sub = districtLine(p.id, k);
         let sw = 0;
@@ -382,13 +420,13 @@ export function createCityMap(opts) {
 
     // the things to do
     hits = [];
-    const r = Math.max(7.5, Math.min(13, 6 + k * 22));
+    const r = k < DOTS_K ? 4 : Math.max(7.5, Math.min(13, 6 + k * 22)), reach = finger?.matches ? 18 : r + 5;
     for (const c of list) {
       const [px, py] = toScreen(c.start.x, c.start.z);
       if (px < -20 || py < -20 || px > W + 20 || py > H + 20) continue;
       const on = filter.has(c.kind), best = bests.get(c.id), hot = hover === c || selected === c.id;
-      pin(ink, px, py, hot ? r + 2.5 : r, kinds[c.kind].colour, kinds[c.kind].icon, { ring: best?.medal ? MEDAL[best.medal] : hot ? '#fff' : null, dim: !on, lift: hot });
-      if (on) hits.push({ c, px, py, r: r + 5 });
+      pin(ink, px, py, hot ? Math.max(9, r + 2.5) : r, kinds[c.kind].colour, kinds[c.kind].icon, { ring: best?.medal ? MEDAL[best.medal] : hot ? '#fff' : null, dim: !on, lift: hot });
+      if (on) hits.push({ c, px, py, r: reach });
     }
     // (names beside the pins once there is room)
     if (k >= 0.55) {
@@ -456,12 +494,14 @@ export function createCityMap(opts) {
       ink.restore();
     }
 
-    // north, and a scale bar
-    ink.save(); ink.translate(W - 34, 34);
-    ink.beginPath(); ink.arc(0, 0, 19, 0, Math.PI * 2); ink.fillStyle = 'rgba(13,18,23,.82)'; ink.fill(); ink.strokeStyle = '#3a4651'; ink.lineWidth = 1; ink.stroke();
-    ink.beginPath(); ink.moveTo(0, -14); ink.lineTo(5, -2); ink.lineTo(-5, -2); ink.closePath(); ink.fillStyle = '#ff6b5a'; ink.fill();
-    ink.font = '800 10px system-ui,sans-serif'; ink.textAlign = 'center'; ink.textBaseline = 'middle'; ink.fillStyle = '#eef2f5'; ink.fillText('N', 0, 8);
-    ink.restore();
+    // north (a small map does without: it is always up), and a scale bar
+    if (W >= SMALL.width) {
+      ink.save(); ink.translate(W - 34, 34);
+      ink.beginPath(); ink.arc(0, 0, 19, 0, Math.PI * 2); ink.fillStyle = 'rgba(13,18,23,.82)'; ink.fill(); ink.strokeStyle = '#3a4651'; ink.lineWidth = 1; ink.stroke();
+      ink.beginPath(); ink.moveTo(0, -14); ink.lineTo(5, -2); ink.lineTo(-5, -2); ink.closePath(); ink.fillStyle = '#ff6b5a'; ink.fill();
+      ink.font = '800 10px system-ui,sans-serif'; ink.textAlign = 'center'; ink.textBaseline = 'middle'; ink.fillStyle = '#eef2f5'; ink.fillText('N', 0, 8);
+      ink.restore();
+    }
     const want = 110 / k, [step, label] = SCALE.reduce((a, b) => (Math.abs(b[0] - want) < Math.abs(a[0] - want) ? b : a));
     ink.fillStyle = 'rgba(13,18,23,.82)'; ink.fillRect(12, H - 34, step * k + 16, 24);
     ink.strokeStyle = '#eef2f5'; ink.lineWidth = 2; ink.beginPath(); ink.moveTo(20, H - 20); ink.lineTo(20, H - 15); ink.lineTo(20 + step * k, H - 15); ink.lineTo(20 + step * k, H - 20); ink.stroke();
@@ -484,14 +524,15 @@ export function createCityMap(opts) {
       W = Math.round(r.width); H = Math.round(r.height); dpr = d;
       canvas.width = W * dpr; canvas.height = H * dpr;
       minK = Math.min(W / (bounds.x1 - bounds.x0 + 1400), H / (bounds.z1 - bounds.z0 + 1400));
-      if (first) { if (!takeFocus()) fitThings(); } else { clampView(); baseDirty = true; }
+      if (first) { if (!takeFocus() && !lookNear()) fitThings(); } else { clampView(); baseDirty = true; }
     }
     try { paint(now); } catch (error) { console.error('playground map', error); }
   }
 
-  // ------------------------------------------------------------ the side: legend, the selected thing, the list
+  // ------------------------------------------------------------ the side: the place picked, what is on, what is near, the folded lists
   function refreshSide() {
     if (!side) return;
+    fillNear();
     for (const row of side.querySelectorAll('.item')) {
       row.classList.toggle('on', row.dataset.id === selected);
       row.classList.toggle('off', !filter.has(row.dataset.kind));
@@ -501,105 +542,119 @@ export function createCityMap(opts) {
     selBox.replaceChildren();
     selBox.hidden = !wp;
     if (!wp) return;
-    const c = wp.id ? list.find((o) => o.id === wp.id) : null;
+    const c = wp.id ? list.find((o) => o.id === wp.id) : null, best = c && bests.get(c.id);
     selBox.style.setProperty('--k', c ? kinds[c.kind].colour : MAP_INK.route);
     const meta = el('div', { className: 'meta' });
-    meta.append(el('span', {}, el('b', { textContent: wp.route ? distanceText(Math.max(0, wp.route.length - (wp.s ?? 0))) : '–' }), ' by road'));
+    if (wp.route) meta.append(el('b', { textContent: distanceText(Math.max(0, wp.route.length - (wp.s ?? 0))) }));
+    if (c) meta.append(el('span', { textContent: opts.describe(c) }));
+    if (best) meta.append(el('span', { textContent: `Best ${best.score}${best.medal ? ' · ' + best.medal : ''}` }));
     const row = el('div', { className: 'row' });
-    const clear = el('button', { textContent: 'Clear waypoint' }); clear.onclick = () => { opts.clear(); };
-    const jump = el('button', { className: 'jump', textContent: 'Jump there', title: 'Put the cab on this street now (double-click the map does the same)' }); jump.onclick = () => { opts.jump?.(); };
-    const drive = opts.drive && el('button', { className: 'drive', textContent: 'Drive me there', title: 'The cab drives itself there, stopping for lights and traffic. Steer, brake or press the pedal to take the wheel back.' });
-    if (drive) drive.onclick = () => opts.drive();
-    if (c) {
-      const best = bests.get(c.id);
-      meta.append(el('span', { textContent: opts.describe(c) }), el('span', { textContent: best ? `Best ${best.score}${best.medal ? ' · ' + best.medal : ''}` : 'Not tried yet' }));
-      const go = el('button', { className: 'go', textContent: 'Start now' }); go.onclick = () => opts.start(c.id);
-      row.append(go, jump, clear);
-      if (drive) row.prepend(drive);
-      selBox.append(el('div', { className: 'kick', textContent: 'Waypoint · ' + kinds[c.kind].label }), el('div', { className: 'name', textContent: c.name }), el('p', { textContent: c.line }), meta, row);
-    } else {
-      row.append(jump, clear);
-      if (drive) row.prepend(drive);
-      selBox.append(el('div', { className: 'kick', textContent: 'Waypoint' }), el('div', { className: 'name', textContent: wp.name }), el('p', { textContent: 'Follow the purple line on the road and on the small map.' }), meta, row);
-    }
+    const button = (className, text, title, fn) => { const b = el('button', { className, textContent: text, title }); b.onclick = fn; row.append(b); };
+    if (opts.drive) button('drive', 'Drive me there', 'The cab drives itself there, stopping for lights and traffic. Steer, brake or press the pedal to take the wheel back.', () => opts.drive());
+    if (c) button('go', 'Start now', 'Start it from here', () => opts.start(c.id));
+    button('jump', 'Jump there', 'Put the cab on this street now', () => opts.jump?.());
+    const clear = el('button', { className: 'clear', textContent: '×', title: 'Clear the waypoint', ariaLabel: 'Clear the waypoint' }); clear.onclick = () => opts.clear();
+    selBox.append(el('div', { className: 'kick', textContent: c ? kinds[c.kind].label : 'Waypoint' }), el('div', { className: 'name', textContent: c ? c.name : wp.name }));
+    if (c) selBox.append(el('p', { textContent: c.line }));
+    selBox.append(meta, row, clear);
+  }
+  /** The things nearest to the player, of the kinds the map shows. */
+  function fillNear() {
+    const rows = nearby(list, opts.player(), (c) => filter.has(c.kind), NEAR).map(({ c, d }) => thing(c, distanceText(d)));
+    nearBox.replaceChildren(...(rows.length ? [el('h3', { textContent: 'Near you' }), ...rows] : []));
+  }
+  /** A row for a thing to do: its pin, its name and `right` (words or a node). */
+  function thing(c, right) {
+    const row = el('div', { className: 'item', title: 'Set a waypoint to ' + c.name }, pinCanvas(kinds[c.kind], 20), el('span', { textContent: c.name }), el('span', { className: 's' }, right));
+    row.dataset.id = c.id; row.dataset.kind = c.kind;
+    row.onclick = () => choose(c, true);
+    return row;
+  }
+  /** A folded list; one the player opened stays open. */
+  function fold(title, ...kids) {
+    const d = el('details', { open: unfolded.has(title) }, el('summary', { textContent: title }), ...kids);
+    d.ontoggle = () => { if (d.open) unfolded.add(title); else unfolded.delete(title); };
+    return d;
   }
 
   function build() {
     panel = el('div', { id: 'pg-map', role: 'dialog', ariaLabel: 'City map' });
-    const t = bests.tally();
     const close = el('button', { className: 'close' }); close.append('Close', el('kbd', { textContent: 'L' })); close.onclick = () => api.close();
-    const bar = el('div', { className: 'bar' }, el('h2', { textContent: 'Map' }),
-      el('div', { className: 'tally', textContent: `San Francisco · ${list.length} things to do · ${t.done} tried · ${t.gold} gold, ${t.silver} silver, ${t.bronze} bronze` }), close);
+    const bar = el('div', { className: 'bar' }, el('h2', { textContent: 'Map' }), el('div', { className: 'tally', textContent: medalsWon(bests.tally()) }), close);
     canvas = el('canvas', { ariaLabel: 'Map of the city: click to set a waypoint' });
     g = canvas.getContext('2d');
     tip = el('div', { className: 'tip', hidden: true });
     const tools = el('div', { className: 'tools' });
-    const tool = (text, title, fn, wide = false) => { const b = el('button', { textContent: text, title, className: wide ? 'wide' : '' }); b.onclick = fn; tools.append(b); };
-    tool('+', 'Zoom in', () => zoomAt(W / 2, H / 2, 1.6));
-    tool('−', 'Zoom out', () => zoomAt(W / 2, H / 2, 1 / 1.6));
-    tool('Me', 'Centre on your car', () => { const me = opts.player(); if (me) { view.x = me.x; view.z = me.z; view.k = Math.max(view.k, 0.45); clampView(); baseDirty = true; } }, true);
-    tool('City', 'The whole city', () => fit(bounds.x0, bounds.z0, bounds.x1, bounds.z1, 20), true);
+    const tool = (text, title, fn, className) => { const b = el('button', { textContent: text, title, className }); b.onclick = fn; tools.append(b); };
+    tool('+', 'Zoom in', () => zoomAt(W / 2, H / 2, 1.6), 'zoom');
+    tool('−', 'Zoom out', () => zoomAt(W / 2, H / 2, 1 / 1.6), 'zoom');
+    tool('Me', 'Center on your car', () => { const me = opts.player(); if (me) { view.x = me.x; view.z = me.z; view.k = Math.max(view.k, 0.45); clampView(); baseDirty = true; } }, 'wide');
+    tool('City', 'The whole city', () => fit(bounds.x0, bounds.z0, bounds.x1, bounds.z1, 20), 'wide');
     const stage = el('div', { className: 'stage' }, canvas, tip, tools);
 
     side = el('div', { className: 'side' });
     selBox = el('div', { className: 'sel', hidden: true });
+    nearBox = el('div', { className: 'near' });
+    // (what the layers from outside have for the side: what is on now stands in sight, the rest goes in the folded list)
+    const now = [], rest = [];
+    for (const l of layers) { const part = layerCall(l, 'side', sideApi); if (part) (layerCall(l, 'now') ? now : rest).push(part); }
+    const districts = opts.districts.flatMap((d) => {
+      const items = list.filter((c) => c.district === d.id);
+      return items.length ? [el('h3', { textContent: d.name }), ...items.map((c) => thing(c, score(bests.get(c.id))))] : [];
+    });
+    side.append(selBox, ...now, nearBox, fold('All places', ...rest, ...districts), fold('Show on the map', legendBox()));
+    const hints = el('div', { className: 'hints' });
+    for (const [k2, text] of [['Click', 'go here'], ['Double-click', 'jump there'], ['Right-click', 'clear']])
+      hints.append(el('span', {}, el('b', { textContent: k2 }), text));
+    panel.append(bar, stage, side, hints);
+    host.append(panel);
+    wire();
+  }
+  /** The best on a row of the list: the medal's dot and the score; nothing before the first run. */
+  function score(best) {
+    const node = document.createDocumentFragment();
+    if (best?.medal) node.append(el('span', { className: 'pg-dot', style: 'background:' + MEDAL[best.medal] }));
+    if (best) node.append(String(best.score));
+    return node;
+  }
+  /** What each mark is, and which are shown: a button for each kind and layer, then the marks that always show. */
+  function legendBox() {
     const legend = el('div', { className: 'legend' });
-    // (the layers from outside first, one full row each: the loops' streets driven, relics, gigs)
+    const toggle = (id, title, swatch, label, changed) => {
+      const b = el('button', { title }, swatch, label); b.dataset.kind = id;
+      b.onclick = () => { if (filter.has(id)) filter.delete(id); else filter.add(id); changed?.(); refreshSide(); };
+      legend.append(b);
+    };
     for (const l of layers) {
-      const b = el('button', { className: 'layer', title: l.title ?? 'Show or hide ' + String(l.label).toLowerCase() }); b.dataset.kind = l.id;
-      const n = layerCall(l, 'count');
-      b.append(layerCall(l, 'swatch') ?? el('i'), l.label, el('b', { textContent: n === null ? '' : String(n) }));
-      b.onclick = () => { if (filter.has(l.id)) filter.delete(l.id); else filter.add(l.id); lv.hover = null; baseDirty = true; refreshSide(); };
-      legend.append(b);
+      if (String(layerCall(l, 'count')) === '0') continue;
+      toggle(l.id, l.title ?? 'Show or hide ' + String(l.label).toLowerCase(), layerCall(l, 'swatch') ?? el('i'), l.label, () => { lv.hover = null; baseDirty = true; });
     }
-    for (const [kind, kd] of Object.entries(kinds)) {
-      const b = el('button', { title: 'Show or hide ' + (kd.plural ?? kd.label.toLowerCase() + 's') }); b.dataset.kind = kind;
-      b.append(pinCanvas(kd), kd.label, el('b', { textContent: String(list.filter((c) => c.kind === kind).length) }));
-      b.onclick = () => { if (filter.has(kind)) filter.delete(kind); else filter.add(kind); refreshSide(); };
-      legend.append(b);
-    }
+    for (const [kind, kd] of Object.entries(kinds)) toggle(kind, 'Show or hide ' + (kd.plural ?? kd.label.toLowerCase() + 's'), pinCanvas(kd), kd.label);
     const key = (draw, text) => { const c = el('canvas'), i = el('i', {}, c); c.width = c.height = 44; c.style.width = c.style.height = '22px'; const k2 = c.getContext('2d'); k2.translate(22, 22); draw(k2); legend.append(el('div', { className: 'key' }, i, text)); };
     key((c) => { c.beginPath(); c.moveTo(0, -16); c.lineTo(11, 12); c.lineTo(0, 6); c.lineTo(-11, 12); c.closePath(); c.fillStyle = '#fff'; c.fill(); }, 'You');
     key((c) => { c.beginPath(); c.arc(0, 0, 11, 0, Math.PI * 2); c.fillStyle = MAP_INK.route; c.fill(); c.lineWidth = 4; c.strokeStyle = '#fff'; c.stroke(); }, 'Waypoint');
     key((c) => { c.beginPath(); c.moveTo(0, -14); c.lineTo(10, 11); c.lineTo(0, 5); c.lineTo(-10, 11); c.closePath(); c.fillStyle = ONLINE_INK; c.fill(); }, 'Other drivers online');
     key((c) => { c.scale(15, 15); c.fillStyle = '#ffe9a8'; ICONS.landmark(c); }, 'Landmark');
     key((c) => { c.beginPath(); c.arc(0, 0, 12, 0, Math.PI * 2); c.fillStyle = '#39414a'; c.fill(); c.lineWidth = 5; c.strokeStyle = MEDAL.gold; c.stroke(); }, 'Medal won');
-    side.append(el('h3', { textContent: 'Legend' }), legend, selBox);
-    for (const l of layers) { const part = layerCall(l, 'side', sideApi); if (part) side.append(part); }
-    for (const d of opts.districts) {
-      const items = list.filter((c) => c.district === d.id);
-      if (!items.length) continue;
-      side.append(el('h3', { textContent: d.name }));
-      for (const c of items) {
-        const b = bests.get(c.id);
-        const row = el('div', { className: 'item', title: 'Set a waypoint to ' + c.name }); row.dataset.id = c.id; row.dataset.kind = c.kind;
-        const score = el('span', { className: 's' });
-        if (b?.medal) score.append(el('span', { className: 'pg-dot', style: 'background:' + MEDAL[b.medal] }));
-        score.append(b ? String(b.score) : '–');
-        row.append(pinCanvas(kinds[c.kind], 20), el('span', { textContent: c.name }), score);
-        row.onclick = () => { choose(c, true); };
-        side.append(row);
-      }
-    }
-    const hints = el('div', { className: 'hints' });
-    for (const [k2, text] of [['Click', 'set a waypoint'], ['Click an icon', 'waypoint to it, then Start now'], ['Drag', 'move the map'], ['Scroll', 'zoom'], ['Double-click', 'jump there'], ['Right-click', 'clear the waypoint'], ['L', 'back to the street']])
-      hints.append(el('span', {}, el('b', { textContent: k2 }), text));
-    panel.append(bar, stage, side, hints);
-    host.append(panel);
-    wire();
+    return legend;
   }
 
-  function choose(c, focus) {
-    selected = c.id;
-    opts.pick({ id: c.id });
-    if (focus) { view.x = c.start.x; view.z = c.start.z; view.k = Math.max(view.k, 0.5); clampView(); baseDirty = true; }
+  /** Set the waypoint. Its card is at the top of the side: where it does not stick there (a phone), the side goes to it. */
+  function pick(target) {
+    selected = target?.id ?? null;
+    opts.pick(target);
     refreshSide();
+    if (getComputedStyle(selBox).position !== 'sticky') side.scrollTop = 0;
+  }
+  function choose(c, focus) {
+    pick({ id: c.id });
+    if (focus) { view.x = c.start.x; view.z = c.start.z; view.k = Math.max(view.k, 0.5); clampView(); baseDirty = true; }
   }
   // (what a layer's part of the side list may do: show a place, set the waypoint)
   const sideApi = Object.freeze({
     fit: (b) => fit(b[0], b[1], b[2], b[3]),
     look: (x, z, k) => api.look(x, z, k),
-    pick: (target) => { selected = target?.id ?? null; opts.pick(target); refreshSide(); },
+    pick: (target) => pick(target),
     player: () => opts.player(),
   });
   /** Show the place focus() asked for, once: { x, z, k? } or { box }. False when none was asked. */
@@ -667,12 +722,10 @@ export function createCityMap(opts) {
       if (!was || ev.type === 'pointercancel' || moved > 6 || pointers.size) return;
       const [x, y] = local(ev), h = hitAt(x, y);
       if (h?.c) { choose(h.c, false); return; }
-      if (h?.pick) { selected = h.pick.id ?? null; opts.pick(h.pick); refreshSide(); return; }
+      if (h?.pick) { pick(h.pick); return; }
       const wp = opts.waypoint();
       if (wp) { const [wx, wy] = toScreen(wp.x, wp.z); if (Math.hypot(wx - x, wy - y) < 14) { clearAsked = true; return; } }
-      selected = null;
-      opts.pick(toWorld(x, y));
-      refreshSide();
+      pick(toWorld(x, y));
     };
     canvas.addEventListener('pointerup', up);
     canvas.addEventListener('pointercancel', up);
@@ -683,9 +736,14 @@ export function createCityMap(opts) {
       zoomAt(x, y, Math.exp(-Math.max(-120, Math.min(120, ev.deltaY)) * (ev.ctrlKey ? 0.012 : 0.0028)));
       paintAt = performance.now() + 140;
     }, { passive: false });
-    // (earthonline's map: a double-click goes there at once. The first click of the pair has set the waypoint.)
+    // (earthonline's map: a double-click goes there at once. The first click of the pair has set the waypoint. On a touch
+    // screen two taps zoom in, as on every map there: "Jump there" is a button.)
     canvas.addEventListener('click', (ev) => { if (clearAsked && ev.detail <= 1) opts.clear(); clearAsked = false; });
-    canvas.addEventListener('dblclick', (ev) => { ev.preventDefault(); if (opts.waypoint()) opts.jump?.(); });
+    canvas.addEventListener('dblclick', (ev) => {
+      ev.preventDefault();
+      if (finger?.matches) zoomAt(...local(ev), 2);
+      else if (opts.waypoint()) opts.jump?.();
+    });
     canvas.addEventListener('contextmenu', (ev) => { ev.preventDefault(); opts.clear(); });
   }
 
@@ -705,7 +763,7 @@ export function createCityMap(opts) {
     close() {
       if (!panel) return;
       cancelAnimationFrame(raf);
-      panel.remove(); panel = canvas = g = side = tip = selBox = null; base = null; hover = null;
+      panel.remove(); panel = canvas = g = side = tip = selBox = nearBox = null; base = null; hover = null;
       opts.closed?.();
     },
     /** The waypoint changed (set, cleared, rerouted): the side card follows. */

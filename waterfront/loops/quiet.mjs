@@ -21,6 +21,12 @@
 export const QUIET_CLASSES = Object.freeze(['loop-hud', 'sticky-run-card', 'loop-again']);
 /** The modules whose frame runs in the quiet (loops/index.js MODULES ids). */
 export const RUNS_QUIET = Object.freeze(['career', 'streets', 'sounds']);
+/**
+ * Does this module's frame run now? In the quiet only those of RUNS_QUIET do, and each other module once more as the
+ * quiet starts (`awake`: its last frame was outside the quiet): in that frame nothing is free and the HUD is held, so
+ * it takes down what it offers, and a key pressed in the race never starts a run the player was offered before it.
+ */
+export const runsNow = (id, quiet, awake = false) => !quiet || awake || RUNS_QUIET.includes(id);
 /** At most this many notes wait in the quiet; the oldest go first. */
 export const MOST_HELD = 12;
 
