@@ -160,7 +160,7 @@ async function boot() {
     }
     if (race.phase === 'done') { over += DT; if (drives && over > 4 && !done) go(); }
   }
-  const viewer = { x: 0, z: 0, dx: 0, dz: 0 }, forward = new T.Vector3(), look = { yaw: 0, pitch: 0 }, ASIDE = .17;
+  const viewer = { x: 0, z: 0, dx: 0, dz: 0 }, forward = new T.Vector3(), look = { yaw: 0, pitch: 0 }, ASIDE = .17, TALL = .7; // (a phone held upright, up to 7 : 10, has the name above the car: style.css)
   let front = 1; // 1: the first picture; 0: the race
   /**
    * The length of the camera's boom, for chase.js. The car stays large on a small screen: 6.1 m from the camera when it
@@ -184,7 +184,7 @@ async function boot() {
     const how = [springs.offset ?? 0, front ? look : undefined];
     follow(pose, dt, reset, ...how); if (reset) follow(pose, 2, false, ...how); // (at its place at once, not on the way there)
     reset = false;
-    if (front) { const { clientWidth: w, clientHeight: h } = renderer.domElement; camera.setViewOffset(w, h, -ASIDE * front * w, 0, w, h); } else if (camera.view?.enabled) camera.clearViewOffset();
+    if (front) { const { clientWidth: w, clientHeight: h } = renderer.domElement; camera.setViewOffset(w, h, -(w / h > TALL ? ASIDE : 0) * front * w, 0, w, h); } else if (camera.view?.enabled) camera.clearViewOffset();
     camera.updateMatrixWorld();
     camera.getWorldDirection(forward);
     Object.assign(viewer, { x: camera.position.x, z: camera.position.z, dx: forward.x, dz: forward.z });

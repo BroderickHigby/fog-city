@@ -10,7 +10,7 @@ canvas, #cover { position: absolute; inset: 0; width: 100%; height: 100%; displa
 html[data-fog-city-shell="ios"], html[data-fog-city-shell="ios"] body { background: transparent; }
 body:not([data-screen="load"], [data-screen="fail"]) #cover { opacity: 0; }
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; touch-action: none; }
-section, #loading, #hands, #steer, #top, #count { visibility: hidden; }
+section, #loading, #hands, #steer, #top, #count { visibility: hidden; } #turn { display: none; }
 
 /* --- the race --- */
 [data-screen="race"] :is(#hands, #steer, #top, #count) { visibility: visible; }
@@ -80,4 +80,28 @@ body.held :is(#hands, #steer, #top, #count, #pause) { visibility: hidden; }
 #bar { display: block; height: 100%; background: #fff; transform-origin: 0 50%; transform: scaleX(0); transition: transform .3s; }
 
 /* An iPad has room for larger numbers and hands. */
-@media (min-height: 700px) { #hands button { width: 104px; height: 104px; font-size: 19px; } #hands #boost { width: 148px; height: 148px; font-size: 27px; } #rank b { font-size: 104px; } #miles b { font-size: 78px; } #go, #again, #retry { min-width: 280px; padding: 28px 52px; border-radius: 52px; font-size: 36px; } }
+@media (min-width: 600px) and (min-height: 700px) { #hands button { width: 104px; height: 104px; font-size: 19px; } #hands #boost { width: 148px; height: 148px; font-size: 27px; } #rank b { font-size: 104px; } #miles b { font-size: 78px; } #go, #again, #retry { min-width: 280px; padding: 28px 52px; border-radius: 52px; font-size: 36px; } }
+
+/* A phone held upright: the name over the sky and the button under the car; in the race a side of the screen for each thumb. */
+@media (max-aspect-ratio: 7/10) {
+  #cover { object-position: 50% 50%; }
+  #title { background: linear-gradient(0deg, #0a1114b3, #0a111400 38%); align-items: center; justify-content: space-between; padding: max(12%, 72px) var(--right) calc(var(--low) + 72px) var(--left); }
+  h1 { font-size: 20vw; margin: 0; } #go { margin: 0; }
+  #credits-open { left: 0; right: 0; }
+  #rank b { font-size: 62px; } #rank sup { font-size: 22px; vertical-align: 22px; } #miles b { font-size: 50px; }
+  #way { left: 0; top: 84px; width: 100%; margin: 0; }
+  #count { font-size: 52vw; } #end p b { font-size: 44vw; }
+  #hands { display: grid; grid-template-columns: auto auto; justify-items: end; }
+  #hands #boost { grid-column: 1 / -1; }
+}
+
+/* The race plays in landscape on an iPhone (owner, 2026-12-23). On the website, one held upright is asked to turn: the loading
+   picture and the bar show through. "Play upright" goes on as it is (index.html). */
+@media (orientation: portrait) {
+  .turn #turn { position: absolute; inset: 0; z-index: 3; visibility: visible; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 0 34px; background: #0a1114b8; text-align: center; }
+  #turn svg { width: 92px; height: 92px; color: var(--go); animation: turn 2.4s ease-in-out infinite; } #turn h2 { font-size: 27px; font-style: italic; } #turn p { max-width: 20em; font-size: 15px; font-weight: 500; line-height: 1.45; }
+  #turn button { padding: 15px 28px; border-radius: 30px; font-size: 16px; background: #ffffff26; border: 2px solid #ffffff59; }
+  .turn #loading { z-index: 4; } .turn :is(#title, #sound) { visibility: hidden; }
+}
+@keyframes turn { 0%, 30% { transform: rotate(0deg); } 60%, 100% { transform: rotate(90deg); } }
+@media (prefers-reduced-motion: reduce) { #turn svg { animation: none; } }

@@ -11,7 +11,7 @@
   </head>
   <body data-screen="load">
     <canvas id="view" aria-label="FogCity, a street race in San Francisco"></canvas>
-    <img id="cover" src="./title.webp" alt="" />
+    <picture><source media="(max-aspect-ratio: 7/10)" srcset="./title-tall.webp" /><img id="cover" src="./title.webp" alt="" /></picture>
 
     <div id="steer" aria-hidden="true"><b><i></i></b></div>
     <div id="hands">
@@ -35,6 +35,22 @@
     <button type="button" id="sound" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 5V4L8 9z" /><path class="waves" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" /></svg></button>
 
     <div id="loading"><span id="bar"></span></div>
+    <section id="turn" aria-labelledby="turn-title">
+      <svg viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><rect x="14" y="10" width="22" height="38" rx="4" /><path d="M22 42h6" /><path d="M42 14a18 18 0 0 1 10 20" /><path d="M46 31l6 4 4-6" /></svg>
+      <h2 id="turn-title">Turn your phone sideways</h2>
+      <p>If the screen does not turn, switch off Portrait Orientation Lock in Control Center.</p>
+      <button type="button" id="upright">Play upright</button>
+    </section>
+    <script>
+      // (only on the website: the app turns by itself. The same choice as on the full game's page)
+      (() => {
+        const root = document.documentElement, KEY = 'fogcity.portrait';
+        if (!window.__ahead || !/iPhone|iPod/.test(navigator.userAgent) || /[?&]portrait=1(&|$)/.test(location.search)) return;
+        try { if (sessionStorage.getItem(KEY) === '1') return; } catch { /* storage is optional */ }
+        root.classList.add('turn');
+        document.getElementById('upright').onclick = () => { root.classList.remove('turn'); try { sessionStorage.setItem(KEY, '1'); } catch { /* this visit only */ } };
+      })();
+    </script>
     <section id="fail" role="alertdialog" aria-labelledby="fail-text"><p id="fail-text">It looks like the game couldn’t load.</p><button type="button" id="retry">Try again</button></section>
     <script type="module" src="./main.js"></script>
   </body>

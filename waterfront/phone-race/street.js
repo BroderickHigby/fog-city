@@ -194,7 +194,7 @@ export async function loadStreet({ renderer, shared, base, parts = null, without
     last = now; looked.copy(forward);
     const { x, z } = camera.position;
     // (a little more than the picture is wide: the next look comes a fifth of a second or 11 degrees later)
-    const wide = Math.cos(Math.min(Math.PI / 2, Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect) + .35)), level = Math.hypot(forward.x, forward.z) || 1;
+    const wide = Math.cos(Math.min(Math.PI / 2, Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect / camera.zoom) + .35)), level = Math.hypot(forward.x, forward.z) || 1;
     for (const { places, lods, shades } of trees) {
       const count = [0, 0, 0], nearest = [1e3, 1e3, 1e3], close = [];
       let cast = 0;

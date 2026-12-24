@@ -20,6 +20,8 @@ const SHADOW = Object.freeze({ px: 2048, half: 46, ahead: 24 });
 /** At most this many pixels are drawn: an iPad's whole screen (5.6 million) needs 200 MB for smooth edges alone. A new device
  *  begins with fewer, two for each point of the screen, and grows from there when it holds 60 frames a second (governor.mjs). */
 const PIXELS = 3.2e6, FIRST = 2.4e6;
+/** A phone held upright shows at least as much to the sides as an iPad held upright (its picture is .75 times as wide as high). */
+const UPRIGHT = 1.34;
 
 export function createScene(canvas, { ratio = 3, pixels = PIXELS, antialias = true, shadows = true, plainShadows = false } = {}) {
   if (!plainShadows) readShadowLess();
@@ -33,7 +35,7 @@ export function createScene(canvas, { ratio = 3, pixels = PIXELS, antialias = tr
   function size() {
     const width = canvas.clientWidth || innerWidth, height = canvas.clientHeight || innerHeight;
     if (!width || !height) return;
-    camera.aspect = width / height; camera.updateProjectionMatrix();
+    camera.aspect = width / height; camera.zoom = Math.min(1, camera.aspect * UPRIGHT); camera.updateProjectionMatrix();
     renderer.setPixelRatio(Math.min(devicePixelRatio || 1, ratio, Math.sqrt(budget / (width * height)))); renderer.setSize(width, height, false);
   }
   size();
