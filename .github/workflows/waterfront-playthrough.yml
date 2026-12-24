@@ -1,6 +1,6 @@
 name: Waterfront playthrough
 # Bots play the waterfront game from the start menu on, as players do (scripts/qa/waterfront/playthrough):
-# the first visit (opening race, $1,000, Marina pickup, Golden Gate Park drop-off), and a fare shift and a
+# the first visit (opening race, $1,000, Marina pickup, Fort Point drop-off), and a fare shift and a
 # ride along from each start of the menu. Each machine plays a few runs, 18 machines at once, and the last
 # job gathers what the bots hit (stuck cars, resets, unpaid fares, steps that never came) into one report:
 # the run's summary page and the playthrough-report artifact.
@@ -63,7 +63,13 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
+      - name: Install Playwright's Chromium with its system packages
+        # (.github/scripts/playwright-install.sh: an apt install that hangs is stopped after 6 minutes and tried
+        # again after a pause, 3 tries; on 2026-12-24 one hung 30 minutes in ci.yml on two PRs)
+        timeout-minutes: 28
+        env:
+          PLAYWRIGHT_TRY_SECONDS: "360"
+        run: bash .github/scripts/playwright-install.sh install --with-deps chromium
       - name: Build the game
         run: pnpm build:waterfront "$RUNNER_TEMP/waterfront"
       - name: Play
