@@ -29,6 +29,7 @@ import PARKED from './looks/parked.json';
 import { lightGround } from './looks/ground.js';
 import { weatherWalks } from './looks/surfaces.js';
 import { dressHomes } from './looks/homes.js';
+import { lightWalls } from './looks/walls.js';
 import { useDayWalls } from './day-walls.js';
 import { replaced } from './looks/fronts-kit.mjs';
 import { createChase } from '../chase.js';
@@ -100,8 +101,10 @@ async function boot() {
   step('light');
   const wear = query.get('looks') !== '0' && query.get('wear') !== '0';
   const shared = await loadSurfaces({ pictures: query.get('pictures') === 'low' ? 'low' : 'high', scans: !wear });
-  if (wear) { await lightGround(shared); dressHomes(shared); }
-  if (query.get('walls') !== 'full') useDayWalls(shared);
+  if (wear) await lightGround(shared);
+  // (?walls=day: the city's own wall program, by day; ?walls=full: all of it)
+  if (wear && !query.get('walls')) lightWalls(shared);
+  else { if (wear) dressHomes(shared); if (query.get('walls') !== 'full') useDayWalls(shared); }
   step('surfaces');
   const streetView = await loadStreet({ renderer, shared, base: STREET, parts, shadows, step, without: query.get('looks') === '0' ? null : (...at) => replaced(...at) || replacedThing(...at) });
   if (wear) await weatherWalks(streetView.group);

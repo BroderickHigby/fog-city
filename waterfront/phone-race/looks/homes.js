@@ -2,7 +2,7 @@
 // painted stucco in the pale tones of the real street. All of it is drawn by the shader of the packed walls: no new
 // picture and no new shapes. Call before the first frame.
 
-const PARS = /* glsl */ `#include <common>
+export const PAINT = /* glsl */ `
 // Most houses here are cream, white or gray; the strong paints lose about half of their color.
 vec3 phPaint( vec3 ink, float seed ) {
   float light = dot( ink, vec3( .3, .55, .15 ) ), pick = fract( seed * 31.7 );
@@ -18,9 +18,9 @@ const STREET = '#include <roughnessmap_fragment>';
 
 /** The share of house bays with a garage door; the others have a plain window. parked cars keep clear of the doors (scripts/assets/phone-parked.mjs). */
 export const GARAGE = .45;
-const DOORS = /* glsl */ `
+export const DOORS = /* glsl */ `
 #define GARAGE ${GARAGE.toFixed(2)}
-if ( phHouse > .5 && vFcFacade.w < .5 && fcPixelM < .5 ) {
+if ( phHouse > .5 && fcPixelM < .5 ) {
   float bay = fcBaseGrid.x * 2., at = floor( vFcUv.x / bay ), x = vFcUv.x - ( at + .5 ) * bay, px = max( fcPixelM * .7, .004 );
   float up = vFcUv.y - vFcGround - fcRiseSlope * ( ( at + .5 ) * bay - vFcUv.x ), own = fcHash( vec2( at + 3.1, fcSeed * 91. ) ), far = smoothstep( .08, .3, fcPixelM );
   vec3 wall = diffuseColor.rgb;
@@ -63,8 +63,8 @@ if ( phHouse > .5 && vFcFacade.w < .5 && fcPixelM < .5 ) {
 /** The house patch on a building material's shader text. Throws when the city's shader has changed under it. */
 export function patchHomes(fragment) {
   const put = (text, at, next) => { if (!text.includes(at)) throw new Error(`no place for the street doors: ${at.slice(0, 40)}`); return text.replace(at, () => next); };
-  let f = put(fragment, '#include <common>', PARS);
-  f = put(f, FINISH, `float phHouse = fcHome * fcHasFinish * step( vFcBuilding.z, 26. );\n  ${FINISH}\n  if ( phHouse > .5 && vFcFacade.w < .5 ) diffuseColor.rgb = phPaint( diffuseColor.rgb, fcSeed );`);
+  let f = put(fragment, '#include <common>', '#include <common>' + PAINT);
+  f = put(f, FINISH, `float phHouse = fcHome * fcHasFinish * step( vFcBuilding.z, 26. ) * step( vFcFacade.w, .5 );\n  ${FINISH}\n  if ( phHouse > .5 ) diffuseColor.rgb = phPaint( diffuseColor.rgb, fcSeed );`);
   // No window at street level: its place is taken by the garage and the door.
   f = put(f, FLOOR, `if ( phHouse > .5 && ( id.y + win.z ) * cell.y - ( vFcGround + fcRiseSlope * ( ( id.x + 0.5 ) * cell.x - vFcUv.x ) ) < 2.5 ) floorMask = 0.;\n    ${FLOOR}`);
   // An edge one pixel wide turned the wall to the sun: white dashes around every window.
@@ -76,6 +76,6 @@ export function patchHomes(fragment) {
 export function dressHomes(shared) {
   const m = shared.buildingFlat, before = m.onBeforeCompile, name = m.customProgramCacheKey.bind(m);
   m.onBeforeCompile = function (shader, renderer) { before.call(this, shader, renderer); shader.fragmentShader = patchHomes(shader.fragmentShader); };
-  m.customProgramCacheKey = () => name() + ':phone-homes:2';
+  m.customProgramCacheKey = () => name() + ':phone-homes:3';
   m.needsUpdate = true;
 }
