@@ -1,6 +1,7 @@
 // Pick the street before the game loads so the loading picture, menu and first playable
 // frame agree. The default race starts at the Ferry Building. Without the opening race,
-// use Marina Green. A chosen street without a matching still uses the menu background.
+// use Marina Green. A chosen street without a still of its own loads behind the first
+// race's picture: that one has no menu over it that names the street.
 // See ./index.js for the page binding, ./loading-photo.mjs for the loading screen and
 // scripts/qa/waterfront/start-stills.mjs for captures.
 
@@ -85,6 +86,13 @@ export const stillSize = (shortSide) => (shortSide > 0 && shortSide < 600 ? 'pho
 export const stillFile = (id, look, size = 'wide', car = 'taxi') =>
   `${id}-${car === 'taxi' ? '' : car + '-'}${look}${size === 'wide' ? '' : '.' + size}.webp`;
 
-/** The loading picture's file for a start, or null when it has none (the page then shows no street at all). */
+/** A start's own picture, or null when it has none (a menu that names the start then stands on no street at all). */
 export const startStill = (id, weather, size = 'wide', car = 'taxi') =>
   (STILL_STARTS.includes(id) ? stillFile(id, startLook(weather), size, car) : null);
+
+/**
+ * The picture of the loading screen: the start's own, else the first race's street in the same light. (Without one the city
+ * was built in full view: cars, columns and stairs over no ground, on 17 of the menu's 18 starts.)
+ */
+export const loadingStill = (id, weather, size = 'wide', car = 'taxi') =>
+  startStill(id, weather, size, car) ?? startStill(OPENING_START, weather, size, car);

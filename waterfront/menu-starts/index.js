@@ -1,7 +1,7 @@
 // The page side of ./pick.mjs: runs as the page opens (waterfront/index.html, before main.js), picks the start,
 // puts that street's picture behind the menu and names it there. main.js imports `startPick` and starts the game
 // at the same place.
-import { pickStart, startName, startStill, stillSize } from './pick.mjs';
+import { loadingStill, pickStart, startName, startStill, stillSize } from './pick.mjs';
 import { playerCar } from '../player-car.mjs';
 import { startingWeatherFor } from '../art/presets.js';
 import { attachLoadingPhoto } from './loading-photo.mjs';
@@ -48,8 +48,10 @@ if (view && startPick) {
   // (phones take the smaller copy; the car is the one the player drives: index.html's first script picks the same
   // picture for the plain start)
   const screen = globalThis.screen;
-  const still = startStill(startPick.id, weather, stillSize(Math.min(screen?.width ?? 0, screen?.height ?? 0)), playerCar(params));
-  // (a start with no picture shows the menu's own dark ground: never another part of the city)
+  // (a start with no picture of its own: the loading screen shows the first race's street. Where the menu stands over the
+  // picture while the city loads, it shows the menu's own dark ground: never another part of the city than it names)
+  const alone = params.get('loadingPhoto') !== '0' && doc.getElementById('play-assets');
+  const still = (alone ? loadingStill : startStill)(startPick.id, weather, stillSize(Math.min(screen?.width ?? 0, screen?.height ?? 0)), playerCar(params));
   if (still && STILLS[still]) { if (view.src !== STILLS[still]) view.src = STILLS[still]; }
   else { view.removeAttribute('src'); view.style.visibility = 'hidden'; }
   const name = startName(startPick.id);

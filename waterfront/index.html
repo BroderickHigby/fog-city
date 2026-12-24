@@ -99,7 +99,7 @@
         const dialog = document.getElementById('game-recovery');
         document.getElementById('recovery-message').textContent = 'The game download was interrupted. Check your connection and try again.';
         document.getElementById('retry-game').onclick = () => location.reload();
-        document.getElementById('recovery-mac').hidden = !/^https?:$/.test(location.protocol);
+        document.getElementById('recovery-mac').hidden = !/^https?:$/.test(location.protocol) || /Android/.test(navigator.userAgent);
         dialog.addEventListener('cancel', event => event.preventDefault());
         if (!dialog.open) dialog.showModal();
       };

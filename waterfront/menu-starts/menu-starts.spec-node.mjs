@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { cityStarts } from '../city-dispatch.mjs';
 import { PLAYER_CARS } from '../player-car.mjs';
-import { DEFAULT_START, OPENING_START, NEIGHBORHOOD_STARTS, OWN_START, STILL_LOOKS, STILL_STARTS, WATERFRONT_STARTS, pickStart, startLook, startName, startStill, stillSize } from './pick.mjs';
+import { DEFAULT_START, OPENING_START, NEIGHBORHOOD_STARTS, OWN_START, STILL_LOOKS, STILL_STARTS, WATERFRONT_STARTS, loadingStill, pickStart, startLook, startName, startStill, stillSize } from './pick.mjs';
 
 const q = (s) => new URLSearchParams(s);
 
@@ -50,7 +50,21 @@ test('the loading picture: day, night or golden hour for the default starts, non
     assert.ok(page.includes(`./stills/${file}`), file + ' is shipped');
   }
   assert.equal(startStill(OPENING_START, 'clear', 'phone', 'foschia-spider'), 'race-grid-foschia-spider-day.phone.webp');
-  assert.match(page, /startStill\(startPick\.id, weather, stillSize\(.*\), playerCar\(params\)\)/, 'the picture shows the car the player drives');
+  assert.match(page, /\(startPick\.id, weather, stillSize\(.*\), playerCar\(params\)\)/, 'the picture shows the car the player drives');
+});
+
+test('every start of the menu loads behind a picture: its own, or the first race’s street in the same light', () => {
+  const dir = fileURLToPath(new URL('./stills/', import.meta.url)), starts = [OPENING_START, ...Object.keys(WATERFRONT_STARTS), ...Object.keys(NEIGHBORHOOD_STARTS), 'district-excelsior'];
+  assert.ok(starts.length > 18);
+  for (const id of starts) for (const w of ['clear', 'night', 'golden']) for (const size of ['wide', 'phone']) for (const car of PLAYER_CARS) {
+    const file = loadingStill(id, w, size, car);
+    assert.equal(file, startStill(STILL_STARTS.includes(id) ? id : OPENING_START, w, size, car), id);
+    assert.ok(existsSync(dir + file), file);
+  }
+  // (only where the picture stands alone: a menu that names Castro Street never stands on another street)
+  const page = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.match(page, /const alone = params\.get\('loadingPhoto'\) !== '0' && doc\.getElementById\('play-assets'\);/);
+  assert.match(page, /\(alone \? loadingStill : startStill\)\(startPick\.id/);
 });
 
 test('phones get the smaller picture, held either way; tablets, laptops and a screen that names no size the wide one', () => {
