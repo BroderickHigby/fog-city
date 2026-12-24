@@ -16,7 +16,7 @@ export const VAN = Object.freeze({
   model: 'cargo-van',
   runUp: 6.2, before: 40, window: 150, // its corner is so many s of the player's road and so many m on, or up to `window` m more
   startS: 4, mouthS: 38, // where it waits in its side street, and how far it is from there to the corner (m)
-  slow: 11, fast: 27, crawl: 3, // m/s (25 mph, 60 mph; and when the player is far behind)
+  slow: 11, fast: 27, crawl: 2, // m/s (25 mph, 60 mph; and when the player is far behind)
   apart: 1.75, apartLeast: 17, apartMost: 48, // the room it likes to keep: s of the player's road, within these m
   far: 60, lost: 150, // further ahead than `far` it waits for the player; further away than `lost` for `lostS`: it is over (m)
   lostS: 3.5, frontS: 5, // s: out of reach; so long with the player in front of it
@@ -55,8 +55,10 @@ export function fleeSpeed(gap, speed) {
   const keep = clamp(speed * VAN.apart, VAN.apartLeast, VAN.apartMost), r = gap / keep;
   const share = r < 0.6 ? 1.02 : r < 1 ? 1.02 - 0.12 * (r - 0.6) / 0.4 : r < 2 ? 0.9 - 0.3 * (r - 1) : 0.6;
   const flee = clamp(speed * share, VAN.slow, VAN.fast);
-  return gap < VAN.far ? flee : Math.max(VAN.crawl, flee * Math.max(0, 1 - (gap - VAN.far) / 45));
+  return gap < VAN.far ? flee : Math.max(VAN.crawl, flee * Math.max(0, 1 - (gap - VAN.far) / 28));
 }
+/** How far ahead of a player at `speed` it comes out (m): as far as they catch up on it before it is as fast as they are. */
+export const headStart = (speed) => 26 + Math.max(0, speed - 5) ** 2 / 9;
 /** The place across the road nearest to `want` that is free of `bands` ([[from, to]]), within `room` of the middle; null: none is. */
 export function free(want, bands, room) {
   const ok = (d) => Math.abs(d) <= room + 1e-6 && !bands.some(([a, b]) => d > a + 1e-6 && d < b - 1e-6);
@@ -71,7 +73,7 @@ const BACK = 2.31, HINGE = 0.93, DOOR = [0.92, 1.5, 0.06], FOOT = 0.42; // the b
 
 export const van = Object.freeze({
   id: 'van', size: 'big', family: 'chase', weight: 1.1, along: false,
-  needs: Object.freeze({ width: 8, slopeMost: 0.17, room: 220, tall: 4 }),
+  needs: Object.freeze({ width: 8, slopeMost: 0.17, room: 130, tall: 4 }),
   start(env, at) {
     const player = env.car(), pace = Math.max(7, Math.abs(player.speed)), first = pace * VAN.runUp + VAN.before;
     const { traffic } = env, out = env.places.sideStreet(first, first + VAN.window);
@@ -106,8 +108,8 @@ export const van = Object.freeze({
     for (const i of [3, 4]) boxes.tint(i, color);
     for (const i of [5, 6]) boxes.tint(i, '#26313a');
 
-    let t = 0, phase = out ? 'side' : 'flee', out0 = 0, nearAt = null, dryAt = null, thrown = 0, bursts = 0, picked = 0;
-    let next = 0, think = 0, dist = Infinity, behind = 0, wish = 0, seen = pace, phi = 0, side = 1, awayS = 0, frontS = 0, quiet = 0, hurry = 0, hey = 0, hitWas = 0, open = out ? 0.25 : 0, grown = 0, last = null, how = null, room = 1, bump = 0;
+    let t = 0, phase = out ? 'side' : 'calm', out0 = 0, nearAt = null, dryAt = null, thrown = 0, bursts = 0, picked = 0;
+    let next = 0, think = 0, dist = Infinity, behind = 0, wish = 0, seen = pace, phi = 0, side = 1, awayS = 0, frontS = 0, quiet = 0, hurry = 0, hey = 0, hitWas = 0, open = 0, hold = Infinity, grown = 0, last = null, how = null, room = 1, bump = 0;
     const bands = [];
 
     /** One coin out of the back: it lands a little behind the van, in the line the van drew. */
@@ -137,8 +139,8 @@ export const van = Object.freeze({
     function steer(car) {
       const c = v.state, pos = v.path.nearest(c.x, c.z), street = v.path.street(pos.s + 8), own = v.path.lane(pos.s) === across ? plain.lane(pos.s) : v.path.lane(pos.s);
       room = roomIn(street.width);
-      bands.length = 0;
-      let coming = false;
+      bands.length = 0; hold = Infinity;
+      let coming = false, first = Infinity;
       const look = (o, wide) => {
         const f = inFront(c, o.x, o.z);
         if (f.along < 2 || f.along > 75 || Math.abs(f.across) > 9) return;
@@ -147,12 +149,24 @@ export const van = Object.freeze({
         if (same < -0.4) coming = true;
         const d = pos.d + f.across;
         bands.push([d - wide, d + wide]);
+        if (same > -0.4) hold = Math.min(hold, f.along);
+        if (Math.abs(f.across) < wide) first = Math.min(first, f.along);
       };
       for (const o of traffic.vehicles) if (o !== v && o.active && !o.taken && !o.gone) look(o.state, 2.5);
       if (behind < 0) look(car, 2.7);
       const mid = street.oneway ? 0 : 0.35, weave = clamp(mid + side * Math.sin(phi) * Math.min(room, 2.3), -room, room);
       const to = phase === 'side' && pos.s < VAN.mouthS + 8 ? own : free(coming ? Math.max(own * 0.7, weave) : weave, bands, room);
+      if (to !== null) {
+        hold = Infinity;
+        // (there is a way past, and road enough to get into it: it takes it, and does not stop behind them as the traffic would)
+        if (v.blocker && first > 5.5 + c.speed * Math.abs(to - pos.d) / VAN.rate) v.push = 0.2;
+      }
       return to ?? own;
+    }
+    function begin(c) {
+      phase = 'flee'; out0 = t; next = out ? 0.9 : 0.3;
+      env.sound.play(TOOT, c);
+      env.crowd.loud(c.x, c.z);
     }
     function dry(car) {
       phase = 'dry'; dryAt = t;
@@ -186,17 +200,22 @@ export const van = Object.freeze({
         quiet -= dt; hurry -= dt; bump = Math.max(0, bump - dt * 1.6);
         if ((think -= dt) <= 0) { think = 1 / 15; wish = steer(car); }
         across += clamp(wish - across, -VAN.rate * dt, VAN.rate * dt);
-        if (nearAt === null && dist < 70 && phase !== 'side') nearAt = t;
+        if (nearAt === null && dist < 70 && phase === 'flee') nearAt = t;
 
         // how fast
         if (phase === 'side') { // (it comes out of its street a little before the player is there)
-          const left = VAN.mouthS + VAN.startS - v.s, road = Math.max(0, dist - 30 - seen * 1.1);
+          const left = VAN.mouthS + VAN.startS - v.s, road = Math.max(0, dist - headStart(seen));
           v.cruise = clamp(left / Math.max(0.8, road / Math.max(5, seen)), 3.5, 12);
-          if (left < 3) { phase = 'flee'; out0 = t; env.sound.play(TOOT, c); env.crowd.loud(c.x, c.z); }
+          if (left < 3) begin(c);
+        } else if (phase === 'calm') { // (an everyday van, until the player is near)
+          v.cruise = 6;
+          if (dist < Math.max(VAN.near, seen * 4.5)) begin(c);
         } else if (phase === 'flee') {
           const flee = behind > 0 ? fleeSpeed(dist, seen) : clamp(seen + 4, 8, VAN.fast);
           v.cruise = hurry > 0 ? Math.min(VAN.fast + 3, Math.max(flee, seen * 1.25 + 2)) : t - out0 < 2.5 && out ? Math.max(12, flee) : flee;
         }
+        // (no way past those who stand ahead: it stops with room to pull out)
+        if (hold < Infinity && phase !== 'side') v.cruise = Math.min(v.cruise, Math.sqrt(Math.max(0, 6.4 * (hold - 11))));
         // a bump: it coasts for a moment only, and the money jumps
         if (v.hitTime > hitWas + 0.05 && gapTo(car, c.x, c.z) < 4 && phase === 'flee' && quiet <= 0 && bursts < VAN.bursts) jump();
         if (v.hitTime > 0.3) v.hitTime = 0.3;
@@ -225,8 +244,10 @@ export const van = Object.freeze({
         loot.draw();
         if (phase === 'none') { hideAll(); return; }
         const c = v.state, shut = dryAt === null ? 0 : clamp((t - dryAt) / 0.6, 0, 1);
-        grown = Math.min(1, grown + dt / 0.5);
-        open += ((dryAt === null ? 1 : 0) - open) * Math.min(1, dt * 7);
+        const show = phase === 'calm' ? 0 : 1;
+        grown = Math.min(show, grown + dt / 0.45);
+        open += ((dryAt === null ? show : 0) - open) * Math.min(1, dt * 7);
+        if (!show) { hideAll(); return; }
         if (shut === 1 && t - dryAt > 0.75) { hideAll(); return; }
         const pose = { x: c.x, y: c.y, z: c.z, heading: c.heading, pitch: (c.pitch ?? 0) + (v.rock?.pitch ?? 0), roll: (c.roll ?? 0) - (v.rock?.roll ?? 0) };
         const put = (block, i, place, size) => block.put(i, place.x, place.y, place.z, place.q, size);
