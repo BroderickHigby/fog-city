@@ -75,8 +75,12 @@ const CSS = `
 #sticky-coach{position:fixed;left:50%;top:92px;transform:translateX(-50%);z-index:25;width:max-content;max-width:min(460px,calc(100vw - 28px));padding:9px 14px;border-radius:12px;background:rgba(15,26,29,.9);border:1px solid #f7c77466;color:#fbf2d9;font:600 15px/1.35 system-ui,sans-serif;text-align:center;pointer-events:none;box-shadow:0 6px 18px #0007}
 @media (pointer:coarse){#intro.grid-start:not(.grid-options) .itinerary{display:none}#intro.grid-start #start-options{min-height:44px;min-width:44px}}
 @media (pointer:coarse),(max-height:500px){#sticky-coach{top:calc(env(safe-area-inset-top,0px) + 10px);font-size:14px;padding:7px 12px}}
-.sticky-card[data-kind=sticky-run-card]{max-height:calc(100vh - 20px);overflow:auto}
+/* (held upright: between the edges of the Menu button, not on it) */
+@media (pointer:coarse) and (orientation:portrait){#sticky-coach{max-width:calc(100vw - 2*(var(--pad-right) + 68px))}}
+.sticky-card[data-kind=sticky-run-card]{max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px);overflow:auto}
 body.sticky-run-card #pg-layer{visibility:hidden}
+/* (a small phone: the total and its three buttons, clear of the buttons of the drive) */
+@media (max-height:600px){.sticky-card[data-kind=sticky-shift-card]{top:45%;max-width:400px;padding:10px 12px 12px}.sticky-card[data-kind=sticky-shift-card] h2{font-size:24px;margin-bottom:10px}.sticky-card[data-kind=sticky-shift-card] .fares{display:none}.sticky-card[data-kind=sticky-shift-card] .choices button{flex:1 1 80px;padding-left:6px;padding-right:6px}}
 @media (max-height:420px){.sticky-card[data-kind=sticky-run-card]{padding:12px 16px 10px}.sticky-card[data-kind=sticky-run-card] h2{font-size:26px}.sticky-card[data-kind=sticky-run-card] .stars{font-size:22px;margin:0}.sticky-card[data-kind=sticky-run-card] ol{margin:6px 0 8px}.sticky-card[data-kind=sticky-run-card] li{padding:2px 8px}}
 #sticky-layer .sticky-card button.plain{border-color:transparent;background:none;flex:0 1 auto;color:#c9d2cf}
 #sticky-next{position:absolute;left:24px;bottom:calc(178px + env(safe-area-inset-bottom));background:rgba(15,26,29,.82);padding:6px 12px;border-radius:999px;font-size:13px}

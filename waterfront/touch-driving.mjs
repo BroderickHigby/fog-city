@@ -8,6 +8,14 @@ export function thumbTravel(pixels, width) {
   return Math.sign(pixels) * clamp((Math.abs(pixels) - 3) / (travel - 3), 0, 1);
 }
 
+// The left pad of somebody on foot: up walks, down steps back, sideways turns, as the left stick of a controller does.
+// `across` and `up` are -1 to 1. No thumb goes straight up, so a lean of up to a fifth of the way up is no turn, and a
+// small one turns slowly: a full one is half a turn a second (src/sim/foot.ts turnRate).
+export function thumbWalk(across, up) {
+  const lean = Math.abs(up) * .2, turn = Math.max(0, Math.abs(across) - lean) / (1 - lean);
+  return { steer: Math.sign(across) * turn * (.35 + .65 * turn), throttle: up };
+}
+
 // `race` (Race Dax, waterfront/race): the gas is automatic, full throttle unless a brake, R or
 // Drift is held, Boost is full throttle with no kickdown, and the corner auto-brake is off.
 // The Drift button is the hand brake (what Space does on a keyboard): `handbrake` is true
@@ -62,30 +70,34 @@ export function bindRaceStart(button, start, launch, touchScreen) {
   });
 }
 
-// Each stick captures its own finger. A second contact never steals an axis.
+// Each stick captures its own finger. A second contact never steals an axis. `value` is the stick's own way (the wheel,
+// the gas). `up` is how far that finger went up (+) or down (-) as well: only the left stick of somebody on foot asks for it.
 function bindStick(slider, vertical, engage) {
   const pad = slider.parentElement;
-  let finger = null, value = 0;
-  function display(next) {
+  let finger = null, value = 0, up = 0;
+  function display(next, rise = 0) {
     value = next;
+    up = rise;
     const percent = Math.round(next * 100);
     slider.value = String(percent);
     const direction = vertical ? (percent < 0 ? 'brake or reverse' : 'gas') : (percent < 0 ? 'left' : 'right');
     slider.setAttribute('aria-valuetext', percent ? Math.abs(percent) + '% ' + direction : vertical ? 'Coast' : 'Straight');
     pad.style.setProperty('--stick-offset', (vertical ? -next : next) * 74 + '%');
+    pad.style.setProperty('--stick-rise', -rise * 74 + '%');
   }
   pad.addEventListener('pointerdown', event => {
     if (event.pointerType === 'mouse' || finger) return;
     event.preventDefault();
     engage();
     const rect = pad.getBoundingClientRect();
-    finger = { id:event.pointerId, start:vertical ? event.clientY : event.clientX, size:vertical ? rect.height : rect.width };
+    finger = { id:event.pointerId, x:event.clientX, y:event.clientY, width:rect.width, height:rect.height };
     pad.setPointerCapture(event.pointerId);
     display(0);
   });
   pad.addEventListener('pointermove', event => {
     if (event.pointerId !== finger?.id) return;
-    display(thumbTravel(vertical ? finger.start - event.clientY : event.clientX - finger.start, finger.size));
+    const rise = thumbTravel(finger.y - event.clientY, finger.height);
+    display(vertical ? rise : thumbTravel(event.clientX - finger.x, finger.width), rise);
   });
   function clear() { finger = null; display(0); }
   for (const type of ['pointerup','pointercancel','lostpointercapture']) {
@@ -97,7 +109,7 @@ function bindStick(slider, vertical, engage) {
     if (!finger) { engage(); display(Number(slider.value) / 100); }
   });
   slider.addEventListener('blur', () => { if (!finger) clear(); });
-  return { get value() { return value; }, get active() { return finger !== null || value !== 0; }, clear };
+  return { get value() { return value; }, get up() { return up; }, get active() { return finger !== null || value !== 0; }, clear };
 }
 
 export function bindTouchDriving(steering, drive, buttons, engage) {
@@ -122,9 +134,10 @@ export function bindTouchDriving(steering, drive, buttons, engage) {
   }
   return {
     get active() { return horizontal.active || vertical.active || pedals.size > 0; },
+    /** On foot: the left stick walks and turns (thumbWalk). Run held runs, forward also with no thumb on the stick. */
     walkInput() {
-      return { steer: horizontal.value, throttle: Number(pedals.has('w') || pedals.has('shift')) - Number(pedals.has('s')),
-        brake: Number(pedals.has('shift')), actions: 0 };
+      const { steer, throttle } = thumbWalk(horizontal.value, horizontal.up), run = pedals.has('shift');
+      return { steer, throttle: run && throttle >= 0 ? 1 : throttle, brake: Number(run), actions: 0 };
     },
     sample(speed, dt, race = false, drift = false) {
       input = touchDrivingInput(input, horizontal.value, pedals, speed, dt, race, drift, vertical.value);
