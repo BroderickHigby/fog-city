@@ -464,13 +464,13 @@ function chooseLine(d, near, v, ctx) {
   // a parked car) he is boxed in and backs up, nose toward the side with the most room.
   const moving = P && (P.speed ?? 0) > 3 && rel !== null && rel > -(2 * CAR.halfLength) && rel < length + 5;
   // (a moving car ahead: he follows it; beside him: he holds his line, door to door)
-  // (door to door on a line that runs into a building he leaves it: the nearest line clear of walls, on the brakes until
-  // his way is clear. Before, he held it at full speed into the corner of the house, 2026-12-24)
+  // (door to door on a line that runs into a building he leaves it: the nearest line clear of walls, on the
+  // brakes when the wall is under .8 s away. Before, he held it at full speed into the corner of the house, 2026-12-24)
   if (moving && rel <= 2 * CAR.halfLength) {
     const hold = d.laneNow ?? near.d, toWall = (o) => pathRoom(seen, near, v, o, length, [], margin, slope), wall = toWall(hold);
     if (wall !== Infinity) {
       const free = options.filter((o) => toWall(o) === Infinity).sort((x, y) => Math.abs(x - hold) - Math.abs(y - hold))[0];
-      return { lane: free ?? clamp(hold, -room, room), why: 'door', block: { s: near.s + wall + 2 * CAR.halfLength, d: hold, speed: 0 }, boxed: null, slip };
+      return { lane: free ?? clamp(hold, -room, room), why: 'door', block: wall > v * .8 ? null : { s: near.s + wall + 2 * CAR.halfLength, d: hold, speed: 0 }, boxed: null, slip };
     }
   }
   if (moving) return { lane: rel > 2 * CAR.halfLength ? want : d.laneNow ?? near.d, why: rel > 2 * CAR.halfLength ? 'follow' : 'door', block: rel > 2 * CAR.halfLength ? P : null, boxed: null, slip };

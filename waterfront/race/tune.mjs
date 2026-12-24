@@ -42,7 +42,7 @@ export const CURRENT_TUNES = Object.freeze({
 // gas alone. The drive spends little of the side grip (driveUse), so full gas does not take the steering away.
 export const QUICK_RACE = Object.freeze({ power: 5, drive: 16.4, driveUse: .35, steerCut: .2, top: 47 });
 /** The same for the player's car outside a race (TireContact.quick, src/sim/reference-driving.ts). */
-export const QUICK_ROAD = Object.freeze({ pull: 16, full: 27, top: 50, kickdownTop: 58, brake: 5, grip: 1.12 });
+export const QUICK_ROAD = Object.freeze({ pull: 16, full: 27, top: 50, kickdownTop: 58, brake: 4, grip: 1.12 });
 /** Ride along's driver (owner, 2026-12-24: the cab crawled at 13 to 18 mph): brisk away from a stop, 0 to 30 mph in about 1.7 s. */
 export const BRISK_TOUR = Object.freeze({ pull: 8, full: 16, top: 30, kickdownTop: 30, brake: 0, grip: 1 });
 const physics = Object.freeze({ aero: .006, driftReward: 'push', maxSpeed: BOOST.ceiling.riptide });
