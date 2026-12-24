@@ -3,6 +3,7 @@ import { ordinal } from './protocol.mjs';
 import { clock } from './tag-cue.mjs';
 
 import { distanceText } from '../units.mjs';
+import { withKey } from '../key-names.mjs';
 const STYLE = `
 #mp-tag { position: absolute; top: 122px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 7px 14px; white-space: nowrap;
   background: var(--panel, rgba(15,26,29,.87)); border-bottom: 3px solid #8de36b; border-radius: 4px; color: #fff4d7; font-size: 14px; font-variant-numeric: tabular-nums; pointer-events: none; }
@@ -23,7 +24,7 @@ export function createTagView({ hud, on, say }) {
   const head = el('b'), arrow = el('i'), where = el('span'), time = el('time');
   const line = el('div', { id: 'mp-tag', hidden: true }, head, arrow, where, time);
   const title = el('small', { textContent: 'TAG' }), text = el('p'), list = el('ol');
-  const join = el('button', { type: 'button', className: 'main', textContent: 'Join · Y' }), skip = el('button', { type: 'button', textContent: 'Skip · N' });
+  const join = el('button', { type: 'button', className: 'main', textContent: withKey('Join', 'Y') }), skip = el('button', { type: 'button', textContent: withKey('Skip', 'N') });
   const again = el('button', { type: 'button', className: 'main', textContent: 'Play again' }), shut = el('button', { type: 'button', textContent: 'Close' });
   const row = el('div', { className: 'row' }, join, skip, again, shut);
   row.style.marginTop = '8px';

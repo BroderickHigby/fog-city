@@ -30,6 +30,8 @@ export function insideCar(cars, x, y, z) {
  * `back` metres of it are free. at(r): the point of the boom r metres behind the player's car, { x, y, z }.
  */
 export function boomRoom(cars, at, back) {
-  if (cars.length) for (let r = .6; r < back + .1; r += .1) { const p = at(r); if (insideCar(cars, p.x, p.y, p.z)) return Math.max(.5, r - .1); }
+  // (a car that the player's own drives through, in the moment after a reset, has no place behind it: it is left out)
+  const start = cars.length ? at(0) : null, others = cars.filter((c) => !insideCar([c], start.x, c.y, start.z));
+  if (others.length) for (let r = .6; r < back + .1; r += .1) { const p = at(r); if (insideCar(others, p.x, p.y, p.z)) return Math.max(.5, r - .1); }
   return Infinity;
 }

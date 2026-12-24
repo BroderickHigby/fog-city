@@ -59,6 +59,7 @@ test('standings give the place and the gap in seconds of the car behind', () => 
   assert.equal(st.gapS, 2);
   assert.equal(standings(10, 20, 2, 5).gapS, 10 / 8);
   assert.equal(raceClock(62.44), '1:02.4');
+  assert.equal(raceClock(119.96), '2:00.0');
 });
 
 test('the race respawn stands 15 m behind the last counted metre, in the lane', () => {

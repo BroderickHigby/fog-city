@@ -1,6 +1,7 @@
 import { garageEntry } from './progress/entry.js';
 import { startAnalytics } from './analytics.mjs';
 import { DEFAULT_START, WATERFRONT_STARTS, pickStart } from './menu-starts/pick.mjs';
+import { onTouch } from './key-names.mjs';
 // The neighborhood selector uses the same mapped starting streets as dispatch.
 export function bindStartMenu({ cityStarts, params, sights }) {
   const area = document.querySelector('#intro-location');
@@ -60,6 +61,7 @@ export function bindStartMenu({ cityStarts, params, sights }) {
 }
 
 // Keep the entry guide and pause menu on the same bindings. Each row names one action.
+// A touch screen has its controls on the screen, each with its name: there the guide says only what a controller does.
 export function fillControlGuide(container, raceTune) {
   if (container.dataset.tune === String(raceTune)) return;
   container.dataset.tune = String(raceTune);
@@ -94,6 +96,7 @@ export function fillControlGuide(container, raceTune) {
   // (words that are not keys: "H twice when Dax calls" is one key, the honks only count while Dax's call is on screen, race/state.mjs)
   const modifiers = new Set(['/', '+', 'Hold', 'tap', 'twice', 'steer', 'arrows', 'when', 'Dax', 'calls']);
   for (const [title, bindings] of Object.entries(sections)) {
+    if (onTouch() && !title.startsWith('Controller')) continue;
     const section = document.createElement('section');
     const heading = document.createElement('h3');
     heading.textContent = title;

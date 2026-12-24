@@ -147,4 +147,6 @@ test('the next purchase line counts the shifts to go at about $200 a shift', () 
   assert.match(left(3), /to go \(about 3 shifts\)\.$/);
   assert.match(left(1), /to go \(about 1 shift\)\.$/);
   assert.match(nextLine({ owned }, next.price - SHIFT_CENTS - 1), /to go \(about 2 shifts\)\.$/);
+  // (one sum on the line: the price stands on the item itself)
+  assert.equal(left(1).match(/\$/g).length, 1, left(1));
 });
