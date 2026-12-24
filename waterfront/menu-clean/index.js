@@ -374,6 +374,8 @@ function attachPauseTidy($) {
     for (const id of PAUSE_RADIO_FOLD) { const n = whole($(id)); if (n && n.parentElement !== host) host.append(n); }
     // (a group left with only its heading is not shown)
     for (const g of options.querySelectorAll('section.opt-group')) g.classList.toggle('mc-empty', ![...g.children].some((c) => c.tagName !== 'H2' && !(c.id === 'pause-keys')) || g === controls);
+    // (a touch screen with no controller has no guide)
+    keys.hidden = !$('pause-keys')?.childElementCount;
     mark();
   }
   new MutationObserver(tidy).observe(options, { attributes: true, attributeFilter: ['hidden'] });

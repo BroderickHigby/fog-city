@@ -14,7 +14,7 @@ test('the start key is T, not R (R stays the crash reset) and not H (the horn); 
   assert.equal(START.padButton, 8);
   const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
   assert.match(main, /if \(k === 'r'\) recover\(\);/, 'R is the reset');
-  assert.match(main, /if \(k === 't' && !walking\.player\) race\.start\(car, raceBlocked\(\)\);/, 'T starts a race');
+  assert.match(main, /if \(k === 't' && !walking\.player\) race\.start\(car, raceStartBlocked\(\)\);/, 'T starts a race');
   // No other key handler takes T, and no other game code reads gamepad button 8.
   assert.equal((main.match(/k === 't'/g) ?? []).length, 1);
   assert.doesNotMatch(main, /buttons\[8\]/);

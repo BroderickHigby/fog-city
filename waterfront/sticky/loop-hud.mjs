@@ -38,7 +38,7 @@ export const LOOP_HUD_CSS = [
   // (the fare: the clock only, not the price)
   `${H} #trip-meter > div:first-child { display: none !important; }`,
   // (the small map card: the turn arrow and its distance, not the street name or the Find a fare button)
-  `${H} #navcard #street, ${H} #navcard #hail { display: none !important; }`,
+  `${H} #navcard #street, ${H} #navcard #hail:not(.let-out) { display: none !important; }`,
   // (the horn is a toy for free roam, not a loop control)
   `${H} #touch [data-key="horn"], ${H} #touch [data-key="rocket"], ${H} #race-rockets { display: none !important; }`,
   // (a local's spoken line lies over the taxi: the voice still plays)

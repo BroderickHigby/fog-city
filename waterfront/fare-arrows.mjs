@@ -1,6 +1,7 @@
 // Street guidance is independent of the minimap and the race. Sample only the next
 // block, measured back from the curb so a chevron stays put as the taxi moves.
 import * as T from 'three';
+import { realTurns } from './turn-ahead.mjs';
 
 const SPACING = 12, COUNT = 9;
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -33,14 +34,15 @@ export function fareArrows(route, stop, car) {
   }
 
   const arrows = [];
-  const last = Math.floor(left / SPACING);
+  const last = Math.floor(left / SPACING), turns = realTurns(route);
   for (let i = last; i > 0 && i > last - COUNT; i--) {
     const ahead = left - i * SPACING;
     if (ahead < 5) continue;
     const s = stop.s - dir * i * SPACING;
     const before = route.at(s - dir * SPACING / 2), after = route.at(s + dir * SPACING / 2);
-    const turn = wrap(after.heading - before.heading);
-    const corner = Math.abs(turn) > Math.PI / 6;
+    // (only a real turn points sideways; at a jog of the street line the arrow looks along the street)
+    const bend = turns.find((t) => Math.abs(t.s - s) <= SPACING / 2), corner = Boolean(bend);
+    const turn = corner ? dir * bend.angle : wrap(after.heading - before.heading);
     // Let a corner read from the next block, but avoid a pile of tiny arrows
     // at the vanishing point. Clear the closest one before it fills the view.
     const far = corner ? 1 - smooth(ahead, 80, SPACING * COUNT) : .85 * (1 - smooth(ahead, 12, 68));
@@ -49,7 +51,12 @@ export function fareArrows(route, stop, car) {
     const p = route.at(s, dir * route.lane(s));
     // At the bend itself, face the approaching driver and point sideways.
     // A forward chevron seen edge-on is almost invisible at a right angle.
-    let heading = (corner ? before.heading : p.heading) + (dir < 0 ? Math.PI : 0);
+    let along = corner ? before.heading : p.heading;
+    if (!corner && Math.abs(turn) > .2) {
+      const a = route.at(s - 2 * SPACING), b = route.at(s + 2 * SPACING);
+      along = Math.atan2(b.x - a.x, a.z - b.z);
+    }
+    let heading = along + (dir < 0 ? Math.PI : 0);
     if (!corner && i === 1) heading = Math.atan2(stop.x - p.x, p.z - stop.z);
     const roll = corner ? -Math.sign(turn) * Math.PI / 2 : 0;
     arrows.push({ x: p.x, z: p.z, heading, scale, upright: corner, roll });

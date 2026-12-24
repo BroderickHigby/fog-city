@@ -17,9 +17,11 @@ import { toLocal } from '../../src/geo/project.ts';
 import { fareDirection } from '../fare-arrows.mjs';
 import { OPENING_COURSE, OPENING_SIGHTS, SIGHT_SHOW, sightAt, openingWanted, needsGridPlace } from './opening-course.mjs';
 import { createStyle, stepStyle, multiplier, LABELS } from './combo.mjs';
-import { SHIFT, MOODS, startShift, createShift, tickShift, bookedFare, unbookFare, boarded, styleEvents, settleFare, dropFare, shiftDollars, clockText, mayAskRider, shiftCardFits, shiftCardLeaves } from './fare-run.mjs';
+import { SHIFT, MOODS, startShift, createShift, payFor, tickShift, bookedFare, unbookFare, boarded, styleEvents, settleFare, dropFare, shiftDollars, clockText, mayAskRider, shiftCardFits, shiftCardLeaves } from './fare-run.mjs';
 import { createStore } from './store.mjs';
 import { autoName, pickBoard, cleanName, createLocalBoard, OPENING_RECORD } from './board.mjs';
+import { createRideBox, RIDE_BOX_CSS } from './ride-box.mjs';
+import { priceFare } from '../taximeter.mjs';
 import { cardMission, takeMission, missionLive } from './mission-offer.mjs';
 import { createCoach, stepCoach, readSeen, writeSeen } from './coach.mjs';
 import { hintDevice } from '../race/nos-hint-view.js';
@@ -54,7 +56,7 @@ const CSS = `
 #sticky-toast b{display:block;font-size:24px;letter-spacing:.02em}#sticky-toast small{color:#f7c774;font-size:13px;text-transform:uppercase;letter-spacing:.12em}
 #sticky-fare{position:absolute;right:16px;top:132px;width:min(300px,calc(100vw - 32px));background:rgba(15,26,29,.88);border-radius:14px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
 #sticky-fare .row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
-#sticky-fare .clock{font:700 34px/1 ui-monospace,Menlo,monospace}#sticky-fare .clock.word{font:700 22px/1.5 system-ui}#sticky-fare .clock.urgent{color:#ff7a62}
+#sticky-fare .clock{font:700 34px/1 ui-monospace,Menlo,monospace}#sticky-fare .clock.word{font:700 22px/1.5 system-ui}
 #sticky-fare .combo{font:800 26px/1 system-ui;color:#f7c774}#sticky-fare .combo.x1{color:#8b9a9a}
 #sticky-fare .mood{margin-top:6px;font-style:italic;color:#e9dcc0;font-size:13px}#sticky-fare small{color:#a9b6b3;text-transform:uppercase;letter-spacing:.1em;font-size:11px}
 #sticky-fare .moves{margin-top:4px;color:#96f3d1;font-size:13px}#sticky-fare .moves:empty{display:none}
@@ -128,7 +130,7 @@ export function attachSticky(ctx) {
   nameKeeper().on((n) => { name = n; store.setName(n); }); // (menu-clean: the name the player typed or kept)
 
   // ------------------------------------------------------------ the layer
-  document.head.append(el('style', { id: 'sticky-css', textContent: CSS + '\n' + LOOP_HUD_CSS }));
+  document.head.append(el('style', { id: 'sticky-css', textContent: CSS + '\n' + RIDE_BOX_CSS + '\n' + LOOP_HUD_CSS }));
   const layer = el('div', { id: 'sticky-layer' });
   document.body.append(layer);
   // Free drive has no race overlay. Keep the no-stake start next to the wager
@@ -137,6 +139,7 @@ export function attachSticky(ctx) {
   $('race-dax')?.before(raceBtn);
   const toast = el('div', { id: 'sticky-toast', role: 'status' });
   const farePanel = el('div', { id: 'sticky-fare', hidden: true });
+  const rideBox = createRideBox();
   const arrow = el('div', { id: 'sticky-arrow', hidden: true });
   arrow.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4 L54 46 L32 36 L10 46 Z" fill="#f7c774" stroke="#16272b" stroke-width="3" stroke-linejoin="round"/></svg><span></span>';
   const payBox = el('div', { id: 'sticky-pay', role: 'status' });
@@ -621,14 +624,24 @@ export function attachSticky(ctx) {
     if (cur?.tripId !== moodTrip) { moodTrip = cur?.tripId; moodUntil = now + 6000; }
     const moodOn = Boolean(mood) && now < moodUntil;
     const fareNo = Math.min(SHIFT.fares, shift.fares.length + 1), left = Math.max(0, SHIFT.seconds - shift.t);
-    const key = [fareNo, Math.ceil(left), cur ? Math.ceil(cur.left) : '-', m, shift.cents, moodOn, moveNote && now < moveNote.until ? moveNote.text : ''].join('|');
+    const key = [fareNo, Math.ceil(left), cur ? Math.ceil(cur.left) : '-', m, cur && g.fare ? priceFare(g.fare) : shift.cents, moodOn, moveNote && now < moveNote.until ? moveNote.text : ''].join('|');
     if (farePanel.dataset.key === key) return;
     farePanel.dataset.key = key;
+    // (a rider is in the car: the money and the time, ride-box.mjs)
+    if (cur) {
+      const cents = payFor(cur, priceFare(g.fare), shift.chain).total;
+      rideBox.paint(cur, { cents, cashText: shiftDollars(cents), clockText: clockText(cur.left), m, move: moveNote && now < moveNote.until ? moveNote.text : '' });
+      if (!rideBox.el.isConnected || farePanel.childElementCount > 1 + Number(moodOn)) farePanel.replaceChildren(rideBox.el);
+      const told = farePanel.querySelector('.mood');
+      if (moodOn && !told) farePanel.append(el('div', { className: 'mood', textContent: mood.name + ': “' + mood.line + '”' }));
+      else if (!moodOn) told?.remove();
+      return;
+    }
     farePanel.replaceChildren(
       el('div', { className: 'row' }, el('small', { textContent: 'Fare ' + fareNo + ' of ' + SHIFT.fares + ' · shift ' + (left > 0 ? clockText(left) : 'last fare') }), el('small', { textContent: shiftDollars(shift.cents) })),
       // (no fare yet: no words here, the button by the small map says "Find a fare")
       el('div', { className: 'row' },
-        el('span', { className: 'clock' + (cur && cur.left < 12 ? ' urgent' : '') + (cur ? '' : ' word'), textContent: cur ? clockText(cur.left) : (g.target ? 'Pick-up' : '') }),
+        el('span', { className: 'clock word', textContent: g.target ? 'Pick-up' : '' }),
         el('span', { className: 'combo x' + m, textContent: '×' + m })),
       el('div', { className: 'moves', textContent: moveNote && now < moveNote.until ? moveNote.text : '' }),
       ...(moodOn ? [el('div', { className: 'mood', textContent: mood.name + ': “' + mood.line + '”' })] : []));
@@ -645,6 +658,8 @@ export function attachSticky(ctx) {
     card: card?.dataset.kind ?? null, name, stalls, gaveUp: shift.gaveUp ?? 0, againMs: seen.againMs, firstFareMs: seen.firstFareMs, pickupDist: seen.pickupDist.slice(), store: store.read(),
     raceButton: !raceBtn.hidden, marker: next.hidden ? null : next.textContent }),
     startOpening, beginShift, leaveRace,
+    /** The player let the rider out: the shift ends without a card, and nobody new is called. */
+    stopShift: () => { if (shift.on) shift = createShift(); },
     /** Test hook: the finish card for a given result ({ field: { result }, raceSeconds }). */
     finishForTest: (info) => showFinish(info),
     /** The Presidio run now: { phase, race, fare, result, coach (the tutorial line's step id or null) }. */

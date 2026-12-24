@@ -29,14 +29,14 @@ async function showMarinaRadio(page: Page) {
 }
 
 /** The Menu as the game has it: folded, with its controls guide. Opened, with every fold open: its words, and the guide's parts. */
-async function wholeMenu(page: Page) {
+async function wholeMenu(page: Page, pad = false) {
   await page.route("**/waterfront/main.js*", route => route.fulfill({
     contentType: "text/javascript",
     body: `
       import { attachMenuClean } from '/waterfront/menu-clean/index.js';
       import { fillControlGuide } from '/waterfront/start-menu.js';
       attachMenuClean();
-      fillControlGuide(document.getElementById('pause-keys'), true);
+      fillControlGuide(document.getElementById('pause-keys'), true, ${pad});
       document.getElementById('intro').hidden = true;
       document.getElementById('hud').hidden = document.getElementById('options').hidden = false;
       document.querySelectorAll('#options details').forEach(fold => { fold.open = true; });
@@ -44,7 +44,7 @@ async function wholeMenu(page: Page) {
     `,
   }));
   await page.goto("/waterfront/");
-  await expect(page.locator("#pause-keys")).toBeVisible();
+  await expect(page.locator("#fare")).toBeVisible();
   return {
     words: (await page.locator("#options").innerText()).replace(/\s+/g, " "),
     folds: await page.locator("#options .mc-fold > summary").allInnerTexts(),
@@ -259,8 +259,10 @@ test("the Menu names no key of a keyboard on a touch screen", async ({ page }) =
   expect(menu.words).toMatch(/Sound on/);
   expect(menu.words).not.toMatch(/· [A-Z]\b/);
   // (the buttons stand on the screen with their names: the guide is for a connected controller)
-  expect(menu.folds).toContain("Controller");
-  expect(menu.guide).toEqual(["Controller", "Controller menu"]);
+  expect(menu.guide).toEqual([]);
+  const padMenu = await wholeMenu(page, true);
+  expect(padMenu.folds).toContain("Controller");
+  expect(padMenu.guide).toEqual(["Controller", "Controller menu"]);
 });
 
 test("the position toggles the field without covering the road by default", async ({ page }) => {
@@ -813,8 +815,10 @@ test("a fare shift's box, Dax's challenge and the end of a fare lie on no touch 
       el.textContent = value;
       el.hidden = false;
     };
-    text("#sticky-fare small", "Fare 5 of 5 · shift last fare");
-    text("#sticky-fare small + small", "$1,234");
+    text("#sticky-fare .cash", "$1,234");
+    text("#sticky-fare .combo", "×5");
+    document.querySelector("#sticky-fare .combo")!.className = "combo x5";
+    text("#sticky-fare .clock", "12:34");
     text("#sticky-fare .moves", "Startled a walker · combo lost");
     text("#notice", "Drop off on Marina Boulevard · 413 s");
     text("#lively-caption", "First time in San Francisco! The scenic way, please. Slowly.");
@@ -1164,7 +1168,10 @@ test.describe("keyboard and mouse", () => {
     const menu = await wholeMenu(page);
     for (const label of ["Get out · F", "Bay FM off · B", "Weather · V", "Sound on · M"]) expect(menu.words).toContain(label);
     expect(menu.folds).toContain("Controls");
-    expect(menu.guide).toEqual(["Driving", "Fares & races", "On foot", "Camera & sound", "Controller", "Controller menu"]);
+    // (a player at the keyboard read "Start a race: View", a controller's button: owner, 2026-12-24)
+    expect(menu.guide).toEqual(["Driving", "Fares & races", "On foot", "Camera & sound"]);
+    expect(menu.words).toMatch(/Start a race · T/);
+    expect((await wholeMenu(page, true)).guide).toEqual(["Driving", "Fares & races", "On foot", "Camera & sound", "Controller", "Controller menu"]);
   });
 
   test("touch actions stay off the desktop HUD even in a narrow window, and the fare button stays on", async ({ page }) => {
@@ -1181,9 +1188,11 @@ test.describe("keyboard and mouse", () => {
     });
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 844 });
-      for (const id of ["touch", "touch-interact", "race-start"]) {
+      for (const id of ["touch", "touch-interact"]) {
         await expect(page.locator(`#${id}`)).toBeHidden();
       }
+      // (owner, 2026-12-24, on his Mac: "how do you actually start a race?" The button was hidden there)
+      await expect(page.locator("#race-start")).toBeVisible();
       // (the only words on a computer that say how to find a fare: "Find a fare · E", under the map)
       await expect(page.locator("#hail")).toBeVisible();
       await expect(page.locator("#map")).toBeVisible();

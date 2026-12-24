@@ -1,4 +1,5 @@
 import { fareDirection } from './fare-arrows.mjs';
+import { cardArrow, realTurns } from './turn-ahead.mjs';
 import { createReceiptLine } from './fare-receipt.mjs';
 import { withKey } from './key-names.mjs';
 import { createStreetMap } from './street-map.js';
@@ -21,7 +22,7 @@ export function createInstruments(outbound, geography) {
   let route=outbound, turns;
   function setRoute(next) {
     route=next;
-    turns=next.streets.filter((seg,i)=>i>0 && seg.name!==next.streets[i-1].name);
+    turns=realTurns(next); // (not each bend, and not each new street name: turn-ahead.mjs)
   }
   setRoute(outbound);
   const receiptLine = createReceiptLine();
@@ -116,9 +117,7 @@ export function createInstruments(outbound, geography) {
       name = map.streetAt(car) ?? place;
       arrow = Math.abs(angle) < 0.36 ? '↑' : Math.abs(angle) > 2.6 ? '↶' : angle > 0 ? '↱' : '↰';
     } else if (next && next.s - s < 175) {
-      const delta = route.at(next.s + 12).heading - route.at(next.s - 12).heading;
-      const sign = Math.atan2(Math.sin(delta), Math.cos(delta));
-      arrow = sign > 0 ? '↱' : '↰';
+      arrow = cardArrow({ turn: next, metres: next.s - s });
       dir = 'TURN IN ' + formatDistance(next.s - s);
       name = streetNames[next.name] ?? next.name;
     } else if (route.length - s < 150) {
@@ -138,15 +137,12 @@ export function createInstruments(outbound, geography) {
         : (pickup ? 'PICKUP' : 'DROPOFF') + ' ' + formatDistance(distance);
       // (the card has one distance, to the stop: not a second one to the end of the drawn route)
       if (name.endsWith(' ahead')) name = streetNames[route.street(target.s).name] ?? route.street(target.s).name;
-      arrow = close ? '●' : Math.abs(turn)>2.35 ? '↶' : Math.abs(turn)<.35 ? '↑' : turn>0 ? '↱' : '↰';
+      // (on the route the car's own angle is not a turn: the arrow is for the road)
+      arrow = close ? '●' : detached ? (Math.abs(turn)>2.35 ? '↶' : Math.abs(turn)<.35 ? '↑' : turn>0 ? '↱' : '↰') : cardArrow({ facing: turn });
       if (!close && !boarding && !detached && next && next.s < target.s && next.s - s < 175) {
-        const delta = route.at(next.s + 8).heading - route.at(next.s - 8).heading;
-        const corner = Math.atan2(Math.sin(delta),Math.cos(delta));
-        if (Math.abs(corner) > .3) {
-          arrow = corner > 0 ? '↱' : '↰';
-          dir = 'TURN IN ' + formatDistance(next.s - s);
-          name = streetNames[next.name] ?? next.name;
-        }
+        arrow = cardArrow({ turn: next, metres: next.s - s });
+        dir = 'TURN IN ' + formatDistance(next.s - s);
+        name = streetNames[next.name] ?? next.name;
       }
       if (!pickup && fare.tripId) note = close ? 'Pull over to let your passenger out' : fare.parkRide ? parkDrop + ' · ' + Math.ceil(fare.left) + ' s' : '';
       // (owner, 2026-12-24: two hints under the car were too much; the drop-off arrow and the map card already say where)

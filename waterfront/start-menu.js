@@ -2,6 +2,7 @@ import { garageEntry } from './progress/entry.js';
 import { startAnalytics } from './analytics.mjs';
 import { DEFAULT_START, WATERFRONT_STARTS, pickStart } from './menu-starts/pick.mjs';
 import { onTouch } from './key-names.mjs';
+import { hintDevice } from './race/nos-hint-view.js';
 // The neighborhood selector uses the same mapped starting streets as dispatch.
 export function bindStartMenu({ cityStarts, params, sights }) {
   const area = document.querySelector('#intro-location');
@@ -63,9 +64,12 @@ export function bindStartMenu({ cityStarts, params, sights }) {
 
 // Keep the entry guide and pause menu on the same bindings. Each row names one action.
 // A touch screen has its controls on the screen, each with its name: there the guide says only what a controller does.
-export function fillControlGuide(container, raceTune) {
-  if (container.dataset.tune === String(raceTune)) return;
-  container.dataset.tune = String(raceTune);
+// The controller's part shows only while one is plugged in (owner, 2026-12-24, at his keyboard: "How do you actually start
+// a race? It says view. That doesn't make sense").
+export function fillControlGuide(container, raceTune, pad = hintDevice() === 'pad') {
+  const made = raceTune + (pad ? ' pad' : '');
+  if (container.dataset.tune === made) return;
+  container.dataset.tune = made;
   const sections = {
     Driving: [
       ['Accelerate','W / ↑'], ['Steer left','A / ←'], ['Steer right','D / →'],
@@ -73,7 +77,7 @@ export function fillControlGuide(container, raceTune) {
       ['Drift','Space + steer'], ['Sound horn','H'], ['Return to route','R'],
     ],
     'Fares & races': [
-      ['Find a fare','E'], ['Start a race','T'], ['Challenge Dax','H twice when Dax calls'], ['Career, gigs and relics','I'],
+      ['Start a race','T'], ['Find a fare, or let the rider out','E'], ['Challenge Dax','H twice when Dax calls'], ['Career, gigs and relics','I'],
     ],
     'On foot': [
       ['Get out','F / tap S'], ['Walk','W A S D / arrows'], ['Run','Shift'],
@@ -97,7 +101,7 @@ export function fillControlGuide(container, raceTune) {
   // (words that are not keys: "H twice when Dax calls" is one key, the honks only count while Dax's call is on screen, race/state.mjs)
   const modifiers = new Set(['/', '+', 'Hold', 'tap', 'twice', 'steer', 'arrows', 'when', 'Dax', 'calls']);
   for (const [title, bindings] of Object.entries(sections)) {
-    if (onTouch() && !title.startsWith('Controller')) continue;
+    if (title.startsWith('Controller') ? !pad : onTouch()) continue;
     const section = document.createElement('section');
     const heading = document.createElement('h3');
     heading.textContent = title;

@@ -40,6 +40,6 @@ test('every label that ends in the name of a key goes through withKey() or asks 
 
 test('the page as it loads hides its key names on a touch screen', () => {
   const page = readFileSync(HERE + 'index.html', 'utf8'), css = readFileSync(HERE + 'style.css', 'utf8');
-  assert.equal(page.match(/<span class="key-name">/g)?.length, 5);
+  assert.equal(page.match(/<span class="key-name">/g)?.length, 6);
   assert.match(css, /@media \(pointer:coarse\) \{[^\n]*\.key-name \{ display: none; \}/);
 });

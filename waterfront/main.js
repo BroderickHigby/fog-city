@@ -1567,6 +1567,7 @@ async function start() {
       walking.enter();
     } else {
       if (promenade?.holdCab() || door.fraction > 0) return;
+      letRiderOut(); // (the player leaves the car: so does the rider)
       const stopped = car.grounded && Math.hypot(car.speed, car.lateral) <= 0.4;
       const plan = stopped ? cab.driverDoor.plan('exit', car, walking, {prefer:forcedDoor}) : null;
       if (plan && cab.driverDoor.start('exit', plan, {car})) {
@@ -1930,6 +1931,8 @@ async function start() {
     : walking.player || doorWalk || doorBusy() || staged || rideLoading ? 'foot'
       : mode !== 'driver' || riding?.tram ? 'mode' : waterCrash.info().phase !== 'driving' ? 'busy' : null;
   const raceBlocked = () => (multiplayer?.racing() ? 'busy' : streetBlocked());
+  // (the player's own start of a race: a fare does not block it, the rider gets out: stepRiderOut. A honk still minds the fare.)
+  const raceStartBlocked = () => { const why = raceBlocked(); return why === 'fare' && !walking.player && mode === 'driver' && !riding?.tram ? null : why; };
   // Live multiplayer (waterfront/multiplayer): other drivers' cars and races against them, on a page that names a room server.
   startMultiplayer({ scene, $, ground, roads, northRoute, traffic, takeover, courses: race.courses(), springs: c => restingSuspension(wheelSupports(c, tireHeight)),
     async createView(id) {
@@ -1997,6 +2000,7 @@ async function start() {
     if (!trip) return false;
     changeLeg(trip.route);
     leg++;
+    bookedAt = simTick;
     // (the guided driver stops at every sign on the way: its deadline has the time for them, taximeter.mjs)
     fare = { ...trip.fare, allowance: trip.fare.allowance + (manual ? 0 : controlSeconds(rules, trip.fare.pickup, trip.fare.drop)), streetRoute:navigation, tripId:meter.newTrip() };
     holdStops(navigation, fare);
@@ -2028,21 +2032,30 @@ async function start() {
   function canRequestRider() {
     return !walking.player && !riding && !doorBusy() && !fareTarget(fare) && !lettingRiderOut();
   }
+  /** The player is done with this fare (owner, 2026-12-24: "drop off the passenger if you don't want to keep doing the
+   * fare"): no pay, no card. The rider gets out as soon as the car stands; no new rider is called. */
+  function letRiderOut() {
+    if (!fareTarget(fare)) return false;
+    fare = null;
+    pullOverArmed = false;
+    curbDwell = 0;
+    globalThis.__sticky?.stopShift?.();
+    lastHud = -1;
+    return true;
+  }
+  let bookedAt = -Infinity;
   function requestRider() {
     if (race.locked()) { race.refuse(); return; }
+    // (the same key again lets the rider out; not in the first moment, when it is the key's second press)
+    if (mode === 'driver' && !walking.player && !riding && fareTarget(fare)) { if (simTick - bookedAt > 90) letRiderOut(); return; }
     if (!canRequestRider()) return;
     acceptHail(nearbyHail ?? promenade?.localHail(car, canLoad));
   }
   function toggleFare() {
     if (race.locked()) { race.stop(car); menu(false); lastHud = -1; return; }
     if (lettingRiderOut()) return;
-    if (fareTarget(fare)) {
-      fare = null;
-      pullOverArmed = false;
-      curbDwell = 0;
-      menu(false);
-      lastHud = -1;
-    } else {
+    if (letRiderOut()) menu(false);
+    else {
       // The guided shift uses a forward dispatch so it can drive the whole route.
       acceptHail(null);
     }
@@ -2153,7 +2166,7 @@ async function start() {
   $('recover').onclick = recover;
   $('race-dax').onclick = () => { race.request(raceBlocked()); menu(false); };
   // Item 11: the Start race button (top right) and its key: one press, the race starts.
-  $('race-start').onclick = () => { race.start(car, raceBlocked()); menu(false); };
+  $('race-start').onclick = $('menu-race').onclick = () => { menu(false); race.start(car, raceStartBlocked()); };
   $('race-rematch').onclick = () => race.rematch();
   $('race-next').onclick = () => race.nextRace(car);
   $('race-back').onclick = () => race.stop(car);
@@ -2244,7 +2257,7 @@ async function start() {
     if (k === 'g') { event.preventDefault(); requestGrab(); }
     if (k === 'e') { event.preventDefault(); if (!driveKey()) requestRider(); }
     if (k === 'r') recover();
-    if (k === 't' && !walking.player) race.start(car, raceBlocked());
+    if (k === 't' && !walking.player) race.start(car, raceStartBlocked());
     if (k === 'v') cycleWeather();
     if (k === 'm') changeMute();
     if (k === 'b') { sound(); radio?.toggle(); }
@@ -2391,6 +2404,8 @@ async function start() {
     if (riding?.tram) { streetAudio?.horn(false); if (horn && !hornHeld) { if (riding.tram.system === 'cable') cablecars.ring(riding.tram.id); else ringBell(); bellCount++; } }
     else streetAudio?.horn(horn);
     if(horn&&!hornHeld)promenade?.horn(car);
+    // (a race started with a rider in the car: they are out before its first tick)
+    if (race.locked() && !walking.player && (fareTarget(fare) || lettingRiderOut())) { letRiderOut(); promenade?.resetRide(); }
     race.tick({ car, horn: horn && !hornHeld, blocked: raceBlocked(), dt: DT, throttle: manual.throttle, touch: touchDriving, walker: walking.player, worldReady: readyHold ? cityReady : undefined, // (air-perf 4: undefined: a race start waits for nothing, as before)
       driving: mode === 'driver' && (Math.abs(manual.throttle) > .15 || Math.abs(manual.steer) > .15) });
     ghosts?.tick(car);
@@ -2997,9 +3012,14 @@ async function start() {
       if (!canHail) promenade?.clearHail();
       nearbyHail = canHail ? promenade?.streetHail(car, canLoad) : null;
       const hailButton = $('hail');
-      hailButton.hidden = !canHail;
+      // (with a fare the same button lets the rider out: on the screen while the car is slow)
+      const canLetOut = mode === 'driver' && !race.locked() && !walking.player && !riding && Boolean(fareTarget(fare));
+      const slow = Math.hypot(car.speed, car.lateral) < (hailButton.classList.contains('let-out') && !hailButton.hidden ? 6 : 4);
+      hailButton.hidden = !(canHail || (canLetOut && slow));
+      hailButton.classList.toggle('let-out', canLetOut);
       const nearby = nearbyHail?.distance < 28;
-      hailButton.textContent = touchScreen.matches
+      if (canLetOut) hailButton.textContent = withKey(fare.phase === 'drop' ? 'Let rider out' : 'Cancel pickup', 'E');
+      else hailButton.textContent = touchScreen.matches
         ? (nearby ? 'Pick up rider' : 'Find a fare')
         : (nearby ? 'Pick up rider  ·  E' : 'Find a fare  ·  E');
       const nearRide = nearbyRide();
@@ -3067,7 +3087,7 @@ async function start() {
       lastHud = seconds;
     }
     $('hud').classList.toggle('launching', race.launching());
-    if (mode !== 'intro' && mode !== 'flight') race.hud({ car, inCar: !walking.player && !riding?.tram, driving: mode === 'driver', blocked: raceBlocked() });
+    if (mode !== 'intro' && mode !== 'flight') race.hud({ car, inCar: !walking.player && !riding?.tram, driving: mode === 'driver', blocked: raceStartBlocked() });
     else $('race-start').hidden = true;
     // The player's own car is out of the menu's view: its eight large pictures and its programs were all used for the first
     // time in the first frame of a drive (a third of its 450 ms stop). The menu warms it up; a start ends that at once.
