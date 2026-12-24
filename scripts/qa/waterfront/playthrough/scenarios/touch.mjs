@@ -458,7 +458,7 @@ function layout(name) {
         return { problems: a.length + b.length + c.length };
       });
       await s.step('A fare and its card on the same device', async () => {
-        // (Menu > Start taxi fare leaves the race; the fare's own panel and the meter show)
+        // (the menu's fare button leaves the race; the fare's own panel and the meter show)
         await s.hands.tap('#menu');
         await s.until('the Menu', (v) => v.menuOpen, { sim: 5, wall: 30 });
         await s.hands.tap('#fare', { must: false });
