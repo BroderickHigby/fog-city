@@ -111,12 +111,13 @@ test('the race key map: a 20/s brake ramp, reverse after 0.3 s at a standstill, 
 
 test('car-step: with no tune the limits are main.js\'s inline ones; with a tune the race field is set and kickdown is off', () => {
   const car = { ...makeCar(0, 0, 0), speed: 20 }, susp = restingSuspension([0, 0, 0, 0]), wheels = ['pavement', 'pavement', 'pavement', 'pavement'];
-  // The block main.js ran inline before M2.
+  // The block main.js ran inline before M2, and the road tyres of a hand-driven car.
   const inline = (manual, handbrake, kickdown, ride) => {
     const l = tireContactLimits(car, susp, wheels, .3);
     l.serviceBrake = !(manual && handbrake);
     l.quickReverse = manual;
     l.arcadeCab = l.quickReverse;
+    if (manual) l.roadTyres = true; // (since 2026-12-24)
     if (kickdown) l.kickdown = true;
     if (ride) { if (!ride.family) l.kickdown = true; l.capacity = l.capacity.map(n => n * (ride.drive?.grip ?? 1)); }
     return l;

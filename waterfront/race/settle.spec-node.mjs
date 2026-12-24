@@ -59,3 +59,11 @@ test('a guided finish credits just one transaction per race, never a stake or pl
     }
   }
 });
+
+test('an opening race started again without pay credits nothing, and still has its place', () => {
+  const s = settleFinish({ event: { winner: 'dax', how: 'line', deltaCents: 100_000 }, order: field(2), moneyId: id, openingRun: true, openingPays: false });
+  assert.equal(s.position, 2);
+  assert.equal(s.rewardCents, 0);
+  assert.equal(s.reward, null);
+  assert.equal(s.stake, null);
+});

@@ -38,6 +38,8 @@ export const DAX_DRIVE = Object.freeze({
   /** The speed plan at pace 1: top speed on a straight (m/s) and the lateral limit it corners at
    * (m/s^2, the test driver takes 0.78 of it). Pace scales the top, pace squared the corners. */
   top: 45, lateral: 18.0,
+  /** Under this pace he waits for the player: no boost, and no speed kept from one. */
+  eased: .85,
   /** He drifts the tight corners from this speed up (m/s; the test driver from 14.5). */
   driftSpeed: 11,
   /** Lanes: a step to the side to go round the player, and the room kept from each kerb (m). */
@@ -629,7 +631,10 @@ export function daxDrive(d0, ctx) {
   const target = DAX_DRIVE.top * pace * (1 + PACK_DRIVE.top * (ctx.chase ?? 0));
   // (off the road and still heading out, he lifts and gathers it up: at racing speed he ran 70 m into the next street)
   const out = wrap(c.heading - route.at(near.s).heading) * Math.sign(near.d), wide = Math.abs(near.d) > route.street(near.s).width / 2 + WIDE.past && out > WIDE.heading;
-  const cruise = wide ? WIDE.speed : firing(b) || v > target + .5 ? tune.boostCeiling : target;
+  // (eased: he waits for a slower player, the opening race's spread field, field.mjs firstFieldPace. He rolls down to his
+  // pace and saves his boost; no other race gives a pace this low, rival-rail.mjs bandPace)
+  const eased = (ctx.pace ?? 1) < DAX_DRIVE.eased;
+  const cruise = wide ? WIDE.speed : eased ? Math.max(target, v - 1.5) : firing(b) || v > target + .5 ? tune.boostCeiling : target;
   const a = raceAutopilot(route, c, near, { lateral: DAX_DRIVE.lateral * pace * pace, cruise, lane: d.lane, drift: true, boost: false,
     pips: pipsReady(b), firing: firing(b), drifting: d.rc.drift.phase === 'drift', driftSpeed: st.driftSpeed ?? DAX_DRIVE.driftSpeed,
     brakePlan: st.brake, grip: st.grip,
@@ -638,7 +643,7 @@ export function daxDrive(d0, ctx) {
   let input = { ...a, boost: false };
   // Boost: to pass, to answer a pass, to hold the player off, and on the long straights.
   const call = boostCall(d, near, v, ctx);
-  let press = call.press && a.brake === 0;
+  let press = call.press && a.brake === 0 && !eased;
   if (press && d.skipBoost) { d.skipBoost = false; press = false; }
   input.boost = press && !d.press;
   if (input.boost && call.why) tally(d, call.why);

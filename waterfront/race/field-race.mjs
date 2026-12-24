@@ -6,13 +6,13 @@
 // meets their bodies; its contacts on a rival are that rival's. Flat pavement under every wheel. Pure.
 import { createProgress, advanceProgress, crossed, respawnPose, rejoinProgress, respawnSpeed, RESPAWN, createHelp, stepHelp, upright } from './course.mjs';
 import { receiveHit, daxCircles, daxGain, readyCells } from './rival-driver.mjs';
-import { createField, gridSlots, orderFor, stepRivals, standings, carView, fieldChase, fieldOf, FIELD_PACE } from './field.mjs';
+import { createField, gridSlots, orderFor, stepRivals, standings, carView, rivalDrive, fieldOf } from './field.mjs';
 import { raceAutopilot } from './autopilot.mjs';
 import { RACE_TUNES } from './tune.mjs';
 import { createRaceCar, stepRaceCar, settleRaceCar } from './race-car.mjs';
 import { carLimits, stepCarBody } from './car-step.mjs';
 import { BOOST, gainBoost, pipsReady, firing, inSlipstream } from './boost.mjs';
-import { bandPace, DAX_BOOST } from './rival-rail.mjs';
+import { DAX_BOOST } from './rival-rail.mjs';
 import { createMoves, stepMoves, settleMoves } from './moves.mjs';
 import { createPickups, stepPickups } from './pickups.mjs';
 import { makeCar } from '../../src/sim/car.ts';
@@ -54,10 +54,11 @@ export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1,
     const youIn = at.has('player');
     const player = youIn ? null : carView('player', car, near);
     // the rivals (index.js tick): the band from each one's lead over the player
+    const drive = (it) => rivalDrive(course, it, { leadM: it.d.progress.best - you.best, speed: Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0), left: finish - it.d.progress.best, mean: (you.best - course.start) / Math.max(1, t), base: paceBase });
     const r = stepRivals(rivals, { route, world, dt, racing: true, finish, gates, people: [], targetOffset, ground, tireHeight, boostSpots, obstacles: street,
       done: (it) => at.has(it.key), viewer: { x: car.x, z: car.z },
-      player, pace: (it) => bandPace(paceBase * FIELD_PACE * (course.pace ?? 1), (it.d.progress.best - you.best) / Math.max(8, Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0)), finish - it.d.progress.best),
-      chase: (it) => (youIn ? 0 : fieldChase(it.d.progress.best - you.best, Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0), finish - it.d.progress.best)),
+      player, pace: (it) => drive(it).pace,
+      chase: (it) => (youIn ? 0 : drive(it).chase),
       leadS: (it) => (it.d.progress.best - you.best) / 20, cells: (it) => readyCells(cells, pickups, tick, it.d.progress.s % lap) .map((c) => ({ ...c, s: c.s + Math.floor(it.d.progress.s / lap) * (Number.isFinite(lap) ? lap : 0) })) });
     rivals = r.list.map((it) => (at.has(it.key) ? { ...it, d: { ...it.d } } : it));
     for (const e of r.events) if (e.type === 'reset') {

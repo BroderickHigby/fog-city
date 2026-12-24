@@ -3,6 +3,7 @@
 // and a name, a car, a colour, a pace and a style of his or her own. Rivals race each other by the
 // same rules they race the player by (they pass, cover, slipstream, trade paint, never ram, never
 // drive at a person). Pure: no three.js, no DOM, no clock, no Math.random.
+import { bandPace } from './rival-rail.mjs';
 import { RIVAL_COLORS } from '../fleet-colors.mjs';
 import { createDax, stepDax, receiveHit, daxCircles, seeded, movedSpeed } from './rival-driver.mjs';
 import { RACE_TUNES } from './tune.mjs';
@@ -163,7 +164,11 @@ export const orderFor = (course, seed, n = FIELD.length) => gridOrder(seed, n, c
  * `order` is gridOrder(); `ground`, `tireHeight` as createDax.
  */
 export function createField(course, { seed = 1, entries = FIELD, order = gridOrder(seed, entries.length), ground = () => 0, tireHeight = () => 0 } = {}) {
-  const slots = gridSlots(course, entries.length + 1);
+  const slots = gridSlots(course, entries.length + 1), last = Math.max(1, entries.length - 1);
+  // (rank, 0 the fastest to 1: the opening race only. The nearer the front of the grid the faster, so the cars part at Go
+  // and do not meet in the first corner; Dax is always among the fastest)
+  const front = (i) => (entries[i].id === 'dax' ? -1 : order.rivals[i]);
+  const ranks = course.opening ? new Map(entries.map((_, i) => i).sort((a, b) => front(a) - front(b)).map((i, k) => [i, k / last])) : null;
   return entries.map((entry, i) => {
     const slot = slots[order.rivals[i]];
     const d = createDax(course.route, { s: slot.s, offset: slot.offset, seed: (seed + 7919 * (i + 1)) >>> 0, ground, tireHeight, tune: entry.tune, style: entry.drive,
@@ -172,7 +177,7 @@ export function createField(course, { seed = 1, entries = FIELD, order = gridOrd
       // The opening grid keeps rivals off the tracks. Other events retain their usual kerb passing.
       avoidRailMedian: Boolean(course.opening),
       progress: { s: slot.s, best: slot.s, gate: 0, back: 0, dist: 0 } });
-    return { key: 'race:' + entry.id, entry, slot: slot.i, d };
+    return { key: 'race:' + entry.id, entry, slot: slot.i, d, ...(ranks ? { rank: ranks.get(i) } : null) };
   });
 }
 
@@ -311,6 +316,31 @@ export function fieldChase(leadM, speed, left) {
   if (left < CHASE.last) return 0;
   const behind = -leadM / Math.max(12, speed);
   return Math.max(0, Math.min(1, (behind - CHASE.from) / (CHASE.full - CHASE.from)));
+}
+
+/**
+ * The opening race's field. A person's first race has every kind of driver in it, so the field is spread: the fastest rival
+ * drives level with the player, the slowest keeps `behind` s after him, and none drops below its own `floor` (a share of its pace:
+ * the fastest first). The player's mean speed since Go closes the spread again, from `mean[0]` to `mean[1]` m/s: a fast driver
+ * has the whole field against him as in any race, an average one is in the fight for the top three, and a slow one still has cars
+ * behind him (sticky/novice-race.mjs measures them).
+ */
+export const FIRST_FIELD = Object.freeze({ behind: 12, floor: Object.freeze([.48, .3]), gain: .2, near: 1.05, most: 1.1, mean: Object.freeze([34, 41]), chase: .35 });
+/** 0 to 1: how much of the spread the player's mean speed (m/s) has closed. */
+export const firstFieldClosed = (mean) => Math.max(0, Math.min(1, (mean - FIRST_FIELD.mean[0]) / (FIRST_FIELD.mean[1] - FIRST_FIELD.mean[0])));
+export function firstFieldPace(rank, leadS, mean = 0) {
+  const F = FIRST_FIELD, floor = F.floor[0] + (F.floor[1] - F.floor[0]) * rank, want = -F.behind * rank * (1 - firstFieldClosed(mean));
+  return Math.min(F.most, Math.max(floor, F.near - F.gain * (leadS - want)));
+}
+/**
+ * How a rival drives now on `course`: { pace, chase }. `leadM` its counted lead over the player (m), `speed` its own (m/s), `left`
+ * metres to the line, `mean` the player's mean speed since Go (m/s), `base` a test's share of the pace.
+ */
+export function rivalDrive(course, it, { leadM, speed, left, mean = 0, base = 1 }) {
+  const leadS = leadM / Math.max(8, speed), pace = base * FIELD_PACE * (course.pace ?? 1), first = it.rank !== undefined;
+  const chases = !first || it.rank <= FIRST_FIELD.chase + firstFieldClosed(mean);
+  const band = bandPace(pace, leadS, left), closed = first ? firstFieldClosed(mean) : 1;
+  return { pace: first ? pace * firstFieldPace(it.rank, leadS, mean) * (1 - closed) + band * closed : band, chase: chases ? fieldChase(leadM, speed, left) : 0 };
 }
 
 /** The purse by finishing position, cents (race plan 2.7 keeps the $1,000 stake against Dax on top of it). */

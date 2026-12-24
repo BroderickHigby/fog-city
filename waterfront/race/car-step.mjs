@@ -33,6 +33,7 @@ export function carLimits(car, suspension, wheels, wetness, { manual = false, ha
   limits.serviceBrake = !(manual && handbrake);
   limits.quickReverse = manual;
   limits.arcadeCab = limits.quickReverse;
+  if (manual && !tune) limits.roadTyres = true;
   if (kickdown) limits.kickdown = true;
   if (suspension.tumble && tune) tune = { ...tune, drift: null, thrust: 0, kick: 0 }; // (a car on its roof drifts and boosts nothing)
   if (tune) {

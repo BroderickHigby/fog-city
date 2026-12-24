@@ -62,3 +62,17 @@ ten places, so a single race says little:
 | 8 | `lombard` | 5.4 | 4 |
 | 9 | `ggp` | 5.7 | 3.5 |
 | 10 | `golden-gate` | 6.8 | 6.5 |
+
+## The opening race's field
+
+A person's first race keeps the big field, but the field is spread (`rivalDrive`, `FIRST_FIELD` in `field.mjs`). The fastest rivals
+drive level with the player, the slowest stay up to 12 s behind, and a rival ahead of a slow player waits for him without boost
+(`DAX_DRIVE.eased`). The spread closes when the player's mean speed goes from 34 to 41 m/s, so a fast driver has the usual fight.
+Measured without boost or drift (`sticky/novice-race.mjs`), 24 cars, four races each, 2026-12-24:
+
+| Driver | Time | Place before | Place now | Behind third place |
+|---|---|---|---|---|
+| Average (28 m/s top) | 3:12 | 24 | 4 to 5 | under 1 s |
+| Careful (36 m/s top) | 2:44 | 24 | 4 to 6 | 1 s or less |
+| Slow (22 m/s top) | 3:58 | 24 | 6 to 13 | 9 to 29 s |
+| Race test driver, with NOS and drift | 1:57 | not measured again | 1 to 2 | |

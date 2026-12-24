@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { loadRaceCity } from '../race/field-table.mjs';
 import { runFieldRace } from '../race/field-race.mjs';
-import { runNoviceRace, NOVICE } from './novice-race.mjs';
+import { runNoviceRace, NOVICE, AVERAGE, SLOW } from './novice-race.mjs';
 import { seedOf } from '../race/rival-driver.mjs';
 import { OPENING_SIGHTS, sightAt, openingWanted, needsGridPlace, GRID_REACH_M } from './opening-course.mjs';
 import { openingGrid } from './index.js';
@@ -101,6 +101,15 @@ test('a cautious start without NOS or drift can finish the opening race but does
   for (const cruise of [NOVICE.cruise, 33]) {
     const r = runNoviceRace({ ...race, seed: seedOf('opening:1'), driver: { ...NOVICE, cruise } });
     assert.ok(r.seconds !== null && r.player > 1, JSON.stringify(r.order));
+  }
+});
+
+test('the spread field: an average first drive is in the fight for the top three, a slow one is not last, and the start is clean', () => {
+  for (const [driver, place, behind] of [[AVERAGE, 8, 2], [SLOW, 12, 20]]) {
+    const r = runNoviceRace({ ...race, seed: seedOf('opening:2'), driver, after: 90 }), third = r.order[2];
+    assert.ok(r.seconds !== null && r.player <= place && r.seconds - third.at < behind, JSON.stringify(r));
+    // (the first 40 s: Go, the Embarcadero's first bends)
+    assert.ok(r.hits.filter((h) => h.t < 40).length <= 3, JSON.stringify(r.hits));
   }
 });
 
