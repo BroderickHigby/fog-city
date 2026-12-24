@@ -1028,7 +1028,7 @@ test.describe("keyboard and mouse", () => {
     }
   });
 
-  test("driving actions stay off the desktop HUD even in a narrow window", async ({ page }) => {
+  test("touch actions stay off the desktop HUD even in a narrow window, and the fare button stays on", async ({ page }) => {
     await page.route("**/waterfront/main.js*", route =>
       route.fulfill({ contentType: "text/javascript", body: "" }));
     await page.goto("/waterfront/");
@@ -1042,9 +1042,11 @@ test.describe("keyboard and mouse", () => {
     });
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 844 });
-      for (const id of ["touch", "touch-interact", "race-start", "hail"]) {
+      for (const id of ["touch", "touch-interact", "race-start"]) {
         await expect(page.locator(`#${id}`)).toBeHidden();
       }
+      // (the only words on a computer that say how to find a fare: "Find a fare · E", under the map)
+      await expect(page.locator("#hail")).toBeVisible();
       await expect(page.locator("#map")).toBeVisible();
     }
   });
