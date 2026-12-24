@@ -1,5 +1,5 @@
-// Smaller copies of the small race's car files, for the website (waterfront/phone-race/build.mjs --web): the same cars in
-// about a third of the bytes. A visitor waits for every byte of them; the app reads the originals from its own disk.
+// Smaller copies of the small race's car files (waterfront/phone-race/build.mjs takes them in place of the originals): the
+// same cars in about a third of the bytes, which a visitor waits for, and half the corners for the graphics chip.
 //
 //   corners    those that are the same are stored once (the player's car has every second one twice);
 //   places     on one grid of a quarter of a millimeter for the whole car, so no crack opens between two parts;

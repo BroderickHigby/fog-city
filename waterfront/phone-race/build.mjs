@@ -1,9 +1,9 @@
 // Builds the small phone game into a folder of its own: node waterfront/phone-race/build.mjs EMPTY_DIR [--web]
 //
-// The folder holds everything the game needs (about 30 MB) and nothing of the full city. The iPhone and iPad app carries
-// it, and a web server can serve it as it is. With --web it is made for a visitor who waits for every byte: the street in two
-// smaller parts (scripts/assets/phone-street-web.mjs), smaller car files (scripts/assets/phone-cars.mjs), a program without
-// what this race never runs, and a page that asks for the files of the start itself (ahead.mjs).
+// The folder holds everything the game needs (about 50 MB, most of it songs) and nothing of the full city: small car files
+// (scripts/assets/phone-cars.mjs), and a program without what this race never runs. The iPhone and iPad app carries it, and a
+// web server can serve it as it is. With --web it is made for a visitor who waits for every byte: the street in two smaller
+// parts (scripts/assets/phone-street-web.mjs), and a page that asks for the files of the start itself (ahead.mjs).
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { build } from 'vite';
+import { readyCars } from '../../scripts/assets/phone-cars.mjs';
 import { askAhead } from './ahead.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url)), top = path.resolve(root, '../..'), web = process.argv.includes('--web');
@@ -36,14 +37,14 @@ const START = [[
   'sedan.lod2.glb', 'utility-suv.lod2.glb', 'compact-hatch.lod2.glb', 'foschia-spider.glb', 'foschia-driver.glb', 'riptide-spider.glb', 'riptide-spider.lod2.glb', 'longshore-roadster.glb', 'longshore-roadster.lod2.glb',
 ], ['street-more-list.json', 'street-more-pictures.bin', 'street-more-shapes.bin', 'riptide-spider.lod0.glb', 'longshore-roadster.lod0.glb']];
 
-/** Parts of the full city's program that this race imports and never runs: [file, what stands in for it on the website]. */
+/** Parts of the full city's program that this race imports and never runs: [file, what stands in for it]. */
 const NEVER_RUN = [
   ['src/render/node-materials.ts', 'export const isGpuMaterialsEnabled = () => false, createGpuGrassMaterial = () => { throw new Error("not in the small race"); };'], // (WebGPU)
   ['waterfront/landscape/fort-point-cover.js', 'export const installFortPointCover = () => {};'], // (the lawn at Fort Point: the race ends 2 miles before it, and looks/ground.js draws the ground)
 ];
-const cars = web ? (await import('../../scripts/assets/phone-cars.mjs')).readyCars() : {}, carAt = (file) => cars[path.relative(top, file).split(path.sep).join('/')] ?? file;
-const forTheWeb = {
-  name: 'small-race-for-the-web', enforce: 'pre',
+const cars = readyCars(), carAt = (file) => cars[path.relative(top, file).split(path.sep).join('/')] ?? file;
+const lighter = {
+  name: 'small-race-lighter-files', enforce: 'pre',
   async resolveId(id, from) { if (/\/car\/[\w-]+\.glb\?url$/.test(id) && from) { const file = path.resolve(path.dirname(from), id.split('?')[0]), copy = carAt(file); if (copy !== file) return `${copy}?url`; } return null; },
   load(id) { const at = path.relative(top, id.split('?')[0]).split(path.sep).join('/'), found = NEVER_RUN.find(([file]) => file === at); return found ? found[1] : null; },
 };
@@ -51,7 +52,7 @@ const forTheWeb = {
 await fs.mkdir(outDir, { recursive: true });
 if ((await fs.readdir(outDir)).length) throw Error('The output folder must be empty: ' + outDir);
 await build({
-  configFile: false, root, publicDir: false, base: './', logLevel: 'warn', plugins: web ? [forTheWeb] : [],
+  configFile: false, root, publicDir: false, base: './', logLevel: 'warn', plugins: [lighter],
   build: {
     outDir, emptyOutDir: false, reportCompressedSize: false, target: 'es2022', chunkSizeWarningLimit: 4000,
     ...(process.env.FC_PROFILE_BUILD ? { minify: false } : {}),
