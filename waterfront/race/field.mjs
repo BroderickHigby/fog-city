@@ -168,10 +168,10 @@ export const orderFor = (course, seed, n = FIELD.length) => gridOrder(seed, n, c
 
 /**
  * The rivals on the grid of `course`: [{ key ('race:<id>'), entry, slot, d (rival-driver state) }].
- * `order` is gridOrder(); `ground`, `tireHeight` as createDax.
+ * `order` is gridOrder(); `ground`, `tireHeight` as createDax; `slots`: a grid of its own (the phone's race).
  */
-export function createField(course, { seed = 1, entries = FIELD, order = gridOrder(seed, entries.length), ground = () => 0, tireHeight = () => 0 } = {}) {
-  const slots = gridSlots(course, entries.length + 1), last = Math.max(1, entries.length - 1);
+export function createField(course, { seed = 1, entries = FIELD, order = gridOrder(seed, entries.length), ground = () => 0, tireHeight = () => 0, slots = gridSlots(course, entries.length + 1) } = {}) {
+  const last = Math.max(1, entries.length - 1);
   // (rank, 0 the fastest to 1; `tier` in every other race, SPREAD. The nearer the front of the grid the faster, so the cars part at Go
   // and do not meet in the first corner; Dax is always among the fastest)
   const front = (i) => (entries[i].id === 'dax' ? -1 : order.rivals[i]);
