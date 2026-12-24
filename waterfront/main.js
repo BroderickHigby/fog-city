@@ -21,6 +21,7 @@ import { earlyGrid, earlySound, gridAudio } from './menu-starts/grid.js';
 import { bindStartMenu, fillControlGuide } from './start-menu.js';
 import { withKey } from './key-names.mjs';
 import { stepPickup } from './pickup-left.mjs';
+import { createDistrictName } from './district-name/index.js';
 import { makeMarinaFare } from './marina-fare.mjs';
 import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispatch.mjs';
 import { createFareClearways, kerbFree, boxDistance, UNPLANNED_STOP_M } from './fare-kerb.mjs';
@@ -917,7 +918,8 @@ async function start() {
   const footChase = createChase(camera, footWorld);
   const chase = createChase(camera, world),
     markers = createMarkers(scene, ground, !promenade),
-    instruments = createInstruments(route, { world, roads, districts, boundary });
+    instruments = createInstruments(route, { world, roads, districts, boundary }),
+    districtName = createDistrictName($('hud'));
   if (navigation !== route) { // (any start off the waterfront route: the place name and next turn read the route the car is on)
     pos = navigation.nearest(car.x,car.z);
     instruments.setRoute(navigation);
@@ -2419,7 +2421,8 @@ async function start() {
     else streetAudio?.horn(horn);
     if(horn&&!hornHeld)promenade?.horn(car);
     if (mode === 'driver' && fare?.phase === 'pickup') {
-      const who = walking.player ?? car, r = stepPickup(pickupNear, { trip: fare.tripId, metres: Math.hypot(fare.pickup.x - who.x, fare.pickup.z - who.z) });
+      const who = walking.player ?? car, r = stepPickup(pickupNear, { trip: fare.tripId, metres: Math.hypot(fare.pickup.x - who.x, fare.pickup.z - who.z),
+        onWay: pos.dist < 20 && pos.s < fare.pickup.s });
       pickupNear = r.near;
       if (r.left) letRiderOut();
     }
@@ -3103,6 +3106,9 @@ async function start() {
         : fareTarget(fare)
           ? 'Cancel fare'
           : 'Start a fare';
+      // (never over the road of a race, nor over a menu, a card or a note)
+      districtName.frame({ name: instruments.districtAt(walking.player ?? car), t: seconds,
+        quiet: race.locked() || Boolean(multiplayer?.racing()) || !$('options').hidden || Boolean(document.querySelector('.sticky-card, #sticky-finish-note, .pg-card')) });
       lastHud = seconds;
     }
     $('hud').classList.toggle('launching', race.launching());

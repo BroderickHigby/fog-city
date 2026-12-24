@@ -306,7 +306,7 @@ kbd {
 }
 #map {
   width: 100%;
-  height: 96px;
+  height: 118px;
   display: block;
 }
 .navtext {
@@ -317,8 +317,10 @@ kbd {
   border-top: 1px solid #c5c5ac27;
 }
 .navtext small {
-  font-size: 8px;
-  letter-spacing: 0.09em;
+  display: block;
+  font: 600 11px system-ui, sans-serif;
+  letter-spacing: 0;
+  line-height: 1.25;
   color: #e6ce96;
 }
 .navtext strong {
@@ -1072,7 +1074,7 @@ body:has(#script-help) #intro { display: none; }
   #navcard .navtext { grid-row: 2; gap: 4px; padding: 4px 6px; }
   #navcard .navtext > div { min-width: 0; }
   #navcard .navtext strong { display: block; font-size: 11px; line-height: 1.16; overflow-wrap: anywhere; }
-  #navcard .navtext small { font-size: 8px; }
+  #navcard .navtext small { font-size: 10px; line-height: 1.15; }
   #turn { font-size: 17px; }
   #hail { grid-row: 3; font-size: 12px; padding: 0 5px; }
   #hud #meter {
@@ -1338,7 +1340,6 @@ body:has(#script-help) #intro { display: none; }
     display: grid; align-items: start; column-gap: 10px;
     grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr);
     & > header { position: relative; grid-area: 1 / 1; justify-self: start; left: auto; margin-left: 26px; }
-    & #place { display: block; max-width: 20vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     & > nav { position: relative; grid-area: 1 / 3; justify-self: end; right: auto; margin-right: 22px; }
     /* Multiplayer can expand to a room code and player count. */
     & #mp-open { max-width: 15vw; padding-block: 2px; line-height: 1; overflow-wrap: anywhere; }
@@ -1367,7 +1368,6 @@ body:has(#script-help) #intro { display: none; }
     }
     @media (max-width: 999px) {
       & > header { margin-left: 12px; }
-      & #place { font-size: 20px; }
       & .shift-label { display: none; }
       & > nav { margin-right: 12px; }
       & > nav button { padding-inline: 6px; font-size: 12px; }
@@ -1821,3 +1821,20 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
 }
 @keyframes turn-sideways { 0%, 30% { transform: rotate(0deg); } 60%, 100% { transform: rotate(90deg); } }
 @media (prefers-reduced-motion: reduce) { #turn-sideways svg { animation: none; } }
+
+/* The name of a new district, in handwriting, for a few seconds (waterfront/district-name/). It took the place of the
+   small line that stood at the top left all the time: #place keeps its text for the album, the tests and the map card. */
+#hud #place { display: none; }
+@font-face { font-family: "Great Vibes"; src: url("./fonts/great-vibes.woff2") format("woff2"); font-display: block; }
+#district-name {
+  position: absolute; z-index: 20; inset-inline: 0; top: max(76px, 13vh); padding: 0 8%; box-sizing: border-box; pointer-events: none;
+  text-align: center; text-wrap: balance; font: 400 clamp(46px, 7.5vw, 104px)/1.1 "Great Vibes", "Snell Roundhand", cursive;
+  color: #fff6df; text-shadow: 0 2px 4px #0009, 0 0 26px #0007; animation: district-name 4.5s ease-in-out both;
+}
+@keyframes district-name {
+  0% { opacity: 0; clip-path: inset(-20% 100% -20% 0); }
+  25% { opacity: 1; clip-path: inset(-20% -5% -20% 0); }
+  75% { opacity: 1; clip-path: inset(-20% -5% -20% 0); }
+  100% { opacity: 0; clip-path: inset(-20% -5% -20% 0); }
+}
+@media (prefers-reduced-motion: reduce) { #district-name { animation: none; } }

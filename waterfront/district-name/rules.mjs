@@ -1,0 +1,32 @@
+// The name of a district in large handwriting as the player comes into it (owner, 2026-12-24: "when you go to a new
+// district ... in calligraphy ... have the district name show up"). Pure: when it shows, and what it says.
+
+export const DISTRICT = {
+  settle: 1.5, // s in the district before its name shows: a drive along a border does not call it out
+  shown: 4.5, // s on the screen, with the fade
+  again: 600, // s before the same name may show a second time
+};
+
+// The city's own list of districts (public/tiles/sf/districts.json) in the words people here use.
+const LOCAL = {
+  'Bayview Hunters Point': 'The Bayview', 'Castro/Upper Market': 'The Castro', 'Excelsior': 'The Excelsior', 'Financial District/South Beach': 'Financial District',
+  'Haight Ashbury': 'Haight-Ashbury', 'Lone Mountain/USF': 'Lone Mountain', 'Marina': 'The Marina', 'Mission': 'The Mission', 'Oceanview/Merced/Ingleside': 'Ingleside',
+  'Presidio': 'The Presidio', 'Seacliff': 'Sea Cliff', 'South of Market': 'SoMa', 'Sunset/Parkside': 'The Sunset', 'Tenderloin': 'The Tenderloin', 'West of Twin Peaks': 'West Portal',
+};
+export const localName = (name) => LOCAL[name] ?? name;
+
+export const createDistrict = () => ({ name: null, since: 0, shownAt: {}, until: 0 });
+
+/**
+ * One look. name: the district now (null outside the city's list); t: seconds; quiet: a race, a card or a menu has the
+ * screen, the name waits for its end. Gives { state, show }: show is the name to put up now, else null.
+ */
+export function stepDistrict(state, { name, t, quiet = false }) {
+  const s = name === state.name ? state : { ...state, name, since: t };
+  if (!name || quiet || t - s.since < DISTRICT.settle || t < s.until) return { state: s, show: null };
+  const last = s.shownAt[name];
+  // (still in the same district as last time: its clock starts when the player leaves, not when the name faded)
+  if (last !== undefined && t - last < DISTRICT.again) return { state: { ...s, shownAt: { ...s.shownAt, [name]: s.here === name ? t : last }, here: name }, show: null };
+  if (s.here === name) return { state: { ...s, shownAt: { ...s.shownAt, [name]: t } }, show: null };
+  return { state: { ...s, here: name, until: t + DISTRICT.shown, shownAt: { ...s.shownAt, [name]: t } }, show: localName(name) };
+}

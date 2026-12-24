@@ -192,7 +192,7 @@ test('the shift asks for its next rider only from the driver seat, with nothing 
   // (both ways the shift asks go through it: at once after a fare and the 6 s ask again, which also waits while paused)
   const src = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
   assert.match(src, /function askRider\(\) \{[^}]*if \(mayAskRider\(get\(\)\)\) act\.requestRider\(\);/);
-  assert.match(src, /if \(!paused && shift\.on && !shift\.done && !g\.target && !trip && performance\.now\(\) - seen\.askAt > 6000\) askRider\(\);/);
+  assert.match(src, /if \(!paused && seen\.asked && shift\.on && [^\n]*askRider\(\);/, 'and only for a player who asked for a rider');
   assert.equal((src.match(/act\.requestRider\(/g) ?? []).length, 1, 'no other way round the rule');
 });
 

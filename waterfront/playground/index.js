@@ -115,7 +115,7 @@ body.pg-live #pg-arrow{top:max(16px,var(--pad-top,0px))}
 /* (on a phone between the run box and the edge, under the arrow's label; held upright under both) */
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#pg-toast{top:132px;width:max-content;max-width:calc(100vw - 2*(var(--pad-left,12px) + 240px));font-size:15px}#pg-count{top:142px;font-size:84px}}
 @media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#pg-toast{top:calc(var(--pad-top,10px) + 254px);width:max-content;max-width:calc(100vw - 32px);font-size:15px}#pg-count{top:max(34%,calc(var(--pad-top,10px) + 264px));font-size:84px}}
-#pg-open{position:absolute;left:24px;bottom:calc(214px + env(safe-area-inset-bottom));font-size:13px!important;padding:7px 13px!important}
+#pg-open{position:absolute;left:24px;bottom:calc(236px + env(safe-area-inset-bottom));font-size:13px!important;padding:7px 13px!important}
 #pg-open svg{display:none;width:19px;height:19px}
 /* Phones (test-health): the left side holds the place name, shift total and map, so the button sits on the right under
    Photo and Menu, as an icon in their style (its word stays for a screen reader); in a race the course and standings

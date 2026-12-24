@@ -591,7 +591,7 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
   async function load(scenario: string) {
     // (loopHud=0: this checks the fullest screen, with every line shown; the ten-minute loop's clean screen
     // only hides controls from it, see waterfront/sticky/loop-hud.mjs and its spec)
-    await page.goto("/waterfront/?opening=" + (scenario === "free" ? 1 : 0) + "&scenario=" + scenario + "&loopHud=0");
+    await page.goto("/waterfront/?opening=" + (scenario === "free" ? 1 : 0) + "&scenario=" + scenario + "&loopHud=0&loopFare=1");
     await page.addStyleTag({ url: "/waterfront/album/album.css" });
     await expect(page.locator("#pg-open")).toBeVisible();
     await page.clock.runFor(32);

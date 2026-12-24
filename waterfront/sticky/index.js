@@ -45,6 +45,7 @@ const RIDE_SIGHTS = Object.freeze([
 
 /** The finish notice stays this long (ms), then goes by itself. */
 export const FINISH_NOTE_MS = 7000;
+const REST_MS = 20_000; // a shift ends this long after a paid fare when the player asks for no other rider
 const CSS = `
 #sticky-finish-note{position:absolute;left:50%;top:94px;transform:translateX(-50%);text-align:center;width:max-content;max-width:calc(100% - 64px);background:rgba(15,26,29,.88);padding:10px 24px 12px;border-radius:14px;border-bottom:3px solid #f7c774;box-shadow:0 8px 30px rgba(0,0,0,.4);pointer-events:none;animation:sticky-note-in .3s ease-out}
 #sticky-finish-note small{display:block;color:#f7c774;font-size:11px;text-transform:uppercase;letter-spacing:.14em}#sticky-finish-note b{display:block;font:800 30px/1.15 system-ui}#sticky-finish-note span{display:block;color:#e9dcc0}#sticky-finish-note i{display:block;margin-top:4px;font-size:12px;color:#a9b6b3;font-style:normal}
@@ -163,6 +164,7 @@ export function attachSticky(ctx) {
   // (runClock: seconds of play, not of the page: a menu or a hidden tab adds nothing to the loop time)
   let run = createRun(), runFare = null, runToken = null, runT = 0;
   // (the short tutorial, coach.mjs: on a player's first loop only; ?coach=0 turns it off, ?coach=1 shows it again)
+  const loopFare = params.get('loopFare') === '1'; // (the loop's old second half, a fare to Fort Point)
   const coachParam = params.get('coach');
   let coach = createCoach({ on: coachParam === '1' || (coachParam !== '0' && readRecord(storage).runs === 0), seen: coachParam === '1' ? [] : readSeen(storage) });
   let coachLine = null, coachDevice = 'keys', coachDeviceAt = 0, raceGreenAt = null;
@@ -208,7 +210,7 @@ export function attachSticky(ctx) {
     const ok = again && typeof race.restartOpening === 'function'
       ? race.restartOpening(get().car, { pays: false })
       : race.startOpening(get().car, staged, lead);
-    if (ok) { opening.raced = true; raceBtn.hidden = true; act.reserveParkRide(opening.course); }
+    if (ok) { opening.raced = true; raceBtn.hidden = true; if (loopFare) act.reserveParkRide(opening.course); }
     return ok;
   }
   raceBtn.onclick = () => { if (startOpening()) act.closeMenu(); };
@@ -229,9 +231,10 @@ export function attachSticky(ctx) {
     // for the board: its answer only adds the best time to the notice, when it comes while the notice shows.)
     leaveRace();
     const placeText = ordinal(place) + ' of ' + of;
-    // (any finish books the loop's fare to Fort Point. The $1,000 pays once per player, race/opening-prize.mjs, and a
+    // (no rider is given to a player who asked for none, owner, 2026-12-24: "dropping off a passenger as the second game isn't
+    // very fun": ?loopFare=1 books the loop's old fare to Fort Point. The $1,000 pays once per player, race/opening-prize.mjs, and a
     // later finish pays the purse by place)
-    const booked = act.startParkRide();
+    const booked = loopFare && act.startParkRide();
     run = booked ? raceDone(run, { place, of, seconds }, runT) : runOff(run);
     const line = r.reward ? placeText + ' · ' + runClock(seconds)
       : runClock(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
@@ -379,7 +382,7 @@ export function attachSticky(ctx) {
 
   // ------------------------------------------------------------ S1 the fare run
   let shift = createShift(), style = createStyle();
-  const seen = { trip: null, phase: null, receipt: null, againAt: null, againMs: null, askAt: 0, firstFareMs: null, pickupDist: [] };
+  const seen = { trip: null, phase: null, receipt: null, againAt: null, againMs: null, askAt: 0, asked: false, restAt: 0, firstFareMs: null, pickupDist: [] };
   let payUntil = 0;
   let toldTrip = null; // (the trip of a rider a game loop names: a regular)
   function beginShift(ask) {
@@ -387,7 +390,7 @@ export function attachSticky(ctx) {
     shift = startShift(store.read().bestShift);
     style = createStyle();
     document.body.classList.add('sticky-shift');
-    if (ask) { seen.againAt = performance.now(); seen.againMs = null; askRider(); }
+    if (ask) { seen.againAt = performance.now(); seen.againMs = null; seen.asked = true; askRider(); }
   }
   function askRider() {
     seen.askAt = performance.now();
@@ -462,8 +465,7 @@ export function attachSticky(ctx) {
             showPay(r.pay);
             if (seen.firstFareMs === null) seen.firstFareMs = Math.round(performance.now());
           }
-          // the next passenger: asked for at once, near the drop-off
-          if (!shift.done) setTimeout(askRider, 1400);
+          seen.restAt = performance.now();
         }
       }
     }
@@ -474,8 +476,11 @@ export function attachSticky(ctx) {
     if (events.length) shift = styleEvents(shift, events);
     // (in Ride along the shift card waits until the rider is out: fare-run.mjs tickShift)
     if (!paused) shift = tickShift(shift, dt, { tour: g.mode === 'tour' });
-    // no passenger and nothing asked for a while: ask again (a hail ahead, or dispatch)
-    if (!paused && shift.on && !shift.done && !g.target && !trip && performance.now() - seen.askAt > 6000) askRider();
+    // A rider comes only when the player asks (E, the button, "Again"): owner, 2026-12-24. "Again" found nobody: ask again.
+    if (g.target || trip) seen.asked = false;
+    if (!paused && seen.asked && shift.on && !shift.done && !g.target && !trip && performance.now() - seen.askAt > 6000) askRider();
+    // (paid, and no new rider asked for: the shift is over, with no card in the way)
+    if (shift.on && !shift.done && !seen.asked && !g.target && !shift.current && shift.fares.length && performance.now() - seen.restAt > REST_MS) { store.shift(shift.cents, shift.fares.length); api.stopShift(); }
     if (shift.on && shift.done) endShift();
   }
 
@@ -659,7 +664,7 @@ export function attachSticky(ctx) {
     raceButton: !raceBtn.hidden, marker: next.hidden ? null : next.textContent }),
     startOpening, beginShift, leaveRace,
     /** The player let the rider out: the shift ends without a card, and nobody new is called. */
-    stopShift: () => { if (shift.on) shift = createShift(); },
+    stopShift: () => { if (shift.on) shift = createShift(); seen.asked = false; document.body.classList.remove('sticky-shift'); },
     /** Test hook: the finish card for a given result ({ field: { result }, raceSeconds }). */
     finishForTest: (info) => showFinish(info),
     /** The Presidio run now: { phase, race, fare, result, coach (the tutorial line's step id or null) }. */

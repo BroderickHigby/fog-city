@@ -37,15 +37,15 @@ export const LOOP_HUD_CSS = [
   + ` ${D} #sticky-arrow, ${D} #bayfm-line, ${D} #caption-toggle, ${D} #act-hint, ${D} #act-prompt, ${D} #race-start-hint, ${D} #notice:empty { display: none !important; }`,
   // (the fare: the clock only, not the price)
   `${H} #trip-meter > div:first-child { display: none !important; }`,
-  // (the small map card: the turn arrow and its distance, not the street name or the Find a fare button)
-  `${H} #navcard #street, ${H} #navcard #hail:not(.let-out) { display: none !important; }`,
+  // (the small map card: the street and the next turn, not the Find a fare button)
+  `${H} #navcard #hail:not(.let-out) { display: none !important; }`,
   // (the horn is a toy for free roam, not a loop control)
   `${H} #touch [data-key="horn"], ${H} #touch [data-key="rocket"], ${H} #race-rockets { display: none !important; }`,
   // (a local's spoken line lies over the taxi: the voice still plays)
   `${H} #lively-caption, body.sticky-run-card #race-caption { display: none !important; }`,
   // (a phone: less again; the voices still play)
   `@media (pointer: coarse), (max-height: 500px) { ${H} #race-caption, ${H} #race-gap, ${H} #race-clock, ${H} #sticky-toast { display: none !important; } }`,
-  // (a phone: what is left is larger, readable at arm's length; the turn line takes the street name's room)
+  // (a phone: what is left is larger, readable at arm's length; the turn line and the street)
   `@media (pointer: coarse), (max-height: 500px) { ${H} #navcard #direction { font-size: 14px !important; font-weight: 700; letter-spacing: .02em; }`
   + ` ${H} #trip-meter small { font-size: 12px !important; } ${H} #trip-meter strong { font-size: 20px !important; } }`,
   // (after a loop that ended early: its note and the Race button, and nothing over them)

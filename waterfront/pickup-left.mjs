@@ -1,10 +1,22 @@
-// A pickup the player drives away from ends by itself, quietly (owner, 2026-12-24: "If I'm far away from the person I need to
-// pick up, then you just don't need to pick the person up"; his pictures: the marker still up 1.9 and 2.4 miles away).
+// A pickup the player does not go to ends by itself, quietly: its marker, clock and route go away (owner, 2026-12-24: "If I'm
+// far away from the person I need to pick up, then you just don't need to pick the person up"; "I'm not going to go pick this
+// passenger up ... I'd like it to just not show the arrow").
 // Pure: no DOM, no clock.
-export const PICKUP_LEFT = 400; // m farther than the car has been to the rider on this trip: a quarter of a mile
+export const PICKUP_LEFT = {
+  /** A car that came this near (m) was at the stop ... */
+  at: 45,
+  /** ... and has passed it by when it is this much farther again: room to brake late and back up. */
+  passed: 70,
+  /** A car off the way to the rider has driven off when it is this much farther than it was: room for a turn around the block. */
+  away: 150,
+};
 
-/** One look. near: what the last look gave (null at the start); trip: the booking's id; metres: car to rider. Gives { near, left }. */
-export function stepPickup(near, { trip, metres }) {
-  const least = near?.trip === trip ? Math.min(near.least, metres) : metres;
-  return { near: { trip, least }, left: metres > least + PICKUP_LEFT };
+/**
+ * One look. near: what the last look gave (null at the start); trip: the booking's id; metres: car to rider, straight;
+ * onWay: the car follows the drawn route toward the rider (a road may bend away from them first). Gives { near, left }.
+ */
+export function stepPickup(near, { trip, metres, onWay = false }) {
+  const known = near?.trip === trip ? near : { least: metres, from: metres };
+  const least = Math.min(known.least, metres), from = onWay ? metres : Math.min(known.from, metres);
+  return { near: { trip, least, from }, left: (least <= PICKUP_LEFT.at && metres > least + PICKUP_LEFT.passed) || metres > from + PICKUP_LEFT.away };
 }
