@@ -494,7 +494,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           if (settled.reward) openingPrize.pay();
           fieldResult = { order: finalOrder, cars: new Map(fieldCars().map((c) => [c.key, c])), rows: new Map(standingRows().map((r) => [r.key, r])), position, purse, course: course.name, reward: settled.rewardCents, how: e.how,
             openingFinish: Boolean(state.openingRun) && e.how === 'line', // (the $1,000 or, once it is paid, the purse: opening-prize.mjs)
-            level: settled.prizeCents === undefined ? 0 : levelNow(), prize: settled.prizeCents ?? null, stake: Boolean(settled.stake) };
+            level: settled.prizeCents === undefined ? 0 : levelNow(), prize: settled.prizeCents ?? null, stake: Math.abs(settled.stake?.cents ?? 0) === STAKE_CENTS };
           fieldResult.seconds = crossedAt.get('player') ?? null; // (null: the player did not finish)
           // (a finished race of the player's own, the opening race too: not a rematch)
           if (!rematch) {
@@ -1514,7 +1514,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (!l || l.state === 'out') return false;
       if (how === 'out') { l.state = 'out'; if (key === 'race:dax') daxOut = true; log.push({ type: 'out', key, how: l.how, tick: state.tick }); return true; }
       loose.delete(key);
-      const again = (d) => putBack(d, Math.max(24, d.progress.best), { route, targetOffset, ground, tireHeight: body?.tireHeight }, 'flip', 0);
+      // (every other car where it stands now, wrecks and the player too: never put back into one)
+      const there = this.raceCars().filter((c) => c.key !== key).concat(lastDrawn ? [lastDrawn] : []);
+      const again = (d) => putBack(d, Math.max(24, d.progress.best), { route, targetOffset, ground, tireHeight: body?.tireHeight,
+        cars: there.map((c) => route.nearest(c.x, c.z, d.progress.best)) }, 'flip', 0);
       if (key === 'race:dax') { dax = again(dax); record.state = dax.car; }
       else others = others.map((it) => (it.key === key ? { ...it, d: again(it.d) } : it));
       return true;

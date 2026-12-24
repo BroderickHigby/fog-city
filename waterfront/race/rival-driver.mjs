@@ -896,9 +896,27 @@ export function rejoinGain(d, ctx) {
   return Math.min(R.most, R.share * behind, behind - R.clear);
 }
 
+/**
+ * Where a car is put back: at metre `s` on its line, or the nearest free place beside or behind it. Several cars thrown at
+ * one spot came back into each other, and none could leave (2026-12-24: seven of them on Coit Tower's course).
+ * cars: { s, d } of every other car, wrecks too.
+ */
+export function freePlace(route, s, targetOffset, cars) {
+  for (let back = 0; back <= PUT_BACK.most; back += PUT_BACK.step) {
+    const at = Math.max(PUT_BACK.first, s - back), line = targetOffset(at), room = Math.max(0, route.street(at).width / 2 - 1.6);
+    for (const side of [0, -PUT_BACK.side, PUT_BACK.side]) {
+      const off = line + side;
+      if (side && Math.abs(off) > room) continue;
+      if (cars.every((q) => Math.abs(q.s - at) > PUT_BACK.long || Math.abs(q.d - off) > PUT_BACK.wide)) return { s: at, off };
+    }
+  }
+  return { s, off: targetOffset(s) };
+}
+const PUT_BACK = Object.freeze({ first: 24, most: 90, step: 3, side: 2.9, long: 5.6, wide: 2.5 });
+
 /** A rival's car put back on the course at route metre `s`, in his lane, at `speed` m/s; he meets no car for 1.5 s. ctx: route, targetOffset, ground, tireHeight. */
-export function putBack(d, s, { route, targetOffset, ground = () => 0, tireHeight = () => 0 }, why = null, speed = 8) {
-  const p = route.at(s, targetOffset(s));
+export function putBack(d, s0, { route, targetOffset, ground = () => 0, tireHeight = () => 0, cars = [] }, why = null, speed = 8) {
+  const { s, off } = freePlace(route, s0, targetOffset, cars), p = route.at(s, off);
   const car = { ...makeCar(p.x, p.z, p.heading, ground(p.x, p.z)), speed };
   return { ...d, car, prev: car, susp: restingSuspension(wheelSupports(car, tireHeight)), stuck: 0, stuckTimes: 0, reverse: 0, back: null, loose: null, rejoin: null, watch: null, watchHeld: 0,
     sling: null, resets: d.resets + 1, watchResets: (d.watchResets ?? 0) + (why === 'no progress' ? 1 : 0), grace: 1.5, laneNow: null,

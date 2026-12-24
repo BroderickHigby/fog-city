@@ -8,7 +8,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import { prepareWorld } from '../world.mjs';
 import { COURSE, finishMetre, gridPoses } from './course.mjs';
-import { createDax, stepDax, receiveHit, daxCircles, DAX_DRIVE, SPIN_TUNE, seedOf, movedSpeed, narrowsAhead, filesIn } from './rival-driver.mjs';
+import { createDax, stepDax, receiveHit, daxCircles, DAX_DRIVE, SPIN_TUNE, seedOf, movedSpeed, narrowsAhead, filesIn, freePlace } from './rival-driver.mjs';
 import { carView, parkingPlace, PARKING } from './field.mjs';
 import { carLimits, stepCarBody } from './car-step.mjs';
 import { RACE_TUNES } from './tune.mjs';
@@ -440,4 +440,15 @@ test('past the line the cars of a big field park two by two, the first furthest,
   const places = Array.from({ length: 23 }, (_, n) => parkingPlace({ length: 3000 }, 2700, n));
   assert.equal(places[0].s, 2700 + PARKING.most);
   assert.ok(places.every((p, n) => p.s >= 2700 + PARKING.least && (n < 2 || p.s < places[n - 2].s)));
+});
+
+test('seven cars put back at one spot stand clear of each other, on the road', async () => {
+  const { loadRaceCity } = await import('./field-table.mjs');
+  const route = (await loadRaceCity()).courses.find((c) => c.id === 'coit').route, cars = [];
+  for (let i = 0; i < 7; i++) { const p = freePlace(route, 1163, () => 0, cars); cars.push({ s: p.s, d: p.off }); }
+  assert.deepEqual(cars[0], { s: 1163, d: 0 });
+  for (const [i, a] of cars.entries()) {
+    assert.ok(Math.abs(a.d) + .95 < route.street(a.s).width / 2, JSON.stringify(a));
+    for (const b of cars.slice(i + 1)) assert.ok(Math.abs(a.s - b.s) > 4.6 || Math.abs(a.d - b.d) > 2, JSON.stringify([a, b]));
+  }
 });
