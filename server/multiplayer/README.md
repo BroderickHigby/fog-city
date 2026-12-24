@@ -36,6 +36,34 @@ The messages and the rules both ends share are in `waterfront/multiplayer/protoc
 
 `pnpm test:multiplayer` runs the server tests. The client tests run with `pnpm test:waterfront`.
 
+## Friends, messages and rematches
+
+- A friend who opens an invite link (`?room=CODE`) or types a private room's code is put on the street beside
+  the driver who was there first (`waterfront/multiplayer/meet.mjs`), once they are free (no fare, in a car).
+  "Go to" in the panel does the same for any driver in the room who is not racing.
+- Drivers talk in preset lines (`SAY` in `protocol.mjs`), sent by id: there is no free text.
+- "Race again" on the result card proposes the same course. When two press it at once, both are in one race.
+- One address may make 60 new accounts an hour. A device coming back with its own account is not counted, and
+  past the limit the game still seats new players, as visitors without an account.
+
+`node scripts/qa/waterfront/multiplayer-friend.mjs` plays all of this in a browser against a scripted friend.
+
+## Tag
+
+`tag.mjs`: a game for the open city with no course and no start line. One driver starts it from the panel, the
+others get an offer (Y joins and brings them beside a player). One driver is "it" and passes it on by getting
+within 7 m of another; whoever has been free the longest after 3 minutes wins. The room decides who is tagged
+from the places the cars send anyway. A driver in a race cannot join, and a race takes its drivers out of tag.
+The numbers are `TAG` in `waterfront/multiplayer/protocol.mjs`.
+`node scripts/qa/waterfront/multiplayer-tag.mjs` plays a round in a browser against a scripted driver.
+
+## Computer drivers
+
+A race with fewer than four people gets computer drivers up to four cars (`waterfront/multiplayer/fillers.mjs`).
+The room knows nothing about them: where each one is comes only from the course, the race's id and the room's
+clock, so every browser in the race draws the same cars and gets the same times. They keep to their line and
+cannot be pushed. Their names end in "(computer)", and the results the room keeps count people only.
+
 ## Who is online
 
 Every open game (not only those in a room) keeps one more socket, to `/mp/online` (`online.mjs`; client

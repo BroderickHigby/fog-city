@@ -431,14 +431,29 @@ function crossingClear(v,car,c){
 }
 
 // ------------------------------------------------------------------ one person, one tick
+// Walkers ask for the same few metres ahead of them many times a second, so the answers are kept on a
+// grid of 20 by 10 cm for a second (the side streets' curbs arrive while the player drives).
+const RAISED_S=5,RAISED_U=10,RAISED_TICKS=60;
+/** Is the strip raised at s along and u across? (a curb's or deck's contact of at least 10 cm) */
+function raisedAt(state,track,s,u){
+  const age=Math.floor(state.tick/RAISED_TICKS);
+  let memo=track.raised;
+  if(!memo||memo.age!==age||memo.curbs!==state.curbs)memo=track.raised={age,curbs:state.curbs,at:new Map()};
+  const i=Math.round(s*RAISED_S),j=Math.round(u*RAISED_U),key=i*4096+j;
+  let up=memo.at.get(key);
+  if(up===undefined){
+    framePoint(track.frame,i/RAISED_S,j/RAISED_U,tmp2);
+    memo.at.set(key,up=state.curbs.contact(tmp2.x,tmp2.z)>=.1);
+  }
+  return up;
+}
 /** Along-distance to where the raised strip stops under line u (a hole, a driveway), or Infinity. */
 function stripEnds(state,track,w,u,ahead){
   const run=track.runs[w.run];
   for(let d=.6;d<=ahead;d+=.9){
     const s=w.s+w.dir*d;
     if(run&&(s>run[1]||s<run[0]))return Infinity;
-    framePoint(track.frame,s,u,tmp2);
-    if(state.curbs.contact(tmp2.x,tmp2.z)<.1)return d;
+    if(!raisedAt(state,track,s,u))return d;
   }
   return Infinity;
 }
