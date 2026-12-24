@@ -74,8 +74,8 @@ export function fillControlGuide(container, raceTune) {
       ['Find a fare','E'], ['Start a race','T'], ['Challenge Dax','H twice'], ['Career, gigs and relics','I'],
     ],
     'On foot': [
-      ['Exit a parked taxi','F / tap S'], ['Walk','W A S D / arrows'], ['Run','Shift'],
-      ['Jump or vault','Space / J'], ['Grab or release','G'], ['Return to taxi or take rival car','F'],
+      ['Get out','F / tap S'], ['Walk','W A S D / arrows'], ['Run','Shift'],
+      ['Jump or vault','Space / J'], ['Grab or release','G'], ['Get in a car','F'],
       ['Drive a nearby car','E'],
     ],
     'Camera & sound': [
