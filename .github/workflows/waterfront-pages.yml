@@ -5,11 +5,12 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Keep a main release and its public verification together. Older builds cannot
-# displace a newer pending production run. PRs use distinct groups.
+# Keep a main release and its public verification together. While one release runs, only the newest
+# commit waits: it replaces an older one that waits (GitHub's default). With every commit in the queue
+# (`queue: max` until 2026-12-24) the site fell further behind with each merge of a busy day.
+# PRs use distinct groups.
 concurrency:
   group: waterfront-release-${{ github.ref }}
-  queue: max
   cancel-in-progress: false
 
 permissions:
@@ -84,13 +85,22 @@ jobs:
       name: github-pages
       url: https://fogcity.fun
     steps:
-      - name: Confirm this is still the main revision
+      # A build goes live when it holds everything the live site has (release.json names its commit), so a
+      # re-run of an old build cannot take the site back. Main may have moved on meanwhile. Until 2026-12-24
+      # the build had to be main's newest commit still, and with merges every 20 minutes none went live.
+      - name: Confirm this build is newer than the live site
         id: latest
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          live=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
-          echo "current=$([[ $live == "$GITHUB_SHA" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          live=$(curl --fail --silent --show-error --retry 3 --max-time 20 "https://fogcity.fun/release.json?run=$GITHUB_RUN_ID" | jq -r '.revision // empty') || live=
+          step=$([[ -n $live ]] && gh api "repos/$GITHUB_REPOSITORY/compare/$live...$GITHUB_SHA" --jq .status) || step=
+          if [[ -z $step ]]; then # (the live site cannot tell: only main's newest commit may replace it)
+            [[ $(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha) == "$GITHUB_SHA" ]] && step=ahead
+          fi
+          case $step in ahead|identical) current=true ;; *) current=false ;; esac
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+          echo "Live: ${live:-unknown}. This build is ${step:-older or unrelated}. Publish: $current." | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Publish
         id: deploy
         if: steps.latest.outputs.current == 'true'
