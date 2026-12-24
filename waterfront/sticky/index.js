@@ -176,12 +176,16 @@ export function attachSticky(ctx) {
     const itin = document.querySelector('#intro .itinerary');
     if (itin) itin.textContent = OPENING_COURSE.short;
   }
-  function startOpening(staged = false, lead = null) {
+  // again: "Race again" from the loop's results card. With the races thread's restartOpening (PR 341) the
+  // field goes back to the grid without paying the $1,000 a second time; without it, a fresh opening race.
+  function startOpening(staged = false, lead = null, again = false) {
     clearCard();
     opening.explore = false;
     const ph = race.info().phase;
     if (ph === 'result' || ph === 'banner') race.stop(get().car);
-    const ok = race.startOpening(get().car, staged, lead);
+    const ok = again && typeof race.restartOpening === 'function'
+      ? race.restartOpening(get().car, { pays: false })
+      : race.startOpening(get().car, staged, lead);
     if (ok) { opening.raced = true; raceBtn.hidden = true; act.reserveParkRide(opening.course); }
     return ok;
   }
@@ -204,7 +208,8 @@ export function attachSticky(ctx) {
     // for the board: its answer only adds the best time to the notice, when it comes while the notice shows.)
     leaveRace();
     const placeText = ordinal(place) + ' of ' + of;
-    const booked = r.reward && act.startParkRide();
+    // (a paid first race or an unpaid "Race again" both book the loop's fare to Fort Point)
+    const booked = act.startParkRide();
     run = booked ? raceDone(run, { place, of, seconds }, runT) : runOff(run);
     const line = r.reward ? placeText + ' · ' + time(seconds)
       : time(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
@@ -289,7 +294,7 @@ export function attachSticky(ctx) {
     const { record, improved } = saveRun(storage, r);
     // (one headline, three numbers, one main button: loop-hud.mjs, owner 2026-12-24 "way too much text")
     const again = el('button', { className: 'go', textContent: 'Race again' }), free = el('button', { className: 'plain', textContent: 'Keep driving' });
-    again.onclick = () => { clearCard(); run = createRun(); startOpening(); act.closeMenu?.(); };
+    again.onclick = () => { clearCard(); run = createRun(); startOpening(false, null, true); act.closeMenu?.(); };
     free.onclick = () => { clearCard(); run = createRun(); };
     const list = el('ol');
     const fill = (rank) => list.replaceChildren(...resultRows(done, record, rank).map(([k, v]) => el('li', {}, el('span', { textContent: k }), el('b', { textContent: v }))));
@@ -496,7 +501,7 @@ export function attachSticky(ctx) {
     if (onOpening && raceInfo.openingRun && result && (info.phase === 'result' || info.phase === 'banner') && opening.finishShown !== info.raceId) {
       opening.finishShown = info.raceId;
       toastUntil = 0;
-      if (raceInfo.how === 'line' && result.reward > 0 && raceInfo.field.crossed.player > 0) showFinish(raceInfo);
+      if (raceInfo.how === 'line' && (result.reward > 0 || result.seconds > 0) && raceInfo.field.crossed.player > 0) showFinish(raceInfo);
       else { run = runOff(run); leaveRace(); showFinishNote('Race unfinished', 'No finish reward', 'T · Race again'); }
     }
     // (the finish card stays after the race's own result time, until a choice; a honked rematch closes it)
