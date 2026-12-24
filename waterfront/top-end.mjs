@@ -13,7 +13,7 @@
 /** The layer's level before the car's bus. */
 export const TOP_END_LEVEL = 0.34;
 const TAU = 0.025;
-const FROM_MPS = 24, FULL_MPS = 62;
+const FROM_MPS = 24, FULL_MPS = 70;
 const unit = (n) => Math.max(0, Math.min(1, Number.isFinite(n) ? n : 0));
 const smooth = (x) => { const u = unit(x); return u * u * (3 - 2 * u); };
 
