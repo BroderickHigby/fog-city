@@ -7,7 +7,7 @@ import test from 'node:test';
 import { loadRaceCity, runTable, balance } from './field-table.mjs';
 import { runFieldRace } from './field-race.mjs';
 import { seedOf } from './rival-driver.mjs';
-import { FIELD, PACK, FIELD_SIZE, fieldSizeFor, fieldOf, fieldChase, CHASE, GRID, gridSlots, gridOrder, createField, standings, PURSE, purseFor } from './field.mjs';
+import { FIELD, PACK, FIELD_SIZE, fieldSizeFor, fieldOf, fieldChase, CHASE, GRID, gridSlots, gridOrder, createField, standings, PURSE, purseFor, SPREAD, spreadOn, tierPace, rivalDrive } from './field.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
 import { carCircles } from '../../src/sim/car.ts';
 import { streetVehicles, sportsVehicles } from '../street-vehicles.mjs';
@@ -177,4 +177,24 @@ test('a slow machine races fewer cars, by its usual frame and not by a stall or 
   assert.equal(fieldSizeFor(frames(1 / 20)), FIELD_SIZE.slow);
   assert.equal(fieldSizeFor(frames(1 / 6), true), FIELD_SIZE.slowest);
   assert.ok(FIELD_SIZE.slowest > CHASE.cars, 'still a big field: the chase and its rules hold');
+});
+
+test('the spread: the first five race on, the rest part round an average driver, and a fast driver has the whole field against him', () => {
+  const off = spreadOn(960, 1000), on = spreadOn(600, 1000);
+  assert.equal(off.on, 0);
+  assert.equal(on.on, 1);
+  assert.equal(spreadOn(-20, SPREAD.after).on, 0); // (on the grid and just after Go)
+  assert.equal(tierPace(SPREAD.first, 1000, on), 1);
+  assert.equal(tierPace(1, 1000, off), 1);
+  // level with the player, the car at `level` drives as he does; the last falls back, and one far ahead of its place waits
+  const level = SPREAD.first + SPREAD.level * (1 - SPREAD.first);
+  assert.ok(Math.abs(tierPace(level, 600, on) - .6) < 1e-9);
+  assert.ok(tierPace(1, 600, on) < tierPace(level, 600, on));
+  assert.equal(tierPace(1, 1000, on), SPREAD.least);
+  const it = { tier: 1, d: { progress: { best: 960 } } }, drive = { leadM: 0, speed: 20, left: 1000 };
+  assert.deepEqual(rivalDrive({ start: 0 }, it, { ...drive, spread: off }), rivalDrive({ start: 0 }, it, drive));
+  // Dax stands in the list without a tier (index.js fieldStep): he drives as before, at a pace that is a number
+  const dax = { d: it.d };
+  assert.deepEqual(rivalDrive({ start: 0 }, dax, { ...drive, spread: on }), rivalDrive({ start: 0 }, dax, drive));
+  assert.ok(Number.isFinite(rivalDrive({ start: 0 }, dax, { ...drive, spread: on }).pace));
 });
