@@ -50,14 +50,17 @@ The bot is a player with a gamepad. The game does not know it is there.
   its lane, waits behind a queue at a light for as long as its patience lasts, follows or passes a slower
   car (in a race every driver passes), and lets a car that crosses go first. Three skills (`novice`,
   `average`, `expert`) set its top speed, its side grip in a bend, its reaction time and its patience. The
-  seed changes each skill by a few percent, so two bots never drive the same line.
+  seed changes each skill by a few percent, so two bots never drive the same line. In a race the average and the
+  expert driver fire a rocket at a rival 24 to 60 m ahead, with the button, the key or the phone's button that a
+  player has. The opening race has no rockets.
 - **Stuck.** When the gas is down and the car stands for 1.5 s, that is a `stuck` finding. The bot backs
   off and tries again. After three tries in 30 s it presses R (`reset-pressed`). A third R in 90 s is a
   `softlock`.
 - **Watch** ([page.js](page.js)). Every look at the game is a sample. A jump across the map, water, a
   roll, 6 s in the air, a fare that ends without pay, a fare that pays $0, the shift's card coming up over
-  a fare (`card-over-fare`), 75 s at one traffic control and 60 s behind traffic that does not move are
-  findings, each with the place, the step of the scenario and (for the worst ones) a picture.
+  a fare (`card-over-fare`), 75 s at one traffic control, 60 s behind traffic that does not move and a rocket
+  button held for a second that fired nothing (`rocket-lost`) are findings, each with the place, the step of
+  the scenario and (for the worst ones) a picture.
   The watch also keeps the last shift total that came as a short note (`s.view().sticky.total`).
 - **Covered words** ([screen.page.js](screen.page.js)). Once a second of game time the page says which
   words another panel lies on, so that a player cannot read them. The report lists each pair of panels
@@ -88,6 +91,15 @@ time (`--workers 1`). On a machine with a GPU use `--gpu --draw` to play with ev
 The browser is Playwright's Chromium. `PLAYTHROUGH_CHANNEL=chrome` plays in the Google Chrome of the machine, the
 browser most players have: the runs on GitHub do that, and the report names the browser and its version.
 `PLAYTHROUGH_CHROMIUM=FILE` names another browser file.
+
+**Safari.** `PLAYTHROUGH_BROWSER=safari` plays in the real Safari of a Mac, `PLAYTHROUGH_BROWSER=webkitgtk` in Safari's
+engine (WebKit) on Linux. [webdriver.mjs](webdriver.mjs) says how, what to install, and what is different. The same
+scenarios play there, but not those with touches and `long-mix`. One game needs up to 8 GB in WebKitGTK.
+
+```sh
+PLAYTHROUGH_BROWSER=webkitgtk LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1600x1200x24" \
+  node scripts/qa/waterfront/playthrough/run.mjs --dist ./dist-waterfront --scenario keys-golden-path --seed 1 --out /tmp/pt-webkit
+```
 
 ## What a run is not
 

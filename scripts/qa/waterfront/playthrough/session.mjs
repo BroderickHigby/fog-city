@@ -30,14 +30,16 @@ export function whichBrowser(env = process.env, exists = existsSync) {
   if (env.PLAYTHROUGH_CHANNEL) return { channel: env.PLAYTHROUGH_CHANNEL };
   return exists(cloud) ? { executablePath: cloud } : {};
 }
-/** Its name for the report: 'Google Chrome 158.0.8127.88', or the Chromium of the tests with its version. */
-export const browserName = (version, env = process.env) => (env.PLAYTHROUGH_CHANNEL === 'chrome' && !env.PLAYTHROUGH_CHROMIUM ? 'Google Chrome ' : 'Chromium for tests ') + version;
+/** Its name for the report: 'Google Chrome 158.0.8127.88', the Chromium of the tests with its version, or what webdriver.mjs calls its own ('Safari 26.2'). */
+export const browserName = (version, env = process.env) => (env.PLAYTHROUGH_BROWSER ? '' : env.PLAYTHROUGH_CHANNEL === 'chrome' && !env.PLAYTHROUGH_CHROMIUM ? 'Google Chrome ' : 'Chromium for tests ') + version;
 /**
  * The browser for a run. `url`: the game's address. A bot never writes to a hosted service (the leaderboard,
  * the multiplayer rooms, analytics): the browser reaches no host but the game's own and this machine, whatever
  * page it plays (hostGuard).
  */
 export async function launchBrowser({ gpu = false, headless = true, url = null } = {}) {
+  // (PLAYTHROUGH_BROWSER=safari or webkitgtk: Safari and its engine, with a guard of their own. See webdriver.mjs)
+  if (process.env.PLAYTHROUGH_BROWSER) return (await import('./webdriver.mjs')).launchWebDriver(process.env.PLAYTHROUGH_BROWSER);
   const { chromium } = await import('@playwright/test');
   return chromium.launch({
     headless,
@@ -375,7 +377,8 @@ export class Session {
   async picture(name) {
     if (!this.o.out || !this.page || this.crashed || this.stopped) return null;
     mkdirSync(this.o.out, { recursive: true });
-    const file = path.join(this.o.out, `${this.o.name}-${name}.jpg`);
+    const type = this.page.pictureType ?? 'jpeg'; // (Safari gives a PNG and nothing else)
+    const file = path.join(this.o.out, `${this.o.name}-${name}.${type === 'png' ? 'png' : 'jpg'}`);
     // (through call(): a tab that hangs or crashes ends the picture with that reason, and the run records it. The
     // game is let go in `finally` also when the hold itself timed out. When the page does not answer that either,
     // the game may still be held: the session stops, so the rest of the run fails at once and not at each wait)
@@ -383,7 +386,7 @@ export class Session {
       await this.call(async () => { const pt = window.__pt; pt.wasDrawing = pt.drawing(); pt.hold(true); pt.draw(true); await pt.frames(3); });
       // (a machine that still loads the city may need more than 30 s for one: the run notes it in `errors` and plays on
       // without this picture. On 2026-12-24 one such picture failed the wait for green, and with it the whole loop)
-      const late = await this.page.screenshot({ path: file, type: 'jpeg', quality: 70, timeout: 30000 }).then(() => null, (e) => e);
+      const late = await this.page.screenshot({ path: file, type, ...(type === 'jpeg' ? { quality: 70 } : {}), timeout: 30000 }).then(() => null, (e) => e);
       if (late && !/Timeout \d+ms/.test(late.message)) throw late;
       if (late) { this.errors.push({ kind: 'picture', text: `No picture "${name}": ${late.message.split('\n')[0]}`, at: this.last?.t ?? null }); return null; }
     } finally {
