@@ -8,12 +8,13 @@ export const PLACES = Object.freeze([120, 900, 1650, 2300, 3000, 3400, 4000, 470
 /** The parts, by the names of their materials. */
 export const PARTS = Object.freeze({
   road: /^(phone-asphalt|fc:road|fc:road-uv|finish-line)$/, ground: /^fc:ground$/, walls: /^(fc:building-flat|phone-far)$/, fronts: /^phone-fronts$/,
-  walks: /^phone:(solid2?|over)$/, leaves: /^(phone:leaf|phone-palm)$/, sky: /^(sky|far-land|bay)$/, decals: /^phone:(decal|glass)$/,
+  walks: /^phone:(solid2?|over)$/, leaves: /^(phone:leaf|phone-palm)$/, sky: /^(sky|far-land|bay)$/, decals: /^phone:(decal|glass)$/, people: /^phone-people$/, streetcar: /^phone-(streetcar|tracks)$/,
 });
+const GONE = new Set(['sky', 'leaves', 'people', 'streetcar']); // (left out; the others are drawn in one flat tone)
 
 /** The same shape in one flat tone, or null where that would not be the same shape (its program moves the corners). */
 function plain(material, kept) {
-  if (material.isShaderMaterial) return null;
+  if (material.isShaderMaterial || material.userData.moves) return null;
   const key = [material.side, material.vertexColors, material.transparent, material.depthWrite, material.polygonOffset, material.polygonOffsetFactor, material.polygonOffsetUnits].join();
   if (!kept.has(key)) kept.set(key, new T.MeshBasicMaterial({ color: '#8a8780', side: material.side, transparent: material.transparent, opacity: material.transparent ? .5 : 1, depthWrite: material.depthWrite, polygonOffset: material.polygonOffset, polygonOffsetFactor: material.polygonOffsetFactor, polygonOffsetUnits: material.polygonOffsetUnits }));
   return kept.get(key);
@@ -31,7 +32,7 @@ export async function measureCost({ renderer, scene, camera, lookAt, trace, view
   const gone = (test) => () => { const was = meshes.filter((o) => o.visible && test(o)); for (const o of was) o.visible = false; return () => { for (const o of was) o.visible = true; }; };
   const changes = {
     nothing: () => () => {},
-    ...Object.fromEntries(Object.entries(PARTS).map(([name, re]) => [name, name === 'sky' || name === 'leaves' ? gone((o) => re.test(o.material.name)) : flat((m) => re.test(m.name))])),
+    ...Object.fromEntries(Object.entries(PARTS).map(([name, re]) => [name, GONE.has(name) ? gone((o) => re.test(o.material.name)) : flat((m) => re.test(m.name))])),
     everything: flat(() => true),
     // (the shadow's own picture, and then reading it at every pixel too)
     casters: () => { const was = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; return () => { renderer.shadowMap.autoUpdate = was; }; },
