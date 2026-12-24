@@ -74,6 +74,11 @@ export function fieldSizeFor(frames, phone = false) {
   const usual = [...frames].sort((a, b) => a - b)[frames.length >> 1];
   return usual > FIELD_FRAME.slowest ? FIELD_SIZE.slowest : usual > FIELD_FRAME.slow ? FIELD_SIZE.slow : most;
 }
+/** `?raceCars=n` (2 to 24, the player's with them): a race of that size, or null. */
+export function askedSize(search = globalThis.location?.search ?? '') {
+  const n = Number(/[?&]raceCars=(\d+)/.exec(search)?.[1]);
+  return n >= 2 ? Math.min(n, FIELD_SIZE.full) : null;
+}
 /** The rivals of a race of `size` cars: the seven, then as many of the pack as it takes. */
 export const fieldOf = (size = FIELD_SIZE.full) => [...FIELD, ...PACK].slice(0, Math.max(1, size - 1));
 
@@ -155,8 +160,10 @@ export function gridOrder(seed, n = FIELD.length, fixed = null) {
   for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
   return { player, rivals: rest.slice(0, n) };
 }
+/** The player's place on the opening race's grid, the same for the menu and the race: a small field has its own grid. */
+export const openingSlot = (course, size = askedSize()) => gridSlots(course, size ?? FIELD_SIZE.full)[Math.min(OPENING_SLOT, (size ?? FIELD_SIZE.full) - 1)];
 /** The grid order of a race on `course`: the opening race's player at OPENING_SLOT, any other's drawn. */
-export const orderFor = (course, seed, n = FIELD.length) => gridOrder(seed, n, course?.opening ? OPENING_SLOT : null);
+export const orderFor = (course, seed, n = FIELD.length) => gridOrder(seed, n, course?.opening ? Math.min(OPENING_SLOT, n) : null);
 
 /**
  * The rivals on the grid of `course`: [{ key ('race:<id>'), entry, slot, d (rival-driver state) }].

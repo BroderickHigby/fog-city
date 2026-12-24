@@ -13,7 +13,7 @@ test('the default: the stock items owned and chosen, every rival at step 0, no b
   assert.deepEqual(d.owned.paint, ['taxi-yellow']);
   assert.deepEqual(d.owned.horn, ['stock']);
   assert.deepEqual(d.owned.upgrade, []);
-  assert.deepEqual(d.owned.car, ['taxi']);
+  assert.deepEqual(d.owned.car, ['taxi', 'foschia-spider']);
   assert.deepEqual(d.chosen, { car: 'taxi', paint: 'taxi-yellow', horn: 'stock' });
   assert.equal(Object.keys(d.rivals).length, 7);
   assert.equal(d.version, VERSION);
@@ -61,7 +61,7 @@ test('unknown ids and bad fields are dropped; chosen must be owned', () => {
   assert.deepEqual(d.owned.paint, ['taxi-yellow', 'fog-grey']);
   assert.deepEqual(d.owned.horn, ['stock']);
   assert.deepEqual(d.owned.upgrade, ['brakes']);
-  assert.deepEqual(d.owned.car, ['taxi']);
+  assert.deepEqual(d.owned.car, ['taxi', 'foschia-spider']);
   assert.ok(!('district' in d.owned));
   assert.equal(d.chosen.car, 'taxi');
   assert.equal(d.chosen.paint, 'taxi-yellow');

@@ -69,7 +69,7 @@ test('in the taxi he races on to the line and can win in it; the money settles t
   const lost = stepRace(racingState(), { player: 5400, dax: finish + 1, finished: 'dax' });
   const e = lost.events.find((x) => x.type === 'finish');
   assert.deepEqual([e.winner, e.deltaCents], ['dax', -STAKE_CENTS]);
-  assert.equal(resultLine({ won: false, how: e.how, playerInDaxCar: true, daxInTaxi: true }), 'Dax won in your taxi. You lose $1,000.');
+  assert.equal(resultLine({ won: false, how: e.how, playerInDaxCar: true, daxInTaxi: true }), 'Dax won in your car. You lose $1,000.');
   const won = stepRace(racingState(), { player: finish + 1, dax: 5800, finished: 'player' }).events.find((x) => x.type === 'finish');
   assert.deepEqual([won.winner, won.deltaCents], ['player', STAKE_CENTS]);
   assert.equal(resultLine({ won: true, how: won.how, playerInDaxCar: true, daxInTaxi: true }), 'You won in Dax\'s car. Dax pays $1,000.');

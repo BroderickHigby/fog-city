@@ -8,6 +8,7 @@ import { FADE_MS, attachLoadingPhoto, inLoadingPhoto, opensAtOnce, plainStart, s
 import { offerPlatforms } from './online.js';
 import { OPENING_START, STILL_LOOKS, STILL_PREVIEW, STILL_SIZES, STILL_STARTS, pickStart, startStill, stillFile, stillSize } from './pick.mjs';
 import { startingWeatherFor } from '../art/presets.js';
+import { CAR_KEY, DEFAULT_CAR, PLAYER_CARS, playerCar } from '../player-car.mjs';
 
 const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
 const html = read('../index.html'), css = read('../style.css');
@@ -110,16 +111,17 @@ test('the photo of the page\'s first script has its place for the bar at once', 
 });
 
 const FIRST_SCRIPT = /<img id="loading-view"[^>]*>\s*<script>([\s\S]*?)<\/script>/.exec(html)?.[1];
-const FIRST_STILL = { wide: './wide.webp', phone: './phone.webp', preview: 'data:image/webp;base64,AAAA' };
+const FIRST_STILL = { wide: './wide.webp', phone: './phone.webp', preview: 'data:image/webp;base64,AAAA',
+  cars: { taxi: { wide: './taxi.webp', phone: './taxi.phone.webp', preview: 'data:image/webp;base64,BBBB' } } };
 
 /** index.html's first script on a page of its own. */
-function firstScript({ search = '', ua = UA.chrome, protocol = 'https:', size: [width, height] = [1440, 900], still = FIRST_STILL, shell = null } = {}) {
+function firstScript({ search = '', ua = UA.chrome, protocol = 'https:', size: [width, height] = [1440, 900], still = FIRST_STILL, shell = null, storage = { getItem: () => null } } = {}) {
   assert.ok(FIRST_SCRIPT, 'a script right after the picture');
   const p = page({ src: null }), timers = [];
   if (shell) p.root.dataset.fogCityShell = shell;
   Object.defineProperty(p.view, 'src', { set: (v) => p.view.setAttribute('src', v) });
   vm.runInNewContext(FIRST_SCRIPT, { window: { __fcFirstStill: still }, document: p.doc, location: { search, protocol },
-    navigator: { userAgent: ua }, screen: { width, height }, URLSearchParams, setTimeout: (fn, ms) => timers.push({ fn, ms }) });
+    navigator: { userAgent: ua }, screen: { width, height }, URLSearchParams, setTimeout: (fn, ms) => timers.push({ fn, ms }), localStorage: storage });
   return { ...p, timers };
 }
 
@@ -170,19 +172,34 @@ test('the first script of index.html picks what the menu script picks', () => {
   assert.deepEqual(run('', UA.iphoneApp, 'fogcity-game:', [402, 874], first, 'ios'), { src: first.phone, photo: true, soft: null }, 'the app shows its own sharp copy under the page');
 });
 
-test('every start has its picture in every light and size, wide enough for a phone held sideways', () => {
+test('the first picture has the car the player chose in the garage', () => {
+  const src = (storage) => firstScript({ storage }).view.getAttribute('src');
+  // What the build writes: the default car's pictures on top, every other car's by its id.
+  assert.deepEqual(PLAYER_CARS.filter((car) => car !== DEFAULT_CAR), Object.keys(FIRST_STILL.cars));
+  for (const saved of [null, ...PLAYER_CARS, 'batmobile']) {
+    const storage = { getItem: (key) => (key === CAR_KEY ? saved : null) }, car = playerCar(q(''), storage);
+    assert.equal(src(storage), (FIRST_STILL.cars[car] ?? FIRST_STILL).wide, String(saved));
+  }
+  const { view } = firstScript({ storage: { getItem: () => 'taxi' }, size: [874, 402] });
+  assert.equal(view.getAttribute('src'), './taxi.phone.webp');
+  assert.match(view.style.background, /BBBB/, 'the soft first view too');
+  // A private window without storage: the game's own car.
+  assert.equal(src({ getItem() { throw Error('denied'); } }), FIRST_STILL.wide);
+});
+
+test('every start has its picture in every light and size, with every car, wide enough for a phone held sideways', () => {
   const menu = read('./index.js');
   const dir = fileURLToPath(new URL('./stills/', import.meta.url));
-  for (const id of STILL_STARTS) for (const look of STILL_LOOKS) for (const [size, [w, h]] of Object.entries(STILL_SIZES)) {
-    const file = stillFile(id, look, size);
+  for (const car of PLAYER_CARS) for (const id of STILL_STARTS) for (const look of STILL_LOOKS) for (const [size, [w, h]] of Object.entries(STILL_SIZES)) {
+    const file = stillFile(id, look, size, car);
     assert.ok(existsSync(dir + file), file);
     assert.ok(menu.includes(`'${file}': new URL('./stills/${file}', import.meta.url).href`), 'index.js ships ' + file);
     assert.deepEqual(webpSize(readFileSync(dir + file)), [w, h], file);
   }
   assert.equal(startStill(OPENING_START, 'golden', 'phone'), 'race-grid-golden.phone.webp');
   // The opening's soft first view goes into the page itself (build.mjs).
-  for (const look of STILL_LOOKS) {
-    const preview = readFileSync(dir + stillFile(OPENING_START, look, 'preview'));
+  for (const car of PLAYER_CARS) for (const look of STILL_LOOKS) {
+    const preview = readFileSync(dir + stillFile(OPENING_START, look, 'preview', car));
     assert.deepEqual(webpSize(preview), [...STILL_PREVIEW], look);
     assert.ok(preview.length < 600, look + ': ' + preview.length + ' bytes in the page');
   }

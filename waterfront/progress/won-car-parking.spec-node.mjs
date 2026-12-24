@@ -1,4 +1,4 @@
-// "Park it by your taxi" one placement at a time (won-car.mjs createWonCarParking): two placements that
+// "Park it by your car" one placement at a time (won-car.mjs createWonCarParking): two placements that
 // overlap never leave two won cars in the street.
 import assert from 'node:assert/strict';
 import test from 'node:test';

@@ -47,8 +47,8 @@ const files = [
     [base.replace(/-[a-f0-9]{16}$/, '-*.bin'), 'assets/' + base + '.bin'],
     ...(brotliCopies ? [[base.replace(/-[a-f0-9]{16}$/, '-*.br.bin'), 'assets/' + base + '.br.bin']] : []),
   ]),
-  ...[/cab-grid-[\w-]+\.glb/, /ferry-preview-[\w-]+\.glb/, /walking-dog-[\w-]+\.glb/, /grid-fleet-[\w-]+\.glb/,
-    /urban_street_01_512-[\w-]+\.hdr/, /race-grid-day-[\w-]+\.webp/]
+  ...[/foschia-spider-[\w-]+\.glb/, /ferry-preview-[\w-]+\.glb/, /walking-dog-[\w-]+\.glb/, /grid-fleet-[\w-]+\.glb/,
+    /urban_street_01_512-[\w-]+\.hdr/, /race-grid-foschia-spider-day-[\w-]+\.webp/]
     .map(p => find(p)).filter(Boolean).map(name => [name.replace(/-[\w-]{8}(\.\w+)$/, '-*$1'), 'assets/' + name]),
   ['tiles/sf/street-detail.json', 'city-assets/tiles/sf/street-detail.json'],
   ['models/humanoid-vat.json', 'city-assets/models/humanoid-vat.json'],

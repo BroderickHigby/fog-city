@@ -18,7 +18,7 @@ function decode({ doc, bin }, i) {
   MeshoptDecoder.decodeGltfBuffer(out, c.count, c.byteStride, bin.subarray(c.byteOffset, c.byteOffset + c.byteLength), c.mode, c.filter ?? 'NONE');
   return out;
 }
-/** The file as scripts/assets/ferry-preview.mjs wrote it before this step: the same floats, no filter. */
+/** The file as scripts/assets/ferry-preview.mjs wrote it before this step: the same values, no filter. */
 async function unfiltered(glb) {
   await MeshoptEncoder.ready;
   const { doc, bin } = parse(glb), parts = [];
@@ -34,7 +34,7 @@ async function unfiltered(glb) {
   for (const [view, i] of pieces) {
     const c = view.extensions?.EXT_meshopt_compression;
     if (!c) { place(view, bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength)); continue; }
-    if (c.filter !== 'EXPONENTIAL') { place(c, bin.subarray(c.byteOffset, c.byteOffset + c.byteLength)); continue; }
+    if (!['EXPONENTIAL', 'OCTAHEDRAL'].includes(c.filter)) { place(c, bin.subarray(c.byteOffset, c.byteOffset + c.byteLength)); continue; }
     const bytes = MeshoptEncoder.encodeGltfBuffer(decode({ doc, bin }, i), c.count, c.byteStride, 'ATTRIBUTES');
     delete c.filter;
     place(c, bytes);
@@ -94,4 +94,30 @@ test('exact filters keep every byte the game decodes, and only the stored geomet
   assert.ok(changed >= 80, 'views with the filter ' + changed);
   // The committed file is that same result.
   assert.deepEqual(packed, preview);
+});
+
+test('on request the normals become octahedral vectors, at most 0.06 degrees off, and everything else stays exact', async () => {
+  await MeshoptDecoder.ready;
+  const car = await readFile(new URL('../assets/cab/foschia-spider.glb', import.meta.url));
+  const plain = await unfiltered(car), packed = await exactFilters(plain, { normalBits: 12 });
+  const a = parse(plain), b = parse(packed);
+  let normals = 0, worst = 0;
+  a.doc.bufferViews.forEach((view, i) => {
+    const from = decode(a, i), to = decode(b, i);
+    if (b.doc.bufferViews[i].extensions?.EXT_meshopt_compression?.filter !== 'OCTAHEDRAL') {
+      assert.deepEqual(Buffer.from(to), Buffer.from(from), 'view ' + i);
+      return;
+    }
+    normals++;
+    const p = new Int16Array(from.buffer), q = new Int16Array(to.buffer);
+    for (let k = 0; k < p.length; k += 4) {
+      const cos = (p[k] * q[k] + p[k + 1] * q[k + 1] + p[k + 2] * q[k + 2]) / Math.hypot(p[k], p[k + 1], p[k + 2]) / Math.hypot(q[k], q[k + 1], q[k + 2]);
+      worst = Math.max(worst, Math.acos(Math.min(1, cos)) * 180 / Math.PI);
+    }
+  });
+  assert.equal(normals, a.doc.meshes.flatMap(mesh => mesh.primitives).length, 'every part has its normals packed');
+  assert.ok(worst <= 0.06, worst + ' degrees');
+  assert.ok(gzipSync(plain).length - gzipSync(packed).length > 250_000, 'gzip savings ' + (gzipSync(plain).length - gzipSync(packed).length));
+  // The committed car has been through this step: assets/cab/foschia/pack.mjs ends with it.
+  assert.deepEqual(await exactFilters(car, { normalBits: 12 }), car);
 });
