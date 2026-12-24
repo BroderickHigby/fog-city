@@ -1,14 +1,18 @@
 // Makes the packed street smaller: leaves out every triangle that the looks (waterfront/phone-race/looks/) draw anew, and the
-// corners that no triangle uses any more. Same files, same format, less to download and less graphics memory.
+// corners that no triangle uses any more. The ground is cut along the shore.
+// The streets keep only places and colors. Same files, same format, less to download and less graphics memory.
 // node scripts/assets/phone-strip-street.mjs STREET_DIR OUT_DIR
 import fs from 'node:fs';
 import { MeshoptEncoder } from 'meshoptimizer';
 import { openStreet } from './phone-street-file.mjs';
+import { cut, readPicture, shore } from './phone-ground-cut.mjs';
 import { replaced } from '../../waterfront/phone-race/looks/fronts-kit.mjs';
 import { thingReplaced } from '../../waterfront/phone-race/looks/things-shape.mjs';
 
 const [dir, out] = process.argv.slice(2);
 if (!dir || !out || dir === out) throw new Error('usage: phone-strip-street.mjs STREET_DIR OUT_DIR (another folder)');
+// Pictures from the air laid over Fort Mason, the Marina Green and Crissy Field: from a car they are a tan blur. The ground draws its own grass.
+const FROM_THE_AIR = new Set([1, 2, 3, 223]);
 await MeshoptEncoder.ready;
 const { list, load } = await openStreet(dir), old = fs.readFileSync(`${dir}/street-shapes.bin`);
 const things = thingReplaced(JSON.parse(fs.readFileSync(new URL('../../waterfront/phone-race/looks/things.json', import.meta.url))));
@@ -16,21 +20,45 @@ const gone = (x, y, z, cls) => replaced(x, y, z, cls) || things(x, y, z, cls), b
 let at = 0, before = 0, after = 0;
 const put = (bytes) => { const start = at, pad = (4 - bytes.length % 4) % 4; blocks.push(bytes, new Uint8Array(pad)); at += bytes.length + pad; return [start, bytes.length]; };
 const result = { ...list, classes: {} };
+const dry = shore(readPicture(new URL('../../waterfront/fishermans-wharf/shore-mask.png', import.meta.url)));
+/** The ground without what lies in the water. New corners go to the end; every piece keeps its place in the list. */
+function cutGround(entry, { streams, index }) {
+  const keys = Object.keys(streams).sort((a, b) => (b === 'p') - (a === 'p')), size = keys.map((k) => entry.streams[k][1]), all = [], added = [], bounds = [];
+  const corner = (i) => keys.flatMap((k, n) => [...streams[k].subarray(i * size[n], (i + 1) * size[n])]);
+  for (const chunk of entry.chunks) {
+    const first = all.length;
+    for (let i = chunk[0]; i < chunk[0] + chunk[1]; i += 3) {
+      const ids = [index[i], index[i + 1], index[i + 2]], tri = ids.map(corner), parts = cut(tri, dry);
+      if (parts.length === 1 && parts[0] === tri) { all.push(...ids); continue; }
+      for (const part of parts) for (const c of part) { const old = tri.indexOf(c); if (old >= 0) all.push(ids[old]); else { all.push(entry.corners + added.length); added.push(c); } }
+    }
+    bounds.push([first, all.length - first]);
+  }
+  bounds.forEach(([start, n], i) => { entry.chunks[i][0] = start; entry.chunks[i][1] = n; });
+  let from = 0; const grown = {};
+  keys.forEach((k, n) => { const a = new streams[k].constructor((entry.corners + added.length) * size[n]); a.set(streams[k]); added.forEach((c, i) => { for (let d = 0; d < size[n]; d++) { const v = c[from + d]; a[(entry.corners + i) * size[n] + d] = k === 'p' ? v : Math.round(v); } }); grown[k] = a; from += size[n]; });
+  // The slope of Fort Mason along Laguna Street is a lawn down to the sidewalk; the survey has bare gray land there.
+  const { p, c } = grown;
+  for (let i = 0; i < p.length / 3; i++) { const x = p[i * 3], z = p[i * 3 + 2], off = x + 3360.3 - (z + 958.7) * .158; if (off > 8 && off < 170 && z > -1160 && z < -868 && Math.max(c[i * 4], c[i * 4 + 2]) - c[i * 4 + 1] < 12) c.set([31, 51, 13], i * 4); }
+  entry.corners += added.length;
+  return { streams: grown, index: all };
+}
 for (const [cls, entry] of Object.entries(list.classes)) {
-  const copy = structuredClone(entry), { streams, index } = load(cls), p = streams.p;
+  const copy = structuredClone(entry), { streams, index } = cls === 'ground' ? cutGround(entry, load(cls)) : load(cls), p = streams.p;
   before += index.length / 3;
   // (trees are drawn from their own list, by the number of the piece: every piece stays)
   const strip = /^(building|solid|solid2|glass|over|leaf)$/.test(cls), hit = strip ? Uint8Array.from({ length: entry.corners }, (_, i) => +gone(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], cls)) : null;
   const kept = [], chunks = [];
   for (const [start, n, ...rest] of entry.chunks) {
     const first = kept.length;
-    for (let i = start; i < start + n; i += 3) if (!hit || !(hit[index[i]] && hit[index[i + 1]] && hit[index[i + 2]])) kept.push(index[i], index[i + 1], index[i + 2]);
+    for (let i = start; i < start + n; i += 3) if (cls === 'decal' && FROM_THE_AIR.has(streams.m[index[i] * 4])) continue; else if (!hit || !(hit[index[i]] && hit[index[i + 1]] && hit[index[i + 2]])) kept.push(index[i], index[i + 1], index[i + 2]);
     if (kept.length > first || !strip) chunks.push([first, kept.length - first, ...rest]);
   }
   const place = new Int32Array(entry.corners).fill(-1), from = [];
   for (let i = 0; i < kept.length; i++) { const c = kept[i]; if (place[c] < 0) { place[c] = from.length; from.push(c); } kept[i] = place[c]; }
   copy.corners = from.length; copy.chunks = chunks; after += kept.length / 3;
   for (const [key, spec] of Object.entries(entry.streams)) {
+    if (/^road/.test(cls) && key !== 'p' && key !== 'c') { delete copy.streams[key]; continue; } // (its program needs places and colors only: looks/ground.js)
     const a = streams[key], items = spec[1], b = new a.constructor(from.length * items);
     from.forEach((c, i) => { for (let d = 0; d < items; d++) b[i * items + d] = a[c * items + d]; });
     copy.streams[key] = [spec[0], items, ...put(MeshoptEncoder.encodeVertexBuffer(new Uint8Array(b.buffer), from.length, items * a.BYTES_PER_ELEMENT))];
