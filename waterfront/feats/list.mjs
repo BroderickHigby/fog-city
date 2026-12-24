@@ -87,6 +87,14 @@ export const FEATS = Object.freeze([
   F('town', 'angel-exit', 'Liquidity event', 75, 'A startup stake that paid back more than it cost.', 'Back a startup on the Portfolio page: exits come days later.'),
   F('town', 'angel-10x', 'Unicorn hunter', 250, 'A startup stake that paid ten times over.', 'Few startups do it. Buzz in their district helps.'),
   F('town', 'angel-four', 'Spray and pray', 100, 'Four startup stakes open at once.', 'Four is the most the Portfolio page lets you hold.'),
+  // (the cold chain runs: the starter to Dogpatch, the chips to Pier 70)
+  F('town', 'cold-rise', 'Perfect rise', 150, 'The starter kept 75 to 80 \u00b0F from counter to toast.', 'Buy the starter at the bakery counter on Jefferson St, then keep it in its band.'),
+  F('town', 'cold-cool', 'Never throttled', 200, 'The AI chips delivered at 100 % utilization.', 'Load the chips at Pier 30-32: keep moving, ease off early, stay by the bay.'),
+  F('town', 'cold-day', 'Cold chain day', 250, 'The starter and the chips delivered on the same day.', 'Both cold chain runs in one day: the bakery counter, then Pier 30-32.'),
+  // (the investor mixer at Fort Mason)
+  F('town', 'mixer-ghost', 'Ghost', 200, 'Out of the investor mixer with nobody seeing you.', 'The mixer at Fort Mason: start at the bar, then get back to your cab unseen.'),
+  F('town', 'mixer-sun', 'Nowhere to hide', 200, 'Out of the mixer on a clear day, never cornered.', 'Guests see farthest in the sun. Tall props hide you.'),
+  F('town', 'mixer-quick', 'Quick exit', 100, 'Out of the mixer with half the call clock left.', 'Take the shortest way back to the cab, behind the props.'),
 ]);
 
 export const FEAT_BY_ID = new Map(FEATS.map((f) => [f.id, f]));

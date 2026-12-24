@@ -400,6 +400,28 @@ export function createJudge({ hills = HILLTOPS, routes = ROUTES, sights = SIGHTS
         if (e.kind === 'exit' && e.mult >= RULES.unicorn) push(rec, out, 'angel-10x');
         if (e.kind === 'stake' && e.open >= RULES.stakes) push(rec, out, 'angel-four');
         break;
+      // ---- the cold chain runs: `day` is the city's calendar day of the run
+      case 'coldchain':
+        if (e.delivered && e.cents > 0) {
+          if (e.run === 'dough' && e.inBand >= 1) push(rec, out, 'cold-rise');
+          if (e.run === 'bricks' && e.utilization >= 100) push(rec, out, 'cold-cool');
+          if (Number.isSafeInteger(e.day) && (e.run === 'dough' || e.run === 'bricks')) {
+            const day = e.day + ':';
+            // (only today's runs are kept: another day's are dropped)
+            for (const k in rec.coldruns) if (!k.startsWith(day)) { delete rec.coldruns[k]; s.changed = true; }
+            if (!rec.coldruns[day + e.run]) { rec.coldruns[day + e.run] = 1; s.changed = true; }
+            if (rec.coldruns[day + 'dough'] && rec.coldruns[day + 'bricks']) push(rec, out, 'cold-day');
+          }
+        }
+        break;
+      // ---- out of the investor mixer
+      case 'mixer':
+        if (e.escaped) {
+          if (e.unseen) push(rec, out, 'mixer-ghost');
+          if (e.clean && (e.weather === 'clear' || e.weather === 'morning')) push(rec, out, 'mixer-sun');
+          if (e.clock > 0 && e.seconds <= e.clock / 2) push(rec, out, 'mixer-quick');
+        }
+        break;
       default: return out;
     }
     return countFeats(rec, totals, out);
