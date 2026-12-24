@@ -731,6 +731,50 @@ public final class DriveCore {
         call("playgroundClock", [ms.isFinite ? ms : 0]) { _ in }
     }
 
+    /// The game's garage and shop on this drive (core/progress-session.mjs): its marker at the Pier 39
+    /// entrance as progress/index.js draws it, and the shop horns' rate; nil from a core without one.
+    public func garageInfo() -> GarageInfo? {
+        decoded(GarageInfo.self, "garageInfo")
+    }
+
+    /// What the garage screen shows now; read it when the frame's garageVersion moves.
+    public func garageText() -> GarageText? {
+        decoded(GarageText.self, "garageText")
+    }
+
+    /// A key in the garage (garage-view.js's keys and pad). True when the screen took it.
+    @discardableResult
+    public func garageKey(_ key: GarageKey) -> Bool {
+        call("garageKey", [key.rawValue]) { $0?.toBool() ?? false }
+    }
+
+    /// A button on the garage screen pressed by its id (GarageText's focus ids: back, car:<id>,
+    /// tab:<id>, item:<id>, main, play, and the closed shop's fares and race). True when it did something.
+    @discardableResult
+    public func garagePress(_ id: String) -> Bool {
+        call("garagePress", [id]) { $0?.toBool() ?? false }
+    }
+
+    /// Open the garage on a tab, or the last (the pause menu's Garage and shop); false while a race is on.
+    @discardableResult
+    public func openGarage(tab: String? = nil) -> Bool {
+        call("openGarage", tab.map { [$0] } ?? []) { $0?.toBool() ?? false }
+    }
+
+    public func closeGarage() {
+        call("closeGarage") { _ in }
+    }
+
+    /// The taxi's paint and horn now (apply-loadout.js createLoadout's inputs).
+    public func garageLoadout() -> GarageLoadout? {
+        decoded(GarageLoadout.self, "garageLoadout")
+    }
+
+    /// A shop horn's samples at GarageInfo.hornRate (horns.mjs hornSamples); empty for the stock horn.
+    public func hornSamples(_ id: String) -> [Double] {
+        numbers("hornSamples", [id])
+    }
+
     /// Put the car back on the course, rolling (the race's R).
     public func recover() {
         frame = DriveFrame(values: numbers("recover"))

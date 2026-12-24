@@ -145,10 +145,11 @@ export function createFareSession(host, options = {}) {
   const parked = host.parked ?? null, anyParked = parked ?? { open: () => true };
   let events = [];
   const kept = { ...(options.kept ?? {}) };
-  const storage = { getItem: (k) => kept[k] ?? null, setItem: (k, text) => { kept[k] = text; events.push({ type: 'store', key: k, text }); } };
+  // (`options.storage`: the drive's one store, shared as the page's localStorage is; else the shift's own copy)
+  const storage = options.storage ?? { getItem: (k) => kept[k] ?? null, setItem: (k, text) => { kept[k] = text; events.push({ type: 'store', key: k, text }); } };
   // The wallet (taximeter.mjs: one balance for fares, under the game's own key). A trip's id is
   // new to it: the device counts its trips. (The game's own ids are random; here nothing is.)
-  let trips = Math.max(0, Math.floor(Number(kept[TRIPS_KEY]) || 0));
+  let trips = Math.max(0, Math.floor(Number(storage.getItem(TRIPS_KEY)) || 0));
   const meter = createTaximeter(storage, () => { trips++; storage.setItem(TRIPS_KEY, String(trips)); return 'vision-' + trips; });
   // (main.js: `const dispatch=createCityDispatch(roads,world,parked,{ standing: standingKerbCars, settled: settledKerb })`)
   const dispatch = createCityDispatch(courseStreets(host.roads, course, def), world, parked, settled ? { standing, settled } : { standing });
@@ -470,10 +471,10 @@ export function createFareSession(host, options = {}) {
     get hail() { return nearbyHail; },
     wallet: () => meter.read(),
     /** The wallet's signed change under its own id (taximeter.mjs adjust: the fare run's tips, main.js `meter.adjust`). */
-    adjust: (id, cents) => { meter.adjust(id, cents); },
+    adjust: (id, cents) => meter.adjust(id, cents),
     /** What the device keeps for the shift ('store' events as each is written): the fare run's record beside the wallet. */
     storage,
-    kept: () => ({ ...kept }),
+    kept: () => (options.storage?.snapshot ? options.storage.snapshot() : { ...kept }),
     stats: () => ({ ...stats }),
     dispatch,
     info: () => ({ phases: FARE_PHASES, riders: RIDER_STATES, mark: FARE_MARK, wallet: (({ cents, rides }) => ({ cents, rides }))(meter.read()), streets: dispatch ? courseStreets(host.roads, course, def).edges.length : 0 }),

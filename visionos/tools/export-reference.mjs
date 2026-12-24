@@ -35,6 +35,9 @@ import { gameMarkers } from './game-markers.mjs';
 import { gamePlaygroundView } from './game-playground-view.mjs';
 import { gameRaceCells, bottlesNow, glowsNow } from './game-race-cells.mjs';
 import { MARK_STOP } from '../core/fare-session.mjs';
+import { paintLook, linearOf, paintTexel } from '../core/progress-session.mjs';
+import { PAINTS, HORNS } from '../../waterfront/progress/catalog.mjs';
+import { WALLET_KEY } from '../../waterfront/progress/shop.mjs';
 import { DT } from '../../src/sim/contract.ts';
 import { FANS_FILE } from './export-fans.mjs';
 import { restoreFans, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from '../core/fans.mjs';
@@ -1223,6 +1226,63 @@ export function exportRaceCellsReference() {
   return { look, cells: cells.map((c) => ({ id: c.id, kind: c.type, x: c.x, y: core.ground(c.x, c.z), z: c.z, heading: c.heading, s: c.s })), script: S, frames, glow: cellGlowNumbers(look.glow) };
 }
 
+export const GARAGE_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-garage.json', import.meta.url);
+/**
+ * The garage script GarageTests runs through DriveCore.swift's same bridge calls: the wallet the
+ * device keeps, each call ('open' a tab, 'press' a button, 'key', 'tick' n raw ticks standing,
+ * 'close'), and after each what it returned, the screen, the loadout and the garage's and store's
+ * events. A paint bought, a horn previewed, played and bought, a toast that goes after 2.2 s, the
+ * keys round the tabs, an upgrade too dear, the Rivals tab, B.
+ */
+export const GARAGE_SCRIPT = Object.freeze({
+  wallet: Object.freeze({ cents: 30000, rides: 2, recent: {} }),
+  calls: Object.freeze([
+    ['open', 'paint'], ['press', 'item:harbor-blue'], ['press', 'main'], ['tick', 1], ['press', 'main'],
+    ['key', 'next'], ['press', 'item:foghorn'], ['press', 'play'], ['press', 'main'], ['tick', 1], ['tick', 140],
+    ['key', 'down'], ['key', 'down'], ['key', 'press'], ['key', 'next'], ['press', 'item:brakes'], ['press', 'main'],
+    ['key', 'next'], ['key', 'back'], ['tick', 1], ['open', 'horn'], ['press', 'item:stock'], ['press', 'main'], ['close'], ['tick', 1],
+  ]),
+  // (linear colours through the livery mask: the stock yellow, a shade of it, letters, checks, a red, an orange near it)
+  texels: Object.freeze([[0.887, 0.462, 0.012], [0.44, 0.23, 0.006], [0.01, 0.01, 0.01], [0.9, 0.9, 0.9], [0.6, 0.02, 0.02], [0.8, 0.3, 0.02], [0.75, 0.5, 0.1]]),
+});
+/**
+ * The garage through the bridge (core/progress-session.mjs over waterfront/progress): GARAGE_SCRIPT's
+ * calls and what each gave; the livery mask (apply-loadout.js's, core paintTexel) of each texel under
+ * each paint; each shop horn's samples at the info's rate, summed and its first and last few.
+ */
+export async function exportGarageReference() {
+  // (JavaScriptCore runs the promises a call left before the call returns to the app: a purchase's
+  // booking and grant are done when garagePress returns; here, once the call's own turn is over)
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const bridge = createBridge(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
+  bridge.keep(JSON.stringify({ [WALLET_KEY]: JSON.stringify(GARAGE_SCRIPT.wallet) }));
+  bridge.events();
+  const steps = [];
+  const kept = (events) => events.filter((e) => e.type === 'garage' || e.type === 'store');
+  for (const [call, arg] of GARAGE_SCRIPT.calls) {
+    let ok = null;
+    if (call === 'open') ok = bridge.openGarage(arg);
+    else if (call === 'press') ok = bridge.garagePress(arg);
+    else if (call === 'key') ok = bridge.garageKey(arg);
+    else if (call === 'close') bridge.closeGarage();
+    else if (call === 'tick') for (let i = 0; i < arg; i++) { bridge.tick(MODES.raw, 0, 0, 0, 0, 0); await settle(); }
+    await settle();
+    steps.push({ call, arg: typeof arg === 'string' ? arg : null, n: typeof arg === 'number' ? arg : null, ok, text: JSON.parse(bridge.garageText()), loadout: JSON.parse(bridge.garageLoadout()), events: kept(JSON.parse(bridge.events())) });
+  }
+  const paints = PAINTS.map((p) => p.id);
+  const texels = [];
+  for (const id of paints) {
+    const look = paintLook(id), target = linearOf(look.colour), stock = linearOf(look.stock);
+    for (const c of GARAGE_SCRIPT.texels) texels.push({ paint: id, colour: look.colour, c, out: paintTexel(c, target, stock) });
+  }
+  const info = JSON.parse(bridge.garageInfo());
+  const horns = HORNS.filter((h) => h.id !== 'stock').map((h) => {
+    const samples = [...bridge.hornSamples(h.id)];
+    return { id: h.id, count: samples.length, sum: samples.reduce((a, v) => a + v, 0), sumAbs: samples.reduce((a, v) => a + Math.abs(v), 0), first: samples.slice(0, 8), last: samples.slice(-8) };
+  });
+  return { source: 'visionos/core/progress-session.mjs over waterfront/progress (index.js, shop.mjs, garage-view.js, apply-loadout.js, horns.mjs)', script: GARAGE_SCRIPT, info, steps, texels, horns, stockHorn: bridge.hornSamples('stock').length };
+}
+
 export const PLAYGROUND_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-playground.json', import.meta.url);
 /** The time the playground's best is stamped with in the reference (the app's clock, ms since 1970). */
 export const PLAYGROUND_WALL = Date.UTC(2026, 11, 17, 12);
@@ -1987,7 +2047,7 @@ export async function exportCableSoundsReference() {
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [TYRE_SOIL_REFERENCE_FILE, text(exportTyreSoilReference()), 'reference tyre soil'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [GROVES_REFERENCE_FILE, text(await exportGrovesReference()), 'reference groves'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch'], [TRAIL_REFERENCE_FILE, text(await exportTrailLifeReference()), 'reference trail life'], [CABLE_CARS_REFERENCE_FILE, text(await exportCableCarsReference()), 'reference cable cars'], [CABLE_SOUNDS_REFERENCE_FILE, text(await exportCableSoundsReference()), 'reference cable sounds']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [TYRE_SOIL_REFERENCE_FILE, text(exportTyreSoilReference()), 'reference tyre soil'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [GARAGE_REFERENCE_FILE, text(await exportGarageReference()), 'reference garage'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [GROVES_REFERENCE_FILE, text(await exportGrovesReference()), 'reference groves'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch'], [TRAIL_REFERENCE_FILE, text(await exportTrailLifeReference()), 'reference trail life'], [CABLE_CARS_REFERENCE_FILE, text(await exportCableCarsReference()), 'reference cable cars'], [CABLE_SOUNDS_REFERENCE_FILE, text(await exportCableSoundsReference()), 'reference cable sounds']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

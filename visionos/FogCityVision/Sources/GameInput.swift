@@ -76,6 +76,55 @@ final class GameInput {
     private var engines: [GCHapticsLocality: CHHapticEngine] = [:]
     private weak var rumbled: GCController?
 
+    /// The garage's keys and buttons as they were at the last call, and when it opened (garage-view.js
+    /// pollPad: the pad's buttons held as it opened are not presses, and none counts for 250 ms).
+    private var garageHeld: [GarageKey: Bool] = [:]
+    private var garageKeysHeld: [GarageKey: Bool] = [:]
+    private var garageSince = Date.distantPast
+
+    /// The garage's keys pressed since the last call (garage-view.js onKey and pollPad, which the
+    /// game reads in place of its own while the garage is open): the d-pad up or left and down or
+    /// right walk the buttons, LB and RB change the tab, A presses the focused button, B closes; the
+    /// keyboard's arrows, Q or [ and E or ], Escape, and Return or Space for the focused button.
+    /// `opened`: the garage opened since the last call.
+    func garageKeys(pad: PadState?, opened: Bool) -> [GarageKey] {
+        let kb = GCKeyboard.coalesced?.keyboardInput
+        func key(_ codes: GCKeyCode...) -> Bool { codes.contains { kb?.button(forKeyCode: $0)?.isPressed ?? false } }
+        var padNow: [GarageKey: Bool] = [:]
+        padNow[.up] = (pad?.dpadUp ?? false) || (pad?.dpadLeft ?? false)
+        padNow[.down] = (pad?.dpadDown ?? false) || (pad?.dpadRight ?? false)
+        padNow[.prev] = (pad?.leftShoulder ?? 0) > 0.5
+        padNow[.next] = (pad?.rightShoulder ?? 0) > 0.5
+        padNow[.press] = pad?.a ?? false
+        padNow[.back] = pad?.b ?? false
+        var keysNow: [GarageKey: Bool] = [:]
+        keysNow[.up] = key(.upArrow, .leftArrow)
+        keysNow[.down] = key(.downArrow, .rightArrow)
+        keysNow[.prev] = key(.keyQ, .openBracket)
+        keysNow[.next] = key(.keyE, .closeBracket)
+        keysNow[.press] = key(.returnOrEnter, .spacebar)
+        keysNow[.back] = key(.escape)
+        if opened {
+            garageSince = Date()
+            garageHeld = padNow
+            garageKeysHeld = keysNow
+            return []
+        }
+        var out: [GarageKey] = []
+        for k in GarageKey.allCases {
+            if (keysNow[k] ?? false) && !(garageKeysHeld[k] ?? false) { out.append(k) }
+        }
+        garageKeysHeld = keysNow
+        // (the pad's buttons are read only after the first 250 ms, against what was held as it opened)
+        if Date().timeIntervalSince(garageSince) >= 0.25 {
+            for k in GarageKey.allCases where !out.contains(k) {
+                if (padNow[k] ?? false) && !(garageHeld[k] ?? false) { out.append(k) }
+            }
+            garageHeld = padNow
+        }
+        return out
+    }
+
     /// The horn's key (the web game's H; a controller's A and the panel's Horn are read with it: HornKey.isDown).
     func hornKey() -> Bool { GCKeyboard.coalesced?.keyboardInput?.button(forKeyCode: .keyH)?.isPressed ?? false }
 

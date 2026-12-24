@@ -34,6 +34,13 @@ public enum DriveCommand: Equatable {
     case recenter, recover, restart, togglePause, resume, pause, fare, askFare, horn
     case start(DrivePlan)
     case playground(PlaygroundKey)
+    /// The game's garage and shop (core/progress-session.mjs): a key on its screen, a button pressed
+    /// by its id, opened on a tab (the pause menu's Garage and shop: the drive goes on under it, as
+    /// the game's does), closed.
+    case garageKey(GarageKey)
+    case garagePress(String)
+    case openGarage(String?)
+    case closeGarage
 }
 
 /// The race's part of the dashboard, in the web game's own words (DriveCore.raceText and the race's events).
@@ -122,6 +129,10 @@ public struct DriveHUD: Equatable {
     /// The note at the top when the opening run pays at its line and the park ride is booked
     /// (sticky/index.js showFinishNote); nil once it has gone.
     public var finishNote: FinishNote?
+    /// The game's garage screen while it is open (progress/index.js openGarage); nil while it is shut.
+    public var garage: GarageText?
+    /// The taxi's paint and horn (apply-loadout.js createLoadout's inputs); nil from a core without a garage.
+    public var loadout: GarageLoadout?
     public init() {}
 }
 
@@ -524,6 +535,14 @@ public final class DriveLoop {
     private var fareMark: FareMark?
     /// The core has the game's playground (its things to do along the drive).
     private let hasPlayground: Bool
+    /// The core has the game's garage and shop; its screen and the taxi's loadout as last read, at
+    /// the frame's garageVersion they were read at (read again only when it moves), and the toast
+    /// VoiceOver last heard.
+    private let hasGarage: Bool
+    private var garageSeen = -1
+    private var garageScreen: GarageText?
+    private var garageLoadout: GarageLoadout?
+    private var saidGarage: String?
     /// What VoiceOver last heard of the playground: the card (by its phase and thing), the count, the passing line.
     private var saidPlayground: (card: String?, count: String?, toast: String?) = (nil, nil, nil)
 
@@ -560,6 +579,8 @@ public final class DriveLoop {
         cableTables = core.cableCars()?.tables.count
         hasFans = core.fans > 0
         hasPlayground = core.playgroundInfo() != nil
+        hasGarage = core.garageInfo() != nil
+        garageLoadout = hasGarage ? core.garageLoadout() : nil
         pose = core.pose(alpha: 1, dt: 1.0 / 90)
         seeTraffic()
         if plan.isRace || plan.isShift {
@@ -764,6 +785,7 @@ public final class DriveLoop {
         var all = commands
         var fareAsked = false
         var playgroundAsked = false
+        var garageAsked = false
         var marks: [[Double]] = []
         var soil: [Double]? = nil
         var raceFx: [RaceFx] = []
@@ -811,6 +833,25 @@ public final class DriveLoop {
                 core.playgroundClock(wallClock())
                 core.playgroundKey(key)
                 playgroundAsked = true
+            case let .garageKey(key):
+                // (garage-view.js onKey and pollPad: the game sees no keys and no pad while it is open)
+                guard phase == .driving, hasGarage else { break }
+                core.garageKey(key)
+                garageAsked = true
+            case let .garagePress(id):
+                guard phase == .driving, hasGarage else { break }
+                core.garagePress(id)
+                garageAsked = true
+            case let .openGarage(tab):
+                // (the options menu's Garage and shop, progress/index.js: the menu goes and the garage
+                // opens over the drive, which goes on under it; refused while a race is on)
+                guard hasGarage, phase == .driving || phase == .paused else { break }
+                if core.openGarage(tab: tab), phase == .paused { phase = .driving; clock.reset() }
+                garageAsked = true
+            case .closeGarage:
+                guard hasGarage else { break }
+                core.closeGarage()
+                garageAsked = true
             }
         }
         // (a best the playground keeps in these ticks is stamped with the device's clock, as the game's with Date.now())
@@ -967,7 +1008,8 @@ public final class DriveLoop {
         if let radio { radioCaption = radio.caption }
         var hud: DriveHUD?
         hudClock += dt
-        if hudClock > 0.1 || radio != nil || restarted || fareAsked || playgroundAsked || phase != before || hold != heldBefore || events.contains(where: { DriveLoop.prompt.contains($0.type) || $0.type == "fare" || $0.type == "run" }) {
+        let garageMoved = hasGarage && Int(frame[.garageVersion]) != garageSeen
+        if hudClock > 0.1 || radio != nil || restarted || fareAsked || playgroundAsked || garageAsked || garageMoved || phase != before || hold != heldBefore || events.contains(where: { DriveLoop.prompt.contains($0.type) || $0.type == "fare" || $0.type == "run" }) {
             hudClock = 0
             let fresh = makeHUD(frame)
             hud = fresh
@@ -1023,6 +1065,9 @@ public final class DriveLoop {
             if let count = ground?.count, count != saidPlayground.count { spoken.append(count) }
             if let toast = ground?.toast, toast != saidPlayground.toast { spoken.append(DriveLoop.speech(toast)) }
             saidPlayground = (card, ground?.count, ground?.toast)
+            // (the garage's toast when it shows: "Harbor blue is yours", "Already yours")
+            if let toast = fresh.garage?.toast, toast != saidGarage { spoken.append(toast) }
+            saidGarage = fresh.garage?.toast
             if phase == .finished, before != .finished, let summary = shiftSummary {
                 if let card = summary.run { spoken.append(DriveLoop.speech("\(card.title) · \(card.best) · \(card.line)")) }
                 spoken.append(DriveLoop.speech("\(summary.line) · \(summary.label) \(summary.total)"))
@@ -1155,6 +1200,18 @@ public final class DriveLoop {
             hud.fare?.park = nil
         }
         if core.shift != nil, let run = core.fareRunText(), !run.isEmpty { hud.fareRun = run }
+        if hasGarage {
+            // (the garage's screen and the loadout, read again only when the frame's garageVersion moves)
+            let version = Int(frame[.garageVersion])
+            let open = frame[.garage] > 0.5
+            if version != garageSeen || (open && garageScreen == nil) {
+                garageSeen = version
+                garageLoadout = core.garageLoadout()
+                garageScreen = open ? core.garageText() : nil
+            }
+            hud.garage = open ? garageScreen : nil
+            hud.loadout = garageLoadout
+        }
         if hasPlayground {
             hud.playground = core.playgroundText()
             if let bearing = hud.playground?.run?.target?.bearing {

@@ -59,6 +59,9 @@ public enum FrameField: Int, CaseIterable {
     // the soil the tyres lift from soft ground (visionos/core/tyre-marks.mjs, the game's soil-view.js):
     // moves on each tick it shows and once as it goes, so DriveCore.tyreSoil() is read only then
     case soil
+    // the game's garage and shop (visionos/core/progress-session.mjs, progress/index.js): 1 while it is
+    // open, and a count that moves whenever what it shows moves, so DriveCore.garageText() is read only then
+    case garage, garageVersion
 
     public static var names: [String] { allCases.map { "\($0)" } }
 }
@@ -345,6 +348,9 @@ public struct DriveEvent: Decodable, Equatable {
     public var level: Double?
     public var kick: Double?
     public var key: String?
+    /// A "garage" event (core/progress-session.mjs): what happened (open, close, horn, bought, chose,
+    /// story, fares, race); a horn's or a bought thing's id is in `id`.
+    public var what: String?
     public var spun: Bool?
     public var leader: String?
     /// The line the game shows beside the NOS meter for this event ("NOS +25", "Near miss +5", "Launch +25").

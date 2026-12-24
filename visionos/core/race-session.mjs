@@ -104,6 +104,8 @@ export function courseOf(def, route) {
  */
 export function createRaceSession(env, options = {}) {
   const { def, world, ground, tireHeight, feel = null, street = null, traffic = null, harness = false } = env;
+  // (race/index.js `progress = () => globalThis.__fogCityProgress ?? null`: the garage's hook, core/progress-session.mjs)
+  const progress = () => env.progress ?? null;
   const course = courseOf(def, env.route), route = course.route, finish = course.finish, gates = course.gates;
   const cells = def.cells ?? [];
   // (race/index.js: `const marina = opening?.route.at(opening.finish);`, where the fans keep cheering
@@ -136,14 +138,17 @@ export function createRaceSession(env, options = {}) {
   // The NOS hint (race/nos-hint.mjs; race/nos-hint-view.js createNosHint keeps it for the game): what
   // was shown and used is remembered between races, in the app's own store.
   const kept = { ...(options.kept ?? {}) };
-  const storage = { getItem: (k) => kept[k] ?? null, setItem: (k, text) => { kept[k] = text; events.push({ type: 'store', key: k, text }); } };
+  // (`options.storage`: the drive's one store, as the page has one localStorage for the race, the
+  // shift and the garage's shop; it says what it writes itself. Without one, the race's own copy.)
+  const storage = options.storage ?? { getItem: (k) => kept[k] ?? null, setItem: (k, text) => { kept[k] = text; events.push({ type: 'store', key: k, text }); } };
+  const keptNow = () => (options.storage?.snapshot ? options.storage.snapshot() : { ...kept });
   // The taxi's wallet (taximeter.mjs, under the game's own key, as the taxi shift keeps it): what the
   // line pays goes into it as race/index.js books it, `meter.adjust(award.id, award.cents)`.
   const meter = createTaximeter(storage);
   let session = null;
   const moneyId = (raceId) => {
     if (!session) {
-      const n = Math.max(0, Math.floor(Number(kept[RACES_KEY]) || 0)) + 1;
+      const n = Math.max(0, Math.floor(Number(storage.getItem(RACES_KEY)) || 0)) + 1;
       storage.setItem(RACES_KEY, String(n));
       session = 'vision-' + n;
     }
@@ -245,6 +250,8 @@ export function createRaceSession(env, options = {}) {
         // race is the opening run, $1,000 at the line, no stake and no purse, and never a rematch)
         const settled = settleFinish({ event: e, order: keys, openingRun: state.openingRun, rematch: null, moneyId: moneyId(e.raceId) });
         if (settled.stake) meter.adjust(settled.stake.id, settled.stake.cents);
+        // (race/index.js: `progress()?.raceFinished?.({ id: session + ':' + e.raceId, order: finalOrder, position, how: e.how, course: course.id, rematch: rematch?.rival ?? null })`)
+        try { progress()?.raceFinished?.({ id: session + ':' + e.raceId, order: keys, position: place, how: e.how, course: course.id, rematch: null }); } catch { /* the race goes on */ }
         const award = settled.reward ?? settled.purse;
         if (award) meter.adjust(award.id, award.cents);
         paid = settled.rewardCents;
@@ -391,7 +398,9 @@ export function createRaceSession(env, options = {}) {
    * the banner with this tick's drift, burst, exit push and launch wheelspin; null after it.
    */
   function tune(controls, car) {
-    const base = activeTune(null, locked(state), 'taxi');
+    let base = activeTune(null, locked(state), 'taxi');
+    // (race/index.js drive: `tune = progress()?.raceTune?.(tune) ?? tune;` the player's taxi upgrades, a copy of the tune)
+    if (base) base = progress()?.raceTune?.(base) ?? base;
     if (!base) {
       if (tuneOn) rc = settleRaceCar(rc);
       tuneOn = false;
@@ -581,7 +590,7 @@ export function createRaceSession(env, options = {}) {
       return raceFxInput(car, rc, rivals, tuneOn && car ? hit : null);
     },
     /** What the device should keep between races ({ [key]: text }): the NOS hint's record (race/nos-hint.mjs NOS_HINT.key). */
-    kept: () => ({ ...kept }),
+    kept: keptNow,
     hint: () => ({ shown: hintShown, first: firstCell, saved: { ...hint.saved }, key: NOS_HINT.key }),
     get state() { return state; },
     get progress() { return you; },
@@ -618,7 +627,9 @@ export function createRaceSession(env, options = {}) {
     stop() { const r = stopRace(state); state = r.state; handle(r.events); },
     /** The taxi's wallet now (taximeter.mjs read), and what the device keeps, the line's pay in it. */
     wallet: () => meter.read(),
-    kept: () => ({ ...kept }),
+    /** A signed change in the wallet under its own id (taximeter.mjs adjust: the garage's shop spends through it). */
+    adjust: (id, cents) => meter.adjust(id, cents),
+    kept: keptNow,
     /** The player's result at the line (its place, of how many, the time and its words), or null before it. */
     finishResult: () => finishSeen,
     racing: () => racing(state),
@@ -638,8 +649,9 @@ export function createRaceSession(env, options = {}) {
       rivals: rivals.map((it) => ({ key: it.key, id: it.entry.id, name: it.entry.name, style: it.entry.style, model: it.entry.model, paint: it.entry.paint, slot: it.slot })),
       cells: cells.map((c) => ({ id: c.id, kind: c.type, x: c.x, y: ground(c.x, c.z), z: c.z, heading: c.heading, s: c.s })),
       timing: { goTicks: GO_TICK, chimeTicks: TIMING.honkGap, bannerTicks: TIMING.banner, resultTicks: TIMING.result },
-      // (the NOS meter: `pips` bursts of `pip` units)
-      boost: { pip: BOOST.pip, pips: BOOST.pips, max: BOOST.max },
+      // (the NOS meter: `pips` bursts of `pip` units; with the garage's larger tank five, as
+      // progress/index.js fifthPip adds the fifth bottle to the HUD's four)
+      boost: { pip: BOOST.pip, pips: (progress()?.bottles?.() ?? BOOST.pips), max: (progress()?.bottles?.() ?? BOOST.pips) * BOOST.pip },
       // (the waypoints: each gate and board's centre, the way its face looks, and their sizes; a
       // board with side -1 is mirrored to point left; one nearer the eye than near[1] m shrinks, gone at near[0])
       arrows: {

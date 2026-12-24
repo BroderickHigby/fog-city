@@ -64248,7 +64248,7 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/race/field.mjs
 	/** A family car or the taxi races on the taxi's race tune, with its boost ceiling. */
-	var TAXI = Object.freeze({
+	var TAXI$1 = Object.freeze({
 		...RACE_TUNES.taxi,
 		boostCeiling: RACE_TUNES.taxi.boostCeiling ?? BOOST.ceiling.taxi
 	});
@@ -64288,7 +64288,7 @@ var FogCityDriveCore = (function(exports) {
 			style: "brakes late",
 			model: "taxi-sedan",
 			paint: RIVAL_COLORS.moss,
-			tune: TAXI,
+			tune: TAXI$1,
 			drive: Object.freeze({
 				pace: 1.06,
 				brake: 10.5,
@@ -64302,7 +64302,7 @@ var FogCityDriveCore = (function(exports) {
 			style: "drifts everything",
 			model: "compact-hatch",
 			paint: RIVAL_COLORS.juno,
-			tune: TAXI,
+			tune: TAXI$1,
 			drive: Object.freeze({
 				pace: 1.06,
 				driftSpeed: 7,
@@ -64315,7 +64315,7 @@ var FogCityDriveCore = (function(exports) {
 			style: "the blocker",
 			model: "utility-suv",
 			paint: RIVAL_COLORS.tobias,
-			tune: TAXI,
+			tune: TAXI$1,
 			drive: Object.freeze({
 				pace: 1.08,
 				defendMove: 2,
@@ -64328,7 +64328,7 @@ var FogCityDriveCore = (function(exports) {
 			style: "hoards boost",
 			model: "sedan",
 			paint: RIVAL_COLORS.lark,
-			tune: TAXI,
+			tune: TAXI$1,
 			drive: Object.freeze({
 				pace: 1.06,
 				hoard: 700
@@ -64340,7 +64340,7 @@ var FogCityDriveCore = (function(exports) {
 			style: "nervous, makes mistakes",
 			model: "short-pickup",
 			paint: RIVAL_COLORS.wes,
-			tune: TAXI,
+			tune: TAXI$1,
 			drive: Object.freeze({
 				pace: 1.11,
 				mistakes: Object.freeze([14, 22])
@@ -65715,10 +65715,10 @@ var FogCityDriveCore = (function(exports) {
 		})
 	]);
 	var DEFAULT_GHOST_CHOICE = "ahead";
-	var KEY = "fogcity.ghost.v1";
+	var KEY$1 = "fogcity.ghost.v1";
 	function read(storage) {
 		try {
-			const v = JSON.parse(storage?.getItem(KEY) ?? "null");
+			const v = JSON.parse(storage?.getItem(KEY$1) ?? "null");
 			return v && typeof v === "object" && v.runs && typeof v.runs === "object" ? v : {
 				choice: DEFAULT_GHOST_CHOICE,
 				runs: {}
@@ -65733,7 +65733,7 @@ var FogCityDriveCore = (function(exports) {
 	function write(storage, value) {
 		if (!storage) return false;
 		try {
-			storage.setItem(KEY, JSON.stringify(value));
+			storage.setItem(KEY$1, JSON.stringify(value));
 			return true;
 		} catch {
 			return false;
@@ -68690,6 +68690,7 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function createRaceSession(env, options = {}) {
 		const { def, world, ground, tireHeight, feel = null, street = null, traffic = null, harness = false } = env;
+		const progress = () => env.progress ?? null;
 		const course = courseOf(def, env.route), route = course.route, finish = course.finish, gates = course.gates;
 		const cells = def.cells ?? [];
 		const marina = course.opening ? route.at(finish) : null;
@@ -68726,7 +68727,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 		let pause = createPause();
 		const kept = { ...options.kept ?? {} };
-		const storage = {
+		const storage = options.storage ?? {
 			getItem: (k) => kept[k] ?? null,
 			setItem: (k, text) => {
 				kept[k] = text;
@@ -68737,11 +68738,12 @@ var FogCityDriveCore = (function(exports) {
 				});
 			}
 		};
+		const keptNow = () => options.storage?.snapshot ? options.storage.snapshot() : { ...kept };
 		const meter = createTaximeter(storage);
 		let session = null;
 		const moneyId = (raceId) => {
 			if (!session) {
-				const n = Math.max(0, Math.floor(Number(kept["fog-city-vision.races"]) || 0)) + 1;
+				const n = Math.max(0, Math.floor(Number(storage.getItem("fog-city-vision.races")) || 0)) + 1;
 				storage.setItem(RACES_KEY, String(n));
 				session = "vision-" + n;
 			}
@@ -68909,6 +68911,16 @@ var FogCityDriveCore = (function(exports) {
 					moneyId: moneyId(e.raceId)
 				});
 				if (settled.stake) meter.adjust(settled.stake.id, settled.stake.cents);
+				try {
+					progress()?.raceFinished?.({
+						id: session + ":" + e.raceId,
+						order: keys,
+						position: place,
+						how: e.how,
+						course: course.id,
+						rematch: null
+					});
+				} catch {}
 				const award = settled.reward ?? settled.purse;
 				if (award) meter.adjust(award.id, award.cents);
 				paid = settled.rewardCents;
@@ -69181,7 +69193,8 @@ var FogCityDriveCore = (function(exports) {
 		* the banner with this tick's drift, burst, exit push and launch wheelspin; null after it.
 		*/
 		function tune(controls, car) {
-			const base = activeTune(null, locked(state), "taxi");
+			let base = activeTune(null, locked(state), "taxi");
+			if (base) base = progress()?.raceTune?.(base) ?? base;
 			if (!base) {
 				if (tuneOn) rc = settleRaceCar(rc);
 				tuneOn = false;
@@ -69466,7 +69479,7 @@ var FogCityDriveCore = (function(exports) {
 				return raceFxInput(car, rc, rivals, tuneOn && car ? hit : null);
 			},
 			/** What the device should keep between races ({ [key]: text }): the NOS hint's record (race/nos-hint.mjs NOS_HINT.key). */
-			kept: () => ({ ...kept }),
+			kept: keptNow,
 			hint: () => ({
 				shown: hintShown,
 				first: firstCell,
@@ -69531,7 +69544,9 @@ var FogCityDriveCore = (function(exports) {
 			},
 			/** The taxi's wallet now (taximeter.mjs read), and what the device keeps, the line's pay in it. */
 			wallet: () => meter.read(),
-			kept: () => ({ ...kept }),
+			/** A signed change in the wallet under its own id (taximeter.mjs adjust: the garage's shop spends through it). */
+			adjust: (id, cents) => meter.adjust(id, cents),
+			kept: keptNow,
 			/** The player's result at the line (its place, of how many, the time and its words), or null before it. */
 			finishResult: () => finishSeen,
 			racing: () => racing(state),
@@ -69588,8 +69603,8 @@ var FogCityDriveCore = (function(exports) {
 				},
 				boost: {
 					pip: BOOST.pip,
-					pips: BOOST.pips,
-					max: BOOST.max
+					pips: progress()?.bottles?.() ?? BOOST.pips,
+					max: (progress()?.bottles?.() ?? BOOST.pips) * BOOST.pip
 				},
 				arrows: {
 					gates: arrows.gates.map((g) => ({
@@ -69915,7 +69930,7 @@ var FogCityDriveCore = (function(exports) {
 		const parked = host.parked ?? null, anyParked = parked ?? { open: () => true };
 		let events = [];
 		const kept = { ...options.kept ?? {} };
-		const storage = {
+		const storage = options.storage ?? {
 			getItem: (k) => kept[k] ?? null,
 			setItem: (k, text) => {
 				kept[k] = text;
@@ -69926,7 +69941,7 @@ var FogCityDriveCore = (function(exports) {
 				});
 			}
 		};
-		let trips = Math.max(0, Math.floor(Number(kept["fog-city-vision.trips"]) || 0));
+		let trips = Math.max(0, Math.floor(Number(storage.getItem("fog-city-vision.trips")) || 0));
 		const meter = createTaximeter(storage, () => {
 			trips++;
 			storage.setItem(TRIPS_KEY, String(trips));
@@ -70353,12 +70368,10 @@ var FogCityDriveCore = (function(exports) {
 			},
 			wallet: () => meter.read(),
 			/** The wallet's signed change under its own id (taximeter.mjs adjust: the fare run's tips, main.js `meter.adjust`). */
-			adjust: (id, cents) => {
-				meter.adjust(id, cents);
-			},
+			adjust: (id, cents) => meter.adjust(id, cents),
 			/** What the device keeps for the shift ('store' events as each is written): the fare run's record beside the wallet. */
 			storage,
-			kept: () => ({ ...kept }),
+			kept: () => options.storage?.snapshot ? options.storage.snapshot() : { ...kept },
 			stats: () => ({ ...stats }),
 			dispatch,
 			info: () => ({
@@ -71480,7 +71493,7 @@ var FogCityDriveCore = (function(exports) {
 	var dollars = (cents) => "$" + (cents / 100).toFixed(2);
 	//#endregion
 	//#region waterfront/playground/challenges.mjs
-	var KINDS = Object.freeze({
+	var KINDS$1 = Object.freeze({
 		jump: Object.freeze({
 			label: "Stunt jump",
 			colour: "#ff8a3d",
@@ -73135,7 +73148,7 @@ var FogCityDriveCore = (function(exports) {
 			const best = bests.get(c.id), d = districtOf(c.district);
 			card = {
 				kind: c.kind,
-				kick: KINDS[c.kind].label,
+				kick: KINDS$1[c.kind].label,
 				title: c.name,
 				line: c.line,
 				district: d?.name ?? "",
@@ -73163,7 +73176,7 @@ var FogCityDriveCore = (function(exports) {
 				x: c.center.x,
 				z: c.center.z,
 				radius: c.radius ?? 0,
-				colour: KINDS.drift.colour
+				colour: KINDS$1.drift.colour
 			} : null;
 			phase = "count";
 			countLeft = RULES.countdown;
@@ -73182,7 +73195,7 @@ var FogCityDriveCore = (function(exports) {
 			count = null;
 			const c = current;
 			phase = "result";
-			const k = KINDS[c.kind];
+			const k = KINDS$1[c.kind];
 			card = {
 				kind: c.kind,
 				kick: k.label + PLAYGROUND_WORDS.between + c.name,
@@ -73277,7 +73290,7 @@ var FogCityDriveCore = (function(exports) {
 			const c = current;
 			hud = {
 				kind: c.kind,
-				label: KINDS[c.kind].label,
+				label: KINDS$1[c.kind].label,
 				name: c.name,
 				clock: clock(h.clock),
 				urgent: c.kind !== "trial" && h.clock < PLAYGROUND$2.urgent,
@@ -73438,9 +73451,9 @@ var FogCityDriveCore = (function(exports) {
 				id: c.id,
 				kind: c.kind,
 				name: c.name,
-				label: KINDS[c.kind].label,
-				colour: KINDS[c.kind].colour,
-				glyph: KINDS[c.kind].glyph,
+				label: KINDS$1[c.kind].label,
+				colour: KINDS$1[c.kind].colour,
+				glyph: KINDS$1[c.kind].glyph,
 				x: c.start.x,
 				y: host.ground(c.start.x, c.start.z),
 				z: c.start.z
@@ -73455,6 +73468,1718 @@ var FogCityDriveCore = (function(exports) {
 				bests: bests.all(),
 				dismissed
 			})
+		};
+	}
+	//#endregion
+	//#region waterfront/progress/catalog.mjs
+	/** The kinds the store keeps. A kind for a place does not exist, on purpose. */
+	var KINDS = Object.freeze([
+		"paint",
+		"horn",
+		"upgrade",
+		"car"
+	]);
+	var paint$1 = (id, name, about, price, colour, extra = {}) => Object.freeze({
+		kind: "paint",
+		id,
+		name,
+		about,
+		price,
+		colour,
+		finish: "solid",
+		...extra
+	});
+	/**
+	* Paints, cheapest first. `colour` is the body colour; a two-tone paint has `top` (the roof and the
+	* pillars above the belt line); a pearl paint shimmers (`finish: 'pearl'`).
+	*/
+	var PAINTS = Object.freeze([
+		paint$1("taxi-yellow", "Taxi yellow", "The colour the city hails. Yours from day one.", 0, "#f2b51d", { stock: true }),
+		paint$1("harbor-blue", "Harbor blue", "A calm, deep blue for long nights on the Embarcadero.", 15e3, "#1f5f9e"),
+		paint$1("cable-car-red", "Cable car red", "A deep red that says the fare is going uphill.", 18e3, "#a3161d"),
+		paint$1("fog-grey", "Fog grey", "You and Karl the Fog, finally matching.", 2e4, "#8d969c"),
+		paint$1("presidio-green", "Presidio green", "The green of cypress trees in the rain.", 25e3, "#27513a"),
+		paint$1("sunset-orange", "Sunset orange", "Ocean Beach at six in the evening, on wheels.", 28e3, "#e8692a"),
+		paint$1("midnight-black", "Midnight black", "Quiet, glossy, and a little bit dramatic.", 32e3, "#16181d"),
+		paint$1("international-orange", "International orange", "The bridge colour. Tourists will photograph you.", 36e3, "#c0362c"),
+		paint$1("sourdough-cream", "Sourdough cream", "Warm and soft, like a fresh loaf at the wharf.", 4e4, "#e9dcc0"),
+		paint$1("pearl-white", "Pearl white", "A white that shifts to pink and blue in the light.", 48e3, "#eeeae4", { finish: "pearl" }),
+		paint$1("muni-two-tone", "Streetcar two-tone", "Cream on top, green below, like a heritage streetcar.", 54e3, "#2f6b4a", {
+			finish: "two-tone",
+			top: "#efe4c8"
+		}),
+		paint$1("painted-lady", "Painted lady", "Lavender body, cream roof. Very Alamo Square.", 6e4, "#8b77b8", {
+			finish: "two-tone",
+			top: "#f3ead8"
+		})
+	]);
+	var horn = (id, name, about, price, extra = {}) => Object.freeze({
+		kind: "horn",
+		id,
+		name,
+		about,
+		price,
+		...extra
+	});
+	/** Horns. The stock horn is the game's own sample; the rest are drawn by horns.mjs (synthesis, no file). */
+	var HORNS = Object.freeze([
+		horn("stock", "Stock horn", "The honest beep that came with the taxi.", 0, { stock: true }),
+		horn("foghorn", "Foghorn", "A low, two-note groan from the bay.", 1e4),
+		horn("cable-bell", "Cable car bell", "Ding ding. Everyone moves out of the way.", 15e3),
+		horn("tugboat", "Tugboat", "One deep toot with a lot of confidence.", 2e4),
+		horn("chime", "Doorbell chime", "A polite three-note chime. Very sorry to bother you.", 25e3),
+		horn("sea-lion", "Sea lion", "Three short barks, straight from Pier 39.", 3e4),
+		horn("fanfare", "Fanfare", "Four rising notes for every green light.", 4e4)
+	]);
+	var upgrade = (id, name, about, price, extra = {}) => Object.freeze({
+		kind: "upgrade",
+		id,
+		name,
+		about,
+		price,
+		...extra
+	});
+	/**
+	* Taxi upgrades (race only; a board run races the stock car). Each keeps the people caps of
+	* src/sim/race-driving.ts (side acceleration 22 m/s^2, path turn 1.2 rad/s): upgrades.mjs.
+	*/
+	var UPGRADES = Object.freeze([
+		upgrade("drift-refill", "Drift refill", "A drift fills the nitro a quarter faster.", 8e4),
+		upgrade("brakes", "Better brakes", "Stops from 100 km/h about 5 percent shorter.", 15e4),
+		upgrade("nitro-tank", "Larger nitro tank", "One more nitro bottle: five in place of four.", 25e4)
+	]);
+	/**
+	* The seven rival cars (waterfront/race/field.mjs): each in its rival's paint, won in the rematch.
+	* Not for sale (`price: null`). `model` is the game's car model id, `rival` the rival's id.
+	*/
+	var CARS = Object.freeze([
+		Object.freeze({
+			kind: "car",
+			id: "dax-spider",
+			rival: "dax",
+			name: "Dax's Riptide Spider",
+			about: "Pink, loud and very fast. Exactly like Dax.",
+			model: "riptide-spider",
+			paint: RIVAL_COLORS.dax,
+			price: null
+		}),
+		Object.freeze({
+			kind: "car",
+			id: "priya-roadster",
+			rival: "priya",
+			name: "Priya's Longshore GT",
+			about: "A clean teal roadster with a perfect racing line.",
+			model: "longshore-roadster",
+			paint: RIVAL_COLORS.priya,
+			price: null
+		}),
+		Object.freeze({
+			kind: "car",
+			id: "moss-sedan",
+			rival: "moss",
+			name: "Moss's black sedan",
+			about: "A black cab that has never braked early.",
+			model: "taxi-sedan",
+			paint: RIVAL_COLORS.moss,
+			price: null
+		}),
+		Object.freeze({
+			kind: "car",
+			id: "juno-hatch",
+			rival: "juno",
+			name: "Juno's lime hatch",
+			about: "A small lime hatch that drives mostly sideways.",
+			model: "compact-hatch",
+			paint: RIVAL_COLORS.juno,
+			price: null
+		}),
+		Object.freeze({
+			kind: "car",
+			id: "tobias-suv",
+			rival: "tobias",
+			name: "Tobias's slate SUV",
+			about: "Wide, heavy and always in your way.",
+			model: "utility-suv",
+			paint: RIVAL_COLORS.tobias,
+			price: null
+		}),
+		Object.freeze({
+			kind: "car",
+			id: "lark-sedan",
+			rival: "lark",
+			name: "Lark's orange sedan",
+			about: "Saves its nitro for the very last straight.",
+			model: "sedan",
+			paint: RIVAL_COLORS.lark,
+			price: null
+		}),
+		Object.freeze({
+			kind: "car",
+			id: "wes-pickup",
+			rival: "wes",
+			name: "Wes's red pickup",
+			about: "A little dented. Wes says it came like that.",
+			model: "short-pickup",
+			paint: RIVAL_COLORS.wes,
+			price: null
+		})
+	]);
+	/** The car the player starts with: the taxi (owned, not a rival's). */
+	var TAXI = Object.freeze({
+		kind: "car",
+		id: "taxi",
+		name: "Your taxi",
+		about: "The cab. Yellow unless you say so.",
+		model: "taxi",
+		price: null,
+		stock: true
+	});
+	/** Every item by kind. */
+	var CATALOG = Object.freeze({
+		paint: PAINTS,
+		horn: HORNS,
+		upgrade: UPGRADES,
+		car: Object.freeze([TAXI, ...CARS])
+	});
+	/** The item of `kind` with `id`, or null. */
+	var itemOf = (kind, id) => CATALOG[kind]?.find((it) => it.id === id) ?? null;
+	/** The items owned from the start of every kind. */
+	var STOCK = Object.freeze(Object.fromEntries(KINDS.map((k) => [k, Object.freeze(CATALOG[k].filter((it) => it.stock).map((it) => it.id))])));
+	/** Items with a price (the shop). */
+	var forSale = () => [
+		...PAINTS,
+		...HORNS,
+		...UPGRADES
+	].filter((it) => it.price > 0);
+	/** "$1,500" for a price in cents (whole dollars). */
+	var priceText = (cents) => "$" + String(Math.round(cents / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+	//#endregion
+	//#region waterfront/progress/rivals-story.mjs
+	/** The rivals in field order (field.mjs FIELD ids). */
+	var RIVAL_IDS = Object.freeze([
+		"dax",
+		"priya",
+		"moss",
+		"juno",
+		"tobias",
+		"lark",
+		"wes"
+	]);
+	/**
+	* Each rival's home course (only courses in waterfront/race/courses.mjs: north, wharf, ggp, alamo,
+	* hills; Dax, the loud favourite, gets the hills course, Russian Hill, as the brief asks), the car won, and
+	* three lines (12 words or fewer, in the rival's field.mjs style): `first` after the first beat,
+	* `won` when the player wins the rematch, `lost` when the rival does.
+	*/
+	var STORIES = Object.freeze({
+		dax: Object.freeze({
+			name: "Dax",
+			style: "the loud favourite",
+			home: "hills",
+			car: "dax-spider",
+			first: "Lucky line. I was A/B testing my braking.",
+			won: "Fine. Take the Spider. I'm pivoting to scooters.",
+			lost: "Ha! The Spider stays mine. Try again, cabbie."
+		}),
+		priya: Object.freeze({
+			name: "Priya Okonjo",
+			style: "clean and fast",
+			home: "wharf",
+			car: "priya-roadster",
+			first: "Clean pass. I respect that. It won't happen twice.",
+			won: "Well driven. The keys are yours. Keep her clean.",
+			lost: "Smooth is fast. You'll get there."
+		}),
+		moss: Object.freeze({
+			name: "Moss Calder",
+			style: "brakes late",
+			home: "alamo",
+			car: "moss-sedan",
+			first: "I braked late. You braked later. Rude.",
+			won: "Take the sedan. Its brakes are mostly decorative.",
+			lost: "Late brakes, early finish. Again?"
+		}),
+		juno: Object.freeze({
+			name: "Juno Reyes",
+			style: "drifts everything",
+			home: "ggp",
+			car: "juno-hatch",
+			first: "You went straight through my drift. Bold.",
+			won: "Take the hatch. It only knows sideways.",
+			lost: "Sideways wins again! Come back anytime."
+		}),
+		tobias: Object.freeze({
+			name: "Tobias Wren",
+			style: "the blocker",
+			home: "north",
+			car: "tobias-suv",
+			first: "You got past me? I'm filing a complaint.",
+			won: "Fine. The SUV is yours. Mind the width.",
+			lost: "Blocked you all the way. Classic Tobias."
+		}),
+		lark: Object.freeze({
+			name: "Lark Ainsley",
+			style: "hoards boost",
+			home: "north",
+			car: "lark-sedan",
+			first: "I was saving my nitro. For later. Much later.",
+			won: "Saved my nitro for this moment. Wrong moment. Keys.",
+			lost: "Saved it, spent it, won it. Thanks."
+		}),
+		wes: Object.freeze({
+			name: "Wes Pemberton",
+			style: "nervous, makes mistakes",
+			home: "wharf",
+			car: "wes-pickup",
+			first: "Oh no. Oh no. Was that a race?",
+			won: "You can have the pickup. The dents are free.",
+			lost: "I won? I won! Nobody tell my hands."
+		})
+	});
+	/**
+	* One finished race into the rivals' stories. `rivals`: the store's rivals ({ id: { beats, step,
+	* rematch, tries } }); `race`: { id (unique per race), order (the field's keys at the line: 'player',
+	* 'race:<rival id>'), how ('line' | 'time' | 'forfeit'), rematch (the rival id of a rematch, or null) }.
+	* `seen`: race ids already counted. Returns { rivals (new), events: [{ type: 'line' | 'offer' | 'won' | 'lost', rival, text }], counted }.
+	*/
+	function recordRace(rivals0, race, seen = []) {
+		const rivals = Object.fromEntries(Object.entries(rivals0).map(([k, v]) => [k, { ...v }]));
+		const events = [];
+		if (!race?.id || seen.includes(race.id) || !Array.isArray(race.order)) return {
+			rivals,
+			events,
+			counted: false
+		};
+		const me = race.order.indexOf("player");
+		if (me < 0 || race.how === "forfeit") return {
+			rivals,
+			events,
+			counted: true
+		};
+		const ahead = new Set(race.order.slice(me + 1).filter((k) => typeof k === "string" && k.startsWith("race:")).map((k) => k.slice(5)));
+		for (const id of RIVAL_IDS) {
+			if (!race.order.includes("race:" + id)) continue;
+			const r = rivals[id] ?? {
+				beats: 0,
+				step: 0,
+				rematch: null,
+				tries: 0
+			};
+			rivals[id] = r;
+			const story = STORIES[id];
+			if (race.rematch === id) {
+				if (r.step < 2 || r.rematch === "won") continue;
+				if (ahead.has(id)) {
+					r.rematch = "won";
+					r.step = 3;
+					r.beats += 1;
+					events.push({
+						type: "won",
+						rival: id,
+						text: story.won,
+						car: story.car
+					});
+				} else {
+					r.tries += 1;
+					events.push({
+						type: "lost",
+						rival: id,
+						text: story.lost
+					});
+				}
+				continue;
+			}
+			if (!ahead.has(id)) continue;
+			r.beats += 1;
+			if (r.step < 1) {
+				r.step = 1;
+				events.push({
+					type: "line",
+					rival: id,
+					text: story.first
+				});
+			}
+			if (r.beats >= 3 && r.step < 2) {
+				r.step = 2;
+				events.push({
+					type: "offer",
+					rival: id,
+					text: story.name.split(" ")[0] + " wants a rematch.",
+					home: story.home
+				});
+			}
+		}
+		return {
+			rivals,
+			events,
+			counted: true
+		};
+	}
+	/** What a rival card shows: { beatenText, offer (the rematch is open), won, step, home }. */
+	function rivalCard(id, r = {
+		beats: 0,
+		step: 0,
+		rematch: null,
+		tries: 0
+	}) {
+		const shown = Math.min(3, r.beats);
+		return {
+			id,
+			name: STORIES[id].name,
+			style: STORIES[id].style,
+			beatenText: "Beaten " + shown + " of 3",
+			offer: r.step === 2 && r.rematch !== "won",
+			won: r.rematch === "won",
+			step: r.step,
+			tries: r.tries,
+			home: STORIES[id].home,
+			car: STORIES[id].car
+		};
+	}
+	//#endregion
+	//#region waterfront/progress/store.mjs
+	var KEY = "fog-city-progress.v1";
+	var UNLOCKS_KEY = "fog-city-unlocks.v1";
+	/**
+	* The owner's switches (CHANGE.md lists them), built with these defaults:
+	*  - closedInDebt: 'all' (in debt nothing can be bought) | 'upgrades' (only upgrades are closed);
+	*  - upgradesOnBoard: false (a board run races the stock car) | true (upgrades count on the board too).
+	*/
+	var DEFAULT_SETTINGS = Object.freeze({
+		closedInDebt: "all",
+		upgradesOnBoard: false
+	});
+	var SETTING_VALUES = Object.freeze({
+		closedInDebt: ["all", "upgrades"],
+		upgradesOnBoard: [false, true]
+	});
+	function defaultRival() {
+		return {
+			beats: 0,
+			step: 0,
+			rematch: null,
+			tries: 0
+		};
+	}
+	/** The clean default: the stock items owned and chosen, every rival at the start of the story. */
+	function defaultProgress() {
+		return {
+			version: 1,
+			owned: Object.fromEntries(KINDS.map((k) => [k, [...STOCK[k]]])),
+			chosen: {
+				car: "taxi",
+				paint: "taxi-yellow",
+				horn: "stock"
+			},
+			rivals: Object.fromEntries(RIVAL_IDS.map((id) => [id, defaultRival()])),
+			grants: {},
+			pending: [],
+			races: [],
+			settings: { ...DEFAULT_SETTINGS }
+		};
+	}
+	/** Old saves to this version. v0 (a draft shape: `paints`, `horns` lists at the top) is the only older one. */
+	function migrate(raw) {
+		if (!raw || typeof raw !== "object") return null;
+		if (raw.version === 1) return raw;
+		if (raw.version === 0 || raw.version === void 0) return {
+			...raw,
+			version: 1,
+			owned: raw.owned ?? {
+				paint: raw.paints ?? [],
+				horn: raw.horns ?? [],
+				upgrade: raw.upgrades ?? [],
+				car: raw.cars ?? []
+			}
+		};
+		return null;
+	}
+	var int = (v, lo, hi) => Number.isSafeInteger(v) && v >= lo && v <= hi ? v : null;
+	/** A checked progress object from anything (a parsed save), or null when it cannot be read at all. */
+	function validate(raw0) {
+		const raw = migrate(raw0);
+		if (!raw || typeof raw.owned !== "object" || !raw.owned) return null;
+		const out = defaultProgress();
+		for (const k of KINDS) {
+			const list = Array.isArray(raw.owned[k]) ? raw.owned[k] : [];
+			for (const id of list) if (typeof id === "string" && itemOf(k, id) && !out.owned[k].includes(id)) out.owned[k].push(id);
+		}
+		const ch = raw.chosen && typeof raw.chosen === "object" ? raw.chosen : {};
+		for (const [k, kind] of [
+			["car", "car"],
+			["paint", "paint"],
+			["horn", "horn"]
+		]) if (typeof ch[k] === "string" && out.owned[kind].includes(ch[k])) out.chosen[k] = ch[k];
+		const rv = raw.rivals && typeof raw.rivals === "object" ? raw.rivals : {};
+		for (const id of RIVAL_IDS) {
+			const r = rv[id];
+			if (!r || typeof r !== "object") continue;
+			out.rivals[id] = {
+				beats: int(r.beats, 0, 1e6) ?? 0,
+				step: int(r.step, 0, 3) ?? 0,
+				rematch: r.rematch === "won" ? "won" : null,
+				tries: int(r.tries, 0, 1e6) ?? 0
+			};
+		}
+		if (raw.grants && typeof raw.grants === "object") for (const [key, source] of Object.entries(raw.grants)) {
+			const [kind, ...rest] = key.split(":"), id = rest.join(":");
+			if (itemOf(kind, id) && out.owned[kind].includes(id) && typeof source === "string") out.grants[key] = source.slice(0, 40);
+		}
+		if (Array.isArray(raw.pending)) out.pending = raw.pending.filter((p) => p && typeof p.booking === "string" && /^shop:/.test(p.booking) && itemOf(p.kind, p.id) && Number.isSafeInteger(p.price)).slice(-16);
+		if (Array.isArray(raw.races)) out.races = raw.races.filter((r) => typeof r === "string").slice(-32);
+		const st = raw.settings && typeof raw.settings === "object" ? raw.settings : {};
+		for (const [k, values] of Object.entries(SETTING_VALUES)) if (values.includes(st[k])) out.settings[k] = st[k];
+		return out;
+	}
+	/** The unlock records another build wrote (`fog-city-unlocks.v1`): [{ kind, id, source }], tolerant of its shape. */
+	function readUnlocks(text) {
+		let raw;
+		try {
+			raw = JSON.parse(text ?? "null");
+		} catch {
+			return [];
+		}
+		return (Array.isArray(raw) ? raw : Array.isArray(raw?.unlocks) ? raw.unlocks : Array.isArray(raw?.list) ? raw.list : Array.isArray(raw?.items) ? raw.items : []).filter((r) => r && typeof r.kind === "string" && typeof r.id === "string" && itemOf(r.kind, r.id)).map((r) => ({
+			kind: r.kind,
+			id: r.id,
+			source: typeof r.source === "string" ? r.source.slice(0, 40) : "unlock"
+		}));
+	}
+	/**
+	* The store on `storage` (localStorage or null). `warn` gets the one warning a corrupt save gives.
+	* Returns { get (a copy), grant, owns, choose, setSetting, reload, save, update(fn), available }.
+	*/
+	function createProgressStore(storage, { warn = (...a) => console.warn(...a) } = {}) {
+		let data = defaultProgress();
+		let writable = Boolean(storage);
+		let warned = false;
+		function load() {
+			data = defaultProgress();
+			if (!storage) return;
+			let text = null;
+			try {
+				text = storage.getItem(KEY);
+			} catch {
+				writable = false;
+				return;
+			}
+			if (text !== null) {
+				let parsed = null;
+				try {
+					parsed = JSON.parse(text);
+				} catch {
+					parsed = void 0;
+				}
+				const ok = parsed === void 0 ? null : validate(parsed);
+				if (ok) data = ok;
+				else if (!warned) {
+					warned = true;
+					warn("[progress] the saved progress could not be read; starting clean");
+				}
+			}
+			let unlocks = null;
+			try {
+				unlocks = storage.getItem(UNLOCKS_KEY);
+			} catch {
+				unlocks = null;
+			}
+			for (const u of readUnlocks(unlocks)) grantIn(data, u.kind, u.id, u.source);
+		}
+		function save() {
+			if (!writable) return false;
+			try {
+				storage.setItem(KEY, JSON.stringify(data));
+				return true;
+			} catch {
+				writable = false;
+				return false;
+			}
+		}
+		function grantIn(d, kind, id, source) {
+			if (!itemOf(kind, id)) return false;
+			const key = kind + ":" + id;
+			if (d.owned[kind].includes(id)) {
+				if (!d.grants[key] && !STOCK[kind].includes(id)) d.grants[key] = String(source).slice(0, 40);
+				return false;
+			}
+			d.owned[kind].push(id);
+			d.grants[key] = String(source ?? "grant").slice(0, 40);
+			return true;
+		}
+		load();
+		const refresh = () => {
+			if (writable) load();
+		};
+		const copy = () => JSON.parse(JSON.stringify(data));
+		return {
+			get: copy,
+			/** Re-read the save (another tab may have written it). */
+			reload() {
+				refresh();
+				return copy();
+			},
+			save,
+			/** Grant an item: true when it is new. Idempotent: a second grant changes nothing. Saved at once. */
+			grant(kind, id, source = "grant") {
+				refresh();
+				const added = grantIn(data, kind, id, source);
+				if (added) save();
+				return added;
+			},
+			owns: (kind, id) => data.owned[kind]?.includes(id) ?? false,
+			/** Choose an owned car, paint or horn. */
+			choose(kind, id) {
+				if (![
+					"car",
+					"paint",
+					"horn"
+				].includes(kind) || !data.owned[kind].includes(id)) return false;
+				refresh();
+				if (!data.owned[kind].includes(id)) return false;
+				data.chosen[kind] = id;
+				save();
+				return true;
+			},
+			setSetting(name, value) {
+				if (!SETTING_VALUES[name]?.includes(value)) return false;
+				refresh();
+				data.settings[name] = value;
+				save();
+				return true;
+			},
+			/** A change of the saved data under `fn(data)` (a fresh copy is loaded first); saved after. */
+			update(fn) {
+				refresh();
+				const r = fn(data);
+				validate(data) && save();
+				return r;
+			},
+			get available() {
+				return writable;
+			}
+		};
+	}
+	var SHOP_LOCK = "fog-city-progress.shop";
+	var bookingId = (item) => "shop:" + item.kind + ":" + item.id;
+	/** The words the shop shows for a reason. */
+	var REASONS = Object.freeze({
+		owned: "Owned",
+		"not-for-sale": "Won in a rematch",
+		debt: "Pay off the race debt first",
+		money: "Not enough money yet"
+	});
+	/**
+	* May the player buy `item` with `balance` (cents, can be negative) and `owned` (the store's owned
+	* lists)? Returns { ok, reason (REASONS key or null), short (cents still needed) }.
+	*/
+	function canBuy(item, balance, owned, settings = { closedInDebt: "all" }) {
+		if (!item) return {
+			ok: false,
+			reason: "not-for-sale",
+			short: 0
+		};
+		if (owned?.[item.kind]?.includes(item.id)) return {
+			ok: false,
+			reason: "owned",
+			short: 0
+		};
+		if (!(item.price > 0)) return {
+			ok: false,
+			reason: "not-for-sale",
+			short: 0
+		};
+		const closed = settings?.closedInDebt === "upgrades" ? item.kind === "upgrade" : true;
+		if (balance < 0 && closed) return {
+			ok: false,
+			reason: "debt",
+			short: item.price - balance
+		};
+		if (balance < item.price) return {
+			ok: false,
+			reason: "money",
+			short: item.price - balance
+		};
+		return {
+			ok: true,
+			reason: null,
+			short: 0
+		};
+	}
+	/** The shop is closed for everything (in debt with closedInDebt 'all'). */
+	var shopClosed = (balance, settings = { closedInDebt: "all" }) => balance < 0 && settings?.closedInDebt !== "upgrades";
+	/** The cheapest item not owned yet and its price: what a new player sees as "next". */
+	function nextPurchase(items, owned) {
+		return items.filter((it) => it.price > 0 && !owned?.[it.kind]?.includes(it.id)).sort((a, b) => a.price - b.price)[0] ?? null;
+	}
+	/**
+	* The shop. `store` (store.mjs), `meter` (taximeter: adjust(id, cents), read()), `storage` (the
+	* wallet's own storage, read fresh before a purchase), `locks` (navigator.locks or null).
+	*/
+	function createShop({ store, meter, storage = null, locks = null }) {
+		/** The balance now: the wallet as saved (another tab may have spent), else the meter's own. */
+		function balance() {
+			try {
+				const saved = JSON.parse(storage?.getItem("fog-city-waterfront.wallet.v2") ?? "null");
+				if (saved && Number.isSafeInteger(saved.cents)) return saved.cents;
+			} catch {}
+			return meter.read().cents;
+		}
+		const booked = (id) => {
+			try {
+				const saved = JSON.parse(storage?.getItem("fog-city-waterfront.wallet.v2") ?? "null");
+				if (saved?.recent && Object.hasOwn(saved.recent, id)) return true;
+			} catch {}
+			return Object.hasOwn(meter.read().recent ?? {}, id);
+		};
+		/** Finish the purchases a reload cut between the booking and the grant (on load). */
+		function recover() {
+			const done = [];
+			store.update((d) => {
+				d.pending = d.pending.filter((p) => {
+					if (booked(p.booking)) {
+						if (!d.owned[p.kind].includes(p.id)) {
+							d.owned[p.kind].push(p.id);
+							d.grants[p.kind + ":" + p.id] = "shop";
+							done.push(p.id);
+						}
+						return false;
+					}
+					return false;
+				});
+			});
+			return done;
+		}
+		async function buyNow(item) {
+			const d = store.reload();
+			const why = canBuy(item, balance(), d.owned, d.settings);
+			if (!why.ok) return {
+				ok: false,
+				reason: why.reason,
+				short: why.short
+			};
+			const id = bookingId(item);
+			store.update((s) => {
+				if (!s.pending.some((p) => p.booking === id)) s.pending.push({
+					booking: id,
+					kind: item.kind,
+					id: item.id,
+					price: item.price
+				});
+			});
+			try {
+				await meter.adjust(id, -item.price);
+			} catch (error) {
+				store.update((s) => {
+					s.pending = s.pending.filter((p) => p.booking !== id);
+				});
+				return {
+					ok: false,
+					reason: "failed",
+					error: String(error?.message ?? error)
+				};
+			}
+			if (!booked(id)) {
+				store.update((s) => {
+					s.pending = s.pending.filter((p) => p.booking !== id);
+				});
+				return {
+					ok: false,
+					reason: "failed"
+				};
+			}
+			store.update((s) => {
+				s.pending = s.pending.filter((p) => p.booking !== id);
+				if (!s.owned[item.kind].includes(item.id)) {
+					s.owned[item.kind].push(item.id);
+					s.grants[item.kind + ":" + item.id] = "shop";
+				}
+			});
+			return {
+				ok: true,
+				reason: null,
+				item: item.id,
+				balance: balance()
+			};
+		}
+		let busy = Promise.resolve();
+		return {
+			balance,
+			recover,
+			/** Buy the item `kind`/`id`: resolves to { ok, reason, short }. Purchases run one at a time, across tabs too. */
+			buy(kind, id) {
+				const item = itemOf(kind, id);
+				const run = () => locks?.request ? locks.request(SHOP_LOCK, () => buyNow(item)) : buyNow(item);
+				const p = busy.then(run, run);
+				busy = p.catch(() => {});
+				return p;
+			}
+		};
+	}
+	//#endregion
+	//#region waterfront/progress/shop-view.js
+	/**
+	* The action for item `it`: { label, enabled, kind ('buy' | 'use' | 'using' | 'locked'), reason }.
+	* `chosenId`: the id in use for a paint, horn or car.
+	*/
+	function actionFor(it, data, balance, chosenId) {
+		if (data.owned[it.kind]?.includes(it.id)) {
+			if (it.kind === "upgrade") return {
+				label: "Fitted",
+				enabled: false,
+				kind: "using"
+			};
+			return chosenId === it.id ? {
+				label: "In use",
+				enabled: false,
+				kind: "using"
+			} : {
+				label: "Use",
+				enabled: true,
+				kind: "use"
+			};
+		}
+		const why = canBuy(it, balance, data.owned, data.settings);
+		if (why.ok) return {
+			label: "Buy · " + priceText(it.price),
+			enabled: true,
+			kind: "buy"
+		};
+		if (why.reason === "money") return {
+			label: priceText(it.price) + " · " + priceText(why.short) + " to go",
+			enabled: false,
+			kind: "locked",
+			reason: REASONS.money
+		};
+		return {
+			label: REASONS[why.reason] ?? "Not for sale",
+			enabled: false,
+			kind: "locked",
+			reason: REASONS[why.reason]
+		};
+	}
+	/** The line on top of the shop: what the next purchase costs, and how far away it is. */
+	function nextLine(data, balance) {
+		const next = nextPurchase(forSale(), data.owned);
+		if (!next) return "You own everything in the shop.";
+		if (balance < 0) return "Next: " + next.name + " for " + priceText(next.price) + ", once the debt is paid.";
+		if (balance >= next.price) return "You can buy " + next.name + " now for " + priceText(next.price) + ".";
+		return "Next: " + next.name + " for " + priceText(next.price) + " · " + priceText(next.price - balance) + " to go (about " + Math.max(1, Math.ceil((next.price - balance) / 4e4)) + " shift" + (next.price - balance > 4e4 ? "s" : "") + ").";
+	}
+	//#endregion
+	//#region waterfront/progress/upgrades.mjs
+	var UPGRADE_EFFECT = Object.freeze({
+		"nitro-tank": Object.freeze({ boostCap: BOOST.max + BOOST.pip }),
+		"drift-refill": Object.freeze({ driftGainScale: 1.25 }),
+		brakes: Object.freeze({ brakeScale: 1 / .95 })
+	});
+	/**
+	* The tune with the upgrades in `owned` (ids), or `tune` itself (the same object) with none, with no
+	* tune, or when `stock` (a board run or the daily shift: the stock car).
+	*/
+	function upgradedTune(tune, owned = [], { stock = false } = {}) {
+		if (!tune || stock) return tune;
+		const ids = owned.filter((id) => Object.hasOwn(UPGRADE_EFFECT, id));
+		if (!ids.length) return tune;
+		const out = { ...tune };
+		if (ids.includes("nitro-tank")) out.boostCap = UPGRADE_EFFECT["nitro-tank"].boostCap;
+		if (ids.includes("drift-refill")) out.driftGainScale = UPGRADE_EFFECT["drift-refill"].driftGainScale;
+		if (ids.includes("brakes")) out.brake = tune.brake * UPGRADE_EFFECT.brakes.brakeScale;
+		return out;
+	}
+	//#endregion
+	//#region waterfront/progress/horns.mjs
+	var saw = (p) => 2 * (p - Math.floor(p + .5));
+	var square = (p) => p - Math.floor(p) < .5 ? 1 : -1;
+	var tri = (p) => 1 - 4 * Math.abs(p - Math.floor(p + .5));
+	var sine = (p) => Math.sin(2 * Math.PI * p);
+	var WAVES = {
+		saw,
+		square,
+		tri,
+		sine
+	};
+	/**
+	* The horns: notes [{ at (s), len (s), hz: [partials], wave, gain, bend (Hz per s, optional),
+	* attack, release }], `loop` (sustained while held), `seconds` (the length drawn).
+	*/
+	var HORN_SOUNDS = Object.freeze({
+		stock: Object.freeze({
+			loop: true,
+			seconds: .6,
+			look: true,
+			notes: [{
+				at: 0,
+				len: .6,
+				hz: [420, 524],
+				wave: "square",
+				gain: .5
+			}]
+		}),
+		foghorn: Object.freeze({
+			loop: false,
+			seconds: 1.6,
+			notes: [{
+				at: 0,
+				len: .9,
+				hz: [
+					92,
+					184,
+					276
+				],
+				wave: "saw",
+				gain: .55,
+				attack: .08,
+				release: .15
+			}, {
+				at: .95,
+				len: .6,
+				hz: [
+					73,
+					146,
+					219
+				],
+				wave: "saw",
+				gain: .55,
+				attack: .06,
+				release: .2
+			}]
+		}),
+		"cable-bell": Object.freeze({
+			loop: false,
+			seconds: 1,
+			notes: [{
+				at: 0,
+				len: .45,
+				hz: [
+					1240,
+					3100,
+					4980
+				],
+				wave: "sine",
+				gain: .45,
+				attack: .002,
+				release: .4
+			}, {
+				at: .3,
+				len: .6,
+				hz: [
+					1240,
+					3100,
+					4980
+				],
+				wave: "sine",
+				gain: .45,
+				attack: .002,
+				release: .55
+			}]
+		}),
+		tugboat: Object.freeze({
+			loop: true,
+			seconds: .8,
+			notes: [{
+				at: 0,
+				len: .8,
+				hz: [
+					130,
+					261,
+					392
+				],
+				wave: "saw",
+				gain: .5,
+				attack: .05,
+				release: .1
+			}]
+		}),
+		chime: Object.freeze({
+			loop: false,
+			seconds: 1.1,
+			notes: [
+				{
+					at: 0,
+					len: .35,
+					hz: [659, 1318],
+					wave: "tri",
+					gain: .5,
+					attack: .005,
+					release: .3
+				},
+				{
+					at: .3,
+					len: .35,
+					hz: [523, 1046],
+					wave: "tri",
+					gain: .5,
+					attack: .005,
+					release: .3
+				},
+				{
+					at: .6,
+					len: .5,
+					hz: [392, 784],
+					wave: "tri",
+					gain: .5,
+					attack: .005,
+					release: .45
+				}
+			]
+		}),
+		"sea-lion": Object.freeze({
+			loop: false,
+			seconds: 1,
+			notes: [
+				{
+					at: 0,
+					len: .18,
+					hz: [
+						310,
+						620,
+						930
+					],
+					wave: "saw",
+					gain: .5,
+					bend: -500,
+					attack: .01,
+					release: .06
+				},
+				{
+					at: .3,
+					len: .18,
+					hz: [
+						330,
+						660,
+						990
+					],
+					wave: "saw",
+					gain: .5,
+					bend: -520,
+					attack: .01,
+					release: .06
+				},
+				{
+					at: .6,
+					len: .26,
+					hz: [
+						300,
+						600,
+						900
+					],
+					wave: "saw",
+					gain: .5,
+					bend: -400,
+					attack: .01,
+					release: .1
+				}
+			]
+		}),
+		fanfare: Object.freeze({
+			loop: false,
+			seconds: 1,
+			notes: [
+				{
+					at: 0,
+					len: .16,
+					hz: [523, 1046],
+					wave: "square",
+					gain: .35,
+					attack: .005,
+					release: .04
+				},
+				{
+					at: .18,
+					len: .16,
+					hz: [659, 1318],
+					wave: "square",
+					gain: .35,
+					attack: .005,
+					release: .04
+				},
+				{
+					at: .36,
+					len: .16,
+					hz: [784, 1568],
+					wave: "square",
+					gain: .35,
+					attack: .005,
+					release: .04
+				},
+				{
+					at: .54,
+					len: .42,
+					hz: [1046, 2092],
+					wave: "square",
+					gain: .35,
+					attack: .005,
+					release: .15
+				}
+			]
+		})
+	});
+	/** The samples of horn `id` at `rate` Hz: { samples (Float32Array, peak 0.9), rate, loop, seconds } or null. */
+	function hornSamples(id, rate = 22050) {
+		const h = HORN_SOUNDS[id];
+		if (!h) return null;
+		const n = Math.round(h.seconds * rate), out = new Float32Array(n);
+		for (const note of h.notes) {
+			const wave = WAVES[note.wave] ?? sine, a = note.attack ?? .02, r = note.release ?? .05;
+			const from = Math.round(note.at * rate), to = Math.min(n, Math.round((note.at + note.len) * rate));
+			const phases = note.hz.map(() => 0);
+			for (let i = from; i < to; i++) {
+				const t = (i - from) / rate;
+				const env = Math.min(1, t / a) * Math.min(1, (note.len - t) / r);
+				let v = 0;
+				note.hz.forEach((hz0, k) => {
+					const hz = Math.max(20, hz0 + (note.bend ?? 0) * t * (hz0 / note.hz[0]));
+					phases[k] += hz / rate;
+					v += wave(phases[k]) / (k + 1);
+				});
+				out[i] += v * env * (note.gain ?? .5);
+			}
+		}
+		let peak = 0;
+		for (const v of out) peak = Math.max(peak, Math.abs(v));
+		const k = peak > 0 ? .9 / peak : 0;
+		for (let i = 0; i < n; i++) out[i] *= k;
+		return {
+			samples: out,
+			rate,
+			loop: h.loop,
+			seconds: h.seconds
+		};
+	}
+	//#endregion
+	//#region visionos/core/progress-session.mjs
+	/** The rate the shop's horns are drawn at (horns.mjs hornSamples' default, as garage-view.js and progress/index.js ask for them). */
+	var HORN_RATE = 22050;
+	/** A tick's time in ms as a 60 Hz page's frames would have it (the marker's standing time sums their gaps). */
+	var FRAME_MS = 1e3 / Math.round(1 / DT);
+	/**
+	* The garage marker at the Pier 39 entrance (progress/index.js GARAGE_MARKER, a three.js file this
+	* cannot import; a drift guard holds it to its line): its middle, the ring's radius, how far the cab
+	* goes before it opens again, the speed under which the cab stands still and how long it stands.
+	* `show`: the distance it is drawn within (`marker.visible = d < 260`); the ring (`RingGeometry(r -
+	* .45, r, 48)`, #46c8ff at .55, its opacity pulsing `.45 + .2 sin(now / 300)`), the disc inside it
+	* (.12) and the tag "Garage" 3.2 m up (a 3.2 x 1.2 sprite), all 0.2 m over the ground.
+	*/
+	var GARAGE_MARKER = Object.freeze({
+		x: -1568.9,
+		z: -1367.2,
+		r: 5,
+		leave: 9,
+		still: .8,
+		wait: .6,
+		show: 260,
+		ring: Object.freeze({
+			inner: 4.55,
+			segments: 48,
+			colour: "#46c8ff",
+			opacity: .55,
+			pulse: Object.freeze({
+				base: .45,
+				swing: .2,
+				msPerRad: 300
+			})
+		}),
+		disc: Object.freeze({ opacity: .12 }),
+		tag: Object.freeze({
+			text: "Garage",
+			up: 3.2,
+			width: 3.2,
+			height: 1.2
+		}),
+		lift: .2
+	});
+	/**
+	* The garage screen's words and order (garage-view.js, shop-view.js and story-view.js; a drift guard
+	* reads each in its file): the tabs, the hint with nothing picked, an upgrade's measured change and
+	* icon, the toasts, the closed shop, the rival cards' lines.
+	*/
+	var GARAGE_WORDS = Object.freeze({
+		title: "Garage",
+		place: "Pier 39",
+		back: "← Back",
+		balance: "Balance",
+		aria: "Garage and shop",
+		tabs: Object.freeze([
+			["paint", "Paint"],
+			["horn", "Horn"],
+			["upgrade", "Upgrades"],
+			["rivals", "Rivals"]
+		]),
+		hints: Object.freeze({
+			upgrade: "Upgrades work in races. A board run uses the stock car.",
+			horn: "Pick a horn to see its sound and try it.",
+			paint: "Pick a paint to see it on the car."
+		}),
+		rivalsHint: "Finish ahead of a rival three times and they ask for a rematch on their home course. Win it and their car is yours. The city is open: no race locks anything.",
+		upgradeStat: Object.freeze({
+			"nitro-tank": "Nitro bottles: 4 → 5",
+			"drift-refill": "Nitro from a drift: 10 → 12.5 a second",
+			brakes: "Stop from 100 km/h: 22.9 m → 21.8 m"
+		}),
+		upgradeIcon: Object.freeze({
+			"nitro-tank": "◉◉◉◉◉",
+			"drift-refill": "↻ +25%",
+			brakes: "■ −5%"
+		}),
+		upgradeRaces: "Races only, in the taxi. A board run uses the stock car.",
+		owned: "Owned",
+		play: "▶ Play once",
+		yourTaxi: "Your taxi",
+		taxi: "Taxi",
+		inUse: " · in use",
+		preview: " · preview",
+		alreadyYours: "Already yours",
+		notThisTime: "Not this time",
+		fitted: " fitted",
+		isYours: " is yours",
+		using: " in use",
+		closedTitle: "Pay off the race debt first",
+		closedWhy: "The shop opens again when your balance is back to $0. Fares pay about $400 a shift; a race purse pays up to $500, and beating Dax pays $1,000.",
+		closedDetail: "Owned items stay yours, and you can still choose them below once the debt is paid.",
+		takeFares: "Take fares",
+		race: "Race",
+		rivalWon: "Rematch won",
+		rivalAsk: (first) => "Finish ahead of " + first + " in any race.",
+		prize: " is in your garage",
+		prizeDim: "Win the rematch to take this car",
+		rematchReady: "Rematch ready · ",
+		rematchNote: "One against one, at full pace. No stake.",
+		rematchTried: (n) => "Tried " + n + (n === 1 ? " time" : " times") + ". No stake: a loss costs nothing.",
+		rowRematch: "Rematch",
+		rowAsks: " asks · ",
+		rowGarage: "Garage",
+		rowCarYours: " is yours",
+		rowCar: "Car",
+		rowStock: "Stock car",
+		wonCarStays: " It stays in the garage: the drive has no takeover to drive it yet."
+	});
+	/** The race courses by id, as progress/index.js COURSE_NAMES names them (a drift guard holds it). */
+	var COURSE_NAMES = Object.freeze({
+		north: "Ferry Building to the Marina",
+		wharf: "Fisherman's Wharf sprint",
+		ggp: "Golden Gate Park loop",
+		alamo: "Alamo Square and the Panhandle",
+		hills: "Russian Hill"
+	});
+	/** s a toast stays (garage-view.js say: `toastUntil = performance.now() + 2200`). */
+	var GARAGE_TOAST_S = 2.2;
+	/**
+	* The paint as the app lays it (apply-loadout.js applyPaint): `on` false for the stock yellow (the
+	* livery as drawn), the body colour and the top (a two-tone's above the belt line, half the painted
+	* meshes' height: BELT), its finish, and the clearcoat the shader's paint keeps (1 for the stock
+	* yellow on the mapped livery and a pearl, else the model's own).
+	*/
+	var PAINT_BELT = .5;
+	function paintLook(id) {
+		const paint = itemOf("paint", id) ?? itemOf("paint", "taxi-yellow");
+		return {
+			id: paint.id,
+			name: paint.name,
+			on: !paint.stock,
+			colour: paint.colour,
+			top: paint.top ?? paint.colour,
+			twoTone: paint.finish === "two-tone",
+			finish: paint.finish,
+			clearcoat: paint.stock || paint.finish === "pearl" ? 1 : null,
+			stock: "#f2b51d",
+			belt: PAINT_BELT
+		};
+	}
+	/**
+	* The garage and shop. `host`: { storage (the device's kept text, as the taximeter's), meter (a
+	* taximeter on that storage: adjust, read), warn }. Stepped once a tick after the drive's own.
+	*/
+	function createProgressSession(host) {
+		const store = createProgressStore(host.storage ?? null, { warn: host.warn ?? (() => {}) });
+		const meter = host.meter;
+		const shop = createShop({
+			store,
+			meter: {
+				adjust: (...a) => meter.adjust(...a),
+				read: () => meter.read()
+			},
+			storage: host.storage ?? null,
+			locks: null
+		});
+		try {
+			shop.recover();
+		} catch {}
+		let version = 0, t = 0, events = [];
+		const changed = () => {
+			version++;
+		};
+		let lastRace = null;
+		/** The upgraded race tune (the taxi; the drive has no board run, so never the stock car). */
+		function raceTune(tune) {
+			if (!tune) return tune;
+			return upgradedTune(tune, store.get().owned.upgrade, { stock: false });
+		}
+		/** A race at its line: its beats into the rivals' stories, a rival's car granted on a won rematch. */
+		function raceFinished(race) {
+			let out = [];
+			store.update((d) => {
+				const r = recordRace(d.rivals, race, d.races);
+				if (!r.counted) return;
+				d.rivals = r.rivals;
+				d.races = [...d.races, race.id].slice(-32);
+				out = r.events;
+			});
+			for (const e of out) if (e.type === "won") store.grant("car", e.car, "rival");
+			lastRace = {
+				id: race.id,
+				events: out,
+				rematch: race.rematch,
+				stock: false
+			};
+			for (const e of out) events.push({
+				type: "garage",
+				what: "story",
+				rival: e.rival,
+				story: e.type,
+				text: e.text
+			});
+			changed();
+			return out;
+		}
+		/** The result card's rows (cardRows): [label, text]. */
+		function cardRows() {
+			if (!lastRace) return [];
+			const rows = [];
+			for (const e of lastRace.events) {
+				const first = STORIES[e.rival].name.split(" ")[0];
+				if (e.type === "line" || e.type === "lost" || e.type === "won") rows.push([first, "“" + e.text + "”"]);
+				if (e.type === "offer") rows.push([GARAGE_WORDS.rowRematch, first + GARAGE_WORDS.rowAsks + COURSE_NAMES[STORIES[e.rival].home]]);
+				if (e.type === "won") rows.push([GARAGE_WORDS.rowGarage, (itemOf("car", e.car)?.name ?? "The car") + GARAGE_WORDS.rowCarYours]);
+			}
+			if (lastRace.stock) rows.push([GARAGE_WORDS.rowCar, GARAGE_WORDS.rowStock]);
+			return rows;
+		}
+		const marker = {
+			near: false,
+			shown: false,
+			opens: 0,
+			armed: true,
+			d: Infinity
+		};
+		let still = 0, frames = 0, lastMs = 0;
+		let open = false, tab = "paint", selected = null, preview = null, viewCar = "taxi", focus = null, toastText = null, toastUntil = -1;
+		const state = {
+			buys: 0,
+			previews: 0,
+			opened: 0
+		};
+		const data = () => store.get();
+		const balance = () => shop.balance();
+		const say = (text) => {
+			toastText = text;
+			toastUntil = t + GARAGE_TOAST_S;
+			changed();
+		};
+		function setTab(id) {
+			if (!GARAGE_WORDS.tabs.some(([k]) => k === id)) return false;
+			tab = id;
+			selected = null;
+			if (id !== "paint") preview = null;
+			focus = "tab:" + id;
+			changed();
+			return true;
+		}
+		const cycleTab = (dir) => {
+			const i = GARAGE_WORDS.tabs.findIndex(([id]) => id === tab);
+			setTab(GARAGE_WORDS.tabs[(i + dir + GARAGE_WORDS.tabs.length) % GARAGE_WORDS.tabs.length][0]);
+		};
+		const itemsOf = (kind) => kind === "paint" ? PAINTS : kind === "horn" ? HORNS : UPGRADES;
+		function openGarage(t0 = "paint") {
+			if (open) {
+				setTab(t0);
+				return;
+			}
+			open = true;
+			state.opened++;
+			tab = t0;
+			selected = null;
+			preview = null;
+			viewCar = data().chosen.car === "taxi" ? "taxi" : data().chosen.car;
+			focus = "tab:" + tab;
+			events.push({
+				type: "garage",
+				what: "open"
+			});
+			changed();
+		}
+		function closeGarage() {
+			if (!open) return;
+			open = false;
+			preview = null;
+			selected = null;
+			focus = null;
+			events.push({
+				type: "garage",
+				what: "close"
+			});
+			changed();
+		}
+		function select(id) {
+			if (tab === "rivals") return false;
+			const it = itemOf(tab, id);
+			if (!it) return false;
+			selected = it.id;
+			if (it.kind === "paint") {
+				preview = it.id;
+				state.previews++;
+				if (viewCar !== "taxi") viewCar = "taxi";
+			}
+			focus = "item:" + it.id;
+			changed();
+			return true;
+		}
+		function chooseCar(id) {
+			const d = data();
+			if (id !== "taxi" && !d.owned.car.includes(id)) return false;
+			viewCar = id;
+			if (id !== "taxi") preview = null;
+			focus = "car:" + id;
+			changed();
+			return true;
+		}
+		/** The item's main button (doAction): Buy, or Use. A purchase's answer comes as an event. */
+		function doAction(id = selected) {
+			const it = id ? itemOf(tab, id) : null;
+			if (!it) return false;
+			const d = data(), act = actionFor(it, d, balance(), d.chosen[it.kind]);
+			if (!act.enabled) return false;
+			if (act.kind === "buy") Promise.resolve(shop.buy(it.kind, it.id)).then((r) => {
+				if (!r.ok) {
+					say(r.reason === "owned" ? GARAGE_WORDS.alreadyYours : GARAGE_WORDS.notThisTime);
+					events.push({
+						type: "garage",
+						what: "bought",
+						ok: false,
+						kind: it.kind,
+						id: it.id,
+						reason: r.reason ?? null
+					});
+					return;
+				}
+				state.buys++;
+				if (it.kind !== "upgrade") store.choose(it.kind, it.id);
+				say(it.name + (it.kind === "upgrade" ? GARAGE_WORDS.fitted : GARAGE_WORDS.isYours));
+				events.push({
+					type: "garage",
+					what: "bought",
+					ok: true,
+					kind: it.kind,
+					id: it.id,
+					balance: balance()
+				});
+				changed();
+			}, () => {
+				say(GARAGE_WORDS.notThisTime);
+			});
+			else if (act.kind === "use") {
+				store.choose(it.kind, it.id);
+				say(it.name + GARAGE_WORDS.using);
+				events.push({
+					type: "garage",
+					what: "chose",
+					kind: it.kind,
+					id: it.id
+				});
+			}
+			focus = "main";
+			changed();
+			return true;
+		}
+		/** A horn played once (playHorn): the app sounds it, then the chosen one again. */
+		function playHorn(id = selected) {
+			if (id !== "stock" && !HORN_SOUNDS[id]) return false;
+			events.push({
+				type: "garage",
+				what: "horn",
+				id
+			});
+			return true;
+		}
+		/** The buttons in the screen's order (the page's focus order: back, the cars, the tabs, the list, the detail's). */
+		function focusable() {
+			const d = data(), bal = balance(), out = ["back"];
+			for (const c of [TAXI, ...CARS.filter((c) => d.owned.car.includes(c.id))]) out.push("car:" + c.id);
+			for (const [id] of GARAGE_WORDS.tabs) out.push("tab:" + id);
+			const closed = shopClosed(bal, d.settings) && tab !== "rivals";
+			if (tab === "rivals") {} else if (closed) out.push("fares", "race");
+			else for (const it of itemsOf(tab)) out.push("item:" + it.id);
+			if (!closed && tab !== "rivals" && viewCar === "taxi" && selected) {
+				const it = itemOf(tab, selected);
+				if (it?.kind === "horn") out.push("play");
+				if ((it ? actionFor(it, d, bal, d.chosen[it.kind]) : null)?.enabled) out.push("main");
+			}
+			return out;
+		}
+		/** A button pressed: its focus id (back, car:<id>, tab:<id>, item:<id>, play, main, fares, race). */
+		function press(id) {
+			const s = String(id);
+			if (!open) return false;
+			if (s === "back") {
+				closeGarage();
+				return true;
+			}
+			if (s.startsWith("tab:")) return setTab(s.slice(4));
+			if (s.startsWith("car:")) return chooseCar(s.slice(4));
+			if (s.startsWith("item:")) return select(s.slice(5));
+			if (s === "play") return playHorn();
+			if (s === "main") return doAction();
+			if (s === "fares" || s === "race") {
+				closeGarage();
+				events.push({
+					type: "garage",
+					what: s
+				});
+				return true;
+			}
+			return false;
+		}
+		/**
+		* The garage's keys (garage-view.js onKey and pollPad): 'up' / 'left' and 'down' / 'right' move the
+		* focus (wrapping), 'prev' and 'next' cycle the tabs (Q E, LB RB), 'press' clicks the focused button
+		* (Enter, A), 'back' closes (Esc, B).
+		*/
+		function key(k) {
+			if (!open) return false;
+			if (k === "back") {
+				closeGarage();
+				return true;
+			}
+			if (k === "prev" || k === "next") {
+				cycleTab(k === "prev" ? -1 : 1);
+				return true;
+			}
+			if (k === "press") return focus ? press(focus) : false;
+			if (k === "up" || k === "left" || k === "down" || k === "right") {
+				const items = focusable(), dir = k === "down" || k === "right" ? 1 : -1;
+				const at = items.indexOf(focus);
+				focus = items[at < 0 ? dir > 0 ? 0 : items.length - 1 : (at + dir + items.length) % items.length];
+				changed();
+				return true;
+			}
+			return false;
+		}
+		/**
+		* One tick (progress/index.js frame, once a drawn frame; here once a tick): the marker shown within
+		* its distance, the cab in its ring, standing still for `wait` s, opens the garage unless a race is on
+		* or the garage is open; it opens again only once the cab has been `leave` m away.
+		*/
+		function frame(car, busy) {
+			t += DT;
+			frames++;
+			const now = frames * FRAME_MS, dt = Math.min(.1, (now - lastMs) / 1e3);
+			lastMs = now;
+			if (toastText && t >= toastUntil) {
+				toastText = null;
+				changed();
+			}
+			if (!car) return;
+			const d = Math.hypot(car.x - GARAGE_MARKER.x, car.z - GARAGE_MARKER.z);
+			marker.d = d;
+			const shown = d < GARAGE_MARKER.show, near = d < GARAGE_MARKER.r;
+			if (shown !== marker.shown || near !== marker.near) changed();
+			marker.shown = shown;
+			marker.near = near;
+			if (d > GARAGE_MARKER.leave) marker.armed = true;
+			still = near && Math.hypot(car.speed ?? 0, car.lateral ?? 0) < GARAGE_MARKER.still ? still + dt : 0;
+			if (still >= GARAGE_MARKER.wait && marker.armed && !busy && !open) {
+				marker.armed = false;
+				marker.opens++;
+				openGarage();
+			}
+		}
+		/** What the garage screen shows now (render, renderDetail, renderCars, renderRivals, renderClosed). */
+		function text() {
+			const d = data(), bal = balance();
+			const closed = shopClosed(bal, d.settings) && tab !== "rivals";
+			const carItem = itemOf("car", viewCar) ?? TAXI;
+			const paintOnView = preview ?? d.chosen.paint;
+			const tile = (it) => {
+				const act = actionFor(it, d, bal, d.chosen[it.kind]);
+				const status = act.kind === "using" ? act.label : act.kind === "use" ? GARAGE_WORDS.owned : it.price ? priceText(it.price) : GARAGE_WORDS.owned;
+				return {
+					id: it.id,
+					kind: it.kind,
+					name: it.name,
+					about: it.about,
+					price: it.price,
+					status,
+					using: act.kind === "using",
+					owned: act.kind === "using" || act.kind === "use",
+					selected: selected === it.id,
+					action: act,
+					colour: it.colour ?? null,
+					top: it.top ?? null,
+					finish: it.finish ?? null,
+					icon: it.kind === "upgrade" ? GARAGE_WORDS.upgradeIcon[it.id] ?? "◆" : null,
+					loop: it.kind === "horn" ? Boolean(HORN_SOUNDS[it.id]?.loop) : null
+				};
+			};
+			let detail = null;
+			if (tab === "rivals") detail = { lines: [GARAGE_WORDS.rivalsHint] };
+			else if (closed) detail = { lines: [GARAGE_WORDS.closedDetail] };
+			else if (viewCar !== "taxi") {
+				const it = itemOf("car", viewCar);
+				detail = {
+					title: it.name,
+					lines: [it.about + GARAGE_WORDS.wonCarStays]
+				};
+			} else if (!selected) detail = { lines: [GARAGE_WORDS.hints[tab]] };
+			else {
+				const it = itemOf(tab, selected), act = actionFor(it, d, bal, d.chosen[it.kind]);
+				const lines = [it.about];
+				if (it.kind === "upgrade") lines.push(GARAGE_WORDS.upgradeStat[it.id], GARAGE_WORDS.upgradeRaces);
+				if (act.reason && act.kind === "locked") lines.push(act.reason);
+				detail = {
+					title: it.name,
+					lines,
+					main: act,
+					play: it.kind === "horn" ? GARAGE_WORDS.play : null,
+					horn: it.kind === "horn" ? it.id : null
+				};
+			}
+			const cars = [TAXI, ...CARS.filter((c) => d.owned.car.includes(c.id))].map((c) => ({
+				id: c.id,
+				label: c.id === "taxi" ? GARAGE_WORDS.taxi + (d.chosen.car === "taxi" ? GARAGE_WORDS.inUse : "") : c.name.replace(/'s /, "’s "),
+				model: c.id === "taxi" ? "taxi-sedan" : c.model,
+				paint: c.id === "taxi" ? itemOf("paint", d.chosen.paint)?.colour ?? "#f2b51d" : c.paint,
+				onView: viewCar === c.id
+			}));
+			return {
+				open,
+				tab,
+				focus,
+				version,
+				title: GARAGE_WORDS.title,
+				place: GARAGE_WORDS.place,
+				back: GARAGE_WORDS.back,
+				balanceLabel: GARAGE_WORDS.balance,
+				balance: bal,
+				balanceText: signedDollars(bal),
+				debt: bal < 0,
+				closed,
+				tabs: GARAGE_WORDS.tabs.map(([id, label]) => ({
+					id,
+					label,
+					on: id === tab
+				})),
+				next: tab === "rivals" || closed ? null : nextLine(d, bal),
+				label: {
+					title: carItem.id === "taxi" ? GARAGE_WORDS.yourTaxi : carItem.name,
+					line: carItem.id === "taxi" ? (itemOf("paint", paintOnView)?.name ?? "") + (preview && preview !== d.chosen.paint ? GARAGE_WORDS.preview : "") : carItem.about
+				},
+				cars,
+				items: tab === "rivals" || closed ? [] : itemsOf(tab).map(tile),
+				closedCard: closed ? {
+					amount: signedDollars(bal),
+					title: GARAGE_WORDS.closedTitle,
+					why: GARAGE_WORDS.closedWhy,
+					buttons: [GARAGE_WORDS.takeFares, GARAGE_WORDS.race]
+				} : null,
+				rivals: tab === "rivals" ? rivals() : [],
+				detail,
+				toast: toastText,
+				marker: { ...marker }
+			};
+		}
+		/** The Rivals tab's cards (story-view.js renderRivals, from the drive: the button says where the rematch is). */
+		function rivals() {
+			const d = data();
+			return RIVAL_IDS.map((id) => {
+				const story = STORIES[id], card = rivalCard(id, d.rivals[id]), car = itemOf("car", story.car);
+				const beats = Math.min(3, d.rivals[id]?.beats ?? 0);
+				return {
+					id,
+					name: story.name,
+					style: story.style,
+					paint: car.paint,
+					model: car.model,
+					won: card.won,
+					offer: card.offer,
+					beats,
+					of: 3,
+					meter: card.won ? GARAGE_WORDS.rivalWon : card.beatenText,
+					line: card.won ? "“" + story.won + "”" : card.step >= 1 ? "“" + story.first + "”" : GARAGE_WORDS.rivalAsk(story.name.split(" ")[0]),
+					prize: card.won ? car.name + GARAGE_WORDS.prize : card.offer ? null : GARAGE_WORDS.prizeDim,
+					rematch: card.offer ? GARAGE_WORDS.rematchReady + COURSE_NAMES[card.home] : null,
+					note: card.offer ? card.tries ? GARAGE_WORDS.rematchTried(card.tries) : GARAGE_WORDS.rematchNote : null
+				};
+			});
+		}
+		/** The taxi's paint and horn as chosen, or the paint on view while the garage previews one. */
+		function loadout() {
+			const d = data();
+			return {
+				paint: paintLook(open && viewCar === "taxi" && preview ? preview : d.chosen.paint),
+				horn: d.chosen.horn,
+				hornLoop: d.chosen.horn === "stock" ? true : Boolean(HORN_SOUNDS[d.chosen.horn]?.loop),
+				version
+			};
+		}
+		/** Nitro bottles the race meter holds with the upgrades (the HUD's fifth bottle: index.js fifthPip). */
+		const bottles = () => store.get().owned.upgrade.includes("nitro-tank") ? (BOOST.max + BOOST.pip) / BOOST.pip : BOOST.max / BOOST.pip;
+		return {
+			raceTune,
+			raceFinished,
+			cardRows,
+			frame,
+			text,
+			loadout,
+			bottles,
+			key,
+			press,
+			open: (t0) => openGarage(t0 ?? "paint"),
+			close: closeGarage,
+			isOpen: () => open,
+			/** Grant (progress/index.js api.grant): true when new. */
+			grant(kind, id, source = "grant") {
+				const added = store.grant(kind, id, source);
+				if (added) changed();
+				return added;
+			},
+			choose(kind, id) {
+				const ok = store.choose(kind, id);
+				if (ok) changed();
+				return ok;
+			},
+			buy: (kind, id) => shop.buy(kind, id).then((r) => {
+				changed();
+				return r;
+			}),
+			/** The horn's samples (horns.mjs hornSamples; the stock horn is the game's recording, null). */
+			hornSamples: (id) => id === "stock" ? null : hornSamples(id, HORN_RATE),
+			store: () => store.get(),
+			balance,
+			version: () => version,
+			/** What the device kept was handed over: the store reads it again. */
+			reload() {
+				store.reload();
+				changed();
+			},
+			info: () => ({
+				store: store.get(),
+				balance: balance(),
+				lastRace,
+				marker: { ...marker },
+				open,
+				tab,
+				selected,
+				preview,
+				viewCar,
+				focus,
+				focusable: open ? focusable() : [],
+				...state,
+				next: nextPurchase(forSale(), store.get().owned)?.id ?? null
+			}),
+			takeEvents() {
+				const out = events;
+				events = [];
+				return out;
+			}
 		};
 	}
 	//#endregion
@@ -93490,7 +95215,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 57;
+	var CORE_VERSION = 58;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -93883,7 +95608,9 @@ var FogCityDriveCore = (function(exports) {
 		"run",
 		"playground",
 		"playgroundVersion",
-		"soil"
+		"soil",
+		"garage",
+		"garageVersion"
 	]);
 	/** The reset prompt's reasons (reset-hint.mjs stepResetHint), as the frame's `resetHint`. */
 	var RESET_REASONS = Object.freeze({
@@ -95699,7 +97426,18 @@ var FogCityDriveCore = (function(exports) {
 					key: k,
 					text
 				});
-			}
+			},
+			snapshot: () => ({ ...deviceKept })
+		};
+		/**
+		* What the device kept, handed over (keep(), a race's or a shift's start): the drive's store takes it
+		* up. `whole`: it is the whole of the device's record (a start handed one: the bridge's "an unreadable
+		* record is no record"), so nothing the drive held before it stays.
+		*/
+		const adoptKept = (kept, whole = false) => {
+			if (whole) for (const key of Object.keys(deviceKept)) delete deviceKept[key];
+			for (const [key, text] of Object.entries(kept ?? {})) if (typeof text === "string") deviceKept[key] = text;
+			garage?.reload();
 		};
 		let resetHint = createResetHint(readResetHint(hintStore)), resetShown = {
 			reason: null,
@@ -95718,6 +97456,14 @@ var FogCityDriveCore = (function(exports) {
 			}
 		});
 		let playgroundEye = null, playgroundSeen = null, playgroundWall = 0;
+		const ownMeter = harness || options.garage === false ? null : createTaximeter(hintStore);
+		const garage = ownMeter ? createProgressSession({
+			storage: hintStore,
+			meter: {
+				adjust: (id, cents) => shift ? shift.adjust(id, cents) : race ? race.adjust(id, cents) : ownMeter.adjust(id, cents),
+				read: () => shift ? shift.wallet() : race ? race.wallet() : ownMeter.read()
+			}
+		}) : null;
 		/**
 		* The side streets' kerbs the stream has up now, for the app to draw as the game's curb view does
 		* (a chunk with strips is drawn while it is live): a 'curbView' event names the chunks put up
@@ -95946,6 +97692,7 @@ var FogCityDriveCore = (function(exports) {
 		function startRace(raceOptions = {}) {
 			if (!slice.race) throw Error("this slice has no race");
 			reset(false, true);
+			adoptKept(raceOptions.kept, raceOptions.kept !== void 0);
 			race = createRaceSession({
 				def: slice.race,
 				route,
@@ -95955,8 +97702,12 @@ var FogCityDriveCore = (function(exports) {
 				harness,
 				feel: harness ? null : (c, springs) => surface.sample(c, springs, kerbContact),
 				street: harness ? null : around,
-				traffic
-			}, raceOptions);
+				traffic,
+				progress: garage
+			}, {
+				...raceOptions,
+				storage: hintStore
+			});
 			raceFx = harness || options.raceFx === false ? null : createSliceRaceFx({
 				ground,
 				surface: (x, z) => surface.kind(x, z)
@@ -95989,9 +97740,11 @@ var FogCityDriveCore = (function(exports) {
 		function startShift(shiftOptions = {}) {
 			if (!guide) throw Error("a taxi shift needs the street's traffic");
 			reset(false);
+			adoptKept(shiftOptions.kept, shiftOptions.kept !== void 0);
 			shift = createFareSession(fareHost(), {
 				kept: shiftOptions.kept,
-				tick
+				tick,
+				storage: hintStore
 			});
 			run = createFareRun({
 				storage: shift.storage,
@@ -96080,7 +97833,8 @@ var FogCityDriveCore = (function(exports) {
 			life?.keepOut([]);
 			shift = createFareSession(fareHost(), {
 				kept: store,
-				tick
+				tick,
+				storage: hintStore
 			});
 			parkBooked = shift.book(trip, true);
 			legBest = navigation.nearest(car.x, car.z).s;
@@ -96371,6 +98125,7 @@ var FogCityDriveCore = (function(exports) {
 			if (shift) shiftBefore(guided);
 			if ((tick + 1) % KERB_RELEASE_TICKS === 0) releaseStops();
 			if (driver) raw = driver();
+			if (garage?.isOpen() && !race) raw = {};
 			if (guide && guide.readAt !== tick + 1) readRule(navigation.nearest(car.x, car.z));
 			if (raw.putAt) {
 				place(raw.putAt);
@@ -96611,9 +98366,20 @@ var FogCityDriveCore = (function(exports) {
 			}
 			stepRun();
 			stepPlayground(guided);
+			stepGarage();
 			parkedView();
 			kerbWholeView();
 			return frame();
+		}
+		/**
+		* The garage's frame after the tick (progress/index.js frame, once a drawn frame after main.js's):
+		* the marker at the Pier 39 entrance, opening the garage for a cab standing in its ring while no race
+		* is on (`const busy = Boolean(ctx.race?.active?.())`).
+		*/
+		function stepGarage() {
+			if (!garage) return;
+			garage.frame(car, Boolean(race?.active()));
+			for (const e of garage.takeEvents()) events.push(e);
 		}
 		/** A controller in the standard gamepad layout, as the Gamepad the game's race key map reads. */
 		const padOf = (pad) => ({
@@ -97278,6 +99044,8 @@ var FogCityDriveCore = (function(exports) {
 				run: run ? run.state() : FARE_RUN_STATES.none,
 				playground: playground ? playground.phase() : PLAYGROUND_PHASES.free,
 				playgroundVersion: playground ? playground.version() : 0,
+				garage: garage?.isOpen() ? 1 : 0,
+				garageVersion: garage ? garage.version() : 0,
 				soil: trails ? trails.soilVersion() : 0
 			};
 		}
@@ -97298,6 +99066,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		/** Events since the last call: the car's (hit, land, topple, recover, sound) and the race's (count, go, cell, boost, drift, lead, caption, finish, ...). */
 		function takeEvents() {
+			if (garage) for (const e of garage.takeEvents()) events.push(e);
 			const out = race ? [...events, ...race.takeEvents()] : shift ? [...events, ...shift.takeEvents()] : events;
 			events = [];
 			return out;
@@ -97307,7 +99076,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 57,
+				coreVersion: 58,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -97502,7 +99271,7 @@ var FogCityDriveCore = (function(exports) {
 			* event carries each change. Races and shifts are handed it as they start.
 			*/
 			keep(kept = {}) {
-				for (const [key, text] of Object.entries(kept ?? {})) if (typeof text === "string") deviceKept[key] = text;
+				adoptKept(kept);
 				resetHint = {
 					...resetHint,
 					saved: readResetHint(hintStore)
@@ -97712,6 +99481,42 @@ var FogCityDriveCore = (function(exports) {
 			},
 			playgroundState: () => playground?.state() ?? null,
 			playgroundSeen: () => playgroundSeen,
+			/**
+			* The garage and shop (core/progress-session.mjs): its marker at the Pier 39 entrance (GARAGE_MARKER:
+			* where, the ring, the disc and the tag as progress/index.js draws them) and the screen's words; null
+			* without one.
+			*/
+			garageInfo: () => garage ? {
+				marker: GARAGE_MARKER,
+				y: ground(GARAGE_MARKER.x, GARAGE_MARKER.z),
+				words: {
+					title: GARAGE_WORDS.title,
+					place: GARAGE_WORDS.place,
+					aria: GARAGE_WORDS.aria
+				},
+				hornRate: HORN_RATE
+			} : null,
+			/** What the garage screen shows now (progress-session.mjs text: its tabs, tiles, detail, rivals, toast and the marker's state). */
+			garageText: () => garage ? garage.text() : null,
+			/** A key of the garage's (garage-view.js: 'up' 'down' 'left' 'right' focus, 'prev' 'next' tabs, 'press', 'back'). */
+			garageKey: (k) => Boolean(garage?.key(String(k))),
+			/** A button of the garage's pressed by its id (back, car:<id>, tab:<id>, item:<id>, play, main, fares, race). */
+			garagePress: (id) => Boolean(garage?.press(String(id))),
+			/** The pause menu's "Garage and shop" (progress/index.js: `openGarage(gameCtx)`); the start of a race closes it. */
+			openGarage: (tab) => {
+				if (!garage || race?.active()) return false;
+				garage.open(tab ? String(tab) : void 0);
+				return true;
+			},
+			closeGarage: () => {
+				garage?.close();
+			},
+			/** The taxi's paint (progress-session.mjs paintLook: the one on view while the garage previews) and horn as chosen. */
+			garageLoadout: () => garage?.loadout() ?? null,
+			/** A shop horn's samples (horns.mjs hornSamples: { samples, rate, loop, seconds }); null for the stock horn. */
+			hornSamples: (id) => garage?.hornSamples(String(id)) ?? null,
+			/** For the tests: the garage session itself. */
+			garage: () => garage,
 			fareRunText: () => run ? {
 				panel: run.text(),
 				...run.shown()
@@ -98341,6 +100146,29 @@ var FogCityDriveCore = (function(exports) {
 			/** The app's clock (ms since 1970), which a kept best is stamped with. */
 			playgroundClock: (ms) => {
 				core.playgroundClock(Number(ms));
+			},
+			/**
+			* The game's garage and shop (drive-core.mjs garageInfo), as JSON text: { marker (index.js
+			* GARAGE_MARKER and how its ring, disc and tag are drawn), words, hornRate }, or "null".
+			*/
+			garageInfo: () => JSON.stringify(core.garageInfo()),
+			/** What the garage screen shows (core/progress-session.mjs text), as JSON text; read when the frame's garageVersion moves. */
+			garageText: () => JSON.stringify(core.garageText()),
+			/** A key in the garage: up, down, left, right (focus), prev, next (tabs), press (A), back (B). True when the screen took it. */
+			garageKey: (k) => core.garageKey(String(k)),
+			/** A button on the garage screen pressed by its id (back, car:<id>, tab:<id>, item:<id>, main, play, fares, race). */
+			garagePress: (id) => core.garagePress(String(id)),
+			/** Open the garage on a tab (the pause menu's Garage and shop); false while a race is on. */
+			openGarage: (tab) => core.openGarage(tab ? String(tab) : void 0),
+			closeGarage: () => {
+				core.closeGarage();
+			},
+			/** The taxi's paint and horn now, as JSON text (core/progress-session.mjs loadout: paintLook, horn, hornLoop). */
+			garageLoadout: () => JSON.stringify(core.garageLoadout()),
+			/** A shop horn's samples at garageInfo's hornRate (horns.mjs hornSamples), empty for the stock horn. */
+			hornSamples: (id) => {
+				const h = core.hornSamples(String(id));
+				return h ? Float64Array.from(h.samples) : /* @__PURE__ */ new Float64Array(0);
 			}
 		};
 	}

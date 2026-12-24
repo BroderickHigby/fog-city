@@ -712,6 +712,11 @@ struct PauseMenu: View {
                     Label(model.choice == .race ? "Race from the grid" : model.choice == .shift ? "New shift" : "Drive again", systemImage: "arrow.counterclockwise").frame(minWidth: 150)
                 }
                 Button { model.send(.recenter) } label: { Label("Recenter", systemImage: "scope").frame(minWidth: 130) }
+                // the game's options menu's Garage and shop (progress/index.js): the menu goes and the
+                // garage opens over the drive; not while a race is on
+                if model.phase != .finished, model.hud.race == nil, model.hud.loadout != nil {
+                    Button { model.send(.openGarage(nil)) } label: { Label("Garage and shop", systemImage: "wrench.and.screwdriver").frame(minWidth: 150) }
+                }
                 Button(role: .destructive) {
                     Task {
                         openWindow(id: AppModel.launcherID)

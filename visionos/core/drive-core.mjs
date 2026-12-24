@@ -98,6 +98,8 @@ import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, F
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 import { createFareRun, runMs, FARE_RUN_STATES } from './fare-run.mjs';
 import { createPlayground, heldChallenges, PLAYGROUND_PHASES, PLAYGROUND_VIEW, TRIAL_REACH_SHARE } from './playground.mjs';
+import { createProgressSession, GARAGE_MARKER, GARAGE_WORDS, HORN_RATE } from './progress-session.mjs';
+import { createTaximeter } from '../../waterfront/taximeter.mjs';
 import { tireFeedback } from '../../waterfront/tire-feedback.mjs';
 import { impactFeedback } from '../../waterfront/gamepad-feedback.mjs';
 import { createSliceTrails, MARK_HEAD, MARK_ROW, MARK_WIDTH, MARK_IMPRINT, SOIL_HEAD } from './tyre-marks.mjs';
@@ -109,7 +111,7 @@ import { createTrailLife } from './trail-life.mjs';
 import { createCoreStreetMap } from './street-map.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 57;
+export const CORE_VERSION = 58;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -434,6 +436,10 @@ export const FRAME_FIELDS = Object.freeze([
   // The soil the tyres lift from soft ground (core/tyre-marks.mjs, the game's soil-view.js): bumped
   // each tick it shows and once as it goes, so tyreSoilPacked() is read only then.
   'soil',
+  // The game's garage and shop (core/progress-session.mjs, progress/index.js and garage-view.js): 1
+  // while its screen is open, and a number moved on each change (a key, a purchase, the marker shown
+  // or the cab in its ring), so garageText() is read only when it moves.
+  'garage', 'garageVersion',
 ]);
 /** The reset prompt's reasons (reset-hint.mjs stepResetHint), as the frame's `resetHint`. */
 export const RESET_REASONS = Object.freeze({ flip: 1, crash: 2, stuck: 3, off: 4 });
@@ -1908,7 +1914,19 @@ export function createDriveCore(source, options = {}) {
   // device remembers of it is kept as the page keeps it, under the game's own key (keep() hands it
   // over; a 'store' event carries each change for the app to keep).
   const deviceKept = {};
-  const hintStore = { getItem: (k) => deviceKept[k] ?? null, setItem: (k, text) => { deviceKept[k] = text; events.push({ type: 'store', key: k, text }); } };
+  // (the drive's one store, as the page has one localStorage: the race, the shift and the garage's shop
+  // read and write the same wallet through it; `snapshot`: what it holds now)
+  const hintStore = { getItem: (k) => deviceKept[k] ?? null, setItem: (k, text) => { deviceKept[k] = text; events.push({ type: 'store', key: k, text }); }, snapshot: () => ({ ...deviceKept }) };
+  /**
+   * What the device kept, handed over (keep(), a race's or a shift's start): the drive's store takes it
+   * up. `whole`: it is the whole of the device's record (a start handed one: the bridge's "an unreadable
+   * record is no record"), so nothing the drive held before it stays.
+   */
+  const adoptKept = (kept, whole = false) => {
+    if (whole) for (const key of Object.keys(deviceKept)) delete deviceKept[key];
+    for (const [key, text] of Object.entries(kept ?? {})) if (typeof text === 'string') deviceKept[key] = text;
+    garage?.reload();
+  };
   let resetHint = createResetHint(readResetHint(hintStore)), resetShown = { reason: null, countdown: null, tip: false, racing: false };
   // The game's playground (core/playground.mjs: playground/index.js's things to do), those of its
   // challenges the drive can carry, their bests kept with what the device keeps. `look`: where the
@@ -1920,6 +1938,17 @@ export function createDriveCore(source, options = {}) {
   });
   // (and, for the tests, what its last frame was handed: main.js's `get()`, the camera and the page clock)
   let playgroundEye = null, playgroundSeen = null, playgroundWall = 0;
+  // The game's garage and shop (core/progress-session.mjs, progress/index.js startProgress: made once
+  // the taximeter and the race are there): its store and the wallet it spends from in the drive's store.
+  // (progress/index.js `progressCore(ctx.meter)`: the shop spends from the game's one taximeter, the one
+  // the fares and the race book into; here the meter of the shift or race on now, else one of its own,
+  // each on the drive's one store, so the wallet a panel shows has the purchase in it at once)
+  const ownMeter = harness || options.garage === false ? null : createTaximeter(hintStore);
+  const walletMeter = {
+    adjust: (id, cents) => (shift ? shift.adjust(id, cents) : race ? race.adjust(id, cents) : ownMeter.adjust(id, cents)),
+    read: () => (shift ? shift.wallet() : race ? race.wallet() : ownMeter.read()),
+  };
+  const garage = ownMeter ? createProgressSession({ storage: hintStore, meter: walletMeter }) : null;
 
   /**
    * The side streets' kerbs the stream has up now, for the app to draw as the game's curb view does
@@ -2127,13 +2156,16 @@ export function createDriveCore(source, options = {}) {
   function startRace(raceOptions = {}) {
     if (!slice.race) throw Error('this slice has no race');
     reset(false, true);
+    adoptKept(raceOptions.kept, raceOptions.kept !== undefined);
     race = createRaceSession({
       def: slice.race, route, world, ground, tireHeight: tyre, harness,
       feel: harness ? null : (c, springs) => surface.sample(c, springs, kerbContact),
       // (main.js nearbyObjects: the roadside, the public art, then the parked cars, the traffic, the neighbourhood's kerb cars)
       street: harness ? null : around,
       traffic,
-    }, raceOptions);
+      // (race/index.js reads the garage's hook, globalThis.__fogCityProgress: the upgraded tune, the stories at the line)
+      progress: garage,
+    }, { ...raceOptions, storage: hintStore });
     // (race/index.js: `createRaceFx(scene, camera, ground, { surface: body.surface, ... })`, main.js's
     // body.surface `(x, z) => surface.kind(x, z)`: rubber is laid on the pavement only)
     raceFx = harness || options.raceFx === false ? null : createSliceRaceFx({ ground, surface: (x, z) => surface.kind(x, z) });
@@ -2169,7 +2201,8 @@ export function createDriveCore(source, options = {}) {
   function startShift(shiftOptions = {}) {
     if (!guide) throw Error('a taxi shift needs the street\'s traffic');
     reset(false);
-    shift = createFareSession(fareHost(), { kept: shiftOptions.kept, tick });
+    adoptKept(shiftOptions.kept, shiftOptions.kept !== undefined);
+    shift = createFareSession(fareHost(), { kept: shiftOptions.kept, tick, storage: hintStore });
     // (main.js attachSticky and attachLivelyFares: the fare run and its show, on the shift's own
     // record and wallet; `wall`: the app's clock as the shift starts, for the record's stamp)
     run = createFareRun({ storage: shift.storage, request: () => shift.request(car, true), adjust: shift.adjust }, { ms: runMs(tick, DT), wall: finite(shiftOptions.wall) });
@@ -2244,7 +2277,7 @@ export function createDriveCore(source, options = {}) {
     fleet?.keepOut([]);
     kept = keepOutLookup([]);
     life?.keepOut([]);
-    shift = createFareSession(fareHost(), { kept: store, tick });
+    shift = createFareSession(fareHost(), { kept: store, tick, storage: hintStore });
     parkBooked = shift.book(trip, true);
     legBest = navigation.nearest(car.x, car.z).s;
     const near = route.nearest(car.x, car.z);
@@ -2451,6 +2484,8 @@ export function createDriveCore(source, options = {}) {
     // (main.js step, its tick counted: a held stop the cab has driven away from is given back)
     if ((tick + 1) % KERB_RELEASE_TICKS === 0) releaseStops();
     if (driver) raw = driver();
+    // (garage-view.js open: "the game does not see keys or the gamepad while the garage is open")
+    if (garage?.isOpen() && !race) raw = {};
     // (with the player's own hands on the wheel, or in a race, the rule is still read: main.js step)
     if (guide && guide.readAt !== tick + 1) readRule(navigation.nearest(car.x, car.z));
     if (raw.putAt) {
@@ -2682,9 +2717,21 @@ export function createDriveCore(source, options = {}) {
     if (race?.paidFinish() && !parkTried) { parkTried = true; startParkRide(); }
     stepRun();
     stepPlayground(guided);
+    stepGarage();
     parkedView();
     kerbWholeView();
     return frame();
+  }
+
+  /**
+   * The garage's frame after the tick (progress/index.js frame, once a drawn frame after main.js's):
+   * the marker at the Pier 39 entrance, opening the garage for a cab standing in its ring while no race
+   * is on (`const busy = Boolean(ctx.race?.active?.())`).
+   */
+  function stepGarage() {
+    if (!garage) return;
+    garage.frame(car, Boolean(race?.active()));
+    for (const e of garage.takeEvents()) events.push(e);
   }
 
   /** A controller in the standard gamepad layout, as the Gamepad the game's race key map reads. */
@@ -3146,6 +3193,7 @@ export function createDriveCore(source, options = {}) {
       resetHint: RESET_REASONS[resetShown.reason] ?? 0, resetCountdown: resetShown.countdown ?? -1, resetTip: resetShown.tip ? 1 : 0,
       run: run ? run.state() : FARE_RUN_STATES.none,
       playground: playground ? playground.phase() : PLAYGROUND_PHASES.free, playgroundVersion: playground ? playground.version() : 0,
+      garage: garage?.isOpen() ? 1 : 0, garageVersion: garage ? garage.version() : 0,
       soil: trails ? trails.soilVersion() : 0,
     };
   }
@@ -3165,6 +3213,8 @@ export function createDriveCore(source, options = {}) {
 
   /** Events since the last call: the car's (hit, land, topple, recover, sound) and the race's (count, go, cell, boost, drift, lead, caption, finish, ...). */
   function takeEvents() {
+    // (the garage's own since its last tick: a button pressed between ticks, a horn played, a purchase)
+    if (garage) for (const e of garage.takeEvents()) events.push(e);
     const out = race ? [...events, ...race.takeEvents()] : shift ? [...events, ...shift.takeEvents()] : events;
     events = [];
     return out;
@@ -3271,7 +3321,7 @@ export function createDriveCore(source, options = {}) {
      * event carries each change. Races and shifts are handed it as they start.
      */
     keep(kept = {}) {
-      for (const [key, text] of Object.entries(kept ?? {})) if (typeof text === 'string') deviceKept[key] = text;
+      adoptKept(kept);
       resetHint = { ...resetHint, saved: readResetHint(hintStore) };
       playground?.restore(hintStore);
     },
@@ -3390,6 +3440,28 @@ export function createDriveCore(source, options = {}) {
     playgroundClock: (ms) => { if (Number.isFinite(ms)) playgroundWall = ms; },
     playgroundState: () => playground?.state() ?? null,
     playgroundSeen: () => playgroundSeen,
+    /**
+     * The garage and shop (core/progress-session.mjs): its marker at the Pier 39 entrance (GARAGE_MARKER:
+     * where, the ring, the disc and the tag as progress/index.js draws them) and the screen's words; null
+     * without one.
+     */
+    // (the marker stands on the game's ground there, index.js `y = ctx.ground?.(GARAGE_MARKER.x, GARAGE_MARKER.z) ?? 0`, lifted `lift`)
+    garageInfo: () => (garage ? { marker: GARAGE_MARKER, y: ground(GARAGE_MARKER.x, GARAGE_MARKER.z), words: { title: GARAGE_WORDS.title, place: GARAGE_WORDS.place, aria: GARAGE_WORDS.aria }, hornRate: HORN_RATE } : null),
+    /** What the garage screen shows now (progress-session.mjs text: its tabs, tiles, detail, rivals, toast and the marker's state). */
+    garageText: () => (garage ? garage.text() : null),
+    /** A key of the garage's (garage-view.js: 'up' 'down' 'left' 'right' focus, 'prev' 'next' tabs, 'press', 'back'). */
+    garageKey: (k) => Boolean(garage?.key(String(k))),
+    /** A button of the garage's pressed by its id (back, car:<id>, tab:<id>, item:<id>, play, main, fares, race). */
+    garagePress: (id) => Boolean(garage?.press(String(id))),
+    /** The pause menu's "Garage and shop" (progress/index.js: `openGarage(gameCtx)`); the start of a race closes it. */
+    openGarage: (tab) => { if (!garage || race?.active()) return false; garage.open(tab ? String(tab) : undefined); return true; },
+    closeGarage: () => { garage?.close(); },
+    /** The taxi's paint (progress-session.mjs paintLook: the one on view while the garage previews) and horn as chosen. */
+    garageLoadout: () => garage?.loadout() ?? null,
+    /** A shop horn's samples (horns.mjs hornSamples: { samples, rate, loop, seconds }); null for the stock horn. */
+    hornSamples: (id) => garage?.hornSamples(String(id)) ?? null,
+    /** For the tests: the garage session itself. */
+    garage: () => garage,
     fareRunText: () => (run ? { panel: run.text(), ...run.shown() } : null),
     /** The fare run's end card once it is over (fare-run.mjs result), or null. */
     fareRunResult: () => run?.result() ?? null,

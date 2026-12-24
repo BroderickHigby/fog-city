@@ -209,6 +209,23 @@ final class DriveSession {
     private var contact: ContactAudio?
     /// The taxi's horn, and its button as last read.
     private var horn: HornAudio?
+    /// The game's garage and shop (core/progress-session.mjs): its card in front of the driver while it
+    /// is open, the turntable's copy of the cab beside the card and its turn, the marker at the Pier 39
+    /// entrance, the cab's paint, whether the garage was open after the last frame, and the rate the
+    /// shop's horns are drawn at.
+    private var garageCard: Entity?
+    private var turntable: Entity?
+    private var turntableSpin = Double.pi + 0.7
+    private var turntableNew = false
+    /// The horn's button was down as the garage closed (A pressed its last button): no horn until it is let go.
+    private var hornBlocked = false
+    private var garageMarker: GarageMarker?
+    private var garageShow = 260.0
+    private var garageAt = SIMD2<Double>(0, 0)
+    private var cabPaint: CabPaint?
+    private var garageOpen = false
+    private var garageOpened = false
+    private var hornRate = 22_050
     /// The walkers' shoes, heard from their feet (the game's footsteps.mjs, in the core).
     private var footsteps: FootstepAudio?
     private var hornKey = HornKey()
@@ -435,9 +452,12 @@ final class DriveSession {
                 world.addChild(place)
                 await Task.yield()
             }
-            let cab = try builder.entity(for: FCMeshFile(contentsOf: dir.appendingPathComponent(manifest.cab.file)), name: "cab")
+            let cabFile = try FCMeshFile(contentsOf: dir.appendingPathComponent(manifest.cab.file))
+            let cab = try builder.entity(for: cabFile, name: "cab")
             body.addChild(cab)
             cabModel = cab
+            // (the paint the garage gives the taxi, laid over the cab's own as apply-loadout.js lays it)
+            cabPaint = CabPaint(file: cabFile, cab: cab)
             cab.forEachModel { $0.components.set(GroundingShadowComponent(castsShadow: true)) }
             if let wheel = cab.findEntity(named: "steering_wheel"), let spec = manifest.cab.steeringWheel {
                 steeringWheel = (wheel, wheel.transform, Float(spec.radPerSteer))
@@ -953,6 +973,20 @@ final class DriveSession {
                     say("could not load the playground's markers \(scene.file): \(error)")
                 }
             }
+            // The garage's marker at the Pier 39 entrance, as progress/index.js draws it; the drive says where.
+            if let listed = runner.sync({ $0.core.garageInfo() }), let info = listed {
+                do {
+                    let marker = try GarageMarker(info: info)
+                    world.addChild(marker.root)
+                    garageMarker = marker
+                    garageShow = info.marker.show
+                    garageAt = SIMD2(info.marker.x, info.marker.z)
+                    hornRate = info.hornRate
+                    say("the garage's marker at \(info.words.place), \(Int(info.marker.r)) m ring")
+                } catch {
+                    say("could not make the garage's marker: \(error)")
+                }
+            }
             // The F line's streetcars: the game's PCC car; the drive runs the line and says where each car is.
             if let scene = manifest.streetcars, let listed = runner.sync({ $0.core.streetcars() }), let info = listed {
                 do {
@@ -1322,7 +1356,12 @@ final class DriveSession {
         rivalCars[id] = car
     }
 
-    func attach(controlPanel: Entity?, hud: Entity?, pause: Entity?, loading: Entity?, race: Entity? = nil) {
+    func attach(controlPanel: Entity?, hud: Entity?, pause: Entity?, loading: Entity?, race: Entity? = nil, garage: Entity? = nil) {
+        if let garage {
+            root.addChild(garage)
+            garage.isEnabled = false
+            garageCard = garage
+        }
         let eye = manifest.map { SIMD3<Float>($0.eye) } ?? SIMD3<Float>(-0.37, 1.155, 0.855)
         func face(_ e: Entity, at p: SIMD3<Float>) {
             e.position = p
@@ -1391,9 +1430,21 @@ final class DriveSession {
             radio.host = model.bayFmHost
             return radio
         }()
-        var asked = model.takeCommands() + input.pressed(pad: pad)
+        var asked = model.takeCommands()
+        // (while the garage is open the game reads its keys and pad, and none of its own: garage-view.js
+        // "B would get out of the taxi, A would honk"; the drive's buttons are still read so that a
+        // button held as it closes is not taken as a press)
+        let driveButtons = input.pressed(pad: pad)
+        if garageOpen {
+            for key in input.garageKeys(pad: pad, opened: garageOpened) { asked.append(.garageKey(key)) }
+            garageOpened = false
+        } else {
+            asked += driveButtons
+        }
         // the horn sounds while held, and a press turns the nearest people to look (main.js `horn`, `hornHeld`)
-        let honking = model.phase == .driving && HornKey.isDown(pad: pad, touch: model.touch, key: input.hornKey())
+        let hornDown = HornKey.isDown(pad: pad, touch: model.touch, key: input.hornKey())
+        if garageOpen { hornBlocked = true } else if !hornDown { hornBlocked = false }
+        let honking = !garageOpen && !hornBlocked && model.phase == .driving && hornDown
         switch hornKey.update(honking) {
         case .press?:
             horn?.press()
@@ -1404,6 +1455,13 @@ final class DriveSession {
             break
         }
         let out = runner.frame(dt: rawDt, inputs: inputs, commands: asked)
+        let garageNow = out.frame[.garage] > 0.5
+        if garageNow != garageOpen {
+            garageOpen = garageNow
+            garageOpened = garageNow
+            if garageNow { horn?.release() }
+            showGarageCard(garageNow)
+        }
 
         if out.restarted {
             // (the drive may start somewhere the streams have not made: they make it before it is drawn)
@@ -1434,6 +1492,7 @@ final class DriveSession {
             case "rumble": if model.rumble, let pulse = RumblePulse(event) { input.rumble(pulse) }
             case "water": waterSplash?.begin(event)
             case "store": model.raceKept = runner.kept
+            case "garage": garageEvent(event)
             default: break
             }
         }
@@ -1452,6 +1511,8 @@ final class DriveSession {
             case .finished: model.phase = .finished; model.assist.moving = false
             }
             showPauseCard(out.phase != .driving)
+            // (the garage's card stands aside while the pause card is up)
+            if garageOpen { garageCard?.isEnabled = out.phase == .driving }
         }
         // (held by the race's own pause, the 3, 2, 1 before it runs again, nothing moves or sounds)
         let running = out.phase == .driving && !out.hold.holdsSim
@@ -1528,6 +1589,14 @@ final class DriveSession {
         thatchShade?.update(x: out.frame[.x], z: out.frame[.z], groundY: out.frame[.y])
         fareMarks?.update(out.fareMark, style: runner.shift?.mark)
         playgroundMarkers?.update(dt: dt, eye: e, shown: (out.hud ?? model.hud).playground?.view)
+        // (the garage's marker within its 260 m, as the core shows it; the taxi's paint and horn; the turntable)
+        let garageD = simd_distance(SIMD2(out.frame[.x], out.frame[.z]), garageAt)
+        garageMarker?.update(ms: runner.time * 1000, shown: garageD < garageShow)
+        if let loadout = (out.hud ?? model.hud).loadout { applyLoadout(loadout) }
+        if let table = turntable, garageOpen {
+            if !model.reduceMotion { turntableSpin += dt * 0.22 }
+            table.orientation = simd_quatf(angle: Float(turntableSpin), axis: [0, 1, 0])
+        }
         streetcars?.update(out.streetcars, viewer: e)
         streetcars?.riders(out.streetcarRiders, poses: out.streetcars, viewer: e)
         cableCars?.update(out.cableCars, crew: out.cableCrew, viewer: e)
@@ -1587,6 +1656,105 @@ final class DriveSession {
             line += ", \(animals?.shown ?? 0) dogs and pigeons (\(animals?.meshes ?? 0) poses made, \(animals?.exact ?? 0) dogs at their own pose, \(animals?.written ?? 0) written), \(boats?.shown ?? 0) boats, \(airTaxis?.shown ?? 0) air taxis, \(publicArt?.shown ?? 0) pieces of public art, \(parkLife?.groups ?? 0) groups in the parks (\(parkLife?.parts ?? 0) parts, \(parkProps?.props ?? 0) props), \(kites?.props ?? 0) kite pieces, \(trailBikes?.count ?? 0) trail bikes, \(trailKites?.props ?? 0) trail kite pieces, \(tyreSoil?.drawn ?? 0) bits of soil"
             line += ", \(grassBlades?.stats.tufts ?? 0) grass tufts (most \(grassBlades?.stats.most ?? 0)), \(thatchShade?.stats.triangles ?? 0) thatch triangles (most \(thatchShade?.stats.most ?? 0)), \(groveTrees?.stats.trees ?? 0) park trees near (\(groveTrees?.stats.triangles ?? 0) triangles, most \(groveTrees?.stats.most ?? 0), \(groveTrees?.waiting ?? 0) waiting, \(groveTrees?.stats.written ?? 0) written in \(groveTrees?.stats.buckets ?? 0) buckets, mesh made \(groveTrees?.stats.made ?? 0) times)\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)"
             say(line)
+        }
+    }
+
+    /// The garage's card in front of the driver while it is open (as the pause card is placed, a
+    /// little nearer), and the turntable's copy of the cab beside it (garage-view.js's turntable:
+    /// turning 0.22 rad a second, still under Reduce Motion).
+    private func showGarageCard(_ show: Bool) {
+        guard let card = garageCard else { return }
+        card.isEnabled = show
+        guard show else { return }
+        place(card, distance: 1.0, drop: 0.1)
+        // (the card's own size, without the turntable beside it)
+        turntable?.removeFromParent()
+        let bounds = card.visualBounds(relativeTo: card)
+        if turntable == nil, let cab = cabModel {
+            let copy = cab.clone(recursive: true)
+            copy.name = "garage-turntable"
+            copy.forEachModel { $0.components.remove(GroundingShadowComponent.self) }
+            let stand = Entity()
+            stand.name = "garage-stand"
+            stand.addChild(copy)
+            copy.scale = SIMD3(repeating: 0.09)
+            copy.position = .zero
+            turntable = stand
+            turntableNew = true
+        }
+        if let stand = turntable {
+            card.addChild(stand)
+            // (to the card's right, its foot at the card's lower third)
+            let right = bounds.isEmpty ? 0.6 : bounds.max.x
+            let low = bounds.isEmpty ? -0.15 : bounds.min.y + (bounds.max.y - bounds.min.y) * 0.3
+            stand.position = SIMD3(right + 0.3, low, 0.1)
+        }
+    }
+
+    /// An entity of the root's in front of the head, `distance` m ahead and `drop` m down, facing the eyes.
+    private func place(_ card: Entity, distance: Float, drop: Float) {
+        guard let c = runner?.calibration else { return }
+        let ahead = SIMD3<Float>(-sin(c.yaw), 0, -cos(c.yaw))
+        var position = c.head + ahead * distance
+        if let h = head.head() {
+            let forward = -SIMD3<Float>(h.columns.2.x, 0, h.columns.2.z)
+            let flat = simd_length(forward) > 1e-3 ? simd_normalize(forward) : ahead
+            position = SIMD3(h.columns.3.x, h.columns.3.y, h.columns.3.z) + flat * distance
+            card.orientation = simd_quatf(from: SIMD3(0, 0, 1), to: -flat)
+        } else {
+            card.orientation = simd_quatf(from: SIMD3(0, 0, 1), to: -ahead)
+        }
+        position.y -= drop
+        card.position = position
+    }
+
+    /// The game's garage told something (core/progress-session.mjs events): a horn's Play once, or the
+    /// closed shop's Take fares and Race (shop-view.js: a shift, a race from the grid).
+    private func garageEvent(_ event: DriveEvent) {
+        switch event.what {
+        case "horn":
+            guard let id = event.id else { return }
+            loadHorn(id)
+            horn?.preview(id)
+        case "fares":
+            // (on a shift the fares already come, as the game's hail does once pressed: the garage only goes)
+            if model.choice == .shift, model.phase == .driving { return }
+            model.choice = .shift
+            model.send(.start(model.nextPlan()))
+        case "race":
+            model.choice = .race
+            model.send(.start(model.nextPlan()))
+        default:
+            break
+        }
+    }
+
+    /// A shop horn's samples from the drive (horns.mjs, in the game's code) made a sound once.
+    private func loadHorn(_ id: String) {
+        guard let horn, !horn.has(id), let runner else { return }
+        let samples = runner.sync { $0.core.hornSamples(id) } ?? []
+        // (a tune plays once, a sustained horn loops: the tile's word for it, else the taxi's own horn's)
+        var loop = true
+        if let tile = model.hud.garage?.items.first(where: { $0.id == id }), let own = tile.loop {
+            loop = own
+        } else if let loadout = model.hud.loadout, loadout.horn == id {
+            loop = loadout.hornLoop
+        }
+        horn.load(id: id, samples: samples, rate: hornRate, loop: loop)
+    }
+
+    /// The taxi as the garage has it (apply-loadout.js createLoadout apply): its paint and its horn.
+    private func applyLoadout(_ loadout: GarageLoadout) {
+        let roots = [cabModel, turntable].compactMap { $0 }
+        // (a turntable made since the last paint takes the paint too, even one still being painted)
+        cabPaint?.apply(loadout.paint, to: roots, force: turntableNew)
+        turntableNew = false
+        if let horn, horn.chosen != loadout.horn {
+            if loadout.horn != "stock", !horn.has(loadout.horn), let runner {
+                let samples = runner.sync { $0.core.hornSamples(loadout.horn) } ?? []
+                horn.load(id: loadout.horn, samples: samples, rate: hornRate, loop: loadout.hornLoop)
+            }
+            horn.choose(loadout.horn)
         }
     }
 

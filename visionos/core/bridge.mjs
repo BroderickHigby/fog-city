@@ -442,5 +442,23 @@ export function createBridge(sliceText, options = {}) {
     playgroundLook: (x, z, fx, fz) => { core.playgroundLook(Number(x), Number(z), Number(fx), Number(fz)); },
     /** The app's clock (ms since 1970), which a kept best is stamped with. */
     playgroundClock: (ms) => { core.playgroundClock(Number(ms)); },
+    /**
+     * The game's garage and shop (drive-core.mjs garageInfo), as JSON text: { marker (index.js
+     * GARAGE_MARKER and how its ring, disc and tag are drawn), words, hornRate }, or "null".
+     */
+    garageInfo: () => JSON.stringify(core.garageInfo()),
+    /** What the garage screen shows (core/progress-session.mjs text), as JSON text; read when the frame's garageVersion moves. */
+    garageText: () => JSON.stringify(core.garageText()),
+    /** A key in the garage: up, down, left, right (focus), prev, next (tabs), press (A), back (B). True when the screen took it. */
+    garageKey: (k) => core.garageKey(String(k)),
+    /** A button on the garage screen pressed by its id (back, car:<id>, tab:<id>, item:<id>, main, play, fares, race). */
+    garagePress: (id) => core.garagePress(String(id)),
+    /** Open the garage on a tab (the pause menu's Garage and shop); false while a race is on. */
+    openGarage: (tab) => core.openGarage(tab ? String(tab) : undefined),
+    closeGarage: () => { core.closeGarage(); },
+    /** The taxi's paint and horn now, as JSON text (core/progress-session.mjs loadout: paintLook, horn, hornLoop). */
+    garageLoadout: () => JSON.stringify(core.garageLoadout()),
+    /** A shop horn's samples at garageInfo's hornRate (horns.mjs hornSamples), empty for the stock horn. */
+    hornSamples: (id) => { const h = core.hornSamples(String(id)); return h ? Float64Array.from(h.samples) : new Float64Array(0); },
   };
 }

@@ -1851,7 +1851,10 @@ test('the horn still sounds as street-audio.js plays the stock one, is read as m
   has(core, 'noticeHorn(crowd, car);');
   // -- the app reads the same three and presses once a press
   has(controls, 'public static func isDown(pad: PadState?, touch: TouchState, key: Bool) -> Bool { key || (pad?.a ?? false) || touch.horn }');
-  has(app, 'let honking = model.phase == .driving && HornKey.isDown(pad: pad, touch: model.touch, key: input.hornKey())');
+  // (not while the garage is open, which reads A as its own: garage-view.js "A would honk"; nor until a
+  // button held as it closes is let go)
+  has(app, 'let hornDown = HornKey.isDown(pad: pad, touch: model.touch, key: input.hornKey())');
+  has(app, 'let honking = !garageOpen && !hornBlocked && model.phase == .driving && hornDown');
   inOrder(loop, ['case .horn:', 'guard phase == .driving else { break }', 'core.horn()'], 'DriveLoop.swift, the horn');
   assert.deepEqual(missed, [], 'lines of the game or of the app that have moved');
 });
@@ -6048,5 +6051,133 @@ test('a fare\'s kerb is still held clear as main.js, fare-kerb.mjs and street-li
   ], 'core/fare-session.mjs');
   assert.ok(read('waterfront/race/index.js').includes("active: () => ACTIVE.includes(state.phase) || state.phase === 'offered',"), 'race/index.js active');
   assert.ok(read('visionos/core/race-session.mjs').includes("active: () => RACE_ACTIVE.includes(state.phase) || state.phase === 'offered',"), 'and the core\'s race');
+  assert.deepEqual(missed, [], 'lines of the game or the core that have moved');
+});
+
+test('the garage and shop are still the game\'s: progress/index.js\'s marker, hooks and card, garage-view.js\'s words, apply-loadout.js\'s paint', async () => {
+  const index = read('waterfront/progress/index.js'), view = read('waterfront/progress/garage-view.js');
+  const shopView = read('waterfront/progress/shop-view.js'), storyView = read('waterfront/progress/story-view.js');
+  const loadout = read('waterfront/progress/apply-loadout.js'), raceIndex = read('waterfront/race/index.js');
+  const core = read('visionos/core/drive-core.mjs'), session = read('visionos/core/progress-session.mjs'), race = read('visionos/core/race-session.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  const { GARAGE_MARKER, GARAGE_WORDS, COURSE_NAMES, PAINT_BELT } = await import('../core/progress-session.mjs');
+  const m = GARAGE_MARKER;
+  // -- the marker (index.js): where, how near, how still, how long; the core's numbers are its
+  inOrder(index, [
+    `export const GARAGE_MARKER = Object.freeze({ x: ${m.x}, z: ${m.z}, r: ${m.r}, leave: ${m.leave}, still: ${String(m.still).replace(/^0/, '')}, wait: ${String(m.wait).replace(/^0/, '')} });`,
+    `const COURSE_NAMES = { north: '${COURSE_NAMES.north}', wharf: '${COURSE_NAMES.wharf.replace("'", "\\'")}', ggp: '${COURSE_NAMES.ggp}', alamo: '${COURSE_NAMES.alamo}', hills: '${COURSE_NAMES.hills}' };`,
+    'const { createGarage } = await import(\'./garage-view.js\');',
+    `const ring = new T.Mesh(new T.RingGeometry(GARAGE_MARKER.r - .45, GARAGE_MARKER.r, ${m.ring.segments}), new T.MeshBasicMaterial({ color: 0x46c8ff, transparent: true, opacity: .55, depthWrite: false, side: T.DoubleSide }));`,
+    'const disc = new T.Mesh(new T.CircleGeometry(GARAGE_MARKER.r - .45, 48), new T.MeshBasicMaterial({ color: 0x46c8ff, transparent: true, opacity: .12, depthWrite: false }));',
+    `g.fillText('${m.tag.text}', 128, 40);`, `tag.scale.set(${m.tag.width}, ${m.tag.height}, 1);`, `tag.position.y = ${m.tag.up};`,
+    'marker.position.set(GARAGE_MARKER.x, y + .2, GARAGE_MARKER.z);',
+    'const dt = Math.min(.1, (now - last) / 1000); last = now;',
+    `marker.visible = d < ${m.show};`,
+    'if (marker.visible) marker.children[0].material.opacity = .45 + .2 * Math.sin(now / 300);',
+    'const busy = Boolean(ctx.race?.active?.());',
+    'markerState.near = d < GARAGE_MARKER.r;',
+    'if (d > GARAGE_MARKER.leave) markerState.armed = true;',
+    'still = markerState.near && Math.hypot(car.speed ?? 0, car.lateral ?? 0) < GARAGE_MARKER.still ? still + dt : 0;',
+    'if (still >= GARAGE_MARKER.wait && markerState.armed && !busy && !c.garage?.isOpen?.()) {',
+    'markerState.armed = false; markerState.opens++;',
+  ], 'progress/index.js marker');
+  inOrder(session, [
+    'const now = frames * FRAME_MS, dt = Math.min(0.1, (now - lastMs) / 1000);',
+    'if (d > GARAGE_MARKER.leave) marker.armed = true;',
+    'still = near && Math.hypot(car.speed ?? 0, car.lateral ?? 0) < GARAGE_MARKER.still ? still + dt : 0;',
+    'if (still >= GARAGE_MARKER.wait && marker.armed && !busy && !open) {',
+    'marker.armed = false; marker.opens++;',
+  ], 'core/progress-session.mjs marker');
+  // -- the race's hook (index.js) and where the race calls it (race/index.js), and the core's
+  inOrder(index, [
+    'if (v !== \'taxi\') return tune;',
+    'return upgradedTune(tune, store.get().owned.upgrade, { stock: stock() });',
+    'const out = recordRace(d.rivals, race, d.races);',
+    'if (!out.counted) return;',
+    'd.races = [...d.races, race.id].slice(-32);',
+    'for (const e of events) if (e.type === \'won\') store.grant(\'car\', e.car, \'rival\');',
+    'if (e.type === \'line\' || e.type === \'lost\' || e.type === \'won\') rows.push([first, \'“\' + e.text + \'”\']);',
+    `if (e.type === 'offer') rows.push(['${GARAGE_WORDS.rowRematch}', first + '${GARAGE_WORDS.rowAsks}' + COURSE_NAMES[STORIES[e.rival].home]]);`,
+    `if (e.type === 'won') rows.push(['${GARAGE_WORDS.rowGarage}', (itemOf('car', e.car)?.name ?? 'The car') + '${GARAGE_WORDS.rowCarYours}']);`,
+    `if (lastRace.stock) rows.push(['${GARAGE_WORDS.rowCar}', '${GARAGE_WORDS.rowStock}']);`,
+    'const want = store.get().owned.upgrade.includes(\'nitro-tank\') && !stock() && (ctx.vehicle?.() ?? \'taxi\') === \'taxi\';',
+    'const f = Math.max(0, Math.min(1, (units - BOOST.max) / BOOST.pip));',
+  ], 'progress/index.js hooks');
+  inOrder(session, [
+    'return upgradedTune(tune, store.get().owned.upgrade, { stock: false });',
+    'const r = recordRace(d.rivals, race, d.races);',
+    'for (const e of out) if (e.type === \'won\') store.grant(\'car\', e.car, \'rival\');',
+    'if (e.type === \'line\' || e.type === \'lost\' || e.type === \'won\') rows.push([first, \'“\' + e.text + \'”\']);',
+    'const bottles = () => (store.get().owned.upgrade.includes(\'nitro-tank\') ? (BOOST.max + BOOST.pip) / BOOST.pip : BOOST.max / BOOST.pip);',
+  ], 'core/progress-session.mjs hooks');
+  inOrder(raceIndex, [
+    'try { progress()?.raceFinished?.({ id: session + \':\' + e.raceId, order: finalOrder, position, how: e.how, course: course.id, rematch: rematch?.rival ?? null }); }',
+    'tune = progress()?.raceTune?.(tune) ?? tune;',
+  ], 'race/index.js');
+  inOrder(race, ['if (base) base = progress()?.raceTune?.(base) ?? base;'], 'core/race-session.mjs tune');
+  inOrder(race, [
+    'try { progress()?.raceFinished?.({ id: session + \':\' + e.raceId, order: keys, position: place, how: e.how, course: course.id, rematch: null }); }',
+    'boost: { pip: BOOST.pip, pips: (progress()?.bottles?.() ?? BOOST.pips), max: (progress()?.bottles?.() ?? BOOST.pips) * BOOST.pip },',
+  ], 'core/race-session.mjs');
+  inOrder(core, [
+    'const walletMeter = {',
+    'const garage = ownMeter ? createProgressSession({ storage: hintStore, meter: walletMeter }) : null;',
+    'garage: garage?.isOpen() ? 1 : 0, garageVersion: garage ? garage.version() : 0,',
+  ], 'drive-core.mjs');
+  inOrder(core, ['if (driver) raw = driver();', 'if (garage?.isOpen() && !race) raw = {};'], 'drive-core.mjs advance');
+  // -- the screen's words (garage-view.js, shop-view.js, story-view.js), each in its file
+  const quoted = (text, s) => text.includes(`'${s.replace(/'/g, "\\'")}'`) || text.includes(`"${s}"`) || text.includes('`' + s);
+  inOrder(view, ['const TABS = Object.freeze([' + GARAGE_WORDS.tabs.map(([k, v]) => `['${k}', '${v}']`).join(', ') + ']);'], 'garage-view.js TABS');
+  inOrder(view, ['const UPGRADE_STAT = { ' + Object.entries(GARAGE_WORDS.upgradeStat).map(([k, v]) => (k.includes('-') ? `'${k}'` : k) + `: '${v}'`).join(', ') + ' };'], 'garage-view.js UPGRADE_STAT');
+  inOrder(view, ['const UPGRADE_ICON = { ' + Object.entries(GARAGE_WORDS.upgradeIcon).map(([k, v]) => (k.includes('-') ? `'${k}'` : k) + `: '${v}'`).join(', ') + ' };'], 'garage-view.js UPGRADE_ICON');
+  inOrder(view, [`const hint = tab === 'upgrade' ? '${GARAGE_WORDS.hints.upgrade}' : tab === 'horn' ? '${GARAGE_WORDS.hints.horn}' : '${GARAGE_WORDS.hints.paint}';`], 'garage-view.js hint');
+  inOrder(view, [`if (!r.ok) { say(r.reason === 'owned' ? '${GARAGE_WORDS.alreadyYours}' : '${GARAGE_WORDS.notThisTime}'); render(); return; }`], 'garage-view.js toast');
+  for (const key of ['rivalsHint', 'upgradeRaces', 'play', 'yourTaxi', 'fitted', 'isYours', 'closedDetail', 'owned']) if (!quoted(view, GARAGE_WORDS[key])) missed.push(`garage-view.js: ${key} ${GARAGE_WORDS[key]}`);
+  for (const key of ['closedTitle', 'closedWhy', 'takeFares']) if (!quoted(shopView, GARAGE_WORDS[key])) missed.push(`shop-view.js: ${key} ${GARAGE_WORDS[key]}`);
+  for (const key of ['rivalWon', 'prizeDim', 'rematchReady', 'rematchNote']) if (!quoted(storyView, GARAGE_WORDS[key])) missed.push(`story-view.js: ${key} ${GARAGE_WORDS[key]}`);
+  // -- the paint (apply-loadout.js): the yellow it takes, the belt of a two-tone, the mask's arithmetic,
+  // which core/progress-session.mjs paintTexel carries line for line
+  inOrder(loadout, [
+    `const BELT = ${String(PAINT_BELT).replace(/^0/, '')};`,
+    'const STOCK_YELLOW = new T.Color(\'#f2b51d\');',
+    'vec3 pgTarget = mix(uPgBody, uPgTop, uPgTwo * smoothstep(uPgBelt - 0.012, uPgBelt + 0.012, vPgY));',
+    'float near = 1.0 - smoothstep(0.08, 0.22, distance(normalize(c + 1e-4), normalize(uPgStock)));',
+    'float sat = smoothstep(0.08, 0.22, max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)));',
+    'float lum = dot(c, vec3(0.2126, 0.7152, 0.0722)) / max(1e-3, dot(uPgStock, vec3(0.2126, 0.7152, 0.0722)));',
+    'pgMask = near * sat;',
+    'if (uPgOn > 0.5) diffuseColor.rgb = mix(c, pgTarget * lum, pgMask);',
+  ], 'apply-loadout.js');
+  inOrder(session, [
+    'const a = unit([c[0] + 1e-4, c[1] + 1e-4, c[2] + 1e-4]), b = unit(stock);',
+    'const near = 1 - smooth(0.08, 0.22, Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]));',
+    'const sat = smooth(0.08, 0.22, Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]));',
+    'const lum = luma(c) / Math.max(1e-3, luma(stock));',
+    'return [0, 1, 2].map((i) => c[i] + (target[i] * lum - c[i]) * mask);',
+  ], 'core/progress-session.mjs paintTexel');
+  // -- the horns at the rate the core asks for (horns.mjs's default, as garage-view.js asks), and the
+  // bridge's garage calls, each one DriveCore.swift makes
+  // (a page's start finishes a purchase left pending, as the core's session does when it is made; the
+  // device's record handed over is read afresh, a race's or a shift's start handing over the whole of it)
+  inOrder(read('waterfront/progress/index.js'), ["try { core.shop.recover(); } catch (error) { console.warn('[progress] recover', error); }"], 'progress/index.js recover');
+  inOrder(read('visionos/core/progress-session.mjs'), ['try { shop.recover(); } catch { /* nothing to finish */ }'], 'core/progress-session.mjs recover');
+  inOrder(read('visionos/core/drive-core.mjs'), ['const adoptKept = (kept, whole = false) => {', 'garage?.reload();', "adoptKept(raceOptions.kept, raceOptions.kept !== undefined);", "adoptKept(shiftOptions.kept, shiftOptions.kept !== undefined);"], 'drive-core.mjs adoptKept');
+  const { HORN_RATE } = await import('../core/progress-session.mjs');
+  inOrder(read('waterfront/progress/horns.mjs'), [`export function hornSamples(id, rate = ${HORN_RATE}) {`], 'horns.mjs');
+  inOrder(read('waterfront/street-audio.js'), ['custom = sound?.samples?.length && sound.rate ? { loop: Boolean(sound.loop), buffer: null, sound } : null;', 'if (!held && sounding && sounding.once) { sounding = null; return; }', 'voice.loop = !custom || custom.loop;'], 'street-audio.js horn');
+  inOrder(view, ['street.horn(true);', "setTimeout(() => { street.horn(false); const c = chosenOf('horn'); street.setHorn(c === 'stock' ? null : hornSamples(c)); }, 600);", 'if (!pad || performance.now() - openSince < 250) return;', 'if (edge(12) || edge(14)) stepMenuFocus(root, -1);', 'if (edge(13) || edge(15)) stepMenuFocus(root, 1);', 'if (edge(4)) cycleTab(-1);', 'if (edge(5)) cycleTab(1);', 'if (edge(1)) close();'], 'garage-view.js playHorn and pollPad');
+  const bridge = read('visionos/core/bridge.mjs'), swift = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveCore.swift');
+  for (const name of ['garageInfo', 'garageText', 'garageKey', 'garagePress', 'openGarage', 'closeGarage', 'garageLoadout', 'hornSamples']) {
+    if (!bridge.includes(`    ${name}: (`)) missed.push(`bridge.mjs: ${name}`);
+    if (!swift.includes(`"${name}"`)) missed.push(`DriveCore.swift: ${name}`);
+  }
   assert.deepEqual(missed, [], 'lines of the game or the core that have moved');
 });

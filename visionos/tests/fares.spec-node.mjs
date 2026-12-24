@@ -23,6 +23,7 @@ import * as THREE from 'three';
 import { createDriveCore, FRAME_FIELDS, PEOPLE_ROW, PEOPLE_VIEW, FARE_RIDER_IDS } from '../core/drive-core.mjs';
 import { createBridge, MODES } from '../core/bridge.mjs';
 import { FARES, FARE_PHASES, RIDER_STATES, FARE_MARK, MARK_STOP, MARK_CHEVRON, FARE_WORDS, TRIPS_KEY, courseStreets } from '../core/fare-session.mjs';
+import { KEY as PROGRESS_KEY } from '../../waterfront/progress/store.mjs';
 import { MathUtils } from '../core/no-three.mjs';
 import { FARE_RUN_STATES } from '../core/fare-run.mjs';
 import { BUNDLE_FILE } from '../tools/build-core.mjs';
@@ -234,7 +235,7 @@ let wholeShift = null;
 function guidedShift() {
   wholeShift ??= (() => {
     const core = shiftCore();
-    const route = core.route;
+    const route = core.route, startKept = core.shift.kept();
     // (with the crowd: main.js gives the markers no stand-in rider)
     const game = gameMarkers(core, false);
     const events = [], stored = {}, problems = [], seen = { doorOpen: 0, doorMost: 0, loopEnds: -1, runOver: -1, awaitingPay: false, lastPaid: -1, kerbChecked: 0, states: new Set(), phases: new Set(), riderRows: 0, riderHidden: 0, seated: 0, marks: 0, chevrons: 0, mostChevrons: 0, markersCompared: 0, words: new Set(), signalTicks: 0 };
@@ -344,13 +345,13 @@ function guidedShift() {
       const state = riderName[f.rider];
       if (f.finished && Math.abs(f.speed) < 0.02 && f.routeS > def.finish + 3 && (state === 'none' || state === 'gone')) { ticks = tick + 1; break; }
     }
-    return { core, route, events, stored, problems, seen, turns, ticks, LIMIT, last: was };
+    return { core, route, events, stored, startKept, problems, seen, turns, ticks, LIMIT, last: was };
   })();
   return wholeShift;
 }
 
 test('a shift with the assisted driver at the game\'s pace: riders picked up and set down inside the drive, every ride paid in full, the cab pulled up past the line', () => {
-  const { core, route, events, stored, problems, seen, ticks, LIMIT, last } = guidedShift();
+  const { core, route, events, stored, startKept, problems, seen, ticks, LIMIT, last } = guidedShift();
   assert.deepEqual(problems, []);
   assert.ok(ticks < LIMIT, 'the cab pulled up at the end of the course');
   const fares = events.filter((e) => e.type === 'fare');
@@ -416,7 +417,10 @@ test('a shift with the assisted driver at the game\'s pace: riders picked up and
   assert.equal(last.shiftRides, paid.length);
   assert.deepEqual((({ cents: c, rides }) => ({ cents: c, rides }))(core.shift.wallet()), { cents, rides: paid.length });
   // -- what the device is told to keep is the wallet, under the game's own key, and the trips booked
-  assert.deepEqual(stored, core.shift.kept());
+  // (on top of what the drive's one store held as the shift began: the garage's progress, which the
+  // game's page writes as it starts, progress/index.js startProgress `shop.recover()`)
+  assert.deepEqual({ ...startKept, ...stored }, core.shift.kept());
+  assert.deepEqual(Object.keys(startKept), [PROGRESS_KEY]);
   assert.equal(stored[TRIPS_KEY], String(booked.length));
   const wallet = JSON.parse(stored[WALLET_KEY]);
   assert.equal(wallet.cents, cents);

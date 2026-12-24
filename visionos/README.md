@@ -1781,6 +1781,41 @@ Only rendering, head tracking, comfort and native input live in Swift.
   with its corners and edge (`StreetMapCard`; `-streetMap NO` leaves it out). Not carried: the
   street and place names under the map (the dashboard has its own lines), the playground's pins
   and online drivers drawn over it, and walking.
+- **The garage and shop** (Dec 24, CORE_VERSION 58). The web game's garage at Pier 39
+  (`waterfront/progress`): drive into its marker's ring at the pier's entrance and stand nearly
+  still, and the garage opens over the drive with the taxi held; or open it from the pause card's
+  Garage and shop, as the game's options menu does (not during a race). Its four tabs are the
+  game's: Paint (the stock yellow in its gold finish, nine solid paints, pearl white and two
+  two-tones), Horn
+  (the stock horn and six shop horns, each with Play once), Upgrades (the nitro tank, drift
+  refill and brakes, with the measured change of each) and Rivals (the three rivals' stories,
+  their beats and the rematch offer). Buying pays from the same wallet the fares fill and the
+  race's prize pays into, and what is bought and chosen is kept in the game's own store
+  (`fog-city-progress.v1`), so the race's tune, the HUD's fifth nitro bottle and the rivals'
+  cards change as they do in the game. The core runs the game's own modules for all of it
+  (`core/progress-session.mjs`: `store.mjs`, `shop.mjs`, `shop-view.js`'s words, `catalog.mjs`,
+  `upgrades.mjs`, `rivals-story.mjs`, `horns.mjs`): the marker's test tick for tick as
+  `progress/index.js` makes it (`GARAGE_MARKER`: 5 m, 0.8 s nearly still, 9 m to re-arm, summed
+  on the page's own frame clock), the screen the game builds (`garageText`: tabs, tiles, prices,
+  the next thing to buy, the closed shop with its Take fares and Race, the toast), and the keys
+  and buttons `garage-view.js` reads (the pad's d-pad and bumpers move focus and change tabs,
+  A presses, B goes back; arrows, Q and E, Return and Escape on a keyboard; the pad is ignored
+  for 250 ms after it opens and a button held then does not count). The app draws the card in
+  front of the driver with a focus outline the controller moves, the taxi on a turntable beside
+  it (turning at the game's 0.22 rad a second, still under Reduce Motion), the marker's ring,
+  disc and Garage tag as the game draws them within 260 m (`GarageMarker.swift`), and the paint
+  on the cab: `apply-loadout.js`'s shader mixes the livery's yellow towards the paint by how near
+  and saturated each texel is, and the kit makes the same picture on the CPU from the cab's
+  colour map (`GaragePaint`, equal to the core's `paintTexel` to 1e-12), cuts the body at the
+  game's belt line for a two-tone (`GaragePaint.cut`: the triangles split where they cross it),
+  and gives the finishes their clearcoat (`CabPaint.swift`). A shop horn is the game's own
+  samples (`hornSamples` at 22,050 a second, a 16-bit WAV the app loads): a sustained horn sounds
+  while held, a tune plays once a press, as `street-audio.js` plays them. Not carried: the
+  gold and pearl finishes' thin-film shimmer (RealityKit's physically based material has no
+  iridescence; their clearcoat is carried), a won rival's car on the turntable and parked by the
+  taxi to drive (the drive has no takeover; the turntable shows the taxi), and the rematches
+  themselves (a rival's home course is a race the drive has no grid for yet: the offer is told
+  and kept, as the game keeps it).
 - **Credits.** The launcher shows the map notice the web game's menu always shows ("Map data
   © OpenStreetMap contributors (ODbL)") and a Credits button. The list behind it is the game's
   own: `tools/credits.mjs` runs the menu's renderer (`waterfront/credits/render.mjs`) over the
@@ -2311,6 +2346,20 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     with every car back. The drift guard pins `main.js`'s holdStops, settledKerb and release,
     street-life's plan filter and plannedOver, and `city.js`'s streaming numbers. The kit's
     `KerbClearView` reads the "kerbOut" events (`KerbTests`).
+  - the garage and shop (`progress.spec-node.mjs`, 6 tests): a stand-in page runs the game's own
+    `progress/index.js` `startProgress` beside the core, tick for tick, and the marker opens the
+    garage on the same tick on both, re-arms only past 9 m, and holds the drive while it is open; a
+    race keeps it shut; the race's tune, the five bottles and 125 nitro, the stories and the cards'
+    rows are the page's hooks' after the same races, with the rematch row after three beats; a
+    purchase during a shift pays from the shift's wallet ($500 to $320 for a paint), books, is
+    chosen, shows its toast and keeps it through a fare's tip; the keys and focus order, the tabs,
+    a horn's Play once and Back; `paintTexel` is `apply-loadout.js`'s GLSL. The reference garage
+    (`reference-garage.json`) records a script of 25 calls (screen, loadout and events after each),
+    the paint's mask on seven texels per paint and the horns' samples, and the kit's `GarageTests`
+    replay it through the same bridge calls, paint a picture from it (to 1e-12, and in bytes),
+    cut a two-tone body at the belt and write a horn's WAV. The drift guard pins `index.js`'s
+    marker, hooks and fifth bottle, `garage-view.js`'s tabs, words, pad and keys, the horns'
+    rate and `street-audio.js`'s horn play, the GLSL and every bridge call the kit makes.
   - the fare's rider looking about (`rider-look.spec-node.mjs`): the scene's look is the game's
     own line; every body's skin goes with its node part for part and, turned by the look at 0 s,
     is the posed body to 0.02 mm; and for every one of the 13 bodies the game seats, frame after
@@ -4268,6 +4317,15 @@ The cloud cannot measure or judge these:
     (not stop beside the parked row in the traffic lane), with a gap in the row where it stands,
     and no parked car should be seen to vanish or appear on the way. Say whether the frame rate
     dips as the cars leave their meshes (each rebuilds one scenery mesh, far from the cab).
+89. **The garage and shop** (Dec 24: `GarageCard`, `CabPaint`, `GarageMarker`, shop horns): on a
+    shift, drive to the Pier 39 entrance and stop in the blue ring; the garage should open in
+    front of you with the taxi turning beside it. With the Xbox controller, move the outline with
+    the d-pad, change tabs with the bumpers, buy with A and close with B (B should not leave the
+    taxi). Buy a paint and a two-tone and say whether the cab's yellow takes the colour cleanly
+    (trim, glass and lamps untouched, no seam at the belt) on the turntable and on the cab itself.
+    Play each horn: say whether its level sits with the stock horn's and the drive's sound, and
+    whether a tune plays once a press. Open it again from the pause card, and with Reduce Motion
+    on the turntable should stand still.
 
 ## Street scenery from the running game
 
