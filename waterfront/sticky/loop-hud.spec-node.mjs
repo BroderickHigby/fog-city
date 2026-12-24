@@ -24,6 +24,11 @@ test('the note of a loop that ended early has nothing over it, and the Race butt
   assert.ok(!/body\.loop-again #race-start[ ,{]/.test(LOOP_HUD_CSS));
 });
 
+test('nothing lies on the money note at the end of the race', () => {
+  // (#race-caption stands at 74 px from the top and is 52 px high; the note begins at 94 px)
+  assert.match(LOOP_HUD_CSS, /body:has\(#sticky-finish-note\) #race-caption \{ display: none !important; \}/);
+});
+
 test('an ordinary fare or shift gets the calm screen; free roam, walking and the loop do not take its class', () => {
   assert.equal(driveHud({ fare: 'drop' }), true);
   assert.equal(driveHud({ shiftOn: true }), true);
