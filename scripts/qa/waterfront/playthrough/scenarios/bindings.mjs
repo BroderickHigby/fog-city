@@ -115,16 +115,27 @@ export const scenario = {
 
     await s.step('Drag to look around', async () => {
       const a = await look(s);
-      const box = await s.page.locator('#world').boundingBox();
-      const x = box.x + box.width / 2, y = box.y + box.height / 2;
-      await s.page.mouse.move(x, y); await s.page.mouse.down();
-      for (let n = 1; n <= 6; n++) await s.page.mouse.move(x + n * 25, y, { steps: 2 });
+      // (a player starts the drag on open view: in the bot's small window the HUD's left column, 300 px wide from
+      // 16 px in, covers the middle once the game loops are on. The view captures the pointer, so the rest of the
+      // drag reaches it over the HUD. From the right part of the view the drag goes left, to stay in the window.)
+      const from = await s.eval(() => {
+        const view = document.querySelector('#world canvas'), b = view?.getBoundingClientRect();
+        for (const [fx, fy] of [[.5, .5], [.8, .72], [.8, .5], [.5, .82], [.2, .82]]) {
+          if (!b) break;
+          const x = b.x + b.width * fx, y = b.y + b.height * fy;
+          if (document.elementFromPoint(x, y) === view) return { x, y, fx, fy, dir: fx > .6 ? -1 : 1 };
+        }
+        return null;
+      });
+      if (!from) throw new StepFailed('No open part of the view to start a drag: something covers its middle and its lower corners', { a });
+      await s.page.mouse.move(from.x, from.y); await s.page.mouse.down();
+      for (let n = 1; n <= 6; n++) await s.page.mouse.move(from.x + from.dir * n * 25, from.y, { steps: 2 });
       await s.pass(.5);
       const b = await look(s);
       await s.page.mouse.up();
       const moved = Math.hypot(b.camera[0] - a.camera[0], b.camera[2] - a.camera[2]);
-      if (moved < 1) throw new StepFailed(`A drag of 150 px moved the camera ${moved.toFixed(2)} m`, { a, b });
-      return { cameraMoved: +moved.toFixed(1) };
+      if (moved < 1) throw new StepFailed(`A drag of 150 px moved the camera ${moved.toFixed(2)} m`, { a, b, from });
+      return { cameraMoved: +moved.toFixed(1), from: [from.fx, from.fy] };
     });
 
     const honk = async () => { await holdKey(s, 'h', .3); await s.pass(.8); await holdKey(s, 'h', .3); await s.pass(1.5); return look(s); };
