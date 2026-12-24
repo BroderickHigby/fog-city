@@ -93,7 +93,7 @@ test("the early grid respects a muted link and restores keyboard start after Opt
   const songs: string[] = [];
   page.on("request", request => {
     // Vite imports the URL as a script. Only a fetch or media request downloads the recording.
-    if (["media", "fetch"].includes(request.resourceType()) && request.url().includes("all-i-want-is-tonight")) {
+    if (["media", "fetch"].includes(request.resourceType()) && /\/assets\/(radio\/(suno\/)?)?[^/]+\.mp3/.test(request.url())) {
       songs.push(request.url());
     }
   });

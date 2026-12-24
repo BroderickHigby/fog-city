@@ -328,6 +328,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   let help = createHelp();
   const stats = { bursts: 0, kicks: 0, best: 0, driftSeconds: 0, gained: {}, launch: null, daxCells: 0, daxBursts: 0, daxHits: 0, daxSpins: 0, daxResets: 0, steals: 0, rivalResets: [] };
   // The race moves (moves.mjs): what the player's car did since the last step, the push this tick, the last stretch's word.
+  const nosOut = { firing: false, t: 0, fresh: false, bursts: 0, empties: 0 };
   let moves = createMoves(), moveKick = 0, spunNow = [], touchedRival = false, boostFired = null, lastStretch = false;
   function resetM3() {
     moves = createMoves(); moveKick = 0; spunNow = []; touchedRival = false; boostFired = null; lastStretch = false;
@@ -845,7 +846,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     const r = stepRaceCar(car3, { ...tune, boostCeiling: tune.boostCeiling ?? BOOST.ceiling.taxi, ...(stuntTune ? { stunt: stuntTune } : {}) }, controls, car, dt, spin);
     car3 = r.raceCar;
     for (const e of r.events) {
-      if (e.from === 'boost' && e.type === 'fire') { boostFired = e.fresh ? 'fresh' : 'queued'; stats.bursts++; if (e.fresh) pay('boost', 'Boost'); if (e.fresh && state.phase === 'racing') tell('youBoost'); }
+      if (e.from === 'boost' && e.type === 'fire') { boostFired = e.fresh ? 'fresh' : 'queued'; stats.bursts++; nosOut.bursts++; if (e.fresh) pay('boost', 'Boost'); if (e.fresh && state.phase === 'racing') tell('youBoost'); }
+      if (e.from === 'boost' && e.type === 'empty') nosOut.empties++;
       if (e.from === 'drift' && e.type === 'kick') { if (e.level >= 2 && state.phase === 'racing') tell('youDrift'); stats.kicks++; stats.best = Math.max(stats.best, e.level); pay('drift', 'Drift ' + e.level + ' · +' + e.kick.toFixed(1) + ' m/s', e.level); }
     }
     stats.driftSeconds = car3.drift.total;
@@ -1521,6 +1523,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       return true;
     },
     /** Call fn({ tick, dt, phase }) on each fixed step of the race, after the rivals have moved. Returns the way to stop. */
+    /** The player's NOS, for its sound (nos-sound.mjs). bursts and empties only count up. */
+    nos: () => { const b = car3.boost; nosOut.firing = tuneOn && firing(b); nosOut.t = Math.max(0, b.t); nosOut.fresh = b.fresh; return nosOut; },
     onTick(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     /**
      * The race's clock for the ghost (waterfront/ghost): { phase, raceId, courseId, ticks, crossed }.

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stepPowertrain, powertrain, powertrainFor } from './car-sound.mjs';
+import { stepPowertrain, powertrain, powertrainFor, effort, wander } from './car-sound.mjs';
 import { referenceDriveSpeed } from '../src/sim/reference-driving.ts';
 import { CROSS_PLANE_V8, FLAT_PLANE_V8, INLINE_FOUR, LOOP_PEAK, bankWeights, renderEngineLoop } from '../src/audio/vehicle-synth.ts';
 import { AVAS_TOP_MPS, evMix } from '../src/audio/ev-synth.ts';
@@ -18,12 +18,33 @@ function run(model, seconds, pedal = 1, kickdown = true) {
   return trace;
 }
 
-test('the Riptide Spider revs to its 9,000 rpm wail through a quick six-speed', () => {
+test('the Riptide Spider pulls through a quick six-speed and stays under its 9,000 rpm redline', () => {
   const t = run('riptide-spider', 12);
   const top = Math.max(...t.map((s) => s.rpm));
-  assert(top > 8200 && top <= FLAT_PLANE_V8.redlineRpm, `top ${top}`);
+  assert(top > 7000 && top <= FLAT_PLANE_V8.redlineRpm, `top ${top}`);
   assert(t.at(-1).gear >= 4);
   assert(t.every((s) => s.dash.rpm <= 4900 && s.cut <= s.cutS));
+});
+
+test('no scream at speed: a sports car holds 120 mph near 6,000 rpm, and 159 mph with NOS stays under the redline', () => {
+  for (const model of ['foschia-spider', 'riptide-spider']) {
+    let v = 0, s;
+    const hold = (to, seconds, boost) => { for (let i = 0; i < seconds * 60; i++) { v = Math.min(to, v + 14 / 60); s = stepPowertrain(s, model, v, 1, DT, { boost }); } return s; };
+    const fast = hold(120 / 2.237, 12, 0);
+    assert(fast.gear === 5 && fast.rpm > 5400 && fast.rpm < 6700, `${model} ${fast.gear} ${fast.rpm}`);
+    // (no hunting between two gears at a steady speed)
+    const gears = new Set();
+    for (let i = 0; i < 300; i++) { s = stepPowertrain(s, model, v, 1, DT, null); gears.add(s.gear); }
+    assert.equal(gears.size, 1);
+    assert(hold(159 / 2.237, 5, 1).rpm < 9000);
+  }
+});
+
+test('the engine steps back at a steady speed and wanders by under one percent', () => {
+  const at = { kind: 'engine', speed: 50, throttle: 1 };
+  assert(effort({ ...at, acceleration: 0 }) < effort({ ...at, acceleration: 5 }));
+  assert(effort({ ...at, acceleration: 50 }) <= 1);
+  for (let t = 0; t < 20; t += .07) assert(Math.abs(wander(t) - 1) < .006);
 });
 
 test('the Longshore GT Roadster stays a low-revving V8 and idles at 750', () => {
