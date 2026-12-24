@@ -3,7 +3,7 @@
 // protocol). The pad is hidden from the game, so it shows its touch layout and touch prompts.
 //
 //  touch-golden-path-<phone-landscape | phone-portrait>: the first visit by touch: Start race, the race on
-//    auto gas with the left stick, the $1,000, the Marina Boulevard pickup, the drive to Golden Gate Park,
+//    auto gas with the left stick, the $1,000, the Marina Boulevard pickup, the drive to Fort Point,
 //    the fare paid, Find a fare, the Menu.
 //  touch-fares-<start>: a fare shift by touch to its card, "Drive free", the Menu, getting out and in.
 //  touch-ride-<start>: More > Ride along, then "Take the wheel" by touch and a drive.
@@ -14,7 +14,7 @@
 import { StepFailed, sleep } from '../session.mjs';
 import { TouchPlayer } from '../touch.mjs';
 import { DEVICES, contextFor } from '../touch-core.mjs';
-import { driveFare } from './fares.mjs';
+import { driveFare, shiftEnd, shiftEnded } from './fares.mjs';
 
 const dollars = (cents) => '$' + (cents / 100).toFixed(2);
 const PAGE = new URL('../touch.page.js', import.meta.url);
@@ -78,6 +78,20 @@ async function menuByTouch(s, where) {
   });
 }
 
+/** A few steps from the car's door: straight away from it, or along the car where a wall or a parked car stands in that way. */
+async function fewSteps(s, { onFoot: door, car }) {
+  const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+  const ways = [[(door.x - car.x) * 3, (door.z - car.z) * 3], [-fx * 6, -fz * 6], [fx * 6, fz * 6]];
+  for (const [k, [dx, dz]] of ways.entries()) {
+    const to = { x: door.x + dx, z: door.z + dz };
+    try {
+      return await s.drive('a few steps away', { kind: 'walk', to, within: 1.5 }, (v) => !v.onFoot || Math.hypot(v.onFoot.x - to.x, v.onFoot.z - to.z) < 2, { sim: 12 });
+    } catch (error) {
+      if (k === ways.length - 1 || error.detail?.timeout !== 'sim') throw error;
+    }
+  }
+}
+
 /** Get out by touch, walk a few steps with the Walk button, come back and get in by touch. */
 async function outAndIn(s) {
   return s.step('Get out and back in by touch', async () => {
@@ -89,9 +103,7 @@ async function outAndIn(s) {
     const out = await s.until('the player to be on foot', (v) => v.onFoot, { sim: 10, wall: 40 });
     const look = await s.hands.look('on foot');
     // (walk 6 m away from the door with the Walk button and the left stick, then back to the taxi)
-    const side = { x: out.onFoot.x + (out.onFoot.x - out.car.x) * 3, z: out.onFoot.z + (out.onFoot.z - out.car.z) * 3 };
-    await s.drive('a few steps away', { kind: 'walk', to: side, within: 1.5 }, (v) => !v.onFoot || Math.hypot(v.onFoot.x - side.x, v.onFoot.z - side.z) < 2, { sim: 25 });
-    const away = await s.view();
+    const away = await fewSteps(s, out);
     await s.drive('back to the taxi door', { kind: 'walk', to: { x: out.onFoot.x, z: out.onFoot.z }, within: 1 }, (v) => !v.onFoot || /taxi|get in/i.test(v.extra.touch?.interact ?? ''), { sim: 25 });
     await s.goal({ kind: 'idle' });
     const offer = (await s.view()).extra.touch?.interact;
@@ -114,7 +126,7 @@ async function sticksAtRest(s, where) {
 // ------------------------------------------------------------------ the first visit by touch
 function goldenPath(name) {
   return {
-    id: 'touch-golden-path-' + name, title: `First visit by touch (${DEVICES[name].label}): race, $1,000, Marina pickup, Golden Gate Park`,
+    id: 'touch-golden-path-' + name, title: `First visit by touch (${DEVICES[name].label}): race, $1,000, Marina pickup, Fort Point`,
     query: { opening: '1' }, minutes: 50, ...device(name),
     run: withHands(async (s) => {
       const start = await s.step('Open the game on the phone (first visit)', async () => {
@@ -168,7 +180,7 @@ function goldenPath(name) {
         return { boardedAt: +v.t.toFixed(1) };
       });
       if (!pickup.ok) return;
-      const drop = await s.step('Drive to Golden Gate Park', async () => {
+      const drop = await s.step('Drive to Fort Point', async () => {
         const target = s.last.fare.target;
         let looked = false;
         const v = await s.drive('the drop-off', { kind: 'route', stop: { x: target.x, z: target.z, heading: target.heading, s: target.s } },
@@ -213,21 +225,23 @@ function fares(start, name) {
       if (!opened.ok) return;
       let fares = 0, paid = 0;
       for (let n = 1; n <= 6; n++) {
-        if (s.last.sticky?.card) break;
+        if (shiftEnded(s.last)) break;
         fares++;
         if (await driveFare(s, n, { ask: () => s.hands.tap('#hail', { must: false }) })) paid++;
         else if (fares - paid >= 2) break;
         const v = await s.view();
-        if (v.sticky?.card || (v.sticky && !v.sticky.shift.on && fares >= 1 && v.sticky.shift.done)) break;
+        if (shiftEnded(v) || (v.sticky && !v.sticky.shift.on && fares >= 1 && v.sticky.shift.done)) break;
       }
-      await s.step('The shift card comes: tap "Drive free"', async () => {
+      await s.step('The shift ends with its total: tap "Drive free" on its card', async () => {
         await s.goal({ kind: 'brake' });
-        const v = await s.until('the shift card', (v) => v.sticky?.card === 'sticky-shift-card', { sim: 330 });
-        await s.goal({ kind: 'idle' });
-        const problems = await s.hands.look('shift card');
-        await s.hands.tap('.sticky-card button', { text: 'Drive free' });
-        await s.until('the card to close', (v) => !v.sticky?.card, { sim: 10, wall: 30 });
-        return { fares: v.sticky.shift.fares, cents: v.sticky.shift.cents, driven: fares, paid, layoutProblems: problems.length };
+        let problems = [];
+        const end = await shiftEnd(s, async () => {
+          await s.goal({ kind: 'idle' });
+          problems = await s.hands.look('shift card');
+          await s.hands.tap('.sticky-card button', { text: 'Drive free' });
+          return true;
+        });
+        return { ...end, driven: fares, paid, layoutProblems: problems.length };
       });
       await s.step('Drive on after the shift', async () => {
         const from = (await s.view()).route.s;
@@ -444,7 +458,7 @@ function layout(name) {
         return { problems: a.length + b.length + c.length };
       });
       await s.step('A fare and its card on the same device', async () => {
-        // (Menu > Start taxi fare leaves the race; the fare's own panel and the meter show)
+        // (the menu's fare button leaves the race; the fare's own panel and the meter show)
         await s.hands.tap('#menu');
         await s.until('the Menu', (v) => v.menuOpen, { sim: 5, wall: 30 });
         await s.hands.tap('#fare', { must: false });
@@ -457,6 +471,8 @@ function layout(name) {
   };
 }
 
+// (the device, the touch boot and the touch record: the Presidio run by touch, presidio-run.mjs, uses them too)
+export { device as touchDevice, open as openByTouch, withHands };
 export const scenarios = [
   goldenPath('phone-landscape'), goldenPath('phone-portrait'),
   ...Object.entries(FARE_STARTS).map(([k, n]) => fares(k, n)),

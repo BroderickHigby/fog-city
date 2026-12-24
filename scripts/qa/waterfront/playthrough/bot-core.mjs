@@ -42,9 +42,10 @@ export function varySkill(skill, random, spread = .12) {
 
 /**
  * The speed the path ahead allows: the slowest bend within `reach` m, reached at the planned braking.
- * `path(d)` is the pose { x, z, heading } d metres ahead.
+ * `path(d)` is the pose { x, z, heading } d metres ahead. The look reaches as far as the driver needs to stop
+ * from `top` (an expert in a race car that does 98 mph needs 170 m).
  */
-export function speedPlan(path, top, lat, brake, reach = 130) {
+export function speedPlan(path, top, lat, brake, reach = Math.max(130, top * top / (2 * brake) + 20)) {
   let limit = top;
   for (let d = 6; d <= reach; d += d < 40 ? 6 : 12) {
     const a = path(d - 7), b = path(d + 7);
@@ -119,7 +120,7 @@ export function driveInput(car, path, skill, opt = {}) {
     if (Math.abs(error) > .9 && !reverse) limit = Math.min(limit, 5);
   }
   const over = car.speed - limit;
-  const throttle = reverse ? 0 : over > 0 ? 0 : clamp(-over * .6 + .08, 0, 1);
+  const throttle = reverse || limit === 0 || over > 0 ? 0 : clamp(-over * .6 + .08, 0, 1); // (no gas under the brake at a stop)
   const brake = reverse ? (car.speed > 1 ? 1 : 0) : limit === 0 ? 1 : over > .8 ? clamp(over * .3, 0, 1) : 0;
   return { throttle, brake, reverse, steer, arrived, limit, aim: aim && { x: aim.x, z: aim.z } };
 }
@@ -160,6 +161,8 @@ export function alongPath(path, things, reach, step = 3) {
  * half (the car's half width), len (its half length), margin (m kept to a thing's side), reach (m: how far
  * ahead a standing thing counts; give alongPath 45 m more than this, for the ones that come the other way) }.
  * A thing with `queue: true` is one the driver waits behind (a queue at a light): no way round it is taken.
+ * A thing with `push` (m/s) moves when a car runs into it (a burnt-out car in a race): with no way round it the
+ * driver goes on at that speed, where the least of it is in his line.
  * Returns { offset, cap (the speed the things allow), free (a clear way was found), why, lead (the thing that
  * sets the speed, or null) }.
  */
@@ -193,11 +196,12 @@ export function planAround(car, things, opt = {}) {
   const roomTo = (t) => (t.along - t.len - own) * (t.va < -.3 ? v / (v - t.va) : 1);
   let pick = null;
   const consider = (c) => {
-    const b = first(c, solid), room = b ? roomTo(b) : Infinity, cost = Math.abs(c - base) + .35 * Math.abs(c - now);
+    const b = first(c, solid), room = b ? roomTo(b) : Infinity, far = room + (b?.push ? 40 : 0); // (it gives way: no wall)
+    const cost = Math.abs(c - base) + .35 * Math.abs(c - now) + (b?.push ? 3 * (width(b) - Math.abs(b.lat - c)) : 0);
     const better = !pick ? true
-      : room === Infinity ? pick.room !== Infinity || cost < pick.cost - 1e-9
-      : pick.room !== Infinity && (room > pick.room + .5 || (Math.abs(room - pick.room) <= .5 && cost < pick.cost - 1e-9));
-    if (better) pick = { c, room, cost, block: b };
+      : far === Infinity ? pick.far !== Infinity || cost < pick.cost - 1e-9
+      : pick.far !== Infinity && (far > pick.far + .5 || (Math.abs(far - pick.far) <= .5 && cost < pick.cost - 1e-9));
+    if (better) pick = { c, room, far, cost, block: b };
   };
   // (the lane and the last offset only inside the bounds: a road that narrows must not keep an old offset in the
   // parked row or across the middle, CodeRabbit on PR 249)
@@ -212,8 +216,8 @@ export function planAround(car, things, opt = {}) {
   if (pick.room !== Infinity) {
     // No way round within reach: come up behind the first thing in the way, and stand there (or follow it).
     const b = pick.block, dist = pick.room - 2.5, its = Math.max(0, b.va);
-    cap = Math.min(top, dist <= 0 ? its : its + Math.sqrt(2 * brake * .7 * dist));
-    lead = b; why = b.queue ? 'in a queue' : 'no way round';
+    cap = Math.min(top, Math.max(b.push ?? 0, dist <= 0 ? its : its + Math.sqrt(2 * brake * .7 * dist)));
+    lead = b; why = b.queue ? 'in a queue' : b.push ? 'pushing' : 'no way round';
   } else {
     // A way round: be across before the thing that stands in the car's present line.
     const near = first(carLat, solid);
@@ -226,12 +230,12 @@ export function planAround(car, things, opt = {}) {
   // A car the same way that is not passed: follow it at a gap.
   for (const t of leads) {
     if (Math.abs(t.lat - pick.c) >= width(t)) continue;
-    const follow = Math.max(0, t.va + (t.along - t.len - own - (2.5 + .5 * v)) * .7);
+    const follow = Math.max(t.push ?? 0, t.va + (t.along - t.len - own - (2.5 + .5 * v)) * .7);
     if (follow < cap) { cap = follow; lead = t; why = 'following'; }
   }
   // A thing that crosses the car's line: let it go first.
   for (const t of crossers) {
-    if (t.along < 0) continue;
+    if (t.along < 0 || t.push) continue;
     const w = width(t) + .6, a = (pick.c - w - t.lat) / t.vl, b = (pick.c + w - t.lat) / t.vl;
     const t1 = Math.max(0, Math.min(a, b)), t2 = Math.max(a, b); // the seconds from now it is in the car's line
     if (t2 < 0 || t1 > 4) continue;
@@ -254,9 +258,11 @@ export const OFF_PATH_M = 10;
  * up 20 m to the side of the path, in the car's line there), so only what is in front of its own nose counts,
  * and driveInput aims it back at the path. The car comes up behind a thing in its line and follows or waits
  * for it; a parked car it creeps up to (`creep` m/s), so that it touches it, stands and backs off round it as
- * when it is stuck, and does not stand behind it until a jam is called. car: { x, z, heading, speed }.
+ * when it is stuck, and does not stand behind it until a jam is called. A person who keeps standing there it creeps
+ * up to as well, once the driver has waited (`creepPeople`): people step out of the way of a slow car, and a rider
+ * who waits for this one stands in front of it as long as it stands. car: { x, z, heading, speed }.
  * things: othersNear's { x, z, heading, speed, r (half width), len (half length), kind } in the world.
- * opt: { top, brake, half, len, margin, creep }. Returns planAround's { offset, cap, free, why, lead }.
+ * opt: { top, brake, half, len, margin, creep, creepPeople }. Returns planAround's { offset, cap, free, why, lead }.
  */
 export function nosePlan(car, things, opt = {}) {
   const half = opt.half ?? 1, own = opt.len ?? 2.3, margin = opt.margin ?? .55, brake = opt.brake ?? 4.5, top = opt.top ?? 99;
@@ -270,7 +276,8 @@ export function nosePlan(car, things, opt = {}) {
     if (along + deep < 0 || Math.abs(lat) > across + half + margin) continue; // (behind the nose, or beside its line)
     const its = Math.max(0, (t.speed ?? 0) * c), room = along - deep - own - 2.5; // (stands 2.5 m short, as planAround)
     let allow = its + (room <= 0 ? 0 : Math.sqrt(2 * brake * .7 * room));
-    if ((t.kind === 'parked' || t.kind === 'kerb') && allow < creep) allow = creep;
+    if ((t.kind === 'parked' || t.kind === 'kerb' || (t.kind === 'person' && opt.creepPeople)) && allow < creep) allow = creep;
+    if (t.push && allow < t.push) allow = t.push; // (planAround: it moves when a car runs into it)
     if (allow < cap) { cap = allow; lead = { t, along, lat, its }; }
   }
   return { offset: 0, cap: Math.max(0, cap), free: !lead, why: lead ? 'in the way back' : 'back to the path',
@@ -281,6 +288,7 @@ export function nosePlan(car, things, opt = {}) {
  * The gamepad for a driver's input, as main.js manualInput reads a pad (0.1 dead zone on the stick, RT gas, LT
  * brake then reverse, RB handbrake) or, with `race`, as race/input.mjs raceKeys reads it (stick dead zone .1 to
  * .95 with a 1.5 response, triggers with a .05 dead zone, LT brake, RB drift, LB boost).
+ * `speed` is the car's speed along its nose, below 0 when it rolls backwards.
  * Returns { axes: [steer, 0, 0, 0], buttons: { index: value } }.
  */
 export function padFor(input, race = false, speed = 0) {
@@ -288,12 +296,16 @@ export function padFor(input, race = false, speed = 0) {
   if (race) {
     const axis = s === 0 ? 0 : Math.sign(s) * (.1 + .85 * Math.pow(Math.abs(s), 2 / 3));
     const trig = (x) => (x > 0 ? .05 + .95 * clamp(x, 0, 1) : 0);
-    // (LT held at a standstill for 0.3 s is reverse: a wanted reverse holds it; a wanted stop lets go below a crawl)
+    // (LT held at a standstill for 0.3 s is reverse, until LT lets go: a wanted reverse holds it; a wanted stop lets
+    // go below a crawl, and the gas stops a car that rolls backwards)
     const lt = input.reverse ? trig(input.reverse) : input.brake > 0 && speed > .6 ? trig(input.brake) : 0;
-    return { axes: [axis, 0, 0, 0], buttons: { 4: input.boost ? 1 : 0, 5: input.drift ? 1 : 0, 6: lt, 7: lt ? 0 : trig(input.throttle ?? 0) } };
+    const gas = !input.reverse && input.brake > 0 && speed < -.6 ? input.brake : input.throttle ?? 0;
+    return { axes: [axis, 0, 0, 0], buttons: { 4: input.boost ? 1 : 0, 5: input.drift ? 1 : 0, 6: lt, 7: lt ? 0 : trig(gas) } };
   }
   const axis = s === 0 ? 0 : Math.sign(s) * (.1 + .9 * Math.abs(s));
-  // LT is the signed pedal: it brakes a rolling car and then reverses it. To stand still the bot pulls the handbrake.
+  // LT is the signed pedal: it brakes a car that rolls forward and then reverses it. To stand still, and to stop a car
+  // that rolls backwards, the bot pulls the handbrake. (Between two looks a braked car begins to reverse: the bot took
+  // that for a rolling car, held LT, and backed down the street at 34 mph.)
   const rolling = speed > .5;
   const lt = input.reverse ? clamp(input.reverse, 0, 1) : input.brake > 0 && rolling ? clamp(input.brake, 0, 1) : 0;
   const handbrake = !input.reverse && input.brake > 0 && !rolling ? 1 : 0;
@@ -330,4 +342,33 @@ export function stepProgress(state, value, dt, held = false, { step = 12, within
   const t = state.t + dt;
   if (t >= within && !state.fired) return { state: { ...state, t, fired: true }, event: 'no-progress' };
   return { state: { ...state, t }, event: null };
+}
+
+/**
+ * A shift's total when the game says it in a short note and not on a card (waterfront/sticky/index.js endShift:
+ * the taxi moves, a fare is ahead, or Ride along drives): "Shift total $43.20" over "3 fares · New best!".
+ * Returns { cents, fares } (fares null when the note does not say), or null for any other note.
+ */
+export function shiftTotal(title, line = '') {
+  const money = /^Shift total \$([\d,]+(?:\.\d+)?)$/.exec(String(title).trim());
+  if (!money) return null;
+  const fares = /^(\d+) fares?\b/.exec(String(line).trim());
+  return { cents: Math.round(Number(money[1].replaceAll(',', '')) * 100), fares: fares ? Number(fares[1]) : null };
+}
+
+// (each game loop books its pay on the meter under its own id: `gig:dmngts:2`, `rank:3`, `streets:district:marina:25`)
+const LOOP_PAY = /^(rank|gig|flow|streets|relic|relic-set|request|happening|regular|lost|grip|viewer|angel):/;
+/**
+ * The meter without what the game's loops pay while the player drives (a new rank, a gig, flow tips, new streets, a rider's
+ * request ...), so that a check of a fare's or a race's money still holds when one of them pays at the same time.
+ * earnings: the game's { cents, rides, recent: { booking id: cents } }. `seen` (a Map) keeps the loops' bookings, because
+ * `recent` holds only the last 128. Returns the earnings with `cents` without the loops, `total` (the wallet as the game
+ * shows it) and `loops` (what they paid).
+ */
+export function withoutLoopPay(earnings, seen) {
+  if (!earnings) return earnings;
+  for (const [id, cents] of Object.entries(earnings.recent ?? {})) if (LOOP_PAY.test(id)) seen.set(id, cents);
+  let loops = 0;
+  for (const cents of seen.values()) loops += cents;
+  return { ...earnings, cents: earnings.cents - loops, total: earnings.cents, loops };
 }

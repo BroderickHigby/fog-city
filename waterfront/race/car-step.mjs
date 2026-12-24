@@ -62,11 +62,29 @@ export function carLimits(car, suspension, wheels, wetness, { manual = false, to
 // At speed, keep 74% of the response near centre and 48% at full lock
 // for about 0.8 g on dry pavement: a road car's own limit. Leave assisted driving and slides alone.
 function roadInput(car, input, limits) {
+  // The brake of a car that stands wins over a touch of gas. (The sim parks a car only with no gas at all: held on the hand
+  // brake with 9% gas, it went sideways down a cross slope at 0.2 m/s, away from the rider at its door, Crissy Field, 2026-12-24.)
+  if (!limits?.race && input?.brake > .5 && input.throttle > 0 && input.throttle < .3 && Math.abs(car.speed) < .3) return { ...input, throttle: 0 };
   if (!limits?.arcadeCab || limits.race || !limits.serviceBrake || car.speed <= 15 || !input.steer) return input;
   const t = Math.min(1, (car.speed - 15) / 9);
   const blend = t * t * (3 - 2 * t);
   const steer = input.steer * (1 - .26 * blend * (1 + Math.abs(input.steer)));
   return { ...input, steer };
+}
+
+/** The sideways hold of a braked car that stands, m/s^2: enough on a street up to about 60% steep across, less than dry tires give. */
+const STANDING_HOLD = 4;
+/**
+ * The brake holds a standing car on a cross slope. The sim's tires answer a slow slide in proportion to its speed, and
+ * the sim parks a car only under 0.3 m/s: on a street over about 12% steep across, the two meet above that, and a car
+ * that Ride along's driver stopped there went on down the slope, onto the sidewalk (a pickup at Crissy Field, 2026-12-24).
+ * A car driven by hand has the quicker tires and always held. A race car keeps its own rules.
+ */
+export function holdStanding(car, input, limits, traction, dt) {
+  if (limits?.race || car.grounded === false || !car.lateral || Math.abs(car.lateral) > 1 || Math.abs(car.speed) >= .3) return car;
+  if (!((input?.brake ?? 0) > .5) || Math.abs(input.throttle ?? 0) >= .05) return car;
+  const less = STANDING_HOLD * Math.min(1, traction ?? 1) * dt;
+  return { ...car, lateral: Math.sign(car.lateral) * Math.max(0, Math.abs(car.lateral) - less) };
 }
 
 /**
@@ -83,7 +101,7 @@ export function stepCarBody({ world, car, input, obstacles = [], contacts = [], 
   const raceRules = Boolean(limits?.race) && !player;
   const before = car;
   const controls = suspension.tumble ? IDLE : roadInput(car, input, limits);
-  const advanced = advanceCab(world, car, controls, obstacles, contacts, Math.min(1, suspension.traction), dimensions, limits, rideSurface);
+  const advanced = holdStanding(advanceCab(world, car, controls, obstacles, contacts, Math.min(1, suspension.traction), dimensions, limits, rideSurface), controls, limits, suspension.traction, dt);
   const stepped = stepCurb(rollingResistance(advanced, roadFeel, dt), suspension, tireHeight, dt, before);
   // (never stuck on a kerb: kerb-physics.mjs unstick)
   const next = unstick(stepped.car, stepped.suspension, input, dt);

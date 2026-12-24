@@ -23,7 +23,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Session, launchBrowser } from './session.mjs';
-import { summarize, markdown } from './report.mjs';
+import { covered, coveredLine, summarize, markdown } from './report.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** The bot's skills (bot-core.mjs SKILLS), in the order the seeds take them: seed 1 average, 2 novice, 3 expert, 4 average. */
@@ -90,15 +90,18 @@ function above0(flag, text, unit) {
 }
 export { options as parseOptions };
 
-/** Every scenario in scenarios/: { id, title, query, minutes, run(session, { seed, skill }) }. */
-export async function loadScenarios() {
-  const all = [];
+/** The scenarios of each file in scenarios/: [[file, [scenario, ...]], ...]; a scenario is { id, title, query, minutes, run(session, { seed, skill }) }. */
+export async function scenarioFiles() {
+  const files = [];
   for (const file of readdirSync(path.join(here, 'scenarios')).filter((f) => f.endsWith('.mjs') && !f.endsWith('.spec-node.mjs')).sort()) {
     const module = await import(pathToFileURL(path.join(here, 'scenarios', file)).href);
-    for (const s of [module.scenario, ...(module.scenarios ?? [])]) if (s?.id && typeof s.run === 'function') all.push(s);
+    const own = [module.scenario, ...(module.scenarios ?? [])].filter((s) => s?.id && typeof s.run === 'function');
+    if (own.length) files.push([file, own]);
   }
-  return all;
+  return files;
 }
+/** Every scenario in scenarios/. */
+export const loadScenarios = async () => (await scenarioFiles()).flatMap(([, own]) => own);
 
 /**
  * The scenarios a run plays when --scenario names none: all but those on request. A session of an hour and more
@@ -281,6 +284,8 @@ export async function main(argv = process.argv.slice(2), load = loadScenarios) {
       runs.push(run);
       writeFileSync(path.join(o.out, 'runs', run.name + '.json'), JSON.stringify(run));
       log(`${run.result === 'pass' ? 'PASS' : 'FAIL'} ${run.name}: ${run.simSeconds} s of game in ${run.wallSeconds} s, ${run.findings.length} findings${run.failedSteps.length ? ', failed: ' + run.failedSteps.join('; ') : ''}`);
+      // (in the log too: a machine's report is a file of the workflow, its log is read at once)
+      for (const c of covered([run]).slice(0, 5)) log(`COVERED ${run.name}: ${coveredLine(c)}`);
     }
   }));
   server?.close();
