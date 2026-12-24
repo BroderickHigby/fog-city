@@ -12,6 +12,8 @@ import { FILES, readPhoneRace } from '../../waterfront/phone-race/data/read.mjs'
 import { finder } from '../../waterfront/phone-race/looks/road-shape.mjs';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
+import { crossingStones } from '../../waterfront/embarcadero/ferry-lamps.js';
+import { ferryTransform } from '../../waterfront/south-waterfront/plan.mjs';
 
 const read = (name) => fs.readFileSync(new URL('../../' + name, import.meta.url));
 
@@ -91,6 +93,9 @@ export async function findThings(dir, lift = () => 0) {
   }
   return rows.sort((a, b) => a[6] - b[6]);
 }
+
+/** The round granite bollards of the crossing below the Ferry Building's clock, [[x, z], ...], where the full game has them. */
+export const ferryBollards = () => crossingStones(ferryTransform(), () => 0).map(({ x, z }) => [x, z]);
 
 /** The hydrants that stand on a sidewalk. Some points of the list lie on the road or between the tracks of the streetcars. */
 export function onWalks(rows, race) {

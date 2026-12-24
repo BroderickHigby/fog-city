@@ -8,7 +8,7 @@ import { looseParts, openStreet } from './phone-street-file.mjs';
 import { cut, readPicture, shore } from './phone-ground-cut.mjs';
 import { replaced } from '../../waterfront/phone-race/looks/fronts-kit.mjs';
 import { thingReplaced } from '../../waterfront/phone-race/looks/things-shape.mjs';
-import { findThings } from './phone-street-things.mjs';
+import { ferryBollards, findThings } from './phone-street-things.mjs';
 
 const [dir, out] = process.argv.slice(2);
 if (!dir || !out || dir === out) throw new Error('usage: phone-strip-street.mjs STREET_DIR OUT_DIR (another folder)');
@@ -29,8 +29,9 @@ function stoneTrees() {
     return [{ x, z, foot: trunk.lo[1], top: Math.max(...mine.map((q) => q.hi[1])), lo: seen.reduce((b, c) => b | c[8], 0), hi: seen.reduce((b, c) => b | c[9], 0) }];
   });
 }
-// Two parking signs on one pole have a row each in the city's list, and so each of them got a pole. Of poles less than a step apart the first one stays, with its board.
-const POLE = '140,144,140', BOARD = '255,255,255', STEP_M = 1.5;
+// Two parking signs on one pole have a row each in the city's list, and so each of them got a pole; other places have five in a row.
+// Of poles less than six metres apart the first one stays, with its board.
+const POLE = '140,144,140', BOARD = '255,255,255', STEP_M = 6;
 function twinSigns() {
   const parts = looseParts(load('solid'), list.classes.solid.chunks), size = (q, d) => q.hi[d] - q.lo[d], mid = (q, d) => (q.lo[d] + q.hi[d]) / 2, apart = (a, b) => Math.hypot(mid(a, 0) - mid(b, 0), mid(a, 2) - mid(b, 2));
   const poles = parts.filter((q) => q.color.join() === POLE && Math.abs(size(q, 1) - 3) < .05 && Math.max(size(q, 0), size(q, 2)) < .2), stay = [], twins = new Set();
@@ -38,6 +39,8 @@ function twinSigns() {
   const boards = parts.filter((q) => q.n === 2 && q.color.join() === BOARD && size(q, 1) < .6 && twins.has(poles.reduce((best, o) => (apart(o, q) < Math.min(.3, best ? apart(best, q) : 9) ? o : best), null)));
   return { poles: twins.size, boxes: [...twins, ...boards] };
 }
+// Of the round bollards at the Ferry Building the bake has only the faces that the road sees, half shells over the ground: things.js draws whole ones.
+const bollards = ferryBollards(), isBollard = (p, i) => p[i * 3 + 1] > 2.4 && p[i * 3 + 1] < 3.8 && bollards.some(([x, z]) => Math.hypot(p[i * 3] - x, p[i * 3 + 2] - z) < .34);
 const signs = twinSigns();
 const inside = (p, i, { lo, hi }) => [0, 1, 2].every((d) => p[i * 3 + d] >= lo[d] - .001 && p[i * 3 + d] <= hi[d] + .001);
 const isTwin = (p, ids) => signs.boxes.some((q) => ids.every((i) => inside(p, i, q)));
@@ -77,7 +80,7 @@ for (const [cls, entry] of Object.entries(list.classes)) {
   const copy = structuredClone(entry), { streams, index } = cls === 'ground' ? cutGround(entry, load(cls)) : load(cls), p = streams.p;
   before += index.length / 3;
   // (trees are drawn from their own list, by the number of the piece: every piece stays)
-  const strip = /^(building|solid|solid2|glass|over|leaf)$/.test(cls), hit = strip ? Uint8Array.from({ length: entry.corners }, (_, i) => +(gone(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], cls) || (cls === 'solid' && isStone(p, streams.c, i)))) : null;
+  const strip = /^(building|solid|solid2|glass|over|leaf)$/.test(cls), hit = strip ? Uint8Array.from({ length: entry.corners }, (_, i) => +(gone(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], cls) || (cls === 'solid' && (isStone(p, streams.c, i) || isBollard(p, i))))) : null;
   const kept = [], chunks = [];
   for (const [start, n, ...rest] of entry.chunks) {
     const first = kept.length;
@@ -100,5 +103,5 @@ for (const [cls, entry] of Object.entries(list.classes)) {
 fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(`${out}/street-shapes.bin`, Buffer.concat(blocks)); fs.writeFileSync(`${out}/street-list.json`, JSON.stringify(result)); fs.copyFileSync(`${dir}/street-pictures.bin`, `${out}/street-pictures.bin`);
 const gpu = (classes) => Object.values(classes).reduce((n, e) => n + e.index[0] * (e.corners > 65535 ? 4 : 2) + Object.values(e.streams).reduce((m, [type, items]) => m + e.corners * items * (type === 'f' ? 4 : 1), 0), 0) / 1e6;
-console.log(`${places.length} trees in place of stones, ${signs.poles} sign poles that stood beside another one left out`);
+console.log(`${places.length} trees in place of stones, ${signs.poles} sign poles that stood near another one left out`);
 console.log(`triangles ${before} -> ${after}, file ${(old.length / 1e6).toFixed(1)} -> ${(at / 1e6).toFixed(1)} MB, graphics memory ${gpu(list.classes).toFixed(1)} -> ${gpu(result.classes).toFixed(1)} MB`);

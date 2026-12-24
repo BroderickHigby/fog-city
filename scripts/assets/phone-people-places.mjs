@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStreet } from './phone-street-file.mjs';
+import { ferryBollards } from './phone-street-things.mjs';
 import { readPhoneRace, FILES } from '../../waterfront/phone-race/data/read.mjs';
 import { bends, createRails, openings } from '../../waterfront/phone-race/rails.mjs';
 import { crossings, curbShape } from '../../waterfront/phone-race/looks/road-shape.mjs';
@@ -66,7 +67,7 @@ export function surroundings(classes, near, posts) {
   };
 }
 
-/** The packed street in STREET_DIR as places to stand on: { data, race, around, at }. at(metre, to the right) => { x, z, y, h, left, right }. */
+/** The packed street in STREET_DIR as places to stand on: { data, race, around, at, trunks: [{ x, z, r }] of palms and trees }. at(metre, to the right) => { x, z, y, h, left, right }. */
 export async function raceSurroundings(dir) {
   const base = new URL('../../waterfront/phone-race/data/', import.meta.url), [pack, ...rest] = FILES.map((name) => fs.readFileSync(new URL(name, base)));
   const [boundary, street, race] = rest.map((b) => JSON.parse(b)), data = readPhoneRace({ pack: new Uint8Array(pack), boundary, street, race }), { points, step } = race;
@@ -79,8 +80,9 @@ export async function raceSurroundings(dir) {
   const { position: stones } = curbShape(data.curbs.segments); classes.curb = { p: stones, index: Array.from({ length: stones.length / 3 }, (_, i) => i) };
   const things = thingPlaces(JSON.parse(fs.readFileSync(new URL('../../waterfront/phone-race/looks/things.json', import.meta.url)))), RADIUS = { bin: .42, bench: 1.05, lamp: .32, streetlamp: .25, mast: .25, post: .15, stake: .12, hydrant: .25, head: .3, arm: 0 };
   const cross = crossings(race, data.curbs.segments, data.world.props);
-  const posts = [...Object.entries(things).flatMap(([kind, all]) => all.map(({ x, z }) => ({ x, z, r: RADIUS[kind] ?? .3 }))), ...palmPlaces(race, cross).map(({ x, z }) => ({ x, z, r: .5 })), ...list.trees.places.map((row) => ({ x: row[13], z: row[15], r: .32 }))];
-  return { data, race, at, around: surroundings(classes, near, posts) };
+  const trunks = [...palmPlaces(race, cross).map(({ x, z }) => ({ x, z, r: .5 })), ...list.trees.places.map((row) => ({ x: row[13], z: row[15], r: .32 }))];
+  const posts = [...Object.entries(things).flatMap(([kind, all]) => all.map(({ x, z }) => ({ x, z, r: RADIUS[kind] ?? .3 }))), ...ferryBollards().map(([x, z]) => ({ x, z, r: .4 })), ...trunks];
+  return { data, race, at, trunks, around: surroundings(classes, near, posts) };
 }
 
 /** Every so many random numbers the same ones: the same street gives the same people. */

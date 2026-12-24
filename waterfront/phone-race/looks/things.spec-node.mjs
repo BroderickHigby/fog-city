@@ -14,7 +14,7 @@ test('every thing is finite numbers, stands on the ground and is light', () => {
   }
 });
 test('faces look outward: a turned shape and a box', () => {
-  for (const kind of ['stake', 'head', 'hydrant']) {
+  for (const kind of ['stake', 'head', 'hydrant', 'bollard']) {
     const { position: p, normal: n, index } = thing(kind), at = (a, i) => a.slice(i * 3, i * 3 + 3);
     for (let i = 0; i < index.length; i += 3) {
       const [a, b, c] = [at(p, index[i]), at(p, index[i + 1]), at(p, index[i + 2])], e = b.map((v, d) => v - a[d]), f = c.map((v, d) => v - a[d]);

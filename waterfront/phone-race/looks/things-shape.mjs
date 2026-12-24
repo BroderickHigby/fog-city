@@ -1,11 +1,11 @@
 // The small things of the street as plain numbers: litter bin, bench, lamps, signal pole, arm and head, lane post, fire hydrant,
-// and for the plaza at the Ferry Building: market tent, planter, handrail, streetcar shelter, cafe table.
+// and for the plaza at the Ferry Building: market tent, planter, handrail, streetcar shelter, cafe table, granite bollard.
 // Shaped after street photos of The Embarcadero, a few dozen triangles each; things.js draws the slats, mesh and glass in
 // the shader. No three.js here, so it is tested in node. Local axes: +x is the way it looks or reaches, +y is up.
 
 /** What the shader paints on a face. */
 export const SKIN = Object.freeze({ metal: 0, slats: 1, mesh: 2, globe: 3, signal: 4, stake: 5, dark: 6, cloth: 7, goods: 8, leaf: 9 });
-const TEAL = [.020, .074, .078], ARM = [.036, .118, .138], GALVANIZED = [.17, .18, .185], GREEN = [.010, .030, .021], IRON = [.012, .013, .013], WHITE = [.62, .62, .60], RAIL = [.045, .105, .125], STEEL = [.22, .24, .25], FROST = [.50, .58, .53], STONE = [.36, .34, .30];
+const TEAL = [.020, .074, .078], ARM = [.036, .118, .138], GALVANIZED = [.17, .18, .185], GREEN = [.010, .030, .021], IRON = [.012, .013, .013], WHITE = [.62, .62, .60], RAIL = [.045, .105, .125], STEEL = [.22, .24, .25], FROST = [.50, .58, .53], STONE = [.36, .34, .30], GRANITE = [.31, .30, .28];
 
 function maker() {
   const position = [], normal = [], color = [], skin = [], index = [];
@@ -37,6 +37,15 @@ function maker() {
       const [far, r] = rings.at(-1), end = position.length / 3;
       for (let i = 0; i < sides; i++) { const a = i / sides * Math.PI * 2; corner([dx * far + dz * Math.cos(a) * r, y + Math.sin(a) * r, dz * far - dx * Math.cos(a) * r], [dx, 0, dz], c, kind); }
       for (let i = 1; i + 1 < sides; i++) index.push(end, end + i, end + i + 1);
+    },
+    /** A smooth ball of radius r, its middle at height y. The cap at its foot, in the ground, is left out. */
+    ball(y, r, sides, rings, c, kind = SKIN.metal) {
+      const first = position.length / 3;
+      for (let i = 1; i <= rings; i++) {
+        const lean = (i / rings - .5) * Math.PI, up = Math.sin(lean), out = Math.cos(lean);
+        for (let j = 0; j <= sides; j++) { const a = j / sides * Math.PI * 2, n = [Math.cos(a) * out, up, Math.sin(a) * out]; corner([n[0] * r, y + up * r, n[2] * r], n, c, kind, j / sides, i / rings); }
+      }
+      for (let i = 0; i + 1 < rings; i++) for (let j = 0; j < sides; j++) { const a = first + i * (sides + 1) + j, b = a + sides + 1; index.push(a, b, a + 1); if (i + 2 < rings) index.push(b, b + 1, a + 1); }
     },
     /** A flat face through four corners, with (u, v) from (0, 0) to (1, 1). */
     face(a, b, c4, d, c, kind = SKIN.metal) {
@@ -128,6 +137,8 @@ export const SHAPES = Object.freeze({
     for (const z of [-2.1, 2.1]) k.tube(arch.map(([x, y]) => [x, y - .02, z, .035]), 4, STEEL);
     k.box([-.58, .3, -1.6], [-.52, 2.05, -.35], [.06, .13, .15], SKIN.dark, SKIN.metal); k.box([-.5, .42, -.1], [-.1, .47, 1.5], STEEL); k.box([-.58, .3, .1], [-.55, 1.9, 1.6], [.20, .27, .27]);
   },
+  /** A round granite bollard of the crossing below the Ferry Building's clock: its size is that of the full game (embarcadero/ferry-lamps.js). */
+  bollard(k) { k.ball(.288, .325, 14, 8, GRANITE); },
   /** A cafe table under an umbrella, with two chairs. The color of the umbrella comes from its place. */
   cafe(k) {
     k.turned([[0, .24], [.05, .24], [.06, .03], [2.5, .025]], 6, STEEL); k.turned([[.72, .40], [.75, .40], [.751, 0]], 10, WHITE);

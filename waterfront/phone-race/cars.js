@@ -6,6 +6,7 @@ import { placeVehicle } from '../vehicle-ground.mjs';
 import { wheelRollSpeed, wheelSteer } from '../tire-feedback.mjs';
 import { wheelTravel } from '../driving-pose.mjs';
 import { createCaster } from './caster.js';
+import { coatMaterial, glowOf, oneShape } from './one-shape.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import playerUrl from './car/foschia-spider.glb?url';
 import driverUrl from './car/foschia-driver.glb?url';
@@ -28,7 +29,7 @@ export async function shrinkPictures(models, px = 512) {
   }));
 }
 
-const WHEELS = ['FL', 'FR', 'RL', 'RR'];
+const WHEELS = ['FL', 'FR', 'RL', 'RR'], AXLES = [[0, 1], [2, 3]];
 export const PLAYER_RIG = Object.freeze({ boom: .9, rise: .74, aim: 1.02 });
 
 let shadowMap = null;
@@ -61,15 +62,32 @@ export async function createPlayerCar({ scene, renderer }, { url = playerUrl, dr
     hub.position.copy(node.position); body.add(hub); hub.add(node); node.position.set(0, 0, 0); // (a wheel stays in its arch when the body leans)
     return { hub, node, y: hub.position.y, front: id[0] === 'F', radius: node.userData.radius ?? .34, roll: 0 };
   });
+  // 26 meshes, 13 draws: the parts of the body without a picture are one shape (one-shape.js), and so are those of the
+  // steering wheel; the two wheels of an axle are drawn together, the right one turned round.
+  const coat = coatMaterial(), plain = (o) => o.isMesh && !o.material.map && !o.material.transparent, half = new T.Matrix4().makeRotationY(Math.PI), m = new T.Matrix4();
+  const drawn = (geometry, material, count, parent) => { const mesh = new T.InstancedMesh(geometry, material, count); mesh.name = 'player-car:' + material.name; mesh.frustumCulled = false; for (let i = 0; i < count; i++) mesh.setMatrixAt(i, m.identity()); parent.add(mesh); return mesh; };
+  let brakes = 0; // (the wide cells of the tail light shine only while the car brakes; the thin bar above them is always on)
+  const within = (node) => { // the parts of one node: [{ geometry, material, at }], and nothing of its own children's children that moves
+    node.updateMatrixWorld(true); const back = node.matrixWorld.clone().invert(), parts = [];
+    for (const o of node.isMesh ? [node, ...node.children] : node.children) if (o.isMesh) parts.push({ mesh: o, geometry: o.geometry, material: o.material, at: new T.Matrix4().multiplyMatrices(back, o.matrixWorld) });
+    return parts;
+  };
+  for (const name of ['body', 'steering_wheel']) {
+    const node = model.getObjectByName(name), parts = node ? within(node).filter((it) => plain(it.mesh)) : [];
+    if (parts.length < 2) continue;
+    for (const { mesh, material } of parts) { if (/^light_stop/.test(material.name)) brakes = glowOf({ color: material.color, emissive: material.emissive, emissiveIntensity: 2.4 }); mesh.removeFromParent(); }
+    drawn(oneShape(parts), coat, 1, node);
+  }
+  const axles = AXLES.map((pair) => pair.map((i) => wheels[i])).filter(([l, r]) => l && r).map((pair) => {
+    const [parts] = pair.map(({ node }) => { const all = within(node); for (const { mesh } of all) mesh.removeFromParent(); return all; }), solid = parts.filter((it) => plain(it.mesh)), rest = parts.filter((it) => !plain(it.mesh));
+    return { pair, meshes: [...(solid.length ? [drawn(oneShape(solid), coat, 2, body)] : []), ...rest.map((it) => drawn(it.geometry, it.material, 2, body))] };
+  });
+  for (const { meshes } of axles) for (const mesh of meshes) mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
   body.traverse((o) => {
     if (!o.isMesh) return;
     o.receiveShadow = !o.material.transparent;
     if (o.material.name === 'paint') { if (paint) o.material.color.set(paint); o.material.envMapIntensity = 1.7; }
   });
-  // The wide cells of the tail light shine only while the car brakes; the thin bar above them is always on.
-  let stop = null;
-  model.traverse((o) => { if (o.material?.name === 'light_stop_cells') stop = o.material; });
-  if (stop) stop.emissiveIntensity = 0;
   body.add(caster.mesh); caster.set(0, new T.Matrix4()); caster.count = 1;
   const shadow = contactShadow(2, 4.6);
   shadow.position.y = .02; chassis.add(shadow);
@@ -80,7 +98,7 @@ export async function createPlayerCar({ scene, renderer }, { url = playerUrl, dr
     chassis, body, model, shadow,
     /** The car at pose c with its springs (as vehicle.js does it for the full game's cars). */
     place(c, springs, dt, braking = false) {
-      if (stop) stop.emissiveIntensity = braking ? 2.4 : 0;
+      coat.braking.value = braking ? brakes : 0;
       const pose = placeVehicle(chassis, body, c, springs, null, lift);
       body.updateMatrix();
       wheels.forEach((w, i) => {
@@ -90,6 +108,10 @@ export async function createPlayerCar({ scene, renderer }, { url = playerUrl, dr
         w.hub.rotation.y = -angle;
         w.node.rotation.x = (w.node.rotation.x - wheelRollSpeed(c, i, angle) * dt / w.radius) % (2 * Math.PI);
       });
+      for (const { pair, meshes } of axles) for (const mesh of meshes) {
+        pair.forEach(({ hub, node }, i) => { hub.updateMatrix(); node.updateMatrix(); m.multiplyMatrices(hub.matrix, node.matrix); mesh.setMatrixAt(i, i ? m.multiply(half) : m); });
+        mesh.instanceMatrix.needsUpdate = true;
+      }
       if (wheel) wheel.rotation.z = perSteer * (c.steer ?? 0);
       if (head) head.rotation.y += (-.3 * (c.steer ?? 0) - head.rotation.y) * Math.min(1, dt * 5);
     },
