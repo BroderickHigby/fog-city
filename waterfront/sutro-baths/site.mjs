@@ -132,5 +132,5 @@ export function sutroWorld(world) {
   }
   const promenade = replaceFootBuilding(replaceFootBuilding(exterior,entry,[]),hotel,veranda);
   const walking = replaceFootBuilding(replaceFootBuilding(promenade,stairs,[]),hall,parts);
-  return { ...walking, walkableGround: (x,z) => sutroFloor(x,z) ?? cliffFloor(x,z) ?? world.walkableGround?.(x,z) };
+  return { ...walking, walkableGround: (x,z,feet) => sutroFloor(x,z) ?? cliffFloor(x,z) ?? world.walkableGround?.(x,z,feet) };
 }

@@ -1,5 +1,7 @@
 import { createAirTaxis } from './air-taxis/index.js';
 import { bathhouse, touringBaths } from './sutro-baths/entry.js';
+import { HOUSES } from './interiors/houses.mjs';
+import { createInteriors } from './interiors/index.js';
 import { sutroWorld, sutroFloor, cliffFloor, SUTRO_VIEW, CLIFF_VIEW, CLIFF, X as bathsX, Y as bathsY, Z as bathsZ } from './sutro-baths/site.mjs';
 import { makeFoot } from '../src/sim/foot.ts';
 import {pier19ArchFloor,pier19ArchFootWorld} from './embarcadero/pier-nineteen-gate-site.mjs';
@@ -909,7 +911,7 @@ async function start() {
     pierFiveNorthFootWorld, davisEastFootWorld, pierWingFootWorld, pierEntryFootWorld,
     pierNineSouthFootWorld, pierNineNorthFootWorld, pierFifteenFootWorld,
     gateFootWorld, northWingFootWorld, pier17FootWorld, gableFootWorld,
-    pier19FootWorld, pier19ArchFootWorld, sutroWorld,
+    pier19FootWorld, pier19ArchFootWorld, ...HOUSES.map((house) => house.footWorld), sutroWorld,
   ];
   const footWorld = walkingWorld(world, footSites);
   let eyeLevel = false;
@@ -1051,7 +1053,7 @@ async function start() {
     return out;
   }
   function footSupportHeight(x,z,feetY) {
-    const bathsDeck=sutroFloor(x,z) ?? cliffFloor(x,z);
+    const bathsDeck=sutroFloor(x,z) ?? cliffFloor(x,z) ?? interiors.floor(x,z,feetY);
     if (bathsDeck!=null) return bathsDeck;
     const diningFloor=restaurantFloor(x,z);
     if (diningFloor!==null && Math.abs(feetY-diningFloor)<1.5) return diningFloor;
@@ -1070,8 +1072,9 @@ async function start() {
     return Number.isFinite(contact) ? contact : null;
   }
   const restaurant = addRestaurantDoors(scene);
-  const walking = createOnFoot(scene, {...footWorld,walkableGround:(x,z)=>footWorld.walkableGround?.(x,z) ?? pierFloor(x,z) ?? coffeeFloor(x,z) ?? restaurantFloor(x,z) ?? westBluff.deckAt(x,z) ?? beachWalkingGround(x,z)}, !low, point => [
-    ...restaurant.nearby(point), ...nearbyObjects(point, true), ...museumFootObstacles(point), ...city.frontageFootObstacles(point),
+  const interiors = createInteriors(scene, world, { low });
+  const walking = createOnFoot(scene, {...footWorld,walkableGround:(x,z,feet)=>footWorld.walkableGround?.(x,z,feet) ?? pierFloor(x,z) ?? coffeeFloor(x,z) ?? restaurantFloor(x,z) ?? westBluff.deckAt(x,z) ?? beachWalkingGround(x,z)}, !low, point => [
+    ...restaurant.nearby(point), ...interiors.nearby(point), ...nearbyObjects(point, true), ...museumFootObstacles(point), ...city.frontageFootObstacles(point),
     ...(promenade?.state.people ?? []).filter(p => Math.hypot(p.x-point.x, p.z-point.z) < 4).map(p => ({x:p.x, z:p.z, r:.32, person:true})),
   ], footPavement, footSupportHeight,
   // Every vehicle body near the walker whatever its height: a walker on a roof still stands on it.
@@ -2605,6 +2608,7 @@ async function start() {
     const doorwayUsers=[walking.player, promenade?.state.passenger?.visible ? promenade.state.passenger : null];
     pier39.shopDoors.step(DT,doorwayUsers);
     restaurant.step(DT,doorwayUsers);
+    interiors.step(DT,doorwayUsers);
     const residents=neighborhoodWalkers?.step(walking.player ?? car,car,walking.player,DT) ?? [];
     guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people());
     // While the player drives a sports car the fare's rider holds still and the fare is frozen;
@@ -2664,6 +2668,7 @@ async function start() {
     } else if (walking.player) {
       const player = walking.player;
       const look = cameraInput.sample(dt,currentPad());
+      interiors.camera(footChase.rig,player,dt);
       if (walking.visible && !eyeLevel) footChase(player,dt,false,.25,look);
       else {
         camera.position.set(player.x,player.y+1.7,player.z);
@@ -2913,6 +2918,7 @@ async function start() {
     if (mode === 'flight' || (mode === 'intro' && surveyViewer)) curbs.stream.update(sceneryViewer);
     groundCover.update(sceneryViewer,camera.position.y);
     goldenGatePark.update(camera.position);
+    interiors.update(camera.position);
     presidioForest.update(camera.position);
     parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather });
     pier39.update(camera.position);
