@@ -7,6 +7,9 @@
 //
 // The lane lies a little to the side of the way the player drives (aside, toward the middle of the street: the curb has parked
 // cars). Who just keeps to their lane takes some pins, and a strike about four times in ten; who steers for the arrows, mostly.
+//
+// The traffic drives on and they jump over it, one after another. (Held short of them by traffic.scene(), the car ahead of the
+// player stood in the player's own lane, and the player behind it, in one drive of six.) Only pins that lie on the road stop it.
 import { createMeeting } from '../meeting.mjs';
 import { turnOf, turned } from '../body.mjs';
 import { coin, cue } from '../sounds.mjs';
@@ -15,13 +18,15 @@ export const BOWL = Object.freeze({
   rows: 4, apart: 1.3, // ten in a triangle, its point toward the player (m between two of a row)
   kg: 16, size: Object.freeze([0.8, 2.13, 0.8]), // (as in knockables/weights.mjs 'street-pin' and actors/pins.js)
   each: 100, strike: 1000, // cents
-  aside: Object.freeze([0.6, 2.2]), // the lane's middle is so far beside the player's (m): up to 1.3 the car takes all ten
+  aside: Object.freeze([0.95, 2.2]), // the lane's middle is so far beside the player's (m): up to 1.3 the car takes all ten
   parked: 2.2, // the cars parked along a curb take so much of the street (m)
   before: 17, after: 1.3, segments: 5, strips: 4, // the wooden lane: so far before the first pin and past the last (m), its boards
   warnS: 2.2, // so long before the car is there they see it
   fanfareS: 0.26, // the fanfare comes a beat after the last note (ten cues at once are all that sound.js plays)
   lieS: 1, lieMost: 2.4, riseS: 0.4, bowS: 0.8, goS: 3, speed: 5, // they lie and giggle, get up, bow, and are gone (s, m/s)
   balloon: Object.freeze({ size: 3.3, up: 4.4, growS: 1, holder: 4 }), // (times a pin; over the road, m; who holds it)
+  jump: Object.freeze({ near: 3.4, over: 0.45, reach: 45 }), // a car this near (m) and they are in the air, this far over its roof
+  waitS: 50, // nobody comes: they pack up
   tail: 6.8,
 });
 /** The pins' places round the point of the triangle: [{ a (m further on), u (m to the right) }]. */
@@ -92,17 +97,30 @@ export const bowling = Object.freeze({
     const string = env.actors.boxes.take(1), lane = layLane(env, route, s, middle), key = 'street-pin-' + ++serial + '-', head = route.at(s, middle);
     const pins = PINS.map(({ a, u }, i) => {
       const p = route.at(s + a, middle + u);
-      return { i, key: key + i, kind: 'street-pin', x: p.x, z: p.z, y: env.ground(p.x, p.z), yaw: Math.PI - p.heading, kg: BOWL.kg, size: BOWL.size, heading: p.heading + Math.PI, state: STANDS, t: 0, s: s + a, d: middle + u, side: 1, dir: 1, v: 0, rest: false, from: null };
+      return { i, key: key + i, kind: 'street-pin', x: p.x, z: p.z, y: env.ground(p.x, p.z), floor: env.ground(p.x, p.z), yaw: Math.PI - p.heading, kg: BOWL.kg, size: BOWL.size, heading: p.heading + Math.PI, state: STANDS, t: 0, s: s + a, d: middle + u, side: 1, dir: 1, v: 0, rest: false, from: null, up: 0 };
     });
     let items = pins, fallen = 0, warned = null, t = 0, lastFall = null, struck = null, played = false, over = null, free = null, pops = 0, giggles = 0;
     const above = route.at(s + DEEP * 0.66, middle), balloon = { x: above.x, y: env.ground(above.x, above.z) + BOWL.balloon.up, z: above.z, vx: 0, vz: 0, size: 0 };
     const source = env.knocks.add({ near: (p, reach) => (items.length && Math.hypot(p.x - at.x, p.z - at.z) < reach + 9 ? items : []) });
-    env.traffic.scene(pins);
     const meeting = createMeeting({ sees: () => env.places.sees(env.car(), at, 2), reach: 12 });
 
+    const cars = [];
+    let look = 0;
+    /** How high pin is in the air: over the cars of the traffic that go through between them, and in the wave of hops. */
+    function jump(pin) {
+      let up = 0;
+      if (warned === null) { const w = Math.max(0, Math.sin((t * 0.75 - (pin.i % 4) * 0.09 - Math.floor(pin.i / 4) * 0.05) * 2 * Math.PI)); up = 0.42 * w * w; }
+      for (const v of cars) {
+        const { x, z, heading } = v.state, f = Math.sin(heading), g = -Math.cos(heading), dx = pin.x - x, dz = pin.z - z;
+        const off = Math.hypot(Math.max(0, Math.abs(dx * f + dz * g) - v.model.lengthM / 2), Math.max(0, Math.abs(dz * f - dx * g) - 0.95) * 2);
+        if (off < BOWL.jump.near) up = Math.max(up, ((v.model.heightM ?? 1.6) + BOWL.jump.over) * ease(Math.min(1, (1 - off / BOWL.jump.near) * 1.6)));
+      }
+      return up;
+    }
     /** Up again: the pin is out of the car's reach from now on (it hops up, bows, and rolls off by itself). */
     function rise(pin) {
       const pose = env.knocks.pose(pin.key);
+      pin.up = 0; pin.y = pin.floor;
       if (pose) {
         const [ox, oy, oz] = turned(pose.q, 0, -pose.cy, 0), n = route.nearest(pose.x, pose.z);
         pin.from = { x: pose.x + ox, y: pose.y + oy, z: pose.z + oz, q: pose.q.slice() };
@@ -145,7 +163,7 @@ export const bowling = Object.freeze({
         const k = Math.min(1, t / b.growS), bob = 0.35 * Math.sin(t * 1.3);
         balloon.size = b.size * (ease(k) + 0.18 * Math.sin(Math.PI * k));
         block.put(i, balloon.x, balloon.y + bob, balloon.z, leaning(holder.heading + 0.45 * Math.sin(t * 0.9), 0.07 * Math.sin(t * 1.7), 0.13 * Math.sin(t * 1.15)), balloon.size);
-        const low = holder.y + 2.05, high = balloon.y + bob + 0.4 * balloon.size;
+        const low = holder.floor + holder.up + 2.05, high = balloon.y + bob + 0.4 * balloon.size;
         string?.put(0, (holder.x + balloon.x) / 2, (low + high) / 2, (holder.z + balloon.z) / 2, 0, [0.05, high - low, 0.05]);
         return;
       }
@@ -161,8 +179,14 @@ export const bowling = Object.freeze({
         t += dt;
         const how = meeting.step(dt, at, car);
         if (warned === null && meeting.ahead > 0 && meeting.distance < Math.max(18, Math.abs(car.speed) * BOWL.warnS)) { warned = t; env.sound.play(UH_OH, at); }
+        if ((look -= dt) <= 0) {
+          look = 0.2; cars.length = 0;
+          for (const v of env.traffic.vehicles) if (!v.taken && !v.gone && Math.abs(v.state.x - at.x) < BOWL.jump.reach && Math.abs(v.state.z - at.z) < BOWL.jump.reach) cars.push(v);
+          if (fallen) env.traffic.scene(pins.filter((p) => p.state === DOWN)); // (nobody drives over who lies in the road)
+        }
         for (const pin of pins) {
           if (pin.state === STANDS) {
+            pin.up = jump(pin); pin.y = pin.floor + pin.up;
             if (env.knocks.knocked(pin.key)) {
               pin.state = DOWN; pin.t = lastFall = t;
               if (!fallen) { env.sound.play(CRASH, pin); free = t; balloon.vx = Math.sin(car.heading) * car.speed * 0.45; balloon.vz = -Math.cos(car.heading) * car.speed * 0.45; }
@@ -186,7 +210,7 @@ export const bowling = Object.freeze({
         if (fallen && giggles < 2 && t > lastFall + 0.55 + giggles * 0.5) env.sound.play(GIGGLE, pins[(giggles++ * 5 + 2) % pins.length], { gain: 1 });
         if (over !== null) { if (free === null && struck === null && t > over + 0.7) free = t; return null; }
         if (fallen && (t - lastFall > 1.1 || how)) { over = t; return 'joined'; }
-        if (how) { over = t; return how; }
+        if (how || t > BOWL.waitS && car.speed < 2) { over = t; return how ?? 'left'; }
         return null;
       },
       draw(dt) {
@@ -194,10 +218,8 @@ export const bowling = Object.freeze({
         for (const pin of pins) {
           const { i } = pin;
           if (pin.state === STANDS) {
-            if (warned === null) { // (a wave of hops runs through them while they wait)
-              const up = Math.max(0, Math.sin((t * 0.75 - (i % 4) * 0.09 - Math.floor(i / 4) * 0.05) * 2 * Math.PI));
-              block.put(i, pin.x, pin.y + 0.42 * up * up, pin.z, leaning(pin.heading, 0, 0.09 * Math.sin(t * 4.7 + i * 1.3)));
-            } else block.put(i, pin.x, pin.y, pin.z, leaning(pin.heading, 0.1 * ease(Math.min(1, (t - warned) / 0.3)), 0.055 * Math.sin(t * 43 + i * 2))); // (they lean back and shiver)
+            if (warned === null) block.put(i, pin.x, pin.y, pin.z, leaning(pin.heading, 0, 0.09 * Math.sin(t * 4.7 + i * 1.3)));
+            else block.put(i, pin.x, pin.y, pin.z, leaning(pin.heading, 0.1 * ease(Math.min(1, (t - warned) / 0.3)), 0.055 * Math.sin(t * 43 + i * 2))); // (they lean back and shiver)
           } else if (pin.state === DOWN) { // (the shape stands on its base, the body turns about its center of mass)
             const s = env.knocks.pose(pin.key);
             if (!s) continue;
