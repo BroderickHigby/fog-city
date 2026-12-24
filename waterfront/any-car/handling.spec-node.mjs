@@ -8,8 +8,8 @@ import { streetVehicles, electricVehicles } from '../street-vehicles.mjs';
 test('every street family and sports car has its own numbers, and none is dull', () => {
   for (const { id } of [...streetVehicles, ...electricVehicles]) assert.ok(HANDLING[id], id);
   for (const [id, { quick }] of Object.entries(HANDLING)) {
-    assert.ok(quick.grip >= 2.9 && quick.turnIn >= 1.8, id + ' turns hard');
-    assert.ok(quick.pull >= 11 && quick.top >= 48, id + ' is quick (over 105 mph)');
+    assert.ok(quick.grip >= 1.7 && quick.turnIn >= 1.8, id + ' turns hard');
+    assert.ok(quick.pull >= 11 && quick.top >= 43, id + ' is quick (over 95 mph)');
     assert.equal(quick.kickdownTop, quick.top);
   }
   const q = (id) => handlingOf(id).quick;

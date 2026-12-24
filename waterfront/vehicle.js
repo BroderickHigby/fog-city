@@ -67,7 +67,7 @@ function taxiSign() {
 // head lamp bulb centres and beam per side, chase-camera rig and bonnet-camera eye height.
 // `dials`: where the working dials lie on its dash (model frame). `view`: the windshield as the driver sees it (any-car/cockpit.js createOpenView).
 const SPIDER_DIALS = { position: [-.37, .844, -.492], size: [.236, .075], rotation: [-.38, 0, 0] };
-const SPIDER_VIEW = { glass: [[-.7, .885], [-.19, 1.24]], half: [.71, .655], cut: .925 };
+const SPIDER_VIEW = { glass: [[-.7, .885], [-.16, 1.36]], half: [.71, .62], cut: .925 };
 export const SPORTS_RIDES = {
   // The player's own two-seater (player-car.mjs; built by assets/cab/foschia/).
   'foschia-spider': {
@@ -300,6 +300,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     /** How the fare gets in and out of this car (boarding/door-move.mjs); null for the roofed sedan. */
     doorMove,
     interior,
+    /** How far [up, ahead] of the driver's eyes the camera stands (main.js view). */
+    eyeShift: [.045, .24],
     /** Each frame of the player's drive. `inside`: the camera is at the driver's eyes. */
     dash(c, rpm, inside) {
       if (ride) interiorFrame.visible = inside;

@@ -2668,18 +2668,21 @@ async function start() {
     lookFrom(inside ? seat : null);
     (riding?.view ?? cab).dash?.(car, engine?.dash.rpm ?? 850, inside);
     if (inside) {
-      if (camera.fov !== 66) { camera.fov = 66; camera.updateProjectionMatrix(); }
+      if (camera.fov !== 72) { camera.fov = 72; camera.updateProjectionMatrix(); }
       const look = cameraInput.sample(dt, currentPad());
       (riding?.view ?? cab).body.getWorldQuaternion(driverLook);
-      camera.position.copy(driverEye);
-      camera.quaternion.copy(driverLook.multiply(driverTurn.setFromEuler(driverEuler.set(-.12 - look.pitch, -look.yaw, 0))));
+      // (a little over and ahead of the real eyes: the road fills most of the picture, the hands stay in it)
+      const [up, ahead] = (riding?.view ?? cab).eyeShift ?? [0, 0];
+      camera.position.copy(driverEye).add(bonnetRight.set(0, up, -ahead).applyQuaternion(driverLook));
+      camera.quaternion.copy(driverLook.multiply(driverTurn.setFromEuler(driverEuler.set(-.05 - look.pitch, -look.yaw, 0))));
       // (looking back, the driver leans to the middle, between the seats: the seat's own back is not in the way)
       const back = T.MathUtils.smoothstep(Math.abs(look.yaw), 1.3, 2.4);
       if (back) {
         const { body, ride } = riding?.view ?? cab;
         camera.position.addScaledVector(bonnetRight.set(1, 0, 0).transformDirection(body.matrixWorld), .36 * back);
-        // (over the bar behind the seats of a low open car)
-        if (ride?.view) camera.position.addScaledVector(bonnetRight.set(0, 1, 0).transformDirection(body.matrixWorld), .3 * back);
+        // (over the bar behind the seats of a low open car; past the seats of any other)
+        const low = Boolean(ride?.view);
+        camera.position.addScaledVector(bonnetRight.set(0, low ? 1 : .15, low ? 0 : 1).transformDirection(body.matrixWorld), (low ? .3 : .45) * back);
       }
       return;
     }

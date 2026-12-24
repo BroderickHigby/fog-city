@@ -97,6 +97,8 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
   const stillInside = root.getObjectByName('body_interior');
   const lean = createLean(drive.lean);
   let cockpit = null, seated = false;
+  const panes = [];
+  root.traverse((o) => { if (o.isMesh && o.material.name === 'fleet_glass') panes.push(o); });
   return {
     family: true,
     ride: { name: familyName(model.id), chase: drive.chase, eye: drive.eye },
@@ -118,12 +120,15 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
       if (cockpit) cockpit.group.visible = on;
       if (stillInside) stillInside.visible = !on;
     },
+    /** How far [up, ahead] of the driver's eyes the camera stands. */
+    get eyeShift() { return cockpit?.fit.eye; },
     /** The frame the player's body sits in, or null. */
     get driverSeat() { return seated ? cockpit.seat : null; },
     /** Each frame of the player's drive: the wheel and the dials. `inside`: the camera is at the driver's eyes. */
     dash(c, rpm, inside) {
       if (!seated) return;
       cockpit.look(inside);
+      for (const pane of panes) pane.visible = !inside; // (the cockpit has its own windshield; slivers of these hang in the driver's view)
       cockpit.update(c.steer, c.speed, rpm);
     },
     update(c, susp, dt = 0, braking = false) {

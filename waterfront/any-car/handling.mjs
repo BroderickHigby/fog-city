@@ -10,24 +10,24 @@ const kind = (quick, lean = null) => Object.freeze({
   quick: Object.freeze({ ...BASE, ...quick, kickdownTop: quick.top }),
   lean: lean && Object.freeze({ roll: lean[0] * Math.PI / 180, pitch: lean[1] * Math.PI / 180, rate: lean[2] }),
 });
-const VAN = kind({ pull: 11.5, full: 26, top: 50, grip: 2.9, slide: 1.7, turnIn: 1.8 }, [6, 2.4, 5]);
+const VAN = kind({ pull: 11.5, full: 24, top: 44, grip: 1.75, slide: 1.7, turnIn: 1.8 }, [6, 2.4, 5]);
 export const HANDLING = Object.freeze({
   // Small and light: the first to turn in, and it hangs on.
-  'compact-hatch': kind({ pull: 16, full: 28, top: 57, slide: 1.9, turnIn: 2.15 }, [3.2, 1.6, 9]),
-  sedan: kind({ pull: 15, full: 34, top: 62 }, [3.6, 1.8, 7.5]),
-  'utility-suv': kind({ pull: 13.5, full: 32, top: 58, grip: 3, slide: 1.9, turnIn: 1.85 }, [5, 2.2, 6]),
+  'compact-hatch': kind({ pull: 13.2, full: 28, top: 54, grip: 2.75, slide: 1.9, turnIn: 2.15 }, [3.2, 1.6, 9]),
+  sedan: kind({ pull: 14, full: 32, top: 56, grip: 2.38 }, [3.6, 1.8, 7.5]),
+  'utility-suv': kind({ pull: 13.5, full: 28, top: 50, grip: 2.1, slide: 1.9, turnIn: 1.85 }, [5, 2.2, 6]),
   // A light bed over the rear wheels: the tail steps out.
-  'short-pickup': kind({ pull: 15, full: 34, top: 60, grip: 3, slide: 2.9 }, [4.4, 2.6, 6.5]),
-  'surf-wagon': kind({ pull: 12.5, full: 30, top: 55, grip: 3, slide: 2.5, turnIn: 1.85 }, [5.4, 2.3, 5.5]),
+  'short-pickup': kind({ pull: 14.5, full: 30, top: 51, grip: 2.3, slide: 2.9 }, [4.4, 2.6, 6.5]),
+  'surf-wagon': kind({ pull: 12.5, full: 28, top: 49, grip: 2.2, slide: 2.5, turnIn: 1.85 }, [5.4, 2.3, 5.5]),
   'cargo-van': VAN,
   'cargo-van-rack': VAN,
-  'service-van': kind({ ...VAN.quick, pull: 11, top: 48 }, [6.4, 2.6, 4.7]),
+  'service-van': kind({ ...VAN.quick, pull: 11, top: 43 }, [6.4, 2.6, 4.7]),
   // Electric: the hardest shove away from a stop, gone sooner at speed.
-  'bay-fastback': kind({ pull: 20, full: 24, top: 64, turnIn: 2 }, [2.4, 1.4, 9]),
-  'bay-crossover': kind({ pull: 18, full: 22, top: 59, grip: 3, slide: 2 }, [3.8, 1.9, 7]),
+  'bay-fastback': kind({ pull: 16.5, full: 22, top: 59, grip: 2.7, turnIn: 2 }, [2.4, 1.4, 9]),
+  'bay-crossover': kind({ pull: 16.3, full: 20, top: 53, grip: 2.35, slide: 2 }, [3.8, 1.9, 7]),
   // The sports cars (their own springs do the leaning).
-  'riptide-spider': kind({ pull: 18, full: 40, top: 71, turnIn: 2.05 }),
-  'longshore-roadster': kind({ pull: 17, full: 42, top: 69, slide: 2.9, turnIn: 1.85 }),
+  'riptide-spider': kind({ pull: 15.9, full: 37, top: 65, grip: 3, turnIn: 2.05 }),
+  'longshore-roadster': kind({ pull: 15.6, full: 36, top: 63, grip: 2.95, slide: 2.9, turnIn: 1.85 }),
 });
 export const handlingOf = (id) => HANDLING[id] ?? HANDLING.sedan;
 
