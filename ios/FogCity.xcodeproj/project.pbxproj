@@ -8,7 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0CB1338BF693C2EC5ACE480E /* Thumbstick.swift in Sources */ = {isa = PBXBuildFile; fileRef = 393A308C8ADDF4E793506876 /* Thumbstick.swift */; };
-		6E1D0C5B7A3F4B2E9C8D1A02 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 6E1D0C5B7A3F4B2E9C8D1A01 /* LaunchScreen.storyboard */; };
+		6E1D0C5B7A3F4B2E9C8D1A02 /* Opening.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 6E1D0C5B7A3F4B2E9C8D1A01 /* Opening.storyboard */; };
 		107EDEAE3E08950EA6805485 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5BCC24F59208EB976495C197 /* Assets.xcassets */; };
 		1F516EFB5F171235A89B32BF /* MarinaUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CB968144E93A88D50AD3594 /* MarinaUITests.swift */; };
 		38F0E4577EF0F25A7AEA580A /* GameController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F4FBE2266467D3C24909A30 /* GameController.swift */; };
@@ -82,7 +82,7 @@
 		5BCC24F59208EB976495C197 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		5EF44ED47E3E6B894707AB90 /* LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE.txt; sourceTree = "<group>"; };
 		6205DCF655E4C4F55F7B9C23 /* PageBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageBridge.swift; sourceTree = "<group>"; };
-		6E1D0C5B7A3F4B2E9C8D1A01 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		6E1D0C5B7A3F4B2E9C8D1A01 /* Opening.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = Opening.storyboard; sourceTree = "<group>"; };
 		67B8D68214782A45D5D9DA34 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		680778AD3B39437F8E214FDF /* FogCityApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FogCityApp.swift; sourceTree = "<group>"; };
 		727759E59E5EFEF4076840B0 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
@@ -222,7 +222,7 @@
 				E848EDF55C8F3089BCE6CBBF /* GameCheck.swift */,
 				9F4FBE2266467D3C24909A30 /* GameController.swift */,
 				67B8D68214782A45D5D9DA34 /* Info.plist */,
-				6E1D0C5B7A3F4B2E9C8D1A01 /* LaunchScreen.storyboard */,
+				6E1D0C5B7A3F4B2E9C8D1A01 /* Opening.storyboard */,
 				C5C6E438214743C7415CCAE1 /* PrivacyInfo.xcprivacy */,
 			);
 			path = FogCityGame;
@@ -408,7 +408,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				107EDEAE3E08950EA6805485 /* Assets.xcassets in Resources */,
-				6E1D0C5B7A3F4B2E9C8D1A02 /* LaunchScreen.storyboard in Resources */,
+				6E1D0C5B7A3F4B2E9C8D1A02 /* Opening.storyboard in Resources */,
 				DB807A0F1E3868ACEE8CC3CD /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

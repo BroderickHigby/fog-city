@@ -76,12 +76,12 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
   }
 
   // The loading picture: the game, full screen, with no words. It is the launch screen's own view
-  // (LaunchScreen.storyboard), under the clear web view, because WebKit can take several seconds to
+  // (Opening.storyboard), under the clear web view, because WebKit can take several seconds to
   // produce its very first frame. It goes when the page has drawn its copy of the picture
   // (PageBridge.painted): some seconds before or after didFinish.
   private func showOpening() {
     guard opening == nil,
-      let picture = UIStoryboard(name: "LaunchScreen", bundle: nil).instantiateInitialViewController()?.view
+      let picture = UIStoryboard(name: "Opening", bundle: nil).instantiateInitialViewController()?.view
     else { return }
     picture.frame = view.bounds
     picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -97,7 +97,7 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
 
   override func viewDidLoad() {
     super.viewDidLoad()
-    // The color behind the launch screen's picture (LaunchScreen.storyboard has the same).
+    // The color behind the launch screen's picture (Opening.storyboard has the same).
     let backdrop = UIColor(named: "LaunchBackground") ?? .black
     view.backgroundColor = backdrop
     showOpening()

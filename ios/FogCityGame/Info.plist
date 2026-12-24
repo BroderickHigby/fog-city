@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <!-- A storyboard, because iOS stretches a picture that is named in UILaunchScreen. -->
-  <key>UILaunchStoryboardName</key><string>LaunchScreen</string>
+  <key>UILaunchStoryboardName</key><string>Opening</string>
   <key>UIStatusBarHidden</key><true/>
   <!-- One window: a second window on iPad would run a second copy of the city. -->
   <key>UIApplicationSceneManifest</key><dict>

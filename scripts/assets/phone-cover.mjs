@@ -9,7 +9,7 @@
 //   node scripts/assets/phone-cover.mjs --url http://127.0.0.1:4173/ [--channel chrome]
 //
 // Writes the page's covers, waterfront/phone-race/title.webp and title-tall.webp (build the game again after it), and the first for the
-// app's launch screen, ios/FogCityGame/Assets.xcassets/LaunchPicture.imageset (LaunchScreen.storyboard, GameController).
+// app's launch screen, ios/FogCityGame/Assets.xcassets/LaunchPicture.imageset (Opening.storyboard, GameController).
 import { chromium } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
