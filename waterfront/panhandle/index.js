@@ -6,6 +6,7 @@
 // BUILD_M, so the Ferry Building start pays nothing; trees and furniture change level of detail
 // by distance; lamps light at dusk, at night and in fog.
 import * as T from 'three';
+import { lawnBlades, LAWN_BLADES_GLSL } from '../landscape/lawn-blades.js';
 import turfDetail from '../landscape/turf-detail.webp?url';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
@@ -117,19 +118,20 @@ export function createPanhandle(scene, ground) {
     const detail = textureLoader.load(turfDetail); detail.wrapS = detail.wrapT = T.RepeatWrapping;
     const mat = new T.MeshStandardMaterial({ map: texture, roughness: 1, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     mat.onBeforeCompile = (s) => {
-      s.uniforms.turf = { value: detail };
+      s.uniforms.turf = { value: detail }; s.uniforms.lawnBladesMap = lawnBlades(renderer);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 lawnXZ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nlawnXZ=position.xz;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 lawnXZ; uniform sampler2D turf;').replace('#include <map_fragment>', `#include <map_fragment>
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 lawnXZ; uniform sampler2D turf;' + LAWN_BLADES_GLSL).replace('#include <map_fragment>', `#include <map_fragment>
         float grain = texture2D(turf, lawnXZ * .87).b, coarse = texture2D(turf, mat2(.8,.6,-.6,.8) * lawnXZ * .093).b;
         float fine = 1. - smoothstep(.02, .7, max(length(dFdx(lawnXZ)), length(dFdy(lawnXZ))));
         diffuseColor.rgb *= 1. + fine * (grain - .5) * .84 + (coarse - .5) * .29;
         // litter: where the lawn image is earth (red over green), strew darker bark and paler dry leaves
         float earth = smoothstep(.0, .1, diffuseColor.r - diffuseColor.g * .88);
+        diffuseColor.rgb *= 1. + lawnBlades(lawnXZ) * 1.15 * (1. - .8 * earth);
         float bits = texture2D(turf, lawnXZ * 1.9 + vec2(.37, .11)).g, flecks = texture2D(turf, lawnXZ * 3.3).r;
         diffuseColor.rgb *= 1. - earth * (smoothstep(.55, .75, bits) * .32 - smoothstep(.62, .8, flecks) * .22);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, .98, .86), earth * fine * .5);`);
     };
-    mat.customProgramCacheKey = () => 'panhandle-lawn-v2';
+    mat.customProgramCacheKey = () => 'panhandle-lawn-v3';
     const mesh = new T.Mesh(draped(grid(x0, z0, x1, z1, 10), ground, 0.075), mat);
     mesh.name = 'Panhandle lawn'; mesh.receiveShadow = true;
     root.add(mesh);

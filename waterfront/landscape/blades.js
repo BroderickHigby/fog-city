@@ -280,7 +280,16 @@ export function createBladeField(scene, { ground, quality = 'high', wet = { valu
         if (chunks.has(want.key)) continue;
         if (performance.now() - start > spec.budgetMs) break;
         const { raster } = want, height = raster.ground ?? ground;
-        chunks.set(want.key, { data: raster.tufts ? raster.tufts(want.cx, want.cz, height) : chunkTufts(raster, want.cx, want.cz, height), cx: want.cx, cz: want.cz });
+        let data;
+        try {
+          data = raster.tufts ? raster.tufts(want.cx, want.cz, height) : chunkTufts(raster, want.cx, want.cz, height);
+        } catch (error) {
+          // A lawn whose picture cannot be read loses its blades; the frame and the other lawns go on.
+          console.warn('Grass blades', raster.site.id, error);
+          rasters.splice(rasters.indexOf(raster), 1);
+          break;
+        }
+        chunks.set(want.key, { data, cx: want.cx, cz: want.cz });
         generated++;
         dirty = true;
       }
