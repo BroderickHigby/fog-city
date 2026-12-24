@@ -16,6 +16,7 @@ const from=44.9756734559084,to=53.585474;
 const solids=new Builder(),plaster=new Builder(),glass=new Builder(),lighting={p:[],c:[]};
 addPierFiveStaffBay({p:(s,y,d)=>[s,y,d],builder:solids,stucco:plaster,glass,lighting,from,to});
 const material=new MeshBasicMaterial({side:DoubleSide});
+const drawn=[solids,plaster,glass].map(({p})=>({p})); // (geometry() lets a builder's own lists go: ../spent-lists.mjs)
 const [solid,stucco,panes]=[solids,plaster,glass].map(b=>new Mesh(b.geometry(),material));
 const ray=(s,y,mesh)=>new Raycaster(new Vector3(s,y,2),new Vector3(0,0,-1)).intersectObject(mesh)[0]?.point.z;
 const length=Math.hypot(39.02,54.01),ux=39.02/length,uz=54.01/length;
@@ -35,7 +36,7 @@ test('the photographed staff window, paired leaves and four upper sashes occupy 
   assert.equal(ray((center+r)/2,1.06,panes),undefined,'the right leaf is painted metal at that height');
   for(const x of [l+.28,r-.28])assert.ok(Math.abs(ray(x,.71,solid)-staff.doorFace)<.00001);
   for(const x of [50.14,52.94])assert.equal(ray(x,2,stucco),0,'separating piers stay solid');
-  for(const mesh of [solids,plaster,glass])for(let i=0;i<mesh.p.length;i+=3)
+  for(const mesh of drawn)for(let i=0;i<mesh.p.length;i+=3)
     assert.ok(mesh.p[i]>=from-.00001 && mesh.p[i]<=to+.00001);
 });
 

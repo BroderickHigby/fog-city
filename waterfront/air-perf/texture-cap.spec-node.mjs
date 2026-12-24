@@ -1,8 +1,8 @@
 // Phone picture cap and late decodes (air-perf/texture-gate.js, device-profile.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { imageSizeFromBytes, cappedSize, withinTime, HEAD_BYTES } from './texture-gate.js';
-import { handheldTexturePx, HANDHELD_TEXTURE_PX } from '../device-profile.mjs';
+import { imageSizeFromBytes, cappedSize, farSize, withinTime, HEAD_BYTES, PHONE_MIN_PIXELS } from './texture-gate.js';
+import { handheldDataPx, handheldTexturePx, HANDHELD_TEXTURE_PX } from '../device-profile.mjs';
 
 const png = (w, h) => {
   const b = new Uint8Array(33);
@@ -67,12 +67,23 @@ test('a picture over the cap is decoded at the cap; one at or under it keeps its
   assert.equal(cappedSize(1416, 1336, 0), null, 'no cap off phones');
 });
 
-test('phones and tablets cap pictures at 1024 px; ?texMax= sets it for measurements', () => {
-  assert.equal(HANDHELD_TEXTURE_PX, 1024);
-  assert.equal(handheldTexturePx(), 1024);
-  assert.equal(handheldTexturePx(new URLSearchParams('texMax=512')), 512);
-  assert.equal(handheldTexturePx(new URLSearchParams('texMax=100')), 1024, 'under 256: the default');
-  assert.equal(handheldTexturePx(new URLSearchParams('texMax=8192')), 1024, 'over 4096: the default');
+test('phones and tablets cap pictures at 512 px, maps without colour at 256; ?texMax= sets them for measurements', () => {
+  assert.equal(HANDHELD_TEXTURE_PX, 512);
+  assert.equal(handheldTexturePx(), 512);
+  assert.equal(handheldTexturePx(new URLSearchParams('texMax=1024')), 1024);
+  assert.equal(handheldTexturePx(new URLSearchParams('texMax=100')), 512, 'under 256: the default');
+  assert.equal(handheldTexturePx(new URLSearchParams('texMax=8192')), 512, 'over 4096: the default');
+  assert.equal(handheldDataPx(), 256);
+  assert.equal(handheldDataPx(new URLSearchParams('texMax=1024')), 512);
+  assert.equal(handheldDataPx(new URLSearchParams('texMax=256')), 256);
+});
+
+test('on a phone a 512 px or 256 px picture has a small far copy too', () => {
+  assert.deepEqual(farSize(512, 512, PHONE_MIN_PIXELS), [128, 128]);
+  assert.deepEqual(farSize(256, 256, PHONE_MIN_PIXELS), [128, 128]);
+  assert.equal(farSize(256, 256), null, 'elsewhere: not worth a second decode');
+  assert.equal(farSize(128, 128, PHONE_MIN_PIXELS), null);
+  assert.deepEqual(farSize(512, 128, PHONE_MIN_PIXELS), [128, 128]);
 });
 
 test('a decode in time is used; a decode after its wait is closed and not used', async () => {
@@ -96,15 +107,17 @@ test('a phone gate decodes a large picture file at the cap and leaves other call
   globalThis.createImageBitmap = async (...args) => { calls.push(args); const o = args[1] ?? {}; return { width: o.resizeWidth ?? 1, height: o.resizeHeight ?? 1, close() {} }; };
   globalThis.requestAnimationFrame = () => 0;
   const { installTextureGate } = await import('./texture-gate.js');
-  const stats = installTextureGate({ capPx: 1024 });
+  const stats = installTextureGate({ capPx: 1024, dataPx: 256 });
   assert.equal(stats.on, true);
   await window.createImageBitmap(new Blob([png(2048, 1024)], { type: 'image/png' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   assert.deepEqual(calls.at(-1)[1], { premultiplyAlpha: 'none', colorSpaceConversion: 'none', resizeWidth: 1024, resizeHeight: 512, resizeQuality: 'medium' });
+  await window.createImageBitmap(new Blob([png(2048, 1024)]), { premultiplyAlpha: 'none', fcData: true });
+  assert.deepEqual([calls.at(-1)[1].resizeWidth, calls.at(-1)[1].resizeHeight], [256, 128], 'a map without colour (load-time/data-maps.mjs)');
   await window.createImageBitmap(new Blob([vp8x(512, 512)], { type: 'image/webp' }));
   assert.equal(calls.at(-1)[1], undefined, 'a small picture: no resize');
   await window.createImageBitmap(new Blob([png(4096, 4096)]), { resizeWidth: 64, resizeHeight: 64 });
   assert.equal(calls.at(-1)[1].resizeWidth, 64, "the caller's own size wins");
   await window.createImageBitmap(new Blob([new Uint8Array([1, 2, 3])]));
   assert.equal(calls.at(-1)[1], undefined, 'an unknown file: decoded as it is');
-  assert.equal(stats.capped, 1);
+  assert.equal(stats.capped, 2);
 });

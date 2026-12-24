@@ -4,6 +4,7 @@ import { Group, Mesh, MeshStandardMaterial, Scene, Texture, TextureLoader } from
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadSurfaceTextures } from '../../src/render/surface-textures.ts';
 import { useDeckMaps } from '../deck-surfaces/index.js';
+import { roadPaintTextures } from '../city-surfaces/road-paint.js';
 import { upgradeCabMaps } from '../load-time/cab-detail.js';
 import { vehicleFamilyFar } from '../family-models.js';
 import { createFieldViews } from '../race/field-game.js';
@@ -93,6 +94,19 @@ test('streamed road, ground and Ferry deck keep their base appearance until each
   assert.equal((await abandoned.ready).disposed, true);
   assert.equal(calls.length, 1);
   for (const material of Object.values(materials)) assert.ok(scan(material).every(m => !m));
+});
+
+test('road paint stays plain until its four pictures can all be drawn', async t => {
+  const { frame } = openCity(t);
+  await frame();
+  const paint = roadPaintTextures(), pictures = () => ['film', 'normal', 'orm', 'busLane'].map(key => paint[key].value);
+  await frame();
+  assert.ok(pictures().every(map => map?.version === 0), 'loaded, and held by the gate');
+  for (let i = 0; i < 10; i++) {
+    assert.ok(!paint.ready.value || pictures().every(map => map.version > 0), 'a held picture reads as black');
+    await frame();
+  }
+  assert.equal(paint.ready.value, 1);
 });
 
 test('a picture closed while queued fails the handoff instead of enabling a blank map', async t => {
