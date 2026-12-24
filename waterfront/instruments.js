@@ -14,6 +14,8 @@ const streetNames = {
   'Laguna St': 'Laguna Street',
   'Marina Blvd': 'Marina Boulevard',
 };
+// "Green in 5 s", behind the note of the drive when there is one (a shift's drop-off has none).
+export const greenNote = (note, seconds) => [note, 'Green in ' + seconds + ' s'].filter(Boolean).join(' · ');
 export function createInstruments(outbound, geography) {
   let route=outbound, turns;
   function setRoute(next) {
@@ -154,10 +156,7 @@ export function createInstruments(outbound, geography) {
     else if (fare?.phase === 'expired') note = 'Fare expired';
     else if (mode === 'autopilot') note = 'Driving you to the waypoint · steer to take over';
     else if (mode === 'tour') note = 'Riding along · steer to take over';
-    if(signalWait && !receipt){
-      const light='Green in '+signalWait+' s';
-      note = fare?.phase==='drop' ? note+' · '+light : light;
-    }
+    if(signalWait && !receipt) note = greenNote(fare?.phase==='drop' ? note : '', signalWait);
     el('turn').textContent = arrow;
     el('street').textContent = name;
     el('direction').textContent = dir;
