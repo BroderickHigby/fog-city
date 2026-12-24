@@ -9,7 +9,7 @@ export function droneGeometry() {
     part(new T.SphereGeometry(0.34, 18, 12), (n) => (n.y > 0.72 ? '#ffffff' : '#eef1f4')),
     part(new T.SphereGeometry(0.29, 20, 14), '#ffffff', [0, 0.05, -0.17]), // the white of its eye
     part(new T.SphereGeometry(0.165, 16, 10), '#0b0f14', [0, 0.05, -0.33]), // the lens
-    part(new T.SphereGeometry(0.055, 8, 6), '#ffffff', [-0.07, 0.13, -0.47]), // the glint
+    part(new T.SphereGeometry(0.045, 8, 6), '#ffffff', [0.055, 0.115, -0.462]), // the glint
     part(new T.CylinderGeometry(0.014, 0.014, 0.2, 6), '#8f9aa3', [0.12, 0.42, 0.05], [0, 0, -0.3]),
     part(new T.SphereGeometry(0.05, 8, 6), '#ffffff', [0.15, 0.52, 0.05]),
   ];

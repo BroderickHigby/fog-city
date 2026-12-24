@@ -2,6 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
+import { makeCar } from '../../../src/sim/car.ts';
+import { TUNES, raceRig } from '../../race/feel.mjs';
 import { BLUR_CARS, setSpeedState, speedState } from '../../look/speed-state.mjs';
 import { createActors } from '../actors/index.js';
 import { CARD, EYE, SHOW, createEye, digits, judges, poseOf, scoresOf, spotOf } from './judges.mjs';
@@ -55,6 +57,19 @@ test('a slide counts from 1.3 s at more than 20 mph; one that swings over to the
   assert.equal(long.said.length, 1, 'one that does not end is judged once'); assert.equal(long.said[0].q, 1);
   const link = watch().run(1); link.car.lateral = 5; link.run(0.8); link.car.lateral = 0; link.run(0.15); link.car.lateral = -5; link.run(0.8); link.car.lateral = 0; link.run(1);
   assert.deepEqual(feats(link), ['drift']);
+});
+test('the drift button of the game, in its own physics: held 1.6 s at 49 mph it is a 7, 8, 2; half a second is nothing', () => {
+  const drift = (held) => {
+    const r = raceRig(TUNES.current, { ...makeCar(0, 0, 0, 0), speed: 22 }), said = [];
+    let t = 0;
+    const eye = createEye({ traffic: { vehicles: [] }, time: () => t, car: () => r.car });
+    while (t < held + 2) { t += DT; r.step({ throttle: 1, steer: t < 0.15 ? 1 : 0, brake: 0, drift: t < held }); const what = eye.step(DT, { ...r.car, grounded: r.car.grounded !== false }); if (what) said.push(what); }
+    return said;
+  };
+  assert.deepEqual(drift(0.6), []);
+  const [mid, ...more] = drift(1.6), [long] = drift(3.4);
+  assert.deepEqual([mid.feat, scoresOf(mid, () => 1), more.length], ['drift', [7, 8, 2], 0]);
+  assert.deepEqual(scoresOf(long, () => 1), [10, 10, 2]);
 });
 test('a near miss: past a moving car under 3 ft away at more than 20 mph of difference, and no touch', () => {
   const past = (gap, theirs, { mine = 40, heading = Math.PI, touch = false, back = false } = {}) => {

@@ -115,10 +115,10 @@ export function spotOf(i, aspect) {
 }
 /** The card, as wide as 1. */
 export const CARD = Object.freeze({ h: 0.82, rim: 0.09 });
-const COLORS = Object.freeze([[1.5, 0.62, 0.05], [0.05, 1.05, 0.55], [0.62, 0.42, 1.6]].map(Object.freeze)), LID = Object.freeze([0.3, 0.18, 0.85]), GOLD = Object.freeze([1.7, 1.1, 0.12]), INK = '#131a24', RED = '#e0142c';
-const PAPER = Object.freeze([1.9, 1.9, 1.85]); // (brighter than white: it must read against the sun and at night)
+const COLORS = Object.freeze([[1.5, 0.62, 0.05], [0.05, 1.05, 0.55], [0.62, 0.42, 1.6]].map(Object.freeze)), LID = Object.freeze([0.42, 0.3, 1.15]), GOLD = Object.freeze([1.7, 1.1, 0.12]), INK = '#131a24', RED = Object.freeze([1.7, 0.03, 0.09]);
+const PAPER = Object.freeze([2.7, 2.7, 2.6]); // (brighter than white: it must read against the sun and at night)
 /** The drone behind its card: its size, and its place in the card's own measure. */
-const DRONE = Object.freeze({ size: 0.88, y: 0.66, z: -0.42 });
+const DRONE = Object.freeze({ size: 0.88, y: 0.72, z: -0.42 }), HALF_TURN = Object.freeze(about('y', Math.PI));
 
 /** A number as bars [x, y, w, h] round the middle of a card (seven segments: they are robots). */
 export const digits = (() => {
@@ -174,7 +174,7 @@ export const judges = Object.freeze({
       drones.tint(i, COLORS[i].map((c) => 0.45 + 0.75 * c)); // (paler than its card, so that its eye stays white)
       cards.tint(i * EACH, great && i === 2 ? GOLD : COLORS[i]);
       for (let b = 0; b < BARS; b++) cards.tint(i * EACH + 4 + b, i === 2 && !great ? RED : INK);
-      cards.tint(i * EACH + 1, PAPER);
+      cards.tint(i * EACH + 1, PAPER); cards.tint(i * EACH + 2, LID); cards.tint(i * EACH + 3, INK);
     });
     env.sound.play(SWOOP);
     return {
@@ -210,14 +210,16 @@ export const judges = Object.freeze({
     };
 
     // ---------------------------------------------------------------- where the pieces are now (in the camera's space, 1 m ahead)
-    /** Judge i's drone over its card: it looks at the player (a shape faces -z, the player is on +z). */
+    /** Judge i's drone over its card, its eye on the player (a shape faces -z, the player is on +z, below and to the side). */
     function drone(i, x, y, k, roll, down, bored) {
-      const lean = about('z', roll), q = times(lean, times(about('x', 0.1), about('y', Math.PI))), [ox, oy, oz] = turned(lean, 0, DRONE.y * k, DRONE.z * k), size = DRONE.size * k;
-      drones.put(i, x + ox, y + oy, -1 + oz, q, size);
-      const from = i * EACH + 2, lens = (n, right, up, turn, w, h) => { const [a, b, c] = turned(lean, right * size, up * size, 0.5 * size); cards.put(from + n, x + ox + a, y + oy + b, -1 + oz + c, turn ? times(lean, about('z', turn)) : lean, [w * size, h * size, 0.05 * size]); };
-      if (down) { cards.tint(from, INK); cards.tint(from + 1, INK); lens(0, 0, 0.05, 0.78, 0.5, 0.1); lens(1, 0, 0.05, -0.78, 0.5, 0.1); return; }
+      const lean = about('z', roll), [ox, oy, oz] = turned(lean, 0, DRONE.y * k, DRONE.z * k), size = DRONE.size * k, from = i * EACH + 2;
+      const cx = x + ox, cy = y + oy, cz = -1 + oz, face = times(lean, times(about('y', -Math.atan(cx)), about('x', Math.atan(cy))));
+      drones.put(i, cx, cy, cz, times(face, HALF_TURN), size);
+      /** Something flat before its eye, `up` over the middle. */
+      const lens = (n, up, turn, w, h) => { const [a, b, c] = turned(face, 0, up * size, 0.5 * size); cards.put(from + n, cx + a, cy + b, cz + c, times(face, about('z', turn)), [w * size, h * size, 0.06 * size]); };
+      if (down) { cards.tint(from, INK); lens(0, 0.05, 0.78, 0.52, 0.11); lens(1, 0.05, -0.78, 0.52, 0.11); return; }
       cards.hide(from + 1);
-      if (bored) { cards.tint(from, LID); lens(0, 0, 0.2, -0.1, 0.6, 0.2); } else cards.hide(from); // (a heavy lid)
+      if (bored) lens(0, 0.175, -0.1, 0.5, 0.21); else cards.hide(from); // (a heavy lid: it has seen better)
     }
     /** Judge i's card: its back until it turns over, then the number. */
     function card(i, x, y, k, roll, face, score) {

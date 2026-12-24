@@ -71,6 +71,7 @@ export const highfive = Object.freeze({
     const mid = { x: (row[0].x + row[N - 1].x) / 2, z: (row[0].z + row[N - 1].z) / 2 }, half = ((N - 1) / 2) * FIVE.apart;
     const items = row.map(({ key: k, kind, x, y, z, yaw, kg, size }) => ({ key: k, kind, x, y, z, yaw, kg, size }));
     row.forEach((_, i) => hands.tint(i, COLORS[i % COLORS.length]));
+    const curb = Math.max(1, route.street(s).width / 2 + off - 0.9); // (so far it is to the curb on the left)
     let there = true, done = 0, fallen = 0, t = 0, last = 0, ready = false, ended = false;
     const source = env.knocks.add({ near: (p, reach) => (there && Math.hypot(p.x - mid.x, p.z - mid.z) < reach + half + 3 ? items : []) });
     env.traffic.scene(row);
@@ -130,7 +131,7 @@ export const highfive = Object.freeze({
             continue;
           }
           if (knocked && !r.up) r.up = { x: knocked.x, z: knocked.z, t };
-          const x0 = r.up?.x ?? r.x, z0 = r.up?.z ?? r.z, k = r.up ? t - r.up.t : 1, off = Math.max(0, bye), away = -off * off * 2.4; // (off to the left of the street, out of the player's way)
+          const x0 = r.up?.x ?? r.x, z0 = r.up?.z ?? r.z, k = r.up ? t - r.up.t : 1, off = Math.max(0, bye), away = -Math.min(curb, off * off * 2.4); // (to the curb on the left, out of the player's way)
           const jump = r.lunge * Math.max(0, 1 - since / 0.4) * (since < 0 ? 0 : r.side), side = away + jump;
           const x = x0 + Math.cos(r.heading) * side, z = z0 + Math.sin(r.heading) * side;
           const excited = ready && since < 0 ? 0.045 * Math.abs(Math.sin(t * 13 + i * 1.3)) : 0, y = (side || r.up ? env.ground(x, z) : r.y) + hopAt(since) + excited + Math.max(0, Math.sin(Math.min(1, k / 0.35) * Math.PI)) * 0.4;
