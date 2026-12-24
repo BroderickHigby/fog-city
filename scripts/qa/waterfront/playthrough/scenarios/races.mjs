@@ -117,7 +117,9 @@ export async function raceOnce(s, label, { north = false } = {}) {
   });
   if (!race.ok) return { ok: false };
   const result = await s.step(`${label}: the result card and the purse`, async () => {
-    // (on the north course the Presidio chase runs before the card: the bot keeps on the course)
+    // (on the north course the Presidio chase runs before the card: the bot keeps on the course. After another race it
+    // slows down, as a player does: with no input the taxi rolled on for 270 m, into a lamp post on the Embarcadero)
+    if (!north) await s.goal({ kind: 'brake', force: .4 });
     const v = await s.until('the result card', (v) => v.race.phase === 'result' || v.race.phase === 'idle', { sim: north ? 200 : 30 });
     if (v.race.phase !== 'result') throw new StepFailed(`The race went to "${v.race.phase}" with no result card`, { race: v.race });
     const card = v.extra.raceUi?.card;

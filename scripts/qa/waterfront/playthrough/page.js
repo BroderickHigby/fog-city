@@ -327,7 +327,7 @@ function othersNear(i, w, reach) {
 
 function think(i, w) {
   const g = bot.goal, c = i.car, skill = bot.skill, tick = i.simTick, dt = skill.react * DT;
-  if (g.kind === 'brake') return { throttle: 0, brake: 1, steer: 0, hold: true };
+  if (g.kind === 'brake') return { throttle: 0, brake: g.force ?? 1, steer: 0, hold: true };
   if (g.kind === 'walk') return walkInput(i, g);
   if (pt.goals[g.kind]) return pt.goals[g.kind](i, w, bot) ?? { pad: null };
   const path = pathFor(i, w);
