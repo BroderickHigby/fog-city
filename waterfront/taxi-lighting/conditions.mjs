@@ -5,6 +5,8 @@
 export const WEATHER_LAMPS = Object.freeze({
   dusk: Object.freeze({ tail: 1, head: 1, sign: 1, glow: 1, spread: 1 }),
   fog: Object.freeze({ tail: 1, head: 1, sign: 1, glow: 1.15, spread: 1.55 }),
+  // (the tail lamps of a car ahead are what the eye follows at night)
+  night: Object.freeze({ tail: 1.7, head: 1.5, sign: 1, glow: 1.3, spread: 1.45 }),
   clear: Object.freeze({ tail: 0, head: 0.1, sign: 0.16, glow: 0.42, spread: 0.8 }),
 });
 export function weatherLamps(id) {
