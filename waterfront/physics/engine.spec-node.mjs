@@ -69,3 +69,16 @@ test('cost: 6 loose cars and 8 driving boxes step in well under a millisecond ea
   assert.ok(per < 2, per.toFixed(3) + ' ms a step');
   w.dispose();
 });
+
+test('two wrecks far apart each have ground under them (a patch for each group)', () => {
+  const w = createWreckWorld({ R, ground: () => 0 });
+  w.add('a', { x: 0, y: 0, z: 0, kick: { x: 0, y: 4, z: 0 } });
+  w.add('b', { x: 120, y: 0, z: 0, kick: { x: 0, y: 4, z: 0 } });
+  for (let i = 0; i < HZ * 3; i++) w.step();
+  for (const k of ['a', 'b']) assert.ok(w.pose(k).y > -.3, k + ' on the ground: ' + w.pose(k).y.toFixed(2));
+  assert.equal(w.info().patches, 2);
+  w.remove('b');
+  w.step();
+  assert.equal(w.info().patches, 1, 'the patch with no car on it goes');
+  w.dispose();
+});

@@ -174,8 +174,11 @@ export function stepArsenal(a0, ctx) {
       if (u !== null && u < tHit) { tHit = u; hit = c; }
     }
     let at = null, on = null;
-    if (hit) { at = { x: p.x + (q.x - p.x) * tHit, y: p.y + (q.y - p.y) * tHit, z: p.z + (q.z - p.z) * tHit }; on = hit.key; }
-    else if (ctx.world && segmentBlocked(ctx.world, p.x, p.z, q.x, q.z, { bottom: q.y - .2, top: q.y + .2 })) at = { ...p };
+    const hitAt = hit && { x: p.x + (q.x - p.x) * tHit, y: p.y + (q.y - p.y) * tHit, z: p.z + (q.z - p.z) * tHit };
+    // (a wall before the car takes the rocket: no direct hit through a wall)
+    const wallTo = hitAt ?? q;
+    if (ctx.world && segmentBlocked(ctx.world, p.x, p.z, wallTo.x, wallTo.z, { bottom: wallTo.y - .2, top: wallTo.y + .2 })) at = { ...p };
+    else if (hit) { at = hitAt; on = hit.key; }
     else if (ctx.ground && q.y <= ctx.ground(q.x, q.z)) at = { ...q, y: ctx.ground(q.x, q.z) };
     else if (r.t >= ROCKET.life) at = q;
     if (!at) { flying.push({ ...r, ...q }); continue; }

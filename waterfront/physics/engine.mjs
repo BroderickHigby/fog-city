@@ -63,19 +63,32 @@ export function createWreckWorld({ R, ground = () => 0, buildings = () => [], dt
   world.timestep = dt;
   const bodies = new Map(); // key -> { body, kind: 'loose' | 'driven', still, half }
   const walls = new Map(); // building id -> [collider]
-  let patch = null, patchAt = null, steps = 0;
+  const patches = []; // [{ collider, x, z }]: one ground patch for each group of loose cars
+  let steps = 0;
 
+  /** A ground patch centred near (x, z). */
   function placeGround(x, z) {
     const g = WRECK.ground, n = g.cells, size = n * g.cell;
     const cx = Math.round(x / g.cell) * g.cell, cz = Math.round(z / g.cell) * g.cell;
     const h = new Float32Array((n + 1) * (n + 1));
     // (Rapier's heightfield: heights[ix * (n + 1) + iz], centred on its body, spanning size by size)
     for (let ix = 0; ix <= n; ix++) for (let iz = 0; iz <= n; iz++) h[ix * (n + 1) + iz] = ground(cx - size / 2 + ix * g.cell, cz - size / 2 + iz * g.cell);
-    if (patch) world.removeCollider(patch, false);
-    patch = world.createCollider(R.ColliderDesc.heightfield(n, n, h, { x: size, y: 1, z: size })
+    const collider = world.createCollider(R.ColliderDesc.heightfield(n, n, h, { x: size, y: 1, z: size })
       .setTranslation(cx, 0, cz).setFriction(WRECK.friction).setRestitution(WRECK.restitution));
-    patchAt = { x: cx, z: cz };
+    patches.push({ collider, x: cx, z: cz });
   }
+  /** Every loose car has a patch within `recentre` of it; a patch with no loose car on it goes. */
+  function coverGround(points) {
+    const r = WRECK.ground.recentre, half = WRECK.ground.cells * WRECK.ground.cell / 2;
+    for (const p of points) if (!patches.some((g) => Math.hypot(p.x - g.x, p.z - g.z) <= r)) placeGround(p.x, p.z);
+    for (let i = patches.length - 1; i >= 0; i--) {
+      const g = patches[i];
+      if (points.some((p) => Math.abs(p.x - g.x) < half && Math.abs(p.z - g.z) < half)) continue;
+      world.removeCollider(g.collider, false);
+      patches.splice(i, 1);
+    }
+  }
+  const loosePoints = () => [...bodies.values()].filter((b) => b.kind === 'loose').map((b) => b.body.translation());
 
   function placeWalls(points) {
     const want = new Map();
@@ -114,8 +127,10 @@ export function createWreckWorld({ R, ground = () => 0, buildings = () => [], dt
     world.createCollider(R.ColliderDesc.cuboid(half.x * .82, half.y * .45, half.z * .55).setTranslation(0, half.y * .55, half.z * .05).setMass(mass * .2)
       .setFriction(WRECK.friction).setRestitution(WRECK.restitution), body);
     bodies.set(key, { body, kind: 'loose', still: 0, half, mass });
-    if (!patch || Math.hypot(x - patchAt.x, z - patchAt.z) > WRECK.ground.recentre) placeGround(x, z);
-    placeWalls([{ x, z }]);
+    // (ground and walls for every loose car, this one and the ones already thrown)
+    const points = loosePoints();
+    coverGround(points);
+    placeWalls(points);
   }
 
   /** A car still driving near the wrecks: a moving box. Call each tick with its pose; drop it with remove(key). */
@@ -155,12 +170,10 @@ export function createWreckWorld({ R, ground = () => 0, buildings = () => [], dt
   function step() {
     const loose = [...bodies.values()].filter((b) => b.kind === 'loose');
     if (!loose.length) return;
-    // (the ground and the walls follow the action)
-    let mx = 0, mz = 0;
-    for (const b of loose) { const t = b.body.translation(); mx += t.x; mz += t.z; }
-    mx /= loose.length; mz /= loose.length;
-    if (Math.hypot(mx - patchAt.x, mz - patchAt.z) > WRECK.ground.recentre) placeGround(mx, mz);
-    if (steps % 30 === 0) placeWalls(loose.map((b) => b.body.translation()));
+    // (the ground and the walls follow the action: a patch for each group of loose cars)
+    const points = loose.map((b) => b.body.translation());
+    coverGround(points);
+    if (steps % 30 === 0) placeWalls(points);
     world.step();
     steps++;
     for (const b of loose) {
@@ -193,8 +206,8 @@ export function createWreckWorld({ R, ground = () => 0, buildings = () => [], dt
   const count = () => loose().length;
   function dispose() {
     world.free();
-    bodies.clear(); walls.clear(); patch = null;
+    bodies.clear(); walls.clear(); patches.length = 0;
   }
-  const info = () => ({ loose: count(), driven: bodies.size - count(), walls: [...walls.values()].reduce((n, l) => n + l.length, 0), steps, patch: patchAt });
+  const info = () => ({ loose: count(), driven: bodies.size - count(), walls: [...walls.values()].reduce((n, l) => n + l.length, 0), steps, patch: patches[0] ? { x: patches[0].x, z: patches[0].z } : null, patches: patches.length });
   return { add, drive, push, steer, step, pose, atRest, remove, has, loose, count, dispose, info };
 }

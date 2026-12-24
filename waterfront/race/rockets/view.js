@@ -159,7 +159,7 @@ function chuteMesh() {
  * The view. scene; small (phones: smaller pools). Returns { launcher(body, on), rocket list draw,
  * events, burning, frame, dispose }.
  */
-export function createRocketView({ scene, small = false }) {
+export function createRocketView({ scene, small = false, ground = null }) {
   const P = small ? ROCKET_VIEW.small : ROCKET_VIEW.pool;
   const tex = softTexture();
   const fire = pointPool(scene, P.fire, tex, true, .6), smoke = pointPool(scene, P.smoke, tex, false, 2.4);
@@ -262,7 +262,8 @@ export function createRocketView({ scene, small = false }) {
       p.x += c.vx * dt; p.y += c.vy * dt; p.z += c.vz * dt;
       c.m.scale.setScalar(Math.min(1, .3 + c.t * 1.4));
       c.m.rotation.z = Math.sin(c.t * 1.7) * .12;
-      if (p.y <= c.ground + .02 && c.vy < 0) { p.y = c.ground; c.landed = (c.landed ?? 0) + dt; if (c.landed > 2.5) { c.t = Infinity; c.landed = 0; c.m.visible = false; } }
+      const floor = ground ? ground(p.x, p.z) : c.ground;
+      if (p.y <= floor + .02 && c.vy < 0) { c.ground = floor; p.y = floor; c.landed = (c.landed ?? 0) + dt; if (c.landed > 2.5) { c.t = Infinity; c.landed = 0; c.m.visible = false; } }
     }
     fire.step(dt); smoke.step(dt);
   }

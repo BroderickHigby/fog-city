@@ -49,7 +49,7 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
   const loose = new Map(); // key -> { t, outcome, rest, prev, now, root }
   const stats = { launches: 0, bursts: 0, pops: 0, exploded: 0, flipped: 0, shoved: 0, playerHits: 0, released: 0, settled: 0 };
   const maxLoose = small ? ROCKETS.loose.small : ROCKETS.loose.big;
-  const ensureView = () => (view ??= createRocketView({ scene, small }));
+  const ensureView = () => (view ??= createRocketView({ scene, small, ground }));
   const ensureHud = () => (hud ??= createRocketHud({ parent: hudParent, onFire: () => trigger() }));
 
   // (the engine loads when a race with rockets is on its grid, not when the game starts)
@@ -138,6 +138,8 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
   race.onTick(({ dt, phase: racePhase }) => {
     // (a course without rockets runs as if no race were on, once nothing of an earlier race is left)
     const phase = armed() || loose.size || arsenal.rockets.length ? racePhase : 'idle';
+    // (the race was left or ended with cars still loose: its cars are gone, so the wrecks go too)
+    if (loose.size && race.active && !race.active()) { closeWorld(); return; }
     const racing = phase === 'racing';
     if (phase === 'grid' || phase === 'countdown' || racing) { want(); ensureHud().show(true); }
     else { ensureHud?.()?.show(false); if (!loose.size) closeWorld(); }
