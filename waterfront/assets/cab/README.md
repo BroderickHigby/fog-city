@@ -205,7 +205,21 @@ The tallest (1.87 m) has the least headroom.
 - Plates: 305 × 152 mm. They read **FOG CITY** in embossed strokes drawn by the generator
   (an original condensed face, not a font file), with an amber band and two bolts.
 
+## Foschia Spider, the player's sports car
+
+`foschia-spider.glb` is the player's other car: an open two-seater for one fare, chosen in the garage
+([player-car.mjs](../../player-car.mjs)). [build_foschia.py](foschia/build_foschia.py) makes it from
+`riptide-spider.glb`: an open deck with two fairings and a louvred engine cover, a black tail panel with one
+light bar, a diffuser with centre exhausts, black vents in the doors and the tail corners, a new mouth and
+splitter, a black windscreen frame, graphite wheels, its own paint and a baked shade map.
+[pack.mjs](foschia/pack.mjs) compresses it. It keeps the two-seat contract (doors, seats, wheels, steering
+wheel, lamps) and adds `sillY` to the doors. The paint's `ownPaint` extra tells the garage that its map holds
+shade only. It is under half the web taxi's download, with fewer triangles and smaller pictures.
+
 ## Sources and licences
+
+- `foschia-spider.glb`: adapted from `riptide-spider.glb` below, so from "Car Concept" by Eric Chadwick,
+  CC BY 4.0, with the changes named above. The credit in the app names both cars.
 
 - `riptide-spider.glb` (and `public/models/waterfront-fleet/riptide-spider{,.lod0,.lod2}.glb`): the body is
   adapted from "Car Concept" by Eric Chadwick, Darmstadt Graphics Group GmbH (© 2024), Khronos glTF Sample
