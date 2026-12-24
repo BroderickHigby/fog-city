@@ -1478,8 +1478,11 @@ async function start() {
     $('jump').hidden = !outside;
     // (no grab step on foot any more: Space jumps on; item 9 of 2026-11-29)
     $('grab').hidden = true;
+    // On foot the left stick walks as well as turns (touch-driving.mjs walkInput) and the right one is away.
     driveStick.parentElement.hidden = outside;
-    for (const key of ['w', 's']) document.querySelector('#touch [data-key="' + key + '"]').hidden = !outside;
+    steering.parentElement.title = outside ? 'Push up to walk, down to step back, left or right to turn' : 'Drag left or right to steer';
+    steering.parentElement.querySelector('.stick-legend').textContent = outside ? 'Walk' : 'Steer';
+    steering.setAttribute('aria-label', outside ? 'Walk and turn' : 'Steering');
     for (const key of ['drift', 'horn']) document.querySelector('#touch [data-key="' + key + '"]').hidden = outside;
     const boost = document.querySelector('#touch [data-key="shift"]');
     boost.textContent = outside ? 'Run' : 'Boost';

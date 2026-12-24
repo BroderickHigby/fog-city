@@ -19,7 +19,7 @@ const SUPPORT_PAGE = 'https://fogcity.fun/support/';
 
 const STYLE = `
 #mp-panel { position: fixed; top: 70px; right: 22px; width: 340px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 88px); overflow-y: auto; overscroll-behavior: contain;
-  display: flex; flex-direction: column; gap: 10px; padding: 14px; color: #e9ecdf; background: #0e181b; border: 1px solid #d9d9c445; border-radius: 10px;
+  display: flex; flex-direction: column; gap: 10px; padding: 14px; color: #e9ecdf; background: #0e181bfa; border: 1px solid #d9d9c445; border-radius: 10px;
   box-shadow: 0 10px 40px #02080a8c; z-index: 41; font-size: 13px; pointer-events: auto; }
 #mp-panel[hidden], #mp-panel [hidden] { display: none; }
 #mp-panel h2 { margin: 0; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--gold, #f7c774); display: flex; justify-content: space-between; align-items: center; }

@@ -446,32 +446,47 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
   }
 });
 
-test("walking beside Dax keeps Back and Walk separate on short race screens", async ({ page }) => {
+test("on foot one stick walks, and only Jump and Run stand beside it", async ({ page }) => {
   await mountRaceHud(page);
   await page.setViewportSize({ width: 480, height: 320 });
   await page.goto("/waterfront/?best=209");
   // The race stays active when the player gets out beside Dax. Match syncWalkingControls.
   await page.evaluate(() => {
     const key = (name: string) => document.querySelector<HTMLButtonElement>(`#touch [data-key="${name}"]`)!;
-    document.getElementById("jump")!.hidden = key("w").hidden = key("s").hidden = false;
+    document.getElementById("jump")!.hidden = false;
     document.getElementById("meter")!.hidden = document.getElementById("drive-stick")!.parentElement!.hidden = true;
     key("drift").hidden = key("horn").hidden = true;
     key("shift").textContent = "Run";
     key("shift").setAttribute("aria-label", "Run");
   });
-  const controls = page.locator("#touch");
-  for (const width of [480, 509, 510]) {
-    await page.setViewportSize({ width, height: 320 });
-    let right = 0;
-    for (const name of ["Back", "Jump", "Run", "Walk"]) {
-      const button = controls.getByRole("button", { name, exact: true });
+  const buttons = page.locator("#touch button:visible"), stick = page.locator(".steer-stick"), knob = stick.locator(".stick-knob");
+  const touch = await page.context().newCDPSession(page);
+  const thumb = (type: string, points: { x: number; y: number }[]) => touch.send("Input.dispatchTouchEvent", { type: type as "touchStart", touchPoints: points });
+  for (const [width, height] of [[480, 320], [509, 320], [510, 320], [844, 390], [390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(buttons).toHaveText(["Run", "Jump"]);
+    const pad = (await stick.boundingBox())!;
+    let right = pad.x + pad.width;
+    for (const name of ["Jump", "Run"]) {
+      const button = page.locator("#touch").getByRole("button", { name, exact: true });
       const box = (await button.boundingBox())!;
       expect(box.x, name).toBeGreaterThanOrEqual(right + 8);
       expect(box.x + box.width, name).toBeLessThanOrEqual(width);
+      expect(box.y + box.height, name).toBeLessThanOrEqual(height);
       expect(Math.min(box.width, box.height), name).toBeGreaterThanOrEqual(44);
       await button.tap({ trial: true, timeout: 3000 });
       right = box.x + box.width;
     }
+    // The knob goes where the thumb goes, up and down too.
+    const rest = (await knob.boundingBox())!, x = pad.x + pad.width / 2, y = pad.y + pad.height / 2;
+    await thumb("touchStart", [{ x, y }]);
+    await thumb("touchMove", [{ x: x + 10, y: y - 40 }]);
+    const up = (await knob.boundingBox())!;
+    expect(up.y, "the knob goes up").toBeLessThan(rest.y - 10);
+    expect(up.x, "and leans with the thumb").toBeGreaterThan(rest.x);
+    expect(up.y, "inside its pad").toBeGreaterThanOrEqual(pad.y - 1);
+    await thumb("touchEnd", []);
+    expect(Math.abs((await knob.boundingBox())!.y - rest.y)).toBeLessThan(1);
   }
 });
 

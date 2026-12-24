@@ -207,7 +207,9 @@ nav button[aria-expanded="true"] { border-color: var(--gold); color: var(--gold)
   flex-direction: column;
   gap: 14px;
   padding: 14px;
-  background: #0e181b;
+  /* (never quite solid: behind a solid panel that scrolls, Chrome 158 leaves a piece of the 3D picture out, upside down,
+     and a dark box stood above the open Menu) */
+  background: #0e181bfa;
   border: 1px solid #d9d9c445;
   border-radius: 10px;
   box-shadow: 0 10px 40px #02080a8c;
@@ -1004,10 +1006,14 @@ body:has(#script-help) #intro { display: none; }
   #touch [data-key="horn"] { grid-area: horn; }
   #touch [data-key="drift"], #touch #jump { grid-area: drift; }
   #touch [data-key="shift"] { grid-area: boost; }
-  #touch [data-key="w"] { grid-area: walk; }
-  #touch [data-key="s"] { grid-area: back; }
   #touch #grab { grid-area: horn; }
-  #touch:has(#jump:not([hidden])) { grid-template-areas: "back horn . drift boost" "steer steer . walk walk"; }
+  /* On foot: the left stick walks and turns, so it moves every way. Jump and Run stand in the corner of the other thumb. */
+  #touch:has(#jump:not([hidden])) {
+    grid-template-areas: ". horn . . ." "steer steer . drift boost";
+    & button { height: var(--utility-size); }
+    & .steer-stick::before { display: none; }
+    & .steer-stick .stick-knob { transform: translate(calc(-50% + var(--stick-offset, 0%)), calc(-50% + var(--stick-rise, 0%))); }
+  }
   .thumbstick {
     --accent: #f0ead2;
     position: relative;
@@ -1123,7 +1129,7 @@ body:has(#script-help) #intro { display: none; }
     grid-template-areas: "steer horn . drift boost drive";
   }
   #touch button { height: 44px; }
-  #touch:has(#jump:not([hidden])) { grid-template-areas: "steer back . drift boost walk"; }
+  #touch:has(#jump:not([hidden])) { grid-template-areas: "steer horn . . drift boost"; }
   #hud :is(#trip-meter, #touch-interact) { max-width: var(--status-width); }
   #hud-messages {
     right: calc(var(--pad-right) + var(--status-width) + var(--pad-gap));
@@ -1304,7 +1310,7 @@ body:has(#script-help) #intro { display: none; }
         grid-template-rows: 72px;
         grid-template-areas: "steer horn . drift boost drive";
       }
-      & #touch:has(#jump:not([hidden])) { grid-template-areas: "steer back . drift boost walk"; }
+      & #touch:has(#jump:not([hidden])) { grid-template-areas: "steer horn . . drift boost"; }
       & #touch button { height: 44px; }
     }
   }
