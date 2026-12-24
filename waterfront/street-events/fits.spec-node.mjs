@@ -75,3 +75,20 @@ test('a call from down the road is heard: more than half of it at 120 ft, little
   assert.ok(carry(37) > 0.55 && carry(37) < 0.7);
   assert.ok(carry(300) < 0.15);
 });
+
+test('who asks about the people near one place gets one answer: the game is not searched for each of ten robots', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { createLab } = await import('../../scripts/qa/waterfront/street-lab/core.mjs');
+  const { attachStreetEvents } = await import('./index.js');
+  const lab = await createLab({ read: (name) => readFileSync(new URL('../../public/tiles/sf/' + name, import.meta.url)), kinds: [] });
+  let asked = 0;
+  const events = lab.events = attachStreetEvents({ ...lab.ctx, people: ({ x, z }) => { asked++; return [{ x, z, r: 0.35, person: true }]; } }, { kinds: [], reactions: [] });
+  lab.start({ seed: 1 });
+  for (let i = 0; i < 10; i++) assert.equal(events.env.people({ x: 60 + i * 0.25, z: -30 - i * 0.2 }).length, 1);
+  assert.equal(asked, 1);
+  events.env.people({ x: 80, z: -30 });
+  assert.equal(asked, 2, 'another place is asked for');
+  lab.step(1);
+  events.env.people({ x: 60, z: -30 });
+  assert.equal(asked, 3, 'and the same one again a little later: people walk on');
+});

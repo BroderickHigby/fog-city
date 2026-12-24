@@ -67,10 +67,20 @@ export function attachStreetEvents(ctx, { kinds = KINDS, reactions = REACTIONS }
   const sound = createSound(ctx, { car: () => car });
   const pay = createPay(ctx, { sound });
   ctx.meter?.watch?.((line) => { if (!blind) pay.saw(line); });
+  // The people near a point. (The game goes through everything in the street for each such question, and ten robots that roll off ask it
+  // all at once: who asks about the same 6 m square within 0.4 s gets the same answer. It reaches 11 m from the middle of the square.)
+  const asked = new Map(); let askedAt = 0;
+  function people({ x, z }) {
+    if (clock - askedAt > 0.4) { asked.clear(); askedAt = clock; }
+    const i = Math.round(x / 6), j = Math.round(z / 6), key = (i + 2e4) * 4e4 + j + 2e4;
+    let list = asked.get(key);
+    if (!list) asked.set(key, list = ctx.people?.({ x: i * 6, z: j * 6 }) ?? []);
+    return list;
+  }
   const env = {
     rand, ground, places, actors, sound, pay, knocks, traffic, scene: ctx.scene, camera: ctx.camera,
     blocked: (x, z, r) => circleBlocked(world, x, z, r),
-    people: (point) => ctx.people?.(point) ?? [],
+    people,
     time: () => clock, car: () => car,
     // The people who watch and cheer (street-life/): `gather` a small audience on the sidewalk, `cheer` it, `loud`: all heads turn.
     crowd: {
