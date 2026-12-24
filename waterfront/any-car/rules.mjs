@@ -71,7 +71,7 @@ export function promptFor({ onFoot, target = null, vehicle = 'taxi', speed = 0, 
   if (onFoot) {
     // Nothing in reach: the on-foot guide (footGuide) says what is near, never a promise F can't keep.
     if (!target) return { label: guide, action: null };
-    if (target.kind === 'taxi') return { label: 'F · Get in your car', action: 'enter' }; // (the player's own car: the Foschia or the taxi)
+    if (target.kind === 'taxi') return { label: 'F · Get in', action: 'enter' };
     if (target.kind === 'tram') return { label: 'F · Board the streetcar', action: 'board' };
     if (target.kind === 'cable') return { label: 'F · Hop on the cable car', action: 'board' };
     if (target.kind === 'traffic' || target.occupied) return { label: 'F · Take this car', action: 'take' };

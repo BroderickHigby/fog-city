@@ -237,7 +237,10 @@ function scrollBox(el) {
 pt.touchControls = () => {
   const found = [...document.querySelectorAll('button, a[href], select, [role="button"], #touch .thumbstick, input:not([type="range"]):not([type="hidden"])')].filter(visibleControl);
   // (a control inside another listed control is part of it)
-  const list = found.filter((el) => !found.some((o) => o !== el && o.contains(el)));
+  // (what lies under the open list of races waits until it closes: only the list counts there)
+  const dialog = document.querySelector('#race-courses:not([hidden])');
+  const waits = (el) => { const r = el.getBoundingClientRect(); return Boolean(dialog && !dialog.contains(el) && dialog.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))); };
+  const list = found.filter((el) => !found.some((o) => o !== el && o.contains(el)) && !waits(el));
   const controls = list.map((el) => {
     const at = el.getBoundingClientRect(), scroll = Boolean(el.closest('#options, #intro, #race-courses'));
     // (under the fold of its panel: whether it is covered, and its text, are looked at where the player scrolls to it)

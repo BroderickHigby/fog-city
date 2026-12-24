@@ -366,13 +366,13 @@ export function createCourseMenu({ onPick, records = null }) {
   if (!doc?.body) return { open: () => {}, close: () => {}, isOpen: () => open, pickFirst: () => {}, pickSelected: () => {}, move: () => {}, selected: () => sel, items: () => items };
   const el = doc.createElement('div');
   el.id = 'race-courses'; el.hidden = true; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Choose a race course');
-  el.style.cssText = 'position:fixed;right:16px;top:70px;z-index:40;width:min(360px,calc(100vw - 32px));max-height:calc(100dvh - 136px);overflow:auto;padding:10px;border-radius:8px;background:rgba(16,20,26,.94);color:#eef1f5;font:14px/1.3 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.4)';
+  el.style.cssText = 'position:fixed;right:16px;top:70px;z-index:40;width:min(360px,calc(100vw - 32px));max-height:calc(100dvh - 136px);overflow:auto;padding:0 10px 10px;border-radius:8px;background:rgba(16,20,26,.94);color:#eef1f5;font:14px/1.3 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.4)';
   doc.body.append(el);
   function render() {
     const wins = records ? ladderWins(items.map((it) => it.course), records) : null;
     const ladder = wins?.won ? `<br><span style="color:#ffd23a;font-size:12px;font-weight:400">Levels won: ${wins.won} of ${wins.of}</span>` : '';
     const keys = globalThis.matchMedia?.('(pointer: coarse)').matches ? '' : ` <span style="opacity:.6;font-weight:400">· T or 1–${Math.min(9, items.length)}</span>`;
-    el.innerHTML = `<div style="position:sticky;top:0;z-index:1;display:flex;align-items:center;margin:-10px -10px 4px;padding:4px 6px 4px 14px;background:#10141a"><div style="flex:1;font-weight:700">Race · choose a course${keys}${ladder}</div>`
+    el.innerHTML = `<div style="position:sticky;top:0;z-index:1;display:flex;align-items:center;margin:0 -10px 4px;padding:4px 6px 4px 14px;background:#10141a"><div style="flex:1;font-weight:700">Race · choose a course${keys}${ladder}</div>`
       + '<button type="button" aria-label="Close" style="width:44px;height:44px;border:0;background:none;color:inherit;font:26px/1 system-ui,sans-serif;cursor:pointer">×</button></div>';
     el.querySelector('button').onclick = () => close();
     items.forEach((it, i) => {
@@ -414,7 +414,7 @@ export function createCourseMenu({ onPick, records = null }) {
   function close() { open = false; el.hidden = true; }
   return {
     /** Open the list for a player at (x, z). */
-    open(courses, x, z) { items = coursesByDistance(courses, x, z); sel = 0; open = true; render(); el.hidden = false; },
+    open(courses, x, z) { items = coursesByDistance(courses, x, z); sel = 0; open = true; render(); el.hidden = false; el.scrollTop = 0; },
     close, isOpen: () => open, pickFirst: () => pick(0), pick,
     /** View, T or Enter: the highlighted row (row 1 until the d-pad moves it). */
     pickSelected: () => pick(sel),

@@ -232,6 +232,7 @@ function race(course, name = 'android-landscape') {
         await s.goal({ kind: 'brake' });
         await s.until('the car to stand', (v) => Math.abs(v.car.speed) < .5, { sim: 15 });
         await s.hands.look('driving');
+        await s.goal({ kind: 'idle' }); // (a thumb that comes down beside the list closes it)
         await s.hands.tap('#race-start');
         await s.until('the course list', (v) => v.extra.raceUi?.list, { sim: 5, wall: 30 });
         const problems = await s.hands.look('race list');
@@ -516,10 +517,11 @@ function layout(name) {
       });
       const openMenu = async () => { if (!(await s.view()).menuOpen) { await s.hands.tap('#menu'); await s.until('the Menu', (v) => v.menuOpen, { sim: 5, wall: 30 }); } };
       await s.step('The list of races opens, and a phone player gets out of it again without a race', async () => {
-        // ("Restart drive" is the Menu's only way out of a race)
+        // ("Restart drive", in the Menu's "More" fold, is the only way out of a race)
         await openMenu();
         if ((await s.view()).race.phase !== 'idle') {
           await s.quiet('moved', 6);
+          await s.hands.openMore();
           await s.hands.tap('#restart');
           await s.until('no race', (v) => v.race.phase === 'idle', { sim: 10, wall: 60 });
           await s.pass(1);
