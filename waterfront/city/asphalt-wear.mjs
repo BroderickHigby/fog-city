@@ -2,6 +2,7 @@
 // measurement when the waterfront removes the paint. Widths in tiles/sf/roads.json
 // include ~4.2 m of extra pavement, e.g. 11 m = 2 lanes, 14.7 m = 3, 18 m = 4.
 const WET = 'float fcWetAmt = fcWet';
+const SHEEN = 'roughnessFactor = mix( roughnessFactor, 0.14, 0.85 * fcWetAmt );';
 const WIDTH = 'widthM = clamp( widthM, 4.0, 60.0 );';
 // Lane-wide work reads from much farther than a saw cut, so it has its own fade (fcBroad).
 const TRACKS = (streets) => /* glsl */ `
@@ -101,7 +102,7 @@ const wear = (ribbon, streets) => /* glsl */ `
 // Water fills the pores: a soaked street goes nearly as dark as blacktop, and its film is smooth
 // enough to carry the sky and the lamps (a pale base drowned them). Fog's damp stays below `soak`.
 export const AGED = Object.freeze({ from: 0.075, to: 0.112, contrast: 0.62, grain: 0.32, relief: 0.5, tint: 0.35,
-  soak: Object.freeze([0.42, 0.72]), soaked: 0.75, gloss: 0.4 });
+  soak: Object.freeze([0.42, 0.72]), soaked: 0.75, gloss: 0.4, lowRough: 0.56 });
 const f = (x) => { const s = String(x); return s.includes('.') ? s : `${s}.0`; };
 const AGE_PARS = /* glsl */ `
   float fcAgeAmt = 0.0, fcAgeSoak = 0.0;
@@ -140,12 +141,13 @@ export function installAsphaltWear(material, { streets = true, aged = true } = {
     // After the scan has set its roughness and before rain covers it (materials.ts WET_FRAGMENT).
     if (streets) src = src.replace(WET, `roughnessFactor = clamp( roughnessFactor - fcWearGloss, 0.3, 1.0 );\n    ${WET}`);
     if (aged) {
-      // (Low has no mirror pass and few shadows: more gloss there is only a white sun spot on the street)
-      if (streets) src = src.replace(WET, `roughnessFactor *= 1.0 - ${f(AGED.gloss)} * fcAgeSoak;\n    ${WET}`);
+      // (Low has no mirror pass and few shadows: gloss there is only a white sun spot on the street, so it is held back)
+      if (!streets) src = src.replace(SHEEN, `${SHEEN}\n    roughnessFactor = max( roughnessFactor, ${f(AGED.lowRough)} * fcAgeSoak );`);
+      else src = src.replace(WET, `roughnessFactor *= 1.0 - ${f(AGED.gloss)} * fcAgeSoak;\n    ${WET}`);
       // (here, after the scan's normal map and the shader's own grain relief have both bent the normal)
       src = src.replace(WET, `normal = normalize( mix( normal, nonPerturbedNormal, mix( ${f(AGED.relief)}, 1.0, fcAgeSoak ) * fcAgeAmt ) );\n    ${WET}`);
     }
     shader.fragmentShader = src;
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:asphalt-wear-v3${streets ? ':streets' : ''}${aged ? ':aged' : ''}`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:asphalt-wear-v4${streets ? ':streets' : ''}${aged ? ':aged' : ''}`;
 }

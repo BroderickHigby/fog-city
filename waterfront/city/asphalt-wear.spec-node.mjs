@@ -104,4 +104,6 @@ test('a soaked old road goes dark and flat, fog and dry weather leave it alone, 
   const gloss = src => /roughnessFactor \*= 1\.0 - 0\.4 \* fcAgeSoak;/.test(src);
   assert.ok(gloss(compile(full.shared.roadUv)));
   assert.ok(!gloss(compile(low.shared.roadUv)), 'no extra shine at Low');
+  const held = src => /0\.85 \* fcWetAmt \);\s+roughnessFactor = max\( roughnessFactor, 0\.56 \* fcAgeSoak \);/.test(src);
+  assert.ok(held(compile(low.shared.roadUv)) && !held(compile(full.shared.roadUv)), 'the sun spot is held back at Low only');
 });
