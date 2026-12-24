@@ -20,9 +20,12 @@ export function createValleyGardens(ground) {
   function random(){state=(state*1664525+1013904223)>>>0;return state/4294967296;}
   const foliage=[], blooms=[];
   const slope=-.093, cos=Math.cos(slope), sin=Math.sin(slope);
+  // Each color is another flower with its own height, and no two plants are equally tall: at eye level a bed
+  // of one height reads as a carpet.
   function plant(x,z,y,color,size) {
-    foliage.push([x,y+.09,z,size*.35,.17,size*.33,0x42562b]);
-    blooms.push([x,y+.205,z,size*.28,.10,size*.25,color]);
+    const tall=(.78+(.16*colors.indexOf(color))%.6)*(.75+.5*random());
+    foliage.push([x,y+.12*tall,z,size*.35,.24*tall,size*.33,0x42562b]);
+    blooms.push([x,y+.33*tall,z,size*.28,.15*tall,size*.25,color]);
   }
   for (const [i,b] of beds.entries()) {
     const gap=1.3;
@@ -65,9 +68,9 @@ export function createValleyGardens(ground) {
     list.forEach(([x,y,z,sx,sy,sz,color],i)=>{o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.rotation.y=i*2.39996;o.updateMatrix();mesh.setMatrixAt(i,o.matrix);mesh.setColorAt(i,c.setHex(color).multiplyScalar(.76+((i*31)%23)/61));});
     mesh.computeBoundingSphere();group.add(mesh);
   }
-  // Broad terrace stair on the main axis leading to the entrance: brick-red treads with
+  // Broad terrace stair on the main axis leading to the entrance: worn concrete treads with
   // lighter stone nosings, between low cheek walls capped in stone, urns on the top piers.
-  const stairMat=new T.MeshStandardMaterial({color:0x99604c,roughness:.92});
+  const stairMat=new T.MeshStandardMaterial({color:0x8d7a6b,roughness:.92});
   const nosing=new T.MeshStandardMaterial({color:0xcbb9a2,roughness:.85});
   const top=world(453,435), bottom=world(458,471);
   const count=14, upper=ground(...top)+.12, lower=ground(...bottom)+.05;
@@ -95,8 +98,10 @@ export function createValleyGardens(ground) {
     cap.position.set(mid[0],lower+rise/2+.81,mid[1]);group.add(cap);
     const pier=new T.Mesh(new T.BoxGeometry(.9,1.3,.9),stairMat);
     pier.position.set(top[0]+ox,upper+.6,top[1]+oz);group.add(pier);
+    const slab=new T.Mesh(new T.BoxGeometry(1.12,.13,1.12),nosing);
+    slab.position.set(top[0]+ox,upper+1.3,top[1]+oz);slab.rotation.y=.095;pier.rotation.y=.095;group.add(slab);
     const urn=new T.Mesh(new T.LatheGeometry([[.12,0],[.2,.08],[.34,.3],[.3,.55],[.38,.62]].map(([r,y])=>new T.Vector2(r,y)),14),nosing);
-    urn.position.set(top[0]+ox,upper+1.25,top[1]+oz);group.add(urn);
+    urn.position.set(top[0]+ox,upper+1.36,top[1]+oz);group.add(urn);
   }
   return group;
 }

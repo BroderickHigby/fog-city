@@ -54,7 +54,18 @@ export interface GrassInfo {
   /** Lawns with cached turf or tufts now. */
   cachedLawns?: number;
 }
-export interface GrassOptions { grassDetail?: THREE.Texture; ground: GroundFn; roads?: RoadGraph | null; colliders?: ReadonlyMap<string, TileCollider> }
+/** Another look for the turf (waterfront/landscape/mown-lawn.mjs); without it the turf is the plain green below. */
+export interface LawnLook {
+  key: string;
+  uniforms: Record<string, THREE.IUniform>;
+  /** GLSL with `vec3 mownLawn(vec3 tone, vec2 xz, vec3 toEye)`; it may use lawnNoise, lawnHash and fcTurfScan. */
+  pars: string;
+  /** The slow part of the color, per corner, linear, into out[at..at+2]. */
+  tone: (x: number, z: number, out: number[], at: number) => unknown;
+  /** false: another layer draws the standing blades (GrassLayer.lawnTest tells it where). */
+  blades?: boolean;
+}
+export interface GrassOptions { grassDetail?: THREE.Texture; look?: LawnLook; ground: GroundFn; roads?: RoadGraph | null; colliders?: ReadonlyMap<string, TileCollider> }
 
 function bounds(p: readonly P[]): Box {
   let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
@@ -309,7 +320,7 @@ interface LawnCache {
 const TUFT = 12;
 
 /** The lawn's turf: its triangles minus the obstacles, split on the terrain lattice. */
-function* buildSurface(lawn: Lawn, index: MaskIndex, terrain: Terrain, out: LawnCache): Generator<void> {
+function* buildSurface(lawn: Lawn, index: MaskIndex, terrain: Terrain, out: LawnCache, tone: LawnLook["tone"] = lawnColor): Generator<void> {
   yield* index.prepare(lawn.bbox);
   const obstacles = index.get(lawn.bbox), position: number[] = [], color: number[] = [];
   yield;
@@ -336,7 +347,7 @@ function* buildSurface(lawn: Lawn, index: MaskIndex, terrain: Terrain, out: Lawn
         for (const j of order) {
           const v = piece[j]!, y = h[j]! + .018;
           position.push(v[0], y, v[1]);
-          lawnColor(v[0], v[1], color, color.length);
+          tone(v[0], v[1], color, color.length);
           out.minY = Math.min(out.minY, y); out.maxY = Math.max(out.maxY, y);
         }
       }
@@ -435,6 +446,17 @@ export class GrassLayer {
       injectUniforms(shader);
       if(opts.grassDetail) shader.uniforms.fcTurfScan={value:opts.grassDetail};
       shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vGrassXZ;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvGrassXZ = position.xz;");
+      const look = opts.grassDetail && opts.look;
+      if (look) {
+        Object.assign(shader.uniforms, look.uniforms);
+        shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>
+        varying vec2 vGrassXZ;
+        uniform sampler2D fcTurfScan;
+        ${grassNoiseGLSL("lawn")}
+        ${look.pars}`).replace("#include <color_fragment>", `#include <color_fragment>
+        diffuseColor.rgb = mownLawn(diffuseColor.rgb, vGrassXZ, normalize((vec4(vViewPosition, 0.) * viewMatrix).xyz));`);
+        return;
+      }
       shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>
         varying vec2 vGrassXZ;
         ${grassNoiseGLSL("lawn")}
@@ -450,7 +472,7 @@ export class GrassLayer {
         float pixel = max(length(dFdx(vGrassXZ)), length(dFdy(vGrassXZ)));
         diffuseColor.rgb *= 1. + (lawnNoise(vGrassXZ * 24.) - .5) * .31 * (1. - smoothstep(.012,.05,pixel));`}`);
     };
-    if (!isGpuMaterialsEnabled()) this.surfaceMaterial.customProgramCacheKey = () => opts.grassDetail ? "fc:grass-surface:scan" : "fc:grass-surface:v2";
+    if (!isGpuMaterialsEnabled()) this.surfaceMaterial.customProgramCacheKey = () => opts.grassDetail && opts.look ? "fc:grass-surface:" + opts.look.key : opts.grassDetail ? "fc:grass-surface:scan" : "fc:grass-surface:v2";
     if (!isGpuMaterialsEnabled()) this.bladeMaterial.onBeforeCompile = shader => {
       injectUniforms(shader);
       shader.uniforms.fcGrassTime = fcUniforms.fcTime;
@@ -468,7 +490,7 @@ export class GrassLayer {
     if (!isGpuMaterialsEnabled()) this.bladeMaterial.customProgramCacheKey = () => "fc:grass-blades:v2";
   }
   setData(doc: unknown): void {
-    this.lawns = grassShapes(doc); this.loaded = true; this.index = null;
+    this.lawns = grassShapes(doc); this.loaded = true; this.lawnCells.clear(); this.index = null;
     this.indexPending = this.lawns.length ? masks(this.lawns, this.opts) : null;
     this.cache.clear(); this.terrains.clear(); this.job = null; this.todo = []; this.selected = [];
     this.x = Infinity; this.needsAssembly = false; this.assembly = null; this.surfaceKey = ""; this.clear();
@@ -509,12 +531,40 @@ export class GrassLayer {
         const entry = this.cacheFor(next.lawn);
         if (next.tufts ? entry.tufts : entry.surface) continue;
         const lawn = this.lawns[next.lawn]!, terrain = this.terrainFor(next.lawn);
-        this.job = { ...next, gen: next.tufts ? buildTufts(lawn, index, terrain, entry) : buildSurface(lawn, index, terrain, entry) };
+        this.job = { ...next, gen: next.tufts ? buildTufts(lawn, index, terrain, entry) : buildSurface(lawn, index, terrain, entry, this.opts.look?.tone) };
       }
       if (stepped && performance.now() - start >= budgetMs) break;
       stepped = true;
       if (this.job.gen.next().done) { this.job = null; this.needsAssembly = true; }
     }
+  }
+  /**
+   * Whether points of a box are on turf: outline, holes, roads and buildings, as the turf is cut. null where no
+   * lawn reaches the box; undefined until the outlines and the obstacles are read.
+   */
+  lawnTest(box: readonly [number, number, number, number]): ((x: number, z: number) => boolean) | null | undefined {
+    const index = this.index;
+    if (!index) return this.loaded && !this.lawns.length ? null : undefined;
+    const b: Box = [box[0], box[1], box[2], box[3]], near = this.lawnsIn(b);
+    if (!near.length) return null;
+    const obstacles = index.get(b), tests = near.map(l => {
+      let t = this.outlines.get(l);
+      if (!t) this.outlines.set(l, (t = { box: l.bbox, outer: ringTest(l.rings[0]!), holes: l.rings.slice(1).map(ringTest) }));
+      return t;
+    });
+    return (x, z) => {
+      const p: P = [x, z];
+      return tests.some(t => x >= t.box[0] && x <= t.box[2] && z >= t.box[1] && z <= t.box[3] && t.outer(p) && !t.holes.some(h => h(p))) && !obstacles.some(m => inMask(p, m));
+    };
+  }
+  private readonly outlines = new WeakMap<Lawn, { box: Box; outer: (p: P) => boolean; holes: Array<(p: P) => boolean> }>();
+  private readonly lawnCells = new Map<number, Lawn[]>();
+  private lawnsIn(box: Box): Lawn[] {
+    if (!this.lawnCells.size) for (const l of this.lawns) for (const k of cells(l.bbox)) {
+      const list = this.lawnCells.get(k);
+      if (list) list.push(l); else this.lawnCells.set(k, [l]);
+    }
+    return [...new Set(cells(box).flatMap(k => this.lawnCells.get(k) ?? []))].filter(l => overlaps(l.bbox, box));
   }
   settled(): boolean { return !this.loaded || (Number.isFinite(this.x) && !this.indexPending && !this.job && !this.todo.length && !this.needsAssembly && !this.assembly); }
   info(): GrassInfo {
@@ -548,7 +598,7 @@ export class GrassLayer {
     for (const n of chosen) {
       const entry = this.cache.get(n.i);
       if (!entry?.surface) want.push({ lawn: n.i, tufts: false, d: n.d });
-      if (n.d <= GRASS_BLADE_RADIUS && !entry?.tufts) want.push({ lawn: n.i, tufts: true, d: n.d + (n.d > 40 ? 60 : 0) });
+      if (this.opts.look?.blades !== false && n.d <= GRASS_BLADE_RADIUS && !entry?.tufts) want.push({ lawn: n.i, tufts: true, d: n.d + (n.d > 40 ? 60 : 0) });
     }
     want.sort((a, b) => a.d - b.d || a.lawn - b.lawn || Number(a.tufts) - Number(b.tufts));
     this.todo = want.map(({ lawn, tufts }) => ({ lawn, tufts }));

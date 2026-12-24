@@ -1,0 +1,68 @@
+// The ground between the lawns of a city park, from its baked plan (make-parks.py): asphalt paths with worn, ragged
+// edges, planted beds with bark and ivy, green courts and rubber play areas, and the lawns the survey left out.
+import * as T from 'three';
+import { grassNoiseGLSL } from '../../src/render/grass-noise.ts';
+import { lawnBlades, LAWN_BLADES_GLSL } from '../landscape/lawn-blades.js';
+import { MOWN_PARS, MOWN_DEEP, MOWN_DRY } from '../landscape/mown-lawn.mjs';
+import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+
+const vec = (v) => `vec3(${v.map((x) => x.toFixed(4)).join(',')})`;
+let shared = null;
+function textures(renderer) {
+  if (shared) return shared;
+  const loader = new T.TextureLoader(), anisotropy = Math.min(8, renderer?.capabilities?.getMaxAnisotropy?.() ?? 4);
+  const tile = (url, space) => { const t = loader.load(url); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = anisotropy; t.colorSpace = space; return t; };
+  return (shared = {
+    turf: tile(new URL('../landscape/turf-detail.webp', import.meta.url).href, T.NoColorSpace),
+    asphalt: tile(CITY_ASSET_ROOT + 'textures/surfaces/asphalt_albedo.webp', T.SRGBColorSpace),
+  });
+}
+
+export const PLAN_GLSL = /* glsl */ `
+varying vec2 planXZ;
+uniform sampler2D planMap, fcTurfScan, planAsphalt;
+uniform vec4 planFrame;
+${grassNoiseGLSL('lawn')}
+${LAWN_BLADES_GLSL}${MOWN_PARS}
+vec4 planGround(vec2 xz, vec3 toEye) {
+  vec3 p = texture2D(planMap, (xz - planFrame.xy) / planFrame.zw).rgb;
+  float pixel = max(length(dFdx(xz)), length(dFdy(xz))), fine = 1. - smoothstep(.02, .5, pixel);
+  float grain = texture2D(fcTurfScan, xz * .87).b, clump = texture2D(fcTurfScan, mat2(.8,.6,-.6,.8) * xz * .093).b;
+  float n = lawnNoise(xz * .9), broad = lawnNoise(xz * .13 + 11.);
+  // Metres inside the path's edge; grass creeps over it.
+  float d = (p.r * 255. - 128.) / 24. + fine * ((grain - .5) * .16 + (n - .5) * .14);
+  float onPath = smoothstep(-pixel - .02, pixel + .02, d);
+  float onBed = smoothstep(.35, .65, p.g + fine * (grain - .5) * .3) * (1. - onPath);
+  float paved = smoothstep(.62, .72, p.b);
+  float onLawn = smoothstep(.12, .3, p.b) * (1. - smoothstep(.45, .6, p.b));
+  vec3 asphalt = mix(vec3(.17, .165, .155), texture2D(planAsphalt, xz / 3.).rgb * 1.45, .6 * fine) * (.86 + .28 * broad);
+  asphalt = mix(asphalt, vec3(.15, .125, .085), .55 * (1. - smoothstep(0., .45, d)) * n);
+  // Bark and leaf litter with ivy and low ground cover in it.
+  vec3 litter = mix(vec3(.082, .056, .033), vec3(.15, .105, .06), n) * (1. + (grain - .5) * .9);
+  vec3 ivy = lawnOlive(mix(vec3(.028, .062, .018), vec3(.062, .108, .03), grain), .3);
+  vec3 bed = mix(litter, ivy, smoothstep(.36, .6, broad * .55 + clump * .45 + (grain - .5) * .3));
+  vec3 lawn = mownLawn(mix(${vec(MOWN_DEEP)}, ${vec(MOWN_DRY)}, broad), xz, toEye);
+  vec3 play = vec3(.062, .12, .098) * (.88 + .24 * lawnNoise(xz * 2.3)) * (.94 + .12 * grain);
+  vec3 c = mix(bed, lawn, onLawn * (1. - onBed));
+  c = mix(mix(c, asphalt, onPath), play, paved);
+  return vec4(c, max(max(onPath, onBed), max(paved, onLawn)));
+}
+`;
+
+export function createPlanMaterial(texture, plan, renderer) {
+  const { turf, asphalt } = textures(renderer);
+  const material = new T.MeshStandardMaterial({ name: 'city-park-ground', roughness: 1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  material.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, {
+      planMap: { value: texture }, planFrame: { value: new T.Vector4(plan.x0, plan.z0, plan.x1 - plan.x0, plan.z1 - plan.z0) },
+      fcTurfScan: { value: turf }, planAsphalt: { value: asphalt }, lawnBladesMap: lawnBlades(renderer),
+    });
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 planXZ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nplanXZ = position.xz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + PLAN_GLSL).replace('#include <color_fragment>', `#include <color_fragment>
+      vec4 planned = planGround(planXZ, normalize((vec4(vViewPosition, 0.) * viewMatrix).xyz));
+      if (planned.a < .02) discard;
+      diffuseColor = planned;`);
+  };
+  material.customProgramCacheKey = () => 'city-park-ground-v1';
+  return material;
+}

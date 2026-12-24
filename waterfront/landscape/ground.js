@@ -191,6 +191,8 @@ export function createCoastalGround(scene, ground, renderer, bikeClearance=[]) {
       raster.ground=height;
       field.addSite(raster);
     },
+    /** The city's mapped lawns grow the same blades (city.js cityLawns); once, when its grass data is there. */
+    addCityLawns(lawnTest) { parks?.addCity(lawnTest, surfaces.map((spec) => spec.bounds)); },
     update,
     info: () => sites.filter((s) => s.mesh?.visible).map((s) => s.spec.id),
     /** Blade field counters: tufts drawn, chunks cached and built, capacity and radius. */

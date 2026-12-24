@@ -41,6 +41,7 @@ import { gradeHydeCrest } from './cablecar-jump/crest.mjs';
 import { gradeCaliforniaCrest } from './california-jump/crest.mjs';
 import { gradeNorthWaterfrontTiles } from './landscape/north-grades.mjs';
 import pioneerPark from './coit-park/crowns.json' with { type: 'json' };
+import cityParkTrees from './city-parks/trees.json' with { type: 'json' };
 import { replaceCoitStair } from './coit-park/stair.mjs';
 import { oldMasonTrees } from './presidio/old-mason-parking.mjs';
 import { correctEastBeachStreetDetail, fromUV } from './presidio-frontages/site.mjs';
@@ -403,9 +404,11 @@ function prepareTables({ streetTrees, rawMarkings, rawFurniture, rawSigns, rawLa
     return measurements ? [...tree.slice(0, 5), ...measurements] : tree;
   });
   const trees = registerStreetCrowns({ ...wharfTrees, classes: [...wharfTrees.classes, 'fan-palm'], trees: [...surveyedTrees, ...parkCanopy.filter(tree => tree[3] === 2), ...canopy, ...upperFortTrees, visitorTree, ...PIER45_PLAZA_TREES, ...RAINBOW_TREES, ...MARINE_DRIVE_TREES, ...oldMasonTrees(fromUV), ...ballparkPalms] });
-  const parkForms = (pioneerPark.forms ?? ['upright-broadleaf', 'spreading-broadleaf']).map(name => trees.classes.indexOf(name));
-  for (const [id, x, z, form, height, width] of pioneerPark.rows) {
-    trees.trees.push([id, x, z, parkForms[form - 1], height, width, undefined, width, 0]);
+  for (const park of [pioneerPark, cityParkTrees]) {
+    const parkForms = (park.forms ?? ['upright-broadleaf', 'spreading-broadleaf']).map(name => trees.classes.indexOf(name));
+    for (const [id, x, z, form, height, width] of park.rows) {
+      trees.trees.push([id, x, z, parkForms[form - 1], height, width, undefined, width, 0]);
+    }
   }
   const { markings, furniture, signs } = prepareStreetDetail({
     markings: rawMarkings,

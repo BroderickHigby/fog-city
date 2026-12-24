@@ -1,3 +1,5 @@
+import { lawnBlades, LAWN_BLADES_GLSL } from './landscape/lawn-blades.js';
+import { MOWN_PARS, mownTone } from './landscape/mown-lawn.mjs';
 import { createBatteryRestaurant } from './embarcadero/battery-restaurant.js';
 import {createPierNineteenGate} from './embarcadero/pier-nineteen-gate.js';
 import {archCut,archRelief} from './embarcadero/pier-nineteen-gate-site.mjs';
@@ -295,6 +297,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   const detail = foliage && new StreetDetailLayer({
     paintForCell: (junctions, base) => wornJunctionPaint(crosswalkFinish.materialFor(junctions, base)),
     surfaces:options.footSurfaces, grassDetail,
+    // The mapped lawns: turf from landscape/mown-lawn.mjs, standing blades from the shared field (park-blades.js).
+    look: { key: 'mown-v1', uniforms: { lawnBladesMap: lawnBlades() }, pars: LAWN_BLADES_GLSL + MOWN_PARS, tone: mownTone, blades: new URLSearchParams(globalThis.location?.search ?? '').get('quality') === 'low' },
     foliage, base: TILE_DIR, json: options.streetJson, ground: groundHeight,
     materials:shared, roads:options.roads, signals:options.intersections.controls,
     // Boudin's street face supplies its own fascia and awnings.
@@ -766,6 +770,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       if (near && !marked.near) { marked.near = true; markLoad('near-in'); }
       return near;
     },
+    /** Where the mapped lawns grow, for the blade field (landscape/ground.js addCityLawns). */
+    lawnTest: (box) => (detail ? detail.grass.lawnTest(box) : null),
     /** Loading and budget counters, for overlays and tests. */
     info() {
       return {
