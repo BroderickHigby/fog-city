@@ -55,5 +55,5 @@ export function nextLine(data, balance) {
   if (!next) return 'You own everything in the shop.';
   if (balance < 0) return 'Next: ' + next.name + ' for ' + priceText(next.price) + ', once the debt is paid.';
   if (balance >= next.price) return 'You can buy ' + next.name + ' now for ' + priceText(next.price) + '.';
-  return 'Next: ' + next.name + ' for ' + priceText(next.price) + ' · ' + priceText(next.price - balance) + ' to go (about ' + Math.max(1, Math.ceil((next.price - balance) / SHIFT_CENTS)) + ' shift' + (next.price - balance > SHIFT_CENTS ? 's' : '') + ').';
+  return 'Next: ' + next.name + ' · ' + priceText(next.price - balance) + ' to go (about ' + Math.max(1, Math.ceil((next.price - balance) / SHIFT_CENTS)) + ' shift' + (next.price - balance > SHIFT_CENTS ? 's' : '') + ').';
 }

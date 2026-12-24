@@ -9,6 +9,7 @@ import { attachMenuClean } from '../menu-clean/index.js';
 import { createVoiceBudget } from '../voice-budget.mjs';
 import { startAudioContext } from '../audio-start.mjs';
 import { createCabRadio } from '../radio.js';
+import { withKey } from '../key-names.mjs';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -100,7 +101,7 @@ function openRadio(opening) {
 /** Menu Radio group: one on/off button, the track line, next track and the host voice. */
 function showRadio(state) {
   const on = state.enabled && !state.blocked;
-  $('radio').textContent = state.blocked ? 'Play Bay FM · B' : state.enabled ? 'Bay FM on · B' : 'Bay FM off · B';
+  $('radio').textContent = withKey(state.blocked ? 'Play Bay FM' : state.enabled ? 'Bay FM on' : 'Bay FM off', 'B');
   $('radio').setAttribute('aria-pressed', String(state.enabled));
   $('radio-track').textContent = state.blocked ? 'Tap to start the music' : !on ? 'Radio is off'
     : (state.playing ? 'Now playing: ' : 'Loading… ') + state.title;

@@ -423,6 +423,6 @@ function withWatches(run) {
 }
 
 // (the crash test with each input too: the way back to the race is T, View or a tap on Race)
-export const scenarios = [...[PAD, KEYS, touch('phone-landscape'), touch('phone-portrait')].map((input) => presidioRun(input)),
+export const scenarios = [...[PAD, KEYS, touch('phone-landscape'), touch('phone-portrait'), touch('android-landscape')].map((input) => presidioRun(input)),
   ...[PAD, KEYS, touch('phone-landscape')].map((input) => presidioRun(input, { crash: true })),
   presidioRun(touch('phone-landscape'), { twice: true })];
