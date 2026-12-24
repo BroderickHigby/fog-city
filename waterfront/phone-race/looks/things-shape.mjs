@@ -61,6 +61,17 @@ function maker() {
   };
   return k;
 }
+/** A round shrub: a dark core and tufts of leaves around it, each a pair of narrow leaves that points out and up, lit as one ball. */
+function tufts(k, leaf, { foot, core, reach, rise, long, wide, many }) {
+  const shade = (t) => leaf.map((v) => v * t), hue = (i, n) => { const v = Math.sin(i * 12.9898 + n * 78.233) * 43758.5453; return v - Math.floor(v); }, at = foot + .07;
+  k.turned([[foot, core, shade(.18)], [foot + rise * .6, core * 1.4, shade(.3)], [foot + rise * 1.12, core * 1.07, shade(.4)], [foot + rise * 1.45, 0]], 7, shade(.4), SKIN.leaf);
+  for (let i = 0; i < many; i++) {
+    const up = .05 + .95 * (i + .5) / many, a = i * 2.39996, q = Math.sqrt(1 - up * up), n = [q * Math.cos(a), up, q * Math.sin(a)], side = [-Math.sin(a), 0, Math.cos(a)], from = [n[0] * reach, at + up * rise, n[2] * reach], far = long * (1 + .67 * hue(i, 1)), lean = hue(i, 2) - .5, tone = shade(.55 + .5 * up + .5 * hue(i, 3));
+    const tip = from.map((v, d) => v + (n[d] + side[d] * lean * .9) * far + (d === 1 ? wide : 0)), first = k.position.length / 3;
+    for (const [t, w, dark] of [[0, wide, .45], [0, -wide, .45], [.55, -wide * .85, .9], [1, 0, 1.35], [.55, wide * .85, .9]]) { k.position.push(...from.map((v, d) => v + (tip[d] - v) * t + side[d] * w)); k.normal.push(...n); k.color.push(...tone.map((v) => v * dark)); k.skin.push(SKIN.leaf, t, i); }
+    k.index.push(first, first + 1, first + 2, first, first + 2, first + 4, first + 4, first + 2, first + 3);
+  }
+}
 const base = (k, c) => k.turned([[0, .23], [.12, .23], [.2, .17], [.72, .14], [.8, .1]], 8, c);
 
 export const SHAPES = Object.freeze({
@@ -115,15 +126,14 @@ export const SHAPES = Object.freeze({
   /** A square concrete planter with a clipped shrub. */
   planter(k) {
     k.box([-.5, 0, -.5], [.5, .56, .5], STONE); k.face([.44, .565, .44], [.44, .565, -.44], [-.44, .565, -.44], [-.44, .565, .44], [.04, .03, .02], SKIN.dark);
-    // a dark core and tufts of leaves around it, each a pair of narrow leaves that points out and up, lit as one round shrub
-    const leaf = [.085, .130, .040], shade = (t) => leaf.map((v) => v * t), hue = (i, n) => { const v = Math.sin(i * 12.9898 + n * 78.233) * 43758.5453; return v - Math.floor(v); };
-    k.turned([[.55, .30, shade(.18)], [.80, .42, shade(.3)], [1.02, .32, shade(.4)], [1.16, 0]], 7, shade(.4), SKIN.leaf);
-    for (let i = 0; i < 84; i++) {
-      const up = .05 + .95 * (i + .5) / 84, a = i * 2.39996, q = Math.sqrt(1 - up * up), n = [q * Math.cos(a), up, q * Math.sin(a)], side = [-Math.sin(a), 0, Math.cos(a)], from = [n[0] * .34, .62 + up * .42, n[2] * .34], long = .24 + .16 * hue(i, 1), lean = hue(i, 2) - .5, tone = shade(.55 + .5 * up + .5 * hue(i, 3));
-      const tip = from.map((v, d) => v + (n[d] + side[d] * lean * .9) * long + (d === 1 ? .10 : 0)), first = k.position.length / 3;
-      for (const [t, w, dark] of [[0, .10, .45], [0, -.10, .45], [.55, -.085, .9], [1, 0, 1.35], [.55, .085, .9]]) { k.position.push(...from.map((v, d) => v + (tip[d] - v) * t + side[d] * w)); k.normal.push(...n); k.color.push(...tone.map((v) => v * dark)); k.skin.push(SKIN.leaf, t, i); }
-      k.index.push(first, first + 1, first + 2, first, first + 2, first + 4, first + 4, first + 2, first + 3);
-    }
+    tufts(k, [.085, .130, .040], { foot: .55, core: .30, reach: .34, rise: .42, long: .24, wide: .10, many: 84 });
+  },
+  /** A wild shrub for a slope, 1.5 metres wide. */
+  shrub(k) { tufts(k, [.062, .088, .030], { foot: -.12, core: .42, reach: .46, rise: .56, long: .20, wide: .13, many: 70 }); },
+  /** The top of a retaining wall: a pale coping with an iron fence on it, 2 metres along z. */
+  parapet(k) {
+    k.box([-.10, -.34, -1.01], [.32, .10, 1.01], STONE); for (const y of [.24, .98]) k.box([-.02, y, -1.01], [.02, y + .035, 1.01], IRON);
+    for (let i = 0; i < 9; i++) { const z = -.94 + i * .235; k.turned([[.10, .016], [i % 8 ? 1.06 : 1.16, .016]], 3, IRON, SKIN.metal, 0, z); }
   },
   /** The teal handrail of the streetcar platforms: two posts, a rounded top, a bar below. */
   rail(k) {

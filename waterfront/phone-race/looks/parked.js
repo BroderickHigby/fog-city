@@ -1,12 +1,13 @@
 // The parked cars on Bay Street and along the piers: three cars of the city's fleet, each in two light shapes (scripts/assets/phone-parked-cars.mjs):
 // one for the few beside you, one for the rest of the street. No picture: each corner has its tone, so windows, lamps and
 // rims stay sharp when you pass. They throw a shadow, and a soft dark place lies under each of them. The places come from
-// parked.json (scripts/assets/phone-parked.mjs); the same list gives the race its walls along the rows.
+// parked.json (scripts/assets/phone-parked.mjs); the same list gives the race its walls along the rows. The lot at the last corner is lot.json.
 import * as T from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { shadeOnly } from '../caster.js';
 import { shadowPicture } from '../cars.js';
 import PARKED from './parked.json';
+import LOT from './lot.json';
 import carsUrl from './parked-cars.bin?url';
 
 const LIFT_M = .205, SEEN_M = 260, MOST = 44, NEAR = 8, NEAR_M = 42, SHADE_M = 75; // (44 cars and 8 of them near: under 85,000 triangles)
@@ -46,7 +47,7 @@ export function finish() {
 /** Add them. Returns { group, update(dt, camera), dispose(), info() }. */
 export async function build({ scene, renderer, ground, shadows = true, get }) {
   const shapes = await carShapes(get);
-  const group = new T.Group(), up = new T.Vector3(), right = new T.Vector3(), back = new T.Vector3(), cars = PARKED.rows.flatMap((row) => row.cars);
+  const group = new T.Group(), up = new T.Vector3(), right = new T.Vector3(), back = new T.Vector3(), cars = [...PARKED.rows.flatMap((row) => row.cars), ...LOT.map((car) => ({ ...car }))]; // (LOT: the parking lot at the last corner, scripts/assets/phone-lot-places.mjs)
   group.name = 'phone-parked';
   for (const car of cars) {
     const dx = Math.sin(car.heading), dz = -Math.cos(car.heading), high = (along, side) => ground(car.x + dx * along - dz * side, car.z + dz * along + dx * side);
