@@ -371,6 +371,29 @@ export function meshGroundHeight(world: World, x: number, z: number): number {
 }
 
 /**
+ * meshGroundHeight for a long run of points that lie close together: it remembers the last tile's
+ * heightfield. Make one for the run and drop it after: it does not see a tile that is replaced later.
+ */
+export function meshGroundReader(world: World): (x: number, z: number) => number {
+  const tg = world.tileGround;
+  if (!tg) return (x, z) => meshGroundHeight(world, x, z);
+  let ix = NaN;
+  let iz = NaN;
+  let g: Heightfield | undefined;
+  return (x, z) => {
+    const tx = Math.floor(x / TILE_SIZE_M);
+    const tz = Math.floor(z / TILE_SIZE_M);
+    if (tx !== ix || tz !== iz) {
+      g = tg.get(cellKey(tx, tz));
+      ix = tx;
+      iz = tz;
+    }
+    if (!g) return meshGroundHeight(world, x, z);
+    return g.surveyedWater?.(x, z) !== true ? heightOnField(g, x, z) : 0;
+  };
+}
+
+/**
  * Bounds on the drawn ground's height over the box from (minX, minZ) to (maxX, maxZ): the least
  * and greatest lattice sample of every cell of every heightfield that covers part of it (the
  * mesh is planar within each cell's triangles, so it never goes outside its cells' samples), and
