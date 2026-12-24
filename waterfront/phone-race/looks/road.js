@@ -3,13 +3,18 @@
 // from the right curb, metre of the race, and metres to the next crossing. So it stays sharp close up and costs no memory.
 import * as T from 'three';
 import { crossings, curbShape, finder, roadShape } from './road-shape.mjs';
-import { loadPicture, PICTURE_BYTES } from './picture.js';
+import { drawStretches } from '../stretches.mjs';
+import { loadPicture, PICTURE_BYTES, PLAIN_READ } from './picture.js';
 
 const HEAD = /* glsl */ `
-varying vec4 vRoad; varying vec2 vAt; varying float vFar;
-uniform sampler2D roadMap;`;
+varying vec4 vRoad; varying vec2 vAt; varying float vFar, vBroad;
+uniform sampler2D roadMap;` + PLAIN_READ;
 const VERTEX = /* glsl */ `#include <begin_vertex>
-vRoad = road; vAt = position.xz; vFar = - ( modelViewMatrix * vec4( position, 1. ) ).z;`;
+vRoad = road; vAt = position.xz; vFar = - ( modelViewMatrix * vec4( position, 1. ) ).z;
+{ // slow changes along the road, worked out at the corners
+  float at = road.y / 17. + road.x * .05, i = floor( at ), f = fract( at ); f *= f * ( 3. - 2. * f );
+  vBroad = .5 + .30 * ( mix( fract( sin( i * 12.9898 ) * 43758.5 ), fract( sin( ( i + 1. ) * 12.9898 ) * 43758.5 ), f ) - .5 );
+}`;
 
 // a line of width w at distance d from its middle; px: metres in one pixel
 const LINES = /* glsl */ `
@@ -28,11 +33,12 @@ bool lights = code > 100., oneWay = vRoad.w > 0., crossing = ahead < 0.;
 bool bikes = oneWay && width > 11. && s < BIKES_END; // the bike lane of The Embarcadero
 float pd = max( fwidth( d ), .002 ), ps = max( fwidth( s ), .002 );
 float close = 1. - smoothstep( 18., 60., vFar );
-vec3 fine = texture2D( roadMap, vAt * .5 ).rgb, wide = texture2D( roadMap, vAt.yx * .043 ).rgb, broad = texture2D( roadMap, vAt * .0117 + .31 ).rgb;
+float level = plainLevel( vAt ), broad = vBroad; vec3 wide = plain( roadMap, vAt.yx, .043, level ), fine = vec3( .5 );
+if ( close > 0. ) fine = plain( roadMap, vAt, .5, level );
 float grain = ( fine.r - .5 ) * close, left = width - d;
 
 // Aged asphalt: warm mid gray, lighter where tires polish it, darker where oil drips between them.
-float tone = .128 * ( 1. + ( wide.g - .5 ) * .34 + ( broad.g - .5 ) * .42 + grain * .95 );
+float tone = .128 * ( 1. + ( wide.g - .5 ) * .34 + ( broad - .5 ) * .42 + grain * .95 );
 float lane0 = oneWay ? ( bikes ? 3.9 : 2.3 ) : 2.35, lanes = oneWay ? ( width > 12. ? 3. : width > 9. ? 2. : 1. ) : ( width > 14. ? 4. : 2. );
 float edge0 = oneWay ? .5 : lane0, laneW = ( width - lane0 - edge0 ) / lanes, inLane = ( d - lane0 ) / laneW, lane = floor( inLane );
 float mid = abs( fract( inLane ) - .5 ) * laneW, onLane = step( 0., inLane ) * step( inLane, lanes );
@@ -48,11 +54,11 @@ if ( dice > .72 && ! crossing ) {
   tone *= mix( 1., .66 + .5 * fract( dice * 53. ), patchOn * onLane );
 }
 vec3 ink = vec3( 1.10, 1., .87 ) * tone;
-float net = texture2D( roadMap, vAt * .071 ).b;
+float net = wide.b;
 // Cracks, and tar on the seam between two lanes.
 float cracked = ( 1. - smoothstep( .01, .10 + vFar * .006, net ) ) * ( 1. - smoothstep( 20., 55., vFar ) );
-float seam = line( ( fract( inLane + .5 ) - .5 ) * laneW + ( fine.g - .5 ) * .10 - .16, .03, pd ) * step( .5, inLane ) * step( inLane, lanes - .5 ) * smoothstep( .42, .56, broad.g );
-ink *= 1. - .38 * cracked * ( .25 + .75 * smoothstep( .42, .56, broad.g ) ); ink *= 1. - .5 * seam;
+float seam = line( ( fract( inLane + .5 ) - .5 ) * laneW + ( fine.g - .5 ) * .10 - .16, .03, pd ) * step( .5, inLane ) * step( inLane, lanes - .5 ) * smoothstep( .42, .56, broad );
+ink *= 1. - .38 * cracked * ( .25 + .75 * smoothstep( .42, .56, broad ) ); ink *= 1. - .5 * seam;
 // Manhole covers.
 vec2 lid = vec2( ( fract( inLane ) - .5 ) * laneW - .9, mod( s, 61. ) - 20. - 20. * dice );
 float hole = 1. - smoothstep( .33, .33 + pd * 1.5, length( lid ) );
@@ -93,7 +99,7 @@ if ( ! crossing ) {
   }
 }
 // Paint wears off: along the cracks, on the grain, more in some places.
-float worn = smoothstep( .3, .62, .5 + grain * 1.1 + ( .5 - wide.g ) * .55 + ( broad.g - .5 ) * .5 + .12 );
+float worn = smoothstep( .3, .62, .5 + grain * 1.1 + ( .5 - wide.g ) * .55 + ( broad - .5 ) * .5 + .12 );
 worn = mix( .82, worn, close ) * ( 1. - .75 * cracked );
 ink = mix( ink, vec3( .045, .175, .072 ) * ( .72 + tone * 1.7 + grain * .5 ), green * mix( .9, worn, .45 ) );
 ink = mix( ink, vec3( .60, .585, .545 ) * ( .9 + grain * .3 ), white * worn );
@@ -106,7 +112,7 @@ diffuseColor.rgb = ink;`;
 const CURB = /* glsl */ `
 float o = vRoad.x, m = vRoad.y, kind = vRoad.z, pm = max( fwidth( m ), .002 ), po = max( fwidth( o ), .002 );
 float close = 1. - smoothstep( 16., 50., vFar );
-vec3 fine = texture2D( roadMap, vAt * .52 ).rgb, wide = texture2D( roadMap, vAt * .06 ).rgb;
+float level = plainLevel( vAt ); vec3 wide = plain( roadMap, vAt, .06, level ), fine = vec3( .5 ); if ( close > 0. ) fine = plain( roadMap, vAt, .52, level );
 float slab = floor( m / 1.52 ), own = fract( sin( slab * 91.7 ) * 4375.85 );
 vec3 stone = vec3( .285, .268, .238 ) * ( .66 + .60 * wide.g + ( fine.r - .5 ) * .28 * close );
 stone *= 1. - .07 * own * close;
@@ -118,15 +124,15 @@ diffuseColor.rgb = stone;`;
 function paint(material, body, map, rough) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.roadMap = { value: map };
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 road; varying vec4 vRoad; varying vec2 vAt; varying float vFar;').replace('#include <begin_vertex>', VERTEX);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 road; varying vec4 vRoad; varying vec2 vAt; varying float vFar, vBroad;').replace('#include <begin_vertex>', VERTEX);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>' + HEAD + LINES)
       .replace('#include <color_fragment>', body).replace('#include <roughnessmap_fragment>', `float roughnessFactor = ${rough};`);
   };
-  material.customProgramCacheKey = () => 'phone-look:' + material.name + ':4';
+  material.customProgramCacheKey = () => 'phone-look:' + material.name + ':5';
   return material;
 }
 
-/** Add the road. data: readPhoneRace(). Returns { group, update(), dispose(), info() }. */
+/** Add the road. data: readPhoneRace(). Returns { group, update(dt, camera), dispose(), info() }. */
 export async function build({ scene, data, ground, shadows = true }) {
   const map = await loadPicture();
   const group = new T.Group(), near = finder(data.race), drop = function () { this.array = null; };
@@ -139,19 +145,28 @@ export async function build({ scene, data, ground, shadows = true }) {
   const asphalt = paint(new T.MeshStandardMaterial({ name: 'phone-asphalt', polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), ROAD, map, 'mix( .93, .72, max( white, yellow ) * worn ) - .12 * hole');
   const position = attribute(Float32Array, shape.position, 3), road = attribute(Float32Array, shape.road, 4), index = attribute(Uint16Array, shape.index, 1);
   const up = attribute(Int8Array, shape.position.map((_, i) => (i % 3 === 1 ? 127 : 0)), 3, true);
-  const box = new T.Box3(), v = new T.Vector3();
-  for (const { start, count } of shape.chunks) {
+  const v = new T.Vector3(), pieces = shape.chunks.map(({ start, count }) => {
+    const box = new T.Box3(); triangles += count / 3;
+    for (let i = start; i < start + count; i++) box.expandByPoint(v.fromArray(shape.position, shape.index[i] * 3));
+    return { start, count, box, on: false };
+  });
+  // (what is in view lies in one stretch of the list, or in two where the race turns back into view)
+  const roads = pieces.slice(0, 3).map(({ start, count }) => {
     const g = new T.BufferGeometry();
     g.setAttribute('position', position); g.setAttribute('normal', up); g.setAttribute('road', road); g.setIndex(index); g.setDrawRange(start, count);
-    box.makeEmpty();
-    for (let i = start; i < start + count; i++) box.expandByPoint(v.fromArray(shape.position, shape.index[i] * 3));
-    g.boundingBox = box.clone(); g.boundingSphere = box.getBoundingSphere(new T.Sphere());
-    add(g, asphalt, 'phone-road').renderOrder = 1; triangles += count / 3;
-  }
+    g.boundingSphere = new T.Sphere(new T.Vector3(), 1e5);
+    return Object.assign(add(g, asphalt, 'phone-road'), { renderOrder: 1, frustumCulled: false });
+  });
   const stone = curbShape(data.curbs.segments, (a, b) => near(a.x, a.z) && near(b.x, b.z)), curbs = new T.BufferGeometry();
   curbs.setAttribute('position', attribute(Float32Array, stone.position, 3)); curbs.setAttribute('normal', attribute(Int8Array, stone.normal.map((n) => n * 127), 3, true)); curbs.setAttribute('road', attribute(Float32Array, stone.data, 4));
   curbs.boundingSphere = new T.Sphere(new T.Vector3(), 1e5);
   add(curbs, paint(new T.MeshStandardMaterial({ name: 'phone-curb' }), CURB, map, '.92'), 'phone-curbs').frustumCulled = false; triangles += stone.position.length / 9;
   scene.add(group);
-  return { group, update() {}, dispose() { group.removeFromParent(); group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); map.dispose(); }, info: () => ({ MB: +(bytes / 1e6).toFixed(2), triangles: Math.round(triangles), draws: group.children.length, crossings: cross.length }) };
+  const frustum = new T.Frustum(), seenBy = new T.Matrix4();
+  function update(dt, camera) {
+    frustum.setFromProjectionMatrix(seenBy.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    for (const p of pieces) p.on = frustum.intersectsBox(p.box);
+    drawStretches(pieces, roads);
+  }
+  return { group, update, dispose() { group.removeFromParent(); group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); map.dispose(); }, info: () => ({ MB: +(bytes / 1e6).toFixed(2), triangles: Math.round(triangles), draws: group.children.length, crossings: cross.length }) };
 }

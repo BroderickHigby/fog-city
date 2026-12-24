@@ -74,16 +74,17 @@ export async function createSky({ scene, renderer }, { shadows = true, land = tr
   const right = new T.Vector3(), up = new T.Vector3(), at = new T.Vector3();
   return {
     sky,
-    /** After sky.update(): the shadow lies around the car, and moves in whole shadow pixels (its edges do not swim). */
+    /** After sky.update(): the shadow lies around the car, and moves in whole shadow pixels (its edges do not swim). Gives what its camera sees. */
     aimShadow(car) {
-      if (!shadows || !sun) return;
+      if (!shadows || !sun) return null;
       const d = sky.sunDirection;
       right.set(0, 1, 0).cross(d).normalize(); up.copy(d).cross(right).normalize();
       at.set(car.x + Math.sin(car.heading) * SHADOW.ahead, car.y, car.z - Math.cos(car.heading) * SHADOW.ahead);
       const texel = 2 * SHADOW.half / SHADOW.px, a = Math.round(at.dot(right) / texel) * texel - at.dot(right), b = Math.round(at.dot(up) / texel) * texel - at.dot(up);
       at.addScaledVector(right, a).addScaledVector(up, b);
       sun.target.position.copy(at); sun.position.copy(at).addScaledVector(d, 740);
-      sun.updateMatrixWorld(); sun.target.updateMatrixWorld();
+      sun.updateMatrixWorld(); sun.target.updateMatrixWorld(); sun.shadow.updateMatrices(sun);
+      return sun.shadow.getFrustum();
     },
   };
 }
@@ -98,11 +99,11 @@ export async function addReflection({ scene, renderer }, { strength = .34, even 
 }
 
 /** The city's road, ground and wall materials with their pictures. pictures: 'high' or 'low'. */
-export async function loadSurfaces({ pictures = 'high', anisotropy = 8 } = {}) {
+export async function loadSurfaces({ pictures = 'high', anisotropy = 8, scans = true } = {}) {
   const materials = createCityMaterials({ streetWear: true }), shared = materials.shared, assets = looseAssets(CITY_ASSET_ROOT), bytes = (path) => assets.bytes(path);
-  const surfaces = loadSurfaceTextures(shared, bytes, { anisotropy, tier: pictures });
+  const surfaces = scans ? loadSurfaceTextures(shared, bytes, { anisotropy, tier: pictures }) : null; // (six pictures of asphalt and concrete, only for the full city's road and ground)
   const facades = loadFacadeTextures(shared, bytes, { anisotropy, tier: 'low' }); // (no wall is nearer than 8 m: its finer pictures, 50 MB, were never seen)
   const windows = loadWindowAtlas(shared, bytes, { anisotropy, tier: 'low' });
-  await Promise.all([surfaces.ready, facades.ready, windows.ready]);
+  await Promise.all([surfaces?.ready, facades.ready, windows.ready]);
   return shared;
 }

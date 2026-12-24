@@ -35,6 +35,17 @@ export function casterShape(source) {
   return shape;
 }
 
+/**
+ * The material of a shape that only throws a shadow. three asks a material twice if it is there, for the picture and for the
+ * shadow: this one says yes only to the shadow, so the picture has no draw for it.
+ */
+export function shadeOnly(renderer, side = T.FrontSide) {
+  const material = new T.MeshBasicMaterial({ name: 'phone:shade', side }), { shadowMap } = renderer, render = shadowMap.render;
+  material.visible = false;
+  shadowMap.render = (...all) => { material.visible = true; render.apply(shadowMap, all); material.visible = false; };
+  return material;
+}
+
 /** Up to `most` shadows of that shape. `count` says how many are thrown; nothing of it shows in the picture itself. */
 export function createCaster(source, most = 1) {
   const mesh = new T.InstancedMesh(casterShape(source), new T.MeshBasicMaterial({ name: 'phone-caster', colorWrite: false, depthWrite: false }), most);

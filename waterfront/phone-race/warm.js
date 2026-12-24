@@ -18,6 +18,12 @@ export function steadyShadows(scene) {
   scene.traverse((it) => { if (it.isMesh && it.castShadow && !it.customDepthMaterial && !(it.material.alphaTest > 0) && !it.material.alphaToCoverage) it.customDepthMaterial = it.material.side === DoubleSide ? both : one; });
 }
 
+/**
+ * Glass and paint with two sides in one draw. three would draw them twice, back and front, and set up the program again
+ * each time: at 60 pictures a second that was a millisecond of every one.
+ */
+export function onePass(scene) { scene.traverse((it) => { for (const material of [it.material].flat()) if (material) material.forceSinglePass = true; }); }
+
 /** One frame with one mesh of every kind (the same material and the same corners), wherever it stands. Changes nothing else. */
 export function drawEveryKind(renderer, scene, camera) {
   const seen = new Map(), before = [];

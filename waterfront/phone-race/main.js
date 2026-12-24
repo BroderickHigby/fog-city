@@ -2,12 +2,12 @@
 // before the race, one thing after the other, and nothing is loaded while you drive: the memory it needs does not grow.
 //
 // For tests, in the address:
-//   ?drive=1          the race starts and drives by itself, again and again (&minutes=10: until then)
+//   ?drive=1          the race starts and drives by itself, again and again (&minutes=10: until then); silent, or &loud=1
 //   ?parts=road,city  only these parts of the street (street.js PARTS); ?parts= none
 //   ?looks=0          without the pieces made from street photos (looks/); ?wear=0: only without their worn walls and ground
 //   ?cars=6 &sky=0 &shadows=0 &ratio=1.5 &pictures=low   fewer or lighter things
 //   ?pixels=1500000   so many pixels, and no change of it while you play (governor.mjs)
-//   ?shadows=three ?walls=full   the shadows and the walls with all their work, as in the full game, to compare on a device
+//   ?shadows=three ?walls=full ?even=0   the shadows, the walls and the light of the sky with all their work, to compare on a device
 //   ?cost=1           with ?drive=1: what each part of the street costs, place by place (cost.js), and no race
 //   ?perf=1           window.__phoneRace: the game's own objects, to look into it
 import * as T from 'three';
@@ -26,7 +26,8 @@ import { build as buildBarriers } from './looks/barriers.js';
 import { matteStreet } from './looks/even-light.mjs';
 import { build as buildFinish } from './looks/finish.js';
 import PARKED from './looks/parked.json';
-import { weather, weatherWalks } from './looks/surfaces.js';
+import { lightGround } from './looks/ground.js';
+import { weatherWalks } from './looks/surfaces.js';
 import { dressHomes } from './looks/homes.js';
 import { useDayWalls } from './day-walls.js';
 import { replaced } from './looks/fronts-kit.mjs';
@@ -41,7 +42,7 @@ import { createResults } from './results.mjs';
 import { createGovernor } from './governor.mjs';
 import { createSound } from './sound.js';
 import { createTrace } from './trace.js';
-import { drawEveryKind, steadyShadows } from './warm.js';
+import { drawEveryKind, onePass, steadyShadows } from './warm.js';
 
 const query = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
 const number = (key, fallback) => { const v = Number(query.get(key)); return query.has(key) && Number.isFinite(v) ? v : fallback; };
@@ -55,7 +56,7 @@ const PICTURE = 'fogcity.phone.picture'; // (the size of the picture that this d
 const BUILD = new URL(import.meta.url).pathname.split('/').pop(); // (another build draws at another price: it finds the size anew)
 const parts = query.has('parts') ? new Set(query.get('parts').split(',').filter(Boolean)) : null;
 
-const hud = createHud(), trace = createTrace(), sound = createSound(), credits = createCredits();
+const hud = createHud(), trace = createTrace(), sound = createSound({ quiet: drives && query.get('loud') !== '1' }), credits = createCredits();
 let failed = false;
 /** It could not load, or the picture was lost: one sentence and one button. It never starts again by itself. */
 function fail(error) {
@@ -97,13 +98,13 @@ async function boot() {
   if (!light) { scene.background = new T.Color('#8fb4cf'); scene.add(new T.HemisphereLight('#dbe8f2', '#6d675c', 2.4)); }
   await addReflection(view, { even: query.get('even') !== '0' });
   step('light');
-  const shared = await loadSurfaces({ pictures: query.get('pictures') === 'low' ? 'low' : 'high' });
   const wear = query.get('looks') !== '0' && query.get('wear') !== '0';
-  if (wear) { await weather(shared); dressHomes(shared); }
+  const shared = await loadSurfaces({ pictures: query.get('pictures') === 'low' ? 'low' : 'high', scans: !wear });
+  if (wear) { await lightGround(shared); dressHomes(shared); }
   if (query.get('walls') !== 'full') useDayWalls(shared);
   step('surfaces');
   const streetView = await loadStreet({ renderer, shared, base: STREET, parts, shadows, step, without: query.get('looks') === '0' ? null : (...at) => replaced(...at) || replacedThing(...at) });
-  if (wear) weatherWalks(streetView.group);
+  if (wear) await weatherWalks(streetView.group);
   scene.add(streetView.group);
   // The pieces made from street photos. The race street's own road is one of them: the packed street leaves it out.
   const looks = query.get('looks') === '0' ? [] : await Promise.all([buildRoad, buildFronts, buildPalms, buildThings, buildParked, buildBarriers, buildFinish].map((build) => build({ scene, renderer, camera, data, ground: race.ground, places: race.barriers, shadows })));
@@ -170,9 +171,9 @@ async function boot() {
     Object.assign(viewer, { x: camera.position.x, z: camera.position.z, dx: forward.x, dz: forward.z });
     // (on the first picture no rival stands right before the camera)
     rivals.frame(front ? field(alpha).filter((it) => Math.hypot(it.pose.x - viewer.x, it.pose.z - viewer.z) > 6.5) : field(alpha), viewer, dt);
-    streetView.setPlace(s); streetView.update(camera, clock); for (const it of looks) it.update(dt, camera);
+    light?.sky.update(dt, camera, clock);
+    streetView.setPlace(s); streetView.update(camera, clock, light?.aimShadow(pose)); for (const it of looks) it.update(dt, camera);
     effects.update(pose, { drifting: race.drifting, boosting: race.boost.firing, dt, camera });
-    if (light) { light.sky.update(dt, camera, clock); light.aimShadow(pose); }
     renderer.info.reset();
     renderer.render(scene, camera);
   }
@@ -193,7 +194,7 @@ async function boot() {
   }
   const numbers = () => {
     const { render, memory, programs } = renderer.info;
-    return { phase: race.phase, round: rounds, s: Math.round(race.progress.best), mph: Math.round(race.car.speed * 2.237), place: race.place, draws: render.calls, triangles: render.triangles, textures: memory.textures, geometries: memory.geometries, programs: programs?.length ?? 0, kpx: Math.round(view.pixels / 1000), held };
+    return { phase: race.phase, round: rounds, s: Math.round(race.progress.best), mph: Math.round(race.car.speed * 2.237), place: race.place, draws: render.calls, triangles: render.triangles, textures: memory.textures, geometries: memory.geometries, programs: programs?.length ?? 0, kpx: Math.round(view.pixels / 1000), sound: sound.state, held };
   };
   function frame(now) {
     if (failed) return;
@@ -240,7 +241,7 @@ async function boot() {
   // Every shader and picture is made ready behind the loading picture: the first metres of the race do not stop for them.
   tick(); draw(1, DT); reset = true;
   rivals.frame(field(1), { x: camera.position.x + 80, z: camera.position.z }); // (their far shapes too)
-  steadyShadows(scene); await renderer.compileAsync(scene, camera); drawEveryKind(renderer, scene, camera);
+  steadyShadows(scene); onePass(scene); await renderer.compileAsync(scene, camera); drawEveryKind(renderer, scene, camera);
   for (let i = 0; i < 3; i++) { await new Promise(requestAnimationFrame); draw(1, DT); }
   if (query.get('perf') === '1') window.__phoneRace = { follow, looks, race, renderer, scene, camera, street: streetView, light, trace, hud, sound, player, effects, rivals, view, T, draw, tick, go, hold, lookAt, boom: (speed) => { follow.rig.boom = boom(speed); }, HZ };
   step('ready', numbers());

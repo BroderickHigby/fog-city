@@ -56,7 +56,7 @@ function markDraw(scene) {
   material.customProgramCacheKey = () => 'phone-marks:1';
   const mesh = new T.InstancedMesh(geometry, material, MARKS);
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-  Object.assign(mesh, { name: 'phone:marks', count: 0, frustumCulled: false, renderOrder: 4 });
+  Object.assign(mesh, { name: 'phone:marks', count: 0, frustumCulled: false, renderOrder: 4.5 });
   scene.add(mesh);
   return { mesh, age, now };
 }
