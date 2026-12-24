@@ -54,7 +54,7 @@ const CLACK = cue('van-clack', 0.16, [{ wave: 'triangle', hz: 180, glide: [90, 0
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /** How far to each side of the middle of the road it may go (m): the parked cars and half a van off the road's half. */
 export const roomIn = (width) => clamp(width / 2 - 3.4, 0.4, 3);
-/** How fast it flees (m/s) from a player `gap` m behind it who goes at `speed`: three quarters of that, all of it with them on its bumper, and it waits for who is far behind. */
+/** How fast it flees (m/s) from a player `gap` m behind it who goes at `speed`: as fast as they are with them on its bumper, slower the further it is ahead, and it waits for who is far behind. */
 export function fleeSpeed(gap, speed) {
   const keep = clamp(speed * VAN.apart, VAN.apartLeast, VAN.apartMost), r = gap / keep;
   const share = r < 0.6 ? 1.02 : r < 1 ? 1.02 - 0.12 * (r - 0.6) / 0.4 : r < 2 ? 0.9 - 0.3 * (r - 1) : 0.6;
@@ -307,7 +307,7 @@ export const van = Object.freeze({
           put(boxes, 3 + k, mount(pose, [hinge + dx * DOOR[0] / 2, FOOT + DOOR[1] / 2, BACK + 0.04 + dz * DOOR[0] / 2], q), DOOR);
           put(boxes, 5 + k, mount(pose, [hinge + dx * DOOR[0] * 0.52, FOOT + DOOR[1] * 0.74, BACK + 0.04 + dz * DOOR[0] * 0.52], q), [0.56, 0.44, 0.085]);
         }
-        put(boxes, 0, mount(pose, [0, FOOT + 0.76, BACK + 0.03]), [1.78, 1.52, 0.06]); // the dark inside, its gold floor, the post on the roof
+        put(boxes, 0, mount(pose, [0, FOOT + 0.76, BACK + 0.03]), [1.78, 1.52, 0.06]); // the dark inside, its gold floor
         put(boxes, 1, mount(pose, [0, FOOT + 0.03, BACK + 0.14]), [1.8, 0.07, 0.3]);
         const full = clamp(1 - thrown / VAN.purse, 0, 1);
         if (full > 0.02) put(heap, 0, mount(pose, [0, FOOT + 0.05, BACK - 0.05], null), [1.16, 0.3 + 1.05 * full, 1 + 0.25 * full]); else heap.hide(0);

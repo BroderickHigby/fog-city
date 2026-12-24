@@ -35,7 +35,7 @@ test('it stays between the parked cars and goes round who stands or comes there'
 function bench({ side = false, coins = true } = {}) {
   const line = (points) => makeRoute({ edges: [{ id: 'e', name: 'Test St', width: 12, lanes: 2, oneway: false, points }], districts: [] });
   const road = line([[0, 0], [0, -3000]]), corner = line([[45, -160], [0, -160], [0, -3000]]);
-  const used = { blocks: 0 }, log = [], b = { cents: 0, log, used, road, people: [], player: { x: 1.8, y: 0, z: 0, heading: 0, speed: 15, lateral: 0 } };
+  const used = { blocks: 0 }, log = [], b = { cents: 0, log, used, road, corner, people: [], player: { x: 1.8, y: 0, z: 0, heading: 0, speed: 15, lateral: 0 } };
   const pool = (free = true) => ({ take: () => { if (!free) return null; used.blocks++; let gone = false; return { put() { assert.ok(!gone, 'nothing is put after the end'); }, hide() {}, tint() {}, free() { if (!gone) used.blocks--; gone = true; } }; } });
   const vehicles = [{ id: 'a', model: { id: 'sedan' }, state: { x: 900, y: 0, z: 0, heading: 0, speed: 0 } }];
   const v = { id: 'b', model: { id: 'cargo-van', heightM: 2.06 }, state: { x: 900, y: 0, z: 0, heading: 0, speed: 0 }, cruise: 9, hitTime: 0, path: null, lent: null, push: 0 };
@@ -84,7 +84,7 @@ test('a player who follows it takes a coin a dollar, a note higher each, and the
     assert.ok(b.log.includes('van-float') && b.log.at(-1) !== 'van-float', 'the big coin came down on its parachute');
     assert.ok(b.last >= VAN.last, `and they had it: ${b.last} cents at the end`);
     assert.equal(b.back, 1, 'the van is everyday traffic again');
-    assert.equal(b.v.path, b.v.path.path === b.road.path ? b.road : b.v.path, 'on its own line');
+    assert.equal(b.v.path, side ? b.corner : b.road, 'on its own line');
     b.run.end(); b.run.end();
     assert.equal(b.used.blocks, 0); assert.equal(b.back, 1);
   }
