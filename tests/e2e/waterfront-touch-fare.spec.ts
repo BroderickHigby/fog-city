@@ -16,7 +16,7 @@ test("the first fare offered after getting back into the taxi accepts one tap", 
   const interact = page.locator("#touch-interact");
   await expect(interact).toHaveText("Get out", { timeout: 60_000 });
   await interact.tap();
-  await expect(interact).toHaveText("Get in taxi", { timeout: 60_000 });
+  await expect(interact).toHaveText("Get in your car", { timeout: 60_000 });
   const hail = page.locator("#hail");
   await expect(hail).toBeHidden();
 

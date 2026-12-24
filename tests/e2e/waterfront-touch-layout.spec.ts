@@ -104,7 +104,7 @@ test("phone menus and driving controls fit the screen and accept touch in both o
       const map = (await page.locator("#navcard").boundingBox())!;
       expect(map.y + map.height).toBeLessThan(wheelBox.y);
       const interact = page.locator("#touch-interact");
-      await interact.evaluate(el => { el.textContent = "Get in taxi"; el.removeAttribute("hidden"); });
+      await interact.evaluate(el => { el.textContent = "Get in your car"; el.removeAttribute("hidden"); });
       await expectInsideSafeArea(interact, safe);
       await interact.tap({ trial: true });
       const controls = page.locator("#touch input:visible, #touch button:visible");
@@ -694,7 +694,7 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
   await expect(page.locator("#sticky-next")).toBeHidden();
   await checkLayout(hail, page.locator("#race-start"));
   const interact = page.locator("#touch-interact");
-  await interact.evaluate(el => { el.textContent = "Get in taxi"; el.removeAttribute("hidden"); });
+  await interact.evaluate(el => { el.textContent = "Get in your car"; el.removeAttribute("hidden"); });
   await page.clock.runFor(32);
   await expect(page.locator("#sticky-next")).toBeHidden();
   await checkLayout(hail, interact);

@@ -24,7 +24,7 @@ test('F uses the nearest vehicle in reach', () => {
 });
 
 test('the prompt always says what F does now', () => {
-  assert.equal(promptFor({ onFoot: true, target: { kind: 'taxi' } }).label, 'F · Get in taxi');
+  assert.equal(promptFor({ onFoot: true, target: { kind: 'taxi' } }).label, 'F · Get in your car');
   assert.equal(promptFor({ onFoot: true, target: { kind: 'family', name: 'sedan' } }).label, 'F · Drive the sedan');
   assert.equal(promptFor({ onFoot: true, target: { kind: 'traffic', name: 'sedan' } }).label, 'F · Take this car');
   assert.equal(promptFor({ onFoot: true, target: { kind: 'sports', occupied: true, name: 'X' } }).label, 'F · Take this car');
