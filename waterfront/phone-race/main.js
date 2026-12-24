@@ -23,6 +23,7 @@ import { createPackView } from '../race/pack-view.js';
 import { vehicleFamily, vehicleFamilyFar } from '../family-models.js';
 import { createControls } from './controls.js';
 import { createHud } from './hud.js';
+import { createCredits } from './credits.js';
 import { createSound } from './sound.js';
 import { createTrace } from './trace.js';
 import { drawEveryKind, steadyShadows } from './warm.js';
@@ -36,7 +37,7 @@ const drives = query.get('drive') === '1', minutes = number('minutes', 0), shado
 const DRAWN = Object.freeze({ 'taxi-sedan': 'sedan' }), drawn = (entry) => (DRAWN[entry.model] ? { ...entry, model: DRAWN[entry.model] } : entry);
 const parts = query.has('parts') ? new Set(query.get('parts').split(',').filter(Boolean)) : null;
 
-const hud = createHud(), trace = createTrace(), sound = createSound();
+const hud = createHud(), trace = createTrace(), sound = createSound(), credits = createCredits();
 let failed = false;
 /** It could not load, or the picture was lost: one sentence and one button. It never starts again by itself. */
 function fail(error) {
@@ -174,7 +175,7 @@ async function boot() {
       draw(waiting / DT, Math.min(.1, ms / 1000));
     }
     const pad = controls.padStart(); // (the main button of a controller presses the button on the screen)
-    if (pad && !padDown) { if (held) hold(false); else go(); }
+    if (pad && !padDown) { if (held) hold(false); else if (credits.shown) credits.open(false); else go(); }
     padDown = pad;
     if (document.body.dataset.hand !== controls.hand) document.body.dataset.hand = controls.hand;
     trace.frame(ms, numbers);
@@ -191,7 +192,7 @@ async function boot() {
   $('go').onclick = go; $('again').onclick = go;
   $('sound').onclick = () => { sound.start(); sound.on = !sound.on; $('sound').setAttribute('aria-pressed', String(sound.on)); };
   $('sound').setAttribute('aria-pressed', String(sound.on));
-  document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && hud.screen !== 'race' && !e.repeat) { e.preventDefault(); if (held) hold(false); else go(); } });
+  document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && hud.screen !== 'race' && !credits.shown && !e.repeat) { e.preventDefault(); if (held) hold(false); else go(); } });
 
   // (the iPhone and iPad app asks this now and then, and keeps the screen on while a race runs: PageBridge.activity)
   window.__waterfrontStatus = () => ({ mode: !held && !done && (drives || hud.screen === 'race') ? 'tour' : '' });

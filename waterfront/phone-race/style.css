@@ -62,6 +62,12 @@ h1 { font-size: min(24vh, 11.5vw); font-weight: 900; font-style: italic; letter-
 #sound { position: absolute; top: 12px; right: calc(var(--right) - 6px); width: 44px; height: 44px; opacity: .9; visibility: hidden; }
 :is([data-screen="title"], [data-screen="race"], [data-screen="finish"]) #sound { visibility: visible; }
 #sound svg { width: 26px; height: 26px; fill: #fff; stroke: #fff; stroke-width: 2; stroke-linecap: round; filter: drop-shadow(0 1px 4px #0009); } #sound .waves { fill: none; } #sound[aria-pressed="false"] .waves { display: none; } #sound[aria-pressed="false"] { opacity: .55; }
+#credits-open { position: absolute; right: var(--right); bottom: var(--low); padding: 14px 6px; font-size: 14px; font-weight: 600; opacity: .8; text-shadow: 0 1px 6px #000a; }
+#credits { position: absolute; inset: 0; z-index: 2; visibility: visible; background: #0a1114f2; font-weight: 500; }
+#credits[hidden] { display: none; }
+#credits div { height: 100%; padding: 26px max(72px, var(--right)) 40px max(28px, var(--left)); overflow-y: auto; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
+#credits a { color: #ffd08a; } #credits p { font-size: 15px; } #credits p a { display: inline-block; padding: 10px 26px 10px 0; } #credits summary { list-style: none; font-size: 0; } #credits summary::-webkit-details-marker { display: none; }
+#credits-close { position: absolute; top: 12px; right: calc(var(--right) - 6px); width: 52px; height: 52px; font-size: 38px; font-weight: 400; }
 [data-screen="load"] #loading { visibility: visible; }
 #loading { position: absolute; left: 50%; bottom: calc(var(--low) + 18px); width: min(46vw, 460px); height: 8px; margin-left: calc(min(46vw, 460px) / -2); border-radius: 4px; overflow: hidden; background: #ffffff40; }
 #bar { display: block; height: 100%; background: #fff; transform-origin: 0 50%; transform: scaleX(0); transition: transform .3s; }
