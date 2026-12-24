@@ -198,3 +198,19 @@ test('the spread: the first five race on, the rest part round an average driver,
   assert.deepEqual(rivalDrive({ start: 0 }, dax, { ...drive, spread: on }), rivalDrive({ start: 0 }, dax, drive));
   assert.ok(Number.isFinite(rivalDrive({ start: 0 }, dax, { ...drive, spread: on }).pace));
 });
+
+test('two rivals one inside the other slide apart, driving or parked, on the road', async () => {
+  const { loadRaceCity } = await import('./field-table.mjs');
+  const city = await loadRaceCity(), course = city.courses.find((c) => c.id === 'coit'), { route } = course;
+  const { createField, fieldOf, stepRivals, orderFor } = await import('./field.mjs'), entries = fieldOf();
+  for (const racing of [true, false]) {
+    let list = createField(course, { seed: 1, order: orderFor(course, 1, entries.length), ground: city.ground, entries });
+    list[1] = { ...list[1], d: { ...list[1].d, car: { ...list[0].d.car }, progress: list[0].d.progress } };
+    const far = { x: list[0].d.car.x + 500, z: list[0].d.car.z };
+    for (let i = 0; i < 90; i++) {
+      list = stepRivals(list, { route, world: city.world, dt: 1 / 60, racing, finish: course.finish, people: [], targetOffset: (s) => route.lane(s), ground: city.ground, tireHeight: () => 0, boostSpots: [], viewer: far }).list;
+    }
+    const [a, b] = list.map((it) => it.d.car);
+    assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 1.5, 'racing ' + racing + ': ' + Math.hypot(a.x - b.x, a.z - b.z));
+  }
+});

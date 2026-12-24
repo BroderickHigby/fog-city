@@ -101,3 +101,5 @@ A race stays open 105 s after the winner (`FIELD_RULES.dnf`).
 - Cars that stand, in car-seconds a race, average driver without rockets, before and after: Coit Tower 40 and 12, Lombard Street 56 and 13,
   South Beach 23 and 11, Castro 26 and 11, Wharf 27 and 11, Alamo Square 18 and 7. Russian Hill did not get better (19 and 22).
 - Paces: Wharf 1.005, South Beach 1.045, Russian Hill 1.09, Ferry Building to the Marina 1.033. An average driver ends the same with them.
+- `freePlace` (`race/rival-driver.mjs`): a car put back takes the nearest place free of other cars. `untangle` (`race/field.mjs`): two
+  rivals one inside the other slide apart at 1.5 m/s each. Seconds of that a race on Coit Tower's course, before and after: 3.6 and 0.4.

@@ -257,6 +257,7 @@ export function stepRivals(list0, ctx) {
     }
   }
   unjam(list, ctx.dt);
+  if (pack) untangle(list, views, ctx);
   return { list, events, hits };
 }
 
@@ -290,6 +291,25 @@ function passThrough(a, b, viewer) {
   if (Math.hypot(p.x - q.x, p.z - q.z) < JAM_PASS.inside) return true;
   if ((a.slow ?? 0) < JAM_PASS.seconds && (b.slow ?? 0) < JAM_PASS.seconds) return false;
   return [p, q].every((c) => Math.hypot(c.x - viewer.x, c.z - viewer.z) > JAM_PASS.view);
+}
+
+/**
+ * Two rivals one inside the other are nothing to each other (passThrough), and they drove on so for up to 11 s, or parked so
+ * (2026-12-24, race robots). They ease apart across the street, `rate` m/s each, until each is solid to the other again; one at
+ * the edge of the street stays and the other goes twice as fast.
+ */
+export const UNTANGLE = Object.freeze({ apart: 2.1, along: 3.6, rate: 1.5, edge: 1.2 });
+function untangle(list, views, { route, dt }) {
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+    const a = list[i], b = list[j], p = views[i], q = views[j];
+    if (a.out || b.out || a.loose || b.loose || Math.abs(p.s - q.s) > UNTANGLE.along || Math.abs(p.d - q.d) > UNTANGLE.apart) continue;
+    if (Math.hypot(p.x - q.x, p.z - q.z) >= JAM_PASS.inside) continue;
+    const side = p.d === q.d ? 1 : Math.sign(p.d - q.d), room = route.street(p.s).width / 2 - UNTANGLE.edge;
+    const freeA = side * p.d < room, freeB = -side * q.d < room, step = UNTANGLE.rate * dt, { heading } = route.at(p.s);
+    const move = (it, by) => { const c = it.d.car; it.d = { ...it.d, car: { ...c, x: c.x + Math.cos(heading) * by, z: c.z + Math.sin(heading) * by } }; };
+    if (freeA) move(a, side * step * (freeB ? 1 : 2));
+    if (freeB) move(b, -side * step * (freeA ? 1 : 2));
+  }
 }
 
 /**
