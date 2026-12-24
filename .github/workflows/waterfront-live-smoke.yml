@@ -67,15 +67,34 @@ jobs:
       - if: matrix.browser == 'chrome'
         run: google-chrome --version
       - name: Two fresh visitors load, take the wheel and drive
+        id: visit
         if: matrix.browser == 'chrome' || matrix.browser == 'chromium'
         run: node scripts/qa/waterfront/smoke.mjs "$SITE" "$RUNNER_TEMP/smoke" ${{ matrix.browser }}
       # (headless Firefox on Linux has no WebGL, and headless WebKit froze for good while building the city
       # (2026-12-14); a window on a virtual screen draws with Mesa's software GL)
       - name: Two fresh visitors load, take the wheel and drive (in a window on a virtual screen)
+        id: visit-window
         if: matrix.browser == 'firefox' || matrix.browser == 'webkit'
         env:
           SMOKE_HEADED: '1'
         run: xvfb-run -a -s '-screen 0 1280x1024x24' node scripts/qa/waterfront/smoke.mjs "$SITE" "$RUNNER_TEMP/smoke" ${{ matrix.browser }}
+      # (says plainly on the run page what this hour's check covered: a Firefox failure keeps the run green, so
+      # without this line a green run would hide that Firefox was not checked)
+      - name: Say what was covered
+        if: always()
+        env:
+          BROWSER: ${{ matrix.browser }}
+          OUTCOME: ${{ steps.visit.outcome == 'skipped' && steps.visit-window.outcome || steps.visit.outcome }}
+        run: |
+          if [ "$OUTCOME" = success ]; then
+            echo "$BROWSER: two visitors loaded fogcity.fun, took the wheel and drove." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$BROWSER" = firefox ]; then
+            echo "::warning title=Firefox not covered::The Firefox visit failed ($OUTCOME). It does not fail the run, so this hour fogcity.fun is NOT checked in Firefox. See the live-smoke-firefox artifact."
+            echo "**Firefox: NOT covered this run** (visit $OUTCOME; does not fail the run). See the live-smoke-firefox artifact." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "**$BROWSER: FAILED** ($OUTCOME). See the live-smoke-$BROWSER artifact." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "Real Safari is checked by the separate \"fogcity.fun live smoke (Safari, best effort)\" workflow, after each release, not every hour." >> "$GITHUB_STEP_SUMMARY"
       - if: always()
         uses: actions/upload-artifact@v6
         with:
