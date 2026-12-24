@@ -46,11 +46,13 @@ export function fareDone(run, receipt, fare, at) {
 export function resultOf(race, fare, seconds) {
   const onTime = fare.late === 0 && !fare.depleted;
   const stars = [
-    { id: 'podium', got: race.place <= 3, text: 'Race: top three' },
-    { id: 'on-time', got: onTime && fare.damage === 0, text: 'Fare: on time, no damage' },
-    { id: 'quick', got: seconds <= RUN.starSeconds, text: 'Loop under ' + clock(RUN.starSeconds) },
+    { id: 'podium', got: race.place <= 3, text: 'Race: top three', next: 'Next star: top three in the race' },
+    { id: 'on-time', got: onTime && fare.damage === 0, text: 'Fare: on time, no damage', next: 'Next star: drop off on time, no dents' },
+    { id: 'quick', got: seconds <= RUN.starSeconds, text: 'Loop under ' + clock(RUN.starSeconds), next: 'Next star: loop under ' + clock(RUN.starSeconds) },
   ];
-  return { seconds, ms: Math.round(seconds * 1000), cents: 100000 + fare.cents, stars, starCount: stars.filter((s) => s.got).length };
+  // (the card lights stars from the left by count, and names one missing goal: a phone has no hover title)
+  const next = stars.find((s) => !s.got)?.next ?? null;
+  return { seconds, ms: Math.round(seconds * 1000), cents: 100000 + fare.cents, stars, starCount: stars.filter((s) => s.got).length, next };
 }
 
 /** This device's record: { best (s) | null, bestStars, runs }. */

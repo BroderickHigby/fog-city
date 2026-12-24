@@ -20,6 +20,7 @@ test('a run counts the race, then the fare from the line to the drop-off', () =>
   assert.equal(run.fare.leftSeconds, 163);
   assert.deepEqual(run.result.stars.map((s) => s.got), [true, true, true]);
   assert.equal(run.result.starCount, 3);
+  assert.equal(run.result.next, null);
 });
 
 test('the stars: a podium, an on-time clean fare, a loop under the target', () => {
@@ -29,6 +30,8 @@ test('the stars: a podium, an on-time clean fare, a loop under the target', () =
   assert.equal(late.fare.leftSeconds, 0);
   const dented = fareDone(base, { ...receipt, damage: 300 }, { seconds: 230, allowance: 413 }, 230 + 240);
   assert.deepEqual(dented.result.stars.map((s) => s.got), [false, false, true]);
+  assert.equal(dented.result.next, 'Next star: top three in the race', 'one missing goal, named for a phone');
+  assert.ok(dented.result.stars.every((s) => s.next.length <= 40));
   const bailed = fareDone(base, { ...receipt, depleted: true }, { seconds: 230, allowance: 413 }, 230 + 240);
   assert.equal(bailed.result.stars[1].got, false);
 });

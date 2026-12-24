@@ -69,8 +69,9 @@ const CSS = `
 .sticky-card li.you{background:rgba(247,199,116,.16);color:#f7c774}
 .sticky-card .choices{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}.sticky-card .choices button{flex:1 1 110px}
 .sticky-card .fares{font-size:13px;color:#c9d2cf;margin:8px 0 14px}
-.sticky-card .stars{font-size:30px;letter-spacing:.12em;color:#f7c774;margin:4px 0 2px}.sticky-card .stars .off{color:#46575a}
+.sticky-card .stars{font-size:30px;letter-spacing:.12em;color:#f7c774;margin:4px 0 2px}.sticky-card .stars .off{color:#46575a}.sticky-card .next-star{margin:0 0 4px;font-size:13px;color:#cdbf9f}
 #sticky-coach{position:fixed;left:50%;top:38%;transform:translateX(-50%);z-index:25;width:max-content;max-width:min(460px,calc(100vw - 28px));padding:9px 14px;border-radius:12px;background:rgba(15,26,29,.9);border:1px solid #f7c77466;color:#fbf2d9;font:600 15px/1.35 system-ui,sans-serif;text-align:center;pointer-events:none;box-shadow:0 6px 18px #0007}
+@media (pointer:coarse),(max-height:500px){#sticky-coach{top:calc(env(safe-area-inset-top,0px) + 10px);font-size:14px;padding:7px 12px}}
 .sticky-card[data-kind=sticky-run-card]{max-height:calc(100vh - 20px);overflow:auto}
 body.sticky-run-card #pg-layer{visibility:hidden}
 @media (max-height:420px){.sticky-card[data-kind=sticky-run-card]{padding:12px 16px 10px}.sticky-card[data-kind=sticky-run-card] h2{font-size:26px}.sticky-card[data-kind=sticky-run-card] .stars{font-size:22px;margin:0}.sticky-card[data-kind=sticky-run-card] ol{margin:6px 0 8px}.sticky-card[data-kind=sticky-run-card] li{padding:2px 8px}}
@@ -139,7 +140,7 @@ export function attachSticky(ctx) {
   } catch (error) { console.warn('Opening course unavailable', error); opening.wanted = false; }
   // The Presidio run (presidio-run.mjs): the opening race, the Fort Point fare, one results card.
   // (runClock: seconds of play, not of the page: a menu or a hidden tab adds nothing to the loop time)
-  let run = createRun(), runFare = null, runToken = null, runT = 0;
+  let run = createRun(), runFare = null, runToken = null, runT = 0, againWait = null;
   // (the short tutorial, coach.mjs: on a player's first loop only; ?coach=0 turns it off, ?coach=1 shows it again)
   const coachParam = params.get('coach');
   let coach = createCoach({ on: coachParam === '1' || (coachParam !== '0' && readRecord(storage).runs === 0), seen: coachParam === '1' ? [] : readSeen(storage) });
@@ -249,6 +250,16 @@ export function attachSticky(ctx) {
     if (onOpening && raceInfo?.openingRun && info.phase === 'racing' && run.phase !== 'race') {
       beginRun();
     }
+    // ("Race again" from Fort Point: the race holds the screen dark until the streets round the grid are in.
+    // The clean screen stays on and one line says what happens, so the wait is not a black screen with stray
+    // buttons. It ends at the grid, or after 90 s if the race never starts.)
+    if (againWait) {
+      if (['grid', 'countdown', 'racing'].includes(info.phase) || runT - againWait.at > 90) againWait = null;
+      if (params.get('loopHud') !== '0' && againWait) document.body.classList.add('loop-hud');
+      coachBox.textContent = againWait ? 'Back to the Ferry Building…' : (coachLine ?? '');
+      coachBox.hidden = !againWait && !coachLine;
+      if (againWait && !coachBox.isConnected) layer.append(coachBox);
+    }
     coachFrame(g, onOpening);
     if (run.phase !== 'fare') return;
     if (g.fare?.parkRide) runFare = g.fare;
@@ -294,7 +305,7 @@ export function attachSticky(ctx) {
     const { record, improved } = saveRun(storage, r);
     // (one headline, three numbers, one main button: loop-hud.mjs, owner 2026-12-24 "way too much text")
     const again = el('button', { className: 'go', textContent: 'Race again' }), free = el('button', { className: 'plain', textContent: 'Keep driving' });
-    again.onclick = () => { clearCard(); run = createRun(); startOpening(false, null, true); act.closeMenu?.(); };
+    again.onclick = () => { clearCard(); run = createRun(); againWait = { at: runT }; startOpening(false, null, true); act.closeMenu?.(); };
     free.onclick = () => { clearCard(); run = createRun(); };
     const list = el('ol');
     const fill = (rank) => list.replaceChildren(...resultRows(done, record, rank).map(([k, v]) => el('li', {}, el('span', { textContent: k }), el('b', { textContent: v }))));
@@ -302,7 +313,8 @@ export function attachSticky(ctx) {
     finishNote?.remove(); finishNote = null;
     showCard('sticky-run-card',
       el('h2', {}, runClock(r.seconds), el('span', { className: 'best', textContent: improved ? 'New best' : '' })),
-      el('div', { className: 'stars', title: r.stars.map((st) => (st.got ? '★ ' : '☆ ') + st.text).join('\n'), 'aria-label': r.starCount + ' of 3 stars' }, ...r.stars.map((st) => el('span', { className: st.got ? '' : 'off', textContent: '★' }))),
+      el('div', { className: 'stars', title: r.stars.map((st) => (st.got ? '★ ' : '☆ ') + st.text).join('\n'), 'aria-label': r.starCount + ' of 3 stars' }, ...r.stars.map((st, i) => el('span', { className: i < r.starCount ? '' : 'off', textContent: '★' }))),
+      ...(r.next ? [el('p', { className: 'next-star', textContent: r.next })] : []),
       list, el('div', { className: 'choices' }, again, free));
     again.focus?.();
     if (!runBoard || !runToken) return;
@@ -592,7 +604,7 @@ export function attachSticky(ctx) {
     keep: () => (run.phase === 'race' || run.phase === 'fare' ? { stage: run.phase, race: run.race ?? null } : null),
     goOn: (kept) => {
       if (!kept || (kept.stage !== 'race' && kept.stage !== 'fare')) return false;
-      showFinishNote('Run cut off', 'The phone closed the game while you were away', ctx.touchScreen?.matches ? 'Tap Start race to run it again' : 'T · Race again');
+      showFinishNote('Run cut off', 'The phone closed the game while you were away', ctx.touchScreen?.matches ? 'Tap Race to run it again' : 'T · Race again');
       return true;
     },
     finishRunForTest: ({ place = 1, of = 8, raceSeconds = 200, seconds = 500, cents = 6406, late = 0, damage = 0 } = {}) => {
