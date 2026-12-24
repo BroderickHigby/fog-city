@@ -28,9 +28,16 @@ const FIRST_USE_MS = 3, SETTLE_FIRST_USE_MS = 40;
 const ASK_MS = 1, SETTLE_ASK_MS = 8;
 export const ASK_AGAIN_FRAMES = [1, 2, 4, 8];
 /** Only there. In Chrome a question is quick until the graphics process is behind; then one took 50 ms in a frame. There a
- *  frame stops asking after CHROME_ASK_MS and goes on in the next one, with no waiting turns: those showed 60 objects of a
- *  start up to a second late. ?askLimit=1 (as in Safari), 0 (no limit at all). */
+ *  frame stops asking after CHROME_ASK_MS and goes on in the next one, with no waiting turns. ?askLimit=1 (as in Safari), 0 (no limit at all). */
 const CHROME_ASK_MS = 2;
+/** No limit for this long after a drive begins, in any browser: 80 objects round the car ask at once then, and under
+ *  either limit they came up to a second late (Mac, 2026-12-24). */
+const START_FREE_MS = 5000;
+/** freeAt(playing, now): true in the first START_FREE_MS after play begins. One call a frame. */
+export function createStartWindow(ms = START_FREE_MS) {
+  let since = null;
+  return (playing, now) => { if (!playing) since = null; else since ??= now; return since !== null && now - since < ms; };
+}
 export function asksLimited(params, vendor = globalThis.navigator?.vendor ?? '') {
   const flag = params.get('askLimit');
   return flag === null ? vendor.startsWith('Apple') : flag !== '0';
@@ -94,9 +101,11 @@ export function installShaderGate({ renderer, enabled = true }) {
   const known = new WeakSet();
   let firstUseMs = 0; // spent on first draws in this frame
   const limited = asksLimited(new URLSearchParams(globalThis.location?.search ?? ''));
+  const startWindow = createStartWindow();
+  let starting = false; // (in the first seconds of a drive)
   const free = !limited && new URLSearchParams(globalThis.location?.search ?? '').get('askLimit') === '0';
   const asker = createReadyAsker({ turnsOff: !limited });
-  const isReady = (program) => free ? program.isReady() : asker.ready(program, phase.settling || earlyUntil !== 0 ? SETTLE_ASK_MS : limited ? ASK_MS : CHROME_ASK_MS);
+  const isReady = (program) => free || starting ? program.isReady() : asker.ready(program, phase.settling || earlyUntil !== 0 ? SETTLE_ASK_MS : limited ? ASK_MS : CHROME_ASK_MS);
   const met = new WeakSet(); // programs a scene draw has asked about (early first frame)
   let earlyUntil = 0, depthMs = 0, depthLeft = false; // the early start's end (0: not in it); spent on new depth programs in this frame
   // (the texture gate leaves a new object out while its maps wait; its program is compiled meanwhile)
@@ -182,6 +191,7 @@ export function installShaderGate({ renderer, enabled = true }) {
     firstUseMs = 0;
     depthMs = 0;
     asker.frame();
+    starting = startWindow(document.body?.classList.contains('playing') === true, performance.now());
     stats.asked = asker.asked();
     // The early phase ends when nothing waits (no program, no depth draw held back last frame), or at its limit.
     const depthWaits = depthLeft; depthLeft = false;

@@ -363,6 +363,17 @@ test('a linking shader program is asked about within a small time a frame, and n
   assert.ok(many.every((p) => p.n > 0));
 });
 
+test('the first seconds of each drive have no limit on questions', async () => {
+  const { createStartWindow } = await import('./shader-gate.js');
+  const free = createStartWindow(5000);
+  assert.equal(free(false, 0), false);
+  assert.equal(free(true, 1000), true);
+  assert.equal(free(true, 5999), true);
+  assert.equal(free(true, 6000), false);
+  assert.equal(free(false, 7000), false);
+  assert.equal(free(true, 8000), true); // (back from the menu: a new drive)
+});
+
 test('in Chrome a frame stops asking once a question was slow, and asks again in the next one', async () => {
   const { createReadyAsker } = await import('./shader-gate.js');
   let t = 0, cost = 0.01;
