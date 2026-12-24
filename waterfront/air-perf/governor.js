@@ -85,6 +85,9 @@ export function airWetPavement(level = pageQuality.level) {
   return { steps: [{ scale: 0.3, far: 500 }, { scale: 0.25, far: 280 }], samples: 2 };
 }
 
+/** A setting from the address as a number, or undefined (the default) when it is not there. */
+const numberFrom = (params, name) => { const v = params.has(name) ? Number(params.get(name)) : NaN; return v >= 0 ? v : undefined; };
+
 export function installAirPerf({ renderer, look }) {
   if (typeof window === 'undefined') return null;
   const params = new URLSearchParams(location.search);
@@ -94,7 +97,8 @@ export function installAirPerf({ renderer, look }) {
   const textureGate = installTextureGate({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('texGate') !== '0', evict: params.get('texEvict') !== '0', far: params.get('texFar') !== '0', // (on since 2026-12-04: 16 frozen views on a real GPU matched; ?texFar=0 turns it off)
     farM: Number(params.get('texFar')) >= 50 ? Number(params.get('texFar')) : pageQuality.handheld ? HANDHELD_FAR_M : undefined, // (?texFar=1: on at the default distance; 50 or more: that many metres)
     halve: (pageQuality.level === 'low' || (pageQuality.level === 'medium' && params.get('texHalf') === '1')) && params.get('texHalf') !== '0', // (air-perf 3: half-size large maps; 2026-12-03: Low only, Medium on ?texHalf=1)
-    capPx: pageQuality.handheld ? handheldTexturePx(params) : 0, dataPx: pageQuality.handheld ? handheldDataPx(params) : 0 }); // (a phone or tablet at Low: no picture is decoded larger: device-profile.mjs)
+    capPx: pageQuality.handheld ? handheldTexturePx(params) : 0, dataPx: pageQuality.handheld ? handheldDataPx(params) : 0, // (a phone or tablet at Low: no picture is decoded larger: device-profile.mjs)
+    keepMs: numberFrom(params, 'texKeep'), openMB: numberFrom(params, 'texOpen') }); // (for measurements: how long a picture stays open after its upload, and the MB of open pictures where decodes wait)
   if (pageQuality.handheld) saveCrowdMemory({ side: HANDHELD_CROWD_PX, releaseBytes: true });
   // (a phone or tablet at Low: the page lets a shape's numbers go once the graphics chip holds them: geometry-release.js)
   const shapes = (params.get('geomFree') ?? (pageQuality.handheld ? '1' : '0')) !== '0' ? createGeometryRelease(renderer.getContext()) : null;
