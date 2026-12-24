@@ -71,3 +71,9 @@ test('the finish applies them in order, leaves the sky out of the eye, and the a
   const look = read('./index.js');
   assert.match(look, /'openSky'/); assert.match(look, /'veil'/);
 });
+
+test('the haze stops growing at its furthest metre, and its warm share never takes the power of a negative number', () => {
+  assert.match(OPEN_AIR_GLSL, /way\.y \* reach \/ max\(dist, 0\.01\)/);
+  assert.match(OPEN_AIR_GLSL, /uVeil\.x \* reach \*/);
+  assert.match(OPEN_AIR_GLSL, /float side = max\(/);
+});

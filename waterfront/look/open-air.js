@@ -88,9 +88,11 @@ vec3 openShade(vec3 lin, float sky, vec3 at, vec3 n, float dist) {
   return lin * mix(vec3(1.0), left, fill * uOpen * (1.0 - smoothstep(${FADE[0].toFixed(1)}, ${FADE[1].toFixed(1)}, dist)));
 }
 vec3 veil(vec3 lin, vec3 way, float dist) {   // way: from the eye to the point, dist: metres
-  float x = clamp(way.y / uVeil.y, -8.0, 60.0), mean = abs(x) < 0.02 ? 1.0 - 0.5 * x : (1.0 - exp(-x)) / x;
-  float column = uVeil.x * min(dist, uVeil.z) * exp(-max(uEye.y, 0.0) / uVeil.y) * mean;
-  float side = 0.5 + 0.5 * dot(normalize(way.xz + vec2(1e-4)), normalize(uVeilDir.xz + vec2(1e-4)));
+  float reach = min(dist, uVeil.z);           // past the furthest metre that counts, neither length nor height adds more
+  float x = clamp(way.y * reach / max(dist, 0.01) / uVeil.y, -8.0, 60.0), mean = abs(x) < 0.02 ? 1.0 - 0.5 * x : (1.0 - exp(-x)) / x;
+  float column = uVeil.x * reach * exp(-max(uEye.y, 0.0) / uVeil.y) * mean;
+  // (rounding can take the dot product just past -1, and pow of a negative number is undefined)
+  float side = max(0.5 + 0.5 * dot(normalize(way.xz + vec2(1e-4)), normalize(uVeilDir.xz + vec2(1e-4))), 0.0);
   // blue light is scattered most, so it fills in first
   return mix(mix(uVeilAway, uVeilSun, pow(side, uVeil.w)), lin, exp(-column * vec3(0.86, 1.0, 1.24)));
 }`;
