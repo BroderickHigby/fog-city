@@ -146,6 +146,10 @@ export const PLAN = [
   { venue: 'airfield', activity: 'family-photo', at: [-6400, -930], backdrop: [-7380, -1698], route: true },
   // The acts beside the sidewalks of the whole drive (street-acts.mjs): only near ones are live, see `liveM`
   ...streetActs.map(({ activity, x, z, heading }) => ({ venue: 'street', activity, at: [x, z], heading, fixed: true, route: true, act: true, liveM: 190 })),
+  // John F. Kennedy Drive has no cars east of the Music Concourse: people walk, skate and ride on it (not on phones: `route`)
+  { venue: 'road', activity: 'park-road', path: [[-5440, 2729], [-5480, 2732], [-5533, 2725], [-5561, 2720], [-5659, 2705], [-5681, 2700], [-5749, 2688], [-5762, 2685]], route: true },
+  { venue: 'road', activity: 'park-road', path: [[-5780, 2681], [-5840, 2669], [-5944, 2650], [-6020, 2633], [-6107, 2606], [-6128, 2599]], route: true },
+  { venue: 'road', activity: 'park-road', path: [[-6290, 2549], [-6321, 2542], [-6361, 2541], [-6417, 2544], [-6435, 2546], [-6545, 2550]], route: true },
 ];
 
 export const CONCOURSE = toLocal(37.7706, -122.4676);
@@ -200,7 +204,7 @@ export function pickBenches(targets) {
 /** The bandshell stage (the Spreckels Temple of Music landmark): a first guess on the axis, refined by the renderer. */
 export const BANDSHELL = (() => { const lat = 37.76984662, lon = -122.468610611, heading = 48.16 * Math.PI / 180; const [x, z] = toLocal(lat, lon); return { x, z, heading }; })();
 /** Live group cap and skinned near bodies: halved in low quality mode (?quality=low). */
-export function liveCaps(low = false) { return low ? { groups: 10, near: 5 } : { groups: 20, near: 10 }; }
+export function liveCaps(low = false) { return low ? { groups: 10, near: 5 } : { groups: 20, near: 14 }; }
 /**
  * The stage of the bandshell model (public/models/spreckels-temple-of-music.glb, mesh temple_stage_boards: a quad
  * from x -7.4 to 7.4 and z -11.49 (front) to 3.14 in the model frame, 1.316 m over the model origin). The act stands
