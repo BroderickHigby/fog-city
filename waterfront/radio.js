@@ -139,8 +139,10 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     moveGain.gain.linearRampToValueAtTime(level, at + seconds);
     return new Promise(resolve => setTimeout(resolve, seconds * 1000));
   };
-  // ?songOpener=0: on WebKit, the native player takes the first song's URL as before (to compare starts)
-  const nativeOpening = new URLSearchParams(globalThis.location?.search ?? '').get('songOpener') !== '0';
+  // On WebKit the native player takes the first song's URL. ?songOpener=1 gives it the song's opening from memory, which
+  // frees the line for the street. Off since 2026-12-24: it hung or crashed WebKit on Linux in 7 of 32 starts (none of 24
+  // without it); first-track.mjs has the repair, to be tried on a Mac and an iPhone before it comes back.
+  const nativeOpening = new URLSearchParams(globalThis.location?.search ?? '').get('songOpener') === '1';
   player.preload = 'none';
   // A muted link overrides the saved station for this launch only.
   let enabled = !startMuted && remembered('bayFmOn', musicByDefault);

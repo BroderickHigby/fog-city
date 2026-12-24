@@ -120,8 +120,9 @@ export function startFirstTrack(player, url, fallback, early = false,
 
 // The native path's sizes: the opening held in memory (21.8 s of the 192 kbps track), when to ask for the rest
 // before the street is on screen, when the URL takes over rather than let the opening end (an `ended` would
-// skip the song), and the fade around the one move.
-export const NATIVE_OPENING = Object.freeze({ prefix: 512 * 1024, aheadS: 6, stopS: 0.5, fadeS: 0.03 });
+// skip the song), the fade around the one move, and the silence before the opening is here (480 kB in memory for
+// its short life; a line that needs longer for the opening gives the URL to the player).
+export const NATIVE_OPENING = Object.freeze({ prefix: 512 * 1024, aheadS: 6, stopS: 0.5, fadeS: 0.03, silenceS: 30 });
 
 /**
  * How long the opening plays: the bytes after the first MPEG audio frame header at that frame's bit rate (the
@@ -143,9 +144,11 @@ export function mp3Seconds(bytes) {
   return bytes.length * 8 / 320000;
 }
 
-// A quarter second of silence, looped while the opening downloads: the press's own play() call then has a
-// source, so the player is unlocked for the moves that follow (iOS allows play() only in a gesture).
-function silence(seconds = 0.25, rate = 8000) {
+// Silence while the opening downloads: the press's own play() call then has a source, so the player is unlocked
+// for the moves that follow (iOS allows play() only in a gesture). Long enough never to loop: a looped quarter
+// second made WebKit on Linux seek back without end, up to several times a millisecond, until the page hung or
+// its sound thread crashed (2026-12-24, 7 of 32 starts; none of 24 without the opening).
+function silence(seconds = NATIVE_OPENING.silenceS, rate = 8000) {
   const samples = Math.round(seconds * rate), view = new DataView(new ArrayBuffer(44 + 2 * samples));
   const text = (at, value) => { for (let i = 0; i < value.length; i++) view.setUint8(at + i, value.charCodeAt(i)); };
   text(0, 'RIFF'); view.setUint32(4, 36 + 2 * samples, true); text(8, 'WAVE'); text(12, 'fmt ');
@@ -184,15 +187,14 @@ export function startNativeOpening(player, url, fallback,
     controller.abort();
     release(null);
   };
-  let opening = null, openingS = 0, movingTo = 0;
+  let quiet = null, opening = null, openingS = 0, movingTo = 0;
   function fail() {
     if (signal.aborted) return;
     // At the opening's end the player's clock can jump to the whole song's length (its Info frame); in a move
     // the new source starts at 0 until it has seeked.
-    const on = ours.has(player.src), at = !on || player.loop ? 0
+    const on = ours.has(player.src), at = !on || player.src === quiet ? 0
       : player.src === opening ? Math.min(player.currentTime, openingS) : Math.max(player.currentTime, movingTo);
     cancel();
-    player.loop = false;
     if (on) fallback(at);
   }
   const sleep = ms => new Promise(resolve => { timer = setTimeout(resolve, ms); });
@@ -201,13 +203,12 @@ export function startNativeOpening(player, url, fallback,
     player.addEventListener(name, resolve, { once: true, signal });
     signal.addEventListener('abort', () => reject(Error('Radio opening cancelled')), { once: true });
   });
-  async function move(target, position, quiet) {
+  async function move(target, position, unheard) {
     const resume = !player.paused;
-    if (resume && !quiet) await fade(0, fadeS);
+    if (resume && !unheard) await fade(0, fadeS);
     if (signal.aborted) return;
     const at = position ?? player.currentTime, start = performance.now();
     movingTo = at;
-    player.loop = false;
     player.src = target;
     if (at > 0) {
       await event('loadedmetadata');
@@ -216,7 +217,7 @@ export function startNativeOpening(player, url, fallback,
     }
     if (resume) await player.play();
     try { performance.measure('radio move', { start, end: performance.now(), detail: { at } }); } catch { /* (timing only) */ }
-    if (resume && !quiet) await fade(1, fadeS);
+    if (resume && !unheard) await fade(1, fadeS);
   }
   async function run() {
     const head = await fetch(url, { priority: 'high', signal, headers: { Range: 'bytes=0-' + (prefix - 1) } });
@@ -258,13 +259,12 @@ export function startNativeOpening(player, url, fallback,
     });
   }
   player.addEventListener('error', fail, { signal });
-  player.src = blob([silence()], 'audio/wav');
-  player.loop = true;
+  player.src = quiet = blob([silence()], 'audio/wav');
   run().catch(fail);
-  // The opening can still end first, while a long task holds the page's timers: the player's `ended` handler
-  // asks this, and the URL takes over from the opening's end (true) instead of the next song.
+  // The opening can still end first, while a long task holds the page's timers (and the silence, on a very slow
+  // line): the player's `ended` handler asks this, and the URL takes over from there (true) instead of the next song.
   cancel.ended = () => {
-    if (signal.aborted || !ours.has(player.src) || player.loop) return false;
+    if (signal.aborted || !ours.has(player.src)) return false;
     fail();
     return true;
   };

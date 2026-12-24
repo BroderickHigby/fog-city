@@ -1,5 +1,5 @@
-# SCRATCH, not for main: starts the live game many times in Safari's engine, with one part of the start switched off
-# in each group, to find the part that stops the page (2026-12-24: 6 of 14 visits since the release of PR 330).
+# SCRATCH, not for main: starts this branch's built game many times in Safari's engine, with the early song start off (the
+# new default) and with its repair on, and the live game (old build) with the song's first answer held back as a control.
 name: Scratch - repeated starts in WebKit
 on:
   pull_request:
@@ -12,18 +12,17 @@ permissions:
   contents: read
 jobs:
   repeat:
-    name: WebKit ${{ matrix.without }} ${{ matrix.part }}
+    name: WebKit ${{ matrix.song }} ${{ matrix.delay }} ms
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { without: songOpener, part: 1 }
-          - { without: none, part: 1 }
-          - { without: songOpener, part: 2 }
-          - { without: none, part: 2 }
-          - { without: loadingPhoto, part: 1 }
-          - { without: slowStart, part: 1 }
-          - { without: songOpener, part: 3 }
+          - { song: 'off', delay: 0, starts: 9 }
+          - { song: 'off', delay: 1, starts: 9 }
+          - { song: repaired, delay: 0, starts: 9 }
+          - { song: repaired, delay: 1500, starts: 9 }
+          - { song: repaired, delay: 5000, starts: 9 }
+          - { song: live, delay: 3000, starts: 4 }
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -37,77 +36,79 @@ jobs:
       - env:
           PLAYWRIGHT_TRY_SECONDS: "300"
         run: bash .github/scripts/playwright-install.sh install --with-deps webkit
+      - if: matrix.song != 'live'
+        run: pnpm build:waterfront "$RUNNER_TEMP/site"
       - name: Starts
         env:
-          OFF: ${{ matrix.without }}
+          SONG: ${{ matrix.song }}
+          DELAY: ${{ matrix.delay }}
+          STARTS: ${{ matrix.starts }}
         run: |
-          (sudo apt-get install -y -qq gdb > /dev/null 2>&1 || true)
           sudo sysctl -q -w kernel.core_pattern=/tmp/core.%e.%p
           ulimit -c unlimited
           cat > scripts/qa/waterfront/scratch-repeat.mjs <<'JS'
           import { webkit } from '@playwright/test';
           import { execSync } from 'node:child_process';
-          const off = process.env.OFF, url = 'https://fogcity.fun/';
+          import { serveDir } from '../../serve-waterfront.mjs';
+          const { SONG: song, RUNNER_TEMP } = process.env, delay = Number(process.env.DELAY), starts = Number(process.env.STARTS);
+          if (song !== 'live') await serveDir(RUNNER_TEMP + '/site', 4182);
+          const url = song === 'live' ? 'https://fogcity.fun/' : 'http://127.0.0.1:4182/';
           const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
           const within = (ms, what, p) => Promise.race([p, sleep(ms).then(() => { throw Error(what + ' did not answer in ' + ms / 1000 + ' s'); })]);
           const started = Date.now();
-          let good = 0, bad = 0, stacks = 0;
+          let good = 0, bad = 0;
           const say = (text) => console.log('RESULT ' + text);
-          for (let n = 1; n <= 8 && Date.now() - started < 13 * 60000; n++) {
+          for (let n = 1; n <= starts && Date.now() - started < 14 * 60000; n++) {
             const t0 = Date.now(), at = () => ((Date.now() - t0) / 1000).toFixed(1);
             const browser = await webkit.launch({ headless: false });
-            let last = '';
+            let last = '', songs = 0;
             const page = await (await browser.newContext({ viewport: { width: 960, height: 600 } })).newPage();
             page.on('crash', () => say(`${n}: page crashed at ${at()} s`));
             page.on('pageerror', (e) => say(`${n}: page error ${e.message}`));
-            page.on('requestfinished', (r) => { if (/\.mp3/.test(r.url())) say(`${n}: song request done at ${at()} s ${r.headers().range ?? 'whole'}`); });
-            if (off !== 'none') await page.addInitScript((name) => { const get = URLSearchParams.prototype.get; URLSearchParams.prototype.get = function (key) { return key === name ? '0' : get.call(this, key); }; }, off);
+            if (delay > 1) await page.route(/\.mp3/, async (route) => { if (!songs++) await sleep(delay); await route.continue().catch(() => {}); });
+            if (song === 'repaired') await page.addInitScript(() => { const get = URLSearchParams.prototype.get; URLSearchParams.prototype.get = function (key) { return key === 'songOpener' ? '1' : get.call(this, key); }; });
             await page.addInitScript(() => {
-              const log = (window.__media = []), note = (what) => log.push(Math.round(performance.now()) + ' ' + what);
-              for (const name of ['loadstart', 'loadedmetadata', 'canplay', 'playing', 'pause', 'seeking', 'seeked', 'emptied', 'ended', 'error', 'stalled'])
-                document.addEventListener(name, (e) => note(name), true);
-              const set = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src').set;
-              Object.defineProperty(HTMLMediaElement.prototype, 'src', { ...Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src'), set(v) { note('src ' + String(v).slice(0, 30)); set.call(this, v); if (!this.__noted) { this.__noted = true; for (const name of ['loadstart', 'loadedmetadata', 'playing', 'pause', 'seeking', 'seeked', 'emptied', 'ended', 'error']) this.addEventListener(name, () => note('el ' + name)); } } });
-              const play = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { note('play()'); return play.call(this); };
+              const log = (window.__media = []), note = (what) => log.push(Math.round(performance.now()) + ' ' + what), own = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+              window.__seeks = 0;
+              Object.defineProperty(HTMLMediaElement.prototype, 'src', { ...own, set(v) {
+                note('src ' + String(v).slice(0, 12)); own.set.call(this, v); if (this.__noted) return; this.__noted = true; window.__player = this;
+                this.addEventListener('seeking', () => { window.__seeks++; });
+                for (const name of ['loadedmetadata', 'playing', 'pause', 'ended', 'error']) this.addEventListener(name, () => { if (log.length < 400) note(name + ' ' + this.currentTime.toFixed(1)); });
+              } });
             });
             try {
               await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 });
               await page.locator('#early-race').click({ timeout: 20000 });
-              const end = Date.now() + 130000;
+              const end = Date.now() + 150000;
               let driving = null;
               while (Date.now() < end) {
-                const s = await within(20000, 'The page', page.evaluate(() => ({ ready: document.body.classList.contains('city-ready'), failed: Boolean(document.getElementById('game-recovery')?.open), at: Math.round(performance.now()), media: (window.__media ?? []).slice(-12) })));
+                const s = await within(n === 1 ? 70000 : 30000, 'The page', page.evaluate(() => ({ ready: document.body.classList.contains('city-ready'), failed: Boolean(document.getElementById('game-recovery')?.open), at: Math.round(performance.now()), song: window.__player ? [Number(window.__player.currentTime.toFixed(1)), window.__player.paused] : null, seeks: window.__seeks, media: (window.__media ?? []).slice(-14) })));
                 last = JSON.stringify(s);
                 if (s.failed) throw Error('failure dialog');
                 if (s.ready && driving === null) driving = at();
-                if (driving !== null && Number(at()) - driving > 12) break;
+                if (driving !== null && Number(at()) - driving > 15) break;
                 await sleep(500);
               }
-              if (driving === null) throw Error('did not start in 130 s');
+              if (driving === null) throw Error('did not start in 150 s');
               good++;
               say(`${n}: good, game shows at ${driving} s; ${last}`);
             } catch (error) {
               bad++;
               say(`${n}: BAD at ${at()} s: ${error.message.split('\n')[0]}; ${last}`);
-              if (/did not answer/.test(error.message) && stacks++ < 2) try {
-                const pid = execSync('pgrep -f WebKitWebProcess | tail -1').toString().trim();
-                console.log('STACK of ' + pid + '\n' + execSync(`sudo timeout 100 gdb -p ${pid} -batch -ex "set pagination off" -ex "thread apply all bt 40" 2>/dev/null | grep -vE "^\\[New|warning" | cut -c1-220 | head -400`, { maxBuffer: 1e8 }).toString());
-              } catch (e) { console.log('no stack: ' + e.message); }
             }
             await Promise.race([browser.close().catch(() => {}), sleep(15000)]);
             try { execSync('pkill -9 -f WebKitWebProcess; pkill -9 -f MiniBrowser'); } catch { /* none left */ }
           }
-          say(`all: ${good} good, ${bad} bad (off: ${off})`);
+          say(`all: ${good} good, ${bad} bad (song: ${song}, first answer after ${delay} ms)`);
           process.exit(0);
           JS
           timeout 1200 xvfb-run -a -s '-screen 0 1280x1024x24' node scripts/qa/waterfront/scratch-repeat.mjs 2>&1 | tee "$RUNNER_TEMP/all.log" | grep --line-buffered RESULT || true
-          echo "--- stacks"
-          sed -n '/^STACK/,$p' "$RUNNER_TEMP/all.log" | grep -v RESULT | head -500 || true
-          echo "--- the kernel"
           sudo dmesg | grep -iE "segfault|oom|killed|trap|general protection" | tail -30 || true
-          echo "--- cores"
           ls -la /tmp/core.* 2>/dev/null || true
-          for c in $(ls /tmp/core.*WebProc* 2>/dev/null | head -2); do
-            exe=$(find ~/.cache/ms-playwright -name WebKitWebProcess -type f | head -1)
-            echo "CORE $c"; sudo timeout 120 gdb "$exe" "$c" -batch -ex "set pagination off" -ex "bt 45" -ex "thread apply all bt 12" 2>/dev/null | grep -vE "^\[New" | cut -c1-220 | head -300 || true
-          done
+          if [ "$SONG" = live ]; then
+            sudo apt-get install -y -qq gdb 2>&1 | tail -2 || true
+            for c in $(ls /tmp/core.webaudio* /tmp/core.WebKit* 2>/dev/null | head -1); do
+              exe=$(find ~/.cache/ms-playwright -name WebKitWebProcess -type f | head -1)
+              echo "CORE $c $exe"; sudo timeout 200 gdb "$exe" "$c" -batch -ex "set pagination off" -ex "bt 40" 2>&1 | grep -vE "^\[New|^warning" | cut -c1-200 | tail -60 || true
+            done
+          fi

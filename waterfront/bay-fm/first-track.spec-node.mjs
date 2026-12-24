@@ -209,24 +209,24 @@ function nativeRadio(t, { total = 3_000_000, status = 206, hold = () => false } 
 }
 const settle = async () => { for (let i = 0; i < 12; i++) await flush(); };
 
-test('WebKit, early press: a looped silence at once, the 21 s opening from memory, the rest once the street shows', async t => {
+test('WebKit, early press: silence at once, the 21 s opening from memory, the rest once the street shows', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const f = nativeRadio(t);
   let shown = false;
   const stop = startNativeOpening(f.player, 'song.mp3', at => f.fallback.push(at),
     { shown: () => shown, fade: async (level, seconds) => { f.fades.push([level, seconds]); } });
   t.after(stop);
-  // The press's play() has a source to unlock: a quarter second of silence, looped (never `ended`).
-  assert.equal(f.created[0].type, 'audio/wav');
+  // The press's play() has a source to unlock: half a minute of silence, never looped (a short loop hung WebKit on Linux).
+  assert.deepEqual(f.created[0], { url: 'blob:1', size: 44 + 2 * 8000 * NATIVE_OPENING.silenceS, type: 'audio/wav' });
+  assert.ok(NATIVE_OPENING.silenceS >= 20);
   assert.equal(f.player.src, 'blob:1');
-  assert.equal(f.player.loop, true);
+  assert.equal(f.player.loop, false);
   f.player.play();
   assert.deepEqual(f.calls.map(c => [c.range, c.priority]), [['bytes=0-' + (NATIVE_OPENING.prefix - 1), 'high']]);
   await settle();
   // The opening, from memory, from its start; the silence is released.
   assert.deepEqual(f.created[1], { url: 'blob:2', size: NATIVE_OPENING.prefix, type: 'audio/mpeg' });
   assert.equal(f.player.src, 'blob:2');
-  assert.equal(f.player.loop, false);
   assert.equal(f.player.plays, 2);
   assert.deepEqual(f.revoked, ['blob:1']);
   assert.deepEqual(f.fades, []);
@@ -277,7 +277,6 @@ test('WebKit: a server that ignores ranges hands the song to the native player f
   f.player.play();
   await settle();
   assert.deepEqual(f.fallback, [0]);
-  assert.equal(f.player.loop, false);
   assert.deepEqual(f.revoked, ['blob:1']);
 });
 
@@ -304,7 +303,7 @@ test('startFirstTrack uses the native opening only for an early press on WebKit,
   assert.equal(f.calls.length, 0);
   const stop = startFirstTrack(f.player, 'song.mp3', () => {}, true);
   assert.equal(typeof stop, 'function');
-  assert.equal(f.player.loop, true);
+  assert.equal(f.player.src, 'blob:1');
   assert.equal(f.calls[0].range, 'bytes=0-' + (NATIVE_OPENING.prefix - 1));
   stop();
 });
@@ -321,7 +320,6 @@ test('the opening plays for its bytes at the first frame\'s bit rate, after any 
 test('WebKit: if the opening ends first (a long task held the timers), the URL goes on from its end', async t => {
   const f = nativeRadio(t, { hold: n => n === 2 });
   const stop = startNativeOpening(f.player, 'song.mp3', at => f.fallback.push(at), { shown: () => true });
-  assert.equal(stop.ended(), false); // (the silence never ends)
   f.player.play();
   await settle();
   assert.equal(f.calls.length, 2);
@@ -330,6 +328,17 @@ test('WebKit: if the opening ends first (a long task held the timers), the URL g
   assert.deepEqual(f.fallback, [NATIVE_OPENING.prefix * 8 / 192000]);
   assert.equal(f.calls[1].signal.aborted, true);
   assert.equal(stop.ended(), false); // (once)
+});
+
+test('WebKit: on a line so slow that the silence ends before the opening is here, the URL plays the song from its start', async t => {
+  const f = nativeRadio(t, { hold: () => true });
+  const stop = startNativeOpening(f.player, 'song.mp3', at => f.fallback.push(at));
+  f.player.play();
+  f.player._time = NATIVE_OPENING.silenceS;
+  assert.equal(stop.ended(), true); // (not the next song)
+  assert.deepEqual(f.fallback, [0]);
+  assert.equal(f.calls[0].signal.aborted, true);
+  assert.deepEqual(f.revoked, ['blob:1']);
 });
 
 test('WebKit: the guard for the opening\'s end leaves the whole song alone in a late move', async t => {
