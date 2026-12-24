@@ -5,11 +5,12 @@ import * as T from 'three';
 
 export const DEFAULT_SIGN_TEXT = 'ORACLE PARK';
 
-/** Canvas texture of `text`, 2048 x 256, letters filling the height. */
-export function signTexture(text = DEFAULT_SIGN_TEXT) {
-  const w = 2048, h = 256;
-  const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
+/** Canvas texture of `text`, 2048 x 256 (times `scale`), letters filling the height. */
+export function signTexture(text = DEFAULT_SIGN_TEXT, { scale = 1 } = {}) {
+  const w = 2048, h = 256, px = { width: w * scale, height: h * scale };
+  const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(px.width, px.height) : Object.assign(document.createElement('canvas'), px);
   const g = canvas.getContext('2d');
+  g.scale(scale, scale);
   g.clearRect(0, 0, w, h);
   const label = String(text ?? '').toUpperCase().slice(0, 24);
   // Orange-red slab capitals with a pale tube round each letter, as on the park's signs. The ribbon is

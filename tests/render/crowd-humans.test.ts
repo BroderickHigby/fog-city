@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { validateBytes } from "gltf-validator";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CROWD_FILES, CROWD_FORGET_S, CROWD_NEAR_MAX, CrowdHumans, characterFor } from "../../src/render/crowd-humans.ts";
+import { saveCrowdMemory } from "../../src/render/crowd-avatar-compact.ts";
 import { AGENT_DRAW_CALL_BUDGET, AgentLayer } from "../../src/render/agent-layer.ts";
 import { ModelRegistry } from "../../src/render/model-registry.ts";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -117,6 +118,42 @@ describe("CrowdHumans", () => {
     for (let t = 0; t < CROWD_FORGET_S + 2; t++) { crowd.begin(1); crowd.end(); }
     expect(bodies()).toBe(0);
     crowd.dispose();
+  }, 60_000);
+
+  it("lets a character go on a phone once nobody has worn or wanted it for a while, and reads it again", async () => {
+    const files = [CROWD_FILES[0]!, CROWD_FILES[6]!], read = vi.fn(bytes);
+    const reads = (): string[] => read.mock.calls.map(([path]) => path).filter(path => files.includes(path));
+    const crowd = new CrowdHumans(read, false, files, { stream: true, characterIndex: id => id % 2 });
+    const frame = (dt: number, ...people: number[]): void => { crowd.begin(dt); for (const id of people) crowd.add(id, id, 0, 0, 0, 0, dt); crowd.end(); };
+    const wait = (seconds: number, ...people: number[]): void => { for (let t = 0; t < seconds; t++) frame(1, ...people); };
+    try {
+      await Promise.all([crowd.preload(0), crowd.preload(1)]);
+      expect([crowd.loaded, reads()]).toEqual([2, files]);
+      wait(60);
+      expect(crowd.loaded).toBe(2); // (a computer keeps them all)
+      saveCrowdMemory({ keepS: 20 });
+      const map = (): THREE.Texture => { let found: THREE.Texture | null = null; crowd.rootOf(1)!.traverse(o => { found ??= ((o as THREE.Mesh).material as THREE.MeshStandardMaterial)?.map ?? null; }); return found!; };
+      frame(1, 1);
+      let pictures = 0, materials = 0;
+      map().addEventListener("dispose", () => pictures++);
+      crowd.rootOf(1)!.traverse(o => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; m?.addEventListener("dispose", () => materials++); });
+      wait(30, 1);
+      expect(crowd.loaded).toBe(1); // (nobody wears the other one)
+      expect(crowd.costFor(0)).toBeNull();
+      wait(CROWD_FORGET_S);
+      expect([crowd.loaded, pictures]).toEqual([1, 0]);
+      wait(20);
+      expect([crowd.loaded, pictures]).toEqual([0, 1]);
+      expect(materials).toBe(0); // (the last one would take the shader along)
+      // Someone wears it again: the procedural person stands in until it has loaded.
+      frame(1, 1);
+      expect(crowd.drawn).toBe(0);
+      expect(reads()).toEqual([...files, files[1]]);
+      await vi.waitFor(() => expect(crowd.loaded).toBe(1), { timeout: 20_000 });
+      frame(1, 1);
+      expect(crowd.drawn).toBe(1);
+      expect(reads()).toHaveLength(3);
+    } finally { saveCrowdMemory(); crowd.dispose(); }
   }, 60_000);
 
   it("draws nobody until a character has loaded, so the caller keeps the procedural person", () => {

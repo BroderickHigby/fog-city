@@ -22,6 +22,7 @@ import { ballparkGraphics } from './graphics.js';
 import { pointInRing } from './geometry.mjs';
 import { HOME, SOURCE_RECORDS, FOOTPRINT, toField } from './plan.mjs';
 import { fcUniforms } from '../../src/render/materials.ts';
+import { pageQuality } from '../load-time/quality.js';
 
 export const BUDGET = Object.freeze({
   /** Small parts (railings, lamps, benches, seat backs) draw within this camera distance (m). */
@@ -86,7 +87,9 @@ export function createBallpark(scene, { ground, quality = 'high', shadows = true
   const started = performance.now();
   const built = buildBallpark({ ground, quality });
   const low = quality === 'low';
-  const textures = [fieldTexture(low ? 1024 : 2048, low ? 4 : 8), signTexture(signText), ballparkGraphics(), ...masonryTextures(), chairTexture(low)];
+  // (a phone keeps its canvases to 1024 px, device-profile.mjs: three does not scale these off-screen ones down)
+  const letters = { scale: pageQuality.handheld ? .5 : 1 };
+  const textures = [fieldTexture(low ? 1024 : 2048, low ? 4 : 8), signTexture(signText, letters), ballparkGraphics(letters), ...masonryTextures(), chairTexture(low)];
   const materials = createMaterials({ fieldTexture: textures[0], signTexture: textures[1], graphicsTexture: textures[2], brickColor: textures[3], brickNormal: textures[4], chairMap: textures[5] });
   const portalAtlas = new T.TextureLoader().load(new URL('./textures/cove-portals.webp', import.meta.url).href);
   portalAtlas.colorSpace = T.SRGBColorSpace;

@@ -4,12 +4,14 @@
 // instanced procedural rig (agent-layer.ts). Render-only: poses come from the sim.
 //
 // Each person keeps one character (picked from its agent id) for as long as it lives. A body
-// unseen for CROWD_FORGET_S is disposed, so memory follows the people near the camera.
+// unseen for CROWD_FORGET_S is disposed, so memory follows the people near the camera. On a phone
+// (crowd-avatar-compact.ts saveCrowdMemory) a character nobody near wears goes too, after a while.
 //
 // Optional (`{ activities: true }`): contextual clips per person (crowd-activities.ts), given to
 // add() as an ActivityRequest. The game's own crowd does not ask for them and loads nothing more.
 import * as THREE from "three";
 import type { DodgeState } from "../sim/contract.ts";
+import { crowdMemory } from "./crowd-avatar-compact.ts";
 import { PlayerBodies, type BodyRenderCost } from "./player-body.ts";
 import type { HumanSupportHeight } from "./human-feet.ts";
 import { activityPhase, loadActivityBank, type ActivityBank, type ActivityRequest } from "./crowd-activities.ts";
@@ -56,6 +58,9 @@ export class CrowdHumans {
   private readonly characterIndex: (id: number) => number;
   private readonly kinds: (PlayerBodies | null)[];
   private readonly requestKind: (index: number) => Promise<void> | undefined;
+  private readonly requested = new Map<number, Promise<void>>();
+  /** When each character was last asked for (preload or add). */
+  private readonly asked: number[];
   private readonly seen = new Map<number, number>();
   private time = 0;
   private lastSweep = 0;
@@ -71,6 +76,7 @@ export class CrowdHumans {
   constructor(bytes: (path: string) => Promise<Uint8Array>, shadows: boolean, files: readonly string[] = CROWD_FILES, options: CrowdHumansOptions = {}) {
     this.group.name = "crowd:humans";
     this.kinds = files.map(() => null);
+    this.asked = files.map(() => 0);
     this.characterIndex = options.characterIndex ?? ((id) => characterFor(id, files.length));
     if (options.activities) {
       // One fetch and parse for every character; without it, activities play the plain motion.
@@ -80,11 +86,11 @@ export class CrowdHumans {
         for (const k of this.kinds) k?.useActivities(bank);
       });
     }
-    const requested = new Map<number, Promise<void>>();
     this.requestKind = (i: number) => {
       const file = files[i];
       if (!file || this.disposed) return;
-      const existing = requested.get(i);
+      this.asked[i] = this.time;
+      const existing = this.requested.get(i);
       if (existing) return existing;
       const pending = PlayerBodies.load(bytes, shadows, file, { compactCrowd: true }).then((bodies) => {
         if (this.disposed) { bodies.dispose(); return; }
@@ -96,7 +102,7 @@ export class CrowdHumans {
       }).catch((error: unknown) => {
         console.warn(`[fog-city] crowd model ${file}: ${error instanceof Error ? error.message : String(error)}`);
       });
-      requested.set(i, pending);
+      this.requested.set(i, pending);
       return pending;
     };
     if (!options.stream) files.forEach((_, i) => this.requestKind(i));
@@ -155,6 +161,7 @@ export class CrowdHumans {
     const index = this.characterIndex(id);
     const bodies = this.kinds[index];
     if (!bodies) { this.requestKind(index); return false; }
+    this.asked[index] = this.time;
     const cost = bodies.renderCost;
     if (this.calls + cost.drawCalls > this.drawBudget) return false;
     let play = null;
@@ -181,7 +188,13 @@ export class CrowdHumans {
       if (this.time - at > CROWD_FORGET_S) { this.seen.delete(id); continue; }
       keep[this.characterIndex(id)]!.add(String(id));
     }
-    this.kinds.forEach((k, i) => k?.remove(keep[i]!));
+    this.kinds.forEach((k, i) => {
+      k?.remove(keep[i]!);
+      if (!k || keep[i]!.size > 0 || this.time - this.asked[i]! <= crowdMemory().keepS) return;
+      k.dispose({ keepPrograms: true });
+      this.kinds[i] = null;
+      this.requested.delete(i);
+    });
   }
 
   dispose(): void {
