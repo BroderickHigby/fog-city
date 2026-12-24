@@ -256,6 +256,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     pickups = createPickups(cells);
   }
   // The field (field.mjs): the rivals besides Dax, their drawn cars, the standings and the course list.
+  const farStreet = new Map(); // (the street round the rivals away from the player, a few ticks old: fieldStep; let go after the race)
   let others = [], order = null, crossedAt = new Map(), parkHold = null, dnfAfter = null;
   const fieldViews = createFieldViews({ scene, rivalView, takeover, springs, vehicleSurface, light: handheld });
   // (the cars the physics has: loose-cars.mjs; and who listens to the race's fixed step)
@@ -508,7 +509,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           restoreCourse();
           banner = null; count = null; dax = null; startAt = null; arrival = null; swap = null;
           leaveTaxi();
-          others = []; order = null; loose.clear(); fieldViews.hideAll(); standingsHud.hide(); rematch = null;
+          others = []; order = null; loose.clear(); farStreet.clear(); fieldViews.hideAll(); standingsHud.hide(); rematch = null;
           parkHold?.restore(); parkHold = null;
           body?.rails?.(null);
           body?.art?.(null);
@@ -565,7 +566,6 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
    * others and the player (field.mjs stepRivals). `walker`: the player on foot (a person nobody drives
    * at; the player's car then stands where it was left, a solid car in their way).
    */
-  const farStreet = new Map();
   function fieldStep(car, walker, near, dt) {
     const phase = state.phase;
     const list = [];
