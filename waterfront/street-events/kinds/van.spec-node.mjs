@@ -44,8 +44,8 @@ function bench({ side = false, coins = true } = {}) {
   b.env = {
     rand: (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })(), ground: () => 0, blocked: () => false, people: () => b.people, car: () => b.player, time: () => 0,
     places: { sees: () => true, sideStreet: () => (side ? { route: corner, s: 45, corner: 160 } : null) },
-    actors: { coins: pool(coins), boxes: pool(), heap: pool(), confetti: { burst() {} } },
-    sound: { play: (cue) => log.push(cue.id) }, pay: { add: (c) => { b.cents += c; } }, crowd: { loud() {} },
+    actors: { coins: pool(coins), boxes: pool(), heap: pool(), chute: pool(), confetti: { burst() {} } },
+    sound: { play: (cue) => log.push(cue.id) }, pay: { add: (c) => { b.cents += c; b.last = Math.max(b.last ?? 0, c); } }, crowd: { loud() {} },
     traffic: {
       vehicles,
       lend(player, { path, s, speed, cruise, lane, wants }) { const o = vehicles.find((x) => !x.lent && wants(x)); if (!o) return null; o.lent = { cruise: o.cruise, path }; Object.assign(o, { cruise, path: { ...path, lane }, s }); const p = path.at(s, lane(s)); o.state = { x: p.x, y: 0, z: p.z, heading: p.heading, speed }; return o; },
@@ -81,6 +81,8 @@ test('a player who follows it takes a coin a dollar, a note higher each, and the
     assert.ok(picked >= 15 && picked <= VAN.purse + 1, `${picked} coins`);
     assert.ok(b.cents >= 1500 && b.cents <= 4500, `$${b.cents / 100}`);
     assert.ok(b.log.includes('van-toot') && b.log.includes('van-dry') && b.log.includes('coin5'));
+    assert.ok(b.log.includes('van-float') && b.log.at(-1) !== 'van-float', 'the big coin came down on its parachute');
+    assert.ok(b.last >= VAN.last, `and they had it: ${b.last} cents at the end`);
     assert.equal(b.back, 1, 'the van is everyday traffic again');
     assert.equal(b.v.path, b.v.path.path === b.road.path ? b.road : b.v.path, 'on its own line');
     b.run.end(); b.run.end();
