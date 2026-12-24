@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { chaseOf, createPhoneRace, HZ, paceOf, RULES } from './race.mjs';
+import { chaseOf, createPhoneRace, HZ, leadAt, paceOf, RULES } from './race.mjs';
 import { FILES, readPhoneRace } from './data/read.mjs';
 
 const [pack, boundary, street, race] = FILES.map((name, i) => { const bytes = fs.readFileSync(new URL('./data/' + name, import.meta.url)); return i ? JSON.parse(bytes) : new Uint8Array(bytes); });
@@ -58,6 +58,30 @@ test('a rival far behind chases, but not in the last metres', () => {
   assert.equal(chaseOf(-5, 100), 0, 'near the line');
   assert.ok(paceOf(1, 6, 1, 2000) < .5, 'a leader waits');
   assert.ok(paceOf(1, 6, 1, 50) >= RULES.band.endLeast, 'but not at the line');
+});
+
+test('a big field: the player starts in the last row and comes forward through it', () => {
+  const it = make({ cars: 12 }), { route } = it.course, at = (car) => route.nearest(car.x, car.z, it.course.start);
+  assert.equal(it.size, 12); assert.equal(it.rivals.length, 11);
+  const me = at(it.car), others = it.rivals.map((r) => at(r.d.car));
+  assert.ok(others.every((o) => o.s > me.s - 1), 'nobody stands behind him');
+  const all = [me, ...others];
+  for (const a of all) {
+    assert.ok(a.s < it.course.start && Math.abs(a.d) < route.street(a.s).width / 2 - 1, 'behind the line, on the road');
+    for (const b of all) if (a !== b) assert.ok(Math.abs(a.s - b.s) > 6 || Math.abs(a.d - b.d) > 3, 'a car length or a lane between two cars');
+  }
+  const places = []; let next = .1;
+  it.start();
+  for (let i = 0; i < HZ * 200 && it.phase !== 'done'; i++) { it.step(it.autopilot()); if ((it.progress.best - it.course.start) / it.course.length > next) { places.push(it.place); next += .2; } }
+  assert.ok(places[0] >= 4 && it.place <= 4, `a good driver passes them one after the other: ${places.join(' ')}, at the line ${it.place}`);
+});
+
+test('in a big field the last rival is passed first and the first one near the end', () => {
+  const passed = (rank) => { for (let done = 0; done <= 1; done += .01) if (leadAt(rank, 11, done) <= 0) return done; return 1; };
+  const when = Array.from({ length: 11 }, (_, rank) => passed(rank));
+  for (let i = 1; i < when.length; i++) assert.ok(when[i] < when[i - 1], when.join(' '));
+  assert.ok(when[10] < .1 && when[0] > .85);
+  assert.equal(leadAt(10, 11, 1), -RULES.field.behind, 'who was passed long ago stays not too far behind');
 });
 
 test('the same seed and the same hands give the same race', () => {

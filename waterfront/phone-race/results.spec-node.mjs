@@ -26,6 +26,12 @@ test('a win makes the rivals faster, a last place slower, within limits', () => 
   assert.ok(it.pace <= 1);
 });
 
+test('the last quarter of a bigger field makes the next race easier too', () => {
+  const level = (place, cars) => { const it = createResults(memory()); it.finish(place, 140, cars); return it.level - LEVELS.first; };
+  assert.deepEqual([1, 4, 5, 6].map((p) => level(p, 6)), [1, 0, -1, -1]);
+  assert.deepEqual([1, 9, 10, 12].map((p) => level(p, 12)), [1, 0, -1, -1]);
+});
+
 test('broken or missing storage never stops the game; a test race is not remembered', () => {
   assert.equal(createResults(memory({ 'fogcity.phone.results': '{oops' })).best, null);
   assert.equal(createResults({ getItem() { throw Error('no'); }, setItem() { throw Error('no'); } }).finish(1, 100).record, false);

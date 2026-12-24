@@ -59,8 +59,10 @@ const DATA = import.meta.glob('./data/*.{json,bin}', { eager: true, query: '?url
 const STREET = new URL(document.querySelector('meta[name="street"]')?.content ?? './street/', document.baseURI).href; // (the website's build gives it another name: build.mjs --web)
 const drives = query.get('drive') === '1', minutes = number('minutes', 0), shadows = query.get('shadows') !== '0';
 // On this street every rival drives one of the two sports cars, each in the driver's own color: two models instead of five
-// are less to load and to hold, and leave room for their full shapes up close.
-const DRAWN = Object.freeze({ 'taxi-sedan': 'longshore-roadster', 'utility-suv': 'longshore-roadster', 'compact-hatch': 'riptide-spider', sedan: 'riptide-spider' }), drawn = (entry) => (DRAWN[entry.model] ? { ...entry, model: DRAWN[entry.model] } : entry);
+// are less to load and to hold, and leave room for their full shapes up close. Orange is the player's: who races in it
+// elsewhere has another paint here.
+const DRAWN = Object.freeze({ 'taxi-sedan': 'longshore-roadster', 'utility-suv': 'longshore-roadster', 'short-pickup': 'longshore-roadster', 'compact-hatch': 'riptide-spider', sedan: 'riptide-spider', 'bay-fastback': 'riptide-spider' });
+const PAINT = Object.freeze({ lark: '#e6e3da', boone: '#5f4bb6' }), drawn = (entry) => ({ ...entry, model: DRAWN[entry.model] ?? entry.model, paint: PAINT[entry.id] ?? entry.paint });
 const PICTURE = 'fogcity.phone.picture'; // (the size of the picture that this device holds at 60 frames a second)
 const BUILD = new URL(import.meta.url).pathname.split('/').pop(); // (another build draws at another price: it finds the size anew)
 const ahead = window.__ahead ?? null; // (the website asks for the files of the start itself: ahead.mjs)
@@ -98,7 +100,7 @@ async function boot() {
 
   const [pack, boundary, street, raceFile] = await Promise.all([file(FILES[0], 'arrayBuffer').then((b) => new Uint8Array(b)), ...FILES.slice(1).map((name) => file(name, 'json'))]);
   const data = readPhoneRace({ pack, boundary, street, race: raceFile });
-  const race = createPhoneRace(data, { seed: number('seed', 1), cars: Math.max(2, Math.min(8, number('cars', 6))), parked: query.get('looks') === '0' ? [] : PARKED.rows });
+  const race = createPhoneRace(data, { seed: number('seed', 1), cars: Math.max(2, Math.min(RULES.most, number('cars', RULES.cars))), parked: query.get('looks') === '0' ? [] : PARKED.rows });
   let kept = null; try { kept = drives ? null : localStorage; } catch { /* storage is optional */ }
   const results = createResults(kept); race.pace = results.pace;
   step('data');
@@ -170,7 +172,7 @@ async function boot() {
     for (const e of race.events) {
       if (e.type === 'back') reset = true;
       if (e.type === 'hit') fx.shake = Math.min(1, e.speed / 14);
-      if (e.type === 'finish') { hud.finish(race.place, race.seconds, results.finish(race.place, race.seconds)); race.pace = results.pace; hud.show('finish'); trace.step('finish', { round: rounds, place: race.place, seconds: +race.seconds.toFixed(1) }); over = 0; }
+      if (e.type === 'finish') { hud.finish(race.place, race.seconds, results.finish(race.place, race.seconds, race.size)); race.pace = results.pace; hud.show('finish'); trace.step('finish', { round: rounds, place: race.place, seconds: +race.seconds.toFixed(1) }); over = 0; }
     }
     if (race.phase === 'done') { over += DT; if (over > 1.5) sound.ready(); if (drives && over > 4 && !done) go(); }
   }

@@ -160,10 +160,9 @@ export const orderFor = (course, seed, n = FIELD.length) => gridOrder(seed, n, c
 
 /**
  * The rivals on the grid of `course`: [{ key ('race:<id>'), entry, slot, d (rival-driver state) }].
- * `order` is gridOrder(); `ground`, `tireHeight` as createDax.
+ * `order` is gridOrder(); `ground`, `tireHeight` as createDax; `slots`: a grid of its own (the phone's race).
  */
-export function createField(course, { seed = 1, entries = FIELD, order = gridOrder(seed, entries.length), ground = () => 0, tireHeight = () => 0 } = {}) {
-  const slots = gridSlots(course, entries.length + 1);
+export function createField(course, { seed = 1, entries = FIELD, order = gridOrder(seed, entries.length), ground = () => 0, tireHeight = () => 0, slots = gridSlots(course, entries.length + 1) } = {}) {
   return entries.map((entry, i) => {
     const slot = slots[order.rivals[i]];
     const d = createDax(course.route, { s: slot.s, offset: slot.offset, seed: (seed + 7919 * (i + 1)) >>> 0, ground, tireHeight, tune: entry.tune, style: entry.drive,

@@ -1,8 +1,8 @@
 // What the small race remembers between two races: the best time, and how hard the rivals drive. A win makes the next race
-// a little harder, one of the last two places makes it easier. It stays on the device.
+// a little harder, a place in the last quarter (of six cars the last two) makes it easier. It stays on the device.
 //
 //   const results = createResults(localStorage);
-//   race.pace = results.pace;  hud.finish(place, seconds, results.finish(place, seconds));
+//   race.pace = results.pace;  hud.finish(place, seconds, results.finish(place, seconds, cars));
 import { RULES } from './race.mjs';
 
 const KEY = 'fogcity.phone.results';
@@ -27,7 +27,7 @@ export function createResults(storage = null) {
     finish(place, seconds, cars = RULES.cars) {
       const before = best, record = before !== null && seconds < before;
       if (before === null || record) best = seconds;
-      level = Math.max(0, Math.min(LEVELS.most, level + (place === 1 ? 1 : place >= cars - 1 ? -1 : 0)));
+      level = Math.max(0, Math.min(LEVELS.most, level + (place === 1 ? 1 : place > cars * .75 ? -1 : 0)));
       try { storage?.setItem(KEY, JSON.stringify({ best, level })); } catch { /* storage is optional */ }
       return storage ? { best: before, record } : {};
     },
