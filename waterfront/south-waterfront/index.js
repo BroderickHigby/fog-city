@@ -35,6 +35,7 @@ import { addHornblowerLanding } from './hornblower.js';
 import { addCentralBulkheads, applyPierGlazing } from './central-bulkheads.js';
 import { installPierOneWingFinishes } from './pier-one-wing-materials.js';
 import { addPierSeven } from './pier-seven.js';
+import { SashGlass, sashMaterial } from './sash-glass.mjs';
 import { NORTH_PIER_BUILDINGS, addNorthPierFronts, addNorthPierSides } from './north-piers.js';
 import { CENTRAL_BULKHEADS, PIER_ONE, PIER_SEVEN, SUPPRESS, SOUTH_STOPS, VERIFIED, EXCLUDE, PIERS } from './sites.mjs';
 import { createBoatGeometries, REF, triangles } from '../harbor/models.js';
@@ -161,13 +162,14 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
   for (const r of plan.rails) addRail(zones[zoneIndex(r.line[0][1])].metal, r);
   // benchModels: the street furniture kit draws plan.benches as textured GLB benches instead.
   if (!benchModels) for (const b of plan.benches) addBench(zones[zoneIndex(b.z)].solid, b.x, b.y, b.z, b.heading);
-  const labelRects = addNorthPierFronts(zones[0].solid, records, groundAt);
+  const pierPanes = low ? null : new SashGlass();
+  const labelRects = addNorthPierFronts(zones[0].solid, records, groundAt, pierPanes);
   const bulkheadLights={p:[],c:[]};
   const wingFinishes = {stucco: new Builder(), glass: new Builder(), floor: zones[0].deck};
   const glassStart = zones[0].metal.p.length / 3;
-  labelRects.push(...addCentralBulkheads(zones[0].solid, records, groundAt, bulkheadLights, zones[0].metal, wingFinishes));
+  labelRects.push(...addCentralBulkheads(zones[0].solid, records, groundAt, bulkheadLights, zones[0].metal, wingFinishes, pierPanes));
   const glassEnd = zones[0].metal.p.length / 3;
-  addNorthPierSides(zones[0].solid,records,groundAt);
+  addNorthPierSides(zones[0].solid,records,groundAt,pierPanes);
   const rooms = new RoomBuilder();
   for (const f of plan.facades) {
     const rect = addFacade(zones[zoneIndex(f.a[1])].solid, f, rooms);
@@ -193,9 +195,17 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
   const pierOneDeck = plan.decks.find(d => d.id === 'pier-one');
   const hornblower = plan.decks.find(d => d.id === 'hornblower-landing');
   if (hornblower) addHornblowerLanding(zones[0], hornblower, waterY);
-  if (pierOne && pierOneDeck) addPierOneShed(zones[0], pierOne, pierOneDeck.top, disposables);
+  if (pierOne && pierOneDeck) addPierOneShed(zones[0], pierOne, pierOneDeck.top, disposables, pierPanes);
   const pierSeven = records.get(PIER_SEVEN.id);
   if (pierSeven) addPierSeven(pierSeven, zones[0], plan, waterY, disposables);
+  if (pierPanes?.triangles) {
+    const geo = pierPanes.geometry(), glass = sashMaterial();
+    geo.computeBoundingBox();
+    const panes = new T.Mesh(geo, glass);
+    panes.name = 'north-pier-panes';
+    panes.receiveShadow = true;
+    zones[0].group.add(panes); zones[0].meshes.push(panes); disposables.push(geo, glass);
+  }
   for (const z of zones) {
     z.group.name = `south-waterfront-${z.id}`;
     for (const key of ['deck', 'solid', 'metal', 'cloth', 'glow']) {

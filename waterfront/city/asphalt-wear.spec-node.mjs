@@ -5,6 +5,7 @@ import { loadSurfaceTextures } from '../../src/render/surface-textures.ts';
 import { installCityAir } from '../city-air/shaders.js';
 import { installRoadPatch } from '../wet-pavement/shader.js';
 import { createCityMaterials } from './surface.js';
+import { AGED } from './asphalt-wear.mjs';
 
 function compile(material) {
   const shader = { ...ShaderLib.standard, uniforms: {} };
@@ -66,4 +67,22 @@ test('street repairs can be turned off, and their shine lands before the rain re
   const src = compile(on);
   assert.ok(src.lastIndexOf('fcWearGloss') < src.indexOf('float fcWetAmt'));
   assert.equal(rain.restore(), true);
+});
+
+test('old roads are lighter than new blacktop at every level, can be turned off, and leave paint alone', t => {
+  const low = createCityMaterials({ streetWear: false }), plain = createCityMaterials({ agedRoads: false });
+  t.after(() => { low.dispose(); plain.dispose(); });
+  for (const name of ['road', 'roadUv', 'freewayUv']) {
+    const src = compile(low.shared[name]);
+    assert.equal(src.match(/vec3 fcAged =/g)?.length, 1);
+    assert.ok(src.indexOf('float fcWear') < src.indexOf('vec3 fcAged'), 'wear first, then age');
+    assert.match(low.shared[name].customProgramCacheKey(), /:aged/);
+    assert.doesNotMatch(compile(plain.shared[name]), /fcAged/);
+    assert.notEqual(low.shared[name].customProgramCacheKey(), plain.shared[name].customProgramCacheKey());
+  }
+  assert.doesNotMatch(compile(low.shared.ground), /fcAged/);
+  // The curve itself: fresh blacktop (5 to 7 percent) comes out at 12 to 17, in the same order, less far apart.
+  const aged = l => AGED.to * (l / AGED.from) ** AGED.contrast;
+  assert.ok(aged(0.05) > 0.12 && aged(0.07) < 0.17 && aged(0.05) < aged(0.07));
+  assert.ok(aged(0.075) / aged(0.0375) < 1.6);
 });
