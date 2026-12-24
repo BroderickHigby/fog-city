@@ -773,6 +773,7 @@ body.playing #perf { top: 97px; }
    race lines, which each get their own band; nothing in the race HUD covers another part of it. */
 @media (pointer: coarse) and (max-height: 480px) and (orientation: landscape) {
   body:has(#race-status:not([hidden])) #navcard { display: none; }
+  body:has(#race-status:not([hidden])) #meter::before { content: attr(data-street); display: block; font: 600 12px/1.2 system-ui, sans-serif; white-space: nowrap; }
   body #race-standings { top: 14px !important; left: max(16px, var(--pad-left)) !important; line-height: 1.2 !important; }
   #race-count { top: 56%; }
   #race-count.digit, #race-count.go { font-size: 72px; }
@@ -1074,7 +1075,7 @@ body:has(#script-help) #intro { display: none; }
   #navcard .navtext { grid-row: 2; gap: 4px; padding: 4px 6px; }
   #navcard .navtext > div { min-width: 0; }
   #navcard .navtext strong { display: block; font-size: 11px; line-height: 1.16; overflow-wrap: anywhere; }
-  #navcard .navtext small { font-size: 10px; line-height: 1.15; }
+  #navcard .navtext small { font-size: 9px; line-height: 1.1; }
   #turn { font-size: 17px; }
   #hail { grid-row: 3; font-size: 12px; padding: 0 5px; }
   #hud #meter {

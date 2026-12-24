@@ -20,7 +20,7 @@ import { createStyle, stepStyle, multiplier, LABELS } from './combo.mjs';
 import { SHIFT, MOODS, startShift, createShift, payFor, tickShift, bookedFare, unbookFare, boarded, styleEvents, settleFare, dropFare, shiftDollars, clockText, mayAskRider, shiftCardFits, shiftCardLeaves } from './fare-run.mjs';
 import { createStore } from './store.mjs';
 import { autoName, pickBoard, cleanName, createLocalBoard, OPENING_RECORD } from './board.mjs';
-import { createRideBox, RIDE_BOX_CSS } from './ride-box.mjs';
+import { countUp, createRideBox, RIDE_BOX_CSS } from './ride-box.mjs';
 import { priceFare } from '../taximeter.mjs';
 import { cardMission, takeMission, missionLive } from './mission-offer.mjs';
 import { createCoach, stepCoach, readSeen, writeSeen } from './coach.mjs';
@@ -65,7 +65,7 @@ const CSS = `
 #sticky-arrow svg{width:100%;height:100%;filter:drop-shadow(0 3px 6px rgba(0,0,0,.6))}
 #sticky-arrow span{position:absolute;top:50px;left:50%;transform:translateX(-50%);white-space:nowrap;background:rgba(15,26,29,.8);padding:2px 10px;border-radius:999px;font-size:13px}
 @media(max-height:550px),(max-width:600px){#sticky-finish-note{top:68px;padding:6px 10px}#sticky-finish-note small,#sticky-finish-note span{display:none}#sticky-finish-note b{font-size:19px}#sticky-arrow{top:70px;width:34px;height:34px;margin-left:-17px}#sticky-arrow span{top:36px}}
-#sticky-pay{position:absolute;left:50%;top:30%;transform:translateX(-50%);text-align:center;font:800 30px/1.1 system-ui;text-shadow:0 3px 10px rgba(0,0,0,.6);transition:opacity .4s;opacity:0}
+#sticky-pay{position:absolute;left:50%;top:30%;transform:translateX(-50%);text-align:center;font:800 30px/1.1 system-ui;text-shadow:0 3px 10px rgba(0,0,0,.6);transition:opacity .15s;opacity:0}#sticky-pay b{display:block;font:800 54px/1.05 system-ui;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:#ffd35c;text-shadow:0 0 26px #ffb52e99,0 3px 10px #000a;animation:ride-up .5s ease-out .85s}
 #sticky-pay small{display:block;font:500 15px/1.4 system-ui;color:#f7c774}#sticky-pay i{display:block;font:italic 500 15px/1.4 system-ui;color:#e9dcc0}
 .sticky-card{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100vw - 32px));background:rgba(15,26,29,.95);border-radius:18px;padding:22px 22px 18px;text-align:center;box-shadow:0 14px 50px rgba(0,0,0,.55);pointer-events:auto}
 .sticky-card small{color:#f7c774;text-transform:uppercase;letter-spacing:.14em;font-size:12px}
@@ -399,13 +399,24 @@ export function attachSticky(ctx) {
     // (not while the menu is open: the booking would close it under the player, fare-run.mjs mayAskRider)
     if (mayAskRider(get())) act.requestRider();
   }
+  /** One of the loops' sounds (loop-sounds/score.mjs), when they are on the page. */
+  const cue = (id, p) => { globalThis.__fogLoops?.module?.('sounds')?.cue?.(id, p); };
   function showPay(pay) {
     const parts = [];
     if (pay.speedTip) parts.push('speed tip $' + (pay.speedTip / 100).toFixed(2));
     if (pay.styleTip) parts.push('style tip $' + (pay.styleTip / 100).toFixed(2));
     if (pay.calm) parts.push('smooth ride $' + (pay.calm / 100).toFixed(2));
-    payBox.replaceChildren('+$' + (pay.total / 100).toFixed(2) + (pay.multiplier > 1 ? '  ×' + pay.multiplier : ''),
+    // (the money counts up, with the coins of the loops' bank, and ends on what was paid)
+    const money = el('b'), t0 = performance.now(), from = Math.min(pay.fare, pay.total);
+    const count = () => {
+      const t = (performance.now() - t0) / 900;
+      money.textContent = '+$' + (countUp(from, pay.total, t) / 100).toFixed(2) + (pay.multiplier > 1 ? '  ×' + pay.multiplier : '');
+      if (t < 1 && money.isConnected) requestAnimationFrame(count);
+    };
+    payBox.replaceChildren(money,
       el('small', { textContent: pay.late ? 'Late · no tip · combo lost' : parts.join(' · ') || 'Fare paid' }), el('i', { textContent: '“' + pay.line + '”' }));
+    count();
+    cue('bank', Math.min(5, Math.max(2, pay.multiplier)));
     payBox.style.opacity = '1';
     payUntil = performance.now() + 3200;
   }
@@ -635,7 +646,7 @@ export function attachSticky(ctx) {
     // (a rider is in the car: the money and the time, ride-box.mjs)
     if (cur) {
       const cents = payFor(cur, priceFare(g.fare), shift.chain).total;
-      rideBox.paint(cur, { cents, cashText: shiftDollars(cents), clockText: clockText(cur.left), m, move: moveNote && now < moveNote.until ? moveNote.text : '' });
+      rideBox.paint(cur, { cents, cashText: shiftDollars(cents), clockText: clockText(cur.left), m, tick: (step) => cue('tick', step), move: moveNote && now < moveNote.until ? moveNote.text : '' });
       if (!rideBox.el.isConnected || farePanel.childElementCount > 1 + Number(moodOn)) farePanel.replaceChildren(rideBox.el);
       const told = farePanel.querySelector('.mood');
       if (moodOn && !told) farePanel.append(el('div', { className: 'mood', textContent: mood.name + ': “' + mood.line + '”' }));

@@ -4,10 +4,16 @@
 // once and only what changed is written, so the bar and the pops move smoothly.
 // rideLook() is pure.
 
+const LAST = 10; // s: the clock beats and ticks
+/** The tick for a whole second of the last ten: 1 to 5, a step higher every two seconds; 0 for none. */
+export const lastTick = (seconds) => (seconds >= 1 && seconds <= LAST ? 1 + Math.floor((LAST - seconds) / 2) : 0);
+/** What the pay note shows t (0 to 1) of the way through its count up from the fare to the whole pay (cents). */
+export const countUp = (from, to, t) => (t >= 1 ? to : Math.round(from + (to - from) * (1 - (1 - Math.max(0, t)) ** 3)));
+
 /** cur: the shift's ride { left, clock }; cents: the pay now; before: the cents shown before (null at the start). */
 export function rideLook({ left, clock, cents, before = null }) {
   const share = clock > 0 ? Math.max(0, Math.min(1, left / clock)) : 0;
-  const level = left <= 0 ? 'late' : left < 12 ? 'hot' : share < .5 ? 'warm' : 'cool';
+  const level = left <= 0 ? 'late' : left <= LAST ? 'hot' : share < .5 ? 'warm' : 'cool';
   // (the slow run-down of the tip with the clock is no news: only a jump of a dollar or more pops)
   const change = before === null ? 0 : cents - before;
   return { share, level, pop: change >= 100 ? 'up' : change <= -100 ? 'down' : null };
@@ -35,13 +41,16 @@ export function createRideBox(doc = document) {
   const box = node('div', 'ride'), row = node('div', 'row'), cash = node('b', 'cash'), combo = node('span', 'combo x1'), clock = node('span', 'clock');
   const bar = node('div', 'bar'), fill = doc.createElement('i'), moves = node('div', 'moves');
   bar.append(fill); row.append(cash, combo, clock); box.append(row, bar, moves);
-  let trip = null, before = null;
+  let trip = null, before = null, second = null;
   const put = (n, text) => { if (n.textContent !== text) n.textContent = text; };
   return {
     el: box,
     /** ride: { tripId, left, clock }, cents, cashText, clockText, m (the combo), move (the last move's words). */
-    paint(ride, { cents, cashText, clockText, m, move = '' }) {
-      if (trip !== ride.tripId) { trip = ride.tripId; before = null; }
+    paint(ride, { cents, cashText, clockText, m, move = '', tick }) {
+      if (trip !== ride.tripId) { trip = ride.tripId; before = null; second = null; }
+      // (a whole second of the last ten: one tick)
+      const now = Math.ceil(ride.left), step = lastTick(now);
+      if (now !== second) { second = now; if (step) tick?.(step); }
       const look = rideLook({ left: ride.left, clock: ride.clock, cents, before });
       before = cents;
       if (look.pop) { cash.classList.remove('up', 'down'); void cash.offsetWidth; cash.classList.add(look.pop); }

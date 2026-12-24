@@ -24,14 +24,14 @@ export function createInstruments(outbound, geography) {
   const map = createStreetMap(geography);
   const gate = outbound.districts.find((d) => d.name === 'Presidio · Marina Gate')?.s;
   const southern=outbound.districts.at(-1).name==='Oracle Park';
-  // (letters of 11 px on the screen, whatever the size of the map there; its size is read now and then, a read costs layout)
+  // (letters of 12 px on the screen, whatever the size of the map there; its size is read now and then, a read costs layout)
   let letters = 22, tall = 1, namesMost = 4, lettersAt = -Infinity;
   function sizeLetters() {
     const now = performance.now();
     if (now - lettersAt < 2000) return;
     lettersAt = now;
     const shown = canvas.clientWidth;
-    if (shown) { letters = 11 * canvas.width / shown; tall = (canvas.height / canvas.clientHeight) / (canvas.width / shown); namesMost = shown > 150 ? 4 : 2; }
+    if (shown) { letters = 12 * canvas.width / shown; tall = (canvas.height / canvas.clientHeight) / (canvas.width / shown); namesMost = shown > 150 ? 4 : 2; }
   }
   function drawMap(car, position, target, street = null) {
     const w = canvas.width,
@@ -147,6 +147,8 @@ export function createInstruments(outbound, geography) {
     if(signalWait && !(receipt && note)) note = greenNote(fare?.phase==='drop' ? note : '', signalWait);
     el('turn').textContent = arrow;
     el('street').textContent = here ?? place;
+    // (a phone hides the map in a race: the street stands by the speed there, style.css)
+    if (el('meter').dataset.street !== (here ?? place)) el('meter').dataset.street = here ?? place;
     el('direction').textContent = dir;
     // Only generic directions repeat the arrow. Keep braking, boarding and traffic signals.
     el('notice').classList.toggle('marina-pickup', note === marinaPickup);
