@@ -720,10 +720,10 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
   await expect(page.locator("#options")).toBeHidden();
 });
 
-test("a fare shift's box and Dax's challenge lie on no touch control, whichever way the phone is held", async ({ page }) => {
+test("a fare shift's box, Dax's challenge and the end of a fare lie on no touch control, whichever way the phone is held", async ({ page }) => {
   // Found by the playthrough bots (2026-12-24): the box with the clock lay on "Take the wheel", Drift and
   // Boost of an upright iPhone, and on "Get out" of one held sideways. Dax's card lay on "Get out", on
-  // "Playground" and on his own words.
+  // "Playground" and on his own words. The stars of a fare lay on the rider's last words, "Next fare" on the box.
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1000));
   await page.route("**/waterfront/main.js*", route => route.fulfill({
@@ -769,10 +769,19 @@ test("a fare shift's box and Dax's challenge lie on no touch control, whichever 
     text("#race-caption", "Bay FM. Next stop, the Ferry Building.");
     text("#touch-interact", "Get out");
     text("#sticky-take", "Take the wheel");
+    document.querySelector("#lively-tip")!.innerHTML = "+$33.37<small>Tip · fare $52.54</small>";
+    document.querySelector("#lively-rating")!.innerHTML = "<i>★★★★★</i> Stylish!";
   });
+  await page.addStyleTag({ content: "#lively-layer * { transition: none !important; animation: none !important; }" });
+  const signs = page.locator("#lively-tip, #lively-rating, #lively-next");
+  /** Put a message and a rider's words on the screen; returns the ones that were there. */
+  const words = (message: string, rider: string) => page.evaluate(([message, rider]) => {
+    const swap = (id: string, text: string) => { const el = document.getElementById(id)!, was = el.textContent!; el.textContent = text; return was; };
+    return [swap("notice", message), swap("lively-caption", rider)] as [string, string];
+  }, [message, rider] as const);
   for (const [width, height, top, right, bottom, left] of [
-    [320, 568, 0, 0, 0, 0], [390, 844, 44, 0, 34, 0], [480, 840, 24, 0, 20, 0],
-    [568, 320, 0, 0, 0, 0], [812, 375, 0, 44, 21, 44], [844, 390, 0, 47, 21, 47],
+    [320, 568, 0, 0, 0, 0], [375, 553, 0, 0, 0, 0], [390, 844, 44, 0, 34, 0], [480, 840, 24, 0, 20, 0],
+    [568, 320, 0, 0, 0, 0], [667, 325, 0, 0, 0, 0], [812, 375, 0, 44, 21, 44], [844, 390, 0, 47, 21, 47],
     [820, 1180, 24, 0, 20, 0], [1180, 820, 24, 0, 20, 0],
   ] as const) {
     await page.setViewportSize({ width, height });
@@ -792,6 +801,18 @@ test("a fare shift's box and Dax's challenge lie on no touch control, whichever 
     expect(await card.evaluate(covers), `${width} × ${height}: Dax's card lies on these`).toEqual([]);
     expect(await card.evaluate(el => el.scrollHeight - el.clientHeight), `${width} × ${height}: the card cuts off its words`).toBe(0);
     await card.evaluate((el: HTMLElement) => { el.hidden = true; });
+    // The end of a fare: the tip, then the stars, then "Next fare" in the tip's place.
+    const before = await words("Fare paid · $14.59 of $18.59", "My grandma takes corners better. She walks.");
+    await signs.evaluateAll(all => { for (const el of all) el.classList.add("on"); });
+    for (const [first, second] of [["tip", "rating"], ["next", "rating"], ["rating", "tip"]]) {
+      const sign = page.locator("#lively-" + first);
+      await expectInsideSafeArea(sign, { left, right: width - right, top, bottom: height - bottom });
+      expect(await sign.evaluate(covers), `${width} × ${height}: #lively-${first} lies on these`).toEqual([]);
+      const a = (await sign.boundingBox())!, b = (await page.locator("#lively-" + second).boundingBox())!;
+      expect(a.y + a.height <= b.y || b.y + b.height <= a.y, `${width} × ${height}: #lively-${first} lies on #lively-${second}`).toBe(true);
+    }
+    await signs.evaluateAll(all => { for (const el of all) el.classList.remove("on"); });
+    await words(...before);
   }
 });
 
