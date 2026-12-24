@@ -30,6 +30,9 @@ export const LOOP_HUD_CSS = [
   `${H} #touch [data-key="horn"], ${H} #touch [data-key="rocket"], ${H} #race-rockets { display: none !important; }`,
   // (a phone: less again; the voices still play)
   `@media (pointer: coarse), (max-height: 500px) { ${H} #lively-caption, ${H} #race-caption, ${H} #race-gap, ${H} #race-clock, ${H} #sticky-toast { display: none !important; } }`,
+  // (a phone: what is left is larger, readable at arm's length; the turn line takes the street name's room)
+  `@media (pointer: coarse), (max-height: 500px) { ${H} #navcard #direction { font-size: 14px !important; font-weight: 700; letter-spacing: .02em; }`
+  + ` ${H} #trip-meter small { font-size: 12px !important; } ${H} #trip-meter strong { font-size: 20px !important; } }`,
   // (the results card: nothing under the thumbs but its own buttons)
   `body.sticky-run-card #touch, body.sticky-run-card #meter { visibility: hidden !important; }`,
   `body.sticky-run-card .sticky-card button { min-height: 44px; }`,

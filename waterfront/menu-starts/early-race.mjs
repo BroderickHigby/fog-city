@@ -13,7 +13,7 @@ export function earlyRace({ $, play, pause, online, count = null }) {
   button.type = 'button';
   button.setAttribute('aria-keyshortcuts', 'Enter Space W ArrowUp');
   const guide = intro.querySelector('.touch-guide');
-  if (guide) guide.textContent = 'Tap to race with auto gas. Steer with the left stick. Pull the right stick down to brake.';
+  if (guide) guide.textContent = 'Gas is automatic. Steer with the left stick.';
   const hint = document.createElement('p');
   hint.className = 'mc-hint';
   hint.setAttribute('role', 'status');

@@ -72,6 +72,7 @@ const CSS = `
 .sticky-card .fares{font-size:13px;color:#c9d2cf;margin:8px 0 14px}
 .sticky-card .stars{font-size:30px;letter-spacing:.12em;color:#f7c774;margin:4px 0 2px}.sticky-card .stars .off{color:#46575a}.sticky-card .next-star{margin:0 0 4px;font-size:13px;color:#cdbf9f}
 #sticky-coach{position:fixed;left:50%;top:38%;transform:translateX(-50%);z-index:25;width:max-content;max-width:min(460px,calc(100vw - 28px));padding:9px 14px;border-radius:12px;background:rgba(15,26,29,.9);border:1px solid #f7c77466;color:#fbf2d9;font:600 15px/1.35 system-ui,sans-serif;text-align:center;pointer-events:none;box-shadow:0 6px 18px #0007}
+@media (pointer:coarse){#intro.grid-start:not(.grid-options) .itinerary{display:none}#intro.grid-start #start-options{min-height:44px;min-width:44px}}
 @media (pointer:coarse),(max-height:500px){#sticky-coach{top:calc(env(safe-area-inset-top,0px) + 10px);font-size:14px;padding:7px 12px}}
 .sticky-card[data-kind=sticky-run-card]{max-height:calc(100vh - 20px);overflow:auto}
 body.sticky-run-card #pg-layer{visibility:hidden}
@@ -167,7 +168,7 @@ export function attachSticky(ctx) {
     // The grid is already on screen. Use the same input for audio and the first countdown tone.
     bindRaceStart(introRace, () => startGrid(), act.launchByTouch, ctx.touchScreen);
     const guide = document.querySelector('#intro .touch-guide');
-    if (guide) guide.textContent = 'Tap to race with auto gas. Steer with the left stick. Pull the right stick down to brake.';
+    if (guide) guide.textContent = 'Gas is automatic. Steer with the left stick.';
     race.previewOpening();
     // the game opens on the grid: the taxi stands on The Embarcadero by the Ferry Building
     // (main.js starts the game there already; this is for a page that started somewhere else. The grid's street
