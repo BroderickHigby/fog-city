@@ -1,20 +1,15 @@
 // Marina Green outdoor fitness: the square fitness court in the east triangle (survey corners, the
-// blue court in the photo) with its central bar rig, feature wall and stations; the parallel bars
-// beside it; the older concrete fitness pad; and the numbered par-course stations. Equipment forms
-// are generic outdoor-gym pieces. The feature wall is blank: no program name or mark.
+// blue court in the photo, drawn in fitness-court.js); the parallel bars beside it; the older concrete
+// fitness pad; and the numbered par-course stations. Equipment forms are generic outdoor-gym pieces.
 import { rgb } from './geometry.js';
+import { buildCourt } from './fitness-court.js';
 import { SURVEY } from './survey.mjs';
 import { FITNESS_COURT } from './sites.mjs';
 import { clearOfStreets } from './streets.mjs';
 
 const C = {
-  court: rgb(0x2d64a8),
-  courtInner: rgb(0x5d9bd0),
-  ring: rgb(0xf1f3f4),
   steel: rgb(0x2e3437),
   accent: rgb(0x9cc43e),
-  wall: rgb(0xe9eaea),
-  wallFrame: rgb(0x263a5c),
   box: rgb(0x3b4246),
   pad: rgb(0xb9b4aa),
   timber: rgb(0x8a6440),
@@ -33,65 +28,10 @@ export function courtFrame() {
 }
 
 function court(kit, near, ground) {
-  const f = courtFrame();
-  const y0 = Math.min(...FITNESS_COURT.corners.map(([x, z]) => ground(x, z)));
+  const f = courtFrame(), y0 = Math.min(...FITNESS_COURT.corners.map(([x, z]) => ground(x, z)));
   // The court is a level pad: its surface sits on the highest corner, with a low concrete edge.
   const top = Math.max(...FITNESS_COURT.corners.map(([x, z]) => ground(x, z))) + 0.08;
-  const flat = () => top;
-  kit.matte.prism(FITNESS_COURT.corners, y0 - 0.2, top - 0.01, rgb(0xa9a49a), { top: C.court });
-  near.paint.drape([f.at(2.2, 2.2), f.at(f.A - 2.2, 2.2), f.at(f.A - 2.2, f.B - 2.2), f.at(2.2, f.B - 2.2)], flat, 0.008, C.courtInner, 3);
-  // Station rings round the edge and the agility ladder.
-  for (const [a, b] of [[1.6, f.B - 1.6], [f.A / 2, f.B - 1.3], [f.A - 1.6, f.B - 1.6], [f.A - 1.4, f.B / 2], [f.A - 1.6, 1.6], [f.A / 2, 1.3], [1.6, 1.6]]) {
-    const [x, z] = f.at(a, b);
-    near.paint.disc(x, z, 0.95, 1.08, flat, 0.012, C.ring, 20);
-  }
-  for (let i = 0; i <= 8; i++) near.paint.stripe(f.at(3 + i * 0.9, f.B - 3.1), f.at(3 + i * 0.9, f.B - 2.3), 0.06, flat, 0.012, C.ring);
-  near.paint.stripe(f.at(3, f.B - 3.1), f.at(10.2, f.B - 3.1), 0.06, flat, 0.012, C.ring);
-  near.paint.stripe(f.at(3, f.B - 2.3), f.at(10.2, f.B - 2.3), 0.06, flat, 0.012, C.ring);
-  const P = (a, b, h) => { const [x, z] = f.at(a, b); return [x, top + h, z]; };
-  const rod = (p, q, r = 0.045, col = C.steel) => near.metal.rod(p, q, r, col, 6);
-  // Feature wall on the south-west edge.
-  {
-    const a0 = 0.35, a1 = 0.65;
-    near.matte.extrude([[a0, 0], [a1, 0], [a1, 2.5], [a0, 2.5]], (a, h, k) => P(a, 1.2 + (f.B - 2.4) * k, h), C.wall, { capColor: C.wallFrame });
-    near.matte.extrude([[a0 - 0.05, 2.5], [a1 + 0.05, 2.5], [a1 + 0.05, 2.72], [a0 - 0.05, 2.72]], (a, h, k) => P(a, 1.1 + (f.B - 2.2) * k, h), C.wallFrame);
-    // Abstract colour panels on the court face (no program name or mark).
-    const face = (b0, b1, h0, h1, col) => near.matte.quadFacing(P(a1 + 0.02, b0, h0), P(a1 + 0.02, b1, h0), P(a1 + 0.02, b1, h1), P(a1 + 0.02, b0, h1), col, [f.u[0], 0, f.u[1]]);
-    face(1.6, 4.4, 0.3, 2.2, C.court);
-    face(4.6, 7.4, 0.3, 2.2, C.accent);
-    face(7.6, f.B - 1.6, 0.3, 2.2, C.wallFrame);
-    // A pull-up bar and a step on the wall's court face.
-    rod(P(a1 + 0.5, 3, 2.3), P(a1 + 0.5, 5, 2.3), 0.025);
-    for (const b of [3, 5]) rod(P(a1, b, 2.3), P(a1 + 0.5, b, 2.3), 0.035);
-    near.matte.box(...(() => { const [x, z] = f.at(a1 + 0.35, f.B - 3.2); return [x, top, z]; })(), 0.7, 1.6, 0.45, Math.atan2(f.v[0], -f.v[1]), C.box);
-  }
-  // Central rig: two frames with monkey-bar rungs, pull-up bars at three heights, rings.
-  const bm = f.B / 2, a0 = 3.6, a1 = 9.6;
-  for (const b of [bm - 1.05, bm + 1.05]) {
-    for (const a of [a0, (a0 + a1) / 2, a1]) rod(P(a, b, 0), P(a, b, 2.6), 0.06);
-    rod(P(a0, b, 2.55), P(a1, b, 2.55), 0.045);
-  }
-  for (let a = a0 + 0.35; a < a1 - 0.2; a += 0.42) rod(P(a, bm - 1.05, 2.5), P(a, bm + 1.05, 2.5), 0.02, C.accent);
-  for (const [b, h] of [[bm - 1.85, 1.95], [bm + 1.85, 2.25]]) {
-    rod(P(a0, b, h), P((a0 + a1) / 2, b, h), 0.025, C.accent);
-    for (const a of [a0, (a0 + a1) / 2]) rod(P(a, Math.sign(b - bm) * 1.05 + bm, h), P(a, b, h), 0.035);
-  }
-  rod(P(a1, bm, 2.55), P(a1 + 1.6, bm, 2.55), 0.045);
-  rod(P(a1 + 1.6, bm, 0), P(a1 + 1.6, bm, 2.6), 0.06);
-  for (const o of [-0.25, 0.25]) {
-    const p = P(a1 + 1.0, bm + o, 2.55), q = P(a1 + 1.0, bm + o, 1.5);
-    near.metal.rod(p, q, 0.012, C.box, 3);
-    near.metal.rod([q[0] - 0.12, q[1], q[2]], [q[0] + 0.12, q[1] - 0.05, q[2]], 0.03, C.accent, 5);
-  }
-  // Dip bars, push-up handles, plyo boxes and a sit-up bench.
-  for (const b of [2.0, 2.6]) { rod(P(11.0, b, 1.2), P(12.0, b, 1.2), 0.03, C.accent); for (const a of [11.0, 12.0]) rod(P(a, b, 0), P(a, b, 1.2), 0.04); }
-  for (const b of [f.B - 1.4, f.B - 0.9]) { rod(P(5.2, b, 0.35), P(5.8, b, 0.35), 0.025, C.accent); for (const a of [5.2, 5.8]) rod(P(a, b, 0), P(a, b, 0.35), 0.03); }
-  for (const [a, b, h] of [[11.3, f.B - 2.6, 0.6], [12.1, f.B - 2.6, 0.45]]) { const [x, z] = f.at(a, b); near.matte.box(x, top, z, 0.7, 0.7, h, Math.atan2(f.u[0], -f.u[1]), C.box); }
-  {
-    const p = P(6, 1.0, 0.25), q = P(7.9, 1.0, 0.75), r = P(7.9, 1.6, 0.75), s = P(6, 1.6, 0.25);
-    near.matte.quadFacing(p, q, r, s, C.box, [0, 1, 0]);
-    for (const pt of [p, q]) rod([pt[0], top, pt[2]], pt, 0.04);
-  }
+  buildCourt(kit, near, f, FITNESS_COURT.corners, y0, top);
   return { top, area: +(f.A * f.B).toFixed(1) };
 }
 
