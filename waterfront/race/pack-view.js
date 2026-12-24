@@ -1,0 +1,159 @@
+// The drawn cars of the pack (field.mjs PACK): the sixteen drivers a big field adds behind the seven with a story.
+//
+// Sixteen more cars drawn as the seven are would add about 250 draws a frame, and a copy of the paint of three models
+// per car. Here every car of one model is drawn together: one instanced draw per part of the model, with the car's paint
+// as the instance's colour. The shapes and pictures are the street fleet's own (family-models.js), never copied.
+// The cabins are empty behind dark glass, so the pack has only closed cars.
+//
+// createPackView({ scene, vehicleSurface, light }): { prepare(list), frame(list, viewer, springs), root(key), hideAll(), dispose(), info() }.
+import * as T from 'three';
+import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
+import { placeVehicle } from '../vehicle-ground.mjs';
+import { EV_BASES } from '../fleet-tiers.mjs';
+import { loadedFamily, vehicleFamily, vehicleFamilyFar, vehicleFamilyTiers } from '../family-models.js';
+
+/**
+ * Where each tier of a pack car ends (m from the camera). A phone (`light`) never draws the full model. A car further than
+ * `behind` m behind the camera, or `hide` m away, is not drawn. `most`: the cars one model's draws hold.
+ */
+export const PACK_VIEW = Object.freeze({ near: 14, mid: 75, midLight: 45, hide: 420, behind: 30, most: 24 });
+const GLASS = Object.freeze({ color: '#0d1014', opacity: .92 });
+
+/** The tier of a pack car `d` m away: 'near', 'mid' or 'far'. */
+export const packTier = (d, light = false, V = PACK_VIEW) => (!light && d < V.near ? 'near' : d < (light ? V.midLight : V.mid) ? 'mid' : 'far');
+
+/** The parts of a model: [{ geometry, material, at: [matrix in the model] }], a shape used four times (a wheel) once. */
+export function partsOf(source) {
+  source.updateMatrixWorld(true);
+  const inverse = source.matrixWorld.clone().invert(), parts = new Map();
+  source.traverse((o) => {
+    if (!o.isMesh) return;
+    const key = o.geometry.uuid + '|' + o.material.uuid;
+    if (!parts.has(key)) parts.set(key, { geometry: o.geometry, material: o.material, at: [] });
+    parts.get(key).at.push(new T.Matrix4().multiplyMatrices(inverse, o.matrixWorld));
+  });
+  return [...parts.values()];
+}
+
+/** The instanced draws of one model file. `materials`: the pack's paint and dark glass, by the source material. */
+function createBatch(source, materials, shadows) {
+  const group = new T.Group(), m = new T.Matrix4();
+  group.name = 'race-pack:' + source.name;
+  const meshes = partsOf(source).map(({ geometry, material, at }) => {
+    const paint = material.name === 'paint', glass = /glass/.test(material.name);
+    if ((paint || glass) && !materials.has(material)) {
+      const own = paint ? fleetPaint(material) : Object.assign(material.clone(), { transparent: true, opacity: GLASS.opacity });
+      own.color.set(paint ? '#ffffff' : GLASS.color);
+      materials.set(material, own);
+    }
+    const mesh = new T.InstancedMesh(geometry, materials.get(material) ?? material, PACK_VIEW.most * at.length);
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    if (paint) mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(PACK_VIEW.most * at.length * 3), 3).setUsage(T.DynamicDrawUsage);
+    mesh.count = 0; mesh.frustumCulled = false;
+    mesh.castShadow = shadows && !mesh.material.transparent; mesh.receiveShadow = shadows;
+    group.add(mesh);
+    return { mesh, at, paint };
+  });
+  let n = 0;
+  return {
+    group,
+    begin() { n = 0; },
+    add(world, color) {
+      if (n >= PACK_VIEW.most) return;
+      for (const { mesh, at, paint } of meshes) for (let k = 0; k < at.length; k++) {
+        mesh.setMatrixAt(n * at.length + k, m.multiplyMatrices(world, at[k]));
+        if (paint) mesh.setColorAt(n * at.length + k, color);
+      }
+      n++;
+    },
+    end() {
+      for (const { mesh, at, paint } of meshes) {
+        mesh.count = n * at.length; mesh.visible = n > 0;
+        if (!n) continue;
+        mesh.instanceMatrix.needsUpdate = true;
+        if (paint) mesh.instanceColor.needsUpdate = true;
+      }
+    },
+    dispose() { group.removeFromParent(); for (const { mesh } of meshes) mesh.dispose(); },
+    get count() { return n; }, draws: meshes.length,
+  };
+}
+
+export function createPackView({ scene, vehicleSurface, light = false, prepareBody = null }) {
+  const cars = new Map();    // key -> { chassis, body, color, model, tier, shown }
+  const files = new Map();   // model -> { near, mid, far } (a file still loading is absent)
+  const batches = new Map(); // model file -> batch (null while its shaders and pictures are made ready)
+  const materials = new Map();
+  function load(model) {
+    if (files.has(model)) return;
+    const set = {};
+    files.set(model, set);
+    const got = (k) => (root) => { set[k] = root; };
+    const failed = (error) => { console.warn('Pack car unavailable', model, error); files.delete(model); };
+    // (a phone leaves the full model alone: 2 MB a file for a car seen for a moment)
+    if (light) { vehicleFamily(model).then(got('mid')).catch(failed); vehicleFamilyFar(model).then(got('far')).catch(failed); }
+    else vehicleFamilyTiers(model).then((t) => Object.assign(set, t)).catch(failed);
+  }
+  function batchOf(source, shadows) {
+    if (batches.has(source)) return batches.get(source);
+    batches.set(source, null);
+    const batch = createBatch(source, materials, shadows);
+    const show = () => { if (batches.has(source)) { scene.add(batch.group); batches.set(source, batch); } else batch.dispose(); };
+    const wait = prepareBody?.(batch.group);
+    if (wait) wait.then(show); else show();
+    return batches.get(source);
+  }
+  function carOf(it) {
+    let c = cars.get(it.key);
+    if (!c) {
+      const chassis = new T.Group(), body = new T.Group();
+      chassis.name = 'race-rival:' + it.key;
+      chassis.add(body); scene.add(chassis);
+      c = { chassis, body, color: new T.Color(it.entry.paint), model: it.entry.model, tier: null, shown: false };
+      cars.set(it.key, c);
+    }
+    return c;
+  }
+  /** The best file ready for a tier: the tier's own, else any the street has already loaded. */
+  function drawable(model, tier) {
+    const set = files.get(model) ?? {};
+    for (const [k, source] of [[tier, set[tier]], ['mid', set.mid], ['far', set.far], ['far', loadedFamily(model) ?? loadedFamily(EV_BASES.get(model))]]) {
+      const batch = source && batchOf(source, k !== 'far');
+      if (batch) return batch;
+    }
+    return null;
+  }
+  return {
+    /** The models of a race's pack: they load in the background. */
+    prepare(list) { for (const it of list) { carOf(it); load(it.entry.model); } },
+    /** Each frame: list [{ key, entry, pose, susp, placed }]; viewer { x, z, dx, dz }: the camera and, if known, which way it looks. */
+    frame(list, viewer, springs) {
+      for (const b of batches.values()) b?.begin();
+      const seen = new Set();
+      for (const it of list) {
+        const c = carOf(it), p = it.pose, ox = p.x - (viewer?.x ?? p.x), oz = p.z - (viewer?.z ?? p.z), d = Math.hypot(ox, oz);
+        seen.add(it.key);
+        // (a loose car is placed by whoever let it loose: loose-cars.mjs)
+        if (!it.placed) { c.chassis.visible = true; placeVehicle(c.chassis, c.body, p, it.susp ?? springs?.(p), vehicleSurface); }
+        c.shown = c.chassis.visible && d < PACK_VIEW.hide && !(viewer?.dx !== undefined && ox * viewer.dx + oz * viewer.dz < -PACK_VIEW.behind);
+        if (!c.shown) continue;
+        c.tier = packTier(d, light);
+        c.chassis.updateMatrixWorld(true);
+        const batch = drawable(c.model, c.tier);
+        if (batch) batch.add(c.body.matrixWorld, c.color); else c.shown = false;
+      }
+      for (const [key, c] of cars) if (!seen.has(key)) c.shown = c.chassis.visible = false;
+      for (const b of batches.values()) b?.end();
+    },
+    root: (key) => cars.get(key)?.chassis ?? null,
+    shown: (key) => Boolean(cars.get(key)?.shown),
+    /** The race is over: every draw list and material of the pack goes; the fleet's shapes stay with the street. */
+    dispose() {
+      for (const b of batches.values()) b?.dispose();
+      for (const m of materials.values()) m.dispose();
+      for (const c of cars.values()) c.chassis.removeFromParent();
+      batches.clear(); materials.clear(); cars.clear(); files.clear();
+    },
+    info: () => ({ cars: [...cars].map(([key, c]) => ({ key, model: c.model, tier: c.tier, shown: c.shown })), draws: [...batches.values()].reduce((n, b) => n + (b?.count ? b.draws : 0), 0) }),
+  };
+}

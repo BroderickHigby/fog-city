@@ -46,6 +46,8 @@ const CSS = `
 #race-pay[hidden] { display: none; }
 #race-pay.drift { border-left-color: var(--level, #ff9a3c); }
 #race-pay.gold { border-left-color: #ffcf3a; color: #fff1c4; }
+#race-pay.move { border-left-color: #7dffb0; font-size: 18px; padding: 5px 12px; animation: race-move .18s ease-out; }
+@keyframes race-move { from { opacity: 0; transform: translateX(14px); } }
 #race-boost.flash .pips i { animation: race-pip .35s ease-out; }
 @keyframes race-pip { from { box-shadow: inset 0 0 0 1px #fff, 0 0 14px #5ad1ff; } }
 @media (max-width: 900px) and (pointer: coarse), (max-width: 640px) {
@@ -55,6 +57,7 @@ const CSS = `
   #race-boost .pips i::before { left: 3px; width: 6px; height: 5px; top: -5px; }
   #race-boost .pips i s::after { height: 5px; }
   #race-pay { right: 12px; bottom: 150px; font-size: 11px; }
+  #race-pay.move { font-size: 14px; padding: 4px 9px; }
 }
 #race-nos-hint { position: fixed; left: 50%; bottom: 24%; transform: translateX(-50%); z-index: 21; display: flex; align-items: center; gap: 10px;
   padding: 9px 16px 9px 12px; border-radius: 8px; background: rgba(8, 22, 46, .86); border: 1px solid #3f9dff88; box-shadow: 0 0 18px #2f8bff55;
@@ -71,8 +74,10 @@ const CSS = `
   #race-nos-hint { bottom: 196px; font-size: 15px; padding: 7px 12px 7px 9px; gap: 8px; }
   #race-nos-hint .can { width: 14px; height: 26px; }
 }
-@media (prefers-reduced-motion: reduce) { #race-nos-hint { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #race-nos-hint, #race-pay.move { animation: none; } }
 `;
+
+const MOVE_SECONDS = 1.6;
 
 export function createBoostHud($) {
   const doc = globalThis.document;
@@ -111,14 +116,16 @@ export function createBoostHud($) {
   hintEl.setAttribute('role', 'status');
   doc.body.append(hintEl);
   let hintText = '', grabs = 0;
+  let moveUntil = 0; const waiting = [];
   let payUntil = 0, clock = 0, flashUntil = 0, last = '';
   return {
     /** Per drawn frame. s: { on, units, reserve, firing, level, drifting, cells, golds }. */
     update(dt, s) {
       clock += dt;
+      if (waiting.length && clock >= moveUntil) this.pay('move', waiting.shift());
       if (box.hidden === s.on) box.hidden = !s.on;
       if (pay.hidden !== !(s.on && clock < payUntil)) pay.hidden = !(s.on && clock < payUntil);
-      if (!s.on) return;
+      if (!s.on) { waiting.length = 0; return; }
       const units = s.units;
       const key = [Math.round(units * 2), s.firing ? 1 : 0, s.level, s.drifting ? 1 : 0, s.cells, s.golds].join('|');
       box.classList.toggle('flash', clock < flashUntil);
@@ -141,10 +148,13 @@ export function createBoostHud($) {
     },
     /** A short line when something pays: kind 'drift' | 'cell' | 'gold' | 'launch' | 'slip' | 'near' | 'boost'. */
     pay(kind, text, level = 0) {
+      // (a race move, moves.mjs, is the bigger news: it keeps the line for its time, and the next one waits its turn)
+      if (clock < moveUntil) { if (kind === 'move' && waiting.length < 2) waiting.push(text); return; }
+      if (kind === 'move') moveUntil = clock + MOVE_SECONDS;
       pay.textContent = text;
-      pay.className = kind === 'drift' ? 'drift' : kind === 'gold' ? 'gold' : '';
+      pay.className = kind === 'drift' ? 'drift' : kind === 'gold' || kind === 'move' ? kind : '';
       if (kind === 'drift' && level) pay.style.setProperty('--level', DRIFT.levels[level - 1].colour);
-      payUntil = clock + (kind === 'drift' ? 1.3 : 1.0);
+      payUntil = clock + (kind === 'move' ? MOVE_SECONDS : kind === 'drift' ? 1.3 : 1.0);
       flashUntil = clock + .35;
     },
     /** The NOS hint: text such as "Grab the NOS · Shift to use it", or null to hide it. */

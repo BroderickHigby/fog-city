@@ -49,8 +49,8 @@ export function createCarViews({ scene, createView, takeover = null, springs }) 
   function hideEntry(e) { e.view?.setVisible(false); unseat(e); }
 
   return {
-    /** A driver in the room: their place, name and car model. */
-    set(slot, { name, car }) {
+    /** A driver in the room: their place, name and car model; tag false: no name over the car (a driver the player hid). */
+    set(slot, { name, car, tag = true }) {
       let c = cars.get(slot);
       if (!c) {
         const canvas = document.createElement('canvas');
@@ -60,9 +60,10 @@ export function createCarViews({ scene, createView, takeover = null, springs }) 
         const tag = new T.Sprite(new T.SpriteMaterial({ map: texture, depthWrite: false, depthTest: false, transparent: true }));
         tag.renderOrder = 5; tag.visible = false; tag.name = 'mp:tag:' + slot;
         scene.add(tag);
-        c = { slot, name: null, car: null, colour: slotColour(slot), tag, canvas, texture, views: new Map(), shown: false };
+        c = { slot, name: null, car: null, colour: slotColour(slot), tag, canvas, texture, views: new Map(), shown: false, tagOn: true };
         cars.set(slot, c);
       }
+      c.tagOn = tag !== false;
       if (c.name !== name) { c.name = name; drawTag(c.canvas, name, c.colour); c.texture.needsUpdate = true; }
       if (c.car !== car) {
         // (they changed cars: the old one leaves the street)
@@ -106,7 +107,7 @@ export function createCarViews({ scene, createView, takeover = null, springs }) 
           }
         }
         c.shown = on;
-        c.tag.visible = d > CAR_VIEW.tagFrom && d < CAR_VIEW.tagTo;
+        c.tag.visible = c.tagOn && d > CAR_VIEW.tagFrom && d < CAR_VIEW.tagTo;
         if (c.tag.visible) {
           // (the tag keeps a readable size as the car gets further away)
           const k = Math.min(CAR_VIEW.tagMost, Math.max(1, d / CAR_VIEW.tagGrow));

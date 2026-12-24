@@ -13,7 +13,12 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 export const AUTOPILOT = Object.freeze({
   grip: .78, // share of the lateral limit the speed plan corners at (grip)
   driftGrip: .9, // share in a drift (the drift path turns at 1.0 x, steer in 1.3 x)
+  // A bend within `lipAfter` m of a crest's lip or a landing (courses.mjs airSpans) is met with the car still settling:
+  // this much of the grip counts there (the hilltop turn of the Lombard Street race: at full grip most cars ran 10 to 70 m wide onto the far side).
+  lipAfter: 36,
+  lipGrip: .62,
   brake: 7.5, // m/s^2 the speed plan brakes at (the default: Dax's rail driver and the duel keep it)
+  plan: 140, planMost: 320, // m ahead the speed plan reads the bends
   lookMin: 7, lookMax: 26, lookPerMps: .5,
   driftTurn: .85, // rad of turn in the next 45 m that make a corner worth a drift (about 50 degrees)
   driftSpeed: 14.5,
@@ -52,11 +57,16 @@ export function raceAutopilot(route, car, near, ctx = {}) {
   // Speed: the slowest bend ahead, reached at the planned braking.
   const share = holdDrift ? AUTOPILOT.driftGrip : grip;
   let limit = cruise;
-  for (let d = 4; d <= 140; d += 4) {
+  // (at least `plan` m ahead; over 45 m/s his braking needs more, and a jump on the way takes its flight from it)
+  const far = Math.min(AUTOPILOT.planMost, Math.max(AUTOPILOT.plan, v * v / (2 * brakePlan) + (route.air?.(s, s + AUTOPILOT.plan) ?? 0)));
+  for (let d = 4; d <= far; d += 4) {
     const k = Math.abs(turnBetween(route, s + d - AUTOPILOT.window / 2, s + d + AUTOPILOT.window / 2)) / AUTOPILOT.window; // curvature, 1/m
     if (k < 1e-4) continue;
-    const corner = Math.sqrt(share * lateral / k);
-    limit = Math.min(limit, Math.sqrt(corner * corner + 2 * brakePlan * Math.max(0, d - 6)));
+    const light = (route.air?.(s + d - AUTOPILOT.lipAfter, s + d + AUTOPILOT.window / 2) ?? 0) > 0;
+    const corner = Math.sqrt(share * (light ? AUTOPILOT.lipGrip : 1) * lateral / k);
+    // (no braking where the wheels are off the road: a jump's flight, a crest's lip, courses.mjs airSpans)
+    const room = Math.max(0, d - 6 - (route.air?.(s, s + d) ?? 0));
+    limit = Math.min(limit, Math.sqrt(corner * corner + 2 * brakePlan * room));
   }
   // Steering: the velocity toward a point ahead on the lane.
   const look = clamp(lookMin + AUTOPILOT.lookPerMps * v, lookMin, AUTOPILOT.lookMax);

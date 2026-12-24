@@ -65,7 +65,7 @@ export function plantTrees(clearTreeSite) {
   return clearTreeSite ? trees.filter(t => clearTreeSite(t.x, t.z, t.height, 0, squareTrunkRadius(t))) : trees;
 }
 
-function createTrees(parent, terrain, { shadows, passCull = null, clearTreeSite }) {
+function createTrees(parent, terrain, { shadows, feather = true, passCull = null, clearTreeSite }) {
   const all = plantTrees(clearTreeSite);
   for (const t of all) t.y = terrain(t.x, t.z);
   // Cypresses and pines are drawn by conifers.js; the broadleaf trees use the game's vegetation models.
@@ -80,7 +80,7 @@ function createTrees(parent, terrain, { shadows, passCull = null, clearTreeSite 
     textures.broadleaf.colorSpace = T.SRGBColorSpace; textures.broadleaf.anisotropy = 4;
   }
   const drawn = () => true; // v2: every tree is drawn by conifers.js (no GLB tree files are loaded)
-  const conifers = createConifers(all.filter(drawn), { shadows, textures, passCull });
+  const conifers = createConifers(all.filter(drawn), { shadows, textures, passCull, feather });
   parent.add(conifers.group);
   const trees = all.filter((t) => !drawn(t));
   const byForm = new Map();
@@ -482,7 +482,7 @@ function furniture(group, m, terrain, survey, classes, shadows, passCull = null)
   return { lamps: lamps.length, benches: benches.length };
 }
 
-export function createPark(materials, terrain, ground, { shadows = true, renderer = null, passCull = null, clearTreeSite } = {}) {
+export function createPark(materials, terrain, ground, { shadows = true, quality = 'high', renderer = null, passCull = null, clearTreeSite } = {}) {
   const object = new T.Group();
   object.name = 'Alamo Square park';
   const groundMesh = createGround(terrain, renderer);
@@ -532,7 +532,7 @@ export function createPark(materials, terrain, ground, { shadows = true, rendere
     img.onerror = () => finish();
     img.src = CLASSES_URL;
   } else finish();
-  const trees = createTrees(object, terrain, { shadows, passCull, clearTreeSite });
+  const trees = createTrees(object, terrain, { shadows, feather: quality !== 'low', passCull, clearTreeSite });
   // A probe that is drawn every frame: it hands the camera to the tree levels (no main.js hook needed).
   const probe = new T.Mesh(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3)), new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
   probe.frustumCulled = false; probe.name = 'Alamo Square camera probe';

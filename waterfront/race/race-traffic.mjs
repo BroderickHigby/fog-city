@@ -83,11 +83,36 @@ export function trafficAhead(vehicles, point) {
  * (sticky/first-race.spec-node.mjs checks the real city's plan).
  */
 export const COURSE_KEEP_OUT = Object.freeze({ back: 70, after: 120, step: 4, margin: 3, min: 7 });
+
+/** Is a point in the roadway of the course, from the grid to the run-out? (public-art: a sculpture on it is away for the race) */
+export function onCourse(course, x, z) {
+  const n = course.route.nearest(x, z);
+  return n.s > course.start - 60 && n.s < course.finish + (course.runOut ?? 180) && n.dist < (course.route.street?.(n.s)?.width ?? 10) / 2 + 1;
+}
+
 export function courseKeepOut(course, K = COURSE_KEEP_OUT) {
   const zones = [], route = course.route, to = Math.min(route.length ?? course.finish + K.after, course.finish + K.after);
   for (let s = Math.max(0, course.start - K.back); s <= to; s += K.step) {
     const p = route.at(s, 0), w = route.street?.(s)?.width ?? 2 * K.min;
     zones.push({ x: p.x, z: p.z, r: Math.max(K.min, w / 2 + K.margin) });
+  }
+  return zones;
+}
+/** The same on the stretches a course keeps free of standing cars (courses.mjs `clear`: metres past the line, [from, to]). */
+export const clearKeepOut = (course, { step = 8, margin = 1 } = {}) => (course.clear ?? []).flatMap(([from, to]) => {
+  const zones = [];
+  for (let s = course.start + from; s <= course.start + to; s += step) {
+    const p = course.route.at(s, 0);
+    zones.push({ x: p.x, z: p.z, r: course.route.street(s).width / 2 + margin });
+  }
+  return zones;
+});
+/** The same round a grid (field.mjs gridSlots): its rows, and the metres in front of them where the field pulls away. */
+export function gridKeepOut(course, slots, { ahead = 40, step = 8, margin = 2.5 } = {}) {
+  const at = slots.map((p) => p.s), zones = [];
+  for (let s = Math.max(0, Math.min(...at) - step); s <= Math.max(...at) + ahead; s += step) {
+    const p = course.route.at(s, 0);
+    zones.push({ x: p.x, z: p.z, r: course.route.street(s).width / 2 + margin });
   }
   return zones;
 }

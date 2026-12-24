@@ -1,10 +1,12 @@
 // Repeatable frame-time test for the waterfront game (2026-12-03).
 //
 //   node scripts/qa/waterfront/frame-test.mjs URL [--view=mission] [--seconds=60] [--cpu=1] [--size=640x400] [--dpr=1]
-//        [--mode=tour] [--out=report.json] [--extra=a=1&b=2] [--chrome [--headed]] [--profile=cpu.cpuprofile]
+//        [--mode=tour|race [--course="Ferry Building to Marina Boulevard"]] [--out=report.json] [--extra=a=1&b=2] [--chrome [--headed]] [--profile=cpu.cpuprofile]
 //
 // Opens URL?view=…&perf=1&readyHold=1 (the start waits for the city, as a player's does), starts Ride Along
-// (the cab drives itself through new streets) and records every frame for --seconds. Report:
+// (the cab drives itself through new streets) and records every frame for --seconds. With --mode=race the
+// race's own test driver drives a race against the full field instead (view ferry, the course by its name in
+// the course list), and the recording starts at the green light. Report:
 //   - frame interval median / p95 / p99, 1 % low fps (mean fps of the slowest 1 % of frames),
 //   - long frames: count over 25 ms (a 40 fps miss), 50 ms, 100 ms and 250 ms (a visible hitch),
 //   - the worst frames with what ran in them (Long Animation Frames API: script, function, ms),
@@ -22,7 +24,7 @@ import fs from 'node:fs';
 const args = Object.fromEntries(process.argv.slice(3).map(a => { const [k, ...v] = a.replace(/^--/, '').split('='); return [k, v.join('=') || true]; }));
 const origin = process.argv[2];
 if (!origin) throw Error('Usage: node frame-test.mjs URL [--view=mission] [--seconds=60] [--cpu=1] [--size=640x400] [--out=report.json]');
-const seconds = Number(args.seconds ?? 60), cpu = Number(args.cpu ?? 1), view = args.view ?? 'mission';
+const seconds = Number(args.seconds ?? 60), cpu = Number(args.cpu ?? 1), view = args.view ?? (args.mode === 'race' ? 'ferry' : 'mission');
 const [width, height] = String(args.size ?? '640x400').split('x').map(Number);
 const mode = args.mode ?? 'tour';
 
@@ -55,13 +57,32 @@ await page.goto(url.href);
 await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, { timeout: 300000 });
 const menuMs = Date.now() - t0;
 // Let the start area settle as a player's menu does (the start waits for the city).
-await page.waitForFunction(() => { const r = window.__airPerf?.info?.().ready; return !r || r.cityReady; }, null, { timeout: 120000 }).catch(() => {});
-const readyMs = Date.now() - t0;
+const cityWait = page.waitForFunction(() => { const r = window.__airPerf?.info?.().ready; return !r || r.cityReady; }, null, { timeout: 120000 }).then(() => true, () => false);
+// A city that was not ready in time: no ready time, and the report says so (the frames then include the start hold).
+const cityReady = await cityWait;
+const readyMs = cityReady ? Date.now() - t0 : null;
 const heap0 = await page.evaluate(() => performance.memory?.usedJSHeapSize ?? 0);
-await page.evaluate(() => { window.__frameRec.on = true; window.__frameRec.started = performance.now(); });
-const button = mode === 'tour' ? 'tour' : mode;
+const record = () => page.evaluate(() => { window.__frameRec.on = true; window.__frameRec.started = performance.now(); });
+if (mode !== 'race') await record();
+const button = mode === 'race' ? 'drive' : mode;
 await page.waitForFunction(id => !document.getElementById(id)?.disabled, button, { timeout: 120000 });
 await page.evaluate(id => document.getElementById(id).click(), button);
+if (mode === 'race') {
+  const course = String(args.course ?? 'Ferry Building to Marina Boulevard');
+  await page.waitForFunction(() => window.__waterfront.info().mode === 'driver', null, { timeout: 300000 });
+  await page.evaluate(() => window.__waterfront.raceTest({ autopilot: { race: true, seed: 'field:2' } }));
+  // (the list opens and the course is picked in one page call, as tests/e2e/waterfront-race.spec.ts does)
+  await page.waitForFunction(name => {
+    const start = document.getElementById('race-start');
+    if (start.hidden || start.disabled) return false;
+    start.click();
+    const row = [...document.querySelectorAll('#race-courses button')].find(b => b.textContent.includes(name));
+    row?.click();
+    return Boolean(row);
+  }, course, { timeout: 120000, polling: 500 });
+  await page.waitForFunction(() => window.__waterfront.info().race.phase === 'racing', null, { timeout: 300000 });
+  await record();
+}
 // GPU time of the main scene pass (shadow maps included) per frame, where the browser exposes timer queries.
 await page.evaluate(() => { const t = window.__fcFrameTest; if (!t) return;
   const { renderer, scene } = t, gl = renderer.getContext(), ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
@@ -80,7 +101,7 @@ const trace = [];
 const end = Date.now() + seconds * 1000;
 while (Date.now() < end) {
   await page.waitForTimeout(1000);
-  trace.push(await page.evaluate(() => { const v = window.__waterfront.info(); return { t: performance.now(), x: Math.round(v.car.x), z: Math.round(v.car.z), speed: +v.car.speed.toFixed(1), mode: v.mode, fps: v.fps, p95: v.p95, draws: v.draws, tris: v.triangles }; }));
+  trace.push(await page.evaluate(() => { const v = window.__waterfront.info(); return { t: performance.now(), x: Math.round(v.car.x), z: Math.round(v.car.z), speed: +v.car.speed.toFixed(1), mode: v.mode, race: v.race?.phase, fps: v.fps, p95: v.p95, draws: v.draws, tris: v.triangles }; }));
 }
 // Scene counts at the end of the drive (what three walks every frame).
 const scene = await page.evaluate(() => { const t = window.__fcFrameTest; if (!t) return null;
@@ -114,7 +135,7 @@ const renderMs = raw.loaf.reduce((a, f) => a + f.render, 0);
 const worstFrames = raw.loaf.slice().sort((a, b) => b.dur - a.dur).slice(0, 12).map(f => ({ at: r1((f.start - raw.started) / 1000), ms: Math.round(f.dur),
   scripts: f.scripts.sort((a, b) => b.dur - a.dur).slice(0, 4).map(s => `${Math.round(s.dur)}ms ${s.fn || '(anon)'}@${s.url}:${s.ch}`) }));
 const report = {
-  url: url.href, cpu, size: `${width}x${height}`, seconds, gpu: raw.gpu, menuMs, readyMs,
+  url: url.href, cpu, size: `${width}x${height}`, seconds, gpu: raw.gpu, menuMs, readyMs, cityReady,
   frames: iv.length, fps: r1(1000 * iv.length / total), medianMs: r1(pct(0.5)), p95Ms: r1(pct(0.95)), p99Ms: r1(pct(0.99)),
   low1Fps: r1(1000 * worst1.length / worst1.reduce((a, b) => a + b, 0)), maxMs: Math.round(sorted.at(-1) ?? 0),
   over25: over(25), over50: over(50), over100: over(100), over250: over(250),

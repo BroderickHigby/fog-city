@@ -86,18 +86,27 @@ test("real controls play Hot Desk with subtitles, contextual music, the car radi
   await page.route("**/audio/voice/test-tone.ogg", (route) => route.fulfill({ body: TONE, contentType: "audio/ogg" }));
   await page.route("**/audio/voice/missing-line.ogg", (route) => route.fulfill({ status: 404, body: "" }));
 
+  // Every subtitle from the first frame on. The mission says its opening lines on its own clock, so on a slow
+  // machine they can be over before the test's first look at the page: the test reads this list, not the page.
+  await page.addInitScript(() => {
+    const seen: { line: string; text: string }[] = ((window as unknown as { __cues: unknown }).__cues = []);
+    const look = () => {
+      const el = document.querySelector(".fc-subtitles");
+      const line = el?.getAttribute("data-line") ?? "", text = el?.textContent ?? "";
+      if (el && line && text && (seen.at(-1)?.line !== line || seen.at(-1)?.text !== text)) seen.push({ line, text });
+    };
+    new MutationObserver(look).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["data-line"] });
+  });
   await bootGame(page, errors);
   // Nothing sounds before a gesture; the opening lines show as subtitles anyway.
   expect((await audio(page)).unlocked).toBe(false);
   const subtitles = page.locator(".fc-subtitles");
   await expect(subtitles).toBeVisible({ timeout: 120_000 });
-  await expect(subtitles).toContainText("Your cofounder:");
-  // The subtitle shows the opening line cue by cue, so by the time this reads it the cue may be any part
-  // of the line: check the line id and that the text shown is a piece of that line's own text.
-  // (one read of both, so the line id and the text come from the same cue; that read must be an opening cue)
-  const readCue = () => subtitles.evaluate((el) => ({ line: el.getAttribute("data-line") ?? "", text: el.textContent ?? "" }));
-  let cue = await readCue();
-  await expect.poll(async () => (cue = await readCue()).line, { timeout: 30_000 }).toMatch(/^hot-desk\.arrive\.line[01]$/);
+  // The opening line shows cue by cue: check the line id and that the text is a piece of that line's own text.
+  const openingCue = () => page.evaluate(() => (window as unknown as { __cues: { line: string; text: string }[] }).__cues
+    .find((c) => /^hot-desk\.arrive\.line[01]$/.test(c.line) && c.text.includes("Your cofounder:")));
+  let cue = { line: "", text: "" };
+  await expect.poll(async () => (cue = (await openingCue()) ?? cue).line, { timeout: 30_000 }).toMatch(/^hot-desk\.arrive\.line[01]$/);
   const lineIndex = Number(cue.line.slice(-1));
   const hotDesk = JSON.parse(readFileSync(join(ROOT, "content/missions/hot-desk.json"), "utf8")) as { steps: { id: string; lines?: { text: string }[] }[] };
   const opening = hotDesk.steps.find((s) => s.id === "arrive")!.lines![lineIndex]!.text;

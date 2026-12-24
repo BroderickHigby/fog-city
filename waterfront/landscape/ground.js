@@ -16,6 +16,7 @@ import { pointInPolygon } from '../../src/sim/world.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { turfRaster } from './turf.mjs';
 import { createBladeField } from './blades.js';
+import { createParkBlades } from './park-blades.js';
 import { patchCoastalGround } from './coastal-shader.mjs';
 import detailUrl from './turf-detail.webp?url';
 import west from './west.webp?url';
@@ -78,6 +79,8 @@ export function createCoastalGround(scene, ground, renderer, bikeClearance=[]) {
   const loader = new T.TextureLoader();
   const low = typeof location !== 'undefined' && new URLSearchParams(location.search).get('quality') === 'low';
   const field = createBladeField(scene, { ground, quality: low ? 'low' : 'high', wet: fcUniforms.fcWet });
+  // The park lawns share the blade field. Low (phones and tablets) keeps the drawn lawn only.
+  const parks = low ? null : createParkBlades(field);
   const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   let grassTexture;
   function material(texture, turfTexture) {
@@ -140,6 +143,7 @@ export function createCoastalGround(scene, ground, renderer, bikeClearance=[]) {
         scene.add(site.mesh);
       }, undefined, (error) => console.warn('Coastal ground', site.spec.id, error));
     }
+    parks?.update(car);
     field.update(car, performance.now() / 1000, eyeY);
   }
   return {

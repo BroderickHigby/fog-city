@@ -7,10 +7,15 @@ import { SLOTS, waitForSurfaceMaps } from '../air-perf/texture-gate.js';
 import { canWarm, warm } from '../load-time/warm.js';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { coursesByDistance } from './courses.mjs';
+import { prizeFor, dollars } from './ladder.mjs';
+import { bestLine, ladderWins } from './records.mjs';
+import { raceClock } from './course.mjs';
 import { streetVehicles } from '../street-vehicles.mjs';
 import { placeVehicle } from '../vehicle-ground.mjs';
 import { loadedFamily, vehicleFamilyTiers } from '../family-models.js';
 import { moveHighlight } from './menu-pad.mjs';
+import { createPackView } from './pack-view.js';
+import { orderWindow } from './result-rows.mjs';
 
 // A decoded model isn't necessarily drawable. The upload and shader queues
 // can admit the wheels several frames before the painted shell. Stage the
@@ -89,6 +94,7 @@ export function createGridBody(scene, model, paint, lookup = loadedFamily, vehic
     },
     hide() { if (current) current.chassis.visible = false; },
     get visible() { return Boolean(current?.chassis.visible); },
+    get root() { return current?.chassis ?? null; },
     release() {
       current?.dispose();
       discardPending();
@@ -125,7 +131,7 @@ export async function createTieredView(scene, id, vehicleSurface) {
   scene.add(chassis);
   let tier = 'near';
   return {
-    family: true, body, cabin, tiered: true,
+    family: true, root: chassis, body, cabin, tiered: true,
     setPaint(color) { if (color) for (const m of paints) m.color.set(color); },
     setVisible(v) { chassis.visible = v; },
     setTier(d) {
@@ -193,8 +199,10 @@ function nameTag(text, colour) {
   return s;
 }
 
-export function createFieldViews({ scene, rivalView = null, takeover = null, springs = null, vehicleSurface }) {
+export function createFieldViews({ scene, rivalView = null, takeover = null, springs = null, vehicleSurface, light = false }) {
   const cars = new Map(); // key -> { entry, view, loading, record, tag, seated }
+  // (the cars of the pack, field.mjs PACK: drawn together, with no name tag and no seated driver: pack-view.js)
+  const pack = createPackView({ scene, vehicleSurface, light, prepareBody: prepareRaceBody });
   function ensure(key, entry) {
     let c = cars.get(key);
     if (!c) {
@@ -220,11 +228,17 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
     /** No name tags (the trailer's clean frame, race test quiet; drift-takes-2). */
     setQuiet(on) { quiet = Boolean(on); },
     /** The rivals of a race: [{ key, entry }]; views load in the background. */
-    prepare(list) { for (const it of list) ensure(it.key, it.entry); },
-    /** Each frame: list [{ key, entry, pose, susp, braking }] in the race; viewer: the camera's ground point. */
+    prepare(list, menu = false) {
+      for (const it of list) if (!it.entry.pack) ensure(it.key, it.entry);
+      // (behind the start menu the pack stands in the shapes the street already has: no download holds up the start)
+      if (!menu) pack.prepare(list.filter((it) => it.entry.pack));
+    },
+    /** Each frame: list [{ key, entry, pose, susp, braking, placed }] in the race; viewer: the camera's ground point { x, z, dx, dz }. */
     frame(dt, list, viewer) {
       const shown = new Set();
+      pack.frame(list.filter((it) => it.entry.pack), viewer, springs);
       for (const it of list) {
+        if (it.entry.pack) continue;
         const c = ensure(it.key, it.entry), p = it.pose;
         shown.add(it.key);
         const d = viewer ? Math.hypot(viewer.x - p.x, viewer.z - p.z) : 0;
@@ -233,7 +247,8 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
         if (c.view) {
           c.view.setVisible(on);
           c.view.setTier?.(d);
-          if (on) c.view.update(p, it.susp ?? springs?.(p), dt, it.braking, 0);
+          // (a loose car is placed by whoever let it loose: loose-cars.mjs)
+          if (on && !it.placed) c.view.update(p, it.susp ?? springs?.(p), dt, it.braking, 0);
           // (a driver in the seat near the camera; beyond `far` he stands down)
           if (c.view.cabin && takeover) {
             if (d < FIELD_VIEW.far && !c.seated) { takeover.seat(c.record, c.view.cabin); takeover.stage(c.record, c.view); c.seated = true; }
@@ -241,8 +256,8 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
             // (the seated body loads in the background: once it is there, it casts no shadow)
             if (c.seated && !c.shadowOff) c.view.body.traverse((o) => { if (o.isSkinnedMesh) { o.castShadow = false; c.shadowOff = true; } });
           }
-        } else if (on) c.grid.draw(p, it.susp ?? springs?.(p));
-        else c.grid.hide();
+        } else if (on && !it.placed) c.grid.draw(p, it.susp ?? springs?.(p));
+        else if (!on) c.grid.hide();
         c.tag.visible = Boolean(c.view || c.grid.visible) && !quiet && d > FIELD_VIEW.tagFrom && d < FIELD_VIEW.tagTo;
         c.tag.position.set(p.x, (p.y ?? 0) + 2.05, p.z);
       }
@@ -254,7 +269,10 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
       c.view?.setVisible(false); c.grid.hide(); c.tag.visible = false;
       if (c.seated) { takeover?.unstage(c.record); takeover?.unseat(c.record); c.seated = false; }
     },
-    hideAll() { for (const key of cars.keys()) this.hide(key); },
+    hideAll() { for (const key of cars.keys()) this.hide(key); pack.dispose(); },
+    /** The drawn chassis of a rival's car, or null before it is loaded. */
+    root: (key) => pack.root(key) ?? cars.get(key)?.view?.root ?? cars.get(key)?.grid.root ?? null,
+    packInfo: () => pack.info(),
     info: () => [...cars].map(([key, c]) => ({ key, loaded: Boolean(c.view), gridBody: c.grid.visible, seated: c.seated, model: c.entry.model, tier: c.view?.tier?.() ?? 'full' })),
   };
 }
@@ -266,7 +284,8 @@ export { ordinal };
 
 /**
  * The standings: rows [{ key, name, colour, player, gapS (s behind the leader; null for the leader),
- * done }] in order. The position button opens the full field on demand. Start each race closed.
+ * done, out }] in order. The position button opens the list on demand: the whole of a small field, and of a big
+ * one the leaders and the cars round the player (orderWindow). Start each race closed.
  */
 export function createStandingsHud() {
   const doc = globalThis.document;
@@ -299,14 +318,15 @@ export function createStandingsHud() {
   }
   let last = '';
   return {
-    update(rows) {
+    update(all) {
+      const rows = orderWindow(all);
       if (toggle?.disabled) toggle.disabled = false;
-      const text = rows.map((r) => r.key + (r.gapS === null ? '' : r.gapS.toFixed(1)) + (r.done ? 'd' : '')).join('|');
+      const text = rows.map((r) => r.place + r.key + (r.gapS === null ? '' : r.gapS.toFixed(1)) + (r.done ? 'd' : '') + (r.out ? 'x' : '')).join('|');
       if (text === last) return;
       last = text;
-      el.innerHTML = rows.map((r, i) => `<div style="display:flex;gap:6px;align-items:center;${r.player ? 'color:#ffd23a' : ''}"><span style="width:16px;text-align:right">${i + 1}</span>`
+      el.innerHTML = rows.map((r) => `<div style="display:flex;gap:6px;align-items:center;${r.player ? 'color:#ffd23a' : ''}"><span style="width:16px;text-align:right">${r.place}</span>`
         + `<span style="width:8px;height:8px;border-radius:2px;background:${r.colour}"></span><span style="flex:1">${r.name}${r.done ? ' ✓' : ''}</span>`
-        + `<span style="opacity:.8">${r.gapS === null ? '' : '+' + r.gapS.toFixed(1)}</span></div>`).join('');
+        + `<span style="opacity:.8">${r.out ? 'out' : r.gapS === null ? '' : '+' + r.gapS.toFixed(1)}</span></div>`).join('');
     },
     hide() {
       if (toggle && !toggle.disabled) { toggle.disabled = true; expand(false); }
@@ -332,13 +352,13 @@ export function courseLine(course, w = 120, h = 54) {
 }
 
 /**
- * The list the Start race button opens: the courses nearest first, each with its name, length, laps
- * and a small map line. The nearest says "Race here" when the player is at its start, else "Go to
- * the start"; one more press (the row, T or Enter for the first, 1 to 9) starts it; Escape closes.
- * onPick(courseId).
+ * The list the Start race button opens: the courses nearest first, each with its name, its ladder level and
+ * what first place pays (ladder.mjs), length, laps and a small map line. The nearest says "Race here" when
+ * the player is at its start, else "Go to the start"; one more press (the row, T or Enter for the first, 1 to 9) starts it; Escape closes.
+ * onPick(courseId). records (records.mjs): the player's best time and place per course, and the ladder's count of wins.
  */
 export const MENU = Object.freeze({ here: 300 });
-export function createCourseMenu({ onPick }) {
+export function createCourseMenu({ onPick, records = null }) {
   const doc = globalThis.document;
   let open = false, items = [], sel = 0;
   if (!doc?.body) return { open: () => {}, close: () => {}, isOpen: () => open, pickFirst: () => {}, pickSelected: () => {}, move: () => {}, selected: () => sel, items: () => items };
@@ -347,14 +367,19 @@ export function createCourseMenu({ onPick }) {
   el.style.cssText = 'position:fixed;right:16px;top:70px;z-index:40;width:min(360px,calc(100vw - 32px));max-height:calc(100vh - 136px);overflow:auto;padding:10px;border-radius:8px;background:rgba(16,20,26,.94);color:#eef1f5;font:14px/1.3 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.4)';
   doc.body.append(el);
   function render() {
-    el.innerHTML = `<div style="font-weight:700;margin:0 4px 8px">Race · choose a course <span style="opacity:.6;font-weight:400">· T or 1–${items.length}</span></div>`;
+    const wins = records ? ladderWins(items.map((it) => it.course), records) : null;
+    const ladder = wins?.won ? `<br><span style="color:#ffd23a;font-size:12px;font-weight:400">Levels won: ${wins.won} of ${wins.of}</span>` : '';
+    el.innerHTML = `<div style="font-weight:700;margin:0 4px 8px">Race · choose a course <span style="opacity:.6;font-weight:400">· T or 1–${Math.min(9, items.length)}</span>${ladder}</div>`;
     items.forEach((it, i) => {
       const b = doc.createElement('button');
       b.type = 'button';
       b.style.cssText = 'display:flex;gap:10px;align-items:center;width:100%;margin:0 0 6px;padding:8px;border:1px solid rgba(255,255,255,.14);border-radius:6px;background:rgba(255,255,255,.06);color:inherit;font:inherit;text-align:left;cursor:pointer';
       const c = it.course, km = (c.length / 1000).toFixed(1);
       const where = i === 0 && it.dist < MENU.here ? 'Race here' : i === 0 ? 'Go to the start · ' + (it.dist / 1000).toFixed(1) + ' km away' : (it.dist / 1000).toFixed(1) + ' km away';
-      b.innerHTML = `${courseLine(c)}<span style="flex:1"><b>${i + 1}. ${c.name}</b><br><span style="opacity:.75;font-size:12px">${km} km · ${c.laps} lap${c.laps > 1 ? 's' : ''} · ${c.short}</span><br>`
+      // (a ladder race: its level and what first place pays, ladder.mjs)
+      const level = c.level ? `<span style="color:#ffd23a;font-size:12px">Level ${c.level} · 1st pays ${dollars(prizeFor(1, c.level))}</span><br>` : '';
+      const best = bestLine(records?.get(c.id) ?? null, raceClock, ordinal);
+      b.innerHTML = `${courseLine(c)}<span style="flex:1"><b>${i + 1}. ${c.name}</b><br>${level}<span style="opacity:.75;font-size:12px">${km} km · ${c.laps} lap${c.laps > 1 ? 's' : ''} · ${c.short}</span><br>${best ? `<span style="color:#9cf27a;font-size:12px">${best}</span><br>` : ''}`
         + `<span style="color:${i === 0 ? '#ffd23a' : '#9fb3c8'};font-size:12px">${where}</span></span>`;
       b.onclick = () => pick(i);
       el.append(b);
@@ -389,7 +414,7 @@ export function createCourseMenu({ onPick }) {
     /** The d-pad: move the highlight one row (-1 up, +1 down). */
     move(step) { if (!open) return; sel = moveHighlight(sel, items.length, step); mark(); },
     selected: () => sel,
-    items: () => items.map((it) => ({ id: it.course.id, name: it.course.name, km: +(it.course.length / 1000).toFixed(2), laps: it.course.laps, dist: Math.round(it.dist) })),
+    items: () => items.map((it) => ({ id: it.course.id, name: it.course.name, km: +(it.course.length / 1000).toFixed(2), laps: it.course.laps, level: it.course.level ?? 0, dist: Math.round(it.dist) })),
   };
 }
 
