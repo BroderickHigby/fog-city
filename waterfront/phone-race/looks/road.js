@@ -1,0 +1,148 @@
+// The road of the phone race: worn gray asphalt, paint, gutter and curbs, matched to street photos of The Embarcadero.
+// Two meshes and one 512 px picture. All the paint is drawn in the shader from three numbers a corner carries: metres
+// from the right curb, metre of the race, and metres to the next crossing. So it stays sharp close up and costs no memory.
+import * as T from 'three';
+import { crossings, curbShape, finder, roadShape } from './road-shape.mjs';
+import pictureUrl from './road.webp?url';
+
+const HEAD = /* glsl */ `
+varying vec4 vRoad; varying vec2 vAt; varying float vFar;
+uniform sampler2D roadMap;`;
+const VERTEX = /* glsl */ `#include <begin_vertex>
+vRoad = road; vAt = position.xz; vFar = - ( modelViewMatrix * vec4( position, 1. ) ).z;`;
+
+// a line of width w at distance d from its middle; px: metres in one pixel
+const LINES = /* glsl */ `
+float line( float d, float w, float px ) { return clamp( ( w * .5 - abs( d ) ) / px + .5, 0., 1. ) * min( 1., w / px + .15 ); }
+float span( float v, float a, float b, float px ) { return clamp( ( v - a ) / px + .5, 0., 1. ) * clamp( ( b - v ) / px + .5, 0., 1. ); }
+float dash( float s, float on, float period, float px ) {
+  float m = mod( s, period ), hard = span( m, 0., on, px );
+  return mix( hard, on / period, smoothstep( period * .25, period * .6, px ) );
+}`;
+
+const ROAD = /* glsl */ `
+float d = vRoad.x, s = vRoad.y, ahead = vRoad.z, code = abs( vRoad.w ), width = mod( code, 100. );
+bool lights = code > 100., oneWay = vRoad.w > 0., crossing = ahead < 0.;
+float pd = max( fwidth( d ), .002 ), ps = max( fwidth( s ), .002 );
+float close = 1. - smoothstep( 18., 60., vFar );
+vec3 fine = texture2D( roadMap, vAt * .5 ).rgb, wide = texture2D( roadMap, vAt.yx * .043 ).rgb, broad = texture2D( roadMap, vAt * .0117 + .31 ).rgb;
+float grain = ( fine.r - .5 ) * close, left = width - d;
+
+// Aged asphalt: warm mid gray, lighter where tires polish it, darker where oil drips between them.
+float tone = .128 * ( 1. + ( wide.g - .5 ) * .34 + ( broad.g - .5 ) * .42 + grain * .95 );
+float lane0 = oneWay ? ( width > 12. ? 3.9 : 2.3 ) : 2.35, lanes = oneWay ? ( width > 12. ? 3. : width > 9. ? 2. : 1. ) : ( width > 14. ? 4. : 2. );
+float edge0 = oneWay ? .5 : lane0, laneW = ( width - lane0 - edge0 ) / lanes, inLane = ( d - lane0 ) / laneW, lane = floor( inLane );
+float mid = abs( fract( inLane ) - .5 ) * laneW, onLane = step( 0., inLane ) * step( inLane, lanes );
+if ( ! crossing ) {
+  float oil = 1. - smoothstep( .15, .75, mid ), track = 1. - smoothstep( .1, .45, abs( mid - .82 ) );
+  tone *= 1. - onLane * oil * ( .10 + .16 * wide.g ) + onLane * track * .07;
+  tone *= 1. - .10 * ( 1. - onLane ) * smoothstep( .35, .8, wide.g ); // drips under parked cars
+}
+// Utility cuts: long patches with their own tone, one here and there.
+float plot = floor( s / 23. ), dice = fract( sin( plot * 12.9898 + lane * 78.233 ) * 43758.5453 );
+if ( dice > .72 && ! crossing ) {
+  float a = mod( s, 23. ), patchOn = span( a, 3. + dice * 4., 3. + dice * 4. + 2.5 + 12. * fract( dice * 17. ), ps ) * span( fract( inLane ), .14, .62 + .3 * fract( dice * 31. ), pd / laneW );
+  tone *= mix( 1., .66 + .5 * fract( dice * 53. ), patchOn * onLane );
+}
+vec3 ink = vec3( 1.06, 1., .915 ) * tone;
+float net = texture2D( roadMap, vAt * .071 ).b;
+// Cracks, and tar on the seam between two lanes.
+float cracked = ( 1. - smoothstep( .01, .10 + vFar * .006, net ) ) * ( 1. - smoothstep( 20., 55., vFar ) );
+float seam = line( ( fract( inLane + .5 ) - .5 ) * laneW + ( fine.g - .5 ) * .10 - .16, .03, pd ) * step( .5, inLane ) * step( inLane, lanes - .5 ) * smoothstep( .42, .56, broad.g );
+ink *= 1. - .5 * cracked; ink *= 1. - .5 * seam;
+// Manhole covers.
+vec2 lid = vec2( ( fract( inLane ) - .5 ) * laneW - .9, mod( s, 61. ) - 20. - 20. * dice );
+float hole = 1. - smoothstep( .33, .33 + pd * 1.5, length( lid ) );
+ink = mix( ink, vec3( .06, .058, .055 ), hole * step( .4, dice ) * onLane );
+
+// --- paint ---
+float white = 0., yellow = 0., green = 0.;
+bool halt = ahead >= 0. && ahead < 400.;
+float solid = halt ? smoothstep( 26., 25., ahead ) : 0., gate = halt && lights ? 1. - span( ahead, -1., 1.5, ps ) : 1.; // solid lane lines before a stop
+if ( ! crossing ) {
+  float marks = max( dash( s, 2.1, 7.3, ps ), solid ) * gate;
+  if ( oneWay ) {
+    for ( float i = 1.; i < lanes; i ++ ) white = max( white, line( d - lane0 - i * laneW, .13, pd ) * marks );
+    if ( width > 12. ) { // parking, then the bike lane
+      white = max( white, max( line( d - 2.3, .11, pd ), line( d - 3.9, .15, pd ) ) * gate );
+      green = span( d, 2.38, 3.82, pd ) * ( halt ? 1. - span( ahead, -1., 1.2, ps ) : 1. );
+    }
+    yellow = line( left - .55, .11, pd ) * gate;
+  } else {
+    float half_ = width * .5;
+    yellow = max( line( d - half_ - .13, .11, pd ), line( d - half_ + .13, .11, pd ) ) * gate;
+    if ( lanes > 3. ) white = max( line( d - lane0 - laneW, .12, pd ), line( left - lane0 - laneW, .12, pd ) ) * marks;
+  }
+  // parking marks: a T every 6.4 m
+  float t = abs( mod( s + 3.2, 6.4 ) - 3.2 ), rim = min( d, oneWay ? 1e3 : left );
+  if ( width > 9. && ( ! halt || ahead > 9. ) ) white = max( white, max( line( t, .1, ps ) * span( rim, .5, 2.3, pd ), line( rim - 2.3, .1, pd ) * span( t, 0., .55, ps ) ) );
+  if ( halt && lights ) white = max( white, line( ahead - 1.1, .35, ps ) * ( oneWay ? step( 2.4, d ) : step( d, width * .5 ) ) ); // the stop line
+} else {
+  float deep = - ahead; // ladder crosswalks at both sides of the crossing
+  float bars = dash( d + .3, .61, 1.22, pd ) * span( deep, 1.6, 4.6, ps );
+  white = bars * ( lights ? 1. : .0 );
+}
+// Paint wears off: along the cracks, on the grain, more in some places.
+float worn = smoothstep( .3, .62, .5 + grain * 1.1 + ( .5 - wide.g ) * .55 + ( broad.g - .5 ) * .5 + .12 );
+worn = mix( .82, worn, close ) * ( 1. - .75 * cracked );
+ink = mix( ink, vec3( .045, .175, .072 ) * ( .72 + tone * 1.7 + grain * .5 ), green * mix( .9, worn, .45 ) );
+ink = mix( ink, vec3( .60, .585, .545 ) * ( .9 + grain * .3 ), white * worn );
+ink = mix( ink, vec3( .56, .36, .055 ), yellow * worn );
+// The concrete gutter with its dirt.
+float rim2 = min( d, left ), gutter = crossing ? 0. : 1. - smoothstep( .42, .42 + pd, rim2 );
+ink = mix( ink, vec3( .235, .222, .20 ) * ( .72 + .5 * wide.g + grain * .3 ) * mix( .62, 1., smoothstep( .0, .22, rim2 ) ), gutter );
+diffuseColor.rgb = ink;`;
+
+const CURB = /* glsl */ `
+float o = vRoad.x, m = vRoad.y, kind = vRoad.z, pm = max( fwidth( m ), .002 ), po = max( fwidth( o ), .002 );
+float close = 1. - smoothstep( 16., 50., vFar );
+vec3 fine = texture2D( roadMap, vAt * .52 ).rgb, wide = texture2D( roadMap, vAt * .06 ).rgb;
+float slab = floor( m / 1.52 ), own = fract( sin( slab * 91.7 ) * 4375.85 );
+vec3 stone = vec3( .355, .338, .305 ) * ( .8 + .34 * wide.g + ( fine.r - .5 ) * .28 * close );
+stone *= 1. - .07 * own * close;
+float joint = max( line( mod( m + .76, 1.52 ) - .76, .02, pm ), kind > 1.5 ? line( mod( o - .2, 1.5 ), .02, po ) : 0. );
+stone *= 1. - .5 * joint;
+if ( kind < 1.5 ) stone *= mix( .62, 1., smoothstep( -.2, .9, kind + ( wide.g - .5 ) ) ); // tire marks and dirt on the face
+diffuseColor.rgb = stone;`;
+
+function paint(material, body, map, rough) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.roadMap = { value: map };
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 road; varying vec4 vRoad; varying vec2 vAt; varying float vFar;').replace('#include <begin_vertex>', VERTEX);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>' + HEAD + LINES)
+      .replace('#include <color_fragment>', body).replace('#include <roughnessmap_fragment>', `float roughnessFactor = ${rough};`);
+  };
+  material.customProgramCacheKey = () => 'phone-look:' + material.name + ':1';
+  return material;
+}
+
+/** Add the road. data: readPhoneRace(). Returns { group, update(), dispose(), info() }. */
+export async function build({ scene, data, ground, shadows = true, anisotropy = 8 }) {
+  const map = await new T.TextureLoader().loadAsync(pictureUrl);
+  Object.assign(map, { wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, anisotropy, colorSpace: T.NoColorSpace, format: T.RGBAFormat });
+  const group = new T.Group(), near = finder(data.race), drop = function () { this.array = null; };
+  group.name = 'phone-road';
+  let bytes = 512 * 512 * 4 * 4 / 3, triangles = 0;
+  const attribute = (Kind, list, items, normalized = false) => { const a = new T.BufferAttribute(new Kind(list), items, normalized); bytes += a.array.byteLength; a.onUpload(drop); return a; };
+  const add = (geometry, material, name) => { const mesh = new T.Mesh(geometry, material); mesh.name = name; mesh.matrixAutoUpdate = false; mesh.receiveShadow = shadows; group.add(mesh); return mesh; };
+
+  const cross = crossings(data.race, data.curbs.segments, data.world.props), shape = roadShape(data.race, ground, cross);
+  const asphalt = paint(new T.MeshStandardMaterial({ name: 'phone-asphalt', polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), ROAD, map, 'mix( .93, .72, max( white, yellow ) * worn ) - .12 * hole');
+  const position = attribute(Float32Array, shape.position, 3), road = attribute(Float32Array, shape.road, 4), index = attribute(Uint16Array, shape.index, 1);
+  const up = attribute(Int8Array, shape.position.map((_, i) => (i % 3 === 1 ? 127 : 0)), 3, true);
+  const box = new T.Box3(), v = new T.Vector3();
+  for (const { start, count } of shape.chunks) {
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', position); g.setAttribute('normal', up); g.setAttribute('road', road); g.setIndex(index); g.setDrawRange(start, count);
+    box.makeEmpty();
+    for (let i = start; i < start + count; i++) box.expandByPoint(v.fromArray(shape.position, shape.index[i] * 3));
+    g.boundingBox = box.clone(); g.boundingSphere = box.getBoundingSphere(new T.Sphere());
+    add(g, asphalt, 'phone-road').renderOrder = 1; triangles += count / 3;
+  }
+  const stone = curbShape(data.curbs.segments, (a, b) => near(a.x, a.z) && near(b.x, b.z)), curbs = new T.BufferGeometry();
+  curbs.setAttribute('position', attribute(Float32Array, stone.position, 3)); curbs.setAttribute('normal', attribute(Int8Array, stone.normal.map((n) => n * 127), 3, true)); curbs.setAttribute('road', attribute(Float32Array, stone.data, 4));
+  curbs.boundingSphere = new T.Sphere(new T.Vector3(), 1e5);
+  add(curbs, paint(new T.MeshStandardMaterial({ name: 'phone-curb' }), CURB, map, '.92'), 'phone-curbs').frustumCulled = false; triangles += stone.position.length / 9;
+  scene.add(group);
+  return { group, update() {}, dispose() { group.removeFromParent(); group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); map.dispose(); }, info: () => ({ MB: +(bytes / 1e6).toFixed(2), triangles: Math.round(triangles), draws: group.children.length, crossings: cross.length }) };
+}

@@ -4,6 +4,7 @@
 // For tests, in the address:
 //   ?drive=1          the race starts and drives by itself, again and again (&minutes=10: until then)
 //   ?parts=road,city  only these parts of the street (street.js PARTS); ?parts= none
+//   ?looks=0          without the pieces made from street photos (looks/)
 //   ?cars=6 &sky=0 &shadows=0 &ratio=1.5 &pictures=low   fewer or lighter things
 //   ?perf=1           window.__phoneRace: the game's own objects, to look into it
 import * as T from 'three';
@@ -12,6 +13,7 @@ import { FILES, readPhoneRace } from './data/read.mjs';
 import { addReflection, createScene, createSky, loadSurfaces } from './scene.js';
 import { loadStreet } from './street.js';
 import { createPlayerCar, PLAYER_RIG } from './cars.js';
+import { build as buildRoad } from './looks/road.js';
 import { createChase } from '../chase.js';
 import { createPackView } from '../race/pack-view.js';
 import { createControls } from './controls.js';
@@ -68,11 +70,13 @@ async function boot() {
   step('surfaces');
   const streetView = await loadStreet({ renderer, shared, base: STREET, parts, shadows, step });
   scene.add(streetView.group);
+  // The pieces made from street photos. The race street's own road is one of them: the packed street leaves it out.
+  const looks = query.get('looks') === '0' ? [] : [await buildRoad({ scene, renderer, camera, data, ground: race.ground, shadows })];
   const player = await createPlayerCar(view, { lift: .205 });
   const rivals = createPackView({ scene, vehicleSurface: null, light: true });
-  const looks = new Map(race.entries.map((entry) => [entry, drawn(entry)]));
-  rivals.prepare(race.rivals.map((it) => ({ key: it.key, entry: looks.get(it.entry) ?? drawn(it.entry) })));
-  step('cars', streetView.info());
+  const models = new Map(race.entries.map((entry) => [entry, drawn(entry)]));
+  rivals.prepare(race.rivals.map((it) => ({ key: it.key, entry: models.get(it.entry) ?? drawn(it.entry) })));
+  step('cars', { ...streetView.info(), looks: looks.map((it) => it.info()) });
 
   const follow = createChase(camera, data.world);
   Object.assign(follow.rig, PLAYER_RIG);
@@ -100,7 +104,7 @@ async function boot() {
   const viewer = { x: 0, z: 0, dx: 0, dz: 0 }, forward = new T.Vector3(), look = { yaw: 0, pitch: 0 };
   /** Draw the player's car at `pose`, `s` metres along the route. */
   function show(pose, springs, s, dt, alpha, title) {
-    player.place(pose, springs, dt);
+    player.place(pose, springs, dt, race.phase === 'grid' || input.brake > .1);
     // The camera: low in front of the car on the first picture, then behind it.
     const ease = 1 - Math.exp(-dt * 3), boost = race.boost.firing ? 1 : 0;
     fx.on += ((title ? 0 : 1) - fx.on) * ease; fx.kick += (boost - fx.kick) * (1 - Math.exp(-dt * (boost ? 6 : 2.5)));
@@ -110,8 +114,8 @@ async function boot() {
     camera.updateMatrixWorld();
     camera.getWorldDirection(forward);
     Object.assign(viewer, { x: camera.position.x, z: camera.position.z, dx: forward.x, dz: forward.z });
-    rivals.frame(race.rivals.map((it) => { const at = race.rivalPose(it, alpha); return { key: it.key, entry: looks.get(it.entry) ?? it.entry, pose: at.pose, susp: at.springs }; }), viewer);
-    streetView.setPlace(s); streetView.update(camera, clock);
+    rivals.frame(race.rivals.map((it) => { const at = race.rivalPose(it, alpha); return { key: it.key, entry: models.get(it.entry) ?? it.entry, pose: at.pose, susp: at.springs }; }), viewer);
+    streetView.setPlace(s); streetView.update(camera, clock); for (const it of looks) it.update(dt, camera);
     if (light) { light.sky.update(dt, camera, clock); light.aimShadow(pose); }
     renderer.info.reset();
     renderer.render(scene, camera);
@@ -171,7 +175,7 @@ async function boot() {
   tick(); draw(1, DT); reset = true;
   await renderer.compileAsync(scene, camera);
   for (let i = 0; i < 3; i++) { await new Promise(requestAnimationFrame); draw(1, DT); }
-  if (query.get('perf') === '1') window.__phoneRace = { race, renderer, scene, camera, street: streetView, light, trace, hud, sound, player, rivals, view, T, draw, tick, go, hold, lookAt, HZ };
+  if (query.get('perf') === '1') window.__phoneRace = { follow, looks, race, renderer, scene, camera, street: streetView, light, trace, hud, sound, player, rivals, view, T, draw, tick, go, hold, lookAt, HZ };
   step('ready', numbers());
   if (failed) return;
   hud.show('title'); last = performance.now();

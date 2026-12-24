@@ -16,6 +16,7 @@ export const PUBLIC_FILES = Object.freeze([
   ...['asphalt', 'concrete'].flatMap((name) => ['albedo', 'normal', 'orm'].map((kind) => `textures/surfaces/${name}_${kind}.webp`)),
   ...['albedo', 'albedo-low', 'detail', 'detail-low'].map((name) => `textures/facades/facade-kit-${name}.webp`),
   ...['day', 'night'].map((name) => `textures/facades/window-atlas-${name}-1k.webp`),
+  ...['day', 'night'].map((name) => `textures/facades/room-test-${name}.webp`),
   'textures/facades/facade-kit.json',
   ...['riptide-spider', 'longshore-roadster', 'sedan', 'compact-hatch', 'utility-suv'].flatMap((car) => [`models/waterfront-fleet/${car}.glb`, `models/waterfront-fleet/${car}.lod2.glb`]),
   'audio/engine/manifest.json',

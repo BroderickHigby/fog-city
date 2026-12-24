@@ -6,7 +6,7 @@ import { placeVehicle } from '../vehicle-ground.mjs';
 import { wheelRollSpeed, wheelSteer } from '../tire-feedback.mjs';
 import { wheelTravel } from '../driving-pose.mjs';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
-import playerUrl from '../assets/cab/riptide-spider.glb?url';
+import playerUrl from './car/foschia-spider.glb?url';
 import shadowUrl from '../assets/cab/cab-contact-shadow.png?url';
 
 const WHEELS = ['FL', 'FR', 'RL', 'RR'];
@@ -36,13 +36,18 @@ export async function createPlayerCar({ scene, renderer }, { url = playerUrl, li
     o.castShadow = !o.material.transparent; o.receiveShadow = !o.material.transparent;
     if (o.material.name === 'paint') { if (paint) o.material.color.set(paint); o.material.envMapIntensity = 1.7; }
   });
+  // The wide cells of the tail light shine only while the car brakes; the thin bar above them is always on.
+  let stop = null;
+  model.traverse((o) => { if (o.material?.name === 'light_stop_cells') stop = o.material; });
+  if (stop) stop.emissiveIntensity = 0;
   const shadow = contactShadow(4);
   shadow.position.y = .02; chassis.add(shadow);
   const wheel = model.getObjectByName('steering_wheel'), arch = new T.Vector3();
   return {
     chassis, model, shadow,
     /** The car at pose c with its springs (as vehicle.js does it for the full game's cars). */
-    place(c, springs, dt) {
+    place(c, springs, dt, braking = false) {
+      if (stop) stop.emissiveIntensity = braking ? 2.4 : 0;
       const pose = placeVehicle(chassis, body, c, springs, null, lift);
       body.updateMatrix();
       wheels.forEach((w, i) => {
