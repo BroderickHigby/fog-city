@@ -85,13 +85,22 @@ export function createWreckWorld({ R, ground = () => 0, buildings = () => [], dt
       .setTranslation(cx, 0, cz).setFriction(WRECK.friction).setRestitution(WRECK.restitution));
     patches.push({ collider, x: cx, z: cz });
   }
-  /** Every loose car has a patch within `recentre` of it; a patch with no loose car on it goes. */
+  /** The patch whose middle is nearest a point, and how far off it is. */
+  function nearestPatch(p) {
+    let best = null, d = Infinity;
+    for (const g of patches) { const r = Math.hypot(p.x - g.x, p.z - g.z); if (r < d) { d = r; best = g; } }
+    return { best, d };
+  }
+  /**
+   * Every loose car has a patch within `recentre` of it. A patch that is no car's nearest goes, so there is
+   * at most one for each loose car (a wreck that slides far leaves no trail of them).
+   */
   function coverGround(points) {
-    const r = WRECK.ground.recentre, half = WRECK.ground.cells * WRECK.ground.cell / 2;
-    for (const p of points) if (!patches.some((g) => Math.hypot(p.x - g.x, p.z - g.z) <= r)) placeGround(p.x, p.z);
+    for (const p of points) if (nearestPatch(p).d > WRECK.ground.recentre) placeGround(p.x, p.z);
+    const used = new Set(points.map((p) => nearestPatch(p).best));
     for (let i = patches.length - 1; i >= 0; i--) {
       const g = patches[i];
-      if (points.some((p) => Math.abs(p.x - g.x) < half && Math.abs(p.z - g.z) < half)) continue;
+      if (used.has(g)) continue;
       world.removeCollider(g.collider, false);
       patches.splice(i, 1);
     }

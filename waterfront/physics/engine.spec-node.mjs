@@ -83,6 +83,16 @@ test('two wrecks far apart each have ground under them (a patch for each group)'
   w.dispose();
 });
 
+test('wrecks that slide far leave no trail of ground patches: at most one for each wreck, never none', () => {
+  const w = createWreckWorld({ R, ground: () => 0 }), keys = ['a', 'b', 'c', 'd'];
+  keys.forEach((k, i) => w.add(k, { x: i * 9, y: 0, z: 0, vx: (i - 1.5) * 8, vz: -45, kick: { x: 0, y: 3, z: 0 }, spin: { x: 2, y: 1, z: i } }));
+  let most = 0;
+  for (let i = 0; i < HZ * 8; i++) { w.step(); most = Math.max(most, w.info().patches); }
+  assert.ok(most >= 2 && most <= keys.length, 'most patches at one time: ' + most);
+  for (const k of keys) assert.ok(w.pose(k).y > -.3 && Math.hypot(w.pose(k).x, w.pose(k).z) > 60, k + ' slid far and lies on the ground');
+  w.dispose();
+});
+
 test('a wreck slides to a stop on a flat road: it never catches on the ground', () => {
   const w = createWreckWorld({ R, ground: () => 0 });
   w.add('a', { x: 0, y: 0, z: 0, mass: 1400, vx: 9, vz: -23 });
