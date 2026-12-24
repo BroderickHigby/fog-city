@@ -2,15 +2,15 @@
 // nothing of the screen. Pure (the caller's env reads the street).
 import { KICKER, hillOf, makeCourse } from './hills.mjs';
 import { boardAxes, smooth, stance } from './poses.mjs';
-import { middleOf, rise, speedOf, startFall, stepFall } from './ragdoll.mjs';
+import { middleOf, rise, settleBy, speedOf, startFall, stepFall } from './ragdoll.mjs';
 import { G, gapTo, makeRide, stepRide } from './ride.mjs';
 import { finishScore, makeScore, scoreEvent, scoreSpeed } from './score.mjs';
 
 export const RUN = Object.freeze({
   /** The run begins this far down the course (m): the car the player came in stands behind it. */
   from: 7,
-  /** Getting up (s), the speed after it (m/s), and how long after it a contact is only a bump (s). */
-  rise: 0.95, after: 3.5, grace: 1.2,
+  /** A fall on the street is over about this long after it began (s). Getting up (s), the speed after it (m/s), and how long after it a contact is only a bump (s). */
+  stop: 2.5, rise: 0.95, after: 3.5, grace: 1.2,
   /** Past the end the rider drags a foot (m/s^2) for at most this long (s). */
   drag: 6, rollOut: 2.4,
   /** This far from the street's middle the rider is put back on the hill (m). */
@@ -114,7 +114,7 @@ export function createRun(hill, space, { seed = 1 } = {}) {
         else if (Math.abs(at.d) > RUN.lost) { const p = clearSpot(at.s, 0); ride = mounted(p, RUN.after); before = ride; grace = RUN.grace; events.push({ type: 'back' }); }
       } else if (phase === 'out' && ((out += dt) > RUN.rollOut || ride.speed < 0.2)) phase = 'done';
     } else if (phase === 'fall') {
-      stepFall(fall, env); roll(dt);
+      stepFall(fall, env); settleBy(fall, RUN.stop, height); roll(dt);
       if (fall.thud > 2) events.push({ type: 'thud', speed: fall.thud });
       if (fall.done) {
         const at = course.along(middle[0], middle[2]), p = clearSpot(at.s, at.d);

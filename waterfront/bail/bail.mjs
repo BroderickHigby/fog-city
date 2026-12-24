@@ -4,7 +4,7 @@
 //
 // It is slapstick (docs/design.md): nobody is hurt, and a loose body stops short of everyone on foot.
 import { BODY, JOINTS, add, bend, unit } from '../skateboard/points.mjs';
-import { middleOf, rise, speedOf, startFall, stepFall } from '../skateboard/ragdoll.mjs';
+import { middleOf, rise, settleBy, speedOf, startFall, stepFall } from '../skateboard/ragdoll.mjs';
 import { gapTo } from '../skateboard/ride.mjs';
 
 export const BAIL = Object.freeze({
@@ -14,8 +14,8 @@ export const BAIL = Object.freeze({
   jog: 0.8,
   /** The dive: out to the side and up (m/s), the most speed a body tumbles with, and the time it cannot meet its own car (s). */
   out: 3.4, up: -0.6, most: 32, clear: 0.45,
-  /** The longest tumble (s), and getting up (s). */
-  tumble: 7, rise: 0.95,
+  /** The tumble is over about this long after the dive (s), at any speed and on any hill; a long drop may take up to `tumble`. Then getting up (s). */
+  stop: 2.5, tumble: 7, rise: 0.95,
 });
 export const ROLL = Object.freeze({
   /** The empty car: the brake after `coast` seconds, how fast it grows and its most (0 to 1). */
@@ -112,6 +112,7 @@ export function createDive(car, space, { side = -1, halfWidth = 0.95, roof = 1.5
       things = space.things({ x: m[0], y: m[1], z: m[2] });
       if (side && clock < BAIL.clear) things = things.filter((t) => t.key !== 'taxi');
       stepFall(fall, env);
+      settleBy(fall, BAIL.stop, space.height);
       if (fall.thud > 2) events.push({ type: 'thud', speed: fall.thud });
       if (fall.done) { up = { t: 0, from: fall.p.map((q) => [...q]), to: stand(middleOf(fall.p)) }; phase = 'rise'; }
     } else if ((up.t += dt) >= BAIL.rise) { phase = 'done'; events.push({ type: 'up' }); }

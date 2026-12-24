@@ -101,6 +101,19 @@ test('the fall keeps the bones their length and comes to rest', () => {
     for (const p of fall.p) assert.ok(p[1] > h(p[0], p[2]) - 0.12, 'nothing lies under the street');
   }
 });
+test('a fall at any speed is over, and the rider rides again, within four seconds, with no joint under the street', () => {
+  for (const grade of [0.08, 0.2, 0.28]) {
+    const h = slope(grade), run = createRun({ ...HILL, kickers: [] }, space(h, [70, 180, 300].map((d) => car(1.6, -d, { y: h(1.6, -d), top: h(1.6, -d) + 1.45 }))));
+    let down = 0, longest = 0;
+    ride(run, (r) => {
+      down = r.phase === 'fall' || r.phase === 'rise' ? down + DT : 0;
+      longest = Math.max(longest, down);
+      if (r.phase === 'fall') for (const q of r.drawn(1).joints) assert.ok(q[1] > h(q[0], q[2]) - 0.01);
+      return { steer: 0, tuck: 1 };
+    });
+    assert.ok(run.falls > 0 && longest <= 4, 'grade ' + grade + ': ' + longest.toFixed(2) + ' s, falls ' + run.falls);
+  }
+});
 test('nobody on foot is touched, and a close pass of them pays nothing', () => {
   const person = { key: 'p', x: 1.6, z: -80, r: 0.32, person: true, y: undefined, top: 200, vx: 0, vz: 0 };
   const run = createRun({ ...HILL, kickers: [] }, space(slope(0.2), [person]));

@@ -72,6 +72,19 @@ export function stepFall(fall, env) {
   fall.done = fall.rest > FALL.restFor || fall.t > fall.most;
   return fall;
 }
+/**
+ * After stepFall: ends the fall about `by` seconds after it began, at any speed and on any hill. What asphalt alone does
+ * not stop in time slows evenly, all of the body at once. A body still in the air is left alone. height(x, z, y): the street.
+ */
+export function settleBy(fall, by, height) {
+  const m = middleOf(fall.p);
+  if (fall.done || m[1] - height(m[0], m[2], m[1]) > 1) return;
+  // (asphalt takes about 6 m/s a second by itself)
+  const pace = speedOf(fall), more = Math.max(0, pace / Math.max(0.06, by - fall.t) - 6), keep = 1 - Math.min(0.5, more / Math.max(pace, 0.1) / 60);
+  for (let i = 0; i < JOINTS; i++) for (const a of [0, 2]) fall.was[i][a] = fall.p[i][a] - (fall.p[i][a] - fall.was[i][a]) * keep;
+  // (by now it hardly moves; on a steep block a leg may still slide)
+  if (fall.t > by + 0.3) fall.done = true;
+}
 /** How fast the middle of the body moves (m/s). */
 export function speedOf(fall) {
   const a = fall.p[J.hipL], b = fall.was[J.hipL];

@@ -37,6 +37,19 @@ test('a dive at any speed carries on with the car, comes to rest and ends on the
     assert.ok(stretch < 0.09, speed + ' m/s: a thigh stretches ' + stretch);
   }
 });
+test('on the feet within four seconds at any speed, on the level and down a steep block', () => {
+  for (const mph of [15, 30, 60, 90, 120]) for (const grade of [0, 0.2, 0.3]) {
+    const c = car(mph / 2.237), dive = createDive(c, street([], { height: (x, z) => grade * z })), took = play(dive);
+    assert.ok(took <= 4, mph + ' mph, grade ' + grade + ': ' + took.toFixed(2) + ' s');
+    assert.ok(Math.abs(dive.at().y - grade * dive.at().z) < 0.01, 'on the street');
+  }
+});
+test('a dive off a high place ends on the ground below, not in the air', () => {
+  const dive = createDive(car(20, { y: 30, grounded: false }), street());
+  play(dive);
+  assert.equal(dive.at().y, 0);
+  assert.ok(dive.fall.p[J.hipL][1] < 1.2);
+});
 test('the driver clears the own car, and never touches a person', () => {
   const person = { key: 'p', x: -1.6, z: -9, r: 0.35, y: undefined, top: 1.8, person: true, quiet: true };
   const moving = car(12), things = [box(moving), person], dive = createDive(moving, street(things));
