@@ -10,7 +10,7 @@ import { drawStretches } from './stretches.mjs';
 const NAMES = { p: 'position', nr: 'normal', c: 'color', m: 'fcMat', uv: 'uv', fa: '_facade', bu: '_building', fr: '_frontage', gr: '_ground' };
 const ARRAYS = { f: Float32Array, b: Int8Array, B: Uint8Array, i: Int32Array };
 /** Which parts a test may leave out (?parts=road,ground,...). */
-export const PARTS = Object.freeze({ road: ['roadUv', 'road', 'ground', 'over', 'decal'], city: ['building', 'far'], street: ['solid', 'solid2', 'leaf', 'glass'], trees: ['treeBark', 'treeLeaf'] });
+export const PARTS = Object.freeze({ road: ['roadUv', 'road', 'ground', 'over', 'decal'], city: ['building', 'far'], street: ['solid', 'solid2', 'walk', 'leaf', 'glass'], trees: ['treeBark', 'treeLeaf'] });
 const TREE_M = Object.freeze({ near: 20, mid: 80, hide: 900 }); // metres from the camera where each tree shape ends
 const DRAWS = 12, SHADES = 16; // at most, for one class of shapes: in the picture, and in the shadow
 
@@ -99,7 +99,7 @@ export async function loadStreet({ renderer, shared, base, parts = null, without
   step('street-pictures');
   // (the trees have copies of their own: one material on single shapes and on many at once is set up again at every change)
   const kit = createKitMaterials(uniforms), wood = createKitMaterials(uniforms);
-  const materialOf = { roadUv: shared.roadUv, road: shared.road, ground: shared.ground, building: shared.buildingFlat, treeBark: wood.solid, treeLeaf: wood.leaf, far: createFarMaterial(), ...kit };
+  const materialOf = { roadUv: shared.roadUv, road: shared.road, ground: shared.ground, building: shared.buildingFlat, treeBark: wood.solid, treeLeaf: wood.leaf, far: createFarMaterial(), walk: kit.solid2, ...kit };
   // What covers much goes first, so the chip leaves out what lies behind it. The open ground and the leaves go last: their
   // programs throw pixels away (`discard`), so the chip works on every pixel of theirs that nothing nearer covers already.
   // The ground lies under every road: drawn first, it cost a third of the whole picture and nobody saw it.
@@ -114,7 +114,7 @@ export async function loadStreet({ renderer, shared, base, parts = null, without
   async function add({ list, shapes }, arrived = breath) {
     for (const [cls, entry] of Object.entries(list.classes)) {
       if (!wanted(cls)) continue;
-      const material = materialOf[cls], { pieces, shape, bytes } = shapesOf(entry, shapes, material.name.startsWith('phone:'), /^(building|solid|solid2|glass|over|leaf)$/.test(cls) && without ? (x, y, z) => without(x, y, z, cls) : null);
+      const material = materialOf[cls], { pieces, shape, bytes } = shapesOf(entry, shapes, material.name.startsWith('phone:'), /^(building|solid2?|walk|glass|over|leaf)$/.test(cls) && without ? (x, y, z) => without(x, y, z, cls) : null);
       memory.shapes += bytes;
       if (cls.startsWith('tree')) { (treeShapes[cls] ??= []).push(...pieces.map(shape)); continue; } // (the second part counts on)
       if (!pieces.length) continue;
@@ -122,7 +122,7 @@ export async function loadStreet({ renderer, shared, base, parts = null, without
         const mesh = Object.assign(new T.Mesh(shape(pieces[0]), worn), { name: 'street:' + cls, matrixAutoUpdate: false, frustumCulled: false, visible: false, ...more });
         group.add(mesh); return mesh;
       });
-      const casts = shadows && /^(solid|building|leaf)/.test(cls) && pieces.some((p) => p.near === 1); // (2: part of a tower)
+      const casts = shadows && /^(solid|building|leaf)/.test(cls) && pieces.some((p) => p.near === 1); // (2: part of a tower. The walks throw none: scripts/assets/phone-walks.mjs)
       const draws = meshes(DRAWS, material, { renderOrder: order[cls] ?? 0, receiveShadow: shadows && cls !== 'glass' && cls !== 'far' });
       const shades = casts ? meshes(SHADES, shade[material.side === T.DoubleSide ? T.DoubleSide : T.FrontSide], { castShadow: true }) : null;
       lists.push({ pieces, open: pieces.filter(seen), draws, shades });

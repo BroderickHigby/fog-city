@@ -14,7 +14,7 @@ import { thingPlaces } from '../../waterfront/phone-race/looks/things-shape.mjs'
 import { circleBlocked } from '../../src/sim/world.ts';
 
 const CELL = 2, BODY = { half: .34, from: .22, to: 1.85 }, REACH = 46; // metres
-const FLOOR = /^(ground|over|solid2?)$/, ROAD = /^road/, SOLID = /^(solid2?|building|glass|over|ground)$/;
+const FLOOR = /^(ground|over|walk|solid2?)$/, ROAD = /^road/, SOLID = /^(solid2?|walk|building|glass|over|ground)$/;
 
 /** Does a triangle touch an upright box? c: middle, h: half sizes (Akenine-Moeller, 2001). */
 export function touches(c, h, a, b, d) {
