@@ -27,7 +27,7 @@ export const LOOP_HUD_CSS = [
   // (the small map card: the turn arrow and its distance, not the street name or the Find a fare button)
   `${H} #navcard #street, ${H} #navcard #hail { display: none !important; }`,
   // (the horn is a toy for free roam, not a loop control)
-  `${H} #touch [data-key="horn"] { display: none !important; }`,
+  `${H} #touch [data-key="horn"], ${H} #touch [data-key="rocket"], ${H} #race-rockets { display: none !important; }`,
   // (a phone: less again; the voices still play)
   `@media (pointer: coarse), (max-height: 500px) { ${H} #lively-caption, ${H} #race-caption, ${H} #race-gap, ${H} #race-clock, ${H} #sticky-toast { display: none !important; } }`,
   // (the results card: nothing under the thumbs but its own buttons)
