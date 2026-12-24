@@ -83,7 +83,7 @@ async function boot() {
   const results = createResults(kept); race.pace = results.pace;
   step('data');
 
-  const view = createScene($('view'), { ratio: number('ratio', 2), pixels: number('pixels', undefined), shadows }), { renderer, scene, camera } = view;
+  const view = createScene($('view'), { ratio: number('ratio', 2), pixels: number('pixels', undefined), shadows, plainShadows: query.get('shadows') === 'three' }), { renderer, scene, camera } = view;
   // As many pixels as this device can show 60 times a second; it starts with what it found the last time.
   let picture = null; try { picture = JSON.parse(localStorage.getItem(PICTURE) ?? 'null'); if (picture?.of !== BUILD) picture = null; } catch { /* storage is optional */ }
   const governor = query.has('pixels') ? null : createGovernor({ most: view.most, saved: picture });

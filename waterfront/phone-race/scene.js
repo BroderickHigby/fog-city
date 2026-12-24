@@ -6,6 +6,7 @@ import { createAtmosphere } from '../atmosphere.js';
 import { createPhoneSky } from './looks/sky.js';
 import { createCityMaterials } from '../city/surface.js';
 import { installFirstVertex } from '../air-perf/first-vertex.js';
+import { readShadowLess } from './shadow-read.js';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { loadSurfaceTextures } from '../../src/render/surface-textures.ts';
 import { loadFacadeTextures } from '../../src/render/facade-textures.ts';
@@ -19,7 +20,8 @@ const SHADOW = Object.freeze({ px: 2048, half: 46, ahead: 24 });
 /** At most this many pixels are drawn: an iPad's whole screen (5.6 million) needs 200 MB for smooth edges alone. */
 const PIXELS = 2.4e6;
 
-export function createScene(canvas, { ratio = 2, pixels = PIXELS, antialias = true, shadows = true } = {}) {
+export function createScene(canvas, { ratio = 2, pixels = PIXELS, antialias = true, shadows = true, plainShadows = false } = {}) {
+  if (!plainShadows) readShadowLess();
   const renderer = new T.WebGLRenderer({ canvas, antialias, alpha: false, stencil: false, powerPreference: 'high-performance' });
   installFirstVertex(renderer);
   renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;

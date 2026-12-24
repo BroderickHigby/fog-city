@@ -3,9 +3,22 @@
 import * as T from 'three';
 import { partsOf } from '../race/pack-view.js';
 
+const FINE = /glass|^(rim|alloy|plate)$/; // (nobody sees these in a shadow, and the player's rims alone are 28,000 triangles)
+const DISC = 10;
+
+/** Spokes let the light through, and a plain disc in each tire does not: `at` the tire, its axle along x. Drawn from both sides. */
+function disc(geometry, at) {
+  geometry.computeBoundingBox();
+  const box = geometry.boundingBox, c = box.getCenter(new T.Vector3()), r = (box.max.y - box.min.y) * .42, shape = new T.CircleGeometry(r, DISC).rotateY(Math.PI / 2).translate(c.x, c.y, c.z);
+  const { index } = shape, both = [...index.array]; for (let i = 0; i < index.count; i += 3) both.push(index.array[i], index.array[i + 2], index.array[i + 1]);
+  return { geometry: shape.setIndex(both), at };
+}
+
 /** All solid parts of a model as one shape, in the model's own space. */
 export function casterShape(source) {
-  const parts = partsOf(source).filter(({ material }) => !material.transparent && !/glass/.test(material.name)), v = new T.Vector3();
+  const all = partsOf(source).filter(({ material }) => !material.transparent), v = new T.Vector3();
+  const parts = all.filter(({ material }) => !FINE.test(material.name));
+  for (const { geometry, material, at } of all) if (/^(tyre|rubber)$/.test(material.name)) { geometry.computeBoundingBox(); const { min, max } = geometry.boundingBox; if (max.z - min.z < 1 && Math.abs(min.x + max.x) < 1) parts.push(disc(geometry, at)); }
   let corners = 0, count = 0;
   for (const { geometry, at } of parts) { corners += geometry.attributes.position.count * at.length; count += (geometry.index ?? geometry.attributes.position).count * at.length; }
   const place = new Float32Array(corners * 3), index = new Uint32Array(count);
