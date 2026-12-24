@@ -143,6 +143,7 @@ import { northWaterfrontGrade } from './landscape/north-grades.mjs';
 import { correctBayBridge } from './bay-bridge/bridge.js';
 import { stabilizeTower } from './city/tower-detail.js';
 import { dressBasilica } from './city/dolores-basilica.mjs';
+import { dressCathedral } from './city/grace-cathedral.mjs';
 import { RINCON_RESTAURANTS, addRinconRestaurants } from './bay-bridge/rincon-restaurants.js';
 import { ferryArrival, loadFerryPreview } from './south-waterfront/ferry-arrival.js';
 import { splitLandmarks, takeNearbyLandmarks } from './city/landmarks.js';
@@ -504,6 +505,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       if (model.name === 'landmark:ferry-building') ferry.detail(model);
       stabilizeTower(model);
       dressBasilica(model);
+      dressCathedral(model, terrain.height);
       correctMarineDriveLandmark(model);
       finishGoldenGateSet(model);
       if (model.name==='landmark:dragon-gate') addDragonGateTablet(model);
