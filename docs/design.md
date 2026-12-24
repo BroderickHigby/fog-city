@@ -1363,3 +1363,12 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   `waterfront/physics/`; `?rockets=0` turns it off. The opening race (Ferry Building to Marina Boulevard) has no
   rockets, so a new player's first ten minutes teach driving first (asked by the first-loop thread, 2026-12-24);
   `?rockets=all` arms them there too.
+- 2026-12-24 · **Guns, and people who turn into robots** (owner: "add in shooting, add some guns, make it more fun ...
+  press 1 to pull a gun ... if they pull a gun, then have everyone turn into a zombie robot, and then attack them",
+  with "a morphing animation"). In the Waterfront game on the website, outside a race, the player can pull a pistol, a
+  shotgun or an arc gun. The people nearby change into robots, plate by plate, and attack. This is the owner's exception
+  to the lexicon's ban on "gun" and "shoot" in ids and UI, for this feature only. The non-violence rules set the limits:
+  a shot meets robots only, never a person or an animal; children, seated people and riders do not change; a broken robot
+  puts itself together again, and when the gun goes away everyone turns back and walks on. The guns and the robots are our
+  own designs, no real maker's gun and no film's robot. It stays out of the Apple apps (age rating) and off touch
+  screens. Code: `waterfront/robot-uprising/`; `?guns=0` turns it off.

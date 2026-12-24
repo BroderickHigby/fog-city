@@ -353,6 +353,8 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     /** Walking begins at `foot` (a walker's state): the end of the driver's door sequence. */
     begin(foot) { walker = { ...foot }; move = idleMove(); mount = null; hold = null; drawnY = null; loadBody(); },
     get visible() { return Boolean(walker && bodies); },
+    /** The drawn body's root, posed by the last draw (robot-uprising/ puts a gun in its hand), or null. */
+    root() { return bodies?.rootOf?.('taxi-driver') ?? null; },
     canEnter(car) {
       if (!walker || hold || move.phase === 'climb' || move.phase === 'vault' || move.phase === 'tumble') return false;
       const pose = boardingPose(car);

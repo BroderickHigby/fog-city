@@ -1,0 +1,98 @@
+// The guns, as data, and what a shot meets. Pure: no three.js, no DOM.
+// Only robots are ever a target: a shot has nothing to do with a person, an animal or a car.
+
+/** key: the number that takes it. every: seconds between shots. auto: fires while held. spread: rad. push: m/s given to the robot. */
+export const GUNS = Object.freeze([
+  Object.freeze({ id: 'pistol', name: 'Pistol', key: 1, every: .17, auto: true, pellets: 1, spread: .004, damage: 1, range: 90, push: 1.6, kick: .35 }),
+  Object.freeze({ id: 'shotgun', name: 'Shotgun', key: 2, every: .72, auto: true, pellets: 9, spread: .075, damage: .8, range: 30, push: 5.5, kick: 1 }),
+  Object.freeze({ id: 'arc', name: 'Arc gun', key: 3, every: .3, auto: true, pellets: 1, spread: 0, damage: 1.3, range: 34, push: .6, kick: .2, chain: 4, leap: 6.5 }),
+]);
+
+export const BODY = Object.freeze({ r: .3, low: .25, high: 1.62 });
+const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+export function unit(v) { const l = Math.hypot(v.x, v.y, v.z) || 1; return { x: v.x / l, y: v.y / l, z: v.z / l }; }
+
+/**
+ * How a ray (o, unit d) passes a standing robot: along (m) and miss (m, from its middle line), at the ray's nearest
+ * point to that line. A robot behind the ray gives null.
+ */
+export function pass(o, d, robot) {
+  // The robot's middle line is vertical, so the nearest point is found on the ground plan and then held to its height.
+  const flat = d.x * d.x + d.z * d.z, dx = robot.x - o.x, dz = robot.z - o.z;
+  let along = flat > 1e-6 ? (dx * d.x + dz * d.z) / flat : 0;
+  if (along <= 0) return null;
+  const y = o.y + d.y * along, lo = robot.y + BODY.low, hi = robot.y + BODY.high, at = Math.min(hi, Math.max(lo, y));
+  if (at !== y) along = Math.max(0, dot({ x: dx, y: at - o.y, z: dz }, d));
+  const p = { x: o.x + d.x * along, y: o.y + d.y * along, z: o.z + d.z * along };
+  return { along, miss: Math.hypot(p.x - robot.x, p.y - at, p.z - robot.z), at };
+}
+
+/** The robot a sight along (o, d) means: the nearest to its line within `cone` rad (its own width counts). */
+export function pickTarget(robots, o, d, { range = 60, cone = .05, clear = () => true } = {}) {
+  let best = null;
+  for (const r of robots) {
+    const p = pass(o, d, r);
+    if (!p || p.along > range) continue;
+    const off = Math.max(0, p.miss - BODY.r) / Math.max(1, p.along);
+    if (off > cone) continue;
+    const cost = off * 30 + p.along * .02;
+    if (best && cost >= best.cost) continue;
+    if (!clear(r)) continue;
+    best = { robot: r, cost, ...p };
+  }
+  return best;
+}
+
+/**
+ * The robot a driver means: by bearing alone (the camera looks down over the car, so heights say nothing). `yaw` is a
+ * compass bearing; within `cone` rad, near ones first.
+ */
+export function pickBearing(robots, o, yaw, { range = 60, cone = .3, clear = () => true } = {}) {
+  let best = null;
+  for (const r of robots) {
+    const dx = r.x - o.x, dz = r.z - o.z, d = Math.hypot(dx, dz);
+    if (d > range || d < .1) continue;
+    const turn = Math.atan2(dx, -dz) - yaw, off = Math.max(0, Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) - Math.atan(BODY.r / d));
+    if (off > cone) continue;
+    const cost = off / cone * 14 + d;
+    if ((best && cost >= best.cost) || !clear(r)) continue;
+    best = { robot: r, cost, along: d };
+  }
+  return best;
+}
+
+/** The first robot a bullet from `o` along `d` hits, or null. */
+export function firstHit(robots, o, d, range, clear = () => true) {
+  let best = null;
+  for (const r of robots) {
+    const p = pass(o, d, r);
+    if (p && p.along <= range && p.miss <= BODY.r && (!best || p.along < best.along) && clear(r)) best = { robot: r, ...p };
+  }
+  return best;
+}
+
+/** `d` turned a little: a = angle round it, k = 0..1 out to `spread` rad. */
+export function spreadShot(d, spread, a, k) {
+  if (!spread) return d;
+  const side = unit(Math.abs(d.y) > .95 ? { x: 1, y: 0, z: 0 } : { x: -d.z, y: 0, z: d.x });
+  const up = { x: side.y * d.z - side.z * d.y, y: side.z * d.x - side.x * d.z, z: side.x * d.y - side.y * d.x };
+  const s = Math.tan(spread * Math.sqrt(k)), c = Math.cos(a) * s, e = Math.sin(a) * s;
+  return unit({ x: d.x + side.x * c + up.x * e, y: d.y + side.y * c + up.y * e, z: d.z + side.z * c + up.z * e });
+}
+
+/** The arc gun's jumps: from the first robot to the nearest not yet struck, up to `count` in all. */
+export function arcChain(robots, first, count, leap) {
+  const out = [first];
+  while (out.length < count) {
+    const from = out[out.length - 1];
+    let next = null, near = leap;
+    for (const r of robots) {
+      if (out.includes(r)) continue;
+      const d = Math.hypot(r.x - from.x, r.z - from.z);
+      if (d < near) { near = d; next = r; }
+    }
+    if (!next) break;
+    out.push(next);
+  }
+  return out;
+}

@@ -29,7 +29,7 @@ import { secondsToGreen, signalAspect } from '../src/sim/traffic-signals.ts';
 import radioCredits from './assets/radio/credits.html?url&no-inline';
 import {BAY_FM_HOSTS, savedBayFmHost} from './radio.js';
 import { createStreetAudio } from './street-audio.js';
-import { ROOF_STEP_M, circleBlocked, circleBlockedBand, meshGroundHeight, surfaceHeight } from '../src/sim/world.ts';
+import { ROOF_STEP_M, circleBlocked, circleBlockedBand, groundWater, meshGroundHeight, segmentBlocked, surfaceHeight } from '../src/sim/world.ts';
 import { carCircles, makeCar, sampleGround, CAR } from '../src/sim/car.ts';
 import { createWaterCrash, crashSpawn, dryCabPose, waterEntry, waterLevel } from './water-crash.mjs';
 import { createWaterCrashView } from './water-crash-view.js';
@@ -217,6 +217,8 @@ import { createInstruments } from './instruments.js';
 import { southWalks } from './promenade/places.mjs';
 import { firstPeople } from './promenade/warm-people.mjs';
 import { createPromenade, loadPromenadeAssets } from './promenade/index.js';
+import { inApp } from './online-safety/accounts.mjs';
+import { createCrowdRobots, createGunplay } from './robot-uprising/index.js';
 import { ferryStallContacts } from './promenade/ferry-stalls.js';
 import { createNeighborhoodWalkers } from './promenade/neighborhood-walks.mjs';
 import { createCrosswalks, pedestrianSpeedLimit } from './promenade/crosswalks.mjs';
@@ -735,6 +737,8 @@ async function start() {
     flightStart = { ...freeFlight.pose };
   }
   const startupFocus = flightStart ?? surveyViewer ?? car;
+  // Pull a gun and the people around turn into robots (robot-uprising/): with a mouse, keys or a controller, on the website; ?guns=0 turns it off.
+  const crowdRobots = params.get('guns') !== '0' && !inApp() && !matchMedia('(pointer: coarse)').matches ? createCrowdRobots() : null;
   const transportViews = Promise.all([
     createTrafficView(scene, traffic, vehicleSurface),
     createParkedView(scene, parked, vehicleSurface),
@@ -757,6 +761,7 @@ async function start() {
       // hail the cab and affect traffic at every rendering resolution.
       density: 1,
       knocks,
+      robots: crowdRobots,
       areas: south ? southWalks(route) : undefined,
       low,
     }).catch((error) => {
@@ -935,8 +940,9 @@ async function start() {
     recentFps = 0;
   const cameraInput = createCameraInput(
     renderer.domElement,
-    () => mode !== 'intro' && mode !== 'flight',
+    () => mode !== 'intro' && mode !== 'flight' && !gunplay?.armed,
   );
+  cameraInput.aim = () => gunplay?.look() ?? null;
   // QA ride (waterfront/qa-ride): rides every street in fly mode for building checks and voice notes.
   const flight = attachQaRide(freeFlight, { camera, renderer, scene, world, roads, districts: districts.districts, ground, terrainGround, city, streetJson, weather: () => ({ id: weather, label: WEATHER_CHOICES[weather].label }), player: () => walking.player ?? car, enter: (at) => startFlight(at), leave: () => leaveFlight() });
   let returnMode = 'intro', returnFov = camera.fov;
@@ -1012,6 +1018,7 @@ async function start() {
   const foot = (...names) => names.some((key) => keys.has(key));
   let race = null; // Race Dax (waterfront/race), made once the taximeter is there
   let ghosts = null; // Ghost races (waterfront/ghost), made with the race
+  let gunplay = null; // Guns and robots (waterfront/robot-uprising), made with the race
   let rockets = null; // Rockets in races and the wreck physics (waterfront/race/rockets), made with the race; ?rockets=0 turns them off
   let rocketHeld = false, rocketButtonShown = false;
   let multiplayer = null; // Live multiplayer (waterfront/multiplayer): null unless the page has a room server
@@ -1019,13 +1026,15 @@ async function start() {
   // (onFoot: the kerb cars come with their bodies, so the walker can jump onto one)
   function nearbyObjects(point, onFoot = false) {
     const shopLeaves = pier39.shopDoors.nearby(point);
-    return [...runClub.nearby(point), ...streetFurniture.nearby(point), ...shopLeaves, ...(neighborhoodWalkers?.nearby(point) ?? []), ...westBluff.nearby(point), ...lagoonWalk.nearby(point), ...turnaround.nearby(point), ...hydePier.nearby(point), ...bakeryCourt.nearby(point), ...wharfWheels.nearby(point), ...skyStarBoarding.nearby(point), ...pier41Plaza.nearby(point), ...littleEmbarcadero.nearby(point), ...street.nearby(point), ...presidio.nearby(point), ...southWaterfront.nearby(point), ...ferryStallContacts(promenade?.state.tents, point, knocks), ...rincon.nearby(point),
+    return [...runClub.nearby(point), ...streetFurniture.nearby(point), ...shopLeaves, ...(neighborhoodWalkers?.nearby(point) ?? []).filter(notRobot), ...westBluff.nearby(point), ...lagoonWalk.nearby(point), ...turnaround.nearby(point), ...hydePier.nearby(point), ...bakeryCourt.nearby(point), ...wharfWheels.nearby(point), ...skyStarBoarding.nearby(point), ...pier41Plaza.nearby(point), ...littleEmbarcadero.nearby(point), ...street.nearby(point), ...presidio.nearby(point), ...southWaterfront.nearby(point), ...ferryStallContacts(promenade?.state.tents, point, knocks), ...rincon.nearby(point),
       ...publicArt.nearby(point), ...parked.nearby(point), ...traffic.nearby(point), ...streetcars.nearby(point), ...cablecars.nearby(point), ...metro.nearby(point), ...strayNearby(point), ...city.streetLife.nearby(point, { onFoot }), ...(race?.obstacles(point) ?? []), ...(multiplayer?.obstacles(point) ?? [])];
   }
+  /** False for a person who is a robot now: they are where their robot is, not on their own line (robot-uprising/). */
+  const notRobot = (p) => !gunplay?.taken(p.id);
   /** Everyone on foot within 20 m of a point: nothing thrown or shoved may reach them. */
   function peopleBy(point) {
     const near = (p) => Math.abs(p.x - point.x) < 20 && Math.abs(p.z - point.z) < 20;
-    return [...(crossings?.people ?? []).filter(near), ...(promenade?.state.people ?? []).filter(near), ...(neighborhoodWalkers?.nearby(point) ?? []).filter((p) => p.person), ...(walking.player && near(walking.player) ? [walking.player] : [])];
+    return [...(crossings?.people ?? []).filter((p) => near(p) && notRobot(p)), ...(promenade?.state.people ?? []).filter((p) => near(p) && notRobot(p)), ...(neighborhoodWalkers?.nearby(point) ?? []).filter((p) => p.person && notRobot(p)), ...(walking.player && near(walking.player) ? [walking.player] : [])];
   }
   // Cars taken from traffic and left where the player got out (waterfront/any-car): each is drawn
   // by its own driven view and is a fixed obstacle until the player drives it again.
@@ -1054,10 +1063,17 @@ async function start() {
       harbor ? reachable(harborGrade.drawnGround(x,z)) : -Infinity);
     return Number.isFinite(contact) ? contact : null;
   }
+  /** The ground a robot walks on, near height y: what the player on foot would stand on there. */
+  function robotGround(x, z, y) {
+    if (!Number.isFinite(y)) return promenade.state.surface(x, z, 0);
+    footPavement.prepare(x, z);
+    const floor = surfaceHeight(world, x, z, y), deck = footSupportHeight(x, z, y);
+    return deck != null && deck <= y + ROOF_STEP_M ? Math.max(floor, deck) : floor;
+  }
   const restaurant = addRestaurantDoors(scene);
   const walking = createOnFoot(scene, {...footWorld,walkableGround:(x,z)=>footWorld.walkableGround?.(x,z) ?? pierFloor(x,z) ?? coffeeFloor(x,z) ?? restaurantFloor(x,z) ?? westBluff.deckAt(x,z) ?? beachWalkingGround(x,z)}, !low, point => [
     ...restaurant.nearby(point), ...nearbyObjects(point, true), ...museumFootObstacles(point), ...city.frontageFootObstacles(point),
-    ...(promenade?.state.people ?? []).filter(p => Math.hypot(p.x-point.x, p.z-point.z) < 4).map(p => ({x:p.x, z:p.z, r:.32, person:true})),
+    ...(promenade?.state.people ?? []).filter(p => Math.hypot(p.x-point.x, p.z-point.z) < 4 && notRobot(p)).map(p => ({x:p.x, z:p.z, r:.32, person:true})),
   ], footPavement, footSupportHeight,
   // Every vehicle body near the walker whatever its height: a walker on a roof still stands on it.
   point => { const p = { x: point.x, z: point.z }; return [...parked.nearby(p), ...traffic.nearby(p), ...streetcars.nearby(p)]; },
@@ -1906,6 +1922,19 @@ async function start() {
     player: () => (walking.player || riding?.tram ? null : { car }), seed: 1,
     people: peopleBy,
     sound: () => (audioContext ? { ctx: audioContext, bus, audible: () => !muted } : null) });
+  if (crowdRobots && promenade) gunplay = createGunplay({ scene, camera, renderer, canvas: renderer.domElement, hud: $('hud'), crowd: crowdRobots, storage: store,
+    // (not in a race, its grid or its countdown, on a streetcar, in the water or while the menu's own runs hold the car)
+    allowed: () => mode === 'driver' && !race.locked() && !race.racing() && !multiplayer?.racing() && !riding?.tram && waterCrash.info().phase === 'driving' && !document.body.classList.contains('pg-live'),
+    playing: () => $('options').hidden && !document.hidden, busy: () => doorBusy() || Boolean(doorWalk) || Boolean(staged) || rideLoading,
+    walker: () => walking.player, car: () => car, carHalf: { hl: CAR.halfLength, hw: CAR.halfWidth }, eyeLevel: () => eyeLevel,
+    people: () => promenade.state.people.concat(guests.filter((p) => !transitPeople.includes(p) && !trailLife.fliers.includes(p))),
+    ground: robotGround, sees: (a, b) => { const y = Math.min(a.y, b.y); return !segmentBlocked(world, a.x, a.z, b.x, b.z, { bottom: y, top: y + .3 }); },
+    solid: (x, z, y) => circleBlockedBand(footWorld, x, z, .3, y + .35, y + 1.7) || (groundWater(world, x, z) && footSupportHeight(x, z, y) == null),
+    wallAt: (x, y, z) => circleBlockedBand(footWorld, x, z, .2, y - .2, y + .2),
+    things: (p) => { const at = { x: p.x, z: p.z }; return [...parked.nearby(at), ...traffic.nearby(at), ...strayNearby(at), ...city.streetLife.nearby(at, {}), ...(walking.player ? carCircles(car) : [])]; },
+    footRoot: () => walking.root(), driverRoot: () => (riding?.view ?? cab).occupants.driverBody?.()?.root ?? null, warmGroups: () => promenade.bodyGroups(),
+    rumble: () => { if (gamepadDriving || currentPad()) currentPad()?.vibrationActuator?.playEffect?.('dual-rumble', { duration: 160, strongMagnitude: .8, weakMagnitude: .4 })?.catch?.(() => {}); },
+    sound: () => (audioContext ? { ctx: audioContext, bus, audible: () => !muted } : null) });
   const profile = attachProfile({ race, ghosts }); // (its board client also takes the Presidio run's loop time: sticky/presidio-run.mjs)
   /** Why no race can start now, or null. */
   const streetBlocked = () => fareTarget(fare) || lettingRiderOut() ? 'fare'
@@ -2219,8 +2248,11 @@ async function start() {
       return;
     }
     if (event.repeat) return;
+    // (after the other listeners: a regular's question in the car takes 1 and 2 first)
+    if (gunplay && (k === '1' || k === '2' || k === '3') && $('options').hidden) setTimeout(() => { if (!event.defaultPrevented) gunplay.key(k); }, 0);
     if (k === 'f') { event.preventDefault(); useKey(); }
     if (k === 'j') { event.preventDefault(); requestJump(); }
+    if (k === 'x' && gunplay?.armed) { event.preventDefault(); keys.add('x'); }
     if (k === 'x' && rockets && race.racing() && !walking.player && rockets.armed()) { event.preventDefault(); rockets.trigger(); }
     if (k === 'g') { event.preventDefault(); requestGrab(); }
     if (k === 'e') { event.preventDefault(); if (!driveKey()) requestRider(); }
@@ -2330,12 +2362,16 @@ async function start() {
       manual = scripted?.input ?? manualInput(pad);
     const padInMenu = menuPad(pad);
     const walkPad = Boolean(pad?.buttons[1]?.pressed);
-    if (padInMenu) { walkPadHeld = walkPad; jumpPadHeld = !!pad?.buttons[3]?.pressed; farePadHeld = !!pad?.buttons[2]?.pressed; grabPadHeld = !!pad?.buttons[4]?.pressed; }
+    if (padInMenu) { walkPadHeld = walkPad; jumpPadHeld = !!pad?.buttons[gunplay ? 0 : 3]?.pressed; farePadHeld = !!pad?.buttons[2]?.pressed; grabPadHeld = !!pad?.buttons[4]?.pressed; }
     // (B on the race result card: Back to the shift, not the door; race/menu-pad.mjs)
     if (walkPad && !walkPadHeld && !race?.padBack(car)) useKey();
     walkPadHeld = walkPad;
+    gunplay?.padButtons(pad, padInMenu);
     if (doorWalk) stepDoorWalk(pad);
-    else if (walking.player) {
+    else if (walking.player && gunplay?.armed && !touchDriving) {
+      const { input, pace } = gunplay.footInput({ x: Number(foot('d','arrowright')) - Number(foot('a','arrowleft')), y: Number(foot('w','arrowup')) - Number(foot('s','arrowdown')) }, foot('shift') || Boolean(pad?.buttons[11]?.pressed) || (pad?.buttons[6]?.value ?? 0) > .5);
+      walking.step(input, car, pace);
+    } else if (walking.player) {
       const forward = Number(foot('w','arrowup')) - Number(foot('s','arrowdown'));
       const stickY = pad?.axes[1] ?? 0;
       walking.step(touchDriving ? touch.walkInput() : {
@@ -2344,10 +2380,10 @@ async function start() {
         brake: Number(foot('shift') || pad?.buttons[11]?.pressed), actions:0,
       },car);
     }
-    const jumpPad = !!pad?.buttons[3]?.pressed;
+    const jumpPad = Boolean(walking.player && pad?.buttons[gunplay ? 0 : 3]?.pressed); // (A jumps on foot: Y pulls the gun, robot-uprising/)
     if (jumpPad && !jumpPadHeld) requestJump();
     jumpPadHeld = jumpPad;
-    const grabPad = !!pad?.buttons[4]?.pressed;
+    const grabPad = !!pad?.buttons[4]?.pressed && !gunplay?.armed;
     if (grabPad && !grabPadHeld) requestGrab();
     grabPadHeld = grabPad;
     const farePad = !!pad?.buttons[2]?.pressed;
@@ -2366,7 +2402,7 @@ async function start() {
     if (rocketNow && !rocketHeld) rockets.trigger();
     rocketHeld = rocketNow;
     { const show = Boolean(rockets && race.racing() && !walking.player && rockets.armed()); if (show !== rocketButtonShown) { rocketButtonShown = show; const b = document.querySelector('#touch [data-key="rocket"]'); if (b) b.hidden = !show; } }
-    const horn = foot('h') || (!padInMenu && !!pad?.buttons[0]?.pressed) || touch.has('horn');
+    const horn = foot('h') || (!padInMenu && !(gunplay && walking.player) && !!pad?.buttons[0]?.pressed) || touch.has('horn');
     // On a streetcar H rings its bell instead of the horn.
     if (riding?.tram) { streetAudio?.horn(false); if (horn && !hornHeld) { if (riding.tram.system === 'cable') cablecars.ring(riding.tram.id); else ringBell(); bellCount++; } }
     else streetAudio?.horn(horn);
@@ -2416,6 +2452,7 @@ async function start() {
     if (doorEvent) streetAudio?.passenger(doorEvent);
     const standStill = lettingRiderOut() || promenade?.holdCab() || door.fraction > 0;
     const movingPeople = crossings ? crossings.crossing.concat(promenade.state.crossing) : [];
+    if (gunplay?.active) { const still = movingPeople.filter(notRobot); movingPeople.length = 0; movingPeople.push(...still, ...gunplay.walkers()); }
     // (a walker standing on a vehicle or holding on to one is its rider, not a pedestrian in its way)
     if (walking.player && !walking.aboard) movingPeople.push(walking.player);
     // Traffic yields to a cable car on its rails as it yields to people crossing.
@@ -2577,6 +2614,7 @@ async function start() {
     // While the player drives a sports car the fare's rider holds still and the fare is frozen;
     // on foot its clock pauses.
     if (promenade) promenade.state.closed = streetClosed;
+    try { gunplay?.tick(DT, { held: foot('x') }); } catch (error) { reportError('gunplay', error); }
     promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,guests,walking.player);
     // (a stop the guided driver makes for traffic is given a stop sign's time, taximeter.mjs creditTrafficStop)
     if (!riding && mode === 'tour') fare = creditTrafficStop(fare, waitingFor, car.speed);
@@ -2624,6 +2662,12 @@ async function start() {
       const t = takeover.info(), [hx, , hz] = t.hips, g = t.ground ?? t.hips[1] - 0.9;
       camera.position.set(hx + filmCam.dx * filmCam.dist, g + filmCam.y, hz + filmCam.dz * filmCam.dist);
       camera.lookAt(hx, g + filmCam.lookY, hz);
+    } else if (filmCam?.robot != null && gunplay?.test.state.robots.get(filmCam.robot)) {
+      // (a film of one robot, film({ robot: id, side: [right, front], dist }))
+      const r = gunplay.test.state.robots.get(filmCam.robot), fx = Math.sin(r.heading), fz = -Math.cos(r.heading), [a, b] = filmCam.side;
+      camera.position.set(r.x + (-fz * a + fx * b) * filmCam.dist, r.y + filmCam.y, r.z + (fx * a + fz * b) * filmCam.dist);
+      camera.lookAt(r.x, r.y + filmCam.lookY, r.z);
+    } else if (!filmCam && gunplay?.view(dt)) { // (over the shoulder of a player with a gun out: robot-uprising/)
     } else if (walking.player && filmCam) {
       const p = walking.player;
       camera.position.set(p.x + filmCam.dx * filmCam.dist, filmCam.y, p.z + filmCam.dz * filmCam.dist);
@@ -2823,6 +2867,7 @@ async function start() {
     const crash=waterCrash.info();
     (riding ? riding.view : cab).setVisible(crash.visible);
     drawWaterCrash(crash);
+    gunplay?.begin();
     walking.draw(dt, eyeLevel && !filmCam && !doorBusy() && mode !== 'flight');
     race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body, mode === 'intro');
     ghosts?.frame(accumulator / DT, camera.position);
@@ -2830,6 +2875,7 @@ async function start() {
     // (online play is extra: a fault in it is reported and the drive goes on, never "could not draw the street")
     try { multiplayer?.frame(dt, camera.position); } catch (error) { reportError('multiplayer', error); }
     view(dt, rendered.car, rendered.suspension);
+    if (mode === 'driver' && !filmCam) gunplay?.afterView(dt);
     cablecarJump?.frame(dt, accumulator / DT);
     rampTrucks.frame(camera.position);
     globalThis.__trailerHold?.aim(camera); // (a trailer take: the main camera on the take's pose before the scenery updates: trailer/hold-world.js)
@@ -2958,6 +3004,7 @@ async function start() {
     staged?.view.occupants.update(dt, { driverSeated: false });
     // The driver of an occupied car: pulled out, down on the pavement, up, and away.
     takeover.frame(dt, { fast: hurryHeld(currentPad()), camera });
+    try { gunplay?.frame(dt); } catch (error) { reportError('gunplay', error); }
     if (mode === 'intro' || mode === 'flight') { actTarget = null; actPromptView.hide(); }
     actMarker.show(markerAt(actTarget ?? guideCar), dt);
     if (mode === 'flight' && seconds-lastHud > .15) {
@@ -3149,6 +3196,9 @@ async function start() {
       // advance(n) runs n sim ticks at once (the frame loop waits).
       raceTest: (options) => race.test(options),
       // (rockets in races: what they did, and the fire button for a test)
+      // (guns and robots: what is going on, the keys, a shot, and where the sight points)
+      guns: Object.freeze({ info: () => gunplay?.info() ?? null, key: (k) => gunplay?.key(String(k)) ?? false, fire: () => gunplay?.test.fire(), aim: (yaw, pitch = 0) => gunplay?.test.aim(yaw, pitch), hurt: (n) => gunplay?.test.hurt(n),
+        robots: () => (gunplay ? [...gunplay.test.state.robots.values()].map((r) => ({ id: r.id, x: r.x, y: r.y, z: r.z, phase: r.phase, morph: r.morph, hp: r.hp })) : []) }),
       rockets: Object.freeze({ info: () => rockets?.info() ?? null, fire: () => rockets?.trigger() }),
       // The tyre contact the car step reads at points [x, z]: ground, tireHeight and its parts (the
       // side-street curbs streamed around `at` [x, z]; 'car' streams them back around the car).
@@ -3179,7 +3229,7 @@ async function start() {
       // tick(seconds) hands the next frame its time; film({ side: [dx, dz], dist, y, lookY }) films the walker from there; with takeover: true it films the pulled-out driver (heights over his ground).
       film(options = null) {
         filmClock = options?.clock ? { pending: 0 } : null;
-        filmCam = options?.side ? { dx: options.side[0], dz: options.side[1], dist: options.dist ?? 6, y: options.y ?? 1.4, lookY: options.lookY ?? 1, car: Boolean(options.car), takeover: Boolean(options.takeover), side: options.side } : null;
+        filmCam = options?.side ? { dx: options.side[0], dz: options.side[1], dist: options.dist ?? 6, y: options.y ?? 1.4, lookY: options.lookY ?? 1, car: Boolean(options.car), takeover: Boolean(options.takeover), side: options.side, robot: options.robot ?? null } : null;
         if (filmCam) { camera.fov = options.fov ?? 50; camera.updateProjectionMatrix(); }
         return true;
       },

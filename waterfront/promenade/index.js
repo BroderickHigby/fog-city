@@ -12,6 +12,7 @@
 // density (default 1); lively (default true: the fare's rider waves hard, runs, jumps in and hops out,
 // lively-fares/pace.mjs; false: the plain rider).
 // knocks (optional: knockables/knocks.mjs): with it the market stalls come apart when a car hits them.
+// robots (optional: robot-uprising/crowd-robots.js): people it has taken are drawn as its robots.
 // update(): camera is optional (without it, the cab's heading stands in for the view).
 // The fare's passenger replaces the marker's capsule rider (createMarkers(scene,ground,!promenade)
 // hides it). Gate the pickup on them: updateFare(...,promenade.passenger()?.state==='boarded'), or
@@ -38,10 +39,10 @@ function roadsideCircles(route,roadside,areas){
   return out;
 }
 
-export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roadside=null,convertible=false,vaultExit=convertible,riderReady,density=1,low=false,traffic=[],curbTop,apronHeight,deckHeight,initialFocus,assets,areas=AREAS,lively=true,knocks=null}={}){
+export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roadside=null,convertible=false,vaultExit=convertible,riderReady,density=1,low=false,traffic=[],curbTop,apronHeight,deckHeight,initialFocus,assets,areas=AREAS,lively=true,knocks=null,robots=null}={}){
   if(!scene||!route||!world||!curbs)throw TypeError('createPromenade needs scene, route, world and curbs');
   const state=createCrowd(route,world,curbs,{obstacles:roadsideCircles(route,roadside,areas),areas,convertible,vaultExit,riderReady,density,traffic,curbTop,apronHeight,deckHeight,lively});
-  const view=await createPromenadeView(scene,state,{assetRoot,low,initialFocus,assets,knocks});
+  const view=await createPromenadeView(scene,state,{assetRoot,low,initialFocus,assets,knocks,robots});
   let carry=0,disposed=false,walker=null;
   return {
     group:view.group, openingPeople:view.openingPeople,
@@ -72,6 +73,8 @@ export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roa
       const t=p.state==='boarding'?p.boardT:p.state==='exiting'?p.exitT:null;
       return {id:p.id,tripId:p.tripId,state:p.state,entryMode:state.convertible?'vault':'board',exitMode:state.vaultExit?'vault-out':'alight',x:p.x,z:p.z,visible:p.visible,t,y:t===null?undefined:state.surface(p.x,p.z,p.base)};
     },
+    /** The groups that hold the near bodies (to compile a look for them ahead of its use). */
+    bodyGroups:view.bodyGroups,
     visiblePeople(){return view.visiblePeople();},
     localHail(car,canStop,guided=false){return localHail(state,car,canStop,guided);},
     horn(car){noticeHorn(state,car);view.horn();},
