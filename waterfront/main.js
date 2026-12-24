@@ -190,6 +190,7 @@ import {
   tireContactLimits,
 } from './landscape/driving-surface.mjs';
 import { createChase } from './chase.js';
+import { carsAmong } from './chase-room.mjs';
 import { createBusinessFronts } from './businesses/index.js';
 import businessSites from './businesses/sites.json';
 import { createCity, loadCityAppearance } from './city.js';
@@ -2487,6 +2488,7 @@ async function start() {
     const parkedTaxi = taxiPark && !race.ownsTaxi() && Math.hypot(taxiPark.car.x - car.x, taxiPark.car.z - car.z) < 12 ? carCircles(taxiPark.car) : [];
     const aboard = Boolean(riding?.tram);
     const obstacles = walking.player || aboard ? [] : knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)]));
+    chase.cars = carsAmong(obstacles); // (the camera comes in front of a car that stands behind: chase-room.mjs)
     let advanced = car;
     if (!walking.player && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,
       dimensions: riding?.view.family ? riding.view.drive.dimensions ?? undefined : undefined, limits, roadFeel, tireHeight, dt: DT, player: true, rideSurface: rampTrucks.rideSurface(car) }));
@@ -2660,7 +2662,7 @@ async function start() {
       const look=cameraInput.sample(dt,currentPad());
       const film=mode!=='intro' && !look.userLooking && !riding ? cab.boarding.cameraHint(promenade?.passenger(),
         fare?.phase === 'drop' && Math.abs(car.speed) < 3 && Math.hypot(car.x-fare.drop.x,car.z-fare.drop.z) < 8) : null;
-      chase(car, dt, false, suspension.offset, film ?? look);
+      chase(car, dt, false, suspension.offset, chase.beside(car, film) ?? look);
     } else if (cameraMode === 'cabin') {
       cab.interior.view(camera, cameraInput.sample(dt,currentPad()));
     } else {
