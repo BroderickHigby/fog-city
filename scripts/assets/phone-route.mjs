@@ -15,7 +15,8 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadWorld, waterfrontCurbs } from '../../waterfront/world.mjs';
 import { buildItinerary } from '../../waterfront/route.mjs';
-import { bayStreet } from './phone-bay-street.mjs';
+import { bayStreet, levelCurbs } from './phone-bay-street.mjs';
+import { levelWalk } from './phone-level.mjs';
 import { COURSE_RULES, buildCourse } from '../../waterfront/race/courses.mjs';
 import { OPENING_COURSE, OPENING_SIGHTS } from '../../waterfront/sticky/opening-course.mjs';
 import { gridSlots } from '../../waterfront/race/field.mjs';
@@ -176,7 +177,8 @@ function lines(table) {
 /** Every output file of a finished city (loadCity): Map of name to bytes. */
 export async function bake(city) {
   const { decodeColliderPack } = await import('../../src/sim/pack.ts');
-  const { buildWorld } = await import('../../src/sim/world.ts');
+  const { buildWorld, meshGroundHeight } = await import('../../src/sim/world.ts');
+  const { readPhoneRace } = await import('../../waterfront/phone-race/data/read.mjs');
   const { roadGround } = await import('../../waterfront/crossings/streets.mjs');
   const { world, roads, route, boundary } = city;
   const source = fs.readFileSync(new URL('world.colliders.bin', CITY));
@@ -193,10 +195,12 @@ export async function bake(city) {
     curbs: curbLines(northSegments.filter(({ a }) => inside(a.x, a.z))),
     props: world.props.filter(p => inside(p.x, p.z)),
   } });
+  const { curbs } = readPhoneRace({ pack, boundary, street: bay.street, race: bay.race }), map = (x, z) => meshGroundHeight(small, x, z);
+  const street = levelCurbs(bay.street, levelWalk({ race: bay.race, curbs, ground: map }), map);
   return new Map([
     ['world.colliders.bin', pack],
     ['boundary.json', lines(boundary)],
-    ['street.json', lines(bay.street)],
+    ['street.json', lines(street)],
     ['route.json', lines(bay.race)],
   ]);
 }

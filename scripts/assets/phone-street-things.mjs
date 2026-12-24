@@ -1,20 +1,22 @@
 // Finds the small things of the phone race's packed street (litter bins, benches, lamps, signals, lane posts) by their shape
 // and writes where each one stands, so that looks/things.js can draw light ones in their place. The bake has only
 // loose bits of the fire hydrants: the city's own list says where they stand, and so do the rings of their feet.
-// node scripts/assets/phone-street-things.mjs STREET_DIR waterfront/phone-race/looks/things.json   (the street as baked, not the stripped one)
+// node scripts/assets/phone-street-things.mjs STREET_DIR waterfront/phone-race/looks/things.json   (the street of phone-level.mjs, not the stripped one)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bayThings } from './phone-bay-street.mjs';
+import { levelWalk } from './phone-level.mjs';
 import { looseParts, openStreet } from './phone-street-file.mjs';
 import { FILES, readPhoneRace } from '../../waterfront/phone-race/data/read.mjs';
 import { finder } from '../../waterfront/phone-race/looks/road-shape.mjs';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
+import { meshGroundHeight } from '../../src/sim/world.ts';
 
 const read = (name) => fs.readFileSync(new URL('../../' + name, import.meta.url));
 
-/** Where every thing stands in the baked street: [[kind, x, y, z, turn, extra, meter of the race], ...], in the order of the race. */
-export async function findThings(dir) {
+/** Where every thing stands in the baked street: [[kind, x, y, z, turn, extra, meter of the race], ...], in the order of the race. lift(x, z): levelWalk().lift, for the hydrants of the city's list. */
+export async function findThings(dir, lift = () => 0) {
   const { list, load } = await openStreet(dir), route = JSON.parse(read('waterfront/phone-race/data/route.json')).points;
   const parts = ['solid', 'solid2'].flatMap((cls) => looseParts(load(cls), list.classes[cls].chunks)).map((p) => ({ ...p, x: (p.lo[0] + p.hi[0]) / 2, y: (p.lo[1] + p.hi[1]) / 2, z: (p.lo[2] + p.hi[2]) / 2, w: Math.max(p.hi[0] - p.lo[0], p.hi[2] - p.lo[2]), h: p.hi[1] - p.lo[1] }));
   const small = parts.filter((p) => p.w < 9.5 && p.h < 9), cells = new Map(), rows = [];
@@ -82,7 +84,7 @@ export async function findThings(dir) {
   const rings = small.filter((p) => is(p, [255, 255, 255]) && p.n > 7 && p.w > .28 && p.w < .36 && p.h < .045).filter((p) => {
     const high = Math.max(...around(p.x, p.z, .35).filter((q) => q.lo[1] > p.lo[1] - .05).map((q) => q.hi[1])) - p.lo[1]; return high > .4 && high < .55;
   });
-  for (const { x, z, y } of [...JSON.parse(read('public/tiles/sf/hydrants.json')).hydrants, ...rings.map((p) => ({ x: p.x, z: p.z, y: p.lo[1] }))]) {
+  for (const { x, z, y } of [...JSON.parse(read('public/tiles/sf/hydrants.json')).hydrants.map((h) => ({ ...h, y: h.y + lift(h.x, h.z) })), ...rings.map((p) => ({ x: p.x, z: p.z, y: p.lo[1] }))]) {
     const { away, h } = along(x, z); if (away > 60) continue;
     const p = route.reduce((a, b) => (Math.hypot(b[0] - x, b[1] - z) < Math.hypot(a[0] - x, a[1] - z) ? b : a)), side = (x - p[0]) * Math.cos(h) + (z - p[1]) * Math.sin(h) > 0 ? -1 : 1;
     put('hydrant', x, y, z, turn(side * Math.cos(h), side * Math.sin(h)));
@@ -104,8 +106,9 @@ export function onWalks(rows, race) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [dir, out] = process.argv.slice(2);
   if (!dir || !out) throw new Error('usage: phone-street-things.mjs STREET_DIR OUT.json');
-  const [pack, boundary, street, race] = FILES.map((name, i) => { const b = read('waterfront/phone-race/data/' + name); return i ? JSON.parse(b) : new Uint8Array(b); }), { world } = readPhoneRace({ pack, boundary, street, race });
-  const rows = onWalks(bayThings(await findThings(dir), race, (x, z) => roadGround(world, x, z)), race);
+  const [pack, boundary, street, race] = FILES.map((name, i) => { const b = read('waterfront/phone-race/data/' + name); return i ? JSON.parse(b) : new Uint8Array(b); }), { world, curbs } = readPhoneRace({ pack, boundary, street, race });
+  const { lift } = levelWalk({ race, curbs, ground: (x, z) => meshGroundHeight(world, x, z) });
+  const rows = onWalks(bayThings(await findThings(dir, lift), race, (x, z) => roadGround(world, x, z) + lift(x, z)), race);
   fs.writeFileSync(out, '[\n' + rows.map((r) => JSON.stringify(r)).join(',\n') + '\n]\n');
   console.log(Object.entries(Object.groupBy(rows, (r) => r[0])).map(([k, v]) => `${v.length} ${k}`).join(', '));
 }

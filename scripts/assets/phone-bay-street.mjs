@@ -2,8 +2,8 @@
 // 1.75 m left of the middle, so the left curb fell inside the houses and their doors opened on the road. The survey's houses
 // stand 21 m apart (68 feet 9 inches): 14.5 m of road between two sidewalks. The right curb is where it belongs; the left one, its signals,
 // signs and bins move 3.5 m in, and the race line moves to the middle of the road.
-// phone-route.mjs (the race line, the curbs, the signs) and phone-street-things.mjs (masts, bins) call this; after them come
-// phone-parked.mjs and phone-people-places.mjs.
+// phone-route.mjs (the race line, the curbs, the signs) and phone-street-things.mjs (masts, bins) call this; phone-level.mjs sets
+// the houses on their sidewalks. After them come phone-parked.mjs and phone-people-places.mjs.
 import { finder } from '../../waterfront/phone-race/looks/road-shape.mjs';
 import { makeRoute } from '../../waterfront/route.mjs';
 
@@ -59,7 +59,15 @@ export function bayStreet({ race, street, ground }) {
   return { street: { ...street, curbs, props }, race: { ...race, length: route.length, finish: { ...race.finish, s, ...pose(s) }, raceMetres: s - race.start.s, itinerary, points } };
 }
 
-/** The masts, signs and bins of looks/things.json at their new curb. rows: [kind, x, y, z, ...]; race: the route.json of bayStreet(). */
+/** street.json with walks as level as phone-level.mjs makes them. walk: levelWalk(); ground(x, z): the map's height. */
+export function levelCurbs(street, walk, ground) {
+  return { ...street, curbs: street.curbs.map((line) => ({ ...line, points: line.points.map((p) => {
+    const [x, z, nx, nz, y] = p, ox = x + nx * line.width, oz = z + nz * line.width, by = walk.lift(ox, oz);
+    return by ? [x, z, nx, nz, y, round(y + ground(ox, oz) + by - ground(x, z), 3)] : p;
+  }) })) };
+}
+
+/** The masts, signs and bins of looks/things.json at their new curb. rows: [kind, x, y, z, ...]; race: the route.json of bayStreet(); ground(x, z): the height there, with level walks. */
 export function bayThings(rows, race, ground) {
   const moved = mover(race, -LINE_M, WIDE_M);
   return rows.map(([kind, x, y, z, ...rest]) => { // (the lights over the road hang on an arm of a mast: they go with it)
