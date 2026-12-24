@@ -9,7 +9,9 @@
 //   nothing more to download), casting shadows. Until the model is in, the far shape stands in.
 // - to `far` m: a 46-triangle post, with no texture.
 // - on some streets of the outer districts, a wooden pole with crossarms and wires instead (wood.mjs, wires.js), with
-//   the same lamp on it. The trolley bus lines' wires hang from the posts of their streets (trolley.mjs). Not at low quality. ?wires=0 off.
+//   the same lamp on it. The trolley bus lines' wires hang from the posts of their streets (trolley.mjs).
+// - on Grant Avenue in Chinatown, dragon lamps and strings of lanterns (chinatown.js). Not at low quality.
+// Not at low quality. ?wires=0 off.
 // Both are culled per instance and per pass (src/render/pass-cull.ts). Low quality draws a shorter range.
 // ?cityLamps=0 draws none, and the cab meets none.
 import * as T from 'three';
@@ -20,6 +22,7 @@ import { createLampPosts } from './posts.mjs';
 import { POLE, woodPoles, nextPole, houseWires, spanWires } from './wood.mjs';
 import { createWires } from './wires.js';
 import { trolleyWires } from './trolley.mjs';
+import { createLanterns, dragonLampGeometry, markDragonLamps } from './chinatown.js';
 
 export const RANGE = Object.freeze({ low: { near: 70, far: 190 }, high: { near: 130, far: 340 } });
 const REPLAN_M = 8, REST_ANGLE = Math.PI * 0.49;
@@ -85,6 +88,9 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
   const wires = districts && !low ? createWires(range.far) : null;
   const woodParts = [{ name: 'wood', geometry: wires && woodPoleGeometry(), material: wires && new T.MeshStandardMaterial({ name: 'city-lamp-wood', vertexColors: true, roughness: 0.9 }) }];
   const trolley = wires && trolleyWires({ roads, world, ground, near: posts.near });
+  const lanterns = wires && createLanterns(group, { roads, world, shadows });
+  if (wires) markDragonLamps(roads, posts.lamps);
+  const dragonParts = [{ name: 'dragon', geometry: wires && dragonLampGeometry(), material: wires && new T.MeshStandardMaterial({ name: 'city-lamp-dragon', vertexColors: true, roughness: 0.5, metalness: 0.1 }) }];
   let wooden = [], asking = [], overhead = [];
   if (wires) group.add(wires.mesh);
 
@@ -92,14 +98,14 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
     const mesh = new T.InstancedMesh(geometry, material, count);
     mesh.name = `city-lamps-${name}`;
     mesh.count = 0;
-    mesh.castShadow = shadows && (tier === 'wood' || (tier === 'near' && name === 'foot'));
+    mesh.castShadow = shadows && (tier === 'wood' || tier === 'dragon' || (tier === 'near' && name === 'foot'));
     mesh.receiveShadow = true;
     group.add(mesh);
     if (passCull) cullInstances(mesh, passCull);
     return mesh;
   }
   const build = (parts, tier, count) => parts.map((p) => part(p, tier, count));
-  const tiers = { near: [], far: build(farParts, 'far', 192), wood: wires ? build(woodParts, 'wood', 96) : [] };
+  const tiers = { near: [], far: build(farParts, 'far', 192), wood: wires ? build(woodParts, 'wood', 96) : [], dragon: wires ? build(dragonParts, 'dragon', 32) : [] };
   Promise.resolve(model).then((parts) => {
     if (!parts?.length || disposed) return;
     nearParts = parts;
@@ -122,7 +128,7 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
     const meshes = tiers[tier];
     if (meshes.length && list.length > meshes[0].instanceMatrix.count) {
       for (const mesh of meshes) { group.remove(mesh); mesh.dispose(); }
-      tiers[tier] = build({ near: nearParts, far: farParts, wood: woodParts }[tier], tier, Math.ceil(list.length * 1.5));
+      tiers[tier] = build({ near: nearParts, far: farParts, wood: woodParts, dragon: dragonParts }[tier], tier, Math.ceil(list.length * 1.5));
     }
     list.forEach((l, i) => {
       pose(l, (l.x - eye.x) ** 2 + (l.z - eye.z) ** 2);
@@ -149,12 +155,13 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
     if (wires) {
       wooden = posts.near(eye.x, eye.z, range.far).filter(isWood);
       fill('wood', wooden, eye);
-      overhead = trolley.wires(eye.x, eye.z, range.far);
+      fill('dragon', posts.near(eye.x, eye.z, range.far).filter((l) => l.dragon), eye);
+      overhead = [...trolley.wires(eye.x, eye.z, range.far), ...lanterns.update(eye)];
       string();
       asking = wooden.filter((l) => !l.houses).sort((a, b) => Math.hypot(b.x - eye.x, b.z - eye.z) - Math.hypot(a.x - eye.x, a.z - eye.z));
     }
     const near = [], far = [], r2 = tiers.near.length ? range.near ** 2 : 0;
-    for (const l of posts.near(eye.x, eye.z, range.far)) if (!isWood(l)) ((l.x - eye.x) ** 2 + (l.z - eye.z) ** 2 < r2 ? near : far).push(l);
+    for (const l of posts.near(eye.x, eye.z, range.far)) if (!isWood(l) && !(wires && l.dragon)) ((l.x - eye.x) ** 2 + (l.z - eye.z) ** 2 < r2 ? near : far).push(l);
     fill('near', near, eye);
     fill('far', far, eye);
     lastX = eye.x; lastZ = eye.z; dirty = false;
@@ -197,7 +204,7 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
     /** Once a frame, with the camera's position. */
     update(eye) {
       if (disposed) return;
-      if (startArea && !world.startArea) { startArea = false; posts.recheck(); for (const l of posts.lamps) l.next = l.houses = l.hold = undefined; trolley?.recheck(); light?.relight(); dirty = true; }
+      if (startArea && !world.startArea) { startArea = false; posts.recheck(); for (const l of posts.lamps) l.next = l.houses = l.hold = undefined; trolley?.recheck(); lanterns?.recheck(); light?.relight(); dirty = true; }
       if (dirty || (eye.x - lastX) ** 2 + (eye.z - lastZ) ** 2 > REPLAN_M ** 2) write(eye);
       if (asking.length) {
         for (let i = 0; i < HOUSES_PER_FRAME && asking.length; i++) { const l = asking.pop(); l.houses = houseWires(world, l); }
@@ -207,7 +214,8 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
     info: () => ({ ...shown, fallen: fallen.size, model: Boolean(nearParts) }),
     dispose() {
       disposed = true;
-      for (const mesh of [...tiers.near, ...tiers.far, ...tiers.wood]) mesh.dispose();
+      for (const mesh of [...tiers.near, ...tiers.far, ...tiers.wood, ...tiers.dragon]) mesh.dispose();
+      lanterns?.dispose(); dragonParts[0].geometry?.dispose(); dragonParts[0].material?.dispose();
       wires?.dispose(); woodParts[0].geometry?.dispose(); woodParts[0].material?.dispose();
       farParts[0].geometry.dispose(); farParts[0].material.dispose();
       scene.remove(group);

@@ -127,3 +127,19 @@ test('trolley wires hang over Castro and 18th, clear of a bus, and not over a st
   }
   assert.equal(trolley.wires(-9565, 4704, 150).length, 0);
 });
+
+test('Grant Avenue has dragon lamps and strings of lanterns that clear a truck', () => {
+  const lamps = layer({ districts: JSON.parse(read('districts.json')) });
+  lamps.update({ x: -1090, y: 35, z: 260 });
+  const lanterns = lamps.group.children.find((m) => m.name === 'city-lamps-lanterns');
+  assert.ok(lamps.info().dragon >= 6, 'dragon lamps ' + lamps.info().dragon);
+  assert.ok(lanterns.visible && lanterns.count > 100, 'lanterns ' + lanterns.count);
+  const m = new T.Matrix4(), p = new T.Vector3();
+  for (let i = 0; i < lanterns.count; i++) {
+    lanterns.getMatrixAt(i, m); p.setFromMatrixPosition(m);
+    assert.ok(p.y - 1 - ground(p.x, p.z) > 4.3, `lantern ${i} at ${p.y - 1 - ground(p.x, p.z)} m`);
+  }
+  lamps.update({ x: -4000, y: 35, z: 260 });
+  assert.ok(!lanterns.visible);
+  lamps.dispose();
+});
