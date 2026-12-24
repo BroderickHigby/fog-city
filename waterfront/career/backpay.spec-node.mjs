@@ -26,7 +26,7 @@ test('fares, medals, postcards and daily shifts at today\'s prices', () => {
   });
   assert.deepEqual(part(pay, 'fare'), { kind: 'fare', label: 'Fares', count: 14, xp: 14 * 80 });
   // (each challenge: 40 for the first run, 15 for each later one, ten of them at most)
-  assert.deepEqual(part(pay, 'challenge'), { kind: 'challenge', label: 'Playground runs', count: 3, xp: (40 + 45) + 40 + (40 + 150) });
+  assert.deepEqual(part(pay, 'challenge'), { kind: 'challenge', label: 'Challenges', count: 3, xp: (40 + 45) + 40 + (40 + 150) });
   assert.deepEqual(part(pay, 'medal'), { kind: 'medal', label: 'Medals', count: 2, xp: 800 + 150 });
   assert.deepEqual(part(pay, 'postcard'), { kind: 'postcard', label: 'Postcards', count: 2, xp: 120 });
   assert.deepEqual(part(pay, 'daily'), { kind: 'daily', label: 'Daily shifts', count: 2, xp: 800 });

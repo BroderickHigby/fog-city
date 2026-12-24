@@ -22,6 +22,8 @@ on:
     paths:
       - .github/workflows/waterfront-live-smoke.yml
       - scripts/qa/waterfront/smoke.mjs
+      - scripts/qa/waterfront/import-again.mjs
+      - waterfront/load-time/second-try.mjs
   workflow_dispatch:
     inputs:
       site:
@@ -90,6 +92,11 @@ jobs:
       - name: Say what the kernel stopped
         if: failure()
         run: sudo dmesg | grep -iE 'segfault|general protection|trap|oom|killed' | tail -20 || true
+      # (Playwright's WebKit and Firefox run only here, so a change to the game's second try is tested here)
+      - name: Does the game's second try for a module work in this browser?
+        if: always() && github.event_name == 'pull_request'
+        timeout-minutes: 2
+        run: node scripts/qa/waterfront/import-again.mjs ${{ matrix.browser }}
       # (says plainly on the run page what this hour's check covered: a Firefox failure keeps the run green, so
       # without this line a green run would hide that Firefox was not checked)
       - name: Say what was covered

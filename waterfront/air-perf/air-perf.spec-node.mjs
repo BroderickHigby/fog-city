@@ -73,6 +73,10 @@ test('start queue: near parts are built at once, far ones later, nearest first, 
   for (let i = 0; i < 6; i++) q.pump({ x: 0, z: 0 }, false);
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(built, ['near']);
+  // (?readyHold=1 waits only for the parts a drive builds from there: a phone never pumps the far ones)
+  assert.equal(q.pending(), 2);
+  assert.equal(q.pendingNear({ x: 0, z: 0 }), 0, 'far parts do not hold a start at the grid');
+  assert.equal(q.pendingNear({ x: -5900, z: 0 }), 2, 'near parts do');
   // (a queued part runs in its own task: wait for it, then one more turn so a second part would show)
   const builtTo = async (n) => { for (let i = 0; i < 2000 && built.length < n; i++) await new Promise((r) => setTimeout(r, 1)); await new Promise((r) => setImmediate(r)); };
   for (let i = 0; i < 3; i++) q.pump({ x: -5900, z: 0 }); // (menu: the one nearest the camera first)

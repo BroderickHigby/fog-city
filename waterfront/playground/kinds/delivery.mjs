@@ -41,7 +41,7 @@ export const delivery = Object.freeze({
       }
       const d = st.drops[st.next];
       hud({ clock: left, progress: st.next / total, target: { x: d.x, z: d.z, label: 'Drop ' + (st.next + 1) },
-        lines: [`Drop ${st.next + 1} of ${total} · ${d.street}`, 'Stop at the door'] });
+        lines: [`${st.next + 1} of ${total} · ${d.street}`, ...(st.next ? [] : ['Stop at the door'])] });
     });
   },
   notify: (e) => (e.type === 'drop' ? { toast: `Drop ${e.n} delivered · ${e.street}` } : null),

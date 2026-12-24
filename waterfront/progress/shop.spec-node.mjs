@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { canBuy, createShop, shopClosed, nextPurchase, bookingId, WALLET_KEY } from './shop.mjs';
-import { actionFor } from './shop-view.js';
+import { actionFor, nextLine, SHIFT_CENTS } from './shop-view.js';
 import { createProgressStore, KEY } from './store.mjs';
 import { itemOf, forSale, PAINTS, EARNED } from './catalog.mjs';
 import { createTaximeter } from '../taximeter.mjs';
@@ -132,4 +132,19 @@ test('a failed booking grants nothing', async () => {
   assert.equal(r.ok, false);
   assert.ok(!store.owns('paint', 'harbor-blue'));
   assert.equal(store.get().pending.length, 0);
+});
+
+test('the next purchase line counts the shifts to go at about $200 a shift', () => {
+  // (the playthrough rewards crew, finding 4: the bots earn $100 to $320 in a 5-minute shift, an expert driver about $220)
+  assert.equal(SHIFT_CENTS, 20000);
+  const items = forSale().filter((it) => it.price > 0).sort((a, b) => a.price - b.price);
+  const dear = items.find((it) => it.price > 3 * SHIFT_CENTS);
+  const owned = {};
+  for (const it of items) if (it.price < dear.price) (owned[it.kind] ??= []).push(it.id);
+  const next = nextPurchase(forSale(), owned);
+  assert.equal(next.price >= dear.price, true);
+  const left = (shifts) => nextLine({ owned }, next.price - shifts * SHIFT_CENTS);
+  assert.match(left(3), /to go \(about 3 shifts\)\.$/);
+  assert.match(left(1), /to go \(about 1 shift\)\.$/);
+  assert.match(nextLine({ owned }, next.price - SHIFT_CENTS - 1), /to go \(about 2 shifts\)\.$/);
 });

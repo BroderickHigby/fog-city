@@ -37,7 +37,7 @@ const look = (s) => s.eval(() => {
   const w = window.__waterfront, i = w.info(), r = i.race;
   return {
     t: +(i.simTick / 60).toFixed(2), mode: i.mode, menuOpen: !document.getElementById('options').hidden, focus: document.activeElement?.id || document.activeElement?.tagName,
-    weather: i.weather, cameraMode: i.cameraMode, radio: i.radio ? { enabled: i.radio.enabled, playing: i.radio.playing } : null,
+    weather: i.weather, vehicle: i.vehicle, cameraMode: i.cameraMode, radio: i.radio ? { enabled: i.radio.enabled, playing: i.radio.playing } : null,
     mute: document.getElementById('mute')?.textContent ?? null, race: r.phase, fare: i.phase ?? null, cents: i.earnings.cents,
     onFoot: i.onFoot ? { x: +i.onFoot.x.toFixed(1), z: +i.onFoot.z.toFixed(1), y: +(i.onFoot.y ?? 0).toFixed(2), move: i.onFoot.move ?? null, eyeLevel: i.onFoot.eyeLevel } : null,
     car: { x: +i.car.x.toFixed(1), z: +i.car.z.toFixed(1), heading: +i.car.heading.toFixed(3), speed: +i.car.speed.toFixed(2) },
@@ -94,11 +94,12 @@ export const scenario = {
       return { mute: [a.mute, b.mute], weather: [b.weather, c.weather], radio: [c.radio, d.radio] };
     });
 
-    await s.step('C changes the camera, three times round', async () => {
-      const modes = [(await look(s)).cameraMode];
-      for (let n = 0; n < 3; n++) { await tapKey(s, 'c'); await s.pass(.3); modes.push((await look(s)).cameraMode); }
-      if (new Set(modes).size < 3 || modes[3] !== modes[0]) throw new StepFailed(`C gave the cameras ${modes.join(' > ')}`, { modes });
-      return { modes };
+    // (three cameras in the taxi, two in the player's other cars, which have no cabin camera: main.js, ownRide)
+    await s.step('C changes the camera and comes back to the first one', async () => {
+      const first = await look(s), modes = [first.cameraMode], cameras = first.vehicle === 'taxi' ? 3 : 2;
+      for (let n = 0; n < cameras; n++) { await tapKey(s, 'c'); await s.pass(.3); modes.push((await look(s)).cameraMode); }
+      if (new Set(modes).size !== cameras || modes.at(-1) !== modes[0]) throw new StepFailed(`C gave the cameras ${modes.join(' > ')} in the ${first.vehicle}`, { modes });
+      return { vehicle: first.vehicle, modes };
     });
 
     await s.step('Hold Q to look back', async () => {
@@ -115,16 +116,27 @@ export const scenario = {
 
     await s.step('Drag to look around', async () => {
       const a = await look(s);
-      const box = await s.page.locator('#world').boundingBox();
-      const x = box.x + box.width / 2, y = box.y + box.height / 2;
-      await s.page.mouse.move(x, y); await s.page.mouse.down();
-      for (let n = 1; n <= 6; n++) await s.page.mouse.move(x + n * 25, y, { steps: 2 });
+      // (a player starts the drag on open view: in the bot's small window the HUD's left column, 300 px wide from
+      // 16 px in, covers the middle once the game loops are on. The view captures the pointer, so the rest of the
+      // drag reaches it over the HUD. From the right part of the view the drag goes left, to stay in the window.)
+      const from = await s.eval(() => {
+        const view = document.querySelector('#world canvas'), b = view?.getBoundingClientRect();
+        for (const [fx, fy] of [[.5, .5], [.8, .72], [.8, .5], [.5, .82], [.2, .82]]) {
+          if (!b) break;
+          const x = b.x + b.width * fx, y = b.y + b.height * fy;
+          if (document.elementFromPoint(x, y) === view) return { x, y, fx, fy, dir: fx > .6 ? -1 : 1 };
+        }
+        return null;
+      });
+      if (!from) throw new StepFailed('No open part of the view to start a drag: something covers its middle and its lower corners', { a });
+      await s.page.mouse.move(from.x, from.y); await s.page.mouse.down();
+      for (let n = 1; n <= 6; n++) await s.page.mouse.move(from.x + from.dir * n * 25, from.y, { steps: 2 });
       await s.pass(.5);
       const b = await look(s);
       await s.page.mouse.up();
       const moved = Math.hypot(b.camera[0] - a.camera[0], b.camera[2] - a.camera[2]);
-      if (moved < 1) throw new StepFailed(`A drag of 150 px moved the camera ${moved.toFixed(2)} m`, { a, b });
-      return { cameraMoved: +moved.toFixed(1) };
+      if (moved < 1) throw new StepFailed(`A drag of 150 px moved the camera ${moved.toFixed(2)} m`, { a, b, from });
+      return { cameraMoved: +moved.toFixed(1), from: [from.fx, from.fy] };
     });
 
     const honk = async () => { await holdKey(s, 'h', .3); await s.pass(.8); await holdKey(s, 'h', .3); await s.pass(1.5); return look(s); };
@@ -160,13 +172,19 @@ export const scenario = {
       return { list: list && (list.open ?? list), race: b.race, after: end.race.phase, cents: end.earnings.cents };
     });
 
-    await s.step('H twice a minute after the first drive: the guide says it challenges Dax', async () => {
+    await s.step('H twice a minute after the first drive: the guide says it works when Dax calls', async () => {
+      // (Dax calls once, on the first drive: the "Honk to race Dax (H)" notice, race/state.mjs. The guide says
+      // "H twice when Dax calls", the owner decision of 2026-12-23; after the call, T starts a race.)
       await s.pass(50);
       const a = await look(s);
+      const guide = await s.eval(() => [...document.querySelectorAll('#intro-keys .binding-list > div')]
+        .map((row) => [row.querySelector('dt')?.textContent ?? '', (row.querySelector('dd')?.textContent ?? '').replace(/\s+/g, ' ').trim()])
+        .find(([action]) => /Dax/.test(action)) ?? null);
       const v = await honk();
-      if (!['offered', 'grid', 'countdown'].includes(v.race)) throw new StepFailed(`Two honks ${Math.round(v.t)} s into the game gave the race phase "${v.race}": the guide's "Challenge Dax: H twice" did nothing`, { a, v });
-      await stopRace();
-      return { race: v.race };
+      const raced = ['offered', 'grid', 'countdown'].includes(v.race);
+      if (!raced && !/\bwhen Dax calls\b/.test(guide?.[1] ?? '')) throw new StepFailed(`Two honks ${Math.round(v.t)} s into the game gave the race phase "${v.race}", and the guide's "${guide?.join(': ') ?? 'Challenge Dax'}" does not say they work only when Dax calls`, { a, v, guide });
+      if (raced) await stopRace();
+      return { race: v.race, guide: guide?.join(': ') ?? null };
     });
 
     await s.step('R returns the car to the route', async () => {

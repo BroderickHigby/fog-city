@@ -3,7 +3,7 @@
 //
 // A note: { title, line?, kind?, tone?, glyph?, ms?, key?, priority?, intro?, moment? }
 //   key       two waiting notes with the same key become one (the later text wins, `count` says how many)
-//   priority  0 routine (a new street), 1 normal (a relic, a banked chain), 2 big (a new rank, a gig paid)
+//   priority  0 routine (a stop of a convoy), 1 normal (a relic, a banked chain), 2 big (a new rank, a gig paid)
 //   ms        how long it stays (default by priority)
 //   intro     true: a first-time explainer ("Gigs pay cash"). They come one at a time, minutes apart, and in a calm
 //             moment, never right behind another note (owner, 2026-12-24: "way too much text"): push() refuses one that
@@ -21,6 +21,8 @@ export const MAX_WAITING = 8;
 export const INTRO_GAP_MS = 150_000;
 /** ...and this long after any other note has left the screen. */
 export const INTRO_CALM_MS = 8000;
+/** A note that something covers before it was on the screen this long (ms) was not read: it comes again. */
+export const READ_MS = 1500;
 
 const clampPriority = (p) => Math.max(0, Math.min(2, Number.isFinite(p) ? Math.round(p) : 1));
 
@@ -58,12 +60,18 @@ export function createNoteQueue() {
   /**
    * The note to show at time `t`: the one on screen until its time is up, then the next by priority and age.
    * `hold` (the game is busy): the note on screen stays its time, nothing new starts.
+   * `covered`: a card or a caption stands in the note's place. A note that was not read yet waits for its turn again (one
+   * that was only good at its moment does not).
    */
-  function tick(t, { hold = false } = {}) {
+  function tick(t, { hold = false, covered = false } = {}) {
     now = t;
     if (showing && t >= showing.until) { showing = null; calmFrom = t; }
+    if (showing && covered && t - showing.shown < READ_MS) {
+      if (!showing.moment) waiting.push(showing);
+      showing = null; calmFrom = t;
+    }
     waiting = waiting.filter((w) => w.priority > 0 || t - w.since < STALE_MS);
-    if (!showing && !hold && waiting.length) {
+    if (!showing && !hold && !covered && waiting.length) {
       waiting.sort((a, b) => b.priority - a.priority || a.seq - b.seq);
       const next = waiting.shift();
       showing = { ...next, shown: t, until: t + next.ms };

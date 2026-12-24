@@ -73,19 +73,49 @@ export async function driveFare(s, n, how) {
 }
 
 /**
- * The shift's card: wait for it, read it, press "Drive free". The card's total must be the money the meter
+ * The shift is over: its card is up, or its total came as a short note since the page opened (page.js: on the
+ * move, with a fare ahead or in Ride along there is no card, and the next fare starts a new shift at once).
+ */
+export const shiftEnded = (v) => v.sticky?.card === 'sticky-shift-card' || Boolean(v.sticky?.total);
+
+/**
+ * Answer the shift's card with `press` (true when it pressed "Drive free") and see it close. A card that made way
+ * by itself first (a rider was booked, Ride along took over, the taxi drove off) is no fault; one that goes for
+ * no reason is.
+ */
+export async function answerCard(s, press = () => s.eval(() => globalThis.__sticky.click('Drive free'))) {
+  const why = await Promise.resolve(press()).then((pressed) => (pressed ? null : new StepFailed('The shift card has no "Drive free" button')), (error) => error);
+  if (why) {
+    const now = await s.view();
+    if (now.sticky?.card === 'sticky-shift-card') throw why;
+    if (!now.fare.target && now.mode === 'driver' && Math.abs(now.car.speed) < 3) throw new StepFailed('The shift card went away by itself with the taxi at rest and no rider booked');
+  }
+  await s.until('the card to close', (v) => !v.sticky?.card, { sim: 10, wall: 60 });
+}
+
+/**
+ * Wait for the end of the shift, and answer its card (a note needs no answer).
+ * Returns { how: 'card' | 'note', fares, cents, seconds, gaveUp } and the meter then { meterCents, meterRides }.
+ */
+export async function shiftEnd(s, press) {
+  const v = await s.until('the end of the shift', shiftEnded, { sim: 330 });
+  const { shift, total } = v.sticky;
+  if (total) return { how: 'note', fares: total.fares, cents: total.cents, seconds: total.t, gaveUp: total.gaveUp, meterCents: total.meterCents, meterRides: total.rides };
+  await answerCard(s, press);
+  return { how: 'card', fares: shift.fares, cents: shift.cents, seconds: shift.t, gaveUp: v.sticky.gaveUp, meterCents: v.earnings.cents, meterRides: v.earnings.rides };
+}
+
+/**
+ * The end of the shift: read its total, press "Drive free" on its card. The total must be the money the meter
  * got in the shift (`meter0`: the meter before the shift), unless the shift itself gave a late fare up.
  */
 export function shiftCard(s, meter0, counts = {}) {
-  return s.step('The shift ends with its card', async () => {
+  return s.step('The shift ends with its total', async () => {
     await s.goal({ kind: 'brake' });
-    const v = await s.until('the shift card', (v) => v.sticky?.card === 'sticky-shift-card', { sim: 330 });
-    const shift = v.sticky.shift, meter = v.earnings.cents - meter0;
-    if (!await s.eval(() => globalThis.__sticky.click('Drive free'))) throw new StepFailed('The shift card has no "Drive free" button');
-    await s.until('the card to close', (v) => !v.sticky?.card, { sim: 10 });
-    const result = { fares: shift.fares, cents: shift.cents, seconds: shift.t, meterCents: meter, meterRides: v.earnings.rides, gaveUp: v.sticky.gaveUp, ...counts };
-    if (meter !== shift.cents && !v.sticky.gaveUp) {
-      throw new StepFailed(`The shift card says ${shift.fares} fares and ${dollars(shift.cents)}, but the meter got ${dollars(meter)} for ${v.earnings.rides} fares in the same shift`, result);
+    const end = await shiftEnd(s), meter = end.meterCents - meter0;
+    const result = { ...end, meterCents: meter, ...counts };
+    if (meter !== end.cents && !end.gaveUp) {
+      throw new StepFailed(`The shift ${end.how} says ${end.fares} fares and ${dollars(end.cents)}, but the meter got ${dollars(meter)} for ${end.meterRides} fares in the same shift`, result);
     }
     return result;
   });
@@ -107,12 +137,12 @@ function scenarioFor(start, name) {
       if (!open.ok) return;
       let fares = 0, paid = 0;
       for (let n = 1; n <= 6; n++) {
-        if (s.last.sticky?.card) break;
+        if (shiftEnded(s.last)) break;
         fares++;
         if (await driveFare(s, n)) paid++;
         else if (fares - paid >= 2) break; // (two fares lost: the rest of the shift says no more)
         const v = await s.view();
-        if (v.sticky?.card || (v.sticky && !v.sticky.shift.on && fares >= 1 && v.sticky.shift.done)) break;
+        if (shiftEnded(v) || (v.sticky && !v.sticky.shift.on && fares >= 1 && v.sticky.shift.done)) break;
       }
       await shiftCard(s, open.result.cents, { driven: fares, paid });
       await s.step('Drive on after the shift', async () => {

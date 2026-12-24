@@ -19,7 +19,7 @@ const CSS = `
 #request-card::before{content:"";position:absolute;left:0;top:6px;bottom:6px;width:3px;border-radius:0 2px 2px 0;background:var(--t)}
 #request-card .rq-top{display:flex;align-items:baseline;gap:8px}
 #request-card .rq-glyph{flex:none;width:16px;text-align:center;font-style:normal;color:var(--t)}
-#request-card .rq-title{flex:1;min-width:0;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 2px rgba(0,0,0,.5)}
+#request-card .rq-title{flex:1;min-width:0;font-weight:700;line-height:1.2;text-wrap:balance;text-shadow:0 1px 2px rgba(0,0,0,.5)}
 #request-card .rq-value{flex:none;font-weight:700;font-variant-numeric:tabular-nums;color:var(--t)}
 #request-card .rq-goal{padding-left:24px;color:#a9b8b4;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #request-card.met{--t:${TONES.mint}}

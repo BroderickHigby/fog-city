@@ -14,7 +14,7 @@ import { keyboardSteering } from '../../keyboard-steering.mjs';
 import { createStuntCourse } from '../../stunts/course.mjs';
 import { ALL_CHALLENGES } from '../challenges.mjs';
 import { createRun, resolveChallenge, RULES } from './index.mjs';
-import { clock } from './shared.mjs';
+import { parClock } from './shared.mjs';
 import { cargo, cargoCourse, cargoScore, createSlosh, stepSlosh, SLOSH } from './cargo.mjs';
 import { miles } from '../../units.mjs';
 
@@ -123,8 +123,8 @@ test('a paused game or a frame without a sim tick changes nothing; a car put els
 // ------------------------------------------------------------------ the score
 
 test('points: 1,000 at par, more when faster, 250 more for a calm jar; gold needs par and the calm jar', () => {
-  assert.deepEqual(cargoScore(90, 90, 0.3), { score: 1250, medal: 'gold', detail: '1:30.0 · par 1:30.0 · slosh peak 30% · calm +250' });
-  assert.deepEqual(cargoScore(90, 90, 0.6), { score: 1000, medal: 'silver', detail: '1:30.0 · par 1:30.0 · slosh peak 60%' });
+  assert.deepEqual(cargoScore(90, 90, 0.3), { score: 1250, medal: 'gold', detail: '1:30.0 · par 1:30 · slosh peak 30% · calm +250' });
+  assert.deepEqual(cargoScore(90, 90, 0.6), { score: 1000, medal: 'silver', detail: '1:30.0 · par 1:30 · slosh peak 60%' });
   assert.equal(cargoScore(80, 90, 0.9).medal, 'silver');
   assert.deepEqual([cargoScore(108, 90, 0.2).score, cargoScore(108, 90, 0.2).medal], [1083, 'silver']);
   assert.equal(cargoScore(130, 90, 0.2).medal, 'bronze');
@@ -164,8 +164,8 @@ test('on a made-up street: the start in the lane, a gentle run delivered with go
   assert.deepEqual([out.result.medal, out.result.score], ['gold', Math.round(1000 * 90 / out.result.seconds) + 250]);
   // (20 s in: 49 m speeding up and 13 s at 14 m/s from metre 15, so at metre 246 and 934 m to go)
   const h = steps[Math.round(20 / DT) - 1].hud;
-  assert.deepEqual(h.lines, ['0.6 mi to go · par 1:30.0']);
-  assert.equal(h.target.label, '0.6 mi to go');
+  assert.deepEqual(h.lines, ['Par 1:30']);
+  assert.deepEqual([h.target.label, h.target.way], ['0.6 mi to go', true], 'how far to go is on the arrow, once');
   assert.deepEqual(h.meter, { label: 'Slosh 0%', value: 0, tone: '#e9d3a6', warn: 0.75 });
   near(h.progress, 1 - 934 / 1165, 0.002, 'the bar');
 });
@@ -173,8 +173,7 @@ test('on a made-up street: the start in the lane, a gentle run delivered with go
 test('the run box says why the meter rises; a landing shows a toast; a full jar is a spill', () => {
   const ch = madeUp();
   const braking = runWith(ch, drive([{ s: 6, a: 3 }, { s: 4 }, { s: 2.2, a: -8 }], { x: ch.start.x, z: ch.start.z }));
-  assert.match(braking.out.hud.lines[0], /^Easy on the brake · [\d.]+ (ft|mi) to go$/);
-  assert.equal(braking.out.hud.lines.length, 1);
+  assert.deepEqual(braking.out.hud.lines, ['Easy on the brake']);
   assert.match(braking.out.hud.meter.label, /^Slosh \d+%$/);
   const landing = runWith(ch, drive([{ s: 5, a: 2.4 }, { s: 1 }, { s: 0.5, air: true }, { s: 2, landingSpeed: 3 }, { s: 0.5, air: true }, { s: 2, landingSpeed: 3 }], { x: ch.start.x, z: ch.start.z }));
   const lumps = landing.events.filter((e) => e.type === 'lump');
@@ -192,7 +191,7 @@ test('the wrong way, off the route and out of time', () => {
   const back = runWith(ch, [...up, ...down]);
   assert.equal(back.out.status, 'running');
   assert.equal(back.out.hud.lines[0], 'Wrong way!');
-  assert.match(runWith(ch, [...up, ...down.slice(0, Math.round(5 / DT))]).out.hud.lines[0], /^[\d.]+ (ft|mi) to go · par 0:30.0$/, '25 m back is not yet the wrong way');
+  assert.match(runWith(ch, [...up, ...down.slice(0, Math.round(5 / DT))]).out.hud.lines[0], /^Par 0:30$/, '25 m back is not yet the wrong way');
   const off = runWith(ch, drive([{ s: 3, a: 2 }], { x: 60, z: -100 }));
   assert.equal(off.out.hud.lines[0], 'Back to the route');
   const slow = runWith(ch, drive([{ s: 2, a: 1 }, { s: 100 }], { x: ch.start.x, z: ch.start.z }));
@@ -228,8 +227,8 @@ test('six runs, each on streets with a local reason, in its own place, with a fa
     assert.equal(cityDistrict(c.start.x, c.start.z), CITY_ID[c.district] ?? c.district, c.id);
     near(c.start.heading, c.course.route.at(c.course.start).heading, 1e-9, c.id + ' faces along its route');
     assert.ok(c.course.length / c.par > 8 && c.course.length / c.par < 20, `${c.id}: par ${c.par} s for ${c.course.length.toFixed(0)} m`);
-    assert.equal(cargo.goal(c, 'card'), `Par ${clock(c.par)} · gold: slosh under half`);
-    assert.equal(cargo.goal(c, 'map'), `Par ${clock(c.par)} · ${miles(c.course.length)} mi`);
+    assert.equal(cargo.goal(c, 'card'), `Par ${parClock(c.par)} · gold: slosh under half`);
+    assert.equal(cargo.goal(c, 'map'), `Par ${parClock(c.par)} · ${miles(c.course.length)} mi`);
   }
   // (the brief: at least two in the west or the south of the city, beyond the race's streets)
   assert.ok(RUNS.filter((c) => c.start.x < -6000 || c.start.z > 3000).length >= 2);

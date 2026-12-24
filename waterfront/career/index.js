@@ -18,7 +18,8 @@ import { createCareer } from './record.mjs';
 import { backPay, readOld } from './backpay.mjs';
 import { createChip } from './chip.js';
 import { createPanel } from './panel.js';
-import { createCareerPage } from './page.js';
+import { createCareerPages } from './page.js';
+import { askPages } from './pages.mjs';
 import { createPrizes, storedRelicIds } from './prizes.mjs';
 import { rankNote } from './rewards.mjs';
 import { SETS } from '../relics/relics.mjs';
@@ -73,8 +74,8 @@ export function attachCareer(ctx, { pages = () => globalThis.__fogLoops?.section
 
   // ---------------------------------------------------------------- the views
   let panel = null;
-  const page = createCareerPage({ ctx, career, panel: () => panel });
-  panel = createPanel({ ctx, own: page, source: () => pageSource() });
+  const page = createCareerPages({ ctx, career, panel: () => panel });
+  panel = createPanel({ ctx, own: page.own, source: () => [...page.more, ...askPages(pageSource)] });
   const chip = createChip({ slot: (node) => ctx.hud.slot('chips', node), open: () => panel.open() });
   chip.set(standing(career.get().xp));
 
@@ -145,7 +146,7 @@ export function attachCareer(ctx, { pages = () => globalThis.__fogLoops?.section
       const s = standing(career.get().xp);
       chip.set(s);
       if (s.rank > career.get().paid) settle(s);
-      if (panel.isOpen()) panel.refresh('career');
+      if (panel.isOpen()) for (const id of [page.own.id, ...page.more.map((p) => p.id)]) panel.refresh(id);
     }
     // (the glow comes with the note: not on the start screen, in a menu, a race or a run; the fanfare is loop-sounds/'s)
     if (party && !f.state.hold && !document.body.classList.contains('album-photo')) { party = 0; chip.celebrate(); }

@@ -16,7 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { StepFailed } from '../session.mjs';
-import { driveFare } from './fares.mjs';
+import { answerCard, driveFare } from './fares.mjs';
 
 const PAGE = new URL('../long.page.js', import.meta.url);
 // LONG_SCALE=0.1 shortens every phase (a quick check of the scenario itself, not a long session).
@@ -188,7 +188,8 @@ async function rideAlong(s, seconds, label) {
         return null;
       } });
     if (v.mode !== 'tour') throw new StepFailed(`The ride ended by itself after ${Math.round(v.t - v1.t)} s (mode "${v.mode}")`);
-    return { seconds: Math.round(v.t - v1.t), rides: v.earnings.rides - r0, rescues: v.sticky?.stalls ?? null, shiftCards: cards };
+    // (a shift that ends during the ride can also say its total in a short note, with no card to answer)
+    return { seconds: Math.round(v.t - v1.t), rides: v.earnings.rides - r0, rescues: v.sticky?.stalls ?? null, shiftCards: cards, shiftNotes: (v.sticky?.total?.n ?? 0) - (v1.sticky?.total?.n ?? 0) };
   });
   await s.step(`${label}: take the wheel`, async () => {
     await s.goal({ kind: 'route' });
@@ -214,8 +215,7 @@ async function shiftCard(s, label) {
   await s.step(`${label}: close the shift card`, async () => {
     await s.goal({ kind: 'brake' });
     const v = await s.until('the shift card', (v) => v.sticky?.card === 'sticky-shift-card' || !v.sticky?.card, { sim: 30 });
-    if (v.sticky?.card === 'sticky-shift-card' && !await s.eval(() => globalThis.__sticky.click('Drive free'))) throw new StepFailed('The shift card has no "Drive free" button');
-    await s.until('the card to close', (v) => !v.sticky?.card, { sim: 10 });
+    if (v.sticky?.card === 'sticky-shift-card') await answerCard(s);
   });
 }
 

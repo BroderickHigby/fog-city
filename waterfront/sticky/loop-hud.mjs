@@ -55,6 +55,8 @@ export const LOOP_HUD_CSS = [
   `${H}:has(#sticky-finish-note) #sticky-coach { visibility: hidden; }`,
   // (a line that Dax says as the race ends lies on the note's title, "You earned $1,000": the voice still plays)
   'body:has(#sticky-finish-note) #race-caption { display: none !important; }',
+  // (and the first tutorial line lies on what Dax says at the start)
+  `${H}:has(#sticky-coach:not([hidden])) #race-caption { display: none !important; }`,
   `@media (pointer: coarse), (max-height: 500px) { ${H} #sticky-finish-note { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 10px); } }`,
   // (the results card: nothing under the thumbs but its own buttons)
   `body.sticky-run-card #touch, body.sticky-run-card #touch-interact, body.sticky-run-card #meter { visibility: hidden !important; }`,

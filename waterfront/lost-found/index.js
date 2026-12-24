@@ -8,7 +8,8 @@
 //   spots.mjs   where an owner can wait: the middle of a block on a named street, built in slices; the districts
 //   rules.mjs   when a rider leaves something, which thing, the terms, the clock, the return judge, the words
 //   record.mjs  the record 'fog-city-lostfound.v1': the item carried, given back, kept, the pay owed and booked
-//   card.js     the line on the driving HUD (left column, order 14) while an item is carried: a click sets the waypoint
+//   card.js     the line on the driving HUD (left column, order 14): an offer for a few seconds, back while the player
+//               follows it or is near the owner (loops/offer.mjs); a click sets the waypoint
 //   layer.js    the owner on the city map (__fogPlayground.addMapLayer)
 //   page.js     the "Lost and found" page of the Career panel (order 55): the item now, the returns, the shelf
 //
@@ -19,6 +20,7 @@
 // or card, or the fare shift's result card (the pay then waits in the record, owed, and is booked at the first quiet
 // frame after; a reload in between pays it then, once).
 import { money } from '../loops/ui.js';
+import { createOffer } from '../loops/offer.mjs';
 import { itemOf } from './items.mjs';
 import { createSpots, districtAt, pickSpot } from './spots.mjs';
 import { AFTER_TICKS, RING, gateOf } from './rules.mjs';
@@ -29,6 +31,8 @@ import { createPage } from './page.js';
 
 /** The record is written this long (s) after a change at the latest, and this often while only the clock moved. */
 const WRITE_S = 2, IDLE_WRITE_S = 10;
+/** The line says this long (sim ticks, 5 s) that something was left in the cab, before the way to its owner. */
+const NEWS_TICKS = 300;
 /** The spot list takes this many edges a frame until it is ready (about 40 frames, a few tenths of a millisecond each). */
 const BUILD_EDGES = 400;
 /** The last few fares' drop points and claims are kept (the `fare` event comes when the fare is over). */
@@ -105,6 +109,7 @@ export function attachLostFound(ctx) {
   function go() {
     const p = target(), set = pg()?.setWaypoint;
     if (!p || typeof set !== 'function') return false;
+    offer.look();
     try { return Boolean(set(p)); } catch { return false; }
   }
   /** The waypoint is ours when it stands at the owner's spot: it goes with the item. */
@@ -116,6 +121,7 @@ export function attachLostFound(ctx) {
   }
 
   // ---------------------------------------------------------------- the views
+  const offer = createOffer(() => waypointAt(target()));
   const card = createCard({ go });
   ctx.hud?.slot?.('left', card.node, { order: 14 });
   const layer = createLayer({ carried: () => lf.live(), item: itemOf, pick: target, touch });
@@ -153,25 +159,32 @@ export function attachLostFound(ctx) {
   const note = (n) => { try { ctx.notes?.note?.({ kind: 'lostfound', label: 'Lost and found', ...n }); } catch { /* the notes are optional */ } };
   const emit = (detail) => { try { ctx.emit?.('lost', detail); } catch { /* listeners never break the game */ } };
   let ended = null; // { state, c, item, cents, ticks } the line's last few seconds after an end
+  let newsLeft = 0; // (sim ticks the line still says that something was left in the cab; they wait while it is not on the screen)
+  /** Told once: on the line, or in a note while the line can not show ('over': how it ended). */
+  const seen = (cls = 'over') => Boolean(ctx.hud?.shows?.(card.node, cls));
   function tell(said) {
     for (const s of said) {
       const item = s.item, c = s.c;
       if (!item || !c) continue;
       if (s.type === 'left') {
         ended = null;
-        // (one note: the first one ever says what to do with it, a later one what it is)
+        offer.make();
+        // (the line tells it when it shows, after a fare's calm screen too; the first one ever gets a note: what to do with it)
         const first = !lf.taught();
-        if (first) lf.teach();
-        note({ title: 'Left in the cab: ' + item.name, line: first ? 'Drive it back for a tip, or keep it.' : item.found, tone: 'blue', glyph: item.glyph, key: 'lostfound', priority: 1, ms: 6500 });
+        newsLeft = first ? 0 : NEWS_TICKS;
+        if (first) {
+          lf.teach();
+          note({ title: 'Left in the cab: ' + item.name, line: 'Drive it back for a tip, or keep it.', tone: 'blue', glyph: item.glyph, key: 'lostfound', priority: 1, ms: 6500 });
+        }
       } else if (s.type === 'returned') {
         emit({ id: s.id, item: c.item, title: item.name, returned: true, cents: s.cents, xp: s.xp });
         const how = s.how === 'drop' ? 'Ran it over' : s.how === 'foot' ? 'Handed back' : 'Given back';
-        note({ title: how + ': +' + money(s.cents), line: '“' + item.thanks + '”', tone: 'mint', glyph: item.glyph, key: 'lostfound', priority: 1, ms: 5200 });
+        if (!seen()) note({ title: how + ': +' + money(s.cents), line: '“' + item.thanks + '”', tone: 'mint', glyph: item.glyph, key: 'lostfound', priority: 1, ms: 5200 });
         ended = { state: 'returned', c, item, cents: s.cents, ticks: AFTER_TICKS };
         if (waypointAt(c)) try { pg()?.clearWaypoint?.(); } catch { /* the waypoint is the Playground's */ }
       } else if (s.type === 'kept') {
         emit({ id: s.id, item: c.item, title: item.name, returned: false, cents: 0, xp: 0 });
-        note({ title: (s.why === 'clock' ? 'Yours now: ' : 'Kept: ') + item.name, line: 'On your shelf: “' + item.shelf + '”', tone: 'violet', glyph: item.glyph, key: 'lostfound', priority: 1, ms: 5200 });
+        if (!seen()) note({ title: (s.why === 'clock' ? 'Yours now: ' : 'Kept: ') + item.name, line: 'On your shelf: “' + item.shelf + '”', tone: 'violet', glyph: item.glyph, key: 'lostfound', priority: 1, ms: 5200 });
         ended = { state: 'kept', c, item, cents: 0, ticks: AFTER_TICKS };
         if (waypointAt(c)) try { pg()?.clearWaypoint?.(); } catch { /* the waypoint is the Playground's */ }
       }
@@ -192,7 +205,7 @@ export function attachLostFound(ctx) {
     const w = g?.walking;
     if (w && Number.isFinite(w.x) && Number.isFinite(w.z)) { footLook.x = w.x; footLook.z = w.z; look.walker = footLook; } else look.walker = null;
   }
-  const view = { state: 'carry', c: null, item: null, away: null, cents: 0, paused: false };
+  const view = { state: 'carry', c: null, item: null, away: null, cents: 0, paused: false, news: false, up: true, mine: false, near: false };
 
   function frame(f) {
     if (!spots.ready()) spots.build(BUILD_EDGES);
@@ -213,10 +226,13 @@ export function attachLostFound(ctx) {
     // the HUD line
     const c = lf.live();
     if (c) {
-      view.state = 'carry'; view.c = c; view.item = itemOf(c.item); view.away = awayNow(); view.cents = c.cents; view.paused = !look.clock;
+      if (newsLeft > 0 && seen('news')) newsLeft -= f.ticks;
+      view.state = 'carry'; view.c = c; view.item = itemOf(c.item); view.away = awayNow(); view.cents = c.cents; view.paused = !look.clock; view.news = newsLeft > 0;
+      view.up = offer.shows(view.away, false, f.ticks, ctx.hud?.onScreen?.(card.node) ? f.ticks : 0) || view.news;
+      view.mine = offer.mine(); view.near = offer.near();
       card.frame(view);
     } else if (ended && (ended.ticks -= f.ticks) > 0) {
-      view.state = ended.state; view.c = ended.c; view.item = ended.item; view.away = null; view.cents = ended.cents; view.paused = false;
+      view.state = ended.state; view.c = ended.c; view.item = ended.item; view.away = null; view.cents = ended.cents; view.paused = false; view.up = true;
       card.frame(view);
     } else { ended = null; card.frame(null); }
     // pay: never in a race, a Playground run or card, or the shift's result card
@@ -238,7 +254,7 @@ export function attachLostFound(ctx) {
     frame,
     /** For tests and pictures: the item carried, the record's counts, the spot list, the views. */
     info: () => ({ carried: carriedInfo(), totals: lf.totals(), record: lf.info(), owed: lf.owed().map((o) => o.id), spots: spots.info(), water: Boolean(water),
-      card: card.info(), layer: { added: layerAdded, ...layer.info() }, gate: { clock: look.clock, judge: look.judge, foot: look.foot } }),
+      card: card.info(), offer: offer.info(), layer: { added: layerAdded, ...layer.info() }, gate: { clock: look.clock, judge: look.judge, foot: look.foot } }),
     /** Test hook: the last fare's rider (or, with no fare yet, one at the cab) leaves `itemId` (or the next item) now. */
     leave(itemId = null) {
       let drop = lastDrop;
