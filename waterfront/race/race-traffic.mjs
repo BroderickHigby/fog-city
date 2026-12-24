@@ -83,6 +83,13 @@ export function trafficAhead(vehicles, point) {
  * (sticky/first-race.spec-node.mjs checks the real city's plan).
  */
 export const COURSE_KEEP_OUT = Object.freeze({ back: 70, after: 120, step: 4, margin: 3, min: 7 });
+
+/** Is a point in the roadway of the course, from the grid to the run-out? (public-art: a sculpture on it is away for the race) */
+export function onCourse(course, x, z) {
+  const n = course.route.nearest(x, z);
+  return n.s > course.start - 60 && n.s < course.finish + (course.runOut ?? 180) && n.dist < (course.route.street?.(n.s)?.width ?? 10) / 2 + 1;
+}
+
 export function courseKeepOut(course, K = COURSE_KEEP_OUT) {
   const zones = [], route = course.route, to = Math.min(route.length ?? course.finish + K.after, course.finish + K.after);
   for (let s = Math.max(0, course.start - K.back); s <= to; s += K.step) {

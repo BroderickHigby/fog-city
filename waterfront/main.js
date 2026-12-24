@@ -1833,6 +1833,8 @@ async function start() {
       taxi: { get: () => taxiPark?.car ?? null, set: (c, springs) => { if (taxiPark) { taxiPark.car = c; if (springs) taxiPark.springs = springs; } }, view: cab },
       // (a race holds the streetcars and cable cars short of its course; null lets them go on)
       rails: (held) => { streetcars.setHold?.(held); cablecars.setHold?.(held); },
+      // (the sculptures on a course are away for its race; null puts them back)
+      art: (on) => publicArt.setAside(on),
       // (the opening race keeps kerb-parked cars off its street; [] lets them back)
       kerbCars: (zones) => { city.streetLife?.keepOut?.(zones); parked.keepOut(zones); parkedDirty = true; } },
     springs: c => restingSuspension(wheelSupports(c, tireHeight)),
@@ -2080,6 +2082,7 @@ async function start() {
   // Item 11: the Start race button (top right) and its key: one press, the race starts.
   $('race-start').onclick = () => { race.start(car, raceBlocked()); menu(false); };
   $('race-rematch').onclick = () => race.rematch();
+  $('race-next').onclick = () => race.nextRace(car);
   $('race-back').onclick = () => race.stop(car);
   $('fare').onclick = toggleFare;
   $('hail').onclick = requestRider;
