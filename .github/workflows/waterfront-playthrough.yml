@@ -64,8 +64,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Install Playwright's Chromium with its system packages
-        # (.github/scripts/playwright-install.sh: an apt install that hangs is stopped after 6 minutes and tried
-        # again after a pause, 3 tries; on 2026-12-24 one hung 30 minutes in ci.yml on two PRs)
+        # (.github/scripts/playwright-install.sh: a try that hangs, crawls or fails is stopped and tried again from
+        # another Ubuntu mirror; on 2026-12-24 one hung 30 minutes in ci.yml on two PRs, and one got 0.2 MB/s)
         timeout-minutes: 28
         env:
           PLAYWRIGHT_TRY_SECONDS: "360"

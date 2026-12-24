@@ -33,7 +33,7 @@ describe("Playwright install in CI", () => {
     expect(bots, "waterfront-playthrough.yml runs playwright install without the retry script").not.toMatch(/run: pnpm exec playwright install/);
     const steps = bots.split(/\n(?=\s+- name: )/).filter((s) => s.includes("playwright-install.sh install"));
     expect(steps.length, "one install step for the 18 machines").toBe(1);
-    expect(steps[0], `no timeout-minutes in:\n${steps[0]}`).toMatch(/\n\s+timeout-minutes: \d+\n/);
+    expect(stepLimit(steps[0]!), `the step's limit cuts off the script's last try:\n${steps[0]}`).toBeGreaterThan(SCRIPT_TOTAL + 60);
   });
 });
 
