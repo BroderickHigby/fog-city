@@ -224,7 +224,7 @@ function addPierSurface(group){
   // Pale oxidised asphalt (aggregate, mottling, grain) under the surveyed plan map, from world x/z along the pier.
   useDeckDetail(mat,'asphalt',{worldAxis:[.7,.714],strength:1.3});
   if(typeof document!=='undefined'&&document.createElementNS)new T.TextureLoader().load(new URL('./pier-asphalt.webp',import.meta.url).href,tex=>{
-    tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;mat.color.set(0xc5c0b5);mat.map=tex;mat.needsUpdate=true;
+    tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;mat.color.set(0xc5c0b5);mat.map=tex; // (useDeckDetail held its place: the shader program stays the same)
   });
   const asphalt=new T.Mesh(g,mat);asphalt.receiveShadow=true;asphalt.name='Surveyed asphalt on the Hyde timber pier';group.add(asphalt);
 }
