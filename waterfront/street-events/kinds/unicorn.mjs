@@ -33,7 +33,9 @@ export const UNI = Object.freeze({
   untouchedS: 100, // nobody came near in so long (s): over
   tail: 6,
 });
-const WHINNY = cue('whinny', 0.15, [1320, 1480, 1240, 1400, 1150, 1290, 1040, 1160, 880, 700].map((f, i) => ({ wave: 'triangle', hz: f, glide: [f * 0.93, 0.05], at: i * 0.055, gain: 1 - i * 0.06, hold: 0.025, release: 0.05 })));
+const WHINNY = cue('whinny', 0.15, [1320, 1480, 1240, 1400, 1150, 1290, 1040, 1160, 880, 700].map((f, i) => ({
+  wave: 'triangle', hz: f, glide: [f * 0.93, 0.05], at: i * 0.055, gain: 1 - i * 0.06, hold: 0.025, release: 0.05,
+})));
 const GOLD = cue('gold', 0.2, [0, 2, 3, 5, 7, 8].map((n, i) => ({ wave: 'triangle', hz: noteAt(n), at: 0.05 + i * 0.065, hold: 0.05, release: i === 5 ? 0.7 : 0.16 })));
 /** From white to pink: it is about to burst. */
 const BLUSH = Object.freeze(['#ffffff', '#ffeef3', '#ffdbe5', '#ffc6d5', '#ffb0c4', '#ff98b1']);
@@ -46,8 +48,8 @@ export const unicorn = Object.freeze({
   start(env, at) {
     const block = env.actors.unicorn.take(1), spot = block && env.actors.spots.take(1), loot = spot && createLoot(env, { most: UNI.gold[1] });
     if (!loot) { spot?.free(); block?.free(); return null; }
-    let route = at.route, on = follow(route), mine = follow(route), half = route.street(at.s).width / 2;
-    const home = route.at(at.s, clamp(route.lane(at.s) * 0.9, -half + 1.6, half - 1.6));
+    let route = at.route, on = follow(route), mine = follow(route), half = route.street(at.s).width / 2, lane = route.lane(at.s);
+    const home = route.at(at.s, clamp(lane * 0.9, -half + 1.6, half - 1.6));
     const b = makeBall({ x: home.x, z: home.z, y: env.ground(home.x, home.z) + UNI.r, r: UNI.r, spring: UNI.showHop });
     const point = { x: b.x, z: b.z }, me = { x: 0, z: 0, heading: 0 }, turn = b.q, size = [0, 0, 0];
     face(b, home.heading + Math.PI, 1);
@@ -57,6 +59,8 @@ export const unicorn = Object.freeze({
     const meet = () => createMeeting({ sees: () => env.places.sees(env.car(), b, 4), reach: 14 });
     let meeting = meet(), seen = 0;
 
+    /** Which way the car goes on this piece of road: 1 on, -1 back. */
+    const facing = (car) => (Math.sin(car.heading) * mine.fx - Math.cos(car.heading) * mine.fz < 0 ? -1 : 1);
     /** The street goes on: a new piece of road when this one ends soon, or when the player has turned off it or turned round. */
     function road(way) {
       const gone = mine.off > half + 5, ends = route.length - Math.max(on.s, mine.s);
@@ -71,7 +75,8 @@ export const unicorn = Object.freeze({
     function hop(car, way) {
       const d = Math.hypot(b.x - car.x, b.z - car.z), far = on.off > half + 4 || d > 30, k = far ? Math.sqrt(Math.max(1, d / UNI.overM)) : 1;
       const T = far ? UNI.overS * k : UNI.hopS, v = Math.max(far ? UNI.outV : 4, car.speed), room = half - 1.2;
-      const s = clamp(mine.s + way * (v * T + UNI.landM + v * UNI.landS), 3, route.length - 6), to = route.at(s, clamp(UNI.pull * mine.u + UNI.swing * 0.5 * Math.sin(t * 7), -room, room));
+      const s = clamp(mine.s + way * (v * T + UNI.landM + v * UNI.landS), 3, route.length - 6), line = far ? way * route.lane(s) : UNI.pull * mine.u + UNI.swing * 0.5 * Math.sin(t * 7); // (in a turn the car has no line yet: the lane)
+      const to = route.at(s, clamp(line, -room, room));
       leap(b, to.x, env.ground(to.x, to.z) + b.r, to.z, T, far ? UNI.over * k : 0);
       b.wx = -4 * Math.cos(car.heading); b.wz = -4 * Math.sin(car.heading); // (a somersault)
       late = 0; hops++; loose = false; seen += meeting.seen;
@@ -98,7 +103,7 @@ export const unicorn = Object.freeze({
       const vs = (b.vx * on.fx + b.vz * on.fz) * way, vu = b.vz * on.fx - b.vx * on.fz;
       // (before the first hit it stays where it is; before a car that stands it waits a few steps off)
       const want = !b.hits ? 0 : v < 3 ? (lead < 6 ? 3 : 0) : Math.max(3, v) * (lead < UNI.zone ? UNI.let : UNI.idle);
-      const to = clamp(UNI.swing * Math.sin(t * 1.3) * (b.hits ? 1 - near : 0) + (b.hits ? mine.u * near : mine.u * near + (at.route.lane(at.s) * 0.9) * (1 - near)), -room, room), most = b.air ? UNI.airy : 1;
+      const own = b.hits ? UNI.swing * Math.sin(t * 1.3) : way * lane * 0.9, to = clamp(mine.u * near + own * (1 - near), -room, room), most = b.air ? UNI.airy : 1;
       const as = clamp((want - vs) * 3, -UNI.motor, UNI.motor) * most * way, au = clamp((to - on.u) * 5 - vu * 3.2, -UNI.side, UNI.side) * most;
       b.vx += (on.fx * as - on.fz * au) * dt; b.vz += (on.fz * as + on.fx * au) * dt;
     }
@@ -116,8 +121,8 @@ export const unicorn = Object.freeze({
         }
         if (left) { b.y += (1.5 + (t - left) * 2.4) * dt; b.x += Math.sin(t * 1.7) * 0.8 * dt; return null; }
         on.look(b.x, b.z); mine.look(car.x, car.z);
-        let way = Math.sin(car.heading) * mine.fx - Math.cos(car.heading) * mine.fz < 0 ? -1 : 1;
-        if ((look -= dt) <= 0) { look = 0.25; road(way); on.look(b.x, b.z); mine.look(car.x, car.z); way = Math.sin(car.heading) * mine.fx - Math.cos(car.heading) * mine.fz < 0 ? -1 : 1; half = route.street(on.s).width / 2; }
+        let way = facing(car);
+        if ((look -= dt) <= 0) { look = 0.25; road(way); on.look(b.x, b.z); mine.look(car.x, car.z); way = facing(car); half = route.street(on.s).width / 2; lane = route.lane(on.s); }
         if ((watch -= dt) <= 0) { watch = 0.1; people = env.people(b); }
         lead = (on.s - mine.s) * way;
         const far = Math.hypot(b.x - car.x, b.z - car.z), fresh = loose && t - b.hitAt < 1.6, leaping = b.free > 0;
@@ -138,7 +143,8 @@ export const unicorn = Object.freeze({
         downBy(b, lead > 2 && t - b.hitAt > 0.6 ? (lead - 3.6) / Math.max(1, car.speed - (b.vx * on.fx + b.vz * on.fz) * way) : 0);
         moveBall(b, dt, env.ground);
         if (b.landed) { loose = false; wobble(b.landed * 0.03); if (b.landed > 2.5) env.sound.play(THUD, b); }
-        if (leaping && !b.free) { const k = Math.min(1, Math.max(8, car.speed) * UNI.landV / Math.hypot(b.vx, b.vz)); b.vx *= k; b.vz *= k; } // (down from a hop, it does not run on ahead)
+        // (down from a hop it goes on down the street, not across it, and does not run far ahead)
+        if (leaping && !b.free) { const v = Math.max(8, car.speed) * UNI.landV * way; b.vx = on.fx * v; b.vz = on.fz * v; }
         if (people.length) keepOff(b, people);
 
         const v = punt(b, car, t);
@@ -184,7 +190,10 @@ export const unicorn = Object.freeze({
         if (left || high > 14) spot.hide(0); else spot.put(0, b.x, b.floor + 0.2, b.z, 0, grow * UNI.r * (0.95 - Math.min(0.55, high * 0.06)));
       },
       end() { if (ended) return; ended = true; loot.end(); spot.free(); block.free(); },
-      info: () => ({ hits: b.hits, hops, r: +b.r.toFixed(2), lead: +lead.toFixed(1), up: +(b.y - b.r - b.floor).toFixed(1), v: +Math.hypot(b.vx, b.vz).toFixed(1), x: b.x, z: b.z, popped: Boolean(popped), left: Boolean(left), gold: loot.left, picked: loot.picked, aim: popped ? loot.nearest(me) : lead > 0 ? { x: b.x, z: b.z } : null }),
+      info: () => ({
+        hits: b.hits, hops, r: +b.r.toFixed(2), lead: +lead.toFixed(1), up: +(b.y - b.r - b.floor).toFixed(1), v: +Math.hypot(b.vx, b.vz).toFixed(1), x: b.x, z: b.z,
+        popped: Boolean(popped), left: Boolean(left), gold: loot.left, picked: loot.picked, aim: popped ? loot.nearest(me) : lead > 0 ? { x: b.x, z: b.z } : null,
+      }),
     };
   },
 });

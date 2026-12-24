@@ -35,7 +35,8 @@ export const hillballs = Object.freeze({
     if (!loot) { spots?.free(); block?.free(); return null; }
     const route = at.route, down = at.slope > 0 ? -1 : 1, mine = follow(route), half = at.width / 2, lane = route.lane(at.s);
     const balls = HILL.r.map((r, i) => {
-      const p = route.at(at.s + i * HILL.apart, clamp(lane + HILL.off[i], -half + r, half - r)), b = makeBall({ x: p.x, z: p.z, y: env.ground(p.x, p.z) + r + 0.2 + (i % 3) * 0.5, r, on: follow(route), people: [], fly: 0, gone: false, passed: false });
+      const p = route.at(at.s + i * HILL.apart, clamp(lane + HILL.off[i], -half + r, half - r)), y = env.ground(p.x, p.z) + r + 0.2 + (i % 3) * 0.5;
+      const b = makeBall({ x: p.x, z: p.z, y, r, on: follow(route), people: [], fly: 0, gone: false, lead: 0 });
       b.spring = HILL.high[0] + (HILL.high[1] - HILL.high[0]) * env.rand();
       b.wx = env.rand() * 2 - 1; b.wz = env.rand() * 2 - 1;
       return b;
@@ -83,7 +84,8 @@ export const hillballs = Object.freeze({
 
           rails(b, on, half); walls(b, on, env.blocked);
           const vs = (b.vx * on.fx + b.vz * on.fz) * down, vu = b.vz * on.fx - b.vx * on.fz;
-          const want = !off ? 0 : down * way < 0 ? HILL.speed : clamp(v * HILL.share, HILL.slowest, HILL.fastest), close = Math.max(1, way * down < 0 ? v + HILL.speed : v - want), help = lead > 0 && off && HILL.off[i] > -HILL.wide ? clamp((HILL.helpM * 1.6 - lead) / HILL.helpM, 0, 1) : 0;
+          const want = !off ? 0 : down * way < 0 ? HILL.speed : clamp(v * HILL.share, HILL.slowest, HILL.fastest), close = Math.max(1, way * down < 0 ? v + HILL.speed : v - want);
+          const help = lead > 0 && off && HILL.off[i] > -HILL.wide ? clamp((HILL.helpM * 1.6 - lead) / HILL.helpM, 0, 1) : 0;
           const wide = half - b.r, to = clamp((lane + HILL.off[i]) * (1 - help) + (mine.u + HILL.off[i]) * help, -wide, wide), most = b.air ? 0.6 : 1;
           const as = clamp((want - vs) * 3, -HILL.motor, HILL.motor) * most * down, au = clamp((to - on.u) * 4 - vu * 3, -HILL.side, HILL.side) * most;
           b.vx += (on.fx * as - on.fz * au) * dt; b.vz += (on.fz * as + on.fx * au) * dt;
@@ -124,7 +126,10 @@ export const hillballs = Object.freeze({
         }
       },
       end() { if (ended) return; ended = true; loot.end(); spots.free(); block.free(); },
-      info: () => ({ hits, off, down, there: balls.filter((b) => !b.gone).length, gold: loot.left, picked: loot.picked, near: near && { lead: +near.lead.toFixed(1), up: +(near.y - near.r - near.floor).toFixed(1) }, aim: near ? { x: near.x, z: near.z } : loot.nearest(me) }),
+      info: () => ({
+        hits, off, down, there: balls.filter((b) => !b.gone).length, gold: loot.left, picked: loot.picked,
+        near: near && { lead: +near.lead.toFixed(1), up: +(near.y - near.r - near.floor).toFixed(1) }, aim: near ? { x: near.x, z: near.z } : loot.nearest(me),
+      }),
     };
   },
 });

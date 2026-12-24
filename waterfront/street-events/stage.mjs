@@ -13,7 +13,12 @@ export function createStage({ slope = 0, width = 11, length = 1600, people = [],
   const route = street([[0, 0], [0, -length]]), ground = (x, z) => -z * slope;
   let s = seed, taken = 0;
   const rand = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-  const pool = () => ({ take(n) { if (!room) return null; taken += n; let free = false; return { n, put(i, x, y, z) { if (![x, y, z].every(Number.isFinite)) throw Error('put at no place'); }, hide() {}, tint() {}, free() { if (!free) { free = true; taken -= n; } } }; } });
+  const pool = () => ({ take(n) {
+    if (!room) return null;
+    let free = false;
+    taken += n;
+    return { n, put(i, x, y, z) { if (![x, y, z].every(Number.isFinite)) throw Error('put at no place'); }, hide() {}, tint() {}, free() { if (!free) { free = true; taken -= n; } } };
+  } });
   const car = { x: 0, y: 0, z: 0, heading: 0, speed: 0, lateral: 0, grounded: true };
   const stage = { car, route, street, ground, cents: 0, sounds: [], bursts: 0, cheers: 0, used: () => taken, t: 0,
     env: {
