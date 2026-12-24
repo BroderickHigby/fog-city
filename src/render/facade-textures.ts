@@ -2,6 +2,8 @@
 // layer per parcel family) and a window-interior atlas with a night sheet. The procedural
 // building shader stays authoritative; the kit only switches on its FC_FACADE_KIT branches.
 // A missing or invalid file leaves the buildings exactly as they were.
+// The low tier (a phone) reads small wall strips, 256 px a layer (scripts/assets/facade-kit-low.py), and room sheets of
+// 256 px: 5 MB on the graphics chip in place of 78 MB. At 8 m a pixel of a phone's picture covers about one of a wall.
 import * as THREE from "three";
 import type { SharedMaterials } from "./materials.ts";
 import { isGpuMaterialsEnabled } from "./node-materials.ts";
@@ -10,6 +12,8 @@ export const FACADE_TEXTURE_ROOT = "textures/facades/";
 export const FACADE_KIT_MANIFEST = "facade-kit.json";
 /** Shader layer order: 0 stone, 1 deco, 2 brick, 3 stucco, 4 lap siding, 5 curtain-wall piers. */
 export const FACADE_KIT_LAYER_COUNT = 6;
+/** Low tier: the room sheets' size. The window atlas covers the rooms near the camera; these show farther away. */
+const LOW_ROOMS_PX = 256;
 const MAX_BYTES = 12_000_000;
 
 export interface FacadeKitManifest {
@@ -17,6 +21,8 @@ export interface FacadeKitManifest {
   layerPx: number;
   albedo: string;
   detail: string;
+  /** The same two strips at a smaller size, for the low tier. */
+  low?: { layerPx: number; albedo: string; detail: string };
   layers: Array<{ name: string; sizeM: number; meanLinear: [number, number, number] }>;
   rooms: { day: string; night: string; grid: number; nightMeanLinear: [number, number, number] };
 }
@@ -54,8 +60,11 @@ int fcKitLayerFor( float family, float seed, float rows ) {
 export function validateFacadeKit(m: unknown): FacadeKitManifest {
   const k = m as FacadeKitManifest;
   const vec3 = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every(x => typeof x === "number" && x > 0);
-  if (!k || k.version !== 1 || typeof k.albedo !== "string" || typeof k.detail !== "string") throw new Error("Facade kit manifest is invalid");
-  if (!Number.isInteger(k.layerPx) || k.layerPx < 64 || k.layerPx > 2048) throw new Error("Facade kit layer size is invalid");
+  if (!k || k.version !== 1) throw new Error("Facade kit manifest is invalid");
+  for (const strips of k.low === undefined ? [k] : [k, k.low]) {
+    if (!strips || typeof strips.albedo !== "string" || typeof strips.detail !== "string") throw new Error("Facade kit manifest is invalid");
+    if (!Number.isInteger(strips.layerPx) || strips.layerPx < 64 || strips.layerPx > 2048) throw new Error("Facade kit layer size is invalid");
+  }
   if (!Array.isArray(k.layers) || k.layers.length !== FACADE_KIT_LAYER_COUNT) throw new Error(`Facade kit needs ${FACADE_KIT_LAYER_COUNT} layers`);
   for (const l of k.layers) if (!(l.sizeM > 0.2 && l.sizeM < 20) || !vec3(l.meanLinear)) throw new Error("Facade kit layer is invalid");
   const r = k.rooms;
@@ -69,9 +78,13 @@ function checkBytes(bytes: Uint8Array): Blob {
   return new Blob([bytes as BlobPart], { type: "image/webp" });
 }
 
-/** Layers are stacked top to bottom in one image, each already flipped so its first row is grade. */
-async function arrayTexture(bytes: Uint8Array, px: number, layers: number, colour: boolean, anisotropy: number): Promise<THREE.DataArrayTexture> {
-  const bitmap = await createImageBitmap(checkBytes(bytes), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+/**
+ * Layers are stacked top to bottom in one image, each already flipped so its first row is grade.
+ * own: ask for the strip's own width by name. A phone decodes a picture over 512 px a side at a smaller size, unless a
+ * size is asked for (waterfront/air-perf/texture-gate.js): the strip then has layers of 85 px, and the kit is left out.
+ */
+async function arrayTexture(bytes: Uint8Array, px: number, layers: number, colour: boolean, anisotropy: number, own = false): Promise<THREE.DataArrayTexture> {
+  const bitmap = await createImageBitmap(checkBytes(bytes), { premultiplyAlpha: "none", colorSpaceConversion: "none", ...(own ? { resizeWidth: px } : {}) });
   try {
     if (bitmap.width !== px || bitmap.height !== px * layers) throw new Error("Facade kit strip has the wrong size");
     const canvas = new OffscreenCanvas(px, px * layers);
@@ -102,8 +115,9 @@ async function arrayTexture(bytes: Uint8Array, px: number, layers: number, colou
   }
 }
 
-async function atlasTexture(bytes: Uint8Array, anisotropy: number): Promise<THREE.Texture> {
-  const bitmap = await createImageBitmap(checkBytes(bytes), { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" });
+async function atlasTexture(bytes: Uint8Array, anisotropy: number, px = 0): Promise<THREE.Texture> {
+  const bitmap = await createImageBitmap(checkBytes(bytes), { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none",
+    ...(px > 0 ? { resizeWidth: px, resizeQuality: "high" } : {}) });
   const texture = new THREE.Texture(bitmap);
   texture.flipY = false; // the ImageBitmap was flipped once while decoding
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -151,7 +165,7 @@ function release(texture: THREE.Texture): void {
 export function loadFacadeTextures(
   materials: Pick<SharedMaterials, "building" | "buildingFlat">,
   bytesProvider: BytesProvider,
-  options: { anisotropy?: number } = {},
+  options: { anisotropy?: number; tier?: "high" | "low" } = {},
 ): FacadeTextures {
   let state: FacadeTextures["state"] = "loading";
   let loaded = false;
@@ -169,11 +183,13 @@ export function loadFacadeTextures(
       const text = new TextDecoder().decode(await bytesProvider(FACADE_TEXTURE_ROOT + FACADE_KIT_MANIFEST));
       const manifest = validateFacadeKit(JSON.parse(text));
       const file = (name: string) => bytesProvider(FACADE_TEXTURE_ROOT + name);
+      const low = options.tier === "low" && manifest.low !== undefined;
+      const strips = low ? manifest.low! : manifest;
       const results = await Promise.allSettled([
-        file(manifest.albedo).then(b => arrayTexture(b, manifest.layerPx, FACADE_KIT_LAYER_COUNT, true, anisotropy)),
-        file(manifest.detail).then(b => arrayTexture(b, manifest.layerPx, FACADE_KIT_LAYER_COUNT, false, anisotropy)),
-        file(manifest.rooms.day).then(b => atlasTexture(b, anisotropy)),
-        file(manifest.rooms.night).then(b => atlasTexture(b, anisotropy)),
+        file(strips.albedo).then(b => arrayTexture(b, strips.layerPx, FACADE_KIT_LAYER_COUNT, true, anisotropy, low)),
+        file(strips.detail).then(b => arrayTexture(b, strips.layerPx, FACADE_KIT_LAYER_COUNT, false, anisotropy, low)),
+        file(manifest.rooms.day).then(b => atlasTexture(b, anisotropy, low ? LOW_ROOMS_PX : 0)),
+        file(manifest.rooms.night).then(b => atlasTexture(b, anisotropy, low ? LOW_ROOMS_PX : 0)),
       ]);
       const textures = results.flatMap(r => r.status === "fulfilled" ? [r.value] : []);
       const failure = results.find((r): r is PromiseRejectedResult => r.status === "rejected");

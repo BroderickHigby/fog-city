@@ -227,7 +227,7 @@ function recordedVoice(ctx, bus, engine, fallback, sets, base) {
   const ready = sets.then((m) => {
     const set = m?.sets?.[setId];
     if (!set) throw new Error(`no engine set ${setId}`);
-    sample = new SampleEngine(ctx, bus, set, base, tuning);
+    sample = new SampleEngine(ctx, bus, set, base, { ...tuning, everyFrame: true });
     return sample.ready.then(() => { live = true; });
   }).catch(() => { failed = true; });
   return {
