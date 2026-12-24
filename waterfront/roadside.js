@@ -5,7 +5,7 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { marinaLanternGeometry, roadLampGeometry } from '../src/render/lamp-fixtures.ts';
 import { marinaLamps, surveyedMarinaBlock } from './marina-landmarks/residential-lamps.mjs';
-import { meshGroundHeight, circleBlockedBand } from '../src/sim/world.ts';
+import { meshGroundHeight, circleBlockedBand, nearbyBuildings, pointInPolygon } from '../src/sim/world.ts';
 import { createBreakableProps } from './breakable-props.mjs';
 import { propsNear, PROP_SPECS } from '../src/sim/props.ts';
 import { knockedMatrix } from './knockables/pose.js';
@@ -15,6 +15,7 @@ import { createConcreteMaterial } from './harbor-grade/concrete.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { MARINA_WALK_WIDTH, curbGeometry, withEndRamps } from './curbs.mjs';
 import { bankCurb, finishFerryCurb, footCurb } from './street-fixes/forecourt.mjs';
+import { hydrantSpots } from './street-fixes/hydrant-spots.mjs';
 import { createNeighborhoodCurbs } from './neighborhood-curbs.mjs';
 
 import { sidewalkFinish } from './city-surfaces/neighborhoods.mjs';
@@ -265,7 +266,8 @@ export function createRoadside(scene, route, world, curbs, roads, knocks = null)
     propLoader.loadAsync(CITY_ASSET_ROOT + 'models/hydrant.glb'),
   ]).then(([data, hero, low]) => {
     const grid = new Map();
-    for (const h of data.hydrants) {
+    const wall = (x, z) => nearbyBuildings(world, x, z, .3).some((b) => pointInPolygon(x, z, b.footprint));
+    for (const h of roads ? hydrantSpots(data.hydrants, roads, wall) : data.hydrants) {
       let hash = 0;
       for (const ch of h.id) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
       const key = Math.floor(h.x / HYDRANT_CELL) + ',' + Math.floor(h.z / HYDRANT_CELL);

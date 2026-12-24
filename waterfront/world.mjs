@@ -24,6 +24,7 @@ import {replaceHaslettTile,visitorTree} from './hyde-pier/visitor-site.mjs';
 import { restoreMarinaHouseTiles } from './marina-houses/parcels.mjs';
 import { correctEmbarcaderoRoads } from './embarcadero/junctions.mjs';
 import { correctHillstoneKerb } from './street-fixes/hillstone-kerb.mjs';
+import { correctStreetWidths, correctStreetWidthDetail } from './street-fixes/street-widths.mjs';
 import { correctEmbarcaderoStreetDetail } from './embarcadero/street-detail.mjs';
 import { registerMissionPalms } from './embarcadero/mission-palms.mjs';
 import { registerFerryPalms } from './embarcadero/ferry-palms.mjs';
@@ -101,7 +102,7 @@ export function removeStalePierBuildings(tile, sources) {
 }
 
 export function prepareStreetDetail(source) {
-  const detail = correctPier45PlazaStreetDetail(correctEastBeachStreetDetail(correctEmbarcaderoStreetDetail(correctPresidioStreetDetail({...source, markings: correctLombardMarkings(surveyedThirdCrossing(source.markings))}))));
+  const detail = correctPier45PlazaStreetDetail(correctEastBeachStreetDetail(correctStreetWidthDetail(correctEmbarcaderoStreetDetail(correctPresidioStreetDetail({...source, markings: correctLombardMarkings(surveyedThirdCrossing(source.markings))})))));
   // The northbound Drumm approach has a second working head and a suspended
   // Sacramento street name on the far curb. KartaView frames 4413433 and 4570115
   // bracket its position; the near-side signal retains the surveyed stop line.
@@ -148,7 +149,7 @@ export async function prepareWorldSliced(bytes, sourceRoads, boundary, again, pa
 }
 
 function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
-  const roads = again?.roads ?? correctLombardRoads(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads))));
+  const roads = again?.roads ?? correctLombardRoads(correctStreetWidths(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads)))));
   const packTiles = bytes instanceof Uint8Array ? decodeColliderPack(bytes).tiles : bytes;
   const landmarks = replaceLandmarkWorld(packTiles, 'sf').tiles;
   const ballpark = replaceBallparkTiles(landmarks);

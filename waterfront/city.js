@@ -88,6 +88,7 @@ import { cafeId, formerBuildings as oldMiraSite } from './city-facades/mira/site
 import { createPhotoFacades, photoShopIds } from './city-facades/index.js';
 import { cowellWarehouseId } from './city-facades/saigonese.js';
 import { correctPresidioTile } from './presidio/pavement.js';
+import { correctStreetWidthTile } from './street-fixes/street-width-ribbons.js';
 import { wharfPlanePrototype, planeSprayTexture } from './pier45/skystar-planes.js';
 import { StreetDetailLayer } from '../src/render/street-detail.ts';
 import { setArmLettering } from '../src/render/street-furniture.ts';
@@ -340,8 +341,10 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   const isSurface = (m) => m === shared.ground || m === shared.road || m === shared.roadUv || m === shared.freewayUv;
   // Steps: the streamer runs them inside its frame budget, before the tile is drawn.
   const prepareTile = function* (group) {
-    const pavement=correctPresidioTile(group,Array.from(terrain.map.values(),tile=>tile.ground).filter(Boolean));
+    const fields=Array.from(terrain.map.values(),tile=>tile.ground).filter(Boolean);
+    const pavement=correctPresidioTile(group,fields);
     if(pavement.removed)conformed.masonPavement=pavement;
+    correctStreetWidthTile(group,fields);
     group.updateMatrixWorld(true);
     yield;
     let moved = 0;
