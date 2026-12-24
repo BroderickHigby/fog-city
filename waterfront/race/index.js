@@ -27,7 +27,7 @@ import { buildCourses, courseCells } from './courses.mjs';
 import { prizeLine, prizeResult, prizeFor, dollars, raceLevel } from './ladder.mjs';
 import { createRaceRecords, bestRows, nextUp } from './records.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
-import { FIELD, PACK, FIELD_PACE, FIELD_SIZE, fieldOf, fieldSizeFor, fieldChase, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE } from './field.mjs';
+import { FIELD, PACK, FIELD_PACE, FIELD_SIZE, askedSize, fieldOf, fieldSizeFor, fieldChase, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE } from './field.mjs';
 import { nextCourseId } from './next-course.mjs';
 import { padBackCloses } from './menu-pad.mjs';
 import { prepareRaceBody, createGridBody, createFieldViews, createStandingsHud, createCourseMenu, holdParkGroups, ordinal } from './field-game.js';
@@ -79,11 +79,11 @@ const ACTIVE = ['grid', 'countdown', 'racing', 'banner', 'result'];
 const RIVALS = new Map([...FIELD, ...PACK].map((f) => ['race:' + f.id, f]));
 /** The rivals of the next race: fewer on a phone. `?raceCars=n` (2 to 24, the player's with them) sets the size for a measurement. */
 const handheld = Boolean(globalThis.matchMedia?.('(pointer: coarse)').matches);
-const askedCars = Number(/[?&]raceCars=(\d+)/.exec(globalThis.location?.search ?? '')?.[1]);
+const askedCars = askedSize();
 // (and fewer on a machine that is slow as the player drives: its last frames, field.mjs fieldSizeFor. Read on the grid of a race.)
 const FRAMES = [];
 const seeFrame = (dt) => { if (dt > 0 && FRAMES.push(dt) > 180) FRAMES.shift(); };
-const entriesNow = () => fieldOf(askedCars >= 2 ? Math.min(askedCars, FIELD_SIZE.full) : fieldSizeFor(FRAMES, handheld));
+const entriesNow = () => fieldOf(askedCars ?? fieldSizeFor(FRAMES, handheld));
 let entries = entriesNow();
 /** The rivals whose smoke, spray and marks are drawn: the nearest to the camera. */
 const FX_CARS = handheld ? 5 : 8;

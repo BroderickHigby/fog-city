@@ -352,7 +352,7 @@ for x in (-.66, -.48, -.30, .30, .48, .66):
     V = [(p[0] + d, p[1], p[2]) for d in (-.005, .005) for p in fin]
     add('fin', V, [(0, 1, 2, 3, 4), (9, 8, 7, 6, 5)] + [(i, (i + 1) % 5, (i + 1) % 5 + 5, i + 5) for i in range(5)], 'carbon', flat=True)
 
-# ---- black openings, laid 3 mm over the skin: nose, doors, tail corners ----------------------------
+# ---- black openings, laid over the skin: nose, doors, tail corners ----------------------------
 def skin(o):
     return BVHTree.FromPolygons([o.matrix_world @ v.co for v in o.data.vertices], [tuple(p.vertices) for p in o.data.polygons])
 
@@ -369,7 +369,7 @@ def curve(points, n):
     return np.column_stack([np.polyval(np.polyfit(t, p[:, 0], k), q), np.polyval(np.polyfit(t, p[:, 1], k), q)])
 
 
-def opening(name, tree, one, two, place, mat, n=16, m=26, out=.003, least=None):
+def opening(name, tree, one, two, place, mat, n=16, m=26, out=.007, least=None):
     """A patch between the lines `one` and `two`, dropped on `tree`; `place(a, z)` gives a ray (from, along)."""
     A, B = curve(one, m), curve(two, m)
     P = np.zeros((m, n, 3))
@@ -389,7 +389,7 @@ nose = np.array([body_skin.ray_cast(Vector((x, 4, .30)), Vector((0, -1, 0)))[0].
 nose = np.polyval(np.polyfit(X ** 2, nose, 4), X ** 2) - .045
 # (down to the splitter, over the holes the old corner blades leave)
 opening('mouth', body_skin, [(-.68, .335), (-.62, .26), (-.55, .134)], [(.68, .335), (.62, .26), (.55, .134)],
-        lambda a, z: ((a, 4, z), (0, -1, 0)), 'trim_black', n=61, m=18, least=lambda a: np.interp(a, X, nose) - .012)
+        lambda a, z: ((a, 4, z), (0, -1, 0)), 'trim_black', n=61, m=18, out=.014, least=lambda a: np.interp(a, X, nose) - .012)
 grid('splitter', np.stack([np.column_stack([X * k, nose + d, np.full(61, z) + .02 * (np.abs(X) / .86) ** 4]) for k, d, z in
                            ((.98, -.05, .150), (1.0, .030, .137), (1.012, .052, .134), (1.012, .052, .126), (.98, -.10, .120))]), 'carbon', sharp=30)
 for s in (-1, 1):

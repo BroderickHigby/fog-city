@@ -12,7 +12,7 @@
 // S6: ride along (the game's own tour) with one tap to take the wheel, one marker on the map at all
 //     times, and one-thumb steering help on a phone (thumb-help.mjs).
 import { buildCourse } from '../race/courses.mjs';
-import { gridSlots, OPENING_SLOT } from '../race/field.mjs';
+import { openingSlot } from '../race/field.mjs';
 import { toLocal } from '../../src/geo/project.ts';
 import { fareDirection } from '../fare-arrows.mjs';
 import { OPENING_COURSE, OPENING_SIGHTS, SIGHT_SHOW, sightAt, openingWanted, needsGridPlace } from './opening-course.mjs';
@@ -80,7 +80,7 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** The player's place on the opening race's grid (The Embarcadero by the Ferry Building): { x, z, heading }, or null without the course. */
 export function openingGrid(roads) {
-  try { return roads ? gridSlots(buildCourse(roads, OPENING_COURSE))[OPENING_SLOT] : null; } catch { return null; }
+  try { return roads ? openingSlot(buildCourse(roads, OPENING_COURSE)) : null; } catch { return null; }
 }
 
 // A completed fare stays on the meter. Keep the cab reserved only until the
@@ -124,7 +124,7 @@ export function attachSticky(ctx) {
   try {
     if (roads) {
       opening.course = buildCourse(roads, OPENING_COURSE);
-      opening.grid = gridSlots(opening.course)[OPENING_SLOT];
+      opening.grid = openingSlot(opening.course);
     }
   } catch (error) { console.warn('Opening course unavailable', error); opening.wanted = false; }
   // If the road graph lacks this course, keep the regular drive menu accessible.
