@@ -1,13 +1,15 @@
 import { expect, test } from "@playwright/test";
 
-// A hill run on the skateboard (waterfront/skateboard) in the real game: out of the car and onto the board at the top of
+// The falling body in the real game: a hill run on the skateboard, and a dive out of a moving car (waterfront/bail).
+//
+// The hill run (waterfront/skateboard): out of the car and onto the board at the top of
 // Hyde Street, down to the water on the game's own streets, among its own cars and people, and back at the wheel.
 type Info = { phase: string; s: number; d: number; length: number; clock: number; speed: number; falls: number; score: { points: number; air: number; top: number } };
 type Result = { hill: string; points: number; stars: number; cash: number; falls: number; topMph: number; lines: string[] };
 type Game = {
   __waterfront: {
-    info(): { mode: string; walking?: unknown; car: { x: number; z: number; speed: number } };
-    advance(n?: number): number; film(o: { clock: boolean } | null): boolean; placeCar(x: number, z: number, heading: number): boolean;
+    info(): { mode: string; onFoot: { x: number; z: number; speed: number } | null; car: { x: number; z: number; speed: number; lateral: number } };
+    advance(n?: number): number; film(o: { clock: boolean } | null): boolean; placeCar(x: number, z: number, heading: number, speed?: number): boolean;
   };
   __fogSkate: {
     on: boolean; top(id: string): { x: number; z: number; heading: number }; info(): Info | null; stop(): void; drive(): boolean;
@@ -16,7 +18,7 @@ type Game = {
   __skateDone?: Result;
 };
 
-test("a hill run on the skateboard: down Hyde Street to the water, and back in the car", async ({ page }) => {
+test("a hill run on the skateboard: down Hyde Street to the water, and back in the car; then out of the car at 30 mph", async ({ page }) => {
   test.setTimeout(1_200_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error)));
@@ -52,5 +54,27 @@ test("a hill run on the skateboard: down Hyde Street to the water, and back in t
   const after = await page.evaluate(() => { const w = window as unknown as Game; return { drove: w.__fogSkate.drive(), on: w.__fogSkate.on, car: w.__waterfront.info().car }; });
   expect(after).toMatchObject({ drove: true, on: false });
   expect(Math.hypot(after.car.x - top.x, after.car.z - top.z)).toBeGreaterThan(450);
+  // F at 30 mph: the driver tumbles after the car and stands again, and the empty car rolls on and comes to rest.
+  const dive = await page.evaluate((top) => {
+    const w = (window as unknown as Game).__waterfront, seen: { t: number; driver: number; speed: number; car: number; rolling: number }[] = [];
+    w.placeCar(top.x, top.z, top.heading, 13.4);
+    w.advance(10);
+    const from = w.info().car;
+    for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key: "f", bubbles: true }));
+    for (let i = 1; i <= 100; i++) {
+      w.advance(15);
+      const { onFoot, car } = w.info();
+      if (!onFoot) break;
+      seen.push({ t: i / 4, driver: Math.hypot(onFoot.x - from.x, onFoot.z - from.z), speed: onFoot.speed, car: Math.hypot(car.x - from.x, car.z - from.z), rolling: Math.hypot(car.speed, car.lateral) });
+    }
+    return seen;
+  }, top);
+  expect(dive, "out of the car, and on foot from then on").toHaveLength(100);
+  expect(dive[0]!.speed, "the body keeps the speed of the car").toBeGreaterThan(5);
+  expect(dive[1]!.rolling, "the car goes on by itself").toBeGreaterThan(5);
+  const end = dive.at(-1)!;
+  expect(end.driver).toBeGreaterThan(8);
+  expect(end.car, "farther than the driver").toBeGreaterThan(end.driver);
+  expect(Math.abs(end.speed) + end.rolling, "both at rest: " + JSON.stringify(end)).toBe(0);
   expect(errors).toEqual([]);
 });

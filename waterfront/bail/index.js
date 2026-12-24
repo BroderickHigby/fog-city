@@ -1,0 +1,67 @@
+// Getting out while the car moves, joined to the game (main.js jumpOut): a step out that jogs on, or a dive that the
+// walker is moved by until the driver stands again (on-foot.js mount). README.md has the whole of it.
+//
+//   const bail = createBail({ walking, height(x, z), camera, audio })
+//   bail.leave(car, { halfWidth, roof }) -> { kind: 'step' | 'dive', foot, rider } or null: no room, or the car stands still
+import { DT } from '../../src/sim/contract.ts';
+import { makeFoot } from '../../src/sim/foot.ts';
+import { createRiderBody } from '../skateboard/body.js';
+import { createBoardSound } from '../skateboard/sound.js';
+import { thingsFrom } from '../skateboard/things.mjs';
+import { BAIL, beside, createDive, exitKind, velocityOf, wayOut } from './bail.mjs';
+
+export function createBail({ walking, height, audio }) {
+  const body = createRiderBody();
+  let dives = 0;
+  function dive(car, { halfWidth, roof }) {
+    let own = car;
+    const space = {
+      height: (x, z, y) => Math.max(walking.space.height(x, z, y), height(x, z)), wall: walking.space.wall,
+      things: (p) => thingsFrom(walking.space.circles(p), p.y, Math.hypot(own.x - p.x, own.z - p.z) < 12 ? own : null),
+    };
+    const around = space.things(car).filter((t) => t.key !== 'taxi');
+    const free = (p) => !space.wall(p.x, p.z, car.y) && around.every((t) => Math.hypot(t.x - p.x, t.z - p.z) > (t.r ?? Math.max(t.box.hl, t.box.hw)) + 0.4);
+    const { side } = wayOut(car, halfWidth, free);
+    const run = createDive(car, space, { side, halfWidth, roof, spin: [0.6, -0.8, 0.2, -0.3][dives++ % 4] });
+    let sound = null, before = run.joints().map((q) => [...q]), last = before, was = run.at(), now = was;
+    const between = (a, b, k) => a + (b - a) * k;
+    const eye = { ...now };
+    return {
+      step(input, jump, taxi) {
+        own = taxi;
+        before = last; was = now;
+        for (const e of run.step(DT)) if (e.type === 'thud') { sound ??= createBoardSound(audio); sound.hit('thud', Math.min(1, e.speed / 9)); }
+        last = run.joints().map((q) => [...q]); now = run.at();
+        if (run.phase === 'done') walking.dismount();
+      },
+      walker: (w) => ({ ...w, ...run.at(), vy: 0, grounded: true, dodge: null }),
+      eye: () => eye,
+      before: () => body.restore(),
+      draw(root, dt, alpha, contact) {
+        for (const k of ['x', 'y', 'z', 'heading', 'speed']) eye[k] = between(was[k], now[k], alpha);
+        if (root) body.pose(root, last.map((q, i) => q.map((v, a) => between(before[i][a], v, alpha))));
+        const floor = space.height(eye.x, eye.z, eye.y + 0.5);
+        if (eye.y - floor < 1.5) contact.add(eye.x, floor, eye.z, eye.heading, 0.6, 0.8);
+      },
+      off() { body.restore(); const s = sound; if (s) setTimeout(() => s.dispose(), 600); },
+      get phase() { return run.phase; },
+    };
+  }
+  return {
+    leave(car, size) {
+      const v = velocityOf(car), speed = Math.hypot(v.x, v.z), kind = exitKind(speed, car.grounded);
+      if (kind === 'door') return null;
+      if (kind === 'step') {
+        // Down beside the car, on the side with room, at the car's own pace.
+        const way = speed > 0.5 ? Math.atan2(v.x, -v.z) : car.heading;
+        for (const side of [-1, 1]) {
+          const p = beside(car, side * (size.halfWidth + 0.75)), foot = walking.standAt(car, p.x, p.z, way);
+          if (foot) return { kind, foot: { ...foot, speed }, rider: null };
+        }
+      }
+      const rider = dive(car, size), at = rider.walker({});
+      return { kind: 'dive', foot: makeFoot(at.x, at.y, at.z, at.heading), rider };
+    },
+    BAIL,
+  };
+}

@@ -84,7 +84,8 @@ export function promptFor({ onFoot, target = null, vehicle = 'taxi', speed = 0, 
     return { label: 'F · Step off · ' + keys, action: 'leave' };
   }
   const limit = vehicle === 'tram' ? TAKE_SPEED : STOP_SPEED;
-  if (Math.abs(speed) > limit) return { label: vehicle === 'tram' ? 'Slow down to get off' : 'Stop to get out', action: null };
+  // (a car is left at any speed: waterfront/bail)
+  if (Math.abs(speed) > limit) return vehicle === 'tram' ? { label: 'Slow down to get off', action: null } : { label: 'F · Jump out', action: 'jump' };
   return { label: vehicle === 'tram' ? 'F · Get off' : 'F · Get out', action: 'leave' };
 }
 

@@ -30,9 +30,9 @@ const APART = [['crown', 'shL', 0.2], ['crown', 'shR', 0.2], ['crown', 'hipL', 0
 
 /**
  * A fall from the joints `points` at the velocity of `hit` (ride.mjs 'bail': { vx, vy, vz, nx, nz, why, low (over the hood of a car) }). `spin` -1..1
- * turns the body a little to one side as it goes, so no two falls look alike.
+ * turns the body a little to one side as it goes, so no two falls look alike. `most`: it ends after this long in all cases (s).
  */
-export function startFall(points, hit, spin = 0) {
+export function startFall(points, hit, spin = 0, most = FALL.most) {
   const p = points.map((q) => [...q]), rods = RODS.map(([a, b]) => [a, b, len(sub(p[a], p[b]))]);
   const v = [hit.vx, hit.vy, hit.vz], into = Math.min(0, v[0] * hit.nx + v[2] * hit.nz), speed = Math.hypot(hit.vx, hit.vz);
   const middle = p[J.hipL].map((c, i) => (c + p[J.hipR][i]) / 2);
@@ -46,7 +46,7 @@ export function startFall(points, hit, spin = 0) {
   const w = add(over, twist);
   const dt = 1 / 120;
   const was = p.map((q) => { const o = cross(w, sub(q, middle)); return sub(q, [(base[0] + o[0]) * dt, (base[1] + o[1]) * dt, (base[2] + o[2]) * dt]); });
-  return { p, was, rods, t: 0, rest: 0, hits: 0, done: false };
+  return { p, was, rods, most, t: 0, rest: 0, hits: 0, done: false };
 }
 
 /** One tick (1/60 s). env as in ride.mjs. Mutates and returns the fall. `thud` is the hardest landing of the tick (m/s). */
@@ -69,7 +69,7 @@ export function stepFall(fall, env) {
   for (let i = 0; i < JOINTS; i++) fastest = Math.max(fastest, len(sub(p[i], was[i])) / dt);
   fall.t += 1 / 60;
   fall.rest = fastest < FALL.still * 3 && speedOf(fall) < FALL.still ? fall.rest + 1 / 60 : 0;
-  fall.done = fall.rest > FALL.restFor || fall.t > FALL.most;
+  fall.done = fall.rest > FALL.restFor || fall.t > fall.most;
   return fall;
 }
 /** How fast the middle of the body moves (m/s). */

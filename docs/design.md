@@ -1368,3 +1368,7 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   passes of cars and speed. A fall is a physics fall of the player's own body on the real street; it costs points, shows no
   injury, and the rider gets up and rides on. Nobody on foot is touched, and a close pass of a person pays nothing. It is a
   mission of the shared mission start. Code: `waterfront/skateboard/`; `?skate=off` turns it off.
+- 2026-12-24: **Out of the car while it moves** (user: "I should be able to get out of the car ... in the middle of the car
+  moving"). F works at any speed outside a race: a step out below 10 mph, above it a dive and a tumble with the speed of
+  the car, then up again. The empty car rolls on by its own physics and is parked at rest. Slapstick: no injury, and
+  nobody on foot is touched. Code: `waterfront/bail/`.

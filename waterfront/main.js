@@ -72,6 +72,8 @@ import {drawBridgeGates} from './city-surfaces/bridge-gates.js';
 import { createCameraInput } from './camera-input.js';
 import { addLagoonWalk } from './fishermans-wharf/lagoon-walk.js';
 import { createOnFoot } from './on-foot.js';
+import { createBail } from './bail/index.js';
+import { ROLL, emptyInput, rollOn } from './bail/bail.mjs';
 import { TIMING as DRIVER_DOOR, walkToward, turnToward, worldXZ } from './driver-door/script.mjs';
 import { createWestBluff } from './marine-drive/west-bluff.js';
 import { addRestaurantDoors } from './soma-streets/golden-eye.js';
@@ -1266,6 +1268,7 @@ async function start() {
   function leaveRide() {
     if (doorBusy()) return;
     if (riding.tram) { leaveTram(); return; }
+    if (jumpOut()) return;
     // Through the driver's door, as from the taxi; with no room at either door, the old switch.
     const stopped = car.grounded && Math.hypot(car.speed, car.lateral) <= 0.4;
     const rideDoor = riding.view.driverDoor;
@@ -1310,7 +1313,7 @@ async function start() {
     const p = walking.player;
     if (!p || doorWalk || staged || walking.busy) return null;
     const list = [];
-    if (walking.canEnter(car)) list.push({ kind: 'taxi', d: bodyDistance({ state: car, model: { dimensions: { halfLength: CAR.halfLength, halfWidth: CAR.halfWidth } } }, p.x, p.z) });
+    if (walking.canEnter(car) && !(empty && Math.hypot(car.speed, car.lateral) > ROLL.board)) list.push({ kind: 'taxi', d: bodyDistance({ state: car, model: { dimensions: { halfLength: CAR.halfLength, halfWidth: CAR.halfWidth } } }, p.x, p.z) });
     for (const v of parked.cars) {
       if (v.taken || !near(v, p, REACH)) continue;
       if (v.model.sports && !walking.canEnter(v.state)) continue;
@@ -1337,11 +1340,12 @@ async function start() {
     // (in a race only to take Dax's car: out of the taxi beside it, and on foot to it or back in)
     if (race.locked() && !walking.player && !race.canLeave(car)) { race.refuse(); return true; }
     if (doorBusy() || staged || rideLoading) return true;
-    if (riding) { leaveRide(); return true; }
+    if (riding && !walking.player) { leaveRide(); return true; }
     if (doorWalk) { doorWalk = null; unstageRide(); return true; }
     if (!walking.player) { toggleWalking(); return true; }
     const t = interactTarget();
     if (!t) return false;
+    if (t.kind !== 'taxi') parkEmpty(); // (another car: the empty one stops where it is)
     if (t.kind === 'taxi') toggleWalking();
     else if (t.kind === 'sports') approachRide(t.v);
     else if (t.kind === 'family') enterRide(t.v);
@@ -1539,7 +1543,51 @@ async function start() {
   const RIDE_ARRIVE = .55, RIDE_STEP = .9, RIDE_FACING = 1.7, RIDE_PACE = .8;
   const taxiOrCar = () => car;
   const forcedDoor = params.get('driverDoor');
+  // Out of a car that moves (waterfront/bail): the driver steps or dives out, and the car (`empty`) rolls on by itself.
+  let empty = null, jogOut = 0, bodyAsked = false;
+  const bail = createBail({ walking, height: (x, z) => ground(x, z) + tireHeight(x, z), audio: () => streetAudio });
+  const vehicleSize = () => ({ halfWidth: (riding?.view.family && riding.record.model.dimensions?.halfWidth) || CAR.halfWidth, roof: (riding && riding.record.model.dimensions?.bodyHeight) || CAR.bodyHeight });
+  /** The driver leaves the car as it moves. False: it stands (the door), or it is not that kind of vehicle. */
+  function jumpOut() {
+    if (riding?.tram || race.locked() || suspension.tumble || waterCrash.info().phase !== 'driving') return false;
+    const left = bail.leave(car, vehicleSize());
+    if (!left) return false;
+    if (mode === 'tour') chooseMode('driver');
+    cancelDriverDoor();
+    eyeLevel = false;
+    empty = { t: 0, still: 0, pull: simTick % 2 ? 1 : -1 };
+    // The camera goes on from the car to the driver: no cut.
+    footChase(car, 1, true, suspension.offset, cameraInput.sample(0, currentPad()));
+    walking.begin(left.foot);
+    if (left.rider) walking.mount(left.rider);
+    jogOut = left.rider ? 0 : bail.BAIL.jog;
+    menu(false);
+    syncWalkingControls(false, true);
+    return true;
+  }
+  /** The empty car has come to rest (or is left where it is): a parked car like any other. */
+  function parkEmpty() {
+    if (!empty) return;
+    empty = null;
+    car = { ...car, speed: 0, lateral: 0, yawRate: 0 };
+    previousCar = car;
+    if (riding) parkRide();
+  }
+  /** After the empty car's step: at rest it is parked; on its roof it is set on its wheels; in the bay it comes back on a street. */
+  function stepEmpty() {
+    const p = walking.player;
+    if (waterEntry(car, DT, levelAt) || crashReset(suspension)) {
+      const wet = !suspension.tumble, at = (wet && recoveryPose(car, roads, world, ground, nearbyObjects)) || { x: car.x, z: car.z, heading: car.heading, y: ground(car.x, car.z) };
+      if (wet) streetAudio?.waterBurst();
+      car = makeCar(at.x, at.z, at.heading, at.y);
+      suspension = restingSuspension(wheelSupports(car, tireHeight));
+      previousSprings = suspension;
+      bodyFilter.reset();
+      parkEmpty();
+    } else if (rollOn(empty, car, !suspension.tumble, Math.hypot(p.x - car.x, p.z - car.z), DT)) parkEmpty();
+  }
   function cancelDriverDoor() {
+    empty = null;
     doorWalk = null;
     unstageRide();
     takeover.cancel();
@@ -1569,9 +1617,17 @@ async function start() {
     // Mid-sequence the player has control again in under three seconds; a second press
     // during the walk to the door calls it off.
     if (doorBusy() || rideLoading) return;
-    if (riding) { leaveRide(); return; }
+    if (riding && !walking.player) { leaveRide(); return; }
     if (doorWalk) { doorWalk = null; unstageRide(); return; }
     if (walking.player) {
+      if (empty && walking.canEnter(car)) {
+        // Back into the car while it still rolls: a hop in, at a walking pace only.
+        if (Math.hypot(car.speed, car.lateral) > ROLL.board) return;
+        empty = null;
+        walking.enter();
+        syncWalkingControls();
+        return;
+      }
       if (!walking.canEnter(car)) {
         const v = nearbyRide();
         if (v) approachRide(v);
@@ -1582,6 +1638,7 @@ async function start() {
       walking.enter();
     } else {
       if (promenade?.holdCab() || door.fraction > 0) return;
+      if (jumpOut()) return;
       const stopped = car.grounded && Math.hypot(car.speed, car.lateral) <= 0.4;
       const plan = stopped ? cab.driverDoor.plan('exit', car, walking, {prefer:forcedDoor}) : null;
       if (plan && cab.driverDoor.start('exit', plan, {car})) {
@@ -2381,11 +2438,17 @@ async function start() {
     // (B on the race result card: Back to the shift, not the door; race/menu-pad.mjs)
     if (walkPad && !walkPadHeld && !race?.padBack(car)) useKey();
     walkPadHeld = walkPad;
+    // (the walking body loads during the first drive, so a dive out of the car has it at once; on a phone at the first exit)
+    if (!bodyAsked && mode === 'driver' && simTick > 1200 && !touchScreen.matches && !race.locked()) { bodyAsked = true; walking.preload(); }
     if (doorWalk) stepDoorWalk(pad);
     else if (walking.player) {
       const forward = Number(foot('w','arrowup')) - Number(foot('s','arrowdown'));
       const stickY = pad?.axes[1] ?? 0;
-      walking.step(touchDriving ? touch.walkInput() : {
+      const jog = jogOut > 0 && !walking.riding ? jogOut : 0;
+      jogOut = Math.max(0, jogOut - DT);
+      // (the stride out of a moving car runs on for a moment, unless the player walks already)
+      if (jog && !forward && !stickY && !touchDriving) walking.step({ steer: 0, throttle: 1, brake: 0, actions: 0 }, car, walking.player.speed / 3.5 * Math.min(1, .97 + jog * .03));
+      else walking.step(touchDriving ? touch.walkInput() : {
         steer: Number(foot('d','arrowright')) - Number(foot('a','arrowleft')) || manual.steer,
         throttle: forward || (Math.abs(stickY) > .14 ? -stickY : 0),
         brake: Number(foot('shift') || pad?.buttons[11]?.pressed), actions:0,
@@ -2506,7 +2569,7 @@ async function start() {
     const handlingDoor = rider?.state === 'boarding' || rider?.state === 'exiting' || doorBusy() ||
       (rider?.state === 'boarded' && !fareTarget(fare));
     const raceAuto = race.autopilot();
-    const input = walking.player || handlingDoor ? {throttle:0,steer:0,brake:1,actions:0}
+    const input = empty ? emptyInput(empty.t, empty.pull) : walking.player || handlingDoor ? {throttle:0,steer:0,brake:1,actions:0}
       : race.brakesHeld() || multiplayer?.held() ? {throttle:0,steer:manual.steer,brake:1,actions:0}
         : raceAuto ? (pos.s > raceAuto.stopAt ? {throttle:0,steer:0,brake:1,actions:0} : raceAuto.drive?.(car, pos)
           ?? tourInput(navigation, car, pos, null, raceAuto.cruise, navigation.lane(pos.s) + (navigation.street(pos.s).oneway ? 1.8 : 0)))
@@ -2529,7 +2592,7 @@ async function start() {
     roadFeel = surface.sample(car, suspension, curbs.contact);
     // The per-car step (waterfront/race/car-step.mjs): tyre limits, then the sim's car step and the springs.
     const limits = carLimits(car, suspension, roadFeel.wheels, wetness, { manual: mode === 'driver' && !handlingDoor, tour: mode === 'tour' && !handlingDoor,
-      handbrake: touchDriving ? touch.has('drift') : foot(' ') || (pad?.buttons[5]?.value ?? 0) > .5,
+      handbrake: empty ? false : touchDriving ? touch.has('drift') : foot(' ') || (pad?.buttons[5]?.value ?? 0) > .5,
       kickdown: mode === 'driver' && Boolean(input.kickdown), ride: riding && !riding.tram ? riding.view : null, tune: race.drive(tuneNow(), input, car, DT) });
     if (riding && !riding.tram && riding.view.family && input.throttle > 0) input.throttle *= riding.view.drive.power;
     // Let the gearbox ease torque during the same upshift heard in the engine (the electric taxi has none).
@@ -2538,12 +2601,13 @@ async function start() {
     const contacts = [];
     const parkedTaxi = taxiPark && !race.ownsTaxi() && Math.hypot(taxiPark.car.x - car.x, taxiPark.car.z - car.z) < 12 ? carCircles(taxiPark.car) : [];
     const aboard = Boolean(riding?.tram);
-    const obstacles = walking.player || aboard ? [] : knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)]));
+    const parkedHere = Boolean(walking.player) && !empty;
+    const obstacles = parkedHere || aboard ? [] : knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)]));
     chase.cars = carsAmong([...obstacles, ...race.bodies(car)]); // (the camera comes in front of a car behind: chase-room.mjs)
     let advanced = car;
-    if (!walking.player && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,
+    if (!parkedHere && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,
       dimensions: riding?.view.family ? riding.view.drive.dimensions ?? undefined : undefined, limits, roadFeel, tireHeight, dt: DT, player: true, rideSurface: rampTrucks.rideSurface(car) }));
-    if (!walking.player && !aboard) {
+    if (!parkedHere && !aboard) {
       car = knocks.step(car, DT, contacts);
       // (a rocket blast's lift and roll on the player's car: waterfront/race/rockets)
       if (rockets) ({ car, suspension } = rockets.applyToPlayer(car, suspension, contacts));
@@ -2556,13 +2620,15 @@ async function start() {
     if (driverDoorEvents.length) suspension = driverDoor.kick(suspension, driverDoorEvents);
     suspension = collisionJolt(suspension, before, advanced, contacts, DT);
     resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden, dt: DT });
-    if (crashReset(suspension) || race.autoRejoin?.()) { recover(); return; } // (a flipped car is put back: race/crash-view.js; the prompt: reset-hint/)
+    if (empty) stepEmpty();
+    else if (crashReset(suspension) || race.autoRejoin?.()) { recover(); return; } // (a flipped car is put back: race/crash-view.js; the prompt: reset-hint/)
     const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle, puddleAt: tirePuddleAt });
     trails.tick(tires, DT);
     race.setTires(tires);
     const actuator = pad?.vibrationActuator;
     if (
       mode === 'driver' &&
+      !walking.player &&
       gamepadDriving &&
       simTick >= nextPulse &&
       actuator?.playEffect &&
@@ -2801,17 +2867,17 @@ async function start() {
         guide = footGuide({ drivable: guideCar, racing, fare: onFare, taxi });
       }
     }
-    actPrompt = promptFor({ onFoot: Boolean(walking.player), target: actTarget, vehicle: riding?.tram ? (riding.tram.system === 'cable' ? (riding.tram.gripman ? 'grip' : 'cable') : 'tram') : riding ? 'car' : 'taxi', speed, busy, name: actTarget?.name, guide });
+    actPrompt = promptFor({ onFoot: Boolean(walking.player), target: actTarget, vehicle: riding?.tram && !walking.player ? (riding.tram.system === 'cable' ? (riding.tram.gripman ? 'grip' : 'cable') : 'tram') : riding ? 'car' : 'taxi', speed, busy, name: actTarget?.name, guide });
     if (!walking.player && !riding && !busy && (promenade?.holdCab() || door.fraction > 0)) actPrompt = { label: 'Wait for your rider', action: null };
     if (riding?.tram && performance.now() < tramRefused) actPrompt = { label: 'No room to step off here', action: null };
     if (race.locked() && !walking.player && !race.canLeave(car)) actPrompt = { label: '', action: null };
     const navigating = fare?.parkRide && fareTarget(fare) && !walking.player && !riding;
-    // ("Stop to get out" while driving the taxi says nothing a player needs: the F prompt shows once stopped)
-    const idleHint = !walking.player && !riding && !actPrompt.action && actPrompt.label === 'Stop to get out';
+    // (no words while driving: F gets out at any speed, the F prompt shows once stopped; the menu has "Jump out")
+    const idleHint = !walking.player && actPrompt.action === 'jump';
     if (navigating || idleHint) actPromptView.hide();
     else actPromptView.set(actPrompt.label, Boolean(actPrompt.action));
     const action = $('touch-interact');
-    action.hidden = !actPrompt.action;
+    action.hidden = !actPrompt.action || actPrompt.action === 'jump';
     // On touch the action is a real button, so it needs only the verb and targeted vehicle.
     const touchLabel = actPrompt.label.replace(/^F · /, '').split(' · ')[0];
     if (actPrompt.action && action.textContent !== touchLabel) action.textContent = touchLabel;
@@ -3009,7 +3075,7 @@ async function start() {
       riderId: rider?.state==='leaving'||rider?.state==='gone' ? null : rider?.id,
       riderSeated: rider?.state === 'boarded',
     });
-    riding?.view.occupants.update(dt, { driverSeated: true, steer: rendered.car.steer });
+    riding?.view.occupants.update(dt, { driverSeated: !walking.player, steer: rendered.car.steer });
     staged?.view.occupants.update(dt, { driverSeated: false });
     // The driver of an occupied car: pulled out, down on the pavement, up, and away.
     takeover.frame(dt, { fast: hurryHeld(currentPad()), camera });
