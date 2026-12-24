@@ -12,7 +12,7 @@
 import { BAY, bayHeight, CORNICE, GARAGE, STAIRS, AWNING, SHOP, TILE_ROOF, CAR_TYPES, lin } from './kit.mjs';
 import { cleanRing, inside, rand, roofPlan, ringArea } from '../city-air/roof-detail.mjs';
 import { AIR_TREE_CLASSES } from '../city-air/trees.mjs';
-import { NB_EMBARCADERO } from '../street-repairs/sites.mjs';
+import { NB_EMBARCADERO, SB_BIKE_LANE } from '../street-repairs/sites.mjs';
 import { STREET_COLORS } from '../fleet-colors.mjs';
 import { POSTCARD_CAMERAS } from './postcard-cameras.mjs';
 import { createTreeClearance } from '../street-canopy/clearance.mjs';
@@ -131,6 +131,52 @@ export function parapetTop(b) {
   return b.topY + (plan.tower ? 1.0 + rand(String(b.id), 3) * 0.6 : 0.4 + rand(String(b.id), 3) * 0.7);
 }
 
+/** What stands at street level, by the assessor's use of the parcel: the width of a bay (m) and the share of each piece. */
+export const GROUND_FLOOR = Object.freeze({
+  'commercial retail': { bay: 5.4, shop: 0.86, awning: 0.4 },
+  'miscellaneous/mixed-use': { bay: 5.4, shop: 0.7, awning: 0.4 },
+  'commercial hotel': { bay: 5.8, shop: 0.5, awning: 0.6 },
+  'commercial office': { bay: 6.4, shop: 0.45, awning: 0 },
+  'commercial misc': { bay: 6, shop: 0.5, awning: 0.2 },
+  'industrial': { bay: 6.4, shop: 0.08, awning: 0, roller: 0.5 },
+});
+/** Fronts that another module dresses: the food stalls at Taylor and Jefferson stand along this one (wharf-west). */
+const DRESSED_FRONTS = new Set(['201006.0000607']);
+const SHOP_PAINT = [0x24302c, 0x3a2320, 0x20242c, 0x4a4a46, 0x6b5a45, 0x2d3f4a, 0xcfc9bc].map(lin);
+const ROLLERS = [0x8b8d8a, 0x6f7a80, 0x9a8f7c, 0x55605f].map(lin);
+
+/** Shopfronts, or an industrial building's roller doors, along one street face of `len` meters: it had none but the
+ * surveyed storefronts, so whole blocks met the sidewalk with a blank wall. Surveyed storefronts keep their place. */
+function groundFloor(b, face, len, at, ground, shops) {
+  const kind = GROUND_FLOOR[String(b.meta?.use ?? '').toLowerCase()];
+  if (!kind || len < 5 || DRESSED_FRONTS.has(String(b.id))) return [];
+  const out = [], n = Math.max(1, Math.floor((len - 0.8) / kind.bay)), w = (len - 0.8) / n, id = String(b.id);
+  const paint = pick(SHOP_PAINT, rand(id, 71));
+  let door = false;
+  for (let k = 0; k < n; k++) {
+    const u = 0.4 + (k + 0.5) * w, half = Math.min(w * 0.42, 2.7), lr = (m) => rand(`${id}:g${face}:${k}`, m);
+    const [x, z] = at(u, 0);
+    if (shops.some((s) => Math.hypot(s.x - x, s.z - z) < half + 2.8)) continue;
+    const heights = [-half, 0, half].map((d) => ground(...at(u + d, 0.5)));
+    const low = Math.min(...heights), high = Math.max(...heights), room = b.topY - high;
+    // On a hill the sill would hang in the air at one end: those bays keep their wall.
+    if (!(room > 3.7) || !(high - low < 0.45)) continue;
+    const roll = lr(1);
+    if (roll < kind.shop) {
+      out.push({ piece: 'shopfront', x, y: low - 0.02, z, sx: half * 2 / (SHOP.width + 0.5), sy: Math.min(1.12, (room - 0.35) / (SHOP.height + 0.18)), color: paint });
+      if (lr(2) < kind.awning && room > 4.2) {
+        out.push({ piece: 'awning', x, y: low + 2.62, z, sx: half * 1.9 / AWNING.width, sy: 1, color: pick(CLOTH, rand(id, 72)) });
+      }
+    } else if (roll < kind.shop + (kind.roller ?? 0)) {
+      out.push({ piece: 'garage', x, y: low - 0.02, z, sx: 1.15, sy: Math.min(1.2, (room - 0.3) / 2.6), color: pick(ROLLERS, rand(id, 73)) });
+    } else if (!door) {
+      door = true;
+      out.push({ piece: 'door', x, y: low, z, sx: 1.15, sy: 1, color: pick(DOORS, rand(id, 74)) });
+    }
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ buildings
 /** Half the wall that each entry takes, with its steps or frame, and the least wall between the two (m). */
 const DOOR_HALF = STAIRS.width / 2 + 0.16, GARAGE_HALF = GARAGE.width / 2 + 0.2, ENTRY_GAP = 0.06;
@@ -150,7 +196,7 @@ function apart(entry, garage, wide, u0, lw) {
 
 /**
  * Pieces for one building. ctx: { index (roadIndex), ground(x, z), district(x, z), shops: Map
- * buildingId -> storefront records }.
+ * buildingId -> storefront records, groundFloors: false leaves commercial blocks as they were (Low) }.
  * Returns { pieces, garages: [[x, z, halfWidth]] }.
  */
 export function planBuilding(b, ctx) {
@@ -205,6 +251,7 @@ export function planBuilding(b, ctx) {
     const year = Number.isFinite(meta.year) ? meta.year : null;
     const cornice = style === 'victorian' || style === 'edwardian' || (style === 'commercial' && year !== null && year < 1940 && !tall);
     if (style === 'commercial') {
+      if (ctx.groundFloors) for (const s of groundFloor(b, i, len, (u, o) => at(u, o), ctx.ground, shops)) P(s.piece, s.x, s.y, s.z, angle, s.sx, s.sy, 1, s.color);
       if (cornice) for (let u = 0; u < len - 0.5; u += 7.5) {
         const w = Math.min(7.5, len - u), [x, z] = at(u + w / 2, 0);
         if (w < 2.5) continue;
@@ -345,7 +392,8 @@ export function medianEdges(roads) {
 // Northbound, the right side carries the protected cycle lane and the
 // left faces the transit median. At the Ferry Building the opposite road
 // splits at Don Chee Way, so a reverse-edge lookup misses that median.
-const reserved = new Set(NB_EMBARCADERO);
+// The southbound side by the plaza has the same lane at its right curb and the same median.
+const reserved = new Set([...NB_EMBARCADERO, SB_BIKE_LANE.edge]);
 export const bothKerbsReserved = edge => reserved.has(edge.id);
 
 /** Which kerb sides of an edge may hold parked cars, and how full they are. */

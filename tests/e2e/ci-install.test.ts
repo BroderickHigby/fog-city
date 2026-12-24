@@ -1,10 +1,11 @@
-// CI's Playwright install steps stop a try that hangs and try again after a pause
-// (.github/scripts/playwright-install.sh). On 2026-12-24 the system package part (apt) hung for
-// 30 minutes on two pull requests, until the job limit cancelled the whole job.
+// CI's Playwright install steps stop a try that hangs, crawls or fails and try again from another
+// Ubuntu mirror (.github/scripts/playwright-install.sh). On 2026-12-24 the system package part (apt)
+// hung for 30 minutes on two pull requests, until the job limit cancelled the whole job; the same day
+// a mirror at 0.2 MB/s used up three tries of four minutes.
 // Playwright ignores this file (it only runs *.spec.ts).
 
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,66 +14,104 @@ import { describe, expect, it } from "vitest";
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const SCRIPT = join(ROOT, ".github/scripts/playwright-install.sh");
 
+/** All tries together end after this many seconds. */
+const SCRIPT_TOTAL = Number(/PLAYWRIGHT_TOTAL_SECONDS:-(\d+)/.exec(readFileSync(SCRIPT, "utf8"))?.[1]);
+/** A workflow step's own time limit in seconds; 0 when it has none. */
+const stepLimit = (step: string) => 60 * Number(/\n\s+timeout-minutes: (\d+)\n/.exec(step)?.[1] ?? 0);
+
 describe("Playwright install in CI", () => {
   it("every install step in ci.yml goes through the retry script and has a step time limit", () => {
     const ci = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
     expect(ci, "ci.yml runs playwright install without the retry script").not.toMatch(/run: pnpm exec playwright install/);
     const steps = ci.split(/\n(?=\s+- name: )/).filter((s) => s.includes("playwright-install.sh install"));
     expect(steps.length, "the two jobs each have a browser step and a system package step").toBe(4);
-    for (const s of steps) expect(s, `no timeout-minutes in:\n${s}`).toMatch(/\n\s+timeout-minutes: \d+\n/);
+    for (const s of steps) expect(stepLimit(s), `the step's limit cuts off the script's last try:\n${s}`).toBeGreaterThan(SCRIPT_TOTAL + 60);
   });
 });
 
 // The script needs GNU timeout, as on CI's Ubuntu runners (a Mac has no timeout command).
 describe.skipIf(process.platform !== "linux")("playwright-install.sh", () => {
-  // pnpm is a stand-in that counts its calls; sudo only records what it was asked, so the test
-  // never touches apt, dpkg or a running program.
+  // pnpm is a stand-in that counts its calls and notes which mirror each call would ask first.
+  // sudo records what it was asked and runs only the two harmless commands (du, and sed on the
+  // test's own mirror list), so the test never touches apt, dpkg or a running program.
   function run(pnpm: string, env: Record<string, string>) {
     const dir = mkdtempSync(join(tmpdir(), "playwright-install-"));
     try {
       const count = join(dir, "count");
-      writeFileSync(join(dir, "pnpm"), `#!/usr/bin/env bash\nn=$(( $(cat "${count}" 2>/dev/null || echo 0) + 1 ))\necho "$n" > "${count}"\n${pnpm}\n`);
-      writeFileSync(join(dir, "sudo"), `#!/usr/bin/env bash\necho "$*" >> "${join(dir, "sudo.log")}"\n`);
+      const mirrors = join(dir, "apt-mirrors.txt");
+      const downloads = join(dir, "downloads");
+      mkdirSync(downloads);
+      writeFileSync(mirrors, "http://azure.test/ubuntu/\tpriority:1\nhttps://archive.test/ubuntu/\tpriority:2\nhttps://security.test/ubuntu/\tpriority:3\n");
+      writeFileSync(join(dir, "pnpm"), `#!/usr/bin/env bash
+n=$(( $(cat "${count}" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "${count}"
+sort -t: -k3 -n "${mirrors}" | head -n 1 | cut -d/ -f3 >> "${join(dir, "asked")}"
+${pnpm}
+`);
+      writeFileSync(join(dir, "sudo"), `#!/usr/bin/env bash\necho "$*" >> "${join(dir, "sudo.log")}"\ncase "$1" in du|sed) exec "$@";; esac\n`);
       chmodSync(join(dir, "pnpm"), 0o755);
       chmodSync(join(dir, "sudo"), 0o755);
       const out = spawnSync("bash", [SCRIPT, "install-deps", "chromium"], {
-        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, PLAYWRIGHT_PAUSE_SECONDS: "0", ...env },
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, DOWNLOADS: downloads, PLAYWRIGHT_DOWNLOADS: downloads, PLAYWRIGHT_MIRRORS: mirrors, PLAYWRIGHT_PAUSE_SECONDS: "0", ...env },
         encoding: "utf8",
-        timeout: 30_000,
+        timeout: 40_000,
       });
-      const sudoLog = join(dir, "sudo.log");
       return {
         code: out.status,
         text: `${out.stdout}${out.stderr}`,
         calls: Number(readFileSync(count, "utf8")),
-        sudo: existsSync(sudoLog) ? readFileSync(sudoLog, "utf8") : "",
+        asked: readFileSync(join(dir, "asked"), "utf8").trim().split("\n"),
+        sudo: readFileSync(join(dir, "sudo.log"), "utf8"),
       };
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   }
 
-  it("stops a try that hangs, repairs the package install and passes on the next try", () => {
-    const r = run(`[ "$n" -gt 1 ] || sleep 30`, { PLAYWRIGHT_TRY_SECONDS: "1" });
-    expect(r.text).toContain("hung: stopped after 1 s (try 1 of 3)");
+  it("passes at once when the first try works, and shows its output", () => {
+    const r = run("echo installed", {});
+    expect(r.code).toBe(0);
+    expect(r.calls).toBe(1);
+    expect(r.text).toContain("\ninstalled\n");
+    expect(r.sudo).not.toContain("dpkg");
+    expect(r.asked).toEqual(["azure.test"]);
+  });
+
+  it("stops a try in which nothing moves, repairs the package install and asks the next mirror", () => {
+    const r = run(`[ "$n" -gt 1 ] || sleep 30`, { PLAYWRIGHT_STALL_SECONDS: "1" });
+    expect(r.text).toContain("nothing moved for 1 s (try 1 of 3)");
     expect(r.code).toBe(0);
     expect(r.calls).toBe(2);
     expect(r.sudo).toContain("pkill -x apt-get");
     expect(r.sudo).toContain("dpkg --configure -a");
+    expect(r.asked).toEqual(["azure.test", "archive.test"]);
   });
 
-  it("passes at once when the first try works", () => {
-    const r = run("exit 0", {});
+  it("stops a slow try after its limit, but lets the last one go on while its output moves", () => {
+    const r = run(`for i in 1 2 3 4 5 6; do echo "Get:$i"; sleep .6; done`, { PLAYWRIGHT_TRIES: "2", PLAYWRIGHT_TRY_SECONDS: "2", PLAYWRIGHT_STALL_SECONDS: "3" });
+    expect(r.text).toContain("not finished after 2 s (try 1 of 2)");
     expect(r.code).toBe(0);
-    expect(r.calls).toBe(1);
-    expect(r.sudo).not.toContain("dpkg");
+    expect(r.calls).toBe(2);
+    expect(r.asked).toEqual(["azure.test", "archive.test"]);
   });
 
-  it("fails with an error after the last try", () => {
-    const r = run("exit 3", { PLAYWRIGHT_TRIES: "2" });
-    expect(r.text).toContain("failed with exit code 3 (try 2 of 2)");
-    expect(r.text).toContain("::error::playwright install-deps chromium did not finish in 2 tries");
+  it("a file that grows counts as moving, without a line of output", () => {
+    const r = run(`for i in 1 2 3 4 5 6 7 8; do head -c 20000 /dev/zero >> "$DOWNLOADS/package"; sleep .5; done`, { PLAYWRIGHT_TRIES: "1", PLAYWRIGHT_STALL_SECONDS: "2" });
+    expect(r.code, r.text).toBe(0);
+    expect(r.calls).toBe(1);
+  });
+
+  it("ends at the limit for all tries together, even when the last one still moves", () => {
+    const r = run(`while :; do echo "Get"; sleep .3; done`, { PLAYWRIGHT_TRIES: "1", PLAYWRIGHT_TOTAL_SECONDS: "2" });
+    expect(r.text).toContain("not finished after 2 s (try 1 of 1)");
     expect(r.code).toBe(1);
-    expect(r.calls).toBe(2);
+  });
+
+  it("fails with an error after the last try, each from another mirror", () => {
+    const r = run("exit 3", {});
+    expect(r.text).toContain("exit code 3 (try 3 of 3)");
+    expect(r.text).toMatch(/::error::playwright install-deps chromium did not finish: 3 of 3 tries in \d+ s/);
+    expect(r.code).toBe(1);
+    expect(r.asked).toEqual(["azure.test", "archive.test", "security.test"]);
   });
 });
