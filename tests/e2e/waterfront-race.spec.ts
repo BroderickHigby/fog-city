@@ -109,7 +109,9 @@ const meterShowsWallet = (page: Page) => page.evaluate(() => {
 test("a race won from the grid to the line pays the stake and a purse; a race lost takes the stake, each once", async ({ page }) => {
   test.setTimeout(600_000);
   // (raceCars: under the software renderer the game would give this slow machine a smaller field)
-  await page.goto("/waterfront/?view=ferry&weather=clear&quality=low&perf=1&raceCars=24", { waitUntil: "domcontentloaded" });
+  // (rockets off: race 1 replays a winning grid from the field table, whose races have no rockets; a rival's
+  // rocket changes that race. Rockets in a race are tested in waterfront-rockets.spec.ts)
+  await page.goto("/waterfront/?view=ferry&weather=clear&quality=low&perf=1&raceCars=24&rockets=0", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => (window as unknown as { __waterfront?: Hooks }).__waterfront?.info().mode === "intro", null, { timeout: 600_000 });
   await page.evaluate(() => (document.getElementById("drive") as HTMLButtonElement).click());
   await page.waitForFunction(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().mode === "driver", null, { timeout: 600_000 });
