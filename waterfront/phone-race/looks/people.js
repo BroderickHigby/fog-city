@@ -12,6 +12,10 @@ import { createWalk, personOf } from './people-walk.mjs';
 import shapesUrl from './people.bin?url';
 import pictureUrl from './people.webp?url';
 
+let asked = null;
+/** Its picture comes as a picture, not as a file: the website asks for it at its start (main.js). */
+export const peoplePicture = () => (asked ??= new T.TextureLoader().loadAsync(pictureUrl));
+
 const SEEN_M = 170, SHADOW_M = 60, FULL_M = 32, MOST = 64, ROWS = 2048, WIDE = 1024; // (FULL_M: from there a body has 300 triangles. MOST: people in one picture. ROWS: of the picture of places; WIDE: corners in a row of the other one)
 
 const MOVE = /* glsl */ `
@@ -40,7 +44,7 @@ function moving(material, uniforms, { size, lo }) {
 
 /** Add them. Returns { group, update(dt, camera), dispose(), info() }. */
 export async function build({ scene, renderer, shadows = true, get = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} people`); return r.arrayBuffer(); }) }) {
-  const [bytes, picture] = await Promise.all([get(shapesUrl).then((b) => new Uint8Array(b)), new T.TextureLoader().loadAsync(pictureUrl), MeshoptDecoder.ready]);
+  const [bytes, picture] = await Promise.all([get(shapesUrl).then((b) => new Uint8Array(b)), peoplePicture(), MeshoptDecoder.ready]);
   Object.assign(picture, { colorSpace: T.SRGBColorSpace, flipY: false, anisotropy: 2 });
   const long = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true), { clips, box, bodies } = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + long))), blocks = bytes.subarray(4 + long), part = ([at, length]) => blocks.subarray(at, at + length);
   const moments = clips.reduce((n, [, count]) => n + count, 0), full = Math.max(...bodies.map((it) => it.ids)), less = Math.max(...bodies.map((it) => it.light));

@@ -27,7 +27,7 @@ import { build as buildBarriers } from './looks/barriers.js';
 import { matteStreet } from './looks/even-light.mjs';
 import { build as buildFinish } from './looks/finish.js';
 import { build as buildStreetcar } from './looks/streetcar.js';
-import { build as buildPeople } from './looks/people.js';
+import { build as buildPeople, peoplePicture } from './looks/people.js';
 import PARKED from './looks/parked.json';
 import { lightGround } from './looks/ground.js';
 import { weatherWalks } from './looks/surfaces.js';
@@ -89,7 +89,7 @@ async function boot() {
   let ready = 0;
   const bar = () => hud.loading(!ahead ? ready : ready < 1 ? ahead.part(ready) : ahead.later());
   const step = (name, more) => { trace.step(name, more); ready = (steps.indexOf(name) + 1) / steps.length; bar(); };
-  if (ahead) { ahead.here(bar); loadPicture(); shadowPicture(4); } // (these two come as pictures, not as files: ask for them now)
+  if (ahead) { ahead.here(bar); loadPicture(); shadowPicture(4); peoplePicture(); } // (these come as pictures, not as files: ask for them now)
 
   const [pack, boundary, street, raceFile] = await Promise.all([file(FILES[0], 'arrayBuffer').then((b) => new Uint8Array(b)), ...FILES.slice(1).map((name) => file(name, 'json'))]);
   const data = readPhoneRace({ pack, boundary, street, race: raceFile });

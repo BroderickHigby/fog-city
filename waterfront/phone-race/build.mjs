@@ -34,7 +34,7 @@ export const PUBLIC_FILES = Object.freeze([
 const START = [[
   'data/world.colliders.bin', 'data/boundary.json', 'data/street.json', 'data/route.json', 'far-land.bin', 'reflection.webp',
   'window-atlas-day-1k.webp', 'facade-kit.json', 'facade-kit-albedo-low.webp', 'facade-kit-detail-low.webp', 'street-list.json', 'street-pictures.bin', 'street-shapes.bin',
-  'sedan.lod2.glb', 'utility-suv.lod2.glb', 'compact-hatch.lod2.glb', 'foschia-spider.glb', 'foschia-driver.glb', 'riptide-spider.glb', 'riptide-spider.lod2.glb', 'longshore-roadster.glb', 'longshore-roadster.lod2.glb',
+  'people.bin', 'sedan.lod2.glb', 'utility-suv.lod2.glb', 'compact-hatch.lod2.glb', 'foschia-spider.glb', 'foschia-driver.glb', 'riptide-spider.glb', 'riptide-spider.lod2.glb', 'longshore-roadster.glb', 'longshore-roadster.lod2.glb',
 ], ['street-more-list.json', 'street-more-pictures.bin', 'street-more-shapes.bin', 'riptide-spider.lod0.glb', 'longshore-roadster.lod0.glb']];
 
 /** Parts of the full city's program that this race imports and never runs: [file, what stands in for it]. */
