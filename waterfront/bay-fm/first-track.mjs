@@ -184,12 +184,13 @@ export function startNativeOpening(player, url, fallback,
     controller.abort();
     release(null);
   };
-  let opening = null, openingS = 0;
+  let opening = null, openingS = 0, movingTo = 0;
   function fail() {
     if (signal.aborted) return;
-    // (at the opening's end the player's clock can jump to the whole song's length, from its Info frame)
+    // At the opening's end the player's clock can jump to the whole song's length (its Info frame); in a move
+    // the new source starts at 0 until it has seeked.
     const on = ours.has(player.src), at = !on || player.loop ? 0
-      : player.src === opening ? Math.min(player.currentTime, openingS) : player.currentTime;
+      : player.src === opening ? Math.min(player.currentTime, openingS) : Math.max(player.currentTime, movingTo);
     cancel();
     player.loop = false;
     if (on) fallback(at);
@@ -205,6 +206,7 @@ export function startNativeOpening(player, url, fallback,
     if (resume && !quiet) await fade(0, fadeS);
     if (signal.aborted) return;
     const at = position ?? player.currentTime, start = performance.now();
+    movingTo = at;
     player.loop = false;
     player.src = target;
     if (at > 0) {
@@ -231,7 +233,9 @@ export function startNativeOpening(player, url, fallback,
     release(opening);
     if (end + 1 === total) return;
     // Never let the opening end while the rest downloads: just before its end, the URL takes over from there.
-    player.addEventListener('timeupdate', () => { if (!player.paused && ahead() < stopS) fail(); }, { signal });
+    player.addEventListener('timeupdate', () => {
+      if (player.src === opening && !player.paused && ahead() < stopS) fail();
+    }, { signal });
     while (!signal.aborted && !shown() && ahead() >= aheadS) await sleep(pollMs);
     if (signal.aborted) return;
     const tail = await fetch(url, { signal, headers: { Range: 'bytes=' + (end + 1) + '-' } });

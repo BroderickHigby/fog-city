@@ -331,3 +331,40 @@ test('WebKit: if the opening ends first (a long task held the timers), the URL g
   assert.equal(f.calls[1].signal.aborted, true);
   assert.equal(stop.ended(), false); // (once)
 });
+
+test('WebKit: the guard for the opening\'s end leaves the whole song alone in a late move', async t => {
+  const f = nativeRadio(t, { hold: n => n === 2 });
+  // (the opening is 21.845 s; the guard watches its last 0.5 s, but only on timeupdate, every 250 ms or so)
+  const late = 21.5;
+  const stop = startNativeOpening(f.player, 'song.mp3', at => f.fallback.push(at), {
+    shown: () => true,
+    fade: async level => { if (level === 1) f.player.dispatchEvent(new Event('timeupdate')); },
+  });
+  t.after(stop);
+  f.player.play();
+  await settle();
+  assert.equal(f.player.src, 'blob:2');
+  f.player._time = late;
+  f.held[0](); await settle();
+  // A timeupdate as the whole song fades in: still the whole song, at the same place.
+  assert.equal(f.player.src, 'blob:3');
+  assert.equal(f.player.currentTime, late);
+  assert.deepEqual(f.fallback, []);
+  assert.deepEqual(f.revoked, ['blob:1', 'blob:2']);
+});
+
+test('WebKit: a player error in the move to the whole song goes on from the move\'s place, not from 0', async t => {
+  const f = nativeRadio(t, { hold: n => n === 2 });
+  const stop = startNativeOpening(f.player, 'song.mp3', at => f.fallback.push(at), { shown: () => true });
+  t.after(stop);
+  f.player.play();
+  await settle();
+  f.player._time = 12;
+  // The whole song does not load: an error before its metadata, while the player's clock reads 0.
+  f.player.addEventListener('emptied', () => {
+    if (f.player.src === 'blob:3') f.player.dispatchEvent(new Event('error'));
+  });
+  f.held[0](); await settle();
+  assert.deepEqual(f.fallback, [12]);
+  assert.deepEqual(f.revoked, ['blob:1', 'blob:2', 'blob:3']);
+});
