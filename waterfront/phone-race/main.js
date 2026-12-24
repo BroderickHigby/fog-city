@@ -24,6 +24,7 @@ import { createControls } from './controls.js';
 import { createHud } from './hud.js';
 import { createSound } from './sound.js';
 import { createTrace } from './trace.js';
+import { drawEveryKind } from './warm.js';
 
 const query = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
 const number = (key, fallback) => { const v = Number(query.get(key)); return query.has(key) && Number.isFinite(v) ? v : fallback; };
@@ -191,7 +192,7 @@ async function boot() {
   // Every shader and picture is made ready behind the loading picture: the first metres of the race do not stop for them.
   tick(); draw(1, DT); reset = true;
   rivals.frame(field(1), { x: camera.position.x + 80, z: camera.position.z }); // (their far shapes too)
-  await renderer.compileAsync(scene, camera); renderer.render(scene, camera);
+  await renderer.compileAsync(scene, camera); drawEveryKind(renderer, scene, camera);
   for (let i = 0; i < 3; i++) { await new Promise(requestAnimationFrame); draw(1, DT); }
   if (query.get('perf') === '1') window.__phoneRace = { follow, looks, race, renderer, scene, camera, street: streetView, light, trace, hud, sound, player, rivals, view, T, draw, tick, go, hold, lookAt, boom: (speed) => { follow.rig.boom = boom(speed); }, HZ };
   step('ready', numbers());

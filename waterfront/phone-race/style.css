@@ -47,7 +47,7 @@ body[data-hand="pad"] :is(#hands, #steer), body[data-hand="keys"] :is(#hands, #s
 #title, #end, #fail { position: absolute; inset: 0; padding: 0 var(--right) var(--low) var(--left); }
 [data-screen="title"] #title, [data-screen="finish"] #end, [data-screen="fail"] #fail { visibility: visible; }
 #title { background: linear-gradient(90deg, #0a1114a6, #0a111400 55%); display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 26px; }
-h1 { font-size: min(24vh, 104px); font-weight: 900; font-style: italic; letter-spacing: -.055em; text-shadow: 0 4px 24px #0007; margin-left: 10px; }
+h1 { font-size: min(24vh, 11.5vw); font-weight: 900; font-style: italic; letter-spacing: -.055em; text-shadow: 0 4px 24px #0007; margin-left: 10px; }
 #go, #again, #retry { min-width: 210px; padding: 21px 40px; border-radius: 40px; font-size: 27px; font-weight: 900; font-style: italic; background: linear-gradient(160deg, var(--go), var(--hot)); box-shadow: 0 6px 26px #0006; }
 #go { margin-left: 10px; }
 #end { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #0a111473; }
@@ -64,4 +64,4 @@ h1 { font-size: min(24vh, 104px); font-weight: 900; font-style: italic; letter-s
 #bar { display: block; height: 100%; background: #fff; transform-origin: 0 50%; transform: scaleX(0); transition: transform .3s; }
 
 /* An iPad has room for larger numbers and hands. */
-@media (min-height: 700px) { #hands button { width: 104px; height: 104px; font-size: 19px; } #hands #boost { width: 148px; height: 148px; font-size: 27px; } #rank b { font-size: 104px; } #miles b { font-size: 78px; } }
+@media (min-height: 700px) { #hands button { width: 104px; height: 104px; font-size: 19px; } #hands #boost { width: 148px; height: 148px; font-size: 27px; } #rank b { font-size: 104px; } #miles b { font-size: 78px; } #go, #again, #retry { min-width: 280px; padding: 28px 52px; border-radius: 52px; font-size: 36px; } }
