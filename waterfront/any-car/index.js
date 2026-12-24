@@ -7,12 +7,12 @@ import { EV_BASES } from '../fleet-tiers.mjs';
 import { refineFamily } from '../taxi-lighting/fleet.js';
 import { FLEET_EMISSIVE, fleetTargets, stopTail } from '../taxi-lighting/conditions.mjs';
 import { relens } from '../taxi-lighting/lens.js';
-import { wheelRollSpeed, wheelSteer } from '../tire-feedback.mjs';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { placeVehicle } from '../vehicle-ground.mjs';
 import { vehicleFamilyTiers } from '../family-models.js';
 import { skyShadeOn, skyShadeQuad } from '../car-finish/sky-shade.mjs';
 import { familyDrive, familyName } from './rules.mjs';
+import { familyWheels } from './wheels.mjs';
 
 export * from './rules.mjs';
 
@@ -42,7 +42,7 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
   root.rotation.set(0, 0, 0);
   body.add(root);
   const paints = [], lights = [];
-  const wheels = electric ? ['FL', 'FR', 'RL', 'RR'].map(k => root.getObjectByName('wheel_' + k)) : [];
+  const wheels = familyWheels(root, model.wheelRadiusM);
   root.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = !o.material.transparent;
@@ -82,12 +82,6 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
     setWeather() {},
     update(c, susp, dt = 0, braking = false) {
       if (electric) {
-        wheels.forEach((wheel, i) => {
-          const steer = wheelSteer(c.steer, i);
-          wheel.rotation.order = 'YXZ';
-          wheel.rotation.y = -steer;
-          wheel.rotation.x -= wheelRollSpeed(c, i, steer) * dt / model.wheelRadiusM;
-        });
         const { head, tail, brake } = fleetTargets({ speed: c.speed, braking });
         for (const light of lights) {
           light.mat.emissiveIntensity = light.role === 'head' ? head * FLEET_EMISSIVE.head
@@ -95,7 +89,9 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
           if (light.role === 'tail' && light.lens) light.lens.uCore.value = brake;
         }
       }
-      placeVehicle(chassis, body, c, susp, vehicleSurface);
+      const springs = placeVehicle(chassis, body, c, susp, vehicleSurface);
+      body.updateMatrix();
+      wheels.update(c, springs, body.matrix.elements, dt);
       if (shade) shade.visible = c.grounded !== false;
     },
     dispose() { scene.remove(chassis); },
