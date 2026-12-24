@@ -15,11 +15,11 @@ function memory(seed = {}) {
 }
 
 /** A hunt on `storage` with every door recorded. */
-function rig(storage = memory(), { showAll = false, hints = { touch: false, panel: true }, pay = null } = {}) {
+function rig(storage = memory(), { showAll = false, hints = { touch: false, panel: true }, pay = null, mayTeach } = {}) {
   const paid = [], events = [], notes = [];
   const store = createRelicStore(storage, { now: () => 1000 + paid.length });
   const hunt = createHunt({
-    relics: RELICS, sets: SETS, store, showAll, hints: () => hints,
+    relics: RELICS, sets: SETS, store, showAll, mayTeach, hints: () => hints,
     pay: pay ?? ((id, cents) => { paid.push([id, cents]); return Promise.resolve(); }),
     emit: (type, detail) => events.push({ type, ...detail }),
     note: (n) => notes.push(n),
@@ -235,6 +235,19 @@ test('the hunt remembers where the player was last seen, for the page', () => {
   hunt.frame(...atWheel(R.x + 500, R.z));
   hunt.frame(...atWheel(0, 0, { mode: 'flight' }), 9000, 9000);
   assert.deepEqual(hunt.where(), { x: R.x + 500, z: R.z }, 'not the camera in the sky');
+});
+
+test('the explainer waits for a calm moment on the HUD: refused, it is not marked as told and comes at a later wake', () => {
+  let calm = false;
+  const { hunt, notes } = rig(memory(), { mayTeach: () => calm });
+  for (let d = 320; d >= 200; d -= 10) hunt.frame(...atWheel(R.x + d, R.z));
+  assert.equal(notes.length, 0);
+  for (let d = 200; d <= 400; d += 10) hunt.frame(...atWheel(R.x + d, R.z));
+  calm = true;
+  for (let d = 400; d >= 250; d -= 10) hunt.frame(...atWheel(R.x + d, R.z));
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].title, 'Something is out here');
+  assert.equal(notes[0].intro, true);
 });
 
 test('the explainer waits while a race has the car, and comes at the next wake in free roam', () => {

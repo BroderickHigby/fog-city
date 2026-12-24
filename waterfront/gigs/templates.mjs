@@ -257,5 +257,18 @@ export function progressText(gig) {
 export const progressWords = (gig) => progressText(gig).replace('/', ' of ');
 /** The share done, 0 to 1. */
 export const share = (gig) => (gig?.need > 0 ? Math.max(0, Math.min(1, num(gig.have) / gig.need)) : 0);
+/**
+ * The one gig the HUD shows (tracker.js): a finished one (its pay), else the one that moved last, else the one nearest
+ * to done, the small one first when two are level. `gigs`: the open gigs in the order of SIZES (null: an empty slot);
+ * `moved`: the index of the one that moved last, or -1. Returns an index, -1 when none is open.
+ */
+export function leadOf(gigs, moved = -1) {
+  const done = gigs.findIndex((g) => g?.done);
+  if (done >= 0) return done;
+  if (gigs[moved]) return moved;
+  let best = -1;
+  for (let i = 0; i < gigs.length; i++) if (gigs[i] && (best < 0 || share(gigs[i]) > share(gigs[best]))) best = i;
+  return best;
+}
 
 export { MILESTONES };

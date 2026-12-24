@@ -15,10 +15,11 @@ export const FIND_NOTE_MS = 8500;
  * relics, sets   the data (relics.mjs)
  * store          createRelicStore(...) (store.mjs)
  * pay(id, cents) books money in the wallet (ctx.meter.adjust); emit(type, detail) the game's events; note(n) a HUD note
+ * mayTeach()     may the one explainer go out now (hud-notes: explainers come minutes apart)? else at a later wake
  * showAll        ?relics=show: the pool is the nearest four at any distance
  * hints()        { touch, panel } at the moment of the first find: a touch screen; the Career panel is there
  */
-export function createHunt({ relics, sets, store, pay = () => {}, emit = () => {}, note = () => {}, showAll = false, hints = () => ({ touch: false, panel: false }) }) {
+export function createHunt({ relics, sets, store, pay = () => {}, emit = () => {}, note = () => {}, mayTeach = () => true, showAll = false, hints = () => ({ touch: false, panel: false }) }) {
   const total = relics.length;
   const index = new Map(relics.map((r, i) => [r.id, i]));
   const setOf = new Map(sets.map((s) => [s.id, s]));
@@ -107,10 +108,10 @@ export function createHunt({ relics, sets, store, pay = () => {}, emit = () => {
     const was = status.band;
     status.band = p ? band(scanner.distance, was) : 0;
     // (the one explainer, the first time the radar wakes while the player is free to follow it: not in a race)
-    if (status.band > 0 && was === 0 && !store.met() && mayFind(state)) {
+    if (status.band > 0 && was === 0 && !store.met() && mayFind(state) && mayTeach()) {
       store.setMet();
-      note({ kind: 'relic', key: 'relic-met', tone: 'violet', glyph: '?', priority: 1, ms: 6000,
-        title: 'Something is out here', line: 'A relic of the tech booms is near. Follow the white light: the radar warms as you close in.' });
+      note({ kind: 'relic', key: 'relic-met', tone: 'violet', glyph: '?', priority: 1, ms: 5200, intro: true,
+        title: 'Something is out here', line: 'A relic is near. Follow the white light.' });
     }
     return status;
   }

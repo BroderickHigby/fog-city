@@ -20,6 +20,8 @@
 // Each module: attachX(ctx) returns { frame?(f), info?(), summary?(), sections? } or null.
 //   ctx   = what main.js hands this file (below), plus:
 //             notes.note({...})     a short card on the HUD (hud-notes/)
+//             notes.mayIntroduce()  may a first-time explainer go out now (a note with `intro: true`)? They come in calm
+//                                   moments, minutes apart: when false, ask again later and mark nothing as told
 //             emit(type, detail), on(fn, types?)   the game's events (game-events.mjs)
 //             state()               the state of the last frame (below)
 //             hud.slot(name, node, { order })      a place on the driving HUD: 'left', 'right' or 'chips' (hud.js)
@@ -59,7 +61,7 @@
 //   act: { place(pose), travel(x, z) } }
 // Off with ?loops=off; never on in a trailer shot (?trailer=...).
 import { emitGameEvent, onGameEvent, recentGameEvents } from '../game-events.mjs';
-import { attachNotes, note, notes } from '../hud-notes/index.js';
+import { attachNotes, mayIntroduce, note, notes } from '../hud-notes/index.js';
 import { loopState, readPlayground } from './state.mjs';
 import { createHeldNotes, createQuiet, RUNS_QUIET } from './quiet.mjs';
 import { createHud } from './hud.js';
@@ -146,7 +148,7 @@ export function attachLoops(main) {
   };
   const release = (key, owner) => { if (claims.get(key) === owner) claims.delete(key); };
   const claimed = (key) => claims.get(key) ?? null;
-  const ctx = { ...main, params, storage: main.storage ?? null, notes: { note: say }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot }, panel,
+  const ctx = { ...main, params, storage: main.storage ?? null, notes: { note: say, mayIntroduce }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot }, panel,
     claim, release, claimed };
 
   attachNotes({

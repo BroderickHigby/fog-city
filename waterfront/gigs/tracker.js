@@ -1,13 +1,14 @@
-// The gig tracker on the driving HUD (waterfront/gigs): three compact lines under the place name, small,
-// medium, large, each a title and a count. A line that moved lights up for a moment; a finished one shows
-// its pay until the next gig takes its place. A click (or Tab and Enter) opens the Gigs page of the Career
-// panel. On a phone there is no room for a list beside the road: nothing is shown all the time, and one
-// line comes for a few seconds when a gig is new, gets its first step, passes half way or is done.
+// The gig tracker on the driving HUD (waterfront/gigs): one row under the place name, a title and a count, for
+// one of the three open gigs: the one that moved last, else the one nearest to done (templates.mjs leadOf; owner,
+// 2026-12-24: "way too much text"). It lights up for a moment when it moves; a finished one shows its pay until
+// the next gig takes its place. A click (or Tab and Enter) opens the Gigs page of the Career panel, with all
+// three. On a phone nothing is shown all the time: the row comes for a few seconds when a gig is new, gets its
+// first step, passes half way or is done.
 //
 // Cheap by design: the frame compares one number (the rules' version) and writes to the page only what
 // changed; the lights are compositor animations made once; nothing here measures the page.
 import { addStyle, el, money, TONES } from '../loops/ui.js';
-import { SIZES, SIZE_NAME, progressText, share, titleOf } from './templates.mjs';
+import { SIZES, SIZE_NAME, leadOf, progressText, share, titleOf } from './templates.mjs';
 
 /** A phone's one line stays this long (sim ticks, 3.5 s). */
 export const LINE_TICKS = 210;
@@ -16,19 +17,18 @@ export const PHONE = '(pointer:coarse) and (max-height:480px) and (orientation:l
 export const SIZE_TONE = Object.freeze({ S: TONES.blue, M: TONES.gold, L: TONES.violet });
 
 const CSS = `
-#gigs-tracker{appearance:none;display:block;width:100%;margin:0;padding:5px 0 4px;border:0;border-radius:12px;background:rgba(15,26,29,.72);color:#f8f1df;font:500 13px/1.25 system-ui,-apple-system,"Segoe UI",sans-serif;text-align:left;pointer-events:none;cursor:default;box-shadow:0 4px 18px rgba(0,0,0,.22);-webkit-tap-highlight-color:transparent}
+#gigs-tracker{appearance:none;display:block;width:fit-content;max-width:100%;margin:0;padding:3px 0;border:0;border-radius:10px;background:rgba(15,26,29,.8);color:#f8f1df;font:500 13px/1.25 system-ui,-apple-system,"Segoe UI",sans-serif;text-align:left;pointer-events:none;cursor:default;box-shadow:0 4px 18px rgba(0,0,0,.22);-webkit-tap-highlight-color:transparent}
 #gigs-tracker.can{pointer-events:auto;cursor:pointer}
 #gigs-tracker.can:hover,#gigs-tracker.can:focus-visible{background:rgba(15,26,29,.88)}
 #gigs-tracker:focus{outline:none}
 #gigs-tracker:focus-visible{outline:2px solid #f7c774;outline-offset:2px}
-#gigs-tracker .gt-head{display:flex;justify-content:space-between;padding:0 11px 2px 12px;color:#a9b8b4;font-size:10.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
-#gigs-tracker .gt-head i{font-style:normal;letter-spacing:0;opacity:0;transition:opacity .15s}
-#gigs-tracker.can:hover .gt-head i,#gigs-tracker.can:focus-visible .gt-head i{opacity:1}
-#gigs-tracker .gt-line{--t:var(--size);position:relative;display:flex;align-items:baseline;gap:8px;padding:3px 11px 4px 12px;overflow:hidden}
+#gigs-tracker .gt-line{--t:var(--size);position:relative;display:none;align-items:baseline;gap:8px;padding:3px 11px 4px 12px;overflow:hidden}
+#gigs-tracker .gt-line.lead{display:flex}
 #gigs-tracker .gt-line::before{content:"";position:absolute;left:0;top:4px;bottom:5px;width:3px;border-radius:0 2px 2px 0;background:var(--t)}
 #gigs-tracker .gt-line[hidden]{display:none}
 #gigs-tracker .gt-glow{position:absolute;inset:0;background:var(--t);opacity:0;pointer-events:none}
-#gigs-tracker .gt-tag{position:relative;display:none;flex:none;font-style:normal;font-size:10.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--t)}
+#gigs-tracker .gt-name,#gigs-tracker .gt-tag{position:relative;flex:none;font-style:normal;font-size:10.5px;font-weight:700;letter-spacing:.13em;text-transform:uppercase;color:var(--t)}
+#gigs-tracker .gt-tag{display:none}
 #gigs-tracker .gt-title{position:relative;flex:1;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-weight:600;text-shadow:0 1px 2px rgba(0,0,0,.5)}
 #gigs-tracker .gt-count{position:relative;flex:none;color:#d9e0dc;font-weight:600;font-variant-numeric:tabular-nums}
 #gigs-tracker .gt-bar{position:absolute;left:12px;right:11px;bottom:1px;height:2px;border-radius:1px;background:rgba(255,255,255,.14);overflow:hidden}
@@ -39,15 +39,15 @@ const CSS = `
 #gigs-tracker .gt-line.done .gt-title::before{content:"\\2713\\00a0";color:${TONES.mint};font-weight:800}
 @media (prefers-reduced-motion:reduce){#gigs-tracker .gt-bar>i{transition:none}}
 /* A short window: the game's Playground button and its "Next" line stand above the map from the bottom, so the
-   list keeps to three rows (a long title ends in an ellipsis; the Gigs page has it whole). */
+   line keeps to one row (a long title ends in an ellipsis; the Gigs page has it whole). */
 @media (pointer:fine) and (max-height:600px){#gigs-tracker .gt-title{-webkit-line-clamp:1}}
-/* Phones: no list beside the road. One line for a moment, with a word that says why it came. */
+/* Phones: nothing all the time. The line comes for a moment, with a word that says why it came. */
 @media ${PHONE}{
-  #gigs-tracker{display:none;padding:2px 0;background:rgba(15,26,29,.86)}
+  #gigs-tracker{display:none;width:100%;padding:2px 0;background:rgba(15,26,29,.86)}
   #gigs-tracker.one{display:block}
-  #gigs-tracker .gt-head,#gigs-tracker .gt-line{display:none}
+  #gigs-tracker .gt-name,#gigs-tracker .gt-line,#gigs-tracker .gt-line.lead{display:none}
   #gigs-tracker .gt-line.on{display:flex;flex-wrap:wrap;row-gap:0;padding-top:4px}
-  #gigs-tracker .gt-tag{display:block;flex-basis:100%}
+  #gigs-tracker .gt-tag{display:block;flex-basis:100%;letter-spacing:.1em}
   #gigs-tracker .gt-line.done .gt-title::before{content:none}
 }
 `;
@@ -72,7 +72,7 @@ export function createTracker({ gigs, open = () => false, media = globalThis.mat
 
   const rows = SIZES.map((size) => {
     const glow = el('i', { class: 'gt-glow' }), tag = el('em', { class: 'gt-tag' }), title = el('span', { class: 'gt-title' }), count = el('b', { class: 'gt-count' }), fill = el('i');
-    const line = el('span', { class: 'gt-line', hidden: true, style: { '--size': SIZE_TONE[size] }, data: { size } }, glow, tag, title, count, el('span', { class: 'gt-bar' }, fill));
+    const line = el('span', { class: 'gt-line', hidden: true, style: { '--size': SIZE_TONE[size] }, data: { size } }, glow, el('em', { class: 'gt-name', text: 'Gig' }), tag, title, count, el('span', { class: 'gt-bar' }, fill));
     return {
       size, line, tag, title, count, fill,
       glow: idle(glow, GLOW, { duration: 900, easing: 'ease-out' }),
@@ -82,9 +82,7 @@ export function createTracker({ gigs, open = () => false, media = globalThis.mat
       n: 0, have: 0, done: false, text: '', counted: '', scale: -1, shown: false, word: '', fresh: false,
     };
   });
-  const hint = el('i', { text: 'Open' });
-  const node = el('button', { id: 'gigs-tracker', type: 'button', tabIndex: -1, attrs: { 'aria-label': 'Gigs' } },
-    el('span', { class: 'gt-head' }, 'Gigs', hint), rows.map((r) => r.line));
+  const node = el('button', { id: 'gigs-tracker', type: 'button', tabIndex: -1, attrs: { 'aria-label': 'Gigs' } }, rows.map((r) => r.line));
   node.addEventListener('click', () => {
     // (the keys stay with the car: a click must not leave the focus on the HUD)
     node.blur();
@@ -92,6 +90,8 @@ export function createTracker({ gigs, open = () => false, media = globalThis.mat
   });
 
   let clickable = false, phone = Boolean(media?.matches), drawn = -1;
+  // (a computer's one line: the row shown, and the row that moved last)
+  let lead = -1, moved = -1;
   // (a phone's one line: the row shown, the ticks it has left, and the rows waiting their turn)
   let one = -1, left = 0;
   const waiting = [];
@@ -104,6 +104,7 @@ export function createTracker({ gigs, open = () => false, media = globalThis.mat
     node.classList.toggle('can', can);
     node.tabIndex = can ? 0 : -1;
     node.setAttribute('aria-label', can ? 'Gigs: open the list' : 'Gigs');
+    node.title = can ? 'All three gigs' : '';
   }
 
   function word(r, text) { if (r.word !== text) { r.word = text; r.tag.textContent = text; } }
@@ -136,6 +137,7 @@ export function createTracker({ gigs, open = () => false, media = globalThis.mat
       if (!r.shown) { r.shown = true; r.line.hidden = false; }
       const isNew = g.n !== r.n;
       if (isNew) {
+        if (moved === i) moved = -1;
         const text = titleOf(g);
         if (text !== r.text) { r.text = text; r.title.textContent = text; }
         r.line.classList.toggle('single', g.need <= 1);
@@ -148,6 +150,7 @@ export function createTracker({ gigs, open = () => false, media = globalThis.mat
       const scale = g.done ? 1 : share(g);
       if (scale !== r.scale) { r.scale = scale; r.fill.style.transform = 'scaleX(' + scale.toFixed(3) + ')'; }
       if (!isNew && g.have !== before) {
+        moved = i;
         play(r.glow); play(r.pop);
         // (a phone hears of the first step, of half way, and of the end)
         const half = g.need / 2;
@@ -156,6 +159,8 @@ export function createTracker({ gigs, open = () => false, media = globalThis.mat
       }
       r.n = g.n; r.have = g.have;
     }
+    const next = leadOf(rows.map((r) => gigs.slot(r.size)), moved);
+    if (next !== lead) { rows[lead]?.line.classList.remove('lead'); rows[next]?.line.classList.add('lead'); lead = next; }
   }
 
   return {
@@ -173,7 +178,7 @@ export function createTracker({ gigs, open = () => false, media = globalThis.mat
     dealt(sizes) { for (const r of rows) if (sizes.includes(r.size)) r.fresh = true; },
     setClickable,
     info: () => ({
-      clickable: clickable && !phone, phone, one: one >= 0 ? rows[one].size : null, waiting: waiting.map((i) => rows[i].size),
+      clickable: clickable && !phone, phone, lead: lead >= 0 ? rows[lead].size : null, one: one >= 0 ? rows[one].size : null, waiting: waiting.map((i) => rows[i].size),
       lines: rows.filter((r) => r.shown).map((r) => ({ size: r.size, name: SIZE_NAME[r.size], title: r.text, count: r.counted, done: r.done, word: r.word })),
     }),
   };

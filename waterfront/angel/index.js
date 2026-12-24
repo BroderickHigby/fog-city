@@ -129,13 +129,13 @@ export function attachAngel(ctx) {
     const rec = portfolio.view();
     if (rec.taught || rec.stakes.length || rec.totals.stakes || !rec.deals.length) return;
     const cheapest = Math.min(...rec.deals.map((d) => d.price));
-    if (portfolio.available() < cheapest) return;
+    if (portfolio.available() < cheapest || !(ctx.notes?.mayIntroduce?.() ?? true)) return;
     noting = true;
     portfolio.teach().then((ok) => {
       if (!ok) return;
       told.taught = true; lastNote = nowMs();
-      ctx.notes?.note?.({ kind: 'angel', label: 'Portfolio', key: 'angel', priority: 1, glyph: '$', tone: 'mint', ms: 5200,
-        title: 'Startups are raising', line: 'Back one with ' + money(cheapest) + ' of fares: ' + (touch() ? 'tap your rank' : 'press I') + ', then Portfolio.' });
+      ctx.notes?.note?.({ kind: 'angel', label: 'Portfolio', key: 'angel', priority: 1, glyph: '$', tone: 'mint', ms: 5200, intro: true,
+        title: 'Startups are raising', line: 'Back one from ' + money(cheapest) + ': ' + (touch() ? 'tap the star' : 'press I') + ', then Portfolio.' });
     }, () => {}).finally(() => { noting = false; });
   }
 

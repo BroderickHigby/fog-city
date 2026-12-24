@@ -6,7 +6,7 @@ import { GAME_EVENTS } from '../game-events.mjs';
 import { count as uiCount, money } from '../loops/ui.js';
 import { DISTRICTS, PLAYGROUND_DISTRICTS, PLAYGROUND_KINDS } from './places.mjs';
 import { emptyOffer, variantsOf } from './rules.mjs';
-import { AIR, DRIFT, FIRST_SET, NEAR, PAY, SIZES, TEMPLATE, TEMPLATES, TYPES, TYPE_WEIGHT, count, dollars, howOf, keySum, progressText, progressWords, roundNice, share, titleOf } from './templates.mjs';
+import { AIR, DRIFT, FIRST_SET, NEAR, PAY, SIZES, TEMPLATE, TEMPLATES, TYPES, TYPE_WEIGHT, count, dollars, howOf, keySum, leadOf, progressText, progressWords, roundNice, share, titleOf } from './templates.mjs';
 
 const rotation = TEMPLATES.filter((t) => t.w > 0);
 const challenges = [
@@ -285,4 +285,15 @@ test('a district gig asks for the next milestone of a district of the right size
   const seen = { ...seenAll(), districts: { japantown: 50, chinatown: 100 } };
   assert.equal(steps('district-quick', seen).find((v) => v.arg === 'japantown').goal, 75);
   assert.ok(!steps('district-quick', seen).some((v) => v.arg === 'chinatown'));
+});
+
+test('the HUD shows one gig: a finished one, else the one that moved last, else the one nearest to done', () => {
+  const g = (have, need, done = false) => ({ have, need, done });
+  assert.equal(leadOf([null, null, null]), -1);
+  assert.equal(leadOf([g(0, 3), g(0, 5), g(0, 20)]), 0, 'level: the small one');
+  assert.equal(leadOf([g(1, 4), g(4, 5), g(0, 20)]), 1, 'the nearest to done');
+  assert.equal(leadOf([g(1, 4), g(4, 5), g(1, 20)], 2), 2, 'the one that moved last');
+  assert.equal(leadOf([g(1, 4), g(4, 5), null], 2), 1, 'the one that moved last is gone');
+  assert.equal(leadOf([g(1, 4), g(5, 5, true), g(1, 20)], 0), 1, 'a finished one shows its pay');
+  assert.equal(leadOf([null, g(0, 5), g(0, 20)]), 1, 'an empty slot is passed over');
 });

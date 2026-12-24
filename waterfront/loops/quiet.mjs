@@ -36,7 +36,8 @@ export function createQuiet({ linger = LINGER_S } = {}) {
 
 /**
  * The notes made in the quiet: add(note) keeps one (a routine one, priority 0, is not news by then and is dropped),
- * take() gives them back as one note: the most important one (the first of those), and how many more there are.
+ * take() gives them back as one note: the most important one (the newest of those: a loop can earn two ranks, and the
+ * last is where the driver stands), with one line that says how many more there are in place of its own.
  */
 export function createHeldNotes() {
   let held = [];
@@ -51,9 +52,9 @@ export function createHeldNotes() {
       if (!held.length) return null;
       const all = held;
       held = [];
-      const top = all.reduce((a, b) => ((b.priority ?? 1) > (a.priority ?? 1) ? b : a));
+      const top = all.reduce((a, b) => ((b.priority ?? 1) >= (a.priority ?? 1) ? b : a));
       const more = all.length - 1;
-      return more ? { ...top, line: [top.line, '+' + more + ' more in Career'].filter(Boolean).join(' · ') } : top;
+      return more ? { ...top, line: '+' + more + ' more in Career' } : top;
     },
     size: () => held.length,
   };

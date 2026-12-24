@@ -7,7 +7,7 @@
 //   templates.mjs  the 58 gigs: what each counts, what it pays, when the game can offer it
 //   rules.mjs      an event moves a gig, the seeded deal, the swap, the record (localStorage 'fog-city-gigs.v1')
 //   offer.mjs      what the game has on offer, read from its hooks at each deal
-//   tracker.js     the three lines on the driving HUD (left column, order 10)
+//   tracker.js     the one line on the driving HUD (left column, order 10)
 //   page.js        the Gigs page of the Career panel
 //
 // This file is the join: it listens to the game's events, books the pay, tells the game ('gig' event, a
@@ -99,10 +99,12 @@ export function attachGigs(ctx) {
     if (!sizes.length) return;
     tracker.dealt(sizes);
     looked = null;
-    if (!gigs.taught()) {
-      gigs.teach();
-      ctx.notes?.note?.({ title: 'Gigs pay cash', line: 'Three are open at a time. Finish one and a new one comes.', kind: 'gig', tone: 'gold', glyph: 'G', priority: 1, ms: 5200 });
-    }
+  }
+  /** The one explainer, in the first calm moment with a gig on the HUD (hud-notes: explainers come minutes apart). */
+  function teach() {
+    if (!(ctx.notes?.mayIntroduce?.() ?? true) || !SIZES.some((size) => gigs.slot(size))) return;
+    gigs.teach();
+    ctx.notes?.note?.({ title: 'Gigs pay cash', line: ctx.touchScreen?.matches ? 'Tap the star for all three.' : 'Press I for all three.', kind: 'gig', tone: 'gold', glyph: 'G', priority: 1, ms: 5200, intro: true });
   }
 
   let started = false, hud = null, wrote = 0, wroteTicks = gigs.ticks();
@@ -123,6 +125,7 @@ export function attachGigs(ctx) {
     }
     const showing = !f.state.hold && !(hud && hud.hidden);
     if (gigs.step(f.ticks, showing)) deal();
+    if (showing && !gigs.taught()) teach();
     tracker.frame(f.ticks, showing);
     page.frame();
     if (f.t - wrote >= WRITE_S && (gigs.dirty() || (f.t - wrote >= IDLE_WRITE_S && gigs.ticks() !== wroteTicks))) { wrote = f.t; write(); }

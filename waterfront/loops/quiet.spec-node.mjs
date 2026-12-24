@@ -46,8 +46,13 @@ test('the notes made in the quiet come back as one: the most important, and how 
   held.add({ title: 'Podium', priority: 1 });
   const one = held.take();
   assert.equal(one.title, 'New rank: Night Owl');
-  assert.equal(one.line, 'Horn unlocked · +2 more in Career');
+  assert.equal(one.line, '+2 more in Career');
   assert.equal(held.size(), 0);
+  // (a loop can earn two ranks: the last one is where the driver stands)
+  held.add({ title: 'New rank 3', priority: 2 });
+  held.add({ title: 'Podium', priority: 1 });
+  held.add({ title: 'New rank 4', priority: 2 });
+  assert.equal(held.take().title, 'New rank 4');
   held.add({ title: 'Podium', line: 'A top three finish' });
   assert.deepEqual(held.take(), { title: 'Podium', line: 'A top three finish' }, 'one note stays as it was');
   for (let i = 0; i < MOST_HELD + 5; i++) held.add({ title: 'n' + i });

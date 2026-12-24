@@ -118,10 +118,6 @@ export function attachHappenings(ctx) {
         if (recent.length > RECENT) recent.shift();
         photoBase = undefined; photoCam = null;
         note({ title: h.title, line: h.line, tone: k.toneName, glyph: k.glyph, key: 'happening', priority: 1, ms: 6500 });
-        if (!hap.taught()) {
-          hap.teach();
-          note({ title: 'Happenings come and go', line: (touch() ? 'Tap' : 'Click') + ' the card for the waypoint. Done in time, it pays.', tone: k.toneName, glyph: '?', key: 'happening-teach', priority: 1, ms: 5200 });
-        }
       } else if (s.type === 'done') {
         book();
         try { ctx.emit?.('happening', { id: h.id, kind: h.kind, title: h.title, cents: h.cents, xp: h.xp }); } catch { /* listeners never break the game */ }
@@ -209,6 +205,11 @@ export function attachHappenings(ctx) {
     const h = hap.live();
     const paused = Boolean(h && h.state === 'live' && (h.kind === 'rush' ? Boolean(h.aboard) || !look.rushClock : !look.clock));
     card.frame(h, look.car, paused);
+    // (the one explainer, in a calm moment with the card up: hud-notes gives explainers minutes apart)
+    if (h?.state === 'live' && !paused && !hap.taught() && (ctx.notes?.mayIntroduce?.() ?? true)) {
+      hap.teach();
+      note({ title: 'Happenings come and go', line: (touch() ? 'Tap' : 'Click') + ' the card for the waypoint.', tone: KINDS[h.kind].toneName, glyph: '?', key: 'happening-teach', priority: 1, ms: 5200, intro: true });
+    }
     watchPhoto();
     if (f.t - wrote >= WRITE_S && (hap.dirty() || (f.t - wrote >= IDLE_WRITE_S && hap.gap() !== wroteGap))) { wrote = f.t; write(); }
   }

@@ -1,7 +1,7 @@
 // The rank chip on the driving HUD (waterfront/career): one small item at the end of the shift-total box
-// (loops/hud.js, slot 'chips'): a star, the rank number, the title on a wide screen, and a thin XP bar to the
-// next rank. A gain shows for a moment as "+120" beside the box. The chip is a button: a click or a tap opens
-// the Career panel (the key is I).
+// (loops/hud.js, slot 'chips'): a star, the rank number and a thin XP bar to the next rank (the rank's name is on
+// the rank-up note and in the panel). A gain shows for a moment as "+120" beside the box. The chip is a button: a
+// click or a tap opens the Career panel (the key is I).
 //
 // It writes to the page only when a value changes, reads no layout, and never takes the focus by itself: the
 // keys stay with the car.
@@ -12,8 +12,7 @@ const CSS = `
 #career-chip::after{content:"";position:absolute;inset:-7px -9px -7px -4px}
 #career-chip .star{color:#f7c774;font-size:11px;line-height:1;display:inline-block}
 #career-chip b{color:#ebead7;font-weight:700;font-size:12px;line-height:1}
-#career-chip .title{max-width:136px;overflow:hidden;text-overflow:ellipsis}
-#career-chip:hover .title,#career-chip:hover b{color:#f7c774}
+#career-chip:hover b{color:#f7c774}
 #career-chip:focus-visible{outline:2px solid #f7c774;outline-offset:4px;border-radius:2px}
 #career-chip .bar{position:absolute;left:7px;right:0;bottom:-3px;height:2px;border-radius:1px;background:#adc6b938;overflow:hidden}
 #career-chip .bar>i{display:block;width:100%;height:100%;border-radius:1px;background:#f7c774;transform-origin:0 50%;transform:scaleX(var(--p,0));transition:transform .6s cubic-bezier(.2,.8,.2,1)}
@@ -22,10 +21,8 @@ const CSS = `
 /* One more item in the box: on a narrow phone the box may now be wider than the place name above it, and its
    other items must not break into two lines for that ("128 rides"). */
 .shift-meter>span{white-space:nowrap}
-/* Narrow windows and phones: the number only. The tap target is larger than the chip. */
-@media (max-width:760px){#career-chip .title{display:none}}
+/* Touch: the tap target is larger than the chip. */
 @media (pointer:coarse){
-  #career-chip .title{display:none}
   #career-chip::after{inset:-16px -16px -16px -8px}
   #career-chip .bar{bottom:-2px}
   #career-chip .gain{margin-left:12px}
@@ -42,12 +39,11 @@ export function createChip({ slot, open }) {
   addStyle('career-chip-css', CSS);
   const star = el('span', { class: 'star', text: '★', attrs: { 'aria-hidden': 'true' } });
   const num = el('b', { text: '1' });
-  const title = el('span', { class: 'title' });
   const fill = el('i');
   const gainEl = el('span', { class: 'gain', attrs: { 'aria-hidden': 'true' } });
   const glow = el('span', { class: 'glow', attrs: { 'aria-hidden': 'true' } });
   const node = el('button', { id: 'career-chip', type: 'button', title: 'Career (I)', attrs: { 'aria-keyshortcuts': 'I' }, on: { click: () => open() } },
-    star, num, title, el('i', { class: 'bar' }, fill), glow, gainEl);
+    star, num, el('i', { class: 'bar' }, fill), glow, gainEl);
   slot(node);
 
   let shown = { rank: 0, title: '', p: -1 }, pending = 0, gainAnim = null, gainUntil = 0, ups = 0;
@@ -55,7 +51,6 @@ export function createChip({ slot, open }) {
   /** Show where the driver stands (ranks.mjs standing). Writes only what changed. */
   function set(s) {
     if (s.rank !== shown.rank) num.textContent = String(s.rank);
-    if (s.title !== shown.title) title.textContent = s.title;
     if (s.rank !== shown.rank || s.title !== shown.title) {
       node.setAttribute('aria-label', 'Career: rank ' + s.rank + ', ' + s.title + (s.next ? ', ' + count(s.next.need) + ' XP to the next rank' : '') + '. Open the Career panel.');
     }

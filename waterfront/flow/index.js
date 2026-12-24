@@ -64,8 +64,9 @@ export function attachFlow(ctx) {
       // (the first time: the name stays readable, with one line on how it is done)
       const firstOfType = record.show(h.type), firstLabel = record.show(h.type + h.tier);
       view.move(h.label, h.gain, h.stepped, firstLabel, firstOfType ? MOVES[h.type].how : '');
-      if (h.started && record.show('chain')) {
-        ctx.notes.note({ title: 'Chain moves for tips', line: 'The chain banks when the bar runs out. A crash loses it.', kind: 'flow', tone: 'gold', glyph: '×2', priority: 1, key: 'flow-how', ms: 6500 });
+      // (the one explainer, at a chain that starts in a calm moment: hud-notes gives explainers minutes apart)
+      if (h.started && (ctx.notes.mayIntroduce?.() ?? true) && record.show('chain')) {
+        ctx.notes.note({ title: 'Chain moves for tips', line: 'It banks when the bar runs out. A crash loses it.', kind: 'flow', tone: 'gold', glyph: '×2', priority: 1, key: 'flow-how', ms: 5200, intro: true });
       }
     } else if (h.kind === 'bank') {
       const r = h.result, was = record.bank(r);
