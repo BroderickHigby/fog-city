@@ -34,3 +34,11 @@ test('a changed city shader is found, not drawn wrong', () => {
   assert.equal(part('a float f( int x ) { if ( x ) { y; } } b', 'float f('), 'float f( int x ) { if ( x ) { y; } }');
   assert.throws(() => wallPrograms('void main() {}', vertexShader, fragmentShader, true), /has changed/);
 });
+
+test('windows stand back in the wall, and the towers behind the Ferry Building have their frames', () => {
+  const { vertex, fragment } = wallPrograms(full(), vertexShader, fragmentShader, true);
+  assert.match(fragment, /#define SUN_AT vec3\( -?0\.\d+, 0\.\d+, -?0\.\d+ \)/);
+  assert.ok(fragment.indexOf('inner = f - back_') < fragment.indexOf('pane = ( inner'), 'the room is seen through the pane, not through the face of the wall');
+  assert.match(vertex, /wGrid = vec4\( bay, 3\.9/);
+  assert.ok(!/wGrid\.w,(?! 0)/.test(fragment), 'the marks -1 and 2 are never taken for an arch');
+});

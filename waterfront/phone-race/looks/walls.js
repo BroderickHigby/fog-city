@@ -6,6 +6,7 @@
 import * as T from 'three';
 import { matte } from './even-light.mjs';
 import { DOORS, PAINT } from './homes.js';
+import { SUN } from './sky-light.mjs';
 
 const FLAT = `flat VARY vec4 wWin, wGrid, wTrim, wTint, wPart, wOrn, wKit; // (one value for a whole building)
 VARY vec2 vFcUv; VARY vec3 wInk, vFcBuildingWorld; VARY float vFcGround;`;
@@ -31,6 +32,7 @@ vFcUv = uv; vFcGround = _ground.x * 25.5; vFcBuildingWorld = ( modelMatrix * vec
   float house = home * step( _building.z, 26. ) * ( 1. - roof );
   vec3 ink = mix( _frontage.rgb, color.rgb, roof );
   if ( house > .5 ) ink = phPaint( ink, seed );
+  if ( roof + modern < .5 && ink.b > ink.r * .7 ) ink = mix( ink, dot( ink, vec3( .3, .55, .15 ) ) * vec3( 1.10, 1., .82 ), .85 - .3 * house ); // (no lavender walls in this city)
   vec3 trim = mix( ink * 1.14, vec3( .53, .49, .42 ), .12 );
   trim = mix( trim, mix( ink * 1.15, vec3( .68, .67, .60 ), .58 ), home );
   trim = mix( trim, mix( vec3( .105, .11, .098 ), trim, step( .44, seed ) ), home * .72 );
@@ -40,14 +42,28 @@ vFcUv = uv; vFcGround = _ground.x * 25.5; vFcBuildingWorld = ( modelMatrix * vec
   if ( _facade.z > .01 && _facade.z < .37 ) win = vec4( .5 + ( win.xy - .5 ) * .78, win.z * .8, min( .95, win.w + .06 ) );
   wWin = fcCharacterWindowRect( win, family, seed );
   wGrid = vec4( grid.xy, grid.w, stone * step( .35, seed ) + home * step( .72, seed ) );
+  // The office towers of the 1970s behind the Ferry Building: pale concrete piers and floor bands round wide bays of dark
+  // glass, half a metre deep (measured on a photo of One Market Plaza). wGrid.w = -1 marks them, 2 the brick block below.
+  vec2 at = vFcBuildingWorld.xz; float tall = _building.z - _building.y;
+  float pair = step( length( at - vec2( -55., 238. ) ), 57. ) * step( 120., tall ), tower = max( pair, modern * step( 48., tall ) * step( fract( seed * 53.3 ), .55 ) );
+  float lower = pair * step( tall, 168. ); // (the survey has the nearer tower 48 m too high)
+  if ( lower > .5 ) transformed.y -= max( vFcBuildingWorld.y - ( _building.y + 112.5 ), 0. );
+  if ( roof < .5 && tower > .5 ) {
+    float bay = pair > .5 ? 7.4 : 3.6 + 2. * fract( seed * 19.7 ), pier = pair > .5 ? .067 : .1;
+    wGrid = vec4( bay, 3.9, wGrid.z, -1. ); wWin = vec4( pier, 1. - pier, .25, .98 );
+    ink = mix( vec3( .68, .64, .56 ), vec3( .53, .485, .41 ), pair > .5 ? 0. : fract( seed * 7.9 ) ); trim = vec3( .055, .05, .045 );
+  }
+  if ( roof < .5 && deco > .5 && abs( tall - 47.9 ) < 1. && length( at - vec2( -97., 178. ) ) < 80. ) { wGrid.w = 2.; ink = vec3( .56, .455, .35 ); trim = ink * .9; }
   wInk = ink * ( .965 + seed * .07 );
   wTrim = vec4( trim, seed );
   float tint = fract( seed * 17.41 + seed * seed * 41.27 );
   wTint = vec4( tint < .25 ? vec3( .105, .071, .048 ) : ( tint < .52 ? vec3( .047, .104, .098 ) : ( tint < .78 ? vec3( .057, .088, .143 ) : vec3( .087, .082, .091 ) ) ), family );
-  wPart = vec4( _building.y, _building.z, floor( _frontage.w * 255. + .5 ), house + roof * 2. );
+  wPart = vec4( _building.y, _building.z - lower * 48.2, floor( _frontage.w * 255. + .5 ), house + roof * 2. );
+  if ( wGrid.w < -.5 ) wTint.rgb = vec3( .060, .054, .048 );
   wOrn = vec4( stone * .55 + deco * .8 + home * .25, stone * .3 + deco * .75, stone + deco + home * .5, glaze );
   vec4 kit = fcKitLayer[ fcKitLayerFor( family, seed ) ];
   wKit = vec4( 1. / kit.xyz, 1. / kit.w );
+  if ( wGrid.w < -.5 ) wOrn.xyz = vec3( 0., 0., 1. );
 }`;
 
 const COLOR = /* glsl */ `
@@ -83,7 +99,7 @@ else {
   float far = smoothstep( .3, .75, max( fw.x, fw.y ) ), w = 0., frame = 0., sill = 0.;
   vec2 span = win.yw - win.xz;
   if ( open > .5 ) {
-    float arch = shop ? 0. : wGrid.w, rx = span.x * .5, ry = min( span.y * .32, rx * cell.x / cell.y );
+    float arch = shop || wGrid.w > 1.5 ? 0. : max( wGrid.w, 0. ), rx = span.x * .5, ry = min( span.y * .32, rx * cell.x / cell.y );
     vec2 reveal = vec2( .065 ) / cell;
     w = mix( fcOpening( f, win, fw * .75, cell, arch ), span.x * span.y - arch * .429204 * rx * ry, far );
     if ( far < 1. ) {
@@ -98,13 +114,26 @@ else {
     ornament = clamp( max( max( course * wOrn.x, pier * wOrn.y ), fcBand( 0., fcFamily < .5 ? .56 : .38, wPart.y - localY, fcPixelM ) * wOrn.z ) * detail, 0., 1. );
     plinth = fcBand( 0., .65, localY, fcPixelM ) * detail * ( fcFamily > 1.5 && fcFamily < 2.5 ? .2 : .1 );
   }
+  // Windows stand back in the wall: from the side one sees the reveal, and the wall throws the sun's shadow on the pane.
+  vec3 out_ = normalize( cross( wx, wy ) ), eye = normalize( cameraPosition - vFcBuildingWorld ), wall = diffuseColor.rgb, glass = vec3( 0. ); vec2 inner = f;
+  float facing = abs( dot( eye, out_ ) ), jamb = 0., jambLight = 1., shade = 0., deep = ( shop ? .25 : ( wGrid.w < -.5 ? .5 : ( fcModern > .5 ? .07 : ( phHouse > .5 ? .13 : .24 ) ) ) );
+  if ( w > .004 && far < 1. ) {
+    vec2 back_ = vec2( dot( eye, tangent ), eye.y ) * deep / max( facing, .12 ) / cell, sunward = vec2( dot( SUN_AT, tangent ), SUN_AT.y ) * deep / max( dot( SUN_AT, out_ ), .1 ) / cell, soft_ = max( fw * .75, vec2( .004 ) );
+    inner = f - back_;
+    jamb = ( 1. - fcOpening( inner, win, soft_, cell, 0. ) ) * ( 1. - far );
+    float side = inner.x < win.x ? 1. : ( inner.x > win.y ? -1. : 0. );
+    jambLight = side == 0. ? ( inner.y > win.w ? .42 : 1.05 ) : ( side * dot( SUN_AT, tangent ) > 0. && dot( SUN_AT, out_ ) > 0. ? .95 : .5 );
+    shade = ( 1. - fcOpening( inner + sunward, win, soft_ + .01, cell, 0. ) ) * step( 0., dot( SUN_AT, out_ ) ) * ( 1. - far );
+    w *= 1. - jamb;
+  }
   glassy = w * ( 1. - ornament );
-  vec3 wall = diffuseColor.rgb, glass = vec3( 0. );
   if ( glassy < .995 ) {
+    if ( wGrid.w > 1.5 ) wall = mix( wall, vec3( .33, .145, .095 ), step( 13.4, localY ) * step( localY, wPart.y - wPart.x - 8.6 ) ); // brick between a stone foot and a stone crown
     // rain: wide pale and dark runs down the wall, and a darker foot
     float run = sin( vFcUv.x * 1.9 + fcSeed * 40. + sin( vFcUv.y * .11 ) ) * sin( vFcUv.x * .83 + 2. );
     wall *= 1. - ( 1. - smoothstep( .15, 2.3, max( vFcUv.y, 0. ) ) ) * .075 - run * .012;
     wall = mix( wall, fcTrimColor, frame ); wall = mix( wall, fcTrimColor * 1.08, sill ); wall = mix( wall, fcTrimColor, ornament ); wall *= 1. - plinth;
+    wall = mix( wall, wInk * jambLight, jamb * step( .5, open ) * ( 1. - ornament ) * fcOpening( f, win, fw, cell, 0. ) );
     float kit = 1. - smoothstep( .22, .45, fcPixelM );
     if ( kit > .001 ) { // brick, stone or stucco, from the city's pictures of walls
       vec3 at = vec3( vFcUv * wKit.w + vec2( fract( fcSeed * 7.13 ), 0. ), float( fcKitLayerFor( fcFamily, fcSeed ) ) );
@@ -113,14 +142,14 @@ else {
     }
   }
   if ( glassy > .004 ) {
-    vec3 out_ = normalize( cross( wx, wy ) ), eye = normalize( cameraPosition - vFcBuildingWorld ), back = reflect( -eye, out_ );
-    float facing = abs( dot( eye, out_ ) ), tone = fcHash( id * 1.7 + 3.1 + fcSeed * 29. );
-    vec2 shift = clamp( vec2( dot( eye, tangent ), eye.y ) / max( facing, .28 ), vec2( -1.5 ), vec2( 1.5 ) ), pane = ( f - win.xz ) / max( span, vec2( .05 ) ), roomUv = pane - shift * vec2( .09, .065 ) * ( 1. - far );
+    vec3 back = reflect( -eye, out_ );
+    float tone = fcHash( id * 1.7 + 3.1 + fcSeed * 29. );
+    vec2 shift = clamp( vec2( dot( eye, tangent ), eye.y ) / max( facing, .28 ), vec2( -1.5 ), vec2( 1.5 ) ), pane = ( inner - win.xz ) / max( span, vec2( .05 ) ), roomUv = pane - shift * vec2( .09, .065 ) * ( 1. - far );
     glass = mix( vec3( .038, .052, .065 ), vec3( .074, .087, .092 ), tone );
     glass = mix( glass, wTint.rgb * ( .7 + tone * .55 ), .64 + .13 * fcModern );
     glass *= mix( .65, 1., smoothstep( .02, .18, roomUv.x ) * ( 1. - smoothstep( .82, .98, roomUv.x ) ) );
     if ( shop ) {
-      if ( far < .99 ) glass = mix( glass, fcShopRoom( ( f - win.xz ) * cell, span * cell, shift, fract( fcSeed * 7.77 + fcHash( id + 3.7 ) ), max( fw.x * cell.x, fw.y * cell.y ), wPart.y > 26. && fcSeed < .7 ? 0. : .7 ) * .42, 1. - far );
+      if ( far < .99 ) glass = mix( glass, fcShopRoom( ( inner - win.xz ) * cell, span * cell, shift, fract( fcSeed * 7.77 + fcHash( id + 3.7 ) ), max( fw.x * cell.x, fw.y * cell.y ), wPart.y > 26. && fcSeed < .7 ? 0. : .7 ) * .3, 1. - far );
     }
     else if ( far < .985 ) { // a room, in the proportions it was baked for
       vec2 room = fcAtlasCell( id, fcFamily, fcSeed ), nominal = fcAtlasNominal( room.y ), size = span * cell, k;
@@ -130,13 +159,14 @@ else {
       vec2 at = fcAtlasUv( room, clamp( .5 + ( pane - .5 ) * k, vec2( -.07 ), vec2( 1.07 ) ), log2( max( length( ax ), length( ay ) ) * inner * FC_ATLAS_CELL_PX + 1e-6 ) );
       glass = mix( glass, textureGrad( fcWindowDay, at, ax * inner / FC_ATLAS_CELLS, ay * inner / FC_ATLAS_CELLS ).rgb * FC_ATLAS_TRANSMISSION, 1. - smoothstep( .45, .985, far ) );
     }
+    glass *= 1. - .45 * shade; if ( wGrid.w < -.5 ) glass *= .5; // (bronze glass)
     // Some rooms have their lamps on by day too.
     float lamp = fcHash( id + vec2( floor( wOrn.w * 31. ) * 17. + fcSeed * 79., fcSeed * 137. ) ), many = mix( .36, .2, wOrn.w ) * ( .2 + .9 * fcHash( floor( id / vec2( 5., 3. ) ) + 7.3 + fcSeed * 43. ) );
-    wallShine = shop ? glass * .15 : LAMPS * mix( step( 1. - many, lamp ) * mix( .4, 1., fract( lamp * 13.7 ) ), many * .5, far );
+    wallShine = shop ? glass * .15 : LAMPS * mix( step( 1. - many, lamp ) * mix( .4, 1., fract( lamp * 13.7 ) ), many * .5, far ) * ( wGrid.w < -.5 ? .35 : 1. );
     vec2 rim = min( roomUv, 1. - roomUv );
     glass *= 1. - ( 1. - smoothstep( 0., .08, min( rim.x, rim.y ) ) ) * ( 1. - far ) * .24;
     // The sky in the pane: above the roof line one reflection runs over many rooms.
-    float skyline = smoothstep( .02, .42, back.y + localY * .002 ), oblique = 1. - min( facing, 1. ), coating = fcModern * ( shop ? .35 : 1. );
+    float skyline = smoothstep( .02, .42, back.y + localY * .002 ), oblique = 1. - min( facing, 1. ), coating = fcModern * ( shop ? .35 : ( wGrid.w < -.5 ? .15 : 1. ) );
     float o3 = oblique * oblique * oblique, veil = ( .053 + .16 * coating + .24 * o3 ) * .96;
     vec3 sky = mix( mix( vec3( .58, .70, .85 ), fogColor, .55 ), vec3( .25, .46, .75 ), smoothstep( .15, .78, back.y ) );
     vec2 q = back.xz * 8. + back.y * 3.;
@@ -172,6 +202,7 @@ export function wallPrograms(full, vertex, fragment, even) {
   let v = put(vertex, '#include <common>', `#include <common>\nattribute vec4 _facade, _frontage, _ground; attribute highp vec4 _building; uniform vec4 fcKitLayer[ 6 ];\n${FLAT.replaceAll('VARY', 'varying')}\n${PAINT}\n${CORNER_PARTS.map((n) => part(full, n)).join('\n')}\n${part(full, 'int fcKitLayerFor(')}`);
   v = put(v, '#include <color_vertex>', ''); v = put(v, '#include <begin_vertex>', '#include <begin_vertex>' + CORNERS);
   let f = put(fragment, '#include <envmap_physical_pars_fragment>', `#include <envmap_physical_pars_fragment>\nuniform highp sampler2DArray fcKitAlbedo, fcKitDetail; uniform sampler2D fcWindowDay;\n#define LAMPS vec3( .046, .036, .025 )
+#define SUN_AT vec3( ${SUN.map((n) => n.toFixed(5)).join(', ')} )
 ${even ? '#define EVEN_SKY\n' : ''}${FLAT.replaceAll('VARY', 'varying')}\n${PAINT}\n${constants(full)}\n${PIXEL_PARTS.map((n) => part(full, n)).join('\n')}`);
   f = put(f, '#include <color_fragment>', COLOR + DOORS);
   f = put(f, '#include <normal_fragment_maps>', NORMAL);
@@ -191,6 +222,6 @@ export function lightWalls(shared) {
     shader.vertexShader = made.vertex; shader.fragmentShader = made.fragment;
     for (const name of LEFT_OUT) { shader.uniforms[name]?.value?.image?.close?.(); delete shader.uniforms[name]; }
   };
-  m.customProgramCacheKey = () => 'phone-look:walls:1';
+  m.customProgramCacheKey = () => 'phone-look:walls:2';
   m.needsUpdate = true;
 }
