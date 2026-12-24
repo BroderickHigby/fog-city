@@ -122,7 +122,7 @@ export function installCapture({ points, to }) {
       }
       await send('shapes.json', JSON.stringify(heads.map(({ it, head }) => ({ ...head, seen: it.seen, hid: it.hid }))));
       await send('places.json', JSON.stringify(places)); await send('materials.json', JSON.stringify([...materials.values()])); await send('pictures.json', JSON.stringify(list));
-      return { shapes: heads.length, materials: materials.size, pictures: list.length, repeated: repeated.size };
+      return { shapes: heads.length, materials: materials.size, pictures: list.length, lost: list.filter((it) => it.error).length, repeated: repeated.size };
     },
   };
 }

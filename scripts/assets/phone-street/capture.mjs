@@ -45,7 +45,8 @@ await context.addInitScript(() => {
 });
 const page = await context.newPage();
 page.on('pageerror', (e) => say('error in the page:', e.message.slice(0, 200)));
-await page.goto(`http://127.0.0.1:${port}/?analytics=off&perf=1&mp=0&board=0&quality=high&geomFree=0`, { waitUntil: 'commit', timeout: 120_000 });
+// (geomFree, texGate: the page keeps its shapes and pictures after it gave them to the graphics chip)
+await page.goto(`http://127.0.0.1:${port}/?analytics=off&perf=1&mp=0&board=0&quality=high&geomFree=0&texGate=0`, { waitUntil: 'commit', timeout: 120_000 });
 await page.waitForFunction(() => { try { return window.__fcLoad.info().settled; } catch { return false; } }, null, { timeout: 300_000, polling: 500 }); // (it throws until the game has started)
 say('the city is there');
 await page.evaluate(installCapture, { points: COURSE.points.map(([x, z]) => [x, z]), to: `http://127.0.0.1:${files.address().port}` });
@@ -55,6 +56,8 @@ for (let i = 0; i < COURSE.points.length; i += Math.round(every / COURSE.step)) 
   await new Promise((done) => setTimeout(done, i ? 2500 : 5000)); // (the city around the car loads)
   say(`${i * COURSE.step} m`, JSON.stringify(await page.evaluate(([x, z]) => window.capture.stop(x, z), [x, z])), `${Math.round(bytes / 1e6)} MB`);
 }
-say('done', JSON.stringify(await page.evaluate(() => window.capture.finish())), `${Math.round(bytes / 1e6)} MB`);
+const end = await page.evaluate(() => window.capture.finish());
+say('done', JSON.stringify(end), `${Math.round(bytes / 1e6)} MB`);
 await browser.close();
-process.exit(0); // (the two servers have open lines)
+if (end.lost) console.error(`${end.lost} pictures could not be read (pictures.json says why). The page let them go too early?`);
+process.exit(end.lost ? 1 : 0); // (the two servers have open lines)
