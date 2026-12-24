@@ -98,6 +98,35 @@ test('an App Store Connect API key goes to Xcode by its path; the script never r
   assert.match(defaultPath.stdout, new RegExp(`-authenticationKeyPath \\S*/\\.appstoreconnect/private_keys/AuthKey_${KEY_ID}\\.p8 `));
 });
 
+test('a certificate and a profile on this Mac sign the export; the archive keeps automatic development signing', () => {
+  const s = scratch();
+  const phone = run(['FogCityGame', s.out, 'upload'], {
+    FOG_CITY_TEAM: TEAM, FOG_CITY_SITE_DIR: s.site, FOG_CITY_PROFILE: 'Fog City iOS', FOG_CITY_CERTIFICATE: `iPhone Distribution: Fog & Co (${TEAM})`,
+  });
+  assert.equal(phone.status, 0, phone.stderr);
+  const options = readFileSync(path.join(s.out, 'ExportOptions.plist'), 'utf8');
+  assert.match(options, /<key>signingStyle<\/key><string>manual<\/string>/);
+  assert.ok(options.includes(`<key>signingCertificate</key><string>iPhone Distribution: Fog &amp; Co (${TEAM})</string>`), options);
+  assert.ok(options.includes('<key>provisioningProfiles</key><dict><key>fun.fogcity.player</key><string>Fog City iOS</string></dict>'), options);
+  assert.doesNotMatch(options, /automatic|installerSigningCertificate/);
+  assert.match(phone.stdout, /^Export options: app-store-connect, destination upload, signed with the profile "Fog City iOS" /m);
+  assert.ok(lines(phone.stdout, 'xcodebuild archive ')[0].includes('CODE_SIGN_STYLE=Automatic'), phone.stdout);
+
+  const mac = scratch();
+  const env = { FOG_CITY_TEAM: TEAM, FOG_CITY_SITE_DIR: mac.site, FOG_CITY_PROFILE: 'Fog City Mac', FOG_CITY_CERTIFICATE: 'Apple Distribution' };
+  assert.equal(run(['FogCityMac', mac.out], { ...env, FOG_CITY_INSTALLER_CERTIFICATE: 'Mac Installer Distribution' }).status, 0);
+  assert.ok(readFileSync(path.join(mac.out, 'ExportOptions.plist'), 'utf8').includes('<key>installerSigningCertificate</key><string>Mac Installer Distribution</string>'));
+  for (const [scheme, given, message] of [
+    ['FogCityMac', env, /FOG_CITY_INSTALLER_CERTIFICATE/],
+    ['FogCityGame', { ...env, FOG_CITY_CERTIFICATE: '' }, /FOG_CITY_PROFILE and FOG_CITY_CERTIFICATE together/],
+    ['FogCityGame', { ...env, FOG_CITY_PROFILE: '' }, /FOG_CITY_PROFILE and FOG_CITY_CERTIFICATE together/],
+  ]) {
+    const stopped = run([scheme, scratch().out], given);
+    assert.equal(stopped.status, 2, stopped.stdout);
+    assert.match(stopped.stderr, message);
+  }
+});
+
 test('the build number defaults to the UTC date and time, as the Mac download does', () => {
   const s = scratch();
   const r = run(['FogCityGame', s.out], { FOG_CITY_TEAM: TEAM, FOG_CITY_SITE_DIR: s.site });

@@ -12,6 +12,13 @@
 # ~/.appstoreconnect/private_keys/AuthKey_<key ID>.p8 (or FOG_CITY_ASC_KEY_PATH). The script gives
 # Xcode the path of the file and never reads the key.
 #
+# An API key without the Admin role can archive and upload, but it cannot sign with a certificate that
+# Apple keeps ("Cloud signing permission error"). Then the App Store signature needs a distribution
+# certificate and an App Store profile that are on this Mac:
+#   FOG_CITY_PROFILE      the profile's name, for fun.fogcity.player
+#   FOG_CITY_CERTIFICATE  the certificate's name or SHA-1 hash (security find-identity -v -p codesigning)
+#   FOG_CITY_INSTALLER_CERTIFICATE  the Mac app only: the certificate that signs its .pkg
+#
 #   export (default)   write the signed .ipa (iPhone and iPad) or .pkg (Mac) to OUTPUT/export
 #   upload             send it to App Store Connect. After Apple processes it (about 5 to 30 minutes)
 #                      it shows in TestFlight, and it can be chosen for App Review.
@@ -59,6 +66,24 @@ if [[ -n "$key_id$issuer" ]]; then
   key=${FOG_CITY_ASC_KEY_PATH:-$HOME/.appstoreconnect/private_keys/AuthKey_$key_id.p8}
   [[ -f "$key" || -n "$dry" ]] || fail "No API key file at $key"
   auth=(-authenticationKeyPath "$key" -authenticationKeyID "$key_id" -authenticationKeyIssuerID "$issuer")
+fi
+
+# The App Store signature: by Xcode (automatic), or with a certificate and a profile on this Mac.
+xml() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<< "$1"; }
+signing='  <key>signingStyle</key><string>automatic</string>'
+signed='signed by Xcode (automatic)'
+profile=${FOG_CITY_PROFILE:-}
+certificate=${FOG_CITY_CERTIFICATE:-}
+installer=${FOG_CITY_INSTALLER_CERTIFICATE:-}
+if [[ -n "$profile$certificate$installer" ]]; then
+  [[ -n "$profile" && -n "$certificate" ]] || fail "Set FOG_CITY_PROFILE and FOG_CITY_CERTIFICATE together, or neither (automatic signing)."
+  [[ "$scheme" != FogCityMac || -n "$installer" ]] || fail "The Mac app's .pkg needs FOG_CITY_INSTALLER_CERTIFICATE too."
+  signed="signed with the profile \"$profile\""
+  signing="  <key>signingStyle</key><string>manual</string>
+  <key>signingCertificate</key><string>$(xml "$certificate")</string>
+  <key>provisioningProfiles</key><dict><key>fun.fogcity.player</key><string>$(xml "$profile")</string></dict>"
+  [[ "$scheme" != FogCityMac ]] || signing+="
+  <key>installerSigningCertificate</key><string>$(xml "$installer")</string>"
 fi
 
 # App Review refuses an app built with a beta Xcode (TestFlight takes it). A beta's build number has
@@ -124,7 +149,7 @@ cat > "$out/ExportOptions.plist" <<PLIST
   <key>method</key><string>app-store-connect</string>
   <key>destination</key><string>$mode</string>
   <key>teamID</key><string>$team</string>
-  <key>signingStyle</key><string>automatic</string>
+$signing
   <key>uploadSymbols</key><true/>
   <key>manageAppVersionAndBuildNumber</key><false/>
 </dict>
@@ -132,10 +157,10 @@ cat > "$out/ExportOptions.plist" <<PLIST
 PLIST
 
 echo "Archive $scheme, build $build, team $team, commit $commit"
-echo "Export options: app-store-connect, destination $mode (ExportOptions.plist)"
+echo "Export options: app-store-connect, destination $mode, $signed (ExportOptions.plist)"
 archive="$out/$scheme.xcarchive"
 # The project signs a local build to run on this Mac only (no team in the repository). An archive
-# gets the team and automatic signing here.
+# gets the team and automatic development signing here; the export puts the App Store signature on it.
 step archive xcodebuild archive -project "$root/ios/FogCity.xcodeproj" -scheme "$scheme" \
   -configuration Release -destination "$destination" -archivePath "$archive" \
   -allowProvisioningUpdates ${auth[@]+"${auth[@]}"} \
