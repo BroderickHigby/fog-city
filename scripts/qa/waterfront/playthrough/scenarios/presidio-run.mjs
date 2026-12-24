@@ -15,6 +15,8 @@
 //  <id>-crash (pad, keyboard, iPhone landscape): the same until the rider is in the cab, then the taxi is set
 //    against parked cars until damage has taken the whole fare: the rider gets out, no loop counts, and the
 //    input that the notice names (View, T, a tap on Race) starts the loop again.
+//  touch-presidio-run-phone-landscape-twice (on request): after "Race again" the whole loop once more, with the
+//    Fort Point fare again and a second results card.
 import { StepFailed } from '../session.mjs';
 import { KEYS_PAGE, keyOf, keysOn, press } from './keys.mjs';
 import { DEVICES } from '../touch-core.mjs';
@@ -139,8 +141,11 @@ async function crashFare(s) {
   throw new StepFailed('Forty hits on parked cars did not take the whole fare');
 }
 
-/** The loop with one input. `crash`: once the rider is in the cab, crash until the fare is gone (crashFare). */
-function presidioRun(input, { crash = false } = {}) {
+/**
+ * The loop with one input. `crash`: once the rider is in the cab, crash until the fare is gone (crashFare).
+ * `twice`: after "Race again" the whole loop once more, to its second results card.
+ */
+function presidioRun(input, { crash = false, twice = false } = {}) {
   const body = async (s, { seed = 1 } = {}) => {
     const t0 = s.simNow();
     const look = async (where) => (input.touch ? (await s.hands.look(where)).length : null);
@@ -253,16 +258,16 @@ function presidioRun(input, { crash = false } = {}) {
     }
     if (end !== 'there') return;
 
-    const result = await s.step('The results card', async () => {
+    const results = ({ n = '', at = '', since = t0 } = {}) => s.step('The results card' + at, async () => {
       await s.goal({ kind: 'idle' });
       let c = null, out = false;
       for (let i = 0; i < 60 && !(c = await s.eval(card)); i++) {
-        if (!out && ['exiting', 'alighting', 'walking-off'].includes(s.last.fare.passenger)) { out = true; await s.picture('getting-out'); }
+        if (!out && ['exiting', 'alighting', 'walking-off'].includes(s.last.fare.passenger)) { out = true; await s.picture('getting-out' + n); }
         const t = s.last.t;
         await s.until('a second of game time', (v) => v.t > t + 1, { sim: 5 });
       }
       if (!c) throw new StepFailed('No results card within 60 s of the drop-off');
-      await s.picture('results');
+      await s.picture('results' + n);
       const problems = await look('results card');
       // (the card since the clean phone screen, PR 338 eefb2c7: the loop time on top, then a row each for the race
       // place, the fare and the best loop)
@@ -270,9 +275,9 @@ function presidioRun(input, { crash = false } = {}) {
       const rowsWanted = [['race place', /^Race\b.*\d+(st|nd|rd|th) of \d+/i], ['fare', /^Fare\b.*\$\d/i], ['best loop', /^Best\b.*\d+:\d\d/i]];
       const missing = rowsWanted.filter(([, re]) => !c.rows.some((r) => re.test(r))).map(([name]) => name);
       if (missing.length) throw new StepFailed(`The card has no row for the ${missing.join(' or the ')}`, c);
-      return { stars: c.stars, rows: c.rows, focus: c.focus, loopGameSeconds: Math.round(s.simNow() - t0), layoutProblems: problems };
+      return { stars: c.stars, rows: c.rows, focus: c.focus, loopGameSeconds: Math.round(s.simNow() - since), cents: s.last.earnings.cents, layoutProblems: problems };
     });
-    if (!result.ok) return;
+    if (!(await results()).ok) return;
 
     await s.step("The tutorial's lines on the first loop", async () => {
       const lines = await s.eval(() => window.__pt.coachLog()), wanted = tutorial(input.device);
@@ -280,7 +285,7 @@ function presidioRun(input, { crash = false } = {}) {
       return { lines: lines.map((l) => `${l.text} (${l.stage}, after ${l.after} s, for ${l.seconds} s)`) };
     });
 
-    await s.step(`Race again (${input.againLabel})`, async () => {
+    const again = await s.step(`Race again (${input.againLabel})`, async () => {
       const before = await s.eval(card);
       // (Race again puts the taxi back on the grid at the Ferry Building: a move the game makes, not a fault)
       await s.quiet('moved', 15);
@@ -310,12 +315,17 @@ function presidioRun(input, { crash = false } = {}) {
       return { phase: w.race.phase, at: [Math.round(v.car.x), Math.round(v.car.z)], tapToGrid: +(gridAt - tapAt).toFixed(1), gridToCountdown: +(w.t - gridAt).toFixed(1),
         dark, waits, layoutProblems: await look('grid again') };
     });
+    if (!twice || !again.ok) return;
+    // The loop after a finished one: the same race, the Fort Point fare again, and a second results card.
+    const t2 = s.simNow();
+    if ((await drive({ n: '-2', at: ' (second loop)', last: true })) === 'there') await results({ n: '-2', at: ' (second loop)', since: t2 });
   };
   return {
-    id: input.id + (crash ? '-crash' : ''),
-    title: `The Presidio run by ${input.label}: ` + (crash ? 'crashes take the whole fare, the rider gets out, no loop counts, race again' : 'opening race, Marina pickup, Fort Point drop-off, results card, race again'),
+    id: input.id + (crash ? '-crash' : twice ? '-twice' : ''),
+    title: `The Presidio run by ${input.label}: ` + (crash ? 'crashes take the whole fare, the rider gets out, no loop counts, race again'
+      : 'opening race, Marina pickup, Fort Point drop-off, results card, race again' + (twice ? ', and the whole loop a second time' : '')),
     query: input.query,
-    minutes: crash ? 25 : 40,
+    minutes: crash ? 25 : twice ? 80 : 40, onRequest: twice,
     // (the damage watch notes each hit the fare meter charges: what, where, how much; the road watch what the screen
     // puts over the road while the player drives)
     page: [input.page ?? [], DAMAGE_PAGE, ROAD_PAGE].flat(),
@@ -414,4 +424,5 @@ function withWatches(run) {
 
 // (the crash test with each input too: the way back to the race is T, View or a tap on Race)
 export const scenarios = [...[PAD, KEYS, touch('phone-landscape'), touch('phone-portrait')].map((input) => presidioRun(input)),
-  ...[PAD, KEYS, touch('phone-landscape')].map((input) => presidioRun(input, { crash: true }))];
+  ...[PAD, KEYS, touch('phone-landscape')].map((input) => presidioRun(input, { crash: true })),
+  presidioRun(touch('phone-landscape'), { twice: true })];
