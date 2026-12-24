@@ -2,8 +2,9 @@
 // shapes, one for the few cars beside you and one for the rest of the street. Neither has a picture: each corner has a tone
 // (paint, glass, chrome, a lamp) and how light it is, so lamps, windows and rims have sharp edges close up, and the
 // graphics memory of three pictures is free. What nobody on the road can see is left out: seats behind dark glass, and
-// the underside.
-//   node scripts/assets/phone-parked-cars.mjs            writes waterfront/phone-race/looks/parked-cars.bin
+// the underside. What closes the car is added: a dark core behind the holes for the rear lamps, and the inner side of a wheel.
+//   node scripts/assets/phone-parked-cars.mjs            writes waterfront/phone-race/looks/parked-cars.bin (needs python3 with Pillow)
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,54 +19,161 @@ export const TONES = Object.freeze({
   white: [.72, .74, .75, 0, .12], red: [.34, .014, .009, 0, .14], rim: [.42, .43, .45, 0, .32], rubber: [.017, .017, .018, 0, .86],
 });
 const NAMES = Object.keys(TONES);
-/** Material of the fleet: [tone, corners of the triangles near and far (of all), the most a surface may move near and far, metres]. */
+/** Material of the fleet: [tone, triangles near and far, the most a surface may move near and far, metres]. */
 const PARTS = Object.freeze({
-  paint: ['paint', [.62, .16], [.004, .03]], fleet_glass: ['glass', [.8, .4], [.004, .03]], plastic: ['dark', [.5, .12], [.006, .04]], fascia: ['gloss', [.7, .2], [.005, .03]], metal: ['chrome', [.5, .12], [.006, .04]],
-  light_headlight: ['white', [1, .6], [.002, .02]], light_taillight: ['red', [1, .6], [.002, .02]], alloy: ['rim', [.8, .25], [.004, .03]], rubber: ['rubber', [.5, .25], [.006, .03]],
+  paint: ['paint', [1500, 400], [.005, .03]], fleet_glass: ['glass', [180, 80], [.004, .03]], plastic: ['dark', [450, 100], [.006, .04]], fascia: ['gloss', [220, 60], [.005, .03]], metal: ['chrome', [180, 40], [.006, .04]],
+  core: ['dark', [6, 6], [.001, .001]], hub: ['dark', [48, 24], [.001, .03]],
+  light_headlight: ['white', [48, 29], [.002, .02]], light_taillight: ['red', [60, 36], [.002, .02]], alloy: ['rim', [560, 170], [.004, .03]], rubber: ['rubber', [450, 224], [.006, .03]],
 });
 const oct = (x, y, z) => { const l = Math.abs(x) + Math.abs(y) + Math.abs(z) || 1; let u = x / l, v = z / l; if (y < 0) [u, v] = [(1 - Math.abs(v)) * (u < 0 ? -1 : 1), (1 - Math.abs(u)) * (v < 0 ? -1 : 1)]; return [Math.round(u * 127), Math.round(v * 127)]; };
 
-/** The triangles of one car by material, in the car's own space: { [material]: { p, n, shade, index } }. */
+/** How light a picture is at (u, v), 0 to 1. */
+function lightOf(bytes) {
+  const code = 'import io,sys\nfrom PIL import Image\nsys.stdout.buffer.write(Image.open(io.BytesIO(sys.stdin.buffer.read())).convert("L").resize((1024, 1024)).tobytes())', px = 1024;
+  const grey = execFileSync('python3', ['-I', '-c', code], { input: bytes, maxBuffer: 2 ** 22 }), on = (x) => Math.max(0, Math.min(px - 1, Math.floor((x - Math.floor(x)) * px)));
+  return (u, v) => grey[on(v) * px + on(u)] / 255;
+}
+
+/**
+ * The paint's picture is white where the car has its paint and nearly black where it has none: round the windows, inside the
+ * holes of the lamps, along the sills. The surface is cut where the picture changes, and each side has its own corners and its
+ * own tone: paint, and black, glossy up at the windows and dull down at the sills. light(u, v): the picture.
+ */
+export function apart({ p, n, shade, uv, index }, light) {
+  const at = { p: [...p], n: [...n], shade: [...shade], uv: [...uv] }, out = { p: [], n: [], shade: [], tone: [], index: [] }, own = new Map(), between = new Map(), places = new Map(), crossed = new Map();
+  const spot = (id) => { const name = [0, 1, 2].map((d) => Math.round(at.p[id * 3 + d] * 1e4)).join(); if (!places.has(name)) places.set(name, places.size); return places.get(name); };
+  const edge = (a, b) => { const [x, y] = [spot(a), spot(b)]; return x < y ? `${x},${y}` : `${y},${x}`; }, long = (a, b) => Math.hypot(...[0, 1, 2].map((d) => at.p[a * 3 + d] - at.p[b * 3 + d]));
+  /** A new corner between two, `k` of the way. */
+  function mix(a, b, k) {
+    const name = a < b ? `${a},${b},${k.toFixed(4)}` : `${b},${a},${(1 - k).toFixed(4)}`; if (between.has(name)) return between.get(name);
+    const id = at.shade.length, go = (list, items) => { for (let d = 0; d < items; d++) list.push(list[a * items + d] + (list[b * items + d] - list[a * items + d]) * k); };
+    go(at.p, 3); go(at.n, 3); go(at.uv, 2); go(at.shade, 1); between.set(name, id); return id;
+  }
+  /** Is a point of a triangle black? (On an edge the picture is read a little inside: an island of the picture ends there.) */
+  const black = (t, w) => { const k = w.map((x) => x * .96 + .04 / 3); return light(...[0, 1].map((d) => t.reduce((sum, id, i) => sum + at.uv[id * 2 + d] * k[i], 0))) < .42; };
+  /** How one straight line divides a triangle: { lone, dark, k1, k2, fits }, lone: the corner that stands alone (-1: no line). */
+  function divide(t) {
+    const is = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((w) => black(t, w)), few = is.filter(Boolean).length;
+    if (few % 3 === 0) return { lone: -1, dark: is[0], fits: [[.34, .33, .33], [.6, .2, .2], [.2, .6, .2], [.2, .2, .6], [.5, .5, 0], [0, .5, .5], [.5, 0, .5]].every((w) => black(t, w) === is[0]) };
+    const lone = is.findIndex((v) => v === (few === 1)), other = [(lone + 1) % 3, (lone + 2) % 3], on = (to, k) => { const w = [0, 0, 0]; w[lone] = 1 - k; w[to] = k; return w; };
+    const [k1, k2] = other.map((to) => {
+      const name = edge(t[lone], t[to]), first = spot(t[lone]) < spot(t[to]), had = crossed.get(name); if (had !== undefined) return first ? had : 1 - had;
+      let lo = 0, hi = 1; for (let i = 0; i < 9; i++) { const k = (lo + hi) / 2; if (black(t, on(to, k)) === is[lone]) lo = k; else hi = k; }
+      const k = Math.min(.97, Math.max(.03, (lo + hi) / 2)); crossed.set(name, first ? k : 1 - k); return k;
+    });
+    const line = (s, out) => { const a = on(other[0], k1), b = on(other[1], k2), m = a.map((v, i) => v + (b[i] - v) * s), size = Math.max(long(t[lone], t[other[0]]), long(t[lone], t[other[1]])), step = Math.min(.25, .008 / size); return m.map((v, i) => { const to = i === lone ? 1 : 0; return out ? v - (to - v) * step : v + (to - v) * step; }); };
+    const fits = [.2, .5, .8].every((s) => black(t, line(s, false)) === is[lone] && (Math.min(...line(s, true)) < 0 || black(t, line(s, true)) !== is[lone]));
+    return { lone, dark: is[lone], k1, k2, fits };
+  }
+  let all = []; for (let i = 0; i < index.length; i += 3) all.push(index.slice(i, i + 3));
+  // Where no line fits, the longest edge gets a corner in its middle, in both triangles that share it: no gap opens.
+  for (let round = 0; round < 7; round++) {
+    const marked = new Set();
+    crossed.clear();
+    for (const t of all) if (!divide(t).fits) { const [size, a, b] = [0, 1, 2].map((i) => [long(t[i], t[(i + 1) % 3]), t[i], t[(i + 1) % 3]]).sort((x, y) => y[0] - x[0])[0]; if (size > .05) marked.add(edge(a, b)); }
+    if (!marked.size) break;
+    all = all.flatMap((t) => {
+      const cut = [0, 1, 2].map((i) => marked.has(edge(t[i], t[(i + 1) % 3]))), many = cut.filter(Boolean).length; if (!many) return [t];
+      const turn = many === 1 ? cut.indexOf(true) : many === 2 ? (cut.indexOf(false) + 1) % 3 : 0, [a, b, c] = [0, 1, 2].map((i) => t[(turn + i) % 3]), ab = mix(a, b, .5);
+      if (many === 1) return [[a, ab, c], [ab, b, c]];
+      const bc = mix(b, c, .5); if (many === 2) return [[ab, b, bc], [a, ab, bc], [a, bc, c]];
+      const ca = mix(c, a, .5); return [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]];
+    });
+  }
+  function put(t, dark) {
+    const tone = NAMES.indexOf(!dark ? 'paint' : (at.p[t[0] * 3 + 1] + at.p[t[1] * 3 + 1] + at.p[t[2] * 3 + 1]) / 3 > .75 ? 'gloss' : 'dark');
+    for (const id of t) {
+      const name = id * NAMES.length + tone;
+      if (!own.has(name)) { own.set(name, out.tone.length); out.tone.push(tone); out.shade.push(at.shade[id]); for (let d = 0; d < 3; d++) { out.p.push(at.p[id * 3 + d]); out.n.push(at.n[id * 3 + d]); } }
+      out.index.push(own.get(name));
+    }
+  }
+  crossed.clear();
+  for (const t of all) {
+    const { lone, dark, k1, k2 } = divide(t);
+    if (lone < 0) { put(t, dark); continue; }
+    const [a, b, c] = [0, 1, 2].map((i) => t[(lone + i) % 3]), ab = mix(a, b, k1), ac = mix(a, c, k2);
+    put([a, ab, ac], dark); put([ab, b, c], !dark); put([ab, c, ac], !dark);
+  }
+  return out;
+}
+
+/** A part of flat pieces: faces = [[corner, corner, corner, corner, direction], ...]. */
+function flat(faces) {
+  const out = { p: [], n: [], shade: [], index: [] };
+  for (const { corners, to } of faces) { const first = out.p.length / 3; for (const c of corners) { out.p.push(...c); out.n.push(...to); out.shade.push(1); } for (let i = 2; i < corners.length; i++) out.index.push(first, first + i - 1, first + i); }
+  return out;
+}
+
+/** What closes the car: a dark core behind the rear lamps (one looked through their holes at the street), and a disc on the inner side of each wheel. */
+function closers({ paint, light_taillight: lamps, rubber }) {
+  const range = (list, d, keep = () => true) => { let lo = Infinity, hi = -Infinity; for (let i = 0; i < list.length; i += 3) if (keep(list, i)) { lo = Math.min(lo, list[i + d]); hi = Math.max(hi, list[i + d]); } return [lo, hi]; };
+  const [low, high] = range(lamps.p, 1), back = range(lamps.p, 2)[0] - .015, front = back - .95, top = high + .1, bottom = low - .3;
+  let half = Infinity; for (let z = front; z < back; z += .1) half = Math.min(half, range(paint.p, 0, (l, i) => Math.abs(l[i + 2] - z) < .12 && l[i + 1] > low - .1 && l[i + 1] < high)[1]);
+  half -= .05;
+  const core = flat([
+    { corners: [[-half, bottom, back], [half, bottom, back], [half, top, back], [-half, top, back]], to: [0, 0, 1] },
+    ...[-1, 1].map((x) => ({ corners: [[x * half, bottom, front], [x * half, bottom, back], [x * half, top, back], [x * half, top, front]], to: [x, 0, 0] })),
+  ]);
+  const hub = flat([-1, 1].flatMap((x) => [-1, 1].map((z) => {
+    const mine = (l, i) => Math.sign(l[i]) === x && Math.sign(l[i + 2]) === z, [y0, y1] = range(rubber.p, 1, mine), [z0, z1] = range(rubber.p, 2, mine), [x0, x1] = range(rubber.p, 0, mine), r = (y1 - y0) / 2 * .9, inner = x > 0 ? x0 + .03 : x1 - .03;
+    return { corners: Array.from({ length: 14 }, (_, i) => [inner, (y0 + y1) / 2 + r * Math.sin(-x * i / 14 * Math.PI * 2), (z0 + z1) / 2 + r * Math.cos(-x * i / 14 * Math.PI * 2)]), to: [-x, 0, 0] };
+  })));
+  return { core, hub };
+}
+
+/** The triangles of one car by material, in the car's own space: { [material]: { p, n, shade, index, tone? } }. tone: of each corner, where a part has more than one. */
 export function partsOfCar(glb) {
-  const { doc, values } = openGlb(glb), out = {};
+  const { doc, values, picture } = openGlb(glb), out = {};
   const visit = (id, [x, y, z]) => {
     const node = doc.nodes[id], at = (node.translation ?? [0, 0, 0]).map((v, d) => v + [x, y, z][d]);
     if (node.rotation || node.scale) throw new Error('a turned part is not known here: ' + node.name);
     for (const { attributes, indices, material } of node.mesh === undefined ? [] : doc.meshes[node.mesh].primitives) {
-      const name = doc.materials[material].name, part = out[name] ??= { p: [], n: [], shade: [], index: [] }, first = part.p.length / 3, p = values(attributes.POSITION).values, n = values(attributes.NORMAL).values, c = attributes.COLOR_0 === undefined ? null : values(attributes.COLOR_0);
+      const name = doc.materials[material].name, part = out[name] ??= { p: [], n: [], shade: [], uv: [], index: [] }, first = part.p.length / 3, p = values(attributes.POSITION).values, n = values(attributes.NORMAL).values, c = attributes.COLOR_0 === undefined ? null : values(attributes.COLOR_0);
       for (let i = 0; i < p.length; i++) { part.p.push(p[i] + at[i % 3]); part.n.push(n[i]); }
       for (let i = 0; i < p.length / 3; i++) part.shade.push(c ? Math.max(...[0, 1, 2].map((k) => c.values[i * c.items + k])) : 1);
+      if (name === 'paint') part.uv.push(...values(attributes.TEXCOORD_0).values);
       for (const i of values(indices).values) part.index.push(first + i);
     }
     for (const child of node.children ?? []) visit(child, at);
   };
   for (const id of doc.scenes[doc.scene ?? 0].nodes) visit(id, [0, 0, 0]);
-  return out;
+  const { index } = doc.materials.find((m) => m.name === 'paint').pbrMetallicRoughness.baseColorTexture, texture = doc.textures[index];
+  return { ...out, ...closers(out), paint: apart(out.paint, lightOf(picture(doc.images[texture.extensions?.EXT_texture_webp?.source ?? texture.source]))) };
 }
 
-/** What one can see from the road, with corners that are the same stored once. */
-export function seen({ p, n, shade, index }) {
-  const to = [], own = new Map(), q = [], m = [], s = [], ids = [];
-  for (let i = 0; i < p.length / 3; i++) { const key = [...[0, 1, 2].map((d) => Math.round(p[i * 3 + d] * 1000)), ...oct(n[i * 3], n[i * 3 + 1], n[i * 3 + 2]).map((v) => Math.round(v / 4))].join(); let id = own.get(key); if (id === undefined) { own.set(key, id = s.length); q.push(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]); m.push(n[i * 3], n[i * 3 + 1], n[i * 3 + 2]); s.push(shade[i]); } to[i] = id; }
+/** What one can see from the road, with corners that are the same stored once. `whole`: also what looks down. */
+export function seen({ p, n, shade, index, tone = [] }, whole = false) {
+  const to = [], own = new Map(), q = [], m = [], s = [], k = [], ids = [];
+  for (let i = 0; i < p.length / 3; i++) { const key = [...[0, 1, 2].map((d) => Math.round(p[i * 3 + d] * 1000)), ...oct(n[i * 3], n[i * 3 + 1], n[i * 3 + 2]).map((v) => Math.round(v / 4)), tone[i]].join(); let id = own.get(key); if (id === undefined) { own.set(key, id = s.length); q.push(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]); m.push(n[i * 3], n[i * 3 + 1], n[i * 3 + 2]); s.push(shade[i]); if (tone.length) k.push(tone[i]); } to[i] = id; }
   for (let i = 0; i < index.length; i += 3) {
-    const t = [0, 1, 2].map((k) => to[index[i + k]]); if (new Set(t).size < 3) continue;
+    const t = [0, 1, 2].map((d) => to[index[i + d]]); if (new Set(t).size < 3) continue;
     const [a, b, c] = t.map((id) => q.slice(id * 3, id * 3 + 3)), e = b.map((v, d) => v - a[d]), f = c.map((v, d) => v - a[d]), up = e[2] * f[0] - e[0] * f[2], l = Math.hypot(up, e[1] * f[2] - e[2] * f[1], e[0] * f[1] - e[1] * f[0]) || 1;
-    if (up / l < -.6 && Math.max(a[1], b[1], c[1]) < .5) continue; // the underside
+    if (!whole && up / l < -.6 && Math.max(a[1], b[1], c[1]) < .5) continue; // the underside
     ids.push(...t);
   }
-  return { p: q, n: m, shade: s, index: ids };
+  return { p: q, n: m, shade: s, tone: k, index: ids };
+}
+
+/** For the simplifier: 2 for each corner on a line between two tones (it may move along the line, and never off it). */
+function linesOf(places, tone) {
+  const same = MeshoptSimplifier.generatePositionRemap(places, 3), first = new Map(), mixed = new Set();
+  tone.forEach((t, i) => { if (!first.has(same[i])) first.set(same[i], t); else if (first.get(same[i]) !== t) mixed.add(same[i]); });
+  return Uint8Array.from(tone, (_, i) => (mixed.has(same[i]) ? 2 : 0));
 }
 
 /** One car in one shape: { corners, bytes (12 for a corner), index }. level: 0 near, 1 far. */
 export function shape(parts, level) {
   const rows = [], index = [], tally = {};
-  for (const [material, [tone, share, error]] of Object.entries(PARTS)) {
-    if (!parts[material]) continue;
-    const it = seen(parts[material]), places = Float32Array.from(it.p), turns = Float32Array.from(it.n), goal = Math.max(12, Math.round(it.index.length / 3 * share[level])) * 3;
-    const [ids] = MeshoptSimplifier.simplifyWithAttributes(Uint32Array.from(it.index), places, 3, turns, 3, level ? [.1, .1, .1] : [.3, .3, .3], null, goal, error[level], ['ErrorAbsolute', ...(level ? ['Permissive'] : [])]);
+  for (const [material, [tone, most, error]] of Object.entries(PARTS)) {
+    if (!parts[material]?.index.length) continue;
+    const it = seen(parts[material], tone === 'rubber'), goal = Math.min(it.index.length, most[level] * 3);
+    // (near, the line between paint and black stays a line: its corners are kept apart. Far, a few triangles run from one into the other)
+    const places = Float32Array.from(it.p), sides = it.tone.length > 0, line = sides && !level ? linesOf(places, it.tone) : null, weight = level ? .1 : sides ? .03 : .3;
+    const [ids] = MeshoptSimplifier.simplifyWithAttributes(Uint32Array.from(it.index), places, 3, Float32Array.from(it.n), 3, [weight, weight, weight], line, goal, error[level], ['ErrorAbsolute', ...(level || sides ? ['Permissive'] : [])]);
     const mine = new Map();
     for (const i of ids) {
-      if (!mine.has(i)) { mine.set(i, rows.length); rows.push([it.p[i * 3], it.p[i * 3 + 1], it.p[i * 3 + 2], ...oct(it.n[i * 3], it.n[i * 3 + 1], it.n[i * 3 + 2]), NAMES.indexOf(tone), Math.round(Math.min(1, it.shade[i]) * 255)]); }
+      if (!mine.has(i)) { mine.set(i, rows.length); rows.push([it.p[i * 3], it.p[i * 3 + 1], it.p[i * 3 + 2], ...oct(it.n[i * 3], it.n[i * 3 + 1], it.n[i * 3 + 2]), it.tone[i] ?? NAMES.indexOf(tone), Math.round(Math.min(1, it.shade[i]) * 255)]); }
       index.push(mine.get(i));
     }
     tally[material] = [it.index.length / 3, ids.length / 3];
