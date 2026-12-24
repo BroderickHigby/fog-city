@@ -113,7 +113,7 @@ export function installLookAroundDraws({ renderer, enabled = true }) {
   drawnOnce = picker.seen;
   const inner = renderer.renderBufferDirect;
   renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
-    if (sc !== null && sc.isScene) picker.reached(object);
+    if (sc !== null && sc.isScene && !renderer.__fcProgramOnly) picker.reached(object);
     return inner.call(this, cam, sc, geometry, material, object, group);
   };
   return {
@@ -122,7 +122,10 @@ export function installLookAroundDraws({ renderer, enabled = true }) {
       installLookAround();
       const outer = renderer.renderBufferDirect;
       renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
-        if (lookAround.size > 0 && sc !== null && sc.isScene) picker.asked(object);
+        if (lookAround.size > 0 && sc !== null && sc.isScene) {
+          if (renderer.__fcMenuDraw?.(cam, sc, geometry, material, object, group)) return;
+          picker.asked(object);
+        }
         return outer.call(this, cam, sc, geometry, material, object, group);
       };
       const at = new T.Vector3(), before = new T.Vector3(), way = { x: 0, z: 0 };

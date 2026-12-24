@@ -158,8 +158,8 @@ export const GROCERY_LOT = Object.freeze({
   lights: [[-6, 24], [22, 24], [44, 24], [70, 24], [92, 26], [86, -20], [106, -12], [-10, -20]],
   /** Cart corrals. */
   corrals: [[30, 10.5], [74, 10.5], [95, -8]],
-  /** Seeded share of stalls with a parked car (the photo's daytime count). */
-  occupancy: 0.62,
+  /** Seeded share of stalls with a parked car (the photo's daytime count is 0.62; a third fewer, see parked-share.mjs). */
+  occupancy: 0.42,
 });
 
 // ---------------------------------------------------------------------------------------------

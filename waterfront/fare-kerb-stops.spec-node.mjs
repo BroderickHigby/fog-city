@@ -20,11 +20,11 @@ import { fareClearway, inClearway, clearwayBox, createFareClearways, kerbFree, b
 
 const flat = buildWorld([]);
 const edge = (widthM, kind, lanes, length) => ({ id: 'e1', a: 'n1', b: 'n2', name: 'Test St', kind, widthM, lanes, oneway: false, points: [[0, 0], [0, -length]] });
-/** A straight two-way street north from the origin, its kerbs planned full of parked cars as the city plans them. */
+/** A straight two-way street north from the origin, its kerbs planned full of parked cars, the hardest case. */
 function street(widthM, kind = 'residential', lanes = 2, length = 700) {
   const e = edge(widthM, kind, lanes, length), roads = { nodes: [], edges: [e] };
   const route = makeRoute({ edges: [{ ...e, width: widthM }], districts: [] });
-  const { cars } = planKerb([-250, -length - 100, 250, 100], { roads, rules: new Map(), degree: new Map([['n1', 1], ['n2', 1]]), ground: () => 0 });
+  const { cars } = planKerb([-250, -length - 100, 250, 100], { roads, rules: new Map(), degree: new Map([['n1', 1], ['n2', 1]]), ground: () => 0, packed: true });
   return { route, cars, roads };
 }
 const among = (cars) => (box) => cars.filter((c) => c.x > box[0] - 3 && c.x < box[2] + 3 && c.z > box[1] - 3 && c.z < box[3] + 3);
@@ -109,7 +109,7 @@ const hydrants = pointGrid(json('hydrants.json').hydrants.map((h) => [h.x, h.z])
 const planned = new Map();
 function tileCars(ix, iz) {
   const k = ix + ',' + iz;
-  if (!planned.has(k)) planned.set(k, planKerb([ix * 500, iz * 500, ix * 500 + 500, iz * 500 + 500], { roads, rules, degree, ground: () => 0, hydrants, buildings: [], cameras: [] }).cars);
+  if (!planned.has(k)) planned.set(k, planKerb([ix * 500, iz * 500, ix * 500 + 500, iz * 500 + 500], { roads, rules, degree, ground: () => 0, hydrants, buildings: [], cameras: [], packed: true }).cars);
   return planned.get(k);
 }
 function standing(box) {
@@ -222,7 +222,7 @@ test('booking, riding and finishing a fare never takes a parked car from, or add
   for (let i = 0; i < 6; i++) look(-30);
   assert.equal(life.info().planned, 4);
   const before = ids();
-  assert.ok(before.length > 90, 'cars standing on the planned street: ' + before.length);
+  assert.ok(before.length > 60, 'cars standing on the planned street: ' + before.length);
 
   // Street-life takes no standing car away for a clearway, whatever is asked of it: a clearway laid over
   // a stop booked blind, a parked car in it, leaves that car drawn and in the cab's way as it was.
