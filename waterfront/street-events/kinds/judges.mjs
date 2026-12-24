@@ -148,8 +148,8 @@ const HONK = cue('honk', 0.2, [ // (a rubber horn that means it)
   { wave: 'sawtooth', hz: hz('A3'), glide: [hz('F#3'), 0.09], attack: 0.012, hold: 0.2, release: 0.09, filter: { type: 'lowpass', hz: 1500, q: 3 } },
   { wave: 'square', hz: hz('A3') * 0.996, glide: [hz('F#3') * 0.996, 0.09], gain: 0.45, attack: 0.012, hold: 0.2, release: 0.09, filter: { type: 'bandpass', hz: 700 } },
 ]);
-const SWOOP = cue('swoop', 0.07, [{ wave: 'noise', hz: 1, attack: 0.16, hold: 0.06, release: 0.2, filter: { type: 'bandpass', hz: 700, q: 1.4, to: 2600 } }]);
-const TADA = cue('tada', 0.2, ['D5', 'F#5', 'A5', 'D6', 'F#6'].map((n, i) => ({ wave: 'triangle', hz: hz(n), at: i < 3 ? 0 : 0.13, hold: i < 3 ? 0.07 : 0.2, release: i < 3 ? 0.08 : 0.55, gain: i > 3 ? 0.6 : 1 })));
+const SWOOP = cue('swoop', 0.18, [{ wave: 'noise', hz: 1, attack: 0.16, hold: 0.06, release: 0.2, filter: { type: 'bandpass', hz: 700, q: 1.4, to: 2600 } }]);
+const TADA = cue('tada', 0.14, ['D5', 'F#5', 'A5', 'D6', 'F#6'].map((n, i) => ({ wave: 'triangle', hz: hz(n), at: i < 3 ? 0 : 0.13, hold: i < 3 ? 0.07 : 0.2, release: i < 3 ? 0.08 : 0.55, gain: i > 3 ? 0.6 : 1 })));
 const FAINT = cue('faint', 0.16, [{ wave: 'sine', hz: hz('A6'), glide: [hz('A4'), 0.75], attack: 0.02, hold: 0.66, release: 0.14 }]);
 const dings = new Map();
 /** A bell, higher for a better score. */
@@ -187,7 +187,7 @@ export const judges = Object.freeze({
           env.sound.play(i < 2 ? ding(scores[i]) : great ? TADA : HONK);
           if (i === 2 && great) env.actors.confetti.burst(car.x + Math.sin(car.heading) * 7, car.y + 2.6, car.z - Math.cos(car.heading) * 7, { n: 70, up: 7, out: 5, along: [Math.sin(car.heading) * car.speed, -Math.cos(car.heading) * car.speed] });
         }
-        if (great && !fainted && t >= SHOW.faint) { fainted = true; env.sound.play(FAINT); }
+        if (great && !fainted && t >= SHOW.faint) { fainted = true; env.sound.play(FAINT); env.crowd.loud(car.x, car.z); }
         if (t < gone || ended) return null;
         ended = true;
         return 'joined';

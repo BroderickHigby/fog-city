@@ -132,9 +132,9 @@ test('on a phone held sideways the cards are under the top row, beside and over 
 });
 
 function stage() {
-  const scene = new T.Scene(), camera = new T.PerspectiveCamera(56, 844 / 390, 0.15, 100), paid = [], sounds = [];
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(56, 844 / 390, 0.15, 100), paid = [], sounds = [], loud = [];
   const actors = createActors({ scene, rand: () => 0.5 });
-  return { scene, camera, actors, paid, sounds, rand: () => 0.5, pay: { add: (c) => paid.push(c) }, sound: { play: (s) => sounds.push(s.id) }, time: () => 0, car: () => null, traffic: { vehicles: [] } };
+  return { scene, camera, actors, paid, sounds, loud, crowd: { loud: () => loud.push(1) }, rand: () => 0.5, pay: { add: (c) => paid.push(c) }, sound: { play: (s) => sounds.push(s.id) }, time: () => 0, car: () => null, traffic: { vehicles: [] } };
 }
 const car = { x: 5, y: 2, z: 9, heading: 1, speed: 15, lateral: 0, grounded: true };
 const used = (env) => { env.actors.frame(DT); const i = env.actors.info(); return Object.entries(i).filter(([, p]) => p.used).map(([k]) => k); };
@@ -155,7 +155,7 @@ test('for a great jump the third one gives a ten and faints', () => {
   const env = stage(), run = judges.start(env, { feat: 'jump', q: 1, great: true });
   let t = 0;
   while (t < 5 && !run.step(DT, car)) { t += DT; run.draw(DT, car); env.actors.frame(DT); }
-  assert.ok(run.info().fainted && t <= 3.1); assert.equal(env.paid.reduce((a, b) => a + b), 3000); assert.ok(env.sounds.includes('faint'));
+  assert.ok(run.info().fainted && t <= 3.1); assert.equal(env.paid.reduce((a, b) => a + b), 3000); assert.ok(env.sounds.includes('faint') && env.loud.length === 1, 'and heads turn');
   run.end();
   for (let i = 0; i < 200; i++) env.actors.frame(DT);
   assert.deepEqual(used(env), [], 'the confetti is gone too');

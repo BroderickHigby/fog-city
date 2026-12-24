@@ -34,7 +34,7 @@ function five(n) {
   return fives.get(n);
 }
 const READY = cue('hands-up', 0.12, ['D5', 'F#5', 'A5'].map((n, i) => ({ wave: 'square', hz: hz(n), at: i * 0.09, hold: 0.04, release: 0.05, gain: 0.6, filter: { type: 'lowpass', hz: 2600 } })));
-const GIGGLE = cue('giggle', 0.1, [0, 0.09, 0.18].map((at, i) => ({ wave: 'square', hz: 740 + i * 90, glide: [1050 + i * 90, 0.06], at, hold: 0.03, release: 0.04, gain: 0.55, filter: { type: 'lowpass', hz: 2600 } })));
+const GIGGLE = cue('giggle', 0.2, [0, 0.09, 0.18].map((at, i) => ({ wave: 'square', hz: 740 + i * 90, glide: [1050 + i * 90, 0.06], at, hold: 0.03, release: 0.04, gain: 0.55, filter: { type: 'lowpass', hz: 2600 } })));
 const ALL = cue('all-ten', 0.2, ['D5', 'F#5', 'A5', 'D6', 'F#6'].map((n, i) => ({ wave: 'triangle', hz: hz(n), at: i * 0.06, hold: 0.06, release: i === 4 ? 0.6 : 0.16 })));
 
 const ease = (k) => 1 - (1 - Math.max(0, Math.min(1, k))) ** 3;

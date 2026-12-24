@@ -3,8 +3,8 @@
 //
 //   actors.boxes      a 1 m box in any size and color: doors, signs, digits, ramps, confetti
 //   actors.coins      gold coins                        actors.robots     small delivery robots
-//   actors.unicorn    the balloon                       actors.drones     the judges
-//   actors.cards      a 1 m box like the first, for what the judges hold up (it hangs on the camera, pool.js hang)
+//   actors.unicorn    the balloon                       actors.drones     the judges (they hang on the camera, pool.js hang)
+//   actors.cards      a 1 m box like the first, for what the judges hold up (on the camera too)
 //   actors.hands      foam hands for a high five
 //   actors.confetti   burst(x, y, z, { n, up, out, along, colors })
 import * as T from 'three';
