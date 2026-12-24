@@ -58,7 +58,7 @@ test("the radio begins again by itself, without the player's own loop", () => {
 
 test('a silent test drive does not mute the player', () => {
   // (the iPhone simulator, 2026-12-24: WebKit finds no sound in a muted player, takes the song for over and starts it again, 350 times a second)
-  const code = fs.readFileSync(new URL('./sound.js', import.meta.url), 'utf8');
+  const code = readFileSync(new URL('./sound.js', import.meta.url), 'utf8');
   assert.doesNotMatch(code, /\.muted\s*=|setAttribute\(['"]muted/);
   assert.match(code, /const level = \(\) => \(on && !quiet \? LEVEL : 0\)/, 'the volume of the whole game is 0 then');
 });
