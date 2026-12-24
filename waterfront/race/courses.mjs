@@ -16,6 +16,7 @@ import { buildItinerary, makeRoute } from '../route.mjs';
 import { COURSE, finishMetre } from './course.mjs';
 import { PICKUPS } from './pickups.mjs';
 import { HILLS_GRADE, HILLS_JUMPS } from './hills.mjs';
+import { DIVISADERO_GRADE, DIVISADERO_JUMPS } from './divisadero.mjs';
 import { OPENING_COURSE } from '../sticky/opening-course.mjs'; // (S0, the opening race: waterfront/sticky)
 
 export const COURSES = Object.freeze([
@@ -162,6 +163,17 @@ export const START_COURSES = Object.freeze([
       ['n27197000', 'John F. Kennedy Dr'], ['n27257000', 'John F. Kennedy Dr'], ['n27260000', 'de Young'], ['n27259000', 'John F. Kennedy Dr'], ['n27451000', 'John F. Kennedy Dr'], ['n27464000', 'John F. Kennedy Dr'],
       ['n27524000', 'John F. Kennedy Dr'], ['n27820000', 'Spreckels Lake'], ['n27826000', 'John F. Kennedy Dr'], ['n32850000', 'John F. Kennedy Dr'], ['n32849000', 'John F. Kennedy Dr'], ['n27827000', 'John F. Kennedy Dr'], ['n27869000', 'John F. Kennedy Dr'],
       ['n32842000', 'John F. Kennedy Dr'], ['n27967000', 'Dutch Windmill'], ['n32846000', 'John F. Kennedy Dr'], ['n27966000', 'Ocean Beach']]),
+  }),
+  Object.freeze({
+    // (owner, 2026-12-24: "take advantage of San Francisco's hills ... showcase the jumping": up Divisadero St from Geary Blvd
+    // to the ridge at Broadway, over the top with the bay ahead, and down six blocks that fall 300 ft to the Marina)
+    id: 'divisadero', name: 'Divisadero hill jumps', short: 'Divisadero St · over the top at Broadway · Marina Green', laps: 1, pace: 1, start: 130, runOut: 150, grade: DIVISADERO_GRADE, jumps: DIVISADERO_JUMPS,
+    bounds: Object.freeze([-4700, -3300, -1400, 1600]),
+    stops: Object.freeze([['n26621000', 'Divisadero St'], ['n26623000', 'Divisadero St'], ['n26624000', 'Divisadero St'], ['n26810000', 'Divisadero St'], ['n26643000', 'Divisadero St'], ['n26818000', 'Divisadero St'],
+      ['n26821000', 'Divisadero St'], ['n26824000', 'Divisadero St'], ['n26851000', 'Divisadero St'], ['n26855000', 'Divisadero St'], ['n26858000', 'Divisadero St'], ['n26864000', 'Divisadero St at Broadway'],
+      ['n26876000', 'Divisadero St'], ['n26871000', 'Divisadero St'], ['n26872000', 'Divisadero St'], ['n26875000', 'Divisadero St'], ['n26967000', 'Divisadero St'], ['n26974000', 'Divisadero St'],
+      ['n26977000', 'Divisadero St'], ['n27003000', 'Divisadero St'], ['n27004000', 'Divisadero St'], ['n26994000', 'Divisadero St'], ['n27012000', 'Divisadero St'], ['n26998000', 'Divisadero St'],
+      ['n27015000', 'Marina Blvd'], ['n26796000', 'Marina Green'], ['n26799000', 'Marina Blvd'], ['n26791000', 'Marina Blvd'], ['n26795000', 'Marina Blvd']]),
   }),
 ]);
 

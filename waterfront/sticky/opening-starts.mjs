@@ -19,6 +19,7 @@ export const OPENING_STARTS = Object.freeze({
   'russian-hill': Object.freeze({ course: 'hills', place: 'Russian Hill', to: 'Bay St', short: 'Russian Hill · over the crests of Filbert St', mean: Object.freeze([29.5, 35.5]) }),
   lombard: Object.freeze({ course: 'lombard', place: 'Lombard Street', to: 'Bay St', short: 'Lombard Street · up the cable car hill', mean: Object.freeze([27.5, 33]) }),
   'golden-gate': Object.freeze({ course: 'golden-gate', place: 'Golden Gate Bridge', to: 'Baker Beach', short: 'Presidio · under the Golden Gate Bridge', mean: Object.freeze([30.5, 37]) }),
+  divisadero: Object.freeze({ course: 'divisadero', place: 'Pacific Heights', to: 'Marina Green', short: 'Pacific Heights · Divisadero St hill jumps to the Marina', mean: Object.freeze([31, 37.5]), wholeCity: true }),
   'golden-gate-park': Object.freeze({ course: 'jfk', place: 'Golden Gate Park', to: 'Ocean Beach', short: 'Golden Gate Park · JFK Drive to Ocean Beach', mean: Object.freeze([34, 41]), wholeCity: true }),
 });
 
