@@ -12,6 +12,7 @@
 import { chromium } from '@playwright/test';
 import fs from 'node:fs';
 import { prepareWorld } from '../../../waterfront/world.mjs';
+import { bodyOverlap } from '../../../waterfront/traffic.mjs';
 import { circleBlockedBand, meshGroundHeight } from '../../../src/sim/world.ts';
 
 const args = Object.fromEntries(process.argv.slice(3).map((a) => { const [k, ...v] = a.replace(/^--/, '').split('='); return [k, v.join('=') || true]; }));
@@ -57,6 +58,8 @@ const run = await page.evaluate(async ({ seconds, step, live }) => {
   meter.start();
   await next();
   let last = performance.now();
+  // (all cars near the player twice a second: where two stand inside each other is worked out after the drive)
+  const near = [], look = Math.max(1, Math.round(0.5 / step));
   const track = [], pace = [], end = live ? performance.now() + seconds * 1000 : Infinity;
   for (let n = 0; live ? performance.now() < end : n * step < seconds; n++) {
     if (!live) game.tick(step);
@@ -64,10 +67,14 @@ const run = await page.evaluate(async ({ seconds, step, live }) => {
     const now = performance.now(), dt = live ? (now - last) / 1000 : step;
     pace.push(now - last); last = now;
     meter.close(dt);
+    if (n % look === 0) {
+      const c = game.info().car, v = game.vehiclesNear(c.x, c.z, 200);
+      near.push({ t: +meter.info().simT.toFixed(1), cars: ['parked', 'strays', 'traffic', 'kerb'].flatMap((kind) => v[kind].map((o) => [kind, o.id, o.x, o.z, o.heading, ...o.size])) });
+    }
     if (n % 30 === 0) { const c = game.info().car; track.push([+meter.info().simT.toFixed(1), Math.round(c.x), Math.round(c.z), +c.speed.toFixed(1), meter.info().tracks]); }
   }
   meter.stop();
-  return { events: meter.events, track, frames: pace.length, frameMs: pace.sort((a, b) => a - b)[pace.length >> 1], air: window.__airPerf?.info?.() };
+  return { near, events: meter.events, track, frames: pace.length, frameMs: pace.sort((a, b) => a - b)[pace.length >> 1], air: window.__airPerf?.info?.() };
 }, { seconds, step, live: Boolean(args.live) });
 await browser.close();
 log('drove', run.frames, 'frames, median', Math.round(run.frameMs), 'ms');
@@ -93,5 +100,18 @@ for (const e of pops) {
 }
 console.log(`${pops.length} pops in ${seconds} s (${run.events.length} before the test for houses and hills); within 100 m: ${pops.filter((e) => e.d < 100).length}`);
 for (const [k, n] of Object.entries(groups).sort()) console.log('  ' + String(n).padStart(4), k);
+// Cars inside each other by more than 10 cm, each pair once.
+const inside = new Map();
+for (const { t, cars } of run.near ?? []) for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) {
+  const [ka, ia, ax, az, ah, al, aw] = cars[i], [kb, ib, bx, bz, bh, bl, bw] = cars[j];
+  const deep = bodyOverlap({ x: ax, z: az, heading: ah }, { lengthM: al, totalWidthM: aw }, { x: bx, z: bz, heading: bh }, { lengthM: bl, totalWidthM: bw });
+  if (!(deep >= 0.1)) continue;
+  const key = `${ka} ${ia} + ${kb} ${ib}`, was = inside.get(key);
+  inside.set(key, { from: was?.from ?? t, to: t, deep: Math.max(was?.deep ?? 0, deep), at: was?.at ?? [Math.round(ax), Math.round(az)] });
+}
+console.log(`${inside.size} pairs of cars inside each other within 200 m`);
+for (const [k, v] of [...inside].sort((a, b) => b[1].deep - a[1].deep).slice(0, 12)) console.log(`  ${v.deep.toFixed(2)} m  ${v.from}-${v.to} s  ${k}  at ${v.at}`);
+delete run.near;
+run.inside = [...inside];
 if (args.out) fs.writeFileSync(String(args.out), JSON.stringify({ url: url.href, step, seconds, pops, ...run }, null, 1));
 if (args.max !== undefined && pops.length > Number(args.max)) process.exitCode = 1;

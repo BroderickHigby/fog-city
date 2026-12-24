@@ -106,7 +106,8 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     }
   }
   function restoreTraffic() {
-    for (const [v, c] of hidden) if (!v.taken) v.state = c;
+    if (traffic?.putBack) traffic.putBack(hidden);
+    else for (const [v, c] of hidden) if (!v.taken) v.state = c;
     hidden.clear();
   }
 

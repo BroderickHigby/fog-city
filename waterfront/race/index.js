@@ -63,6 +63,7 @@ import { carCircles, makeCar } from '../../src/sim/car.ts';
 // (the race's story: Dax's voice, the Presidio chase, traffic on the course: story.js)
 import { createStory } from './story.js';
 import { CONTACT_LINES } from './contact-lines.mjs';
+import { ACTIVE_RANGE } from '../traffic.mjs';
 import { leavesForRace, yieldToRacers, trafficAhead, courseKeepOut, raceKeepOut, onCourse } from './race-traffic.mjs';
 import { startTumble, TUMBLE } from '../suspension.mjs';
 import { track } from '../analytics.mjs';
@@ -377,11 +378,13 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   }
   // The race corridor is a closed course in M1: traffic cars within 30 m of the route leave the
   // street for the race and come back where they were afterwards.
-  function clearCourse(car) {
+  // Before the race (`all`) at once: the player is on their way to the grid. In it only those the player can not see (owner,
+  // 2026-12-24: "the cars just disappear"): they join the course further off than they are drawn, and leave it there.
+  function clearCourse(car, all = false) {
     for (const v of traffic?.vehicles ?? []) {
       if (v.taken || hidden.has(v)) continue;
       const c = v.state;
-      if (Math.hypot(c.x - car.x, c.z - car.z) > 320) continue;
+      if (Math.hypot(c.x - car.x, c.z - car.z) > (all ? 320 : ACTIVE_RANGE) || (!all && traffic.seenAt?.(c))) continue;
       const near = route.nearest(c.x, c.z);
       // (race-traffic.mjs: thinned by half, the start and the pinch kept clear; the rest stays in the race)
       if (!trailerTraffic && !leavesForRace(v, near, { start: course.start, finish, north: course.north, clear: Boolean(course.opening), keep: course.keepClear })) continue;
@@ -391,7 +394,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     }
   }
   function restoreCourse() {
-    for (const [v, c] of hidden) if (!v.taken) v.state = c;
+    if (traffic?.putBack) traffic.putBack(hidden);
+    else for (const [v, c] of hidden) if (!v.taken) v.state = c;
     hidden.clear();
   }
   function say(who, text) {
@@ -424,7 +428,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           pendingDaxStake = false;
           you = createProgress(course.start);
           banner = null; count = null; lastStand = null;
-          if (car) clearCourse(car);
+          if (car) clearCourse(car, true);
           break;
         case 'grid': {
           // The field on the grid (field.mjs): in rows at the course's start line, the player's slot
@@ -445,6 +449,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           const slot = gridSlots(gridCourse, field.length + 1)[order.player];
           gridPose = { x: slot.x, z: slot.z, heading: slot.heading, y: ground(slot.x, slot.z) };
           onGrid(gridPose, course.north ? north : route);
+          clearCourse(gridPose, true); // (the view goes to the grid with the player)
           you = { ...createProgress(slot.s) };
           crossedAt = new Map(); dnfAfter = null; fieldResult = null;
           arrival = null;

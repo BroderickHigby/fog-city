@@ -134,6 +134,22 @@ test('a stuck car stays in the street while the player looks at it, and leaves o
   assert(stand(STUCK_LEAVE_SECONDS * 2 + 10, -1, 6000), 'it never left');
 });
 
+test('a car put back on the street after a race never appears in plain view', () => {
+  // (owner, 2026-12-24: "the cars just disappear and pop in at will"; race/index.js restoreCourse)
+  const traffic = createTraffic(world, route, roads, intersections), v = traffic.vehicles.find((x) => x.kind === 'neighborhood');
+  const at = v.path.at(v.s + 60, v.path.lane(v.s + 60)), here = { ...v.state, x: at.x, z: at.z, heading: at.heading, speed: 0 };
+  const sin = Math.sin(at.heading), cos = Math.cos(at.heading), player = { x: at.x - sin * 40, z: at.z + cos * 40, heading: at.heading, speed: 0 };
+  const back = (look) => {
+    v.gone = false; v.state = { ...here, x: here.x + 1e5, z: here.z + 1e5 };
+    traffic.nearby(player); traffic.update([], player, 1, [], [], undefined, { x: player.x, z: player.z, fx: sin * look, fz: -cos * look });
+    assert.equal(traffic.seenAt(here), look > 0);
+    traffic.putBack(new Map([[v, here]]));
+    return v.state === here;
+  };
+  assert(back(-1), 'behind the camera it is back where it was');
+  assert(!back(1), 'it appeared 40 m ahead of the player');
+});
+
 test('a car another part of the game has put off the map (a race\'s closed course) is left there', () => {
   const traffic = createTraffic(world, route, roads, intersections);
   const v = traffic.vehicles[3], held = { ...v.state, x: v.state.x + 1e5, z: v.state.z + 1e5, speed: 0 };

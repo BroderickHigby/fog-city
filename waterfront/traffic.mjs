@@ -930,6 +930,7 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   function update(contacts, player, tick = 0, pedestrians = [], others = [], people = () => [], view = null) {
     // (a race, which gives its cars as `others` or has put cars off the map, and the waterfront tour keep the traffic they
     // were tuned with: twelve cars at most, all round the player)
+    lastSeen = { player, view };
     const tuned = others.length > 0 || vehicles.some((v) => !v.taken && !v.gone && offMap(v)) || route.nearest(player.x, player.z).dist <= TOUR_M;
     kept = tuned ? Math.min(ambientCars, AMBIENT_CARS) : ambientCars;
     driving = !tuned && player.speed > AHEAD_SPEED;
@@ -1059,6 +1060,14 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
       }
     }
   }
+  // For the parts of the game that take a car off the street or put it back (a race's closed course).
+  let lastSeen = null;
+  /** Could the player see a car at `c` ({ x, z }), as of the last update? */
+  const seenAt = (c) => Boolean(lastSeen) && inSight(lastSeen.player, c, lastSeen.view);
+  /** Put cars back where they were ([car, state] pairs); one the player would see appear joins a street out of sight instead. */
+  function putBack(pairs) {
+    for (const [v, c] of pairs) if (!v.taken) { if (seenAt(c)) leave(v); else v.state = c; }
+  }
   reset();
-  return { vehicles, reset, nearby, update };
+  return { vehicles, reset, nearby, update, seenAt, putBack };
 }
