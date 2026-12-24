@@ -18,10 +18,11 @@ import reflectionUrl from '../assets/urban_street_01_512.hdr?url';
 
 const SHADOW = Object.freeze({ px: 2048, half: 46, ahead: 24 });
 
-/** At most this many pixels are drawn: an iPad's whole screen (5.6 million) needs 200 MB for smooth edges alone. */
-const PIXELS = 2.4e6;
+/** At most this many pixels are drawn: an iPad's whole screen (5.6 million) needs 200 MB for smooth edges alone. A new device
+ *  begins with fewer, two for each point of the screen, and grows from there when it holds 60 frames a second (governor.mjs). */
+const PIXELS = 3.2e6, FIRST = 2.4e6;
 
-export function createScene(canvas, { ratio = 2, pixels = PIXELS, antialias = true, shadows = true, plainShadows = false } = {}) {
+export function createScene(canvas, { ratio = 3, pixels = PIXELS, antialias = true, shadows = true, plainShadows = false } = {}) {
   if (!plainShadows) readShadowLess();
   const renderer = new T.WebGLRenderer({ canvas, antialias, alpha: false, stencil: false, powerPreference: 'high-performance' });
   installFirstVertex(renderer);
@@ -43,6 +44,8 @@ export function createScene(canvas, { ratio = 2, pixels = PIXELS, antialias = tr
     onResize: null,
     /** The most pixels it would draw in this window. */
     get most() { return Math.min(pixels, (canvas.clientWidth || innerWidth) * (canvas.clientHeight || innerHeight) * Math.min(devicePixelRatio || 1, ratio) ** 2); },
+    /** The pixels a new device begins with. */
+    get first() { return Math.min(pixels, FIRST, (canvas.clientWidth || innerWidth) * (canvas.clientHeight || innerHeight) * Math.min(devicePixelRatio || 1, ratio, 2) ** 2); },
     /** The pixels drawn now, and how many from now on (governor.mjs). */
     get pixels() { return renderer.domElement.width * renderer.domElement.height; },
     set pixels(n) { budget = n; size(); },

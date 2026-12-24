@@ -33,6 +33,17 @@ test('a fast phone keeps the whole picture', () => {
   assert.equal(it.pixels, 1.4e6);
 });
 
+test('a strong phone begins with a middle picture and grows to the whole screen; an old iPad does not', () => {
+  const phone = createGovernor({ most: 3.16e6, first: 1.4e6 });
+  assert.equal(phone.pixels, 1.4e6);
+  const out = play(phone, 150, { perMillion: 2 });
+  assert.equal(phone.pixels, 3.16e6); assert.ok(out.fps > 59 && out.changes < 12, `${out.changes} changes`);
+  const old = createGovernor({ most: 3.2e6, first: 2.4e6 }); play(old, 60, { perMillion: 7.4 });
+  assert.ok(old.pixels < 2e6);
+  const next = createGovernor({ most: 3.16e6, first: 1.4e6, saved: phone.saved });
+  assert.equal(next.pixels, 3.16e6);
+});
+
 test('Low Power Mode shows 30 a second whatever is drawn: the picture stays as it was', () => {
   const it = createGovernor({ most: 1.4e6 }), out = play(it, 60, { perMillion: 2, hz: 30 });
   assert.equal(it.pixels, 1.4e6); assert.ok(out.changes <= 2); assert.equal(it.info().capped, true);

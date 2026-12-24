@@ -1,7 +1,8 @@
 // How many pixels the game draws: as many as the device can show 60 times a second. An iPad from 2018 draws 2.4 million at
 // 47 to 50 frames a second and 1.5 million at 60, so the size of the picture is what decides there. Pure: no DOM, no clock.
 //
-//   const governor = createGovernor({ most: 2.4e6, saved });      // saved: what it found the last time, or nothing
+//   const governor = createGovernor({ most: 3.2e6, first: 2.4e6, saved }); // saved: what it found the last time, or nothing;
+//                                                    // first: where a new device begins. A strong one grows from there to `most`.
 //   if (governor.frame(ms)) view.setPixels(governor.pixels);      // once a drawn frame, with the time since the one before
 export const GOVERN = Object.freeze({
   least: 1.1e6,     // pixels: never fewer
@@ -16,9 +17,9 @@ export const GOVERN = Object.freeze({
   later: 1.25,      // at the next start a size that was too slow counts this much larger: the device may be cool again
 });
 
-export function createGovernor({ most, least = GOVERN.least, saved = null } = {}) {
+export function createGovernor({ most, first = most, least = GOVERN.least, saved = null } = {}) {
   const G = GOVERN, size = (n) => Math.min(most, Math.max(Math.min(least, most), n));
-  let pixels = size(saved?.pixels > 0 ? saved.pixels : most), limit = saved?.limit > 0 ? saved.limit * G.later : Infinity; // (limit: the smallest size that was too slow)
+  let pixels = size(saved?.pixels > 0 ? saved.pixels : first), limit = saved?.limit > 0 ? saved.limit * G.later : Infinity; // (limit: the smallest size that was too slow)
   let skip = G.settle, frames = 0, time = 0, calm = 0, trial = null, capped = false, last = 0;
   function change(next) {
     skip = G.settle; frames = time = calm = 0;
