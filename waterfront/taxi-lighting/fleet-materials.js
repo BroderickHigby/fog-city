@@ -3,6 +3,7 @@
 // material gets a role from where it sits and what colour it is, then a truer finish.
 // Pure three.js, no DOM: fleet.spec-node.mjs runs it in Node.
 import * as T from 'three';
+import { streetShine } from '../car-finish/street-shine.js';
 
 export const PLAIN_FINISH = Object.freeze({ roughness: .22, metalness: .36 });
 
@@ -18,7 +19,7 @@ export function fleetPaint(source) {
     paint.ior = 1.56;
     paint.clearcoatRoughness = .08;
   }
-  return paint;
+  return streetShine(paint); // (the street sliding over the clear coat; not on Low)
 }
 
 const done = new WeakSet();

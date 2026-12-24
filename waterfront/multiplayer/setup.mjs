@@ -37,6 +37,18 @@ export function multiplayerSetup(search = '', meta = null, location = { hostname
   return base ? { on: true, base, room, local: false } : off;
 }
 
+/** The game on the web, where a friend opens an invite made inside the apps (whose own fogcity-game:// address only the app can open). */
+export const GAME_SITE = 'https://fogcity.fun/';
+
+/** The link that brings a friend into room `code`: this page's address with ?room=, or the game's site when `app`. */
+export function inviteUrl(href, code, { local = false, app = false } = {}) {
+  const url = new URL(app ? GAME_SITE : href);
+  url.search = '';
+  if (local) url.searchParams.set('mp', '1');
+  url.searchParams.set('room', code);
+  return url.href;
+}
+
 /** main.js: starts multiplayer when the page has it. Resolves to its hooks, or null. */
 export async function startMultiplayer(options) {
   const doc = globalThis.document, loc = globalThis.location;

@@ -8,6 +8,7 @@
 // the sky come out exactly as they would on the canvas, display-ready; the passes here only finish it.
 import * as T from 'three';
 import { createBloom } from './bloom.js';
+import { createSpeedBlur } from './speed-blur.js';
 
 const VERT = /* glsl */`
 varying vec2 vUv;
@@ -182,6 +183,7 @@ export function createPost(renderer, settings) {
     tBloom: { value: null }, uBloom: { value: 0 }, uSunAir: { value: new T.Vector4() }, uSunView: { value: new T.Vector4(0, 1, 0, 8) },
     tNoise: { value: null }, uViewToWorld: { value: new T.Matrix3() }, uEye: { value: new T.Vector3() }, uMist: { value: new T.Vector4(0, 0, 0, 30) }, uMistColor: { value: new T.Vector3() } });
   const bloom = createBloom(renderer), sunView = new T.Vector3(), rgb = {};
+  const speedBlur = createSpeedBlur(renderer, pass, settings);
   let size = [0, 0, 0, 0];
 
   function makePicture(w, h, msaa) {
@@ -252,7 +254,7 @@ export function createPost(renderer, settings) {
     }
     const c = composite.material.uniforms;
     setDepth(c, camera);
-    c.tColor.value = picture.texture;
+    c.tColor.value = speedBlur.apply(picture, camera, w, h) ?? picture.texture;
     c.tAo.value = aoA.texture;
     c.uTexel.value.set(1 / w, 1 / h);
     c.uFinish.value.set(aoOn ? 1 : 0, s.ao.power, s.sharpen, fogDensity);
@@ -284,8 +286,9 @@ export function createPost(renderer, settings) {
   function dispose() {
     picture?.depthTexture?.dispose(); picture?.dispose(); aoA?.dispose(); aoB?.dispose();
     bloom.dispose();
+    speedBlur.dispose();
     for (const p of [aoPass, blurPass, composite]) if (p) { p.material.dispose(); p.mesh.geometry.dispose(); }
   }
 
-  return { resize, finish, dispose, get picture() { return picture; } };
+  return { resize, finish, dispose, speedBlur, get picture() { return picture; } };
 }

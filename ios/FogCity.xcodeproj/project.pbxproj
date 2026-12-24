@@ -8,18 +8,36 @@
 
 /* Begin PBXBuildFile section */
 		0CB1338BF693C2EC5ACE480E /* Thumbstick.swift in Sources */ = {isa = PBXBuildFile; fileRef = 393A308C8ADDF4E793506876 /* Thumbstick.swift */; };
+		107EDEAE3E08950EA6805485 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5BCC24F59208EB976495C197 /* Assets.xcassets */; };
 		1F516EFB5F171235A89B32BF /* MarinaUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CB968144E93A88D50AD3594 /* MarinaUITests.swift */; };
+		38F0E4577EF0F25A7AEA580A /* GameController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F4FBE2266467D3C24909A30 /* GameController.swift */; };
 		3F9364A65CA27658726CE958 /* LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 5EF44ED47E3E6B894707AB90 /* LICENSE.txt */; };
+		5E6490C13DE34E0F3EB455CA /* GameSite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10FF19B64516AF81DB69CE99 /* GameSite.swift */; };
 		60F8B813816FDAD6ED5E5C2B /* MarinaController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F6F15A2DBE593A113FE21F9 /* MarinaController.swift */; };
 		62B34FB961870F9AA9B7A087 /* Cab.usdz in Resources */ = {isa = PBXBuildFile; fileRef = AEF1B68561D6C968E5ECA802 /* Cab.usdz */; };
+		64E8AF55926454A1A978A5FE /* BundledSite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F7540913081C218E32925F7 /* BundledSite.swift */; };
 		674E832E712CC28352FBE126 /* GoldenGate.usdz in Resources */ = {isa = PBXBuildFile; fileRef = 43988C44278CA0D2E26C580B /* GoldenGate.usdz */; };
+		6AF6B8CE6D49F1B53EFCA9C3 /* GameSite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10FF19B64516AF81DB69CE99 /* GameSite.swift */; };
 		6C04C081B1245F74A8AC255E /* MarinaDriveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B6F2CAA06E4B0B846D43DA7 /* MarinaDriveTests.swift */; };
+		7CCBF9D94D78B92D75CA1354 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BBBE9B024E539EA854518E34 /* Assets.xcassets */; };
 		7E7EDD591C2A09794DB38A14 /* MarinaDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BFB9959E648E67B24C71A04 /* MarinaDrive.swift */; };
-		80FD2D8C536216EC03B97A21 /* MarinaSky.png in Resources */ = {isa = PBXBuildFile; fileRef = BEB06B8661DE92AA3EA2DE71 /* MarinaSky.png */; };
+		7FDC94A8AD12A294BB903A88 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = BC46E73787E9456F0BAD6DF3 /* PrivacyInfo.xcprivacy */; };
+		834FC49E0BC15B7FB76B9F7A /* GameSiteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C8E51AA5EDEFCA414CC3222 /* GameSiteTests.swift */; };
 		86E4C722FABAB24E99A59964 /* Credits.txt in Resources */ = {isa = PBXBuildFile; fileRef = FAB6238FF808AA366FFDB94D /* Credits.txt */; };
+		8B2B4F70ABDD5A166EC66140 /* PageBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6205DCF655E4C4F55F7B9C23 /* PageBridge.swift */; };
 		982CA800AB828D130FB17BFE /* Marina.usdz in Resources */ = {isa = PBXBuildFile; fileRef = 26C461D2A6BA0D386BB425E0 /* Marina.usdz */; };
+		99D4E9002C4D3C1D45CB2E87 /* GameApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A41E349813CB81285A067794 /* GameApp.swift */; };
+		9CADD96CB5EA0394B24E0625 /* PageBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6205DCF655E4C4F55F7B9C23 /* PageBridge.swift */; };
 		9F8206ACEE5B59F559ACDF79 /* FogCityApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 680778AD3B39437F8E214FDF /* FogCityApp.swift */; };
+		C2D59F54B464C4FA5F707F5F /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 727759E59E5EFEF4076840B0 /* main.swift */; };
+		C62ECCE804D5A3D2E171CB82 /* GameCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = E848EDF55C8F3089BCE6CBBF /* GameCheck.swift */; };
 		D64FA70C1058E3A4AE99BBEA /* Route.json in Resources */ = {isa = PBXBuildFile; fileRef = 916DF8D39E2F2D8A9068116E /* Route.json */; };
+		DB807A0F1E3868ACEE8CC3CD /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C5C6E438214743C7415CCAE1 /* PrivacyInfo.xcprivacy */; };
+		DCCAD71D93A704C941B3BE0F /* BundledSite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F7540913081C218E32925F7 /* BundledSite.swift */; };
+		E51ADBADDEE612F4EFC642D6 /* GameSmoke.swift in Sources */ = {isa = PBXBuildFile; fileRef = B647491211734E2AAAB74759 /* GameSmoke.swift */; };
+		02EA4D74E16A0A313C93EBA2 /* StoreShots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 802DCA4C0C05A71D54B7CF6D /* StoreShots.swift */; };
+		3584E96866C2A96D47A88026 /* StoreShots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 802DCA4C0C05A71D54B7CF6D /* StoreShots.swift */; };
+		FD0D81674F95C4F0E17F69E5 /* MarinaSky.png in Resources */ = {isa = PBXBuildFile; fileRef = 77955BBE7C5D7B89456D00AC /* MarinaSky.png */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -37,24 +55,49 @@
 			remoteGlobalIDString = 5BE741A6C557682AA2118A9F;
 			remoteInfo = FogCity;
 		};
+		CABC41C1D0EA58F6DA3B982C /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 178744437E994F972B746508 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 56F5DC3D0E76EB1FBFEF1E2E;
+			remoteInfo = FogCityGame;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		10FF19B64516AF81DB69CE99 /* GameSite.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameSite.swift; sourceTree = "<group>"; };
+		18B30E4B92580839446D56CE /* FogCityGameTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = FogCityGameTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		1CB968144E93A88D50AD3594 /* MarinaUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarinaUITests.swift; sourceTree = "<group>"; };
 		26C461D2A6BA0D386BB425E0 /* Marina.usdz */ = {isa = PBXFileReference; lastKnownFileType = file.usdz; path = Marina.usdz; sourceTree = "<group>"; };
+		29C2779AA01A3C8C3C92FE32 /* FogCityMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FogCityMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2B6F2CAA06E4B0B846D43DA7 /* MarinaDriveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarinaDriveTests.swift; sourceTree = "<group>"; };
+		2EDCF7A0314A73CB12305B1E /* FogCityGame.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = FogCityGame.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2F6F15A2DBE593A113FE21F9 /* MarinaController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarinaController.swift; sourceTree = "<group>"; };
+		2F7540913081C218E32925F7 /* BundledSite.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundledSite.swift; sourceTree = "<group>"; };
 		393A308C8ADDF4E793506876 /* Thumbstick.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Thumbstick.swift; sourceTree = "<group>"; };
 		398F7A309A7A428637D8DD91 /* FogCityUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = FogCityUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		43988C44278CA0D2E26C580B /* GoldenGate.usdz */ = {isa = PBXFileReference; lastKnownFileType = file.usdz; path = GoldenGate.usdz; sourceTree = "<group>"; };
 		4BFB9959E648E67B24C71A04 /* MarinaDrive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarinaDrive.swift; sourceTree = "<group>"; };
+		5BCC24F59208EB976495C197 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		5EF44ED47E3E6B894707AB90 /* LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE.txt; sourceTree = "<group>"; };
+		6205DCF655E4C4F55F7B9C23 /* PageBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageBridge.swift; sourceTree = "<group>"; };
+		67B8D68214782A45D5D9DA34 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		680778AD3B39437F8E214FDF /* FogCityApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FogCityApp.swift; sourceTree = "<group>"; };
+		727759E59E5EFEF4076840B0 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		77955BBE7C5D7B89456D00AC /* MarinaSky.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = MarinaSky.png; sourceTree = "<group>"; };
 		916DF8D39E2F2D8A9068116E /* Route.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = Route.json; sourceTree = "<group>"; };
 		964BCC9B43967C6A51460CF5 /* FogCityTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = FogCityTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		9C8E51AA5EDEFCA414CC3222 /* GameSiteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameSiteTests.swift; sourceTree = "<group>"; };
 		9EE986332535F7CDF4246D1A /* FogCity.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = FogCity.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		9F4FBE2266467D3C24909A30 /* GameController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameController.swift; sourceTree = "<group>"; };
+		A41E349813CB81285A067794 /* GameApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameApp.swift; sourceTree = "<group>"; };
 		AEF1B68561D6C968E5ECA802 /* Cab.usdz */ = {isa = PBXFileReference; lastKnownFileType = file.usdz; path = Cab.usdz; sourceTree = "<group>"; };
-		BEB06B8661DE92AA3EA2DE71 /* MarinaSky.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = MarinaSky.png; sourceTree = "<group>"; };
+		B647491211734E2AAAB74759 /* GameSmoke.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameSmoke.swift; sourceTree = "<group>"; };
+		802DCA4C0C05A71D54B7CF6D /* StoreShots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreShots.swift; sourceTree = "<group>"; };
+		BBBE9B024E539EA854518E34 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		BC46E73787E9456F0BAD6DF3 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		C5C6E438214743C7415CCAE1 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		E848EDF55C8F3089BCE6CBBF /* GameCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameCheck.swift; sourceTree = "<group>"; };
 		FAB6238FF808AA366FFDB94D /* Credits.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = Credits.txt; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -63,10 +106,27 @@
 			isa = PBXGroup;
 			children = (
 				9EE986332535F7CDF4246D1A /* FogCity.app */,
+				2EDCF7A0314A73CB12305B1E /* FogCityGame.app */,
+				18B30E4B92580839446D56CE /* FogCityGameTests.xctest */,
+				29C2779AA01A3C8C3C92FE32 /* FogCityMac.app */,
 				964BCC9B43967C6A51460CF5 /* FogCityTests.xctest */,
 				398F7A309A7A428637D8DD91 /* FogCityUITests.xctest */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		02C8379F9F4A7EF022E75693 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				2F7540913081C218E32925F7 /* BundledSite.swift */,
+				10FF19B64516AF81DB69CE99 /* GameSite.swift */,
+				B647491211734E2AAAB74759 /* GameSmoke.swift */,
+				727759E59E5EFEF4076840B0 /* main.swift */,
+				6205DCF655E4C4F55F7B9C23 /* PageBridge.swift */,
+				802DCA4C0C05A71D54B7CF6D /* StoreShots.swift */,
+			);
+			name = Sources;
+			path = ../macos/Sources;
 			sourceTree = "<group>";
 		};
 		0A0FAEC8C3CED79D72424626 /* FogCity */ = {
@@ -88,7 +148,7 @@
 				FAB6238FF808AA366FFDB94D /* Credits.txt */,
 				43988C44278CA0D2E26C580B /* GoldenGate.usdz */,
 				26C461D2A6BA0D386BB425E0 /* Marina.usdz */,
-				BEB06B8661DE92AA3EA2DE71 /* MarinaSky.png */,
+				77955BBE7C5D7B89456D00AC /* MarinaSky.png */,
 				916DF8D39E2F2D8A9068116E /* Route.json */,
 			);
 			path = Assets;
@@ -100,6 +160,16 @@
 				2B6F2CAA06E4B0B846D43DA7 /* MarinaDriveTests.swift */,
 			);
 			path = FogCityTests;
+			sourceTree = "<group>";
+		};
+		79A0F12BD806197386F1B3DE /* macos */ = {
+			isa = PBXGroup;
+			children = (
+				BBBE9B024E539EA854518E34 /* Assets.xcassets */,
+				BC46E73787E9456F0BAD6DF3 /* PrivacyInfo.xcprivacy */,
+			);
+			name = macos;
+			path = ../macos;
 			sourceTree = "<group>";
 		};
 		86E7E0141C943FCFDFDF0DC8 /* cab */ = {
@@ -116,8 +186,12 @@
 			children = (
 				86E7E0141C943FCFDFDF0DC8 /* cab */,
 				0A0FAEC8C3CED79D72424626 /* FogCity */,
+				DAAC4E1ACDEFC7E18314EF2A /* FogCityGame */,
+				BA786E34E1E8F959DC144388 /* FogCityGameTests */,
 				58C8B03CF85866B135EBA577 /* FogCityTests */,
 				AAC349EBAB53E8C105804895 /* FogCityUITests */,
+				79A0F12BD806197386F1B3DE /* macos */,
+				02C8379F9F4A7EF022E75693 /* Sources */,
 				00E47BF1C1E515BABFF6C552 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -128,6 +202,27 @@
 				1CB968144E93A88D50AD3594 /* MarinaUITests.swift */,
 			);
 			path = FogCityUITests;
+			sourceTree = "<group>";
+		};
+		BA786E34E1E8F959DC144388 /* FogCityGameTests */ = {
+			isa = PBXGroup;
+			children = (
+				9C8E51AA5EDEFCA414CC3222 /* GameSiteTests.swift */,
+			);
+			path = FogCityGameTests;
+			sourceTree = "<group>";
+		};
+		DAAC4E1ACDEFC7E18314EF2A /* FogCityGame */ = {
+			isa = PBXGroup;
+			children = (
+				5BCC24F59208EB976495C197 /* Assets.xcassets */,
+				A41E349813CB81285A067794 /* GameApp.swift */,
+				E848EDF55C8F3089BCE6CBBF /* GameCheck.swift */,
+				9F4FBE2266467D3C24909A30 /* GameController.swift */,
+				67B8D68214782A45D5D9DA34 /* Info.plist */,
+				C5C6E438214743C7415CCAE1 /* PrivacyInfo.xcprivacy */,
+			);
+			path = FogCityGame;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -151,6 +246,25 @@
 			productReference = 964BCC9B43967C6A51460CF5 /* FogCityTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		56F5DC3D0E76EB1FBFEF1E2E /* FogCityGame */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EA162CE51AF3C865DC73B155 /* Build configuration list for PBXNativeTarget "FogCityGame" */;
+			buildPhases = (
+				90116E01947026E80FFA10B3 /* Sources */,
+				B8ED4B370A9047570ECF5B98 /* Resources */,
+				9F37EE35E80857B6B6FECC97 /* Embed the game when FOG_CITY_SITE_DIR is set */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = FogCityGame;
+			packageProductDependencies = (
+			);
+			productName = FogCityGame;
+			productReference = 2EDCF7A0314A73CB12305B1E /* FogCityGame.app */;
+			productType = "com.apple.product-type.application";
+		};
 		5BE741A6C557682AA2118A9F /* FogCity */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = C5993648EF3754C76FBC5D3E /* Build configuration list for PBXNativeTarget "FogCity" */;
@@ -167,6 +281,43 @@
 			);
 			productName = FogCity;
 			productReference = 9EE986332535F7CDF4246D1A /* FogCity.app */;
+			productType = "com.apple.product-type.application";
+		};
+		6DD182D2CF890F5CCB6E8AF7 /* FogCityGameTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A0C9BE01E60E709C2C5F95A5 /* Build configuration list for PBXNativeTarget "FogCityGameTests" */;
+			buildPhases = (
+				AAE9E390B64120169BA99750 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B3AF6E33815DFD201F193D17 /* PBXTargetDependency */,
+			);
+			name = FogCityGameTests;
+			packageProductDependencies = (
+			);
+			productName = FogCityGameTests;
+			productReference = 18B30E4B92580839446D56CE /* FogCityGameTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		8D4C2A29631D8DDA6CADCFB0 /* FogCityMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B8516E0965B9C9D738FE10CA /* Build configuration list for PBXNativeTarget "FogCityMac" */;
+			buildPhases = (
+				44026143622EEB1901B62842 /* Sources */,
+				0012AF0A9AB72CB0135286F7 /* Resources */,
+				2E93D4920BA79EE5C81736C1 /* Embed the game when FOG_CITY_SITE_DIR is set */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = FogCityMac;
+			packageProductDependencies = (
+			);
+			productName = FogCityMac;
+			productReference = 29C2779AA01A3C8C3C92FE32 /* FogCityMac.app */;
 			productType = "com.apple.product-type.application";
 		};
 		B001591D1C6DDD0855476F1F /* FogCityUITests */ = {
@@ -216,6 +367,9 @@
 			projectRoot = "";
 			targets = (
 				5BE741A6C557682AA2118A9F /* FogCity */,
+				56F5DC3D0E76EB1FBFEF1E2E /* FogCityGame */,
+				6DD182D2CF890F5CCB6E8AF7 /* FogCityGameTests */,
+				8D4C2A29631D8DDA6CADCFB0 /* FogCityMac */,
 				54F03FBADA9F1210EE9E5C05 /* FogCityTests */,
 				B001591D1C6DDD0855476F1F /* FogCityUITests */,
 			);
@@ -223,6 +377,15 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		0012AF0A9AB72CB0135286F7 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7CCBF9D94D78B92D75CA1354 /* Assets.xcassets in Resources */,
+				7FDC94A8AD12A294BB903A88 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		63B33C753DFF3949D52B720E /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -232,12 +395,62 @@
 				674E832E712CC28352FBE126 /* GoldenGate.usdz in Resources */,
 				3F9364A65CA27658726CE958 /* LICENSE.txt in Resources */,
 				982CA800AB828D130FB17BFE /* Marina.usdz in Resources */,
-				80FD2D8C536216EC03B97A21 /* MarinaSky.png in Resources */,
+				FD0D81674F95C4F0E17F69E5 /* MarinaSky.png in Resources */,
 				D64FA70C1058E3A4AE99BBEA /* Route.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B8ED4B370A9047570ECF5B98 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				107EDEAE3E08950EA6805485 /* Assets.xcassets in Resources */,
+				DB807A0F1E3868ACEE8CC3CD /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		2E93D4920BA79EE5C81736C1 /* Embed the game when FOG_CITY_SITE_DIR is set */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Embed the game when FOG_CITY_SITE_DIR is set";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/Tools/embed-game.sh\"\n";
+		};
+		9F37EE35E80857B6B6FECC97 /* Embed the game when FOG_CITY_SITE_DIR is set */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Embed the game when FOG_CITY_SITE_DIR is set";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/Tools/embed-game.sh\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		2156A8B4BD2E2B675646E3F6 /* Sources */ = {
@@ -245,6 +458,19 @@
 			buildActionMask = 2147483647;
 			files = (
 				1F516EFB5F171235A89B32BF /* MarinaUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		44026143622EEB1901B62842 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				64E8AF55926454A1A978A5FE /* BundledSite.swift in Sources */,
+				5E6490C13DE34E0F3EB455CA /* GameSite.swift in Sources */,
+				E51ADBADDEE612F4EFC642D6 /* GameSmoke.swift in Sources */,
+				9CADD96CB5EA0394B24E0625 /* PageBridge.swift in Sources */,
+				C2D59F54B464C4FA5F707F5F /* main.swift in Sources */,
+				02EA4D74E16A0A313C93EBA2 /* StoreShots.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -267,6 +493,28 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		90116E01947026E80FFA10B3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DCCAD71D93A704C941B3BE0F /* BundledSite.swift in Sources */,
+				99D4E9002C4D3C1D45CB2E87 /* GameApp.swift in Sources */,
+				C62ECCE804D5A3D2E171CB82 /* GameCheck.swift in Sources */,
+				38F0E4577EF0F25A7AEA580A /* GameController.swift in Sources */,
+				6AF6B8CE6D49F1B53EFCA9C3 /* GameSite.swift in Sources */,
+				8B2B4F70ABDD5A166EC66140 /* PageBridge.swift in Sources */,
+				3584E96866C2A96D47A88026 /* StoreShots.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AAE9E390B64120169BA99750 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				834FC49E0BC15B7FB76B9F7A /* GameSiteTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -274,6 +522,11 @@
 			isa = PBXTargetDependency;
 			target = 5BE741A6C557682AA2118A9F /* FogCity */;
 			targetProxy = 566D094089150B91428842DB /* PBXContainerItemProxy */;
+		};
+		B3AF6E33815DFD201F193D17 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 56F5DC3D0E76EB1FBFEF1E2E /* FogCityGame */;
+			targetProxy = CABC41C1D0EA58F6DA3B982C /* PBXContainerItemProxy */;
 		};
 		C2469E39FBADA594023DD0CA /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -291,7 +544,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				"ENABLE_APP_SANDBOX[sdk=macosx*]" = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "Fog City";
+				INFOPLIST_KEY_CFBundleDisplayName = "Fog City Marina";
 				"INFOPLIST_KEY_CFBundleDisplayName[sdk=macosx*]" = "Fog City Marina";
 				"INFOPLIST_KEY_LSApplicationCategoryType[sdk=macosx*]" = "public.app-category.racing-games";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -314,6 +567,24 @@
 			};
 			name = Release;
 		};
+		279DD8F16AE0EA53F8166F27 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = fun.fogcity.player.tests;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/FogCityGame.app/FogCityGame";
+			};
+			name = Debug;
+		};
 		2CB56C6F2AAAC914F95A99BF /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -333,6 +604,52 @@
 			};
 			name = Release;
 		};
+		36B49725B4D69B5FC86DA90F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ../macos/FogCity.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "../macos/AppStore-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Fog City";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.racing-games";
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = fun.fogcity.player;
+				PRODUCT_MODULE_NAME = FogCityMac;
+				PRODUCT_NAME = "Fog City";
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		4C6CCF0934B7DAC39DE82FF5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = fun.fogcity.player.tests;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/FogCityGame.app/FogCityGame";
+			};
+			name = Release;
+		};
 		5F7DADCBF02734E24A1C03FB /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -349,6 +666,35 @@
 				SUPPORTS_MACCATALYST = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = FogCity;
+			};
+			name = Debug;
+		};
+		674F34F14D5B769F657E29FC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = FogCityGame/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = FogCity;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.racing-games";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = fun.fogcity.player;
+				PRODUCT_MODULE_NAME = FogCityGame;
+				PRODUCT_NAME = FogCityGame;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -389,6 +735,35 @@
 			};
 			name = Debug;
 		};
+		9BB7F05C89423D5FD03AC150 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = FogCityGame/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = FogCity;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.racing-games";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = fun.fogcity.player;
+				PRODUCT_MODULE_NAME = FogCityGame;
+				PRODUCT_NAME = FogCityGame;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 		B28D00C9DB86F160D9DA542C /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -397,7 +772,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				"ENABLE_APP_SANDBOX[sdk=macosx*]" = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "Fog City";
+				INFOPLIST_KEY_CFBundleDisplayName = "Fog City Marina";
 				"INFOPLIST_KEY_CFBundleDisplayName[sdk=macosx*]" = "Fog City Marina";
 				"INFOPLIST_KEY_LSApplicationCategoryType[sdk=macosx*]" = "public.app-category.racing-games";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -476,7 +851,6 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
@@ -533,11 +907,38 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		FCF080ACAA435D91EDEFE5B2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ../macos/FogCity.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "../macos/AppStore-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Fog City";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.racing-games";
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = fun.fogcity.player;
+				PRODUCT_MODULE_NAME = FogCityMac;
+				PRODUCT_NAME = "Fog City";
+				SDKROOT = macosx;
 			};
 			name = Release;
 		};
@@ -562,6 +963,24 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
+		A0C9BE01E60E709C2C5F95A5 /* Build configuration list for PBXNativeTarget "FogCityGameTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				279DD8F16AE0EA53F8166F27 /* Debug */,
+				4C6CCF0934B7DAC39DE82FF5 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B8516E0965B9C9D738FE10CA /* Build configuration list for PBXNativeTarget "FogCityMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				36B49725B4D69B5FC86DA90F /* Debug */,
+				FCF080ACAA435D91EDEFE5B2 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 		C5993648EF3754C76FBC5D3E /* Build configuration list for PBXNativeTarget "FogCity" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -576,6 +995,15 @@
 			buildConfigurations = (
 				9B954D9601DE57D237CA7CA6 /* Debug */,
 				2CB56C6F2AAAC914F95A99BF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		EA162CE51AF3C865DC73B155 /* Build configuration list for PBXNativeTarget "FogCityGame" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				674F34F14D5B769F657E29FC /* Debug */,
+				9BB7F05C89423D5FD03AC150 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

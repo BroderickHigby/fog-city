@@ -5,6 +5,7 @@
 // Bindings and variables (wrangler.jsonc): DB (D1), ALLOWED_ORIGINS (comma-separated game page
 // origins), PUBLIC_URL (optional: the base of the links in mail; default is this Worker's address).
 // There is no secret to set: the run-token key is made inside the database on the first request.
+// ADMIN_TOKEN (optional secret) turns on the owner's review of reported names (app.mjs /admin/).
 // No mail provider is connected, so email sign-ups answer 503 email_off.
 import { createApp } from '../app.mjs';
 import { DEFAULT_RATES as RATES, createRateLimiter } from '../rate-limit.mjs';
@@ -13,7 +14,7 @@ import { randomId } from '../tokens.mjs';
 
 // The hourly limits guard things that last (new players, mail), so every instance counts them
 // together in the database. The per-minute limits are a flood brake: each instance counts its own.
-const SHARED = new Set(['create', 'email', 'emailLink']);
+const SHARED = new Set(['create', 'email', 'emailLink', 'report']);
 const RUN_MAX_AGE_MS = 30 * 60_000;
 
 /** The parts of a Node IncomingMessage that app.mjs reads. */
@@ -68,6 +69,8 @@ async function open(env, origin) {
     publicUrl: String(env.PUBLIC_URL || origin).replace(/\/$/, ''),
     clientIpHeader: 'cf-connecting-ip', // set by Cloudflare on every request; a client cannot send its own
     rates: RATES, runMaxAgeMs: RUN_MAX_AGE_MS, clockSlackMs: 3_000,
+    // (the owner's review routes, /admin/: on only when the secret is set, `wrangler secret put ADMIN_TOKEN`)
+    adminToken: String(env.ADMIN_TOKEN ?? ''),
   };
   const local = createRateLimiter(RATES);
   const limiter = { hit: (bucket, key) => (SHARED.has(bucket) ? store.hitWindow(bucket + ':' + key, RATES[bucket], Date.now()) : local.hit(bucket, key)) };
