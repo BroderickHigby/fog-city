@@ -7,7 +7,9 @@
 // load-time/quality.js), the watch measures the frame interval once the city is playable. When the
 // median frame takes longer than 22 ms (under some 45 fps) for three windows of 3 s in a row (after the
 // first 10 s and once no held file is loading), it steps down:
-//   1. a pixel ratio above 1 drops to 1 (the GPU fills fewer pixels: 2.25x fewer at 1.5);
+//   1. a pixel ratio above 1 drops to 1 (the GPU fills fewer pixels: 2.25x fewer at 1.5). A phone or tablet goes from
+//      2 to 1.4 first (half the pixels), then to 1, and a step that did not make its frames shorter is taken back: the
+//      processor was the limit, or Low Power Mode, which holds every page to 30 frames a second;
 //   2. the look's finishing picture drops its multisampling and ambient occlusion (shadows, grade stay);
 // and the next visit starts one quality level lower (localStorage fogcity.quality.auto).
 // Step up (2026-12-03): a Medium page whose frames are healthy (median at most 18 ms and 95 of 100 frames
@@ -20,11 +22,13 @@
 import { pageQuality, AUTO_KEY, LEVELS } from '../load-time/quality.js';
 import { installShaderGate } from './shader-gate.js';
 import { installTextureGate } from './texture-gate.js';
-import { HANDHELD_CROWD_PX, HANDHELD_FAR_M, handheldDataPx, handheldTexturePx } from '../device-profile.mjs';
+import { Vector2 } from 'three';
+import { HANDHELD_CROWD_PX, HANDHELD_FAR_M, HANDHELD_RATIO_SLOW, handheldDataPx, handheldTexturePx } from '../device-profile.mjs';
 import { saveCrowdMemory } from '../../src/render/crowd-avatar-compact.ts';
 import { installShadowProxies } from './shadow-proxy.js';
 import { AIR_LITE } from './lite.js';
 import { installHiddenMatrixSkip } from './hidden-matrix.js';
+import { sizeHandheld } from './handheld-frame.js';
 import { deliveryStats } from './deliveries.js';
 import { BEAT_MS, createGeometryRelease } from './geometry-release.js';
 import { lookSettings } from '../look/settings.js';
@@ -40,6 +44,11 @@ export function nextStep({ step, slowWindows, pixelRatio }) {
   if (step === 0 && pixelRatio > 1) return 'pixel-ratio';
   return 'look';
 }
+
+/** The pixel ratio a phone or tablet goes to from this one when frames are slow (pure, for the spec). */
+export const slowerRatio = (ratio) => (ratio > HANDHELD_RATIO_SLOW * 1.15 ? HANDHELD_RATIO_SLOW : 1);
+/** Whether a smaller picture made the frames shorter: the median frame before and after, in ms (pure, for the spec). */
+export const ratioHelped = (before, after) => after < before * 0.9;
 
 const FAST_MEDIAN_MS = 18;
 const FAST_P95_MS = 25;
@@ -154,10 +163,20 @@ export function installAirPerf({ renderer, look }) {
     state.steps.push('unraise');
     try { localStorage.removeItem(AUTO_KEY); } catch {}
   }
+  function setHandheldRatio(ratio) {
+    const size = renderer.getSize(new Vector2());
+    state.mostRatio = ratio; // (main.js keeps it on rotation)
+    sizeHandheld(renderer, size.x, size.y, ratio);
+  }
   function take(kind) {
     state.step++;
     state.steps.push(kind);
-    if (kind === 'pixel-ratio') {
+    if (kind === 'pixel-ratio' && pageQuality.handheld) {
+      const from = renderer.getPixelRatio(), to = slowerRatio(from);
+      state.trial = { from, before: state.lastMedian, windows: 0 };
+      if (to > 1) state.step--; // (the next step is the pixel ratio again)
+      setHandheldRatio(to);
+    } else if (kind === 'pixel-ratio') {
       renderer.setPixelRatio(1);
       renderer.setSize(innerWidth, innerHeight, false); // CSS keeps sizing the canvas on rotation.
     } else {
@@ -185,6 +204,14 @@ export function installAirPerf({ renderer, look }) {
     state.slowWindows = state.lastMedian > SLOW_MEDIAN_MS ? state.slowWindows + 1 : 0;
     state.fastWindows = fastWindow(intervals) ? state.fastWindows + 1 : 0;
     intervals.length = 0; start = t;
+    if (state.trial) {
+      state.slowWindows = 0;
+      if (++state.trial.windows < 2) return; // (the first window after a change holds the change itself)
+      const { from, before } = state.trial;
+      state.trial = null;
+      if (!ratioHelped(before, state.lastMedian)) { setHandheldRatio(from); state.step = 2; state.steps.push('pixel-ratio-back'); }
+      return;
+    }
     if (state.raised) { if (state.slowWindows >= 3) unraise(); return; }
     if (shouldRaise(state)) { raise(); return; }
     const kind = nextStep({ step: state.step, slowWindows: state.slowWindows, pixelRatio: renderer.getPixelRatio() });

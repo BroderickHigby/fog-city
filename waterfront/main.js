@@ -203,6 +203,7 @@ import { createStartQueue, warmPrograms, deferStartAllowed, LATE_SITES } from '.
 import { onlineStartMs } from './menu-starts/online.js';
 import { pageQuality } from './load-time/quality.js';
 import { HANDHELD_CANVAS_PX, handheldTexturePx } from './device-profile.mjs';
+import { sizeHandheld } from './air-perf/handheld-frame.js';
 import { browserFrame, frameRatio } from './air-perf/browser-frame.js';
 import { lookLevelFromParams } from './look/settings.js';
 import { PRESETS, WEATHER_CHOICES, startingWeatherFor } from './art/presets.js';
@@ -358,8 +359,11 @@ async function start() {
   setGltfRenderer(renderer);
   renderer.shadowMap.enabled = !low;
   // (?perf&pixelRatio=device: the screen's own resolution, for the App Store screenshots that the Mac,
-  // iPhone and iPad apps take with --store-shots: macos/Sources/StoreShots.swift)
-  const shotRatio = params.has('perf') && params.get('pixelRatio') === 'device' ? devicePixelRatio : null;
+  // iPhone and iPad apps take with --store-shots: macos/Sources/StoreShots.swift; a number: that ratio, to measure)
+  const askedRatio = params.has('perf') ? params.get('pixelRatio') : null;
+  const shotRatio = askedRatio === 'device' ? devicePixelRatio : Number(askedRatio) > 0 ? Number(askedRatio) : null;
+  // (a phone or tablet at Low that nobody asked for: up to two pixels for one of the page's, not one: device-profile.mjs)
+  const fineHandheld = shotRatio === null && pageQuality.handheld && pageQuality.source === 'auto';
   renderer.setPixelRatio(shotRatio ?? Math.min(devicePixelRatio, low ? 1 : 1.5));
   renderer.toneMapping = T.ACESFilmicToneMapping;
   const sceneLook = createLook(renderer, { level: lookLevelFromParams(params), manualShadows: graphics.manualShadows });
@@ -374,7 +378,8 @@ async function start() {
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     // CSS fits the canvas to the screen. A stale inline pixel width can zoom out the HUD on rotation.
-    if (budget) {
+    if (fineHandheld) sizeHandheld(renderer, width, height, airPerf.mostRatio);
+    else if (budget) {
       const ratio = frameRatio(budget, width, height, devicePixelRatio, airPerf.steps.includes('pixel-ratio'));
       renderer.setDrawingBufferSize(width, height, ratio);
     } else renderer.setSize(width, height, false);
