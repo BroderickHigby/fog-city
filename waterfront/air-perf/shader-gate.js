@@ -179,6 +179,8 @@ function inView(cam, object) {
 const ESSENTIAL = /^fc:(ground|road|building|freeway)/;
 /** A landmark nearer than this is as important as the street: the walls of the Ferry Building came 5 s late (Mac). */
 const LANDMARK_M = 100;
+/** Any other one is sent out this often; then it stands no longer in front of the others (its object is not drawn there). */
+const MENU_TRIES = 3;
 /** Once nothing else is on the way, the start waits this long at most for the menu to draw the programs that are left.
  *  It gives up sooner when fewer than LEFT_A_SECOND go out a second: such a chip would not finish anyway. */
 export const LEFT_MS = 8000, LEFT_LOOK_MS = 2000, LEFT_A_SECOND = 4;
@@ -287,6 +289,7 @@ export function installShaderGate({ renderer, enabled = true }) {
   let heldBefore = 0;
   const picker = pace && prime ? createDrawPicker({ programOf: (m) => props.get(m).currentProgram, drawn: (p) => drawn.has(p), able: (o) => mayPrepare(o) && !lookAround.has(o), rank }) : null;
   const tries = new Map(); // essential program -> how often it was sent out
+  const went = new WeakMap(); // any other program -> the same
   let essentials = [];
   const callBack = () => { for (const o of sent.keys()) lookAround.delete(o); sent.clear(); };
   let pictures = 0, pictureBefore = 0; // scene draws (while the menu waits for the city, not every frame has a picture)
@@ -295,7 +298,7 @@ export function installShaderGate({ renderer, enabled = true }) {
     pictureBefore = pictures;
     callBack();
     spare = pace.stats.held === heldBefore; heldBefore = pace.stats.held;
-    const list = picker.frame(scene);
+    const list = picker.frame(scene).filter((f) => (went.get(f.program) ?? 0) < MENU_TRIES);
     stats.menuLeft = list.length;
     // (these go out whatever they cost, and the start waits for them: a stop in the menu is better than a city without streets)
     essentials = list.filter((f) => f.rank === 0 && (tries.get(f.program) ?? 0) < TRIES);
@@ -308,7 +311,8 @@ export function installShaderGate({ renderer, enabled = true }) {
     for (const { object, program } of list) {
       if (sent.size >= Math.min(32, Math.max(1, pace.stats.allowance))) break;
       if (sent.has(object) || !read.has(program)) continue; // (the primer reads it first)
-      sent.set(object, program); lookAround.add(object);
+      sent.set(object, program); lookAround.add(object); went.set(program, (went.get(program) ?? 0) + 1);
+      if (slowLog && went.get(program) === MENU_TRIES) (stats.gaveUp ??= []).push(`${object.parent?.name}/${object.name}:${object.material?.name || object.material?.type}`);
     }
   }
   /** One draw into a single pixel, for the program only. The object's real draw comes later, through the gates. */
