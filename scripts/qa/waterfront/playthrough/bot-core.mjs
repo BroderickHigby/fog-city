@@ -42,9 +42,10 @@ export function varySkill(skill, random, spread = .12) {
 
 /**
  * The speed the path ahead allows: the slowest bend within `reach` m, reached at the planned braking.
- * `path(d)` is the pose { x, z, heading } d metres ahead.
+ * `path(d)` is the pose { x, z, heading } d metres ahead. The look reaches as far as the driver needs to stop
+ * from `top` (an expert in a race car that does 98 mph needs 170 m).
  */
-export function speedPlan(path, top, lat, brake, reach = 130) {
+export function speedPlan(path, top, lat, brake, reach = Math.max(130, top * top / (2 * brake) + 20)) {
   let limit = top;
   for (let d = 6; d <= reach; d += d < 40 ? 6 : 12) {
     const a = path(d - 7), b = path(d + 7);

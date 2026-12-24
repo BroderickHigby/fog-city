@@ -32,6 +32,17 @@ test('the speed plan: full speed on a straight street, slower before a bend, slo
   assert.ok((near * near - inside * inside) / (2 * 4.5) <= 10, `${near}`);
 });
 
+test('a fast driver sees a bend from as far as it needs to brake for it', () => {
+  // (44 m/s at 6.5 m/s^2 needs 142 m of road to come down to the bend's 9 m/s: past the 130 m of a slower driver's look)
+  const { raceTop, lat, brake } = SKILLS.expert, ahead = (m) => (d) => bend(d + 60 - m);
+  const corner = speedPlan(ahead(-2), raceTop, lat, brake);
+  assert.equal(speedPlan(ahead(200), raceTop, lat, brake), raceTop, 'far enough: full speed');
+  for (const m of [135, 120, 100, 60]) {
+    const v = speedPlan(ahead(m), raceTop, lat, brake);
+    assert.ok(v < raceTop && (v * v - corner * corner) / (2 * brake) <= m, `${m} m before the bend: ${v}`);
+  }
+});
+
 test('the driver: gas on an open street, steers back to the path, brakes when it is too fast', () => {
   const go = driveInput(car(), straight, SKILLS.average);
   assert.ok(go.throttle > .9 && go.brake === 0 && Math.abs(go.steer) < .01);
