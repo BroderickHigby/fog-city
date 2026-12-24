@@ -19,6 +19,9 @@ export const COURSES = Object.freeze({
   lombard: Object.freeze({ name: 'Lombard Street', floorMs: 40_000 }),
   // (2.22 km, 31.7 s at 70 m/s. The game's course of this id is not on GitHub yet: the length is the owner's figure)
   opening: Object.freeze({ name: 'Opening race', floorMs: 30_000 }),
+  // The Presidio run (waterfront/sticky/presidio-run.mjs): the opening race (5.2 km) and the fare from Marina Blvd
+  // to Fort Point (4.1 km), timed green light to drop-off. 9.3 km at 70 m/s is 133 s, and the rider boards and gets out.
+  'presidio-run': Object.freeze({ name: 'Ferry Building to Fort Point', floorMs: 150_000 }),
 });
 
 /** The longest time the board stores: 30 minutes. */

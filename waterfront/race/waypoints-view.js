@@ -9,6 +9,7 @@ import { cullStaticInstances, passCullFor } from '../../src/render/pass-cull.ts'
 import { WAYPOINTS, courseCorners, cornerBoards, courseGates, turnWarning, backToCourse } from './waypoints.mjs';
 import { circleBlocked, segmentBlocked } from '../../src/sim/world.ts';
 
+import { distanceText } from '../units.mjs';
 /** A board: a dark panel, an amber rim and two bright chevrons pointing right (mirrored for a left turn). */
 function boardTexture() {
   const c = globalThis.document?.createElement('canvas');
@@ -204,7 +205,7 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
         if (key !== lastBack) {
           lastBack = key;
           backEl.hidden = !b;
-          if (b) backEl.innerHTML = `<span style="display:inline-flex;transform:rotate(${(b.bearing * 180 / Math.PI).toFixed(0)}deg)">${ARROW}</span><span>Back to the course · ${Math.round(b.dist)} m</span>`;
+          if (b) backEl.innerHTML = `<span style="display:inline-flex;transform:rotate(${(b.bearing * 180 / Math.PI).toFixed(0)}deg)">${ARROW}</span><span>Back to the course · ${distanceText(b.dist)}</span>`;
           if (b) { placeHud(); placeAge = 0; }
         }
       }

@@ -12,7 +12,7 @@ export function earlyRace({ $, play, pause, online, count = null }) {
   button.type = 'button';
   button.setAttribute('aria-keyshortcuts', 'Enter Space W ArrowUp');
   const guide = intro.querySelector('.touch-guide');
-  if (guide) guide.textContent = 'Tap to race with auto gas. Steer with the left stick. Pull the right stick down to brake.';
+  if (guide) guide.textContent = 'Gas is automatic. Steer with the left stick.';
   const hint = document.createElement('p');
   hint.className = 'mc-hint';
   hint.setAttribute('role', 'status');
@@ -31,7 +31,7 @@ export function earlyRace({ $, play, pause, online, count = null }) {
       && intro.classList.contains('grid-start') && !$('game-recovery').open;
   }
   function show() {
-    hint.textContent = pending ? (count ? 'Get ready' : 'Countdown starts when the street is ready') : '4.8 km · 8 cars · Earn $1,000';
+    hint.textContent = pending ? (count ? 'Get ready' : 'Countdown starts when the street is ready') : 'Earn $1,000';
     button.textContent = pending ? 'Cancel start' : online ? 'Play Online' : 'Start race';
     online?.choose(!pending);
     button.classList.toggle('waiting', Boolean(pending));
