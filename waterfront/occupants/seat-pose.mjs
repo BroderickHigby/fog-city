@@ -126,7 +126,7 @@ export const SEATS=deepFreeze({
 export function passengerSeatFor(cabin){
   const bucket=cabin?.frontRight??cabin?.rearRight;
   if(!bucket)return SEATS.rearRight;
-  return {...SEATS.rearRight,id:cabin.frontRight?'frontRight':'rearRight',x:bucket.seatX,contract:bucket,
+  return {...SEATS.rearRight,id:cabin.frontRight?'frontRight':'rearRight',x:bucket.seatX,contract:bucket,ankleZ:bucket.feet?.ankleZ??SEATS.rearRight.ankleZ,
     back:backLine(bucket.back.line),backRange:bucket.back.line.map(([height])=>height)};
 }
 /** The fare's hair stays at least this far under the ceiling (the cushion takes up the rest). */
