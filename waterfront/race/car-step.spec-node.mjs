@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { makeCar } from '../../src/sim/car.ts';
+import { carLimits, stepCarBody } from './car-step.mjs';
 import { createRig } from './feel.mjs';
 import { RACE_TUNES } from './tune.mjs';
+import { profileWorld } from '../physics-eval/rig.mjs';
+import { restingSuspension, wheelSupports } from '../suspension.mjs';
 
 // One second coasting on dry, level pavement with a constant steering input.
 function turn(speed, steer, tune = null) {
@@ -24,4 +27,21 @@ test('city driving and the race tune retain their quicker response', () => {
   const city = turn(15, 1), race = turn(25, 1, RACE_TUNES.taxi);
   assert.ok(city.x > 3.6 && city.x < 3.9);
   assert.ok(race.x > 5.8 && race.x < 6.1);
+});
+
+test('a car that brakes to a stop across a slope stays there, driven by hand or by the game', () => {
+  const road = { grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels: ['pavement', 'pavement', 'pavement', 'pavement'] };
+  const flat = () => 0;
+  for (const manual of [true, false]) for (const grade of [.05, .15, .27, .4]) {
+    // (the street runs east, and the ground rises to the north)
+    const world = profileWorld((z) => -z * grade, { from: -40, to: 40 });
+    let car = { ...makeCar(-10, 0, Math.PI / 2), speed: 8 }, suspension = restingSuspension(wheelSupports(car, flat)), stood = null;
+    for (let tick = 0; tick < 60 * 12; tick++) {
+      const limits = carLimits(car, suspension, road.wheels, 0, { manual });
+      ({ car, suspension } = stepCarBody({ world, car, input: { throttle: 0, steer: 0, brake: 1, actions: 0 }, suspension, limits, roadFeel: road, tireHeight: flat, dt: 1 / 60, player: true }));
+      if (!stood && Math.abs(car.speed) < .05) stood = { x: car.x, z: car.z };
+    }
+    const slid = Math.hypot(car.x - stood.x, car.z - stood.z);
+    assert.ok(slid < .15 && car.lateral === 0, `${manual ? 'by hand' : 'Ride along'}, ${grade * 100}% across: ${slid.toFixed(2)} m down the slope, still at ${car.lateral.toFixed(2)} m/s`);
+  }
 });
