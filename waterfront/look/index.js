@@ -22,6 +22,7 @@ import { installAir } from './air.js';
 import { trailerLightFromParams, trailerSettings, trailerSunrise, installSoftShadow } from './trailer-light.js';
 import { createPost } from './post.js';
 import { nearGate } from './gate-fog.js';
+import { createFarShadow, farCastUniform } from './far-shadow.js';
 import { filterDepthComparisons } from './depth-filter.js';
 import { fitShadow, shadowReach } from './shadow-fit.js';
 import { createCinema } from './cinema.js';
@@ -73,6 +74,8 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   if (renderer.shadowMap) renderer.shadowMap.type = manualShadows ? T.BasicShadowMap : T.PCFShadowMap;
 
   const post = createPost(renderer, () => s);
+  // (?farShadow=0: the street past the shadow map stays sunny, as before)
+  const farShadow = s.post && query?.get('farShadow') !== '0' ? createFarShadow(renderer) : null;
   // the trailer finish (level `cinema`): made only when asked for, so other levels pay nothing
   let cinema = null, lights = null;
   if (s.cinema?.on) {
@@ -183,6 +186,9 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
       stats.ms = performance.now() - t0;
       return;
     }
+    const cinematic = Boolean(cinema && s.cinema?.on), row = weatherLook(s, sky?.weather);
+    const made = farShadow && !cinematic && row.cast > 0 && sun?.castShadow && lastFit ? farShadow.update(sky?.sunDirection) : null;
+    farCastUniform.value = made ? 0 : 1;
     renderer.getDrawingBufferSize(size);
     post.resize(size.x, size.y);
     wrapHooks();
@@ -212,7 +218,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
         night: fcUniforms.fcNight.value, weather: sky?.weather, fog: fogDensity,
         sunDir: sky?.sunDirection ?? null, sunColor: sun?.color ?? null, height: stats.height,
       });
-    } else post.finish(camera, fogDensity, null, airOf(weatherLook(s, sky?.weather), camera));
+    } else post.finish(camera, fogDensity, null, airOf(row, camera, made));
     Object.assign(renderer.info.render, { calls, triangles, points, lines });
     renderer.setRenderTarget(previous);
     stats.post = true;
@@ -220,7 +226,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   }
 
   // What the finish adds to the air in this weather (settings.js weather rows; post.js finish).
-  function airOf(w, camera) {
+  function airOf(w, camera, made) {
     const gate = w.gate && nearGate(camera.position) ? w.gate : null;
     if ((w.mist || w.clouds || gate) && !noise) noise = scene.getObjectByName('atmosphere-sky')?.material.uniforms.tCloud?.value ?? null;
     if (w.mist) { const t = performance.now() / 1000 * w.mist.drift / 620; mistDrift.set(-t % 1, (t * 0.2) % 1); }
@@ -232,6 +238,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
       bloom: w.bloom, sunDir: sky?.sunDirection ?? null,
       sunAir: w.sunAir ? { ...w.sunAir, color: sunAirColor.set(w.sunAir.color) } : null,
       mist: w.mist ? { ...w.mist, drift: mistDrift } : null,
+      cast: made ? { ...made, strength: w.cast, near: sun.shadow.matrix } : null,
       clouds: w.clouds ? { ...w.clouds, drift: shadeDrift } : null,
       gate: gate ? { ...gate, drift: gateDrift, lit: gateLit.set(gate.lit), shade: gateShade.set(gate.shade) } : null,
     };
@@ -284,10 +291,10 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     get settings() { return s; },
     info: () => ({ ...stats, day, trailerLight: s.trailerLight ?? null, lowFog, cinema: cinema && s.cinema?.on ? { ...cinema.info(), lights: lights?.info() ?? null } : null, air: air?.info() ?? null, ao: s.post && s.ao.on, msaa: s.post ? s.msaa : 0, shadowMap: sun?.shadow?.mapSize.x ?? 0 }),
     /** Objects for pictures and tests: the scene, the sun and hemisphere lights, the renderer. */
-    get parts() { return { scene, sun, hemi, renderer, post, cinema }; },
+    get parts() { return { scene, sun, hemi, renderer, post, cinema, farShadow }; },
     /** Cinema level: hold focus at `m` metres for a shot (0: focus on the middle of the frame). */
     setFocus(m) { cinema?.setFocus(m); },
-    dispose() { post.dispose(); cinema?.dispose(); },
+    dispose() { post.dispose(); cinema?.dispose(); farShadow?.dispose(); farCastUniform.value = 1; },
   };
   if (typeof window !== 'undefined') window.__look = api; // for the info panel and pictures
   return api;

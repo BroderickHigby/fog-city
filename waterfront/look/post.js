@@ -10,6 +10,7 @@ import * as T from 'three';
 import { createBloom } from './bloom.js';
 import { createSpeedBlur } from './speed-blur.js';
 import { GATE_FOG_GLSL } from './gate-fog.js';
+import { FAR_SHADOW_GLSL } from './far-shadow.js';
 
 const VERT = /* glsl */`
 varying vec2 vUv;
@@ -117,6 +118,7 @@ uniform vec3 uCloudShade; // cloud shadows on the ground: strength, wrapped drif
 vec3 toLin(vec3 c) { return pow(max(c, 0.0), vec3(2.2)); }
 vec3 toDisp(vec3 c) { return pow(max(c, 0.0), vec3(1.0 / 2.2)); }
 ${GATE_FOG_GLSL}
+${FAR_SHADOW_GLSL}
 void main() {
   vec3 c = texture2D(tColor, vUv).rgb;
   if (uFinish.z > 0.0) {
@@ -130,11 +132,12 @@ void main() {
   }
   float d = texture2D(tDepth, vUv).x;
   vec3 lin = toLin(c);
+  vec3 P = viewPos(vUv, viewZAt(vUv)), across = dFdx(P), up = dFdy(P);
   if (d < 0.99999) {
-    vec3 P = viewPos(vUv, viewZAt(vUv));
     float dist = -P.z;
     float fog = 1.0 - exp(-pow(uFinish.w * dist, 2.0));
     if (uFinish.x > 0.5) lin *= mix(pow(texture2D(tAo, vUv).r, uFinish.y), 1.0, fog);
+    if (uCast.w > 0.0) lin = castShade(lin, uEye + uViewToWorld * P, uViewToWorld * normalize(cross(across, up)), 1.0 - fog);
     if (uCloudShade.x > 0.0) {
       // The clouds' shadows cross the city with the wind: a third darker and a little bluer.
       vec2 at = (uEye + uViewToWorld * P).xz / 3400.0 + uCloudShade.yz;
@@ -196,7 +199,8 @@ export function createPost(renderer, settings) {
     uFinish: { value: new T.Vector4() }, uGrade: { value: new T.Vector2(1, 1) }, uDebug: { value: 0 },
     tBloom: { value: null }, uBloom: { value: 0 }, uSunAir: { value: new T.Vector4() }, uSunView: { value: new T.Vector4(0, 1, 0, 8) },
     tNoise: { value: null }, uViewToWorld: { value: new T.Matrix3() }, uEye: { value: new T.Vector3() }, uMist: { value: new T.Vector4(0, 0, 0, 30) }, uMistColor: { value: new T.Vector3() },
-    uCloudShade: { value: new T.Vector3() }, uGate: { value: new T.Vector4() }, uGateLit: { value: new T.Vector3() }, uGateShade: { value: new T.Vector3() } });
+    uCloudShade: { value: new T.Vector3() }, tCast: { value: null }, uCast: { value: new T.Vector4() }, uCastNear: { value: new T.Matrix4() }, uCastEdge: { value: 0.06 },
+    uGate: { value: new T.Vector4() }, uGateLit: { value: new T.Vector3() }, uGateShade: { value: new T.Vector3() } });
   const bloom = createBloom(renderer), sunView = new T.Vector3(), rgb = {};
   const speedBlur = createSpeedBlur(renderer, pass, settings);
   let size = [0, 0, 0, 0];
@@ -296,10 +300,19 @@ export function createPost(renderer, settings) {
       c.uGateLit.value.set(gate.lit.r, gate.lit.g, gate.lit.b);
       c.uGateShade.value.set(gate.shade.r, gate.shade.g, gate.shade.b);
     }
-    if (mist || clouds || gate) {
-      c.tNoise.value = noise;
+    const cast = air?.cast ?? null;
+    c.uCast.value.w = cast ? cast.strength : 0;
+    if (cast) {
+      c.tCast.value = cast.texture;
+      c.uCast.value.set(cast.sun.x, cast.sun.y, cast.sun.z, cast.strength);
+      c.uCastNear.value.copy(cast.near); c.uCastEdge.value = s.shadow.edge;
+    }
+    if (mist || clouds || gate || cast) {
       c.uViewToWorld.value.setFromMatrix4(camera.matrixWorld);
       c.uEye.value.setFromMatrixPosition(camera.matrixWorld);
+    }
+    if (mist || clouds || gate) {
+      c.tNoise.value = noise;
       air.fogColor.getRGB(rgb, T.SRGBColorSpace);
       c.uMistColor.value.set(rgb.r, rgb.g, rgb.b);
     }
