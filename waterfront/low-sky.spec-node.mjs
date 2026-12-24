@@ -20,3 +20,10 @@ test('clouds in every weather but the fog; a sun by day only', () => {
     assert.equal(u.sunDisc.value, ['morning', 'clear', 'golden', 'dusk'].includes(id) ? 1 : 0, id);
   }
 });
+
+test('the sky is warm toward the sun and cool behind you, and all one color in thick fog', () => {
+  sky.setWeather('golden');
+  assert.ok(u.lowSun.value.r > u.low.value.r && u.lowSun.value.b < u.low.value.b);
+  sky.setWeather('fog');
+  assert.ok(u.lowSun.value.equals(u.low.value) && scene.background.equals(u.low.value));
+});
