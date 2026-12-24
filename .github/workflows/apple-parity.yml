@@ -1,0 +1,77 @@
+name: Apple game bundle parity
+
+on:
+  push:
+    branches: [codex/offline-store2217]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-parity-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  parity:
+    runs-on: macos-26-intel
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node --test scripts/qa/apple/fictional-*.spec-node.mjs
+
+      - name: Build and stamp the shared offline game
+        run: |
+          pnpm build:waterfront --apple-store "$RUNNER_TEMP/apple-game"
+          node scripts/qa/waterfront/stamp-pages.mjs "$RUNNER_TEMP/apple-game" "$GITHUB_SHA"
+
+      - name: Build unsigned Mac and iOS apps with Xcode 26
+        shell: bash
+        run: |
+          set -euo pipefail
+          for app in /Applications/Xcode_26*.app; do
+            if [[ "$app" =~ /Xcode_26(\.[0-9]+)*\.app$ ]]; then
+              export DEVELOPER_DIR="$app/Contents/Developer"
+            fi
+          done
+          xcodebuild -version | tee "$RUNNER_TEMP/xcode-version"
+          grep -Eq '^Xcode 26([.]|$)' "$RUNNER_TEMP/xcode-version"
+          common=(-project ios/FogCity.xcodeproj -configuration Release -quiet
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+            "FOG_CITY_SITE_DIR=$RUNNER_TEMP/apple-game"
+            "SWIFT_ACTIVE_COMPILATION_CONDITIONS=\$(inherited) FOG_CITY_SINGLE_PLAYER_BETA")
+          xcodebuild "${common[@]}" -scheme FogCityMac -destination 'generic/platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/mac" build
+          xcodebuild "${common[@]}" -scheme FogCityGame -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/ios" build
+
+      - name: Verify fictional shop names and compare every embedded game file
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_game="$RUNNER_TEMP/apple-game"
+          mac="$RUNNER_TEMP/mac/Build/Products/Release/Fog City.app/Contents/Resources/Game"
+          ios="$RUNNER_TEMP/ios/Build/Products/Release-iphoneos/FogCityGame.app/Game"
+          for game in "$mac" "$ios"; do
+            node --input-type=module - "$game" <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          const game = process.argv[2];
+          const read = path => JSON.parse(readFileSync(game + '/' + path, 'utf8'));
+          assert.equal(read('release.json').revision, process.env.GITHUB_SHA);
+          const shops = read('city-assets/tiles/sf/storefront-names.json');
+          assert.equal(shops.fictionalNames, true);
+          const names = Object.values(shops.names).map(entry => entry.name);
+          assert.ok(names.includes('Green Bottle Coffee'), 'Missing Green Bottle Coffee');
+          assert.ok(!names.some(name => /blue bottle coffee/i.test(name)), 'Unexpected Blue Bottle Coffee');
+          console.log(game, names.length, 'storefronts verified');
+          JS
+            diff -qr "$source_game" "$game"
+          done

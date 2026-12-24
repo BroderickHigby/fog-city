@@ -50,12 +50,18 @@ export function installShaderGate({ renderer, enabled = true }) {
   const slowLog = typeof location !== 'undefined' && new URLSearchParams(location.search).get('gateLog') === '1' ? (stats.slow = []) : null;
   const gl = renderer?.getContext?.();
   if (!enabled || !gl || !renderer.extensions?.get?.('KHR_parallel_shader_compile')) return stats;
-  const props = renderer.properties;
+  let props = renderer.properties;
   const queue = new Set();
   const pending = new Map(); // program -> first skip time
   const unseen = new WeakMap(); // material without a program -> first skip time
   const fresh = new WeakSet(); // programs the gate compiled that no draw has used yet
   const known = new WeakSet();
+  // Three replaces its material properties and programs when WebGL comes back.
+  renderer.domElement?.addEventListener('webglcontextrestored', () => {
+    props = renderer.properties;
+    queue.clear();
+    pending.clear();
+  });
   let firstUseMs = 0; // spent on first draws in this frame
   const met = new WeakSet(); // programs a scene draw has asked about (early first frame)
   let earlyUntil = 0, depthMs = 0, depthLeft = false; // the early start's end (0: not in it); spent on new depth programs in this frame
@@ -140,6 +146,7 @@ export function installShaderGate({ renderer, enabled = true }) {
   function flush() {
     requestAnimationFrame(flush);
     firstUseMs = 0;
+    if (gl.isContextLost()) return;
     depthMs = 0;
     // The early phase ends when nothing waits (no program, no depth draw held back last frame), or at its limit.
     const depthWaits = depthLeft; depthLeft = false;

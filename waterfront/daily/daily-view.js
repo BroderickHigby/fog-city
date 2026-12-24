@@ -3,9 +3,9 @@
 // streak toast. DOM only: index.js owns the state and calls these with plain data. Keyboard (arrow
 // keys and Enter), gamepad (index.js polls it, menu-nav.mjs moves the focus) and one thumb at 390 px.
 import { stepMenuFocus } from '../menu-nav.mjs';
-import { shownName } from '../online-safety/hidden.mjs';
 import { menuCardKey, focusIndexAfter } from './menu-card.mjs';
 import { STAKE_WARNING, stakeText } from './stake.mjs';
+import { shownName } from '../online-safety/hidden.mjs';
 
 const CSS = `
 #daily-layer{position:fixed;inset:0;pointer-events:none;z-index:34;font:500 14px/1.35 'Avenir Next','Trebuchet MS',system-ui,sans-serif;color:#f8f1df}

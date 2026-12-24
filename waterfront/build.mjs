@@ -12,6 +12,8 @@ import { encodeStreetPack } from './load-time/street-pack.mjs';
 import { sizeOpeningPlan } from './load-time/opening-plan.mjs';
 import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
 import { appStoreAssets, appStoreModules, appStorePages, markAppStoreSite } from './app-store/edition.mjs';
+import { fictionalSigns } from '../scripts/qa/apple/fictional-signs.mjs';
+import { rewriteShopDirectory } from '../scripts/qa/apple/fictional-shops.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -25,7 +27,7 @@ const release = args.includes('--public-release');
 const paths = args.filter(arg => !arg.startsWith('-'));
 const checkHost = args.includes('--check-host-limits');
 if (checkHost && !release) throw Error('--check-host-limits requires --public-release.');
-// What the apps from the App Store carry: other songs, no real logos at the ballpark, no downloads (app-store/edition.mjs).
+// What the apps from the App Store carry: other songs, invented shop names, no real logos at the ballpark, no downloads (app-store/edition.mjs).
 const appStore = args.includes('--app-store');
 if (appStore && !release) throw Error('--app-store requires --public-release.');
 if (paths.length > 2) throw Error('Expected an output directory and optional offline map.');
@@ -106,7 +108,7 @@ await build({
     __GRID_FLEET__: JSON.stringify(await writeGridFleet(source, path.join(outDir, 'assets'))),
     __APP_STORE__: JSON.stringify(appStore),
   },
-  plugins: [...(appStore ? [appStoreModules(root), appStorePages()] : []), {
+  plugins: [...(appStore ? [appStoreModules(root), appStorePages(), fictionalSigns()] : []), {
     name: 'preload-driving-world',
     transformIndexHtml: {
       order: 'post',
@@ -224,8 +226,10 @@ await build({
 });
 const home = path.join(outDir, 'index.html');
 await fs.writeFile(home, deferRenderer(await fs.readFile(home, 'utf8')));
-if (appStore) await markAppStoreSite(outDir, root);
-else await fs.copyFile(path.join(root, 'mac/Fog-City.webloc'), path.join(outDir, 'mac/Fog-City.webloc'));
+if (appStore) {
+  console.log('Shops with an invented name:', rewriteShopDirectory(outDir));
+  await markAppStoreSite(outDir, root);
+} else await fs.copyFile(path.join(root, 'mac/Fog-City.webloc'), path.join(outDir, 'mac/Fog-City.webloc'));
 if (checkHost) {
   const { checkHostLimits, BINARY_LIMITS } = await import('../scripts/build-web.ts');
   const report = checkHostLimits(outDir, BINARY_LIMITS);
