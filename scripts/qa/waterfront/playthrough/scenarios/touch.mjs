@@ -531,6 +531,8 @@ function layout(name) {
         await s.until('the car to stand', (v) => Math.abs(v.car.speed) < .5, { sim: 15 });
         await s.goal({ kind: 'idle' });
         const listed = () => s.eval(() => { const list = document.getElementById('race-courses'); return Boolean(list && !list.hidden); });
+        // (for a minute after the first race ended early the button says "Race again" and starts that race: sticky/presidio-run.mjs AGAIN_S)
+        for (let k = 0; k < 40 && await s.eval(() => /again/i.test(document.getElementById('race-start')?.textContent ?? '')); k++) await s.pass(2);
         await s.hands.tap('#race-start');
         await s.pass(.5);
         if (!(await listed())) throw new StepFailed('A tap on the race button opened no list of races');
