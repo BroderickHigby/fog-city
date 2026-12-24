@@ -569,7 +569,8 @@ export class TileStreamer {
   private finish(rec: TileRecord, meshes: TileMeshes | null): void {
     if (rec.dropped) return;
     const steps = this.finishSteps(rec, meshes);
-    if ((globalThis as { __fcAirPhase?: unknown }).__fcAirPhase === undefined) {
+    const phase = (globalThis as { __fcAirPhase?: { whole?: boolean } }).__fcAirPhase;
+    if (phase === undefined || phase.whole) {
       while (!steps.next().done) { /* at once */ }
       return;
     }

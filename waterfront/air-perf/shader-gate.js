@@ -27,6 +27,11 @@ const FIRST_USE_MS = 3, SETTLE_FIRST_USE_MS = 40;
  *  (at least one question), and a program that was not linked is asked about again some frames later, not at every draw. */
 const ASK_MS = 1, SETTLE_ASK_MS = 8;
 export const ASK_AGAIN_FRAMES = [1, 2, 4, 8];
+/** Only there: in Chrome a question costs next to nothing, and asking later shows things later. ?askLimit=1 or 0 sets it. */
+export function asksLimited(params, vendor = globalThis.navigator?.vendor ?? '') {
+  const flag = params.get('askLimit');
+  return flag === null ? vendor.startsWith('Apple') : flag !== '0';
+}
 
 import { phase } from './ready.js';
 
@@ -85,7 +90,8 @@ export function installShaderGate({ renderer, enabled = true }) {
   const known = new WeakSet();
   let firstUseMs = 0; // spent on first draws in this frame
   const asker = createReadyAsker();
-  const isReady = (program) => asker.ready(program, phase.settling || earlyUntil !== 0 ? SETTLE_ASK_MS : ASK_MS);
+  const limited = asksLimited(new URLSearchParams(globalThis.location?.search ?? ''));
+  const isReady = (program) => !limited ? program.isReady() : asker.ready(program, phase.settling || earlyUntil !== 0 ? SETTLE_ASK_MS : ASK_MS);
   const met = new WeakSet(); // programs a scene draw has asked about (early first frame)
   let earlyUntil = 0, depthMs = 0, depthLeft = false; // the early start's end (0: not in it); spent on new depth programs in this frame
   // (the texture gate leaves a new object out while its maps wait; its program is compiled meanwhile)

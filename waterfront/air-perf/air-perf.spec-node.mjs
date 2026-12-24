@@ -363,6 +363,15 @@ test('a linking shader program is asked about within a small time a frame, and n
   assert.ok(many.every((p) => p.n > 0));
 });
 
+test('questions about linked programs are limited only in the engine of Safari, unless the address says so', async () => {
+  const { asksLimited } = await import('./shader-gate.js');
+  const p = (s) => new URLSearchParams(s);
+  assert.equal(asksLimited(p(''), 'Google Inc.'), false);
+  assert.equal(asksLimited(p(''), 'Apple Computer, Inc.'), true);
+  assert.equal(asksLimited(p('askLimit=1'), 'Google Inc.'), true);
+  assert.equal(asksLimited(p('askLimit=0'), 'Apple Computer, Inc.'), false);
+});
+
 test('pictures go up in strips except in the engine of Safari, unless the address says so', async () => {
   const { stripsAllowed } = await import('./governor.js');
   assert.equal(stripsAllowed(new URLSearchParams(''), 'Google Inc.'), true);

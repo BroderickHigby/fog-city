@@ -75,7 +75,7 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
     const code = codes.get(job.name);
     try {
       result = code ? job.build(code.mod) : job.build();
-      if (late && isSteps(result)) { running = { job, steps: result, ms: 0, n: 0 }; work(); return; }
+      if (late && isSteps(result) && !phase.whole) { running = { job, steps: result, ms: 0, n: 0 }; work(); return; }
       result = runSteps(result);
     } catch (error) { stats.failed++; console.warn(`[start-queue] ${job.name}`, error); return; }
     finish(job, result, now() - t0, late);

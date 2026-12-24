@@ -25,6 +25,8 @@ export const MAX_OPEN = 12, NEW_PER_FRAME = 2;
 export const SHAPE_BYTES = 600_000;
 /** An object that is not ready after this many frames gives its place back, and is tried again later. */
 export const GIVE_UP_FRAMES = 240;
+/** An object the renderer does not even ask for (no instances, another layer) gives its place back after this many. */
+export const UNASKED_FRAMES = 4;
 
 const plainHook = T.Object3D.prototype.onBeforeRender;
 const sphere = new T.Sphere();
@@ -46,7 +48,7 @@ const bytesOf = (geometry) => {
  * to draw a part of o, and the part got through the gates. frame(root, at, way) runs once a frame.
  */
 export function createLookAround({ open = lookAround, now = () => performance.now() } = {}) {
-  const stats = { on: true, prepared: 0, gaveUp: 0, open: 0, waiting: 0, readings: 0 };
+  const stats = { on: true, prepared: 0, gaveUp: 0, unasked: 0, open: 0, waiting: 0, readings: 0 };
   const seen = new WeakSet(); // drawn at least once, in view or not
   const work = new Map(); // object in the set -> { asked, reached, frames }
   const later = new WeakMap(); // object that gave up -> when it may be tried again
@@ -80,14 +82,16 @@ export function createLookAround({ open = lookAround, now = () => performance.no
     frame(root, at, way = { x: 0, z: 0 }) {
       for (const [o, w] of work) {
         if (w.asked > 0 && w.reached >= w.asked) { seen.add(o); leave(o); stats.prepared++; continue; }
+        w.unasked = w.asked > 0 ? 0 : w.unasked + 1;
         w.asked = w.reached = 0;
+        if (w.unasked >= UNASKED_FRAMES) { leave(o); later.set(o, now() + 10000); stats.unasked++; continue; }
         if (++w.frames > GIVE_UP_FRAMES) { leave(o); later.set(o, now() + 10000); stats.gaveUp++; }
       }
       read(root, at, way);
       for (let n = 0, bytes = 0; n < NEW_PER_FRAME && list.length && work.size < MAX_OPEN && bytes < SHAPE_BYTES;) {
         const { o } = list.shift();
         if (seen.has(o) || open.has(o) || !o.parent) continue;
-        open.add(o); work.set(o, { asked: 0, reached: 0, frames: 0 });
+        open.add(o); work.set(o, { asked: 0, reached: 0, frames: 0, unasked: 0 });
         bytes += bytesOf(o.geometry); n++;
       }
       stats.open = work.size; stats.waiting = list.length;

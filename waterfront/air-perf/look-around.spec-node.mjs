@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import { createLookAround, mayPrepare, GIVE_UP_FRAMES, MAX_OPEN, NEW_PER_FRAME, RADIUS_M, AHEAD_S } from './look-around.js';
+import { createLookAround, mayPrepare, GIVE_UP_FRAMES, UNASKED_FRAMES, MAX_OPEN, NEW_PER_FRAME, RADIUS_M, AHEAD_S } from './look-around.js';
 import { installLookAround, lookAround } from '../../src/render/look-around.ts';
 
 const box = (x, z) => {
@@ -24,7 +24,7 @@ test('prepares what is near and not yet drawn, nearest first, a few at a time', 
   s.frame();
   assert.deepEqual([...s.open], [near, mid]);
   assert.equal(NEW_PER_FRAME, 2);
-  for (let i = 0; i < 20; i++) s.frame();
+  for (let i = 0; i < 20; i++) { for (const o of s.open) s.picker.asked(o); s.frame(); }
   assert.equal(s.open.size, MAX_OPEN);
   assert.ok(!s.open.has(shown) && !s.open.has(far));
 });
@@ -45,9 +45,13 @@ test('an object leaves once every part of it got through the gates, and is not p
 
 test('an object that never gets ready gives its place back', () => {
   const s = setup(box(0, 20));
-  for (let i = 0; i < GIVE_UP_FRAMES + 3; i++) s.frame();
+  for (let i = 0; i < GIVE_UP_FRAMES + 3; i++) { for (const o of s.open) s.picker.asked(o); s.frame(); }
   assert.equal(s.open.size, 0);
   assert.equal(s.picker.stats.gaveUp, 1);
+  const quiet = setup(box(0, 20));
+  for (let i = 0; i < UNASKED_FRAMES + 2; i++) quiet.frame();
+  assert.equal(quiet.open.size, 0);
+  assert.equal(quiet.picker.stats.unasked, 1);
 });
 
 test('reaches further along the way the car goes, and leaves hidden objects and draw hooks alone', () => {
