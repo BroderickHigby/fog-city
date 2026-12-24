@@ -47,6 +47,9 @@ test('the total must be the money that the meter got in the shift', async () => 
   const note = await shiftCard(session([view({ total: { ...NOTE, meterCents: 5000 } })]), 1000);
   assert.equal(note.ok, false);
   assert.match(note.error, /^The shift note says 3 fares and \$43\.20, but the meter got \$40\.00 for 3 fares/);
+  // (the note says whole dollars: $43.20 on the meter is "$43", and not "$44")
+  assert.equal((await shiftCard(session([view({ total: { ...NOTE, cents: 4300 } })]), 0)).ok, true);
+  assert.equal((await shiftCard(session([view({ total: { ...NOTE, cents: 4400 } })]), 0)).ok, false);
   // (a late fare that the shift gave up is the meter's alone)
   assert.equal((await shiftCard(session([view({ total: { ...NOTE, meterCents: 5000, gaveUp: 1 } })]), 1000)).ok, true);
 });

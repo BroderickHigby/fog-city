@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { makeCar } from '../src/sim/car.ts';
 import { stepReferenceDriving } from '../src/sim/reference-driving.ts';
 import { QUICK_ROAD } from './race/tune.mjs';
-import { bindRaceStart, bindTouchDriving, thumbTravel, touchDrivingInput } from './touch-driving.mjs';
+import { bindRaceStart, bindTouchDriving, thumbTravel, thumbWalk, touchDrivingInput } from './touch-driving.mjs';
 
 const dt = 1/60;
 const grip = { arcadeCab:true, roadTyres:true, quick:QUICK_ROAD, serviceBrake:true, capacity:[2.28,2.28,2.28,2.28], halfTrack:.77, yawK2:1.6 };
@@ -238,4 +238,54 @@ test('cancelling either thumb neutralizes only that axis', () => {
     assert.equal(result.steer > 0, other === steering);
     assert.equal(result.throttle > 0, other === pedal);
   }
+});
+
+test('on foot a thumb that goes up walks straight on, and one that goes to the side turns', () => {
+  assert.deepEqual(thumbWalk(0, 0), { steer: 0, throttle: 0 });
+  // (no thumb goes straight up: a small lean is no turn)
+  for (const lean of [-.2, -.1, .1, .2]) assert.ok(thumbWalk(lean, 1).steer === 0 && thumbWalk(lean, 1).throttle === 1, String(lean));
+  assert.ok(thumbWalk(.7, 1).steer > .4 && thumbWalk(-.7, 1).steer < -.4, 'a corner push walks and turns');
+  assert.ok(thumbWalk(.5, 0).steer < .4, 'half a push turns slowly');
+  assert.deepEqual(thumbWalk(1, 0), { steer: 1, throttle: 0 });
+  assert.deepEqual(thumbWalk(-1, 1), { steer: -1, throttle: 1 });
+  assert.equal(thumbWalk(0, -1).throttle, -1);
+  for (let across = -1, last = -Infinity; across <= 1; across += .05) {
+    const { steer } = thumbWalk(across, .8);
+    assert.ok(steer >= last && Math.abs(steer) <= 1, 'the turn grows with the thumb');
+    last = steer;
+  }
+});
+
+test('on foot the left stick walks and Run runs; in the car the same thumb only steers', () => {
+  class Pad extends EventTarget {
+    dataset = {};
+    look = {};
+    style = { setProperty: (name, value) => { this.look[name] = value; } };
+    setPointerCapture() {}
+    setAttribute() {}
+    getBoundingClientRect() { return { width: 100, height: 100 }; }
+  }
+  const steering = new Pad(), pedal = new Pad(), run = new Pad();
+  steering.parentElement = new Pad();
+  pedal.parentElement = new Pad();
+  run.dataset.key = 'shift';
+  const controls = bindTouchDriving(steering, pedal, [run], () => {});
+  const send = (pad, type, id, x = 50, y = 50) => pad.dispatchEvent(
+    Object.assign(new Event(type, { cancelable: true }), { pointerId: id, pointerType: 'touch', clientX: x, clientY: y }));
+  const thumb = steering.parentElement;
+  send(thumb, 'pointerdown', 1);
+  assert.deepEqual(controls.walkInput(), { steer: 0, throttle: 0, brake: 0, actions: 0 }, 'a thumb that rests does nothing');
+  send(thumb, 'pointermove', 1, 54, 5);
+  assert.deepEqual(controls.walkInput(), { steer: 0, throttle: 1, brake: 0, actions: 0 }, 'up walks');
+  assert.equal(thumb.look['--stick-rise'], '-74%', 'the knob goes up with the thumb');
+  assert.ok(controls.sample(8, .2).throttle === 0 && controls.sample(8, .2).brake === 0, 'in the car a thumb that slides up gives no gas');
+  send(run, 'pointerdown', 2);
+  assert.deepEqual(controls.walkInput(), { steer: 0, throttle: 1, brake: 1, actions: 0 }, 'with Run held it runs');
+  send(thumb, 'pointermove', 1, 50, 95);
+  assert.equal(controls.walkInput().throttle, -1, 'down steps back, with Run too');
+  send(thumb, 'pointerup', 1);
+  assert.equal(thumb.look['--stick-rise'], '0%');
+  assert.deepEqual(controls.walkInput(), { steer: 0, throttle: 1, brake: 1, actions: 0 }, 'Run on its own runs on');
+  send(run, 'pointerup', 2);
+  assert.ok(!controls.active && controls.walkInput().throttle === 0, 'nothing held: the player stands');
 });

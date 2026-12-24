@@ -459,8 +459,8 @@ pt.status = () => ({ goal: bot.goal.kind, input: bot.input, plan: bot.plan, erro
 
 // ------------------------------------------------------------------ the watch
 const quiet = {};
-const seen = { tick: -1, x: 0, z: 0, y: 0, speed: 0, vehicle: null, mode: null, onFoot: false, phase: null, tripId: null, crash: 'driving', tumble: false, lastTrace: -1e9,
-  waitKind: null, waitSince: 0, waitFired: false, airSince: null, airFired: false, respawns: 0, help: false, receipt: null, raceId: null };
+const seen = { tick: -1, x: 0, z: 0, y: 0, speed: 0, vehicle: null, mode: null, onFoot: false, phase: null, tripId: null, crash: 'driving', tumble: null, blasts: 0, blastAt: -1e9, lastTrace: -1e9,
+  waitKind: null, waitSince: 0, waitFired: false, airSince: null, airFired: false, respawns: 0, help: false, receipt: null, raceId: null, lost: 0 };
 function place(i) {
   const p = i.onFoot || i.car;
   return { x: +p.x.toFixed(1), z: +p.z.toFixed(1), y: +(p.y ?? 0).toFixed(1), heading: +(p.heading ?? 0).toFixed(2), street: document.getElementById('place')?.textContent ?? null };
@@ -489,10 +489,13 @@ function watch(i) {
   const dt = seen.tick < 0 ? 0 : (tick - seen.tick) / HZ;
   const p = i.onFoot || c, onFoot = Boolean(i.onFoot);
   // A number that is not a number: the car has left the world.
-  if (![c.x, c.z, c.y, c.speed, c.heading].every(Number.isFinite)) {
+  // (the game itself puts such a car back at a stand and counts it: lostNumbers)
+  const whole = [c.x, c.z, c.y, c.speed, c.heading].every(Number.isFinite), lost = i.lostNumbers ?? 0;
+  if (!whole || lost > seen.lost) {
+    seen.lost = lost;
     pt.findings.push({ type: 'not-a-number', tick, t: +(tick / HZ).toFixed(1), mode: i.mode, x: +seen.x.toFixed(1), z: +seen.z.toFixed(1), y: +seen.y.toFixed(1), car: JSON.stringify(c), step: pt.stepName ?? null });
     seen.tick = tick;
-    return;
+    if (!whole) return;
   }
   // A jump across the map between two looks: a reset, a rescue, a respawn (the game's own, or the player's R).
   const moved = Math.hypot(p.x - seen.x, p.z - seen.z);
@@ -510,10 +513,15 @@ function watch(i) {
   // Water.
   if (crash !== 'driving' && seen.crash === 'driving') finding('water', i, {});
   seen.crash = crash;
-  // Rolled over.
-  const tumble = Boolean(i.suspension?.tumble);
-  if (tumble && !seen.tumble) finding('rolled', i, {});
-  seen.tumble = tumble;
+  // Rolled over: past 60 degrees (a car that is thrown up and falls back on its wheels did not roll over), with what did it:
+  // a rocket's blast, what the car touched in the half second before, a wall, or only the turn.
+  const tumble = i.suspension?.tumble ?? null, blasts = i.race?.phase === 'racing' ? game()?.rockets?.info?.().playerHits ?? 0 : seen.blasts;
+  if (blasts !== seen.blasts) { seen.blasts = blasts; seen.blastAt = tick; }
+  if (tumble && !seen.tumble) {
+    const last = i.lastContact && i.lastContact.tick >= seen.tick - HZ / 2 ? i.lastContact : null, wall = (c.sinceContact ?? HZ) < HZ / 2;
+    seen.tumble = { by: tick - seen.blastAt < HZ / 2 ? 'rocket' : last?.key ?? (wall ? 'wall' : 'turn'), mph: Math.round(seen.speed * 2.237), closing: Math.round((last?.speed ?? (wall ? c.impactSpeed : 0) ?? 0) * 2.237) };
+  } else if (!tumble) seen.tumble = null;
+  if (tumble && !seen.tumble.told && Math.abs(tumble.angle) > Math.PI / 3) { const { by, mph, closing } = seen.tumble; seen.tumble.told = true; finding('rolled', i, { by, mph, closing }); }
   // Off the ground for a long time (falling through the world, or stuck on top of something).
   if (!onFoot && !c.grounded) {
     if (seen.airSince === null) { seen.airSince = tick; seen.airFired = false; }

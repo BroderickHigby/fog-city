@@ -81,6 +81,9 @@ export const SPORTS_RIDES = {
     url: new URL('./assets/cab/foschia-spider.glb', import.meta.url).href,
     bulbs: [[0.48, 0.55, -2.14], [0.63, 0.575, -2.00]], beam: [0.56, 0.56, -2.08],
     chase: { boom: 0.9, rise: 0.7, aim: 1.0 }, eye: 1.08,
+    shade: { width: 1.92, length: 4.5, ahead: .21 }, headTop: 1.45,
+    // The road's light on the parts near it, which the scene's lights do not carry: without it the tail under the bumper is one black mass.
+    lift: { carbon: 5, tyre: 6, underbody: 2 },
     // Only the clear coat mirrors the sky, and the high sky weakly: with the paint under it as a second mirror, a
     // milky white lay over the whole car and the deep orange looked pink. `street`: see car-finish/street-shine.js.
     paint: { finish: { specularIntensity: 0, metalness: .3, clearcoat: 1, clearcoatRoughness: .04 }, street: [4.6, .35, 1.7, .95] },
@@ -101,8 +104,17 @@ export const SPORTS_RIDES = {
 /** How much of the taxi's own sky picture its paint shows. That picture is as bright as by day, so in a low sun the
  *  side in the shade looked lit by a flat lamp while the cars around it were dark. */
 export const SKY_LEVEL = Object.freeze({ night: .16, 'blue-hour': .3, dusk: .28, golden: .6, morning: .8 });
-function contactShadow(anisotropy) {
-  if (skyShadeOn) return skyShadeQuad(1.94, 4.84);
+/** `size`: a sports car's own { width, length, ahead } (m; ahead: how far its middle is in front of the axles' middle). */
+function contactShadow(anisotropy, size = null) {
+  if (skyShadeOn) {
+    // (with the taxi's length the shade of the shorter sports car stood out behind it as a black strip)
+    const quad = skyShadeQuad(size?.width ?? 1.94, size?.length ?? 4.84), group = new T.Group();
+    quad.rotation.x = 0;
+    quad.position.y = size?.ahead ?? 0; // (placeCabShadow lays the group flat: its +y is ahead)
+    group.add(quad);
+    group.material = quad.material;
+    return group;
+  }
   // Car-shaped soft shadow: the cab's footprint seen from above, blurred (grey = alpha, image top = front).
   // Made by assets/cab/make-contact-shadow.mjs from cab-cross-open.glb.
   const alphaMap = new T.TextureLoader().load(contactShadowUrl);
@@ -140,7 +152,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   const interior = createCabInterior(interiorFrame, cabNode.userData.displays, interiorFrame.position);
   // The cluster and taxi meter displays sit where the taxi dashboard is.
   if (ride) interiorFrame.visible = false;
-  const occupants = createOccupants({ assetRoot: CITY_ASSET_ROOT, renderer, cabin });
+  const occupants = createOccupants({ assetRoot: CITY_ASSET_ROOT, renderer, cabin, headTop: ride?.headTop });
   let airLift = null;
   body.add(occupants.group);
   const door = model.getObjectByName(cabin.frontRight ? 'door_FR' : 'door_RR');
@@ -169,6 +181,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   const led = Boolean(lampPoints.headBulbs);
   // Sharp textures at the grazing angles the chase camera sees the sides and deck from.
   const anisotropy = renderer?.capabilities?.getMaxAnisotropy?.() ?? 1;
+  const lifted = new Set();
   model.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = true;
@@ -194,6 +207,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     // (only the taxi draws this trim from a picture on a white base: the supercar's black is the color itself)
     if (material.name === 'trim_black') material.color.multiplyScalar(material.map ? 2.4 : 1.4);
     if (material.name === 'underbody') material.color.multiplyScalar(1.6);
+    if (ride?.lift?.[material.name] && !lifted.has(material)) { lifted.add(material); material.color.multiplyScalar(ride.lift[material.name]); }
   });
   const shell = model.getObjectByName('body');
   const roof = new T.Box3().setFromObject(shell).max.y;
@@ -232,7 +246,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   if (ride) chassis.traverse(o => { if (o.isLight) rideLights.push(o); });
   const dimLights = () => { for (const light of rideLights) light.visible = light.intensity > 0; };
   const anchor = new T.Vector3();
-  const shadow = contactShadow(anisotropy);
+  const shadow = contactShadow(anisotropy, ride?.shade);
   scene.add(shadow);
   // Warm-up of a hidden ride view (main.js calls before() and after() round the frame's draw): its
   // meshes join the draw at pin-point size, a few materials each frame, so the programs link and

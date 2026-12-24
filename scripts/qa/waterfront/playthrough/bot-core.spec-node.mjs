@@ -327,6 +327,17 @@ test('the browser reaches the game\'s own host and this machine only', async () 
   assert.match(addon, /^\(\(\) => \{\nconst pt = window\.__pt;\nif \(!pt \|\| \(pt\.addons \?\?= new Set\(\)\)\.has\("report\.mjs"\)\) return;/);
 });
 
+test('a run plays in the browser its machine asks for: a file, the machine\'s own Chrome, the cloud\'s, or Playwright\'s', async () => {
+  const { whichBrowser, browserName } = await import('./session.mjs');
+  const cloud = () => true, bare = () => false;
+  assert.deepEqual(whichBrowser({}, cloud), { executablePath: '/opt/pw-browsers/chromium' });
+  assert.deepEqual(whichBrowser({}, bare), {});
+  assert.deepEqual(whichBrowser({ PLAYTHROUGH_CHANNEL: 'chrome' }, cloud), { channel: 'chrome' });
+  assert.deepEqual(whichBrowser({ PLAYTHROUGH_CHROMIUM: '/x/chrome', PLAYTHROUGH_CHANNEL: 'chrome' }, cloud), { executablePath: '/x/chrome' });
+  assert.equal(browserName('158.0.1.2', { PLAYTHROUGH_CHANNEL: 'chrome' }), 'Google Chrome 158.0.1.2');
+  assert.equal(browserName('158.0.1.2', {}), 'Chromium for tests 158.0.1.2');
+});
+
 test('a rank or a gig that pays during a race or a fare is not the money of that race or fare', () => {
   const seen = new Map();
   assert.equal(withoutLoopPay(null, seen), null);

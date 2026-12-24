@@ -11,6 +11,7 @@ import { RULES_PAGE, RULES_TEXTS, RULES_VERSION } from '../online-safety/rules.m
 import { hiddenDrivers, isHidden, onHiddenChange, shownName, showDriver } from '../online-safety/hidden.mjs';
 
 import { distanceText, miles } from '../units.mjs';
+import { withKey } from '../key-names.mjs';
 /** The reasons a player can give for a report (protocol.mjs REPORT_WHY). */
 const REPORT_REASONS = Object.freeze([{ why: 'name', label: 'Offensive name' }, { why: 'driving', label: 'Bad driving' }, { why: 'cheating', label: 'Cheating' }, { why: 'other', label: 'Other' }]);
 const PRIVACY_PAGE = 'https://fogcity.fun/privacy/';
@@ -18,7 +19,7 @@ const SUPPORT_PAGE = 'https://fogcity.fun/support/';
 
 const STYLE = `
 #mp-panel { position: fixed; top: 70px; right: 22px; width: 340px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 88px); overflow-y: auto; overscroll-behavior: contain;
-  display: flex; flex-direction: column; gap: 10px; padding: 14px; color: #e9ecdf; background: #0e181b; border: 1px solid #d9d9c445; border-radius: 10px;
+  display: flex; flex-direction: column; gap: 10px; padding: 14px; color: #e9ecdf; background: #0e181bfa; border: 1px solid #d9d9c445; border-radius: 10px;
   box-shadow: 0 10px 40px #02080a8c; z-index: 41; font-size: 13px; pointer-events: auto; }
 #mp-panel[hidden], #mp-panel [hidden] { display: none; }
 #mp-panel h2 { margin: 0; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--gold, #f7c774); display: flex; justify-content: space-between; align-items: center; }
@@ -270,7 +271,7 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
 
   // ---------------------------------------------------------------------------------- over the drive
   const offerTitle = el('small', { textContent: 'RACE' }), offerText = el('p', {});
-  const inBtn = el('button', { type: 'button', className: 'main', textContent: 'Join · Y' }), outBtn = el('button', { type: 'button', textContent: 'Skip · N' });
+  const inBtn = el('button', { type: 'button', className: 'main', textContent: withKey('Join', 'Y') }), outBtn = el('button', { type: 'button', textContent: withKey('Skip', 'N') });
   const cancelBtn = el('button', { type: 'button', textContent: 'Call it off' });
   inBtn.onclick = () => on.answer('in'); outBtn.onclick = () => on.answer('out'); cancelBtn.onclick = () => on.cancel();
   const offer = el('div', { className: 'mp-card', id: 'mp-offer', hidden: true, role: 'status' }, offerTitle, offerText, el('div', { className: 'row' }, inBtn, outBtn, cancelBtn));

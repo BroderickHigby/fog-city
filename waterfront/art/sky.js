@@ -135,11 +135,13 @@ vec4 fcLowClouds(vec3 d, float detail) {
 vec4 fcHighClouds(vec3 d) {
   if (uHigh.x <= 0.001 || d.y < 0.02) return vec4(0.0);
   float dist = uHigh.y / d.y;
-  vec2 p = d.xz * dist;
+  vec2 p = d.xz * dist + cameraPosition.xz * 1.6;   // moves on faster than you do, so districts differ
   vec2 q = vec2(dot(p, uHighDir), dot(p, vec2(-uHighDir.y, uHighDir.x)) * 2.6) * (1.0 / 52000.0) + uWindHigh.xy;
-  vec4 a = texture2D(tCloud, q);
+  // Soft copies of the picture, softer still far away: a veil of ice, not brush strokes.
+  float soft = 3.0 + log2(1.0 / max(d.y, 0.02)) * 0.6;
+  vec4 a = textureLod(tCloud, q, soft);
   // the second read is drawn out along the wind: fibres of ice, not flakes
-  vec4 b = texture2D(tCloud, q * vec2(1.0, 4.0) + vec2(0.37, 0.11));
+  vec4 b = textureLod(tCloud, q * vec2(1.0, 4.0) + vec2(0.37, 0.11), soft + 1.0);
   float dens = 0.5 + (a.r * 0.6 + a.g * 0.18 + b.g * 0.22 - 0.5) * 1.9;
   float c0 = 1.0 - uHigh.x;
   float alpha = smoothstep(c0 - 0.16, c0 + uHigh.z * 1.8, dens) * uHigh.w * (1.0 - smoothstep(50000.0, 170000.0, dist));
@@ -244,7 +246,7 @@ export function createSkyUniforms(cloudTexture, strip = null) {
     uEnvGround: v3(),
     uSunLight: v3(), uHemiSky: v3(), uHemiGround: v3(),
     tCloud: { value: cloudTexture },
-    tStrip: { value: strip },
+    tStrip: { value: strip }, uStripNear: { value: 1 },
     uStrip: { value: new T.Vector2() },
   };
 }

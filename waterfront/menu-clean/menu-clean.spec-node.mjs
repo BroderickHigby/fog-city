@@ -117,3 +117,14 @@ test('the up and down arrows leave the pause menu\'s name row; letters stay in i
   const src = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
   assert.match(src, /quietKeys\(box, PAUSE_NAME_PASS\)/);
 });
+test('a panel that scrolls over the running game is never quite solid', async () => {
+  // Behind a solid one Chrome 158 leaves a piece of the 3D picture out, upside down: a dark box stood above the open Menu.
+  const { readFile } = await import('node:fs/promises');
+  const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
+  for (const [name, text] of [['#options', await read('../style.css')], ['#mp-panel', await read('../multiplayer/ui.js')]]) {
+    const rule = text.match(new RegExp('^' + name + ' \\{([^}]*)\\}', 'm'))[1];
+    assert.match(rule, /overflow-y: auto/, name);
+    const paint = rule.match(/background: (#[0-9a-f]+);/)[1];
+    assert.ok(paint.length === 9 && parseInt(paint.slice(7), 16) < 255 && parseInt(paint.slice(7), 16) > 240, name + ' is ' + paint);
+  }
+});

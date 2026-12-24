@@ -1,7 +1,7 @@
 // The shade a car throws on the road by hiding the sky: near black under the floor, half at the edge of
-// the body, gone about a metre out. The road shaders do not know the car is there, so in a street's
-// shadow, in fog and at night a car without it looks as if it hangs over the road. One soft quad per
-// car; its shader works out how much sky the body hides at each point. In direct sun the sky is only a
+// the body, gone 0.9 m out (in photos the road behind a car keeps its color; only the floor is black). The road
+// shaders do not know the car is there, so in a street's shadow, in fog and at night a car without it looks as
+// if it hangs over the road. One soft quad per car; its shader works out how much sky the body hides at each point. In direct sun the sky is only a
 // part of the light, so outside the car's own shadow the shade is weaker there.
 // Not on Low (phones): there the cars keep the plain dark patches.
 import * as T from 'three';
@@ -11,8 +11,8 @@ export const skyShadeOn = pageQuality.level !== 'low'
   && (typeof location === 'undefined' || new URLSearchParams(location.search).get('skyShade') !== '0');
 
 /** How far past the body the quad reaches, m. */
-export const SHADE_MARGIN = 1.3;
-const SIDE = .85, GAP = .2, CORNER = .35; // height of the body side, of the floor over the road, corner radius (m)
+export const SHADE_MARGIN = .9;
+const SIDE = .5, GAP = .2, CORNER = .35; // height of the body side as the sky sees it over a rounded sill, of the floor over the road, corner radius (m)
 
 /** The part of the light on a sunlit road that comes from the sky and not from the sun or moon. */
 export const SKY_SHARE = Object.freeze({ clear: .4, morning: .45, golden: .5, dusk: .6, 'blue-hour': .85, night: .9, fog: .9 });
@@ -65,7 +65,7 @@ export function skyShadeMaterial() {
     shader.fragmentShader = HIDDEN + shader.fragmentShader.replace('opacity * ( 1.0 - getShadowMask() )',
       'opacity * hiddenSky(vShade.xy, vShade.zw) * mix(1.0, fcSkyShare, getShadowMask())');
   };
-  material.customProgramCacheKey = () => 'car-sky-shade-1';
+  material.customProgramCacheKey = () => 'car-sky-shade-2';
   return material;
 }
 
