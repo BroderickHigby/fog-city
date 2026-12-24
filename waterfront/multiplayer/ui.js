@@ -2,7 +2,9 @@
 // sign-in, starting a race), opened from the start menu and from a button beside Menu; and, over the
 // drive, the race offer, the countdown, the position line, the standings and the result. Nothing here
 // stops the drive: every card sits to the side and goes away by itself.
-import { MP, ONLINE, capacity, ordinal, raceTime } from './protocol.mjs';
+import { MP, MP_KEYS, ONLINE, capacity, ordinal, raceTime } from './protocol.mjs';
+import { createSay } from './say-view.js';
+import { createTagView } from './tag-view.js';
 import { askInline, askReason, askRules } from '../online-safety/ask.js';
 import { RULES_PAGE, RULES_TEXTS, RULES_VERSION } from '../online-safety/rules.mjs';
 import { hiddenDrivers, isHidden, onHiddenChange, shownName, showDriver } from '../online-safety/hidden.mjs';
@@ -104,7 +106,7 @@ export function onlineRows(list, room, max = ONLINE.max) {
 }
 
 /**
- * courses: [{ id, name, km, laps }]. on: { quick(), create(), join(code), leave(), rename(name), google(credential),
+ * courses: [{ id, name, km, laps }]. on: { quick(), newRoom() -> { link, asks, enter() }, goTo(slot), say(id), join(code), leave(), rename(name), google(credential),
  * signOut(), propose(courseId), answer('in' | 'out'), cancel(), quit(), invite() -> the link, report(slot, why), hide(slot),
  * reportOnline({ pid, name }, why), hideOnline({ pid, name }), deleteAll() } (each may return a promise of { ok, message }).
  */
@@ -158,12 +160,23 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
   // (not in a room)
   const quickBtn = el('button', { type: 'button', className: 'main wide', textContent: 'Join the lobby' });
   quickBtn.onclick = () => run(quickBtn, on.quick);
-  const createBtn = el('button', { type: 'button', className: 'wide', textContent: 'Make a private room' });
-  createBtn.onclick = () => run(createBtn, on.create);
+  const createBtn = el('button', { type: 'button', className: 'wide', textContent: 'Invite friends to a private room' });
+  createBtn.onclick = () => run(createBtn, async () => {
+    const made = on.newRoom(), shared = made.asks ? null : share(made.link);
+    const r = await made.enter();
+    return r.ok ? { ok: true, message: await (shared ?? share(made.link)) } : r;
+  });
   const codeInput = el('input', { type: 'text', className: 'code', maxLength: 8, autocomplete: 'off', spellcheck: false, ariaLabel: 'Room code', placeholder: 'ROOM CODE' });
   const joinBtn = el('button', { type: 'button', textContent: 'Join' });
   joinBtn.onclick = () => run(joinBtn, () => on.join(codeInput.value));
   codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') joinBtn.click(); });
+  /** Hands an invite link over: the phone's own share sheet, else the clipboard. Resolves to what to tell the player. */
+  async function share(link) {
+    if (matchMedia('(pointer: coarse)').matches && navigator.share) {
+      try { await navigator.share({ title: 'Fog City', text: 'Drive San Francisco with me', url: link }); return 'Invite sent. Friends who open it start beside you.'; } catch (error) { if (error?.name === 'AbortError') return 'Your room is ready. Share its link when you like.'; }
+    }
+    try { await navigator.clipboard.writeText(link); return 'Invite link copied. Friends who open it start beside you.'; } catch { return link; }
+  }
   // (inside the apps, the rules for online play are asked here before the first account: online-safety/rules.mjs)
   const rulesBox = el('div', {});
   const lobby = el('div', {}, el('p', { className: 'quiet-text', textContent: 'Everyone driving is in the lobby: their cars and names are in your streets, and you can race them. A private room holds up to ' + MP.maxPlayers + ' friends.' }),
@@ -172,14 +185,13 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
 
   // (in a room)
   const codeLine = el('span', { className: 'code-line' }), roomKind = el('small', {});
-  const inviteBtn = el('button', { type: 'button', textContent: 'Copy invite link' });
-  inviteBtn.onclick = async () => {
-    const link = on.invite();
-    try { await navigator.clipboard.writeText(link); say('Invite link copied.'); } catch { say(link); }
-  };
+  const inviteBtn = el('button', { type: 'button', textContent: 'Invite friends' });
+  inviteBtn.onclick = async () => say(await share(on.invite()));
   const leaveBtn = el('button', { type: 'button', textContent: 'Leave room' });
   leaveBtn.onclick = () => on.leave();
   const players = el('ul', { ariaLabel: 'Drivers in this room' });
+  const sayStrip = createSay({ hud, onSay: (id) => { const r = on.say(id); if (r?.message) say(r.message, r.ok === false); } });
+  const tagView = createTagView({ hud, on: on.tag, say });
   const askBox = el('div', {});
   const courseSelect = el('select', { ariaLabel: 'Race course' }, ...courses.map((c) => el('option', { value: c.id, textContent: c.name + ' · ' + c.km + ' km' + (c.laps > 1 ? ' · ' + c.laps + ' laps' : '') })));
   const raceBtn = el('button', { type: 'button', className: 'main', textContent: 'Start a race' });
@@ -188,7 +200,7 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
   const quitBtn = el('button', { type: 'button', textContent: 'Leave the race', hidden: true });
   quitBtn.onclick = () => on.quit();
   const room = el('div', { hidden: true }, el('div', { className: 'row' }, codeLine, roomKind), el('div', { className: 'row' }, inviteBtn, leaveBtn),
-    el('h3', { textContent: 'Drivers' }), players, askBox, el('h3', { textContent: 'Race' }), el('div', { className: 'row' }, courseSelect, raceBtn), raceLine, quitBtn);
+    el('h3', { textContent: 'Drivers' }), players, askBox, el('h3', { textContent: 'Say · ' + MP_KEYS.say.toUpperCase() }), sayStrip.buttons(() => close()), el('h3', { textContent: 'Race' }), el('div', { className: 'row' }, courseSelect, raceBtn), raceLine, quitBtn, ...tagView.panel);
   room.style.cssText = 'display:flex;flex-direction:column;gap:8px';
 
   // (lobby and room: the drivers online outside the player's room, as on the maps, each with Hide and Report:
@@ -230,7 +242,7 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
   // (typing a name or a code must not drive the car)
   for (const type of ['keydown', 'keyup']) panel.addEventListener(type, (e) => { if (e.key === 'Escape') { close(); return; } if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) e.stopPropagation(); });
 
-  const openBtn = el('button', { id: 'mp-open', type: 'button', title: 'Multiplayer (P)' }, 'Multiplayer');
+  const openBtn = el('button', { id: 'mp-open', type: 'button', title: 'Multiplayer (' + MP_KEYS.panel.toUpperCase() + ')' }, 'Multiplayer');
   openBtn.setAttribute('aria-expanded', 'false');
   $('menu')?.before(openBtn);
   const introBtn = el('button', { id: 'mp-intro', type: 'button' }, 'Play with friends');
@@ -261,7 +273,13 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
   const offer = el('div', { className: 'mp-card', id: 'mp-offer', hidden: true, role: 'status' }, offerTitle, offerText, el('div', { className: 'row' }, inBtn, outBtn, cancelBtn));
   const resultTitle = el('small', { textContent: 'RESULT' }), resultText = el('p', {}), resultList = el('ol', {});
   const resultClose = el('button', { type: 'button', textContent: 'Close' });
-  const result = el('div', { className: 'mp-card', id: 'mp-result', hidden: true, role: 'status' }, resultTitle, resultText, resultList, el('div', { className: 'row', style: 'margin-top:8px' }, resultClose));
+  const againBtn = el('button', { type: 'button', className: 'main', textContent: 'Race again' }), nextBtn = el('button', { type: 'button' });
+  let resultCourse = null;
+  const nextCourse = () => courses[(courses.findIndex((c) => c.id === resultCourse) + 1) % courses.length];
+  const raceFrom = (id) => { const r = on.propose(id); if (r?.ok === false) resultText.textContent = r.message; };
+  againBtn.onclick = () => raceFrom(resultCourse); nextBtn.onclick = () => raceFrom(nextCourse().id);
+  const result = el('div', { className: 'mp-card', id: 'mp-result', hidden: true, role: 'status' }, resultTitle, resultText, resultList,
+    el('div', { className: 'row', style: 'margin-top:8px;flex-wrap:wrap' }, againBtn, nextBtn, resultClose));
   resultClose.onclick = () => { result.hidden = true; };
   const statusPlace = el('b', {}), statusOf = el('span', {}), statusClock = el('time', {});
   const status = el('div', { id: 'mp-status', hidden: true }, statusPlace, statusOf, statusClock);
@@ -294,13 +312,17 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
         const r2 = on.report(slot, why);
         if (r2?.message) say(r2.message, r2.ok === false);
       };
-      acts.append(hide, flag);
+      const go = el('button', { type: 'button', textContent: 'Go to', title: 'Put your car on the street beside ' + p.name });
+      go.onclick = () => { const a = on.goTo(slot); if (a.ok) close(); else say(a.message, true); };
+      acts.append(go, hide, flag);
     }
     return el('li', { className: hidden ? 'hidden-driver' : '' }, dot, el('span', { textContent: (hidden ? shownName(p) : p.name) + (own ? ' (you)' : '') }), el('small', { textContent: p.member && !hidden ? 'signed in' : '' }), acts);
   }
 
   const api = {
     panel, open, close, toggle,
+    tag: tagView,
+    toggleSay: sayStrip.toggle, sayKey: sayStrip.key,
     isOpen: () => !panel.hidden,
     say,
     /** The rules for online play, asked under the lobby buttons: resolves true when the player agrees. */
@@ -347,6 +369,7 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
     setRoom(r, link = 'open') {
       lastRoom = r; lastLink = link;
       lobby.hidden = Boolean(r); room.hidden = !r;
+      if (!r) sayStrip.close();
       const n = r ? r.players.size : 0;
       openBtn.replaceChildren(...(r ? (r.open ? ['Lobby · ', el('b', { textContent: String(n) })] : ['Room ', el('b', { textContent: r.code }), ' · ' + n]) : ['Multiplayer']));
       introBtn.replaceChildren(...(r ? (r.open ? ['In the lobby · ', el('b', { textContent: String(n) }), n === 1 ? ' driver' : ' drivers'] : ['In room ', el('b', { textContent: r.code }), ' · ' + n + (n === 1 ? ' driver' : ' drivers')]) : ['Play with friends']));
@@ -368,7 +391,7 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
       courseSelect.disabled = raceBtn.disabled;
       quitBtn.hidden = !(mine && (phase === 'grid' || phase === 'countdown' || phase === 'racing'));
       const byName = view.by !== undefined && ctx.nameOf && ctx.players.has(view.by) ? ctx.nameOf(view.by) : shownName({ name: view.byName });
-      raceLine.textContent = phase === 'idle' || phase === 'result' ? (ctx.blocked ?? 'Everyone in the room is asked to join. One driver can race the clock.')
+      raceLine.textContent = phase === 'idle' || phase === 'result' ? (ctx.blocked ?? 'Everyone in the room is asked to join. With fewer than four, computer drivers fill the grid.')
         : phase === 'gather' ? byName + ' is starting ' + name + '.'
           : phase === 'racing' || phase === 'countdown' ? 'Racing ' + name + ': ' + names(view.entrants, ctx).join(', ') + '.' : 'On the grid: ' + name + '.';
       // the offer card
@@ -429,6 +452,8 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
       shownResult = key;
       result.hidden = !r;
       if (!r) return;
+      resultCourse = r.course;
+      nextBtn.textContent = 'Next: ' + (nextCourse()?.name ?? '');
       const own = r.rows.find((row) => row.i === r.me);
       resultTitle.textContent = 'RESULT · ' + r.courseName.toUpperCase();
       resultText.textContent = own ? (own.ms !== null ? 'You finished ' + ordinal(own.place) + (r.rows.length > 1 ? ' of ' + r.rows.length : '') + ' in ' + raceTime(own.ms) + '.' : 'You did not finish.') : 'The race is over.';
@@ -444,7 +469,7 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
       setTimeout(() => item.remove(), 5200);
     },
     info: () => ({ open: !panel.hidden, note: note.textContent, offer: offer.hidden ? null : offerText.textContent, count: count.hidden ? null : count.textContent, status: status.hidden ? null : status.textContent,
-      standings: standings.hidden ? null : [...standings.children].map((li) => li.textContent), result: result.hidden ? null : [...resultList.children].map((li) => li.textContent), button: openBtn.textContent,
+      standings: standings.hidden ? null : [...standings.children].map((li) => li.textContent), result: result.hidden ? null : [...resultList.children].map((li) => li.textContent), button: openBtn.textContent, tag: tagView.info(),
       drivers: [...players.children].map((li) => li.querySelector('span')?.textContent ?? ''), hidden: hiddenDrivers().map((d) => d.name),
       online: onlineBox.hidden ? [] : [...onlineItems.children].map((li) => li.querySelector('span')?.textContent ?? '') }),
   };

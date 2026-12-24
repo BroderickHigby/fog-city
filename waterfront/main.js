@@ -454,7 +454,7 @@ async function start() {
       loadWorld(fetch, openingPack, extras?.tables, startArea).then(r => (markLoad('got-world'), r)),
       loadCab(openTop, null, openingCab).then(r => (markLoad('got-cab'), r)),
       addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r)),
-      loadCityAppearance({ ferryStart: startPick?.opening }),
+      loadCityAppearance({ ferryStart: startPick?.opening, handheld: pageQuality.handheld }),
     ]);
   const streetFirst = prioritizeStreet();
   const walkingModels = loadPromenadeAssets(CITY_ASSET_ROOT, extras?.walks);
@@ -1923,6 +1923,12 @@ async function start() {
     },
     place(p, course) { if (navigation !== course) changeLeg(course); return recoverCab(p) !== false; },
     release() { if (navigation !== northRoute) changeLeg(northRoute); },
+    travel(point) {
+      const pose = recoveryPose(point, roads, world, ground, nearbyObjects);
+      let there = false;
+      if (pose) keepDrivingKeys(keys, controls, () => { there = recoverCab(pose) !== false; });
+      return there;
+    },
     blocked: () => (race.active() ? 'race' : streetBlocked()), cityReady: () => cityReady, vehicle: () => riding?.record?.model?.id ?? (openTop ? 'taxi' : 'taxi-sedan'),
   }).then((m) => { multiplayer = m; }).catch((error) => console.warn('Multiplayer unavailable', error));
   function recover() { const p = multiplayer?.reset() ?? race.reset(); if (p === null) return; keepDrivingKeys(keys, controls, () => { if (recoverCab(p) && p?.speed) car = { ...car, speed: p.speed }; }); }
