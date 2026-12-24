@@ -16,8 +16,21 @@ vec4 fcLayer(float id) {
   return id < 128.5 ? textureGrad(fcA, vec3(vFcUv, id - 1.), dx, dy) : textureGrad(fcB, vec3(vFcUv, id - 129.), dx, dy);
 }`;
 
+/** The kit's shader text for leaves. */
+export function leafReads(text) {
+  const layer = text.indexOf('vec2 dx = dFdx(vFcUv), dy = dFdy(vFcUv);\n  if (id < .5)'), end = text.indexOf('\n}', layer), bumps = text.indexOf('float id = floor(vFcMat.y');
+  if (layer < 0 || end < 0 || bumps < 0) throw new Error('the kit shader has changed: leaves');
+  const open = text.lastIndexOf('{', bumps);
+  let deep = 0, close = open;
+  for (; close < text.length; close++) { if (text[close] === '{') deep++; else if (text[close] === '}' && --deep === 0) break; }
+  const body = `vec2 dx = dFdx(vFcUv), dy = dFdy(vFcUv); float level = .25 * log2(max(dot(dx, dx) * dot(dy, dy), 1e-16)); // (between the long and the short side of a pixel)
+  if (id < .5) return vec4(1.);
+  return id < 128.5 ? textureLod(fcA, vec3(vFcUv, id - 1.), level + 8.5) : textureLod(fcB, vec3(vFcUv, id - 129.), level + 7.5);`;
+  return text.slice(0, layer) + body + text.slice(end, open) + text.slice(close + 1);
+}
+
 /** Patch one standard material. `uniforms`: { fcA, fcB, fcN } (texture stacks). */
-function wear(material, uniforms) {
+function wear(material, uniforms, leaves = false) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>' + PARS_VERTEX)
@@ -43,13 +56,27 @@ function wear(material, uniforms) {
           }
         }`);
   };
-  material.customProgramCacheKey = () => 'phone-kit:1';
+  // (leaves: one read of a picture instead of up to nine, and no bumps: a leaf is a few pixels)
+  if (leaves) { const kit = material.onBeforeCompile; material.onBeforeCompile = (shader) => { kit(shader); shader.fragmentShader = leafReads(shader.fragmentShader); }; }
+  material.customProgramCacheKey = () => 'phone-kit:2' + (leaves ? ':leaves' : '');
+  return material;
+}
+
+/** The leaf look adds its light to three's full light with its glint; a matte leaf (looks/even-light.mjs) needs the plain one. */
+function plainLeaves(material) {
+  const before = material.onBeforeCompile, name = material.customProgramCacheKey.bind(material), full = 'RE_Direct_Physical( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
+  material.onBeforeCompile = function (shader, renderer) {
+    before.call(this, shader, renderer);
+    if (!shader.fragmentShader.includes(full)) throw new Error('the leaf look has changed: its light');
+    if ('MATTE' in (material.defines ?? {})) shader.fragmentShader = shader.fragmentShader.replace(full, 'reflectedLight.directDiffuse += .95 * saturate( dot( geometryNormal, directLight.direction ) ) * RECIPROCAL_PI * directLight.color * material.diffuseContribution;');
+  };
+  material.customProgramCacheKey = () => name() + '|plain';
   return material;
 }
 
 /** { solid, over, decal, leaf, glass }: the same shader with the states each needs. */
 export function createKitMaterials(uniforms) {
-  const make = (options) => wear(new T.MeshStandardMaterial({ vertexColors: true, ...options }), uniforms);
+  const make = (options, leaves) => wear(new T.MeshStandardMaterial({ vertexColors: true, ...options }), uniforms, leaves);
   return {
     solid: make({ name: 'phone:solid' }),
     solid2: make({ name: 'phone:solid2', side: T.DoubleSide }),
@@ -57,7 +84,7 @@ export function createKitMaterials(uniforms) {
     decal: make({ name: 'phone:decal', side: T.DoubleSide, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 }),
     // (light through the leaves, and one normal for both faces: a crown is one volume, as in the full game)
     // The packed leaf pictures are a fresh green; the street's planes and palms in photos are a darker olive.
-    leaf: leafLook(make({ name: 'phone:leaf', color: '#dccbae', side: T.DoubleSide, alphaTest: .42 }), { vary: 0, through: .8 }),
+    leaf: plainLeaves(leafLook(make({ name: 'phone:leaf', color: '#dccbae', side: T.DoubleSide, alphaTest: .42 }, true), { vary: 0, through: .8 })),
     glass: make({ name: 'phone:glass', side: T.DoubleSide, transparent: true, depthWrite: false }),
   };
 }

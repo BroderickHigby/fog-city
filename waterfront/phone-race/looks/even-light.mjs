@@ -50,11 +50,11 @@ export function evenLight(hdr) {
   put('envmap_physical_pars_fragment', 'vec4 envMapColor = textureCubeUV( envMap, envMapRotation * worldNormal, 1.0 );', 'vec4 envMapColor = vec4( evenSky( worldNormal ), 1. );');
   put('envmap_physical_pars_fragment', 'vec4 envMapColor = textureCubeUV( envMap, envMapRotation * reflectVec, roughness );', `vec4 envMapColor = roughness > ${SMOOTH} ? vec4( evenSky( reflectVec ), 1. ) : textureCubeUV( envMap, envMapRotation * reflectVec, roughness );`);
   // The plain light of matte things.
-  put('lights_fragment_begin', 'material.dfg = texture2D( dfgLUT, vec2( material.roughness, dotNVms ) ).rg;', '#ifdef MATTE\n\tmaterial.dfg = vec2( .5 );\n\t#else\n\tmaterial.dfg = texture2D( dfgLUT, vec2( material.roughness, dotNVms ) ).rg;\n\t#endif');
+  put('lights_fragment_begin', 'material.dfg = texture2D( dfgLUT, vec2( material.roughness, dotNVms ) ).rg;', '#ifdef MATTE\n\tmaterial.dfg = vec2( .5 );\n\t#elif defined( MIXED )\n\tmaterial.dfg = vec2( .5 );\n\tif ( ! isMatte( material ) ) material.dfg = textureLod( dfgLUT, vec2( material.roughness, dotNVms ), 0. ).rg;\n\t#else\n\tmaterial.dfg = texture2D( dfgLUT, vec2( material.roughness, dotNVms ) ).rg;\n\t#endif');
   put('lights_fragment_maps', '#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )', '#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular ) && ! defined( MATTE )');
   const same = 'const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight';
   T.ShaderChunk.lights_physical_pars_fragment += /* glsl */ `
-#ifdef MATTE
+#if defined( MATTE ) || defined( MIXED )
 vec3 matteInk( const in PhysicalMaterial material ) { return material.diffuseContribution * ${(1 - SHEEN).toFixed(3)} + ${SHEEN.toFixed(3)}; }
 void RE_Direct_Matte( const in IncidentLight directLight, ${same} ) {
   // plain light, and the pale glow of a rough road against the sun (three's own glint, for one roughness)
@@ -68,6 +68,16 @@ void RE_IndirectSpecular_Matte( const in vec3 radiance, const in vec3 irradiance
 #undef RE_Direct
 #undef RE_IndirectDiffuse
 #undef RE_IndirectSpecular
+#endif
+#ifdef MIXED
+bool isMatte( const in PhysicalMaterial material ) { return material.roughness > ${SMOOTH} && material.metalness < .05; }
+void RE_Direct_Mixed( const in IncidentLight directLight, ${same} ) { if ( isMatte( material ) ) RE_Direct_Matte( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight ); else RE_Direct_Physical( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight ); }
+void RE_IndirectDiffuse_Mixed( const in vec3 irradiance, ${same} ) { if ( isMatte( material ) ) RE_IndirectDiffuse_Matte( irradiance, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight ); else RE_IndirectDiffuse_Physical( irradiance, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight ); }
+void RE_IndirectSpecular_Mixed( const in vec3 radiance, const in vec3 irradiance, const in vec3 clearcoatRadiance, ${same} ) { if ( isMatte( material ) ) RE_IndirectSpecular_Matte( radiance, irradiance, clearcoatRadiance, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight ); else RE_IndirectSpecular_Physical( radiance, irradiance, clearcoatRadiance, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight ); }
+#define RE_Direct RE_Direct_Mixed
+#define RE_IndirectDiffuse RE_IndirectDiffuse_Mixed
+#define RE_IndirectSpecular RE_IndirectSpecular_Mixed
+#elif defined( MATTE )
 #define RE_Direct RE_Direct_Matte
 #define RE_IndirectDiffuse RE_IndirectDiffuse_Matte
 #define RE_IndirectSpecular RE_IndirectSpecular_Matte
@@ -78,6 +88,10 @@ void RE_IndirectSpecular_Matte( const in vec3 radiance, const in vec3 irradiance
 /** Plain light for this material: for rough things without metal. */
 export function matte(material) { if (!('MATTE' in (material.defines ??= {}))) { material.defines.MATTE = ''; material.needsUpdate = true; } return material; }
 
-/** The materials of the race that are rough all over. (Walls with windows, lamp posts and signs have smooth parts: they keep three's light.) */
+/** Plain light where this material is rough and no metal, three's light on its other parts: for one material with many things. */
+export function mixed(material) { if (!('MIXED' in (material.defines ??= {}))) { material.defines.MIXED = ''; material.needsUpdate = true; } return material; }
+
+/** The materials of the race that are rough all over. (MIXED: lamp posts, signs and sidewalks in one material.) */
 const MATTE = new Set(['phone-asphalt', 'phone-curb', 'phone-fronts', 'phone-palm', 'phone-far', 'phone:leaf', 'phone:decal', 'phone:over', 'finish-line', 'fc:ground', 'fc:road', 'fc:road-uv']);
-export function matteStreet(scene) { scene.traverse((it) => { if (it.isMesh) for (const m of [it.material].flat()) if (MATTE.has(m.name)) matte(m); }); }
+const MIXED = new Set(['phone:solid', 'phone:solid2']);
+export function matteStreet(scene) { scene.traverse((it) => { if (it.isMesh) for (const m of [it.material].flat()) { if (MATTE.has(m.name)) matte(m); else if (MIXED.has(m.name)) mixed(m); } }); }
