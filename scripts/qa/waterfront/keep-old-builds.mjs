@@ -1,11 +1,12 @@
 // A release replaces the whole site, and a page opened before it still asks for the files of its own build when it
 // reaches a part of the game it has not loaded yet (2026-12-24: 11 missing files, 76 s after a release). This step
-// puts the earlier builds' files under assets/ (a content hash in every name, so they never clash) into the new site:
+// puts the earlier builds' files under assets/ (a content hash in every name, so they never clash) into the new site,
+// and those of the small race for phones: race/assets/ and its street, race/street-<hash>/:
 //   node scripts/qa/waterfront/keep-old-builds.mjs <built site> <live site address>
 // The live site says what it holds in release-files.json, and each file comes from the live site itself. A file goes
 // KEEP_HOURS after the release that replaced it, or sooner, longest-replaced first, when the site would pass MAX_BYTES.
 // To take a file off the site at once, set KEEP_HOURS to 0 in the commit that removes it.
-// Files outside assets/ keep one name over all builds, so they are not covered.
+// Other files keep one name over all builds, so they are not covered.
 // Old files are a courtesy to open pages: when the live site cannot give them, this warns and the release goes on.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -22,8 +23,8 @@ export const MAX_BYTES = 900_000_000;
 export const MAX_FILES = 4500;
 /** The release waits for this step, and its job stops at 30 min: files not here by then are left out. */
 export const TIME_LIMIT_MS = 3 * 60_000;
-/** The only paths taken from the live list: a plain file name directly in assets/. */
-const SAFE = /^assets\/[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
+/** The only paths taken from the live list: a plain file name directly in one of these folders. */
+const SAFE = /^(?:assets|race\/assets|race\/street-[0-9a-f]+)\/[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 /**
@@ -71,7 +72,7 @@ export async function keepOldBuilds(site, liveUrl, { now = Date.now(), pause, ti
     const { size } = await fs.stat(file);
     builtBytes += size;
     builtFiles++;
-    if (name.startsWith('assets/')) files[name] = { bytes: size, sha256: sha256(await fs.readFile(file)), replaced: null };
+    if (SAFE.test(name)) files[name] = { bytes: size, sha256: sha256(await fs.readFile(file)), replaced: null };
   }
   let live = {};
   try {
@@ -89,6 +90,7 @@ export async function keepOldBuilds(site, liveUrl, { now = Date.now(), pause, ti
       try {
         const bytes = await get(new URL(name, liveUrl), stop, pause);
         if (bytes.length !== f.bytes || sha256(bytes) !== f.sha256) throw Error(`${name} is not the listed file`);
+        await fs.mkdir(path.dirname(path.join(site, name)), { recursive: true });
         await fs.writeFile(path.join(site, name), bytes, { flag: 'wx' });
         files[name] = { bytes: f.bytes, sha256: f.sha256, replaced: f.replaced };
         keptBytes += bytes.length;
