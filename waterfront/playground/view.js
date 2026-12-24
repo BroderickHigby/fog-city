@@ -110,6 +110,9 @@ export function createPlaygroundView(scene, ground) {
       const w = Math.max(1, Math.min(6, d / 160 + air / 200));
       m.column.scale.set(w, 1, w); m.core.scale.set(w, 1, w);
       m.column.visible = m.core.visible = !quiet;
+      // (owner, 2026-12-24: the name badges piled up over the buildings. On the street a badge shows only near
+      // its marker, none while a fare is on; from the air every badge shows, as a map)
+      m.badge.visible = !quiet && (air > 40 || d < 300);
       m.ring.material.opacity = 0.55 + 0.3 * Math.sin(clock * 3 + id.length);
       void id;
     }

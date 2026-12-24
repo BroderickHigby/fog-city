@@ -67,6 +67,7 @@ import { startTumble, TUMBLE } from '../suspension.mjs';
 import { track } from '../analytics.mjs';
 import { emitGameEvent } from '../game-events.mjs';
 
+import { distanceText } from '../units.mjs';
 // The race's own modules main.js reaches through this one import.
 export { carLimits, stepCarBody } from './car-step.mjs';
 export { activeTune, tuneParam, TUNE_START_METRE } from './tune.mjs';
@@ -1093,7 +1094,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       setText('race-place', me >= 0 ? ordinal(me + 1) + ' of ' + rows.length : '—');
       if (rows.length) standingsHud.update(rows); else standingsHud.hide();
       // (the gap in seconds of the car behind; in metres once it is a long way back)
-      const gap = st && (st.gapS < 30 ? st.gapS.toFixed(1) + ' s' : st.gapM < 1000 ? Math.round(st.gapM) + ' m' : (st.gapM / 1000).toFixed(1) + ' km');
+      const gap = st && (st.gapS < 30 ? st.gapS.toFixed(1) + ' s' : distanceText(st.gapM));
       void gap;
       // (the car ahead and the car behind, in seconds: the field's own gaps)
       const ahead = me > 0 ? rows[me - 1] : null, behind = me >= 0 && me < rows.length - 1 ? rows[me + 1] : null;
@@ -1101,7 +1102,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       el('race-gap')?.classList.toggle('event', Boolean(daxOut && !loose.has('race:dax')));
       setText('race-gap', daxOut && !loose.has('race:dax') ? CONTACT_LINES.out : me < 0 ? course.name + (rematch ? ' · rematch' : state.openingRun ? ' · $1,000 at the finish' : levelNow() ? ' · Level ' + levelNow() + ' · 1st pays ' + dollars(prizeFor(1, levelNow())) : ' · $1,000 on Dax')
         : [ahead ? '▲ ' + ahead.name + ' ' + sec(ahead, rows[me]) : 'Leading', behind ? '▼ ' + behind.name + ' ' + sec(behind, rows[me]) : ''].filter(Boolean).join(' · '));
-      setText('race-clock', raceClock(seconds) + ' · ' + (Math.max(0, finish - you.best) / 1000).toFixed(1) + ' km');
+      setText('race-clock', raceClock(seconds) + ' · ' + distanceText(Math.max(0, finish - you.best)));
     }
     const offered = state.phase === 'offered', result = state.phase === 'result' && !state.openingRun;
     show('race-card', offered || result);

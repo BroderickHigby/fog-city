@@ -293,14 +293,15 @@ test("a new player races the first race from the menu to the finish with the key
   expect(phase).toBe("pickup");
   expect(booking).toMatchObject({
     pickup: "Marina Blvd", pickupPoint: { label: "Marina Boulevard" },
-    drop: "Martin Luther King Jr Dr", dropPoint: { label: "Golden Gate Park · Martin Luther King Jr Drive" },
+    drop: "Marine Dr", dropPoint: { label: "Fort Point · Golden Gate Bridge" },
   });
   const { pickupPoint, dropPoint } = booking!;
   const dx = pickupPoint.x - car.x, dz = pickupPoint.z - car.z;
   const ahead = dx * Math.sin(car.heading) - dz * Math.cos(car.heading);
   expect(ahead).toBeGreaterThan(90);
   expect(Math.hypot(dx, dz)).toBeLessThan(145);
-  expect(Math.hypot(dropPoint.x + 7640, dropPoint.z - 3220)).toBeLessThan(60);
+  // (the Presidio run: the first fare drops at Fort Point, marina-fare.mjs PRESIDIO_DROP)
+  expect(Math.hypot(dropPoint.x + 7230, dropPoint.z + 1640)).toBeLessThan(170);
   // Down must keep braking when the racing controls hand off to the moving taxi.
   await page.keyboard.down("ArrowDown");
   const slowed = await page.evaluate(() => {

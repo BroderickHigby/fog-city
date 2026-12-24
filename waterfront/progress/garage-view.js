@@ -18,7 +18,7 @@ import { createPadHold } from './pad-hold.mjs';
 
 const TABS = Object.freeze([['paint', 'Paint'], ['horn', 'Horn'], ['upgrade', 'Upgrades'], ['rivals', 'Rivals']]);
 // (the measured change of each upgrade: the feel harness, waterfront/race/feel.mjs, race tune, sim time)
-const UPGRADE_STAT = { 'nitro-tank': 'Nitro bottles: 4 → 5', 'drift-refill': 'Nitro from a drift: 10 → 12.5 a second', brakes: 'Stop from 100 km/h: 22.9 m → 21.8 m' };
+const UPGRADE_STAT = { 'nitro-tank': 'Nitro bottles: 4 → 5', 'drift-refill': 'Nitro from a drift: 10 → 12.5 a second', brakes: 'Stop from 60 mph: 75 ft → 72 ft' };
 const UPGRADE_ICON = { 'nitro-tank': '◉◉◉◉◉', 'drift-refill': '↻ +25%', brakes: '■ −5%' };
 
 const CSS = `
