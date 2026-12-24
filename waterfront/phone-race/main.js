@@ -12,7 +12,7 @@ import { createPhoneRace, DT, HZ } from './race.mjs';
 import { FILES, readPhoneRace } from './data/read.mjs';
 import { addReflection, createScene, createSky, loadSurfaces } from './scene.js';
 import { loadStreet } from './street.js';
-import { createPlayerCar, PLAYER_RIG } from './cars.js';
+import { createPlayerCar, shrinkPictures, PLAYER_RIG } from './cars.js';
 import { build as buildRoad } from './looks/road.js';
 import { build as buildFronts } from './looks/fronts.js';
 import { build as buildPalms } from './looks/palms.js';
@@ -82,7 +82,7 @@ async function boot() {
   const models = new Map(race.entries.map((entry) => [entry, drawn(entry)]));
   rivals.prepare(race.rivals.map((it) => ({ key: it.key, entry: models.get(it.entry) ?? drawn(it.entry) })));
   // (nothing loads after the start: the near and the far shape of every rival's car are here first)
-  await Promise.all([...new Set([...models.values()].map((entry) => entry.model))].flatMap((id) => [vehicleFamily(id), vehicleFamilyFar(id)]));
+  await shrinkPictures(await Promise.all([...new Set([...models.values()].map((entry) => entry.model))].flatMap((id) => [vehicleFamily(id), vehicleFamilyFar(id)])));
   step('cars', { ...streetView.info(), looks: looks.map((it) => it.info()) });
 
   const follow = createChase(camera, data.world);
@@ -109,7 +109,7 @@ async function boot() {
     if (race.phase === 'done') { over += DT; if (drives && over > 4 && !done) go(); }
   }
   const viewer = { x: 0, z: 0, dx: 0, dz: 0 }, forward = new T.Vector3(), look = { yaw: 0, pitch: 0 }, ASIDE = .17;
-  let front = 1; // 1: the first picture, from the side; 0: behind the car
+  let front = 1; // 1: the first picture; 0: the race
   /**
    * The length of the camera's boom, for chase.js. The car stays large on a small screen: 6.1 m from the camera when it
    * stands and 7.4 m at 120 mph. (The camera trails by a twelfth of a second of travel, so the boom gets shorter.)
@@ -119,20 +119,24 @@ async function boot() {
   /** Draw the player's car at `pose`, `s` metres along the route. */
   function show(pose, springs, s, dt, alpha, title) {
     player.place(pose, springs, dt, race.phase === 'grid' || input.brake > .1);
-    // The camera: beside the car on the first picture, where the car stands to the right of the name; then it swings behind it.
+    // The camera: behind the car's left side on the first picture, with the Ferry Building ahead and the car to the right of
+    // the name; then it swings behind the car.
     const ease = 1 - Math.exp(-dt * 3), boost = race.boost.firing ? 1 : 0, first = title ? 1 : 0;
     front = reset ? first : front + (first - front) * ease; if (front < .003) front = 0;
     fx.on = 1 - front; fx.kick += (boost - fx.kick) * (1 - Math.exp(-dt * (boost ? 6 : 2.5)));
     fx.fov = -5 * Math.min(1, Math.abs(pose.speed) / 54);
     fx.drift += ((race.drifting ? 1 : 0) - fx.drift) * ease; fx.shake *= Math.exp(-dt * 6); fx.seconds = clock;
-    look.yaw = front * (2.36 + Math.sin(clock * .16) * .13); look.pitch = front * -.08;
+    look.yaw = front * (.74 + Math.sin(clock * .16) * .05); look.pitch = front * -.05;
     follow.rig.boom = PLAYER_RIG.boom * front + boom(pose.speed) * (1 - front);
-    follow(pose, dt, reset, springs.offset ?? 0, front ? look : undefined); reset = false;
+    const how = [springs.offset ?? 0, front ? look : undefined];
+    follow(pose, dt, reset, ...how); if (reset) follow(pose, 2, false, ...how); // (at its place at once, not on the way there)
+    reset = false;
     if (front) { const { clientWidth: w, clientHeight: h } = renderer.domElement; camera.setViewOffset(w, h, -ASIDE * front * w, 0, w, h); } else if (camera.view?.enabled) camera.clearViewOffset();
     camera.updateMatrixWorld();
     camera.getWorldDirection(forward);
     Object.assign(viewer, { x: camera.position.x, z: camera.position.z, dx: forward.x, dz: forward.z });
-    rivals.frame(field(alpha), viewer);
+    // (on the first picture no rival stands right before the camera)
+    rivals.frame(front ? field(alpha).filter((it) => Math.hypot(it.pose.x - viewer.x, it.pose.z - viewer.z) > 6.5) : field(alpha), viewer);
     streetView.setPlace(s); streetView.update(camera, clock); for (const it of looks) it.update(dt, camera);
     if (light) { light.sky.update(dt, camera, clock); light.aimShadow(pose); }
     renderer.info.reset();

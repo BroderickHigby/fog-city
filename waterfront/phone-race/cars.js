@@ -10,6 +10,23 @@ import playerUrl from './car/foschia-spider.glb?url';
 import driverUrl from './car/foschia-driver.glb?url';
 import shadowUrl from '../assets/cab/cab-contact-shadow.png?url';
 
+/**
+ * Make the pictures of these models at most `px` wide, before they are first drawn. The street fleet's are up to
+ * 2,048 px: 120 MB on the graphics chip for the rivals of one race, which a phone never shows that large.
+ */
+export async function shrinkPictures(models, px = 512) {
+  const wide = new Map();
+  for (const model of models) model.traverse((it) => {
+    for (const texture of Object.values(it.material ?? {})) if (texture?.isTexture && texture.source.data?.width > px) wide.set(texture.source, (wide.get(texture.source) ?? new Set()).add(texture));
+  });
+  await Promise.all([...wide].map(async ([source, textures]) => {
+    const { data } = source, { width, height } = data;
+    source.data = await createImageBitmap(data, { resizeWidth: px, resizeHeight: Math.max(1, Math.round(px * height / width)), resizeQuality: 'high', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    data.close?.();
+    for (const texture of textures) texture.needsUpdate = true;
+  }));
+}
+
 const WHEELS = ['FL', 'FR', 'RL', 'RR'];
 export const PLAYER_RIG = Object.freeze({ boom: .9, rise: .74, aim: 1.02 });
 
