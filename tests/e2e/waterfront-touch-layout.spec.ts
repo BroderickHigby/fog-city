@@ -61,13 +61,15 @@ test("phone menus and driving controls fit the screen and accept touch in both o
           await field.evaluate(el => el.scrollIntoView({ block: "center" }));
           await expect(field).toBeInViewport({ ratio: 1 });
           await expectInsideSafeArea(field, safe);
+          // (a finger needs 44 px)
+          expect(Math.round((await field.boundingBox())!.height * 10) / 10, selector).toBeGreaterThanOrEqual(44);
           await field.tap({ trial: true });
         }
       }
       await checkTargets("#sticky-intro-race", "#drive", "#start-options");
       await page.locator("#start-options").tap();
       await expectInsideSafeArea(page.locator("#intro"), safe);
-      await checkTargets("#intro-location", ".mc-more-btn");
+      await checkTargets("#intro-location", "#drive", ".mc-more-btn");
       await page.locator(".mc-more-btn").tap();
       await checkTargets("#tour", ".mc-more-head button");
       await expect(page.locator("#fly-start")).toBeHidden();
