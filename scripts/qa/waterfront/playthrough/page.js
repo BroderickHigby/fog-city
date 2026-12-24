@@ -16,7 +16,7 @@
 //    car, backs off when it is stuck and presses R when that does not help, as a player would.
 //  - Watch: every look is a sample; a car that stands when asked to go, a jump across the map, water,
 //    a flip and a fare that ends unpaid are findings with the place they happened at.
-/* global clamp, wrap, SKILLS, seeded, varySkill, driveInput, alongPath, planAround, nosePlan, OFF_PATH_M, padFor, createStuck, stepStuck */
+/* global clamp, wrap, SKILLS, seeded, varySkill, driveInput, alongPath, planAround, nosePlan, OFF_PATH_M, padFor, createStuck, stepStuck, shiftTotal */
 const HZ = 60, DT = 1 / HZ;
 const realNow = performance.now.bind(performance);
 const realRaf = window.requestAnimationFrame.bind(window);
@@ -525,10 +525,21 @@ function watch(i) {
   const shiftCard = document.body.classList.contains('sticky-shift-card');
   if (shiftCard && !seen.shiftCard && (i.phase === 'pickup' || i.phase === 'drop')) finding('card-over-fare', i, { trip: i.tripId ?? null, rider: i.passenger?.state ?? null });
   seen.shiftCard = shiftCard;
+  // A shift that ends on the move, with a fare ahead or in Ride along has no card: its total is a note of a few
+  // seconds, and the next fare is in a new shift at once. The last such total stays here for the runner, with
+  // the meter at that moment (`seen.shift` is the shift a second or less before it).
+  const note = document.getElementById('sticky-finish-note');
+  if (note && note !== seen.note) {
+    const total = shiftTotal(note.querySelector('b')?.textContent ?? '', note.querySelector('span')?.textContent ?? '');
+    if (total) pt.shiftTotal = { n: (pt.shiftTotal?.n ?? 0) + 1, ...total, t: seen.shift?.t ?? null, gaveUp: seen.shift?.gaveUp ?? 0, meterCents: i.earnings?.cents ?? null, rides: i.earnings?.rides ?? null, tick, mode: i.mode, phase: i.phase ?? null };
+  }
+  seen.note = note;
   // The trace: a point a second ([tick, x, z, speed, 0 driving | 1 ride along | 2 on foot]).
   if (tick - seen.lastTrace >= HZ) {
     seen.lastTrace = tick;
     pt.trace.push([tick, +p.x.toFixed(1), +p.z.toFixed(1), +c.speed.toFixed(1), onFoot ? 2 : i.mode === 'tour' ? 1 : 0]);
+    const k = globalThis.__sticky?.info();
+    if (k?.shift.on) seen.shift = { t: k.shift.t, gaveUp: k.gaveUp };
   }
   Object.assign(seen, { tick, x: p.x, z: p.z, y: p.y ?? 0, speed: onFoot ? 8 : Math.abs(c.speed), vehicle: i.vehicle, mode: i.mode, onFoot, phase: i.phase ?? null, tripId: i.tripId ?? null, raceId: i.race?.raceId ?? null });
 }
@@ -557,7 +568,7 @@ pt.view = () => {
     cityLoad: { settled: i.cityLoad.settled, tiles: i.cityLoad.drawn.length, missing: i.cityLoad.landmarksMissing },
     dialog: dialog?.open ? document.getElementById('recovery-message')?.textContent ?? 'open' : null, failure: window.__waterfrontFailure ?? null,
     menuOpen: !document.getElementById('options')?.hidden, hasRouteAt: typeof w.routeAt === 'function',
-    sticky: (() => { const k = globalThis.__sticky?.info(); return k ? { shift: { on: k.shift.on, done: k.shift.done, t: k.shift.t, fares: k.shift.fares, cents: k.shift.cents, multiplier: k.shift.multiplier }, card: k.card, stalls: k.stalls, gaveUp: k.gaveUp, marker: k.marker, raceButton: k.raceButton } : null; })(),
+    sticky: (() => { const k = globalThis.__sticky?.info(); return k ? { shift: { on: k.shift.on, done: k.shift.done, t: k.shift.t, fares: k.shift.fares, cents: k.shift.cents, multiplier: k.shift.multiplier }, card: k.card, total: pt.shiftTotal ?? null, stalls: k.stalls, gaveUp: k.gaveUp, marker: k.marker, raceButton: k.raceButton } : null; })(),
     hail: i.hail ? { x: i.hail.stop?.x ?? null, z: i.hail.stop?.z ?? null } : null,
     memory: { geometries: i.memory?.geometries ?? null, textures: i.memory?.textures ?? null, heapMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null,
       heapLimitMB: performance.memory ? Math.round(performance.memory.jsHeapSizeLimit / 1048576) : null, tiles: i.cityLoad.drawn.length },

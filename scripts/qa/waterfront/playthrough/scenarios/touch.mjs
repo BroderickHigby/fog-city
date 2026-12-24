@@ -14,7 +14,7 @@
 import { StepFailed, sleep } from '../session.mjs';
 import { TouchPlayer } from '../touch.mjs';
 import { DEVICES, contextFor } from '../touch-core.mjs';
-import { driveFare } from './fares.mjs';
+import { driveFare, shiftEnd, shiftEnded } from './fares.mjs';
 
 const dollars = (cents) => '$' + (cents / 100).toFixed(2);
 const PAGE = new URL('../touch.page.js', import.meta.url);
@@ -213,21 +213,23 @@ function fares(start, name) {
       if (!opened.ok) return;
       let fares = 0, paid = 0;
       for (let n = 1; n <= 6; n++) {
-        if (s.last.sticky?.card) break;
+        if (shiftEnded(s.last)) break;
         fares++;
         if (await driveFare(s, n, { ask: () => s.hands.tap('#hail', { must: false }) })) paid++;
         else if (fares - paid >= 2) break;
         const v = await s.view();
-        if (v.sticky?.card || (v.sticky && !v.sticky.shift.on && fares >= 1 && v.sticky.shift.done)) break;
+        if (shiftEnded(v) || (v.sticky && !v.sticky.shift.on && fares >= 1 && v.sticky.shift.done)) break;
       }
-      await s.step('The shift card comes: tap "Drive free"', async () => {
+      await s.step('The shift ends with its total: tap "Drive free" on its card', async () => {
         await s.goal({ kind: 'brake' });
-        const v = await s.until('the shift card', (v) => v.sticky?.card === 'sticky-shift-card', { sim: 330 });
-        await s.goal({ kind: 'idle' });
-        const problems = await s.hands.look('shift card');
-        await s.hands.tap('.sticky-card button', { text: 'Drive free' });
-        await s.until('the card to close', (v) => !v.sticky?.card, { sim: 10, wall: 30 });
-        return { fares: v.sticky.shift.fares, cents: v.sticky.shift.cents, driven: fares, paid, layoutProblems: problems.length };
+        let problems = [];
+        const end = await shiftEnd(s, async () => {
+          await s.goal({ kind: 'idle' });
+          problems = await s.hands.look('shift card');
+          await s.hands.tap('.sticky-card button', { text: 'Drive free' });
+          return true;
+        });
+        return { ...end, driven: fares, paid, layoutProblems: problems.length };
       });
       await s.step('Drive on after the shift', async () => {
         const from = (await s.view()).route.s;

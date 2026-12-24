@@ -331,3 +331,15 @@ export function stepProgress(state, value, dt, held = false, { step = 12, within
   if (t >= within && !state.fired) return { state: { ...state, t, fired: true }, event: 'no-progress' };
   return { state: { ...state, t }, event: null };
 }
+
+/**
+ * A shift's total when the game says it in a short note and not on a card (waterfront/sticky/index.js endShift:
+ * the taxi moves, a fare is ahead, or Ride along drives): "Shift total $43.20" over "3 fares · New best!".
+ * Returns { cents, fares } (fares null when the note does not say), or null for any other note.
+ */
+export function shiftTotal(title, line = '') {
+  const money = /^Shift total \$([\d,]+(?:\.\d+)?)$/.exec(String(title).trim());
+  if (!money) return null;
+  const fares = /^(\d+) fares?\b/.exec(String(line).trim());
+  return { cents: Math.round(Number(money[1].replaceAll(',', '')) * 100), fares: fares ? Number(fares[1]) : null };
+}

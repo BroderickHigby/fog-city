@@ -1,7 +1,7 @@
 // The playthrough bot's pure parts (bot-core.mjs) and the report (report.mjs): node --test.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SKILLS, seeded, varySkill, speedPlan, driveInput, alongPath, planAround, nosePlan, padFor, createStuck, stepStuck, createProgress, stepProgress } from './bot-core.mjs';
+import { SKILLS, seeded, varySkill, speedPlan, driveInput, alongPath, planAround, nosePlan, padFor, createStuck, stepStuck, createProgress, stepProgress, shiftTotal } from './bot-core.mjs';
 import { places, failures, summarize, markdown } from './report.mjs';
 
 // A straight street north (heading 0: -z), and one that turns right (east) after 60 m on a 12 m radius.
@@ -260,6 +260,14 @@ test('the report gathers findings by place and failed steps by name', () => {
   // (two findings 2 m apart are one place, also where a 40 m grid line runs between them)
   const edge = places([run('c', [at('stuck', 19, 0), at('stuck', 21, 0), at('stuck', 75, 0)])]);
   assert.deepEqual(edge.map((x) => x.count), [2, 1]);
+});
+
+test('a shift total that comes as a note is read; the note of a race or of a lost rider is not one', () => {
+  assert.deepEqual(shiftTotal('Shift total $43.20', '3 fares · New best!'), { cents: 4320, fares: 3 });
+  assert.deepEqual(shiftTotal('Shift total $7.05', '1 fare · best $51.00'), { cents: 705, fares: 1 });
+  assert.deepEqual(shiftTotal('Shift total $1,204.55', '5 fares · best $1,300.00'), { cents: 120455, fares: 5 });
+  assert.deepEqual(shiftTotal('Shift total $0.00', ''), { cents: 0, fares: null });
+  for (const title of ['Your rider got out', 'You earned $1,000', '4th of 24', '']) assert.equal(shiftTotal(title, 'x'), null, title);
 });
 
 test('the browser reaches the game\'s own host and this machine only', async () => {
