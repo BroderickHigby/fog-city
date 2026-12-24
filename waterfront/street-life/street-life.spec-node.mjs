@@ -542,3 +542,23 @@ test('no two doors or garages of the city stand in the same place', () => {
   // (a handful of the survey's own footprints lie on top of each other)
   assert.ok(bad.length <= 6, bad.length + ': ' + bad.slice(0, 5).join('; '));
 });
+
+test('commercial blocks get shopfronts at street level, not where a surveyed shop stands, and none at Low', () => {
+  const tile = json('t-2_0.collider.json'), kinds = new Set(['shopfront', 'awning', 'garage', 'door']);
+  const plan = (b, more) => planBuilding(b, { index, ground: () => b.baseY, district, shops: new Map(), ...more }).pieces.filter((p) => kinds.has(p.piece));
+  const commercial = tile.buildings.filter((b) => !EXCLUDED_IDS.has(b.id) && styleOf(b, 'Mission') === 'commercial');
+  assert.ok(commercial.length > 5, String(commercial.length));
+  let made = 0, checked = 0;
+  for (const b of commercial) {
+    assert.equal(plan(b, {}).length, 0, 'none at Low');
+    const pieces = plan(b, { groundFloors: true });
+    made += pieces.length;
+    for (const p of pieces) assert.ok(p.sx > 0.3 && p.sx < 1.8 && p.sy > 0.5 && p.sy <= 1.2, JSON.stringify(p));
+    const first = pieces.find((p) => p.piece === 'shopfront');
+    if (!first) continue;
+    checked++;
+    const shops = new Map([[String(b.id), [{ id: 's', name: 'x', x: first.x, z: first.z, heading: 0 }]]]);
+    assert.ok(!plan(b, { groundFloors: true, shops }).some((p) => p.piece === 'shopfront' && Math.hypot(p.x - first.x, p.z - first.z) < 2.8), b.id);
+  }
+  assert.ok(made > 10 && checked > 2, `${made} ${checked}`);
+});

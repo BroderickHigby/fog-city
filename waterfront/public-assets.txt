@@ -360,8 +360,6 @@ models/street/signal-cabinet.glb
 models/street/signal-cabinet_b.glb
 models/street/signal-cabinet_b_lod1.glb
 models/street/signal-cabinet_lod1.glb
-models/street/signal-kit.glb
-models/street/signal-kit_lod1.glb
 models/street/traffic-cone.lod0.glb
 models/street/tree-grate.glb
 models/street/tree-grate_lod1.glb
