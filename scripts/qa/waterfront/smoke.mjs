@@ -59,6 +59,9 @@ const STATE = String.raw`(() => {
       performance.getEntriesByType('resource').some(r => /\/assets\/(game-[^/]+\.js|three\.|streets-|street-tables-)|\.(glb|mp3)$/.test(r.name))),
     // (a staged start, load-time/start-area.mjs: true until the rest of the city is in the running game)
     restPending: (() => { try { return Boolean(window.__fcStartArea?.info().pending); } catch { return false; } })(),
+    // (how far the rest has come: tries > 0 means its download failed and is being asked for again)
+    rest: (() => { try { const i = window.__fcStartArea?.info(); return i ? { tries: i.tries,
+      marks: (window.__fcLoad?.info().detail.marks ?? []).filter(([n]) => /rest-asked|full-world/.test(n)) } : null; } catch (e) { return String(e); } })(),
     driveReady: Boolean(document.getElementById('drive') && !document.getElementById('drive').disabled),
     revision: document.querySelector('meta[name="fogcity-revision"]')?.content ?? null };
 })()`;
@@ -77,7 +80,7 @@ async function until(report, read, done, ms, what) {
   while (Date.now() < deadline) {
     state = await within(STEP_MS, `Reading the page (${what})`, read());
     report.state = state;
-    const now = `mode ${state?.mode} driveReady ${state?.driveReady}${state?.online ? " online menu" : ""}`;
+    const now = `mode ${state?.mode} driveReady ${state?.driveReady}${state?.online ? " online menu" : ""}${state?.restPending ? ` rest of city pending ${JSON.stringify(state.rest)}` : ""}`;
     if (now !== last) { log(report.player, now); last = now; }
     if (state?.failed) throw fail(state, 'The game showed its failure dialog');
     assert.deepEqual(report.errors, [], 'Errors on the page');
@@ -106,6 +109,8 @@ async function playwright(report, n) {
   const page = await context.newPage();
   page.on('pageerror', (error) => report.errors.push('page error: ' + error.message));
   page.on('console', (message) => { if (message.type() === 'error' && message.text().startsWith('[waterfront]')) report.errors.push(message.text().slice(0, 600)); });
+  // (warnings are not failures, but say why a step is slow, e.g. "The rest of the city could not load")
+  page.on('console', (message) => { if (message.type() === 'warning' || message.type() === 'warn') log(n, 'page warning: ' + message.text().slice(0, 300)); });
   page.on('requestfailed', (request) => {
     const failure = request.failure()?.errorText ?? 'failed';
     if (new URL(request.url()).origin === url.origin && !/ERR_ABORTED|cancelled|NS_BINDING_ABORTED/i.test(failure)) report.errors.push(failure + ' ' + request.url());
