@@ -553,16 +553,16 @@ test('the start waits for the programs that are left, for 8 s at most, and not o
   const { createLeftOver, LEFT_MS, LEFT_LOOK_MS } = await import('./shader-gate.js');
   let t = 0;
   const now = () => t;
-  assert.equal(createLeftOver({ now })(100, false), false); // stored: no wait
-  assert.equal(createLeftOver({ now })(0, true), false);
-  const fast = createLeftOver({ now });
-  assert.equal(fast(130, true), true);
-  t = LEFT_LOOK_MS + 1; assert.equal(fast(100, true), true); // 15 a second
-  t = LEFT_LOOK_MS + 500; assert.equal(fast(0, true), false); // done
-  t = LEFT_MS; assert.equal(fast(60, true), false);
-  assert.equal(fast(60, true), false); // once only
-  t = 0;
-  const slow = createLeftOver({ now });
-  assert.equal(slow(130, true), true);
-  t = LEFT_LOOK_MS; assert.equal(slow(127, true), false);
+  /** Asks 10 times a second for ms; `rate` programs go out a second. The last answer and how many went out. */
+  const run = (rule, ms, rate, from = 0) => { let yes, drawn = from; for (const end = t + ms; t < end; t += 100) { drawn += rate / 10; yes = rule.ask(100, true, drawn); } return [yes, drawn]; };
+  assert.equal(createLeftOver({ now }).ask(100, false, 0), false); // stored: no wait
+  assert.equal(createLeftOver({ now }).ask(0, true, 0), false);
+  assert.equal(run(createLeftOver({ now }), LEFT_MS - 500, 15)[0], true);
+  assert.equal(run(createLeftOver({ now }), LEFT_MS + 500, 15)[0], false);
+  assert.equal(run(createLeftOver({ now }), LEFT_LOOK_MS + 500, 1)[0], false); // a slow chip
+  // time in which the start waits for something else does not count
+  const broken = createLeftOver({ now });
+  const [, drawn] = run(broken, 1000, 15);
+  broken.pause(); t += 5000;
+  assert.equal(run(broken, 5000, 15, drawn)[0], true);
 });

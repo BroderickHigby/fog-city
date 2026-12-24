@@ -184,15 +184,21 @@ const MENU_TRIES = 3;
 /** Once nothing else is on the way, the start waits this long at most for the menu to draw the programs that are left.
  *  It gives up sooner when fewer than LEFT_A_SECOND go out a second: such a chip would not finish anyway. */
 export const LEFT_MS = 8000, LEFT_LOOK_MS = 2000, LEFT_A_SECOND = 4;
-/** waits(left, dear): true while the start should wait. left: programs not drawn yet; dear: they are not stored. */
+/** Only the time in which these programs are the reason counts: ask() is called while they are, pause() when the start
+ *  waits for something else. left: programs not drawn yet; dear: they are not stored; drawn: how many went out so far. */
 export function createLeftOver({ now = () => performance.now() } = {}) {
-  let since = null, first = 0, over = false;
-  return (left, dear) => {
-    if (over || left === 0 || !dear) return false;
-    if (since === null) { since = now(); first = left; }
-    const ms = now() - since;
-    over = ms >= LEFT_MS || (ms >= LEFT_LOOK_MS && (first - left) * 1000 / ms < LEFT_A_SECOND);
-    return !over;
+  let last = null, ms = 0, first = null, over = false;
+  return {
+    pause() { last = null; },
+    ask(left, dear, drawn) {
+      if (over || left === 0 || !dear) { last = null; return false; }
+      const t = now();
+      first ??= drawn;
+      if (last !== null) ms += Math.min(1000, t - last); // (a longer gap was another reason)
+      last = t;
+      over = ms >= LEFT_MS || (ms >= LEFT_LOOK_MS && (drawn - first) * 1000 / ms < LEFT_A_SECOND);
+      return !over;
+    },
   };
 }
 /** An essential program that no draw could reach after this many tries does not keep the start waiting. */
@@ -307,10 +313,10 @@ export function installShaderGate({ renderer, enabled = true }) {
       if (sent.has(object) || !ask(program)) continue;
       linked.add(program); sent.set(object, program); lookAround.add(object); tries.set(program, (tries.get(program) ?? 0) + 1);
     }
-    if (pace.behind() || !spare) return;
+    if (pace.behind() || !(spare || phase.programs)) return; // (a start that waits for them only: a stop in the menu does not show)
     for (const { object, program } of list) {
       if (sent.size >= Math.min(32, Math.max(1, pace.stats.allowance))) break;
-      if (sent.has(object) || !read.has(program)) continue; // (the primer reads it first)
+      if (sent.has(object) || !(read.has(program) || (phase.programs && ask(program)))) continue; // (the primer reads it first)
       sent.set(object, program); lookAround.add(object); went.set(program, (went.get(program) ?? 0) + 1);
       if (slowLog && went.get(program) === MENU_TRIES) (stats.gaveUp ??= []).push(`${object.parent?.name}/${object.name}:${object.material?.name || object.material?.type}`);
     }
@@ -486,9 +492,12 @@ export function installShaderGate({ renderer, enabled = true }) {
     return queue.size + pending.size + (document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length);
   };
   const leftOver = createLeftOver();
-  /** The last thing a start waits for (governor.js asks when nothing else is on the way). */
-  stats.leftOver = () => phase.programs = picker !== null && live && document.body?.classList.contains('playing') !== true
-    && leftOver(stats.menuLeft ?? 0, pace.stats.price >= CHEAP_PRICE);
+  /** The last thing a start waits for (governor.js; otherReason: something else is on the way). */
+  stats.leftOver = (otherReason) => {
+    if (otherReason) leftOver.pause();
+    return phase.programs = !otherReason && picker !== null && live && document.body?.classList.contains('playing') !== true
+      && leftOver.ask(stats.menuLeft ?? 0, pace.stats.price >= CHEAP_PRICE, pace.stats.firsts);
+  };
   const start = () => {
     if (live) return;
     live = stats.on = true;

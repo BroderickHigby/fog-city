@@ -142,9 +142,10 @@ export function installAirPerf({ renderer, look }) {
   const hiddenSkip = installHiddenMatrixSkip({ enabled: AIR_LITE && params.get('hiddenSkip') !== '0' }); // air-perf 3
   installSameWriteSkip({ enabled: params.get('sameWrites') !== '0' }); // (texts and hidden states that did not change)
   // What is still arriving for the picture on screen (air-perf/ready.js): a short reason, or null.
-  state.busy = () => (textureGate.waiting > 0 ? 'textures' : (shaderGate.busy?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().inflight ?? 0) > 0 ? 'files' : shaderGate.leftOver?.() ? 'programs' : null);
+  const orPrograms = (why) => (shaderGate.leftOver?.(why !== null) ? 'programs' : why);
+  state.busy = () => orPrograms(textureGate.waiting > 0 ? 'textures' : (shaderGate.busy?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().inflight ?? 0) > 0 ? 'files' : null);
   // What is still arriving near the viewer (a start waits for this: ready.js), as busy() is for everything.
-  state.busyNear = () => ((textureGate.wantedNear ?? textureGate.waiting) > 0 ? 'textures' : (shaderGate.busy?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().inflightNear ?? 0) > 0 ? 'files' : shaderGate.leftOver?.() ? 'programs' : null);
+  state.busyNear = () => orPrograms((textureGate.wantedNear ?? textureGate.waiting) > 0 ? 'textures' : (shaderGate.busy?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().inflightNear ?? 0) > 0 ? 'files' : null);
   window.__airPerf = { info: () => ({ ...state, busy: state.busy(), busyNear: state.busyNear(), pixelRatio: renderer.getPixelRatio(), shadowEvery, loadStretch: Math.round((globalThis.__fcAirPhase?.stretch ?? 1) * 10) / 10, lookAround: { ...around.stats }, shaderGate: { ...shaderGate }, thrift: { ...thrift }, textureGate: { ...textureGate }, shadowProxies: { ...shadowProxies }, hiddenSkip: { ...hiddenSkip }, deliveries: { ...deliveryStats }, shapesLost: state.shapesLost(), geometry: shapes?.info() ?? null }) };
   // The sun's shadow map is drawn on every frame. ?shadowEvery=2 on Medium draws it on every second frame
   // (a measurement flag, shadowEveryFor above): it was Medium's default until 2026-12-03 and made moving cars flicker.
