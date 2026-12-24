@@ -8,6 +8,7 @@ import { STREET_TABLES, encodeTables, decodeTables } from './load-time/street-ta
 import { encodeCrowdPack } from './load-time/crowd-pack.mjs';
 import { writeOpeningCab } from './load-time/cab-pack.mjs';
 import { writeGridFleet } from './load-time/grid-fleet.mjs';
+import { writeWalkingDog } from './load-time/dog-pack.mjs';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
 import { sizeOpeningPlan } from './load-time/opening-plan.mjs';
 import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
@@ -93,6 +94,12 @@ const walks = await Promise.all([0, 1].map(async i => {
   return { file, size: bytes.length };
 }));
 
+// The promenade's walking dog, packed (load-time/dog-pack.mjs): the same model and walk frames in 0.18 MB of
+// gzip, not 0.67 MB. promenade/view.js imports the source file; the build hands it this one instead.
+const walkingDog = await writeWalkingDog(path.join(outDir, 'assets'));
+const dogImport = '../assets/walking-dog.glb?url', dogModule = '\0packed-walking-dog';
+let dogSwapped = false;
+
 await build({
   configFile: false, root, publicDir: false, base: './',
   define: {
@@ -100,6 +107,20 @@ await build({
     __GRID_FLEET__: JSON.stringify(await writeGridFleet(source, path.join(outDir, 'assets'))),
   },
   plugins: [{
+    name: 'packed-walking-dog',
+    enforce: 'pre',
+    resolveId(id, importer) {
+      if (id === dogImport && importer === path.join(root, 'promenade/view.js')) return dogModule;
+    },
+    load(id) {
+      if (id !== dogModule) return;
+      dogSwapped = true;
+      return 'export default ' + JSON.stringify('./assets/' + walkingDog) + ';';
+    },
+    buildEnd() {
+      if (!dogSwapped) this.error('promenade/view.js no longer imports ' + dogImport + ': update the packed walking dog step');
+    },
+  }, {
     name: 'preload-driving-world',
     transformIndexHtml: {
       order: 'post',

@@ -1,5 +1,5 @@
 import {ferryStalls} from './ferry-stalls.js';
-import walkingDogUrl from '../assets/walking-dog.glb?url';
+import walkingDogUrl from '../assets/walking-dog.glb?url'; // (waterfront/build.mjs hands over a packed copy: load-time/dog-pack.mjs)
 // Drawing the promenade crowd with the game's shipped people and props. Render-only: positions
 // come from crowd.mjs.
 //  - Near: the Rocketbox adult crowd (public/models/crowd, MIT, assets/imports/rocketbox-crowd)
@@ -21,7 +21,7 @@ import {createPortraits} from './portraits.mjs';
 import {createStandbyLooks} from './standby.mjs';
 import {warmPeople,promenadeBytes} from './warm-people.mjs';
 import {createGlances,glanceYaw} from './glances.mjs';
-import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {flatten} from './flatten.mjs';
 import {RIDER_FILES} from '../occupants/roster.mjs';
 import {CrowdHumans} from '../../src/render/crowd-humans.ts';
 import {PLAYER_DODGE_FILE,MIXAMO_DODGE_FILE} from '../../src/render/player-body.ts';
@@ -61,35 +61,6 @@ function activityFor(w,tick,speed,look){
   if(w.mode==='talk')return {activity:'wait'};
   if(w.lookOut||w.phase==='rest'||w.mode==='pause'||w.activity==='watching')return {activity:'lookAround'};
   return {activity:'wait'};
-}
-
-/** Merge a multi-material GLB model into one vertex-coloured geometry, keeping its one morph target. */
-function flatten(root,targetCount=1,opts={}){
-  const parts=[];
-  root.updateMatrixWorld(true);
-  root.traverse(o=>{
-    if(!o.isMesh)return;
-    const relative=o.geometry.morphTargetsRelative||!o.geometry.morphAttributes.position?.length;
-    let g=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone();
-    // glTF morph targets are offsets; toNonIndexed drops that flag, and an absolute reading shrinks the model.
-    g.morphTargetsRelative=relative;
-    g.applyMatrix4(o.matrixWorld);
-    for(const k of Object.keys(g.attributes))if(k!=='position'&&k!=='normal'&&!(opts.uv&&k==='uv'))g.deleteAttribute(k);
-    const n=g.attributes.position.count,c=new Float32Array(n*3),col=o.material.color??new T.Color(1,1,1);
-    // Dog coats: a 0/1 mask so the per-instance coat tint leaves the collar, nose, eyes and leash alone.
-    if(opts.tintPrefix)g.setAttribute('tint',new T.BufferAttribute(new Float32Array(n).fill(o.material.name.startsWith(opts.tintPrefix)?1:0),1));
-    if(opts.uv&&!g.attributes.uv)g.setAttribute('uv',new T.BufferAttribute(new Float32Array(n*2).fill(.03),2));
-    for(let i=0;i<n;i++){c[i*3]=col.r;c[i*3+1]=col.g;c[i*3+2]=col.b;}
-    g.setAttribute('color',new T.BufferAttribute(c,3));
-    // A part without the morph (the dog's leash) gets a zero one, so every part merges.
-    for(const k of Object.keys(g.morphAttributes))if(k!=='position')delete g.morphAttributes[k];
-    const targets=g.morphAttributes.position??[];
-    while(targets.length<targetCount)targets.push(new T.BufferAttribute(new Float32Array(n*3),3));
-    g.morphAttributes.position=targets;
-    parts.push(g);
-  });
-  const merged=mergeGeometries(parts,false);merged.morphTargetsRelative=true;
-  return merged;
 }
 
 // Download the small shared walking models while the main thread builds the streets.
