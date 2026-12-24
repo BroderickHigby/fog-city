@@ -66,8 +66,9 @@ function activityFor(w,tick,speed,look){
 
 // Download the small shared walking models while the main thread builds the streets.
 // Individual skinned bodies still wait for the actual opening camera.
-// `dogAfter`: a promise to ask for the dog after (the first race's street has none: main.js). Then { later } stands in its place, and nobody waits.
-export function loadPromenadeAssets(assetRoot, walks, { dogAfter = null } = {}) {
+// `after`: a promise (the first race's picture stands: main.js). The dog and the detailed far body's animation are then asked for behind it,
+// { later } stands in their places, and nobody waits: that street has no dog, and its near people wear the light far body for a moment.
+export function loadPromenadeAssets(assetRoot, walks, { after = null } = {}) {
   const url = path => assetRoot + path;
   const loader=createTileLoader();
   const meta = fetch(url('models/humanoid-vat.json')).then(r=>r.json()).then(shapeSilhouettes);
@@ -84,11 +85,11 @@ export function loadPromenadeAssets(assetRoot, walks, { dogAfter = null } = {}) 
     if (!response.ok) throw Error('Walking animation returned ' + response.status);
     return response.arrayBuffer();
   }
-  const dog = () => loader.loadAsync(walkingDogUrl).catch(()=>null);
+  const behind = load => after ? {later:after.then(load)} : load();
   return Promise.all([
-    meta, animation(0), animation(1),
+    meta, behind(()=>animation(0)), animation(1),
     loader.loadAsync(url('models/humanoid-crowd.glb')),
-    dogAfter ? {later:dogAfter.then(dog)} : dog(),
+    behind(()=>loader.loadAsync(walkingDogUrl).catch(()=>null)),
     loader.loadAsync(url('models/pigeon.glb')).catch(()=>null),
   ]);
 }
@@ -130,17 +131,29 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   const shadows=new ContactShadows(LOD0_CAP+NEAR_CAP+16);shadows.mesh.name='promenade:shadows';group.add(shadows.mesh);
 
   // ---- VAT mid/far tiers
+  let gone=false;
   addRunnerOutfits(meta);
   registerPrints(meta);
   const standby=createStandbyLooks(meta,opening?.ids);
-  const vats=['0','1'].map((lod,i)=>{
-    const vat=createHumanoidVat(meta,'adult',lod,i?bin1:bin0);
+  function tier(lod,bin,cap){
+    const vat=createHumanoidVat(meta,'adult',lod,bin);
     const geo=crowdGlb.scene.getObjectByName('adult_lod'+lod).geometry;
-    const mesh=new T.InstancedMesh(geo,vat.material,i?LOD1_CAP:LOD0_CAP);
+    const mesh=new T.InstancedMesh(geo,vat.material,cap);
     addVatAttributes(mesh);mesh.count=0;mesh.frustumCulled=false;mesh.name='promenade:vat-lod'+lod;
-    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);group.add(mesh);
-    return {vat,mesh,lod};
-  });
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    return {vat,mesh};
+  }
+  // [the light body, the detailed one]: both read the same clips, variants and palette rows (they come from meta).
+  const vats=[tier('1',bin1,LOD1_CAP)];
+  const addTier=t=>{group.add(t.mesh);vats[1]=t;};
+  group.add(vats[0].mesh);
+  if(bin0?.later)void bin0.later.then(async bin=>{
+    if(gone)return;
+    const t=tier('0',bin,LOD0_CAP);
+    await warm(t.mesh); // (its program is the light body's)
+    if(gone){t.vat.dispose();t.mesh.dispose();}else addTier(t);
+  }).catch(error=>console.warn('Detailed walkers unavailable',error));
+  else addTier(tier('0',bin0,LOD0_CAP));
   const vat=vats[0].vat,walk=vat.clipIndex('walk'),idle=vat.clipIndex('idle'),talk=vat.clipIndex('talk');
   const walkMps=vat.clips[walk].speedMps??1.287,walkDuration=vat.clips[walk].durationS??1;
   const variants=meta.variants.map((v,i)=>({...v,i})).filter(v=>!v.child);
@@ -178,7 +191,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   const strides=dogWalkers.map(w=>({phase:(w.id*.37)%1,x:NaN,z:NaN,weight:0}));
   const dogPose=new T.Mesh();
   dogPose.morphTargetInfluences=new Array(8).fill(0);
-  let dogs=null,dogStride=.62,gone=false;
+  let dogs=null,dogStride=.62;
   function makeDogs(dogGlb){
     if(!dogGlb||!dogWalkers.length)return null;
     const dogRoot=dogGlb.scene.getObjectByName('dog');dogStride=dogRoot?.userData.strideM??.62;
@@ -259,7 +272,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     lastPeople=list;
     humans.begin(dt,nearCap);runners.begin(dt,nearCap);shadows.begin();bags.begin();
     nearNow.clear();
-    const lod0=vats[0].mesh,lod1=vats[1].mesh;let n0=0,n1=0;
+    const lod1=vats[0].mesh,lod0=vats[1]?.mesh;let n0=0,n1=0,close=0;
     for(const item of list){
       const {w,d}=item;let {y}=item;
       leapDrawOffset(w.dodge,0,offset);
@@ -291,11 +304,12 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
           continue;
         }
       }
-      const look=lookOf(w),mesh=d<LOD0_M&&n0<LOD0_CAP?lod0:n1<LOD1_CAP?lod1:null;
+      const isClose=d<LOD0_M&&close<LOD0_CAP;
+      const look=lookOf(w),mesh=isClose&&lod0?lod0:n1<LOD1_CAP?lod1:null;
       if(!mesh)continue;
-      const i=mesh===lod0?n0++:n1++;
+      const i=mesh===lod1?n1++:n0++;
       o3.position.set(x,y,z);o3.rotation.set(0,-w.heading,0);o3.scale.setScalar(look.height);o3.updateMatrix();mesh.setMatrixAt(i,o3.matrix);
-      if(mesh===lod0)shadows.add(x,y,z,w.heading,.6,.48);
+      if(isClose){close++;shadows.add(x,y,z,w.heading,.6,.48);}
       const moving=speed>.2;
       const clip=moving?walk:w.chat?talk:idle;
       const startTime=moving?time-stepStride(look,w.jog&&speed>=1.85?speed*.6:speed,dt,walkMps,walkDuration):-look.phase;
@@ -303,8 +317,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     }
     humans.end();runners.end();bags.end();
     seen.clear();for(const id of nearNow)seen.add(id);
-    lod0.count=n0;lod1.count=n1;lod0.visible=n0>0;lod1.visible=n1>0;
-    lod0.instanceMatrix.needsUpdate=lod1.instanceMatrix.needsUpdate=true;
+    for(const [mesh,n] of [[lod0,n0],[lod1,n1]])if(mesh){mesh.count=n;mesh.visible=n>0;mesh.instanceMatrix.needsUpdate=true;}
     // Dogs: at the walker's right hand, the leash's loop in it; a trot that follows the walk.
     if(dogs){
       dogWalkers.forEach((w,i)=>{

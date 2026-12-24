@@ -19,7 +19,7 @@ test('each held file exists, is one the gate lets through at the start, and is n
     assert.ok(afterFrame(key));
     assert.ok(!planned.has('city-assets/' + key), key + ': the loading bar would wait for bytes that come after the frame');
   }
-  assert.equal(afterFrame('models/humanoid-vat-adult-lod0.bin'), false, 'the people are on the street in the first frame');
+  assert.equal(afterFrame('models/humanoid-vat-adult-lod1.bin'), false, 'the people are on the street in the first frame');
   assert.equal(afterFrame(null), false);
   assert.ok(AFTER_FRAME.some((key) => HEAVY.test(key)) && AFTER_FRAME.some((key) => !HEAVY.test(key)), 'models and plain data alike');
 });

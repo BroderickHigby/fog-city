@@ -316,9 +316,11 @@ await build({
               // The other street tiles and records: asked for at the city mark, or at once by starts away from the Ferry Building.
               rest: late('${restName}', ${restColliders.length}),
               restTables: late('${restTableName}', ${restTables.length}),
-              // The walkers' animation, asked for once 'after' resolves (the taxi and the sky picture are in).
-              walks: after => ${JSON.stringify(walks)}.map(({file, size}) => Promise.resolve(after).then(() =>
-                inflate(get(pick('./assets/' + file), {priority: 'low'}), size, pick('assets/' + file))))
+              // The walkers' animation, asked for once 'after' resolves (the taxi and the sky picture are in). With
+              // 'detailed' (the first race: its first picture stands), the detailed one, the first, comes then, in a worker.
+              walks: (after, detailed) => ${JSON.stringify(walks)}.map(({file, size}, i) => i || !detailed
+                ? Promise.resolve(after).then(() => inflate(get(pick('./assets/' + file), {priority: 'low'}), size, pick('assets/' + file)))
+                : detailed.then(late(file, size)))
             });
           };` }];
       },

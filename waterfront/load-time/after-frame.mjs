@@ -14,6 +14,7 @@ export const AFTER_FRAME = Object.freeze([
   'tiles/sf/storefronts.json', // shop doors, signs and patios
   'tiles/sf/storefront-names.json',
   'tiles/sf/hydrants.json',
+  'tiles/sf/muni.json', // tables near the stops (the rails and stations of the start: start-transit.json)
   'models/waterfront-fleet/distance-bodies.glb', // far cars wear their family's distant mesh until then
 ]);
 const KEYS = new Set(AFTER_FRAME);

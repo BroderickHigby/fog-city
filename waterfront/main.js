@@ -239,6 +239,7 @@ import { createFamilyRideView, createTramView, createTargetMarker, createPrompt,
 import { SERVICE as STREETCAR_SERVICE } from './streetcar/layout.mjs';
 import { createDriverTakeover, markOccupied, takeRate } from './driver-takeover/index.js';
 import { createEmbarcaderoMetro } from './metro/index.js';
+import startTransit from './load-time/start-transit.json' with { type: 'json' }; // (load-time/start-transit.mjs)
 import { createStreetcars } from './streetcar/index.js';
 import { addStreetRow2 } from './street-row-2/index.js';
 import { createCablecars, PLAYER_SPOT } from './cable-car/index.js';
@@ -452,13 +453,15 @@ async function start() {
   // (load-time/after-downloads.mjs). The taxi at another start is no single small file: there its load decides.
   const cabFile = openingCab ? './assets/' + openingCab.model : ownRide ? SPORTS_RIDES[ownRide].url : null;
   const cityFiles = afterDownloads(cabFile ? [cabFile, REFLECTION_URL] : [], { settled: Promise.allSettled([cabLoad, reflectionLoad]) });
-  const walks = extras?.walks?.(cityFiles);
+  // (nobody walks a dog near the first race's grid, and its few near walkers can wear the light far body for a moment:
+  // the dog and the detailed body's animation come behind the first picture there)
+  const afterPicture = startPick?.opening ? firstPicture() : null;
+  const walks = extras?.walks?.(cityFiles, afterPicture);
   const appearance = loadCityAppearance({ ferryStart: startPick?.opening, after: cityFiles });
   const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, clearTreeSite, parking, lawns, districts, boundary, full: fullWorld }, cab, env] =
     await Promise.all([skyLoad, worldLoad, cabLoad, reflectionLoad]);
   const streetFirst = prioritizeStreet();
-  // (nobody walks a dog near the first race's grid: there it comes behind the first picture)
-  const walkingModels = loadPromenadeAssets(CITY_ASSET_ROOT, walks, { dogAfter: startPick?.opening ? firstPicture() : null });
+  const walkingModels = loadPromenadeAssets(CITY_ASSET_ROOT, walks, { after: afterPicture });
   // A deep link can await its own interior first. Observe early rejection now;
   // createPromenade below still handles the failure and cleans up its people.
   walkingModels.catch(() => {});
@@ -665,12 +668,11 @@ async function start() {
   const goldenGatePark=createGoldenGatePark(scene,terrainGround,renderer,clearTreeSite);
   const presidioForest = createPresidioForest(scene, terrainGround);
   southWaterfront.registerGrass(groundCover);
-  const muni = await streetJson('muni.json');
-  const metro = createEmbarcaderoMetro(scene, muni, ground);
+  const metro = createEmbarcaderoMetro(scene, startTransit, ground);
   const streetcars = createStreetcars(scene, {
     world,
     roads,
-    muni,
+    muni: startTransit,
     assetRoot: CITY_ASSET_ROOT, renderer,
     quality: low ? 'low' : 'high',
   });
