@@ -28,6 +28,30 @@ async function showMarinaRadio(page: Page) {
   });
 }
 
+/** The Menu as the game has it: folded, with its controls guide. Opened, with every fold open: its words, and the guide's parts. */
+async function wholeMenu(page: Page) {
+  await page.route("**/waterfront/main.js*", route => route.fulfill({
+    contentType: "text/javascript",
+    body: `
+      import { attachMenuClean } from '/waterfront/menu-clean/index.js';
+      import { fillControlGuide } from '/waterfront/start-menu.js';
+      attachMenuClean();
+      fillControlGuide(document.getElementById('pause-keys'), true);
+      document.getElementById('intro').hidden = true;
+      document.getElementById('hud').hidden = document.getElementById('options').hidden = false;
+      document.querySelectorAll('#options details').forEach(fold => { fold.open = true; });
+      document.body.classList.add('playing');
+    `,
+  }));
+  await page.goto("/waterfront/");
+  await expect(page.locator("#pause-keys")).toBeVisible();
+  return {
+    words: (await page.locator("#options").innerText()).replace(/\s+/g, " "),
+    folds: await page.locator("#options .mc-fold > summary").allInnerTexts(),
+    guide: await page.locator("#pause-keys h3").allInnerTexts(),
+  };
+}
+
 async function expectInsideSafeArea(locator: Locator, bounds: SafeBounds) {
   const box = await locator.boundingBox();
   expect(box, locator.toString()).toBeTruthy();
@@ -226,6 +250,18 @@ async function mountRaceHud(page: Page) {
     `,
   }));
 }
+
+test("the Menu names no key of a keyboard on a touch screen", async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  const menu = await wholeMenu(page);
+  expect(menu.words).toMatch(/Bay FM off/);
+  expect(menu.words).toMatch(/Weather/);
+  expect(menu.words).toMatch(/Sound on/);
+  expect(menu.words).not.toMatch(/· [A-Z]\b/);
+  // (the buttons stand on the screen with their names: the guide is for a connected controller)
+  expect(menu.folds).toContain("Controller");
+  expect(menu.guide).toEqual(["Controller", "Controller menu"]);
+});
 
 test("the position toggles the field without covering the road by default", async ({ page }) => {
   await mountRaceHud(page);
@@ -1026,6 +1062,13 @@ test.describe("keyboard and mouse", () => {
         await page.locator("#sticky-take").click({ trial: true });
       }
     }
+  });
+
+  test("the Menu names its keys at a computer", async ({ page }) => {
+    const menu = await wholeMenu(page);
+    for (const label of ["Get out · F", "Bay FM off · B", "Weather · V", "Sound on · M"]) expect(menu.words).toContain(label);
+    expect(menu.folds).toContain("Controls");
+    expect(menu.guide).toEqual(["Driving", "Fares & races", "On foot", "Camera & sound", "Controller", "Controller menu"]);
   });
 
   test("driving actions stay off the desktop HUD even in a narrow window", async ({ page }) => {

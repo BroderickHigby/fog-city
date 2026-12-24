@@ -490,7 +490,7 @@ export function createGarage(ctx0) {
           let where = false;
           try { where = await ctx.park(it); } catch (error) { console.warn('Park failed', error); }
           if (where === 'driving') { say('You are driving this car'); return; }
-          say(where ? 'Parked ' + (where === 'ahead' ? 'ahead of' : 'behind') + ' your car · press E beside it' : 'No room here');
+          say(where ? 'Parked ' + (where === 'ahead' ? 'ahead of' : 'behind') + ' your car' : 'No room here');
           if (where) close();
         });
         detail.replaceChildren(el('h3', { textContent: it.name }), el('p', { textContent: it.about }), go);

@@ -19,6 +19,7 @@ import { trackLoads, prioritizeStreet } from './load-time/index.js';
 import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
 import { earlyGrid, gridAudio } from './menu-starts/grid.js';
 import { bindStartMenu, fillControlGuide } from './start-menu.js';
+import { withKey } from './key-names.mjs';
 import { makeMarinaFare } from './marina-fare.mjs';
 import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispatch.mjs';
 import { createFareClearways, kerbFree, boxDistance, UNPLANNED_STOP_M } from './fare-kerb.mjs';
@@ -1470,7 +1471,7 @@ async function start() {
   }
   function syncWalkingControls(clearKeys = true, keepCamera = false) {
     const outside = Boolean(walking.player);
-    $('walk').textContent = outside ? 'Get back in · F' : riding ? 'Get out · E' : 'Get out · F';
+    $('walk').textContent = outside ? withKey('Get back in', 'F') : withKey('Get out', riding ? 'E' : 'F');
     $('ride').disabled = outside || Boolean(riding);
     // The speedometer shows in every vehicle (taxi or sports car) and hides on foot.
     $('meter').hidden = outside;
@@ -1675,7 +1676,7 @@ async function start() {
     muted = !muted;
     if (muted) { radio?.cancelBreak(); streetAudio?.silenceSpeech(); }
     if (bus) bus.gain.setTargetAtTime(muted ? 0 : 0.48, audioContext.currentTime, 0.05);
-    $('mute').textContent = muted ? 'Sound off · M' : 'Sound on · M';
+    $('mute').textContent = withKey(muted ? 'Sound off' : 'Sound on', 'M');
     $('mute').setAttribute('aria-pressed', String(!muted));
   }
   function streetViewUrl(x, z, forwardX, forwardZ) {

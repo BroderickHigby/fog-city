@@ -11,6 +11,7 @@ import { RULES_PAGE, RULES_TEXTS, RULES_VERSION } from '../online-safety/rules.m
 import { hiddenDrivers, isHidden, onHiddenChange, shownName, showDriver } from '../online-safety/hidden.mjs';
 
 import { distanceText, miles } from '../units.mjs';
+import { withKey } from '../key-names.mjs';
 /** The reasons a player can give for a report (protocol.mjs REPORT_WHY). */
 const REPORT_REASONS = Object.freeze([{ why: 'name', label: 'Offensive name' }, { why: 'driving', label: 'Bad driving' }, { why: 'cheating', label: 'Cheating' }, { why: 'other', label: 'Other' }]);
 const PRIVACY_PAGE = 'https://fogcity.fun/privacy/';
@@ -270,7 +271,7 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
 
   // ---------------------------------------------------------------------------------- over the drive
   const offerTitle = el('small', { textContent: 'RACE' }), offerText = el('p', {});
-  const inBtn = el('button', { type: 'button', className: 'main', textContent: 'Join · Y' }), outBtn = el('button', { type: 'button', textContent: 'Skip · N' });
+  const inBtn = el('button', { type: 'button', className: 'main', textContent: withKey('Join', 'Y') }), outBtn = el('button', { type: 'button', textContent: withKey('Skip', 'N') });
   const cancelBtn = el('button', { type: 'button', textContent: 'Call it off' });
   inBtn.onclick = () => on.answer('in'); outBtn.onclick = () => on.answer('out'); cancelBtn.onclick = () => on.cancel();
   const offer = el('div', { className: 'mp-card', id: 'mp-offer', hidden: true, role: 'status' }, offerTitle, offerText, el('div', { className: 'row' }, inBtn, outBtn, cancelBtn));

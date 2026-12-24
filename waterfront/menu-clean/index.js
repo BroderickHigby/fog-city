@@ -10,6 +10,7 @@ import { arrangeMenu, LABELS, PAUSE_NAME_PASS, padEdges, stepIndex } from './mod
 import { nameKeeper } from './name.mjs';
 import { flightAvailable } from '../flight-access.mjs';
 import { openingHintNow } from '../race/opening-prize.mjs';
+import { onTouch } from '../key-names.mjs';
 
 const CSS = `
 #intro .mc-front { display: grid; gap: 12px; }
@@ -362,7 +363,7 @@ function attachPauseTidy($) {
   const mark = () => { for (const b of buttons) { b.setAttribute('aria-pressed', String(weather?.value === b.dataset.weather)); b.disabled = Boolean(weather?.disabled); } };
   const time = el('section', { className: 'opt-group mc-time' }, el('h2', { textContent: 'Time of day' }), row);
   options.prepend(time);
-  const more = fold('More', 'mc-pause-more'), host = fold('Radio host', 'mc-pause-host'), keys = fold('Controls', 'mc-pause-keys');
+  const more = fold('More', 'mc-pause-more'), host = fold('Radio host', 'mc-pause-host'), keys = fold(onTouch() ? 'Controller' : 'Controls', 'mc-pause-keys');
   const whole = (n) => (n?.parentElement?.tagName === 'LABEL' ? n.parentElement : n);
   function tidy() {
     const drive = $('opt-drive')?.parentElement, radio = $('opt-radio')?.parentElement, controls = $('opt-controls')?.parentElement;
