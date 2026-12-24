@@ -3,8 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import roads from '../../public/tiles/sf/roads.json' with { type: 'json' };
 import * as site from '../hyde-pier/turnaround-site.mjs';
-import { buildCableRoute } from '../cable-car/route.mjs';
-import { BUSY_STOPS, CALLED, CAPACITY, LEGS, LETGO_BEFORE, chooseRiders, cornerName, dwellSeconds, isCorner, legAt, legGoals, legSpan, streetName } from './goals.mjs';
+import { NAMED_STOPS, buildCableRoute } from '../cable-car/route.mjs';
+import { BUSY_STOPS, CALLED, CAPACITY, LEGS, LETGO_BEFORE, chooseRiders, cornerName, dwellSeconds, isCorner, legAt, legGoals, legSpan } from './goals.mjs';
 
 // A smooth stand-in for the drawn ground (as cable-car.spec-node.mjs): s along the line does not depend on it.
 const grid = new Map();
@@ -20,10 +20,12 @@ const route = buildCableRoute(roads, ground, site);
 const out = legGoals(route, 'outbound'), back = legGoals(route, 'inbound');
 
 test('each leg asks every named stop of the line, in order along it', () => {
-  const named = (from, to) => route.stops.filter((st) => st.named && st.s > from + 1 && st.s < to - 1).map((st) => streetName(st.cross));
+  const named = (from, to) => route.stops.filter((st) => st.named && st.s > from + 1 && st.s < to - 1).map((st) => st.cross);
   assert.deepEqual(out.stops.map((st) => st.name), named(0, route.outbound));
   assert.deepEqual(back.stops.map((st) => st.name), named(route.outbound, route.length));
   assert.equal(out.stops.length + back.stops.length, route.stops.filter((st) => st.named).length, 'no named stop left out');
+  // (the table of named stops and the road file must write a street the same way: a stop that does not match loses its name)
+  for (const [street, crosses] of Object.entries(NAMED_STOPS)) for (const cross of crosses) assert.ok(route.stops.some((st) => st.named && st.street === street && st.cross === cross), street + ' at ' + cross);
   // Up Powell from Market, along Jackson, down Hyde to the Wharf; and back.
   assert.deepEqual(out.stops.slice(0, 5).map((st) => st.name), ['O\'Farrell St', 'Geary St', 'Post St', 'Sutter St', 'California St']);
   assert.deepEqual(out.stops.slice(-3).map((st) => st.name), ['Lombard St', 'Chestnut St', 'North Point St']);
@@ -47,7 +49,7 @@ test('a bell for every street corner the car crosses, none for the alleys', () =
   }
   const alleys = route.crossings.filter((c) => !isCorner(c.cross));
   assert.ok(alleys.length > 0, 'the line crosses alleys too');
-  for (const a of alleys) assert.ok(![...out.bells, ...back.bells].some((b) => Math.abs(b.s - a.s) < 0.01 && b.name === streetName(a.cross)));
+  for (const a of alleys) assert.ok(![...out.bells, ...back.bells].some((b) => Math.abs(b.s - a.s) < 0.01 && b.name === a.cross));
   assert.equal(out.bells[0].name, 'Ellis St');
 });
 
@@ -112,8 +114,6 @@ test('the legs, the spans and the stop times', () => {
   assert.equal(LEGS.inbound.to, 'powell');
   assert.equal(dwellSeconds(0), 3);
   assert.equal(dwellSeconds(5), 6);
-  assert.equal(streetName('Ofarrell St'), 'O\'Farrell St');
-  assert.equal(streetName('Hyde St'), 'Hyde St');
   assert.ok(isCorner('Broadway') && isCorner('Pacific Ave') && !isCorner('Wentworth Pl'));
 });
 
