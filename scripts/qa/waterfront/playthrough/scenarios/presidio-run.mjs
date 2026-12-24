@@ -368,7 +368,10 @@ function withWatches(run) {
       await s.step('What the screen put over the road', async () => {
         const log = await s.eval(() => window.__pt.roadLog?.() ?? null);
         if (!log) return { error: 'no road watch in the page' };
-        return { looks: log.looks, boxes: log.boxes.filter((b) => b.seconds >= 2) };
+        const result = { looks: log.looks, boxes: log.boxes.filter((b) => b.seconds >= 2), rockets: log.rockets };
+        // (the loop teaches driving first: the races' rockets stay out of it, ROCKETS.offCourses in race/rockets/index.js)
+        if (log.rockets.length) throw new StepFailed(`A rocket control or word showed during the loop: ${log.rockets.map((r) => r.what).join(', ')}`, result);
+        return result;
       });
     }
   };
