@@ -65,7 +65,7 @@ const BUILD = new URL(import.meta.url).pathname.split('/').pop(); // (another bu
 const ahead = window.__ahead ?? null; // (the website asks for the files of the start itself: ahead.mjs)
 const parts = query.has('parts') ? new Set(query.get('parts').split(',').filter(Boolean)) : null;
 
-const hud = createHud(), trace = createTrace({ tell: createVisitors() }), sound = createSound({ quiet: drives && query.get('loud') !== '1' }), credits = createCredits();
+const hud = createHud(), trace = createTrace({ tell: createVisitors() }), sound = createSound({ quiet: drives && query.get('loud') !== '1', stored: !ahead }), credits = createCredits();
 let failed = false;
 /** It could not load, or the picture was lost: one sentence and one button. It never starts again by itself. */
 function fail(error) {
@@ -122,7 +122,9 @@ async function boot() {
   if (wear && !query.get('walls')) lightWalls(shared);
   else { if (wear) dressHomes(shared); if (query.get('walls') !== 'full') useDayWalls(shared); }
   step('surfaces');
-  const streetView = await loadStreet({ renderer, shared, base: STREET, parts, shadows, step, without: query.get('looks') === '0' ? null : (...at) => replaced(...at) || replacedThing(...at) });
+  const opening = loadStreet({ renderer, shared, base: STREET, parts, shadows, step, without: query.get('looks') === '0' ? null : (...at) => replaced(...at) || replacedThing(...at) });
+  if (!ahead) sound.wake(); // (up to a third of a second, while the files are on their way; the website may do it only with a tap)
+  const streetView = await opening;
   if (wear) await weatherWalks(streetView.group);
   scene.add(streetView.group);
   // The pieces made from street photos. The race street's own road is one of them: the packed street leaves it out.
@@ -279,7 +281,7 @@ async function boot() {
   warm = true;
   for (let i = 0; i < 3; i++) { await new Promise(requestAnimationFrame); draw(1, DT); }
   if (query.get('perf') === '1') window.__phoneRace = { follow, looks, race, renderer, scene, camera, street: streetView, light, trace, hud, sound, player, effects, rivals, view, T, draw, tick, go, hold, lookAt, boom: (speed) => { follow.rig.boom = boom(speed); }, HZ };
-  trace.step('warm', { slow }); step('ready', { ...numbers(), ...warmed });
+  trace.step('warm', { slow }); step('ready', { ...numbers(), ...warmed, woke: sound.info().woke });
   if (failed) return;
   if (query.get('cost') === '1') { // (a test of the picture alone: cost.js)
     const { measureCost } = await import('./cost.js');

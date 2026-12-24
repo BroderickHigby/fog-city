@@ -261,8 +261,8 @@ export class SampleEngine {
       slots.forEach((x, i) => {
         const loud = g[i]! * level;
         glide(x.gain.gain, loud, t, RAMP_S);
-        // (a silent loop waits with its pitch until it is heard again)
-        if (loud > 0 && x.src) glide(x.src.playbackRate, loopRate(rpm, x.rpm) * pitch, t, RAMP_S);
+        // (a silent loop turns with the others: one that waits with its pitch loses step, and the level jumps when it is heard again)
+        if (x.src) glide(x.src.playbackRate, loopRate(rpm, x.rpm) * pitch, t, RAMP_S);
       });
     }
     const rev = clamp((rpm - s.idleRpm) / (Math.min(s.maxRpm, s.redlineRpm) - s.idleRpm), 0, 1);
