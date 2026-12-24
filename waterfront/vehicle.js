@@ -70,6 +70,9 @@ export const SPORTS_RIDES = {
     url: new URL('./assets/cab/foschia-spider.glb', import.meta.url).href,
     bulbs: [[0.48, 0.55, -2.14], [0.63, 0.575, -2.00]], beam: [0.56, 0.56, -2.08],
     chase: { boom: 0.9, rise: 0.7, aim: 1.0 }, eye: 1.08,
+    // Only the clear coat mirrors the sky, and the high sky weakly: with the paint under it as a second mirror, a
+    // milky white lay over the whole car and the deep orange looked pink. `street`: see car-finish/street-shine.js.
+    paint: { finish: { specularIntensity: 0, metalness: .3, clearcoat: 1, clearcoatRoughness: .04 }, street: [4.6, .35, 1.7, .95] },
   },
   'riptide-spider': {
     name: 'Riptide Spider',
@@ -172,7 +175,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       material.roughness = 0.29;
       material.clearcoat = 0.87;
       material.clearcoatRoughness = 0.12;
-      streetShine(material, scuffed);
+      if (ride?.paint) Object.assign(material, ride.paint.finish);
+      streetShine(material, scuffed, ride?.paint?.street);
     }
     if (material.name === 'glass') finishGlass(material, convertible);
     // (the lower bumper and the floor were so black that the tires beside them did not show)
