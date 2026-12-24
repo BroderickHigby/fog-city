@@ -1,9 +1,9 @@
-// The player's own car: the one fares ride in. Two to choose from, in the garage: the open taxi and the
-// Foschia Spider. The page loads only the chosen one, so the other costs no memory and no start time; a new
+// The player's own car: the one fares ride in. Two to choose from, in the garage: the
+// Foschia Spider (the default) and the open taxi. The page loads only the chosen one, so the other costs no memory and no start time; a new
 // choice starts the page again. `?cab=taxi`, `?cab=foschia-spider` and `?cab=sedan` (the closed taxi) override it.
 
 export const PLAYER_CARS = Object.freeze(['taxi', 'foschia-spider']);
-export const DEFAULT_CAR = 'taxi';
+export const DEFAULT_CAR = 'foschia-spider';
 export const CAR_KEY = 'fog-city-car.v1';
 
 const pageStorage = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };

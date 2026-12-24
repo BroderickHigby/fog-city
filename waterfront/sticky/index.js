@@ -346,7 +346,7 @@ export function attachSticky(ctx) {
     if (info.phase !== 'idle' || g.mode === 'intro' || g.mode === 'flight' || card) return null;
     if (g.target) return null; // (the game marks the fare's own target)
     if (shift.on) return g.hail?.stop ? { x: g.hail.stop.x, z: g.hail.stop.z, label: 'Passenger waving', key: 'Stop beside them' }
-      : { label: 'Next fare', key: g.walking ? 'get back in the taxi, then E' : 'E · find a fare' };
+      : { label: 'Next fare', key: g.walking ? 'get back in the car, then E' : 'E · find a fare' };
     if (g.touringBaths) return null;
     if (opening.explore) {
       const s = RIDE_SIGHTS.filter((v) => !rideSeen.has(v.id)).sort((a, b) => Math.hypot(a.x - g.car.x, a.z - g.car.z) - Math.hypot(b.x - g.car.x, b.z - g.car.z))[0];

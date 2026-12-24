@@ -8,10 +8,12 @@ const store = (start = {}) => { const data = new Map(Object.entries(start)); ret
 const params = text => new URLSearchParams(text);
 
 test('the saved car is the player\'s car, and ?cab= overrides it', () => {
+  assert.equal(DEFAULT_CAR, 'foschia-spider');
   assert.equal(playerCar(params(''), store()), DEFAULT_CAR);
   assert.equal(playerCar(params(''), null), DEFAULT_CAR);
   assert.equal(playerCar(params(''), store({ [CAR_KEY]: 'batmobile' })), DEFAULT_CAR);
   const saved = store({ [CAR_KEY]: 'foschia-spider' });
+  assert.equal(playerCar(params(''), store({ [CAR_KEY]: 'taxi' })), 'taxi');
   assert.equal(playerCar(params(''), saved), 'foschia-spider');
   assert.equal(playerCar(params('cab=taxi'), saved), 'taxi');
   assert.equal(playerCar(params('cab=sedan'), saved), 'taxi');

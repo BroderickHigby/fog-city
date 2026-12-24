@@ -16,8 +16,8 @@ import path from 'node:path';
 export const OPENING = Object.freeze({
   first: [
     'assets/atmosphere-*.js', // (not at low quality)
-    'assets/race-grid-day-*.webp', // (or the night picture, which is as large)
-    'assets/cab-grid-*.glb', // the race taxi with its detail maps at 512 px (load-time/cab-pack.mjs)
+    'assets/race-grid-foschia-spider-day-*.webp', // (or the night picture, which is as large)
+    'assets/foschia-spider-*.glb', // the player's default car (player-car.mjs)
     'assets/cab-contact-shadow-*.png',
     'assets/urban_street_01_512-*.hdr',
     'assets/ferry-preview-*.glb',

@@ -407,7 +407,7 @@ export function createGarage(ctx0) {
     row.append(main);
     const parts = [el('h3', { textContent: it.name }), el('p', { textContent: it.about })];
     if (it.kind === 'horn') { const w = el('canvas', { className: 'wave' }); drawWave(w, it.id); parts.push(w); }
-    if (it.kind === 'upgrade') parts.push(el('p', { className: 'pg-stat', textContent: UPGRADE_STAT[it.id] }), el('p', { textContent: 'Races only, in the taxi. A board run uses the stock car.' }));
+    if (it.kind === 'upgrade') parts.push(el('p', { className: 'pg-stat', textContent: UPGRADE_STAT[it.id] }), el('p', { textContent: 'Races only, in your own car. A board run uses the stock car.' }));
     if (act.reason && act.kind === 'locked') parts.push(el('p', { textContent: act.reason }));
     detail.replaceChildren(...parts, row);
   }
@@ -460,14 +460,14 @@ export function createGarage(ctx0) {
     if (!own(viewCar) && ctx.park && tab !== 'rivals') {
       const it = itemOf('car', viewCar);
       if (it.model !== 'taxi-sedan') {
-        const go = el('button', { className: 'pg-primary', textContent: 'Park it by your taxi' });
+        const go = el('button', { className: 'pg-primary', textContent: 'Park it by your car' });
         go.dataset.action = 'park';
         // (ctx.park answers 'behind' or 'ahead', the side of the taxi that had room, or 'driving')
         go.addEventListener('click', async () => {
           let where = false;
           try { where = await ctx.park(it); } catch (error) { console.warn('Park failed', error); }
           if (where === 'driving') { say('You are driving this car'); return; }
-          say(where ? 'Parked ' + (where === 'ahead' ? 'ahead of' : 'behind') + ' your taxi · press E beside it' : 'No room here');
+          say(where ? 'Parked ' + (where === 'ahead' ? 'ahead of' : 'behind') + ' your car · press E beside it' : 'No room here');
           if (where) close();
         });
         detail.replaceChildren(el('h3', { textContent: it.name }), el('p', { textContent: it.about }), go);

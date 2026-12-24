@@ -1,4 +1,4 @@
-// "Park it by your taxi" (won-car.mjs): the won car is a car the game draws, hits and offers a door for,
+// "Park it by your car" (won-car.mjs): the won car is a car the game draws, hits and offers a door for,
 // and it is set down where there is room by the taxi.
 import assert from 'node:assert/strict';
 import test from 'node:test';
