@@ -1076,6 +1076,7 @@ async function start() {
   const warmViews = [];
   let cabMet = false; // (the menu has looked at the player's car: see `warming`)
   const cabBall = new T.Sphere(), cabView = new T.Frustum(), cabMatrix = new T.Matrix4();
+  airPhase.mine = () => cab.reflectionExclusions?.[0]; // (air-perf/shader-gate.js: the player's car gets its programs first)
   const seesCab = () => cabView.setFromProjectionMatrix(cabMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)).intersectsSphere(cabBall.set(cab.body.getWorldPosition(cabBall.center), 4));
   // (a street family's view is keyed by its model id, or by its own record id for a car taken from traffic;
   // `ride`: the sports car a view of its own is made of, for a car set down under its own key)

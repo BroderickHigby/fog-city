@@ -12,15 +12,18 @@
 
 /** Markers older than this mean that the graphics process is behind. */
 export const BEHIND_MS = 40;
-/** What a frame's new programs may cost over a frame without any. */
-export const COST_MS = 24;
+/** What a frame's new programs may cost over a frame without any: in a drive, in the menu, and while the menu waits for
+ *  the city (its picture is drawn four times a second then: main.js SETTLE_DRAW_MS). */
+export const COST_MS = 24, MENU_COST_MS = 60, SETTLE_COST_MS = 200;
 export const FIRST_ALLOWANCE = 4, MOST = 256;
 /** When something has been held back in every frame for this long, a frame brings at least AT_LEAST, whatever they cost:
  *  a slow graphics chip is always behind, and its city must fill all the same. */
 export const PATIENCE_MS = 5000, AT_LEAST = 4;
+/** From this allowance on new programs are known to be cheap here (they are stored): nothing has to wait for them. */
+const CHEAP = 16;
 
 /** The rule without a graphics context (tests drive it). fence() returns a marker, passed(marker) whether it is behind us. */
-export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () => performance.now() }) {
+export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () => performance.now(), costMs = () => COST_MS }) {
   const marks = []; // { mark, at, firsts, looks: how often it was not passed yet }
   const stats = { on: true, firsts: 0, held: 0, allowance: FIRST_ALLOWANCE, usual: 0, longest: 0 };
   let here = 0, usual = null, allowance = FIRST_ALLOWANCE, looked = false, heldSince = null, heldHere = false;
@@ -38,7 +41,8 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
         const cost = looks === 0 ? 0 : lag - (usual ?? 0);
         stats.longest = Math.max(stats.longest, Math.round(cost));
         // (as many as fit into COST_MS at this price; when they were cheap, twice as many as went out)
-        allowance = cost <= Math.max(COST_MS, (usual ?? 0) / 2) ? Math.min(MOST, Math.max(allowance, firsts * 2)) : Math.max(1, Math.min(allowance, Math.floor(firsts * Math.max(COST_MS, (usual ?? 0) / 2) / cost)));
+        const most = Math.max(costMs(), (usual ?? 0) / 2);
+        allowance = cost <= most ? Math.min(MOST, Math.max(allowance, firsts * 2)) : Math.max(1, Math.min(allowance, Math.floor(firsts * most / cost)));
       }
       stats.allowance = allowance; stats.usual = Math.round(usual ?? 0);
     }
@@ -46,12 +50,21 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
   }
   // (only new programs count: without any on the way, a slow frame is not theirs)
   const behind = () => { look(); const m = marks.find((x) => x.firsts > 0); return m !== undefined && now() - m.at > (usual ?? 0) + BEHIND_MS; };
+  const impatient = () => heldSince !== null && now() - heldSince >= PATIENCE_MS;
   return {
     stats, behind,
+    /** No new program is on its way, so a question to the graphics process is answered at once. (It answers in order: one
+     *  asked behind a new program waits for it.) */
+    clear() { look(); return allowance >= CHEAP ? !behind() : here === 0 && !marks.some((x) => x.firsts > 0); },
+    /** Something has waited in every frame for a long time: then it goes, whatever it costs. */
+    impatient,
+    /** Something was held back for another reason than this count. */
+    hold() { stats.held++; heldHere = true; },
+    /** A new program went out without asking. */
+    note() { here++; stats.firsts++; },
     /** May a program that no draw has used go out now? Counts it when it may. */
     may() {
-      const patient = heldSince === null || now() - heldSince < PATIENCE_MS;
-      if (patient ? behind() || here >= allowance : here >= Math.max(allowance, AT_LEAST)) { stats.held++; heldHere = true; return false; }
+      if (impatient() ? here >= Math.max(allowance, AT_LEAST) : behind() || here >= allowance) { stats.held++; heldHere = true; return false; }
       here++; stats.firsts++;
       return true;
     },
@@ -67,9 +80,10 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
 }
 
 /** On a real context. Off in Safari's engine, where asking for a marker stops the page as well; ?firstPace=1 or 0 decides. */
-export function installFirstDrawPace(gl, { safari = false, flag = null } = {}) {
+export function installFirstDrawPace(gl, { safari = false, flag = null, costMs } = {}) {
   if (flag === '0' || (safari && flag !== '1') || typeof gl?.fenceSync !== 'function') return null;
   return createFirstDrawPace({
+    costMs,
     fence: () => { const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return s; },
     passed: (s) => !s || gl.isContextLost() || gl.getSyncParameter(s, gl.SYNC_STATUS) === gl.SIGNALED,
     drop: (s) => { if (s) gl.deleteSync(s); },

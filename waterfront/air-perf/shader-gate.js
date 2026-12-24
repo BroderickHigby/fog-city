@@ -18,6 +18,9 @@ const MAX_WAIT_MS = 1500;
 /** In play (air-perf 4) a program that is still linking is waited for this long before a draw stops for it:
  *  one forced link made the frame wait for every program queued before it (seconds, at a race start). */
 const PLAY_MAX_WAIT_MS = 8000;
+/** While the menu waits for the city, where new programs are drawn at the graphics process's own pace: a first visit links
+ *  them in 2 to 6 s (Mac, 2026-12-24), and a draw that stops for one waits for all before it. */
+const PACED_WAIT_MS = 12000;
 /** First draws of a linked program per frame, in ms (at least one). three reads the program's uniforms on
  *  that draw, a round trip to the GPU process: 5 to 15 ms each while a district arrives. */
 const FIRST_USE_MS = 3, SETTLE_FIRST_USE_MS = 40;
@@ -43,9 +46,9 @@ export function asksLimited(params, vendor = globalThis.navigator?.vendor ?? '')
   return flag === null ? vendor.startsWith('Apple') : flag !== '0';
 }
 
-import { Frustum, Matrix4, Sphere, Vector4 } from 'three';
+import { Frustum, Matrix4, Sphere, Vector3, Vector4 } from 'three';
 import { phase } from './ready.js';
-import { installFirstDrawPace } from './first-draw-pace.mjs';
+import { COST_MS, MENU_COST_MS, SETTLE_COST_MS, installFirstDrawPace } from './first-draw-pace.mjs';
 import { createDrawPicker, withStandIns } from './menu-draws.mjs';
 import { mayPrepare } from './look-around.js';
 import { lookAround } from '../../src/render/look-around.ts';
@@ -79,7 +82,7 @@ export function createReadyAsker({ now = () => performance.now(), turnsOff = fal
 const PRIME_MS = 4;
 /** A frame asks this many programs that turn out not to be linked, then it leaves the rest for the next frame. */
 const PRIME_MISSES = 4;
-export function createPrimer({ now = () => performance.now(), budgetMs = PRIME_MS, misses = PRIME_MISSES } = {}) {
+export function createPrimer({ now = () => performance.now(), budgetMs = PRIME_MS, misses = PRIME_MISSES, onReady = () => {} } = {}) {
   const done = new WeakSet();
   let at = 0; // where the next frame goes on in the list
   /** Returns how many programs this call made ready. */
@@ -90,7 +93,7 @@ export function createPrimer({ now = () => performance.now(), budgetMs = PRIME_M
       const program = programs[at++ % programs.length];
       if (done.has(program)) continue;
       if (!program.isReady()) { if (++missed >= misses) break; }
-      else { program.getUniforms(); program.getAttributes(); done.add(program); primed++; }
+      else { program.getUniforms(); program.getAttributes(); done.add(program); onReady(program); primed++; }
       if (now() - t0 >= budgetMs) break;
     }
     at %= Math.max(1, programs.length);
@@ -147,7 +150,9 @@ const EARLY_MAX_MS = 20000;
 /** In the early start a draw waits this long for its program before it stops the frame for it. */
 const EARLY_WAIT_MS = 6000;
 let open = null;
-const corner = new Vector4(), frustum = new Frustum(), toClip = new Matrix4(), ball = new Sphere();
+/** Things nearer than this get their programs before the rest. */
+const NEAR_M = 60;
+const near = new Vector3(), corner = new Vector4(), frustum = new Frustum(), toClip = new Matrix4(), ball = new Sphere();
 function inView(cam, object) {
   const bounds = object.boundingSphere ?? object.geometry.boundingSphere;
   if (!bounds) return true;
@@ -174,7 +179,7 @@ export function installShaderGate({ renderer, enabled = true }) {
   let firstUseMs = 0; // spent on first draws in this frame
   const limited = asksLimited(new URLSearchParams(globalThis.location?.search ?? ''));
   const startWindow = createStartWindow();
-  const prime = new URLSearchParams(globalThis.location?.search ?? '').get('primePrograms') === '0' ? null : createPrimer();
+  const prime = new URLSearchParams(globalThis.location?.search ?? '').get('primePrograms') === '0' ? null : createPrimer({ onReady: (p) => read.add(p) });
   // (the pictures of a person's body are plain data, which the texture gate does not hold back: the menu sends them, one a frame)
   const bodyPictures = new Set();
   const compileNow = (list) => {
@@ -185,10 +190,12 @@ export function installShaderGate({ renderer, enabled = true }) {
   const free = !limited && new URLSearchParams(globalThis.location?.search ?? '').get('askLimit') === '0';
   const asker = createReadyAsker({ turnsOff: !limited });
   // (how many programs a frame may draw for the first time: first-draw-pace.mjs; while the graphics process is behind, nothing is asked)
-  const pace = installFirstDrawPace(gl, { safari: globalThis.navigator?.vendor?.startsWith('Apple') === true, flag: new URLSearchParams(globalThis.location?.search ?? '').get('firstPace') });
+  const pace = installFirstDrawPace(gl, { safari: globalThis.navigator?.vendor?.startsWith('Apple') === true, flag: new URLSearchParams(globalThis.location?.search ?? '').get('firstPace'),
+    costMs: () => document.body?.classList.contains('playing') ? COST_MS : phase.settling ? SETTLE_COST_MS : MENU_COST_MS });
   if (pace) stats.pace = pace.stats;
   const drawn = new WeakSet(); // programs a scene draw has used
-  const isReady = (program) => pace?.behind() ? false : free || starting ? program.isReady() : asker.ready(program, phase.settling || earlyUntil !== 0 ? SETTLE_ASK_MS : limited ? ASK_MS : CHROME_ASK_MS);
+  const read = new WeakSet(); // programs whose uniforms three has read (a question to the graphics process)
+  const isReady = (program) => pace && !pace.clear() && !pace.impatient() ? false : free || starting ? program.isReady() : asker.ready(program, phase.settling || earlyUntil !== 0 ? SETTLE_ASK_MS : limited ? ASK_MS : CHROME_ASK_MS);
   const met = new WeakSet(); // programs a scene draw has asked about (early first frame)
   let earlyUntil = 0, depthMs = 0, depthLeft = false; // the early start's end (0: not in it); spent on new depth programs in this frame
   // (the texture gate leaves a new object out while its maps wait; its program is compiled meanwhile)
@@ -201,19 +208,30 @@ export function installShaderGate({ renderer, enabled = true }) {
   const direct = renderer.renderBufferDirect;
   // First draws in the menu (menu-draws.mjs): these objects are drawn once for their program's sake, in view or not.
   const sent = new Map(); // object -> the program it is drawn for
+  /** What a new program is for: 0 the player's own car, 1 what is near or a person, 2 the rest. */
+  function rank(object) {
+    const mine = phase.mine?.();
+    if (mine) for (let o = object; o; o = o.parent) if (o === mine) return 0;
+    const bounds = object.boundingSphere ?? object.geometry?.boundingSphere;
+    if (!bounds || object.frustumCulled === false) return 1;
+    ball.copy(bounds).applyMatrix4(object.matrixWorld);
+    return near.setFromMatrixPosition(camera.matrixWorld).distanceTo(ball.center) - ball.radius < NEAR_M ? 1 : 2;
+  }
+  let rankNow = 2, rankHeld = 2; // the most important rank held back in the last frame, and in this one
   let spare = false; // (nothing on screen was held back in the last frame)
   let heldBefore = 0;
-  const picker = pace && prime ? createDrawPicker({ programOf: (m) => props.get(m).currentProgram, drawn: (p) => drawn.has(p), able: (o) => mayPrepare(o) && !lookAround.has(o) }) : null;
+  const picker = pace && prime ? createDrawPicker({ programOf: (m) => props.get(m).currentProgram, drawn: (p) => drawn.has(p), able: (o) => mayPrepare(o) && !lookAround.has(o), rank }) : null;
   const callBack = () => { for (const o of sent.keys()) lookAround.delete(o); sent.clear(); };
   function sendOut() {
     callBack();
     spare = pace.stats.held === heldBefore; heldBefore = pace.stats.held;
     const list = picker.frame(scene);
     stats.menuLeft = list.length;
-    if (!spare || pace.behind()) return;
+    if (pace.behind()) return;
     for (const { object, program } of list) {
+      if (!spare && rank(object) > 0) break;
       if (sent.size >= Math.min(8, pace.stats.allowance)) break;
-      if (sent.has(object) || !isReady(program)) continue;
+      if (sent.has(object) || !read.has(program)) continue; // (the primer reads it first)
       sent.set(object, program); lookAround.add(object);
     }
   }
@@ -245,7 +263,7 @@ export function installShaderGate({ renderer, enabled = true }) {
       if (sc !== scene || cam !== camera) { scene = sc; camera = cam; }
       const program = props.get(material).currentProgram;
       const settling = phase.settling || earlyUntil !== 0; // (the early start is a wait for the city too)
-      const maxWait = settling ? (earlyUntil ? EARLY_WAIT_MS : MAX_WAIT_MS) : PLAY_MAX_WAIT_MS;
+      const maxWait = settling ? (pace ? PACED_WAIT_MS : earlyUntil ? EARLY_WAIT_MS : MAX_WAIT_MS) : PLAY_MAX_WAIT_MS;
       if (program === undefined) {
         // (a material the compile did not take up is drawn after the wait all the same)
         const first = unseen.get(material);
@@ -268,7 +286,17 @@ export function installShaderGate({ renderer, enabled = true }) {
       const isFresh = program !== undefined && fresh.has(program);
       if (isFresh && firstUseMs >= (settling ? SETTLE_FIRST_USE_MS * (phase.scale ?? 1) : FIRST_USE_MS * (phase.stretch ?? 1))) { stats.skipped++; stats.firstUseWaits++; return; }
       if (pace && program !== undefined && !drawn.has(program)) {
-        if (!pace.may()) { stats.skipped++; return; }
+        const r = rank(object);
+        const holdBack = () => { stats.skipped++; if (r < rankHeld) rankHeld = r; };
+        // (what matters more was held back in the last frame: it goes first)
+        if (r > rankNow && !pace.impatient()) { holdBack(); pace.hold(); return; }
+        if (!read.has(program)) {
+          if (!pace.clear() && !pace.impatient()) { holdBack(); pace.hold(); return; }
+          const t0 = performance.now();
+          program.getUniforms(); program.getAttributes(); read.add(program);
+          firstUseMs += performance.now() - t0;
+        }
+        if (!pace.may()) { holdBack(); return; }
         drawn.add(program);
         if (slowLog) (stats.firstDraws ??= []).push([Math.round(performance.now()), document.body.classList.contains('playing') ? 'drive' : 'menu', object.name || object.parent?.name, material.name || material.type]);
       }
@@ -281,6 +309,11 @@ export function installShaderGate({ renderer, enabled = true }) {
         stats.firstUses++;
         return out;
       }
+    }
+    // (drawn without the gate: an object without a view test, the player's car while the menu warms it up)
+    else if (pace && live && sc !== null && sc.isScene && material) {
+      const program = props.get(material).currentProgram;
+      if (program !== undefined && !drawn.has(program)) { drawn.add(program); read.add(program); pace.note(); }
     }
     // (early first frame) the shadow pass: a depth program is compiled on its first draw, a few a frame
     if (earlyUntil && sc === null && material && props.get(material).currentProgram === undefined) {
@@ -322,11 +355,12 @@ export function installShaderGate({ renderer, enabled = true }) {
     depthMs = 0;
     asker.frame();
     if (live) pace?.frame();
+    rankNow = rankHeld; rankHeld = 2;
     const playing = document.body?.classList.contains('playing') === true;
     starting = startWindow(playing, performance.now());
     if (prime && !playing && !renderer.debug.checkShaderErrors) {
       if (scene && !phase.settling && earlyUntil === 0) { if (ahead.length) compileNow(ahead.splice(0)); stats.late += compileLate(scene); }
-      if (!pace?.behind()) stats.primed += prime(renderer.info.programs ?? []);
+      if (!pace || pace.clear()) stats.primed += prime(renderer.info.programs ?? []);
       for (const picture of bodyPictures) { bodyPictures.delete(picture); try { renderer.initTexture(picture); } catch { /* sent by its first draw */ } break; }
       if (picker && scene) sendOut();
     } else if (playing) {

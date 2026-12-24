@@ -26,9 +26,9 @@ const bytesOf = (geometry) => {
 /**
  * Finds one object for each program that is not drawn yet, the one with the smallest shape. programOf(material) and
  * drawn(program) come from the shader gate; able(object) says whether it may be drawn out of view. frame(root) reads a
- * share of the scene and returns the finds of the last whole reading: [{ object, program }].
+ * share of the scene and returns the finds of the last whole reading, by rank(object): [{ object, program }].
  */
-export function createDrawPicker({ programOf, drawn, able, read = READ_A_FRAME, mostBytes = MOST_BYTES }) {
+export function createDrawPicker({ programOf, drawn, able, rank = () => 0, read = READ_A_FRAME, mostBytes = MOST_BYTES }) {
   let stack = null, found = new Map(), list = [];
   return {
     frame(root) {
@@ -45,7 +45,7 @@ export function createDrawPicker({ programOf, drawn, able, read = READ_A_FRAME, 
           if (bytes <= mostBytes && !(had?.bytes <= bytes)) found.set(program, { object: o, program, bytes });
         }
       }
-      if (!stack.length) { stack = null; list = [...found.values()]; found = new Map(); }
+      if (!stack.length) { stack = null; list = [...found.values()].sort((a, b) => rank(a.object) - rank(b.object)); found = new Map(); }
       list = list.filter((f) => !drawn(f.program) && f.object.parent);
       return list;
     },
