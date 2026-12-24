@@ -252,6 +252,9 @@ import { ios } from './load-time/ios.mjs';
 import { findContext } from './graphics-check/check.mjs';
 import { showGraphicsHelp } from './graphics-check/screen.js';
 import { CRASH_REPORT, takeLastRun, restartReport, createRunRecord } from './crash-report.mjs';
+import { comeBack, comeBackLine, keepPlace, holdPlace, GO_ON } from './come-back/index.js';
+import { placeOf } from './come-back/keep.mjs';
+import { comeBackStart } from './come-back/start.mjs';
 import { keepDrivingKeys } from './input-hold/held-keys.mjs';
 import { menuPadThisFrame } from './input-hold/menu-pad.mjs';
 import { walletLabel } from './wallet-label.mjs';
@@ -265,7 +268,8 @@ const wetResponse = -Math.expm1(-DT / 1.2);
 const openTop = params.get('cab') !== 'sedan';
 // (first-race polish, owner 2026-12-03: "make the race start in the daytime": the game opens in clear
 // daylight whatever the hour in San Francisco; ?weather=auto follows the city's clock as before)
-const startingWeather = startingWeatherFor(params);
+// (come-back/: a page that goes on from the place of a run that was cut off keeps that run's weather too)
+const startingWeather = Object.hasOwn(WEATHER_CHOICES, comeBack?.weather ?? '') ? comeBack.weather : startingWeatherFor(params);
 const introMenu = bindStartMenu({ cityStarts, params, sights: WATERFRONT_VIEWS });
 // (crash-report.mjs: a run the browser killed is reported once, then this run keeps its own record)
 let runStore = null;
@@ -284,6 +288,7 @@ retryGame.onclick = () => location.reload();
 recovery.addEventListener('cancel', event => event.preventDefault());
 function showRecovery(message) {
   earlyGrid?.cancel();
+  holdPlace(); // (the only way on from here is to load the page again: it goes on from the same street)
   $('recovery-message').textContent = message;
   if (!recovery.open) recovery.showModal();
 }
@@ -557,14 +562,15 @@ async function start() {
   const occupied = (x,z) => !parked.open(x,z,9) || traffic.vehicles.some(v=>Math.hypot(v.state.x-x,v.state.z-z)<12);
   const initial = cityStart ? cityStart.s : randomEntry ? randomStart(world,route,occupied) : fortView ? approach.length - 155 : startPositions[viewName] ?? 24;
   const shoreStart=bank ? makeCar(bank.xz[0],bank.xz[1],-Math.PI/2,ground(...bank.xz)) : null;
-  const localStart=shoreStart ?? (openingStart ? makeCar(openingStart.x,openingStart.z,openingStart.heading,ground(openingStart.x,openingStart.z)) : null) ?? (cityStart ? spawnCab(world,cityStart.route,cityStart.s) : stunts.start(viewName) ?? fortMasonStart(viewName,world,route) ?? aquaticParkStart(viewName,world));
+  const goOn = comeBack && comeBackStart(comeBack, { roads, world, ground }); // (come-back/: the place of a run that was cut off)
+  const localStart=goOn?.car ?? shoreStart ?? (openingStart ? makeCar(openingStart.x,openingStart.z,openingStart.heading,ground(openingStart.x,openingStart.z)) : null) ?? (cityStart ? spawnCab(world,cityStart.route,cityStart.s) : stunts.start(viewName) ?? fortMasonStart(viewName,world,route) ?? aquaticParkStart(viewName,world));
   let car = localStart ?? spawnCab(world, approach || route, initial),
     pos = route.nearest(car.x, car.z);
   // ?cab=<id> starts in the selected sports car or EV. The taxi waits 8 m behind it.
   const startModel = [...sportsVehicles, ...electricVehicles].find(model => model.id === params.get('cab'));
-  const startRide = startModel && rideRecord(startModel, makeCar(car.x, car.z, car.heading, ground(car.x, car.z)));
-  if (startRide) {
-    parked.cars.push(startRide);
+  const startRide = goOn ? goOn.ride : startModel && rideRecord(startModel, makeCar(car.x, car.z, car.heading, ground(car.x, car.z)));
+  if (startRide) parked.cars.push(startRide);
+  if (startRide && !goOn) {
     const bx = car.x - Math.sin(car.heading) * 8, bz = car.z + Math.cos(car.heading) * 8;
     car = makeCar(bx, bz, car.heading, ground(bx, bz));
   }
@@ -1126,7 +1132,7 @@ async function start() {
     view.setPaint(v.paint ?? parkedTint(v, PARKED_COLORS));
     view.setVisible(true);
     riding = { record: v, view };
-    car = at?.car ?? makeCar(v.state.x, v.state.z, v.state.heading, ground(v.state.x, v.state.z));
+    car = at?.car ?? makeCar(v.state.x, v.state.z, v.state.heading, startup ? v.state.y : ground(v.state.x, v.state.z));
     suspension = at?.springs ?? restingSuspension(wheelSupports(car, tireHeight));
     previousCar = car;
     previousSprings = suspension;
@@ -1744,7 +1750,7 @@ async function start() {
   // 60 m surface on each held frame instead of waiting for distant districts.
   const startHold = createStartHold({ ready: choice => !readyHold || cityReady ||
     (ios && choice === 'driver' && introMenu.ready && openingStart && !startRide && canDriveFromGrid(params, city, car)) });
-  const startLabels = { driver: ['drive', 'Take the wheel'], tour: ['tour', 'Ride along'] };
+  const startLabels = { driver: ['drive', comeBack ? GO_ON : 'Take the wheel'], tour: ['tour', 'Ride along'] };
   function showStartHold(choice) {
     for (const [key, [id, label]] of Object.entries(startLabels)) $(id).textContent = key === choice ? 'Getting the city ready…' : label;
     $('load-status').hidden = choice === null && cityReady;
@@ -1787,6 +1793,8 @@ async function start() {
     }
     menu(false);
     lastHud = -1;
+    // (the ten-minute loop says that its race or timed fare was cut off, and offers it again)
+    if (entering && next === 'driver' && comeBack?.run) globalThis.__sticky?.goOn?.(comeBack.run);
   }
   function changeLeg(next) {
     autopilot = null;
@@ -1798,6 +1806,13 @@ async function start() {
     waitingFor=null;
     pos=next.nearest(car.x, car.z);
     instruments.setRoute(next);
+  }
+  /** Does the player's car stand on its ground and in nothing solid? */
+  function standsClear() {
+    if (Math.abs(surfaceHeight(world, car.x, car.z, car.y + 0.1) - car.y) > 0.6) return false;
+    const things = nearbyObjects(car).filter(o => !o.person);
+    return (riding ? vehicleCircles({ model: riding.record.model, state: car }) : carCircles(car)).every(c =>
+      !circleBlockedBand(world, c.x, c.z, c.r, car.y + 0.3, car.y + 1.5) && things.every(o => Math.hypot(o.x - c.x, o.z - c.z) >= c.r + o.r));
   }
   function recoverCab(safePose) {
     const p = safePose ?? recoveryPose(car, roads, world, ground, nearbyObjects);
@@ -2020,7 +2035,7 @@ async function start() {
       acceptHail(null);
     }
   }
-  document.querySelector('.itinerary').textContent = cityStart ? cityStart.name : (WATERFRONT_STARTS[viewName] ?? 'City fares') + ' · ' + route.street(initial).name;
+  document.querySelector('.itinerary').textContent = comeBack ? comeBackLine(comeBack) : cityStart ? cityStart.name : (WATERFRONT_STARTS[viewName] ?? 'City fares') + ' · ' + route.street(initial).name;
   if(sight){
     $('intro').classList.add('scenic');
     const { eye, target } = reviewCamera;
@@ -3272,6 +3287,13 @@ async function start() {
     createCarView: (m) => loadCab(m !== 'taxi-sedan', m === 'taxi-sedan' ? null : m).then(v => { v.setReflection(env); v.setWeather(WEATHER_CHOICES[weather].lamps, weather, { instant: true }); return v; }) });
   attachDaily({ $, scene, race, meter, roads, ground, params, get: () => ({ mode, car, walking: walking.player, vehicles: traffic.vehicles, menuOpen: !$('options').hidden }), act: { chooseMode, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }) } });
   if (startRide) await enterRide(startRide, true);
+  // (another car can stand there by now, or the street has changed in a new version of the game)
+  if (goOn && !standsClear()) recoverCab();
+  keepPlace(() => {
+    const place = placeOf({ mode, driving: waterCrash.info().phase === 'driving', car, taxi: taxiPark?.car, tram: Boolean(riding?.tram), walker: walking.player,
+      ride: riding && !riding.tram ? { id: riding.record.model.id, tint: riding.record.tint, paint: riding.record.paint } : null });
+    return place && { ...place, weather, street: instruments.streetAt(place) ?? instruments.placeAt(place), run: globalThis.__sticky?.keep?.() ?? null };
+  });
   applyWeather(true);
   runRecord.note({ mode, weather });
   addEventListener('pageshow', (event) => { if (event.persisted) runRecord.begin({ mode, weather, quality: runQuality }); });

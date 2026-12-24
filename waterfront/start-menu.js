@@ -1,6 +1,6 @@
 import { garageEntry } from './progress/entry.js';
 import { startAnalytics } from './analytics.mjs';
-import { DEFAULT_START, WATERFRONT_STARTS, pickStart } from './menu-starts/pick.mjs';
+import { DEFAULT_START, WATERFRONT_STARTS, pickStart, startName } from './menu-starts/pick.mjs';
 // The neighborhood selector uses the same mapped starting streets as dispatch.
 export function bindStartMenu({ cityStarts, params, sights }) {
   const area = document.querySelector('#intro-location');
@@ -18,7 +18,7 @@ export function bindStartMenu({ cityStarts, params, sights }) {
   const sight = params.get('sight');
   const view = params.get('view');
   if (sight || params.has('photo') || (view && !Array.from(area.options).some(o => o.value === view))) {
-    area.add(new Option(sights[sight]?.name ?? view?.replaceAll('-', ' ') ?? 'Photo location', 'current'));
+    area.add(new Option(sights[sight]?.name ?? startName(view) ?? view?.replaceAll('-', ' ') ?? 'Photo location', 'current'));
     area.value = 'current';
   } else area.value = view ?? (pickStart(params)?.opening ? 'ferry' : DEFAULT_START);
   const initialArea = area.value;

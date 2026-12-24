@@ -1,6 +1,8 @@
 // The page side of ./pick.mjs: runs as the page opens (waterfront/index.html, before main.js), picks the start,
 // puts that street's picture behind the menu and names it there. main.js imports `startPick` and starts the game
 // at the same place.
+import '../come-back/arrive.js'; // (first: a run that was cut off puts its place into the address)
+import { comeBack, comeBackMenu } from '../come-back/index.js';
 import { pickStart, startName, startStill } from './pick.mjs';
 import { startingWeatherFor } from '../art/presets.js';
 import '../load-time/bar.js'; // (the loading bar starts with the page, before the game module is in)
@@ -31,4 +33,5 @@ if (view && startPick) {
   const line = doc.querySelector('.itinerary');
   if (name && line) line.textContent = name;
   view.dataset.start = startPick.id;
+  if (comeBack) comeBackMenu(comeBack, doc);
 }

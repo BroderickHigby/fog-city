@@ -4,6 +4,7 @@
 // See ./index.js for the page binding and scripts/qa/waterfront/start-stills.mjs for captures.
 
 import { openingWanted, OPENING_COURSE } from '../sticky/opening-course.mjs';
+import { COME_BACK } from '../come-back/keep.mjs';
 
 /** The waterfront starts of the menu: id -> name (start-menu.js lists them from here). */
 export const WATERFRONT_STARTS = Object.freeze({
@@ -40,7 +41,7 @@ export const OPENING_START = 'race-grid';
 export const STILL_STARTS = Object.freeze([DEFAULT_START, OPENING_START]);
 
 /** The start's name for the menu, or null when this file does not know it. */
-export const startName = (id) => (id === OPENING_START ? OPENING_COURSE.short : WATERFRONT_STARTS[id] ?? NEIGHBORHOOD_STARTS[id] ?? null);
+export const startName = (id) => (id === OPENING_START ? OPENING_COURSE.short : id === COME_BACK.view ? 'Where you left off' : WATERFRONT_STARTS[id] ?? NEIGHBORHOOD_STARTS[id] ?? null);
 
 /** URL parameters that set their own start or camera: with any of them the page picks nothing. */
 export const OWN_START = Object.freeze(['sight', 'photo', 'tune', 'reviewCamera']);

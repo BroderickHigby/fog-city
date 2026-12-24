@@ -145,6 +145,7 @@ function chooseQuality(choice) {
   if (choice === 'auto') params.delete('quality');
   else params.set('quality', choice);
   const search = params.toString();
+  window.__fcComeBack?.hold(); // (come-back/: the game goes on from the same street in the new quality)
   if (search !== location.search.slice(1)) {
     location.search = search;
     return;

@@ -177,5 +177,5 @@ export function createInstruments(outbound, geography) {
     el('notice').textContent = canEnter ? 'Get back in · F or Menu' : 'Parked taxi · ' + formatDistance(distance);
     drawMap(player, route.nearest(player.x, player.z), cab);
   }
-  return { paint, walking, setRoute, placeAt: map.placeAt, refreshWorld: map.refresh, info: map.info };
+  return { paint, walking, setRoute, placeAt: map.placeAt, streetAt: map.streetAt, refreshWorld: map.refresh, info: map.info };
 }

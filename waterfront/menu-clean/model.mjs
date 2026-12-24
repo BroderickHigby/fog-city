@@ -20,12 +20,13 @@ export const LABELS = { 'sticky-intro-race': 'Race', drive: 'Take the wheel', 'i
 /**
  * Where each present item goes. keys: the keys of the items in the menu now (ids, or 'daily-card',
  * 'board-panel', 'help'). Returns { primary, alt, fields, shortcuts, context, more } (lists of keys;
- * primary is one key or null). alt: free driving, when the race is the primary.
+ * primary is one key or null). alt: free driving, when the race is the primary; the usual start, when the
+ * primary goes on from where the last run was cut off (come-back/).
  */
 export function arrangeMenu(keys) {
   const have = new Set(keys);
   const primary = PRIMARY.find((k) => have.has(k)) ?? null;
-  const alt = primary === 'sticky-intro-race' && have.has('drive') ? 'drive' : null;
+  const alt = primary === 'sticky-intro-race' && have.has('drive') ? 'drive' : have.has('come-back-fresh') ? 'come-back-fresh' : null;
   const placed = new Set([primary, alt]);
   const take = (list) => list.filter((k) => have.has(k) && !placed.has(k) && placed.add(k));
   const fields = take(FIELDS), shortcuts = take(SHORTCUTS), context = take(CONTEXT), known = take(MORE);
