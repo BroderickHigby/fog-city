@@ -23,7 +23,7 @@ mkdirSync(out, { recursive: true });
 const drive = [];
 for (let i = 0, v = 0; i < 34 * 60; i++) {
   const t = i / 60, gas = t >= 4 && t < 26 ? 1 : 0, nos = (t >= 16 && t < 17) || (t >= 19 && t < 21) ? 1 : 0;
-  v = gas ? v + (v < 27 ? 14.7 : Math.max(-3, Math.min(9, ((nos ? 71 : 60) - v) * 0.55))) / 60 : Math.max(0, v - 6 / 60);
+  v = gas ? v + (v < 27 ? 14.7 : Math.max(-3, Math.min(9, ((nos ? 80 : 67) - v) * 0.55))) / 60 : Math.max(0, v - 6 / 60);
   drive.push([v, gas, nos]);
 }
 

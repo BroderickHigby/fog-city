@@ -41,13 +41,13 @@ export const POWERTRAINS = {
     upFull: 6600, upLight: 2600, downFull: 3600, downLight: 1300, cutS: 0.1, slip: 1500, rise: 0.1, fall: 0.08, level: 1,
   },
   'riptide-spider': {
-    kind: 'engine', profile: FLAT_PLANE_V8, gears: [440, 312, 238, 186, 146, 115],
+    kind: 'engine', profile: FLAT_PLANE_V8, gears: [440, 312, 238, 186, 145, 104],
     upFull: 7700, upLight: 3400, downFull: 4500, downLight: 1900, cutS: 0.07, slip: 3600, rise: 0.075, fall: 0.06, level: 1,
   },
   // The Foschia Spider: the same kind of engine, slightly longer gears and quicker shifts. Sixth is long: about
-  // 6,200 rpm at 120 mph, and the redline only near 160 (owner, 2026-12-24: "high revving at 120").
+  // 5,800 rpm at 120 mph, and NOS at 179 mph still stays under the redline (owner, 2026-12-24: "high revving at 120").
   'foschia-spider': {
-    kind: 'engine', profile: FLAT_PLANE_V8, gears: [420, 300, 230, 180, 142, 112],
+    kind: 'engine', profile: FLAT_PLANE_V8, gears: [420, 300, 230, 180, 140, 103],
     upFull: 7600, upLight: 3300, downFull: 4400, downLight: 1800, cutS: 0.05, slip: 3600, rise: 0.07, fall: 0.06, level: 1,
   },
   'longshore-roadster': {
