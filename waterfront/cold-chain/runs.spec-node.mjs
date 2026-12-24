@@ -303,7 +303,7 @@ test('the order on the card: what to do now, a few seconds before the cargo leav
   for (const id of RUN_IDS) {
     for (let t = 10; t < 110; t += 0.5) for (const rate of [-20, -2, 0, 2, 20]) for (const v of [0, 10, 25]) assert.ok(short(orderLine(id, t, rate, v)));
     const r = RUNS[id];
-    for (const line of [r.card, r.go, r.button]) assert.ok(short(line), line);
+    for (const line of [r.card, r.go, r.button, r.short]) assert.ok(short(line), line);
   }
   // (on a phone held upright the strip has room for 16 characters beside the temperature and the clock: nothing is cut)
   const strip = [...CEO_CALLS.map((call) => 'CEO: \u201c' + call + '\u201d'), ...['stop', 'landing', 'crash', 'pothole'].map((kick) => bumpLine(kick, 12.4))];

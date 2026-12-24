@@ -34,14 +34,14 @@ import { TONES, money } from '../loops/ui.js';
 import { DEFAULT_WEATHER, climate, createBreeze, districtAt, toF, DISTRICT_AIR } from './climate.mjs';
 import { CARGO, isGood, settlesAt, trendArrow, weatherLift, zoneOf } from './thermal.mjs';
 import {
-  DROP_HOLD_S, LEAVE_S, NEAR_M, PAY, REACH_M, RUNS, RUN_IDS, STOP_SPEED, TICKS_PER_S, endRun, flashLine, gameDay, orderLine, repeatShare, shownTemp,
+  DROP_HOLD_S, JOLT_S, LEAVE_S, NEAR_M, PAY, REACH_M, RUNS, RUN_IDS, STOP_SPEED, TICKS_PER_S, endRun, flashLine, gameDay, orderLine, repeatShare, shownTemp,
   startRun, stepRun, timeLeft,
 } from './runs.mjs';
 import { createRecord } from './record.mjs';
 import { createCard } from './card.js';
 import { ZONE_COLOUR, createLayer } from './layer.js';
 import { createPage } from './page.js';
-import { cargoSpots, createCargoModel, createSigns } from './model.js';
+import { cargoSpots, createCargoModel, createSigns, createVeil } from './model.js';
 import { distanceText } from '../units.mjs';
 
 /** The record is written at most this often (s) while it has changes; at once after a run starts or ends. */
@@ -94,8 +94,8 @@ export function attachColdChain(ctx) {
   const bodyHas = (c) => Boolean(globalThis.document?.body?.classList?.contains(c));
 
   // ---------------------------------------------------------------- the things in the city
-  let cargo = null, signs = null;
-  try { cargo = createCargoModel(); } catch (error) { console.warn('[coldchain] cargo model', error); }
+  let cargo = null, signs = null, veil = null;
+  try { cargo = createCargoModel(); veil = createVeil(ctx.scene); } catch (error) { console.warn('[coldchain] cargo model', error); }
   const PLACES = RUN_IDS.flatMap((id) => {
     const r = RUNS[id];
     return [['pickup', r.pickup, SIGN_KIND[id][0]], ['drop', r.drop, SIGN_KIND[id][1]]].map(([kind, p, sign]) => {
@@ -217,7 +217,7 @@ export function attachColdChain(ctx) {
     if (!spots) { try { spots = cargoSpots(found.body, found.model); } catch (error) { console.warn('[coldchain] cargo spots', error); spots = null; } if (spots) spotsCache.set(found.model, spots); }
     if (!spots) return;
     const kind = RUNS[run.id].cargo;
-    cargo.ride(kind, found.body, spots[kind], kind === 'dough' ? JAR_SIZE : 1);
+    cargo.ride(kind, found.body, spots[kind], kind === 'dough' ? JAR_SIZE : 1, spots.bricks);
   }
 
   // ---------------------------------------------------------------- the run
@@ -433,6 +433,9 @@ export function attachColdChain(ctx) {
         else signs.hide(p.id);
       }
     }
+    // the veil around the car while something happens to the cargo
+    if (run?.push && st.driving && car && !photo) veil?.show(car.x, Number(car.y) || 0, car.z, 1 - run.push.left / (JOLT_S * TICKS_PER_S), run.push.rate < 0);
+    else veil?.hide();
     // the card
     if (run) {
       const d = RUNS[run.id].drop, temp = run.cargo.t, zone = run.zone;
@@ -451,8 +454,8 @@ export function attachColdChain(ctx) {
       // (how far: the game's purple line says it, by road; the card only while that line is away: a fare's, or cleared)
       const onTheWay = !(g.fare?.phase === 'pickup' || g.fare?.phase === 'drop') && ourWaypoint(d);
       view.meta = Number.isFinite(dist) && !onTheWay ? distanceText(dist) : '';
-      // (the pallet behind the cab glows as it nears the throttle)
-      cargo?.heat?.(run.id === 'bricks' ? (temp - CARGO.bricks.warm) / (CARGO.bricks.ruin - CARGO.bricks.warm) : 0);
+      // (the pallet on the rear deck glows as it nears the throttle; the starter rises in its jar as the needle does)
+      cargo?.heat?.(run.id === 'bricks' ? (temp - CARGO.bricks.warm) / (CARGO.bricks.ruin - CARGO.bricks.warm) : (temp - sc.lo) / (sc.hi - sc.lo));
       view.scale = sc; view.needle = (temp - sc.lo) / (sc.hi - sc.lo);
       card.frame(view);
     } else if (over && overLeft > 0 && !st.hold && !offer) {
@@ -505,7 +508,7 @@ export function attachColdChain(ctx) {
       climate: { district: cl.district, belt: cl.belt, air: round1(cl.air), sun: cl.sun, wind: cl.wind, breeze: cl.breeze },
       motion: { accel: round1(motion.smooth), peak: round1(motion.peak), hardStops: motion.hardStops, landing: round1(motion.lastLanding), hits: motion.hits },
       totals: record.totals(), owed: record.owed(), card: card.info(), model: cargo?.info() ?? null, cab: cab ? { spots: spotsCache.get(cab.model) ?? null } : null,
-      signs: signs?.info() ?? [], layer: { added: layerAdded, ...layer.info() }, breezeSegments: breeze.segments, districts: districts.length, ticksPerSecond: TICKS_PER_S,
+      signs: signs?.info() ?? [], veil: veil?.info() ?? false, layer: { added: layerAdded, ...layer.info() }, breezeSegments: breeze.segments, districts: districts.length, ticksPerSecond: TICKS_PER_S,
     }),
     /** Start run `id` ('dough' or 'bricks') now, wherever the cab is (tests and pictures): the run's info, or null (in a run, not in a cab). */
     start(id) {

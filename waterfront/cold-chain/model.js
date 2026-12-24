@@ -3,7 +3,11 @@
 // and a sign at each place (a loaf at the bakery counter, a chip at the pier, a slice of toast at Brioche Labs, a
 // server rack at Pier 70) over a ring on the street where the cab stops, under a column of light in the run's color
 // that shows from afar (waterfront/light-beam.js, the same as at a challenge). Original shapes, vertex colours, no
-// texture: each thing is one mesh, one draw call. The pallet glows as its chips heat up.
+// texture: each thing is one mesh, one draw call.
+//
+// To see from the chase camera, without the card: the pallet glows as its chips heat up; the starter also rides in a jar
+// as big as a barrel on the rear deck, where it sinks when it is cold and swells over the rim when it is hot. When
+// something happens to the cargo (runs.mjs EVENTS), a veil of light goes up around the car, pale blue or orange.
 //
 // The cargo rides as a child of the cab's own body (index.js finds it), so it follows the car's pose, its pitch and
 // roll and the renderer's smoothing exactly, with no lag.
@@ -54,6 +58,21 @@ export function jarGeometry() {
     part(cyl(0.09, 0.09, 0.01, 14), '#6f7a7c', { y: 0.005 }),
   ]);
 }
+
+/** The big jar on the rear deck (its foot at y 0, as the small one in size: BIG makes it 0.5 m high): the glass, open at
+ * the top, with a strap; and the starter in it, on its own, so that it can rise (its foot at the rim, 1 high at rest). */
+export function bigJarGeometry() {
+  return merge([
+    part(cyl(0.085, 0.085, 0.19, 18), '#b9d3d6', { y: 0.095 }),
+    part(cyl(0.09, 0.09, 0.014, 18), '#d25a3c', { y: 0.125 }),
+    part(cyl(0.089, 0.089, 0.01, 18), '#e6f0f0', { y: 0.186 }),
+    part(box(0.1, 0.06, 0.004), '#f4ead2', { y: 0.07, z: -0.087 }),
+    part(box(0.1, 0.06, 0.004), '#f4ead2', { y: 0.07, z: 0.087 }),
+    part(cyl(0.092, 0.092, 0.012, 18), '#6f7a7c', { y: 0.006 }),
+  ]);
+}
+export const starterGeometry = () => merge([part(new T.SphereGeometry(0.08, 18, 9, 0, Math.PI * 2, 0, HALF_PI), '#f1e2bd')]);
+const BIG = 2.7, RIM = 0.19;
 
 /** The pallet of compute bricks (its foot at y 0, about 0.9 by 0.56 m: it fits a cab's rear deck): a wooden pallet,
  * six dark bricks with heat-sink fins and amber status lights, two yellow straps. */
@@ -192,24 +211,32 @@ function mesh(geometry, mat, name) {
 const GLOW = Object.freeze([0.95, 0.2, 0.02]);
 
 /**
- * The cargo in the cab. ride(kind, body, at) puts the jar ('dough') or the pallet ('bricks') in `body` (the cab's
- * body group: the cargo follows its pose) at `at` ([x, y, z] in the cab's frame, facing -z); drop() takes it out;
- * heat(k) makes the pallet glow (0 cold to 1 at the shutdown), so the chase camera shows it without the card;
- * info() { riding, kind, at }.
+ * The cargo in the cab. ride(kind, body, at, size, deck) puts the jar ('dough') or the pallet ('bricks') in `body` (the
+ * cab's body group: the cargo follows its pose) at `at` ([x, y, z] in the cab's frame, facing -z), and with `deck` the big
+ * jar there as well; drop() takes it out; heat(k), 0 cold to 1 hot, makes the pallet glow and the starter rise, so the
+ * chase camera shows it without the card; info() { riding, kind, at }.
  */
 export function createCargoModel() {
   const mat = material(), hot = material();
   const things = { dough: mesh(jarGeometry(), mat, 'Starter jar'), bricks: mesh(crateGeometry(), hot, 'Compute brick pallet') };
-  for (const m of Object.values(things)) m.castShadow = true;
+  const jar = mesh(bigJarGeometry(), mat, 'Starter barrel'), starter = mesh(starterGeometry(), mat, 'Starter');
+  for (const m of [...Object.values(things), jar, starter]) m.castShadow = true;
   let riding = null, where = null, glow = 0;
+  /** The starter in the big jar: sunk under the rim (cold), a low dome (right), swollen over the rim (hot). */
+  function rise(k) {
+    const wide = 1 + 0.45 * Math.max(0, k - 0.5);
+    starter.scale.set(BIG * wide, BIG * (0.15 + 2.1 * k * k), BIG * wide);
+    starter.updateMatrix();
+  }
   return {
     heat(k) {
       const q = Math.round(Math.min(1, Math.max(0, k || 0)) * 40) / 40;
       if (q === glow) return;
       glow = q;
-      hot.emissive.setRGB(GLOW[0] * q, GLOW[1] * q, GLOW[2] * q);
+      if (riding === things.dough) rise(q);
+      else hot.emissive.setRGB(GLOW[0] * q, GLOW[1] * q, GLOW[2] * q);
     },
-    ride(kind, body, at, size = 1) {
+    ride(kind, body, at, size = 1, deck = null) {
       const m = things[kind];
       if (!m || !body?.add) return false;
       if (riding && riding !== m) this.drop();
@@ -219,18 +246,52 @@ export function createCargoModel() {
       m.updateMatrix();
       m.visible = true;
       riding = m; where = at;
+      if (kind === 'dough' && deck) {
+        for (const [big, up] of [[jar, 0], [starter, RIM * BIG]]) {
+          if (big.parent !== body) body.add(big);
+          big.position.set(deck[0], deck[1] + up, deck[2]);
+          big.scale.setScalar(BIG);
+          big.updateMatrix();
+          big.visible = true;
+        }
+        rise(glow);
+      }
       return true;
     },
     drop() {
-      if (riding) { riding.visible = false; riding.parent?.remove(riding); }
-      riding = null; where = null;
       this.heat(0);
+      for (const m of [riding, jar, starter]) if (m) { m.visible = false; m.parent?.remove(m); }
+      riding = null; where = null;
     },
     /** Is the cargo in this body now? */
     inside: (body) => Boolean(riding && riding.parent === body),
     info: () => ({ riding: Boolean(riding?.visible), kind: riding ? riding.name : null, at: where ? where.map((v) => +v.toFixed(2)) : null, glow,
       triangles: riding ? riding.geometry.attributes.position.count / 3 : 0 }),
-    dispose() { this.drop(); for (const m of Object.values(things)) m.geometry.dispose(); mat.dispose(); hot.dispose(); },
+    dispose() { this.drop(); for (const m of [...Object.values(things), jar, starter]) m.geometry.dispose(); mat.dispose(); hot.dispose(); },
+  };
+}
+
+/**
+ * The veil of light around the car while something happens to the cargo: pale blue for cold, orange for heat; it widens
+ * and is gone in the event's two seconds. The light columns' own shader, so nothing new to compile. From inside (the
+ * cabin camera) it does not show. show(x, y, z, k (0 to 1: how far through), cold); hide().
+ */
+export function createVeil(scene) {
+  const veil = createBeam(beamGeometry(3.4, 2.6), '#ffffff');
+  veil.name = 'Cold chain veil';
+  veil.visible = false;
+  scene?.add?.(veil);
+  return {
+    show(x, y, z, k, cold) {
+      veil.position.set(x, y, z);
+      veil.scale.setScalar(0.9 + 0.7 * k);
+      veil.material.uniforms.color.value.set(cold ? '#a9dcff' : '#ff8a3c');
+      veil.material.uniforms.opacity.value = 0.8 * Math.sin(Math.PI * Math.min(1, 0.12 + 0.88 * k));
+      veil.visible = true;
+    },
+    hide() { veil.visible = false; },
+    info: () => veil.visible,
+    dispose() { scene?.remove?.(veil); veil.geometry.dispose(); veil.material.dispose(); },
   };
 }
 

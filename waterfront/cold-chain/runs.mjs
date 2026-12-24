@@ -55,9 +55,9 @@ export const RUNS = Object.freeze({
     cost: 600,
     pickup: Object.freeze({ x: -2172.6, z: -1372.2, mark: Object.freeze({ x: -2171.9, z: -1367.8 }), street: 'Jefferson St', district: 'north-beach', name: 'Bakery counter', area: 'the Wharf' }),
     drop: Object.freeze({ x: -100.3, z: 1626.9, mark: Object.freeze({ x: -97.3, z: 1629.8 }), street: 'South Park', district: 'financial-district-south-beach', name: 'Brioche Labs', area: 'South Park' }),
-    /** The words: the page's line, the offer's line, the run's first line, the button, the page's lesson. */
+    /** The words: the page's line, the offer's line, the run's first line, the button, the cargo's word in the record, the page's lesson. */
     offer: 'A starter older than the bridge, for an $18-toast startup.',
-    card: 'Deliver the dough warm', go: 'Keep it green', button: 'Buy \u00b7 $6',
+    card: 'Deliver the dough warm', go: 'Keep it green', button: 'Buy \u00b7 $6', short: 'Starter',
     tip: 'a sprint cools it, a stop warms it.',
   }),
   bricks: Object.freeze({
@@ -68,7 +68,7 @@ export const RUNS = Object.freeze({
     pickup: Object.freeze({ x: 510.4, z: 1329.8, mark: Object.freeze({ x: 514.9, z: 1330 }), street: 'The Embarcadero', district: 'financial-district-south-beach', name: 'Pier 30-32', area: 'the Embarcadero' }),
     drop: Object.freeze({ x: 540.6, z: 3840.7, mark: Object.freeze({ x: 545.1, z: 3840.4 }), street: 'Illinois St', district: 'potrero-hill', name: 'Cauldron Mind rack', area: 'Pier 70' }),
     offer: 'Hot AI chips, for Cauldron Mind\u2019s rack.',
-    card: 'Keep the chips cool', go: 'Keep moving!', button: 'Load',
+    card: 'Keep the chips cool', go: 'Keep moving!', button: 'Load', short: 'AI chips',
     tip: 'keep moving; hard stops and bumps heat them.',
   }),
 });
