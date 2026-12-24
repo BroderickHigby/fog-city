@@ -12,14 +12,19 @@ import * as THREE from 'three';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { farHullAttributes } from './hulls.mjs';
 import { MASK } from './mask-layout.mjs';
+import { farCastUniform, setCityMask } from '../look/far-shadow.js';
 import { installFarCityShader, litRoomsTexture } from './shader.js';
 
 function enabled() {
   try { return new URLSearchParams(globalThis.location?.search ?? '').get('farCity') !== '0'; } catch { return true; }
 }
+/** ?farCity=force: also on a software renderer (review pictures). */
+function forced() {
+  try { return new URLSearchParams(globalThis.location?.search ?? '').get('farCity') === 'force'; } catch { return false; }
+}
 
 export function createFarCity({ assetRoot = CITY_ASSET_ROOT, software = false } = {}) {
-  const on = enabled() && !software;
+  const on = enabled() && (!software || forced());
   // A 1 x 1 stand-in until the mask arrives: the shader reads fcFarMaskRect.w and paints nothing from it.
   const blank = new THREE.DataTexture(new Uint8Array([128, 255, 0, 255]), 1, 1, THREE.RGBAFormat);
   blank.needsUpdate = true;
@@ -27,6 +32,7 @@ export function createFarCity({ assetRoot = CITY_ASSET_ROOT, software = false } 
     fcFarMask: { value: blank },
     fcFarMaskRect: { value: new THREE.Vector4(MASK.x0, MASK.z0, 1 / MASK.spanM, 0) },
     fcFarLit: { value: null },
+    fcFarCast: farCastUniform,
   };
   const stats = { cells: 0, hulls: 0, towers: 0, piers: 0, walls: 0, vertices: 0, mask: on ? 'idle' : 'off', software, shader: false };
   let mask = null, lit = null, disposed = false;
@@ -52,6 +58,7 @@ export function createFarCity({ assetRoot = CITY_ASSET_ROOT, software = false } 
       mask.needsUpdate = true;
       uniforms.fcFarMask.value = mask;
       uniforms.fcFarMaskRect.value.w = 1;
+      setCityMask(mask);
       stats.mask = 'ready';
     }, undefined, (err) => { stats.mask = 'failed'; console.warn('[far-city] city mask', err?.message ?? err); });
   }
@@ -80,6 +87,7 @@ export function createFarCity({ assetRoot = CITY_ASSET_ROOT, software = false } 
     info() { return { ...stats }; },
     dispose() {
       disposed = true;
+      if (mask) setCityMask(null);
       mask?.source?.data?.close?.();
       mask?.dispose();
       lit?.dispose();
