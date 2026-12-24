@@ -54,7 +54,11 @@ test("Jump there puts the cab on the waypoint's street, and does nothing without
   // A number that gets lost in the car's state costs the speed, not the game (Dec 24, 2026: a blast without a
   // place made the speed "NaN", and the game stopped): the car stands where it was, and W drives it on.
   const lost = await page.evaluate(() => {
-    const w = (window as unknown as W).__waterfront, was = w.info().car;
+    const w = (window as unknown as W).__waterfront;
+    // (one step first: the game goes back to the last place that a step or a frame has seen, and on a slow machine
+    // no frame has come since the jump)
+    w.advance(1);
+    const was = w.info().car;
     w.placeCar(was.x, was.z, was.heading, NaN);
     w.advance(5);
     const stood = w.info();
