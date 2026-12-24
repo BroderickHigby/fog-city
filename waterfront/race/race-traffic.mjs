@@ -107,6 +107,14 @@ export const clearKeepOut = (course, { step = 8, margin = 1 } = {}) => (course.c
   }
   return zones;
 });
+/**
+ * The parked cars a race takes off its street. The opening race and a big field: every one on the course. (24 cars came
+ * off a grid as wide as the street and met two rows of parked cars 40 m on: they stood there in a heap, and behind each
+ * wreck again. Simulated from 3 to 20 s after green on the ten courses with parked cars, the field's cars stood 16 to 45
+ * car-seconds between the rows, 0 to 20 without them.) A field of eight or fewer: those round its grid and on the
+ * stretches the course names.
+ */
+export const raceKeepOut = (course, slots, big = false) => (course.opening || big ? courseKeepOut(course) : [...gridKeepOut(course, slots), ...clearKeepOut(course)]);
 /** The same round a grid (field.mjs gridSlots): its rows, and the metres in front of them where the field pulls away. */
 export function gridKeepOut(course, slots, { ahead = 40, step = 8, margin = 2.5 } = {}) {
   const at = slots.map((p) => p.s), zones = [];
