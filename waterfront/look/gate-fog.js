@@ -44,7 +44,7 @@ vec3 gateFog(vec3 lin, vec3 eye, vec3 ray, float reach, float haze, vec3 hazeCol
   vec3 sum = vec3(0.0);
   for (int i = 0; i <= ${GATE.steps}; i++) {
     vec3 p = eye + ray * t;
-    float top = gateTop(p.xz), here = smoothstep(0.0, 34.0, top - p.y);
+    float top = gateTop(p.xz), here = smoothstep(0.0, 1.0, (top - p.y) / (top * 0.9 + 8.0)); // thins out all the way up: hills fade, no hard strips
     float inside = i == 0 ? 0.0 : (before + here) * 0.5;
     before = here;
     if (inside > 0.0) {

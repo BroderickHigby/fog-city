@@ -33,6 +33,12 @@ test('the wave that sizes the clouds closes behind the viewer', () => {
   assert.ok(Math.abs(turns - Math.round(turns)) < 1e-9, `${turns} waves in a whole turn`);
 });
 
+test('far from the middle of the map the clouds keep their shape', () => {
+  const slides = [...STRIP_FUNCS.matchAll(/past \/ ([\d.]+)/g)].map((m) => Number(m[1]));
+  assert.equal(slides.length, 2);
+  for (const d of slides) assert.ok(12000 / d < 0.4, 'the slide changes with the bearing: at 1 a cloud becomes a band');
+});
+
 test('fog keeps its flat bank; the other weathers take the strip', () => {
   for (const id of WEATHER_IDS) {
     const share = PRESETS[id].clouds?.strip ?? 1;

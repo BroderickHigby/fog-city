@@ -23,7 +23,7 @@ import { trailerLightFromParams, trailerSettings, trailerSunrise, installSoftSha
 import { createPost } from './post.js';
 import { nearGate } from './gate-fog.js';
 import { createFarShadow, farCastUniform } from './far-shadow.js';
-import { filterDepthComparisons } from './depth-filter.js';
+import { filterDepthComparisons, smoothShadowEdges } from './depth-filter.js';
 import { fitShadow, shadowReach } from './shadow-fit.js';
 import { createCinema } from './cinema.js';
 import { cinemaLights } from './cinema-lights.js';
@@ -43,7 +43,7 @@ function patchChunks(mipBias, edge = 0.06, manualShadows = false) {
       float lookEdge = min( min( shadowCoord.x, 1.0 - shadowCoord.x ), min( shadowCoord.y, 1.0 - shadowCoord.y ) );
       shadow = mix( 1.0, shadow, smoothstep( 0.0, LOOK_SHADOW_EDGE, lookEdge ) );
     `;
-    const filtered = manualShadows ? filterDepthComparisons(pcf, fade) : pcf.replace(anchor, fade + anchor);
+    const filtered = manualShadows ? filterDepthComparisons(pcf, fade) : smoothShadowEdges(pcf).replace(anchor, fade + anchor);
     T.ShaderChunk.shadowmap_pars_fragment = `#ifndef LOOK_SHADOW_EDGE\n#define LOOK_SHADOW_EDGE ${Math.max(0.001, Number(edge) || 0.06).toFixed(3)}\n#endif\n` + filtered;
   }
   if (mipBias) {
