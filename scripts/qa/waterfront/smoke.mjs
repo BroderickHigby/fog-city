@@ -26,7 +26,7 @@ await fs.mkdir(out, { recursive: true });
 const software = process.env.WATERFRONT_PROFILE === 'ci-swiftshader';
 const MENU_MS = Number(process.env.SMOKE_MENU_MS ?? (software ? 300000 : 180000));
 const DRIVE_MS = 60000, WATCH_MS = Number(process.env.SMOKE_WATCH_MS ?? 20000);
-const REST_MS = Number(process.env.SMOKE_REST_MS ?? (software ? 240000 : 120000));
+const REST_MS = Number(process.env.SMOKE_REST_MS || (software ? 240000 : 120000));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // A step that never answers (a page.evaluate on a page whose main thread is stuck, a browser that will not
 // close) fails after `ms` with its name, so the run reports where it stopped. (2026-12-14: every WebKit run

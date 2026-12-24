@@ -77,6 +77,10 @@ jobs:
         if: matrix.browser == 'firefox' || matrix.browser == 'webkit'
         env:
           SMOKE_HEADED: '1'
+          # (WebKit on the runner takes about 4 min to download and unpack the rest of the city after the start
+          # area: rest-asked at 43-47 s, full-world at 284 s on 2026-12-24, where Chrome and Firefox take well
+          # under 1 min. 240 s was too tight; 7 min still fails a rest that never comes.)
+          SMOKE_REST_MS: ${{ matrix.browser == 'webkit' && '420000' || '' }}
         run: xvfb-run -a -s '-screen 0 1280x1024x24' node scripts/qa/waterfront/smoke.mjs "$SITE" "$RUNNER_TEMP/smoke" ${{ matrix.browser }}
       # (says plainly on the run page what this hour's check covered: a Firefox failure keeps the run green, so
       # without this line a green run would hide that Firefox was not checked)
