@@ -104,13 +104,17 @@ export const DAX_DRIVE = Object.freeze({
   }),
 });
 
+/** Going round a car: from this closing speed (m/s) he checks that he has `spare` times the time he needs to move across. */
+const ROUND = Object.freeze({ closing: 8, spare: 1.4 });
+/** Out of a bend he feeds the gas in: `cut` of it is held back while his nose is `to` rad or more off the street's line, none under `from`. */
+const EXIT = Object.freeze({ cut: .5, from: .2, to: .8 });
+/** Making way: from this far ahead of the player (m); a player this far off the street's middle (m) shows his side. */
+const WAY = Object.freeze({ ahead: 80, sure: .8 });
 /**
  * A driver in a big field (field.mjs, over eight cars; ctx.pack): how long he waits behind a racer who blocks a full
  * corner (s) before he goes round, and what a full chase (ctx.chase 1) adds: a share of the top speed on the straights,
  * and boost units a second.
  */
-/** Making way: from this far ahead of the player (m); a player this far off the street's middle (m) shows his side. */
-const WAY = Object.freeze({ ahead: 80, sure: .8 });
 export const PACK_DRIVE = Object.freeze({ queue: 2.5, rejoin: Object.freeze({ clear: 140, share: .6, most: 300 }), top: .16, nosPerS: 7 });
 
 /** Run wide: more than `past` m outside the carriageway and heading out of it by `heading` rad, he comes down to `speed` m/s. */
@@ -495,10 +499,13 @@ function keptLine(d, near, v, ctx) {
 function speedCaps(d, near, ctx, block, v, round = false) {
   let cap = Infinity, hold = null;
   // (a car straight ahead in his present line: never into its back, whatever line he wants; on a way
-  // round that the path test has found clear, that test keeps him off it)
-  if (!round) for (const P of carsOf(ctx)) {
-    if (!(P.s > near.s && P.s - near.s < 120 && Math.abs(P.d - near.d) < 2 * CAR.halfWidth + .25)) continue;
+  // round that the path test has found clear, that test keeps him off it, unless he comes up on it faster than
+  // he can move across: a wreck, at race speed)
+  const across = 2 * CAR.halfWidth + .25;
+  for (const P of carsOf(ctx)) {
+    if (!(P.s > near.s && P.s - near.s < 120 && Math.abs(P.d - near.d) < across)) continue;
     const gap = P.s - near.s - 2 * CAR.halfLength, bv = Math.max(0, P.speed ?? 0);
+    if (round && (v - bv < ROUND.closing || gap / (v - bv) > ROUND.spare * (across - Math.abs(P.d - near.d)) / acrossRate(v))) continue;
     cap = Math.min(cap, Math.max(0, bv + 1.5 * (gap - 1.5 - DAX_DRIVE.follow * Math.max(0, v - bv))), Math.sqrt(bv * bv + 2 * DAX_DRIVE.stopBrake * Math.max(0, gap - 1.5)));
   }
   if (block) {
@@ -649,7 +656,8 @@ export function daxDrive(d0, ctx) {
     brakePlan: st.brake, grip: st.grip,
     // (going round a car at a crawl he looks close, so the car turns as tight as the way round needs)
     lookMin: line.why === 'round' && v < 10 ? W.lookClose : undefined });
-  let input = { ...a, boost: false };
+  const nose = clamp((Math.abs(wrap(c.heading - route.at(near.s).heading)) - EXIT.from) / (EXIT.to - EXIT.from), 0, 1);
+  let input = { ...a, throttle: a.throttle * (1 - EXIT.cut * nose), boost: false };
   // Boost: to pass, to answer a pass, to hold the player off, and on the long straights.
   const call = boostCall(d, near, v, ctx);
   let press = call.press && a.brake === 0 && !eased;

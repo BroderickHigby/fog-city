@@ -203,7 +203,11 @@ export function stepRivals(list0, ctx) {
   const events = [], hits = [];
   const views = list.map((it) => viewOf(it, ctx));
   const pack = ctx.pack ?? list.length >= CHASE.cars; // (more than the eight cars of a small field: rival-driver.mjs PACK_DRIVE)
-  if (pack) for (const it of list) it.slow = ctx.racing && movedSpeed(it.d, ctx.dt) < JAM_PASS.speed ? (it.slow ?? 0) + ctx.dt : 0;
+  if (pack) for (const it of list) {
+    // (out of a jam or just put back, a car stays so until it is up to speed: solid at once, the next one hit it at 80 mph)
+    const v = movedSpeed(it.d, ctx.dt), jammed = (it.slow ?? 0) >= JAM_PASS.seconds || (it.d.grace ?? 0) > 0;
+    it.slow = !ctx.racing ? 0 : v < JAM_PASS.speed ? (it.slow ?? 0) + ctx.dt : jammed && v < JAM_PASS.away ? Math.max(JAM_PASS.seconds, it.slow ?? 0) : 0;
+  }
   for (let i = 0; i < list.length; i++) {
     const it = list[i];
     if (it.out || it.loose) continue; // (a loose car, loose-cars.mjs: the others see it and steer round it)
@@ -257,10 +261,10 @@ const lookOf = (c, viewer) => (viewer && Math.hypot(c.x - viewer.x, c.z - viewer
 
 /**
  * A corner that 24 cars reach together can lock solid. Out of the player's sight, a car that has stood `seconds` s and the
- * others are nothing to each other until it is under way, so the jam drains; so are two that would otherwise appear one
+ * others are nothing to each other until it is under way (`away` m/s), so the jam drains; so are two that would otherwise appear one
  * inside the other (`inside` m between their middles). Within `view` m of the player every car is solid to every other.
  */
-export const JAM_PASS = Object.freeze({ speed: 3, seconds: 1, view: 80, inside: 1.6 });
+export const JAM_PASS = Object.freeze({ speed: 3, seconds: 1, away: 30, view: 80, inside: 1.6 });
 function passThrough(a, b, viewer) {
   if (a.loose || b.loose || !viewer) return false;
   const p = a.d.car, q = b.d.car;
