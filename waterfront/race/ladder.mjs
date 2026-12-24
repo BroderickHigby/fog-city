@@ -9,7 +9,8 @@
 // Dax wager and the purse:
 //  - 1st: PRIZE.first, and PRIZE.firstStep more for each level above 1 (a harder race pays more);
 //  - 2nd: $500; 3rd: $200;
-//  - 4th or worse: the player pays, more the further back (PRIZE.back), as leaving the race does.
+//  - 4th or worse: the player pays, more the further back (PRIZE.back over the field of eight, spread over a
+//    bigger one: in 24 cars the last fifth pays what 7th and 8th of eight do), as leaving the race does.
 
 export const PRIZE = Object.freeze({
   first: 100000, // cents, level 1
@@ -22,13 +23,13 @@ export const PRIZE = Object.freeze({
 /** Leaving a ladder race after Go costs what last place does (forfeit.mjs books it). */
 export const FORFEIT_CENTS = 100000;
 
-/** What a ladder race of `level` pays the player for finishing at `position` (1 is first), cents: negative is owed. */
-export function prizeFor(position, level) {
+/** What a ladder race of `level` pays the player for finishing at `position` (1 is first) of `cars`, cents: negative is owed. */
+export function prizeFor(position, level, cars = 8) {
   if (!(level >= 1) || !(position >= 1)) return 0;
   if (position === 1) return PRIZE.first + PRIZE.firstStep * (Math.round(level) - 1);
   if (position === 2) return PRIZE.second;
   if (position === 3) return PRIZE.third;
-  return PRIZE.back[Math.min(position - 4, PRIZE.back.length - 1)];
+  return PRIZE.back[Math.min(Math.floor((position - 4) * PRIZE.back.length / Math.max(PRIZE.back.length, cars - 3)), PRIZE.back.length - 1)];
 }
 
 /** "$1,250" for 125000 cents (whole dollars; the sign is the caller's). */
