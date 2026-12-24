@@ -9,7 +9,7 @@ pt.views.raceUi = () => {
   return {
     // (on a desktop the button is drawn only on a touch screen: style.css hides it, T is the way; `shown` is its own state)
     button: start ? { shown: !start.hidden, drawn: shown(start), disabled: Boolean(start.disabled), label: text(start) } : null,
-    list: shown(list) ? [...list.querySelectorAll('button')].map((b) => text(b)) : null,
+    list: shown(list) ? [...list.querySelectorAll('button:not([aria-label="Close"])')].map((b) => text(b)) : null,
     card: shown(card) ? { title: text($('race-card-title')), text: text($('race-card-text')), lines: [...($('race-card-lines')?.children ?? [])].map((r) => text(r)) } : null,
     actions: shown($('race-actions')),
     notice: shown($('notice')) ? text($('notice')) : null,

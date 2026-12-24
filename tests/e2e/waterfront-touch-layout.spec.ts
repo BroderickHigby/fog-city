@@ -817,6 +817,60 @@ test("a fare shift's box, Dax's challenge and the end of a fare lie on no touch 
   }
 });
 
+test("a phone player gets out of the list of races without a race, whichever way the phone is held", async ({ page }) => {
+  // Found by the playthrough bots (2026-12-24): only Escape closed the list, and a phone has no such key. The next tap started a race.
+  await page.route("**/waterfront/main.js*", route => route.fulfill({
+    contentType: "text/javascript",
+    body: `
+      import { createCourseMenu } from '/waterfront/race/field-game.js';
+      const $ = id => document.getElementById(id);
+      document.body.classList.add('city-ready', 'playing');
+      $('intro').hidden = true;
+      $('hud').hidden = $('race-start').hidden = $('touch-interact').hidden = false;
+      $('race-start').textContent = 'Race · $1,000';
+      const route = { at: s => ({ x: s, z: s * s / 900 }) };
+      const courses = Array.from({ length: 12 }, (_, i) => ({ id: 'c' + i, name: 'Course ' + (i + 1), level: i, length: 3000, laps: 1, start: 0, finish: 900, route, startPose: { x: i * 500, z: 0 } }));
+      window.picked = [];
+      const list = window.raceList = createCourseMenu({ onPick: id => window.picked.push(id) });
+      $('race-start').onclick = () => (list.isOpen() ? list.pickSelected() : list.open(courses, 0, 0));
+    `,
+  }));
+  await page.setViewportSize({ width: 863, height: 360 });
+  await page.goto("/waterfront/");
+  const list = page.locator("#race-courses"), rows = list.locator("button[data-course]"), close = list.getByRole("button", { name: "Close" });
+  const sticks = page.locator("#touch .thumbstick").first();
+  await expect(sticks).toBeVisible();
+  for (const [width, height] of [[863, 360], [802, 293], [412, 839]] as const) {
+    await test.step(`${width} × ${height}`, async () => {
+      await page.setViewportSize({ width, height });
+      const screen = { left: 0, right: width, top: 0, bottom: height };
+      await page.locator("#race-start").tap();
+      await expect(rows).toHaveCount(12);
+      await expectInsideSafeArea(list, screen);
+      expect((await list.boundingBox())!.height, "the list uses the height of the screen").toBeGreaterThan(height - 24);
+      await expect(sticks, "the driving controls wait under the list").toBeHidden();
+      // the last course is in reach, and the way out stays on the screen beside it
+      await rows.last().scrollIntoViewIfNeeded();
+      await expectInsideSafeArea(rows.last(), screen);
+      await expectInsideSafeArea(close, screen);
+      const button = (await close.boundingBox())!;
+      expect(Math.min(button.width, button.height)).toBeGreaterThanOrEqual(44);
+      await close.tap();
+      await expect(list).toBeHidden();
+      await expect(sticks).toBeVisible();
+      // a tap on the street beside it does the same
+      await page.locator("#race-start").tap();
+      await expect(list).toBeVisible();
+      await page.touchscreen.tap(4, height / 2);
+      await expect(list).toBeHidden();
+    });
+  }
+  expect(await page.evaluate(() => (window as unknown as { picked: string[] }).picked), "no race started").toEqual([]);
+  await page.locator("#race-start").tap();
+  await rows.nth(1).tap();
+  expect(await page.evaluate(() => (window as unknown as { picked: string[] }).picked)).toEqual(["c1"]);
+});
+
 test("Drive free restores the menu race once the last passenger has left", async ({ page }) => {
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1000));
