@@ -16,12 +16,25 @@ export function loopHud({ openingRun = false, racePhase = 'idle', runPhase = 'of
   return parkRide || runPhase === 'race' || runPhase === 'fare';
 }
 
+/**
+ * On for any other fare or shift while the player is in the cab (owner, 2026-12-24, his pictures of a shift on
+ * his Mac): the same extras go, with its own class. `loop-hud` also keeps online play quiet, and an ordinary
+ * fare must not do that. Free roam with no fare keeps its full screen.
+ */
+export function driveHud({ loop = false, fare = null, shiftOn = false, walking = false } = {}) {
+  return !loop && !walking && (shiftOn || fare === 'pickup' || fare === 'drop');
+}
+
+const D = 'body.drive-hud';
 const H = 'body.loop-hud';
 export const LOOP_HUD_CSS = [
   // (gone for the whole loop)
   `${H} #hud header small, ${H} #place, ${H} .shift-meter, ${H} #race-start, ${H} #pg-open, ${H} #pg-way, ${H} #album-photo-btn,`
   + ` ${H} #sticky-next, ${H} #sticky-arrow, ${H} #caption-toggle, ${H} #bayfm-line, ${H} #notice, ${H} #act-prompt, ${H} #act-hint,`
   + ` ${H} #race-start-hint, ${H} #sticky-toast small, ${H} #sticky-toast b + *, ${H} #pg-toast, ${H} #sticky-finish-note small { display: none !important; }`,
+  // (an ordinary fare or shift: one direction cue, the map card with its street, and the fare's own card)
+  `${D} #hud header small, ${D} #place, ${D} .shift-meter, ${D} #race-start, ${D} #pg-open, ${D} #album-photo-btn, ${D} #sticky-next,`
+  + ` ${D} #sticky-arrow, ${D} #bayfm-line, ${D} #caption-toggle, ${D} #act-hint, ${D} #act-prompt, ${D} #notice:empty { display: none !important; }`,
   // (the fare: the clock only, not the price)
   `${H} #trip-meter > div:first-child { display: none !important; }`,
   // (the small map card: the turn arrow and its distance, not the street name or the Find a fare button)

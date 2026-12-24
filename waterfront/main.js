@@ -2690,7 +2690,9 @@ async function start() {
     if (riding?.tram && performance.now() < tramRefused) actPrompt = { label: 'No room to step off here', action: null };
     if (race.locked() && !walking.player && !race.canLeave(car)) actPrompt = { label: '', action: null };
     const navigating = fare?.parkRide && fareTarget(fare) && !walking.player && !riding;
-    if (navigating) actPromptView.hide();
+    // ("Stop to get out" while driving the taxi says nothing a player needs: the F prompt shows once stopped)
+    const idleHint = !walking.player && !riding && !actPrompt.action && actPrompt.label === 'Stop to get out';
+    if (navigating || idleHint) actPromptView.hide();
     else actPromptView.set(actPrompt.label, Boolean(actPrompt.action));
     const action = $('touch-interact');
     action.hidden = !actPrompt.action;

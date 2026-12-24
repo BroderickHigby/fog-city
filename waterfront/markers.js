@@ -18,19 +18,46 @@ export function createMarkers(scene, ground, fallbackRider) {
   const ring = new T.Mesh(new T.RingGeometry(3.5, 4.2, 80), paint);
   ring.rotation.x = -Math.PI / 2;
   group.add(ring);
-  const fill = new T.MeshBasicMaterial({ color: '#b4ffcf', side: T.DoubleSide, transparent: true, opacity: 0.2, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-  const disc = new T.Mesh(new T.CircleGeometry(3.5, 64), fill);
+  // (owner, 2026-12-24: "The color of the drop off should look a lot better". The stop is a pool of light on
+  // the road, soft at its edge and brightest at the band, with a low curtain of light that rises from the band
+  // and fades upward, as in racing games' checkpoints. Two small shaders, no textures: no new memory.)
+  const fill = new T.ShaderMaterial({
+    uniforms: { color: { value: new T.Color('#b4ffcf') }, opacity: { value: 0.2 } },
+    vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 color; uniform float opacity; varying vec2 vP;'
+      + ' void main(){ float r = length(vP) / 3.85; float band = exp(-pow((r - 1.0) * 9.0, 2.0)); float pool = smoothstep(1.35, 0.0, r) * 0.45;'
+      + ' gl_FragColor = vec4(color, clamp((pool + band) * opacity * 2.4, 0.0, 1.0));\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }',
+    transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2,
+  });
+  const disc = new T.Mesh(new T.CircleGeometry(5.2, 64), fill);
   disc.rotation.x = -Math.PI / 2;
   group.add(disc);
+  const CURTAIN_H = 2.6;
+  const curtainMat = new T.ShaderMaterial({
+    uniforms: { color: { value: new T.Color('#b4ffcf') }, opacity: { value: 0.5 }, time: { value: 0 } },
+    vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 color; uniform float opacity; uniform float time; varying vec2 vU;'
+      + ' void main(){ float fade = pow(1.0 - vU.y, 1.8); float shimmer = 0.82 + 0.18 * sin(vU.x * 75.398 + time * 2.5);'
+      + ' gl_FragColor = vec4(color, fade * shimmer * opacity);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }',
+    transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, fog: false,
+  });
+  const curtain = new T.Mesh(new T.CylinderGeometry(3.85, 3.85, CURTAIN_H, 64, 1, true).translate(0, CURTAIN_H / 2, 0), curtainMat);
+  curtain.renderOrder = 5;
+  group.add(curtain);
   const COLUMN_H = 60;
-  const glow = (opacity) => new T.MeshBasicMaterial({ color: '#b4ffcf', transparent: true, opacity, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, fog: false });
-  const column = new T.Group();
-  for (const [r, o] of [[1.3, 0.22], [0.4, 0.6]]) {
-    const m = new T.Mesh(new T.CylinderGeometry(r, r, COLUMN_H, 20, 1, true).translate(0, COLUMN_H / 2, 0), glow(o));
-    m.renderOrder = 5;
-    m.userData.opacity = o;
-    column.add(m);
-  }
+  // One soft beam: brightest along its middle, clear at its sides and fading out toward the top. It is drawn
+  // over the picture, not added to it: added light turned white against the sky and lost its color.
+  const beamMat = new T.ShaderMaterial({
+    uniforms: { color: { value: new T.Color('#b4ffcf') }, opacity: { value: 0 } },
+    vertexShader: 'varying vec3 vN; varying vec3 vV; varying float vH; void main(){ vec4 p = modelViewMatrix * vec4(position, 1.0);'
+      + ' vN = normalMatrix * normal; vV = -p.xyz; vH = uv.y; gl_Position = projectionMatrix * p; }',
+    fragmentShader: 'uniform vec3 color; uniform float opacity; varying vec3 vN; varying vec3 vV; varying float vH;'
+      + ' void main(){ float mid = abs(dot(normalize(vN.xz), normalize(vV.xz))); float a = pow(mid, 3.0) * pow(1.0 - vH, 1.3);'
+      + ' gl_FragColor = vec4(mix(color, vec3(1.0), 0.25 * pow(mid, 12.0)), a * opacity);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }',
+    transparent: true, depthWrite: false, side: T.FrontSide, fog: false,
+  });
+  const column = new T.Mesh(new T.CylinderGeometry(1.5, 1.5, COLUMN_H, 24, 1, true).translate(0, COLUMN_H / 2, 0), beamMat);
+  column.renderOrder = 5;
   group.add(column);
   const halo = new T.Mesh(new T.RingGeometry(0.57, 0.65, 48), paint);
   halo.rotation.x = -Math.PI / 2;
@@ -54,9 +81,12 @@ export function createMarkers(scene, ground, fallbackRider) {
   return function show(fare, target, seconds, car) {
     group.visible = !!target;
     if (!target) return arrows(null);
-    paint.color.set(fare.phase === 'pickup' ? '#97f0c7' : '#ffd58c');
+    // (pickup green, drop-off warm gold: saturated enough to read on gray asphalt and in golden-hour light)
+    paint.color.set(fare.phase === 'pickup' ? '#5df2a8' : '#ffb340');
     arrows(fare.streetRoute, target, car, paint.color);
-    fill.color.copy(paint.color);
+    fill.uniforms.color.value.copy(paint.color);
+    curtainMat.uniforms.color.value.copy(paint.color);
+    curtainMat.uniforms.time.value = seconds;
     const { x, z, heading } = target,
       y = ground(x, z);
     // Keep the destination legible on the approach, then clear the view of the
@@ -65,7 +95,10 @@ export function createMarkers(scene, ground, fallbackRider) {
     const approach = T.MathUtils.smoothstep(distance, 7, 22);
     // (the band stays bright at the door; it pulses so it reads against white road paint)
     paint.opacity = 0.62 + 0.18 * approach + 0.12 * Math.sin(seconds * 4);
-    fill.opacity = 0.12 + 0.1 * approach;
+    fill.uniforms.opacity.value = 0.16 + 0.12 * approach;
+    // (the curtain is full on the approach and fades to a hint at the door, so the curb and the rider stay clear)
+    curtainMat.uniforms.opacity.value = 0.22 + 0.4 * approach;
+    curtain.position.set(x, y + 0.2, z);
     beacon.material.opacity = 0.8 * approach;
     beacon.visible = approach > 0.01;
     ring.position.set(x, y + 0.224, z);
@@ -76,7 +109,8 @@ export function createMarkers(scene, ground, fallbackRider) {
     column.visible = far > 0.01;
     column.position.set(x, y, z);
     column.scale.set(w, 1, w);
-    for (const m of column.children) { m.material.color.copy(paint.color); m.material.opacity = m.userData.opacity * far; }
+    beamMat.uniforms.color.value.copy(paint.color);
+    beamMat.uniforms.opacity.value = 0.8 * far;
     beacon.position.set(x, y + 3.8 + Math.sin(seconds * 2.2) * 0.16, z);
     beacon.rotation.y = seconds * 0.8;
     beacon.material.color.copy(paint.color);

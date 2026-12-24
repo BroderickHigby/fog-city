@@ -22,7 +22,7 @@ import { createStore } from './store.mjs';
 import { autoName, pickBoard, cleanName, createLocalBoard, OPENING_RECORD } from './board.mjs';
 import { createCoach, stepCoach, readSeen, writeSeen } from './coach.mjs';
 import { hintDevice } from '../race/nos-hint-view.js';
-import { loopHud, LOOP_HUD_CSS } from './loop-hud.mjs';
+import { loopHud, driveHud, LOOP_HUD_CSS } from './loop-hud.mjs';
 import { RUN, createRun, startRun, raceDone, runOff, fareDone, readRecord, saveRun, clock as runClock, resultRows } from './presidio-run.mjs';
 import { nameKeeper } from '../menu-clean/name.mjs';
 import { bindRaceStart } from '../touch-driving.mjs';
@@ -55,7 +55,7 @@ const CSS = `
 #sticky-fare .clock{font:700 34px/1 ui-monospace,Menlo,monospace}#sticky-fare .clock.word{font:700 22px/1.5 system-ui}#sticky-fare .clock.urgent{color:#ff7a62}
 #sticky-fare .combo{font:800 26px/1 system-ui;color:#f7c774}#sticky-fare .combo.x1{color:#8b9a9a}
 #sticky-fare .mood{margin-top:6px;font-style:italic;color:#e9dcc0;font-size:13px}#sticky-fare small{color:#a9b6b3;text-transform:uppercase;letter-spacing:.1em;font-size:11px}
-#sticky-fare .moves{margin-top:4px;color:#96f3d1;font-size:13px;min-height:1.3em}
+#sticky-fare .moves{margin-top:4px;color:#96f3d1;font-size:13px}#sticky-fare .moves:empty{display:none}
 #sticky-arrow{position:absolute;left:50%;top:78px;width:48px;height:48px;margin-left:-24px;transition:opacity .3s}
 #sticky-arrow svg{width:100%;height:100%;filter:drop-shadow(0 3px 6px rgba(0,0,0,.6))}
 #sticky-arrow span{position:absolute;top:50px;left:50%;transform:translateX(-50%);white-space:nowrap;background:rgba(15,26,29,.8);padding:2px 10px;border-radius:999px;font-size:13px}
@@ -247,7 +247,11 @@ export function attachSticky(ctx) {
     // (a run under way: other first-time hints wait, main.js any-car hint)
     document.body.classList.toggle('presidio-run', run.phase === 'race' || run.phase === 'fare');
     // (the clean screen while the loop runs, loop-hud.mjs; ?loopHud=0 shows the full HUD)
-    if (params.get('loopHud') !== '0') document.body.classList.toggle('loop-hud', loopHud({ openingRun: onOpening && Boolean(raceInfo?.openingRun), racePhase: info.phase, runPhase: run.phase, parkRide: Boolean(g.fare?.parkRide && g.fare.phase !== 'complete') }));
+    if (params.get('loopHud') !== '0') {
+      const loop = loopHud({ openingRun: onOpening && Boolean(raceInfo?.openingRun), racePhase: info.phase, runPhase: run.phase, parkRide: Boolean(g.fare?.parkRide && g.fare.phase !== 'complete') });
+      document.body.classList.toggle('loop-hud', loop);
+      document.body.classList.toggle('drive-hud', driveHud({ loop, fare: g.fare?.phase, shiftOn: shift.on, walking: Boolean(g.walking) }));
+    }
     // (green light of a guided opening: the loop starts; a run token for the board is asked for at once)
     if (onOpening && raceInfo?.openingRun && info.phase === 'racing' && run.phase !== 'race') {
       beginRun();
@@ -550,7 +554,7 @@ export function attachSticky(ctx) {
     if (now > toastUntil) toast.style.opacity = '0';
     if (now > payUntil || card) payBox.style.opacity = '0';
   }
-  let moveNote = null;
+  let moveNote = null, moodTrip = null, moodUntil = 0;
   function hud(g, now) {
     const on = shift.on && !card;
     farePanel.hidden = !on;
@@ -570,8 +574,11 @@ export function attachSticky(ctx) {
     }
     if (!on) return;
     const m = multiplier(shift.chain), mood = cur && MOODS.find((x) => x.id === cur.mood);
+    // (the rider speaks once, for the first seconds of the ride; then the card is only the clock and the combo)
+    if (cur?.tripId !== moodTrip) { moodTrip = cur?.tripId; moodUntil = now + 6000; }
+    const moodOn = Boolean(mood) && now < moodUntil;
     const fareNo = Math.min(SHIFT.fares, shift.fares.length + 1), left = Math.max(0, SHIFT.seconds - shift.t);
-    const key = [fareNo, Math.ceil(left), cur ? Math.ceil(cur.left) : '-', m, shift.cents, mood?.id, moveNote && now < moveNote.until ? moveNote.text : ''].join('|');
+    const key = [fareNo, Math.ceil(left), cur ? Math.ceil(cur.left) : '-', m, shift.cents, moodOn, moveNote && now < moveNote.until ? moveNote.text : ''].join('|');
     if (farePanel.dataset.key === key) return;
     farePanel.dataset.key = key;
     farePanel.replaceChildren(
@@ -579,8 +586,8 @@ export function attachSticky(ctx) {
       el('div', { className: 'row' },
         el('span', { className: 'clock' + (cur && cur.left < 12 ? ' urgent' : '') + (cur ? '' : ' word'), textContent: cur ? clockText(cur.left) : (g.target ? 'Pick-up' : 'Find a fare') }),
         el('span', { className: 'combo x' + m, textContent: '×' + m })),
-      el('div', { className: 'moves', textContent: moveNote && now < moveNote.until ? moveNote.text : cur ? 'Tip for speed and style' : 'Drifts · near misses · jumps · clean stops' }),
-      ...(mood ? [el('div', { className: 'mood', textContent: mood.name + ': “' + mood.line + '”' })] : []));
+      el('div', { className: 'moves', textContent: moveNote && now < moveNote.until ? moveNote.text : '' }),
+      ...(moodOn ? [el('div', { className: 'mood', textContent: mood.name + ': “' + mood.line + '”' })] : []));
   }
   // (the first frame after main.js has asked for its own: each frame this one then runs after the game's,
   // so it reads that frame's state and draws its marker over the map the game has painted)
