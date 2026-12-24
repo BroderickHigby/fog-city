@@ -13,17 +13,19 @@ const HOUR = 3600_000;
 /** Releases one after another: each is built in a fresh folder, then served as the live site. */
 async function site(t) {
   const root = await fs.mkdtemp(path.join(tmpdir(), 'keep-old-'));
-  let live = null;
+  let live = null, stalled = null;
   const server = http.createServer(async (request, response) => {
+    if (stalled?.test(request.url)) return; // (never answers)
     const body = live && await fs.readFile(path.join(live, new URL(request.url, 'http://x').pathname)).catch(() => null);
     response.statusCode = body ? 200 : 404;
     response.end(body ?? '');
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
-  t.after(async () => { server.close(); await fs.rm(root, { recursive: true, force: true }); });
+  t.after(async () => { server.closeAllConnections(); server.close(); await fs.rm(root, { recursive: true, force: true }); });
   let n = 0;
   return {
     live: () => live,
+    stall: (pattern) => { stalled = pattern; },
     async release(files, options) {
       const dir = path.join(root, String(n++));
       for (const [name, text] of Object.entries({ 'index.html': 'page ' + n, ...files })) {
@@ -64,6 +66,7 @@ test('over the size limit, the longest-replaced files go first', () => {
   assert.equal(r.dropped, 1);
   assert.equal(r.totalBytes, 180);
   assert.ok(MAX_BYTES < 1_000_000_000);
+  assert.deepEqual(choose({ live, built: new Set(['assets/n.js']), builtBytes: 0, builtFiles: 9, now: 3, maxFiles: 10 }).kept.map(([name]) => name), ['assets/live.js'], 'the number of files has a limit too');
 });
 
 test('the live list cannot write outside assets/', () => {
@@ -80,6 +83,18 @@ test('a file that is damaged or gone is left out with a warning, and the release
   const r = await s.release({ 'assets/b-2.js': 'b' }, { now: 1 });
   assert.deepEqual(r.assets, ['b-2.js', 'ok-1.js']);
   assert.equal(r.warnings.length, 2);
+});
+
+test('a live site that stops answering cannot hold the release: what arrived in time stays', async (t) => {
+  const s = await site(t);
+  await s.release({ 'assets/ok-1.js': 'ok', ...Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`assets/slow-${i}.js`, 's'])) }, { now: 0 });
+  s.stall(/slow/);
+  const start = Date.now();
+  const r = await s.release({ 'assets/b-2.js': 'b' }, { now: 1, timeLimit: 500 });
+  assert.ok(Date.now() - start < 5000);
+  assert.deepEqual(r.assets, ['b-2.js', 'ok-1.js']);
+  assert.deepEqual(Object.keys(JSON.parse(await fs.readFile(path.join(s.live(), LIST), 'utf8')).files).sort(), ['assets/b-2.js', 'assets/ok-1.js']);
+  assert.match(r.warnings.at(-1), /^12 old files not asked for/);
 });
 
 test('the release job adds them before it packs the site', () => {
