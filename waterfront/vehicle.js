@@ -77,6 +77,9 @@ export const SPORTS_RIDES = {
     chase: { boom: 0.92, rise: 0.74, aim: 1.05 }, eye: 1.14,
   },
 };
+/** How much of the taxi's own sky picture its paint shows. That picture is as bright as by day, so in a low sun the
+ *  side in the shade looked lit by a flat lamp while the cars around it were dark. */
+export const SKY_LEVEL = Object.freeze({ night: .16, 'blue-hour': .3, dusk: .28, morning: .8 });
 function contactShadow(anisotropy) {
   if (skyShadeOn) return skyShadeQuad(1.94, 4.84);
   // Car-shaped soft shadow: the cab's footprint seen from above, blurred (grey = alpha, image top = front).
@@ -164,6 +167,9 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       streetShine(material, scuffed);
     }
     if (material.name === 'glass') finishGlass(material, convertible);
+    // (the lower bumper and the floor were so black that the tires beside them did not show)
+    if (material.name === 'trim_black') material.color.setScalar(2.4);
+    if (material.name === 'underbody') material.color.multiplyScalar(1.6);
   });
   const shell = model.getObjectByName('body');
   const roof = new T.Box3().setFromObject(shell).max.y;
@@ -265,7 +271,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       lighting.setWeather(weather === 'night' ? 'night' : id);
       setPoolWeather(weather);
       setShadeWeather(weather);
-      targetReflectionStrength = weather === 'night' ? .16 : 1;
+      targetReflectionStrength = SKY_LEVEL[weather] ?? 1;
       if (instant) setReflectionStrength(targetReflectionStrength);
       const beamIntensity = weather === 'night' ? 44 : id === 'clear' ? 0 : id === 'fog' ? 18 : 24;
       for (const beam of beams) beam.intensity = beamIntensity;
