@@ -55,6 +55,9 @@ test('the player turns off or turns round: it comes after them over the houses',
     if (turned && car.x > 60) { const i2 = run.info(); if (i2.x > car.x + 3 && Math.abs(i2.z + 420) < 6 && i2.up < 6) came = i2; }
   }
   assert.ok(run.info().hits > 1); assert.ok(came, 'it is ahead of the car on the other street');
+  let far = 0;
+  for (let i = 0; i < 150; i++) { car.x += 15 * dt; stage.t += dt; run.step(dt, car); far = Math.max(far, run.info().x - car.x); }
+  assert.ok(far < 22, `it stays close when it is down: ${far} m ahead`);
   const at = car.x; // (and now back again)
   car.heading = -Math.PI / 2; env.places.ahead = () => ({ route: stage.street([[900, -420], [-600, -420]]), s0: 900 - car.x });
   let back = false;

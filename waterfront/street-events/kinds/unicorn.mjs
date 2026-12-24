@@ -20,8 +20,8 @@ export const UNI = Object.freeze({
   motor: 12, side: 8, airy: 0.55, // (in the air it has this share of it)
   let: 0.5, idle: 0.3, zone: 28, // it goes at this share of the car's speed when nearer than `zone` (m), and at `idle` further off
   pull: 0.8, helpM: 26, firstM: 45, swing: 1.8, wait: 0.5, // onto the car's line from so near on (the first time from further off); before that it swings so far (m); s of free flight after a hit
-  // MISSED: so far behind (m) for so long (s), it hops: in the air (s), and lands this far ahead (m, and s of the car's speed)
-  missM: 1, missS: 0.3, hopS: 1.25, landM: 10, landS: 0.45,
+  // MISSED: so far behind (m) for so long (s), it hops: in the air (s), lands this far ahead (m, and s of the car's speed), and goes on at this share of it
+  missM: 1, missS: 0.3, hopS: 1.25, landM: 10, landS: 0.45, landV: 0.8,
   over: 15, overS: 2.1, farM: 95, // round the corner after the player: so high (m), so long (s), from at most so far (m)
   patience: [2, 3], // hops in a row without a hit, before the first hit and after it: then it lets the player go
   // how fast it goes up: on the spot while nobody is near (13 ft high: it is seen from 300 ft), when the car will be there in so
@@ -134,6 +134,7 @@ export const unicorn = Object.freeze({
         downBy(b, lead > 2 && t - b.hitAt > 0.6 ? (lead - 3.6) / Math.max(1, car.speed - (b.vx * on.fx + b.vz * on.fz) * way) : 0);
         moveBall(b, dt, env.ground);
         if (b.landed) { loose = false; wobble(b.landed * 0.03); if (b.landed > 2.5) env.sound.play(THUD, b); }
+        if (leaping && !b.free) { const k = Math.min(1, Math.max(8, car.speed) * UNI.landV / Math.hypot(b.vx, b.vz)); b.vx *= k; b.vz *= k; } // (down from a hop, it does not run on ahead)
         if (people.length) keepOff(b, people);
 
         const v = punt(b, car, t);
