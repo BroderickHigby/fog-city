@@ -464,6 +464,7 @@ export function brief(v) {
 export function findingNote(f) {
   const words = [];
   if (f?.contact?.key) words.push(`touched ${f.contact.key}`);
+  if (f?.by) words.push(`by ${f.by}, from ${f.mph} mph` + (f.closing ? `, closing at ${f.closing} mph` : ''));
   if (f?.plan?.why) words.push(`bot: ${f.plan.why}`);
   if (f?.why) words.push(`why: ${f.why}`);
   return words.length ? '· ' + words.join(', ') : '';

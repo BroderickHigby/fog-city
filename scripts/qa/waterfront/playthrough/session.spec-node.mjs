@@ -233,6 +233,8 @@ test('brief() carries the touch sticks and a reverse input, so a touch step that
 test('findingNote() ends a finding\'s log line with what the car touched and why the bot held back', () => {
   assert.equal(findingNote({ type: 'stuck', contact: { key: 'tram-3', x: 1, z: 2 }, plan: { why: 'in a queue' } }), '· touched tram-3, bot: in a queue');
   assert.equal(findingNote({ type: 'moved', contact: null, why: 'race-respawn' }), '· why: race-respawn');
+  assert.equal(findingNote({ type: 'rolled', by: 'traffic-14', mph: 62, closing: 48 }), '· by traffic-14, from 62 mph, closing at 48 mph');
+  assert.equal(findingNote({ type: 'rolled', by: 'rocket', mph: 30, closing: 0 }), '· by rocket, from 30 mph');
   assert.equal(findingNote({ type: 'stuck', contact: null, plan: { why: null } }), '', 'nothing to add: no words');
   assert.equal(findingNote(null), '');
 });
