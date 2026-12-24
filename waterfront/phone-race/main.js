@@ -19,6 +19,7 @@ import { build as buildPalms } from './looks/palms.js';
 import { replaced } from './looks/fronts-kit.mjs';
 import { createChase } from '../chase.js';
 import { createPackView } from '../race/pack-view.js';
+import { vehicleFamily, vehicleFamilyFar } from '../family-models.js';
 import { createControls } from './controls.js';
 import { createHud } from './hud.js';
 import { createSound } from './sound.js';
@@ -79,6 +80,8 @@ async function boot() {
   const rivals = createPackView({ scene, vehicleSurface: null, light: true });
   const models = new Map(race.entries.map((entry) => [entry, drawn(entry)]));
   rivals.prepare(race.rivals.map((it) => ({ key: it.key, entry: models.get(it.entry) ?? drawn(it.entry) })));
+  // (nothing loads after the start: the near and the far shape of every rival's car are here first)
+  await Promise.all([...new Set([...models.values()].map((entry) => entry.model))].flatMap((id) => [vehicleFamily(id), vehicleFamilyFar(id)]));
   step('cars', { ...streetView.info(), looks: looks.map((it) => it.info()) });
 
   const follow = createChase(camera, data.world);
@@ -105,23 +108,30 @@ async function boot() {
     if (race.phase === 'done') { over += DT; if (drives && over > 4 && !done) go(); }
   }
   const viewer = { x: 0, z: 0, dx: 0, dz: 0 }, forward = new T.Vector3(), look = { yaw: 0, pitch: 0 }, ASIDE = .17;
-  let aside = 0;
+  let front = 1; // 1: the first picture, from the side; 0: behind the car
+  /**
+   * The length of the camera's boom, for chase.js. The car stays large on a small screen: 6.1 m from the camera when it
+   * stands and 7.4 m at 120 mph. (The camera trails by a twelfth of a second of travel, so the boom gets shorter.)
+   */
+  const boom = (speed) => { const v = Math.abs(speed), t = Math.min(1, v / 54); return (6.1 + 1.3 * t - v / 12) / (5.3 + 2.45 * t); };
+  const field = (alpha) => race.rivals.map((it) => { const at = race.rivalPose(it, alpha); return { key: it.key, entry: models.get(it.entry) ?? it.entry, pose: at.pose, susp: at.springs }; });
   /** Draw the player's car at `pose`, `s` metres along the route. */
   function show(pose, springs, s, dt, alpha, title) {
     player.place(pose, springs, dt, race.phase === 'grid' || input.brake > .1);
-    // The camera: low in front of the car on the first picture, then behind it.
-    const ease = 1 - Math.exp(-dt * 3), boost = race.boost.firing ? 1 : 0;
-    fx.on += ((title ? 0 : 1) - fx.on) * ease; fx.kick += (boost - fx.kick) * (1 - Math.exp(-dt * (boost ? 6 : 2.5)));
+    // The camera: beside the car on the first picture, where the car stands to the right of the name; then it swings behind it.
+    const ease = 1 - Math.exp(-dt * 3), boost = race.boost.firing ? 1 : 0, first = title ? 1 : 0;
+    front = reset ? first : front + (first - front) * ease; if (front < .003) front = 0;
+    fx.on = 1 - front; fx.kick += (boost - fx.kick) * (1 - Math.exp(-dt * (boost ? 6 : 2.5)));
+    fx.fov = -5 * Math.min(1, Math.abs(pose.speed) / 54);
     fx.drift += ((race.drifting ? 1 : 0) - fx.drift) * ease; fx.shake *= Math.exp(-dt * 6); fx.seconds = clock;
-    look.yaw = title ? 2.36 + Math.sin(clock * .16) * .13 : 0; look.pitch = title ? -.08 : 0;
-    follow(pose, dt, reset, springs.offset ?? 0, title ? look : undefined);
-    // (on the first picture the car stands to the right of the name)
-    aside = reset ? (title ? ASIDE : 0) : aside + ((title ? ASIDE : 0) - aside) * ease; reset = false;
-    if (aside > .001) { const { clientWidth: w, clientHeight: h } = renderer.domElement; camera.setViewOffset(w, h, -aside * w, 0, w, h); } else if (camera.view?.enabled) camera.clearViewOffset();
+    look.yaw = front * (2.36 + Math.sin(clock * .16) * .13); look.pitch = front * -.08;
+    follow.rig.boom = PLAYER_RIG.boom * front + boom(pose.speed) * (1 - front);
+    follow(pose, dt, reset, springs.offset ?? 0, front ? look : undefined); reset = false;
+    if (front) { const { clientWidth: w, clientHeight: h } = renderer.domElement; camera.setViewOffset(w, h, -ASIDE * front * w, 0, w, h); } else if (camera.view?.enabled) camera.clearViewOffset();
     camera.updateMatrixWorld();
     camera.getWorldDirection(forward);
     Object.assign(viewer, { x: camera.position.x, z: camera.position.z, dx: forward.x, dz: forward.z });
-    rivals.frame(race.rivals.map((it) => { const at = race.rivalPose(it, alpha); return { key: it.key, entry: models.get(it.entry) ?? it.entry, pose: at.pose, susp: at.springs }; }), viewer);
+    rivals.frame(field(alpha), viewer);
     streetView.setPlace(s); streetView.update(camera, clock); for (const it of looks) it.update(dt, camera);
     if (light) { light.sky.update(dt, camera, clock); light.aimShadow(pose); }
     renderer.info.reset();
@@ -137,8 +147,8 @@ async function boot() {
   /** For tests: the picture from the car, standing `s` metres along the route. */
   function lookAt(s, side = 0) {
     const { route } = race.course, p = route.at(s, route.lane(s) + side), pose = { ...race.car, x: p.x, z: p.z, y: race.ground(p.x, p.z), heading: p.heading, speed: 0, lateral: 0, pitch: 0, roll: 0, steer: 0 };
-    reset = true; fx.on = 1;
-    show(pose, race.springs, s, DT, 1, false); show(pose, race.springs, s, DT, 1, false);
+    reset = true;
+    show(pose, race.springs, s, .2, 1, false); show(pose, race.springs, s, DT, 1, false);
     const { render, memory } = renderer.info;
     return { x: Math.round(p.x), z: Math.round(p.z), draws: render.calls, triangles: render.triangles, textures: memory.textures };
   }
@@ -180,9 +190,10 @@ async function boot() {
 
   // Every shader and picture is made ready behind the loading picture: the first metres of the race do not stop for them.
   tick(); draw(1, DT); reset = true;
-  await renderer.compileAsync(scene, camera);
+  rivals.frame(field(1), { x: camera.position.x + 80, z: camera.position.z }); // (their far shapes too)
+  await renderer.compileAsync(scene, camera); renderer.render(scene, camera);
   for (let i = 0; i < 3; i++) { await new Promise(requestAnimationFrame); draw(1, DT); }
-  if (query.get('perf') === '1') window.__phoneRace = { follow, looks, race, renderer, scene, camera, street: streetView, light, trace, hud, sound, player, rivals, view, T, draw, tick, go, hold, lookAt, HZ };
+  if (query.get('perf') === '1') window.__phoneRace = { follow, looks, race, renderer, scene, camera, street: streetView, light, trace, hud, sound, player, rivals, view, T, draw, tick, go, hold, lookAt, boom: (speed) => { follow.rig.boom = boom(speed); }, HZ };
   step('ready', numbers());
   if (failed) return;
   hud.show('title'); last = performance.now();
