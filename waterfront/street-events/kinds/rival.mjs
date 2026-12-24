@@ -4,32 +4,36 @@
 // keeps their foot down goes by and wins by a nose. First under the arch: it bursts, and gold rains on the road ahead of you.
 // Second: the wagon hops for joy, and a few coins rain for you all the same. Nobody fails, nobody counts down.
 //
-// The wagon is a real car of the traffic (traffic.lend). The traffic steers it, along the lane that is not the player's; its speed is
-// set here (paceOf), because a traffic car's own pull is half of the player's. A car in its way it jumps over: it has rockets.
-import { about, mount } from '../body.mjs';
+// The wagon is a real car of the traffic (traffic.lend): drawn, heard and struck like every other. In the race its speed and its line
+// are set here (paceOf, keep): a traffic car's own pull is half of the player's, and its steering swings over 80 mph. A car in its
+// way it jumps over: it has rockets.
+import { LIFT, about, times, turnOf, turned } from '../body.mjs';
 import { createArch } from '../actors/arch.mjs';
 import { createLoot } from '../loot.mjs';
 import { createMeeting } from '../meeting.mjs';
 import { cue } from '../sounds.mjs';
 
 export const RIVAL = Object.freeze({
-  width: 10.9, slope: 0.07, // the narrowest street (m, curb to curb: a lane for each of the two), the steepest
-  far: 390, near: 290, beyond: 105, // the arch stands so far down the road from the wagon, with so much road after it (m)
+  width: 10.9, slope: 0.08, // the narrowest street (m, curb to curb: a lane for each of the two), the steepest
+  far: 390, near: 270, beyond: 95, // the arch stands so far down the road from the wagon, with so much road after it (m)
   bend: 0.3, kink: 0.1, // the course turns at most so much in all, and in any 20 m (rad)
   // THE START: the player is this near (m) or this many seconds away, and moves (m/s)
   startM: 38, startS: 2.4, moving: 4,
-  // THE PACE (m/s, m/s2): it never runs slower than its own; the player races from `keen` on; faster than `sure` nobody loses
-  own: 20.5, most: 53, pull: 12.5, brake: 9, keen: 20.6, sure: 30, less: 2.6,
-  lead: 7, nose: -3.8, goodNose: 2.4, turn: 0.5, late: 0.92, // it leads by so much (m); from half way on it falls back to this
+  // THE PACE (m/s, m/s2): whoever drives `keen` (38 mph) or more races it, and it waits for them by up to `wait`; from anybody
+  // slower it runs away at its own pace. Faster than `sure` (67 mph) nobody loses.
+  own: 17.6, most: 53, pull: 12.5, brake: 9, keen: 17.1, sure: 30, wait: 7, least: 12,
+  lead: 7, nose: -3.8, goodNose: 2.4, turn: 0.46, late: 0.9, // it leads by so much (m); from half way on it falls back to this
   goodDay: 0.17, // on a good day of its own (this often, never in a first race) it wins by a nose against a player who does not floor it
   // THE PAY (cents) and the rain
-  win: 1500, coins: 25, second: 8, rainS: 1.5, rainM: 22, apart: 4.2,
+  win: 1500, coins: 25, second: 8, rainS: 1.15, rainM: 9, apart: 4.2,
   waitS: 12, // so long after the wagon's finish the player may still come through (s)
   offS: 3.5, // away from the race for so long: it goes on alone (s)
   tail: 4.5,
 });
 /** The mouths of the two pipes on the wagon (m: right, up, back of its middle), and how far they lean back (rad). */
 export const MOUTHS = Object.freeze([Object.freeze([-0.62, 1.95, 2.75]), Object.freeze([0.62, 1.95, 2.75])]), LEAN = 0.72;
+/** The checkered flag on its roof, for whoever sees it from far off: cells of half a meter on a pole (m: right, up, back; w, h). */
+const FLAG = Object.freeze([{ x: -0.1, y: 3.35, z: 0.7, w: 0.09, h: 3.1, col: 0, color: '#eef2f4' }, ...Array.from({ length: 15 }, (_, i) => ({ x: 0.23 + (i % 5) * 0.52, y: 3.75 + Math.floor(i / 5) * 0.5, z: 0.7, w: 0.52, h: 0.5, col: 1 + (i % 5), color: i % 2 ? '#ffffff' : '#14171b' }))]);
 const TRAIL = 14, GLOW = Object.freeze({ isColor: true, r: 1.9, g: 1.8, b: 1.6 });
 
 const TOOT = cue('toot-toot', 0.2, [0, 0.19].flatMap((at) => [
@@ -47,7 +51,7 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), angle = (a) => Math.atan
 export function paceOf({ way, gap, speed, good = false }, R = RIVAL) {
   const keen = speed >= R.keen, end = good && speed < R.sure ? R.goodNose : R.nose, k = clamp((way - R.turn) / (R.late - R.turn), 0, 1);
   const lead = keen ? R.lead + (end - R.lead) * k * k * (3 - 2 * k) : R.lead;
-  return clamp(speed + 1.3 * (lead - gap), keen && k > 0 ? Math.min(R.own, speed - R.less) : R.own, R.most);
+  return clamp(speed + 1.3 * (lead - gap), keen ? Math.max(R.least, speed - R.wait) : R.own, R.most);
 }
 /** The lines a car can race on, m to the right of the middle: beside the parked cars at most. The first is where the wagon waits. */
 export function linesOf(width, oneway) {
@@ -91,7 +95,9 @@ export function mouthsOf(on, from, to, into) {
 let raced = 0; // (races of this session: the first one is the player's)
 export const rival = Object.freeze({
   id: 'rival', size: 'big', family: 'race', weight: 1.1, along: false,
-  needs: Object.freeze({ width: RIVAL.width, slopeMost: RIVAL.slope, clear: Object.freeze([10, 10]), room: RIVAL.near + RIVAL.beyond, tall: 2 }),
+  needs: Object.freeze({ width: RIVAL.width, slopeMost: RIVAL.slope, clear: Object.freeze([9, 9]), room: RIVAL.near + RIVAL.beyond, tall: 4.5 }),
+  /** At home on a wide street, and nowhere on a lane that two cars do not fit in. */
+  fit(places) { const on = places.ahead(), wide = on?.route.street(on.s0).width ?? 0; return wide >= 14 ? 1.5 : wide >= RIVAL.width ? 1 : 0.2; },
   start(env, at) {
     const { route, s } = at, on = env.places.ahead(), goal = archOf(at, { joints: on?.route === route ? on.joints : [], blocked: env.blocked });
     if (!goal) return null;
@@ -99,12 +105,13 @@ export const rival = Object.freeze({
     let line = lines[0], u = line; // (where it races, and the way there)
     const wagon = env.traffic.lend(env.car(), { path: route, s, cruise: 0, lane: () => u, wants: (v) => v.model.id === 'surf-wagon' });
     if (!wagon) return null;
-    const arch = createArch(env, { route, s: goal.s, width: goal.width }), loot = createLoot(env, { most: RIVAL.coins }), flames = env.actors.flames.take(2 + TRAIL), pipes = env.actors.pipes.take(1);
-    const free = () => { arch?.end(); loot?.end(); flames?.free(); pipes?.free(); env.traffic.scene([]); if (env.traffic.vehicles.includes(wagon)) { wagon.rock = null; env.traffic.giveBack(wagon); } };
-    if (!arch || !loot || !flames || !pipes) { free(); return null; }
+    const arch = createArch(env, { route, s: goal.s, width: goal.width }), loot = createLoot(env, { most: RIVAL.coins }), flames = env.actors.flames.take(2 + TRAIL), pipes = env.actors.pipes.take(1), flag = env.actors.boxes.take(FLAG.length);
+    const free = () => { arch?.end(); loot?.end(); flames?.free(); pipes?.free(); flag?.free(); env.traffic.scene([]); if (env.traffic.vehicles.includes(wagon)) { wagon.rock = null; env.traffic.giveBack(wagon); } };
+    if (!arch || !loot || !flames || !pipes || !flag) { free(); return null; }
+    FLAG.forEach((b, i) => flag.tint(i, b.color));
     { const p = route.at(s, u); wagon.state.x = p.x; wagon.state.z = p.z; wagon.state.y = env.ground(p.x, p.z); }
-    const meeting = createMeeting({ sees: () => env.places.sees(env.car(), wagon.state, 2), reach: 14 });
-    const rock = { roll: 0, pitch: 0, rollRate: 0, pitchRate: 0 }, pose = { x: 0, y: 0, z: 0, heading: 0, pitch: 0, roll: 0 };
+    const meeting = createMeeting({ sees: () => env.places.sees(env.car(), wagon.state, 4.5), reach: 14 });
+    const rock = { roll: 0, pitch: 0, rollRate: 0, pitchRate: 0 }, pose = { heading: 0, pitch: 0, roll: 0 };
     const trail = Array.from({ length: TRAIL }, () => ({ x: 0, y: 0, z: 0, t: -9 }));
     const good = raced > 0 && env.rand() < RIVAL.goodDay;
     let phase = 'wait', t = 0, since = 0, pace = 0, want = 0, fire = 0, puff = 1, shown = 1, ended = null, there = true, over = false;
@@ -152,7 +159,8 @@ export const rival = Object.freeze({
       const c = wagon.state, here = route.nearest(c.x, c.z);
       ws = here.s; gap = ws - ps;
       if ((look -= dt) <= 0) { look = 0.08; choose(); watch(c); }
-      u += clamp(line - u, -4.6 * dt, 4.6 * dt);
+      const side = clamp((line - u) * 2.6, -4.4, 4.4);
+      u += side * dt;
       const way = (Math.max(ws, ps) - s) / (goal.s - s);
       if (first === null) want = paceOf({ way, gap, speed, good });
       else want = first === 'wagon' ? 15 : Math.max(9, 17 - since * 2); // (it is over: it rolls out)
@@ -160,7 +168,7 @@ export const rival = Object.freeze({
       // (the player right in front of it, in its own lane: it does not push)
       if (gap < 0 && gap > -9 - pace * 0.4 && Math.abs(pd - here.d) < 2) want = Math.min(want, Math.max(0, car.speed - 1));
       if (wagon.hitTime > 0.35) wagon.hitTime = 0.35;
-      if (wagon.hitTime) pace = c.speed; else { pace += clamp(want - pace, -RIVAL.brake * dt, RIVAL.pull * dt); c.speed = pace; }
+      if (wagon.hitTime) pace = c.speed; else { pace += clamp(want - pace, -RIVAL.brake * dt, RIVAL.pull * dt); c.speed = pace; keep(c, here, side, dt); }
       wagon.cruise = Math.max(want, pace) + 1;
       // (two tracks of fire where it left)
       if (laid < TRAIL && (ws - s) > (laid >> 1) * 2.4 + 1) for (const side of [-0.8, 0.8]) {
@@ -168,13 +176,20 @@ export const rival = Object.freeze({
         p.x = c.x + cs * side - sn * 1.6; p.z = c.z + sn * side + cs * 1.6; p.y = env.ground(p.x, p.z); p.t = t;
       }
     }
+    /** It keeps its line like a tram: whatever the traffic's own steering did in this tick, it is eased back to where it should be. */
+    function keep(c, here, side, dt) {
+      const road = route.at(here.s).heading, k = Math.min(1, dt * 7), e = clamp(u - here.d, -3, 3) * k;
+      c.x += Math.cos(road) * e; c.z += Math.sin(road) * e;
+      c.heading += angle(route.at(here.s + 4).heading + Math.atan2(side, Math.max(6, pace)) - c.heading) * Math.min(1, dt * 12);
+      c.lateral = 0; c.yawRate = 0;
+    }
     /** Its springs: it dances while it waits, sits back when it goes, wags its tail after a race it won. */
     function springs(dt) {
       const c = wagon.state, glad = first === 'wagon' && since < 3;
       if (phase === 'wait' || glad) {
         const beat = t * (glad ? 2.6 : 2.05) * Math.PI * 2;
         rock.pitch = 0.055 * Math.sin(beat); rock.roll = 0.075 * Math.sin(beat / 2);
-        if (c.grounded !== false && (puff -= dt) <= 0) { puff = glad ? 0.7 : 0.98; c.vy = glad ? 3.2 : 1.5; fire = glad ? 1 : 0.75; if (!glad) env.sound.play(POP, c); }
+        if (c.grounded !== false && (puff -= dt) <= 0) { puff = glad ? 0.7 : 0.98; c.vy = glad ? 3.2 : 1.5; fire = glad ? 1 : 0.95; if (!glad) env.sound.play(POP, c); }
       } else { const k = Math.min(1, dt * 5), sit = first === null ? clamp((want - pace) * 0.012, -0.05, 0.075) : 0; rock.pitch += (sit - rock.pitch) * k; rock.roll += ((line - u) * -0.035 - rock.roll) * k; }
       wagon.rock = rock;
     }
@@ -184,14 +199,16 @@ export const rival = Object.freeze({
         const way = (Math.max(ws, ps) - s) / (goal.s - s), tired = way > RIVAL.turn && !good && speed >= RIVAL.keen;
         to = since < 1.6 ? 1 : tired ? (Math.sin(t * 17) + Math.sin(t * 7.3) > 0.7 ? 0.55 : 0.12) : 0.62; // (it coughs)
       }
-      fire += (to - fire) * Math.min(1, dt * (to > fire ? 20 : phase === 'wait' ? 6 : 3.4));
+      fire += (to - fire) * Math.min(1, dt * (to > fire ? 20 : phase === 'wait' ? 3.2 : 3.4));
     }
     /** Gold for whoever came through: it comes down on their line, a little ahead of them, as fast as they drive. */
     function shower(car, dt) {
-      if (rain.left > 0 && ps + Math.max(RIVAL.rainM, car.speed * RIVAL.rainS) > rain.s) {
+      rain.s ??= Math.max(goal.s + 6, ps + RIVAL.rainM + car.speed * RIVAL.rainS);
+      rain.apart ??= Math.min(RIVAL.apart, (route.length - 8 - rain.s) / rain.n);
+      if (rain.left > 0 && ps + RIVAL.rainM + car.speed * (RIVAL.rainS + 0.4) > rain.s) {
         const half = Math.max(1.6, at.width / 2 - 3.2), k = rain.n - rain.left, d = clamp(pd + 1.7 * Math.sin(k * 0.8), -half, half), p = route.at(rain.s, d);
         loot.drop(p.x, env.ground(p.x, p.z) + 7 + 2 * env.rand(), p.z, { vy: -3, size: 1.1 });
-        rain.s += RIVAL.apart; rain.left--;
+        rain.s += rain.apart; rain.left--;
       }
       loot.step(dt, car);
     }
@@ -231,7 +248,7 @@ export const rival = Object.freeze({
         }
         // (who is under the arch first, by the metre of the road)
         if (first === null && there && ws >= goal.s && !(with_ && ps >= goal.s)) finish('wagon', car);
-        if (theirs === null && with_ && ps >= goal.s && ps < goal.s + 60) { finish('player', car); rain = { s: goal.s + 9, left: theirs === 1 ? RIVAL.coins : RIVAL.second, n: RIVAL.coins }; rain.n = rain.left; }
+        if (theirs === null && with_ && ps >= goal.s && ps < goal.s + 60) { finish('player', car); const n = theirs === 1 ? RIVAL.coins : RIVAL.second; rain = { s: null, apart: null, left: n, n }; }
         if (theirs !== null) return (!rain.left && !loot.left) || t - passedAt > 9 || (t - passedAt > 4 && !with_) ? end('joined') : null;
         // (turned off, turned round, or stands: the wagon shrugs and goes on alone)
         off = with_ && v > 2 ? 0 : off + dt;
@@ -245,15 +262,19 @@ export const rival = Object.freeze({
       draw() {
         arch.draw(); loot.draw();
         const c = wagon.state, small = over ? clamp((RIVAL.tail - 0.2 - (t - ended)) / 0.5, 0, 1) : 1;
-        if (!there || !small) { if (shown) { shown = 0; pipes.hide(0); for (let i = 0; i < 2 + TRAIL; i++) flames.hide(i); } return; }
-        pose.x = c.x; pose.y = c.y; pose.z = c.z; pose.heading = c.heading; pose.pitch = (c.pitch ?? 0) + rock.pitch; pose.roll = (c.roll ?? 0) - rock.roll;
-        const body = mount(pose, [0, 0, 0]);
-        pipes.put(0, body.x, body.y, body.z, body.q, small);
+        if (!there || !small) { if (shown) { shown = 0; pipes.hide(0); for (let i = 0; i < 2 + TRAIL; i++) flames.hide(i); for (let i = 0; i < FLAG.length; i++) flag.hide(i); } return; }
+        pose.heading = c.heading; pose.pitch = (c.pitch ?? 0) + rock.pitch; pose.roll = (c.roll ?? 0) - rock.roll;
+        const q = turnOf(pose), y0 = c.y + LIFT, hot = times(q, about('x', LEAN + Math.min(0.6, pace * 0.014)));
+        pipes.put(0, c.x, y0, c.z, q, small);
         for (let i = 0; i < 2; i++) {
           const long = fire * (2.9 + 0.5 * Math.sin(t * 41 + i * 2) + 0.3 * Math.sin(t * 67 + i)) * small;
           if (long < 0.12) { flames.hide(i); continue; }
-          const m = mount(pose, MOUTHS[i], about('x', LEAN + Math.min(0.6, pace * 0.014))), w = 1.1 + 0.9 * fire + 0.15 * Math.sin(t * 53 + i);
-          flames.put(i, m.x, m.y, m.z, m.q, [w, long, w]); flames.tint(i, GLOW);
+          const [x, y, z] = turned(q, MOUTHS[i][0], MOUTHS[i][1], MOUTHS[i][2]), w = 1.1 + 0.9 * fire + 0.15 * Math.sin(t * 53 + i);
+          flames.put(i, c.x + x, y0 + y, c.z + z, hot, [w, long, w]); flames.tint(i, GLOW);
+        }
+        for (let i = 0; i < FLAG.length; i++) {
+          const b = FLAG[i], wave = b.col ? 0.11 * b.col * Math.sin(t * 9 - b.col * 0.95) : 0, [x, y, z] = turned(q, b.x * small, 2 + (b.y - 2) * small, b.z + wave + b.col * 0.012 * pace);
+          flag.put(i, c.x + x, y0 + y + wave * 0.25, c.z + z, q, [b.w * small, b.h * small, b.col ? 0.05 : 0.09]);
         }
         for (let i = 0; i < TRAIL; i++) {
           const p = trail[i], k = (t - p.t) / 1.5;
