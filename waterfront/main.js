@@ -548,7 +548,8 @@ async function start() {
   const marine = roads.edges.find(edge => edge.id === 'c19507000');
   const fortView = params.get('view') === 'fort-point' && marine;
   const approach = fortView && makeRoute({edges:[{...marine,width:marine.widthM}],districts:[{s:0,name:WATERFRONT_STARTS['fort-point']}]});
-  const traffic = createTraffic(world, route, roads, intersections),
+  // (a strong computer keeps twice the cars on the streets round the player; each one drawn costs the graphics chip)
+  const traffic = createTraffic(world, route, roads, intersections, pageQuality.level === 'high' ? { ambientCars: 24 } : {}),
     parked = createParked(world, roads, route, parking);
   const occupied = (x,z) => !parked.open(x,z,9) || traffic.vehicles.some(v=>Math.hypot(v.state.x-x,v.state.z-z)<12);
   const initial = cityStart ? cityStart.s : randomEntry ? randomStart(world,route,occupied) : fortView ? approach.length - 155 : startPositions[viewName] ?? 24;

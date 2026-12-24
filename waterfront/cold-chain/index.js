@@ -316,7 +316,7 @@ export function attachColdChain(ctx) {
       const kind = RUNS[run.id].cargo;
       const settle = settlesAt(kind, { air: c.air, sun: c.sun, wind: c.wind, speed: CRUISE[run.id], lift: weatherLift(kind, weather, c.belt) });
       colours.set(id, ZONE_COLOUR[zoneOf(kind, settle)] ?? TONES.gold);
-      lines.set(id, '\u2192 ' + shownTemp(run.id, settle));
+      lines.set(id, '\u2192 ' + shownTemp(settle));
     }
     const legend = run.id === 'dough' ? [[ZONE_COLOUR.cold, 'cools it'], [ZONE_COLOUR.good, 'keeps it'], [ZONE_COLOUR.warm, 'warms it'], [ZONE_COLOUR.sour, 'sours it']]
       : [[ZONE_COLOUR.cool, 'cool'], [ZONE_COLOUR.warm, 'warm'], [ZONE_COLOUR.throttle, 'throttles']];
@@ -441,7 +441,7 @@ export function attachColdChain(ctx) {
       const d = RUNS[run.id].drop, temp = run.cargo.t, zone = run.zone;
       const left = timeLeft(run), dist = car ? Math.hypot(car.x - d.x, car.z - d.z) : NaN, sc = SCALES[run.id];
       view.state = 'run'; view.tone = TONE[run.id]; view.zone = ZONE_COLOUR[zone] ?? TONE[run.id];
-      view.temp = shownTemp(run.id, temp); view.arrow = trendArrow(run.cargo.rate);
+      view.temp = shownTemp(temp); view.arrow = trendArrow(run.cargo.rate);
       // (one line: out of the car, how long is left; else what just happened; else what to do now)
       const say = flashLine(run);
       const now = orderLine(run.id, temp, run.cargo.rate, st.driving && car ? Math.abs(Number(car.speed) || 0) : 0, order.line);
@@ -482,7 +482,7 @@ export function attachColdChain(ctx) {
     const r = RUNS[run.id];
     return {
       run: run.id, serial: run.serial, repeat: run.repeat, seconds: round1(run.ticks / TICKS_PER_S), left: round1(timeLeft(run)), temp: round1(run.cargo.t),
-      shown: shownTemp(run.id, run.cargo.t), rate: round1(run.cargo.rate), zone: run.zone, inBand: run.ticks ? Math.round((100 * run.good) / run.ticks) / 100 : 1,
+      shown: shownTemp(run.cargo.t), rate: round1(run.cargo.rate), zone: run.zone, inBand: run.ticks ? Math.round((100 * run.good) / run.ticks) / 100 : 1,
       knocks: round1(run.cargo.knocks), throttled: run.throttled, out: round1(run.out / TICKS_PER_S), hold: round1(run.hold / TICKS_PER_S), flash: flashLine(run),
       drop: { x: r.drop.x, z: r.drop.z, name: r.drop.name },
     };

@@ -1366,5 +1366,5 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
 - 2026-12-24 · **The Tensor Brick Run becomes the Compute Brick Run** (the live game's cold chain runs,
   `waterfront/cold-chain/`). Tensor is a chip brand and TENSOR trademarks exist, so the pallet carries "compute
   bricks" from Pier 30-32 to Cauldron Mind's rack at Pier 70 (an invented chip startup); the rules are unchanged
-  (under 90 °C; throttling above it). The streak reward "Tensor Brick Drop" (`content/streaks.json`, the older
+  (under 194 °F, 90 °C; throttling above it). The streak reward "Tensor Brick Drop" (`content/streaks.json`, the older
   campaign) and the Accelerator contract above keep the old name until their owners rename them.

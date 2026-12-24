@@ -6,8 +6,8 @@
 //            on delivery. Keep it in its band (74 to 81 °F): a sprint cools it, a stop warms it, so the throttle is the
 //            thermostat. The bay breeze is cold, the south is hot.
 //   bricks   Compute Brick Run. A pallet of compute bricks (invented AI chips, mid burn-in) waits at Pier 30-32 on the
-//            Embarcadero; Cauldron Mind's rack is at Pier 70. Keep them under 90 °C: over it they throttle and the
-//            CEO shouts; over 105 °C they shut down. Keep moving, ease off early, take the bay breeze.
+//            Embarcadero; Cauldron Mind's rack is at Pier 70. Keep them under 194 °F (90 °C): over it they throttle and
+//            the CEO shouts; over 221 °F they shut down. Keep moving, ease off early, take the bay breeze.
 //
 // The road is never quiet: every half minute or so something happens to the cargo (EVENTS: a fog bank cools the starter, a
 // steam vent warms it, the CEO runs one more benchmark on the chips), a jolt the driver answers with the throttle. They
@@ -48,7 +48,7 @@ export const FLASH_S = 4;
 
 export const RUNS = Object.freeze({
   dough: Object.freeze({
-    id: 'dough', title: 'Mother Dough Run', cargo: 'dough', glyph: '\u00b0F', unit: 'F',
+    id: 'dough', title: 'Mother Dough Run', cargo: 'dough', glyph: '\u00b0F',
     /** The par time (s): the short way (4.2 km, 2.6 miles) at 30 mph, with a few stops. */
     par: 330,
     /** The starter's price at the counter (cents): its own wallet line, paid when the run starts. */
@@ -61,7 +61,7 @@ export const RUNS = Object.freeze({
     tip: 'a sprint cools it, a stop warms it.',
   }),
   bricks: Object.freeze({
-    id: 'bricks', title: 'Compute Brick Run', cargo: 'bricks', glyph: '\u00b0C', unit: 'C',
+    id: 'bricks', title: 'Compute Brick Run', cargo: 'bricks', glyph: '\u00b0F',
     /** The par time (s): the short way (3.1 km, 1.9 miles) at 30 mph, with a few stops. */
     par: 240,
     cost: 0,
@@ -81,11 +81,10 @@ export const CEO_CALLS = Object.freeze(['My demo!', 'My IPO!', 'My bonus!', 'My 
 export const payId = (run, serial) => 'cold:' + run + '-' + serial;
 export const buyId = (run, serial) => payId(run, serial) + '-buy';
 
-/** The temperature as the card tells it: the dough and the air in °F (the game speaks mph), the chips in °C. */
-export function shownTemp(run, c) {
-  if (!Number.isFinite(c)) return '';
-  return RUNS[run]?.unit === 'F' ? Math.round(toF(c)) + '\u00b0F' : Math.round(c) + '\u00b0C';
-}
+/** The temperature as the card tells it: °F, as the game speaks mph and miles (the rules count in °C). */
+export const shownTemp = (c) => (Number.isFinite(c) ? Math.round(toF(c)) + '\u00b0F' : '');
+/** So much heat (°C) in °F. */
+const heatF = (heat) => Math.round(Math.abs(heat) * 1.8);
 
 /** The repeat's share of the pay: 1, 0.75, 0.5 for the first, second, third and later run of the kind in a game day. */
 export const repeatShare = (repeat) => REPEAT[Math.min(REPEAT.length - 1, Math.max(0, Math.floor(repeat) || 0))];
@@ -114,7 +113,7 @@ export const BUMP_SHOWN = 0.5;
 export const BUMP_FLASH_S = 3;
 const KICK_WORD = Object.freeze({ stop: 'Hard stop!', landing: 'Landing!', crash: 'Crash!' });
 /** The card's line for a knock: 'Hard stop! +2\u00b0' (the unit stands beside it, on the temperature). */
-export const bumpLine = (kick, heat) => (KICK_WORD[kick] ?? 'Bump!') + ' +' + Math.max(1, Math.round(heat)) + '\u00b0';
+export const bumpLine = (kick, heat) => (KICK_WORD[kick] ?? 'Bump!') + ' +' + Math.max(1, heatF(heat)) + '\u00b0';
 
 /**
  * What happens to the cargo on the way: `words` on the card and `heat` (°C) over JOLT_S. The starter's come from both
@@ -147,8 +146,8 @@ export function eventOf(id, serial, n) {
   const [words, heat] = list[Math.floor(chance(serial, 2 * n) * list.length)];
   return { words, heat, wait: JOLT_EVERY_S[0] + chance(serial, 2 * n + 1) * (JOLT_EVERY_S[1] - JOLT_EVERY_S[0]) };
 }
-/** What the card says of an event, its heat in the run's own unit: 'Fog bank! −3°'. */
-export const eventLine = (run, words, heat) => words + ' ' + (heat < 0 ? '\u2212' : '+') + Math.round(Math.abs(heat) * (RUNS[run].unit === 'F' ? 1.8 : 1)) + '\u00b0';
+/** What the card says of an event, with its heat: 'Fog bank! −5°'. */
+export const eventLine = (words, heat) => words + ' ' + (heat < 0 ? '\u2212' : '+') + heatF(heat) + '\u00b0';
 
 /** An order looks this far ahead (s): it comes before the cargo leaves its range, while there is time to act on it. */
 export const AHEAD_S = 5;
@@ -196,7 +195,7 @@ export function stepRun(s, env, ticks) {
     jolt = eventOf(s.id, s.serial, s.events++);
     s.push = { rate: jolt.heat / (JOLT_S * TICKS_PER_S), left: JOLT_S * TICKS_PER_S };
     s.next = s.ticks + Math.round(jolt.wait * TICKS_PER_S);
-    if (!flashLine(s) || s.flash.bump) s.flash = { line: eventLine(s.id, jolt.words, jolt.heat), until: s.ticks + BUMP_FLASH_S * TICKS_PER_S };
+    if (!flashLine(s) || s.flash.bump) s.flash = { line: eventLine(jolt.words, jolt.heat), until: s.ticks + BUMP_FLASH_S * TICKS_PER_S };
   }
   if (s.push) {
     const n = Math.min(ticks, s.push.left);

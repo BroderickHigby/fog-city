@@ -190,7 +190,7 @@ test('what happens on the way: each half minute a jolt, the same for the same ru
   while (s.events === 0) stepRun(s, calm, 6);
   assert.equal(s.ticks, FIRST_JOLT_S * 60);
   assert.ok(flashLine(s).startsWith(first.words), flashLine(s));
-  assert.equal(flashLine(s), eventLine('dough', first.words, first.heat));
+  assert.equal(flashLine(s), eventLine(first.words, first.heat));
   assert.match(flashLine(s), /! [\u2212+][45]\u00b0$/);
   assert.deepEqual(JSON.parse(JSON.stringify(s)), s);
   const plain = startRun('dough', { serial: 2 });
@@ -317,7 +317,7 @@ test('the order on the card: what to do now, a few seconds before the cargo leav
   // (on a phone held upright the strip has room for 16 characters beside the temperature and the clock: nothing is cut)
   const strip = [...CEO_CALLS.map((call) => 'CEO: \u201c' + call + '\u201d'), ...['stop', 'landing', 'crash', 'pothole'].map((kick) => bumpLine(kick, 12.4))];
   for (const id of RUN_IDS) {
-    strip.push(RUNS[id].go, ...EVENTS[id].flat().map(([words, heat]) => eventLine(id, words, heat)));
+    strip.push(RUNS[id].go, ...EVENTS[id].flat().map(([words, heat]) => eventLine(words, heat)));
     for (let t = 10; t < 110; t += 0.5) for (const rate of [-20, 0, 20]) for (const v of [0, 25]) strip.push(orderLine(id, t, rate, v));
   }
   for (const line of new Set(strip)) assert.ok(line.length <= 16, line + ': ' + line.length);
@@ -329,9 +329,9 @@ test('a knock shows on the card: a hard stop adds up over its frames; a crash; t
   stepRun(s, { ...cruise, accel: -6 }, 60);
   assert.equal(flashLine(s), null, 'easing off: no knock');
   for (const ticks of [6, 6, 6, 6, 6, 6, 6, 6, 6, 2.25]) stepRun(s, { ...cruise, accel: -16 }, ticks);
-  assert.equal(flashLine(s), 'Hard stop! +1\u00b0');
+  assert.equal(flashLine(s), 'Hard stop! +2\u00b0');
   stepRun(s, cruise, BUMP_FLASH_S * 60 - 30);
-  assert.equal(flashLine(s), 'Hard stop! +1\u00b0', 'it stays a few seconds');
+  assert.equal(flashLine(s), 'Hard stop! +2\u00b0', 'it stays a few seconds');
   stepRun(s, cruise, 60);
   assert.equal(flashLine(s), null);
   // (a light dab under BUMP_SHOWN does not show; one more stop later is a new knock, not added to the first)
@@ -339,8 +339,8 @@ test('a knock shows on the card: a hard stop adds up over its frames; a crash; t
   assert.equal(flashLine(s), null);
   stepRun(s, cruise, 120);
   stepRun(s, { ...cruise, hits: 1 }, 1);
-  assert.equal(flashLine(s), 'Crash! +3\u00b0');
-  assert.equal(bumpLine('landing', 3), 'Landing! +3\u00b0');
+  assert.equal(flashLine(s), 'Crash! +5\u00b0');
+  assert.equal(bumpLine('landing', 3), 'Landing! +5\u00b0');
   assert.deepEqual(JSON.parse(JSON.stringify(s)), s);
   // the CEO's shout is not replaced by a knock
   const hot = startRun('bricks');
@@ -355,10 +355,10 @@ test('a knock shows on the card: a hard stop adds up over its frames; a crash; t
   assert.equal(flashLine(d), null);
 });
 
-test('the card\u2019s numbers: °F for the dough, °C for the chips; the pay lines; the game day', () => {
-  assert.equal(shownTemp('dough', 25), '77\u00b0F');
-  assert.equal(shownTemp('bricks', 88.6), '89\u00b0C');
-  assert.equal(shownTemp('dough', NaN), '');
+test('the card\u2019s numbers: °F for both cargoes; the pay lines; the game day', () => {
+  assert.equal(shownTemp(25), '77\u00b0F');
+  assert.equal(shownTemp(88.6), '191\u00b0F');
+  assert.equal(shownTemp(NaN), '');
   assert.equal(payId('dough', 4), 'cold:dough-4');
   assert.equal(buyId('dough', 4), 'cold:dough-4-buy');
   assert.deepEqual([0, 59, 60, 179, 600].map(slicePrice), [18, 18, 19, 20, 28]);
