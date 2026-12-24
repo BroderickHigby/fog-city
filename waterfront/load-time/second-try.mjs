@@ -2,10 +2,12 @@
 // 20 visits, and the same file loads a moment later). Without it a player lost that part of the city until a reload.
 //
 // fetchAgain wraps the page's fetch (index.js). importAgain wraps every import() of the built game: build.mjs puts it
-// in Vite's preload helper. A failed import() asks the server again in Chrome (checked in 158, also when a file that
-// the module itself imports was the one that failed) and in Firefox 155 and later. Older Firefox keeps the failure
-// for the whole page, and Safari may keep it when such an inner file failed: the later tries then fail as well, and
-// the game goes on without the part, as before.
+// in Vite's preload helper. A later import() of the same address asks the server again in Chrome 158, but not in
+// Safari 26, Firefox 142 or Chromium 141: they keep the failure for the whole page (scripts/qa/waterfront/
+// import-again.mjs, 2026-12-24). For those, a later try asks for the file under another address (?again=1, 2, 3);
+// build.mjs adds `globalThis.__fcAgain` to the address of every import().
+// What stays: when the file that failed is one that the module itself imports, those browsers keep that failure too,
+// and the game goes on without the part, as before.
 // Not covered: a file whose body breaks off halfway, and an <img> that does not go through fetch.
 
 /** The waits before the second, third and fourth try (ms). */
@@ -16,14 +18,27 @@ const BUSY = new Set([429, 500, 502, 503, 504]);
 const NOT_LOADED = /dynamically imported module|importing a module script failed/i;
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
+/** load(), with this added to the address it imports (an import() reads its address at once). */
+function loadAs(load, again) {
+  globalThis.__fcAgain = again;
+  try { return load(); } finally { globalThis.__fcAgain = ''; }
+}
+
 export async function importAgain(load, waits = WAITS) {
   for (let n = 0; ; n++) {
-    try {
-      return await load();
-    } catch (error) {
-      if (n >= waits.length || !NOT_LOADED.test(error?.message ?? '')) throw error;
-      await pause(waits[n]);
+    let failure;
+    // The plain address first, then the others in the same order every time: two callers of one file must get the
+    // same copy of it, and an address that failed before answers at once.
+    for (let k = 0; k <= n; k++) {
+      try {
+        return await loadAs(load, k ? `?again=${k}` : '');
+      } catch (error) {
+        if (!NOT_LOADED.test(error?.message ?? '')) throw error;
+        failure = error;
+      }
     }
+    if (n >= waits.length) throw failure;
+    await pause(waits[n]);
   }
 }
 

@@ -55,5 +55,22 @@ test('a module that did not arrive is imported again; an error in its own code i
   assert.equal(own, 1);
   let tries = 0;
   await assert.rejects(importAgain(async () => { tries++; throw new TypeError(messages[0]); }, waits), /Failed to fetch/);
-  assert.equal(tries, 4);
+  assert.equal(tries, 1 + 2 + 3 + 4); // (each round starts at the plain address)
+});
+
+test('a browser that keeps a failed import: another address gets the file, and every caller gets the same copy', async () => {
+  const map = new Map(), asked = []; // address -> its module, or null for one that failed
+  let refusals = 2;
+  const load = async () => {
+    const address = './part.js' + (globalThis.__fcAgain || '');
+    await null;
+    if (!map.has(address)) { asked.push(address); map.set(address, refusals-- > 0 ? null : { address }); }
+    if (!map.get(address)) throw new TypeError('Importing a module script failed.');
+    return map.get(address);
+  };
+  const first = await importAgain(load, waits), second = await importAgain(load, waits);
+  assert.equal(first.address, './part.js?again=2');
+  assert.equal(second, first);
+  assert.deepEqual(asked, ['./part.js', './part.js?again=1', './part.js?again=2']);
+  assert.equal(globalThis.__fcAgain, '');
 });

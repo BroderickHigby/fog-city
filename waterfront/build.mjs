@@ -136,6 +136,8 @@ let dogSwapped = false;
 // again (load-time/second-try.mjs).
 const preloadHelper = '\0vite/preload-helper.js', importOnce = 'return baseModule().catch(';
 let importsAgain = false;
+// (a chunk's import(`./name.js`), as Rolldown writes it)
+const chunkImport = /\bimport\((`|"|')(\.\/[^`"'$]+\.js)\1\)/g;
 
 await build({
   configFile: false, root, publicDir: false, base: './',
@@ -167,6 +169,20 @@ await build({
     },
     buildEnd(error) {
       if (!error && !importsAgain) this.error("Vite's preload helper has changed: update the second try for imports");
+    },
+    generateBundle: {
+      order: 'post',
+      handler(options, bundle) {
+        let count = 0;
+        for (const chunk of Object.values(bundle)) if (chunk.type === 'chunk') {
+          chunk.code = chunk.code.replace(chunkImport, (all, quote, file) => {
+            count++;
+            return `import(${quote}${file}${quote}+(globalThis.__fcAgain||${quote}${quote}))`;
+          });
+        }
+        if (!count) this.error('No import() found in the built game: update the second try for imports');
+        console.log(`second try: ${count} imports`);
+      },
     },
   }, {
     name: 'preload-driving-world',

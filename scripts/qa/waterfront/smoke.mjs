@@ -236,20 +236,11 @@ try {
   // parts it has not loaded yet (2026-12-24: 11 of them, 76 s after a release). That is a real fault for a
   // player with the page open, so it is a warning on the run page; but it says nothing about the new build.
   // Visit the new build once: that result decides.
-  // A browser that stops by itself (WebKit on the runner, 1 visit in 6 on 2026-12-24, on a build that passed
-  // before and after) also gets one more visit, with a warning. If it stops again, the check fails.
-  const failed = reports.filter((r) => !r.ok);
-  if (failed.length) {
+  if (reports.some((r) => !r.ok)) {
     const after = await liveRevision();
-    let again = null;
     if (before && after && before !== after) {
       const missing = [...new Set(reports.flatMap((r) => r.errors).filter((e) => e.startsWith('404 ')))];
-      again = `A release went live during the ${browserName} visit::${before.slice(0, 8)} was replaced by ${after.slice(0, 8)}. A player with the page open got ${missing.length} missing files. Visiting the new build once more.`;
-    } else if (failed.every((r) => r.died && !r.errors.length)) {
-      again = `${browserName} stopped by itself during the visit::${failed[0].died}. Visiting once more.`;
-    }
-    if (again) {
-      console.log(`::warning title=${again}`);
+      console.log(`::warning title=A release went live during the ${browserName} visit::${before.slice(0, 8)} was replaced by ${after.slice(0, 8)}. A player with the page open got ${missing.length} missing files. Visiting the new build once more.`);
       firstTry = reports.splice(0);
       await visitAll();
     }
