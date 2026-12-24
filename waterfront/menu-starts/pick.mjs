@@ -60,5 +60,9 @@ export function pickStart(params) {
 /** The loading picture's light for a weather id: the two the pictures are made in. */
 export const startLook = (weather) => (weather === 'night' || weather === 'blue-hour' ? 'night' : 'day');
 
-/** The loading picture's file for a start, or null when it has none (the page then shows no street at all). */
-export const startStill = (id, weather) => (STILL_STARTS.includes(id) ? `${id}-${startLook(weather)}.webp` : null);
+/**
+ * The loading picture's file for a start with the player's car in it (../player-car.mjs; the taxi's pictures
+ * carry no car name), or null when the start has none (the page then shows no street at all).
+ */
+export const startStill = (id, weather, car = 'taxi') =>
+  (STILL_STARTS.includes(id) ? `${id}-${car === 'taxi' ? '' : car + '-'}${startLook(weather)}.webp` : null);

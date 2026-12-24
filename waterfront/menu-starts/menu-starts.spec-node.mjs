@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { cityStarts } from '../city-dispatch.mjs';
+import { PLAYER_CARS } from '../player-car.mjs';
 import { DEFAULT_START, OPENING_START, NEIGHBORHOOD_STARTS, OWN_START, STILL_STARTS, WATERFRONT_STARTS, pickStart, startLook, startName, startStill } from './pick.mjs';
 
 const q = (s) => new URLSearchParams(s);
@@ -39,7 +40,13 @@ test('the loading picture: day or night for the default start, none for any othe
   assert.equal(startStill('castro', 'night'), null);
   assert.equal(startStill('district-excelsior', 'clear'), null);
   const dir = fileURLToPath(new URL('./stills/', import.meta.url));
-  for (const id of STILL_STARTS) for (const w of ['clear', 'night']) assert.ok(existsSync(dir + startStill(id, w)), startStill(id, w));
+  const page = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  for (const car of PLAYER_CARS) for (const id of STILL_STARTS) for (const w of ['clear', 'night']) {
+    const file = startStill(id, w, car);
+    assert.ok(existsSync(dir + file), file);
+    assert.ok(page.includes(`./stills/${file}`), file + ' is shipped');
+  }
+  assert.match(page, /startStill\(startPick\.id, weather, playerCar\(params\)\)/, 'the picture shows the car the player drives');
 });
 
 test('the page sets the picture before the game loads, and no longer shows Marina Boulevard for every start', () => {
