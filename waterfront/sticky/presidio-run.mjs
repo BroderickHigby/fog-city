@@ -36,15 +36,18 @@ export const runOff = (run) => (run.phase === 'off' ? run : createRun());
  */
 export function fareDone(run, receipt, fare, at) {
   if (run.phase !== 'fare' || !run.race) return run;
+  // (the rider got out before Fort Point: no loop time, no stars, nothing for the board. Else a crash that
+  // empties the fare early makes a fast loop)
+  if (receipt.depleted) return runOff(run);
   const leftSeconds = Math.max(0, (fare.allowance ?? 0) - (fare.seconds ?? 0));
-  const f = { cents: receipt.amount, quote: receipt.quote, late: receipt.late ?? 0, damage: receipt.damage ?? 0, depleted: Boolean(receipt.depleted), seconds: fare.seconds ?? 0, leftSeconds };
+  const f = { cents: receipt.amount, quote: receipt.quote, late: receipt.late ?? 0, damage: receipt.damage ?? 0, seconds: fare.seconds ?? 0, leftSeconds };
   // (the loop time: the race's own clock, green light to the line, then the page's clock from the line to the drop-off)
   return { ...run, phase: 'done', fare: f, endedAt: at, result: resultOf(run.race, f, run.race.seconds + Math.max(0, at - run.race.at)) };
 }
 
 /** The result: the loop time, the money, the three stars and their reasons. */
 export function resultOf(race, fare, seconds) {
-  const onTime = fare.late === 0 && !fare.depleted;
+  const onTime = fare.late === 0;
   const stars = [
     { id: 'podium', got: race.place <= 3, text: 'Race: top three', next: 'Next star: top three in the race' },
     { id: 'on-time', got: onTime && fare.damage === 0, text: 'Fare: on time, no damage', next: 'Next star: drop off on time, no dents' },

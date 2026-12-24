@@ -78,7 +78,7 @@ test('one occluded mesh follows the grade, changes color on boarding and clears 
     assert.ok(Math.abs(pos.y - ground(pos.x,pos.z) - 4.15) < .001);
   }
   draw({...fare,phase:'drop'}, drop, 2, pickup);
-  assert.equal(mesh.material.color.getHexString(), 'ffb340');
+  assert.equal(mesh.material.color.getHexString(), 'ff9f1c');
   assert.ok(mesh.count > 0 && mesh.count <= 9);
   draw(null, null, 3, drop);
   assert.ok(!mesh.visible && mesh.count === 0);

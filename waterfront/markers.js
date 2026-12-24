@@ -52,8 +52,8 @@ export function createMarkers(scene, ground, fallbackRider) {
     vertexShader: 'varying vec3 vN; varying vec3 vV; varying float vH; void main(){ vec4 p = modelViewMatrix * vec4(position, 1.0);'
       + ' vN = normalMatrix * normal; vV = -p.xyz; vH = uv.y; gl_Position = projectionMatrix * p; }',
     fragmentShader: 'uniform vec3 color; uniform float opacity; varying vec3 vN; varying vec3 vV; varying float vH;'
-      + ' void main(){ float mid = abs(dot(normalize(vN.xz), normalize(vV.xz))); float a = pow(mid, 3.0) * pow(1.0 - vH, 1.3);'
-      + ' gl_FragColor = vec4(mix(color, vec3(1.0), 0.25 * pow(mid, 12.0)), a * opacity);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }',
+      + ' void main(){ float mid = abs(dot(normalize(vN.xz), normalize(vV.xz))); float a = pow(mid, 2.0) * pow(1.0 - vH, 1.3);'
+      + ' gl_FragColor = vec4(color, a * opacity);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }',
     transparent: true, depthWrite: false, side: T.FrontSide, fog: false,
   });
   const column = new T.Mesh(new T.CylinderGeometry(1.5, 1.5, COLUMN_H, 24, 1, true).translate(0, COLUMN_H / 2, 0), beamMat);
@@ -82,7 +82,7 @@ export function createMarkers(scene, ground, fallbackRider) {
     group.visible = !!target;
     if (!target) return arrows(null);
     // (pickup green, drop-off warm gold: saturated enough to read on gray asphalt and in golden-hour light)
-    paint.color.set(fare.phase === 'pickup' ? '#5df2a8' : '#ffb340');
+    paint.color.set(fare.phase === 'pickup' ? '#5df2a8' : '#ff9f1c');
     arrows(fare.streetRoute, target, car, paint.color);
     fill.uniforms.color.value.copy(paint.color);
     curtainMat.uniforms.color.value.copy(paint.color);
@@ -110,7 +110,7 @@ export function createMarkers(scene, ground, fallbackRider) {
     column.position.set(x, y, z);
     column.scale.set(w, 1, w);
     beamMat.uniforms.color.value.copy(paint.color);
-    beamMat.uniforms.opacity.value = 0.8 * far;
+    beamMat.uniforms.opacity.value = 0.95 * far;
     beacon.position.set(x, y + 3.8 + Math.sin(seconds * 2.2) * 0.16, z);
     beacon.rotation.y = seconds * 0.8;
     beacon.material.color.copy(paint.color);

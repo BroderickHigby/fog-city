@@ -142,7 +142,7 @@ export function attachSticky(ctx) {
   } catch (error) { console.warn('Opening course unavailable', error); opening.wanted = false; }
   // The Presidio run (presidio-run.mjs): the opening race, the Fort Point fare, one results card.
   // (runClock: seconds of play, not of the page: a menu or a hidden tab adds nothing to the loop time)
-  let run = createRun(), runFare = null, runToken = null, runT = 0, againWait = null;
+  let run = createRun(), runFare = null, runToken = null, runT = 0;
   // (the short tutorial, coach.mjs: on a player's first loop only; ?coach=0 turns it off, ?coach=1 shows it again)
   const coachParam = params.get('coach');
   let coach = createCoach({ on: coachParam === '1' || (coachParam !== '0' && readRecord(storage).runs === 0), seen: coachParam === '1' ? [] : readSeen(storage) });
@@ -256,16 +256,6 @@ export function attachSticky(ctx) {
     if (onOpening && raceInfo?.openingRun && info.phase === 'racing' && run.phase !== 'race') {
       beginRun();
     }
-    // ("Race again" from Fort Point: the race holds the screen dark until the streets round the grid are in.
-    // The clean screen stays on and one line says what happens, so the wait is not a black screen with stray
-    // buttons. It ends at the grid, or after 90 s if the race never starts.)
-    if (againWait) {
-      if (['grid', 'countdown', 'racing'].includes(info.phase) || runT - againWait.at > 90) againWait = null;
-      if (params.get('loopHud') !== '0' && againWait) document.body.classList.add('loop-hud');
-      coachBox.textContent = againWait ? 'Back to the Ferry Building…' : (coachLine ?? '');
-      coachBox.hidden = !againWait && !coachLine;
-      if (againWait && !coachBox.isConnected) layer.append(coachBox);
-    }
     coachFrame(g, onOpening);
     if (run.phase !== 'fare') return;
     if (g.fare?.parkRide) runFare = g.fare;
@@ -273,6 +263,7 @@ export function attachSticky(ctx) {
       run = fareDone(run, g.receipt, runFare, runT);
       runFare = null;
       if (run.phase === 'done') showRunCard();
+      else showFinishNote('Your rider got out', 'Too many hits before Fort Point', ctx.touchScreen?.matches ? 'Tap Race to run it again' : 'T · Race again');
       return;
     }
     // (the ride went: called off, replaced by another booking, or a race started)
@@ -311,7 +302,7 @@ export function attachSticky(ctx) {
     const { record, improved } = saveRun(storage, r);
     // (one headline, three numbers, one main button: loop-hud.mjs, owner 2026-12-24 "way too much text")
     const again = el('button', { className: 'go', textContent: 'Race again' }), free = el('button', { className: 'plain', textContent: 'Keep driving' });
-    again.onclick = () => { clearCard(); run = createRun(); againWait = { at: runT }; startOpening(false, null, true); act.closeMenu?.(); };
+    again.onclick = () => { clearCard(); run = createRun(); startOpening(false, null, true); act.closeMenu?.(); };
     free.onclick = () => { clearCard(); run = createRun(); };
     const list = el('ol');
     const fill = (rank) => list.replaceChildren(...resultRows(done, record, rank).map(([k, v]) => el('li', {}, el('span', { textContent: k }), el('b', { textContent: v }))));

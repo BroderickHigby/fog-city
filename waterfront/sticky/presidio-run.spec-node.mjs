@@ -33,7 +33,8 @@ test('the stars: a podium, an on-time clean fare, a loop under the target', () =
   assert.equal(dented.result.next, 'Next star: top three in the race', 'one missing goal, named for a phone');
   assert.ok(dented.result.stars.every((s) => s.next.length <= 40));
   const bailed = fareDone(base, { ...receipt, depleted: true }, { seconds: 230, allowance: 413 }, 230 + 240);
-  assert.equal(bailed.result.stars[1].got, false);
+  assert.equal(bailed.phase, 'off', 'a rider who got out early is no finished loop');
+  assert.equal(bailed.result, undefined);
 });
 
 test('an unfinished race or a lost ride ends the run with no result', () => {
