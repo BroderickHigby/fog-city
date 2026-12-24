@@ -18,8 +18,7 @@
   // (parts of the screen as the chase camera shows them, in shares of its width and height: x0, y0, x1, y1)
   const PARTS = { road: [.35, .38, .65, .62], taxi: [.3, .62, .7, .92] };
   const COLS = 24, ROWS = 12, FAINT = .15;
-  // (effects over the whole picture, not text on it: the shade at its edges, the flash of a boost bottle)
-  const SHADE = new Set(['vignette', 'race-nos-flash']);
+  const { shows, drawn, nameOf, opacityOf, textOf } = pt.screen;
   const boxes = new Map(), rockets = new Map(), looks = { race: 0, pickup: 0, ride: 0 }, rivals = { seconds: 0, behind: 0, mph: 0, pack: [], slow: [] };
   const coach = [], began = {};
   let last = -Infinity;
@@ -34,32 +33,6 @@
   };
 
   const stageOf = (i) => (i.mode !== 'driver' || i.onFoot ? null : ['countdown', 'racing'].includes(i.race?.phase) ? 'race' : i.phase === 'pickup' ? 'pickup' : i.phase === 'drop' ? 'ride' : null);
-  const clear = (color) => color === 'transparent' || /[,/]\s*0(\.0+)?\)$/.test(color);
-  const textOf = (n) => [...n.childNodes].filter((c) => c.nodeType === 3 && c.data.trim());
-  function opacityOf(n) { let o = 1; for (let e = n; e && e !== document.body; e = e.parentElement) o *= Number(getComputedStyle(e).opacity); return o; }
-  /** What the element draws itself: its whole box (a panel, a picture), the box of its own words, or nothing. */
-  function drawn(n) {
-    if (n.ownerSVGElement) return null;
-    const style = getComputedStyle(n);
-    if (/^(CANVAS|IMG|VIDEO|svg)$/.test(n.tagName) || !clear(style.backgroundColor) || style.backgroundImage !== 'none') return n.getBoundingClientRect();
-    const words = textOf(n);
-    if (!words.length) return null;
-    const range = document.createRange();
-    range.setStartBefore(words[0]); range.setEndAfter(words.at(-1));
-    return range.getBoundingClientRect();
-  }
-  /** The panel a player would name: the nearest id that is not a whole layer of the screen. */
-  function nameOf(n) {
-    for (let e = n; e && e !== document.body; e = e.parentElement) if (e.id && !['hud', 'touch', 'app', 'intro'].includes(e.id)) return e.id;
-    return n.tagName.toLowerCase() + (typeof n.className === 'string' && n.className ? '.' + n.className.trim().split(/\s+/).join('.') : '');
-  }
-
-  /** Is `n` on the screen: a size, not hidden, not a full-screen effect, not the game's own picture? */
-  function shows(n) {
-    const r = n.getBoundingClientRect();
-    if (!r.width || !r.height || SHADE.has(n.id) || (n.tagName === 'CANVAS' && r.width > innerWidth * .9 && r.height > innerHeight * .9)) return false;
-    return n.checkVisibility({ opacityProperty: true, visibilityProperty: true });
-  }
   /** The other panels in the same place as the element `id`: [{ what, share of the element, text }], largest first; null when it is not on the screen. */
   pt.boxesOn = (id) => {
     const el = document.getElementById(id);

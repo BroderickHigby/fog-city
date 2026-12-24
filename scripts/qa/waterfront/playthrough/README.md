@@ -59,6 +59,14 @@ The bot is a player with a gamepad. The game does not know it is there.
   a fare (`card-over-fare`), 75 s at one traffic control and 60 s behind traffic that does not move are
   findings, each with the place, the step of the scenario and (for the worst ones) a picture.
   The watch also keeps the last shift total that came as a short note (`s.view().sticky.total`).
+- **Covered words** ([screen.page.js](screen.page.js)). Once a second of game time the page says which
+  words another panel lies on, so that a player cannot read them. The report lists each pair of panels
+  with its seconds and the share of the words, and the log has a `COVERED` line for the worst five of a
+  run. A window that the player opened and a results card are left out. They are no findings: only the
+  ten-minute loop fails on them, for the reward of the race and the lines of the tutorial. The page looks
+  only in a window of a phone's size or larger. The pad and keyboard scenarios play in 480 by 300 pixels to
+  save memory, where panels crowd as they do for no player: `PT_WINDOW=1280x720` in the runner's
+  environment gives them a player's window.
 
 ## How it runs fast enough
 
@@ -136,7 +144,7 @@ Now there are:
 | Scenario | What it plays |
 |---|---|
 | `golden-path` | A first visit: Start race, the opening race to Marina Boulevard, the $1,000, the Marina Boulevard pickup, the drive through the Presidio to Fort Point, the fare on the meter, the next fare. |
-| `presidio-run`, `keys-presidio-run`, `touch-presidio-run-<phone-landscape \| phone-portrait>` | The owner's ten-minute loop (waterfront/sticky/presidio-run.mjs) with one input each, the Xbox-style pad, the keyboard, an iPhone by touch: Start race, the opening race, the Marina Boulevard pickup, the drive to Fort Point, the results card (loop time, stars, best loop) and "Race again" back to the grid, the menu and the card worked with that input only. When damage takes the whole fare and the rider gets out on the way: the notice, no card, no best time, then the race again as the notice says and a second loop, which must reach Fort Point. A picture at each stop (the pad and the keyboard in a window of a Mac's size), each box of the screen that lay over the road while the player drove, and what held the player up in each slow second of the race ([road.page.js](scenarios/road.page.js)). Fails when a rocket control or word shows: the loop teaches driving, so the races' rockets stay out of it. |
+| `presidio-run`, `keys-presidio-run`, `touch-presidio-run-<phone-landscape \| phone-portrait>` | The owner's ten-minute loop (waterfront/sticky/presidio-run.mjs) with one input each, the Xbox-style pad, the keyboard, an iPhone by touch: Start race, the opening race, the Marina Boulevard pickup, the drive to Fort Point, the results card (loop time, stars, best loop) and "Race again" back to the grid, the menu and the card worked with that input only. When damage takes the whole fare and the rider gets out on the way: the notice, no card, no best time, then the race again as the notice says and a second loop, which must reach Fort Point. A picture at each stop (the pad and the keyboard in a window of a Mac's size), each box of the screen that lay over the road while the player drove, words that another panel covered, and what held the player up in each slow second of the race ([road.page.js](scenarios/road.page.js)). Fails when a panel lies on the reward of the race or on a line of the tutorial, and when a rocket control or word shows: the loop teaches driving, so the races' rockets stay out of it. |
 | `presidio-run-crash`, `keys-presidio-run-crash`, `touch-presidio-run-phone-landscape-crash` | The same loop until the rider is in the cab; then the taxi hits parked cars until damage has taken the whole fare. Fails when the loop then shows a results card or saves a best time, when the notice "Your rider got out" is missing or gone within 3 seconds, or when the input the notice names (View, T, a tap on Race) does not bring back the loop's race. |
 | `fares-<start>` | Drive from one of the 17 starts of the menu: fares one after the other until the shift ends (5 fares or 5 minutes), "Drive free" on its card, and a free drive after it. On the move, with a fare ahead or in Ride along the shift ends with a short note instead of the card, and that is right too. Fails when the total is not the money the meter got in the shift. |
 | `shift-last-fare` | A fare shift from Marina Green in which the taxi is still on its way to a booked rider when the 5 minutes end (the bot stands 30 m short of the pickup until then). Fails when the shift ends (its card or its note) before that pickup, and when its total does not count every paid fare. |

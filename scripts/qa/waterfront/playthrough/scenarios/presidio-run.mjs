@@ -391,7 +391,10 @@ function withWatches(run) {
       await s.step('What the screen put over the road', async () => {
         const log = await s.eval(() => window.__pt.roadLog?.() ?? null);
         if (!log) return { error: 'no road watch in the page' };
-        const result = { looks: log.looks, boxes: log.boxes.filter((b) => b.seconds >= 2), rockets: log.rockets };
+        const result = { looks: log.looks, boxes: log.boxes.filter((b) => b.seconds >= 2), covered: s.coveredWords(), rockets: log.rockets };
+        // (the reward of the race and the tutorial: the words that a new player must be able to read)
+        const hidden = result.covered.filter((c) => ['sticky-finish-note', 'sticky-coach'].includes(c.what) && c.most >= .3);
+        if (hidden.length) throw new StepFailed(hidden.map((c) => `"${c.byText}" (${c.by}) lies on "${c.text}" for ${c.seconds} s`).join('; '), result);
         // (the loop teaches driving first: the races' rockets stay out of it, ROCKETS.offCourses in race/rockets/index.js)
         if (log.rockets.length) throw new StepFailed(`A rocket control or word showed during the loop: ${log.rockets.map((r) => r.what).join(', ')}`, result);
         return result;

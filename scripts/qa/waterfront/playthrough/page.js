@@ -26,7 +26,7 @@ const realSetInterval = window.setInterval.bind(window);
 const RealDate = Date;
 const game = () => window.__waterfront ?? null;
 
-const pt = (window.__pt = { version: 1, findings: [], trace: [], notes: [] });
+const pt = (window.__pt = { version: 1, findings: [], trace: [], covered: [], notes: [], screen: screenWatch });
 // A scenario's own page file (scenario.page) adds to these: goals[kind](info, game, bot) gives the bot's input
 // for a goal of that kind ({ throttle, brake, steer, ... } as the driver's, or { pad: { axes, buttons } } for
 // the pad as it is, or { pad: null } when the add-on plays by keys or touches of its own); views[name]() adds
@@ -550,6 +550,8 @@ function watch(i) {
   if (tick - seen.lastTrace >= HZ) {
     seen.lastTrace = tick;
     pt.trace.push([tick, +p.x.toFixed(1), +p.z.toFixed(1), +c.speed.toFixed(1), onFoot ? 2 : i.mode === 'tour' ? 1 : 0]);
+    // (the words that another panel lies on in this second: screen.page.js)
+    for (const words of screenWatch.covered()) pt.covered.push({ ...words, step: pt.stepName ?? null });
     const k = globalThis.__sticky?.info();
     if (k?.shift.on) seen.shift = { t: k.shift.t, gaveUp: k.gaveUp };
   }
@@ -557,6 +559,8 @@ function watch(i) {
 }
 /** The trace's new points since the last call (the runner keeps them). */
 pt.takeTrace = () => pt.trace.splice(0);
+/** The covered words since the last call: one entry for each second and pair of panels. */
+pt.takeCovered = () => pt.covered.splice(0);
 /** The findings since the last call. */
 pt.takeFindings = () => pt.findings.splice(0);
 
