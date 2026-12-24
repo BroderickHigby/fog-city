@@ -13,8 +13,19 @@ const TREE_M = Object.freeze({ near: 26, mid: 95, hide: 900 }); // metres from t
 
 const drop = function () { this.array = null; };
 
+/** Take the triangles out that lie wholly where `without(x, y, z)` says so; every piece keeps its place in the list. */
+function leaveOut(entry, position, index, without) {
+  const gone = new Uint8Array(entry.corners);
+  for (let i = 0; i < entry.corners; i++) gone[i] = without(position[i * 3], position[i * 3 + 1], position[i * 3 + 2]) ? 1 : 0;
+  entry.chunks = entry.chunks.map(([start, n, ...rest]) => {
+    let to = start;
+    for (let i = start; i < start + n; i += 3) if (!(gone[index[i]] && gone[index[i + 1]] && gone[index[i + 2]])) { index[to++] = index[i]; index[to++] = index[i + 1]; index[to++] = index[i + 2]; }
+    return [start, to - start, ...rest];
+  }).filter(([, n]) => n > 0);
+}
+
 /** One class of shapes: the corners once on the GPU, and one mesh for each piece of the street. */
-function shapesOf(entry, bytes, kit) {
+function shapesOf(entry, bytes, kit, without = null) {
   const attributes = {};
   let size = 0;
   for (const [key, [type, items, at, length]] of Object.entries(entry.streams)) {
@@ -27,6 +38,7 @@ function shapesOf(entry, bytes, kit) {
   }
   const [count, at, length] = entry.index, wide = entry.corners > 65535, target = new Uint8Array(count * (wide ? 4 : 2));
   MeshoptDecoder.decodeIndexBuffer(target, count, wide ? 4 : 2, bytes.subarray(at, at + length));
+  if (without) leaveOut(entry, attributes.position.array, wide ? new Uint32Array(target.buffer) : new Uint16Array(target.buffer), without);
   const index = new T.BufferAttribute(wide ? new Uint32Array(target.buffer) : new Uint16Array(target.buffer), 1);
   index.onUpload(drop);
   const pieces = entry.chunks.map(([start, n, x0, y0, z0, x1, y1, z1, lo, hi, near]) => {
@@ -42,9 +54,10 @@ function shapesOf(entry, bytes, kit) {
 
 /**
  * Load the street. shared: the city's surface materials (city/surface.js). parts: a Set of PARTS names, or null for all.
+ * without(x, y, z): true where a new piece stands in for the packed shapes.
  * Returns { group, setPlace(s), update(camera), info() }.
  */
-export async function loadStreet({ renderer, shared, base, parts = null, shadows = true, anisotropy = 4, get = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} ${url}`); return r.arrayBuffer(); }), step = () => {} }) {
+export async function loadStreet({ renderer, shared, base, parts = null, without = null, shadows = true, anisotropy = 4, get = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} ${url}`); return r.arrayBuffer(); }), step = () => {} }) {
   const [list, shapeBytes, pictureBytes] = await Promise.all([
     get(base + 'street-list.json').then((b) => JSON.parse(new TextDecoder().decode(b))),
     get(base + 'street-shapes.bin').then((b) => new Uint8Array(b)), get(base + 'street-pictures.bin').then((b) => new Uint8Array(b)), MeshoptDecoder.ready]);
@@ -65,7 +78,7 @@ export async function loadStreet({ renderer, shared, base, parts = null, shadows
   const treeShapes = {};
   for (const [cls, entry] of Object.entries(list.classes)) {
     if (!wanted(cls)) continue;
-    const material = materialOf[cls], { pieces: shapes, bytes } = shapesOf(entry, shapeBytes, material.name.startsWith('phone:'));
+    const material = materialOf[cls], { pieces: shapes, bytes } = shapesOf(entry, shapeBytes, material.name.startsWith('phone:'), /^(building|solid|solid2|glass|over)$/.test(cls) ? without : null);
     memory.shapes += bytes;
     if (cls.startsWith('tree')) { treeShapes[cls] = shapes; continue; }
     for (const { geometry, lo, hi, near } of shapes) {

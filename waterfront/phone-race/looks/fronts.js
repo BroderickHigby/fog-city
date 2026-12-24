@@ -1,0 +1,161 @@
+// The Ferry Building and the pier fronts of the phone race, from flat walls and one material (no pictures but the
+// road's 512 px one for stains). Openings are really deep: the eye's ray goes on into the wall, meets the side of the
+// opening or the glass, and the sun's ray from there says whether it is in the shade. So no shadow map is needed.
+import * as T from 'three';
+import { createWalls, ferryBuilding } from './fronts-kit.mjs';
+import { SUN } from './sky-light.mjs';
+import { loadPicture } from './picture.js';
+
+const OPENINGS = /* glsl */ `
+float box2( vec2 p, vec2 a, vec2 b ) { vec2 d = max( a - p, p - b ); return max( d.x, d.y ); }
+// an arch: straight up to 'spring', then round; negative inside
+float arch( vec2 p, float half_, float sill, float spring ) {
+  float d = p.y > spring ? length( vec2( p.x, p.y - spring ) ) - half_ : abs( p.x ) - half_;
+  return max( d, sill - p.y );
+}
+float bays( float x, float len, float want, out float id, out float size ) { float n = max( 1., floor( len / want + .5 ) ); size = len / n; id = floor( x / size ); return ( fract( x / size ) - .5 ) * size; }
+// metres to the nearest opening of this wall (negative: inside). what: 1 window, 2 open passage, 3 dark gap; deep: metres
+float opening( vec2 p, vec2 size, float look, out float what, out float deep, out vec2 inner, out float id ) {
+  float d = 1e3, w; what = 1.; deep = .5; inner = p; id = 0.;
+  if ( look < 1.5 ) { // the wings: an arcade below, tall arched windows above
+    float x = bays( p.x, size.x, 4.13, id, w ), low = arch( vec2( x, p.y ), 1.5, .0, 3.25 ), high = arch( vec2( x, p.y ), 1.3, 6.3, 10.6 );
+    inner = vec2( x, p.y ); d = min( low, high );
+    if ( low < high ) { what = 2.; deep = 1.6; } else deep = .75;
+  } else if ( look < 2.5 ) { // the hall: three great arches over three wide doors, small bays at the ends
+    float mid = size.x * .5, k = clamp( floor( ( p.x - mid ) / 9.6 + .5 ), -1., 1. ), x = p.x - mid - k * 9.6;
+    float high = arch( vec2( x, p.y ), 3.2, 6.4, 8.55 ), low = box2( vec2( x, p.y ), vec2( -3.2, 0. ), vec2( 3.2, 4.4 ) );
+    float e = abs( p.x - mid ) - 18.3, end = min( arch( vec2( e, p.y ), 1.7, 5.2, 5.6 ), max( box2( vec2( e, p.y ), vec2( -2., 9.2 ), vec2( 2., 11.3 ) ), .16 - abs( abs( e ) - .72 ) ) );
+    end = min( end, box2( vec2( e, p.y ), vec2( -1.7, 0. ), vec2( 1.7, 4.2 ) ) );
+    d = min( min( high, low ), end ); inner = vec2( end < min( high, low ) ? e : x, p.y ); id = k + 4.; deep = 1.;
+    if ( p.y < 4.6 ) { what = 2.; deep = 2.4; }
+  } else if ( look < 3.5 ) { // the tower's shaft: three small windows
+    float x = p.x - size.x * .5; inner = vec2( x, p.y ); deep = .5;
+    d = min( box2( vec2( x, p.y ), vec2( -.35, 30.6 ), vec2( .35, 32.6 ) ), box2( vec2( abs( x ) - 3.1, p.y ), vec2( -.3, 25.6 ), vec2( .3, 27.8 ) ) );
+  } else if ( look < 4.5 ) { // open colonnade
+    float edge = size.x > 5. ? size.x * .17 : 0., x = bays( p.x - edge, size.x - 2. * edge, size.x > 5. ? 1.75 : 1.2, id, w );
+    d = max( box2( vec2( x, p.y ), vec2( - w * .5 + .26, .9 ), vec2( w * .5 - .26, size.y - .8 ) ), max( edge - p.x, p.x - size.x + edge ) ); what = 3.; deep = 1.5; inner = vec2( x, p.y );
+  } else if ( look < 5.5 ) { // square lights under the tower's cornice
+    float x = bays( p.x - 1.2, size.x - 2.4, 1.42, id, w ); d = max( box2( vec2( x, p.y ), vec2( -.42, .45 ), vec2( .42, 1.35 ) ), max( 1.2 - p.x, p.x - size.x + 1.2 ) ); what = 3.; deep = .4; inner = vec2( x, p.y );
+  } else if ( look < 6.5 ) { // pier offices: pairs of tall windows below, a row of small ones above
+    float x = bays( p.x, size.x, 5.4, id, w ), small = box2( vec2( abs( x ) - .95, p.y ), vec2( -.52, 6. ), vec2( .52, 7.7 ) ), tall = box2( vec2( abs( x ) - 1.05, p.y ), vec2( -.8, 1.15 ), vec2( .8, 4.3 ) );
+    if ( mod( id, 5. ) == 2. ) { tall = box2( vec2( x, p.y ), vec2( -1.9, .0 ), vec2( 1.9, 4.3 ) ); if ( p.y < 4.8 ) { inner = vec2( x, p.y ); what = 1.; } }
+    d = min( small, tall ); inner = vec2( tall < small && mod( id, 5. ) == 2. ? x : abs( x ) - 1., p.y ); deep = .42;
+  } else if ( look < 7.5 ) { // a pier's great door
+    float x = p.x - size.x * .5; inner = vec2( x, p.y ); d = arch( inner, 4.6, 0., 5.6 ); deep = 2.6;
+  } else if ( look > 9.5 ) { // a plain long side with a row of windows
+    float x = bays( p.x, size.x, 3.2, id, w ); d = box2( vec2( x, p.y ), vec2( -1.2, size.y * .3 ), vec2( 1.2, size.y * .78 ) ); deep = .15; inner = vec2( x, p.y );
+  }
+  return d;
+}`;
+
+const FACADE = /* glsl */ `
+float frontSun = 1., frontGlass = 0.; vec3 frontGlow = vec3( 0. );
+{
+  float look = floor( vKind.x * 255. + .5 );
+  vec2 p = vWall.xy, size = vWall.zw; vec3 N = normalize( vFaceN );
+  float far = length( vAt - cameraPosition ), px = max( max( fwidth( p.x ), fwidth( p.y ) ), .002 ), near = 1. - smoothstep( 25., 90., far );
+  vec3 stain = texture2D( frontMap, vec2( p.x + vAt.x * .13, p.y ) * .043 ).rgb, streaks = texture2D( frontMap, vec2( ( p.x + vAt.z ) * .21, p.y * .017 ) ).rgb, grain = texture2D( frontMap, p * .31 ).rgb;
+  vec3 stone = vKind.yzw * vKind.yzw * ( .84 + .3 * stain.g ) * ( .93 + .14 * streaks.g ) * ( 1. + ( grain.r - .5 ) * .16 * near );
+  bool upright_ = abs( N.y ) < .3;
+  if ( look > 7.5 && look < 8.5 ) stone *= .8 + .4 * stain.g;
+  else if ( upright_ ) {
+    vec3 A = vec3( - N.z, 0., N.x ); // along the wall
+    vec3 to = normalize( vAt - cameraPosition ); float in_ = max( - dot( to, N ), .04 );
+    vec2 slide = vec2( dot( to, A ), to.y ) / in_, sunward = vec2( dot( sunDir, A ), sunDir.y ) / max( dot( sunDir, N ), .05 );
+    float sunlit = step( .0, dot( sunDir, N ) );
+    float what, deep, id; vec2 inner; float d = opening( p, size, look, what, deep, inner, id );
+    float open = ( look < .5 || ( look > 8.5 && look < 9.5 ) ) ? 0. : clamp( .5 - d / px, 0., 1. );
+    // --- the wall itself ---
+    if ( look > .5 && look < 2.5 || look > 5.5 && look < 7.5 ) {
+      float course = look < 2.5 ? .62 : .72, joint = abs( mod( p.y, course ) - .5 * course ) - .5 * course;
+      stone *= 1. - .30 * clamp( ( .025 + joint ) / px + .5, 0., 1. ) * smoothstep( .12, .02, px );
+      stone *= 1. - .22 * smoothstep( 1.1, .0, p.y ) * ( .5 + stain.g ); // splashes at the foot
+    }
+    if ( look > .5 && look < 2.5 ) { // raised ring round each arch, and a band between the storeys
+      float ring = clamp( ( .42 - d ) / px + .5, 0., 1. ) * step( 0., d ); float lip = clamp( ( .06 - abs( d - .42 ) ) / px + .5, 0., 1. );
+      if ( look < 1.5 || p.y > 4.6 ) { stone *= 1. + .10 * ring; stone *= 1. - .42 * lip; }
+      float band = step( 5.0, p.y ) * step( p.y, 5.7 ); if ( look < 1.5 ) { stone *= 1. + .08 * band; stone *= 1. - .4 * smoothstep( .5, 0., 5.0 - p.y ) * step( p.y, 5.0 ); }
+    }
+    if ( look > 1.5 && look < 2.5 ) { // pairs of round columns between the arches
+      float m = size.x * .5, c = 1e3; vec2 at_ = vec2( abs( p.x - m ), p.y );
+      for ( int i = 0; i < 3; i ++ ) { float cx = i == 0 ? 4.8 : i == 1 ? 14.4 : 21.4; c = min( c, abs( abs( at_.x - cx ) - .62 ) ); }
+      float r = c / .44; if ( r < 1. && p.y > 1.4 ) { float side = sqrt( 1. - r * r ); stone *= mix( .5, 1.16, side ); frontSun *= mix( .35, 1., side ); open = 0.; }
+      if ( c < .62 && ( p.y < 1.4 || p.y > 11.5 ) ) { stone *= 1.08; open = 0.; }
+    }
+    if ( look > 2.5 && look < 3.5 ) { // the clock, and flat pilasters at the corners
+      vec2 q = vec2( p.x - size.x * .5, p.y - 39.6 ); float r = length( q ), a = atan( q.x, q.y );
+      float edge = min( p.x, size.x - p.x ); stone *= 1. - .3 * clamp( ( .05 - abs( edge - 1.35 ) ) / px + .5, 0., 1. );
+      if ( r < 4.2 ) {
+        float hour = abs( fract( a / 6.28319 * 12. + .5 ) - .5 ) / 12. * 6.28319 * r, minute = abs( fract( a / 6.28319 * 60. + .5 ) - .5 ) / 60. * 6.28319 * r;
+        vec3 dial = vec3( .56, .54, .48 ); float ink = max( step( hour, .17 ) * step( 2.75, r ) * step( r, 3.45 ), step( minute, .05 ) * step( 3.5, r ) * step( r, 3.72 ) );
+        ink = max( ink, step( abs( r - 3.78 ), .05 ) ); ink = max( ink, step( abs( r - 2.62 ), .04 ) );
+        vec2 h = vec2( sin( 3.9 ), cos( 3.9 ) ), m = vec2( sin( 5.0 ), cos( 5.0 ) );
+        ink = max( ink, step( abs( q.x * h.y - q.y * h.x ), .16 ) * step( 0., dot( q, h ) ) * step( r, 2.0 ) ); ink = max( ink, step( abs( q.x * m.y - q.y * m.x ), .1 ) * step( 0., dot( q, m ) ) * step( r, 3.2 ) );
+        dial = mix( dial, vec3( .03 ), ink * .92 );
+        stone = r < 3.85 ? dial : stone * ( r < 4.05 ? .55 : 1.05 );
+      }
+    }
+    if ( look > 3.5 && look < 4.5 ) { float w = abs( fract( ( inner.x ) * 1.9 ) - .5 ); stone *= .92 + .1 * w; }
+    // shade under whatever hangs over this wall
+    float down = size.y - p.y, hang = look > 8.5 && look < 9.5 ? 0. : look < 2.5 && look > .5 ? 1.1 : .8;
+    frontSun *= mix( .22, 1., smoothstep( hang * .85, hang * 1.15, down * step( .01, hang ) + ( hang < .01 ? 1. : 0. ) ) );
+    // --- into the opening ---
+    if ( open > 0. ) {
+      vec2 q = p + slide * deep; float w2, d2, i2; vec2 in2; float e = opening( q, size, look, w2, d2, in2, i2 );
+      vec3 seen; float lit, glassy = 0.;
+      if ( e > .0 ) { // the side of the opening
+        float t = clamp( - d / max( e - d, .001 ), 0., 1. ); vec2 s = p + slide * deep * t + sunward * deep * t; float a1, a2, a3; vec2 a4;
+        lit = sunlit * step( opening( s, size, look, a1, a2, a4, a3 ), .05 ); seen = stone * .8; lit *= .75;
+      } else {
+        float a1, a2, a3; vec2 a4, s = q + sunward * deep; lit = sunlit * step( opening( s, size, look, a1, a2, a4, a3 ), 0. );
+        if ( what > 2.5 ) { seen = stone * .16; lit *= .5; }
+        else {
+          // bars, frames, and what stands behind the glass
+          vec2 pane = what > 1.5 ? vec2( 1.6, 2.6 ) : look > 5.5 ? vec2( .52, .62 ) : vec2( .66, .86 );
+          vec2 g = abs( fract( in2 / pane ) - .5 ) * pane; float bar = max( clamp( ( .035 - ( .5 * pane.x - g.x ) ) / px + .5, 0., 1. ), clamp( ( .035 - ( .5 * pane.y - g.y ) ) / px + .5, 0., 1. ) );
+          bar = max( bar, clamp( ( .09 + e ) / px + .5, 0., 1. ) ); bar *= mix( .35, 1., smoothstep( .16, .03, px ) );
+          float room = fract( sin( dot( vec2( i2, floor( q.y / 5. ) ), vec2( 12.99, 78.2 ) ) ) * 43758.5 );
+          seen = vec3( .020, .024, .026 ) + vec3( .05, .04, .026 ) * room * smoothstep( 1.6, -.4, abs( in2.x ) );
+          if ( what > 1.5 ) { seen = vec3( .028, .024, .02 ); frontGlow += open * vec3( 1., .62, .3 ) * .055 * smoothstep( .5, 1., room ) * ( 1. - bar ); }
+          vec3 frame_ = what > 1.5 ? vec3( .05, .06, .058 ) : look > 5.5 ? vec3( .10, .15, .14 ) : vec3( .15, .165, .16 );
+          glassy = 1. - bar; seen = mix( seen, frame_, bar );
+          vec3 r = reflect( to, N ); float mirror = ( .07 + .7 * pow( 1. - in_, 4. ) ) * glassy;
+          frontGlow += open * mirror * mix( vec3( .52, .63, .74 ), vec3( .16, .30, .55 ), smoothstep( .0, .6, r.y ) ) * ( .55 + .6 * room );
+        }
+      }
+      stone = mix( stone, seen, open ); frontSun = mix( frontSun, mix( .0, 1., lit ), open ); frontGlass = open * glassy;
+    }
+  }
+  diffuseColor.rgb = stone;
+}`;
+
+/** The material of all fronts. */
+export function frontMaterial(map) {
+  const material = new T.MeshStandardMaterial({ name: 'phone-fronts', roughness: .88 });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.frontMap = { value: map };
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 wall, kind; varying vec4 vWall, vKind; varying vec3 vFaceN, vAt;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWall = wall; vKind = kind; vFaceN = normal; vAt = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec4 vWall, vKind; varying vec3 vFaceN, vAt; uniform sampler2D frontMap;\nconst vec3 sunDir = vec3( ${SUN.map((v) => v.toFixed(5)).join(', ')} );\n${OPENINGS}`)
+      .replace('#include <color_fragment>', FACADE)
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += frontGlow;')
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= frontSun; reflectedLight.directSpecular *= frontSun;');
+  };
+  material.customProgramCacheKey = () => 'phone-look:fronts:1';
+  return material;
+}
+
+/** Add the Ferry Building. Returns { group, update(), dispose(), info() }. */
+export async function build({ scene, shadows = true }) {
+  const map = await loadPicture(), walls = createWalls(), drop = function () { this.array = null; };
+  ferryBuilding(walls);
+  const g = new T.BufferGeometry(), corners = walls.position.length / 3, add = (name, list, n, normalized) => { const a = new T.BufferAttribute(list, n, normalized); g.setAttribute(name, a); return a; };
+  const kind = Uint8Array.from(walls.kind, (v, i) => (i % 4 === 0 ? v : Math.round(Math.sqrt(v) * 255)));
+  const all = [add('position', new Float32Array(walls.position), 3), add('normal', Int8Array.from(walls.normal, (v) => Math.round(v * 127)), 3, true), add('wall', new Float32Array(walls.wall), 4), add('kind', kind, 4, true)];
+  g.computeBoundingSphere(); g.computeBoundingBox(); all.forEach((a) => a.onUpload(drop));
+  const mesh = new T.Mesh(g, frontMaterial(map)), group = new T.Group();
+  group.name = mesh.name = 'phone-fronts'; mesh.matrixAutoUpdate = false; mesh.castShadow = mesh.receiveShadow = shadows;
+  group.add(mesh); scene.add(group);
+  return { group, update() {}, dispose() { group.removeFromParent(); g.dispose(); mesh.material.dispose(); }, info: () => ({ MB: +(corners * 35 / 1e6).toFixed(2), triangles: corners / 3, draws: 1 }) };
+}

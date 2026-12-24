@@ -3,7 +3,7 @@
 // from the right curb, metre of the race, and metres to the next crossing. So it stays sharp close up and costs no memory.
 import * as T from 'three';
 import { crossings, curbShape, finder, roadShape } from './road-shape.mjs';
-import pictureUrl from './road.webp?url';
+import { loadPicture, PICTURE_BYTES } from './picture.js';
 
 const HEAD = /* glsl */ `
 varying vec4 vRoad; varying vec2 vAt; varying float vFar;
@@ -44,16 +44,17 @@ if ( dice > .72 && ! crossing ) {
   float a = mod( s, 23. ), patchOn = span( a, 3. + dice * 4., 3. + dice * 4. + 2.5 + 12. * fract( dice * 17. ), ps ) * span( fract( inLane ), .14, .62 + .3 * fract( dice * 31. ), pd / laneW );
   tone *= mix( 1., .66 + .5 * fract( dice * 53. ), patchOn * onLane );
 }
-vec3 ink = vec3( 1.06, 1., .915 ) * tone;
+vec3 ink = vec3( 1.10, 1., .87 ) * tone;
 float net = texture2D( roadMap, vAt * .071 ).b;
 // Cracks, and tar on the seam between two lanes.
 float cracked = ( 1. - smoothstep( .01, .10 + vFar * .006, net ) ) * ( 1. - smoothstep( 20., 55., vFar ) );
 float seam = line( ( fract( inLane + .5 ) - .5 ) * laneW + ( fine.g - .5 ) * .10 - .16, .03, pd ) * step( .5, inLane ) * step( inLane, lanes - .5 ) * smoothstep( .42, .56, broad.g );
-ink *= 1. - .5 * cracked; ink *= 1. - .5 * seam;
+ink *= 1. - .38 * cracked * ( .25 + .75 * smoothstep( .42, .56, broad.g ) ); ink *= 1. - .5 * seam;
 // Manhole covers.
 vec2 lid = vec2( ( fract( inLane ) - .5 ) * laneW - .9, mod( s, 61. ) - 20. - 20. * dice );
 float hole = 1. - smoothstep( .33, .33 + pd * 1.5, length( lid ) );
-ink = mix( ink, vec3( .06, .058, .055 ), hole * step( .4, dice ) * onLane );
+hole *= step( .55, dice ) * onLane;
+ink = mix( ink, vec3( .105, .098, .088 ) * ( .8 + .4 * wide.g ) * ( 1. - .45 * line( length( lid ) - .30, .04, pd ) ), hole );
 
 // --- paint ---
 float white = 0., yellow = 0., green = 0.;
@@ -112,17 +113,16 @@ function paint(material, body, map, rough) {
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>' + HEAD + LINES)
       .replace('#include <color_fragment>', body).replace('#include <roughnessmap_fragment>', `float roughnessFactor = ${rough};`);
   };
-  material.customProgramCacheKey = () => 'phone-look:' + material.name + ':1';
+  material.customProgramCacheKey = () => 'phone-look:' + material.name + ':2';
   return material;
 }
 
 /** Add the road. data: readPhoneRace(). Returns { group, update(), dispose(), info() }. */
-export async function build({ scene, data, ground, shadows = true, anisotropy = 8 }) {
-  const map = await new T.TextureLoader().loadAsync(pictureUrl);
-  Object.assign(map, { wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, anisotropy, colorSpace: T.NoColorSpace, format: T.RGBAFormat });
+export async function build({ scene, data, ground, shadows = true }) {
+  const map = await loadPicture();
   const group = new T.Group(), near = finder(data.race), drop = function () { this.array = null; };
   group.name = 'phone-road';
-  let bytes = 512 * 512 * 4 * 4 / 3, triangles = 0;
+  let bytes = PICTURE_BYTES, triangles = 0;
   const attribute = (Kind, list, items, normalized = false) => { const a = new T.BufferAttribute(new Kind(list), items, normalized); bytes += a.array.byteLength; a.onUpload(drop); return a; };
   const add = (geometry, material, name) => { const mesh = new T.Mesh(geometry, material); mesh.name = name; mesh.matrixAutoUpdate = false; mesh.receiveShadow = shadows; group.add(mesh); return mesh; };
 

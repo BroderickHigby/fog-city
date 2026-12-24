@@ -30,12 +30,12 @@ ${AIR}
 void main() {
   vec3 d = normalize( vDir ), c = skyAt( d );
   if ( d.y > .015 ) { // thin high cloud, drawn out along the wind
-    vec2 p = d.xz / ( d.y + .06 );
-    vec2 q = vec2( p.x * .8 + p.y * .6, ( p.y * .8 - p.x * .6 ) * 2.6 ) * .055 + vec2( drift, 0. );
-    float broad = texture2D( waves, q * .5 + .2 ).b, fine = texture2D( waves, q * vec2( 1.7, 3.1 ) + .37 ).b, hair = texture2D( waves, q * vec2( 3., 11. ) + .11 ).b;
-    float veil = smoothstep( .69, 1.15, broad * .78 + fine * .27 + hair * .14 ) * smoothstep( .015, .16, d.y );
+    vec2 p = d.xz / ( d.y + .17 );
+    vec2 q = vec2( p.x * .8 + p.y * .6, ( p.y * .8 - p.x * .6 ) * 1.7 ) * .085 + vec2( drift, 0. );
+    float broad = texture2D( waves, q * .5 + .2 ).b, fine = texture2D( waves, q * vec2( 2.3, 2.9 ) + .37 ).b, hair = texture2D( waves, q * vec2( 5., 9. ) + .11 ).b;
+    float veil = smoothstep( .69, 1.15, broad * .78 + fine * .27 + hair * .16 ) * smoothstep( .015, .16, d.y );
     float mu = max( dot( d, sunDir ), 0. );
-    c = mix( c, ${seen('#f1f4f6')} * ( .9 + .5 * pow( mu, 8. ) ), veil * .7 );
+    c = mix( c, ${seen('#f1f4f6')} * ( .9 + .5 * pow( mu, 8. ) ), veil * .58 );
   }
   // the fog bank that waits outside the Golden Gate
   float az = atan( d.x, - d.z ), west = 1. - smoothstep( .25, 1.0, abs( az + 1.45 ) );
