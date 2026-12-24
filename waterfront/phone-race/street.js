@@ -15,8 +15,9 @@ const TREE_M = Object.freeze({ near: 26, mid: 95, hide: 900 }); // metres from t
 const DRAWS = 12, SHADES = 16; // at most, for one class of shapes: in the picture, and in the shadow
 
 // Two kinds have leaf pictures that are nearly black, so their crowns get more light (as they look, not as light): the tall
-// trees gray-green, as eucalyptus is in the photos, and the round street tree the olive green of the trees beside it.
-const CROWNS = Object.freeze({ '1.1': [2.1, 2.0, 2.3], '0.4': [1.4, 1.42, 1.3] });
+// trees the blue-green of a pine (with less blue, their far shape is a yellow cloud without a trunk), and the round street
+// tree the olive green of the trees beside it.
+const CROWNS = Object.freeze({ '1.1': [1.5, 1.75, 1.9], '0.4': [1.4, 1.42, 1.3] });
 
 const drop = function () { this.array = null; };
 
