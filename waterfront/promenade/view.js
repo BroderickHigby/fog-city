@@ -33,6 +33,7 @@ import {createPassengerHandoff} from '../boarding/handoff.mjs';
 import {DT} from '../../src/sim/contract.ts';
 import {createHumanoidVat,addVatAttributes,setVatInstance} from '../../assets/blender/runtime/humanoid-vat-three.ts';
 import {eagerHail} from '../lively-fares/pace.mjs';
+import {warm} from '../load-time/warm.js';
 import {createRunnerBodies,addRunnerOutfits,runnerVatLook,runnerOf} from './runners/index.js';
 
 /** Skinned bodies at once (draw calls), the passenger included. */
@@ -65,7 +66,8 @@ function activityFor(w,tick,speed,look){
 
 // Download the small shared walking models while the main thread builds the streets.
 // Individual skinned bodies still wait for the actual opening camera.
-export function loadPromenadeAssets(assetRoot, walks) {
+// `dogAfter`: a promise to ask for the dog after (the first race's street has none: main.js). Then { later } stands in its place, and nobody waits.
+export function loadPromenadeAssets(assetRoot, walks, { dogAfter = null } = {}) {
   const url = path => assetRoot + path;
   const loader=createTileLoader();
   const meta = fetch(url('models/humanoid-vat.json')).then(r=>r.json()).then(shapeSilhouettes);
@@ -82,10 +84,11 @@ export function loadPromenadeAssets(assetRoot, walks) {
     if (!response.ok) throw Error('Walking animation returned ' + response.status);
     return response.arrayBuffer();
   }
+  const dog = () => loader.loadAsync(walkingDogUrl).catch(()=>null);
   return Promise.all([
     meta, animation(0), animation(1),
     loader.loadAsync(url('models/humanoid-crowd.glb')),
-    loader.loadAsync(walkingDogUrl).catch(()=>null),
+    dogAfter ? {later:dogAfter.then(dog)} : dog(),
     loader.loadAsync(url('models/pigeon.glb')).catch(()=>null),
   ]);
 }
@@ -175,9 +178,10 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   const strides=dogWalkers.map(w=>({phase:(w.id*.37)%1,x:NaN,z:NaN,weight:0}));
   const dogPose=new T.Mesh();
   dogPose.morphTargetInfluences=new Array(8).fill(0);
-  let dogs=null;
-  const dogRoot=dogGlb?.scene.getObjectByName('dog'),dogStride=dogRoot?.userData.strideM??.62;
-  if(dogGlb&&dogWalkers.length){
+  let dogs=null,dogStride=.62,gone=false;
+  function makeDogs(dogGlb){
+    if(!dogGlb||!dogWalkers.length)return null;
+    const dogRoot=dogGlb.scene.getObjectByName('dog');dogStride=dogRoot?.userData.strideM??.62;
     // A textured dog file (walking-dog.lod0.glb) brings coat maps; the flat file has none and keeps today's look.
     let coat=null;dogGlb.scene.traverse(o=>{if(o.isMesh&&o.material.map&&o.material.name.startsWith('dog_coat'))coat=o.material;});
     const geo=flatten(dogGlb.scene,8,{tintPrefix:'dog_coat',uv:!!coat});
@@ -188,13 +192,20 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nattribute float tint;')
         .replace('#include <color_vertex>','#include <color_vertex>\n#ifdef USE_INSTANCING_COLOR\nvColor.xyz=color.xyz*mix(vec3(1.),instanceColor.xyz,tint);\n#endif');
     };
-    dogs=new T.InstancedMesh(geo,dogMaterial,dogWalkers.length);
+    const mesh=new T.InstancedMesh(geo,dogMaterial,dogWalkers.length);
     // Two or three coats from the file's root extra (sRGB hex list); one white tint when the extra is absent.
     const tints=String(dogRoot?.userData.coatTints??'ffffff').split(',').map(hex=>new T.Color('#'+hex));
-    dogWalkers.forEach((w,i)=>dogs.setColorAt(i,tints[w.id%tints.length]));
-    if(dogs.instanceColor)dogs.instanceColor.needsUpdate=true;
-    dogs.name='promenade:dogs';dogs.frustumCulled=false;group.add(dogs);
+    dogWalkers.forEach((w,i)=>mesh.setColorAt(i,tints[w.id%tints.length]));
+    if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+    mesh.setMorphAt(0,dogPose); // (its walk is a texture from here on: a program made before the first frame is the one that draws)
+    mesh.name='promenade:dogs';mesh.frustumCulled=false;
+    return mesh;
   }
+  const letDogsOut=mesh=>{dogs=mesh;if(mesh)group.add(mesh);};
+  // (a dog that comes during the drive has its program made before it is drawn: load-time/warm.js)
+  if(dogGlb?.later)void dogGlb.later.then(makeDogs).then(warm).then(mesh=>{if(gone){mesh?.geometry.dispose();mesh?.material.dispose();}else letDogsOut(mesh);})
+    .catch(error=>console.warn('Dogs unavailable',error));
+  else letDogsOut(makeDogs(dogGlb));
   const flock=[];
   for(const f of state.pigeons)for(let i=0;i<f.count;i++){
     const a=unit(i*31+f.s|0,8)*Math.PI*2,r=.4+1.6*Math.sqrt(unit(i*31+f.s|0,9));
@@ -345,6 +356,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     stats.totes=bags.count;
   }
   function dispose(){
+    gone=true;
     wardrobe.dispose();portraits.dispose();humans.dispose();runners.dispose();shadows.dispose();bags.dispose();
     for(const v of vats){v.vat.dispose();v.mesh.dispose();}
     for(const m of [dogs,pigeons])if(m){m.geometry.dispose();m.dispose();}

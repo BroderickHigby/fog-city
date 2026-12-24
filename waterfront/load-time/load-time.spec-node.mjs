@@ -38,7 +38,7 @@ test('keys: the built copy, the dev server and vite build assets', () => {
 test('the start sequence never waits on a held file: what it awaits is let through at once', () => {
   // Each of these is awaited before the menu is playable (main.js, vehicle.js, promenade/view.js,
   // city.js); holding one stops the start (found with ?noStall=1 on the built copy, 2026-11-30).
-  for (const p of ['tiles/sf/world.colliders.bin', 'tiles/sf/t-1_-1.glb', 'models/waterfront-fleet/sedan.lod2.glb', 'models/waterfront-fleet/service-van.glb', 'models/humanoid-crowd.glb',
+  for (const p of ['tiles/sf/world.colliders.bin', 'tiles/sf/t-1_-1.glb', 'models/waterfront-fleet/sedan.lod2.glb', 'models/waterfront-fleet/cargo-van.lod2.glb', 'models/humanoid-crowd.glb',
     'models/humanoid-vat-adult-lod0.bin', 'models/pigeon.glb', 'models/crowd/Male_Adult_10.glb', 'models/crowd/driver.glb']) {
     assert.equal(classify(city(p)), 'start', p);
   }
@@ -75,10 +75,12 @@ test('quality levels: the flag, then the saved choice, else High', () => {
 });
 
 test('the street fleet starts on its far tier: the near and middle tier files wait for the menu', () => {
-  for (const p of ['models/waterfront-fleet/sedan.lod0.glb', 'models/waterfront-fleet/sedan.glb', 'models/waterfront-fleet/cargo-van-rack.glb', 'models/waterfront-fleet/riptide-spider.lod0.glb']) {
+  for (const p of ['models/waterfront-fleet/sedan.lod0.glb', 'models/waterfront-fleet/sedan.glb', 'models/waterfront-fleet/cargo-van-rack.glb', 'models/waterfront-fleet/riptide-spider.lod0.glb',
+    // (one file each, and no street starts on it: family-models.js starterFamily)
+    'models/waterfront-fleet/surf-wagon.glb', 'models/waterfront-fleet/service-van.glb']) {
     assert.equal(classify(city(p)), 'ready', p);
   }
-  for (const p of ['models/waterfront-fleet/cargo-van-rack.lod2.glb', 'models/waterfront-fleet/surf-wagon.glb']) assert.equal(classify(city(p)), 'start', p);
+  assert.equal(classify(city('models/waterfront-fleet/cargo-van-rack.lod2.glb')), 'start');
 });
 
 test('after the menu: the spawn landmark comes first, the fleet next, far landmarks last', () => {

@@ -28,14 +28,10 @@ export const OPENING = Object.freeze({
     'assets/ferry-preview-*.glb',
     'assets/walk-0-*.bin', // the walkers' animation, packed (load-time/crowd-pack.mjs)
     'assets/walk-1-*.bin',
-    'assets/walking-dog-*.glb',
     'assets/grid-fleet-*.glb', // the far cars of the race grid (load-time/grid-fleet.mjs)
     'city-assets/models/humanoid-crowd.glb',
     'city-assets/tiles/sf/muni.json',
     'city-assets/models/bike-share/stations.json',
-    'city-assets/models/waterfront-fleet/surf-wagon.glb',
-    'city-assets/models/waterfront-fleet/service-van.glb',
-    'city-assets/models/waterfront-fleet/cargo-van.lod2.glb',
     'city-assets/tiles/sf/t-1_0.glb',
     'city-assets/tiles/sf/t-1_-1.glb',
     'city-assets/tiles/sf/t0_0.glb',
