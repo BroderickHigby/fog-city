@@ -26,7 +26,7 @@ export const RIVAL = Object.freeze({
   // Faster than `sure` (67 mph) nobody loses.
   own: 17.6, away: 3.5, most: 53, pull: 12.5, brake: 9, keen: 17.1, sure: 30, wait: 9, least: 8, graceS: 5, // (held up for a moment: still a racer)
   lead: 7, nose: -3.8, goodNose: 2.4, turn: 0.46, late: 0.9, // it leads by so much (m); from half way on it falls back to this
-  goodDay: 0.12, // on a good day of its own (this often, never in a first race) it wins by a nose against a player who does not floor it
+  goodDay: 0.07, // on a good day of its own (this often, never in a first race) it wins by a nose against a player who does not floor it
   // THE PAY (cents) and the rain
   win: 1500, coins: 25, place: 200, second: 6, rainS: 1.15, rainM: 9, apart: 4.2,
   sooner: 0.27, // the arch bursts so long before one is under it (s): the camera is behind the car, and it should be seen
@@ -260,7 +260,7 @@ export const rival = Object.freeze({
         const mine = with_ && ps + Math.min(11, v * RIVAL.sooner) >= goal.s && ps < goal.s + 60;
         if (first === null && there && !mine && ws + Math.min(11, pace * RIVAL.sooner) >= goal.s) finish('wagon', car);
         if (theirs === null && mine) { finish('player', car); const n = theirs === 1 ? RIVAL.coins : RIVAL.second; rain = { s: null, apart: null, left: n, n }; }
-        if (theirs !== null) return (taken = rain.left || loot.left ? 0 : taken + dt) > 0.4 || t - passedAt > 9 || (t - passedAt > 4 && !with_) ? end('joined') : null;
+        if (theirs !== null) return (taken = rain.left || loot.left ? 0 : taken + dt) > 0.4 || t - passedAt > 14 || (t - passedAt > 4 && !with_) ? end('joined') : null;
         // (turned off, turned round, or stands: the wagon shrugs and goes on alone)
         off = with_ && v > 2 ? 0 : off + (with_ ? RIVAL.patient : 1) * dt; // (at a red light, against a wall: it creeps on and waits a while)
         if (off > RIVAL.offS || (first === 'wagon' && since > RIVAL.waitS)) {
