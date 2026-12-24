@@ -1831,7 +1831,7 @@ async function start() {
     pos=next.nearest(car.x, car.z);
     instruments.setRoute(next);
   }
-  function recoverCab(safePose) {
+  function recoverCab(safePose, { keepMenu = false } = {}) {
     const p = safePose ?? recoveryPose(car, roads, world, ground, nearbyObjects);
     if (!p) { menu(false); return false; }
     if (autopilot) chooseMode('driver');
@@ -1858,7 +1858,7 @@ async function start() {
     keyPedal = 0;
     cameraInput.clear();
     chase(car,0,true);
-    menu(false);
+    if (!keepMenu) menu(false);
     lastHud = -1;
     return true;
   }
@@ -2509,7 +2509,7 @@ async function start() {
         .map(person => ({x:person.x, z:person.z, r:.35}));
       const open = clearTourLane(navigation, pos.s, stop, world, ground,
         point => [...nearbyObjects(point), ...beachCarBarrier(point), ...people]);
-      if (open && recoverCab(open)) return;
+      if (open && recoverCab(open, { keepMenu: true })) return; // (the player may be reading the menu while the cab stands in traffic)
     }
     const before = car,
       previousSuspension = suspension,
