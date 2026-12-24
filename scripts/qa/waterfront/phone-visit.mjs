@@ -1,0 +1,76 @@
+#!/usr/bin/env node
+// A phone's visit to the small race at race/ (waterfront/build.mjs --small-race):
+//   node scripts/qa/waterfront/phone-visit.mjs <site url> <out dir> [chromium|chrome|webkit]
+// It opens race/ as an iPhone held sideways, taps Race and drives, and fails on anything that a visitor would see go wrong: no
+// loading picture, the failure screen, a page error, a missing file, a car that does not move. The race is a test page for now:
+// search engines must be told to leave it out, and the site's bare address must keep a phone in the city.
+// (Firefox cannot pretend to be a phone.)
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const STATE = String.raw`(() => {
+  const body = document.body, cover = document.getElementById('cover');
+  return { path: location.pathname, screen: body?.dataset.screen ?? null, city: Boolean(document.getElementById('world')), elapsedMs: Math.round(performance.now()),
+    picture: Boolean(cover?.complete && cover.naturalWidth && getComputedStyle(cover).opacity === '1'),
+    bar: Number(/scaleX\(([\d.]+)/.exec(document.getElementById('bar')?.style.transform ?? '')?.[1] ?? 0),
+    count: document.getElementById('count')?.textContent ?? '', waits: Boolean(body?.classList.contains('waits')), mph: Number(document.getElementById('speed')?.textContent ?? 0) };
+})()`;
+
+/** devices: Playwright's. Returns { titleSeconds, raceSeconds, revision }; throws with the reason. */
+export async function phoneVisit({ site, browser, devices, shot = null, log = () => {}, startMs = 120000, raceMs = 180000 }) {
+  const url = new URL(site), race = new URL('race/', url), errors = [], phone = await browser.newContext({ ...devices['iPhone 15 landscape'], deviceScaleFactor: 1 }), page = await phone.newPage();
+  page.on('pageerror', (error) => errors.push('page error: ' + error.message));
+  page.on('response', (r) => { if (new URL(r.url()).origin === url.origin && r.status() >= 400) errors.push(`${r.status()} ${new URL(r.url()).pathname}`); });
+  page.on('requestfailed', (r) => { const why = r.failure()?.errorText ?? 'failed'; if (new URL(r.url()).origin === url.origin && !/ERR_ABORTED|cancelled/i.test(why)) errors.push(`${why} ${r.url()}`); });
+  const read = (at = page) => at.evaluate(STATE).catch(() => null); // (null while the page goes on to another one)
+  async function until(what, ms, done, look = () => {}) {
+    let state = null;
+    for (const end = Date.now() + ms; Date.now() < end; await new Promise((next) => setTimeout(next, 250))) {
+      state = await read(); if (!state) continue;
+      look(state);
+      assert.deepEqual(errors, [], 'Errors on the page');
+      assert.notEqual(state.screen, 'fail', 'The small race showed its failure screen');
+      if (done(state)) return state;
+    }
+    throw Error(`${what}: not within ${Math.round(ms / 1000)} s (${JSON.stringify(state)})`);
+  }
+  try {
+    await page.goto(race.href, { waitUntil: 'commit', timeout: 90000 });
+    const bars = []; let picture = false;
+    const title = await until('The title of the small race', startMs, (s) => s.screen === 'title', (s) => { if (s.screen === 'load') { picture ||= s.picture; bars.push(s.bar); } });
+    assert.ok(picture, 'No loading picture while the small race loads');
+    assert.ok(bars.every((it, i) => !i || it >= bars[i - 1]) && bars.at(-1) > 0, `The loading bar did not grow: ${bars.join(' ')}`);
+    log(`title after ${title.elapsedMs / 1000} s; taps Race`);
+    await page.locator('#go').tap();
+    const drives = await until('The race', raceMs, (s) => s.screen === 'race' && s.mph >= 20);
+    log(`drives at ${drives.mph} mph after ${drives.elapsedMs / 1000} s`);
+    if (shot) await page.screenshot({ path: shot });
+    const [revision, robots] = await page.evaluate(() => ['fogcity-revision', 'robots'].map((name) => document.querySelector(`meta[name="${name}"]`)?.content ?? null));
+    assert.equal(robots, 'noindex', 'Search engines must leave the test page out');
+    await page.close();
+
+    const city = await phone.newPage();
+    await city.goto(url.href, { waitUntil: 'commit', timeout: 90000 });
+    let state = null; for (let i = 0; i < 60 && !state?.city; i++) { await new Promise((next) => setTimeout(next, 250)); state = await read(city); }
+    assert.ok(state?.city && state.path === url.pathname, `The bare address must open the city on a phone: ${JSON.stringify(state)}`);
+    return { titleSeconds: title.elapsedMs / 1000, raceSeconds: drives.elapsedMs / 1000, revision };
+  } finally {
+    if (shot && !page.isClosed()) await page.screenshot({ path: shot, timeout: 15000 }).catch(() => {});
+    await phone.close().catch(() => {});
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [site, out, name = 'chromium'] = process.argv.slice(2);
+  if (!site || !out) { console.error('usage: phone-visit.mjs <site url> <out dir> [chromium|chrome|webkit]'); process.exit(2); }
+  await fs.mkdir(out, { recursive: true });
+  const pw = await import('@playwright/test'), webkit = name === 'webkit', browser = await pw[webkit ? 'webkit' : 'chromium'].launch({
+    headless: process.env.SMOKE_HEADED !== '1', channel: name === 'chrome' ? 'chrome' : undefined, executablePath: process.env.SMOKE_EXECUTABLE || undefined,
+    args: webkit ? [] : ['--mute-audio', '--no-sandbox', '--enable-unsafe-swiftshader', ...(process.env.WATERFRONT_PROFILE === 'ci-swiftshader' ? ['--use-angle=swiftshader'] : [])],
+  });
+  try { console.log('OK', JSON.stringify(await phoneVisit({ site, browser, devices: pw.devices, shot: path.join(out, `phone-${name}.png`), log: console.log }))); }
+  catch (error) { console.error('FAILED: ' + error.message); process.exitCode = 1; }
+  finally { await browser.close(); }
+}

@@ -2,6 +2,7 @@
 // the parent game. Build into a fresh folder, then put its index in service last.
 import { build } from 'vite';
 import { deferRenderer } from './menu-starts/defer.mjs';
+import { execFileSync } from 'node:child_process';
 import { gzipSync, brotliCompress, constants as zlibConstants } from 'node:zlib';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
@@ -23,12 +24,16 @@ import { existsSync } from 'node:fs';
 
 const root=fileURLToPath(new URL('.',import.meta.url));
 const args = process.argv.slice(2);
-const unknown = args.find(arg => arg.startsWith('-') && !['--public-release','--check-host-limits'].includes(arg));
+const unknown = args.find(arg => arg.startsWith('-') && !['--public-release','--check-host-limits','--small-race'].includes(arg));
 if (unknown) throw Error('Unknown waterfront build option: ' + unknown);
 const release = args.includes('--public-release');
 const paths = args.filter(arg => !arg.startsWith('-'));
 const checkHost = args.includes('--check-host-limits');
 if (checkHost && !release) throw Error('--check-host-limits requires --public-release.');
+// The small race for phones (phone-race/) at race/: a test page. No page links to it, and search engines leave it out.
+// Only the website's release asks for it; the Mac app carries the city alone.
+const smallRace = args.includes('--small-race');
+if (smallRace && !release) throw Error('--small-race requires --public-release.');
 if (paths.length > 2) throw Error('Expected an output directory and optional offline map.');
 const [output, offlineMap] = paths;
 if (release && offlineMap) throw Error('The public release accepts only an output directory.');
@@ -317,6 +322,13 @@ await build({
 const home = path.join(outDir, 'index.html');
 await fs.writeFile(home, deferRenderer(await fs.readFile(home, 'utf8')));
 await fs.copyFile(path.join(root, 'mac/Fog-City.webloc'), path.join(outDir, 'mac/Fog-City.webloc'));
+if (smallRace) {
+  const race = path.join(outDir, 'race'), page = path.join(race, 'index.html'), canonical = /<link rel="canonical"[^>]*>/;
+  execFileSync(process.execPath, [path.join(root, 'phone-race/build.mjs'), race, '--web'], { stdio: 'inherit' });
+  const html = await fs.readFile(page, 'utf8');
+  if (!canonical.test(html)) throw Error('The page of the small race has changed: no place to say that it is a test page');
+  await fs.writeFile(page, html.replace(canonical, '<meta name="robots" content="noindex" />'));
+}
 if (checkHost) {
   const { checkHostLimits, BINARY_LIMITS } = await import('../scripts/build-web.ts');
   const report = checkHostLimits(outDir, BINARY_LIMITS);
