@@ -4,29 +4,31 @@
 // street is a few programs and a few draws, and no picture arrives later.
 import * as T from 'three';
 import { leafLook } from '../../src/render/leaf-look.ts';
+import { cornerLight } from './leaf-light.mjs';
 
 const PARS_VERTEX = `
 attribute vec4 fcMat; attribute vec2 fcUv; varying vec4 vFcMat; varying vec2 vFcUv;`;
+// One read a picture, at a level between the long and the short side of the pixel: a read with anisotropy costs up to eight.
 const PARS_FRAGMENT = `
 varying vec4 vFcMat; varying vec2 vFcUv;
 uniform highp sampler2DArray fcA, fcB, fcN;
-vec4 fcLayer(float id) {
+float fcLevel() { // for a picture of 256 pixels
   vec2 dx = dFdx(vFcUv), dy = dFdy(vFcUv);
+  return .25 * log2(max(dot(dx, dx) * dot(dy, dy), 1e-16)) + 7.5;
+}
+vec4 fcLayer(float id, float level) {
   if (id < .5) return vec4(1.);
-  return id < 128.5 ? textureGrad(fcA, vec3(vFcUv, id - 1.), dx, dy) : textureGrad(fcB, vec3(vFcUv, id - 129.), dx, dy);
+  return id < 128.5 ? textureLod(fcA, vec3(vFcUv, id - 1.), level + 1.) : textureLod(fcB, vec3(vFcUv, id - 129.), level);
 }`;
 
-/** The kit's shader text for leaves. */
+/** The kit's shader text for leaves: without bumps (a leaf is a few pixels). */
 export function leafReads(text) {
-  const layer = text.indexOf('vec2 dx = dFdx(vFcUv), dy = dFdy(vFcUv);\n  if (id < .5)'), end = text.indexOf('\n}', layer), bumps = text.indexOf('float id = floor(vFcMat.y');
-  if (layer < 0 || end < 0 || bumps < 0) throw new Error('the kit shader has changed: leaves');
+  const bumps = text.indexOf('float id = floor(vFcMat.y');
+  if (bumps < 0) throw new Error('the kit shader has changed: leaves');
   const open = text.lastIndexOf('{', bumps);
   let deep = 0, close = open;
   for (; close < text.length; close++) { if (text[close] === '{') deep++; else if (text[close] === '}' && --deep === 0) break; }
-  const body = `vec2 dx = dFdx(vFcUv), dy = dFdy(vFcUv); float level = .25 * log2(max(dot(dx, dx) * dot(dy, dy), 1e-16)); // (between the long and the short side of a pixel)
-  if (id < .5) return vec4(1.);
-  return id < 128.5 ? textureLod(fcA, vec3(vFcUv, id - 1.), level + 8.5) : textureLod(fcB, vec3(vFcUv, id - 129.), level + 7.5);`;
-  return text.slice(0, layer) + body + text.slice(end, open) + text.slice(close + 1);
+  return text.slice(0, open) + text.slice(close + 1);
 }
 
 /** Patch one standard material. `uniforms`: { fcA, fcB, fcN } (texture stacks). */
@@ -39,38 +41,26 @@ function wear(material, uniforms, leaves = false) {
       // (corner colours are stored as they look, 8 bits a channel: back to light here)
       .replace('#include <color_fragment>', `
         vec4 fcTint = vColor; fcTint.rgb *= fcTint.rgb * (fcTint.rgb * .305306011 + .682171111) + .012522878;
-        diffuseColor *= fcTint * fcLayer(floor(vFcMat.x * 255. + .5));`)
+        float fcAt = fcLevel();
+        diffuseColor *= fcTint * fcLayer(floor(vFcMat.x * 255. + .5), fcAt);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vFcMat.z;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFcMat.w;')
       .replace('#include <normal_fragment_maps>', `
         #include <normal_fragment_maps>
         {
-          float id = floor(vFcMat.y * 255. + .5);
+          float id = floor(vFcMat.y * 255. + .5), rise = 1. - smoothstep(2.5, 3.5, fcAt); // (far away the bumps melt into a flat face)
           vec2 dx = dFdx(vFcUv), dy = dFdy(vFcUv);
-          if (id > .5) {
+          if (id > .5 && rise > 0.) {
             vec3 q0 = dFdx(- vViewPosition), q1 = dFdy(- vViewPosition), a = cross(q1, normal), b = cross(normal, q0);
             vec3 t = a * dx.x + b * dy.x, u = a * dx.y + b * dy.y;
             float d = max(dot(t, t), dot(u, u)), s = d == 0. ? 0. : inversesqrt(d);
-            vec3 m = textureGrad(fcN, vec3(vFcUv, id - 1.), dx, dy).xyz * 2. - 1.;
+            vec3 m = textureLod(fcN, vec3(vFcUv, id - 1.), fcAt).xyz * 2. - 1.; m.xy *= rise;
             normal = normalize(t * (m.x * s) + u * (m.y * s) + normal * max(m.z, .2));
           }
         }`);
   };
-  // (leaves: one read of a picture instead of up to nine, and no bumps: a leaf is a few pixels)
   if (leaves) { const kit = material.onBeforeCompile; material.onBeforeCompile = (shader) => { kit(shader); shader.fragmentShader = leafReads(shader.fragmentShader); }; }
-  material.customProgramCacheKey = () => 'phone-kit:2' + (leaves ? ':leaves' : '');
-  return material;
-}
-
-/** The leaf look adds its light to three's full light with its glint; a matte leaf (looks/even-light.mjs) needs the plain one. */
-function plainLeaves(material) {
-  const before = material.onBeforeCompile, name = material.customProgramCacheKey.bind(material), full = 'RE_Direct_Physical( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
-  material.onBeforeCompile = function (shader, renderer) {
-    before.call(this, shader, renderer);
-    if (!shader.fragmentShader.includes(full)) throw new Error('the leaf look has changed: its light');
-    if ('MATTE' in (material.defines ?? {})) shader.fragmentShader = shader.fragmentShader.replace(full, 'reflectedLight.directDiffuse += .95 * saturate( dot( geometryNormal, directLight.direction ) ) * RECIPROCAL_PI * directLight.color * material.diffuseContribution;');
-  };
-  material.customProgramCacheKey = () => name() + '|plain';
+  material.customProgramCacheKey = () => 'phone-kit:3' + (leaves ? ':leaves' : '');
   return material;
 }
 
@@ -84,7 +74,7 @@ export function createKitMaterials(uniforms) {
     decal: make({ name: 'phone:decal', side: T.DoubleSide, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 }),
     // (light through the leaves, and one normal for both faces: a crown is one volume, as in the full game)
     // The packed leaf pictures are a fresh green; the street's planes and palms in photos are a darker olive.
-    leaf: plainLeaves(leafLook(make({ name: 'phone:leaf', color: '#dccbae', side: T.DoubleSide, alphaTest: .42 }, true), { vary: 0, through: .8 })),
+    leaf: cornerLight(leafLook(make({ name: 'phone:leaf', color: '#dccbae', side: T.DoubleSide, alphaTest: .42 }, true), { vary: 0, through: .8 }), PARS_FRAGMENT),
     glass: make({ name: 'phone:glass', side: T.DoubleSide, transparent: true, depthWrite: false }),
   };
 }

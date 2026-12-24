@@ -2,20 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ShaderLib } from 'three';
 import { createKitMaterials, createStack, fillStack } from './kit-material.js';
-import { matte } from './looks/even-light.mjs';
+import { skyText } from './leaf-light.mjs';
+import { evenLight, matte } from './looks/even-light.mjs';
 
 const text = (material) => { const shader = { uniforms: {}, vertexShader: ShaderLib.standard.vertexShader, fragmentShader: ShaderLib.standard.fragmentShader }; material.onBeforeCompile(shader, null); return shader.fragmentShader; };
 const count = (t, what) => t.split(what).length - 1;
 
-test('a leaf reads one picture and has no bumps; other things keep both', () => {
+test('every thing reads a picture once, at one level; only a leaf has no bumps', () => {
   const kit = createKitMaterials({}), leaf = text(kit.leaf), solid = text(kit.solid);
-  assert.equal(count(leaf, 'textureGrad('), 0); assert.equal(count(leaf, 'textureLod(fc'), 2); assert.equal(count(solid, 'textureGrad('), 3);
+  assert.equal(count(leaf + solid, 'textureGrad('), 0); assert.equal(count(leaf, 'textureLod(fc'), 2); assert.equal(count(solid, 'textureLod(fc'), 3);
   for (const t of [leaf, solid]) { assert.equal(count(t, '{'), count(t, '}')); assert.equal(count(t, '('), count(t, ')')); }
 });
 
-test('a matte leaf leaves out the glint of the sun', () => {
-  const full = text(createKitMaterials({}).leaf), plain = text(matte(createKitMaterials({}).leaf));
-  assert.equal(count(full, 'RE_Direct_Physical( directLight'), 1); assert.equal(count(plain, 'RE_Direct_Physical( directLight'), 0);
+test('a matte leaf takes its light from its corners once the sky formula is there', () => {
+  const leaf = () => matte(createKitMaterials({}).leaf), before = leaf();
+  assert.equal(count(text(before), 'RE_Direct_Physical( directLight'), 1); // (?even=0: three's own light)
+  evenLight({ image: { width: 4, height: 2, data: new Float32Array(32).fill(1) } });
+  const after = leaf(), pixel = text(after);
+  assert.equal(count(pixel, 'RE_Direct'), 0); assert.equal(count(pixel, 'vLeafSun.rgb * lit'), 1); assert.notEqual(after.customProgramCacheKey(), createKitMaterials({}).leaf.customProgramCacheKey());
+  assert.equal(count(skyText(), '{'), 1); assert.equal(count(skyText(), '}'), 1);
 });
 
 test('a stack is filled in two steps: small pictures first, the same layers whole and the others later', async () => {

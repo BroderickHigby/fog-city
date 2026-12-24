@@ -196,7 +196,7 @@ export async function loadStreet({ renderer, shared, base, parts = null, without
     // (a little more than the picture is wide: the next look comes a fifth of a second or 11 degrees later)
     const wide = Math.cos(Math.min(Math.PI / 2, Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect) + .35)), level = Math.hypot(forward.x, forward.z) || 1;
     for (const { places, lods, shades } of trees) {
-      const count = [0, 0, 0];
+      const count = [0, 0, 0], nearest = [1e3, 1e3, 1e3], close = [];
       let cast = 0;
       for (const p of places) {
         if (!seen(p)) continue;
@@ -205,11 +205,16 @@ export async function loadStreet({ renderer, shared, base, parts = null, without
         if (d > TREE_M.hide || (d > 9 && (dx * forward.x + dz * forward.z) / level < d * wide - 7)) continue;
         let lod = d < TREE_M.near ? 2 : d < TREE_M.mid ? 0 : 1;
         if (!lods[lod].length) lod = lods[0].length && lod === 2 ? 0 : lods[1].length ? 1 : 0;
+        close.push([d, lod, p]); nearest[lod] = Math.min(nearest[lod], d);
+      }
+      // (the nearest first: it hides the ones behind it, which then cost nothing)
+      close.sort((a, b) => a[0] - b[0]);
+      for (const [, lod, p] of close) {
         for (const mesh of lods[lod]) { mesh.setMatrixAt(count[lod], p.matrix); const color = (mesh.material === wood.leaf && p.crown) || p.tint; if (color) mesh.setColorAt(count[lod], color); }
         count[lod]++;
       }
       for (const mesh of shades) { mesh.count = cast; mesh.visible = cast > 0; mesh.instanceMatrix.needsUpdate = true; }
-      lods.forEach((meshes, lod) => { for (const mesh of meshes) { mesh.count = count[lod]; mesh.visible = count[lod] > 0; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; } });
+      lods.forEach((meshes, lod) => { for (const mesh of meshes) { mesh.count = count[lod]; mesh.visible = count[lod] > 0; if (mesh.material === wood.leaf) mesh.renderOrder = order.leaf + nearest[lod] / 2e3; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; } });
     }
   }
   const more = list.more ? async (arrived) => {
