@@ -47,6 +47,7 @@ const FRAGMENT_PARS = /* glsl */ `
 uniform sampler2D fcFarMask;
 uniform vec4 fcFarMaskRect;   // x0, z0, 1 / span, 1 when the mask has loaded
 uniform sampler2D fcFarLit;
+uniform float fcFarCast;      // 0: the finish casts the city's shadows (look/far-shadow.js)
 varying vec4 vFcFarA;
 varying vec4 vFcFarB;
 varying vec4 vFcFarC;
@@ -428,7 +429,7 @@ vec3 fcFarEmit = vec3( 0.0 );
   }
   if ( fcFarKind > 0.5 || abs( fn.y ) > 0.55 ) {
     float wallish = step( 0.5, fcFarKind ) * step( fcFarKind, 1.5 );
-    if ( fcWallLit > 0.5 ) fcFarSunVis = mix( 1.0, fcFarSunlit( fcShadeP, fcShadeY, fcSun, fcPxLod, wallish * 0.6 ), fcDay );
+    if ( fcWallLit > 0.5 && fcFarCast > 0.5 ) fcFarSunVis = mix( 1.0, fcFarSunlit( fcShadeP, fcShadeY, fcSun, fcPxLod, wallish * 0.6 ), fcDay );
     // Streets and courts see less sky: the mean roof height round the point (17 m and 60 m wide) against its own height.
     float near = clamp( ( fcFarMaskAt( fcP, max( 1.2, fcPxLod ) ).z - fcShadeY ) / 13.0, 0.0, 1.0 );
     float wide = clamp( ( fcFarMaskAt( fcP, max( 3.2, fcPxLod ) ).z - fcShadeY ) / 55.0, 0.0, 1.0 );

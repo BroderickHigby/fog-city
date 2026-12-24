@@ -70,7 +70,7 @@ import { emitGameEvent } from '../game-events.mjs';
 
 import { distanceText } from '../units.mjs';
 // The race's own modules main.js reaches through this one import.
-export { carLimits, stepCarBody } from './car-step.mjs';
+export { carLimits, stepCarBody, wholeCar } from './car-step.mjs';
 export { activeTune, tuneParam, TUNE_START_METRE } from './tune.mjs';
 export { raceKeys, createRaceKeysState } from './input.mjs';
 
@@ -1342,6 +1342,11 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       // (the chase-end barrier at Fort Point, while a chase runs: story.js)
       out.push(...story.obstacles(point));
       return out;
+    },
+    /** The other cars' bodies near a point, for the chase camera (chase-room.mjs): also those that the player's car, just put back on the road, drives through. */
+    bodies(point) {
+      const near = (d) => Math.abs(d.car.x - point.x) <= 14 && Math.abs(d.car.z - point.z) <= 14;
+      return [...(daxDriving() && near(dax) ? [daxBody(dax)] : []), ...others.filter((it) => near(it.d) && !loose.has(it.key)).map((it) => daxBody(it.d, it.key, 1.4))].map((body) => ({ body }));
     },
     /** After the player's car step (main.js): its contacts on Dax's body push, turn and can spin him. */
     impacts(contacts) {

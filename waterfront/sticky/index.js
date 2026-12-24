@@ -214,7 +214,6 @@ export function attachSticky(ctx) {
   async function showFinish(info) {
     const r = info.field.result, seconds = info.raceSeconds, place = r.position, of = r.order.length;
     const own = store.opening(seconds, place).best;
-    const time = (s) => Math.floor(s / 60) + ':' + (s % 60).toFixed(1).padStart(4, '0');
     // (owner, 2026-12-03: "you should just get money, and then you should just continue": the result is a
     // short notice at the top that asks nothing; the purse is already on the meter, the race ends at once and
     // the taxi drives on, fares open as on any street. T or the Start race button races again. Neither waits
@@ -225,8 +224,8 @@ export function attachSticky(ctx) {
     // later finish pays the purse by place)
     const booked = act.startParkRide();
     run = booked ? raceDone(run, { place, of, seconds }, runT) : runOff(run);
-    const line = r.reward ? placeText + ' · ' + time(seconds)
-      : time(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
+    const line = r.reward ? placeText + ' · ' + runClock(seconds)
+      : runClock(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
     const freeDrive = ctx.touchScreen?.matches ? 'Keep driving' : 'Keep driving · E finds a fare';
     const note = showFinishNote(r.reward ? 'You earned $1,000' : placeText, line,
       booked ? 'Brake · Marina Blvd pickup' : freeDrive);
@@ -240,7 +239,7 @@ export function attachSticky(ctx) {
     if (rows.length && note.isConnected) {
       // (the player's own stored best counts too: a faster run the board never received is still their best)
       const best = rows.reduce((m, row) => Math.min(m, row.seconds), own ?? Infinity);
-      note.querySelector('span').textContent = line + (best < seconds ? ' · best ' + time(best) : ' · your best run') + (board.shared ? '' : ' on this device');
+      note.querySelector('span').textContent = line + (best < seconds ? ' · best ' + runClock(best) : ' · your best run') + (board.shared ? '' : ' on this device');
     }
   }
   let finishNote = null, finishNoteTimer = 0;
@@ -613,8 +612,9 @@ export function attachSticky(ctx) {
     farePanel.dataset.key = key;
     farePanel.replaceChildren(
       el('div', { className: 'row' }, el('small', { textContent: 'Fare ' + fareNo + ' of ' + SHIFT.fares + ' · shift ' + (left > 0 ? clockText(left) : 'last fare') }), el('small', { textContent: shiftDollars(shift.cents) })),
+      // (no fare yet: no words here, the button by the small map says "Find a fare")
       el('div', { className: 'row' },
-        el('span', { className: 'clock' + (cur && cur.left < 12 ? ' urgent' : '') + (cur ? '' : ' word'), textContent: cur ? clockText(cur.left) : (g.target ? 'Pick-up' : 'Find a fare') }),
+        el('span', { className: 'clock' + (cur && cur.left < 12 ? ' urgent' : '') + (cur ? '' : ' word'), textContent: cur ? clockText(cur.left) : (g.target ? 'Pick-up' : '') }),
         el('span', { className: 'combo x' + m, textContent: '×' + m })),
       el('div', { className: 'moves', textContent: moveNote && now < moveNote.until ? moveNote.text : '' }),
       ...(moodOn ? [el('div', { className: 'mood', textContent: mood.name + ': “' + mood.line + '”' })] : []));

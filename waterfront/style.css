@@ -19,6 +19,8 @@ body {
   margin: 0;
   overflow: hidden;
   background: #263b46;
+  /* (Chrome on an Android phone goes to the page before the game when a thumb swipes to the side over a panel) */
+  overscroll-behavior: none;
 }
 button {
   font: inherit;
@@ -451,6 +453,14 @@ body:has(#options:not([hidden])) #act-hint { display: none; }
 body:has(#options:not([hidden])) #act-prompt,
 body:has(#race-courses:not([hidden])) #act-prompt,
 body:has(#race-courses:not([hidden])) #act-hint { display: none; }
+/* (the course list takes a phone's whole height, clear of a notch, and the driving controls it covers go away until it closes) */
+@media (pointer: coarse) {
+  #race-courses {
+    top: max(10px, env(safe-area-inset-top)) !important; right: max(12px, env(safe-area-inset-right)) !important;
+    max-height: calc(100dvh - max(10px, env(safe-area-inset-top)) - max(10px, env(safe-area-inset-bottom))) !important; overscroll-behavior: contain;
+  }
+  body:has(#race-courses:not([hidden])) :is(#touch, #touch-interact, #caption-toggle) { visibility: hidden; }
+}
 /* Narrow portrait phones: the map card and the speedometer fill the row above the pedals (234 px from
    the bottom), so the F prompt and the one-time hint sit above that row, not across the map card. */
 @media (pointer: coarse) and (max-width: 460px) and (orientation: portrait) {
@@ -625,11 +635,11 @@ button:active {
 .shift-label { color: #c3d1c2; }
 #earnings { color: #c9efaf; font: 650 17px/1.12 Menlo, monospace; letter-spacing: -.045em; }
 #ride-count { padding-left: 7px; border-left: 1px solid #adc6b94c; color: #c3d1c2; }
-body.playing #perf { top: 109px; }
+body.playing #perf { top: 97px; }
 @media (max-width: 640px) {
   .shift-meter { gap: 6px; padding: 3px 6px; }
   #earnings { font-size: 14px; }
-  body.playing #perf { top: 85px; }
+  body.playing #perf { top: 73px; }
 }
 
 #intro.scenic h1 { font-size: clamp(35px, 5vw, 72px); }
@@ -1040,7 +1050,7 @@ body:has(#script-help) #intro { display: none; }
   #drive-stick { writing-mode: vertical-lr; direction: rtl; }
   .thumbstick:focus-within { outline: 2px solid var(--gold); outline-offset: 1px; }
   #hud header { width: min(45%, 225px); }
-  #hud header > small, #hud .shift-label { display: none; }
+  #hud :is(.shift-label, #ride-count) { display: none; }
   #hud header > strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; }
   #hud #earnings { font-size: 13px; }
   .shift-meter { margin-top: 2px; padding: 2px 6px; }
@@ -1104,7 +1114,6 @@ body:has(#script-help) #intro { display: none; }
   #hud nav #mp-open { max-width: 72px; padding-inline: 3px; overflow-wrap: anywhere; }
   /* On narrow screens, leave the right side clear for Race, Photo, Multiplayer and Menu. */
   #hud header { width: var(--map-width); }
-  #hud #ride-count { display: none; }
   #hud:has(#race-start:enabled:not([hidden])):has(#mp-open) header {
     max-width: calc(100% - var(--pad-left) - var(--pad-right) - 234px);
   }
