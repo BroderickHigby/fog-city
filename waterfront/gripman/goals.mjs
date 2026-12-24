@@ -57,17 +57,11 @@ export const BUSY_STOPS = Object.freeze(['Geary St', 'Post St', 'California St',
 /** Called stops in a full leg: at least, at most. */
 export const CALLED = Object.freeze({ least: 3, most: 8 });
 
-/** A street's name for the player ("Ofarrell St" in the road graph is O'Farrell St). */
-export function streetName(name) {
-  if (name === 'Ofarrell St') return 'O\'Farrell St';
-  return String(name ?? '');
-}
-
 /** Street corners, not alleys: the same test the line uses for its corner stops (cable-car/route.mjs). */
 export const isCorner = (cross) => /( St| Ave|Broadway)$/.test(cross ?? '');
 
 /** 'Powell St' to 'Powell', 'Pacific Ave' to 'Pacific' (for a corner's name: 'Powell & California'). */
-const shortName = (name) => streetName(name).replace(/ (St|Ave)$/, '');
+const shortName = (name) => name.replace(/ (St|Ave)$/, '');
 
 /**
  * The corner nearest cycle distance s (a car at a corner stop stands 11.5 m before the crossing), as
@@ -104,14 +98,14 @@ export function legGoals(route, leg) {
   const span = legSpan(route, leg);
   const inLeg = (s) => s > span.from + 1 && s < span.to - 1;
   const stops = [];
-  route.stops.forEach((st, i) => { if (st.named && inLeg(st.s)) stops.push({ s: st.s, stop: i, name: streetName(st.cross), busy: BUSY_STOPS.includes(st.cross) }); });
+  route.stops.forEach((st, i) => { if (st.named && inLeg(st.s)) stops.push({ s: st.s, stop: i, name: st.cross, busy: BUSY_STOPS.includes(st.cross) }); });
   const bells = [];
-  for (const c of route.crossings) if (inLeg(c.s) && isCorner(c.cross) && !bells.some((b) => Math.abs(b.s - c.s) < 6)) bells.push({ s: c.s, name: streetName(c.cross) });
+  for (const c of route.crossings) if (inLeg(c.s) && isCorner(c.cross) && !bells.some((b) => Math.abs(b.s - c.s) < 6)) bells.push({ s: c.s, name: c.cross });
   const letgos = [];
   for (const p of LET_GO_POINTS) {
     if (p.leg !== leg) continue;
     const c = route.crossings.find((k) => k.street === p.street && k.cross === p.cross && inLeg(k.s));
-    if (c) letgos.push({ s: c.s - LETGO_BEFORE, cross: c.s, id: p.id, name: streetName(p.cross), why: p.why });
+    if (c) letgos.push({ s: c.s - LETGO_BEFORE, cross: c.s, id: p.id, name: p.cross, why: p.why });
   }
   const byS = (a, b) => a.s - b.s;
   return { leg, span, stops: stops.sort(byS), bells: bells.sort(byS), letgos: letgos.sort(byS) };

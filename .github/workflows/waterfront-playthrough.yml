@@ -70,16 +70,15 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Install Playwright's Chromium with its system packages
-        # (.github/scripts/playwright-install.sh: a try that hangs, crawls or fails is stopped and tried again from
-        # another Ubuntu mirror; on 2026-12-24 one hung 30 minutes in ci.yml on two PRs, and one got 0.2 MB/s)
-        timeout-minutes: 28
-        env:
-          PLAYWRIGHT_TRY_SECONDS: "360"
-        run: bash .github/scripts/playwright-install.sh install --with-deps chromium
+      - name: Google Chrome, the browser most players have
+        # (GitHub's Ubuntu machines come with Google's own Chrome and all it needs, so nothing is installed here:
+        # the install of Playwright's Chromium hung or crawled on several machines on 2026-12-24)
+        run: google-chrome --version
       - name: Build the game
         run: pnpm build:waterfront "$RUNNER_TEMP/waterfront"
       - name: Play
+        env:
+          PLAYTHROUGH_CHANNEL: chrome
         # (exit code 1: a step of a scenario failed, which the report says; 2: the runner itself failed)
         run: |
           # (the seeds: the note at the top of this file. The night run starts at 09:41 UTC, so each of its

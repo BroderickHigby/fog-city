@@ -1,0 +1,69 @@
+name: Small race on an iPhone
+# Opens the small race for phones (race/, made from waterfront/phone-race/) as an iPhone held sideways in Safari's engine: the
+# loading picture, the title, a tap on Race, the car drives, a song plays (scripts/qa/waterfront/phone-visit.mjs). Three visits
+# one after another, because a fault of the full game's first song stopped only one visit in five (2026-12-24).
+# The release opens the same page once in Chromium. By hand this can also visit an address that is live: the input `site`.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/waterfront-small-race.yml
+      - scripts/assets/phone-*
+      - scripts/qa/waterfront/phone-visit.mjs
+      - waterfront/phone-race/**
+  workflow_dispatch:
+    inputs:
+      site:
+        description: Address to visit, such as https://fogcity.fun/ (empty, the site that this branch builds)
+        default: ''
+
+concurrency:
+  # (one group per trigger: a visit of the live site by hand stays when a branch gets a new commit)
+  group: waterfront-small-race-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  webkit:
+    name: Drive the small race in Safari's engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # A try that hangs is stopped and tried again after a pause (see the script).
+      - env:
+          PLAYWRIGHT_TRY_SECONDS: "300"
+        run: bash .github/scripts/playwright-install.sh install --with-deps webkit
+      - name: Build the site and serve it
+        if: ${{ !inputs.site }}
+        run: |
+          pnpm build:waterfront "$RUNNER_TEMP/site" --small-race
+          # (Our own server: it answers a question for a part of a file, as the real host does. This engine takes some of a large file,
+          # stops, and asks for the rest later. Python's server then sends the file from its start, and the song breaks off.)
+          node scripts/serve-waterfront.mjs "$RUNNER_TEMP/site" 4177 > "$RUNNER_TEMP/server.log" 2>&1 &
+          curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:4177/race/release.json
+      # (in a window on a virtual screen: without one this engine froze on Linux, see waterfront-live-smoke.yml)
+      - name: Visit it three times
+        env:
+          SITE: ${{ inputs.site || 'http://127.0.0.1:4177/' }}
+          SMOKE_HEADED: '1'
+        run: |
+          for visit in 1 2 3; do
+            xvfb-run -a -s '-screen 0 1280x1024x24' node scripts/qa/waterfront/phone-visit.mjs "$SITE" "$RUNNER_TEMP/phone/$visit" webkit
+          done
+      - name: Say what the kernel stopped
+        if: failure()
+        run: sudo dmesg | grep -iE 'segfault|general protection|trap|oom|killed' | tail -20 || true
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: small-race-webkit
+          path: ${{ runner.temp }}/phone
+          if-no-files-found: ignore

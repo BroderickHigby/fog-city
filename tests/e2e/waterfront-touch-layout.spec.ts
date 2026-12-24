@@ -28,6 +28,30 @@ async function showMarinaRadio(page: Page) {
   });
 }
 
+/** The Menu as the game has it: folded, with its controls guide. Opened, with every fold open: its words, and the guide's parts. */
+async function wholeMenu(page: Page) {
+  await page.route("**/waterfront/main.js*", route => route.fulfill({
+    contentType: "text/javascript",
+    body: `
+      import { attachMenuClean } from '/waterfront/menu-clean/index.js';
+      import { fillControlGuide } from '/waterfront/start-menu.js';
+      attachMenuClean();
+      fillControlGuide(document.getElementById('pause-keys'), true);
+      document.getElementById('intro').hidden = true;
+      document.getElementById('hud').hidden = document.getElementById('options').hidden = false;
+      document.querySelectorAll('#options details').forEach(fold => { fold.open = true; });
+      document.body.classList.add('playing');
+    `,
+  }));
+  await page.goto("/waterfront/");
+  await expect(page.locator("#pause-keys")).toBeVisible();
+  return {
+    words: (await page.locator("#options").innerText()).replace(/\s+/g, " "),
+    folds: await page.locator("#options .mc-fold > summary").allInnerTexts(),
+    guide: await page.locator("#pause-keys h3").allInnerTexts(),
+  };
+}
+
 async function expectInsideSafeArea(locator: Locator, bounds: SafeBounds) {
   const box = await locator.boundingBox();
   expect(box, locator.toString()).toBeTruthy();
@@ -227,6 +251,18 @@ async function mountRaceHud(page: Page) {
   }));
 }
 
+test("the Menu names no key of a keyboard on a touch screen", async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  const menu = await wholeMenu(page);
+  expect(menu.words).toMatch(/Bay FM off/);
+  expect(menu.words).toMatch(/Weather/);
+  expect(menu.words).toMatch(/Sound on/);
+  expect(menu.words).not.toMatch(/· [A-Z]\b/);
+  // (the buttons stand on the screen with their names: the guide is for a connected controller)
+  expect(menu.folds).toContain("Controller");
+  expect(menu.guide).toEqual(["Controller", "Controller menu"]);
+});
+
 test("the position toggles the field without covering the road by default", async ({ page }) => {
   await mountRaceHud(page);
   await page.setViewportSize({ width: 568, height: 320 });
@@ -410,32 +446,47 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
   }
 });
 
-test("walking beside Dax keeps Back and Walk separate on short race screens", async ({ page }) => {
+test("on foot one stick walks, and only Jump and Run stand beside it", async ({ page }) => {
   await mountRaceHud(page);
   await page.setViewportSize({ width: 480, height: 320 });
   await page.goto("/waterfront/?best=209");
   // The race stays active when the player gets out beside Dax. Match syncWalkingControls.
   await page.evaluate(() => {
     const key = (name: string) => document.querySelector<HTMLButtonElement>(`#touch [data-key="${name}"]`)!;
-    document.getElementById("jump")!.hidden = key("w").hidden = key("s").hidden = false;
+    document.getElementById("jump")!.hidden = false;
     document.getElementById("meter")!.hidden = document.getElementById("drive-stick")!.parentElement!.hidden = true;
     key("drift").hidden = key("horn").hidden = true;
     key("shift").textContent = "Run";
     key("shift").setAttribute("aria-label", "Run");
   });
-  const controls = page.locator("#touch");
-  for (const width of [480, 509, 510]) {
-    await page.setViewportSize({ width, height: 320 });
-    let right = 0;
-    for (const name of ["Back", "Jump", "Run", "Walk"]) {
-      const button = controls.getByRole("button", { name, exact: true });
+  const buttons = page.locator("#touch button:visible"), stick = page.locator(".steer-stick"), knob = stick.locator(".stick-knob");
+  const touch = await page.context().newCDPSession(page);
+  const thumb = (type: string, points: { x: number; y: number }[]) => touch.send("Input.dispatchTouchEvent", { type: type as "touchStart", touchPoints: points });
+  for (const [width, height] of [[480, 320], [509, 320], [510, 320], [844, 390], [390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(buttons).toHaveText(["Run", "Jump"]);
+    const pad = (await stick.boundingBox())!;
+    let right = pad.x + pad.width;
+    for (const name of ["Jump", "Run"]) {
+      const button = page.locator("#touch").getByRole("button", { name, exact: true });
       const box = (await button.boundingBox())!;
       expect(box.x, name).toBeGreaterThanOrEqual(right + 8);
       expect(box.x + box.width, name).toBeLessThanOrEqual(width);
+      expect(box.y + box.height, name).toBeLessThanOrEqual(height);
       expect(Math.min(box.width, box.height), name).toBeGreaterThanOrEqual(44);
       await button.tap({ trial: true, timeout: 3000 });
       right = box.x + box.width;
     }
+    // The knob goes where the thumb goes, up and down too.
+    const rest = (await knob.boundingBox())!, x = pad.x + pad.width / 2, y = pad.y + pad.height / 2;
+    await thumb("touchStart", [{ x, y }]);
+    await thumb("touchMove", [{ x: x + 10, y: y - 40 }]);
+    const up = (await knob.boundingBox())!;
+    expect(up.y, "the knob goes up").toBeLessThan(rest.y - 10);
+    expect(up.x, "and leans with the thumb").toBeGreaterThan(rest.x);
+    expect(up.y, "inside its pad").toBeGreaterThanOrEqual(pad.y - 1);
+    await thumb("touchEnd", []);
+    expect(Math.abs((await knob.boundingBox())!.y - rest.y)).toBeLessThan(1);
   }
 });
 
@@ -508,7 +559,7 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
       $('street').textContent = paid ? 'Marine Dr' : 'Marina Boulevard';
       $('trip-price').textContent = '$118.85';
       $('trip-time').textContent = '17:44';
-      $('notice').textContent = paid ? 'Fare paid · $118.85 of $118.85' : 'Pick up on Marina Boulevard';
+      $('notice').textContent = paid ? 'Fare paid · $104.35 of $118.85' : 'Pick up on Marina Boulevard';
       $('notice').classList.add(paid ? 'fare-receipt' : 'marina-pickup');
       const roads = await fetch('/tiles/sf/roads.json').then(r => r.json());
       const car = free ? { ...openingGrid(roads), speed: 0 } : { x: -3654.8, z: -1165.7, heading: 0, speed: 25 };
@@ -817,6 +868,62 @@ test("a fare shift's box, Dax's challenge and the end of a fare lie on no touch 
   }
 });
 
+test("a phone player gets out of the list of races without a race, whichever way the phone is held", async ({ page }) => {
+  // Found by the playthrough bots (2026-12-24): only Escape closed the list, and a phone has no such key. The next tap started a race.
+  await page.route("**/waterfront/main.js*", route => route.fulfill({
+    contentType: "text/javascript",
+    body: `
+      import { createCourseMenu } from '/waterfront/race/field-game.js';
+      const $ = id => document.getElementById(id);
+      document.body.classList.add('city-ready', 'playing');
+      $('intro').hidden = true;
+      $('hud').hidden = $('race-start').hidden = $('touch-interact').hidden = false;
+      $('race-start').textContent = 'Race · $1,000';
+      const route = { at: s => ({ x: s, z: s * s / 900 }) };
+      const courses = Array.from({ length: 12 }, (_, i) => ({ id: 'c' + i, name: 'Course ' + (i + 1), level: i, length: 3000, laps: 1, start: 0, finish: 900, route, startPose: { x: i * 500, z: 0 } }));
+      window.picked = [];
+      const list = window.raceList = createCourseMenu({ onPick: id => window.picked.push(id) });
+      $('race-start').onclick = () => (list.isOpen() ? list.pickSelected() : list.open(courses, 0, 0));
+    `,
+  }));
+  await page.setViewportSize({ width: 863, height: 360 });
+  await page.goto("/waterfront/");
+  const list = page.locator("#race-courses"), rows = list.locator("button[data-course]"), close = list.getByRole("button", { name: "Close" });
+  const sticks = page.locator("#touch .thumbstick").first();
+  await expect(sticks).toBeVisible();
+  for (const [width, height] of [[863, 360], [802, 293], [412, 839]] as const) {
+    await test.step(`${width} × ${height}`, async () => {
+      await page.setViewportSize({ width, height });
+      const screen = { left: 0, right: width, top: 0, bottom: height };
+      await page.locator("#race-start").tap();
+      await expect(rows).toHaveCount(12);
+      await expectInsideSafeArea(list, screen);
+      expect((await list.boundingBox())!.height, "the list uses the height of the screen").toBeGreaterThan(height - 24);
+      await expect(sticks, "the driving controls wait under the list").toBeHidden();
+      const first = (await rows.first().boundingBox())!, head = (await close.boundingBox())!;
+      expect(first.y, "the first course stands clear of the list's head").toBeGreaterThanOrEqual(head.y + head.height);
+      // the last course is in reach, and the way out stays on the screen beside it
+      await rows.last().scrollIntoViewIfNeeded();
+      await expectInsideSafeArea(rows.last(), screen);
+      await expectInsideSafeArea(close, screen);
+      const button = (await close.boundingBox())!;
+      expect(Math.min(button.width, button.height)).toBeGreaterThanOrEqual(44);
+      await close.tap();
+      await expect(list).toBeHidden();
+      await expect(sticks).toBeVisible();
+      // a tap on the street beside it does the same
+      await page.locator("#race-start").tap();
+      await expect(list).toBeVisible();
+      await page.touchscreen.tap(4, height / 2);
+      await expect(list).toBeHidden();
+    });
+  }
+  expect(await page.evaluate(() => (window as unknown as { picked: string[] }).picked), "no race started").toEqual([]);
+  await page.locator("#race-start").tap();
+  await rows.nth(1).tap();
+  expect(await page.evaluate(() => (window as unknown as { picked: string[] }).picked)).toEqual(["c1"]);
+});
+
 test("Drive free restores the menu race once the last passenger has left", async ({ page }) => {
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1000));
@@ -1026,6 +1133,13 @@ test.describe("keyboard and mouse", () => {
         await page.locator("#sticky-take").click({ trial: true });
       }
     }
+  });
+
+  test("the Menu names its keys at a computer", async ({ page }) => {
+    const menu = await wholeMenu(page);
+    for (const label of ["Get out · F", "Bay FM off · B", "Weather · V", "Sound on · M"]) expect(menu.words).toContain(label);
+    expect(menu.folds).toContain("Controls");
+    expect(menu.guide).toEqual(["Driving", "Fares & races", "On foot", "Camera & sound", "Controller", "Controller menu"]);
   });
 
   test("driving actions stay off the desktop HUD even in a narrow window", async ({ page }) => {

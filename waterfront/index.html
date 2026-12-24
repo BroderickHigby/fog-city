@@ -157,7 +157,7 @@
     </section>
     <section id="hud" hidden aria-label="Driving instruments">
       <header>
-        <small>SAN FRANCISCO</small><strong id="place">Ferry Building</strong>
+        <strong id="place">Ferry Building</strong>
         <div class="shift-meter"><span class="shift-label">Cash</span>
           <span id="earnings" aria-label="Cash">$0.00</span>
           <span id="ride-count">0 rides</span>
@@ -173,7 +173,7 @@
           <button id="fare" aria-keyshortcuts="E">Start a fare</button>
           <button id="race-dax" aria-keyshortcuts="H">Race Dax · $1,000</button>
           <button id="ride">Ride along</button>
-          <button id="walk" aria-keyshortcuts="F">Get out · F</button>
+          <button id="walk" aria-keyshortcuts="F">Get out<span class="key-name">&nbsp;· F</span></button>
           <button id="recover" aria-keyshortcuts="R">Return to route</button>
           <button id="restart">Restart drive</button>
           <select id="waterfront-route" aria-label="Start in another neighborhood"><option value="">Start in another neighborhood…</option></select>
@@ -185,7 +185,7 @@
         </section>
         <section class="opt-group" aria-labelledby="opt-radio">
           <h2 id="opt-radio">Radio</h2>
-          <button id="radio" aria-pressed="false" aria-keyshortcuts="B">Bay FM off · B</button>
+          <button id="radio" aria-pressed="false" aria-keyshortcuts="B">Bay FM off<span class="key-name">&nbsp;· B</span></button>
           <p id="radio-track" class="opt-note" aria-live="polite">Radio is off</p>
           <button id="next-track" disabled>Next track</button>
           <button id="host-voice" aria-pressed="true">Host voice on</button>
@@ -193,8 +193,8 @@
         </section>
         <section class="opt-group" aria-labelledby="opt-settings">
           <h2 id="opt-settings">Settings</h2>
-          <label class="opt-field"><span>Weather · V</span><select id="weather" aria-keyshortcuts="V" aria-label="Time of day and weather" title="Time of day and weather" disabled><option>Wet dusk</option></select></label>
-          <button id="mute" aria-pressed="true" aria-keyshortcuts="M">Sound on · M</button>
+          <label class="opt-field"><span>Weather<span class="key-name">&nbsp;· V</span></span><select id="weather" aria-keyshortcuts="V" aria-label="Time of day and weather" title="Time of day and weather" disabled><option>Wet dusk</option></select></label>
+          <button id="mute" aria-pressed="true" aria-keyshortcuts="M">Sound on<span class="key-name">&nbsp;· M</span></button>
         </section>
         <section class="opt-group opt-controls" aria-labelledby="opt-controls">
           <h2 id="opt-controls">Controls</h2>
@@ -248,7 +248,7 @@
       <div id="race-count" aria-live="assertive" hidden></div>
       <div id="race-card" role="dialog" aria-label="Race Dax" hidden>
         <small id="race-card-title">RACE DAX</small><p id="race-card-text"></p><div id="race-card-lines"></div>
-        <div id="race-actions" hidden><button id="race-next" hidden></button><button id="race-rematch">Rematch · H</button><button id="race-back">Back to the shift</button></div>
+        <div id="race-actions" hidden><button id="race-next" hidden></button><button id="race-rematch">Rematch<span class="key-name">&nbsp;· H</span></button><button id="race-back">Back to the shift</button></div>
         <i id="race-card-timer"></i>
       </div>
       <div id="race-caption" role="status" aria-live="polite" hidden></div>
@@ -265,8 +265,6 @@
           <span class="stick-knob" aria-hidden="true"></span>
           <input id="drive-stick" type="range" min="-100" max="100" value="0" aria-orientation="vertical" aria-label="Gas, brake and reverse" aria-valuetext="Coast" />
         </label>
-        <button data-key="w" aria-label="Walk" hidden>Walk</button>
-        <button data-key="s" aria-label="Back" hidden>Back</button>
         <button data-key="shift" aria-label="Boost">Boost</button>
         <button data-key="drift" aria-label="Drift" title="Hold to drift (Space)">Drift</button>
         <button data-key="horn" aria-label="Horn" title="Horn (H): when Dax calls, honk twice to race">Horn</button>

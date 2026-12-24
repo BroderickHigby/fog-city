@@ -1,0 +1,313 @@
+// The small phone game: one race from the Ferry Building to Marina Boulevard, and nothing else. All of it is loaded
+// before the race, one thing after the other, and nothing is loaded while you drive: the memory it needs does not grow.
+//
+// For tests, in the address:
+//   ?drive=1          the race starts and drives by itself, again and again (&minutes=10: until then); silent, or &loud=1
+//   ?parts=road,city  only these parts of the street (street.js PARTS); ?parts= none
+//   ?looks=0          without the pieces made from street photos (looks/); ?wear=0: only without their worn walls and ground
+//   ?cars=6 &sky=0 &shadows=0 &ratio=1.5 &pictures=low   fewer or lighter things
+//   ?pixels=1500000   so many pixels, and no change of it while you play (governor.mjs)
+//   ?shadows=three ?walls=full ?even=0   the shadows, the walls and the light of the sky with all their work, to compare on a device
+//   ?cost=1           with ?drive=1: what each part of the street costs, place by place (cost.js), and no race
+//   ?cold=1           the start as after an install: the graphics chip makes all programs anew (each test needs a number of its own)
+//   ?perf=1           window.__phoneRace: the game's own objects, to look into it
+import * as T from 'three';
+import { countWaits } from './ahead.mjs';
+import { createPhoneRace, DT, HZ, RULES } from './race.mjs';
+import { FILES, readPhoneRace } from './data/read.mjs';
+import { addReflection, createScene, createSky, loadSurfaces } from './scene.js';
+import { loadStreet } from './street.js';
+import { createPlayerCar, shadowPicture, shrinkPictures, PLAYER_RIG } from './cars.js';
+import { createEffects } from './effects.js';
+import { build as buildRoad } from './looks/road.js';
+import { build as buildFronts } from './looks/fronts.js';
+import { build as buildPalms } from './looks/palms.js';
+import { build as buildTrim } from './looks/house-trim.js';
+import { build as buildThings, replacedThing } from './looks/things.js';
+import { build as buildParked } from './looks/parked.js';
+import { build as buildBarriers } from './looks/barriers.js';
+import { matteStreet } from './looks/even-light.mjs';
+import { build as buildFinish } from './looks/finish.js';
+import { build as buildStreetcar } from './looks/streetcar.js';
+import { build as buildPeople, peoplePicture } from './looks/people.js';
+import PARKED from './looks/parked.json';
+import { lightGround } from './looks/ground.js';
+import { weatherWalks } from './looks/surfaces.js';
+import { dressHomes } from './looks/homes.js';
+import { loadPicture } from './looks/picture.js';
+import { lightWalls } from './looks/walls.js';
+import { useDayWalls } from './day-walls.js';
+import { replaced } from './looks/fronts-kit.mjs';
+import { createChase } from '../chase.js';
+import { createBodyFilter } from '../driving-pose.mjs';
+import { createRivals, rivalNear } from './rivals.js';
+import { vehicleFamily, vehicleFamilyFar } from '../family-models.js';
+import { createControls } from './controls.js';
+import { createHud } from './hud.js';
+import { createCredits } from './credits.js';
+import { createResults } from './results.mjs';
+import { helpHands } from './help.mjs';
+import { createSizes } from './governor.mjs';
+import { watchGraphics } from './graphics-lost.mjs';
+import { createSound } from './sound.js';
+import { createTrace } from './trace.js';
+import { createVisitors } from './visitors.mjs';
+import { drawEveryKind, newPrograms, onePass, steadyShadows, warmUp } from './warm.js';
+
+const query = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
+const number = (key, fallback) => { const v = Number(query.get(key)); return query.has(key) && Number.isFinite(v) ? v : fallback; };
+const DATA = import.meta.glob('./data/*.{json,bin}', { eager: true, query: '?url', import: 'default' });
+const STREET = new URL(document.querySelector('meta[name="street"]')?.content ?? './street/', document.baseURI).href; // (the website's build gives it another name: build.mjs --web)
+const drives = query.get('drive') === '1', minutes = number('minutes', 0), shadows = query.get('shadows') !== '0';
+// On this street every rival drives one of the two sports cars, each in the driver's own color: two models instead of five
+// are less to load and to hold, and leave room for their full shapes up close. Orange is the player's: who races in it
+// elsewhere has another paint here.
+const DRAWN = Object.freeze({ 'taxi-sedan': 'longshore-roadster', 'utility-suv': 'longshore-roadster', 'short-pickup': 'longshore-roadster', 'compact-hatch': 'riptide-spider', sedan: 'riptide-spider', 'bay-fastback': 'riptide-spider' });
+const PAINT = Object.freeze({ lark: '#e6e3da', boone: '#5f4bb6' }), drawn = (entry) => ({ ...entry, model: DRAWN[entry.model] ?? entry.model, paint: PAINT[entry.id] ?? entry.paint });
+const PICTURE = 'fogcity.phone.picture'; // (the sizes of the picture that this device holds at 60 frames a second)
+const BUILD = new URL(import.meta.url).pathname.split('/').pop(); // (another build draws at another price: it finds the sizes anew)
+const ahead = window.__ahead ?? null; // (the website asks for the files of the start itself: ahead.mjs)
+const parts = query.has('parts') ? new Set(query.get('parts').split(',').filter(Boolean)) : null;
+
+const hud = createHud(), trace = createTrace({ tell: createVisitors() }), sound = createSound({ quiet: drives && query.get('loud') !== '1', stored: !ahead }), credits = createCredits();
+let failed = false;
+/** It could not load, or the picture was lost: one sentence and one button. It never starts again by itself. */
+function fail(error) {
+  if (failed) return;
+  failed = true;
+  console.error(error);
+  trace.step('fail', { why: String(error?.message ?? error).slice(0, 160) });
+  hud.show('fail'); sound.away(true);
+}
+$('retry').onclick = () => location.reload();
+addEventListener('error', (e) => { if (hud.screen === 'load') fail(e.error ?? e.message); });
+addEventListener('unhandledrejection', (e) => { if (hud.screen === 'load') fail(e.reason); });
+
+const file = async (name, how) => {
+  const response = await fetch(DATA[`./data/${name}`]);
+  if (!response.ok) throw new Error(`${response.status} ${name}`);
+  return response[how]();
+};
+
+async function boot() {
+  hud.show('load'); trace.step('open', { screen: `${innerWidth}x${innerHeight}@${devicePixelRatio}`, drive: drives });
+  // How far the start is after each step. The last half is for the programs of the graphics chip (warm.js): they take one and a
+  // half of an iPad's five seconds, and most of the first start after an install.
+  const steps = { data: .04, light: .1, surfaces: .12, 'street-files': .14, 'street-pictures': .3, 'street-shapes': .4, cars: .5, ready: 1 };
+  let ready = 0;
+  const bar = () => hud.loading(!ahead ? ready : ready < 1 ? ahead.part(ready) : ahead.later());
+  const step = (name, more) => { trace.step(name, more); ready = steps[name] ?? ready; bar(); };
+  if (ahead) { ahead.here(bar); loadPicture(); shadowPicture(4); peoplePicture(); } // (these come as pictures, not as files: ask for them now)
+
+  const [pack, boundary, street, raceFile] = await Promise.all([file(FILES[0], 'arrayBuffer').then((b) => new Uint8Array(b)), ...FILES.slice(1).map((name) => file(name, 'json'))]);
+  const data = readPhoneRace({ pack, boundary, street, race: raceFile });
+  const race = createPhoneRace(data, { seed: number('seed', 1), cars: Math.max(2, Math.min(RULES.most, number('cars', RULES.cars))), parked: query.get('looks') === '0' ? [] : PARKED.rows });
+  let kept = null; try { kept = drives ? null : localStorage; } catch { /* storage is optional */ }
+  const results = createResults(kept), rivalsDrive = () => { race.pace = results.pace; race.push = results.push; };
+  rivalsDrive();
+  step('data');
+  if (!ahead) sound.prepare(); // (the website: behind the title)
+
+  if (query.has('cold')) newPrograms(number('cold', 1));
+  const view = createScene($('view'), { ratio: number('ratio', 3), pixels: number('pixels', undefined), shadows, plainShadows: query.get('shadows') === 'three' }), { renderer, scene, camera } = view;
+  // As many pixels as this device can show 60 times a second; it starts with what it found the last time.
+  let picture = null; try { picture = JSON.parse(localStorage.getItem(PICTURE) ?? 'null'); if (picture?.of !== BUILD) picture = null; } catch { /* storage is optional */ }
+  const governor = query.has('pixels') ? null : createSizes({ most: view.most, first: view.first, saved: picture });
+  if (governor) { view.pixels = governor.pixels; view.onResize = () => { governor.most = view.most; view.pixels = governor.pixels; }; }
+  let session = null; try { session = sessionStorage; } catch { /* storage is optional */ }
+  watchGraphics({ canvas: renderer.domElement, page: document, store: session, reopen: () => { trace.step('reopen'); location.reload(); }, fail });
+  const light = query.get('sky') === '0' ? null : await createSky(view, { shadows, plain: query.get('sky') !== 'full' });
+  if (!light) { scene.background = new T.Color('#8fb4cf'); scene.add(new T.HemisphereLight('#dbe8f2', '#6d675c', 2.4)); }
+  await addReflection(view, { even: query.get('even') !== '0' });
+  step('light');
+  const wear = query.get('looks') !== '0' && query.get('wear') !== '0';
+  const shared = await loadSurfaces({ pictures: query.get('pictures') === 'low' ? 'low' : 'high', scans: !wear, lightWalls: wear && !query.get('walls') });
+  if (wear) await lightGround(shared);
+  // (?walls=day: the city's own wall program, by day; ?walls=full: all of it)
+  if (wear && !query.get('walls')) lightWalls(shared);
+  else { if (wear) dressHomes(shared); if (query.get('walls') !== 'full') useDayWalls(shared); }
+  step('surfaces');
+  const opening = loadStreet({ renderer, shared, base: STREET, parts, shadows, step, without: query.get('looks') === '0' ? null : (...at) => replaced(...at) || replacedThing(...at) });
+  if (!ahead) sound.wake(); // (up to a third of a second, while the files are on their way; the website may do it only with a tap)
+  const streetView = await opening;
+  if (wear) await weatherWalks(streetView.group);
+  scene.add(streetView.group);
+  // The pieces made from street photos. The race street's own road is one of them: the packed street leaves it out.
+  const looks = query.get('looks') === '0' ? [] : await Promise.all([buildRoad, buildFronts, buildTrim, buildPalms, buildThings, buildParked, buildBarriers, buildFinish, buildStreetcar, buildPeople].map((build) => build({ scene, renderer, camera, data, ground: race.ground, places: race.barriers, shadows })));
+  if (query.get('even') !== '0') matteStreet(scene);
+  const player = await createPlayerCar(view, { lift: .205 }), effects = createEffects(scene, player.body, race.ground);
+  const models = new Map(race.entries.map((entry) => [entry, drawn(entry)])), driven = [...models.values(), ...race.rivals.map((it) => models.get(it.entry) ?? drawn(it.entry))];
+  // (nothing loads during a race: every shape of every rival's car is here before it, on the website the full ones behind the title)
+  await shrinkPictures(await Promise.all([...new Set(driven.map((entry) => entry.model))].flatMap((id) => [...(ahead ? [] : [rivalNear(id)]), vehicleFamily(id), vehicleFamilyFar(id)])));
+  const rivals = await createRivals({ scene, renderer, entries: driven, shadows, later: !!ahead });
+  const sum = (key) => looks.reduce((all, it) => all + (it.info()[key] ?? 0), 0);
+  step('cars', { ...streetView.info(), looks: { MB: Math.round(sum('MB') + sum('bytes') / 1e6), draws: sum('draws'), people: sum('people') } });
+
+  const follow = createChase(camera, data.world);
+  Object.assign(follow.rig, PLAYER_RIG);
+  const sprung = createBodyFilter();
+  const fx = follow.race = { on: 0, drift: 0, swing: 0, kick: 0, fov: 0, shake: 0, slide: 0, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, seconds: 0 };
+  const controls = createControls({ steer: $('steer'), buttons: [...document.querySelectorAll('#hands button')] }), brakes = document.querySelector('#hands [data-pedal="brake"]');
+
+  const began = performance.now(), IDLE = Object.freeze({ throttle: 0, brake: 1, steer: 0, drift: false, boost: false });
+  let last = began, waiting = 0, held = false, reset = true, input = IDLE, clock = 0, over = 0, done = false, padA = false, padMenu = false, rounds = 0;
+  // The website shows the title when the start of the street is there, and the rest comes behind it (`more` in street.js and
+  // rivals.js). The race waits on the grid until all of it is here: the count begins when that is expected at its end.
+  const fresh = [], late = [streetView, rivals].filter((it) => it.more);
+  let whole = !late.length;
+  const early = () => !whole && countWaits(race, ahead?.seconds());
+  function go() {
+    if (race.phase === 'grid') race.start(); else if (race.phase === 'done') race.again(); else return;
+    begin();
+  }
+  function begin() {
+    const from = performance.now();
+    governor?.rest(); rounds++; reset = true; over = 0; controls.clear(); effects.clear(); sound.start(); hud.show('race');
+    trace.step('race', { round: rounds, took: Math.round(performance.now() - from) });
+  }
+  // The car brakes for the corners by itself (help.mjs). Who brakes with a key or a controller's trigger does it alone from then on.
+  let alone = false;
+  const hands = (wants) => {
+    const touch = controls.hand === 'touch';
+    if (!touch && wants.brake > .3) alone = true;
+    return race.phase !== 'race' || (alone && !touch) ? wants : helpHands(wants, race.course.route, race.car, race.progress.s);
+  };
+  function tick() {
+    if (early()) return;
+    const c = race.car, own = race.phase === 'race' || race.phase === 'count';
+    input = drives ? race.autopilot() : own ? hands(controls.read(c.speed, DT)) : IDLE;
+    race.step(input);
+    sound.step(race.car, race.phase === 'race' ? input : IDLE, race, DT);
+    for (const e of race.events) {
+      if (e.type === 'back') reset = true;
+      if (e.type === 'hit') fx.shake = Math.min(1, e.speed / 14);
+      if (e.type === 'finish') { hud.finish(race.place, race.seconds, results.finish(race.place, race.seconds, race.size)); rivalsDrive(); hud.show('finish'); trace.step('finish', { round: rounds, place: race.place, seconds: +race.seconds.toFixed(1) }); over = 0; }
+    }
+    if (race.phase === 'done') { over += DT; if (drives && over > 4 && !done) go(); }
+  }
+  const viewer = { x: 0, z: 0, dx: 0, dz: 0 }, forward = new T.Vector3(), look = { yaw: 0, pitch: 0 }, ASIDE = .17, TALL = .7; // (a phone held upright, up to 7 : 10, has the name above the car: style.css)
+  let warm = false; // (at the start everything takes its place first, and nothing is drawn)
+  let front = 1; // 1: the first picture; 0: the race
+  /**
+   * The length of the camera's boom, for chase.js. The car stays large on a small screen: 6.1 m from the camera when it
+   * stands and 7.4 m at 120 mph. (The camera trails by a twelfth of a second of travel, so the boom gets shorter.)
+   */
+  const boom = (speed) => { const v = Math.abs(speed), t = Math.min(1, v / 54); return (6.1 + 1.3 * t - v / 12) / (5.3 + 2.45 * t); };
+  const field = (alpha) => race.rivals.map((it) => { const at = race.rivalPose(it, alpha); return { key: it.key, entry: models.get(it.entry) ?? it.entry, pose: at.pose, susp: at.springs }; });
+  /** Draw the player's car at `pose`, `s` metres along the route. */
+  function show(pose, springs, s, dt, alpha, title) {
+    if (reset) sprung.reset(); springs = sprung.apply(pose, springs, dt); // (the body does not shake on every seam of the road)
+    player.place(pose, springs, dt, race.phase === 'grid' || input.brake > .1);
+    // The camera: behind the car's left side on the first picture, with the Ferry Building ahead and the car to the right of
+    // the name; then it swings behind the car.
+    const ease = 1 - Math.exp(-dt * 3), boost = race.boost.firing ? 1 : 0, first = title ? 1 : 0;
+    front = reset ? first : front + (first - front) * ease; if (front < .003) front = 0;
+    fx.on = 1 - front; fx.kick += (boost - fx.kick) * (1 - Math.exp(-dt * (boost ? 6 : 2.5)));
+    fx.fov = -5 * Math.min(1, Math.abs(pose.speed) / 54);
+    fx.drift += ((race.drifting ? 1 : 0) - fx.drift) * ease; fx.shake *= Math.exp(-dt * 6); fx.seconds = clock;
+    look.yaw = front * (.74 + Math.sin(clock * .16) * .05); look.pitch = front * -.05;
+    follow.rig.boom = PLAYER_RIG.boom * front + boom(pose.speed) * (1 - front);
+    const how = [springs.offset ?? 0, front ? look : undefined];
+    follow(pose, dt, reset, ...how); if (reset) follow(pose, 2, false, ...how); // (at its place at once, not on the way there)
+    reset = false;
+    if (front) { const { clientWidth: w, clientHeight: h } = renderer.domElement; camera.setViewOffset(w, h, -(w / h > TALL ? ASIDE : 0) * front * w, 0, w, h); } else if (camera.view?.enabled) camera.clearViewOffset();
+    camera.updateMatrixWorld();
+    camera.getWorldDirection(forward);
+    Object.assign(viewer, { x: camera.position.x, z: camera.position.z, dx: forward.x, dz: forward.z });
+    // (on the first picture no rival stands right before the camera)
+    rivals.frame(front ? field(alpha).filter((it) => Math.hypot(it.pose.x - viewer.x, it.pose.z - viewer.z) > 6.5) : field(alpha), viewer, dt);
+    light?.sky.update(dt, camera, clock);
+    streetView.setPlace(s); streetView.update(camera, clock, light?.aimShadow(pose)); for (const it of looks) it.update(dt, camera);
+    effects.update(pose, { drifting: race.drifting, boosting: race.boost.firing, dt, camera });
+    renderer.info.reset();
+    if (warm) renderer.render(scene, camera);
+  }
+  function draw(alpha, dt) {
+    clock += dt;
+    const { pose, springs } = race.pose(alpha), title = race.phase === 'grid';
+    show(pose, springs, race.progress.best, dt, alpha, title);
+    brakes.classList.toggle('auto', Boolean(input.helped));
+    if (!title) { const waits = early() && race.count === RULES.count; hud.race(race, pose.speed); hud.count(waits ? 0 : race.count); document.body.classList.toggle('waits', waits); }
+    sound.frame(race.phase === 'race' || race.phase === 'done');
+  }
+  /** For tests: the picture from the car, standing `s` metres along the route. */
+  function lookAt(s, side = 0) {
+    const { route } = race.course, p = route.at(s, route.lane(s) + side), pose = { ...race.car, x: p.x, z: p.z, y: race.ground(p.x, p.z), heading: p.heading, speed: 0, lateral: 0, pitch: 0, roll: 0, steer: 0 };
+    reset = true;
+    show(pose, race.springs, s, .2, 1, false); show(pose, race.springs, s, DT, 1, false);
+    const { render, memory } = renderer.info;
+    return { x: Math.round(p.x), z: Math.round(p.z), draws: render.calls, triangles: render.triangles, textures: memory.textures };
+  }
+  const numbers = () => {
+    const { render, memory, programs } = renderer.info;
+    return { phase: race.phase, round: rounds, s: Math.round(race.progress.best), mph: Math.round(race.car.speed * 2.237), place: race.place, draws: render.calls, triangles: render.triangles, textures: memory.textures, geometries: memory.geometries, programs: programs?.length ?? 0, kpx: Math.round(view.pixels / 1000), sound: sound.state, held };
+  };
+  function frame(now) {
+    if (failed) return;
+    requestAnimationFrame(frame);
+    const ms = now - last, woke = performance.now(); last = now;
+    if (!held && !done) {
+      waiting = Math.min(waiting + ms / 1000, 5 * DT);
+      while (waiting >= DT) { tick(); waiting -= DT; }
+      if (fresh.length) { const [meshes, drawn] = fresh.shift(); drawEveryKind(renderer, scene, camera, meshes); drawn(); } // (the picture below covers it)
+      draw(waiting / DT, Math.min(.1, ms / 1000));
+    }
+    // (a controller's main button presses the button on the screen, its menu button is the pause)
+    const a = controls.padA, menu = controls.padMenu;
+    if (menu && !padMenu && hud.screen === 'race') hold(!held);
+    else if ((a && !padA) || (menu && !padMenu)) { if (held) hold(false); else if (credits.shown) credits.open(false); else go(); }
+    padA = a; padMenu = menu;
+    if (document.body.dataset.hand !== controls.hand) document.body.dataset.hand = controls.hand;
+    if (!held && !done && governor?.frame(ms, race.phase === 'grid' || race.phase === 'count' ? 0 : race.progress.best)) { view.pixels = governor.pixels; try { localStorage.setItem(PICTURE, JSON.stringify({ ...governor.saved, of: BUILD })); } catch { /* storage is optional */ } }
+    trace.frame(ms, numbers, performance.now() - woke);
+    if (minutes && !done && performance.now() - began > minutes * 60000) { done = true; trace.step('done', numbers()); hud.show('title'); }
+  }
+  // A pause, or the app goes away: everything waits, and goes on with a tap.
+  function hold(on) {
+    if (held === on) return;
+    held = on; $('hold').hidden = !on; document.body.classList.toggle('held', on); sound.away(on); controls.clear(); waiting = 0; governor?.rest();
+    trace.step(on ? 'away' : 'back');
+  }
+  // (another size empties the picture, and in a pause nobody else draws it again)
+  const resized = view.onResize;
+  view.onResize = () => { resized?.(); if (held && !document.hidden) draw(1, DT); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hold(true); else if (drives || hud.screen === 'title') hold(false); });
+  $('pause').onclick = () => hold(true);
+  $('go-on').onclick = () => { sound.start(); hold(false); };
+  $('restart').onclick = () => { race.again(); begin(); hold(false); };
+  $('leave').onclick = () => { race.grid(); reset = true; effects.clear(); hud.show('title'); hold(false); };
+  $('go').onclick = go; $('again').onclick = go;
+  $('sound').onclick = () => { sound.start(); sound.on = !sound.on; $('sound').setAttribute('aria-pressed', String(sound.on)); };
+  $('sound').setAttribute('aria-pressed', String(sound.on));
+  document.addEventListener('keydown', (e) => {
+    if (e.repeat || credits.shown) return;
+    if (e.key === 'Escape' && hud.screen === 'race') hold(!held);
+    else if ((e.key === 'Enter' || e.key === ' ') && (held || hud.screen !== 'race')) { e.preventDefault(); if (held) hold(false); else go(); }
+  });
+
+  // (the iPhone and iPad app asks this now and then, and keeps the screen on while a race runs: PageBridge.activity)
+  window.__waterfrontStatus = () => ({ mode: !held && !done && (drives || hud.screen === 'race') ? 'tour' : '' });
+
+  // Every shader and picture is made ready behind the loading picture: the first metres of the race do not stop for them.
+  tick(); draw(1, DT); reset = true;
+  rivals.frame(field(1), { x: camera.position.x + 80, z: camera.position.z }); // (their far shapes too)
+  steadyShadows(scene); onePass(scene);
+  const { slow, ...warmed } = await warmUp({ renderer, scene, camera, moved: (part) => { ready = steps.cars + (steps.ready - .01 - steps.cars) * part; bar(); } });
+  warm = true;
+  for (let i = 0; i < 3; i++) { await new Promise(requestAnimationFrame); draw(1, DT); }
+  if (query.get('perf') === '1') window.__phoneRace = { follow, looks, race, renderer, scene, camera, street: streetView, light, trace, hud, sound, player, effects, rivals, view, T, draw, tick, go, hold, lookAt, boom: (speed) => { follow.rig.boom = boom(speed); }, HZ };
+  trace.step('warm', { slow }); step('ready', { ...numbers(), ...warmed, woke: sound.info().woke });
+  if (failed) return;
+  if (query.get('cost') === '1') { // (a test of the picture alone: cost.js)
+    const { measureCost } = await import('./cost.js');
+    await measureCost({ renderer, scene, camera, lookAt, trace, view, pictures: number('pictures', 10), places: query.get('places')?.split(',').map(Number) });
+    done = true; trace.step('done', numbers()); return;
+  }
+  hud.show('title'); last = performance.now();
+  requestAnimationFrame(frame); sound.prepare();
+  if (drives) setTimeout(go, 1500);
+  if (whole) return;
+  await Promise.all(late.map((it) => it.more((meshes) => { steadyShadows(scene); onePass(scene); return new Promise((drawn) => { fresh.push([new Set(meshes), drawn]); }); })));
+  whole = true; trace.step('whole', streetView.info());
+}
+boot().catch(fail);

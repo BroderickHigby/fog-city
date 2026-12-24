@@ -20,7 +20,18 @@ export function addonScript(file) {
   return `(() => {\nconst pt = window.__pt;\nif (!pt || (pt.addons ??= new Set()).has(${JSON.stringify(name)})) return;\npt.addons.add(${JSON.stringify(name)});\n${readFileSync(where, 'utf8')}\n})();`;
 }
 
-/** The browser: Playwright's Chromium, or the one this machine has (the cloud containers keep theirs in /opt/pw-browsers). */
+/**
+ * The browser file or channel of a run: PLAYTHROUGH_CHROMIUM names a file, PLAYTHROUGH_CHANNEL=chrome asks for the machine's own
+ * Google Chrome (as the nightly run does), else the one the cloud containers keep in /opt/pw-browsers, else Playwright's own.
+ */
+export function whichBrowser(env = process.env, exists = existsSync) {
+  const cloud = '/opt/pw-browsers/chromium';
+  if (env.PLAYTHROUGH_CHROMIUM) return { executablePath: env.PLAYTHROUGH_CHROMIUM };
+  if (env.PLAYTHROUGH_CHANNEL) return { channel: env.PLAYTHROUGH_CHANNEL };
+  return exists(cloud) ? { executablePath: cloud } : {};
+}
+/** Its name for the report: 'Google Chrome 158.0.8127.88', or the Chromium of the tests with its version. */
+export const browserName = (version, env = process.env) => (env.PLAYTHROUGH_CHANNEL === 'chrome' && !env.PLAYTHROUGH_CHROMIUM ? 'Google Chrome ' : 'Chromium for tests ') + version;
 /**
  * The browser for a run. `url`: the game's address. A bot never writes to a hosted service (the leaderboard,
  * the multiplayer rooms, analytics): the browser reaches no host but the game's own and this machine, whatever
@@ -28,11 +39,9 @@ export function addonScript(file) {
  */
 export async function launchBrowser({ gpu = false, headless = true, url = null } = {}) {
   const { chromium } = await import('@playwright/test');
-  const local = process.env.PLAYTHROUGH_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
   return chromium.launch({
     headless,
-    executablePath: local,
-    channel: local ? undefined : process.env.PLAYTHROUGH_CHANNEL || undefined,
+    ...whichBrowser(),
     args: ['--mute-audio', '--no-sandbox', ...hostGuard(url), ...(gpu ? [] : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])],
   });
 }
@@ -282,6 +291,7 @@ export class Session {
     let told = Date.now();
     for (;;) {
       const v = await this.view();
+      await this.filmed(v);
       if (Date.now() - told > 30000 && v.ready) {
         told = Date.now();
         this.log(`... ${what}: game ${v.t.toFixed(0)} s, at ${v.car.x.toFixed(0)}, ${v.car.z.toFixed(0)}, ${(v.car.speed * 2.237).toFixed(0)} mph, race ${v.race.phase} ${Math.round(v.race.s)} m, fare ${v.fare.phase ?? 'none'} ${Math.round(v.route.s)} of ${Math.round(v.route.length)} m${v.bot.plan?.why ? ', ' + v.bot.plan.why : ''}${v.memory?.heapMB ? `, heap ${v.memory.heapMB} MB` : ''}`);
@@ -353,7 +363,15 @@ export class Session {
     return entry;
   }
 
-  /** A picture of the game now: drawing on for three frames (the game stands still meanwhile), then off again. */
+  /** With `--film N`: a picture every N seconds of the page's game time, to look at a run by eye. */
+  async filmed(v) {
+    if (!this.o.film || !v.ready || this.closing || v.t < (this.nextFilm ?? 0)) return;
+    this.nextFilm = v.t + this.o.film;
+    this.films = (this.films ?? 0) + 1;
+    await this.picture(`film-${String(this.films).padStart(3, '0')}-${Math.round(v.t)}s`);
+  }
+
+  /** A picture of the game now: drawing on for three frames (the game stands still meanwhile), then off again. Null when the machine is too slow for one. */
   async picture(name) {
     if (!this.o.out || !this.page || this.crashed || this.stopped) return null;
     mkdirSync(this.o.out, { recursive: true });
@@ -363,7 +381,11 @@ export class Session {
     // the game may still be held: the session stops, so the rest of the run fails at once and not at each wait)
     try {
       await this.call(async () => { const pt = window.__pt; pt.wasDrawing = pt.drawing(); pt.hold(true); pt.draw(true); await pt.frames(3); });
-      await this.page.screenshot({ path: file, type: 'jpeg', quality: 70, timeout: 30000 });
+      // (a machine that still loads the city may need more than 30 s for one: the run notes it in `errors` and plays on
+      // without this picture. On 2026-12-24 one such picture failed the wait for green, and with it the whole loop)
+      const late = await this.page.screenshot({ path: file, type: 'jpeg', quality: 70, timeout: 30000 }).then(() => null, (e) => e);
+      if (late && !/Timeout \d+ms/.test(late.message)) throw late;
+      if (late) { this.errors.push({ kind: 'picture', text: `No picture "${name}": ${late.message.split('\n')[0]}`, at: this.last?.t ?? null }); return null; }
     } finally {
       const freed = await this.call(() => { const pt = window.__pt; if (pt.wasDrawing !== undefined) pt.draw(pt.wasDrawing); delete pt.wasDrawing; pt.hold(false); }).then(() => true, () => false);
       if (!freed && !this.crashed) await this.stop('The game is still held after a picture: the page did not answer when the runner let it go (it hangs, or it is out of memory)');
@@ -379,10 +401,13 @@ export class Session {
   report(extra = {}) {
     // (a stopped session is a failed run even when no step failed: a stop between steps is a failed entry of its own)
     const steps = this.stopped && !this.steps.some((s) => !s.ok && s.detail?.stopped)
-      ? [...this.steps, { name: 'The session stopped', ok: false, error: this.stopped, detail: { stopped: true } }] : this.steps;
+      ? [...this.steps, { name: 'The session stopped', ok: false, error: this.stopped, detail: { stopped: true } }] : [...this.steps];
+    // (the game goes on when the car loses a number, main.js wholeCar: that is a fault of the game all the same)
+    const lost = this.findings.find((f) => f.type === 'not-a-number');
+    if (lost && steps.every((s) => s.ok)) steps.push({ name: 'The car keeps its numbers', ok: false, error: `A number of the car got lost at ${lost.t} s (${lost.step ?? 'between two steps'})`, detail: lost });
     const failed = steps.filter((s) => !s.ok);
     return {
-      name: this.o.name, scenario: this.o.scenario ?? null, seed: this.o.seed, skill: this.o.skill, slice: this.o.slice, draw: Boolean(this.o.draw), address: this.address ?? null, revision: this.revision ?? null,
+      name: this.o.name, scenario: this.o.scenario ?? null, seed: this.o.seed, skill: this.o.skill, slice: this.o.slice, draw: Boolean(this.o.draw), address: this.address ?? null, revision: this.revision ?? null, browser: this.o.browserName ?? null,
       result: failed.length ? 'fail' : 'pass', failedSteps: failed.map((s) => s.name), stopped: this.stopped,
       bootSeconds: this.bootSeconds ?? null, simSeconds: +this.simNow().toFixed(1), wallSeconds: +((Date.now() - this.started) / 1000).toFixed(1),
       steps, findings: this.findings, covered: this.coveredWords(), errors: dedupe(this.errors), pictures: this.pictures,
@@ -439,6 +464,7 @@ export function brief(v) {
 export function findingNote(f) {
   const words = [];
   if (f?.contact?.key) words.push(`touched ${f.contact.key}`);
+  if (f?.by) words.push(`by ${f.by}, from ${f.mph} mph` + (f.closing ? `, closing at ${f.closing} mph` : ''));
   if (f?.plan?.why) words.push(`bot: ${f.plan.why}`);
   if (f?.why) words.push(`why: ${f.why}`);
   return words.length ? '· ' + words.join(', ') : '';
