@@ -22,7 +22,7 @@ import { weather, weatherWalks } from './looks/surfaces.js';
 import { replaced } from './looks/fronts-kit.mjs';
 import { createChase } from '../chase.js';
 import { createBodyFilter } from '../driving-pose.mjs';
-import { createPackView } from '../race/pack-view.js';
+import { createRivals, rivalNear } from './rivals.js';
 import { vehicleFamily, vehicleFamilyFar } from '../family-models.js';
 import { createControls } from './controls.js';
 import { createHud } from './hud.js';
@@ -36,8 +36,9 @@ const number = (key, fallback) => { const v = Number(query.get(key)); return que
 const DATA = import.meta.glob('./data/*.{json,bin}', { eager: true, query: '?url', import: 'default' });
 const STREET = new URL('./street/', document.baseURI).href;
 const drives = query.get('drive') === '1', minutes = number('minutes', 0), shadows = query.get('shadows') !== '0';
-// (the street's own files have the closed sedan, not the taxi)
-const DRAWN = Object.freeze({ 'taxi-sedan': 'sedan' }), drawn = (entry) => (DRAWN[entry.model] ? { ...entry, model: DRAWN[entry.model] } : entry);
+// On this street every rival drives one of the two sports cars, each in the driver's own color: two models instead of five
+// are less to load and to hold, and leave room for their full shapes up close.
+const DRAWN = Object.freeze({ 'taxi-sedan': 'longshore-roadster', 'utility-suv': 'longshore-roadster', 'compact-hatch': 'riptide-spider', sedan: 'riptide-spider' }), drawn = (entry) => (DRAWN[entry.model] ? { ...entry, model: DRAWN[entry.model] } : entry);
 const parts = query.has('parts') ? new Set(query.get('parts').split(',').filter(Boolean)) : null;
 
 const hud = createHud(), trace = createTrace(), sound = createSound(), credits = createCredits();
@@ -85,11 +86,10 @@ async function boot() {
   // The pieces made from street photos. The race street's own road is one of them: the packed street leaves it out.
   const looks = query.get('looks') === '0' ? [] : await Promise.all([buildRoad, buildFronts, buildPalms, buildThings].map((build) => build({ scene, renderer, camera, data, ground: race.ground, shadows })));
   const player = await createPlayerCar(view, { lift: .205 }), effects = createEffects(scene, player.chassis, race.ground);
-  const rivals = createPackView({ scene, vehicleSurface: null, light: true });
-  const models = new Map(race.entries.map((entry) => [entry, drawn(entry)]));
-  rivals.prepare(race.rivals.map((it) => ({ key: it.key, entry: models.get(it.entry) ?? drawn(it.entry) })));
-  // (nothing loads after the start: the near and the far shape of every rival's car are here first)
-  await shrinkPictures(await Promise.all([...new Set([...models.values()].map((entry) => entry.model))].flatMap((id) => [vehicleFamily(id), vehicleFamilyFar(id)])));
+  const models = new Map(race.entries.map((entry) => [entry, drawn(entry)])), driven = [...models.values(), ...race.rivals.map((it) => models.get(it.entry) ?? drawn(it.entry))];
+  // (nothing loads after the start: every shape of every rival's car is here first)
+  await shrinkPictures(await Promise.all([...new Set(driven.map((entry) => entry.model))].flatMap((id) => [rivalNear(id), vehicleFamily(id), vehicleFamilyFar(id)])));
+  const rivals = await createRivals({ scene, entries: driven, shadows });
   step('cars', { ...streetView.info(), looks: looks.map((it) => it.info()) });
 
   const follow = createChase(camera, data.world);
@@ -145,7 +145,7 @@ async function boot() {
     camera.getWorldDirection(forward);
     Object.assign(viewer, { x: camera.position.x, z: camera.position.z, dx: forward.x, dz: forward.z });
     // (on the first picture no rival stands right before the camera)
-    rivals.frame(front ? field(alpha).filter((it) => Math.hypot(it.pose.x - viewer.x, it.pose.z - viewer.z) > 6.5) : field(alpha), viewer);
+    rivals.frame(front ? field(alpha).filter((it) => Math.hypot(it.pose.x - viewer.x, it.pose.z - viewer.z) > 6.5) : field(alpha), viewer, dt);
     streetView.setPlace(s); streetView.update(camera, clock); for (const it of looks) it.update(dt, camera);
     effects.update(pose, { drifting: race.drifting, boosting: race.boost.firing, dt, camera });
     if (light) { light.sky.update(dt, camera, clock); light.aimShadow(pose); }

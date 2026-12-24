@@ -30,9 +30,12 @@ export async function shrinkPictures(models, px = 512) {
 const WHEELS = ['FL', 'FR', 'RL', 'RR'];
 export const PLAYER_RIG = Object.freeze({ boom: .9, rise: .74, aim: 1.02 });
 
+let shadowMap = null;
+/** The soft dark patch under a car: one picture for all of them. */
+export const shadowPicture = (anisotropy) => (shadowMap ??= Object.assign(new T.TextureLoader().load(shadowUrl), { anisotropy }));
+
 function contactShadow(anisotropy, width = 2.5, length = 5.1) {
-  const alphaMap = new T.TextureLoader().load(shadowUrl);
-  alphaMap.anisotropy = anisotropy;
+  const alphaMap = shadowPicture(anisotropy);
   const mesh = new T.Mesh(new T.PlaneGeometry(width, length), new T.MeshBasicMaterial({ color: 0, alphaMap, transparent: true, opacity: .72, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -12 }));
   mesh.rotation.x = -Math.PI / 2; mesh.renderOrder = 5;
   return mesh;
