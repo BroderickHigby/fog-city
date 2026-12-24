@@ -41,6 +41,9 @@ import { cityLoadMs } from '../menu-starts/online.js';
 import { shareFetch } from './shared-fetch.mjs';
 import { releaseParser } from './release-parser.mjs';
 import { smallDataMaps } from './data-maps.mjs';
+import { phonePictures, sharedImages, withCopy } from './phone-pictures.mjs';
+import PHONE_PICTURES from './phone-pictures.json';
+import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 
 const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 const PROD = Boolean(import.meta.env?.PROD);
@@ -104,6 +107,9 @@ const placesFor = rules.placesFor;
 // Vite serve the ordinary collider pack, which the player preloads at startup.
 const SHUFFLED = typeof __FOGCITY_SHUFFLED__ !== 'undefined' && __FOGCITY_SHUFFLED__ ? rules.shuffled : new Set();
 const assetKey = (url) => assetKeyOf(url, typeof location === 'undefined' ? undefined : location.href);
+/** On a phone or tablet at Low: the address of a large picture's small copy, else null. ?phonePictures=0 turns the copies off. */
+const smallCopy = phonePictures(params.get('phonePictures') === '0' ? [] : PHONE_PICTURES, CITY_ASSET_ROOT);
+const phoneCopy = (url) => (pageQuality.handheld ? smallCopy(assetKey(url)) : null);
 
 // --- the gate -----------------------------------------------------------------------------------
 const held = []; // { url, kind, place, release }
@@ -193,7 +199,8 @@ if (ON || LEARN) {
           return new Response(bytes, { status: 200, headers: { 'content-type': 'application/octet-stream' } });
         }).catch(() => fetch0(input, init)), turn?.near === true);
       }
-      const p = track(fetch0(input, init), turn?.near === true);
+      const copy = typeof input === 'string' ? phoneCopy(url) : null;
+      const p = track(withCopy((address) => fetch0(address, init), copy, input), turn?.near === true);
       // (the loading bar counts the start's large files as they arrive; the hold above watches the models and pictures)
       if (!playable) p.then((r) => countBody(url, r, HEAVY.test(url)), () => {});
       if (LEARN && HEAVY.test(url)) p.then((r) => { const ab = r.arrayBuffer.bind(r); r.arrayBuffer = () => ab().then((b) => (learnUrls.set(b, url), b)); });
@@ -212,10 +219,18 @@ if (ON || LEARN) {
   };
   // Several parts of the game ask for the same crowd body at once: one download each (shared-fetch.mjs).
   if (ON && !params.has('noShare')) window.fetch = shareFetch(window.fetch);
-  const imageLoad = T.ImageLoader.prototype.load;
+  const imageLoad = T.ImageLoader.prototype.load, shareImage = sharedImages();
   if (!params.has('noImg')) T.ImageLoader.prototype.load = function (url, onLoad, onProgress, onError) {
     const full = this.path ? this.path + url : url;
     const kind = ON ? classify(full) : 'start';
+    const copy = globalThis.__fcBlobImages && typeof full === 'string' ? phoneCopy(full) : null;
+    if (copy) { // (several parts of the game ask for the same leaves, bark and boards)
+      shareImage(copy, (done, failed) => loadImage.call(this, url, full, kind, copy, done, onProgress, failed), (img) => onLoad?.(img), (e) => onError?.(e));
+      return undefined;
+    }
+    return loadImage.call(this, url, full, kind, null, onLoad, onProgress, onError);
+  };
+  function loadImage(url, full, kind, copy, onLoad, onProgress, onError) {
     const go = (turn) => {
       let settle;
       const p = new Promise((r) => { settle = r; });
@@ -224,7 +239,7 @@ if (ON || LEARN) {
       // gate decodes it off the main thread without asking the server again (air-perf/texture-gate.js).
       if (globalThis.__fcBlobImages && typeof full === 'string' && !/^(data|blob):/.test(full)) {
         const plain = () => imageLoad.call(this, url, (img) => { settle(); onLoad?.(img); }, onProgress, (e) => { settle(); onError?.(e); });
-        fetch0(full, turn ? { priority: turn.near ? 'high' : 'low' } : undefined)
+        withCopy((address) => fetch0(address, turn ? { priority: turn.near ? 'high' : 'low' } : undefined), copy, full)
           .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
           .then((blob) => {
             const u = URL.createObjectURL(blob), path = this.path;
@@ -242,7 +257,7 @@ if (ON || LEARN) {
     // is returned only for a load that starts at once.
     waitTurn(full, kind).then(go);
     return undefined;
-  };
+  }
   if (LEARN) {
     const load = GLTFLoader.prototype.load;
     GLTFLoader.prototype.load = function (url, onLoad, onProgress, onError) {
