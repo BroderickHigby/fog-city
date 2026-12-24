@@ -360,7 +360,7 @@ function think(i, w) {
   const off = here ? Math.hypot(c.x - here.x, c.z - here.z) : 0;
   const astray = off > OFF_PATH_M || carLat < min - 2.5 || carLat > max + 2.5;
   const plan = astray ? nosePlan(c, tick < bot.pushUntil ? [] : othersNear(i, w, 40), { top, brake: skill.brake })
-    : planAround(c, things, { base: g.offset ?? 0, now: bot.offset, carLat, min, max, top, brake: skill.brake, passes: skill.passes, reach });
+    : planAround(c, things, { base: g.offset ?? 0, now: bot.offset, carLat, min, max, top, brake: skill.brake, passes: skill.passes || racing, reach });
   bot.offset = plan.offset;
   bot.plan = plan;
   if (v < 1 && plan.cap < 1 && plan.lead) {

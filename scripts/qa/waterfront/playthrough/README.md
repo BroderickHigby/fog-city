@@ -43,9 +43,9 @@ The bot is a player with a gamepad. The game does not know it is there.
 - **Driver** ([bot-core.mjs](bot-core.mjs)). It follows the arrows: the race course, or the route of the
   booked fare. It plans its speed from the bends ahead, goes to the side of a parked car that stands in
   its lane, waits behind a queue at a light for as long as its patience lasts, follows or passes a slower
-  car, and lets a car that crosses go first. Three skills (`novice`, `average`, `expert`) set its top
-  speed, its side grip in a bend, its reaction time and its patience. The seed changes each skill by a few
-  percent, so two bots never drive the same line.
+  car (in a race every driver passes), and lets a car that crosses go first. Three skills (`novice`,
+  `average`, `expert`) set its top speed, its side grip in a bend, its reaction time and its patience. The
+  seed changes each skill by a few percent, so two bots never drive the same line.
 - **Stuck.** When the gas is down and the car stands for 1.5 s, that is a `stuck` finding. The bot backs
   off and tries again. After three tries in 30 s it presses R (`reset-pressed`). A third R in 90 s is a
   `softlock`.
