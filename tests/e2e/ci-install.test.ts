@@ -27,6 +27,14 @@ describe("Playwright install in CI", () => {
     expect(steps.length, "the two jobs each have a browser step and a system package step").toBe(4);
     for (const s of steps) expect(stepLimit(s), `the step's limit cuts off the script's last try:\n${s}`).toBeGreaterThan(SCRIPT_TOTAL + 60);
   });
+
+  it("the bot workflow installs Chromium through the retry script, with a step time limit", () => {
+    const bots = readFileSync(join(ROOT, ".github/workflows/waterfront-playthrough.yml"), "utf8");
+    expect(bots, "waterfront-playthrough.yml runs playwright install without the retry script").not.toMatch(/run: pnpm exec playwright install/);
+    const steps = bots.split(/\n(?=\s+- name: )/).filter((s) => s.includes("playwright-install.sh install"));
+    expect(steps.length, "one install step for the 18 machines").toBe(1);
+    expect(stepLimit(steps[0]!), `the step's limit cuts off the script's last try:\n${steps[0]}`).toBeGreaterThan(SCRIPT_TOTAL + 60);
+  });
 });
 
 // The script needs GNU timeout, as on CI's Ubuntu runners (a Mac has no timeout command).

@@ -84,6 +84,23 @@ export function errors(runs) {
   return [...byText.values()].map((e) => ({ ...e, runs: e.runs.size })).sort((a, b) => b.runs - a.runs || b.count - a.count);
 }
 
+/** Words that another panel lay on, over all runs: one line for each pair of panels, the longest first. A second or less at under half of the words is left out. */
+export function covered(runs) {
+  const byPair = new Map();
+  for (const run of runs) for (const c of run.covered ?? []) {
+    if (c.seconds < 2 && c.most < .5) continue;
+    const key = c.what + '|' + c.by;
+    let x = byPair.get(key);
+    if (!x) byPair.set(key, x = { what: c.what, by: c.by, seconds: 0, runs: [], most: 0, text: '', byText: '', steps: new Set(), picture: null });
+    x.seconds += c.seconds; x.runs.push(run.name); x.picture ??= c.picture ?? null;
+    if (c.most > x.most) Object.assign(x, { most: c.most, text: c.text, byText: c.byText });
+    for (const step of c.steps ?? []) x.steps.add(`${run.scenario}: ${step}`);
+  }
+  return [...byPair.values()].map((x) => ({ ...x, runs: x.runs.length, runNames: x.runs.slice(0, 6), steps: [...x.steps].slice(0, 4) })).sort((a, b) => b.seconds * b.most - a.seconds * a.most);
+}
+/** One of them as a line: "You earned $1,000" (sticky-finish-note) under "We passed." (race-caption). */
+export const coveredLine = (c) => `"${c.text}" (${c.what}) under "${c.byText}" (${c.by}), ${c.seconds} s, up to ${Math.round(c.most * 100)}% of the words`;
+
 export function summarize(runs, meta = {}) {
   const light = runs.map(({ trace, ...run }) => ({ ...run, tracePoints: trace?.length ?? 0 }));
   const sim = runs.reduce((n, r) => n + (r.simSeconds ?? 0), 0), wall = runs.reduce((n, r) => n + (r.wallSeconds ?? 0), 0);
@@ -98,7 +115,7 @@ export function summarize(runs, meta = {}) {
     passed: runs.filter((r) => r.result === 'pass').length, failed: runs.filter((r) => r.result !== 'pass').length,
     simSeconds: +sim.toFixed(0), runWallSeconds: +wall.toFixed(0), speed: wall ? +(sim / wall).toFixed(2) : null,
     findings: runs.reduce((n, r) => n + (r.findings?.length ?? 0), 0),
-    scenarios: [...scenarios.values()], failures: failures(runs), places: places(runs), errors: errors(runs), runs: light,
+    scenarios: [...scenarios.values()], failures: failures(runs), places: places(runs), covered: covered(runs), errors: errors(runs), runs: light,
   };
 }
 
@@ -139,6 +156,13 @@ export function markdown(summary) {
     if (summary.places.length > 60) out.push('', `(${summary.places.length - 60} more places are in report.json.)`);
     out.push('', 'What each finding means:', '');
     for (const type of [...new Set(summary.places.map((p) => p.type))]) out.push(`- ${type}: ${MEANING[type] ?? ''}`);
+    out.push('');
+  }
+
+  if (summary.covered?.length) {
+    out.push('## Words that another panel covered', '', '| Words | Under | Runs | Seconds | Most | Step |', '|---|---|---|---|---|---|');
+    const cell = (t) => String(t).replace(/\|/g, '\\|');
+    for (const c of summary.covered.slice(0, 30)) out.push(`| ${cell(c.text)} (${c.what}) | ${cell(c.byText)} (${c.by}) | ${c.runs} | ${c.seconds} | ${Math.round(c.most * 100)}% | ${c.steps[0] ?? ''}${c.picture ? ` [picture](pictures/${c.picture})` : ''} |`);
     out.push('');
   }
 

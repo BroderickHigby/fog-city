@@ -2,7 +2,7 @@
 // scenarios play by keys only (keys.page.js): the first visit from the start menu on (Enter, Space, W or
 // the up arrow starts the race), and a fare shift from three starts, with E to ask for a rider.
 import { StepFailed } from '../session.mjs';
-import { driveFare } from './fares.mjs';
+import { driveFare, shiftEnd, shiftEnded } from './fares.mjs';
 
 const dollars = (cents) => '$' + (cents / 100).toFixed(2);
 const PAGE = new URL('../keys.page.js', import.meta.url);
@@ -18,7 +18,7 @@ export async function press(s, key) { return s.eval((k) => window.__pt.keys.pres
 
 export const golden = {
   id: 'keys-golden-path',
-  title: 'First visit by keyboard only: opening race, $1,000, Marina pickup, Golden Gate Park, E for the next fare',
+  title: 'First visit by keyboard only: opening race, $1,000, Marina pickup, Fort Point, E for the next fare',
   query: { opening: '1' },
   page: PAGE,
   minutes: 45,
@@ -76,7 +76,7 @@ export const golden = {
     });
     if (!pickup.ok) return;
 
-    const drop = await s.step('Drive to Golden Gate Park by keys', async () => {
+    const drop = await s.step('Drive to Fort Point by keys', async () => {
       const target = s.last.fare.target;
       const v = await s.drive('the drop-off', { kind: 'route', stop: { x: target.x, z: target.z, heading: target.heading, s: target.s } },
         (v) => v.fare.phase === 'complete', { sim: 1500, progress: (v) => v.route.s, stall: 90,
@@ -131,25 +131,24 @@ function sharedShift(start, name) {
       const ask = () => press(s, 'e');
       let fares = 0, paid = 0;
       for (let n = 1; n <= 6; n++) {
-        if (s.last.sticky?.card) break;
+        if (shiftEnded(s.last)) break;
         fares++;
         if (await driveFare(s, n, { ask })) paid++;
         else if (fares - paid >= 2) break;
         const v = await s.view();
         if (v.onFoot) { await s.step('The driver is still in the taxi', async () => { throw new StepFailed('The driver got out of the taxi while driving by keys', { at: v.onFoot }); }); break; }
-        if (v.sticky?.card || (v.sticky && !v.sticky.shift.on && fares >= 1 && v.sticky.shift.done)) break;
+        if (shiftEnded(v) || (v.sticky && !v.sticky.shift.on && fares >= 1 && v.sticky.shift.done)) break;
       }
-      await s.step('The shift ends with its card', async () => {
+      await s.step('The shift ends with its total', async () => {
         await s.goal({ kind: 'brake' });
-        const v = await s.until('the shift card', (v) => v.sticky?.card === 'sticky-shift-card', { sim: 330 });
-        const shift = v.sticky.shift;
-        if (!await s.eval(() => globalThis.__sticky.click('Drive free'))) throw new StepFailed('The shift card has no "Drive free" button');
-        await s.until('the card to close', (v) => !v.sticky?.card, { sim: 10 });
-        return { fares: shift.fares, cents: shift.cents, driven: fares, paid, presses: v.extra.keys?.presses };
+        const end = await shiftEnd(s);
+        return { ...end, driven: fares, paid, presses: s.last.extra.keys?.presses };
       });
     },
   };
   return scenario;
 }
 
+// (the keyboard page and the start key of a seed: the Presidio run by keys, presidio-run.mjs, uses them too)
+export { PAGE as KEYS_PAGE, keyOf };
 export const scenarios = [golden, ...Object.entries(STARTS).map(([start, name]) => sharedShift(start, name))];

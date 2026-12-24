@@ -1,7 +1,7 @@
 // The playthrough bot's pure parts (bot-core.mjs) and the report (report.mjs): node --test.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SKILLS, seeded, varySkill, speedPlan, driveInput, alongPath, planAround, nosePlan, padFor, createStuck, stepStuck, createProgress, stepProgress } from './bot-core.mjs';
+import { SKILLS, seeded, varySkill, speedPlan, driveInput, alongPath, planAround, nosePlan, padFor, createStuck, stepStuck, createProgress, stepProgress, shiftTotal, withoutLoopPay } from './bot-core.mjs';
 import { places, failures, summarize, markdown } from './report.mjs';
 
 // A straight street north (heading 0: -z), and one that turns right (east) after 60 m on a 12 m radius.
@@ -32,6 +32,17 @@ test('the speed plan: full speed on a straight street, slower before a bend, slo
   assert.ok((near * near - inside * inside) / (2 * 4.5) <= 10, `${near}`);
 });
 
+test('a fast driver sees a bend from as far as it needs to brake for it', () => {
+  // (44 m/s at 6.5 m/s^2 needs 142 m of road to come down to the bend's 9 m/s: past the 130 m of a slower driver's look)
+  const { raceTop, lat, brake } = SKILLS.expert, ahead = (m) => (d) => bend(d + 60 - m);
+  const corner = speedPlan(ahead(-2), raceTop, lat, brake);
+  assert.equal(speedPlan(ahead(200), raceTop, lat, brake), raceTop, 'far enough: full speed');
+  for (const m of [135, 120, 100, 60]) {
+    const v = speedPlan(ahead(m), raceTop, lat, brake);
+    assert.ok(v < raceTop && (v * v - corner * corner) / (2 * brake) <= m, `${m} m before the bend: ${v}`);
+  }
+});
+
 test('the driver: gas on an open street, steers back to the path, brakes when it is too fast', () => {
   const go = driveInput(car(), straight, SKILLS.average);
   assert.ok(go.throttle > .9 && go.brake === 0 && Math.abs(go.steer) < .01);
@@ -47,6 +58,7 @@ test('the driver pulls up at a stop and says so when it stands there', () => {
   assert.ok(far.limit < 12 && far.limit > 6 && far.brake > 0, `it slows for the stop: ${far.limit}`);
   const there = driveInput(car({ x: 1.5, z: -29, speed: .2 }), straight, SKILLS.average, { stop: { ...stop, along: 1 } });
   assert.equal(there.limit, 0);
+  assert.equal(driveInput(car({ x: 1.5, z: -29, speed: -.01 }), straight, SKILLS.average, { stop: { ...stop, along: 1 } }).throttle, 0, 'no gas under the brake');
   assert.ok(there.arrived && there.brake === 1);
   const past = driveInput(car({ x: 1.5, z: -42, speed: 0 }), straight, SKILLS.average, { stop: { ...stop, along: -12 } });
   assert.ok(past.reverse > 0 && past.throttle === 0, 'gone past: it backs up');
@@ -90,6 +102,8 @@ test('far off the path, what is in front of the car\'s own nose sets the speed',
   assert.equal(nosePlan(me, [thing({ x: 25.8, z: 5, heading: -Math.PI / 2 })], { top: 16 }).cap, 1.6);
   // (a person there: it stands; a car ahead that drives the same way: it follows at that car's speed)
   assert.equal(nosePlan(me, [thing({ kind: 'person', x: 25.8, z: 5, r: .45, len: .45 })], { top: 16 }).cap, 0);
+  // (and once it has waited, it creeps up to a person who keeps standing there: a rider waits for the car in front of it)
+  assert.equal(nosePlan(me, [thing({ kind: 'person', x: 25.8, z: 5, r: .45, len: .45 })], { top: 16, creepPeople: true }).cap, 1.6);
   const lead = nosePlan(me, [thing({ kind: 'traffic', x: 22, z: 5, heading: -Math.PI / 2, speed: 8 })], { top: 16 });
   assert.ok(lead.cap >= 8 && lead.cap < 16, JSON.stringify(lead));
 });
@@ -141,6 +155,20 @@ test('no room to either side: the driver comes up behind it and stands', () => {
   // (staggered: one on the right near, one on the left far: the driver takes the side with the longer way, then the other)
   const slalom = planAround(car({ speed: 8 }), alongPath(straight, [thing({ x: 1.5, z: -15 }), thing({ id: 'b', x: -2, z: -40 })], 60), { top: 16, min: -4, max: 2, reach: 60 });
   assert.ok(!slalom.free && slalom.offset <= -1 && slalom.cap > 8, `left of the near one first: ${slalom.offset}, ${slalom.cap}`);
+});
+
+test('a burnt-out car in a race with no way round it is pushed aside, by its side', () => {
+  // (a park road between two rows of parked cars, a wreck a little right of the middle: Golden Gate Park, PR 341)
+  const rows = [thing({ id: 'left', kind: 'kerb', x: -4.2, z: -8 }), thing({ id: 'right', kind: 'kerb', x: 4.4, z: -8 })];
+  const wreck = thing({ id: 'w', kind: 'wreck', x: .3, z: -8, push: 7 }), room = { top: 20, min: -3, max: 3 };
+  const plan = planAround(car(), alongPath(straight, [...rows, wreck], 60), room);
+  assert.equal(plan.why, 'pushing');
+  assert.ok(plan.cap >= 7 && plan.offset <= -1, `${plan.cap} at ${plan.offset}`);
+  // (it slides in front of the car, or across: the driver goes on)
+  for (const heading of [0, Math.PI / 2]) assert.ok(planAround(car({ speed: 5 }), alongPath(straight, [...rows, { ...wreck, z: -5, heading, speed: 2 }], 60), room).cap >= 7);
+  // (a car that stands there with its driver is not pushed; with room beside it the driver goes round the wreck)
+  assert.equal(planAround(car(), alongPath(straight, [...rows, { ...wreck, push: undefined }], 60), room).why, 'no way round');
+  assert.equal(planAround(car(), alongPath(straight, [wreck], 60), { ...room, max: 4 }).why, 'going round');
 });
 
 test('a way past that is only a little wider than the car is found', () => {
@@ -201,6 +229,10 @@ test('the pad: the game reads it as the driver meant it', () => {
   // (LT brakes a rolling car; at a standstill it would reverse it, so the handbrake holds the car)
   assert.deepEqual(padFor({ throttle: 0, brake: 1, steer: 0 }, false, 8).buttons, { 5: 0, 6: 1, 7: 0, 11: 0 });
   assert.deepEqual(padFor({ throttle: 0, brake: 1, steer: 0 }, false, 0).buttons, { 5: 1, 6: 0, 7: 0, 11: 0 });
+  // (and a car that rolls backwards stops with the handbrake, in a race with the gas: LT would push it on)
+  assert.deepEqual(padFor({ throttle: 0, brake: 1, steer: 0 }, false, -3).buttons, { 5: 1, 6: 0, 7: 0, 11: 0 });
+  assert.deepEqual(padFor({ throttle: 0, brake: 1, steer: 0 }, true, -3).buttons, { 4: 0, 5: 0, 6: 0, 7: 1 });
+  assert.equal(padFor({ reverse: .7, brake: 0, steer: 0 }, false, -3).buttons[6], .7, 'a wanted reverse goes on');
   // (the kickdown, R3: pressed only with the gas down; never with the brake or the reverse)
   assert.equal(go.buttons[11], 0, 'no kickdown unless the driver asks for it');
   assert.equal(padFor({ throttle: 1, brake: 0, steer: 0, kickdown: true }).buttons[11], 1);
@@ -262,6 +294,14 @@ test('the report gathers findings by place and failed steps by name', () => {
   assert.deepEqual(edge.map((x) => x.count), [2, 1]);
 });
 
+test('a shift total that comes as a note is read; the note of a race or of a lost rider is not one', () => {
+  assert.deepEqual(shiftTotal('Shift total $43.20', '3 fares · New best!'), { cents: 4320, fares: 3 });
+  assert.deepEqual(shiftTotal('Shift total $7.05', '1 fare · best $51.00'), { cents: 705, fares: 1 });
+  assert.deepEqual(shiftTotal('Shift total $1,204.55', '5 fares · best $1,300.00'), { cents: 120455, fares: 5 });
+  assert.deepEqual(shiftTotal('Shift total $0.00', ''), { cents: 0, fares: null });
+  for (const title of ['Your rider got out', 'You earned $1,000', '4th of 24', '']) assert.equal(shiftTotal(title, 'x'), null, title);
+});
+
 test('the browser reaches the game\'s own host and this machine only', async () => {
   const { hostGuard, pageScript } = await import('./session.mjs');
   const flag = (args, name) => args.find((a) => a.startsWith('--' + name + '='))?.split('=').slice(1).join('=');
@@ -285,4 +325,19 @@ test('the browser reaches the game\'s own host and this machine only', async () 
   const { addonScript } = await import('./session.mjs');
   const addon = addonScript(new URL('./report.mjs', import.meta.url));
   assert.match(addon, /^\(\(\) => \{\nconst pt = window\.__pt;\nif \(!pt \|\| \(pt\.addons \?\?= new Set\(\)\)\.has\("report\.mjs"\)\) return;/);
+});
+
+test('a rank or a gig that pays during a race or a fare is not the money of that race or fare', () => {
+  const seen = new Map();
+  assert.equal(withoutLoopPay(null, seen), null);
+  // (the ladder race on PR 291: fifth of eight at level 7 costs $500, and the career paid $240 on the way)
+  const race = { cents: -26000, rides: 0, recent: { 'rank:2': 10000, 'gig:dmngts:2': 4000, 'rank:3': 10000, 'race:5554d2c5:1:leg1': -50000 }, available: true };
+  assert.deepEqual(withoutLoopPay(race, seen), { ...race, cents: -50000, total: -26000, loops: 24000 });
+  // (the same bookings again are not counted twice, and one that left the last 128 still counts)
+  assert.equal(withoutLoopPay({ ...race, recent: { 'rank:3': 10000 } }, seen).cents, -50000);
+  // (a fare, its tip, a race, a postcard, a daily shift and a purchase are the bots' own checks: they stay in)
+  const own = { cents: 1950, rides: 1, recent: { 'cc847b90-5efd-453d-97b3-10a840772a0e': 1465, 'sticky:cc847b90-5efd-453d-97b3-10a840772a0e': 485 } };
+  assert.deepEqual(withoutLoopPay(own, new Map()), { ...own, total: 1950, loops: 0 });
+  for (const id of ['race:7:stake', 'album:coit', 'daily:2026-12-24', 'shop:paint:teal', 'sticky:x']) assert.equal(withoutLoopPay({ cents: 5, recent: { [id]: 5 } }, new Map()).cents, 5, id);
+  for (const id of ['flow:3', 'streets:district:marina:25', 'relic:7', 'relic-set:dotcom', 'request:x', 'happening:slow-2', 'regular:wen:1', 'lost:badge-1.k', 'grip:4', 'viewer:coit-1', 'angel:x:1']) assert.equal(withoutLoopPay({ cents: 5, recent: { [id]: 5 } }, new Map()).cents, 0, id);
 });
