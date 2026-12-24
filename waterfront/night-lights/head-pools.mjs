@@ -1,6 +1,6 @@
 // Light from the headlamps on the road: the taxi's own and the nearest street cars'. A spot light a
-// foot and a half off the ground meets the road almost edge on and leaves it dark, so the road's own
-// shader adds the lit patch instead (road-light.js). No light, mesh or draw is added.
+// foot and a half off the ground meets the road almost edge on and leaves it dark, so the shaders
+// of the road and its paint add the lit patch instead (head-light.js). No light, mesh or draw is added.
 // Pure: no DOM and no clock. The arrays are the shader's uniforms, written in place.
 
 /** The taxi (slot 0) and the street cars nearest to it. */
@@ -17,7 +17,7 @@ export const headPools = {
   way: new Float32Array(HEAD_POOLS * 3),
   count: { value: 0 },
   level: 0,
-  /** The page's road shader does not use the patches (phones). */
+  /** The page's road shaders do not use the patches (phones). */
   off: false,
 };
 

@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { addHeadLight } from '../night-lights/head-light.js';
 
 // Worn road paint: lane stripes (markings.js), crosswalk bars and stop bars (fc:road-paint via
 // city.js paintForCell) and the Third Street red transit lane (soma-streets/transit-lane.js).
@@ -119,6 +120,8 @@ vec3 paintN = texture2D(paintNormal, paintUv).xyz * 2. - 1.;
 normal = normalize(normal + paintReady * paintNormalK * (mat3(viewMatrix) * vec3(paintN.x, 0., paintN.y)));`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 reflectedLight.indirectDiffuse *= mix(1., paintOrmTex.r, paintReady);`);
+    // (after the edits above, which leave the light chunk in place; the road under the paint gets the same light)
+    addHeadLight(shader, 'vPaintWorld');
   };
   material.customProgramCacheKey = () => `${baseKey}|worn-paint-${centred ? 'stripe' : 'quad'}`;
   material.needsUpdate = true;

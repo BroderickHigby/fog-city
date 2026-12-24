@@ -1,11 +1,6 @@
 import { DataTexture, LinearFilter, RedFormat, Vector2 } from 'three';
 import { LAMP_CELL } from './plan.mjs';
-import { POOL_UNIFORMS, headPools } from './head-pools.mjs';
-import { pageQuality } from '../load-time/quality.js';
-
-// (phones keep the shorter road shader)
-const HEADS = pageQuality.level !== 'low';
-if (!HEADS) headPools.off = true;
+import { addHeadLight } from './head-light.js';
 
 // A metre per texel, locked to the city grid. A 16 m step leaves enough
 // padding to fade to the distant lamps before any edge of the texture.
@@ -70,14 +65,11 @@ export function createRoadLight() {
         if (!elevated) Object.assign(shader.uniforms, {
           streetOrigin: { value: origin }, streetLampMap: { value: map },
         });
-        if (HEADS) Object.assign(shader.uniforms, {
-          headCount: headPools.count, headAt: { value: headPools.at }, headWay: { value: headPools.way },
-        });
+        addHeadLight(shader, 'vFcWorld');
         // Light the actual surface. Keep asphalt grain, wet spots and the
         // separate headlight highlights. There is no extra plane to clip.
         shader.fragmentShader = `${elevated ? '' : 'uniform sampler2D streetLampMap; uniform vec2 streetOrigin;'}
           uniform float streetLevel;
-          ${HEADS ? POOL_UNIFORMS : ''}
         ` + shader.fragmentShader.replace('#include <lights_fragment_end>', `
           #include <lights_fragment_end>
           if (streetLevel > 0.) {
@@ -85,8 +77,7 @@ export function createRoadLight() {
             float pool = ${pool};
             reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.95, 1.30, .79)
               * streetLevel * closeUp * (.20 + pool);
-          }
-          ${HEADS ? 'if (headCount > 0) reflectedLight.directDiffuse += diffuseColor.rgb * vec3(5.6, 5.3, 4.7) * headPool(vFcWorld);' : ''}`);
+          }`);
       };
       material.customProgramCacheKey = () => key.call(material) + (elevated ? '|road-light-deck' : '|road-light');
     },
