@@ -166,7 +166,7 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
           car.keep = null;
           for (const t of car.tiers) t.visible = t === car.shown[tier];
         }
-      }
+      } else car.body = fleetTier(distance, car.body ? 2 : undefined) === 2 && Boolean(bodies?.has(v.model.id)); // (its files are not here yet)
       // (a car lent to a street event may wear another paint for a while)
       const paint = v.paint ?? STREET_COLORS[i % STREET_COLORS.length];
       if (paint !== car.painted) { car.painted = paint; for (const m of car.paints) m.color.set(paint); }
@@ -176,7 +176,7 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
         root.updateMatrix();
         car.size = bodySize(carPixels(distance), car.size);
         bodies.put(v.model.id, car.size, root.matrix, tint.set(paint));
-        if (car.body) return;
+        if (car.body) { if (!car.shown) root.visible = false; return; }
       }
       if (shade && distance < 65 && c.grounded !== false) {
         root.updateMatrix();

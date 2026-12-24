@@ -7,7 +7,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { prepareStreetDetail, prepareWorld } from './world.mjs';
 import { makeIntersections } from './intersections.mjs';
-import { createTraffic, ACTIVE_RANGE, RESPAWN_HIDDEN, STUCK_LEAVE_SECONDS, AMBIENT_CARS } from './traffic.mjs';
+import { makeRoute } from './route.mjs';
+import { bodyOverlap, createTraffic, ACTIVE_RANGE, RESPAWN_HIDDEN, STUCK_LEAVE_SECONDS, AMBIENT_CARS } from './traffic.mjs';
+
+import { carFree, CAR_FREE_EDGES } from './car-free.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../public/tiles/sf/' + f, import.meta.url));
 const { route, world, roads } = prepareWorld(read('world.colliders.bin'), JSON.parse(read('roads.json')), JSON.parse(read('boundary.json')));
@@ -154,4 +157,29 @@ test('a car backing off from the player\'s car holds instead of reversing into a
   };
   assert(backed(false) > 2, 'with nothing behind it, it backs off: ' + backed(false).toFixed(2) + ' m');
   assert(backed(true) < 0.3, 'with a race\'s car behind it, it stands: ' + backed(true).toFixed(2) + ' m');
+});
+
+test('no traffic on the car-free streets of Golden Gate Park, also round a player who drives there', () => {
+  for (const id of CAR_FREE_EDGES) assert(roads.edges.some((e) => e.id === id), id);
+  const player = { x: -6300, z: 2550, heading: -Math.PI / 2, speed: 0 }, traffic = createTraffic(world, route, roads, intersections);
+  let near = 0;
+  run(traffic, player, 90, (tick) => {
+    if (tick % 30) return;
+    for (const v of traffic.vehicles) if (v.active) { near++; assert(!carFree(v.path.street(v.s)), `${v.id} on ${v.path.street(v.s).name}`); }
+  });
+  assert(near > 100, 'cars still drive on the streets round it');
+});
+
+test('cars that queue in a bend do not end up inside each other', () => {
+  // (owner's picture, 2026-12-24: two cars half inside each other below the Cliff House, where the street bends)
+  const edge = roads.edges.find((e) => e.id === 'c10544000'), traffic = createTraffic(world, route, roads, intersections);
+  const path = makeRoute({ edges: [{ id: edge.id, name: edge.name, width: edge.widthM, lanes: edge.lanes, oneway: edge.oneway, points: edge.points }], districts: [] });
+  const player = { ...path.at(330, path.lane(330)), speed: 0 };
+  let worst = 0, who = '';
+  run(traffic, player, 120, (tick) => {
+    if (tick % 30) return;
+    const near = traffic.vehicles.filter((v) => v.active && Math.hypot(v.state.x - player.x, v.state.z - player.z) < 80);
+    for (const a of near) for (const b of near) if (a.index < b.index) { const deep = bodyOverlap(a.state, a.model, b.state, b.model); if (deep > worst) { worst = deep; who = `${a.id} and ${b.id} at ${tick / 60} s`; } }
+  });
+  assert(worst < 0.3, `${who}: ${worst.toFixed(2)} m inside each other`);
 });

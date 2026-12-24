@@ -12,6 +12,7 @@ import {
 import { makeCar } from '../src/sim/car.ts';
 import { circleBlockedBand, meshGroundHeight } from '../src/sim/world.ts';
 import { advanceCab, tourInput, DT } from './journey.mjs';
+import { CAR_FREE_EDGES } from './car-free.mjs';
 import { drivingRule } from './intersections.mjs';
 import { makeRoute } from './route.mjs';
 
@@ -522,6 +523,8 @@ export const AWAY_SECONDS = 6;
 export const STUCK_PROGRESS_M = 3;
 export const STUCK_PUSH_SECONDS = 2;
 export const PUSH_SECONDS = 4;
+/** A car that pushes on within this distance of the player does not pass through the car it faced, until it has been stuck this long. */
+export const PUSH_THROUGH_M = 80, PUSH_THROUGH_SECONDS = 12;
 export const STUCK_LEAVE_SECONDS = 8;
 export const STUCK_CREEP_SECONDS = 14;
 /** A junction's box, for keeping it clear: this far each way from where two streets of a car's way meet, and the room a car needs past it. */
@@ -608,6 +611,23 @@ export function alsoDead({ exits, into }, dead, edge) {
   for (const node of [edge.a, edge.b]) for (const exit of exits.get(node) ?? []) if (exit.edge === edge) add(exit);
   while (nodes.length) for (const exit of into.get(nodes.pop()) ?? []) if (!leadsOn(exits, exit, dead)) add(exit);
 }
+/**
+ * How far (m) the bodies of two cars reach into each other: 0 when they are clear. `slim`: the share of their width that
+ * counts, so two cars may squeeze by each other mirror to mirror.
+ */
+export function bodyOverlap(a, ma, b, mb, slim = 0.96) {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  if (Math.abs(dx) + Math.abs(dz) > 14) return 0;
+  // (the least overlap along the four sides' directions: separating axes)
+  let least = Infinity;
+  for (const h of [a.heading, a.heading + Math.PI / 2, b.heading, b.heading + Math.PI / 2]) {
+    const x = Math.sin(h), z = -Math.cos(h);
+    const reach = (c, m) => Math.abs(Math.sin(c.heading) * x - Math.cos(c.heading) * z) * m.lengthM / 2 + Math.abs(Math.cos(c.heading) * x + Math.sin(c.heading) * z) * slim * m.totalWidthM / 2;
+    least = Math.min(least, reach(a, ma) + reach(b, mb) - Math.abs(dx * x + dz * z));
+    if (least <= 0) return 0;
+  }
+  return least;
+}
 const hash = (n) => { let h = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); return (h ^ (h >>> 16)) >>> 0; };
 
 /** `ambientCars`: how many cars to keep round the player (off the tour and out of a race). Each one drawn costs the graphics chip: a phone keeps the default. */
@@ -617,7 +637,8 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   const streets = streetExits(roads), { exits, byId, nodes } = streets;
   // Streets a car could not get along (something stands in the road there: learned when a car is stuck with
   // nothing ahead of it), and with them every exit that leads nowhere. No car is sent that way again.
-  const blocked = new Set();
+  // The car-free streets count as such from the start (car-free.mjs): cars still cross them where an open street does.
+  const blocked = new Set(CAR_FREE_EDGES);
   const dead = deadExits(exits, blocked);
   const startPose = (path, s, speed) => {
     const p = path.at(s, path.lane(s));
@@ -1012,6 +1033,19 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
       }
       v.braking = inputs.brake > 0.12;
       v.state = advanceCab(world, c, inputs, v.hitTime ? keepClearOf(people(c)) : [], [], 1, v.model.dimensions);
+      // It never drives into another car's body: in a bend the car ahead of it in the queue is not in front of its nose
+      // (owner's picture, Great Hwy, 2026-12-24: two cars inside each other). One that pushes on out of a deadlock may, but
+      // close to the player only as the last way out.
+      if (!v.hitTime && !(v.push > 0 && (v.stuck > PUSH_THROUGH_SECONDS || Math.hypot(c.x - player.x, c.z - player.z) > PUSH_THROUGH_M))) {
+        const o = vehicles.find((other) => other !== v && other.active && !other.taken
+          && bodyOverlap(v.state, v.model, other.state, other.model) > bodyOverlap(c, v.model, other.state, other.model) + 1e-6);
+        if (o) {
+          v.state = { ...c, speed: 0, lateral: 0, yawRate: 0 };
+          v.giving = v.braking = true;
+          v.blocker = o;
+          if (queued(v)) wait ??= 'queue';
+        }
+      }
       v.wait = wait;
       if (wait || Math.hypot(v.state.x - v.anchor.x, v.state.z - v.anchor.z) > STUCK_PROGRESS_M) {
         v.stuck = 0;
