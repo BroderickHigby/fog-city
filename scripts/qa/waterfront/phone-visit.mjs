@@ -31,6 +31,8 @@ const SONG = () => Math.max(0, ...[...window.__players].map((it) => (it.paused ?
 export async function phoneVisit({ site, browser, devices, shot = null, log = () => {}, startMs = 120000, raceMs = 180000 }) {
   const url = new URL(site), race = new URL('race/', url), errors = [], phone = await browser.newContext({ ...devices['iPhone 15 landscape'], deviceScaleFactor: 1 }), page = await phone.newPage();
   page.on('pageerror', (error) => errors.push('page error: ' + error.message));
+  // three.js only writes a shader fault to the console and then leaves the thing out: a street without houses is no page error.
+  page.on('console', (m) => { if (/Shader Error/i.test(m.text())) errors.push('shader fault: ' + m.text().replace(/\s+/g, ' ').slice(0, 400)); });
   page.on('response', (r) => { if (new URL(r.url()).origin === url.origin && r.status() >= 400) errors.push(`${r.status()} ${new URL(r.url()).pathname}`); });
   page.on('requestfailed', (r) => { const why = r.failure()?.errorText ?? 'failed'; if (new URL(r.url()).origin === url.origin && !/ERR_ABORTED|cancelled/i.test(why)) errors.push(`${why} ${r.url()}`); });
   await page.addInitScript(LISTEN);

@@ -12,7 +12,7 @@ const FLAT = `flat VARY vec4 wWin, wGrid, wTrim, wTint, wPart, wOrn, wKit; // (o
 VARY vec2 vFcUv; VARY vec3 wInk, vFcBuildingWorld; VARY float vFcGround;`;
 /** What the two programs take over from the full city's wall program, so a window is the same window in both. */
 const CORNER_PARTS = ['vec4 fcGrid(', 'vec4 fcCharacterWindowRect('];
-const PIXEL_PARTS = ['float fcHash(', 'float fcNoise(', 'float fcBand(', 'float fcLine(', 'float fcOpening(', 'vec3 fcShopRoom(', 'int fcKitLayerFor(', 'vec2 fcAtlasCell(', 'vec2 fcAtlasNominal(', 'vec2 fcAtlasUv('];
+const PIXEL_PARTS = ['float fcHash(', 'float fcNoise(', 'float fcBand(', 'float fcLine(', 'float fcOpening(', 'float fcSide(', 'vec4 fcShopPiece(', 'vec3 fcShopRoom(', 'int fcKitLayerFor(', 'vec2 fcAtlasCell(', 'vec2 fcAtlasNominal(', 'vec2 fcAtlasUv('];
 
 /** The text of one function or constant of a shader. */
 export function part(text, name) {
