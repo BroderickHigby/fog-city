@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The far shores of the small phone race in one small file: node scripts/assets/phone-far-land.mjs
 // Same places and heights as the full game (waterfront/art/landforms.js), with far fewer shapes, and the afternoon sun
-// and the ground colors already in the corners; and the Golden Gate Bridge, which one sees over the Marina Green before the
-// finish. Writes waterfront/phone-race/looks/far-land.bin:
+// and the ground colors already in the corners; and the two bridges: the Golden Gate over the Marina Green before the finish,
+// the Bay Bridge behind the Ferry Building on the way back. Writes waterfront/phone-race/looks/far-land.bin:
 //   Uint32 corners, indexes; Float32 scale x, y, z and origin x, y, z; Int16 x, y, z, 0 per corner; Uint8 r, g, b, haze
 //   per corner (color: square root of linear light; haze: how much of the air's color it takes, 255 all); Uint16 or Uint32 indexes.
 import fs from 'node:fs';
@@ -13,7 +13,9 @@ import { SUN } from '../../waterfront/phone-race/looks/sky-light.mjs';
 import { toLocal } from '../../src/geo/project.ts';
 import { openGlb } from './phone-cars.mjs';
 
-const HAZE = 85, PAINT = { paint_bridge_orange: [.6, .118, .032], paint_bridge_shadow: [.3, .055, .02], concrete: [.46, .42, .36], asphalt: [.05, .05, .05] };
+const PAINT = { paint_bridge_orange: [.6, .118, .032], paint_bridge_shadow: [.3, .055, .02], concrete: [.46, .42, .36], asphalt: [.05, .05, .05], paint_bridge_grey: [.31, .35, .38], paint_bridge_grey_dark: [.16, .18, .2] };
+// (the Bay Bridge's main cables, every 40 m from Yerba Buena Island to the city, m over the water: read off the model)
+const BAY_CABLE = [67, 72, 83, 95, 106, 124, 142, 156, 148, 132, 115, 103, 94, 84, 78, 74, 73, 74, 78, 84, 94, 103, 116, 127, 148, 156, 146, 133, 125, 114, 105, 100, 94, 90, 87, 87, 90, 94, 100, 108, 114, 125, 137, 148, 156, 141, 128, 114, 98, 91, 83, 76, 74, 73, 76, 80, 87, 97, 108, 121, 138, 156, 149, 119, 102, 81, 67, 58];
 const SHARE = { angel: .16, 'yerba-buena': .22, marin: .05 }, OTHER = .07;
 await M.ready;
 const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -47,32 +49,42 @@ for (const mass of LANDMASSES) {
   console.log(mass.id, I.length / 3, '->', (index.length - before) / 3);
 }
 
-// The bridge: the full game's own copy for the distance (golden-gate-span.glb, far_bridge) and the two main cables, which that copy
-// leaves out. 4 km away a meter is a quarter of a pixel, so the cables are drawn 2.6 m thick (.9 m in truth).
-{
-  const read = (file) => fs.readFileSync(new URL(`../../${file}`, import.meta.url)), glb = openGlb(read('public/models/golden-gate-span.glb'));
-  const place = JSON.parse(read('content/landmarks.json')).landmarks.find((it) => it.id === 'golden-gate-bridge'), foot = toLocal(place.lat, place.lon), turn = place.headingDeg * Math.PI / 180;
-  // (its own frame: +x east of the deck, -z north along it, the south tower at 0, the north tower at -1,280)
+/**
+ * A bridge from the full game's model, in the tones of the afternoon. `nodes`: its parts that are taken; `cables`: { x, points: [[z, y], ...] },
+ * its two main cables, drawn anew without the hangers: 2 to 4 km away a hanger is a tenth of a pixel. A cable is `thick` m high
+ * (.9 m in truth), or it would come and go from pixel to pixel. `haze`: how much of the air's color it takes (255 all, as the land).
+ * A model has its own frame: +x across the deck, -z along it where its heading points. `from`: the city sees its +x side (1) or its
+ * -x side (-1), from below, so the faces that look the other way stay out, and the narrow sides of the truss with them.
+ */
+function bridge({ id, file, nodes, cables, thick, haze, from }) {
+  const read = (name) => fs.readFileSync(new URL(`../../${name}`, import.meta.url)), glb = openGlb(read(`public/models/${file}`)), before = index.length, seen = new Map();
+  const place = JSON.parse(read('content/landmarks.json')).landmarks.find((it) => it.id === id), foot = toLocal(place.lat, place.lon), turn = place.headingDeg * Math.PI / 180;
   const world = ([x, y, z]) => [foot.x + x * Math.cos(turn) - z * Math.sin(turn), y, foot.z + x * Math.sin(turn) + z * Math.cos(turn)];
-  const seen = new Map(), before = index.length;
-  const corner = (at, rgb) => { const key = [...at.map((v) => v.toFixed(2)), ...rgb].join(); if (!seen.has(key)) { seen.set(key, position.length / 3); position.push(...at); color.push(...rgb, HAZE); } return seen.get(key); };
-  const face = (points, paint) => {
+  const corner = (at, rgb) => { const key = [...at.map((v) => v.toFixed(2)), ...rgb].join(); if (!seen.has(key)) { seen.set(key, position.length / 3); position.push(...at); color.push(...rgb, haze); } return seen.get(key); };
+  function face(points, paint, truss) {
+    const [p, q, r] = points, over = (q[2] - p[2]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[2] - p[2]), out = (q[1] - p[1]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[1] - p[1]), along = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]), size = Math.hypot(over, out, along);
+    if (out * from < -.05 * size || over > .5 * size || (truss && Math.abs(out) < .6 * size)) return;
     const [a, b, c] = points.map(world), u = b.map((v, i) => v - a[i]), v = c.map((w, i) => w - a[i]), across = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...across);
     if (!l) return;
     const sun = Math.max(0, across.reduce((sum, w, i) => sum + w * SUN[i], 0) / l), rgb = paint.map((p, i) => Math.round(Math.sqrt(Math.min(1, p * (sun * [3.3, 3, 2.5][i] + [.9, .9, 1][i]) / Math.PI * 1.25)) * 255));
     index.push(corner(a, rgb), corner(b, rgb), corner(c, rgb));
-  };
-  for (const { attributes, indices, material } of glb.doc.meshes[glb.doc.nodes.find((it) => it.name === 'far_bridge').mesh].primitives) {
+  }
+  for (const name of nodes) for (const { attributes, indices, material } of glb.doc.meshes[glb.doc.nodes.find((it) => it.name === name).mesh].primitives) {
     const paint = PAINT[glb.doc.materials[material].name], at = glb.values(attributes.POSITION).values, order = glb.values(indices).values;
-    for (let i = 0; i < order.length; i += 3) face([0, 1, 2].map((k) => [...at.subarray(order[i + k] * 3, order[i + k] * 3 + 3)]), paint);
+    if (paint) for (let i = 0; i < order.length; i += 3) face([0, 1, 2].map((k) => [...at.subarray(order[i + k] * 3, order[i + k] * 3 + 3)]), paint, name === 'deck');
   }
-  const side = (d) => 222 - .4257 * d - 32 * d / 343 * (1 - d / 343), cable = (z) => (z > 0 ? side(z) : z < -1280 ? side(-1280 - z) : 79 + 143 * ((z + 640) / 640) ** 2);
-  for (const x of [-13.7, 13.7]) for (let k = 0; k < 48; k++) {
-    const [z, to] = [343 - k * 1966 / 48, 343 - (k + 1) * 1966 / 48], points = [[x, cable(z) - 1.3, z], [x, cable(to) - 1.3, to], [x, cable(to) + 1.3, to], [x, cable(z) + 1.3, z]];
-    face([points[0], points[1], points[2]], PAINT.paint_bridge_orange); face([points[0], points[2], points[3]], PAINT.paint_bridge_orange); // (seen from the city, the east)
-  }
-  console.log('bridge', (index.length - before) / 3);
+  for (const x of [-cables.x, cables.x]) cables.points.slice(1).forEach(([to, high], k) => {
+    const [z, low] = cables.points[k], t = thick / 2, p = [[x, low - t, z], [x, high - t, to], [x, high + t, to], [x, low + t, z]];
+    for (const order of [[0, 1, 2], [0, 2, 3], [2, 1, 0], [3, 2, 0]]) face(order.map((i) => p[i]), cables.paint);
+  });
+  console.log(id, (index.length - before) / 3);
 }
+const steps = (from, to, n, y) => Array.from({ length: n + 1 }, (_, k) => from + (to - from) * k / n).map((z) => [z, y(z)]);
+const side = (d) => 222 - .4257 * d - 32 * d / 343 * (1 - d / 343); // (a side span of the Golden Gate, d m from its tower)
+bridge({ id: 'golden-gate-bridge', file: 'golden-gate-span.glb', nodes: ['far_bridge'], thick: 2.6, haze: 85, from: 1,
+  cables: { x: 13.7, paint: PAINT.paint_bridge_orange, points: steps(343, -1623, 48, (z) => (z > 0 ? side(z) : z < -1280 ? side(-1280 - z) : 79 + 143 * ((z + 640) / 640) ** 2)) } });
+bridge({ id: 'bay-bridge-west', file: 'bay-bridge-west.glb', nodes: ['towers', 'deck', 'anchorages'], thick: 1.5, haze: 255, from: -1,
+  cables: { x: 10, paint: PAINT.paint_bridge_grey, points: BAY_CABLE.map((y, k) => [-640 + 40 * k, y]) } });
 const n = position.length / 3, low = [1e9, 1e9, 1e9], high = [-1e9, -1e9, -1e9];
 position.forEach((v, i) => { low[i % 3] = Math.min(low[i % 3], v); high[i % 3] = Math.max(high[i % 3], v); });
 const scale = low.map((v, i) => (high[i] - v) / 65534), head = Buffer.alloc(32), wide = n > 65535;
