@@ -2464,7 +2464,7 @@ async function start() {
     if (!walking.player && !aboard) {
       car = knocks.step(car, DT, contacts);
       // (a rocket blast's lift and roll on the player's car: waterfront/race/rockets)
-      if (rockets) ({ car, suspension } = rockets.applyToPlayer(car, suspension));
+      if (rockets) ({ car, suspension } = rockets.applyToPlayer(car, suspension, contacts));
     } else if (doorSettle > 0) {
       // The body is still settling from the driver's weight and the door: let the springs finish.
       doorSettle--;

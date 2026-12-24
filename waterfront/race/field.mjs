@@ -212,7 +212,8 @@ export function stepRivals(list0, ctx) {
       if (j === i || list[j].out || (pack && passThrough(it, list[j], ctx.viewer))) continue;
       cars.push(views[j]);
       const o = list[j].d.car;
-      if (Math.abs(o.x - it.d.car.x) < 14 && Math.abs(o.z - it.d.car.z) < 14) obstacles.push(...daxCircles(list[j].d, list[j].key));
+      // (a wreck and a car that runs into it trade momentum in the wreck physics: rockets/index.js)
+      if (!list[j].loose && Math.abs(o.x - it.d.car.x) < 14 && Math.abs(o.z - it.d.car.z) < 14) obstacles.push(...daxCircles(list[j].d, list[j].key));
     }
     const people = typeof ctx.people === 'function' ? ctx.people(here, old) : ctx.people ?? [];
     // (a car in at the line races no more: it rolls to a stop on its line)
