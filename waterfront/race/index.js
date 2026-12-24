@@ -1458,6 +1458,13 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       log.push({ type: 'loose', key, how, tick: state.tick });
       return this.raceCars().find((c) => c.key === key) ?? null;
     },
+    /** What a wreck did to a car still driving: its velocity change, m/s (x east, z south). */
+    bump(key, dvx, dvz) {
+      const hit = (d) => { const s = Math.sin(d.car.heading), c = Math.cos(d.car.heading); return { ...d, car: { ...d.car, speed: d.car.speed + s * dvx - c * dvz, lateral: (d.car.lateral ?? 0) + c * dvx + s * dvz } }; };
+      if (loose.has(key)) return;
+      if (key === 'race:dax') { if (daxDriving()) { dax = hit(dax); record.state = dax.car; } }
+      else others = others.map((it) => (it.key === key ? { ...it, d: hit(it.d) } : it));
+    },
     /** Where the physics has a loose car now ({ x, y, z, vx, vz, heading }); null takes a wreck off the road. */
     placeLoose: (key, at) => placeCar(loose, key, at),
     /** 'back': its driver races on from where he was hit, from a stop. 'out': the car is out of the race. */
