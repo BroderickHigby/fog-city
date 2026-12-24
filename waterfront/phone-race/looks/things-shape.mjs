@@ -1,10 +1,11 @@
-// The small things of the street as plain numbers: litter bin, bench, lamps, signal pole, arm and head, lane post, fire hydrant.
+// The small things of the street as plain numbers: litter bin, bench, lamps, signal pole, arm and head, lane post, fire hydrant,
+// and for the plaza at the Ferry Building: market tent, planter, handrail, streetcar shelter, cafe table.
 // Shaped after street photos of The Embarcadero, a few dozen triangles each; things.js draws the slats, mesh and glass in
 // the shader. No three.js here, so it is tested in node. Local axes: +x is the way it looks or reaches, +y is up.
 
 /** What the shader paints on a face. */
-export const SKIN = Object.freeze({ metal: 0, slats: 1, mesh: 2, globe: 3, signal: 4, stake: 5, dark: 6 });
-const TEAL = [.020, .074, .078], ARM = [.036, .118, .138], GALVANIZED = [.17, .18, .185], GREEN = [.010, .030, .021], IRON = [.012, .013, .013], WHITE = [.62, .62, .60];
+export const SKIN = Object.freeze({ metal: 0, slats: 1, mesh: 2, globe: 3, signal: 4, stake: 5, dark: 6, cloth: 7, goods: 8, leaf: 9 });
+const TEAL = [.020, .074, .078], ARM = [.036, .118, .138], GALVANIZED = [.17, .18, .185], GREEN = [.010, .030, .021], IRON = [.012, .013, .013], WHITE = [.62, .62, .60], RAIL = [.045, .105, .125], STEEL = [.22, .24, .25], FROST = [.50, .58, .53], STONE = [.36, .34, .30];
 
 function maker() {
   const position = [], normal = [], color = [], skin = [], index = [];
@@ -90,6 +91,49 @@ export const SHAPES = Object.freeze({
     k.nozzle([1, 0], .33, [[.08, .075], [.185, .075], [.195, .09], [.235, .09]], 8, WHITE); for (const z of [-1, 1]) k.nozzle([0, z], .37, [[.08, .045], [.165, .045], [.175, .06], [.205, .06]], 6, WHITE);
   },
   stake(k) { k.turned([[0, .14], [.03, .13], [.05, .045]], 7, WHITE, SKIN.stake); k.turned([[.05, .045], [.97, .045], [1, .03], [1.01, 0]], 7, WHITE, SKIN.stake); },
+  /** A market tent, 3 by 3 metres, with a cloth table of fruit in front. The color of its roof comes from its place (CLOTH in things.js). */
+  tent(k) {
+    const one = [1, 1, 1], dim = [.62, .62, .62], w = 1.5, eave = 2.3, low = 2.02, top = [0, 3.12, 0], c = [[w, w], [w, -w], [-w, -w], [-w, w]];
+    c.forEach(([x, z], i) => {
+      const [x2, z2] = c[(i + 1) % 4], first = k.position.length / 3, n = [(x + x2) / 2, 1.9, (z + z2) / 2], l = Math.hypot(...n);
+      for (const p of [[x, eave, z], [x2, eave, z2], top]) { k.position.push(...p); k.normal.push(...n.map((v) => v / l)); k.color.push(...one); k.skin.push(SKIN.cloth, 0, 0); } k.index.push(first, first + 1, first + 2);
+      k.face([x, low, z], [x2, low, z2], [x2, eave, z2], [x, eave, z], i % 2 ? dim.map((v) => v * 1.3) : one, SKIN.cloth); k.turned([[0, .035], [eave, .025]], 4, STEEL, SKIN.metal, x * .97, z * .97);
+    });
+    k.box([.55, 0, -1.3], [1.25, .78, 1.3], [.40, .38, .33], SKIN.metal); k.face([1.22, .80, 1.27], [1.22, .80, -1.27], [.58, .98, -1.27], [.58, .98, 1.27], one, SKIN.goods);
+    k.box([-1.2, 0, -1.2], [-.6, .7, .9], [.13, .10, .07], SKIN.dark); k.face([-.6, .71, .9], [-.6, .71, -1.2], [-1.2, .73, -1.2], [-1.2, .73, .9], one, SKIN.goods);
+  },
+  /** A square concrete planter with a clipped shrub. */
+  planter(k) {
+    k.box([-.5, 0, -.5], [.5, .56, .5], STONE); k.face([.44, .565, .44], [.44, .565, -.44], [-.44, .565, -.44], [-.44, .565, .44], [.04, .03, .02], SKIN.dark);
+    // a dark core and tufts of leaves around it, each a pair of narrow leaves that points out and up, lit as one round shrub
+    const leaf = [.085, .130, .040], shade = (t) => leaf.map((v) => v * t), hue = (i, n) => { const v = Math.sin(i * 12.9898 + n * 78.233) * 43758.5453; return v - Math.floor(v); };
+    k.turned([[.55, .30, shade(.18)], [.80, .42, shade(.3)], [1.02, .32, shade(.4)], [1.16, 0]], 7, shade(.4), SKIN.leaf);
+    for (let i = 0; i < 84; i++) {
+      const up = .05 + .95 * (i + .5) / 84, a = i * 2.39996, q = Math.sqrt(1 - up * up), n = [q * Math.cos(a), up, q * Math.sin(a)], side = [-Math.sin(a), 0, Math.cos(a)], from = [n[0] * .34, .62 + up * .42, n[2] * .34], long = .24 + .16 * hue(i, 1), lean = hue(i, 2) - .5, tone = shade(.55 + .5 * up + .5 * hue(i, 3));
+      const tip = from.map((v, d) => v + (n[d] + side[d] * lean * .9) * long + (d === 1 ? .10 : 0)), first = k.position.length / 3;
+      for (const [t, w, dark] of [[0, .10, .45], [0, -.10, .45], [.55, -.085, .9], [1, 0, 1.35], [.55, .085, .9]]) { k.position.push(...from.map((v, d) => v + (tip[d] - v) * t + side[d] * w)); k.normal.push(...n); k.color.push(...tone.map((v) => v * dark)); k.skin.push(SKIN.leaf, t, i); }
+      k.index.push(first, first + 1, first + 2, first, first + 2, first + 4, first + 4, first + 2, first + 3);
+    }
+  },
+  /** The teal handrail of the streetcar platforms: two posts, a rounded top, a bar below. */
+  rail(k) {
+    // (a tube lies in a plane along x, so the rail runs along x here and is turned at its place)
+    k.tube([[-.95, 0, 0, .032], [-.95, .86, 0, .032], [-.86, .97, 0, .032], [.86, .97, 0, .032], [.95, .86, 0, .032], [.95, 0, 0, .032]], 6, RAIL); k.tube([[-.95, .55, 0, .022], [.95, .55, 0, .022]], 5, RAIL);
+  },
+  /** The streetcar shelter: gray posts, an arched roof of milk glass, a map panel and a bench. It opens toward +x. */
+  shelter(k) {
+    for (const z of [-1.7, 0, 1.7]) for (const x of [-.55, .55]) if (z || x < 0) k.box([x - .05, 0, z - .05], [x + .05, 2.36, z + .05], STEEL);
+    const arch = Array.from({ length: 7 }, (_, i) => { const a = (i / 6 - .5) * 1.75; return [Math.sin(a) * 1.28, 2.05 + Math.cos(a) * .72]; });
+    for (let i = 0; i < 6; i++) { const [[x0, y0], [x1, y1]] = [arch[i], arch[i + 1]]; k.face([x0, y0, 2.1], [x1, y1, 2.1], [x1, y1, -2.1], [x0, y0, -2.1], FROST); k.face([x0, y0 - .04, -2.1], [x1, y1 - .04, -2.1], [x1, y1 - .04, 2.1], [x0, y0 - .04, 2.1], FROST.map((v) => v * .75)); }
+    for (const z of [-2.1, 2.1]) k.tube(arch.map(([x, y]) => [x, y - .02, z, .035]), 4, STEEL);
+    k.box([-.58, .3, -1.6], [-.52, 2.05, -.35], [.06, .13, .15], SKIN.dark, SKIN.metal); k.box([-.5, .42, -.1], [-.1, .47, 1.5], STEEL); k.box([-.58, .3, .1], [-.55, 1.9, 1.6], [.20, .27, .27]);
+  },
+  /** A cafe table under an umbrella, with two chairs. The color of the umbrella comes from its place. */
+  cafe(k) {
+    k.turned([[0, .24], [.05, .24], [.06, .03], [2.5, .025]], 6, STEEL); k.turned([[.72, .40], [.75, .40], [.751, 0]], 10, WHITE);
+    k.turned([[2.02, 1.32], [2.10, 1.30], [2.56, .06], [2.62, 0]], 8, [1, 1, 1], SKIN.cloth); k.turned([[2.09, 1.29], [2.5, .05]], 8, [.4, .4, .4], SKIN.cloth);
+    for (const s of [-1, 1]) { k.box([s * .82 - .2, .42, -.2], [s * .82 + .2, .46, .2], IRON); k.box([s * 1.02 - .02, .46, -.2], [s * 1.02 + .02, .88, .2], IRON); for (const [x, z] of [[-.17, -.17], [.17, -.17], [-.17, .17], [.17, .17]]) k.turned([[0, .016], [.42, .016]], 3, IRON, SKIN.metal, s * .82 + x, z); }
+  },
 });
 export function thing(kind) { const k = maker(); SHAPES[kind](k); return { position: k.position, normal: k.normal, color: k.color, skin: k.skin, index: k.index }; }
 

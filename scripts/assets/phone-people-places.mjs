@@ -66,12 +66,8 @@ export function surroundings(classes, near, posts) {
   };
 }
 
-/** Every so many random numbers the same ones: the same street gives the same people. */
-const dice = (seed) => { let state = seed; return () => { state = (Math.imul(state, 1103515245) + 12345) >>> 0; return (state >>> 8) / 16777216; }; };
-
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [dir, out] = process.argv.slice(2);
-  if (!dir || !out) throw new Error('usage: phone-people-places.mjs STREET_DIR OUT.json');
+/** The packed street in STREET_DIR as places to stand on: { data, race, around, at }. at(metre, to the right) => { x, z, y, h, left, right }. */
+export async function raceSurroundings(dir) {
   const base = new URL('../../waterfront/phone-race/data/', import.meta.url), [pack, ...rest] = FILES.map((name) => fs.readFileSync(new URL(name, base)));
   const [boundary, street, race] = rest.map((b) => JSON.parse(b)), data = readPhoneRace({ pack: new Uint8Array(pack), boundary, street, race }), { points, step } = race;
   const near = (x, z, reach) => points.some(([a, b], i) => i % 4 === 0 && Math.hypot(a - x, b - z) < reach + step * 4);
@@ -84,7 +80,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const things = thingPlaces(JSON.parse(fs.readFileSync(new URL('../../waterfront/phone-race/looks/things.json', import.meta.url)))), RADIUS = { bin: .42, bench: 1.05, lamp: .32, streetlamp: .25, mast: .25, post: .15, stake: .12, hydrant: .25, head: .3, arm: 0 };
   const cross = crossings(race, data.curbs.segments, data.world.props);
   const posts = [...Object.entries(things).flatMap(([kind, all]) => all.map(({ x, z }) => ({ x, z, r: RADIUS[kind] ?? .3 }))), ...palmPlaces(race, cross).map(({ x, z }) => ({ x, z, r: .5 })), ...list.trees.places.map((row) => ({ x: row[13], z: row[15], r: .32 }))];
-  const around = surroundings(classes, near, posts);
+  return { data, race, at, around: surroundings(classes, near, posts) };
+}
+
+/** Every so many random numbers the same ones: the same street gives the same people. */
+const dice = (seed) => { let state = seed; return () => { state = (Math.imul(state, 1103515245) + 12345) >>> 0; return (state >>> 8) / 16777216; }; };
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [dir, out] = process.argv.slice(2);
+  if (!dir || !out) throw new Error('usage: phone-people-places.mjs STREET_DIR OUT.json');
+  const { data, race, around, at } = await raceSurroundings(dir), { points, step } = race;
 
   // --- strips of free sidewalk along the course: [side][lateral place] -> metre by metre, the height of the floor or null ---
   const LAST = Math.floor(race.length), START = race.start.s, FINISH = Math.round(race.finish.s), gaps = openings(data);

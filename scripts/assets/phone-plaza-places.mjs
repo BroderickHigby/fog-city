@@ -1,0 +1,37 @@
+// Fills the plaza at the Ferry Building and the sidewalk by the office towers: market tents, cafe tables, planters, handrails and
+// streetcar shelters, on free and level ground only: clear of trees, lamps, people, the tracks and the course. Writes
+// looks/plaza.json. Run it after phone-people-places.mjs:
+//   node scripts/assets/phone-plaza-places.mjs STREET_DIR waterfront/phone-race/looks/plaza.json
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { raceSurroundings } from './phone-people-places.mjs';
+
+/** kind: half its length along the course, half its depth, and the space kept free around people. */
+export const SIZE = { tent: [1.6, 1.6, .9], cafe: [1.3, 1.3, .7], planter: [.5, .5, .7], rail: [.97, .08, .5], shelter: [2.1, 1.2, .8] };
+/** [kind, side (1: right), first metre, last metre, one every so many metres, metres behind the curb, colors] */
+const PLAN = [
+  ['tent', 1, 132, 178, 3.7, 9, [0, 1, 2, 3, 0, 2]], ['tent', 1, 206, 252, 3.7, 9, [0, 3, 0, 1, 2]], ['cafe', 1, 262, 306, 4.6, 8.5, [0, 4]], ['planter', 1, 126, 322, 9, 5.2, [0]],
+  ['shelter', -1, 236, 240, 30, 11, [0]], ['rail', -1, 206, 268, 2.15, 9.9, [0]], ['tent', -1, 150, 192, 3.7, 15, [0, 2, 0, 1, 3]], ['cafe', -1, 200, 230, 5, 18, [4, 0]], ['planter', -1, 126, 350, 8, 12.4, [0]],
+  ['shelter', -1, 500, 504, 30, 5, [0]], ['rail', -1, 470, 540, 2.15, 3.2, [0]], ['planter', -1, 548, 716, 9, 4.6, [0]],
+];
+/** How far (x, z) is from the way of each person: rows of people.json. */
+export const fromPeople = (rows, x, z) => Math.min(...rows.map((r) => { const walks = r[0] !== 'stand', [ax, az] = walks ? [r[3], r[4]] : [r[3], r[4]], bx = walks ? r[6] - ax : 0, bz = walks ? r[7] - az : 0, t = Math.max(0, Math.min(1, ((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz || 1))); return Math.hypot(x - ax - bx * t, z - az - bz * t); }));
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [dir, out] = process.argv.slice(2); if (!dir || !out) throw new Error('usage: phone-plaza-places.mjs STREET_DIR OUT.json');
+  const { around, at } = await raceSurroundings(dir), people = JSON.parse(fs.readFileSync(new URL('../../waterfront/phone-race/looks/people.json', import.meta.url))).rows, rows = [], taken = [], cm = (v) => +v.toFixed(2);
+  for (const [kind, side, from, to, every, behind, colors] of PLAN) {
+    const [half, deep, air] = SIZE[kind]; let n = 0;
+    for (let s = from; s <= to; s += every) {
+      const p = at(s, 0), lat = side * ((side < 0 ? p.left : p.right) + behind), q = at(s, lat), reach = Math.hypot(half, deep), ground = []; let ok = fromPeople(people, q.x, q.z) > Math.max(half, deep) + air;
+      for (const a of [-half, 0, half]) for (const d of [-deep, 0, deep]) { const c = at(s + a, lat + d), y = around.floor(c.x, c.z, q.y + .1); if (y === null || !around.room(c.x, y, c.z, .3)) ok = false; else ground.push(y); }
+      if (!ok || Math.max(...ground) - Math.min(...ground) > .12 || taken.some((t) => Math.hypot(t.x - q.x, t.z - q.z) < (t.kind === kind ? every * .9 : t.reach + reach * .8))) continue;
+      // (+x of a thing looks at the road; a rail runs along it)
+      const look = q.h + (kind === 'rail' ? Math.PI / 2 : side > 0 ? Math.PI : 0);
+      taken.push({ kind, x: q.x, z: q.z, reach }); rows.push([kind, cm(q.x), cm(Math.min(...ground)), cm(q.z), cm(Math.atan2(-Math.sin(look), Math.cos(look))), colors[n++ % colors.length], Math.round(s)]);
+    }
+    console.log(kind, side > 0 ? 'right' : 'left', from, n);
+  }
+  fs.writeFileSync(out, `[\n${rows.map((r) => JSON.stringify(r)).join(',\n')}\n]\n`);
+}
