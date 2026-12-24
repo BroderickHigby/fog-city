@@ -460,7 +460,7 @@ pt.status = () => ({ goal: bot.goal.kind, input: bot.input, plan: bot.plan, erro
 // ------------------------------------------------------------------ the watch
 const quiet = {};
 const seen = { tick: -1, x: 0, z: 0, y: 0, speed: 0, vehicle: null, mode: null, onFoot: false, phase: null, tripId: null, crash: 'driving', tumble: false, lastTrace: -1e9,
-  waitKind: null, waitSince: 0, waitFired: false, airSince: null, airFired: false, respawns: 0, help: false, receipt: null, raceId: null };
+  waitKind: null, waitSince: 0, waitFired: false, airSince: null, airFired: false, respawns: 0, help: false, receipt: null, raceId: null, lost: 0 };
 function place(i) {
   const p = i.onFoot || i.car;
   return { x: +p.x.toFixed(1), z: +p.z.toFixed(1), y: +(p.y ?? 0).toFixed(1), heading: +(p.heading ?? 0).toFixed(2), street: document.getElementById('place')?.textContent ?? null };
@@ -489,10 +489,13 @@ function watch(i) {
   const dt = seen.tick < 0 ? 0 : (tick - seen.tick) / HZ;
   const p = i.onFoot || c, onFoot = Boolean(i.onFoot);
   // A number that is not a number: the car has left the world.
-  if (![c.x, c.z, c.y, c.speed, c.heading].every(Number.isFinite)) {
+  // (the game itself puts such a car back at a stand and counts it: lostNumbers)
+  const whole = [c.x, c.z, c.y, c.speed, c.heading].every(Number.isFinite), lost = i.lostNumbers ?? 0;
+  if (!whole || lost > seen.lost) {
+    seen.lost = lost;
     pt.findings.push({ type: 'not-a-number', tick, t: +(tick / HZ).toFixed(1), mode: i.mode, x: +seen.x.toFixed(1), z: +seen.z.toFixed(1), y: +seen.y.toFixed(1), car: JSON.stringify(c), step: pt.stepName ?? null });
     seen.tick = tick;
-    return;
+    if (!whole) return;
   }
   // A jump across the map between two looks: a reset, a rescue, a respawn (the game's own, or the player's R).
   const moved = Math.hypot(p.x - seen.x, p.z - seen.z);

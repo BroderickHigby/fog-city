@@ -383,7 +383,10 @@ export class Session {
   report(extra = {}) {
     // (a stopped session is a failed run even when no step failed: a stop between steps is a failed entry of its own)
     const steps = this.stopped && !this.steps.some((s) => !s.ok && s.detail?.stopped)
-      ? [...this.steps, { name: 'The session stopped', ok: false, error: this.stopped, detail: { stopped: true } }] : this.steps;
+      ? [...this.steps, { name: 'The session stopped', ok: false, error: this.stopped, detail: { stopped: true } }] : [...this.steps];
+    // (the game goes on when the car loses a number, main.js wholeCar: that is a fault of the game all the same)
+    const lost = this.findings.find((f) => f.type === 'not-a-number');
+    if (lost && steps.every((s) => s.ok)) steps.push({ name: 'The car keeps its numbers', ok: false, error: `A number of the car got lost at ${lost.t} s (${lost.step ?? 'between two steps'})`, detail: lost });
     const failed = steps.filter((s) => !s.ok);
     return {
       name: this.o.name, scenario: this.o.scenario ?? null, seed: this.o.seed, skill: this.o.skill, slice: this.o.slice, draw: Boolean(this.o.draw), address: this.address ?? null, revision: this.revision ?? null,

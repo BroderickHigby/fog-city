@@ -55,7 +55,7 @@ import { impactFeedback } from './gamepad-feedback.mjs';
 import { trackRoute } from './route-progress.mjs';
 import { createTaximeter, priceFare, scoreRide, chargeWaterCrash, controlSeconds, creditTrafficStop, dollars, signedDollars, LATE_CENTS_PER_S } from './taximeter.mjs';
 import { createRockets } from './race/rockets/index.js';
-import { createRace, carLimits, stepCarBody, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState } from './race/index.js';
+import { createRace, carLimits, stepCarBody, wholeCar, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState } from './race/index.js';
 import { attachProfile } from './profile/index.js';
 import { attachGhosts } from './ghost/index.js';
 import { startMultiplayer } from './multiplayer/setup.mjs';
@@ -883,6 +883,7 @@ async function start() {
   // Autopilot to the map's waypoint (waterfront/autopilot.mjs): Ride Along's driving on a way to { stop }. Any driver input ends it.
   let autopilot = null, autopilotEnded = null;
   let rules = intersections.forRoute(navigation);
+  let lostNumbers = 0; // (ticks in which the player's car had a number that is none: the bots look at it)
   let simTick = 0,
     ruleState = {},
     waitingFor = null, signalWait = null,
@@ -2500,6 +2501,13 @@ async function start() {
       car = knocks.step(car, DT, contacts);
       // (a rocket blast's lift and roll on the player's car: waterfront/race/rockets)
       if (rockets) ({ car, suspension } = rockets.applyToPlayer(car, suspension, contacts));
+      // (a number that got lost would stop the sound and the picture, and the player loses his game: the car stands where it was)
+      if (!wholeCar(car)) {
+        lostNumbers++;
+        console.error('[waterfront] the car lost a number', JSON.stringify(car));
+        car = { ...before, speed: 0, lateral: 0, yawRate: 0, vy: 0 };
+        suspension = previousSuspension;
+      }
     } else if (doorSettle > 0) {
       // The body is still settling from the driver's weight and the door: let the springs finish.
       doorSettle--;
@@ -3214,7 +3222,7 @@ async function start() {
         cameraMode,
         fallenProps: street.breakables.count()+southWaterfront.fallenLamps(), knocks: knocks.info(car),
         weather,
-        car: { ...car },
+        car: { ...car }, lostNumbers,
         rendered,
         waterCrash: waterCrash.info(), resetHint: resetHint.info(),
         controls: { ...lastInput },

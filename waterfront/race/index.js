@@ -70,7 +70,7 @@ import { emitGameEvent } from '../game-events.mjs';
 
 import { distanceText } from '../units.mjs';
 // The race's own modules main.js reaches through this one import.
-export { carLimits, stepCarBody } from './car-step.mjs';
+export { carLimits, stepCarBody, wholeCar } from './car-step.mjs';
 export { activeTune, tuneParam, TUNE_START_METRE } from './tune.mjs';
 export { raceKeys, createRaceKeysState } from './input.mjs';
 

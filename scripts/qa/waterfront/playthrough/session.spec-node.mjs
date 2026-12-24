@@ -154,6 +154,18 @@ test('a stop between steps is a failed entry of its own; a run with no stop and 
   assert.equal(fine.report().stopped, null);
 });
 
+test('a run in which the car lost a number fails, although the game went on', async () => {
+  const s = session(fakePage(() => false));
+  await s.step('Drive', async () => {});
+  assert.equal(s.report().result, 'pass');
+  s.findings.push({ type: 'not-a-number', t: 12.5, step: 'Drive' });
+  const run = s.report();
+  assert.equal(run.result, 'fail');
+  assert.deepEqual(run.failedSteps, ['The car keeps its numbers']);
+  assert.match(run.steps.at(-1).error, /12.5 s \(Drive\)/);
+  assert.equal(s.steps.length, 1); // (the record only: the run's own steps stay as they were)
+});
+
 test('the start-up calls go through call(): a tab that crashes while the start menu is checked ends open() at once', { timeout: 5000 }, async () => {
   // (open() asked the page directly before: a page that stopped answering there held the run to its whole budget)
   const page = {
