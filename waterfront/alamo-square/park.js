@@ -4,6 +4,7 @@
 // the sidewalk, the grand stair at Fulton and Steiner, the playground, the restroom, the tennis court, the flower
 // bed, park lamps, benches and bins. Also the round street trees in front of Postcard Row.
 import * as T from 'three';
+import { lawnBlades, LAWN_BLADES_GLSL } from '../landscape/lawn-blades.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import survey from './park-survey.json' with { type: 'json' };
@@ -147,7 +148,7 @@ function* treesSteps(parent, terrain, { shadows, feather = true, passCull = null
 }
 
 // ------------------------------------------------------------------------------------------- ground
-function createGround(terrain, renderer) {
+export function createGround(terrain, renderer) {
   const step = 2.5, x0 = Math.floor(GROUND.x0 / 10) * 10, z0 = Math.floor(GROUND.z0 / 10) * 10;
   const nx = Math.ceil((GROUND.x1 - x0) / step) + 1, nz = Math.ceil((GROUND.z1 - z0) / step) + 1;
   const pos = new Float32Array(nx * nz * 3), uv = new Float32Array(nx * nz * 2), index = [];
@@ -175,10 +176,11 @@ function createGround(terrain, renderer) {
   }
   // The game's turf scan over green pixels and a fine grit over the paving, fading out by pixel size.
   mat.onBeforeCompile = (s) => {
-    s.uniforms.parkGrain = grain; s.uniforms.parkPaths = paths;
+    s.uniforms.parkGrain = grain; s.uniforms.parkPaths = paths; s.uniforms.lawnBladesMap = lawnBlades(renderer);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 parkXZ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nparkXZ = position.xz - vec2(-3600., 2120.);');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec2 parkXZ; uniform sampler2D parkGrain, parkPaths;
+      ${LAWN_BLADES_GLSL}
       float pgHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float pgNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
         return mix(mix(pgHash(i), pgHash(i + vec2(1, 0)), f.x), mix(pgHash(i + vec2(0, 1)), pgHash(i + vec2(1, 1)), f.x), f.y); }`).replace('#include <map_fragment>', `#include <map_fragment>
@@ -199,9 +201,9 @@ function createGround(terrain, renderer) {
       float grit = pgNoise(parkXZ * 9.) * .6 + pgNoise(parkXZ * 31.) * .4, blotch = pgNoise(parkXZ * .45);
       diffuseColor.rgb *= 1. + grey * (fine * (grit - .5) * .28 + (blotch - .5) * .12);
       diffuseColor.rgb *= 1. + (1. - green) * (1. - grey) * fine * (grit - .5) * .35;
-      // Close up, the turf gets its own blades: three scales of noise and dark gaps between them.
-      float b1 = pgNoise(parkXZ * 23.), b2 = pgNoise(parkXZ * 61. + 7.), b3 = pgNoise(parkXZ * 4.3 + 3.);
-      diffuseColor.rgb *= 1. + green * finest * ((b1 - .5) * .32 + (b2 - .5) * .26) + green * fine * (b3 - .5) * .14;
+      // Close up, the turf gets its own blades: painted blades and dark gaps between them (lawn-blades.js).
+      float b3 = pgNoise(parkXZ * 4.3 + 3.);
+      diffuseColor.rgb *= 1. + green * lawnBlades(parkXZ) * 1.15 + green * fine * (b3 - .5) * .14;
       // The asphalt paths, drawn from the distance field: crisp edges, a worn darker margin, aggregate, patches.
       float sd = (texture2D(parkPaths, vMapUv).r * 255. - 128.) / 20.;
       float aa = fwidth(sd) * .8 + .015, onPath = 1. - smoothstep(-aa, aa, sd);
@@ -213,7 +215,7 @@ function createGround(terrain, renderer) {
       }
       diffuseColor.rgb *= mix(1., .88, smoothstep(.6, 0., sd) * (1. - onPath)); // the grass is trodden at the path edge`);
   };
-  mat.customProgramCacheKey = () => 'alamo-park-ground-v6';
+  mat.customProgramCacheKey = () => 'alamo-park-ground-v7';
   const mesh = new T.Mesh(geo, mat);
   mesh.name = 'Alamo Square ground'; mesh.receiveShadow = true;
   return mesh;

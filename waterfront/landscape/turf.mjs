@@ -21,6 +21,8 @@ export const TUFT_SPACING = CHUNK_M / CHUNK_CELLS;
 export const TUFT_STRIDE = 11;
 /** A mown coastal lawn: blade heights in metres. */
 export const MOWN = Object.freeze([0.08, 0.2]);
+/** Beach grass on the dunes: tall clumps, in straw and grey green (linear), only this far above the sea. */
+export const DUNE = Object.freeze({ height: [0.3, 0.75], y: 1.7, straw: [0.3, 0.26, 0.12], green: [0.13, 0.155, 0.06] });
 /** Clearance past a road's half width: the sidewalk strip and a margin for its bevel. */
 export const SIDEWALK_CLEAR = CURB_WIDTH + 0.45;
 /** Freeways and ramps have no sidewalk: a shoulder margin only. */
@@ -159,7 +161,7 @@ export function clearedBy(segmentsAt, x, z) {
  */
 export const turfRaster = (site, options) => runSteps(turfRasterSteps(site, options));
 /** The same in steps (air-perf/steps.mjs), for a lawn that arrives while the player drives. */
-export function* turfRasterSteps(site, { photo = null, clearance = [], width, height } = {}) {
+export function* turfRasterSteps(site, { photo = null, clearance = [], width, height, dunes = true } = {}) {
   const w = photo?.width ?? width, h = photo?.height ?? height;
   if (!(w > 0 && h > 0)) throw new RangeError('turfRaster needs a photo or a raster size');
   const [x0, z0, x1, z1] = site.bounds;
@@ -206,6 +208,21 @@ export function* turfRasterSteps(site, { photo = null, clearance = [], width, he
     }
   }
   yield;
+  // Dunes: dark spots in photographed sand are beach grass and scrub.
+  let dune = null;
+  if (dunes && photo && site.areas.some((a) => a.kind === 'sand')) {
+    dune = new Uint8Array(w * h);
+    for (const a of site.areas) if (a.kind === 'sand') fillRing(dune, w, h, site.bounds, a.ring, 1);
+    yield;
+    for (let i = 0; i < dune.length; i++) {
+      if (i % (w * 64) === w * 64 - 1) yield;
+      if (!dune[i]) continue;
+      const p = i * 4, d = photo.data;
+      const luma = 0.2126 * linear(d[p] / 255) + 0.7152 * linear(d[p + 1] / 255) + 0.0722 * linear(d[p + 2] / 255);
+      dune[i] = area[i] || d[p + 3] < 250 ? 0 : Math.round(255 * (1 - smooth(0.18, 0.27, luma)));
+    }
+    yield;
+  }
   const segmentsAt = segmentIndex(clearance, 16);
   // Clear the roads in the raster too, so the ground shader does not draw turf on them.
   const px = (x1 - x0) / w, pz = (z1 - z0) / h;
@@ -221,7 +238,7 @@ export function* turfRasterSteps(site, { photo = null, clearance = [], width, he
         if (density[i] && segmentDistance(x0 + (x + 0.5) * px, z0 + (y + 0.5) * pz, s) < c) density[i] = 0;
       }
   }
-  return { site, bounds: site.bounds, width: w, height: h, density, area, photo, segmentsAt };
+  return { site, bounds: site.bounds, width: w, height: h, density, area, dune, photo, segmentsAt };
 }
 
 /** Nearest raster pixel at (x, z), or -1 outside. */
@@ -264,7 +281,23 @@ export function chunkTufts(raster, cx, cz, ground) {
       const index = rasterIndex(raster, x, z);
       if (index < 0) continue;
       const meadow = raster.area[index];
-      if (!meadow) continue;
+      if (!meadow) {
+        const d = raster.dune ? raster.dune[index] / 255 : 0;
+        // Clumps of several tufts with bare sand between them.
+        const clump = hash(Math.floor(x / 0.9), Math.floor(z / 0.9), 11);
+        if (d < 0.25 || clump > d * 0.8 || hash(gx, gz, 3) > 0.8 || clearedBy(raster.segmentsAt, x, z)) continue;
+        const y = ground(x, z);
+        if (y < DUNE.y) continue;
+        const [h0, h1] = DUNE.height, dry = 0.25 + 0.6 * hash(gx, gz, 9), size = 0.65 + 0.35 * hash(Math.floor(x / 0.9), Math.floor(z / 0.9), 12);
+        const tone = DUNE.green.map((v, k) => -(v + (DUNE.straw[k] - v) * dry)); // (a negative red: an exact color, see blades.js)
+        out.push([
+          x, y + GROUND_LIFT, z, hash(gx, gz, 5) * Math.PI * 2,
+          (h0 + (h1 - h0) * hash(gx, gz, 4)) * size, 0.014 + 0.008 * hash(gx, gz, 6),
+          hash(gx, gz, 7) * 0.12, (hash(gx, gz, 8) - 0.5) * 1.1, // (a low rank: tall clumps stay to the end of the blade field)
+          tone[0], -tone[1], -tone[2],
+        ]);
+        continue;
+      }
       const d = densityAt(raster, x, z);
       if (hash(gx, gz, 3) >= d * 1.15 - 0.08) continue;
       if (clearedBy(raster.segmentsAt, x, z)) continue;
