@@ -92,3 +92,17 @@ test('who asks about the people near one place gets one answer: the game is not 
   events.env.people({ x: 60, z: -30 });
   assert.equal(asked, 3, 'and the same one again a little later: people walk on');
 });
+
+test('a wide street goes straight on over its crossings, where its two sides bend together and apart again', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { createLab } = await import('../../scripts/qa/waterfront/street-lab/core.mjs');
+  const lab = await createLab({ read: (name) => readFileSync(new URL('../../public/tiles/sf/' + name, import.meta.url)), kinds: [] });
+  let long = 0, all = 0;
+  for (let seed = 1; seed <= 30; seed++) {
+    lab.start({ street: 'Geary Blvd', seed });
+    lab.events.places.look(lab.car);
+    const on = lab.events.places.ahead();
+    all++; if (on && on.route.length - on.s0 > 300 && on.route.street(on.s0 + 200).name === 'Geary Blvd') long++;
+  }
+  assert.ok(long >= all * 0.8, long + ' of ' + all + ' (it was 0 to 2: the road ended at the next corner, 300 ft on)');
+});

@@ -16,8 +16,9 @@ import { RULES } from './director.mjs';
 
 export const PLACES = Object.freeze({
   straight: 0.52, // the street goes "straight on" up to this turn (rad, 30 degrees)
+  bend: 25, // it is looked at so far before and after a crossing too, where a wide street does not bend (m)
   ahead: 620, // how far on the road is worked out (m)
-  step: 15, // a look every so many metres
+  step: 7, // a look every so many metres (between two corners of a short block there may be only 20 m of room)
   onStreet: 14, // further than this from a street's line, the player is on none (m)
   tall: 9, // events carry something about 30 ft tall: a balloon, a flag, a column of coins
   eye: 2.6, // the chase camera, over the road
@@ -29,6 +30,14 @@ export const PLACES = Object.freeze({
 });
 const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const bearingOf = ([ax, az], [bx, bz]) => Math.atan2(bx - ax, -(bz - az));
+/** The bearing of a line some way before its end (`back`) or past its beginning: beyond the bend in which the two sides of a wide street
+ *  come together at a crossing. (Geary Blvd bends 30 to 45 degrees there and back again at each corner.) */
+function bearingOff(points, back) {
+  const n = points.length;
+  let l = 0, i = 1;
+  for (; i < n - 1; i++) { const a = back ? points[n - i] : points[i - 1], b = back ? points[n - i - 1] : points[i]; if ((l += Math.hypot(b[0] - a[0], b[1] - a[1])) >= PLACES.bend) break; }
+  return back ? bearingOf(points[n - i - 1], points[n - i]) : bearingOf(points[i - 1], points[i]);
+}
 const lengthOf = (points) => { let l = 0; for (let i = 1; i < points.length; i++) l += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]); return l; };
 const partOf = ({ edge, points }) => ({ id: edge.id, name: edge.name, width: edge.widthM, lanes: edge.lanes, oneway: edge.oneway, points });
 /** The last `metres` of a line. */
@@ -62,11 +71,11 @@ export function createPlaces({ streets, wayAt, ground, hides, markers = () => []
     return ids.size;
   }
   function straightOn(way, used) {
-    const bearing = bearingOf(way.points.at(-2), way.points.at(-1));
+    const bearing = bearingOf(way.points.at(-2), way.points.at(-1)), before = bearingOff(way.points, true);
     let next = null, least = PLACES.straight;
     for (const exit of exits.get(way.to) ?? []) {
       if (used.has(exit.edge.id)) continue;
-      const turn = Math.abs(angle(bearingOf(exit.points[0], exit.points[1]) - bearing)) + (exit.edge.name === way.edge.name ? 0 : 0.1);
+      const turn = Math.min(Math.abs(angle(bearingOf(exit.points[0], exit.points[1]) - bearing)), Math.abs(angle(bearingOff(exit.points, false) - before))) + (exit.edge.name === way.edge.name ? 0 : 0.1);
       if (turn < least) { least = turn; next = exit; }
     }
     return next;

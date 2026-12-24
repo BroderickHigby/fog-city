@@ -218,7 +218,8 @@ export function attachStreetEvents(ctx, { kinds = KINDS, reactions = REACTIONS }
     /** Tests and pictures: this kind now, `lead` metres ahead (or as far as the director would put it). True when it began. */
     startNow(id, lead = null) {
       const kind = kinds.find((k) => k.id === id), now = ctx.get?.().car, answer = reactions.find((r) => r.id === id);
-      if (answer) { car ??= now; finish(aside); aside = null; return react(answer, answer.sample); }
+      car ??= now; // (asked for before the first frame)
+      if (answer) { finish(aside); aside = null; return react(answer, answer.sample); }
       if (!kind || !now) return false;
       clear();
       places.look(now);
