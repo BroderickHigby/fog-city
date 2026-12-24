@@ -2,6 +2,7 @@
 // the seconds left and the R key. Also the decision itself: crashReset(suspension) is true on the tick
 // the game should put the car back. DOM only for the banner; the rule is in suspension.mjs.
 import { TUMBLE } from '../suspension.mjs';
+import { withKey } from '../key-names.mjs';
 
 /** True when a tumbling car is due to be put back: a race car 2 s at rest on its side or roof, or any car not righted in TUMBLE.most s (suspension.mjs). */
 export const crashReset = (suspension) => Boolean(suspension?.tumble?.reset);
@@ -41,7 +42,7 @@ export function createCrashBanner(parent = globalThis.document?.body) {
       const left = resetIn(suspension);
       el.hidden = left === null || crashReset(suspension); // (the tick it is put back the banner goes)
       if (left === null) return;
-      const text = `in ${left.toFixed(1)} s · R now`;
+      const text = withKey(`in ${left.toFixed(1)} s`, 'R now');
       if (text !== last) { hint.textContent = text; last = text; }
     },
     hide() { el.hidden = true; },

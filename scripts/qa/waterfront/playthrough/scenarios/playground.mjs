@@ -29,13 +29,24 @@ async function drive(s, query, storage = null) {
   return { bootSeconds: s.bootSeconds, at: { x: Math.round(d.car.x), z: Math.round(d.car.z) } };
 }
 
+/**
+ * Pick a thing in the map's list as a player does: what is near the car stands in sight, the rest is in the folded
+ * list of all places, which a press on its line opens.
+ */
+export async function pickOnMap(s, id) {
+  const row = `.item[data-id="${id}"]`;
+  if (await s.click(`#pg-map ${row}`, { must: false })) return;
+  await s.click(`#pg-map details:not([open]):has(${row}) > summary`);
+  await s.click(`#pg-map details ${row}`);
+}
+
 /** L, the thing in the map's list, "Jump there". Returns where the cab stands. */
 export async function jumpThere(s, id) {
   await s.goal({ kind: 'brake' });
   await s.until('the cab to stand', (v) => Math.abs(v.car.speed) < 1, { sim: 20 });
   if (!pg(s.last).mapOpen) await s.key('l');
   await s.until('the map (L)', (v) => pg(v).mapOpen && pg(v).mapItems > 0, { sim: 5, wall: 30 });
-  await s.click(`#pg-map .item[data-id="${id}"]`);
+  await pickOnMap(s, id);
   await s.until('the waypoint', (v) => pg(v).waypoint?.id === id && pg(v).selection, { sim: 5, wall: 30 });
   const before = s.last.car;
   await s.quiet('moved', 5);
@@ -262,7 +273,7 @@ const fare = {
       const before = s.last.car;
       await s.key('l');
       await s.until('the map (L)', (v) => pg(v).mapOpen, { sim: 5, wall: 30 });
-      await s.click('#pg-map .item[data-id="jump-jones"]');
+      await pickOnMap(s, 'jump-jones');
       await s.until('the waypoint', (v) => pg(v).waypoint?.id === 'jump-jones', { sim: 5, wall: 30 });
       await s.click('#pg-map .sel button.jump');
       const v = await s.until('the refusal', (v) => pg(v).toast, { sim: 3, wall: 20 });

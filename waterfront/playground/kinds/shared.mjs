@@ -24,9 +24,10 @@ export function medalFor(value, [b, s, g], lower = false) {
   return ok(g) ? 'gold' : ok(s) ? 'silver' : ok(b) ? 'bronze' : null;
 }
 
+/** "1:02.4". Rounded to a tenth first: 119.96 seconds are "2:00.0", not "1:60.0". */
 export function clock(seconds) {
-  const s = Math.max(0, seconds), m = Math.floor(s / 60);
-  return `${m}:${(s - m * 60).toFixed(1).padStart(4, '0')}`;
+  const tenths = Math.round(Math.max(0, seconds) * 10), rest = tenths % 600;
+  return `${(tenths - rest) / 600}:${(rest / 10).toFixed(1).padStart(4, '0')}`;
 }
 /** A par time, in whole seconds: "2:21". */
 export const parClock = (seconds) => clock(Math.round(seconds)).slice(0, -2);

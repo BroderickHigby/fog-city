@@ -14,6 +14,7 @@
 // --workers N        browsers at once (default 1: under the software renderer one game takes two processor
 //                    cores and 6 to 9 GB of memory; a machine with a GPU and memory to spare takes more)
 // --slice SECONDS    game time a drawn frame (default 0.1); --max-speed X: game time at most X times real time (4)
+// --film SECONDS     a picture every SECONDS of game time (default: only when something goes wrong), to look at a run by eye
 // --draw             draw every frame (slow under the software renderer); --gpu: use the machine's GPU; --headed
 // --shard K/N        play every N-th run only, the K-th of them (N machines share one list of runs)
 // --merge DIR,DIR    no play: gather the runs of these report directories into one report in --out
@@ -22,7 +23,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFi
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Session, launchBrowser } from './session.mjs';
+import { Session, browserName, launchBrowser } from './session.mjs';
 import { covered, coveredLine, summarize, markdown } from './report.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -60,6 +61,7 @@ function options(argv) {
     else if (flag === '--slice') o.slice = above0(flag, value(), 'seconds (the game steps that much a frame)');
     else if (flag === '--max-speed') o.maxSpeed = above0(flag, value(), 'times real time');
     else if (flag === '--minutes') o.minutes = above0(flag, value(), 'minutes');
+    else if (flag === '--film') o.film = above0(flag, value(), 'seconds of game time');
     else if (flag === '--draw') o.draw = true;
     else if (flag === '--gpu') o.gpu = true;
     else if (flag === '--headed') o.headed = true;
@@ -138,7 +140,7 @@ async function playOne(job, o, url, log) {
   const started = Date.now();
   try {
     browser = await launchBrowser({ gpu: o.gpu, headless: !o.headed, url });
-    session = new Session(browser, { url, out: path.join(o.out, 'pictures'), name, scenario: job.scenario.id, seed: job.seed, skill: job.skill, slice: o.slice, maxSpeed: o.maxSpeed, draw: o.draw, gpu: o.gpu, log,
+    session = new Session(browser, { url, out: path.join(o.out, 'pictures'), name, browserName: browserName(browser.version()), scenario: job.scenario.id, seed: job.seed, skill: job.skill, slice: o.slice, maxSpeed: o.maxSpeed, film: o.film, draw: o.draw, gpu: o.gpu, log,
       ...(job.scenario.viewport ? { viewport: job.scenario.viewport } : {}), context: job.scenario.context, pageFiles: job.scenario.page });
     const minutes = o.minutes ?? job.scenario.minutes ?? 30;
     const timeout = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`The run took more than ${minutes} minutes of real time`)), minutes * 60000); });
