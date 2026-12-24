@@ -198,7 +198,7 @@ export function createGunplay(o) {
   }
   /** The eye over the right shoulder and where it looks (eye, dir): in front of any wall behind the player. */
   function shoulder() {
-    const w = o.walker();
+    const w = o.shown?.() ?? o.walker(); // (as drawn: between two ticks)
     const cp = Math.cos(aim.pitch), first = o.eyeLevel(), fx = Math.sin(aim.yaw), fz = -Math.cos(aim.yaw);
     dir.set(fx * cp, Math.sin(aim.pitch), fz * cp); side.set(-fz, 0, fx);
     eye.set(w.x, w.y + (first ? 1.66 : 1.58), w.z);

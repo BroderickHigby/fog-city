@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import { createOnFoot } from '../on-foot.js';
+import { PACE, createOnFoot } from '../on-foot.js';
 import { PlayerBodies } from '../../src/render/player-body.ts';
 import { buildWorld } from '../../src/sim/world.ts';
 import { makeCar } from '../../src/sim/car.ts';
@@ -76,11 +76,54 @@ test('standing beside a sedan bonnet, Space jumps on in one move: no grab step',
   assert.ok(walking.player.y > 0.6 && walking.player.y < 0.9, 'on the bonnet at ' + walking.player.y);
 });
 
-test('on foot the player is quick: 9 mph, 20 mph with Shift, and the door walk keeps its own pace', (t) => {
-  for (const [input, pace, mps] of [[{ throttle: 1, brake: 0 }, undefined, 4], [{ throttle: 1, brake: 1 }, undefined, 9], [{ throttle: -1, brake: 0 }, undefined, -2.2], [{ throttle: .65, brake: 0 }, 1, 2.275]]) {
-    const { walking, taxi } = setup(t);
+test('on foot forward runs at once with no key and Shift is a full sprint; he stands again in a step or two', (t) => {
+  const go = (input, ticks, pace) => { const { walking, taxi } = setup(t);
     walking.begin({ x: 40, y: 0, z: 0, heading: 0, speed: 0, sprint: false, vy: 0, grounded: true, dodge: null });
-    for (let i = 0; i < 90; i++) walking.step({ steer: 0, actions: 0, ...input }, taxi, pace);
-    assert.ok(Math.abs(walking.player.speed - mps) < .05, `${JSON.stringify(input)}: ${walking.player.speed} m/s`);
+    for (let i = 0; i < ticks; i++) walking.step({ steer: 0, actions: 0, brake: 0, ...input }, taxi, pace);
+    return { walking, taxi, mps: walking.player.speed }; };
+  const near = (a, b, what) => assert.ok(Math.abs(a - b) < .05, `${what}: ${a} m/s`);
+  near(go({ throttle: 1 }, 24).mps, PACE.run, 'a run after 0.4 s');
+  near(go({ throttle: 1 }, 90).mps, PACE.run, 'and it stays a run');
+  near(go({ throttle: 1, brake: 1 }, 30).mps, PACE.sprint, 'Shift, the full sprint in half a second');
+  assert.ok(PACE.sprint >= PACE.run * 1.5);
+  near(go({ throttle: .4 }, 90).mps, PACE.run * .4, 'a stick pushed part of the way walks');
+  near(go({ throttle: -1 }, 90).mps, -PACE.back, 'backward');
+  near(go({ throttle: .65 }, 90, 1).mps, 2.275, 'the walk to the door keeps its own pace');
+  const s = go({ throttle: 1 }, 90), z = s.walking.player.z;
+  for (let i = 0; i < 30; i++) s.walking.step({ steer: 0, actions: 0, brake: 0, throttle: 0 }, s.taxi);
+  assert.equal(s.walking.player.speed, 0); assert.ok(z - s.walking.player.z < 2.6, `${z - s.walking.player.z} m to stop`);
+});
+
+test('what is drawn on foot moves by the same amount on every screen: between two ticks, never on the last one', (t) => {
+  const { walking, taxi } = setup(t);
+  walking.begin({ x: 40, y: 0, z: 0, heading: 0, speed: 0, sprint: false, vy: 0, grounded: true, dodge: null });
+  const tick = () => { walking.tick(); walking.step({ steer: 0, actions: 0, brake: 1, throttle: 1 }, taxi); };
+  for (let i = 0; i < 90; i++) tick();
+  // A 144 Hz screen: some frames have a tick, some have none.
+  let left = 0, before = null; const moved = [];
+  for (let f = 0; f < 144; f++) { left += 60 / 144; if (left >= 1) { left -= 1; tick(); } const { z } = walking.drawn(left); if (before !== null) moved.push(before - z); before = z; }
+  const even = PACE.sprint / 144;
+  for (const m of moved) assert.ok(Math.abs(m - even) < even * .02, `${m} m in a frame, not ${even}`);
+});
+
+test('a sprint goes up and down stairs at full speed, on the ground, and the drawn body does not jerk', (t) => {
+  // Sutro Baths' own steps (17.5 cm in 32.5 cm, sixteen a flight, 1.6 m landings), a front porch and a steep stair street.
+  for (const [tread, riser, count, landing] of [[.325, .175, 16, 1.6], [.38, .163, 10, 9], [.29, .18, 24, 1.2]]) {
+    const run = tread * count + landing, height = (d) => { if (d < 0) return 0; const f = Math.min(4, Math.floor(d / run)), at = d - f * run; return (f * count + (f === 4 ? 0 : Math.min(count, Math.floor(at / tread) + 1))) * riser; };
+    for (const way of [1, -1]) {
+      t.mock.method(PlayerBodies, 'load', async () => ({ group: new T.Group(), setSupportHeight() {}, begin() {}, end() {}, add() {} }));
+      const total = run * 4, floor = (x, z) => height(way > 0 ? -z - 14 : total + z + 14), walking = createOnFoot(new T.Scene(), buildWorld([]), false, () => [], { prepare() {} }, floor);
+      const taxi = makeCar(60, 60, 0, 0); walking.begin({ x: 40, y: floor(40, 0), z: 0, heading: 0, speed: 0, sprint: false, vy: 0, grounded: true, dodge: null });
+      const ys = [], what = `${tread} by ${riser} m, ${way > 0 ? 'up' : 'down'}`; let slow = 0, ticks = 0, air = 0;
+      for (let i = 0; i < 900 && -walking.player.z < 14 + total; i++) {
+        walking.tick(); walking.step({ steer: 0, actions: 0, brake: 1, throttle: 1 }, taxi);
+        if (-walking.player.z > 13) { ticks++; if (walking.player.speed < PACE.sprint * .9) slow++; if (!walking.player.grounded) air++; ys.push(walking.drawn(1).y); }
+      }
+      assert.ok(-walking.player.z >= 14 + total, `${what}: stopped after ${-walking.player.z - 14} m`);
+      assert.equal(slow, 0, `${what}: slow for ${slow} of ${ticks} ticks`); assert.equal(air, 0, `${what}: ${air} ticks in the air`);
+      const jerk = Math.max(...ys.slice(2).map((y, i) => Math.abs(y - 2 * ys[i + 1] + ys[i])));
+      if (process.env.SHOW) console.log(what, jerk);
+      assert.ok(jerk < .02, `${what}: ${jerk} m of jerk in a tick`);
+    }
   }
 });

@@ -1946,7 +1946,7 @@ async function start() {
     playing: () => $('options').hidden && !document.hidden, busy: () => doorBusy() || Boolean(doorWalk) || Boolean(staged) || rideLoading,
     // (a mission, the skateboard and the investor mixer have their own hands: no gun hangs there)
     carry: () => !walking.riding && !document.body.classList.contains('mission-live') && !document.body.classList.contains('mixer-held'),
-    walker: () => walking.player, car: () => car, carHalf: { hl: CAR.halfLength, hw: CAR.halfWidth }, eyeLevel: () => eyeLevel,
+    walker: () => walking.player, shown: () => walking.shown ?? walking.player, car: () => car, carHalf: { hl: CAR.halfLength, hw: CAR.halfWidth }, eyeLevel: () => eyeLevel,
     people: () => promenade.state.people.concat(guests.filter((p) => !transitPeople.includes(p) && !trailLife.fliers.includes(p))),
     ground: robotGround, sees: (a, b) => { const y = Math.min(a.y, b.y); return !segmentBlocked(world, a.x, a.z, b.x, b.z, { bottom: y, top: y + .3 }); },
     solid: (x, z, y) => circleBlockedBand(footWorld, x, z, .3, y + .35, y + 1.7) || (groundWater(world, x, z) && footSupportHeight(x, z, y) == null),
@@ -2269,7 +2269,7 @@ async function start() {
     }
     if (event.repeat) return;
     // (after the other listeners: a regular's question in the car takes 1 and 2 first)
-    if (gunplay && (k === '1' || k === '2' || k === '3') && $('options').hidden) setTimeout(() => { if (!event.defaultPrevented) gunplay.key(k); }, 0);
+    if (gunplay && /^[1-4]$/.test(k) && $('options').hidden) setTimeout(() => { if (!event.defaultPrevented) gunplay.key(k); }, 0);
     if (k === 'f') { event.preventDefault(); useKey(); }
     if (k === 'j') { event.preventDefault(); requestJump(); }
     if (k === 'x' && (gunplay?.armed || gunplay?.low)) { event.preventDefault(); keys.add('x'); }
@@ -2691,11 +2691,11 @@ async function start() {
       camera.lookAt(r.x, r.y + filmCam.lookY, r.z);
     } else if (!filmCam && gunplay?.view(dt)) { // (over the shoulder of a player with a gun out: robot-uprising/)
     } else if (walking.player && filmCam) {
-      const p = walking.player;
+      const p = walking.shown ?? walking.player;
       camera.position.set(p.x + filmCam.dx * filmCam.dist, filmCam.y, p.z + filmCam.dz * filmCam.dist);
       camera.lookAt(p.x, filmCam.lookY, p.z);
     } else if (walking.player) {
-      const player = walking.player;
+      const player = walking.shown ?? walking.player; // (as drawn: between two ticks)
       const look = cameraInput.sample(dt,currentPad());
       if (walking.visible && !eyeLevel) footChase(player,dt,false,.25,look);
       else {
@@ -2875,6 +2875,7 @@ async function start() {
       while (accumulator >= DT) {
         previousCar = car;
         previousSprings = suspension;
+        walking.tick();
         step();
         accumulator -= DT;
       }
@@ -2883,6 +2884,7 @@ async function start() {
     if (menuPadThisFrame({ mode, menuOpen: !$('options').hidden, simSteps: !racePaused })) menuPad(currentPad());
     keepWhole();
     rendered = drivingPose(previousCar, car, previousSprings, suspension, accumulator / DT, vehicleSurface);
+    walking.drawn(accumulator / DT);
     rendered.suspension = race.lean(bodyFilter.apply(rendered.car, rendered.suspension, dt), dt);
     cab.driverDoor.setAlpha(accumulator / DT);
     riding?.view.driverDoor.setAlpha(accumulator / DT);
@@ -3264,7 +3266,7 @@ async function start() {
       },
       tick(seconds) { if (filmClock) filmClock.pending += seconds; return Boolean(filmClock); },
       advance(n = 60) {
-        for (let i = 0; i < n && mode !== 'intro' && mode !== 'flight'; i++) { previousCar = car; previousSprings = suspension; step(); }
+        for (let i = 0; i < n && mode !== 'intro' && mode !== 'flight'; i++) { previousCar = car; previousSprings = suspension; walking.tick(); step(); }
         accumulator = 0;
         return simTick;
       },
