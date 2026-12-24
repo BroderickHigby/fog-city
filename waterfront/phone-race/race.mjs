@@ -19,6 +19,7 @@ import { RACE_TUNES } from '../race/tune.mjs';
 import { createField, carView, fieldOf, gridOrder, gridSlots, standings, stepRivals, FIELD_PACE } from '../race/field.mjs';
 import { daxCircles, daxPoseAt, receiveHit } from '../race/rival-driver.mjs';
 import { raceAutopilot } from '../race/autopilot.mjs';
+import { easyLine } from './easy-line.mjs';
 import { besideRows, createRails, railedWorld } from './rails.mjs';
 
 export const HZ = 60, DT = 1 / HZ;
@@ -58,7 +59,8 @@ export const RULES = Object.freeze({
   scrape: .3,       // leaning on the rail costs this share of the speed a second
   // A car that stands with its nose in a barrier turns along the street by itself, `turn` radians a second, below `speed` m/s:
   // with only a thumb to steer and the gas always on, it stood there for six seconds, or was put back again and again.
-  nose: Object.freeze({ speed: 8, turn: 2.6, from: .25, ticks: 12 }),
+  // and for `hold` ticks after a touch the steering cannot turn it further into the rail (a thumb that stays on that side).
+  nose: Object.freeze({ speed: 8, turn: 2.6, from: .25, ticks: 12, hold: 60 }),
   roll: 1.4,        // seconds a car rolls after a very hard hit; then it comes back on its wheels, still moving, and drives on
 });
 const PAVED = Object.freeze({ grip: 1, drag: 0, soft: 0, wheelDrag: null, wheels: Object.freeze(['pavement', 'pavement', 'pavement', 'pavement']) });
@@ -100,7 +102,7 @@ export function fightOf(lead, want, left, push = RULES.push) {
 
 /** The course the race modules drive, from route.json. */
 export function courseOf({ route, race }) {
-  const line = windowedRoute(route), start = race.start.s, finish = race.finish.s;
+  const line = windowedRoute(easyLine(route)), start = race.start.s, finish = race.finish.s;
   return Object.freeze({ id: 'phone', opening: true, name: race.name, route: line, start, finish, gates: Object.freeze([...race.gates]), length: finish - start,
     lapLength: finish - start, closed: false, pace: 1, startPose: line.at(start), boostSpots: courseBoostSpots(line, start, finish) });
 }
@@ -187,6 +189,11 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
       let units = RULES.refill * DT;
       for (const it of rivals) { const n = route.nearest(it.d.car.x, it.d.car.z, it.d.progress.s); if (inSlipstream(near, n)) { units += BOOST.gains.slipPerS * DT; break; } }
       rc = { ...rc, boost: gainBoost(rc.boost, units, 'slip') };
+    }
+    // (a thumb that stays on the rail's side: the nose does not dig into it, the car goes along it)
+    if (mine && car.sinceContact < RULES.nose.hold) {
+      const into = wrap(car.heading - route.at(near.s + 8).heading);
+      if (into * input.steer > 0 && Math.abs(into) > RULES.nose.from) input = { ...input, steer: 0 };
     }
     const stepped = stepRaceCar(rc, tune, input, car, DT);
     rc = stepped.raceCar;

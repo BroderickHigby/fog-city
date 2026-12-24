@@ -21,7 +21,8 @@ section, #loading, #hands, #steer, #top, #count { visibility: hidden; } #turn { 
 #miles { text-align: right; margin-right: 54px; }
 #miles b { font-size: 58px; font-weight: 900; letter-spacing: -.05em; }
 #miles small { font-size: 18px; margin-left: 8px; opacity: .85; }
-#way { position: absolute; left: 50%; top: 12px; width: min(38vw, 420px); height: 4px; margin-left: calc(min(38vw, 420px) / -2); border-radius: 2px; background: #ffffff59; box-shadow: 0 1px 6px #0006; }
+/* (as wide as the speed leaves room for: three digits, then a gap) */
+#way { position: absolute; left: 230px; right: 230px; top: 12px; max-width: 420px; height: 4px; margin: 0 auto; border-radius: 2px; background: #ffffff59; box-shadow: 0 1px 6px #0006; }
 #way i { position: absolute; top: 50%; width: 9px; height: 9px; margin: -4.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px #0007; }
 #way i.me { width: 16px; height: 16px; margin: -8px; background: var(--go); z-index: 1; }
 #count { position: absolute; inset: 0; display: grid; place-items: center; font-size: min(46vh, 210px); font-weight: 900; font-style: italic; text-shadow: 0 6px 40px #000a; pointer-events: none; }
@@ -90,7 +91,7 @@ body.held :is(#hands, #steer, #top, #count, #pause) { visibility: hidden; }
   h1 { font-size: 20vw; margin: 0; } #go { margin: 0; }
   #credits-open { left: 0; right: 0; }
   #rank b { font-size: 62px; } #rank sup { font-size: 22px; vertical-align: 22px; } #miles b { font-size: 50px; }
-  #way { left: 0; top: 84px; width: 100%; margin: 0; }
+  #way { left: 0; right: 0; top: 84px; max-width: none; }
   #count { font-size: 52vw; } #end p b { font-size: 44vw; }
   #hands { display: grid; grid-template-columns: auto auto; justify-items: end; }
   #hands #boost { grid-column: 1 / -1; }

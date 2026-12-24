@@ -162,9 +162,12 @@ async function boot() {
     if (race.phase === 'grid') race.start(); else if (race.phase === 'done') race.again(); else return;
     begin();
   }
+  // What a race was like, for the line in the record: how a real thumb drives tells how hard the rivals should be.
+  const blank = () => ({ level: results.level, hits: 0, cars: 0, boosts: 0, brakes: 0, helped: 0, touch: 0 });
+  let tale = blank();
   function begin() {
     const from = performance.now();
-    governor?.rest(); rounds++; reset = true; over = 0; controls.clear(); effects.clear(); sound.start(); hud.show('race');
+    tale = blank(); governor?.rest(); rounds++; reset = true; over = 0; controls.clear(); effects.clear(); sound.start(); hud.show('race');
     trace.step('race', { round: rounds, took: Math.round(performance.now() - from) });
   }
   // The car brakes for the corners by itself (help.mjs). Who brakes with a key or a controller's trigger does it alone from then on.
@@ -179,12 +182,13 @@ async function boot() {
     const c = race.car, own = race.phase === 'race' || race.phase === 'count';
     input = drives ? race.autopilot() : own ? hands(controls.read(c.speed, DT)) : IDLE;
     race.step(input);
+    if (race.phase === 'race') { if (input.helped) tale.helped += DT; else if (input.brake > .1) tale.brakes += DT; if (controls.hand === 'touch' && Math.abs(input.steer) > .02) tale.touch += DT; }
     sound.step(race.car, race.phase === 'race' ? input : IDLE, race, DT);
     for (const e of race.events) {
       if (e.type === 'back') reset = true;
-      if (e.type === 'hit') { fx.shake = Math.min(1, e.speed / 14); buzz(.2 + e.speed / 16); }
-      if (e.type === 'boost') buzz(.35); if (e.type === 'go') buzz(.5);
-      if (e.type === 'finish') { hud.finish(race.place, race.seconds, results.finish(race.place, race.seconds, race.size)); rivalsDrive(); hud.show('finish'); trace.step('finish', { round: rounds, place: race.place, seconds: +race.seconds.toFixed(1) }); over = 0; }
+      if (e.type === 'hit') { fx.shake = Math.min(1, e.speed / 14); buzz(.2 + e.speed / 16); tale[e.car ? 'cars' : 'hits']++; }
+      if (e.type === 'boost') { buzz(.35); tale.boosts++; } if (e.type === 'go') buzz(.5);
+      if (e.type === 'finish') { hud.finish(race.place, race.seconds, results.finish(race.place, race.seconds, race.size)); rivalsDrive(); hud.show('finish'); trace.step('finish', { round: rounds, place: race.place, seconds: +race.seconds.toFixed(1), ...Object.fromEntries(Object.entries(tale).map(([key, n]) => [key, Math.round(n)])) }); over = 0; }
     }
     if (race.phase === 'done') { over += DT; if (drives && over > 4 && !done) go(); }
   }
@@ -243,7 +247,7 @@ async function boot() {
   }
   const numbers = () => {
     const { render, memory, programs } = renderer.info;
-    return { phase: race.phase, round: rounds, s: Math.round(race.progress.best), mph: Math.round(race.car.speed * 2.237), place: race.place, draws: render.calls, triangles: render.triangles, textures: memory.textures, geometries: memory.geometries, programs: programs?.length ?? 0, kpx: Math.round(view.pixels / 1000), sound: sound.state, held };
+    return { phase: race.phase, round: rounds, s: Math.round(race.progress.best), mph: Math.round(race.car.speed * 2.237), place: race.place, draws: render.calls, triangles: render.triangles, textures: memory.textures, geometries: memory.geometries, programs: programs?.length ?? 0, kpx: Math.round(view.pixels / 1000), sound: sound.state, held, ...(sound.info().stood ? { stood: sound.info().stood } : {}) }; // (stood: the player of the songs had to be woken, radio-watch.mjs)
   };
   function frame(now) {
     if (failed) return;

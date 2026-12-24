@@ -23,7 +23,7 @@ test('a win makes the rivals faster, a last place slower, within limits', () => 
   assert.equal(it.pace, paceAt(0)); assert.equal(it.push, LEVELS.calm);
   for (let i = 0; i < 12; i++) it.finish(1, 120);
   assert.equal(it.pace, paceAt(LEVELS.most));
-  assert.ok(it.pace <= 1); assert.ok(it.push > 1 && it.push === pushAt(LEVELS.most));
+  assert.ok(it.pace > 1.04 && it.pace < 1.1, 'at the top they are a little quicker than the player\'s own car'); assert.ok(it.push > 1 && it.push === pushAt(LEVELS.most));
 });
 
 test('the last quarter of a bigger field makes the next race easier too', () => {

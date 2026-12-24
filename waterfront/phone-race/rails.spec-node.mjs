@@ -36,8 +36,8 @@ test('the street is free between them, and closed on both sides', () => {
 });
 
 test('every parked car stands behind the rail, close to it', () => {
-  for (const { side, from, cars } of rows) for (const car of cars) {
-    const at = route.nearest(car.x, car.z, from), out = side * at.d - WIDTH[car.model] / 2, rail = route.street(at.s).width / 2 - RAIL.row;
+  for (const { side, cars } of rows) for (const car of cars) {
+    const at = data.route.nearest(car.x, car.z), out = side * at.d - WIDTH[car.model] / 2, rail = data.route.street(at.s).width / 2 - RAIL.row;
     assert.ok(out > rail && out < rail + .3, `${car.x}, ${car.z}: ${out} beside ${rail}`);
     assert.ok(circleBlocked(world, car.x, car.z, .3));
   }
@@ -73,13 +73,19 @@ test('a driver who never brakes gets round every corner', () => {
   assert.ok(race.seconds < 175 && longest < 2 * HZ && backs === 0, `${race.seconds.toFixed(0)} s, ${(longest * DT).toFixed(1)} s still, ${backs} times put back`);
 });
 
-test('race barriers close the cross streets and stand round the outside of the corners', () => {
-  const { places } = rails, gaps = openings(data);
-  assert.ok(places.length > 500 && places.length < 900 && places.filter((p) => p.corner).length > 50);
+test('race barriers close the cross streets, stand round the outside of the corners, and show the rail where it leaves the curb', () => {
+  const { places } = rails, gaps = openings(data), { segments } = data.curbs;
+  assert.ok(places.length > 700 && places.length < 900 && places.filter((p) => p.corner).length > 50);
+  const toCurb = (p) => segments.reduce((least, { a, b }) => { const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1))); return Math.min(least, Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t)); }, Infinity);
   for (const p of places) {
     const at = route.nearest(p.x, p.z), side = Math.sign(at.d);
     if (at.s < 30 || at.s > course.finish) continue;
-    assert.ok(p.corner || gaps[side < 0 ? 0 : 1].some(([a, b]) => at.s > a - 6 && at.s < b + 6), `${at.s.toFixed(0)} m`);
+    assert.ok(p.corner || gaps[side < 0 ? 0 : 1].some(([a, b]) => at.s > a - 6 && at.s < b + 6) || toCurb(p) > RAIL.near - .1, `${at.s.toFixed(0)} m`);
     if (p.corner) assert.equal(p.turn, side < 0 ? 1 : -1); else assert.equal(p.side, -side);
   }
+  // no wall that nobody sees: where the rail runs through the open street, away from curb and parked cars, a barrier stands
+  rails.sides.forEach((line, k) => { for (const p of line) {
+    if (p.s < 30 || p.s > course.finish - 5 || p.arc || toCurb(p) < RAIL.off || rows.some((row) => row.side === (k ? 1 : -1) && p.s > row.from - 40 && p.s < row.to + 40)) continue;
+    assert.ok(places.some((q) => Math.hypot(p.x - q.x, p.z - q.z) < 5), `${k ? 'right' : 'left'} at ${p.s.toFixed(0)} m`);
+  } });
 });

@@ -4,7 +4,10 @@
 // race barriers stand along the rail (looks/barriers.js, from `places`), so the player sees it.
 // Beside parked cars (looks/parked.json) the rail runs along their doors. Pure: no three.js, no DOM.
 import { buildWorld, circleBlocked } from '../../src/sim/world.ts';
+import { bends } from './easy-line.mjs';
 import { finder } from './looks/road-shape.mjs';
+
+export { bends };
 
 export const RAIL = Object.freeze({
   step: 2,        // metres between the places where its distance from the middle is worked out
@@ -21,57 +24,81 @@ export const RAIL = Object.freeze({
   facet: .09,     // radians between two points of an arc
   thick: 3, piece: 14, // of a wall: metres deep, and how many points long
   barrier: 1.95,  // metres between two barriers
+  off: .9,        // where the rail is so far from the curb it gets barriers (not at the ends of a row of parked cars: there it is on its way to them)
+  near: .4,       // and on both sides of such a place up to here
 });
 
-const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-/** The sharp turns of the route: [{ a, b, h1, h2, turn }]: from metre a to b the heading goes from h1 to h2 (turn above 0: to the right). */
-export function bends(route) {
-  const heading = (s) => route.at(s).heading, out = [];
-  for (let s = 6, last = null; s < route.length - 6; s++) {
-    if (Math.abs(wrap(heading(s + 1) - heading(s))) < .06) continue;
-    if (last && s - last.b < 22) last.b = s; else out.push(last = { a: s, b: s });
+/** The curbs of each side, [left, right]: [{ a, b, from, to }], from metre to metre of the race. */
+function curbsOf({ race, curbs }) {
+  const near = finder(race), out = [[], []];
+  for (const { a, b } of curbs.segments) {
+    const p = near(a.x, a.z), q = near(b.x, b.z);
+    if (p && q && Math.abs(p.s - q.s) <= 30) out[p.lat > 0 ? 1 : 0].push({ a, b, from: Math.floor(Math.min(p.s, q.s)), to: Math.max(p.s, q.s) });
   }
-  return out.map(({ a, b }) => ({ a: a - 1, b: b + 2 })).map(({ a, b }) => ({ a, b, h1: heading(a), h2: heading(b), turn: wrap(heading(b) - heading(a)) })).filter((it) => Math.abs(it.turn) > RAIL.bend);
+  return out;
 }
 
 /** The gaps in the curb of each side, [left, right]: cross streets, as [from, to] in metres of the race. */
-export function openings({ race, curbs }) {
-  const n = Math.ceil(race.length) + 1, has = [new Uint8Array(n), new Uint8Array(n)], near = finder(race);
-  for (const it of curbs.segments) {
-    const a = near(it.a.x, it.a.z), b = near(it.b.x, it.b.z);
-    if (!a || !b || Math.abs(a.s - b.s) > 30) continue;
-    for (let s = Math.floor(Math.min(a.s, b.s)); s <= Math.max(a.s, b.s) && s < n; s++) has[a.lat > 0 ? 1 : 0][s] = 1;
-  }
-  return has.map((side) => { const out = []; let open = -1; side.forEach((on, s) => { if (!on) { if (open < 0) open = s; } else { if (open >= 0 && s - open >= 6) out.push([open, s]); open = -1; } }); return out; });
+export function openings(data, curbs = curbsOf(data)) {
+  const n = Math.ceil(data.race.length) + 1;
+  return curbs.map((side) => {
+    const has = new Uint8Array(n), out = []; let open = -1;
+    for (const { from, to } of side) for (let s = from; s <= to && s < n; s++) has[s] = 1;
+    has.forEach((on, s) => { if (!on) { if (open < 0) open = s; } else { if (open >= 0 && s - open >= 6) out.push([open, s]); open = -1; } });
+    return out;
+  });
+}
+
+/** How far a spot near metre `s` is from the next curb of `side` (curbsOf): metres, at most 9. */
+function toCurb(side) {
+  const bins = new Map(), M = 16;
+  for (const it of side) for (let k = Math.floor((it.from - 9) / M); k <= Math.floor((it.to + 9) / M); k++) { if (!bins.has(k)) bins.set(k, []); bins.get(k).push(it); }
+  return (p, s) => (bins.get(Math.floor(s / M)) ?? []).reduce((least, { a, b }) => {
+    const dx = b.x - a.x, dz = b.z - a.z, t = clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+    return Math.min(least, Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t));
+  }, 9);
 }
 
 /**
- * The rails of the course. data: readPhoneRace(); route: the race's route; parked: the rows of parked cars.
- * Returns { sides: [left, right] as [{ x, z, s, arc }], buildings, places } (places: where the race barriers stand).
+ * The rails of the course. data: readPhoneRace(); route: the line the cars drive (easy-line.mjs); parked: the rows of parked cars.
+ * Returns { sides: [left, right] as [{ x, z, s, arc, off (metres to the curb) }], buildings, places } (places: where the race barriers stand).
  */
 export function createRails(data, route, { parked = [] } = {}) {
-  const { race, world } = data, n = Math.floor(route.length / RAIL.step), corners = bends(route), gaps = openings(data), sides = [], places = [], buildings = [];
-  const width = (s, side) => race.points[clamp(Math.round(s / race.step), 0, race.points.length - 1)][side < 0 ? 4 : 5];
+  const { race, world, route: street } = data, n = Math.floor(route.length / RAIL.step), corners = bends(route, RAIL.bend), stones = curbsOf(data), gaps = openings(data, stones), sides = [], places = [], buildings = [];
+  const width = (s, side) => race.points[clamp(Math.round(s / race.step), 0, race.points.length - 1)][side < 0 ? 4 : 5], shift = (s) => route.shift?.(s) ?? 0;
   for (const side of [-1, 1]) {
-    // how far from the middle, every `step` metres: the curb, a house that stands farther out than it, parked cars
+    const rows = parked.filter((row) => row.side === side), stone = toCurb(stones[side < 0 ? 0 : 1]), holes = gaps[side < 0 ? 0 : 1].filter(([from, to]) => to - from >= RAIL.wide);
+    // how far a car may go from the street's middle at metre s: to the curb, or to the parked cars
+    const curbed = (s) => Math.max(width(s, side) + RAIL.curb, holes.some(([from, to]) => s > from && s < to) ? RAIL.open : 0);
+    const inRow = (s) => rows.some((row) => s >= Math.floor(row.from / RAIL.step) * RAIL.step && s <= Math.ceil(row.to / RAIL.step) * RAIL.step), limit = (s) => (inRow(s) ? Math.min(curbed(s), width(s, side) - RAIL.row) : curbed(s));
+    // and the same from the line the cars drive, which is not the middle everywhere
+    const across = (s, far) => {
+      if (Math.abs(shift(s - 6)) + Math.abs(shift(s)) + Math.abs(shift(s + 6)) < .02) return far(s);
+      const p = route.at(s), sin = Math.sin(p.heading), cos = Math.cos(p.heading); let least = Infinity;
+      for (let k = Math.max(0, s - 12); k <= Math.min(street.length, s + 12); k++) { const q = street.at(k, side * far(k)), dx = q.x - p.x, dz = q.z - p.z; if (Math.abs(dx * sin - dz * cos) < 1.5) least = Math.min(least, side * (dx * cos + dz * sin)); }
+      return Number.isFinite(least) ? least : far(s) + side * -shift(s);
+    };
+    // how far from the line, every `step` metres: the curb, a house that stands farther out than it, parked cars
     const out = new Float64Array(n + 1);
     for (let i = 0; i <= n; i++) {
-      const s = i * RAIL.step, open = gaps[side < 0 ? 0 : 1].some(([from, to]) => to - from >= RAIL.wide && s > from && s < to), curb = Math.max(width(s, side) + RAIL.curb, open ? RAIL.open : 0); out[i] = curb;
+      const s = i * RAIL.step, curb = across(s, curbed); out[i] = curb;
       for (let d = curb - 2.4; d <= curb; d += .2) { const p = route.at(s, side * (d + .1)); if (circleBlocked(world, p.x, p.z, .12)) { out[i] = d; break; } }
+      out[i] = Math.min(out[i], across(s, limit));
     }
-    for (const row of parked) if (row.side === side) for (let i = Math.floor(row.from / RAIL.step); i <= Math.ceil(row.to / RAIL.step); i++) out[i] = Math.min(out[i], width(i * RAIL.step, side) - RAIL.row);
     for (let i = 1; i <= n; i++) out[i] = Math.min(out[i], out[i - 1] + RAIL.slope * RAIL.step);
     for (let i = n - 1; i >= 0; i--) out[i] = Math.min(out[i], out[i + 1] + RAIL.slope * RAIL.step);
     const at = (s) => { const t = clamp(s / RAIL.step, 0, n - 1e-6), i = Math.floor(t); return out[i] + (out[i + 1] - out[i]) * (t - i); };
+    const beside = (s) => rows.some((row) => s > row.from - RAIL.row / RAIL.slope - 2 && s < row.to + RAIL.row / RAIL.slope + 2);
     // the corners: an arc from one line to the next
     const arcs = corners.map((c) => arcOf(route, c, side, at)), line = [];
     for (let s = 0; s <= route.length; s += RAIL.step * 2) {
       const arc = arcs.find((a) => s > a.from - 1 && s < a.to + 1);
-      if (arc) { if (!arc.done) { arc.done = true; line.push(...arc.points.map(([x, z], i, all) => ({ x, z, s: arc.from + (arc.to - arc.from) * i / (all.length - 1), arc: arc.outer ? arc.turn : 0 }))); } continue; }
+      if (arc) { if (!arc.done) { arc.done = true; line.push(...arc.points.map(([x, z], i, all) => { const m = arc.from + (arc.to - arc.from) * i / (all.length - 1); return { x, z, s: m, arc: arc.outer ? arc.turn : 0, off: arc.outer || m > race.finish.s ? 0 : stone({ x, z }, m) }; })); } continue; }
       // (before a corner its outside gets wider)
       const next = arcs.find((a) => a.outer && s <= a.from && s > a.from - 14), p = route.at(s, side * (at(s) + (next ? next.push * (1 - (next.from - s) / 14) : 0)));
-      line.push({ x: p.x, z: p.z, s, arc: 0 });
+      line.push({ x: p.x, z: p.z, s, arc: 0, off: beside(s) || s > race.finish.s ? 0 : stone(p, s) });
     }
     smooth(line); sides.push(line); buildings.push(...walls(line, side));
     places.push(...barriers(line, side, gaps[side < 0 ? 0 : 1]));
@@ -123,12 +150,14 @@ function walls(line, side) {
   return out;
 }
 
-/** Where the race barriers stand: along the arcs on the outside of the corners, and across the cross streets. `side`: 1 when the road is on the right of `heading`. */
+/** Where the race barriers stand: along the arcs on the outside of the corners, across the cross streets, and where the rail leaves the curb. `side`: 1 when the road is on the right of `heading`. */
 function barriers(line, side, gaps) {
-  const out = [];
+  const out = [], away = line.map((p) => p.arc !== 0 || p.off > RAIL.off), grow = (i, from) => { if (away[from] && line[i].off > RAIL.near) away[i] = true; };
+  for (let i = 1; i < line.length; i++) grow(i, i - 1);
+  for (let i = line.length - 2; i >= 0; i--) grow(i, i + 1);
   let left = 0;
   for (let i = 1; i < line.length; i++) {
-    const a = line[i - 1], b = line[i], l = Math.hypot(b.x - a.x, b.z - a.z), corner = a.arc && b.arc, open = corner || gaps.some(([from, to]) => a.s >= from - 3 && b.s <= to + 3);
+    const a = line[i - 1], b = line[i], l = Math.hypot(b.x - a.x, b.z - a.z), corner = a.arc && b.arc, open = (away[i - 1] && away[i]) || gaps.some(([from, to]) => a.s >= from - 3 && b.s <= to + 3);
     if (!open) { left = 0; continue; }
     for (left = left || RAIL.barrier / 2; left <= l; left += RAIL.barrier) { const t = left / l; out.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, heading: Math.atan2(b.x - a.x, -(b.z - a.z)), side: -side, corner: Boolean(corner), turn: corner ? b.arc : 0 }); }
     left -= l;
@@ -144,6 +173,7 @@ export function railedWorld(world, buildings) {
 
 /** The same route with less street beside parked cars: the rivals keep their distance from them as from a curb. */
 export function besideRows(route, rows) {
-  const spans = rows.map((row) => [row.from - RAIL.row / RAIL.slope, row.to + RAIL.row / RAIL.slope]), less = new Map(route.streets.map((street) => [street, Object.freeze({ ...street, width: street.width - 2 * RAIL.row })]));
-  return { ...route, street(s) { const street = route.street(s); return spans.some(([a, b]) => s > a && s < b) ? less.get(street) : street; } };
+  const spans = rows.map((row) => [row.from - RAIL.row / RAIL.slope, row.to + RAIL.row / RAIL.slope]), less = new Map();
+  const narrow = (street) => { if (!less.has(street)) less.set(street, Object.freeze({ ...street, width: street.width - 2 * RAIL.row })); return less.get(street); };
+  return { ...route, street(s) { const street = route.street(s); return spans.some(([a, b]) => s > a && s < b) ? narrow(street) : street; } };
 }

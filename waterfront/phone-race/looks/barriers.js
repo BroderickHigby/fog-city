@@ -5,7 +5,7 @@ import { shadowPicture } from '../cars.js';
 import { barrier, barrierPlaces, board, curbTop, DEPTH_M, LENGTH_M } from './barrier-shape.mjs';
 import { loadPicture } from './picture.js';
 
-const LIFT_M = .2, SEEN_M = 250, MOST = 160; // (160 barriers with 80 boards: under 10,000 triangles)
+const LIFT_M = .2, SEEN_M = 250, MOST = 176; // (at most 168 are in view, at metre 1,995; with 88 boards under 11,000 triangles)
 
 const BLOCK = /* glsl */ `#include <color_fragment>
 { vec3 worn = texture2D( grainMap, vec2( vAt.z * .55 + vOwn * 7.3, vAt.y * .6 + vOwn * 3.1 ) ).rgb; float px = max( length( fwidth( vAt ) ), .002 ), side = step( abs( vFace.z ), .5 );

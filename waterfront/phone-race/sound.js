@@ -5,13 +5,14 @@
 import { RECORDED, engineFor, stepPowertrain } from '../car-sound.mjs';
 import { SampleEngine } from '../../src/audio/sample-engine.ts';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { watchPlayer } from './radio-watch.mjs';
 import { radio, songs } from 'virtual:radio'; // (all songs in one file: songs.mjs; build.mjs makes it. Recorded songs only, each with a Creative Commons license: credits.mjs)
 
 const LEVEL = .5, MUSIC = .7, ENGINE = .7, ROAD = .5, KEY = 'fogcity.phone.sound'; // (ROAD: how much of the road one hears under the engine, as in car-sound.mjs)
 // Together they measure about -18 LUFS, near what other games on a phone have, and the engine is 3 LU over the songs (it was 8).
 
 export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, quiet = false, stored = false } = {}) {
-  let ctx = null, bus = null, motor = null, music = null, player = null, car = null, song = 0, engine = null, away = false, begun = false, woke = 0, broken = 0;
+  let ctx = null, bus = null, motor = null, music = null, player = null, car = null, song = 0, engine = null, away = false, begun = false, woke = 0, broken = 0, look = null, stood = 0;
   let on = true;
   try { on = localStorage.getItem(KEY) !== '0'; } catch { /* storage is optional */ }
   const level = () => (on && !quiet ? LEVEL : 0), play = () => player.play().catch(() => {});
@@ -28,6 +29,7 @@ export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, 
       if (player.src && broken++ < 5) setTimeout(() => { player.src = radio; player.currentTime = at; if (begun && on && !away) play(); }, 4000);
     });
     if (stored) player.src = radio;
+    look = watchPlayer(player, () => { stood++; player.pause(); play(); });
   }
   async function prepareCar() {
     const { set, tuning } = RECORDED[engineFor(model, null)], { sets } = await (await fetch(base + 'audio/engine/manifest.json')).json();
@@ -80,6 +82,7 @@ export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, 
     },
     /** Once a drawn frame. (A paused sound engine keeps all it is told and does none of it: src/audio/glide.ts.) */
     frame(racing) {
+      look?.(performance.now(), begun && on && !away && !player.paused && player.readyState >= 2); // (2: it has a sound to play)
       if (!car || ctx.state !== 'running') return;
       const params = racing && on && !away ? engine?.params : null;
       car.set(params ? { ...params, squealGain: 0, windGain: 0, roarGain: params.roarGain * ROAD } : null);
@@ -92,6 +95,6 @@ export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, 
       else { wake(); if (begun && on) play(); }
     },
     get state() { return begun ? ctx.state : 'off'; },
-    info: () => ({ on, state: ctx?.state ?? 'off', woke: Math.round(woke), song, playing: Boolean(player && !player.paused), at: player?.currentTime ?? 0, engine: car ? { gain: +car.out.gain.value.toFixed(3) } : null }),
+    info: () => ({ on, state: ctx?.state ?? 'off', woke: Math.round(woke), song, stood, playing: Boolean(player && !player.paused), at: player?.currentTime ?? 0, engine: car ? { gain: +car.out.gain.value.toFixed(3) } : null }),
   };
 }

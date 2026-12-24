@@ -8,10 +8,11 @@ import { RULES } from './race.mjs';
 const KEY = 'fogcity.phone.results';
 /**
  * How the rivals drive by level: their pace, and how hard they fight for the places in front of the player (RULES.push). A
- * new player starts at `first`. Measured with four kinds of thumbs, two or three races each: at `first` one who steers
- * roughly and never boosts ends 2nd to 4th, one who boosts wins; at `most` he ends 3rd, and a very good one 1st or 2nd.
+ * new player starts at `first`. Measured with test thumbs, three races each: at `first` one who steers roughly and never
+ * boosts ends 1st to 3rd, one who holds Boost wins. At 6 the first ends 3rd or 4th and the second 1st to 3rd, at `most` the
+ * second 3rd or 4th and a very good one 1st to 3rd: who wins always has somebody to beat.
  */
-export const LEVELS = Object.freeze({ first: 2, most: 6, easiest: .89, step: .018, calm: .1, fight: .3 });
+export const LEVELS = Object.freeze({ first: 2, most: 10, easiest: .89, step: .018, calm: .1, fight: .3 });
 export const paceAt = (level) => LEVELS.easiest + LEVELS.step * level;
 export const pushAt = (level) => Math.max(LEVELS.calm, RULES.push + LEVELS.fight * (level - LEVELS.first));
 const whole = (n) => Number.isInteger(n) && n >= 0 && n <= LEVELS.most;

@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { watchPlayer } from './radio-watch.mjs';
+
+/** Sixty pictures a second for some seconds: how the player moves (seconds a second), and when it was woken. */
+function run(look, player, clock, seconds, { speed = 1, plays = true } = {}) {
+  for (const end = clock.now + seconds * 1000; clock.now < end; clock.now += 1000 / 60) { player.currentTime += speed / 60; look(clock.now, plays); }
+}
+function radio() {
+  const player = { currentTime: 0 }, clock = { now: 5000 }, wakes = [], look = watchPlayer(player, () => wakes.push(Math.round(clock.now / 100) / 10));
+  return { player, clock, wakes, look };
+}
+
+test('a radio that plays is left alone', () => {
+  const { player, clock, wakes, look } = radio();
+  run(look, player, clock, 60);
+  assert.deepEqual(wakes, []);
+});
+
+test('a radio that stands still for four seconds is woken, and again until it plays', () => {
+  const { player, clock, wakes, look } = radio();
+  run(look, player, clock, 132);
+  const stood = clock.now / 1000;
+  run(look, player, clock, 9.5, { speed: 0 });
+  assert.equal(wakes.length, 2, `woken at ${wakes.join(' s, ')} s`);
+  assert.ok(wakes[0] - stood >= 4 && wakes[0] - stood <= 5.2 && wakes[1] - wakes[0] >= 4, `stood from ${stood.toFixed(1)} s, woken at ${wakes.join(' s and ')} s`);
+  run(look, player, clock, 60);
+  assert.equal(wakes.length, 2, 'it plays again');
+});
+
+test('a radio that ought to be silent is never woken, and gets its four seconds when it begins again', () => {
+  const { player, clock, wakes, look } = radio();
+  run(look, player, clock, 3);
+  run(look, player, clock, 60, { speed: 0, plays: false });
+  run(look, player, clock, 3.5, { speed: 0 });
+  assert.deepEqual(wakes, []);
+});
