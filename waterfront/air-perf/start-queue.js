@@ -38,6 +38,7 @@ export const NEAR_M = 1500;
 export const LATE_SITES = {
   harbor: [-3990, -1221], fortMason: [-3329, -1165], chestnut: [-3902, -533], marina: [-4078, -999],
   alamo: [-3602, 2120], lombard: [-2202, -733], ballpark: [388, 1876],
+  crissy: [-6330, -900],
 };
 /** The queue is on for a played start; off for trailers, the cinematic level, review cameras and fly starts. */
 export function deferStartAllowed(params) {

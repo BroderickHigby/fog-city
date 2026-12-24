@@ -9,6 +9,7 @@
 //
 // A placement: { piece, far, x, y, z, angle, pitch, sx, sy, sz, color: [r, g, b] (linear), r, id }.
 // `angle` turns the piece's +z (out of the wall, or a car's nose) to the world: +z -> (sin a, cos a).
+import { inPresidio } from '../city-air/hip-roof.mjs';
 import { BAY, bayHeight, CORNICE, GARAGE, STAIRS, AWNING, SHOP, TILE_ROOF, CAR_TYPES, lin } from './kit.mjs';
 import { cleanRing, inside, rand, roofPlan, ringArea } from '../city-air/roof-detail.mjs';
 import { AIR_TREE_CLASSES } from '../city-air/trees.mjs';
@@ -218,6 +219,8 @@ export function planBuilding(b, ctx) {
   const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cz = pts.reduce((s, p) => s + p[1], 0) / pts.length;
   const district = ctx.district?.(cx, cz) ?? null;
   const style = styleOf(b, district);
+  // The Presidio's Army houses and barracks have plain fronts: a door, no bay windows, no garage in the front wall.
+  const army = style !== 'commercial' && inPresidio(cx, cz);
   const tall = b.topY - b.baseY > 26;
   const units = Number.isFinite(meta.units) ? meta.units : 1;
   // The baked wall colour is not what the wall shader shows (city-air and the facade sets change it),
@@ -257,7 +260,7 @@ export function planBuilding(b, ctx) {
     const at = (u, out = 0) => [a[0] + ux * u + nx * out, a[1] + uz * u + nz * out];
     // Cornices run along the whole street face; commercial blocks get one only before 1940.
     const year = Number.isFinite(meta.year) ? meta.year : null;
-    const cornice = style === 'victorian' || style === 'edwardian' || (style === 'commercial' && year !== null && year < 1940 && !tall);
+    const cornice = !army && (style === 'victorian' || style === 'edwardian' || (style === 'commercial' && year !== null && year < 1940 && !tall));
     const row = ctx.groundFloors && !id.endsWith('-tower') && mz > SHOP_ROW.z0 && mz < SHOP_ROW.z1 && ctx.index.edges[street.edge]?.name === SHOP_ROW.street ? SHOP_ROW : null;
     const chinatown = row !== null || district === 'Chinatown';
     if (style === 'commercial' || row) {
@@ -283,10 +286,10 @@ export function planBuilding(b, ctx) {
       const garageP = { victorian: 0.4, edwardian: 0.55, marina: 0.92, stucco: 0.72, modern: 0.85 }[style] ?? 0.5;
       // (a "-tower" record stands on its own podium's plan, and the podium's record has the street doors)
       const atStreet = !id.endsWith('-tower') && !row;
-      const hasGarage = atStreet && H > 5.2 && street.sidewalk > 1.6 && lr(2) < garageP;
+      const hasGarage = atStreet && H > 5.2 && street.sidewalk > 1.6 && !army && lr(2) < garageP;
       const marina = style === 'marina';
       // Bay positions along the lot (centres), and the entry beside them.
-      const bayPlan = style === 'modern' ? [] : marina || style === 'stucco'
+      const bayPlan = army || style === 'modern' ? [] : marina || style === 'stucco'
         ? (lr(3) < (marina ? 0.3 : 0.5) ? [uc + side * lw * 0.18] : [])
         : flats ? [uc - lw * 0.27, uc + lw * 0.27] : [uc + side * lw * 0.2];
       let entryU = flats && bayPlan.length === 2 ? uc : bayPlan.length ? uc - side * lw * 0.3 : uc + side * lw * 0.3;
@@ -299,7 +302,7 @@ export function planBuilding(b, ctx) {
       let rise = Math.min(wantRise, maxRun * 0.9);
       if (rise < 0.5) rise = 0;
       const nominal = STAIRS.steps * STAIRS.rise, nominalRun = STAIRS.steps * STAIRS.run;
-      if (atStreet && entryU > DOOR_HALF && entryU < len - DOOR_HALF) {
+      if (atStreet && (!army || k === lots >> 1) && entryU > DOOR_HALF && entryU < len - DOOR_HALF) {
         const [ex, ez] = at(entryU, 0);
         if (rise > 0) {
           const run = Math.min(maxRun, Math.max(rise * 1.1, rise / nominal * nominalRun));
