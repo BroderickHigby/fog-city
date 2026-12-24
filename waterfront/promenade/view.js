@@ -196,6 +196,8 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     tints=String(dogRoot?.userData.coatTints??'ffffff').split(',').map(hex=>new T.Color('#'+hex));
     dogWalkers.forEach((w,i)=>dogs.setColorAt(i,tints[w.id%tints.length]));
     if(dogs.instanceColor)dogs.instanceColor.needsUpdate=true;
+    // (three.js sizes the table of the gaits by `count` at the first call: now, with room for all, since render() lowers it)
+    dogs.setMorphAt(0,dogPose);
     dogs.name='promenade:dogs';dogs.frustumCulled=false;group.add(dogs);
   }
   const flock=[];
