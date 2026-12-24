@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as THREE from "three";
 import { describe,expect,it } from "vitest";
-import { BuildingDetailLayer,BUILDING_DETAIL_COUNT,BUILDING_DETAIL_TRIANGLES,addBuildingCharacter,characterizeBuildings,type BuildingCharacter } from "../../src/render/building-character.ts";
+import { BuildingDetailLayer,BUILDING_DETAIL_COUNT,BUILDING_DETAIL_TRIANGLES,addBuildingCharacter,characterizeBuildings,characterizeSteps,type BuildingCharacter } from "../../src/render/building-character.ts";
 import { parcelFinish, type FacadeFamily } from "../../src/render/facade-finish.ts";
 import { createTileLoader } from "../../src/render/gltf-loader.ts";
 import { geometryFromMeshData } from "../../src/render/props.ts";
@@ -34,6 +34,20 @@ describe("building character and relief",()=>{
     characterizeBuildings(geo,new THREE.Matrix4(),new Map([[building.id,building]]),()=>0);
     expect(Math.max(...(geo.getAttribute("_ground").array as Uint8Array))).toBe(0);
     geo.dispose();
+  });
+  it("gives the same result a few buildings at a time as in one go",()=>{
+    const mb=new MeshBuilder({uv:true,facade:true}),colliders=new Map<string,BuildingCollider>();
+    for(let i=0;i<60;i++){
+      const b={id:`b${i}`,footprint:[[i*20,0],[i*20+18,0],[i*20+18,12],[i*20,12]] as Array<[number,number]>,baseY:8,topY:20+i};
+      colliders.set(b.id,b);addBuilding(mb,b,{detail:false});
+    }
+    const data=mb.build(),once=geometryFromMeshData(data),stepped=geometryFromMeshData(data),ground=(x:number):number=>8+x*.01;
+    const all=characterizeBuildings(once,new THREE.Matrix4(),colliders,ground),steps=characterizeSteps(stepped,new THREE.Matrix4(),colliders,ground);
+    let n=0,step=steps.next();
+    while(!step.done){n++;expect(stepped.getAttribute("_building")).toBeUndefined();step=steps.next();}
+    expect(n).toBeGreaterThan(1);expect(step.value).toEqual(all);
+    for(const name of ["_building","_frontage","_ground"])expect(stepped.getAttribute(name).array).toEqual(once.getAttribute(name).array);
+    once.dispose();stepped.dispose();
   });
   it("assigns stable identity and base/height per building without altering source geometry or collider",()=>{
     const {building,geo,character}=sample(),before=JSON.stringify(building),pos=geo.getAttribute("position").array.slice(),index=geo.getIndex()!.array.slice();

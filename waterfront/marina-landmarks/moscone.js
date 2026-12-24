@@ -6,6 +6,7 @@ import { rgb, pointInRing, ringArea } from './geometry.js';
 import { wallRect, sash, shade, gableRoof } from './parts.js';
 import { SURVEY } from './survey.mjs';
 import { CLUBHOUSE, CLUBHOUSE_FRAME as CF, FIELDHOUSE, DIAMONDS, BASE_PATH_M, PITCH_M } from './sites.mjs';
+import { runSteps } from '../air-perf/steps.mjs';
 
 const C = {
   turf: rgb(0x4e7d37),
@@ -382,9 +383,11 @@ function golf(kit, near, ground) {
   }
 }
 
-function paths(kit, near, ground) {
+function* paths(kit, near, ground) {
   for (const a of areas('Path')) for (const ring of outer(a)) near.paint.drape(ring, ground, 0.045, a.subtype === 'Concrete' ? C.concrete : C.asphalt, 3);
+  yield;
   for (const a of areas('Multi-Use Turf')) for (const ring of outer(a)) near.paint.drape(ring, ground, 0.045, C.turf, 4);
+  yield;
   for (const a of areas('Multi-Use Paved')) for (const ring of outer(a)) {
     near.paint.drape(ring, ground, 0.05, C.hoopCourt, 3);
     // Practice backboard along the long side.
@@ -393,21 +396,25 @@ function paths(kit, near, ground) {
     near.matte.panel([p[0], yp, p[1]], [q[0], yq, q[1]], [q[0], yq + 3.6, q[1]], [p[0], yp + 3.6, p[1]], C.tennisOut);
     near.paint.stripe([p[0], p[1]], [q[0], q[1]], 0.05, (x, z) => ground(x, z) + 0.91, 0, C.line);
   }
+  yield;
   for (const a of areas('Maintenance Yard')) for (const ring of outer(a)) { near.paint.drape(ring, ground, 0.05, C.asphalt, 3); fence(near, ring, ground, 2.4); }
+  yield;
   for (const a of areas('Maintenance Structure')) for (const ring of outer(a)) {
     const base = Math.min(...ring.map(([x, z]) => ground(x, z)));
     kit.matte.prism(ring, base - 0.3, base + 3.2, C.maint, { top: C.roofFlat });
   }
+  yield;
   for (const a of areas('Dog Play Area')) for (const ring of outer(a)) { near.paint.drape(ring, ground, 0.05, C.dg, 3); fence(near, ring, ground, 1.3); }
 }
 
 /** Builds the recreation center. Returns a report. */
-export function buildMoscone(kit, near, { ground }) {
+export function* mosconeSteps(kit, near, { ground }) {
   const report = { diamonds: [], courts: 0 };
   // Fields: natural turf, then the measured diamonds on top.
   const fields = [...areas('Baseball'), ...areas('Softball')];
   for (const a of fields) for (const ring of outer(a)) kit.ground.drape(ring, ground, 0.04, C.turf, 4);
   for (const d of DIAMONDS) {
+    yield;
     const a = fields.find((f) => f.name === d.field);
     if (!a) continue;
     diamond(kit, near, d, outer(a)[0], ground);
@@ -417,25 +424,36 @@ export function buildMoscone(kit, near, { ground }) {
     const c = centroid(ring);
     return DIAMONDS.map((d) => d.centre).sort((p, q) => Math.hypot(p[0] - c[0], p[1] - c[1]) - Math.hypot(q[0] - c[0], q[1] - c[1]))[0];
   };
+  yield;
   for (const a of areas('Tennis Court')) for (const ring of outer(a)) { tennis(kit, near, ring, ground); report.courts++; }
   for (const a of areas('Pickleball Court')) for (const ring of outer(a)) { pickleball(kit, near, ring, ground); report.courts++; }
+  yield;
   for (const a of areas('Basketball Court')) for (const ring of outer(a)) { basketball(kit, near, ring, ground); report.courts++; }
+  yield;
   // Fences round the tennis and pickleball block and each tennis pair.
   for (const name of ['Tennis Court 1', 'Tennis Court 2', 'Tennis Court 3', 'Tennis Court 4']) {
     const a = areas('Tennis Court', name)[0];
     if (a) fence(near, outer(a)[0], ground, 3.2, { posts: 3 });
   }
+  yield;
   for (const a of areas('Dugout')) for (const ring of outer(a)) {
     const base = Math.min(...ring.map(([x, z]) => ground(x, z)));
     kit.matte.prism(ring, base - 0.3, base + 2.3, C.concreteWall, { top: C.roofFlat });
   }
   for (const a of areas('Bleachers')) for (const ring of outer(a)) bleachers(near, ring, ground, dfaces(ring));
+  yield;
   for (const a of areas('Childrens Play Area')) for (const ring of outer(a)) {
     if (/Pump/.test(a.facility ?? '')) pumpTrack(kit, near, ring, ground); else playground(kit, near, ring, ground);
   }
+  yield;
   golf(kit, near, ground);
-  paths(kit, near, ground);
+  yield;
+  yield* paths(kit, near, ground);
+  yield;
   report.clubhouseBase = +clubhouse(kit, near, ground).toFixed(2);
+  yield;
   report.fieldhouseBase = +fieldhouse(kit, near, ground).toFixed(2);
   return report;
 }
+/** buildMoscone, all its steps at once. */
+export function buildMoscone(...args) { return runSteps(mosconeSteps(...args)); }

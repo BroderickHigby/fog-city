@@ -89,6 +89,27 @@ test('travelers cross painted bands between real sidewalks during a red road sig
   }
 });
 
+test('in a race nobody steps off the curb; a person already on the street walks on, and after the race people cross again',()=>{
+  const service=build(false),site=service.sites[0],walkers=service.people.filter(w=>w.site===site);
+  const watching=spawnCab(world,route,site.s-44);
+  const w=walkers[0],{lip:from}=w.path[w.direction],{lip:to}=w.path[1-w.direction];
+  Object.assign(w,{x:(from.x+to.x)/2,z:(from.z+to.z)/2,phase:'crossing',heading:Math.atan2(to.x-from.x,from.z-to.z)});
+  let departures=0;
+  function run(start,end,closed){
+    for(let tick=start;tick<end;tick++){
+      const phases=walkers.map(p=>p.phase);
+      service.step(watching,[],tick,closed);
+      walkers.forEach((p,i)=>{if(p.phase==='crossing'&&phases[i]==='wait')departures++;});
+    }
+  }
+  run(0,60*245,true);
+  assert.equal(departures,0);
+  assert.equal(w.completed,1);
+  assert.ok(walkers.every(p=>p.phase==='wait'));
+  run(60*245,60*420,false);
+  assert.ok(departures>=walkers.length);
+});
+
 test('a stopped vehicle occupying the paint holds the walker until the way and signal are clear',()=>{
   const service=build(false),w=service.people[0],from=w.path[w.direction],to=w.path[1-w.direction];
   const stopped=spawnCab(world,route,w.site.s);

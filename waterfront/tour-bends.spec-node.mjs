@@ -13,7 +13,7 @@ import { createKerbCars } from './street-life/kerb-cars.mjs';
 import { buildWorld } from '../src/sim/world.ts';
 
 const flat = buildWorld([]);
-const CRUISE = 23.8; // (Ride Along's free cruise: main.js pedestrianSpeedLimit(car, people, 23.8))
+const CRUISE = 26.8; // (Ride Along's free cruise: main.js pedestrianSpeedLimit(car, people, 26.8))
 
 /** Two blocks of an 11 m two-way residential street north from the origin, with a bend of `bend` rad (left) at the node between them. */
 function bentStreet(bend, widthM = 11) {
@@ -72,7 +72,8 @@ test('in the middle lane of an arterial the guided cab keeps its speed through a
   assert.equal(besideParkedRow(route, 300, 3.5), true, 'the curb lane is beside the row');
   const r = drive(route, []);
   assert(r.slowest > 22, `it slowed to ${r.slowest.toFixed(1)} m/s`);
-  assert(Math.abs(r.wide) < 0.6, `${r.wide.toFixed(2)} m right of its lane`);
+  // (0.71 m at 60 mph, with 3.5 m to spare)
+  assert(Math.abs(r.wide) < 0.8, `${r.wide.toFixed(2)} m right of its lane`);
   // The 11 m street of the tests above: the lane is beside the row, and the cab slows.
   const street = bentStreet(0.08);
   assert.equal(besideParkedRow(street.route, 300, street.route.lane(300)), true);

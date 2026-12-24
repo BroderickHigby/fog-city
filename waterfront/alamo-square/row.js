@@ -4,8 +4,9 @@
 import * as T from 'three';
 import { HOUSES, lotFrame, SIDEWALK_BACK, streetPoint } from './site.mjs';
 import { Mesher, rgb, tone } from './mesher.js';
-import { PAT, buildMeshes, setStreetLamps } from './materials.js';
+import { PAT, meshSteps, setStreetLamps } from './materials.js';
 import { rowHouse, cornerHouse, palette } from './queen-anne.js';
+import { runSteps } from '../air-perf/steps.mjs';
 
 const GAP = 0.1;     // between neighbouring houses
 const NEAR_M = 420;  // the full houses inside this distance, the far tier beyond
@@ -32,11 +33,12 @@ export function housePlacement(house, ground, origin) {
   return { W, D, mirror, datum, place, frame: f };
 }
 
-export function buildRow(ground, origin) {
+export function* rowBuildSteps(ground, origin) {
   const near = { paint: new Mesher(), roof: new Mesher(), glass: new Mesher(), metal: new Mesher() };
   const far = { paint: new Mesher(), glass: new Mesher() };
   const houses = [];
   for (const [i, house] of HOUSES.entries()) {
+    yield;
     const at = housePlacement(house, ground, origin);
     const rand = seeded(9157 + i * 7919);
     const built = house.form === 'corner' ? cornerHouse(house, at.W, at.D, rand) : rowHouse(house, at.W, at.D, rand);
@@ -46,6 +48,8 @@ export function buildRow(ground, origin) {
   }
   return { near, far, houses };
 }
+/** buildRow, all its steps at once. */
+export function buildRow(...args) { return runSteps(rowBuildSteps(...args)); }
 
 /** The far tier of one house: its massing in body colour, a front of windows, the gable and the roof. */
 function farHouse(far, house, at, built) {
@@ -80,17 +84,17 @@ function farHouse(far, house, at, built) {
 }
 
 /** Group with the near and far tiers under a THREE.LOD at the row's centre. */
-export function createRow(materials, ground, { shadows = true } = {}) {
+export function* rowSteps(materials, ground, { shadows = true } = {}) {
   // The site origin: the middle of the row on the back of the sidewalk (keeps vertex values small).
   const mid = lotFrame(HOUSES[3]);
   const origin = [mid.x, ground(mid.x, mid.z), mid.z];
-  const { near, far, houses } = buildRow(ground, origin);
+  const { near, far, houses } = yield* rowBuildSteps(ground, origin);
   // The cobra lamps on the row's curb (one in front of 712 in the 2022 photographs, about 22 m apart).
   setStreetLamps([4, 25, 47, 69].map((s) => { const [x, z] = streetPoint(s, 5.9); return [x, ground(x, z) + 8.6, z]; }), origin[1]);
   const nearGroup = new T.Group(), farGroup = new T.Group();
   nearGroup.name = 'Postcard Row'; farGroup.name = 'Postcard Row far';
-  const nearTriangles = buildMeshes(nearGroup, near, materials, 'Postcard Row', { shadows });
-  const farTriangles = buildMeshes(farGroup, far, materials, 'Postcard Row far', { shadows: false });
+  const nearTriangles = yield* meshSteps(nearGroup, near, materials, 'Postcard Row', { shadows });
+  const farTriangles = yield* meshSteps(farGroup, far, materials, 'Postcard Row far', { shadows: false });
   const lod = new T.LOD();
   lod.name = 'Postcard Row (710-722 Steiner)';
   lod.position.set(origin[0], origin[1], origin[2]);
@@ -98,3 +102,5 @@ export function createRow(materials, ground, { shadows = true } = {}) {
   lod.addLevel(farGroup, NEAR_M);
   return { object: lod, origin, houses, nearTriangles, farTriangles, nearDraws: nearGroup.children.length, farDraws: farGroup.children.length, sidewalkBack: SIDEWALK_BACK, rgb };
 }
+/** createRow, all its steps at once. */
+export function createRow(...args) { return runSteps(rowSteps(...args)); }

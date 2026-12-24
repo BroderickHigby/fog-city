@@ -5,6 +5,7 @@ import { MPH, forward, frame, local, makeRun, medalFor, wrap } from './shared.mj
 import { countdownText, feetText } from '../../units.mjs';
 
 const RULES = Object.freeze({ seconds: 30, lane: 14, before: 15, after: 90 });
+const JUMP_REACH = 1.35;
 
 /** The landing of a jump from the car at touchdown: { landingSpeed (m/s down), roll, pitch, yawOff (rad between heading and travel) }. */
 export function landing({ landingSpeed = 0, roll = 0, pitch = 0, yawOff = 0 } = {}) {
@@ -22,7 +23,8 @@ export function jumpScore({ dist, air, land }, par) {
   const l = landing(land);
   const score = jumpPoints(dist, air, l.factor);
   // (the medals: par is the test distance from the marker's run-up; its air is about dist / 20 m/s)
-  const ref = jumpPoints(par, par / 20);
+  // (JUMP_REACH: the quick car of 2026-12-24 takes the same run-up about a sixth faster, so it flies a third further)
+  const ref = jumpPoints(par * JUMP_REACH, par * JUMP_REACH / 23);
   return { score, medal: medalFor(score, [ref * 0.4, ref * 0.7, ref * 0.95]), detail: `${feetText(dist)}, ${air.toFixed(2)} s air · ${l.label}` };
 }
 
@@ -48,7 +50,7 @@ export const jump = Object.freeze({
     const { fx, fz } = forward(heading);
     return { ...c, crest, heading, runUp, start: { x: crest.x - fx * runUp, z: crest.z - fz * runUp, heading } };
   },
-  goal: (c) => `Gold: ${feetText(c.par)}, clean`,
+  goal: (c) => `Gold: ${feetText(c.par * JUMP_REACH)}, clean`,
   createRun(ch) {
     return makeRun({ phase: 'approach', lastGround: null, takeoff: null, maxAir: 0 }, (s, st, events, hud) => {
       const car = s.car;

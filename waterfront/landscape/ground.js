@@ -14,7 +14,8 @@ import coastal from './surfaces.json' with { type: 'json' };
 import clearance from './turf.json' with { type: 'json' };
 import { pointInPolygon } from '../../src/sim/world.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
-import { turfRaster } from './turf.mjs';
+import { turfRaster, turfRasterSteps } from './turf.mjs';
+import { phase } from '../air-perf/ready.js';
 import { createBladeField } from './blades.js';
 import { createParkBlades } from './park-blades.js';
 import { patchCoastalGround } from './coastal-shader.mjs';
@@ -34,14 +35,15 @@ import campusPhoto from './washington-campus.webp?url';
 const photos = { west, marina, 'washington-campus':campusPhoto, 'upper-fort-mason':upperPhoto, 'great-meadow': meadow };
 const CELL = 10;
 
-function groundPatch({ bounds, areas }, height) {
+function* groundPatchSteps({ bounds, areas }, height) {
   const [x0, z0, x1, z1] = bounds;
   const left = Math.floor(x0 / CELL) * CELL, top = Math.floor(z0 / CELL) * CELL;
   const nx = Math.ceil((x1 - left) / CELL) + 1, nz = Math.ceil((z1 - top) / CELL) + 1;
   const xyz = [], uv = [], indices = [], turf = [], sand = [];
   const beaches = areas.filter(area=>area.kind==='sand');
   const meadows = areas.filter((area) => area.kind === 'meadow');
-  for (let iz = 0; iz < nz; iz++)
+  for (let iz = 0; iz < nz; iz++) {
+    if (iz % 4 === 3) yield;
     for (let ix = 0; ix < nx; ix++) {
       const x = left + ix * CELL, z = top + iz * CELL;
       sand.push(beaches.some(a=>pointInPolygon(x,z,a.ring)) ? 1 : 0);
@@ -54,6 +56,7 @@ function groundPatch({ bounds, areas }, height) {
         indices.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1);
       }
     }
+  }
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.Float32BufferAttribute(xyz, 3));
   g.setAttribute('sandMask', new T.Float32BufferAttribute(sand,1));
@@ -74,6 +77,9 @@ function photoPixels(image) {
   context.drawImage(image, 0, 0);
   return { width, height, data: context.getImageData(0, 0, width, height).data };
 }
+
+/** Time a lawn's steps may take in one frame: in play, and before it. */
+const STEP_MS = 3, MENU_STEP_MS = 40;
 
 export function createCoastalGround(scene, ground, renderer, bikeClearance=[]) {
   const loader = new T.TextureLoader();
@@ -110,6 +116,44 @@ export function createCoastalGround(scene, ground, renderer, bikeClearance=[]) {
     texture.needsUpdate = true;
     return texture;
   }
+  // A lawn is made in steps after its photograph has arrived (the whole was 60 ms in one frame).
+  const making = [];
+  function make() {
+    if (!making.length) return;
+    const playing = !phase.settling && document.body.classList.contains('playing');
+    const end = performance.now() + (playing ? STEP_MS * (phase.stretch ?? 1) : MENU_STEP_MS);
+    do {
+      let done = true;
+      try { done = making[0].next().done; }
+      finally { if (done) making.shift(); }
+    } while (making.length && performance.now() < end);
+  }
+  function* siteSteps(site, texture) {
+    texture.colorSpace = T.SRGBColorSpace;
+    texture.anisotropy = anisotropy;
+    try {
+      const photo = photoPixels(texture.image);
+      yield;
+      site.raster = yield* turfRasterSteps(site.spec, { photo, clearance: [...(clearance.sites?.[site.spec.id] ?? fortMasonClearance.sites?.[site.spec.id] ?? []), ...bikeClearance] });
+      field.addSite(site.raster);
+    } catch (error) {
+      console.warn('Coastal grass', site.spec.id, error);
+    }
+    yield;
+    const turf = site.raster ? turfTextureOf(site.raster) : new T.DataTexture(new Uint8Array([0]), 1, 1, T.RedFormat);
+    turf.needsUpdate = true;
+    if(site.spec.id===campus.id){
+      texture.image=fieldPaint(texture.image,site.spec);
+      texture.needsUpdate=true;
+      yield;
+    }
+    const mesh = new T.Mesh(yield* groundPatchSteps(site.spec, ground), material(texture, turf));
+    mesh.name = 'Coastal ground ' + site.spec.id;
+    mesh.receiveShadow = true;
+    if(site.spec.id===campus.id)mesh.add(fieldFurniture(ground,site.spec));
+    site.mesh = mesh;
+    scene.add(mesh);
+  }
   const sites = surfaces.map((spec) => ({ spec, mesh: null, loading: false, raster: null }));
   function update(car, eyeY) {
     for (const site of sites) {
@@ -121,28 +165,9 @@ export function createCoastalGround(scene, ground, renderer, bikeClearance=[]) {
       }
       if (distance > 1000 || site.loading || !photos[site.spec.id]) continue;
       site.loading = true;
-      loader.load(photos[site.spec.id], (texture) => {
-        texture.colorSpace = T.SRGBColorSpace;
-        texture.anisotropy = anisotropy;
-        try {
-          site.raster = turfRaster(site.spec, { photo: photoPixels(texture.image), clearance: [...(clearance.sites?.[site.spec.id] ?? fortMasonClearance.sites?.[site.spec.id] ?? []), ...bikeClearance] });
-          field.addSite(site.raster);
-        } catch (error) {
-          console.warn('Coastal grass', site.spec.id, error);
-        }
-        const turf = site.raster ? turfTextureOf(site.raster) : new T.DataTexture(new Uint8Array([0]), 1, 1, T.RedFormat);
-        turf.needsUpdate = true;
-        if(site.spec.id===campus.id){
-          texture.image=fieldPaint(texture.image,site.spec);
-          texture.needsUpdate=true;
-        }
-        site.mesh = new T.Mesh(groundPatch(site.spec, ground), material(texture, turf));
-        site.mesh.name = 'Coastal ground ' + site.spec.id;
-        site.mesh.receiveShadow = true;
-        if(site.spec.id===campus.id)site.mesh.add(fieldFurniture(ground,site.spec));
-        scene.add(site.mesh);
-      }, undefined, (error) => console.warn('Coastal ground', site.spec.id, error));
+      loader.load(photos[site.spec.id], (texture) => { making.push(siteSteps(site, texture)); }, undefined, (error) => console.warn('Coastal ground', site.spec.id, error));
     }
+    make();
     parks?.update(car);
     field.update(car, performance.now() / 1000, eyeY);
   }

@@ -29,8 +29,18 @@ export function drivingPose(before, after, previousSprings, springs, alpha, surf
 }
 
 // Isolate the sprung body from short road seams while the wheels keep their sampled contact.
+// The drawn body is a weight on a spring and a damper over the simulated one. On a steady grade it has no lag, so
+// it keeps its height over the wheels. Before, a plain low-pass held the body up to 10 cm low on every climb and
+// high on every descent, and it knocked against that 10 cm limit where the grade changed or on a curb.
+export const BODY_FILTER = Object.freeze({
+  spring: 36, damper: 9, // per s^2 and per s
+  firm: .08, // m: the spring doubles its rate at this distance, so a big step does not leave the wheels behind
+  // Dive, squat and roll (per s, driving and under 1 m/s): the body leans as the driver brakes or turns, not after.
+  tilt: 9, crawl: 13,
+});
 export function createBodyFilter() {
-  let height, pitch, bank;
+  let height, rise, last, pitch, bank;
+  const toward = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
   return {
     reset() { height = undefined; },
     apply(car, suspension, dt) {
@@ -39,13 +49,18 @@ export function createBodyFilter() {
       const b = suspension.roll - car.roll;
       // (a crash's roll is the body itself, not a road seam: shown as it is, and the filter starts from it after)
       if (height === undefined || car.grounded === false || Math.abs(y - height) > 1.5 || suspension.tumble) {
-        height = y; pitch = p; bank = b;
+        height = last = y; rise = car.vy ?? 0; pitch = p; bank = b;
       }
-      const gain = -Math.expm1(-dt * (Math.abs(car.speed) < 1 ? 13 : 5.8));
-      height += (y - height) * gain;
-      height = Math.max(y - .10, Math.min(y + .10, height));
-      pitch += Math.atan2(Math.sin(p - pitch), Math.cos(p - pitch)) * gain;
-      bank += Math.atan2(Math.sin(b - bank), Math.cos(b - bank)) * gain;
+      const steps = Math.max(1, Math.ceil(dt * 120)), h = dt / steps, target = dt > 0 ? (y - last) / dt : 0;
+      for (let i = 1; i <= steps; i++) {
+        const behind = last + target * h * (i - 1) - height, stiff = 1 + (behind / BODY_FILTER.firm) ** 2;
+        rise += (BODY_FILTER.spring * stiff * behind + BODY_FILTER.damper * (target - rise)) * h;
+        height += rise * h;
+      }
+      last = y;
+      const tilt = -Math.expm1(-dt * (Math.abs(car.speed) < 1 ? BODY_FILTER.crawl : BODY_FILTER.tilt));
+      pitch += toward(pitch, p) * tilt;
+      bank += toward(bank, b) * tilt;
       return { ...suspension, offset: height - car.y, pitch: pitch - car.pitch, roll: bank + car.roll };
     },
   };

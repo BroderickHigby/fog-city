@@ -8,6 +8,7 @@ import {
   CENTRE, ROAD_LIFT, KERB_WIDTH, HYDE_KERB_U, LEAVENWORTH_KERB_U, BLOCK_U0, BLOCK_U1, STAIR_NORTH, STAIR_SOUTH, MONTCLAIR, MONTCLAIR_STAIR_GAP,
   fromUV, halfWidthAt, northEdge, southEdge, bedSpan, bedLift, montclairSpan, montclairA, montclairB,
 } from './site.mjs';
+import { runSteps } from '../air-perf/steps.mjs';
 
 export const COL = Object.freeze({
   paver: [0.31, 0.078, 0.055], concrete: rgb('#b7b2a7'), concreteDark: rgb('#9c978c'), tread: rgb('#bdb8ad'),
@@ -270,17 +271,25 @@ function margins(m, { P }, frontLine) {
 }
 
 /** Build the street into the meshers m = { paving, stone, planting, metal }. */
-export function buildStreet(m, ground, { frontLine = null } = {}) {
+export function* streetSteps(m, ground, { frontLine = null } = {}) {
   const frame = makeFrame(ground);
   roadway(m, frame);
+  yield;
   kerbs(m, frame);
+  yield;
   beds(m, frame);
+  yield;
   hedges(m, frame);
+  yield;
   stairs(m, frame);
+  yield;
   montclair(m, frame);
+  yield;
   margins(m, frame, frontLine);
   return frame;
 }
+/** buildStreet, all its steps at once. */
+export function buildStreet(...args) { return runSteps(streetSteps(...args)); }
 
 /** The far tier of the street: the roadway, the beds as two flowered strips, the stairs. A few hundred triangles. */
 export function buildStreetFar(m, ground) {
