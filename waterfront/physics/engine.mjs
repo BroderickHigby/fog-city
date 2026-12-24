@@ -11,14 +11,17 @@
 // is drawn with rotation.y = -heading, so a car's rest rotation is a turn of -heading about +y.
 
 let loading = null, loaded = null;
-/** The engine, loaded once (a separate chunk in the web build). Resolves to the Rapier module. */
-export function loadEngine() {
-  loading ??= import('@dimforge/rapier3d-compat').then(async (m) => {
+/**
+ * The engine, loaded once (a separate chunk in the web build). Resolves to the Rapier module. A load that
+ * fails (a lost download) is not kept: the next call tries again.
+ */
+export function loadEngine(load = () => import('@dimforge/rapier3d-compat')) {
+  loading ??= load().then(async (m) => {
     const R = m.default ?? m;
     await R.init();
     loaded = R;
     return R;
-  });
+  }).catch((e) => { loading = null; throw e; });
   return loading;
 }
 /** The engine once loadEngine() has resolved, else null. */

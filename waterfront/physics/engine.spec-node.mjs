@@ -8,6 +8,18 @@ const R = await loadEngine();
 const HZ = WRECK.hz;
 const settle = (w, key, most = 12) => { let t = 0; while (t < most && !w.atRest(key)) { w.step(); t += 1 / HZ; } return t; };
 
+test('a lost download of the engine is not kept: the next call loads it', async () => {
+  const fresh = await import('./engine.mjs?fresh');
+  let calls = 0;
+  const load = async () => { if (++calls === 1) throw new Error('lost'); return { default: { init: async () => {} } }; };
+  await assert.rejects(fresh.loadEngine(load), /lost/);
+  assert.equal(fresh.loadedEngine(), null);
+  await fresh.loadEngine(load);
+  await fresh.loadEngine(load);
+  assert.ok(fresh.loadedEngine());
+  assert.equal(calls, 2, 'loaded once after the lost one');
+});
+
 test('heading round-trips through the quaternion', () => {
   for (const h of [0, .7, -2.1, 3]) assert.ok(Math.abs(Math.atan2(Math.sin(poseOf(headingQuat(h)).heading - h), Math.cos(poseOf(headingQuat(h)).heading - h))) < 1e-6);
   assert.ok(Math.abs(poseOf(headingQuat(1)).up - 1) < 1e-9);
