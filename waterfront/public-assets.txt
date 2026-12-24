@@ -428,6 +428,7 @@ models/waterfront-fleet/cargo-van.lod2.glb
 models/waterfront-fleet/compact-hatch.glb
 models/waterfront-fleet/compact-hatch.lod0.glb
 models/waterfront-fleet/compact-hatch.lod2.glb
+models/waterfront-fleet/distance-bodies.glb
 models/waterfront-fleet/longshore-roadster.glb
 models/waterfront-fleet/longshore-roadster.lod0.glb
 models/waterfront-fleet/longshore-roadster.lod2.glb
