@@ -222,6 +222,9 @@ export const FITNESS_COURT = Object.freeze({
   corners: [[-3639, -1181.65], [-3646.65, -1172.45], [-3657.05, -1180.55], [-3649.3, -1189.85]],
   /** The court's feature wall stands on this edge (the photo's south-west side). */
   wallEdge: 3,
+  /** Metres the drawn court moves off its survey place, away from the street: the game's Marina Boulevard is
+   *  wider than the real one, so the bike path beside it runs over the court's street side. */
+  offPath: 3.2,
 });
 
 // ---------------------------------------------------------------------------------------------

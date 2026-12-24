@@ -18,9 +18,15 @@ const C = {
 
 const area = (name) => SURVEY.areas.find((a) => a.property === 'marina-green' && a.name === name);
 
-/** The court frame: origin the south corner, `a` toward the east corner, `b` toward the west. */
+/** The survey corners, moved off the bike path. */
+function drawnCorners() {
+  const { corners, offPath } = FITNESS_COURT, [, , w, s] = corners, l = Math.hypot(w[0] - s[0], w[1] - s[1]);
+  return corners.map(([x, z]) => [x - (w[0] - s[0]) / l * offPath, z - (w[1] - s[1]) / l * offPath]);
+}
+
+/** The court as drawn: origin the south corner, `a` toward the east corner, `b` toward the west (the street). */
 export function courtFrame() {
-  const [e, , w, s] = FITNESS_COURT.corners;
+  const [e, , w, s] = drawnCorners();
   const ua = [e[0] - s[0], e[1] - s[1]], ub = [w[0] - s[0], w[1] - s[1]];
   const A = Math.hypot(...ua), B = Math.hypot(...ub);
   const u = [ua[0] / A, ua[1] / A], v = [ub[0] / B, ub[1] / B];
@@ -28,10 +34,10 @@ export function courtFrame() {
 }
 
 function court(kit, near, ground) {
-  const f = courtFrame(), y0 = Math.min(...FITNESS_COURT.corners.map(([x, z]) => ground(x, z)));
+  const f = courtFrame(), corners = drawnCorners(), y0 = Math.min(...corners.map(([x, z]) => ground(x, z)));
   // The court is a level pad: its surface sits on the highest corner, with a low concrete edge.
-  const top = Math.max(...FITNESS_COURT.corners.map(([x, z]) => ground(x, z))) + 0.08;
-  buildCourt(kit, near, f, FITNESS_COURT.corners, y0, top);
+  const top = Math.max(...corners.map(([x, z]) => ground(x, z))) + 0.08;
+  buildCourt(kit, near, f, corners, y0, top);
   return { top, area: +(f.A * f.B).toFixed(1) };
 }
 
