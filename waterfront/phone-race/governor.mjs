@@ -16,12 +16,13 @@ export const GOVERN = Object.freeze({
   up: 1.12,
   close: 1.06,      // nearer than this to a size that was too slow, it stays
   later: 1.25,      // at the next start a size that was too slow counts this much larger: the device may be cool again
+  waits: false,     // a larger size waits for `begin`
 });
 
 export function createGovernor({ most, first = most, least = GOVERN.least, saved = null, rules = GOVERN } = {}) {
   const G = rules, size = (n) => Math.min(most, Math.max(Math.min(least, most), n));
   let pixels = size(saved?.pixels > 0 ? saved.pixels : first), limit = saved?.limit > 0 ? saved.limit * G.later : Infinity; // (limit: the smallest size that was too slow)
-  let skip = G.settle, frames = 0, time = 0, calm = 0, trial = null, grown = 0, capped = false, last = 0;
+  let skip = G.settle, frames = 0, time = 0, calm = 0, trial = null, grown = 0, capped = false, last = 0, waiting = 0; // (waiting: the size to begin with next)
   function change(next) {
     skip = G.settle; frames = time = calm = 0;
     if (Math.abs(next - pixels) < 1) return false;
@@ -29,7 +30,7 @@ export function createGovernor({ most, first = most, least = GOVERN.least, saved
     return true;
   }
   function judge(fps) {
-    last = fps;
+    last = fps; if (fps < G.fine) waiting = 0;
     // It made the picture smaller: did that help? If not, something else holds the frames back (an iPhone in Low Power Mode
     // shows 30 a second, whatever it draws): it takes the old size again and leaves it.
     if (trial) {
@@ -39,7 +40,7 @@ export function createGovernor({ most, first = most, least = GOVERN.least, saved
     }
     // It made the picture larger, and now it has fewer frames, if only a few: it takes the old size again.
     const from = grown; grown = 0;
-    if (from && fps < G.fine && fps >= G.slow) { calm = 0; limit = Math.min(limit, pixels); return change(from); }
+    if (from && fps < G.fine) { calm = 0; limit = Math.min(limit, pixels); return change(from); }
     if (fps < G.slow) {
       calm = 0; limit = Math.min(limit, pixels);
       const next = size(pixels * Math.max(.62, Math.min(.92, (fps / 60) ** 1.25)));
@@ -52,6 +53,7 @@ export function createGovernor({ most, first = most, least = GOVERN.least, saved
     calm = 0;
     const next = size(Math.min(pixels * G.up, Number.isFinite(limit) ? (pixels + limit) / 2 : Infinity));
     if (next <= pixels * 1.01 || next * G.close >= limit) return false;
+    if (G.waits) { waiting = next; return false; }
     grown = pixels;
     return change(next);
   }
@@ -72,14 +74,23 @@ export function createGovernor({ most, first = most, least = GOVERN.least, saved
     },
     /** The frames that come now say nothing (a pause ends, a race starts). */
     rest() { skip = G.settle; frames = time = 0; },
+    /** The same, and a larger size that waited is tried now. */
+    begin() {
+      const next = size(waiting || pixels), from = pixels;
+      this.rest(); waiting = 0;
+      if (change(next)) grown = from;
+    },
     /** What to keep for the next start of the game. */
-    get saved() { return { pixels: Math.round(pixels), limit: Number.isFinite(limit) ? Math.round(limit) : 0 }; },
+    get saved() { return { pixels: Math.round(waiting || pixels), limit: Number.isFinite(limit) ? Math.round(limit) : 0 }; },
     info: () => ({ pixels: Math.round(pixels), limit, capped, fps: +last.toFixed(1) }),
   };
 }
 
-/** At the start line it has nine seconds in each race: it looks at one second at a time and grows faster. */
-export const AT_START = Object.freeze({ ...GOVERN, window: 60, calm: 2, up: 1.2, until: 300 }); // (until: metre of the course)
+/**
+ * At the start line it has nine seconds in each race: it looks at one second at a time and takes larger steps up, but only from
+ * one race to the next (in the first seconds of a race the iPad went up, lost frames for a second and went back).
+ */
+export const AT_START = Object.freeze({ ...GOVERN, window: 60, calm: 2, up: 1.2, waits: true, until: 300 }); // (until: metre of the course)
 
 /**
  * Two sizes. At the start line the picture costs the most: every car stands before you, with the plaza and the Ferry Building
@@ -97,7 +108,7 @@ export function createSizes({ most, first = most, saved = null } = {}) {
       const next = metre < AT_START.until ? start : road;
       if (next === now) return now.frame(ms);
       const was = now.pixels;
-      now = next; now.rest();
+      now = next; if (now === start) now.begin(); else now.rest();
       return Math.abs(now.pixels - was) >= 1;
     },
     rest() { now.rest(); },

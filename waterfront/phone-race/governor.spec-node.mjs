@@ -90,16 +90,16 @@ test('a device that gets hot goes down once more; a long stall alone changes not
 function races(sizes, many, { start, road, fixed = 3 }) {
   const beat = 1000 / 60, out = [];
   for (let race = 0; race < many; race++) {
-    const now = { start: [0, 0], road: [0, 0], changes: 0, pixels: {} };
+    const now = { start: [0, 0], road: [0, 0], changes: 0, early: 0, pixels: {} };
     sizes.rest();
     for (let time = 0, late = 0; time < 125000;) {
       const metre = time < 3000 ? 0 : 60 + (time - 3000) * .04, place = metre < AT_START.until ? 'start' : 'road', work = fixed + (place === 'start' ? start : road) * sizes.pixels / 1e6;
       late = Math.max(0, late + work - beat); let ms = beat; if (late >= beat) { ms = 2 * beat; late -= beat; }
       time += ms; now[place][0]++; now[place][1] += ms;
-      if (sizes.frame(ms, metre)) now.changes++;
+      if (sizes.frame(ms, metre)) { now.changes++; if (place === 'start' && time > 100) now.early++; }
       now.pixels[place] = sizes.pixels;
     }
-    out.push({ start: 1000 * now.start[0] / now.start[1], road: 1000 * now.road[0] / now.road[1], changes: now.changes, pixels: now.pixels });
+    out.push({ start: 1000 * now.start[0] / now.start[1], road: 1000 * now.road[0] / now.road[1], changes: now.changes, early: now.early, pixels: now.pixels });
   }
   return out;
 }
@@ -113,10 +113,17 @@ test('the start line has a size of its own: it gets 60 frames there, and the roa
   assert.ok(races(both, 5, { start: 6.8, road: 4.6 }).at(-1).pixels.road < last.pixels.road * .93);
 });
 
-test('a strong phone has its whole picture at the start too, from the second race on', () => {
-  const out = races(createSizes({ most: 3.16e6, first: 2.4e6 }), 2, { start: 3, road: 2 });
-  assert.equal(out[1].pixels.start, 3.16e6); assert.equal(out[1].pixels.road, 3.16e6); assert.ok(out[1].start > 59.5);
-  assert.equal(out[1].changes, 0);
+test('a strong phone has its whole picture at the start too, from the third race on, and it never changes at the start line', () => {
+  const out = races(createSizes({ most: 3.16e6, first: 2.4e6 }), 4, { start: 3, road: 2 });
+  assert.equal(out[2].pixels.start, 3.16e6); assert.equal(out[2].pixels.road, 3.16e6); assert.ok(out[2].start > 59.5);
+  assert.deepEqual(out.map((r) => r.early), [0, 0, 0, 0]); assert.equal(out[3].changes, 0);
+});
+
+test('a larger picture at the start is a matter of the next race: if it is too slow there, the old one is back after a second', () => {
+  const sizes = createSizes({ most: 3.2e6, first: 2.4e6 }), out = races(sizes, 6, { start: 5.5, road: 4.6 }); // (2.4 million: 60 frames; 2.88: 53)
+  assert.equal(out[0].early, 0); assert.ok(out[0].start > 59.5); assert.equal(out[0].pixels.start, 2.4e6);
+  assert.ok(out.every((r) => r.early <= 1 && r.start > 58), JSON.stringify(out.map((r) => [r.early, +r.start.toFixed(1)])));
+  assert.equal(out[5].early, 0); assert.ok(out[5].pixels.start >= 2.4e6);
 });
 
 test('both sizes are kept for the next start of the game', () => {
