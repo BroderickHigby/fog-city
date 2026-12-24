@@ -43,8 +43,12 @@ export function asksLimited(params, vendor = globalThis.navigator?.vendor ?? '')
   return flag === null ? vendor.startsWith('Apple') : flag !== '0';
 }
 
+import { Frustum, Matrix4, Sphere, Vector4 } from 'three';
 import { phase } from './ready.js';
 import { installFirstDrawPace } from './first-draw-pace.mjs';
+import { createDrawPicker, withStandIns } from './menu-draws.mjs';
+import { mayPrepare } from './look-around.js';
+import { lookAround } from '../../src/render/look-around.ts';
 
 /** ready(program): isReady() within the frame's time for questions; false when it may not be asked now. */
 export function createReadyAsker({ now = () => performance.now(), turnsOff = false } = {}) {
@@ -143,6 +147,13 @@ const EARLY_MAX_MS = 20000;
 /** In the early start a draw waits this long for its program before it stops the frame for it. */
 const EARLY_WAIT_MS = 6000;
 let open = null;
+const corner = new Vector4(), frustum = new Frustum(), toClip = new Matrix4(), ball = new Sphere();
+function inView(cam, object) {
+  const bounds = object.boundingSphere ?? object.geometry.boundingSphere;
+  if (!bounds) return true;
+  frustum.setFromProjectionMatrix(toClip.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth);
+  return frustum.intersectsSphere(ball.copy(bounds).applyMatrix4(object.matrixWorld));
+}
 /** People made ahead in the menu (promenade/view.js rehearse): the late compiler takes them at once, not on its next round. */
 const ahead = [];
 export function readyAhead(root) { root.traverse((o) => { if (o.isMesh) ahead.push(o); }); }
@@ -188,6 +199,46 @@ export function installShaderGate({ renderer, enabled = true }) {
   };
   let live = false, scene = null, camera = null; // the last scene pass's scene and camera (the compile target)
   const direct = renderer.renderBufferDirect;
+  // First draws in the menu (menu-draws.mjs): these objects are drawn once for their program's sake, in view or not.
+  const sent = new Map(); // object -> the program it is drawn for
+  let spare = false; // (nothing on screen was held back in the last frame)
+  let heldBefore = 0;
+  const picker = pace && prime ? createDrawPicker({ programOf: (m) => props.get(m).currentProgram, drawn: (p) => drawn.has(p), able: (o) => mayPrepare(o) && !lookAround.has(o) }) : null;
+  const callBack = () => { for (const o of sent.keys()) lookAround.delete(o); sent.clear(); };
+  function sendOut() {
+    callBack();
+    spare = pace.stats.held === heldBefore; heldBefore = pace.stats.held;
+    const list = picker.frame(scene);
+    stats.menuLeft = list.length;
+    if (!spare || pace.behind()) return;
+    for (const { object, program } of list) {
+      if (sent.size >= Math.min(8, pace.stats.allowance)) break;
+      if (sent.has(object) || !isReady(program)) continue;
+      sent.set(object, program); lookAround.add(object);
+    }
+  }
+  /** One draw into a single pixel, for the program only. The object's real draw comes later, through the gates. */
+  function drawForProgram(cam, sc, geometry, material, object, group) {
+    const program = props.get(material).currentProgram;
+    if (program !== sent.get(object) || drawn.has(program) || !pace.may()) return;
+    drawn.add(program); fresh.delete(program); pending.delete(program);
+    stats.menuDraws = (stats.menuDraws ?? 0) + 1;
+    const box = renderer.getRenderTarget()?.scissor ?? renderer.getScissor(corner), k = renderer.getRenderTarget() ? 1 : renderer.getPixelRatio();
+    const was = renderer.getRenderTarget() ? renderer.getRenderTarget().scissorTest : renderer.getScissorTest();
+    gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, 1, 1);
+    renderer.__fcProgramOnly = true; // (look-around.js: the object itself is not ready by this)
+    try { withStandIns(material, () => direct.call(renderer, cam, sc, geometry, material, object, group)); } finally { renderer.__fcProgramOnly = false; }
+    if (!was) gl.disable(gl.SCISSOR_TEST);
+    gl.scissor(Math.round(box.x * k), Math.round(box.y * k), Math.round(box.z * k), Math.round(box.w * k));
+  }
+  /** look-around.js, before every other hook: true when the draw was only for the program. */
+  renderer.__fcMenuDraw = (cam, sc, geometry, material, object, group) => {
+    if (sent.size === 0 || sc === null || sc !== scene || !sent.has(object)) return false;
+    // (in view after all: it goes the usual way, with its own pictures)
+    if (inView(cam, object)) return false;
+    drawForProgram(cam, sc, geometry, material, object, group);
+    return true;
+  };
   renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
     // (a person's body is never culled, but it waits like the rest: a new one stopped the frame for its program, 96 ms on the Mac)
     if (live && sc !== null && sc.isScene && (object.frustumCulled !== false || object.userData.crowdCompact === true) && material && !renderer.debug.checkShaderErrors) {
@@ -219,6 +270,7 @@ export function installShaderGate({ renderer, enabled = true }) {
       if (pace && program !== undefined && !drawn.has(program)) {
         if (!pace.may()) { stats.skipped++; return; }
         drawn.add(program);
+        if (slowLog) (stats.firstDraws ??= []).push([Math.round(performance.now()), document.body.classList.contains('playing') ? 'drive' : 'menu', object.name || object.parent?.name, material.name || material.type]);
       }
       if (isFresh) {
         fresh.delete(program);
@@ -276,7 +328,9 @@ export function installShaderGate({ renderer, enabled = true }) {
       if (scene && !phase.settling && earlyUntil === 0) { if (ahead.length) compileNow(ahead.splice(0)); stats.late += compileLate(scene); }
       if (!pace?.behind()) stats.primed += prime(renderer.info.programs ?? []);
       for (const picture of bodyPictures) { bodyPictures.delete(picture); try { renderer.initTexture(picture); } catch { /* sent by its first draw */ } break; }
+      if (picker && scene) sendOut();
     } else if (playing) {
+      if (sent.size) callBack();
       bodyPictures.clear();
       ahead.length = 0;
     }

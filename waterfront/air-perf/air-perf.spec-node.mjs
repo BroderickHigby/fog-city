@@ -499,3 +499,22 @@ test('new programs go out a few at a time while the graphics process is slow, an
   assert.equal(cold.left, 0); assert.ok(cold.most <= FIRST_ALLOWANCE, `${cold.most} in one frame`);
   assert.ok(cold.frames < 100 * (60 + BEHIND_MS + 32) / 16);
 });
+
+test('the menu finds one object for each program that no frame has drawn, the smallest, and puts its pictures back', async () => {
+  const { createDrawPicker, withStandIns } = await import('./menu-draws.mjs');
+  const T = await import('three');
+  const programs = new Map(), done = new Set();
+  const a = new T.MeshStandardMaterial(), b = new T.MeshStandardMaterial(), c = new T.MeshStandardMaterial();
+  programs.set(a, 'A'); programs.set(b, 'B'); // (c is not compiled yet)
+  const root = new T.Group();
+  const big = new T.Mesh(new T.SphereGeometry(1, 64, 64), a), small = new T.Mesh(new T.BoxGeometry(), a), other = new T.Mesh(new T.BoxGeometry(), b);
+  const hidden = new T.Group(); hidden.visible = false; hidden.add(new T.Mesh(new T.PlaneGeometry(), a));
+  root.add(big, small, other, hidden, new T.Mesh(new T.BoxGeometry(), c));
+  const picker = createDrawPicker({ programOf: (m) => programs.get(m), drawn: (p) => done.has(p), able: (o) => o.isMesh });
+  assert.deepEqual(new Set(picker.frame(root).map((f) => f.object)), new Set([small, other]));
+  done.add('A');
+  assert.deepEqual(picker.frame(root).map((f) => f.object), [other]);
+  const own = new T.Texture(); own.channel = 1; b.map = own;
+  withStandIns(b, () => { assert.notEqual(b.map, own); assert.equal(b.map.channel, 1); });
+  assert.equal(b.map, own);
+});
