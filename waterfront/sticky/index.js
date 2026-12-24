@@ -386,7 +386,7 @@ export function attachSticky(ctx) {
     document.body.classList.remove('sticky-shift');
     const { best, isBest } = store.shift(shift.cents, shift.fares.length);
     if (!shiftCardFits(get())) {
-      showFinishNote('Shift total ' + shiftDollars(shift.cents), shift.fares.length + (shift.fares.length === 1 ? ' fare' : ' fares') + (isBest ? ' · New best!' : ' · best ' + shiftDollars(best)), '', 'Taxi shift');
+      showFinishNote('Shift total ' + shiftDollars(shift.cents), shift.fares.length + (shift.fares.length === 1 ? ' fare' : ' fares') + (isBest ? ' · New best!' : ' · best ' + shiftDollars(best)), '', 'Shift');
       shift = createShift();
       return;
     }

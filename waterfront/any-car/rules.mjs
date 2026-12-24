@@ -93,7 +93,7 @@ const metres = (d) => distanceText(Math.max(1, d));
  * What to do next on foot when F has nothing in reach. Only names things that work:
  *   drivable: the nearest car the player can drive ({ name, d }), marked with the gold ring;
  *   taxi: metres to the player's parked taxi; fare: a fare is underway; racing: a race runs.
- * With no car near it says nothing: the street card's line ("Parked taxi · 400 ft", instruments.js) shows already.
+ * With no car near it says nothing: the street card's line ("Your car · 400 ft", instruments.js) shows already.
  * Cars parked along the kerb can be driven too (street-life kerb-cars): the nearest one gets the ring.
  */
 export function footGuide({ drivable = null, taxi = null, fare = false, racing = false } = {}) {
