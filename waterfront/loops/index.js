@@ -157,8 +157,8 @@ export function attachLoops(main) {
 
   attachNotes({
     // (and while Dax's or Bay FM's caption covers the column the notes are in, or on a phone held sideways the cable car
-    // at the grip or a coin viewer's look fills it)
-    busy: () => state.hold || state.calm || document.body.classList.contains('album-photo') || hud.coveredByCaption() || hud.cardsHoldNotes(),
+    // at the grip or a coin viewer's look fills it; and while the race says how it ended: one note at a time)
+    busy: () => state.hold || state.calm || document.body.classList.contains('album-photo') || Boolean(document.getElementById('sticky-finish-note')) || hud.coveredByCaption() || hud.cardsHoldNotes(),
     place: (layer) => { layer.dataset.hold = 'keep'; hud.slot('left', layer, { order: 100 }); },
   });
 
