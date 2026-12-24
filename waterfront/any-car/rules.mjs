@@ -97,7 +97,7 @@ const metres = (d) => distanceText(Math.max(1, d));
  */
 export function footGuide({ drivable = null, taxi = null, fare = false, racing = false } = {}) {
   if (racing) return '';
-  if (fare && taxi !== null) return 'Your fare is waiting · walk back to the taxi · ' + metres(taxi);
+  if (fare && taxi !== null) return 'Your fare is waiting · walk back to your car · ' + metres(taxi);
   if (drivable) return 'Gold ring: a ' + (drivable.name || 'car') + ' you can drive · ' + metres(drivable.d);
   if (taxi !== null) return 'Taxi ' + metres(taxi) + ' away · drive it for fares and races · L Playground';
   return '';

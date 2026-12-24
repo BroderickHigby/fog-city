@@ -2,7 +2,8 @@
 // flip, and use real physics engines"). Rapier (rapier.rs, Apache-2.0) runs only for cars that a blast
 // has thrown loose: each is a rigid box with mass that tumbles, rolls and bounces on a patch of the real
 // ground, off the walls of the buildings near it and off the other loose cars. Cars still driving near
-// the action are moving boxes (kinematic) so the wrecks hit them and get pushed. Nothing else in the
+// the action are boxes with their real mass that go where their own step puts them: a wreck and a driving
+// car trade momentum, and drive's car gets its share back from taken(). Nothing else in the
 // city is in this world, and the engine is loaded only when a race with rockets starts (phone memory:
 // App Store thread, 2026-12-23: under 24 MB, given back after the race).
 //
@@ -29,12 +30,17 @@ export const WRECK = Object.freeze({
   ground: Object.freeze({ cell: 1.5, cells: 64, recentre: 26 }),
   /** Walls of the buildings within `reach` m of a loose car: `thick` m, at most `high` m tall. */
   walls: Object.freeze({ reach: 40, thick: .4, high: 14 }),
-  friction: .7, restitution: .18,
+  /** (a car on its roof or side slides at 0.36 to 0.65 g) */
+  friction: .5, restitution: .18,
   /** A car is at rest after `still` s under `slow` m/s and `turn` rad/s. */
   rest: Object.freeze({ still: .9, slow: .45, turn: .5 }),
   /** Linear and angular damping (air and scraping). */
-  damping: Object.freeze({ linear: .08, angular: .35 }),
+  damping: Object.freeze({ linear: .02, angular: .35 }),
 });
+
+// Who touches whom (Rapier: 16 bits of what it is, 16 bits of what it meets): a driving car meets only the
+// loose ones; its own step (race/car-step.mjs) has the ground and the walls.
+const GROUPS = Object.freeze({ loose: 0x0001ffff, driven: 0x00020001, fixed: 0x00040001 });
 
 /** A rotation of -heading about +y as a quaternion. */
 export function headingQuat(heading) {
@@ -56,7 +62,7 @@ export function poseOf(q) {
 /**
  * A wreck world. Options: R (the Rapier module), ground(x, z) (the ground height), buildings(x, z, r)
  * (BuildingCollider-like: { id, footprint: [[x, z]...], baseY, topY, underY? } near a point).
- * Returns { add, drive, push, step, bodies, pose, atRest, remove, has, count, dispose, info }.
+ * Returns { add, drive, taken, push, step, bodies, pose, atRest, remove, has, count, dispose, info }.
  */
 export function createWreckWorld({ R, ground = () => 0, buildings = () => [], dt = 1 / WRECK.hz }) {
   const world = new R.World({ x: 0, y: -9.81, z: 0 });
@@ -73,7 +79,9 @@ export function createWreckWorld({ R, ground = () => 0, buildings = () => [], dt
     const h = new Float32Array((n + 1) * (n + 1));
     // (Rapier's heightfield: heights[ix * (n + 1) + iz], centred on its body, spanning size by size)
     for (let ix = 0; ix <= n; ix++) for (let iz = 0; iz <= n; iz++) h[ix * (n + 1) + iz] = ground(cx - size / 2 + ix * g.cell, cz - size / 2 + iz * g.cell);
-    const collider = world.createCollider(R.ColliderDesc.heightfield(n, n, h, { x: size, y: 1, z: size })
+    const collider = world.createCollider(R.ColliderDesc.heightfield(n, n, h, { x: size, y: 1, z: size },
+      // (without this a sliding box catches on the seams between the cells and loses up to 50 mph in a tick)
+      R.HeightFieldFlags.FIX_INTERNAL_EDGES).setCollisionGroups(GROUPS.fixed)
       .setTranslation(cx, 0, cz).setFriction(WRECK.friction).setRestitution(WRECK.restitution));
     patches.push({ collider, x: cx, z: cz });
   }
@@ -106,7 +114,7 @@ export function createWreckWorld({ R, ground = () => 0, buildings = () => [], dt
         // (a box along the edge: its x axis along the wall; turned about +y by -ang)
         const q = { x: 0, y: Math.sin(-ang / 2), z: 0, w: Math.cos(-ang / 2) };
         list.push(world.createCollider(R.ColliderDesc.cuboid(len / 2 + WRECK.walls.thick / 2, half, WRECK.walls.thick / 2)
-          .setTranslation((ax + bx) / 2, bottom + half, (az + bz) / 2).setRotation(q).setFriction(.5).setRestitution(.1)));
+          .setTranslation((ax + bx) / 2, bottom + half, (az + bz) / 2).setRotation(q).setFriction(.5).setRestitution(.1).setCollisionGroups(GROUPS.fixed)));
       }
       walls.set(id, list);
     }
@@ -122,9 +130,9 @@ export function createWreckWorld({ R, ground = () => 0, buildings = () => [], dt
     const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x, y + half.y, z).setRotation(headingQuat(heading))
       .setLinvel(vx + (kick?.x ?? 0), vy + (kick?.y ?? 0), vz + (kick?.z ?? 0)).setAngvel(spin ?? { x: 0, y: 0, z: 0 }).setLinearDamping(WRECK.damping.linear).setAngularDamping(WRECK.damping.angular).setCcdEnabled(true));
     // (the cabin is lighter than the chassis: the centre of mass sits low, so a car lands on its wheels or its side more often than its roof)
-    world.createCollider(R.ColliderDesc.cuboid(half.x, half.y * .55, half.z).setTranslation(0, -half.y * .45, 0).setMass(mass * .8)
+    world.createCollider(R.ColliderDesc.cuboid(half.x, half.y * .55, half.z).setTranslation(0, -half.y * .45, 0).setMass(mass * .8).setCollisionGroups(GROUPS.loose)
       .setFriction(WRECK.friction).setRestitution(WRECK.restitution), body);
-    world.createCollider(R.ColliderDesc.cuboid(half.x * .82, half.y * .45, half.z * .55).setTranslation(0, half.y * .55, half.z * .05).setMass(mass * .2)
+    world.createCollider(R.ColliderDesc.cuboid(half.x * .82, half.y * .45, half.z * .55).setTranslation(0, half.y * .55, half.z * .05).setMass(mass * .2).setCollisionGroups(GROUPS.loose)
       .setFriction(WRECK.friction).setRestitution(WRECK.restitution), body);
     bodies.set(key, { body, kind: 'loose', still: 0, half, mass });
     // (ground and walls for every loose car, this one and the ones already thrown)
@@ -133,20 +141,31 @@ export function createWreckWorld({ R, ground = () => 0, buildings = () => [], dt
     placeWalls(points);
   }
 
-  /** A car still driving near the wrecks: a moving box. Call each tick with its pose; drop it with remove(key). */
-  function drive(key, { x, y, z, heading, half = { x: .9, y: .7, z: 2.2 } }) {
+  /**
+   * A car still driving near the wrecks: a box of its mass that is where its own step put it, at its own
+   * velocity (vx, vz m/s). Call each tick; drop it with remove(key). After step(), taken(key) is what the
+   * wrecks did to it.
+   */
+  function drive(key, { x, y, z, heading, vx = 0, vz = 0, half = { x: .9, y: .7, z: 2.2 }, mass = 1400 }) {
     let it = bodies.get(key);
     if (it && it.kind !== 'driven') return;
-    const q = headingQuat(heading);
     if (!it) {
-      const body = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(x, y + half.y, z).setRotation(q));
-      world.createCollider(R.ColliderDesc.cuboid(half.x, half.y, half.z).setFriction(.4).setRestitution(.1), body);
-      it = { body, kind: 'driven', still: 0, half };
+      const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x, y + half.y, z).setGravityScale(0).lockRotations().enabledTranslations(true, false, true));
+      world.createCollider(R.ColliderDesc.cuboid(half.x, half.y, half.z).setMass(mass).setFriction(.4).setRestitution(.1).setCollisionGroups(GROUPS.driven), body);
+      it = { body, kind: 'driven', still: 0, half, mass };
       bodies.set(key, it);
-      return;
-    }
-    it.body.setNextKinematicTranslation({ x, y: y + half.y, z });
-    it.body.setNextKinematicRotation(q);
+    } else it.body.setTranslation({ x, y: y + half.y, z }, false);
+    it.body.setRotation(headingQuat(heading), false);
+    it.body.setLinvel({ x: vx, y: 0, z: vz }, true);
+    it.vx = vx; it.vz = vz;
+  }
+
+  /** The velocity change (m/s) the last step gave a driving car: { x, z }, or null when nothing touched it. */
+  function taken(key) {
+    const it = bodies.get(key);
+    if (it?.kind !== 'driven') return null;
+    const v = it.body.linvel(), x = v.x - it.vx, z = v.z - it.vz;
+    return Math.hypot(x, z) > .02 ? { x, z } : null;
   }
 
   /** Another blast on a car already loose: kick (m/s) and spin (rad/s) added, as add's. */
@@ -209,5 +228,5 @@ export function createWreckWorld({ R, ground = () => 0, buildings = () => [], dt
     bodies.clear(); walls.clear(); patches.length = 0;
   }
   const info = () => ({ loose: count(), driven: bodies.size - count(), walls: [...walls.values()].reduce((n, l) => n + l.length, 0), steps, patch: patches[0] ? { x: patches[0].x, z: patches[0].z } : null, patches: patches.length });
-  return { add, drive, push, steer, step, pose, atRest, remove, has, loose, count, dispose, info };
+  return { add, drive, taken, push, steer, step, pose, atRest, remove, has, loose, count, dispose, info };
 }

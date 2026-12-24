@@ -6,7 +6,7 @@
 // loads one car model at a time.
 import * as T from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { PAINTS, HORNS, UPGRADES, CARS, TAXI, itemOf, priceText, earnText } from './catalog.mjs';
+import { PAINTS, HORNS, UPGRADES, CARS, TAXI, FOSCHIA, itemOf, priceText, earnText } from './catalog.mjs';
 import { applyPaint } from './apply-loadout.js';
 import { fitHeadlight } from '../taxi-lighting/lens.js';
 import { hornPicture, hornSamples } from './horns.mjs';
@@ -15,6 +15,7 @@ import { renderRivals, carSilhouette } from './story-view.js';
 import { signedDollars } from '../taximeter.mjs';
 import { menuItems, stepMenuFocus } from '../menu-nav.mjs';
 import { createPadHold } from './pad-hold.mjs';
+import { PLAYER_CARS, chooseCar, playerCar } from '../player-car.mjs';
 
 const TABS = Object.freeze([['paint', 'Paint'], ['horn', 'Horn'], ['upgrade', 'Upgrades'], ['rivals', 'Rivals']]);
 // (the measured change of each upgrade: the feel harness, waterfront/race/feel.mjs, race tune, sim time)
@@ -124,6 +125,9 @@ function el(tag, props = {}, ...kids) {
   for (const k of kids) if (k) e.append(k);
   return e;
 }
+/** The colour and the name of a paint on the player's car: the stock paint is the car's own. */
+const paintOf = (car, id) => (car === 'foschia-spider' && itemOf('paint', id)?.stock ? '#d9480f' : itemOf('paint', id)?.colour ?? '#f2b51d');
+const paintName = (car, id) => (car === 'foschia-spider' && itemOf('paint', id)?.stock ? 'Ember orange' : itemOf('paint', id)?.name ?? '');
 function drawWave(canvas, id, colour = '#46c8ff') {
   const w = canvas.width = 240, h = canvas.height = 64, g = canvas.getContext('2d');
   g.clearRect(0, 0, w, h);
@@ -232,7 +236,7 @@ function createTurntable(canvas) {
 // ------------------------------------------------------------------------------- model loading
 let loaderPromise = null;
 async function loadCarModel(id, renderer) {
-  if (['taxi', 'taxi-sedan', 'riptide-spider', 'longshore-roadster'].includes(id)) {
+  if (['taxi', 'taxi-sedan', 'foschia-spider', 'riptide-spider', 'longshore-roadster'].includes(id)) {
     const [{ createGltfLoader }, vehicle, open, closed] = await Promise.all([
       import('../../src/render/gltf-loader.ts'), import('../vehicle.js'),
       import('../assets/cab/cab-cross-open-web.glb?url'), import('../assets/cab/cab.glb?url')]);
@@ -299,9 +303,10 @@ export function createGarage(ctx0) {
   root.append(top, el('div', { className: 'pg-body' }, stage, panel));
   document.body.append(root);
 
-  let tab = 'paint', selected = null, viewCar = 'taxi', preview = null, table = null, raf = 0, last = 0, toast = null, toastUntil = 0;
+  let tab = 'paint', selected = null, viewCar = playerCar(), preview = null, table = null, raf = 0, last = 0, toast = null, toastUntil = 0;
   let loadToken = 0, shownKey = null, loadedModel = null, openSince = 0;
   const state = { buys: 0, previews: 0, opened: 0 };
+  const inUse = playerCar(), own = (id) => PLAYER_CARS.includes(id); // (a new choice starts the page again)
   const data = () => ctx.store.get();
   const balance = () => ctx.shop.balance();
   const chosenOf = (kind) => data().chosen[kind];
@@ -342,7 +347,7 @@ export function createGarage(ctx0) {
   }
   function select(it) {
     selected = it.id;
-    if (it.kind === 'paint') { preview = it.id; state.previews++; if (viewCar !== 'taxi') viewCar = 'taxi'; }
+    if (it.kind === 'paint') { preview = it.id; state.previews++; if (!own(viewCar)) viewCar = inUse; }
     render();
     list.querySelector(`[data-item="${it.id}"]`)?.focus({ preventScroll: true });
   }
@@ -424,7 +429,7 @@ export function createGarage(ctx0) {
     row.append(main);
     const parts = [el('h3', { textContent: it.name }), el('p', { textContent: it.about })];
     if (it.kind === 'horn') { const w = el('canvas', { className: 'wave' }); drawWave(w, it.id); parts.push(w); }
-    if (it.kind === 'upgrade') parts.push(el('p', { className: 'pg-stat', textContent: UPGRADE_STAT[it.id] }), el('p', { textContent: 'Races only, in the taxi. A board run uses the stock car.' }));
+    if (it.kind === 'upgrade') parts.push(el('p', { className: 'pg-stat', textContent: UPGRADE_STAT[it.id] }), el('p', { textContent: 'Races only, in your own car. A board run uses the stock car.' }));
     if (act.reason && act.kind === 'locked') parts.push(el('p', { textContent: act.reason }));
     else if (it.earn) parts.push(el('p', { className: 'pg-stat', textContent: 'Earned: ' + earnText(it.earn) }));
     detail.replaceChildren(...parts, row);
@@ -432,14 +437,14 @@ export function createGarage(ctx0) {
 
   function renderCars() {
     const d = data();
-    const cars = [TAXI, ...CARS.filter((c) => d.owned.car.includes(c.id))];
+    const cars = [TAXI, FOSCHIA, ...CARS.filter((c) => d.owned.car.includes(c.id))];
     carsRow.replaceChildren(...cars.map((c) => {
       const b = el('button');
       b.dataset.car = c.id;
       b.setAttribute('aria-pressed', String(viewCar === c.id));
-      const svg = carSilhouette(c.id === 'taxi' ? 'taxi-sedan' : c.model, c.id === 'taxi' ? (itemOf('paint', d.chosen.paint)?.colour ?? '#f2b51d') : c.paint, true);
-      b.append(svg, el('span', { textContent: c.id === 'taxi' ? 'Taxi' + (d.chosen.car === 'taxi' ? ' · in use' : '') : c.name.replace(/'s /, '’s ') }));
-      b.addEventListener('click', () => { viewCar = c.id; if (c.id !== 'taxi') preview = null; render(); carsRow.querySelector(`[data-car="${c.id}"]`)?.focus({ preventScroll: true }); });
+      const svg = carSilhouette(c.id === 'taxi' ? 'taxi-sedan' : c.model, own(c.id) ? paintOf(c.id, d.chosen.paint) : c.paint, true);
+      b.append(svg, el('span', { textContent: own(c.id) ? (c.id === 'taxi' ? 'Taxi' : c.name) + (c.id === inUse ? ' · in use' : '') : c.name.replace(/'s /, '’s ') }));
+      b.addEventListener('click', () => { viewCar = c.id; if (!own(c.id)) preview = null; else if (tab !== 'rivals') selected = null; render(); carsRow.querySelector(`[data-car="${c.id}"]`)?.focus({ preventScroll: true }); });
       return b;
     }));
   }
@@ -453,7 +458,7 @@ export function createGarage(ctx0) {
     renderCars();
     const carItem = itemOf('car', viewCar) ?? TAXI;
     label.querySelector('strong').textContent = carItem.id === 'taxi' ? 'Your taxi' : carItem.name;
-    label.querySelector('span').textContent = carItem.id === 'taxi' ? (itemOf('paint', preview ?? d.chosen.paint)?.name ?? '') + (preview && preview !== d.chosen.paint ? ' · preview' : '') : carItem.about;
+    label.querySelector('span').textContent = own(carItem.id) ? paintName(carItem.id, preview ?? d.chosen.paint) + (preview && preview !== d.chosen.paint ? ' · preview' : '') : carItem.about;
     const closed = shopClosed(bal, d.settings) && tab !== 'rivals';
     next.hidden = tab === 'rivals' || closed;
     next.textContent = nextLine(d, bal);
@@ -463,18 +468,29 @@ export function createGarage(ctx0) {
     else list.replaceChildren(...tilesOf(tab));
     if (closed) detail.replaceChildren(el('p', { textContent: 'Owned items stay yours, and you can still choose them below once the debt is paid.' }));
     else renderDetail();
+    // (the player's other car: one button drives it, for fares and races, from the next start of the page)
+    if (own(viewCar) && viewCar !== inUse && !selected && tab !== 'rivals') {
+      const go = el('button', { className: 'pg-primary', textContent: 'Drive this car' });
+      go.dataset.action = 'drive';
+      go.addEventListener('click', () => {
+        go.disabled = true;
+        const next = chooseCar(viewCar);
+        if (next === location.href) location.reload(); else location.assign(next); // (a # in the address would keep the page)
+      });
+      detail.replaceChildren(el('h3', { textContent: carItem.name }), el('p', { textContent: carItem.about }), go);
+    }
     // (a won car beside the taxi in the street: the any-car takeover then drives it)
-    if (viewCar !== 'taxi' && ctx.park && tab !== 'rivals') {
+    if (!own(viewCar) && ctx.park && tab !== 'rivals') {
       const it = itemOf('car', viewCar);
       if (it.model !== 'taxi-sedan') {
-        const go = el('button', { className: 'pg-primary', textContent: 'Park it by your taxi' });
+        const go = el('button', { className: 'pg-primary', textContent: 'Park it by your car' });
         go.dataset.action = 'park';
         // (ctx.park answers 'behind' or 'ahead', the side of the taxi that had room, or 'driving')
         go.addEventListener('click', async () => {
           let where = false;
           try { where = await ctx.park(it); } catch (error) { console.warn('Park failed', error); }
           if (where === 'driving') { say('You are driving this car'); return; }
-          say(where ? 'Parked ' + (where === 'ahead' ? 'ahead of' : 'behind') + ' your taxi · press E beside it' : 'No room here');
+          say(where ? 'Parked ' + (where === 'ahead' ? 'ahead of' : 'behind') + ' your car · press E beside it' : 'No room here');
           if (where) close();
         });
         detail.replaceChildren(el('h3', { textContent: it.name }), el('p', { textContent: it.about }), go);
@@ -486,7 +502,7 @@ export function createGarage(ctx0) {
   // ---- the turntable: the car on view in the paint on view
   async function showCar() {
     if (!table) return;
-    const paint = viewCar === 'taxi' ? (preview ?? chosenOf('paint')) : null;
+    const paint = own(viewCar) ? (preview ?? chosenOf('paint')) : null;
     const key = viewCar + '|' + paint;
     if (key === shownKey) return;
     if (loadedModel?.id === viewCar) { paintModel(loadedModel.root, viewCar, paint); shownKey = key; return; }
@@ -504,7 +520,7 @@ export function createGarage(ctx0) {
     finally { if (token === loadToken) loading.hidden = true; }
   }
   function paintModel(rootModel, carId, paint) {
-    if (carId === 'taxi') applyPaint(rootModel, paint);
+    if (own(carId)) applyPaint(rootModel, paint);
     else applyPaint(rootModel, null, itemOf('car', carId).paint);
   }
 
@@ -551,7 +567,7 @@ export function createGarage(ctx0) {
     root.hidden = false;
     state.opened++;
     openSince = performance.now();
-    tab = t; selected = null; preview = null; viewCar = data().chosen.car === 'taxi' ? 'taxi' : data().chosen.car;
+    tab = t; selected = null; preview = null; viewCar = inUse;
     // (a fresh canvas each time: the last one's context was let go on close)
     if (!table) { const c = newCanvas(); canvas.replaceWith(c); canvas = c; table = createTurntable(canvas); }
     addEventListener('keydown', onKey, true);
