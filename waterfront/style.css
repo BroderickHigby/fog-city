@@ -806,8 +806,25 @@ body:has(#race-status:not([hidden])) #sticky-toast small { font-size: 10px; }
   body:has(#race-status:not([hidden])) #sticky-toast b { font-size: 14px; }
 }
 /* The opening menu stays anchored over the city and scrolls within short viewports. */
-#loading-view { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 60% center; }
+#loading-view { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 body:not(.city-ready) #world canvas { visibility: hidden; }
+/* The loading photo (menu-starts/loading-photo.mjs): while the city loads, the start's picture alone with a thin bar at the
+   bottom. At the first frame the picture stands over the live game and fades (.loading-photo-out, FADE_MS there). */
+html.menu-coming #intro { visibility: hidden; }
+#early-race { -webkit-tap-highlight-color: transparent; } /* (after the tap its place is under the photo) */
+html.loading-photo :is(#intro, #vignette) { opacity: 0; visibility: hidden; }
+html.loading-photo #vignette { transition: opacity .3s ease-out, visibility 0s .3s; }
+html.loading-photo-out :is(#intro, #vignette) { transition: opacity .45s ease-out; }
+html.loading-photo-out #loading-view { z-index: 1; opacity: 0; transition: opacity .45s ease-in-out; }
+#load-dock { position: fixed; z-index: 2; inset: auto 0 max(env(safe-area-inset-bottom), clamp(18px, 6vh, 56px)); width: min(300px, 44vw); margin: 0 auto; pointer-events: none; }
+#load-dock::before { content: ''; position: fixed; inset: auto 0 0; height: 24vh; background: linear-gradient(0deg, #04101899, transparent); }
+#load-dock #load-bar { position: relative; height: 4px; margin: 0; background: #ffffff47; box-shadow: none; }
+#load-dock #load-retry { position: relative; display: block; min-height: 44px; margin: 14px auto 0; padding: 0 22px; border: 1px solid #ffffff80; border-radius: 22px; background: #172326d9; color: #fff8e5; font-weight: 600; pointer-events: auto; }
+html.loading-photo-out #load-dock { opacity: 0; transition: opacity .45s ease-out; }
+html:not(.loading-photo, .loading-photo-out) #load-dock { display: none; }
+/* In the iPhone app the page's ground is clear, so the app's own view (the launch screen's color or picture) shows until the
+   loading picture is in. */
+html[data-fog-city-shell='ios'], html[data-fog-city-shell='ios'] body { background: transparent; }
 #intro {
   left: max(env(safe-area-inset-left), clamp(14px, 4vw, 72px));
   bottom: max(env(safe-area-inset-bottom), clamp(12px, 4vh, 42px));
@@ -1722,7 +1739,6 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
   #intro.grid-start.choosing:not(.grid-options) #start-options { top: max(12px, env(safe-area-inset-top)); }
   #intro.grid-start.choosing:not(.grid-options) .start-panel { margin-top: auto; }
   #intro.grid-start.choosing:not(.grid-options) .itinerary { text-align: center; }
-  body:has(#intro.choosing:not(.grid-options)) #loading-view { object-position: 50% center; }
 }
 @media (max-height: 520px) {
   #intro.grid-start.choosing:not(.grid-options) {

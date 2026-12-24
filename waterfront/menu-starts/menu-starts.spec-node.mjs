@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { cityStarts } from '../city-dispatch.mjs';
-import { DEFAULT_START, OPENING_START, NEIGHBORHOOD_STARTS, OWN_START, STILL_STARTS, WATERFRONT_STARTS, pickStart, startLook, startName, startStill } from './pick.mjs';
+import { DEFAULT_START, OPENING_START, NEIGHBORHOOD_STARTS, OWN_START, STILL_LOOKS, STILL_STARTS, WATERFRONT_STARTS, pickStart, startLook, startName, startStill, stillSize } from './pick.mjs';
 
 const q = (s) => new URLSearchParams(s);
 
@@ -31,15 +31,24 @@ test('the neighborhood names are the dispatch planner\'s, and the menu\'s starts
   assert.equal(startName('district-excelsior'), null);
 });
 
-test('the loading picture: day or night for the default start, none for any other start', () => {
+test('the loading picture: day, night or golden hour for the default starts, none for any other start', () => {
   assert.equal(startLook('night'), 'night'); assert.equal(startLook('blue-hour'), 'night');
   for (const w of ['clear', 'morning', 'dusk', 'fog']) assert.equal(startLook(w), 'day');
+  assert.equal(startLook('golden'), 'golden');
+  for (const w of ['clear', 'night', 'golden']) assert.ok(STILL_LOOKS.includes(startLook(w)));
   assert.equal(startStill('marina', 'night'), 'marina-night.webp');
   assert.equal(startStill(OPENING_START, 'clear'), 'race-grid-day.webp');
+  assert.equal(startStill(OPENING_START, 'clear', 'phone'), 'race-grid-day.phone.webp');
   assert.equal(startStill('castro', 'night'), null);
-  assert.equal(startStill('district-excelsior', 'clear'), null);
+  assert.equal(startStill('district-excelsior', 'clear', 'phone'), null);
   const dir = fileURLToPath(new URL('./stills/', import.meta.url));
-  for (const id of STILL_STARTS) for (const w of ['clear', 'night']) assert.ok(existsSync(dir + startStill(id, w)), startStill(id, w));
+  for (const id of STILL_STARTS) for (const w of ['clear', 'night', 'golden']) assert.ok(existsSync(dir + startStill(id, w)), startStill(id, w));
+});
+
+test('phones get the smaller picture, held either way; tablets, laptops and a screen that names no size the wide one', () => {
+  const size = (w, h) => stillSize(Math.min(w, h));
+  for (const [w, h] of [[402, 874], [874, 402], [375, 667], [440, 956], [412, 915]]) assert.equal(size(w, h), 'phone');
+  for (const [w, h] of [[744, 1133], [1024, 1366], [1440, 900], [2560, 1440], [0, 0]]) assert.equal(size(w, h), 'wide');
 });
 
 test('the page sets the picture before the game loads, and no longer shows Marina Boulevard for every start', () => {

@@ -21,6 +21,8 @@
 // Options:
 //   --dist <dir>    the build to serve (required)
 //   --mbps <n>      download speed with 40 ms latency (default: no limit). 12 is the goal's link.
+//   --line <n>      the same speed on this script's server instead of the browser's DevTools throttle
+//                   (qa/waterfront/line.mjs): use it with --chrome, which does not throttle workers
 //   --phone         390 x 844 with touch
 //   --query <q>     extra URL parameters
 //   --after <s>     seconds to keep recording after the first frame (default 8)
@@ -34,6 +36,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
+import { createLine } from './line.mjs';
 
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf('--' + n); return i >= 0 ? args[i + 1] : d; };
@@ -41,6 +44,10 @@ const flag = (n) => args.includes('--' + n);
 const dist = opt('dist');
 if (!dist) { console.error('need --dist <build dir>'); process.exit(2); }
 const mbps = Number(opt('mbps', 0)), after = Number(opt('after', 8)), top = Number(opt('top', 12));
+const lineMbps = Number(opt('line', 0));
+if (mbps > 0 && lineMbps > 0) { console.error('use --mbps or --line, not both'); process.exit(2); }
+const line = lineMbps > 0 ? createLine({ mbps: lineMbps }) : null;
+const answer = (res, status, headers, body) => (line ? line.send(res, status, headers, body) : res.writeHead(status, headers).end(body));
 const repo = path.resolve(opt('repo', path.join(path.dirname(new URL(import.meta.url).pathname), '../../..')));
 const { chromium } = createRequire(path.join(repo, 'package.json'))('@playwright/test');
 
@@ -69,11 +76,11 @@ const server = http.createServer((req, res) => {
     const size = body.length, start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
     const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
     if (start > end) { res.writeHead(416, { 'content-range': `bytes */${size}` }).end(); return; }
-    res.writeHead(206, { ...headers, 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 }).end(body.subarray(start, end + 1));
+    answer(res, 206, { ...headers, 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 }, body.subarray(start, end + 1));
     return;
   }
   headers['content-length'] = body.length;
-  res.writeHead(200, headers).end(body);
+  answer(res, 200, headers, body);
 });
 await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
 const base = `http://127.0.0.1:${server.address().port}/`;
@@ -158,7 +165,7 @@ for (const r of fromPlaywright) {
 }
 const mb = (b) => (b / 1e6).toFixed(2) + ' MB';
 const s = (t) => (t / 1000).toFixed(2) + ' s';
-console.log(`first frame ${s(frame)}${play !== null ? ` (${s(frame - play)} after Play Online, pressed at ${s(play)})` : ''}${mbps ? ` at ${mbps} Mbit/s` : ''}; marks: ${got.marks.map(([n, at]) => `${n} ${s(at)}`).join(', ') || 'none (no load marks in this build)'}`);
+console.log(`first frame ${s(frame)}${play !== null ? ` (${s(frame - play)} after Play Online, pressed at ${s(play)})` : ''}${mbps ? ` at ${mbps} Mbit/s` : lineMbps ? ` at ${lineMbps} Mbit/s (server line)` : ''}; marks: ${got.marks.map(([n, at]) => `${n} ${s(at)}`).join(', ') || 'none (no load marks in this build)'}`);
 console.log('(a file counts whole in the part where its download ended)');
 let running = 0, sincePlay = 0;
 const last = parts.length - 1; // (the part after the first frame)
@@ -171,5 +178,5 @@ for (let i = 0; i < parts.length; i++) {
 }
 console.log(`\nbefore the first frame: ${mb(running)}${play !== null ? ` (after Play Online: ${mb(sincePlay)})` : ''}`);
 if (errors.length) console.log('page errors:\n  ' + errors.join('\n  '));
-if (opt('json')) fs.writeFileSync(opt('json'), JSON.stringify({ mbps, frame, play, marks: got.marks, files, errors }, null, 1));
+if (opt('json')) fs.writeFileSync(opt('json'), JSON.stringify({ mbps, line: lineMbps || null, frame, play, marks: got.marks, files, errors }, null, 1));
 process.exit(errors.length ? 1 : 0);
