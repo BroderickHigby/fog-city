@@ -11,6 +11,8 @@ import { wheelSteer, wheelRollSpeed } from './tire-feedback.mjs';
 import { placeCabShadow, SHADOW_WIDTH, SHADOW_LENGTH } from './cab-shadow.mjs';
 import { wheelTravel } from './driving-pose.mjs';
 import { finishGlass } from './cab-glass.js';
+import { SCUFFS, scuffUniforms, streetShine } from './car-finish/street-shine.js';
+import { createScuffs } from './car-finish/scuffs.mjs';
 import { fitHeadlight } from './taxi-lighting/lens.js';
 import { registerSpot } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { loadCabModel, upgradeCabMaps } from './load-time/cab-detail.js';
@@ -139,6 +141,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     for (const [material, intensity] of reflections) material.envMapIntensity = intensity * value;
   }
   const paints = [];
+  // Marks a hit leaves in the paint (car-finish/scuffs.mjs; race/index.js adds them), read by the paint's shader.
+  const scuffs = body.userData.scuffs = createScuffs(SCUFFS), scuffed = scuffUniforms();
   // Lamp points come from the model when it carries them (cab.extras.lampPoints, right side, model frame).
   // The old numbers are the fallback, so a cab without them still works. A sports car brings its own.
   const lampPoints = (!ride && convertible && cabNode.userData.lampPoints) || {};
@@ -165,6 +169,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       material.roughness = 0.29;
       material.clearcoat = 0.87;
       material.clearcoatRoughness = 0.12;
+      streetShine(material, scuffed);
     }
     if (material.name === 'glass') finishGlass(material, convertible);
   });
@@ -308,6 +313,11 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       if (steeringWheel) steeringWheel.rotation.z = steeringWheel.userData.radPerSteer * c.steer;
       lighting.update(c, brake, dt);
       dimLights();
+      if (scuffs.list.length) {
+        body.updateWorldMatrix(true, false);
+        scuffed.fcToCar.value.copy(body.matrixWorld).invert();
+      }
+      scuffed.fcScuff.value.forEach((v, i) => { const k = scuffs.list[i]; if (k) v.set(k.x, k.y, k.z, k.w); else v.w = 0; });
       placeCabShadow(shadow, chassis, c, crossingDrop, landingPlane, vehicleSurface?.deckAt, vehicleSurface?.drawLift);
     },
   };

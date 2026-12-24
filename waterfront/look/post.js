@@ -6,6 +6,7 @@
 // screen (isXRRenderTarget: tone mapping on, output colour space sRGB), so every material, the fog and
 // the sky come out exactly as they would on the canvas, display-ready; the passes here only finish it.
 import * as T from 'three';
+import { createSpeedBlur } from './speed-blur.js';
 
 const VERT = /* glsl */`
 varying vec2 vUv;
@@ -143,6 +144,7 @@ export function createPost(renderer, settings) {
   const blurPass = pass(BLUR_FRAG, { ...depthUniforms(), tAo: { value: null }, uStep: { value: new T.Vector2() } });
   const composite = pass(COMPOSITE_FRAG, { ...depthUniforms(), tColor: { value: null }, tAo: { value: null }, uTexel: { value: new T.Vector2() },
     uFinish: { value: new T.Vector4() }, uGrade: { value: new T.Vector2(1, 1) }, uDebug: { value: 0 } });
+  const speedBlur = createSpeedBlur(renderer, pass, settings);
   let size = [0, 0, 0, 0];
 
   function makePicture(w, h, msaa) {
@@ -213,7 +215,7 @@ export function createPost(renderer, settings) {
     }
     const c = composite.material.uniforms;
     setDepth(c, camera);
-    c.tColor.value = picture.texture;
+    c.tColor.value = speedBlur.apply(picture, camera, w, h) ?? picture.texture;
     c.tAo.value = aoA.texture;
     c.uTexel.value.set(1 / w, 1 / h);
     c.uFinish.value.set(aoOn ? 1 : 0, s.ao.power, s.sharpen, fogDensity);
@@ -225,8 +227,9 @@ export function createPost(renderer, settings) {
 
   function dispose() {
     picture?.depthTexture?.dispose(); picture?.dispose(); aoA?.dispose(); aoB?.dispose();
+    speedBlur.dispose();
     for (const p of [aoPass, blurPass, composite]) if (p) { p.material.dispose(); p.mesh.geometry.dispose(); }
   }
 
-  return { resize, finish, dispose, get picture() { return picture; } };
+  return { resize, finish, dispose, speedBlur, get picture() { return picture; } };
 }

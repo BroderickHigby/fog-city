@@ -100,8 +100,8 @@ export function createGroves(scene, groundFn, clearTreeSite) {
     const geo = (o) => { const g = new T.BufferGeometry(); for (const k of ['position', 'normal', 'uv', 'color']) g.setAttribute(k, new T.BufferAttribute(o[k], k === 'uv' ? 2 : 3)); g.setIndex(new T.BufferAttribute(o.index, 1)); g.computeBoundingSphere(); g.computeBoundingBox(); return g; };
     const eucBark = barkMat('bark-plane.webp', 'bark-plane-normal.webp'), eucLeaf = leafMat('leaf-atlas-broadleaf.webp', 'leaf-atlas-broadleaf-normal.webp', 0xbfcaa6);
     const euc = [0, 1, 2].map((v) => ['hero', 'near', 'far'].map((lv) => { const e = eucalyptus(v, lv, 36); return { bark: geo(e.bark), leaves: bendLeafNormals(geo(e.leaves), { amount: 0.45, occlusion: 0.3 }), barkMat: eucBark, leafMat: eucLeaf }; }));
-    const cyprLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xb6c8a4, { through: 0.7 });
-    const pineLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xd0dcbc, { through: 0.7 });
+    const cyprLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xb6c8a4, { through: 0.9, sky: 2.4 });
+    const pineLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xd0dcbc, { through: 0.9, sky: 2.4 });
     for (const lods of [cypress, pine, round, spreading]) lods.forEach((l, i) => bendLeafNormals(l.leaves, { amount: i < 2 ? 0.75 : 0.5, occlusion: i < 2 ? 0.42 : 0.2 }));
     const sets = { eucalyptus: euc, cypress: [fromGlb(cypress, cyprLeaf)], pine: [fromGlb(pine, pineLeaf)], round: [fromGlb(round)], spreading: [fromGlb(spreading)] };
     const cap = new Map();

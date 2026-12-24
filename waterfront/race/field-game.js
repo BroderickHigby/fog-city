@@ -7,6 +7,9 @@ import { SLOTS, waitForSurfaceMaps } from '../air-perf/texture-gate.js';
 import { canWarm, warm } from '../load-time/warm.js';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { coursesByDistance } from './courses.mjs';
+import { prizeFor, dollars } from './ladder.mjs';
+import { bestLine, ladderWins } from './records.mjs';
+import { raceClock } from './course.mjs';
 import { streetVehicles } from '../street-vehicles.mjs';
 import { placeVehicle } from '../vehicle-ground.mjs';
 import { loadedFamily, vehicleFamilyTiers } from '../family-models.js';
@@ -332,13 +335,13 @@ export function courseLine(course, w = 120, h = 54) {
 }
 
 /**
- * The list the Start race button opens: the courses nearest first, each with its name, length, laps
- * and a small map line. The nearest says "Race here" when the player is at its start, else "Go to
- * the start"; one more press (the row, T or Enter for the first, 1 to 9) starts it; Escape closes.
- * onPick(courseId).
+ * The list the Start race button opens: the courses nearest first, each with its name, its ladder level and
+ * what first place pays (ladder.mjs), length, laps and a small map line. The nearest says "Race here" when
+ * the player is at its start, else "Go to the start"; one more press (the row, T or Enter for the first, 1 to 9) starts it; Escape closes.
+ * onPick(courseId). records (records.mjs): the player's best time and place per course, and the ladder's count of wins.
  */
 export const MENU = Object.freeze({ here: 300 });
-export function createCourseMenu({ onPick }) {
+export function createCourseMenu({ onPick, records = null }) {
   const doc = globalThis.document;
   let open = false, items = [], sel = 0;
   if (!doc?.body) return { open: () => {}, close: () => {}, isOpen: () => open, pickFirst: () => {}, pickSelected: () => {}, move: () => {}, selected: () => sel, items: () => items };
@@ -347,14 +350,19 @@ export function createCourseMenu({ onPick }) {
   el.style.cssText = 'position:fixed;right:16px;top:70px;z-index:40;width:min(360px,calc(100vw - 32px));max-height:calc(100vh - 136px);overflow:auto;padding:10px;border-radius:8px;background:rgba(16,20,26,.94);color:#eef1f5;font:14px/1.3 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.4)';
   doc.body.append(el);
   function render() {
-    el.innerHTML = `<div style="font-weight:700;margin:0 4px 8px">Race · choose a course <span style="opacity:.6;font-weight:400">· T or 1–${items.length}</span></div>`;
+    const wins = records ? ladderWins(items.map((it) => it.course), records) : null;
+    const ladder = wins?.won ? `<br><span style="color:#ffd23a;font-size:12px;font-weight:400">Levels won: ${wins.won} of ${wins.of}</span>` : '';
+    el.innerHTML = `<div style="font-weight:700;margin:0 4px 8px">Race · choose a course <span style="opacity:.6;font-weight:400">· T or 1–${Math.min(9, items.length)}</span>${ladder}</div>`;
     items.forEach((it, i) => {
       const b = doc.createElement('button');
       b.type = 'button';
       b.style.cssText = 'display:flex;gap:10px;align-items:center;width:100%;margin:0 0 6px;padding:8px;border:1px solid rgba(255,255,255,.14);border-radius:6px;background:rgba(255,255,255,.06);color:inherit;font:inherit;text-align:left;cursor:pointer';
       const c = it.course, km = (c.length / 1000).toFixed(1);
       const where = i === 0 && it.dist < MENU.here ? 'Race here' : i === 0 ? 'Go to the start · ' + (it.dist / 1000).toFixed(1) + ' km away' : (it.dist / 1000).toFixed(1) + ' km away';
-      b.innerHTML = `${courseLine(c)}<span style="flex:1"><b>${i + 1}. ${c.name}</b><br><span style="opacity:.75;font-size:12px">${km} km · ${c.laps} lap${c.laps > 1 ? 's' : ''} · ${c.short}</span><br>`
+      // (a ladder race: its level and what first place pays, ladder.mjs)
+      const level = c.level ? `<span style="color:#ffd23a;font-size:12px">Level ${c.level} · 1st pays ${dollars(prizeFor(1, c.level))}</span><br>` : '';
+      const best = bestLine(records?.get(c.id) ?? null, raceClock, ordinal);
+      b.innerHTML = `${courseLine(c)}<span style="flex:1"><b>${i + 1}. ${c.name}</b><br>${level}<span style="opacity:.75;font-size:12px">${km} km · ${c.laps} lap${c.laps > 1 ? 's' : ''} · ${c.short}</span><br>${best ? `<span style="color:#9cf27a;font-size:12px">${best}</span><br>` : ''}`
         + `<span style="color:${i === 0 ? '#ffd23a' : '#9fb3c8'};font-size:12px">${where}</span></span>`;
       b.onclick = () => pick(i);
       el.append(b);
@@ -389,7 +397,7 @@ export function createCourseMenu({ onPick }) {
     /** The d-pad: move the highlight one row (-1 up, +1 down). */
     move(step) { if (!open) return; sel = moveHighlight(sel, items.length, step); mark(); },
     selected: () => sel,
-    items: () => items.map((it) => ({ id: it.course.id, name: it.course.name, km: +(it.course.length / 1000).toFixed(2), laps: it.course.laps, dist: Math.round(it.dist) })),
+    items: () => items.map((it) => ({ id: it.course.id, name: it.course.name, km: +(it.course.length / 1000).toFixed(2), laps: it.course.laps, level: it.course.level ?? 0, dist: Math.round(it.dist) })),
   };
 }
 

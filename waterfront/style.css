@@ -716,14 +716,19 @@ body.playing #perf { top: 109px; }
   position: absolute; top: 74px; right: 18px; width: min(320px, 78vw);
   background: var(--panel); border-left: 3px solid #d4127a; padding: 12px 14px 14px;
   overflow: hidden; z-index: 5;
+  display: flex; flex-direction: column; max-height: calc(100% - 92px); box-sizing: border-box;
 }
+#race-card[hidden] { display: none; }
+/* (a long result scrolls inside the card, so its buttons are always on the screen) */
+#race-card-lines { flex: 0 1 auto; min-height: 0; overflow-y: auto; pointer-events: auto; }
 #race-card small { display: block; color: #ff7cbf; font-size: 11px; letter-spacing: .14em; font-weight: 700; }
 #race-card p { margin: 6px 0 4px; font-size: 14px; line-height: 1.4; color: #fff4d7; }
-#race-card-lines div { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; border-top: 1px solid #ffffff1c; }
+#race-card-lines div { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 3px 0; border-top: 1px solid #ffffff1c; }
 #race-card-lines span { color: #c3d1c2; }
 #race-card-lines b { font: 650 14px/1.2 Menlo, monospace; color: #c9efaf; }
 #race-card-lines b.debt { color: #ff6b6b; }
-#race-actions { display: flex; gap: 8px; margin-top: 10px; }
+#race-actions { display: flex; flex-wrap: wrap; flex: none; gap: 8px; margin-top: 10px; }
+#race-actions #race-next { flex-basis: 100%; border-color: var(--gold); color: var(--gold); }
 #race-actions[hidden] { display: none; }
 #race-actions button { flex: 1; padding: 7px 8px; border: 1px solid #d4127a; background: #2a1222; color: #fff4d7; font: inherit; font-size: 13px; border-radius: 3px; cursor: pointer; }
 #race-actions button:hover, #race-actions button:focus-visible { background: #4a1838; }
@@ -746,7 +751,7 @@ body.playing #perf { top: 109px; }
   #race-place { font-size: 20px; }
   #race-gap { font-size: 12px; }
   #race-clock { font-size: 11px; flex-basis: 100%; }
-  #race-card { top: auto; bottom: 150px; right: 8px; }
+  #race-card { top: auto; bottom: 150px; right: 8px; max-height: calc(100% - 270px); }
   #race-caption { top: 118px; max-width: 86vw; }
   #race-count.digit, #race-count.go { font-size: 84px; }
   #race-count.banner { font-size: 22px; }

@@ -4,7 +4,7 @@
 // "Today's shift" starts from the start menu (a card in #intro) and from the fare run's end card.
 // Every player gets the same 3 fares and race today (daily.mjs). The shift runs its own fares: an
 // arrow and a beacon to the pick-up, a stop there boards the passenger, the fare clock runs to the
-// drop-off; the combo is the fare run's. Then the day's race (race.test({ course })). The end card
+// drop-off; the combo is the fare run's. Then the day's race (race.test({ course, stake: 'dax' })). The end card
 // shows the daily total, today's best, the streak, and with ?board=1 the rank and the top 10.
 // With no board (or no ?board=1) everything but the shared board works, and no request is made.
 import * as THREE from 'three';
@@ -107,7 +107,7 @@ export function attachDaily(ctx) {
   function startRace() {
     const ph = race.info().phase;
     if (ph !== 'idle' && ph !== 'offered') return false;
-    const ok = race.test({ course: shift.race.course });
+    const ok = race.test({ course: shift.race.course, stake: 'dax' });
     if (ok) raceStartedId = race.info().raceId;
     return ok;
   }

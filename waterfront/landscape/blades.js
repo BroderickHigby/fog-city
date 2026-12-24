@@ -100,6 +100,12 @@ float dCam = distance( cameraPosition, root );
 float bladeW = tuftB.y * max( 0.55, dCam / 9.0 ) * step( 0.002, bladeH );
 // Clumps of taller grass spread wider.
 float spread = clamp( 0.85 + tuftB.x * 2.2, 0.9, 1.5 ) * min( 1.0, alive * 3.0 );
+// A mown park lawn (marked by a negative red) is an even carpet: as the tufts thin out with distance,
+// the blades of each one stand farther apart and cover the gaps.
+if ( tuftC.x < 0.0 ) {
+  spread *= 1.4 * clamp( inversesqrt( max( keep, 0.05 ) ), 1.0, 2.6 );
+  bladeW *= 1.35;
+}
 float t = position.y;
 float cy = cos( grassYaw ), sy = sin( grassYaw );
 float lean = bladeLean * ( 0.6 + tuftB.x * 2.0 ) + tuftB.w * 0.5 + under * 1.4;
@@ -127,8 +133,10 @@ varying float vGrassVar;
 // The photographed ground colour under a tuft averages blades, soil and shade. A blade is
 // lighter: green-grey and shaded at the root, sunlit toward the tip. Each blade varies.
 const FRAGMENT_COLOR = /* glsl */ `
-vec3 leafColor = turfColor( vGrass, dot( vGrass, vec3( 0.2126, 0.7152, 0.0722 ) ) );
-vec3 grassRoot = leafColor * vec3( 0.72, 0.79, 0.71 );
+// A park gives the exact colour that its ground shader draws, marked by a negative red.
+bool park = vGrass.r < 0.0;
+vec3 leafColor = park ? abs( vGrass ) : turfColor( vGrass, dot( vGrass, vec3( 0.2126, 0.7152, 0.0722 ) ) );
+vec3 grassRoot = leafColor * ( park ? vec3( 0.86, 0.9, 0.84 ) : vec3( 0.72, 0.79, 0.71 ) );
 vec3 grassTip = leafColor * mix( vec3( 1.08, 1.28, 0.98 ), vec3( 1.62, 1.44, 0.88 ), vGrassVar );
 diffuseColor.rgb = mix( grassRoot, grassTip, smoothstep( 0.0, 0.85, vGrassT ) ) * ( 0.86 + 0.28 * vGrassVar ) * ( 1.0 - 0.14 * grassWet );
 `;
@@ -187,7 +195,7 @@ export function createBladeField(scene, { ground, quality = 'high', wet = { valu
     Object.assign(shader.uniforms, uniforms);
     patchBladeShader(shader);
   };
-  material.customProgramCacheKey = () => 'coastal-grass-blades:v5';
+  material.customProgramCacheKey = () => 'coastal-grass-blades:v6';
   const mesh = new T.Mesh(geometry, material);
   mesh.name = 'Coastal grass blades';
   mesh.frustumCulled = false;
@@ -252,7 +260,7 @@ export function createBladeField(scene, { ground, quality = 'high', wet = { valu
   return {
     mesh,
     uniforms,
-    /** Add a site's turf raster (turf.mjs turfRaster). */
+    /** Add a site's turf raster (turf.mjs turfRaster), or a park's own tufts (park-turf.mjs parkRaster). */
     addSite(raster) {
       rasters.push(raster);
       dirty = true;
@@ -271,7 +279,8 @@ export function createBladeField(scene, { ground, quality = 'high', wet = { valu
       for (const want of list) {
         if (chunks.has(want.key)) continue;
         if (performance.now() - start > spec.budgetMs) break;
-        chunks.set(want.key, { data: chunkTufts(want.raster, want.cx, want.cz, want.raster.ground ?? ground), cx: want.cx, cz: want.cz });
+        const { raster } = want, height = raster.ground ?? ground;
+        chunks.set(want.key, { data: raster.tufts ? raster.tufts(want.cx, want.cz, height) : chunkTufts(raster, want.cx, want.cz, height), cx: want.cx, cz: want.cz });
         generated++;
         dirty = true;
       }

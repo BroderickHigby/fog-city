@@ -551,7 +551,7 @@ async function start() {
   };
   const marine = roads.edges.find(edge => edge.id === 'c19507000');
   const fortView = params.get('view') === 'fort-point' && marine;
-  const approach = fortView && makeRoute({edges:[{...marine,width:marine.widthM}],districts:[]});
+  const approach = fortView && makeRoute({edges:[{...marine,width:marine.widthM}],districts:[{s:0,name:WATERFRONT_STARTS['fort-point']}]});
   const traffic = createTraffic(world, route, roads, intersections),
     parked = createParked(world, roads, route, parking);
   const occupied = (x,z) => !parked.open(x,z,9) || traffic.vehicles.some(v=>Math.hypot(v.state.x-x,v.state.z-z)<12);
@@ -897,7 +897,9 @@ async function start() {
   const settledKerb = (box, at) => !city?.streetLife?.plannedOver || city.streetLife.plannedOver(box) || boxDistance(box, at.x, at.z) > UNPLANNED_STOP_M;
   const dispatch=createCityDispatch(roads,world,parked,{ standing: standingKerbCars, settled: settledKerb }), recentDropStreets=[];
   const dispatchCurbs={contact:(x,z)=>curbs.contact(x,z) || curbs.stream.plannedContact(x,z)};
-  let navigation=cityStart?.route ?? route, leg=0;
+  // (the Fort Point start stands on Marine Drive, 1.7 km past the end of the waterfront route: the HUD and the
+  // Ride along driver read Marine Drive, as a neighborhood start reads its own street; a fare takes over after E)
+  let navigation=cityStart?.route ?? (approach || route), leg=0;
   // Autopilot to the map's waypoint (waterfront/autopilot.mjs): Ride Along's driving on a way to { stop }. Any driver input ends it.
   let autopilot = null, autopilotEnded = null;
   let rules = intersections.forRoute(navigation);
@@ -1889,6 +1891,8 @@ async function start() {
       taxi: { get: () => taxiPark?.car ?? null, set: (c, springs) => { if (taxiPark) { taxiPark.car = c; if (springs) taxiPark.springs = springs; } }, view: cab },
       // (a race holds the streetcars and cable cars short of its course; null lets them go on)
       rails: (held) => { streetcars.setHold?.(held); cablecars.setHold?.(held); },
+      // (the sculptures on a course are away for its race; null puts them back)
+      art: (on) => publicArt.setAside(on),
       // (the opening race keeps kerb-parked cars off its street; [] lets them back)
       kerbCars: (zones) => { city.streetLife?.keepOut?.(zones); parked.keepOut(zones); parkedDirty = true; } },
     springs: c => restingSuspension(wheelSupports(c, tireHeight)),
@@ -2130,6 +2134,7 @@ async function start() {
   // Item 11: the Start race button (top right) and its key: one press, the race starts.
   $('race-start').onclick = () => { race.start(car, raceBlocked()); menu(false); };
   $('race-rematch').onclick = () => race.rematch();
+  $('race-next').onclick = () => race.nextRace(car);
   $('race-back').onclick = () => race.stop(car);
   $('fare').onclick = toggleFare;
   $('hail').onclick = requestRider;
@@ -2370,7 +2375,9 @@ async function start() {
       track('fare_complete',{mode:mode==='tour'?'ride_along':'drive',cents:lastReceipt.amount,metres:lastReceipt.metres});
       meter.settle(fare).then(()=>{lastHud=-1;});
     }
-    if (mode === 'tour' && !autopilot && !fareTarget(fare) && !lettingRiderOut() && simTick>=nextDispatchTick) {
+    // (the Ride along driver takes its next rider: not while the pause menu is open, as the booking
+    // closes the menu under the player; hail-dwell.mjs and fare-run.mjs mayAskRider wait for it too)
+    if (mode === 'tour' && !autopilot && !fareTarget(fare) && !lettingRiderOut() && simTick>=nextDispatchTick && $('options').hidden) {
       nextDispatchTick=simTick+60;
       acceptHail(promenade?.localHail(car,canLoad,true));
     }
