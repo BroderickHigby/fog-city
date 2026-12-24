@@ -16,7 +16,10 @@ import reflectionUrl from '../assets/urban_street_01_512.hdr?url';
 
 const SHADOW = Object.freeze({ px: 2048, half: 46, ahead: 24 });
 
-export function createScene(canvas, { ratio = 2, antialias = true, shadows = true } = {}) {
+/** At most this many pixels are drawn: an iPad's whole screen (5.6 million) needs 200 MB for smooth edges alone. */
+const PIXELS = 2.4e6;
+
+export function createScene(canvas, { ratio = 2, pixels = PIXELS, antialias = true, shadows = true } = {}) {
   const renderer = new T.WebGLRenderer({ canvas, antialias, alpha: false, stencil: false, powerPreference: 'high-performance' });
   installFirstVertex(renderer);
   renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
@@ -27,7 +30,7 @@ export function createScene(canvas, { ratio = 2, antialias = true, shadows = tru
     const width = canvas.clientWidth || innerWidth, height = canvas.clientHeight || innerHeight;
     if (!width || !height) return;
     camera.aspect = width / height; camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, ratio)); renderer.setSize(width, height, false);
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, ratio, Math.sqrt(pixels / (width * height)))); renderer.setSize(width, height, false);
   }
   size();
   new ResizeObserver(size).observe(canvas);

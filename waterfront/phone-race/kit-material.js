@@ -3,6 +3,7 @@
 // (512 and 256 px a layer) and says at each corner which layer it wears, how rough it is and how metallic. So the whole
 // street is a few programs and a few draws, and no picture arrives later.
 import * as T from 'three';
+import { leafLook } from '../../src/render/leaf-look.ts';
 
 const PARS_VERTEX = `
 attribute vec4 fcMat; attribute vec2 fcUv; varying vec4 vFcMat; varying vec2 vFcUv;`;
@@ -54,9 +55,35 @@ export function createKitMaterials(uniforms) {
     solid2: make({ name: 'phone:solid2', side: T.DoubleSide }),
     over: make({ name: 'phone:over', side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
     decal: make({ name: 'phone:decal', side: T.DoubleSide, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 }),
-    leaf: make({ name: 'phone:leaf', side: T.DoubleSide, alphaTest: .42 }),
+    // (light through the leaves, and one normal for both faces: a crown is one volume, as in the full game)
+    leaf: leafLook(make({ name: 'phone:leaf', side: T.DoubleSide, alphaTest: .42 }), { vary: 0 }),
     glass: make({ name: 'phone:glass', side: T.DoubleSide, transparent: true, depthWrite: false }),
   };
+}
+
+// The city far from the race: plain blocks. Rows of windows are drawn over their walls, like the full game's far city
+// (src/render/far-layer.ts); the small picture has mipmaps, so distant floors melt into one tone.
+const FAR_WINDOWS = `
+  vec3 fcSide = normalize(cross(dFdx(vFcWorld), dFdy(vFcWorld)));
+  float fcWall = 1. - smoothstep(.12, .38, abs(fcSide.y));
+  float fcPane = mix(texture2D(fcFloors, vFcWorld.xy / vec2(19.6, 29.2)).r, texture2D(fcFloors, vFcWorld.zy / vec2(19.6, 29.2)).r, smoothstep(.34, .82, abs(fcSide.x)));
+  float fcGlass = fcWall * smoothstep(.012, .09, diffuseColor.b - diffuseColor.r) * smoothstep(24., 105., vFcWorld.y) * fcPane;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.26, .34, .40), fcGlass * .34) * (1. - .42 * fcWall * fcPane);`;
+
+/** The far city's material: colors at the corners, flat faces, windows from a 64 px picture. */
+export function createFarMaterial() {
+  const px = 64, data = new Uint8Array(px * px * 4);
+  for (let y = 0; y < px; y++) for (let x = 0; x < px; x++) { const u = x % 8, v = y % 8, pane = v > 2 && v < 7 && u > 0 && u < 7; data.set([pane ? 215 : v === 0 ? 135 : 20, 0, 0, 255], 4 * (y * px + x)); }
+  const floors = new T.DataTexture(data, px, px);
+  Object.assign(floors, { name: 'phone-far-floors', wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, magFilter: T.LinearFilter, minFilter: T.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 4, needsUpdate: true });
+  const material = new T.MeshStandardMaterial({ name: 'phone-far', vertexColors: true, flatShading: true, roughness: .92 });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.fcFloors = { value: floors };
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFcWorld;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFcWorld = position;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFcWorld; uniform sampler2D fcFloors;').replace('#include <color_fragment>', '#include <color_fragment>' + FAR_WINDOWS);
+  };
+  material.customProgramCacheKey = () => 'phone-far:1';
+  return material;
 }
 
 /** A stack of pictures on the GPU, filled layer by layer from strips (each strip: layers one under the other). */

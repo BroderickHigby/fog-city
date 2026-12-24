@@ -7,6 +7,7 @@ import { wheelRollSpeed, wheelSteer } from '../tire-feedback.mjs';
 import { wheelTravel } from '../driving-pose.mjs';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import playerUrl from './car/foschia-spider.glb?url';
+import driverUrl from './car/foschia-driver.glb?url';
 import shadowUrl from '../assets/cab/cab-contact-shadow.png?url';
 
 const WHEELS = ['FL', 'FR', 'RL', 'RR'];
@@ -20,10 +21,11 @@ function contactShadow(anisotropy, width = 2.5, length = 5.1) {
   return mesh;
 }
 
-/** The player's car. */
-export async function createPlayerCar({ scene, renderer }, { url = playerUrl, lift = .225, paint = null } = {}) {
-  const { scene: model } = await createGltfLoader(renderer).loadAsync(url), chassis = new T.Group(), body = new T.Group();
+/** The player's car, with its driver at the wheel. */
+export async function createPlayerCar({ scene, renderer }, { url = playerUrl, driver = driverUrl, lift = .225, paint = null } = {}) {
+  const loader = createGltfLoader(renderer), { scene: model } = await loader.loadAsync(url), chassis = new T.Group(), body = new T.Group();
   chassis.name = 'player-car'; chassis.add(body); body.add(model); scene.add(chassis);
+  if (driver) body.add((await loader.loadAsync(driver)).scene);
   const wheels = WHEELS.map((id) => {
     const node = model.getObjectByName('wheel_' + id);
     if (!node) return null;
@@ -31,7 +33,7 @@ export async function createPlayerCar({ scene, renderer }, { url = playerUrl, li
     hub.position.copy(node.position); chassis.add(hub); hub.add(node); node.position.set(0, 0, 0);
     return { hub, node, y: hub.position.y, front: id[0] === 'F', radius: node.userData.radius ?? .34, roll: 0 };
   });
-  model.traverse((o) => {
+  body.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = !o.material.transparent; o.receiveShadow = !o.material.transparent;
     if (o.material.name === 'paint') { if (paint) o.material.color.set(paint); o.material.envMapIntensity = 1.7; }
@@ -42,7 +44,9 @@ export async function createPlayerCar({ scene, renderer }, { url = playerUrl, li
   if (stop) stop.emissiveIntensity = 0;
   const shadow = contactShadow(4);
   shadow.position.y = .02; chassis.add(shadow);
-  const wheel = model.getObjectByName('steering_wheel'), arch = new T.Vector3();
+  // His hands are still, so with him in the car the steering wheel turns only a little; he looks into the curve.
+  const wheel = model.getObjectByName('steering_wheel'), head = body.getObjectByName('driver_head'), arch = new T.Vector3();
+  const perSteer = (wheel?.userData.radPerSteer ?? -.75) * (head ? .2 : 1);
   return {
     chassis, model, shadow,
     /** The car at pose c with its springs (as vehicle.js does it for the full game's cars). */
@@ -57,7 +61,8 @@ export async function createPlayerCar({ scene, renderer }, { url = playerUrl, li
         w.hub.rotation.y = -angle;
         w.node.rotation.x = (w.node.rotation.x - wheelRollSpeed(c, i, angle) * dt / w.radius) % (2 * Math.PI);
       });
-      if (wheel) wheel.rotation.z = (wheel.userData.radPerSteer ?? -.75) * (c.steer ?? 0);
+      if (wheel) wheel.rotation.z = perSteer * (c.steer ?? 0);
+      if (head) head.rotation.y += (-.3 * (c.steer ?? 0) - head.rotation.y) * Math.min(1, dt * 5);
     },
   };
 }

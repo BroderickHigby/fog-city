@@ -3,12 +3,12 @@
 // drawn (the bake wrote down from which 85 m of the route each piece can be seen).
 import * as T from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { createKitMaterials, createStack, fillStack } from './kit-material.js';
+import { createFarMaterial, createKitMaterials, createStack, fillStack } from './kit-material.js';
 
 const NAMES = { p: 'position', nr: 'normal', c: 'color', m: 'fcMat', uv: 'uv', fa: '_facade', bu: '_building', fr: '_frontage', gr: '_ground' };
 const ARRAYS = { f: Float32Array, b: Int8Array, B: Uint8Array };
 /** Which parts a test may leave out (?parts=road,ground,...). */
-export const PARTS = Object.freeze({ road: ['roadUv', 'road', 'ground', 'over', 'decal'], city: ['building'], street: ['solid', 'solid2', 'leaf', 'glass'], trees: ['treeBark', 'treeLeaf'] });
+export const PARTS = Object.freeze({ road: ['roadUv', 'road', 'ground', 'over', 'decal'], city: ['building', 'far'], street: ['solid', 'solid2', 'leaf', 'glass'], trees: ['treeBark', 'treeLeaf'] });
 const TREE_M = Object.freeze({ near: 26, mid: 95, hide: 900 }); // metres from the camera where each tree shape ends
 
 const drop = function () { this.array = null; };
@@ -58,7 +58,7 @@ export async function loadStreet({ renderer, shared, base, parts = null, shadows
   }
   step('street-pictures');
   const kit = createKitMaterials(uniforms);
-  const materialOf = { roadUv: shared.roadUv, road: shared.road, ground: shared.ground, building: shared.buildingFlat, treeBark: kit.solid, treeLeaf: kit.leaf, ...kit };
+  const materialOf = { roadUv: shared.roadUv, road: shared.road, ground: shared.ground, building: shared.buildingFlat, treeBark: kit.solid, treeLeaf: kit.leaf, far: createFarMaterial(), ...kit };
   const order = { roadUv: 1, road: 2, over: 3, decal: 4, glass: 6 };
   const group = new T.Group(), pieces = [], trees = [];
   group.name = 'phone-street';
@@ -71,8 +71,8 @@ export async function loadStreet({ renderer, shared, base, parts = null, shadows
     for (const { geometry, lo, hi, near } of shapes) {
       const mesh = new T.Mesh(geometry, material);
       mesh.name = 'street:' + cls; mesh.matrixAutoUpdate = false; mesh.renderOrder = order[cls] ?? 0;
-      mesh.castShadow = shadows && Boolean(near) && /^(solid|building|leaf)/.test(cls);
-      mesh.receiveShadow = shadows && Boolean(near) && cls !== 'glass';
+      mesh.castShadow = shadows && near === 1 && /^(solid|building|leaf)/.test(cls); // (2: part of a tower)
+      mesh.receiveShadow = shadows && near > 0 && cls !== 'glass';
       group.add(mesh); pieces.push({ mesh, lo, hi });
     }
     await new Promise((done) => setTimeout(done)); // (the loading picture moves on)

@@ -5,7 +5,7 @@
 //   ?drive=1          the race starts and drives by itself, again and again (&minutes=10: until then)
 //   ?parts=road,city  only these parts of the street (street.js PARTS); ?parts= none
 //   ?looks=0          without the pieces made from street photos (looks/)
-//   ?cars=6 &sky=0 &shadows=0 &ratio=1.5 &pictures=low   fewer or lighter things
+//   ?cars=6 &sky=0 &shadows=0 &ratio=1.5 &pixels=1500000 &pictures=low   fewer or lighter things
 //   ?perf=1           window.__phoneRace: the game's own objects, to look into it
 import * as T from 'three';
 import { createPhoneRace, DT, HZ } from './race.mjs';
@@ -60,7 +60,7 @@ async function boot() {
   const race = createPhoneRace(data, { seed: number('seed', 1), cars: Math.max(2, Math.min(8, number('cars', 6))) });
   step('data');
 
-  const view = createScene($('view'), { ratio: number('ratio', 2), shadows }), { renderer, scene, camera } = view;
+  const view = createScene($('view'), { ratio: number('ratio', 2), pixels: number('pixels', undefined), shadows }), { renderer, scene, camera } = view;
   renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fail(new Error('graphics lost')); });
   const light = query.get('sky') === '0' ? null : await createSky(view, { shadows, plain: query.get('sky') !== 'full' });
   if (!light) { scene.background = new T.Color('#8fb4cf'); scene.add(new T.HemisphereLight('#dbe8f2', '#6d675c', 2.4)); }
