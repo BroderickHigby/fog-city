@@ -84,6 +84,15 @@ body.sticky-shift #trip-meter{display:none!important}
 body.sticky-finish #race-card,body.sticky-finish #race-count{display:none!important}
 #intro button#sticky-intro-race{background:#f7c774;color:#16272b;font-weight:700}
 @media (max-width:640px){#sticky-fare{top:auto;bottom:150px;right:8px}}
+/* A phone or a tablet: the shift's box is small and has the trip meter's place, under Menu and beside the map. Lower down it lay on
+   "Take the wheel", Drift, Boost and Get out. The rider's line stands above the sticks already (#lively-caption). */
+@media (pointer:coarse){#sticky-fare{top:calc(var(--pad-top) + 53px);bottom:auto;right:var(--pad-right);width:auto;max-width:min(230px,calc(100vw - var(--pad-left) - var(--pad-right) - var(--map-width) - 10px));padding:5px 10px;border-radius:10px}
+#sticky-fare small{font-size:11px;letter-spacing:0;text-transform:none}#sticky-fare .clock{font-size:22px}#sticky-fare .clock.word{font-size:16px;line-height:1.4}#sticky-fare .combo{font-size:18px}
+#sticky-fare .mood{display:none}#sticky-fare .moves{margin-top:2px;font-size:12px;line-height:1.15}
+body:has(#sticky-fare:not([hidden])) #hud #hud-messages{top:calc(var(--pad-top) + var(--fare-message-offset,124px))}}
+/* (a phone held sideways: a line of Bay FM stands between the map and the box, under the short message) */
+@media (pointer:coarse) and (max-height:480px) and (min-width:510px){#sticky-fare{max-width:clamp(144px,28vw,212px)}
+body:has(#sticky-fare:not([hidden])) #hud:has(#race-status[hidden]) #race-caption{top:calc(var(--pad-top) + 84px);left:calc(var(--pad-left) + var(--map-width) + 8px);right:calc(var(--pad-right) + var(--status-width) + 8px);width:fit-content;max-width:none;margin-inline:auto;transform:none}}
 @media (pointer:coarse){body:has(#race-status:not([hidden])) #sticky-next{display:none}}
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape){body:has(#race-caption:not([hidden])) #sticky-next,body:has(#act-hint:not(.gone)) #sticky-next{display:none}}
 `;
