@@ -232,13 +232,13 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
         return;
       }
       case 'reported': return;
-      case 'honk': { const p = room.players.get(m.i); if (p && !hiddenSlot(m.i)) ui.toast(p.name + ' honked'); return; }
+      case 'honk': { const p = room.players.get(m.i); if (p && !hiddenSlot(m.i)) ui.toast(p.name + ' honked', { passing: true }); return; }
       case 'tag': onTag(m); return;
       case 'say': {
         const p = room.players.get(m.i);
         if (!p || !isSay(m.k) || hiddenSlot(m.i)) return;
         views.say(m.i, SAY[m.k]);
-        ui.toast(p.name + ': ' + SAY[m.k]);
+        ui.toast(p.name + ': ' + SAY[m.k], { passing: true });
         return;
       }
       case 'race': {
@@ -381,7 +381,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     if (Date.now() - saidAt < SAY_EVERY_MS) return { ok: false, message: 'One moment.' };
     if (!link?.send({ t: 'say', k })) return { ok: false, message: 'Not connected to the room.' };
     saidAt = Date.now();
-    ui.toast('You: ' + SAY[k]);
+    ui.toast('You: ' + SAY[k], { passing: true });
     return { ok: true };
   }
   function propose(courseId) {

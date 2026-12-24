@@ -2,6 +2,7 @@
 // sign-in, starting a race), opened from the start menu and from a button beside Menu; and, over the
 // drive, the race offer, the countdown, the position line, the standings and the result. Nothing here
 // stops the drive: every card sits to the side and goes away by itself.
+import { QUIET, createNotes } from './quiet.mjs';
 import { MP, MP_KEYS, ONLINE, capacity, ordinal, raceTime } from './protocol.mjs';
 import { createSay } from './say-view.js';
 import { createTagView } from './tag-view.js';
@@ -84,6 +85,7 @@ const STYLE = `
 #mp-toasts { position: absolute; left: 26px; bottom: 300px; display: flex; flex-direction: column; gap: 4px; pointer-events: none; z-index: 4; }
 #mp-toasts div { padding: 5px 10px; background: var(--panel, rgba(15,26,29,.87)); border-left: 2px solid #58c7ff; border-radius: 3px; font-size: 13px; color: #eef2e6; animation: mp-toast 5s forwards; }
 @keyframes mp-toast { 0% { opacity: 0; transform: translateY(6px); } 6% { opacity: 1; transform: none; } 85% { opacity: 1; } 100% { opacity: 0; } }
+body:is(${QUIET.map((name) => '.' + name).join(', ')}) :is(#mp-open, #mp-offer, #mp-tag-card, #mp-toasts) { display: none; }
 @media (max-width: 720px) { #mp-standings { top: 104px; left: 10px; } #mp-toasts { left: 10px; bottom: 250px; } #mp-count { font-size: 78px; } #mp-panel { top: 56px; right: 12px; } }
 `;
 
@@ -287,6 +289,16 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
   const standings = el('ol', { id: 'mp-standings', hidden: true, ariaLabel: 'Race order' });
   const toasts = el('div', { id: 'mp-toasts', ariaLive: 'polite' });
   hud?.append(offer, result, status, count, standings, toasts);
+  let waiting = null; // (the timer that looks whether held notes may show)
+  const notes = createNotes({
+    isQuiet: () => QUIET.some((name) => document.body.classList.contains(name)),
+    show(text) {
+      const item = el('div', { textContent: text });
+      toasts.append(item);
+      while (toasts.childElementCount > 4) toasts.firstElementChild.remove();
+      setTimeout(() => item.remove(), 5200);
+    },
+  });
 
   let shownCount = null, shownStandings = '', shownStatus = '', shownOffer = '', shownResult = null, lastRoom = null, lastLink = 'open';
   const names = (list, ctx) => list.map((i) => (ctx.nameOf ? ctx.nameOf(i) : ctx.players.get(i)?.name)).filter(Boolean);
@@ -462,11 +474,10 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
     },
     /** The drivers online (online-store.mjs driversOnline: [{ id, name, pid }]); the panel lists those outside the room. */
     setOnline(list) { online = list; showOnline(); },
-    toast(text) {
-      const item = el('div', { textContent: text });
-      toasts.append(item);
-      while (toasts.childElementCount > 4) toasts.firstElementChild.remove();
-      setTimeout(() => item.remove(), 5200);
+    /** A note at the edge of the screen. passing: not worth showing later (quiet.mjs). */
+    toast(text, options) {
+      notes.add(text, options);
+      if (!notes.flush()) waiting ??= setInterval(() => { if (notes.flush()) { clearInterval(waiting); waiting = null; } }, 1000);
     },
     info: () => ({ open: !panel.hidden, note: note.textContent, offer: offer.hidden ? null : offerText.textContent, count: count.hidden ? null : count.textContent, status: status.hidden ? null : status.textContent,
       standings: standings.hidden ? null : [...standings.children].map((li) => li.textContent), result: result.hidden ? null : [...resultList.children].map((li) => li.textContent), button: openBtn.textContent, tag: tagView.info(),
