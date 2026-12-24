@@ -21,6 +21,7 @@ import { build as buildPalms } from './looks/palms.js';
 import { build as buildThings, replacedThing } from './looks/things.js';
 import { build as buildParked } from './looks/parked.js';
 import { build as buildBarriers } from './looks/barriers.js';
+import { build as buildFinish } from './looks/finish.js';
 import PARKED from './looks/parked.json';
 import { weather, weatherWalks } from './looks/surfaces.js';
 import { dressHomes } from './looks/homes.js';
@@ -99,7 +100,7 @@ async function boot() {
   if (wear) weatherWalks(streetView.group);
   scene.add(streetView.group);
   // The pieces made from street photos. The race street's own road is one of them: the packed street leaves it out.
-  const looks = query.get('looks') === '0' ? [] : await Promise.all([buildRoad, buildFronts, buildPalms, buildThings, buildParked, buildBarriers].map((build) => build({ scene, renderer, camera, data, ground: race.ground, places: race.barriers, shadows })));
+  const looks = query.get('looks') === '0' ? [] : await Promise.all([buildRoad, buildFronts, buildPalms, buildThings, buildParked, buildBarriers, buildFinish].map((build) => build({ scene, renderer, camera, data, ground: race.ground, places: race.barriers, shadows })));
   const player = await createPlayerCar(view, { lift: .205 }), effects = createEffects(scene, player.body, race.ground);
   const models = new Map(race.entries.map((entry) => [entry, drawn(entry)])), driven = [...models.values(), ...race.rivals.map((it) => models.get(it.entry) ?? drawn(it.entry))];
   // (nothing loads after the start: every shape of every rival's car is here first)
@@ -237,6 +238,11 @@ async function boot() {
   if (query.get('perf') === '1') window.__phoneRace = { follow, looks, race, renderer, scene, camera, street: streetView, light, trace, hud, sound, player, effects, rivals, view, T, draw, tick, go, hold, lookAt, boom: (speed) => { follow.rig.boom = boom(speed); }, HZ };
   step('ready', numbers());
   if (failed) return;
+  if (query.get('cost') === '1') { // (a test of the picture alone: cost.js)
+    const { measureCost } = await import('./cost.js');
+    await measureCost({ renderer, scene, camera, lookAt, trace, view, pictures: number('pictures', 10), places: query.get('places')?.split(',').map(Number) });
+    done = true; trace.step('done', numbers()); return;
+  }
   hud.show('title'); last = performance.now();
   requestAnimationFrame(frame);
   if (drives) setTimeout(go, 1500);

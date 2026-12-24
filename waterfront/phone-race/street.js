@@ -74,7 +74,11 @@ export async function loadStreet({ renderer, shared, base, parts = null, without
   step('street-pictures');
   const kit = createKitMaterials(uniforms);
   const materialOf = { roadUv: shared.roadUv, road: shared.road, ground: shared.ground, building: shared.buildingFlat, treeBark: kit.solid, treeLeaf: kit.leaf, far: createFarMaterial(), ...kit };
-  const order = { roadUv: 1, road: 2, over: 3, decal: 4, glass: 6 };
+  // What covers much goes first, so the chip leaves out what lies behind it. The open ground and the leaves go last: their
+  // programs throw pixels away (`discard`), so the chip works on every pixel of theirs that nothing nearer covers already.
+  // The ground lies under every road: drawn first, it cost a third of the whole picture and nobody saw it.
+  const order = { roadUv: 1, road: 2, over: 3, ground: 4, leaf: 5, decal: 4, glass: 6 };
+  Object.assign(shared.ground, { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2 }); // (where it is as high as a walk, the walk stays on top)
   const group = new T.Group(), pieces = [], trees = [];
   group.name = 'phone-street';
   const treeShapes = {};
@@ -108,7 +112,7 @@ export async function loadStreet({ renderer, shared, base, parts = null, without
         k.lods[lod] = shape ? Object.entries(shape).filter(([, i]) => i >= 0).map(([part, i]) => {
           const cls = part === 'bark' ? 'treeBark' : 'treeLeaf', mesh = new T.InstancedMesh(treeShapes[cls][i].geometry, materialOf[cls], k.places.length);
           mesh.name = `street:tree-${kind}:${lod}:${part}`; mesh.instanceMatrix.setUsage(T.DynamicDrawUsage); mesh.setColorAt(0, new T.Color(1, 1, 1));
-          mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = shadows && lod !== 1; mesh.receiveShadow = shadows;
+          mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = shadows && lod !== 1; mesh.receiveShadow = shadows; mesh.renderOrder = part === 'bark' ? 0 : order.leaf;
           group.add(mesh); return mesh;
         }) : [];
       }

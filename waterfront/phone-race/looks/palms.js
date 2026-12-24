@@ -69,7 +69,7 @@ export async function build({ scene, data, ground, shadows = true }) {
     const palm = new T.InstancedBufferAttribute(new Float32Array(places.length * 2), 2); palm.setUsage(T.DynamicDrawUsage); g.setAttribute('palm', palm);
     const mesh = new T.InstancedMesh(g, leafy, places.length);
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage); mesh.customDepthMaterial = shade; mesh.frustumCulled = false; mesh.count = 0;
-    mesh.name = `phone-palms:${i}`; mesh.castShadow = shadows && i < 2; mesh.receiveShadow = shadows && i < 1; group.add(mesh); bytes += places.length * 72;
+    mesh.name = `phone-palms:${i}`; mesh.castShadow = shadows && i < 2; mesh.receiveShadow = shadows && i < 1; mesh.renderOrder = 5; group.add(mesh); bytes += places.length * 72;
     return { mesh, palm, to: level.to, triangles: s.index.length / 3 };
   });
   group.name = 'phone-palms'; scene.add(group);

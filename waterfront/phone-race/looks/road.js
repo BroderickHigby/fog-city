@@ -20,9 +20,12 @@ float dash( float s, float on, float period, float px ) {
   return mix( hard, on / period, smoothstep( period * .25, period * .6, px ) );
 }`;
 
+const BIKES_END = 2026; // metre of the race where the bike lane ends: the road gets too narrow for it
 const ROAD = /* glsl */ `
+#define BIKES_END ${BIKES_END}.
 float d = vRoad.x, s = vRoad.y, ahead = vRoad.z, code = abs( vRoad.w ), width = mod( code, 100. );
 bool lights = code > 100., oneWay = vRoad.w > 0., crossing = ahead < 0.;
+bool bikes = oneWay && width > 11. && s < BIKES_END; // the bike lane of The Embarcadero
 float pd = max( fwidth( d ), .002 ), ps = max( fwidth( s ), .002 );
 float close = 1. - smoothstep( 18., 60., vFar );
 vec3 fine = texture2D( roadMap, vAt * .5 ).rgb, wide = texture2D( roadMap, vAt.yx * .043 ).rgb, broad = texture2D( roadMap, vAt * .0117 + .31 ).rgb;
@@ -30,7 +33,7 @@ float grain = ( fine.r - .5 ) * close, left = width - d;
 
 // Aged asphalt: warm mid gray, lighter where tires polish it, darker where oil drips between them.
 float tone = .128 * ( 1. + ( wide.g - .5 ) * .34 + ( broad.g - .5 ) * .42 + grain * .95 );
-float lane0 = oneWay ? ( width > 12. ? 3.9 : 2.3 ) : 2.35, lanes = oneWay ? ( width > 12. ? 3. : width > 9. ? 2. : 1. ) : ( width > 14. ? 4. : 2. );
+float lane0 = oneWay ? ( bikes ? 3.9 : 2.3 ) : 2.35, lanes = oneWay ? ( width > 12. ? 3. : width > 9. ? 2. : 1. ) : ( width > 14. ? 4. : 2. );
 float edge0 = oneWay ? .5 : lane0, laneW = ( width - lane0 - edge0 ) / lanes, inLane = ( d - lane0 ) / laneW, lane = floor( inLane );
 float mid = abs( fract( inLane ) - .5 ) * laneW, onLane = step( 0., inLane ) * step( inLane, lanes );
 if ( ! crossing ) {
@@ -64,9 +67,10 @@ if ( ! crossing ) {
   float marks = max( dash( s, 2.1, 7.3, ps ), solid ) * gate;
   if ( oneWay ) {
     for ( float i = 1.; i < lanes; i ++ ) white = max( white, line( d - lane0 - i * laneW, .13, pd ) * marks );
-    if ( width > 12. ) { // parking, then the bike lane
+    if ( bikes ) { // parking, then the bike lane
       white = max( white, max( line( d - 2.3, .11, pd ), line( d - 3.9, .15, pd ) ) * gate );
       green = span( d, 2.38, 3.82, pd ) * ( halt ? 1. - span( ahead, -1., 1.2, ps ) : 1. );
+      green *= mix( 1., dash( s, 1.2, 2.4, ps ), step( BIKES_END - 24., s ) ); // it ends in blocks, not in a hard edge
     }
     yellow = line( left - .55, .11, pd ) * gate;
   } else {
@@ -82,6 +86,11 @@ if ( ! crossing ) {
   float deep = - ahead; // ladder crosswalks at both sides of the crossing
   float bars = dash( d + .3, .61, 1.22, pd ) * span( deep, 1.6, 4.6, ps );
   white = bars * ( lights ? 1. : .0 );
+  // The bike lane goes on over the crossing as green blocks between two broken lines.
+  if ( bikes ) {
+    float clear = lights ? smoothstep( 5.2, 5.3, deep ) : 1., block = dash( s, 1.2, 2.4, ps ) * clear;
+    green = span( d, 2.38, 3.82, pd ) * block; white = max( white, max( line( d - 2.3, .11, pd ), line( d - 3.9, .15, pd ) ) * block );
+  }
 }
 // Paint wears off: along the cracks, on the grain, more in some places.
 float worn = smoothstep( .3, .62, .5 + grain * 1.1 + ( .5 - wide.g ) * .55 + ( broad.g - .5 ) * .5 + .12 );
@@ -113,7 +122,7 @@ function paint(material, body, map, rough) {
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>' + HEAD + LINES)
       .replace('#include <color_fragment>', body).replace('#include <roughnessmap_fragment>', `float roughnessFactor = ${rough};`);
   };
-  material.customProgramCacheKey = () => 'phone-look:' + material.name + ':3';
+  material.customProgramCacheKey = () => 'phone-look:' + material.name + ':4';
   return material;
 }
 
