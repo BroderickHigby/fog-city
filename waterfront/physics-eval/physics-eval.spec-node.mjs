@@ -8,10 +8,12 @@ import { rows, showRange } from './eval.mjs';
 const KNOWN = new Set([
   // car handling (src/sim/race-driving.ts, reference-driving.ts, car.ts, suspension.mjs)
   'race-stop', 'rival-stop', 'race-corner-40', 'race-corner-60', 'rival-corner-40', 'rival-corner-60', 'rival-grip',
-  'street-corner-40', 'street-corner-60', 'tip-over', 'rollover-slide',
+  'street-corner-40', 'street-corner-60', 'rollover-slide',
   'side-hit-spin-45', 'wall-5',
   // on purpose (owner, 2026-12-24: the cars bounced too much, the springs felt light and loose)
   'bounce',
+  // on purpose (owner, the same day: jumps must be more fun): the player's car kicks off the lip and falls a little slower
+  'street-jump-time', 'street-jump-length', 'race-jump-time', 'race-jump-length',
 ]);
 
 const list = await rows();

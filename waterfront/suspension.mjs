@@ -4,6 +4,8 @@ import { CAR, makeCar } from '../src/sim/car.ts';
 import { ROOF_STEP_M } from '../src/sim/world.ts';
 import { CURB_BASE_LIFT } from './curbs.mjs';
 import { KERB, FLOOR, tyreSupport, edgeLoss, floorGround, floorForce, floorSlide } from './kerb-physics.mjs';
+import { fly, FLIGHT } from './flight.mjs';
+import { startRoll, stepRoll, shown, uprightness, inFrame, bearing } from './rollover.mjs';
 
 export const wheelOffsets = [
   [-0.82, -1.33],
@@ -41,7 +43,7 @@ const clamp = (value, limit) => Math.max(-limit, Math.min(limit, value));
 // placement or a roof step) stay rigid, as before.
 const planeLimit = [4, 2, 2];
 const follow = 2 * Math.PI * 3.5;
-const settled = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+const settledTerrain = [0, 0, 0, 0, 0, 0, 0, 0, 0];
 function planeRate(car, before, dt) {
   if (!before || !(dt > 0) || !car.grounded || !before.grounded) return null;
   return [
@@ -56,9 +58,9 @@ const terrainLag = (t, k) => -(t[3 * k + 1] + 3 * follow * t[3 * k]);
 // body keeps its world velocity through it, then settles back onto the plane.
 function followTerrain(previous, rate, dt) {
   const last = previous.planeRate ?? null,
-    t = [...(previous.terrain ?? settled)];
+    t = [...(previous.terrain ?? settledTerrain)];
   if (rate && last) for (let k = 0; k < 3; k++) t[3 * k + 2] += rate[k] - last[k];
-  if (t.every((v) => Math.abs(v) < 1e-7)) return [...settled];
+  if (t.every((v) => Math.abs(v) < 1e-7)) return [...settledTerrain];
   const steps = Math.max(1, Math.ceil(dt * 240)),
     h = dt / steps;
   for (let sub = 0; sub < steps; sub++)
@@ -173,8 +175,9 @@ export const TUMBLE = Object.freeze({
   least: 25 * Math.PI / 180, // a big hit must be able to lift the body this far, or it stays a small hit
   tipSpeed: 6, // m/s: a tip past RIGHTING.from at this speed or more, with the turn to go over, is a crash
   // The body box about its centre of mass (m): half width, half length, centre above the tyres' contact
-  // and below the roof; the body's own pivot (vehicle.js: the chassis origin) is `pivot` over the road.
-  halfWidth: .92, halfLength: 2.25, below: .55, above: .95, pivot: .205,
+  // and below the roof; the body's own pivot (vehicle.js: the chassis origin) is `pivot` over the road, at the foot of
+  // the tires. (It was .205, the lift of the drawn road over the sim's: a car on its roof lay that deep in the asphalt twice over.)
+  halfWidth: .92, halfLength: 2.25, below: .55, above: .95, pivot: 0,
   k2: Object.freeze({ roll: .5, pitch: 1.5 }), // m^2: radius of gyration squared about the centre
   slap: .5, // the share of the turn that goes on when a face hits the road
   // (owner, 2026-12-04: "make the car actually come down a little bit faster": a body near its balance point crept
@@ -266,11 +269,45 @@ function posed(s, t) {
   const shown = Math.atan2(Math.sin(t.angle), Math.cos(t.angle)); // (-pi, pi]: driving-pose.mjs mixes it the short way round
   return { ...s, tumble: t, offset: base.offset + offset, roll: t.axis === 'roll' ? shown : base.roll, pitch: t.axis === 'pitch' ? shown : base.pitch,
     spring: [base.offset, base.pitch, base.roll], velocity: 0, rollRate: t.axis === 'roll' ? t.rate : 0, pitchRate: t.axis === 'pitch' ? t.rate : 0,
-    normalLoad: [0, 0, 0, 0], groundedWheels: 0, traction: 0.012, atRest: false, tip: null, planeRate: null, terrain: [...settled] };
+    normalLoad: [0, 0, 0, 0], groundedWheels: 0, traction: 0.012, atRest: false, tip: null, planeRate: null, terrain: [...settledTerrain] };
 }
 
 /** True when the tumble's face is the wheels (a whole number of turns). */
 const onWheels = (angle) => Math.abs(angle - 2 * Math.PI * Math.round(angle / (2 * Math.PI))) < TUMBLE.settleAngle;
+
+/**
+ * One tick of the player's own rollover (rollover.mjs: the whole body, on the real ground). The tumble keeps the fields
+ * the game reads (angle: how far it has turned; settled, flipped, righting, still, slow, reset); `turn` in the
+ * suspension is the body for drawing.
+ */
+function stepPlayerRoll(car, previous, contact, dt, { ground, closed = false }) {
+  const t0 = previous.tumble;
+  const height = (x, z) => ground(x, z) + Math.max(0, contact(x, z));
+  const b0 = t0.body ?? startRoll({ ...car, pitch: t0.axis === 'pitch' ? 0 : car.pitch }, { [t0.axis]: t0.angle, offset: 0 }, { [t0.axis]: t0.rate });
+  const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
+  const n = stepRoll(b0, { x: car.x, z: car.z, vx: sin * car.speed + cos * car.lateral, vz: -cos * car.speed + sin * car.lateral, ground: height, closed, dt });
+  const body = n.body, up = uprightness(body.q);
+  // (the heading follows the nose as it stands up; while it rolls it stays, and the camera with it)
+  const heading = n.done ? bearing(body.q) : car.heading;
+  let next = { ...car, ...inFrame(heading, n.vx, n.vz), yawRate: 0 };
+  if (heading !== car.heading) next.heading = car.heading + Math.atan2(Math.sin(heading - car.heading), Math.cos(heading - car.heading));
+  const supports = wheelSupports(next, contact);
+  if (n.done) {
+    // Its tires have it again: what sideways slide is left mostly goes, so it drives off and does not trip over them.
+    next.lateral *= .35;
+    const rest = restingSuspension(supports);
+    return { car: next, suspension: { ...rest, atRest: false, velocity: -Math.min(FLIGHT.press, Math.max(.6, body.hit)), impact: Math.min(1, body.hit / 5) } };
+  }
+  const settled = body.lies > 0 || Boolean(body.swing), flipped = up < .5;
+  const planar = Math.hypot(n.vx, n.vz);
+  const tumble = { ...t0, t: t0.t + dt, body, angle: Math.sign(t0.rate || t0.angle || 1) * body.turned, settled, flipped,
+    righting: body.swing ? { from: 0, to: 0 } : null, still: settled && planar < TUMBLE.stillSpeed ? t0.still + dt : 0, slow: body.lies, reset: t0.t >= TUMBLE.most };
+  const turned = shown(body, car.y), base = restingSuspension(supports);
+  return { car: next, suspension: { ...previous, supports, tumble, turn: turned, offset: Math.max(0, turned.high - .5), roll: 0, pitch: 0, spring: [base.offset, base.pitch, base.roll],
+    velocity: 0, rollRate: 0, pitchRate: 0, normalLoad: [0, 0, 0, 0], groundedWheels: 0, traction: .012, atRest: false, tip: null, planeRate: null, terrain: [...settledTerrain],
+    // (each slap on the road is a hit of its own for the sound, the shake and the pad)
+    impact: Math.max(Math.min(1, body.hit / 6), previous.impact * Math.exp(-12 * dt)) } };
+}
 
 /** One tick of a tumble: the box turns and slaps, the car slides and slows. Returns { car, suspension }. */
 function stepTumble(car, previous, contact, dt) {
@@ -344,16 +381,33 @@ export function restingSuspension(heights = roadTires) {
     impact: 0,
     atRest: heights.every((h) => h === heights[0]),
     planeRate: null,
-    terrain: [...settled],
+    terrain: [...settledTerrain],
   };
 }
 
 // The pose callers see is the spring travel plus the terrain lag. The springs,
 // tire loads, traction and curb pushes step exactly as they do without it.
-export function stepCurb(car, previous, contact, dt, before) {
-  if (previous.tumble) return stepTumble(car, previous, contact, dt);
+// `fly`: { ground(x, z), player, closed } from the game's step: the body turns to its landing in the air, and the player's
+// car lands with its weight and goes over as a whole body. Without it (a parked car, a bare test) the springs alone.
+export function stepCurb(car, previous, contact, dt, before, air = null) {
+  if (previous.tumble) return air?.player && !previous.tumble.putBack ? stepPlayerRoll(car, previous, contact, dt, air) : stepTumble(car, previous, contact, dt);
+  let flight = null;
+  if (air && car.grounded === false) ({ car, air: flight } = fly(car, before ?? car, previous.flight ?? null, air.ground, dt, air.player));
+  else if (air?.player && previous.flight && car.grounded !== false) {
+    // Touchdown: the springs take the fall.
+    const fall = Math.min(FLIGHT.press, car.landingSpeed ?? 0);
+    // (and the angle it came down at: one corner first, then the body swings level)
+    const [offset, pitch, roll] = previous.spring ?? [previous.offset, previous.pitch, previous.roll];
+    const short = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+    previous = { ...previous, velocity: -fall, atRest: false, spring: [offset, pitch + short((before ?? car).pitch - car.pitch), roll - short((before ?? car).roll - car.roll)] };
+  }
   const [offset, pitch, roll] = previous.spring ?? [previous.offset, previous.pitch, previous.roll];
   const result = stepSprings(car, { ...previous, offset, pitch, roll }, contact, dt, before);
+  if (flight?.deep > 0) {
+    // (held up on the wheels that touch)
+    const held = result.suspension;
+    result.suspension = { ...held, offset: Math.max(held.offset, flight.deep), wheels: held.wheels.map((w) => Math.max(w, flight.deep)) };
+  }
   const rate = planeRate(car, before, dt),
     terrain = followTerrain(previous, rate, dt),
     s = result.suspension;
@@ -367,6 +421,7 @@ export function stepCurb(car, previous, contact, dt, before) {
       roll: s.roll + terrainLag(terrain, 2),
       planeRate: rate,
       terrain,
+      flight,
     }, dt, result.car),
   };
 }

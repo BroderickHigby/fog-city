@@ -1,4 +1,18 @@
 import { gradeAtRest } from './vehicle-ground.mjs';
+import { between } from './rollover.mjs';
+import { restingSuspension, wheelOffsets } from './suspension.mjs';
+
+// The sim stands the car on one plane, fitted to four points between the wheels. Where the road bends or twists under the
+// car the wheels themselves are a few inches off that plane: this is the rest, wheel by wheel, m.
+const LEFT_MOST = .3;
+function roadLeft(car, { ground, deckAt }) {
+  if (!ground || deckAt?.(car.x, car.z) != null || Math.abs(ground(car.x, car.z) - car.y) > LEFT_MOST) return null;
+  const s = Math.sin(car.heading), c = Math.cos(car.heading), up = Math.tan(car.pitch), side = Math.tan(-car.roll);
+  return wheelOffsets.map(([right, rear]) => {
+    const left = ground(car.x + c * right - s * rear, car.z + s * right + c * rear) - (car.y - rear * up + right * side);
+    return Math.max(-LEFT_MOST, Math.min(LEFT_MOST, left));
+  });
+}
 
 // The chassis, tires and chase camera share one render time between physics ticks.
 export function drivingPose(before, after, previousSprings, springs, alpha, surface) {
@@ -16,14 +30,16 @@ export function drivingPose(before, after, previousSprings, springs, alpha, surf
   car.heading = before.heading + Math.atan2(Math.sin(turn), Math.cos(turn)) * alpha;
   // (a body rolling over in a crash, suspension.mjs tumble, crosses +-pi: it turns the short way)
   const turnMix = (a, b) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * alpha;
+  const under = surface && !springs.tumble && after.grounded !== false ? roadLeft(car, surface) : null;
   return {
     car,
     suspension: {
       offset: mix(previousSprings.offset, springs.offset),
       pitch: turnMix(previousSprings.pitch, springs.pitch),
       roll: turnMix(previousSprings.roll, springs.roll),
-      wheels: springs.wheels.map((height, i) => mix(previousSprings.wheels[i], height)),
+      wheels: springs.wheels.map((height, i) => mix(previousSprings.wheels[i], height) + (under?.[i] ?? 0)),
       ...(springs.tumble ? { tumble: true } : {}),
+      ...(springs.turn ? { turn: previousSprings.turn ? { q: between(previousSprings.turn.q, springs.turn.q, alpha), high: mix(previousSprings.turn.high, springs.turn.high) } : springs.turn } : {}),
     },
   };
 }
@@ -38,6 +54,20 @@ export const BODY_FILTER = Object.freeze({
   // Dive, squat and roll (per s, driving and under 1 m/s): the body leans as the driver brakes or turns, not after.
   tilt: 16, crawl: 16,
 });
+// A body on the road never leaves its wheels: past the travel the arches allow (wheelTravel) they would be drawn in the
+// asphalt or over it. Before, the body's own lag on a sharp crest or at a landing put them up to 3 ft under the road.
+const TRAVEL = Object.freeze({ low: .1, high: .11 });
+/** The share (0 to 1) of the body's own motion, away from the plane its wheels stand on, that the travel allows. */
+function within(wheels, rest, pose) {
+  let share = 1;
+  for (let i = 0; i < 4; i++) {
+    const [right, rear] = wheelOffsets[i], at = (p) => p.offset + right * p.roll - rear * p.pitch;
+    const flat = at(rest) - wheels[i], off = at(pose) - at(rest);
+    if (off < 0 && flat + off < -TRAVEL.low) share = Math.min(share, Math.max(0, (flat + TRAVEL.low) / -off));
+    if (off > 0 && flat + off > TRAVEL.high) share = Math.min(share, Math.max(0, (TRAVEL.high - flat) / off));
+  }
+  return share;
+}
 export function createBodyFilter() {
   let height, rise, last, pitch, bank;
   const toward = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -61,7 +91,17 @@ export function createBodyFilter() {
       const tilt = -Math.expm1(-dt * (Math.abs(car.speed) < 1 ? BODY_FILTER.crawl : BODY_FILTER.tilt));
       pitch += toward(pitch, p) * tilt;
       bank += toward(bank, b) * tilt;
-      return { ...suspension, offset: height - car.y, pitch: pitch - car.pitch, roll: bank + car.roll };
+      const drawn = { offset: height - car.y, pitch: toward(car.pitch, pitch), roll: toward(-car.roll, bank) };
+      if (car.grounded !== false && !suspension.tumble && suspension.wheels) {
+        const rest = restingSuspension(suspension.wheels), share = within(suspension.wheels, rest, drawn);
+        if (share < 1) {
+          for (const k of ['offset', 'pitch', 'roll']) drawn[k] = rest[k] + (drawn[k] - rest[k]) * share;
+          height = car.y + drawn.offset; pitch = car.pitch + drawn.pitch; bank = drawn.roll - car.roll;
+          // (on its stops it moves with the road)
+          rise = target + (rise - target) * share;
+        }
+      }
+      return { ...suspension, ...drawn };
     },
   };
 }

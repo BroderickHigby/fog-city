@@ -10,6 +10,7 @@ import { unstick } from '../kerb-physics.mjs';
 import { BRISK_TOUR, QUICK_ROAD } from './tune.mjs';
 
 import { CAR } from '../../src/sim/car.ts';
+import { ROOF_STEP_M, surfaceHeight } from '../../src/sim/world.ts';
 
 const IDLE = Object.freeze({ throttle: 0, steer: 0, brake: 0, actions: 0 });
 /** A contact's body is heavy (a car, a post) when it changes the car's velocity by this share of the closing speed. */
@@ -102,7 +103,9 @@ export function stepCarBody({ world, car, input, obstacles = [], contacts = [], 
   const before = car;
   const controls = suspension.tumble ? IDLE : roadInput(car, input, limits);
   const advanced = holdStanding(advanceCab(world, car, controls, obstacles, contacts, Math.min(1, suspension.traction), dimensions, limits, rideSurface), controls, limits, suspension.traction, dt);
-  const stepped = stepCurb(rollingResistance(advanced, roadFeel, dt), suspension, tireHeight, dt, before);
+  // (the ground itself, for the flight, the landing and a rollover: a truck's ramp too)
+  const ground = (x, z) => { const h = surfaceHeight(world, x, z, car.y + ROOF_STEP_M); return rideSurface ? rideSurface({ h, slopeF: 0, slopeR: 0 }, x, z, car.heading, car.y).h : h; };
+  const stepped = stepCurb(rollingResistance(advanced, roadFeel, dt), suspension, tireHeight, dt, before, { ground, player, closed: Boolean(dimensions) });
   // (never stuck on a kerb: kerb-physics.mjs unstick)
   const next = unstick(stepped.car, stepped.suspension, input, dt);
   let springs = crashed(next.suspension, before, advanced, contacts, raceRules);
