@@ -7,6 +7,7 @@ const CSS = `
 #gun-hint, #gun-box { display: flex; align-items: center; gap: 7px; width: fit-content; padding: 5px 10px 5px 6px; border-radius: 5px; background: rgba(15, 26, 29, .78); }
 #gun-hud kbd { min-width: 17px; box-sizing: border-box; padding: 3px 5px; border-radius: 4px; background: #ffffff24; color: #fff; font: 700 12px/1 Menlo, monospace; text-align: center; }
 #gun-hint kbd.pad { border-radius: 50%; background: #f2c14e; color: #22190a; }
+#gun-box:not([hidden]) + #gun-hint { margin-top: 5px; }
 #gun-box { padding: 6px 10px 6px 6px; }
 #gun-box .guns { display: flex; gap: 4px; } #gun-box .guns kbd.on { background: #ff9a3c; color: #241202; }
 #gun-box .life { width: 78px; height: 7px; border-radius: 4px; background: #ffffff26; overflow: hidden; }
@@ -23,23 +24,29 @@ const CSS = `
 body.gun-out :is(#sticky-toast, #act-hint, #race-start-hint, #gigs-tracker) { display: none !important; }
 body.sticky-run-card #gun-hud { display: none; }
 `;
+/** One short line, what to do and with what: on the keys, on a controller. */
+const TIPS = { pull: ['Pull a gun', '1', 'Y'], raise: ['Raise your gun', 'Click', 'Y'], away: ['Put it away', '1', 'Y'] };
 export function createGunHud(hud) {
   const doc = hud.ownerDocument, el = (tag, id, html = '') => Object.assign(doc.createElement(tag), { id, innerHTML: html });
   if (!doc.getElementById('gun-hud-css')) doc.head.append(Object.assign(doc.createElement('style'), { id: 'gun-hud-css', textContent: CSS }));
-  const box = el('div', 'gun-hud', `<div id="gun-hint"><kbd>1</kbd><span>Pull a gun</span></div><div id="gun-box" hidden><span class="guns">${GUNS.map((g) => `<kbd data-gun="${g.id}">${g.key}</kbd>`).join('')}</span><span class="life" aria-label="Health"><b></b></span><span class="count" aria-label="Robots broken">0</span></div>`);
+  const box = el('div', 'gun-hud', `<div id="gun-box" hidden><span class="guns">${GUNS.map((g) => `<kbd data-gun="${g.id}">${g.key}</kbd>`).join('')}</span><span class="life" aria-label="Health"><b></b></span><span class="count" aria-label="Robots broken">0</span></div><div id="gun-hint"><kbd>1</kbd><span>Pull a gun</span></div>`);
   const sight = el('div', 'gun-sight', [0, 90, 180, 270].map((a) => `<i style="--a:${a}deg"></i>`).join('')), hurt = el('div', 'gun-hurt'), over = el('div', 'gun-over');
   sight.hidden = over.hidden = true; over.setAttribute('role', 'status');
   (hud.querySelector('header') ?? hud).append(box); hud.append(hurt, sight, over);
-  const hint = box.querySelector('#gun-hint'), hintKey = hint.querySelector('kbd'), armedBox = box.querySelector('#gun-box'), life = box.querySelector('.life'), bar = life.querySelector('b'), count = box.querySelector('.count'), keys = [...box.querySelectorAll('[data-gun]')];
+  const hint = box.querySelector('#gun-hint'), hintKey = hint.querySelector('kbd'), hintText = hint.querySelector('span'), armedBox = box.querySelector('#gun-box'), life = box.querySelector('.life'), bar = life.querySelector('b'), count = box.querySelector('.count'), keys = [...box.querySelectorAll('[data-gun]')];
   const was = {}; const put = (k, v, f) => { if (was[k] !== v) { was[k] = v; f(v); } };
   let overFor = 0, hitFor = 0;
   return {
-    /** view: {offer, gun (id or null), pad, health 0..1, broken, target, hurt 0..1, x, y (sight, px from the middle)} */
+    /** view: {tip ('pull', 'raise', 'away' or null), gun (id or null), pad, health 0..1, broken, target, hurt 0..1, x, y (sight, px from the middle)} */
     frame(dt, view) {
-      put('shown', Boolean(view.offer || view.gun), (v) => { box.hidden = !v; doc.body.classList.toggle('gun-line', v); });
-      put('gun', view.gun ?? '', (v) => { doc.body.classList.toggle('gun-out', Boolean(v)); hint.hidden = Boolean(v); armedBox.hidden = !v; for (const k of keys) k.classList.toggle('on', k.dataset.gun === v); });
+      put('shown', Boolean(view.tip || view.gun), (v) => { box.hidden = !v; doc.body.classList.toggle('gun-line', v); });
+      put('gun', view.gun ?? '', (v) => { doc.body.classList.toggle('gun-out', Boolean(v)); armedBox.hidden = !v; for (const k of keys) k.classList.toggle('on', k.dataset.gun === v); });
       put('sight', Boolean(view.gun && view.sight), (v) => { sight.hidden = !v; });
-      put('pad', Boolean(view.pad), (v) => { hintKey.textContent = v ? 'Y' : '1'; hintKey.classList.toggle('pad', v); });
+      put('tip', view.tip ? TIPS[view.tip][0] + (view.pad ? '+' : '') : '', () => {
+        hint.hidden = !view.tip; if (!view.tip) return;
+        const [text, key, button] = TIPS[view.tip];
+        hintText.textContent = text; hintKey.textContent = view.pad ? button : key; hintKey.classList.toggle('pad', Boolean(view.pad));
+      });
       if (view.gun) {
         put('health', Math.round(view.health * 50) / 50, (v) => { bar.style.transform = `scaleX(${v})`; life.classList.toggle('low', v < .35); });
         put('broken', view.broken, (v) => { count.textContent = v; });

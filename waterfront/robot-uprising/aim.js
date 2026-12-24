@@ -3,8 +3,10 @@
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const LOW = -.75, HIGH = .8;
 
-export function createAim(canvas, { armed, playing }) {
+/** armed: a gun is up. ready: one hangs in the hand, and a click (not a drag, which turns the camera) raises it. */
+export function createAim(canvas, { armed, ready = () => false, playing }) {
   const aim = { yaw: 0, pitch: 0, idle: 9, pad: false, button: false };
+  let press = null, clicked = false;
   const doc = canvas.ownerDocument;
   const locked = () => doc.pointerLockElement === canvas;
   function hold() {
@@ -20,14 +22,22 @@ export function createAim(canvas, { armed, playing }) {
     aim.idle = 0; aim.pad = false;
   }
   function down(e) {
+    press = e.button === 0 && e.target === canvas && ready() && playing() ? { x: e.clientX, y: e.clientY, at: e.timeStamp } : null;
     if (e.button !== 0 || !armed() || !playing() || (!locked() && e.target !== canvas)) return;
     aim.button = true; hold();
   }
-  const up = (e) => { if (e.button === 0) aim.button = false; };
+  const up = (e) => {
+    if (e.button !== 0) return;
+    aim.button = false;
+    if (press && e.timeStamp - press.at < 400 && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 8) clicked = true;
+    press = null;
+  };
   doc.addEventListener('pointermove', move); doc.addEventListener('pointerdown', down); doc.addEventListener('pointerup', up);
   globalThis.addEventListener?.('blur', () => { aim.button = false; });
   return {
     aim, hold, free, locked,
+    /** True once after a click that raises the gun. */
+    click() { const was = clicked; clicked = false; return was; },
     /** One tick: the right stick turns the view (eased, faster at its edge). `slow`: a robot is under the sight. */
     step(dt, pad, slow = false) {
       aim.idle += dt;

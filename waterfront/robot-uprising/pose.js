@@ -78,13 +78,17 @@ export function robotPose(poser, root, r, time) {
 }
 
 const hands = new WeakMap(), along = new Vector3(), across = new Vector3(), want = new Vector3();
-/** A hand closed round a grip: the thumb side up, the fingers turned in toward the palm. s: 1 right, -1 left. */
-function fist(poser, root, hand, s) {
+function fingers(root, hand, s) {
   let f = hands.get(hand);
   if (!f) {
     const n = (k) => root.getObjectByName(`Bip01_${s > 0 ? 'R' : 'L'}_Finger${k}`) ?? root.getObjectByName(`Bip01 ${s > 0 ? 'R' : 'L'} Finger${k}`);
     hands.set(hand, f = { all: [1, 2, 3, 4].map((k) => [n(k), n(k + '1')]) });
   }
+  return f;
+}
+/** A hand closed round a grip: the thumb side up, the fingers turned in toward the palm. s: 1 right, -1 left. */
+function fist(poser, root, hand, s) {
+  const f = fingers(root, hand, s);
   if (!f.all[0][0] || !f.all[3][0]) return;
   a.setFromMatrixPosition(hand.matrixWorld);
   along.setFromMatrixPosition(f.all[1][0].matrixWorld).sub(a).normalize();
@@ -95,6 +99,19 @@ function fist(poser, root, hand, s) {
   for (const [base, mid] of f.all) { if (base) poser.twist(base, want, s * 1.15); if (mid) poser.twist(mid, want, s * 1.3); }
 }
 
+/** The right hand closed round a gun that hangs at the side: the arm keeps its own swing. Where the gun goes: the hand's bone, and the way the arm points in `out`. */
+export function lowHand(poser, root, out) {
+  const b = bonesOf(root);
+  if (!b.handR || !b.foreR) return null;
+  root.updateWorldMatrix(true, true);
+  const f = fingers(root, b.handR, 1);
+  if (f.all[0][0] && f.all[3][0]) {
+    across.setFromMatrixPosition(f.all[0][0].matrixWorld).sub(c.setFromMatrixPosition(f.all[3][0].matrixWorld)).normalize(); want.copy(across);
+    for (const [base, mid] of f.all) { if (base) poser.twist(base, want, 1.05); if (mid) poser.twist(mid, want, 1.2); }
+  }
+  out.setFromMatrixPosition(b.handR.matrixWorld).sub(a.setFromMatrixPosition(b.foreR.matrixWorld)).normalize();
+  return b.handR;
+}
 /** The player's gun arm(s) along `aim` (a world direction), the body turned a little into it. `two`: both hands. */
 export function gunPose(poser, root, aim, kick, two = true, weight = 1) {
   const b = bonesOf(root);

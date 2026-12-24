@@ -8,16 +8,16 @@ import { createAim } from './aim.js';
 import { createEffects } from './effects.js';
 import { createGuns } from './gun-models.js';
 import { createGunHud } from './hud.js';
-import { createPoser, gunPose } from './pose.js';
+import { createPoser, gunPose, lowHand } from './pose.js';
 import { createUprisingSound } from './sound.mjs';
 export { createCrowdRobots } from './crowd-robots.js';
 
-const BEST = 'fogcity-robots-best', UP = new Vector3(0, 1, 0);
+const BEST = 'fogcity-robots-best', RAISED = 'fogcity-gun-raised', AWAY = 'fogcity-gun-away', UP = new Vector3(0, 1, 0);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /**
  * o: { scene, camera, renderer, canvas, hud, crowd (createCrowdRobots), allowed() -> bool, playing() -> bool (no menu),
- *   walker() -> foot state or null, car() -> car state, carHalf {hl, hw}, people() -> list, ground(x, z, y), solid(x, z, y),
+ *   walker() -> foot state or null, carry() -> bool (on foot with nothing else in hand), car() -> car state, carHalf {hl, hw}, people() -> list, ground(x, z, y), solid(x, z, y),
  *   things(point), sees(a, b) -> bool, wallAt(x, y, z) -> bool, carAim() (the driver's gun is by bearing) ,
  *   footRoot(), driverRoot(), eyeLevel(), sound(), storage, warmGroups(), seed }
  */
@@ -29,7 +29,13 @@ export function createGunplay(o) {
   const seenShots = []; let placed = null;
   let shots = 0, hits = 0, drawn = 0, trigger = false, sinceShot = 9, warmed = 0, warmDone = false, sound = null, noise = Math.random;
   let best = 0; try { best = Number(o.storage?.getItem(BEST)) || 0; } catch { /* no storage: the best of this visit */ }
-  const pointer = createAim(canvas, { armed: () => Boolean(gun), playing: () => o.playing() }), { aim } = pointer;
+  // On foot the last gun hangs in the hand (owner, 2026-12-24: "when you get out of the car, maybe you get a gun"): nobody
+  // minds it until it is raised. rest: s before a click can raise it again. The two hints go once each has been done.
+  let low = false, shown = null, rest = 0, heldBefore = false;
+  const did = (k) => { try { return Boolean(o.storage?.getItem(k)); } catch { return false; } }, learned = { [RAISED]: did(RAISED), [AWAY]: did(AWAY) };
+  const learn = (k) => { if (learned[k]) return; learned[k] = true; try { o.storage?.setItem(k, '1'); } catch { /* known for this visit */ } };
+  const carries = () => !gun && Boolean(o.walker()) && o.carry() && o.allowed() && !o.busy();
+  const pointer = createAim(canvas, { ready: () => low, armed: () => Boolean(gun), playing: () => o.playing() }), { aim } = pointer;
   // The camera's own move from where it was to the shoulder and back again.
   const blend = { t: 1, of: .3, at: new Vector3(), q: new Quaternion() };
   const dir = new Vector3(), eye = new Vector3(), muzzle = new Vector3(), end = new Vector3(), v = new Vector3(), hand = new Vector3(), aimAt = new Vector3(), side = new Vector3();
@@ -53,9 +59,9 @@ export function createGunplay(o) {
   function stow() {
     if (!gun) return;
     if (o.walker()) startBlend();
-    gun = null; target = null; trigger = false; aim.button = false; guns.show(null); pointer.free(); calm(state); voice()?.draw();
+    rest = 1.2; shown = null; gun = null; target = null; trigger = false; aim.button = false; guns.show(null); pointer.free(); calm(state); voice()?.draw();
   }
-  const toggle = (g) => { if (gun && gun === g) stow(); else pull(g); };
+  const toggle = (g) => { if (gun && gun === g) { learn(AWAY); stow(); } else { if (low) learn(RAISED); pull(g); } };
   /** 1, 2, 3: true when the key is ours. */
   function key(k) {
     const g = GUNS.find((x) => String(x.key) === k);
@@ -154,7 +160,11 @@ export function createGunplay(o) {
     const playing = o.playing(), w = o.walker();
     if (gun && !o.allowed(true)) stow();
     if (gun && Boolean(w) !== onFoot) { onFoot = Boolean(w); pointer.set(w ? w.heading : 0, 0); if (w) startBlend(); else aim.idle = 9; }
-    wait = Math.max(0, wait - dt); sinceShot += dt;
+    wait = Math.max(0, wait - dt); sinceShot += dt; rest = Math.max(0, rest - dt);
+    low = carries();
+    const press = held || (pad?.buttons[7]?.value ?? 0) > .35, clicked = pointer.click();
+    if (low && playing && !rest && (clicked || (press && !heldBefore))) { learn(RAISED); trigger = true; pull(last); } // (this press raises it, the next one shoots)
+    heldBefore = press;
     if (gun) {
       pointer.step(dt, playing ? pad : null, Boolean(target));
       const p = pad?.buttons;
@@ -178,7 +188,7 @@ export function createGunplay(o) {
       want = aim.yaw + (back ? wrap(a + Math.PI) : a); throttle = back ? -1 : size;
     }
     const turn = wrap(want - w.heading);
-    return { input: { steer: Math.max(-3.4, Math.min(3.4, turn * 4.5)), throttle, brake: Number(run && throttle > 0), actions: 0 }, pace: run ? .85 : .95 };
+    return { input: { steer: Math.max(-3.4, Math.min(3.4, turn * 4.5)), throttle, brake: Number(run && throttle > 0), actions: 0 } };
   }
   /** What the driving cameras take in place of a drag: the mouse and the stick aim while a gun is out. */
   function look() {
@@ -225,6 +235,19 @@ export function createGunplay(o) {
     if (!playing && wasPlaying) pointer.free();
     wasPlaying = playing;
     let x = 0, y = 0;
+    const hang = low && !gun && !o.busy() && !o.eyeLevel() ? last.id : null;
+    if (!gun && shown !== hang) { shown = hang; guns.show(hang); }
+    if (gun) shown = gun.id;
+    if (hang) {
+      const root = o.footRoot(), bone = root && lowHand(poser, root, aimAt);
+      guns.group.visible = Boolean(bone);
+      if (bone) {
+        side.set(Math.sin(w?.heading ?? 0), 0, -Math.cos(w?.heading ?? 0));
+        hand.setFromMatrixPosition(bone.matrixWorld).addScaledVector(aimAt, .085);
+        aimAt.addScaledVector(side, .35).normalize();
+        guns.group.position.copy(hand); guns.group.up.copy(side); guns.group.lookAt(v.copy(hand).sub(aimAt));
+      }
+    }
     if (gun) {
       target = sightOn();
       const me = w ?? o.car(), root = o.busy() ? null : w ? (o.eyeLevel() ? null : o.footRoot()) : o.driverRoot();
@@ -253,7 +276,7 @@ export function createGunplay(o) {
       if (target && (!w || aim.pad)) { const r = target.robot; v.set(r.x, r.y + 1.2, r.z).project(camera); if (v.z < 1) { x = v.x * canvas.clientWidth / 2; y = -v.y * canvas.clientHeight / 2; } }
     }
     effects.frame(dt);
-    hud.frame(dt, { offer: offered(), gun: gun?.id ?? null, sight: !o.busy() && playing, pad: Boolean(pad && padSeen), health: state.health / TUNE.health, broken: state.broken, target, hurt, x, y });
+    hud.frame(dt, { tip: low ? (learned[RAISED] ? null : 'raise') : gun ? (learned[AWAY] ? null : 'away') : offered() ? 'pull' : null, gun: gun?.id ?? null, sight: !o.busy() && playing, pad: Boolean(pad && padSeen), health: state.health / TUNE.health, broken: state.broken, target, hurt, x, y });
     warm();
   }
   /** Every program this will need, made ready while nothing happens: one a frame, from a second after the drive begins. */
@@ -269,13 +292,15 @@ export function createGunplay(o) {
     /** Before any body is posed this frame. */
     begin() { poser.begin(); },
     get armed() { return Boolean(gun); },
+    /** A gun hangs in the player's hand. */
+    get low() { return low; },
     get active() { return Boolean(gun) || state.robots.size > 0; },
     get gun() { return gun; },
     taken: (id) => taken(state, id),
     /** The robots a car should stop for. */
     walkers: () => { const out = []; for (const r of state.robots.values()) if (r.phase !== 'down') out.push(r.body); return out; },
     test: { fire() { if (gun) { wait = 0; fire(); } }, aim: (yaw, pitch) => { aim.yaw = yaw; aim.pitch = pitch; aim.idle = 0; }, hurt(n) { state.health -= n; }, state },
-    info: () => ({ gun: gun?.id ?? null, offered: offered(), on: state.on, robots: state.robots.size, phases: [...state.robots.values()].reduce((n, r) => { n[r.phase] = (n[r.phase] ?? 0) + 1; return n; }, {}), broken: state.broken, health: Math.round(state.health), best, shots, hits, drawn, target: target?.robot.id ?? null, aim: { ...aim }, effects: effects.info() }),
+    info: () => ({ gun: gun?.id ?? null, offered: offered(), low, on: state.on, robots: state.robots.size, phases: [...state.robots.values()].reduce((n, r) => { n[r.phase] = (n[r.phase] ?? 0) + 1; return n; }, {}), broken: state.broken, health: Math.round(state.health), best, shots, hits, drawn, target: target?.robot.id ?? null, aim: { ...aim }, effects: effects.info() }),
     dispose() { stow(); pointer.dispose(); hud.dispose(); effects.dispose(); guns.dispose(); crowd.dispose(); poser.begin(); },
   };
 }

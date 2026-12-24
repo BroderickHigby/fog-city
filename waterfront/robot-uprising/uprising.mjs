@@ -12,7 +12,7 @@ export const TUNE = Object.freeze({
   turn: 1.7, back: 1.2,         // seconds to become a robot, and a person again
   most: 42,                     // robots at once
   hp: 3,
-  slow: 2, fast: 4.9,           // the range of their pace, m/s
+  slow: 2.3, fast: 5.6,         // the range of their pace, m/s
   strike: 1.35, windup: .42, rest: .85, damage: 9, // an attack: from this near (m), after this long, so often
   carGap: .75, carBreak: 3.2,   // to a car: they strike from this far off its body; a car this fast breaks them
   mend: 15, mendLeast: 6, gather: 1.1, // a broken robot is whole again after so long; the last `gather` s its parts fly together
