@@ -88,6 +88,29 @@ describe("CrowdHumans", () => {
     crowd.preload(2);
     expect(pending.mock.calls.filter(([path])=>path.endsWith(".glb"))).toHaveLength(1);
   });
+  it("makes a body ahead of its first frame, hidden, once, and keeps it while it is asked for", async () => {
+    const crowd = new CrowdHumans(bytes, false, CROWD_FILES.slice(0, 1));
+    expect(crowd.prepare(4)).toBe(false); // (its character has not loaded)
+    await vi.waitFor(() => expect(crowd.loaded).toBe(1), { timeout: 20_000 });
+    const frame = (ask: boolean, draw = false): boolean => {
+      crowd.begin(CROWD_FORGET_S / 4);
+      const made = ask && crowd.prepare(4);
+      if (draw) crowd.add(4, 0, 0, 0, 0, 0, 1 / 60);
+      crowd.end();
+      return made;
+    };
+    expect(frame(true)).toBe(true);
+    const root = crowd.rootOf(4)!;
+    expect(root.visible).toBe(false);
+    expect(crowd.drawn).toBe(0);
+    for (let i = 0; i < 12; i++) expect(frame(true)).toBe(false);
+    frame(false, true);
+    expect(crowd.rootOf(4)).toBe(root);
+    expect(root.visible).toBe(true);
+    for (let i = 0; i < 12; i++) frame(false);
+    expect(crowd.rootOf(4)).toBeNull();
+    crowd.dispose();
+  });
   it("draws the nearest people as skinned bodies, at most CROWD_NEAR_MAX, and forgets unseen ones", async () => {
     const crowd = new CrowdHumans(bytes, false);
     await vi.waitFor(() => expect(crowd.loaded).toBe(CROWD_FILES.length), { timeout: 20_000 });
