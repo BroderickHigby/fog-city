@@ -84,6 +84,7 @@ export function createPackView({ scene, vehicleSurface, light = false, prepareBo
   const files = new Map();   // model -> { near, mid, far } (a file still loading is absent)
   const batches = new Map(); // model file -> batch (null while its shaders and pictures are made ready)
   const materials = new Map();
+  let raceNo = 0; // counts the races, so a batch still being made ready knows that its race is over
   function load(model) {
     if (files.has(model)) return;
     const set = {};
@@ -97,8 +98,9 @@ export function createPackView({ scene, vehicleSurface, light = false, prepareBo
   function batchOf(source, shadows) {
     if (batches.has(source)) return batches.get(source);
     batches.set(source, null);
-    const batch = createBatch(source, materials, shadows);
-    const show = () => { if (batches.has(source)) { scene.add(batch.group); batches.set(source, batch); } else batch.dispose(); };
+    const batch = createBatch(source, materials, shadows), race = raceNo;
+    // (made ready after its race was over: it goes, also when the next race has already asked for its own)
+    const show = () => { if (race === raceNo) { scene.add(batch.group); batches.set(source, batch); } else batch.dispose(); };
     const wait = prepareBody?.(batch.group);
     if (wait) wait.then(show); else show();
     return batches.get(source);
@@ -149,6 +151,7 @@ export function createPackView({ scene, vehicleSurface, light = false, prepareBo
     shown: (key) => Boolean(cars.get(key)?.shown),
     /** The race is over: every draw list and material of the pack goes; the fleet's shapes stay with the street. */
     dispose() {
+      raceNo++;
       for (const b of batches.values()) b?.dispose();
       for (const m of materials.values()) m.dispose();
       for (const c of cars.values()) c.chassis.removeFromParent();

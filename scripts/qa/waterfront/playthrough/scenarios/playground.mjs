@@ -13,6 +13,10 @@ const STORE_KEY = 'fog-city-playground.v1';
 // Flat out for each skill (m/s): what a player of that skill holds on a straight run at a crest.
 const FLAT_OUT = { novice: 24, average: 36, expert: 60 };
 const TOO_SLOW = 7;
+// A player who goes flat out at a crest holds the kickdown too (Shift, or R3 on a pad: the cab's full pull up a
+// hill): the average and the expert do, a novice does not know it. ("No air. Hit the crest faster." on Vallejo St
+// was the average bot at 24.9 m/s without it.)
+export const kicksDown = (top) => top >= 30;
 
 const pg = (v) => v.extra?.pg ?? {};
 const round = (n, d = 1) => (Number.isFinite(n) ? +n.toFixed(d) : n);
@@ -79,7 +83,7 @@ async function runJump(s, c, top, { from = 'card' } = {}) {
   await s.until('the count', (v) => ['count', 'run'].includes(pg(v).phase) && pg(v).id === c.id, { sim: 3, wall: 20 });
   const placed = s.last.car;
   await s.until('GO', (v) => pg(v).phase === 'run', { sim: 6 });
-  await s.goal({ kind: 'points', points: jumpLine(c), top });
+  await s.goal({ kind: 'points', points: jumpLine(c), top, kickdown: kicksDown(top) });
   let topSpeed = 0, maxAir = 0, rolled = null;
   const airs = []; // (each time off the ground: where along the line from the crest, how fast, how long)
   const fx = Math.sin(c.start.heading), fz = -Math.cos(c.start.heading);
@@ -322,7 +326,7 @@ function stuntScenario(site, name) {
           // (from where the cab stands, through the lip, 120 m on: the free stunt, no playground run)
           const line = dense([[start.x, start.z], [c.crest.x, c.crest.z], [c.crest.x + Math.sin(c.start.heading) * 120, c.crest.z - Math.cos(c.start.heading) * 120]]);
           void fx; void fz;
-          await s.goal({ kind: 'points', points: line, top });
+          await s.goal({ kind: 'points', points: line, top, kickdown: kicksDown(top) });
           let maxAir = 0, maxY = -1e9, rolled = null, topSpeed = 0;
           const v = await s.until('past the lip and 40 m on', (v) => { const f = (v.car.x - c.crest.x) * Math.sin(c.start.heading) - (v.car.z - c.crest.z) * Math.cos(c.start.heading); return f > 40 && v.car.grounded; }, { sim: 40, every: 150,
             fail: (v) => { maxAir = Math.max(maxAir, pg(v).car.airTicks ?? 0); maxY = Math.max(maxY, v.car.y); topSpeed = Math.max(topSpeed, v.car.speed); if (pg(v).tumble && !rolled) rolled = { x: round(v.car.x), z: round(v.car.z) }; return null; } });

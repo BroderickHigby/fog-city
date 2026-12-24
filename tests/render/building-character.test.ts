@@ -19,6 +19,22 @@ function sample(id="building-1",x=0,z=0):{building:BuildingCollider;geo:THREE.Bu
 function finish(layer:BuildingDetailLayer,x=10,z=10):void{for(let i=0;i<100&&!layer.settled();i++)layer.update(x,z,100);expect(layer.settled()).toBe(true);}
 
 describe("building character and relief",()=>{
+  it("records how far a hill rises above the base at each wall vertex, and only when asked",()=>{
+    const {building,geo}=sample();expect(geo.getAttribute("_ground")).toBeUndefined();
+    // Climbs 0.2 m a meter to the east from the building's base at 8 m.
+    characterizeBuildings(geo,new THREE.Matrix4(),new Map([[building.id,building]]),x=>8+x*.2);
+    const rise=geo.getAttribute("_ground"),pos=geo.getAttribute("position"),facade=geo.getAttribute("_facade");
+    expect(rise.count).toBe(pos.count);let walls=0;
+    for(let i=0;i<pos.count;i++){
+      if(facade.getW(i)>=.5){expect(rise.getX(i)).toBe(0);continue;}
+      walls++;expect(rise.getX(i)*25.5).toBeCloseTo(pos.getX(i)*.2,1);
+    }
+    expect(walls).toBeGreaterThan(0);
+    // Ground below the base never lowers a window.
+    characterizeBuildings(geo,new THREE.Matrix4(),new Map([[building.id,building]]),()=>0);
+    expect(Math.max(...(geo.getAttribute("_ground").array as Uint8Array))).toBe(0);
+    geo.dispose();
+  });
   it("assigns stable identity and base/height per building without altering source geometry or collider",()=>{
     const {building,geo,character}=sample(),before=JSON.stringify(building),pos=geo.getAttribute("position").array.slice(),index=geo.getIndex()!.array.slice();
     const again=characterizeBuildings(geo,new THREE.Matrix4(),new Map([[building.id,building]]))[0]!;

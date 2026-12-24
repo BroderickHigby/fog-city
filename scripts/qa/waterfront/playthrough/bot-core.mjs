@@ -61,15 +61,28 @@ export function speedPlan(path, top, lat, brake, reach = 130) {
  * One look at the road and what the driver does about it.
  * car: { x, z, heading, speed, lateral, yawRate }. path(d): the pose d metres ahead on what the car follows.
  * skill: a SKILLS entry. opt: { top (speed cap now), offset (m to the right of the path to aim at), stop
- * ({ x, z, heading, along (m to it on the path) } to pull up at, or null), noise (rad added to the aim) }.
- * Returns { throttle 0..1, brake 0..1, reverse 0..1, steer -1..1, arrived }.
+ * ({ x, z, heading, along (m to it on the path, when the path is known that far) } to pull up at, or null),
+ * noise (rad added to the aim) }.
+ * Returns { throttle 0..1, brake 0..1, reverse 0..1, steer -1..1, arrived, limit (m/s), aim ({ x, z } steered at) }.
  */
 export function driveInput(car, path, skill, opt = {}) {
   const v = Math.hypot(car.speed, car.lateral ?? 0);
   const top = Math.min(opt.top ?? skill.top, skill.top * 4);
   let limit = speedPlan(path, top, skill.lat, skill.brake);
   const look = clamp(6 + .55 * v, 6, 26);
-  let aim = path(look);
+  // (far off the path, after an overshot turn or a reset: aim back at the path first, not at a point down it,
+  // which takes the car across the corner between, over the curb and into the parked cars there)
+  const at0 = path(0), off = at0 ? Math.hypot(at0.x - car.x, at0.z - car.z) : 0;
+  let aim = path(Math.max(0, look - Math.max(0, off - OFF_PATH_M + 2)));
+  // (coming back onto the path at an angle, from a side street or after an overshot turn: slow for the turn onto
+  // it as for a street corner of that angle; the path's own bends, which speedPlan reads, do not have this one)
+  if (at0 && off > 3) {
+    const turn = Math.abs(wrap(at0.heading - car.heading));
+    if (turn > .5) {
+      const corner = Math.sqrt(skill.lat * 8 * (Math.PI / 2) / turn);
+      limit = Math.min(limit, Math.sqrt(corner * corner + 2 * skill.brake * .6 * Math.max(0, off - 3)));
+    }
+  }
   const offset = opt.offset ?? 0;
   if (aim && offset) aim = { ...aim, x: aim.x + Math.cos(aim.heading) * offset, z: aim.z + Math.sin(aim.heading) * offset };
   let arrived = false, reverse = 0;
@@ -79,11 +92,18 @@ export function driveInput(car, path, skill, opt = {}) {
     // (ahead of the car's nose, along the stop's own direction)
     const along = dx * Math.sin(stop.heading) - dz * Math.cos(stop.heading);
     const remaining = Number.isFinite(stop.along) ? stop.along : along;
-    if (remaining < look + 10 || dist < look + 10) {
+    // (with the metres to it on the path, a stop that the path comes to later, round a block or back after a
+    // U-turn, is not near while the car passes it on the way: the daily shift's beacon on California St is on the
+    // far side of the street as the route first goes by, and the bot stood on the brakes there, backed into the
+    // parked cars, and never went round the block. Without them, the stop is near when the car is.)
+    const near = Number.isFinite(stop.along) ? remaining < look + 10 : remaining < look + 10 || dist < look + 10;
+    // (the car's nose the stop's way: a car that faces the other way has the stop in front of it, not behind)
+    const sameWay = Math.cos(wrap(car.heading - stop.heading)) > 0;
+    if (near) {
       // Near: aim at the stop itself, come down to a walk, and stand on it.
       if (dist > 2.2) aim = { x: stop.x, z: stop.z, heading: stop.heading };
       limit = Math.min(limit, Math.sqrt(2 * 2.2 * Math.max(0, dist - 1.4)) + (dist > 4 ? 1 : 0));
-      if (along < -5 && dist > 4) {
+      if (along < -5 && dist > 4 && sameWay) {
         // Gone past: back up to it.
         reverse = Math.abs(car.speed) > 2 && car.speed > 0 ? 0 : .5;
         limit = 0;
@@ -101,7 +121,7 @@ export function driveInput(car, path, skill, opt = {}) {
   const over = car.speed - limit;
   const throttle = reverse ? 0 : over > 0 ? 0 : clamp(-over * .6 + .08, 0, 1);
   const brake = reverse ? (car.speed > 1 ? 1 : 0) : limit === 0 ? 1 : over > .8 ? clamp(over * .3, 0, 1) : 0;
-  return { throttle, brake, reverse, steer, arrived, limit };
+  return { throttle, brake, reverse, steer, arrived, limit, aim: aim && { x: aim.x, z: aim.z } };
 }
 
 /**
@@ -185,6 +205,9 @@ export function planAround(car, things, opt = {}) {
   consider(inside(base));
   consider(inside(now));
   for (let c = Math.ceil(min * 2) / 2; c <= max + 1e-6; c += .5) consider(c);
+  // (and just clear of each thing's sides: the half-metre steps miss a way past that is only a little wider than
+  // the car, as past the taxi in the middle of a street 7.8 m wide)
+  for (const t of solid) for (const c of [t.lat - width(t) - .05, t.lat + width(t) + .05]) if (c >= min && c <= max) consider(c);
   let cap = top, lead = null, why = null;
   if (pick.room !== Infinity) {
     // No way round within reach: come up behind the first thing in the way, and stand there (or follow it).
@@ -222,6 +245,38 @@ export function planAround(car, things, opt = {}) {
     lead: lead && { id: lead.id ?? null, kind: lead.kind ?? null, along: +lead.along.toFixed(1), lat: +lead.lat.toFixed(1), speed: +lead.va.toFixed(1) } };
 }
 
+/** A car this far (m) from its path is off it: back from an overshot turn or a reset (nosePlan, driveInput). */
+export const OFF_PATH_M = 10;
+
+/**
+ * What stands in the way when the car is far off its path (it overshot a turn, it is on a sidewalk or in the
+ * parked row): the path's frame says nothing then about what is round the car (a parked car beside it shows
+ * up 20 m to the side of the path, in the car's line there), so only what is in front of its own nose counts,
+ * and driveInput aims it back at the path. The car comes up behind a thing in its line and follows or waits
+ * for it; a parked car it creeps up to (`creep` m/s), so that it touches it, stands and backs off round it as
+ * when it is stuck, and does not stand behind it until a jam is called. car: { x, z, heading, speed }.
+ * things: othersNear's { x, z, heading, speed, r (half width), len (half length), kind } in the world.
+ * opt: { top, brake, half, len, margin, creep }. Returns planAround's { offset, cap, free, why, lead }.
+ */
+export function nosePlan(car, things, opt = {}) {
+  const half = opt.half ?? 1, own = opt.len ?? 2.3, margin = opt.margin ?? .55, brake = opt.brake ?? 4.5, top = opt.top ?? 99;
+  const creep = opt.creep ?? 1.6;
+  const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+  let cap = top, lead = null;
+  for (const t of things) {
+    const dx = t.x - car.x, dz = t.z - car.z, along = dx * fx + dz * fz, lat = dx * -fz + dz * fx;
+    const turn = (t.heading ?? car.heading) - car.heading, c = Math.cos(turn), sn = Math.sin(turn), w = t.r ?? 1, l = t.len ?? 2.3;
+    const across = Math.abs(c) * w + Math.abs(sn) * l, deep = Math.abs(c) * l + Math.abs(sn) * w; // (its half size across and along the nose)
+    if (along + deep < 0 || Math.abs(lat) > across + half + margin) continue; // (behind the nose, or beside its line)
+    const its = Math.max(0, (t.speed ?? 0) * c), room = along - deep - own - 2.5; // (stands 2.5 m short, as planAround)
+    let allow = its + (room <= 0 ? 0 : Math.sqrt(2 * brake * .7 * room));
+    if ((t.kind === 'parked' || t.kind === 'kerb') && allow < creep) allow = creep;
+    if (allow < cap) { cap = allow; lead = { t, along, lat, its }; }
+  }
+  return { offset: 0, cap: Math.max(0, cap), free: !lead, why: lead ? 'in the way back' : 'back to the path',
+    lead: lead && { id: lead.t.id ?? null, kind: lead.t.kind ?? null, along: +lead.along.toFixed(1), lat: +lead.lat.toFixed(1), speed: +lead.its.toFixed(1) } };
+}
+
 /**
  * The gamepad for a driver's input, as main.js manualInput reads a pad (0.1 dead zone on the stick, RT gas, LT
  * brake then reverse, RB handbrake) or, with `race`, as race/input.mjs raceKeys reads it (stick dead zone .1 to
@@ -242,7 +297,9 @@ export function padFor(input, race = false, speed = 0) {
   const rolling = speed > .5;
   const lt = input.reverse ? clamp(input.reverse, 0, 1) : input.brake > 0 && rolling ? clamp(input.brake, 0, 1) : 0;
   const handbrake = !input.reverse && input.brake > 0 && !rolling ? 1 : 0;
-  return { axes: [axis, 0, 0, 0], buttons: { 5: handbrake, 6: lt, 7: lt ? 0 : clamp(input.throttle ?? 0, 0, 1) } };
+  // (R3, the right stick pressed, is the taxi's kickdown: more pull at full gas, as Shift on the keys; main.js)
+  const kickdown = input.kickdown && !lt && (input.throttle ?? 0) > 0 ? 1 : 0;
+  return { axes: [axis, 0, 0, 0], buttons: { 5: handbrake, 6: lt, 7: lt ? 0 : clamp(input.throttle ?? 0, 0, 1), 11: kickdown } };
 }
 
 /**

@@ -12,6 +12,7 @@ import { LOT_NORTH_V, forEachParkingQuad, westDrive } from '../presidio/old-maso
 //   info(), dispose() }. Road furniture hides past 1.1 km. Building shells stay visible along the approach.
 import * as T from 'three';
 import { curbGeometry, CURB_HEIGHT } from '../curbs.mjs';
+import { spendLists } from '../spent-lists.mjs';
 import { toUV, fromUV, rectRing, CRISSY_CAMPUS, STORE, LOT, AXIS } from './site.mjs';
 
 const RIBBON_LIFT = 0.15; // pipeline road ribbons sit this far above the drawn ground
@@ -274,6 +275,7 @@ class Builder {
       m.name = 'presidio-frontages:' + key;
       group.add(m);
       out.push(m);
+      spendLists(P, 'p', 'n', 'uv', 'i');
     }
     return out;
   }

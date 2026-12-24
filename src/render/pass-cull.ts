@@ -310,6 +310,13 @@ export function cellsMeet(cells: MeshCells, planes: readonly THREE.Plane[], marg
   return false;
 }
 
+/**
+ * How many canvas pixels stand for one pixel of the object choices here (small objects left out, near or far models).
+ * 1 on a computer. A phone draws up to two pixels for one of the page's and keeps the objects of one
+ * (waterfront/air-perf/handheld-frame.js).
+ */
+export const lookPixels = { perPixel: 1 };
+
 /** Sub-pixel and shadow-reach culling for one screen render at a time (see the header). */
 export class DetailCull {
   /** A multiplier on the sub-pixel sizes for every detail cull (2: meshes under 2 px leave; air-perf's Medium level). */
@@ -453,10 +460,10 @@ export class PassCullRegistry {
     v.all = this.disabled;
     v.reflection = fcUniforms.fcWet.value >= WATER_SKIP_BELOW;
     camera.getWorldPosition(v.eye);
-    const lens = camera as THREE.PerspectiveCamera;
-    v.pxk = lens.isPerspectiveCamera ? (renderer?.domElement?.height ?? 1080) / 2 / Math.tan((lens.fov * Math.PI) / 360) / (lens.zoom || 1) : 1e6;
+    const lens = camera as THREE.PerspectiveCamera, heightPx = (renderer?.domElement?.height ?? 1080) / lookPixels.perPixel;
+    v.pxk = lens.isPerspectiveCamera ? heightPx / 2 / Math.tan((lens.fov * Math.PI) / 360) / (lens.zoom || 1) : 1e6;
     for (const entry of this.entries) entry.flush(v);
-    if (this.detail && !this.disabled) this.detail.run(scene, v, renderer?.domElement?.height ?? 1080);
+    if (this.detail && !this.disabled) this.detail.run(scene, v, heightPx);
     this.last = v;
     return v;
   }

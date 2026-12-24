@@ -12,6 +12,20 @@ const RACING = ['grid', 'countdown', 'racing'];
 export const PURSE = [50000, 25000, 10000, 5000, 0, 0, 0, 0];
 /** chase.mjs CHASE: the Presidio chase after the north course can pay a catch bonus or cancel the loss. */
 const CHASE_MONEY = [0, 20000, 100000];
+/**
+ * race/ladder.mjs PRIZE (the race ladder, PR 323): a course with a level pays by place alone, with no Dax stake
+ * and no purse. 1st pays more on each level; 4th or worse the player pays; a forfeit costs what last place does.
+ */
+export const LADDER = Object.freeze({ first: 100000, firstStep: 25000, second: 50000, third: 20000, back: Object.freeze([-25000, -50000, -75000, -100000, -100000]), forfeit: -100000 });
+
+/** What a ladder race of `level` pays for `position` (1 is first), or for a forfeit: cents, negative is paid. */
+export function ladderPrize(position, level, how = 'line') {
+  if (how === 'forfeit') return LADDER.forfeit;
+  if (position === 1) return LADDER.first + LADDER.firstStep * (Math.round(level) - 1);
+  if (position === 2) return LADDER.second;
+  if (position === 3) return LADDER.third;
+  return LADDER.back[Math.min(Math.max(0, position - 4), LADDER.back.length - 1)];
+}
 
 /** The courses of the race list (race/courses.mjs COURSES) and the menu start nearest each. */
 export const COURSES = {
@@ -27,10 +41,15 @@ export const COURSES = {
 
 /**
  * What the meter must gain when a race ends: the stake (±$1,000, `deltaCents`) and the purse by place. On
- * the north course the chase can add $200 (a catch) or $1,000 (an escape). Returns null when `gained` is right,
- * else the reason.
+ * the north course the chase can add $200 (a catch) or $1,000 (an escape). A ladder race (`level` 1 or more:
+ * the course's level, 0 off the ladder and in the daily shift's race for Dax's stake) pays its prize by place
+ * alone. Returns null when `gained` is right, else the reason.
  */
-export function purseCheck({ gained, deltaCents, position, how, north = false, rematch = false, openingRun = false }) {
+export function purseCheck({ gained, deltaCents, position, how, north = false, rematch = false, openingRun = false, level = 0 }) {
+  if (level >= 1 && !rematch && !openingRun) {
+    const prize = ladderPrize(position, level, how);
+    return gained === prize ? null : `the meter gained ${dollars(gained)}, not ${dollars(prize)} (a level ${level} race pays ${dollars(prize)} for ${how === 'forfeit' ? 'a forfeit' : 'place ' + position}, with no stake or purse)`;
+  }
   const purse = openingRun || rematch || how === 'forfeit' ? 0 : PURSE[position - 1] ?? 0;
   const want = deltaCents + purse;
   const extras = north ? CHASE_MONEY : [0];
@@ -101,11 +120,11 @@ export async function raceOnce(s, label, { north = false } = {}) {
     const r = v.race.result;
     // (the meter is paid through a promise: give it a moment)
     // (the stake and the purse are two meter adjustments, each paid through a promise: wait until the sum is right, 4 s at most)
-    const check = (w) => purseCheck({ gained: w.earnings.cents - before, deltaCents: v.race.deltaCents ?? 0, position: r?.position, how: v.race.how, north });
+    const check = (w) => purseCheck({ gained: w.earnings.cents - before, deltaCents: v.race.deltaCents ?? 0, position: r?.position, how: v.race.how, north, level: v.race.level ?? 0 });
     const paid = await s.until('the money on the meter', (w) => !check(w), { sim: 4 }).catch(() => s.last);
     const gained = paid.earnings.cents - before;
     const why = check(paid);
-    const out = { place: r?.position, of: r?.order?.length, how: v.race.how, winner: v.race.winner, purse: r?.purse ?? null, stake: v.race.deltaCents, gained, title: card.title };
+    const out = { place: r?.position, of: r?.order?.length, how: v.race.how, winner: v.race.winner, purse: r?.purse ?? null, stake: v.race.deltaCents, gained, title: card.title, ...(v.race.level ? { level: v.race.level } : {}) };
     if (why) throw new StepFailed(`The purse is wrong: ${why}`, out);
     return out;
   });
@@ -268,12 +287,15 @@ scenarios.push({
       await realWait(4000);
       const b = await s.view();
       const held = b.tick - a.tick;
+      // (the digits are watched in the page: the count-in lasts 1.5 s of drawn frames, shorter than a slow look)
+      await s.eval(() => window.__pt.watchCount(true));
       await s.key('Escape');
       const c = await s.until('the menu to close', (v) => !v.menuOpen, { wall: 20, sim: 5 });
-      const counted = c.extra.raceUi.count;
       const d = await s.pass(3);
+      const digits = await s.eval(() => window.__pt.watchCount(false));
+      const counted = digits.length ? digits.join(', ') : c.extra.raceUi.count;
       if (held > 3) throw new StepFailed(`The race ran ${held} ticks with the menu open`);
-      if (!counted) throw new StepFailed('No 3, 2, 1 count-in after the menu closed', { ui: c.extra.raceUi });
+      if (!counted) throw new StepFailed('No 3, 2, 1 count-in after the menu closed', { ui: c.extra.raceUi, digits, after: d.race.phase });
       if (d.race.phase !== 'racing') throw new StepFailed(`After the pause the race is "${d.race.phase}"`);
       return { ticksWithMenu: held, countIn: counted, phase: d.race.phase };
     });
