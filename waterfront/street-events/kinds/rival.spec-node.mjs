@@ -84,6 +84,10 @@ test('the course: as far as there is a straight, wide street, never at a corner,
   assert.equal(archOf({ route: straight(140 + RIVAL.near + RIVAL.beyond - 20), s: 140, width: 11 }), null, 'too short a street');
   assert.equal(archOf(at, { blocked: () => true }), null);
   assert.equal(archOf({ route: street([[0, 0], [0, -300], [200, -500], [200, -900]]), s: 140, width: 11 }), null, 'round a corner');
+  assert.equal(archOf(at, { ground: (x, z) => -z * 0.08 }).s, 140 + RIVAL.far, 'up an even hill');
+  assert.equal(archOf(at, { ground: (x, z) => -z * 0.2 }), null, 'too steep');
+  assert.equal(archOf(at, { ground: (x, z) => Math.max(0, 12 - Math.abs(-z - 330) * 0.1) }), null, 'behind a crest nobody sees it');
+  assert.ok(archOf(at, { ground: (x, z) => (-z > 470 && x > 5 ? -3 : 0) }).s <= 470, 'both feet on the street');
 });
 
 test('the side streets of the course: a point in the lane of whoever would come out, none on the course itself', () => {

@@ -16,7 +16,8 @@ import { cue } from '../sounds.mjs';
 export const RIVAL = Object.freeze({
   width: 10.9, slope: 0.08, // the narrowest street (m, curb to curb: a lane for each of the two), the steepest
   far: 390, near: 270, beyond: 95, // the arch stands so far down the road from the wagon, with so much road after it (m)
-  bend: 0.3, kink: 0.1, // the course turns at most so much in all, and in any 20 m (rad)
+  bend: 0.3, kink: 0.1, steep: 0.12, // the course turns at most so much in all, and in any 20 m (rad), and no 20 m of it are steeper
+  level: 0.7, // the feet of the arch stand at most so much higher or lower than the road between them (m)
   // THE START: the player is this near (m) or this many seconds away, and moves (m/s)
   startM: 26, startS: 1.9, moving: 4,
   jamM: 90, jamS: 2.5, // (or they stand this near for so long: behind the cars that wait behind it)
@@ -68,14 +69,16 @@ export function hopOver(high, closing, long = 4.6) {
   return { vy, when: vy / 9.81 };
 }
 /** Where the arch can stand for a race that begins at metre `s` of the route (the farthest good place), or null. */
-export function archOf({ route, s, width }, { joints = [], blocked = () => false } = {}, R = RIVAL) {
-  const head = (m) => route.at(m).heading, from = head(s + 6);
+export function archOf({ route, s, width }, { joints = [], blocked = () => false, ground = () => 0 } = {}, R = RIVAL) {
+  const head = (m) => route.at(m).heading, from = head(s + 6), high = (m, u = 0) => { const p = route.at(m, u); return ground(p.x, p.z); };
+  // (in sight from behind the wagon, over every crest between: nobody races for what they cannot see)
+  const eye = Math.max(0, s - 30), seen = (m) => { const a = high(eye) + 3, b = high(m) + 3.5; for (let k = eye + 15; k < m; k += 15) if (high(k) > a + (b - a) * (k - eye) / (m - eye)) return false; return true; };
   let clear = s;
-  while (clear < s + R.far && Math.abs(angle(head(clear + 20) - head(clear))) < R.kink && Math.abs(angle(head(clear + 20) - from)) < R.bend && route.street(clear + 20).width >= Math.min(width, R.width)) clear += 10;
+  while (clear < s + R.far && Math.abs(angle(head(clear + 20) - head(clear))) < R.kink && Math.abs(angle(head(clear + 20) - from)) < R.bend && route.street(clear + 20).width >= Math.min(width, R.width) && Math.abs(high(clear + 20) - high(clear)) < 20 * R.steep) clear += 10;
   for (let m = Math.min(clear, s + R.far); m >= s + R.near; m -= 10) {
     if (m + R.beyond > route.length || joints.some((j) => j.ways > 2 && Math.abs(j.s - m) < 13)) continue;
     const wide = route.street(m).width, foot = wide / 2 + 1.05;
-    if ([-foot, foot].some((u) => { const p = route.at(m, u); return blocked(p.x, p.z, 0.7); })) continue;
+    if ([-foot, foot].some((u) => { const p = route.at(m, u); return blocked(p.x, p.z, 0.7) || Math.abs(high(m, u) - high(m)) > R.level; }) || !seen(m)) continue;
     return { s: m, width: wide };
   }
   return null;
@@ -102,7 +105,7 @@ export const rival = Object.freeze({
   /** At home on a wide street, and nowhere on a lane that two cars do not fit in. */
   fit(places) { const on = places.ahead(), wide = on?.route.street(on.s0).width ?? 0; return wide >= 14 ? 1.5 : wide >= RIVAL.width ? 1 : 0.2; },
   start(env, at) {
-    const { route, s } = at, on = env.places.ahead(), goal = archOf(at, { joints: on?.route === route ? on.joints : [], blocked: env.blocked });
+    const { route, s } = at, on = env.places.ahead(), goal = archOf(at, { joints: on?.route === route ? on.joints : [], blocked: env.blocked, ground: env.ground });
     if (!goal) return null;
     const lines = linesOf(at.width, at.oneway);
     let line = lines[0], u = line; // (where it races, and the way there)
