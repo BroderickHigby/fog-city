@@ -27,20 +27,13 @@ test('every new block is one street event with exactly the agreed fields', () =>
   assert.equal(second.events[0].detail.newName, false);
 });
 
-test('the first street of a record explains itself; later new streets are routine notes that merge', () => {
+test('a new street says nothing on the HUD: the street sign names it', () => {
   const tally = createTally(blocks);
-  const first = tell(tally, of('EW 0')[0]).notes.filter((n) => n.kind === 'street'); // (in this small city the first block is also 1% of it)
-  assert.equal(first.length, 1);
-  assert.equal(first[0].title, 'New street · EW 0');
-  assert.equal(first[0].priority, 1);
-  assert.equal(first[0].key, 'street-first', 'not merged away by the next new street');
-  assert.match(first[0].line, /counts/);
-  const next = tell(tally, of('NS 0')[0]).notes.filter((n) => n.kind === 'street');
-  assert.equal(next.length, 1);
-  assert.deepEqual([next[0].title, next[0].key, next[0].priority, next[0].kind], ['New street · NS 0', 'street', 0, 'street']);
-  assert.match(next[0].line, /^West \d+(\.\d)?% driven$/, next[0].line);
-  // (a block of a street already begun says nothing on the HUD)
-  assert.deepEqual(tell(tally, of('EW 0')[1]).notes.filter((n) => n.kind === 'street'), []);
+  for (const name of ['EW 0', 'NS 0', 'NS 1']) {
+    const out = tell(tally, of(name)[0]);
+    assert.equal(out.events.find((e) => e.type === 'street').detail.newName, true);
+    assert.deepEqual(out.notes.filter((n) => n.kind === 'street'), []);
+  }
 });
 
 test('a finished street is news only when it is a street of some length', () => {
@@ -50,7 +43,7 @@ test('a finished street is news only when it is a street of some length', () => 
   const done = out.notes.find((n) => n.key === 'street-done');
   assert.equal(done.title, 'Every block of EW 1');
   assert.equal(done.priority, 1);
-  assert.equal(done.line, '4 blocks · 0.2 mi · 1 street done');
+  assert.equal(done.line, '1 street done');
   for (const i of of('NS 1')) out = tell(tally, i);
   assert.equal(out.notes.some((n) => n.key === 'street-done'), false, 'two blocks, 200 m: no news');
 });

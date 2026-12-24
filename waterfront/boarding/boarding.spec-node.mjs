@@ -416,3 +416,16 @@ test.after(() => {
 });
 
 void palmPoint;
+
+test('the view of the open door from above a parked car passes the chase camera\'s own check, except beside a truck', () => {
+  const open = createBoarding({ occupants, move: {} }), player = { x: 0, y: 0, z: 0, heading: 0, speed: 0 };
+  const chase = createChase(new T.PerspectiveCamera(56, 16 / 9, .1, 400), buildWorld([]));
+  Object.assign(chase.rig, { boom: .9, rise: .7, aim: 1 }); // (the Foschia's)
+  const over = open.cameraHint({ state: 'boarding' }, false, () => true);
+  const at = (height, hw) => [{ key: 'curb', x: 2.4, y: 0, z: .6, height, box: { heading: 0, hl: 2.4, hw } }];
+  for (const [height, hw, want] of [[1.48, .92, over], [1.77, .98, over], [2.9, 1.2, null]]) {
+    chase.beside(player, null);
+    chase.cars = at(height, hw);
+    assert.equal(chase.beside(player, over), want, `a car ${height} m high`);
+  }
+});

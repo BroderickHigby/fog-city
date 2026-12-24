@@ -16,7 +16,7 @@
 //    car, backs off when it is stuck and presses R when that does not help, as a player would.
 //  - Watch: every look is a sample; a car that stands when asked to go, a jump across the map, water,
 //    a flip and a fare that ends unpaid are findings with the place they happened at.
-/* global clamp, wrap, SKILLS, seeded, varySkill, driveInput, alongPath, planAround, nosePlan, OFF_PATH_M, padFor, createStuck, stepStuck */
+/* global clamp, wrap, SKILLS, seeded, varySkill, driveInput, alongPath, planAround, nosePlan, OFF_PATH_M, padFor, createStuck, stepStuck, shiftTotal, withoutLoopPay */
 const HZ = 60, DT = 1 / HZ;
 const realNow = performance.now.bind(performance);
 const realRaf = window.requestAnimationFrame.bind(window);
@@ -26,7 +26,7 @@ const realSetInterval = window.setInterval.bind(window);
 const RealDate = Date;
 const game = () => window.__waterfront ?? null;
 
-const pt = (window.__pt = { version: 1, findings: [], trace: [], notes: [] });
+const pt = (window.__pt = { version: 1, findings: [], trace: [], covered: [], notes: [], screen: screenWatch });
 // A scenario's own page file (scenario.page) adds to these: goals[kind](info, game, bot) gives the bot's input
 // for a goal of that kind ({ throttle, brake, steer, ... } as the driver's, or { pad: { axes, buttons } } for
 // the pad as it is, or { pad: null } when the add-on plays by keys or touches of its own); views[name]() adds
@@ -248,7 +248,7 @@ function show(input, i) {
   if (pt.sink) { try { pt.sink(input, i); } catch (error) { bot.error = String(error?.stack ?? error); } input = null; }
   const shape = !input || input.pad === null ? { axes: [0, 0, 0, 0], buttons: {} }
     : input.pad ? { axes: [...(input.pad.axes ?? [0, 0, 0, 0])], buttons: { ...(input.pad.buttons ?? {}) } }
-      : toPad(input, Boolean(i?.race?.raceTune), Math.abs(i?.car?.speed ?? 0));
+      : toPad(input, Boolean(i?.race?.raceTune), i?.car?.speed ?? 0);
   for (const [button, until] of bot.taps) {
     if (padState.polls > until) bot.taps.delete(button);
     else shape.buttons[button] = 1;
@@ -318,7 +318,10 @@ function othersNear(i, w, reach) {
   for (const v of [...near.streetcars, ...near.cablecars]) if (Math.hypot(v.x - c.x, v.z - c.z) < far + 10) out.push({ id: v.id, kind: 'rail', x: v.x, z: v.z, heading: v.heading, speed: v.v ?? 0, r: 1.4, len: 8 });
   for (const p of i.pedestrians?.closest ?? []) if (Math.hypot(p.x - c.x, p.z - c.z) < far) out.push({ id: p.id, kind: 'person', x: p.x, z: p.z, heading: p.heading ?? 0, speed: p.speed ?? 0, r: .45, len: .45 });
   if (i.race && ['racing', 'countdown', 'grid'].includes(i.race.phase)) {
-    for (const r of i.race.field.cars) if (Math.hypot(r.x - c.x, r.z - c.z) < far) out.push({ id: r.key, kind: 'rival', x: r.x, z: r.z, heading: r.heading, speed: r.v, r: 1 });
+    // (a car that a rocket or a crash took from its driver lies where it stopped, field.out: a wreck. What runs into
+    // it moves it, so a driver with no way round pushes it aside.)
+    const wrecks = new Set((i.race.field.out ?? []).map((o) => o.key));
+    for (const r of i.race.field.cars) if (Math.hypot(r.x - c.x, r.z - c.z) < far) out.push({ id: r.key, ...(wrecks.has(r.key) ? { kind: 'wreck', push: 7 } : { kind: 'rival' }), x: r.x, z: r.z, heading: r.heading, speed: r.v, r: 1 });
     const d = i.race.dax;
     if (d && !d.gone && Math.hypot(d.pose.x - c.x, d.pose.z - c.z) < far) out.push({ id: 'dax', kind: 'rival', x: d.pose.x, z: d.pose.z, heading: d.pose.heading, speed: d.v, r: 1 });
   }
@@ -327,7 +330,7 @@ function othersNear(i, w, reach) {
 
 function think(i, w) {
   const g = bot.goal, c = i.car, skill = bot.skill, tick = i.simTick, dt = skill.react * DT;
-  if (g.kind === 'brake') return { throttle: 0, brake: 1, steer: 0, hold: true };
+  if (g.kind === 'brake') return { throttle: 0, brake: g.force ?? 1, steer: 0, hold: true };
   if (g.kind === 'walk') return walkInput(i, g);
   if (pt.goals[g.kind]) return pt.goals[g.kind](i, w, bot) ?? { pad: null };
   const path = pathFor(i, w);
@@ -359,8 +362,10 @@ function think(i, w) {
   // line 20 m to the side of the path. What stands in front of its own nose counts then.)
   const off = here ? Math.hypot(c.x - here.x, c.z - here.z) : 0;
   const astray = off > OFF_PATH_M || carLat < min - 2.5 || carLat > max + 2.5;
-  const plan = astray ? nosePlan(c, tick < bot.pushUntil ? [] : othersNear(i, w, 40), { top, brake: skill.brake })
-    : planAround(c, things, { base: g.offset ?? 0, now: bot.offset, carLat, min, max, top, brake: skill.brake, passes: skill.passes, reach });
+  // (it has stood here for 5 s: the jam's own count, below)
+  const waited = bot.jam?.t > 5 && Math.hypot(c.x - bot.jam.x, c.z - bot.jam.z) < 12;
+  const plan = astray ? nosePlan(c, tick < bot.pushUntil ? [] : othersNear(i, w, 40), { top, brake: skill.brake, creepPeople: waited })
+    : planAround(c, things, { base: g.offset ?? 0, now: bot.offset, carLat, min, max, top, brake: skill.brake, passes: skill.passes || racing, reach });
   bot.offset = plan.offset;
   bot.plan = plan;
   if (v < 1 && plan.cap < 1 && plan.lead) {
@@ -460,8 +465,18 @@ function place(i) {
   const p = i.onFoot || i.car;
   return { x: +p.x.toFixed(1), z: +p.z.toFixed(1), y: +(p.y ?? 0).toFixed(1), heading: +(p.heading ?? 0).toFixed(2), street: document.getElementById('place')?.textContent ?? null };
 }
+/** What is round the car, nearest first: [kind, id, metres ahead, metres to the right, mph]. For the findings about a car that stands. */
+function roundCar(i) {
+  const c = i.car, fx = Math.sin(c.heading), fz = -Math.cos(c.heading);
+  return othersNear(i, game(), 10).map((o) => {
+    const dx = o.x - c.x, dz = o.z - c.z;
+    return [o.kind, o.id, +(dx * fx + dz * fz).toFixed(1), +(dz * fx - dx * fz).toFixed(1), Math.round(Math.abs(o.speed) * 2.237)];
+  }).sort((p, q) => Math.hypot(p[2], p[3]) - Math.hypot(q[2], q[3])).slice(0, 10);
+}
+const STANDS = new Set(['stuck', 'traffic-jam', 'race-help-offered', 'softlock']);
 function finding(type, i, detail = {}) {
   if ((quiet[type] ?? -1) >= i.simTick) return null;
+  if (STANDS.has(type) && !i.onFoot) detail = { ...detail, near: roundCar(i) };
   const f = { type, tick: i.simTick, t: +(i.simTick / HZ).toFixed(1), mode: i.mode, ...place(i), speed: +(i.car.speed || 0).toFixed(1), racePhase: i.race?.phase ?? null, farePhase: i.phase ?? null,
     routeMetres: Number.isFinite(i.routeMetres) ? Math.round(i.routeMetres) : null, step: pt.stepName ?? null, ...detail };
   pt.findings.push(f);
@@ -506,7 +521,7 @@ function watch(i) {
   } else seen.airSince = null;
   // The race's own help (the game saw the player stuck) and its respawns.
   const help = Boolean(i.race?.m3?.help?.offer);
-  if (help && !seen.help) finding('race-help-offered', i, {});
+  if (help && !seen.help) finding('race-help-offered', i, { plan: bot.plan && { why: bot.plan.why, offset: bot.plan.offset, cap: +bot.plan.cap.toFixed(1), lead: bot.plan.lead } });
   seen.help = help;
   if (respawns > seen.respawns) finding('race-respawn', i, { respawns });
   seen.respawns = respawns;
@@ -525,18 +540,35 @@ function watch(i) {
   const shiftCard = document.body.classList.contains('sticky-shift-card');
   if (shiftCard && !seen.shiftCard && (i.phase === 'pickup' || i.phase === 'drop')) finding('card-over-fare', i, { trip: i.tripId ?? null, rider: i.passenger?.state ?? null });
   seen.shiftCard = shiftCard;
+  // A shift that ends on the move, with a fare ahead or in Ride along has no card: its total is a note of a few
+  // seconds, and the next fare is in a new shift at once. The last such total stays here for the runner, with
+  // the meter at that moment (`seen.shift` is the shift a second or less before it).
+  const note = document.getElementById('sticky-finish-note');
+  if (note && note !== seen.note) {
+    const total = shiftTotal(note.querySelector('b')?.textContent ?? '', note.querySelector('span')?.textContent ?? '');
+    if (total) pt.shiftTotal = { n: (pt.shiftTotal?.n ?? 0) + 1, ...total, t: seen.shift?.t ?? null, gaveUp: seen.shift?.gaveUp ?? 0, meterCents: withoutLoopPay(i.earnings, loopPay)?.cents ?? null, rides: i.earnings?.rides ?? null, tick, mode: i.mode, phase: i.phase ?? null };
+  }
+  seen.note = note;
   // The trace: a point a second ([tick, x, z, speed, 0 driving | 1 ride along | 2 on foot]).
   if (tick - seen.lastTrace >= HZ) {
     seen.lastTrace = tick;
     pt.trace.push([tick, +p.x.toFixed(1), +p.z.toFixed(1), +c.speed.toFixed(1), onFoot ? 2 : i.mode === 'tour' ? 1 : 0]);
+    // (the words that another panel lies on in this second: screen.page.js)
+    for (const words of screenWatch.covered()) pt.covered.push({ ...words, step: pt.stepName ?? null });
+    const k = globalThis.__sticky?.info();
+    if (k?.shift.on) seen.shift = { t: k.shift.t, gaveUp: k.gaveUp };
   }
   Object.assign(seen, { tick, x: p.x, z: p.z, y: p.y ?? 0, speed: onFoot ? 8 : Math.abs(c.speed), vehicle: i.vehicle, mode: i.mode, onFoot, phase: i.phase ?? null, tripId: i.tripId ?? null, raceId: i.race?.raceId ?? null });
 }
 /** The trace's new points since the last call (the runner keeps them). */
 pt.takeTrace = () => pt.trace.splice(0);
+/** The covered words since the last call: one entry for each second and pair of panels. */
+pt.takeCovered = () => pt.covered.splice(0);
 /** The findings since the last call. */
 pt.takeFindings = () => pt.findings.splice(0);
 
+/** What the game's loops paid on this page (bot-core.mjs withoutLoopPay). */
+const loopPay = new Map();
 /** A small view of the game for the runner (info() is 50 KB: this is what a scenario reads between steps). */
 pt.view = () => {
   const w = game();
@@ -549,7 +581,7 @@ pt.view = () => {
     route: { s: i.routeMetres, length: i.routeLength, cross: i.crossTrack }, waitingFor: i.waitingFor, finished: i.finished,
     fare: { phase: i.phase ?? null, tripId: i.tripId ?? null, quote: i.fareQuote ?? null, value: i.fareValue ?? null, left: i.remaining ?? null, hold: i.hold ?? null, target: i.target ?? null,
       booking: i.booking && { pickup: i.booking.pickup, drop: i.booking.drop, pickupPoint: i.booking.pickupPoint, dropPoint: i.booking.dropPoint }, passenger: i.passenger?.state ?? null },
-    earnings: i.earnings, receipt: i.lastReceipt,
+    earnings: withoutLoopPay(i.earnings, loopPay), receipt: i.lastReceipt,
     race: { phase: r.phase, course: r.course.id, level: r.course.level ?? 0, finish: r.course.finish, s: r.player.best, seconds: r.raceSeconds, races: r.races, wins: r.wins, losses: r.losses, winner: r.winner, how: r.how,
       result: r.field.result, order: r.field.order, respawns: r.m3.respawns, help: Boolean(r.m3.help?.offer), tune: Boolean(r.raceTune), locked: r.locked, brakesHeld: r.brakesHeld, notice: r.notice, banner: r.banner,
       worldHold: r.worldHold, views: r.field.views?.length ?? 0, viewsLoaded: (r.field.views ?? []).filter((v) => v.loaded).length, menu: r.field.menu, deltaCents: r.deltaCents },
@@ -557,7 +589,7 @@ pt.view = () => {
     cityLoad: { settled: i.cityLoad.settled, tiles: i.cityLoad.drawn.length, missing: i.cityLoad.landmarksMissing },
     dialog: dialog?.open ? document.getElementById('recovery-message')?.textContent ?? 'open' : null, failure: window.__waterfrontFailure ?? null,
     menuOpen: !document.getElementById('options')?.hidden, hasRouteAt: typeof w.routeAt === 'function',
-    sticky: (() => { const k = globalThis.__sticky?.info(); return k ? { shift: { on: k.shift.on, done: k.shift.done, t: k.shift.t, fares: k.shift.fares, cents: k.shift.cents, multiplier: k.shift.multiplier }, card: k.card, stalls: k.stalls, gaveUp: k.gaveUp, marker: k.marker, raceButton: k.raceButton } : null; })(),
+    sticky: (() => { const k = globalThis.__sticky?.info(); return k ? { shift: { on: k.shift.on, done: k.shift.done, t: k.shift.t, fares: k.shift.fares, cents: k.shift.cents, multiplier: k.shift.multiplier }, card: k.card, total: pt.shiftTotal ?? null, stalls: k.stalls, gaveUp: k.gaveUp, marker: k.marker, raceButton: k.raceButton } : null; })(),
     hail: i.hail ? { x: i.hail.stop?.x ?? null, z: i.hail.stop?.z ?? null } : null,
     memory: { geometries: i.memory?.geometries ?? null, textures: i.memory?.textures ?? null, heapMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null,
       heapLimitMB: performance.memory ? Math.round(performance.memory.jsHeapSizeLimit / 1048576) : null, tiles: i.cityLoad.drawn.length },

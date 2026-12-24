@@ -119,7 +119,7 @@ export function award(seen, type, e, env = {}) {
         seen.medals[e.id] = got;
         return line('challenge', xp + medalXp(had, got), MEDAL_NAMES[got] + ' medal', name);
       }
-      return line('challenge', xp, e.isNew ? 'New best' : 'Playground run', name);
+      return line('challenge', xp, e.isNew ? 'New best' : 'Challenge', name);
     }
     case 'postcard': {
       if (typeof e.id !== 'string' || !e.id || seen.postcards[e.id] || full(seen.postcards, 'postcards')) return null;
@@ -213,7 +213,7 @@ export function award(seen, type, e, env = {}) {
 export const XP_GUIDE = Object.freeze([
   ['A fare', XP.fare + ' XP, and about ' + Math.round(XP.farePerMetre * MILE / 5) * 5 + ' more for each mile'],
   ['A race', XP.raceFinish + ' XP to finish, ' + XP.raceSecond + ' for second, ' + XP.raceWin + ' to win'],
-  ['A Playground run', XP.run + ' XP, ' + XP.runBest + ' for a new best'],
+  ['A challenge', XP.run + ' XP, ' + XP.runBest + ' for a new best'],
   ['A first medal', 'Bronze ' + XP.medals[1] + ', silver ' + (XP.medals[1] + XP.medals[2]) + ', gold ' + (XP.medals[1] + XP.medals[2] + XP.medals[3]) + ' XP, once for each challenge'],
   ['A postcard', XP.postcard + ' XP'],
   ['Today\'s shift', XP.daily + ' XP, more on a streak'],

@@ -50,6 +50,15 @@ export function respawnNearWater(hit,clearPose) {
   return null;
 }
 
+/**
+ * Where the cab comes back after a crash into the water: the first clear pose inland (respawnNearWater), or with a
+ * fare on a street lane (`street()`: recovery.mjs recoveryPose), so the fare goes on from the street and not from a
+ * shore lawn behind a row of parked cars (taximeter.mjs chargeWaterCrash). Either way the other is the fallback.
+ */
+export function crashSpawn(hit,clearPose,street,onFare) {
+  return (onFare ? street() : null) ?? respawnNearWater(hit,clearPose) ?? (onFare ? null : street());
+}
+
 export function dryCabPose(world,ground,levelAt,nearby,x,z,heading) {
   const y=ground(x,z), f=Math.sin(heading),g=-Math.cos(heading);
   for(const along of [-2.3,0,2.3,4]) for(const side of [-1.05,1.05]) {

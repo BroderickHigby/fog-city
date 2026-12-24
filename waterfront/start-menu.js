@@ -71,11 +71,11 @@ export function fillControlGuide(container, raceTune) {
       ['Drift','Space + steer'], ['Sound horn','H'], ['Return to route','R'],
     ],
     'Fares & races': [
-      ['Find a fare','E'], ['Start a race','T'], ['Challenge Dax','H twice'], ['Career, gigs and relics','I'],
+      ['Find a fare','E'], ['Start a race','T'], ['Challenge Dax','H twice when Dax calls'], ['Career, gigs and relics','I'],
     ],
     'On foot': [
-      ['Exit a parked taxi','F / tap S'], ['Walk','W A S D / arrows'], ['Run','Shift'],
-      ['Jump or vault','Space / J'], ['Grab or release','G'], ['Return to taxi or take rival car','F'],
+      ['Get out','F / tap S'], ['Walk','W A S D / arrows'], ['Run','Shift'],
+      ['Jump or vault','Space / J'], ['Grab or release','G'], ['Get in a car','F'],
       ['Drive a nearby car','E'],
     ],
     'Camera & sound': [
@@ -92,7 +92,8 @@ export function fillControlGuide(container, raceTune) {
     ],
   };
   const guide = document.createDocumentFragment();
-  const modifiers = new Set(['/', '+', 'Hold', 'tap', 'twice', 'steer', 'arrows']);
+  // (words that are not keys: "H twice when Dax calls" is one key, the honks only count while Dax's call is on screen, race/state.mjs)
+  const modifiers = new Set(['/', '+', 'Hold', 'tap', 'twice', 'steer', 'arrows', 'when', 'Dax', 'calls']);
   for (const [title, bindings] of Object.entries(sections)) {
     const section = document.createElement('section');
     const heading = document.createElement('h3');

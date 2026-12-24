@@ -7,11 +7,11 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HZ = 60;
 
-/** The script put in every page: bot-core.mjs (its exports taken off) and page.js, in one closure. */
+/** The script put in every page: bot-core.mjs (its exports taken off), screen.page.js and page.js, in one closure. */
 export function pageScript(options = {}) {
   const core = readFileSync(path.join(here, 'bot-core.mjs'), 'utf8').replace(/^export /gm, '');
-  const page = readFileSync(path.join(here, 'page.js'), 'utf8');
-  return `(() => {\nif (window.__pt) return;\nconst PT_OPTIONS = ${JSON.stringify(options)};\n${core}\n${page}\n})();`;
+  const screen = readFileSync(path.join(here, 'screen.page.js'), 'utf8'), page = readFileSync(path.join(here, 'page.js'), 'utf8');
+  return `(() => {\nif (window.__pt) return;\nconst PT_OPTIONS = ${JSON.stringify(options)};\n${core}\n${screen}\n${page}\n})();`;
 }
 
 /** A scenario's own page file as a script for the page: runs once, after the bot, with `pt` (window.__pt) in reach. */
@@ -61,6 +61,16 @@ export class StepFailed extends Error {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * The window of a run whose scenario names none: 480 by 300 pixels, smaller than any player's, to save memory.
+ * PT_WINDOW=1280x720 in the environment gives those runs a player's window. The look for covered words needs one.
+ */
+export function playWindow(env = process.env) {
+  const asked = /^([1-9]\d{2,3})x([1-9]\d{2,3})$/.exec(env.PT_WINDOW ?? '');
+  if (env.PT_WINDOW && !asked) throw new Error(`PT_WINDOW is a width and a height in pixels, as 1280x720, not "${env.PT_WINDOW}"`);
+  return asked ? { width: Number(asked[1]), height: Number(asked[2]) } : { width: 480, height: 300 };
+}
+
 export class Session {
   /**
    * options: { url (the game's address), out (a directory for this run's files), name, seed, skill ('novice' |
@@ -68,10 +78,11 @@ export class Session {
    */
   constructor(browser, options) {
     this.browser = browser;
-    this.o = { slice: .1, maxSpeed: 4, draw: false, skill: 'average', seed: 1, viewport: { width: 480, height: 300 }, findingPictures: 6, log: () => {}, ...options };
+    this.o = { slice: .1, maxSpeed: 4, draw: false, skill: 'average', seed: 1, viewport: playWindow(), findingPictures: 6, coveredPictures: 4, log: () => {}, ...options };
     this.steps = [];
     this.findings = [];
     this.trace = [];
+    this.covered = new Map(); // (words that another panel lay on, for each pair of panels: coveredWords)
     this.errors = [];
     this.pictures = [];
     this.started = Date.now();
@@ -79,7 +90,7 @@ export class Session {
     this.blocked = new Set(); // (other hosts the game asked for: the browser's guard finds none of them)
     this.memoryAt = 0;
     this.crashed = false;
-    this.findingShots = 0;
+    this.findingShots = this.coveredShots = 0;
     this.last = null;
     this.stopped = null; // (why the page was given up: every later call fails at once with it)
     this.closing = false;
@@ -152,8 +163,13 @@ export class Session {
     if (this.stopped) throw new StepFailed(this.stopped, { hang: true, stopped: true });
     const page = this.page;
     const url = new URL(this.o.url);
-    // (?perf gives the test hooks; ?readyHold=1 keeps the wait for the city that players have, which ?perf turns off)
-    for (const [k, v] of Object.entries({ perf: '1', mute: '1', quality: 'low', analytics: 'off', mp: '0', readyHold: '1', ...query })) if (v !== null && v !== undefined) url.searchParams.set(k, String(v));
+    // (?perf gives the test hooks; ?readyHold=1 keeps the wait for the city that players have, which ?perf turns off.
+    // ?raceCars=8: a race of eight cars, as the bots' place and prize checks were first made. Without it the game sizes
+    // the field by its frames (race/index.js fieldSizeFor, PR 334: 24 cars, 20 on a phone, 10 on a slow machine), and
+    // the bot's sliced clock reads as a slow machine. A scenario can ask for a field, raceCars: '24', or for the
+    // game's own choice, raceCars: null; PT_RACE_CARS=24 gives every scenario that field)
+    const raceCars = process.env.PT_RACE_CARS || '8';
+    for (const [k, v] of Object.entries({ perf: '1', mute: '1', quality: 'low', analytics: 'off', mp: '0', readyHold: '1', raceCars, ...query, ...(process.env.PT_RACE_CARS ? { raceCars } : {}) })) if (v !== null && v !== undefined) url.searchParams.set(k, String(v));
     this.address = url.href;
     const t0 = Date.now();
     await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 120000 });
@@ -180,13 +196,25 @@ export class Session {
   /** The warp: each drawn frame is `slice` seconds of game time. Off: the real clock. */
   async warp(on) { return this.call(([on, slice]) => window.__pt.setWarp(on, slice), [on, this.o.slice]); }
 
-  /** The game now (page.js pt.view), with the bot's new findings and trace taken into this session. */
+  /** The game now (page.js pt.view), with the bot's new findings, trace and covered words taken into this session. */
   async view() {
     const got = await this.call(() => {
       const pt = window.__pt;
-      return { view: pt.view(), findings: pt.takeFindings(), trace: pt.takeTrace() };
+      return { view: pt.view(), findings: pt.takeFindings(), trace: pt.takeTrace(), covered: pt.takeCovered() };
     });
     this.trace.push(...got.trace);
+    for (const c of got.covered) {
+      const key = c.what + '|' + c.by, had = this.covered.get(key) ?? { what: c.what, by: c.by, seconds: 0, most: 0, text: '', byText: '', steps: [] };
+      had.seconds++;
+      if (c.share > had.most) Object.assign(had, { most: c.share, text: c.text, byText: c.byText });
+      if (c.step && !had.steps.includes(c.step)) had.steps.push(c.step);
+      this.covered.set(key, had);
+      // A picture of each pair that stays for 3 s, while the panel still lies there (a few a run).
+      if (had.seconds >= 3 && had.most >= .4 && had.picture === undefined && !this.closing && this.coveredShots < this.o.coveredPictures) {
+        had.picture = null; // (asked for once, also when it fails)
+        had.picture = await this.picture(`covered-${++this.coveredShots}-${c.what.replace(/[^\w-]+/g, '-')}`).catch(() => null);
+      }
+    }
     this.last = got.view;
     if (got.view.ready && Number.isFinite(got.view.t)) {
       if (got.view.t < this.docT - 1) this.simBefore += this.docT; // (a new page: its clock began at 0)
@@ -344,6 +372,9 @@ export class Session {
     return path.basename(file);
   }
 
+  /** The words that another panel lay on, so that a player could not read them: [{ what, by, seconds, most (the largest share), text, byText, steps }], the worst first. */
+  coveredWords() { return [...this.covered.values()].sort((a, b) => b.seconds * b.most - a.seconds * a.most); }
+
   /** The run's record. */
   report(extra = {}) {
     // (a stopped session is a failed run even when no step failed: a stop between steps is a failed entry of its own)
@@ -354,7 +385,7 @@ export class Session {
       name: this.o.name, scenario: this.o.scenario ?? null, seed: this.o.seed, skill: this.o.skill, slice: this.o.slice, draw: Boolean(this.o.draw), address: this.address ?? null, revision: this.revision ?? null,
       result: failed.length ? 'fail' : 'pass', failedSteps: failed.map((s) => s.name), stopped: this.stopped,
       bootSeconds: this.bootSeconds ?? null, simSeconds: +this.simNow().toFixed(1), wallSeconds: +((Date.now() - this.started) / 1000).toFixed(1),
-      steps, findings: this.findings, errors: dedupe(this.errors), pictures: this.pictures,
+      steps, findings: this.findings, covered: this.coveredWords(), errors: dedupe(this.errors), pictures: this.pictures,
       earnings: this.last?.earnings ?? null, memory: this.memory, crashed: this.crashed, blockedHosts: [...this.blocked].sort(), trace: this.trace, ...extra,
     };
   }

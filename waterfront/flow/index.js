@@ -20,7 +20,7 @@ import { renderFlowPage } from './panel.js';
 
 /** Traffic further than this from the car (m, on each axis) is not looked at; at most BODIES vehicles are. */
 const REACH = 30, BODIES = 24;
-/** A banked chain gets a note when it is the best so far and pays this much (cents), or pays `big` whatever the best. */
+/** A banked chain is told as the best so far when it is and pays this much (cents); one that pays `big` is told whatever the best. */
 const NOTE = Object.freeze({ best: 500, big: 2500 });
 
 const movesText = (n) => (n === 1 ? '1 move' : count(n) + ' moves');
@@ -72,9 +72,11 @@ export function attachFlow(ctx) {
       const r = h.result, was = record.bank(r);
       ended = { kind: 'bank', why: h.why, points: r.points, cents: r.cents, moves: r.moves, chain: r.chain, best: was.best };
       ctx.emit('flow', r);
-      view.message('bank', 'Banked ' + money(r.cents), movesText(r.moves) + ' · ×' + r.chain);
+      const best = was.best && r.cents >= NOTE.best;
+      view.message('bank', (best ? 'Best chain: ' : 'Banked ') + money(r.cents), movesText(r.moves) + ' · ×' + r.chain);
       pay();
-      if ((was.best && r.cents >= NOTE.best) || r.cents >= NOTE.big) {
+      // (the chain's card says it; a note does only while the card is not on the screen)
+      if ((best || r.cents >= NOTE.big) && !ctx.hud?.shows?.(view.node)) {
         ctx.notes.note({ title: (was.best ? 'Best chain: ' : 'Chain banked: ') + money(r.cents), line: movesText(r.moves) + ' · ×' + r.chain + (r.top ? ' · ' + r.top : ''),
           kind: 'flow', tone: 'mint', glyph: '×' + r.chain, priority: 1, key: 'flow-bank' });
       }

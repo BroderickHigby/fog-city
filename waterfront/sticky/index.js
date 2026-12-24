@@ -28,8 +28,9 @@ import { nameKeeper } from '../menu-clean/name.mjs';
 import { bindRaceStart } from '../touch-driving.mjs';
 import { thumbHelp } from './thumb-help.mjs';
 import { createStall, stepStall } from './ride-stall.mjs';
-
+import { fareTip, tipHidden } from './next-tip.mjs';
 import { distanceText } from '../units.mjs';
+
 /** Sights named on a ride along (S6) when the taxi passes within `near` m: the opening's and the north shore's. */
 const RIDE_SIGHTS = Object.freeze([
   ...OPENING_SIGHTS,
@@ -84,6 +85,15 @@ body.sticky-shift #trip-meter{display:none!important}
 body.sticky-finish #race-card,body.sticky-finish #race-count{display:none!important}
 #intro button#sticky-intro-race{background:#f7c774;color:#16272b;font-weight:700}
 @media (max-width:640px){#sticky-fare{top:auto;bottom:150px;right:8px}}
+/* A phone or a tablet: the shift's box is small and has the trip meter's place, under Menu and beside the map. Lower down it lay on
+   "Take the wheel", Drift, Boost and Get out. The rider's line stands above the sticks already (#lively-caption). */
+@media (pointer:coarse){#sticky-fare{top:calc(var(--pad-top) + 53px);bottom:auto;right:var(--pad-right);width:auto;max-width:min(230px,calc(100vw - var(--pad-left) - var(--pad-right) - var(--map-width) - 10px));padding:5px 10px;border-radius:10px}
+#sticky-fare small{font:500 11px/1.3 system-ui,-apple-system,sans-serif;letter-spacing:0;text-transform:none}#sticky-fare .clock{font-size:22px}#sticky-fare .clock.word{font-size:16px;line-height:1.4}#sticky-fare .combo{font-size:18px}
+#sticky-fare .mood{display:none}#sticky-fare .moves{margin-top:2px;font-size:12px;line-height:1.15}
+#sticky-fare small+small{flex:none}#sticky-fare small:first-child,#sticky-fare .moves{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+/* (the messages start below it) */
+@media (pointer:coarse) and (min-height:481px),(pointer:coarse) and (max-width:509px){body:has(#sticky-fare:not([hidden])) #hud{--fare-message-offset:124px}}
+@media (pointer:coarse) and (max-height:480px) and (min-width:510px){#sticky-fare{max-width:clamp(144px,28vw,212px)}}
 @media (pointer:coarse){body:has(#race-status:not([hidden])) #sticky-next{display:none}}
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape){body:has(#race-caption:not([hidden])) #sticky-next,body:has(#act-hint:not(.gone)) #sticky-next{display:none}}
 `;
@@ -211,7 +221,8 @@ export function attachSticky(ctx) {
     // for the board: its answer only adds the best time to the notice, when it comes while the notice shows.)
     leaveRace();
     const placeText = ordinal(place) + ' of ' + of;
-    // (a paid first race or an unpaid "Race again" both book the loop's fare to Fort Point)
+    // (any finish books the loop's fare to Fort Point. The $1,000 pays once per player, race/opening-prize.mjs, and a
+    // later finish pays the purse by place)
     const booked = act.startParkRide();
     run = booked ? raceDone(run, { place, of, seconds }, runT) : runOff(run);
     const line = r.reward ? placeText + ' · ' + time(seconds)
@@ -385,7 +396,7 @@ export function attachSticky(ctx) {
     document.body.classList.remove('sticky-shift');
     const { best, isBest } = store.shift(shift.cents, shift.fares.length);
     if (!shiftCardFits(get())) {
-      showFinishNote('Shift total ' + shiftDollars(shift.cents), shift.fares.length + (shift.fares.length === 1 ? ' fare' : ' fares') + (isBest ? ' · New best!' : ' · best ' + shiftDollars(best)), '', 'Taxi shift');
+      showFinishNote('Shift total ' + shiftDollars(shift.cents), shift.fares.length + (shift.fares.length === 1 ? ' fare' : ' fares') + (isBest ? ' · New best!' : ' · best ' + shiftDollars(best)), '', 'Shift');
       shift = createShift();
       return;
     }
@@ -475,19 +486,19 @@ export function attachSticky(ctx) {
   let rideSeen = new Set();
 
   // ------------------------------------------------------------ the map's one marker
-  const mapCanvas = $('map');
+  const mapCanvas = $('map'), onTouch = () => Boolean(ctx.touchScreen?.matches);
   function nextThing(g, info) {
     if (info.phase !== 'idle' || g.mode === 'intro' || g.mode === 'flight' || card) return null;
     if (g.target) return null; // (the game marks the fare's own target)
     if (shift.on) return g.hail?.stop ? { x: g.hail.stop.x, z: g.hail.stop.z, label: 'Passenger waving', key: 'Stop beside them' }
-      : { label: 'Next fare', key: g.walking ? 'get back in the car, then E' : 'E · find a fare' };
+      : fareTip({ shift: true, walking: Boolean(g.walking), touch: onTouch() });
     if (g.touringBaths) return null;
     if (opening.explore) {
       const s = RIDE_SIGHTS.filter((v) => !rideSeen.has(v.id)).sort((a, b) => Math.hypot(a.x - g.car.x, a.z - g.car.z) - Math.hypot(b.x - g.car.x, b.z - g.car.z))[0];
       if (s) return { x: s.x, z: s.z, label: s.name, key: 'Explore' };
     }
-    if (opening.grid) return { x: opening.grid.x, z: opening.grid.z, label: 'Race · Ferry Building', key: 'Race', race: true };
-    return { label: 'Find a fare', key: g.walking ? 'taxi, then E' : 'E' };
+    if (opening.grid) return { x: opening.grid.x, z: opening.grid.z, label: 'Race · Ferry Building', key: null, race: true };
+    return fareTip({ walking: Boolean(g.walking), touch: onTouch() });
   }
   function drawMarker(g, thing) {
     if (!mapCanvas || !thing || thing.x === undefined) return;
@@ -536,7 +547,8 @@ export function attachSticky(ctx) {
     if (onOpening && raceInfo.openingRun && result && (info.phase === 'result' || info.phase === 'banner') && opening.finishShown !== info.raceId) {
       opening.finishShown = info.raceId;
       toastUntil = 0;
-      if (raceInfo.how === 'line' && (result.reward > 0 || result.seconds > 0) && raceInfo.field.crossed.player > 0) showFinish(raceInfo);
+      // (a finish to the line: the first pays $1,000, a later one the purse by place, race/opening-prize.mjs)
+      if (raceInfo.how === 'line' && (result.reward > 0 || result.how === 'line' || result.seconds > 0) && raceInfo.field.crossed.player > 0) showFinish(raceInfo);
       else { run = runOff(run); leaveRace(); offerAgain('Race unfinished', 'No finish reward', false); }
     }
     // (the finish card stays after the race's own result time, until a choice; a honked rematch closes it)
@@ -566,7 +578,7 @@ export function attachSticky(ctx) {
     const thing = nextThing(g, info);
     drawMarker(g, thing);
     // Touch players already have a race action in the HUD. Keep the map pin on foot too.
-    next.hidden = !thing || (thing.race && (ctx.touchScreen?.matches || !raceBtn.hidden)) || run.phase === 'fare';
+    next.hidden = !thing || run.phase === 'fare' || tipHidden({ race: Boolean(thing.race), raceShown: !raceBtn.hidden, shift: shift.on, walking: Boolean(g.walking), touch: onTouch() });
     if (!next.hidden) next.replaceChildren('Next: ', el('b', { textContent: thing.label }), thing.key ? ' · ' + thing.key : '');
     if (now > toastUntil) toast.style.opacity = '0';
     if (now > payUntil || card) payBox.style.opacity = '0';

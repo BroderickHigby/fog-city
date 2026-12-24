@@ -95,7 +95,7 @@ export function attachAngel(ctx) {
   }
   const page = createPage({
     view: portfolio.view, version: portfolio.version, refresh: portfolio.refresh, balance: portfolio.balance, available: portfolio.available,
-    canStake: (id, cash) => canStake(portfolio.view(), id, cash ?? portfolio.available()), stake, touch,
+    canStake: (id, cash) => canStake(portfolio.view(), id, cash ?? portfolio.available()), stake,
   });
 
   // ---------------------------------------------------------------- buzz: the city talks about a startup

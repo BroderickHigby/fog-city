@@ -66,7 +66,7 @@ const gapOf = (rec) => GAP_TICKS.min + Math.floor(roll(rec) * (GAP_TICKS.max - G
 /** A new player's record. `seed` starts the generator and names this record's pay lines for ever ('happening:<key>-<n>'). */
 export function freshRecord(seed = 1) {
   const s = (int(seed) >>> 0) || 1;
-  const rec = { v: 1, key: s.toString(36), rng: s, serial: 0, gap: 0, last: [], counts: {}, done: 0, missed: 0, paidCents: 0, owed: [], log: [], taught: false };
+  const rec = { v: 1, key: s.toString(36), rng: s, serial: 0, gap: 0, last: [], counts: {}, done: 0, missed: 0, paidCents: 0, owed: [], log: [] };
   for (const id of KIND_IDS) rec.counts[id] = { done: 0, missed: 0 };
   rec.gap = gapOf(rec);
   return rec;
@@ -101,7 +101,6 @@ export function readRecord(raw, seed = 1) {
     }
     // (a number is never used twice, whatever the record says)
     rec.serial = top;
-    rec.taught = d.taught === true;
     return rec;
   } catch { return freshRecord(seed); }
 }
@@ -322,8 +321,6 @@ export function createHappenings({ storage = null, seed = 1 } = {}) {
     owed: () => rec.owed.slice(),
     /** The wallet took a line: it is never asked again. */
     settled(id) { const before = rec.owed.length; rec.owed = rec.owed.filter((o) => o.id !== id); if (rec.owed.length !== before) changed(); },
-    taught: () => rec.taught,
-    teach() { rec.taught = true; changed(); },
     totals: () => ({ done: rec.done, missed: rec.missed, paidCents: rec.paidCents, counts: JSON.parse(JSON.stringify(rec.counts)), log: rec.log.map((l) => ({ ...l })) }),
     dirty: () => dirty,
     /** Write the record (call it seldom: on a change, at most about once a second, and on pagehide). */

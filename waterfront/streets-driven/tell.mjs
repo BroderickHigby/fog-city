@@ -1,14 +1,13 @@
 // What a block driven for the first time tells the rest of the game (waterfront/streets-driven): the events for
 // the bus, the notes for the HUD and the cash for the wallet. Pure: no DOM; the caller sends them off.
 //
-// The HUD stays quiet. A block of a street already begun says nothing (its event feeds XP and gigs). The notes:
-//   New street · Chestnut St     the first block of a street name; routine, and several merge (key 'street').
-//                                The very first one of a record stays a little longer and says what counts.
+// The HUD stays quiet (owner, 2026-12-24: less on the screen). A new block says nothing, and nor does the first block of a
+// new street: the game's own street sign names it, and the event feeds XP and gigs. The notes are for what is done:
 //   Every block of Lombard St    a street finished, when it is a street of some length (rules STREET_NEWS)
 //   Marina 25% driven            a district milestone with its cash; "every block driven" at 100% is a big note
 //   1% of San Francisco driven   a city milestone with its cash
 // Cash only at milestones, each under a wallet id that is unique for ever ('streets:district:marina:25').
-import { CITY_STEPS, DISTRICT_STEPS, cityPercentText, miles, milesOf, nextStep, percentText } from './rules.mjs';
+import { CITY_STEPS, DISTRICT_STEPS, milesOf, nextStep } from './rules.mjs';
 
 const dollars = (cents) => '$' + String(Math.round(cents / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 const groups = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -22,22 +21,12 @@ export function tellBlock(news, stats, { money = dollars, count = groups } = {})
   const notes = [], pay = [];
   const district = news.district ? stats.districts.list.find((d) => d.id === news.district) : null;
 
-  if (news.newName) {
-    const first = stats.streets.started === 1;
-    const where = district ? district.name + ' ' + percentText(district.percent) + ' driven' : cityPercentText(stats.city.percent) + ' of the city driven';
-    // (the very first one has a key of its own: a second new street must not merge it away before it is read)
-    notes.push({
-      kind: 'street', key: first ? 'street-first' : 'street', tone: 'blue', glyph: '+', priority: first ? 1 : 0, ...(first ? { ms: 5200 } : {}),
-      title: 'New street · ' + news.name,
-      line: first ? 'Every new block counts toward ' + (district ? district.name : 'its district') + ' and the city' : where,
-    });
-  }
   if (news.street?.news) {
     const s = news.street;
     notes.push({
       kind: 'street', key: 'street-done', tone: 'mint', glyph: '✓', priority: 1,
       title: (s.free ? 'All of ' : 'Every block of ') + s.name,
-      line: count(s.blocks) + ' blocks · ' + miles(s.metres) + ' mi · ' + (stats.streets.done === 1 ? '1 street' : count(stats.streets.done) + ' streets') + ' done',
+      line: (stats.streets.done === 1 ? '1 street' : count(stats.streets.done) + ' streets') + ' done',
     });
   }
   if (news.districtSteps.length && district) {
