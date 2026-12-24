@@ -9,12 +9,14 @@ import { POP, PUNT, THUD, boing, downBy, follow, hurdle, keepOff, makeBall, move
 
 export const HILL = Object.freeze({
   r: Object.freeze([1.55, 1.35, 1.7, 1.45, 1.6, 1.4]), // (m; 9 to 11 ft across: smaller ones are dots at 300 ft on a phone)
-  // where each goes across the street, from the car's line (m to its right): four a car meets that just drives on, two to steer for
-  off: Object.freeze([0.4, -1, -5.4, 0.9, -4.6, -0.4]),
+  // where each goes across the street, from the car's line (m to its right): four come to whoever just drives on; the two that go
+  // wide keep to their own side of the street, and wait to be steered for
+  off: Object.freeze([0.4, -1, 0.9, -5.4, -4.6, -0.4]),
+  wide: 2,
   apart: 9, // (m along the street, one behind the other)
   cents: 100, gold: 2, all: 500, // a hit; coins that drop out of it, $1 each; all six
-  speed: 8.5, share: 0.55, fastest: 17, // down the hill toward the player (m/s); ahead of one who drives down: this share of the car's speed
-  soonS: 5, downM: 55, // they set off when the player will be there in so long (s), or, on the way down, is so near (m)
+  speed: 8.5, share: 0.42, slowest: 3.5, fastest: 17, // down the hill toward the player (m/s); ahead of one who drives down: this share of the car's speed
+  soonS: 5, downM: 28, downS: 1.8, // they set off when the player will be there in so long (s); on the way down, when so near (m, or s)
   motor: 7, side: 7, helpM: 45, // m/s2; onto the car's line from so near on (m)
   high: Object.freeze([7, 8.8]), low: 3, lowS: 1.3, // how fast they bounce up (m/s); this low when they meet the car within so long (s)
   flyS: 0.55, // so long after the hit it bursts
@@ -43,7 +45,7 @@ export const hillballs = Object.freeze({
 
     function burst(b, car, way) {
       b.gone = true;
-      env.actors.confetti.burst(b.x, b.y, b.z, { n: 18, up: 5, out: 5, along: [b.vx * 0.6, b.vz * 0.6], colors: CONFETTI, size: 0.15 });
+      env.actors.confetti.burst(b.x, b.y, b.z, { n: 18, up: 5, out: 5, along: [b.vx * 0.6, b.vz * 0.6], colors: CONFETTI, size: 0.12 });
       env.sound.play(POP, b, { gain: 0.7 });
       const v = Math.max(0, car.speed);
       for (let k = 0; k < HILL.gold; k++) {
@@ -69,19 +71,19 @@ export const hillballs = Object.freeze({
           if (i === turn) b.people = env.people(b);
           if (b.fly) { // (struck: up, and it bursts)
             flying++;
-            moveBall(b, dt, env.ground); turnBall(b, dt);
+            rails(b, on, half); moveBall(b, dt, env.ground); turnBall(b, dt); // (over the street, not over the sidewalk)
             if (b.people.length) keepOff(b, b.people);
             if ((b.fly -= dt) <= 0) burst(b, car, way);
             continue;
           }
           if (far < least) { least = far; point.x = b.x; point.z = b.z; }
+          if (lead < -HILL.behindM || t > HILL.life) { b.gone = true; block.hide(i); spots.hide(i); continue; }
           if (lead > -2) { ahead++; if (!near || lead < near.lead) { near = b; b.lead = lead; } }
-          else if (lead < -HILL.behindM || t > HILL.life) { b.gone = true; block.hide(i); spots.hide(i); continue; }
-          off ||= down * way < 0 ? lead < (v + HILL.speed) * HILL.soonS : lead < Math.max(HILL.downM, v * 3);
+          off ||= down * way < 0 ? lead < (v + HILL.speed) * HILL.soonS : lead < Math.max(HILL.downM, v * HILL.downS);
 
           rails(b, on, half); walls(b, on, env.blocked);
           const vs = (b.vx * on.fx + b.vz * on.fz) * down, vu = b.vz * on.fx - b.vx * on.fz;
-          const want = !off ? 0 : down * way < 0 ? HILL.speed : clamp(v * HILL.share, 6, HILL.fastest), close = Math.max(1, way * down < 0 ? v + HILL.speed : v - want), help = lead > 0 && off ? clamp((HILL.helpM * 1.6 - lead) / HILL.helpM, 0, 1) : 0;
+          const want = !off ? 0 : down * way < 0 ? HILL.speed : clamp(v * HILL.share, HILL.slowest, HILL.fastest), close = Math.max(1, way * down < 0 ? v + HILL.speed : v - want), help = lead > 0 && off && HILL.off[i] > -HILL.wide ? clamp((HILL.helpM * 1.6 - lead) / HILL.helpM, 0, 1) : 0;
           const wide = half - b.r, to = clamp((lane + HILL.off[i]) * (1 - help) + (mine.u + HILL.off[i]) * help, -wide, wide), most = b.air ? 0.6 : 1;
           const as = clamp((want - vs) * 3, -HILL.motor, HILL.motor) * most * down, au = clamp((to - on.u) * 4 - vu * 3, -HILL.side, HILL.side) * most;
           b.vx += (on.fx * as - on.fz * au) * dt; b.vz += (on.fz * as + on.fx * au) * dt;
@@ -122,7 +124,7 @@ export const hillballs = Object.freeze({
         }
       },
       end() { if (ended) return; ended = true; loot.end(); spots.free(); block.free(); },
-      info: () => ({ hits, off, down, there: balls.filter((b) => !b.gone).length, gold: loot.left, picked: loot.picked, near: near && { lead: +near.lead.toFixed(1), up: +(near.y - near.r - near.floor).toFixed(1) }, aim: loot.nearest(me) ?? (near && { x: near.x, z: near.z }) }),
+      info: () => ({ hits, off, down, there: balls.filter((b) => !b.gone).length, gold: loot.left, picked: loot.picked, near: near && { lead: +near.lead.toFixed(1), up: +(near.y - near.r - near.floor).toFixed(1) }, aim: near ? { x: near.x, z: near.z } : loot.nearest(me) }),
     };
   },
 });

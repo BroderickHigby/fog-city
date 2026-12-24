@@ -19,22 +19,22 @@ export const UNI = Object.freeze({
   // AHEAD OF THE CAR: its own little motor (m/s2, along and across the street)
   motor: 12, side: 8, airy: 0.55, // (in the air it has this share of it)
   let: 0.5, idle: 0.3, zone: 28, // it goes at this share of the car's speed when nearer than `zone` (m), and at `idle` further off
-  pull: 0.8, helpM: 26, swing: 1.8, wait: 0.5, // onto the car's line from so near on; before that it swings so far (m); s of free flight after a hit
+  pull: 0.8, helpM: 26, firstM: 45, swing: 1.8, wait: 0.5, // onto the car's line from so near on (the first time from further off); before that it swings so far (m); s of free flight after a hit
   // MISSED: so far behind (m) for so long (s), it hops: in the air (s), and lands this far ahead (m, and s of the car's speed)
   missM: 1, missS: 0.3, hopS: 1.25, landM: 10, landS: 0.45,
   over: 15, overS: 2.1, farM: 95, // round the corner after the player: so high (m), so long (s), from at most so far (m)
-  patience: [1, 3], // hops in a row without a hit, before the first hit and after it: then it lets the player go
-  // how fast it goes up: on the spot while nobody is near (10 ft high: it is seen from 300 ft), when the car will be there in so
+  patience: [2, 3], // hops in a row without a hit, before the first hit and after it: then it lets the player go
+  // how fast it goes up: on the spot while nobody is near (13 ft high: it is seen from 300 ft), when the car will be there in so
   // long (s), and while it lets itself be caught (m/s)
-  showHop: 7.6, idleHop: 3.6, nearS: 2, eager: 3.1,
+  showHop: 9, idleHop: 3.6, nearS: 2, eager: 3.1,
   shyM: 130, aloneS: 14, // the player is so far off, or stands or stays away (over 45 m) for so long: over
   untouchedS: 100, // nobody came near in so long (s): over
   tail: 6,
 });
 const WHINNY = cue('whinny', 0.15, [1320, 1480, 1240, 1400, 1150, 1290, 1040, 1160, 880, 700].map((f, i) => ({ wave: 'triangle', hz: f, glide: [f * 0.93, 0.05], at: i * 0.055, gain: 1 - i * 0.06, hold: 0.025, release: 0.05 })));
 const GOLD = cue('gold', 0.2, [0, 2, 3, 5, 7, 8].map((n, i) => ({ wave: 'triangle', hz: noteAt(n), at: 0.05 + i * 0.065, hold: 0.05, release: i === 5 ? 0.7 : 0.16 })));
-/** From white to pink to red: it is about to burst. */
-const BLUSH = Object.freeze(['#ffffff', '#ffe9f0', '#ffd0dd', '#ffb3c6', '#ff94ab', '#ff7690']);
+/** From white to pink: it is about to burst. */
+const BLUSH = Object.freeze(['#ffffff', '#ffeef3', '#ffdbe5', '#ffc6d5', '#ffb0c4', '#ff98b1']);
 const RAINBOW = Object.freeze(['#ff4f8b', '#ff9a3d', '#ffd93d', '#3ddc84', '#35b6ff', '#9b6bff', '#fff6fb']);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -51,7 +51,9 @@ export const unicorn = Object.freeze({
     face(b, home.heading + Math.PI, 1);
     let t = 0, first = 0, late = 0, hops = 0, loose = false, look = 0, watch = 0, people = [], said = false, lead = 0;
     let popped = 0, left = 0, over = false, jelly = 0, jellyAt = 0, ended = false, pumped = 0, wide = UNI.r, alone = 0;
-    const meeting = createMeeting({ sees: () => env.places.sees(env.car(), b, 4), reach: 14 });
+    // (after a hop it is ahead again, and they meet anew)
+    const meet = () => createMeeting({ sees: () => env.places.sees(env.car(), b, 4), reach: 14 });
+    let meeting = meet(), seen = 0;
 
     /** The street goes on: a new piece of road when this one ends soon, or when the player has turned off it or turned round. */
     function road(way) {
@@ -69,7 +71,8 @@ export const unicorn = Object.freeze({
       const s = clamp(mine.s + way * (v * T + UNI.landM + v * UNI.landS), 3, route.length - 6), to = route.at(s, clamp(UNI.pull * mine.u + UNI.swing * 0.5 * Math.sin(t * 7), -room, room));
       leap(b, to.x, env.ground(to.x, to.z) + b.r, to.z, T, far ? UNI.over : 0);
       b.wx = -4 * Math.cos(car.heading); b.wz = -4 * Math.sin(car.heading); // (a somersault)
-      late = 0; hops++; loose = false;
+      late = 0; hops++; loose = false; seen += meeting.seen;
+      if (!first) meeting = meet();
       env.sound.play(WHINNY, b);
     }
     /** It bursts: gold in high bows onto the road ahead, in one long bend that the car can follow. */
@@ -81,13 +84,13 @@ export const unicorn = Object.freeze({
         loot.drop(b.x, b.y, b.z, { vx: (to.x - b.x) / T * 0.86, vz: (to.z - b.z) / T * 0.86, vy: (env.ground(to.x, to.z) + 1 - b.y + 7.5 * T * T) / T });
       }
       const along = [Math.sin(car.heading) * v * 0.9, -Math.cos(car.heading) * v * 0.9];
-      env.actors.confetti.burst(b.x, b.y, b.z, { n: 110, up: 8, out: 8, along, colors: RAINBOW, size: 0.16 });
+      env.actors.confetti.burst(b.x, b.y, b.z, { n: 110, up: 8, out: 7, along, colors: RAINBOW, size: 0.12 });
       env.sound.play(POP, b); env.sound.play(GOLD);
       env.crowd.loud(b.x, b.z);
     }
     /** Ahead of the car it lets itself be caught: slower than the car, and onto its line. */
     function motor(dt, car, way) {
-      const v = Math.max(0, car.speed), near = clamp((UNI.helpM - lead) / (UNI.helpM * 0.5), 0, 1) * UNI.pull, room = half - 1.2;
+      const v = Math.max(0, car.speed), from = b.hits ? UNI.helpM : UNI.firstM, near = clamp((from - lead) / (from * 0.5), 0, 1) * UNI.pull, room = half - 1.2;
       const vs = (b.vx * on.fx + b.vz * on.fz) * way, vu = b.vz * on.fx - b.vx * on.fz;
       // (before the first hit it stays where it is; before a car that stands it waits a few steps off)
       const want = !b.hits ? 0 : v < 3 ? (lead < 6 ? 3 : 0) : Math.max(3, v) * (lead < UNI.zone ? UNI.let : UNI.idle);
@@ -151,8 +154,12 @@ export const unicorn = Object.freeze({
         else face(b, Math.atan2(car.x - b.x, b.z - car.z) + 0.16 * Math.sin(t * 5), Math.min(1, dt * 6));
 
         point.x = b.x; point.z = b.z;
-        const how = meeting.step(dt, point, car);
-        if (!first) { if (!how && t < UNI.untouchedS) return null; left = t; return how ?? (meeting.seen > 2 ? 'left' : 'lost'); }
+        const how = b.free > 0 ? null : meeting.step(dt, point, car); // (in the air it goes away from the player by itself)
+        if (!first) {
+          if (!how && t < UNI.untouchedS) return null;
+          left = t;
+          return hops ? 'passed' : how ?? (seen + meeting.seen > 2 ? 'left' : 'lost');
+        }
         if (far > 45 || Math.abs(car.speed) < 1) alone += dt;
         if (far < UNI.shyM && alone < UNI.aloneS && !(hops >= UNI.patience[1] && late > 2)) return null;
         // (whoever took part gets the gold, if they are there to see it)
