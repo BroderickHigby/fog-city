@@ -11,6 +11,8 @@ import { lampPlan } from '../night-lights/plan.mjs';
 export const POST_CELL_M = 64;
 /** A post stands this clear of another layer's lamp (m): the lamps of the guided route are 29 m apart. */
 export const FIXTURE_CLEAR_M = 14;
+/** Two streets that run side by side or meet each plan their own lamps: of two this near, the first in the plan stands (m). */
+export const LAMP_CLEAR_M = 10;
 /** A post keeps this much clear of walls (m). */
 const WALL_M = 0.3;
 /** And this much from the trunk of a street tree, or a sign's or signal's pole (m). */
@@ -40,7 +42,10 @@ export function createLampPosts({ roads, world, fixtures = [] }) {
     if (insideAnotherRoad(roadIndex, edgeIndex.get(l.edge), l.x, l.z, 0)) return false;
     if (propsNear(world, l.x, l.z, 2).some((p) => Math.hypot(p.x - l.x, p.z - l.z) < p.r + PROP_M)) return false;
     const y = meshGroundHeight(world, l.x, l.z);
-    return Number.isFinite(y) && !circleBlockedBand(world, l.x, l.z, WALL_M, y + 0.3, y + 6);
+    if (!Number.isFinite(y) || circleBlockedBand(world, l.x, l.z, WALL_M, y + 0.3, y + 6)) return false;
+    for (const o of around(cells, l.x, l.z, LAMP_CLEAR_M))
+      if (o.n < l.n && Math.hypot(o.x - l.x, o.z - l.z) < LAMP_CLEAR_M && standing(o)) return false;
+    return true;
   }
   /** Does this lamp have a post? Worked out the first time it is asked, and kept on the lamp. */
   const standing = (l) => l.post ?? (l.post = clear(l));

@@ -67,7 +67,7 @@ const plans = new WeakMap();
 /**
  * Every street lamp: [{ x, y, z, cell, edge, i, ... }] with (x, z) the post at the curb, y the street height there
  * (linear between the edge's end nodes along its length), (nx, nz) from the road to the post and (gx, gz) the grade.
- * `edge` and `i` name the lamp. One list per road graph, shared by every reader: a lamp with
+ * `edge` and `i` name the lamp, `n` is its place in the list. One list per road graph, shared by every reader: a lamp with
  * no post (`post` false) or knocked over (`out`) is marked on it by city-lamps/.
  */
 export function lampPlan(roads) {
@@ -97,7 +97,7 @@ function planLamps(roads) {
       const side = (i + first) % 2 === 0 ? 1 : -1, nx = -p.dz * side, nz = p.dx * side;
       const x = p.x + nx * off, z = p.z + nz * off;
       lamps.push({ x: +x.toFixed(2), y: +(a.y + grade * s).toFixed(2), z: +z.toFixed(2), cell: cellKey(x, z),
-        gx: +(p.dx * grade).toFixed(4), gz: +(p.dz * grade).toFixed(4), side, nx, nz, edge: e.id, i, post: undefined, out: false });
+        gx: +(p.dx * grade).toFixed(4), gz: +(p.dz * grade).toFixed(4), side, nx, nz, edge: e.id, i, n: lamps.length, post: undefined, out: false });
     }
   }
   return lamps;

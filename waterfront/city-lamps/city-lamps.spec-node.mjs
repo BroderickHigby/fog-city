@@ -7,7 +7,7 @@ import { prepareWorld } from '../world.mjs';
 import { createBreakableProps } from '../breakable-props.mjs';
 import { circleBlockedBand, meshGroundHeight } from '../../src/sim/world.ts';
 import { lampPlan } from '../night-lights/plan.mjs';
-import { createLampPosts, FIXTURE_CLEAR_M } from './posts.mjs';
+import { createLampPosts, FIXTURE_CLEAR_M, LAMP_CLEAR_M } from './posts.mjs';
 import { createCityLamps, farPostGeometry, RANGE } from './index.js';
 
 const read = (name) => readFileSync(new URL('../../public/tiles/sf/' + name, import.meta.url));
@@ -21,10 +21,10 @@ test('most of the city\'s lamps have a post', () => {
   fresh();
   const posts = createLampPosts({ roads, world });
   const share = posts.lamps.filter(posts.standing).length / posts.lamps.length;
-  assert.ok(posts.lamps.length > 40000 && share > 0.8 && share < 0.95, 'share with a post ' + share);
+  assert.ok(posts.lamps.length > 40000 && share > 0.7 && share < 0.95, 'share with a post ' + share);
 });
 
-test('no post stands in a building or beside another layer\'s lamp', () => {
+test('no post stands in a building, beside another layer\'s lamp or beside another post', () => {
   fresh();
   const fixture = lampPlan(roads).find((l) => Math.hypot(l.x - mission.x, l.z - mission.z) < 200);
   const posts = createLampPosts({ roads, world, fixtures: [{ x: fixture.x + 3, z: fixture.z }] });
@@ -34,6 +34,7 @@ test('no post stands in a building or beside another layer\'s lamp', () => {
     const y = ground(l.x, l.z);
     assert.ok(!circleBlockedBand(world, l.x, l.z, 0.3, y + 0.3, y + 6));
     assert.ok(Math.hypot(l.x - fixture.x - 3, l.z - fixture.z) >= FIXTURE_CLEAR_M);
+    assert.ok(near.every((o) => o === l || Math.hypot(l.x - o.x, l.z - o.z) >= LAMP_CLEAR_M));
   }
 });
 
