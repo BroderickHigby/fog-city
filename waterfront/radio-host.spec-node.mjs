@@ -15,7 +15,7 @@ function fixture(t, {delayed=false, recorded=true, builtIn=false}={}){
   t.mock.method(globalThis,'fetch',async()=>{if(delayed)await new Promise(r=>{release=r;});return {ok:true,arrayBuffer:async()=>new ArrayBuffer(0)};});
   const player={currentTime:12,duration:120,paused:false}, flags={muted:false};
   const guide=createCityGuide({places,general});
-  const host=createRadioHost(context,{}, {gain:{setTargetAtTime(v){levels.push(v);}}},player,guide,()=>!flags.muted,
+  const host=createRadioHost(context,{}, {gain:{setTargetAtTime(v){levels.push(v);}}},()=>player,guide,()=>!flags.muted,
     {clipUrl:(who,id)=>recorded?who+'/'+id:null,onLine:line=>captions.push(line),
       speak:builtIn?(who,text,{onEnd})=>{const say={who,text,onEnd,cancelled:false,voiceName:who==='b'?'Man':'Woman',cancel(){say.cancelled=true;}};spoken.push(say);return say;}:()=>null});
   return {context,player,host,flags,levels,sources,captions,spoken,release:()=>release()};
