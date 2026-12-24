@@ -1818,10 +1818,11 @@ async function start() {
     pos=next.nearest(car.x, car.z);
     instruments.setRoute(next);
   }
-  function recoverCab(safePose) {
+  /** `rescue`: the game moves on its own driver's cab, which stood still behind something: "Drive me there" goes on. */
+  function recoverCab(safePose, { rescue = false } = {}) {
     const p = safePose ?? recoveryPose(car, roads, world, ground, nearbyObjects);
     if (!p) { menu(false); return false; }
-    if (autopilot) chooseMode('driver');
+    if (autopilot && !rescue) chooseMode('driver');
     cancelDriverDoor();
     if (walking.player) { walking.enter(); syncWalkingControls(); }
     tourStall.reset();
@@ -2499,7 +2500,7 @@ async function start() {
         .map(person => ({x:person.x, z:person.z, r:.35}));
       const open = clearTourLane(navigation, pos.s, stop, world, ground,
         point => [...nearbyObjects(point), ...beachCarBarrier(point), ...people]);
-      if (open && recoverCab(open)) return;
+      if (open && recoverCab(open, { rescue: true })) return;
     }
     const before = car,
       previousSuspension = suspension,

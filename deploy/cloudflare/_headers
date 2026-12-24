@@ -1,7 +1,12 @@
 # Copied into the built site before a Cloudflare deploy (Workers static assets read it; it is not served).
-# Files under /assets/ carry a content hash in the name, so a browser may keep them for a year.
+# Files under /assets/ carry a content hash in the name, so a browser may keep them for a year. The small race's too,
+# and the name of its street's folder.
 # Every other file keeps Cloudflare's default: the browser asks "still current?" on each visit.
 /assets/*
+  Cache-Control: public, max-age=31536000, immutable
+/race/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+/race/street-*
   Cache-Control: public, max-age=31536000, immutable
 
 # Cloudflare compresses a response only when its content type is on a fixed list
