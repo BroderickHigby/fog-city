@@ -39,6 +39,8 @@ export function thingsFrom(circles, y, car = null) {
 
 /** The drawn street lies this far over the ground's own mesh (m). */
 const STREET = 0.148;
+/** The camera looks this far over the street, 10 m ahead of the rider (m). */
+const AIM = 0.55;
 
 export function createSkate(ctx) {
   const { scene, walking, chase } = ctx, body = createRiderBody();
@@ -57,7 +59,7 @@ export function createSkate(ctx) {
     };
     const run = createRun(hill, space, { seed });
     const run0 = run.walker(), foot = makeFoot(run0.x, run0.y, run0.z, run0.heading);
-    const now = { held, eye: { ...run0 }, told: false, streak: 0, streakAt: -9, stepMs: 0, steps: 0, worst: 0 };
+    const now = { held, eye: { ...run0 }, told: false, dip: 0, streak: 0, streakAt: -9, stepMs: 0, steps: 0, worst: 0 };
     const rider = {
       step(input, jump, car) {
         if (now.held || ctx.menuOpen?.()) return;
@@ -83,6 +85,11 @@ export function createSkate(ctx) {
         const d = run.drawn(ctx.menuOpen?.() || now.held || run.phase === 'done' ? 1 : alpha);
         now.eye = { ...d.at };
         if (root) body.pose(root, d.joints, d.look, d.feet);
+        // (the camera looks down the slope with the rider, so the board stays in the picture)
+        const { x, z, y, heading } = d.at, fx = Math.sin(heading) * 9, fz = -Math.cos(heading) * 9;
+        const fallsAway = Math.max(-2.6, Math.min(0, space.height(x + fx, z + fz, y + 1) - y));
+        now.dip += (fallsAway - now.dip) * Math.min(1, dt * 3);
+        chase.rig.aim = AIM + now.dip;
         const b = d.board;
         board.group.position.set(b.x, b.y + Math.abs(Math.sin(b.roll)) * 0.11, b.z);
         board.group.rotation.set(b.pitch, -b.heading, -b.roll, 'YXZ');
@@ -96,7 +103,7 @@ export function createSkate(ctx) {
     const props = createProps(run.course, (x, z) => space.height(x, z, Infinity), ctx.shadows), board = createBoard(ctx.shadows);
     const sound = createBoardSound(ctx.audio), rig = { ...chase.rig }, race = chase.race;
     // Low and close behind the rider: the street rushes past.
-    Object.assign(chase.rig, { boom: 0.66, rise: 0.86, aim: 1.05 });
+    Object.assign(chase.rig, { boom: 0.66, rise: 0.86, aim: AIM });
     chase.race = { on: 1, kick: 0, fov: 0, shake: 0, seconds: 0, drift: 0, swing: 0, slide: 0 };
     live = { run, now, dispose() { Object.assign(chase.rig, rig); chase.race = race; body.restore(); props.dispose(); board.dispose(); sound.dispose(); } };
     if (!ctx.mount(foot, rider)) { end(); return false; }
@@ -110,7 +117,7 @@ export function createSkate(ctx) {
     go() { if (live) live.now.held = false; },
     stop() { if (live) walking.dismount(); },
     get on() { return Boolean(live); },
-    info: () => (live ? { phase: live.run.phase, s: live.run.s, d: live.run.course.along(live.run.walker().x, live.run.walker().z).d, off: wrap(live.run.walker().heading - live.run.course.along(live.run.walker().x, live.run.walker().z).heading), high: live.run.ride.grounded ? 0 : live.run.ride.high, length: live.run.course.length, clock: live.run.clock, speed: live.run.walker().speed, falls: live.run.falls, score: { ...live.run.score }, stepMs: live.now.stepMs / Math.max(1, live.now.steps), worstMs: live.now.worst } : null),
+    info: () => (live ? { phase: live.run.phase, s: live.run.s, d: live.run.course.along(live.run.walker().x, live.run.walker().z).d, off: wrap(live.run.walker().heading - live.run.course.along(live.run.walker().x, live.run.walker().z).heading), high: live.run.ride.grounded ? 0 : live.run.ride.high, length: live.run.course.length, clock: live.run.clock, speed: live.now.held ? 0 : live.run.walker().speed, falls: live.run.falls, score: { ...live.run.score }, stepMs: live.now.stepMs / Math.max(1, live.now.steps), worstMs: live.now.worst } : null),
   };
 }
 

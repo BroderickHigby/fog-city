@@ -10,7 +10,7 @@ export const SCORE = Object.freeze({
   /** A fall takes this, and a run without one ends with this. */
   fall: 150, clean: 500,
   /** The score of one, two and three stars. */
-  stars: Object.freeze([600, 1700, 2700]),
+  stars: Object.freeze([600, 2000, 3500]),
 });
 
 export const makeScore = () => ({ points: 0, air: 0, longest: 0, near: 0, over: 0, falls: 0, top: 0, clean: 0 });

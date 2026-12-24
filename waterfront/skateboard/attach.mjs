@@ -12,7 +12,14 @@ export function attachSkateboard(ctx) {
   const api = {
     hills: HILLS.map(({ id, name }) => ({ id, name })), top, load,
     /** Begin a run (loads what it needs). Gives true when the rider stands on the board. */
-    start: async (options) => { ctx.foot.walking.preload(); return (await load()).start(options); },
+    start: async (options) => {
+      const { walking } = ctx.foot;
+      walking.preload();
+      const board = await load();
+      // (the rider's body too, for at most 5 s: a board with nobody on it is no start)
+      for (let i = 0; i < 50 && !walking.ready; i++) await new Promise((done) => setTimeout(done, 100));
+      return board.start(options);
+    },
     go: () => skate?.go(),
     stop: () => skate?.stop(),
     /** After a run: back at the wheel, on a clear street spot near where the board came to rest. */
