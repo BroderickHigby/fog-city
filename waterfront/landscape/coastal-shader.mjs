@@ -60,7 +60,7 @@ const FRAGMENT_TURF = /* glsl */ `
   float wetSand = 1.-smoothstep(.15,1.05,coastWorld.y);
   vec3 sandBase = mix(vec3(.53,.42,.275),vec3(.28,.215,.15),wetSand);
   // Beach grass and dune scrub: where the photographed sand is dark above the wet line (turf.mjs stands tufts there).
-  float duneGrass = shore * smoothstep( 0.27, 0.18, luma + ( coastNoise( coastXZ / 1.3 ) - 0.5 ) * 0.11 + ( coastNoise( coastXZ / 0.31 ) - 0.5 ) * 0.06 * fine )
+  float duneGrass = shore * ( 1.0 - smoothstep( 0.18, 0.27, luma + ( coastNoise( coastXZ / 1.3 ) - 0.5 ) * 0.11 + ( coastNoise( coastXZ / 0.31 ) - 0.5 ) * 0.06 * fine ) )
     * smoothstep( 1.3, 1.9, coastWorld.y );
   vec3 duneTone = mix( vec3( 0.105, 0.115, 0.045 ), vec3( 0.25, 0.225, 0.105 ), coastNoise( coastXZ / 2.1 ) ) * mix( 1.0, grainA, fine * 0.8 );
   photo = mix(photo, mix( mix(sandBase,photo,.28) * beachTone(sand), duneTone, duneGrass * 0.88 ), shore);

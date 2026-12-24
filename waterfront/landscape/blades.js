@@ -287,9 +287,11 @@ export function createBladeField(scene, { ground, quality = 'high', wet = { valu
           // A lawn whose picture cannot be read loses its blades; the frame and the other lawns go on.
           console.warn('Grass blades', raster.site.id, error);
           rasters.splice(rasters.indexOf(raster), 1);
+          for (const [key, chunk] of chunks) if (chunk.raster === raster) chunks.delete(key);
+          dirty = true;
           break;
         }
-        chunks.set(want.key, { data, cx: want.cx, cz: want.cz });
+        chunks.set(want.key, { data, raster, cx: want.cx, cz: want.cz });
         generated++;
         dirty = true;
       }

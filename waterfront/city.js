@@ -680,7 +680,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       far?.update(x, z);
       far?.endFrame();
       updatePalace(x,z);
-      if(detail){detail.stepFallen(step,x,z); detail.setView(camera);detail.update(x,z,tick,2);foliage.update(x,z,camera?.position.y);}
+      if(detail){detail.stepFallen(step,x,z); detail.setView(camera);detail.update(x,z,tick,2);foliage.update(camera?.position.x??x,camera?.position.z??z,camera?.position.y);}
       time += step;
       fcUniforms.fcTime.value = time;
       const k = 1 - Math.exp(-step / 1.2);

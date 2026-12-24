@@ -54,7 +54,8 @@ export class DetailRings {
     // (the change from stand-in crowns to pictures is one step: a slow one would show both)
     if (!this.pictures || !this.eased) { this.hero.value = hero; this.near.value = near; this.eased = this.pictures; return; }
     const toward = (radius: Radius, aim: number, speed: number): void => { radius.value += THREE.MathUtils.clamp(aim - radius.value, -speed * seconds, speed * seconds); };
-    toward(this.near, near, FADE_SPEED.outer); toward(this.hero, Math.min(hero, this.near.value), FADE_SPEED.inner);
+    toward(this.near, near, FADE_SPEED.outer); toward(this.hero, hero, FADE_SPEED.inner);
+    this.hero.value = Math.min(this.hero.value, this.near.value);
   }
   /** One copy of a material for each band that uses it. */
   shared(source: THREE.Material, band: Band, make: () => THREE.Material): THREE.Material {

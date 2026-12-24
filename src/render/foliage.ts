@@ -743,8 +743,10 @@ export class FoliageLayer {
         const e = placement.matrix.elements, at = levels.findIndex(tier => tier.card), card = levels[at]?.card;
         const flat = card?.ready() && card.uses(cameraY, e[13]!, card.height * Math.hypot(e[4]!, e[5]!, e[6]!), placement.distance);
         rings.pictures = !!flat || (rings.pictures && !!card?.ready());
-        if (levels.length > 2 && !levels[2]!.card && placement.distance < heroM + REPICK_M && place(placement, variant, 2)) this.heroCount++;
-        if (placement.distance < nearM + REPICK_M && place(placement, variant, 0)) this.nearCount++;
+        // (a radius that shrinks takes a moment: until then its level still owns those pixels)
+        const heroTo = Math.max(heroM, rings.hero.value) + REPICK_M, nearTo = Math.max(nearM, rings.near.value) + REPICK_M;
+        if (levels.length > 2 && !levels[2]!.card && placement.distance < heroTo && place(placement, variant, 2)) this.heroCount++;
+        if (placement.distance < nearTo && place(placement, variant, 0)) this.nearCount++;
         if ((flat || placement.distance <= FOLIAGE_FAR_M) && this.farCount < FOLIAGE_FAR_LIMIT && place(placement, variant, flat ? at : 1)) this.farCount++;
         continue;
       }

@@ -235,14 +235,15 @@ export function createTreeCard(parts, options = {}) {
   };
 }
 
-const queue = [];
+const queue = [], owners = new Set();
 /**
  * A mesh to add to the scene once per tree owner: it draws nothing, and it takes the waiting pictures,
- * one tree in a frame, while the owner is in view range.
+ * one tree in a frame, while the owner is in view range. The queue is shared: every owner hears of each picture.
  */
 export function treeCardCamera(onTaken = () => {}) {
   const probe = new T.Mesh(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(new Float32Array(9), 3)), new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
   probe.name = 'Tree card camera'; probe.frustumCulled = false;
+  owners.add(onTaken);
   let busy = false;
   probe.onBeforeRender = (renderer) => {
     if (busy || !queue.length) return;
@@ -250,7 +251,7 @@ export function treeCardCamera(onTaken = () => {}) {
     if (at < 0) return;
     busy = true;
     try { queue.splice(at, 1)[0].run(renderer); } finally { busy = false; }
-    onTaken();
+    for (const taken of owners) taken();
   };
   return probe;
 }
