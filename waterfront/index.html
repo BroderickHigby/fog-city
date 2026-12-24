@@ -27,8 +27,56 @@
         if (!upright) document.documentElement.classList.add('turn-sideways');
       })();
     </script>
-    <link rel="icon" href="data:," />
-    <title>Fog City · The Waterfront</title>
+    <!-- For search engines and shared links (waterfront/search/check.mjs says what must be here). The files stand at the
+         top of the built site under fixed names, so Vite leaves their addresses alone. Say only what the game has:
+         no ratings and no player counts. -->
+    <title>Fog City: San Francisco Driving Game, Free in Your Browser</title>
+    <meta name="description" content="Play Fog City, a free San Francisco driving game in your browser. Race and pick up fares from the Ferry Building to the Golden Gate Bridge. No account needed." />
+    <link rel="canonical" href="https://fogcity.fun/" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icon.png" vite-ignore />
+    <link rel="apple-touch-icon" href="./icon.png" vite-ignore />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Fog City" />
+    <meta property="og:title" content="Fog City: a San Francisco driving game" />
+    <meta property="og:description" content="Race through San Francisco in your browser. Free, no account needed." />
+    <meta property="og:url" content="https://fogcity.fun/" />
+    <meta property="og:image" content="https://fogcity.fun/share.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="An orange sports car on the Embarcadero in front of the San Francisco Ferry Building, in the game Fog City" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://fogcity.fun/#site",
+            "name": "Fog City",
+            "alternateName": ["FogCity", "fogcity.fun"],
+            "url": "https://fogcity.fun/"
+          },
+          {
+            "@type": ["VideoGame", "WebApplication"],
+            "@id": "https://fogcity.fun/#game",
+            "name": "Fog City",
+            "description": "A driving game set in San Francisco that runs in the web browser. Race, pick up fares and explore the city, alone or online with friends.",
+            "url": "https://fogcity.fun/",
+            "image": "https://fogcity.fun/share.jpg",
+            "genre": ["Driving game", "Racing game", "Open world"],
+            "applicationCategory": "GameApplication",
+            "gamePlatform": "Web browser",
+            "operatingSystem": "Windows, macOS, Linux, ChromeOS",
+            "browserRequirements": "Requires JavaScript and WebGL 2",
+            "playMode": ["https://schema.org/SinglePlayer", "https://schema.org/MultiPlayer"],
+            "inLanguage": "en",
+            "isAccessibleForFree": true,
+            "offers": { "@type": "Offer", "price": 0, "priceCurrency": "USD", "url": "https://fogcity.fun/" },
+            "publisher": { "@type": "Organization", "name": "Daringly Inc" }
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <!-- The loading picture is the street the game will start on: menu-starts/index.js sets it as the page opens.
@@ -88,6 +136,9 @@
       <section id="script-help">
         <h1>Fog City</h1>
         <p>Turn on JavaScript to play online.</p>
+        <p>Fog City is a free driving game set in San Francisco. It runs in your browser, with no account and nothing to install.</p>
+        <p>Race along the Embarcadero, pick up fares, and drive real streets from the Ferry Building past Pier 39 and the Marina to the Golden Gate Bridge. Play alone or online with friends, with a keyboard or a game controller.</p>
+        <a href="./about/">About the game</a>
         <a href="./mac/">Get the Mac app</a>
       </section>
     </noscript>
@@ -116,7 +167,7 @@
     </dialog>
     <div id="vignette"></div>
     <section id="intro" aria-labelledby="title">
-      <div class="mast"><span class="line"></span> SAN FRANCISCO</div>
+      <div class="mast"><span class="line"></span> SAN FRANCISCO DRIVING GAME</div>
       <h1 id="title">Fog City<span>.</span></h1>
       <p class="itinerary">City fares</p>
       <button id="start-options" type="button" aria-expanded="false" aria-controls="start-panel">Options</button>
@@ -129,6 +180,7 @@
           <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5.5" y="2" width="13" height="20" rx="3"/><path d="M11 18.5h2"/></svg>
           <span>iPhone<small>TestFlight</small></span>
         </button>
+        <a class="about-game" href="./about/">About the game</a>
       </div>
       <div class="grid-controls" aria-label="Driving controls">
         <div class="grid-keys" aria-hidden="true"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div>

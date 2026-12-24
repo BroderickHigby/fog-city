@@ -39,6 +39,8 @@ jobs:
       - run: pnpm build:waterfront "$RUNNER_TEMP/site" --small-race
       - name: Stamp revision
         run: node scripts/qa/waterfront/stamp-pages.mjs "$RUNNER_TEMP/site" "$GITHUB_SHA"
+      - name: Check what search engines find (title, game data, sharing picture, sitemap; test pages stay out)
+        run: node scripts/qa/waterfront/search-check.mjs "$RUNNER_TEMP/site"
       - run: pnpm exec playwright install --with-deps chromium
       - name: Check touch controls in portrait and landscape
         run: pnpm exec playwright test tests/e2e/waterfront-touch-layout.spec.ts --project=chromium --workers=1
@@ -206,6 +208,9 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - name: Verify public revision and measure cold and warm drives
         run: node scripts/qa/waterfront/live.mjs https://fogcity.fun/ "$RUNNER_TEMP/public-probe" "$GITHUB_SHA"
+      - name: Check what search engines find on the live site
+        if: ${{ !cancelled() }}
+        run: node scripts/qa/waterfront/search-check.mjs https://fogcity.fun/
       - if: always()
         uses: actions/upload-artifact@v6
         with:

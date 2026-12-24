@@ -876,6 +876,7 @@ html[data-fog-city-shell='ios'], html[data-fog-city-shell='ios'] body { backgrou
   text-align: center; padding: max(24px, 14dvh) 20px; background: #0c1b24;
 }
 body:has(#script-help) #intro { display: none; }
+#script-help p { max-width: 36rem; margin-inline: auto; }
 #script-help a, #recovery-mac { display: block; margin-top: 1rem; color: var(--gold); }
 #game-recovery::backdrop { background: #0e1b22b8; }
 #recovery-message { margin: 0 0 1rem; }
@@ -1754,7 +1755,9 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
   min-height: 58px; background: #0c1b24e0; border-radius: 6px; border: 1px solid #faf3e650;
   text-align: left; color: var(--ink); text-decoration: none; font: inherit; font-weight: 700; font-size: 14px;
 }
-#intro #platforms :is(a, button):hover { background: #203844; border-color: var(--gold); }
+#intro #platforms a.about-game { grid-column: 1 / -1; justify-self: start; min-height: 44px; padding: 0 2px; border: 0;
+  background: none; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+#intro #platforms a:not(.about-game):hover, #intro #platforms button:hover { background: #203844; border-color: var(--gold); }
 #platforms small { display: block; font: 500 12px/1.5 'Avenir Next',sans-serif; letter-spacing: 0; color: #d5dddb; }
 #platforms svg { width: 22px; height: 22px; fill: none; stroke: var(--gold); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #phone-play { color: var(--ink); background: #0d2029; padding: 26px; text-align: center; border: 1px solid #ffffff40;
@@ -1774,6 +1777,7 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
 @media (prefers-reduced-motion: reduce) { #intro #early-race.waiting::before { animation: none; } }
 @media (pointer: coarse) and (max-width: 1000px) { #phone-play img { display: none; } }
 @media (max-width: 660px) and (orientation: portrait) {
+  #intro #platforms a.about-game { justify-self: center; }
   #intro.grid-start.choosing:not(.grid-options) {
     align-items: center; justify-content: flex-start; padding-top: max(12vh, env(safe-area-inset-top));
     padding-bottom: var(--bottom);
