@@ -716,14 +716,19 @@ body.playing #perf { top: 109px; }
   position: absolute; top: 74px; right: 18px; width: min(320px, 78vw);
   background: var(--panel); border-left: 3px solid #d4127a; padding: 12px 14px 14px;
   overflow: hidden; z-index: 5;
+  display: flex; flex-direction: column; max-height: calc(100% - 92px); box-sizing: border-box;
 }
+#race-card[hidden] { display: none; }
+/* (a long result scrolls inside the card, so its buttons are always on the screen) */
+#race-card-lines { flex: 0 1 auto; min-height: 0; overflow-y: auto; pointer-events: auto; }
 #race-card small { display: block; color: #ff7cbf; font-size: 11px; letter-spacing: .14em; font-weight: 700; }
 #race-card p { margin: 6px 0 4px; font-size: 14px; line-height: 1.4; color: #fff4d7; }
-#race-card-lines div { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; border-top: 1px solid #ffffff1c; }
+#race-card-lines div { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 3px 0; border-top: 1px solid #ffffff1c; }
 #race-card-lines span { color: #c3d1c2; }
 #race-card-lines b { font: 650 14px/1.2 Menlo, monospace; color: #c9efaf; }
 #race-card-lines b.debt { color: #ff6b6b; }
-#race-actions { display: flex; gap: 8px; margin-top: 10px; }
+#race-actions { display: flex; flex-wrap: wrap; flex: none; gap: 8px; margin-top: 10px; }
+#race-actions #race-next { flex-basis: 100%; border-color: var(--gold); color: var(--gold); }
 #race-actions[hidden] { display: none; }
 #race-actions button { flex: 1; padding: 7px 8px; border: 1px solid #d4127a; background: #2a1222; color: #fff4d7; font: inherit; font-size: 13px; border-radius: 3px; cursor: pointer; }
 #race-actions button:hover, #race-actions button:focus-visible { background: #4a1838; }
@@ -746,7 +751,7 @@ body.playing #perf { top: 109px; }
   #race-place { font-size: 20px; }
   #race-gap { font-size: 12px; }
   #race-clock { font-size: 11px; flex-basis: 100%; }
-  #race-card { top: auto; bottom: 150px; right: 8px; }
+  #race-card { top: auto; bottom: 150px; right: 8px; max-height: calc(100% - 270px); }
   #race-caption { top: 118px; max-width: 86vw; }
   #race-count.digit, #race-count.go { font-size: 84px; }
   #race-count.banner { font-size: 22px; }
@@ -1734,3 +1739,24 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
   #platforms svg { width: 18px; }
   #platforms small { font-size: 11px; }
 }
+
+/* An iPhone held upright (index.html sets html.turn-sideways): the game plays in landscape (owner, 2026-12-23).
+   Above the game and its menus; a <dialog> such as the recovery message still opens above it. */
+#turn-sideways { display: none; }
+@media (orientation: portrait) {
+  html.turn-sideways #turn-sideways {
+    position: fixed; inset: 0; z-index: 2147483000; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 14px; padding: max(24px, env(safe-area-inset-top)) 28px max(24px, env(safe-area-inset-bottom));
+    text-align: center; color: var(--ink); background: #0e1b22f2;
+    font: 600 16px/1.4 'Avenir Next', 'Trebuchet MS', system-ui, sans-serif;
+  }
+  html.turn-sideways #turn-sideways h2 { margin: 0; font-size: 24px; line-height: 1.2; color: var(--gold); }
+  html.turn-sideways #turn-sideways p { margin: 0; max-width: 22rem; color: #d5dddb; font-weight: 500; }
+  html.turn-sideways #turn-sideways svg { color: var(--gold); animation: turn-sideways 2.4s ease-in-out infinite; }
+  html.turn-sideways #turn-sideways button {
+    margin-top: 10px; min-height: 44px; padding: 0 18px; color: var(--ink); background: transparent;
+    border: 1px solid #78898588; border-radius: 999px; font: inherit; font-size: 14px; cursor: pointer;
+  }
+}
+@keyframes turn-sideways { 0%, 30% { transform: rotate(0deg); } 60%, 100% { transform: rotate(90deg); } }
+@media (prefers-reduced-motion: reduce) { #turn-sideways svg { animation: none; } }

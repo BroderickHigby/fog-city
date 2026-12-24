@@ -34,6 +34,7 @@ test('every kit piece is a closed set of finite triangles with all attributes', 
     for (const a of [g.pos, g.nrm, g.col]) assert.equal(a.length, n * 3, name);
     assert.equal(g.paint.length, n, name);
     assert.equal(g.glow.length, n, name);
+    assert.equal(g.pane.length, n * 4, name);
     assert.ok(g.pos.every(Number.isFinite) && g.nrm.every(Number.isFinite), name);
     assert.ok(g.idx.every((i) => i >= 0 && i < n), name);
   }
@@ -44,6 +45,20 @@ test('every kit piece is a closed set of finite triangles with all attributes', 
   }
   assert.ok(kit['bay-a2'].triangles < 260, String(kit['bay-a2'].triangles));
   assert.ok(kit['bayfar-a2'].triangles < 60);
+});
+
+test('doors, garages and shopfronts stand in front of the wall, which has no hole behind them', () => {
+  const kit = buildKit();
+  for (const name of ['door', 'garage', 'shopfront']) {
+    const { pos, nrm } = kit[name];
+    for (let i = 0; i < pos.length; i += 3) {
+      // A panel that faces the street must not lie in or behind the plane of the wall (z = 0).
+      if (nrm[i + 2] > .9) assert.ok(pos[i + 2] > .01, `${name} vertex ${i / 3} z ${pos[i + 2]}`);
+    }
+  }
+  const panes = (name) => kit[name].pane.filter((_, i) => i % 4 === 2).some((v) => v > 0);
+  assert.ok(panes('shopfront') && panes('bay-a2'));
+  assert.ok(!panes('garage'));
 });
 
 test('every kerb-car tier meets the same road at both axles without shifting the roof', () => {

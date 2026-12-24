@@ -8,6 +8,8 @@ import {
   buildMarkingMeshes,
   continentalBars,
   decodeJunction,
+  patchHeight,
+  PAINT_OVER_PATCH_M,
 } from "../../src/render/street-markings.ts";
 
 /** A + crossing record as the pipeline writes it: 11 m streets, continental on every leg. */
@@ -59,6 +61,19 @@ describe("junction paint meshes", () => {
         expect(uz * vx - ux * vz).toBeGreaterThan(0);
       }
     }
+  });
+
+  it("keeps paint on top of the patch's wide triangles where the junction is warped", () => {
+    const bowl = (x: number, z: number): number => 10 + 0.012 * ((x - 100) ** 2 + (z + 50) ** 2);
+    const top = patchHeight(j, bowl), p = buildMarkingMeshes([j], bowl).paint.positions;
+    let raised = 0;
+    for (let i = 0; i < p.length; i += 3) {
+      const patch = top(p[i]!, p[i + 2]!);
+      if (patch === -Infinity) continue;
+      expect(p[i + 1]!).toBeGreaterThanOrEqual(patch + PAINT_OVER_PATCH_M - 1e-4);
+      if (p[i + 1]! > bowl(p[i]!, p[i + 2]!) + PAINT_LIFT_M + 1e-3) raised++;
+    }
+    expect(raised).toBeGreaterThan(0);
   });
 
   it("keeps the paint on its legs, out of the box", () => {

@@ -25,6 +25,7 @@ import { createRaceCar, stepRaceCar, settleRaceCar } from './race-car.mjs';
 import { carLimits, stepCarBody } from './car-step.mjs';
 import { DAX_BOOST } from './rival-rail.mjs';
 import { BOOST, gainBoost, pipsReady, firing, inSlipstream } from './boost.mjs';
+import { createSling, stepSling } from './moves.mjs';
 import { createProgress, advanceProgress } from './course.mjs';
 import { stepMissedTurn, MISSED_TURN } from './missed-turn.mjs';
 import { CAR, makeCar, carCircles, bodyAfter, spinKick, RACE_CONTACT } from '../../src/sim/car.ts';
@@ -699,7 +700,7 @@ export function stepDax(d0, ctx) {
     const s = Math.max(24, d.progress.best + (why === 'flip' ? -8 : DAX_DRIVE.watch.past)), p = route.at(s, ctx.targetOffset(s));
     const car = { ...makeCar(p.x, p.z, p.heading, ground(p.x, p.z)), speed: 8 };
     d = { ...d, car, prev: car, susp: restingSuspension(wheelSupports(car, tireHeight)), stuck: 0, stuckTimes: 0, reverse: 0, back: null, loose: null, rejoin: null, watch: null, watchHeld: 0,
-      resets: d.resets + 1, watchResets: (d.watchResets ?? 0) + (why === 'no progress' ? 1 : 0), grace: 1.5, laneNow: null,
+      sling: null, resets: d.resets + 1, watchResets: (d.watchResets ?? 0) + (why === 'no progress' ? 1 : 0), grace: 1.5, laneNow: null,
       rc: settleRaceCar(d.rc), progress: { ...d.progress, s } };
     return { dax: d, events, input, slip: false };
   }
@@ -712,6 +713,10 @@ export function stepDax(d0, ctx) {
     const r = stepRaceCar(d.rc, tune, controls, d.car, dt);
     d.rc = r.raceCar;
     raceTune = r.tune;
+    // (the slingshot out of a draft, moves.mjs: the player's own rule; he holds it back with a corner ahead, as his boost)
+    const g = stepSling(d.sling ?? createSling(), { wake: ctx.racing && drive.slip ? 'car' : null, speed: d.car.speed, crash: d.car.sinceContact === 0 ? d.car.impactSpeed ?? 0 : 0 }, dt);
+    d.sling = g.sling;
+    if (g.kick > 0 && Math.abs(turnOf(route, d.progress.s, 0, DAX_DRIVE.race.boost.straight)) < .2) raceTune.kick = (raceTune.kick ?? 0) + g.kick;
     for (const e of r.events) if (e.from === 'boost' && e.type === 'fire') { d.bursts++; events.push({ type: 'burst' }); }
   } else d.rc = settleRaceCar(d.rc);
   // The spin-out's yaw: the driver model's (the spin tune has no yaw response of its own).

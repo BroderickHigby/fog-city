@@ -96,21 +96,60 @@ function vertex(mb: MeshBuilder, ground: GroundFn, x: number, z: number, lift: n
   return mb.v(x, ground(x, z) + lift, z, n[0], n[1], n[2], col, u, w);
 }
 
-/**
- * The patch: a fan from the node to the ring, with an inner ring at half radius and the outer
- * edges split every STEP_M so the surface follows the terrain like the ribbons do.
- */
-export function addPatch(mb: MeshBuilder, j: MarkingJunction, ground: GroundFn): void {
-  const col = ROAD_RGB[j.kind] ?? ROAD_RGB.residential!;
+/** The patch's outline, its edges split every STEP_M. Empty for a ring that encloses nothing. */
+function patchOutline(j: MarkingJunction): Array<[number, number]> {
   const pts: Array<[number, number]> = [];
   const n = j.ring.length / 2;
-  if (n < 3) return;
+  if (n < 3) return pts;
   for (let i = 0; i < n; i++) {
     const ax = j.ring[i * 2]!, az = j.ring[i * 2 + 1]!;
     const bx = j.ring[((i + 1) % n) * 2]!, bz = j.ring[((i + 1) % n) * 2 + 1]!;
     const k = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / STEP_M));
     for (let s = 0; s < k; s++) pts.push([ax + ((bx - ax) * s) / k, az + ((bz - az) * s) / k]);
   }
+  return pts;
+}
+
+/** The least height of paint above the patch's own triangles, metres. */
+export const PAINT_OVER_PATCH_M = 0.018;
+
+/**
+ * Height of the patch as drawn: its triangles are metres wide, so on a warped junction they stand
+ * above the ground that paint follows and hid parts of the stripes. -Infinity off the patch.
+ */
+export function patchHeight(j: MarkingJunction, ground: GroundFn): (x: number, z: number) => number {
+  type P = readonly [x: number, y: number, z: number];
+  const lift = j.surfaceLifts?.asphalt ?? PATCH_LIFT_M;
+  const at = (x: number, z: number): P => [x, ground(x, z) + lift, z];
+  const pts = patchOutline(j), c = at(j.x, j.z);
+  const mid = pts.map(([x, z]) => at((x + j.x) / 2, (z + j.z) / 2)), out = pts.map(([x, z]) => at(x, z));
+  const tris: Array<readonly [P, P, P]> = [];
+  for (let i = 0; i < pts.length; i++) {
+    const i1 = (i + 1) % pts.length;
+    tris.push([c, mid[i]!, mid[i1]!], [mid[i]!, out[i]!, out[i1]!], [mid[i]!, out[i1]!, mid[i1]!]);
+  }
+  return (x, z) => {
+    let best = -Infinity;
+    for (const [p, q, r] of tris) {
+      const det = (q[2] - r[2]) * (p[0] - r[0]) + (r[0] - q[0]) * (p[2] - r[2]);
+      if (Math.abs(det) < 1e-9) continue;
+      const u = ((q[2] - r[2]) * (x - r[0]) + (r[0] - q[0]) * (z - r[2])) / det;
+      const v = ((r[2] - p[2]) * (x - r[0]) + (p[0] - r[0]) * (z - r[2])) / det;
+      if (u < -1e-6 || v < -1e-6 || u + v > 1 + 1e-6) continue;
+      best = Math.max(best, u * p[1] + v * q[1] + (1 - u - v) * r[1]);
+    }
+    return best;
+  };
+}
+
+/**
+ * The patch: a fan from the node to the ring, with an inner ring at half radius and the outer
+ * edges split every STEP_M so the surface follows the terrain like the ribbons do.
+ */
+export function addPatch(mb: MeshBuilder, j: MarkingJunction, ground: GroundFn): void {
+  const col = ROAD_RGB[j.kind] ?? ROAD_RGB.residential!;
+  const pts = patchOutline(j);
+  if (!pts.length) return;
   const lift = j.surfaceLifts?.asphalt ?? PATCH_LIFT_M;
   const c = vertex(mb, ground, j.x, j.z, lift, col);
   const mid = pts.map(([x, z]) => vertex(mb, ground, (x + j.x) / 2, (z + j.z) / 2, lift, col));
@@ -128,7 +167,7 @@ export function addPatch(mb: MeshBuilder, j: MarkingJunction, ground: GroundFn):
  * split at both mid lines so uv = metres to the nearest side and to the nearest end stays linear
  * in every cell; the worn-paint shader erodes the edges from it (waterfront/city-surfaces/road-paint.js).
  */
-function quad(mb: MeshBuilder, j: MarkingJunction, l: MarkingLeg, t0: number, t1: number, v0: number, v1: number, ground: GroundFn, col: RGB): void {
+function quad(mb: MeshBuilder, j: MarkingJunction, l: MarkingLeg, t0: number, t1: number, v0: number, v1: number, ground: GroundFn, patch: (x: number, z: number) => number, col: RGB): void {
   const nt = 2 * Math.max(1, Math.ceil((t1 - t0) / (2 * STEP_M)));
   const nv = 2 * Math.max(1, Math.ceil((v1 - v0) / (2 * STEP_M)));
   const rx = -l.uz, rz = l.ux;
@@ -137,7 +176,9 @@ function quad(mb: MeshBuilder, j: MarkingJunction, l: MarkingLeg, t0: number, t1
     const t = t0 + ((t1 - t0) * a) / nt;
     for (let b = 0; b <= nv; b++) {
       const v = v0 + ((v1 - v0) * b) / nv;
-      base.push(vertex(mb, ground, j.x + l.ox + l.ux * t + rx * v, j.z + l.oz + l.uz * t + rz * v, j.surfaceLifts?.paint ?? PAINT_LIFT_M, col,
+      const x = j.x + l.ox + l.ux * t + rx * v, z = j.z + l.oz + l.uz * t + rz * v;
+      const lift = Math.max(j.surfaceLifts?.paint ?? PAINT_LIFT_M, patch(x, z) + PAINT_OVER_PATCH_M - ground(x, z));
+      base.push(vertex(mb, ground, x, z, lift, col,
         Math.min(v - v0, v1 - v), Math.min(t - t0, t1 - t)));
     }
   }
@@ -162,21 +203,22 @@ export function continentalBars(half: number): number[] {
 /** Crosswalks and stop bars for one junction. Returns how many of each it painted. */
 export function addPaint(mb: MeshBuilder, j: MarkingJunction, ground: GroundFn): { crosswalks: number; stopBars: number } {
   let crosswalks = 0, stopBars = 0;
+  const patch = patchHeight(j, ground);
   for (const l of j.legs) {
     // A little wear: each crosswalk's paint is a shade off the next.
     const wear = 0.9 + 0.1 * (((l.edge.length * 7 + j.id.length * 13) % 10) / 10);
     const col: RGB = [PAINT_RGB[0] * wear, PAINT_RGB[1] * wear, PAINT_RGB[2] * wear];
     const inner = l.half - GUTTER_M;
     if (l.style === "c" && l.to > l.from) {
-      for (const c of l.barCentres ?? continentalBars(l.half)) quad(mb, j, l, l.from, l.to, c - BAR_M / 2, c + BAR_M / 2, ground, col);
+      for (const c of l.barCentres ?? continentalBars(l.half)) quad(mb, j, l, l.from, l.to, c - BAR_M / 2, c + BAR_M / 2, ground, patch, col);
       crosswalks++;
     } else if (l.style === "s" && l.to > l.from) {
-      quad(mb, j, l, l.from, l.from + LINE_M, -inner, inner, ground, col);
-      quad(mb, j, l, l.to - LINE_M, l.to, -inner, inner, ground, col);
+      quad(mb, j, l, l.from, l.from + LINE_M, -inner, inner, ground, patch, col);
+      quad(mb, j, l, l.to - LINE_M, l.to, -inner, inner, ground, patch, col);
       crosswalks++;
     }
     if (l.stopAt > 0 && l.stopV1 > l.stopV0) {
-      quad(mb, j, l, l.stopAt, l.stopAt + STOP_BAR_M, l.stopV0, l.stopV1, ground, col);
+      quad(mb, j, l, l.stopAt, l.stopAt + STOP_BAR_M, l.stopV0, l.stopV1, ground, patch, col);
       stopBars++;
     }
   }

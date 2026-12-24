@@ -23,7 +23,9 @@ const device = (name) => ({ viewport: DEVICES[name].viewport, context: contextFo
 /** Boot on a device and get the touch player's hands ready. Returns the player. */
 async function open(s, name, query) {
   // (PT_TOUCH_QUERY='{"thumbhelp":"0"}': an extra address parameter, to compare a game option)
-  await s.boot({ ...query, ...JSON.parse(process.env.PT_TOUCH_QUERY || '{}') });
+  // (portrait=1: a phone keeps its upright layout; without it an iPhone held upright is asked to turn sideways,
+  // index.html #turn-sideways)
+  await s.boot({ ...(name.startsWith('phone') ? { portrait: '1' } : {}), ...query, ...JSON.parse(process.env.PT_TOUCH_QUERY || '{}') });
   // (a player taps once the loading view is gone: before the city's first frame Ride along and Start race are
   // disabled, and the start menu still moves its buttons)
   for (let t0 = Date.now(); !(await s.eval(() => document.body.classList.contains('city-ready'))); ) {
@@ -288,6 +290,12 @@ function ride(start, name) {
 }
 
 // ------------------------------------------------------------------ a wall: reverse, and the reset by touch
+/** One point of a push's track: seconds since `v0`, where, how fast, hits, on the ground, and the drive stick. */
+const sample = (v, v0) => ({ t: +(v.t - v0.t).toFixed(1), x: +v.car.x.toFixed(1), z: +v.car.z.toFixed(1), speed: +v.car.speed.toFixed(1), heading: +v.car.heading.toFixed(2),
+  hits: (v.car.hits ?? 0) - (v0.car.hits ?? 0), bumps: (v.car.personBumps ?? 0) - (v0.car.personBumps ?? 0), grounded: v.car.grounded, drive: v.extra.touch?.drive ?? null, steer: v.extra.touch?.steer ?? null });
+/** At most `n` points of a track, spread over it (the last one kept). */
+const thin = (track, n = 12) => (track.length <= n ? track : track.filter((_, k) => k % Math.ceil(track.length / n) === 0 || k === track.length - 1));
+
 function wall() {
   return {
     id: 'touch-wall', title: 'Into a wall by touch: reverse out with the drive stick, and reset without an R key (iPhone landscape)', query: { view: 'ferry' }, minutes: 20, ...device('phone-landscape'),
@@ -299,19 +307,28 @@ function wall() {
         return { at: { x: Math.round(d.car.x), z: Math.round(d.car.z), heading: +d.car.heading.toFixed(2) } };
       });
       if (!opened.ok) return;
-      // The Ferry Building's front: the cab is put on the forecourt with its nose to the building (a test
-      // hook for the start place; the drive into the wall is the player's).
-      const hit = await s.step('Drive into the Ferry Building wall', async () => {
+      // The cab is put on the plaza west of The Embarcadero, at the clock tower (origin 0, 0), with its nose to the
+      // barrier of the streetcar tracks (a test hook for the place; the drive into it is the player's). Every move
+      // is straight, the stick up or down with no steering. (Before, the bot's own driver drove at the building:
+      // it steers round what stands in front, and in two CI runs of six, Dec 19 and 20, the push that followed
+      // found no wall to be stuck at for 20 s.)
+      const hit = await s.step('Drive into the barrier at the streetcar tracks', async () => {
         const v0 = await s.view();
-        const wall = await s.eval(() => {
-          const w = window.__waterfront;
-          // (east: the building stands east of The Embarcadero at the clock tower, origin 0, 0)
-          return w.placeCar?.(-60, 0, Math.PI / 2) ?? null;
-        });
+        const placed = await s.eval(() => window.__waterfront.placeCar?.(-60, 0, Math.PI / 2) ?? null);
+        await s.quiet('moved', 3);
         await s.pass(1);
-        const point = { x: v0.car.x, z: v0.car.z };
-        const v = await s.drive('the wall', { kind: 'points', points: [[-60, 0], [40, 0]], top: 6 }, (v) => v.bot.backoffs > 0 || (v.car.hits ?? 0) > (v0.car.hits ?? 0), { sim: 30 }).catch(() => s.view());
-        return { placed: wall, from: point, at: { x: Math.round(v.car.x), z: Math.round(v.car.z) }, hits: v.car.hits, hint: v.extra.touch?.resetHint };
+        const from = await s.view();
+        await s.eval(() => { window.__pt.goals.creep = () => ({ throttle: .5, brake: 0, steer: 0 }); });
+        await s.goal({ kind: 'creep' });
+        const track = [];
+        const v = await s.until('the taxi to stop at the barrier', (v) => v.t - from.t > 1.5 && Math.abs(v.car.speed) < .3, { sim: 12, every: 150, fail: (v) => (track.push(sample(v, from)), null) })
+          .catch(() => s.view());
+        await s.goal({ kind: 'brake' });
+        const rolled = Math.hypot(v.car.x - from.car.x, v.car.z - from.car.z);
+        const out = { placed, from: { x: Math.round(v0.car.x), z: Math.round(v0.car.z) }, at: { x: +v.car.x.toFixed(1), z: +v.car.z.toFixed(1), heading: +v.car.heading.toFixed(2) }, rolled: +rolled.toFixed(1), hits: (v.car.hits ?? 0) - (from.car.hits ?? 0) };
+        if (!placed) throw new StepFailed('The test hook could not put the cab on the plaza at the clock tower', out);
+        if (Math.abs(v.car.speed) >= .3 || rolled > 8) throw new StepFailed(`No barrier in front of the cab: it rolled ${out.rolled} m`, { ...out, track: thin(track) });
+        return out;
       });
       if (!hit.ok) return;
       await s.step('Hold the drive stick down to reverse', async () => {
@@ -324,22 +341,38 @@ function wall() {
         await s.goal({ kind: 'reverse' });
         const v = await s.until('the taxi to back away 4 m', (v) => Math.hypot(v.car.x - v0.car.x, v.car.z - v0.car.z) > 4, { sim: 10 });
         await s.goal({ kind: 'brake' });
+        await s.until('the taxi to stand', (v) => Math.abs(v.car.speed) < .3, { sim: 5 });
         return { hintBefore: hint, backed: +Math.hypot(v.car.x - v0.car.x, v.car.z - v0.car.z).toFixed(1), speed: +v.car.speed.toFixed(1), seconds: +(v.t - v0.t).toFixed(1) };
       });
       await s.step('Stuck at the wall: the reset a touch player has', async () => {
         await s.goal({ kind: 'idle' });
         await s.eval(() => { window.__pt.goals.push = () => ({ throttle: 1, brake: 0, steer: 0 }); });
         const v0 = await s.view();
-        // (gas held into the wall: the game's reset prompt shows; a touch player taps what it offers)
+        const track = [];
+        // (back up to the barrier at a crawl, then the gas held into it: the game's reset prompt shows, and a touch
+        // player taps what it offers. A cab that reaches the barrier at speed can bounce off it, and a cab that
+        // moves 1 m every 3 s is not stuck: reset-hint.mjs)
+        await s.goal({ kind: 'creep' });
+        await s.until('the taxi at the barrier again', (v) => v.t - v0.t > 1 && Math.abs(v.car.speed) < .3, { sim: 12, every: 150, fail: (v) => (track.push(sample(v, v0)), null) }).catch(() => null);
         await s.goal({ kind: 'push' });
-        const shown = await s.until('the reset prompt', (v) => v.extra.touch?.resetHint, { sim: 20 }).catch(() => null);
+        const shown = await s.until('the reset prompt', (v) => v.extra.touch?.resetHint, { sim: 20, every: 150, fail: (v) => (track.push(sample(v, v0)), null) }).catch(() => null);
         await s.goal({ kind: 'idle' });
-        if (!shown) throw new StepFailed('Gas held into the wall for 20 s: the game showed no reset prompt');
+        if (!shown) {
+          // (the look: where the push took the cab, what it touched, and what the thumb held: a cloud run's log is all there is)
+          const end = await s.view();
+          const near = await s.eval(([x, z]) => {
+            const w = window.__waterfront, n = w.vehiclesNear?.(x, z, 30), i = w.info?.();
+            const at = (o) => [Math.round(o.x), Math.round(o.z)];
+            return { lastContact: i?.lastContact ? { key: i.lastContact.key, x: +i.lastContact.x.toFixed(1), z: +i.lastContact.z.toFixed(1), ticksAgo: i.simTick - i.lastContact.tick } : null,
+              streetcars: (n?.streetcars ?? []).filter((c) => Math.hypot(c.x - x, c.z - z) < 30).map(at), traffic: (n?.traffic ?? []).map(at) };
+          }, [end.car.x, end.car.z]);
+          throw new StepFailed('Gas held into the wall for 20 s: the game showed no reset prompt', { barrier: hit.at, from: sample(v0, v0), end: sample(end, v0), ...near, track: thin(track) });
+        }
         const button = await s.eval(() => { const b = document.querySelector('#reset-hint button'); return b && !b.hidden; });
         if (!button) throw new StepFailed(`The reset prompt shows "${shown.extra.touch.resetHint}" with no Reset button to tap`);
         await s.hands.tap('#reset-hint button');
         const v = await s.until('the taxi to be put back', (v) => Math.hypot(v.car.x - shown.car.x, v.car.z - shown.car.z) > 3, { sim: 8, wall: 30 });
-        return { prompt: shown.extra.touch.resetHint, after: +(shown.t - v0.t).toFixed(1), movedTo: { x: Math.round(v.car.x), z: Math.round(v.car.z) } };
+        return { prompt: shown.extra.touch.resetHint, after: +(shown.t - v0.t).toFixed(1), pushedTo: { x: +shown.car.x.toFixed(1), z: +shown.car.z.toFixed(1) }, movedTo: { x: Math.round(v.car.x), z: Math.round(v.car.z) } };
       });
       await s.step('Return to route from the Menu by touch', async () => {
         await s.hands.tap('#menu');
