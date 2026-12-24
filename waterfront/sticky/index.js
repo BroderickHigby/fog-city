@@ -583,6 +583,14 @@ export function attachSticky(ctx) {
     /** Test hooks for the board check: start a run as the green light does; end it at the drop-off with a chosen
      * loop time (`seconds`, never more than the real time since the start) and show the results card. */
     startRunForTest: () => { beginRun(); return run.phase; },
+    /** For a page the phone ended while away (come-back/): what the loop keeps, or null. A cut run is not resumed:
+     * a race and a timed fare cannot go on fairly after minutes away, so goOn() offers the race again. */
+    keep: () => (run.phase === 'race' || run.phase === 'fare' ? { stage: run.phase, race: run.race ?? null } : null),
+    goOn: (kept) => {
+      if (!kept || (kept.stage !== 'race' && kept.stage !== 'fare')) return false;
+      showFinishNote('Run cut off', 'The phone closed the game while you were away', ctx.touchScreen?.matches ? 'Tap Start race to run it again' : 'T · Race again');
+      return true;
+    },
     finishRunForTest: ({ place = 1, of = 8, raceSeconds = 200, seconds = 500, cents = 6406, late = 0, damage = 0 } = {}) => {
       if (run.phase !== 'race') return null;
       run = raceDone(run, { place, of, seconds: raceSeconds }, 0);
