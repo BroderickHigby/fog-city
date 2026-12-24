@@ -404,9 +404,10 @@ export function attachSticky(ctx) {
     again.onclick = () => beginShift(true);
     race0.onclick = () => { clearCard(); shift = createShift(); startOpening(); };
     done.onclick = () => { clearCard(); shift = createShift(); };
-    showCard('sticky-shift-card', el('small', { textContent: shift.fares.length + ' fares · ' + clockText(shift.t) }),
+    showCard('sticky-shift-card', el('small', { textContent: shift.fares.length + (shift.fares.length === 1 ? ' fare · ' : ' fares · ') + clockText(shift.t) }),
       el('h2', {}, 'Shift total ' + shiftDollars(shift.cents), el('span', { className: 'best', textContent: isBest ? 'New best!' : 'Best ' + shiftDollars(best) })),
-      el('div', { className: 'fares', textContent: shift.fares.map((f) => shiftDollars(f.total) + (f.multiplier > 1 ? ' ×' + f.multiplier : '')).join('  ·  ') }),
+      // (one fare: the total says it all)
+      ...(shift.fares.length > 1 ? [el('div', { className: 'fares', textContent: shift.fares.map((f) => shiftDollars(f.total) + (f.multiplier > 1 ? ' ×' + f.multiplier : '')).join('  ·  ') })] : []),
       el('div', { className: 'choices' }, again, race0, done));
     again.focus?.();
     shift = { ...shift, on: false, shown: true };
@@ -577,8 +578,8 @@ export function attachSticky(ctx) {
     hud(g, now);
     const thing = nextThing(g, info);
     drawMarker(g, thing);
-    // Touch players already have a race action in the HUD. Keep the map pin on foot too.
-    next.hidden = !thing || run.phase === 'fare' || tipHidden({ race: Boolean(thing.race), raceShown: !raceBtn.hidden, shift: shift.on, walking: Boolean(g.walking), touch: onTouch() });
+    // The race is a pin on the map, on foot too, and never a tip.
+    next.hidden = !thing || run.phase === 'fare' || tipHidden({ race: Boolean(thing.race), shift: shift.on, walking: Boolean(g.walking), touch: onTouch() });
     if (!next.hidden) next.replaceChildren('Next: ', el('b', { textContent: thing.label }), thing.key ? ' · ' + thing.key : '');
     if (now > toastUntil) toast.style.opacity = '0';
     if (now > payUntil || card) payBox.style.opacity = '0';

@@ -60,5 +60,7 @@ export const LOOP_HUD_CSS = [
   `@media (pointer: coarse), (max-height: 500px) { ${H} #sticky-finish-note { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 10px); } }`,
   // (the results card: nothing under the thumbs but its own buttons)
   `body.sticky-run-card #touch, body.sticky-run-card #touch-interact, body.sticky-run-card #meter { visibility: hidden !important; }`,
+  // (the card at the end of a shift has its own Race button, and the last pay note showed half behind it)
+  'body.sticky-shift-card #race-start, body.sticky-shift-card #notice { display: none !important; }',
   '.sticky-card button { min-height: 44px; }',
 ].join('\n');

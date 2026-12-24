@@ -37,7 +37,7 @@ try {
   });
   await page.goto(origin + base + '?perf=1&quality=low&view=ferry', {waitUntil: 'domcontentloaded'});
   await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, {timeout: 180000});
-  await page.getByRole('button', {name: 'Take the wheel'}).dispatchEvent('click', {detail: 1});
+  await page.locator('#drive').dispatchEvent('click', {detail: 1});
   await page.waitForFunction(() => window.__waterfront?.info().mode === 'driver', null, {timeout: 30000});
   // A stale fixed-width game canvas used to scale down the whole phone HUD after rotation.
   for (const viewport of [{width: 568, height: 320}, {width: 320, height: 568}]) {
