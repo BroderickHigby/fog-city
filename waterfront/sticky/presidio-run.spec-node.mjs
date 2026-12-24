@@ -57,6 +57,7 @@ test('the card rows and the board course', () => {
   assert.deepEqual(rows.map((r) => r[0]), ['Race', 'Fare to Fort Point', 'Cash earned', 'Best loop', 'Online']);
   assert.equal(rows[0][1], '1st of 8 · 3:21.3');
   assert.equal(rows[1][1], '$64.06 · 123 s to spare');
+  assert.equal(rows[2][1], '$1,064.06');
   assert.equal(rows[4][1], '#4 of 37');
   assert.equal(clock(59.96), '1:00.0');
   assert.equal(clock(523.4), '8:43.4');

@@ -80,11 +80,12 @@ export function clock(seconds) {
 
 /** The card's rows: [label, value] in the order they show. */
 export function resultRows(run, record, rank = null) {
+  const money = (cents) => '$' + (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const r = run.result, ordinal = (n) => n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th');
   const rows = [
     ['Race', ordinal(run.race.place) + ' of ' + run.race.of + ' · ' + clock(run.race.seconds)],
-    ['Fare to Fort Point', '$' + (run.fare.cents / 100).toFixed(2) + (run.fare.late ? ' · late' : ' · ' + Math.round(run.fare.leftSeconds) + ' s to spare')],
-    ['Cash earned', '$' + (r.cents / 100).toFixed(2)],
+    ['Fare to Fort Point', money(run.fare.cents) + (run.fare.late ? ' · late' : ' · ' + Math.round(run.fare.leftSeconds) + ' s to spare')],
+    ['Cash earned', money(r.cents)],
     ['Best loop', record.best === null ? '—' : clock(record.best)],
   ];
   if (rank) rows.push(['Online', '#' + rank.rank + ' of ' + rank.of]);
