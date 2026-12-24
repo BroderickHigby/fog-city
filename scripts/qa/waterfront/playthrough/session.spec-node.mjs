@@ -1,5 +1,6 @@
-// Session.picture() and close(): the game is let go also when a call for a picture times out, a page that does not
-// answer the release stops the session, and the last look at close takes no pictures (CodeRabbit on PR 249).
+// Session.picture() and close(): the game is let go also when a call for a picture times out, a picture that takes too
+// long does not end the run, a page that does not answer the release stops the session, and the last look at close
+// takes no pictures (CodeRabbit on PR 249).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
@@ -54,6 +55,33 @@ test('a picture whose hold times out lets the game go, and the error reaches the
   assert.equal(page.pt.drawn, false, 'drawing is back as it was');
   assert.equal(s.pictures.length, 0);
   assert.equal(s.stopped, null, 'the release worked: the session goes on');
+});
+
+test('a picture that takes too long is noted, and the run plays on; any other fault of a picture reaches the caller', async () => {
+  const page = fakePage(() => false);
+  const s = session(page);
+  page.screenshot = () => Promise.reject(new Error('page.screenshot: Timeout 30000ms exceeded.\nCall log:\n  - taking page screenshot'));
+  const step = await s.step('wait for green', async () => { await s.picture('grid'); return { green: true }; });
+  assert.equal(step.ok, true, 'the step goes on without the picture');
+  assert.equal(page.pt.held, 0, 'the game is no longer held');
+  assert.equal(page.pt.drawn, false, 'drawing is back as it was');
+  assert.deepEqual(s.pictures, []);
+  assert.deepEqual(s.errors.map((e) => [e.kind, e.text]), [['picture', 'No picture "grid": page.screenshot: Timeout 30000ms exceeded.']]);
+  page.screenshot = () => Promise.reject(new Error('page.screenshot: Target page, context or browser has been closed'));
+  await assert.rejects(() => s.picture('grid'), /has been closed/);
+  assert.equal(page.pt.held, 0);
+});
+
+test('--film: a picture every so many seconds of game time while the bot waits, and none without it', async () => {
+  const film = async (seconds) => {
+    const page = fakePage(() => false), s = session(page);
+    s.o.film = seconds;
+    page.pt.view = () => ({ ready: true, t: (page.pt.t += .5), car: { x: 0, z: 0, speed: 0 }, race: { phase: 'racing', s: 0 }, fare: {} });
+    await s.until('ten seconds', (v) => v.t > 11, { every: 1 });
+    return s.pictures;
+  };
+  assert.deepEqual((await film(4)).map((p) => /film-\d+-\d+s/.exec(String(p.file ?? p))?.[0]), ['film-001-2s', 'film-002-6s', 'film-003-10s']);
+  assert.deepEqual(await film(undefined), []);
 });
 
 test('a picture whose release gets no answer stops the session: later calls fail at once', async () => {
@@ -138,6 +166,18 @@ test('a stop between steps is a failed entry of its own; a run with no stop and 
   assert.equal(fine.report().stopped, null);
 });
 
+test('a run in which the car lost a number fails, although the game went on', async () => {
+  const s = session(fakePage(() => false));
+  await s.step('Drive', async () => {});
+  assert.equal(s.report().result, 'pass');
+  s.findings.push({ type: 'not-a-number', t: 12.5, step: 'Drive' });
+  const run = s.report();
+  assert.equal(run.result, 'fail');
+  assert.deepEqual(run.failedSteps, ['The car keeps its numbers']);
+  assert.match(run.steps.at(-1).error, /12.5 s \(Drive\)/);
+  assert.equal(s.steps.length, 1); // (the record only: the run's own steps stay as they were)
+});
+
 test('the start-up calls go through call(): a tab that crashes while the start menu is checked ends open() at once', { timeout: 5000 }, async () => {
   // (open() asked the page directly before: a page that stopped answering there held the run to its whole budget)
   const page = {
@@ -193,6 +233,8 @@ test('brief() carries the touch sticks and a reverse input, so a touch step that
 test('findingNote() ends a finding\'s log line with what the car touched and why the bot held back', () => {
   assert.equal(findingNote({ type: 'stuck', contact: { key: 'tram-3', x: 1, z: 2 }, plan: { why: 'in a queue' } }), '· touched tram-3, bot: in a queue');
   assert.equal(findingNote({ type: 'moved', contact: null, why: 'race-respawn' }), '· why: race-respawn');
+  assert.equal(findingNote({ type: 'rolled', by: 'traffic-14', mph: 62, closing: 48 }), '· by traffic-14, from 62 mph, closing at 48 mph');
+  assert.equal(findingNote({ type: 'rolled', by: 'rocket', mph: 30, closing: 0 }), '· by rocket, from 30 mph');
   assert.equal(findingNote({ type: 'stuck', contact: null, plan: { why: null } }), '', 'nothing to add: no words');
   assert.equal(findingNote(null), '');
 });
