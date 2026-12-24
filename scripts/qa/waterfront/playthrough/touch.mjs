@@ -275,6 +275,7 @@ export class TouchPlayer {
     if (got.zoom !== 1) problems.push({ label: 'page', rule: 'zoomed', detail: `scale ${got.zoom}` });
     const entry = { where, device: this.device, t: this.s.last?.t ?? null, controls: shown.map((c) => c.label), problems };
     this.layout.push(entry);
+    if (this.s.o.film) await this.s.picture(`look-${String(this.layout.length).padStart(2, '0')}-${where.replace(/\W+/g, '-')}`); // (a run to look at by eye: every screen once)
     if (problems.length) {
       this.s.log(`layout ${this.device} ${where}: ${problems.map((p) => `${p.label} ${p.rule} (${p.detail})`).join('; ')}`);
       // (a layout defect is a finding, as a stuck car is: REPORT.md lists it; the step goes on)

@@ -513,12 +513,19 @@ function layout(name) {
         return { problems: a.length + b.length + c.length };
       });
       await s.step('A fare and its card on the same device', async () => {
-        // (the menu's fare button leaves the race; the fare's own panel and the meter show)
-        await s.hands.tap('#menu');
-        await s.until('the Menu', (v) => v.menuOpen, { sim: 5, wall: 30 });
-        await s.hands.tap('#fare', { must: false });
+        // (a race takes no fare, and "Restart drive" is the Menu's only way out of one; then the fare's own panel and the meter show)
+        const open = async () => { if (!(await s.view()).menuOpen) { await s.hands.tap('#menu'); await s.until('the Menu', (v) => v.menuOpen, { sim: 5, wall: 30 }); } };
+        await open();
+        if ((await s.view()).race.phase !== 'idle') {
+          await s.quiet('moved', 6);
+          await s.hands.tap('#restart');
+          await s.until('no race', (v) => v.race.phase === 'idle', { sim: 10, wall: 60 });
+          await s.pass(1);
+        }
+        await open();
+        await s.hands.tap('#fare');
         if ((await s.view()).menuOpen) await s.hands.tap('#menu', { must: false });
-        const v = await s.until('a fare', (v) => v.fare.phase === 'pickup' || v.fare.phase === 'drop', { sim: 30 }).catch(() => s.view());
+        const v = await s.until('a fare', (v) => v.fare.phase === 'pickup' || v.fare.phase === 'drop', { sim: 60, wall: 180 });
         const a = await s.hands.look('fare');
         return { fare: v.fare.phase, problems: a.length };
       });
