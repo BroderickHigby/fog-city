@@ -70,7 +70,8 @@ ${BAY_WAVES}
   R = normalize(R);
   vec3 refl = fcSkyBase(R);
   vec4 cl = fcLowClouds(R, -1.0);
-  refl = mix(refl, cl.rgb, cl.a * 0.85);
+  // a white cloud's radiance is far above the sky's: held down here, or each ripple that catches one is a hard fleck
+  refl = mix(refl, min(cl.rgb, vec3(1.1)), cl.a * 0.6);
   vec4 bk = fcBank(R);
   refl = mix(refl, bk.rgb, bk.a);
 

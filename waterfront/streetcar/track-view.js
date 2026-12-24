@@ -8,6 +8,7 @@
 import * as T from 'three';
 import {LAYOUT,SPEC} from './layout.mjs';
 import {pathAt} from './alignment.mjs';
+import {spendLists} from '../spent-lists.mjs';
 
 const COLORS={slab:'#7c7a73',slabSide:'#67655f',groove:'#252422',rail:'#c4c2bb',bumper:'#4a4c4b',stripe:'#d8b23a',island:'#aaa69b',edge:'#e0c25a',pole:'#3d4a45',wire:'#222423'};
 const lin=hex=>{const c=new T.Color(hex);return [c.r,c.g,c.b];};
@@ -25,7 +26,7 @@ class Buffer{
     const g=new T.BufferGeometry();
     g.setAttribute('position',new T.Float32BufferAttribute(this.p,3));
     g.setAttribute('color',new T.Float32BufferAttribute(this.c,3));
-    g.computeVertexNormals();g.computeBoundingSphere();return g;
+    g.computeVertexNormals();g.computeBoundingSphere();spendLists(this,'p','c');return g;
   }
 }
 

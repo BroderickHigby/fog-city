@@ -14,6 +14,7 @@ const solids=new Builder(),stucco=new Builder(),glass=new Builder(),lighting=new
 const limit=13.045152943480794;
 addPierFiveOuterNorthBay({p:(s,y,d)=>[s,y,d],builder:solids,stucco,glass,lighting,from:0,to:limit});
 const mat=new MeshBasicMaterial({side:DoubleSide});
+const drawn=[solids,stucco,glass,lighting].map(({p,c})=>({p,c})); // (geometry() lets a builder's own lists go: ../spent-lists.mjs)
 const [wall,body,sheets]=[stucco,solids,glass].map(b=>new Mesh(b.geometry(),mat));
 
 test('the terminal west wall has two raised divided sashes and four separately punched upper windows',()=>{
@@ -37,7 +38,7 @@ test('the terminal west wall has two raised divided sashes and four separately p
     const below=new Raycaster(new Vector3(s,upper?5.8:.56,.6),new Vector3(0,0,-1));
     close(below.intersectObject(wall)[0].point.z,0);
   }
-  for(const buffer of [solids,stucco,glass,lighting]){
+  for(const buffer of drawn){
     assert.equal(buffer.p.length,buffer.c.length);
     for(let j=0;j<buffer.p.length;j+=3)assert.ok(buffer.p[j]>=0 && buffer.p[j]<=limit);
   }

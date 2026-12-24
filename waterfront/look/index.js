@@ -80,7 +80,8 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   }
   let scene = null, sky = null, sun = null, hemi = null, ground = null;
   let hooked = null, fogBase = null, fogWritten = null, lastFit = null, air = null;
-  const size = new T.Vector2();
+  const size = new T.Vector2(), sunAirColor = new T.Color(), mistDrift = new T.Vector2();
+  let noise = null;
   const stats = { level: s.level, post: false, reach: 0, texel: 0, ms: 0, height: 0 };
 
   function findLights() {
@@ -210,11 +211,22 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
         night: fcUniforms.fcNight.value, weather: sky?.weather, fog: fogDensity,
         sunDir: sky?.sunDirection ?? null, sunColor: sun?.color ?? null, height: stats.height,
       });
-    } else post.finish(camera, fogDensity);
+    } else post.finish(camera, fogDensity, null, airOf(weatherLook(s, sky?.weather)));
     Object.assign(renderer.info.render, { calls, triangles, points, lines });
     renderer.setRenderTarget(previous);
     stats.post = true;
     stats.ms = performance.now() - t0;
+  }
+
+  // What the finish adds to the air in this weather (settings.js weather rows; post.js finish).
+  function airOf(w) {
+    if (w.mist && !noise) noise = scene.getObjectByName('atmosphere-sky')?.material.uniforms.tCloud?.value ?? null;
+    if (w.mist) { const t = performance.now() / 1000 * w.mist.drift / 620; mistDrift.set(-t % 1, (t * 0.2) % 1); }
+    return {
+      bloom: w.bloom, sunDir: sky?.sunDirection ?? null,
+      sunAir: w.sunAir ? { ...w.sunAir, color: sunAirColor.set(w.sunAir.color) } : null,
+      mist: w.mist && noise ? { ...w.mist, noise, drift: mistDrift, color: scene.fog.color } : null,
+    };
   }
 
   // The late picture (look/late.js): the late meshes alone, over a clear picture, the same tone mapping and colour

@@ -9,6 +9,7 @@
 //   sun.color, hemi.*, glow tint, land albedo: ordinary sRGB hex, used as linear colours.
 //   glow.*, sun.disc: scene radiance added on top of the sky (linear, before tone mapping).
 //   band: elevation in degrees over which the sky blends into the scene fog colour.
+//   clouds.strip: share of the low clouds drawn as heaped cumulus (cloud-strip/); 1 when left out.
 //   wind: metres per second, +x east, +z south (west wind = [+v, 0]).
 //   fog.density: THREE.FogExp2 density for the whole scene.
 //   land.visibility: metres of clear air for the distant hills; land.fogScale: share of the scene
@@ -52,6 +53,7 @@ export const PRESETS = {
       band: [0, 26], ground: '#4d5357',
     },
     clouds: {
+      strip: 0,   // no heaped clouds inside the fog
       low: { cover: 0.88, altitude: 260, softness: 0.55, opacity: 0.38, lit: '#adb2b8', shade: '#7a8189' },
       high: { cover: 0, altitude: 8000, softness: 0.3, opacity: 0, lit: '#ffffff', shade: '#ffffff' },
       bank: { amount: 0, height: 1, azimuth: 280, width: 60, color: '#8a9096', rim: 0 },
@@ -76,7 +78,7 @@ export const PRESETS = {
       band: [0, 0.8], ground: '#5d5852',
     },
     clouds: {
-      low: { cover: 0.2, altitude: 1400, softness: 0.16, opacity: 0.95, lit: '#f4f4f0', shade: '#9aa5b6' },
+      low: { cover: 0.2, altitude: 1400, softness: 0.16, opacity: 0.95, lit: '#f1f0eb', shade: '#8896ae' },
       high: { cover: 0.24, altitude: 8500, softness: 0.3, opacity: 0.42, lit: '#ffffff', shade: '#c7d3e3' },
       bank: { amount: 0.85, height: 1.2, azimuth: 268, width: 62, color: '#dfe4e8', rim: 0.25 },
       wind: { low: [7, -1], high: [12, 3], bank: 0.0006 },
@@ -145,7 +147,7 @@ PRESETS.night = {
     band: [0, 1.3], ground: '#101622', stars: .54,
   },
   clouds: {
-    low: { cover: .23, altitude: 1600, softness: .26, opacity: .70, lit: '#485772', shade: '#142136' },
+    low: { cover: .23, altitude: 1600, softness: .26, opacity: .52, lit: '#485772', shade: '#142136' },
     high: { cover: .16, altitude: 8000, softness: .31, opacity: .42, lit: '#53627d', shade: '#232d42' },
     bank: { amount: .42, height: 1.3, azimuth: 276, width: 64, color: '#344456', rim: .03 },
     wind: { low: [3.5, -.7], high: [7.2, 1.4], bank: .0004 },
