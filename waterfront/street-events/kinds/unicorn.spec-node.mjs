@@ -65,6 +65,21 @@ test('the player turns off or turns round: it comes after them over the houses',
   assert.ok(at > 60 && back, 'and on the way back');
   run.end();
 });
+test('the player turns off long before they reach it: it comes all the way, and they hit it on the other street', () => {
+  const stage = createStage({ length: 1600 }), { env, car } = stage, run = start(stage, 560), side = stage.street([[-600, -420], [900, -420]]), dt = 1 / 60;
+  let turned = 0, hit = 0, high = 0;
+  env.places.ahead = () => (turned ? { route: side, s0: car.x + 600 } : { route: stage.route, s0: -car.z });
+  for (let i = 0; i < 60 * 60 && !hit; i++) {
+    if (car.z > -420) stage.move(34, 2); else { turned ||= stage.t; car.heading = Math.PI / 2; car.speed = Math.min(15, 5 + 3 * (stage.t - turned)); car.x += car.speed * dt; }
+    stage.t += dt;
+    assert.equal(run.step(dt, car), null);
+    const now = run.info(); high = Math.max(high, now.up);
+    if (now.hits) hit = stage.t;
+  }
+  assert.ok(turned && hit > turned && hit < turned + 10, `hit ${hit - turned} s after the corner`); assert.ok(high > 15, `over the houses: ${high} m`);
+  run.end();
+  assert.equal(stage.used(), 0);
+});
 test('it never touches anyone who stands or walks in the street', () => {
   const people = Array.from({ length: 24 }, (_, i) => ({ x: -4.5 + (i * 3.1) % 9, z: -180 - i * 34, r: 0.35 }));
   for (const mph of [25, 55]) {

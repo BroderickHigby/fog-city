@@ -22,7 +22,9 @@ export const UNI = Object.freeze({
   pull: 0.8, helpM: 26, firstM: 45, swing: 1.8, wait: 0.5, // onto the car's line from so near on (the first time from further off); before that it swings so far (m); s of free flight after a hit
   // MISSED: so far behind (m) for so long (s), it hops: in the air (s), lands this far ahead (m, and s of the car's speed), and goes on at this share of it
   missM: 1, missS: 0.3, hopS: 1.25, landM: 10, landS: 0.45, landV: 0.8,
-  over: 15, overS: 2.1, farM: 95, // round the corner after the player: so high (m), so long (s), from at most so far (m)
+  // round the corner after the player, over the houses: so high (m), in so long (s), from so far (m; higher and longer from further off, at
+  // most from farM), and it lands ahead of a car that does so many m/s at least (out of a corner everyone speeds up)
+  over: 15, overS: 2.1, overM: 95, farM: 190, outV: 9,
   patience: [2, 3], // hops in a row without a hit, before the first hit and after it: then it lets the player go
   // how fast it goes up: on the spot while nobody is near (13 ft high: it is seen from 300 ft), when the car will be there in so
   // long (s), and while it lets itself be caught (m/s)
@@ -67,11 +69,13 @@ export const unicorn = Object.freeze({
     }
     function wobble(strength) { jelly = Math.min(0.34, strength); jellyAt = t; }
     function hop(car, way) {
-      const far = on.off > half + 4, T = far ? UNI.overS : UNI.hopS, v = Math.max(4, car.speed), room = half - 1.2;
+      const d = Math.hypot(b.x - car.x, b.z - car.z), far = on.off > half + 4 || d > 30, k = far ? Math.sqrt(Math.max(1, d / UNI.overM)) : 1;
+      const T = far ? UNI.overS * k : UNI.hopS, v = Math.max(far ? UNI.outV : 4, car.speed), room = half - 1.2;
       const s = clamp(mine.s + way * (v * T + UNI.landM + v * UNI.landS), 3, route.length - 6), to = route.at(s, clamp(UNI.pull * mine.u + UNI.swing * 0.5 * Math.sin(t * 7), -room, room));
-      leap(b, to.x, env.ground(to.x, to.z) + b.r, to.z, T, far ? UNI.over : 0);
+      leap(b, to.x, env.ground(to.x, to.z) + b.r, to.z, T, far ? UNI.over * k : 0);
       b.wx = -4 * Math.cos(car.heading); b.wz = -4 * Math.sin(car.heading); // (a somersault)
       late = 0; hops++; loose = false; seen += meeting.seen;
+      if (far) said = false; // (it says hello when it comes down)
       if (!first) meeting = meet();
       env.sound.play(WHINNY, b);
     }
