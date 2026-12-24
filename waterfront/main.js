@@ -1061,6 +1061,8 @@ async function start() {
   const restaurant = addRestaurantDoors(scene);
   const walking = createOnFoot(scene, {...footWorld,walkableGround:(x,z)=>footWorld.walkableGround?.(x,z) ?? pierFloor(x,z) ?? coffeeFloor(x,z) ?? restaurantFloor(x,z) ?? westBluff.deckAt(x,z) ?? beachWalkingGround(x,z)}, !low, point => [
     ...restaurant.nearby(point), ...nearbyObjects(point, true), ...museumFootObstacles(point), ...city.frontageFootObstacles(point),
+    // (the loops' own: the mixer's props and guests at Fort Mason; loops/index.js footObstacles)
+    ...(globalThis.__fogLoops?.footObstacles?.(point) ?? []),
     ...(promenade?.state.people ?? []).filter(p => Math.hypot(p.x-point.x, p.z-point.z) < 4).map(p => ({x:p.x, z:p.z, r:.32, person:true})),
   ], footPavement, footSupportHeight,
   // Every vehicle body near the walker whatever its height: a walker on a roof still stands on it.
@@ -2345,7 +2347,10 @@ async function start() {
     else if (walking.player) {
       const forward = Number(foot('w','arrowup')) - Number(foot('s','arrowdown'));
       const stickY = pad?.axes[1] ?? 0;
-      walking.step(touchDriving ? touch.walkInput() : {
+      // (a loop can hold the walker still: cornered by a guest at the mixer. The keys it takes itself; the stick and
+      // the touch pad give no walk meanwhile. loops/index.js holding())
+      if (globalThis.__fogLoops?.holding?.() === true) walking.step({steer:0, throttle:0, brake:0, actions:0}, car);
+      else walking.step(touchDriving ? touch.walkInput() : {
         steer: Number(foot('d','arrowright')) - Number(foot('a','arrowleft')) || manual.steer,
         throttle: forward || (Math.abs(stickY) > .14 ? -stickY : 0),
         brake: Number(foot('shift') || pad?.buttons[11]?.pressed), actions:0,

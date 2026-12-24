@@ -628,8 +628,8 @@ event forces its window with `event.force{id}`.
 | Fleet Week Pitch Window | Marina Green | During air-show rehearsals: fit talking points into the gaps between jet passes ("Was that revenue or reverence?") | 4 |
 | Coit Tower Recon | Telegraph Hill | A quarter buys 30 s in the coin-op viewer: tag bad robots by behaviour seen from above (a temporary fidelity anchor at the aim point, yaw limited to built sectors); the AI audio guide confidently names the wrong landmarks; flag its hallucination within 5 s ("You're absolutely right!") | 4 |
 | Vibe-coded tuning | Pier 70 | See Progression | 4 |
-| Mother Dough Run | Fisherman's Wharf → Dogpatch | Carry a sourdough starter "older than the bridge", bought at an unnamed bakery-icon counter, to an $18-toast startup; keep it in the right temperature band across microclimates; the price per slice rises $1 per minute late | 4 |
-| Tensor Brick Run | Piers → Pier 70 | A pallet of Tensor Bricks lands on a pier; drive it to the Pier 70 rack before it throttles above 90 °C; fog routes cool it | 4 |
+| Mother Dough Run | Fisherman's Wharf → South Park | Carry a sourdough starter "older than the bridge", bought at an unnamed bakery-icon counter, to an $18-toast startup; keep it in the right temperature band across microclimates; the price per slice rises $1 per minute late | 4 |
+| Compute Brick Run | Piers → Pier 70 | A pallet of compute bricks lands on a pier; drive it to the Pier 70 rack before it throttles above 90 °C; fog routes cool it | 4 |
 | Term Sheet Jumps | Hill crests | Crests found in the road profiles, graded Pre-seed to Series D by airtime; landing envelopes kept clear | 4 |
 | Muni driver shift | Bus routes | Keep the schedule; robots and people board | 4 |
 | Human in the Loop | California St line | You are the human safety gripman on a startup's "autonomous" cable car; override its AI at the let-go points with the grip, three brakes and the bell | 4 |
@@ -1363,3 +1363,8 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   `waterfront/physics/`; `?rockets=0` turns it off. The opening race (Ferry Building to Marina Boulevard) has no
   rockets, so a new player's first ten minutes teach driving first (asked by the first-loop thread, 2026-12-24);
   `?rockets=all` arms them there too.
+- 2026-12-24 · **The Tensor Brick Run becomes the Compute Brick Run** (the live game's cold chain runs,
+  `waterfront/cold-chain/`). Tensor is a chip brand and TENSOR trademarks exist, so the pallet carries "compute
+  bricks" from Pier 30-32 to Cauldron Mind's rack at Pier 70 (an invented chip startup); the rules are unchanged
+  (under 90 °C; throttling above it). The streak reward "Tensor Brick Drop" (`content/streaks.json`, the older
+  campaign) and the Accelerator contract above keep the old name until their owners rename them.

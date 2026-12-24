@@ -31,10 +31,11 @@
 //
 // More cards join the left column, each only while it has something to say: a regular's ride (order 11) or a rider's
 // request (12, never both: a regular's rider asks nothing), the cable car at the grip (13), a lost item on its way back
-// (14), a live happening (15) or a coin viewer in reach or in a look (16). One of them shows at a time, beside the gig
+// (14), a live happening (15), a coin viewer in reach or in a look (16), a cold chain offer or run (17) or the
+// foggy mixer (21: its offer at the bar, then the run with the call clock). One of them shows at a time, beside the gig
 // line and the notes: the list is in front.mjs, and arrange() marks the others data-behind once a frame, after the
-// modules' own frames. On a phone held sideways a card the player's hands are on (the grip, a look) holds the notes
-// back (cardsHoldNotes()), so no note runs out unseen.
+// modules' own frames. On a phone held sideways a card the player's hands are on (the grip, a look, the mixer run,
+// a delivery that needs the throttle) holds the notes back (cardsHoldNotes()), so no note runs out unseen.
 //
 // Two more rules keep the columns off the game's own HUD:
 //   - a short desktop window (560 px high or less): the Playground button and the "Next" line sit under the
@@ -60,6 +61,8 @@ const CSS = `
 #loops-chips[hidden]{display:none}
 /* (one card at a time: front.mjs) */
 #loops-hud .loops-col>[data-behind]{display:none}
+/* (a guest who has the player on a touch screen stands where the thumbs' controls are: mixer/card.js) */
+body.mixer-held :is(#touch,#touch-interact){visibility:hidden}
 /* An offer from somewhere in the city (offer.mjs): its card is a button, and this says so. (--t is the card's tone.) */
 #loops-hud .lp-go{flex:none;align-self:center;padding:1px 9px 2px;border-radius:9px;background:var(--t);color:#12171c;font-size:11.5px;font-weight:800;line-height:1.35}
 #loops-hud .lp-go[hidden]{display:none}
