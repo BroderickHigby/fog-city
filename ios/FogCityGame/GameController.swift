@@ -13,7 +13,9 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
   /// 7 GiB puts iPhones and iPads sold with 6 GB or less on the lighter picture.
   static func startsLight(memory: UInt64) -> Bool { memory < 7 << 30 }
 
+  /// The launch record, and the one of the launch before it: for a look from a connected Mac.
   private static let eventsKey = "fogCityLaunchEvents"
+  private static let previousKey = "fogCityPreviousLaunch"
   private static let lightKey = "fogCityLightPicture"
 
   /// `--smoke-test`: the automated check (GameCheck.swift).
@@ -33,7 +35,6 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
   private var shots: StoreShotRunner?
   private var events: [String] = []
   private var pageErrors: [String] = []
-  private var previousLaunch = ""
   private var revision = "live website"
   private var stops = 0
   /// A stop of the WebKit process before this time happened while the app was in the background.
@@ -41,6 +42,13 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
   /// The game stopped while the app was away: open it again when the player is back.
   private var reloadWhenActive = false
   private var lastPadInput = 0.0
+  /// `--game-query "firstVertex=0&raceCars=8"`: more options of the game page, for a measurement that a Mac starts on
+  /// a connected iPhone or iPad (`devicectl device process launch`). A player cannot pass arguments.
+  private let testOptions: [URLQueryItem] = {
+    let arguments = CommandLine.arguments
+    guard let at = arguments.firstIndex(of: "--game-query"), at + 1 < arguments.count else { return [] }
+    return URLComponents(string: "?" + arguments[at + 1])?.queryItems ?? []
+  }()
   private var activityTimer: Timer?
   private let clock = ISO8601DateFormatter()
 
@@ -109,7 +117,9 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     let backdrop = UIColor(named: "LaunchBackground") ?? .black
     view.backgroundColor = backdrop
     prepareOpeningView()
-    if !qa { previousLaunch = UserDefaults.standard.string(forKey: Self.eventsKey) ?? "" }
+    if !qa, let last = UserDefaults.standard.string(forKey: Self.eventsKey) {
+      UserDefaults.standard.set(last, forKey: Self.previousKey)
+    }
     lightPicture = chooseLightPicture()
 
     let settings = WKWebViewConfiguration()
@@ -173,31 +183,7 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
       self, selector: #selector(enteredBackground),
       name: UIApplication.didEnterBackgroundNotification, object: nil)
 
-    if bundled {
-      // The bundled game reaches only the two Fog City game servers (multiplayer and leaderboard).
-      // An automated run (the check, the App Store screenshots) reaches no server at all.
-      let (ruleName, ruleList) =
-        qa
-        ? ("FogCityOfflineNetwork", offlineContentRules)
-        : ("FogCityGameNetwork", onlineContentRules)
-      WKContentRuleListStore.default().compileContentRuleList(
-        forIdentifier: ruleName, encodedContentRuleList: ruleList
-      ) { [weak self] rules, _ in
-        guard let self else { return }
-        guard let rules else {
-          self.showRecovery(
-            "The bundled game could not start its network rules. Close Fog City and open it again.",
-            retry: false)
-          return
-        }
-        self.web.configuration.userContentController.add(rules)
-        self.canOpenGame = true
-        self.openGame()
-      }
-    } else {
-      canOpenGame = true
-      openGame()
-    }
+    start()
 
     if smoke {
       let runner = GameCheck(web: web) { [weak self] in
@@ -213,6 +199,33 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
       activityTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
         MainActor.assumeIsolated { self?.checkActivity() }
       }
+    }
+  }
+
+  /// Open the game. The bundled game first gets its network rules.
+  private func start() {
+    guard bundled, !canOpenGame else {
+      canOpenGame = true
+      openGame()
+      return
+    }
+    // The bundled game reaches only the two Fog City game servers (multiplayer and leaderboard).
+    // An automated run (the check, the App Store screenshots) reaches no server at all.
+    let (ruleName, ruleList) =
+      qa
+      ? ("FogCityOfflineNetwork", offlineContentRules)
+      : ("FogCityGameNetwork", onlineContentRules)
+    WKContentRuleListStore.default().compileContentRuleList(
+      forIdentifier: ruleName, encodedContentRuleList: ruleList
+    ) { [weak self] rules, _ in
+      guard let self else { return }
+      guard let rules else {
+        self.showRecovery("The bundled game could not start its network rules")
+        return
+      }
+      self.web.configuration.userContentController.add(rules)
+      self.canOpenGame = true
+      self.openGame()
     }
   }
 
@@ -257,7 +270,9 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
       return
     }
     record("Opening " + (bundled ? "bundled game" : "online game"))
-    web.load(URLRequest(url: gameAddress(bundled: bundled, lightPicture: lightPicture, qa: smoke)))
+    let address = gameAddress(bundled: bundled, lightPicture: lightPicture, qa: smoke)
+    web.load(
+      URLRequest(url: testOptions.isEmpty ? address : address.appending(queryItems: testOptions)))
   }
 
   // MARK: The launch record
@@ -284,15 +299,6 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     pageErrors.append(line)
     record(line)
     check?.note(line)
-  }
-
-  private func copyDiagnostics() {
-    let lines = [
-      "Fog City for iPhone and iPad " + appVersion + " · game " + revision, "Current launch",
-      events.joined(separator: "\n"), "Previous launch",
-      previousLaunch.isEmpty ? "No previous record" : previousLaunch,
-    ]
-    UIPasteboard.general.string = lines.joined(separator: "\n")
   }
 
   // MARK: Active, away, awake
@@ -464,11 +470,7 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     let detail = error as NSError
     guard !(detail.domain == NSURLErrorDomain && detail.code == NSURLErrorCancelled) else { return }
     record("Navigation failed: \(detail.domain) \(detail.code)")
-    let source =
-      bundled
-      ? "The bundled game could not open."
-      : "Fog City could not reach fogcity.fun. Check the internet connection."
-    showRecovery("\(source) \(detail.localizedDescription) (\(detail.domain) \(detail.code))")
+    showRecovery(bundled ? "The bundled game did not open" : "fogcity.fun did not open")
   }
 
   // MARK: When WebKit stops
@@ -497,47 +499,32 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
       }
       openGame()
     } else {
-      showRecovery(
-        "The game stopped. The device may be short of memory. Close other apps, then try again.")
+      showRecovery("The game stopped \(stops) times")
     }
   }
 
-  private func showRecovery(_ message: String, retry: Bool = true) {
+  /// One sentence and one button. The reason goes into the launch record only.
+  private func showRecovery(_ reason: String) {
     guard recovery == nil else { return }
+    record("Could not load: " + reason)
     finishOpening()
     let pane = UIView(frame: view.bounds)
     pane.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     pane.backgroundColor = UIColor(named: "LaunchBackground") ?? .black
-    let title = UILabel()
-    title.text = "Fog City couldn’t load"
-    title.font = .preferredFont(forTextStyle: .title2)
-    title.textColor = .white
-    title.textAlignment = .center
-    title.numberOfLines = 0
-    let detail = UILabel()
-    detail.text = message
-    detail.font = .preferredFont(forTextStyle: .body)
-    detail.textColor = UIColor(white: 0.85, alpha: 1)
-    detail.textAlignment = .center
-    detail.numberOfLines = 0
-    var rows: [UIView] = [title, detail]
-    if retry {
-      let again = UIButton(
-        configuration: .filled(),
-        primaryAction: UIAction(title: "Try Again") { [weak self] _ in self?.openGame() })
-      again.accessibilityIdentifier = "try-again"
-      rows.append(again)
-    }
-    rows.append(
-      UIButton(
-        configuration: .plain(),
-        primaryAction: UIAction(title: "Copy Diagnostics") { [weak self] _ in
-          self?.copyDiagnostics()
-        }))
-    let stack = UIStackView(arrangedSubviews: rows)
+    let line = UILabel()
+    line.text = "It looks like the game couldn’t load."
+    line.font = .preferredFont(forTextStyle: .title2)
+    line.textColor = .white
+    line.textAlignment = .center
+    line.numberOfLines = 0
+    let again = UIButton(
+      configuration: .filled(),
+      primaryAction: UIAction(title: "Try Again") { [weak self] _ in self?.start() })
+    again.accessibilityIdentifier = "try-again"
+    let stack = UIStackView(arrangedSubviews: [line, again])
     stack.axis = .vertical
     stack.alignment = .center
-    stack.spacing = 14
+    stack.spacing = 20
     stack.translatesAutoresizingMaskIntoConstraints = false
     pane.addSubview(stack)
     NSLayoutConstraint.activate([

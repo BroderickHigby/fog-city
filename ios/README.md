@@ -20,7 +20,7 @@ The full game supports either landscape direction on iPhone. iPad keeps all four
 - The app has one window, also on iPad: a second window would run a second copy of the city.
 - The game view does not pinch-zoom, and a long press shows no picture menu.
 - Credits and source pages open in a sheet with a **Done** button, and the game keeps running under it. Links to other websites open in Safari.
-- A device with less than 7 GiB of memory starts on the game's lighter picture (`?quality=low`). If WebKit stops while the game is on screen, the app starts the game again once on the lighter picture and keeps that choice for this build of the app. A second stop shows a **Try Again** screen with **Copy Diagnostics**.
+- A device with less than 7 GiB of memory starts on the game's lighter picture (`?quality=low&texMax=256&raceCars=8`: the pictures at half their size a side and 8 cars in a race). If WebKit stops while the game is on screen, the app starts the game again once on the lighter picture and keeps that choice for this build of the app. A second stop shows one sentence and a **Try Again** button. The reason goes into the launch record (`fogCityLaunchEvents` in the app's settings file, and the launch before it in `fogCityPreviousLaunch`).
 - If iOS takes the memory back while the app is in the background, the game starts again when the player comes back, on the same picture.
 - The display stays awake while a controller drives or a Ride along plays.
 

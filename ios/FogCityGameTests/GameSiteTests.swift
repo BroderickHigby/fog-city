@@ -24,7 +24,7 @@ final class GameSiteTests: XCTestCase {
     XCTAssertEqual(gameAddress(bundled: false).absoluteString, "https://fogcity.fun/")
     XCTAssertEqual(
       gameAddress(bundled: false, lightPicture: true).absoluteString,
-      "https://fogcity.fun/?quality=low")
+      "https://fogcity.fun/?quality=low&texMax=256&raceCars=8")
   }
 
   func testOnlineCheckStaysOutOfTheLobbyBoardAndCounts() {
@@ -36,7 +36,7 @@ final class GameSiteTests: XCTestCase {
   func testCheckAddressHasTheTestHooksLast() {
     XCTAssertEqual(
       gameAddress(bundled: true, lightPicture: true, qa: true).absoluteString,
-      "fogcity-game://local/?mp=0&board=0&analytics=off&quality=low&perf=1&view=ferry")
+      "fogcity-game://local/?mp=0&board=0&analytics=off&quality=low&texMax=256&raceCars=8&perf=1&view=ferry")
   }
 
   func testOnlyTheGameCountsAsTheGame() throws {

@@ -536,18 +536,19 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         showError("\(source) \(detail.localizedDescription) (\(detail.domain) \(detail.code))")
     }
 
-    private func showError(_ message: String, retryable: Bool = true) {
+    /// One sentence and one button. The reason goes into the launch record (Game > Copy Launch Diagnostics).
+    private func showError(_ reason: String, retryable: Bool = true) {
         guard errorPane == nil else { return }
+        record("Could not load: " + reason)
         let pane = NSVisualEffectView(frame: web.bounds)
         pane.autoresizingMask = [.width, .height]
         pane.material = .windowBackground
-        let title = NSTextField(labelWithString: "Fog City couldn’t load")
-        title.font = .boldSystemFont(ofSize: 22)
-        let detail = NSTextField(wrappingLabelWithString: message)
+        let line = NSTextField(wrappingLabelWithString: retryable
+            ? "It looks like the game couldn’t load." : "It looks like the game couldn’t load. Open Fog City again.")
+        line.font = .boldSystemFont(ofSize: 22)
+        line.alignment = .center
         let retry = NSButton(title: "Try Again", target: self, action: #selector(reloadGame))
-        let copy = NSButton(title: "Copy Diagnostics", target: self, action: #selector(copyDiagnostics))
-        let buttons = NSStackView(views: retryable ? [retry, copy] : [copy])
-        let stack = NSStackView(views: [title, detail, buttons])
+        let stack = NSStackView(views: retryable ? [line, retry] : [line])
         stack.orientation = .vertical
         stack.spacing = 12
         stack.translatesAutoresizingMaskIntoConstraints = false
