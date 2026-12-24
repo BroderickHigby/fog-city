@@ -14,6 +14,16 @@ const ASPHALT = /* glsl */ `{ vec3 ink = diffuseColor.rgb;${look('.24')}
   tone *= 1. - .4 * ( 1. - smoothstep( .01, .10, texture2D( wearMap, vWear.xz * .071 ).b ) ) * close * smoothstep( .42, .56, broad.g );
   diffuseColor.rgb = mix( ink, vec3( 1.10, 1., .87 ) * tone, dark );
 }`;
+// Open ground: mown and dry grass with a ragged edge, in place of a green haze; every slope too steep to pave is grass.
+const EARTH = /* glsl */ `{ vec3 ink = diffuseColor.rgb; float bright = dot( ink, vec3( .3, .55, .15 ) );
+  vec3 fine = texture2D( wearMap, vWear.xz * .43 ).rgb, wide = texture2D( wearMap, vWear.zx * .061 ).rgb, broad = texture2D( wearMap, vWear.xz * .0137 + .31 ).rgb;
+  float px = max( length( fwidth( vWear.xz ) ), .002 ), close = 1. - smoothstep( .03, .16, px );
+  float green = max( clamp( .4 + ( ink.g - ink.r ) / max( bright, .02 ) * 1.3, 0., 1. ), smoothstep( .991, .978, vWearUp ) ) * step( ink.b, ink.g * 1.02 );
+  float grass = smoothstep( .42, .58, green + ( wide.g - .5 ) * .5 + ( fine.r - .5 ) * .35 * close ), dry = smoothstep( .44, .66, broad.g * .6 + wide.r * .4 );
+  vec3 blade = mix( vec3( .066, .098, .024 ), vec3( .185, .150, .066 ), dry * .8 ) * ( .72 + .56 * wide.g ) * ( 1. + ( fine.r - .5 ) * 1.5 * close );
+  blade *= 1. + ( texture2D( wearMap, vWear.zx * 1.9 ).r - .5 ) * 1.6 * ( 1. - smoothstep( .008, .05, px ) );
+  diffuseColor.rgb = mix( ink, blade, grass ); vGrass = grass;
+}`;
 const concrete = (plaza) => /* glsl */ `if ( vWearUp > .7 || distance( diffuseColor.rgb, vec3( .479, .413, .323 ) ) < .03 ) { // (the second: the pack's curb faces)
   vec3 ink = diffuseColor.rgb;${look('.42')}
   float pale = gray * smoothstep( .16, .30, bright );
@@ -45,7 +55,7 @@ function add(material, body, key) {
     if (!shader.fragmentShader.includes(at)) throw new Error(`no place for the wear in ${material.name}`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', HEAD + (key !== 'road' ? ' varying float vWearUp;' : '')).replace(at, body.replaceAll('SLAB', key === 'plaza' ? '.76' : '1.52') + '\n' + at);
   };
-  material.customProgramCacheKey = () => name() + ':phone-wear:3:' + key;
+  material.customProgramCacheKey = () => name() + ':phone-wear:4:' + key;
   material.needsUpdate = true;
 }
 add.map = { value: null };
@@ -54,7 +64,7 @@ add.map = { value: null };
 export async function weather(shared) {
   add.map.value = await loadPicture();
   for (const m of new Set([shared.road, shared.roadUv])) add(m, ASPHALT, 'road');
-  add(shared.ground, concrete(false), 'ground');
+  add(shared.ground, 'float vGrass = 0.;\n' + EARTH + '\nif ( vGrass < .99 ) { vec3 lawn = diffuseColor.rgb;\n' + concrete(false) + '\ndiffuseColor.rgb = mix( diffuseColor.rgb, lawn, vGrass ); }', 'earth');
 }
 
 /** The curb walks and plazas that the street pack carries as plain shapes. street: loadStreet()'s group. */

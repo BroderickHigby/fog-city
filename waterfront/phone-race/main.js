@@ -4,7 +4,7 @@
 // For tests, in the address:
 //   ?drive=1          the race starts and drives by itself, again and again (&minutes=10: until then)
 //   ?parts=road,city  only these parts of the street (street.js PARTS); ?parts= none
-//   ?looks=0          without the pieces made from street photos (looks/)
+//   ?looks=0          without the pieces made from street photos (looks/); ?wear=0: only without their worn walls and ground
 //   ?cars=6 &sky=0 &shadows=0 &ratio=1.5 &pixels=1500000 &pictures=low   fewer or lighter things
 //   ?perf=1           window.__phoneRace: the game's own objects, to look into it
 import * as T from 'three';
@@ -19,6 +19,7 @@ import { build as buildFronts } from './looks/fronts.js';
 import { build as buildPalms } from './looks/palms.js';
 import { build as buildThings, replacedThing } from './looks/things.js';
 import { weather, weatherWalks } from './looks/surfaces.js';
+import { dressHomes } from './looks/homes.js';
 import { replaced } from './looks/fronts-kit.mjs';
 import { createChase } from '../chase.js';
 import { createBodyFilter } from '../driving-pose.mjs';
@@ -81,10 +82,11 @@ async function boot() {
   await addReflection(view);
   step('light');
   const shared = await loadSurfaces({ pictures: query.get('pictures') === 'low' ? 'low' : 'high' });
-  if (query.get('looks') !== '0') await weather(shared);
+  const wear = query.get('looks') !== '0' && query.get('wear') !== '0';
+  if (wear) { await weather(shared); dressHomes(shared); }
   step('surfaces');
   const streetView = await loadStreet({ renderer, shared, base: STREET, parts, shadows, step, without: query.get('looks') === '0' ? null : (...at) => replaced(...at) || replacedThing(...at) });
-  if (query.get('looks') !== '0') weatherWalks(streetView.group);
+  if (wear) weatherWalks(streetView.group);
   scene.add(streetView.group);
   // The pieces made from street photos. The race street's own road is one of them: the packed street leaves it out.
   const looks = query.get('looks') === '0' ? [] : await Promise.all([buildRoad, buildFronts, buildPalms, buildThings].map((build) => build({ scene, renderer, camera, data, ground: race.ground, shadows })));
