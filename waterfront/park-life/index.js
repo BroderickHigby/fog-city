@@ -39,19 +39,20 @@ export function parkLife(scene, ground, dt, camera, state = {}) {
 
 export function createParkLife(scene, ground) {
   const root = new T.Group(); root.name = 'park life'; scene.add(root);
-  const quality = new URLSearchParams(globalThis.location?.search ?? '').get('quality');
-  const groups = placeGroups(new URLSearchParams(globalThis.location?.search ?? '').get('busy') === '0' ? PLAN.filter((p) => !p.act) : PLAN, { low: quality === 'low' }).map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));
+  const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+  // low quality mode (?quality=low, as main.js decides it) halves the live groups and the skinned bodies
+  const low = params.get('quality') === 'low', caps = liveCaps(low);
+  // The street acts stand right beside the drive: more of their people, and farther ones, are skinned bodies (?busy=0: without the acts)
+  const acts = !low && params.get('busy') !== '0', nearM = acts ? 40 : NEAR_M;
+  const groups = placeGroups(acts ? PLAN : PLAN.filter((p) => !p.act), { low }).map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));
   let figures = null, props = null, shadows = null, near = null, awake = false, frame = 0;
   let standing = [];
   const stats = { live: 0, people: 0, near: 0, creatures: 0, props: 0, ms: 0 };
   const lamps = { on: false };
   // ?perf test hooks: ?parkFreeze=<seconds> holds every group clock (pictures), and
   // __parkLife.pretend({ x, z, sports, onFoot }) stands in for the player (reaction checks).
-  const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
   const freeze = params.has('perf') && params.has('parkFreeze') ? Number(params.get('parkFreeze')) : null;
   let pretend = null;
-  // low quality mode (?quality=low, as main.js decides it) halves the live groups and the skinned bodies
-  const low = params.get('quality') === 'low', caps = liveCaps(low);
   const panhandle = createPanhandle(scene, ground, { low });
 
 
@@ -63,7 +64,7 @@ export function createParkLife(scene, ground) {
     // The figures are culled per instance at each screen render (src/render/pass-cull.ts).
     if (scene.isScene) figures.usePassCull(passCullFor(scene));
     root.add(figures.group, props.group, shadows.mesh);
-    near = createNearBodies(root, caps.near, { shoeContact: true });
+    near = createNearBodies(root, caps.near + (acts ? 4 : 0), { shoeContact: true });
     awake = true;
   }
 
@@ -125,7 +126,7 @@ export function createParkLife(scene, ground) {
       g.frameProps = fr.props;
     }
     // the nearest adults are skinned bodies
-    const nearSet = near.choose(drawList.filter((e) => e.m.kind === 'adult' && e.dist < NEAR_M).sort((a, b) => a.dist - b.dist));
+    const nearSet = near.choose(drawList.filter((e) => e.m.kind === 'adult' && e.dist < nearM).sort((a, b) => a.dist - b.dist));
     const joints = new Map();
     for (const e of drawList) {
       const { m, st, wx, wy, wz, wh } = e;
