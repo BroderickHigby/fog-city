@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isHandheld } from './device-profile.mjs';
+import { handheldRatio, isHandheld } from './device-profile.mjs';
 import { qualityLevel } from './load-time/quality.js';
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
@@ -20,4 +20,15 @@ test('a phone with no flag starts Low; a flag still wins; a desktop keeps its GP
   assert.equal(qualityLevel('?quality=high', 'Apple GPU', true), 'high');
   assert.equal(qualityLevel('?quality=medium', 'Apple GPU', true), 'medium');
   assert.equal(qualityLevel('', 'NVIDIA GeForce RTX 4080', false), 'high');
+});
+
+test('a phone draws two pixels for one of the page\'s; a tablet as many as a phone\'s work allows', () => {
+  assert.equal(handheldRatio(874, 402, 3), 2, 'iPhone 17 Pro');
+  assert.equal(handheldRatio(402, 874, 3), 2, 'the same held upright');
+  assert.equal(handheldRatio(956, 440, 3), 2, 'iPhone 17 Pro Max');
+  const pad = handheldRatio(1376, 1032, 2);
+  assert.ok(pad > 1.15 && pad < 1.25 && 1376 * 1032 * pad ** 2 <= 2_000_001, '13-inch iPad');
+  assert.equal(handheldRatio(2400, 1600, 2), 1, 'never under one');
+  assert.equal(handheldRatio(874, 402, 1), 1, 'a screen with no finer pixels');
+  assert.equal(handheldRatio(874, 402, 3, 1.4), 1.4, 'lowered by the frame-rate watch');
 });

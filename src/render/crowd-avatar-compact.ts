@@ -12,17 +12,37 @@ const MAX_IMAGE_SIDE = 512;
 interface Rect { x: number; y: number; width: number; height: number }
 interface Atlas { texture: THREE.DataTexture; rects: Rect[] }
 
+/** Set on phones: the side a body's maps are read at, at most, and whether an atlas's bytes go once it is uploaded. */
+let saving: { side: number; releaseBytes: boolean } = { side: Infinity, releaseBytes: false };
+/**
+ * Phones only (waterfront/device-profile.mjs): iPhone Safari stops a page near 2 GB. The atlases of the promenade's 22
+ * bodies are 8 MB each on the graphics chip and 6 MB each in the page; read at half the side they are a quarter of that.
+ */
+export function saveCrowdMemory({ side = Infinity, releaseBytes = false }: { side?: number; releaseBytes?: boolean } = {}): void { saving = { side, releaseBytes }; }
+
 /** Data textures are also useful to offline callers; browser GLBs carry decoded image sources. */
 async function pixels(texture: THREE.Texture): Promise<AvatarPixels> {
   const image = texture.image as { width?: number; height?: number; data?: unknown } | undefined;
   if (!image?.width || !image.height) throw new Error("Crowd atlas needs a decoded texture image");
   if (image.data instanceof Uint8Array || image.data instanceof Uint8ClampedArray) return { width: image.width, height: image.height, data: image.data };
-  const canvas = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(image.width, image.height)
-    : typeof document !== "undefined" ? Object.assign(document.createElement("canvas"), { width: image.width, height: image.height }) : null;
+  const scale = Math.min(1, saving.side / Math.max(image.width, image.height));
+  const width = Math.max(1, Math.round(image.width * scale)), height = Math.max(1, Math.round(image.height * scale));
+  const canvas = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(width, height)
+    : typeof document !== "undefined" ? Object.assign(document.createElement("canvas"), { width, height }) : null;
   const context = canvas?.getContext("2d", { willReadFrequently: true }) as OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
   if (!context) throw new Error("Crowd atlas requires a readable 2D image surface");
-  context.drawImage(image as CanvasImageSource, 0, 0);
-  return { width: image.width, height: image.height, data: context.getImageData(0, 0, image.width, image.height).data };
+  if (scale < 1) { context.imageSmoothingQuality = "high"; context.drawImage(image as CanvasImageSource, 0, 0, width, height); }
+  else context.drawImage(image as CanvasImageSource, 0, 0);
+  return { width, height, data: context.getImageData(0, 0, width, height).data };
+}
+/** Once three has uploaded it, an atlas keeps its size and lets its bytes go (a later update keeps what the chip has). */
+function releaseAfterUpload(texture: THREE.DataTexture): void {
+  texture.onUpdate = () => {
+    const { source } = texture, { width, height } = source.data as { width: number; height: number };
+    source.data = { data: null, width, height };
+    source.dataReady = false;
+    texture.onUpdate = null;
+  };
 }
 function checkImage(image: AvatarPixels, maxSide: number): void {
   if (!Number.isInteger(image.width) || !Number.isInteger(image.height) || image.width < 1 || image.height < 1
@@ -59,6 +79,7 @@ function atlas(images: readonly AvatarPixels[], colorSpace: THREE.ColorSpace, na
   texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
   texture.magFilter = THREE.LinearFilter; texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.generateMipmaps = true; texture.needsUpdate = true;
+  if (saving.releaseBytes) releaseAfterUpload(texture);
   return { texture, rects };
 }
 function uv(source: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, rect: Rect, width: number, height: number, constant = false): THREE.BufferAttribute {

@@ -7,6 +7,7 @@
 import * as T from 'three';
 import {addLawnTop} from './lawns.js';
 import {GREENS} from './sites.mjs';
+import { spendLists } from '../spent-lists.mjs';
 
 export const COLORS = Object.freeze({
   concrete: [0.5, 0.49, 0.46], concreteDark: [0.4, 0.39, 0.37], paver: [0.52, 0.5, 0.47],
@@ -88,6 +89,7 @@ export class Builder {
     g.setAttribute('normal', new T.Float32BufferAttribute(this.n, 3));
     g.setAttribute('color', new T.Float32BufferAttribute(this.c, 3));
     g.computeBoundingSphere();
+    spendLists(this, 'p', 'n', 'c');
     return g;
   }
 }
