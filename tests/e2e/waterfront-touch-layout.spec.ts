@@ -718,9 +718,10 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
   await expect(page.locator("#options")).toBeHidden();
 });
 
-test("a fare shift's box lies on no touch control, whichever way the phone is held", async ({ page }) => {
+test("a fare shift's box and Dax's challenge lie on no touch control, whichever way the phone is held", async ({ page }) => {
   // Found by the playthrough bots (2026-12-24): the box with the clock lay on "Take the wheel", Drift and
-  // Boost of an upright iPhone, and on "Get out" of one held sideways.
+  // Boost of an upright iPhone, and on "Get out" of one held sideways. Dax's card lay on "Get out", on
+  // "Playground" and on his own words.
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1000));
   await page.route("**/waterfront/main.js*", route => route.fulfill({
@@ -728,9 +729,11 @@ test("a fare shift's box lies on no touch control, whichever way the phone is he
     body: `
       import { attachSticky, openingGrid } from '/waterfront/sticky/index.js';
       import { attachLivelyFares } from '/waterfront/lively-fares/index.js';
+      import { STAKE_CARD } from '/waterfront/race/state.mjs';
       const $ = id => document.getElementById(id);
       const roads = await fetch('/tiles/sf/roads.json').then(r => r.json());
       const car = { ...openingGrid(roads), speed: 0 };
+      $('race-card-text').textContent = STAKE_CARD;
       const fare = { tripId: 1, phase: 'drop', pickup: { ...car, s: 0 }, drop: { ...car, s: 800 } };
       const get = () => ({ mode: 'driver', car, fare, rider: 'boarded', target: { x: car.x, z: car.z + 800 } });
       document.body.classList.add('city-ready', 'playing');
@@ -745,7 +748,7 @@ test("a fare shift's box lies on no touch control, whichever way the phone is he
   }));
   const cdp = await page.context().newCDPSession(page);
   await page.goto("/waterfront/?opening=0");
-  const box = page.locator("#sticky-fare");
+  const box = page.locator("#sticky-fare"), card = page.locator("#race-card");
   await expect(box).toBeAttached();
   await page.clock.runFor(100);
   await expect(box).toBeVisible();
@@ -773,15 +776,20 @@ test("a fare shift's box lies on no touch control, whichever way the phone is he
     await page.setViewportSize({ width, height });
     await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top, right, bottom, left } });
     await expectInsideSafeArea(box, { left, right: width - right, top, bottom: height - bottom });
-    const covers = await box.evaluate(el => {
+    const covers = (el: HTMLElement) => {
       const a = el.getBoundingClientRect();
-      return [...document.querySelectorAll<HTMLElement>("#touch input, #touch button, #touch-interact, #sticky-take, #hud nav button, #hud header, #navcard, #meter, #notice, #lively-caption, #race-caption")]
+      return [...document.querySelectorAll<HTMLElement>("#touch input, #touch button, #touch-interact, #sticky-take, #sticky-fare, #hud nav button, #hud header, #navcard, #meter, #notice, #lively-caption, #race-caption")]
         .filter(other => {
           const b = other.getBoundingClientRect();
-          return b.width > 0 && getComputedStyle(other).visibility !== "hidden" && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+          return other !== el && b.width > 0 && getComputedStyle(other).visibility !== "hidden" && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
         }).map(other => other.id || other.textContent!.trim());
-    });
-    expect(covers, `${width} × ${height}: the box lies on these`).toEqual([]);
+    };
+    expect(await box.evaluate(covers), `${width} × ${height}: the box lies on these`).toEqual([]);
+    await card.evaluate(el => { el.hidden = false; });
+    await expectInsideSafeArea(card, { left, right: width - right, top, bottom: height - bottom });
+    expect(await card.evaluate(covers), `${width} × ${height}: Dax's card lies on these`).toEqual([]);
+    expect(await card.evaluate(el => el.scrollHeight - el.clientHeight), `${width} × ${height}: the card cuts off its words`).toBe(0);
+    await card.evaluate(el => { el.hidden = true; });
   }
 });
 
