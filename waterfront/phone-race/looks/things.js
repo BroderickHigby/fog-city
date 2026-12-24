@@ -8,7 +8,7 @@ import { SKIN, thing, thingPlaces, thingReplaced } from './things-shape.mjs';
 import { loadPicture } from './picture.js';
 
 export const replacedThing = thingReplaced(ROWS);
-const SEEN_M = { bin: 130, bench: 130, lamp: 420, streetlamp: 420, post: 260, mast: 420, arm: 420, head: 420, stake: 150, hydrant: 110, tent: 330, planter: 170, rail: 130, shelter: 330, cafe: 200 }, SHADOW = /^(bin|bench|lamp|streetlamp|mast|arm|hydrant|tent|planter|rail|shelter|cafe)$/;
+const SEEN_M = { bin: 130, bench: 130, lamp: 420, streetlamp: 420, post: 260, mast: 420, arm: 420, head: 420, stake: 150, hydrant: 110, tent: 330, planter: 170, rail: 130, shelter: 330, cafe: 200, bollard: 130 }, SHADOW = /^(bin|bench|lamp|streetlamp|mast|arm|hydrant|tent|planter|rail|shelter|cafe|bollard)$/;
 
 const PAINT = /* glsl */ `#include <color_fragment>
 float glow = 0., worn = texture2D( grainMap, vSpot.xy * .7 + vSpot.z * .37 ).g; int skin = int( vSkin.x + .5 );
