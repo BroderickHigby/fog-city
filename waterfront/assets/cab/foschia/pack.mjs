@@ -1,8 +1,10 @@
 // The last step of the Foschia Spider: build_foschia.py's raw GLB to the one the game loads
 // (meshopt geometry; the pictures are WebP already). Usage: node pack.mjs raw.glb out.glb
+import { writeFile } from 'node:fs/promises';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTMeshoptCompression, KHRMaterialsEmissiveStrength, KHRMeshQuantization } from '@gltf-transform/extensions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
+import { exactFilters } from '../../../load-time/exact-filters.mjs';
 
 const [, , from, to] = process.argv;
 await MeshoptEncoder.ready;
@@ -45,4 +47,6 @@ for (const mesh of root.listMeshes()) for (const prim of mesh.listPrimitives()) 
 doc.createExtension(KHRMeshQuantization).setRequired(true);
 doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });
 for (const a of root.listAccessors()) if (!a.listParents().some(p => p.propertyType !== 'Root')) a.dispose();
-await io.write(to, doc);
+// Stored smaller for the start of the game: the same positions and texture coordinates behind meshopt's filters,
+// and the normals as 12-bit octahedral vectors, at most 0.06 degrees off (1.77 to 1.44 MB gzip on 2026-12-24).
+await writeFile(to, await exactFilters(Buffer.from(await io.writeBinary(doc)), { normalBits: 12 }));
