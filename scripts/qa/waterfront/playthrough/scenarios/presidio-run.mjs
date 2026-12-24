@@ -206,9 +206,14 @@ function presidioRun(input, { crash = false } = {}) {
 
       const pickup = await s.step('Pull up in the pickup circle' + at, async () => {
         const target = s.last.fare.target;
+        snap = null;
         const v = await s.drive('the rider to get in', { kind: 'route', stop: { x: target.x, z: target.z, heading: target.heading, s: target.s } },
           (v) => v.fare.phase === 'drop', { sim: 240, progress: (v) => (v.fare.phase === 'pickup' && Math.abs(v.car.speed) < .7 && v.fare.passenger ? 1e9 : v.route.s), stall: 60,
-            fail: (v) => (v.onFoot ? 'the driver got out of the taxi' : v.fare.phase !== 'pickup' && v.fare.phase !== 'drop' ? `the fare is "${v.fare.phase}"` : null) });
+            fail: (v) => {
+              if (v.fare.passenger === 'boarding') midway('boarding' + n);
+              return v.onFoot ? 'the driver got out of the taxi' : v.fare.phase !== 'pickup' && v.fare.phase !== 'drop' ? `the fare is "${v.fare.phase}"` : null;
+            } });
+        await snap;
         await s.picture('boarded' + n);
         return { boardedAt: +v.t.toFixed(1), clock: Math.round(v.fare.left) };
       });
@@ -250,8 +255,12 @@ function presidioRun(input, { crash = false } = {}) {
 
     const result = await s.step('The results card', async () => {
       await s.goal({ kind: 'idle' });
-      let c = null;
-      for (let i = 0; i < 60 && !(c = await s.eval(card)); i++) { const t = s.last.t; await s.until('a second of game time', (v) => v.t > t + 1, { sim: 5 }); }
+      let c = null, out = false;
+      for (let i = 0; i < 60 && !(c = await s.eval(card)); i++) {
+        if (!out && ['exiting', 'alighting', 'walking-off'].includes(s.last.fare.passenger)) { out = true; await s.picture('getting-out'); }
+        const t = s.last.t;
+        await s.until('a second of game time', (v) => v.t > t + 1, { sim: 5 });
+      }
       if (!c) throw new StepFailed('No results card within 60 s of the drop-off');
       await s.picture('results');
       const problems = await look('results card');
@@ -391,7 +400,7 @@ function withWatches(run) {
       await s.step('What the screen put over the road', async () => {
         const log = await s.eval(() => window.__pt.roadLog?.() ?? null);
         if (!log) return { error: 'no road watch in the page' };
-        const result = { looks: log.looks, boxes: log.boxes.filter((b) => b.seconds >= 2), covered: s.coveredWords(), rockets: log.rockets };
+        const result = { looks: log.looks, boxes: log.boxes.filter((b) => b.seconds >= 2), covered: s.coveredWords(), rockets: log.rockets, taxi: log.taxi };
         // (the reward of the race and the tutorial: the words that a new player must be able to read)
         const hidden = result.covered.filter((c) => ['sticky-finish-note', 'sticky-coach'].includes(c.what) && c.most >= .3);
         if (hidden.length) throw new StepFailed(hidden.map((c) => `"${c.byText}" (${c.by}) lies on "${c.text}" for ${c.seconds} s`).join('; '), result);

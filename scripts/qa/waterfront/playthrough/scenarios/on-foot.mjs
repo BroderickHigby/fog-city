@@ -362,6 +362,7 @@ const anyCar = {
   id: 'anycar-kerb', title: 'Get out, take a parked car (B), drive it 300 m, ask for a fare in it, walk back to the cab', minutes: 35, page: PAGE,
   async run(s) {
     if (!(await open(s, 'marina')).ok) return;
+    const own = s.last.vehicle; // (the player's own car: the Foschia, or the taxi with ?cab=taxi)
     if (!(await s.step('Get out (B)', () => getOut(s))).ok) return;
     const taxi = { x: s.last.car.x, z: s.last.car.z, heading: s.last.car.heading };
     let car = null;
@@ -402,7 +403,7 @@ const anyCar = {
     });
     await s.step('Get back in the cab (B)', async () => {
       const r = await getIn(s, 'taxi');
-      if (s.last.vehicle !== 'taxi') throw new StepFailed(`The player sits in "${s.last.vehicle}", not the cab`);
+      if (s.last.vehicle !== own) throw new StepFailed(`The player sits in "${s.last.vehicle}", not in the own car, "${own}"`);
       return r;
     });
     await s.step('Drive the cab 100 m', () => driveOff(s, 100, { sim: 60 }));

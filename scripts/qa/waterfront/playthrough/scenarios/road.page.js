@@ -3,10 +3,11 @@
 // the bot's own read, it looks for every drawn box of the page (text, a panel, a button, a picture) that lies over
 // the road ahead of the taxi or over the taxi and its lane.
 //
-// pt.roadLog(): { looks: { race, pickup, ride }, boxes: [{ what, over, seconds, most, text, when }], rockets }
+// pt.roadLog(): { looks: { race, pickup, ride }, boxes: [{ what, over, seconds, most, text, when }], rockets, taxi }
 //   what: the id of the box (or of the panel it is in); over: 'road' | 'taxi'; seconds: the looks that found it;
 //   most: the largest share of that part of the screen it took (0 to 1); when: the looks in each stage
 //   rockets: every rocket control or word on the screen, with the looks that found it (the loop teaches driving: it has none)
+//   taxi: every line that says "taxi" while the player drives another car, with the looks that found it
 // pt.rivalLog(): { seconds, behind, mph, pack, slow }: the seconds of racing, those with a rival in front that the bot
 //   could not pass (a field that slows down for a slow player can stand in the player's way), its mean speed there,
 //   every ten seconds [race seconds, course metres, mph, rivals up to 50 m ahead, their mean mph], and every second
@@ -19,7 +20,7 @@
   const PARTS = { road: [.35, .38, .65, .62], taxi: [.3, .62, .7, .92] };
   const COLS = 24, ROWS = 12, FAINT = .15;
   const { shows, drawn, nameOf, opacityOf, textOf } = pt.screen;
-  const boxes = new Map(), rockets = new Map(), looks = { race: 0, pickup: 0, ride: 0 }, rivals = { seconds: 0, behind: 0, mph: 0, pack: [], slow: [] };
+  const boxes = new Map(), rockets = new Map(), taxi = new Map(), looks = { race: 0, pickup: 0, ride: 0 }, rivals = { seconds: 0, behind: 0, mph: 0, pack: [], slow: [] };
   const coach = [], began = {};
   let last = -Infinity;
   const realRead = pt.bot.read;
@@ -60,7 +61,17 @@
     }
   }
 
+  /** Every line on the screen that says "taxi" while the player's car is another one (the Foschia, PR 348). */
+  function lookForTaxi() {
+    for (const n of document.body.querySelectorAll('*')) {
+      if (/^(SCRIPT|STYLE)$/.test(n.tagName) || !textOf(n).some((t) => /\btaxi/i.test(t.data)) || !shows(n) || opacityOf(n) < FAINT) continue;
+      const what = nameOf(n) + ' "' + n.textContent.replace(/\s+/g, ' ').trim().slice(0, 80) + '"';
+      taxi.set(what, (taxi.get(what) ?? 0) + 1);
+    }
+  }
+
   function look(i) {
+    if (i.vehicle !== 'taxi') lookForTaxi();
     const stage = stageOf(i);
     if (!stage) return;
     looks[stage]++;
@@ -110,7 +121,8 @@
       boxes.set(key, b);
     }
   }
+  const list = (found) => [...found].map(([what, seconds]) => ({ what, seconds }));
   pt.coachLog = () => coach;
   pt.rivalLog = () => ({ seconds: rivals.seconds, behind: rivals.behind, mph: rivals.behind ? Math.round(rivals.mph / rivals.behind) : null, pack: rivals.pack, slow: rivals.slow });
-  pt.roadLog = () => ({ looks, boxes: [...boxes.values()].sort((a, b) => b.seconds * b.most - a.seconds * a.most), rockets: [...rockets].map(([what, seconds]) => ({ what, seconds })) });
+  pt.roadLog = () => ({ looks, boxes: [...boxes.values()].sort((a, b) => b.seconds * b.most - a.seconds * a.most), rockets: list(rockets), taxi: list(taxi) });
 })();

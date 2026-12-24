@@ -37,7 +37,7 @@ const look = (s) => s.eval(() => {
   const w = window.__waterfront, i = w.info(), r = i.race;
   return {
     t: +(i.simTick / 60).toFixed(2), mode: i.mode, menuOpen: !document.getElementById('options').hidden, focus: document.activeElement?.id || document.activeElement?.tagName,
-    weather: i.weather, cameraMode: i.cameraMode, radio: i.radio ? { enabled: i.radio.enabled, playing: i.radio.playing } : null,
+    weather: i.weather, vehicle: i.vehicle, cameraMode: i.cameraMode, radio: i.radio ? { enabled: i.radio.enabled, playing: i.radio.playing } : null,
     mute: document.getElementById('mute')?.textContent ?? null, race: r.phase, fare: i.phase ?? null, cents: i.earnings.cents,
     onFoot: i.onFoot ? { x: +i.onFoot.x.toFixed(1), z: +i.onFoot.z.toFixed(1), y: +(i.onFoot.y ?? 0).toFixed(2), move: i.onFoot.move ?? null, eyeLevel: i.onFoot.eyeLevel } : null,
     car: { x: +i.car.x.toFixed(1), z: +i.car.z.toFixed(1), heading: +i.car.heading.toFixed(3), speed: +i.car.speed.toFixed(2) },
@@ -94,11 +94,12 @@ export const scenario = {
       return { mute: [a.mute, b.mute], weather: [b.weather, c.weather], radio: [c.radio, d.radio] };
     });
 
-    await s.step('C changes the camera, three times round', async () => {
-      const modes = [(await look(s)).cameraMode];
-      for (let n = 0; n < 3; n++) { await tapKey(s, 'c'); await s.pass(.3); modes.push((await look(s)).cameraMode); }
-      if (new Set(modes).size < 3 || modes[3] !== modes[0]) throw new StepFailed(`C gave the cameras ${modes.join(' > ')}`, { modes });
-      return { modes };
+    // (three cameras in the taxi, two in the player's other cars, which have no cabin camera: main.js, ownRide)
+    await s.step('C changes the camera and comes back to the first one', async () => {
+      const first = await look(s), modes = [first.cameraMode], cameras = first.vehicle === 'taxi' ? 3 : 2;
+      for (let n = 0; n < cameras; n++) { await tapKey(s, 'c'); await s.pass(.3); modes.push((await look(s)).cameraMode); }
+      if (new Set(modes).size !== cameras || modes.at(-1) !== modes[0]) throw new StepFailed(`C gave the cameras ${modes.join(' > ')} in the ${first.vehicle}`, { modes });
+      return { vehicle: first.vehicle, modes };
     });
 
     await s.step('Hold Q to look back', async () => {
