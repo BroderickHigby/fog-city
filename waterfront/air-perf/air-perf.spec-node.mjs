@@ -529,3 +529,22 @@ test('the menu finds one object for each program that no frame has drawn, the sm
   withStandIns(b, () => { assert.notEqual(b.map, own); assert.equal(b.map.channel, 1); });
   assert.equal(b.map, own);
 });
+
+test('a program that three released does not keep the start waiting, and no waiting program blocks the others', async () => {
+  const { settlePending } = await import('./shader-gate.js');
+  const make = (linked) => ({ program: {}, usedTimes: 1, linked });
+  const isReady = (p) => p.linked;
+  const gone = { ...make(false), program: undefined }, unused = { ...make(false), usedTimes: 0 };
+  const pending = new Map([[gone, 0], [unused, 0]]);
+  assert.equal(settlePending(pending, { isReady, now: 10, maxMs: 1000 }), 0);
+  // twelve that never link stand in front of a linked one: it leaves on the second call
+  for (let i = 0; i < 12; i++) pending.set(make(false), 0);
+  const good = make(true); pending.set(good, 0);
+  settlePending(pending, { isReady, now: 10, maxMs: 1000 });
+  settlePending(pending, { isReady, now: 20, maxMs: 1000 });
+  assert.equal(pending.has(good), false);
+  assert.equal(pending.size, 12);
+  assert.equal(settlePending(pending, { isReady, now: 1001, maxMs: 1000 }), 0);
+  const waits = make(false); pending.set(waits, 0);
+  assert.equal(settlePending(pending, { isReady: () => assert.fail('asked'), now: 10, maxMs: 1000, most: 0 }), 1);
+});

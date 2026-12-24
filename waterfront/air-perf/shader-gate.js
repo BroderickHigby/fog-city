@@ -21,6 +21,8 @@ const PLAY_MAX_WAIT_MS = 8000;
 /** While the menu waits for the city, where new programs are drawn at the graphics process's own pace: a first visit links
  *  them in 2 to 6 s (Mac, 2026-12-24), and a draw that stops for one waits for all before it. */
 const PACED_WAIT_MS = 12000;
+/** A program that waits longer than this does not keep the start waiting. */
+const PENDING_MAX_MS = 15000;
 /** First draws of a linked program per frame, in ms (at least one). three reads the program's uniforms on
  *  that draw, a round trip to the GPU process: 5 to 15 ms each while a district arrives. */
 const FIRST_USE_MS = 3, SETTLE_FIRST_USE_MS = 40;
@@ -150,6 +152,20 @@ const EARLY_MAX_MS = 20000;
 /** In the early start a draw waits this long for its program before it stops the frame for it. */
 const EARLY_WAIT_MS = 6000;
 let open = null;
+/** The waiting programs that no draw asks about any more leave here (pending: program -> since when it waits).
+ *  Released: three deleted it with its last material, and its isReady() never says yes again (it stays null), so the
+ *  start waited for it for ever (Mac, first visit, 2026-12-24). Linked: at most `most` are asked per call, in turns.
+ *  Too old: a second guard. */
+export function settlePending(pending, { isReady, now, maxMs, most = 12 }) {
+  let asked = 0;
+  for (const [program, since] of [...pending]) {
+    if (program.program === undefined || program.usedTimes === 0 || now - since > maxMs) { pending.delete(program); continue; }
+    if (asked++ >= most) continue;
+    pending.delete(program);
+    if (!isReady(program)) pending.set(program, since); // (to the end of the row: the next call asks others)
+  }
+  return pending.size;
+}
 /** Things nearer than this get their programs before the rest. */
 const NEAR_M = 60;
 const near = new Vector3(), corner = new Vector4(), frustum = new Frustum(), toClip = new Matrix4(), ball = new Sphere();
@@ -423,6 +439,7 @@ export function installShaderGate({ renderer, enabled = true }) {
     }
     stats.asked = asker.asked();
     // The early phase ends when nothing waits (no program, no depth draw held back last frame), or at its limit.
+    settlePending(pending, { isReady, now: performance.now(), maxMs: PENDING_MAX_MS, most: 0 }); // (the released ones only)
     const depthWaits = depthLeft; depthLeft = false;
     if (earlyUntil && (performance.now() > earlyUntil || (stats.early.frames++ > 2 && !queue.size && !pending.size && !depthWaits))) { earlyUntil = 0; stats.early.ms = Math.round(performance.now() - stats.early.at); }
     if (!queue.size || !scene) return;
@@ -443,8 +460,7 @@ export function installShaderGate({ renderer, enabled = true }) {
   /** Objects and programs the gate still holds back (air-perf/ready.js). */
   stats.busy = () => {
     // (a program whose object is not drawn again would wait here for ever: the linked ones leave, a few per call)
-    let n = 0;
-    for (const p of pending.keys()) { if (n++ >= 12) break; if (isReady(p)) pending.delete(p); }
+    settlePending(pending, { isReady, now: performance.now(), maxMs: PENDING_MAX_MS });
     return queue.size + pending.size + (document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length);
   };
   const start = () => {
