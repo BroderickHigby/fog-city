@@ -1,7 +1,10 @@
 // The front of the Mission Dolores Basilica. The shipped model is its surveyed footprint in plain
-// stucco with a black door shape. San Francisco Planning's record (case 2019-005041COA) describes a
-// stucco building with two uneven towers beside the front, decorated in 1926, inset arched stained
-// glass between pilasters, and tile domes. Sizes the record does not give are estimates.
+// stucco with a black door shape. San Francisco Planning's survey form (DPR 3566001) describes two
+// square towers beside the front, decorated in 1926: three stepped tiers on the north one, one tier on
+// the south one, arched openings on all four sides and round tile domes; inset arched stained glass
+// between pilasters; and a dome over the crossing. The north tower's height is measured: it is the
+// 39 m bell tower of the 2010 LiDAR (docs/data-sources.md), which the building record had to put in the
+// middle of the footprint. The south tower's and the crossing dome's heights are estimates.
 // Beside it stands the adobe mission of 1791 (the tiles drew its survey record as a four-storey
 // block): a tiled gable roof, thick columns on plinths, a balcony and three bells.
 // One mesh in the model's own frame: the front faces -z, the floor is at y = 0.
@@ -17,6 +20,11 @@ const SIDES = [
   [[-12.17, -33.3], [-12.81, -21.82]], [[-10.89, -21.79], [-11.08, -7.83]], [[-14.94, -4.95], [-15.02, 22.65]],
 ];
 const EAVES = 14.32;
+/** The survey's highest point, on the north bell tower. */
+export const NORTH_TOWER_TOP = 39.25;
+/** The model stretched its crossing dome up to the bell tower's 39 m. Over the eaves it is drawn at about half that. */
+const CROSSING = Object.freeze({ radius: 4.6, scale: 0.51 });
+export const crossingHeight = (x, y, z) => (y > EAVES && Math.hypot(x, z) < CROSSING.radius ? EAVES + (y - EAVES) * CROSSING.scale : y);
 export const ADOBE_MISSION_RECORD = '201006.0005375';
 /** The adobe mission inside its surveyed footprint: the front wall, its depth, eaves and ridge (the record's top). */
 const ADOBE = Object.freeze({ front: [[25.9, -32.3], [14, -32.3]], depth: 45, eaves: 6.4, ridge: 10.8 });
@@ -84,34 +92,40 @@ export function basilicaMesh() {
     }
   };
 
-  const f = wall(FRONT), mid = f.length / 2, TOWER = 5.6;
-  // Two towers of different heights, standing a little in front of the wall between them.
-  for (const [u0, belfry] of [[0, 20.6], [f.length - TOWER, 23.4]]) {
-    const u1 = u0 + TOWER, c = u0 + TOWER / 2, base = EAVES + 1.2;
+  const f = wall(FRONT), mid = f.length / 2, TOWER = 6.6;
+  /** One square stage of a tower: an arch in each face, carved corners, and a cornice. */
+  const tier = (c, middle, half, y0, y1) => {
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => f.at(c + a * half, 0, middle + b * half)), center = f.at(c, 0, middle);
+    const open = half * 0.8, head = y1 - y0 - half * 0.75, sill = y0 + half * 0.35, rib = half * 0.24;
+    for (let k = 0; k < 4; k++) {
+      const p = corners[k], q = corners[(k + 1) % 4], sx = (p[0] + q[0]) / 2 - center[0], sz = (p[2] + q[2]) / 2 - center[2], keep = wall.sign;
+      wall.sign = (a, b) => (-(b[1] - a[1]) * sx + (b[0] - a[0]) * sz > 0 ? 1 : -1);
+      const s = wall([[p[0], p[2]], [q[0], q[2]]]); wall.sign = keep;
+      s.box(0, s.length, y0, y1, -0.3, 0, 'stucco');
+      s.arch(half, sill, open, head, 0.04, 'dark');
+      s.frame(half, sill, open, head, 0.22, 0, 0.2, 'carved');
+      s.box(half - open / 2, half + open / 2, sill + 0.75, sill + 0.85, 0, 0.14, 'lead');
+      for (const e of [0, s.length - rib]) s.box(e - 0.05, e + rib + 0.05, y0, y1 - 0.1, 0, 0.22, 'carved');
+      s.box(-0.35, s.length + 0.35, y1 - 0.5, y1, -0.3, 0.4, 'trim');
+    }
+    poly(corners.map(([x, , z]) => [x, y1 - 0.01, z]), [0, 1, 0], 'trim');
+    for (const [x, , z] of corners) turned([x + (center[0] - x) * 0.12, 0, z + (center[2] - z) * 0.12], [[0.22, y1], [0.3, y1 + 0.5], [0, y1 + 1.4]], 6, 'carved');
+  };
+  // The front wall runs from south to north, so the first tower is the south one.
+  for (const [u0, tiers, top] of [[0, [[2.7, 22.2]], 27], [f.length - TOWER, [[2.7, 23.6], [2.15, 30], [1.6, 34.6]], NORTH_TOWER_TOP]]) {
+    const u1 = u0 + TOWER, c = u0 + TOWER / 2, middle = 0.8 - TOWER / 2, base = EAVES + 1.2;
     f.box(u0, u1, -1.2, base, -TOWER + 0.8, 0.8, 'stucco');
     f.box(u0 - 0.12, u1 + 0.12, -1.2, 2, 0.5, 0.95, 'trim');
     f.box(u0 - 0.25, u1 + 0.25, base - 0.7, base, -TOWER + 0.6, 1.05, 'trim');
     f.window(c, 4.2, 1.5, 4.4, 0.8);
     f.window(c, 10, 1.1, 2.5, 0.8);
-    // The belfry: a smaller square stage with an arch in each face and carved corners.
-    const half = 2.1, middle = -TOWER / 2 + 0.8, corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => f.at(c + a * half, 0, middle + b * half));
-    for (let k = 0; k < 4; k++) {
-      const p = corners[k], q = corners[(k + 1) % 4], center = f.at(c, 0, middle), sx = (p[0] + q[0]) / 2 - center[0], sz = (p[2] + q[2]) / 2 - center[2];
-      const plain = [[p[0], p[2]], [q[0], q[2]]], keep = wall.sign;
-      wall.sign = (a, b) => (-(b[1] - a[1]) * sx + (b[0] - a[0]) * sz > 0 ? 1 : -1);
-      const s = wall(plain); wall.sign = keep;
-      s.box(0, s.length, base, belfry, -0.3, 0, 'stucco');
-      s.arch(half, base + 1, 1.7, belfry - base - 2, 0.04, 'dark');
-      s.frame(half, base + 1, 1.7, belfry - base - 2, 0.25, 0, 0.2, 'carved');
-      for (const e of [0, s.length - 0.5]) s.box(e - 0.05, e + 0.55, base, belfry - 0.1, 0, 0.24, 'carved');
-      s.box(-0.35, s.length + 0.35, belfry - 0.5, belfry, -0.3, 0.4, 'trim');
-      s.box(half - 0.85, half + 0.85, base + 0.9, base + 1.7, 0, 0.18, 'carved');
-    }
-    const top = f.at(c, 0, middle);
-    poly(corners.map(([x, , z]) => [x, belfry - 0.01, z]), [0, 1, 0], 'trim');
-    turned(top, [[1.75, belfry - 0.05], [1.75, belfry + 1.3], [2, belfry + 1.35], [2, belfry + 1.6]], 8, 'carved');
-    turned(top, [[1.8, belfry + 1.6], [1.6, belfry + 2.5], [1.05, belfry + 3.3], [0.35, belfry + 3.75], [0.35, belfry + 4.5], [0, belfry + 5.1]], 12, 'dome');
-    for (const [x, , z] of corners) turned([x + (top[0] - x) * 0.12, 0, z + (top[2] - z) * 0.12], [[0.24, belfry], [0.32, belfry + 0.5], [0, belfry + 1.5]], 6, 'carved');
+    let y = base;
+    for (const [half, y1] of tiers) { tier(c, middle, half, y, y1); y = y1; }
+    const r = tiers.at(-1)[0] * 0.85, at = f.at(c, 0, middle), round = [0, 0.35, 0.7, 1.05, 1.4].map((t) => [r * Math.cos(t), y + 0.4 + r * Math.sin(t)]);
+    turned(at, [[r, y - 0.05], [r, y + 0.4]], 12, 'carved');
+    turned(at, round, 12, 'dome');
+    const crown = round.at(-1)[1];
+    turned(at, [[r * 0.17, crown], [0.24, crown + 0.6], [0.1, crown + 0.9], [0.06, top - 0.1], [0, top]], 6, 'trim');
   }
   // The carved middle: the doors, a tier of columns, the great window over them and a round window.
   // (wide enough to cover the model's black door shape, 2.3 m to one side)
@@ -197,6 +211,13 @@ export function basilicaMesh() {
 
 export function dressBasilica(model) {
   if (model.name !== 'landmark:mission-dolores') return;
+  model.traverse((node) => {
+    if (!node.isMesh) return;
+    node.geometry = node.geometry.clone();
+    const at = node.geometry.getAttribute('position');
+    for (let i = 0; i < at.count; i++) at.setY(i, crossingHeight(at.getX(i), at.getY(i), at.getZ(i)));
+    node.geometry.computeBoundingBox(); node.geometry.computeBoundingSphere();
+  });
   const { position, normal, color } = basilicaMesh(), geometry = new BufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute(position, 3));
   geometry.setAttribute('normal', new Float32BufferAttribute(normal, 3));

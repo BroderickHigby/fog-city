@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { splitLandmarks } from './landmarks.js';
-import { ADOBE_MISSION_RECORD, basilicaMesh } from './dolores-basilica.mjs';
+import { ADOBE_MISSION_RECORD, NORTH_TOWER_TOP, basilicaMesh, crossingHeight } from './dolores-basilica.mjs';
 
-test('the basilica front: sound triangles, two uneven towers, and nothing far out over the sidewalk', () => {
+test('the basilica front: sound triangles, the north tower at its measured height, and nothing far out over the sidewalk', () => {
   const { position: p, normal: n, color } = basilicaMesh();
   assert.equal(n.length, p.length); assert.equal(color.length, p.length);
   assert.ok(p.every(Number.isFinite) && n.every(Number.isFinite) && color.every(Number.isFinite));
-  assert.ok(p.length / 9 < 7500, 'triangles ' + p.length / 9);
+  assert.ok(p.length / 9 < 8500, 'triangles ' + p.length / 9);
   const top = { south: -Infinity, north: -Infinity };
   for (let i = 0; i < p.length; i += 9) {
     const e = [0, 1, 2].map((k) => p[i + 3 + k] - p[i + k]), f = [0, 1, 2].map((k) => p[i + 6 + k] - p[i + k]);
@@ -19,7 +19,8 @@ test('the basilica front: sound triangles, two uneven towers, and nothing far ou
     const side = p[i] > 0 ? 'south' : 'north';
     top[side] = Math.max(top[side], p[i + 1], p[i + 4], p[i + 7]);
   }
-  assert.ok(top.north > top.south + 2 && top.north < 39.25, JSON.stringify(top));
+  assert.ok(Math.abs(top.north - NORTH_TOWER_TOP) < 1e-6 && top.south < 30, JSON.stringify(top));
+  assert.ok(crossingHeight(0, NORTH_TOWER_TOP, 0) < 28 && crossingHeight(0, 5, 0) === 5 && crossingHeight(8, 20, 0) === 20);
   for (let i = 0; i < p.length; i += 3) assert.ok(p[i + 2] > -33.3 - 2.4 && p[i] > -16 && p[i] < 32, 'inside the site');
 });
 
