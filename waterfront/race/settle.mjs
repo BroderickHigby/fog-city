@@ -15,7 +15,7 @@ export function settleFinish({ event, order, rematch = null, moneyId, openingRun
   const won = nextRematch ? nextRematch.won : event.winner === 'player';
   const rewardCents = openingRun && !rematch && event.how === 'line' ? event.deltaCents : 0;
   if (level >= 1 && !openingRun && !rematch) {
-    const cents = event.how === 'forfeit' ? -FORFEIT_CENTS : prizeFor(position, level);
+    const cents = event.how === 'forfeit' ? -FORFEIT_CENTS : prizeFor(position, level, order.length);
     return { position, won: event.how !== 'forfeit' && position === 1, rematch: null, purseCents: 0, rewardCents: 0, prizeCents: cents,
       stake: { id: moneyId, cents }, reward: null, purse: null };
   }

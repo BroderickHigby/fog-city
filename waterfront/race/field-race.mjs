@@ -6,7 +6,7 @@
 // meets their bodies; its contacts on a rival are that rival's. Flat pavement under every wheel. Pure.
 import { createProgress, advanceProgress, crossed, respawnPose, rejoinProgress, respawnSpeed, RESPAWN, createHelp, stepHelp, upright } from './course.mjs';
 import { receiveHit, daxCircles, daxGain, readyCells } from './rival-driver.mjs';
-import { createField, gridSlots, orderFor, stepRivals, standings, carView, FIELD, FIELD_PACE } from './field.mjs';
+import { createField, gridSlots, orderFor, stepRivals, standings, carView, fieldChase, fieldOf, FIELD_PACE } from './field.mjs';
 import { raceAutopilot } from './autopilot.mjs';
 import { RACE_TUNES } from './tune.mjs';
 import { createRaceCar, stepRaceCar, settleRaceCar } from './race-car.mjs';
@@ -27,11 +27,11 @@ const HZ = 60;
  * boost (whether the test driver spends earned NOS) }. Returns
  * { order ([{ key, name, at (s) | null, best }]), player (its position 1..8), winner, hits, ... }.
  */
-export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1, paceBase = 1, seconds = 420, after = 40, entries = FIELD, boost = true, onTick = null, street = null }) {
+export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1, paceBase = 1, seconds = 420, after = 40, entries = fieldOf(), boost = true, onTick = null, street = null }) {
   const dt = 1 / HZ, route = course.route, finish = course.finish, gates = course.gates;
   const targetOffset = (s) => route.lane(s) - (route.street(s).oneway ? 1.8 : 2.4);
   const tireHeight = () => 0;
-  const order = orderFor(course, seed, entries.length), slots = gridSlots(course);
+  const order = orderFor(course, seed, entries.length), slots = gridSlots(course, entries.length + 1);
   let rivals = createField(course, { seed, order, ground, entries });
   const ps = slots[order.player];
   let car = makeCar(ps.x, ps.z, ps.heading, ground(ps.x, ps.z));
@@ -57,6 +57,7 @@ export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1,
     const r = stepRivals(rivals, { route, world, dt, racing: true, finish, gates, people: [], targetOffset, ground, tireHeight, boostSpots, obstacles: street,
       done: (it) => at.has(it.key), viewer: { x: car.x, z: car.z },
       player, pace: (it) => bandPace(paceBase * FIELD_PACE * (course.pace ?? 1), (it.d.progress.best - you.best) / Math.max(8, Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0)), finish - it.d.progress.best),
+      chase: (it) => (youIn ? 0 : fieldChase(it.d.progress.best - you.best, Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0), finish - it.d.progress.best)),
       leadS: (it) => (it.d.progress.best - you.best) / 20, cells: (it) => readyCells(cells, pickups, tick, it.d.progress.s % lap) .map((c) => ({ ...c, s: c.s + Math.floor(it.d.progress.s / lap) * (Number.isFinite(lap) ? lap : 0) })) });
     rivals = r.list.map((it) => (at.has(it.key) ? { ...it, d: { ...it.d } } : it));
     for (const e of r.events) if (e.type === 'reset') {

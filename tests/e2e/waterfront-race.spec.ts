@@ -11,7 +11,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 const STAKE_CENTS = 100_000; // waterfront/race/state.mjs
 const PURSE = [50_000, 25_000, 10_000, 5_000, 0, 0, 0, 0]; // waterfront/race/field.mjs, by position
-const FIELD = 8;
+const FIELD = 24;
 
 type Wallet = { cents: number; rides: number; recent: Record<string, number> };
 type RaceInfo = {
@@ -94,7 +94,8 @@ const walletText = (cents: number) => "$" + (cents / 100).toLocaleString("en-US"
 
 test("a race won from the grid to the line pays the stake and a purse; a race lost takes the stake, each once", async ({ page }) => {
   test.setTimeout(600_000);
-  await page.goto("/waterfront/?view=ferry&weather=clear&quality=low&perf=1", { waitUntil: "domcontentloaded" });
+  // (raceCars: under the software renderer the game would give this slow machine a smaller field)
+  await page.goto("/waterfront/?view=ferry&weather=clear&quality=low&perf=1&raceCars=24", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => (window as unknown as { __waterfront?: Hooks }).__waterfront?.info().mode === "intro", null, { timeout: 600_000 });
   await page.evaluate(() => (document.getElementById("drive") as HTMLButtonElement).click());
   await page.waitForFunction(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().mode === "driver", null, { timeout: 600_000 });
@@ -105,7 +106,7 @@ test("a race won from the grid to the line pays the stake and a purse; a race lo
   // ---- Race 1: Ferry Building to Marina Boulevard, driven by the race's test driver.
   // Replay a competitive winning grid from the field table. The driver still has to earn
   // its NOS, pass Dax and cross every checkpoint under the normal race rules.
-  await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.raceTest({ autopilot: { race: true, seed: "field:2" } }));
+  await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.raceTest({ autopilot: { race: true, seed: "field:17" } }));
   const grid = await startRace(page, "Ferry Building to Marina Boulevard");
   expect(grid.race).toMatchObject({ phase: "grid", raceId: 1, course: { id: "opening" }, balanceBefore: 0 });
   expect(grid.race.forfeit, "the stake is on the table from the grid").toMatchObject({ stakeCents: STAKE_CENTS });
@@ -160,7 +161,7 @@ test("a race won from the grid to the line pays the stake and a purse; a race lo
   expect(result2).toMatchObject({ position: FIELD, purse: 0 });
   expect(result2.order.at(-1)).toBe("player");
   // (a ladder race pays by place, race/ladder.mjs: last place costs $1,000, as the lost stake did)
-  expect(r2.banner).toBe(`8th of ${FIELD}. You pay $1,000.`);
+  expect(r2.banner).toBe(`24th of ${FIELD}. You pay $1,000.`);
   await expect(page.locator("#race-count")).toHaveText(r2.banner!, { timeout: 60_000 });
   await expect(page.locator("#race-count")).toHaveClass("banner lost");
 
@@ -169,10 +170,10 @@ test("a race won from the grid to the line pays the stake and a purse; a race lo
   await runUntil(page, ["result"], 10);
   await expect.poll(async () => (await snapshot(page)).wallet.cents, { timeout: 60_000 }).toBe(wallet2);
   await expect(page.locator("#race-card")).toBeVisible({ timeout: 60_000 });
-  await expect(page.locator("#race-card-title")).toHaveText("8th OF 8");
+  await expect(page.locator("#race-card-title")).toHaveText("24th OF 24");
   await expect(page.locator("#race-card-text")).toHaveText("Fisherman's Wharf sprint. Level 4. You pay $1,000.");
   const rows = await page.locator("#race-card-lines > div").evaluateAll((divs) => divs.map((d) => [d.querySelector("span")!.textContent, d.querySelector("b")!.textContent]));
-  expect(rows).toEqual(expect.arrayContaining([["Prize", "−$1,000"], ["Balance", walletText(wallet2)], ["8. You", expect.any(String)]]));
+  expect(rows).toEqual(expect.arrayContaining([["Prize", "−$1,000"], ["Balance", walletText(wallet2)], ["24. You", expect.any(String)]]));
   expect(rows.map(([k]) => k), "a ladder race has no Dax wager row").not.toContain("Race");
   expect(rows.map(([k]) => k), "a ladder race has no purse row").not.toContain("Purse");
 
