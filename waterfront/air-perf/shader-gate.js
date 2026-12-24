@@ -179,7 +179,7 @@ export function installShaderGate({ renderer, enabled = true }) {
   let firstUseMs = 0; // spent on first draws in this frame
   const limited = asksLimited(new URLSearchParams(globalThis.location?.search ?? ''));
   const startWindow = createStartWindow();
-  const prime = new URLSearchParams(globalThis.location?.search ?? '').get('primePrograms') === '0' ? null : createPrimer({ onReady: (p) => read.add(p) });
+  const prime = new URLSearchParams(globalThis.location?.search ?? '').get('primePrograms') === '0' ? null : createPrimer({ onReady: (p) => { read.add(p); linked.add(p); } });
   // (the pictures of a person's body are plain data, which the texture gate does not hold back: the menu sends them, one a frame)
   const bodyPictures = new Set();
   const compileNow = (list) => {
@@ -195,7 +195,15 @@ export function installShaderGate({ renderer, enabled = true }) {
   if (pace) stats.pace = pace.stats;
   const drawn = new WeakSet(); // programs a scene draw has used
   const read = new WeakSet(); // programs whose uniforms three has read (a question to the graphics process)
-  const isReady = (program) => pace && !pace.clear() && !pace.impatient() ? false : free || starting ? program.isReady() : asker.ready(program, phase.settling || earlyUntil !== 0 ? SETTLE_ASK_MS : limited ? ASK_MS : CHROME_ASK_MS);
+  const linked = new WeakSet(); // programs known to be linked: no question is needed
+  const mayAsk = () => !pace || pace.clear() || pace.impatient();
+  const ask = (program) => free || starting ? program.isReady() : asker.ready(program, phase.settling || earlyUntil !== 0 ? SETTLE_ASK_MS : limited ? ASK_MS : CHROME_ASK_MS);
+  const isReady = (program) => {
+    if (linked.has(program)) return true;
+    if (!mayAsk() || !ask(program)) return false;
+    linked.add(program);
+    return true;
+  };
   const met = new WeakSet(); // programs a scene draw has asked about (early first frame)
   let earlyUntil = 0, depthMs = 0, depthLeft = false; // the early start's end (0: not in it); spent on new depth programs in this frame
   // (the texture gate leaves a new object out while its maps wait; its program is compiled meanwhile)
@@ -217,6 +225,7 @@ export function installShaderGate({ renderer, enabled = true }) {
     ball.copy(bounds).applyMatrix4(object.matrixWorld);
     return near.setFromMatrixPosition(camera.matrixWorld).distanceTo(ball.center) - ball.radius < NEAR_M ? 1 : 2;
   }
+  let programsBefore = 0;
   let rankNow = 2, rankHeld = 2; // the most important rank held back in the last frame, and in this one
   let spare = false; // (nothing on screen was held back in the last frame)
   let heldBefore = 0;
@@ -279,8 +288,12 @@ export function installShaderGate({ renderer, enabled = true }) {
       const since = pending.get(program);
       if (since !== undefined) {
         if (isReady(program)) pending.delete(program);
-        else if (performance.now() - since < maxWait) { stats.skipped++; return; }
-        else { pending.delete(program); stats.timedOut++; }
+        else if (performance.now() - since < maxWait) {
+          stats.skipped++;
+          // (it could not even be asked, because less important programs kept the graphics process busy: those wait now)
+          if (pace && !drawn.has(program) && !mayAsk()) { const r = rank(object); if (r < rankHeld) rankHeld = r; }
+          return;
+        } else { pending.delete(program); stats.timedOut++; }
       }
       // (air-perf 4) the first draw of a program the gate compiled: a few per frame
       const isFresh = program !== undefined && fresh.has(program);
@@ -313,7 +326,7 @@ export function installShaderGate({ renderer, enabled = true }) {
     // (drawn without the gate: an object without a view test, the player's car while the menu warms it up)
     else if (pace && live && sc !== null && sc.isScene && material) {
       const program = props.get(material).currentProgram;
-      if (program !== undefined && !drawn.has(program)) { drawn.add(program); read.add(program); pace.note(); }
+      if (program !== undefined && !drawn.has(program)) { drawn.add(program); read.add(program); linked.add(program); pending.delete(program); pace.note(); }
     }
     // (early first frame) the shadow pass: a depth program is compiled on its first draw, a few a frame
     if (earlyUntil && sc === null && material && props.get(material).currentProgram === undefined) {
@@ -354,7 +367,7 @@ export function installShaderGate({ renderer, enabled = true }) {
     firstUseMs = 0;
     depthMs = 0;
     asker.frame();
-    if (live) pace?.frame();
+    if (live && pace) { const n = renderer.info.programs?.length ?? 0; pace.frame(n > programsBefore); programsBefore = n; }
     rankNow = rankHeld; rankHeld = 2;
     const playing = document.body?.classList.contains('playing') === true;
     starting = startWindow(playing, performance.now());

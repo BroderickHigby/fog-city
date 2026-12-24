@@ -24,7 +24,7 @@ const CHEAP = 16;
 
 /** The rule without a graphics context (tests drive it). fence() returns a marker, passed(marker) whether it is behind us. */
 export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () => performance.now(), costMs = () => COST_MS }) {
-  const marks = []; // { mark, at, firsts, looks: how often it was not passed yet }
+  const marks = []; // { mark, at, firsts, links, looks: how often it was not passed yet }
   const stats = { on: true, firsts: 0, held: 0, allowance: FIRST_ALLOWANCE, usual: 0, longest: 0 };
   let here = 0, usual = null, allowance = FIRST_ALLOWANCE, looked = false, heldSince = null, heldHere = false;
   /** Once a frame: which markers are passed, and what the new programs behind them cost. */
@@ -53,9 +53,9 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
   const impatient = () => heldSince !== null && now() - heldSince >= PATIENCE_MS;
   return {
     stats, behind,
-    /** No new program is on its way, so a question to the graphics process is answered at once. (It answers in order: one
+    /** No new program is on its way, to be linked or drawn, so a question to the graphics process is answered at once. (It answers in order: one
      *  asked behind a new program waits for it.) */
-    clear() { look(); return allowance >= CHEAP ? !behind() : here === 0 && !marks.some((x) => x.firsts > 0); },
+    clear() { look(); return allowance >= CHEAP ? !behind() : here === 0 && !marks.some((x) => x.firsts > 0 || x.links); },
     /** Something has waited in every frame for a long time: then it goes, whatever it costs. */
     impatient,
     /** Something was held back for another reason than this count. */
@@ -68,11 +68,11 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
       here++; stats.firsts++;
       return true;
     },
-    /** Once a frame, after its draws. */
-    frame() {
+    /** Once a frame, after its draws. links: programs were sent off to be linked in it. */
+    frame(links = false) {
       look();
-      if (marks.length < 8) marks.push({ mark: fence(), at: now(), firsts: here, looks: 0 });
-      else marks[7].firsts += here;
+      if (marks.length < 8) marks.push({ mark: fence(), at: now(), firsts: here, links, looks: 0 });
+      else { marks[7].firsts += here; marks[7].links ||= links; }
       if (!heldHere) heldSince = null; else heldSince ??= now();
       here = 0; looked = heldHere = false;
     },
