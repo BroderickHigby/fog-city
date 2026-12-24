@@ -54,16 +54,8 @@ const CSS = `
 #pg-map:has(.legend button[data-kind="${LAYER_IDS.streets}"][aria-pressed="false"]) .lm-sec[data-layer="${LAYER_IDS.streets}"],
 #pg-map:has(.legend button[data-kind="${LAYER_IDS.relics}"][aria-pressed="false"]) .lm-sec[data-layer="${LAYER_IDS.relics}"],
 #pg-map:has(.legend button[data-kind="${LAYER_IDS.gigs}"][aria-pressed="false"]) .lm-sec[data-layer="${LAYER_IDS.gigs}"]{display:none}
-@media (pointer:coarse){#pg-map .lm-row{min-height:44px}#pg-map button.lm-go,#pg-map button.lm-more{min-height:44px}}
+@media (pointer:coarse){#pg-map button.lm-go,#pg-map button.lm-more{min-height:44px}}
 #pg-map .tip.lm-tip{z-index:3;margin-top:-20px}#pg-map .tip.lm-tip.lm-below{transform:translate(-50%,0);margin-top:20px}
-/* (a touch screen: the map's own buttons and the rows of its side list, 119 things to do and the loops' rows among them, are
-   44 px tall for a finger; this belongs in playground/map.js, kept here while open pull requests change that file) */
-@media (pointer:coarse){#pg-map .bar button.close{min-height:44px}#pg-map .stage .tools button{width:44px;height:44px}#pg-map .side .item{min-height:44px}}
-/* (a touch screen: the hint bar under the map speaks of the mouse (click, scroll, right-click), and on a phone held sideways
-   it took 55 of 390 px; on a phone the waypoint card no longer sticks over the side list, where it left a finger 56 px
-   of the list to scroll) */
-@media (pointer:coarse){#pg-map>.hints{display:none}}
-@media (pointer:coarse) and (max-height:480px),(pointer:coarse) and (max-width:460px){#pg-map .side .sel{position:static;box-shadow:none}}
 `;
 
 // ------------------------------------------------------------ small pictures, made once (the browser only)
@@ -202,7 +194,8 @@ export function createLayers(src) {
     rows = districtRows(st);
     city = st?.ready ? st.city ?? null : null;
     lines = new Map();
-    for (const r of rows.values()) lines.set(r.id, { text: r.line, colour: r.done ? DONE_INK : DRIVEN_INK });
+    // (nothing driven there yet: the name alone, not "0% driven" under every name of the city)
+    for (const r of rows.values()) if (r.driven > 0) lines.set(r.id, { text: r.line, colour: r.done ? DONE_INK : DRIVEN_INK });
   }
   const WIDTH = [(k) => Math.max(1.4, 4.2 * k), (k) => Math.max(2, 6.6 * k), (k) => Math.max(2.4, 7.8 * k)]; // (STREET, MAIN, FREEWAY: 60 % of the map's own)
 
@@ -410,8 +403,7 @@ export function createLayers(src) {
       const sec = el('div', { class: 'lm-sec', data: { layer: LAYER_IDS.relics } }, el('h3', { text: 'Relics' }));
       const circles = m.circles.length;
       sec.append(el('p', { class: 'lm-line' }, el('b', { text: count(m.found.length) + ' of ' + count(RELICS.length) }), ' found' + (circles ? ' · ' + count(circles) + (circles === 1 ? ' search circle' : ' search circles') : '')));
-      sec.append(el('p', { class: 'lm-note', text: m.found.length >= RELICS.length ? 'Every relic found. The city has nothing left to hide.'
-        : 'A dashed circle hides one relic, somewhere inside. Circles show for every set you have started, and where the radar has woken.' }));
+      if (circles) sec.append(el('p', { class: 'lm-note', text: 'A dashed circle hides one relic, somewhere inside.' }));
       return sec;
     },
   };
@@ -490,6 +482,7 @@ export function createLayers(src) {
       g.fillStyle = DARK; g.font = '900 8.5px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('$', 11, 10);
     }),
     count: () => String(refreshGigs(true).length),
+    now: () => true,
     version() { refreshGigs(); return key; },
     base(c, { k }) {
       const t0 = performance.now();

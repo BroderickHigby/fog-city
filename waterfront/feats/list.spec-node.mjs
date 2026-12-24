@@ -24,6 +24,8 @@ test('each feat has a short name, a one-line how and hint, and XP the career pay
     assert.ok(Number.isInteger(f.xp) && f.xp >= XP.feat.least && f.xp <= XP.feat.most, f.id + ' xp ' + f.xp);
     // (US spelling, and no feat about people)
     assert.doesNotMatch(f.name + ' ' + f.how + ' ' + f.hint, /kerb|colour|metre|centre|neighbour|pedestrian|homeless|crash into/i, f.id);
+    // (a phone has no keys, and the menu shows them on a computer)
+    assert.doesNotMatch(f.how + ' ' + f.hint, /\((?:[A-Z]|LB|RB|Space)\)|\bpress [A-Z]\b/, f.id + ' names a key');
   }
 });
 

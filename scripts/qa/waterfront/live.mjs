@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
+import { createFailedFiles, GRACE_MS } from './failed-files.mjs';
 
 const [site, directory, expectedRevision] = process.argv.slice(2);
 if (!site || !directory) throw Error('Usage: node scripts/qa/waterfront/live.mjs <site-url> <output-directory> [git-sha]');
@@ -67,7 +68,8 @@ try {
   for (const cache of ['cold', 'warm']) {
     const page = await context.newPage();
     const errors = [];
-    const sample = {cache, mobile, errors};
+    const files = createFailedFiles(); // (a refused file that the game gets on a later try is no error)
+    const sample = {cache, mobile, errors, recovered: files.recovered};
     results.push(sample);
     page.on('pageerror', error => errors.push(error.message));
     page.on('requestfailed', request => {
@@ -77,10 +79,10 @@ try {
     page.on('response', response => {
       const address = new URL(response.url());
       if (address.origin !== url.origin) return;
-      if (response.status() >= 400 || (/\.(?:glb|webp|bin|js|json|wasm|css)$/.test(address.pathname) &&
-          response.headers()['content-type']?.includes('text/html'))) {
-        errors.push(response.status() + ' ' + address.pathname);
-      }
+      const failure = files.see(response.status(), address.pathname);
+      if (failure) errors.push(failure);
+      else if (response.ok() && /\.(?:glb|webp|bin|js|json|wasm|css)$/.test(address.pathname) &&
+          response.headers()['content-type']?.includes('text/html')) errors.push(response.status() + ' ' + address.pathname);
     });
     const game = new URL(url);
     game.searchParams.set('perf', '1');
@@ -168,7 +170,9 @@ try {
       assert.deepEqual(metrics.missingLandmarks, [], 'City reported missing landmarks');
       await stage('capture drive');
       await bounded(picture(page, path.join(directory, cache + '.jpg')), 15000, 'Capture driving screenshot');
-      assert.deepEqual(errors, [], 'Game errors');
+      for (const end = Date.now() + GRACE_MS; files.waiting() && Date.now() < end;) await new Promise(done => setTimeout(done, 500));
+      assert.deepEqual([...errors, ...files.failed(true)], [], 'Game errors');
+      if (files.recovered.length) console.log('::warning title=The site refused a file, and a later try got it::' + files.recovered.join(', '));
       await stage('complete');
       console.log(JSON.stringify(sample));
     } catch (error) {

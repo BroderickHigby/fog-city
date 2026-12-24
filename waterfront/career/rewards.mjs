@@ -135,7 +135,7 @@ export function nextPrizeText(rank) {
 
 /**
  * Each prize as the Career page shows it: { item, label (what earns it: "Rank 9"), detail (how far, for a prize not
- * earned yet: "3 of 10 found", "4.27% now", or null), earned (its rule holds), owned, inUse }.
+ * earned yet: "3 of 10 found", "4.27% now"; null while that is still nothing), earned (its rule holds), owned, inUse }.
  * `facts`: { rank, relics (the relic ids found), city (percent or null) }. `data` is the progress store's data
  * ({ owned, chosen }) or null when the garage is not there.
  */
@@ -157,9 +157,9 @@ export function prizeRows(facts = {}, data = null) {
   return PRIZES.map((it) => {
     const e = it.earn, owned = Boolean(data?.owned?.[it.kind]?.includes(it.id)), earned = owned || holds(it, f);
     let detail = null;
-    if (!earned && e.by === 'relic-set' && inSet.has(e.set)) detail = inSet.get(e.set).found + ' of ' + inSet.get(e.set).total + ' found';
-    else if (!earned && e.by === 'relic-all' && ids) detail = foundAll + ' of ' + RELICS.length + ' found';
-    else if (!earned && e.by === 'city' && Number.isFinite(f.city)) detail = cityPercentText(f.city) + ' now';
+    if (!earned && e.by === 'relic-set' && inSet.get(e.set)?.found) detail = inSet.get(e.set).found + ' of ' + inSet.get(e.set).total + ' found';
+    else if (!earned && e.by === 'relic-all' && foundAll) detail = foundAll + ' of ' + RELICS.length + ' found';
+    else if (!earned && e.by === 'city' && f.city >= 0.01) detail = cityPercentText(f.city) + ' now';
     return { item: it, label: earnText(e), detail, earned, owned, inUse: owned && data?.chosen?.[it.kind] === it.id };
   });
 }

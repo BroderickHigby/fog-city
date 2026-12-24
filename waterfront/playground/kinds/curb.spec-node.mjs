@@ -109,7 +109,7 @@ test('a run: parked, the wheels held to the curb, Officer Bollard checks, gold',
   const parked = steps.findIndex((s) => s.events.some((e) => e.type === 'parked'));
   assert.ok(parked >= 0 && parked <= 16, 'parked after half a second, at frame ' + parked);
   assert.equal(run.state.phase, 'wheels');
-  assert.deepEqual(steps.at(-1).hud.lines, ['20% downhill · curb on the right', 'Parked. Wheels to the curb, hold.']);
+  assert.deepEqual(steps.at(-1).hud.lines, ['Parked. Wheels to the curb, hold.']);
   assert.match(steps.at(-1).hud.meter.label, /^Wheels straight$/);
   steer = 0.55;
   const more = play(run, 6, () => car({ steer }), 1);
@@ -139,19 +139,19 @@ test('a run: wheels never turned, Officer Bollard comes after 6 s and writes a t
 
 test('a run: the box first (arrow, gap gauge), moving off during the check, touching, out of time, people first', () => {
   const c = space();
-  // far: the arrow to the space and its distance
+  // far: the arrow to the space (its label has the distance), and which curb
   let run = createRun(c);
   let out = run.step({ t: 0.1, dt: 0.1, car: car({ x: -4, z: 40, speed: 5 }), onFoot: null, view });
   assert.deepEqual(out.hud.target, { x: c.box.x, z: c.box.z, label: 'Parking spot' });
-  assert.equal(out.hud.lines[1], 'The box: 130 ft');
+  assert.deepEqual(out.hud.lines, ['20% downhill · curb on the right']);
   assert.equal(out.hud.meter, undefined);
   // near: no arrow, the gap gauge (red past 18 inches)
   out = run.step({ t: 0.2, dt: 0.1, car: car({ x: -2.5, z: 4, speed: 2 }), onFoot: null, view });
   assert.equal(out.hud.target, null);
-  assert.equal(out.hud.lines[1], 'Fit the car inside the box');
+  assert.deepEqual(out.hud.lines, ['Fit the car inside the box']);
   assert.ok(out.hud.meter.value >= out.hud.meter.warn, 'red gauge out in the lane');
   out = run.step({ t: 0.3, dt: 0.1, car: car({ speed: 1 }), onFoot: null, view });
-  assert.equal(out.hud.lines[1], 'Stop inside the box');
+  assert.deepEqual(out.hud.lines, ['Stop inside the box']);
   assert.ok(out.hud.meter.value < out.hud.meter.warn);
   // parked, set, then the car moves off: back to the box, a toast
   run = createRun(c);

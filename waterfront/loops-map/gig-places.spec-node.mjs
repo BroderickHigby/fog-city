@@ -28,7 +28,7 @@ test('a Playground gig tags the nearest challenge that can still give a medal', 
   assert.deepEqual(p.targets.map((t) => t.id), ['t1'], 'the nearest one only');
   assert.deepEqual(p.pick, { id: 't1' }, 'a click sets the waypoint to it (the map\'s own pick)');
   assert.deepEqual([p.x, p.z], [100, 0]);
-  assert.equal(p.gig.title, 'Win a Playground medal');
+  assert.equal(p.gig.title, 'Win a medal in a challenge');
   const [g] = gigPlaces([slot('pg-gold')], world({ medals: { t1: 'gold', j1: 'gold' } }));
   assert.deepEqual(g.targets.map((t) => t.id), ['d1'], 'one with gold already is passed over');
   const [all] = gigPlaces([slot('pg-try')], world({ medals: Object.fromEntries(challenges.map((c) => [c.id, 'gold'])) }));

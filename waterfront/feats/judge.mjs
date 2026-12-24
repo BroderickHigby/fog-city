@@ -90,6 +90,16 @@ export function progressOf(id, rec, totals) {
   return [Math.max(0, Math.min(have, need || have)), need];
 }
 
+/** The count feats of `feats` that are begun and not done, the nearest to done first: [{ feat, have, need }]. */
+export function begunFeats(feats, rec, totals) {
+  const out = [];
+  for (const feat of feats) {
+    const p = rec.done[feat.id] ? null : progressOf(feat.id, rec, totals);
+    if (p && p[0] > 0 && p[0] < p[1]) out.push({ feat, have: p[0], need: p[1] });
+  }
+  return out.sort((a, b) => b.have / b.need - a.have / a.need);
+}
+
 /** Every count feat whose number is reached (after a record was read or filled in from the game). */
 export function countFeats(rec, totals, out) {
   for (const id of COUNT_IDS) {

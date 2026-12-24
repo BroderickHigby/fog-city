@@ -2,7 +2,7 @@
 // placement.spec-node.mjs) or a Crissy Field ramp truck (waterfront/stunts). Score: the distance and the
 // air time, times the landing. Pure: no DOM, no three.js, no clock.
 import { MPH, forward, frame, local, makeRun, medalFor, wrap } from './shared.mjs';
-import { countdownText, feetText } from '../../units.mjs';
+import { feetText } from '../../units.mjs';
 
 const RULES = Object.freeze({ seconds: 30, lane: 14, before: 15, after: 90 });
 const JUMP_REACH = 1.35;
@@ -78,7 +78,7 @@ export const jump = Object.freeze({
       }
       if (left <= 0) return { status: 'failed', reason: 'Out of time.', hud: st.hud, events };
       hud({ clock: left, progress: Math.max(0, Math.min(1, (f.along + ch.runUp) / ch.runUp)),
-        lines: [st.phase === 'air' ? 'In the air!' : `${Math.round(car.speed * MPH)} mph · crest in ${countdownText(-f.along)}`],
+        lines: [st.phase === 'air' ? 'In the air!' : `Gold: ${feetText(ch.par * JUMP_REACH)}`],
         target: st.phase === 'approach' ? { x: ch.crest.x, z: ch.crest.z, label: 'Crest' } : null });
     });
   },

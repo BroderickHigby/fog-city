@@ -958,7 +958,7 @@ async function start() {
     flight.update(0);
     $('intro').hidden = $('hud').hidden = true;
     flightPanel.hidden = false;
-    $('flight-return').textContent = returnMode === 'intro' ? 'Back to start' : walking.player ? 'Return to walking' : returnMode === 'tour' ? 'Resume ride along' : 'Return to taxi';
+    $('flight-return').textContent = returnMode === 'intro' ? 'Back to start' : walking.player ? 'Return to walking' : returnMode === 'tour' ? 'Resume ride along' : 'Return to car';
     document.body.classList.add('playing');
     if (bus) bus.gain.setTargetAtTime(0, audioContext.currentTime, .05);
     $('world').focus({ preventScroll:true });
@@ -1865,7 +1865,7 @@ async function start() {
     cameraInput.clear();
     chase(car, 0, true);
     accumulator = 0;
-    $('fare').textContent = 'Start taxi fare';
+    $('fare').textContent = 'Start a fare';
     menu(false);
     lastHud = -1;
   }
@@ -3020,14 +3020,14 @@ async function start() {
       $('earnings').textContent=signedDollars(shift.cents);
       document.querySelector('.shift-meter').classList.toggle('debt', shift.cents < 0);
       document.querySelector('.shift-label').textContent = walletLabel(shift.cents);
-      $('ride-count').textContent=shift.rides+(shift.rides===1?' ride':' rides');
+      $('ride-count').textContent=shift.rides+(shift.rides===1?' ride':' rides');$('ride-count').hidden=!shift.rides;
       updatePrompt();
       $('fare').disabled = Boolean(walking.player) || Boolean(riding) || lettingRiderOut();
       $('fare').textContent = lettingRiderOut()
         ? 'Passenger exiting'
         : fareTarget(fare)
           ? 'Cancel fare'
-          : 'Start taxi fare';
+          : 'Start a fare';
       lastHud = seconds;
     }
     $('hud').classList.toggle('launching', race.launching());

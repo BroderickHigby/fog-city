@@ -40,6 +40,7 @@ import { afterFrame, createLaterHold } from './after-frame.mjs';
 import { FAST_LINE_BYTES_PER_S, lineRate } from './line-rate.mjs';
 import { cityLoadMs } from '../menu-starts/online.js';
 import { shareFetch } from './shared-fetch.mjs';
+import { fetchAgain } from './second-try.mjs';
 import { releaseParser } from './release-parser.mjs';
 import { smallDataMaps } from './data-maps.mjs';
 
@@ -197,7 +198,7 @@ const whole = (promise) => promise.then(async (r) => (r.status === 200
 
 const learnUrls = new Map(); // ArrayBuffer -> url (learn mode)
 if (ON || LEARN) {
-  const fetch0 = window.fetch.bind(window);
+  const fetch0 = fetchAgain(window.fetch.bind(window)); // (a file the server refuses is asked for again: second-try.mjs)
   if (!params.has('noFetch')) window.fetch = function (input, init) {
     const url = typeof input === 'string' ? input : input?.url ?? String(input);
     const kind = ON ? classify(url) : 'start';
