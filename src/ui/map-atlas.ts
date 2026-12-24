@@ -1,6 +1,7 @@
 // SF geography only. Immutable source vertices are shared with the city, indexed once; a
 // neighborhood paint builds temporary vector paths, then the minimap caches the raster.
-import type { Heightfield } from "../sim/world.ts";
+import { isPacked, outlineOf, ringBox, ringLength } from "../sim/outlines.ts";
+import type { BuildingCollider, Heightfield } from "../sim/world.ts";
 import { route } from "./navigation.ts";
 import type { MapEdge, MapGeography, MapNode, MapPoint, MapView } from "./types.ts";
 
@@ -22,21 +23,43 @@ function bounds(points:readonly (readonly number[])[]):MapBounds|null {
   for(const p of points){const x=p[0],z=p[1];if(typeof x!=="number"||typeof z!=="number"||!Number.isFinite(x+z))return null;x0=Math.min(x0,x);z0=Math.min(z0,z);x1=Math.max(x1,x);z1=Math.max(z1,z);}
   return[x0,z0,x1,z1];
 }
+/** The bounds of a building, written to `out`; false for a shape that cannot be drawn. */
+function houseBounds(building:BuildingCollider,out:[number,number,number,number]):boolean {
+  if(isPacked(building)){if(ringLength(building)<3)return false;ringBox(building,out);return true;}
+  const b=building.footprint.length<3?null:bounds(building.footprint);if(!b)return false;
+  out[0]=b[0];out[1]=b[1];out[2]=b[2];out[3]=b[3];return true;
+}
+/** A building of one query. The city keeps its outline: the list for the drawing is made when it is read, and is not kept. */
+class MapHouse implements MapPolygon {
+  readonly kind="building";
+  readonly bounds:MapBounds;
+  readonly shade:number;
+  private readonly building:BuildingCollider;
+  constructor(building:BuildingCollider,bounds:MapBounds){this.building=building;this.bounds=bounds;const height=building.topY-building.baseY;this.shade=height>45?2:height>15?1:0;}
+  get rings():readonly Ring[]{return[outlineOf(this.building)];}
+}
 const indexes=new WeakMap<object,MapAtlas>();
 const EMPTY_EDGES:readonly MapEdge[]=[];
-/** The index owns bounds/reference lists, never a second copy of SF footprints or road vertices. */
+/**
+ * The index owns bounds/reference lists, never a second copy of SF footprints or road vertices. Of the city's
+ * 178,000 buildings it keeps only which of them reach into a cell: a query makes the features that it gives.
+ */
 export class MapAtlas {
   private readonly cells=new Map<string,MapFeature[]>();
+  private readonly houses=new Map<string,BuildingCollider[]>();
   private readonly large:MapFeature[]=[];
   readonly hasGround:boolean;
   readonly features:number;
   constructor(geography:MapGeography|undefined,nodes:readonly MapNode[]=[],edges:readonly MapEdge[]=[]){
     let count=0,ground=false;
     const add=(feature:MapFeature):void=>{count++;const b=feature.bounds,x0=Math.floor(b[0]/CELL),z0=Math.floor(b[1]/CELL),x1=Math.floor(b[2]/CELL),z1=Math.floor(b[3]/CELL);if((x1-x0+1)*(z1-z0+1)>MAX_CELLS){this.large.push(feature);return;}for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){const key=`${x},${z}`,list=this.cells.get(key);if(list)list.push(feature);else this.cells.set(key,[feature]);}};
-    const seen=new Set<string>();
+    const seen=new Set<string>(),box:[number,number,number,number]=[0,0,0,0];
     for(const tile of geography?.tiles??[]){
       const field=tile.ground;if(field&&field.nx>1&&field.nz>1){ground=true;add({kind:"ground",field,bounds:[field.x0,field.z0,field.x0+(field.nx-1)*field.cellSizeM,field.z0+(field.nz-1)*field.cellSizeM]});}
-      for(const building of tile.buildings){if(seen.has(building.id))continue;seen.add(building.id);const b=bounds(building.footprint);if(!b||building.footprint.length<3)continue;add({kind:"building",rings:[building.footprint],bounds:b,shade:building.topY-building.baseY>45?2:building.topY-building.baseY>15?1:0});}
+      for(const building of tile.buildings){
+        if(seen.has(building.id))continue;seen.add(building.id);if(!houseBounds(building,box))continue;count++;
+        for(let x=Math.floor(box[0]/CELL);x<=Math.floor(box[2]/CELL);x++)for(let z=Math.floor(box[1]/CELL);z<=Math.floor(box[3]/CELL);z++){const key=`${x},${z}`,list=this.houses.get(key);if(list)list.push(building);else this.houses.set(key,[building]);}
+      }
     }
     const sourceRoads=geography?.roads?.edges;
     if(sourceRoads)for(const road of sourceRoads){const b=bounds(road.points);if(b)add({kind:"road",points:road.points,bounds:b,width:Math.max(3,Math.min(40,road.widthM??road.lanes*3.25)),name:road.name??"",highway:road.kind==="freeway"||road.kind==="ramp"});}
@@ -47,14 +70,21 @@ export class MapAtlas {
     for(const shore of geography?.boundary?.shore??[]){const b=bounds(shore.points);if(b)add({kind:"shore",points:shore.points as Ring,bounds:b});}
     this.hasGround=ground;this.features=count;
   }
-  query(box:MapBounds):readonly MapFeature[]{
+  /** What reaches into the box. `leastHouse`: leave out the buildings narrower than this (metres; Infinity: all of them). */
+  query(box:MapBounds,leastHouse=0):readonly MapFeature[]{
     const seen=new Set<MapFeature>(),out:MapFeature[]=[];
     const take=(f:MapFeature):void=>{if(!seen.has(f)&&overlap(f.bounds,box)){seen.add(f);out.push(f);}};
     const x0=Math.floor(box[0]/CELL),x1=Math.floor(box[2]/CELL),z0=Math.floor(box[1]/CELL),z1=Math.floor(box[3]/CELL);
     // Full phone zooms are bounded by the loaded index; malformed ranges never allocate cells.
     if((x1-x0+1)*(z1-z0+1)>4096){for(const list of this.cells.values())for(const f of list)take(f);}
     else for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++)for(const f of this.cells.get(`${x},${z}`)??[])take(f);
-    for(const f of this.large)take(f);return out;
+    for(const f of this.large)take(f);
+    if(leastHouse===Infinity)return out;
+    const taken=new Set<BuildingCollider>(),at:[number,number,number,number]=[0,0,0,0];
+    const takeHouse=(b:BuildingCollider):void=>{if(!houseBounds(b,at)||at[2]-at[0]<leastHouse||!overlap(at,box)||taken.has(b))return;taken.add(b);out.push(new MapHouse(b,[at[0],at[1],at[2],at[3]]));};
+    if((x1-x0+1)*(z1-z0+1)>4096){for(const list of this.houses.values())for(const b of list)takeHouse(b);}
+    else for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++)for(const b of this.houses.get(`${x},${z}`)??[])takeHouse(b);
+    return out;
   }
 }
 export function atlasFor(map:MapView|undefined):MapAtlas {
@@ -100,7 +130,7 @@ export function paintAtlas(c:CanvasRenderingContext2D,atlas:MapAtlas,center:MapP
  * Fills of one colour finish before their outlines start, so the picture is the one-piece paint's.
  */
 export function* paintAtlasSteps(c:CanvasRenderingContext2D,atlas:MapAtlas,center:MapPoint,radius:number,size:number,pixelRatio=1,heading=0,chunk=400):Generator<void,void,void> {
-  const scale=size/(2*radius),box:MapBounds=[center.x-radius*1.42,center.z-radius*1.42,center.x+radius*1.42,center.z+radius*1.42],features=atlas.query(box);
+  const scale=size/(2*radius),box:MapBounds=[center.x-radius*1.42,center.z-radius*1.42,center.x+radius*1.42,center.z+radius*1.42],features=atlas.query(box,.8/scale);
   const world=():void=>{c.save();c.translate(size/2,size/2);c.rotate(-heading);c.scale(scale,scale);c.translate(-center.x,-center.z);c.lineJoin="round";c.lineCap="round";};
   const step=Math.max(1,chunk);
   c.fillStyle=atlas.hasGround?MAP_COLORS.water:MAP_COLORS.land;c.fillRect(0,0,size,size);

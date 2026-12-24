@@ -5,6 +5,7 @@
 
 import { buildWalls, type BoundaryFile, type Walls } from "./boundary.ts";
 import { TILE_SIZE_M } from "../geo/project.ts";
+import { anySideOfRing, circleTouchesRing, isPacked, pointInRing, ringBox } from "./outlines.ts";
 import { buildRoadGraph, type RoadGraph, type RoadsFile } from "./roads.ts";
 import type { GameplayWorldData } from "./gameplay-world.ts";
 import type { SidewalkGraph } from "./agents/navigation.ts";
@@ -124,15 +125,11 @@ export function buildWorld(tiles: readonly TileCollider[], roads: RoadsFile | nu
   const sorted = [...tiles].sort((a, b) => (a.tileId < b.tileId ? -1 : a.tileId > b.tileId ? 1 : 0));
   const cells = new Map<number, BuildingCollider[]>();
   const boxLists = new Map<number, number[]>();
+  const box: [number, number, number, number] = [0, 0, 0, 0];
   for (const t of sorted) {
     for (const b of t.buildings) {
-      let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
-      for (const [x, z] of b.footprint) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (z < minZ) minZ = z;
-        if (z > maxZ) maxZ = z;
-      }
+      outlineBox(b, box);
+      const [minX, minZ, maxX, maxZ] = box;
       for (let cx = Math.floor(minX / CELL); cx <= Math.floor(maxX / CELL); cx++) {
         for (let cz = Math.floor(minZ / CELL); cz <= Math.floor(maxZ / CELL); cz++) {
           const key = cellKey(cx, cz);
@@ -188,6 +185,25 @@ export function buildWorld(tiles: readonly TileCollider[], roads: RoadsFile | nu
     });
   }
   return world;
+}
+
+/** Write the bounding box of the building's outline to `out`: [minX, minZ, maxX, maxZ]. */
+function outlineBox(b: BuildingCollider, out: [number, number, number, number]): void {
+  if (isPacked(b)) {
+    ringBox(b, out);
+    return;
+  }
+  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+  for (const [x, z] of b.footprint) {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+  }
+  out[0] = minX;
+  out[1] = minZ;
+  out[2] = maxX;
+  out[3] = maxZ;
 }
 
 /**
@@ -432,9 +448,19 @@ export function surfaceHeight(world: World, x: number, z: number, feet: number):
     if (x < bb[k]! || x > bb[k + 2]! || z < bb[k + 1]! || z > bb[k + 3]!) continue;
     const b = list[i]!;
     if (b.topY <= h || b.topY > lim || b.topY <= b.baseY) continue;
-    if (pointInPolygon(x, z, b.footprint)) h = b.topY;
+    if (inOutline(x, z, b)) h = b.topY;
   }
   return h;
+}
+
+/** pointInPolygon(x, z, b.footprint), without making the list of a packed building (outlines.ts). */
+function inOutline(x: number, z: number, b: BuildingCollider): boolean {
+  return isPacked(b) ? pointInRing(x, z, b) : pointInPolygon(x, z, b.footprint);
+}
+
+/** circleTouchesPolygon(x, z, r2, b.footprint), without making the list of a packed building. */
+function circleTouchesOutline(x: number, z: number, r2: number, b: BuildingCollider): boolean {
+  return isPacked(b) ? circleTouchesRing(x, z, r2, b) : circleTouchesPolygon(x, z, r2, b.footprint);
 }
 
 export function pointInPolygon(x: number, z: number, poly: ReadonlyArray<readonly [number, number]>): boolean {
@@ -564,7 +590,7 @@ export function circleBlocked(world: World, x: number, z: number, r: number): bo
         if (b.topY <= b.baseY) continue;
         // A deck or bridge high enough over the ground here: agents pass under it.
         if (b.underY !== undefined && b.underY - meshGroundHeight(world, x, z) >= UNDER_CLEARANCE_M) continue;
-        if (circleTouchesPolygon(x, z, r2, b.footprint)) return true;
+        if (circleTouchesOutline(x, z, r2, b)) return true;
       }
     }
   }
@@ -590,7 +616,7 @@ export function circleBlockedBand(world: World, x: number, z: number, r: number,
         if (x + r < bb[k]! || x - r > bb[k + 2]! || z + r < bb[k + 1]! || z - r > bb[k + 3]!) continue;
         const b = list[i]!;
         if (!blocksBand(b, bottom, top)) continue;
-        if (circleTouchesPolygon(x, z, r2, b.footprint)) return true;
+        if (circleTouchesOutline(x, z, r2, b)) return true;
       }
     }
   }
@@ -668,7 +694,11 @@ export function segmentBlocked(world: World, ax: number, az: number, bx: number,
         const b = list[i]!;
         if (b.topY <= b.baseY || (band && !blocksBand(b, band.bottom, band.top))) continue;
         if (!band && b.underY !== undefined && b.underY - Math.max(meshGroundHeight(world, ax, az), meshGroundHeight(world, bx, bz)) >= UNDER_CLEARANCE_M) continue;
-        if (pointInPolygon(ax, az, b.footprint) || pointInPolygon(bx, bz, b.footprint)) return true;
+        if (inOutline(ax, az, b) || inOutline(bx, bz, b)) return true;
+        if (isPacked(b)) {
+          if (anySideOfRing(b, segmentsMeet, ax, az, bx, bz)) return true;
+          continue;
+        }
         const poly = b.footprint;
         for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
           const p = poly[j]!;

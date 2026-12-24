@@ -95,7 +95,7 @@ export function createStreetMap({ world, roads, boundary, districts }, { now = (
   function streetAt(car) {
     let best = Infinity,
       street = null;
-    for (const road of atlas.query([car.x - 65, car.z - 65, car.x + 65, car.z + 65])) {
+    for (const road of atlas.query([car.x - 65, car.z - 65, car.x + 65, car.z + 65], Infinity)) {
       if (road.kind !== 'road' || !road.name) continue;
       // Fort Point and Marine Drive pass beneath the elevated US-101 approach.
       if (car.x < -6650 && car.x > -7600 && car.z < -1180 && car.z > -1900
