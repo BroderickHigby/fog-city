@@ -13,11 +13,12 @@ export const GOVERN = Object.freeze({
   calm: 6,
   up: 1.12,
   close: 1.06,      // nearer than this to a size that was too slow, it stays
+  later: 1.25,      // at the next start a size that was too slow counts this much larger: the device may be cool again
 });
 
 export function createGovernor({ most, least = GOVERN.least, saved = null } = {}) {
   const G = GOVERN, size = (n) => Math.min(most, Math.max(Math.min(least, most), n));
-  let pixels = size(saved?.pixels > 0 ? saved.pixels : most), limit = saved?.limit > 0 ? saved.limit : Infinity; // (limit: the smallest size that was too slow)
+  let pixels = size(saved?.pixels > 0 ? saved.pixels : most), limit = saved?.limit > 0 ? saved.limit * G.later : Infinity; // (limit: the smallest size that was too slow)
   let skip = G.settle, frames = 0, time = 0, calm = 0, trial = null, capped = false, last = 0;
   function change(next) {
     skip = G.settle; frames = time = calm = 0;

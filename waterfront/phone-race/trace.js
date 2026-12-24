@@ -6,7 +6,7 @@ const KEY = 'fogcity.phone.trace', KEEP = 180, SAVE = 5;
 export function createTrace({ on = true, page = globalThis } = {}) {
   const began = performance.now(), lines = [];
   const app = page.webkit?.messageHandlers?.fogCity; // (macos/Sources/PageBridge.swift)
-  let frames = 0, worst = 0, last = 0, step = 'open', sent = 0;
+  let frames = 0, worst = 0, busy = 0, last = 0, step = 'open', sent = 0;
   function send(line) {
     if (!on) return;
     lines.push(line); if (lines.length > KEEP) lines.shift();
@@ -20,14 +20,14 @@ export function createTrace({ on = true, page = globalThis } = {}) {
     before: () => { try { return JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { return null; } },
     /** A step of the loading, or anything worth a line of its own. */
     step(name, more = {}) { step = name; send({ t: at(), step: name, ...more }); },
-    /** Every drawn frame: `ms` since the one before; `more` gives the numbers of the line. */
-    frame(ms, more) {
-      frames++; if (ms > worst) worst = ms;
+    /** Every drawn frame: `ms` since the one before, `work` ms that the page itself was busy; `more` gives the numbers of the line. */
+    frame(ms, more, work = 0) {
+      frames++; busy += work; if (ms > worst) worst = ms;
       const now = performance.now();
       if (now - last < 1000) return;
       const fps = last ? Math.round(frames * 1000 / (now - last)) : 0;
-      send({ t: at(), step, fps, worst: Math.round(worst), ...more() });
-      frames = 0; worst = 0; last = now;
+      send({ t: at(), step, fps, worst: Math.round(worst), page: +(busy / frames).toFixed(1), ...more() });
+      frames = 0; worst = 0; busy = 0; last = now;
     },
     lines: () => [...lines],
   };

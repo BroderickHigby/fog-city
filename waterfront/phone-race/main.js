@@ -48,6 +48,7 @@ const drives = query.get('drive') === '1', minutes = number('minutes', 0), shado
 // are less to load and to hold, and leave room for their full shapes up close.
 const DRAWN = Object.freeze({ 'taxi-sedan': 'longshore-roadster', 'utility-suv': 'longshore-roadster', 'compact-hatch': 'riptide-spider', sedan: 'riptide-spider' }), drawn = (entry) => (DRAWN[entry.model] ? { ...entry, model: DRAWN[entry.model] } : entry);
 const PICTURE = 'fogcity.phone.picture'; // (the size of the picture that this device holds at 60 frames a second)
+const BUILD = new URL(import.meta.url).pathname.split('/').pop(); // (another build draws at another price: it finds the size anew)
 const parts = query.has('parts') ? new Set(query.get('parts').split(',').filter(Boolean)) : null;
 
 const hud = createHud(), trace = createTrace(), sound = createSound(), credits = createCredits();
@@ -84,7 +85,7 @@ async function boot() {
 
   const view = createScene($('view'), { ratio: number('ratio', 2), pixels: number('pixels', undefined), shadows }), { renderer, scene, camera } = view;
   // As many pixels as this device can show 60 times a second; it starts with what it found the last time.
-  let picture = null; try { picture = JSON.parse(localStorage.getItem(PICTURE) ?? 'null'); } catch { /* storage is optional */ }
+  let picture = null; try { picture = JSON.parse(localStorage.getItem(PICTURE) ?? 'null'); if (picture?.of !== BUILD) picture = null; } catch { /* storage is optional */ }
   const governor = query.has('pixels') ? null : createGovernor({ most: view.most, saved: picture });
   if (governor) { view.pixels = governor.pixels; view.onResize = () => { governor.most = view.most; view.pixels = governor.pixels; }; }
   renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fail(new Error('graphics lost')); });
@@ -191,7 +192,7 @@ async function boot() {
   function frame(now) {
     if (failed) return;
     requestAnimationFrame(frame);
-    const ms = now - last; last = now;
+    const ms = now - last, woke = performance.now(); last = now;
     if (!held && !done) {
       waiting = Math.min(waiting + ms / 1000, 5 * DT);
       while (waiting >= DT) { tick(); waiting -= DT; }
@@ -203,8 +204,8 @@ async function boot() {
     else if ((a && !padA) || (menu && !padMenu)) { if (held) hold(false); else if (credits.shown) credits.open(false); else go(); }
     padA = a; padMenu = menu;
     if (document.body.dataset.hand !== controls.hand) document.body.dataset.hand = controls.hand;
-    if (!held && !done && governor?.frame(ms)) { view.pixels = governor.pixels; try { localStorage.setItem(PICTURE, JSON.stringify(governor.saved)); } catch { /* storage is optional */ } }
-    trace.frame(ms, numbers);
+    if (!held && !done && governor?.frame(ms)) { view.pixels = governor.pixels; try { localStorage.setItem(PICTURE, JSON.stringify({ ...governor.saved, of: BUILD })); } catch { /* storage is optional */ } }
+    trace.frame(ms, numbers, performance.now() - woke);
     if (minutes && !done && performance.now() - began > minutes * 60000) { done = true; trace.step('done', numbers()); hud.show('title'); }
   }
   // A pause, or the app goes away: everything waits, and goes on with a tap.

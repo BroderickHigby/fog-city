@@ -47,6 +47,13 @@ test('what it found is where the next start begins', () => {
   assert.equal(createGovernor({ most: 2.4e6, saved: { pixels: 'x' } }).pixels, 2.4e6);
 });
 
+test('a device that was hot the last time finds its larger picture again', () => {
+  const hot = createGovernor({ most: 2.4e6 }); play(hot, 60, { perMillion: 5 }); play(hot, 120, { perMillion: 8 });
+  const low = hot.pixels; let saved = hot.saved, it = null;
+  for (let start = 0; start < 5; start++) { it = createGovernor({ most: 2.4e6, saved }); play(it, 120, { perMillion: 5 }); saved = it.saved; }
+  assert.ok(it.pixels > low * 1.25, `${(low / 1e6).toFixed(2)} to ${(it.pixels / 1e6).toFixed(2)} million pixels`);
+});
+
 test('a window that grows gets a whole picture again, unless that was too slow', () => {
   const it = createGovernor({ most: 1e6 }); it.most = 2.4e6;
   assert.equal(it.pixels, 2.4e6);
