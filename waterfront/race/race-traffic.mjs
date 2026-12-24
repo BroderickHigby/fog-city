@@ -98,3 +98,12 @@ export function courseKeepOut(course, K = COURSE_KEEP_OUT) {
   }
   return zones;
 }
+/** The same round a grid (field.mjs gridSlots): its rows, and the metres in front of them where the field pulls away. */
+export function gridKeepOut(course, slots, { ahead = 40, step = 8, margin = 2.5 } = {}) {
+  const at = slots.map((p) => p.s), zones = [];
+  for (let s = Math.max(0, Math.min(...at) - step); s <= Math.max(...at) + ahead; s += step) {
+    const p = course.route.at(s, 0);
+    zones.push({ x: p.x, z: p.z, r: course.route.street(s).width / 2 + margin });
+  }
+  return zones;
+}

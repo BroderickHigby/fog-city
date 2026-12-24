@@ -14,6 +14,8 @@ import { streetVehicles } from '../street-vehicles.mjs';
 import { placeVehicle } from '../vehicle-ground.mjs';
 import { loadedFamily, vehicleFamilyTiers } from '../family-models.js';
 import { moveHighlight } from './menu-pad.mjs';
+import { createPackView } from './pack-view.js';
+import { orderWindow } from './result-rows.mjs';
 
 // A decoded model isn't necessarily drawable. The upload and shader queues
 // can admit the wheels several frames before the painted shell. Stage the
@@ -92,6 +94,7 @@ export function createGridBody(scene, model, paint, lookup = loadedFamily, vehic
     },
     hide() { if (current) current.chassis.visible = false; },
     get visible() { return Boolean(current?.chassis.visible); },
+    get root() { return current?.chassis ?? null; },
     release() {
       current?.dispose();
       discardPending();
@@ -128,7 +131,7 @@ export async function createTieredView(scene, id, vehicleSurface) {
   scene.add(chassis);
   let tier = 'near';
   return {
-    family: true, body, cabin, tiered: true,
+    family: true, root: chassis, body, cabin, tiered: true,
     setPaint(color) { if (color) for (const m of paints) m.color.set(color); },
     setVisible(v) { chassis.visible = v; },
     setTier(d) {
@@ -196,8 +199,10 @@ function nameTag(text, colour) {
   return s;
 }
 
-export function createFieldViews({ scene, rivalView = null, takeover = null, springs = null, vehicleSurface }) {
+export function createFieldViews({ scene, rivalView = null, takeover = null, springs = null, vehicleSurface, light = false }) {
   const cars = new Map(); // key -> { entry, view, loading, record, tag, seated }
+  // (the cars of the pack, field.mjs PACK: drawn together, with no name tag and no seated driver: pack-view.js)
+  const pack = createPackView({ scene, vehicleSurface, light, prepareBody: prepareRaceBody });
   function ensure(key, entry) {
     let c = cars.get(key);
     if (!c) {
@@ -223,11 +228,16 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
     /** No name tags (the trailer's clean frame, race test quiet; drift-takes-2). */
     setQuiet(on) { quiet = Boolean(on); },
     /** The rivals of a race: [{ key, entry }]; views load in the background. */
-    prepare(list) { for (const it of list) ensure(it.key, it.entry); },
-    /** Each frame: list [{ key, entry, pose, susp, braking }] in the race; viewer: the camera's ground point. */
+    prepare(list) {
+      for (const it of list) if (!it.entry.pack) ensure(it.key, it.entry);
+      pack.prepare(list.filter((it) => it.entry.pack));
+    },
+    /** Each frame: list [{ key, entry, pose, susp, braking, placed }] in the race; viewer: the camera's ground point { x, z, dx, dz }. */
     frame(dt, list, viewer) {
       const shown = new Set();
+      pack.frame(list.filter((it) => it.entry.pack), viewer, springs);
       for (const it of list) {
+        if (it.entry.pack) continue;
         const c = ensure(it.key, it.entry), p = it.pose;
         shown.add(it.key);
         const d = viewer ? Math.hypot(viewer.x - p.x, viewer.z - p.z) : 0;
@@ -236,7 +246,8 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
         if (c.view) {
           c.view.setVisible(on);
           c.view.setTier?.(d);
-          if (on) c.view.update(p, it.susp ?? springs?.(p), dt, it.braking, 0);
+          // (a loose car is placed by whoever let it loose: loose-cars.mjs)
+          if (on && !it.placed) c.view.update(p, it.susp ?? springs?.(p), dt, it.braking, 0);
           // (a driver in the seat near the camera; beyond `far` he stands down)
           if (c.view.cabin && takeover) {
             if (d < FIELD_VIEW.far && !c.seated) { takeover.seat(c.record, c.view.cabin); takeover.stage(c.record, c.view); c.seated = true; }
@@ -244,8 +255,8 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
             // (the seated body loads in the background: once it is there, it casts no shadow)
             if (c.seated && !c.shadowOff) c.view.body.traverse((o) => { if (o.isSkinnedMesh) { o.castShadow = false; c.shadowOff = true; } });
           }
-        } else if (on) c.grid.draw(p, it.susp ?? springs?.(p));
-        else c.grid.hide();
+        } else if (on && !it.placed) c.grid.draw(p, it.susp ?? springs?.(p));
+        else if (!on) c.grid.hide();
         c.tag.visible = Boolean(c.view || c.grid.visible) && !quiet && d > FIELD_VIEW.tagFrom && d < FIELD_VIEW.tagTo;
         c.tag.position.set(p.x, (p.y ?? 0) + 2.05, p.z);
       }
@@ -257,7 +268,10 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
       c.view?.setVisible(false); c.grid.hide(); c.tag.visible = false;
       if (c.seated) { takeover?.unstage(c.record); takeover?.unseat(c.record); c.seated = false; }
     },
-    hideAll() { for (const key of cars.keys()) this.hide(key); },
+    hideAll() { for (const key of cars.keys()) this.hide(key); pack.dispose(); },
+    /** The drawn chassis of a rival's car, or null before it is loaded. */
+    root: (key) => pack.root(key) ?? cars.get(key)?.view?.root ?? cars.get(key)?.grid.root ?? null,
+    packInfo: () => pack.info(),
     info: () => [...cars].map(([key, c]) => ({ key, loaded: Boolean(c.view), gridBody: c.grid.visible, seated: c.seated, model: c.entry.model, tier: c.view?.tier?.() ?? 'full' })),
   };
 }
@@ -269,7 +283,8 @@ export { ordinal };
 
 /**
  * The standings: rows [{ key, name, colour, player, gapS (s behind the leader; null for the leader),
- * done }] in order. The position button opens the full field on demand. Start each race closed.
+ * done, out }] in order. The position button opens the list on demand: the whole of a small field, and of a big
+ * one the leaders and the cars round the player (orderWindow). Start each race closed.
  */
 export function createStandingsHud() {
   const doc = globalThis.document;
@@ -302,14 +317,15 @@ export function createStandingsHud() {
   }
   let last = '';
   return {
-    update(rows) {
+    update(all) {
+      const rows = orderWindow(all);
       if (toggle?.disabled) toggle.disabled = false;
-      const text = rows.map((r) => r.key + (r.gapS === null ? '' : r.gapS.toFixed(1)) + (r.done ? 'd' : '')).join('|');
+      const text = rows.map((r) => r.place + r.key + (r.gapS === null ? '' : r.gapS.toFixed(1)) + (r.done ? 'd' : '') + (r.out ? 'x' : '')).join('|');
       if (text === last) return;
       last = text;
-      el.innerHTML = rows.map((r, i) => `<div style="display:flex;gap:6px;align-items:center;${r.player ? 'color:#ffd23a' : ''}"><span style="width:16px;text-align:right">${i + 1}</span>`
+      el.innerHTML = rows.map((r) => `<div style="display:flex;gap:6px;align-items:center;${r.player ? 'color:#ffd23a' : ''}"><span style="width:16px;text-align:right">${r.place}</span>`
         + `<span style="width:8px;height:8px;border-radius:2px;background:${r.colour}"></span><span style="flex:1">${r.name}${r.done ? ' ✓' : ''}</span>`
-        + `<span style="opacity:.8">${r.gapS === null ? '' : '+' + r.gapS.toFixed(1)}</span></div>`).join('');
+        + `<span style="opacity:.8">${r.out ? 'out' : r.gapS === null ? '' : '+' + r.gapS.toFixed(1)}</span></div>`).join('');
     },
     hide() {
       if (toggle && !toggle.disabled) { toggle.disabled = true; expand(false); }

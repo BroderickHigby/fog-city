@@ -7,7 +7,7 @@ import test from 'node:test';
 import { loadRaceCity, runTable, balance } from './field-table.mjs';
 import { runFieldRace } from './field-race.mjs';
 import { seedOf } from './rival-driver.mjs';
-import { FIELD, GRID, gridSlots, gridOrder, createField, standings, PURSE, purseFor } from './field.mjs';
+import { FIELD, PACK, FIELD_SIZE, fieldOf, fieldChase, CHASE, GRID, gridSlots, gridOrder, createField, standings, PURSE, purseFor } from './field.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
 import { carCircles } from '../../src/sim/car.ts';
 import { streetVehicles, sportsVehicles } from '../street-vehicles.mjs';
@@ -30,12 +30,12 @@ test('seven rivals, each with a name, a car the game has, a colour and a style o
   assert.ok(by.moss.brake > 7.5 && by.juno.driftSpeed < 11 && by.lark.hoard > 0 && by.tobias.defendMove > 1.4 && by.wes.mistakes[1] < 25 && by.priya.mistakes[0] > 25);
 });
 
-test('the grid on every course: 8 slots, 2 by 4 behind the line, no two cars overlap, none in a wall or off the road', () => {
+test('the grid on every course: 24 slots in full rows at the line, no two cars overlap, none in a wall or off the road', () => {
   for (const c of city.courses) {
     const slots = gridSlots(c);
-    assert.equal(slots.length, 8, c.id);
+    assert.equal(slots.length, FIELD_SIZE.full, c.id);
     for (const sl of slots) {
-      assert.ok(sl.s < c.start, c.id + ' behind the line');
+      assert.ok(sl.s >= GRID.room - 1e-6, c.id + ': on the route');
       const half = c.route.street(sl.s).width / 2;
       assert.ok(Math.abs(sl.offset) + .95 <= half + 1e-6, `${c.id}: slot ${sl.i} off the carriageway (${sl.offset.toFixed(2)} of ${half})`);
       for (const k of carCircles({ x: sl.x, z: sl.z, heading: sl.heading })) assert.equal(circleBlocked(city.world, k.x, k.z, k.r), false, `${c.id}: slot ${sl.i} in a wall`);
@@ -44,7 +44,11 @@ test('the grid on every course: 8 slots, 2 by 4 behind the line, no two cars ove
       const a = carCircles(slots[i]), b = carCircles(slots[j]);
       assert.ok(a.every((p) => b.every((q) => Math.hypot(p.x - q.x, p.z - q.z) >= p.r + q.r + .3)), `${c.id}: slots ${i} and ${j} overlap`);
     }
-    assert.equal(new Set(slots.map((s) => s.row)).size, GRID.rows);
+    const cols = 1 + Math.max(...slots.map((s) => s.col));
+    assert.ok(cols >= 2 && cols <= GRID.most && new Set(slots.map((s) => s.row)).size === Math.ceil(slots.length / cols), c.id + ': ' + cols + ' columns');
+    // a phone's field stands on the same grid with the back places empty; a duel stands behind the line
+    assert.deepEqual(gridSlots(c, FIELD_SIZE.phone), slots.slice(0, FIELD_SIZE.phone), c.id);
+    assert.ok(gridSlots(c, 2).every((sl) => sl.s < c.start), c.id);
   }
   // the player's slot is in the middle rows, drawn from the seed; the rivals fill the rest
   const seen = new Set();
@@ -90,10 +94,10 @@ test('10 seeded races against the race test driver: he averages 2nd to 6th, wins
   }
 });
 
-test('all seven rivals beat the same race driver if he drifts but leaves his NOS unused', () => {
+test('every rival beats the same race driver if he drifts but leaves his NOS unused', () => {
   const course = city.courses.find((c) => c.id === 'north');
   const row = runFieldRace({ world: city.world, ground: city.ground, course, cells: city.cellsOf.get(course.id), seed: seedOf('field:1'), boost: false });
-  assert.equal(row.player, FIELD.length + 1, JSON.stringify(row.order));
+  assert.equal(row.player, FIELD_SIZE.full, JSON.stringify(row.order));
   assert.ok(row.order.every((o) => o.at !== null), JSON.stringify(row.order));
 });
 
@@ -124,13 +128,41 @@ test('rivals are drawn as the full model on the grid and for the cars the player
   assert.ok(FIELD_VIEW.nearTier >= 6 * 4.6, 'full model to ' + FIELD_VIEW.nearTier + ' m');
   assert.ok(FIELD_VIEW.midTier >= 100, 'mid model to ' + FIELD_VIEW.midTier + ' m');
   assert.ok(FIELD_VIEW.nearTier < FIELD_VIEW.midTier && FIELD_VIEW.midTier < FIELD_VIEW.hide);
-  // on every course's grid, from the chase camera 8 m behind and 3 m over the player's place, all eight cars are the full model
+  // on every course's grid, from the chase camera 8 m behind and 3 m over the player's place, all eight cars of the story are the full model
   for (const course of city.courses) {
-    const slots = gridSlots(course), me = slots[3];
+    const slots = gridSlots(course, 8), me = slots[3];
     const cam = { x: me.x - Math.sin(me.heading) * 8, z: me.z + Math.cos(me.heading) * 8, y: 3 };
     for (const [i, g] of slots.entries()) {
       const d = Math.hypot(g.x - cam.x, g.z - cam.z, cam.y);
       assert.equal(fieldTier(d), 'near', `${course.id}: grid place ${i} at ${d.toFixed(1)} m`);
     }
   }
+});
+
+test('a big field: 24 cars, 20 on a phone, every driver with a name, a colour and a key of his own, in a closed car', () => {
+  assert.equal(fieldOf().length + 1, FIELD_SIZE.full);
+  assert.equal(fieldOf(FIELD_SIZE.phone).length + 1, FIELD_SIZE.phone);
+  assert.deepEqual(fieldOf(8), [...FIELD]);
+  const all = fieldOf();
+  for (const k of ['id', 'name', 'paint']) assert.equal(new Set(all.map((f) => f[k])).size, all.length, k);
+  assert.ok(PACK.every((f) => f.pack && !/roadster|spider/.test(f.model)), 'no empty seat in an open car');
+  const drawn = new Set();
+  for (let seed = 1; seed < 80; seed++) {
+    const o = gridOrder(seed, all.length);
+    assert.equal(new Set([o.player, ...o.rivals]).size, FIELD_SIZE.full);
+    drawn.add(o.player);
+  }
+  assert.ok(Math.min(...drawn) >= 4 && Math.max(...drawn) <= 12, 'cars in front and behind: ' + [...drawn]);
+});
+
+test('the chase: none beside the player or ahead, all of it a few seconds back, none on the last stretch', () => {
+  assert.equal(fieldChase(20, 30, 2000), 0);
+  assert.equal(fieldChase(-5, 30, 2000), 0);
+  assert.equal(fieldChase(-300, 30, 2000), 1);
+  assert.ok(fieldChase(-60, 30, 2000) > 0 && fieldChase(-60, 30, 2000) < 1);
+  assert.equal(fieldChase(-300, 30, CHASE.last - 1), 0);
+});
+
+test('a car out of the race stands behind every running car, and behind none that finished', () => {
+  assert.deepEqual(standings([{ key: 'a', best: 900, at: null, out: true }, { key: 'b', best: 100, at: null }, { key: 'c', best: 950, at: 40 }]), ['c', 'b', 'a']);
 });

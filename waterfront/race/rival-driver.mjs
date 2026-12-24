@@ -103,6 +103,13 @@ export const DAX_DRIVE = Object.freeze({
 });
 
 /**
+ * A driver in a big field (field.mjs, over eight cars; ctx.pack): how long he waits behind a racer who blocks a full
+ * corner (s) before he goes round, and what a full chase (ctx.chase 1) adds: a share of the top speed on the straights,
+ * and boost units a second.
+ */
+export const PACK_DRIVE = Object.freeze({ queue: 2.5, rejoin: Object.freeze({ clear: 140, share: .6, most: 300 }), top: .16, nosPerS: 7 });
+
+/**
  * The spin-out tune: the tyres let go (a low lateral limit), the yaw is the driver model's own
  * (no yaw response), and the brake share scrubs the slide. Only while he is loose after a hit.
  */
@@ -235,7 +242,9 @@ export function focusOf(cars, s) {
 function playerShape(P) {
   if (!P || P.x === undefined) return null;
   const fx = Math.sin(P.heading), fz = -Math.cos(P.heading), rx = -fz, rz = fx;
-  return { circles: carCircles(P), vx: fx * (P.speed ?? 0) + rx * (P.lateral ?? 0), vz: fz * (P.speed ?? 0) + rz * (P.lateral ?? 0) };
+  const circles = carCircles(P);
+  // (`x`, `z` and `span`: a circle round all of them, so the path test can pass a far car by with one distance)
+  return { circles, x: P.x, z: P.z, span: Math.max(...circles.map((c) => Math.hypot(c.x - P.x, c.z - P.z))), vx: fx * (P.speed ?? 0) + rx * (P.lateral ?? 0), vz: fz * (P.speed ?? 0) + rz * (P.lateral ?? 0) };
 }
 
 /**
@@ -257,16 +266,27 @@ function pathRoom(ctx, near, v, to, length, shapes, margin, slope = 0) {
     if (wallAt(world, route, near.s + ds, off) || wallAt(world, route, near.s + ds - o, off) || wallAt(world, route, near.s + ds + o, off)) return ds;
     if (!shapes?.length && !others.length && !people.length) continue;
     const p = route.at(near.s + ds, off), fx = Math.sin(p.heading), fz = -Math.cos(p.heading), tau = ds / Math.max(v, 4);
-    for (const a of [-o, 0, o]) {
-      const cx = p.x + fx * a, cz = p.z + fz * a;
-      if (shapes) for (const shape of shapes) for (const c of shape.circles) {
-        const x = c.x + shape.vx * tau, z = c.z + shape.vz * tau;
-        if (Math.hypot(cx - x, cz - z) < 2 * CAR.halfWidth + (shape.focus ? margin : W.carClear) + (shape.focus && margin <= W.tight ? 0 : W.corner / 2)) return ds;
+    // (squared distances, and each car by its round first: a field of 24 asks this some 100,000 times a tick)
+    if (shapes) for (const shape of shapes) {
+      const reach = 2 * CAR.halfWidth + (shape.focus ? margin : W.carClear) + (shape.focus && margin <= W.tight ? 0 : W.corner / 2);
+      const mx = shape.vx * tau - p.x, mz = shape.vz * tau - p.z, far = reach + shape.span + o;
+      if ((shape.x + mx) ** 2 + (shape.z + mz) ** 2 >= far * far) continue;
+      for (const c of shape.circles) {
+        const x = c.x + mx, z = c.z + mz;
+        for (let k = -1; k <= 1; k++) if ((fx * o * k - x) ** 2 + (fz * o * k - z) ** 2 < reach * reach) return ds;
       }
-      // (a car's box reaches past its circles at the corners: `corner` m more)
-      for (const q of others) if (!q.person && !q.dax && Math.hypot(cx - q.x, cz - q.z) < CAR.halfWidth + q.r + W.clear + W.corner) return ds;
-      // (a person on the road stops him (speedCaps): he never steers round one; off the carriageway he keeps well clear)
-      if (Math.abs(off) > half - .3) for (const q of people) if (Math.hypot(cx - q.x, cz - q.z) < CAR.halfWidth + (q.r ?? .3) + W.person) return ds;
+    }
+    // (a car's box reaches past its circles at the corners: `corner` m more)
+    for (const q of others) {
+      if (q.person || q.dax) continue;
+      const reach = CAR.halfWidth + q.r + W.clear + W.corner, x = q.x - p.x, z = q.z - p.z;
+      if (x * x + z * z >= (reach + o) ** 2) continue;
+      for (let k = -1; k <= 1; k++) if ((fx * o * k - x) ** 2 + (fz * o * k - z) ** 2 < reach * reach) return ds;
+    }
+    // (a person on the road stops him (speedCaps): he never steers round one; off the carriageway he keeps well clear)
+    if (Math.abs(off) > half - .3) for (const q of people) {
+      const reach = CAR.halfWidth + (q.r ?? .3) + W.person, x = q.x - p.x, z = q.z - p.z;
+      for (let k = -1; k <= 1; k++) if ((fx * o * k - x) ** 2 + (fz * o * k - z) ** 2 < reach * reach) return ds;
     }
   }
   return Infinity;
@@ -301,7 +321,7 @@ function chooseLine(d, near, v, ctx) {
     if (inSlipstream(near, q)) slip = true;
     const r = q.s - near.s;
     if (r <= -(2 * CAR.halfLength - .5) || r > 150) continue;
-    const sh = playerShape(q);
+    const sh = q.shape ??= playerShape(q); // (one shape a tick, whoever asks: the views are made anew each tick)
     if (sh) shape.push({ ...sh, focus: q === P });
   }
   const straight = Math.abs(turnOf(route, near.s, 0, R.boost.straight)) < .2;
@@ -400,6 +420,12 @@ function chooseLine(d, near, v, ctx) {
   const moving = P && (P.speed ?? 0) > 3 && rel !== null && rel > -(2 * CAR.halfLength) && rel < length + 5;
   // (a moving car ahead: he follows it; beside him: he holds his line, door to door)
   if (moving) return { lane: rel > 2 * CAR.halfLength ? want : d.laneNow ?? near.d, why: rel > 2 * CAR.halfLength ? 'follow' : 'door', block: rel > 2 * CAR.halfLength ? P : null, boxed: null, slip };
+  // (in a big field a corner fills up: behind another racer who stands or crawls he waits his turn, or every car of the
+  // queue backs into the one behind it and nobody gets out. A racer who stays put is a stopped car again: he goes round.)
+  if (ctx.pack && bestRoom < W.boxed && (d.queued ?? 0) < PACK_DRIVE.queue) {
+    const front = carsOf(ctx).find((q) => q.s > near.s + .5 && q.s - near.s < 2 * CAR.halfLength + W.boxed && Math.abs(q.d - (best ?? want)) < 2 * CAR.halfWidth + .4);
+    if (front) return { lane: best ?? want, why: 'queue', block: front, boxed: null, slip };
+  }
   // (boxed: the side to back up toward is the one with a clear way round from a few metres back)
   let boxed = null;
   if (bestRoom < W.boxed) {
@@ -543,6 +569,7 @@ export function daxDrive(d0, ctx) {
   }
   // The line: what he wants, then a clear way to it.
   const line = chooseLine(d, near, v, ctx);
+  d.queued = line.why === 'queue' && moving < 3 ? (d.queued ?? 0) + dt : Math.max(0, (d.queued ?? 0) - dt / 2);
   if (line.why !== d.why && ['cell', 'slip', 'pass', 'inside'].includes(line.why)) tally(d, line.why);
   d.why = line.why;
   // (he moves across at a steady rate; slowly toward a car beside him)
@@ -560,7 +587,8 @@ export function daxDrive(d0, ctx) {
   const b = d.rc.boost;
   // A paid burst can run up to the same ceiling as the player's. Carry the extra speed down
   // the straight instead of immediately braking it away. Bends and traffic still take priority.
-  const target = DAX_DRIVE.top * pace;
+  // (chase: a car of a big field behind the player makes ground on the straights, field.mjs fieldChase; its bends stay at its own pace)
+  const target = DAX_DRIVE.top * pace * (1 + PACK_DRIVE.top * (ctx.chase ?? 0));
   const cruise = firing(b) || v > target + .5 ? tune.boostCeiling : target;
   const a = raceAutopilot(route, c, near, { lateral: DAX_DRIVE.lateral * pace * pace, cruise, lane: d.lane, drift: true, boost: false,
     pips: pipsReady(b), firing: firing(b), drifting: d.rc.drift.phase === 'drift', driftSpeed: st.driftSpeed ?? DAX_DRIVE.driftSpeed,
@@ -679,6 +707,25 @@ export function daxDrive(d0, ctx) {
 }
 
 /**
+ * How far past his counted metre a car of a big field is put back (m): a share of what he is behind the player, so a crash
+ * does not end his race. Never near the player, who would see it, and 0 in a small field or for a car ahead of him.
+ */
+export function rejoinGain(d, ctx) {
+  const behind = -(ctx.leadS ?? 0) * 20, R = PACK_DRIVE.rejoin; // (leadS counts 20 m a second: field.mjs)
+  if (!ctx.pack || !ctx.racing || behind < R.clear) return 0;
+  return Math.min(R.most, R.share * behind, behind - R.clear);
+}
+
+/** A rival's car put back on the course at route metre `s`, in his lane, at `speed` m/s; he meets no car for 1.5 s. ctx: route, targetOffset, ground, tireHeight. */
+export function putBack(d, s, { route, targetOffset, ground = () => 0, tireHeight = () => 0 }, why = null, speed = 8) {
+  const p = route.at(s, targetOffset(s));
+  const car = { ...makeCar(p.x, p.z, p.heading, ground(p.x, p.z)), speed };
+  return { ...d, car, prev: car, susp: restingSuspension(wheelSupports(car, tireHeight)), stuck: 0, stuckTimes: 0, reverse: 0, back: null, loose: null, rejoin: null, watch: null, watchHeld: 0,
+    sling: null, resets: d.resets + 1, watchResets: (d.watchResets ?? 0) + (why === 'no progress' ? 1 : 0), grace: 1.5, laneNow: null,
+    rc: settleRaceCar(d.rc), progress: { ...d.progress, s } };
+}
+
+/**
  * One tick of Dax: drive, the race car's drift and boost, the car step and the springs.
  * ctx: daxDrive's, and { world, obstacles (circles his car meets this tick: the street's, and the
  * player's parked car), feel(car, susp) (the road under each wheel: main.js surface.sample),
@@ -697,13 +744,11 @@ export function stepDax(d0, ctx) {
     // The last resort: back on the course 8 m behind his counted metre, in his lane, rolling.
     // (a car that made no progress is put back DAX_DRIVE.watch.past m past his counted metre: clear of whatever held him)
     const why = events.find((e) => e.type === 'reset').why;
-    const s = Math.max(24, d.progress.best + (why === 'flip' ? -8 : DAX_DRIVE.watch.past)), p = route.at(s, ctx.targetOffset(s));
-    const car = { ...makeCar(p.x, p.z, p.heading, ground(p.x, p.z)), speed: 8 };
-    d = { ...d, car, prev: car, susp: restingSuspension(wheelSupports(car, tireHeight)), stuck: 0, stuckTimes: 0, reverse: 0, back: null, loose: null, rejoin: null, watch: null, watchHeld: 0,
-      sling: null, resets: d.resets + 1, watchResets: (d.watchResets ?? 0) + (why === 'no progress' ? 1 : 0), grace: 1.5, laneNow: null,
-      rc: settleRaceCar(d.rc), progress: { ...d.progress, s } };
+    d = putBack(d, Math.max(24, d.progress.best + Math.max(why === 'flip' ? -8 : DAX_DRIVE.watch.past, rejoinGain(d, ctx))), ctx, why);
     return { dax: d, events, input, slip: false };
   }
+  // (chasing the player in a big field: PACK_DRIVE)
+  if (ctx.chase > 0) d.rc = { ...d.rc, boost: gainBoost(d.rc.boost, PACK_DRIVE.nosPerS * ctx.chase * dt, 'slip') };
   // In the player's draft: boost as the player gets it (boost.mjs, +5 a second).
   if (drive.slip) d.rc = { ...d.rc, boost: gainBoost(d.rc.boost, BOOST.gains.slipPerS * dt, 'slip') };
   // His drift and boost (race-car.mjs), composed into the tune of this tick.

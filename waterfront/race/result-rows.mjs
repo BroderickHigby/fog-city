@@ -4,3 +4,10 @@
 // rematch won by 20.6 s on a 2.9 km course).
 /** The Gap row, or none: `rematch` is { rival } for a rematch, else null. */
 export const gapRows = (gapM, rematch = null) => (rematch && rematch.rival !== 'dax' ? [] : [['Gap', Math.round(gapM) + ' m']]);
+
+/** The rows of a long order worth showing: the first `top`, and `around` cars each way of the player: [{ place, ...row }]. Eight cars or fewer: all. */
+export function orderWindow(rows, { top = 3, around = 2, all = 8 } = {}) {
+  const placed = rows.map((r, i) => ({ ...r, place: i + 1 })), me = placed.findIndex((r) => r.player);
+  if (placed.length <= all) return placed;
+  return placed.filter((r, i) => i < top || (me >= 0 && Math.abs(i - me) <= around));
+}
