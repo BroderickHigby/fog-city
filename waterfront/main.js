@@ -206,6 +206,7 @@ import { onlineStartMs } from './menu-starts/online.js';
 import { pageQuality } from './load-time/quality.js';
 import { HANDHELD_CANVAS_PX, handheldTexturePx } from './device-profile.mjs';
 import { sizeHandheld } from './air-perf/handheld-frame.js';
+import { installFirstVertex } from './air-perf/first-vertex.js';
 import { browserFrame, frameRatio } from './air-perf/browser-frame.js';
 import { lookLevelFromParams } from './look/settings.js';
 import { PRESETS, WEATHER_CHOICES, startingWeatherFor } from './art/presets.js';
@@ -347,6 +348,8 @@ async function start() {
     ...graphics.attributes, antialias: graphics.attributes.antialias && !low,
     ...(graphics.context && { context: graphics.context, canvas: graphics.context.canvas }),
   });
+  // (no copy of the index list for every draw call on Apple's graphics; ?firstVertex=0 to measure without)
+  const firstVertex = params.get('firstVertex') === '0' ? { on: false } : installFirstVertex(renderer);
   if (pageQuality.handheld) renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, Math.max(HANDHELD_CANVAS_PX, handheldTexturePx(params)));
   let playing = false;
   let airPerf;
@@ -407,7 +410,7 @@ async function start() {
   resizeView();
   new ResizeObserver(resizeView).observe(viewport);
   const lightBalance = installLightBalance({ renderer, scene, enabled: lightBalanceAllowed(params) });
-  if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), lightBalance: { ...lightBalance }, ready: (() => { try { const ci = city.info(); return { cityReady, firstPicture: startPicture.info(), latePrograms: lateWarm?.info() ?? null, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info(), near: ci.near, tiles: ci.tiles, far: ci.far && { loaded: ci.far.loaded, queued: ci.far.queued, loading: ci.far.loading } }; } catch { return null; } })() }); }
+  if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), firstVertex: firstVertex.on, lightBalance: { ...lightBalance }, ready: (() => { try { const ci = city.info(); return { cityReady, firstPicture: startPicture.info(), latePrograms: lateWarm?.info() ?? null, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info(), near: ci.near, tiles: ci.tiles, far: ci.far && { loaded: ci.far.loaded, queued: ci.far.queued, loading: ci.far.loading } }; } catch { return null; } })() }); }
   trackLoads({ scene, camera, renderer });
   airPhase.view = { scene, camera }; // (air-perf/texture-gate.js: far textures are small)
   // Cab models load alongside the city. They only sample its decks at render time.
