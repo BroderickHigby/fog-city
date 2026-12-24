@@ -57,7 +57,7 @@ export function lineFor(route, s, car = null) {
 let serial = 0;
 export const highfive = Object.freeze({
   id: 'highfive', size: 'small', family: 'close', weight: 1.1, along: false,
-  needs: Object.freeze({ width: 8, slopeMost: 0.08, clear: Object.freeze([30, 50]), room: 60, tall: 3 }),
+  needs: Object.freeze({ width: 8, slopeMost: 0.1, clear: Object.freeze([15, 28]), room: 40, tall: 3 }),
   start(env, at) {
     const { route, s } = at, N = FIVE.robots, off = lineFor(route, s, env.car()), key = 'street-five-' + ++serial + '-';
     if (off === null) return null;
