@@ -56,7 +56,9 @@ export function raceAutopilot(route, car, near, ctx = {}) {
     const k = Math.abs(turnBetween(route, s + d - AUTOPILOT.window / 2, s + d + AUTOPILOT.window / 2)) / AUTOPILOT.window; // curvature, 1/m
     if (k < 1e-4) continue;
     const corner = Math.sqrt(share * lateral / k);
-    limit = Math.min(limit, Math.sqrt(corner * corner + 2 * brakePlan * Math.max(0, d - 6)));
+    // (no braking where the wheels are off the road: a jump's flight, a crest's lip, courses.mjs airSpans)
+    const room = Math.max(0, d - 6 - (route.air?.(s, s + d) ?? 0));
+    limit = Math.min(limit, Math.sqrt(corner * corner + 2 * brakePlan * room));
   }
   // Steering: the velocity toward a point ahead on the lane.
   const look = clamp(lookMin + AUTOPILOT.lookPerMps * v, lookMin, AUTOPILOT.lookMax);
