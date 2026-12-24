@@ -101,7 +101,7 @@ const wear = (ribbon, streets) => /* glsl */ `
 // their contrast: old asphalt is even, and its stones are packed flush, so the scan's grain is halved.
 // Water fills the pores: a soaked street goes nearly as dark as blacktop, and its film is smooth
 // enough to carry the sky and the lamps (a pale base drowned them). Fog's damp stays below `soak`.
-export const AGED = Object.freeze({ from: 0.075, to: 0.112, contrast: 0.62, grain: 0.32, relief: 0.5, tint: 0.35,
+export const AGED = Object.freeze({ from: 0.075, to: 0.112, contrast: 0.62, wetContrast: 1.0, grain: 0.32, relief: 0.5, tint: 0.35,
   soak: Object.freeze([0.42, 0.72]), soaked: 0.75, gloss: 0.4, lowRough: 0.56 });
 const f = (x) => { const s = String(x); return s.includes('.') ? s : `${s}.0`; };
 const AGE_PARS = /* glsl */ `
@@ -121,7 +121,7 @@ const AGE = /* glsl */ `
       fcAgeAmt = fcBare;
       fcAgeSoak = fcBare * smoothstep( ${f(AGED.soak[0])}, ${f(AGED.soak[1])}, fcWet );
       vec3 fcAged = mix( vec3( 1.13, 1.0, 0.83 ), diffuseColor.rgb / fcL, ${f(AGED.tint)} )
-        * ${f(AGED.to)} * pow( fcToneL / ${f(AGED.from)}, ${f(AGED.contrast)} ) * pow( fcL / fcToneL, ${f(AGED.grain)} );
+        * ${f(AGED.to)} * pow( fcToneL / ${f(AGED.from)}, mix( ${f(AGED.contrast)}, ${f(AGED.wetContrast)}, fcAgeSoak ) ) * pow( fcL / fcToneL, ${f(AGED.grain)} );
       diffuseColor.rgb = mix( diffuseColor.rgb, fcAged * ( 1.0 - ${f(1 - AGED.soaked)} * fcAgeSoak ), fcBare );
     }
   }
@@ -149,5 +149,5 @@ export function installAsphaltWear(material, { streets = true, aged = true } = {
     }
     shader.fragmentShader = src;
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:asphalt-wear-v4${streets ? ':streets' : ''}${aged ? ':aged' : ''}`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:asphalt-wear-v5${streets ? ':streets' : ''}${aged ? ':aged' : ''}`;
 }

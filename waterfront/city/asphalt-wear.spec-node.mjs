@@ -94,6 +94,7 @@ test('a soaked old road goes dark and flat, fog and dry weather leave it alone, 
   assert.equal(step(WEATHER_LOOKS.clear.wet), 0);
   assert.equal(step(WEATHER_LOOKS.fog.wet), 0);
   assert.equal(step(WEATHER_LOOKS.dusk.wet), 1);
+  assert.ok(AGED.wetContrast > AGED.contrast, 'cracks and patches stay visible in the dark');
   assert.ok(AGED.soaked < 1 && AGED.grain < AGED.contrast);
   for (const city of [full, low]) {
     const src = compile(city.shared.roadUv);
