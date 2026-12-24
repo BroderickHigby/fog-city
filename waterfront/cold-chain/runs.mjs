@@ -57,7 +57,7 @@ export const RUNS = Object.freeze({
     drop: Object.freeze({ x: -100.3, z: 1626.9, mark: Object.freeze({ x: -97.3, z: 1629.8 }), street: 'South Park', district: 'financial-district-south-beach', name: 'Brioche Labs', area: 'South Park' }),
     /** The words: the page's line, the offer's line, the run's first line, the button, the cargo's word in the record, the page's lesson. */
     offer: 'A starter older than the bridge, for an $18-toast startup.',
-    card: 'Deliver the dough warm', go: 'Keep it green', button: 'Buy \u00b7 $6', short: 'Starter',
+    card: 'Deliver the dough warm', go: 'Keep it green', button: 'Buy $6', short: 'Starter',
     tip: 'a sprint cools it, a stop warms it.',
   }),
   bricks: Object.freeze({
@@ -117,16 +117,20 @@ const KICK_WORD = Object.freeze({ stop: 'Hard stop!', landing: 'Landing!', crash
 export const bumpLine = (kick, heat) => (KICK_WORD[kick] ?? 'Bump!') + ' +' + Math.max(1, Math.round(heat)) + '\u00b0';
 
 /**
- * What happens to the cargo on the way: `words` on the card and `heat` (°C) over JOLT_S. The starter's come cold and hot in
- * turn; the chips only ever get hotter.
+ * What happens to the cargo on the way: `words` on the card and `heat` (°C) over JOLT_S. The starter's come from both
+ * sides (SIDES), each strong enough to push it from the middle of the green over its edge, so each asks for the throttle;
+ * the chips only ever get hotter.
  */
 export const EVENTS = Object.freeze({
   dough: Object.freeze([
-    Object.freeze([['Fog bank!', -1.7], ['Bay gust!', -1.7], ['Freezer!', -2.2]]),
-    Object.freeze([['Steam vent!', 1.7], ['Pizza oven!', 2.2], ['Taco truck!', 1.7]]),
+    Object.freeze([['Fog bank!', -2.4], ['Bay gust!', -2.4], ['Freezer!', -2.7]]),
+    Object.freeze([['Steam vent!', 2.4], ['Pizza oven!', 2.7], ['Taco truck!', 2.4]]),
   ]),
   bricks: Object.freeze([Object.freeze([['Benchmark!', 4], ['Live demo!', 4], ['Big update!', 3], ['CEO mining!', 5]])]),
 });
+/** The starter's sides in turn, cold (0) or hot (1), now and then the same one twice: a driver who answers none of them
+ * is out of the green before long (simulated: 79 points on average at a steady 40 mph, 85 for who answers the card). */
+const SIDES = '11010010';
 /** A jolt's length (s), the first one after the start and the time between two (s, at least and at most). */
 export const JOLT_S = 2;
 export const FIRST_JOLT_S = 14;
@@ -139,7 +143,7 @@ function chance(serial, n) {
 }
 /** Event number `n` of run `id`: { words, heat, wait (s until the next) }. */
 export function eventOf(id, serial, n) {
-  const sides = EVENTS[id], list = sides[(n + serial) % sides.length];
+  const sides = EVENTS[id], list = sides.length > 1 ? sides[Number(SIDES[(n + serial * 3) % SIDES.length])] : sides[0];
   const [words, heat] = list[Math.floor(chance(serial, 2 * n) * list.length)];
   return { words, heat, wait: JOLT_EVERY_S[0] + chance(serial, 2 * n + 1) * (JOLT_EVERY_S[1] - JOLT_EVERY_S[0]) };
 }
@@ -152,9 +156,11 @@ export const AHEAD_S = 5;
 const FAST = 20;
 /**
  * The one line on the card: what to do now for cargo `t` °C that changes by `rate` °C a minute, at `speed` m/s. Once the
- * cargo comes back toward its range the order says so, so the player sees that it works.
+ * cargo comes back toward its range the order says so, so the player sees that it works. `last`: the line before; the
+ * starter's order holds until the needle is near the middle of the green, ready for the next jolt from either side.
  */
-export function orderLine(run, t, rate = 0, speed = 0) {
+const COOLING = new Set(['Speed up', 'Hot! Speed up', 'Cooling down', 'Go by the bay']), WARMING = new Set(['Slow down', 'Cold! Slow down', 'Warming up']);
+export function orderLine(run, t, rate = 0, speed = 0, last = '') {
   const soon = t + (rate / 60) * AHEAD_S;
   if (run === 'dough') {
     const [lo, hi] = CARGO.dough.band;
@@ -162,6 +168,9 @@ export function orderLine(run, t, rate = 0, speed = 0) {
     if (t < lo) return soon > t + 0.05 ? 'Warming up' : 'Cold! Slow down';
     if (soon > hi) return 'Speed up';
     if (soon < lo) return 'Slow down';
+    const mid = (lo + hi) / 2, near = (hi - lo) / 6;
+    if (COOLING.has(last) && t > mid + near) return soon < t ? 'Cooling down' : 'Speed up';
+    if (WARMING.has(last) && t < mid - near) return soon > t ? 'Warming up' : 'Slow down';
     return 'Just right';
   }
   const c = CARGO.bricks;

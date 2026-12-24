@@ -66,12 +66,24 @@ export function bigJarGeometry() {
     part(cyl(0.085, 0.085, 0.19, 18), '#b9d3d6', { y: 0.095 }),
     part(cyl(0.09, 0.09, 0.014, 18), '#d25a3c', { y: 0.125 }),
     part(cyl(0.089, 0.089, 0.01, 18), '#e6f0f0', { y: 0.186 }),
-    part(box(0.1, 0.06, 0.004), '#f4ead2', { y: 0.07, z: -0.087 }),
-    part(box(0.1, 0.06, 0.004), '#f4ead2', { y: 0.07, z: 0.087 }),
+    ...[-1, 1].flatMap((side) => [
+      part(box(0.1, 0.066, 0.004), '#f4ead2', { y: 0.066, z: side * 0.087 }),
+      part(new T.SphereGeometry(0.036, 12, 6), '#c98d4e', { y: 0.066, z: side * 0.09, sy: 0.62, sz: 0.1 }),
+      ...[-0.016, 0, 0.016].map((x) => part(box(0.006, 0.022, 0.004), '#fff3d8', { x, y: 0.07, z: side * 0.0945, rz: 0.5 })),
+    ]),
     part(cyl(0.092, 0.092, 0.012, 18), '#6f7a7c', { y: 0.006 }),
   ]);
 }
-export const starterGeometry = () => merge([part(new T.SphereGeometry(0.08, 18, 9, 0, Math.PI * 2, 0, HALF_PI), '#f1e2bd')]);
+/** (puffy, not a dome: one big bubble in the middle and seven around it, each its own size) */
+export function starterGeometry() {
+  const bubble = (r, colour, at) => part(new T.SphereGeometry(r, 12, 7), colour, at);
+  const parts = [part(cyl(0.079, 0.079, 0.02, 18), '#ead9b0', { y: 0.004 }), bubble(0.056, '#f6ead0', { y: 0.026, x: 0.006 })];
+  for (let i = 0; i < 7; i++) {
+    const a = (i * Math.PI * 2) / 7, r = 0.031 + 0.005 * ((i * 3) % 4) / 3;
+    parts.push(bubble(r, i % 2 ? '#efdfb8' : '#f6ead0', { x: Math.cos(a) * 0.052, y: 0.014, z: Math.sin(a) * 0.052 }));
+  }
+  return merge(parts);
+}
 const BIG = 2.7, RIM = 0.19;
 
 /** The pallet of compute bricks (its foot at y 0, about 0.9 by 0.56 m: it fits a cab's rear deck): a wooden pallet,
@@ -224,8 +236,8 @@ export function createCargoModel() {
   let riding = null, where = null, glow = 0;
   /** The starter in the big jar: sunk under the rim (cold), a low dome (right), swollen over the rim (hot). */
   function rise(k) {
-    const wide = 1 + 0.45 * Math.max(0, k - 0.5);
-    starter.scale.set(BIG * wide, BIG * (0.15 + 2.1 * k * k), BIG * wide);
+    const wide = 1 + 0.75 * Math.max(0, k - 0.4);
+    starter.scale.set(BIG * wide, BIG * (0.12 + 2.3 * k * k), BIG * wide);
     starter.updateMatrix();
   }
   return {

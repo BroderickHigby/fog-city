@@ -18,6 +18,7 @@ const CSS = `
 #cold-card.offer .cc-big{display:none}
 #cold-card .cc-arrow{width:12px;font-size:9px;letter-spacing:-1px;opacity:.9}
 #cold-card.over .cc-arrow{display:none}
+#cold-card.over .cc-clock{color:var(--z)}
 #cold-card .cc-main{flex:1;min-width:0}
 #cold-card .cc-line{display:block;min-width:0;text-wrap:balance;text-shadow:0 1px 2px rgba(0,0,0,.5)}
 #cold-card.run .cc-line{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

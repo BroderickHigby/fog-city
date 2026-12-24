@@ -403,8 +403,8 @@ export function createJudge({ hills = HILLTOPS, routes = ROUTES, sights = SIGHTS
       // ---- the cold chain runs: `day` is the city's calendar day of the run
       case 'coldchain':
         if (e.delivered && e.cents > 0) {
-          if (e.run === 'dough' && e.inBand >= 1) push(rec, out, 'cold-rise');
-          if (e.run === 'bricks' && e.utilization >= 100) push(rec, out, 'cold-cool');
+          if (e.run === 'dough' && e.grade === 'A') push(rec, out, 'cold-rise');
+          if (e.run === 'bricks' && e.utilization >= 100 && e.inBand >= 1) push(rec, out, 'cold-cool'); // (the utilization is rounded)
           if (Number.isSafeInteger(e.day) && (e.run === 'dough' || e.run === 'bricks')) {
             const day = e.day + ':';
             // (only today's runs are kept: another day's are dropped)

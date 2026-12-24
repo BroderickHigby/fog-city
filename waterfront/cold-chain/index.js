@@ -444,7 +444,7 @@ export function attachColdChain(ctx) {
       view.temp = shownTemp(run.id, temp); view.arrow = trendArrow(run.cargo.rate);
       // (one line: out of the car, how long is left; else what just happened; else what to do now)
       const say = flashLine(run);
-      const now = orderLine(run.id, temp, run.cargo.rate, st.driving && car ? Math.abs(Number(car.speed) || 0) : 0);
+      const now = orderLine(run.id, temp, run.cargo.rate, st.driving && car ? Math.abs(Number(car.speed) || 0) : 0, order.line);
       if (now !== order.line && (f.t - order.at >= ORDER_S || !order.line)) { order.line = now; order.at = f.t; }
       view.flash = run.out > 0 || Boolean(say);
       // (something the player has to act on: on a phone a note waits for it, loops/front.mjs)

@@ -280,8 +280,11 @@ export function attachMixer(ctx) {
     if (!view && !viewLoading && !viewFailed && Math.min(dCam, dBar) < LOAD_M && !ctx.world?.startArea) loadView();
     if (view) view.props.group.visible = dCam < PROPS_M;
 
+    // (a rider who waits in the car comes first: no party until they are dropped off)
+    const rider = st.fare === 'drop';
+
     // the first time near: what is on here
-    if (!record.told('near') && dBar < NOTE_M && !st.hold && !st.calm && !stops) {
+    if (!record.told('near') && dBar < NOTE_M && !st.hold && !st.calm && !stops && !rider) {
       record.tell('near');
       note({ key: 'mixer-near', title: 'Investor party: walk in', priority: 0, ms: 5000 });
     }
@@ -322,7 +325,7 @@ export function attachMixer(ctx) {
     // the light: over the bar before a run, over the player's own car during it (never in a race, a fare or a photo)
     if (view) {
       const { bar, out } = view.lights, running = party?.phase === 'run' ? party.run : null;
-      if (cam && !running && !stops && !st.calm && !offer && dCam < LOAD_M) updateBeam(bar, dCam, { opacity: 0.8 });
+      if (cam && !running && !stops && !st.calm && !rider && !offer && dCam < LOAD_M) updateBeam(bar, dCam, { opacity: 0.8 });
       else bar.visible = false;
       if (cam && running) {
         const { x, z } = running.cab;
@@ -339,7 +342,7 @@ export function attachMixer(ctx) {
     // the offer at the bar
     atBar = Boolean(w && party && party.phase !== 'run' && Math.hypot(w.x - BAR.x, w.z - BAR.z) <= START_M && !st.hold && !stops);
     const dCab = g.car ? Math.hypot(g.car.x - BAR.x, g.car.z - BAR.z) : Infinity;
-    offer = atBar && t >= overUntil ? (dCab <= CAB_MAX_M && !g.riding ? 'offer' : 'far') : null;
+    offer = atBar && !rider && t >= overUntil ? (dCab <= CAB_MAX_M && !g.riding ? 'offer' : 'far') : null;
     if (offer === 'offer' && padPressed()) act();
 
     // the card

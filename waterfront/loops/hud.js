@@ -34,8 +34,8 @@
 // (14), a live happening (15), a coin viewer in reach or in a look (16), a cold chain offer or run (17) or the
 // foggy mixer (21: its offer at the bar, then the run with the call clock). One of them shows at a time, beside the gig
 // line and the notes: the list is in front.mjs, and arrange() marks the others data-behind once a frame, after the
-// modules' own frames. On a phone held sideways a card the player's hands are on (the grip, a look, the mixer run)
-// holds the notes back (cardsHoldNotes()), so no note runs out unseen.
+// modules' own frames. On a phone held sideways a card the player's hands are on (the grip, a look, the mixer run,
+// a delivery that needs the throttle) holds the notes back (cardsHoldNotes()), so no note runs out unseen.
 //
 // Two more rules keep the columns off the game's own HUD:
 //   - a short desktop window (560 px high or less): the Playground button and the "Next" line sit under the
