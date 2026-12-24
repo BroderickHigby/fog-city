@@ -10,7 +10,9 @@ import { startFare } from './journey.mjs';
 /** The drop: Marine Dr short of the Fort Point gate (node n51483000), in the Presidio. */
 export const PRESIDIO_DROP = Object.freeze({ x: -7230, z: -1640, street: 'Marine Dr', label: 'Fort Point · Golden Gate Bridge', short: 'Fort Point' });
 /** The countdown: the dispatch clock, but never less than this pace (m/s) from pickup to drop. */
-export const PRESIDIO_PACE = 10;
+// (9 m/s: the novice bot, 13 m/s top speed with the Marina's lights and the Presidio bends, gets there in time;
+// the average bot has about 2.5 minutes to spare)
+export const PRESIDIO_PACE = 9;
 
 export function makeMarinaFare({ roads, world, parked, kerb, dispatch = createCityDispatch(roads, world, parked, kerb),
   car, viewer = car, sequence, canLoad, manual = true }) {

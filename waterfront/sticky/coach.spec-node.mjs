@@ -23,12 +23,11 @@ test('the first loop: each step shows once, in the order the player meets it', (
   frames.push([view({ fare: 'complete' }), .5]);
   const { coach, lines } = play(createCoach(), frames, 'keys');
   assert.equal(lines.length, STEPS.length, lines.join('\n'));
-  assert.match(lines[0], /Hold W/);
-  assert.match(lines[1], /A and D/);
-  assert.match(lines[2], /Space/);
-  assert.match(lines[3], /green circle/);
-  assert.match(lines[4], /Fort Point/);
-  assert.match(lines[5], /gold circle/);
+  assert.match(lines[0], /A and D/);
+  assert.match(lines[1], /Space/);
+  assert.match(lines[2], /green circle/);
+  assert.match(lines[3], /Fort Point/);
+  assert.match(lines[4], /gold circle/);
   assert.deepEqual(coach.seen, STEPS.map((s) => s.id));
   assert.equal(coach.current, null);
   // (a second loop in the same browser: nothing again)
@@ -37,10 +36,7 @@ test('the first loop: each step shows once, in the order the player meets it', (
 
 test('a line goes when its job is done or its time is up', () => {
   let r = stepCoach(createCoach(), view({ race: 'countdown' }), .1);
-  assert.match(r.line, /countdown/);
-  r = stepCoach(r.coach, view({ race: 'racing', raceT: 0 }), .1);
-  assert.equal(r.line, null, 'green: the launch line goes');
-  assert.equal(r.changed, true);
+  assert.equal(r.line, null, 'the grid has its own line');
   r = stepCoach(r.coach, view({ race: 'racing', raceT: 3 }), .1);
   assert.match(r.line, /Steer/);
   r = stepCoach(r.coach, view({ race: 'racing', raceT: 11 }), 8);
@@ -49,10 +45,10 @@ test('a line goes when its job is done or its time is up', () => {
 
 test('the words of the device in the hands', () => {
   for (const device of ['keys', 'touch', 'pad']) {
-    const r = stepCoach(createCoach(), view({ race: 'grid' }), .1, device);
-    assert.ok(r.line.includes(CONTROLS[device].gas), device + ': ' + r.line);
+    const r = stepCoach(createCoach(), view({ race: 'racing', raceT: 3 }), .1, device);
+    assert.ok(r.line.includes(CONTROLS[device].steer), device + ': ' + r.line);
   }
-  assert.equal(stepCoach(createCoach({ on: false }), view({ race: 'grid' }), .1).line, null);
+  assert.equal(stepCoach(createCoach({ on: false }), view({ race: 'racing', raceT: 3 }), .1).line, null);
 });
 
 test('the seen steps are kept on this device', () => {

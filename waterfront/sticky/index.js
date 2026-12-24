@@ -69,7 +69,10 @@ const CSS = `
 .sticky-card .choices{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}.sticky-card .choices button{flex:1 1 110px}
 .sticky-card .fares{font-size:13px;color:#c9d2cf;margin:8px 0 14px}
 .sticky-card .stars{font-size:30px;letter-spacing:.12em;color:#f7c774;margin:4px 0 2px}.sticky-card .stars .off{color:#46575a}
-#sticky-coach{max-width:min(460px,calc(100vw - 28px));margin:0 auto 8px;padding:9px 14px;border-radius:12px;background:rgba(15,26,29,.9);border:1px solid #f7c77466;color:#fbf2d9;font:600 15px/1.35 system-ui,sans-serif;text-align:center;pointer-events:none;box-shadow:0 6px 18px #0007}
+#sticky-coach{position:fixed;left:50%;top:38%;transform:translateX(-50%);z-index:25;width:max-content;max-width:min(460px,calc(100vw - 28px));padding:9px 14px;border-radius:12px;background:rgba(15,26,29,.9);border:1px solid #f7c77466;color:#fbf2d9;font:600 15px/1.35 system-ui,sans-serif;text-align:center;pointer-events:none;box-shadow:0 6px 18px #0007}
+.sticky-card[data-kind=sticky-run-card]{max-height:calc(100vh - 20px);overflow:auto}
+body.sticky-run-card #pg-layer{visibility:hidden}
+@media (max-height:420px){.sticky-card[data-kind=sticky-run-card]{padding:12px 16px 10px}.sticky-card[data-kind=sticky-run-card] h2{font-size:26px}.sticky-card[data-kind=sticky-run-card] .stars{font-size:22px;margin:0}.sticky-card[data-kind=sticky-run-card] ol{margin:6px 0 8px}.sticky-card[data-kind=sticky-run-card] li{padding:2px 8px}}
 .sticky-card .why{font-size:12px;color:#c9d2cf;margin-bottom:6px}.sticky-card .why b{color:#96f3d1;font-weight:600}.sticky-card .why s{color:#7d8b8c}
 #sticky-next{position:absolute;left:24px;bottom:calc(178px + env(safe-area-inset-bottom));background:rgba(15,26,29,.82);padding:6px 12px;border-radius:999px;font-size:13px}
 #sticky-next b{color:#f7c774}
@@ -273,7 +276,7 @@ export function attachSticky(ctx) {
       coachLine = r.line;
       coachBox.textContent = r.line ?? '';
       coachBox.hidden = !r.line;
-      if (r.line && !coachBox.isConnected) messages.append(coachBox);
+      if (r.line && !coachBox.isConnected) layer.append(coachBox);
     }
     // (the first loop is over: the coach's job is done for this browser)
     if (run.phase === 'done') { coach = { ...coach, on: false }; coachBox.hidden = true; coachLine = null; }

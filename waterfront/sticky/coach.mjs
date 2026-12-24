@@ -1,7 +1,8 @@
 // The Presidio run's short tutorial (owner, 2026-12-24: "Start at the Ferry Building with a short
 // tutorial", a demo "someone [can] play without you explaining anything"). No lesson screen: one line at a
 // time, at the moment the player needs it, in the words of the device in their hands, on the first loop
-// only. Each line goes when its job is done or its time is up, and never comes back.
+// only. Each line goes when its job is done or its time is up, and never comes back. The grid has its own
+// line ("Hold W to accelerate", race/start-hint), so the coach starts after the green light.
 // Pure: the state is plain data, times are seconds passed in, no DOM, no clock.
 
 /** The controls by device ('keys' | 'touch' | 'pad'). */
@@ -16,8 +17,6 @@ export const CONTROLS = Object.freeze({
  * for good; `show` is the most seconds it stays. `s` is the coach's view of the game (see coachView).
  */
 export const STEPS = Object.freeze([
-  { id: 'launch', show: 12, when: (s) => s.race === 'grid' || s.race === 'countdown', done: (s) => s.race === 'racing',
-    text: (c) => `Hold ${c.gas} through the countdown for a flying start` },
   { id: 'steer', show: 7, when: (s) => s.race === 'racing' && s.raceT > 2, done: (s) => s.raceT > 20,
     text: (c) => `Steer with ${c.steer}. ${cap(c.brake)} brakes. Beat the field to the Marina` },
   { id: 'drift', show: 6, when: (s) => s.race === 'racing' && s.raceT > 35, done: (s) => s.raceT > 90,
