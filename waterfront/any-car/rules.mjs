@@ -99,7 +99,7 @@ export function footGuide({ drivable = null, taxi = null, fare = false, racing =
   if (racing) return '';
   if (fare && taxi !== null) return 'Your fare is waiting · walk back to your car · ' + metres(taxi);
   if (drivable) return 'Gold ring: a ' + (drivable.name || 'car') + ' you can drive · ' + metres(drivable.d);
-  if (taxi !== null) return 'Taxi ' + metres(taxi) + ' away · drive it for fares and races · L Playground';
+  if (taxi !== null) return 'Your car ' + metres(taxi) + ' away · drive it for fares and races · L Playground';
   return '';
 }
 

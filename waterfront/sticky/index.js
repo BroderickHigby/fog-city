@@ -384,7 +384,7 @@ export function attachSticky(ctx) {
     document.body.classList.remove('sticky-shift');
     const { best, isBest } = store.shift(shift.cents, shift.fares.length);
     if (!shiftCardFits(get())) {
-      showFinishNote('Shift total ' + shiftDollars(shift.cents), shift.fares.length + (shift.fares.length === 1 ? ' fare' : ' fares') + (isBest ? ' · New best!' : ' · best ' + shiftDollars(best)), '', 'Taxi shift');
+      showFinishNote('Shift total ' + shiftDollars(shift.cents), shift.fares.length + (shift.fares.length === 1 ? ' fare' : ' fares') + (isBest ? ' · New best!' : ' · best ' + shiftDollars(best)), '', 'Shift');
       shift = createShift();
       return;
     }
@@ -484,7 +484,7 @@ export function attachSticky(ctx) {
       if (s) return { x: s.x, z: s.z, label: s.name, key: 'Explore' };
     }
     if (opening.grid) return { x: opening.grid.x, z: opening.grid.z, label: 'Race · Ferry Building', key: 'Race', race: true };
-    return { label: 'Find a fare', key: g.walking ? 'taxi, then E' : 'E' };
+    return { label: 'Find a fare', key: g.walking ? 'get in the car, then E' : 'E' };
   }
   function drawMarker(g, thing) {
     if (!mapCanvas || !thing || thing.x === undefined) return;
