@@ -35,8 +35,8 @@ export const RIVAL = Object.freeze({
 });
 /** The mouths of the two pipes on the wagon (m: right, up, back of its middle), and how far they lean back (rad). */
 export const MOUTHS = Object.freeze([Object.freeze([-0.62, 1.95, 2.75]), Object.freeze([0.62, 1.95, 2.75])]), LEAN = 0.72;
-/** The checkered flag on its roof, for whoever sees it from far off: cells of half a meter on a pole (m: right, up, back; w, h). */
-const FLAG = Object.freeze([{ x: -0.1, y: 3.6, z: 0.7, w: 0.15, h: 3.5, col: 0, color: '#ff5a2c' }, ...Array.from({ length: 15 }, (_, i) => ({ x: 0.23 + (i % 5) * 0.52, y: 3.75 + Math.floor(i / 5) * 0.5, z: 0.7, w: 0.52, h: 0.5, col: 1 + (i % 5), color: i % 2 ? '#ffffff' : '#14171b' }))]);
+/** The checkered flag on its roof, for whoever sees it from far off: a pole, then five strips of three cells of half a meter (up from the road; w, h: m). */
+const FLAG = Object.freeze([{ y: 3.6, w: 0.15, h: 3.5, color: '#ff5a2c' }, ...Array.from({ length: 15 }, (_, i) => ({ y: 3.75 + (i % 3) * 0.5, w: 0.52, h: 0.5, color: (Math.floor(i / 3) + (i % 3)) % 2 ? '#ffffff' : '#14171b' }))]);
 const TRAIL = 14, GLOW = Object.freeze({ isColor: true, r: 1.9, g: 1.8, b: 1.6 });
 
 const TOOT = cue('toot-toot', 0.2, [0, 0.19].flatMap((at) => [
@@ -281,9 +281,15 @@ export const rival = Object.freeze({
           const [x, y, z] = turned(q, MOUTHS[i][0], MOUTHS[i][1], MOUTHS[i][2]), w = 1.1 + 0.9 * fire + 0.15 * Math.sin(t * 53 + i);
           flames.put(i, c.x + x, y0 + y, c.z + z, hot, [w, long, w]); flames.tint(i, GLOW);
         }
+        let across = -0.1, back = 0.7, x0 = across, z0 = back, turn = q;
         for (let i = 0; i < FLAG.length; i++) {
-          const b = FLAG[i], wave = b.col ? 0.11 * b.col * Math.sin(t * 9 - b.col * 0.95) : 0, [x, y, z] = turned(q, b.x * small, 2 + (b.y - 2) * small, b.z + wave + b.col * 0.012 * pace);
-          flag.put(i, c.x + x, y0 + y + wave * 0.25, c.z + z, q, [b.w * small, b.h * small, b.col ? 0.05 : 0.09]);
+          const b = FLAG[i], strip = (i - 1) / 3;
+          if (i % 3 === 1) { // (each strip of the cloth hangs on the one before it: it waves, it never comes apart)
+            const a = Math.min(0.4, pace * 0.012) + (0.2 + 0.07 * strip) * Math.sin(t * 9 - strip * 0.95), dx = b.w * Math.cos(a), dz = b.w * Math.sin(a);
+            x0 = across + dx / 2; z0 = back + dz / 2; across += dx; back += dz; turn = times(q, about('y', -a));
+          }
+          const [x, y, z] = turned(q, x0 * small, 2 + (b.y - 2) * small, z0);
+          flag.put(i, c.x + x, y0 + y, c.z + z, turn, [b.w * small, b.h * small, 0.07]);
         }
         for (let i = 0; i < TRAIL; i++) {
           const p = trail[i], k = (t - p.t) / 1.5;
