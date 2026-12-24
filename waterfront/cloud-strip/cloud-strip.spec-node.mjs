@@ -27,6 +27,12 @@ test('the sky and its reflections share the strip', () => {
   assert.ok(!/texture2D\(\s*tStrip/.test(SKY_FUNCS), 'the bearing jumps behind the viewer, so the mip level is always given');
 });
 
+test('the wave that sizes the clouds closes behind the viewer', () => {
+  const [, rate] = STRIP_FUNCS.match(/tCloud, vec2\(u \* ([\d.]+) \+/);
+  const turns = 2 * Math.PI / STRIP.span * Number(rate);
+  assert.ok(Math.abs(turns - Math.round(turns)) < 1e-9, `${turns} waves in a whole turn`);
+});
+
 test('fog keeps its flat bank; the other weathers take the strip', () => {
   for (const id of WEATHER_IDS) {
     const share = PRESETS[id].clouds?.strip ?? 1;

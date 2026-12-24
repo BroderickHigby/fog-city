@@ -92,6 +92,7 @@ export const WEATHER_LOOKS = Object.freeze({
   fog: Object.freeze({ wet: 0.42, night: 0.6 }),
   clear: Object.freeze({ wet: 0.06, night: 0.04 }),
   morning: Object.freeze({ wet: 0.06, night: 0.08 }),
+  golden: Object.freeze({ wet: 0.06, night: 0.22 }),
   'blue-hour': Object.freeze({ wet: 0.06, night: 0.99 }),
   night: Object.freeze({ wet: 0.06, night: 1 }),
 });

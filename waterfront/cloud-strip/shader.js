@@ -19,11 +19,26 @@ uniform vec2 uStrip;      // share of the sky's low clouds drawn from the strip,
 export const STRIP_FUNCS = /* glsl */ `
 #define STRIP_TOP ${f(STRIP.top)}
 // lod: the mip level to read (the bearing jumps behind the viewer, so it cannot come from derivatives).
+// Crossing the city slides them past, as clouds some kilometres off do.
+vec4 fcStripAt(float u, float v, float lod) {
+  return v < 1.0 ? textureLod(tStrip, vec2(u, 1.0 - v), lod) : vec4(0.0);
+}
 vec4 fcStripClouds(vec3 d, float lod) {
   float el = asin(clamp(d.y, 0.0, 1.0));
   if (el >= STRIP_TOP) return vec4(0.0);
-  float u = atan(d.x, -d.z) * ${f(1 / STRIP.span)} + uStrip.y;
-  vec4 c = textureLod(tStrip, vec2(u, 1.0 - el / STRIP_TOP), lod);
+  vec2 look = fcFlat(d.xz);
+  float past = dot(cameraPosition.xz, vec2(-look.y, look.x));
+  float u = (atan(d.x, -d.z) + past / 7000.0) * ${f(1 / STRIP.span)} + uStrip.y;
+  // Two banks from one picture: the near one grows and shrinks with a slow wave, and a smaller one stands
+  // behind it, turned round and further away, so no two parts of the sky show the same row of clouds.
+  float wave = textureLod(tCloud, vec2(u * 0.5 + 0.13, 0.37), 3.0).r;
+  float tall = 0.62 + 0.9 * wave;
+  vec4 c = fcStripAt(u, el / STRIP_TOP * tall, lod);
+  float back = -(atan(d.x, -d.z) + past / 16000.0) * ${f(2 / STRIP.span)} + 0.41 - uStrip.y;
+  vec4 b = fcStripAt(back, el / STRIP_TOP * 2.1, lod + 1.0);
+  b = vec4(b.g, b.r, b.b, b.a);    // turned round: its left is the picture's right
+  float keep = b.a * (1.0 - c.a), whole = c.a + keep;
+  c = whole > 0.0 ? vec4((c.rgb * c.a + b.rgb * keep) / whole, whole) : vec4(0.0);
   if (c.a <= 0.004) return vec4(0.0);
   // Finer wisps on the edges, slowly moving, so a cloud is never quite the same twice.
   float wisp = textureLod(tCloud, vec2(u * 7.0 + uWindHigh.x * 3.0, el * 4.5), 0.0).b;
