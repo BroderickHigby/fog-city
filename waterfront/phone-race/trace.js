@@ -1,0 +1,32 @@
+// A short line about the game once a second, for tests on a real phone: seconds, frames, what is drawn, how much is
+// loaded. The app writes it into its own log (window.webkit), and the last lines stay in the page's storage, so what
+// happened before a stop can be read after it. Nothing leaves the device.
+const KEY = 'fogcity.phone.trace', KEEP = 180;
+
+export function createTrace({ on = true, page = globalThis } = {}) {
+  const began = performance.now(), lines = [];
+  const app = page.webkit?.messageHandlers?.fogcityTrace;
+  let frames = 0, worst = 0, last = 0, step = 'open';
+  function send(line) {
+    if (!on) return;
+    lines.push(line); if (lines.length > KEEP) lines.shift();
+    try { app?.postMessage(JSON.stringify(line)); } catch { /* not in the app */ }
+    try { localStorage.setItem(KEY, JSON.stringify(lines)); } catch { /* storage is optional */ }
+  }
+  const at = () => +((performance.now() - began) / 1000).toFixed(1);
+  return {
+    before: () => { try { return JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { return null; } },
+    /** A step of the loading, or anything worth a line of its own. */
+    step(name, more = {}) { step = name; send({ t: at(), step: name, ...more }); },
+    /** Every drawn frame: `ms` since the one before; `more` gives the numbers of the line. */
+    frame(ms, more) {
+      frames++; if (ms > worst) worst = ms;
+      const now = performance.now();
+      if (now - last < 1000) return;
+      const fps = last ? Math.round(frames * 1000 / (now - last)) : 0;
+      send({ t: at(), step, fps, worst: Math.round(worst), ...more() });
+      frames = 0; worst = 0; last = now;
+    },
+    lines: () => [...lines],
+  };
+}

@@ -1,0 +1,163 @@
+// The small phone game: one race from the Ferry Building to Marina Boulevard, and nothing else. All of it is loaded
+// before the race, one thing after the other, and nothing is loaded while you drive: the memory it needs does not grow.
+//
+// For tests, in the address:
+//   ?drive=1          the race starts and drives by itself, again and again (&minutes=10: until then)
+//   ?parts=road,city  only these parts of the street (street.js PARTS); ?parts= none
+//   ?cars=6 &sky=0 &shadows=0 &ratio=1.5 &pictures=low   fewer or lighter things
+//   ?perf=1           window.__phoneRace: the game's own objects, to look into it
+import * as T from 'three';
+import { createPhoneRace, DT, HZ } from './race.mjs';
+import { FILES, readPhoneRace } from './data/read.mjs';
+import { addReflection, createScene, createSky, loadSurfaces } from './scene.js';
+import { loadStreet } from './street.js';
+import { createPlayerCar, PLAYER_RIG } from './cars.js';
+import { createChase } from '../chase.js';
+import { createPackView } from '../race/pack-view.js';
+import { createControls } from './controls.js';
+import { createHud } from './hud.js';
+import { createSound } from './sound.js';
+import { createTrace } from './trace.js';
+
+const query = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
+const number = (key, fallback) => { const v = Number(query.get(key)); return query.has(key) && Number.isFinite(v) ? v : fallback; };
+const DATA = import.meta.glob('./data/*.{json,bin}', { eager: true, query: '?url', import: 'default' });
+const STREET = new URL('./street/', document.baseURI).href;
+const drives = query.get('drive') === '1', minutes = number('minutes', 0), shadows = query.get('shadows') !== '0';
+const parts = query.has('parts') ? new Set(query.get('parts').split(',').filter(Boolean)) : null;
+
+const hud = createHud(), trace = createTrace(), sound = createSound();
+let failed = false;
+/** It could not load, or the picture was lost: one sentence and one button. It never starts again by itself. */
+function fail(error) {
+  if (failed) return;
+  failed = true;
+  console.error(error);
+  trace.step('fail', { why: String(error?.message ?? error).slice(0, 160) });
+  hud.show('fail'); sound.away(true);
+}
+$('retry').onclick = () => location.reload();
+addEventListener('error', (e) => { if (hud.screen === 'load') fail(e.error ?? e.message); });
+addEventListener('unhandledrejection', (e) => { if (hud.screen === 'load') fail(e.reason); });
+
+const file = async (name, how) => {
+  const response = await fetch(DATA[`./data/${name}`]);
+  if (!response.ok) throw new Error(`${response.status} ${name}`);
+  return response[how]();
+};
+
+async function boot() {
+  hud.show('load'); trace.step('open', { screen: `${innerWidth}x${innerHeight}@${devicePixelRatio}`, drive: drives });
+  const steps = ['data', 'light', 'surfaces', 'street-files', 'street-pictures', 'street-shapes', 'cars', 'ready'];
+  const step = (name, more) => { trace.step(name, more); hud.loading((steps.indexOf(name) + 1) / steps.length); };
+
+  const [pack, boundary, street, raceFile] = await Promise.all([file(FILES[0], 'arrayBuffer').then((b) => new Uint8Array(b)), ...FILES.slice(1).map((name) => file(name, 'json'))]);
+  const data = readPhoneRace({ pack, boundary, street, race: raceFile });
+  const race = createPhoneRace(data, { seed: number('seed', 1), cars: Math.max(2, Math.min(8, number('cars', 6))) });
+  step('data');
+
+  const view = createScene($('view'), { ratio: number('ratio', 2), shadows }), { renderer, scene, camera } = view;
+  renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fail(new Error('graphics lost')); });
+  const light = query.get('sky') === '0' ? null : createSky(view, { shadows });
+  if (!light) { scene.background = new T.Color('#8fb4cf'); scene.add(new T.HemisphereLight('#dbe8f2', '#6d675c', 2.4)); }
+  await addReflection(view);
+  step('light');
+  const shared = await loadSurfaces({ pictures: query.get('pictures') === 'low' ? 'low' : 'high' });
+  step('surfaces');
+  const streetView = await loadStreet({ renderer, shared, base: STREET, parts, shadows, step });
+  scene.add(streetView.group);
+  const player = await createPlayerCar(view, { lift: .205 });
+  const rivals = createPackView({ scene, vehicleSurface: null, light: true });
+  rivals.prepare(race.rivals.map((it) => ({ key: it.key, entry: it.entry })));
+  step('cars', streetView.info());
+
+  const follow = createChase(camera, data.world);
+  Object.assign(follow.rig, PLAYER_RIG);
+  const fx = follow.race = { on: 0, drift: 0, swing: 0, kick: 0, fov: 0, shake: 0, slide: 0, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, seconds: 0 };
+  const controls = createControls({ steer: $('steer'), buttons: [...document.querySelectorAll('#hands button')] });
+
+  const began = performance.now(), IDLE = Object.freeze({ throttle: 0, brake: 1, steer: 0, drift: false, boost: false });
+  let last = began, waiting = 0, held = false, reset = true, input = IDLE, clock = 0, over = 0, done = false, padDown = false, rounds = 0;
+  function go() {
+    if (race.phase === 'grid') race.start(); else if (race.phase === 'done') race.again(); else return;
+    rounds++; reset = true; over = 0; controls.clear(); sound.start(); hud.show('race');
+  }
+  function tick() {
+    const c = race.car, own = race.phase === 'race' || race.phase === 'count';
+    input = drives ? race.autopilot() : own ? controls.read(c.speed, DT) : IDLE;
+    race.step(input);
+    sound.step(race.car, race.phase === 'race' ? input : IDLE, race, DT);
+    for (const e of race.events) {
+      if (e.type === 'back') reset = true;
+      if (e.type === 'hit') fx.shake = Math.min(1, e.speed / 14);
+      if (e.type === 'finish') { hud.finish(race.place, race.seconds); hud.show('finish'); trace.step('finish', { round: rounds, place: race.place, seconds: +race.seconds.toFixed(1) }); over = 0; }
+    }
+    if (race.phase === 'done') { over += DT; if (drives && over > 4 && !done) go(); }
+  }
+  const viewer = { x: 0, z: 0, dx: 0, dz: 0 }, forward = new T.Vector3(), look = { yaw: 0, pitch: 0 };
+  function draw(alpha, dt) {
+    clock += dt;
+    const { pose, springs } = race.pose(alpha), racing = race.phase === 'race' || race.phase === 'done', title = race.phase === 'grid';
+    player.place(pose, springs, dt);
+    // The camera: low in front of the car on the first picture, then behind it.
+    const ease = 1 - Math.exp(-dt * 3), boost = race.boost.firing ? 1 : 0;
+    fx.on += ((title ? 0 : 1) - fx.on) * ease; fx.kick += (boost - fx.kick) * (1 - Math.exp(-dt * (boost ? 6 : 2.5)));
+    fx.drift += ((race.drifting ? 1 : 0) - fx.drift) * ease; fx.shake *= Math.exp(-dt * 6); fx.seconds = clock;
+    look.yaw = title ? 2.62 + Math.sin(clock * .16) * .16 : 0; look.pitch = title ? -.13 : 0;
+    follow(pose, dt, reset, springs.offset ?? 0, title ? look : undefined); reset = false;
+    camera.updateMatrixWorld();
+    camera.getWorldDirection(forward);
+    Object.assign(viewer, { x: camera.position.x, z: camera.position.z, dx: forward.x, dz: forward.z });
+    rivals.frame(race.rivals.map((it) => { const at = race.rivalPose(it, alpha); return { key: it.key, entry: it.entry, pose: at.pose, susp: at.springs }; }), viewer);
+    streetView.setPlace(race.progress.best); streetView.update(camera, clock);
+    if (light) { light.sky.update(dt, camera, clock); light.aimShadow(pose); }
+    renderer.info.reset();
+    renderer.render(scene, camera);
+    if (!title) { hud.race(race, pose.speed); hud.count(race.count); }
+    sound.frame(racing);
+  }
+  const numbers = () => {
+    const { render, memory, programs } = renderer.info;
+    return { phase: race.phase, round: rounds, s: Math.round(race.progress.best), mph: Math.round(race.car.speed * 2.237), place: race.place, draws: render.calls, triangles: render.triangles, textures: memory.textures, geometries: memory.geometries, programs: programs?.length ?? 0, held };
+  };
+  function frame(now) {
+    if (failed) return;
+    requestAnimationFrame(frame);
+    const ms = now - last; last = now;
+    if (!held && !done) {
+      waiting = Math.min(waiting + ms / 1000, 5 * DT);
+      while (waiting >= DT) { tick(); waiting -= DT; }
+      draw(waiting / DT, Math.min(.1, ms / 1000));
+    }
+    const pad = controls.padStart(); // (the main button of a controller presses the button on the screen)
+    if (pad && !padDown) { if (held) hold(false); else go(); }
+    padDown = pad;
+    if (document.body.dataset.hand !== controls.hand) document.body.dataset.hand = controls.hand;
+    trace.frame(ms, numbers);
+    if (minutes && !done && performance.now() - began > minutes * 60000) { done = true; trace.step('done', numbers()); hud.show('title'); }
+  }
+  // The app goes away: everything waits, and goes on with a tap.
+  function hold(on) {
+    if (held === on) return;
+    held = on; $('hold').hidden = !on; sound.away(on); controls.clear(); waiting = 0;
+    trace.step(on ? 'away' : 'back');
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hold(true); else if (drives || hud.screen === 'title') hold(false); });
+  $('hold').onclick = () => { sound.start(); hold(false); };
+  $('go').onclick = go; $('again').onclick = go;
+  $('sound').onclick = () => { sound.start(); sound.on = !sound.on; $('sound').setAttribute('aria-pressed', String(sound.on)); };
+  $('sound').setAttribute('aria-pressed', String(sound.on));
+  document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && hud.screen !== 'race' && !e.repeat) { e.preventDefault(); if (held) hold(false); else go(); } });
+
+  // Every shader and picture is made ready behind the loading picture: the first metres of the race do not stop for them.
+  tick(); draw(1, DT); reset = true;
+  await renderer.compileAsync(scene, camera);
+  for (let i = 0; i < 3; i++) { await new Promise(requestAnimationFrame); draw(1, DT); }
+  if (query.get('perf') === '1') window.__phoneRace = { race, renderer, scene, camera, street: streetView, light, trace, hud, sound, player, rivals, view, T, draw, tick, go, hold, HZ };
+  step('ready', numbers());
+  if (failed) return;
+  hud.show('title'); last = performance.now();
+  requestAnimationFrame(frame);
+  if (drives) setTimeout(go, 1500);
+}
+boot().catch(fail);
