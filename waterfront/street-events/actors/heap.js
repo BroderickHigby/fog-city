@@ -4,9 +4,9 @@
 import * as T from 'three';
 import { merged, part } from './shapes.js';
 
-const GLOW = 1.7;
+const GLOW = 1.5;
 const gold = (name) => new T.Color(name).multiplyScalar(GLOW);
-const FACE = gold('#ffd24a'), RIM = gold('#c97a06'), DEEP = gold('#e39a17');
+const FACE = gold('#ffbe1a'), RIM = gold('#b86a00'), DEEP = gold('#d98a08');
 
 export function heapGeometry() {
   const parts = [part(new T.SphereGeometry(0.75, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 1.22, 0.62), DEEP, [0, 0, 0.14])];

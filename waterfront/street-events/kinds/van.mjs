@@ -20,6 +20,7 @@ export const VAN = Object.freeze({
   apart: 1.75, apartLeast: 17, apartMost: 48, // the room it likes to keep: s of the player's road, within these m
   far: 60, lost: 150, // further ahead than `far` it waits for the player; further away than `lost` for `lostS`: it is over (m)
   lostS: 3.5, frontS: 5, // s: out of reach; so long with the player in front of it
+  off: 32, offS: 5, // the player so far from its street for so long has turned off (m, s)
   swing: 7.4, // the weave: s from one side to the other and back
   rate: 2.6, // it moves across the road no faster than this (m/s)
   purse: 34, every: 0.6, slowly: 1.5, // coins in it; s between two, and while the player is far
@@ -74,6 +75,7 @@ const BACK = 2.31, HINGE = 0.93, DOOR = [0.92, 1.5, 0.06], FOOT = 0.42; // the b
 export const van = Object.freeze({
   id: 'van', size: 'big', family: 'chase', weight: 1.1, along: false,
   needs: Object.freeze({ width: 8, slopeMost: 0.17, room: 130, tall: 4 }),
+  fit: (places) => (places.sideStreet() ? 1.4 : 0.7), // (best where it can come out of a side street)
   start(env, at) {
     const player = env.car(), pace = Math.max(7, Math.abs(player.speed)), first = pace * VAN.runUp + VAN.before;
     const { traffic } = env, out = env.places.sideStreet(first, first + VAN.window);
@@ -109,18 +111,18 @@ export const van = Object.freeze({
     for (const i of [5, 6]) boxes.tint(i, '#26313a');
 
     let t = 0, phase = out ? 'side' : 'calm', out0 = 0, nearAt = null, dryAt = null, thrown = 0, bursts = 0, picked = 0;
-    let next = 0, think = 0, dist = Infinity, behind = 0, wish = 0, seen = pace, phi = 0, side = 1, awayS = 0, frontS = 0, quiet = 0, hurry = 0, hey = 0, hitWas = 0, open = 0, hold = Infinity, grown = 0, last = null, how = null, room = 1, bump = 0;
+    let next = 0, think = 0, dist = Infinity, lead = 0, aside = 0, wish = 0, seen = pace, phi = 0, side = 1, awayS = 0, frontS = 0, offS = 0, quiet = 0, hurry = 0, hey = 0, hitWas = 0, open = 0, hold = Infinity, grown = 0, last = null, how = null, room = 1, bump = 0;
     const bands = [];
 
     /** One coin out of the back: it lands a little behind the van, in the line the van drew. */
     function pour() {
-      const c = v.state, s = Math.sin(c.heading), k = Math.cos(c.heading), ahead = behind < -3 ? 1 : -1; // (the player got in front: over the roof to them)
+      const c = v.state, s = Math.sin(c.heading), k = Math.cos(c.heading), ahead = lead < -3 ? 1 : -1; // (the player got in front: over the roof to them)
       const x = c.x + s * ahead * 2.6, z = c.z - k * ahead * 2.6, sp = ahead > 0 ? c.speed + 9 : c.speed * 0.5, drift = (env.rand() - 0.5) * 0.7;
       if (env.people({ x, z }).some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 3)) return;
       loot.drop(x, c.y + 1.25, z, { vx: s * sp + k * drift, vz: -k * sp + s * drift, vy: ahead > 0 ? 7 : 3.2 + env.rand() });
       thrown++;
       env.sound.play(PLINK, c);
-      if (thrown % 2) env.actors.confetti.burst(x, c.y + 1.4, z, { n: 2, up: 2.4, out: 1.2, along: [s * c.speed * 0.4, -k * c.speed * 0.4], colors: NOTES, size: 0.34 });
+      env.actors.confetti.burst(x, c.y + 1.3, z, { n: 6, up: 3.4, out: 1.5, along: [s * c.speed * 0.55, -k * c.speed * 0.55], colors: SPRAY, size: 0.26 });
     }
     /** A bump: a fountain of coins over the roof, coming down on the road ahead of the player. */
     function jump() {
@@ -137,7 +139,8 @@ export const van = Object.freeze({
     }
     /** How far across the road the van goes now: along its weave, round what stands or comes there. */
     function steer(car) {
-      const c = v.state, pos = v.path.nearest(c.x, c.z), street = v.path.street(pos.s + 8), own = v.path.lane(pos.s) === across ? plain.lane(pos.s) : v.path.lane(pos.s);
+      const c = v.state, pos = v.path.nearest(c.x, c.z), me = v.path.nearest(car.x, car.z), street = v.path.street(pos.s + 8), own = plain.lane(pos.s);
+      lead = pos.s - me.s; aside = me.dist; // (along its road: how far ahead of the player it is, and how far off it they are)
       room = roomIn(street.width);
       bands.length = 0; hold = Infinity;
       let coming = false, first = Infinity;
@@ -153,9 +156,9 @@ export const van = Object.freeze({
         if (Math.abs(f.across) < wide) first = Math.min(first, f.along);
       };
       for (const o of traffic.vehicles) if (o !== v && o.active && !o.taken && !o.gone) look(o.state, 2.5);
-      if (behind < 0) look(car, 2.7);
+      if (lead < 0) look(car, 2.7);
       const mid = street.oneway ? 0 : 0.35, weave = clamp(mid + side * Math.sin(phi) * Math.min(room, 2.3), -room, room);
-      const to = phase === 'side' && pos.s < VAN.mouthS + 8 ? own : free(coming ? Math.max(own * 0.7, weave) : weave, bands, room);
+      const to = phase === 'side' || phase === 'calm' || (out && t - out0 < 0.7) ? own : free(coming ? Math.max(own * 0.7, weave) : weave, bands, room);
       if (to !== null) {
         hold = Infinity;
         // (there is a way past, and road enough to get into it: it takes it, and does not stop behind them as the traffic would)
@@ -173,7 +176,7 @@ export const van = Object.freeze({
       const c = v.state;
       env.sound.play(DRY, c);
       env.sound.play(CLACK, c, { after: 0.55 });
-      if (behind > -3 && dist < VAN.far * 1.6) { // (the big one, to where the player will be)
+      if (lead > -3 && dist < VAN.far * 1.6) { // (the big one, to where the player will be)
         const s = Math.sin(c.heading), k = Math.cos(c.heading), aside = clamp(-inFront(car, c.x, c.z).across, -3, 3);
         const sp = Math.max(c.speed * 0.62, 2);
         loot.drop(c.x, c.y + 3.6, c.z, { vx: s * sp + k * aside * 0.7, vz: -k * sp + s * aside * 0.7, vy: 5, cents: VAN.last, size: VAN.lastSize });
@@ -191,14 +194,18 @@ export const van = Object.freeze({
         if (done) return null;
         const over = (word) => { done = true; how = picked || bursts ? 'joined' : word; back(); if (phase !== 'dry') { phase = 'dry'; dryAt = t; } return how; };
         const c = v.state;
-        if (!lent || !traffic.vehicles.includes(v) || v.taken || v.gone || Math.abs(c.x) > 5e4) { lent = false; phase = 'none'; return over(meeting.seen > 2 ? 'passed' : 'lost'); }
-        if (v.path !== mine) { plain = v.path; mine = v.path = { ...plain, lane }; } // (it came to the end of its road and has a new one)
+        if (lent && (!traffic.vehicles.includes(v) || v.taken || v.gone || Math.abs(c.x) > 5e4)) { // (a restart, a race, the player at its wheel: it is not ours any more)
+          lent = false;
+          if (last === null) { phase = 'none'; return over(meeting.seen > 2 ? 'passed' : 'lost'); }
+          dryAt = -9; // (only the big coin is left to wait for)
+        }
+        if (lent && v.path !== mine) { plain = v.path; mine = v.path = { ...plain, lane }; } // (it came to the end of its road and has a new one)
         meeting.step(dt, c, car);
-        dist = meeting.distance; behind = meeting.ahead;
+        dist = meeting.distance;
         seen += (Math.abs(car.speed) - seen) * Math.min(1, dt / 1.2);
         phi += dt * 2 * Math.PI / VAN.swing;
         quiet -= dt; hurry -= dt; bump = Math.max(0, bump - dt * 1.6);
-        if ((think -= dt) <= 0) { think = 1 / 15; wish = steer(car); }
+        if (lent && (think -= dt) <= 0) { think = 1 / 15; wish = steer(car); }
         across += clamp(wish - across, -VAN.rate * dt, VAN.rate * dt);
         if (nearAt === null && dist < 70 && phase === 'flee') nearAt = t;
 
@@ -211,11 +218,11 @@ export const van = Object.freeze({
           v.cruise = 6;
           if (dist < Math.max(VAN.near, seen * 4.5)) begin(c);
         } else if (phase === 'flee') {
-          const flee = behind > 0 ? fleeSpeed(dist, seen) : clamp(seen + 4, 8, VAN.fast);
+          const flee = lead > 0 ? fleeSpeed(dist, seen) : clamp(seen + 4, 8, VAN.fast);
           v.cruise = hurry > 0 ? Math.min(VAN.fast + 3, Math.max(flee, seen * 1.25 + 2)) : t - out0 < 2.5 && out ? Math.max(12, flee) : flee;
         }
         // (no way past those who stand ahead: it stops with room to pull out)
-        if (hold < Infinity && phase !== 'side') v.cruise = Math.min(v.cruise, Math.sqrt(Math.max(0, 6.4 * (hold - 11))));
+        if (lent && hold < Infinity && phase !== 'side') v.cruise = Math.min(v.cruise, Math.sqrt(Math.max(0, 6.4 * (hold - 11))));
         // a bump: it coasts for a moment only, and the money jumps
         if (v.hitTime > hitWas + 0.05 && gapTo(car, c.x, c.z) < 4 && phase === 'flee' && quiet <= 0 && bursts < VAN.bursts) jump();
         if (v.hitTime > 0.3) v.hitTime = 0.3;
@@ -226,13 +233,14 @@ export const van = Object.freeze({
           if (dist > VAN.far * 1.4 && (hey -= dt) <= 0) { hey = 3.2; env.sound.play(HEY, c); }
           if (thrown >= VAN.purse || (nearAt !== null && t - nearAt > VAN.chaseS) || t > VAN.allS) dry(car);
           awayS = dist > VAN.lost ? awayS + dt : 0;
-          frontS = behind < -12 ? frontS + dt : 0;
-          if (awayS > VAN.lostS) return over(meeting.seen > 2 ? 'left' : 'lost');
+          offS = aside > VAN.off ? offS + dt : 0;
+          frontS = lead < -12 && !offS ? frontS + dt : 0;
+          if (awayS > VAN.lostS || offS > VAN.offS) return over(meeting.seen > 2 ? 'left' : 'lost');
           if (frontS > VAN.frontS && dist > 25) return over('passed');
           return null;
         }
         if (phase === 'dry') {
-          v.cruise = Math.max(9, Math.min(13, c.speed));
+          if (lent) v.cruise = Math.max(9, Math.min(13, c.speed));
           if (t - dryAt > VAN.dryS) back();
           if (last === null ? t - dryAt > VAN.dryS : t - last > VAN.wait || loot.left === 0) return over(nearAt === null ? 'left' : 'passed');
           return null;
@@ -259,10 +267,10 @@ export const van = Object.freeze({
           put(boxes, 3 + k, mount(pose, [hinge + dx * DOOR[0] / 2, FOOT + DOOR[1] / 2, BACK + 0.04 + dz * DOOR[0] / 2], q), DOOR);
           put(boxes, 5 + k, mount(pose, [hinge + dx * DOOR[0] * 0.52, FOOT + DOOR[1] * 0.74, BACK + 0.04 + dz * DOOR[0] * 0.52], q), [0.56, 0.44, 0.085]);
         }
-        put(boxes, 0, mount(pose, [0, FOOT + 0.76, BACK - 0.01]), [1.78, 1.52, 0.05]); // the dark inside, its gold floor, the post on the roof
-        put(boxes, 1, mount(pose, [0, FOOT + 0.03, BACK + 0.08]), [1.8, 0.07, 0.2]);
+        put(boxes, 0, mount(pose, [0, FOOT + 0.76, BACK + 0.03]), [1.78, 1.52, 0.06]); // the dark inside, its gold floor, the post on the roof
+        put(boxes, 1, mount(pose, [0, FOOT + 0.03, BACK + 0.14]), [1.8, 0.07, 0.3]);
         const full = clamp(1 - thrown / VAN.purse, 0, 1);
-        if (full > 0.02) put(heap, 0, mount(pose, [0, FOOT + 0.05, BACK - 0.12], null), [1.12, 0.3 + 1.05 * full, 1]); else heap.hide(0);
+        if (full > 0.02) put(heap, 0, mount(pose, [0, FOOT + 0.05, BACK - 0.05], null), [1.16, 0.3 + 1.05 * full, 1 + 0.25 * full]); else heap.hide(0);
         if (last === null) {
           const size = VAN.lastSize * grown * (1 - shut), up = c.dimensions?.bodyHeight ?? v.model.heightM;
           put(boxes, 2, mount(pose, [0, up + 0.1, 0.3]), [0.5, 0.3, 0.3]);
@@ -272,11 +280,12 @@ export const van = Object.freeze({
       end,
       info: () => {
         const c = loot.nearest(env.car()), ride = Math.max(9, v.state.speed);
-        return { phase, side: Boolean(out), gap: Math.round(dist), behind: Math.round(behind), van: Math.round(v.state.speed * 2.237), across: +across.toFixed(1), room: +room.toFixed(1), thrown, picked, bursts, left: loot.left, how, aim: c ? { x: c.x, z: c.z, mph: (dist > 34 ? ride + 4 : ride) * 2.237 } : null };
+        return { phase, side: Boolean(out), gap: Math.round(dist), lead: Math.round(lead), van: Math.round(v.state.speed * 2.237), across: +across.toFixed(1), room: +room.toFixed(1), thrown, picked, bursts, left: loot.left, how, aim: c ? { x: c.x, z: c.z, mph: (dist > 34 ? ride + 4 : ride) * 2.237 } : null };
       },
     };
     function hideAll() { for (let i = 0; i < 8; i++) boxes.hide(i); heap.hide(0); if (last === null) roof.hide(0); }
   },
 });
 /** What flutters after it: bank notes, in no country's colors. */
-const NOTES = Object.freeze(['#8fe39a', '#c9f2b8', '#5fc77a', '#fff3c2']);
+const NOTES = Object.freeze(['#8fe39a', '#c9f2b8', '#5fc77a', '#ffd23e', '#ffb300']);
+const SPRAY = Object.freeze(['#ffd23e', '#ffc21f', '#ffe48a', '#ffb300', '#7fdc8f']);
