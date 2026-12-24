@@ -74,6 +74,9 @@ test('layout rules: off the screen, outside the safe area, small, covered, overl
   assert.deepEqual(rules({ label: 'a', rect: { x: 900, y: 10, width: 50, height: 50 }, hit: null }), ['off-screen']);
   assert.deepEqual(rules({ label: 'a', rect: { x: 10, y: 10, width: 50, height: 50 }, hit: true }), ['outside-safe-area']);
   assert.deepEqual(rules({ label: 'a', rect: { x: 100, y: 10, width: 40, height: 50 }, hit: true }), ['too-small']);
+  // (a small sign with a larger area round it that presses it)
+  assert.deepEqual(rules({ label: 'a', rect: { x: 100, y: 10, width: 30, height: 12 }, tap: { width: 54, height: 44 }, hit: true }), []);
+  assert.deepEqual(rules({ label: 'a', rect: { x: 100, y: 10, width: 30, height: 12 }, tap: { width: 54, height: 30 }, hit: true }), ['too-small']);
   assert.deepEqual(rules({ label: 'a', rect: { x: 100, y: 10, width: 50, height: 50 }, hit: false, cover: '#x' }), ['covered']);
   assert.deepEqual(rules({ label: 'a', rect: { x: 100, y: 10, width: 50, height: 50 }, hit: true, cut: 'text spills' }), ['text-cut']);
   const both = layoutProblems([ok, { label: 'b', rect: { x: 150, y: 150, width: 60, height: 60 }, hit: true }], vp, safe);

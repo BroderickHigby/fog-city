@@ -18,13 +18,19 @@ const CHASE_MONEY = [0, 20000, 100000];
  */
 export const LADDER = Object.freeze({ first: 100000, firstStep: 25000, second: 50000, third: 20000, back: Object.freeze([-25000, -50000, -75000, -100000, -100000]), forfeit: -100000 });
 
-/** What a ladder race of `level` pays for `position` (1 is first), or for a forfeit: cents, negative is paid. */
-export function ladderPrize(position, level, how = 'line') {
+/**
+ * What a ladder race of `level` pays for `position` (1 is first) of `cars`, or for a forfeit: cents, negative is
+ * paid. In a field bigger than eight the losses spread over the places from 4th back (race/ladder.mjs prizeFor,
+ * PR 334: of 24 cars 4th to 8th pay $250, 9th to 12th $500, 13th to 16th $750, the rest $1,000; software graphics,
+ * as on the bots' machines, races 10 cars). In eight cars 4th to 8th pay $250, $500, $750, $1,000, $1,000.
+ */
+export function ladderPrize(position, level, how = 'line', cars = 8) {
   if (how === 'forfeit') return LADDER.forfeit;
   if (position === 1) return LADDER.first + LADDER.firstStep * (Math.round(level) - 1);
   if (position === 2) return LADDER.second;
   if (position === 3) return LADDER.third;
-  return LADDER.back[Math.min(Math.max(0, position - 4), LADDER.back.length - 1)];
+  const back = LADDER.back.length;
+  return LADDER.back[Math.min(Math.floor(Math.max(0, position - 4) * back / Math.max(back, cars - 3)), back - 1)];
 }
 
 /** The courses of the race list (race/courses.mjs COURSES) and the menu start nearest each. */
@@ -37,6 +43,10 @@ export const COURSES = {
   hills: { start: 'filbert-crest', name: 'Russian Hill' },
   ocean: { start: 'inner-sunset', name: 'Ocean Beach circuit' },
   'south-beach': { start: 'south-beach', name: 'South Beach sprint' },
+  'golden-gate': { start: 'lincoln-boulevard', name: 'Golden Gate sprint' },
+  castro: { start: 'castro', name: 'Castro and Dolores Park' },
+  coit: { start: 'north-beach', name: 'Chinatown to Telegraph Hill' },
+  lombard: { start: 'filbert-crest', name: 'Lombard Street' },
 };
 
 /**
@@ -45,10 +55,10 @@ export const COURSES = {
  * the course's level, 0 off the ladder and in the daily shift's race for Dax's stake) pays its prize by place
  * alone. Returns null when `gained` is right, else the reason.
  */
-export function purseCheck({ gained, deltaCents, position, how, north = false, rematch = false, openingRun = false, level = 0 }) {
+export function purseCheck({ gained, deltaCents, position, how, north = false, rematch = false, openingRun = false, level = 0, cars = 8 }) {
   if (level >= 1 && !rematch && !openingRun) {
-    const prize = ladderPrize(position, level, how);
-    return gained === prize ? null : `the meter gained ${dollars(gained)}, not ${dollars(prize)} (a level ${level} race pays ${dollars(prize)} for ${how === 'forfeit' ? 'a forfeit' : 'place ' + position}, with no stake or purse)`;
+    const prize = ladderPrize(position, level, how, cars);
+    return gained === prize ? null : `the meter gained ${dollars(gained)}, not ${dollars(prize)} (a level ${level} race of ${cars} cars pays ${dollars(prize)} for ${how === 'forfeit' ? 'a forfeit' : 'place ' + position}, with no stake or purse)`;
   }
   const purse = openingRun || rematch || how === 'forfeit' ? 0 : PURSE[position - 1] ?? 0;
   const want = deltaCents + purse;
@@ -90,6 +100,13 @@ export async function pickCourse(s, id) {
   });
 }
 
+/** How many rivals are out of the race, by what took them: { rocket: 14, crash: 1 }. */
+const rivalsOut = () => {
+  const n = {};
+  for (const o of window.__waterfront.info().race.field.out ?? []) if (o.state === 'out') n[o.how] = (n[o.how] ?? 0) + 1;
+  return n;
+};
+
 /**
  * One race from the grid to its result card: the countdown, the race, the result, the purse on the meter.
  * Returns { ok, place, of, seconds, card } (ok false when a step failed).
@@ -107,11 +124,13 @@ export async function raceOnce(s, label, { north = false } = {}) {
   const race = await s.step(`${label}: race to the line`, async () => {
     const v = await s.drive('the finish line', { kind: 'race' }, (v) => !RACING.includes(v.race.phase),
       { sim: 900, progress: (v) => v.race.s, stall: 75 });
-    return { seconds: +v.race.seconds.toFixed(1), metres: Math.round(v.race.s), respawns: v.race.respawns, phase: v.race.phase };
+    return { seconds: +v.race.seconds.toFixed(1), metres: Math.round(v.race.s), respawns: v.race.respawns, phase: v.race.phase, rivalsOut: await s.eval(rivalsOut) };
   });
   if (!race.ok) return { ok: false };
   const result = await s.step(`${label}: the result card and the purse`, async () => {
-    // (on the north course the Presidio chase runs before the card: the bot keeps on the course)
+    // (on the north course the Presidio chase runs before the card: the bot keeps on the course. After another race it
+    // slows down, as a player does: with no input the taxi rolled on for 270 m, into a lamp post on the Embarcadero)
+    if (!north) await s.goal({ kind: 'brake', force: .4 });
     const v = await s.until('the result card', (v) => v.race.phase === 'result' || v.race.phase === 'idle', { sim: north ? 200 : 30 });
     if (v.race.phase !== 'result') throw new StepFailed(`The race went to "${v.race.phase}" with no result card`, { race: v.race });
     const card = v.extra.raceUi?.card;
@@ -120,7 +139,7 @@ export async function raceOnce(s, label, { north = false } = {}) {
     const r = v.race.result;
     // (the meter is paid through a promise: give it a moment)
     // (the stake and the purse are two meter adjustments, each paid through a promise: wait until the sum is right, 4 s at most)
-    const check = (w) => purseCheck({ gained: w.earnings.cents - before, deltaCents: v.race.deltaCents ?? 0, position: r?.position, how: v.race.how, north, level: v.race.level ?? 0 });
+    const check = (w) => purseCheck({ gained: w.earnings.cents - before, deltaCents: v.race.deltaCents ?? 0, position: r?.position, how: v.race.how, north, level: v.race.level ?? 0, cars: r?.order?.length || 8 });
     const paid = await s.until('the money on the meter', (w) => !check(w), { sim: 4 }).catch(() => s.last);
     const gained = paid.earnings.cents - before;
     const why = check(paid);

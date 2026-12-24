@@ -1,7 +1,7 @@
 // The coin viewer's card on the HUD (waterfront/viewers): the left column, order 16, at a viewer and while looking.
 // Two lines on a desktop. At a viewer: "Coin viewer · Twin Peaks" over the offer, with the Look button. While
 // looking: the guide's line (two lines at most) beside the score and the clock over the Wrong! button, with a thin
-// bar for the 5 s to flag the name just said. At the end: the guide's last line and the pay. One line on a phone:
+// bar for the 5 s to flag the name just said. At the end: what was caught and missed, and the pay. One line on a phone:
 // the guide's line, the clock and a 44 px button. The button does what the key does; the focus never stays on it,
 // so the keys stay with the game.
 //
@@ -58,7 +58,7 @@ const clockText = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '
 /**
  * Build the card. `act()`: what the key does now (start a look, or flag the name). Returns { node, frame(view),
  * info() }. view: null (hidden), or { state: 'offer' | 'look' | 'over', place, line, short (a phone's), tone, seconds, score, flag (0..1:
- * the part of the 5 s left), cents, xp, paid, guide, touch }.
+ * the part of the 5 s left), cents, xp, paid, touch }.
  */
 export function createCard({ act = () => {} } = {}) {
   addStyle('viewer-card-css', CSS);
@@ -89,7 +89,7 @@ export function createCard({ act = () => {} } = {}) {
     set('cls', v.state + tone, (c) => { node.className = c; });
     if (v.state === 'offer') {
       set('kind', 'Coin viewer \u00b7 ' + v.place, text(kind));
-      set('line', 'Look through the viewer \u00b7 25\u00a2', text(line));
+      set('line', '25\u00a2 a look', text(line));
       set('short', v.place + ' \u00b7 25\u00a2', shortText);
       set('score', '', text(score));
       set('clock', '', text(clock));
@@ -107,7 +107,7 @@ export function createCard({ act = () => {} } = {}) {
       // (the bar in 60 steps: a write every few frames at most)
       set('bar', Math.round(v.flag * 60) / 60, (q) => { bar.style.transform = 'scaleX(' + q + ')'; });
     } else {
-      set('kind', v.guide, text(kind));
+      set('kind', 'Coin viewer \u00b7 ' + v.place, text(kind));
       set('line', v.line, text(line));
       set('short', v.short, shortText);
       set('score', v.paid ? v.xp + ' XP \u00b7 ' : '', text(score));

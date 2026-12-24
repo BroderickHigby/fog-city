@@ -24,7 +24,7 @@ export const east = Object.freeze({
   challenges: Object.freeze([
     // ---------------- Bayview Hunters Point (the port, the produce market, Bayview Hill)
     { id: 'trap-cargo-way', kind: 'trap', district: 'bayview-hunters-point', name: 'Cargo Way speed trap',
-      line: 'Along the port\'s back road, as fast as the taxi goes.', gate: { lat: 37.74206, lon: -122.38000 }, heading: -0.950, runUp: 345 },
+      line: 'Along the port\'s back road, as fast as the car goes.', gate: { lat: 37.74206, lon: -122.38000 }, heading: -0.950, runUp: 345 },
     { id: 'deliver-produce', kind: 'delivery', district: 'bayview-hunters-point', name: 'Produce market run',
       line: 'Five crates from the wholesale market before the chefs wake up. Stop at each door.', at: { lat: 37.74388, lon: -122.39855 } },
     { id: 'jump-hawes', kind: 'jump', district: 'bayview-hunters-point', name: 'Hawes Street jump', street: 'Hawes St',
@@ -62,7 +62,7 @@ export const east = Object.freeze({
       bounds: [-4100, -3400, 5600, 7000] },
     // ---------------- McLaren Park (Mansell St over the hill)
     { id: 'trap-mansell', kind: 'trap', district: 'mclaren-park', name: 'Mansell Street speed trap',
-      line: 'Across McLaren Park on the wide road, as fast as the taxi goes.', gate: { lat: 37.71908, lon: -122.41004 }, heading: 1.254, runUp: 395 },
+      line: 'Across McLaren Park on the wide road, as fast as the car goes.', gate: { lat: 37.71908, lon: -122.41004 }, heading: 1.254, runUp: 395 },
     { id: 'drift-shelley', kind: 'drift', district: 'mclaren-park', name: 'Shelley Drive hairpin',
       line: 'Sideways round the park road\'s hairpin. Points only inside the ring.', at: { x: -2495.2, z: 7962.5 }, radius: 80 },
     // ---------------- Mission (Valencia, 24th St)
@@ -77,7 +77,7 @@ export const east = Object.freeze({
         { id: 'womensBuilding', name: 'The Women\'s Building murals', lat: 37.76150, lon: -122.42230, range: 200 }, 'sutro'] },
     // ---------------- Outer Mission (Alemany, Cayuga, Ocean Ave)
     { id: 'trap-alemany', kind: 'trap', district: 'outer-mission', name: 'Alemany Boulevard speed trap',
-      line: 'Down Alemany beside the freeway, as fast as the taxi goes.', gate: { lat: 37.71751, lon: -122.44265 }, heading: 0.790, runUp: 320 },
+      line: 'Down Alemany beside the freeway, as fast as the car goes.', gate: { lat: 37.71751, lon: -122.44265 }, heading: 0.790, runUp: 320 },
     { id: 'tt-cayuga', kind: 'trial', district: 'outer-mission', name: 'All of Cayuga Avenue',
       line: 'From Ocean Ave to Alemany on the back road that shadows the freeway.',
       stops: [['n21758000', 'Cayuga Ave at Ocean Ave'], ['n33441000', 'Cayuga Ave at Alemany Blvd']], bounds: [-5550, -3850, 7850, 9600] },
@@ -94,7 +94,7 @@ export const east = Object.freeze({
       crateAt: 18, startAt: 5, bursts: [[0, 6], [1.3, 6], [2.7, 6]], medals: [8, 12, 16], par: 13 },
     // ---------------- South of Market (Folsom, Howard, the 4th St depot)
     { id: 'trap-folsom', kind: 'trap', district: 'south-of-market', name: 'Folsom Street speed trap',
-      line: 'Up Folsom past forty startup lofts, as fast as the taxi goes.', gate: { lat: 37.77658, lon: -122.40805 }, heading: 0.788, runUp: 320 },
+      line: 'Up Folsom past forty startup lofts, as fast as the car goes.', gate: { lat: 37.77658, lon: -122.40805 }, heading: 0.788, runUp: 320 },
     { id: 'deliver-catering', kind: 'delivery', district: 'south-of-market', name: 'Catered lunch run',
       line: 'Five trays for five startups building the same app. Stop at each door.', at: { lat: 37.78169, lon: -122.40469 } },
     { id: 'tt-soma-depot', kind: 'trial', district: 'south-of-market', name: 'Last train to the valley',

@@ -18,7 +18,7 @@ const CSS = `
 #grip-card .gc-text{flex:1;min-width:0}
 #grip-card .gc-top{display:flex;align-items:baseline;gap:8px}
 #grip-card .gc-glyph{flex:none;width:16px;text-align:center;font-style:normal;color:var(--t)}
-#grip-card .gc-title{flex:1;min-width:0;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 2px rgba(0,0,0,.5)}
+#grip-card .gc-title{flex:1;min-width:0;font-weight:700;line-height:1.2;text-wrap:balance;text-shadow:0 1px 2px rgba(0,0,0,.5)}
 #grip-card .gc-short{display:none}
 #grip-card .gc-value{flex:none;font-weight:700;font-variant-numeric:tabular-nums;color:var(--t)}
 #grip-card .gc-sub{color:#a9b8b4;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -38,6 +38,8 @@ const CSS = `
   #grip-card .gc-long{display:none}
   #grip-card .gc-short{display:inline}
 }
+/* (the lever takes its place) */
+@media ${PHONE}{#grip-card .gc-glyph{display:none}}
 `;
 const POP = [{ transform: 'scale(1.04)' }, { transform: 'none' }];
 

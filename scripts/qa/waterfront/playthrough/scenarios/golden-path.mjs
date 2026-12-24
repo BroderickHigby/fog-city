@@ -1,13 +1,13 @@
 // The first ten minutes of a new player, end to end: the start menu, the opening race from the Ferry
 // Building to Marina Boulevard, the $1,000, the pickup on Marina Boulevard that the race books, the
-// drive to Golden Gate Park, the fare on the meter, and the next fare after it.
+// drive through the Presidio to Fort Point, the fare on the meter, and the next fare after it.
 import { StepFailed } from '../session.mjs';
 
 const dollars = (cents) => '$' + (cents / 100).toFixed(2);
 
 export const scenario = {
   id: 'golden-path',
-  title: 'First visit: opening race, $1,000, Marina pickup, Golden Gate Park drop-off',
+  title: 'First visit: opening race, $1,000, Marina pickup, Fort Point drop-off',
   // (?opening=1 keeps the opening race on with the ?perf test hooks)
   query: { opening: '1' },
   minutes: 45,
@@ -52,7 +52,7 @@ export const scenario = {
       const v = await s.until('the pickup', (v) => v.fare.phase === 'pickup' && v.fare.target, { sim: 15 });
       const b = v.fare.booking;
       if (!/marina/i.test(b.pickup)) throw new StepFailed(`The pickup is on "${b.pickup}", not Marina Boulevard`);
-      if (!/martin luther king/i.test(b.drop)) throw new StepFailed(`The drop-off is on "${b.drop}", not Martin Luther King Jr Drive`);
+      if (!/marine dr/i.test(b.drop)) throw new StepFailed(`The drop-off is on "${b.drop}", not Marine Drive at Fort Point`);
       return { pickup: b.pickup, drop: b.drop, quote: v.fare.quote, routeMetres: Math.round(v.route.length), toPickup: Math.round(v.fare.target.s - v.route.s) };
     });
     if (!booked.ok) return;
@@ -67,7 +67,7 @@ export const scenario = {
     });
     if (!pickup.ok) return;
 
-    const drop = await s.step('Drive to Golden Gate Park', async () => {
+    const drop = await s.step('Drive to Fort Point', async () => {
       const target = s.last.fare.target;
       const v = await s.drive('the drop-off', { kind: 'route', stop: { x: target.x, z: target.z, heading: target.heading, s: target.s } },
         (v) => v.fare.phase === 'complete', { sim: 1500, progress: (v) => v.route.s, stall: 90,

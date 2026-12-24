@@ -29,7 +29,7 @@ export const RULES = Object.freeze({
   /** The most cues waiting at once (one more pushes out the least important). */
   slots: 8,
   /** The radar's ping, in ticks between two pings: at the radar's edge and right on top of a relic. */
-  pingFar: 200, pingNear: 30, pingFarM: 300, pingNearM: 14,
+  pingFar: 200, pingNear: 30, pingFarM: 170, pingNearM: 14,
 });
 
 const cue = (big, order, wait, hold, rumble = null) => Object.freeze({ big, order, wait, hold, rumble });

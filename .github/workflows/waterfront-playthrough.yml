@@ -1,7 +1,7 @@
 name: Waterfront playthrough
 # Bots play the waterfront game from the start menu on, as players do (scripts/qa/waterfront/playthrough):
-# the first visit (opening race, $1,000, Marina pickup, Golden Gate Park drop-off), and a fare shift and a
-# ride along from each start of the menu. Each machine plays a few runs, 18 machines at once, and the last
+# the first visit (opening race, $1,000, Marina pickup, Fort Point drop-off), and a fare shift and a
+# ride along from each start of the menu. Each machine plays a few runs (18 machines, or 3 on a pull request), and the last
 # job gathers what the bots hit (stuck cars, resets, unpaid fares, steps that never came) into one report:
 # the run's summary page and the playthrough-report artifact.
 # A run is a report, not a gate: the jobs are green unless the runner itself breaks.
@@ -10,8 +10,11 @@ name: Waterfront playthrough
 # so the repository's other checks (the PRs of Codex and of the crews among them) keep the rest of the runners.
 # One seed for each scenario (a seed is one player: seed 1 is an average bot, seed 2 a novice), so a machine
 # plays about 8 runs in about an hour. Two seeds of every scenario do not fit in the limit of a machine's job.
-# A pull request plays seed 1. A night plays seed 1 or seed 2 by the date, so two nights play both. A run by
-# hand plays seed 1, or the seeds its inputs name (for more than one seed, name the scenarios too).
+# A night plays every scenario, with seed 1 or seed 2 by the date, so two nights play both. A run by hand plays
+# seed 1, or the seeds its inputs name (for more than one seed, name the scenarios too).
+# A pull request plays 24 runs with seed 1 on 3 machines: some of each scenario file it changes and one of each kind
+# of play (pull-request.mjs). The whole list is 17 hours of machine time, and on 2026-12-24 a pull request that
+# changed two lines of a scenario held 6 of GitHub's 40 machines for hours, with 38 other jobs waiting.
 on:
   schedule:
     - cron: '41 9 * * *'
@@ -47,23 +50,33 @@ env:
 
 jobs:
   play:
-    name: Play (machine ${{ matrix.shard }} of 18)
+    name: Play (machine ${{ matrix.shard }} of ${{ strategy.job-total }})
     strategy:
       fail-fast: false
       max-parallel: 6
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+        # (the first list is a pull request's)
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && '[1, 2, 3]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
+        with:
+          # (a pull request is checked out joined with main: the commit before it is main, which the Play step compares with)
+          fetch-depth: 2
       - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
+      - name: Install Playwright's Chromium with its system packages
+        # (.github/scripts/playwright-install.sh: a try that hangs, crawls or fails is stopped and tried again from
+        # another Ubuntu mirror; on 2026-12-24 one hung 30 minutes in ci.yml on two PRs, and one got 0.2 MB/s)
+        timeout-minutes: 28
+        env:
+          PLAYWRIGHT_TRY_SECONDS: "360"
+        run: bash .github/scripts/playwright-install.sh install --with-deps chromium
       - name: Build the game
         run: pnpm build:waterfront "$RUNNER_TEMP/waterfront"
       - name: Play
@@ -75,10 +88,13 @@ jobs:
           elif [ -n "$SEEDS" ]; then seeds=(--seeds "$SEEDS")
           elif [ "$GITHUB_EVENT_NAME" = schedule ]; then seeds=(--seed "$(( $(date -u +%s) / 86400 % 2 + 1 ))")
           else seeds=(--seed 1); fi
-          echo "Seeds: ${seeds[*]}"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            SCENARIOS=$(git diff --name-only HEAD^1 HEAD | node scripts/qa/waterfront/playthrough/pull-request.mjs)
+          fi
+          echo "Seeds: ${seeds[*]}; scenarios: ${SCENARIOS:-all}"
           code=0
           node scripts/qa/waterfront/playthrough/run.mjs --dist "$RUNNER_TEMP/waterfront" --out "$RUNNER_TEMP/playthrough" \
-            "${seeds[@]}" ${SCENARIOS:+--scenario "$SCENARIOS"} --shard ${{ matrix.shard }}/18 --workers 1 || code=$?
+            "${seeds[@]}" ${SCENARIOS:+--scenario "$SCENARIOS"} --shard ${{ matrix.shard }}/${{ strategy.job-total }} --workers 1 || code=$?
           if [ "$code" -gt 1 ]; then exit "$code"; fi
       - if: always()
         uses: actions/upload-artifact@v6

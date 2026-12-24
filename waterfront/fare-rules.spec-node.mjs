@@ -55,11 +55,13 @@ test('rides booked along an open street run 240 to 780 m and never quote over th
   assert.equal(startFare(route, route.length - 150), null);
 });
 
-test('a collision costs more the harder it is, up to $8; a pedestrian $10; the fare never goes below zero', () => {
+test('a touch under 4 m/s costs $1; a harder collision costs more the harder it is, up to $8; a pedestrian $10; the fare never goes below zero', () => {
   const fare = metered(0, 1000);
   const after = (hits, impactSpeed, personBumps = 0) => ({ ...car, hits, impactSpeed, personBumps });
   const cost = (hit) => fare.quoteCents - priceFare(scoreRide(fare, car, hit));
-  assert.equal(cost(after(1, 0)), 200);
+  assert.equal(cost(after(1, 0)), 100);
+  assert.equal(cost(after(1, 3.9)), 100, 'a touch while going round a slow car');
+  assert.equal(cost(after(1, 4)), 340);
   assert.ok(cost(after(1, 4)) < cost(after(1, 12)));
   assert.equal(cost(after(1, 40)), 800);
   assert.equal(cost(after(1, 400)), 800);
@@ -107,10 +109,10 @@ test('the rider boards into the metered deadline, and only an unmetered challeng
   const late = updateFare({ ...challenge, left: 0.01 }, { ...car, z: -400 }, 1);
   assert.equal(late.phase, 'expired');
   assert.equal(updateFare(late, car, 1), late, 'an expired fare is over');
-  // A metered pickup has no clock at all; a metered ride that runs late goes on, at 50 cents a second.
+  // A metered pickup has no clock at all; a metered ride that runs late goes on, at 25 cents a second.
   assert.equal(updateFare({ ...waiting, left: 0.01 }, { ...car, z: -400 }, 100).phase, 'pickup');
   const overdue = updateFare(metered(0, 1000, { left: 0.5 }), { ...car, z: -400, speed: 10 }, 4.5);
-  assert.deepEqual([overdue.phase, overdue.overdue, priceFare(overdue)], ['drop', 4, overdue.quoteCents - 200]);
+  assert.deepEqual([overdue.phase, overdue.overdue, priceFare(overdue)], ['drop', 4, overdue.quoteCents - 100]);
   assert.equal(overdue.metres, 45, 'the distance driven with the rider aboard');
 });
 
@@ -181,7 +183,7 @@ test('the guided driver, stopping at every sign, brings a fare in on its deadlin
   const before = ride(booked.allowance), after = ride(booked.allowance + extra);
   assert.equal(before.fare.phase, 'complete');
   assert.ok(before.stopped > 3 * 40, 'it stopped at the three signs: ' + before.stopped + ' ticks');
-  assert.ok(priceFare(before.fare) < booked.quoteCents - 300, 'without the signs\' time it is late: ' + priceFare(before.fare) + ' of ' + booked.quoteCents);
+  assert.ok(priceFare(before.fare) < booked.quoteCents - 150, 'without the signs\' time it is late (6 s or more): ' + priceFare(before.fare) + ' of ' + booked.quoteCents);
   assert.equal(after.fare.phase, 'complete');
   assert.equal(priceFare(after.fare), booked.quoteCents, 'with it the fare is paid in full');
   assert.ok(after.fare.left < 8, 'and the deadline is still a deadline: ' + after.fare.left.toFixed(1) + ' s to spare');

@@ -1,5 +1,5 @@
 // The HUD's short notes: one small card at a time on the left of the screen ("New rank", "Relic found",
-// "3 new streets"). The loops (waterfront/career, gigs, flow, streets-driven, relics) all speak through
+// "Gig paid"). The loops (waterfront/career, gigs, flow, streets-driven, relics) all speak through
 // this one queue, so two of them never cover each other and none of them covers the road for long.
 //
 //   import { note } from '../hud-notes/index.js';
@@ -23,12 +23,12 @@ const CSS = `
 @keyframes hud-note-in{from{opacity:0;transform:translateX(-14px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){#hud-notes .note{animation:none}}
 /* Phones: under the place name and the shift total on the left, narrow, clear of the steering thumb. Held sideways the
-   note stands in the strip above the game's own lines (the fare step, Bay FM; loops/hud.js): two short lines, the label
-   and the title, each cut with an ellipsis when long, and no glyph, so it is never taller than the strip. */
-@media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#hud-notes{top:96px;left:max(16px,env(safe-area-inset-left));width:230px}#hud-notes span,#hud-notes .glyph{display:none}#hud-notes .note>div{min-width:0}#hud-notes small,#hud-notes b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#hud-notes b{font-size:15px}}
-@media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#hud-notes{top:132px;left:10px;width:min(250px,calc(100vw - 20px))}}
+   note stands in the strip above the game's own lines (the fare step, Bay FM; loops/hud.js): the label and the title (two
+   small lines when it is long), no glyph, so it is never taller than the strip. */
+@media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#hud-notes{top:96px;left:max(16px,env(safe-area-inset-left));width:230px}#hud-notes span,#hud-notes .glyph{display:none}#hud-notes .note{padding:5px 11px 6px 10px}#hud-notes .note>div{min-width:0}#hud-notes small{font-size:9.5px;line-height:12px;letter-spacing:.08em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#hud-notes b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:13.5px;line-height:1.15}}
+@media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#hud-notes{top:calc(var(--pad-top,10px) + 122px);left:var(--pad-left,12px);width:min(250px,calc(100vw - 24px))}}
 `;
-const KIND_LABEL = Object.freeze({ rank: 'Career', gig: 'Gig', street: 'Streets', district: 'Streets', relic: 'Relic', flow: 'Flow', challenge: 'Playground', info: '' });
+const KIND_LABEL = Object.freeze({ rank: 'Career', gig: 'Gig', street: 'Streets', district: 'Streets', relic: 'Relic', flow: 'Flow', challenge: 'Challenge', info: '' });
 
 const queue = createNoteQueue();
 let layer = null, card = null, shownSeq = -1, busy = () => false, started = false;
@@ -70,11 +70,12 @@ function draw(n) {
 }
 
 /**
- * Start the layer (once). `busy()` true holds new notes back (waterfront/loops gives it: a race, a run, a menu).
+ * Start the layer (once). `busy()` true holds new notes back (waterfront/loops gives it: a race, a run, a menu);
+ * `covered()` true while something stands in the notes' place (a note not read yet comes again).
  * `place(layer)` puts the layer somewhere else than at the end of `host` (the loops' HUD column: loops/hud.js).
  * Returns { info() } for tests and pictures.
  */
-export function attachNotes({ busy: isBusy = () => false, host = document.body, place = null } = {}) {
+export function attachNotes({ busy: isBusy = () => false, covered = () => false, host = document.body, place = null } = {}) {
   busy = isBusy;
   if (!started) {
     started = true;
@@ -83,9 +84,9 @@ export function attachNotes({ busy: isBusy = () => false, host = document.body, 
     layer = document.createElement('div'); layer.id = 'hud-notes'; layer.setAttribute('role', 'status'); layer.setAttribute('aria-live', 'polite');
     if (place) place(layer); else host.append(layer);
     const frame = (ms) => {
-      let hold = true;
-      try { hold = Boolean(busy()); } catch { hold = true; }
-      draw(queue.tick(ms, { hold }));
+      let hold = true, under = false;
+      try { hold = Boolean(busy()); under = Boolean(covered()); } catch { hold = true; }
+      draw(queue.tick(ms, { hold, covered: under }));
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);

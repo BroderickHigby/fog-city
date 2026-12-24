@@ -13,7 +13,6 @@ const CSS = `
 #pg-map .lf-sec .lf-dot{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;flex:none;background:${TONE};color:${DARK};font:800 11px/1 system-ui,sans-serif;box-shadow:0 0 0 2px ${DARK}}
 #pg-map .lf-sec .lf-n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #pg-map:has(.legend button[data-kind="${LAYER_ID}"][aria-pressed="false"]) .lf-sec{display:none}
-@media (pointer:coarse){#pg-map .lf-sec .item{min-height:44px}}
 `;
 
 /** The legend's picture: a ring with a dot in it, 22 px. */
@@ -49,6 +48,7 @@ export function createLayer(src) {
     title: 'Show or hide the owner of the item left in your cab (a click on it sets the waypoint)',
     swatch,
     count: () => (src.carried() ? '1' : '0'),
+    now: () => true,
     version() { const c = src.carried(); return c ? 'lost:' + c.n : 'none'; },
     top(ink, lv) {
       const c = src.carried();
@@ -97,7 +97,7 @@ export function createLayer(src) {
         el('span', { class: 'lf-dot', text: item?.glyph ?? '?' }), el('span', { class: 'lf-n', text: item?.name ?? 'Lost item' }), el('span', { class: 's', text: clockText(c.left) }));
       row.onclick = () => { const p = src.pick(); if (p) api.pick(p); api.look(c.x, c.z, 0.45); };
       return el('div', { class: 'lf-sec' }, el('h3', { text: 'Lost item' }), row,
-        el('p', { class: 'lf-line', text: 'Owner at ' + whereText(c) + (c.district ? ', ' + c.district : '') + '. Stop by them before the clock runs out.' }));
+        el('p', { class: 'lf-line', text: 'Owner at ' + whereText(c) }));
     },
     info: () => ({ top: +stats.top.toFixed(3), drawn: stats.drawn, tag: tag.on ? { x: Math.round(tag.cx), y: Math.round(tag.y0 + 9) } : null }),
   };

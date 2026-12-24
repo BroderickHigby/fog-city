@@ -7,6 +7,7 @@
 // subject of that test starts there, as the brief allows). Nothing else calls the game's own functions.
 import { StepFailed } from '../session.mjs';
 import { whatTook } from './fares.mjs';
+import { WATER_CRASH_CENTS } from '../../../../../waterfront/taximeter.mjs';
 
 const PAGE = new URL('../on-foot.page.js', import.meta.url);
 const dollars = (cents) => '$' + (cents / 100).toFixed(2);
@@ -182,8 +183,9 @@ async function takeRider(s) {
       progress: (v) => (v.fare.phase === 'pickup' && Math.abs(v.car.speed) < .7 && v.bot.input?.arrived ? 1e9 : v.route.s) });
   return { trip, pickup: v.fare.booking.pickup, drop: v.fare.booking.drop, quote: v.fare.quote };
 }
-/** Drive the booked rider to the drop-off and read the receipt. */
-async function finishFare(s, trip) {
+/** Drive the booked rider to the drop-off and read the receipt. `lateOk`: the scenario itself took the cab off the fare's
+ *  route (to the bay and back), so a fare that lateness alone took to $0 still passes; damage that takes all of it does not. */
+async function finishFare(s, trip, { lateOk = false } = {}) {
   if (s.last.fare.tripId === trip && s.last.fare.phase === 'complete' || (s.last.receipt && s.last.fare.tripId !== trip && !s.last.fare.target)) {
     const r = s.last.receipt;
     throw new StepFailed(`The fare ended before the drop-off and paid ${dollars(r?.amount ?? 0)} of ${dollars(r?.quote ?? 0)}${r?.depleted ? ': ' + whatTook(r) : ''}`, { receipt: r });
@@ -193,8 +195,8 @@ async function finishFare(s, trip) {
     (v) => v.fare.phase === 'complete' && v.fare.tripId === trip, { sim: 240 + (target.s - from) / 4, stall: 90, progress: (v) => v.route.s,
       fail: (v) => (v.fare.tripId !== trip || !['drop', 'complete'].includes(v.fare.phase) ? `the fare is "${v.fare.phase}" before the drop-off` : null) });
   const r = await s.until('the receipt', (v) => v.receipt && v.fare.tripId === trip, { sim: 60 });
-  if (r.receipt.amount <= 0) throw new StepFailed(`The fare paid ${dollars(r.receipt.amount)} of ${dollars(r.receipt.quote)}`, { receipt: r.receipt });
-  return { amount: r.receipt.amount, quote: r.receipt.quote, metres: r.receipt.metres };
+  if (r.receipt.amount <= 0 && !(lateOk && (r.receipt.damage ?? 0) < r.receipt.quote)) throw new StepFailed(`The fare paid ${dollars(r.receipt.amount)} of ${dollars(r.receipt.quote)}`, { receipt: r.receipt });
+  return { amount: r.receipt.amount, quote: r.receipt.quote, metres: r.receipt.metres, damage: r.receipt.damage ?? null, late: r.receipt.late ?? null };
 }
 
 // ------------------------------------------------------------------ on foot
@@ -360,6 +362,7 @@ const anyCar = {
   id: 'anycar-kerb', title: 'Get out, take a parked car (B), drive it 300 m, ask for a fare in it, walk back to the cab', minutes: 35, page: PAGE,
   async run(s) {
     if (!(await open(s, 'marina')).ok) return;
+    const own = s.last.vehicle; // (the player's own car: the Foschia, or the taxi with ?cab=taxi)
     if (!(await s.step('Get out (B)', () => getOut(s))).ok) return;
     const taxi = { x: s.last.car.x, z: s.last.car.z, heading: s.last.car.heading };
     let car = null;
@@ -400,7 +403,7 @@ const anyCar = {
     });
     await s.step('Get back in the cab (B)', async () => {
       const r = await getIn(s, 'taxi');
-      if (s.last.vehicle !== 'taxi') throw new StepFailed(`The player sits in "${s.last.vehicle}", not the cab`);
+      if (s.last.vehicle !== own) throw new StepFailed(`The player sits in "${s.last.vehicle}", not in the own car, "${own}"`);
       return r;
     });
     await s.step('Drive the cab 100 m', () => driveOff(s, 100, { sim: 60 }));
@@ -411,8 +414,12 @@ const anyCar = {
 
 // Where a player drives into the bay: the cab starts at `from` (on the shore, its nose to the water) and
 // drives at `to`. `start` is the menu start whose streets are loaded around it.
+// (Marina Green: the line starts on the lawn north of Marina Green Dr. From z -1270 it crossed the road and the cars
+// parked along its north curb: the cab pushed one across the lawn and stood behind it 2 m short of the bay at 3 m/s,
+// and hit it once or twice at full speed, which were the hits the water crash with a rider was charged.)
 const SHORES = {
-  marina: { name: 'Marina Green', start: 'marina', from: { x: -3940, z: -1270 }, to: { x: -3940, z: -1500 } },
+  // (`driveOff`, with no fare: the cab comes back on the lawn 12 m from the bay, facing those parked cars; 15 m shows it drives)
+  marina: { name: 'Marina Green', start: 'marina', from: { x: -3940, z: -1292 }, to: { x: -3940, z: -1500 }, driveOff: 15 },
   crissy: { name: 'Crissy Field beach', start: 'crissy', from: { x: -5530, z: -1060 }, to: { x: -5530, z: -1400 } },
   embarcadero: { name: 'The Embarcadero seawall by Pier 14', start: 'ferry', from: { x: 120, z: 215 }, to: { x: 420, z: 215 } },
 };
@@ -439,7 +446,7 @@ function waterScenario(shore, speed, withRider = false) {
         if (!await s.eval(([x, z, h]) => window.__waterfront.placeCar(x, z, h, 0), [w.from.x, w.from.z, heading])) throw new StepFailed('placeCar refused the start on the shore');
         await s.quiet('moved', 4);
         await s.pass(2);
-        before = { cents: s.last.earnings.cents, fare: s.last.fare.phase, value: s.last.fare.value, passenger: s.last.fare.passenger, at: round(s.last.car) };
+        before = { cents: s.last.earnings.cents, fare: s.last.fare.phase, value: s.last.fare.value, passenger: s.last.fare.passenger, at: round(s.last.car), hits: s.last.car.hits ?? 0 };
         let fastest = 0;
         const v = await s.drive('the water', { kind: 'steer-to', to: w.to, top: SPEEDS[speed] }, (v) => foot(v).water.phase !== 'driving', { sim: 60,
           progress: (v) => { fastest = Math.max(fastest, Math.abs(v.car.speed)); return dist(v.car, w.from); }, stall: 12 });
@@ -460,18 +467,23 @@ function waterScenario(shore, speed, withRider = false) {
         if (a.earnings.cents !== before.cents) wrong.push(`the money changed from ${dollars(before.cents)} to ${dollars(a.earnings.cents)}`);
         if (a.mode !== 'driver' || a.onFoot) wrong.push(`the game is in "${a.mode}" mode${a.onFoot ? ' on foot' : ''}`);
         if (withRider && (a.fare.phase !== 'drop' || a.fare.tripId !== trip)) wrong.push(`the fare is "${a.fare.phase ?? 'none'}" after the water (it was "drop")`);
+        // (with the rider aboard the crash costs one fee, taximeter.mjs chargeWaterCrash; a hit on the way in costs its own, and past the deadline the clock does too)
+        if (withRider && a.fare.phase === 'drop') {
+          result.took = before.value - a.fare.value; result.hits = (a.car.hits ?? 0) - before.hits;
+          if (!result.hits && a.fare.left > 0 && result.took !== WATER_CRASH_CENTS) wrong.push(`the crash took ${dollars(result.took)} of the fare (the fee is ${dollars(WATER_CRASH_CENTS)})`);
+        }
         if (wrong.length) throw new StepFailed(wrong.join('; '), result);
         return result;
       });
       await s.step('Drive off', async () => {
         // (with a rider aboard the bot drives as it does on a fare: round what stands in its way)
-        const r = await driveOff(s, 40, { route: withRider, sim: withRider ? 60 : 25 });
+        const r = await driveOff(s, withRider ? 40 : w.driveOff ?? 40, { route: withRider, sim: withRider ? 60 : 25 });
         const after = s.last;
         if (withRider) Object.assign(r, { fare: after.fare.phase, value: after.fare.value });
         if (foot(s.last).water.phase !== 'driving') throw new StepFailed('The cab went back into the water when it drove off', r);
         return r;
       });
-      if (withRider) await s.step('Finish the fare', () => finishFare(s, trip));
+      if (withRider) await s.step('Finish the fare', () => finishFare(s, trip, { lateOk: true }));
     },
   };
 }

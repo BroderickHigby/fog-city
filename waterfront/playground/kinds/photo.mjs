@@ -66,7 +66,7 @@ export const photo = Object.freeze({
    * sights, ../areas/README.md), resolved to [{ id, name, x, z, range }].
    */
   resolve: (c) => ({ ...c, start: local(c.at), targets: c.targets.map((t) => (typeof t === 'string' ? { id: t, ...SIGHT[t], ...local(SIGHT[t]) } : { ...t, ...local(t) })) }),
-  goal: (c, where) => `${c.targets.length} sights · ${RULES.seconds / 60} min` + (where === 'card' ? ' · photo key K' : ''),
+  goal: (c) => `${c.targets.length} sights · ${RULES.seconds / 60} min`,
   createRun(ch) {
     return makeRun({ found: [] }, (s, st, events, hud) => {
       const R = RULES, left = R.seconds - s.t, total = ch.targets.length;

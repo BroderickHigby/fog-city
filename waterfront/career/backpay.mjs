@@ -49,7 +49,7 @@ export function backPay(old = {}) {
     runXp += XP.runBest + Math.min(BACK.tries, tries - 1) * XP.run;
     if (tier) { medals[id] = tier; won++; wonXp += medalXp(0, tier); }
   }
-  part('challenge', 'Playground runs', done, runXp);
+  part('challenge', 'Challenges', done, runXp);
   part('medal', 'Medals', won, wonXp);
 
   const postcards = [...new Set((Array.isArray(old.postcards) ? old.postcards : []).filter((id) => typeof id === 'string' && id && id.length <= 80))].slice(0, BACK.postcards);
