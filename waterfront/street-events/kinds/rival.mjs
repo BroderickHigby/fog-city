@@ -30,7 +30,7 @@ export const RIVAL = Object.freeze({
   win: 1500, coins: 25, place: 200, second: 6, rainS: 1.15, rainM: 9, apart: 4.2,
   sooner: 0.27, // the arch bursts so long before one is under it (s): the camera is behind the car, and it should be seen
   waitS: 12, // so long after the wagon's finish the player may still come through (s)
-  offS: 3.5, // away from the race for so long: it goes on alone (s)
+  offS: 3.5, patient: 0.4, // away from the race for so long: it goes on alone (s)
   tail: 4.5,
 });
 /** The mouths of the two pipes on the wagon (m: right, up, back of its middle), and how far they lean back (rad). */
@@ -259,7 +259,7 @@ export const rival = Object.freeze({
         if (theirs === null && mine) { finish('player', car); const n = theirs === 1 ? RIVAL.coins : RIVAL.second; rain = { s: null, apart: null, left: n, n }; }
         if (theirs !== null) return (taken = rain.left || loot.left ? 0 : taken + dt) > 0.4 || t - passedAt > 9 || (t - passedAt > 4 && !with_) ? end('joined') : null;
         // (turned off, turned round, or stands: the wagon shrugs and goes on alone)
-        off = with_ && v > 2 ? 0 : off + dt;
+        off = with_ && v > 2 ? 0 : off + (with_ ? RIVAL.patient : 1) * dt; // (at a red light, against a wall: it creeps on and waits a while)
         if (off > RIVAL.offS || (first === 'wagon' && since > RIVAL.waitS)) {
           if (there) env.sound.play(SHRUG, wagon.state);
           arch.fold(); env.traffic.scene([]);
