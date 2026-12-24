@@ -18,6 +18,11 @@ const MAX_WAIT_MS = 1500;
 /** In play (air-perf 4) a program that is still linking is waited for this long before a draw stops for it:
  *  one forced link made the frame wait for every program queued before it (seconds, at a race start). */
 const PLAY_MAX_WAIT_MS = 8000;
+/** While the menu waits for the city, where new programs are drawn at the graphics process's own pace: a first visit links
+ *  them in 2 to 6 s (Mac, 2026-12-24), and a draw that stops for one waits for all before it. */
+const PACED_WAIT_MS = 12000;
+/** A program that waits longer than this does not keep the start waiting. */
+const PENDING_MAX_MS = 15000;
 /** First draws of a linked program per frame, in ms (at least one). three reads the program's uniforms on
  *  that draw, a round trip to the GPU process: 5 to 15 ms each while a district arrives. */
 const FIRST_USE_MS = 3, SETTLE_FIRST_USE_MS = 40;
@@ -43,7 +48,12 @@ export function asksLimited(params, vendor = globalThis.navigator?.vendor ?? '')
   return flag === null ? vendor.startsWith('Apple') : flag !== '0';
 }
 
+import { Frustum, Matrix4, Sphere, Vector3, Vector4 } from 'three';
 import { phase } from './ready.js';
+import { COST_MS, MENU_COST_MS, SETTLE_COST_MS, createStoredWatch, installFirstDrawPace } from './first-draw-pace.mjs';
+import { createDrawPicker, withStandIns } from './menu-draws.mjs';
+import { mayPrepare } from './look-around.js';
+import { lookAround } from '../../src/render/look-around.ts';
 
 /** ready(program): isReady() within the frame's time for questions; false when it may not be asked now. */
 export function createReadyAsker({ now = () => performance.now(), turnsOff = false } = {}) {
@@ -74,7 +84,7 @@ export function createReadyAsker({ now = () => performance.now(), turnsOff = fal
 const PRIME_MS = 4;
 /** A frame asks this many programs that turn out not to be linked, then it leaves the rest for the next frame. */
 const PRIME_MISSES = 4;
-export function createPrimer({ now = () => performance.now(), budgetMs = PRIME_MS, misses = PRIME_MISSES } = {}) {
+export function createPrimer({ now = () => performance.now(), budgetMs = PRIME_MS, misses = PRIME_MISSES, onReady = () => {}, readProgram = (program) => { program.getUniforms(); program.getAttributes(); } } = {}) {
   const done = new WeakSet();
   let at = 0; // where the next frame goes on in the list
   /** Returns how many programs this call made ready. */
@@ -85,7 +95,7 @@ export function createPrimer({ now = () => performance.now(), budgetMs = PRIME_M
       const program = programs[at++ % programs.length];
       if (done.has(program)) continue;
       if (!program.isReady()) { if (++missed >= misses) break; }
-      else { program.getUniforms(); program.getAttributes(); done.add(program); primed++; }
+      else { readProgram(program); done.add(program); onReady(program); primed++; }
       if (now() - t0 >= budgetMs) break;
     }
     at %= Math.max(1, programs.length);
@@ -142,15 +152,91 @@ const EARLY_MAX_MS = 20000;
 /** In the early start a draw waits this long for its program before it stops the frame for it. */
 const EARLY_WAIT_MS = 6000;
 let open = null;
+/** The waiting programs that no draw asks about any more leave here (pending: program -> since when it waits).
+ *  Released: three deleted it with its last material, and its isReady() never says yes again (it stays null), so the
+ *  start waited for it for ever (Mac, first visit, 2026-12-24). Linked: at most `most` are asked per call, in turns.
+ *  Too old: a second guard. */
+export function settlePending(pending, { isReady, now, maxMs, most = 12 }) {
+  let asked = 0;
+  for (const [program, since] of [...pending]) {
+    if (program.program === undefined || program.usedTimes === 0 || now - since > maxMs) { pending.delete(program); continue; }
+    if (asked++ >= most) continue;
+    pending.delete(program);
+    if (!isReady(program)) pending.set(program, since); // (to the end of the row: the next call asks others)
+  }
+  return pending.size;
+}
+/** Things nearer than this get their programs before the rest. */
+const NEAR_M = 60;
+const near = new Vector3(), corner = new Vector4(), frustum = new Frustum(), toClip = new Matrix4(), ball = new Sphere();
+function inView(cam, object) {
+  const bounds = object.boundingSphere ?? object.geometry.boundingSphere;
+  if (!bounds) return true;
+  frustum.setFromProjectionMatrix(toClip.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth);
+  return frustum.intersectsSphere(ball.copy(bounds).applyMatrix4(object.matrixWorld));
+}
+/** The city's own surfaces: without them the car drives over open water (Mac, first visit, 2026-12-24). */
+const ESSENTIAL = /^fc:(ground|road|building|freeway)/;
+/** A landmark nearer than this is as important as the street: the walls of the Ferry Building came 5 s late (Mac). */
+const LANDMARK_M = 100;
+/** Any other one is sent out this often; then it stands no longer in front of the others (its object is not drawn there). */
+const MENU_TRIES = 3;
+/** Once nothing else is on the way, the start waits this long at most for the menu to draw the programs that are left.
+ *  (Mac, first visit: 8 s of it took no more stops away than the first seconds did, and the player waits.)
+ *  It gives up sooner when fewer than LEFT_A_SECOND go out a second: such a chip would not finish anyway. */
+export const LEFT_MS = 3000, LEFT_LOOK_MS = 2000, LEFT_A_SECOND = 4;
+/** Only the time in which these programs are the reason counts: ask() is called while they are, pause() when the start
+ *  waits for something else. left: programs not drawn yet; dear: they are not stored; drawn: how many went out so far. */
+export function createLeftOver({ now = () => performance.now() } = {}) {
+  let last = null, ms = 0, first = null, over = false;
+  return {
+    pause() { last = null; },
+    ask(left, dear, drawn) {
+      if (over || left === 0 || !dear) { last = null; return false; }
+      const t = now();
+      first ??= drawn;
+      if (last !== null) ms += Math.min(1000, t - last); // (a longer gap was another reason)
+      last = t;
+      over = ms >= LEFT_MS || (ms >= LEFT_LOOK_MS && (drawn - first) * 1000 / ms < LEFT_A_SECOND);
+      return !over;
+    },
+  };
+}
+/** An essential program that no draw could reach after this many tries does not keep the start waiting. */
+const TRIES = 40;
+const grounds = new WeakMap(); // geometry -> wide and low
+function isGround(object) {
+  const g = object.geometry;
+  if (!g || object.isInstancedMesh || object.isBatchedMesh) return false;
+  let flat = grounds.get(g);
+  if (flat === undefined) {
+    if (!g.boundingBox) g.computeBoundingBox();
+    const b = g.boundingBox, x = b.max.x - b.min.x, y = b.max.y - b.min.y, z = b.max.z - b.min.z;
+    const [low, , wide] = [x, y, z].sort((p, q) => p - q);
+    grounds.set(g, flat = wide > 40 && low < wide / 6);
+  }
+  return flat;
+}
+/** People made ahead in the menu (promenade/view.js rehearse): the late compiler takes them at once, not on its next round. */
+const ahead = [];
+let takesAhead = false; // (a gate is there that empties the list)
+export function readyAhead(root) { if (takesAhead) root.traverse((o) => { if (o.isMesh) ahead.push(o); }); }
 /** main.js, once the start is built and before its first frame is drawn. */
 export function openShaderGate() { open?.(); }
 
-export function installShaderGate({ renderer, enabled = true }) {
+/** lookAround: objects out of view reach the draw hooks (look-around.js), so the menu can draw them for their program. */
+export function installShaderGate({ renderer, enabled = true, lookAround: drawsOutOfView = true }) {
   const stats = { on: false, skipped: 0, compiled: 0, waited: 0, timedOut: 0, firstUses: 0, firstUseWaits: 0, primed: 0, late: 0 };
   const slowLog = typeof location !== 'undefined' && new URLSearchParams(location.search).get('gateLog') === '1' ? (stats.slow = []) : null;
   const gl = renderer?.getContext?.();
   if (!enabled || !gl || !renderer.extensions?.get?.('KHR_parallel_shader_compile')) return stats;
   const props = renderer.properties;
+  const watch = createStoredWatch();
+  /** three reads a program's uniforms and attributes on its first draw. Here, before it, so that the time is known. */
+  function readProgram(program) {
+    if (!read.has(program)) { const t0 = performance.now(); program.getUniforms(); watch.note(performance.now() - t0); }
+    program.getAttributes();
+  }
   const queue = new Set();
   const pending = new Map(); // program -> first skip time
   const unseen = new WeakMap(); // material without a program -> first skip time
@@ -159,12 +245,32 @@ export function installShaderGate({ renderer, enabled = true }) {
   let firstUseMs = 0; // spent on first draws in this frame
   const limited = asksLimited(new URLSearchParams(globalThis.location?.search ?? ''));
   const startWindow = createStartWindow();
-  const prime = new URLSearchParams(globalThis.location?.search ?? '').get('primePrograms') === '0' ? null : createPrimer();
-  const compileLate = prime && createLateCompiler({ compile: (list) => { stand.list = list; try { renderer.compile(stand, camera, scene); } catch { /* compiled by its first draw */ } stand.list = []; } });
+  const prime = new URLSearchParams(globalThis.location?.search ?? '').get('primePrograms') === '0' ? null : createPrimer({ readProgram, onReady: (p) => { read.add(p); linked.add(p); } });
+  // (the pictures of a person's body are plain data, which the texture gate does not hold back: the menu sends them, one a frame)
+  const bodyPictures = new Set();
+  const compileNow = (list) => {
+    for (const o of list) if (o.userData?.crowdCompact) for (const t of [o.material.map, o.material.normalMap]) if (t) bodyPictures.add(t);
+    stand.list = list; try { renderer.compile(stand, camera, scene); } catch { /* compiled by its first draw */ } stand.list = []; };
+  takesAhead = prime !== null;
+  const compileLate = prime && createLateCompiler({ compile: compileNow });
   let starting = false; // (in the first seconds of a drive)
   const free = !limited && new URLSearchParams(globalThis.location?.search ?? '').get('askLimit') === '0';
   const asker = createReadyAsker({ turnsOff: !limited });
-  const isReady = (program) => free || starting ? program.isReady() : asker.ready(program, phase.settling || earlyUntil !== 0 ? SETTLE_ASK_MS : limited ? ASK_MS : CHROME_ASK_MS);
+  // (how many programs a frame may draw for the first time: first-draw-pace.mjs; while the graphics process is behind, nothing is asked)
+  const pace = installFirstDrawPace(gl, { stored: watch.stored, safari: globalThis.navigator?.vendor?.startsWith('Apple') === true, flag: new URLSearchParams(globalThis.location?.search ?? '').get('firstPace'),
+    costMs: () => document.body?.classList.contains('playing') ? COST_MS : phase.settling ? SETTLE_COST_MS : MENU_COST_MS });
+  if (pace) stats.pace = pace.stats;
+  const drawn = new WeakSet(); // programs a scene draw has used
+  const read = new WeakSet(); // programs whose uniforms three has read (a question to the graphics process)
+  const linked = new WeakSet(); // programs known to be linked: no question is needed
+  const mayAsk = () => !pace || pace.clear() || pace.impatient();
+  const ask = (program) => free || starting ? program.isReady() : asker.ready(program, phase.settling || earlyUntil !== 0 ? SETTLE_ASK_MS : limited ? ASK_MS : CHROME_ASK_MS);
+  const isReady = (program) => {
+    if (linked.has(program)) return true;
+    if (!mayAsk() || !ask(program)) return false;
+    linked.add(program);
+    return true;
+  };
   const met = new WeakSet(); // programs a scene draw has asked about (early first frame)
   let earlyUntil = 0, depthMs = 0, depthLeft = false; // the early start's end (0: not in it); spent on new depth programs in this frame
   // (the texture gate leaves a new object out while its maps wait; its program is compiled meanwhile)
@@ -175,12 +281,90 @@ export function installShaderGate({ renderer, enabled = true }) {
   };
   let live = false, scene = null, camera = null; // the last scene pass's scene and camera (the compile target)
   const direct = renderer.renderBufferDirect;
+  // First draws in the menu (menu-draws.mjs): these objects are drawn once for their program's sake, in view or not.
+  const sent = new Map(); // object -> the program it is drawn for
+  /** What a new program is for: 0 what a drive cannot begin without (the player's own car, the ground, roads and
+   *  buildings of the city's tiles), 1 what is near or a person, 2 the rest. */
+  function rank(object, material = object.material) {
+    if (ESSENTIAL.test(material?.name ?? '')) return 0;
+    const mine = phase.mine?.();
+    if (mine) for (let o = object; o; o = o.parent) if (o === mine) return 0;
+    const bounds = object.boundingSphere ?? object.geometry?.boundingSphere;
+    if (!bounds || object.frustumCulled === false) return 1;
+    let landmark = false;
+    for (let o = object; o && !landmark; o = o.parent) landmark = o.name.startsWith('landmark:');
+    ball.copy(bounds).applyMatrix4(object.matrixWorld);
+    const d = near.setFromMatrixPosition(camera.matrixWorld).distanceTo(ball.center) - ball.radius;
+    // (a wide, low shape around the camera is ground or road: without it the bay shows through)
+    if ((d < 0 && isGround(object)) || (landmark && d < LANDMARK_M)) return 0;
+    return d < NEAR_M ? 1 : 2;
+  }
+  let cityWaited = false, cityMet = false; // (the start waits for the menu's own draws only until the city was ready once)
+  let programsBefore = 0;
+  let rankNow = 2, rankHeld = 2; // the most important rank held back in the last frame, and in this one
+  let spare = false; // (nothing on screen was held back in the last frame)
+  let heldBefore = 0;
+  const picker = pace && prime && drawsOutOfView ? createDrawPicker({ programOf: (m) => props.get(m).currentProgram, drawn: (p) => drawn.has(p), able: (o) => mayPrepare(o) && !lookAround.has(o), rank }) : null;
+  const tries = new Map(); // essential program -> how often it was sent out
+  const went = new WeakMap(); // any other program -> the same
+  let essentials = [];
+  const callBack = () => { for (const o of sent.keys()) lookAround.delete(o); sent.clear(); };
+  let pictures = 0, pictureBefore = 0; // scene draws (while the menu waits for the city, not every frame has a picture)
+  function sendOut() {
+    if (pictures === pictureBefore) return;
+    pictureBefore = pictures;
+    callBack();
+    spare = pace.stats.held === heldBefore; heldBefore = pace.stats.held;
+    const list = picker.frame(scene).filter((f) => (went.get(f.program) ?? 0) < MENU_TRIES);
+    stats.menuLeft = list.length;
+    // (these go out whatever they cost, and the start waits for them: a stop in the menu is better than a city without streets)
+    essentials = list.filter((f) => f.rank === 0 && (tries.get(f.program) ?? 0) < TRIES);
+    for (const { object, program } of essentials) {
+      if (sent.size >= (watch.stored() ? 32 : 4)) break; // (stored ones cost nothing: a repeat visit waited 3 s for them, four a picture)
+      if (sent.has(object) || !ask(program)) continue;
+      linked.add(program); sent.set(object, program); lookAround.add(object); tries.set(program, (tries.get(program) ?? 0) + 1);
+    }
+    if (pace.behind() || !(spare || phase.programs)) return; // (a start that waits for them only: a stop in the menu does not show)
+    for (const { object, program } of list) {
+      if (sent.size >= Math.min(32, Math.max(1, pace.stats.allowance))) break;
+      if (sent.has(object) || !(read.has(program) || (phase.programs && ask(program)))) continue; // (the primer reads it first)
+      sent.set(object, program); lookAround.add(object); went.set(program, (went.get(program) ?? 0) + 1);
+      if (slowLog && went.get(program) === MENU_TRIES) (stats.gaveUp ??= []).push(`${object.parent?.name}/${object.name}:${object.material?.name || object.material?.type}`);
+    }
+  }
+  /** One draw into a single pixel, for the program only. The object's real draw comes later, through the gates. */
+  function drawForProgram(cam, sc, geometry, material, object, group) {
+    const program = props.get(material).currentProgram;
+    if (program !== sent.get(object) || drawn.has(program)) return;
+    if (tries.has(program)) pace.note(); else if (!pace.may()) return;
+    readProgram(program); read.add(program); linked.add(program);
+    drawn.add(program); fresh.delete(program); pending.delete(program);
+    stats.menuDraws = (stats.menuDraws ?? 0) + 1;
+    const box = renderer.getRenderTarget()?.scissor ?? renderer.getScissor(corner), k = renderer.getRenderTarget() ? 1 : renderer.getPixelRatio();
+    const was = renderer.getRenderTarget() ? renderer.getRenderTarget().scissorTest : renderer.getScissorTest();
+    gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, 1, 1);
+    renderer.__fcProgramOnly = true; // (look-around.js: the object itself is not ready by this)
+    try { withStandIns(material, () => direct.call(renderer, cam, sc, geometry, material, object, group)); } finally { renderer.__fcProgramOnly = false; }
+    renderer.state.useProgram(null); // (else a real draw of this material right after it keeps the stand-ins)
+    if (!was) gl.disable(gl.SCISSOR_TEST);
+    gl.scissor(Math.round(box.x * k), Math.round(box.y * k), Math.round(box.z * k), Math.round(box.w * k));
+  }
+  /** look-around.js, before every other hook: true when the draw was only for the program. */
+  renderer.__fcMenuDraw = (cam, sc, geometry, material, object, group) => {
+    if (sent.size === 0 || sc === null || sc !== scene || !sent.has(object)) return false;
+    // (in view after all: it goes the usual way, with its own pictures)
+    if (inView(cam, object)) return false;
+    drawForProgram(cam, sc, geometry, material, object, group);
+    return true;
+  };
   renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
-    if (live && sc !== null && sc.isScene && object.frustumCulled !== false && material && !renderer.debug.checkShaderErrors) {
+    // (a person's body is never culled, but it waits like the rest: a new one stopped the frame for its program, 96 ms on the Mac)
+    if (live && sc !== null && sc.isScene && (object.frustumCulled !== false || object.userData.crowdCompact === true) && material && !renderer.debug.checkShaderErrors) {
       if (sc !== scene || cam !== camera) { scene = sc; camera = cam; }
+      pictures++;
       const program = props.get(material).currentProgram;
       const settling = phase.settling || earlyUntil !== 0; // (the early start is a wait for the city too)
-      const maxWait = settling ? (earlyUntil ? EARLY_WAIT_MS : MAX_WAIT_MS) : PLAY_MAX_WAIT_MS;
+      const maxWait = settling ? (pace ? PACED_WAIT_MS : earlyUntil ? EARLY_WAIT_MS : MAX_WAIT_MS) : PLAY_MAX_WAIT_MS;
       if (program === undefined) {
         // (a material the compile did not take up is drawn after the wait all the same)
         const first = unseen.get(material);
@@ -195,13 +379,38 @@ export function installShaderGate({ renderer, enabled = true }) {
       }
       const since = pending.get(program);
       if (since !== undefined) {
-        if (isReady(program)) pending.delete(program);
-        else if (performance.now() - since < maxWait) { stats.skipped++; return; }
-        else { pending.delete(program); stats.timedOut++; }
+        if (isReady(program) || (pace && rank(object, material) === 0 && ask(program))) pending.delete(program);
+        else if (performance.now() - since < maxWait) {
+          stats.skipped++;
+          // (it could not even be asked, because less important programs kept the graphics process busy: those wait now)
+          if (pace && !drawn.has(program) && !mayAsk()) { const r = rank(object, material); if (r < rankHeld) rankHeld = r; }
+          return;
+        } else { pending.delete(program); stats.timedOut++; }
       }
       // (air-perf 4) the first draw of a program the gate compiled: a few per frame
-      if (program !== undefined && fresh.has(program)) {
-        if (firstUseMs >= (settling ? SETTLE_FIRST_USE_MS * (phase.scale ?? 1) : FIRST_USE_MS * (phase.stretch ?? 1))) { stats.skipped++; stats.firstUseWaits++; return; }
+      const isFresh = program !== undefined && fresh.has(program);
+      if (isFresh && !(pace && rank(object, material) === 0) && firstUseMs >= (settling ? SETTLE_FIRST_USE_MS * (phase.scale ?? 1) : FIRST_USE_MS * (phase.stretch ?? 1))) { stats.skipped++; stats.firstUseWaits++; return; }
+      if (pace && program !== undefined && !drawn.has(program)) {
+        const r = rank(object, material);
+        const holdBack = () => { stats.skipped++; if (r < rankHeld) rankHeld = r; };
+        // (what matters more was held back in the last frame: it goes first)
+        if (r === 0) {
+          readProgram(program);
+          pace.note(); drawn.add(program); read.add(program); linked.add(program); fresh.delete(program);
+          return direct.call(this, cam, sc, geometry, material, object, group);
+        }
+        if (r > rankNow && !pace.impatient()) { holdBack(); pace.hold(); return; }
+        if (!read.has(program)) {
+          if (!pace.clear() && !pace.impatient()) { holdBack(); pace.hold(); return; }
+          const t0 = performance.now();
+          readProgram(program); read.add(program);
+          firstUseMs += performance.now() - t0;
+        }
+        if (!pace.may()) { holdBack(); return; }
+        drawn.add(program);
+        if (slowLog) (stats.firstDraws ??= []).push([Math.round(performance.now()), document.body.classList.contains('playing') ? 'drive' : 'menu', object.name || object.parent?.name, material.name || material.type]);
+      }
+      if (isFresh) {
         fresh.delete(program);
         const t0 = performance.now();
         const out = direct.call(this, cam, sc, geometry, material, object, group);
@@ -210,6 +419,11 @@ export function installShaderGate({ renderer, enabled = true }) {
         stats.firstUses++;
         return out;
       }
+    }
+    // (drawn without the gate: an object without a view test, the player's car while the menu warms it up)
+    else if (pace && live && sc !== null && sc.isScene && material) {
+      const program = props.get(material).currentProgram;
+      if (program !== undefined && !drawn.has(program)) { drawn.add(program); read.add(program); linked.add(program); pending.delete(program); pace.note(); }
     }
     // (early first frame) the shadow pass: a depth program is compiled on its first draw, a few a frame
     if (earlyUntil && sc === null && material && props.get(material).currentProgram === undefined) {
@@ -250,14 +464,25 @@ export function installShaderGate({ renderer, enabled = true }) {
     firstUseMs = 0;
     depthMs = 0;
     asker.frame();
+    if (live && pace) { const n = renderer.info.programs?.length ?? 0; pace.frame(n > programsBefore); programsBefore = n; }
+    rankNow = rankHeld; rankHeld = 2;
     const playing = document.body?.classList.contains('playing') === true;
     starting = startWindow(playing, performance.now());
+    if (phase.settling) cityWaited = true; else if (cityWaited) cityMet = true;
+    stats.stored = watch.stored();
     if (prime && !playing && !renderer.debug.checkShaderErrors) {
-      if (scene && !phase.settling && earlyUntil === 0) stats.late += compileLate(scene);
-      stats.primed += prime(renderer.info.programs ?? []);
+      if (scene && (!phase.settling || phase.programs) && earlyUntil === 0) { if (ahead.length) compileNow(ahead.splice(0)); stats.late += compileLate(scene); }
+      if (!pace || pace.clear()) stats.primed += prime(renderer.info.programs ?? []);
+      for (const picture of bodyPictures) { bodyPictures.delete(picture); try { renderer.initTexture(picture); } catch { /* sent by its first draw */ } break; }
+      if (picker && scene) sendOut();
+    } else if (playing) {
+      if (sent.size) callBack();
+      bodyPictures.clear();
+      ahead.length = 0;
     }
     stats.asked = asker.asked();
     // The early phase ends when nothing waits (no program, no depth draw held back last frame), or at its limit.
+    settlePending(pending, { isReady, now: performance.now(), maxMs: PENDING_MAX_MS, most: 0 }); // (the released ones only)
     const depthWaits = depthLeft; depthLeft = false;
     if (earlyUntil && (performance.now() > earlyUntil || (stats.early.frames++ > 2 && !queue.size && !pending.size && !depthWaits))) { earlyUntil = 0; stats.early.ms = Math.round(performance.now() - stats.early.at); }
     if (!queue.size || !scene) return;
@@ -278,9 +503,16 @@ export function installShaderGate({ renderer, enabled = true }) {
   /** Objects and programs the gate still holds back (air-perf/ready.js). */
   stats.busy = () => {
     // (a program whose object is not drawn again would wait here for ever: the linked ones leave, a few per call)
-    let n = 0;
-    for (const p of pending.keys()) { if (n++ >= 12) break; if (isReady(p)) pending.delete(p); }
-    return queue.size + pending.size;
+    settlePending(pending, { isReady, now: performance.now(), maxMs: PENDING_MAX_MS });
+    return queue.size + pending.size + (cityMet || document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length);
+  };
+  const leftOver = createLeftOver();
+  /** The last thing a start waits for (governor.js; otherReason: something else is on the way). */
+  stats.leftOver = (otherReason) => {
+    if (cityMet) return phase.programs = false;
+    if (otherReason) leftOver.pause();
+    return phase.programs = !otherReason && picker !== null && live && document.body?.classList.contains('playing') !== true
+      && leftOver.ask(stats.menuLeft ?? 0, !watch.stored(), pace.stats.firsts);
   };
   const start = () => {
     if (live) return;

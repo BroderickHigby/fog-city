@@ -53,7 +53,8 @@ export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roa
       walker=player;
       stepCrowd(state,car,fare,doorFraction,boardPoint,otherPeople,player);
     },
-    draw(car,dt,camera,otherPeople){view.render(car,dt,camera,otherPeople,walker);},
+    /** `rehearsing`: the menu shows: make the bodies of the people round the cab, one a frame, before the drive needs them. */
+    draw(car,dt,camera,otherPeople,rehearsing=false){view.render(car,dt,camera,otherPeople,walker,rehearsing);},
     streetHail(car,canStop){return streetHail(state,car,canStop);},
     clearHail(){clearHail(state);},
     resetRide(){carry=0;walker=null;resetPassenger(state);},
