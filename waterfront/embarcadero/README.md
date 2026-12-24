@@ -123,3 +123,9 @@ the oncoming cars.
 - The 2 m DataSF step north of Broadway stays in the drawn north block.
 - Other shared median nodes on the route (for example `n34014000`) were not checked.
 - The F line is not extended past route metre 390.
+
+## Ferry palms
+
+`ferry-palms.mjs` adds nine Canary Island date palms to the tree inventory. They stand in the gaps of the surveyed row on
+the plaza side of The Embarcadero, across from the Ferry Building: photographs of August 2026 show one close row there.
+They use the loaded palm models, so they add no file. `ferry-palms.spec-node.mjs` checks the row and its distance to the road.
