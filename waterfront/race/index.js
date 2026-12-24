@@ -1010,11 +1010,14 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
    * Item 11: the "Start race" button (top right, beside Menu). ctx: { car, inCar, driving, blocked }.
    * Where the race would start is read four times a second.
    */
+  let retry = null;
   /** One press of Start race (the button, T, or the gamepad's View button). */
   function startPress(car, blocked = null) {
     if (state.phase !== 'idle' && state.phase !== 'offered') return false;
     // The course list first (nearest first); one more press (the button, T, View or Enter) starts the first.
     if (blocked) { menu.close(); return false; }
+    // (the loop's "Race again" note is up: the press runs the loop again, not the course list)
+    if (retry && !menu.isOpen()) { const go = retry; retry = null; lastCar = car; return go(); }
     if (!menu.isOpen()) { menu.open(courses, car.x, car.z); lastCar = car; return false; }
     menu.pickSelected();
     return state.phase === 'grid';
@@ -1250,6 +1253,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
      * where the player is; else at the Ferry Building. Then Dax pulls up beside the player.
      */
     start: (car, blocked = null) => startPress(car, blocked),
+    /** What the next Start race press does instead of opening the course list (sticky: "Race again"), or null. */
+    retryWith(go = null) { retry = go; },
     previewOpening,
     startOpening(car, staged = false, lead = null) {
       lastCar = car;

@@ -10,10 +10,10 @@
 // rider's spoken lines go too (the voice still plays), and the race's gap line.
 // Pure apart from the CSS text: `loopHud(view)` says whether the clean screen is on.
 
-/** On while the guided opening race is on its grid, counting down or racing, or the loop's fare is booked. */
-export function loopHud({ openingRun = false, racePhase = 'idle', runPhase = 'off', parkRide = false } = {}) {
+/** On while the guided opening race is on its grid, counting down or racing, the loop's fare is booked, or its results card is up. */
+export function loopHud({ openingRun = false, racePhase = 'idle', runPhase = 'off', parkRide = false, resultCard = false } = {}) {
   if (openingRun && ['grid', 'countdown', 'racing', 'banner'].includes(racePhase)) return true;
-  return parkRide || runPhase === 'race' || runPhase === 'fare';
+  return resultCard || parkRide || runPhase === 'race' || runPhase === 'fare';
 }
 
 /**
@@ -41,12 +41,17 @@ export const LOOP_HUD_CSS = [
   `${H} #navcard #street, ${H} #navcard #hail { display: none !important; }`,
   // (the horn is a toy for free roam, not a loop control)
   `${H} #touch [data-key="horn"], ${H} #touch [data-key="rocket"], ${H} #race-rockets { display: none !important; }`,
+  // (a local's spoken line lies over the taxi: the voice still plays)
+  `${H} #lively-caption, body.sticky-run-card #race-caption { display: none !important; }`,
   // (a phone: less again; the voices still play)
-  `@media (pointer: coarse), (max-height: 500px) { ${H} #lively-caption, ${H} #race-caption, ${H} #race-gap, ${H} #race-clock, ${H} #sticky-toast { display: none !important; } }`,
+  `@media (pointer: coarse), (max-height: 500px) { ${H} #race-caption, ${H} #race-gap, ${H} #race-clock, ${H} #sticky-toast { display: none !important; } }`,
   // (a phone: what is left is larger, readable at arm's length; the turn line takes the street name's room)
   `@media (pointer: coarse), (max-height: 500px) { ${H} #navcard #direction { font-size: 14px !important; font-weight: 700; letter-spacing: .02em; }`
   + ` ${H} #trip-meter small { font-size: 12px !important; } ${H} #trip-meter strong { font-size: 20px !important; } }`,
+  // (one line at a time: the race's money note first, in the tutorial line's place, then the tutorial line)
+  `${H}:has(#sticky-finish-note) #sticky-coach { visibility: hidden; }`,
+  `@media (pointer: coarse), (max-height: 500px) { ${H} #sticky-finish-note { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 10px); } }`,
   // (the results card: nothing under the thumbs but its own buttons)
-  `body.sticky-run-card #touch, body.sticky-run-card #meter { visibility: hidden !important; }`,
+  `body.sticky-run-card #touch, body.sticky-run-card #touch-interact, body.sticky-run-card #meter { visibility: hidden !important; }`,
   `body.sticky-run-card .sticky-card button { min-height: 44px; }`,
 ].join('\n');
