@@ -4,6 +4,8 @@ import { ODOUL_EDGES, onOdoulDeck } from './crossings/streets.mjs';
 import { wearPaint } from './city-surfaces/road-paint.js';
 
 const white = new T.Color('#eceada'), gold = new T.Color('#e9b649');
+/** Stripes on a bend of the ground: the longest piece, and how far the ground may leave a straight one (metres). */
+const PIECE_M=1.7, BEND_M=.03;
 /** `mouths`: how far from its two ends the street's stripes keep clear of the junction boxes. */
 function paintStreet(buffer, road, street, length, ground, mouths = [0, 0]) {
   function stripe(start, end, offset, halfWidth, color) {
@@ -20,16 +22,23 @@ function paintStreet(buffer, road, street, length, ground, mouths = [0, 0]) {
         if (fromDeck) start=hi; else end=lo;
       }
     }
-    const first = buffer.xyz.length / 3, mid=(start+end)/2, halfLength=(end-start)/2;
-    for (const [station, lateral] of [[start,-halfWidth],[start,halfWidth],[end,halfWidth],[end,-halfWidth]]) {
-      const p=road.at(street.s+station,offset+lateral);
-      buffer.xyz.push(p.x,ground(p.x,p.z)+.276,p.z);
-      buffer.rgb.push(color.r,color.g,color.b);
-      // Worn paint (city-surfaces/road-paint.js): metres from the stripe centre and its half size.
-      buffer.uv.push(lateral,station-mid);
-      buffer.half.push(halfWidth,halfLength);
+    const mid=(start+end)/2, halfLength=(end-start)/2;
+    const height=station=>{ const p=road.at(street.s+station,offset); return ground(p.x,p.z); };
+    // A flat 10 m piece sinks into the road where a hill bends: lay it there in short pieces that follow the ground.
+    const bent=end-start>PIECE_M && [.25,.5,.75].some(k=>Math.abs(height(start+(end-start)*k)-(height(start)+(height(end)-height(start))*k))>BEND_M);
+    const pieces=bent ? Math.ceil((end-start)/PIECE_M) : 1, step=(end-start)/pieces;
+    for (let k=0;k<pieces;k++) {
+      const first=buffer.xyz.length/3, a=start+k*step, b=k===pieces-1 ? end : a+step;
+      for (const [station, lateral] of [[a,-halfWidth],[a,halfWidth],[b,halfWidth],[b,-halfWidth]]) {
+        const p=road.at(street.s+station,offset+lateral);
+        buffer.xyz.push(p.x,ground(p.x,p.z)+.276,p.z);
+        buffer.rgb.push(color.r,color.g,color.b);
+        // Worn paint (city-surfaces/road-paint.js): metres from the stripe centre and its half size.
+        buffer.uv.push(lateral,station-mid);
+        buffer.half.push(halfWidth,halfLength);
+      }
+      buffer.indices.push(first,first+1,first+2,first,first+2,first+3);
     }
-    buffer.indices.push(first,first+1,first+2,first,first+2,first+3);
   }
   const lanes=Math.max(street.oneway?1:2,street.lanes??2);
   const from=Math.max(12,Math.min(mouths[0],length*.45)), to=length-Math.max(11,Math.min(mouths[1],length*.45));

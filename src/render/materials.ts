@@ -655,9 +655,10 @@ const ROAD_UV_FRAGMENT = (freeway: boolean): string => /* glsl */ `
   {
     vec2 ruv = vFcRoadUv;
     // Metres per unit of u (the ribbon's width) from screen-space derivatives: solve
-    // dP = P_u du + P_v dv for P_u. Clamped, since it is noisy at grazing angles.
-    vec3 dpx = dFdx( vFcWorld );
-    vec3 dpy = dFdy( vFcWorld );
+    // dP = P_u du + P_v dv for P_u. Clamped, since it is noisy at grazing angles. Measured from the
+    // camera: a world place 5 km from the origin has steps of half a millimeter, and a ragged line.
+    vec3 dpx = dFdx( vViewPosition );
+    vec3 dpy = dFdy( vViewPosition );
     vec2 dux = dFdx( ruv );
     vec2 duy = dFdy( ruv );
     float det = dux.x * duy.y - duy.x * dux.y;
@@ -714,7 +715,7 @@ function roadMaterial(name: string, patch: (s: THREE.WebGLProgramParametersWithU
   // before applying scanned normals and environment reflections.
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, flatShading: true, name });
   m.onBeforeCompile = patch;
-  m.customProgramCacheKey = () => `${name}:v2`;
+  m.customProgramCacheKey = () => `${name}:v3`;
   m.polygonOffset = true;
   m.polygonOffsetFactor = -1;
   m.polygonOffsetUnits = -2;
