@@ -1,12 +1,14 @@
 // The App Store edition of the built game (node waterfront/build.mjs --public-release --app-store DIR):
 // what the Mac, iPhone and iPad apps from the App Store carry (ios/app-store.sh). It is the website's game,
-// with three differences for App Review. An app has the rights to everything in it (guideline 5.2), names no
+// with four differences for App Review. An app has the rights to everything in it (guideline 5.2), names no
 // beta (2.2) and offers no other download of itself (2.4.5):
 //
 //   radio     the songs of bay-fm/playlist-app-store.js, all with Creative Commons licenses, and their
 //             credits page. The website's own songs stay on the website.
 //   ballpark  signs without the real logos (oracle-park-signs.webp, made by
 //             scripts/assets/oracle-park-plain-signs.py). The names in plain letters stay.
+//   shops     invented names on the streets, in the guide's captions and in the menus
+//             (scripts/qa/apple/fictional-signs.mjs for the code, fictional-shops.mjs for the shop list).
 //   pages     no Mac download and no TestFlight link: the parts between <!-- website: --> and
 //             <!-- :website --> go, and so does the mac/ page.
 //
@@ -104,8 +106,10 @@ export async function songsIn(site, root) {
   return names.filter(name => built.includes(path.basename(name))).map(name => name.replaceAll('\\', '/')).sort();
 }
 
-/** Checks the finished site and marks it. A song or a download link that comes back another way stops the build. */
+/** Checks the finished site and marks it. A song, a real shop name or a download link that comes back another way stops the build. */
 export async function markAppStoreSite(site, root) {
+  const shops = JSON.parse(await fs.readFile(path.join(site, 'city-assets/tiles/sf/storefront-names.json'), 'utf8'));
+  if (shops.fictionalNames !== true) throw Error('The App Store edition still has the real shop names.');
   const list = await fs.readFile(path.join(root, SWAPS['bay-fm/playlist.js']), 'utf8');
   const allowed = [...list.matchAll(/'\.\.\/assets\/radio\/([^']+\.mp3)\?url'/g)].map(([, name]) => name).sort();
   const songs = await songsIn(site, root);

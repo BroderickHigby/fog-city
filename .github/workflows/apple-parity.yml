@@ -1,8 +1,18 @@
+# Builds the App Store edition of the game and puts it in both apps (Mac, and iPhone and iPad) with no
+# signature: proof that the Swift code compiles with a released Xcode and that each app carries the
+# game file for file. It runs when a pull request touches the apps or their edition of the game.
 name: Apple game bundle parity
 
 on:
-  push:
-    branches: [codex/offline-store2217]
+  pull_request:
+    paths:
+      - 'ios/**'
+      - 'macos/**'
+      - 'waterfront/app-store/**'
+      - 'waterfront/build.mjs'
+      - 'scripts/qa/apple/**'
+      - '.github/workflows/apple-parity.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -25,11 +35,10 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: node --test scripts/qa/apple/fictional-*.spec-node.mjs
 
-      - name: Build and stamp the shared offline game
+      - name: Build and stamp the App Store edition of the game
         run: |
-          pnpm build:waterfront --apple-store "$RUNNER_TEMP/apple-game"
+          pnpm build:waterfront --app-store "$RUNNER_TEMP/apple-game"
           node scripts/qa/waterfront/stamp-pages.mjs "$RUNNER_TEMP/apple-game" "$GITHUB_SHA"
 
       - name: Build unsigned Mac and iOS apps with Xcode 26
@@ -45,8 +54,7 @@ jobs:
           grep -Eq '^Xcode 26([.]|$)' "$RUNNER_TEMP/xcode-version"
           common=(-project ios/FogCity.xcodeproj -configuration Release -quiet
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
-            "FOG_CITY_SITE_DIR=$RUNNER_TEMP/apple-game"
-            "SWIFT_ACTIVE_COMPILATION_CONDITIONS=\$(inherited) FOG_CITY_SINGLE_PLAYER_BETA")
+            "FOG_CITY_SITE_DIR=$RUNNER_TEMP/apple-game")
           xcodebuild "${common[@]}" -scheme FogCityMac -destination 'generic/platform=macOS' \
             -derivedDataPath "$RUNNER_TEMP/mac" build
           xcodebuild "${common[@]}" -scheme FogCityGame -destination 'generic/platform=iOS' \

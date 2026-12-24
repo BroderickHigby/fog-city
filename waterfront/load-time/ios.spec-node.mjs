@@ -10,23 +10,60 @@ test('iPhone, WKWebView and desktop-mode iPad differ from Mac and Android', () =
   assert.equal(appleTouch(), false);
 });
 
-test('a silent worker falls back to the same bytes and filters and stops receiving new jobs', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  let jobs = 0;
+/** A pool whose answers the test gives by hand, and a page thread that counts what it had to do itself. */
+function pool(t) {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const jobs = [], done = { here: 0 };
   const decoder = guardedDecoder({
-    decodeGltfBufferAsync() { jobs++; return new Promise(() => {}); },
+    decodeGltfBufferAsync: (count, size, bytes) => new Promise((resolve, reject) => { jobs.push({ answer: () => resolve(Uint8Array.from(bytes)), reject }); }),
     decodeGltfBuffer(target, count, size, bytes, mode, filter) {
       assert.deepEqual([count, size, mode, filter], [2, 2, 'ATTRIBUTES', 'NONE']);
+      done.here++;
       target.set(bytes);
     },
   });
   const bytes = Uint8Array.of(4, 3, 2, 1);
-  const read = () => decoder.decodeGltfBufferAsync(2, 2, bytes, 'ATTRIBUTES', 'NONE');
-  const first = read();
-  t.mock.timers.tick(4001);
-  assert.deepEqual(await first, bytes);
+  return { jobs, done, bytes, read: () => decoder.decodeGltfBufferAsync(2, 2, bytes, 'ATTRIBUTES', 'NONE'), wait: (s) => t.mock.timers.tick(s * 1000) };
+}
+/** Lets the promises of a finished job run. */
+const turn = () => new Promise((resolve) => setImmediate(resolve));
+
+test('a silent pool falls back to the same bytes and filters and stops receiving new jobs', async (t) => {
+  const { jobs, done, bytes, read, wait } = pool(t);
+  const open = [read(), read()];
+  wait(3.5);
+  await turn();
+  assert.equal(done.here, 0);
+  wait(0.5);
+  assert.deepEqual(await Promise.all(open), [bytes, bytes]);
   assert.deepEqual(await read(), bytes);
-  assert.equal(jobs, 1);
+  assert.equal(jobs.length, 2);
+  assert.equal(done.here, 3);
+});
+
+test('a slow pool that still answers keeps all its jobs, also after a quiet minute', async (t) => {
+  const { jobs, done, bytes, read, wait } = pool(t);
+  const open = Array.from({ length: 6 }, read);
+  for (const job of jobs) { wait(3); job.answer(); await turn(); } // (the last one waits 18 seconds)
+  assert.deepEqual(await Promise.all(open), open.map(() => bytes));
+  wait(60);
+  const later = read();
+  wait(3);
+  jobs.at(-1).answer();
+  assert.deepEqual(await later, bytes);
+  assert.equal(jobs.length, 7);
+  assert.equal(done.here, 0);
+});
+
+test('an answer that comes after the pool was given up changes nothing', async (t) => {
+  const { jobs, bytes, read, wait } = pool(t);
+  const open = [read(), read()];
+  wait(4);
+  assert.deepEqual(await Promise.all(open), [bytes, bytes]);
+  jobs[0].answer();
+  jobs[1].reject(Error('late'));
+  await turn();
+  assert.deepEqual(await read(), bytes);
 });
 
 test('healthy workers stay asynchronous and a real decode rejection is not masked', async () => {

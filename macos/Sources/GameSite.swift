@@ -28,14 +28,6 @@ func isGameSite(_ url: URL) -> Bool {
         && (url.port == nil || url.port == 443) && url.user == nil && url.password == nil
 }
 
-// Use the game's normal solo mode while the online services are being prepared.
-// Keep QA hooks, the fixed camera and performance overlays exclusive to test runs.
-#if FOG_CITY_SINGLE_PLAYER_BETA
-let singlePlayerBeta = true
-#else
-let singlePlayerBeta = false
-#endif
-
 /// The address the app opens.
 /// - bundled: the game files are inside the app. The page sends no visit counts (`analytics=off`):
 ///   the apps never send analytics. Multiplayer and the shared leaderboard stay on, and
@@ -46,7 +38,7 @@ let singlePlayerBeta = false
 ///   when it opens the live website. (The App Store screenshots set the same three in StoreShots.swift.)
 func gameAddress(bundled: Bool, lightPicture: Bool = false, qa: Bool = false) -> URL {
     var options: [URLQueryItem] = []
-    if qa || (bundled && singlePlayerBeta) {
+    if qa {
         options += [URLQueryItem(name: "mp", value: "0"), URLQueryItem(name: "board", value: "0"),
                     URLQueryItem(name: "analytics", value: "off")]
     } else if bundled {

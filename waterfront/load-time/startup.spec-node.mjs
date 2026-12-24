@@ -1,52 +1,77 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { startupMeter } from './startup.mjs';
+import { startupSteps } from './startup.mjs';
+import { signalMark } from './signals.mjs';
 import { createStartHold } from '../air-perf/ready.js';
 
-function screen(t) {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const bar = { style: { setProperty(k,v) { bar.fill = v; } }, setAttribute(k,v) { this[k] = v; } };
-  const label = {}, button = {}, count = {};
-  const root = { hidden: false, retries: 0, querySelector: s => ({
-    '[role="progressbar"]': bar, '[role="status"]': label, '.load-count': count, button,
-  })[s] };
-  const step = startupMeter(root, () => root.retries++);
-  return { step, root, label, bar, button, count };
+function screen(t, moved) {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const line = { textContent: 'Loading San Francisco…' }, button = { hidden: true };
+  let retries = 0;
+  const step = startupSteps({ line, button, retry: () => { retries++; }, moved });
+  return { step, line, button, retries: () => retries, wait: (s) => t.mock.timers.tick(s * 1000) };
 }
 
-test('startup advances only on real milestones and never shows a completed bar before a frame', t => {
-  const { step, root, label, bar, button, count } = screen(t);
-  for (const [n,stage] of ['download','start','world','streets','city','built'].entries()) {
-    step(stage);
-    t.mock.timers.tick(8000);
-    assert.equal(bar.fill, n / 6);
-    assert.equal(count.textContent, (n+1)+' / 6');
-    assert.equal(button.hidden, true);
-    assert.equal(root.hidden, false);
+test('the line names each step once, in order, and never goes back', (t) => {
+  const { step, line, button, wait } = screen(t, () => 'same');
+  const words = [];
+  for (const name of ['download', 'start', 'world', 'streets', 'city', 'built']) {
+    step(name);
+    words.push(line.textContent);
+    wait(14);
+    assert.equal(button.hidden, true, name);
   }
+  assert.equal(new Set(words).size, 6);
+  assert.ok(words.every((text) => text.endsWith('…')));
   step('start');
-  assert.equal(label.textContent, 'Drawing the first frame');
+  step('no-such-step');
+  assert.equal(line.textContent, words.at(-1));
+  // The first frame: nothing is left to wait for, however long the menu stays open.
   step('playable');
-  assert.equal(bar.fill, 1);
-  assert.equal(root.hidden, true);
-  t.mock.timers.tick(20000);
+  wait(60);
   assert.equal(button.hidden, true);
 });
 
-test('a stalled step offers manual retry without forcing a slow download to restart', t => {
-  const { step, root, bar, button } = screen(t);
+test('a stopped load offers to load again, and the load itself goes on', (t) => {
+  const { step, line, button, retries, wait } = screen(t, () => 'same');
   step('start');
-  t.mock.timers.tick(14999);
+  wait(15);
   assert.equal(button.hidden, true);
-  step('start');
-  t.mock.timers.tick(1);
+  step('start'); // (the same step again is no progress)
+  wait(1);
   assert.equal(button.hidden, false);
-  assert.equal(root.retries, 0);
-  assert.equal(bar.fill, 1 / 6);
+  assert.equal(retries(), 0);
+  assert.equal(line.textContent, 'Loading the taxi…');
   button.onclick();
-  assert.equal(root.retries, 1);
+  assert.equal(retries(), 1);
   step('world');
   assert.equal(button.hidden, true);
+});
+
+test('a slow download that still moves gets no button, and one that moves again loses it', (t) => {
+  let bytes = 0;
+  const { step, button, wait } = screen(t, () => bytes);
+  step('download');
+  for (let i = 0; i < 12; i++) { bytes += 1000; wait(10); assert.equal(button.hidden, true); }
+  wait(16);
+  assert.equal(button.hidden, false);
+  bytes += 1000;
+  wait(1);
+  assert.equal(button.hidden, true);
+});
+
+test('bytes of the page\'s own packs and the start-up marks count as movement', (t) => {
+  t.after(() => { delete globalThis.__fcOpeningPlan; });
+  const plan = globalThis.__fcOpeningPlan = { got: 0 };
+  const { step, button, wait } = screen(t);
+  step('download');
+  wait(10); plan.got = 5000;
+  wait(10); plan.seen = { 'data/rest.pack': 700 };
+  wait(10); signalMark('start');
+  wait(15);
+  assert.equal(button.hidden, true);
+  wait(1);
+  assert.equal(button.hidden, false);
 });
 
 test('a queued driver can leave on the first safe road frame while a tour still waits', () => {

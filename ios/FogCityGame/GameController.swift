@@ -176,7 +176,7 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
       // The bundled game reaches only the two Fog City game servers (multiplayer and leaderboard).
       // An automated run (the check, the App Store screenshots) reaches no server at all.
       let (ruleName, ruleList) =
-        (qa || singlePlayerBeta)
+        qa
         ? ("FogCityOfflineNetwork", offlineContentRules)
         : ("FogCityGameNetwork", onlineContentRules)
       WKContentRuleListStore.default().compileContentRuleList(

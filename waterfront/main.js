@@ -16,7 +16,7 @@ import { benchSites, LAYER_KINDS } from './street-furniture-kit/placements.mjs';
 import { createTrailLife } from './marina-trail/view.js';
 import * as T from 'three';
 import { trackLoads, prioritizeStreet } from './load-time/index.js';
-import { startupStage } from './load-time/startup.mjs';
+import { startupStep } from './load-time/startup.mjs';
 import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
 import { earlyGrid, gridAudio } from './menu-starts/grid.js';
 import { bindStartMenu, fillControlGuide } from './start-menu.js';
@@ -446,7 +446,7 @@ async function start() {
   };
   const startArea = extras?.rest ? { rest: later(extras.rest, 'rest'), restTables: extras.restTables ? later(extras.restTables, 'rest-tables') : () => null, now: !stagedStart, pause: nextTask } : null;
   markLoad('start');
-  startupStage('start');
+  startupStep('start');
   const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, clearTreeSite, parking, lawns, districts, boundary, full: fullWorld }, cab, env, appearance] =
     await Promise.all([
       low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r)),
@@ -469,7 +469,7 @@ async function start() {
   const terrainGround = (x, z) => meshGroundHeight(world, x, z);
   sceneLook.attach(scene, sky, { ground: terrainGround });
   markLoad('world');
-  startupStage('world');
+  startupStep('world');
   const sightId=params.get('sight');
   const photoId = params.get('photo');
   let photoView = null;
@@ -783,7 +783,7 @@ async function start() {
   const glContext = renderer.getContext(), glDebug = glContext.getExtension?.('WEBGL_debug_renderer_info');
   const rendererName = String(glContext.getParameter(glDebug ? glDebug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER) ?? '');
   markLoad('streets');
-  startupStage('streets');
+  startupStep('streets');
   const cityLoad = createCity(scene, startupFocus, terrainGround, {
     rendererName,
     appearance,
@@ -801,7 +801,7 @@ async function start() {
   });
   const [city, [trafficView, showParked, promenade]] = await Promise.all([cityLoad, transportViews]);
   markLoad('city');
-  startupStage('city');
+  startupStep('city');
   // The first frame's files are in, and the line is idle while the rest of the start is built and the first
   // frame is drawn (2 to 3 s): the rest of the street tiles take the line now (load-time/start-area.mjs).
   // A request that begins at the first frame waits behind every file the game then asks for: at 12 Mbit/s
@@ -2993,7 +2993,7 @@ async function start() {
     }
     if (!introMenu.ready) {
       const walkIn=atBaths && !reviewCamera && !params.has('enter');
-      startupStage('playable');
+      startupStep('playable');
       introMenu.firstFrame(startSelectedMode);
       if (world.startArea) upgradeWorld();
       earlyGrid?.finish((tapped, held, lead) => {
@@ -3319,7 +3319,7 @@ async function start() {
   window.__fcStartArea = { info: () => ({ staged: stagedStart, pending: Boolean(world.startArea) || worldRefreshing, tries: upgradeTries, misses: startAreaMisses?.() ?? null }), upgrade: upgradeWorld };
   await firstPeople(promenade?.openingPeople, streetFirst ? 0 : undefined);
   markLoad('built');
-  startupStage('built');
+  startupStep('built');
   openShaderGate(); // (the first frame draws what the GPU has linked: air-perf/shader-gate.js)
   startDone = true;
   startQueue.started();

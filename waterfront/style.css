@@ -831,6 +831,7 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
 #load-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--gold); transform: translateX(-100%); will-change: transform; }
 #load-bar.done { opacity: 0; transition: opacity .3s ease-out .3s; }
 #load-status[data-percent]::after { content: ' ' attr(data-percent); }
+#intro #load-retry { width: 100%; min-height: 44px; margin-top: 10px; } /* (nothing has moved for a while: load-time/startup.mjs) */
 #game-recovery {
   max-width: min(24rem, 80vw); padding: 1.5rem; border: 1px solid #788985;
   border-radius: 8px; background: #17282d; color: #fff8e5;
@@ -1677,7 +1678,7 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
 #intro.grid-start.choosing:not(.grid-options) #start-options { min-height: 44px; }
 #intro.grid-start.choosing:not(.grid-options) .itinerary { margin-bottom: clamp(25px, 5vh, 54px); font-size: clamp(14px, 1.25vw, 19px); }
 #intro.grid-start.choosing:not(.grid-options) .start-panel { position: static; width: min(350px, 100%); }
-#intro.grid-start.choosing:not(.grid-options) :is(.grid-controls,.mc-hint,.touch-guide,#load-status,#load-bar),
+#intro.grid-start.choosing:not(.grid-options) :is(.grid-controls,.mc-hint,.touch-guide,#load-status,#load-bar,#load-retry),
 #intro:not(.choosing) #platforms { display: none; }
 #intro.grid-start.choosing:not(.grid-options) #early-race:not(.waiting)::before {
   background: currentColor; clip-path: polygon(10% 0,100% 50%,10% 100%); transform: none; width: 17px; height: 19px;
@@ -1733,27 +1734,6 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
   #intro #platforms :is(a,button) { font-size: 13px; gap: 5px; padding: 6px 3px; min-height: 51px; }
   #platforms svg { width: 18px; }
   #platforms small { font-size: 11px; }
-}
-
-/* A small, high-contrast start indicator, including while the renderer downloads. */
-#intro.choosing:not(.grid-options) #startup-progress { display: none; }
-#startup-progress {
-  width: min(310px, 100%); margin: 0 0 16px; text-align: left;
-  color: #fff8e7; font: 600 14px/1.4 system-ui, sans-serif;
-}
-#intro.grid-start:not(.grid-options) #startup-progress {
-  padding: 10px 14px 14px; border-radius: 8px; background: #0b1c25e8;
-}
-#startup-progress .load-row { display: flex; justify-content: space-between; gap: 8px; }
-#startup-progress .load-count { color: var(--gold); font-variant-numeric: tabular-nums; white-space: nowrap; }
-#startup-progress .load-track { height: 8px; border-radius: 5px; background: #50626b; margin-top: 9px; overflow: hidden; }
-#startup-progress .load-track::before {
-  content: ''; display: block; width: 100%; height: 100%; background: var(--gold);
-  transform-origin: left; transform: scaleX(var(--completed, 0)); transition: transform .22s ease-out;
-}
-#intro #startup-progress button { margin-top: 10px; min-height: 44px; width: 100%; }
-@media (prefers-reduced-motion: reduce) {
-  #startup-progress .load-track::before { transition: none; }
 }
 
 /* An iPhone held upright (index.html sets html.turn-sideways): the game plays in landscape (owner, 2026-12-23).

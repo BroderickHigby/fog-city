@@ -68,7 +68,7 @@ test('all 34 Ferry merchants get new signs with identical menus, shelving and ma
     /Expected one .*Blue Bottle Coffee/);
 });
 
-test('canvas signs, map names and captions agree without changing actual landmarks or mesh IDs', () => {
+test('canvas signs and map names agree without changing actual landmarks or mesh IDs', () => {
   const displays = {
     'main.js': /groceryName: "Bayway"/,
     'businesses/index.js': /"HF"/,
@@ -80,7 +80,6 @@ test('canvas signs, map names and captions agree without changing actual landmar
     'south-waterfront/north-piers.js': /SALTBOX CAFE/,
     'wharf-west/labels.js': /SAILOR’S TABLE No. 9/,
     'pier45/skystar-boarding.js': /mark="[SKYTAR]{7}"/,
-    'assets/radio/host/clips.js': /Harbor Foundry/,
   };
   for (const [path, expected] of Object.entries(displays)) assert.match(apple(path), expected);
   assert.match(apple('sights/views.mjs'), /Oracle Park/);

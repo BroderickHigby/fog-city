@@ -58,12 +58,6 @@ const labels = {
   },
   // The wheel's seven 3-D channel letters must use its existing glyph set.
   'pier45/skystar-boarding.js': { SKYSTAR: 'SKYRAYS' },
-  'assets/radio/host/clips.js': {
-    'Y Combinator': alias('Y Combinator'),
-    'RH San Francisco': alias('RH San Francisco'),
-    'Corgi Cafe': alias('Corgi Cafe'),
-    'Capital One Café': alias('Capital One Café'),
-  },
   [ferry]: {
     'Fog City Flea Trading Post': 'Lantern Row Mercantile',
     'Book Passage': 'Tidepool Books',

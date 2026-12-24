@@ -76,7 +76,7 @@ test('pages: no beta, no other download', () => {
   for (const id of ['game-recovery', 'script-help', 'intro', 'start-panel', 'help', 'hud', 'options']) assert.ok(app.includes(`id="${id}"`), id);
 });
 
-test('the built edition has its own songs, signs and pages, and says what it is', { timeout: 600000 }, async () => {
+test('the built edition has its own songs, signs, shop names and pages, and says what it is', { timeout: 600000 }, async () => {
   // (realpath: on macOS the temp folder is a /var symlink, which build.mjs --public-release refuses)
   const out = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'waterfront-app-store-')));
   try {
@@ -85,6 +85,9 @@ test('the built edition has its own songs, signs and pages, and says what it is'
     const songs = await songsIn(out, root);
     assert.equal(songs.length, 15);
     assert.ok(songs.every((name) => !name.includes('/')), 'no song of the website: ' + songs);
+    const shops = JSON.parse(fs.readFileSync(path.join(out, 'city-assets/tiles/sf/storefront-names.json'), 'utf8'));
+    assert.equal(shops.fictionalNames, true);
+    assert.deepEqual(Object.keys(shops.names), Object.keys(JSON.parse(fs.readFileSync(path.join(repo, 'public/tiles/sf/storefront-names.json'), 'utf8')).names), 'every shop keeps a sign');
     const signs = parts(fs.readFileSync(path.join(out, 'city-assets/models/oracle-park.glb')));
     assert.deepEqual(view(signs, signs.json.images.find((i) => i.name === 'oracle-park-atlas').bufferView), read('app-store/oracle-park-signs.webp', null));
     for (const file of [...LEFT_OUT.map((name) => 'city-assets/' + name), 'mac']) assert.ok(!fs.existsSync(path.join(out, file)), file);
@@ -92,6 +95,7 @@ test('the built edition has its own songs, signs and pages, and says what it is'
     assert.ok(assets.some((name) => /^credits-app-store-[\w-]{8}\.html$/.test(name)));
     const code = assets.filter((name) => name.endsWith('.js')).map((name) => fs.readFileSync(path.join(out, 'assets', name), 'utf8')).join('\n');
     assert.ok(code.includes('Funkorama · Kevin MacLeod') && !code.includes('All I Want Is Tonight'));
+    assert.ok(code.includes('Harbor Foundry') && !code.includes('Y Combinator'), 'invented names in the code too');
   } finally {
     fs.rmSync(out, { recursive: true, force: true });
   }

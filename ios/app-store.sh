@@ -4,7 +4,7 @@
 # Both use the bundle ID fun.fogcity.player, so one App Store record sells both (Universal Purchase).
 #
 # The archive carries the built game (README.md, "Online or bundled") in its App Store edition, which has its
-# own songs, ballpark signs and menu links (waterfront/app-store/edition.mjs). When FOG_CITY_SITE_DIR is not
+# own songs, ballpark signs, shop names and menu links (waterfront/app-store/edition.mjs). When FOG_CITY_SITE_DIR is not
 # set, the script builds that game from this checkout and stamps it with the commit. Signing is
 # automatic for the team FOG_CITY_TEAM: Xcode makes or gets the distribution certificate and the App
 # Store profile. Xcode uses the team's Apple Account (Xcode > Settings > Accounts), or an App Store

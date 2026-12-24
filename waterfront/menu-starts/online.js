@@ -1,4 +1,4 @@
-import { startupStage } from '../load-time/startup.mjs';
+import { startupStep } from '../load-time/startup.mjs';
 
 // A normal web visit can stop at the platform choice. Bundled apps, game
 // invitations, direct camera / route links and explicit launches still boot.
@@ -21,7 +21,7 @@ export function prepareOnline($, eligible, cancel) {
   function load() {
     if (!assets.isConnected) return;
     assets.remove();
-    startupStage('download');
+    startupStep('download');
     if (eligible) onlineStartMs = performance.now();
     const graph = document.importNode(assets.content, true);
     graph.querySelector('script').addEventListener('error', () => {
