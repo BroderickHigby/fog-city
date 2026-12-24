@@ -18,7 +18,7 @@ const unit=(n)=>hash(n)/4294967296;
 /** What person `id` does the `n`th time: 'cheer', 'film' or 'look'. */
 export function thrillKind(id,n=0){const k=unit(Math.imul(id+1,0x9e3779b1)^n*7919);return k<.42?'cheer':k<.74?'film':'look';}
 
-const free=(w)=>!w.dodge&&!w.jog&&!w.onFare&&!w.thrill&&!w.crossing&&w.customer===undefined&&(w.mode==='walk'||w.mode==='pause'||w.mode==='stand'||w.mode==='talk');
+const free=(w)=>!w.dodge&&!w.fall&&!w.jog&&!w.onFare&&!w.thrill&&!w.crossing&&w.customer===undefined&&(w.mode==='walk'||w.mode==='pause'||w.mode==='stand'||w.mode==='talk');
 
 /** Once a tick: who of the people near the car (`active`) starts to react to it. */
 export function noticeFastCar(state,car,active){

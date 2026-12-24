@@ -6,6 +6,7 @@ import {cabThreat} from './reaction.mjs';
 import {MARINA_WALK_WIDTH} from '../curbs.mjs';
 import {jogSteer,jogCarry} from './runners/gait.mjs';
 import {wayAround,clearance} from './walk-around.mjs';
+import {TUMBLE,bodyGround,clearOfCar,knockOver,leapAway,stepAside,stepTumble} from './tumble.mjs';
 import {noticeFastCar,noticeLoud,stepThrill} from './thrills.mjs';
 // The promenade's people, as a deterministic simulation stepped at the game's DT. No three.js,
 // DOM, clock or Math.random: every choice comes from a per-person seeded generator, so the same
@@ -224,7 +225,7 @@ export function createCrowd(route,world,curbs,options={}){
     }
   }
   const surface=makeSurface(world,curbs,options.curbTop,options.apronHeight,options.deckHeight);
-  const state={tick:0,lively:!!options.lively,riderReady:options.riderReady,doorMove:options.doorMove??null,people,tracks,tents,pigeons,passenger:null,fareKey:null,prevCar:null,stats:{dodges:0,overrides:0,waits:0,minClear:Infinity},surface,route,world,curbs,traffic:options.traffic??[],standing:options.standing??(()=>[]),crossing:[]};
+  const state={tick:0,lively:!!options.lively,tumble:!!options.tumble,riderReady:options.riderReady,doorMove:options.doorMove??null,people,tracks,tents,pigeons,passenger:null,fareKey:null,prevCar:null,stats:{dodges:0,overrides:0,waits:0,minClear:Infinity,knocked:0,leaps:0},surface,route,world,curbs,traffic:options.traffic??[],standing:options.standing??(()=>[]),crossing:[]};
   for(const w of people){
     // Nobody starts inside a prop or a stall: walkers step along their run until clear.
     const track=tracks[w.track];
@@ -352,7 +353,10 @@ function vehicle(car,prev){
 }
 /** The cab's hit if this person gets out of its way now (reaction.mjs: what they see it doing, at their own moment), else null. */
 function threatened(v,w){
-  return cabThreat(v,w);
+  // (asked once a tick for each person: what they remember of the cab counts ticks)
+  const asked=v.asked??(v.asked=new Map());
+  if(!asked.has(w))asked.set(w,cabThreat(v,w));
+  return asked.get(w);
 }
 /** Where to get out of the cab's way: off its path on the side the person is on, on their feet. */
 function dodgeSpot(state,w,v,others){
@@ -609,8 +613,68 @@ function endOfRun(state,w,track){
   }
 }
 
+/** Back to the walkway from wherever a dodge or a tumble left them. */
+function rejoin(w,track){
+  const q=frameProject(track.frame,w.x,w.z,w.s,12);w.s=q.s;w.u=q.u;w.run=runAt(track,w.s);
+  w.uLine=undefined;w.v=0;
+  if(w.mode==='cross'||w.mode==='wait')w.mode='walk';
+  // Out of the way but off the walkway: a stander becomes a walker, and walks back on.
+  const [a,b]=track.band(w.s);
+  if(w.mode==='stand'&&(w.u<a-.2||w.u>b+.2)){w.mode='walk';w.face=null;w.lookOut=false;}
+  if(w.run<0){
+    // In a junction mouth: back to the nearest edge of the walkway, at street level.
+    const i=nearestRun(track,w.s),r=track.runs[i],toS=w.s<r[0]?r[0]+.4:r[1]-.4,toU=Math.min(b,Math.max(a,w.u)),p=framePoint(track.frame,toS,toU,{});
+    w.run=i;w.dir=toS>=w.s?1:-1;
+    w.crossing={ax:w.x,az:w.z,bx:p.x,bz:p.z,len:Math.max(1e-6,Math.hypot(p.x-w.x,p.z-w.z)),t:0,toRun:i,toS,toU,clear:1,need:0};
+    if(w.mode!=='stand')w.mode='cross';else w.s=toS,w.u=toU;
+  }
+}
+
+/** The height of the ground a person stands on, and what stops a body there. */
+function groundOf(state,w){
+  const own=w.y!==undefined?w.y-state.surface(w.x,w.z,w.base??0):0,lift=Math.abs(own)<.6?own:0,at=w.fall??{};
+  if(at.y0===undefined){at.y0=w.y??state.surface(w.x,w.z,w.base??0);at.lift=lift;}
+  return bodyGround(at,at.y0,(x,z)=>state.surface(x,z,w.base??0)+at.lift,(x,z)=>solidAt(state.world,x,z,.12));
+}
+/**
+ * The player is on them, or nearly (tumble.mjs): knocked over, a leap, or a step aside. `v`: the car as its threat
+ * (vehicle), `hit`: the moment it reaches them, or null.
+ */
+function meetPlayer(state,w,car,v,player,hit){
+  const f=w.fall,speed=Math.abs(car.speed),gap=Math.abs(w.x-car.x)<9&&Math.abs(w.z-car.z)<9?clearOfCar(w,car):Infinity;
+  if(!player&&speed>=TUMBLE.knock&&gap<TUMBLE.touch&&!(f?.again>0)&&(f?.phase!=='air'||f.kind==='leap')){
+    knockOver(w,car,w.y??state.surface(w.x,w.z,w.base??0));w.dodge=null;w.thrill=null;state.stats.knocked++;return true;
+  }
+  if(f&&f.phase!=='back'&&f.phase!=='wait')return true;
+  if(hit&&!player&&speed>=TUMBLE.leapFrom&&hit.t<TUMBLE.leapWithin){
+    const rx=-v.fz,rz=v.fx,off=(w.x-v.x)*rx+(w.z-v.z)*rz,side=Math.sign(off)||1;
+    for(const k of [side,-side]){
+      const reach=CAR.halfWidth+1.1-k*off,x=w.x+rx*k*reach,z=w.z+rz*k*reach;
+      if(reach>5||solidAt(state.world,x,z,BODY_R)||solidAt(state.world,(x+w.x)/2,(z+w.z)/2,BODY_R)||Math.abs(state.surface(x,z,w.base??0)-state.surface(w.x,w.z,w.base??0))>.8)continue;
+      // (a little ahead with the car's own way: nobody jumps square to what comes at them)
+      leapAway(w,rx*k+v.fx*.25,rz*k+v.fz*.25,Math.max(1.6,reach));w.dodge=null;w.thrill=null;state.stats.leaps++;return true;
+    }
+  }
+  if(player){
+    const dx=w.x-player.x,dz=w.z-player.z;
+    if(dx*dx+dz*dz<TUMBLE.foot**2&&(player.speed===undefined||Math.abs(player.speed)>.2)){const h=player.heading??Math.atan2(dx,-dz);stepAside(w,player,Math.sin(h),-Math.cos(h),.95);return true;}
+  }else if(speed>=.15&&speed<TUMBLE.knock&&gap<TUMBLE.near){
+    const s=car.speed<0?-1:1;stepAside(w,car,Math.sin(car.heading)*s,-Math.cos(car.heading)*s,CAR.halfWidth+.75);w.dodge=null;return true;
+  }
+  return !!w.fall;
+}
+
 function stepPerson(state,w,v,car,cells,others,player){
   const track=state.tracks[w.track];
+  if(state.tumble&&!w.dog){
+    const hit=!player&&Math.abs(car.speed)>=TUMBLE.leapFrom&&!w.dodge&&(!w.fall||w.fall.phase==='back'||w.fall.phase==='wait')?threatened(v,w):null;
+    if(meetPlayer(state,w,car,v,player,hit)){
+      stepTumble(w,{...groundOf(state,w),car,player,back:false,tick:state.tick});
+      if(!w.fall){if(w.mode==='cross'||w.mode==='wait'){w.mode='walk';w.crossing=null;}rejoin(w,track);}
+      w.base=track.base===PLAZA_TOP?PLAZA_TOP:ROAD_TOP;
+      return;
+    }
+  }
   // Dodging: the sim's own motion on foot, re-aimed if the landing stops being clear.
   if(w.dodge){
     w.groundSpeed=undefined;
@@ -618,19 +682,7 @@ function stepPerson(state,w,v,car,cells,others,player){
     if(w.dodge&&w.dodge.phase==='dive'&&!w.dodge.leap&&(state.tick+w.id)%6===0&&v.moving&&sweepClearance(v,w.dodge.tx,w.dodge.tz)<PROFILE.margin)startDodge(state,w,v,others);
     if(w.dodge?.phase==='recover'&&threatened(v,w))startDodge(state,w,v,others);
     if(!w.dodge){
-      const q=frameProject(track.frame,w.x,w.z,w.s,12);w.s=q.s;w.u=q.u;w.run=runAt(track,w.s);
-      w.uLine=undefined;w.v=0;
-      if(w.mode==='cross'||w.mode==='wait')w.mode='walk';
-      // Out of the way but off the walkway: a stander becomes a walker, and walks back on.
-      const [a,b]=track.band(w.s);
-      if(w.mode==='stand'&&(w.u<a-.2||w.u>b+.2)){w.mode='walk';w.face=null;w.lookOut=false;}
-      if(w.run<0){
-        // In a junction mouth: back to the nearest edge of the walkway, at street level.
-        const i=nearestRun(track,w.s),r=track.runs[i],toS=w.s<r[0]?r[0]+.4:r[1]-.4,toU=Math.min(b,Math.max(a,w.u)),p=framePoint(track.frame,toS,toU,{});
-        w.run=i;w.dir=toS>=w.s?1:-1;
-        w.crossing={ax:w.x,az:w.z,bx:p.x,bz:p.z,len:Math.max(1e-6,Math.hypot(p.x-w.x,p.z-w.z)),t:0,toRun:i,toS,toU,clear:1,need:0};
-        if(w.mode!=='stand')w.mode='cross';else w.s=toS,w.u=toU;
-      }
+      rejoin(w,track);
     }
     w.base=track.base===PLAZA_TOP?PLAZA_TOP:ROAD_TOP;
     return;
@@ -739,7 +791,7 @@ export function localHail(state, car, canStop, guided = false) {
   const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
   const candidates = [];
   for (const w of state.people) {
-    if (w.busy || w.onFare || (w.hailBreak??0)>state.tick || w.dodge || w.dog || w.jog || w.leader >= 0 || w.mate >= 0 ||
+    if (w.busy || w.onFare || (w.hailBreak??0)>state.tick || w.dodge || w.fall || w.dog || w.jog || w.leader >= 0 || w.mate >= 0 ||
         !['walk','pause','stand','turn'].includes(w.mode)) continue;
     const dx = w.x-car.x, dz = w.z-car.z;
     if (Math.abs(dx)>(guided?95:58) || Math.abs(dz)>(guided?95:58)) continue;
@@ -767,7 +819,7 @@ export function streetHail(state, car, canStop) {
   if (old) {
     const dx=resident.x-car.x, dz=resident.z-car.z;
     const ahead=dx*Math.sin(car.heading)-dz*Math.cos(car.heading);
-    if (!resident.dodge && !resident.onFare && Math.hypot(dx,dz)<32 && ahead> -11) return old;
+    if (!resident.dodge && !resident.fall && !resident.onFare && Math.hypot(dx,dz)<32 && ahead> -11) return old;
     resident.hailBreak=state.tick+420;
     resident.hailActive=false;
     state.hail=null;
@@ -1045,7 +1097,7 @@ export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[
   const v=vehicle(car,prev);
   const active=[];
   const nearby=(w,p)=>{const r=w.busy?BUSY_RADIUS:SIM_RADIUS;return Math.abs(w.x-p.x)<r&&Math.abs(w.z-p.z)<r;};
-  for(const w of state.people)if(!w.onFare&&(nearby(w,car)||player&&nearby(w,player)))active.push(w);
+  for(const w of state.people)if(!w.onFare&&(w.fall||nearby(w,car)||player&&nearby(w,player)))active.push(w);
   const cells=grid(state,active,guests);
   const dodgers=active.filter(w=>w.dodge);
   if(state.lively){
@@ -1058,14 +1110,20 @@ export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[
     w.far=(w.x-car.x)**2+(w.z-car.z)**2>FAR_R*FAR_R&&!(player&&(w.x-player.x)**2+(w.z-player.z)**2<=FAR_R*FAR_R);
     stepPerson(state,w,v,car,cells,dodgers,player);
     if(w.dodge&&!dodgers.includes(w))dodgers.push(w);
-    if(!w.dodge&&w.attention&&state.tick>=w.attention.start&&w.v<.2){
+    if(!w.dodge&&!w.fall&&w.attention&&state.tick>=w.attention.start&&w.v<.2){
       if(state.tick>=w.attention.end)w.attention=null;
       else turnToward(w,Math.atan2(w.attention.x-w.x,w.z-w.attention.z),5.5);
     }
   }
+  if(state.tumble)for(const g of guests){
+    // The walkers of other streets keep their own path; what the player does to them happens here.
+    if(!g.knockable||g.visible===false||!g.fall&&!(Math.abs(g.x-car.x)<60&&Math.abs(g.z-car.z)<60||player&&Math.hypot(g.x-player.x,g.z-player.z)<2))continue;
+    const hit=!player&&Math.abs(car.speed)>=TUMBLE.leapFrom&&(!g.fall||g.fall.phase==='back'||g.fall.phase==='wait')?threatened(v,g):null;
+    if(meetPlayer(state,g,car,v,player,hit))stepTumble(g,{...groundOf(state,g),car,player,back:true,tick:state.tick});
+  }
   state.crossing=active.filter(w=>w.mode==='cross'&&w.crossing?.len>2);
   updatePassenger(state,car,fare,v,doorFraction,boardPoint);
-  for(const w of active)if(Math.abs(w.x-car.x)<8&&Math.abs(w.z-car.z)<8)override(state,w,car,v);
+  for(const w of active)if(Math.abs(w.x-car.x)<8&&Math.abs(w.z-car.z)<8&&!w.fall&&!(state.tumble&&!w.dog&&!player))override(state,w,car,v);
   const p=state.passenger;
   if(p?.visible&&!p.dodge&&p.state!=='approaching'&&p.state!=='boarding'&&p.state!=='alighting')override(state,p,car,v);
   state.tick++;
@@ -1075,7 +1133,7 @@ export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[
 /** Only a few nearby people interrupt what they were doing to look at a horn. */
 export function noticeHorn(state,car){
   for(const w of state.people){
-    if(w.dodge||w.jog||w.v>.2||w.mode==='wait'||w.mode==='cross'||w.id%4===1)continue;
+    if(w.dodge||w.fall||w.jog||w.v>.2||w.mode==='wait'||w.mode==='cross'||w.id%4===1)continue;
     if((w.lastHorn??-1000)+270>state.tick||Math.hypot(w.x-car.x,w.z-car.z)>18)continue;
     const start=state.tick+6+w.id%18;
     w.attention={x:car.x,z:car.z,start,end:start+65+w.id%49};

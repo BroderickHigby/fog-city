@@ -1,4 +1,5 @@
 import {ferryStalls} from './ferry-stalls.js';
+import {createTumbleBody} from './tumble-body.js';
 import walkingDogUrl from '../assets/walking-dog.glb?url'; // (waterfront/build.mjs hands over a packed copy: load-time/dog-pack.mjs)
 // Drawing the promenade crowd with the game's shipped people and props. Render-only: positions
 // come from crowd.mjs.
@@ -56,7 +57,7 @@ function hash(n){let h=n>>>0;h=Math.imul(h^(h>>>16),0x85ebca6b);h=Math.imul(h^(h
 const unit=(n,salt)=>hash(n^salt)/4294967296;
 
 function activityFor(w,tick,speed,look){
-  if(w.dodge||w.jog||speed>=2.4)return null;
+  if(w.dodge||w.fall||w.jog||speed>=2.4)return null;
   if(w.thrill&&speed<.2)return {activity:'wait'};
   if(w.hailSince!==undefined&&!w.onFare&&!w.dodge&&speed<.2&&w.hailActive)return {activity:'hail',t:(tick-w.hailSince)*DT};
   if(w.attention&&tick>=w.attention.start&&tick<w.attention.end)return {activity:'lookAround'};
@@ -232,6 +233,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   const seen=new Set(),nearNow=new Set(),offset={x:0,z:0},frustum=new T.Frustum(),pv=new T.Matrix4(),sphere=new T.Sphere(new T.Vector3(),1.3);
   const stats={near:0,lod0:0,lod1:0,nearDraws:0,peopleDraws:0,propDraws:0,visible:0};
   let lastPeople=[],lastLookSweep=0;
+  const fallers=new Map();
   function render(car,dt,camera,otherPeople=[],player=null){
     gestures.begin();glances.begin();
     let films=0;
@@ -263,7 +265,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       lastLookSweep=time;
     }
     if(pas?.visible)consider(pas);
-    list.sort((a,b)=>(a.w===pas?-1:b.w===pas?1:0)||a.d-b.d||a.w.id-b.w.id);
+    list.sort((a,b)=>(a.w===pas?-1:b.w===pas?1:0)||(b.w.fall?.points?1:0)-(a.w.fall?.points?1:0)||a.d-b.d||a.w.id-b.w.id);
     lastPeople=list;
     humans.begin(dt,nearCap);runners.begin(dt,nearCap);shadows.begin();bags.begin();
     nearNow.clear();
@@ -277,16 +279,24 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       // sequence starts a run even at walking speed and holds it while braking.
       const pose=w.dodge?.phase==='dive'&&!w.dodge.leap?null:w.dodge;
       const wasNear=seen.has(w.id);
-      if(nearNow.size<nearCap&&(d<nearM*zoom||wasNear&&d<nearKeep*zoom||w===pas&&d<nearKeep+10)){
+      if(nearNow.size<nearCap&&(w.fall?.points&&d<nearKeep+40||d<nearM*zoom||wasNear&&d<nearKeep*zoom||w===pas&&d<nearKeep+10)){
         base=w.base??0;absoluteFloor=w.y;
         // A body drawn for the first time starts its cycle at its own phase, not in step with the rest.
         const step=wasNear?dt:dt+lookOf(w).phase*.3;
         item.activity=activityFor(w,state.tick,speed,lookOf(w));
         if(state.lively&&w===pas)item.activity=eagerHail(item.activity); // (lively fares: the fare's rider waves hard)
         const rigId=w.id;
+        const falling=w.fall?.points??null;fallers.get(rigId)?.restore();
         if(w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,speed,step,pose,item.activity)){
           nearNow.add(w.id);shadows.add(x,y,z,w.heading,.62,.5);
           if(!low)casts((w.jog?runners:humans).rootOf(rigId),d<CAST_M*zoom);
+          if(falling){
+            // In the air, on the ground or getting up: the skeleton follows the fourteen joints of the tumble.
+            if(!fallers.has(rigId))fallers.set(rigId,createTumbleBody());
+            fallers.get(rigId).pose((w.jog?runners:humans).rootOf(rigId),w);
+            continue;
+          }
+          if(fallers.has(rigId))fallers.delete(rigId);
           if(!w.jog&&w!==pas){
             const root=humans.rootOf(rigId);
             if(root){

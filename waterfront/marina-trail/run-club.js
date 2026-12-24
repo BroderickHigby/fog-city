@@ -3,6 +3,7 @@ import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RUNNERS } from '../promenade/runners/index.js';
+import { createTumbleBody } from '../promenade/tumble-body.js';
 import { bakeJack } from './jumping-jack.mjs';
 import { createGreenVisitors } from './green-visitors.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
@@ -96,7 +97,10 @@ export function createRunClub(scene,ground,socialSeed,knocks=null) {
   const social=createGreenVisitors(scene,ground,socialSeed);
   const group=new T.Group();group.name='Marina Run Club';scene.add(group);
   const actors=[], models=new Map(), loader=createGltfLoader();
-  const obstacles=positions.map(p=>({x:p.x,z:p.z,r:.33,person:true}));
+  // What the player's car does to them is promenade/tumble.mjs: a fall, or a step aside.
+  const people=positions.map((p,i)=>({id:761000+i,x:p.x,z:p.z,v:0,type:'walker',knockable:true,
+    y:ground(p.x,p.z)+.05,heading:p.leading?Math.PI/2:-Math.atan2(p.x-bench[0],p.z-bench[1])}));
+  const obstacles=[];
   for(const dz of [-.7,0,.7])obstacles.push({x:bench[0],z:bench[1]+dz,r:.35});
   const items=Object.fromEntries(Object.entries(loose).map(([name,it])=>[name,{...it,y:ground(it.x,it.z)+it.lift}]));
   const movable=Object.values(items), pieces=createPieceView(group,'Marina Run Club loose things');
@@ -131,14 +135,26 @@ export function createRunClub(scene,ground,socialSeed,knocks=null) {
             anchor.position.set(p.x,ground(p.x,p.z)+.05+(p.leading?.461:0),p.z);
             anchor.rotation.y=p.leading?-Math.PI/2:Math.atan2(p.x-bench[0],p.z-bench[1]);
             const mixer=new T.AnimationMixer(model);
-            mixer.clipAction(clip).play();mixer.setTime(i*.137);mixer.timeScale=.87+(i%5)*.029;
-            group.add(anchor);actors.push(mixer);
+            const jack=mixer.clipAction(clip).play();mixer.setTime(i*.137);mixer.timeScale=.87+(i%5)*.029;
+            const run=mixer.clipAction(models.get(p.outfit).animations[0]);
+            group.add(anchor);actors.push({mixer,jack,run,anchor,model,person:people[i],stage:p.leading?.461:0,body:createTumbleBody()});
           }
         }).catch(err=>{loaded=false;console.warn('Marina Run Club',err);});
       }
-      for(const mixer of actors)mixer.update(dt);
+      for(const a of actors){
+        const w=a.person,down=!!w.fall?.points;
+        a.body.restore();
+        // On their own way (aside, or back to their place) they jog; the rest of the time they jump.
+        if(w.v>.1!==a.run.isRunning()){const go=w.v>.1;a.jack.setEffectiveWeight(go?0:1);if(go)a.run.reset().play();else a.run.stop();}
+        a.mixer.update(dt);
+        // (the leader comes down off the bench)
+        const off=Math.min(1,Math.hypot(w.x-(a.homeX??=w.x),w.z-(a.homeZ??=w.z))/.4);
+        a.anchor.position.set(w.x,ground(w.x,w.z)+.05+a.stage*(1-off),w.z);a.anchor.rotation.y=-w.heading;
+        if(down)a.body.pose(a.model,w);
+      }
     },
-    nearby:p=>Math.hypot(p.x-bench[0],p.z-bench[1])<34?[...obstacles,...contacts(),...social.nearby(p)]:social.nearby(p),
+    nearby:p=>Math.hypot(p.x-bench[0],p.z-bench[1])<34?[...obstacles,...people.filter(w=>Math.hypot(p.x-w.x,p.z-w.z)<8).map(w=>({x:w.x,z:w.z,r:.33,person:true})),...contacts(),...social.nearby(p)]:social.nearby(p),
+    people:()=>group.visible&&actors.length?people.concat(social.people()):social.people(),
     info:()=>({runners:actors.length?actors.length-1:0, leader:actors.length>0,visible:group.visible,social:social.info()})
   };
 }

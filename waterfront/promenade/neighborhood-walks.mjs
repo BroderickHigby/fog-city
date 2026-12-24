@@ -188,6 +188,7 @@ function start(route, elapsed = 0) {
       type: 'walker',
       mode: 'walk',
       visible: false,
+      knockable: true,
     },
   };
 }
@@ -259,7 +260,7 @@ export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures
       const { person, route } = w;
       if (refresh || !w.fixtures)
         w.fixtures = surroundings.filter(f => Math.abs(f.x - person.x) < 7 && Math.abs(f.z - person.z) < 7);
-      if (obstructed(w, person.x, person.z)) {
+      if (!person.fall && obstructed(w, person.x, person.z)) {
         person.visible = false;
         continue;
       }
@@ -267,6 +268,7 @@ export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures
       if (!person.visible && occupied(person.x, person.z)) continue;
       person.visible = true;
       visible.push(person);
+      if (person.fall) continue; // (stepping aside, or knocked over: tumble.mjs brings them back)
       const speed = person.v;
       person.v = 0;
       if (w.wait > 0) {
