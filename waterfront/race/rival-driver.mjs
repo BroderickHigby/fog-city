@@ -37,7 +37,10 @@ export const DAX_DRIVE = Object.freeze({
   tune: RACE_TUNES.riptide,
   /** The speed plan at pace 1: top speed on a straight (m/s) and the lateral limit it corners at
    * (m/s^2, the test driver takes 0.78 of it). Pace scales the top, pace squared the corners. */
-  top: 50, lateral: 18.5,
+  top: 58.7, lateral: 18.5,
+  /** His form of the day: each race of Dax's own has a top speed up to this part over or under `top`,
+   * from the race's seed. Without it a small change of any number made him win all the races or none. */
+  form: .025,
   /** Under this pace he waits for the player: no boost, and no speed kept from one. */
   eased: .85,
   /** He drifts the tight corners from this speed up (m/s; the test driver from 14.5). */
@@ -170,7 +173,7 @@ export function createDax(route, { s, offset, seed = 1, ground = () => 0, tireHe
     // Dax varies when he saves a pip to answer a pass, in both the grid and the duel.
     boostBelow: boostBelow ?? 35 + 15 * random(),
     mistake: null, nextMistake: (style?.mistakes ?? DAX_DRIVE.mistakes.every)[0] + first * ((style?.mistakes ?? DAX_DRIVE.mistakes.every)[1] - (style?.mistakes ?? DAX_DRIVE.mistakes.every)[0]),
-    skipBoost: false, clock: 0,
+    skipBoost: false, clock: 0, form: style ? 1 : 1 + DAX_DRIVE.form * (2 * seeded(seed ^ 0x5f0e)() - 1),
     loose: null, stuck: 0, reverse: 0, back: null, held: 'none', push: 0, defended: -Infinity, defend: null, leadWas: null, passedAt: -Infinity,
     // tallies for the HUD, the specs and info()
     hits: 0, spins: 0, resets: 0, watchResets: 0, mistakes: [], bursts: 0, cells: 0, lastHit: null, grace: 0,
@@ -758,13 +761,13 @@ export function daxDrive(d0, ctx) {
   // A paid burst can run up to the same ceiling as the player's. Carry the extra speed down
   // the straight instead of immediately braking it away. Bends and traffic still take priority.
   // (chase: a car of a big field behind the player makes ground on the straights, field.mjs fieldChase; its bends stay at its own pace)
-  const target = DAX_DRIVE.top * pace * (1 + PACK_DRIVE.top * (ctx.chase ?? 0));
+  const target = DAX_DRIVE.top * (d.form ?? 1) * pace * (1 + PACK_DRIVE.top * (ctx.chase ?? 0));
   // (off the road and still heading out, he lifts and gathers it up: at racing speed he ran 70 m into the next street)
   const out = wrap(c.heading - route.at(near.s).heading) * Math.sign(near.d), wide = Math.abs(near.d) > route.street(near.s).width / 2 + WIDE.past && out > WIDE.heading;
   // (eased: he waits for a slower player, the opening race's spread field, field.mjs firstFieldPace. He rolls down to his
   // pace and saves his boost; no other race gives a pace this low, rival-rail.mjs bandPace)
   const eased = (ctx.pace ?? 1) < DAX_DRIVE.eased;
-  const cruise = wide || slidesToWall(ctx, near, c, v) ? WIDE.speed : eased ? Math.max(target, v - 1.5) : firing(b) || v > target + .5 ? tune.boostCeiling : target;
+  const cruise = wide || slidesToWall(ctx, near, c, v) ? WIDE.speed : eased ? Math.max(target, v - 1.5) : firing(b) ? tune.boostCeiling : Math.max(target, v); // (past his own pace after a burst he rolls, with no gas)
   const a = raceAutopilot(route, c, near, { lateral: DAX_DRIVE.lateral * pace * pace, cruise, lane: d.lane, drift: true, boost: false,
     pips: pipsReady(b), firing: firing(b), drifting: d.rc.drift.phase === 'drift', driftSpeed: st.driftSpeed ?? DAX_DRIVE.driftSpeed,
     brakePlan: st.brake, grip: st.grip,

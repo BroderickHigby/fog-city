@@ -18,6 +18,7 @@ import { createDax, daxCircles } from './rival-driver.mjs';
 import { createProgress, advanceProgress, COURSE } from './course.mjs';
 import { FIELD, stepRivals, carView } from './field.mjs';
 import { raceAutopilot } from './autopilot.mjs';
+import { PLAYER_DRIVE } from './tune.mjs';
 import { pipsReady, firing } from './boost.mjs';
 import { voiceFor } from '../voices/lines.mjs';
 import { robotVoiceOn } from '../voices/robot.mjs';
@@ -247,7 +248,7 @@ export function createStory(deps) {
     return { ...auto, drive: (car) => {
       const pos = r.nearest(car.x, car.z, you?.s);
       // (running from Dax on a test drive: full pace; hunting: full pace, aimed at his line)
-      return raceAutopilot(r, car, pos, { lateral: 17, cruise: auto.cruise ?? 60, drift: auto.drift !== false, boost: auto.boost !== false,
+      return raceAutopilot(r, car, pos, { ...PLAYER_DRIVE, cruise: auto.cruise ?? 60, drift: auto.drift !== false, boost: auto.boost !== false,
         pips: pipsReady(car3.boost), firing: firing(car3.boost), drifting: car3.drift.phase === 'drift', lane: auto.chaseLane ?? undefined });
     } };
   }

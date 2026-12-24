@@ -32,7 +32,7 @@ import { nextCourseId } from './next-course.mjs';
 import { padBackCloses } from './menu-pad.mjs';
 import { prepareRaceBody, createGridBody, createFieldViews, createStandingsHud, createCourseMenu, holdParkGroups, ordinal } from './field-game.js';
 import { railHoldFor } from './rail-hold.mjs';
-import { PLAYER_TUNES, RACE_TUNES, carClass } from './tune.mjs';
+import { PLAYER_DRIVE, PLAYER_TUNES, RACE_TUNES, carClass } from './tune.mjs';
 import { sportsVehicles } from '../street-vehicles.mjs';
 import { DAX_FILE } from '../occupants/roster.mjs';
 import { TAKE_SPEED } from '../any-car/rules.mjs';
@@ -1520,7 +1520,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (autopilot !== undefined) {
         auto = autopilot;
         autoView = auto && auto.race ? { ...auto, drive: (car, pos) => ramInput(car, pos) ?? raceAutopilot(route, car, pos, {
-          lateral: 17, cruise: auto.cruise ?? 60, drift: auto.drift !== false, boost: auto.boost !== false, lane: auto.lane?.(car, pos) ?? null,
+          ...PLAYER_DRIVE, cruise: auto.cruise ?? 60, drift: auto.drift !== false, boost: auto.boost !== false, lane: auto.lane?.(car, pos) ?? null,
           pips: pipsReady(car3.boost), firing: firing(car3.boost), drifting: car3.drift.phase === 'drift',
         }) } : auto;
       }
