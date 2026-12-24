@@ -37,7 +37,7 @@ export const DAX_DRIVE = Object.freeze({
   tune: RACE_TUNES.riptide,
   /** The speed plan at pace 1: top speed on a straight (m/s) and the lateral limit it corners at
    * (m/s^2, the test driver takes 0.78 of it). Pace scales the top, pace squared the corners. */
-  top: 47, lateral: 18.5,
+  top: 50, lateral: 18.5,
   /** Under this pace he waits for the player: no boost, and no speed kept from one. */
   eased: .85,
   /** He drifts the tight corners from this speed up (m/s; the test driver from 14.5). */
@@ -640,9 +640,9 @@ function boostCall(d, near, v, ctx) {
   if (pips < 1 || firing(b) || v < 15) return { press: false, why: null };
   // (a boost hoarder keeps his meter until it is full, a pass is close, or the line is near)
   const st = d.style ?? {};
-  if (st.hoard && pips < BOOST.pips && (ctx.finish ?? Infinity) - near.s > st.hoard && !(P && P.s - near.s > 3 && P.s - near.s < 15)) return { press: false, why: null };
+  if (st.hoard && pips < BOOST.rack && (ctx.finish ?? Infinity) - near.s > st.hoard && !(P && P.s - near.s > 3 && P.s - near.s < 15)) return { press: false, why: null };
   // (a full meter is not kept: he fires it on any short straight)
-  if (pips >= BOOST.pips && Math.abs(turnOf(ctx.route, near.s, 0, 60)) < .2) return { press: true, why: 'boostFull' };
+  if (pips >= BOOST.rack && Math.abs(turnOf(ctx.route, near.s, 0, 60)) < .2) return { press: true, why: 'boostFull' };
   const straight = Math.abs(turnOf(ctx.route, near.s, 0, R.straight)) < .18 && Math.abs(turnOf(ctx.route, near.s, 0, R.straight / 2)) < .18;
   if (!straight) return { press: false, why: null };
   const rel = P ? P.s - near.s : null;
