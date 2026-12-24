@@ -34,6 +34,10 @@ export const RULES = Object.freeze({
   // `full` (`pace`: his share more in the bends). So a driver who takes every boost is not alone on the street. In the last
   // metres nobody gets help.
   chase: Object.freeze({ from: .2, full: 1.2, last: 700, pace: .05 }),
+  // And a rival who wants to be in front of the player, but is not far enough: he drives harder too, up to `push` of all he
+  // has. At more than this usual share (after wins, results.mjs) they want to be that many seconds farther in front, over 1 all
+  // of them can more than usual, and at `last / push` nobody stops fighting before the line.
+  push: .4,
   // A big field (from `from` cars): three columns on the three lanes, the player in the last row. He comes forward through it,
   // past one car after the other: the last of them at part `last` of the race, the first at `first` (leadAt); whom he has
   // passed falls back, up to `behind` seconds. Measured with five test drivers, three races each, 12 cars: a very good
@@ -51,8 +55,14 @@ export const RULES = Object.freeze({
   edge: 13,         // metres past the carriageway's edge a car may leave it (only what stands along the street is drawn)
   edgeSeconds: 1.1, // so long, then it is put back
   far: 34,          // and at once this far past it
+  scrape: .3,       // leaning on the rail costs this share of the speed a second
+  // A car that stands with its nose in a barrier turns along the street by itself, `turn` radians a second, below `speed` m/s:
+  // with only a thumb to steer and the gas always on, it stood there for six seconds, or was put back again and again.
+  nose: Object.freeze({ speed: 8, turn: 2.6, from: .25, ticks: 12 }),
+  roll: 1.4,        // seconds a car rolls after a very hard hit; then it comes back on its wheels, still moving, and drives on
 });
 const PAVED = Object.freeze({ grip: 1, drag: 0, soft: 0, wheelDrag: null, wheels: Object.freeze(['pavement', 'pavement', 'pavement', 'pavement']) });
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const HANDS_OFF = Object.freeze({ throttle: 0, brake: 1, steer: 0, drift: false, boost: false });
 
 /**
@@ -79,6 +89,15 @@ const lanesGrid = ({ route, start }, n, F = RULES.field) => Array.from({ length:
 /** How hard a rival chases, 0 to 1. `lead` as in paceOf. */
 export const chaseOf = (lead, left, C = RULES.chase) => (left < C.last ? 0 : Math.max(0, Math.min(1, (-lead - C.from) / (C.full - C.from))));
 
+/**
+ * How hard a rival of a small field drives over his pace: 0, up to 1, and up to `push` where that is more. `lead` and `want`
+ * as in paceOf: behind the player he comes back, and before he has his place in front of the player he fights for it.
+ */
+export function fightOf(lead, want, left, push = RULES.push) {
+  const to = left + Math.max(0, push - RULES.push) * RULES.chase.last; // (after wins they fight on to the line)
+  return Math.max(chaseOf(lead, to), want > 0 ? Math.min(1, push) * chaseOf(lead - want, to) : 0) * Math.max(1, push);
+}
+
 /** The course the race modules drive, from route.json. */
 export function courseOf({ route, race }) {
   const line = windowedRoute(route), start = race.start.s, finish = race.finish.s;
@@ -87,7 +106,7 @@ export function courseOf({ route, race }) {
 }
 
 /** `parked`: the rows of parked cars (looks/parked.json); without them the parking lanes are free. */
-export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULES.pace, tune = RACE_TUNES.riptide, parked = [], field: F = RULES.field } = {}) {
+export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULES.pace, push = RULES.push, tune = RACE_TUNES.riptide, parked = [], field: F = RULES.field } = {}) {
   const { curbs } = data, course = courseOf(data), { finish, gates } = course, ground = (x, z) => meshGroundHeight(data.world, x, z), curb = (x, z) => curbs.contact(x, z);
   // (the race drives between its rails; the world of `data`, which the camera looks at, stays without them)
   const rails = createRails(data, course.route, { parked }), world = railedWorld(data.world, rails.buildings), route = besideRows(course.route, parked);
@@ -132,10 +151,15 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
       const least = F.floor + (F.least - F.floor) * ranks.get(it.key) / (rivals.length - 1), pull = Math.max(least, Math.min(F.most, 1 + F.per * short(it)));
       return left(it) < RULES.band.end && lead(it) > 0 ? Math.max(RULES.band.endLeast, pull) : pull; // (in the last metres nobody in front waits)
     };
-    const chase = (it) => (at.has('player') ? 0 : big ? (left(it) < RULES.chase.last ? 0 : Math.max(0, Math.min(1, short(it) / F.full))) : chaseOf(lead(it) / Math.max(12, v), left(it)));
+    const goal = (it) => (wants.get(it.key) ?? 0) + Math.max(0, push - RULES.push) - RULES.band.slide * done; // (the seconds he wants to be in front now)
+    const chase = (it) => {
+      if (at.has('player')) return 0;
+      if (big) return left(it) < RULES.chase.last ? 0 : Math.max(0, Math.min(1, short(it) / F.full));
+      return fightOf(lead(it) / Math.max(12, v), goal(it), left(it), push);
+    };
     const out = stepRivals(rivals, { pack: true, route, world, dt: DT, racing, hold: !racing, finish, gates, targetOffset: aim, done: (it) => at.has(it.key), viewer: { x: car.x, z: car.z },
       boostSpots: course.boostSpots, feel: () => PAVED, tireHeight: curb, ground, player: at.has('player') ? null : carView('player', car, near), people: [], obstacles: () => [],
-      pace: (it) => (big ? pace * FIELD_PACE * keeps(it) : paceOf(pace * FIELD_PACE, lead(it) / Math.max(10, v), (wants.get(it.key) ?? 0) - RULES.band.slide * done, left(it))) * (1 + RULES.chase.pace * chase(it)), chase, leadS: (it) => lead(it) / Math.max(20, v), cells: () => [] });
+      pace: (it) => (big ? pace * FIELD_PACE * keeps(it) : paceOf(pace * FIELD_PACE, lead(it) / Math.max(10, v), goal(it), left(it))) * (1 + RULES.chase.pace * chase(it)), chase, leadS: (it) => lead(it) / Math.max(20, v), cells: () => [] });
     rivals = out.list;
   }
 
@@ -172,8 +196,19 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     const before = car, next = stepCarBody({ world, car, input: { throttle: input.throttle, brake: input.brake, steer: input.steer, actions: 0 }, obstacles, contacts, suspension: springs,
       limits: carLimits(car, springs, PAVED.wheels, 0, { manual: true, tune: stepped.tune }), roadFeel: PAVED, tireHeight: curb, dt: DT, player: true });
     car = next.car;
+    // (the rail leads a car round every corner: a thumb held to one side, and nothing else, came in 1st or 2nd in 133 to 144 s.
+    // A touch in a corner takes a good driver under a second)
+    if (mine && car.sinceContact === 0 && !contacts.length) car = { ...car, speed: car.speed * (1 - RULES.scrape * DT) };
+    if (mine && car.sinceContact < RULES.nose.ticks && input.throttle > 0 && speedOf(car) < RULES.nose.speed) {
+      const away = wrap(route.at(near.s + 8).heading - car.heading);
+      if (Math.abs(away) > RULES.nose.from) car = { ...car, heading: car.heading + Math.max(-1, Math.min(1, away)) * RULES.nose.turn * DT };
+    }
     springs = collisionJolt(next.suspension, before, next.advanced, contacts, DT);
-    if (car.sinceContact === 0 && (before.sinceContact ?? 99) > 10 && (car.impactSpeed ?? 0) > 2) events.push({ type: 'hit', speed: car.impactSpeed });
+    // (from 120 mph a rolled car slid for six seconds before it stood up)
+    const roll = springs.tumble;
+    if (roll && !roll.righting && roll.t > RULES.roll) springs = { ...springs, tumble: { ...roll, settled: true, slow: 0, hop: 0, righting: { from: roll.angle, to: 2 * Math.PI * Math.round(roll.angle / (2 * Math.PI)) } } };
+    // (the car counts a hit from 2 m/s on, half a second apart at least; `impactSpeed` keeps the last one's until then)
+    if (car.hits > before.hits) events.push({ type: 'hit', speed: car.impactSpeed });
     for (const k of contacts) {
       const i = rivals.findIndex((it) => it.key === k.key);
       if (i >= 0) { rivals[i] = { ...rivals[i], d: receiveHit(rivals[i].d, k).dax }; if (k.speed > 2) events.push({ type: 'hit', speed: k.speed, car: true }); }
@@ -194,6 +229,8 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     start() { if (phase === 'grid') { phase = 'count'; tick = 0; } },
     /** How fast the rivals drive from now on (RULES.pace is the usual pace; results.mjs changes it after a race). */
     set pace(value) { pace = value; },
+    /** How hard they fight for the places in front of the player (RULES.push is the usual share). */
+    set push(value) { push = value; },
     /** The same race again, with the rivals in another order. */
     again() { grid(round + 1); phase = 'count'; },
     /** The test driver's controls for this tick (it knows the route and drives well). */

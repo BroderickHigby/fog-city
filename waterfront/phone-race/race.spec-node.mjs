@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { chaseOf, createPhoneRace, HZ, leadAt, paceOf, RULES } from './race.mjs';
+import { chaseOf, createPhoneRace, fightOf, HZ, leadAt, paceOf, RULES } from './race.mjs';
 import { FILES, readPhoneRace } from './data/read.mjs';
 
 const [pack, boundary, street, race] = FILES.map((name, i) => { const bytes = fs.readFileSync(new URL('./data/' + name, import.meta.url)); return i ? JSON.parse(bytes) : new Uint8Array(bytes); });
@@ -52,12 +52,53 @@ test('nobody drives alone: a driver who takes every boost has rivals around him,
   }
 });
 
+test('a hit is told once and with its own strength: a light touch after a hard hit says nothing', () => {
+  const it = make(); let told = 0, hits = 0, last = 0;
+  it.start();
+  for (let i = 0; i < HZ * 90 && it.phase !== 'done'; i++) {
+    const hands = it.autopilot({ boost: false });
+    it.step(i % 300 > 240 ? { ...hands, steer: i % 600 > 300 ? 1 : -1 } : hands); // (off the road and into the barriers, again and again)
+    told += it.events.filter((e) => e.type === 'hit' && !e.car).length;
+    if (it.events.some((e) => e.type === 'back')) last = 0;
+    hits += it.car.hits - last; last = it.car.hits;
+  }
+  assert.ok(hits > 3, `${hits} hits`);
+  assert.equal(told, hits);
+});
+
+test('the rails do not drive the race: a thumb held to one side is much slower than a driver who steers', () => {
+  const run = (hands) => { const it = make(); it.start(); for (let i = 0; i < HZ * 260 && it.phase !== 'done'; i++) it.step(hands(it)); return it.seconds; };
+  const steers = run((it) => it.autopilot({ boost: false })), leans = [-.3, .3].map((steer) => run(() => ({ throttle: 1, brake: 0, steer, drift: false, boost: false })));
+  for (const seconds of leans) assert.ok(seconds > steers + 20, `${seconds.toFixed(0)} s, and ${steers.toFixed(0)} s with steering`);
+});
+
 test('a rival far behind chases, but not in the last metres', () => {
   assert.equal(chaseOf(1, 2000), 0, 'in front');
   assert.equal(chaseOf(-5, 2000), 1, 'far behind');
   assert.equal(chaseOf(-5, 100), 0, 'near the line');
   assert.ok(paceOf(1, 6, 1, 2000) < .5, 'a leader waits');
   assert.ok(paceOf(1, 6, 1, 50) >= RULES.band.endLeast, 'but not at the line');
+});
+
+test('the rivals fight for the places in front of the player, and after wins to the line', () => {
+  assert.equal(fightOf(3, 1, 2000), 0, 'far enough in front');
+  assert.equal(fightOf(1, 3, 2000), RULES.push, 'in front, but not far enough');
+  assert.equal(fightOf(-3, -1, 2000), 1, 'behind the player everybody comes back');
+  assert.equal(fightOf(.5, -1, 2000), 0, 'he wants to be behind the player: no reason to hurry');
+  assert.equal(fightOf(-3, 1, 100), 0, 'an even end for a new player');
+  assert.ok(fightOf(-3, 1, 100, 1.6) > 1, 'after four wins nobody gives way');
+});
+
+test('a car that a hard hit rolled over is on its wheels again soon, still moving', () => {
+  const it = make(); let rolled = 0, longest = 0;
+  it.start();
+  for (let i = 0; i < HZ * 200 && it.phase !== 'done'; i++) {
+    const hands = it.autopilot({ boost: true, cruise: 90 });
+    it.step({ ...hands, brake: 0, throttle: 1, steer: i % 400 > 340 ? 1 : hands.steer }); // (into the barriers at 110 mph, again and again)
+    rolled = it.springs.tumble && !it.springs.tumble.righting ? rolled + 1 : 0; longest = Math.max(longest, rolled / HZ);
+  }
+  assert.ok(longest > .5, 'at least one car rolled over in this test');
+  assert.ok(longest < RULES.roll + .1, `it rolled for ${longest.toFixed(1)} s`);
 });
 
 test('a big field: the player starts in the last row and comes forward through it', () => {

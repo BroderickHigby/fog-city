@@ -6,9 +6,14 @@
 import { RULES } from './race.mjs';
 
 const KEY = 'fogcity.phone.results';
-/** The rivals' pace by level: a new player starts at `first`. */
-export const LEVELS = Object.freeze({ first: 2, most: 6, easiest: .89, step: .018 });
+/**
+ * How the rivals drive by level: their pace, and how hard they fight for the places in front of the player (RULES.push). A
+ * new player starts at `first`. Measured with four kinds of thumbs, two or three races each: at `first` one who steers
+ * roughly and never boosts ends 2nd to 4th, one who boosts wins; at `most` he ends 3rd, and a very good one 1st or 2nd.
+ */
+export const LEVELS = Object.freeze({ first: 2, most: 6, easiest: .89, step: .018, calm: .1, fight: .3 });
 export const paceAt = (level) => LEVELS.easiest + LEVELS.step * level;
+export const pushAt = (level) => Math.max(LEVELS.calm, RULES.push + LEVELS.fight * (level - LEVELS.first));
 const whole = (n) => Number.isInteger(n) && n >= 0 && n <= LEVELS.most;
 
 /** `storage`: localStorage, or null for a race that must not be remembered (it keeps the rivals of RULES.pace). */
@@ -21,6 +26,7 @@ export function createResults(storage = null) {
   } catch { /* storage is optional */ }
   return {
     get pace() { return storage ? paceAt(level) : RULES.pace; },
+    get push() { return storage ? pushAt(level) : RULES.push; },
     get best() { return best; },
     get level() { return level; },
     /** A race is over. Returns what the result screen says: the best time so far, and whether this race beat it. */

@@ -132,7 +132,9 @@ export function partsOfCar(glb) {
     for (const { attributes, indices, material } of node.mesh === undefined ? [] : doc.meshes[node.mesh].primitives) {
       const name = doc.materials[material].name, part = out[name] ??= { p: [], n: [], shade: [], uv: [], index: [] }, first = part.p.length / 3, p = values(attributes.POSITION).values, n = values(attributes.NORMAL).values, c = attributes.COLOR_0 === undefined ? null : values(attributes.COLOR_0);
       for (let i = 0; i < p.length; i++) { part.p.push(p[i] + at[i % 3]); part.n.push(n[i]); }
-      for (let i = 0; i < p.length / 3; i++) part.shade.push(c ? Math.max(...[0, 1, 2].map((k) => c.values[i * c.items + k])) : 1);
+      // (the exhaust hangs in the dark under the car: as light as the chrome up on the body it was a white stick)
+      const under = (i) => (name === 'metal' && p[i * 3 + 1] + at[1] < .4 ? .2 : 1);
+      for (let i = 0; i < p.length / 3; i++) part.shade.push((c ? Math.max(...[0, 1, 2].map((k) => c.values[i * c.items + k])) : 1) * under(i));
       if (name === 'paint') part.uv.push(...values(attributes.TEXCOORD_0).values);
       for (const i of values(indices).values) part.index.push(first + i);
     }

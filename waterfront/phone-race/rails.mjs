@@ -12,7 +12,7 @@ export const RAIL = Object.freeze({
   row: 2.25,      // how far a row of parked cars reaches from the curb
   open: 6.6,      // where the asphalt is wide open for `wide` metres and more, at least this far from the middle
   wide: 60,
-  slope: .18,     // how fast it comes toward the road, metres per metre: a car that slides along it loses little speed
+  slope: .06,     // how fast it comes toward the road, metres per metre: at 120 mph a car meets it at 3 m/s and slides along (at .18 it rolled over)
   bend: .3,       // a turn of the street sharper than this (radians) gets an arc
   room: .7,       // from the race line to the arc on the outside: this share of the street's half width
   radius: 22,     // the largest arc

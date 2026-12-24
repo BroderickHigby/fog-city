@@ -46,7 +46,8 @@ import { createControls } from './controls.js';
 import { createHud } from './hud.js';
 import { createCredits } from './credits.js';
 import { createResults } from './results.mjs';
-import { createGovernor } from './governor.mjs';
+import { helpHands } from './help.mjs';
+import { createSizes } from './governor.mjs';
 import { watchGraphics } from './graphics-lost.mjs';
 import { createSound } from './sound.js';
 import { createTrace } from './trace.js';
@@ -63,8 +64,8 @@ const drives = query.get('drive') === '1', minutes = number('minutes', 0), shado
 // elsewhere has another paint here.
 const DRAWN = Object.freeze({ 'taxi-sedan': 'longshore-roadster', 'utility-suv': 'longshore-roadster', 'short-pickup': 'longshore-roadster', 'compact-hatch': 'riptide-spider', sedan: 'riptide-spider', 'bay-fastback': 'riptide-spider' });
 const PAINT = Object.freeze({ lark: '#e6e3da', boone: '#5f4bb6' }), drawn = (entry) => ({ ...entry, model: DRAWN[entry.model] ?? entry.model, paint: PAINT[entry.id] ?? entry.paint });
-const PICTURE = 'fogcity.phone.picture'; // (the size of the picture that this device holds at 60 frames a second)
-const BUILD = new URL(import.meta.url).pathname.split('/').pop(); // (another build draws at another price: it finds the size anew)
+const PICTURE = 'fogcity.phone.picture'; // (the sizes of the picture that this device holds at 60 frames a second)
+const BUILD = new URL(import.meta.url).pathname.split('/').pop(); // (another build draws at another price: it finds the sizes anew)
 const ahead = window.__ahead ?? null; // (the website asks for the files of the start itself: ahead.mjs)
 const parts = query.has('parts') ? new Set(query.get('parts').split(',').filter(Boolean)) : null;
 
@@ -102,7 +103,8 @@ async function boot() {
   const data = readPhoneRace({ pack, boundary, street, race: raceFile });
   const race = createPhoneRace(data, { seed: number('seed', 1), cars: Math.max(2, Math.min(RULES.most, number('cars', RULES.cars))), parked: query.get('looks') === '0' ? [] : PARKED.rows });
   let kept = null; try { kept = drives ? null : localStorage; } catch { /* storage is optional */ }
-  const results = createResults(kept); race.pace = results.pace;
+  const results = createResults(kept), rivalsDrive = () => { race.pace = results.pace; race.push = results.push; };
+  rivalsDrive();
   step('data');
   if (!ahead) sound.prepare(); // (the website: behind the title)
 
@@ -110,7 +112,7 @@ async function boot() {
   const view = createScene($('view'), { ratio: number('ratio', 3), pixels: number('pixels', undefined), shadows, plainShadows: query.get('shadows') === 'three' }), { renderer, scene, camera } = view;
   // As many pixels as this device can show 60 times a second; it starts with what it found the last time.
   let picture = null; try { picture = JSON.parse(localStorage.getItem(PICTURE) ?? 'null'); if (picture?.of !== BUILD) picture = null; } catch { /* storage is optional */ }
-  const governor = query.has('pixels') ? null : createGovernor({ most: view.most, first: view.first, saved: picture });
+  const governor = query.has('pixels') ? null : createSizes({ most: view.most, first: view.first, saved: picture });
   if (governor) { view.pixels = governor.pixels; view.onResize = () => { governor.most = view.most; view.pixels = governor.pixels; }; }
   let session = null; try { session = sessionStorage; } catch { /* storage is optional */ }
   watchGraphics({ canvas: renderer.domElement, page: document, store: session, reopen: () => { trace.step('reopen'); location.reload(); }, fail });
@@ -145,7 +147,7 @@ async function boot() {
   Object.assign(follow.rig, PLAYER_RIG);
   const sprung = createBodyFilter();
   const fx = follow.race = { on: 0, drift: 0, swing: 0, kick: 0, fov: 0, shake: 0, slide: 0, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, seconds: 0 };
-  const controls = createControls({ steer: $('steer'), buttons: [...document.querySelectorAll('#hands button')] });
+  const controls = createControls({ steer: $('steer'), buttons: [...document.querySelectorAll('#hands button')] }), brakes = document.querySelector('#hands [data-pedal="brake"]');
 
   const began = performance.now(), IDLE = Object.freeze({ throttle: 0, brake: 1, steer: 0, drift: false, boost: false });
   let last = began, waiting = 0, held = false, reset = true, input = IDLE, clock = 0, over = 0, done = false, padA = false, padMenu = false, rounds = 0;
@@ -163,16 +165,23 @@ async function boot() {
     governor?.rest(); rounds++; reset = true; over = 0; controls.clear(); effects.clear(); sound.start(); hud.show('race');
     trace.step('race', { round: rounds, took: Math.round(performance.now() - from) });
   }
+  // The car brakes for the corners by itself (help.mjs). Who brakes with a key or a controller's trigger does it alone from then on.
+  let alone = false;
+  const hands = (wants) => {
+    const touch = controls.hand === 'touch';
+    if (!touch && wants.brake > .3) alone = true;
+    return race.phase !== 'race' || (alone && !touch) ? wants : helpHands(wants, race.course.route, race.car, race.progress.s);
+  };
   function tick() {
     if (early()) return;
     const c = race.car, own = race.phase === 'race' || race.phase === 'count';
-    input = drives ? race.autopilot() : own ? controls.read(c.speed, DT) : IDLE;
+    input = drives ? race.autopilot() : own ? hands(controls.read(c.speed, DT)) : IDLE;
     race.step(input);
     sound.step(race.car, race.phase === 'race' ? input : IDLE, race, DT);
     for (const e of race.events) {
       if (e.type === 'back') reset = true;
       if (e.type === 'hit') fx.shake = Math.min(1, e.speed / 14);
-      if (e.type === 'finish') { hud.finish(race.place, race.seconds, results.finish(race.place, race.seconds, race.size)); race.pace = results.pace; hud.show('finish'); trace.step('finish', { round: rounds, place: race.place, seconds: +race.seconds.toFixed(1) }); over = 0; }
+      if (e.type === 'finish') { hud.finish(race.place, race.seconds, results.finish(race.place, race.seconds, race.size)); rivalsDrive(); hud.show('finish'); trace.step('finish', { round: rounds, place: race.place, seconds: +race.seconds.toFixed(1) }); over = 0; }
     }
     if (race.phase === 'done') { over += DT; if (drives && over > 4 && !done) go(); }
   }
@@ -217,6 +226,7 @@ async function boot() {
     clock += dt;
     const { pose, springs } = race.pose(alpha), title = race.phase === 'grid';
     show(pose, springs, race.progress.best, dt, alpha, title);
+    brakes.classList.toggle('auto', Boolean(input.helped));
     if (!title) { const waits = early() && race.count === RULES.count; hud.race(race, pose.speed); hud.count(waits ? 0 : race.count); document.body.classList.toggle('waits', waits); }
     sound.frame(race.phase === 'race' || race.phase === 'done');
   }
@@ -248,8 +258,7 @@ async function boot() {
     else if ((a && !padA) || (menu && !padMenu)) { if (held) hold(false); else if (credits.shown) credits.open(false); else go(); }
     padA = a; padMenu = menu;
     if (document.body.dataset.hand !== controls.hand) document.body.dataset.hand = controls.hand;
-    if (race.phase === 'count') governor?.rest(); // (the first pictures of a new race take longer, and nobody drives yet: they say nothing about the street)
-    else if (!held && !done && governor?.frame(ms)) { view.pixels = governor.pixels; try { localStorage.setItem(PICTURE, JSON.stringify({ ...governor.saved, of: BUILD })); } catch { /* storage is optional */ } }
+    if (!held && !done && governor?.frame(ms, race.phase === 'grid' || race.phase === 'count' ? 0 : race.progress.best)) { view.pixels = governor.pixels; try { localStorage.setItem(PICTURE, JSON.stringify({ ...governor.saved, of: BUILD })); } catch { /* storage is optional */ } }
     trace.frame(ms, numbers, performance.now() - woke);
     if (minutes && !done && performance.now() - began > minutes * 60000) { done = true; trace.step('done', numbers()); hud.show('title'); }
   }
@@ -259,6 +268,9 @@ async function boot() {
     held = on; $('hold').hidden = !on; document.body.classList.toggle('held', on); sound.away(on); controls.clear(); waiting = 0; governor?.rest();
     trace.step(on ? 'away' : 'back');
   }
+  // (another size empties the picture, and in a pause nobody else draws it again)
+  const resized = view.onResize;
+  view.onResize = () => { resized?.(); if (held && !document.hidden) draw(1, DT); };
   document.addEventListener('visibilitychange', () => { if (document.hidden) hold(true); else if (drives || hud.screen === 'title') hold(false); });
   $('pause').onclick = () => hold(true);
   $('go-on').onclick = () => { sound.start(); hold(false); };
