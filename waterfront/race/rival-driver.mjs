@@ -283,10 +283,10 @@ export function narrowsAhead({ world, route }, near, v) {
  */
 export function filesIn(ctx, near) {
   if (!ctx.pack) return Infinity;
-  if (!(Math.max(Math.abs(turnOf(ctx.route, near.s, 0, FILES.before)), Math.abs(turnOf(ctx.route, near.s, -FILES.after, FILES.after))) > FILES.turn)) return Infinity;
   const ahead = [];
   for (const q of ctx.cars ?? []) { const g = q.s - near.s; if (g > .6 && g < FILES.ahead) ahead.push(q.speed ?? 0); }
   if (ahead.length < FILES.cars) return Infinity;
+  if (!(Math.max(Math.abs(turnOf(ctx.route, near.s, 0, FILES.before)), Math.abs(turnOf(ctx.route, near.s, -FILES.after, FILES.after))) > FILES.turn)) return Infinity;
   ahead.sort((a, b) => b - a);
   return Math.max(FILES.least, ahead[FILES.cars - 1] - FILES.drop);
 }
