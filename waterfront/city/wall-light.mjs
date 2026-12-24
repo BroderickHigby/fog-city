@@ -37,6 +37,9 @@ ${SKY_NAMES.map((name) => `uniform ${name === 'uSkyShape' || name === 'uGlow' ? 
 uniform float uWallSky;
 ${SKY_BASE}`;
 
+/** For other glass that mirrors the live sky (city/one-market.mjs): `fcSkyBase( dir )` holds where `uWallSky` is 1. */
+export const LIVE_SKY = Object.freeze({ pars: PARS, uniforms });
+
 const DECLARE = /* glsl */ `
   float fcJamb = 0.0, fcSunIn = 1.0, fcFillIn = 1.0;
   vec2 fcGlassF = vec2( 0.0 );
