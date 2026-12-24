@@ -71,7 +71,11 @@ float frontSun = 1., frontGlass = 0.; vec3 frontGlow = vec3( 0. );
   float far = length( vAt - cameraPosition ), px = max( max( fwidth( p.x ), fwidth( p.y ) ), .002 ), near = 1. - smoothstep( 25., 90., far );
   vec3 stain = texture2D( frontMap, vec2( p.x + vAt.x * .13, p.y ) * .043 ).rgb, streaks = texture2D( frontMap, vec2( ( p.x + vAt.z ) * .21, p.y * .017 ) ).rgb, grain = texture2D( frontMap, p * .31 ).rgb;
   vec3 stone = vKind.yzw * vKind.yzw * ( .84 + .3 * stain.g ) * ( .93 + .14 * streaks.g ) * ( 1. + ( grain.r - .5 ) * .16 * near );
-  bool upright_ = abs( N.y ) < .3;
+  bool upright_ = abs( N.y ) < .3, ferry = look < 5.5 && look > .5;
+  if ( ferry ) { // Colusa sandstone: warm, darker where rain runs and at the foot
+    stone *= vec3( 1.10, 1., .86 ) * ( .90 + .20 * smoothstep( .25, .75, stain.g ) );
+    float run = smoothstep( .45, .8, streaks.g ); stone *= 1. - .15 * run * smoothstep( 9., 0., size.y - p.y ); stone *= mix( vec3( .66, .62, .58 ), vec3( 1. ), smoothstep( -.6, 1.7, p.y + stain.r ) );
+  }
   if ( look > 7.5 && look < 8.5 ) stone *= .8 + .4 * stain.g;
   else if ( upright_ ) {
     vec3 A = vec3( - N.z, 0., N.x ); // along the wall
@@ -133,13 +137,15 @@ float frontSun = 1., frontGlass = 0.; vec3 frontGlow = vec3( 0. );
           vec2 pane = what > 1.5 ? vec2( 1.6, 2.6 ) : look > 10.5 && look < 11.5 ? vec2( 90. ) : look > 5.5 ? vec2( .62, .95 ) : vec2( .66, .86 );
           vec2 g = abs( fract( in2 / pane ) - .5 ) * pane; float bar = max( clamp( ( .035 - ( .5 * pane.x - g.x ) ) / px + .5, 0., 1. ), clamp( ( .035 - ( .5 * pane.y - g.y ) ) / px + .5, 0., 1. ) );
           bar = max( bar, clamp( ( .09 + e ) / px + .5, 0., 1. ) ); bar *= mix( .35, 1., smoothstep( .16, .03, px ) );
+          if ( look < 2.5 && what < 1.5 ) bar = max( bar, max( clamp( ( .11 - abs( in2.y - ( look < 1.5 ? 10.6 : 8.55 ) ) ) / px + .5, 0., 1. ), clamp( ( .07 - abs( abs( in2.x ) - ( look < 1.5 ? .43 : 1.07 ) ) ) / px + .5, 0., 1. ) ) ); // the heavy frame, seen from far
           float room = fract( sin( dot( vec2( i2, floor( q.y / 5. ) ), vec2( 12.99, 78.2 ) ) ) * 43758.5 );
           seen = vec3( .020, .024, .026 ) + vec3( .05, .04, .026 ) * room * smoothstep( 1.6, -.4, abs( in2.x ) );
           if ( what > 1.5 ) { seen = vec3( .028, .024, .02 ); frontGlow += open * vec3( 1., .62, .3 ) * .055 * smoothstep( .5, 1., room ) * ( 1. - bar ); }
-          vec3 frame_ = what > 1.5 ? vec3( .05, .06, .058 ) : look > 5.5 ? vec3( .10, .15, .14 ) : vec3( .15, .165, .16 );
+          vec3 frame_ = what > 1.5 ? vec3( .05, .06, .058 ) : look > 5.5 ? vec3( .10, .15, .14 ) : vec3( .20, .205, .185 );
           glassy = 1. - bar; seen = mix( seen, frame_, bar );
-          vec3 r = reflect( to, N ); float mirror = ( ( look > 10.5 && look < 11.5 ? .20 : .07 ) + .7 * pow( 1. - in_, 4. ) ) * glassy;
-          frontGlow += open * mirror * mix( vec3( .52, .63, .74 ), vec3( .16, .30, .55 ), smoothstep( .0, .6, r.y ) ) * ( .55 + .6 * room );
+          vec3 r = reflect( to, N ); float mirror = ( ( look > 10.5 && look < 11.5 ? .20 : look > 2.5 ? .07 : what > 1.5 ? .08 : .24 ) + .7 * pow( 1. - in_, 4. ) ) * glassy;
+          float cloud = texture2D( frontMap, r.xz / ( r.y + .35 ) * .11 + room * .3 ).g; // each pane hangs a little askew
+          frontGlow += open * mirror * mix( mix( vec3( .52, .63, .74 ), vec3( .16, .30, .55 ), smoothstep( .0, .6, r.y ) ), vec3( .80, .84, .88 ), .6 * smoothstep( .45, .7, cloud ) ) * ( .45 + .75 * room );
         }
       }
       stone = mix( stone, seen, open ); frontSun = mix( frontSun, mix( .0, 1., lit ), open ); frontGlass = open * glassy;
@@ -161,7 +167,7 @@ export function frontMaterial(map) {
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += frontGlow;')
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= frontSun; reflectedLight.directSpecular *= frontSun;');
   };
-  material.customProgramCacheKey = () => 'phone-look:fronts:2';
+  material.customProgramCacheKey = () => 'phone-look:fronts:5';
   return material;
 }
 
