@@ -206,7 +206,7 @@ function headMaterial(shared, posts = false) {
         vec4 mv = viewMatrix * w;
         float d = max(-mv.z, 0.1);
         #ifdef NL_POSTS
-          gl_PointSize = clamp(mix(2.4, 1.4, smoothstep(160.0, 280.0, d)) * uScale / d, 2.2, 110.0);
+          gl_PointSize = clamp(mix(2.6, 1.4, smoothstep(160.0, 280.0, d)) * uScale / d, 2.2, 110.0);
         #else
           gl_PointSize = clamp(1.4 * uScale / d, 2.2, 28.0);
         #endif
@@ -220,7 +220,11 @@ function headMaterial(shared, posts = false) {
         float a = exp(-r * 9.0) + 0.25 * exp(-r * 2.5);
         // far heads stay dimmer per point: many of them make the city's glow
         float k = mix(1.3, 0.75, vFar);
-        #ifndef NL_POSTS
+        #ifdef NL_POSTS
+          // close up, the route's glare: a hot core in a soft halo that ends inside the sprite
+          float near = 1.0 - smoothstep(160.0, 280.0, distance(vWorld, cameraPosition));
+          a = mix(a, exp(-r * 40.0) + 0.45 * exp(-r * 7.0) * max(0.0, 1.0 - sqrt(r)), near);
+        #else
           k *= smoothstep(160.,280.,distance(vWorld,cameraPosition));
         #endif
         gl_FragColor = vec4(uColor * (a * k * uLevel * max(nlFade(vWorld), 0.15)), 1.0);
