@@ -1,0 +1,18 @@
+# Buildings the player can walk into
+
+One list (`houses.mjs`), one hook in `main.js` (`index.js`), one folder a building.
+
+To add a building:
+1. `waterfront/<building>/house.mjs`: `createHouse({...})` with, in the landmark's model frame (meters, +y up from the ground at `at`):
+   - `id`, `landmark` ('landmark:<id>'), `at` {x, z}, `heading` (degrees), `ground` (world height, only if it is not the terrain at `at`)
+   - `reach`: half the side of the square that holds the house; `records`: the solid records it opens for walkers; `wallTop`
+   - `rooms`: { name: outline }, any polygons; where two overlap there is no wall
+   - `doors`: [{ at, out: unit vector to the street, half, height, steps: [[meters out, height], ...], stepsHalf }]
+   - `solids`: [{ id, ring, top, under?, bottom? }], what stops a walker
+   - `decks`: [{ ring, floor, thick? }], floors over other floors (leave the stairs' hole out of `ring`); `stairs`: [{ from: [u, v, height], to: [u, v, height], half }]
+   - `plan`: { floor, tour }: `tour` is the walk the tests take, from the street through every room and out
+   - `model` (public/), `budget` { bytes }, `hide` (meshes or materials of the outside model to take away), `rig` (camera)
+2. A look (`inside.js` says what it gives): doors to turn, how the inside is built and lit. Put it in `LOOKS` in `index.js`.
+3. Add the house to `houses.mjs`. `walk-in.spec-node.mjs` then holds it to every test in `walk-in.evals.mjs`.
+
+Cars never see the open house: they keep the solid records.
