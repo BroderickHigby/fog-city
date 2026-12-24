@@ -23,8 +23,7 @@ const PHONE = [1440, 648], WIDE = [1920, 864], TALL = [720, 1440];
 const VIEWS = [
   [PHONE, [
     ['waterfront/phone-race/title.webp', PHONE, 'image/webp', .66],
-    [launch + 'cover.phone.jpg', PHONE, 'image/jpeg', .86],
-    [launch + 'cover.jpg', WIDE, 'image/jpeg', .86],
+    [launch + 'cover.png', WIDE, 'image/png'], // (no .jpg in this repository: tests/assets/privacy.test.ts)
   ]],
   [TALL, [['waterfront/phone-race/title-tall.webp', TALL, 'image/webp', .66]]],
 ];

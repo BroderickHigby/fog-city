@@ -1,12 +1,8 @@
 {
   "images" : [
     {
-      "filename" : "cover.phone.jpg",
-      "idiom" : "iphone"
-    },
-    {
-      "filename" : "cover.jpg",
-      "idiom" : "ipad"
+      "filename" : "cover.png",
+      "idiom" : "universal"
     }
   ],
   "info" : {

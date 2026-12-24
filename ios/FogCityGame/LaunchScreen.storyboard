@@ -45,6 +45,6 @@
         </scene>
     </scenes>
     <resources>
-        <image name="LaunchPicture" width="1440" height="648"/>
+        <image name="LaunchPicture" width="1920" height="864"/>
     </resources>
 </document>
