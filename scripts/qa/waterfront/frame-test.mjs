@@ -1,7 +1,7 @@
 // Repeatable frame-time test for the waterfront game (2026-12-03).
 //
 //   node scripts/qa/waterfront/frame-test.mjs URL [--view=mission] [--seconds=60] [--cpu=1] [--size=640x400] [--dpr=1]
-//        [--mode=tour|race [--course="Ferry Building to Marina Boulevard"]] [--out=report.json] [--extra=a=1&b=2] [--chrome [--headed]] [--profile=cpu.cpuprofile]
+//        [--mode=tour|race [--course="Ferry Building to Marina Boulevard"]] [--out=report.json] [--extra=a=1&b=2] [--chrome [--headed]] [--profile=cpu.cpuprofile] [--late=1]
 //
 // Opens URL?view=…&perf=1&readyHold=1 (the start waits for the city, as a player's does), starts Ride Along
 // (the cab drives itself through new streets) and records every frame for --seconds. With --mode=race the
@@ -12,6 +12,8 @@
 //   - the worst frames with what ran in them (Long Animation Frames API: script, function, ms),
 //   - the scripts that cost the most in long frames, summed (the hitch causes, ranked),
 //   - GC pauses (CDP heap events are not exposed here; JS heap size before and after is).
+// With --late=1 the report also lists what came into the picture late near the car (late-meter.js): objects within
+// 46 m (150 feet) whose draw was held back, or that joined the scene there. It also counts the turns of the drive.
 // A small canvas (--size) keeps the software GPU off the critical path in the cloud, so the numbers show
 // main-thread hitches (builds, uploads, compiles, GC). On a real laptop use --chrome and the full size.
 // --cpu=N slows the CPU N times (Chrome DevTools throttle; fractions work). An M1 MacBook Air core is
@@ -52,6 +54,7 @@ await page.addInitScript(() => {
   const tick = t => { if (rec.on) rec.t.push(t); requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
 });
+if (args.late) await page.addInitScript({ path: new URL('./late-meter.js', import.meta.url).pathname });
 const t0 = Date.now();
 await page.goto(url.href);
 await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, { timeout: 300000 });
@@ -62,7 +65,7 @@ const cityWait = page.waitForFunction(() => { const r = window.__airPerf?.info?.
 const cityReady = await cityWait;
 const readyMs = cityReady ? Date.now() - t0 : null;
 const heap0 = await page.evaluate(() => performance.memory?.usedJSHeapSize ?? 0);
-const record = () => page.evaluate(() => { window.__frameRec.on = true; window.__frameRec.started = performance.now(); });
+const record = () => page.evaluate(() => { window.__frameRec.on = true; window.__frameRec.started = performance.now(); window.__lateMeter?.start(); });
 if (mode !== 'race') await record();
 const button = mode === 'race' ? 'drive' : mode;
 await page.waitForFunction(id => !document.getElementById(id)?.disabled, button, { timeout: 120000 });
@@ -101,7 +104,7 @@ const trace = [];
 const end = Date.now() + seconds * 1000;
 while (Date.now() < end) {
   await page.waitForTimeout(1000);
-  trace.push(await page.evaluate(() => { const v = window.__waterfront.info(); return { t: performance.now(), x: Math.round(v.car.x), z: Math.round(v.car.z), speed: +v.car.speed.toFixed(1), mode: v.mode, race: v.race?.phase, fps: v.fps, p95: v.p95, draws: v.draws, tris: v.triangles }; }));
+  trace.push(await page.evaluate(() => { const v = window.__waterfront.info(); return { t: performance.now(), x: Math.round(v.car.x), z: Math.round(v.car.z), speed: +v.car.speed.toFixed(1), heading: v.car.heading, mode: v.mode, race: v.race?.phase, fps: v.fps, p95: v.p95, draws: v.draws, tris: v.triangles }; }));
 }
 // Scene counts at the end of the drive (what three walks every frame).
 const scene = await page.evaluate(() => { const t = window.__fcFrameTest; if (!t) return null;
@@ -113,6 +116,7 @@ const scene = await page.evaluate(() => { const t = window.__fcFrameTest; if (!t
     draws: t.renderer.info.render.calls, triangles: t.renderer.info.render.triangles, pixelRatio: t.renderer.getPixelRatio() }; }).catch(() => null);
 let profile = null;
 if (args.profile) profile = (await cdp.send('Profiler.stop')).profile;
+const late = args.late ? await page.evaluate(() => window.__lateMeter.report(46)) : null;
 const raw = await page.evaluate(() => { const r = window.__frameRec; r.on = false; return { t: r.t, loaf: r.loaf, noLoaf: r.noLoaf, started: r.started, gpuTimes: window.__frameGpu ?? null,
   air: (() => { try { const i = window.__airPerf?.info?.(); return i && { shaderGate: i.shaderGate, textureGate: i.textureGate, level: i.level, steps: i.steps }; } catch { return null; } })(),
   heap: performance.memory?.usedJSHeapSize ?? 0, gpu: (() => { try { const gl = document.createElement('canvas').getContext('webgl2'); const d = gl.getExtension('WEBGL_debug_renderer_info'); return gl.getParameter(d ? d.UNMASKED_RENDERER_WEBGL : gl.RENDERER); } catch { return null; } })() }; });
@@ -134,6 +138,16 @@ for (const f of raw.loaf) for (const s of f.scripts) {
 const renderMs = raw.loaf.reduce((a, f) => a + f.render, 0);
 const worstFrames = raw.loaf.slice().sort((a, b) => b.dur - a.dur).slice(0, 12).map(f => ({ at: r1((f.start - raw.started) / 1000), ms: Math.round(f.dur),
   scripts: f.scripts.sort((a, b) => b.dur - a.dur).slice(0, 4).map(s => `${Math.round(s.dur)}ms ${s.fn || '(anon)'}@${s.url}:${s.ch}`) }));
+/** Turns of 60 degrees or more within 8 seconds of the drive. */
+function countTurns(rows) {
+  let n = 0, from = 0;
+  for (let i = 1; i < rows.length; i++) {
+    while (rows[i].t - rows[from].t > 8000) from++;
+    const d = rows[i].heading - rows[from].heading;
+    if (Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) >= Math.PI / 3) { n++; from = i; }
+  }
+  return n;
+}
 const report = {
   url: url.href, cpu, size: `${width}x${height}`, seconds, gpu: raw.gpu, menuMs, readyMs, cityReady,
   frames: iv.length, fps: r1(1000 * iv.length / total), medianMs: r1(pct(0.5)), p95Ms: r1(pct(0.95)), p99Ms: r1(pct(0.99)),
@@ -142,7 +156,7 @@ const report = {
   hitchSeconds: r1(iv.filter(v => v > 50).reduce((a, b) => a + b, 0) / 1000),
   loafRenderMs: Math.round(renderMs), heapMB: [Math.round(heap0 / 1e6), Math.round(raw.heap / 1e6)],
   causes: [...causes].sort((a, b) => b[1].ms - a[1].ms).slice(0, 25).map(([k, c]) => ({ fn: k, ms: Math.round(c.ms), n: c.n, max: Math.round(c.max) })),
-  worstFrames, scene, air: raw.air, trace, noLoaf: raw.noLoaf,
+  worstFrames, scene, air: raw.air, trace, late, turns: countTurns(trace), noLoaf: raw.noLoaf,
   gpuMs: (() => { const g = raw.gpuTimes; if (!g || g.none || !g.ms.length) return g?.none ? 'no timer queries' : null;
     const v = g.ms.slice().sort((a, b) => a - b), q = p => r1(v[Math.min(v.length - 1, Math.floor(p * v.length))]);
     return { median: q(.5), p95: q(.95), max: r1(v.at(-1)), samples: v.length, disjoint: g.lost }; })(),
@@ -165,9 +179,10 @@ if (profile) {
   console.log('self time:'); for (const r of report.profile.self.slice(0, 25)) console.log(`  ${String(r.ms).padStart(6)} ms  ${r.fn}`);
   console.log('inclusive:'); for (const r of report.profile.inclusive.slice(0, 40)) console.log(`  ${String(r.ms).padStart(6)} ms  ${r.fn}`);
 }
-const brief = { ...report }; delete brief.trace; delete brief.causes; delete brief.worstFrames; delete brief.air; delete brief.profile; delete brief.scene;
+const brief = { ...report }; delete brief.trace; delete brief.causes; delete brief.worstFrames; delete brief.air; delete brief.profile; delete brief.scene; delete brief.late;
 console.log('scene:', JSON.stringify(report.scene));
 console.log(JSON.stringify(brief, null, 1));
+if (late) { console.log('late within', late.metres, 'm:', JSON.stringify({ count: late.count, held: late.held, new: late.new, heldMs: late.heldMs, over100ms: late.over100ms })); for (const r of late.rows.slice(0, 12)) console.log(`  ${r.ms} ms ${r.frames} frames at ${r.d} m, t=${r.t}s ${r.why}  ${r.name}`); }
 console.log('top causes:'); for (const c of report.causes.slice(0, 15)) console.log(`  ${String(c.ms).padStart(6)} ms  n=${c.n} max=${c.max}  ${c.fn}`);
 console.log('worst frames:'); for (const f of worstFrames) console.log(`  t=${f.at}s ${f.ms}ms  ${f.scripts.join(' | ')}`);
 if (args.out) await writeFile(String(args.out), JSON.stringify(report, null, 1));

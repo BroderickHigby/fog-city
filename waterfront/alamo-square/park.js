@@ -13,8 +13,9 @@ import { PLAYGROUND, RESTROOM, TENNIS, BEDS, gridPoint, parkSides, pathEdgeSites
 import { Mesher, rgb, tone } from './mesher.js';
 import { PAT, buildMeshes } from './materials.js';
 import { fcUniforms } from '../../src/render/materials.ts';
-import { createConifers, squareTrunkRadius } from './conifers.js';
+import { conifersSteps, squareTrunkRadius } from './conifers.js';
 import { cullInstances } from '../../src/render/pass-cull.ts';
+import { runSteps } from '../air-perf/steps.mjs';
 
 const GROUND_URL = new URL('./park-ground.webp', import.meta.url).href;
 const CLASSES_URL = new URL('./park-classes.png', import.meta.url).href;
@@ -66,7 +67,7 @@ export function plantTrees(clearTreeSite) {
   return clearTreeSite ? trees.filter(t => clearTreeSite(t.x, t.z, t.height, 0, squareTrunkRadius(t))) : trees;
 }
 
-function createTrees(parent, terrain, { shadows, feather = true, passCull = null, clearTreeSite }) {
+function* treesSteps(parent, terrain, { shadows, feather = true, passCull = null, clearTreeSite }) {
   const all = plantTrees(clearTreeSite);
   for (const t of all) t.y = terrain(t.x, t.z);
   // Cypresses and pines are drawn by conifers.js; the broadleaf trees use the game's vegetation models.
@@ -81,7 +82,7 @@ function createTrees(parent, terrain, { shadows, feather = true, passCull = null
     textures.broadleaf.colorSpace = T.SRGBColorSpace; textures.broadleaf.anisotropy = 4;
   }
   const drawn = () => true; // v2: every tree is drawn by conifers.js (no GLB tree files are loaded)
-  const conifers = createConifers(all.filter(drawn), { shadows, textures, passCull, feather });
+  const conifers = yield* conifersSteps(all.filter(drawn), { shadows, textures, passCull, feather });
   parent.add(conifers.group);
   const trees = all.filter((t) => !drawn(t));
   const byForm = new Map();
@@ -484,17 +485,21 @@ function furniture(group, m, terrain, survey, classes, shadows, passCull = null)
   return { lamps: lamps.length, benches: benches.length };
 }
 
-export function createPark(materials, terrain, ground, { shadows = true, quality = 'high', renderer = null, passCull = null, clearTreeSite } = {}) {
+export function* parkSteps(materials, terrain, ground, { shadows = true, quality = 'high', renderer = null, passCull = null, clearTreeSite } = {}) {
   const object = new T.Group();
   object.name = 'Alamo Square park';
   const groundMesh = createGround(terrain, renderer);
   object.add(groundMesh);
+  yield;
   const o = [-3600, 0, 2120];
   const m = { paint: new Mesher(o), roof: new Mesher(o), glass: new Mesher(o), metal: new Mesher(o) };
   const fence = fenceKit();
   playground(m, terrain);
+  yield;
   restroom(m, terrain);
+  yield;
   tennis(m, fence, terrain);
+  yield;
   for (const bed of BEDS) {
     const ring = [];
     for (let k = 0; k <= 24; k++) { const a = (k / 24) * Math.PI * 2, x = bed.x + Math.cos(a) * bed.r, z = bed.z + Math.sin(a) * bed.r, y = terrain(x, z); ring.push([x, z, y - 0.2, y + 0.18]); }
@@ -534,7 +539,8 @@ export function createPark(materials, terrain, ground, { shadows = true, quality
     img.onerror = () => finish();
     img.src = CLASSES_URL;
   } else finish();
-  const trees = createTrees(object, terrain, { shadows, feather: quality !== 'low', passCull, clearTreeSite });
+  yield;
+  const trees = yield* treesSteps(object, terrain, { shadows, feather: quality !== 'low', passCull, clearTreeSite });
   // A probe that is drawn every frame: it hands the camera to the tree levels (no main.js hook needed).
   const probe = new T.Mesh(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3)), new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
   probe.frustumCulled = false; probe.name = 'Alamo Square camera probe';
@@ -546,3 +552,5 @@ export function createPark(materials, terrain, ground, { shadows = true, quality
     dispose() { groundMesh.material.map?.dispose(); groundMesh.material.dispose(); },
   };
 }
+/** createPark, all its steps at once. */
+export function createPark(...args) { return runSteps(parkSteps(...args)); }

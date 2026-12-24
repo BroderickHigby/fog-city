@@ -356,8 +356,9 @@ function dodgeSpot(state,w,v,others){
     if(Number.isNaN(u))continue;
     if(sweepClearance(v,x,z)<PROFILE.margin+.15)continue;
     if(others.some(o=>o!==w&&Math.hypot((o.dodge?o.dodge.tx:o.x)-x,(o.dodge?o.dodge.tz:o.z)-z)<.6))continue;
-    // Sidewalk first: stepping off into the road is the last choice.
-    const cost=d+(k===side?0:4)+Math.abs(a)*.8+(u<-.1?3:0);
+    // Sidewalk first: stepping off into the road is the last choice. While a race has the street (state.closed)
+    // even the farthest free place on the sidewalk comes before the road: the field stops for a person on it.
+    const cost=d+(k===side?0:4)+Math.abs(a)*.8+(u<-.1?(state.closed?12:3):0);
     if(!best||cost<best.cost)best={x,z,cost};
   }
   return best;
@@ -665,7 +666,8 @@ function stepPerson(state,w,v,car,cells,others,player){
     case 'wait':{
       w.v=0;w.timer-=DT;
       const c=w.crossing,lead=w.leader>=0?state.people[w.leader]:null;
-      const canCross=()=>crossingClear(v,car,c)&&!state.traffic.some(other=>
+      // (state.closed, set by main.js: a race has the street, so nobody steps off the curb; a short gap in the sidewalk stays open)
+      const canCross=()=>!(state.closed&&c.len>=4)&&crossingClear(v,car,c)&&!state.traffic.some(other=>
         other.active&&willReachWalker(w,{x:c.bx,z:c.bz},other,w.pref));
       // A jogger runs on through a crossing that passes the same check now, at the pace it arrived.
       if(w.jog&&!lead&&canCross()){w.mode='cross';w.v=jogCarry(w);break;}

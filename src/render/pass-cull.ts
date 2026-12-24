@@ -32,6 +32,7 @@
 // userData.passCullSafe: a hook that only matters when the mesh is drawn), are never touched.
 
 import * as THREE from "three";
+import { lookAround } from "./look-around.ts";
 import { fcUniforms } from "./materials.ts";
 import { WATER_SKIP_BELOW } from "./road-water.ts";
 
@@ -368,7 +369,7 @@ export class DetailCull {
     const list = this.candidates;
     for (let i = 0; i < list.length; i++) {
       const c = list[i]!, mesh = c.mesh;
-      if (!mesh.visible || !mesh.parent) continue;
+      if (!mesh.visible || !mesh.parent || (lookAround.size > 0 && lookAround.has(mesh))) continue;
       // An instanced mesh's own sphere; a geometry's, looked up again only when the mesh's geometry changes.
       let s: THREE.Sphere | null;
       if ((mesh as THREE.InstancedMesh).isInstancedMesh) s = (mesh as THREE.InstancedMesh).boundingSphere;

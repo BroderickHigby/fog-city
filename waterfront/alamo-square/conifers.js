@@ -11,6 +11,7 @@ import * as T from 'three';
 import { cullInstances } from '../../src/render/pass-cull.ts';
 import { leafLook } from '../../src/render/leaf-look.ts';
 import { createTreeCard, treeCardCamera, usesCard } from '../landscape/tree-cards.js';
+import { runSteps } from '../air-perf/steps.mjs';
 
 const REF_H = 18, REF_R = 10.5;
 // Radius of each reference model's lower wood, including leaning trunks.
@@ -192,7 +193,8 @@ const FEATHER = `
  * full crown size, a trunk, about 300 triangles), which holds the canopy from 800 m. update(eye) moves trees
  * between the tiers. feather: a core's outline breaks up into leaves (off on phones: a discard costs their GPUs).
  */
-export function createConifers(trees, { shadows = true, textures = {}, passCull = null, nearRange = NEAR_M, feather = true } = {}) {
+export function createConifers(...args) { return runSteps(conifersSteps(...args)); }
+export function* conifersSteps(trees, { shadows = true, textures = {}, passCull = null, nearRange = NEAR_M, feather = true } = {}) {
   const nearFor = (kind) => (kind === 'ficus' || kind === 'willow' ? NEAR_STREET_M : nearRange);
   const group = new T.Group(); group.name = 'Alamo Square trees';
   const wood = new T.MeshStandardMaterial({ name: 'alamo:conifer-wood', color: new T.Color(1.0, 0.82, 0.64), roughness: 0.95, metalness: 0, map: textures.bark ?? null });
@@ -241,7 +243,11 @@ export function createConifers(trees, { shadows = true, textures = {}, passCull 
     for (let v = 0; v < count; v++) {
       const mine = list.filter((_, i) => i % count === v);
       if (!mine.length) continue;
-      const near = referenceConifer(kind, v, 1), far = referenceConifer(kind, v, 0);
+      yield;
+      const near = referenceConifer(kind, v, 1);
+      yield;
+      const far = referenceConifer(kind, v, 0);
+      yield;
       const make = (geo, material, part, tier) => {
         const m = new T.InstancedMesh(geo, material, mine.length);
         m.name = `Alamo Square ${kind} ${v} ${tier}:${part}`; m.count = 0; m.frustumCulled = false;

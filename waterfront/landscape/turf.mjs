@@ -10,6 +10,7 @@
 //    drawn road or sidewalk even where the raster is coarse.
 // Tufts are a jittered 0.22 m lattice in world metres, 36 cells to a chunk, so the same field appears from any
 // approach. Each tuft has a rank in 0..1; the field keeps the lowest ranks farther away.
+import { runSteps } from '../air-perf/steps.mjs';
 import { CURB_WIDTH, MARINA_WALK_WIDTH } from '../curbs.mjs';
 
 /** The side of a cached square of tufts, the candidate lattice cells along it, and their spacing. */
@@ -158,23 +159,28 @@ export function clearedBy(segmentsAt, x, z) {
  * bounds (north row first), or null to trust the outlines alone. Returns the density (0..255),
  * the meadow index per pixel (area index + 1, 0 outside) and a lookup of clearance segments.
  */
-export function turfRaster(site, { photo = null, clearance = [], width, height, dunes = true } = {}) {
+export const turfRaster = (site, options) => runSteps(turfRasterSteps(site, options));
+/** The same in steps (air-perf/steps.mjs), for a lawn that arrives while the player drives. */
+export function* turfRasterSteps(site, { photo = null, clearance = [], width, height, dunes = true } = {}) {
   const w = photo?.width ?? width, h = photo?.height ?? height;
   if (!(w > 0 && h > 0)) throw new RangeError('turfRaster needs a photo or a raster size');
   const [x0, z0, x1, z1] = site.bounds;
   const area = new Uint8Array(w * h);
-  site.areas.forEach((a, i) => {
+  for (const [i, a] of site.areas.entries()) {
     if (a.kind === 'meadow' && i < 255) {
+      yield;
       fillRing(area, w, h, site.bounds, a.ring, i + 1);
       for(const hole of a.holes ?? [])fillRing(area,w,h,site.bounds,hole,0);
     }
-  });
+  }
+  yield;
   const density = new Uint8Array(w * h);
   let mean = null;
   if (photo) {
     // Summed-area table of brightness for the local mean.
     const sum = new Float64Array((w + 1) * (h + 1));
     for (let y = 0; y < h; y++) {
+      if (y % 64 === 63) yield;
       let row = 0;
       for (let x = 0; x < w; x++) {
         const p = (y * w + x) * 4;
@@ -189,7 +195,8 @@ export function turfRaster(site, { photo = null, clearance = [], width, height, 
       return s / ((bx - ax) * (by - ay));
     };
   }
-  for (let y = 0; y < h; y++)
+  for (let y = 0; y < h; y++) {
+    if (y % 32 === 31) yield;
     for (let x = 0; x < w; x++) {
       const i = y * w + x;
       if (!area[i]) continue;
@@ -199,22 +206,29 @@ export function turfRaster(site, { photo = null, clearance = [], width, height, 
       const g = grassiness(photo.data[p] / 255, photo.data[p + 1] / 255, photo.data[p + 2] / 255, mean(x, y));
       density[i] = Math.round(g * 255);
     }
+  }
+  yield;
   // Dunes: dark spots in photographed sand are beach grass and scrub.
   let dune = null;
   if (dunes && photo && site.areas.some((a) => a.kind === 'sand')) {
     dune = new Uint8Array(w * h);
     for (const a of site.areas) if (a.kind === 'sand') fillRing(dune, w, h, site.bounds, a.ring, 1);
+    yield;
     for (let i = 0; i < dune.length; i++) {
+      if (i % (w * 64) === w * 64 - 1) yield;
       if (!dune[i]) continue;
       const p = i * 4, d = photo.data;
       const luma = 0.2126 * linear(d[p] / 255) + 0.7152 * linear(d[p + 1] / 255) + 0.0722 * linear(d[p + 2] / 255);
       dune[i] = area[i] || d[p + 3] < 250 ? 0 : Math.round(255 * (1 - smooth(0.18, 0.27, luma)));
     }
+    yield;
   }
   const segmentsAt = segmentIndex(clearance, 16);
   // Clear the roads in the raster too, so the ground shader does not draw turf on them.
   const px = (x1 - x0) / w, pz = (z1 - z0) / h;
+  let cleared = 0;
   for (const s of clearance) {
+    if (++cleared % 100 === 0) yield;
     const c = s[4];
     const cx0 = Math.max(0, Math.floor((Math.min(s[0], s[2]) - c - x0) / px)), cx1 = Math.min(w - 1, Math.ceil((Math.max(s[0], s[2]) + c - x0) / px));
     const cz0 = Math.max(0, Math.floor((Math.min(s[1], s[3]) - c - z0) / pz)), cz1 = Math.min(h - 1, Math.ceil((Math.max(s[1], s[3]) + c - z0) / pz));

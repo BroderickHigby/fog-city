@@ -16,6 +16,7 @@
 // two texture reads more per ground pixel; nothing per frame on the CPU.
 import * as THREE from 'three';
 import { POINT_LOBOS_GLSL } from './point-lobos.mjs';
+import { runSteps } from '../air-perf/steps.mjs';
 import { waitForSurfaceMaps } from '../air-perf/texture-gate.js';
 import { createPavementMask } from '../../src/render/pavement.ts';
 import { roadHalfWidth, sidewalkWidth } from '../../src/render/roads.ts';
@@ -85,7 +86,8 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
   }
 
   /** Near-tile ground: cover green everywhere a triangle does not touch pavement. Returns vertices changed. */
-  function tintNear(geo, matrixWorld) {
+  const tintNear = (geo, matrixWorld) => runSteps(tintNearSteps(geo, matrixWorld));
+  function* tintNearSteps(geo, matrixWorld) {
     const pos = geo.getAttribute('position'), col = geo.getAttribute('color');
     if (!pos || !col) return 0;
     geo.computeBoundingBox();
@@ -100,9 +102,11 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
       _d.fromBufferAttribute(pos, d).applyMatrix4(matrixWorld);
       const A = [_a.x, _a.z], B = [_b.x, _b.z], D = [_d.x, _d.z];
       if (roadMask.intersectsTriangle(A, B, D)) paved[a] = paved[b] = paved[d] = 1;
+      if (i % 1500 === 1497) yield;
     }
     let n = 0;
     for (let i = 0; i < pos.count; i++) {
+      if (i % 1000 === 999) yield;
       if (paved[i]) continue;
       _v.fromBufferAttribute(pos, i).applyMatrix4(matrixWorld);
       if (_v.y < SHORE_Y) continue;
@@ -174,7 +178,7 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
     return n;
   }
 
-  return { tintNear, tintFar, roadMask };
+  return { tintNear, tintNearSteps, tintFar, roadMask };
 }
 
 // ------------------------------------------------------------------ shaders

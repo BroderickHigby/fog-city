@@ -17,7 +17,7 @@ import {compactCrowdAvatar} from '../../../src/render/crowd-avatar-compact.ts';
 import {HAIR_ALPHA_CUT} from '../../../src/render/player-body.ts';
 import {buildCabin} from './furnish.js';
 import {createAboard} from './aboard.mjs';
-import {seatRocketbox,standRocketbox,bakeSkinned,measure} from './pose.mjs';
+import {seatSteps,standRocketbox,bakeSkinned,measure} from './pose.mjs';
 
 export {RIDER_FILES};
 export const kindOf=id=>characterFor(id,RIDER_FILES.length);
@@ -84,7 +84,11 @@ export function createCabin(group,{cars,high=true,assetRoot='/',bytes=null,rende
         const standMeasures=step(()=>standRocketbox(root));
         const standingGeo=step(()=>bakeSkinned(skinned));
         await idle();
-        const {measures}=step(()=>seatRocketbox(root));
+        // (the pose solver reads every vertex some twenty times: one reading a task)
+        const seating=seatSteps(root);
+        let seat;
+        while(!(seat=step(()=>seating.next())).done)await idle();
+        const {measures}=seat.value;
         await idle();
         const seatedGeo=step(()=>bakeSkinned(skinned));
         await idle();

@@ -38,17 +38,24 @@ export const CURRENT_TUNES = Object.freeze({
 //  - The drift pays a push in place of the short kick (`driftReward: 'push'`, drift.mjs): +4 to
 //    +6.5 m/s paid over 1.5 to 2.5 s by the drift's length (+3 to +5 m/s kept on full gas), as a kart
 //    racer pays its skid bonus.
+// Very quick (owner, 2026-12-24: "it should go 0 to 60 in like 1.5 seconds or 2 seconds"): 1.6 g off the line, 120 mph on the
+// gas alone. The drive spends little of the side grip (driveUse), so full gas does not take the steering away.
+export const QUICK_RACE = Object.freeze({ power: 5, drive: 16.4, driveUse: .35, steerCut: .2, top: 47 });
+/** The same for the player's car outside a race (TireContact.quick, src/sim/reference-driving.ts). */
+export const QUICK_ROAD = Object.freeze({ pull: 16, full: 27, top: 50, kickdownTop: 58, brake: 4, grip: 1.12 });
+/** Ride along's driver (owner, 2026-12-24: the cab crawled at 13 to 18 mph): brisk away from a stop, 0 to 30 mph in about 1.7 s. */
+export const BRISK_TOUR = Object.freeze({ pull: 8, full: 16, top: 30, kickdownTop: 30, brake: 0, grip: 1 });
 const physics = Object.freeze({ aero: .006, driftReward: 'push', maxSpeed: BOOST.ceiling.riptide });
 export const RACE_TUNES = Object.freeze({
-  taxi: Object.freeze({ ...CURRENT_TUNES.taxi, ...physics, brake: 16.5, drive: CURRENT_TUNES.taxi.brake, boostCeiling: BOOST.ceiling.taxi }),
-  longshore: Object.freeze({ ...CURRENT_TUNES.longshore, ...physics, brake: 16.8, drive: CURRENT_TUNES.longshore.brake, boostCeiling: BOOST.ceiling.longshore }),
-  riptide: Object.freeze({ ...CURRENT_TUNES.riptide, ...physics, brake: 17.0, drive: CURRENT_TUNES.riptide.brake, boostCeiling: BOOST.ceiling.riptide }),
+  taxi: Object.freeze({ ...CURRENT_TUNES.taxi, ...physics, brake: 16.5, ...QUICK_RACE, boostCeiling: BOOST.ceiling.taxi }),
+  longshore: Object.freeze({ ...CURRENT_TUNES.longshore, ...physics, brake: 16.8, ...QUICK_RACE, power: 5.2, drive: 16.8, top: 48, boostCeiling: BOOST.ceiling.longshore }),
+  riptide: Object.freeze({ ...CURRENT_TUNES.riptide, ...physics, brake: 17.0, ...QUICK_RACE, power: 5.4, drive: 17.2, top: 49, boostCeiling: BOOST.ceiling.riptide }),
 });
 /**
  * ?tune=hot: a sharper tune on any car (more grip, harder brakes, quicker turn-in). Inside the 22 m/s^2
  * cap: its side grip is already near the cap, so the speed rise gives it at most +3.8% (to 20.75 m/s^2).
  */
-export const HOT_TUNE = Object.freeze({ ...base, ...physics, power: 2.15, brake: 19.5, drive: 12.8, lateral: 20.0, steer: 3.6, yaw: 4.2, yawAccel: 14, tire: 5.6, boostCeiling: BOOST.ceiling.riptide });
+export const HOT_TUNE = Object.freeze({ ...base, ...physics, ...QUICK_RACE, power: 5.4, drive: 18, brake: 19.5, lateral: 20.0, steer: 3.6, yaw: 4.2, yawAccel: 14, tire: 5.6, boostCeiling: BOOST.ceiling.riptide });
 
 /** The race key map (race plan 2.4): pedal and keyboard steering rates in race states. */
 // (drive notes 2026-11-29, item 4, "not able to turn quickly or brake quickly": the brake key reaches

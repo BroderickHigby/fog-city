@@ -3,10 +3,11 @@ import test from 'node:test';
 import fs from 'node:fs';
 import { makeCar } from '../src/sim/car.ts';
 import { stepReferenceDriving } from '../src/sim/reference-driving.ts';
+import { QUICK_ROAD } from './race/tune.mjs';
 import { bindRaceStart, bindTouchDriving, thumbTravel, touchDrivingInput } from './touch-driving.mjs';
 
 const dt = 1/60;
-const grip = { arcadeCab:true, serviceBrake:true, capacity:[2.28,2.28,2.28,2.28], halfTrack:.77, yawK2:1.6 };
+const grip = { arcadeCab:true, roadTyres:true, quick:QUICK_ROAD, serviceBrake:true, capacity:[2.28,2.28,2.28,2.28], halfTrack:.77, yawK2:1.6 };
 const drive = (car, input, limits = grip) => ({...car, ...stepReferenceDriving(car, {...input,actions:0}, 1, 0, 0, 25, limits)});
 
 test('only an accepted touch start engages race gas, after grid placement', () => {
@@ -56,7 +57,7 @@ test('a touch on a fine-pointer device starts the countdown without gas while th
   assert.deepEqual([starts, launches], [2, 1]);
 });
 
-test('touch gas cruises at city speed, eases into corners, and reserves high acceleration for Boost', () => {
+test('touch gas is quick (0 to 60 mph in about 2 s) and holds 70 mph, eases into corners, and Boost goes faster', () => {
   function simulate(steer, pedal) {
     let car = makeCar(0,0,0), input = {steer:0,throttle:0};
     const down = new Set([pedal]);
@@ -67,9 +68,16 @@ test('touch gas cruises at city speed, eases into corners, and reserves high acc
     return car;
   }
   const straight=simulate(0,'w'), corner=simulate(1,'w'), fast=simulate(0,'shift');
-  assert.ok(straight.speed>14 && straight.speed<16.5);
-  assert.ok(corner.speed>8 && corner.speed<10);
-  assert.ok(fast.speed>straight.speed*2);
+  assert.ok(straight.speed>28 && straight.speed<32);
+  assert.ok(corner.speed>12 && corner.speed<15.5, corner.speed.toFixed(1));
+  assert.ok(fast.speed>straight.speed*1.6);
+  let car = makeCar(0,0,0), input = {steer:0,throttle:0}, t60 = 0;
+  for (let tick=1; !t60 && tick<300; tick++) {
+    input = touchDrivingInput(input, 0, new Set(['w']), car.speed, dt);
+    car = drive(car, input);
+    if (car.speed >= 26.8) t60 = tick*dt;
+  }
+  assert.ok(t60 > 1.5 && t60 < 2.3, t60.toFixed(2) + ' s');
   assert.ok(Math.abs(corner.lateral/corner.speed)<.09);
 });
 
