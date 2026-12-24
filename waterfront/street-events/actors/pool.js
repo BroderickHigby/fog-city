@@ -2,8 +2,20 @@
 // gives the block back. One draw call a shape, and none while nobody uses it. All shapes share one material (colors baked in
 // the vertices, tinted per instance), so the graphics chip compiles one program for all of them, once, before the first event.
 import * as T from 'three';
+import { speedState } from '../../look/speed-state.mjs';
 
 const m = new T.Matrix4(), q = new T.Quaternion(), p = new T.Vector3(), s = new T.Vector3(), up = new T.Vector3(0, 1, 0), c = new T.Color(), ZERO = new T.Matrix4().makeScale(0, 0, 0);
+
+/**
+ * The speed blur of the high quality (look/speed-blur.js) smears what was elsewhere on the screen a frame ago, as it reckons from
+ * the depth, and would take what hangs on the camera for things that fly past it. It leaves the cars alone: so for as long as
+ * something hangs there, the place right in front of the camera is one of them (the list is made anew each frame).
+ */
+const front = { x: 0, y: 0, z: 0, heading: 0 };
+function keepSharp(e) {
+  front.x = e[12]; front.y = e[13] - 1.2; front.z = e[14]; front.heading = Math.atan2(-e[8], e[10]);
+  if (speedState.cars.length && !speedState.cars.includes(front)) speedState.cars.splice(1, 0, front);
+}
 
 export function createPool({ scene, geometry, material, size, name, shadows = false }) {
   const mesh = new T.InstancedMesh(geometry, material, size);
@@ -15,7 +27,7 @@ export function createPool({ scene, geometry, material, size, name, shadows = fa
   mesh.count = 0; mesh.visible = false;
   scene.add(mesh);
   const used = new Array(size).fill(false);
-  let moved = false, tinted = false;
+  let moved = false, tinted = false, hung = null;
 
   /** `n` instances of this shape in a row, all hidden, or null when so many are not free. */
   function take(n) {
@@ -56,8 +68,14 @@ export function createPool({ scene, geometry, material, size, name, shadows = fa
      * world would lag it by a frame.) No other camera sees them, and they cast no shadow.
      */
     hang(camera) {
+      if (hung === camera) return;
+      hung = camera;
       mesh.castShadow = false;
-      mesh.onBeforeRender = (_renderer, _scene, eye) => { if (eye === camera) mesh.matrixWorld.copy(eye.matrixWorld); else mesh.matrixWorld.copy(ZERO); };
+      mesh.onBeforeRender = (_renderer, _scene, eye) => {
+        if (eye !== hung) { mesh.matrixWorld.copy(ZERO); return; }
+        mesh.matrixWorld.copy(eye.matrixWorld);
+        keepSharp(eye.matrixWorld.elements);
+      };
     },
     /** Once a frame, after the events have put their things: what changed goes to the graphics chip. */
     flush() {

@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
+import { BLUR_CARS, setSpeedState, speedState } from '../../look/speed-state.mjs';
 import { createActors } from '../actors/index.js';
 import { CARD, EYE, SHOW, createEye, digits, judges, poseOf, scoresOf, spotOf } from './judges.mjs';
 
@@ -168,5 +169,34 @@ test('what hangs on the camera is drawn where the camera is, and for no other ca
   assert.deepEqual(mesh.matrixWorld.elements, env.camera.matrixWorld.elements);
   mesh.onBeforeRender(null, env.scene, new T.PerspectiveCamera());
   assert.ok(mesh.matrixWorld.elements.slice(0, 11).every((v) => v === 0));
+  run.end();
+});
+test('the speed blur leaves them sharp: the place in front of the camera is one of its cars, once, while they are there', () => {
+  const env = stage(), run = judges.start(env, judges.sample), eye = env.camera, player = { x: 10, y: 0, z: -30, heading: 0.7, speed: 30 };
+  eye.position.set(4, 3.2, -23); eye.rotation.set(-0.12, -0.7, 0, 'YXZ'); eye.updateMatrixWorld();
+  setSpeedState(1 / 60, player, [1, 2, 3, 4].map((i) => ({ x: 10, y: 0, z: -30 - 8 * i, heading: 0.7 })));
+  for (const k of ['cards', 'drones']) env.actors[k].mesh.onBeforeRender(null, env.scene, eye);
+  const [first, front] = speedState.cars;
+  assert.equal(first, player); assert.equal(speedState.cars.filter((c) => c === front).length, 1);
+  assert.ok(speedState.cars.indexOf(front) < BLUR_CARS);
+  // (the shader's own question, look/speed-blur.js onCar, for every corner of what is drawn once they are all in their places)
+  let t = 0;
+  while (t < SHOW.flips[2] + 0.2) { t += DT; run.step(DT, car); run.draw(DT, car); }
+  const m = new T.Matrix4(), v = new T.Vector3(), sin = Math.sin(front.heading), cos = Math.cos(front.heading);
+  let corners = 0;
+  for (const k of ['cards', 'drones']) {
+    const mesh = env.actors[k].mesh, box = new T.Box3().setFromBufferAttribute(mesh.geometry.attributes.position);
+    for (let i = 0; i < mesh.count; i++) for (let n = 0; n < 8; n++) {
+      mesh.getMatrixAt(i, m);
+      if (!m.elements[0] && !m.elements[5]) continue;
+      v.set(n & 1 ? box.max.x : box.min.x, n & 2 ? box.max.y : box.min.y, n & 4 ? box.max.z : box.min.z).applyMatrix4(m).applyMatrix4(mesh.matrixWorld);
+      const dx = v.x - front.x, dy = v.y - front.y, dz = v.z - front.z, along = dx * sin - dz * cos, side = dx * cos + dz * sin;
+      assert.ok(Math.abs(along) < 2.75 && Math.abs(side) < 1.3 && dy > 0.05 && dy < 2.4, `${k} ${i}: ${along.toFixed(2)} ${side.toFixed(2)} ${dy.toFixed(2)}`);
+      corners++;
+    }
+  }
+  assert.ok(corners > 100);
+  setSpeedState(1 / 60, player);
+  assert.deepEqual(speedState.cars, [player]);
   run.end();
 });
