@@ -124,6 +124,58 @@ public struct KerbWholeView {
     }
 }
 
+/// Which kerb cars are left out of their streets now: the drive core's "kerbOut" events put
+/// together. A booked fare's kerb is held clear: the game's street life plans no car into it out of
+/// sight (waterfront/fare-kerb.mjs), and the core says which cars that leaves out as their streets
+/// are planned, and which come back (drive-core.mjs streamKerb, kerb-tiles.mjs). No rule is here:
+/// this only keeps the last word, so that what draws the cars takes out or puts back only those
+/// that changed.
+public struct KerbClearView {
+    /// What a frame's events changed.
+    public struct Changes: Equatable {
+        /// Cars that leave their streets, by their place in KerbInfo.cars, in order.
+        public var out: [Int] = []
+        /// Cars back at their kerbs.
+        public var back: [Int] = []
+        public var isEmpty: Bool { out.isEmpty && back.isEmpty }
+        public init() {}
+    }
+
+    /// How many kerb cars there are (a car an event counts past them is left out of this).
+    public let count: Int
+    /// The cars left out now.
+    public private(set) var left: Set<Int> = []
+
+    public init(count: Int) {
+        self.count = Swift.max(count, 0)
+    }
+
+    /// Take a frame's events, in their order. A "kerbOut" leaves out the cars it hides and puts
+    /// back those it shows.
+    public mutating func apply(_ events: [DriveEvent]) -> Changes {
+        let before = left
+        var any = false
+        for event in events where event.type == "kerbOut" {
+            any = true
+            for i in event.show ?? [] { left.remove(i) }
+            for i in event.hide ?? [] where i >= 0 && i < count { left.insert(i) }
+        }
+        var changes = Changes()
+        guard any else { return changes }
+        changes.out = left.subtracting(before).sorted()
+        changes.back = before.subtracting(left).sorted()
+        return changes
+    }
+
+    /// None is left out (what draws them has put every car back, as at a new drive); returns those that were.
+    @discardableResult
+    public mutating func clear() -> [Int] {
+        let were = left.sorted()
+        left.removeAll()
+        return were
+    }
+}
+
 /// Where the shoved kerb cars are, and whether the cars on the race's course stand: the drive
 /// core's "kerb" and "kerbView" events put together, frame by frame. No rule is here: which car
 /// moves and where it lies are the core's (the game's own code); this only keeps the last word

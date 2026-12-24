@@ -446,6 +446,51 @@ final class KerbTests: XCTestCase {
         XCTAssertEqual(KerbWholeView(count: -3).count, 0)
     }
 
+    /// A "kerbOut" event as the bridge writes it (the cars a held fare kerb leaves out of their
+    /// streets, and those back), and the view that keeps its last word and says only what changed.
+    func testAKerbOutEventSaysWhichCarsLeaveTheirStreetsAndTheViewKeepsTheLastWord() throws {
+        let read = try events("[{\"type\":\"kerbOut\",\"hide\":[2,3],\"show\":[]},"
+            + "{\"type\":\"kerbOut\",\"hide\":[],\"show\":[3]},"
+            + "{\"type\":\"kerbOut\",\"hide\":\"all\",\"show\":[2]}]")
+        XCTAssertEqual(read.count, 3)
+        XCTAssertEqual(read[0].hide, [2, 3])
+        XCTAssertEqual(read[0].show, [])
+        XCTAssertEqual(read[1].show, [3])
+        XCTAssertNil(read[2].hide, "a list of another kind reads as absent, and the event is kept")
+
+        var view = KerbClearView(count: 6)
+        XCTAssertEqual(view.count, 6)
+        XCTAssertTrue(view.left.isEmpty)
+        XCTAssertTrue(view.apply([]).isEmpty)
+        XCTAssertTrue(view.apply([DriveEvent(type: "kerbWhole"), DriveEvent(type: "kerbView")]).isEmpty, "other events are not its business")
+        var changes = view.apply([read[0]])
+        XCTAssertEqual(changes.out, [2, 3])
+        XCTAssertEqual(changes.back, [])
+        XCTAssertFalse(changes.isEmpty)
+        XCTAssertEqual(view.left, [2, 3])
+        changes = view.apply([read[1]])
+        XCTAssertEqual(changes.out, [])
+        XCTAssertEqual(changes.back, [3])
+        XCTAssertEqual(view.left, [2])
+        // two in one frame: what changed over both; a car past the list's end is left out of it
+        let twice = try events("[{\"type\":\"kerbOut\",\"hide\":[0,5],\"show\":[2]},"
+            + "{\"type\":\"kerbOut\",\"hide\":[2,9,-1],\"show\":[5]}]")
+        changes = view.apply(twice)
+        XCTAssertEqual(changes.out, [0])
+        XCTAssertEqual(changes.back, [], "the car put back and left out again within the frame is out as before")
+        XCTAssertEqual(view.left, [0, 2])
+        // a new drive put every car back: none is left out, and a later word on one counts again
+        XCTAssertEqual(view.clear(), [0, 2])
+        XCTAssertTrue(view.left.isEmpty)
+        let backAlready = try events("[{\"type\":\"kerbOut\",\"hide\":[],\"show\":[0,2]}]")
+        changes = view.apply(backAlready)
+        XCTAssertTrue(changes.isEmpty, "those back already")
+        let another = try events("[{\"type\":\"kerbOut\",\"hide\":[4],\"show\":[]}]")
+        changes = view.apply(another)
+        XCTAssertEqual(changes.out, [4])
+        XCTAssertEqual(KerbClearView(count: -3).count, 0)
+    }
+
     /// The core says the game's numbers for the whole cars, each car's half length and paint, and
     /// which cars are whole: none from the start, far from this street; the nearest twelve of its
     /// fifteen once the cab stands behind the pickup, those ahead of the cab before those behind

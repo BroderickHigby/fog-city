@@ -131,12 +131,16 @@ export function courseStreets(roads, course, def) {
 /**
  * `host`: { course (the drive's route), drive (the slice's drive block), roads, world, curbs (main.js
  * `curbs`), parked (the game's parked fleet, or null), standing(box) -> the kerb cars in or near a
- * box (street-life standingCars), crowd() -> the game's crowd state now or null, navigation() ->
- * the route the cab is on, rules() -> its signals and stop signs, changeLeg(route) }.
+ * box (street-life standingCars), settled?(box, car) -> false for a kerb not planned yet that would be
+ * planned in sight of the cab (main.js settledKerb), holdStops?(route, fare) -> a booked fare's stops
+ * held clear of the kerb cars planned from now on (main.js holdStops), crowd() -> the game's crowd
+ * state now or null, navigation() -> the route the cab is on, rules() -> its signals and stop signs,
+ * changeLeg(route) }.
  * `options`: { kept: what the device remembers ({ [key]: text }; 'store' events say what to keep) }.
  */
 export function createFareSession(host, options = {}) {
   const { course, drive: def, world, curbs, standing } = host;
+  const settled = host.settled ?? null;
   // (clearFareStop asks the parked fleet whether a place is open; a street without one has every place open)
   const parked = host.parked ?? null, anyParked = parked ?? { open: () => true };
   let events = [];
@@ -146,9 +150,8 @@ export function createFareSession(host, options = {}) {
   // new to it: the device counts its trips. (The game's own ids are random; here nothing is.)
   let trips = Math.max(0, Math.floor(Number(kept[TRIPS_KEY]) || 0));
   const meter = createTaximeter(storage, () => { trips++; storage.setItem(TRIPS_KEY, String(trips)); return 'vision-' + trips; });
-  // (main.js: `const dispatch=createCityDispatch(roads,world,parked,{ standing: standingKerbCars, settled: settledKerb })`;
-  // every kerb of the drive is planned when it loads, so every one is settled)
-  const dispatch = createCityDispatch(courseStreets(host.roads, course, def), world, parked, { standing });
+  // (main.js: `const dispatch=createCityDispatch(roads,world,parked,{ standing: standingKerbCars, settled: settledKerb })`)
+  const dispatch = createCityDispatch(courseStreets(host.roads, course, def), world, parked, settled ? { standing, settled } : { standing });
   const door = createPassengerDoor();
   const recentDropStreets = [];
   // (main.js: `fare = null`, `let lastReceipt=null, nextDispatchTick = 0, nearbyHail = null, pullOverArmed = false, curbDwell = 0`,
@@ -187,6 +190,7 @@ export function createFareSession(host, options = {}) {
     const navigation = host.navigation();
     // (the guided driver stops at every sign on the way: its deadline has the time for them, taximeter.mjs)
     fare = { ...trip.fare, allowance: trip.fare.allowance + (manual ? 0 : controlSeconds(host.rules(), trip.fare.pickup, trip.fare.drop)), streetRoute: navigation, tripId: meter.newTrip() };
+    host.holdStops?.(navigation, fare);
     recentDropStreets.push(navigation.street(fare.drop.s).name);
     if (recentDropStreets.length > FARES.recent) recentDropStreets.shift();
     lastReceipt = null;
@@ -212,7 +216,7 @@ export function createFareSession(host, options = {}) {
     if (!trip && host.navigation() === course) {
       const pos = course.nearest(car.x, car.z);
       if (pos.dist < FARES.onRouteM) {
-        const next = startFare(course, pos.s, (p) => canLoad(p) && kerbFree(course, p, standing), null, manual, sequence, undefined, true);
+        const next = startFare(course, pos.s, (p) => canLoad(p) && kerbFree(course, p, standing, settled ? (box) => settled(box, car) : null), null, manual, sequence, undefined, true);
         if (next) trip = { route: course, fare: next };
       }
     }

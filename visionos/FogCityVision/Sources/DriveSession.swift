@@ -72,6 +72,9 @@ final class DriveSession {
     private var kerbWhole: KerbWholeCars?
     private var kerbWholeView = KerbWholeView(count: 0)
     private var kerbIDs: [String] = []
+    /// The kerb cars a booked fare's held kerb leaves out of their streets now (the drive's
+    /// "kerbOut" events): their triangles are out of their meshes until the drive puts them back.
+    private var kerbClear = KerbClearView(count: 0)
     private var kerbPlace: [String: Int] = [:]
     /// The street's moving traffic, drawn where the drive has each car in sight.
     private var traffic: TrafficCars?
@@ -720,6 +723,8 @@ final class DriveSession {
             // lists them as it has them. The drive's first tick says whether the race's course is clear.
             if let listed = runner.sync({ $0.core.kerbCars() }), let info = listed {
                 kerb = KerbView(info)
+                kerbIDs = info.cars.map(\.id)
+                kerbClear = KerbClearView(count: info.cars.count)
                 // The nearest of them are drawn whole, from the models the scene names for the
                 // kit's bodies (the parked fleet's own files, shared where it has them loaded).
                 if model.kerbWhole, let scene = manifest.kerb {
@@ -728,7 +733,6 @@ final class DriveSession {
                         world.addChild(cars.root)
                         kerbWhole = cars
                         kerbWholeView = KerbWholeView(count: info.cars.count)
-                        kerbIDs = info.cars.map(\.id)
                         kerbPlace = Dictionary(info.cars.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
                     }
                     await Task.yield()
@@ -1686,6 +1690,8 @@ final class DriveSession {
         }
         let swaps = kerbWholeView.apply(events)
         swapWhole(swaps, view)
+        let cleared = kerbClear.apply(events)
+        if !cleared.isEmpty { clearKerb(cleared) }
         if changes.stood, let whole = kerbWhole {
             // (a new drive: a whole car that was shoved is at its kerb again)
             for i in kerbWholeView.shown where i < kerbIDs.count {
@@ -1709,6 +1715,32 @@ final class DriveSession {
             e.orientation = lies.turn
             e.position = lies.foot
         }
+    }
+
+    /// The kerb cars a booked fare's held kerb leaves out of their streets, and those back
+    /// (KerbClearView): the game plans no car into a held stop out of sight, and the drive says
+    /// which go and which come back, each far beyond where a kerb car is seen. A car's triangles
+    /// leave its scenery mesh or rejoin it; one carried loose after a shove is hidden or shown.
+    private func clearKerb(_ changes: KerbClearView.Changes) {
+        var touched: Set<Int> = []
+        for i in changes.out where i < kerbIDs.count {
+            let id = kerbIDs[i]
+            if let e = loose[id] { e.isEnabled = false; continue }
+            // (a car drawn whole is never left out: the drive picks those from the cars that stand)
+            if wholeKerb(id) != nil { continue }
+            guard let place = held.standing(id) else { continue }
+            let went = held.knock(id)
+            if went { touched.insert(place.node) }
+        }
+        for i in changes.back where i < kerbIDs.count {
+            let id = kerbIDs[i]
+            if let e = loose[id] { e.isEnabled = true; continue }
+            if wholeKerb(id) != nil { continue }
+            guard let place = held.places[id] else { continue }
+            let stood = held.stand(id)
+            if stood { touched.insert(place.node) }
+        }
+        for node in touched.sorted() { redraw(node) }
     }
 
     /// The kerb car `id`'s place in the drive's list, where it is drawn whole now.
@@ -1887,6 +1919,8 @@ final class DriveSession {
         // (and no kerb car is whole: the drive says its choice again as it begins)
         kerbWhole?.hideAll()
         kerbWholeView.clear()
+        // (and none is left out: the drive says again what its clearways leave out)
+        kerbClear.clear()
         for (node, mesh) in holderRest {
             guard let holder = holders[node], var model = holder.components[ModelComponent.self] else { continue }
             model.mesh = mesh

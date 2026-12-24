@@ -1430,7 +1430,7 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
   has(main, 'const standingKerbCars = (box) => city?.streetLife?.standingCars?.(box) ?? [];');
   has(main, 'const meter=createTaximeter(store);');
   has(main, 'const door = createPassengerDoor();');
-  has(session, 'const dispatch = createCityDispatch(courseStreets(host.roads, course, def), world, parked, { standing });');
+  has(session, 'const dispatch = createCityDispatch(courseStreets(host.roads, course, def), world, parked, settled ? { standing, settled } : { standing });');
   has(session, "const meter = createTaximeter(storage, () => { trips++; storage.setItem(TRIPS_KEY, String(trips)); return 'vision-' + trips; });");
   has(session, 'const door = createPassengerDoor();');
   assert.equal(TRIPS_KEY, 'fog-city-vision.trips');
@@ -1481,7 +1481,7 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
     'if (!trip && hail) trip = dispatch.booking(car, sequence, canLoad, null, manual, recentDropStreets);',
     'if (!trip && host.navigation() === course) {',
     'if (pos.dist < FARES.onRouteM) {',
-    'const next = startFare(course, pos.s, (p) => canLoad(p) && kerbFree(course, p, standing), null, manual, sequence, undefined, true);',
+    'const next = startFare(course, pos.s, (p) => canLoad(p) && kerbFree(course, p, standing, settled ? (box) => settled(box, car) : null), null, manual, sequence, undefined, true);',
     'if (next) trip = { route: course, fare: next };',
     'return bookTrip(trip, manual);',
   ], 'fare-session.mjs acceptHail');
@@ -5942,5 +5942,111 @@ test('a way\'s nearest point is still projectOnPath\'s loop, which core/quick-ne
     'changeLeg(next);',
     'crowd: () => crowd, navigation: () => navigation, rules: () => guide.rules, changeLeg: quickLeg,',
   ], 'drive-core.mjs');
+  assert.deepEqual(missed, [], 'lines of the game or the core that have moved');
+});
+
+test('a fare\'s kerb is still held clear as main.js, fare-kerb.mjs and street-life\'s plan hold it, round the streets city.js streams in', async () => {
+  const main = read('waterfront/main.js'), life = read('waterfront/street-life/index.js'), city = read('waterfront/city.js');
+  const streamer = read('src/render/tile-streamer.ts'), select = read('src/render/tile-select.ts');
+  const core = read('visionos/core/drive-core.mjs'), tiles = read('visionos/core/kerb-tiles.mjs'), session = read('visionos/core/fare-session.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- main.js: which kerb cars a booking sees, which kerbs are settled, the stops held and given back
+  inOrder(main, [
+    'const standingKerbCars = (box) => city?.streetLife?.standingCars?.(box) ?? [];',
+    'const settledKerb = (box, at) => !city?.streetLife?.plannedOver || city.streetLife.plannedOver(box) || boxDistance(box, at.x, at.z) > UNPLANNED_STOP_M;',
+    'const dispatch=createCityDispatch(roads,world,parked,{ standing: standingKerbCars, settled: settledKerb })',
+    'const fareKerb = createFareClearways();',
+    'const next=startFare(route,pos.s,p=>canLoad(p)&&kerbFree(route,p,standingKerbCars,box=>settledKerb(box,car)),null,manual,sequence,undefined,true);',
+    'parkTrip = makeMarinaFare({ dispatch, car: origin, viewer: car, sequence: meter.read().rides + 1, canLoad: canPlanLoad });',
+    'if (parkTrip) holdStops(parkTrip.route, parkTrip.fare);',
+    'function holdStops(path, job) {', 'fareKerb.book(path, job);', 'city.streetLife.clearway?.(fareKerb.zone());',
+    'function bookTrip(trip, manual) {', 'changeLeg(trip.route);',
+    "fare = { ...trip.fare, allowance: trip.fare.allowance + (manual ? 0 : controlSeconds(rules, trip.fare.pickup, trip.fare.drop)), streetRoute:navigation, tripId:meter.newTrip() };",
+    'holdStops(navigation, fare);',
+    'simTick++;',
+    'if (simTick % 30 === 0 && fareKerb.release(taxiPark?.car ?? car, fareTarget(fare) ? fare : race.active() ? parkTrip?.fare : null)) city.streetLife.clearway?.(fareKerb.zone());',
+    'if (open && recoverCab(open)) return;',
+  ], 'main.js');
+  inOrder(main, ['const sceneFocus = mode === \'flight\' ? flight.pose : walking.player ?? car;', 'city.update(sceneryViewer, dt, camera, simTick, walking.player);'], 'main.js frame');
+  // -- street-life/index.js: a tile's plan leaves out the cars in the clearway beyond CLEARWAY_VIEW_M of the eye; plannedOver; standingCars
+  inOrder(life, [
+    'return [ix * 500, iz * 500, ix * 500 + 500, iz * 500 + 500];',
+    'function plan(t, eye = null) {',
+    't.cars = withoutTaken(cars, taken);',
+    'if (clearBox !== null) {',
+    'const all = t.cars.length;',
+    't.cars = t.cars.filter((c) => {',
+    'if (!inClearway(c, clearZone, clearBox)) return true;',
+    'if (!eye || Math.hypot(c.x - eye.x, c.z - eye.z) < CLEARWAY_VIEW_M) { clearwayKeptInView++; return true; }',
+    'return false;',
+    'clearwayLeftOut += all - t.cars.length;',
+    'if (t.planned) { dropCars(t); t.planned = false; }',
+    'unload(group) {', 'dropCars(t);',
+    'if (best) plan(best, p);',
+    'clearway(zone = []) { clearZone = zone.map(({ x, z, r }) => ({ x, z, r })); clearBox = clearwayBox(clearZone); return clearZone.length; },',
+    'plannedOver(box) {', 'if (!box) return false;', 'const pad = 3;',
+    'for (let i = Math.floor((box[0] - pad) / 500); i <= Math.floor((box[2] + pad) / 500); i++) for (let j = Math.floor((box[1] - pad) / 500); j <= Math.floor((box[3] + pad) / 500); j++)',
+    'if (!tiles.get(`t${i}_${j}`)?.planned) return false;',
+    'standingCars(box) {',
+  ], 'street-life/index.js');
+  // -- city.js and the streamer: the radius, the hysteresis, the focus's lead, the reselect step
+  inOrder(city, [
+    'export const TILE_RADIUS_M = 700;', 'const TILE_HYSTERESIS_M = 180;', 'const LEAD_MAX_M = 70;',
+    'hysteresis: TILE_HYSTERESIS_M,',
+    'streamer.radius = TILE_RADIUS_M;',
+    "if (Number.isFinite(position.heading)) { focus.dirX = Math.sin(position.heading); focus.dirZ = -Math.cos(position.heading); }",
+    'const back = speed < 0 && Number.isFinite(position.heading) ? -1 : 1;',
+    'const lead = Math.min(leadMax, Math.abs(speed) * 2.2) * back;',
+    'focus.x = x + focus.dirX * lead + air0.x; focus.z = z + focus.dirZ * lead + air0.z;',
+    'life.update(camera);',
+  ], 'city.js');
+  inOrder(streamer, ['const RESELECT_M = 20;', 'if (this.dirty || !(Math.abs(x - this.lastX) < RESELECT_M && Math.abs(z - this.lastZ) < RESELECT_M)) {',
+    'const sel = selectTiles(this.bounds, x, z, present, { radius: this.radius, hysteresis: this.hysteresis });'], 'tile-streamer.ts');
+  inOrder(select, ['const keepR = opts.radius + Math.max(0, opts.hysteresis);', 'if (d > keepR) unload.push(b.id);', '} else if (d <= opts.radius) {'], 'tile-select.ts');
+  // -- the core's: the same numbers and the same calls, where main.js makes them
+  const { KERB_TILES } = await import('../core/kerb-tiles.mjs');
+  assert.equal(KERB_TILES.radiusM, 700); assert.equal(KERB_TILES.hysteresisM, 180); assert.equal(KERB_TILES.leadMaxM, 70);
+  inOrder(tiles, [
+    `tileM: ${KERB_TILES.tileM}, padM: ${KERB_TILES.padM},`,
+    `radiusM: ${KERB_TILES.radiusM}, hysteresisM: ${KERB_TILES.hysteresisM}, leadMaxM: ${KERB_TILES.leadMaxM}, leadS: ${KERB_TILES.leadS}, reselectM: ${KERB_TILES.reselectM},`,
+    'if (box !== null && inClearway(c, zone, box)) {',
+    'if (Math.hypot(c.x - eye.x, c.z - eye.z) < CLEARWAY_VIEW_M) keptInView++;',
+    'const lead = Math.min(leadMaxM, Math.abs(speed) * leadS) * (speed < 0 ? -1 : 1);',
+    'const x = car.x + Math.sin(car.heading) * lead, z = car.z - Math.cos(car.heading) * lead;',
+    'if (Math.abs(x - lastX) < reselectM && Math.abs(z - lastZ) < reselectM) return null;',
+    'const sel = selectTiles(bounds, x, z, present, { radius: radiusM, hysteresis: hysteresisM });',
+    'for (let i = Math.floor((b[0] - padM) / tileM); i <= Math.floor((b[2] + padM) / tileM); i++) {',
+  ], 'core/kerb-tiles.mjs');
+  inOrder(core, [
+    'const KERB_RELEASE_TICKS = 30;',
+    'return !kerbTiles || kerbTiles.plannedOver(box) || boxDistance(box, at.x, at.z) > UNPLANNED_STOP_M;',
+    'fareKerb.book(path, job);',
+    'const fare = shift?.target() ? shift.fare : race?.active() ? parkTrip?.fare : null;',
+    'if (fareKerb.release(car, fare)) holdClearway();',
+  ], 'drive-core.mjs');
+  inOrder(core, [
+    'parked: fleet, standing: standingKerbCars, settled: settledKerb, holdStops,',
+    'const parkDispatch = () => (rideDispatch ??= createCityDispatch(roads, world, fleet, { standing: standingKerbCars, settled: settledKerb }));',
+    'if (parkTrip) holdStops(parkTrip.route, parkTrip.fare);',
+  ], 'drive-core.mjs');
+  inOrder(core, ['if (shift) shiftBefore(guided);', 'if ((tick + 1) % KERB_RELEASE_TICKS === 0) releaseStops();', 'tick++;', 'streamKerb();'], 'drive-core.mjs step');
+  inOrder(session, [
+    'const dispatch = createCityDispatch(courseStreets(host.roads, course, def), world, parked, settled ? { standing, settled } : { standing });',
+    'host.changeLeg(trip.route);',
+    'fare = { ...trip.fare, allowance: trip.fare.allowance + (manual ? 0 : controlSeconds(host.rules(), trip.fare.pickup, trip.fare.drop)), streetRoute: navigation, tripId: meter.newTrip() };',
+    'host.holdStops?.(navigation, fare);',
+    'const next = startFare(course, pos.s, (p) => canLoad(p) && kerbFree(course, p, standing, settled ? (box) => settled(box, car) : null), null, manual, sequence, undefined, true);',
+  ], 'core/fare-session.mjs');
+  assert.ok(read('waterfront/race/index.js').includes("active: () => ACTIVE.includes(state.phase) || state.phase === 'offered',"), 'race/index.js active');
+  assert.ok(read('visionos/core/race-session.mjs').includes("active: () => RACE_ACTIVE.includes(state.phase) || state.phase === 'offered',"), 'and the core\'s race');
   assert.deepEqual(missed, [], 'lines of the game or the core that have moved');
 });

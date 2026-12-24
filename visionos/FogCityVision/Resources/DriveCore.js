@@ -4943,6 +4943,40 @@ var FogCityDriveCore = (function(exports) {
 		if (settled && !settled(box)) return false;
 		return !carsIn(box).some((c) => inClearway(c, zone, box));
 	}
+	/** The distance from (x, z) to a box [x0, z0, x1, z1] (m; 0 inside it). */
+	function boxDistance$2(box, x, z) {
+		return Math.hypot(Math.max(box[0] - x, 0, x - box[2]), Math.max(box[1] - z, 0, z - box[3]));
+	}
+	/**
+	* The clearways a game holds: a booked fare's two stops, each kept until the cab has driven away
+	* from it (a car put back beside a cab still at the kerb would stand in it).
+	*   book(route, fare)   the fare's pickup and drop join the list
+	*   release(car, fare)  drops every stop that is not `fare`'s and is CLEARWAY_RELEASE_M from the car; true when the list changed
+	*   zone()              every circle held, for street-life's clearway()
+	*/
+	function createFareClearways() {
+		let held = [];
+		const same = (a, b) => a && b && a.x === b.x && a.z === b.z;
+		return {
+			book(route, fare) {
+				for (const stop of [fare?.pickup, fare?.drop]) {
+					if (!stop || held.some((h) => same(h.stop, stop))) continue;
+					held.push({
+						stop,
+						zone: fareClearway(route, stop)
+					});
+				}
+				return held.length;
+			},
+			release(car, fare = null) {
+				const before = held.length;
+				held = held.filter(({ stop }) => same(stop, fare?.pickup) || same(stop, fare?.drop) || Math.hypot(stop.x - car.x, stop.z - car.z) < 385);
+				return held.length !== before;
+			},
+			zone: () => held.flatMap((h) => h.zone),
+			info: () => ({ stops: held.length })
+		};
+	}
 	//#endregion
 	//#region waterfront/journey.mjs
 	var clamp$20 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -8067,6 +8101,42 @@ var FogCityDriveCore = (function(exports) {
 	var Texture$1 = void 0;
 	var UnsignedByteType$1 = void 0;
 	var mergeGeometries = void 0;
+	//#endregion
+	//#region src/render/tile-select.ts
+	var DEFAULT_RADIUS_M = 1500;
+	/** Distance on the ground plane from (x, z) to the rectangle; 0 inside it. */
+	function distanceToBounds(b, x, z) {
+		const dx = x < b.minX ? b.minX - x : x > b.maxX ? x - b.maxX : 0;
+		const dz = z < b.minZ ? b.minZ - z : z > b.maxZ ? z - b.maxZ : 0;
+		return Math.sqrt(dx * dx + dz * dz);
+	}
+	/**
+	* present = tiles loaded or loading. A tile in `present` is never in `load`; a tile not in
+	* `present` is never in `unload`.
+	*/
+	function selectTiles(bounds, x, z, present, opts = {
+		radius: DEFAULT_RADIUS_M,
+		hysteresis: 250
+	}) {
+		const want = [];
+		const unload = [];
+		const keepR = opts.radius + Math.max(0, opts.hysteresis);
+		for (const b of bounds) {
+			const d = distanceToBounds(b, x, z);
+			if (present.has(b.id)) {
+				if (d > keepR) unload.push(b.id);
+			} else if (d <= opts.radius) want.push({
+				id: b.id,
+				d
+			});
+		}
+		want.sort((p, q) => p.d - q.d || (p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
+		unload.sort();
+		return {
+			load: want.map((w) => w.id),
+			unload
+		};
+	}
 	//#endregion
 	//#region src/render/grass.ts
 	function bounds$3(p) {
@@ -16660,6 +16730,127 @@ var FogCityDriveCore = (function(exports) {
 				awake.delete(c);
 				if (c.key) byKey.delete(c.key);
 			}
+		};
+	}
+	//#endregion
+	//#region visionos/core/kerb-tiles.mjs
+	var KERB_TILES = Object.freeze({
+		tileM: 500,
+		padM: 3,
+		radiusM: 700,
+		hysteresisM: 180,
+		leadMaxM: 70,
+		leadS: 2.2,
+		reselectM: 20
+	});
+	var tileKey = (ix, iz) => `t${ix}_${iz}`;
+	/**
+	* `homes`: the record's kerb cars where each was planned ({ x, z, angle, half, r }), in its order;
+	* `tiles`: the slice's tiles ({ tileId, ix, iz }), the streets the drive can stream in. Cars are
+	* named by their place in `homes`.
+	*   update(car)        the cab where it is now ({ x, z, heading, speed }): the streamer's choice made
+	*                      again where its focus has moved far enough, each tile it drops forgotten and
+	*                      each it wants planned; { out, back } (places, ascending) when cars left the
+	*                      street or came back, else null
+	*   clearway(zone)     street-life's clearway(): the circles held from now on ([] for none)
+	*   planned(i)         car i's tile is planned (whether or not the car was left out of it)
+	*   isOut(i)           car i was left out of its tile's plan
+	*   plannedOver(box)   street-life's plannedOver: every tile under the box, with the pad, is planned
+	*/
+	function createKerbTiles(homes, tiles) {
+		const { tileM, padM, radiusM, hysteresisM, leadMaxM, leadS, reselectM } = KERB_TILES;
+		const bounds = tiles.map((t) => ({
+			id: tileKey(t.ix, t.iz),
+			minX: t.ix * tileM,
+			minZ: t.iz * tileM,
+			maxX: (t.ix + 1) * tileM,
+			maxZ: (t.iz + 1) * tileM,
+			exact: true
+		}));
+		const tileOf = homes.map((c) => tileKey(Math.floor(c.x / tileM), Math.floor(c.z / tileM)));
+		const byTile = /* @__PURE__ */ new Map();
+		tileOf.forEach((id, i) => {
+			if (!byTile.has(id)) byTile.set(id, []);
+			byTile.get(id).push(i);
+		});
+		const present = /* @__PURE__ */ new Set(), out = /* @__PURE__ */ new Set();
+		let zone = [], box = null, lastX = Infinity, lastZ = Infinity;
+		let leftOut = 0, keptInView = 0, plans = 0;
+		/** index.js plan: the tile's cars, less those reaching into the clearway beyond CLEARWAY_VIEW_M of the eye. */
+		function plan(id, eye, changes) {
+			present.add(id);
+			plans++;
+			for (const i of byTile.get(id) ?? []) {
+				const c = homes[i];
+				let leave = false;
+				if (box !== null && inClearway(c, zone, box)) {
+					if (Math.hypot(c.x - eye.x, c.z - eye.z) < 400) keptInView++;
+					else leave = true;
+				}
+				if (leave) leftOut++;
+				if (leave && !out.has(i)) {
+					out.add(i);
+					changes.out.push(i);
+				} else if (!leave && out.has(i)) {
+					out.delete(i);
+					changes.back.push(i);
+				}
+			}
+		}
+		/** index.js unload: the tile's cars are planned no more, and none is left out of a plan it does not have. */
+		function drop(id, changes) {
+			present.delete(id);
+			for (const i of byTile.get(id) ?? []) if (out.delete(i)) changes.back.push(i);
+		}
+		return {
+			update(car) {
+				const speed = Number.isFinite(car.speed) ? car.speed : 0;
+				const lead = Math.min(leadMaxM, Math.abs(speed) * leadS) * (speed < 0 ? -1 : 1);
+				const x = car.x + Math.sin(car.heading) * lead, z = car.z - Math.cos(car.heading) * lead;
+				if (Math.abs(x - lastX) < reselectM && Math.abs(z - lastZ) < reselectM) return null;
+				lastX = x;
+				lastZ = z;
+				const sel = selectTiles(bounds, x, z, present, {
+					radius: radiusM,
+					hysteresis: hysteresisM
+				});
+				const changes = {
+					out: [],
+					back: []
+				};
+				for (const id of sel.unload) drop(id, changes);
+				for (const id of sel.load) plan(id, car, changes);
+				if (!changes.out.length && !changes.back.length) return null;
+				changes.out.sort((a, b) => a - b);
+				changes.back.sort((a, b) => a - b);
+				return changes;
+			},
+			clearway(circles = []) {
+				zone = circles.map(({ x, z, r }) => ({
+					x,
+					z,
+					r
+				}));
+				box = clearwayBox(zone);
+				return zone.length;
+			},
+			planned: (i) => present.has(tileOf[i]),
+			isOut: (i) => out.has(i),
+			plannedOver(b) {
+				if (!b) return false;
+				for (let i = Math.floor((b[0] - padM) / tileM); i <= Math.floor((b[2] + padM) / tileM); i++) for (let j = Math.floor((b[1] - padM) / tileM); j <= Math.floor((b[3] + padM) / tileM); j++) if (!present.has(tileKey(i, j))) return false;
+				return true;
+			},
+			/** The places of the cars left out now, ascending. */
+			outPlaces: () => [...out].sort((a, b) => a - b),
+			info: () => ({
+				tiles: present.size,
+				plans,
+				out: out.size,
+				held: zone.length,
+				leftOut,
+				keptInView
+			})
 		};
 	}
 	//#endregion
@@ -69344,6 +69535,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The player's result at the line (its place, of how many, the time and its words), or null before it. */
 			finishResult: () => finishSeen,
 			racing: () => racing(state),
+			active: () => RACE_ACTIVE.includes(state.phase) || state.phase === "offered",
 			/** The race key map drives the car while the race tune does (main.js tuneNow). */
 			keyMap: () => locked(state),
 			crossed: () => crossedAt.has("player"),
@@ -69710,12 +69902,16 @@ var FogCityDriveCore = (function(exports) {
 	/**
 	* `host`: { course (the drive's route), drive (the slice's drive block), roads, world, curbs (main.js
 	* `curbs`), parked (the game's parked fleet, or null), standing(box) -> the kerb cars in or near a
-	* box (street-life standingCars), crowd() -> the game's crowd state now or null, navigation() ->
-	* the route the cab is on, rules() -> its signals and stop signs, changeLeg(route) }.
+	* box (street-life standingCars), settled?(box, car) -> false for a kerb not planned yet that would be
+	* planned in sight of the cab (main.js settledKerb), holdStops?(route, fare) -> a booked fare's stops
+	* held clear of the kerb cars planned from now on (main.js holdStops), crowd() -> the game's crowd
+	* state now or null, navigation() -> the route the cab is on, rules() -> its signals and stop signs,
+	* changeLeg(route) }.
 	* `options`: { kept: what the device remembers ({ [key]: text }; 'store' events say what to keep) }.
 	*/
 	function createFareSession(host, options = {}) {
 		const { course, drive: def, world, curbs, standing } = host;
+		const settled = host.settled ?? null;
 		const parked = host.parked ?? null, anyParked = parked ?? { open: () => true };
 		let events = [];
 		const kept = { ...options.kept ?? {} };
@@ -69736,7 +69932,10 @@ var FogCityDriveCore = (function(exports) {
 			storage.setItem(TRIPS_KEY, String(trips));
 			return "vision-" + trips;
 		});
-		const dispatch = createCityDispatch(courseStreets(host.roads, course, def), world, parked, { standing });
+		const dispatch = createCityDispatch(courseStreets(host.roads, course, def), world, parked, settled ? {
+			standing,
+			settled
+		} : { standing });
 		const door = createPassengerDoor();
 		const recentDropStreets = [];
 		let fare = null, lastReceipt = null, nextDispatchTick = (options.tick ?? 0) + FARES.firstDispatch, nearbyHail = null, pullOverArmed = false, curbDwell = 0;
@@ -69801,6 +70000,7 @@ var FogCityDriveCore = (function(exports) {
 				streetRoute: navigation,
 				tripId: meter.newTrip()
 			};
+			host.holdStops?.(navigation, fare);
 			recentDropStreets.push(navigation.street(fare.drop.s).name);
 			if (recentDropStreets.length > FARES.recent) recentDropStreets.shift();
 			lastReceipt = null;
@@ -69834,7 +70034,7 @@ var FogCityDriveCore = (function(exports) {
 			if (!trip && host.navigation() === course) {
 				const pos = course.nearest(car.x, car.z);
 				if (pos.dist < FARES.onRouteM) {
-					const next = startFare(course, pos.s, (p) => canLoad(p) && kerbFree(course, p, standing), null, manual, sequence, void 0, true);
+					const next = startFare(course, pos.s, (p) => canLoad(p) && kerbFree(course, p, standing, settled ? (box) => settled(box, car) : null), null, manual, sequence, void 0, true);
 					if (next) trip = {
 						route: course,
 						fare: next
@@ -93290,7 +93490,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 56;
+	var CORE_VERSION = 57;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -94933,6 +95133,8 @@ var FogCityDriveCore = (function(exports) {
 		}
 		let kerbHomes = [], kerbCars = [], kerb = createKerbCars(), kerbIndex = /* @__PURE__ */ new Map(), kept = keepOutLookup([]);
 		const kerbStirred = /* @__PURE__ */ new Set();
+		let kerbTiles = null, fareKerb = createFareClearways();
+		const KERB_RELEASE_TICKS = 30;
 		let kerbOrder = /* @__PURE__ */ new Map(), wholeAt = null;
 		const whole = /* @__PURE__ */ new Set();
 		const life = context?.streetLife ?? null;
@@ -94956,6 +95158,61 @@ var FogCityDriveCore = (function(exports) {
 			kerbCars = kerbHomes.map((home) => ({ ...home }));
 			kerbOrder = new Map(kerbCars.map((c, i) => [c, i]));
 			for (const c of kerbCars) indexKerb(c);
+			const wasOut = kerbTiles?.outPlaces() ?? [];
+			fareKerb = createFareClearways();
+			kerbTiles = kerbHomes.length && !life ? createKerbTiles(kerbHomes, slice.tiles) : null;
+			if (wasOut.length) events.push({
+				type: "kerbOut",
+				hide: [],
+				show: wasOut
+			});
+		}
+		/**
+		* The streets round the cab planned as the game's streamer brings them in (kerb-tiles.mjs): a car
+		* a held clearway leaves out of its street's plan leaves the street (the cab meets it no more, no
+		* fare's stop sees it), and one whose street is planned again without it held comes back. The app
+		* is told both: "kerbOut", `hide` and `show` by place in kerbInfo().cars.
+		*/
+		function streamKerb() {
+			if (!kerbTiles) return;
+			const changes = kerbTiles.update(car);
+			if (!changes) return;
+			for (const i of changes.out) unindexKerb(kerbCars[i]);
+			for (const i of changes.back) indexKerb(kerbCars[i]);
+			events.push({
+				type: "kerbOut",
+				hide: changes.out,
+				show: changes.back
+			});
+		}
+		/**
+		* main.js settledKerb: a kerb is settled for a fare's stop where its street stands planned (street-life
+		* plannedOver), or where it is far enough from `at` (UNPLANNED_STOP_M) to be planned unseen round a
+		* held stop. Without kerb cars every kerb is.
+		*/
+		function settledKerb(box, at) {
+			if (life) return !life.plannedOver || life.plannedOver(box) || boxDistance$2(box, at.x, at.z) > 460;
+			return !kerbTiles || kerbTiles.plannedOver(box) || boxDistance$2(box, at.x, at.z) > 460;
+		}
+		/** street-life clearway(): the circles held from now on, for the streets planned after this. */
+		function holdClearway() {
+			const zone = fareKerb.zone();
+			if (life) life.clearway?.(zone);
+			else kerbTiles?.clearway(zone);
+		}
+		/** main.js holdStops: a booked fare's pickup and drop held clear of the kerb cars planned from now on. */
+		function holdStops(path, job) {
+			fareKerb.book(path, job);
+			holdClearway();
+		}
+		/**
+		* main.js step, every KERB_RELEASE_TICKS: a held stop is given back once the cab is CLEARWAY_RELEASE_M
+		* from it, but for the stops of the ride it is on, and in a race those of the park ride reserved
+		* (`fareKerb.release(car, fareTarget(fare) ? fare : race.active() ? parkTrip?.fare : null)`).
+		*/
+		function releaseStops() {
+			const fare = shift?.target() ? shift.fare : race?.active() ? parkTrip?.fare : null;
+			if (fareKerb.release(car, fare)) holdClearway();
 		}
 		/** The kerb cars within `reach` of (x, z) (box test), not kept out (index.js carsNear). */
 		function kerbNear(x, z, reach) {
@@ -94974,7 +95231,7 @@ var FogCityDriveCore = (function(exports) {
 			const out = [];
 			if (!box || !kerbIndex.size) return out;
 			const pad = KERB.standingPadM, i0 = Math.floor((box[0] - pad) / KERB.cellM), i1 = Math.floor((box[2] + pad) / KERB.cellM), j0 = Math.floor((box[1] - pad) / KERB.cellM), j1 = Math.floor((box[3] + pad) / KERB.cellM);
-			for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const c of kerbIndex.get(i + "," + j) ?? []) out.push(c);
+			for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const c of kerbIndex.get(i + "," + j) ?? []) if (!kerbTiles || kerbTiles.planned(kerbOrder.get(c))) out.push(c);
 			return out;
 		}
 		/** Kerb cars near a point as circles, three along each, carrying the body the cab can shove (index.js nearby). */
@@ -95488,6 +95745,7 @@ var FogCityDriveCore = (function(exports) {
 			bodyFilter.reset();
 			trails?.reset();
 			guideReset();
+			streamKerb();
 		}
 		function reset(view = true, racing = false) {
 			race?.restoreCourse();
@@ -95759,6 +96017,8 @@ var FogCityDriveCore = (function(exports) {
 				curbs: people?.curbs ?? curbs,
 				parked: fleet,
 				standing: standingKerbCars,
+				settled: settledKerb,
+				holdStops,
 				crowd: () => crowd,
 				navigation: () => navigation,
 				rules: () => guide.rules,
@@ -95770,7 +96030,10 @@ var FogCityDriveCore = (function(exports) {
 		const onLeg = () => parkBooked && navigation !== route;
 		/** Where the ride's streets and the course's are one (Marina Blvd past the line), within this of each other they count as the ride's. */
 		const LEG_SHARED_M = 2;
-		const parkDispatch = () => rideDispatch ??= createCityDispatch(roads, world, fleet, { standing: standingKerbCars });
+		const parkDispatch = () => rideDispatch ??= createCityDispatch(roads, world, fleet, {
+			standing: standingKerbCars,
+			settled: settledKerb
+		});
 		const dispatchCurbs = { contact: (x, z) => pavement(x, z) || (sides ? sides.plannedContact(x, z) : 0) };
 		const canPlanLoad = (target) => clearFareStop(world, dispatchCurbs, fleet ?? { open: () => true }, target);
 		/** main.js reserveParkRide({ route, finish }), as the race starts: the car where it stands sees the rider's kerb. */
@@ -95785,6 +96048,7 @@ var FogCityDriveCore = (function(exports) {
 				sequence: race.wallet().rides + 1,
 				canLoad: canPlanLoad
 			});
+			if (parkTrip) holdStops(parkTrip.route, parkTrip.fare);
 		}
 		/**
 		* sticky/index.js showFinish, once the opening run has paid at its line: leaveRace (race/index.js
@@ -96105,6 +96369,7 @@ var FogCityDriveCore = (function(exports) {
 			if (race) race.before(car, clamp(finite(raw?.throttle), 0, 1), auto);
 			const guided = Boolean(driver) && !race;
 			if (shift) shiftBefore(guided);
+			if ((tick + 1) % KERB_RELEASE_TICKS === 0) releaseStops();
 			if (driver) raw = driver();
 			if (guide && guide.readAt !== tick + 1) readRule(navigation.nearest(car.x, car.z));
 			if (raw.putAt) {
@@ -96301,6 +96566,7 @@ var FogCityDriveCore = (function(exports) {
 			tick++;
 			speedHistory.push(car.speed);
 			if (speedHistory.length > 60) speedHistory.shift();
+			streamKerb();
 			if (cheering()) stand.tick(DT);
 			if (shift && tick % FARES.hailEvery === 0) shift.lookForHail(car, guided);
 			const up = upright(suspension);
@@ -97041,7 +97307,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 56,
+				coreVersion: 57,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -97067,6 +97333,7 @@ var FogCityDriveCore = (function(exports) {
 				} : null,
 				parked: fleet?.cars.length ?? 0,
 				kerbCars: kerbHomes.length,
+				kerbTiles: kerbTiles?.info() ?? null,
 				traffic: traffic?.vehicles.length ?? 0,
 				people: crowd?.people.length ?? 0,
 				streetcars: rail?.cars.length ?? 0,
@@ -97360,6 +97627,19 @@ var FogCityDriveCore = (function(exports) {
 				return [...whole].sort((a, b) => a - b);
 			},
 			kerbNearby: (point) => kerbNearby(point),
+			/** The kerb cars standing in or near a box as a fare's booking sees them (index.js standingCars), and whether its kerb is settled, for tests. */
+			standingKerb: (box) => standingKerbCars(box),
+			settledKerb: (box, at) => settledKerb(box, at),
+			/** The kerb cars left out of their streets now, by place in kerbInfo().cars, and the stops' clearways held (fare-kerb.mjs), for tests. */
+			get kerbOut() {
+				return kerbTiles?.outPlaces() ?? [];
+			},
+			get fareKerb() {
+				return {
+					...fareKerb.info(),
+					zone: fareKerb.zone()
+				};
+			},
 			/** The moving traffic (the game's createTraffic record) and its intersections, for tests; null without it. */
 			traffic,
 			intersections: streets?.intersections ?? null,
@@ -97377,6 +97657,10 @@ var FogCityDriveCore = (function(exports) {
 			/** The running taxi shift (fare-session.mjs), or null. */
 			get shift() {
 				return shift;
+			},
+			/** The park ride reserved as the race started and not booked yet (marina-fare.mjs: { route, fare }), or null, for tests. */
+			get parkTrip() {
+				return parkTrip;
 			},
 			/** The streets the guided cab follows now (main.js `navigation`): the course, or a booked ride's. */
 			get navigation() {
@@ -97502,6 +97786,7 @@ var FogCityDriveCore = (function(exports) {
 				previousCar = car;
 				suspension = restingSuspension(wheelSupports(car, tireHeight));
 				previousSuspension = suspension;
+				streamKerb();
 			}
 		};
 	}

@@ -1570,7 +1570,8 @@ Only rendering, head tracking, comfort and native input live in Swift.
   1.25 ¢ a metre, the allowance, the signs' seconds for the guided driver, the price after
   blows and lateness, 50 ¢ a second; the wallet under the game's own key, booked at once
   where there are no Web Locks, as in JavaScriptCore), `fare-kerb.mjs` `kerbFree` (a stop is
-  booked clear of the kerb's parked cars, against the neighbourhood's cars the core carries),
+  booked clear of the kerb's parked cars that stand, on a kerb planned already or far enough off
+  to be held clear unseen: the clearways below),
   the rider from the game's promenade crowd (`crowd.mjs`: a resident who hails from the
   pavement, or one of the 997 the dispatch sends, walking to the stop and getting in by the
   taxi's rear right door as `vehicle.js` seats them for the cab the app draws, out again over
@@ -1611,9 +1612,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
   and people and drives the ride with the guided cab: the game's note and words, the pickup 100
   to 140 m past the line on Marina Blvd, the drop on the park's MLK Drive block, the allowance at
   the ride's 8 m/s, no put-back, paid in full on top of the $1,000, and only then over. Not
-  carried yet: the game holds the ride's stops clear of parked cars (`holdStops`: `fareKerb.book`
-  and street-life's clearway; the core books its stops clear of the kerb cars it has instead), and
-  the leaderboard's best time on the note (the board is not carried). The ride's 18 signals and
+  carried yet: the leaderboard's best time on the note (the board is not carried). The ride's 18 signals and
   its stop signs are in the slice's traffic record, as every street of the ride is in its graph.
   What the ride costs without a JIT (Dec 23, Node `--jitless`, profiled at four places of it):
   17 to 34 ms a tick, of which a fifth went on the way's nearest point. The guided cab asks it for
@@ -1627,6 +1626,31 @@ Only rendering, head tracking, comfort and native input live in Swift.
   it. The ride's ticks fell by about a third (median 35 to 22 ms where cars cross its way most,
   19 to 13 and 11 to 8 ms in the park). What is left there is the traffic's cars pushed off the
   park's buildings (`collide.ts` `resolveBox`, a third) and the people: the game's own code.
+  **A fare's kerb held clear** (Dec 24, CORE_VERSION 57). The game plans a street's kerb cars a
+  500 m tile at a time as the tile streams in (`street-life/index.js` plan; `city.js`: the tiles
+  within 700 m of a focus that leads the car by up to 70 m, dropped past 180 m more), and it books
+  a fare's stops as clearways (`main.js` holdStops: `fare-kerb.mjs` `createFareClearways`, at the
+  park ride's reservation and at every booking): a tile planned while one is held leaves out the
+  cars that reach into it beyond 400 m of the camera, so the cab pulls in to a clear kerb and no
+  car is seen to go. A stop on a kerb not planned yet is booked only 460 m off or more
+  (`settledKerb`), and a stop's clearway is given back once the cab is 385 m from it, checked
+  every 30 ticks. Without it the core had booked against every car of the scenery's record at
+  once, so the park ride's pickup and drop, reserved kilometres away at the race's start, stood
+  2 m out beside the parked row, double-parked, where the game's stood at the kerb.
+  `core/kerb-tiles.mjs` carries it: the scenery's record is the game's plan with no fare booked,
+  a tile counts as planned as soon as the streamer would want it (the game first loads it, a
+  second or a few), and the camera is the cab (the game's is a few metres behind); the clearway
+  test is the game's `inClearway`, the streamer's choice its `selectTiles`. The core's
+  standing cars are those of the tiles planned, less those left out (`standingKerb`), and a left-out
+  car leaves the cab's world too. The app is told which cars go and come back ("kerbOut", by
+  place in the kerb list; kit `KerbClearView`): their triangles leave their scenery meshes, or a
+  shoved one carried loose is hidden. On the park ride 5 cars leave, at 900 to 950 m from the
+  cab, and the pickup's 2 come back once its kerb is given back. `tests/kerb-clearway.spec-node.mjs`
+  drives a cab along both ways (each car left out of a plan exactly where the game's test puts it
+  in a held clearway beyond 400 m; the tiles planned within the streamer's reach), checks
+  plannedOver's pad and settledKerb, and drives the park ride among its traffic with the scene's
+  cars: the stops are the bare street's, the cab stands at each kerb with no car in the stop, and
+  a new drive has every car back. The fares spec holds the shift's stops to the cars that stand.
   The stop is marked as the game marks it, in the pickup's green or the drop's amber: the
   band on the road round the stop over its faint disc, the column of light that widens with
   distance so it reads from blocks away and fades as the cab comes near, the turning beacon
@@ -2276,6 +2300,17 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     lines, at random out to 600 m and at points that are not numbers (over 400,000 points); a
     line of a few points, or with a piece of no length, too. The drift guard pins
     `projectOnPath`'s loop, `makeRoute`'s `nearest` and where the core puts its own.
+  - a fare's kerb held clear (`kerb-clearway.spec-node.mjs`): a cab driven along both ways a tick
+    at a time with the park ride's stops held, each kerb car left out of its street's plan exactly
+    where the game's `inClearway` puts it in a held clearway beyond 400 m of the cab, the streets
+    planned within the streamer's reach and dropped past it, and what the app is told the same as
+    what the core left out; plannedOver's pad; settledKerb round the cab; the park ride among its
+    traffic with the scene's kerb cars (about 160 s): the stops reserved are the bare street's,
+    both held as the game's clearways, the 5 cars in their way leaving at 920 to 950 m, the cab
+    standing at each kerb stop with no car in it, the pickup's kerb given back, and a new drive
+    with every car back. The drift guard pins `main.js`'s holdStops, settledKerb and release,
+    street-life's plan filter and plannedOver, and `city.js`'s streaming numbers. The kit's
+    `KerbClearView` reads the "kerbOut" events (`KerbTests`).
   - the fare's rider looking about (`rider-look.spec-node.mjs`): the scene's look is the game's
     own line; every body's skin goes with its node part for part and, turned by the look at 0 s,
     is the posed body to 0.02 mm; and for every one of the 13 bodies the game seats, frame after
@@ -4227,6 +4262,12 @@ The cloud cannot measure or judge these:
     the line) and drive slowly at the railing along the sea wall. The cab should ride up onto the
     walkway with a kerb's bump and stop at the railing, never drop into the water. Say whether the
     drawn railing and the posts the cab stops at line up.
+88. **The park ride's kerbs held clear** (Dec 24: "kerbOut", `KerbClearView`): win the opening
+    race at its line and take the park ride. Look along Marina Boulevard as the cab comes to the
+    pickup, and along Martin Luther King Jr Drive at the drop: the cab should pull in to the kerb
+    (not stop beside the parked row in the traffic lane), with a gap in the row where it stands,
+    and no parked car should be seen to vanish or appear on the way. Say whether the frame rate
+    dips as the cars leave their meshes (each rebuilds one scenery mesh, far from the cab).
 
 ## Street scenery from the running game
 

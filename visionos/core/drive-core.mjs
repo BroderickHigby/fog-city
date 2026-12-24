@@ -44,7 +44,8 @@ import { fleetTier, FLEET_TIER_EDGES_M, FLEET_TIER_HYSTERESIS_M } from '../../wa
 import { cabTargets, FLEET_EMISSIVE, fleetTargets, filament, stopTail, weatherLamps } from '../../waterfront/taxi-lighting/conditions.mjs';
 import { courseKeepOut } from '../../waterfront/race/race-traffic.mjs';
 import { createKerbCars, kerbHeading, REAL_CAR_MODELS } from '../../waterfront/street-life/kerb-cars.mjs';
-import { kerbFree, LANE_SIDE_M } from '../../waterfront/fare-kerb.mjs';
+import { kerbFree, LANE_SIDE_M, createFareClearways, boxDistance, UNPLANNED_STOP_M } from '../../waterfront/fare-kerb.mjs';
+import { createKerbTiles } from './kerb-tiles.mjs';
 import { keepOutLookup } from '../../waterfront/street-life/keep-out.mjs';
 import { drivingPose, createBodyFilter } from '../../waterfront/driving-pose.mjs';
 import { stepPowertrain, powertrainFor } from '../../waterfront/car-sound.mjs';
@@ -108,7 +109,7 @@ import { createTrailLife } from './trail-life.mjs';
 import { createCoreStreetMap } from './street-map.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 56;
+export const CORE_VERSION = 57;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -1483,6 +1484,11 @@ export function createDriveCore(source, options = {}) {
   // planned, `kerbCars` the game's records as they are now (kerb-cars.mjs moves a shoved one in place).
   let kerbHomes = [], kerbCars = [], kerb = createKerbCars(), kerbIndex = new Map(), kept = keepOutLookup([]);
   const kerbStirred = new Set();
+  // Which of them stand (kerb-tiles.mjs): the streets planned round the cab, less the cars a held
+  // fare clearway left out; and the clearways the drive holds (main.js fareKerb, fare-kerb.mjs).
+  let kerbTiles = null, fareKerb = createFareClearways();
+  // (main.js step: `simTick % 30 === 0 && fareKerb.release(...)`)
+  const KERB_RELEASE_TICKS = 30;
   // Which of them are drawn whole (KERB_WHOLE), by their place in the record, and where the choice was last made.
   let kerbOrder = new Map(), wholeAt = null;
   const whole = new Set();
@@ -1508,6 +1514,54 @@ export function createDriveCore(source, options = {}) {
     kerbCars = kerbHomes.map((home) => ({ ...home }));
     kerbOrder = new Map(kerbCars.map((c, i) => [c, i]));
     for (const c of kerbCars) indexKerb(c);
+    // (no clearway is held on a new drive, and no street is planned until the cab is placed: those
+    // left out of the last drive's are back, kerbOut)
+    const wasOut = kerbTiles?.outPlaces() ?? [];
+    fareKerb = createFareClearways();
+    kerbTiles = kerbHomes.length && !life ? createKerbTiles(kerbHomes, slice.tiles) : null;
+    if (wasOut.length) events.push({ type: 'kerbOut', hide: [], show: wasOut });
+  }
+  /**
+   * The streets round the cab planned as the game's streamer brings them in (kerb-tiles.mjs): a car
+   * a held clearway leaves out of its street's plan leaves the street (the cab meets it no more, no
+   * fare's stop sees it), and one whose street is planned again without it held comes back. The app
+   * is told both: "kerbOut", `hide` and `show` by place in kerbInfo().cars.
+   */
+  function streamKerb() {
+    if (!kerbTiles) return;
+    const changes = kerbTiles.update(car);
+    if (!changes) return;
+    for (const i of changes.out) unindexKerb(kerbCars[i]);
+    for (const i of changes.back) indexKerb(kerbCars[i]);
+    events.push({ type: 'kerbOut', hide: changes.out, show: changes.back });
+  }
+  /**
+   * main.js settledKerb: a kerb is settled for a fare's stop where its street stands planned (street-life
+   * plannedOver), or where it is far enough from `at` (UNPLANNED_STOP_M) to be planned unseen round a
+   * held stop. Without kerb cars every kerb is.
+   */
+  function settledKerb(box, at) {
+    if (life) return !life.plannedOver || life.plannedOver(box) || boxDistance(box, at.x, at.z) > UNPLANNED_STOP_M;
+    return !kerbTiles || kerbTiles.plannedOver(box) || boxDistance(box, at.x, at.z) > UNPLANNED_STOP_M;
+  }
+  /** street-life clearway(): the circles held from now on, for the streets planned after this. */
+  function holdClearway() {
+    const zone = fareKerb.zone();
+    if (life) life.clearway?.(zone); else kerbTiles?.clearway(zone);
+  }
+  /** main.js holdStops: a booked fare's pickup and drop held clear of the kerb cars planned from now on. */
+  function holdStops(path, job) {
+    fareKerb.book(path, job);
+    holdClearway();
+  }
+  /**
+   * main.js step, every KERB_RELEASE_TICKS: a held stop is given back once the cab is CLEARWAY_RELEASE_M
+   * from it, but for the stops of the ride it is on, and in a race those of the park ride reserved
+   * (`fareKerb.release(car, fareTarget(fare) ? fare : race.active() ? parkTrip?.fare : null)`).
+   */
+  function releaseStops() {
+    const fare = shift?.target() ? shift.fare : race?.active() ? parkTrip?.fare : null;
+    if (fareKerb.release(car, fare)) holdClearway();
   }
   /** The kerb cars within `reach` of (x, z) (box test), not kept out (index.js carsNear). */
   function kerbNear(x, z, reach) {
@@ -1527,7 +1581,8 @@ export function createDriveCore(source, options = {}) {
     const out = [];
     if (!box || !kerbIndex.size) return out;
     const pad = KERB.standingPadM, i0 = Math.floor((box[0] - pad) / KERB.cellM), i1 = Math.floor((box[2] + pad) / KERB.cellM), j0 = Math.floor((box[1] - pad) / KERB.cellM), j1 = Math.floor((box[3] + pad) / KERB.cellM);
-    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const c of kerbIndex.get(i + ',' + j) ?? []) out.push(c);
+    // (a street not planned yet has none, kerb-tiles.mjs; those left out of a plan are out of the index)
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const c of kerbIndex.get(i + ',' + j) ?? []) if (!kerbTiles || kerbTiles.planned(kerbOrder.get(c))) out.push(c);
     return out;
   }
   /** Kerb cars near a point as circles, three along each, carrying the body the cab can shove (index.js nearby). */
@@ -1890,6 +1945,8 @@ export function createDriveCore(source, options = {}) {
     trails?.reset();
     // (main.js recoverCab and its restart: the guided cab's rules start over with the car)
     guideReset();
+    // (the streets round where it stands are planned, as the game's streamer brings them in)
+    streamKerb();
   }
 
   function reset(view = true, racing = false) {
@@ -2129,7 +2186,7 @@ export function createDriveCore(source, options = {}) {
       course: route, drive: def, roads, world,
       // (main.js `curbs`: a deck's top counts as kerb, where the people's record brings the decks)
       curbs: people?.curbs ?? curbs,
-      parked: fleet, standing: standingKerbCars,
+      parked: fleet, standing: standingKerbCars, settled: settledKerb, holdStops,
       crowd: () => crowd, navigation: () => navigation, rules: () => guide.rules, changeLeg: quickLeg,
     };
   }
@@ -2146,7 +2203,7 @@ export function createDriveCore(source, options = {}) {
   /** Where the ride's streets and the course's are one (Marina Blvd past the line), within this of each other they count as the ride's. */
   const LEG_SHARED_M = 2;
   // (main.js `dispatch`, over the city's streets: here the slice's, which hold the ride's whole way)
-  const parkDispatch = () => (rideDispatch ??= createCityDispatch(roads, world, fleet, { standing: standingKerbCars }));
+  const parkDispatch = () => (rideDispatch ??= createCityDispatch(roads, world, fleet, { standing: standingKerbCars, settled: settledKerb }));
   // (main.js canPlanLoad: `clearFareStop(world, dispatchCurbs, parked, target)`, its dispatchCurbs
   // `curbs.contact(x,z) || curbs.stream.plannedContact(x,z)`: a kerb not streamed in yet counts)
   const dispatchCurbs = { contact: (x, z) => pavement(x, z) || (sides ? sides.plannedContact(x, z) : 0) };
@@ -2157,6 +2214,8 @@ export function createDriveCore(source, options = {}) {
     if (!parkWay || !guide || !slice.race) return;
     const line = race.course.route, origin = line.at(slice.race.finish, line.lane(slice.race.finish));
     parkTrip = makeMarinaFare({ dispatch: parkDispatch(), car: origin, viewer: car, sequence: race.wallet().rides + 1, canLoad: canPlanLoad });
+    // (main.js: `if (parkTrip) holdStops(parkTrip.route, parkTrip.fare);` the rider's kerb held before it streams in)
+    if (parkTrip) holdStops(parkTrip.route, parkTrip.fare);
   }
   /**
    * sticky/index.js showFinish, once the opening run has paid at its line: leaveRace (race/index.js
@@ -2389,6 +2448,8 @@ export function createDriveCore(source, options = {}) {
     // (a taxi shift: `guided`, main.js's tour mode, the assisted driver at the wheel)
     const guided = Boolean(driver) && !race;
     if (shift) shiftBefore(guided);
+    // (main.js step, its tick counted: a held stop the cab has driven away from is given back)
+    if ((tick + 1) % KERB_RELEASE_TICKS === 0) releaseStops();
     if (driver) raw = driver();
     // (with the player's own hands on the wheel, or in a race, the rule is still read: main.js step)
     if (guide && guide.readAt !== tick + 1) readRule(navigation.nearest(car.x, car.z));
@@ -2572,6 +2633,8 @@ export function createDriveCore(source, options = {}) {
     tick++;
     speedHistory.push(car.speed);
     if (speedHistory.length > 60) speedHistory.shift();
+    // (city.js update, the frame after the step: the streets round the cab as it has moved)
+    streamKerb();
     // (fans-view.js frame: `time += dt` while the fans cheer)
     if (cheering()) stand.tick(DT);
     // (main.js frame, every tenth of a second: who is hailing near a driver with no ride)
@@ -3122,6 +3185,8 @@ export function createDriveCore(source, options = {}) {
       parked: fleet?.cars.length ?? 0,
       // (and how many neighbourhood kerb cars furnish() gave it: kerbInfo lists them)
       kerbCars: kerbHomes.length,
+      // (of those, how many streets are planned round the cab, and how many cars a held clearway left out: kerb-tiles.mjs)
+      kerbTiles: kerbTiles?.info() ?? null,
       // (the game's moving traffic: how many cars it has across the city, when it is made)
       traffic: traffic?.vehicles.length ?? 0,
       // (and how many people populate() put on the pavements)
@@ -3275,6 +3340,12 @@ export function createDriveCore(source, options = {}) {
     /** The kerb cars drawn whole now, by their place in kerbInfo().cars, for tests. */
     get kerbWhole() { return [...whole].sort((a, b) => a - b); },
     kerbNearby: (point) => kerbNearby(point),
+    /** The kerb cars standing in or near a box as a fare's booking sees them (index.js standingCars), and whether its kerb is settled, for tests. */
+    standingKerb: (box) => standingKerbCars(box),
+    settledKerb: (box, at) => settledKerb(box, at),
+    /** The kerb cars left out of their streets now, by place in kerbInfo().cars, and the stops' clearways held (fare-kerb.mjs), for tests. */
+    get kerbOut() { return kerbTiles?.outPlaces() ?? []; },
+    get fareKerb() { return { ...fareKerb.info(), zone: fareKerb.zone() }; },
     /** The moving traffic (the game's createTraffic record) and its intersections, for tests; null without it. */
     traffic, intersections: streets?.intersections ?? null,
     /** The people on the pavements (the game's crowd state, crowd.mjs), for tests; null until populate(). */
@@ -3284,6 +3355,8 @@ export function createDriveCore(source, options = {}) {
     get fans() { return stand; },
     /** The running taxi shift (fare-session.mjs), or null. */
     get shift() { return shift; },
+    /** The park ride reserved as the race started and not booked yet (marina-fare.mjs: { route, fare }), or null, for tests. */
+    get parkTrip() { return parkTrip; },
     /** The streets the guided cab follows now (main.js `navigation`): the course, or a booked ride's. */
     get navigation() { return navigation; },
     /** The shift as the app starts it: { phases, riders, wallet: { cents, rides }, streets }, or null outside one. */
@@ -3366,6 +3439,6 @@ export function createDriveCore(source, options = {}) {
     get suspension() { return suspension; },
     get progress() { return race ? race.progress : progress; },
     // (a car placed by a test: the same pose as spawnCab would give, or any CarState)
-    placeCar(state) { car = { ...makeCar(state.x, state.z, state.heading, state.y ?? 0), ...state }; if (sides) curbView(sides.reset(car), true); previousCar = car; suspension = restingSuspension(wheelSupports(car, tireHeight)); previousSuspension = suspension; },
+    placeCar(state) { car = { ...makeCar(state.x, state.z, state.heading, state.y ?? 0), ...state }; if (sides) curbView(sides.reset(car), true); previousCar = car; suspension = restingSuspension(wheelSupports(car, tireHeight)); previousSuspension = suspension; streamKerb(); },
   };
 }

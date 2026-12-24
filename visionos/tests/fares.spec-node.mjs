@@ -229,9 +229,6 @@ test('the rides are booked over the course\'s own streets, and the game\'s dispa
 });
 
 /** The assisted driver's whole shift at the game's pace, on the slice as the app has it; run once for the tests that read it. */
-// (the kerb cars the scenery file carries, each where it was planned: the shift strikes none, so none moves)
-const kerbCars = manifest.kerbCars.cars;
-const kerbCarsIn = (box) => kerbCars.filter((c) => c.x + c.half >= box[0] - 3 && c.x - c.half <= box[2] + 3 && c.z + c.half >= box[1] - 3 && c.z - c.half <= box[3] + 3);
 
 let wholeShift = null;
 function guidedShift() {
@@ -251,16 +248,24 @@ function guidedShift() {
       for (const e of core.takeEvents()) {
         if (e.type === 'store') stored[e.key] = e.text;
         else if (['fare', 'door', 'hit', 'recover', 'run'].includes(e.type)) events.push({ tick: f.tick, s: f.routeS, speed: f.speed, ...e });
-        // (a booked stop is clear of the kerb's parked cars, by the game's own test on the streets it was booked on: fare-kerb.mjs)
         // (DriveLoop.swift's own account of a ride set down and not yet paid)
         if (e.type === 'fare') {
           if (e.phase === 'arrived') seen.awaitingPay = true; else if (['paid', 'cancelled', 'booked'].includes(e.phase)) seen.awaitingPay = false;
           if (e.phase === 'paid') seen.lastPaid = f.tick;
         }
+        // (a booked stop is clear of the kerb cars that stand, by the game's own test on the streets it was
+        // booked on, fare-kerb.mjs kerbFree: a kerb planned already, or one far enough off for the cars
+        // planned round its held clearway to be left out unseen, kerb-tiles.mjs; and once the cab is
+        // there, still none stands in its way)
         if (e.type === 'fare' && e.phase === 'booked') {
           const fare = core.shift.fare;
-          for (const stop of [fare.pickup, fare.drop]) if (!kerbFree(fare.streetRoute, stop, kerbCarsIn)) note(`tick ${f.tick}: ${e.trip}'s stop at (${stop.x.toFixed(1)}, ${stop.z.toFixed(1)}) reaches a kerb car`);
+          for (const stop of [fare.pickup, fare.drop]) if (!kerbFree(fare.streetRoute, stop, core.standingKerb)) note(`tick ${f.tick}: ${e.trip}'s stop at (${stop.x.toFixed(1)}, ${stop.z.toFixed(1)}) reaches a kerb car`);
           seen.kerbChecked += 2;
+        }
+        if (e.type === 'fare' && (e.phase === 'aboard' || e.phase === 'arrived')) {
+          const fare = core.shift.fare, stop = e.phase === 'aboard' ? fare.pickup : fare.drop;
+          if (!kerbFree(fare.streetRoute, stop, core.standingKerb)) note(`tick ${f.tick}: ${e.trip}'s stop at (${stop.x.toFixed(1)}, ${stop.z.toFixed(1)}) has a kerb car in it as the cab is there`);
+          seen.kerbChecked++;
         }
       }
       seen.states.add(f.rider); seen.phases.add(f.farePhase);
@@ -422,7 +427,8 @@ test('a shift with the assisted driver at the game\'s pace: riders picked up and
   const aboard = events.filter((e) => e.type === 'fare' && e.phase === 'aboard').length;
   assert.deepEqual(events.filter((e) => e.type === 'door').map((e) => e.event), Array.from({ length: aboard }, () => ['unlatch', 'shut']).flat());
   assert.ok(seen.doorOpen > 60 * aboard && seen.doorMost > 0.99, `the door open on ${seen.doorOpen} ticks, ${seen.doorMost.toFixed(3)} at most`);
-  assert.equal(seen.kerbChecked, booked.length * 2, 'every stop booked was checked against the kerb\'s cars');
+  const reached = events.filter((e) => e.type === 'fare' && (e.phase === 'aboard' || e.phase === 'arrived')).length;
+  assert.equal(seen.kerbChecked, booked.length * 2 + reached, 'every stop booked, and every stop the cab reached, was checked against the kerb\'s cars');
   assert.ok(!seen.states.has(undefined));
   for (const state of ['waiting', 'hailing', 'approaching', 'boarding', 'boarded', 'exiting', 'alighting', 'walking-off', 'gone']) assert.ok(seen.states.has(RIDER_STATES[state]), `the rider was ${state}`);
   for (const phase of ['none', 'pickup', 'drop', 'complete']) assert.ok(seen.phases.has(FARE_PHASES[phase]), `a fare was ${phase}`);

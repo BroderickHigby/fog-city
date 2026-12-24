@@ -622,6 +622,8 @@ export function createRaceSession(env, options = {}) {
     /** The player's result at the line (its place, of how many, the time and its words), or null before it. */
     finishResult: () => finishSeen,
     racing: () => racing(state),
+    // (race/index.js active: `ACTIVE.includes(state.phase) || state.phase === 'offered'`, its ACTIVE the phases RACE_ACTIVE names)
+    active: () => RACE_ACTIVE.includes(state.phase) || state.phase === 'offered',
     /** The race key map drives the car while the race tune does (main.js tuneNow). */
     keyMap: () => locked(state),
     crossed: () => crossedAt.has('player'),
