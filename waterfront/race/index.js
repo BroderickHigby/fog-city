@@ -480,10 +480,11 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           if (award) Promise.resolve(meter.adjust(award.id, award.cents)).catch(() => {});
           fieldResult = { order: finalOrder, cars: new Map(fieldCars().map((c) => [c.key, c])), rows: new Map(standingRows().map((r) => [r.key, r])), position, purse, course: course.name, reward: settled.rewardCents,
             level: settled.prizeCents === undefined ? 0 : levelNow(), prize: settled.prizeCents ?? null };
-          // (a finished race of the player's own: not a rematch, and not the guided opening race)
-          if (!rematch && !state.openingRun) {
-            fieldResult.best = records.finished(course.id, { seconds: crossedAt.get('player'), place: position });
-            fieldResult.next = levelNow() ? nextUp(courses, course, position) : null;
+          fieldResult.seconds = crossedAt.get('player') ?? null; // (null: the player did not finish)
+          // (a finished race of the player's own, the opening race too: not a rematch)
+          if (!rematch) {
+            fieldResult.best = records.finished(course.id, { seconds: fieldResult.seconds, place: position });
+            fieldResult.next = !state.openingRun && levelNow() ? nextUp(courses, course, position) : null;
           }
           // (a car still short of the line: its time at the line, at the player's speed)
           const lineAt = crossedAt.get('player'), v = Math.max(8, Math.hypot(lastDrawn?.speed ?? 20, lastDrawn?.lateral ?? 0));
@@ -1252,6 +1253,14 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       lastCar = car;
       return pickCourse('opening', staged, true, lead);
     },
+    /** The opening race again from the Ferry Building grid, from its finish or in the middle of it. True when the grid is set. */
+    restartOpening(car = null) {
+      if (state.phase !== 'idle' && !state.openingRun) return false;
+      if (state.phase !== 'idle') this.stop(car);
+      if (state.phase !== 'idle') this.stop(car); // (a race under way ends on its banner first)
+      if (car) lastCar = car;
+      return pickCourse('opening', false, true);
+    },
     /** The course list (test hook and HUD): [{ id, name, km, laps, dist }] nearest first, or null when closed. */
     /** A course's street cleared of kerb-parked cars now (sticky: the start menu shows the opening grid). */
     clearKerbs(id) { const c = courses.find((it) => it.id === id); if (!c || !body?.kerbCars) return false; body.kerbCars(courseKeepOut(c)); return true; },
@@ -1501,7 +1510,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       field: {
         order: lastOrder, rows: standingRows().map((r) => ({ key: r.key, name: r.name, gapS: r.gapS === null ? null : +r.gapS.toFixed(2), done: r.done })),
         crossed: Object.fromEntries([...crossedAt].map(([k, t]) => [k, +t.toFixed(2)])), playerSlot: order ? order.player + 1 : null,
-        result: fieldResult && { order: fieldResult.order, position: fieldResult.position, purse: fieldResult.purse, course: fieldResult.course, reward: fieldResult.reward, level: fieldResult.level, prize: fieldResult.prize },
+        result: fieldResult && { order: fieldResult.order, position: fieldResult.position, purse: fieldResult.purse, course: fieldResult.course, reward: fieldResult.reward, level: fieldResult.level, prize: fieldResult.prize,
+          seconds: fieldResult.seconds, best: fieldResult.best ?? null },
         cars: others.map((it) => ({ key: it.key, name: it.entry.name, model: it.entry.model, s: +it.d.progress.best.toFixed(1), v: +Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0).toFixed(1),
           x: +it.d.car.x.toFixed(1), z: +it.d.car.z.toFixed(1), heading: +it.d.car.heading.toFixed(3), resets: it.d.resets, watch: it.d.watchResets ?? 0, spins: it.d.spins, hits: it.d.hits, why: it.d.why ?? null })),
         out: [...loose].map(([key, l]) => ({ key, state: l.state, how: l.how })), pack: fieldViews.packInfo(), size: entries.length + 1,

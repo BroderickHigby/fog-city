@@ -55,13 +55,13 @@ export function carLimits(car, suspension, wheels, wetness, { manual = false, ha
 }
 
 // Blend out the cab's extra steering lock between 54 and 86 km/h.
-// At speed, keep 68% of the response near centre and 36% at full lock
-// for about 0.7 g on dry pavement. Leave assisted driving and slides alone.
+// At speed, keep 74% of the response near centre and 48% at full lock
+// for about 0.8 g on dry pavement: a road car's own limit. Leave assisted driving and slides alone.
 function roadInput(car, input, limits) {
   if (!limits?.arcadeCab || limits.race || !limits.serviceBrake || car.speed <= 15 || !input.steer) return input;
   const t = Math.min(1, (car.speed - 15) / 9);
   const blend = t * t * (3 - 2 * t);
-  const steer = input.steer * (1 - .32 * blend * (1 + Math.abs(input.steer)));
+  const steer = input.steer * (1 - .26 * blend * (1 + Math.abs(input.steer)));
   return { ...input, steer };
 }
 

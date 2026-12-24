@@ -33,6 +33,9 @@ export const REFERENCE_DRIVE = Object.freeze({
   /** v24: the most the yaw rate jumps as the handbrake engages, rad/s (car.ts CAR.handbrakeKick). */
   handbrakeKick: .9,
 });
+/** The waterfront taxi's extra cornering (arcadeCab): `gain`, the steering lock it adds, whole from `full` m/s on;
+ *  `hold`, the grip a turn gets on top of REFERENCE_DRIVE.grip (about 1.05 g in all, the best a road tyre holds). */
+const ARCADE_CORNER = Object.freeze({ gain: .34, full: 12, hold: .1 });
 /** First SIM_VERSION with brake-steer rotation and the handbrake drift. */
 export const BRAKE_DRIFT_VERSION = 24;
 /** The handbrake is engaging (its kick fires) while the grip at the tick's start is at least this (dodge.ts assumes it). */
@@ -161,11 +164,13 @@ export function stepReferenceDriving(c: Readonly<CarState>, input: Readonly<SimI
     // An arcade tyre has greater cornering capacity at road speed. Apply it to
     // lateral force as well as yaw: rotating only the chassis produces understeer
     // followed by a long sideways slide. Reserve force to catch existing sideslip.
-    const roadSpeed = Math.min(1, Math.abs(next)/24);
+    // The turn itself gets less of it (ARCADE_CORNER): with all of it the cab held 1.27 g at 40 mph. The rest
+    // still catches a slide.
+    const roadSpeed = Math.min(1, Math.abs(next)/24), turnSpeed = Math.min(1, Math.abs(next)/ARCADE_CORNER.full);
     // At parking-to-street speeds reverse steering can swing the nose briskly.
     const reverseTurn = arcade && next < 0 ? Math.min(1, -next/4) : 0;
-    const cornerGain = arcade ? 1 + .90*roadSpeed + .72*reverseTurn : 1;
-    if (arcade) lateralGrip *= cornerGain;
+    const cornerGain = arcade ? 1 + ARCADE_CORNER.gain*turnSpeed + .72*reverseTurn : 1;
+    if (arcade) lateralGrip *= 1 + .90*roadSpeed + .72*reverseTurn;
     const turn=REFERENCE_DRIVE.wheelbase*REFERENCE_DRIVE.cornering*cornerGain;
     const lock=datan(turn/Math.max(next*next,turn/dtan(REFERENCE_DRIVE.steerLock)));
     steer+=(input.steer*(lock + .13*reverseTurn)-steer)*STEER_RESPONSE*(arcade ? 1.85 : 1);
@@ -173,7 +178,7 @@ export function stepReferenceDriving(c: Readonly<CarState>, input: Readonly<SimI
     // existing sideways momentum before demanding another full-rate turn.
     const slipRatio = Math.min(1, Math.abs(sideways) / Math.max(2, Math.abs(forward) * .18));
     const cornerCapacity = arcade && !handbrake
-      ? Math.min(steeringGrip*cornerGain, lateralGrip*(.94 - .40*slipRatio)) : steeringGrip*(arcade ? 1.38 : 1);
+      ? Math.min(steeringGrip*(1 + ARCADE_CORNER.hold + .72*reverseTurn), lateralGrip*(.94 - .40*slipRatio)) : steeringGrip*(arcade ? 1.38 : 1);
     const yawLimit=cornerCapacity/Math.max(2,Math.abs(next));
     const targetYaw=clamp(next*dtan(steer)/REFERENCE_DRIVE.wheelbase,-yawLimit,yawLimit);
     if(kick) {
