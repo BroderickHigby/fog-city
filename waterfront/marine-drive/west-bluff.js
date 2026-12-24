@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {Builder,rgb,triangulate} from '../marina-landmarks/geometry.js';
-import {ageConcrete} from './aged-concrete.mjs';
+import {ageConcrete,YARD_ASPHALT} from './aged-concrete.mjs';
 import {warmingHut} from './warming-hut.js';
 import {createRiprap} from '../golden-gate-set/riprap.js';
 import {shopVisitor} from './shop-visitor.js';
@@ -122,7 +122,7 @@ export function createWestBluff(scene,ground) {
     built.beam(a[0],y(a),a[1],b[0],y(b),b[1],.025,.005,joint);
   }
   const lotOuter=driveShore.slice(driveShore.findIndex(p=>p[0]===-7268.4),driveShore.findIndex(p=>p[0]===-7294.5));
-  hardscape([...lotOuter,[-7308,-1695],[-7304,-1672],[-7320.4,-1657.3],[-7322.0,-1644.9],[-7319.6,-1635.8],[-7296.2,-1617.7],[-7283,-1614.3],[-7281.7,-1601.5]],fortGrade,rgb('#6f706c'),.145);
+  hardscape([...lotOuter,[-7308,-1695],[-7304,-1672],[-7320.4,-1657.3],[-7322.0,-1644.9],[-7319.6,-1635.8],[-7296.2,-1617.7],[-7283,-1614.3],[-7281.7,-1601.5]],fortGrade,rgb(YARD_ASPHALT),.145);
   // Parking bays occupy the long quay wall, with the open drive aisle inland.
   const stalls=subdivide(lotOuter.slice(1,5),2.8);
   for(let i=1;i<stalls.length;i++){

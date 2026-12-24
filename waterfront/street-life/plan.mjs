@@ -12,7 +12,7 @@
 import { BAY, bayHeight, CORNICE, GARAGE, STAIRS, AWNING, SHOP, TILE_ROOF, CAR_TYPES, lin } from './kit.mjs';
 import { cleanRing, inside, rand, roofPlan, ringArea } from '../city-air/roof-detail.mjs';
 import { AIR_TREE_CLASSES } from '../city-air/trees.mjs';
-import { NB_EMBARCADERO } from '../street-repairs/sites.mjs';
+import { NB_EMBARCADERO, SB_BIKE_LANE } from '../street-repairs/sites.mjs';
 import { STREET_COLORS } from '../fleet-colors.mjs';
 import { POSTCARD_CAMERAS } from './postcard-cameras.mjs';
 import { createTreeClearance } from '../street-canopy/clearance.mjs';
@@ -392,7 +392,8 @@ export function medianEdges(roads) {
 // Northbound, the right side carries the protected cycle lane and the
 // left faces the transit median. At the Ferry Building the opposite road
 // splits at Don Chee Way, so a reverse-edge lookup misses that median.
-const reserved = new Set(NB_EMBARCADERO);
+// The southbound side by the plaza has the same lane at its right curb and the same median.
+const reserved = new Set([...NB_EMBARCADERO, SB_BIKE_LANE.edge]);
 export const bothKerbsReserved = edge => reserved.has(edge.id);
 
 /** Which kerb sides of an edge may hold parked cars, and how full they are. */
