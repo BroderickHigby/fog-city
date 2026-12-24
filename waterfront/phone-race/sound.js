@@ -20,11 +20,14 @@ export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, 
   /** On an iPhone and iPad a game with songs stops the music of other apps. A silent one must not. */
   const share = () => { if (navigator.audioSession) navigator.audioSession.type = quiet ? 'ambient' : 'auto'; };
   /**
-   * The radio goes round and round. A quiet one is not `muted`: in the iPhone simulator WebKit finds no sound in a muted player,
-   * takes the song for over and starts it again, 350 times a second. `level()` makes it quiet.
+   * The radio goes round and round. Not with the player's own `loop`: a large file with it can stop the whole page for good in
+   * WebKit on Linux as it was until the end of 2025 (https://bugs.webkit.org/show_bug.cgi?id=302541), the engine of our test drives.
+   * A quiet one is not `muted`: in the iPhone simulator WebKit finds no sound in a muted player, takes the song for over and
+   * starts it again, 350 times a second. `level()` makes it quiet.
    */
   function addRadio() {
-    player = new Audio(); player.loop = true; player.preload = stored ? 'auto' : 'none';
+    player = new Audio(); player.preload = stored ? 'auto' : 'none';
+    player.addEventListener('ended', () => { if (on && !away) play(); }); // (a player at its end begins at the start)
     ctx.createMediaElementSource(player).connect(music); music.connect(bus); music.gain.value = MUSIC * songs[0].loud;
     player.addEventListener('timeupdate', () => {
       if (!player.error) place = player.currentTime; // (a player whose file broke off may say 0)

@@ -5,8 +5,7 @@ const LOOK_MS = 1000, STANDS_MS = 4000;
 
 /**
  * Looks after a player: call it often with the time and with whether the player ought to be playing. A player that has not moved
- * for four seconds is woken. One whose file broke off is left alone: sound.js gets the file again after the same four seconds, and
- * both at once is too much for a player. (WebKit on Linux, 2026-12-24: the page of a test drive on GitHub never answered again.)
+ * for four seconds is woken. One whose file broke off is left alone: sound.js gets the file again after the same four seconds.
  */
 export function watchPlayer(player, wake) {
   let at = -1, since = 0, looked = -Infinity;

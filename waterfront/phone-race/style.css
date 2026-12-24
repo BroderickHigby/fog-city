@@ -47,6 +47,11 @@ section, #loading, #hands, #steer, #top, #count { visibility: hidden; } #turn { 
 #pips i { width: 15px; height: 6px; border-radius: 3px; background: #ffffff4d; }
 #pips i.on { background: #fff; }
 body[data-hand="pad"] :is(#hands, #steer), body[data-hand="keys"] :is(#hands, #steer) { visibility: hidden; }
+/* A computer: each hand names its key, until the first key is pressed. (The bar on the left has the two arrows.) */
+@media (hover: hover) and (pointer: fine) {
+  #hands button::after { display: block; margin-top: 7px; font-size: 13px; font-weight: 600; font-style: normal; opacity: .85; }
+  [data-pedal="brake"]::after { content: "\2193"; } [data-pedal="drift"]::after { content: "Space"; } [data-pedal="shift"]::after { content: "Shift"; }
+}
 
 /* --- the screens --- */
 #title, #end, #fail { position: absolute; inset: 0; padding: 0 var(--right) var(--low) var(--left); }

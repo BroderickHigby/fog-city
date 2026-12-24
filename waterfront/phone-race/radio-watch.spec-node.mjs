@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { watchPlayer } from './radio-watch.mjs';
 
 /** Sixty pictures a second for some seconds: how the player moves (seconds a second), and when it was woken. */
@@ -46,4 +47,18 @@ test('a radio whose file broke off is left to the one who gets it again', () => 
   assert.deepEqual(wakes, [], 'and it has its four seconds afterwards');
   run(look, player, clock, 3, { speed: 0 });
   assert.equal(wakes.length, 1);
+});
+
+test("the radio begins again by itself, without the player's own loop", () => {
+  // (WebKit on Linux, https://bugs.webkit.org/show_bug.cgi?id=302541: a large file with `loop`, and the page never answers again. 3 of 3 starts on GitHub, 2026-12-24.)
+  const code = readFileSync(new URL('./sound.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(code, /\.loop\s*=|setAttribute\(['"]loop/);
+  assert.match(code, /player\.addEventListener\('ended'/);
+});
+
+test('a silent test drive does not mute the player', () => {
+  // (the iPhone simulator, 2026-12-24: WebKit finds no sound in a muted player, takes the song for over and starts it again, 350 times a second)
+  const code = fs.readFileSync(new URL('./sound.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(code, /\.muted\s*=|setAttribute\(['"]muted/);
+  assert.match(code, /const level = \(\) => \(on && !quiet \? LEVEL : 0\)/, 'the volume of the whole game is 0 then');
 });
