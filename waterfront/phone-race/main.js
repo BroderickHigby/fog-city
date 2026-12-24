@@ -48,6 +48,7 @@ import { createGovernor } from './governor.mjs';
 import { watchGraphics } from './graphics-lost.mjs';
 import { createSound } from './sound.js';
 import { createTrace } from './trace.js';
+import { createVisitors } from './visitors.mjs';
 import { drawEveryKind, onePass, steadyShadows } from './warm.js';
 
 const query = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
@@ -63,7 +64,7 @@ const BUILD = new URL(import.meta.url).pathname.split('/').pop(); // (another bu
 const ahead = window.__ahead ?? null; // (the website asks for the files of the start itself: ahead.mjs)
 const parts = query.has('parts') ? new Set(query.get('parts').split(',').filter(Boolean)) : null;
 
-const hud = createHud(), trace = createTrace(), sound = createSound({ quiet: drives && query.get('loud') !== '1' }), credits = createCredits();
+const hud = createHud(), trace = createTrace({ tell: createVisitors() }), sound = createSound({ quiet: drives && query.get('loud') !== '1' }), credits = createCredits();
 let failed = false;
 /** It could not load, or the picture was lost: one sentence and one button. It never starts again by itself. */
 function fail(error) {
@@ -146,7 +147,7 @@ async function boot() {
     if (race.phase === 'grid') race.start(); else if (race.phase === 'done') race.again(); else return;
     begin();
   }
-  function begin() { governor?.rest(); rounds++; reset = true; over = 0; controls.clear(); effects.clear(); sound.start(); hud.show('race'); }
+  function begin() { governor?.rest(); rounds++; reset = true; over = 0; controls.clear(); effects.clear(); sound.start(); hud.show('race'); trace.step('race', { round: rounds }); }
   function tick() {
     if (early()) return;
     const c = race.car, own = race.phase === 'race' || race.phase === 'count';

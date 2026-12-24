@@ -41,6 +41,7 @@ const START = [[
 const NEVER_RUN = [
   ['src/render/node-materials.ts', 'export const isGpuMaterialsEnabled = () => false, createGpuGrassMaterial = () => { throw new Error("not in the small race"); };'], // (WebGPU)
   ['waterfront/landscape/fort-point-cover.js', 'export const installFortPointCover = () => {};'], // (the lawn at Fort Point: the race ends 2 miles before it, and looks/ground.js draws the ground)
+  ...(web ? [] : [['waterfront/phone-race/visitors.mjs', 'export const createVisitors = () => null;']]), // (the apps send nothing about their players: the website's counts and the library behind them stay out)
 ];
 const cars = readyCars(), carAt = (file) => cars[path.relative(top, file).split(path.sep).join('/')] ?? file;
 const lighter = {
@@ -85,7 +86,10 @@ async function forVisitors() {
   }
   const page = path.join(outDir, 'index.html'), html = await fs.readFile(page, 'utf8'), mark = '<link rel="icon"';
   if (!html.includes(mark)) throw Error('index.html has changed: no place for the list of files');
-  await fs.writeFile(page, html.replace(mark, () => `<meta name="street" content="./${folder}/" />\n    <script>window.__ahead = (${askAhead})(${JSON.stringify(files)});</script>\n    ${mark}`));
+  // (one address for the game: a link shared from a phone opens the city on a computer. The key of the counts stands in the city's page)
+  const counts = /<meta name="fog-city-analytics"[^>]*>/.exec(await fs.readFile(path.join(root, '../index.html'), 'utf8'))?.[0];
+  if (!counts) throw Error('waterfront/index.html has changed: no key for the anonymous counts');
+  await fs.writeFile(page, html.replace(mark, () => `<link rel="canonical" href="https://fogcity.fun/" />\n    ${counts}\n    <meta name="street" content="./${folder}/" />\n    <script>window.__ahead = (${askAhead})(${JSON.stringify(files)});</script>\n    ${mark}`));
 }
 // The commit it was made from (ios/Tools/embed-game.sh asks for this file, and the app writes it into its launch record).
 let revision = 'unknown';

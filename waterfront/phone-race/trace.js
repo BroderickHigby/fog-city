@@ -1,9 +1,9 @@
 // A short line about the game once a second, for tests on a real phone: seconds, frames, what is drawn, how much is
 // loaded. The app writes it into its own log (window.webkit); in a browser the last lines go into the page's storage every
-// SAVE lines, so what happened before a stop can be read after it. Nothing leaves the device.
+// SAVE lines, so what happened before a stop can be read after it. Nothing leaves the device. (`tell` hears the steps: visitors.mjs.)
 const KEY = 'fogcity.phone.trace', KEEP = 180, SAVE = 5;
 
-export function createTrace({ on = true, page = globalThis } = {}) {
+export function createTrace({ on = true, page = globalThis, tell = null } = {}) {
   const began = performance.now(), lines = [];
   const app = page.webkit?.messageHandlers?.fogCity; // (macos/Sources/PageBridge.swift)
   let frames = 0, worst = 0, busy = 0, last = 0, step = 'open', sent = 0;
@@ -19,7 +19,7 @@ export function createTrace({ on = true, page = globalThis } = {}) {
   return {
     before: () => { try { return JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { return null; } },
     /** A step of the loading, or anything worth a line of its own. */
-    step(name, more = {}) { step = name; send({ t: at(), step: name, ...more }); },
+    step(name, more = {}) { step = name; send({ t: at(), step: name, ...more }); tell?.(name, more); },
     /** Every drawn frame: `ms` since the one before, `work` ms that the page itself was busy; `more` gives the numbers of the line. */
     frame(ms, more, work = 0) {
       frames++; busy += work; if (ms > worst) worst = ms;
