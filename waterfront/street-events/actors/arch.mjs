@@ -3,7 +3,7 @@
 // either bursts (its checks fly up and off, the coin with them) or folds up again. Made of the shared boxes; pure: it only puts.
 //
 //   const arch = createArch(env, { route, s, width });    null when so many boxes are not free
-//   arch.step(dt); arch.draw()       arch.burst(speed) (m/s along the road: the pieces go with whoever ran through)
+//   arch.step(dt); arch.draw()       arch.burst(speed) (m/s along the road: the pieces fly on ahead of whoever ran through)
 //   arch.fold(); arch.end()          arch.state 'up' | 'burst' | 'folding' | 'gone'
 export const ARCH = Object.freeze({
   cell: 1.2, legs: 6, rows: 3, thick: 0.7, // the size of a check (m), checks in a leg, rows in the beam, its depth
@@ -19,7 +19,8 @@ export function checksOf(width, A = ARCH) {
   const out = [], out2 = width / 2 + A.curb, c = A.cell, n = Math.round((2 * out2 + c) / c), w = (2 * out2 + c) / n, top = A.legs * c;
   for (const side of [-1, 1]) for (let i = 0; i < A.legs; i++) out.push({ u: side * out2, h: (i + 0.5) * c, w: c, t: c, d: c, color: i % 2 ? PAPER : INK, leg: true });
   for (let r = 0; r < A.rows; r++) for (let i = 0; i < n; i++) out.push({ u: -out2 - c / 2 + (i + 0.5) * w, h: top + (r + 0.5) * c, w, t: c, d: A.thick, color: (r + i) % 2 ? INK : PAPER, leg: false });
-  for (const h of [top - 0.17, top + A.rows * c + 0.17]) out.push({ u: 0, h, w: 2 * out2 + c + 0.3, t: 0.34, d: A.thick + 0.25, color: h > top ? GOLD : RIM, leg: false });
+  const long = (2 * out2 + c + 0.3) / 5; // (its colored edges, in five pieces: they fly too)
+  for (const h of [top - 0.17, top + A.rows * c + 0.17]) for (let i = 0; i < 5; i++) out.push({ u: (i - 2) * long, h, w: long, t: 0.34, d: A.thick + 0.25, color: h > top ? GOLD : RIM, leg: false });
   // (and the line on the road)
   const across = Math.round(width / A.line), l = width / across;
   for (let r = 0; r < 2; r++) for (let i = 0; i < across; i++) out.push({ u: -width / 2 + (i + 0.5) * l, a: (r - 0.5) * A.line, h: 0.075, w: l, t: 0.03, d: A.line, color: (r + i) % 2 ? PAPER : INK, line: true });
@@ -55,7 +56,7 @@ export function createArch(env, { route, s, width }) {
     draw() {
       if (state === 'gone') { if (dirty) { for (let i = 0; i < bits.length; i++) block.hide(i); gold?.hide(0); dirty = false; } return; }
       const up = state === 'up' ? (t >= ARCH.riseS ? 1 : Math.max(0.01, ease(t / ARCH.riseS))) : state === 'folding' ? Math.max(0.01, 1 - (since / ARCH.foldS) ** 2) : 1;
-      if (gold) gold.put(0, coin.x, state === 'burst' ? coin.y : base + (coin.y - base) * up, coin.z, t * 2.2, ARCH.coin * (state === 'burst' ? Math.max(0.01, 1 - since / 1.1) : up));
+      if (gold) gold.put(0, coin.x, state === 'burst' ? coin.y : base + (coin.y - base) * up, coin.z, t * 2.2, ARCH.coin * (state === 'burst' ? Math.max(0.01, 1 - (since / 1.5) ** 3) : up));
       if (!dirty) return;
       dirty = false;
       for (let i = 0; i < bits.length; i++) {
@@ -74,15 +75,15 @@ export function createArch(env, { route, s, width }) {
     burst(speed = 20) {
       if (state !== 'up') return;
       arch.state = state = 'burst'; since = 0; dirty = true;
-      const fx = Math.sin(mid.heading), fz = -Math.cos(mid.heading), along = Math.min(22, speed * 0.55), r = env.rand;
+      const fx = Math.sin(mid.heading), fz = -Math.cos(mid.heading), along = Math.max(8, speed), r = env.rand;
       for (const b of bits) {
         if (b.line) continue;
-        const go = b.leg ? 0 : along * (0.4 + 0.9 * r()), side = b.leg ? 0 : (r() - 0.5) * 7;
-        b.vx = fx * go - fz * side; b.vz = fz * go + fx * side; b.vy = b.leg ? 9 + 5 * r() : 3 + 9 * r();
+        const go = b.leg ? 0 : along * (0.8 + 0.8 * r()), side = b.leg ? 0 : (r() - 0.5) * 9;
+        b.vx = fx * go - fz * side; b.vz = fz * go + fx * side; b.vy = b.leg ? 9 + 5 * r() : 2 + 9 * r();
         const ax = r() - 0.5, ay = r() - 0.5, az = r() - 0.5, l = Math.hypot(ax, ay, az) || 1;
         b.ax = ax / l; b.ay = ay / l; b.az = az / l; b.w = 3 + 8 * r(); b.a = 0; b.life = b.leg ? 0.9 + 0.4 * r() : 1.2 + 0.9 * r();
       }
-      coin.vy = 9; coin.vx = fx * along; coin.vz = fz * along;
+      coin.vy = 5; coin.vx = fx * along * 1.7; coin.vz = fz * along * 1.7; // (on ahead, to where the gold comes down)
     },
     fold() { if (state === 'up') { arch.state = state = 'folding'; since = 0; dirty = true; } },
     end() { block.free(); gold?.free(); arch.state = state = 'gone'; },

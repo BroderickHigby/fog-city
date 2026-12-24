@@ -22,11 +22,12 @@ export const RIVAL = Object.freeze({
   jamM: 90, jamS: 2.5, // (or they stand this near for so long: behind the cars that wait behind it)
   // THE PACE (m/s, m/s2): whoever drives `keen` (38 mph) or more races it, and it waits for them by up to `wait`; from anybody
   // slower it runs away at its own pace. Faster than `sure` (67 mph) nobody loses.
-  own: 17.6, most: 53, pull: 12.5, brake: 9, keen: 17.1, sure: 30, wait: 7, least: 12,
+  own: 17.6, most: 53, pull: 12.5, brake: 9, keen: 17.1, sure: 30, wait: 9, least: 8, graceS: 5, // (held up for a moment: still a racer)
   lead: 7, nose: -3.8, goodNose: 2.4, turn: 0.46, late: 0.9, // it leads by so much (m); from half way on it falls back to this
-  goodDay: 0.17, // on a good day of its own (this often, never in a first race) it wins by a nose against a player who does not floor it
+  goodDay: 0.12, // on a good day of its own (this often, never in a first race) it wins by a nose against a player who does not floor it
   // THE PAY (cents) and the rain
   win: 1500, coins: 25, place: 200, second: 6, rainS: 1.15, rainM: 9, apart: 4.2,
+  sooner: 0.27, // the arch bursts so long before one is under it (s): the camera is behind the car, and it should be seen
   waitS: 12, // so long after the wagon's finish the player may still come through (s)
   offS: 3.5, // away from the race for so long: it goes on alone (s)
   tail: 4.5,
@@ -47,10 +48,10 @@ const WIN = cue('win', 0.2, [587.33, 739.99, 880, 1174.66, 1479.98].map((hz, i) 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 /**
  * The speed the wagon wants (m/s). `way`: how much of the course whoever leads has done (0..1); `gap`: the wagon is so far ahead (m);
- * `speed`: the player's of the last second; `good`: it has one of its good days.
+ * `speed`: the player's of the last second; `keen`: they race it; `good`: it has one of its good days.
  */
-export function paceOf({ way, gap, speed, good = false }, R = RIVAL) {
-  const keen = speed >= R.keen, end = good && speed < R.sure ? R.goodNose : R.nose, k = clamp((way - R.turn) / (R.late - R.turn), 0, 1);
+export function paceOf({ way, gap, speed, keen = speed >= RIVAL.keen, good = false }, R = RIVAL) {
+  const end = good && speed < R.sure ? R.goodNose : R.nose, k = clamp((way - R.turn) / (R.late - R.turn), 0, 1);
   const lead = keen ? R.lead + (end - R.lead) * k * k * (3 - 2 * k) : R.lead;
   return clamp(speed + 1.3 * (lead - gap), keen ? Math.max(R.least, speed - R.wait) : R.own, R.most);
 }
@@ -116,7 +117,7 @@ export const rival = Object.freeze({
     const trail = Array.from({ length: TRAIL }, () => ({ x: 0, y: 0, z: 0, t: -9 }));
     const good = raced > 0 && env.rand() < RIVAL.goodDay;
     let phase = 'wait', t = 0, since = 0, pace = 0, want = 0, fire = 0, puff = 1, shown = 1, ended = null, there = true, over = false;
-    let ps = at.s0, pd = 0, ws = s, gap = s - at.s0, speed = 0, off = 0, first = null, theirs = null, look = 0, stopAt = Infinity, laid = 0, rain = null, passedAt = null, jam = 0;
+    let ps = at.s0, pd = 0, ws = s, gap = s - at.s0, speed = 0, off = 0, first = null, theirs = null, look = 0, stopAt = Infinity, laid = 0, rain = null, passedAt = null, jam = 0, keen = 0, taken = 0;
 
     const has = () => there && (there = !wagon.taken && !wagon.gone && Math.abs(wagon.state.x) < 5e4 && env.traffic.vehicles.includes(wagon));
     /** Where along the road, and how far off it, the player is; and whether they come this way. */
@@ -163,7 +164,7 @@ export const rival = Object.freeze({
       const side = clamp((line - u) * 2.6, -4.4, 4.4);
       u += side * dt;
       const way = (Math.max(ws, ps) - s) / (goal.s - s);
-      if (first === null) want = paceOf({ way, gap, speed, good });
+      if (first === null) want = paceOf({ way, gap, speed, keen: keen > 0, good });
       else want = first === 'wagon' ? 15 : Math.max(9, 17 - since * 2); // (it is over: it rolls out)
       if (stopAt < Infinity) want = Math.min(want, Math.sqrt(2 * 7 * Math.max(0, stopAt - 6)));
       // (the player right in front of it, in its own lane: it does not push)
@@ -197,7 +198,7 @@ export const rival = Object.freeze({
     function burn(dt) {
       let to = 0;
       if (phase === 'race' && first === null) {
-        const way = (Math.max(ws, ps) - s) / (goal.s - s), tired = way > RIVAL.turn && !good && speed >= RIVAL.keen;
+        const way = (Math.max(ws, ps) - s) / (goal.s - s), tired = way > RIVAL.turn && !good && keen > 0;
         to = since < 1.6 ? 1 : tired ? (Math.sin(t * 17) + Math.sin(t * 7.3) > 0.7 ? 0.55 : 0.12) : 0.62; // (it coughs)
       }
       fire += (to - fire) * Math.min(1, dt * (to > fire ? 20 : phase === 'wait' ? 3.2 : 3.4));
@@ -216,8 +217,9 @@ export const rival = Object.freeze({
     function finish(who, car) {
       if (first === null) {
         first = who; since = 0;
-        arch.burst(who === 'player' ? car.speed : pace);
-        env.actors.confetti.burst(arch.x, arch.high - 2, arch.z, { n: 90, up: 9, out: 9, size: 0.34, along: [Math.sin(at.heading) * 9, -Math.cos(at.heading) * 9] });
+        const v = who === 'player' ? Math.abs(car.speed) : pace, h = route.at(goal.s).heading, p = route.at(goal.s + 5);
+        arch.burst(v);
+        env.actors.confetti.burst(p.x, arch.high - 4, p.z, { n: 110, up: 7, out: 9, size: 0.36, along: [Math.sin(h) * v * 1.5, -Math.cos(h) * v * 1.5] });
         env.crowd.loud(arch.x, arch.z);
         env.traffic.scene([]);
         env.sound.play(who === 'player' ? WIN : TOOT, who === 'player' ? null : wagon.state);
@@ -233,6 +235,7 @@ export const rival = Object.freeze({
         t += dt; since += dt;
         const v = Math.abs(car.speed), with_ = place(car);
         speed += (v - speed) * Math.min(1, dt * 1.6);
+        keen = speed >= RIVAL.keen ? RIVAL.graceS : keen - dt;
         arch.step(dt);
         if (has()) {
           if (phase === 'wait') { ws = s; gap = s - ps; } else drive(dt, car);
@@ -249,9 +252,10 @@ export const rival = Object.freeze({
           return null;
         }
         // (who is under the arch first, by the metre of the road)
-        if (first === null && there && ws >= goal.s && !(with_ && ps >= goal.s)) finish('wagon', car);
-        if (theirs === null && with_ && ps >= goal.s && ps < goal.s + 60) { finish('player', car); const n = theirs === 1 ? RIVAL.coins : RIVAL.second; rain = { s: null, apart: null, left: n, n }; }
-        if (theirs !== null) return (!rain.left && !loot.left) || t - passedAt > 9 || (t - passedAt > 4 && !with_) ? end('joined') : null;
+        const mine = with_ && ps + Math.min(11, v * RIVAL.sooner) >= goal.s && ps < goal.s + 60;
+        if (first === null && there && !mine && ws + Math.min(11, pace * RIVAL.sooner) >= goal.s) finish('wagon', car);
+        if (theirs === null && mine) { finish('player', car); const n = theirs === 1 ? RIVAL.coins : RIVAL.second; rain = { s: null, apart: null, left: n, n }; }
+        if (theirs !== null) return (taken = rain.left || loot.left ? 0 : taken + dt) > 0.4 || t - passedAt > 9 || (t - passedAt > 4 && !with_) ? end('joined') : null;
         // (turned off, turned round, or stands: the wagon shrugs and goes on alone)
         off = with_ && v > 2 ? 0 : off + dt;
         if (off > RIVAL.offS || (first === 'wagon' && since > RIVAL.waitS)) {
