@@ -175,7 +175,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     }
     if (material.name === 'glass') finishGlass(material, convertible);
     // (the lower bumper and the floor were so black that the tires beside them did not show)
-    if (material.name === 'trim_black') material.color.setScalar(2.4);
+    // (only the taxi draws this trim from a picture on a white base: the supercar's black is the color itself)
+    if (material.name === 'trim_black') material.color.multiplyScalar(material.map ? 2.4 : 1.4);
     if (material.name === 'underbody') material.color.multiplyScalar(1.6);
   });
   const shell = model.getObjectByName('body');
