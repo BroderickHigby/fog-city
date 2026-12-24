@@ -1831,10 +1831,12 @@ async function start() {
     pos=next.nearest(car.x, car.z);
     instruments.setRoute(next);
   }
-  function recoverCab(safePose, { keepMenu = false } = {}) {
+  // (`selfDriving`: the game puts its own driver back on free road, the player did nothing. A menu that is open stays open,
+  // and "Drive me there" goes on along the same way: it used to give the wheel back in the middle of the street, 2026-12-24)
+  function recoverCab(safePose, { selfDriving = false } = {}) {
     const p = safePose ?? recoveryPose(car, roads, world, ground, nearbyObjects);
     if (!p) { menu(false); return false; }
-    if (autopilot) chooseMode('driver');
+    if (autopilot && !selfDriving) chooseMode('driver');
     cancelDriverDoor();
     if (walking.player) { walking.enter(); syncWalkingControls(); }
     tourStall.reset();
@@ -1858,7 +1860,7 @@ async function start() {
     keyPedal = 0;
     cameraInput.clear();
     chase(car,0,true);
-    if (!keepMenu) menu(false);
+    if (!selfDriving) menu(false);
     lastHud = -1;
     return true;
   }
@@ -2509,7 +2511,7 @@ async function start() {
         .map(person => ({x:person.x, z:person.z, r:.35}));
       const open = clearTourLane(navigation, pos.s, stop, world, ground,
         point => [...nearbyObjects(point), ...beachCarBarrier(point), ...people]);
-      if (open && recoverCab(open, { keepMenu: true })) return; // (the player may be reading the menu while the cab stands in traffic)
+      if (open && recoverCab(open, { selfDriving: true })) return;
     }
     const before = car,
       previousSuspension = suspension,
