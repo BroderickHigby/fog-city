@@ -5,7 +5,7 @@
 import { fingersFor, layoutProblems, DEVICES } from './touch-core.mjs';
 import { StepFailed, sleep } from './session.mjs';
 
-const IDS = { steer: 1, drive: 2, 'key:drift': 3, 'key:shift': 4, 'key:w': 5, 'key:s': 6, tap: 9 };
+const IDS = { steer: 1, drive: 2, 'key:drift': 3, 'key:shift': 4, 'key:w': 5, 'key:s': 6, 'key:rocket': 7, tap: 9 };
 
 export class TouchPlayer {
   constructor(s, device) {

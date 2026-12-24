@@ -249,7 +249,7 @@ function race(course, name = 'android-landscape') {
         let looked = false;
         const v = await s.drive('the finish line', { kind: 'race' }, (v) => !RACING.includes(v.race.phase), { sim: 900, progress: (v) => v.race.s, stall: 75,
           fail: (v) => { if (!looked && v.race.s > 400) { looked = true; s.hands.look('racing').catch(() => {}); } return null; } });
-        return { seconds: +v.race.seconds.toFixed(1), metres: Math.round(v.race.s), respawns: v.race.respawns };
+        return { seconds: +v.race.seconds.toFixed(1), metres: Math.round(v.race.s), respawns: v.race.respawns, rockets: v.race.rockets };
       });
       if (!raced.ok) return;
       await s.step('The result card, and back to the fares', async () => {

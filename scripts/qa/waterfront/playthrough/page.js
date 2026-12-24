@@ -16,7 +16,7 @@
 //    car, backs off when it is stuck and presses R when that does not help, as a player would.
 //  - Watch: every look is a sample; a car that stands when asked to go, a jump across the map, water,
 //    a flip and a fare that ends unpaid are findings with the place they happened at.
-/* global clamp, wrap, SKILLS, seeded, varySkill, driveInput, alongPath, planAround, nosePlan, OFF_PATH_M, padFor, createStuck, stepStuck, shiftTotal, withoutLoopPay */
+/* global clamp, wrap, SKILLS, seeded, varySkill, driveInput, alongPath, planAround, nosePlan, OFF_PATH_M, rocketTarget, padFor, createStuck, stepStuck, shiftTotal, withoutLoopPay */
 const HZ = 60, DT = 1 / HZ;
 const realNow = performance.now.bind(performance);
 const realRaf = window.requestAnimationFrame.bind(window);
@@ -244,6 +244,27 @@ const bot = (pt.bot = {
     return i;
   },
 });
+/**
+ * Whether the driver presses Rocket now: one is loaded and a rival who is still racing is ahead of his nose. The rockets
+ * that went are counted from the launcher (bot.rockets, in the record of a race). A press of a second that fires nothing
+ * is a finding: the button, the key or the pad did not reach the game.
+ */
+function fires(i, w, skill) {
+  const info = w.rockets?.info?.(), l = info?.armed ? info.launcher : null;
+  if (bot.rockets?.race !== i.race.raceId) bot.rockets = { race: i.race.raceId, fired: 0, rounds: l?.rounds ?? 0, last: -Infinity, asked: null, lost: false };
+  const seen = bot.rockets;
+  if (!l || i.race.phase !== 'racing') { seen.asked = null; return false; }
+  if (l.rounds < seen.rounds) { seen.fired += seen.rounds - l.rounds; seen.last = i.simTick; seen.asked = null; }
+  seen.rounds = l.rounds;
+  const f = i.race.field, dax = i.race.dax, away = new Set([...(f.out ?? []).map((o) => o.key), ...Object.keys(f.crossed ?? {}), ...(!dax || dax.out || dax.gone ? ['race:dax'] : [])]);
+  const rivals = [{ key: 'race:dax', ...dax?.pose }, ...(f.cars ?? [])].filter((q) => !away.has(q.key));
+  // (one at a time: he looks where the last one goes)
+  const go = Boolean(skill.rockets && l.ready && i.simTick - seen.last > .75 * HZ && !i.suspension?.tumble && rocketTarget(i.car, rivals));
+  if (!go) seen.asked = null;
+  else if (seen.asked === null) seen.asked = i.simTick;
+  else if (i.simTick - seen.asked > HZ && !seen.lost) { seen.lost = true; finding('rocket-lost', i, { rounds: l.rounds, seconds: 1 }); }
+  return go;
+}
 /** Put an input on the pad (with any taps still held). */
 function show(input, i) {
   // (pt.sink(input, info): a scenario's own hands take the bot's input, as touches for example; the pad rests)
@@ -394,6 +415,7 @@ function think(i, w) {
     input.boost = Boolean(skill.boost && i.race.m3.boost.pips >= 1 && !i.race.m3.boost.firing && bend < .12 && v > 14 && d.limit > v + 4 && plan.free && !plan.lead);
     const near = path(26), turn = near ? Math.abs(wrap(near.heading - c.heading)) : 0;
     input.drift = Boolean(skill.drift && v > 15 && turn > .7);
+    input.rocket = fires(i, w, skill);
   }
   // Pulling out from behind a parked car close in front (a won car set down behind the taxi): with too little room
   // to steer out round it, back up straight first, as a player does, twice at most in half a minute.
@@ -590,7 +612,7 @@ pt.view = () => {
       booking: i.booking && { pickup: i.booking.pickup, drop: i.booking.drop, pickupPoint: i.booking.pickupPoint, dropPoint: i.booking.dropPoint }, passenger: i.passenger?.state ?? null },
     earnings: withoutLoopPay(i.earnings, loopPay), receipt: i.lastReceipt,
     race: { phase: r.phase, course: r.course.id, level: r.course.level ?? 0, finish: r.course.finish, s: r.player.best, seconds: r.raceSeconds, races: r.races, wins: r.wins, losses: r.losses, winner: r.winner, how: r.how,
-      result: r.field.result, order: r.field.order, respawns: r.m3.respawns, help: Boolean(r.m3.help?.offer), tune: Boolean(r.raceTune), locked: r.locked, brakesHeld: r.brakesHeld, notice: r.notice, banner: r.banner,
+      result: r.field.result, order: r.field.order, respawns: r.m3.respawns, rockets: bot.rockets?.fired ?? 0, help: Boolean(r.m3.help?.offer), tune: Boolean(r.raceTune), locked: r.locked, brakesHeld: r.brakesHeld, notice: r.notice, banner: r.banner,
       worldHold: r.worldHold, views: r.field.views?.length ?? 0, viewsLoaded: (r.field.views ?? []).filter((v) => v.loaded).length, menu: r.field.menu, deltaCents: r.deltaCents },
     autopilot: i.autopilot, autopilotEnded: i.autopilotEnded, waterCrash: i.waterCrash?.phase ?? null,
     cityLoad: { settled: i.cityLoad.settled, tiles: i.cityLoad.drawn.length, missing: i.cityLoad.landmarksMissing },

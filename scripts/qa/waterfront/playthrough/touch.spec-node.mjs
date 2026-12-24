@@ -31,6 +31,9 @@ test('the drive stick: gas up, brake down while rolling, Drift at a standstill, 
   assert.equal(driveStick({ throttle: 1 }, 20, { race: true }).drive, 0);
   assert.ok(driveStick({ brake: 1 }, 20, { race: true }).drive < 0);
   assert.deepEqual(driveStick({ foot: true, forward: 1 }, 0), { drive: 0, buttons: [] });
+  // (a race's Rocket button: the right thumb leaves Boost for it, and never the brake)
+  assert.deepEqual(driveStick({ throttle: 1, rocket: true, boost: true }, 20, { race: true, tune: true }), { drive: 0, buttons: ['rocket'] });
+  assert.deepEqual(driveStick({ brake: 1, rocket: true }, 20, { race: true, tune: true }).buttons, []);
 });
 
 test('on foot the left stick walks and turns as the bot asked, with one thumb', () => {

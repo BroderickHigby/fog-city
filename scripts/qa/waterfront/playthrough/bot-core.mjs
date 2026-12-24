@@ -11,15 +11,15 @@ export const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
  * How well a bot drives. `top` m/s on a straight street, `raceTop` in a race, `lat` m/s^2 of side grip it
  * dares in a bend, `brake` m/s^2 it plans its braking at, `react` sim ticks between its looks at the road,
  * `wobble` rad of steering error that comes and goes, `passes`: goes round a slower car, `patience` s it waits
- * in a queue of standing traffic before it pulls out round it.
+ * in a queue of standing traffic before it pulls out round it, `rockets`: fires at a rival ahead.
  */
 export const SKILLS = Object.freeze({
   // A first-time player: slow, late to react, wobbly.
-  novice: Object.freeze({ top: 13, raceTop: 24, lat: 3.2, brake: 3.0, react: 12, wobble: .05, passes: false, drift: false, boost: false, patience: 20 }),
+  novice: Object.freeze({ top: 13, raceTop: 24, lat: 3.2, brake: 3.0, react: 12, wobble: .05, passes: false, drift: false, boost: false, rockets: false, patience: 20 }),
   // Most players.
-  average: Object.freeze({ top: 16, raceTop: 31, lat: 5.0, brake: 4.5, react: 8, wobble: .025, passes: true, drift: false, boost: true, patience: 7 }),
+  average: Object.freeze({ top: 16, raceTop: 31, lat: 5.0, brake: 4.5, react: 8, wobble: .025, passes: true, drift: false, boost: true, rockets: true, patience: 7 }),
   // Somebody who plays driving games.
-  expert: Object.freeze({ top: 20, raceTop: 44, lat: 7.5, brake: 6.5, react: 4, wobble: 0, passes: true, drift: true, boost: true, patience: 1.5 }),
+  expert: Object.freeze({ top: 20, raceTop: 44, lat: 7.5, brake: 6.5, react: 4, wobble: 0, passes: true, drift: true, boost: true, rockets: true, patience: 1.5 }),
 });
 
 /** A seeded random number source: mulberry32. */
@@ -285,9 +285,24 @@ export function nosePlan(car, things, opt = {}) {
 }
 
 /**
+ * The rival a driver fires a rocket at: ahead of his nose, `near` to `far` m away and within `cone` rad of it (a player
+ * waits until the rival is in the middle of the picture), the nearest of them; null when there is none.
+ * c: { x, z, heading }; rivals: [{ key, x, z }] still in the race.
+ */
+export function rocketTarget(c, rivals, { near = 24, far = 60, cone = .1 } = {}) {
+  let best = null, bestAt = Infinity;
+  for (const r of rivals) {
+    const dx = r.x - c.x, dz = r.z - c.z, d = Math.hypot(dx, dz);
+    if (d < near || d > far || d >= bestAt || Math.abs(wrap(Math.atan2(dx, -dz) - c.heading)) > cone) continue;
+    best = r; bestAt = d;
+  }
+  return best;
+}
+
+/**
  * The gamepad for a driver's input, as main.js manualInput reads a pad (0.1 dead zone on the stick, RT gas, LT
  * brake then reverse, RB handbrake) or, with `race`, as race/input.mjs raceKeys reads it (stick dead zone .1 to
- * .95 with a 1.5 response, triggers with a .05 dead zone, LT brake, RB drift, LB boost).
+ * .95 with a 1.5 response, triggers with a .05 dead zone, LT brake, RB drift, LB boost, Y a rocket).
  * `speed` is the car's speed along its nose, below 0 when it rolls backwards.
  * Returns { axes: [steer, 0, 0, 0], buttons: { index: value } }.
  */
@@ -300,7 +315,7 @@ export function padFor(input, race = false, speed = 0) {
     // go below a crawl, and the gas stops a car that rolls backwards)
     const lt = input.reverse ? trig(input.reverse) : input.brake > 0 && speed > .6 ? trig(input.brake) : 0;
     const gas = !input.reverse && input.brake > 0 && speed < -.6 ? input.brake : input.throttle ?? 0;
-    return { axes: [axis, 0, 0, 0], buttons: { 4: input.boost ? 1 : 0, 5: input.drift ? 1 : 0, 6: lt, 7: lt ? 0 : trig(gas) } };
+    return { axes: [axis, 0, 0, 0], buttons: { 3: input.rocket ? 1 : 0, 4: input.boost ? 1 : 0, 5: input.drift ? 1 : 0, 6: lt, 7: lt ? 0 : trig(gas) } };
   }
   const axis = s === 0 ? 0 : Math.sign(s) * (.1 + .9 * Math.abs(s));
   // LT is the signed pedal: it brakes a car that rolls forward and then reverses it. To stand still, and to stop a car

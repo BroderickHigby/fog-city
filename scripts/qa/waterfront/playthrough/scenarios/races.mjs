@@ -124,7 +124,7 @@ export async function raceOnce(s, label, { north = false } = {}) {
   const race = await s.step(`${label}: race to the line`, async () => {
     const v = await s.drive('the finish line', { kind: 'race' }, (v) => !RACING.includes(v.race.phase),
       { sim: 900, progress: (v) => v.race.s, stall: 75 });
-    return { seconds: +v.race.seconds.toFixed(1), metres: Math.round(v.race.s), respawns: v.race.respawns, phase: v.race.phase, rivalsOut: await s.eval(rivalsOut) };
+    return { seconds: +v.race.seconds.toFixed(1), metres: Math.round(v.race.s), respawns: v.race.respawns, rockets: v.race.rockets, phase: v.race.phase, rivalsOut: await s.eval(rivalsOut) };
   });
   if (!race.ok) return { ok: false };
   const result = await s.step(`${label}: the result card and the purse`, async () => {
