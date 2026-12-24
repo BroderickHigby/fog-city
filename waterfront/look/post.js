@@ -9,6 +9,8 @@
 import * as T from 'three';
 import { createBloom } from './bloom.js';
 import { createSpeedBlur } from './speed-blur.js';
+import { GATE_FOG_GLSL } from './gate-fog.js';
+import { FAR_SHADOW_GLSL } from './far-shadow.js';
 
 const VERT = /* glsl */`
 varying vec2 vUv;
@@ -112,8 +114,11 @@ uniform mat3 uViewToWorld;
 uniform vec3 uEye;
 uniform vec4 uMist;     // extra fog a metre, wrapped drift xz, height it thins over (m)
 uniform vec3 uMistColor; // display colour: the scene fog's
+uniform vec3 uCloudShade; // cloud shadows on the ground: strength, wrapped drift xz
 vec3 toLin(vec3 c) { return pow(max(c, 0.0), vec3(2.2)); }
 vec3 toDisp(vec3 c) { return pow(max(c, 0.0), vec3(1.0 / 2.2)); }
+${GATE_FOG_GLSL}
+${FAR_SHADOW_GLSL}
 void main() {
   vec3 c = texture2D(tColor, vUv).rgb;
   if (uFinish.z > 0.0) {
@@ -127,11 +132,18 @@ void main() {
   }
   float d = texture2D(tDepth, vUv).x;
   vec3 lin = toLin(c);
+  vec3 P = viewPos(vUv, viewZAt(vUv)), across = dFdx(P), up = dFdy(P);
   if (d < 0.99999) {
-    vec3 P = viewPos(vUv, viewZAt(vUv));
     float dist = -P.z;
     float fog = 1.0 - exp(-pow(uFinish.w * dist, 2.0));
     if (uFinish.x > 0.5) lin *= mix(pow(texture2D(tAo, vUv).r, uFinish.y), 1.0, fog);
+    if (uCast.w > 0.0) lin = castShade(lin, uEye + uViewToWorld * P, uViewToWorld * normalize(cross(across, up)), 1.0 - fog);
+    if (uCloudShade.x > 0.0) {
+      // The clouds' shadows cross the city with the wind: a third darker and a little bluer.
+      vec2 at = (uEye + uViewToWorld * P).xz / 3400.0 + uCloudShade.yz;
+      float under = smoothstep(0.5, 0.64, texture2D(tNoise, at).r);
+      lin *= mix(vec3(1.0), vec3(0.64, 0.69, 0.77), under * uCloudShade.x * (1.0 - fog));
+    }
     if (uSunAir.w > 0.0) {
       // Looking toward the sun the air itself is lit: streets fade into warm light, away from it they stay clear.
       float mu = max(dot(normalize(P), uSunView.xyz), 0.0);
@@ -146,6 +158,11 @@ void main() {
       float low = exp(-max(mid.y - uEye.y + 2.0, 0.0) / uMist.w);
       lin = mix(lin, toLin(uMistColor), 1.0 - exp(-uMist.x * smoothstep(0.38, 0.72, bank) * low * max(reach - 8.0, 0.0)));
     }
+  }
+  if (uGate.x > 0.0) {
+    vec3 V = viewPos(vUv, -1.0);
+    float reach = d < 0.99999 ? -viewZAt(vUv) : 30000.0;
+    lin = gateFog(lin, uEye, uViewToWorld * V, reach, uFinish.w, toLin(uMistColor));
   }
   if (uBloom > 0.0) {
     vec3 glow = texture2D(tBloom, vUv).rgb * uBloom;
@@ -181,7 +198,9 @@ export function createPost(renderer, settings) {
   const composite = pass(COMPOSITE_FRAG, { ...depthUniforms(), tColor: { value: null }, tAo: { value: null }, uTexel: { value: new T.Vector2() },
     uFinish: { value: new T.Vector4() }, uGrade: { value: new T.Vector2(1, 1) }, uDebug: { value: 0 },
     tBloom: { value: null }, uBloom: { value: 0 }, uSunAir: { value: new T.Vector4() }, uSunView: { value: new T.Vector4(0, 1, 0, 8) },
-    tNoise: { value: null }, uViewToWorld: { value: new T.Matrix3() }, uEye: { value: new T.Vector3() }, uMist: { value: new T.Vector4(0, 0, 0, 30) }, uMistColor: { value: new T.Vector3() } });
+    tNoise: { value: null }, uViewToWorld: { value: new T.Matrix3() }, uEye: { value: new T.Vector3() }, uMist: { value: new T.Vector4(0, 0, 0, 30) }, uMistColor: { value: new T.Vector3() },
+    uCloudShade: { value: new T.Vector3() }, tCast: { value: null }, uCast: { value: new T.Vector4() }, uCastNear: { value: new T.Matrix4() }, uCastEdge: { value: 0.06 },
+    uGate: { value: new T.Vector4() }, uGateLit: { value: new T.Vector3() }, uGateShade: { value: new T.Vector3() } });
   const bloom = createBloom(renderer), sunView = new T.Vector3(), rgb = {};
   const speedBlur = createSpeedBlur(renderer, pass, settings);
   let size = [0, 0, 0, 0];
@@ -231,7 +250,8 @@ export function createPost(renderer, settings) {
   }
 
   /** Finish the picture to the screen (or to `out`, for the cinema passes). fogDensity: the scene's FogExp2 density (0 without fog).
-   * air: { bloom, sunAir: { color, strength, tight }, sunDir, mist: { amount, height, noise, drift, color } }, each part optional. */
+   * air: { bloom, sunAir: { color, strength, tight }, sunDir, mist: { amount, height, drift }, clouds: { strength, drift },
+   * gate: { amount, top, drift, lit, shade }, noise, fogColor }, each part optional; the last three need the noise. */
   function finish(camera, fogDensity, out = null, air = null) {
     const s = settings();
     const [w, h, aw, ah] = size;
@@ -269,14 +289,31 @@ export function createPost(renderer, settings) {
       sunView.copy(air.sunDir).transformDirection(camera.matrixWorldInverse);
       c.uSunView.value.set(sunView.x, sunView.y, sunView.z, sunAir.tight);
     }
-    const mist = air?.mist?.noise ? air.mist : null;
+    const noise = air?.noise ?? null, mist = noise && air.mist, clouds = noise && air.clouds, gate = noise && air.gate;
     c.uMist.value.x = mist ? mist.amount : 0;
-    if (mist) {
-      c.uMist.value.set(mist.amount, mist.drift.x, mist.drift.y, mist.height);
-      c.tNoise.value = mist.noise;
+    c.uCloudShade.value.x = clouds ? clouds.strength : 0;
+    c.uGate.value.x = gate ? gate.amount : 0;
+    if (mist) c.uMist.value.set(mist.amount, mist.drift.x, mist.drift.y, mist.height);
+    if (clouds) c.uCloudShade.value.set(clouds.strength, clouds.drift.x, clouds.drift.y);
+    if (gate) {
+      c.uGate.value.set(gate.amount, gate.top, gate.drift.x, gate.drift.y);
+      c.uGateLit.value.set(gate.lit.r, gate.lit.g, gate.lit.b);
+      c.uGateShade.value.set(gate.shade.r, gate.shade.g, gate.shade.b);
+    }
+    const cast = air?.cast ?? null;
+    c.uCast.value.w = cast ? cast.strength : 0;
+    if (cast) {
+      c.tCast.value = cast.texture;
+      c.uCast.value.set(cast.sun.x, cast.sun.y, cast.sun.z, cast.strength);
+      c.uCastNear.value.copy(cast.near); c.uCastEdge.value = s.shadow.edge;
+    }
+    if (mist || clouds || gate || cast) {
       c.uViewToWorld.value.setFromMatrix4(camera.matrixWorld);
       c.uEye.value.setFromMatrixPosition(camera.matrixWorld);
-      mist.color.getRGB(rgb, T.SRGBColorSpace);
+    }
+    if (mist || clouds || gate) {
+      c.tNoise.value = noise;
+      air.fogColor.getRGB(rgb, T.SRGBColorSpace);
       c.uMistColor.value.set(rgb.r, rgb.g, rgb.b);
     }
     renderer.setRenderTarget(out);
