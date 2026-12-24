@@ -46,7 +46,7 @@ import { createControls } from './controls.js';
 import { createHud } from './hud.js';
 import { createCredits } from './credits.js';
 import { createResults } from './results.mjs';
-import { createGovernor } from './governor.mjs';
+import { createSizes } from './governor.mjs';
 import { watchGraphics } from './graphics-lost.mjs';
 import { createSound } from './sound.js';
 import { createTrace } from './trace.js';
@@ -63,8 +63,8 @@ const drives = query.get('drive') === '1', minutes = number('minutes', 0), shado
 // elsewhere has another paint here.
 const DRAWN = Object.freeze({ 'taxi-sedan': 'longshore-roadster', 'utility-suv': 'longshore-roadster', 'short-pickup': 'longshore-roadster', 'compact-hatch': 'riptide-spider', sedan: 'riptide-spider', 'bay-fastback': 'riptide-spider' });
 const PAINT = Object.freeze({ lark: '#e6e3da', boone: '#5f4bb6' }), drawn = (entry) => ({ ...entry, model: DRAWN[entry.model] ?? entry.model, paint: PAINT[entry.id] ?? entry.paint });
-const PICTURE = 'fogcity.phone.picture'; // (the size of the picture that this device holds at 60 frames a second)
-const BUILD = new URL(import.meta.url).pathname.split('/').pop(); // (another build draws at another price: it finds the size anew)
+const PICTURE = 'fogcity.phone.picture'; // (the sizes of the picture that this device holds at 60 frames a second)
+const BUILD = new URL(import.meta.url).pathname.split('/').pop(); // (another build draws at another price: it finds the sizes anew)
 const ahead = window.__ahead ?? null; // (the website asks for the files of the start itself: ahead.mjs)
 const parts = query.has('parts') ? new Set(query.get('parts').split(',').filter(Boolean)) : null;
 
@@ -110,7 +110,7 @@ async function boot() {
   const view = createScene($('view'), { ratio: number('ratio', 3), pixels: number('pixels', undefined), shadows, plainShadows: query.get('shadows') === 'three' }), { renderer, scene, camera } = view;
   // As many pixels as this device can show 60 times a second; it starts with what it found the last time.
   let picture = null; try { picture = JSON.parse(localStorage.getItem(PICTURE) ?? 'null'); if (picture?.of !== BUILD) picture = null; } catch { /* storage is optional */ }
-  const governor = query.has('pixels') ? null : createGovernor({ most: view.most, first: view.first, saved: picture });
+  const governor = query.has('pixels') ? null : createSizes({ most: view.most, first: view.first, saved: picture });
   if (governor) { view.pixels = governor.pixels; view.onResize = () => { governor.most = view.most; view.pixels = governor.pixels; }; }
   let session = null; try { session = sessionStorage; } catch { /* storage is optional */ }
   watchGraphics({ canvas: renderer.domElement, page: document, store: session, reopen: () => { trace.step('reopen'); location.reload(); }, fail });
@@ -248,8 +248,7 @@ async function boot() {
     else if ((a && !padA) || (menu && !padMenu)) { if (held) hold(false); else if (credits.shown) credits.open(false); else go(); }
     padA = a; padMenu = menu;
     if (document.body.dataset.hand !== controls.hand) document.body.dataset.hand = controls.hand;
-    if (race.phase === 'count') governor?.rest(); // (the first pictures of a new race take longer, and nobody drives yet: they say nothing about the street)
-    else if (!held && !done && governor?.frame(ms)) { view.pixels = governor.pixels; try { localStorage.setItem(PICTURE, JSON.stringify({ ...governor.saved, of: BUILD })); } catch { /* storage is optional */ } }
+    if (!held && !done && governor?.frame(ms, race.phase === 'grid' || race.phase === 'count' ? 0 : race.progress.best)) { view.pixels = governor.pixels; try { localStorage.setItem(PICTURE, JSON.stringify({ ...governor.saved, of: BUILD })); } catch { /* storage is optional */ } }
     trace.frame(ms, numbers, performance.now() - woke);
     if (minutes && !done && performance.now() - began > minutes * 60000) { done = true; trace.step('done', numbers()); hud.show('title'); }
   }
