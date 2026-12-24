@@ -4,7 +4,7 @@
 // node scripts/assets/phone-strip-street.mjs STREET_DIR OUT_DIR
 import fs from 'node:fs';
 import { MeshoptEncoder } from 'meshoptimizer';
-import { openStreet } from './phone-street-file.mjs';
+import { looseParts, openStreet } from './phone-street-file.mjs';
 import { cut, readPicture, shore } from './phone-ground-cut.mjs';
 import { replaced } from '../../waterfront/phone-race/looks/fronts-kit.mjs';
 import { thingReplaced } from '../../waterfront/phone-race/looks/things-shape.mjs';
@@ -13,13 +13,28 @@ const [dir, out] = process.argv.slice(2);
 if (!dir || !out || dir === out) throw new Error('usage: phone-strip-street.mjs STREET_DIR OUT_DIR (another folder)');
 // Pictures from the air laid over Fort Mason, the Marina Green and Crissy Field: from a car they are a tan blur. The ground draws its own grass.
 const FROM_THE_AIR = new Set([1, 2, 3, 223]);
+const BRAND = 140; // the letters of a chocolate maker's roof sign: no real brands in the app
 await MeshoptEncoder.ready;
 const { list, load } = await openStreet(dir), old = fs.readFileSync(`${dir}/street-shapes.bin`);
 const things = thingReplaced(JSON.parse(fs.readFileSync(new URL('../../waterfront/phone-race/looks/things.json', import.meta.url))));
+// The parking lot by the Marina's boats has trees of a few green stones on a stick: trees of the street stand there instead.
+const STONES = ['63,95,51', '85,122,63', '77,107,58', '91,74,59'], [CROWN, , , TRUNK] = STONES;
+function stoneTrees() {
+  const entry = list.classes.solid, parts = looseParts(load('solid'), entry.chunks), mid = (q, d) => (q.lo[d] + q.hi[d]) / 2, crowns = parts.filter((q) => q.color.join() === CROWN);
+  return parts.filter((q) => q.color.join() === TRUNK && q.n === 12).flatMap((trunk) => {
+    const x = mid(trunk, 0), z = mid(trunk, 2), mine = crowns.filter((q) => Math.hypot(mid(q, 0) - x, mid(q, 2) - z) < 2);
+    if (!mine.length) return [];
+    const seen = entry.chunks.filter(([, , x0, , z0, x1, , z1]) => x > x0 && x < x1 && z > z0 && z < z1); // (seen from wherever its stones were)
+    return [{ x, z, foot: trunk.lo[1], top: Math.max(...mine.map((q) => q.hi[1])), lo: seen.reduce((b, c) => b | c[8], 0), hi: seen.reduce((b, c) => b | c[9], 0) }];
+  });
+}
+const TREE_M = 6.6, stones = stoneTrees(); // (every kind of the round street trees is 6.6 m high)
+const places = stones.map(({ x, z, foot, top, lo, hi }, i) => { const size = (top - foot) / TREE_M, turn = i * 2.4, c = Math.cos(turn) * size, n = Math.sin(turn) * size; return [['0.2', '0.4', '0.1', '0.3'][i % 4], lo, hi, [.9, .93, .88], ...[c, 0, -n, 0, size, 0, n, 0, c, x, foot, z].map((v) => +v.toFixed(4))]; });
 const gone = (x, y, z, cls) => replaced(x, y, z, cls) || things(x, y, z, cls), blocks = [];
+const isStone = (p, c, i) => STONES.includes(c.subarray(i * 4, i * 4 + 3).join()) && stones.some(({ x, z }) => Math.hypot(p[i * 3] - x, p[i * 3 + 2] - z) < 3.2);
 let at = 0, before = 0, after = 0;
 const put = (bytes) => { const start = at, pad = (4 - bytes.length % 4) % 4; blocks.push(bytes, new Uint8Array(pad)); at += bytes.length + pad; return [start, bytes.length]; };
-const result = { ...list, classes: {} };
+const result = { ...list, classes: {}, trees: { ...list.trees, places: [...list.trees.places, ...places] } };
 const dry = shore(readPicture(new URL('../../waterfront/fishermans-wharf/shore-mask.png', import.meta.url)));
 /** The ground without what lies in the water. New corners go to the end; every piece keeps its place in the list. */
 function cutGround(entry, { streams, index }) {
@@ -47,11 +62,11 @@ for (const [cls, entry] of Object.entries(list.classes)) {
   const copy = structuredClone(entry), { streams, index } = cls === 'ground' ? cutGround(entry, load(cls)) : load(cls), p = streams.p;
   before += index.length / 3;
   // (trees are drawn from their own list, by the number of the piece: every piece stays)
-  const strip = /^(building|solid|solid2|glass|over|leaf)$/.test(cls), hit = strip ? Uint8Array.from({ length: entry.corners }, (_, i) => +gone(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], cls)) : null;
+  const strip = /^(building|solid|solid2|glass|over|leaf)$/.test(cls), hit = strip ? Uint8Array.from({ length: entry.corners }, (_, i) => +(gone(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], cls) || (cls === 'solid' && isStone(p, streams.c, i)))) : null;
   const kept = [], chunks = [];
   for (const [start, n, ...rest] of entry.chunks) {
     const first = kept.length;
-    for (let i = start; i < start + n; i += 3) if (cls === 'decal' && FROM_THE_AIR.has(streams.m[index[i] * 4])) continue; else if (!hit || !(hit[index[i]] && hit[index[i + 1]] && hit[index[i + 2]])) kept.push(index[i], index[i + 1], index[i + 2]);
+    for (let i = start; i < start + n; i += 3) if ((cls === 'decal' && FROM_THE_AIR.has(streams.m[index[i] * 4])) || (cls === 'leaf' && streams.m[index[i] * 4] === BRAND)) continue; else if (!hit || !(hit[index[i]] && hit[index[i + 1]] && hit[index[i + 2]])) kept.push(index[i], index[i + 1], index[i + 2]);
     if (kept.length > first || !strip) chunks.push([first, kept.length - first, ...rest]);
   }
   const place = new Int32Array(entry.corners).fill(-1), from = [];
@@ -70,4 +85,5 @@ for (const [cls, entry] of Object.entries(list.classes)) {
 fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(`${out}/street-shapes.bin`, Buffer.concat(blocks)); fs.writeFileSync(`${out}/street-list.json`, JSON.stringify(result)); fs.copyFileSync(`${dir}/street-pictures.bin`, `${out}/street-pictures.bin`);
 const gpu = (classes) => Object.values(classes).reduce((n, e) => n + e.index[0] * (e.corners > 65535 ? 4 : 2) + Object.values(e.streams).reduce((m, [type, items]) => m + e.corners * items * (type === 'f' ? 4 : 1), 0), 0) / 1e6;
+console.log(`${places.length} trees in place of stones`);
 console.log(`triangles ${before} -> ${after}, file ${(old.length / 1e6).toFixed(1)} -> ${(at / 1e6).toFixed(1)} MB, graphics memory ${gpu(list.classes).toFixed(1)} -> ${gpu(result.classes).toFixed(1)} MB`);
