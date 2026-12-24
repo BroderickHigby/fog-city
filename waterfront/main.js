@@ -1514,6 +1514,20 @@ async function start() {
     menu(false);
     lastHud = -1;
   }
+  /** Out of whatever the player drives and onto a skateboard at `foot` (waterfront/skateboard/index.js `rider`); false when it cannot be now. */
+  function mountBoard(foot, rider) {
+    if (mode === 'intro' || mode === 'flight' || race.locked() || doorBusy() || rideLoading || riding?.tram || waterCrash.info().phase !== 'driving') return false;
+    if (mode === 'tour') chooseMode('driver');
+    cancelDriverDoor();
+    if (riding) parkRide();
+    car = { ...car, speed: 0, lateral: 0, yawRate: 0 };
+    previousCar = car;
+    eyeLevel = false;
+    walking.begin(foot);
+    walking.mount(rider);
+    syncWalkingControls();
+    return true;
+  }
   // The driver's door (waterfront/driver-door): getting out and back in is a short sequence on
   // the driver's own body. `doorWalk` is the walk to the door before getting in; `doorSettle`
   // lets the springs finish settling after the walker has taken over.
@@ -1549,7 +1563,7 @@ async function start() {
     }
   }
   function toggleWalking() {
-    if (mode === 'intro') return;
+    if (mode === 'intro' || walking.riding) return;
     if (race.locked() && !walking.player && !race.canLeave(car)) { race.refuse(); return; }
     // Mid-sequence the player has control again in under three seconds; a second press
     // during the walk to the door calls it off.
@@ -2247,6 +2261,7 @@ async function start() {
     if (k === 'v') cycleWeather();
     if (k === 'm') changeMute();
     if (k === 'b') { sound(); radio?.toggle(); }
+    if (k === 'c' && walking.riding) return; // (the skateboard has its own camera)
     if (k === 'c' && walking.player) {
       eyeLevel = !eyeLevel;
       cameraInput.clear();
@@ -2649,9 +2664,9 @@ async function start() {
       camera.position.set(p.x + filmCam.dx * filmCam.dist, filmCam.y, p.z + filmCam.dz * filmCam.dist);
       camera.lookAt(p.x, filmCam.lookY, p.z);
     } else if (walking.player) {
-      const player = walking.player;
+      const player = walking.riding ? walking.eye : walking.player;
       const look = cameraInput.sample(dt,currentPad());
-      if (walking.visible && !eyeLevel) footChase(player,dt,false,.25,look);
+      if (walking.riding || (walking.visible && !eyeLevel)) footChase(player,dt,false,.25,look);
       else {
         camera.position.set(player.x,player.y+1.7,player.z);
         const angle = player.heading+look.yaw;
@@ -2849,7 +2864,7 @@ async function start() {
     const crash=waterCrash.info();
     (riding ? riding.view : cab).setVisible(crash.visible);
     drawWaterCrash(crash);
-    walking.draw(dt, eyeLevel && !filmCam && !doorBusy() && mode !== 'flight');
+    walking.draw(dt, eyeLevel && !filmCam && !doorBusy() && mode !== 'flight', accumulator / DT);
     race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body, mode === 'intro');
     ghosts?.frame(accumulator / DT, camera.position);
     try { rockets?.frame(dt, accumulator / DT, walking.player ? null : (riding ? riding.view : cab).body); } catch (error) { reportError('rockets', error); }
@@ -3354,8 +3369,8 @@ async function start() {
   attachPlayground({
     scene, roads, world, ground, camera, race, geography: { world, roads, districts, boundary },
     get: () => ({
-      mode, car, walking: walking.player, riding: riding ? (riding.tram ? 'tram' : 'car') : null,
-      fare, menuOpen: !$('options').hidden, cameraMode, eyeLevel, autopilot, autopilotEnded,
+      mode, car, walking: walking.player, riding: walking.riding ? 'board' : riding ? (riding.tram ? 'tram' : 'car') : null,
+      fare, menuOpen: !$('options').hidden, cameraMode, eyeLevel: eyeLevel || walking.riding, autopilot, autopilotEnded,
     }),
     act: {
       drive: startAutopilot,
@@ -3377,7 +3392,7 @@ async function start() {
       // (on a streetcar or a cable car: which one, and at a cable car's grip the grip, the brake and the bells rung)
       tram: riding?.tram ? { id: riding.tram.id, system: riding.tram.system === 'cable' ? 'cable' : 'street', gripman: Boolean(riding.tram.gripman),
         grip: Boolean(riding.tram.grip), brake: Boolean(riding.tram.brake), bells: bellCount } : null }),
-    cablecars,
+    cablecars, foot: { walking, chase: footChase, mount: mountBoard, shadows: !low },
     act: { place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
       travel(x, z) { const pose = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!pose) return false; waterCrash.reset(); return recoverCab(pose); } } };
   const loadLoops = () => import('./loops/index.js').then(m => m.attachLoops(loopsCtx)).catch(error => console.warn('[loops]', error));

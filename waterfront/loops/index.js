@@ -14,6 +14,7 @@
 //   lost-found/      what riders leave in the cab, and taking it back to them
 //   gripman/         a run at the grip of a Powell-Hyde cable car
 //   viewers/         coin viewers at the city's lookouts, with a tour guide that is sure of itself
+//   skateboard/      hill runs on a skateboard, with falls
 //   angel/           small stakes in the city's startups, paid out (or not) days later
 //   hud-notes/       the one queue all of them speak through
 //
@@ -65,6 +66,7 @@
 //   geography: { world, roads, districts, boundary }, audio() (street audio or null),
 //   get(): { mode, car, walking, riding, vehicle, fare, menuOpen, cameraMode, autopilot, vehicles, weather, simTick,
 //            tram: null, or on a streetcar or cable car { id, system ('cable' or 'street'), gripman, grip, brake, bells } },
+//   foot: { walking (on-foot.js), chase (the camera on foot), mount(foot, rider), shadows } (for skateboard/ only),
 //   cablecars (the Powell-Hyde line, cable-car/index.js: read info(), pose(id), route(); nothing else),
 //   act: { place(pose), travel(x, z) } }
 // Off with ?loops=off; never on in a trailer shot (?trailer=...).
@@ -89,6 +91,7 @@ import { attachLostFound } from '../lost-found/index.js';
 import { attachGripman } from '../gripman/index.js';
 import { attachViewers } from '../viewers/index.js';
 import { attachAngel } from '../angel/index.js';
+import { attachSkateboard } from '../skateboard/attach.mjs';
 
 const MODULES = Object.freeze([
   ['career', attachCareer], ['gigs', attachGigs], ['flow', attachFlow], ['streets', attachStreets], ['relics', attachRelics],
@@ -99,6 +102,8 @@ const MODULES = Object.freeze([
   ['requests', attachFareRequests], ['happenings', attachHappenings], ['feats', attachFeats],
   // (wave 4: regulars, lost and found, the cable car grip, coin viewers, angel stakes)
   ['regulars', attachRegulars], ['lostfound', attachLostFound], ['gripman', attachGripman], ['viewers', attachViewers], ['angel', attachAngel],
+  // (the hill runs on a skateboard)
+  ['skate', attachSkateboard],
 ]);
 /** A module is switched off after this many frames that threw. */
 const MAX_FAULTS = 3;

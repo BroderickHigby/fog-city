@@ -1363,3 +1363,8 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   `waterfront/physics/`; `?rockets=0` turns it off. The opening race (Ferry Building to Marina Boulevard) has no
   rockets, so a new player's first ten minutes teach driving first (asked by the first-loop thread, 2026-12-24);
   `?rockets=all` arms them there too.
+- 2026-12-24: **Hill runs on a skateboard in the shipped game** (user: "add in like a skateboard or something like that,
+  and then some physics to if you fall"). One run down Hyde Street or Taylor Street with no brakes: points for air, close
+  passes of cars and speed. A fall is a physics fall of the player's own body on the real street; it costs points, shows no
+  injury, and the rider gets up and rides on. Nobody on foot is touched, and a close pass of a person pays nothing. It is a
+  mission of the shared mission start. Code: `waterfront/skateboard/`; `?skate=off` turns it off.
