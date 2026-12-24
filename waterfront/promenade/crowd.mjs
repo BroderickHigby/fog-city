@@ -826,9 +826,11 @@ function walkOffDestination(state, exit) {
 }
 // The cab and the cars at the curb a rider has to walk around. `standing(car)` gives them as the
 // driving contacts do: circles that carry their vehicle's `body` (vehicleBody).
-function bodiesAround(state,car){
+// (`to`: the other end of the walk, for a rider who comes from farther than `standing` looks, about 11 m)
+function bodiesAround(state,car,to=car){
   const out=[{x:car.x,z:car.z,heading:car.heading,hl:CAR.halfLength,hw:CAR.halfWidth}], seen=new Set();
-  for(const {body} of state.standing(car)){
+  const legs=Math.max(1,Math.ceil(Math.hypot(to.x-car.x,to.z-car.z)/12));
+  for(let i=0;i<=(to===car?0:legs);i++)for(const {body} of state.standing({...car,x:car.x+(to.x-car.x)*i/legs,z:car.z+(to.z-car.z)*i/legs})){
     if(!body?.box||seen.has(body.key))continue;
     seen.add(body.key);
     out.push({x:body.x,z:body.z,...body.box});
@@ -837,7 +839,7 @@ function bodiesAround(state,car){
 }
 /** The path to the cab's door: around the parked cars and the cab when a parked car is near, else around the cab alone. */
 function pathToDoor(state,car,p,stance){
-  const bodies=bodiesAround(state,car);
+  const bodies=bodiesAround(state,car,p);
   if(bodies.length<2)return boardingPath(car,p,stance);
   return wayAround(p,curbsideDoorPoint(car,stance),bodies,(x,z)=>solidAt(state.world,x,z,BODY_R));
 }
@@ -981,7 +983,7 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
     case 'alighting':{
       if(p.localWalk){p.state='walking-off';p.arrival=0;break;}
       const e=p.exit,pt=framePoint(e.track.frame,e.s,Math.max(.9,e.u),{});
-      p.exitPath??=wayAround(p,pt,bodiesAround(state,car),(x,z)=>solidAt(state.world,x,z,BODY_R));
+      p.exitPath??=wayAround(p,pt,bodiesAround(state,car,pt),(x,z)=>solidAt(state.world,x,z,BODY_R));
       const next=p.exitPath[0], d=walkTo(next.x,next.z,state.lively?LIVELY.hopAway:1.2);baseHere();
       if(p.exitPath.length>1){if(d<.12)p.exitPath.shift();break;}
       if(d<.25){p.state='walking-off';p.walkS=e.s;p.destination=walkOffDestination(state,e);p.arrival=0;}
