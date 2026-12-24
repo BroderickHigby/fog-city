@@ -107,11 +107,18 @@ const box = (r) => `${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}
 /** The devices: viewport, safe area (CSS px) and the browser context Playwright makes for them. */
 const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
 const IPAD_UA = 'Mozilla/5.0 (iPad; CPU OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+const ANDROID_UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36';
+const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 export const DEVICES = {
   'phone-landscape': { label: 'iPhone landscape', viewport: { width: 844, height: 390 }, safe: { top: 0, right: 47, bottom: 21, left: 47 }, ua: IPHONE_UA },
   'phone-portrait': { label: 'iPhone portrait', viewport: { width: 390, height: 844 }, safe: { top: 47, right: 0, bottom: 34, left: 0 }, ua: IPHONE_UA },
   'ipad-landscape': { label: 'iPad landscape', viewport: { width: 1024, height: 768 }, safe: { top: 24, right: 0, bottom: 20, left: 0 }, ua: IPAD_UA },
   'ipad-portrait': { label: 'iPad portrait', viewport: { width: 768, height: 1024 }, safe: { top: 24, right: 0, bottom: 20, left: 0 }, ua: IPAD_UA },
+  // (Chrome on Android, sizes of a Pixel 7 and a Pixel 5: its address bar stays over a page that does not scroll, so a phone
+  // on its side leaves the game 293 to 360 px of height)
+  'android-landscape': { label: 'Android phone landscape', viewport: { width: 863, height: 360 }, safe: NO_INSETS, ua: ANDROID_UA },
+  'android-low-landscape': { label: 'small Android phone landscape', viewport: { width: 802, height: 293 }, safe: NO_INSETS, ua: ANDROID_UA },
+  'android-portrait': { label: 'Android phone portrait', viewport: { width: 412, height: 839 }, safe: NO_INSETS, ua: ANDROID_UA },
 };
 export function contextFor(device) {
   const d = DEVICES[device];

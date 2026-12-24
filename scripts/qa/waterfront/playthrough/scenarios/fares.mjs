@@ -114,7 +114,9 @@ export function shiftCard(s, meter0, counts = {}) {
     await s.goal({ kind: 'brake' });
     const end = await shiftEnd(s), meter = end.meterCents - meter0;
     const result = { ...end, meterCents: meter, ...counts };
-    if (meter !== end.cents && !end.gaveUp) {
+    // (the note says whole dollars: "Shift total $72" for $72.13)
+    const same = end.how === 'note' && end.cents % 100 === 0 ? Math.round(meter / 100) * 100 === end.cents : meter === end.cents;
+    if (!same && !end.gaveUp) {
       throw new StepFailed(`The shift ${end.how} says ${end.fares} fares and ${dollars(end.cents)}, but the meter got ${dollars(meter)} for ${end.meterRides} fares in the same shift`, result);
     }
     return result;

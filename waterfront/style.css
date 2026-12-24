@@ -19,6 +19,8 @@ body {
   margin: 0;
   overflow: hidden;
   background: #263b46;
+  /* (Chrome on an Android phone goes to the page before the game when a thumb swipes to the side over a panel) */
+  overscroll-behavior: none;
 }
 button {
   font: inherit;
@@ -453,6 +455,14 @@ body:has(#options:not([hidden])) #act-hint { display: none; }
 body:has(#options:not([hidden])) #act-prompt,
 body:has(#race-courses:not([hidden])) #act-prompt,
 body:has(#race-courses:not([hidden])) #act-hint { display: none; }
+/* (the course list takes a phone's whole height, clear of a notch, and the driving controls it covers go away until it closes) */
+@media (pointer: coarse) {
+  #race-courses {
+    top: max(10px, env(safe-area-inset-top)) !important; right: max(12px, env(safe-area-inset-right)) !important;
+    max-height: calc(100dvh - max(10px, env(safe-area-inset-top)) - max(10px, env(safe-area-inset-bottom))) !important; overscroll-behavior: contain;
+  }
+  body:has(#race-courses:not([hidden])) :is(#touch, #touch-interact, #caption-toggle) { visibility: hidden; }
+}
 /* Narrow portrait phones: the map card and the speedometer fill the row above the pedals (234 px from
    the bottom), so the F prompt and the one-time hint sit above that row, not across the map card. */
 @media (pointer: coarse) and (max-width: 460px) and (orientation: portrait) {

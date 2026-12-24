@@ -129,6 +129,8 @@ export function markdown(summary) {
   out.push(`${summary.passed} of ${total} runs passed. The bots played ${minutes(summary.simSeconds)} of game time and made ${summary.findings} findings at ${summary.places.length} places.`, '');
   out.push(`- Game: ${summary.url ?? '?'}${summary.revision ? ` (revision ${summary.revision})` : ''}`);
   out.push(`- When: ${summary.when}`);
+  const browsers = [...new Set(summary.runs.map((r) => r.browser).filter(Boolean))];
+  if (browsers.length) out.push(`- Browser: ${browsers.join(', ')}`);
   out.push(`- Speed: ${summary.speed ?? '?'} times real time for each browser (frame slice ${summary.options?.slice ?? '?'} s${summary.options?.draw ? ', every frame drawn' : ', frames not drawn'})`, '');
 
   out.push('## Scenarios', '', '| Scenario | Runs | Passed | Findings |', '|---|---|---|---|');

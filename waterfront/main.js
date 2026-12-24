@@ -56,7 +56,7 @@ import { impactFeedback } from './gamepad-feedback.mjs';
 import { trackRoute } from './route-progress.mjs';
 import { createTaximeter, priceFare, scoreRide, chargeWaterCrash, controlSeconds, creditTrafficStop, dollars, signedDollars, LATE_CENTS_PER_S } from './taximeter.mjs';
 import { createRockets } from './race/rockets/index.js';
-import { createRace, carLimits, stepCarBody, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState } from './race/index.js';
+import { createRace, carLimits, stepCarBody, wholeCar, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState } from './race/index.js';
 import { attachProfile } from './profile/index.js';
 import { attachGhosts } from './ghost/index.js';
 import { startMultiplayer } from './multiplayer/setup.mjs';
@@ -888,6 +888,17 @@ async function start() {
   // Autopilot to the map's waypoint (waterfront/autopilot.mjs): Ride Along's driving on a way to { stop }. Any driver input ends it.
   let autopilot = null, autopilotEnded = null;
   let rules = intersections.forRoute(navigation);
+  // A number that got lost in the car's state would stop the sound and the picture, and the player would lose
+  // his game: the car stands where it last was whole. Asked at the start of a step (the steering remembers the
+  // speed it saw), after its pushes (the sound stops at such a number) and before the picture (so does the camera).
+  let lostNumbers = 0, wholeCarBefore = car, springsBefore = suspension;
+  function keepWhole() {
+    if (wholeCar(car)) { wholeCarBefore = car; springsBefore = suspension; return; }
+    lostNumbers++; // (the bots look at it)
+    console.error('[waterfront] the car lost a number', JSON.stringify(car));
+    car = previousCar = { ...wholeCarBefore, speed: 0, lateral: 0, yawRate: 0, vy: 0 };
+    suspension = previousSprings = springsBefore;
+  }
   let simTick = 0,
     ruleState = {},
     waitingFor = null, signalWait = null,
@@ -2310,6 +2321,7 @@ async function start() {
     };
   }
   function step() {
+    keepWhole();
     const safe=waterCrash.advance(DT);
     if(safe)recoverCab(safe);
     const crashPhase=waterCrash.info().phase;
@@ -2505,7 +2517,7 @@ async function start() {
     const parkedTaxi = taxiPark && !race.ownsTaxi() && Math.hypot(taxiPark.car.x - car.x, taxiPark.car.z - car.z) < 12 ? carCircles(taxiPark.car) : [];
     const aboard = Boolean(riding?.tram);
     const obstacles = walking.player || aboard ? [] : knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)]));
-    chase.cars = carsAmong(obstacles); // (the camera comes in front of a car that stands behind: chase-room.mjs)
+    chase.cars = carsAmong([...obstacles, ...race.bodies(car)]); // (the camera comes in front of a car behind: chase-room.mjs)
     let advanced = car;
     if (!walking.player && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,
       dimensions: riding?.view.family ? riding.view.drive.dimensions ?? undefined : undefined, limits, roadFeel, tireHeight, dt: DT, player: true, rideSurface: rampTrucks.rideSurface(car) }));
@@ -2513,6 +2525,7 @@ async function start() {
       car = knocks.step(car, DT, contacts);
       // (a rocket blast's lift and roll on the player's car: waterfront/race/rockets)
       if (rockets) ({ car, suspension } = rockets.applyToPlayer(car, suspension, contacts));
+      keepWhole();
     } else if (doorSettle > 0) {
       // The body is still settling from the driver's weight and the door: let the springs finish.
       doorSettle--;
@@ -2828,6 +2841,7 @@ async function start() {
     }
     // (the open menu pauses a race and its steps: the pad still works the menu, as the keys do)
     if (menuPadThisFrame({ mode, menuOpen: !$('options').hidden, simSteps: !racePaused })) menuPad(currentPad());
+    keepWhole();
     rendered = drivingPose(previousCar, car, previousSprings, suspension, accumulator / DT, vehicleSurface);
     rendered.suspension = race.lean(bodyFilter.apply(rendered.car, rendered.suspension, dt), dt);
     cab.driverDoor.setAlpha(accumulator / DT);
@@ -3233,7 +3247,7 @@ async function start() {
         cameraMode,
         fallenProps: street.breakables.count()+southWaterfront.fallenLamps(), knocks: knocks.info(car),
         weather,
-        car: { ...car },
+        car: { ...car }, lostNumbers,
         rendered,
         waterCrash: waterCrash.info(), resetHint: resetHint.info(),
         controls: { ...lastInput },
