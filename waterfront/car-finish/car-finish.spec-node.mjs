@@ -4,6 +4,8 @@ import * as T from 'three';
 import { BODY, SCUFF, addScuff, createScuffs, followCar, hitBetween, touchPoint } from './scuffs.mjs';
 import { SCUFFS, scuffUniforms, streetShine } from './street-shine.js';
 import { BITS, createBits } from './bits-view.js';
+import { DUST, createDust, dustOf, emitDust } from './dust.mjs';
+import { TYRE_SMOKE, createSmoke } from '../race/tyre-smoke.mjs';
 import { BLUR_CARS, BLUR_FROM, BLUR_FULL, blurShare, setSpeedState, speedState } from '../look/speed-state.mjs';
 
 const car = (over) => ({ x: 0, z: 0, heading: 0, speed: 0, lateral: 0, sinceContact: 0, impactSpeed: 0, ...over });
@@ -110,4 +112,23 @@ test('speed blur keeps the player and the nearest rivals sharp', () => {
   assert.deepEqual(speedState.cars.map((c) => c.x), [0, 10, 20, 30, 40]);
   setSpeedState(1 / 60, null, rivals);
   assert.deepEqual([speedState.speed, speedState.cars.length], [0, 0]);
+});
+
+const patch = (over) => ({ x: 0, z: 0, vx: 0, vz: -15, load: 1, slip: 0, surface: 'sand', ...over });
+
+test('dust: sand more than turf, a slide more than a roll; none on pavement, marsh, wet ground, in the air or at a walk', () => {
+  assert.ok(dustOf(patch()) > dustOf(patch({ surface: 'meadow' })));
+  assert.ok(dustOf(patch({ slip: 5 })) > dustOf(patch()));
+  for (const none of [{ surface: 'pavement' }, { surface: 'wetland' }, { load: 0 }, { vz: -2 }]) assert.equal(dustOf(patch(none)), 0);
+  assert.equal(dustOf(patch(), DUST.wetStop), 0);
+});
+
+test('dust goes into the smoke sim behind the tire, in the ground\'s colour, within the smoke\'s own cap', () => {
+  const sim = createSmoke(), state = createDust(), sand = {};
+  const four = [0, 1, 2, 3].map((x) => patch({ x, slip: 5 }));
+  assert.ok(emitDust(sim, state, four, { tints: { sand }, ground: () => 7, dt: .1 }) > 0);
+  for (const p of sim.list) assert.ok(p.z > 0 && p.floor === 7 && p.tint === sand && p.owner === 'player');
+  for (let i = 0; i < 400; i++) emitDust(sim, state, four, { dt: .1 });
+  assert.ok(sim.list.length <= TYRE_SMOKE.caps.player);
+  assert.equal(emitDust(sim, state, four.map((p) => ({ ...p, surface: 'pavement' }))), 0);
 });

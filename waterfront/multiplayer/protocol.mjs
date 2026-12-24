@@ -5,11 +5,13 @@
 //   game -> room   hello { v, session?, car? }             the first message (no session: a visitor under a friendly name)
 //                  p { c, s, f, m? }                       this player's car: c = the sender's clock (ms),
 //                                                          s = packed pose (packPose), f = flags, m = race metre
-//                  ping { c }   honk {}   me { car }
+//                  ping { c }   honk {}   me { car }   say { k }     k = a preset message's id (SAY below)
 //                  race { a: 'propose', course } | { a: 'in' | 'out' | 'ready' | 'quit' | 'cancel' } | { a: 'finish', ms }
+//                  tag { a: 'start' | 'join' | 'leave' }
 //                  report { i, why }                       this player reports driver i (why: one of REPORT_WHY)
 //   room -> game   welcome { v, you, code, open, players, race, now }
-//                  join { p }   leave { i }   me { i, car }   p { i, c, s, f, m? }   honk { i }
+//                  join { p }   leave { i }   me { i, car }   p { i, c, s, f, m? }   honk { i }   say { i, k }
+//                  tag { ...the game of tag as everyone sees it, now } (server/multiplayer/tag.mjs; drivers by name and pid)
 //                  race { ...the race as everyone sees it, now }   pong { c, now }   err { code, message }
 //                  reported { i }   the report about driver i is kept
 //                  name { i, name } driver i has a new name (a reported name went back to a friendly one)
@@ -63,8 +65,34 @@ export const RACE = Object.freeze({
   slackMs: 4_000,
 });
 
+/**
+ * What a driver can say to the room: preset lines only, sent by id, so nobody can type at a stranger.
+ * An id stays what it is once it has shipped (an older game drops an id it does not know).
+ */
+export const SAY = Object.freeze({ hi: 'Hi!', follow: 'Follow me!', race: 'Who wants to race?', wait: 'Wait for me!', nice: 'Nice driving!', sorry: 'Sorry!', thanks: 'Thanks!', gg: 'Good race!' });
+/** The keys over the drive. P is photo mode's and B the radio's: meet.spec-node.mjs checks that no one else answers to these. */
+export const MP_KEYS = Object.freeze({ panel: 'o', say: 'u' });
+/** One driver's messages are at least this far apart (ms); a faster one is dropped. */
+export const SAY_EVERY_MS = 1_500;
+export const isSay = (k) => typeof k === 'string' && Object.hasOwn(SAY, k);
 /** Why a player reports another driver: an offensive name, how they drive (ramming, blocking), cheating, anything else. */
 export const REPORT_WHY = Object.freeze(['name', 'driving', 'cheating', 'other']);
+
+/** Tag in the open city: drivers join and leave as they like; whoever is free (not "it") the longest wins. */
+export const TAG = Object.freeze({
+  /** A game from its second driver to the end (ms). */
+  playMs: 3 * 60_000,
+  /** A driver alone in a game waits this long for a second one (ms). */
+  aloneMs: 60_000,
+  /** "It" tags a car whose middle is this near (m): touching bumpers are 4.6 m, and each sees the other up to 0.4 s late. */
+  reach: 7,
+  /** ... and no further above or below (m): a bridge is not a touch. */
+  level: 4,
+  /** A newly tagged driver cannot tag for this long (ms), so the other gets away. */
+  headStartMs: 4_000,
+  /** The result stays up this long (ms). */
+  resultMs: 20_000,
+});
 
 /** A car's flags: braking; nobody at the wheel (the driver is on foot); in the air; no car to draw (the player rides a streetcar). */
 export const FLAG = Object.freeze({ brake: 1, foot: 2, air: 4, lamps: 8, away: 16 });
