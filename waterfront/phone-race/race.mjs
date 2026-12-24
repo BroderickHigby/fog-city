@@ -16,7 +16,7 @@ import { carLimits, stepCarBody } from '../race/car-step.mjs';
 import { createRaceCar, settleRaceCar, stepRaceCar } from '../race/race-car.mjs';
 import { BOOST, firing, gainBoost, inSlipstream, pipsReady } from '../race/boost.mjs';
 import { RACE_TUNES } from '../race/tune.mjs';
-import { createField, carView, fieldChase, fieldOf, gridOrder, gridSlots, standings, stepRivals, FIELD_PACE } from '../race/field.mjs';
+import { createField, carView, fieldOf, gridOrder, gridSlots, standings, stepRivals, FIELD_PACE } from '../race/field.mjs';
 import { daxCircles, daxPoseAt, receiveHit } from '../race/rival-driver.mjs';
 import { raceAutopilot } from '../race/autopilot.mjs';
 
@@ -26,9 +26,14 @@ export const RULES = Object.freeze({
   count: 3,         // seconds of 3, 2, 1
   pace: .955,       // the rivals' pace against the full game's opening race: a new player can win
   // The rubber band (paceOf): the seconds each rival wants to be in front of the player, first to last, and how hard he
-  // keeps to it. He never drives faster than `most`, so a fast player leaves them all behind.
-  band: Object.freeze({ want: Object.freeze([2.2, 1.1, .2, -.8, -1.8]), per: .2, least: .6, most: 1.03, end: 160, endLeast: .8 }),
+  // keeps to it. All of them fall back by `slide` seconds from the start to the line, so a steady driver moves up.
+  band: Object.freeze({ want: Object.freeze([2.2, 1.1, .2, -.8, -1.8]), slide: 1, per: .4, least: .35, most: 1.03, end: 120, endLeast: .8 }),
+  // A rival behind the player drives harder and earns boosts (chaseOf): nothing more at `from` seconds behind, all he has at
+  // `full` (`pace`: his share more in the bends). So a driver who takes every boost is not alone on the street. In the last
+  // metres nobody gets help.
+  chase: Object.freeze({ from: .2, full: 1.2, last: 700, pace: .05 }),
   pips: 2,          // boosts in hand at Go
+  theirs: 1,        // and the rivals'
   refill: 25 / 9,   // boost units a second: one boost every nine seconds, on top of what drifts and slipstreams earn
   edge: 13,         // metres past the carriageway's edge a car may leave it (only what stands along the street is drawn)
   edgeSeconds: 1.1, // so long, then it is put back
@@ -45,6 +50,9 @@ export function paceOf(base, lead, want, left, B = RULES.band) {
   const pace = Math.max(B.least, Math.min(B.most, 1 - B.per * (lead - want)));
   return base * (left < B.end ? Math.max(B.endLeast, pace) : pace);
 }
+
+/** How hard a rival chases, 0 to 1. `lead` as in paceOf. */
+export const chaseOf = (lead, left, C = RULES.chase) => (left < C.last ? 0 : Math.max(0, Math.min(1, (-lead - C.from) / (C.full - C.from))));
 
 /** The course the race modules drive, from route.json. */
 export function courseOf({ route, race }) {
@@ -65,6 +73,7 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     round = next;
     const order = gridOrder(round, entries.length, Math.min(data.race.playerSlot, cars - 1)), slot = slots[order.player];
     rivals = createField(course, { seed: round, order, ground, entries, tireHeight: curb });
+    for (const it of rivals) it.d.rc = { ...it.d.rc, boost: gainBoost(it.d.rc.boost, RULES.theirs * BOOST.pip, 'cell') };
     // (another rival leads in every race)
     wants = new Map(rivals.map((it, i) => [it.key, RULES.band.want[(i + round) % rivals.length % RULES.band.want.length]]));
     car = was = makeCar(slot.x, slot.z, slot.heading, ground(slot.x, slot.z));
@@ -88,11 +97,11 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
   }
 
   function stepField(near, racing) {
-    const v = speedOf(car), left = (it) => finish - it.d.progress.best, lead = (it) => it.d.progress.best - you.best;
-    const out = stepRivals(rivals, { route, world, dt: DT, racing, hold: !racing, finish, gates, targetOffset: aim, done: (it) => at.has(it.key), viewer: { x: car.x, z: car.z },
+    const v = speedOf(car), done = (you.best - course.start) / course.length, left = (it) => finish - it.d.progress.best, lead = (it) => it.d.progress.best - you.best;
+    const chase = (it) => (at.has('player') ? 0 : chaseOf(lead(it) / Math.max(12, v), left(it)));
+    const out = stepRivals(rivals, { pack: true, route, world, dt: DT, racing, hold: !racing, finish, gates, targetOffset: aim, done: (it) => at.has(it.key), viewer: { x: car.x, z: car.z },
       boostSpots: course.boostSpots, feel: () => PAVED, tireHeight: curb, ground, player: at.has('player') ? null : carView('player', car, near), people: [], obstacles: () => [],
-      pace: (it) => paceOf(pace * FIELD_PACE, lead(it) / Math.max(10, v), wants.get(it.key) ?? 0, left(it)),
-      chase: (it) => (at.has('player') ? 0 : fieldChase(lead(it), speedOf(it.d.car), left(it))), leadS: (it) => lead(it) / Math.max(20, v), cells: () => [] });
+      pace: (it) => paceOf(pace * FIELD_PACE, lead(it) / Math.max(10, v), (wants.get(it.key) ?? 0) - RULES.band.slide * done, left(it)) * (1 + RULES.chase.pace * chase(it)), chase, leadS: (it) => lead(it) / Math.max(20, v), cells: () => [] });
     rivals = out.list;
   }
 
