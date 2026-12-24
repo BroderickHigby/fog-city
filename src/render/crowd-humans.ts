@@ -117,7 +117,9 @@ export class CrowdHumans {
     const index = this.characterIndex(id), bodies = this.kinds[index];
     if (!bodies) { void this.requestKind(index); return false; }
     this.seen.set(id, this.time);
-    return bodies.prepare(String(id));
+    const made = bodies.prepare(String(id));
+    if (made) hideBones(bodies.rootOf(String(id))!);
+    return made;
   }
 
   /** Apply actual road/ground support to current characters and ones still loading. */
