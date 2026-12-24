@@ -1352,7 +1352,7 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   (`tests/assets/trade-dress.json`). Render only: the sim's footprint, its 1.6 m height and SIM_VERSION are unchanged.
 - 2026-12-23 · **Rockets in races, and real wreck physics** (owner: "add rocket launchers to the user's car, and then
   add real physics so it can blow up other cars and make them explode ... make everything flip, and use real physics
-  engines"). In a race the player's car carries a roof launcher (3 rockets, one back every 7 s; X, gamepad Y or the
+  engines"). In a race the player's car carries a roof launcher (3 rockets, one back every 9 s; X, gamepad Y or the
   touch Rocket button) and rivals carry one too and fire now and then at the car just ahead. A rocket bursts on a car,
   a wall or the road; the car it strikes and any within 1.2 m explode and are out of the race, cars within 8.5 m flip
   and rejoin. Thrown cars are rigid bodies in Rapier (rapier.rs, Apache-2.0), loaded only when a race starts, with the
