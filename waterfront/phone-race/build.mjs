@@ -19,6 +19,7 @@ export const PUBLIC_FILES = Object.freeze([
   ...['day', 'night'].map((name) => `textures/facades/room-test-${name}.webp`),
   'textures/facades/facade-kit.json',
   ...['riptide-spider', 'longshore-roadster'].flatMap((car) => [`models/waterfront-fleet/${car}.lod0.glb`, `models/waterfront-fleet/${car}.glb`, `models/waterfront-fleet/${car}.lod2.glb`]),
+  ...['sedan', 'compact-hatch', 'utility-suv'].map((car) => `models/waterfront-fleet/${car}.lod2.glb`), // (parked)
   'audio/engine/manifest.json',
 ]);
 

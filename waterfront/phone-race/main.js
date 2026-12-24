@@ -19,6 +19,8 @@ import { build as buildRoad } from './looks/road.js';
 import { build as buildFronts } from './looks/fronts.js';
 import { build as buildPalms } from './looks/palms.js';
 import { build as buildThings, replacedThing } from './looks/things.js';
+import { build as buildParked } from './looks/parked.js';
+import PARKED from './looks/parked.json';
 import { weather, weatherWalks } from './looks/surfaces.js';
 import { dressHomes } from './looks/homes.js';
 import { replaced } from './looks/fronts-kit.mjs';
@@ -73,7 +75,7 @@ async function boot() {
 
   const [pack, boundary, street, raceFile] = await Promise.all([file(FILES[0], 'arrayBuffer').then((b) => new Uint8Array(b)), ...FILES.slice(1).map((name) => file(name, 'json'))]);
   const data = readPhoneRace({ pack, boundary, street, race: raceFile });
-  const race = createPhoneRace(data, { seed: number('seed', 1), cars: Math.max(2, Math.min(8, number('cars', 6))) });
+  const race = createPhoneRace(data, { seed: number('seed', 1), cars: Math.max(2, Math.min(8, number('cars', 6))), parked: query.get('looks') === '0' ? [] : PARKED.rows });
   let kept = null; try { kept = drives ? null : localStorage; } catch { /* storage is optional */ }
   const results = createResults(kept); race.pace = results.pace;
   step('data');
@@ -96,7 +98,7 @@ async function boot() {
   if (wear) weatherWalks(streetView.group);
   scene.add(streetView.group);
   // The pieces made from street photos. The race street's own road is one of them: the packed street leaves it out.
-  const looks = query.get('looks') === '0' ? [] : await Promise.all([buildRoad, buildFronts, buildPalms, buildThings].map((build) => build({ scene, renderer, camera, data, ground: race.ground, shadows })));
+  const looks = query.get('looks') === '0' ? [] : await Promise.all([buildRoad, buildFronts, buildPalms, buildThings, buildParked].map((build) => build({ scene, renderer, camera, data, ground: race.ground, shadows })));
   const player = await createPlayerCar(view, { lift: .205 }), effects = createEffects(scene, player.body, race.ground);
   const models = new Map(race.entries.map((entry) => [entry, drawn(entry)])), driven = [...models.values(), ...race.rivals.map((it) => models.get(it.entry) ?? drawn(it.entry))];
   // (nothing loads after the start: every shape of every rival's car is here first)

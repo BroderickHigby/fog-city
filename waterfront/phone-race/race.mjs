@@ -19,6 +19,7 @@ import { RACE_TUNES } from '../race/tune.mjs';
 import { createField, carView, fieldOf, gridOrder, gridSlots, standings, stepRivals, FIELD_PACE } from '../race/field.mjs';
 import { daxCircles, daxPoseAt, receiveHit } from '../race/rival-driver.mjs';
 import { raceAutopilot } from '../race/autopilot.mjs';
+import { besideRows, rowWall, withBuildings } from './parked-walls.mjs';
 
 export const HZ = 60, DT = 1 / HZ;
 export const RULES = Object.freeze({
@@ -61,9 +62,11 @@ export function courseOf({ route, race }) {
     lapLength: finish - start, closed: false, pace: 1, startPose: line.at(start), boostSpots: courseBoostSpots(line, start, finish) });
 }
 
-export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULES.pace, tune = RACE_TUNES.riptide } = {}) {
-  const { world, curbs } = data, course = courseOf(data), { route, finish, gates } = course;
-  const ground = (x, z) => meshGroundHeight(world, x, z), curb = (x, z) => curbs.contact(x, z);
+/** `parked`: the rows of parked cars (looks/parked.json); without them the parking lanes are free. */
+export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULES.pace, tune = RACE_TUNES.riptide, parked = [] } = {}) {
+  const { curbs } = data, course = courseOf(data), { finish, gates } = course, ground = (x, z) => meshGroundHeight(data.world, x, z), curb = (x, z) => curbs.contact(x, z);
+  // (the race drives beside the rows; the world of `data`, which the camera looks at, stays without their walls)
+  const world = parked.length ? withBuildings(data.world, parked.map((row, i) => rowWall(row, course.route, ground, i))) : data.world, route = parked.length ? besideRows(course.route, parked) : course.route;
   const entries = fieldOf(cars), slots = gridSlots(course, cars);
   const aim = (s) => route.lane(s) - (route.street(s).oneway ? 1.8 : 2.4);
   let phase, tick, car, was, springs, wasSprings, rc, you, help, off, rivals, wants, at, speeds, grace, events, place, round = seed;
