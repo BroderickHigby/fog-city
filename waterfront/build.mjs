@@ -11,6 +11,8 @@ import { writeOpeningCab } from './load-time/cab-pack.mjs';
 import { writeGridFleet } from './load-time/grid-fleet.mjs';
 import { writeWalkingDog } from './load-time/dog-pack.mjs';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
+import { OPENING_START, STILL_SIZES, startStill } from './menu-starts/pick.mjs';
+import { startingWeatherFor } from './art/presets.js';
 import { sizeOpeningPlan, wireSize } from './load-time/opening-plan.mjs';
 import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
 import { fileURLToPath } from 'node:url';
@@ -178,6 +180,15 @@ await build({
           pack: { name: 'assets/' + packName, bytes: (await fs.stat(path.join(outDir, 'assets', packName))).size },
         });
         if (missing.length) console.warn('Loading bar: the opening plan lists files this build does not have: ' + missing.join(', '));
+        // The picture of the plain start, for the page's very first paint (index.html, menu-starts/loading-photo.mjs).
+        // The iPhone and Mac apps read its name from opening-picture.json: they show it before their page does.
+        const firstStill = Object.fromEntries(Object.keys(STILL_SIZES).map(size => {
+          const name = startStill(OPENING_START, startingWeatherFor(new URLSearchParams()), size);
+          const file = files.find(file => file.type === 'asset' && file.originalFileNames?.some(from => path.basename(from) === name));
+          if (!file) throw Error('The build has no loading picture ' + name);
+          return [size, './' + file.fileName];
+        }));
+        await fs.writeFile(path.join(outDir, 'opening-picture.json'), JSON.stringify(firstStill) + '\n');
         // Brotli browsers fetch the .br.bin copies: the page swaps these names and sizes in.
         await Promise.all(brotliCopies);
         plan.brotli = brotliSizes;
@@ -185,7 +196,8 @@ await build({
         // the same origin. Share the actual request and consume its body once.
         return [{ tag: 'script', injectTo: 'head-prepend', attrs: { type: 'module', crossorigin: true, src: './' + grid.fileName } },
           { tag: 'script', injectTo: 'head', children:
-          `window.__fcOpeningPlan = ${JSON.stringify(plan)};
+          `window.__fcFirstStill = ${JSON.stringify(firstStill)};
+          window.__fcOpeningPlan = ${JSON.stringify(plan)};
           window.__fcStartPacks = () => {
             if (typeof DecompressionStream === 'undefined') return;
             // Prefer the smaller Brotli copy where the browser can inflate it.

@@ -7,7 +7,8 @@
 // (scripts/qa/waterfront/load-bar.mjs prints the lists of a build for comparison). The game's
 // script files and the street pack are added by the build itself. A file that is listed but not
 // fetched makes the bar a little slow, one that is fetched but not listed a little fast: neither
-// stops it. Files the start asks for but does not wait for (./after-frame.mjs) are not listed.
+// stops it. Files the start asks for but does not wait for (./after-frame.mjs) are not listed, nor
+// the loading picture (menu-starts/stills): it comes before all of them, in one of two sizes.
 // `assets/<name>-*.<ext>` is a file the build names with a hash.
 import { gzipSync } from 'node:zlib';
 import fs from 'node:fs/promises';
@@ -16,7 +17,6 @@ import path from 'node:path';
 export const OPENING = Object.freeze({
   first: [
     'assets/atmosphere-*.js', // (not at low quality)
-    'assets/race-grid-day-*.webp', // (or the night picture, which is as large)
     'assets/cab-grid-*.glb', // the race taxi with its detail maps at 512 px (load-time/cab-pack.mjs)
     'assets/cab-contact-shadow-*.png',
     'assets/urban_street_01_512-*.hdr',
