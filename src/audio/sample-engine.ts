@@ -10,7 +10,7 @@
 // then the caller keeps its synthesised engine playing (waterfront/car-sound.mjs crossfades).
 // Road roar, tread, wind and tyre squeal come from road-layers.ts, as for the synthesised cars.
 
-import { glide } from "./glide.ts";
+import { everyFrame, glide, type Send } from "./glide.ts";
 import { RoadLayers, type RoadParams } from "./road-layers.ts";
 
 export interface EngineLoop {
@@ -41,6 +41,8 @@ export interface EngineTuning {
   lowDb?: number;
   topDb?: number;
   trim?: number;
+  /** Send every parameter on every frame, changed or not (glide.ts). */
+  everyFrame?: boolean;
 }
 
 export interface SampleEngineParams extends RoadParams {
@@ -158,6 +160,7 @@ export class SampleEngine {
   private readonly tuning: Required<EngineTuning>;
   private readonly limiter: DynamicsCompressorNode;
   private readonly road: RoadLayers;
+  private readonly send: Send;
   private readonly on: { rpm: number; src: AudioBufferSourceNode | null; gain: GainNode }[] = [];
   private readonly off: { rpm: number; src: AudioBufferSourceNode | null; gain: GainNode }[] = [];
   private started = false;
@@ -166,7 +169,8 @@ export class SampleEngine {
   constructor(ctx: BaseAudioContext, bus: AudioNode, set: EngineSet, base: string, tuning: EngineTuning = {}) {
     this.ctx = ctx;
     this.engineSet = set;
-    this.tuning = { pitch: tuning.pitch ?? 1, lowDb: tuning.lowDb ?? 0, topDb: tuning.topDb ?? 0, trim: tuning.trim ?? 1 };
+    this.tuning = { pitch: tuning.pitch ?? 1, lowDb: tuning.lowDb ?? 0, topDb: tuning.topDb ?? 0, trim: tuning.trim ?? 1, everyFrame: tuning.everyFrame ?? false };
+    this.send = this.tuning.everyFrame ? everyFrame : glide;
     this.out = ctx.createGain();
     this.out.gain.value = 0;
     // Last: a limiter, so a hard boost on a loud loop never clips the mix.
@@ -209,7 +213,7 @@ export class SampleEngine {
     }
     this.on.sort((a, b) => a.rpm - b.rpm);
     this.off.sort((a, b) => a.rpm - b.rpm);
-    this.road = new RoadLayers(ctx, this.out);
+    this.road = new RoadLayers(ctx, this.out, this.send);
     let per = decodedSets.get(ctx);
     if (!per) decodedSets.set(ctx, (per = new Map()));
     let buffers = per.get(set.id);
@@ -247,7 +251,7 @@ export class SampleEngine {
   /** This frame's parameters, or null for silence (on foot, paused). */
   set(p: SampleEngineParams | null): void {
     const t = this.ctx.currentTime;
-    glide(this.out.gain, p ? 1 : 0, t, p ? 0.08 : 0.15);
+    this.send(this.out.gain, p ? 1 : 0, t, p ? 0.08 : 0.15);
     if (!p) return;
     const s = this.engineSet;
     const mapped = mapRpm(fin(p.rpm, s.idleRpm), fin(p.idleRpm, s.idleRpm), fin(p.redlineRpm, s.redlineRpm), s);
@@ -260,15 +264,15 @@ export class SampleEngine {
       const g = loopGains(rpm, slots.map((x) => x.rpm));
       slots.forEach((x, i) => {
         const loud = g[i]! * level;
-        glide(x.gain.gain, loud, t, RAMP_S);
+        this.send(x.gain.gain, loud, t, RAMP_S);
         // (a silent loop turns with the others: one that waits with its pitch loses step, and the level jumps when it is heard again)
-        if (x.src) glide(x.src.playbackRate, loopRate(rpm, x.rpm) * pitch, t, RAMP_S);
+        if (x.src) this.send(x.src.playbackRate, loopRate(rpm, x.rpm) * pitch, t, RAMP_S);
       });
     }
     const rev = clamp((rpm - s.idleRpm) / (Math.min(s.maxRpm, s.redlineRpm) - s.idleRpm), 0, 1);
-    glide(this.body.gain, 1.5 * (1 - rev) * load, t, RAMP_S * 2);
-    glide(this.top.gain, this.tuning.topDb - 3 + 3 * load + 3 * boost, t, RAMP_S * 2);
-    glide(this.engineGain.gain, (Math.max(0, fin(p.engineGain, 0)) / UNITY_GAIN) * (1 + 0.25 * boost), t, RAMP_S);
+    this.send(this.body.gain, 1.5 * (1 - rev) * load, t, RAMP_S * 2);
+    this.send(this.top.gain, this.tuning.topDb - 3 + 3 * load + 3 * boost, t, RAMP_S * 2);
+    this.send(this.engineGain.gain, (Math.max(0, fin(p.engineGain, 0)) / UNITY_GAIN) * (1 + 0.25 * boost), t, RAMP_S);
     this.road.set(p, t);
   }
 
