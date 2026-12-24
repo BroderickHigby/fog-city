@@ -86,15 +86,28 @@ export function createTrackLine(roads) {
   const stations = raw.map((r, i) => ({ ...r, ...across(calm[i], r.s), row: rowOffset(raw[i].width, r.s) }));
   const place = (station, d) => [station.x + station.nx * d, station.z + station.nz * d];
 
-  const CELL = 16, cells = new Map();
-  stations.forEach((r, i) => { const [x, z] = place(r, r.width / 2), k = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(i); });
+  // `local` answers for every wheel in every step of the game: a box first, then a grid with number keys.
+  const CELL = 16, KEYS = 4096, cells = new Map(), middle = stations.map((r) => place(r, r.width / 2));
+  const cellOf = (x, z) => (Math.floor(x / CELL) + KEYS / 2) * KEYS + Math.floor(z / CELL) + KEYS / 2;
+  const box = [Infinity, Infinity, -Infinity, -Infinity], REACH = 10;
+  middle.forEach(([x, z], i) => {
+    const k = cellOf(x, z);
+    if (!cells.has(k)) cells.set(k, []);
+    cells.get(k).push(i);
+    box[0] = Math.min(box[0], x - REACH); box[1] = Math.min(box[1], z - REACH);
+    box[2] = Math.max(box[2], x + REACH); box[3] = Math.max(box[3], z + REACH);
+  });
   /** The station index (with its fraction) and d of a world position near the median, or null. */
   function local(x, z) {
-    let best = null, far = 100;
-    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
-    for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) for (const k of cells.get(`${i},${j}`) ?? []) {
-      const r = stations[k], [mx, mz] = place(r, r.width / 2), d = (x - mx) ** 2 + (z - mz) ** 2;
-      if (d < far) { far = d; best = k; }
+    if (x < box[0] || x > box[2] || z < box[1] || z > box[3]) return null;
+    let best = null, far = REACH * REACH;
+    const key = cellOf(x, z);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const cell = cells.get(key + i * KEYS + j);
+      if (cell) for (const k of cell) {
+        const m = middle[k], d = (x - m[0]) ** 2 + (z - m[1]) ** 2;
+        if (d < far) { far = d; best = k; }
+      }
     }
     if (best === null) return null;
     const r = stations[best], along = (x - r.x) * -r.nz + (z - r.z) * r.nx;
