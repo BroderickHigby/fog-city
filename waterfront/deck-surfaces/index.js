@@ -195,9 +195,9 @@ const pixel = (r, g, b, colorSpace = T.NoColorSpace) => {
   t.colorSpace = colorSpace; t.needsUpdate = true;
   return t;
 };
-function holdPlaces(material, {map = true} = {}) {
+function holdPlaces(material) {
   plain ??= {map: pixel(255, 255, 255, T.SRGBColorSpace), normal: pixel(128, 128, 255), orm: pixel(255, 255, 255)};
-  if (map) material.map ??= plain.map;
+  material.map ??= plain.map;
   material.normalMap ??= plain.normal;
   material.aoMap ??= plain.orm;
   material.roughnessMap ??= plain.orm;
@@ -278,7 +278,7 @@ export function useDeckDetail(material, kind, {strength = 1, macro = true, world
   material.userData.deckSurface = kind;
   material.userData.deckDetail = uniforms;
   if (typeof document !== 'undefined' && document.createElementNS) {
-    holdPlaces(material, {map: false});
+    holdPlaces(material); // (the plan map's place too: its owner puts it in when it has loaded)
     deckMaps(kind).then((maps) => {
       uniforms.deckDetailMap.value = maps[0];
       uniforms.deckDetailOn.value = strength;

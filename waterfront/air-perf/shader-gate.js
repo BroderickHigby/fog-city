@@ -50,7 +50,7 @@ export function asksLimited(params, vendor = globalThis.navigator?.vendor ?? '')
 
 import { Frustum, Matrix4, Sphere, Vector3, Vector4 } from 'three';
 import { phase } from './ready.js';
-import { CHEAP_PRICE, COST_MS, MENU_COST_MS, SETTLE_COST_MS, installFirstDrawPace } from './first-draw-pace.mjs';
+import { COST_MS, MENU_COST_MS, SETTLE_COST_MS, createStoredWatch, installFirstDrawPace } from './first-draw-pace.mjs';
 import { createDrawPicker, withStandIns } from './menu-draws.mjs';
 import { mayPrepare } from './look-around.js';
 import { lookAround } from '../../src/render/look-around.ts';
@@ -84,7 +84,7 @@ export function createReadyAsker({ now = () => performance.now(), turnsOff = fal
 const PRIME_MS = 4;
 /** A frame asks this many programs that turn out not to be linked, then it leaves the rest for the next frame. */
 const PRIME_MISSES = 4;
-export function createPrimer({ now = () => performance.now(), budgetMs = PRIME_MS, misses = PRIME_MISSES, onReady = () => {} } = {}) {
+export function createPrimer({ now = () => performance.now(), budgetMs = PRIME_MS, misses = PRIME_MISSES, onReady = () => {}, readProgram = (program) => { program.getUniforms(); program.getAttributes(); } } = {}) {
   const done = new WeakSet();
   let at = 0; // where the next frame goes on in the list
   /** Returns how many programs this call made ready. */
@@ -95,7 +95,7 @@ export function createPrimer({ now = () => performance.now(), budgetMs = PRIME_M
       const program = programs[at++ % programs.length];
       if (done.has(program)) continue;
       if (!program.isReady()) { if (++missed >= misses) break; }
-      else { program.getUniforms(); program.getAttributes(); done.add(program); onReady(program); primed++; }
+      else { readProgram(program); done.add(program); onReady(program); primed++; }
       if (now() - t0 >= budgetMs) break;
     }
     at %= Math.max(1, programs.length);
@@ -229,6 +229,12 @@ export function installShaderGate({ renderer, enabled = true }) {
   const gl = renderer?.getContext?.();
   if (!enabled || !gl || !renderer.extensions?.get?.('KHR_parallel_shader_compile')) return stats;
   const props = renderer.properties;
+  const watch = createStoredWatch();
+  /** three reads a program's uniforms and attributes on its first draw. Here, before it, so that the time is known. */
+  function readProgram(program) {
+    if (!read.has(program)) { const t0 = performance.now(); program.getUniforms(); watch.note(performance.now() - t0); }
+    program.getAttributes();
+  }
   const queue = new Set();
   const pending = new Map(); // program -> first skip time
   const unseen = new WeakMap(); // material without a program -> first skip time
@@ -237,7 +243,7 @@ export function installShaderGate({ renderer, enabled = true }) {
   let firstUseMs = 0; // spent on first draws in this frame
   const limited = asksLimited(new URLSearchParams(globalThis.location?.search ?? ''));
   const startWindow = createStartWindow();
-  const prime = new URLSearchParams(globalThis.location?.search ?? '').get('primePrograms') === '0' ? null : createPrimer({ onReady: (p) => { read.add(p); linked.add(p); } });
+  const prime = new URLSearchParams(globalThis.location?.search ?? '').get('primePrograms') === '0' ? null : createPrimer({ readProgram, onReady: (p) => { read.add(p); linked.add(p); } });
   // (the pictures of a person's body are plain data, which the texture gate does not hold back: the menu sends them, one a frame)
   const bodyPictures = new Set();
   const compileNow = (list) => {
@@ -248,7 +254,7 @@ export function installShaderGate({ renderer, enabled = true }) {
   const free = !limited && new URLSearchParams(globalThis.location?.search ?? '').get('askLimit') === '0';
   const asker = createReadyAsker({ turnsOff: !limited });
   // (how many programs a frame may draw for the first time: first-draw-pace.mjs; while the graphics process is behind, nothing is asked)
-  const pace = installFirstDrawPace(gl, { safari: globalThis.navigator?.vendor?.startsWith('Apple') === true, flag: new URLSearchParams(globalThis.location?.search ?? '').get('firstPace'),
+  const pace = installFirstDrawPace(gl, { stored: watch.stored, safari: globalThis.navigator?.vendor?.startsWith('Apple') === true, flag: new URLSearchParams(globalThis.location?.search ?? '').get('firstPace'),
     costMs: () => document.body?.classList.contains('playing') ? COST_MS : phase.settling ? SETTLE_COST_MS : MENU_COST_MS });
   if (pace) stats.pace = pace.stats;
   const drawn = new WeakSet(); // programs a scene draw has used
@@ -290,6 +296,7 @@ export function installShaderGate({ renderer, enabled = true }) {
     if ((d < 0 && isGround(object)) || (landmark && d < LANDMARK_M)) return 0;
     return d < NEAR_M ? 1 : 2;
   }
+  let cityWaited = false, cityMet = false; // (the start waits for the menu's own draws only until the city was ready once)
   let programsBefore = 0;
   let rankNow = 2, rankHeld = 2; // the most important rank held back in the last frame, and in this one
   let spare = false; // (nothing on screen was held back in the last frame)
@@ -310,7 +317,7 @@ export function installShaderGate({ renderer, enabled = true }) {
     // (these go out whatever they cost, and the start waits for them: a stop in the menu is better than a city without streets)
     essentials = list.filter((f) => f.rank === 0 && (tries.get(f.program) ?? 0) < TRIES);
     for (const { object, program } of essentials) {
-      if (sent.size >= (pace.stats.price < CHEAP_PRICE ? 32 : 4)) break; // (stored ones cost nothing: a repeat visit waited 3 s for them, four a picture)
+      if (sent.size >= (watch.stored() ? 32 : 4)) break; // (stored ones cost nothing: a repeat visit waited 3 s for them, four a picture)
       if (sent.has(object) || !ask(program)) continue;
       linked.add(program); sent.set(object, program); lookAround.add(object); tries.set(program, (tries.get(program) ?? 0) + 1);
     }
@@ -327,7 +334,7 @@ export function installShaderGate({ renderer, enabled = true }) {
     const program = props.get(material).currentProgram;
     if (program !== sent.get(object) || drawn.has(program)) return;
     if (tries.has(program)) pace.note(); else if (!pace.may()) return;
-    read.add(program); linked.add(program);
+    readProgram(program); read.add(program); linked.add(program);
     drawn.add(program); fresh.delete(program); pending.delete(program);
     stats.menuDraws = (stats.menuDraws ?? 0) + 1;
     const box = renderer.getRenderTarget()?.scissor ?? renderer.getScissor(corner), k = renderer.getRenderTarget() ? 1 : renderer.getPixelRatio();
@@ -384,6 +391,7 @@ export function installShaderGate({ renderer, enabled = true }) {
         const holdBack = () => { stats.skipped++; if (r < rankHeld) rankHeld = r; };
         // (what matters more was held back in the last frame: it goes first)
         if (r === 0) {
+          readProgram(program);
           pace.note(); drawn.add(program); read.add(program); linked.add(program); fresh.delete(program);
           return direct.call(this, cam, sc, geometry, material, object, group);
         }
@@ -391,7 +399,7 @@ export function installShaderGate({ renderer, enabled = true }) {
         if (!read.has(program)) {
           if (!pace.clear() && !pace.impatient()) { holdBack(); pace.hold(); return; }
           const t0 = performance.now();
-          program.getUniforms(); program.getAttributes(); read.add(program);
+          readProgram(program); read.add(program);
           firstUseMs += performance.now() - t0;
         }
         if (!pace.may()) { holdBack(); return; }
@@ -456,6 +464,8 @@ export function installShaderGate({ renderer, enabled = true }) {
     rankNow = rankHeld; rankHeld = 2;
     const playing = document.body?.classList.contains('playing') === true;
     starting = startWindow(playing, performance.now());
+    if (phase.settling) cityWaited = true; else if (cityWaited) cityMet = true;
+    stats.stored = watch.stored();
     if (prime && !playing && !renderer.debug.checkShaderErrors) {
       if (scene && (!phase.settling || phase.programs) && earlyUntil === 0) { if (ahead.length) compileNow(ahead.splice(0)); stats.late += compileLate(scene); }
       if (!pace || pace.clear()) stats.primed += prime(renderer.info.programs ?? []);
@@ -490,14 +500,15 @@ export function installShaderGate({ renderer, enabled = true }) {
   stats.busy = () => {
     // (a program whose object is not drawn again would wait here for ever: the linked ones leave, a few per call)
     settlePending(pending, { isReady, now: performance.now(), maxMs: PENDING_MAX_MS });
-    return queue.size + pending.size + (document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length);
+    return queue.size + pending.size + (cityMet || document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length);
   };
   const leftOver = createLeftOver();
   /** The last thing a start waits for (governor.js; otherReason: something else is on the way). */
   stats.leftOver = (otherReason) => {
+    if (cityMet) return phase.programs = false;
     if (otherReason) leftOver.pause();
     return phase.programs = !otherReason && picker !== null && live && document.body?.classList.contains('playing') !== true
-      && leftOver.ask(stats.menuLeft ?? 0, pace.stats.price >= CHEAP_PRICE, pace.stats.firsts);
+      && leftOver.ask(stats.menuLeft ?? 0, !watch.stored(), pace.stats.firsts);
   };
   const start = () => {
     if (live) return;

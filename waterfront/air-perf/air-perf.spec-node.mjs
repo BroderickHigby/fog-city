@@ -566,3 +566,20 @@ test('the start waits for the programs that are left, for some seconds at most, 
   broken.pause(); t += 5000;
   assert.equal(run(broken, LEFT_MS - 1500, 15, drawn)[0], true);
 });
+
+test('programs count as stored after twenty quick questions, and never again after a slow row', async () => {
+  const { createStoredWatch, createFirstDrawPace, STORED_READS, MOST } = await import('./first-draw-pace.mjs');
+  const watch = createStoredWatch();
+  for (let i = 0; i < STORED_READS - 1; i++) watch.note(1);
+  assert.equal(watch.stored(), false); // not known yet
+  watch.note(1);
+  assert.equal(watch.stored(), true);
+  // a stored visit is not paced, whatever the markers say
+  const pace = createFirstDrawPace({ fence: () => 0, passed: () => true, now: () => 0, stored: watch.stored });
+  let n = 0; while (n <= MOST && pace.may()) n++;
+  assert.equal(n, MOST);
+  watch.note(200);
+  assert.equal(watch.stored(), false);
+  for (let i = 0; i < 100; i++) watch.note(0.1);
+  assert.equal(watch.stored(), false);
+});

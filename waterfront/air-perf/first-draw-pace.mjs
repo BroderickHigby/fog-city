@@ -25,13 +25,31 @@ const SEEN_DEAR_MS = 100;
  *  same. (Without the second rule a fast Mac on a first visit stopped for 2.4 s, five seconds after the click.) */
 export const PATIENCE_MS = 5000, A_SECOND = 4, AT_LEAST = 4;
 
+/** Are the chip's programs stored from an earlier visit? The time until a marker is passed cannot tell: it is seen once a
+ *  frame, so one new program alone looks as if it cost 16 ms, and a repeat visit waited 3 s for nothing (Mac). The page's own
+ *  questions about a program's uniforms can: they wait for all programs before them. note(ms) takes the time of each;
+ *  stored() is true after STORED_READS quick ones, and never again once STORED_READS in a row took DEAR_MS together. */
+export const STORED_READS = 20, DEAR_MS = 150;
+export function createStoredWatch() {
+  const last = [];
+  let sum = 0, dear = false;
+  return {
+    note(ms) {
+      last.push(ms); sum += ms;
+      if (last.length > STORED_READS) sum -= last.shift();
+      if (sum >= DEAR_MS) dear = true;
+    },
+    stored: () => !dear && last.length >= STORED_READS,
+  };
+}
+
 /** The rule without a graphics context (tests drive it). fence() returns a marker, passed(marker) whether it is behind us. */
-export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () => performance.now(), costMs = () => COST_MS }) {
+export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () => performance.now(), costMs = () => COST_MS, stored = () => false }) {
   const marks = []; // { mark, at, firsts, links, looks: how often it was not passed yet }
   const stats = { on: true, firsts: 0, held: 0, allowance: 0, price: FIRST_PRICE, usual: 0, longest: 0 };
   let here = 0, usual = null, price = FIRST_PRICE, looked = false, heldSince = null, firstsThen = 0, heldHere = false;
   /** As many as fit into a frame's cost at this price. */
-  const allowance = () => Math.max(1, Math.min(MOST, Math.floor(Math.max(costMs(), (usual ?? 0) / 2) / Math.max(price, 0.01))));
+  const allowance = () => stored() ? MOST : Math.max(1, Math.min(MOST, Math.floor(Math.max(costMs(), (usual ?? 0) / 2) / Math.max(price, 0.01))));
   /** Once a frame: which markers are passed, and what the new programs behind them cost. */
   function look() {
     if (looked) return;
@@ -64,7 +82,7 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
     stats, behind,
     /** No new program is on its way, to be linked or drawn, so a question to the graphics process is answered at once. (It answers in order: one
      *  asked behind a new program waits for it.) */
-    clear() { look(); return price < CHEAP_PRICE ? !behind() : here === 0 && !marks.some((x) => x.firsts > 0 || x.links); },
+    clear() { look(); return price < CHEAP_PRICE || stored() ? !behind() : here === 0 && !marks.some((x) => x.firsts > 0 || x.links); },
     /** Something has waited in every frame for a long time: then it goes, whatever it costs. */
     impatient,
     /** Something was held back for another reason than this count. */
@@ -90,10 +108,10 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
 }
 
 /** On a real context. Off in Safari's engine, where asking for a marker stops the page as well; ?firstPace=1 or 0 decides. */
-export function installFirstDrawPace(gl, { safari = false, flag = null, costMs } = {}) {
+export function installFirstDrawPace(gl, { safari = false, flag = null, costMs, stored } = {}) {
   if (flag === '0' || (safari && flag !== '1') || typeof gl?.fenceSync !== 'function') return null;
   return createFirstDrawPace({
-    costMs,
+    costMs, stored,
     fence: () => { const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return s; },
     passed: (s) => !s || gl.isContextLost() || gl.getSyncParameter(s, gl.SYNC_STATUS) === gl.SIGNALED,
     drop: (s) => { if (s) gl.deleteSync(s); },
