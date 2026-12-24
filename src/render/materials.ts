@@ -449,7 +449,7 @@ const BUILDING_FRAGMENT = /* glsl */ `
       diffuseColor.rgb *= 1.0 - plinth * fcArchitectureDetail * ( 0.10 + fcBrick * 0.1 );
       // Some low residential facades are clapboard; others retain smooth painted stucco.
 #ifndef FC_FACADE_KIT
-      if ( fcHome > 0.5 && fcSeed > 0.55 ) {
+      if ( fcHome > 0.5 && fcSeed > 0.55 && vFcBuilding.z / fcBaseGrid.y < 3.9 ) {
         float lap = fcBand( 0.0, 0.014, mod( max( localY, 0.0 ), 0.20 ), fcPixelM );
         diffuseColor.rgb *= 1.0 - lap * fcArchitectureDetail * ( 1.0 - fcWin ) * 0.09;
         fcRelief -= lap * fcArchitectureDetail * ( 1.0 - fcWin ) * 0.002;
@@ -473,7 +473,7 @@ const BUILDING_FRAGMENT = /* glsl */ `
 #ifdef FC_FACADE_KIT
   // Tileable wall set chosen by parcel family, in wall metres (u along the wall, v above the
   // base). Albedo / its mean keeps the parcel palette; two fetches, skipped on glass and far away.
-  int fcKitIx = fcKitLayerFor( fcFamily, fcSeed );
+  int fcKitIx = fcKitLayerFor( fcFamily, fcSeed, vFcBuilding.z / fcBaseGrid.y );
   vec4 fcKitSpec = fcKitLayer[ fcKitIx ];
   vec2 fcKitUv = vFcUv / fcKitSpec.w + vec2( fract( fcSeed * 7.13 ), 0.0 );
   vec2 fcKitDx = dFdx( fcKitUv ), fcKitDy = dFdy( fcKitUv );
@@ -722,11 +722,11 @@ export function createSharedMaterials(): SharedMaterials {
   const building = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.0, name: "fc:building" });
   Object.assign(building, { defaultAttributeValues: { _facade: [0, 0, 0, 1], _building: [-1, 0, 0, -1], _frontage: [0, 0, 0, 0] } });
   building.onBeforeCompile = patchBuildingShader;
-  building.customProgramCacheKey = () => "fc:building:v10";
+  building.customProgramCacheKey = () => "fc:building:v11";
   const buildingFlat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.0, flatShading: true, name: "fc:building-flat" });
   Object.assign(buildingFlat, { defaultAttributeValues: { _facade: [0, 0, 0, 1], _building: [-1, 0, 0, -1], _frontage: [0, 0, 0, 0] } });
   buildingFlat.onBeforeCompile = patchBuildingShader;
-  buildingFlat.customProgramCacheKey = () => "fc:building:v10";
+  buildingFlat.customProgramCacheKey = () => "fc:building:v11";
 
   const ground = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0, name: "fc:ground" });
   ground.onBeforeCompile = patchGrainShader(0.12, 0.16);

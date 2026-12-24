@@ -18,9 +18,10 @@ import { createNeighborhoodCurbs } from './neighborhood-curbs.mjs';
 import { sidewalkFinish } from './city-surfaces/neighborhoods.mjs';
 import { isHowardMedianPaving } from './embarcadero/median-paving.mjs';
 import { createLampModels } from './street-lamp-models.js';
+import { installSidewalkAge } from './city/street-age.mjs';
 import { dressParkWalks } from './ggp-ground/kerbs.js';
 
-export function createCurbView(scene, route, routeCurbs, world, roads, markings, forecourtStrips = []) {
+export function createCurbView(scene, route, routeCurbs, world, roads, markings, forecourtStrips = [], { aged = false } = {}) {
   const ferry = new Set(forecourtStrips);
   const names=new Map(roads.edges.filter(e=>e.name==='Market St'||e.name==='Van Ness Ave').map(e=>[e.id,e.name]));
   const brick=new T.TextureLoader().load(new URL('./pier39/plaza-pavers.webp',import.meta.url).href);
@@ -31,6 +32,7 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
   concrete.anisotropy=8;
   const stone = createConcreteMaterial({ name:'street-sidewalk-finishes',brick,concrete });
   stone.side = T.DoubleSide;
+  if (aged) installSidewalkAge(stone);
   function add(geometry, segments) {
     const { positions, indices } = geometry;
     const g = new T.BufferGeometry();

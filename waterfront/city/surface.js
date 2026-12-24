@@ -15,6 +15,7 @@ import { installRinconPaving } from './rincon-paving.js';
 import { installPlazaPaving } from '../embarcadero/plaza-paving.js';
 import { installPierHalfPaving } from './pier-half-paving.js';
 import { installAsphaltWear } from './asphalt-wear.mjs';
+import { installLotAge, installWallAge } from './street-age.mjs';
 import { createRoadLight } from '../night-lights/road-light.js';
 
 /** The road shader's paint mix factors (materials.ts ROAD_UV_FRAGMENT): dashes, kerb strip. Tests lock this text. */
@@ -68,6 +69,10 @@ export function createCityMaterials({ heightFog = false, streetWear = true } = {
   for (const road of [shared.road, shared.roadUv, shared.freewayUv]) {
     installAsphaltWear(road, { streets: streetWear });
     roadLight.bind(road, { elevated: road === shared.freewayUv });
+  }
+  if (streetWear) {
+    for (const wall of [shared.building, shared.buildingFlat]) installWallAge(wall);
+    installLotAge(shared.ground);
   }
   return {
     roadLight,

@@ -602,6 +602,7 @@ async function start() {
     curbRoads(roads),
     markings,
     forecourt.strips,
+    { aged: !low && params.get('roadWear') !== '0' },
   );
   function wheelDeck(x, z) {
     return southWaterfront.deckHeight(x, z) ?? chinaBasin.deckHeight(x, z) ?? pier39.platformHeight(x, z);
