@@ -91,3 +91,23 @@ test('curbside cars use detailed lenses and windows without duplicate surfaces o
   assert.deepEqual(mixed, {paint:original.paint, lamps:finer.lamps, glass:finer.glass});
   assert.ok(mixed.lamps > original.lamps && mixed.glass > original.glass);
 });
+
+test('wheels share the lamps\' batch as metal, darker deep inside the wheel', () => {
+  const root = new T.Group();
+  root.add(new T.Mesh(new T.BoxGeometry(2, 1, 4), new T.MeshStandardMaterial({ name: 'paint' })));
+  root.add(new T.Mesh(new T.BoxGeometry(.2, .1, .1), new T.MeshStandardMaterial({ name: 'light_headlight', color: 0xffffff })));
+  const wheel = new T.Mesh(new T.BoxGeometry(.2, .6, .6), new T.MeshStandardMaterial({ name: 'alloy' }));
+  wheel.position.x = .9;
+  root.add(wheel);
+  const { geometry, material } = mergeFleetModel(root).parts.find(p => p.key === 'lamps');
+  const { color, position, normal } = geometry.attributes;
+  assert.equal(color.itemSize, 4);
+  const faces = [];
+  for (let i = 0; i < color.count; i++) if (!color.getW(i) && Math.abs(normal.getX(i)) > .9) faces.push([Math.abs(position.getX(i)), color.getX(i)]);
+  faces.sort((a, b) => a[0] - b[0]);
+  assert.ok(faces.length && faces[0][1] < faces.at(-1)[1]);
+  assert.ok(Array.from({ length: color.count }, (_, i) => color.getW(i)).includes(1), 'the lamps stay lamps');
+  const shader = { uniforms: {}, fragmentShader: T.ShaderLib.physical.fragmentShader };
+  material.onBeforeCompile(shader);
+  assert.match(shader.fragmentShader, /metalnessFactor = mix\(0\.7, metalnessFactor, vColor\.a\)/);
+});

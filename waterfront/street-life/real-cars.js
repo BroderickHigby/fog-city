@@ -10,7 +10,7 @@
 // Four draws per model shown, however many cars. The traffic fleet's cached roots are only read.
 import { fleetDrawLift } from '../vehicle-ground.mjs';
 import * as THREE from 'three';
-import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
+import { ALLOY, fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { parkingShade } from '../parked-detail.mjs';
 import { vehicleFamilyTiers } from '../family-models.js';
 import { REAL_CAR_MODELS } from './kerb-cars.mjs';
@@ -33,7 +33,7 @@ const optical = new Set(['fleet_glass', 'light_headlight', 'light_taillight']);
 // (kit body type -> fleet model id: kerb-cars.mjs, shared with the cars the player takes)
 export { REAL_CAR_MODELS };
 
-function part() { return { pos: [], nrm: [], uv: [], col: [] }; }
+function part() { return { pos: [], nrm: [], uv: [], col: [], metal: [] }; }
 function bake(mesh, toCar, colour, out) {
   const g = mesh.geometry, p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
   const m = new THREE.Matrix4().multiplyMatrices(toCar, mesh.matrixWorld), nm = new THREE.Matrix3().getNormalMatrix(m);
@@ -50,13 +50,30 @@ function bake(mesh, toCar, colour, out) {
     else out.col.push(colour.r, colour.g, colour.b);
   }
 }
+// The wheels share the lamps' draw. The fourth part of their color is 0, which the lamps' shader reads as bare
+// metal; faces turned away from the side and those deep in the wheel are darker, as light hardly gets in there.
+function bakeAlloy(mesh, toCar, out) {
+  const from = out.pos.length / 3;
+  bake(mesh, toCar, new THREE.Color(...ALLOY.color), out);
+  let rim = 0;
+  for (let i = from; i < out.pos.length / 3; i++) rim = Math.max(rim, Math.abs(out.pos[3 * i]));
+  for (let i = from; i < out.pos.length / 3; i++) {
+    const deep = Math.min(1, (rim - Math.abs(out.pos[3 * i])) / .1), side = Math.abs(out.nrm[3 * i]);
+    for (let k = 0; k < 3; k++) out.col[3 * i + k] *= (1 - .6 * deep) * (.45 + .55 * side);
+    out.metal[i] = 1;
+  }
+}
 function geometryOf(a) {
   if (!a.pos.length) return null;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(a.pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(a.nrm, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(a.uv, 2));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(a.col, 3));
+  if (a.metal.length) {
+    const rgba = new Float32Array(a.pos.length / 3 * 4);
+    for (let i = 0; i < rgba.length / 4; i++) rgba.set([a.col[3 * i], a.col[3 * i + 1], a.col[3 * i + 2], a.metal[i] ? 0 : 1], 4 * i);
+    g.setAttribute('color', new THREE.BufferAttribute(rgba, 4));
+  } else g.setAttribute('color', new THREE.Float32BufferAttribute(a.col, 3));
   g.computeBoundingSphere();
   return g;
 }
@@ -89,7 +106,8 @@ export function mergeFleetModel(root, detail = root) {
     if (name === 'paint') { paintSrc ??= mat; bake(o, toCar, white, sets.paint); return; }
     if (name === 'fleet_glass' || mat.transparent) { bake(o, toCar, white, sets.glass); return; }
     if (mat.map && o.geometry.attributes.uv) { partsSrc ??= mat; bake(o, toCar, mat.color ?? white, sets.parts); return; }
-    bake(o, toCar, mat.color ?? white, sets.lamps);
+    if (name === 'alloy') bakeAlloy(o, toCar, sets.lamps);
+    else bake(o, toCar, mat.color ?? white, sets.lamps);
   });
   const geo = Object.fromEntries(Object.entries(sets).map(([k, a]) => [k, geometryOf(a)]));
   // Ground the wheels at y = 0.
@@ -107,6 +125,16 @@ export function mergeFleetModel(root, detail = root) {
   parts.color?.setRGB(1, 1, 1);
   if ('emissiveIntensity' in parts) parts.emissiveIntensity = 0;
   const lamps = new THREE.MeshStandardMaterial({ name: 'street-life:real-lamps', vertexColors: true, roughness: 0.2, metalness: 0.3 });
+  lamps.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <color_fragment>', '#include <color_fragment>\n#ifdef USE_COLOR_ALPHA\ndiffuseColor.a = opacity;\n#endif')
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+      #ifdef USE_COLOR_ALPHA
+        metalnessFactor = mix(${ALLOY.metalness}, metalnessFactor, vColor.a);
+        roughnessFactor = mix(${ALLOY.roughness}, roughnessFactor, vColor.a);
+      #endif`);
+  };
+  lamps.customProgramCacheKey = () => 'real-lamps-alloy-1';
   const glass = new THREE.MeshPhysicalMaterial({
     name: 'street-life:real-glass', color: 0x0a0d10, roughness: 0.105, metalness: 0.0, transparent: true, opacity: 0.48,
     clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 0.85, depthWrite: false,
