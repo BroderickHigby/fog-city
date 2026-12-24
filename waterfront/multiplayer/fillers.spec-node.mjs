@@ -14,7 +14,7 @@ test('they fill a grid up to four cars, and stand on the slots nobody else has',
   for (const taken of [[0], [0, 1], [2, 0, 1], [0, 1, 2, 3], [0, 1, 2, 3, 4, 5]]) {
     const list = createFillers({ raceId: 3, course: courses[0], taken });
     assert.equal(list.length, Math.max(0, FILL.cars - taken.length));
-    const slots = gridSlots(courses[0]);
+    const slots = gridSlots(courses[0], FILL.grid);
     for (const f of list) {
       const p = f.poseAt(-1000);
       assert.equal(p.speed, 0);

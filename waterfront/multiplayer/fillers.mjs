@@ -16,6 +16,8 @@ export const FILL = Object.freeze({
   vary: .025,
   /** They drive on this far past the line (m), then leave the street. */
   runOut: 90,
+  /** The grid of an online race: the one live-race.mjs puts the people on. */
+  grid: 8,
   /** Their slots start here, clear of the room's own (protocol.mjs capacity). */
   slot: 100,
 });
@@ -32,7 +34,7 @@ export function createFillers({ raceId, course, taken }) {
   const n = Math.max(0, FILL.cars - taken.length);
   if (!n) return [];
   const { route } = course, r = seeded(seedOf('fill:' + course.id + ':' + raceId));
-  const used = new Set(taken), free = gridSlots(course).filter((s) => !used.has(s.i)).slice(0, n);
+  const used = new Set(taken), free = gridSlots(course, FILL.grid).filter((s) => !used.has(s.i)).slice(0, n);
   const who = [...WHO], paces = FILL.pace.slice(0, n);
   return free.map((slot, k) => {
     const driver = who.splice(Math.floor(r() * who.length), 1)[0];
