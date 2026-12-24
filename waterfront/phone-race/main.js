@@ -4,7 +4,6 @@
 // For tests, in the address:
 //   ?drive=1          the race starts and drives by itself, there and back again (&minutes=10: until then). After that, or
 //                     when somebody touches the screen, it is the game as anybody finds it; silent, or &loud=1
-//   ?radio=whole      the player gets the songs as one piece of memory, not as a file of the app
 //   ?parts=road,city  only these parts of the street (street.js PARTS); ?parts= none
 //   ?looks=0          without the pieces made from street photos (looks/); ?wear=0: only without their worn walls and ground
 //   ?cars=6 &sky=0 &shadows=0 &ratio=1.5 &pictures=low   fewer or lighter things
@@ -73,7 +72,7 @@ const BUILD = new URL(import.meta.url).pathname.split('/').pop(); // (another bu
 const ahead = window.__ahead ?? null; // (the website asks for the files of the start itself: ahead.mjs)
 const parts = query.has('parts') ? new Set(query.get('parts').split(',').filter(Boolean)) : null;
 
-const hud = createHud(), trace = createTrace({ tell: createVisitors() }), sound = createSound({ quiet: drives && query.get('loud') !== '1', stored: !ahead, whole: query.get('radio') === 'whole', note: trace.note }), credits = createCredits();
+const hud = createHud(), trace = createTrace({ tell: createVisitors() }), sound = createSound({ quiet: drives && query.get('loud') !== '1', stored: !ahead, note: trace.note }), credits = createCredits();
 let failed = false;
 /** It could not load, or the picture was lost: one sentence and one button. It never starts again by itself. */
 function fail(error) {
