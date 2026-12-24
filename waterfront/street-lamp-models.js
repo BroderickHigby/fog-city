@@ -117,6 +117,8 @@ function swap(mesh, geometry, material) {
 function install(scene, style, batch, hi, lo, state) {
   lo.foot.geometry.computeBoundingSphere(); lo.lens.geometry.computeBoundingSphere();
   const { pole, head, emitter, points } = batch;
+  // The same lamp for other layers (city-lamps/), in copies with none of this batch's attributes.
+  state.parts[style] = ['foot', 'lens'].map((name) => ({ name, geometry: lo[name].geometry.clone(), material: hi[name].material }));
   const hide = new T.InstancedBufferAttribute(new Float32Array(pole.count), 1);
   hide.setUsage(T.DynamicDrawUsage);
   lo.foot.geometry.setAttribute('lampHide', hide);
@@ -273,9 +275,11 @@ function install(scene, style, batch, hi, lo, state) {
 // `load(url)` resolves to a glTF result ({scene}); by default GLTFLoader, and nothing at all outside a
 // browser, so the node specs keep the procedural fixtures unless they pass their own loader.
 export function createLampModels(scene, root, batches, { load } = {}) {
-  const state = { weather: 'clear', styles: [] };
+  const state = { weather: 'clear', styles: [], parts: {} };
   const controller = {
     ready: Promise.resolve(false),
+    /** A style's light model once it is in, as [{ name, geometry, material }], or null. */
+    parts: (style) => controller.ready.then(() => state.parts[style] ?? null),
     setWeather(id) { state.weather = id; for (const apply of state.styles) apply(id); },
   };
   if (!load) {
