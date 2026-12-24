@@ -75,6 +75,7 @@ about one second. Two things make a run take about its game time:
 
 - **No drawing.** The WebGL draw calls do nothing unless a picture is taken. The game's frame still runs
   in full (streaming, HUD, the modules with their own frame loops). A frame then costs about 0.1 s.
+  `--film 15` takes a picture every 15 seconds of game time, to look at a whole run by eye.
 - **One clock.** `performance.now`, `Date`, timers and `requestAnimationFrame` run on one virtual clock.
   Each frame takes `--slice` seconds of game time (0.1 by default: the game at 10 frames a second), and
   the game's `?perf` film clock steps the simulation by exactly that. Every timer in the game agrees with
@@ -83,6 +84,10 @@ about one second. Two things make a run take about its game time:
 
 One game needs 6 to 9 GB of memory under the software renderer, so a 16 GB machine runs one browser at a
 time (`--workers 1`). On a machine with a GPU use `--gpu --draw` to play with every frame drawn.
+
+The browser is Playwright's Chromium. `PLAYTHROUGH_CHANNEL=chrome` plays in the Google Chrome of the machine, the
+browser most players have: the runs on GitHub do that, and the report names the browser and its version.
+`PLAYTHROUGH_CHROMIUM=FILE` names another browser file.
 
 ## What a run is not
 
@@ -144,8 +149,10 @@ Now there are:
 | Scenario | What it plays |
 |---|---|
 | `golden-path` | A first visit: Start race, the opening race to Marina Boulevard, the $1,000, the Marina Boulevard pickup, the drive through the Presidio to Fort Point, the fare on the meter, the next fare. |
-| `presidio-run`, `keys-presidio-run`, `touch-presidio-run-<phone-landscape \| phone-portrait>` | The owner's ten-minute loop (waterfront/sticky/presidio-run.mjs) with one input each, the Xbox-style pad, the keyboard, an iPhone by touch: Start race, the opening race, the Marina Boulevard pickup, the drive to Fort Point, the results card (loop time, stars, best loop) and "Race again" back to the grid, the menu and the card worked with that input only. When damage takes the whole fare and the rider gets out on the way: the notice, no card, no best time, then the race again as the notice says and a second loop, which must reach Fort Point. A picture at each stop (the pad and the keyboard in a window of a Mac's size), each box of the screen that lay over the road while the player drove, words that another panel covered, and what held the player up in each slow second of the race ([road.page.js](scenarios/road.page.js)). Fails when a panel lies on the reward of the race or on a line of the tutorial, and when a rocket control or word shows: the loop teaches driving, so the races' rockets stay out of it. |
+| `presidio-run`, `keys-presidio-run`, `touch-presidio-run-<phone-landscape \| phone-portrait \| android-landscape>` | The owner's ten-minute loop (waterfront/sticky/presidio-run.mjs) with one input each, the Xbox-style pad, the keyboard, an iPhone or an Android phone by touch: Start race, the opening race, the Marina Boulevard pickup, the drive to Fort Point, the results card (loop time, stars, best loop) and "Race again" back to the grid, the menu and the card worked with that input only. When damage takes the whole fare and the rider gets out on the way: the notice, no card, no best time, then the race again as the notice says and a second loop, which must reach Fort Point. A picture at each stop (the pad and the keyboard in a window of a Mac's size), each box of the screen that lay over the road while the player drove, words that another panel covered, and what held the player up in each slow second of the race ([road.page.js](scenarios/road.page.js)). Fails when a panel lies on the reward of the race or on a line of the tutorial, and when a rocket control or word shows: the loop teaches driving, so the races' rockets stay out of it. |
 | `presidio-run-crash`, `keys-presidio-run-crash`, `touch-presidio-run-phone-landscape-crash` | The same loop until the rider is in the cab; then the taxi hits parked cars until damage has taken the whole fare. Fails when the loop then shows a results card or saves a best time, when the notice "Your rider got out" is missing or gone within 3 seconds, or when the input the notice names (View, T, a tap on Race) does not bring back the loop's race. |
+| `race-<course>`, `touch-race-<course>` | One race on each of the twelve courses, with the pad, and by touch on an Android phone (`touch-race-*` with 20 cars, a phone's field): the race button of the start menu, the course in the list, the race to the line, the result card and back to the city. |
+| `touch-golden-path-<device>`, `touch-layout-<device>` | The first visit by touch, and the thumb rules on every screen of the game (each control 44 px, none on another, none off the screen). The devices are iPhones, iPads and Android phones, on their side and upright (`DEVICES` in `touch-core.mjs`; `--list` names them). A device is its screen, its touches and its browser's name, played in Chrome: not the phone's own graphics or memory. |
 | `fares-<start>` | Drive from one of the 17 starts of the menu: fares one after the other until the shift ends (5 fares or 5 minutes), "Drive free" on its card, and a free drive after it. On the move, with a fare ahead or in Ride along the shift ends with a short note instead of the card, and that is right too. Fails when the total is not the money the meter got in the shift. |
 | `shift-last-fare` | A fare shift from Marina Green in which the taxi is still on its way to a booked rider when the 5 minutes end (the bot stands 30 m short of the pickup until then). Fails when the shift ends (its card or its note) before that pickup, and when its total does not count every paid fare. |
 | `ride-<start>` | "More", then "Ride along" from the same 17 starts: the game's own driver takes fares for ten game minutes with the pad at rest. Fails when the taxi stands for two minutes with nothing to wait for, when no fare is paid, or when the ride ends by itself. Counts the game's rescues of its own driver. Then the player takes the wheel. |

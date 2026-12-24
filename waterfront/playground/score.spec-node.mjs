@@ -33,6 +33,7 @@ test('trial: par is the route at cruise speed; faster scores more; medals by tim
   assert.ok(fast.score > atPar.score && slow.score < atPar.score);
   assert.equal(atPar.medal, 'gold'); assert.equal(slow.medal, 'bronze'); assert.equal(trialScore(140, 100).medal, null);
   assert.equal(clock(83.25), '1:23.3');
+  assert.equal(clock(119.96), '2:00.0');
 });
 
 test('drift rate needs slip and speed; trap and photo and delivery medals', () => {

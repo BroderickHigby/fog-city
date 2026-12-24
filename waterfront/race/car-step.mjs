@@ -111,6 +111,9 @@ export function stepCarBody({ world, car, input, obstacles = [], contacts = [], 
   return { car: next.car, suspension: springs, advanced };
 }
 
+/** True when every number of a car's place and motion is a number (main.js: one that is not stops the sound, the picture and the game). */
+export const wholeCar = (c) => [c.x, c.y ?? 0, c.z, c.heading, c.speed, c.lateral ?? 0, c.yawRate ?? 0, c.vy ?? 0].every(Number.isFinite);
+
 /** The closing speed of this tick's hardest hit (m/s): a wall or a body the sim counted, or a car contact. */
 export function hitClosing(before, advanced, contacts = [], race = false) {
   // (the sim's own count is a wall or a building when no body was met this tick; a person is never a
