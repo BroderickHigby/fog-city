@@ -31,13 +31,14 @@ import contactShadowUrl from './assets/cab/cab-contact-shadow.png?url';
 // magick urban_street_01_1k.hdr -scale 512x256 -strip urban_street_01_512.hdr
 export const REFLECTION_HDR_URL = reflectionUrl;
 
-export async function addReflection(renderer, url = REFLECTION_HDR_URL) {
+/** `keep`: the picture and three's filter stay, as `env.street` and `env.filter`, for the live sky (look/live-reflection.js). */
+export async function addReflection(renderer, url = REFLECTION_HDR_URL, keep = false) {
   const hdr = await new HDRLoader().loadAsync(url);
   const generator = new T.PMREMGenerator(renderer),
     env = generator.fromEquirectangular(hdr);
 
-  hdr.dispose();
-  generator.dispose();
+  if (keep) Object.assign(env, { street: hdr, filter: generator });
+  else { hdr.dispose(); generator.dispose(); }
   return env;
 }
 function taxiSign() {
