@@ -2,7 +2,7 @@
 // Two meshes and one 512 px picture. All the paint is drawn in the shader from three numbers a corner carries: metres
 // from the right curb, metre of the race, and metres to the next crossing. So it stays sharp close up and costs no memory.
 import * as T from 'three';
-import { crossings, curbShape, finder, roadShape } from './road-shape.mjs';
+import { crossings, curbShape, finder, inPieces, roadShape } from './road-shape.mjs';
 import { drawStretches } from '../stretches.mjs';
 import { loadPicture, PICTURE_BYTES, PLAIN_READ } from './picture.js';
 
@@ -25,6 +25,7 @@ float dash( float s, float on, float period, float px ) {
   return mix( hard, on / period, smoothstep( period * .25, period * .6, px ) );
 }`;
 
+const CURB_M = 420; // further away a curb is thinner than a pixel
 const BIKES_END = 2026; // metre of the race where the bike lane ends: the road gets too narrow for it
 const ROAD = /* glsl */ `
 #define BIKES_END ${BIKES_END}.
@@ -157,16 +158,25 @@ export async function build({ scene, data, ground, shadows = true }) {
     g.boundingSphere = new T.Sphere(new T.Vector3(), 1e5);
     return Object.assign(add(g, asphalt, 'phone-road'), { renderOrder: 1, frustumCulled: false });
   });
-  const stone = curbShape(data.curbs.segments, (a, b) => near(a.x, a.z) && near(b.x, b.z)), curbs = new T.BufferGeometry();
-  curbs.setAttribute('position', attribute(Float32Array, stone.position, 3)); curbs.setAttribute('normal', attribute(Int8Array, stone.normal.map((n) => n * 127), 3, true)); curbs.setAttribute('road', attribute(Float32Array, stone.data, 4));
-  curbs.boundingSphere = new T.Sphere(new T.Vector3(), 1e5);
-  add(curbs, paint(new T.MeshStandardMaterial({ name: 'phone-curb' }), CURB, map, '.92'), 'phone-curbs').frustumCulled = false; triangles += stone.position.length / 9;
+  // The curbs in the order of the race, one piece for every 40 m, so that only what is in view gets drawn.
+  const stone = inPieces(curbShape(data.curbs.segments, (a, b) => near(a.x, a.z) && near(b.x, b.z)), data.race.points.filter((_, i) => i % 8 === 0));
+  const curbLooks = paint(new T.MeshStandardMaterial({ name: 'phone-curb' }), CURB, map, '.92'), curbPlace = attribute(Float32Array, stone.position, 3), curbUp = attribute(Int8Array, stone.normal.map((n) => n * 127), 3, true), curbRoad = attribute(Float32Array, stone.data, 4);
+  const curbs = stone.pieces.slice(0, 3).map(({ start, count }) => {
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', curbPlace); g.setAttribute('normal', curbUp); g.setAttribute('road', curbRoad); g.setDrawRange(start, count);
+    g.boundingSphere = new T.Sphere(new T.Vector3(), 1e5);
+    return Object.assign(add(g, curbLooks, 'phone-curbs'), { frustumCulled: false });
+  });
+  const stones = stone.pieces.map((it) => ({ ...it, box: new T.Box3().setFromArray(stone.position.slice(it.start * 3, (it.start + it.count) * 3)), on: false }));
+  triangles += stone.position.length / 9;
   scene.add(group);
   const frustum = new T.Frustum(), seenBy = new T.Matrix4();
   function update(dt, camera) {
     frustum.setFromProjectionMatrix(seenBy.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (const p of pieces) p.on = frustum.intersectsBox(p.box);
     drawStretches(pieces, roads);
+    for (const p of stones) p.on = p.box.distanceToPoint(camera.position) < CURB_M && frustum.intersectsBox(p.box);
+    drawStretches(stones, curbs, 0);
   }
   return { group, update, dispose() { group.removeFromParent(); group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); map.dispose(); }, info: () => ({ MB: +(bytes / 1e6).toFixed(2), triangles: Math.round(triangles), draws: group.children.length, crossings: cross.length }) };
 }

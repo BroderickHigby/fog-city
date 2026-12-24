@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { meshGroundHeight } from '../../../src/sim/world.ts';
 import { FILES, readPhoneRace } from '../data/read.mjs';
-import { crossings, curbShape, finder, roadShape } from './road-shape.mjs';
+import { crossings, curbShape, finder, inPieces, roadShape } from './road-shape.mjs';
 
 const read = (name) => fs.readFileSync(new URL('../data/' + name, import.meta.url)), json = (name) => JSON.parse(read(name));
 const data = readPhoneRace({ pack: new Uint8Array(read(FILES[0])), boundary: json(FILES[1]), street: json(FILES[2]), race: json(FILES[3]) });
@@ -34,4 +34,12 @@ test('small: 16-bit corners, under 1 MB of road, under 25 draws', () => {
 test('curbs: every corner has its numbers, only beside the race street', () => {
   const near = finder(data.race), c = curbShape(data.curbs.segments, (a, b) => near(a.x, a.z) && near(b.x, b.z)), n = c.position.length / 3;
   assert.ok(n > 10000 && c.normal.length === n * 3 && c.data.length === n * 4 && c.position.every(Number.isFinite));
+});
+
+test('curb pieces: every triangle once, in the order of the race', () => {
+  const tri = (x) => [x, 0, 0, x + 1, 0, 0, x, 0, 1], position = [...tri(90), ...tri(0), ...tri(50), ...tri(2)], corners = position.length / 3;
+  const made = inPieces({ position, normal: position.map(() => 1), data: Array.from({ length: corners * 4 }, (_, i) => i) }, [[0, 0], [50, 0], [70, 40], [90, 0]]);
+  assert.deepEqual(made.pieces, [{ start: 0, count: 6 }, { start: 6, count: 3 }, { start: 9, count: 3 }]);
+  assert.deepEqual([0, 3, 6, 9].map((i) => made.position[i * 3]), [0, 2, 50, 90]);
+  assert.deepEqual(made.data.slice(0, 4), [12, 13, 14, 15]);
 });

@@ -11,7 +11,7 @@ const NAMES = { p: 'position', nr: 'normal', c: 'color', m: 'fcMat', uv: 'uv', f
 const ARRAYS = { f: Float32Array, b: Int8Array, B: Uint8Array };
 /** Which parts a test may leave out (?parts=road,ground,...). */
 export const PARTS = Object.freeze({ road: ['roadUv', 'road', 'ground', 'over', 'decal'], city: ['building', 'far'], street: ['solid', 'solid2', 'leaf', 'glass'], trees: ['treeBark', 'treeLeaf'] });
-const TREE_M = Object.freeze({ near: 26, mid: 95, hide: 900 }); // metres from the camera where each tree shape ends
+const TREE_M = Object.freeze({ near: 20, mid: 80, hide: 900 }); // metres from the camera where each tree shape ends
 const DRAWS = 12, SHADES = 16; // at most, for one class of shapes: in the picture, and in the shadow
 
 // Two kinds have leaf pictures that are nearly black, so their crowns get more light (as they look, not as light): the tall
@@ -121,10 +121,16 @@ export async function loadStreet({ renderer, shared, base, parts = null, without
         k.lods[lod] = shape ? Object.entries(shape).filter(([, i]) => i >= 0).map(([part, i]) => {
           const cls = part === 'bark' ? 'treeBark' : 'treeLeaf', mesh = new T.InstancedMesh(treeShapes[cls][i], materialOf[cls], k.places.length);
           mesh.name = `street:tree-${kind}:${lod}:${part}`; mesh.instanceMatrix.setUsage(T.DynamicDrawUsage); mesh.setColorAt(0, new T.Color(1, 1, 1));
-          mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = shadows && lod !== 1; mesh.receiveShadow = shadows; mesh.renderOrder = part === 'bark' ? 0 : order.leaf;
+          mesh.count = 0; mesh.frustumCulled = false; mesh.receiveShadow = shadows; mesh.renderOrder = part === 'bark' ? 0 : order.leaf;
           group.add(mesh); return mesh;
         }) : [];
       }
+      // The shadow: a crown of few large cards (phone-thin.mjs) and the far trunk. The near tree would cost as much again as its picture.
+      const { bark, leaves } = list.trees.kinds[kind].shade ?? list.trees.kinds[kind][0];
+      k.shades = shadows ? [treeShapes.treeBark[bark], treeShapes.treeLeaf[leaves]].filter(Boolean).map((shape) => {
+        const mesh = Object.assign(new T.InstancedMesh(shape, shade[T.DoubleSide], k.places.length), { name: `street:tree-${kind}:shade`, count: 0, visible: false, frustumCulled: false, castShadow: true });
+        mesh.instanceMatrix.setUsage(T.DynamicDrawUsage); group.add(mesh); return mesh;
+      }) : [];
       trees.push(k);
     }
   }
@@ -141,7 +147,7 @@ export async function loadStreet({ renderer, shared, base, parts = null, without
     for (const b of [at - 1, at, at + 1]) if (b >= 0 && b < 64) bits[b >> 5] |= 1 << (b & 31);
     for (const it of lists) it.open = it.pieces.filter(seen);
   }
-  const frustum = new T.Frustum(), seenBy = new T.Matrix4();
+  const frustum = new T.Frustum(), seenBy = new T.Matrix4(), looked = new T.Vector3(), ball = new T.Sphere(), spot = new T.Vector3();
   /** Once a picture, when the camera stands. `sun`: what the shadow's own camera sees (scene.js aimShadow), or null. */
   function update(camera, now, sun = null) {
     frustum.setFromProjectionMatrix(seenBy.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -153,21 +159,26 @@ export async function loadStreet({ renderer, shared, base, parts = null, without
       for (const p of it.open) p.on = p.near === 1 && sun.intersectsBox(p.box);
       drawStretches(it.open, it.shades, 0);
     }
-    if (now - last < .2 && now >= last) return;
-    last = now;
     camera.getWorldDirection(forward);
+    if (now - last < .2 && now >= last && forward.dot(looked) > .98) return; // (.98: a turn of 11 degrees)
+    last = now; looked.copy(forward);
     const { x, z } = camera.position;
-    for (const { places, lods } of trees) {
+    // (a little more than the picture is wide: the next look comes a fifth of a second or 11 degrees later)
+    const wide = Math.cos(Math.min(Math.PI / 2, Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect) + .35)), level = Math.hypot(forward.x, forward.z) || 1;
+    for (const { places, lods, shades } of trees) {
       const count = [0, 0, 0];
+      let cast = 0;
       for (const p of places) {
         if (!seen(p)) continue;
         const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
-        if (d > TREE_M.hide || (d > 40 && dx * forward.x + dz * forward.z < 0)) continue;
+        if (sun && shades.length && d < 120 && sun.intersectsSphere(ball.set(spot.set(p.x, p.y + 4, p.z), 9))) { for (const mesh of shades) mesh.setMatrixAt(cast, p.matrix); cast++; }
+        if (d > TREE_M.hide || (d > 9 && (dx * forward.x + dz * forward.z) / level < d * wide - 7)) continue;
         let lod = d < TREE_M.near ? 2 : d < TREE_M.mid ? 0 : 1;
         if (!lods[lod].length) lod = lods[0].length && lod === 2 ? 0 : lods[1].length ? 1 : 0;
         for (const mesh of lods[lod]) { mesh.setMatrixAt(count[lod], p.matrix); const color = (mesh.material === wood.leaf && p.crown) || p.tint; if (color) mesh.setColorAt(count[lod], color); }
         count[lod]++;
       }
+      for (const mesh of shades) { mesh.count = cast; mesh.visible = cast > 0; mesh.instanceMatrix.needsUpdate = true; }
       lods.forEach((meshes, lod) => { for (const mesh of meshes) { mesh.count = count[lod]; mesh.visible = count[lod] > 0; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; } });
     }
   }

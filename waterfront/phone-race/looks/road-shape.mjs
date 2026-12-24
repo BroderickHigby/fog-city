@@ -89,3 +89,23 @@ export function curbShape(segments, reach) {
   }
   return { position, normal, data };
 }
+
+/**
+ * Triangles without a list of corners, sorted along the race: { position, normal, data, pieces: [{ start, count }] }, one piece
+ * for each of `points` ([x, z, ...], in the order of the race) that has some next to it.
+ */
+export function inPieces({ position, normal, data }, points) {
+  const bins = points.map(() => []), out = { position: [], normal: [], data: [], pieces: [] };
+  for (let i = 0; i < position.length; i += 9) {
+    const x = (position[i] + position[i + 3] + position[i + 6]) / 3, z = (position[i + 2] + position[i + 5] + position[i + 8]) / 3;
+    let best = 0, far = Infinity;
+    for (let k = 0; k < points.length; k++) { const d = (points[k][0] - x) ** 2 + (points[k][1] - z) ** 2; if (d < far) { far = d; best = k; } }
+    bins[best].push(i / 9);
+  }
+  for (const bin of bins) {
+    if (!bin.length) continue;
+    out.pieces.push({ start: out.position.length / 3, count: bin.length * 3 });
+    for (const t of bin) for (const [key, from, items] of [['position', position, 3], ['normal', normal, 3], ['data', data, 4]]) for (let i = t * 3 * items; i < (t + 1) * 3 * items; i++) out[key].push(from[i]);
+  }
+  return out;
+}
