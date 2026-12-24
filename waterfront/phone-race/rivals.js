@@ -1,14 +1,16 @@
-// The drawn rivals of the small phone game. Every car of one model and one level of detail is drawn together: one
-// instanced draw for each part, with the car's paint as the instance's color. The nearest two cars get the full model;
-// wheels turn, somebody sits behind the wheel (looks/racer.js), and a soft shadow lies under each car, so that none of them floats.
+// The drawn rivals of the small phone game. Every car of one model and one level of detail is drawn together, in four
+// instanced draws: the paint, with the car's own as the instance's color; all parts without a picture as one shape
+// (one-shape.js); the front wheels; the rear wheels. A near car has its license plate too. The nearest two cars get the full
+// model; wheels turn, somebody sits behind the wheel (looks/racer.js), and a soft shadow lies under each car, so that none of
+// them floats.
 import * as T from 'three';
-import { partsOf } from '../race/pack-view.js';
 import { placeVehicle } from '../vehicle-ground.mjs';
 import { vehicleFamily, vehicleFamilyFar } from '../family-models.js';
 import { createTileLoader } from '../../src/render/gltf-loader.ts';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { contactShadow } from './cars.js';
 import { createCaster } from './caster.js';
+import { coatMaterial, oneShape } from './one-shape.js';
 import { createRacers } from './looks/racer.js';
 import { rimShape } from './looks/rim-shape.mjs';
 import { VIEW, inTheWay, levels } from './rivals-levels.mjs';
@@ -25,14 +27,14 @@ export function rivalNear(id) {
 function finish(source) {
   const m = source.clone();
   if (m.name === 'paint') { m.color.set('#ffffff'); m.envMapIntensity = 1.7; m.roughness = m.roughnessMap ? .5 : .3; m.metalness = m.metalnessMap ? m.metalness : .25; if (m.isMeshPhysicalMaterial) { m.clearcoat = 1; m.clearcoatRoughness = .05; } if (m.aoMapIntensity !== undefined) m.aoMapIntensity = .8; }
-  else if (/glass/.test(m.name)) { m.color.set('#0b0f13'); m.transparent = true; m.opacity = .86; m.roughness = .04; m.metalness = 0; m.envMapIntensity = 1.5; }
+  else if (/glass/.test(m.name)) { m.color.set('#0b0f13'); m.roughness = .04; m.metalness = 0; } // (dark, and one does not look through it)
   else if (m.name === 'rubber') { m.color.set('#141414'); m.roughness = .9; m.map = null; }
   else if (/^light_taillight/.test(m.name)) { m.emissive.set('#ff1508'); m.emissiveIntensity = .22; }
   else if (/^light_headlight/.test(m.name)) { m.emissive.set('#fff2dc'); m.emissiveIntensity = .8; }
   return m;
 }
 
-const ALLOY = new T.MeshStandardMaterial({ name: 'alloy', color: '#a4a8ad', metalness: .85, roughness: .3, envMapIntensity: 1.35, vertexColors: true }), WHEELS = ['FL', 'FR', 'RL', 'RR'];
+const ALLOY = new T.MeshStandardMaterial({ name: 'alloy', color: '#a4a8ad', metalness: .85, roughness: .3 }), PLATE = new T.MeshStandardMaterial({ name: 'plate', color: '#b9bec2', roughness: .5, metalness: 0 }), WHEELS = ['FL', 'FR', 'RL', 'RR'];
 /** A clean rim in the place of the model's own one. at: the wheel's place on the car, whose left side is at x < 0. */
 function rimFor(geometry, at) {
   geometry.computeBoundingBox();
@@ -42,22 +44,33 @@ function rimFor(geometry, at) {
   return g.setIndex(index).translate(0, c.y, c.z);
 }
 
-/** thrower: the model whose shape throws the shadow, or null. */
-function createBatch(renderer, source, finished, shadows, thrower = null) {
-  const group = new T.Group(), wheels = new Map(), m = new T.Matrix4(), turn = new T.Matrix4();
+let coat = null; // (one material for all of them)
+/** thrower: the model whose shape throws the shadow, or null. plate: the license plate keeps its picture. */
+function createBatch(renderer, source, finished, shadows, { thrower = null, plate = false } = {}) {
+  const group = new T.Group(), m = new T.Matrix4(), turn = new T.Matrix4(), pieces = [], half = new T.Matrix4().makeRotationY(Math.PI);
   group.name = 'phone-rivals:' + source.name;
   source.updateMatrixWorld(true);
-  const back = source.matrixWorld.clone().invert();
-  source.traverse((o) => { if (/^wheel_(FL|FR|RL|RR)$/.test(o.name)) o.traverse((part) => { if (part.isMesh) { const at = m.multiplyMatrices(back, part.matrixWorld); wheels.set(at.elements.map((v) => v.toFixed(3)).join(), { i: WHEELS.indexOf(o.name.slice(6)), steer: o.name[6] === 'F' }); } }); });
-  const meshes = partsOf(source).map(({ geometry, material, at }) => {
-    if (!finished.has(material)) finished.set(material, finish(material));
-    const rim = material.name === 'alloy' && at.every((matrix) => wheels.has(matrix.elements.map((v) => v.toFixed(3)).join()));
-    const mesh = new T.InstancedMesh(rim ? rimFor(geometry, at[0]) : geometry, rim ? ALLOY : finished.get(material), VIEW.most * at.length), paint = material.name === 'paint';
+  const back = source.matrixWorld.clone().invert(), done = (material) => { if (!finished.has(material)) finished.set(material, finish(material)); return finished.get(material); };
+  function put(geometry, material, at, paint = false) {
+    const mesh = new T.InstancedMesh(geometry, material, VIEW.most * at.length);
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     if (paint) mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(VIEW.most * at.length * 3), 3).setUsage(T.DynamicDrawUsage);
     mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = shadows; group.add(mesh); // (createCaster: one shape throws the whole shadow)
-    return { mesh, paint, at: at.map((matrix) => ({ matrix, wheel: wheels.get(matrix.elements.map((v) => v.toFixed(3)).join()) ?? null, side: matrix.elements[0] < 0 ? -1 : 1 })) };
-  });
+    pieces.push({ mesh, paint, at: at.map((it) => (it.isMatrix4 ? { matrix: it, wheel: null, side: 1 } : it)) });
+  }
+  const wheels = WHEELS.map((id) => source.getObjectByName('wheel_' + id)), hub = (o) => { for (let it = o; it; it = it.parent) if (wheels.includes(it)) return it; return null; };
+  const body = [], own = new Map(wheels.filter(Boolean).map((w) => [w, []]));
+  source.traverse((o) => { if (o.isMesh) (own.get(hub(o)) ?? body).push({ geometry: o.geometry, material: o.material, name: o.material.name, at: new T.Matrix4().multiplyMatrices(back, o.matrixWorld) }); });
+  for (const it of body) if (it.name === 'paint' || (plate && it.name === 'plate')) put(it.geometry, done(it.material), [it.at], it.name === 'paint');
+  const plain = body.filter((it) => it.name !== 'paint' && !(plate && it.name === 'plate')).map((it) => ({ ...it, material: it.name === 'plate' ? PLATE : done(it.material) }));
+  if (plain.length) put(oneShape(plain), coat ??= coatMaterial(), [new T.Matrix4()]);
+  // The two wheels of an axle are one shape; the right one is turned round, so that its outer face looks out too.
+  for (const [left, right] of [[0, 1], [2, 3]]) {
+    if (!wheels[left] || !wheels[right]) continue;
+    const [place, other] = [left, right].map((i) => new T.Matrix4().multiplyMatrices(back, wheels[i].matrixWorld)), into = place.clone().invert();
+    const parts = own.get(wheels[left]).map((it) => ({ ...it, rim: it.name === 'alloy' })).map((it) => ({ geometry: it.rim ? rimFor(it.geometry, it.at) : it.geometry, material: it.rim ? ALLOY : done(it.material), at: new T.Matrix4().multiplyMatrices(into, it.at) }));
+    put(oneShape(parts), coat ??= coatMaterial(), [[place, left, 1], [other.multiply(half), right, -1]].map(([matrix, i, side]) => ({ matrix, side, wheel: { i, steer: left === 0 } })));
+  }
   const caster = thrower ? createCaster(renderer, thrower, VIEW.most) : null;
   if (caster) group.add(caster.mesh);
   let n = 0;
@@ -68,14 +81,14 @@ function createBatch(renderer, source, finished, shadows, thrower = null) {
     add(world, ground, lifts, color, roll, steer) {
       if (n >= VIEW.most) return;
       caster?.set(n, world);
-      for (const { mesh, at, paint } of meshes) at.forEach(({ matrix, wheel, side }, k) => {
+      for (const { mesh, at, paint } of pieces) at.forEach(({ matrix, wheel, side }, k) => {
         m.multiplyMatrices(wheel ? ground : world, matrix);
         if (wheel) { m.elements[13] += Math.max(-.1, Math.min(.1, lifts?.[wheel.i] ?? 0)); if (wheel.steer) m.multiply(turn.makeRotationY(-steer)); m.multiply(turn.makeRotationX(-roll * side)); }
         mesh.setMatrixAt(n * at.length + k, m); if (paint) mesh.setColorAt(n * at.length + k, color);
       });
       n++;
     },
-    end() { if (caster) caster.count = n; for (const { mesh, at, paint } of meshes) { mesh.count = n * at.length; mesh.visible = n > 0; if (n) { mesh.instanceMatrix.needsUpdate = true; if (paint) mesh.instanceColor.needsUpdate = true; } } },
+    end() { if (caster) caster.count = n; for (const { mesh, at, paint } of pieces) { mesh.count = n * at.length; mesh.visible = n > 0; if (n) { mesh.instanceMatrix.needsUpdate = true; if (paint) mesh.instanceColor.needsUpdate = true; } } },
   };
 }
 
@@ -87,7 +100,7 @@ function createBatch(renderer, source, finished, shadows, thrower = null) {
 export async function createRivals({ scene, renderer, entries, shadows = true, later = false }) {
   const finished = new Map(), files = new Map(), batches = [], cars = new Map();
   const put = (id, level, source, thrower) => {
-    const batch = createBatch(renderer, source, finished, shadows, thrower);
+    const batch = createBatch(renderer, source, finished, shadows, { thrower, plate: level === 'near' });
     files.get(id)[level] = batch; scene.add(batch.group); batches.push(batch);
     return batch.group.children;
   };
