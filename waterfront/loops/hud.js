@@ -27,7 +27,7 @@
 // street card, under the waypoint's label (the Playground's) while that shows, and steps aside while Bay FM's caption
 // is opened (the notes wait: coveredByCaption());
 // on a phone held sideways the left column has only the strip in the top middle above the game's own lines (63 px
-// down), so it shows one thing at a time (hud-notes keeps a note to two short lines there).
+// down), so it shows one thing at a time, 55 px high at most: a name that does not fit takes a second small line there.
 //
 // More cards join the left column, each only while it has something to say: a regular's ride (order 11) or a rider's
 // request (12, never both: a regular's rider asks nothing), the cable car at the grip (13), a lost item on its way back

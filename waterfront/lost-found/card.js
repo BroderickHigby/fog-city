@@ -26,7 +26,7 @@ const CSS = `
 #lost-line:focus-visible{outline:2px solid #f7c774;outline-offset:2px}
 #lost-line .ll-top{display:flex;align-items:center;gap:7px}
 #lost-line .ll-glyph{flex:none;width:16px;text-align:center;font-style:normal;font-weight:700;color:var(--t)}
-#lost-line .ll-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;text-shadow:0 1px 2px rgba(0,0,0,.5)}
+#lost-line .ll-name{flex:1;min-width:0;font-weight:700;line-height:1.2;text-wrap:balance;text-shadow:0 1px 2px rgba(0,0,0,.5)}
 #lost-line .ll-meta{flex:none;color:#d9e0dc;font-weight:600;font-variant-numeric:tabular-nums}
 #lost-line .ll-clock{color:var(--t);font-weight:800}
 #lost-line.late .ll-clock{color:#ff5a4f;text-shadow:0 0 6px rgba(255,90,79,.45)}
@@ -37,7 +37,7 @@ const CSS = `
 #lost-line.kept{--t:${TONES.violet}}
 #lost-line.over{cursor:default}
 #lost-line:is(.over,.news) .ll-sub{white-space:normal;line-height:1.35}
-/* A short desktop window, and phones: one line. */
+/* A short desktop window, and phones: the name alone. (A long one goes on below: nothing is cut off.) */
 @media ${SHORT}{#lost-line .ll-sub{display:none}}
 @media ${PHONE}{
   #lost-line{padding:5px 10px 5px 13px;background:rgba(15,26,29,.86);font-size:12.5px}

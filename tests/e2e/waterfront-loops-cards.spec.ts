@@ -308,4 +308,53 @@ test.describe("phones of every size", () => {
     expect([...new Set(wrong)]).toEqual([]);
     expect(errors).toEqual([]);
   });
+
+  test("no card and no note cuts its words off", async ({ page }) => {
+    const errors = await openLoops(page), hold = await phoneHolder(page), cut: string[] = [];
+    await fullDriveScreen(page);
+    for (const screen of PHONE_SCREENS) {
+      await hold(screen);
+      cut.push(...await page.evaluate(async () => {
+        const load = (file: string) => import("/waterfront/" + file as string), out: string[] = [];
+        const [lost, { ITEMS }, happening, { KINDS, fill }, grip, { cueText }, regular, { CAST }, { TUNE, chunks }, { RELICS }] = await Promise.all(["lost-found/card.js", "lost-found/items.mjs", "happenings/card.js", "happenings/kinds.mjs",
+          "gripman/card.js", "gripman/text.mjs", "regulars/card.js", "regulars/cast.mjs", "regulars/rules.mjs", "relics/relics.mjs"].map(load));
+        // (a left column of the test's own: the loops write in the real one)
+        const real = document.getElementById("loops-hud")!, layer = real.cloneNode() as HTMLElement, column = real.querySelector("[data-slot=left]")!.cloneNode() as HTMLElement;
+        layer.className = ""; layer.hidden = false; layer.append(column); real.style.display = "none"; document.body.append(layer);
+        const look = (card: HTMLElement) => {
+          column.replaceChildren(card); card.hidden = false;
+          if (!card.offsetHeight) out.push(`#${card.id} does not show at ${innerWidth} × ${innerHeight}`);
+          for (const e of card.querySelectorAll<HTMLElement>("*")) if (e.getClientRects().length && getComputedStyle(e).overflowX !== "visible" && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 2)) out.push(`#${card.id} at ${innerWidth} × ${innerHeight}: ${e.textContent}`);
+        };
+        let n = 0;
+        for (const item of ITEMS) for (const view of [{ away: 1200 }, { news: true }, { left: 900 }, { state: "kept" }]) {
+          const card = lost.createCard();
+          card.frame({ state: "carry", item, ...view, c: { n: ++n, left: 18000, cents: 1900, ...view } });
+          look(card.node);
+        }
+        for (const kind of ["driveby", "slow", "photo", "hotspot", "rush"]) for (const [title] of KINDS[kind].lines) {
+          const card = happening.createCard();
+          card.frame({ n: ++n, kind, state: "live", title: fill(title, { sight: "Golden Gate Bridge", challenge: "Waterfront postcards" }), left: 9000, cents: 3000, x: 0, z: 0, r: 300 }, { car: { x: 1300, z: 0, speed: 0 } });
+          look(card.node);
+        }
+        for (const [kind, cues] of [["stop", ["", "now", "coast", "short", "board", "ready"]], ["letgo", ["", "now", "coast", "short", "late"]], ["bell", ["", "ring"]]] as const) for (const cue of cues) {
+          const card = grip.createCard();
+          card.show(cueText({ goal: { kind, name: "North Point St", need: 300, boarded: 0, on: 12, off: 8 }, d: 80, cue }, { to: 2000, s: 0 }, { touch: true }), { lever: true });
+          look(card.node);
+        }
+        const rider = regular.createCard(), rides: any[] = CAST.flatMap((r: any) => r.rides), says = (words: any) => rider.show({ name: "", tone: "gold", shape: "hex", glyph: "?", sub: "", answers: null, share: 1, ...words }, ++n);
+        for (const ride of rides) {
+          for (const line of chunks(ride.ask, matchMedia(regular.NARROW).matches ? TUNE.narrow : TUNE.wide)) { says({ mode: "line", text: line }); look(rider.node); }
+          says({ mode: "ask", text: ride.ask, answers: ride.answers.map((a: any) => a.text) }); look(rider.node);
+        }
+        const note = document.createElement("div"), noteLayer = document.getElementById("hud-notes")!;
+        noteLayer.id = ""; note.id = "hud-notes"; note.innerHTML = '<div class="note"><i class="glyph">R</i><div><small></small><b></b><span>It still works.</span></div></div>';
+        for (const { name } of RELICS) { note.querySelector("small")!.textContent = "Relic · 12 of 50 · +$250"; note.querySelector("b")!.textContent = name; look(note); }
+        note.remove(); noteLayer.id = "hud-notes"; layer.remove(); real.style.display = "";
+        return out;
+      }));
+    }
+    expect([...new Set(cut)]).toEqual([]);
+    expect(errors).toEqual([]);
+  });
 });

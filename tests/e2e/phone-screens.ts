@@ -16,7 +16,8 @@ export async function fullDriveScreen(page: Page) {
   await page.addStyleTag({ url: "/waterfront/album/album.css" });
   await page.evaluate(() => {
     const $ = (id: string) => document.getElementById(id)!;
-    for (const id of ["navcard", "hail", "race-start"]) $(id).hidden = false;
+    for (const id of ["navcard", "hail", "race-start", "touch-interact"]) $(id).hidden = false;
+    $("touch-interact").textContent = "Get out";
     $("race-start").textContent = "Race · $1,000";
     $("place").textContent = "Financial District/South Beach"; // (the longest name of a district)
     $("earnings").textContent = "$1,364.06";

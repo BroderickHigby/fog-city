@@ -24,7 +24,7 @@ const CSS = `
 #hap-card:focus{outline:none}
 #hap-card:focus-visible{outline:2px solid #f7c774;outline-offset:2px}
 #hap-card .hc-top{display:flex;align-items:center;gap:8px}
-#hap-card .hc-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;text-shadow:0 1px 2px rgba(0,0,0,.5)}
+#hap-card .hc-title{flex:1;min-width:0;font-weight:700;line-height:1.2;text-wrap:balance;text-shadow:0 1px 2px rgba(0,0,0,.5)}
 #hap-card .hc-meta{flex:none;color:#d9e0dc;font-weight:600;font-variant-numeric:tabular-nums}
 #hap-card .hc-clock{color:var(--t);font-weight:800}
 #hap-card.late .hc-clock{color:#ff5a4f;text-shadow:0 0 6px rgba(255,90,79,.45)}
@@ -40,7 +40,7 @@ const CSS = `
 #hap-card.news .hc-kind{display:none}
 #hap-card.bad{--t:#ff8a6b}
 #hap-card.bad .hc-title{color:#ffd6c9}
-/* Phones: one line (kinds.mjs lineText()) and the clock; a tap sets the waypoint. */
+/* Phones: the title (kinds.mjs lineText(); a long one goes on below, nothing is cut off) and the clock; a tap sets the waypoint. */
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape),(pointer:coarse) and (max-width:460px) and (orientation:portrait){
   #hap-card{padding:5px 10px 5px 13px;background:rgba(15,26,29,.86);font-size:12.5px}
   #hap-card .hc-sub{display:none}

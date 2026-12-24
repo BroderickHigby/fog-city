@@ -94,7 +94,7 @@ export function attachGripman(ctx) {
     const L = LEGS[leg];
     say(p.mode === 'table' ? 'table' : run.full ? 'start' : 'pickup');
     // (how to work the grip, until a first run is done: the card says the rest, with the key of each step)
-    if (record.totals().runs === 0) ctx.notes?.note?.({ label: 'Cable car', title: 'At the grip · ' + (run.full ? L.title : 'the rest of the leg to ' + L.end), line: controlsText(touch()) + '.', kind: 'grip', tone: 'gold', glyph: '●', key: 'gripman', priority: 1, ms: 6000 });
+    if (record.totals().runs === 0) ctx.notes?.note?.({ label: 'Cable car', title: 'At the grip · ' + (run.full ? L.title : 'to ' + L.end), line: controlsText(touch()) + '.', kind: 'grip', tone: 'gold', glyph: '●', key: 'gripman', priority: 1, ms: 6000 });
   }
   function finish() {
     const r = result(run), L = LEGS[run.leg];

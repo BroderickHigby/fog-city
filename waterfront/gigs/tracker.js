@@ -46,8 +46,9 @@ const CSS = `
   #gigs-tracker{display:none;width:100%;padding:2px 0;background:rgba(15,26,29,.86)}
   #gigs-tracker.one{display:block}
   #gigs-tracker .gt-name,#gigs-tracker .gt-line,#gigs-tracker .gt-line.lead{display:none}
-  #gigs-tracker .gt-line.on{display:flex;flex-wrap:wrap;row-gap:0;padding-top:4px}
-  #gigs-tracker .gt-tag{display:block;flex-basis:100%;letter-spacing:.1em}
+  #gigs-tracker .gt-line.on{display:flex;flex-wrap:wrap;row-gap:0;padding-block:3px}
+  #gigs-tracker .gt-tag{display:block;flex-basis:100%;line-height:1.1;letter-spacing:.1em}
+  #gigs-tracker .gt-title{-webkit-line-clamp:3}
   #gigs-tracker .gt-line.done .gt-title::before{content:none}
 }
 `;

@@ -2,8 +2,9 @@
 // asks for nothing else): while a regular is on the way to the cab, aboard, and saying goodbye at the drop-off.
 // The badge (the regular's shape in their tone with a glyph on it: no face), the name and the line now; while
 // the choice is up, the question, the two answers (buttons, and the keys 1 and 2) and the time left as a thin bar.
-// A desktop: two rows. A short window and a phone held sideways: one row, and the answers alone (the question came
-// just before, rules.mjs). A phone held upright: two rows. On a touch screen the buttons are 44 px.
+// A desktop: two rows. A short window and a phone held sideways: the line, then the answers alone (the question came
+// just before, rules.mjs). A phone held upright: two rows. On a touch screen the buttons are 44 px, and nothing is cut
+// off: what does not fit goes on below.
 // Cheap: show() writes the words only when the ride's rev changes, and the time bar in 1% steps.
 import { addStyle, el, TONES } from '../loops/ui.js';
 
@@ -29,13 +30,13 @@ const CSS = `
 #regular-card{--t:${TONES.gold};position:relative;display:block;box-sizing:border-box;width:100%;padding:7px 11px 7px 9px;border-radius:12px;background:rgba(15,26,29,.8);box-shadow:0 4px 18px rgba(0,0,0,.22);color:#f8f1df;font:500 13px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;pointer-events:none;overflow:hidden}
 #regular-card[hidden]{display:none}
 #regular-card .rg-top{display:flex;align-items:flex-start;gap:8px}
-#regular-card .rg-text{flex:1;min-width:0;padding-top:2px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;text-shadow:0 1px 2px rgba(0,0,0,.5)}
+#regular-card .rg-text{flex:1;min-width:0;padding-top:2px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;text-shadow:0 1px 2px rgba(0,0,0,.5)}
 #regular-card .rg-name{font-weight:700;color:var(--t);margin-right:6px}
 #regular-card.rg-m-wait .rg-name{display:none}
 #regular-card.rg-m-wait .rg-say{font-weight:700}
 #regular-card.rg-m-idle .rg-say,#regular-card .rg-sub{color:#a9b8b4}
 #regular-card.rg-q .rg-say{font-weight:700}
-#regular-card .rg-sub{padding:1px 0 0 30px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#regular-card .rg-sub{padding:1px 0 0 30px;font-size:12px}
 #regular-card .rg-sub:empty{display:none}
 #regular-card .rg-ask{display:none;gap:6px;margin-top:6px}
 #regular-card.rg-m-ask .rg-ask{display:flex}
@@ -43,7 +44,7 @@ const CSS = `
 #regular-card .rg-btn:hover{background:rgba(255,255,255,.16)}
 #regular-card .rg-btn:active{background:var(--t);color:#16272b}
 #regular-card .rg-btn kbd{flex:none;min-width:9px;padding:1px 4px;border-radius:4px;background:var(--t);color:#16272b;font:800 11px/1.3 system-ui,sans-serif;text-align:center}
-#regular-card .rg-btn span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#regular-card .rg-btn span{min-width:0;text-wrap:balance}
 #regular-card .rg-time{display:none;position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(255,255,255,.1)}
 #regular-card.rg-m-ask .rg-time{display:block}
 #regular-card .rg-time>i{display:block;height:100%;background:var(--t);transform-origin:left center}
@@ -53,9 +54,9 @@ const CSS = `
 }
 @media ${PHONE_LAND}, ${SHORT}{
   #regular-card{padding:4px 10px 4px 8px;background:rgba(15,26,29,.86)}
-  #regular-card .rg-text{-webkit-line-clamp:1;white-space:nowrap;text-overflow:ellipsis;display:block}
   #regular-card .rg-sub{display:none}
 }
+@media ${SHORT}{#regular-card .rg-text{-webkit-line-clamp:1;white-space:nowrap;text-overflow:ellipsis;display:block}}
 @media ${PHONE_LAND}, ${PHONE_PORT}, ${SHORT}{
   #regular-card.rg-m-line .rg-name{display:none}
 }

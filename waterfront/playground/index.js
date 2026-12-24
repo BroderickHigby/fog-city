@@ -53,7 +53,11 @@ const CSS = `
 /* (a phone: smaller, and never on the thumbs' controls: held sideways over the speed, held upright over the buttons) */
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape),(pointer:coarse) and (max-width:460px) and (orientation:portrait){.pg-card{padding:13px 16px 14px}.pg-card h2{font-size:22px}}
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape){.pg-card{bottom:calc(var(--pad-bottom,12px) + 52px)}}
-@media (pointer:coarse) and (max-width:460px) and (orientation:portrait){.pg-card{bottom:calc(var(--pad-bottom,12px) + var(--pad-height,176px) + 10px)}}
+@media (pointer:coarse) and (max-width:460px) and (orientation:portrait){
+  .pg-card{bottom:calc(var(--pad-bottom,12px) + var(--pad-height,176px) + 10px)}
+  /* ("Get out" has that place: it waits for the player's answer) */
+  body:has(.pg-card) #touch-interact{visibility:hidden}
+}
 .pg-dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:5px;vertical-align:-1px;box-shadow:0 0 0 1px rgba(0,0,0,.4)}
 .pg-result{bottom:auto;top:50%;transform:translate(-50%,-50%);text-align:center}
 .pg-result .score{font:800 54px/1 system-ui;margin:8px 0 2px;letter-spacing:-.01em}
