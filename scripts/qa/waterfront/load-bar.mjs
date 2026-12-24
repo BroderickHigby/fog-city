@@ -28,7 +28,10 @@
 // Options:
 //   --dist <dir>      serve a built copy (compressed like the public host) | --url <url>  a running server
 //   --port <n>        port for --dist (default 5131)
-//   --mbps <n>        limit the download speed, with 40 ms latency (default: no limit)
+//   --mbps <n>        limit the download speed, with 40 ms latency (default: no limit), with the browser's
+//                     DevTools throttle (Chromium only; installed Chrome does not apply it to workers)
+//   --line <n>        limit it on the test server instead (qa/waterfront/line.mjs, with --dist): every
+//                     request of the page and its workers, also in WebKit
 //   --cpu <n>         slow the main thread n times (Chrome's CPU throttle)
 //   --visits <n>      loads in the same browser profile (default 2: the second one uses the stage
 //                     times the first one stored; the network cache is off for both)
@@ -38,12 +41,13 @@
 //   --chrome          use installed Google Chrome and its real GPU (default: Playwright's Chromium with
 //                     software WebGL, where the first frame alone takes about ten seconds; CHROMIUM_PATH
 //                     names another binary)
-//   --webkit          use Playwright's WebKit, the engine of Safari (no --mbps and no --cpu there, and
-//                     the second visit reads from the browser's cache)
+//   --webkit          use Playwright's WebKit, the engine of Safari (no --mbps and no --cpu there: use
+//                     --line; the second visit reads from the browser's cache)
 //   --json <file>     also write the samples
 // Exit code 1: no bar, a bar that went back or was not removed after the first frame, a page error,
 // or --max-gap.
 import { serveDir } from '../../serve-waterfront.mjs';
+import { createLine } from './line.mjs';
 import { AFTER_FRAME } from '../../../waterfront/load-time/after-frame.mjs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -56,9 +60,12 @@ const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../.
 const { chromium, webkit } = createRequire(path.join(ROOT, 'package.json'))('@playwright/test');
 
 let server = null, base = opt('url');
+const lineMbps = Number(opt('line', 0));
+if (lineMbps > 0 && !opt('dist')) { console.error('--line needs --dist'); process.exit(2); }
 if (opt('dist')) {
   const port = Number(opt('port', 5131));
-  server = await serveDir(path.resolve(opt('dist')), port, { compress: /\.(html|js|mjs|css|json|map|svg|txt|glb|bin)$/ });
+  server = await serveDir(path.resolve(opt('dist')), port, { compress: /\.(html|js|mjs|css|json|map|svg|txt|glb|bin)$/,
+    line: lineMbps > 0 ? createLine({ mbps: lineMbps }) : null });
   base = `http://127.0.0.1:${port}/`;
 }
 if (!base) { console.error('need --dist <dir> or --url <url>'); process.exit(2); }
@@ -67,7 +74,8 @@ const mbps = Number(opt('mbps', 0)), cpu = Number(opt('cpu', 0)), visits = Numbe
 const maxGap = opt('max-gap') === undefined ? null : Number(opt('max-gap'));
 
 const safari = flag('webkit');
-if (safari && (mbps > 0 || cpu > 1)) { console.error('--webkit has no --mbps and no --cpu'); process.exit(2); }
+if (safari && (mbps > 0 || cpu > 1)) { console.error('--webkit has no --mbps and no --cpu (use --line for the speed)'); process.exit(2); }
+if (mbps > 0 && lineMbps > 0) { console.error('use --mbps or --line, not both'); process.exit(2); }
 const browser = safari ? await webkit.launch() : await chromium.launch(flag('chrome')
   ? { channel: 'chrome', headless: true, args: ['--mute-audio'] }
   : { executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
@@ -96,7 +104,7 @@ await context.addInitScript(() => {
       const info = window.__fcLoadBar?.info();
       const frameTime = document.timeline?.currentTime;
       const then = info && typeof frameTime === 'number' ? window.__fcLoadBar.info(frameTime / 1000).shown : null;
-      samples.push([Math.round(performance.now()), +(1 + moved / (fill.offsetWidth || 1)).toFixed(4), info ? +info.shown.toFixed(4) : null, info ? +info.eta.toFixed(2) : null, then === null ? null : +then.toFixed(4)]);
+      samples.push([Math.round(performance.now()), +(1 + moved / (fill.offsetWidth || 1)).toFixed(4), info ? +info.shown.toFixed(4) : null, info ? +info.eta.toFixed(2) : null, then === null ? null : +then.toFixed(4), typeof frameTime === 'number' ? Math.round(frameTime) : null]);
     }
     if (!window.__barReadyAt || performance.now() - window.__barReadyAt < 1500) requestAnimationFrame(sample);
   };
@@ -165,15 +173,18 @@ try {
     const origin = (got.bar?.origin ?? 0) * 1000;
     const frame = got.readyAt - origin;
     const marks = Object.fromEntries(got.marks.map(([name, at]) => [name, at - origin]));
-    const before = got.samples.map(([ms, ...rest]) => [ms - origin, ...rest]).filter(([ms]) => ms >= 0 && ms <= frame);
+    const before = got.samples.map(([ms, seen, shown, eta, then, at = null]) => [ms - origin, seen, shown, eta, then, at === null ? null : at - origin]).filter(([ms]) => ms >= 0 && ms <= frame);
     // The line is judged by the model's own value (the fill follows it between frames, also while the
     // page is busy); the fill on screen is checked against the model, and must never go back.
-    let worst = 0, worstAt = 0, wentBack = 0, top = 0, stop = 0, movedAt = before[0]?.[0] ?? 0, movedFrom = before[0]?.[1] ?? 0, apart = 0;
-    for (const [ms, seen, shown, , then] of before) {
+    let worst = 0, worstAt = 0, wentBack = 0, top = 0, stop = 0, movedAt = before[0]?.[5] ?? before[0]?.[0] ?? 0, movedFrom = before[0]?.[1] ?? 0, apart = 0;
+    for (const [ms, seen, shown, , then, at] of before) {
       if (seen < top - 0.003) wentBack++;
-      // (a stop: the fill not 0.05 points on from where it last moved; a slow, steady fill moves less than that in one frame)
-      if (seen > movedFrom + 0.0005) { movedAt = ms; movedFrom = seen; }
-      stop = Math.max(stop, ms - movedAt);
+      // (a stop: the fill not 0.05 points on from where it last moved; a slow, steady fill moves less than that in one frame.
+      // Timed by the frame's own clock: the first frame after a long task can carry a time from before that task, and
+      // reads the fill where it was then, while the compositor moved it on screen: that is no stop.)
+      const when = at ?? ms;
+      if (seen > movedFrom + 0.0005) { movedAt = when; movedFrom = seen; }
+      stop = Math.max(stop, when - movedAt);
       top = Math.max(top, seen);
       const model = then ?? shown;
       if (model !== null) apart = Math.max(apart, Math.abs(seen - model));
@@ -195,6 +206,8 @@ try {
       fillFromModelPoints: +(apart * 100).toFixed(1), atFirstFrame: got.atFrame === null ? null : +(got.atFrame * 100).toFixed(1),
       removedAfter: !got.barLeft && got.percentLeft === null, stored: got.stored,
       heldUntilFrame: got.gate?.later ?? 0,
+      // (the line's speed the gate read from the start's downloads when it chose: load-time/line-rate.mjs)
+      lineMBps: got.gate?.lineRate > 0 ? +(got.gate.lineRate / 1e6).toFixed(2) : null,
       // (when the last of them was in, against the frame: only when all of them came)
       heldInAfterFrameS: got.gate?.later && !heldMissing.length ? s(Math.max(...heldIn.map(([, end]) => end)) - got.readyAt) : null,
       heldMissing,
@@ -209,7 +222,8 @@ try {
       : run.heldInAfterFrameS > 0
         ? `all in ${run.heldInAfterFrameS} s after it`
         : `all in ${-run.heldInAfterFrameS} s before it (the line was free, so the hold let them go early)`;
-    console.log(run.heldUntilFrame ? `  held until the first frame: ${run.heldUntilFrame} files, ${heldLine}` : '  held until the first frame: nothing (not a slow start)');
+    const lineRead = run.lineMBps === null ? '' : `; the gate read the line at ${run.lineMBps} MB/s`;
+    console.log(run.heldUntilFrame ? `  held until the first frame: ${run.heldUntilFrame} files, ${heldLine}${lineRead}` : `  held until the first frame: nothing (not a slow start${lineRead})`);
     if (!before.length) errors.push(`visit ${visit}: no loading bar on the page`);
     if (wentBack) errors.push(`visit ${visit}: the bar went back ${wentBack} times`);
     if (!run.removedAfter) errors.push(`visit ${visit}: the bar was still there 2 s after the first frame`);
@@ -250,6 +264,6 @@ if (planReport) {
 }
 const last = runs.at(-1);
 if (maxGap !== null && last && Math.abs(last.worstGapPoints) > maxGap) errors.push(`worst gap ${last.worstGapPoints} points is more than ${maxGap}`);
-if (opt('json')) writeFileSync(opt('json'), JSON.stringify({ base, mbps, cpu, runs, planReport, errors }, null, 1));
+if (opt('json')) writeFileSync(opt('json'), JSON.stringify({ base, mbps, line: lineMbps || null, cpu, runs, planReport, errors }, null, 1));
 for (const error of errors) console.error('FAIL ' + error);
 process.exit(errors.length ? 1 : 0);

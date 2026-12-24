@@ -31,8 +31,36 @@
     <title>Fog City · The Waterfront</title>
   </head>
   <body>
-    <!-- The loading picture is the street the game will start on: menu-starts/index.js sets it as the page opens. -->
+    <!-- The loading picture is the street the game will start on: menu-starts/index.js sets it as the page opens.
+         For the plain start (no option that picks another street or light) this first script sets it before the first
+         paint, from the names the build writes (window.__fcFirstStill, waterfront/build.mjs). An app's page asks for the
+         city at once, so there the picture stands alone from the first paint on (menu-starts/loading-photo.mjs).
+         Same rules as pick.mjs stillSize, player-car.mjs playerCar and loading-photo.mjs opensAtOnce, plainStart: the
+         spec compares them. -->
     <img id="loading-view" alt="" fetchpriority="high" />
+    <script>
+      (() => {
+        const first = window.__fcFirstStill, ua = navigator.userAgent, root = document.documentElement;
+        if (!first) return;
+        // (the menu's words wait for the menu script, menu-starts/grid.js, which puts them in place; without it, 4 s)
+        root.classList.add('menu-coming');
+        setTimeout(() => root.classList.remove('menu-coming'), 4000);
+        const app = /AppleWebKit/.test(ua) && /iPhone|iPad|Macintosh/.test(ua) && !/Safari|Chrome|CriOS|FxiOS/.test(ua);
+        if (app || !/^https?:$/.test(location.protocol)) root.classList.add('loading-photo');
+        const plain = ['ref', 'fbclid', 'gclid', 'ttclid', 'analytics', 'mp', 'board', 'mute', 'quality', 'texMax', 'raceCars'];
+        if (![...new URLSearchParams(location.search).keys()].every((k) => k.startsWith('utm_') || plain.includes(k))) return;
+        const view = document.getElementById('loading-view'), side = Math.min(screen.width, screen.height);
+        // (with the car the player chose in the garage)
+        let still = first;
+        try { still = first.cars?.[localStorage.getItem('fog-city-car.v1')] ?? first; } catch { /* no storage: the game's own car */ }
+        // (a soft first view, in the page itself, until the file is in; in the iPhone app its own sharp copy shows through)
+        if (root.dataset.fogCityShell !== 'ios') view.style.background = `center / cover url("${still.preview}")`;
+        // (the sharp picture comes in one piece, not line by line: until it is complete it stands beside the screen)
+        view.style.objectPosition = '-200vw 0';
+        view.onload = view.onerror = () => { view.style.objectPosition = ''; };
+        view.src = side > 0 && side < 600 ? still.phone : still.wide;
+      })();
+    </script>
     <main id="world" tabindex="-1" aria-label="Fog City waterfront driving game"></main>
     <section id="turn-sideways" aria-labelledby="turn-sideways-title">
       <svg viewBox="0 0 64 64" width="72" height="72" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
@@ -181,7 +209,7 @@
           <!-- local-photo-galleries -->
           <a href="./north-beach/credits.html" target="_blank" rel="noopener">Storefront sources and photo credits</a>
           <a id="radio-credits" target="_blank" rel="noopener">Music credits</a>
-          <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener noreferrer">Riptide Spider body: adapted from "Car Concept" by Eric Chadwick, Darmstadt Graphics Group GmbH, CC BY 4.0</a>
+          <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener noreferrer">Riptide Spider and Foschia Spider bodies: adapted from "Car Concept" by Eric Chadwick, Darmstadt Graphics Group GmbH, CC BY 4.0</a>
           <a href="https://casual-effects.com/data/" target="_blank" rel="noopener noreferrer">Longshore GT Roadster body: adapted from the public domain (CC0) benchmark car mesh by Mike Pan, OBJ edition by Morgan McGuire, McGuire Computer Graphics Archive</a>
         </details>
       </div>
@@ -242,6 +270,7 @@
         <button data-key="shift" aria-label="Boost">Boost</button>
         <button data-key="drift" aria-label="Drift" title="Hold to drift (Space)">Drift</button>
         <button data-key="horn" aria-label="Horn" title="Horn: honk twice to race Dax (H)">Horn</button>
+        <button data-key="rocket" aria-label="Rocket" title="Fire a rocket in a race (X or gamepad Y)" hidden>Rocket</button>
         <button id="jump" hidden aria-label="Jump" title="Jump on a car or jump (Space or gamepad Y)">Jump</button>
         <button id="grab" hidden aria-label="Grab" title="Grab a car's edge or let go (G or gamepad LB)">Grab</button>
       </div>

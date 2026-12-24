@@ -190,8 +190,14 @@ function setShadows(root) {
   });
 }
 
-/** Start the shared street materials and files while the simulation is loading its road network. */
-export function loadCityAppearance({ heightFog = false, streetDetail = true, ferryStart = false } = {}) {
+/**
+ * Start the shared street materials and files while the simulation is loading its road network.
+ * after: a promise; the larger files the city first needs when it is built (the signal poles, the Ferry Building
+ * preview) are asked for once it resolves, so they do not share the line with the files the world waits for
+ * (load-time/after-downloads.mjs).
+ */
+export function loadCityAppearance({ heightFog = false, streetDetail = true, ferryStart = false, after = null } = {}) {
+  const later = load => after ? Promise.resolve(after).then(load) : load();
   setGpuMaterialsEnabled(false);
   const assets = looseAssets(CITY_ASSET_ROOT);
   // Overlap the tile directory with the world download and the city build.
@@ -211,9 +217,9 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true, fer
   void facadeKit.ready.then(r => { if (r.error) console.warn('[city] facade kit', r.error); });
   const windowAtlas = loadWindowAtlas(shared, bytes, { anisotropy: 8, tier: low ? 'low' : 'high' });
   const loader = createTileLoader();
-  const signalKit = streetDetail && loadSignalKit(CITY_ASSET_ROOT + 'models/street/signal-kit.glb');
+  const signalKit = streetDetail && later(() => loadSignalKit(CITY_ASSET_ROOT + 'models/street/signal-kit.glb'));
   const palms = streetDetail && loadPalmModels(url => loader.loadAsync(url), CITY_ASSET_ROOT);
-  const preview = ferryStart ? loadFerryPreview(loader) : null;
+  const preview = ferryStart ? later(() => loadFerryPreview(loader)) : null;
   return { assets, tileIndex, preview, materials, crosswalkFinish, transitPaint, surfaces, facadeKit, windowAtlas, loader, signalKit, palms };
 }
 

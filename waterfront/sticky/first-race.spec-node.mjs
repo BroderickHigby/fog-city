@@ -17,7 +17,7 @@ import { planKerb } from '../street-life/plan.mjs';
 import { createParked } from '../parked.mjs';
 import { keepOutLookup } from '../street-life/keep-out.mjs';
 import { courseKeepOut, leavesForRace, COURSE_KEEP_OUT, RACE_TRAFFIC } from '../race/race-traffic.mjs';
-import { gridSlots, gridOrder, orderFor, OPENING_SLOT, FIELD_SIZE } from '../race/field.mjs';
+import { gridSlots, gridOrder, orderFor, openingSlot, OPENING_SLOT, FIELD_SIZE } from '../race/field.mjs';
 
 const city = await loadRaceCity();
 const course = city.courses.find((c) => c.id === 'opening');
@@ -221,6 +221,17 @@ test('every opening race puts the player on the place the menu showed, whatever 
   // any other course still draws the player's place
   for (let seed = 1; seed <= 60; seed++) at.add(orderFor(city.courses.find((c) => !c.opening), seed).player);
   assert.equal(at.size, 4);
+});
+
+test('no rival stands on the player\'s car, in the menu or the race, whatever the size of the field', () => {
+  for (const size of [2, 6, 8, 9, FIELD_SIZE.slowest, FIELD_SIZE.slow, FIELD_SIZE.phone, FIELD_SIZE.full]) {
+    const slots = gridSlots(course, size), menu = openingSlot(course, size);
+    for (let seed = 1; seed <= 5; seed++) {
+      const order = orderFor(course, seed, size - 1);
+      assert.deepEqual(slots[order.player], menu, size + ' cars: the race keeps the menu\'s place');
+      for (const i of order.rivals) assert.ok(Math.hypot(slots[i].x - menu.x, slots[i].z - menu.z) > 3, size + ' cars: a clear place');
+    }
+  }
 });
 
 test('the place the game loads on is the player\'s grid place of the opening race', () => {

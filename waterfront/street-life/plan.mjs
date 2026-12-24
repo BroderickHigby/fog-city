@@ -132,6 +132,22 @@ export function parapetTop(b) {
 }
 
 // ------------------------------------------------------------------ buildings
+/** Half the wall that each entry takes, with its steps or frame, and the least wall between the two (m). */
+const DOOR_HALF = STAIRS.width / 2 + 0.16, GARAGE_HALF = GARAGE.width / 2 + 0.2, ENTRY_GAP = 0.06;
+/**
+ * The entry and the garage of one lot, side by side: [entry, garage, garage width share]. On a narrow lot they
+ * stood in the same place (one in four of the city's garages), and the two doors blinked as the camera moved.
+ */
+function apart(entry, garage, wide, u0, lw) {
+  const room = lw - 0.1, w = Math.min(wide, Math.max(0.72, (room - 2 * DOOR_HALF - ENTRY_GAP) / (2 * GARAGE_HALF)));
+  const half = GARAGE_HALF * w, need = DOOR_HALF + half + ENTRY_GAP, s = garage < entry ? -1 : 1;
+  const keep = (u, h) => Math.min(u0 + lw - 0.05 - h, Math.max(u0 + 0.05 + h, u));
+  let e = keep(entry, DOOR_HALF);
+  let g = keep(Math.abs(garage - e) < need ? e + s * need : garage, half);
+  if (Math.abs(garage - e) < need || Math.abs(g - e) < need) e = keep(g - s * need, DOOR_HALF);
+  return [e, g, w];
+}
+
 /**
  * Pieces for one building. ctx: { index (roadIndex), ground(x, z), district(x, z), shops: Map
  * buildingId -> storefront records }.
@@ -206,21 +222,25 @@ export function planBuilding(b, ctx) {
       const flats = lw >= 9.5 || (units >= 3 && lw >= 8.2);
       const side = lr(1) < 0.5 ? -1 : 1;
       const garageP = { victorian: 0.4, edwardian: 0.55, marina: 0.92, stucco: 0.72, modern: 0.85 }[style] ?? 0.5;
-      const hasGarage = H > 5.2 && street.sidewalk > 1.6 && lr(2) < garageP;
+      // (a "-tower" record stands on its own podium's plan, and the podium's record has the street doors)
+      const atStreet = !id.endsWith('-tower');
+      const hasGarage = atStreet && H > 5.2 && street.sidewalk > 1.6 && lr(2) < garageP;
       const marina = style === 'marina';
       // Bay positions along the lot (centres), and the entry beside them.
       const bayPlan = style === 'modern' ? [] : marina || style === 'stucco'
         ? (lr(3) < (marina ? 0.3 : 0.5) ? [uc + side * lw * 0.18] : [])
         : flats ? [uc - lw * 0.27, uc + lw * 0.27] : [uc + side * lw * 0.2];
-      const entryU = flats && bayPlan.length === 2 ? uc : bayPlan.length ? uc - side * lw * 0.3 : uc + side * lw * 0.3;
-      const garageU = marina || !bayPlan.length ? uc - side * lw * 0.08 : bayPlan[0];
+      let entryU = flats && bayPlan.length === 2 ? uc : bayPlan.length ? uc - side * lw * 0.3 : uc + side * lw * 0.3;
+      let garageU = marina || !bayPlan.length ? uc - side * lw * 0.08 : bayPlan[0];
+      let wide = flats && marina && lw > 9 ? 1.35 : 1;
+      if (hasGarage) [entryU, garageU, wide] = apart(entryU, garageU, wide, u0, lw);
       // Entry: stairs up to a raised first floor where the sidewalk has room; else a door at the street.
       const wantRise = style === 'victorian' || style === 'edwardian' ? (hasGarage ? 2.2 + lr(4) * 0.5 : 1.1 + lr(4) * 0.8) : hasGarage ? 0.9 + lr(4) * 0.6 : 0.4 + lr(4) * 0.5;
       const maxRun = Math.max(0, street.sidewalk - 1.4);
       let rise = Math.min(wantRise, maxRun * 0.9);
       if (rise < 0.5) rise = 0;
       const nominal = STAIRS.steps * STAIRS.rise, nominalRun = STAIRS.steps * STAIRS.run;
-      if (entryU > 1 && entryU < len - 1) {
+      if (atStreet && entryU > DOOR_HALF && entryU < len - DOOR_HALF) {
         const [ex, ez] = at(entryU, 0);
         if (rise > 0) {
           const run = Math.min(maxRun, Math.max(rise * 1.1, rise / nominal * nominalRun));
@@ -233,7 +253,6 @@ export function planBuilding(b, ctx) {
       if (hasGarage) {
         const [x, z] = at(garageU, 0);
         const y = Math.min(ctx.ground(x + nx * 0.3, z + nz * 0.3), g) - 0.02;
-        const wide = flats && marina && lw > 9 ? 1.35 : 1;
         P('garage', x, y, z, angle, wide, 1, 1, garageCol);
         const [kx, kz] = at(garageU, street.d);
         out.garages.push([kx, kz, GARAGE.width * wide / 2 + 0.9]);

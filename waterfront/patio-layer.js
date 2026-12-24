@@ -12,13 +12,22 @@ import {terraceTables,hillstoneShop} from './businesses/hillstone/site.mjs';
 // main.js: const patio = createPatioLayer(scene, {roads, streetJson, sidewalk, assetRoot, shadows});
 //          patio.update(camera.position) once a frame. ?patio=0 turns it off.
 import * as T from 'three';
-import { knockMass } from './knockables/knocks.mjs';
 import { knockedMatrix } from './knockables/pose.js';
+import { splitPieces } from './knockables/pieces.mjs';
+import { createPieceView, pieceMesh } from './knockables/piece-view.js';
+import { weightOf } from './knockables/weights.mjs';
 import { createGltfLoader } from '../src/render/gltf-loader.ts';
 import { CURB_HEIGHT } from './curbs.mjs';
 import { planPatios, PATIO_LOD_M, PATIO_HIDE_M } from './patio-placements.mjs';
 
 const LAMP_DAY = 0.4, LAMP_NIGHT = 3.2;
+
+/** A shape's corners as plain x, y, z numbers (the packed files store them as short integers, some interleaved). */
+function plain(attribute) {
+  const out = new Float32Array(attribute.count * 3);
+  for (let i = 0; i < attribute.count; i++) { out[i * 3] = attribute.getX(i); out[i * 3 + 1] = attribute.getY(i); out[i * 3 + 2] = attribute.getZ(i); }
+  return out;
+}
 
 async function modelParts(loader, url) {
   const gltf = await loader.loadAsync(url);
@@ -40,7 +49,7 @@ export function createPatioLayer(scene, { roads, streetJson, sidewalk, blocked =
   scene.add(group);
   const loader = createGltfLoader();
   const base = new URL(assetRoot + 'models/patio/', location.href);
-  let plan = [], kit = null, disposed = false, dirty = true, frame = 0, lampOn = false;
+  let plan = [], kit = null, disposed = false, dirty = true, frame = 0, lampOn = false, seen = 0;
   const placed = new Map();          // key -> y once its probes pass, false while they fail
   const models = new Map();          // kind -> {near: InstancedMesh[], far: InstancedMesh[]} once loaded, or 'loading' / 'failed'
   const lamps = new Set();
@@ -78,6 +87,7 @@ export function createPatioLayer(scene, { roads, streetJson, sidewalk, blocked =
         if (disposed) return;
         for (const part of [...near, ...far]) for (const m of part.lamps) { lamps.add(m); m.userData.patioLamp = m.emissiveIntensity || 1; }
         setLamps();
+        findPieces(kind, near);
         models.set(kind, { near: meshesFor(near, false), far: meshesFor(far, true) });
         dirty = true;
       })
@@ -119,18 +129,53 @@ export function createPatioLayer(scene, { roads, streetJson, sidewalk, blocked =
     return ys.every((v) => v == null || Math.abs(v - y) < 0.35) ? y : false;
   }
 
-  // A patio set (a table and its chairs) is one knockable (knockables/knocks.mjs): the car knocks it over.
+  // The car knocks patio furniture over (knockables/knocks.mjs). A single set moves as one; a group (a row of
+  // tables, a bar corner) comes apart into the tables, chairs and heaters it is modeled from. Its pieces are
+  // found once, when its model lands (pieces.mjs), and drawn on their own only after a car has struck one.
+  const pieces = new Map(); // kind -> [{ box, size, kg, cx, cz, triangles }] for a group that comes apart
+  const loosened = createPieceView(group, 'patio-loose');
+  const broken = new Set(); // keys of the placements drawn piece by piece
+  function findPieces(kind, near) {
+    if (!knocks || !/^group-/.test(kind) || kind === 'group-parklet-umbrellas') return;
+    const found = splitPieces(near.map(({ geometry }) => ({ position: plain(geometry.attributes.position), index: geometry.index?.array ?? null })));
+    if (found.length < 2) return;
+    pieces.set(kind, found.map(({ box, share, triangles }) => ({
+      box, triangles, size: [box[3] - box[0], box[4] - box[1], box[5] - box[2]], cx: (box[0] + box[3]) / 2, cz: (box[2] + box[5]) / 2,
+      kg: Math.max(4, weightOf(kind).kg * share),
+    })));
+  }
+  const home = (p, y, piece) => {
+    const c = Math.cos(p.yaw), n = Math.sin(p.yaw);
+    return { x: p.x + piece.cx * c + piece.cz * n, y: y + piece.box[1], z: p.z - piece.cx * n + piece.cz * c, yaw: p.yaw };
+  };
   knocks?.add({
     near(point, reach) {
       const out = [];
       for (const p of plan) {
         const y = placed.get(p.key);
-        if (y === undefined || y === false || Math.abs(p.x - point.x) > reach + 2 || Math.abs(p.z - point.z) > reach + 2) continue;
-        out.push({ key: p.key, kind: 'patio', x: p.x, z: p.z, y, yaw: p.yaw, r: Math.max(0.6, Math.min(p.width, p.depth) / 2), mass: knockMass('patio') });
+        if (y === undefined || y === false || Math.abs(p.x - point.x) > reach + 3.5 || Math.abs(p.z - point.z) > reach + 3.5) continue;
+        const parts = pieces.get(p.kind);
+        if (!parts) out.push({ key: p.key, kind: p.kind, x: p.x, z: p.z, y, yaw: p.yaw });
+        else parts.forEach((piece, i) => out.push({ key: p.key + '#' + i, kind: p.kind, ...home(p, y, piece), size: piece.size, kg: piece.kg }));
       }
       return out;
     },
   });
+  /** A group one of whose pieces is loose is drawn piece by piece from then on. */
+  function takeApart(p, y) {
+    const parts = pieces.get(p.kind);
+    if (!parts || broken.has(p.key) || !parts.some((_, i) => knocks.knocked(p.key + '#' + i))) return;
+    broken.add(p.key);
+    parts.forEach((piece, i) => {
+      const meshes = models.get(p.kind).near.flatMap((mesh, m) => {
+        if (!piece.triangles[m].length) return [];
+        const one = pieceMesh(mesh.geometry, mesh.material, piece.triangles[m], piece.box);
+        one.castShadow = mesh.castShadow; one.receiveShadow = true;
+        return [one];
+      });
+      loosened.add(p.key + '#' + i, meshes, home(p, y, piece));
+    });
+  }
   const knockPose = new T.Matrix4();
   function write(position) {
     const lists = new Map();
@@ -141,6 +186,8 @@ export function createPatioLayer(scene, { roads, streetJson, sidewalk, blocked =
       const y = placed.get(p.key);
       if (y === false) continue;
       if (!models.has(p.kind)) load(p.kind);
+      takeApart(p, y);
+      if (broken.has(p.key)) continue;
       const set = lists.get(p.kind) ?? { near: [], far: [] };
       (d2 < PATIO_LOD_M ** 2 ? set.near : set.far).push({ ...p, y });
       lists.set(p.kind, set);
@@ -159,13 +206,14 @@ export function createPatioLayer(scene, { roads, streetJson, sidewalk, blocked =
         list.forEach((item, n) => {
           const knocked = knocks?.pose(item.key);
           rotation.setFromAxisAngle(up, item.yaw);
-          target.setMatrixAt(n, knocked ? knockedMatrix(knocked, item.yaw, 0.4, knockPose) : matrix.compose(at.set(item.x, item.y, item.z), rotation, one));
+          target.setMatrixAt(n, knocked ? knockedMatrix(knocked, knockPose) : matrix.compose(at.set(item.x, item.y, item.z), rotation, one));
         });
         target.count = list.length;
         target.instanceMatrix.needsUpdate = true;
         target.computeBoundingSphere();
       });
     }
+    if (broken.size) loosened.update(knocks);
     last.copy(position);
     dirty = false;
   }
@@ -174,6 +222,11 @@ export function createPatioLayer(scene, { roads, streetJson, sidewalk, blocked =
     group,
     update(position) {
       if (disposed || !plan.length) return;
+      if (knocks && seen !== knocks.changes()) {
+        seen = knocks.changes(); dirty = true;
+        // (all put back: the groups are drawn whole again)
+        if (broken.size && ![...broken].some((key) => pieces.get(plan.find((p) => p.key === key).kind).some((_, i) => knocks.knocked(key + '#' + i)))) { loosened.clear(); broken.clear(); }
+      }
       // Failed probes are checked again on each write: curb chunks stream in as the camera moves.
       if (frame++ % 60 === 0) dirty = true;
       if (dirty || knocks?.moving() || (position.x - last.x) ** 2 + (position.z - last.z) ** 2 > 16) write(position);

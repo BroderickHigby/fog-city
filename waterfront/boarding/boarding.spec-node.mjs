@@ -335,7 +335,7 @@ test('the curb camera frames the shoe and head throughout entry and exit', () =>
 
 // ---------------------------------------------------------------- an open car's own door
 /** The cars with an open top, and how far a limb segment may brush each (the two-seaters' footwells are tight). */
-const OPEN_CARS = [['cab-cross-open-web', 2], ['riptide-spider', 5], ['longshore-roadster', 5]];
+const OPEN_CARS = [['cab-cross-open-web', 2], ['riptide-spider', 5], ['longshore-roadster', 5], ['foschia-spider', 5]];
 for (const [name, brushes] of OPEN_CARS) {
   test('in and out through the real door of ' + name + ': one move, no jump, no fast-forward', async () => {
     const model = (await load('waterfront/assets/cab/' + name + '.glb')).scene, { cabin } = model.getObjectByName('cab').userData;
