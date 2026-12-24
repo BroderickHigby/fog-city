@@ -24,7 +24,6 @@ export const OPENING = Object.freeze({
     'assets/street-tables-start-*.bin', // the street data, packed (load-time/street-tables.mjs)
     'assets/walk-0-*.bin', // the walkers' animation, packed (load-time/crowd-pack.mjs)
     'assets/walk-1-*.bin',
-    'city-assets/models/street/signal-kit.glb',
     'city-assets/tiles/sf/manifest.json',
   ],
   late: [

@@ -131,10 +131,72 @@ export function parapetTop(b) {
   return b.topY + (plan.tower ? 1.0 + rand(String(b.id), 3) * 0.6 : 0.4 + rand(String(b.id), 3) * 0.7);
 }
 
+/** What stands at street level, by the assessor's use of the parcel: the width of a bay (m) and the share of each piece. */
+export const GROUND_FLOOR = Object.freeze({
+  'commercial retail': { bay: 5.4, shop: 0.86, awning: 0.4 },
+  'miscellaneous/mixed-use': { bay: 5.4, shop: 0.7, awning: 0.4 },
+  'commercial hotel': { bay: 5.8, shop: 0.5, awning: 0.6 },
+  'commercial office': { bay: 6.4, shop: 0.45, awning: 0 },
+  'commercial misc': { bay: 6, shop: 0.5, awning: 0.2 },
+  'industrial': { bay: 6.4, shop: 0.08, awning: 0, roller: 0.5 },
+});
+/** Fronts that another module dresses: the food stalls at Taylor and Jefferson stand along this one (wharf-west). */
+const DRESSED_FRONTS = new Set(['201006.0000607']);
+const SHOP_PAINT = [0x24302c, 0x3a2320, 0x20242c, 0x4a4a46, 0x6b5a45, 0x2d3f4a, 0xcfc9bc].map(lin);
+const ROLLERS = [0x8b8d8a, 0x6f7a80, 0x9a8f7c, 0x55605f].map(lin);
+
+/** Shopfronts, or an industrial building's roller doors, along one street face of `len` meters: it had none but the
+ * surveyed storefronts, so whole blocks met the sidewalk with a blank wall. Surveyed storefronts keep their place. */
+function groundFloor(b, face, len, at, ground, shops) {
+  const kind = GROUND_FLOOR[String(b.meta?.use ?? '').toLowerCase()];
+  if (!kind || len < 5 || DRESSED_FRONTS.has(String(b.id))) return [];
+  const out = [], n = Math.max(1, Math.floor((len - 0.8) / kind.bay)), w = (len - 0.8) / n, id = String(b.id);
+  const paint = pick(SHOP_PAINT, rand(id, 71));
+  let door = false;
+  for (let k = 0; k < n; k++) {
+    const u = 0.4 + (k + 0.5) * w, half = Math.min(w * 0.42, 2.7), lr = (m) => rand(`${id}:g${face}:${k}`, m);
+    const [x, z] = at(u, 0);
+    if (shops.some((s) => Math.hypot(s.x - x, s.z - z) < half + 2.8)) continue;
+    const heights = [-half, 0, half].map((d) => ground(...at(u + d, 0.5)));
+    const low = Math.min(...heights), high = Math.max(...heights), room = b.topY - high;
+    // On a hill the sill would hang in the air at one end: those bays keep their wall.
+    if (!(room > 3.7) || !(high - low < 0.45)) continue;
+    const roll = lr(1);
+    if (roll < kind.shop) {
+      out.push({ piece: 'shopfront', x, y: low - 0.02, z, sx: half * 2 / (SHOP.width + 0.5), sy: Math.min(1.12, (room - 0.35) / (SHOP.height + 0.18)), color: paint });
+      if (lr(2) < kind.awning && room > 4.2) {
+        out.push({ piece: 'awning', x, y: low + 2.62, z, sx: half * 1.9 / AWNING.width, sy: 1, color: pick(CLOTH, rand(id, 72)) });
+      }
+    } else if (roll < kind.shop + (kind.roller ?? 0)) {
+      out.push({ piece: 'garage', x, y: low - 0.02, z, sx: 1.15, sy: Math.min(1.2, (room - 0.3) / 2.6), color: pick(ROLLERS, rand(id, 73)) });
+    } else if (!door) {
+      door = true;
+      out.push({ piece: 'door', x, y: low, z, sx: 1.15, sy: 1, color: pick(DOORS, rand(id, 74)) });
+    }
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ buildings
+/** Half the wall that each entry takes, with its steps or frame, and the least wall between the two (m). */
+const DOOR_HALF = STAIRS.width / 2 + 0.16, GARAGE_HALF = GARAGE.width / 2 + 0.2, ENTRY_GAP = 0.06;
+/**
+ * The entry and the garage of one lot, side by side: [entry, garage, garage width share]. On a narrow lot they
+ * stood in the same place (one in four of the city's garages), and the two doors blinked as the camera moved.
+ */
+function apart(entry, garage, wide, u0, lw) {
+  const room = lw - 0.1, w = Math.min(wide, Math.max(0.72, (room - 2 * DOOR_HALF - ENTRY_GAP) / (2 * GARAGE_HALF)));
+  const half = GARAGE_HALF * w, need = DOOR_HALF + half + ENTRY_GAP, s = garage < entry ? -1 : 1;
+  const keep = (u, h) => Math.min(u0 + lw - 0.05 - h, Math.max(u0 + 0.05 + h, u));
+  let e = keep(entry, DOOR_HALF);
+  let g = keep(Math.abs(garage - e) < need ? e + s * need : garage, half);
+  if (Math.abs(garage - e) < need || Math.abs(g - e) < need) e = keep(g - s * need, DOOR_HALF);
+  return [e, g, w];
+}
+
 /**
  * Pieces for one building. ctx: { index (roadIndex), ground(x, z), district(x, z), shops: Map
- * buildingId -> storefront records }.
+ * buildingId -> storefront records, groundFloors: false leaves commercial blocks as they were (Low) }.
  * Returns { pieces, garages: [[x, z, halfWidth]] }.
  */
 export function planBuilding(b, ctx) {
@@ -189,6 +251,7 @@ export function planBuilding(b, ctx) {
     const year = Number.isFinite(meta.year) ? meta.year : null;
     const cornice = style === 'victorian' || style === 'edwardian' || (style === 'commercial' && year !== null && year < 1940 && !tall);
     if (style === 'commercial') {
+      if (ctx.groundFloors) for (const s of groundFloor(b, i, len, (u, o) => at(u, o), ctx.ground, shops)) P(s.piece, s.x, s.y, s.z, angle, s.sx, s.sy, 1, s.color);
       if (cornice) for (let u = 0; u < len - 0.5; u += 7.5) {
         const w = Math.min(7.5, len - u), [x, z] = at(u + w / 2, 0);
         if (w < 2.5) continue;
@@ -206,21 +269,25 @@ export function planBuilding(b, ctx) {
       const flats = lw >= 9.5 || (units >= 3 && lw >= 8.2);
       const side = lr(1) < 0.5 ? -1 : 1;
       const garageP = { victorian: 0.4, edwardian: 0.55, marina: 0.92, stucco: 0.72, modern: 0.85 }[style] ?? 0.5;
-      const hasGarage = H > 5.2 && street.sidewalk > 1.6 && lr(2) < garageP;
+      // (a "-tower" record stands on its own podium's plan, and the podium's record has the street doors)
+      const atStreet = !id.endsWith('-tower');
+      const hasGarage = atStreet && H > 5.2 && street.sidewalk > 1.6 && lr(2) < garageP;
       const marina = style === 'marina';
       // Bay positions along the lot (centres), and the entry beside them.
       const bayPlan = style === 'modern' ? [] : marina || style === 'stucco'
         ? (lr(3) < (marina ? 0.3 : 0.5) ? [uc + side * lw * 0.18] : [])
         : flats ? [uc - lw * 0.27, uc + lw * 0.27] : [uc + side * lw * 0.2];
-      const entryU = flats && bayPlan.length === 2 ? uc : bayPlan.length ? uc - side * lw * 0.3 : uc + side * lw * 0.3;
-      const garageU = marina || !bayPlan.length ? uc - side * lw * 0.08 : bayPlan[0];
+      let entryU = flats && bayPlan.length === 2 ? uc : bayPlan.length ? uc - side * lw * 0.3 : uc + side * lw * 0.3;
+      let garageU = marina || !bayPlan.length ? uc - side * lw * 0.08 : bayPlan[0];
+      let wide = flats && marina && lw > 9 ? 1.35 : 1;
+      if (hasGarage) [entryU, garageU, wide] = apart(entryU, garageU, wide, u0, lw);
       // Entry: stairs up to a raised first floor where the sidewalk has room; else a door at the street.
       const wantRise = style === 'victorian' || style === 'edwardian' ? (hasGarage ? 2.2 + lr(4) * 0.5 : 1.1 + lr(4) * 0.8) : hasGarage ? 0.9 + lr(4) * 0.6 : 0.4 + lr(4) * 0.5;
       const maxRun = Math.max(0, street.sidewalk - 1.4);
       let rise = Math.min(wantRise, maxRun * 0.9);
       if (rise < 0.5) rise = 0;
       const nominal = STAIRS.steps * STAIRS.rise, nominalRun = STAIRS.steps * STAIRS.run;
-      if (entryU > 1 && entryU < len - 1) {
+      if (atStreet && entryU > DOOR_HALF && entryU < len - DOOR_HALF) {
         const [ex, ez] = at(entryU, 0);
         if (rise > 0) {
           const run = Math.min(maxRun, Math.max(rise * 1.1, rise / nominal * nominalRun));
@@ -233,7 +300,6 @@ export function planBuilding(b, ctx) {
       if (hasGarage) {
         const [x, z] = at(garageU, 0);
         const y = Math.min(ctx.ground(x + nx * 0.3, z + nz * 0.3), g) - 0.02;
-        const wide = flats && marina && lw > 9 ? 1.35 : 1;
         P('garage', x, y, z, angle, wide, 1, 1, garageCol);
         const [kx, kz] = at(garageU, street.d);
         out.garages.push([kx, kz, GARAGE.width * wide / 2 + 0.9]);

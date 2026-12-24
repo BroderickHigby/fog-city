@@ -166,7 +166,7 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
   const bulkheadLights={p:[],c:[]};
   const wingFinishes = {stucco: new Builder(), glass: new Builder(), floor: zones[0].deck};
   const glassStart = zones[0].metal.p.length / 3;
-  labelRects.push(...addCentralBulkheads(zones[0].solid, records, groundAt, bulkheadLights, zones[0].metal, wingFinishes));
+  labelRects.push(...addCentralBulkheads(zones[0].solid, records, groundAt, bulkheadLights, zones[0].metal, wingFinishes, pierPanes));
   const glassEnd = zones[0].metal.p.length / 3;
   addNorthPierSides(zones[0].solid,records,groundAt,pierPanes);
   const rooms = new RoomBuilder();
@@ -194,7 +194,7 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
   const pierOneDeck = plan.decks.find(d => d.id === 'pier-one');
   const hornblower = plan.decks.find(d => d.id === 'hornblower-landing');
   if (hornblower) addHornblowerLanding(zones[0], hornblower, waterY);
-  if (pierOne && pierOneDeck) addPierOneShed(zones[0], pierOne, pierOneDeck.top, disposables);
+  if (pierOne && pierOneDeck) addPierOneShed(zones[0], pierOne, pierOneDeck.top, disposables, pierPanes);
   const pierSeven = records.get(PIER_SEVEN.id);
   if (pierSeven) addPierSeven(pierSeven, zones[0], plan, waterY, disposables);
   if (pierPanes?.triangles) {

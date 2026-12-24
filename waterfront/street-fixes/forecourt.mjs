@@ -31,6 +31,17 @@ export function footCurb(positions, slab, start) {
     slab[i * 2 + 1] += (i === start ? -1 : 1) * (CURB_HEIGHT + drop);
   }
 }
+/** How far behind a strip its paving runs down to the ground, meters. */
+export const BANK_M = 0.9;
+/** The back of a strip as paving that slopes to the ground. A vertical back read as a second curb on a median
+ * or a plaza, one behind the other. The slope passes below the asphalt before it can reach a street. */
+export function bankCurb(positions, slab, part, start) {
+  const from = (start + 2) * 3, to = (start + 3) * 3, low = (start + 5) * 3;
+  const dx = positions[to] - positions[from], dz = positions[to + 2] - positions[from + 2], m = Math.hypot(dx, dz) || 1;
+  positions[low] += dx / m * BANK_M; positions[low + 2] += dz / m * BANK_M;
+  slab[(start + 5) * 2 + 1] = slab[(start + 4) * 2 + 1] + Math.hypot(BANK_M, CURB_HEIGHT + CURB_BASE_LIFT);
+  part[start + 4] = part[start + 5] = part[start + 3];
+}
 /** The forecourt's strips also take the plaza's paving. */
 export function finishFerryCurb(positions, slab, part, start) {
   footCurb(positions, slab, start);

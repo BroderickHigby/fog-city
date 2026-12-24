@@ -90,7 +90,7 @@ import { cowellWarehouseId } from './city-facades/saigonese.js';
 import { correctPresidioTile } from './presidio/pavement.js';
 import { wharfPlanePrototype, planeSprayTexture } from './pier45/skystar-planes.js';
 import { StreetDetailLayer } from '../src/render/street-detail.ts';
-import { loadSignalKit } from '../src/render/street-furniture.ts';
+import { setArmLettering } from '../src/render/street-furniture.ts';
 import { magnoliaPrototype, magnoliaSprayTexture } from './soma-streets/magnolia.js';
 import { installStreetCrowns } from './street-canopy/tree-crowns.js';
 import { FoliageLayer } from '../src/render/foliage.ts';
@@ -215,10 +215,11 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true, fer
   void facadeKit.ready.then(r => { if (r.error) console.warn('[city] facade kit', r.error); });
   const windowAtlas = loadWindowAtlas(shared, bytes, { anisotropy: 8, tier: low ? 'low' : 'high' });
   const loader = createTileLoader();
-  const signalKit = streetDetail && loadSignalKit(CITY_ASSET_ROOT + 'models/street/signal-kit.glb');
+  // (phones keep the name plates of the signal arms plain: no lettering pictures)
+  setArmLettering(!low);
   const palms = streetDetail && loadPalmModels(url => loader.loadAsync(url), CITY_ASSET_ROOT);
   const preview = ferryStart ? loadFerryPreview(loader) : null;
-  return { assets, tileIndex, preview, materials, crosswalkFinish, transitPaint, surfaces, facadeKit, windowAtlas, loader, signalKit, palms };
+  return { assets, tileIndex, preview, materials, crosswalkFinish, transitPaint, surfaces, facadeKit, windowAtlas, loader, palms };
 }
 
 /**
@@ -235,7 +236,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   root.name = 'waterfront-city';
   scene.add(root);
 
-  const { assets, tileIndex, materials, crosswalkFinish, transitPaint, surfaces, facadeKit, windowAtlas, loader, signalKit, palms } =
+  const { assets, tileIndex, materials, crosswalkFinish, transitPaint, surfaces, facadeKit, windowAtlas, loader, palms } =
     options.appearance ?? loadCityAppearance({ heightFog: options.heightFog === true, streetDetail: !!options.streetJson });
   const manifest = (await tileIndex) ?? await assets.json(`${TILE_DIR}manifest.json`);
   const spawn = { x: finite(initialPosition?.x), z: finite(initialPosition?.z) };
@@ -273,7 +274,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   // Roofs, wall palette, far windows, dark streets and trees as seen from the air (city-air/).
   const air = createCityAir(shared);
   // Bays, cornices, garages, stairs, shopfronts, parked cars and street trees (street-life/).
-  const life = createStreetLife(root, { roads: options.roads, clearTreeSite: options.clearTreeSite, ground: (x, z) => terrain.height(x, z), groundReady: (x, z) => terrain.map.has(terrain.idAt(x, z)), streetJson: options.streetJson, occupied: options.parkedTaken, colliders: terrain.map, water: (x, z) => terrain.water(x, z) });
+  const life = createStreetLife(root, { groundFloors: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low', roads: options.roads, clearTreeSite: options.clearTreeSite, ground: (x, z) => terrain.height(x, z), groundReady: (x, z) => terrain.map.has(terrain.idAt(x, z)), streetJson: options.streetJson, occupied: options.parkedTaken, colliders: terrain.map, water: (x, z) => terrain.water(x, z) });
   // Ground that is not road, sidewalk, plaza or building grows grass and scrub (city/ground-cover.js).
   const cover = createGroundCover({ roads: options.roads, cells: options.buildingCells });
   const foliage = options.streetJson ? new FoliageLayer('near', wharfPlanePrototype, planeSprayTexture(), {prototype:magnoliaPrototype, map:magnoliaSprayTexture()}) : null;
@@ -285,9 +286,6 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   if(foliage && passCull) foliage.usePassCull(passCull);
   const grassDetail=foliage && new THREE.TextureLoader().load(new URL('./landscape/turf-detail.webp',import.meta.url).href);
   if(grassDetail){ grassDetail.wrapS=grassDetail.wrapT=THREE.RepeatWrapping; grassDetail.anisotropy=8; }
-  // Signal poles, mast arms, heads and backplates from public/models/street/signal-kit.glb. The cells
-  // built after this resolve use it; on a slow or failed load the procedural signals stay.
-  if (foliage) await Promise.race([signalKit, sleep(4000)]);
   const detail = foliage && new StreetDetailLayer({
     paintForCell: (junctions, base) => wornJunctionPaint(crosswalkFinish.materialFor(junctions, base)),
     surfaces:options.footSurfaces, grassDetail,

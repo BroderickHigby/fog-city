@@ -48,10 +48,16 @@ function towerDaylight(model) {
         '#include <lights_fragment_end>', `#include <lights_fragment_end>
         float vertical = 1.0 - smoothstep(.25, .85, abs(dot(nonPerturbedNormal, viewMatrix[1].xyz)));
         // Keep the authored contrast in direct sun and under the cornices.
-        vec3 bounce = max(vec3(0.), fcStoneFill * diffuseColor.rgb * vec3(.38, .44, .54) - .8 * reflectedLight.directDiffuse);
+        // The sky sets the strength, so the stone dims with the evening like the street in front of it.
+        #if NUM_HEMI_LIGHTS > 0
+        vec3 fcStoneSky = hemisphereLights[0].skyColor * vec3(.56, .51, .46);
+        #else
+        vec3 fcStoneSky = vec3(.38, .44, .54);
+        #endif
+        vec3 bounce = max(vec3(0.), fcStoneFill * diffuseColor.rgb * fcStoneSky - .8 * reflectedLight.directDiffuse);
         reflectedLight.indirectDiffuse += bounce * vertical * (1.0 - smoothstep(.08, .60, fcNight));`);
     };
-    material.customProgramCacheKey = () => 'ferry-tower-daylight-v2';
+    material.customProgramCacheKey = () => 'ferry-tower-daylight-v3';
     mesh.material = material;
   });
 }
