@@ -39,7 +39,7 @@ import { countBody, loadSignals } from './signals.mjs';
 import { afterFrame, createLaterHold } from './after-frame.mjs';
 import { FAST_LINE_BYTES_PER_S, lineRate } from './line-rate.mjs';
 import { cityLoadMs } from '../menu-starts/online.js';
-import { shareFetch } from './shared-fetch.mjs';
+import { shareFetch, shareLoad } from './shared-fetch.mjs';
 import { fetchAgain } from './second-try.mjs';
 import { releaseParser } from './release-parser.mjs';
 import { smallDataMaps } from './data-maps.mjs';
@@ -232,6 +232,19 @@ if (ON || LEARN) {
   // Several parts of the game ask for the same crowd body at once: one download each (shared-fetch.mjs).
   if (ON && !params.has('noShare')) window.fetch = shareFetch(window.fetch);
   const imageLoad = T.ImageLoader.prototype.load;
+  // air-perf 2: with the texture gate on, a picture comes as bytes (kept on the <img> as __fcBlob), so the gate decodes it
+  // off the main thread without asking the server again (air-perf/texture-gate.js). Parts of the game that ask for the same
+  // picture at once share one <img>, and so one download, one decode and one copy on the graphics chip.
+  const picture = shareLoad(async (url, init, manager) => {
+    const answer = await fetch0(url, init);
+    if (!answer.ok) throw new Error(String(answer.status));
+    const blob = await answer.blob(), u = URL.createObjectURL(blob);
+    try {
+      const img = await new Promise((resolve, reject) => imageLoad.call(new T.ImageLoader(manager), u, resolve, undefined, reject));
+      img.__fcBlob = blob;
+      return img;
+    } finally { URL.revokeObjectURL(u); }
+  });
   if (!params.has('noImg')) T.ImageLoader.prototype.load = function (url, onLoad, onProgress, onError) {
     const full = this.path ? this.path + url : url;
     const kind = ON ? classify(full) : 'start';
@@ -239,22 +252,11 @@ if (ON || LEARN) {
       let settle;
       const p = new Promise((r) => { settle = r; });
       track(p, turn?.near === true);
-      // air-perf 2: with the texture gate on, the file comes as bytes (kept on the <img> as __fcBlob), so the
-      // gate decodes it off the main thread without asking the server again (air-perf/texture-gate.js).
-      if (globalThis.__fcBlobImages && typeof full === 'string' && !/^(data|blob):/.test(full)) {
-        const plain = () => imageLoad.call(this, url, (img) => { settle(); onLoad?.(img); }, onProgress, (e) => { settle(); onError?.(e); });
-        fetch0(full, turn ? { priority: turn.near ? 'high' : 'low' } : undefined)
-          .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
-          .then((blob) => {
-            const u = URL.createObjectURL(blob), path = this.path;
-            this.path = '';
-            try {
-              imageLoad.call(this, u, (img) => { img.__fcBlob = blob; URL.revokeObjectURL(u); settle(); onLoad?.(img); }, onProgress, (e) => { URL.revokeObjectURL(u); settle(); onError?.(e); });
-            } finally { this.path = path; }
-          }, plain);
-        return undefined;
-      }
-      return imageLoad.call(this, url, (img) => { settle(); onLoad?.(img); }, onProgress, (e) => { settle(); onError?.(e); });
+      const loaded = (img) => { settle(); onLoad?.(img); };
+      const plain = () => imageLoad.call(this, url, loaded, onProgress, (e) => { settle(); onError?.(e); });
+      if (!globalThis.__fcBlobImages || typeof full !== 'string' || /^(data|blob):/.test(full)) return plain();
+      picture(full, turn ? { priority: turn.near ? 'high' : 'low' } : undefined, this.manager).then(loaded, plain);
+      return undefined;
     };
     if (kind === 'start') return go();
     // Held: the caller gets its image through onLoad, as TextureLoader expects; the element itself

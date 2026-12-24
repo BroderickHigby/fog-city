@@ -12,7 +12,8 @@
 // are shared (no Range or other request headers). The shared request carries no caller's abort
 // signal, so one caller giving up does not fail the others. A failed or non-ok answer is not kept:
 // the next caller asks the server again.
-export const SHARED_FILES = /\/models\/crowd\/[^/?#]+\.glb(?:$|[?#])/;
+// (the hydrants: the street's furniture and its people both want them after the first frame)
+export const SHARED_FILES = /\/(?:models\/crowd\/[^/?#]+\.glb|tiles\/sf\/hydrants\.json)(?:$|[?#])/;
 export const SHARE_KEEP_MS = 15000;
 
 function plainGet(input, init) {
@@ -52,4 +53,21 @@ export function shareFetch(fetchImpl, test = SHARED_FILES, keepMs = SHARE_KEEP_M
 
 function copy({ bytes, status, headers }) {
   return new Response(bytes.slice(0), { status, headers });
+}
+
+/**
+ * The same for things nobody changes, such as a picture: everybody who asks while it is on its way, or in the second
+ * after it, gets the same one. (Five house fronts at the Embarcadero ask for the same two pictures of a stone wall in the
+ * moment after the start: 3.5 MB on the line for 0.7 MB, and five copies on the graphics chip. 2026-12-24)
+ */
+export function shareLoad(load, keepMs = 1000) {
+  const shared = new Map(); // URL -> Promise of what `load` gave
+  return (url, ...rest) => {
+    let one = shared.get(url);
+    if (!one) {
+      shared.set(url, one = load(url, ...rest));
+      one.then(() => setTimeout(() => shared.delete(url), keepMs), () => shared.delete(url));
+    }
+    return one;
+  };
 }
