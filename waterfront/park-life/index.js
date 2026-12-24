@@ -14,7 +14,7 @@ import * as T from 'three';
 import { CONCOURSE_LIFT } from '../ggp-concourse/surface.js';
 import { ContactShadows } from '../../src/render/contact-shadows.ts';
 import { passCullFor } from '../../src/render/pass-cull.ts';
-import { solvePose, clamp, rand } from './rig.mjs';
+import { solvePose, clamp, rand, hash32 } from './rig.mjs';
 import { ACTIVITIES, castGroup } from './activities.mjs';
 import { PLAN, placeGroups, liveCaps, BANDSHELL, STAGE } from './places.mjs';
 import { reactTo, reactionPose } from './react.mjs';
@@ -40,8 +40,9 @@ export function parkLife(scene, ground, dt, camera, state = {}) {
 export function createParkLife(scene, ground) {
   const root = new T.Group(); root.name = 'park life'; scene.add(root);
   const quality = new URLSearchParams(globalThis.location?.search ?? '').get('quality');
-  const groups = placeGroups(PLAN, { low: quality === 'low' }).map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));
+  const groups = placeGroups(new URLSearchParams(globalThis.location?.search ?? '').get('busy') === '0' ? PLAN.filter((p) => !p.act) : PLAN, { low: quality === 'low' }).map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));
   let figures = null, props = null, shadows = null, near = null, awake = false, frame = 0;
+  let standing = [];
   const stats = { live: 0, people: 0, near: 0, creatures: 0, props: 0, ms: 0 };
   const lamps = { on: false };
   // ?perf test hooks: ?parkFreeze=<seconds> holds every group clock (pictures), and
@@ -78,12 +79,13 @@ export function createParkLife(scene, ground) {
     root.visible = true;
     const t0 = performance.now();
     frame++;
-    const live = groups.filter((g) => g.d < LIVE_M).sort((a, b) => a.d - b.d).slice(0, caps.groups);
+    const live = groups.filter((g) => g.d < (g.liveM ?? LIVE_M)).sort((a, b) => a.d - b.d).slice(0, caps.groups);
     for (const g of groups) g.live = false;
     figures.begin(); props.begin(); shadows.begin(); near.begin();
     const player = state.player ?? state.car, onFoot = !!state.onFoot, sports = !!state.ride?.sports, speed = Math.abs(state.car?.speed ?? 0);
     let people = 0, creatures = 0;
     const drawList = [];
+    standing = [];
     for (const g of live) {
       g.live = true;
       // the stage floor of the bandshell model stands STAGE.top over the ground at the model's origin
@@ -116,6 +118,8 @@ export function createParkLife(scene, ground) {
         }
         const gy = support(g, wx, wz), wy = gy + (st.lift ?? 0);
         const wh = g.heading + heading;
+        if (m.kind === 'adult' && !st.creature && !pose.ground && !pose.seated && !g.stage) standing.push({ id: 5e6 + g.id * 64 + i, x: wx, y: wy, z: wz, heading: wh, member: m });
+        if (m.replaced) return;
         drawList.push({ g, m, st, pose, wx, wy, wz, wh, gy, i, dist: Math.hypot(wx - eye.x, wz - eye.z, wy - eye.y) });
       });
       g.frameProps = fr.props;
@@ -208,8 +212,25 @@ export function createParkLife(scene, ground) {
     props.addMatrix(p.type, tmpM, p.color ?? 0);
   }
 
+  // Groups that other modules ask for (street events): the same life as the planned ones.
+  let nextId = 1e5;
+  /** Adds { activity (activities.mjs), x, z, heading, liveM?, seed? }; gives the group's id. */
+  function addGroup({ activity, x, z, heading = 0, liveM = 260, seed }) {
+    const spec = ACTIVITIES[activity];
+    if (!spec) throw new Error('unknown activity ' + activity);
+    const id = nextId++;
+    groups.push({ id, venue: 'street', activity, x, z, heading, liveM, fixed: true, radius: spec.radius, seed: seed ?? hash32('park-life', id, activity), t: 0, stare: 0, members: null, live: false });
+    return id;
+  }
+  function removeGroup(id) { const i = groups.findIndex((g) => g.id === id); if (i >= 0) groups.splice(i, 1); return i >= 0; }
+  /**
+   * The grown-ups on their feet within `radius` of a point, as drawn in the last frame: { id, x, y, z, heading, member }.
+   * `id` is no walker's id (promenade/crowd.mjs). With member.replaced = true that person is not drawn, until it is cleared.
+   */
+  const membersNear = (x, z, radius) => standing.filter((p) => Math.hypot(p.x - x, p.z - z) <= radius);
+
   const api = {
-    scene, update,
+    scene, update, addGroup, removeGroup, membersNear,
     info: () => ({ awake, frame, ...stats, low, caps, stage: groups.filter((g) => g.stage).map((g) => ({ x: +g.x.toFixed(1), z: +g.z.toFixed(1), y: g.stageY ?? null })), lampsOn: lamps.on, panhandle: panhandle.info(), groups: groups.map((g) => ({ id: g.id, venue: g.venue, activity: g.activity, x: +g.x.toFixed(1), z: +g.z.toFixed(1), heading: +g.heading.toFixed(3), live: g.live, stare: +g.stare.toFixed(2), d: Math.round(g.d ?? -1) })) }),
     ground: (x, z) => ground(x, z),
     pretend: (p) => { pretend = p; },

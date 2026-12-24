@@ -21,6 +21,8 @@ import {createPortraits} from './portraits.mjs';
 import {createStandbyLooks} from './standby.mjs';
 import {warmPeople,promenadeBytes} from './warm-people.mjs';
 import {createGlances,glanceYaw} from './glances.mjs';
+import {createGestures} from './gestures.mjs';
+import {cheerHop,thrillWeight} from './thrills.mjs';
 import {flatten} from './flatten.mjs';
 import {RIDER_FILES} from '../occupants/roster.mjs';
 import {CrowdHumans} from '../../src/render/crowd-humans.ts';
@@ -47,6 +49,7 @@ const unit=(n,salt)=>hash(n^salt)/4294967296;
 
 function activityFor(w,tick,speed,look){
   if(w.dodge||w.jog||speed>=2.4)return null;
+  if(w.thrill&&speed<.2)return {activity:'wait'};
   if(w.hailSince!==undefined&&!w.onFare&&!w.dodge&&speed<.2&&w.hailActive)return {activity:'hail',t:(tick-w.hailSince)*DT};
   if(w.attention&&tick>=w.attention.start&&tick<w.attention.end)return {activity:'lookAround'};
   if((w.state==='waiting'||w.state==='hailing')&&w.hailTick!==undefined){
@@ -124,7 +127,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   }
 
   // ---- soft contact shadows (the waterfront has no shadow map): one instanced draw for everyone near
-  const shadows=new ContactShadows(LOD0_CAP+NEAR_CAP+16);shadows.mesh.name='promenade:shadows';group.add(shadows.mesh);
+  const shadows=new ContactShadows(LOD0_CAP+NEAR_CAP+40);shadows.mesh.name='promenade:shadows';group.add(shadows.mesh);
 
   // ---- VAT mid/far tiers
   addRunnerOutfits(meta);
@@ -175,7 +178,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   const strides=dogWalkers.map(w=>({phase:(w.id*.37)%1,x:NaN,z:NaN,weight:0}));
   const dogPose=new T.Mesh();
   dogPose.morphTargetInfluences=new Array(8).fill(0);
-  let dogs=null;
+  let dogs=null,tints=null;
   const dogRoot=dogGlb?.scene.getObjectByName('dog'),dogStride=dogRoot?.userData.strideM??.62;
   if(dogGlb&&dogWalkers.length){
     // A textured dog file (walking-dog.lod0.glb) brings coat maps; the flat file has none and keeps today's look.
@@ -190,7 +193,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     };
     dogs=new T.InstancedMesh(geo,dogMaterial,dogWalkers.length);
     // Two or three coats from the file's root extra (sRGB hex list); one white tint when the extra is absent.
-    const tints=String(dogRoot?.userData.coatTints??'ffffff').split(',').map(hex=>new T.Color('#'+hex));
+    tints=String(dogRoot?.userData.coatTints??'ffffff').split(',').map(hex=>new T.Color('#'+hex));
     dogWalkers.forEach((w,i)=>dogs.setColorAt(i,tints[w.id%tints.length]));
     if(dogs.instanceColor)dogs.instanceColor.needsUpdate=true;
     dogs.name='promenade:dogs';dogs.frustumCulled=false;group.add(dogs);
@@ -208,14 +211,20 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   }
   const morph=new T.Mesh();morph.morphTargetInfluences=[0];
 
+  // The phones of people who film a car (thrills.mjs): wide, a dark slab with a lit screen toward its owner.
+  const phones=new T.InstancedMesh(new T.BoxGeometry(.155,.076,.009),[0,0,0,0,1,0].map(lit=>new T.MeshStandardMaterial(lit?{color:0x9fb6c8,emissive:0x5a7890,roughness:.3}:{color:0x17181b,roughness:.45})),nearCap);
+  phones.name='promenade:phones';phones.frustumCulled=false;phones.count=0;group.add(phones);
+  const phoneAt=new T.Matrix4();
+
   // ---- per frame
-  const glances=createGlances(),wardrobe=createWardrobe(),portraits=createPortraits();
+  const gestures=createGestures(),glances=createGlances(),wardrobe=createWardrobe(),portraits=createPortraits();
   let time=0,hornAt=-Infinity;
   const seen=new Set(),nearNow=new Set(),offset={x:0,z:0},frustum=new T.Frustum(),pv=new T.Matrix4(),sphere=new T.Sphere(new T.Vector3(),1.3);
   const stats={near:0,lod0:0,lod1:0,nearDraws:0,peopleDraws:0,propDraws:0,visible:0};
   let lastPeople=[],lastLookSweep=0;
   function render(car,dt,camera,otherPeople=[],player=null){
-    glances.begin();
+    gestures.begin();glances.begin();
+    let films=0;
     time+=dt;
     for(const v of vats)v.vat.uniforms.vatTime.value=time;
     const cx=camera?camera.position.x:car.x,cz=camera?camera.position.z:car.z;
@@ -226,7 +235,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     const consider=(w)=>{
       const dx=w.x-cx,dz=w.z-cz,d=Math.hypot(dx,dz);if(d>FAR_M)return;
       if(d<warmRange)warmBody(w);
-      const y=(w.y??surface(w.x,w.z,w.base))+(w.dodge?.hop??0);
+      const y=(w.y??surface(w.x,w.z,w.base))+(w.dodge?.hop??0)+(w.thrill?cheerHop(w,state.tick):0);
       let inView=true;
       if(camera){sphere.center.set(w.x,y+.9,w.z);inView=frustum.intersectsSphere(sphere);}
       else inView=(dx*Math.sin(car.heading)-dz*Math.cos(car.heading))>-8;
@@ -273,6 +282,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
               portraits.fit(root,rigId);
               if(canDress(w))wardrobe.dress(root,rigId);
               glances.apply(root,glanceYaw(w,-root.rotation.y,car,time-hornAt,y,player),dt,wasNear);
+              if(w.thrill&&gestures.apply(root,w.thrill.kind,thrillWeight(w,state.tick),-root.rotation.y,time,w.id%6,phoneAt)){phones.setMatrixAt(films++,phoneAt);}
             }
           }
           if(w.tote)bags.add(w,humans.rootOf(rigId));
@@ -291,16 +301,19 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       setVatInstance(mesh,i,{clip,startTime,rate:1,variant:look.variant,palette:look.palette,wet:0});
     }
     humans.end();runners.end();bags.end();
+    phones.count=films;phones.visible=films>0;if(films)phones.instanceMatrix.needsUpdate=true;
     seen.clear();for(const id of nearNow)seen.add(id);
     lod0.count=n0;lod1.count=n1;lod0.visible=n0>0;lod1.visible=n1>0;
     lod0.instanceMatrix.needsUpdate=lod1.instanceMatrix.needsUpdate=true;
     // Dogs: at the walker's right hand, the leash's loop in it; a trot that follows the walk.
     if(dogs){
-      dogWalkers.forEach((w,i)=>{
-        const h=w.heading,fx=Math.sin(h),fz=-Math.cos(h),rx=-fz,rz=fx,x=w.x+rx*.57+fx*.62,z=w.z+rz*.57+fz*.62;
+      let n=0;
+      dogWalkers.forEach((w,k)=>{
+        if(Math.abs(w.x-cx)>FAR_M||Math.abs(w.z-cz)>FAR_M)return;
+        const i=n++,h=w.heading,fx=Math.sin(h),fz=-Math.cos(h),rx=-fz,rz=fx,x=w.x+rx*.57+fx*.62,z=w.z+rz*.57+fz*.62;
         const dy=surface(x,z,w.base??0);if(Math.hypot(x-cx,z-cz)<LOD0_M)shadows.add(x,dy,z,h,.32,.72);
         o3.position.set(x,dy,z);o3.rotation.set(0,-h,0);o3.scale.setScalar(1);o3.updateMatrix();dogs.setMatrixAt(i,o3.matrix);
-        const gait=strides[i], distance=Math.hypot(x-gait.x,z-gait.z);
+        const gait=strides[k], distance=Math.hypot(x-gait.x,z-gait.z);
         gait.x=x; gait.z=z;
         if(Number.isFinite(distance)&&distance<.5)gait.phase=(gait.phase+distance/dogStride)%1;
         const elapsed=Math.max(0,Math.min(.12,time-(gait.time??time)));
@@ -311,10 +324,11 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
         weights.fill(0);
         weights[key]=gait.weight*(1-mix);
         weights[(key+1)%8]=gait.weight*mix;
-        dogs.setMorphAt(i,dogPose);
+        dogs.setMorphAt(i,dogPose);dogs.setColorAt(i,tints[w.id%tints.length]);
       });
+      dogs.count=n;if(dogs.instanceColor)dogs.instanceColor.needsUpdate=true;
       dogs.instanceMatrix.needsUpdate=true;if(dogs.morphTexture)dogs.morphTexture.needsUpdate=true;
-      dogs.visible=dogWalkers.some(w=>Math.hypot(w.x-cx,w.z-cz)<FAR_M);
+      dogs.visible=n>0;
     }
     if(pigeons){
       const pcells=list.filter(it=>it.d<60);
@@ -348,7 +362,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     wardrobe.dispose();portraits.dispose();humans.dispose();runners.dispose();shadows.dispose();bags.dispose();
     for(const v of vats){v.vat.dispose();v.mesh.dispose();}
     for(const m of [dogs,pigeons])if(m){m.geometry.dispose();m.dispose();}
-    market.dispose();
+    market.dispose();phones.geometry.dispose();phones.material.forEach(m=>m.dispose());phones.dispose();
     dogs?.material.dispose();pigeons?.material.dispose();
     crowdGlb.scene.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose?.();}});
     group.removeFromParent();
@@ -356,7 +370,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   function visiblePeople(){
     return {...stats,activitiesReady:humans.activitiesReady,closest:lastPeople.slice(0,24).map(({w,d,y,activity})=>({
       id:w.id,customer:w.customer,role:w.role??(w===state.passenger?'fare':w.dog?'dog walker':w.jog?'jogger':'walker'),
-      activity:w.activity??w.phase??w.state??w.mode,x:w.x,y,z:w.z,heading:w.heading,speed:w.groundSpeed??w.v,
+      activity:w.thrill?.kind??w.activity??w.phase??w.state??w.mode,x:w.x,y,z:w.z,heading:w.heading,speed:w.groundSpeed??w.v,
       print:!w.jog&&w!==state.passenger&&canDress(w)?streetPrint(w.id)?.name:undefined,
       distance:d,skinned:seen.has(w.id),gesture:activity?.activity,runnerOutfit:w.jog?runnerOf(w).id:undefined,
     }))};

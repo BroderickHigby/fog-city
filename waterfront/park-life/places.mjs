@@ -15,6 +15,7 @@ import { toWorld, toConcourse, benchRows, concourseTrees, lamps as concourseLamp
 import { plantTrees as alamoTrees } from '../alamo-square/park.js';
 import { onFeature as alamoFeature, POSTCARD } from '../alamo-square/park-plan.mjs';
 import { parkRing as alamoRing } from '../alamo-square/site.mjs';
+import streetActs from './street-acts.json' with { type: 'json' }; // (place-street-acts.mjs)
 import { QUEUE_AT, QUEUE_HEADING } from '../ice-cream-truck/site.mjs';
 
 // The coast's lawns are the photographed meadows of the ground (landscape/surfaces.json).
@@ -143,6 +144,8 @@ export const PLAN = [
   { venue: 'airfield', activity: 'kite', at: [-6240, -940], heading: -1.2, route: true },
   { venue: 'airfield', activity: 'hula-hoops', at: [-6300, -905], route: true },
   { venue: 'airfield', activity: 'family-photo', at: [-6400, -930], backdrop: [-7380, -1698], route: true },
+  // The acts beside the sidewalks of the whole drive (street-acts.mjs): only near ones are live, see `liveM`
+  ...streetActs.map(({ activity, x, z, heading }) => ({ venue: 'street', activity, at: [x, z], heading, fixed: true, route: true, act: true, liveM: 190 })),
 ];
 
 export const CONCOURSE = toLocal(37.7706, -122.4676);
@@ -301,7 +304,7 @@ export function placeGroups(plan = PLAN, { low = false } = {}) {
       const heading = p.heading ?? (p.backdrop ? Math.atan2(p.backdrop[0] - found[0], -(p.backdrop[1] - found[1])) : ((hash32(seed, 9) % 628) / 100));
       g = { x: Math.round(found[0] * 100) / 100, z: Math.round(found[1] * 100) / 100, heading };
     }
-    groups.push({ id, venue: p.venue, activity: p.activity, seed, radius: spec.radius, ...g });
+    groups.push({ id, venue: p.venue, ...(p.liveM && { liveM: p.liveM }), activity: p.activity, seed, radius: spec.radius, ...g });
   });
   return groups;
 }

@@ -6,6 +6,7 @@ import {cabThreat} from './reaction.mjs';
 import {MARINA_WALK_WIDTH} from '../curbs.mjs';
 import {jogSteer,jogCarry} from './runners/gait.mjs';
 import {wayAround,clearance} from './walk-around.mjs';
+import {noticeFastCar,stepThrill} from './thrills.mjs';
 // The promenade's people, as a deterministic simulation stepped at the game's DT. No three.js,
 // DOM, clock or Math.random: every choice comes from a per-person seeded generator, so the same
 // cab inputs give the same crowd. State is plain data, updated in place for speed.
@@ -26,6 +27,8 @@ export {DT};
 export const PROFILE=DODGE_PROFILE.person;
 /** Keep the sidewalks active around both the parked cab and its driver on foot. */
 export const SIM_RADIUS=230;
+/** The same for the many extra people of a computer's sidewalks (just past where people are drawn, view.js FAR_M). */
+const BUSY_RADIUS=182;
 /** Beyond this many metres from the cab (and the player on foot) a person replans their walking line a third as often. */
 const FAR_R=60;
 const BODY_R=.26,LOOK_AHEAD=3.6,PASS_GAP=.62,MAX_CROSSING=24,LATERAL_MPS=.75,ACCEL=1.6;
@@ -154,11 +157,17 @@ export function createCrowd(route,world,curbs,options={}){
   // Add the newer waterfront walkers after the established route population.
   // A busier Marina then leaves hails, outfits and walking patterns elsewhere stable.
   const extraWalks=areas.filter(a=>a.extra).map(a=>({...a,...a.extra,spread:true}));
-  for(const area of [...areas,...extraWalks]){
+  // The busy sidewalks of a computer (options.busy): one more person every `busy` metres of each sidewalk, and more dogs.
+  const busyWalks=options.busy?areas.filter(a=>a.busy).map(a=>{
+    const length=tracks.filter(t=>t.area===a.id&&t.kind==='strip').reduce((n,t)=>n+t.runs.reduce((m,r)=>m+r[1]-r[0],0),0),walkers=Math.round(length/a.busy);
+    return {...a,walkers,joggers:Math.min(a.joggers??0,.1),dogs:Math.round(walkers/14),plaza:null,spread:true,busier:true};
+  }):[];
+  for(const area of [...areas,...extraWalks,...busyWalks]){
     const mine=tracks.filter(t=>t.area===area.id);
-    const strips=mine.filter(t=>t.kind==='strip' && (!area.extra || area.spread || t.side===1)),plaza=mine.find(t=>t.kind==='plaza');
+    const strips=mine.filter(t=>t.kind==='strip' && (!area.extra || area.spread || t.side===1)),plaza=area.busier?null:mine.find(t=>t.kind==='plaza');
     if(!strips.length)continue;
-    const g={rng:hash(SEED^area.id.length*7919^area.s[0])};
+    const g={rng:hash(SEED^area.id.length*7919^area.s[0]^(area.busier?0x3c6ef372:0))};
+    const first=people.length;
     const total=strips.reduce((n,t)=>n+t.runs.reduce((m,r)=>m+r[1]-r[0],0),0);
     const count=Math.round(area.walkers*density);
     let dogs=area.dogs??0;
@@ -185,6 +194,7 @@ export function createCrowd(route,world,curbs,options={}){
         mate.uPref=mate.u;w.mate=mate.id;k++;
       }
     }
+    if(area.busier)for(let i=first;i<people.length;i++)people[i].busy=true;
     if(plaza){
       const pl=Math.round(area.plaza.walkers*density),len=plaza.runs.reduce((n,r)=>n+r[1]-r[0],0);
       for(let k=0;k<pl;k++){
@@ -520,8 +530,10 @@ function steer(state,w,track,cells,car,player){
   const mate=w.mate>=0?state.people[w.mate]:null,mateBeside=mate&&mate.track===w.track&&!mate.dodge&&Math.abs(mate.s-w.s)<.8&&Math.abs(mate.u-w.u)>.4;
   // Choose a lateral line every few ticks (staggered), or at once when the current one is blocked.
   const ahead=LOOK_AHEAD+w.v*1.2;
-  const here=together?Infinity:blocked(w.u,ahead);
-  if(!together&&((state.tick+w.id)%(w.far?24:8)===0||here<1.6)){
+  // (the extra people of a busy sidewalk look less often when they are far from the player: `lazy`)
+  const lazy=w.busy&&w.far&&(state.tick+w.id)%6!==0;
+  const here=together?Infinity:lazy?w.hereHeld??Infinity:w.hereHeld=blocked(w.u,ahead);
+  if(!together&&((state.tick+w.id)%(w.far?24:8)===0||here<1.6&&!lazy)){
     let pick=w.uLine??w.uPref,cost=Infinity;
     for(let u=a;u<=b+1e-6;u+=.16){
       const base=Math.abs(u-w.uPref)*.9+Math.abs(u-w.u)*.6;
@@ -543,7 +555,7 @@ function steer(state,w,track,cells,car,player){
   w.u+=Math.max(-sidePace*DT,Math.min(sidePace*DT,line-w.u));
   // Pace: our own, or the pace of whoever is right ahead; a pair keeps together.
   let want=w.pref;
-  const block=blocked(w.u,1.4);
+  const block=lazy?w.blockHeld??Infinity:w.blockHeld=blocked(w.u,1.4);
   // Off the band ahead (a corner of the plaza): slow to a shuffle while stepping back onto it.
   if(w.u>b+.08||w.u<a-.08)want=Math.min(want,.35);
   if(together){
@@ -623,6 +635,7 @@ function stepPerson(state,w,v,car,cells,others,player){
     turnToward(w,Math.atan2(car.x-w.x,w.z-car.z),2.5);
     return;
   }
+  if(w.thrill&&stepThrill(state,w,car,track,turnToward,ACCEL)){place(state,w);return;}
   switch(w.mode){
     case 'talk':{
       const friend=state.people[w.friend];
@@ -719,7 +732,7 @@ export function localHail(state, car, canStop, guided = false) {
   const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
   const candidates = [];
   for (const w of state.people) {
-    if (w.onFare || (w.hailBreak??0)>state.tick || w.dodge || w.dog || w.jog || w.leader >= 0 || w.mate >= 0 ||
+    if (w.busy || w.onFare || (w.hailBreak??0)>state.tick || w.dodge || w.dog || w.jog || w.leader >= 0 || w.mate >= 0 ||
         !['walk','pause','stand','turn'].includes(w.mode)) continue;
     const dx = w.x-car.x, dz = w.z-car.z;
     if (Math.abs(dx)>(guided?95:58) || Math.abs(dz)>(guided?95:58)) continue;
@@ -1024,10 +1037,11 @@ export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[
   const prev=state.prevCar;state.prevCar={...car};
   const v=vehicle(car,prev);
   const active=[];
-  const nearby=(w,p)=>Math.abs(w.x-p.x)<SIM_RADIUS&&Math.abs(w.z-p.z)<SIM_RADIUS;
+  const nearby=(w,p)=>{const r=w.busy?BUSY_RADIUS:SIM_RADIUS;return Math.abs(w.x-p.x)<r&&Math.abs(w.z-p.z)<r;};
   for(const w of state.people)if(!w.onFare&&(nearby(w,car)||player&&nearby(w,player)))active.push(w);
   const cells=grid(state,active,guests);
   const dodgers=active.filter(w=>w.dodge);
+  if(state.lively)noticeFastCar(state,car,active);
   for(const w of active){
     // Far from the cab and the player on foot (small on screen), people reconsider their line less often.
     w.far=(w.x-car.x)**2+(w.z-car.z)**2>FAR_R*FAR_R&&!(player&&(w.x-player.x)**2+(w.z-player.z)**2<=FAR_R*FAR_R);

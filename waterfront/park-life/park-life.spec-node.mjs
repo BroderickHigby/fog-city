@@ -406,10 +406,26 @@ test('the drive from the Ferry Building to Fort Point has groups at its stops, o
   for (const g of route) for (const e of edges) {
     if (e.tunnel) continue;
     const clear = polylineDistanceTo(g.x, g.z, e.points) - roadHalfWidth(e) - (sidewalkWidth(e) || 0);
-    assert.ok(clear > 0, `${g.venue} ${g.activity} stands on ${e.name}`);
-    if (g.fixed) assert.ok(clear > g.radius + 2, `${g.venue} ${g.activity} reaches ${e.name}`);
+    if (!PLAN[g.id].act) assert.ok(clear > 0, `${g.venue} ${g.activity} stands on ${e.name}`);
+    // (the acts of street-acts.json stand beside the sidewalk, as far off the street itself as they reach)
+    if (PLAN[g.id].act) assert.ok(polylineDistanceTo(g.x, g.z, e.points) - roadHalfWidth(e) > g.radius, `${g.activity} ${g.id} reaches ${e.name}`);
+    else if (g.fixed) assert.ok(clear > g.radius + 2, `${g.venue} ${g.activity} reaches ${e.name}`);
   }
   const phone = placeGroups(PLAN, { low: true });
   assert.equal(phone.length, PLAN.filter((p) => !p.route).length);
   assert.deepEqual(phone, groups.filter((g) => !PLAN[g.id].route), 'the other groups stay as they are');
+});
+
+test('street acts: every kind along the whole drive, with a crowd that faces the players and never stands on them', () => {
+  const acts = groups.filter((g) => PLAN[g.id].act);
+  assert.ok(acts.length >= 45, `${acts.length} acts`);
+  for (const kind of ['busker', 'busker-duo', 'street-dancers', 'cart-line', 'tour-group', 'steps-friends']) assert.ok(acts.filter((g) => g.activity === kind).length >= 5, kind);
+  for (const kind of ['busker', 'busker-duo', 'street-dancers']) {
+    const g = acts.find((q) => q.activity === kind), first = kind === 'busker' ? 1 : kind === 'busker-duo' ? 2 : 3;
+    sample(g, (fr) => fr.members.slice(first).forEach((m) => {
+      const d = Math.hypot(m.x, m.z), turn = Math.atan2(-m.x, m.z) - m.heading;
+      assert.ok(d > 2.4 && d < g.radius + 0.6, `${kind}: ${d.toFixed(2)} m`);
+      assert.ok(Math.cos(turn) > 0.2, `${kind}: looks away`);
+    }), 60, 1.3);
+  }
 });
