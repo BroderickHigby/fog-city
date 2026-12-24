@@ -9,7 +9,7 @@ export const STORAGE_KEY = 'fog-city-mixer.v1';
 export const KEEP_BOOKED = 200;
 export const KEEP_OWED = 20;
 /** The tips shown once: passing near the lawn, the first "?", the first corner. */
-export const TIPS = Object.freeze(['near', 'look', 'corner']);
+export const TIPS = Object.freeze(['near']);
 
 const count = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : 0);
 const time = (t) => (typeof t === 'number' && Number.isFinite(t) && t > 0 && t < 3600 ? Math.round(t * 10) / 10 : null);

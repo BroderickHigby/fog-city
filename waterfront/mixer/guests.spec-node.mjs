@@ -150,7 +150,7 @@ test('noticing: "?" then "!" in about half a second to a second; out of sight it
   assert.equal(y.aware, 0);
 });
 
-test('the chase: a walking player is caught and cornered; a pitch of 4 to 6 s; the guest leaves happy', () => {
+test('the chase: a walking player is caught and cornered; a pitch of about 3 s; the guest leaves happy', () => {
   assert.ok(CHASE_SPEED >= 3 * WALK && CHASE_SPEED < RUN); // (three times the walk, a little slower than the run)
   const s = running(3, 'clear');
   const g = alone(s, -3230, -1080, 0);
@@ -169,12 +169,12 @@ test('the chase: a walking player is caught and cornered; a pitch of 4 to 6 s; t
   assert.equal(info.corners, 1);
   assert.equal(info.cornersLeft, 2);
   assert.equal(info.pitch.line, g.pitch);
-  assert.ok(info.pitch.dur >= 4 && info.pitch.dur <= 6);
+  assert.ok(info.pitch.dur >= 2 && info.pitch.dur <= 3.2, 'a pitch holds the player for about three seconds: ' + info.pitch.dur);
   const pitchStart = s.run.t;
   let free = null;
   for (let i = 0; i < S(10) && !free; i++) for (const e of stepMixer(s, still(p.x, p.z))) if (e.type === 'free') free = e;
   assert.ok(free);
-  assert.ok(s.run.t - pitchStart >= 4 - 1e-6 && s.run.t - pitchStart <= 6 + STEP_S);
+  assert.ok(s.run.t - pitchStart >= 2 - 1e-6 && s.run.t - pitchStart <= 3.2 + STEP_S);
   assert.equal(g.mode, 'leave');
   assert.equal(guestView(s, g).mark, '\u2665');
   assert.equal(s.run.grace, AFTER_GRACE_S);
@@ -203,7 +203,7 @@ test('walking into someone corners the player at once; the third corner ends the
   assert.ok(end.some((e) => e.type === 'end'));
   assert.equal(t.phase, 'over');
   assert.equal(t.result.how, 'caught');
-  assert.equal(t.result.line, "You're in a quick sync now.");
+  assert.equal(t.result.line, "Stuck in a quick sync");
   assert.equal(t.result.cents, 0);
   // (the pitch goes on while the player listens, and stops when they walk off)
   steps(t, S(1), still(h.x + 1, h.z));

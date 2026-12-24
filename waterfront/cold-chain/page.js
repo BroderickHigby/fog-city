@@ -23,9 +23,8 @@ export function createPage(src) {
       el('div', { class: 'lp-list' }, src.ids.map(card)),
       el('div', { style: 'margin-top:12px' }, rowIf('Delivered', t.delivered), rowIf('Lost', t.lost), rowIf('Paid', money(t.cents))),
       howItWorks([
-        'Stop by a pickup\'s sign (°F and °C on the map) and ' + (src.touch() ? 'tap the card' : 'press Z') + '. Stop at the drop to deliver.',
-        'Moving air cools the cargo. Sun and standing still warm it, and every district has its own air.',
-        'The grade counts the time in the right range and the time to the par.',
+        'Stop at a pickup\u2019s light and ' + (src.touch() ? 'tap the card' : 'press Z') + '. Stop at the drop to deliver.',
+        'Driving cools the cargo, standing still warms it. Keep the needle in the green.',
         ...src.ids.map((id) => src.runs[id].title + ': ' + src.tip(id)),
       ])));
   }

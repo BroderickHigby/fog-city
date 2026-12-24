@@ -17,7 +17,7 @@ const LINE = /^cold:(dough|bricks)-(\d+)(-buy)?$/;
 
 const emptyRun = () => ({ started: 0, delivered: 0, lost: 0, best: 0, bestGrade: null, fastest: 0, cents: 0, near: false });
 const empty = () => ({
-  v: 1, serial: 0, taught: false,
+  v: 1, serial: 0,
   runs: Object.fromEntries(RUN_IDS.map((id) => [id, emptyRun()])),
   today: { day: 0, dough: 0, bricks: 0 },
   owed: [], booked: [],
@@ -39,7 +39,6 @@ export function cleanRecord(raw) {
   const r = empty();
   if (!raw || typeof raw !== 'object' || raw.v !== 1) return r;
   r.serial = count(raw.serial);
-  r.taught = raw.taught === true;
   for (const id of RUN_IDS) {
     const s = raw.runs?.[id];
     if (!s || typeof s !== 'object') continue;
@@ -142,8 +141,6 @@ export function createRecord(storage = null) {
     nearShown: (id) => r.runs[id]?.near === true,
     showNear(id) { const s = r.runs[id]; if (s && !s.near) { s.near = true; changed(); } },
     /** Was the player shown how a run works (the first run's note)? */
-    taught: () => r.taught,
-    teach() { if (!r.taught) { r.taught = true; changed(); } },
     dirty: () => dirty,
     /** Write the record if it changed (never every frame: index.js calls it after a change and on pagehide). */
     flush() {

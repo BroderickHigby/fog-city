@@ -1,16 +1,13 @@
 // The mixer's rules: the call clock, sight by weather, the pay and XP, the result and the clock text.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CAB_MAX_M, PAY, RUN_MS, WALK_MS, PAY_LEAST, PAY_MOST, SIGHT, STEP_S, STEPS_PER_S, clockFor, clockText, payFor, resultOf, sightFor, tierOf, weatherLine } from './rules.mjs';
+import { CAB_MAX_M, PAY, RUN_MS, WALK_MS, PAY_LEAST, PAY_MOST, SIGHT, STEP_S, STEPS_PER_S, clockFor, clockText, payFor, resultOf, sightFor, tierOf } from './rules.mjs';
 
 test('sight by weather: fog 6 m, low light 9 m, clear 14 m; an unknown weather counts as clear', () => {
   assert.equal(sightFor('fog'), 6);
   for (const w of ['dusk', 'blue-hour', 'night']) assert.equal(sightFor(w), 9);
-  for (const w of ['clear', 'morning', undefined, 'storm']) assert.equal(sightFor(w), 14);
-  assert.deepEqual(Object.keys(SIGHT).sort(), ['blue-hour', 'clear', 'dusk', 'fog', 'morning', 'night']);
-  assert.match(weatherLine('fog'), /Fog.*20 ft/);
-  assert.match(weatherLine('night'), /30 ft/);
-  assert.match(weatherLine('clear'), /50 ft/);
+  for (const w of ['clear', 'golden', 'morning', undefined, 'storm']) assert.equal(sightFor(w), 14);
+  assert.deepEqual(Object.keys(SIGHT).sort(), ['blue-hour', 'clear', 'dusk', 'fog', 'golden', 'morning', 'night']);
   assert.equal(STEP_S * STEPS_PER_S, 1);
 });
 
@@ -77,7 +74,7 @@ test('the result: the wallet line id, unseen, clean or cornered, a last line and
   assert.equal(caught.escaped, false);
   assert.equal(caught.cents, 0);
   assert.equal(caught.xp, 0);
-  assert.equal(caught.line, "You're in a quick sync now.");
+  assert.equal(caught.line, "Stuck in a quick sync");
   for (const how of ['late', 'left']) {
     const r = resultOf({ serial: 7, how, cornered: 0, seconds: 90, clock: 90 });
     assert.equal(r.cents, 0);

@@ -6,14 +6,17 @@
 // with the airflow over it (the cab's speed plus the bay breeze), and heat comes in from the sun and, for the chips,
 // from their own load:
 //     dT/dt = k (T_air - T) + q,   k = k0 + kv * (speed + wind),   q = sun * qSun + qSelf
-// so the cargo settles at T_air + q / k: high when the cab stands in the sun (k is small), low at speed in a cool breeze.
+// so the cargo settles at T_air + q / k: high when the cab stands still (k is small), low at speed in a cool breeze.
+// The heat is mostly the cargo's own (the starter's warm box, the chips' load), so the throttle answers in every weather
+// and the gauge moves within seconds: that is the game.
 // Stepped exactly (an exponential), so one step of a minute is the same as 3,600 steps of a tick.
 // The chips also take a knock: a hard stop, a hard landing and a crash each add heat at once. (Speeding up does not:
 // on a keyboard the throttle is all or nothing.)
 //
-//   dough    a starter "older than the bridge": in its band (75 to 80 °F) it is happy; under it, it falls asleep; over
-//            it, it goes sour. Ruined under 15 °C (59 °F: dormant) or over 35 °C (95 °F). Sun warms it, airflow
-//            cools it toward the air: slow and sunny on a cool street, quick on a warm one.
+//   dough    a starter "older than the bridge": in its band (74 to 81 °F) it is happy; under it, it falls asleep; over
+//            it, it goes sour. Ruined under 15 °C (59 °F: dormant) or over 35 °C (95 °F). Its warm box and the sun
+//            warm it, airflow cools it toward the air: about 35 mph holds it in the middle of the city, a sprint cools
+//            it, a red light warms it.
 //   bricks   compute bricks, invented AI chips running a burn-in on the way: they throttle over 90 °C and shut down over
 //            105 °C. Airflow cools them; the sun, a stop and hard driving heat them. Keep moving, keep it smooth, take
 //            the breeze.
@@ -23,33 +26,30 @@ import { DEFAULT_WEATHER, climate } from './climate.mjs';
 /** Sim ticks in a second. */
 export const TICK_S = 1 / 60;
 
-/** °C, with the two ends of the starter's happy band at whole °F (75 and 80), so the card's numbers meet the band. */
+/** °C of a °F: the starter is told in °F, the chips in °C. */
 const F = (f) => ((f - 32) * 5) / 9;
 
 export const CARGO = Object.freeze({
   dough: Object.freeze({
     id: 'dough',
-    /** The bakery hands it over warm, near the top of its band (79 °F): the cool north takes the first degrees. */
-    start: F(79),
-    /** Happy between these (°C): 75 to 80 °F. */
-    band: Object.freeze([F(75), F(80)]),
+    /** The bakery hands it over in the middle of its band. */
+    start: F(77.5),
+    /** Happy between these (°C): 74 to 81 °F. */
+    band: Object.freeze([F(74), F(81)]),
     /** Ruined under or over these (°C). */
     ruin: Object.freeze([15, 35]),
     /** Asleep under this, very sour over this (°C): the card's second step on each side. */
     deep: Object.freeze([F(68), F(87)]),
-    /** Conductance standing still (1/s: in its box it takes 4 minutes to settle) and per m/s of airflow (a minute and a
-     * half at 34 mph). */
-    k0: 1 / 240, kv: 1 / 2160,
-    /** Heat from the full sun (°C/s): at 34 mph in the sun of the middle of the city it settles 5.5 °C over the air (in
-     * its band), standing still 15 °C over it (sour in a few minutes). */
-    qSun: 0.072,
-    qSelf: 0,
+    /** Conductance standing still (1/s) and per m/s of airflow (half a minute to settle at 45 mph). */
+    k0: 0.0012, kv: 0.00115,
+    /** Heat from the full sun and from its warm box (°C/s): standing still it gains about 0.2 °F a second. */
+    qSun: 0.04, qSelf: 0.085,
     knock: null,
   }),
   bricks: Object.freeze({
     id: 'bricks',
-    /** Warm from the burn-in on the pier. */
-    start: 64,
+    /** Hot from the burn-in on the pier: 15 °C short of the throttle. */
+    start: 75,
     /** Throttles over this (°C) ... */
     limit: 90,
     /** ... shuts down over this. */
@@ -182,9 +182,9 @@ export function utilization(t) {
 /** The trend as an arrow: '▲▲' rising fast, '▲', '▶' steady, '▼', '▼▼' falling fast. `rate` in °C a minute. */
 export function trendArrow(rate) {
   if (!Number.isFinite(rate)) return '\u25b6';
-  if (rate > 2) return '\u25b2\u25b2';
-  if (rate > 0.35) return '\u25b2';
-  if (rate < -2) return '\u25bc\u25bc';
-  if (rate < -0.35) return '\u25bc';
+  if (rate > 5) return '\u25b2\u25b2';
+  if (rate > 1) return '\u25b2';
+  if (rate < -5) return '\u25bc\u25bc';
+  if (rate < -1) return '\u25bc';
   return '\u25b6';
 }

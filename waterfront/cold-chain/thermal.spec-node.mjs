@@ -1,5 +1,5 @@
 // The cargo's temperature: exact steps (one long step is many short ones), it settles where settlesAt says, the starter
-// is happy at a steady drive in the middle of the city and not standing in the sun or on the breezy waterfront, the
+// is happy at a steady drive in the middle of the city, warms at a stop and cools in a sprint in every weather, the
 // chips heat standing still and cool at speed and take a knock from hard driving, and the weather's lift keeps each
 // belt where a clear afternoon has it.
 import assert from 'node:assert/strict';
@@ -32,26 +32,29 @@ test('a step is exact: a minute at once is 3,600 ticks one by one, and the cargo
   assert.equal(startCargo('dough', 30).t, 30);
 });
 
-test('the starter: in its band at 31 mph in the middle of the city, sour standing in the sun, asleep on the breezy bay', () => {
-  const band = CARGO.dough.band;
-  const middle = settlesAt('dough', env('financial-district-south-beach', false, 14));
-  assert.ok(middle > band[0] && middle < band[1], 'middle at 31 mph: ' + toF(middle).toFixed(1) + ' °F');
-  assert.equal(zoneOf('dough', settlesAt('dough', env('financial-district-south-beach', false, 0))), 'sour', 'standing in the middle\u2019s sun for good');
-  assert.equal(zoneOf('dough', settlesAt('dough', env('south-of-market', false, 0))), 'ruined', 'standing in the sun of South of Market for good');
-  const standing = hold('dough', env('financial-district-south-beach', false, 0), 240);
-  assert.equal(zoneOf('dough', standing.t), 'sour', 'four minutes standing in the sun: ' + toF(standing.t).toFixed(1));
-  const bay = settlesAt('dough', env('financial-district-south-beach', true, 14));
-  assert.ok(bay < band[0], 'on the Embarcadero at 31 mph: ' + toF(bay).toFixed(1) + ' °F');
-  const mission = settlesAt('dough', env('mission', false, 14));
-  assert.ok(mission > band[1], 'the Mission at 31 mph: ' + toF(mission).toFixed(1) + ' °F');
-  const fogBelt = settlesAt('dough', env('outer-richmond', false, 14));
-  assert.ok(fogBelt < band[0], 'the fog belt');
-  // faster is cooler, slower warmer: the speed is the player's own dial
-  assert.ok(settlesAt('dough', env('south-of-market', false, 25)) < settlesAt('dough', env('south-of-market', false, 10)));
-  // a stop at a light (20 s) costs less than a degree (°C)
-  const s = startCargo('dough', middle);
-  stepCargo(s, env('financial-district-south-beach', false, 0), 20 * 60);
-  assert.ok(s.t - middle > 0.3 && s.t - middle < 1, 'a light: +' + (s.t - middle).toFixed(2));
+test('the starter: the throttle is its thermostat, in every weather: 35 mph holds it, a stop warms it, a sprint cools it', () => {
+  const band = CARGO.dough.band, middle = 'financial-district-south-beach';
+  assert.ok(CARGO.dough.start > band[0] && CARGO.dough.start < band[1], 'it starts in its band');
+  for (const weather of Object.keys(WEATHER)) {
+    const at = (speed, breezy = false) => settlesAt('dough', env(middle, breezy, speed, weather));
+    assert.equal(zoneOf('dough', at(17)), 'good', weather + ' at 38 mph: ' + toF(at(17)).toFixed(1) + ' °F');
+    assert.ok(at(30) < at(17) - 1 && at(8) > at(17) + 2, weather + ': faster is cooler, slower is warmer');
+    // standing still: out of its band within half a minute, and it moves within seconds
+    const s = hold('dough', env(middle, false, 0, weather), 5);
+    assert.ok(toF(s.t) - toF(CARGO.dough.start) > 0.6, weather + ': five seconds standing: +' + (toF(s.t) - toF(CARGO.dough.start)).toFixed(1) + ' °F');
+    assert.equal(zoneOf('dough', hold('dough', env(middle, false, 0, weather), 30).t), 'warm', weather);
+    // a red light (12 s) is no harm to a starter in the middle of its band
+    assert.equal(zoneOf('dough', hold('dough', env(middle, false, 0, weather), 12).t), 'good', weather);
+    // and 45 mph brings a warm one back within half a minute
+    const back = startCargo('dough', band[1] + 0.8);
+    for (let i = 0; i < 30; i++) stepCargo(back, env(middle, false, 20, weather), 60);
+    assert.equal(zoneOf('dough', back.t), 'good', weather + ': back at ' + toF(back.t).toFixed(1) + ' °F');
+  }
+  // the districts and the breeze keep their say: the bay is cold, the Mission hot
+  const mid = settlesAt('dough', env(middle, false, 17));
+  assert.ok(settlesAt('dough', env(middle, true, 17)) < mid - 1.5, 'on the Embarcadero');
+  assert.ok(settlesAt('dough', env('mission', false, 17)) > band[1], 'the Mission');
+  assert.ok(settlesAt('dough', env('outer-richmond', false, 17)) < band[0], 'the fog belt');
 });
 
 test('the chips: hotter standing still, cooler at speed, a knock for hard driving, a crash and a hard landing', () => {
@@ -88,19 +91,20 @@ test('the chips: hotter standing still, cooler at speed, a knock for hard drivin
 
 test('zones, the band, utilization and the arrow', () => {
   const F = (f) => ((f - 32) * 5) / 9;
-  assert.deepEqual([50, 66, 72, 77, 82, 90, 100].map((f) => zoneOf('dough', F(f))), ['ruined', 'asleep', 'cold', 'good', 'warm', 'sour', 'ruined']);
+  assert.deepEqual([50, 66, 72, 77, 83, 90, 100].map((f) => zoneOf('dough', F(f))), ['ruined', 'asleep', 'cold', 'good', 'warm', 'sour', 'ruined']);
   assert.deepEqual([60, 85, 95, 110].map((c) => zoneOf('bricks', c)), ['cool', 'warm', 'throttle', 'ruined']);
   assert.equal(zoneOf('dough', NaN), null);
   assert.equal(isGood('dough', F(77)), true);
-  assert.equal(isGood('dough', F(81)), false);
+  assert.equal(isGood('dough', F(82)), false);
+  assert.equal(isGood('dough', F(73)), false);
   assert.equal(isGood('bricks', 89.9), true);
   assert.equal(isGood('bricks', 90.1), false);
   assert.deepEqual([80, 90, 91, 95.5, 104, 200].map(utilization), [100, 100, 96, 78, 44, 40]);
-  assert.deepEqual([3, 1, 0, -1, -3, NaN].map(trendArrow), ['\u25b2\u25b2', '\u25b2', '\u25b6', '\u25bc', '\u25bc\u25bc', '\u25b6']);
+  assert.deepEqual([7, 2, 0, -2, -7, NaN].map(trendArrow), ['\u25b2\u25b2', '\u25b2', '\u25b6', '\u25bc', '\u25bc\u25bc', '\u25b6']);
   // the trend follows the cargo: warming in the sun, cooling at speed on the bay
   const s = startCargo('dough');
   stepCargo(s, { air: 19, sun: 0.85, speed: 0 }, 600);
-  assert.equal(trendArrow(s.rate), '\u25b2');
+  assert.ok(trendArrow(s.rate).startsWith('\u25b2'));
   for (let i = 0; i < 20; i++) stepCargo(s, { air: 16, sun: 0, wind: 6, speed: 25 }, 60);
   assert.ok(trendArrow(s.rate).startsWith('\u25bc'));
 });

@@ -1,26 +1,22 @@
-// The mixer's lines: short enough for the card, no brands, no real people, nothing that punches down, US spelling.
+// The mixer's lines: a few words each, no brands, no real people, nothing that punches down, US spelling.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ENDS, LEAVES, LOOKS, LOSES, NAMES, PHONE, PITCHES, ROLES, SPOTS, pick } from './lines.mjs';
 
 const ALL = [...PITCHES, ...SPOTS, ...LOOKS, ...LOSES, ...LEAVES, ...PHONE, ...Object.values(ENDS).flat()];
 
-test('the brief\'s four pitches come first; every list has lines and no line twice', () => {
-  assert.deepEqual(PITCHES.slice(0, 4), [
-    'Quick question: have you thought about tokenizing that?', "Love the energy. Let's circle back.", "What's your moat?", "Here's my calendar link.",
-  ]);
+test('every list has lines and no line twice', () => {
   for (const list of [PITCHES, SPOTS, LOOKS, LOSES, LEAVES, PHONE, NAMES, ROLES, ...Object.values(ENDS)]) {
     assert.ok(list.length > 0);
     assert.equal(new Set(list).size, list.length);
   }
   assert.ok(PITCHES.length >= 12 && NAMES.length >= 12);
-  assert.deepEqual(ENDS.caught, ["You're in a quick sync now."]);
 });
 
-test('short: a pitch fits the card (60 characters), a bark 32, the rest 60', () => {
-  for (const s of PITCHES) assert.ok(s.length <= 60, s);
-  for (const s of [...SPOTS, ...LOOKS]) assert.ok(s.length <= 32, s);
-  for (const s of ALL) assert.ok(s.length <= 60 && s === s.trim() && !/\s\s/.test(s), s);
+test('short: a line is five words at most (a bark three), so it is read in passing', () => {
+  const words = (s) => s.split(' ').length;
+  for (const s of ALL) assert.ok(words(s) <= 5 && s.length <= 32 && s === s.trim() && !/\s\s/.test(s), s);
+  for (const s of [...SPOTS, ...LOOKS]) assert.ok(words(s) <= 3 && s.length <= 18, s);
 });
 
 test('names: one common first name each, no surname; roles are jobs, not people', () => {

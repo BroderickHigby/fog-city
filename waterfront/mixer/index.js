@@ -9,8 +9,12 @@
 // does without being cornered. Guests see 60 degrees ahead, as far as the
 // weather lets them (fog 6 m, dusk and night 9 m, clear 14 m), half as far while they talk; tall props hide the player.
 // A guest who notices shows "?", then "!" and comes over (three times as fast as the player walks, a little slower
-// than they run); running is loud and turns heads. Cornered, the player stands still for one pitch (their walking keys are taken for those seconds;
-// on a touch screen the pitch covers the walking controls), and the guest leaves happy. A third corner ends the run.
+// than they run); running is loud and turns heads. Cornered, the player stands still for one pitch, about three seconds (their
+// walking keys are taken for those; on a touch screen the pitch covers the walking controls), and the guest leaves happy.
+// A third corner ends the run.
+//
+// To see: a column of light over the bar before a run, and over the player's own car during it. To read: one or two words
+// on the card ("Unseen", "Hide!", "Run!") beside the clock; no notes during a run.
 //
 //   place.mjs   the venue on the real city      guests.mjs  the guests' sim       rules.mjs   clock, sight, pay
 //   lines.mjs   names, roles, pitches, barks    look.mjs    the view's pure part  record.mjs  'fog-city-mixer.v1'
@@ -25,13 +29,14 @@
 // weather, first: career/ gives the XP from it.
 import { money } from '../loops/ui.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
-import { BAR, PARK, PLACE, PROPS, TENT } from './place.mjs';
-import { CAB_MAX_M, STEP_TICKS, TICKS_PER_S, clockFor, clockText, weatherLine } from './rules.mjs';
+import { BAR, PARK, PROPS, TENT } from './place.mjs';
+import { CAB_MAX_M, STEP_TICKS, TICKS_PER_S, clockText } from './rules.mjs';
 import { GUEST_R, createMixer, endRun, guestView, partyAgain, runInfo, startRun, stepMixer, warmUp } from './guests.mjs';
 import { createRecord } from './record.mjs';
 import { createCard } from './card.js';
 import { createLayer } from './layer.js';
 import { createPage } from './page.js';
+import { beamGeometry, createBeam, updateBeam } from '../light-beam.js';
 
 /** The key that starts a run at the bar, and the gamepad button (the D-pad's up). */
 export const KEY = 'Z';
@@ -49,6 +54,8 @@ const NOTE_M = 170;
 const INTO_CAB_M = 9;
 /** The end stays on the card this long (s); no new run starts meanwhile. */
 const OVER_S = 6;
+/** The light columns: their height (m) and colors: the party's blue over the bar, green over the way out. */
+const BEAM_M = 60, BAR_TONE = '#c9d8ff', OUT_TONE = '#96f3d1';
 /** The record is written at most this often (s) while it has changes; at once after a run starts or ends. */
 const WRITE_S = 2;
 /** The walker's obstacles (obstacles()): the props and guests within this of the point asked about (m). */
@@ -94,10 +101,6 @@ export function attachMixer(ctx) {
 
   // ---------------------------------------------------------------- telling the game
   const note = (n) => { try { ctx.notes?.note?.({ kind: 'mixer', label: 'Mixer', tone: 'blue', glyph: 'V', key: 'mixer', ...n }); } catch { /* the notes are optional */ } };
-  // (a phone held sideways has room for one thing at the top: during a run that is the card, so the run's notes wait
-  // for a screen with room; the tips stay untold until then)
-  const sideways = (() => { try { return globalThis.matchMedia?.('(pointer:coarse) and (max-height:480px) and (orientation:landscape)') ?? null; } catch { return null; } })();
-  const roomForNotes = () => !sideways?.matches;
   const waypoint = () => {
     const set = pg()?.setWaypoint;
     if (typeof set !== 'function') return false;
@@ -118,7 +121,10 @@ export function attachMixer(ctx) {
       };
       const crowd = c.createCrowd({ bytes, ground: ctx.ground, shadows: Boolean(ctx.renderer?.shadowMap?.enabled) });
       ctx.scene?.add(crowd.group);
-      view = { props, crowd };
+      const column = beamGeometry(BEAM_M), lights = { bar: createBeam(column, BAR_TONE), out: createBeam(column, OUT_TONE) };
+      for (const [name, beam] of Object.entries(lights)) { beam.name = 'Mixer light ' + name; beam.visible = false; ctx.scene?.add(beam); }
+      lights.bar.position.set(BAR.x, Number(ctx.ground?.(BAR.x, BAR.z)) || 0, BAR.z);
+      view = { props, crowd, lights };
       if (party) crowd.party(party, partySerial);
       // (the guests' lawn lattice and route nodes, made now, between frames, not in the first frame of a party)
       setTimeout(() => { try { warmUp(); } catch (error) { console.warn('[mixer] warm-up', error); } }, 0);
@@ -155,13 +161,12 @@ export function attachMixer(ctx) {
     counts.runs++;
     meta = { first: b.first, dCab, leaveM: Math.max(120, dCab + 40), weather: party.weather };
     last = null; overUntil = 0;
-    // (the card has the clock; the first run ever gets one note, on what to do)
-    if (b.first && roomForNotes()) note({ key: 'mixer-run', title: 'Your call starts in ' + clockText(party.run.clock), line: weatherLine(party.weather) + '. Back to your cab, unseen.', priority: 1, ms: 5000 });
+    // (the card has the clock and the light stands over the car: no note)
     return party.run;
   }
 
-  /** How it ended, in a line: what a guest got in through the cab's window at the last moment, or the run's own line. */
-  const endWords = (r) => (r.parting ? r.parting.name + ', through the window: \u201c' + r.parting.line + '\u201d' : r.line);
+  /** How it ended, in a few words: what a guest got in through the car's window at the last moment, or the run's own line. */
+  const endWords = (r) => (r.parting ? '\u201c' + r.parting.line + '\u201d' : r.line);
   /** The run's end (the sim's or the player's): judged once, paid, told. */
   function judge(r) {
     if (!r) return;
@@ -178,23 +183,16 @@ export function attachMixer(ctx) {
     }
     layer.touch();
     // (the card says it for a few seconds; a note does only while the card is not on the screen)
-    if (!ctx.hud?.shows?.(card.node, 'over')) note({ key: 'mixer-end', title: r.title + (r.cents > 0 ? ' \u00b7 +' + money(r.cents) : ''), line: endWords(r), priority: r.escaped ? 1 : 0, ms: 6500, tone: r.escaped ? 'mint' : 'coral' });
+    if (!ctx.hud?.shows?.(card.node, 'over')) note({ key: 'mixer-end', title: (r.escaped ? 'You got out' : r.how === 'late' ? 'The call started' : endWords(r)) + (r.cents > 0 ? ' \u00b7 +' + money(r.cents) : ''), priority: r.escaped ? 1 : 0, ms: 5000, tone: r.escaped ? 'mint' : 'coral' });
   }
   function finish(how) {
     if (party?.phase !== 'run') return;
     judge(endRun(party, how));
   }
 
+  /** (what happens in a run shows on the card and in the crowd; only its end is told) */
   function onEvent(e) {
     if (e.type === 'end') judge(party?.result ?? null);
-    else if (!roomForNotes()) return;
-    else if (e.type === 'look' && !record.told('look')) {
-      record.tell('look');
-      note({ key: 'mixer-look', title: 'Someone is looking', line: 'Get behind the tent or a hedge.', glyph: '?', priority: 1, ms: 5200 });
-    } else if (e.type === 'corner' && !record.told('corner')) {
-      record.tell('corner');
-      note({ key: 'mixer-corner', title: 'Cornered', line: 'Three times ends it. Run: they are slower.', glyph: '!', priority: 1, ms: 5200 });
-    }
   }
 
   /** What the key (and the card's button, and the pad) does now: start a run at the bar. */
@@ -258,8 +256,8 @@ export function attachMixer(ctx) {
   globalThis.addEventListener?.('pagehide', leaving);
   globalThis.document?.addEventListener?.('visibilitychange', () => { if (globalThis.document.hidden) leaving(); });
 
-  const cardView = { state: 'offer', touch: false, key: KEY, clock: 0, left: 0, status: 'unseen', cornersLeft: 3, pitch: null, line: '', short: '', cents: 0, xp: 0, paid: false, title: '' };
-  const pitchView = { name: '', role: '', line: '', share: 0 };
+  const cardView = { state: 'offer', touch: false, key: KEY, left: 0, status: 'unseen', cornersLeft: 3, pitch: null, line: '', cents: 0, paid: false };
+  const pitchView = { line: '', share: 0 };
   const perf = { step: 0, steps: 0 };
 
   // ---------------------------------------------------------------- the frame
@@ -285,7 +283,7 @@ export function attachMixer(ctx) {
     // the first time near: what is on here
     if (!record.told('near') && dBar < NOTE_M && !st.hold && !st.calm && !stops) {
       record.tell('near');
-      note({ key: 'mixer-near', title: 'Investor mixer on the ' + PLACE.name, line: 'Walk in to the bar tent.', priority: 0, ms: 5200 });
+      note({ key: 'mixer-near', title: 'Investor party: walk in', priority: 0, ms: 5000 });
     }
 
     // the run, ended by the player: into the cab (out!), into another car, off past the cab, or something else starting
@@ -321,6 +319,18 @@ export function attachMixer(ctx) {
     if (view && party && dCam < GUESTS_M) { view.crowd.frame(party, acc / STEP_TICKS, f.dt, ctx.camera); guestsShown = true; }
     else if (guestsShown) { view?.crowd.hide(); guestsShown = false; }
 
+    // the light: over the bar before a run, over the player's own car during it (never in a race, a fare or a photo)
+    if (view) {
+      const { bar, out } = view.lights, running = party?.phase === 'run' ? party.run : null;
+      if (cam && !running && !stops && !st.calm && !offer && dCam < LOAD_M) updateBeam(bar, dCam, { opacity: 0.8 });
+      else bar.visible = false;
+      if (cam && running) {
+        const { x, z } = running.cab;
+        if (out.position.x !== x || out.position.z !== z) out.position.set(x, Number(ctx.ground?.(x, z)) || 0, z);
+        updateBeam(out, Math.hypot(cam.x - x, cam.z - z), { opacity: 0.9 });
+      } else out.visible = false;
+    }
+
     // cornered: the walking keys wait (and the ones held let go at once)
     const nowHolding = Boolean(party?.phase === 'run' && party.corner);
     if (nowHolding && !holding) releaseWalkKeys();
@@ -337,15 +347,14 @@ export function attachMixer(ctx) {
     if (party?.phase === 'run' && !st.hold) {
       const r = runInfo(party);
       cardView.state = 'run'; cardView.left = r.left; cardView.status = r.status === 'cornered' ? 'cornered' : r.status; cardView.cornersLeft = r.cornersLeft;
-      if (r.pitch) { pitchView.name = r.pitch.name; pitchView.role = r.pitch.role; pitchView.line = r.pitch.line; pitchView.share = Math.min(1, r.pitch.t / Math.max(0.1, r.pitch.dur)); cardView.pitch = pitchView; }
+      if (r.pitch) { pitchView.line = r.pitch.line; pitchView.share = Math.min(1, r.pitch.t / Math.max(0.1, r.pitch.dur)); cardView.pitch = pitchView; }
       else cardView.pitch = null;
       card.frame(cardView);
     } else if (last && t < overUntil && !st.hold) {
-      cardView.state = 'over'; cardView.title = last.title; cardView.line = endWords(last); cardView.short = last.escaped ? (last.unseen ? 'Out unseen' : 'Out') : last.how === 'caught' ? 'Quick sync' : last.how === 'late' ? 'Call started' : 'Left';
-      cardView.cents = last.cents; cardView.xp = last.xp; cardView.paid = last.cents > 0; cardView.pitch = null;
+      cardView.state = 'over'; cardView.line = endWords(last); cardView.cents = last.cents; cardView.paid = last.cents > 0; cardView.pitch = null;
       card.frame(cardView);
     } else if (offer) {
-      cardView.state = offer; cardView.clock = clockFor(dCab); cardView.pitch = null;
+      cardView.state = offer; cardView.pitch = null;
       card.frame(cardView);
     } else card.frame(null);
 
@@ -361,7 +370,7 @@ export function attachMixer(ctx) {
     info: () => ({
       key: KEY, pad: PAD_BUTTON, atBar, offer, holding, heldKeys: [...heldKeys],
       phase: party?.phase ?? null, run: party ? runInfo(party) : null, last, totals: record.totals(), owed: record.owed(), card: card.info(),
-      view: view ? { props: view.props.info(), crowd: view.crowd.info(), shown: guestsShown } : { loading: viewLoading, failed: viewFailed },
+      view: view ? { props: view.props.info(), crowd: view.crowd.info(), shown: guestsShown, lights: Object.entries(view.lights).filter(([, b]) => b.visible).map(([n]) => n) } : { loading: viewLoading, failed: viewFailed },
       layer: { added: layerAdded, ...layer.info() }, counts: { ...counts }, step: round(perf.step, 1000), ticksPerSecond: TICKS_PER_S,
       place: { bar: BAR, park: PARK, tent: TENT },
     }),

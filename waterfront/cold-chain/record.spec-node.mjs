@@ -72,16 +72,13 @@ test('the runs of the day: the second and third pay less, a new day starts again
   assert.equal(rec.doneToday('bricks', DAY), 0, 'yesterday is gone');
   assert.equal(rec.doneToday('bricks', DAY + 1), 1);
   // the best is the best points, the fastest the fastest delivery
-  finish(rec, 'dough', { inBand: 0.5, seconds: 700 });
-  finish(rec, 'dough', { inBand: 0.9, seconds: 500 });
-  finish(rec, 'dough', { inBand: 0.6, seconds: 450 });
+  finish(rec, 'dough', { inBand: 0.5, seconds: 500 });
+  finish(rec, 'dough', { inBand: 0.9, seconds: 320 });
+  finish(rec, 'dough', { inBand: 0.6, seconds: 290 });
   const d = rec.run('dough');
   assert.equal(d.best, 93);
   assert.equal(d.bestGrade, 'A');
-  assert.equal(d.fastest, 450);
-  assert.equal(rec.taught(), false);
-  rec.teach();
-  assert.equal(rec.taught(), true);
+  assert.equal(d.fastest, 290);
   assert.equal(rec.nearShown('dough'), false);
   rec.showNear('dough');
   assert.equal(rec.nearShown('dough'), true);
@@ -95,7 +92,7 @@ test('a broken record is made safe: bad lines dropped, numbers zero, the serial 
     assert.equal(rec.begin('dough', DAY).serial, 1, text);
   }
   const r = cleanRecord({
-    v: 1, serial: -3, taught: 'yes',
+    v: 1, serial: -3,
     runs: { dough: { started: 2, delivered: 9, lost: 5, best: 140, fastest: -1, cents: 1e300, near: 1 }, nowhere: { started: 5 } },
     today: { day: 'today', dough: 3 },
     booked: ['cold:dough-7', 'viewer:coit-1', 12, 'cold:dough-8-buy'],
@@ -116,7 +113,6 @@ test('a broken record is made safe: bad lines dropped, numbers zero, the serial 
   assert.deepEqual(r.booked, ['cold:dough-7', 'cold:dough-8-buy']);
   assert.deepEqual(r.judged, ['cold:bricks-30']);
   assert.equal(r.serial, 30, 'past every serial ever handed out');
-  assert.equal(r.taught, false);
   assert.deepEqual(r.runs.dough, { started: 2, delivered: 2, lost: 0, best: 100, bestGrade: 'A', fastest: 0, cents: 0, near: false });
   assert.equal(r.runs.nowhere, undefined);
   assert.deepEqual(r.today, { day: 0, dough: 0, bricks: 0 });

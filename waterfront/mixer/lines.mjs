@@ -1,6 +1,6 @@
 // What the mixer's guests say (waterfront/mixer): the pitch a guest corners the player with, the bark when they spot
-// the player, the line when they give up, the line when they leave happy, and the run's last line. Short: the card
-// shows two lines on a desktop, one on a phone. The satire is aimed at venture and networking culture only; nobody
+// the player, the line when they give up, the line when they leave happy, and the run's last line. Each is a few words:
+// this is a game of hiding, and a line is read in passing or not at all. The satire is aimed at venture and networking culture only; nobody
 // is a real person (one common first name each, and a role), and no fund, firm or product is named.
 // Pure: no DOM.
 
@@ -16,49 +16,33 @@ export const ROLES = Object.freeze([
   'a growth partner', 'a venture fellow', 'a fund-of-funds person', 'a micro-VC', 'a "former founder"',
 ]);
 
-/** The pitch a guest corners the player with (the brief's four first). */
+/** The pitch a guest corners the player with: five words at most. */
 export const PITCHES = Object.freeze([
-  'Quick question: have you thought about tokenizing that?',
-  "Love the energy. Let's circle back.",
-  "What's your moat?",
-  "Here's my calendar link.",
-  'Have you tried making it agentic?',
-  "We're thesis-driven. The thesis is vibes.",
-  "I'd love to pick your brain. Just the front part.",
-  'Are you raising? You look like you\u2019re raising.',
-  "We're founder-friendly. Here's a 40-page term sheet.",
-  'What would this look like at ten times the burn?',
-  'Can I get a warm intro to your cofounder?',
-  "I was a founder once. For a weekend.",
-  'Send me the deck. No, the other deck.',
-  "Let's take this offline. Here's my online.",
-  'Is this a venture-scale cab?',
-  'Quick sync? Thirty minutes, tops. Sixty.',
-  "Have you considered pivoting to whatever's hot?",
-  "We don't lead. We follow, but early.",
-  "I only invest in what I've already invested in.",
-  'This vest? Fund three. Very limited.',
+  'Have you tokenized it?', "Love it. Let's circle back.", "What's your moat?", "Here's my calendar link.", 'But is it agentic?', 'Our thesis is vibes.',
+  'Can I pick your brain?', 'You look like you\u2019re raising!', 'Founder-friendly! Sign here.', 'Now do it 10x.', 'Got a warm intro?', 'I founded once. One weekend.',
+  'No, the other deck.', "Let's take this offline.", 'Is your car venture-scale?', 'Quick sync? Sixty minutes.', 'Have you tried pivoting?', 'We follow. But early.',
+  'This vest? Fund three.', 'Be my lead investor?',
 ]);
 
 /** When a guest spots the player ("!"). */
-export const SPOTS = Object.freeze(['Hey! Got a sec?', 'Oh! You! Hi!', 'Quick question!', 'Wait, I know you!', 'Hey, founder!', 'Got two minutes?']);
+export const SPOTS = Object.freeze(['Got a sec?', 'Oh! You! Hi!', 'Quick question!', 'I know you!', 'Hey, founder!', 'Two minutes!']);
 /** When a guest has a look ("?"). */
-export const LOOKS = Object.freeze(['Is that\u2026?', 'Don\u2019t I know you?', 'Is that a founder?', 'Hmm?']);
+export const LOOKS = Object.freeze(['Is that\u2026?', 'A founder?', 'Hmm?']);
 /** When a guest gives up the chase. */
-export const LOSES = Object.freeze(['Must\u2019ve been a recruiter.', 'Thought it was someone from my cohort.', "I'll find them on my feed.", 'Huh. Lost them.']);
+export const LOSES = Object.freeze(['Just a recruiter.', 'Huh. Gone.', "I'll email them."]);
 /** When a guest has had their say and goes back to the party. */
-export const LEAVES = Object.freeze(["Great chat. Very aligned.", "I'll send a calendar invite.", 'Love it. Circling back.', 'Ping me. Or I\u2019ll ping you. Twice.']);
+export const LEAVES = Object.freeze(['Great chat!', 'Very aligned.', 'Circling back!', "I'll ping you. Twice."]);
 /** The one on the phone call, pacing. */
-export const PHONE = Object.freeze(["We're oversubscribed. Basically.", 'No, the round is hot. Lukewarm.', 'Tell them we have a term sheet. Morally.']);
+export const PHONE = Object.freeze(['Oversubscribed. Basically.', 'The round is lukewarm.', 'A moral term sheet.']);
 
 /** The run's last line, by how it ended. */
 export const ENDS = Object.freeze({
-  unseen: ['Not one brain picked.', 'Not one calendar link. A legend.', 'Nobody saw a thing.'],
-  clean: ['Nobody got a word in.', 'Never cornered. Very hard to get time with.', 'Your brain is intact.'],
-  escaped: ['Your brain is slightly picked.', 'Only a little synergy on you.', 'Mostly unpicked.'],
-  caught: ["You're in a quick sync now."],
-  late: ['You took it behind the coffee cart.', 'You took it between two vests.'],
-  left: ['Nobody noticed. That\u2019s networking.'],
+  unseen: ['Nobody saw a thing', 'Like fog'],
+  clean: ['Brain fully intact', 'Too fast for small talk'],
+  escaped: ['Brain slightly picked', 'A little synergy on you'],
+  caught: ['Stuck in a quick sync'],
+  late: ['You took it here'],
+  left: ['Nobody noticed'],
 });
 
 /** One of `list`, picked by a number in [0, 1). */

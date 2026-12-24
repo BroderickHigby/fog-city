@@ -50,6 +50,7 @@ export const NOWHERE = Object.freeze([17, 'middle']);
 export const WEATHER = Object.freeze({
   morning: Object.freeze({ air: -3, sun: Object.freeze([0, 0.3, 0.6]), breeze: 0.5 }),
   clear: Object.freeze({ air: 0, sun: Object.freeze([0.45, 0.85, 1]), breeze: 1 }),
+  golden: Object.freeze({ air: -1, sun: Object.freeze([0.3, 0.6, 0.75]), breeze: 0.9 }),
   dusk: Object.freeze({ air: -3, sun: Object.freeze([0, 0.1, 0.15]), breeze: 0.8 }),
   'blue-hour': Object.freeze({ air: -3, sun: Object.freeze([0, 0, 0]), breeze: 0.7 }),
   night: Object.freeze({ air: -5, sun: Object.freeze([0, 0, 0]), breeze: 0.5 }),

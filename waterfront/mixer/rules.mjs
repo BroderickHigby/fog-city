@@ -7,14 +7,13 @@
 //                       1.8 m/s, takes about 70 s, a sprint a third of that)
 //   sight               fog 6 m, dusk, blue hour and night 9 m, clear and morning 14 m, in a 60 degree cone; a
 //                       guest in a conversation sees about half as far, one on a call 60 %, one walking 85 %
-//   corners             three and the run is over ("You're in a quick sync now")
+//   corners             three and the run is over ("Stuck in a quick sync")
 //   pay                 unseen (nobody called out "!") $50 plus up to $30 for the time left; seen but never cornered
 //                       $35 plus up to $20; one corner $25 plus up to $15; two corners $20 plus up to $10. Caught,
 //                       late or gone: nothing
 //   XP                  unseen 150 to 250, seen 100 to 160, one corner 70 to 110, two corners 50 to 80 (the career
 //                       keeps 50 to 250)
 import { ENDS, pick } from './lines.mjs';
-import { distanceText } from '../units.mjs';
 
 export const TICKS_PER_S = 60;
 /** The guests' simulation steps every this many sim ticks (10 steps a second; the views ease between steps). */
@@ -23,16 +22,8 @@ export const STEP_S = STEP_TICKS / TICKS_PER_S;
 export const STEPS_PER_S = TICKS_PER_S / STEP_TICKS;
 
 /** How far a guest sees (m), by the game's weather (art/presets.js WEATHER_CHOICES). */
-export const SIGHT = Object.freeze({ fog: 6, dusk: 9, 'blue-hour': 9, night: 9, clear: 14, morning: 14 });
+export const SIGHT = Object.freeze({ fog: 6, dusk: 9, 'blue-hour': 9, night: 9, clear: 14, golden: 14, morning: 14 });
 export const sightFor = (weather) => SIGHT[weather] ?? SIGHT.clear;
-/** What the card says about the weather (the fog helps). */
-export function weatherLine(weather) {
-  const r = sightFor(weather);
-  if (weather === 'fog') return 'Fog: they see only ' + distanceText(r);
-  if (r < SIGHT.clear) return 'Low light: they see ' + distanceText(r);
-  return 'Clear: they see ' + distanceText(r);
-}
-
 export const CORNERS_MAX = 3;
 /** The farthest the cab may be from the bar for the mixer to start (m, straight line). */
 export const CAB_MAX_M = 160;

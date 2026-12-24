@@ -1,12 +1,17 @@
 // The cold chain's things in the city (waterfront/cold-chain), built in code from a few shapes: the cargo riding in
 // the cab (a jar of starter on the passenger's side of the dash, a strapped pallet of compute bricks on the rear deck)
 // and a sign at each place (a loaf at the bakery counter, a chip at the pier, a slice of toast at Brioche Labs, a
-// server rack at Pier 70) over a ring on the street where the cab stops. Original shapes, vertex colours, no
-// texture: each thing is one mesh, one draw call.
+// server rack at Pier 70) over a ring on the street where the cab stops, under a column of light in the run's color
+// that shows from afar (waterfront/light-beam.js, the same as at a challenge). Original shapes, vertex colours, no
+// texture: each thing is one mesh, one draw call. The pallet glows as its chips heat up.
 //
 // The cargo rides as a child of the cab's own body (index.js finds it), so it follows the car's pose, its pitch and
 // roll and the renderer's smoothing exactly, with no lag.
 import * as T from 'three';
+import { beamGeometry, createBeam, updateBeam } from '../light-beam.js';
+
+/** The light column's height (m): over the roofs of the piers and the Wharf. */
+const BEAM_M = 60;
 
 /** One part: a three.js geometry moved into place and painted one colour, as plain arrays (non-indexed). */
 function part(geometry, colour, { x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1 } = {}) {
@@ -183,17 +188,27 @@ function mesh(geometry, mat, name) {
   return m;
 }
 
+/** The pallet's glow at the shutdown (a deep orange: added to its own colors). */
+const GLOW = Object.freeze([0.95, 0.2, 0.02]);
+
 /**
  * The cargo in the cab. ride(kind, body, at) puts the jar ('dough') or the pallet ('bricks') in `body` (the cab's
  * body group: the cargo follows its pose) at `at` ([x, y, z] in the cab's frame, facing -z); drop() takes it out;
+ * heat(k) makes the pallet glow (0 cold to 1 at the shutdown), so the chase camera shows it without the card;
  * info() { riding, kind, at }.
  */
 export function createCargoModel() {
-  const mat = material();
-  const things = { dough: mesh(jarGeometry(), mat, 'Starter jar'), bricks: mesh(crateGeometry(), mat, 'Compute brick pallet') };
+  const mat = material(), hot = material();
+  const things = { dough: mesh(jarGeometry(), mat, 'Starter jar'), bricks: mesh(crateGeometry(), hot, 'Compute brick pallet') };
   for (const m of Object.values(things)) m.castShadow = true;
-  let riding = null, where = null;
+  let riding = null, where = null, glow = 0;
   return {
+    heat(k) {
+      const q = Math.round(Math.min(1, Math.max(0, k || 0)) * 40) / 40;
+      if (q === glow) return;
+      glow = q;
+      hot.emissive.setRGB(GLOW[0] * q, GLOW[1] * q, GLOW[2] * q);
+    },
     ride(kind, body, at, size = 1) {
       const m = things[kind];
       if (!m || !body?.add) return false;
@@ -209,34 +224,39 @@ export function createCargoModel() {
     drop() {
       if (riding) { riding.visible = false; riding.parent?.remove(riding); }
       riding = null; where = null;
+      this.heat(0);
     },
     /** Is the cargo in this body now? */
     inside: (body) => Boolean(riding && riding.parent === body),
-    info: () => ({ riding: Boolean(riding?.visible), kind: riding ? riding.name : null, at: where ? where.map((v) => +v.toFixed(2)) : null,
+    info: () => ({ riding: Boolean(riding?.visible), kind: riding ? riding.name : null, at: where ? where.map((v) => +v.toFixed(2)) : null, glow,
       triangles: riding ? riding.geometry.attributes.position.count / 3 : 0 }),
-    dispose() { this.drop(); for (const m of Object.values(things)) m.geometry.dispose(); mat.dispose(); },
+    dispose() { this.drop(); for (const m of Object.values(things)) m.geometry.dispose(); mat.dispose(); hot.dispose(); },
   };
 }
 
 /**
  * The signs and rings at the places, in `scene`. places: [{ id, kind ('loaf' | 'chip' | 'toast' | 'rack'), tone,
- * mark: { x, z }, stop: { x, z }, facing (compass radians: the sign's face looks that way) }]. show(id, y) puts the
- * sign and its ring at that place (y: the ground there); hide(id); info().
+ * mark: { x, z }, stop: { x, z }, facing (compass radians: the sign's face looks that way) }]. show(id, y, yStop, far)
+ * puts the sign (y: the ground there), the ring and a column of light over it (yStop: the ground there; `far` metres from
+ * the camera, Infinity: no column) at that place; hide(id); info().
  */
 export function createSigns(scene, places) {
-  const mat = material(), flat = material(true);
+  const mat = material(), flat = material(true), column = beamGeometry(BEAM_M);
   const signs = new Map();
   for (const p of places) {
     const g = signGeometry(p.kind, p.tone);
     const post = mesh(g.post, mat, 'Cold chain sign post ' + p.id), face = mesh(g.face, flat, 'Cold chain sign ' + p.id);
     post.castShadow = face.castShadow = true;
     const ring = mesh(ringGeometry(p.tone), flat, 'Cold chain ring ' + p.id);
+    const beam = createBeam(column, p.tone);
+    beam.name = 'Cold chain light ' + p.id;
+    beam.visible = false;
     const parts = [post, face, ring];
-    for (const m of parts) scene?.add?.(m);
-    signs.set(p.id, { p, parts, y: NaN, on: false });
+    for (const m of [...parts, beam]) scene?.add?.(m);
+    signs.set(p.id, { p, parts, beam, y: NaN, on: false });
   }
   return {
-    show(id, y, yStop = y) {
+    show(id, y, yStop = y, far = Infinity) {
       const s = signs.get(id);
       if (!s) return;
       if (s.y !== y) {
@@ -245,12 +265,18 @@ export function createSigns(scene, places) {
         for (const m of [post, face]) { m.position.set(s.p.mark.x, y, s.p.mark.z); m.rotation.set(0, -s.p.facing, 0); m.updateMatrix(); }
         ring.position.set(s.p.stop.x, yStop + 0.06, s.p.stop.z);
         ring.updateMatrix();
+        s.beam.position.set(s.p.stop.x, yStop, s.p.stop.z);
       }
+      if (Number.isFinite(far)) updateBeam(s.beam, far, { opacity: 0.8 });
+      else s.beam.visible = false;
       if (!s.on) { s.on = true; for (const m of s.parts) m.visible = true; }
     },
-    hide(id) { const s = signs.get(id); if (s?.on) { s.on = false; for (const m of s.parts) m.visible = false; } },
+    hide(id) { const s = signs.get(id); if (s?.on) { s.on = false; s.beam.visible = false; for (const m of s.parts) m.visible = false; } },
     hideAll() { for (const id of signs.keys()) this.hide(id); },
-    info: () => [...signs.values()].filter((s) => s.on).map((s) => s.p.id),
-    dispose() { for (const s of signs.values()) for (const m of s.parts) { scene?.remove?.(m); m.geometry.dispose(); } mat.dispose(); flat.dispose(); },
+    info: () => [...signs.values()].filter((s) => s.on).map((s) => s.p.id + (s.beam.visible ? '+light' : '')),
+    dispose() {
+      for (const s of signs.values()) { scene?.remove?.(s.beam); s.beam.material.dispose(); for (const m of s.parts) { scene?.remove?.(m); m.geometry.dispose(); } }
+      column.dispose(); mat.dispose(); flat.dispose();
+    },
   };
 }

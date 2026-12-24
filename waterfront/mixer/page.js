@@ -13,7 +13,7 @@ export function createPage(src) {
   function render(host) {
     const t = src.record.totals(), touch = src.touch();
     host.append(el('div', null,
-      el('p', { class: 'lp-say', text: 'Slip out of an investor mixer and get back to your cab. Do not get cornered.' }),
+      el('p', { class: 'lp-say', text: 'Slip out of an investor party. Do not get cornered.' }),
       item(PLACE.name, { line: PLACE.area, action: wayBtn(src.go, { where: PLACE.name }) }),
       t.best === null ? null : row('Best time', clockText(t.best)),
       t.bestUnseen === null ? null : row('Best time unseen', clockText(t.bestUnseen)),
@@ -21,7 +21,7 @@ export function createPage(src) {
       howItWorks([
         'Park on ' + PLACE.street + ', walk in to the bar and ' + (touch ? 'tap Start' : 'press ' + src.key) + '. Pays ' + money(PAY_LEAST) + ' to ' + money(PAY_MOST) + '.',
         'Guests see ' + distanceText(SIGHT.fog) + ' in fog and ' + distanceText(SIGHT.clear) + ' when it is clear. Tents, hedges and the coffee cart hide you.',
-        'Running gets you seen, and gets you away. ' + CORNERS_MAX + ' corners and you are in a quick sync.',
+        'Running gets you seen, and gets you away. ' + 'Cornered ' + CORNERS_MAX + ' times, you stay.',
       ])));
   }
   return {

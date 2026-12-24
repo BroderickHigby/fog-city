@@ -1,7 +1,7 @@
 // The runs on the real city (the world the game builds: prepareWorld): the pickups and drops are on a curb by a
 // drivable street of their name, dry, clear of buildings and in their district; then whole runs, driven by a simple
-// driver along real routes through the real districts: the right way earns an A, the wrong way a C or worse, a slow
-// drive with long stops in the sun loses the cargo. And the judge: points, grades, pay, XP, repeats, the lines.
+// driver along real routes through the real districts: a brisk drive earns an A, a slow one or long stops a C or worse,
+// and a driver who only does what the card says does well. And the judge: points, grades, pay, XP, repeats, the lines.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -11,8 +11,8 @@ import { createNavigator } from '../playground/waypoint.mjs';
 import { climate, createBreeze, districtAt } from './climate.mjs';
 import { weatherLift } from './thermal.mjs';
 import {
-  BUMP_FLASH_S, CEO_CALLS, GRADES, LATE_S, PAY, REACH_M, REPEAT, RUNS, RUN_IDS, XP, bumpLine, buyId, crossLine, endRun, flashLine, gameDay, gradeOf, overLine, payId, repeatShare, runSeconds,
-  sfDay, setupLine, shownTemp, slicePrice, startRun, stepRun, timeLeft,
+  BUMP_FLASH_S, CEO_CALLS, FLASH_S, GRADES, LATE_S, PAY, REACH_M, REPEAT, RUNS, RUN_IDS, XP, bumpLine, buyId, endRun, flashLine, gameDay, gradeOf, orderLine, overLine, payId, repeatShare, runSeconds,
+  sfDay, shownTemp, slicePrice, startRun, stepRun, timeLeft,
 } from './runs.mjs';
 
 const source = (name) => readFileSync(new URL('../../public/tiles/sf/' + name, import.meta.url));
@@ -58,7 +58,12 @@ test('each pickup and drop: the stop on the street, the mark on its curb, dry, c
     assert.ok(way && way.points.length > 10, r.id + ': a route');
   }
   const d = RUNS.dough, b = RUNS.bricks;
-  assert.ok(Math.hypot(d.drop.x - d.pickup.x, d.drop.z - d.pickup.z) > 5000, 'the Wharf to Dogpatch');
+  assert.ok(Math.hypot(d.drop.x - d.pickup.x, d.drop.z - d.pickup.z) > 3000, 'the Wharf to South Park');
+  // (each run is a few minutes: the way there in the par time is 25 to 35 mph on average, stops included)
+  for (const r of Object.values(RUNS)) {
+    const mps = nav.route({ x: r.pickup.x, z: r.pickup.z }, { x: r.drop.x, z: r.drop.z }).length / r.par;
+    assert.ok(r.par <= 360 && mps > 11 && mps < 15.7, r.id + ': ' + mps.toFixed(1) + ' m/s in ' + r.par + ' s');
+  }
   assert.ok(Math.hypot(b.drop.x - b.pickup.x, b.drop.z - b.pickup.z) > 2000, 'Pier 30-32 to Pier 70');
   assert.ok(REACH_M >= 12 && REACH_M <= 20);
 });
@@ -77,26 +82,24 @@ function path(points) {
 }
 const at = (p) => [p.x, p.z];
 const ROUTES = {
-  // the dough: inland while the city is cool, then by the water where it is warm (Terry A Francois Blvd)
-  doughRight: path([at(RUNS.dough.pickup), [-700, 800], [450, 2200], [640, 2700], at(RUNS.dough.drop)]),
-  // the dough along the breezy Embarcadero all the way
+  // the dough the way the game's line goes, and along the breezy Embarcadero all the way
+  dough: path([at(RUNS.dough.pickup), at(RUNS.dough.drop)]),
   doughBay: path([at(RUNS.dough.pickup), [-1300, -1300], [-400, -400], [300, 1100], at(RUNS.dough.drop)]),
-  // the dough the short way, inland all the way through the warm east
-  doughShort: path([at(RUNS.dough.pickup), at(RUNS.dough.drop)]),
-  // the chips by the water (Terry A Francois Blvd), and inland through Mission Bay and Potrero
-  bricksRight: path([at(RUNS.bricks.pickup), [640, 2700], [660, 3300], at(RUNS.bricks.drop)]),
+  // the chips the way the game's line goes, and inland through Mission Bay and Potrero
+  bricks: path([at(RUNS.bricks.pickup), at(RUNS.bricks.drop)]),
   bricksInland: path([at(RUNS.bricks.pickup), [-300, 2300], [-200, 3300], at(RUNS.bricks.drop)]),
 };
 
 /**
  * Drive run `id` along `route` with a simple driver: up to `cruise` m/s (3 m/s² up, `brake` m/s² down), 7 m/s through
- * sharp turns, a stop of `stopS` s every `stopEvery` m (lights). Steps of 6 ticks; the climate of the real district
+ * sharp turns, a stop of `stopS` s every `stopEvery` m (lights); with `orders`, the speed the card's line asks for.
+ * Steps of 6 ticks; the climate of the real district
  * and the breeze of the real street at each step. Returns endRun's result (or the ruined one).
  */
-function drive(id, route, weather, { cruise = 15, stopEvery = 450, stopS = 7, brake = 5 } = {}) {
+function drive(id, route, weather, { cruise = 15, stopEvery = 450, stopS = 7, brake = 5, orders = false } = {}) {
   const s = startRun(id, { serial: 1 });
   const TK = 6, dt = TK / 60, cl = {}, env = {};
-  let d = 0, v = 0, i = 0, nextStop = stopEvery * 0.6, stopLeft = 0, district = null, calls = 0;
+  let d = 0, v = 0, i = 0, nextStop = stopEvery * 0.6, stopLeft = 0, district = null, calls = 0, told = cruise;
   const where = (dd) => {
     while (i < route.cum.length - 2 && route.cum[i + 1] < dd) i++;
     const a = route.pts[i], b = route.pts[i + 1], L = route.cum[i + 1] - route.cum[i], f = L > 0 ? (dd - route.cum[i]) / L : 0;
@@ -114,6 +117,12 @@ function drive(id, route, weather, { cruise = 15, stopEvery = 450, stopS = 7, br
   };
   while (d < route.length) {
     let target = cruise;
+    if (orders) {
+      // ("Cooling down" and "Warming up" say that it works: keep at it)
+      const say = orderLine(id, s.cargo.t, s.cargo.rate, v);
+      told = /Speed up|waterfront/.test(say) ? 27 : /Slow down/.test(say) ? 9 : /Cooling|Warming/.test(say) ? told : cruise;
+      target = told;
+    }
     if (stopLeft > 0) target = 0;
     else if (d >= nextStop) { target = 0; if (v < 0.5) { stopLeft = stopS; nextStop = d + stopEvery; } }
     else if (sharpAhead(d)) target = 7;
@@ -132,40 +141,43 @@ function drive(id, route, weather, { cruise = 15, stopEvery = 450, stopS = 7, br
   return { ...endRun(s, { delivered: true }), calls };
 }
 
-test('the Mother Dough Run, driven: inland in the cool north and by the water in the warm east is an A', () => {
-  for (const weather of ['clear', 'fog']) {
-    const right = drive('dough', ROUTES.doughRight, weather, { cruise: 22, stopEvery: 900 });
-    assert.equal(right.delivered, true, weather);
-    assert.equal(right.grade, 'A', weather + ' the right way: ' + JSON.stringify(right));
-    const bay = drive('dough', ROUTES.doughBay, weather, { cruise: 22, stopEvery: 900 });
-    // (on a clear afternoon the breezy bay costs two grades; on a grey day, with little sun to lose, at least one)
-    if (weather === 'clear') assert.ok(bay.grade === 'C' || bay.grade === 'D', weather + ' along the breezy bay: ' + JSON.stringify(bay));
-    assert.ok(bay.points <= right.points - 15 && bay.inBand < right.inBand - 0.2, weather + ' along the breezy bay: ' + JSON.stringify(bay));
-    const slow = drive('dough', ROUTES.doughShort, weather, { cruise: 15, stopS: 25 });
-    assert.ok(slow.grade === 'D' || slow.why === 'ruined', weather + ' slow, with long stops in the sun: ' + JSON.stringify(slow));
-    assert.ok(slow.temp > 27, weather + ': it went sour (' + slow.temp + ' \u00b0C at the end)');
+const WEATHERS = ['clear', 'golden', 'fog', 'night'];
+test('the Mother Dough Run, driven: brisk with the lights is an A; slow, or long stops, is a C or worse; the bay is colder', () => {
+  for (const weather of WEATHERS) {
+    const right = drive('dough', ROUTES.dough, weather, { cruise: 22 });
+    assert.equal(right.grade, 'A', weather + ' brisk: ' + JSON.stringify(right));
+    assert.equal(right.late, 0, weather);
+    const slow = drive('dough', ROUTES.dough, weather, { cruise: 9 });
+    assert.ok(slow.grade === 'D' && slow.temp > 29, weather + ' slow: ' + JSON.stringify(slow));
+    const stops = drive('dough', ROUTES.dough, weather, { cruise: 15, stopS: 20 });
+    assert.equal(stops.grade, 'D', weather + ' long stops: ' + JSON.stringify(stops));
+    // (the breeze: the same drive ends cooler by the water)
+    const inland = drive('dough', ROUTES.dough, weather, { cruise: 28, stopEvery: 9999 }), bay = drive('dough', ROUTES.doughBay, weather, { cruise: 28, stopEvery: 9999 });
+    assert.ok(bay.temp < inland.temp, weather + ' by the water ' + bay.temp + ', inland ' + inland.temp);
+    // (doing what the card says is enough for a good grade, on either road: the words are true)
+    const told = drive('dough', ROUTES.dough, weather, { cruise: 18, orders: true });
+    assert.ok(told.points >= 72, weather + ' by the card: ' + JSON.stringify(told));
   }
+  // (on a clear afternoon a sprint without one stop is too cold: the game is not only "faster")
+  const sprint = drive('dough', ROUTES.dough, 'clear', { cruise: 28, stopEvery: 9999 });
+  assert.ok(sprint.points < 72 && sprint.temp < 24.5, 'a sprint: ' + JSON.stringify(sprint));
 });
 
-test('the Compute Brick Run, driven: by the water and moving is an A; inland with long stops shuts them down or throttles them', () => {
-  for (const weather of ['clear', 'fog']) {
-    const right = drive('bricks', ROUTES.bricksRight, weather, { cruise: 15 });
-    assert.equal(right.grade, 'A', weather + ' by the water: ' + JSON.stringify(right));
+test('the Compute Brick Run, driven: moving is an A; hard stops cost a grade; slow with long stops cooks them', () => {
+  for (const weather of WEATHERS) {
+    const right = drive('bricks', ROUTES.bricks, weather, { cruise: 22 });
+    assert.equal(right.grade, 'A', weather + ': ' + JSON.stringify(right));
     assert.equal(right.utilization, 100);
-    const inland = drive('bricks', ROUTES.bricksInland, weather, { cruise: 15, stopS: 25 });
-    // (on a grey day, with little sun, the long stops cost less: they still throttle the chips to a D)
-    if (weather === 'clear' || inland.why === 'ruined') {
-      assert.equal(inland.why, 'ruined', weather + ' inland with long stops: ' + JSON.stringify(inland));
-      assert.equal(inland.cents, 0);
-      assert.equal(inland.xp, 0);
-    } else assert.ok(inland.grade === 'D' && inland.utilization < 90, weather + ' inland with long stops: ' + JSON.stringify(inland));
-    // full-brake stops (16 m/s², the S key) on the inland way throttle them, and the CEO calls once; easing off costs
-    // nothing
-    const gentle = drive('bricks', ROUTES.bricksInland, weather, { cruise: 15 });
-    const rough = drive('bricks', ROUTES.bricksInland, weather, { cruise: 15, brake: 16 });
-    assert.ok(rough.calls === 1 || rough.why === 'ruined', weather + ' rough: ' + JSON.stringify(rough));
-    assert.ok(rough.why === 'ruined' || rough.utilization < gentle.utilization, weather + ' rough ' + JSON.stringify(rough) + ' gentle ' + JSON.stringify(gentle));
-    assert.ok(rough.temp > gentle.temp + 3, weather + ': the hard stops add up (' + gentle.temp + ' \u00b0C easy, ' + rough.temp + ' \u00b0C rough)');
+    // full-brake stops (16 m/s², the S key) throttle them, and the CEO shouts once; easing off costs nothing
+    const rough = drive('bricks', ROUTES.bricks, weather, { cruise: 22, brake: 16 });
+    assert.ok(rough.calls === 1 && rough.points < right.points - 10, weather + ' rough: ' + JSON.stringify(rough));
+    assert.ok(rough.temp > right.temp + 5, weather + ': the hard stops add up (' + right.temp + ' \u00b0C easy, ' + rough.temp + ' \u00b0C rough)');
+    const slow = drive('bricks', ROUTES.bricks, weather, { cruise: 11, stopS: 20 });
+    assert.ok(slow.why === 'ruined' || slow.grade === 'D', weather + ' slow, long stops: ' + JSON.stringify(slow));
+    const inland = drive('bricks', ROUTES.bricksInland, weather, { cruise: 15 });
+    assert.ok(inland.temp > right.temp && inland.points < right.points, weather + ' inland: ' + JSON.stringify(inland));
+    const told = drive('bricks', ROUTES.bricks, weather, { cruise: 18, orders: true });
+    assert.ok(told.points >= 72, weather + ' by the card: ' + JSON.stringify(told));
   }
 });
 
@@ -179,25 +191,28 @@ const ran = (id, { seconds, inBand, serial = 1, repeat = 0, t = null }) => {
   return s;
 };
 
+/** At most five words and 24 letters: read at a glance. */
+const short = (line) => line.length > 3 && line.length <= 24 && line.split(' ').length <= 5;
+
 test('points, grades, pay and XP: all in band and on time is $90 and 300 XP; nothing in band and late is $30', () => {
-  const best = endRun(ran('dough', { seconds: 400, inBand: 1 }), { delivered: true });
+  const best = endRun(ran('dough', { seconds: 300, inBand: 1 }), { delivered: true });
   assert.deepEqual([best.points, best.grade, best.cents, best.xp, best.price, best.late], [100, 'A', PAY.most, XP.most, 18, 0]);
   assert.equal(best.id, 'cold:dough-1');
-  const worst = endRun(ran('dough', { seconds: 540 + LATE_S + 60, inBand: 0 }), { delivered: true });
+  const worst = endRun(ran('dough', { seconds: RUNS.dough.par + LATE_S + 60, inBand: 0 }), { delivered: true });
   assert.deepEqual([worst.points, worst.grade, worst.cents, worst.xp], [0, 'D', PAY.least, XP.least]);
   assert.equal(worst.price, 18 + 5, 'five minutes late: $23 a slice');
-  assert.match(worst.detail, /aged 5 min longer/);
-  const mid = endRun(ran('bricks', { seconds: 285 + 120, inBand: 0.85 }), { delivered: true });
+  assert.match(worst.detail, /\$23 a slice/);
+  const mid = endRun(ran('bricks', { seconds: RUNS.bricks.par + 120, inBand: 0.85 }), { delivered: true });
   assert.equal(mid.points, 75, 'two minutes late: half the on-time points');
   assert.equal(mid.grade, 'B');
   assert.equal(mid.cents % 100, 0, 'whole dollars');
   for (const [g, least] of GRADES) assert.equal(gradeOf(least), g);
   assert.equal(gradeOf(87), 'B');
   assert.equal(gradeOf(49), 'D');
-  // every grade's line is a real line
+  // every grade has its line: a few words
   for (const id of RUN_IDS) for (const inBand of [1, 0.85, 0.6, 0]) {
     const r = endRun(ran(id, { seconds: 100, inBand }), { delivered: true });
-    assert.ok(r.line.length > 10 && r.detail.length > 10, id + ' ' + r.grade);
+    assert.ok(short(r.line) && short(r.detail), id + ' ' + r.grade + ': ' + r.line);
     assert.ok(r.cents >= PAY.least && r.cents <= PAY.most && r.xp >= XP.least && r.xp <= XP.most);
   }
 });
@@ -218,54 +233,73 @@ test('a run not delivered pays nothing: ruined hot or cold, left in the cab, a r
   const sour = endRun(ran('dough', { seconds: 300, inBand: 0.5, t: 36 }), { why: 'ruined' });
   assert.deepEqual([sour.delivered, sour.grade, sour.cents, sour.xp], [false, null, 0, 0]);
   assert.match(sour.line, /sour/i);
-  assert.match(endRun(ran('dough', { seconds: 300, inBand: 0.5, t: 14 }), { why: 'ruined' }).line, /cold start/);
+  assert.match(endRun(ran('dough', { seconds: 300, inBand: 0.5, t: 14 }), { why: 'ruined' }).line, /asleep/);
   assert.match(endRun(ran('bricks', { seconds: 300, inBand: 0.5, t: 106 }), { why: 'ruined' }).line, /shutdown/i);
   for (const why of ['left', 'race', 'run']) for (const id of RUN_IDS) {
     const r = endRun(ran(id, { seconds: 60, inBand: 1 }), { why });
     assert.equal(r.why, why);
     assert.equal(r.cents, 0);
-    assert.ok(r.line === overLine(id, why, r.temp) && r.line.length > 10);
+    assert.ok(r.line === overLine(id, why, r.temp) && short(r.line), r.line);
   }
   assert.equal(endRun(ran('dough', { seconds: 60, inBand: 1 })).why, 'left', 'no reason given: left');
 });
 
-test('the run: its clock, the lines at a threshold, the CEO\u2019s call once, plain JSON', () => {
-  const s = startRun('bricks', { serial: 3 });
+test('the run: its clock, its first line, the CEO\u2019s shout once, plain JSON', () => {
+  const s = startRun('bricks', { serial: 3, say: true });
   assert.deepEqual(JSON.parse(JSON.stringify(s)), s);
   assert.equal(startRun('nothing'), null);
+  assert.equal(flashLine(startRun('bricks')), null);
+  assert.equal(flashLine(s), RUNS.bricks.go);
   const hot = { air: 22, sun: 1, wind: 0, speed: 0 };
-  const lines = [];
+  const zones = [];
   let calls = 0;
-  for (let k = 0; k < 200 && s.zone !== 'throttle'; k++) { const e = stepRun(s, hot, 60); if (e?.line) lines.push(e.line); if (e?.call) calls++; }
-  assert.deepEqual(lines, ['Running warm: keep the air moving.', 'Throttling: 100 % utilization.']);
+  for (let k = 0; k < 200 && s.zone !== 'throttle'; k++) { const e = stepRun(s, hot, 60); if (e) zones.push(e.zone); if (e?.call) calls++; if (k === FLASH_S) assert.equal(flashLine(s), null, 'the first line goes'); }
+  assert.deepEqual(zones, ['warm', 'throttle']);
   assert.equal(calls, 1);
-  assert.equal(flashLine(s), 'Throttling: 100 % utilization.');
-  assert.ok(CEO_CALLS.includes(CEO_CALLS[(3 - 1) % CEO_CALLS.length]));
+  assert.equal(flashLine(s), 'CEO: \u201c' + CEO_CALLS[2] + '\u201d');
   const cool = { air: 16, sun: 0, wind: 6, speed: 25 };
   for (let k = 0; k < 400 && s.zone !== 'cool'; k++) { const e = stepRun(s, cool, 60); if (e?.call) calls++; }
   for (let k = 0; k < 200 && s.zone !== 'throttle'; k++) { const e = stepRun(s, hot, 60); if (e?.call) calls++; }
-  assert.equal(calls, 1, 'the CEO calls once a run');
+  assert.equal(calls, 1, 'the CEO shouts once a run');
   assert.ok(runSeconds(s) > 60);
   assert.equal(timeLeft(s), RUNS.bricks.par - runSeconds(s));
-  // the dough's lines: up and down the band
-  assert.equal(crossLine('dough', 'cold', 'asleep', 19), 'It\u2019s falling asleep: out of the breeze, ease off.');
-  assert.equal(crossLine('dough', 'asleep', 'cold', 21), 'It\u2019s waking up.');
-  assert.equal(crossLine('dough', 'good', 'cold', 23), 'Cooling off: stay inland, ease off.');
-  assert.equal(crossLine('dough', 'warm', 'good', 25), 'Back in its band.');
-  assert.equal(crossLine('dough', 'sour', 'warm', 29), 'Less sour now.');
-  assert.equal(crossLine('dough', 'good', 'good', 25), null);
-  assert.equal(crossLine('bricks', 'throttle', 'ruined', 106), null);
 });
 
-test('a knock shows on the card: a hard stop adds up over its frames; a crash; a threshold\u2019s line wins', () => {
+test('the order on the card: what to do now, a few seconds before the cargo leaves the green; that it works, once it does', () => {
+  const C = (f) => ((f - 32) * 5) / 9;
+  // the dough: in the green and steady; about to leave it; out of it; coming back; too hot at speed already
+  assert.equal(orderLine('dough', C(77), 0, 14), 'Just right');
+  assert.equal(orderLine('dough', C(80.5), 8, 0), 'Speed up');
+  assert.equal(orderLine('dough', C(74.5), -8, 28), 'Slow down');
+  assert.equal(orderLine('dough', C(83), 5, 5), 'Too hot! Speed up');
+  assert.equal(orderLine('dough', C(83), 5, 25), 'Try the waterfront');
+  assert.equal(orderLine('dough', C(83), -5, 25), 'Cooling down');
+  assert.equal(orderLine('dough', C(72), -5, 28), 'Too cold! Slow down');
+  assert.equal(orderLine('dough', C(72), 5, 5), 'Warming up');
+  // the chips
+  assert.equal(orderLine('bricks', 70, 0, 20), 'Nice and cool');
+  assert.equal(orderLine('bricks', 85, 5, 5), 'Speed up');
+  assert.equal(orderLine('bricks', 85, 5, 25), 'Try the waterfront');
+  assert.equal(orderLine('bricks', 85, -5, 20), 'Cooling down');
+  assert.equal(orderLine('bricks', 93, 5, 0), 'Too hot! Speed up');
+  // (every line the card can show is a few words)
+  for (const id of RUN_IDS) {
+    for (let t = 10; t < 110; t += 0.5) for (const rate of [-20, -2, 0, 2, 20]) for (const v of [0, 10, 25]) assert.ok(short(orderLine(id, t, rate, v)));
+    const r = RUNS[id];
+    for (const line of [r.card, r.go, r.button]) assert.ok(short(line), line);
+  }
+  for (const call of CEO_CALLS) assert.ok(call.length <= 18, call);
+});
+
+test('a knock shows on the card: a hard stop adds up over its frames; a crash; the CEO\u2019s shout wins', () => {
   const s = startRun('bricks');
   const cruise = { air: 18, sun: 0.5, wind: 0, speed: 15 };
   stepRun(s, { ...cruise, accel: -6 }, 60);
   assert.equal(flashLine(s), null, 'easing off: no knock');
   for (const ticks of [6, 6, 6, 6, 6, 6, 6, 6, 6, 2.25]) stepRun(s, { ...cruise, accel: -16 }, ticks);
-  assert.equal(flashLine(s), 'Hard stop: +1.8 \u00b0C, ease off sooner.');
+  assert.equal(flashLine(s), 'Hard stop! +1.8 \u00b0C');
   stepRun(s, cruise, BUMP_FLASH_S * 60 - 30);
-  assert.equal(flashLine(s), 'Hard stop: +1.8 \u00b0C, ease off sooner.', 'it stays a few seconds');
+  assert.equal(flashLine(s), 'Hard stop! +1.8 \u00b0C', 'it stays a few seconds');
   stepRun(s, cruise, 60);
   assert.equal(flashLine(s), null);
   // (a light dab under BUMP_SHOWN does not show; one more stop later is a new knock, not added to the first)
@@ -273,29 +307,26 @@ test('a knock shows on the card: a hard stop adds up over its frames; a crash; a
   assert.equal(flashLine(s), null);
   stepRun(s, cruise, 120);
   stepRun(s, { ...cruise, hits: 1 }, 1);
-  assert.equal(flashLine(s), 'Crash: +2.5 \u00b0C.');
-  assert.equal(bumpLine('landing', 3), 'Hard landing: +3.0 \u00b0C.');
+  assert.equal(flashLine(s), 'Crash! +2.5 \u00b0C');
+  assert.equal(bumpLine('landing', 3), 'Hard landing! +3.0 \u00b0C');
   assert.deepEqual(JSON.parse(JSON.stringify(s)), s);
-  // a threshold's line is not replaced by a knock
+  // the CEO's shout is not replaced by a knock
   const hot = startRun('bricks');
-  for (let k = 0; k < 200 && hot.zone !== 'warm'; k++) stepRun(hot, { air: 22, sun: 1, wind: 0, speed: 0 }, 60);
-  const warmLine = flashLine(hot);
-  assert.ok(warmLine && !/Hard stop/.test(warmLine));
+  for (let k = 0; k < 200 && hot.zone !== 'throttle'; k++) stepRun(hot, { air: 22, sun: 1, wind: 0, speed: 0 }, 60);
+  const shout = flashLine(hot);
+  assert.match(shout, /^CEO: /);
   stepRun(hot, { air: 22, sun: 1, wind: 0, speed: 15, accel: -16 }, 56.25);
-  assert.equal(flashLine(hot), warmLine);
+  assert.equal(flashLine(hot), shout);
   // the dough takes no knock, so it never shows one
   const d = startRun('dough');
   stepRun(d, { ...cruise, accel: -16, hits: 2 }, 30);
   assert.equal(flashLine(d), null);
 });
 
-test('the card\u2019s words: °F for the dough, °C for the chips; the weather\u2019s line; the pay lines; the game day', () => {
+test('the card\u2019s numbers: °F for the dough, °C for the chips; the pay lines; the game day', () => {
   assert.equal(shownTemp('dough', 25), '77\u00b0F');
   assert.equal(shownTemp('bricks', 88.6), '89\u00b0C');
   assert.equal(shownTemp('dough', NaN), '');
-  assert.equal(setupLine('dough', 'clear'), null);
-  assert.equal(setupLine('dough', 'fog'), RUNS.dough.setup);
-  assert.equal(setupLine('bricks', 'night'), RUNS.bricks.setup);
   assert.equal(payId('dough', 4), 'cold:dough-4');
   assert.equal(buyId('dough', 4), 'cold:dough-4-buy');
   assert.deepEqual([0, 59, 60, 179, 600].map(slicePrice), [18, 18, 19, 20, 28]);

@@ -2,11 +2,15 @@
 // wave 5 loop module: waterfront/loops attaches it; see loops/index.js for the contract).
 //
 //   Mother Dough Run   a starter older than the bridge, bought ($6) at a bakery counter on Jefferson St at the Wharf,
-//                      for Brioche Labs, an $18-toast startup in Dogpatch: keep it 75 to 80 °F. Moving air cools it,
-//                      sun and standing still warm it; the bay breeze is cold, the Mission is hot.
+//                      for Brioche Labs, an $18-toast startup by South Park: keep it 74 to 81 °F. A sprint cools it, a
+//                      red light warms it; the bay breeze is cold, the Mission is hot.
 //   Compute Brick Run   a pallet of AI chips mid burn-in, from Pier 30-32 to Cauldron Mind's rack at Pier 70: keep them
 //                      under 90 °C. They heat themselves; moving air cools them; hard stops, landings and crashes heat
-//                      them. Over 90 °C they throttle (the CEO calls about utilization), over 105 °C they shut down.
+//                      them. Over 90 °C they throttle (the CEO shouts), over 105 °C they shut down.
+//
+// To see: at each pickup a sign, a ring on the street and a column of light in the run's color (the drop has the game's
+// own purple one, since the waypoint goes there; its own only while the waypoint is a fare's). The pallet glows as it
+// heats. To read: one short line on the card at a time (runs.mjs: orderLine).
 //
 // The air is each district's (climate.mjs: 41 districts in three belts, the weather on top, the breeze on the streets by
 // the water), the cargo follows it (thermal.mjs: Newton's cooling with the cab's speed as the airflow), the runs are
@@ -28,10 +32,10 @@
 // career/ gives the XP from it.
 import { TONES, money } from '../loops/ui.js';
 import { DEFAULT_WEATHER, climate, createBreeze, districtAt, toF, DISTRICT_AIR } from './climate.mjs';
-import { CARGO, settlesAt, trendArrow, utilization, weatherLift, zoneOf } from './thermal.mjs';
+import { CARGO, settlesAt, trendArrow, weatherLift, zoneOf } from './thermal.mjs';
 import {
-  DROP_HOLD_S, FLASH_S, LEAVE_S, NEAR_M, PAY, REACH_M, RUNS, RUN_IDS, STOP_SPEED, TICKS_PER_S, endRun, flashLine, gameDay, repeatShare,
-  setupLine, shownTemp, startRun, stepRun, timeLeft,
+  DROP_HOLD_S, LEAVE_S, NEAR_M, PAY, REACH_M, RUNS, RUN_IDS, STOP_SPEED, TICKS_PER_S, endRun, flashLine, gameDay, orderLine, repeatShare, shownTemp,
+  startRun, stepRun, timeLeft,
 } from './runs.mjs';
 import { createRecord } from './record.mjs';
 import { createCard } from './card.js';
@@ -43,7 +47,9 @@ import { distanceText } from '../units.mjs';
 /** The record is written at most this often (s) while it has changes; at once after a run starts or ends. */
 const WRITE_S = 2;
 /** The end stays on the card this long (s of game time: a paused game keeps it); an offer at a pickup replaces it. */
-const OVER_S = 7;
+const OVER_S = 6;
+/** An order stays on the card at least this long (s): it never flickers between two at the edge of the green. */
+const ORDER_S = 1.5;
 /** The signs are drawn within this distance of the camera (m). */
 const SIGN_M = 420;
 /** The map's tint in a run: what each district does to the cargo at a steady speed (m/s: 31 mph for the starter, 25
@@ -55,31 +61,22 @@ const WAYPOINT_M = 60;
 const CAB_S = 1.5;
 /** The jar's size: life size, in the dash's passenger corner (larger, it fills the windshield in the cabin camera). */
 const JAR_SIZE = 1;
-const TONE = Object.freeze({ dough: TONES.gold, bricks: TONES.violet });
-const NOTE_TONE = Object.freeze({ dough: 'gold', bricks: 'violet' });
+// (the chips are coral, not violet: violet stands too near the waypoint's own purple column)
+const TONE = Object.freeze({ dough: TONES.gold, bricks: TONES.coral });
+const NOTE_TONE = Object.freeze({ dough: 'gold', bricks: 'coral' });
 const SIGN_KIND = Object.freeze({ dough: ['loaf', 'toast'], bricks: ['chip', 'rack'] });
-
-const ZONE_LINE = Object.freeze({
-  dough: { asleep: 'Asleep: under 68 \u00b0F', cold: 'Too cool: under 75 \u00b0F', good: 'In its band: 75\u201380 \u00b0F', warm: 'Too warm: over 80 \u00b0F', sour: 'Going sour: over 87 \u00b0F', ruined: 'Ruined' },
-  bricks: { cool: 'Cool: 100 % utilized', warm: 'Warm: throttles at 90', throttle: 'Throttled', ruined: 'Shut down' },
-});
-const ZONE_SHORT = Object.freeze({
-  dough: { asleep: 'Asleep', cold: 'Too cool', good: 'In band', warm: 'Too warm', sour: 'Sour', ruined: 'Ruined' },
-  bricks: { cool: 'Cool', warm: 'Warm', throttle: 'Throttle', ruined: 'Off' },
-});
 
 const pad2 = (n) => String(n).padStart(2, '0');
 const clockText = (s) => { const a = Math.max(0, Math.round(s)); return Math.floor(a / 60) + ':' + pad2(a % 60); };
-const ordinal = (n) => n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th');
 const round1 = (v) => Math.round(v * 10) / 10;
 
-/** The scale along the card's foot: the cargo's zones in their colours (0 to 1 from `lo` to `hi`, °C). */
+/** The card's gauge: the cargo's zones in their colours (0 to 1 from `lo` to `hi`, °C), the green where it should be. */
 function scaleOf(run) {
   const c = CARGO[RUNS[run].cargo];
   if (run === 'dough') {
-    const lo = c.ruin[0], hi = c.ruin[1], f = (v) => (v - lo) / (hi - lo);
-    return { key: run, lo, hi, stops: [[0, f(c.deep[0]), ZONE_COLOUR.asleep], [f(c.deep[0]), f(c.band[0]), ZONE_COLOUR.cold], [f(c.band[0]), f(c.band[1]), ZONE_COLOUR.good],
-      [f(c.band[1]), f(c.deep[1]), ZONE_COLOUR.warm], [f(c.deep[1]), 1, ZONE_COLOUR.sour]] };
+    // (the band is in the middle and wide, so the needle moves as the driver drives; further out it stops at the end)
+    const half = (c.band[1] - c.band[0]) * 1.25, mid = (c.band[0] + c.band[1]) / 2, lo = mid - half, hi = mid + half, f = (v) => (v - lo) / (hi - lo);
+    return { key: run, lo, hi, stops: [[0, f(c.band[0]), ZONE_COLOUR.asleep], [f(c.band[0]), f(c.band[1]), ZONE_COLOUR.good], [f(c.band[1]), 1, ZONE_COLOUR.sour]] };
   }
   const lo = 60, hi = c.ruin, f = (v) => (v - lo) / (hi - lo);
   return { key: run, lo, hi, stops: [[0, f(c.warm), ZONE_COLOUR.cool], [f(c.warm), f(c.limit), ZONE_COLOUR.warm], [f(c.limit), 1, ZONE_COLOUR.throttle]] };
@@ -225,6 +222,7 @@ export function attachColdChain(ctx) {
 
   // ---------------------------------------------------------------- the run
   let run = null, over = null, overLeft = 0, last = null, offer = null, t = 0, padWas = false;
+  const order = { line: '', at: -Infinity };
 
   function begin(id) {
     const r = RUNS[id];
@@ -233,17 +231,11 @@ export function attachColdChain(ctx) {
     if (!b) return null;
     record.flush();
     book();
-    run = startRun(id, { serial: b.serial, repeat: b.repeat });
+    // (the card says it all, one short line at a time: first the run's rule, then an order for the next few seconds)
+    run = startRun(id, { serial: b.serial, repeat: b.repeat, say: true });
+    order.line = ''; order.at = -Infinity;
     over = null; overLeft = 0;
-    const weather = g.weather ?? DEFAULT_WEATHER;
-    const setup = setupLine(id, weather);
-    if (setup) run.flash = { line: setup, until: FLASH_S * TICKS_PER_S };
     setWaypoint(r.drop);
-    // (the card says where it goes and how warm it is; the first run ever gets one note, on how the temperature moves)
-    if (!record.taught()) {
-      record.teach();
-      note(id, { key: 'coldchain-start', title: r.title + ' \u00b7 to ' + r.drop.area, line: 'Moving air cools it. Sun and standing still warm it.', priority: 1, ms: 5200 });
-    }
     cab = null; cabAt = -Infinity;
     seatCargo(g.car ?? null, true);
     layer?.touch?.();
@@ -255,7 +247,7 @@ export function attachColdChain(ctx) {
     const r = RUNS[run.id];
     const result = endRun(run, { delivered, why });
     last = result;
-    over = { result, short: delivered ? 'Grade ' + result.grade + ' \u00b7 ' + result.xp + ' XP' : why === 'ruined' ? 'Ruined' : 'Run over' };
+    over = { result };
     overLeft = OVER_S * TICKS_PER_S;
     if (record.judged(result, today())) {
       record.flush();
@@ -267,8 +259,7 @@ export function attachColdChain(ctx) {
       } catch (error) { console.warn('[coldchain] event', error); }
       // (the card says it for a few seconds; a note does only while the card is not on the screen)
       if (!ctx.hud?.shows?.(card.node, 'over')) {
-        note(result.run, delivered ? { title: r.title + ' \u00b7 ' + result.grade + ' \u00b7 +' + money(result.cents) + ' \u00b7 ' + result.xp + ' XP', line: result.detail, priority: 1, ms: 7000 }
-          : { title: r.title, line: result.line, priority: 1, ms: 6500 });
+        note(result.run, { title: delivered ? 'Delivered: ' + result.grade + ' \u00b7 +' + money(result.cents) : result.line, priority: 1, ms: 5000 });
       }
     }
     clearOurWaypoint(r.drop);
@@ -369,7 +360,7 @@ export function attachColdChain(ctx) {
     if (!ctx.world?.startArea) groundAt.set(id, y);
     return y;
   }
-  const view = { state: 'offer', tone: '', zone: '', temp: '', arrow: '', kind: '', line: '', short: '', flash: '', clock: '', late: false, meta: '', button: '', label: '', scale: null, needle: 0, grade: '' };
+  const view = { state: 'offer', tone: '', zone: '', temp: '', arrow: '', line: '', flash: false, clock: '', late: false, meta: '', button: '', label: '', scale: null, needle: 0, grade: '' };
   const env = { air: 0, sun: 0, wind: 0, speed: 0, lift: 0, accel: 0, landing: 0, hits: 0 };
 
   function stepTheRun(f, g, st, car, photo) {
@@ -386,7 +377,6 @@ export function attachColdChain(ctx) {
     env.accel = inCab ? motion.accel : 0; env.landing = inCab ? motion.landing : 0; env.hits = inCab ? motion.hitsNow : 0;
     const said = stepRun(run, env, f.ticks);
     if (said?.ruined) { finish(false, 'ruined'); return; }
-    if (said?.call) note(run.id, { key: 'coldchain-ceo', label: 'Cauldron Mind', title: 'The CEO calls', line: '\u201c' + said.call + '\u201d', priority: 1, ms: 6000, moment: true });
     // delivered: stopped in the cab at the drop for DROP_HOLD_S
     const d = RUNS[run.id].drop;
     if (inCab && Math.abs(car.x - d.x) <= REACH_M && Math.abs(car.z - d.z) <= REACH_M && Math.hypot(car.x - d.x, car.z - d.z) <= REACH_M && Math.abs(Number(car.speed) || 0) < STOP_SPEED) {
@@ -423,7 +413,7 @@ export function attachColdChain(ctx) {
         const d = Math.hypot(dx, dz);
         if (d <= NEAR_M && !record.nearShown(id)) {
           record.showNear(id);
-          note(id, { key: 'coldchain-near', title: RUNS[id].title, line: RUNS[id].near, priority: 1, ms: 6500 });
+          note(id, { key: 'coldchain-near', title: 'Delivery: stop at the light', priority: 1, ms: 5000 });
         }
         if (d <= REACH_M && Math.abs(Number(car.speed) || 0) < STOP_SPEED) { offer = id; break; }
       }
@@ -431,48 +421,50 @@ export function attachColdChain(ctx) {
     if (offer && over) overLeft = 0;
     if (offer && padPressed()) act();
     else if (!offer) padWas = false;
-    // the signs: the pickups out of a run, the run's drop in it, near the camera
+    // the signs and the light: the pickups out of a run, the run's drop in it, near the camera
     if (signs) {
       const c = ctx.camera?.position;
+      // (the waypoint has a column of its own at the drop: one is enough)
+      const marked = run ? ourWaypoint(RUNS[run.id].drop) : false, hide = Boolean(st.racing || st.run || st.calm && !run || photo);
       for (const p of PLACES) {
-        const wanted = run ? p.id === run.id + '-drop' : p.kind === 'pickup';
-        const close = c && Math.abs(p.x - c.x) < SIGN_M && Math.abs(p.z - c.z) < SIGN_M;
-        if (wanted && close) signs.show(p.id, groundOf(p.id + ':mark', p.mark.x, p.mark.z), groundOf(p.id + ':stop', p.stop.x, p.stop.z));
+        const wanted = !hide && (run ? p.id === run.id + '-drop' : p.kind === 'pickup');
+        const far = c ? Math.hypot(p.x - c.x, p.z - c.z) : Infinity;
+        if (wanted && far < SIGN_M) signs.show(p.id, groundOf(p.id + ':mark', p.mark.x, p.mark.z), groundOf(p.id + ':stop', p.stop.x, p.stop.z), marked ? Infinity : far);
         else signs.hide(p.id);
       }
     }
     // the card
     if (run) {
-      const r = RUNS[run.id], temp = run.cargo.t, zone = run.zone, d = r.drop;
+      const d = RUNS[run.id].drop, temp = run.cargo.t, zone = run.zone;
       const left = timeLeft(run), dist = car ? Math.hypot(car.x - d.x, car.z - d.z) : NaN, sc = SCALES[run.id];
       view.state = 'run'; view.tone = TONE[run.id]; view.zone = ZONE_COLOUR[zone] ?? TONE[run.id];
       view.temp = shownTemp(run.id, temp); view.arrow = trendArrow(run.cargo.rate);
-      view.kind = 'To ' + r.to;
-      view.line = run.id === 'bricks' && zone === 'throttle' ? 'Throttled: ' + utilization(temp) + ' %' : ZONE_LINE[run.id][zone] ?? '';
-      view.short = run.id === 'bricks' && zone === 'throttle' ? utilization(temp) + ' %' : ZONE_SHORT[run.id][zone] ?? '';
-      view.flash = flashLine(run) ?? (run.out > 0 ? 'Back to the cab in ' + Math.max(0, Math.ceil(LEAVE_S - run.out / TICKS_PER_S)) + ' s' : '');
-      // (a knock on a phone, where the card has one line: its heat)
-      if (run.flash?.bump && flashLine(run)) view.short = '+' + (Math.round(run.bump * 10) / 10).toFixed(1) + ' \u00b0C';
+      // (one line: out of the car, how long is left; else what just happened; else what to do now)
+      const say = flashLine(run);
+      const now = orderLine(run.id, temp, run.cargo.rate, st.driving && car ? Math.abs(Number(car.speed) || 0) : 0);
+      if (now !== order.line && (f.t - order.at >= ORDER_S || !order.line)) { order.line = now; order.at = f.t; }
+      view.flash = run.out > 0 || Boolean(say);
+      view.line = run.out > 0 ? 'Back to the car: ' + Math.max(0, Math.ceil(LEAVE_S - run.out / TICKS_PER_S)) + ' s' : say ?? order.line;
       view.clock = left >= 0 ? clockText(left) : '+' + clockText(-left); view.late = left < 0;
       // (how far: the game's purple line says it, by road; the card only while that line is away: a fare's, or cleared)
       const onTheWay = !(g.fare?.phase === 'pickup' || g.fare?.phase === 'drop') && ourWaypoint(d);
       view.meta = Number.isFinite(dist) && !onTheWay ? distanceText(dist) : '';
+      // (the pallet behind the cab glows as it nears the throttle)
+      cargo?.heat?.(run.id === 'bricks' ? (temp - CARGO.bricks.warm) / (CARGO.bricks.ruin - CARGO.bricks.warm) : 0);
       view.scale = sc; view.needle = (temp - sc.lo) / (sc.hi - sc.lo);
       card.frame(view);
     } else if (over && overLeft > 0 && !st.hold && !offer) {
       const res = over.result;
       view.state = 'over'; view.tone = TONE[res.run]; view.zone = res.delivered ? ZONE_COLOUR.good : ZONE_COLOUR.ruined;
       view.grade = res.delivered ? res.grade : '\u2013'; view.temp = view.grade;
-      view.line = res.line; view.short = over.short;
-      view.clock = res.delivered ? '+' + money(res.cents) : 'No pay'; view.meta = res.delivered ? res.xp + ' XP' : '';
+      view.line = res.line; view.flash = false;
+      view.clock = res.delivered ? '+' + money(res.cents) : 'No pay'; view.meta = '';
       card.frame(view);
     } else if (offer) {
-      const r = RUNS[offer], done = record.doneToday(offer, today());
+      const r = RUNS[offer];
       view.state = 'offer'; view.tone = TONE[offer]; view.zone = TONE[offer];
-      view.kind = r.title; view.line = r.card; view.short = r.short + ' \u00b7 up to ' + money(bestNow(offer));
-      view.meta = (done ? ordinal(done + 1) + ' today \u00b7 ' : '') + 'up to ' + money(bestNow(offer));
-      const label = offer === 'dough' ? 'Buy \u00b7 $6' : 'Load';
-      view.button = touch() ? label : 'Z \u00b7 ' + label;
+      view.line = r.card; view.meta = 'up to ' + money(bestNow(offer));
+      view.button = touch() ? r.button : 'Z \u00b7 ' + r.button;
       view.label = r.button + ', start the ' + r.title;
       card.frame(view);
     } else card.frame(null);

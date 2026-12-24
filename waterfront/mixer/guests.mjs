@@ -702,7 +702,7 @@ export function stepMixer(s, p) {
     if (who) {
       run.corners++;
       const line = who.pitch;
-      s.corner = { id: who.id, t: 0, dur: Math.min(6, 4 + line.length / 25), line, name: who.name, role: who.role };
+      s.corner = { id: who.id, t: 0, dur: 2.2 + line.length / 40, line, name: who.name, role: who.role };
       run.pitches.push(who.id);
       who.mode = 'pitch'; who.route = null; who.aware = 0;
       say(who, line, s.corner.dur);
