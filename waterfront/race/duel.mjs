@@ -14,6 +14,7 @@ import { createRaceCar, stepRaceCar, settleRaceCar } from './race-car.mjs';
 import { carLimits, stepCarBody } from './car-step.mjs';
 import { BOOST, gainBoost, pipsReady, firing, inSlipstream, nearMisses } from './boost.mjs';
 import { bandPace } from './rival-rail.mjs';
+import { createMoves, stepMoves, settleMoves } from './moves.mjs';
 import { createPickups, stepPickups } from './pickups.mjs';
 import { makeCar } from '../../src/sim/car.ts';
 import { restingSuspension, wheelSupports } from '../suspension.mjs';
@@ -40,6 +41,8 @@ export function runDuel({ world, route, cells, ground = () => 0, seed = 1, paceB
   const speeds = new Float64Array(HZ);
   let tick = 0, hits = 0, hitQuiet = 0, spins = 0, respawns = 0, graceUntil = -1, slip = 0, daxSlip = 0, nearMemory = new Map(), nearCount = 0;
   let youAt = null, daxAt = null, leadChanges = 0, leader = null, playerBursts = 0, playerCells = 0;
+  // (the race moves, as index.js moveTick steps them)
+  let moves = createMoves(), kick = 0, spunNow = [], touched = false, fired = null;
   for (; tick < seconds * HZ; tick++) {
     const t = tick * dt;
     speeds[tick % HZ] = Math.hypot(car.speed, car.lateral ?? 0);
@@ -71,20 +74,28 @@ export function runDuel({ world, route, cells, ground = () => 0, seed = 1, paceB
     const nm = nearMisses(car, [{ key: 'dax', ...(() => { const b = daxBody(dax); return { x: b.x, z: b.z, heading: b.box.heading, hl: b.box.hl, hw: b.box.hw, vx: b.vx, vz: b.vz }; })() }], nearMemory, tick);
     nearMemory = nm.memory;
     for (const _ of nm.keys) { nearCount++; rc = { ...rc, boost: gainBoost(rc.boost, BOOST.gains.nearMiss, 'nearMiss') }; }
+    if (!youAt) {
+      const wake = inSlipstream({ s: near.s, d: near.d }, { s: dn.s, d: dn.d }) ? 'race:dax' : null;
+      const m = stepMoves(moves, { tick, sinceGo: t, wake, speed: car.speed, grounded: car.grounded !== false, upright: upright(car),
+        crash: !touched && car.sinceContact === 0 ? car.impactSpeed ?? 0 : 0, order: before.leader === 'dax' ? ['race:dax', 'player'] : ['player', 'race:dax'], spun: spunNow, boost: { fired, firing: firing(rc.boost) } }, dt);
+      moves = m.moves; kick = m.kick; spunNow = []; touched = false; fired = null;
+      if (m.units) rc = { ...rc, boost: gainBoost(rc.boost, m.units, 'moves') };
+    } else kick = 0;
     // The race test driver: stuck for 3 s (or off the course) it presses R, as a player would.
     if (help.offer && !youAt) {
       const p = respawnPose(route, you), speed = respawnSpeed(speeds[(tick + 1) % HZ]);
       you = rejoinProgress(you, p);
       car = { ...makeCar(p.x, p.z, p.heading, ground(p.x, p.z)), speed };
       susp = restingSuspension(wheelSupports(car, tireHeight));
-      rc = settleRaceCar(rc); help = createHelp(); graceUntil = tick + RESPAWN.graceTicks; respawns++;
+      rc = settleRaceCar(rc); moves = settleMoves(moves); kick = 0; help = createHelp(); graceUntil = tick + RESPAWN.graceTicks; respawns++;
     }
     const pos = route.nearest(car.x, car.z);
     const auto = youAt ? { throttle: 0, steer: 0, brake: .6, drift: false, boost: false } : raceAutopilot(route, car, pos, { lateral: 17, cruise: 60, drift: true, boost: true,
       pips: pipsReady(rc.boost), firing: firing(rc.boost), drifting: rc.drift.phase === 'drift' });
     const stepped = stepRaceCar(rc, tune, { drift: Boolean(auto.drift), boost: Boolean(auto.boost), steer: auto.steer, throttle: auto.throttle, brake: auto.brake }, car, dt);
     rc = stepped.raceCar;
-    for (const e of stepped.events) if (e.from === 'boost' && e.type === 'fire') playerBursts++;
+    for (const e of stepped.events) if (e.from === 'boost' && e.type === 'fire') { playerBursts++; fired = e.fresh ? 'fresh' : 'queued'; }
+    if (kick > 0) stepped.tune.kick = (stepped.tune.kick ?? 0) + kick;
     const contacts = [];
     const obstacles = tick < graceUntil || dax.grace > 0 ? [] : daxCircles(dax, 'race:dax');
     const next = stepCarBody({ world, car, input: { throttle: auto.throttle, steer: auto.steer, brake: auto.brake, actions: 0 }, obstacles, contacts, suspension: susp,
@@ -93,6 +104,8 @@ export function runDuel({ world, route, cells, ground = () => 0, seed = 1, paceB
     for (const k of contacts) {
       if (k.key !== 'race:dax') continue;
       const got = receiveHit(dax, k);
+      touched = true;
+      if (got.spun || (got.dax.flips ?? 0) > (dax.flips ?? 0)) spunNow.push(k.key);
       dax = got.dax;
       if (k.speed >= 2 && tick >= hitQuiet) { hits++; hitQuiet = tick + HZ / 2; }
       if (got.spun) spins++;

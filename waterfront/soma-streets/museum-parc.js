@@ -1,6 +1,5 @@
 import * as T from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { isLightMaterial, lightIntensity } from '../../src/render/lights.ts';
 import { Builder } from '../south-waterfront/models.js';
@@ -355,7 +354,7 @@ function shellMaterial(material,nightOnly) {
 
 function loadShell(lod) {
   if(typeof document==='undefined')return;
-  new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(shellUrl.href,gltf=>{
+  createGltfLoader().load(shellUrl.href,gltf=>{
     const levels=['LOD0','LOD1'].map(name=>gltf.scene.getObjectByName(name));
     if(levels.some(level=>!level))return;
     const done=new Set();
