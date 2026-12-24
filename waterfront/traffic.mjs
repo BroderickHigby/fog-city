@@ -543,7 +543,7 @@ export const BEHIND_M = 150, AHEAD_SPEED = 6;
 // faster than the traffic (CATCH_SPEED, m/s) also comes up on some that go their way. On a one-way street there are no
 // others, and from ONE_WAY_SPEED they are met at the lights and the stop signs.
 export const OWN_GAP_M = 70, CATCH_SPEED = 13, ONE_WAY_SPEED = 9;
-/** The waterfront tour keeps the traffic it was tuned with: this near its line (m) cars join all round, as for a player who stands. */
+/** The waterfront tour keeps the traffic it was tuned with: this near its line (m) twelve cars at most, joining all round the player. */
 export const TOUR_M = 14;
 /** A driving player sees a car this near in front of them leave the street. */
 export const SEEN_M = 200;
@@ -609,7 +609,7 @@ export function alsoDead({ exits, into }, dead, edge) {
 }
 const hash = (n) => { let h = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); return (h ^ (h >>> 16)) >>> 0; };
 
-/** `ambientCars`: how many cars to keep round the player. Each one drawn costs the graphics chip, so a phone keeps the default. */
+/** `ambientCars`: how many cars to keep round the player (off the tour and out of a race). Each one drawn costs the graphics chip: a phone keeps the default. */
 export function createTraffic(world, route, roads, intersections, { ambientCars = AMBIENT_CARS } = {}) {
   const vehicles = [],
     plans = [...sideRoutes(route, roads), ...waterfrontRoutes(route, roads), ...neighborhoodRoutes(roads)];
@@ -740,8 +740,8 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   };
   const free = (v, x, z, room = 22) => !vehicles.some((o) => o !== v && !o.taken && !o.gone && Math.hypot(o.state.x - x, o.state.z - z) < room);
   const hiddenFrom = (player, x, z) => { const d = Math.hypot(player.x - x, player.z - z); return d > RESPAWN_HIDDEN && d <= SPAWN_REACH; };
-  // Does the player drive, with the street to themself? Then cars join ahead of them (set at every update).
-  let driving = false;
+  // Does the player drive, with the street to themself? Then cars join ahead of them. And how many are kept (set at every update).
+  let driving = false, kept = ambientCars;
   const met = (player, c) => driving && aheadOf(player, c.x, c.z) < -BEHIND_M;
   // (in front of a player who drives up to it: a stuck car leaves once they are by, not under their eyes)
   const inView = (player, c) => driving && inFrontOf(player, c.x, c.z) && Math.hypot(c.x - player.x, c.z - player.z) < SEEN_M;
@@ -813,7 +813,7 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   function ambient(v, player, tick) {
     let inRange = 0;
     for (const o of vehicles) if (!o.taken && !o.gone && Math.hypot(o.state.x - player.x, o.state.z - player.z) < ACTIVE_RANGE && !met(player, o.state)) inRange++;
-    if (inRange >= ambientCars) return null;
+    if (inRange >= kept) return null;
     if (driving && v.index % 2) { const at = ownStreet(v, player, tick); if (at) return at; }
     const candidates = [];
     const i0 = Math.floor((player.x - SPAWN_REACH) / 200), i1 = Math.floor((player.x + SPAWN_REACH) / 200), j0 = Math.floor((player.z - SPAWN_REACH) / 200), j1 = Math.floor((player.z + SPAWN_REACH) / 200);
@@ -894,9 +894,11 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   // `others`: more cars it gives way to as to the player (a race's cars: race/race-traffic.mjs).
   // `people(point)`: the people near a point (circles with `person`); a car coasting from a hit stops short of them.
   function update(contacts, player, tick = 0, pedestrians = [], others = [], people = () => []) {
-    // (not in a race, which gives its cars as `others` or has put cars off the map: it keeps its course thinly filled; and
-    // not on the waterfront tour, which has cars of its own)
-    driving = player.speed > AHEAD_SPEED && !others.length && !vehicles.some((v) => !v.taken && !v.gone && offMap(v)) && route.nearest(player.x, player.z).dist > TOUR_M;
+    // (a race, which gives its cars as `others` or has put cars off the map, and the waterfront tour keep the traffic they
+    // were tuned with: twelve cars at most, all round the player)
+    const tuned = others.length > 0 || vehicles.some((v) => !v.taken && !v.gone && offMap(v)) || route.nearest(player.x, player.z).dist <= TOUR_M;
+    kept = tuned ? Math.min(ambientCars, AMBIENT_CARS) : ambientCars;
+    driving = !tuned && player.speed > AHEAD_SPEED;
     for (const v of vehicles) {
       if (v.taken) continue;
       if (v.gone) {

@@ -161,13 +161,13 @@ test('two cars that face each other across a junction do not wait for each other
   for (const [k, v] of [a, b].entries()) assert(Math.hypot(v.state.x - from[k].x, v.state.z - from[k].z) > 15, `${v.id} still waits (${v.wait})`);
 });
 
-test('twelve cars are kept round the player, or the number asked for', () => {
-  const inRange = (options) => {
-    const traffic = createTraffic(world, route, roads, intersections, options), player = { x: -8000, z: 4450, heading: 0, speed: 0 };
+test('twelve cars are kept round the player, or the number asked for; on the tour and in a race never more than twelve', () => {
+  const inRange = (options, player = { x: -8000, z: 4450 }, others = []) => {
+    const traffic = createTraffic(world, route, roads, intersections, options);
     let sum = 0;
     for (let i = 1; i <= 60 * 90; i++) {
       traffic.nearby(player);
-      traffic.update([], player, i);
+      traffic.update([], { heading: 0, speed: 0, ...player }, i, [], others);
       if (i > 60 * 60) sum += traffic.vehicles.filter((v) => v.active).length;
     }
     return sum / (60 * 30);
@@ -175,6 +175,9 @@ test('twelve cars are kept round the player, or the number asked for', () => {
   const twelve = inRange(), more = inRange({ ambientCars: 20 });
   assert(twelve > AMBIENT_CARS - 3 && twelve < AMBIENT_CARS + 3, `${twelve.toFixed(1)} cars`);
   assert(more > 17 && more < 23, `${more.toFixed(1)} cars of 20`);
+  const race = inRange({ ambientCars: 20 }, undefined, [{ x: 1e4, z: 1e4 }]), tour = route.at(3900, 0);
+  assert(race < AMBIENT_CARS + 3, `${race.toFixed(1)} cars in a race`);
+  assert.equal(inRange({ ambientCars: 20 }, tour), inRange({}, tour), 'on the tour');
 });
 
 test('the dead ends after a street is blocked are those the whole street graph gives', () => {
