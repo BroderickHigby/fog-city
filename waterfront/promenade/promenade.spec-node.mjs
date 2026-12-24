@@ -18,7 +18,7 @@ import {meshGroundHeight} from '../../src/sim/world.ts';
 import {createCrowd,stepCrowd,crowdDigest,noticeHorn,localHail,resetPassenger,visiblePeople,PROFILE} from './crowd.mjs';
 import {BOARD,ALIGHT,VAULT_OUT} from '../boarding/script.mjs';
 import {curbsideDoorPoint} from '../passenger-door.mjs';
-import {framePoint,makeSurface,solidAt,STRIP_BAND} from './places.mjs';
+import {framePoint,frameProject,makeSurface,solidAt,STRIP_BAND} from './places.mjs';
 
 const read=f=>fs.readFileSync(new URL('../../public/tiles/sf/'+f,import.meta.url));
 const json=f=>JSON.parse(read(f));
@@ -261,6 +261,32 @@ test('in a race nobody steps off the curb at a junction mouth, and after it peop
   let crossed=false;
   for(let t=0;t<60*5&&!crossed;t++){stepCrowd(state,car,null);crossed=w.mode==='cross';}
   assert(crossed,'crossed when the race was over');
+});
+
+test('in a race people jump out of the way along the sidewalk, not onto the road',()=>{
+  // (a cab half on the sidewalk comes at a person who stands between its path and the curb: the road is the nearer way out)
+  const run=(closed)=>{
+    const state=createCrowd(route,world,curbs,{density:.0001});
+    const track=state.tracks.find(t=>t.area==='ferry'&&t.kind==='strip');
+    const w=state.people.find(x=>x.track===track.id)??state.people[0],s=500;
+    Object.assign(w,{track:track.id,run:track.runs.findIndex(r=>s>=r[0]&&s<=r[1]),s,u:.4,uPref:.4,uLine:.4,dir:1,v:0,mode:'stand',dodge:null,leader:-1,mate:-1,jog:false});
+    assert(w.run>=0,'on the sidewalk');
+    const at=framePoint(track.frame,s,w.u,{});w.x=at.x;w.z=at.z;
+    const from=framePoint(track.frame,s-26,1.3,{});
+    let car={...makeCar(from.x,from.z,Math.atan2(from.tx,-from.tz),meshGroundHeight(world,from.x,from.z)),speed:12},least=Infinity,near=Infinity;
+    state.closed=closed;
+    for(let t=0;t<60*4;t++){
+      car=advanceCab(world,car,{throttle:.4,steer:0,brake:0,actions:0});
+      stepCrowd(state,car,null);
+      least=Math.min(least,frameProject(track.frame,w.x,w.z,w.s,14).u);near=Math.min(near,clearOf(car,w));
+    }
+    return {least,near,dodges:w.dodges??0};
+  };
+  const open=run(false),race=run(true);
+  assert(open.dodges>0&&race.dodges>0,'gets out of the way in both');
+  assert(open.least<-.5,'with no race the road is the nearer way out ('+open.least.toFixed(1)+' m)');
+  assert(race.least>-.1,'in a race the sidewalk is ('+race.least.toFixed(1)+' m)');
+  assert(race.near>0,'and nobody is touched ('+race.near.toFixed(2)+' m)');
 });
 
 test('the fare passenger waits at the curb, boards the stopped cab and alights at the drop',()=>{

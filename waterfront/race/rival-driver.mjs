@@ -115,8 +115,8 @@ const WAY = Object.freeze({ ahead: 80, sure: .8 });
  */
 export const PACK_DRIVE = Object.freeze({ queue: 2.5, rejoin: Object.freeze({ clear: 140, share: .6, most: 300 }), top: .16, nosPerS: 7 });
 
-/** Run wide: past the edge of the carriageway less 1.5 m (`past`) and heading out of it by `heading` rad, he comes down to `speed` m/s. */
-export const WIDE = Object.freeze({ past: -1.5, heading: .25, speed: 11 });
+/** Run wide: past the edge of the carriageway less 1.5 m (`past`) and heading out of it by `heading` rad, he comes down to `speed` m/s. The same when he slides (over `slide` rad off the street) toward a wall he meets within `wall` s. */
+export const WIDE = Object.freeze({ past: -1.5, heading: .25, speed: 11, wall: .6, slide: .08 });
 
 /**
  * The spin-out tune: the tyres let go (a low lateral limit), the yaw is the driver model's own
@@ -229,6 +229,19 @@ function wallAt(world, route, s, off) {
     m.set(key, v);
   }
   return v;
+}
+
+/** True when the way he slides now (not the way his nose points) meets a wall within WIDE.wall s, on a stretch without a bend. */
+function slidesToWall({ route, world }, near, c, v) {
+  if (v <= WIDE.speed) return false;
+  const sin = Math.sin(c.heading), cos = Math.cos(c.heading), across = c.lateral ?? 0;
+  const slide = wrap(Math.atan2(sin * c.speed + cos * across, cos * c.speed - sin * across) - route.at(near.s).heading);
+  if (Math.abs(slide) < WIDE.slide || Math.abs(slide) > 1 || slide * near.d <= 0 || Math.abs(turnOf(route, near.s, 0, v * WIDE.wall)) > .3) return false;
+  for (let i = 1; i <= 4; i++) {
+    const way = v * WIDE.wall * i / 4;
+    if (wallAt(world, route, near.s + way * Math.cos(slide), near.d + way * Math.sin(slide))) return true;
+  }
+  return false;
 }
 
 /** The cars around him for the path and the speed caps: ctx.cars (the others in the race), or the player alone. */
@@ -451,6 +464,15 @@ function chooseLine(d, near, v, ctx) {
   // a parked car) he is boxed in and backs up, nose toward the side with the most room.
   const moving = P && (P.speed ?? 0) > 3 && rel !== null && rel > -(2 * CAR.halfLength) && rel < length + 5;
   // (a moving car ahead: he follows it; beside him: he holds his line, door to door)
+  // (door to door on a line that runs into a building he leaves it: the nearest line clear of walls, on the brakes until
+  // his way is clear. Before, he held it at full speed into the corner of the house, 2026-12-24)
+  if (moving && rel <= 2 * CAR.halfLength) {
+    const hold = d.laneNow ?? near.d, toWall = (o) => pathRoom(seen, near, v, o, length, [], margin, slope), wall = toWall(hold);
+    if (wall !== Infinity) {
+      const free = options.filter((o) => toWall(o) === Infinity).sort((x, y) => Math.abs(x - hold) - Math.abs(y - hold))[0];
+      return { lane: free ?? clamp(hold, -room, room), why: 'door', block: { s: near.s + wall + 2 * CAR.halfLength, d: hold, speed: 0 }, boxed: null, slip };
+    }
+  }
   if (moving) return { lane: rel > 2 * CAR.halfLength ? want : d.laneNow ?? near.d, why: rel > 2 * CAR.halfLength ? 'follow' : 'door', block: rel > 2 * CAR.halfLength ? P : null, boxed: null, slip };
   // (in a big field a corner fills up: behind another racer who stands or crawls he waits his turn, or every car of the
   // queue backs into the one behind it and nobody gets out. A racer who stays put is a stopped car again: he goes round.)
@@ -648,7 +670,7 @@ export function daxDrive(d0, ctx) {
   // (eased: he waits for a slower player, the opening race's spread field, field.mjs firstFieldPace. He rolls down to his
   // pace and saves his boost; no other race gives a pace this low, rival-rail.mjs bandPace)
   const eased = (ctx.pace ?? 1) < DAX_DRIVE.eased;
-  const cruise = wide ? WIDE.speed : eased ? Math.max(target, v - 1.5) : firing(b) || v > target + .5 ? tune.boostCeiling : target;
+  const cruise = wide || slidesToWall(ctx, near, c, v) ? WIDE.speed : eased ? Math.max(target, v - 1.5) : firing(b) || v > target + .5 ? tune.boostCeiling : target;
   const a = raceAutopilot(route, c, near, { lateral: DAX_DRIVE.lateral * pace * pace, cruise, lane: d.lane, drift: true, boost: false,
     pips: pipsReady(b), firing: firing(b), drifting: d.rc.drift.phase === 'drift', driftSpeed: st.driftSpeed ?? DAX_DRIVE.driftSpeed,
     brakePlan: st.brake, grip: st.grip,

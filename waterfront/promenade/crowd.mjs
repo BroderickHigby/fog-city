@@ -355,8 +355,9 @@ function dodgeSpot(state,w,v,others){
     if(Number.isNaN(u))continue;
     if(sweepClearance(v,x,z)<PROFILE.margin+.15)continue;
     if(others.some(o=>o!==w&&Math.hypot((o.dodge?o.dodge.tx:o.x)-x,(o.dodge?o.dodge.tz:o.z)-z)<.6))continue;
-    // Sidewalk first: stepping off into the road is the last choice.
-    const cost=d+(k===side?0:4)+Math.abs(a)*.8+(u<-.1?3:0);
+    // Sidewalk first: stepping off into the road is the last choice. While a race has the street (state.closed)
+    // even the farthest free place on the sidewalk comes before the road: the field stops for a person on it.
+    const cost=d+(k===side?0:4)+Math.abs(a)*.8+(u<-.1?(state.closed?12:3):0);
     if(!best||cost<best.cost)best={x,z,cost};
   }
   return best;
