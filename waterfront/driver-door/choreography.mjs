@@ -215,8 +215,9 @@ export function footOf(k, s, m, ground = FLAT) {
   const f = k.feet[s];
   if (f.ref === 'ground') return ground(f.x, m.ankleH, f.z);
   if (f.ref === 'stand') {
-    const c = Math.cos(k.yaw), sn = Math.sin(k.yaw), a = m.standFeet[s];
-    return ground(k.hips.x + c * a[0] - sn * a[2], a[1], k.hips.z + sn * a[0] + c * a[2]);
+    // (at: the shoes stay where the body stood, while the hips move)
+    const from = f.at ?? { x: k.hips.x, z: k.hips.z, yaw: k.yaw }, c = Math.cos(from.yaw), sn = Math.sin(from.yaw), a = m.standFeet[s];
+    return ground(from.x + c * a[0] - sn * a[2], a[1], from.z + sn * a[0] + c * a[2]);
   }
   if (f.ref === 'seat') return [m.seatFeet[s][0] + (f.dx ?? 0), m.seatFeet[s][1], m.seatFeet[s][2] + (f.dz ?? 0)];
   return [f.x, f.y, f.z];

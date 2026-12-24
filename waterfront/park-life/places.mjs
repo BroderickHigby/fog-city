@@ -132,7 +132,7 @@ export const PLAN = [
   { venue: 'east-beach', activity: 'tourist-photo', at: [-5240, -1050], backdrop: [-7380, -1698], route: true },
   { venue: 'east-beach', activity: 'dog-circles', at: [-5290, -1060], route: true },
   { venue: 'roadside', activity: 'phone-pacer', at: [-5420, -965], route: true },
-  { venue: 'roadside', activity: 'picnic', at: [-5520, -945], route: true },
+  { venue: 'roadside', activity: 'picnic', at: [-5520, -952], route: true },
   { venue: 'roadside', activity: 'lawn-sitters', at: [-5650, -928], heading: 0, route: true },
   { venue: 'airfield', activity: 'frisbee', at: [-5900, -880], route: true },
   { venue: 'airfield', activity: 'kite', at: [-5950, -925], heading: -1.2, route: true },

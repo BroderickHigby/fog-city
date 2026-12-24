@@ -364,7 +364,7 @@ for (const [name, brushes] of OPEN_CARS) {
       for (const mode of ['door-in', 'door-out']) {
         const E = mode === 'door-in' ? move.enter : move.leave, deep = {};
         assert(E.duration > 2.6 && E.duration < 3.6, 'a person takes about three seconds');
-        let prev = null, open = 0;
+        let prev = null, open = 0, stood = null;
         for (let i = 0; i <= Math.round(E.duration * FPS); i++) {
           const t = Math.min(E.duration, i / FPS), f = frameOf(mode, t), J = jointsOf(), V = vertices(rider());
           open = Math.max(open, f);
@@ -375,6 +375,11 @@ for (const [name, brushes] of OPEN_CARS) {
           }
           if (prev) assert(maxDelta(V, prev) < 0.215, file + ' jumped ' + (maxDelta(V, prev) * 1000).toFixed(0) + ' mm at ' + mode + ' ' + t.toFixed(2));
           prev = V;
+          // both shoes stand still while the hand pulls the door
+          if (mode === 'door-in' && t > 0.31 && t < 0.71) {
+            stood ??= J;
+            for (const n of ['L_Foot', 'R_Foot']) assert(J[n].distanceTo(stood[n]) < 0.015, file + ' slid ' + n + ' at ' + t.toFixed(2));
+          }
           // legs and body stay clear of the car and of the door as it swings
           const moving = grid(trianglesOf(inDoor, model));
           for (const [a, b] of CHAIN) if (!/Toe0|Hand|Forearm/.test(b)) for (const G of [shell, moving]) for (const h of crossings(G, J[a], J[b])) {

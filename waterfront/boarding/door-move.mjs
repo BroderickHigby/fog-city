@@ -55,10 +55,11 @@ function path(lay) {
 /** Getting in from `start` ({u, z, out}: where the walker stands), ending in the exact seated pose. */
 export function doorInKeys(lay, start = lay.end) {
   const { S, A, onO, onI, upI, overI, insideI, upO, overO, insideO } = path(lay), F0 = lay.face;
-  const B = { u: start.u, z: start.z }, P = mix(B, A, 0.5);
+  const B = { u: start.u, z: start.z }, P = mix(B, A, 0.5), stood = S.g(B);
+  const STILL = { ref: 'stand', at: { x: stood.x, z: stood.z, yaw: S.yaw(start.out) } };
   return fill([
     { t: 0, phase: 'reach', hips: S.g(B), yaw: S.yaw(start.out), lean: 0, side: 0, twist: 0, nod: 0, look: 0, seat: 0, exact: 0, splay: 1,
-      feet: S.feet(STAND, STAND), hands: S.hands(IDLE, IDLE) },
+      feet: S.feet(STILL, STILL), hands: S.hands(IDLE, IDLE) },
     { t: 0.36, phase: 'pull', hips: S.g({ u: B.u - 0.13, z: B.z - 0.13 }, 0.03), yaw: S.yaw(lay.end.out), lean: 0.22, nod: 0.16, twist: S.toward(-0.22), side: S.toward(-0.08), hands: S.hands(null, hand(1, 'handle', 0.8)) },
     { t: 0.52, hips: S.g({ u: B.u - 0.1, z: B.z - 0.14 }, 0.01), lean: 0.14, nod: 0.08, side: 0, hands: S.hands(null, hand(0.72, 'handle', 0.4)) },
     { t: 0.72, hips: S.g(mix(B, A, 0.07)), yaw: S.yaw(-0.35), lean: 0.06, hands: S.hands(null, hand(0, 'handle', 0)) },

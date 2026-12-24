@@ -82,7 +82,7 @@ export function readDoorMove(model, cabin) {
  */
 export function createBoarding({ occupants, door = null, move = null } = {}) {
   if (!occupants?.claimRider) throw TypeError('createBoarding needs the occupants module (claimRider)');
-  let claimed = null, claimedId = null, claimedMode = null, rig = null, from = null, lastT = 0, lastFrame = null, disposed = false, doorView = null;
+  let claimed = null, claimedId = null, claimedMode = null, rig = null, from = null, lastT = 0, lastFrame = null, disposed = false, doorView = null, doorViewOut = false;
   const G = { heading: 0, origin: new T.Vector3(), inv: new T.Matrix4(), groupQ: new T.Quaternion(), upright: new T.Quaternion() };
   const tmp = { hips: [], feet: { L: [], R: [] } };
   const frame = {
@@ -259,10 +259,14 @@ export function createBoarding({ occupants, door = null, move = null } = {}) {
      */
     cameraHint(passenger, atDrop = false, occupied = null) {
       if (move && (claimed || atDrop || ['approaching', 'boarding', 'exiting', 'alighting'].includes(passenger?.state))) {
+        // (asked again when the rider starts to get out: the car has stopped by then)
+        const out = ['exiting', 'alighting'].includes(passenger?.state);
+        if (out && !doorViewOut) doorView = null;
+        doorViewOut = out;
         doorView ??= occupied && EYE_PATH.some(([right, back]) => occupied(right, back)) ? DOOR_CAMERA_OVER : DOOR_CAMERA;
         return doorView;
       }
-      doorView = null;
+      doorView = null; doorViewOut = false;
       if (passenger && (atDrop || ['approaching', 'exiting', 'alighting'].includes(passenger.state))) return CAMERA_HINT;
       return claimed ? CAMERA_HINT : null;
     },
