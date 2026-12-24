@@ -138,7 +138,9 @@ function part({ doc, bin }, primitive) {
   };
   const { accessor, out } = data(primitive.indices);
   const indices = new Uint16Array(out.buffer, accessor.byteOffset, accessor.count);
-  const position = floats(primitive.attributes.POSITION, 3), normal = floats(primitive.attributes.NORMAL, 3), uv = floats(primitive.attributes.TEXCOORD_0, 2);
+  // (normals made unit length in float64: a float32 unit vector is up to 6e-8 off length 1, and near a dot of 1 that
+  // reads as 0.02 degrees)
+  const position = floats(primitive.attributes.POSITION, 3), normal = Float64Array.from(floats(primitive.attributes.NORMAL, 3)), uv = floats(primitive.attributes.TEXCOORD_0, 2);
   for (let v = 0; v < normal.length / 3; v++) {
     const n = Math.hypot(normal[v * 3], normal[v * 3 + 1], normal[v * 3 + 2]);
     for (let k = 0; k < 3; k++) normal[v * 3 + k] /= n;
@@ -146,7 +148,9 @@ function part({ doc, bin }, primitive) {
   return { count: position.length / 3, position, normal, uv, indices };
 }
 
-const POSITION_ERROR = 0.07e-3, NORMAL_DOT = Math.cos(0.1 * Math.PI / 180), UV_ERROR = 1e-4;
+// The limits cab-pack.mjs states: half a grid step (0.061 mm), 0.06 degrees and 2^-14 (6.1e-5). Measured 2026-12-24:
+// 0.061 mm, 0.057 degrees and 6.1e-5.
+const POSITION_ERROR = GEOMETRY.positionStep / 2, NORMAL_DOT = Math.cos(0.06 * Math.PI / 180) - 1e-12, UV_ERROR = 2 ** -14;
 const close = (a, i, b, j) =>
   Math.max(...[0, 1, 2].map(k => Math.abs(a.position[i * 3 + k] - b.position[j * 3 + k]))) <= POSITION_ERROR &&
   [0, 1, 2].reduce((sum, k) => sum + a.normal[i * 3 + k] * b.normal[j * 3 + k], 0) >= NORMAL_DOT &&
