@@ -17,7 +17,7 @@ import { toLocal } from '../../src/geo/project.ts';
 import { fareDirection } from '../fare-arrows.mjs';
 import { OPENING_COURSE, OPENING_SIGHTS, SIGHT_SHOW, sightAt, openingWanted, needsGridPlace } from './opening-course.mjs';
 import { createStyle, stepStyle, multiplier, LABELS } from './combo.mjs';
-import { SHIFT, MOODS, startShift, createShift, tickShift, bookedFare, unbookFare, boarded, styleEvents, settleFare, dropFare, shiftDollars, clockText, mayAskRider } from './fare-run.mjs';
+import { SHIFT, MOODS, startShift, createShift, tickShift, bookedFare, unbookFare, boarded, styleEvents, settleFare, dropFare, shiftDollars, clockText, mayAskRider, shiftCardFits, shiftCardLeaves } from './fare-run.mjs';
 import { createStore } from './store.mjs';
 import { autoName, pickBoard, cleanName, createLocalBoard, OPENING_RECORD } from './board.mjs';
 import { createCoach, stepCoach, readSeen, writeSeen } from './coach.mjs';
@@ -233,9 +233,9 @@ export function attachSticky(ctx) {
     }
   }
   let finishNote = null, finishNoteTimer = 0;
-  function showFinishNote(title, line, instruction) {
+  function showFinishNote(title, line, instruction, kicker = OPENING_COURSE.name) {
     finishNote?.remove(); clearTimeout(finishNoteTimer);
-    finishNote = el('div', { id: 'sticky-finish-note', role: 'status' }, el('small', { textContent: OPENING_COURSE.name }), el('b', { textContent: title }), el('span', { textContent: line }),
+    finishNote = el('div', { id: 'sticky-finish-note', role: 'status' }, el('small', { textContent: kicker }), el('b', { textContent: title }), el('span', { textContent: line }),
       el('i', { textContent: instruction }));
     messages.prepend(finishNote);
     finishNoteTimer = setTimeout(() => { finishNote?.remove(); finishNote = null; }, FINISH_NOTE_MS);
@@ -381,6 +381,11 @@ export function attachSticky(ctx) {
   function endShift() {
     document.body.classList.remove('sticky-shift');
     const { best, isBest } = store.shift(shift.cents, shift.fares.length);
+    if (!shiftCardFits(get())) {
+      showFinishNote('Shift total ' + shiftDollars(shift.cents), shift.fares.length + (shift.fares.length === 1 ? ' fare' : ' fares') + (isBest ? ' · New best!' : ' · best ' + shiftDollars(best)), '', 'Taxi shift');
+      shift = createShift();
+      return;
+    }
     const again = el('button', { className: 'go', textContent: 'Again' }), race0 = el('button', { textContent: 'Race' }), done = el('button', { textContent: 'Drive free' });
     again.onclick = () => beginShift(true);
     race0.onclick = () => { clearCard(); shift = createShift(); startOpening(); };
@@ -395,6 +400,7 @@ export function attachSticky(ctx) {
 
   function fareFrame(g, dt, paused) {
     const fare = g.fare, phase = fare?.phase ?? null, trip = fare?.tripId ?? null;
+    if (card?.dataset.kind === 'sticky-shift-card' && shiftCardLeaves(g)) { clearCard(); shift = createShift(); }
     // a fare offered with no shift on: the shift starts with it (the first fare needs no menu)
     if (!shift.on && !card && trip && (phase === 'pickup' || phase === 'drop')) beginShift(false);
     if (shift.on && seen.againAt !== null && seen.againMs === null && g.target) { seen.againMs = Math.round(performance.now() - seen.againAt); seen.pickupDist.push(Math.round(Math.hypot(g.target.x - g.car.x, g.target.z - g.car.z))); }
