@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { paintedOver } from "./painted-over.ts";
 
 // The loops' cards, notes and Career panel (waterfront/loops): one card at a time, each thing told once, short pages.
 // (Owner, 2026-12-24: "Way too much text and stuff going on on this screen. Remove whatever we don't need. Esp for a
@@ -114,6 +115,20 @@ for (const [shape, use] of Object.entries(SHAPES)) {
       }, shape === "a phone held sideways");
       expect(got.want.length).toBeGreaterThan(12);
       expect(got.order).toEqual(got.want);
+      expect(errors).toEqual([]);
+    });
+
+    test("the menu opens above a note and the cards", async ({ page }) => {
+      const errors = await openLoops(page);
+      await page.evaluate(async () => {
+        const w = window as any;
+        w.__fogLoops.notes.note({ title: "Relic found", line: "7 of 50", kind: "relic", priority: 2 });
+        await w.__frames(3);
+      });
+      await expect(page.locator("#hud-notes")).toContainText("Relic found");
+      await page.evaluate(async () => { document.getElementById("options")!.hidden = false; await (window as any).__frames(3); });
+      expect(await paintedOver(page, "#options")).toEqual([]);
+      await expect(page.locator("#hud-notes")).toContainText("Relic found");
       expect(errors).toEqual([]);
     });
 

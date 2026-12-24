@@ -211,7 +211,9 @@ nav button[aria-expanded="true"] { border-color: var(--gold); color: var(--gold)
   border: 1px solid #d9d9c445;
   border-radius: 10px;
   box-shadow: 0 10px 40px #02080a8c;
-  z-index: 3;
+  /* Above every part of the driving screen (the fare box, notes, cards and results: 20 to 34), under the full-screen
+     pages it opens (the album, the course list, Career: 40 and up). */
+  z-index: 35;
 }
 .opt-group { display: flex; flex-direction: column; gap: 6px; margin: 0; }
 #options h2 {
