@@ -609,7 +609,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     const url = img.currentSrc || img.src;
     // the bytes the load kept (load-time/index.js), else the file again from the HTTP cache
     const blob = img.__fcBlob;
-    delete img.__fcBlob;
+    if (!(capPx > 0)) delete img.__fcBlob; // (a phone: the <img> is shared, load-time/phone-pictures.mjs, and may be worn with other options too)
     if (blob) stats.fromBlob++; else stats.refetched++;
     const bytes = blob ? Promise.resolve(blob) : url && !/^(data:image\/svg|blob:)|\.svg(\?|$)/i.test(url) ? cachedBlob(url) : null;
     const decoded = bytes && !(blob && /svg/i.test(blob.type)) ? bytes.then((b) => decode({ urgent, full: img.naturalWidth * img.naturalHeight * 4, otherWay: capPx > 0 }, b, opts)) : Promise.reject(new Error('no bytes'));

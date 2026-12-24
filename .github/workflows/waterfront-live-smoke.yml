@@ -51,8 +51,11 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # A try that hangs is stopped and tried again after a pause (see the script).
       - if: matrix.browser != 'chrome'
-        run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
+        env:
+          PLAYWRIGHT_TRY_SECONDS: "300"
+        run: bash .github/scripts/playwright-install.sh install --with-deps ${{ matrix.browser }}
       - if: matrix.browser == 'chrome'
         run: google-chrome --version
       - name: Two fresh visitors load, take the wheel and drive

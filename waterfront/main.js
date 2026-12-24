@@ -1631,6 +1631,7 @@ async function start() {
     if (instant) scene.environmentIntensity = reflectionIntensity;
     sky.setWeather(weather, { instant });
     city.setWeather(weather);
+    trails.setWeather(weather);
     bikeShare?.setWeather(weather);
     marinaHouses?.setWeather(weather);
     marinaRestaurants?.setWeather(weather);
@@ -2492,6 +2493,7 @@ async function start() {
     if (crashReset(suspension) || race.autoRejoin?.()) { recover(); return; } // (a flipped car is put back: race/crash-view.js; the prompt: reset-hint/)
     const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle, puddleAt: tirePuddleAt });
     trails.tick(tires, DT);
+    race.setTires(tires);
     const actuator = pad?.vibrationActuator;
     if (
       mode === 'driver' &&
