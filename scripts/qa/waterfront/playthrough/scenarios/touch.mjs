@@ -15,6 +15,7 @@ import { StepFailed, sleep } from '../session.mjs';
 import { TouchPlayer } from '../touch.mjs';
 import { DEVICES, contextFor } from '../touch-core.mjs';
 import { driveFare, shiftEnd, shiftEnded } from './fares.mjs';
+import { COURSES } from './races.mjs';
 
 const dollars = (cents) => '$' + (cents / 100).toFixed(2);
 const PAGE = new URL('../touch.page.js', import.meta.url);
@@ -25,7 +26,7 @@ async function open(s, name, query) {
   // (PT_TOUCH_QUERY='{"thumbhelp":"0"}': an extra address parameter, to compare a game option)
   // (portrait=1: a phone keeps its upright layout; without it an iPhone held upright is asked to turn sideways,
   // index.html #turn-sideways)
-  await s.boot({ ...(name.startsWith('phone') ? { portrait: '1' } : {}), ...query, ...JSON.parse(process.env.PT_TOUCH_QUERY || '{}') });
+  await s.boot({ ...(/^(phone|android)/.test(name) ? { portrait: '1' } : {}), ...query, ...JSON.parse(process.env.PT_TOUCH_QUERY || '{}') });
   // (a player taps once the loading view is gone: before the city's first frame Ride along and Start race are
   // disabled, and the start menu still moves its buttons)
   for (let t0 = Date.now(); !(await s.eval(() => document.body.classList.contains('city-ready'))); ) {
@@ -205,6 +206,59 @@ function goldenPath(name) {
       });
       await menuByTouch(s, 'after the first fare');
       await s.step('No stick stays held after the thumbs lift', async () => sticksAtRest(s, 'after the first visit'));
+    }),
+  };
+}
+
+// ------------------------------------------------------------------ a race of the list by touch
+function race(course, name = 'android-landscape') {
+  const c = COURSES[course];
+  return {
+    id: 'touch-race-' + course, title: `Race ${c.name} by touch (${DEVICES[name].label}): the race button, the list, the race, the result card, back to the fares`,
+    query: { view: c.start }, minutes: 45, ...device(name), page: [PAGE, new URL('./races.page.js', import.meta.url)],
+    run: withHands(async (s) => {
+      const RACING = ['grid', 'countdown', 'racing'];
+      const opened = await s.step('Open the game and tap Drive', async () => {
+        await open(s, name, { view: c.start, raceCars: '20' }); // (a phone's field: race/index.js fieldSizeFor)
+        const problems = await s.hands.look('start menu');
+        await s.hands.tap('#drive');
+        const v = await s.until('the drive to start', (v) => v.mode === 'driver', { sim: 10, wall: 60 });
+        return { bootSeconds: s.bootSeconds, at: { x: Math.round(v.car.x), z: Math.round(v.car.z) }, layoutProblems: problems.length };
+      });
+      if (!opened.ok) return;
+      const picked = await s.step(`Tap the race button and "${c.name}"`, async () => {
+        await s.goal({ kind: 'brake' });
+        await s.until('the car to stand', (v) => Math.abs(v.car.speed) < .5, { sim: 15 });
+        await s.hands.look('driving');
+        await s.hands.tap('#race-start');
+        await s.until('the course list', (v) => v.extra.raceUi?.list, { sim: 5, wall: 30 });
+        const problems = await s.hands.look('race list');
+        await s.quiet('moved', 15);
+        await s.hands.tap('#race-courses button', { text: c.name });
+        const v = await s.until('the race to start', (v) => v.race.phase !== 'idle' && v.race.phase !== 'offered', { sim: 10, wall: 60 });
+        if (v.race.course !== course) throw new StepFailed(`The race is on "${v.race.course}", not "${course}"`);
+        return { layoutProblems: problems.length };
+      });
+      if (!picked.ok) return;
+      const raced = await s.step('Race to the line (auto gas, left stick)', async () => {
+        await s.goal({ kind: 'race', launch: true });
+        await s.until('the green light', (v) => v.race.phase === 'racing', { sim: 90, wall: 300, fail: (v) => (!RACING.includes(v.race.phase) ? `the race went to "${v.race.phase}" before the green light` : null) });
+        let looked = false;
+        const v = await s.drive('the finish line', { kind: 'race' }, (v) => !RACING.includes(v.race.phase), { sim: 900, progress: (v) => v.race.s, stall: 75,
+          fail: (v) => { if (!looked && v.race.s > 400) { looked = true; s.hands.look('racing').catch(() => {}); } return null; } });
+        return { seconds: +v.race.seconds.toFixed(1), metres: Math.round(v.race.s), respawns: v.race.respawns };
+      });
+      if (!raced.ok) return;
+      await s.step('The result card, and back to the fares', async () => {
+        if (course !== 'north') await s.goal({ kind: 'brake', force: .4 });
+        const v = await s.until('the result card', (v) => v.race.phase === 'result' || v.race.phase === 'idle', { sim: course === 'north' ? 200 : 30 });
+        if (v.race.phase !== 'result') throw new StepFailed(`The race went to "${v.race.phase}" with no result card`, { race: v.race });
+        const r = v.race.result, problems = await s.hands.look('result card');
+        await s.hands.tap('#race-back');
+        const after = await s.until('the card to close', (v) => v.race.phase === 'idle', { sim: 8 });
+        return { place: r?.position, of: r?.order?.length, cents: after.earnings.cents, layoutProblems: problems.length };
+      });
+      await s.step('No stick stays held after the thumbs lift', async () => sticksAtRest(s, 'after the race'));
     }),
   };
 }
@@ -404,7 +458,8 @@ function wall() {
 
 // ------------------------------------------------------------------ the thumb rules on each device
 function layout(name) {
-  const turned = { 'phone-landscape': 'phone-portrait', 'phone-portrait': 'phone-landscape', 'ipad-landscape': 'ipad-portrait', 'ipad-portrait': 'ipad-landscape' }[name];
+  const turned = { 'phone-landscape': 'phone-portrait', 'phone-portrait': 'phone-landscape', 'ipad-landscape': 'ipad-portrait', 'ipad-portrait': 'ipad-landscape',
+    'android-landscape': 'android-portrait', 'android-low-landscape': 'android-portrait', 'android-portrait': 'android-landscape' }[name];
   return {
     id: 'touch-layout-' + name, title: `Thumb rules on ${DEVICES[name].label}: menu, race, fare, card, Menu, turned`, query: { opening: '1' }, minutes: 30, ...device(name),
     run: withHands(async (s) => {
@@ -474,9 +529,10 @@ function layout(name) {
 // (the device, the touch boot and the touch record: the Presidio run by touch, presidio-run.mjs, uses them too)
 export { device as touchDevice, open as openByTouch, withHands };
 export const scenarios = [
-  goldenPath('phone-landscape'), goldenPath('phone-portrait'),
+  goldenPath('phone-landscape'), goldenPath('phone-portrait'), goldenPath('android-landscape'),
   ...Object.entries(FARE_STARTS).map(([k, n]) => fares(k, n)),
   ...Object.entries(RIDE_STARTS).map(([k, n]) => ride(k, n)),
   wall(),
-  ...['phone-landscape', 'phone-portrait', 'ipad-landscape', 'ipad-portrait'].map(layout),
+  ...['phone-landscape', 'phone-portrait', 'ipad-landscape', 'ipad-portrait', 'android-landscape', 'android-low-landscape', 'android-portrait'].map(layout),
+  ...Object.keys(COURSES).map((course) => race(course)),
 ];
