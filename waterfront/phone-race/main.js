@@ -15,7 +15,8 @@
 import * as T from 'three';
 import { countWaits } from './ahead.mjs';
 import { createPhoneRace, DT, HZ, RULES } from './race.mjs';
-import { FILES, readPhoneRace } from './data/read.mjs';
+import { DATA } from './data/files.js';
+import { FILES, FINE, readPhoneRace } from './data/read.mjs';
 import { addReflection, createScene, createSky, loadSurfaces } from './scene.js';
 import { loadStreet } from './street.js';
 import { createPlayerCar, shadowPicture, shrinkPictures, PLAYER_RIG } from './cars.js';
@@ -59,7 +60,6 @@ import { drawEveryKind, newPrograms, onePass, steadyShadows, warmUp } from './wa
 
 const query = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
 const number = (key, fallback) => { const v = Number(query.get(key)); return query.has(key) && Number.isFinite(v) ? v : fallback; };
-const DATA = import.meta.glob('./data/*.{json,bin}', { eager: true, query: '?url', import: 'default' });
 const STREET = new URL(document.querySelector('meta[name="street"]')?.content ?? './street/', document.baseURI).href; // (the website's build gives it another name: build.mjs --web)
 const minutes = number('minutes', 0), shadows = query.get('shadows') !== '0'; let drives = query.get('drive') === '1'; // (drives: a test, until its minutes are over)
 // On this street every rival drives one of the two sports cars, each in the driver's own color: two models instead of five
@@ -87,7 +87,7 @@ addEventListener('error', (e) => { if (hud.screen === 'load') fail(e.error ?? e.
 addEventListener('unhandledrejection', (e) => { if (hud.screen === 'load') fail(e.reason); });
 
 const file = async (name, how) => {
-  const response = await fetch(DATA[`./data/${name}`]);
+  const response = await fetch(DATA[`./${name}`]);
   if (!response.ok) throw new Error(`${response.status} ${name}`);
   return response[how]();
 };
@@ -102,8 +102,9 @@ async function boot() {
   const step = (name, more) => { trace.step(name, more); ready = steps[name] ?? ready; bar(); };
   if (ahead) { ahead.here(bar); loadPicture(); shadowPicture(4); peoplePicture(); } // (these come as pictures, not as files: ask for them now)
 
-  const [pack, boundary, street, raceFile] = await Promise.all([file(FILES[0], 'arrayBuffer').then((b) => new Uint8Array(b)), ...FILES.slice(1).map((name) => file(name, 'json'))]);
-  const data = readPhoneRace({ pack, boundary, street, race: raceFile });
+  const bytes = (name) => file(name, 'arrayBuffer').then((b) => new Uint8Array(b));
+  const [pack, boundary, street, raceFile, fine] = await Promise.all([bytes(FILES[0]), ...FILES.slice(1).map((name) => file(name, 'json')), DATA[`./${FINE}`] ? bytes(FINE) : null]);
+  const data = readPhoneRace({ pack, fine, boundary, street, race: raceFile });
   const race = createPhoneRace(data, { seed: number('seed', 1), cars: Math.max(2, Math.min(RULES.most, number('cars', RULES.cars))), parked: query.get('looks') === '0' ? [] : PARKED.rows });
   // (a test drive remembers nothing)
   const remembered = () => { try { return createResults(drives ? null : localStorage); } catch { return createResults(null); /* storage is optional */ } };

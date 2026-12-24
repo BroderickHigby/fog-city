@@ -1,14 +1,13 @@
 // The course whose street is baked: every 5 m its place, height, heading and the metres to both curbs (phone-route.mjs makes it).
-import fs from 'node:fs';
-import { FILES, readPhoneRace } from '../../../waterfront/phone-race/data/read.mjs';
+// FC_COURSE names it (phone-course.mjs).
+import { readCourse } from '../phone-course.mjs';
 
-const read = (name) => fs.readFileSync(new URL(`../../../waterfront/phone-race/data/${name}`, import.meta.url));
-const [pack, boundary, street, route] = FILES.map(read);
+const files = readCourse();
 
 /** { step, length, points: [[x, z, y, heading, left, right, lane], ...] } */
-export const COURSE = JSON.parse(route);
+export const COURSE = files.race;
 /** The part of the city's map that the race itself uses. */
-export const RACE = readPhoneRace({ pack: new Uint8Array(pack), boundary: JSON.parse(boundary), street: JSON.parse(street), race: COURSE });
+export const RACE = files.data;
 
 const CELL = 200, cells = new Map(), key = (i, j) => `${i},${j}`;
 for (const [x, z] of COURSE.points) { const at = key(Math.floor(x / CELL), Math.floor(z / CELL)); if (!cells.has(at)) cells.set(at, []); cells.get(at).push([x, z]); }

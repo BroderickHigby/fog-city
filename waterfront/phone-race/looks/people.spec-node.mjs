@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { FILES, readPhoneRace } from '../data/read.mjs';
 import { createRails, openings } from '../rails.mjs';
-import { BACK_FINISH } from '../way-back.mjs';
 import { createWalk, personOf } from './people-walk.mjs';
 
 const read = (name) => readFileSync(new URL(name, import.meta.url)), rows = JSON.parse(read('./people.json')).rows, people = rows.map(personOf);
@@ -36,7 +35,7 @@ test('people see the race at the start, at the finish and at the corners', () =>
 });
 test('the last yards of both races have people with their hands up, on both sides where there is a sidewalk', () => {
   const fans = people.filter((p) => p.clip === 'cheer' || p.clip === 'fist').map((p) => beside(p.x, p.z)), count = (a, b, side) => fans.filter((f) => f.s > a && f.s < b && f.lat * side > 0).length;
-  assert.ok(count(race.finish.s - 25, race.finish.s + 15, 1) > 15); for (const side of [-1, 1]) assert.ok(count(BACK_FINISH - 60, BACK_FINISH + 40, side) > 25);
+  assert.ok(count(race.finish.s - 25, race.finish.s + 15, 1) > 15); for (const side of [-1, 1]) assert.ok(count(race.back - 60, race.back + 40, side) > 25);
   assert.ok(fans.every((f) => f.over < 5.5), 'close to the road');
 });
 test('two people never stand in the same place', () => {

@@ -2,6 +2,7 @@
 // Two meshes and one 512 px picture. All the paint is drawn in the shader from three numbers a corner carries: metres
 // from the right curb, metre of the race, and metres to the next crossing. So it stays sharp close up and costs no memory.
 import * as T from 'three';
+import { BIKES_END } from '../here.mjs';
 import { STONE, bands } from './concrete.mjs';
 import { crossings, curbShape, finder, inPieces, roadShape } from './road-shape.mjs';
 import { drawStretches } from '../stretches.mjs';
@@ -27,7 +28,6 @@ float dash( float s, float on, float period, float px ) {
 }`;
 
 const CURB_M = 420; // further away a curb is thinner than a pixel
-const BIKES_END = 2026; // metre of the race where the bike lane ends: the road gets too narrow for it
 const ROAD = /* glsl */ `
 #define BIKES_END ${BIKES_END}.
 float d = vRoad.x, s = vRoad.y, ahead = vRoad.z, code = abs( vRoad.w ), width = mod( code, 100. );

@@ -8,22 +8,31 @@ export const EASE = Object.freeze({
   step: 4,      // metres between two points of the line
   reach: 22,    // a bend is spread over so many metres each way, twice
   corner: .3,   // radians: a turn sharper than this is a corner of the race
+  gentle: 70,   // metres: a bend with a larger radius is no corner. Cars, help and rails follow the street there
   clear: 6,     // metres before and after a corner that stay the street's own
   close: .01,   // metres between the line and the straight pieces it is made of
-  // Across this crossing the line goes straight from metre to metre, and only then the bends are spread.
-  straight: Object.freeze([Object.freeze([1800, 1874])]),
 });
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-/** The sharp turns of a route: [{ a, b, h1, h2, turn }]: from metre a to b the heading goes from h1 to h2 (turn above 0: to the right). */
-export function bends(route, sharp = EASE.corner) {
-  const heading = (s) => route.at(s).heading, out = [];
-  for (let s = 6, last = null; s < route.length - 6; s++) {
-    if (Math.abs(wrap(heading(s + 1) - heading(s))) < .06) continue;
-    if (last && s - last.b < 22) last.b = s; else out.push(last = { a: s, b: s });
+/**
+ * The sharp turns of a route: [{ a, b, h1, h2, turn }]: from metre a to b the heading goes from h1 to h2 (turn above 0: to the right).
+ * Turns less than 22 m apart are one corner, and so is one with a small turn the other way right after it. A street that turns
+ * hard to the left and then to the right again has two corners.
+ */
+export function bends(route, sharp = EASE.corner, gentle = EASE.gentle) {
+  const heading = (s) => route.at(s).heading, runs = [];
+  for (let s = 6; s < route.length - 6; s++) {
+    const turn = wrap(heading(s + 1) - heading(s)), last = runs.at(-1);
+    if (Math.abs(turn) < .06) continue;
+    if (last && s - last.b < 22 && turn * last.turn > 0) { last.b = s; last.turn += turn; } else runs.push({ a: s, b: s, turn });
   }
-  return out.map(({ a, b }) => ({ a: a - 1, b: b + 2 })).map(({ a, b }) => ({ a, b, h1: heading(a), h2: heading(b), turn: wrap(heading(b) - heading(a)) })).filter((it) => Math.abs(it.turn) > sharp);
+  const corners = [];
+  for (const run of runs) {
+    const last = corners.at(-1), other = last && run.turn * last.turn < 0;
+    if (last && run.a - last.b < (other ? 18 : 22) && !(other && Math.min(Math.abs(run.turn), Math.abs(last.turn)) > .5)) { last.b = run.b; last.turn += run.turn; } else corners.push({ ...run });
+  }
+  return corners.map(({ a, b }) => ({ a: a - 1, b: b + 2 })).map(({ a, b }) => ({ a, b, h1: heading(a), h2: heading(b), turn: wrap(heading(b) - heading(a)) })).filter((it) => Math.abs(it.turn) > sharp && it.b - it.a < Math.abs(it.turn) * gentle);
 }
 
 /** The mean of `values` (one a metre) over `w(i)` metres each way. */
@@ -34,14 +43,16 @@ function spread(values, w) {
 }
 
 /**
- * `route` (route.mjs makeRoute) with the easy line in place of the street's middle. New: shift(s): how many metres the line
- * is to the right of the middle, and street(s).width is less by twice that, so nobody leaves the street on the near side.
+ * `route` (route.mjs makeRoute) with the easy line in place of the street's middle. straight: [[from, to], ...] (route.json): there
+ * the line goes straight from metre to metre, and only then the bends are spread: across a crossing where the street moves aside.
+ * New: shift(s): how many metres the line is to the right of the middle, and street(s).width is less by twice that, so nobody
+ * leaves the street on the near side.
  */
-export function easyLine(route, E = EASE) {
-  const n = Math.floor(route.length) + 1, corners = bends(route, E.corner).filter((c) => !E.straight.some(([a, b]) => c.b > a && c.a < b));
+export function easyLine(route, straight = [], E = EASE) {
+  const n = Math.floor(route.length) + 1, corners = bends(route, E.corner).filter((c) => !straight.some(([a, b]) => c.b > a && c.a < b));
   const free = (s) => corners.reduce((least, c) => Math.min(least, Math.max(c.a - E.clear - s, s - c.b - E.clear, 0)), Infinity), reach = Float64Array.from({ length: n }, (_, s) => Math.min(E.reach, free(s) / 2));
   const raw = Array.from({ length: n }, (_, s) => {
-    const cut = E.straight.find(([a, b]) => s > a && s < b);
+    const cut = straight.find(([a, b]) => s > a && s < b);
     if (!cut) return route.at(s);
     const p = route.at(cut[0]), q = route.at(cut[1]), t = (s - cut[0]) / (cut[1] - cut[0]);
     return { x: p.x + (q.x - p.x) * t, z: p.z + (q.z - p.z) * t };

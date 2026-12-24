@@ -7,7 +7,9 @@
 // The race street itself has a road of its own (looks/road.js), and new pieces stand in for some houses and things (looks/): the city's stay out.
 import fs from 'node:fs';
 import { readCapture, shapeOf, WALL_STREAMS } from './capture-read.mjs';
+import { NOW } from '../phone-course.mjs';
 import { COURSE, fromCourse, RACE } from './course.mjs';
+import { offTheRoad } from './off-the-road.mjs';
 import { createCorners } from './pack-corners.mjs';
 import { packPictures } from './pack-pictures.mjs';
 import { finder } from '../../../waterfront/phone-race/looks/road-shape.mjs';
@@ -34,13 +36,18 @@ for (let t = 0; t < n; t++) {
 say(count(), 'of them have a new piece in their place');
 // The city's road, paint and patches between the curbs go. What reaches in from outside lies below the new road.
 const nearCourse = finder(COURSE), EDGE = .12, INSIDE = .3;
-function onRoad(o) {
-  const [x, y, z] = [pos[o], pos[o + 1], pos[o + 2]], place = nearCourse(x, z);
+/** How far a place lies inside the curbs (metres, below 0 outside), or null beyond the ends of the course. */
+function insideCurbs(x, z) {
+  const place = nearCourse(x, z);
   if (!place || place.s < .01 || place.s > COURSE.length - .01) return null;
   const i = Math.min(COURSE.points.length - 2, Math.max(0, Math.floor(place.s / COURSE.step))), more = place.s / COURSE.step - i, [left, right] = [4, 5].map((k) => COURSE.points[i][k] + (COURSE.points[i + 1][k] - COURSE.points[i][k]) * more);
-  if (place.lat < -left - EDGE || place.lat > right + EDGE) return null;
+  return Math.min(place.lat + left, right - place.lat);
+}
+function onRoad(o) {
+  const [x, y, z] = [pos[o], pos[o + 1], pos[o + 2]], within = insideCurbs(x, z);
+  if (within === null || within < -EDGE) return null;
   const ground = meshGroundHeight(RACE.world, x, z);
-  return y < ground + .6 ? { ground, inside: place.lat > -left + INSIDE && place.lat < right - INSIDE } : null;
+  return y < ground + .6 ? { ground, inside: within > INSIDE } : null;
 }
 const before = count(); let lowered = 0;
 for (let t = 0; t < n; t++) {
@@ -50,6 +57,21 @@ for (let t = 0; t < n; t++) {
   else corners.forEach((o, k) => { if (on[k]?.inside && pos[o + 1] > on[k].ground + .1) { pos[o + 1] = on[k].ground + .1; lowered++; } });
 }
 say(count() - before, 'lie on the race street,', lowered, 'corners are lower now');
+// Where the race has the whole street, nothing stands between the curbs: whole things go, and of what was joined to one long shape what lies there.
+const between = (x, z) => insideCurbs(x, z) > INSIDE, standing = NOW.whole ? seen.trees.filter(({ m }) => !between(m[12], m[14])) : seen.trees;
+if (NOW.whole) {
+  const LOW = 2, FOOT = .6, things = new Map(), each = (t, use) => { for (const o of [9 * t, 9 * t + 3, 9 * t + 6]) use(pos[o], pos[o + 1], pos[o + 2]); }, before = count();
+  for (let t = 0; t < n; t++) {
+    if (!/^(kit|leaf|far|glass)$/.test(partAt(t).cls)) continue;
+    if (!things.has(partOf[t])) things.set(partOf[t], { part: partOf[t], lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9], sum: [0, 0, 0] });
+    const it = things.get(partOf[t]); each(t, (...p) => p.forEach((v, k) => { it.lo[k] = Math.min(it.lo[k], v); it.hi[k] = Math.max(it.hi[k], v); }));
+  }
+  for (let t = 0; t < n; t++) { const it = things.get(partOf[t]); if (it) each(t, (x, y, z) => { if (y < it.lo[1] + FOOT) [x, z, 1].forEach((v, k) => { it.sum[k] += v; }); }); }
+  const list = [...things.values()]; for (const it of list) { it.foot = [it.sum[0] / it.sum[2], it.sum[1] / it.sum[2]]; it.up = it.lo[1] - meshGroundHeight(RACE.world, ...it.foot); }
+  const { off, long } = offTheRoad(list, between), away = new Set([...off].map((i) => list[i].part)), joined = new Set([...long].map((i) => list[i].part));
+  for (let t = 0; t < n; t++) { if (away.has(partOf[t])) gone[t] = 1; else if (joined.has(partOf[t])) { let on = true; each(t, (x, y, z) => { on &&= between(x, z) && y < meshGroundHeight(RACE.world, x, z) + LOW; }); if (on) gone[t] = 1; } }
+  say(off.size, 'things stood on the race street,', seen.trees.length - standing.length, 'trees;', count() - before, 'triangles');
+}
 
 // --- the pictures, by how much of the view they cover ---
 const KIT = new Set(['kit', 'over', 'decal', 'leaf', 'glass']), shows = { colors: new Map(), bumps: new Map() };
@@ -59,7 +81,7 @@ function areaOf(t) {
   return Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx) / 2;
 }
 for (let t = 0; t < n; t++) if (!gone[t] && KIT.has(partAt(t).cls) && partAt(t).uv) { const m = materialAt(t); if (m.maps.map || m.maps.normalMap) show(m, areaOf(t) / Math.max(8, fromCourse(pos[9 * t], pos[9 * t + 2])) ** 2 * 64); }
-const kinds = new Set(seen.trees.map((tree) => tree.kind)), treeShapes = capture.shapes.flatMap((head) => {
+const kinds = new Set(standing.map((tree) => tree.kind)), treeShapes = capture.shapes.flatMap((head) => {
   const [, kind, lod, part] = head.name.match(/sf:foliage\/sf:foliage:([\d.]+):(\d):(bark|leaves)$/) ?? [];
   return kinds.has(kind) ? [{ head, kind, lod, part, m: capture.materials.get(head.mats[0]) }] : [];
 });
@@ -101,7 +123,7 @@ for (let start = 0, end; start < order.length; start = end) {
   corners.end({ lo: seenLo >>> 0, hi: seenHi >>> 0, near: { n: 1, t: 2, f: 0 }[where[0]] });
 }
 // Trees: each form once, and the places where it stands.
-const trees = { kinds: {}, places: seen.trees.map(({ kind, m, c, lo: a, hi: b }) => [kind, a, b, c ?? null, ...[0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14].map((i) => +m[i].toFixed(4))]) };
+const trees = { kinds: {}, places: standing.map(({ kind, m, c, lo: a, hi: b }) => [kind, a, b, c ?? null, ...[0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14].map((i) => +m[i].toFixed(4))]) };
 for (const { head, kind, lod, part, m } of treeShapes) {
   const { index, a } = shapeOf(capture, head), corners = cornersOf(part === 'bark' ? 'treeBark' : 'treeLeaf'), length = index?.length ?? a.position.count, wide = a.color?.size, color = m.color ?? [1, 1, 1], of = ({ data }, i, items) => Array.from(data.subarray(items * i, items * i + items));
   corners.begin();

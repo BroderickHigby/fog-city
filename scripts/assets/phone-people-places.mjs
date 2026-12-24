@@ -12,7 +12,6 @@ import { bends, createRails, openings } from '../../waterfront/phone-race/rails.
 import { crossings, curbShape } from '../../waterfront/phone-race/looks/road-shape.mjs';
 import { palmPlaces } from '../../waterfront/phone-race/looks/palm-shape.mjs';
 import { thingPlaces } from '../../waterfront/phone-race/looks/things-shape.mjs';
-import { BACK_FINISH } from '../../waterfront/phone-race/way-back.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
 
 const CELL = 2, BODY = { half: .34, from: .22, to: 1.85 }, REACH = 46; // metres
@@ -199,7 +198,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   // tower. They stand in groups of up to five on both sides, close to the road. (Left of Marina Boulevard is the other half of the road.)
   const fan = () => pick(['cheer', 'cheer', 'fist']), group = (at, side) => some(5, at - 2.2, at + 2.2, (s) => stand(s, side, fan()));
   report.fansThere = [-30, -20, -11, -3, 6].map((more) => group(FINISH + more, 1));
-  report.fansBack = [-1, 1].map((side) => [30, 18, 7, -5, -17, -30].map((more) => group(BACK_FINISH + more, side)));
+  report.fansBack = [-1, 1].map((side) => [30, 18, 7, -5, -17, -30].map((more) => group(race.back + more, side)));
   fs.writeFileSync(out, `{\n"description": "People beside the phone race, from scripts/assets/phone-people-places.mjs. stand: [kind, body, motion, x, z, y, heading, own moment]; walk and run: [kind, body, 0, x, z, y at the start, x, z at the end, own moment, how much higher the floor is along the way, in cm]",\n"rows": [\n${rows.map((row) => JSON.stringify(row)).join(',\n')}\n]\n}\n`);
   console.log(rows.length, 'people', JSON.stringify(report));
 }

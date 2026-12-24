@@ -5,11 +5,11 @@ import test from 'node:test';
 import { createPhoneRace, HZ } from './race.mjs';
 import { FILES, readPhoneRace } from './data/read.mjs';
 import { easyLine } from './easy-line.mjs';
-import { backCourse, backFinish, BACK_FINISH, turnedRoute, turnedRows } from './way-back.mjs';
+import { backCourse, backFinish, turnedRoute, turnedRows } from './way-back.mjs';
 
 const [pack, boundary, street, race] = FILES.map((name, i) => { const bytes = fs.readFileSync(new URL('./data/' + name, import.meta.url)); return i ? JSON.parse(bytes) : new Uint8Array(bytes); });
 const data = readPhoneRace({ pack, boundary, street, race }), rows = JSON.parse(fs.readFileSync(new URL('./looks/parked.json', import.meta.url))).rows;
-const line = easyLine(data.route), back = turnedRoute(line), { length } = line, turn = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+const line = easyLine(data.route, data.race.straight), back = turnedRoute(line), { length } = line, turn = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 
 test('the turned street is the same street: every place is where it was, seen from the other side', () => {
   assert.equal(back.length, length);
@@ -25,12 +25,12 @@ test('the turned street is the same street: every place is where it was, seen fr
 
 test('it begins where the way there ends, and ends before the Ferry Building', () => {
   const { start, finish, gates } = backCourse(data.race, length), way = backFinish(data.race), at = back.at(finish);
-  assert.equal(start, length - data.race.finish.s); assert.equal(finish, length - BACK_FINISH);
+  assert.equal(start, length - data.race.finish.s); assert.equal(finish, length - data.race.back);
   assert.ok(gates.length > 4 && gates.every((s, i) => s > (gates[i - 1] ?? start) + 300 && s < finish - 100), gates.join());
   assert.ok(Math.hypot(way.x - at.x, way.z - at.z) < 2 && turn(way.heading, at.heading) < .1, 'the finish line lies across the road, and one drives toward it');
-  const there = data.race.points[BACK_FINISH / data.race.step];
+  const there = data.race.points[data.race.back / data.race.step];
   assert.deepEqual([way.left, way.right], [there[5], there[4]], 'left and right change sides');
-  assert.ok(!rows.some((row) => row.from < BACK_FINISH + 3 && row.to > BACK_FINISH - 3), 'no parked car stands under the arch');
+  assert.ok(!rows.some((row) => row.from < data.race.back + 3 && row.to > data.race.back - 3), 'no parked car stands under the arch');
 });
 
 test('the rows of parked cars are the same cars on the other side', () => {
@@ -54,7 +54,7 @@ test('a race there, and a race back: it starts and ends once each, and the stree
   }
   assert.deepEqual(seen, ['go', 'finish']); assert.equal(backs, 0, 'nobody had to be put back on the road');
   assert.ok(it.seconds > 90 && it.seconds < 240, `${it.seconds.toFixed(1)} s`);
-  assert.ok(Math.abs(it.metre - BACK_FINISH) < 6, `it ends at metre ${it.metre.toFixed(0)}`);
+  assert.ok(Math.abs(it.metre - data.race.back) < 6, `it ends at metre ${it.metre.toFixed(0)}`);
   assert.ok(it.rivals.every((r) => r.d.progress.best > length - 900), 'the others are not far away');
   it.again();
   assert.equal(it.back, true, 'the same way again'); assert.equal(it.phase, 'count');

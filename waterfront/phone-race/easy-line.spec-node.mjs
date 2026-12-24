@@ -8,7 +8,7 @@ import { speedFor } from './help.mjs';
 import { courseOf } from './race.mjs';
 
 const [pack, boundary, street, race] = FILES.map((name, i) => { const bytes = fs.readFileSync(new URL('./data/' + name, import.meta.url)); return i ? JSON.parse(bytes) : new Uint8Array(bytes); });
-const data = readPhoneRace({ pack, boundary, street, race }), middle = data.route, line = easyLine(middle), { start, finish } = courseOf(data);
+const data = readPhoneRace({ pack, boundary, street, race }), middle = data.route, line = easyLine(middle, race.straight), { start, finish } = courseOf(data);
 const apart = (s) => { const a = middle.at(s), b = line.at(s); return Math.hypot(a.x - b.x, a.z - b.z); };
 
 test('the car brakes for the six corners that a driver sees, and nowhere else', () => {
@@ -39,5 +39,5 @@ test('its metres are the street\'s, and a place on it is found again', () => {
     const p = line.at(s, d), q = line.nearest(p.x, p.z);
     assert.ok(Math.abs(q.s - s) < .3 && Math.abs(q.d - d) < .05, `${s} m, ${d}: found at ${q.s.toFixed(2)}, ${q.d.toFixed(2)}`);
   }
-  assert.equal(EASE.straight.length, 1);
+  assert.equal(race.straight.length, 1);
 });

@@ -6,6 +6,7 @@
 // parts (scripts/assets/phone-street-web.mjs), and a page that asks for the files of the start itself (ahead.mjs).
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { build } from 'vite';
 import { readyCars } from '../../scripts/assets/phone-cars.mjs';
+import { NOW } from '../../scripts/assets/phone-course.mjs';
 import { askAhead } from './ahead.mjs';
 import { joinSongs, SONGS } from './songs.mjs';
 
@@ -50,6 +52,16 @@ const lighter = {
   async resolveId(id, from) { if (/\/car\/[\w-]+\.glb\?url$/.test(id) && from) { const file = path.resolve(path.dirname(from), id.split('?')[0]), copy = carAt(file); if (copy !== file) return `${copy}?url`; } return null; },
   load(id) { const at = path.relative(top, id.split('?')[0]).split(path.sep).join('/'), found = NEVER_RUN.find(([file]) => file === at); return found ? found[1] : null; },
 };
+/** Another course (FC_COURSE) keeps its files in a folder of its own beside this one's: gate/looks/parked.json stands in for looks/parked.json, and what it does not have is this one's. */
+const own = path.join(top, NOW.folder), isOwn = own !== path.join(root, '/'), inOwn = (file) => { const at = path.relative(root, file), mine = path.join(own, at); return isOwn && !at.startsWith('..') && existsSync(mine) ? mine : null; };
+const ofTheCourse = {
+  name: 'small-race-course', enforce: 'pre',
+  resolveId(id, from) {
+    if (!isOwn || !from || !/^\.{1,2}\//.test(id)) return null;
+    const [file, how = ''] = id.split(/(?=\?)/), mine = inOwn(path.resolve(path.dirname(from.split('?')[0]), file));
+    return mine && mine !== from.split('?')[0] ? mine + how : null;
+  },
+};
 /** `import { radio, songs } from 'virtual:radio'`: the address of the file with all songs, and [{ from: seconds, loud }, ...]. */
 const oneRadio = {
   name: 'small-race-one-radio', resolveId: (id) => (id === 'virtual:radio' ? `\0${id}` : null),
@@ -64,7 +76,7 @@ const oneRadio = {
 await fs.mkdir(outDir, { recursive: true });
 if ((await fs.readdir(outDir)).length) throw Error('The output folder must be empty: ' + outDir);
 await build({
-  configFile: false, root, publicDir: false, base: './', logLevel: 'warn', plugins: [lighter, oneRadio],
+  configFile: false, root, publicDir: false, base: './', logLevel: 'warn', plugins: [ofTheCourse, lighter, oneRadio],
   build: {
     outDir, emptyOutDir: false, reportCompressedSize: false, target: 'es2022', chunkSizeWarningLimit: 4000,
     ...(process.env.FC_PROFILE_BUILD ? { minify: false } : {}),
@@ -75,7 +87,7 @@ for (const file of PUBLIC_FILES) await copy(carAt(path.join(top, 'public', file)
 const engines = JSON.parse(await fs.readFile(path.join(top, 'public/audio/engine/manifest.json'), 'utf8'));
 for (const file of await fs.readdir(path.join(top, 'public/audio/engine/v8'))) await copy(path.join(top, 'public/audio/engine/v8', file), path.join(outDir, 'city-assets/audio/engine/v8', file));
 if (!engines.sets?.v8) throw Error('The engine sounds have no v8 set');
-const street = process.env.FC_PHONE_STREET ?? path.join(root, 'street');
+const street = process.env.FC_PHONE_STREET ?? path.join(own, 'street');
 if (web) await forVisitors();
 else for (const file of ['street-list.json', 'street-shapes.bin', 'street-pictures.bin']) await copy(path.join(street, file), path.join(outDir, 'street', file));
 

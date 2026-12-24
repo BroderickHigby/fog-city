@@ -17,7 +17,7 @@ const rails = createRails(data, route, { parked: rows }), world = railedWorld(da
 const WIDTH = { sedan: 1.99, 'compact-hatch': 1.89, 'utility-suv': 1.95 };
 
 test('the rails run beside the whole course without a sharp corner', () => {
-  assert.equal(bends(route).length, 8);
+  assert.equal(bends(route).length, 7);
   for (const line of rails.sides) for (let i = 2; i < line.length; i++) {
     const [a, b, c] = [line[i - 2], line[i - 1], line[i]];
     if (b.s < 25 || b.s > course.finish + 60) continue;

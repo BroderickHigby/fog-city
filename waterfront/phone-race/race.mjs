@@ -117,7 +117,7 @@ export function fightOf(lead, want, left, push = RULES.push) {
 }
 
 /** The course the race modules drive, from route.json. `back`: the way back (way-back.mjs); `line`: the line the cars drive (easy-line.mjs). */
-export function courseOf({ route, race }, { back = false, line = easyLine(route) } = {}) {
+export function courseOf({ route, race }, { back = false, line = easyLine(route, race.straight) } = {}) {
   const way = windowedRoute(back ? turnedRoute(line) : line), { start, finish, gates } = back ? backCourse(race, route.length) : { start: race.start.s, finish: race.finish.s, gates: race.gates };
   return Object.freeze({ id: back ? 'phone-back' : 'phone', opening: true, name: race.name, route: way, start, finish, gates: Object.freeze([...gates]), length: finish - start,
     lapLength: finish - start, closed: false, pace: 1, startPose: way.at(start), boostSpots: courseBoostSpots(way, start, finish) });
@@ -125,7 +125,7 @@ export function courseOf({ route, race }, { back = false, line = easyLine(route)
 
 /** `parked`: the rows of parked cars (looks/parked.json); without them the parking lanes are free. */
 export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULES.pace, push = RULES.push, tune = RACE_TUNES.riptide, parked = [], field: F = RULES.field } = {}) {
-  const { curbs } = data, { length } = data.route, line = easyLine(data.route), ground = (x, z) => meshGroundHeight(data.world, x, z), curb = (x, z) => curbs.contact(x, z), there = courseOf(data, { line });
+  const { curbs } = data, { length } = data.route, line = easyLine(data.route, data.race.straight), ground = (x, z) => meshGroundHeight(data.world, x, z), curb = (x, z) => curbs.contact(x, z), there = courseOf(data, { line });
   // (the race drives between its rails; the world of `data`, which the camera looks at, stays without them)
   const rails = createRails(data, there.route, { parked }), world = railedWorld(data.world, rails.buildings);
   const entries = fieldOf(cars).map((it) => ({ ...it, drive: Object.freeze({ ...it.drive, brake: Math.max(RULES.brakes, it.drive.brake ?? 0) }) })), big = cars >= F.from;

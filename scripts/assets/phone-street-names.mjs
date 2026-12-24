@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MeshoptEncoder } from 'meshoptimizer';
+import { readCourse } from './phone-course.mjs';
 import { openStreet } from './phone-street-file.mjs';
 import { prepareStreetDetail } from '../../waterfront/world.mjs';
 
@@ -120,7 +121,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (!dir || !out || path.resolve(dir) === path.resolve(out)) throw new Error('usage: phone-street-names.mjs STREET_DIR OUT_DIR (another folder)');
   const read = (file) => JSON.parse(fs.readFileSync(new URL(`../../${file}`, import.meta.url)));
   const { signs: { corners } } = prepareStreetDetail({ furniture: read('public/tiles/sf/street-furniture.json'), markings: read('public/tiles/sf/street-markings.json'), signs: read('public/tiles/sf/street-signs.json') }); // (with the posts where the game puts them)
-  const { signs, names } = await packNames(dir, out, { records: corners, route: read('waterfront/phone-race/data/route.json').points });
+  const { signs, names } = await packNames(dir, out, { records: corners, route: readCourse().race.points });
   const far = new Set(signs.filter(({ name }) => !names.includes(name && words(name))).map(({ name }) => name));
   console.log(`${signs.length / 4} name signs. In the picture: ${names.join(', ')}\nplain green: ${[...far].join(', ')}`);
 }
