@@ -80,16 +80,23 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
 
       # Chromium runs every e2e test (SwiftShader WebGL); Firefox and WebKit run the
-      # cross-engine determinism tests.
+      # cross-engine determinism tests. The system package part (apt) hung for 30 minutes on
+      # 2026-12-24 until the job limit cancelled the job, so the script stops a try that hangs
+      # and tries again after a pause (.github/scripts/playwright-install.sh). A normal run takes
+      # about a minute.
       - name: Install Playwright browsers with system dependencies
         id: browsers
         if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.browser-cache.outputs.cache-hit != 'true' }}
-        run: pnpm exec playwright install --with-deps chromium firefox webkit
+        timeout-minutes: 28
+        env:
+          PLAYWRIGHT_TRY_SECONDS: "360"
+        run: bash .github/scripts/playwright-install.sh install --with-deps chromium firefox webkit
 
       - name: Install Playwright system dependencies (browsers from cache)
         id: browser-deps
         if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.browser-cache.outputs.cache-hit == 'true' }}
-        run: pnpm exec playwright install-deps chromium firefox webkit
+        timeout-minutes: 22
+        run: bash .github/scripts/playwright-install.sh install-deps chromium firefox webkit
 
       - name: Check waterfront at a nested URL
         if: ${{ !cancelled() && steps.waterfront-build.outcome == 'success' && steps.browsers.outcome != 'failure' && steps.browser-deps.outcome != 'failure' }}
@@ -158,16 +165,23 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
 
       # Chromium runs every e2e test (SwiftShader WebGL); Firefox and WebKit run the
-      # cross-engine determinism tests.
+      # cross-engine determinism tests. The system package part (apt) hung for 30 minutes on
+      # 2026-12-24 until the job limit cancelled the job, so the script stops a try that hangs
+      # and tries again after a pause (.github/scripts/playwright-install.sh). A normal run takes
+      # about a minute.
       - name: Install Playwright browsers with system dependencies
         id: browsers
         if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.browser-cache.outputs.cache-hit != 'true' }}
-        run: pnpm exec playwright install --with-deps chromium firefox webkit
+        timeout-minutes: 28
+        env:
+          PLAYWRIGHT_TRY_SECONDS: "360"
+        run: bash .github/scripts/playwright-install.sh install --with-deps chromium firefox webkit
 
       - name: Install Playwright system dependencies (browsers from cache)
         id: browser-deps
         if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.browser-cache.outputs.cache-hit == 'true' }}
-        run: pnpm exec playwright install-deps chromium firefox webkit
+        timeout-minutes: 22
+        run: bash .github/scripts/playwright-install.sh install-deps chromium firefox webkit
 
       # E2E_REQUIRE (repository variable, Settings > Secrets and variables > Actions > Variables)
       # lists prerequisites that must be present, so their tests fail instead of skipping: set
