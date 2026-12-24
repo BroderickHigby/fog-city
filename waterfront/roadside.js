@@ -316,10 +316,12 @@ export function createRoadside(scene, route, world, curbs, roads) {
     };
     hydrantLayer.info = () => ({ loaded: true, ...shown });
   }).catch((error) => { console.warn('[roadside] hydrant layer failed to load', error); });
+  let cityLamps = null;
   const lampFalls = {
-    topple: (prop,dx,dz) => fallViews[prop.style]?.topple(prop,dx,dz) ?? false,
-    reset() { for (const view of Object.values(fallViews)) view.reset(); },
-    update(dt) { for (const view of Object.values(fallViews)) view.update(dt); },
+    // (a lamp with no style is one of the city's posts: city-lamps/)
+    topple: (prop,dx,dz) => (prop.style ? fallViews[prop.style] : cityLamps)?.topple(prop,dx,dz) ?? false,
+    reset() { for (const view of Object.values(fallViews)) view.reset(); cityLamps?.reset(); },
+    update(dt) { for (const view of Object.values(fallViews)) view.update(dt); cityLamps?.step(dt); },
   };
   const breakables=createBreakableProps(lampFalls);
   function nearby(car) {
@@ -335,6 +337,10 @@ export function createRoadside(scene, route, world, curbs, roads) {
         }
       }
     for (const prop of propsNear(world, car.x, car.z, 9)) {
+      const obstacle = breakables.obstacle(prop, car);
+      if (obstacle) out.push(obstacle);
+    }
+    for (const prop of cityLamps?.obstacles(car, 9) ?? []) {
       const obstacle = breakables.obstacle(prop, car);
       if (obstacle) out.push(obstacle);
     }
@@ -383,6 +389,10 @@ export function createRoadside(scene, route, world, curbs, roads) {
     update,
     reset,
     hydrants: hydrantLayer,
+    /** The lamps drawn here, and the mast's model for the city's other streets (city-lamps/), which hands itself back. */
+    lampFixtures: fixtures.filter((f) => f.kind === 'lamp'),
+    mastParts: () => lampModels.parts('mast'),
+    setCityLamps(layer) { cityLamps = layer; },
     cones: () =>
       cones.map((c) => ({
         id: c.body.key,
