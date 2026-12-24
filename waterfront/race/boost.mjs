@@ -1,22 +1,23 @@
 // Race Dax, milestone M3: the boost meter (race plan 2.4 "Boost", 2.1 "Launch", target 24).
 // Pure: no three.js, no DOM, no clock. One step per sim tick (60 Hz).
 //
-// The meter has four pips of 25 units. One fresh press of the boost button fires one burst: 25
+// The meter holds eight pips (bottles) of 25 units: every bottle taken counts (owner, 2026-12-24: "if I have 8 bottles,
+// shouldn't I be able to use all 8"; it held four). The HUD shows a rack of four and the number of the rest. One fresh press of the boost button fires one burst: 25
 // units over 1.0 s. A press during a burst queues one more. A held button does not chain bursts,
-// so a player who holds Shift as the gas spends one pip, not the meter. With an empty meter the
-// button does nothing more (Shift is still full gas in the race key map).
+// so a player who holds Shift spends one pip, not the meter. With an empty meter the
+// button does nothing (owner, 2026-12-24): Shift is no gas pedal, and the HUD's bottles flash red.
 // The first 0.3 s hits hardest. Race-car raises the drive limit with road speed so a burst can
 // still overtake at 102 mph. Thrust fades in the last 2 m/s and lateral grip drops 8% while firing.
-// Gains: boost cell +25, gold cell fills the meter, drift +10 per s, slipstream +5 per s (within
+// Gains: boost cell +25, gold cell +100, drift +10 per s, slipstream +5 per s (within
 // 25 m behind another car and 2 m sideways), a near miss +5, a good launch +25.
 
 export const BOOST = Object.freeze({
-  pip: 25, pips: 4, max: 100,
-  burstSeconds: 1, thrust: 14, punch: 32, punchSeconds: .3, lateralScale: .92,
+  pip: 25, pips: 8, max: 200, rack: 4,
+  burstSeconds: 1, thrust: 16, punch: 38, punchSeconds: .3, lateralScale: .92,
   fullDriveSpeed: 36, // m/s. Ease into the extra drive off the line.
   gains: Object.freeze({ cell: 25, gold: 100, driftPerS: 10, slipPerS: 5, nearMiss: 5, launch: 25 }),
-  // m/s, all within CAR.speedCap. The taxi reaches 134 mph, the Spider 139.
-  ceiling: Object.freeze({ taxi: 60, longshore: 61, riptide: 62 }),
+  // m/s, all within CAR.quickCap. The taxi reaches 170 mph, the Spider 174.
+  ceiling: Object.freeze({ taxi: 76, longshore: 77, riptide: 78 }),
 });
 
 export function createBoost(units = 0) {

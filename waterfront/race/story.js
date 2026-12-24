@@ -82,8 +82,8 @@ export function createStory(deps) {
   /** The race showed a caption (index.js say): speak it, and count it for the gap between lines. */
   function said(who, text, tick) { voice = heard(voice, tick); speak(who, text); }
   /** An event of the race asks for a line: returns its text (index.js says it) or null. */
-  function line(trigger, tick, askedAt = tick) {
-    const r = request(voice, trigger, tick, askedAt);
+  function line(trigger, tick, askedAt = tick, scene = undefined) {
+    const r = request(voice, trigger, tick, askedAt, scene);
     voice = r.voice;
     if (r.line) log.push({ tick, trigger, id: r.line.id });
     if (log.length > 80) log.shift();

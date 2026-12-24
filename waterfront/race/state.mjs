@@ -77,6 +77,14 @@ export const LINES = Object.freeze({
   forfeit: ['Leaving early? I\'ll take that as a thousand.'],
   cancel: ['Race off. Nobody saw that.'],
 });
+/**
+ * Dax's line at the end of a race run without the $1,000 stake (a ladder prize, a rematch): the card says
+ * "You pay $500", so he must not say a thousand. Another of his recorded lines, or null: he says nothing.
+ */
+export function lineAtTheEnd(text, stake) {
+  if (stake || !/thousand|grand/i.test(text)) return text;
+  return LINES.heWins.includes(text) ? LINES.heLeads[1] : LINES.youWin.includes(text) ? LINES.youWin[2] : null;
+}
 const pick = (list, n) => list[((n % list.length) + list.length) % list.length];
 
 /** The phases from the offer to the result card in which F, E, fares and ride-along are locked. */

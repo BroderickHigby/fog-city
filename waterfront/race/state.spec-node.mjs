@@ -283,3 +283,11 @@ test('"Honk to race Dax (H)" is not shown while a fare or the street blocks a ra
   assert.equal(noticeOpen(state, 'foot'), false);
   assert.equal(noticeOpen(state, null), true);
 });
+
+test('Dax names a thousand only when the race was run for it', async () => {
+  const { lineAtTheEnd, LINES } = await import('./state.mjs');
+  for (const text of [...LINES.heWins, ...LINES.youWin, ...LINES.forfeit]) {
+    assert.equal(lineAtTheEnd(text, true), text);
+    assert.doesNotMatch(lineAtTheEnd(text, false) ?? '', /thousand|grand/i);
+  }
+});
