@@ -347,7 +347,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         pay('move', moveText(e, f?.name.split(' ')[0]));
         if (e.type !== 'pass' || e.units) audio()?.raceChime?.('move');
       }
-      if (!lastStretch && finish - you.best < 400) { lastStretch = true; pay('stretch', 'Last 400 m'); }
+      if (!lastStretch && finish - you.best < 400) { lastStretch = true; pay('stretch', 'Last quarter mile'); }
     }
     spunNow = []; touchedRival = false; boostFired = null;
   }
@@ -1198,6 +1198,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (!pickCourse(...p.args) && !worldPick) rematch = null;
     },
     locked: () => locked(state),
+    /** The opening race is on: every car the player can bring drives with the taxi's race tune there, so it stays a fight. */
+    openingOn: () => Boolean(course.opening) && locked(state),
     brakesHeld: () => brakesHeld(state) || story.brakesHeld(),
     racing: () => racing(state),
     openingActive: () => Boolean(course.opening && locked(state)),

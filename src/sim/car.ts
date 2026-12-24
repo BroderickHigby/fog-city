@@ -331,6 +331,8 @@ export function boxHit(
   g: Readonly<{ nx: number; nz: number; x: number; z: number }>,
   restitution: number,
   friction: number,
+  /** The bodies give way by turning too where the hit is off their middles (a rigid body): a smaller push, more spin. */
+  rigid = false,
 ): { vx: number; vz: number; kick: number; contact: CarContact } | null {
   const nx = g.nx;
   const nz = g.nz;
@@ -339,7 +341,11 @@ export function boxHit(
   const vn = rvx * nx + rvz * nz;
   if (vn >= 0) return null;
   // (A prop hit below its break speed does not give: an immovable body.)
-  const inv = 1 / self.mass + (body.breakSpeed !== undefined && -vn < body.breakSpeed ? 0 : 1 / body.mass);
+  let inv = 1 / self.mass + (body.breakSpeed !== undefined && -vn < body.breakSpeed ? 0 : 1 / body.mass);
+  if (rigid && body.breakSpeed === undefined) {
+    const a = (g.x - self.x) * nz - (g.z - self.z) * nx, b = (g.x - body.x) * nz - (g.z - body.z) * nx;
+    inv += (a * a) / (self.mass * self.k2) + (b * b) / (body.mass * CAR.yawK2);
+  }
   const j = ((1 + restitution) * -vn) / inv;
   const tx = -nz;
   const tz = nx;
@@ -597,7 +603,8 @@ export function stepCar(
   vz = speed * fz + lateral * rz;
   const moveVx=reference?reference.dx/DT:vx,moveVz=reference?reference.dz/DT:vz;
   const travel = Math.sqrt(moveVx * moveVx + moveVz * moveVz) * DT;
-  const n = clamp(Math.ceil(travel / 0.3), 1, 6);
+  // (half steps for the player's quick car over 80 mph: at 0.3 m a thin wall can be stepped over)
+  const n = clamp(Math.ceil(travel / (tireContact?.quick && travel > 0.6 ? 0.15 : 0.3)), 1, 8);
   // Buildings block the body between its wheels plus the step it can climb onto a roof, and
   // its top (it passes under a structure higher than that).
   const colY = c.y + ROOF_STEP_M;
@@ -609,6 +616,8 @@ export function stepCar(
   let impactPerson = false;
   // (race tune: the sine of the angle the hardest hit came in at, for the race wall rule)
   const race = Boolean(tireContact?.race);
+  // The rigid-body rules of a hit on another car (2026-12-24): a race car and the player's quick car.
+  const rigid = race || Boolean(tireContact?.quick);
   let impactSin = 1;
   // Speed removed into walls and buildings this tick (their normal impulse, per unit mass).
   let scrape = 0;
@@ -673,12 +682,20 @@ export function stepCar(
           impactPerson = false;
           impactSin = -vn / Math.max(1e-9, Math.sqrt(rvx * rvx + rvz * rvz));
         }
-        if (hit) {
+        if (hit && rigid && body.breakSpeed === undefined) {
+          // (the closing speed that is left goes into the body, so the two keep their momentum: before, the car lost it
+          // and nothing got it, up to 39% of a race car's by where in the tick they met)
+          const j = -vn / (1 / CAR.mass + 1 / body.mass), at = contacts.indexOf(hit);
+          vx += (j / CAR.mass) * nx;
+          vz += (j / CAR.mass) * nz;
+          const jx = hit.j * hit.nx + hit.jt * hit.tx + j * nx, jz = hit.j * hit.nz + hit.jt * hit.tz + j * nz;
+          contacts[at] = { ...hit, j: jx * hit.nx + jz * hit.nz, jt: jx * hit.tx + jz * hit.tz };
+        } else if (hit) {
           vx -= vn * nx;
           vz -= vn * nz;
         } else {
           const h = box
-            ? boxHit({ mass: CAR.mass, k2: CAR.yawK2, x: metX, z: metZ, vx, vz }, body, box, CAR.bodyRestitution, race ? RACE_CONTACT.bodyFriction : CAR.boxFriction)!
+            ? boxHit({ mass: CAR.mass, k2: CAR.yawK2, x: metX, z: metZ, vx, vz }, body, box, CAR.bodyRestitution, race ? RACE_CONTACT.bodyFriction : CAR.boxFriction, rigid)!
             : bodyHit({ mass: CAR.mass, k2: CAR.yawK2, x, z, vx, vz }, body, res.circle!, res.nx, res.nz, CAR.bodyRestitution)!;
           if (race && body.breakSpeed !== undefined) {
             // Race tune: a prop that breaks costs at most propLoss of the speed and spins by propKick.
@@ -786,8 +803,8 @@ export function stepCar(
   if (grounded && c.airTicks > 0) {
     // Touchdown: how fast the car was falling relative to the ground under it.
     landingSpeed = Math.max(0, groundRate - vyB);
-    if (race) {
-      // Race tune: a soft landing costs nothing, a hard one at most landingLoss of the speed.
+    if (rigid) {
+      // Race tune, and the quick car outside a race: a soft landing costs nothing, a hard one at most landingLoss of the speed.
       const loss = landingSpeed <= RACE_CONTACT.landingFree ? 0 : Math.min(RACE_CONTACT.landingLoss, 0.01 * (landingSpeed - RACE_CONTACT.landingFree));
       speed *= 1 - loss;
       lateral *= 1 - loss;

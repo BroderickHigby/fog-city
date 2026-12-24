@@ -32,7 +32,7 @@ test('the real waterfront connects Ferry Building through the Presidio to Crissy
     const pos=route.nearest(car.x,car.z),signal=drivingRule(rules,state,intersections.controls,pos.s,car.speed,t+1),passenger=fareTarget(fare);
     const stop=signal&&(!passenger||signal.s<passenger.s)?signal:null,waiting=!!stop&&Math.abs(stop.s-pos.s)<4&&Math.abs(car.speed)<1;
     if(waiting&&stop.kind==='signal')signalsWaited.add(stop.node);
-    const input=tourInput(route,car,pos,stop??passenger,followingSpeed(car,traffic.vehicles)),fixtures=propsNear(world,car.x,car.z,9).map(p=>({x:p.x,z:p.z,r:p.r,person:false}));
+    const input=tourInput(route,car,pos,stop??passenger,followingSpeed(car,traffic.vehicles,17,{route,pos,lane:route.lane(pos.s)})),fixtures=propsNear(world,car.x,car.z,9).map(p=>({x:p.x,z:p.z,r:p.r,person:false}));
     const contacts=[],advanced=advanceCab(world,car,input,[...fixtures,...parked.nearby(car),...traffic.nearby(car)],contacts,.88*susp.traction),result=stepCurb(advanced,susp,curb.contact,DT,car);
     parked.update(contacts);traffic.update(contacts,result.car,t+1);
     car=result.car;susp=result.suspension;fare=updateFare(fare,car,DT,waiting);

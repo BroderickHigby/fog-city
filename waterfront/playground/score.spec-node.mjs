@@ -20,14 +20,14 @@ test('landing grades: clean, hard, rough, rolled', () => {
 test('jump points grow with distance and air; a clean par jump wins gold, half of it bronze', () => {
   assert.equal(jumpPoints(10, 0.5), 120);
   assert.ok(jumpPoints(20, 1) > jumpPoints(10, 0.5));
-  assert.equal(jumpScore({ dist: 24, air: 1.2, land: { landingSpeed: 2 } }, 24).medal, 'gold');
-  assert.equal(jumpScore({ dist: 12, air: 0.6, land: { landingSpeed: 2 } }, 24).medal, 'bronze');
-  assert.equal(jumpScore({ dist: 24, air: 1.2, land: { landingSpeed: 9 } }, 24).medal, 'bronze'); // (a rough landing halves it)
+  assert.equal(jumpScore({ dist: 33, air: 1.45, land: { landingSpeed: 2 } }, 24).medal, 'gold');
+  assert.equal(jumpScore({ dist: 16, air: 0.7, land: { landingSpeed: 2 } }, 24).medal, 'bronze');
+  assert.equal(jumpScore({ dist: 33, air: 1.45, land: { landingSpeed: 9 } }, 24).medal, 'bronze'); // (a rough landing halves it)
   assert.equal(jumpScore({ dist: 3, air: 0.2, land: {} }, 24).medal, null);
 });
 
 test('trial: par is the route at cruise speed; faster scores more; medals by time', () => {
-  assert.equal(trialPar(1600), 100);
+  assert.equal(trialPar(2100), 100);
   const atPar = trialScore(100, 100), slow = trialScore(130, 100), fast = trialScore(90, 100);
   assert.equal(atPar.score, 1000);
   assert.ok(fast.score > atPar.score && slow.score < atPar.score);
@@ -40,8 +40,8 @@ test('drift rate needs slip and speed; trap and photo and delivery medals', () =
   assert.equal(driftRate(30, 3), 0);
   assert.ok(driftRate(30, 15) > driftRate(20, 15));
   assert.equal(driftScore(1600).medal, 'gold');
-  assert.equal(trapScore(30).medal, 'silver'); // 67 mph
-  assert.equal(trapScore(15).medal, null);
+  assert.equal(trapScore(45).medal, 'silver'); // 101 mph
+  assert.equal(trapScore(30).medal, null);
   assert.equal(photoScore(3, 3, 100).medal, 'gold');
   assert.equal(photoScore(1, 3, 100).score, 300);
   assert.equal(deliveryScore(5, 5, 40, true).score, 1300);

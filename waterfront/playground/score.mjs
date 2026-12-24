@@ -17,11 +17,13 @@ export function landing({ landingSpeed = 0, roll = 0, pitch = 0, yawOff = 0 } = 
 /** Jump points: 10 a metre of distance plus 40 a second of air, times the landing. */
 export const jumpPoints = (dist, air, factor = 1) => Math.round((Math.max(0, dist) * 10 + Math.max(0, air) * 40) * factor);
 
+const JUMP_REACH = 1.35;
 export function jumpScore({ dist, air, land }, par) {
   const l = landing(land);
   const score = jumpPoints(dist, air, l.factor);
   // (the medals: par is the test distance from the marker's run-up; its air is about dist / 20 m/s)
-  const ref = jumpPoints(par, par / 20);
+  // (JUMP_REACH: the quick car of 2026-12-24 takes the same run-up about a sixth faster, so it flies a third further)
+  const ref = jumpPoints(par * JUMP_REACH, par * JUMP_REACH / 23);
   return { score, medal: medalFor(score, [ref * 0.4, ref * 0.7, ref * 0.95]), detail: `${dist.toFixed(1)} m, ${air.toFixed(2)} s air · ${l.label}` };
 }
 
@@ -44,7 +46,7 @@ export function driftScore(points) {
 
 export function trapScore(speed) {
   const mph = speed * MPH, score = Math.round(mph * 10);
-  return { score, medal: medalFor(mph, [45, 60, 72]), detail: Math.round(mph) + ' mph through the gate' };
+  return { score, medal: medalFor(mph, [70, 92, 110]), detail: Math.round(mph) + ' mph through the gate' };
 }
 
 export function photoScore(found, total, secondsLeft) {

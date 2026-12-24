@@ -69,6 +69,13 @@ export interface TireContact {
   arcadeCab?: boolean;
   /** With arcadeCab: a turn holds what a road tyre can (ARCADE_CORNER). Absent: the older, stronger grip, bit for bit. */
   roadTyres?: boolean;
+  /**
+   * A very quick car (owner, 2026-12-24: 0 to 60 mph in 1.5 to 2 s). The extra pull and braking come on top of
+   * the tyres' own budget, so full gas does not take the steering away. `pull`: forward acceleration on full gas, m/s^2, up to
+   * `full` m/s and falling with speed above it; `top`, `kickdownTop`: where it ends, m/s; `brake`: m/s^2 more on the foot
+   * brake; `grip`: a multiple of the turn's grip. Absent: as before, bit for bit.
+   */
+  quick?: { pull: number; full: number; top: number; kickdownTop: number; brake: number; grip: number };
   /** Keep the waterfront taxi in contact with the drivable surface over crests. */
   followRoad?: boolean;
   /**
@@ -104,6 +111,7 @@ export function stepReferenceDriving(c: Readonly<CarState>, input: Readonly<SimI
   let heading=c.heading,speed=c.speed,lateral=c.lateral,yawRate=c.yawRate,steer=c.steer,grip=c.grip,dx=0,dz=0;
   const mu=clamp(traction,0,1),drift=version>=BRAKE_DRIFT_VERSION;
   const arcade = contact?.arcadeCab === true, roadTyres = arcade && contact?.roadTyres === true;
+  const quick = contact?.quick, turnGrip = quick?.grip ?? 1;
   const front = contact ? contact.capacity[0] + contact.capacity[1] : 0;
   const rear = contact ? contact.capacity[2] + contact.capacity[3] : 0;
   const tireLimit = contact ? Math.min(REFERENCE_DRIVE.grip * mu, front + rear) : REFERENCE_DRIVE.grip * mu;
@@ -147,6 +155,18 @@ export function stepReferenceDriving(c: Readonly<CarState>, input: Readonly<SimI
       yawRate += Math.sign(forward) * (right - left) * contact.halfTrack / contact.yawK2 * H;
       next = forward + (tireAcceleration - REFERENCE_DRIVE.drag * forward * Math.abs(forward)) * H;
     }
+    if (quick && !handbrake) {
+      const load = Math.min(mu, (front + rear) / REFERENCE_DRIVE.grip), v = Math.abs(forward);
+      if (input.throttle > 0 && pedal === 0 && forward > -.05) {
+        // (full lock keeps half of the pull, so the nose still comes round)
+        const top = contact!.kickdown ? quick.kickdownTop : quick.top;
+        const pull = quick.pull * load * Math.min(1, quick.full / Math.max(quick.full, v)) * input.throttle * (1 - .5 * Math.abs(input.steer));
+        const drag = REFERENCE_DRIVE.rolling + REFERENCE_DRIVE.drag * v * v;
+        next = Math.max(next, Math.min(top, v + (pull - drag) * H));
+      } else if (contact!.serviceBrake && forward > 0 && pedal > 0) {
+        next = Math.max(0, next - quick.brake * load * pedal * Math.min(1, v / 3) * (1 - .4 * Math.abs(input.steer)) * H);
+      }
+    }
     const available=Math.sqrt(Math.max(0,tireLimit*tireLimit-tireAcceleration*tireAcceleration));
     let lateralGrip=available*(.55+.45*grip),steeringGrip=lateralGrip;
     if(drift && !(contact?.serviceBrake && input.brake>0) && (!arcade || handbrake)) {
@@ -172,7 +192,7 @@ export function stepReferenceDriving(c: Readonly<CarState>, input: Readonly<SimI
     // At parking-to-street speeds reverse steering can swing the nose briskly.
     const reverseTurn = arcade && next < 0 ? Math.min(1, -next/4) : 0;
     const slideGain = arcade ? 1 + .90*roadSpeed + .72*reverseTurn : 1;
-    const cornerGain = roadTyres ? 1 + ARCADE_CORNER.gain*turnSpeed + .72*reverseTurn : slideGain;
+    const cornerGain = roadTyres ? (1 + ARCADE_CORNER.gain*turnSpeed)*turnGrip + .72*reverseTurn : slideGain;
     if (arcade) lateralGrip *= slideGain;
     const turn=REFERENCE_DRIVE.wheelbase*REFERENCE_DRIVE.cornering*cornerGain;
     const lock=datan(turn/Math.max(next*next,turn/dtan(REFERENCE_DRIVE.steerLock)));
@@ -181,7 +201,7 @@ export function stepReferenceDriving(c: Readonly<CarState>, input: Readonly<SimI
     // existing sideways momentum before demanding another full-rate turn.
     const slipRatio = Math.min(1, Math.abs(sideways) / Math.max(2, Math.abs(forward) * .18));
     const cornerCapacity = arcade && !handbrake
-      ? Math.min(steeringGrip*(roadTyres ? 1 + ARCADE_CORNER.hold + .72*reverseTurn : cornerGain), lateralGrip*(.94 - .40*slipRatio)) : steeringGrip*(arcade ? 1.38 : 1);
+      ? Math.min(steeringGrip*(roadTyres ? (1 + ARCADE_CORNER.hold)*turnGrip + .72*reverseTurn : cornerGain), lateralGrip*(.94 - .40*slipRatio)) : steeringGrip*(arcade ? 1.38 : 1);
     const yawLimit=cornerCapacity/Math.max(2,Math.abs(next));
     const targetYaw=clamp(next*dtan(steer)/REFERENCE_DRIVE.wheelbase,-yawLimit,yawLimit);
     if(kick) {

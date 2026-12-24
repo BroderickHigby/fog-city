@@ -47,9 +47,9 @@ function rolling(s, v, seed = 3) {
 test('alone he runs leg 1 at a fair pace: about the rail pace, drifting the tight corners, with no reset', () => {
   const r = alone(seedOf('race-1'));
   assert.ok(r.dax.progress.best >= finish, 'finished: ' + r.dax.progress.best.toFixed(0));
-  // (alone, with one burst: about 2:54; the race test driver on the race taxi runs about 2:45 to
+  // (since the quick launch of 2026-12-24 about 2:35; before, alone, with one burst: about 2:54; the race test driver on the race taxi runs about 2:45 to
   // 2:55 since the Embarcadero's median jogs were joined, and the band gives him up to 5% when behind)
-  assert.ok(r.t > 165 && r.t < 190, 'leg 1 in ' + r.t.toFixed(1) + ' s');
+  assert.ok(r.t > 140 && r.t < 190, 'leg 1 in ' + r.t.toFixed(1) + ' s');
   assert.ok(r.dax.rc.drift.count >= 3, 'drifts: ' + r.dax.rc.drift.count);
   assert.equal(r.dax.resets, 0);
   assert.ok(r.dax.mistakes.length >= 3, 'seeded mistakes: ' + r.dax.mistakes.length);
@@ -58,7 +58,7 @@ test('alone he runs leg 1 at a fair pace: about the rail pace, drifting the tigh
 });
 
 test('his mistakes come from the race seed: the same seed, the same race; another seed, another', () => {
-  const a = alone(seedOf('s:1'), 1500), b = alone(seedOf('s:1'), 1500), c = alone(seedOf('s:2'), 1500);
+  const a = alone(seedOf('s:1'), 2400), b = alone(seedOf('s:1'), 2400), c = alone(seedOf('s:2'), 2400);
   assert.deepEqual(a.dax.mistakes, b.dax.mistakes);
   assert.equal(a.dax.car.x, b.dax.car.x);
   assert.notDeepEqual(a.dax.mistakes.map((m) => m.kind + m.t), c.dax.mistakes.map((m) => m.kind + m.t));
@@ -69,7 +69,7 @@ test('his mistakes come from the race seed: the same seed, the same race; anothe
  * right, at `v` m/s, steering at a point `aim` m beside his rear axle. Both cars step as the game
  * steps them (Dax first, then the player's car, which meets his body; its contacts on him are his).
  */
-function ram({ s = 600, daxV = 24, v = 33, back = 9, side = 2.2, aim = 0, ticks = 60 * 8 }) {
+function ram({ s = 600, held = true, daxV = 24, v = 33, back = 9, side = 2.2, aim = 0, ticks = 60 * 8 }) {
   let d = rolling(s, daxV);
   const p0 = route.at(s - back, targetOffset(s) + side);
   let car = { ...makeCar(p0.x, p0.z, p0.heading, ground(p0.x, p0.z)), speed: v };
@@ -78,7 +78,8 @@ function ram({ s = 600, daxV = 24, v = 33, back = 9, side = 2.2, aim = 0, ticks 
   const trace = [];
   let hit = null, spun = false, contactTicks = 0;
   for (let i = 0; i < ticks; i++) {
-    const r = stepDax(d, base);
+    // (held near daxV until the hit: at full pace the quick car drives away from the ram)
+    const r = stepDax(d, hit || !held ? base : { ...base, pace: daxV / DAX_DRIVE.top });
     d = r.dax;
     // the player's car: full gas at a point beside Dax's rear axle until the first contact, then straight on and brake
     const fx = Math.sin(d.car.heading), fz = -Math.cos(d.car.heading), rx = -fz, rz = fx;
@@ -124,7 +125,7 @@ test('a tap from behind pushes him on and does not spin him; a side swipe turns 
   const tap = ram({ s: 700, daxV: 22, v: 30, back: 9, side: 0, aim: 0, ticks: 60 * 4 });
   assert.ok(tap.hit && !tap.spun, 'no spin from a rear tap');
   assert.ok(tap.hit.after.speed > tap.hit.before.speed, 'pushed on: ' + tap.hit.before.speed.toFixed(2) + ' to ' + tap.hit.after.speed.toFixed(2));
-  const swipe = ram({ s: 800, daxV: 24, v: 30, back: 4, side: 2.4, aim: 3, ticks: 60 * 5 });
+  const swipe = ram({ s: 800, held: false, daxV: 24, v: 30, back: 4, side: 2.4, aim: 3, ticks: 60 * 5 });
   assert.ok(swipe.hit, 'the swipe met him');
   assert.ok(Math.abs(swipe.hit.after.lateral - swipe.hit.before.lateral) > .3, 'turned aside');
   const end = swipe.trace.at(-1);
@@ -325,7 +326,8 @@ test('the watchdog: driving but getting nowhere (a circle after a spin), he is p
 
 test('the watchdog beside the player (owner, 2026-12-03: the rivals stayed stuck and the race was won by default): he waits watch.holds looks, then is put back in sight', () => {
   let d = rolling(1100, 12);
-  d = { ...d, progress: { ...d.progress, best: 1700 } };
+  // (1,500 m ahead of him: the quick car makes up 600 m by itself while he waits)
+  d = { ...d, progress: { ...d.progress, best: 2600 } };
   let reset = null, t = 0;
   const W = DAX_DRIVE.watch;
   for (; t < 40 && !reset; t += dt) {

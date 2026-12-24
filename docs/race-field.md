@@ -67,13 +67,17 @@ ten places, so a single race says little:
 
 A person's first race keeps the big field, but the field is spread (`rivalDrive`, `FIRST_FIELD` in `field.mjs`). The fastest rivals
 drive level with the player, the slowest stay up to 12 s behind, and a rival ahead of a slow player waits for him without boost
-(`DAX_DRIVE.eased`). The spread closes when the player's mean speed goes from 34 to 41 m/s, so a fast driver has the usual fight.
-Measured without boost or drift (`sticky/novice-race.mjs`), 24 cars, four races each, 2026-12-24:
+(`DAX_DRIVE.eased`). A waiting rival never blocks the road: near the player he takes the edge lane away from the player's line (`WAY` in
+`rival-driver.mjs`), and nobody settles just in front of the player, but 1.8 s ahead of him or 1 s behind (`FIRST_FIELD.clear`).
+The spread closes when the player's mean speed goes from 34 to 41 m/s, so a fast driver has the usual fight.
+Measured without boost or drift (`sticky/novice-race.mjs`), 20 cars (24 in the last three rows), four or five races each, 2026-12-24, with the
+quick cars of the same day (`QUICK_RACE` in `tune.mjs`: 0 to 60 mph in 1.9 s, every car in this race drives like the taxi):
 
-| Driver | Time | Place before | Place now | Behind third place |
+| Driver | Time | Place | Behind third place | Behind a rival in his lane |
 |---|---|---|---|---|
-| Average (28 m/s top) | 3:11 | 24 | 3 to 6 | under 1 s |
-| Careful (36 m/s top) | 2:41 | 24 | 4 to 5 | 1 s or less |
-| Slow (22 m/s top) | 3:53 | 24 | 5 to 7 | under 2 s |
-| Very slow (18.6 m/s top) | 4:30 | 24 | 6 to 7 | 14 to 16 s |
-| Race test driver, with NOS and drift | 1:57 | not measured again | 1 to 2 | |
+| Very slow (18.6 m/s top) | 4:26 | 6 to 7 | 21 to 23 s | 8 to 16 s |
+| Slow (22 m/s top) | 3:48 | 4 to 5 | under 2 s | 16 to 21 s (was about 130) |
+| Average (28 m/s top) | 3:04 | 3 to 4 | 1 s or less | 17 to 20 s |
+| Careful (36 m/s top) | 2:34 | 2 to 4 | 1 s or less | 14 to 22 s |
+| Quick (44 m/s top) | 2:15 | 3 to 4 | under 1 s | 46 to 66 s |
+| Race test driver, with NOS and drift | 1:51 | 1 to 2 | | |

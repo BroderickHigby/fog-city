@@ -12,7 +12,7 @@ import { createRaceCar, stepRaceCar, settleRaceCar } from '../race/race-car.mjs'
 import { carLimits, stepCarBody } from '../race/car-step.mjs';
 import { BOOST, gainBoost, inSlipstream } from '../race/boost.mjs';
 import { createPickups, stepPickups } from '../race/pickups.mjs';
-import { makeCar } from '../../src/sim/car.ts';
+import { CAR, makeCar } from '../../src/sim/car.ts';
 import { restingSuspension, wheelSupports } from '../suspension.mjs';
 
 const ROAD = Object.freeze({ grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels: Object.freeze(['pavement', 'pavement', 'pavement', 'pavement']) });
@@ -39,6 +39,7 @@ export function runNoviceRace({ world, course, cells, ground = () => 0, seed = 1
   const tune = { ...RACE_TUNES.taxi, boostCeiling: RACE_TUNES.taxi.boostCeiling ?? BOOST.ceiling.taxi };
   const speeds = new Float64Array(HZ), at = new Map();
   let first = null, graceUntil = -1;
+  let held = 0; // (s with a rival close ahead in the player's own way)
   const hits = []; // (each hard touch with a rival: { t, speed })
   for (let tick = 0; tick < seconds * HZ; tick++) {
     const t = tick * dt;
@@ -60,6 +61,12 @@ export function runNoviceRace({ world, course, cells, ground = () => 0, seed = 1
       if (c.who === 'player') rc = { ...rc, boost: gainBoost(rc.boost, c.units, 'cell') };
       else { const i = rivals.findIndex((it) => it.key === c.who); rivals[i] = { ...rivals[i], d: daxGain(rivals[i].d, c.units, c.type) }; }
     }
+    let blocked = false;
+    for (const it of rivals) {
+      const n = route.nearest(it.d.car.x, it.d.car.z, it.d.progress.s), ahead = n.s - near.s;
+      if (ahead > 2 * CAR.halfLength - .5 && ahead < 25 && Math.abs(n.d - near.d) < 2 * CAR.halfWidth + .3) blocked = true;
+    }
+    if (blocked && !youIn) held += dt;
     for (const it of rivals) {
       const n = route.nearest(it.d.car.x, it.d.car.z, it.d.progress.s);
       if (inSlipstream({ s: near.s, d: near.d }, { s: n.s, d: n.d })) { rc = { ...rc, boost: gainBoost(rc.boost, BOOST.gains.slipPerS * dt, 'slip') }; break; }
@@ -94,7 +101,7 @@ export function runNoviceRace({ world, course, cells, ground = () => 0, seed = 1
   }
   const cars = [{ key: 'player', best: you.best, at: at.get('player') ?? null }, ...rivals.map((it) => ({ key: it.key, best: it.d.progress.best, at: at.get(it.key) ?? null }))];
   const keys = standings(cars), byKey = new Map(cars.map((c) => [c.key, c]));
-  return { seed, hits, player: keys.indexOf('player') + 1, seconds: byKey.get('player').at === null ? null : +byKey.get('player').at.toFixed(1),
+  return { seed, hits, held: +held.toFixed(1), player: keys.indexOf('player') + 1, seconds: byKey.get('player').at === null ? null : +byKey.get('player').at.toFixed(1),
     order: keys.map((k) => ({ key: k, at: byKey.get(k).at === null ? null : +byKey.get(k).at.toFixed(1) })) };
 }
 

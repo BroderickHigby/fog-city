@@ -37,7 +37,7 @@ export const DAX_DRIVE = Object.freeze({
   tune: RACE_TUNES.riptide,
   /** The speed plan at pace 1: top speed on a straight (m/s) and the lateral limit it corners at
    * (m/s^2, the test driver takes 0.78 of it). Pace scales the top, pace squared the corners. */
-  top: 45, lateral: 18.0,
+  top: 47, lateral: 18.0,
   /** Under this pace he waits for the player: no boost, and no speed kept from one. */
   eased: .85,
   /** He drifts the tight corners from this speed up (m/s; the test driver from 14.5). */
@@ -109,6 +109,8 @@ export const DAX_DRIVE = Object.freeze({
  * corner (s) before he goes round, and what a full chase (ctx.chase 1) adds: a share of the top speed on the straights,
  * and boost units a second.
  */
+/** Making way: from this far ahead of the player (m); a player this far off the street's middle (m) shows his side. */
+const WAY = Object.freeze({ ahead: 80, sure: .8 });
 export const PACK_DRIVE = Object.freeze({ queue: 2.5, rejoin: Object.freeze({ clear: 140, share: .6, most: 300 }), top: .16, nosPerS: 7 });
 
 /** Run wide: more than `past` m outside the carriageway and heading out of it by `heading` rad, he comes down to `speed` m/s. */
@@ -389,6 +391,13 @@ function chooseLine(d, near, v, ctx) {
     // (held for its seconds, and dropped at once if the player's nose comes alongside)
     if (d.clock > d.defend.until || (P && rel !== null && rel > -(2 * CAR.halfLength - .3))) d.defend = null;
     else { want = d.defend.to; why = 'defend'; }
+  }
+  // Waiting for a slower player (eased) and just ahead of him, he makes way: the edge lane away from the player's own line,
+  // not a rolling block across the street (2026-12-24: a beginner on a phone sat behind a waiting rival for 250 s of 314).
+  const you = ctx.you, lead = you ? near.s - you.s : 0;
+  if (lead > 0 && lead < WAY.ahead && (ctx.pace ?? 1) < DAX_DRIVE.eased) {
+    if (!d.way || Math.abs(you.d) > WAY.sure) d.way = you.d > 0 ? -1 : 1;
+    want = d.way * room; why = 'way'; d.defend = null;
   }
   // The path: the wanted line if it is clear, else the nearest clear one (onto the kerb if the road has none).
   const fight = P && rel !== null && Math.abs(rel) < 2 * CAR.halfLength + 1 && Math.abs(turnOf(route, near.s, 0, 60)) > .4;

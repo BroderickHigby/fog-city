@@ -201,7 +201,7 @@ export const RULES = Object.freeze({
   rearm: 25, // m: leave this far before the same card shows again
   countdown: 3, // s
   jump: Object.freeze({ seconds: 30, lane: 14, before: 15, after: 90 }),
-  trial: Object.freeze({ cruise: 16 }), // m/s: par = route length / cruise
+  trial: Object.freeze({ cruise: 21 }), // m/s: par = route length / cruise
   delivery: Object.freeze({ seconds: 150, drops: 5, reach: 10, stop: 3, ring: Object.freeze([110, 520]), apart: 110 }),
   drift: Object.freeze({ seconds: 30, minSlipDeg: 10, minSpeed: 7 }),
   trap: Object.freeze({ seconds: 40, gate: 12 }),

@@ -5,7 +5,7 @@
 // drive at a person). Pure: no three.js, no DOM, no clock, no Math.random.
 import { bandPace } from './rival-rail.mjs';
 import { RIVAL_COLORS } from '../fleet-colors.mjs';
-import { createDax, stepDax, receiveHit, daxCircles, seeded, movedSpeed } from './rival-driver.mjs';
+import { DAX_DRIVE, createDax, stepDax, receiveHit, daxCircles, seeded, movedSpeed } from './rival-driver.mjs';
 import { RACE_TUNES } from './tune.mjs';
 import { BOOST } from './boost.mjs';
 import { CAR } from '../../src/sim/car.ts';
@@ -221,7 +221,7 @@ export function stepRivals(list0, ctx) {
     }
     const people = typeof ctx.people === 'function' ? ctx.people(here, old) : ctx.people ?? [];
     // (a car in at the line races no more: it rolls to a stop on its line)
-    const r = stepDax(it.d, { ...ctx, ...(far ? FLAT : pack && smooth(views[i], it.d.car, ctx) ? NO_CURB : null), racing: ctx.racing && !ctx.done?.(it), cars, player: undefined, obstacles, people, pace: ctx.pace?.(it) ?? 1, pack, look: pack ? lookOf(it.d.car, ctx.viewer) : 1, chase: pack ? ctx.chase?.(it) ?? 0 : 0, leadS: ctx.leadS?.(it) ?? 0, cells: ctx.cells?.(it) ?? [] });
+    const r = stepDax(it.d, { ...ctx, ...(far ? FLAT : pack && smooth(views[i], it.d.car, ctx) ? NO_CURB : null), racing: ctx.racing && !ctx.done?.(it), cars, player: undefined, you: ctx.player ?? null, obstacles, people, pace: ctx.pace?.(it) ?? 1, pack, look: pack ? lookOf(it.d.car, ctx.viewer) : 1, chase: pack ? ctx.chase?.(it) ?? 0 : 0, leadS: ctx.leadS?.(it) ?? 0, cells: ctx.cells?.(it) ?? [] });
     it.d = r.dax;
     views[i] = viewOf(it, ctx);
     for (const e of r.events) events.push({ key: it.key, ...e });
@@ -304,7 +304,7 @@ export function standings(cars) {
  * The field's pace since the race moves (moves.mjs): the player earns a little more boost with them, so the
  * rivals drive this much faster and a race stays as hard as it was (field-table.mjs, docs/race-moves.md).
  */
-export const FIELD_PACE = 1.01;
+export const FIELD_PACE = .965;
 
 /** The chase of a big field: none at `from` s behind the player, all of it at `full` s; it ends `last` m before the line. */
 export const CHASE = Object.freeze({ from: .5, full: 4, last: 250, cars: 8 });
@@ -325,11 +325,17 @@ export function fieldChase(leadM, speed, left) {
  * has the whole field against him as in any race, an average one is in the fight for the top three, and a slow one still has cars
  * behind him (sticky/novice-race.mjs measures them).
  */
-export const FIRST_FIELD = Object.freeze({ behind: 12, floor: Object.freeze([.42, .2]), gain: .2, near: 1.05, most: 1.1, mean: Object.freeze([34, 41]), chase: .35 });
+export const FIRST_FIELD = Object.freeze({ behind: 12, floor: Object.freeze([.42, .2]), gain: .2, near: 1.05, most: 1.1, mean: Object.freeze([34, 41]), chase: .35, clear: Object.freeze([-1, .8, 1.8]) });
 /** 0 to 1: how much of the spread the player's mean speed (m/s) has closed. */
 export const firstFieldClosed = (mean) => Math.max(0, Math.min(1, (mean - FIRST_FIELD.mean[0]) / (FIRST_FIELD.mean[1] - FIRST_FIELD.mean[0])));
+/** A rival's own top speed on the opening course (m/s): the scale of its pace. */
+const RIVAL_TOP = DAX_DRIVE.top * FIELD_PACE;
 export function firstFieldPace(rank, leadS, mean = 0) {
-  const F = FIRST_FIELD, floor = F.floor[0] + (F.floor[1] - F.floor[0]) * rank, want = -F.behind * rank * (1 - firstFieldClosed(mean));
+  const F = FIRST_FIELD, floor = F.floor[0] + (F.floor[1] - F.floor[0]) * rank, spread = -F.behind * rank * (1 - firstFieldClosed(mean));
+  // Where he would settle at the player's mean speed (s ahead of him). Nobody settles just in front of the player, where he would
+  // block the road (a beginner on a phone sat behind one for most of a race, 2026-12-24): he waits well ahead or drops in behind.
+  const settles = spread + (F.near - mean / RIVAL_TOP) / F.gain, [back, middle, front] = F.clear;
+  const want = spread + (settles > back && settles < front ? (settles < middle ? back : front) - settles : 0);
   return Math.min(F.most, Math.max(floor, F.near - F.gain * (leadS - want)));
 }
 /**

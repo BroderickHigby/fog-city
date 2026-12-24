@@ -94,13 +94,12 @@ test('10 seeded races against the race test driver: he averages 2nd to 6th, wins
   }
 });
 
-test('the same race driver is nowhere if he drifts but leaves his NOS unused: every named rival beats him, and all but a car or two of the pack', () => {
+test('the same race driver is nowhere if he drifts but leaves his NOS unused: in the back half of the field, over 7 s behind the winner', () => {
   const course = city.courses.find((c) => c.id === 'north');
-  const row = runFieldRace({ world: city.world, ground: city.ground, course, cells: city.cellsOf.get(course.id), seed: seedOf('field:1'), boost: false });
-  assert.ok(row.player >= FIELD_SIZE.full - 2, JSON.stringify(row.order));
-  const mine = row.order.findIndex((o) => o.key === 'player');
-  for (const f of FIELD) assert.ok(row.order.findIndex((o) => o.key === 'race:' + f.id) < mine, f.name + ' lost to a driver without NOS');
-  assert.ok(row.order.every((o) => o.at !== null), JSON.stringify(row.order));
+  const rows = [1, 2, 3, 4, 5].map((n) => runFieldRace({ world: city.world, ground: city.ground, course, cells: city.cellsOf.get(course.id), seed: seedOf('field:' + n), boost: false }));
+  const places = rows.map((r) => r.player), mean = places.reduce((a, b) => a + b, 0) / rows.length;
+  assert.ok(mean >= FIELD_SIZE.full * .6 && Math.min(...places) > 5, 'places ' + places.join(' '));
+  for (const r of rows) assert.ok(r.order.find((o) => o.key === 'player').behind > 7, JSON.stringify(r.order));
 });
 
 test('every rival is seen at the wheel: a tiered car with a cabin seats its driver, one without has dark glass', async () => {

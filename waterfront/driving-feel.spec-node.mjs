@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeCar } from '../src/sim/car.ts';
 import { createRig } from './race/feel.mjs';
+import { RACE_TUNES } from './race/tune.mjs';
 import { createBodyFilter } from './driving-pose.mjs';
 
 const HZ = 60, G = 9.81, MPH = .44704, DEG = 180 / Math.PI;
@@ -20,16 +21,31 @@ function corner(mph, steer = 1) {
   return { grip: grip / n, lean: roll / grip };
 }
 
-test('a turn holds about 1 g in town and less at road speed, never more than a road tyre can', () => {
+test('a turn holds about 1.1 g in town and less at road speed, never more than a sport tire can', () => {
   for (const mph of [20, 30, 40]) {
     const { grip } = corner(mph);
-    assert.ok(grip > .9 && grip < 1.08, `${mph} mph: ${grip.toFixed(2)} g`);
+    assert.ok(grip > .95 && grip < 1.18, `${mph} mph: ${grip.toFixed(2)} g`);
   }
   for (const mph of [50, 60]) {
     const { grip } = corner(mph);
     assert.ok(grip > .6 && grip < .9, `${mph} mph: ${grip.toFixed(2)} g`);
   }
   assert.ok(corner(30, .5).grip < corner(30).grip * .8, 'half lock turns less');
+});
+
+test('full gas: 0 to 60 mph in 1.5 to 2 s, a top speed of about 110 mph, and the steering still answers', () => {
+  // (owner, 2026-12-24: "it should go 0 to 60 in like 1.5 seconds or 2 seconds")
+  for (const tune of [null, ...Object.values(RACE_TUNES)]) {
+    const rig = createRig({ tune });
+    let t60 = 0;
+    for (let i = 1; i <= 10 * HZ; i++) { rig.step({ throttle: 1 }); if (!t60 && rig.car.speed >= 60 * MPH) t60 = i / HZ; }
+    assert.ok(t60 >= 1.5 && t60 <= 2, t60.toFixed(2) + ' s');
+    assert.ok(rig.car.speed > 100 * MPH && rig.car.speed < 115 * MPH, (rig.car.speed / MPH).toFixed(0) + ' mph');
+    // full lock and full gas from 30 mph: it turns as it pulls, and does not slide away
+    const bend = createRig({ tune, car: { ...makeCar(0, 0, 0), speed: 30 * MPH } });
+    for (let i = 0; i < HZ; i++) bend.step({ throttle: 1, steer: 1 });
+    assert.ok(bend.car.heading * DEG > 20 && Math.abs(bend.car.lateral) < 1.5, `${(bend.car.heading * DEG).toFixed(0)} degrees, slide ${bend.car.lateral.toFixed(2)}`);
+  }
 });
 
 test('the body leans 3 to 6 degrees for each g', () => {
