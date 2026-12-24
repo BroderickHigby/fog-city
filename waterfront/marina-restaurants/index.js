@@ -3,6 +3,7 @@ import { buildingRecordMap } from '../city/building-records.mjs';
 import { Kit, rgb, triangulate } from '../marina-landmarks/geometry.js';
 import { masonryTextures } from '../ballpark/materials.js';
 import { RESTAURANT_SITES } from './sites.mjs';
+import { runSteps } from '../air-perf/steps.mjs';
 
 const COLORS = Object.fromEntries(Object.entries({
   nero:0x202022, gold:0xb89249, ivory:0xe6d6b4, gray:0xaa9e8b, ochre:0xae7948, ash:0x7c7468,
@@ -324,10 +325,10 @@ function colorMaterials(textures){
     glass:standard(0xd3dcd6,{transparent:true,opacity:.24,depthWrite:false,roughness:.16,metalness:.16}),
     lamp:standard(0xffffff,{emissive:0xffc281,emissiveIntensity:.43})};
 }
-export function createMarinaRestaurants(scene,world,{quality='high'}={}){
+export function* marinaRestaurantsSteps(scene,world,{quality='high'}={}){
   const records=buildingRecordMap(world.tiles, RESTAURANT_SITES.flatMap(s => [s.building, s.building+'-tower']));
   const root=new T.Group(),ctx={textures:masonryTextures(),signs:[]},materials=colorMaterials(ctx.textures), sites=[];
-  const replacedIds=[]; root.name='Chestnut Street restaurants';scene.add(root);
+  const replacedIds=[]; root.name='Chestnut Street restaurants';root.visible=false;scene.add(root);
   for(const spec of RESTAURANT_SITES){
     const b=records.get(spec.building);if(!b)continue;
     const ring=b.footprint,base=b.baseY, h=b.topY-base;
@@ -347,10 +348,12 @@ export function createMarinaRestaurants(scene,world,{quality='high'}={}){
       const other=facing([i,j]);panel(kit.matte,other,0,other.width,0,height,0,isJoe?c.ash:isRisto?c.brick:c.wall);
     }
     for(const tri of triangulate(ring))kit.matte.triFacing(...tri.map(([x,z])=>[x,base+height,z]),c.gray,[0,1,0]);
-    if(isJoe){joes(kit,group,ctx,f);joes(kit,group,ctx,side,true);}
+    yield;
+    if(isJoe){joes(kit,group,ctx,f);yield;joes(kit,group,ctx,side,true);}
     else if(isRisto){ristobar(kit,group,ctx,f,false,height);ristobar(kit,group,ctx,side,true,height);}
     else darling(kit,group,ctx,f);
-    const tris=kit.build(group,spec.name,{shadows:quality!=='low'});
+    yield;
+    const tris=yield* kit.buildSteps(group,spec.name,{shadows:quality!=='low'});
     const masonry=group.children.find(o=>o.material===materials.brick);
     if(masonry){
       const geo=masonry.geometry,p=geo.getAttribute('position'),n=geo.getAttribute('normal'),uv=[];
@@ -361,8 +364,11 @@ export function createMarinaRestaurants(scene,world,{quality='high'}={}){
     if(records.has(spec.building+'-tower'))replacedIds.push(spec.building+'-tower');
     sites.push({id:spec.id,group,center,tris});
   }
+  root.visible=true;
   return {replacedIds,update(p){for(const s of sites)s.group.visible=Math.hypot(s.center[0]-p.x,s.center[1]-p.z)<2000;},
     setWeather(id){const night=id==='night'||id==='blue-hour';for(const [m,bright] of ctx.signs)m.emissiveIntensity=bright?(night?1.0:.28):night?.25:.055;materials.lamp.emissiveIntensity=night?1.6:.45;materials.interiors.emissiveIntensity=night?.90:.26;},
     info(){return {sites:sites.map(s=>s.id),triangles:sites.reduce((sum,s)=>sum+s.tris,0),meshes:root.children.reduce((sum,g)=>sum+g.children.length,0)};},
     dispose(){root.traverse(o=>o.geometry?.dispose());root.removeFromParent();for(const m of Object.values(materials))m.dispose();for(const [m] of ctx.signs)m.dispose();for(const t of ctx.textures)t.dispose();}};
 }
+/** createMarinaRestaurants, all its steps at once. */
+export function createMarinaRestaurants(...args) { return runSteps(marinaRestaurantsSteps(...args)); }

@@ -5,6 +5,7 @@ import {beachSandTexture,sandShader} from '../landscape/sand-detail.js';
 // +x east, +y up, +z south). Rings are [x, z] pairs in either winding.
 import * as T from 'three';
 import { spendLists } from '../spent-lists.mjs';
+import { runSteps } from '../air-perf/steps.mjs';
 
 const color = new T.Color();
 
@@ -365,7 +366,10 @@ export class Kit {
   get paint() { return this.b.paint; }
   get fence() { return this.b.fence; }
 
-  build(group, name, { shadows = true } = {}) {
+  build(...args) { return runSteps(this.buildSteps(...args)); }
+
+  /** build(), one mesh a step (air-perf/steps.mjs). */
+  *buildSteps(group, name, { shadows = true } = {}) {
     let triangles = 0;
     for (const [k, builder] of Object.entries(this.b)) {
       if (!builder.triangles) continue;
@@ -381,6 +385,7 @@ export class Kit {
       // The mesh holds its own copy; drop the plain arrays (the kit can stay referenced by site closures).
       builder.p = [];
       builder.c = [];
+      yield;
     }
     return triangles;
   }

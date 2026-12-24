@@ -8,11 +8,12 @@ import * as T from 'three';
 import { buildingRecordMap } from '../city/building-records.mjs';
 import { Mesher } from './mesher.js';
 import { createMaterials } from './materials.js';
-import { buildStreet, buildStreetFar } from './street.js';
+import { streetSteps, buildStreetFar } from './street.js';
 import { createHydrangeas } from './gardens.js';
 import { HOUSES, buildHouse, buildHouseFar } from './houses.js';
 import { createProps } from './props.js';
 import { fromUV, toUV, LENGTH } from './site.mjs';
+import { runSteps } from '../air-perf/steps.mjs';
 
 // The queue of cars at Hyde (main.js adds them to parked.cars before the parked view is built).
 export { lombardQueueCars } from './queue.mjs';
@@ -20,7 +21,7 @@ export { lombardQueueCars } from './queue.mjs';
 /** Beyond this distance from the middle of the block the far tier is drawn. */
 export const FAR_M = 520;
 
-export function createLombard(scene, world, { quality = 'high', ground } = {}) {
+export function* lombardSteps(scene, world, { quality = 'high', ground } = {}) {
   const root = new T.Group();
   root.name = 'Lombard Street';
   const shadows = quality !== 'low';
@@ -44,12 +45,13 @@ export function createLombard(scene, world, { quality = 'high', ground } = {}) {
     }
     return best;
   };
-  buildStreet(m, ground, { frontLine });
+  yield* streetSteps(m, ground, { frontLine });
   const f = { far: new Mesher() };
   const built = [];
   for (const spec of HOUSES) {
     const rec = records.get(spec.id);
     if (!rec) continue;
+    yield;
     buildHouse(m, spec, rec, ground, [...records.values()].filter((o) => o !== rec));
     buildHouseFar(f.far, spec, rec, ground);
     built.push(spec.id);
@@ -64,10 +66,12 @@ export function createLombard(scene, world, { quality = 'high', ground } = {}) {
     mesh.receiveShadow = true;
     count[key] = mesher.triangles;
     near.add(mesh);
+    yield;
   }
   const hydrangeas = createHydrangeas(materials, ground, { shadows });
   near.add(hydrangeas.group);
   // round masses of blossom and leaf: the bougainvillea on 1040, the shrubs of the gardens
+  yield;
   const blobList = m.blobs ?? [];
   if (blobList.length) {
     const ball = new T.SphereGeometry(1, 7, 5);   // 56 triangles, normals along the radius
@@ -84,10 +88,13 @@ export function createLombard(scene, world, { quality = 'high', ground } = {}) {
     near.add(blobs);
   }
 
+  yield;
   const props = createProps(near, ground, { shadows, trigger: near.children.find((o) => o.name === 'lombard:paving') });
 
+  yield;
   // far tier
   buildStreetFar(f, ground);
+  yield;
   const farMaterial = new T.MeshStandardMaterial({ name: 'lombard:far', vertexColors: true, roughness: 0.9, metalness: 0 });
   const far = new T.Mesh(f.far.geometry(), farMaterial);
   far.name = 'lombard:far';
@@ -113,3 +120,5 @@ export function createLombard(scene, world, { quality = 'high', ground } = {}) {
     dispose() { root.removeFromParent(); root.traverse((o) => o.geometry?.dispose()); for (const mat of Object.values(materials)) mat.dispose(); },
   };
 }
+/** createLombard, all its steps at once. */
+export function createLombard(...args) { return runSteps(lombardSteps(...args)); }
