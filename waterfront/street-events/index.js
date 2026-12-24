@@ -61,7 +61,7 @@ export function attachStreetEvents(ctx, { kinds = KINDS, reactions = REACTIONS }
   // (where a cable car runs, nothing stands: its line has a point each metre)
   const line = ctx.cablecars?.route?.()?.path ?? null;
   const rails = (x, z) => { if (line) for (let i = 0; i < line.xs.length; i += 3) if (Math.abs(line.xs[i] - x) < 4.5 && Math.abs(line.zs[i] - z) < 4.5) return true; return false; };
-  const places = createPlaces({ streets: traffic.streets, wayAt: traffic.wayAt, ground, hides: (ax, az, bx, bz) => segmentBlocked(world, ax, az, bx, bz), markers, standing: (p) => ctx.standing?.(p) ?? [], rails });
+  const places = createPlaces({ streets: traffic.streets, wayAt: traffic.wayAt, ground, hides: (ax, az, bx, bz) => segmentBlocked(world, ax, az, bx, bz), markers, standing: (p) => ctx.standing?.(p) ?? [], rails, cars: () => traffic.vehicles });
   let car = null, clock = 0;
   const actors = createActors({ scene: ctx.scene, shadows: ctx.renderer?.shadowMap?.enabled === true, rand });
   const sound = createSound(ctx, { car: () => car });
@@ -206,7 +206,7 @@ export function attachStreetEvents(ctx, { kinds = KINDS, reactions = REACTIONS }
       if (!kind || !now) return false;
       clear();
       places.look(now);
-      const from = lead ?? Math.max(RULES.leadMin, Math.abs(now.speed) * RULES.leadS), spot = kind.along ? null : places.spot(kind.needs, from);
+      const from = lead ?? Math.max(RULES.leadMin, Math.abs(now.speed) * RULES.leadS), spot = kind.along ? null : places.spot(kind.needs, from) ?? places.spot(kind.needs, from, undefined, false);
       if (!kind.along && !spot) return false;
       director.force(kind, spot);
       return begin(kind, spot);

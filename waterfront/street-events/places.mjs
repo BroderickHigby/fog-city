@@ -1,7 +1,7 @@
 // The road ahead of the player, and where on it a street event can stand (waterfront/street-events). Pure: the city comes
 // in as functions (the directed streets of traffic.mjs, the ground, what hides one point from another).
 //
-//   const places = createPlaces({ streets, wayAt, ground, hides, markers, standing, rails });
+//   const places = createPlaces({ streets, wayAt, ground, hides, markers, standing, rails, cars });
 //   places.look(car)               once a frame, before anything below: the player's place (the road is worked out when asked for)
 //   places.ahead()                 the street straight on from the player, as a route: { route, s0 (their place on it), joints } or null
 //   places.spot(needs, lead, free) a spot on it from `lead` metres on, or null: what the director asks for (director.mjs place)
@@ -25,6 +25,7 @@ export const PLACES = Object.freeze({
   wide: 2.4, long: 5, // what a thing takes of the road when it does not say (m)
   over: 2.1, shift: 0.35, // it may stand so far over from the lane's middle, looked for in steps of this (m): the car still meets it
   air: 0.15, person: 2.5, // room to what stands beside it, and to a person (m)
+  behind: 9, // behind a car of the traffic that goes the player's way: so far (m, from its middle)
 });
 const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const bearingOf = ([ax, az], [bx, bz]) => Math.atan2(bx - ax, -(bz - az));
@@ -47,9 +48,9 @@ const laneOver = (route, from, to, lane) => ({ ...route, lane(s) { const own = r
 
 /**
  * `standing(point)`: what stands in the street within 11 m of a point now, parked cars above all, as circles { x, z, r, person };
- * `rails(x, z)`: does a cable car run there?
+ * `rails(x, z)`: does a cable car run there? `cars()`: the traffic's cars.
  */
-export function createPlaces({ streets, wayAt, ground, hides, markers = () => [], standing = () => [], rails = () => false }) {
+export function createPlaces({ streets, wayAt, ground, hides, markers = () => [], standing = () => [], rails = () => false, cars = () => [] }) {
   const { exits, into } = streets;
   let car = null, road; // (undefined: not looked up yet in this frame)
 
@@ -98,6 +99,22 @@ export function createPlaces({ streets, wayAt, ground, hides, markers = () => []
   }
   const slopeAt = (route, s) => { const a = route.at(s - 10), b = route.at(s + 10); return (ground(b.x, b.z) - ground(a.x, a.z)) / 20; };
 
+  /**
+   * How far on (route metres) the first car of the traffic is that goes the player's way in the lane where a thing `wide` m wide would
+   * stand. The traffic stops short of what goes on in the road (traffic.mjs scene), so a car between the player and the thing would stand
+   * there, and the player behind it. In 4 of 9 meetings it did.
+   */
+  function firstCar(route, s0, wide) {
+    let first = Infinity;
+    for (const v of cars()) {
+      if (v.gone || v.taken || v.lent || Math.abs(v.state.x - car.x) > 480 || Math.abs(v.state.z - car.z) > 480) continue;
+      const on = route.nearest(v.state.x, v.state.z);
+      if (on.dist > 9 || on.s < s0 + 1 || on.s >= first || Math.cos(v.state.heading - route.at(on.s).heading) < 0.3) continue;
+      if (Math.abs(on.d - route.lane(on.s)) < wide / 2 + 1.2) first = on.s;
+    }
+    return first;
+  }
+
   /** Where a thing `wide` m wide, from s to s + long, fits between what stands there: its middle, m right of the line, or null. */
   function fits(route, s, wide, long) {
     const p = route.at(s), sin = Math.sin(p.heading), cos = Math.cos(p.heading), there = [];
@@ -117,13 +134,13 @@ export function createPlaces({ streets, wayAt, ground, hides, markers = () => []
    * needs: { width (at least, m curb to curb), slopeLeast, slopeMost (steepness), down (true: only downhill), clear [before, after]
    * (no street corner so near, m), room (m of the same street after it), tall (m), wide, long (the road it takes, m) }
    */
-  function spot(needs, lead, free = () => true) {
+  function spot(needs, lead, free = () => true, traffic = true) {
     const on = ahead();
     if (!on) return null;
     const { route, s0, joints } = on, { width = 0, slopeLeast = 0, slopeMost = 1, down = false, clear = null, room = 0, tall = PLACES.tall, wide = PLACES.wide, long = PLACES.long } = needs ?? {};
-    const near = markers();
+    const near = markers(), first = traffic ? firstCar(route, s0, wide) - PLACES.behind - long : Infinity;
     for (let s = s0 + lead; s <= s0 + lead + RULES.windowM; s += PLACES.step) {
-      if (s + room > route.length - 6) return null;
+      if (s + room > route.length - 6 || s > first) return null;
       const street = route.street(s);
       if (street.width < width) continue;
       const slope = slopeAt(route, s);
