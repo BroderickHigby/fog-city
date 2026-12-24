@@ -41,33 +41,51 @@ const EARLY_DEPTH_MS = 24;
 const EARLY_MAX_MS = 20000;
 /** In the early start a draw waits this long for its program before it stops the frame for it. */
 const EARLY_WAIT_MS = 6000;
+// On a phone or tablet the start's picture has its own rules until it is complete (start-picture.js): `picture` decides
+// about every draw of the scene then, objects that are never culled among them.
 let open = null;
-/** main.js, once the start is built and before its first frame is drawn. */
-export function openShaderGate() { open?.(); }
+/** main.js, once the start is built and before its first frame is drawn. picture: createStartPicture()'s, or null. */
+export function openShaderGate(picture = null) { open?.(picture); }
 
 export function installShaderGate({ renderer, enabled = true }) {
   const stats = { on: false, skipped: 0, compiled: 0, waited: 0, timedOut: 0, firstUses: 0, firstUseWaits: 0 };
   const slowLog = typeof location !== 'undefined' && new URLSearchParams(location.search).get('gateLog') === '1' ? (stats.slow = []) : null;
   const gl = renderer?.getContext?.();
   if (!enabled || !gl || !renderer.extensions?.get?.('KHR_parallel_shader_compile')) return stats;
-  const props = renderer.properties;
+  let props = renderer.properties;
+  let picture = null; // the start's first picture while it is put together (start-picture.js)
   const queue = new Set();
   const pending = new Map(); // program -> first skip time
   const unseen = new WeakMap(); // material without a program -> first skip time
   const fresh = new WeakSet(); // programs the gate compiled that no draw has used yet
   const known = new WeakSet();
+  // Three replaces its material properties and programs when WebGL comes back.
+  renderer.domElement?.addEventListener('webglcontextrestored', () => {
+    props = renderer.properties;
+    queue.clear();
+    pending.clear();
+  });
   let firstUseMs = 0; // spent on first draws in this frame
   const met = new WeakSet(); // programs a scene draw has asked about (early first frame)
   let earlyUntil = 0, depthMs = 0, depthLeft = false; // the early start's end (0: not in it); spent on new depth programs in this frame
   // (the texture gate leaves a new object out while its maps wait; its program is compiled meanwhile)
   renderer.__fcShaderGateNote = (cam, sc, material, object) => {
     if (!live || object.frustumCulled === false || renderer.debug.checkShaderErrors) return;
+    if (picture && !picture.over && sc === picture.scene) { picture.note(object); return; }
     if (sc !== scene || cam !== camera) { scene = sc; camera = cam; }
     if (props.get(material).currentProgram === undefined) queue.add(object);
   };
   let live = false, scene = null, camera = null; // the last scene pass's scene and camera (the compile target)
   const direct = renderer.renderBufferDirect;
   renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
+    if (picture && !picture.over && sc === picture.scene && material) {
+      const turn = picture.turn(object, material);
+      if (turn === 0) { stats.skipped++; return; }
+      const t0 = turn === 2 ? performance.now() : 0;
+      const out = direct.call(this, cam, sc, geometry, material, object, group);
+      if (turn === 2) { picture.spend(performance.now() - t0); phase.spend?.(performance.now() - t0); stats.firstUses++; }
+      return out;
+    }
     if (live && sc !== null && sc.isScene && object.frustumCulled !== false && material && !renderer.debug.checkShaderErrors) {
       if (sc !== scene || cam !== camera) { scene = sc; camera = cam; }
       const program = props.get(material).currentProgram;
@@ -140,6 +158,8 @@ export function installShaderGate({ renderer, enabled = true }) {
   function flush() {
     requestAnimationFrame(flush);
     firstUseMs = 0;
+    if (gl.isContextLost()) { picture?.stop(); return; }
+    picture?.frame();
     depthMs = 0;
     // The early phase ends when nothing waits (no program, no depth draw held back last frame), or at its limit.
     const depthWaits = depthLeft; depthLeft = false;
@@ -164,7 +184,7 @@ export function installShaderGate({ renderer, enabled = true }) {
     // (a program whose object is not drawn again would wait here for ever: the linked ones leave, a few per call)
     let n = 0;
     for (const p of pending.keys()) { if (n++ >= 12) break; if (p.isReady()) pending.delete(p); }
-    return queue.size + pending.size;
+    return queue.size + pending.size + (picture?.missing() ?? 0);
   };
   const start = () => {
     if (live) return;
@@ -172,9 +192,10 @@ export function installShaderGate({ renderer, enabled = true }) {
     requestAnimationFrame(flush);
   };
   // from the first frame of the start (openShaderGate), or else from the moment the menu is playable
-  if (new URLSearchParams(location.search).get('earlyFrame') !== '0') open = () => {
+  if (new URLSearchParams(location.search).get('earlyFrame') !== '0') open = (given) => {
     open = null;
     if (live) return;
+    if (given?.on) { picture = given; picture.open(); }
     stats.early = { at: Math.round(performance.now()), frames: 0, ms: null };
     stats.depthSkipped = 0;
     earlyUntil = performance.now() + EARLY_MAX_MS;

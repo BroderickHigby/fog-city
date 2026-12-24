@@ -11,6 +11,8 @@ import { FOOTPRINT, HOME, BEARING, FIELD, OUTFIELD_WALL, PLAZA, SOURCE_RECORDS, 
 import { pointInRing, offsetLine, distanceToRing } from './geometry.mjs';
 import { buildBallpark, fieldLevel } from './index.js';
 import { fieldOutline } from './field.js';
+import { signTexture } from './sign.js';
+import { ballparkGraphics } from './graphics.js';
 import { BALLPARK_RECORDS, BALLPARK_TREES, BALLPARK_TOUR, replaceBallparkTiles, ballparkColliders } from './records.mjs';
 
 const tiles = new URL('../../public/tiles/sf/', import.meta.url);
@@ -153,5 +155,23 @@ test('the left-field attractions stay on the promenade and the two bullpens face
   for(const [laneX,laneZ,seatsX,seatsZ] of [[454,1872,474,1868],[458,1905,476,1910]]) {
     assert.ok(heights(cf.solid,laneX,laneZ,3).some(y=>y<=.23),'warm-up surface and rubber near field level');
     assert.ok(Math.max(...heights(cf.solid,seatsX,seatsZ,4))>6.6,'bleachers rise behind the lane');
+  }
+});
+
+test('the sign and the lettering keep their layout on a phone\'s half-size canvas', t => {
+  const made = [], scales = [];
+  const context = new Proxy({ measureText: () => ({ width: 100 }), scale: (x, y) => scales.push([x, y]), createRadialGradient: () => ({ addColorStop() {} }) },
+    { get: (o, key) => o[key] ?? (() => {}), set: () => true });
+  const prior = globalThis.OffscreenCanvas;
+  t.after(() => { globalThis.OffscreenCanvas = prior; });
+  globalThis.OffscreenCanvas = class { constructor(width, height) { this.width = width; this.height = height; made.push(this); } getContext() { return context; } };
+  const size = () => made.splice(0).map(c => `${c.width}x${c.height}`).join();
+  for (const [options, sign, atlas] of [[undefined, '2048x256', '2048x1024'], [{ scale: .5 }, '1024x128', '1024x512']]) {
+    scales.length = 0;
+    signTexture('A SIGN', options);
+    assert.deepEqual([size(), scales[0]], [sign, [options?.scale ?? 1, options?.scale ?? 1]]);
+    scales.length = 0;
+    ballparkGraphics(options);
+    assert.deepEqual([size(), scales[0]], [atlas, [options?.scale ?? 1, options?.scale ?? 1]]);
   }
 });

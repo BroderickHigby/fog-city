@@ -5,6 +5,7 @@ import { agricultureKit } from './agriculture-materials.js';
 import { createOfficeFinishes } from './harbor-office-materials.js';
 import { addOfficeGlass } from './harbor-office-glass.js';
 import { addOfficeRoofPlant } from './harbor-office-roof.js';
+import { dropGeometry } from '../../src/render/drop-geometry.ts';
 
 const south = [140.97, 271.26], north = [131.72, 261.75];
 const width = Math.hypot(north[0] - south[0], north[1] - south[1]);
@@ -201,7 +202,7 @@ export function createHarborOfficeFront() {
   }
   group.userData.setNight = finishes.setNight;
   group.userData.dispose = () => {
-    for (const mesh of group.children) mesh.geometry.dispose();
+    for (const mesh of group.children) dropGeometry(mesh.geometry);
     finishes.dispose();
   };
   return group;

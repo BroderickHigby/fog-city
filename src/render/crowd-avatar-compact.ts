@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 export interface AvatarPixels { width: number; height: number; data: Uint8Array | Uint8ClampedArray }
-export type AvatarPixelReader = (texture: THREE.Texture) => Promise<AvatarPixels>;
+export type AvatarPixelReader = (texture: THREE.Texture, data?: boolean) => Promise<AvatarPixels>;
 /** `maxImageSide`: the largest map side allowed (default 512, the crowd's cap; Dax's body has 1024 px colour maps). */
 export interface CompactAvatarOptions { readPixels?: AvatarPixelReader; alphaTest?: number; maxImageSide?: number }
 const GUTTER = 16;
@@ -12,20 +12,36 @@ const MAX_IMAGE_SIDE = 512;
 interface Rect { x: number; y: number; width: number; height: number }
 interface Atlas { texture: THREE.DataTexture; rects: Rect[] }
 
-/** Set on phones: the side a body's maps are read at, at most, and whether an atlas's bytes go once it is uploaded. */
-let saving: { side: number; releaseBytes: boolean } = { side: Infinity, releaseBytes: false };
+/** What a phone saves on the crowd (saveCrowdMemory); everywhere else nothing. */
+export interface CrowdMemory {
+  /** The side a body's colour maps are read at, at most, and its normal maps. */
+  readonly side: number; readonly dataSide: number;
+  /** An atlas's bytes go once it is uploaded. */
+  readonly releaseBytes: boolean;
+  /** No tangents (the shader works them out from the picture) and one face for each character. */
+  readonly plain: boolean;
+  /** A character nobody near has worn for this many seconds goes, and is read again when it is next wanted. */
+  readonly keepS: number;
+}
+const KEEP_ALL: CrowdMemory = Object.freeze({ side: Infinity, dataSide: Infinity, releaseBytes: false, plain: false, keepS: Infinity });
+let saving = KEEP_ALL;
 /**
  * Phones only (waterfront/device-profile.mjs): iPhone Safari stops a page near 2 GB. The atlases of the promenade's 22
  * bodies are 8 MB each on the graphics chip and 6 MB each in the page; read at half the side they are a quarter of that.
+ * dataSide is `side` unless given.
  */
-export function saveCrowdMemory({ side = Infinity, releaseBytes = false }: { side?: number; releaseBytes?: boolean } = {}): void { saving = { side, releaseBytes }; }
+export function saveCrowdMemory(options: Partial<CrowdMemory> = {}): void {
+  saving = Object.freeze({ ...KEEP_ALL, dataSide: options.side ?? Infinity, ...options });
+}
+/** What saveCrowdMemory last set. */
+export const crowdMemory = (): CrowdMemory => saving;
 
 /** Data textures are also useful to offline callers; browser GLBs carry decoded image sources. */
-async function pixels(texture: THREE.Texture): Promise<AvatarPixels> {
+async function pixels(texture: THREE.Texture, data = false): Promise<AvatarPixels> {
   const image = texture.image as { width?: number; height?: number; data?: unknown } | undefined;
   if (!image?.width || !image.height) throw new Error("Crowd atlas needs a decoded texture image");
   if (image.data instanceof Uint8Array || image.data instanceof Uint8ClampedArray) return { width: image.width, height: image.height, data: image.data };
-  const scale = Math.min(1, saving.side / Math.max(image.width, image.height));
+  const scale = Math.min(1, (data ? saving.dataSide : saving.side) / Math.max(image.width, image.height));
   const width = Math.max(1, Math.round(image.width * scale)), height = Math.max(1, Math.round(image.height * scale));
   const canvas = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(width, height)
     : typeof document !== "undefined" ? Object.assign(document.createElement("canvas"), { width, height }) : null;
@@ -96,6 +112,12 @@ function textureTransformIsPlain(texture: THREE.Texture): boolean {
   return texture.channel === 0 && !texture.flipY && texture.offset.x === 0 && texture.offset.y === 0 && texture.repeat.x === 1 && texture.repeat.y === 1 && texture.rotation === 0;
 }
 
+/** Whether a colour attribute changes nothing: white and opaque at every vertex. */
+function isWhite(color: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): boolean {
+  for (let i = 0; i < color.count; i++) for (let k = 0; k < color.itemSize; k++) if (color.getComponent(i, k) !== 1) return false;
+  return true;
+}
+
 /** Pack only the newly merged prototype. WebGPU guarantees eight vertex-buffer bindings. */
 function interleavePrototype(geometry: THREE.BufferGeometry): void {
   const groups = new Map<string, Array<{ name: string; attribute: THREE.BufferAttribute }>>();
@@ -154,7 +176,7 @@ export async function compactCrowdAvatar(root: THREE.Object3D, options: Readonly
   }
   const read = options.readPixels ?? pixels;
   const colors = await Promise.all(materials.map(material => read(material.map!)));
-  const normals = await Promise.all(materials.map(material => material.normalMap ? read(material.normalMap)
+  const normals = await Promise.all(materials.map(material => material.normalMap ? read(material.normalMap, true)
     : Promise.resolve({ width: 1, height: 1, data: new Uint8Array([128, 128, 255, 255]) })));
   let colorAtlas: Atlas | undefined, normalAtlas: Atlas | undefined, roughness: THREE.DataTexture | undefined;
   const copies: THREE.BufferGeometry[] = [];
@@ -168,9 +190,12 @@ export async function compactCrowdAvatar(root: THREE.Object3D, options: Readonly
     roughness = new THREE.DataTexture(rough, materials.length, 1, THREE.RGBAFormat, THREE.FloatType);
     roughness.name = "crowd:roughness"; roughness.channel = 2; roughness.needsUpdate = true;
     normalAtlas.texture.channel = 1;
+    // Most of the cast was exported with vertex colours that are all white: without them every body wears one shader.
+    const vertexColors = materials[0]!.vertexColors && !meshes.every(mesh => !mesh.geometry.getAttribute("color") || isWhite(mesh.geometry.getAttribute("color")));
     for (let i = 0; i < meshes.length; i++) {
       const geometry = meshes[i]!.geometry.clone(), oldUV = geometry.getAttribute("uv");
       copies.push(geometry);
+      for (const unused of ["color_1", ...(vertexColors ? [] : ["color"]), ...(saving.plain ? ["tangent"] : [])]) geometry.deleteAttribute(unused);
       geometry.setAttribute("uv", uv(oldUV, colorAtlas.rects[i]!, colorAtlas.texture.image.width, colorAtlas.texture.image.height));
       geometry.setAttribute("uv1", uv(oldUV, normalAtlas.rects[i]!, normalAtlas.texture.image.width, normalAtlas.texture.image.height, !materials[i]!.normalMap));
       const roughUV = new Float32Array(oldUV.count * 2);
@@ -185,7 +210,7 @@ export async function compactCrowdAvatar(root: THREE.Object3D, options: Readonly
     material = new THREE.MeshStandardMaterial({ name: "crowd:compact", map: colorAtlas.texture, normalMap: normalAtlas.texture,
       roughnessMap: roughness, color: materials[0]!.color.clone(), roughness: 1, metalness: 0, side: THREE.DoubleSide,
       alphaTest: materials.some(m => m.transparent || m.alphaTest > 0) ? options.alphaTest ?? .45 : 0,
-      vertexColors: materials[0]!.vertexColors });
+      vertexColors });
     const compact = new THREE.SkinnedMesh(merged, material);
     compact.name = first.name; compact.userData = { ...first.userData, crowdCompact: true, sourcePrimitives: meshes.length };
     compact.position.copy(first.position); compact.quaternion.copy(first.quaternion); compact.scale.copy(first.scale);

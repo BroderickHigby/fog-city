@@ -19,6 +19,7 @@ import {
 import { createBoatGeometries, triangles, REF } from './models.js';
 import { mooredMotion, motionBounds, sizeFactor, waveFactor, swellPhase, PERIOD, MOTION_GLSL, SIZE_RANGE, WAVE_RANGE } from './motion.mjs';
 import { createHarbor, BUDGET } from './index.js';
+import { placedPlan } from './placed-plan.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url));
 const roads = JSON.parse(read('roads.json'));
@@ -114,6 +115,25 @@ test('most photographed hulls survive the checks, and the plan is deterministic'
   assert.ok(plan.boats.some((b) => b.harbor === 'west') && plan.boats.some((b) => b.harbor === 'east'));
 });
 
+test('the ready-made plan that the game draws is the planner\'s plan of today\'s city', () => {
+  const remake = 'run node waterfront/harbor/make-placed.mjs';
+  const same = (got, want, at) => {
+    if (typeof want === 'number') return assert.ok(Math.abs(got - want) < 0.002, `${at}: ${got}, planned ${want} (${remake})`);
+    if (want === null || typeof want !== 'object') return assert.equal(got, want, `${at} (${remake})`);
+    assert.deepEqual(Object.keys(got).sort(), Object.keys(want).sort(), `${at} (${remake})`);
+    for (const key of Object.keys(want)) same(got[key], want[key], `${at}.${key}`);
+  };
+  const { rejected, ...planned } = planHarbor({ world, roads, surveyedFuelDock: true });
+  assert.ok(rejected.length > 0, 'the planner says what it left out; the game does not need that');
+  same(placedPlan(), { ...planned, rejected: [] }, 'plan');
+  // On the ground as it is drawn, the planner makes the same plan.
+  assert.equal(planDigest(planHarbor({ world, roads, ground: drawnGround, surveyedFuelDock: true })), planDigest(planned));
+  // The water plane carries everything with it.
+  const raised = placedPlan(1.5), low = placedPlan();
+  assert.ok(raised.decks.every((d, i) => Math.abs(d.top - low.decks[i].top - 1.5) < 1e-9));
+  assert.ok(raised.gangways.every((g, i) => Math.abs(g.b[1] - low.gangways[i].b[1] - 1.5) < 1e-9 && g.b[0] === low.gangways[i].b[0]));
+});
+
 test('boat meshes stay within budget, face outward and sit at the waterline', () => {
   const g = createBoatGeometries();
   const limits = { sail: { near: 560, far: 110 }, motor: { near: 620, far: 110 } };
@@ -164,7 +184,7 @@ test('moored motion stays within modest bounds and wraps without a jump', () => 
 
 test('createHarbor builds within its draw and triangle budget and sorts boats by distance', () => {
   const scene = new T.Scene();
-  const harbor = createHarbor(scene, { world, roads });
+  const harbor = createHarbor(scene);
   assert.equal(scene.children.includes(harbor.group), true);
   // Beside the West Harbor on Marina Blvd, westbound.
   harbor.update({ x: -4480, z: -1120 }, 12.5);

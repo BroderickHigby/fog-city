@@ -19,13 +19,16 @@ export const CONTEXT_LADDER = Object.freeze([
 /**
  * The first settings that give a WebGL 2 context: { ok: true, attributes, step, manualShadows } (step 0 is the usual), or
  * { ok: false, reason: 'webgl1-only' | 'no-webgl' }. `makeCanvas()` returns a fresh canvas each call.
- * Each context made here is released at once (WEBGL_lose_context), so the renderer can make its own.
+ * Shadow comparisons draw to the disposable probe. A shadowless phone can
+ * give its untouched context directly to the renderer instead.
  */
-export function findContext(makeCanvas, ladder = CONTEXT_LADDER, { shadows = true } = {}) {
+export function findContext(makeCanvas, ladder = CONTEXT_LADDER, { shadows = true, reuse = false } = {}) {
   for (let step = 0; step < ladder.length; step++) {
     let gl = null;
-    try { gl = makeCanvas().getContext('webgl2', ladder[step]); } catch { gl = null; }
+    const attributes = reuse && !shadows ? { ...ladder[step], antialias: false, alpha: true } : ladder[step];
+    try { gl = makeCanvas().getContext('webgl2', attributes); } catch { gl = null; }
     if (gl) {
+      if (reuse && !shadows) return { ok: true, attributes, step, manualShadows: false, context: gl };
       const manualShadows = shadows && shadowCompareFails(gl);
       try { gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* released when collected */ }
       return { ok: true, attributes: ladder[step], step, manualShadows };

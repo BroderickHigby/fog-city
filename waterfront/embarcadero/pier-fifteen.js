@@ -3,6 +3,7 @@ import {agricultureKit} from './agriculture-materials.js';
 import {applyPierNineStoneCoating,pierNineStoneMaps} from './pier-nine-south.js';
 import {SKY_PARS,SKY_FUNCS} from '../art/sky.js';
 import {pierFifteenWing as site,fifteenReturn,pierFifteenApron} from './pier-fifteen-site.mjs';
+import { dropGeometry } from '../../src/render/drop-geometry.ts';
 
 const plaster=0xeeeae1,trim=0xf2eee5,frame=0x404a46;
 const pavementMaps=[new URL('../deck-surfaces/marine-concrete_albedo.webp',import.meta.url),
@@ -316,7 +317,7 @@ export function finishPierFifteenWing(kit,site,sky,name,caseLighting){
   }
   group.userData.setNight=value=>{mats.night.value=T.MathUtils.clamp(value,0,1);mats.display.emissiveIntensity=2.2*mats.night.value;mats.fixture.emissiveIntensity=2.8*mats.night.value;};
   group.userData.dispose=()=>{
-    for(const child of group.children){child.geometry.dispose();child.material.dispose();}
+    for(const child of group.children){dropGeometry(child.geometry);child.material.dispose();}
     for(const tex of mats.textures)tex.dispose();
   };
   return group;

@@ -51,6 +51,9 @@ export function createLowSky(scene,renderer){
   #include <colorspace_fragment>
   }`}));
  sky.scale.setScalar(11000);sky.frustumCulled=false;sky.renderOrder=-10;scene.add(sky);
+ // (the scene has its fog from here on: a shader compiled before the first weather, as the start does ahead of
+ // the first picture, is one without fog otherwise, and nothing ever draws with it)
+ const fog=scene.fog=new T.FogExp2(0xffffff,0);
  function setWeather(id){
   const p = PRESETS[id] ?? PRESETS[DEFAULT_WEATHER];
   const horizon = p.sky.hazeSun;
@@ -58,7 +61,7 @@ export function createLowSky(scene,renderer){
   sky.material.uniforms.top.value.set(p.sky.zenith);
   sky.material.uniforms.stars.value = p.sky.stars ?? 0;
   sky.material.uniforms.moonRadius.value = T.MathUtils.degToRad(p.sun.radius);
-  scene.fog = new T.FogExp2(horizon, p.fog.density);
+  fog.color.set(horizon); fog.density = p.fog.density;
   scene.background = new T.Color(horizon);
   const az = T.MathUtils.degToRad(p.sun.azimuth), el = T.MathUtils.degToRad(p.sun.elevation);
   sun.position.set(Math.sin(az)*Math.cos(el), Math.sin(el), -Math.cos(az)*Math.cos(el)).multiplyScalar(1000);

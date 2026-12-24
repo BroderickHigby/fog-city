@@ -12,6 +12,7 @@
 // wears that runner's top, bottom, shoes, skin and hair, so a runner does not change clothes
 // when the camera nears it.
 import {CrowdHumans,characterFor} from '../../../src/render/crowd-humans.ts';
+import {pageQuality} from '../../load-time/quality.js';
 
 /** Running outfits. vat: the far tier's palette (humanoid-vat.json slots); skin: its skin tone index, hair: its hair name. */
 export const RUNNERS=[
@@ -39,10 +40,16 @@ export const RUNNERS=[
 const URLS=RUNNERS.map(r=>r.url);
 const KNOWN=new Set(URLS);
 
-// The two local kits are assigned at spawn. Other routes keep their original eight outfits.
+// The two local kits are assigned at spawn. Other routes keep their original eight outfits; a phone or tablet
+// at Low deals four of them, two men and two women (occupants/roster.mjs says why).
 const firstLocal=RUNNERS.findIndex(r=>r.id==='shirtless-shorts');
+export const dealtOutfits=handheld=>handheld?[0,1,3,5]:RUNNERS.slice(0,firstLocal).map((_,i)=>i);
+const dealt=dealtOutfits(pageQuality.handheld);
+const outfitFor=id=>dealt[characterFor(id,dealt.length)];
+/** The outfits this page's other athletes choose from (marina-trail/green-visitors.js). */
+export const JOGGERS=pageQuality.handheld?dealt.map(i=>RUNNERS[i]):RUNNERS;
 const outfitIndex=new Map(RUNNERS.map((r,i)=>[r.id,i]));
-export function runnerOf(w){return RUNNERS[outfitIndex.get(w.runnerOutfit)??characterFor(w.id,firstLocal)];}
+export function runnerOf(w){return RUNNERS[outfitIndex.get(w.runnerOutfit)??outfitFor(w.id)];}
 
 /** Add each runner's far-tier outfit (runner_<id>) to the humanoid VAT palette. Call before createHumanoidVat(meta). */
 export function addRunnerOutfits(meta){
@@ -68,7 +75,7 @@ export function runnerVatLook(vat,w){
 export function createRunnerBodies(bytes,shadows,people=[]){
   const load=(p)=>KNOWN.has(p)?fetch(p).then(r=>{if(!r.ok)throw Error(p+' '+r.status);return r.arrayBuffer();}).then(b=>new Uint8Array(b)):bytes(p);
   const local=new Map(people.filter(w=>outfitIndex.has(w.runnerOutfit)).map(w=>[w.id,outfitIndex.get(w.runnerOutfit)]));
-  const humans=new CrowdHumans(load,shadows,URLS,{stream:true,characterIndex:id=>local.get(id)??characterFor(id,firstLocal)});
+  const humans=new CrowdHumans(load,shadows,URLS,{stream:true,characterIndex:id=>local.get(id)??outfitFor(id)});
   humans.group.name='promenade:runners';
   const running=new Map();
   humans.drawSpeed=(w,speed)=>{

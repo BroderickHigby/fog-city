@@ -52,7 +52,7 @@ Notes for the follow-up questions:
 | Location | Precise Location, Coarse Location | The apps do not read the device's location. The car's place is a place in the game city. The servers use the IP address only to limit requests (see below), not to find a location. |
 | Sensitive Info | Sensitive Info | Not used. |
 | Contacts | Contacts | Not used. |
-| User Content | Emails or Text Messages, Photos or Videos, Audio Data, Customer Support | The game has no chat. The game's album and progress stay on the device. Support is by email, outside the app. |
+| User Content | Emails or Text Messages, Photos or Videos, Audio Data, Customer Support | The game has no typed or voice chat. Fixed messages such as “Hi!” (in a version that offers them) go to the drivers in the room and are not stored. The game's album and progress stay on the device. Support is by email, outside the app. |
 | Browsing History, Search History | | Not used. |
 | Identifiers | Device ID | The apps read no device or advertising identifier. The account ID is made by the server. |
 | Purchases | Purchase History | The apps have no purchases. |
@@ -81,7 +81,9 @@ the Leaderboard panel. No email and no website visit is needed. The privacy poli
 
 ## Notes for App Review (Guideline 1.2)
 
-The only words that players see from each other are driver names. The game has no chat.
+The only words of their own that players see from each other are driver names. The game has no typed or voice chat.
+In a version that offers fixed messages such as “Hi!”, a player picks one from a short list. For that version, answer
+Yes to Messaging and Chat in the age rating (`ios/app-store/page.json`) and name the list in the review notes.
 
 | Apple asks for | Where it is |
 |---|---|

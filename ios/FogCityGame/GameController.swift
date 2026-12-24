@@ -27,6 +27,8 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
   private var lightPicture = false
   private var canOpenGame = false
   private var recovery: UIView?
+  private let opening = UIStackView()
+  private let preparing = UIActivityIndicatorView(style: .medium)
   private var check: GameCheck?
   private var shots: StoreShotRunner?
   private var events: [String] = []
@@ -61,11 +63,52 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
       + (info["CFBundleVersion"] as? String ?? "?") + ")"
   }
 
+  // WebKit can take several seconds to produce its very first frame. Keep
+  // this underneath the transparent web view so the page's own progress
+  // bar replaces it as soon as the page paints (PageBridge.painted): that
+  // can be some seconds before or after didFinish.
+  private func prepareOpeningView() {
+    let title = UILabel()
+    title.font = UIFont(name: "Georgia", size: 36) ?? .preferredFont(forTextStyle: .largeTitle)
+    title.text = "Fog City"
+    title.textColor = .white
+
+    let status = UILabel()
+    status.font = .preferredFont(forTextStyle: .subheadline)
+    status.text = "Opening the waterfront"
+    status.textColor = .white
+    preparing.color = UIColor(red: 1, green: 0.78, blue: 0.42, alpha: 1)
+    let row = UIStackView(arrangedSubviews: [preparing, status])
+    row.spacing = 10
+    row.alignment = .center
+    opening.axis = .vertical
+    opening.spacing = 14
+    opening.alignment = .center
+    opening.isUserInteractionEnabled = false
+    opening.addArrangedSubview(title)
+    opening.addArrangedSubview(row)
+    opening.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(opening)
+    let safe = view.safeAreaLayoutGuide
+    NSLayoutConstraint.activate([
+      opening.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+      opening.centerYAnchor.constraint(equalTo: safe.centerYAnchor),
+      opening.widthAnchor.constraint(lessThanOrEqualTo: safe.widthAnchor, constant: -32),
+    ])
+    preparing.startAnimating()
+  }
+
+  private func finishOpening() {
+    preparing.stopAnimating()
+    opening.isHidden = true
+  }
+
   override func viewDidLoad() {
     super.viewDidLoad()
     // The color of the launch screen and of the page's own theme (#172326): no flash between them.
     let backdrop = UIColor(named: "LaunchBackground") ?? .black
     view.backgroundColor = backdrop
+    prepareOpeningView()
     if !qa { previousLaunch = UserDefaults.standard.string(forKey: Self.eventsKey) ?? "" }
     lightPicture = chooseLightPicture()
 
@@ -108,9 +151,9 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     web.allowsBackForwardNavigationGestures = false
     web.allowsLinkPreview = false
     web.isOpaque = false
-    web.backgroundColor = backdrop
-    web.underPageBackgroundColor = backdrop
-    web.scrollView.backgroundColor = backdrop
+    web.backgroundColor = .clear
+    web.underPageBackgroundColor = .clear
+    web.scrollView.backgroundColor = .clear
     // The page pads itself for the notch and the home indicator (viewport-fit=cover).
     web.scrollView.contentInsetAdjustmentBehavior = .never
     web.scrollView.bounces = false
@@ -198,6 +241,8 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     guard canOpenGame else { return }
     recovery?.removeFromSuperview()
     recovery = nil
+    opening.isHidden = false
+    preparing.startAnimating()
     if storeShots {
       // The screenshot run opens each scene itself, then ends the app as the check does.
       guard shots == nil,
@@ -223,12 +268,17 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     if !qa { UserDefaults.standard.set(events.joined(separator: "\n"), forKey: Self.eventsKey) }
   }
 
-  /// Uncaught errors of the game page (PageBridge). The first few go into the launch record, once each.
+  /// Messages of the game page (PageBridge): its first picture is on the screen, or an uncaught error.
+  /// The first few errors go into the launch record, once each.
   func userContentController(
     _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
   ) {
-    guard message.webView === web, message.frameInfo.isMainFrame,
-      let line = PageBridge.line(from: message.body), pageErrors.count < 8,
+    guard message.webView === web, message.frameInfo.isMainFrame else { return }
+    if PageBridge.painted(message.body) {
+      finishOpening()
+      return
+    }
+    guard let line = PageBridge.line(from: message.body), pageErrors.count < 8,
       !pageErrors.contains(line)
     else { return }
     pageErrors.append(line)
@@ -454,6 +504,7 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
 
   private func showRecovery(_ message: String, retry: Bool = true) {
     guard recovery == nil else { return }
+    finishOpening()
     let pane = UIView(frame: view.bounds)
     pane.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     pane.backgroundColor = UIColor(named: "LaunchBackground") ?? .black

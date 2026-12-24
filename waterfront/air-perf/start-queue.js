@@ -156,6 +156,51 @@ export function warmPrograms(renderer, scene, camera, mode = 'all') {
   } catch { return 0; }
 }
 
+const drawable = (object) => (object.isMesh || object.isPoints || object.isLine || object.isSprite) && object.material;
+
+/**
+ * The programs that mode 'view' left out, after the menu is up and a few at a time (2026-12-24). On a phone every
+ * program asked for ahead of the first picture makes that picture later: the first start of the iPhone app spent 78 s
+ * of processor time on programs, and a third of them were for parts that picture does not show. So a phone asks for
+ * those here, from the menu or a parked car, and a drive finds them ready.
+ *   const late = createLateWarm({ renderer, scene, camera });
+ *   late.step();   // once per frame while the city is complete and the player waits; true while there is work left
+ * Each program is taken to its first use here too (three reads its uniforms then: a round trip to the GPU process),
+ * one per frame. Parts that arrive later are not looked at: the shader gate builds theirs when they come into view.
+ */
+export function createLateWarm({ renderer, scene, camera, atOnce = LATE_AT_ONCE, enabled = AIR_LITE } = {}) {
+  const on = Boolean(enabled && renderer?.extensions?.get?.('KHR_parallel_shader_compile') && !renderer.debug?.checkShaderErrors);
+  const stats = { on, built: 0, done: !on };
+  const linking = new Set();
+  let left = null; // the scene's drawable objects, taken once
+  const programOf = (material) => renderer.properties.get(material).currentProgram;
+  function step() {
+    if (stats.done) return false;
+    if (!left) { left = []; scene.traverse((object) => { if (drawable(object)) left.push(object); }); left.reverse(); }
+    for (const program of linking) {
+      if (program.program === undefined) { linking.delete(program); continue; } // (its material was let go meanwhile)
+      if (!program.isReady()) continue;
+      linking.delete(program);
+      program.getUniforms();
+      return true;
+    }
+    if (linking.size) return true;
+    const next = [];
+    while (left.length && next.length < atOnce) {
+      const object = left.pop();
+      if (object.parent && [object.material].flat().some((material) => material && !programOf(material))) next.push(object);
+    }
+    if (!next.length) { stats.done = true; left = []; return false; }
+    let materials = [];
+    try { materials = renderer.compile({ traverse(visit) { next.forEach(visit); }, traverseVisible() {} }, camera, scene); } catch { stats.done = true; left = []; return false; }
+    for (const material of materials) { const program = programOf(material); if (program && !linking.has(program)) { linking.add(program); stats.built++; } }
+    return true;
+  }
+  return { step, info: () => ({ ...stats, left: left?.length ?? null, linking: linking.size }) };
+}
+/** Objects whose programs the late warm-up asks for together (the GPU process links them side by side). */
+export const LATE_AT_ONCE = 4;
+
 /** A stand-in for the scene that hands renderer.compile only the drawable objects the camera can see. */
 export function inView(scene, camera) {
   scene.updateMatrixWorld();
@@ -164,7 +209,7 @@ export function inView(scene, camera) {
   const seen = [];
   const walk = (object) => {
     if (!object.visible) return;
-    if ((object.isMesh || object.isPoints || object.isLine || object.isSprite) && object.material) {
+    if (drawable(object)) {
       // (an object three would not cull, or one with no bounds yet, counts as seen)
       let hit = true;
       try { if (object.frustumCulled && !object.isSprite && (object.geometry?.boundingSphere || object.boundingSphere)) hit = frustum.intersectsObject(object); } catch { hit = true; }

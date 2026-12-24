@@ -10,8 +10,8 @@ the photo shows, on Fog City's drawn bay water.
 ```js
 import {createHarbor} from './harbor/index.js';
 
-// After loadWorld() and createCity(). Synchronous; it loads no files.
-const harbor=createHarbor(scene,{world,ground,roads,quality:low?'low':'high'});
+// Synchronous; it loads no files.
+const harbor=createHarbor(scene,{quality:low?'low':'high'});
 
 // In applyWeather():
 harbor.setWeather(weather);
@@ -25,12 +25,21 @@ harbor.update(car,seconds);   // car {x,z}; seconds: the drive's clock (main.js 
 
 | Option | Meaning |
 | --- | --- |
-| `world` | The sim world from `loadWorld()`: drawn ground and its water mask |
-| `ground` | `(x,z) => height` of the drawn ground (default `meshGroundHeight(world,x,z)`) |
-| `roads` | `roads.json`; every hull and deck stays clear of streets |
+| `plan` | Decks, boats, piles and gangways (default: the ready-made plan, `placed-plan.mjs`) |
 | `waterY` | The drawn water plane (0) |
 | `shadows` | Near boats cast shadows (default `true`) |
 | `quality` | `'low'` shortens the near radius and drops boat shadows |
+
+## The ready-made plan
+
+`planHarbor()` (`plan.mjs`) places every hull and deck on the shipped city. It takes about 0.7 s and
+130 MB of short-lived data, so the game does not run it. `make-placed.mjs` runs it once and writes
+the result to `placed.mjs`, and the game reads that. After a change to `plan.mjs`, `traced.mjs`,
+`layout.mjs`, the harbor's ground or the city data, make it again (a test fails until you do):
+
+```
+node waterfront/harbor/make-placed.mjs
+```
 
 ## Budget
 
