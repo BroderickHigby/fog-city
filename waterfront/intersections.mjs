@@ -11,6 +11,9 @@ import {decodeJunction} from '../src/render/street-markings.ts';
 //    Division St / 10th St / Potrero Ave, Broadway / Robert C Levy Tunl / Powell St, Noe St / Market St / 16th St,
 //    Clayton St / Twin Peaks Blvd / Carmel St, Lower Fort Mason St / Beach St / Marina Blvd / Buchanan St.
 export const PHASE_BY_STREET=['n34155000','n20239000','n20485000','n22943000','n24190000','n25111000','n25804000','n26199000','n26758000'];
+// Green for 14 s at every light, so a red on a plain crossing is at most 24 s (owner, 2026-12-24: "the red lights can
+// probably be a little bit shorter as well"). It was 27 s of green, a red of up to 37 s; Franklin St and Bay St had 14 before.
+export const GREEN_S=14;
 /** The control with one phase for each street name at the junction (the order of the first approach of each). */
 export function phaseByStreet(control,edges){
   const names=[],approaches=new Map();
@@ -26,8 +29,7 @@ export function phaseByStreet(control,edges){
 // full city. The location data is surveyed; the timings are simulated.
 export function makeIntersections(roads,signals,markings,furniture) {
   const controls=new Map(buildTrafficSignals(buildRoadGraph(roads),signals));
-  const franklinBay=controls.get('n26723000');
-  if(franklinBay) controls.set(franklinBay.node,{...franklinBay,greenSeconds:14});
+  for(const [node,control] of controls) controls.set(node,{...control,greenSeconds:GREEN_S});
   const edges=new Map(roads.edges.map(e=>[e.id,e]));
   for(const node of PHASE_BY_STREET){
     const control=controls.get(node);

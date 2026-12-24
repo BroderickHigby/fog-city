@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RACE_TUNES, HOT_TUNE, CURRENT_TUNES, RACE_KEYS, activeTune, carClass, tuneParam, TUNE_START_METRE } from './tune.mjs';
+import { RACE_TUNES, HOT_TUNE, CURRENT_TUNES, RACE_KEYS, activeTune, carClass, tuneParam, TUNE_START_METRE, QUICK_ROAD } from './tune.mjs';
 import { raceKeys, createRaceKeysState, raceStick } from './input.mjs';
 import { carLimits } from './car-step.mjs';
 import { keyboardSteering } from '../keyboard-steering.mjs';
@@ -28,15 +28,16 @@ test('the race tunes: per-car order, inside the people-safety caps and the engin
   assert.ok(HOT_TUNE.lateral > taxi.lateral && HOT_TUNE.steer > taxi.steer && HOT_TUNE.brake > taxi.brake);
 });
 
-test('the physics pass: brakes 16 to 17 m/s^2 (hot 19 to 20) on the old drive limit, a side grip rising over 25 m/s inside the cap, the push', () => {
+test('the physics pass: brakes 16 to 17 m/s^2 (hot 19 to 20), a quick launch that leaves the side grip, a side grip rising over 25 m/s inside the cap, the push', () => {
   for (const [key, t] of Object.entries(RACE_TUNES)) {
     assert.ok(t.brake >= 16 && t.brake <= 17, key + ' brake ' + t.brake);
-    assert.equal(t.drive, CURRENT_TUNES[key].brake, 'normal drive stays as it was');
+    // (2026-12-24, the owner: 0 to 60 mph in 1.5 to 2 s: 1.6 to 1.8 g of drive that spends at most 0.4 of the side grip's ellipse)
+    assert.ok(t.drive >= 16 && t.drive <= 17.5 && t.power >= 5 && t.driveUse <= .4 && t.steerCut > 0 && t.top < t.boostCeiling, key + ' quick');
     assert.equal(t.boostCeiling, BOOST.ceiling[key]);
     assert.equal(t.driftReward, 'push');
     // everything else is the tune as it was
-    const { brake, drive, aero, driftReward, boostCeiling, maxSpeed, ...rest } = t,
-      { brake: b0, boostCeiling: oldCeiling, maxSpeed: oldMax, ...was } = CURRENT_TUNES[key];
+    const { brake, drive, power, driveUse, steerCut, top, aero, driftReward, boostCeiling, maxSpeed, ...rest } = t,
+      { brake: b0, power: p0, boostCeiling: oldCeiling, maxSpeed: oldMax, ...was } = CURRENT_TUNES[key];
     assert.deepEqual(rest, was);
   }
   assert.ok(HOT_TUNE.brake >= 19 && HOT_TUNE.brake <= 20);
@@ -111,12 +112,13 @@ test('the race key map: a 20/s brake ramp, reverse after 0.3 s at a standstill, 
 
 test('car-step: with no tune the limits are main.js\'s inline ones; with a tune the race field is set and kickdown is off', () => {
   const car = { ...makeCar(0, 0, 0), speed: 20 }, susp = restingSuspension([0, 0, 0, 0]), wheels = ['pavement', 'pavement', 'pavement', 'pavement'];
-  // The block main.js ran inline before M2.
+  // The block main.js ran inline before M2, and the road tyres of a hand-driven car.
   const inline = (manual, handbrake, kickdown, ride) => {
     const l = tireContactLimits(car, susp, wheels, .3);
     l.serviceBrake = !(manual && handbrake);
     l.quickReverse = manual;
     l.arcadeCab = l.quickReverse;
+    if (manual) { l.roadTyres = true; l.quick = QUICK_ROAD; } // (since 2026-12-24)
     if (kickdown) l.kickdown = true;
     if (ride) { if (!ride.family) l.kickdown = true; l.capacity = l.capacity.map(n => n * (ride.drive?.grip ?? 1)); }
     return l;

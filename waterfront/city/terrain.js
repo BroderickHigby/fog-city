@@ -9,6 +9,7 @@
 // corridor height, open water), the tile stays as built.
 import * as THREE from 'three';
 import { heightOnField } from '../../src/sim/world.ts';
+import { runSteps } from '../air-perf/steps.mjs';
 
 export const CONFORM_FULL_M = 0.9;
 export const CONFORM_ZERO_M = 2.0;
@@ -54,7 +55,9 @@ const _v = new THREE.Vector3();
  * Move every vertex of a geometry by deltaAt(world x, z). A quantised position attribute is
  * replaced by a float copy first. Returns the vertices moved.
  */
-export function conformGeometry(geometry, matrixWorld, deltaAt) {
+export const conformGeometry = (geometry, matrixWorld, deltaAt) => runSteps(conformSteps(geometry, matrixWorld, deltaAt));
+/** The same in steps (air-perf/steps.mjs). */
+export function* conformSteps(geometry, matrixWorld, deltaAt) {
   const pos = geometry.getAttribute('position');
   if (!pos) return 0;
   const identity = matrixWorld.equals(IDENTITY);
@@ -62,6 +65,7 @@ export function conformGeometry(geometry, matrixWorld, deltaAt) {
   let out = null;
   let moved = 0;
   for (let i = 0; i < pos.count; i++) {
+    if (i % 1000 === 999) yield;
     _v.fromBufferAttribute(pos, i);
     if (!identity) _v.applyMatrix4(matrixWorld);
     const d = deltaAt(_v.x, _v.z, _v.y);

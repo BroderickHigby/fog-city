@@ -39,6 +39,16 @@ function value(p: V, values: readonly number[]): number { return p.a * values[0]
  */
 export function drapePavement(geometry: THREE.BufferGeometry, matrixWorld: THREE.Matrix4,
   fields: readonly Heightfield[]): THREE.BufferGeometry | null {
+  const steps = drapeSteps(geometry, matrixWorld, fields);
+  for (;;) { const r = steps.next(); if (r.done) return r.value; }
+}
+
+/** Triangles (then corners) between two yields: under a millisecond each on a fast computer. */
+const STEP_TRIANGLES = 200, STEP_CORNERS = 1500;
+
+/** The same in steps, for a tile that arrives while the player drives. */
+export function* drapeSteps(geometry: THREE.BufferGeometry, matrixWorld: THREE.Matrix4,
+  fields: readonly Heightfield[]): Generator<void, THREE.BufferGeometry | null, void> {
   const position = geometry.getAttribute("position"), index = geometry.getIndex();
   const count = index?.count ?? position?.count ?? 0;
   if (!position || position.itemSize !== 3 || !count || count % 3 || count > MAX_VERTICES ||
@@ -56,6 +66,7 @@ export function drapePavement(geometry: THREE.BufferGeometry, matrixWorld: THREE
   const inverse = matrixWorld.clone().invert(), world = new THREE.Vector3(), sources: Source[] = [], offsets = [0];
   let changed = false, outputCount = 0;
   for (let start = 0; start < count; start += 3) {
+    if (start && start % (3 * STEP_TRIANGLES) === 0) yield;
     const ids = [0, 1, 2].map(k => index ? index.getX(start + k) : start + k) as [number, number, number];
     if (ids.some(i => !Number.isInteger(i) || i < 0 || i >= position.count)) return null;
     const original: V[] = ids.map((id, k) => {
@@ -130,7 +141,7 @@ export function drapePavement(geometry: THREE.BufferGeometry, matrixWorld: THREE
         p.a * attr.getComponent(source.ids[0], k) + p.b * attr.getComponent(source.ids[1], k) + (1 - p.a - p.b) * attr.getComponent(source.ids[2], k));
       if (name === "position") { world.set(p.x, p.y, p.z).applyMatrix4(inverse); result.setXYZ(vertex, world.x, world.y, world.z); }
       if (name === "normal") { world.fromBufferAttribute(result, vertex).normalize(); result.setXYZ(vertex, world.x, world.y, world.z); }
-      vertex++;
+      if (++vertex % STEP_CORNERS === 0) yield;
     }
     out.setAttribute(name, result);
   }

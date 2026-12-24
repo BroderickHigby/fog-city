@@ -3,8 +3,9 @@
 // and a name, a car, a colour, a pace and a style of his or her own. Rivals race each other by the
 // same rules they race the player by (they pass, cover, slipstream, trade paint, never ram, never
 // drive at a person). Pure: no three.js, no DOM, no clock, no Math.random.
+import { bandPace } from './rival-rail.mjs';
 import { RIVAL_COLORS } from '../fleet-colors.mjs';
-import { createDax, stepDax, receiveHit, daxCircles, seeded, movedSpeed } from './rival-driver.mjs';
+import { DAX_DRIVE, createDax, stepDax, receiveHit, daxCircles, seeded, movedSpeed } from './rival-driver.mjs';
 import { RACE_TUNES } from './tune.mjs';
 import { BOOST } from './boost.mjs';
 import { CAR } from '../../src/sim/car.ts';
@@ -30,7 +31,7 @@ export const FIELD = Object.freeze([
   Object.freeze({ id: 'tobias', name: 'Tobias Wren', style: 'the blocker', model: 'utility-suv', paint: RIVAL_COLORS.tobias, tune: TAXI,
     drive: Object.freeze({ pace: 1.08, defendMove: 2, defendHold: 4.5 }) }),
   Object.freeze({ id: 'lark', name: 'Lark Ainsley', style: 'hoards boost', model: 'sedan', paint: RIVAL_COLORS.lark, tune: TAXI,
-    drive: Object.freeze({ pace: 1.06, hoard: 700 }) }),
+    drive: Object.freeze({ pace: 1.09, hoard: 700 }) }),
   Object.freeze({ id: 'wes', name: 'Wes Pemberton', style: 'nervous, makes mistakes', model: 'short-pickup', paint: RIVAL_COLORS.wes, tune: TAXI,
     drive: Object.freeze({ pace: 1.11, mistakes: Object.freeze([14, 22]) }) }),
 ]);
@@ -170,6 +171,11 @@ export const orderFor = (course, seed, n = FIELD.length) => gridOrder(seed, n, c
  * `order` is gridOrder(); `ground`, `tireHeight` as createDax; `slots`: a grid of its own (the phone's race).
  */
 export function createField(course, { seed = 1, entries = FIELD, order = gridOrder(seed, entries.length), ground = () => 0, tireHeight = () => 0, slots = gridSlots(course, entries.length + 1) } = {}) {
+  const last = Math.max(1, entries.length - 1);
+  // (rank, 0 the fastest to 1: the opening race only. The nearer the front of the grid the faster, so the cars part at Go
+  // and do not meet in the first corner; Dax is always among the fastest)
+  const front = (i) => (entries[i].id === 'dax' ? -1 : order.rivals[i]);
+  const ranks = course.opening ? new Map(entries.map((_, i) => i).sort((a, b) => front(a) - front(b)).map((i, k) => [i, k / last])) : null;
   return entries.map((entry, i) => {
     const slot = slots[order.rivals[i]];
     const d = createDax(course.route, { s: slot.s, offset: slot.offset, seed: (seed + 7919 * (i + 1)) >>> 0, ground, tireHeight, tune: entry.tune, style: entry.drive,
@@ -178,7 +184,7 @@ export function createField(course, { seed = 1, entries = FIELD, order = gridOrd
       // The opening grid keeps rivals off the tracks. Other events retain their usual kerb passing.
       avoidRailMedian: Boolean(course.opening),
       progress: { s: slot.s, best: slot.s, gate: 0, back: 0, dist: 0 } });
-    return { key: 'race:' + entry.id, entry, slot: slot.i, d };
+    return { key: 'race:' + entry.id, entry, slot: slot.i, d, ...(ranks ? { rank: ranks.get(i) } : null) };
   });
 }
 
@@ -204,7 +210,11 @@ export function stepRivals(list0, ctx) {
   const events = [], hits = [];
   const views = list.map((it) => viewOf(it, ctx));
   const pack = ctx.pack ?? list.length >= CHASE.cars; // (more than the eight cars of a small field: rival-driver.mjs PACK_DRIVE)
-  if (pack) for (const it of list) it.slow = ctx.racing && movedSpeed(it.d, ctx.dt) < JAM_PASS.speed ? (it.slow ?? 0) + ctx.dt : 0;
+  if (pack) for (const it of list) {
+    // (out of a jam or just put back, a car stays so until it is up to speed: solid at once, the next one hit it at 80 mph)
+    const v = movedSpeed(it.d, ctx.dt), jammed = (it.slow ?? 0) >= JAM_PASS.seconds || (it.d.grace ?? 0) > 0;
+    it.slow = !ctx.racing ? 0 : v < JAM_PASS.speed ? (it.slow ?? 0) + ctx.dt : jammed && v < JAM_PASS.away ? Math.max(JAM_PASS.seconds, it.slow ?? 0) : 0;
+  }
   for (let i = 0; i < list.length; i++) {
     const it = list[i];
     if (it.out || it.loose) continue; // (a loose car, loose-cars.mjs: the others see it and steer round it)
@@ -223,7 +233,7 @@ export function stepRivals(list0, ctx) {
     }
     const people = typeof ctx.people === 'function' ? ctx.people(here, old) : ctx.people ?? [];
     // (a car in at the line races no more: it rolls to a stop on its line)
-    const r = stepDax(it.d, { ...ctx, ...(far ? FLAT : pack && smooth(views[i], it.d.car, ctx) ? NO_CURB : null), racing: ctx.racing && !ctx.done?.(it), cars, player: undefined, obstacles, people, pace: ctx.pace?.(it) ?? 1, pack, look: pack ? lookOf(it.d.car, ctx.viewer) : 1, chase: pack ? ctx.chase?.(it) ?? 0 : 0, leadS: ctx.leadS?.(it) ?? 0, cells: ctx.cells?.(it) ?? [] });
+    const r = stepDax(it.d, { ...ctx, ...(far ? FLAT : pack && smooth(views[i], it.d.car, ctx) ? NO_CURB : null), racing: ctx.racing && !ctx.done?.(it), cars, player: undefined, you: ctx.player ?? null, obstacles, people, pace: ctx.pace?.(it) ?? 1, pack, look: pack ? lookOf(it.d.car, ctx.viewer) : 1, chase: pack ? ctx.chase?.(it) ?? 0 : 0, leadS: ctx.leadS?.(it) ?? 0, cells: ctx.cells?.(it) ?? [] });
     it.d = r.dax;
     views[i] = viewOf(it, ctx);
     for (const e of r.events) events.push({ key: it.key, ...e });
@@ -259,10 +269,10 @@ const lookOf = (c, viewer) => (viewer && Math.hypot(c.x - viewer.x, c.z - viewer
 
 /**
  * A corner that 24 cars reach together can lock solid. Out of the player's sight, a car that has stood `seconds` s and the
- * others are nothing to each other until it is under way, so the jam drains; so are two that would otherwise appear one
+ * others are nothing to each other until it is under way (`away` m/s), so the jam drains; so are two that would otherwise appear one
  * inside the other (`inside` m between their middles). Within `view` m of the player every car is solid to every other.
  */
-export const JAM_PASS = Object.freeze({ speed: 3, seconds: 1, view: 80, inside: 1.6 });
+export const JAM_PASS = Object.freeze({ speed: 3, seconds: 1, away: 30, view: 80, inside: 1.6 });
 function passThrough(a, b, viewer) {
   if (a.loose || b.loose || !viewer) return false;
   const p = a.d.car, q = b.d.car;
@@ -306,7 +316,7 @@ export function standings(cars) {
  * The field's pace since the race moves (moves.mjs): the player earns a little more boost with them, so the
  * rivals drive this much faster and a race stays as hard as it was (field-table.mjs, docs/race-moves.md).
  */
-export const FIELD_PACE = 1.01;
+export const FIELD_PACE = .965;
 
 /** The chase of a big field: none at `from` s behind the player, all of it at `full` s; it ends `last` m before the line. */
 export const CHASE = Object.freeze({ from: .5, full: 4, last: 250, cars: 8 });
@@ -318,6 +328,37 @@ export function fieldChase(leadM, speed, left) {
   if (left < CHASE.last) return 0;
   const behind = -leadM / Math.max(12, speed);
   return Math.max(0, Math.min(1, (behind - CHASE.from) / (CHASE.full - CHASE.from)));
+}
+
+/**
+ * The opening race's field. A person's first race has every kind of driver in it, so the field is spread: the fastest rival
+ * drives level with the player, the slowest keeps `behind` s after him, and none drops below its own `floor` (a share of its pace:
+ * the fastest first). The player's mean speed since Go closes the spread again, from `mean[0]` to `mean[1]` m/s: a fast driver
+ * has the whole field against him as in any race, an average one is in the fight for the top three, and a slow one still has cars
+ * behind him (sticky/novice-race.mjs measures them).
+ */
+export const FIRST_FIELD = Object.freeze({ behind: 12, floor: Object.freeze([.42, .2]), gain: .2, near: 1.05, most: 1.1, mean: Object.freeze([34, 41]), chase: .35, clear: Object.freeze([-1, .8, 1.8]) });
+/** 0 to 1: how much of the spread the player's mean speed (m/s) has closed. */
+export const firstFieldClosed = (mean) => Math.max(0, Math.min(1, (mean - FIRST_FIELD.mean[0]) / (FIRST_FIELD.mean[1] - FIRST_FIELD.mean[0])));
+/** A rival's own top speed on the opening course (m/s): the scale of its pace. */
+const RIVAL_TOP = DAX_DRIVE.top * FIELD_PACE;
+export function firstFieldPace(rank, leadS, mean = 0) {
+  const F = FIRST_FIELD, floor = F.floor[0] + (F.floor[1] - F.floor[0]) * rank, spread = -F.behind * rank * (1 - firstFieldClosed(mean));
+  // Where he would settle at the player's mean speed (s ahead of him). Nobody settles just in front of the player, where he would
+  // block the road (a beginner on a phone sat behind one for most of a race, 2026-12-24): he waits well ahead or drops in behind.
+  const settles = spread + (F.near - mean / RIVAL_TOP) / F.gain, [back, middle, front] = F.clear;
+  const want = spread + (settles > back && settles < front ? (settles < middle ? back : front) - settles : 0);
+  return Math.min(F.most, Math.max(floor, F.near - F.gain * (leadS - want)));
+}
+/**
+ * How a rival drives now on `course`: { pace, chase }. `leadM` its counted lead over the player (m), `speed` its own (m/s), `left`
+ * metres to the line, `mean` the player's mean speed since Go (m/s), `base` a test's share of the pace.
+ */
+export function rivalDrive(course, it, { leadM, speed, left, mean = 0, base = 1 }) {
+  const leadS = leadM / Math.max(8, speed), pace = base * FIELD_PACE * (course.pace ?? 1), first = it.rank !== undefined;
+  const chases = !first || it.rank <= FIRST_FIELD.chase + firstFieldClosed(mean);
+  const band = bandPace(pace, leadS, left), closed = first ? firstFieldClosed(mean) : 1;
+  return { pace: first ? pace * firstFieldPace(it.rank, leadS, mean) * (1 - closed) + band * closed : band, chase: chases ? fieldChase(leadM, speed, left) : 0 };
 }
 
 /** The purse by finishing position, cents (race plan 2.7 keeps the $1,000 stake against Dax on top of it). */

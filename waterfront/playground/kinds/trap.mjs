@@ -6,7 +6,7 @@ const RULES = Object.freeze({ seconds: 40, gate: 12 });
 
 export function trapScore(speed) {
   const mph = speed * MPH, score = Math.round(mph * 10);
-  return { score, medal: medalFor(mph, [45, 60, 72]), detail: Math.round(mph) + ' mph through the gate' };
+  return { score, medal: medalFor(mph, [70, 92, 110]), detail: Math.round(mph) + ' mph through the gate' };
 }
 
 export const trap = Object.freeze({
@@ -23,7 +23,7 @@ export const trap = Object.freeze({
     const gate = local(c.gate), { fx, fz } = forward(c.heading);
     return { ...c, gate, start: { x: gate.x - fx * c.runUp, z: gate.z - fz * c.runUp, heading: c.heading } };
   },
-  goal: () => 'Gold: 72 mph',
+  goal: () => 'Gold: 110 mph',
   createRun(ch) {
     return makeRun({ prevAlong: null }, (s, st, events, hud) => {
       const car = s.car;
