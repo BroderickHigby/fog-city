@@ -90,14 +90,14 @@ export function attachStreetEvents(ctx, { kinds = KINDS, reactions = REACTIONS }
 
   // ---------------------------------------------------------------- what is on: one that runs, and one that is going
   let live = null, going = null, aside = null, blind = true, last = null, serial = 0;
-  const watching = reactions.filter(wanted).map((r) => ({ r, eye: r.watch(env), wait: 0 }));
-  const past = [];
-  const guard = (what, on, fn) => { try { return fn(); } catch (error) { console.warn('[street-events] ' + on.kind.id + ' ' + what, error); return 'broken'; } };
+  const past = [], broken = new Set(); // (a kind that threw does not come again in this session)
+  const guard = (what, on, fn) => { try { return fn(); } catch (error) { broken.add(on.kind.id); console.warn('[street-events] ' + on.kind.id + ' ' + what, error); return 'broken'; } };
+  const watching = reactions.filter(wanted).map((r) => ({ r, eye: guard('watch', { kind: r }, () => r.watch(env)), wait: 0 })).filter((w) => w.eye !== 'broken');
   function finish(on) { if (on) guard('end', on, () => on.run.end()); }
   function begin(kind, at) {
     const on = { kind, at, run: null, serial: ++serial, t: 0, how: null };
-    try { on.run = kind.start(env, at); } catch (error) { console.warn('[street-events] ' + kind.id + ' did not start', error); }
-    if (!on.run) { director.over('lost'); return false; }
+    on.run = guard('start', on, () => kind.start(env, at));
+    if (!on.run || on.run === 'broken') { director.over('lost'); return false; }
     live = on;
     return true;
   }
@@ -120,17 +120,20 @@ export function attachStreetEvents(ctx, { kinds = KINDS, reactions = REACTIONS }
   }
   function react(r, what) {
     const on = { kind: r, run: null, t: 0 };
-    try { on.run = r.start(env, what); } catch (error) { console.warn('[street-events] ' + r.id + ' did not start', error); }
-    if (on.run) aside = on;
-    return Boolean(on.run);
+    on.run = guard('start', on, () => r.start(env, what));
+    if (!on.run || on.run === 'broken') return false;
+    aside = on;
+    return true;
   }
   /** Did the player just do something worth an answer? Asked every tick, along the way the car went in this frame. */
   function watch(ticks, from, to) {
     for (const w of watching) {
       if (w.wait > 0) w.wait -= ticks * DT;
       let what = null;
+      if (w.eye === null) continue;
       for (let i = 1; i <= ticks; i++) what = guard('watch', { kind: w.r }, () => w.eye.step(DT, along(from, to, i / ticks))) ?? what;
-      if (what && what !== 'broken' && !aside && w.wait <= 0 && react(w.r, what)) w.wait = w.r.cool ?? 30;
+      if (what === 'broken') w.eye = null; // (it said so once: not again at every tick)
+      else if (what && !aside && w.wait <= 0 && react(w.r, what)) w.wait = w.r.cool ?? 30;
     }
   }
 
@@ -142,7 +145,7 @@ export function attachStreetEvents(ctx, { kinds = KINDS, reactions = REACTIONS }
     return seen;
   }
   // (what the director is asked each frame, one object: nothing is made anew sixty times a second)
-  const ask = { dt: 0, state: null, x: 0, z: 0, speed: 0, fog: false, place: (kind, lead, free) => places.spot(kind.needs, lead, free), fit: (kind) => kind.fit?.(places) ?? 1 };
+  const ask = { dt: 0, state: null, x: 0, z: 0, speed: 0, fog: false, place: (kind, lead, free) => places.spot(kind.needs, lead, free), fit: (kind) => (broken.has(kind.id) ? 0 : kind.fit?.(places) ?? 1) };
   let weather = null;
   const at = { x: 0, y: 0, z: 0, heading: 0, speed: 0, lateral: 0, grounded: true };
   /** The car `k` of the way from its last place to this one. */
@@ -162,14 +165,14 @@ export function attachStreetEvents(ctx, { kinds = KINDS, reactions = REACTIONS }
   }
 
   function frame(f) {
-    const g = f.g, now = g.car, here = stateNow(f.state), may = gate(here);
+    const g = f.g, now = g.car;
     clock += f.ticks * DT;
-    // (the ten-minute loop, a race and the menu show no flying money; a fare paid in free roam does)
-    blind = f.state.quiet || f.state.racing || f.state.hold;
     // (an online race keeps the car for itself and the loops' state does not say so)
     let online = false;
     try { online = Boolean(globalThis.__fogMultiplayer?.racing?.()); } catch { /* none */ }
-    const state = online ? null : here;
+    const state = online ? null : stateNow(f.state), may = gate(state);
+    // (the ten-minute loop, a race and the menu show no flying money; a fare paid in free roam does)
+    blind = online || f.state.quiet || f.state.racing || f.state.hold;
     if (now) {
       // (put elsewhere at once, a jump on the map, a rescue: not driven through what stands between)
       if (!last || Math.hypot(now.x - last.x, now.z - last.z) > 25 + Math.abs(now.speed) * f.ticks * DT * 1.5) last = { ...now };
@@ -181,7 +184,7 @@ export function attachStreetEvents(ctx, { kinds = KINDS, reactions = REACTIONS }
       if (cue?.type === 'clear') clear();
       else if (cue?.type === 'begin') begin(cue.kind, cue.at);
       const ticks = Math.min(TICKS_MOST, f.ticks);
-      if (may !== 'stop' && !online) watch(ticks, last, now);
+      if (may !== 'stop') watch(ticks, last, now);
       if (live) { const how = play(live, ticks, last, now, f.dt); if (how) over(how); }
       if (aside && play(aside, ticks, last, now, f.dt)) { finish(aside); aside = null; if (!live) pay.bank(); }
       if (going) {

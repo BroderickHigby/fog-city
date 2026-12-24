@@ -62,7 +62,10 @@ export const leadFor = (speed, fog = false, R = RULES) => Math.min(fog ? R.fogMa
 
 export function createDirector({ kinds, rand, record = {}, rules = RULES }) {
   const R = rules, between = ([a, b]) => a + (b - a) * rand();
-  const known = { ...record }; // { [id]: { at (s on the director's clock; null: in an earlier session), taste } }
+  // { [id]: { at (s on the director's clock; null: in an earlier session), taste } }. (What was saved may be damaged, or from
+  // another version: a taste that is no number would keep that kind away for good.)
+  const fair = (taste) => (Number.isFinite(taste) ? Math.max(R.taste.least, Math.min(R.taste.most, taste)) : 1);
+  const known = Object.fromEntries(Object.entries(record ?? {}).filter(([, h]) => h && typeof h === 'object').map(([id, h]) => [id, { at: null, taste: fair(h.taste) }]));
   let t = 0, due = R.firstS, wait = 0, tries = 0, live = null, stopped = false;
   let smalls = R.smallsPerBig - 1; // (so the first big one is the second thing a session brings)
   let misses = 0, easeTill = -1, stood = 0, visitorAt = -Infinity, lastFamily = null, driven = 0, mark = 0;

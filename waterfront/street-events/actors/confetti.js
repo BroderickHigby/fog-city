@@ -33,7 +33,9 @@ export function createConfetti(pool, { rand = Math.random } = {}) {
         const k = b.size * Math.min(1, (b.life - b.age) / 0.3), half = b.a / 2;
         block.put(i, b.x, b.y, b.z, [Math.sin(half) * 0.8, 0, Math.sin(half) * 0.6, Math.cos(half)], [k, k * 0.12, k * 0.7]);
       }
-      if (!live) { block.free(); block = null; bits.length = 0; next = 0; }
+      if (!live) this.clear();
     },
+    /** All of it gone at once (a race begins). */
+    clear() { block?.free(); block = null; bits.length = 0; next = 0; },
   };
 }

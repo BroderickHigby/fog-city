@@ -132,7 +132,8 @@ export function createPlaces({ streets, wayAt, ground, hides, markers = () => []
 
   /**
    * needs: { width (at least, m curb to curb), slopeLeast, slopeMost (steepness), down (true: only downhill), clear [before, after]
-   * (no street corner so near, m), room (m of the same street after it), tall (m), wide, long (the road it takes, m) }
+   * (no street corner so near, m), room (m of the same street after it), tall (m), wide, long (the road it takes, m; wide 0: it finds
+   * its own place across the street, and `lane` is the player's own) }
    */
   function spot(needs, lead, free = () => true, traffic = true) {
     const on = ahead();
@@ -152,7 +153,7 @@ export function createPlaces({ streets, wayAt, ground, hides, markers = () => []
       if (Math.hypot(q.x - car.x, q.z - car.z) < RULES.popM && sees(car, q, tall)) continue;
       if (!sees(route.at(Math.max(s0, s - RULES.seeS * Math.max(8, car.speed))), q, tall)) continue;
       if (rails(q.x, q.z)) continue; // (a cable car would run through it)
-      const lane = fits(route, s, wide, long);
+      const lane = wide ? fits(route, s, wide, long) : route.lane(s);
       if (lane === null) continue;
       return { ...q, heading: p.heading, s, route: lane === route.lane(s) ? route : laneOver(route, s, s + long, lane), s0, width: street.width, slope, street: street.name, oneway: Boolean(street.oneway), lane };
     }
