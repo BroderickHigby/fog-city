@@ -2698,7 +2698,9 @@ async function start() {
     const menuLabel = touchScreen.matches ? touchLabel || 'Get out' : actPrompt.label || 'Get out · F';
     if (button.textContent !== menuLabel) button.textContent = menuLabel;
     button.disabled = !actPrompt.action;
-    if (!race.locked() && !navigating && !touringBaths(walking.player)) actPromptView.hint();
+    // (not during the Presidio run or on its results card: sticky/presidio-run.mjs, the first loop teaches driving first)
+    const inRun = document.body.classList.contains('presidio-run') || document.body.classList.contains('sticky-run-card');
+    if (!race.locked() && !navigating && !inRun && !touringBaths(walking.player)) actPromptView.hint();
   }
   // ?perf test hooks (window.__waterfront.film): a script-driven clock (each frame runs only the
   // time the script hands it) and a fixed side camera on the walker, for frame-by-frame film.

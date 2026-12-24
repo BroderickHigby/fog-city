@@ -232,6 +232,8 @@ export function attachSticky(ctx) {
   // ------------------------------------------------------------ the Presidio run
   function runFrame(g, onOpening, dt) {
     runT += dt;
+    // (a run under way: other first-time hints wait, main.js any-car hint)
+    document.body.classList.toggle('presidio-run', run.phase === 'race' || run.phase === 'fare');
     // (green light of a guided opening: the loop starts; a run token for the board is asked for at once)
     if (onOpening && raceInfo?.openingRun && info.phase === 'racing' && run.phase !== 'race') {
       beginRun();
@@ -522,7 +524,7 @@ export function attachSticky(ctx) {
     const thing = nextThing(g, info);
     drawMarker(g, thing);
     // Touch players already have a race action in the HUD. Keep the map pin on foot too.
-    next.hidden = !thing || (thing.race && (ctx.touchScreen?.matches || !raceBtn.hidden));
+    next.hidden = !thing || (thing.race && (ctx.touchScreen?.matches || !raceBtn.hidden)) || run.phase === 'fare';
     if (!next.hidden) next.replaceChildren('Next: ', el('b', { textContent: thing.label }), thing.key ? ' · ' + thing.key : '');
     if (now > toastUntil) toast.style.opacity = '0';
     if (now > payUntil || card) payBox.style.opacity = '0';
