@@ -171,9 +171,20 @@ export function railedWorld(world, buildings) {
   return { ...world, cells, cellBoxes, walls: null };
 }
 
-/** The same route with less street beside parked cars: the rivals keep their distance from them as from a curb. */
+/**
+ * The same route with less street beside parked cars: the rivals keep their distance from them as from a curb. `width` is
+ * narrower on both sides, so that they stay about the middle; `left` and `right` say how far from the middle the street is free.
+ */
 export function besideRows(route, rows) {
-  const spans = rows.map((row) => [row.from - RAIL.row / RAIL.slope, row.to + RAIL.row / RAIL.slope]), less = new Map();
-  const narrow = (street) => { if (!less.has(street)) less.set(street, Object.freeze({ ...street, width: street.width - 2 * RAIL.row })); return less.get(street); };
-  return { ...route, street(s) { const street = route.street(s); return spans.some(([a, b]) => s > a && s < b) ? narrow(street) : street; } };
+  const spans = rows.map((row) => ({ left: row.side < 0, a: row.from - RAIL.row / RAIL.slope, b: row.to + RAIL.row / RAIL.slope })), less = new Map();
+  const narrow = (street, left, right) => {
+    const kept = less.get(street) ?? less.set(street, new Map()).get(street), key = left + 2 * right, half = street.width / 2;
+    if (!kept.has(key)) kept.set(key, Object.freeze({ ...street, width: street.width - 2 * RAIL.row, left: half - left * RAIL.row, right: half - right * RAIL.row }));
+    return kept.get(key);
+  };
+  return { ...route, street(s) {
+    const street = route.street(s); let left = 0, right = 0;
+    for (const it of spans) if (s > it.a && s < it.b) { if (it.left) left = 1; else right = 1; }
+    return left || right ? narrow(street, left, right) : street;
+  } };
 }

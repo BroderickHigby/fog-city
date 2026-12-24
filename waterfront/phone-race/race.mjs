@@ -55,6 +55,8 @@ export const RULES = Object.freeze({
     per: .5, floor: .86, least: .5, most: 1.06, full: 2.6, pips: 2,
   }),
   brakes: 12,       // m/s²: the rivals brake as late as the player's car does by itself (help.mjs); with the full game's 7.5 he ran into their backs before each corner
+  open: 1.3,        // metres that the two cars of the first row stand farther out than the others (openGrid)
+  launch: 2,        // seconds after Go in which the car right before the player gets out of his way, for a boost at once
   pips: 2,          // boosts in hand at Go
   theirs: 1,        // and the rivals'
   refill: 25 / 9,   // boost units a second: one boost every nine seconds, on top of what drifts and slipstreams earn
@@ -95,6 +97,13 @@ const lanesGrid = ({ route, start }, n, F = RULES.field) => Array.from({ length:
   return { i, row, col, s, offset, x: p.x, z: p.z, heading: p.heading };
 });
 
+/** The grid of a small field: two columns, and the first row stands farther apart. So the player behind it sees a free street, and a boost at Go does not end in the car ahead. */
+const openGrid = (course, n, more = RULES.open) => gridSlots(course, n).map((it) => {
+  if (it.row) return it;
+  const offset = it.offset + (it.col ? more : -more), p = course.route.at(it.s, offset);
+  return { ...it, offset, x: p.x, z: p.z, heading: p.heading };
+});
+
 /** How hard a rival chases, 0 to 1. `lead` as in paceOf. */
 export const chaseOf = (lead, left, C = RULES.chase) => (left < C.last ? 0 : Math.max(0, Math.min(1, (-lead - C.from) / (C.full - C.from))));
 
@@ -121,7 +130,7 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
   const rails = createRails(data, there.route, { parked }), world = railedWorld(data.world, rails.buildings);
   const entries = fieldOf(cars).map((it) => ({ ...it, drive: Object.freeze({ ...it.drive, brake: Math.max(RULES.brakes, it.drive.brake ?? 0) }) })), big = cars >= F.from;
   // `clear`: on the one-way street the rivals keep so far from the side with the bicycles and the parked cars
-  const ways = [there, courseOf(data, { back: true, line })].map((course, i) => ({ course, back: i === 1, clear: i ? 1.8 : -1.8, route: besideRows(course.route, i ? turnedRows(parked, length) : parked), slots: big ? lanesGrid(course, cars, F) : gridSlots(course, cars), time: createTimetable(course.route) }));
+  const ways = [there, courseOf(data, { back: true, line })].map((course, i) => ({ course, back: i === 1, clear: i ? 1.8 : -1.8, route: besideRows(course.route, i ? turnedRows(parked, length) : parked), slots: big ? lanesGrid(course, cars, F) : openGrid(course, cars), time: createTimetable(course.route) }));
   let way = ways[0], { course, route } = way, { finish, gates } = course;
   const aim = (s) => route.lane(s) + (route.street(s).oneway ? way.clear : -2.4);
   let phase, tick, car, was, springs, wasSprings, rc, you, help, off, rivals, wants, ranks, at, speeds, grace, events, place, form, round = seed;
@@ -134,8 +143,10 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     rivals = createField(course, { seed: round, order, ground, entries, tireHeight: curb, slots });
     for (const it of rivals) it.d.rc = { ...it.d.rc, boost: gainBoost(it.d.rc.boost, (big ? F.pips : RULES.theirs) * BOOST.pip, 'cell') };
     ranks = new Map(rivals.map((it) => [it.key, it.slot]));
-    // (another rival leads in every race)
-    wants = new Map(rivals.map((it, i) => [it.key, wantOf((i + round) % rivals.length, rivals.length)]));
+    // Who stands in front wants to stay in front, and most of all the one right before the player: a player who boosts at once
+    // ran into the back of one who meant to wait. (gridOrder: another rival stands there in every race.)
+    const before = slot.i - 2, turn = (it) => (it.slot === before ? -1 : it.slot);
+    wants = new Map([...rivals].sort((a, b) => turn(a) - turn(b)).map((it, i) => [it.key, wantOf(i, rivals.length)]));
     car = was = makeCar(slot.x, slot.z, slot.heading, ground(slot.x, slot.z));
     springs = wasSprings = restingSuspension(wheelSupports(car, curb));
     rc = createRaceCar(RULES.pips * BOOST.pip);
@@ -171,7 +182,7 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
       return fightOf(lead(it), goal(it), left(it), push);
     };
     const out = stepRivals(rivals, { pack: true, lanes: true, route, world, dt: DT, racing, hold: !racing, finish, gates, targetOffset: aim, done: (it) => at.has(it.key), viewer: { x: car.x, z: car.z },
-      boostSpots: course.boostSpots, feel: () => PAVED, tireHeight: curb, ground, player: at.has('player') ? null : carView('player', car, near), people: [], obstacles: () => [],
+      boostSpots: course.boostSpots, feel: () => PAVED, tireHeight: curb, ground, player: at.has('player') ? null : { ...carView('player', car, near), boosts: firing(rc.boost) || seconds() < RULES.launch }, people: [], obstacles: () => [],
       pace: (it) => (big ? pace * FIELD_PACE * keeps(it) : paceOf(pace * FIELD_PACE, lead(it), goal(it), left(it), form.value)) * (1 + RULES.chase.pace * chase(it)), chase, leadS: lead, cells: () => [] });
     rivals = racing ? out.list.map(helpUp) : out.list;
   }

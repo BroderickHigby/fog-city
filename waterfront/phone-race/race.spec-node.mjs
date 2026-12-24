@@ -130,6 +130,40 @@ test('a corner does not hold the rivals: nobody comes out of it into the back of
   assert.ok(slow / HZ / races < 4, `five rivals drove under 55 mph on open street for ${(slow / HZ / races).toFixed(1)} s in a race`);
 });
 
+test('a boost at Go does not end in the back of the car ahead', () => {
+  // (the robot player, 2026-12-24: at 124 mph into the one before him, who did 95, in every race)
+  for (const back of [false, true]) {
+    const it = make({ parked }); if (back) it.grid(1, true);
+    const at = (car) => it.course.route.nearest(car.x, car.z, it.course.start), first = it.rivals.map((r) => at(r.d.car)).sort((a, b) => b.s - a.s).slice(0, 2), own = at(it.car);
+    assert.ok(Math.abs(first[0].d - first[1].d) > 6 && first.every((q) => Math.abs(q.d - own.d) > 1.2), 'the first row stands apart: the player sees a free street');
+  }
+  for (const [back, wait] of [[false, 0], [false, 1], [true, 1]]) for (const seed of [1, 2, 3]) {
+    const it = make({ seed, parked }); if (back) it.grid(seed, true);
+    let hardest = 0; it.start();
+    while (it.phase !== 'race' || it.seconds < 6) {
+      it.step({ ...it.autopilot({ lateral: 12, boost: false }), boost: it.phase === 'race' && it.seconds >= wait && it.seconds < wait + .1 });
+      for (const e of it.events) if (e.type === 'hit' && e.car) hardest = Math.max(hardest, e.speed);
+    }
+    assert.ok(hardest < 7, `${back ? 'the way back' : 'the way there'}, boost ${wait} s after Go, race ${seed}: a bump at ${Math.round(hardest * 2.237)} mph`);
+  }
+});
+
+test('a rival gets out of the way of a player who comes up much faster in his lane', () => {
+  // (he is put 45 m ahead of the player, at 60 mph; the player does 105 mph and keeps to the lane)
+  const it = make({ parked }), { route } = it.course, last = it.rivals.reduce((a, r) => (r.slot > a.slot ? r : a)).key, he = () => it.rivals.find((r) => r.key === last).d, bumps = [];
+  const at = (car, s, d, speed) => { const p = route.at(s, route.lane(s) + d); return { ...car, x: p.x, z: p.z, heading: p.heading, speed, lateral: 0 }; };
+  const drive = (own) => { it.step(it.autopilot({ boost: false, lane: route.lane(it.progress.s) + own })); return it.events.reduce((most, e) => (e.type === 'hit' && e.car ? Math.max(most, e.speed) : most), 0); };
+  it.start();
+  for (const [metre, own, his] of [[450, 0, .4], [700, 2, 1.6], [950, -2, -1.6], [1200, 0, -.4], [1450, 2, 2.4], [1700, -2, -1.6]]) {
+    while (it.progress.best < metre) drive(own);
+    const s = it.progress.s, d = he(); it.rivals.filter((r) => r.key !== last).forEach((r, i) => { r.d.car = at(r.d.car, s - 150 - 20 * i, 0, 30); r.d.progress = { ...r.d.progress, s: s - 150 - 20 * i, best: s - 150 - 20 * i }; });
+    d.car = at(d.car, s + 45, his, 27); d.progress = { ...d.progress, s: s + 45, best: s + 45 };
+    let hardest = 0; for (let i = 0; i < HZ * 3.5; i++) hardest = Math.max(hardest, drive(own));
+    bumps.push(Math.round(hardest * 2.237));
+  }
+  assert.ok(bumps.every((mph) => mph < 16), `bumps at ${bumps.join(', ')} mph`);
+});
+
 test('a big field: the player starts in the last row and comes forward through it', () => {
   const it = make({ cars: 12 }), { route } = it.course, at = (car) => route.nearest(car.x, car.z, it.course.start);
   assert.equal(it.size, 12); assert.equal(it.rivals.length, 11);
