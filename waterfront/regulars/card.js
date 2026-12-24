@@ -23,7 +23,6 @@ export const BADGE_CSS = `
 .rg-badge[data-shape=diamond]{clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
 .rg-badge[data-shape=shield]{clip-path:polygon(0 0,100% 0,100% 58%,50% 100%,0 58%);padding-bottom:3px}
 .rg-badge[data-shape=loaf]{border-radius:50% 50% 24% 24%/64% 64% 30% 30%;padding-top:2px}
-.rg-badge.rg-out{background:none;color:#a9b8b4;border:1.5px dashed rgba(255,255,255,.35);border-radius:50%;clip-path:none}
 `;
 
 const CSS = `
@@ -67,15 +66,14 @@ const CSS = `
   #regular-card.rg-m-ask .rg-top{display:none}
   #regular-card.rg-m-ask .rg-ask{margin-top:0;gap:4px}
 }
-/* Where room is short the regular's card wins over the gig line, the lost item, a happening and the relic radar; on a
-   phone held sideways a note wins over it, and the ride waits meanwhile (index.js, covered()). The rules are with the
-   other cards' in loops/hud.js. */
+/* One card shows at a time (loops/front.mjs): while a regular rides, it is this one. On a phone held sideways a note goes
+   before it, and the ride waits meanwhile (index.js, covered()). */
 `;
 
-/** A badge element for a regular (the card's and the Career page's). `out`: an outline for one not met yet. */
-export function badgeNode({ shape = 'circle', glyph = '', tone = 'gold', out = false } = {}) {
+/** A badge element for a regular (the card's and the Career page's). */
+export function badgeNode({ shape = 'circle', glyph = '', tone = 'gold' } = {}) {
   addStyle('regulars-badge-css', BADGE_CSS);
-  return el('i', { class: 'rg-badge' + (out ? ' rg-out' : ''), data: { shape }, style: { '--t': TONES[tone] ?? TONES.gold }, text: out ? '?' : glyph, attrs: { 'aria-hidden': 'true' } });
+  return el('i', { class: 'rg-badge', data: { shape }, style: { '--t': TONES[tone] ?? TONES.gold }, text: glyph, attrs: { 'aria-hidden': 'true' } });
 }
 
 const media = (q) => { try { return globalThis.matchMedia?.(q) ?? null; } catch { return null; } };

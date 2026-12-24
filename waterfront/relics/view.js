@@ -11,7 +11,7 @@
 // badge, additive, so they too look white by day): a soft shaft that breathes, and motes of light rising
 // slowly round its foot, as if the thing down there were still giving off a little of the old money.
 import * as T from 'three';
-import { LIVE_MAX, RADAR_M, RELIC_LIGHT } from './rules.mjs';
+import { BEAM_M, LIVE_MAX, RELIC_LIGHT } from './rules.mjs';
 
 const LIGHT = RELIC_LIGHT;
 /** The beam's height (m) and where it starts above the ground (the top of the base). */
@@ -428,10 +428,10 @@ export function createRelicView({ scene, camera = null, renderer = null, ground 
         if (p >= 1) { ring.visible = false; free(s); }
         continue;
       }
-      // The beam: in view from the radar's range, stronger near, softer right at the relic so the object
+      // The beam: in view from BEAM_M, stronger near, softer right at the relic so the object
       // shows, and breathing slowly (nothing else in the city does), so the eye takes it for something alive.
-      const fade = showAll ? 1 : clamp((RADAR_M + 20 - d) / 50, 0, 1);
-      const near = clamp(1 - d / RADAR_M, 0, 1);
+      const fade = showAll ? 1 : clamp((BEAM_M + 20 - d) / 50, 0, 1);
+      const near = clamp(1 - d / BEAM_M, 0, 1);
       const breath = 0.84 + 0.16 * Math.sin(clock * 1.9 + s.phase);
       const opacity = fade * (0.72 + 0.28 * near) * clamp(d / 16, 0.12, 1) * breath; // (thin when the camera is in it: no veil)
       const on = opacity > 0.01;

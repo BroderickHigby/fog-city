@@ -10,7 +10,6 @@ const CSS = `
 #pg-map .vwm-sec .vwm-dot{width:10px;height:10px;border-radius:50%;flex:none;box-shadow:0 0 0 2px ${DARK}}
 #pg-map .vwm-sec .vwm-n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #pg-map:has(.legend button[data-kind="${LAYER_ID}"][aria-pressed="false"]) .vwm-sec{display:none}
-@media (pointer:coarse){#pg-map .vwm-sec .item{min-height:44px}}
 `;
 
 /** Binoculars: two lenses and a bridge, centred on (x, y), `r` the lens radius. */

@@ -3008,7 +3008,7 @@ async function start() {
       $('earnings').textContent=signedDollars(shift.cents);
       document.querySelector('.shift-meter').classList.toggle('debt', shift.cents < 0);
       document.querySelector('.shift-label').textContent = walletLabel(shift.cents);
-      $('ride-count').textContent=shift.rides+(shift.rides===1?' ride':' rides');
+      $('ride-count').textContent=shift.rides+(shift.rides===1?' ride':' rides');$('ride-count').hidden=!shift.rides;
       updatePrompt();
       $('fare').disabled = Boolean(walking.player) || Boolean(riding) || lettingRiderOut();
       $('fare').textContent = lettingRiderOut()

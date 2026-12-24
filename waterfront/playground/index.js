@@ -20,7 +20,7 @@
 // The playground hands each hunt photo to the album when one is there: globalThis.__fogAlbum?.capture?.(shot).
 import * as T from 'three';
 import { createStuntCourse } from '../stunts/course.mjs';
-import { ALL_CHALLENGES, ALL_DISTRICTS, KINDS, LANDMARKS, RULES, resolveChallenge, districtOf } from './challenges.mjs';
+import { ALL_CHALLENGES, ALL_DISTRICTS, KINDS, LANDMARKS, RULES, resolveChallenge } from './challenges.mjs';
 import { createRun } from './runs.mjs';
 import { createBests } from './bests.mjs';
 import { clock } from './score.mjs';
@@ -32,15 +32,19 @@ import { createNavigator, progressOn } from './waypoint.mjs';
 import { distanceText } from '../units.mjs';
 import { cardAllowed, jumpRefusal, jumpTarget, startRefusal } from './travel.mjs';
 import { cardPadAction } from './pad.mjs';
+import { whyEnded } from './brief.mjs';
 import { pointInPolygon } from '../../src/sim/world.ts';
 import { ONLINE_INK, onlineDrivers } from '../multiplayer/online-store.mjs';
 
+const MAP_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3zM9 4v13M15 7v13"/></svg>';
 const MEDAL_COLOUR = { gold: '#f7c774', silver: '#cfd8dc', bronze: '#c98a4b' };
 const CSS = `
 #pg-layer{position:fixed;inset:0;pointer-events:none;z-index:31;font:500 14px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;color:#f8f1df}
 #pg-layer button{pointer-events:auto;font:inherit;cursor:pointer;border-radius:999px;border:1px solid #f7c774;background:rgba(15,26,29,.9);color:#f8f1df;padding:9px 16px}
 #pg-layer button.go{background:#f7c774;color:#16272b;font-weight:700}
 #pg-layer kbd{font:600 11px ui-monospace,Menlo,monospace;border:1px solid currentColor;border-radius:4px;padding:0 4px;margin-left:6px;opacity:.75}
+/* (a touch screen has no keys to name, and a thumb needs room) */
+@media (pointer:coarse){#pg-layer :is(kbd,.keys){display:none}.pg-card .row button{min-height:44px}}
 .pg-card{position:absolute;left:50%;bottom:22%;transform:translateX(-50%);width:min(420px,calc(100vw - 32px));background:rgba(15,26,29,.94);border-radius:18px;padding:18px 20px 16px;box-shadow:0 14px 50px rgba(0,0,0,.55);pointer-events:auto;border-top:5px solid var(--k)}
 .pg-card .kick{color:var(--k);text-transform:uppercase;letter-spacing:.14em;font-size:12px;font-weight:700}
 .pg-card h2{margin:4px 0 4px;font:800 27px/1.1 system-ui}.pg-card p{margin:0 0 10px;color:#d9e0dc}
@@ -53,40 +57,71 @@ const CSS = `
 .pg-result .medal i{width:26px;height:26px;border-radius:50%;box-shadow:inset 0 -3px 0 rgba(0,0,0,.25),0 0 18px var(--m)}
 .pg-result .newbest{display:inline-block;background:#96f3d1;color:#16272b;font-weight:800;border-radius:999px;padding:3px 12px;margin:4px 0 8px;letter-spacing:.06em}
 .pg-result .detail{color:#d9e0dc;margin-bottom:6px}.pg-result .best{color:#a9b6b3;font-size:13px;margin-bottom:14px}
-#pg-run{position:absolute;left:16px;top:120px;width:min(270px,calc(100vw - 32px));background:rgba(15,26,29,.88);border-radius:14px;padding:11px 14px;border-left:5px solid var(--k);box-shadow:0 6px 24px rgba(0,0,0,.35)}
-#pg-run small{color:var(--k);text-transform:uppercase;letter-spacing:.12em;font-size:11px;font-weight:700}
-#pg-run .name{font:700 16px system-ui;margin:1px 0 4px}#pg-run .clock{font:700 32px/1 ui-monospace,Menlo,monospace}
-#pg-run .clock.urgent{color:#ff7a62}#pg-run .lines{margin-top:6px;font-size:13px;color:#e9dcc0;white-space:pre-line}
+/* The run box: the clock and Stop in a row, then the lines, the gauge and the bar. (The player has just picked the run, so it
+   does not say its name.) */
+#pg-run{position:absolute;left:16px;top:16px;width:min(250px,calc(100vw - 32px));background:rgba(15,26,29,.88);border-radius:14px;padding:10px 12px 12px 14px;border-left:5px solid var(--k);box-shadow:0 6px 24px rgba(0,0,0,.35)}
+#pg-run:not([hidden]){display:grid;grid-template-columns:1fr auto;align-items:center}#pg-run>*{grid-column:1/-1}
+#pg-run .clock{grid-area:1/1;font:700 30px/1 ui-monospace,Menlo,monospace}#pg-run .clock.urgent{color:#ff7a62}
+#pg-run .quit{grid-area:1/2;font-size:12px!important;padding:4px 10px!important;border-color:#64706d!important}
+#pg-run .lines{margin-top:6px;font-size:13px;color:#e9dcc0;white-space:pre-line}
 #pg-run .bar{height:4px;background:rgba(255,255,255,.12);border-radius:2px;margin-top:8px}#pg-run .bar i{display:block;height:100%;background:var(--k);border-radius:2px}
 #pg-run .meter{display:flex;align-items:center;gap:8px;margin-top:7px;font-size:12px;color:#d9e0dc}#pg-run .meter span{flex:none;min-width:64px}
+#pg-run .meter[hidden]{display:none}
 #pg-run .meter .mbar{flex:1;height:8px;background:rgba(255,255,255,.14);border-radius:4px;overflow:hidden}#pg-run .meter .mbar i{display:block;height:100%;background:#96f3d1;border-radius:4px}
 #pg-run .meter.hot{color:#ff8a6b;font-weight:700}#pg-run .meter.hot .mbar i{background:#ff7a62}
-#pg-run .quit{margin-top:8px;font-size:12px!important;padding:4px 10px!important;border-color:#64706d!important}
+/* (a touch screen: beside the street card, or in its place on a phone, where the arrow and the marks on the street show the
+   way; a race does the same) */
+@media (pointer:coarse){
+  #pg-run{left:calc(var(--pad-left,12px) + var(--map-width,148px) + 10px);top:calc(var(--pad-top,10px) + 53px);width:230px;padding:6px 7px 9px 12px}
+  #pg-run .clock{font-size:26px}#pg-run .quit{min-width:58px;min-height:44px}
+  #pg-run :is(.lines,.meter){margin-top:1px}#pg-run .bar{margin-right:5px}
+}
+@media (pointer:coarse) and (max-height:480px) and (orientation:landscape),(pointer:coarse) and (max-width:460px) and (orientation:portrait){
+  #pg-run{left:var(--pad-left,12px);top:var(--pad-top,10px)}body.pg-live #hud #navcard{display:none}
+}
+/* A run has the clean screen of a fare (sticky/loop-hud.mjs): its box where the place and the cash were, its arrow at the top,
+   the speed and the controls. What starts something else waits for its end; the camera stays in a photo hunt. */
+body.pg-live :is(#hud header small,#place,.shift-meter,#race-start,#sticky-next,#sticky-arrow,#bayfm-line,#caption-toggle,#act-hint,#act-prompt),
+body.pg-live:not(.pg-shoot) #album-photo-btn{display:none!important}
 #pg-arrow{position:absolute;left:50%;top:150px;width:56px;height:56px;margin-left:-28px}
 #pg-arrow svg{width:100%;height:100%;filter:drop-shadow(0 3px 6px rgba(0,0,0,.6))}
 #pg-arrow.way path{fill:#a56bff;stroke:#fff}
-#pg-arrow span{position:absolute;top:58px;left:50%;transform:translateX(-50%);white-space:nowrap;background:rgba(15,26,29,.8);padding:2px 10px;border-radius:999px;font-size:13px}
+#pg-arrow .lab{position:absolute;top:58px;left:50%;transform:translateX(-50%);display:flex;align-items:center;white-space:nowrap;background:rgba(15,26,29,.8);padding:2px 10px;border-radius:999px;font-size:13px}
+/* (the waypoint's own × at the end of its label; a thumb gets 44 px round it) */
+#pg-arrow #pg-way{display:grid;place-items:center;width:20px;height:20px;margin:-2px -7px -2px 4px;padding:0;border:0;background:none;color:#cbb0ff;font-weight:700;font-size:16px;line-height:1}
+#pg-arrow #pg-way[hidden]{display:none}#pg-arrow #pg-way:hover{color:#fff}
+@media (pointer:coarse){#pg-arrow #pg-way{width:44px;height:44px;margin:-13px -14px -13px -6px;font-size:18px}}
+/* (a phone held sideways: smaller, and up under the top strip, clear of the car) */
+@media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#pg-arrow{top:62px;width:40px;height:40px;margin-left:-20px}#pg-arrow .lab{top:42px}}
+/* (held upright: the label goes under the street card) */
+@media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#pg-arrow{top:176px}}
+/* (in a run nothing else is at the top; on a phone held upright the arrow goes under the run box) */
+body.pg-live #pg-arrow{top:max(16px,var(--pad-top,0px))}
+@media (pointer:coarse) and (max-width:460px) and (orientation:portrait){body.pg-live #pg-arrow{top:calc(var(--pad-top,10px) + 134px)}}
 #pg-count{position:absolute;left:50%;top:34%;transform:translate(-50%,-50%);font:900 120px/1 system-ui;color:#f7c774;text-shadow:0 6px 24px rgba(0,0,0,.6)}
 #pg-toast{z-index:3;position:absolute;left:50%;top:26%;transform:translateX(-50%);background:rgba(15,26,29,.88);padding:8px 18px;border-radius:12px;font:600 17px system-ui;transition:opacity .3s;opacity:0;text-align:center}
+/* (on a phone between the run box and the edge, under the arrow's label; held upright under both) */
+@media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#pg-toast{top:132px;width:max-content;max-width:calc(100vw - 2*(var(--pad-left,12px) + 240px));font-size:15px}#pg-count{font-size:84px}}
+@media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#pg-toast{top:264px;width:max-content;max-width:calc(100vw - 32px);font-size:15px}#pg-count{font-size:84px}}
 #pg-open{position:absolute;left:24px;bottom:calc(214px + env(safe-area-inset-bottom));font-size:13px!important;padding:7px 13px!important}
+#pg-open svg{display:none;width:19px;height:19px}
 /* Phones (test-health): the left side holds the place name, shift total and map, so the button sits on the right under
-   Photo and Menu; in a race the course and standings need the room, so it waits. */
+   Photo and Menu, as an icon in their style (its word stays for a screen reader); in a race the course and standings
+   need the room, so it waits. */
+@media (pointer:coarse){
+  #pg-layer #pg-open{display:grid;place-items:center;width:44px;height:44px;padding:0!important;border:1px solid #d9d9c45c;border-radius:6px;background:var(--panel,rgba(15,26,29,.87))}
+  #pg-open svg{display:block}#pg-open span{position:absolute;clip-path:inset(50%)}
+}
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#pg-open{left:auto;right:24px;top:70px;bottom:auto}}
 @media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#pg-open{left:auto;right:14px;top:62px;bottom:auto}}
 @media (pointer:coarse){body:has(#race-status:not([hidden])) #pg-open{display:none}}
 #pg-mini{position:absolute;pointer-events:none}
-#pg-way{position:absolute;left:50%;top:240px;transform:translateX(-50%);font-size:12px!important;padding:3px 11px!important;border-color:#a56bff!important}
-@media (max-width:640px){#pg-run{top:auto;bottom:210px}}
+@media (pointer:fine) and (max-width:640px){#pg-run{top:auto;bottom:210px}}
 ` + MAP_CSS;
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
-// A kind's gauge under the run box's lines (`hud.meter`, kinds/shared.mjs makeRun): a label and a bar, red from `warn` on.
-function meterLine(m) {
-  if (!m) return '';
-  const v = Math.max(0, Math.min(1, Number(m.value) || 0)), hot = v >= (m.warn ?? 0.75);
-  return el('div', { className: 'meter' + (hot ? ' hot' : '') }, el('span', { textContent: m.label ?? '' }),
-    el('div', { className: 'mbar' }, el('i', { style: `width:${Math.round(v * 100)}%` + (m.tone && !hot ? `;background:${m.tone}` : '') })));
-}
+/** Write a text only when it is another one (the run box is written every frame). */
+const put = (node, text) => { if (node.textContent !== text) node.textContent = text; };
 const dot = (medal) => el('span', { className: 'pg-dot', style: `background:${medal ? MEDAL_COLOUR[medal] : 'transparent'};${medal ? '' : 'border:1px solid #64706d'}` });
 
 export function attachPlayground(ctx) {
@@ -116,19 +151,32 @@ export function attachPlayground(ctx) {
   document.head.append(el('style', { id: 'pg-css', textContent: CSS }));
   const layer = el('div', { id: 'pg-layer' });
   document.body.append(layer);
-  const runBox = el('div', { id: 'pg-run', hidden: true });
+  // The run box is built once, and only its words change. (Its Stop button was made anew with each frame: a press ends on
+  // another button than it began on, so neither a mouse nor a finger on an iPhone could stop a run.)
+  const box = { clock: el('div', { className: 'clock' }), lines: el('div', { className: 'lines' }),
+    gauge: el('div', { className: 'meter', hidden: true }), gaugeName: el('span'), gaugeBar: el('i'), bar: el('i'), stop: el('button', { className: 'quit' }) };
+  box.gauge.append(box.gaugeName, el('div', { className: 'mbar' }, box.gaugeBar));
+  box.stop.append('Stop', el('kbd', { textContent: 'X' }));
+  box.stop.onclick = () => quit();
+  const runBox = el('div', { id: 'pg-run', hidden: true }, box.clock, box.lines, box.gauge, el('div', { className: 'bar' }, box.bar), box.stop);
   const arrow = el('div', { id: 'pg-arrow', hidden: true });
-  arrow.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4 L54 46 L32 36 L10 46 Z" fill="#ffd36b" stroke="#16272b" stroke-width="3" stroke-linejoin="round"/></svg><span></span>';
+  arrow.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4 L54 46 L32 36 L10 46 Z" fill="#ffd36b" stroke="#16272b" stroke-width="3" stroke-linejoin="round"/></svg><div class="lab"><span></span></div>';
   const count = el('div', { id: 'pg-count', hidden: true });
   const toastBox = el('div', { id: 'pg-toast', role: 'status' });
   const openBtn = el('button', { id: 'pg-open', title: 'Every jump, trial, delivery and hunt in the city' });
-  openBtn.append('Playground', el('kbd', { textContent: 'L' }));
+  openBtn.innerHTML = MAP_SVG + '<span>Map</span><kbd>L</kbd>';
   const mini = el('canvas', { id: 'pg-mini' });
-  const wayBtn = el('button', { id: 'pg-way', hidden: true, textContent: 'Clear waypoint', title: 'Remove the waypoint and its line' });
-  layer.append(runBox, arrow, count, toastBox, openBtn, wayBtn, mini);
+  const wayBtn = el('button', { id: 'pg-way', type: 'button', hidden: true, textContent: '\u00d7', title: 'Clear the waypoint', ariaLabel: 'Clear the waypoint' });
+  arrow.querySelector('.lab').append(wayBtn);
+  layer.append(runBox, arrow, count, toastBox, openBtn, mini);
   let card = null, toastUntil = 0;
   const clearCard = () => { card?.remove(); card = null; };
-  function toast(text, seconds = 2.2) { toastBox.textContent = text; toastBox.style.opacity = '1'; toastUntil = performance.now() + seconds * 1000; }
+  function toast(text, seconds = 2.2) {
+    toastBox.textContent = text; toastBox.style.opacity = '1'; toastUntil = performance.now() + seconds * 1000;
+    if (phase === 'run' && countLeft > -0.5) { countLeft = -0.5; count.hidden = true; } // (it takes the place of "GO!")
+  }
+  /** A card says it all: no note over it. */
+  const hush = () => { toastBox.style.opacity = '0'; toastUntil = 0; };
 
   // ------------------------------------------------------------ the state
   // phase: 'free' (markers out), 'intro' (a card), 'count' (3, 2, 1), 'run', 'result'
@@ -143,14 +191,11 @@ export function attachPlayground(ctx) {
   const playerPos = (g) => g.walking ?? g.car;
 
   function showIntro(c) {
-    phase = 'intro'; current = c; clearCard();
-    const k = KINDS[c.kind], best = bests.get(c.id), d = districtOf(c.district);
-    const meta = el('div', { className: 'meta' });
-    meta.append(el('span', { textContent: d?.name ?? '' }), el('span', { textContent: k.goal(c, 'card') }));
-    const bestLine = el('span');
-    if (best) bestLine.append('Best ', dot(best.medal), el('b', { textContent: String(best.score) }));
-    else bestLine.textContent = 'Not tried yet';
-    meta.append(bestLine);
+    phase = 'intro'; current = c; clearCard(); hush();
+    const k = KINDS[c.kind], best = bests.get(c.id);
+    const meta = el('div', { className: 'meta' }, el('span', { textContent: k.goal(c, 'card') }));
+    if (k.snaps) meta.append(el('span', { className: 'keys' }, 'Photo', el('kbd', { textContent: 'K' })));
+    if (best) meta.append(el('span', {}, 'Best ', dot(best.medal), el('b', { textContent: String(best.score) })));
     const start = el('button', { className: 'go' }); start.append('Start', el('kbd', { textContent: 'Y · A' }));
     const later = el('button'); later.append('Not now', el('kbd', { textContent: 'X · B' }));
     start.onclick = () => begin(c.id);
@@ -173,6 +218,7 @@ export function attachPlayground(ctx) {
     try { part = createKindView(c, { scene, ground, camera, view, get }); } catch (error) { console.warn('playground view part', error); }
     phase = 'count'; countLeft = RULES.countdown; runT = 0; lastResult = null;
     runBox.style.setProperty('--k', KINDS[c.kind].colour);
+    document.body.classList.toggle('pg-shoot', Boolean(KINDS[c.kind].snaps));
     emit({ type: 'start', id: c.id, kind: c.kind });
     return true;
   }
@@ -181,11 +227,11 @@ export function attachPlayground(ctx) {
     dropPart();
     runBox.hidden = true; arrow.hidden = true; count.hidden = true;
     const c = current;
-    phase = 'result'; clearCard();
+    phase = 'result'; clearCard(); hush();
     const k = KINDS[c.kind];
     card = el('div', { className: 'pg-card pg-result', role: 'dialog' });
     card.style.setProperty('--k', k.colour);
-    card.append(el('div', { className: 'kick', textContent: k.label + ' · ' + c.name }));
+    card.append(el('div', { className: 'kick', textContent: c.name }));
     const retry = el('button', { className: 'go' }); retry.append('Retry', el('kbd', { textContent: 'Y · A' }));
     const close = el('button'); close.append('Drive on', el('kbd', { textContent: 'X · B' }));
     retry.onclick = () => begin(c.id);
@@ -205,7 +251,9 @@ export function attachPlayground(ctx) {
       emit({ type: 'result', id: c.id, kind: c.kind, district: c.district, score: out.result.score, medal: out.result.medal, previousMedal: rec.previous?.medal ?? null, medalUp: rec.medalUp, isNew: rec.isNew });
     } else {
       lastResult = { id: c.id, failed: out.reason };
-      card.append(el('h2', { textContent: 'No score' }), el('div', { className: 'detail', textContent: out.reason }));
+      const [head, rest] = whyEnded(out.reason);
+      card.append(el('h2', { textContent: head }));
+      if (rest) card.append(el('div', { className: 'detail', textContent: rest }));
       emit({ type: 'fail', id: c.id, kind: c.kind, reason: out.reason });
     }
     card.append(el('div', { className: 'row' }, retry, close));
@@ -234,9 +282,11 @@ export function attachPlayground(ctx) {
     if (!at) { toast('No street there: pick a spot nearer a road'); return null; }
     const place = placeOf(at.x, at.z);
     act.cancelDrive?.();
-    waypoint = { id: c?.id ?? null, x: c ? c.start.x : at.x, z: c ? c.start.z : at.z, name: c ? c.name : [at.edge.name || 'Unnamed street', place].filter(Boolean).join(', ') };
+    // (label: the street alone, for the line on the road; the map says the district too)
+    waypoint = { id: c?.id ?? null, x: c ? c.start.x : at.x, z: c ? c.start.z : at.z, name: c ? c.name : [at.edge.name || 'Unnamed street', place].filter(Boolean).join(', '), label: c ? c.name : at.edge.name || place || 'Waypoint' };
     plot();
-    toast(waypoint.route ? `Waypoint set: ${waypoint.name} · ${distanceText(waypoint.route.length)}` : `Waypoint set: ${waypoint.name}`);
+    // (the label under the arrow says where and how far, and so does the map while it is open: a toast only where neither shows)
+    if (!cityMap.isOpen && !wayFree(get())) toast(`Waypoint set: ${waypoint.label}` + (waypoint.route ? ` · ${distanceText(waypoint.route.length)}` : ''));
     cityMap.refresh();
     emit({ type: 'waypoint', id: waypoint.id, x: waypoint.x, z: waypoint.z });
     return waypointInfo();
@@ -248,8 +298,10 @@ export function attachPlayground(ctx) {
     if (note) toast(note);
     cityMap.refresh();
   }
+  /** The waypoint's line and arrow may show: out of the way during a run, a race and a fare (they have their own guides). */
+  const wayFree = (g) => phase !== 'count' && phase !== 'run' && (g.mode === 'driver' || Boolean(g.autopilot)) && !raceBusy() && !(g.fare?.phase === 'pickup' || g.fare?.phase === 'drop');
   const waypointInfo = () => (waypoint ? { id: waypoint.id, x: waypoint.x, z: waypoint.z, name: waypoint.name, length: waypoint.route?.length ?? null, left: waypoint.route ? Math.max(0, waypoint.route.length - waypoint.s) : null, off: waypoint.off ?? null } : null);
-  wayBtn.onclick = () => clearWaypoint('Waypoint cleared');
+  wayBtn.onclick = () => clearWaypoint();
   /** Jump there: the cab is put on the street at the waypoint (free roam only). Returns true when it went. */
   function jumpToWaypoint() {
     const g = get();
@@ -277,7 +329,7 @@ export function attachPlayground(ctx) {
   function followAutopilot(g) {
     if (autopilotOn && !g.autopilot) {
       autopilotOn = false;
-      if (g.autopilotEnded === 'arrived' && waypoint) clearWaypoint('You have arrived: ' + waypoint.name);
+      if (g.autopilotEnded === 'arrived' && waypoint) clearWaypoint('You have arrived: ' + waypoint.label);
       else if (g.autopilotEnded !== 'arrived') toast('You have the wheel');
     }
   }
@@ -292,7 +344,7 @@ export function attachPlayground(ctx) {
     else if ((offSince += dt) > 1.2) plot();
     guide.update(dt, waypoint.s, camera.position, shown);
     const left = Math.hypot(waypoint.x - me.x, waypoint.z - me.z);
-    if (!g.autopilot && left < (waypoint.id ? RULES.markerReach : 16)) clearWaypoint(waypoint.id ? null : 'You have arrived: ' + waypoint.name);
+    if (!g.autopilot && left < (waypoint.id ? RULES.markerReach : 16)) clearWaypoint(waypoint.id ? null : 'You have arrived: ' + waypoint.label);
   }
 
   // ------------------------------------------------------------ the map (L)
@@ -331,14 +383,14 @@ export function attachPlayground(ctx) {
       if (cityMap.isOpen) closeMap();
       else if (phase === 'intro') { dismissed = current.id; phase = 'free'; current = null; clearCard(); }
       else if (phase === 'result') finishResult();
-      else if (phase === 'run' || phase === 'count') quit('You stopped the run.');
+      else if (phase === 'run' || phase === 'count') quit();
       return;
     }
     if (key === 'k' && phase === 'run' && current && KINDS[current.kind].snaps) snapAsked = 'key';
   });
 
   // ------------------------------------------------------------ the minimap overlay
-  let wayShown = false;
+  let wayShown = false, liveShown = false;
   function drawMini(g) {
     const map = document.getElementById('map');
     const me = playerPos(g);
@@ -394,21 +446,29 @@ export function attachPlayground(ctx) {
     pose.fx /= flat; pose.fz /= flat;
     return { t: runT, dt, car: g.car, onFoot: g.walking ? { x: g.walking.x, z: g.walking.z } : null, view: pose };
   }
+  /** A kind's gauge under the lines (`hud.meter`, kinds/shared.mjs makeRun): a label and a bar, red from `warn` on. */
+  function gauge(m) {
+    box.gauge.hidden = !m;
+    if (!m) return;
+    const v = Math.max(0, Math.min(1, Number(m.value) || 0)), hot = v >= (m.warn ?? 0.75);
+    box.gauge.classList.toggle('hot', hot);
+    put(box.gaugeName, m.label ?? '');
+    box.gaugeBar.style.width = Math.round(v * 100) + '%';
+    box.gaugeBar.style.background = m.tone && !hot ? m.tone : '';
+  }
   function hud(h, g) {
-    const c = current;
     runBox.hidden = false;
-    const urgent = !KINDS[c.kind].countsUp && h.clock < 10;
-    runBox.replaceChildren(el('small', { textContent: KINDS[c.kind].label }), el('div', { className: 'name', textContent: c.name }),
-      el('div', { className: 'clock' + (urgent ? ' urgent' : ''), textContent: clock(h.clock) }),
-      el('div', { className: 'lines', textContent: h.lines.join('\n') }), meterLine(h.meter), el('div', { className: 'bar' }, el('i', { style: `width:${Math.round(100 * Math.max(0, Math.min(1, h.progress)))}%` })));
-    const q = el('button', { className: 'quit' }); q.append('Stop', el('kbd', { textContent: 'X' })); q.onclick = () => quit('You stopped the run.');
-    runBox.append(q);
+    put(box.clock, clock(h.clock));
+    box.clock.classList.toggle('urgent', !KINDS[current.kind].countsUp && h.clock < 10);
+    put(box.lines, h.lines.join('\n'));
+    gauge(h.meter);
+    box.bar.style.width = Math.round(100 * Math.max(0, Math.min(1, h.progress))) + '%';
     const me = playerPos(g);
     if (h.target && me) {
       arrow.hidden = false;
       const bearing = Math.atan2(h.target.x - me.x, -(h.target.z - me.z)), look = Math.atan2(viewDir.x, -viewDir.z);
       arrow.querySelector('svg').style.transform = `rotate(${bearing - look}rad)`;
-      arrow.querySelector('span').textContent = `${h.target.label} · ${distanceText(Math.hypot(h.target.x - me.x, h.target.z - me.z))}`;
+      put(arrow.querySelector('span'), h.target.way ? h.target.label : `${h.target.label} · ${distanceText(Math.hypot(h.target.x - me.x, h.target.z - me.z))}`);
     } else arrow.hidden = true;
   }
 
@@ -439,11 +499,12 @@ export function attachPlayground(ctx) {
     const me = playerPos(g);
     const live = phase === 'count' || phase === 'run';
     // (a race, the fly view or the intro menu ends a run without a score)
-    if (live && (g.mode !== 'driver' || raceBusy())) quit(g.mode !== 'driver' ? 'The run was stopped.' : 'A race started: the run was stopped.');
+    if (live && (g.mode !== 'driver' || raceBusy())) quit(g.mode !== 'driver' ? undefined : 'Stopped: a race started.');
     // Keep the windscreen clear. Active targets and the chosen route draw separately.
     const hideMarkers = g.mode === 'intro' || raceBusy() || Boolean(g.autopilot) ||
       (g.mode !== 'flight' && (g.walking ? g.eyeLevel : g.cameraMode === 'cabin'));
-    openBtn.hidden = g.mode === 'intro';
+    openBtn.hidden = g.mode === 'intro' || live;
+    if (live !== liveShown) { liveShown = live; document.body.classList.toggle('pg-live', live); }
     if (phase === 'free' && me && eligible(g)) {
       const speed = g.walking ? 0 : Math.abs(g.car.speed);
       let best = null, bd = Infinity;
@@ -470,9 +531,8 @@ export function attachPlayground(ctx) {
       else end(out);
     }
     if (phase !== 'run') { runBox.hidden = true; arrow.hidden = true; }
-    // The waypoint's line and arrow: out of the way during a run, a race and a fare (they have their own guides).
     followAutopilot(g);
-    wayShown = Boolean(waypoint) && !live && (g.mode === 'driver' || Boolean(g.autopilot)) && !raceBusy() && !(g.fare?.phase === 'pickup' || g.fare?.phase === 'drop');
+    wayShown = Boolean(waypoint) && wayFree(g);
     followWaypoint(g, dt, wayShown);
     wayBtn.hidden = !(waypoint && wayShown) || cityMap.isOpen || phase !== 'free';
     if (waypoint && wayShown && me && phase === 'free' && !cityMap.isOpen) {
@@ -487,7 +547,7 @@ export function attachPlayground(ctx) {
       arrow.hidden = false;
       arrow.classList.add('way');
       arrow.querySelector('svg').style.transform = `rotate(${Math.atan2(aim.x - me.x, -(aim.z - me.z)) - Math.atan2(viewDir.x, -viewDir.z)}rad)`;
-      arrow.querySelector('span').textContent = `${waypoint.name} · ${distanceText(waypoint.route ? Math.max(0, waypoint.route.length - waypoint.s) : Math.hypot(waypoint.x - me.x, waypoint.z - me.z))}`;
+      arrow.querySelector('span').textContent = `${waypoint.label} · ${distanceText(waypoint.route ? Math.max(0, waypoint.route.length - waypoint.s) : Math.hypot(waypoint.x - me.x, waypoint.z - me.z))}`;
     } else arrow.classList.remove('way');
     if (phase !== 'count' && phase !== 'run') count.hidden = true;
     if (part && run) { try { part.update(run.state, dt); } catch (error) { console.warn('playground view part', error); dropPart(); } }
@@ -521,7 +581,7 @@ export function attachPlayground(ctx) {
     // (tests and pictures)
     list: () => list.map((c) => ({ id: c.id, kind: c.kind, name: c.name, district: c.district, start: { ...c.start }, crest: c.crest, gate: c.gate, par: c.par ?? null, course: c.course ? { length: c.course.length, start: c.course.start, finish: c.course.finish } : null })),
     start: (id) => begin(id),
-    stop: () => quit('You stopped the run.'),
+    stop: () => quit(),
     openMap, closeMap,
     /** Set the waypoint to a thing to do (`{ id }`) or to a point (`{ x, z }`); the purple line leads there. */
     setWaypoint: (target) => setWaypoint(target),

@@ -106,6 +106,22 @@ test('people first, for every kind: the Playground makes its runs through the gu
   assert.ok(tried.length >= 5, tried.join(' '));
 });
 
+test('what a run tells: every kind answers each event of a run with nothing or with one short line', () => {
+  const events = [{ type: 'takeoff', speed: 20 }, { type: 'drop', n: 2, street: 'Bay St' }, { type: 'say', text: 'One got away.', seconds: 2 }, { type: 'catch', i: 0 }, { type: 'lost', i: 0 },
+    { type: 'burst', n: 1 }, { type: 'lump', cause: 'impact', add: 0.2, mark: 0.5 }, { type: 'slosh', mark: 0.5 }, { type: 'inspect' }, { type: 'off' }, { type: 'parked' },
+    { type: 'photo', target: { id: 'coit', name: 'Coit Tower', lat: 0, lon: 0, x: 0, z: 0 } }, { type: 'miss', hint: 'Get closer' }];
+  const told = {};
+  for (const k of KIND_LIST) for (const e of events) {
+    const n = k.notify?.(e, {}) ?? null;
+    if (!n) continue;
+    assert.ok(typeof n.toast === 'string' && n.toast.length > 0 && n.toast.length <= 60, `${k.id}, ${e.type}: ${n.toast}`);
+    (told[k.id] ??= []).push(e.type);
+  }
+  assert.deepEqual(told.jump, ['takeoff']);
+  assert.equal(KINDS.jump.notify(events[0]).toast, 'Airborne at 45 mph!');
+  assert.deepEqual(new Set(Object.values(told).flat()), new Set(['takeoff', 'drop', 'say', 'lump', 'slosh', 'inspect', 'off', 'photo', 'miss']));
+});
+
 test('every kind\'s map icon draws on a canvas', () => {
   for (const k of KIND_LIST) {
     const { g, drawn } = fakeCanvas();

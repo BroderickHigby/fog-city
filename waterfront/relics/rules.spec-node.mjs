@@ -3,28 +3,28 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { RELICS, SETS } from './relics.mjs';
 import {
-  BAND_WORDS, CAR_REACH_M, FOOT_REACH_M, LIVE_M, LIVE_MAX, PAY, RADAR_M,
+  BAND_WORDS, BEAM_M, CAR_REACH_M, FOOT_REACH_M, LIVE_M, LIVE_MAX, PAY, RADAR_M,
   band, compass, createScanner, mayFind, passesWithin, playerSpot, progress, rewardsFor, rough, walletId,
 } from './rules.mjs';
 
-test('the radar is quiet beyond 300 m and has five warmer steps inside it', () => {
-  assert.equal(RADAR_M, 300);
-  assert.equal(band(301), 0);
+test('the light shows from 300 m; the radar is quiet beyond 170 m and has five warmer steps inside it', () => {
+  assert.deepEqual([BEAM_M, RADAR_M], [300, 170]);
+  assert.equal(band(171), 0);
   assert.equal(band(Infinity), 0);
   assert.equal(band(NaN), 0);
-  assert.deepEqual([300, 171, 170, 91, 90, 41, 40, 15, 14, 0].map((d) => band(d)), [1, 1, 2, 2, 3, 3, 4, 4, 5, 5]);
+  assert.deepEqual([170, 121, 120, 76, 75, 41, 40, 15, 14, 0].map((d) => band(d)), [1, 1, 2, 2, 3, 3, 4, 4, 5, 5]);
   assert.equal(BAND_WORDS.length, 6);
   for (let b = 1; b <= 5; b++) assert.ok(BAND_WORDS[b].length >= 3 && BAND_WORDS[b].length <= 12, BAND_WORDS[b]);
   assert.equal(new Set(BAND_WORDS).size, 6);
 });
 
 test('a band does not flicker at its edge: colder only once clearly past it', () => {
-  assert.equal(band(172, 2), 2, 'just outside Warm stays Warm');
-  assert.equal(band(190, 2), 1, 'well outside goes colder');
-  assert.equal(band(89, 2), 3, 'warmer is taken at once');
-  assert.equal(band(310, 1), 1, 'the radar stays up a little past its range');
-  assert.equal(band(330, 1), 0);
-  assert.equal(band(310, 0), 0, 'and does not wake there');
+  assert.equal(band(125, 2), 2, 'just outside Warm stays Warm');
+  assert.equal(band(135, 2), 1, 'well outside goes colder');
+  assert.equal(band(74, 2), 3, 'warmer is taken at once');
+  assert.equal(band(180, 1), 1, 'the radar stays up a little past its range');
+  assert.equal(band(190, 1), 0);
+  assert.equal(band(180, 0), 0, 'and does not wake there');
   assert.equal(band(15, 5), 5);
   assert.equal(band(16, 5), 4);
 });
@@ -82,7 +82,7 @@ test('the scan finds the nearest unfound relics, nearest first, and skips found 
   found.fill(1);
   s.scan(0, 0, found);
   assert.equal(s.nearest, -1); assert.equal(s.distance, Infinity);
-  assert.ok(LIVE_MAX === 4 && LIVE_M > RADAR_M);
+  assert.ok(LIVE_MAX === 4 && LIVE_M > BEAM_M);
 });
 
 test('on the real fifty, never more than four are in the pool and usually one or none', () => {

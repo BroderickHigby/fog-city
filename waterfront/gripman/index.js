@@ -25,7 +25,7 @@
 import { LEGS, cornerName, legAt, legGoals } from './goals.mjs';
 import { createRun, endRun, lateSeconds, nextGoal, result, scoreNow, stepRun } from './run.mjs';
 import { PREFIX, createRecord } from './record.mjs';
-import { PRODUCT, caption, controlsText, cueText, earlyLine, resultLine, resultTitle, scoreLine, tableText } from './text.mjs';
+import { caption, controlsText, cueText, earlyLine, resultLine, resultTitle, scoreLine, tableText } from './text.mjs';
 import { createCard } from './card.js';
 import { createPage } from './page.js';
 import { money } from '../loops/ui.js';
@@ -93,7 +93,8 @@ export function attachGripman(ctx) {
     if (after?.car === tram.id && now - after.t < 3) return;
     const L = LEGS[leg];
     say(p.mode === 'table' ? 'table' : run.full ? 'start' : 'pickup');
-    ctx.notes?.note?.({ label: 'Cable car', title: 'At the grip · ' + (run.full ? L.title : 'the rest of the leg to ' + L.end), line: controlsText(touch()) + '. ' + PRODUCT + ', the line\'s AI, will advise.', kind: 'grip', tone: 'gold', glyph: '●', key: 'gripman', priority: 1, ms: 6000 });
+    // (how to work the grip, until a first run is done: the card says the rest, with the key of each step)
+    if (record.totals().runs === 0) ctx.notes?.note?.({ label: 'Cable car', title: 'At the grip · ' + (run.full ? L.title : 'the rest of the leg to ' + L.end), line: controlsText(touch()) + '.', kind: 'grip', tone: 'gold', glyph: '●', key: 'gripman', priority: 1, ms: 6000 });
   }
   function finish() {
     const r = result(run), L = LEGS[run.leg];
@@ -103,7 +104,8 @@ export function attachGripman(ctx) {
     record.finish(r, { title: from + ' to ' + L.end + ' · ' + title, line });
     if (r.scored) ctx.emit?.('grip', { id: PREFIX + run.serial, title: from + ' to ' + L.end, stops: r.served, score: r.score, cents: r.cents, xp: r.xp, leg: run.leg, medal: r.medal, full: r.full, letgos: r.letgos, letgoCount: r.letgoCount, bells: r.bells, bellCount: r.bellCount, hard: r.hard });
     say('end');
-    ctx.notes?.note?.({ label: 'Cable car · ' + L.end, title: title + (r.cents ? ' · ' + money(r.cents) : ''), line, kind: 'grip', tone: r.medal ? TONE[r.medal] : r.scored ? 'mint' : 'blue', glyph: r.medal ? '★' : '✓', key: 'gripman', priority: 1, ms: 6000 });
+    // (the card says how it went for a few seconds; a note does only while the card is not on the screen)
+    if (!ctx.hud?.shows?.(card.node)) ctx.notes?.note?.({ label: 'Cable car · ' + L.end, title: title + (r.cents ? ' · ' + money(r.cents) : ''), line, kind: 'grip', tone: r.medal ? TONE[r.medal] : r.scored ? 'mint' : 'blue', glyph: r.medal ? '★' : '✓', key: 'gripman', priority: 1, ms: 6000 });
     shown = { until: now + RESULT_S, cue: { glyph: r.medal ? '★' : '✓', title: L.end + ' · ' + title, short: title, value: r.cents ? money(r.cents) : '', tone: 'mint' }, score: line };
     last = { ...r, title: L.title };
     after = { car: run.car, t: now };
@@ -206,7 +208,7 @@ export function attachGripman(ctx) {
     if (run.phase === 'table') return LEGS[run.leg].title + ' · on the turntable';
     return LEGS[run.leg].title + ' · score ' + scoreNow(run) + ' so far · ' + run.done.stop + ' of ' + run.count.stop + ' stops';
   };
-  const page = createPage({ record, tables, live });
+  const page = createPage({ record, tables, live, touch });
   const goalInfo = (g) => ({ kind: g.kind, name: g.name, s: +g.s.toFixed(1), state: g.state, q: +g.q.toFixed(2), ...(g.kind === 'stop' ? { on: g.on, off: g.off, need: g.need, boarded: g.boarded, at: g.at === null ? null : +g.at.toFixed(1) } : {}) });
 
   return {

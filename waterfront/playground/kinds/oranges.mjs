@@ -407,9 +407,8 @@ export const oranges = Object.freeze({
       let target = null;
       if (st.aim >= 0) { ch.path.at(cargo.s[st.aim], ahead); target = { x: ahead.x - ahead.fz * cargo.u[st.aim], z: ahead.z + ahead.fx * cargo.u[st.aim], label: cap(kind.noun) }; }
       else if (best < 0 && inCrate) target = { x: ch.crate.x, z: ch.crate.z, label: 'Crate' };
-      const second = inCrate ? `${inCrate} more in the crate` : st.lost ? `${st.lost} got away` : `Before ${ch.bottom}`;
       st.hud = { clock: st.time, progress: (st.caught + st.lost) / total, target,
-        lines: [`Caught ${st.caught} · ${rolling} still rolling`, second],
+        lines: [`Caught ${st.caught} of ${total}`, ...(st.lost ? [`${st.lost} got away`] : [])],
         // (the gauge fills as the crate spills and drains as the street is cleared; never red: a full street is the chance, not the danger)
         meter: { label: 'On the street', value: rolling / total, tone: kind.colour, warn: 2 } };
       return { status: 'running', hud: st.hud, events };

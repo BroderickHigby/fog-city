@@ -1,0 +1,258 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// The loops' cards, notes and Career panel (waterfront/loops): one card at a time, each thing told once, short pages.
+// (Owner, 2026-12-24: "Way too much text and stuff going on on this screen. Remove whatever we don't need. Esp for a
+// mobile game".) The shipping page, its styles and the real loops; only the 3D game is replaced, by a stand-in for the
+// state the loops read. No WebGL and no city, so it is quick.
+const standIn = `
+  import { attachLoops } from '/waterfront/loops/index.js';
+  import { emitGameEvent } from '/waterfront/game-events.mjs';
+  const $ = (id) => document.getElementById(id);
+  $('intro').style.display = 'none';
+  $('hud').hidden = false;
+  document.body.classList.add('playing', 'city-ready');
+  const [roads, districts, boundary] = await Promise.all(['roads', 'districts', 'boundary'].map((name) => fetch('/tiles/sf/' + name + '.json').then((r) => r.json())));
+  const car = { x: -2890, y: 4, z: -1790, heading: 4.5, speed: 0, steer: 0, hits: 0, lateral: 0, yawRate: 0, vy: 0, grounded: true, airTicks: 0, grip: 1, pitch: 0, roll: 0, sinceContact: 600, impactSpeed: 0, landingSpeed: 0, personBumps: 0, nearMisses: 0 };
+  const game = { mode: 'driver', car, walking: null, riding: null, vehicle: 'taxi', fare: null, cameraMode: 'chase', autopilot: false, vehicles: [], weather: 'clear', simTick: 0 };
+  let wallet = { cents: 0, rides: 0, recent: {} };
+  const meter = {
+    read: () => ({ ...wallet, available: true }),
+    async adjust(id, cents) { if (!Object.hasOwn(wallet.recent, id)) wallet = { ...wallet, cents: wallet.cents + cents, recent: { ...wallet.recent, [id]: cents } }; },
+  };
+  attachLoops({
+    $, scene: { add() {}, remove() {}, children: [] }, camera: { position: { x: car.x, y: 8, z: car.z + 12 } }, renderer: null,
+    roads, world: null, ground: () => 0, race: { locked: () => false, racing: () => false, paused: () => false }, meter,
+    params: new URLSearchParams(location.search), storage: localStorage, menu(open) { $('options').hidden = !open; },
+    touchScreen: matchMedia('(pointer: coarse)'), geography: { world: null, roads, districts, boundary }, audio: () => null,
+    get: () => ({ ...game, menuOpen: !$('options').hidden }), act: { place: () => true, travel: () => true }, peopleNear: () => [],
+  });
+  // (the sim's clock: a tick a frame, and as many more as a test asks for)
+  const clock = () => { game.simTick++; requestAnimationFrame(clock); };
+  requestAnimationFrame(clock);
+  window.__stand = { game, emit: emitGameEvent, tick: (n) => { game.simTick += n; } };
+`;
+
+const SHAPES = {
+  "a computer": { viewport: { width: 1280, height: 720 } },
+  "a phone held sideways": { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true },
+  "a phone held upright": { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+};
+
+/** Open the page with the loops on and the first notes gone. */
+async function openLoops(page: Page) {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  await page.route("**/waterfront/main.js*", (route) => route.fulfill({ contentType: "text/javascript", body: standIn }));
+  await page.goto("/waterfront/");
+  await page.waitForFunction(() => Boolean((window as any).__stand && (window as any).__fogLoops), null, { timeout: 60_000 });
+  await page.evaluate(() => {
+    const w = window as any;
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    w.__frames = async (n: number) => { while (n-- > 0) await frame(); };
+    /** The cards of the left column that show, with their words and what is cut off. */
+    w.__cards = () => [...document.querySelectorAll<HTMLElement>("#loops-hud .loops-col > *")]
+      .filter((n) => !["hud-notes", "flow-chain"].includes(n.id) && n.getClientRects().length > 0 && getComputedStyle(n).visibility !== "hidden")
+      .map((n) => ({
+        id: n.id, text: n.innerText.replace(/\s+/g, " ").trim(),
+        cut: [...n.querySelectorAll<HTMLElement>("*")].filter((e) => !e.children.length && e.getClientRects().length && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible").map((e) => e.textContent),
+      }));
+    /** Every note made since the last call (each one that shows is taken away, so that the next one comes). */
+    w.__notes = async () => {
+      const said: string[] = [], { notes } = w.__fogLoops;
+      for (let i = 0; i < 80; i++) {
+        await frame();
+        const { showing, waiting } = notes.info();
+        if (showing) { said.push(showing.title + " · " + showing.line); notes.dismiss(); } else if (!waiting && i > 3) break;
+      }
+      // (on a phone held sideways the cards come back once the last note has faded out)
+      while (document.querySelector("#hud-notes .note.out")) await frame();
+      return said;
+    };
+  });
+  // (the modules start a few a frame)
+  await page.evaluate(async () => { const w = window as any; await w.__frames(30); await w.__notes(); });
+  return errors;
+}
+
+/** What a test does with the open page: read a card and the notes, let time pass, ask a module, put the cab somewhere. */
+const handsOn = (page: Page) => ({
+  card: (id: string) => page.evaluate(async (id) => { const w = window as any; await w.__frames(3); return w.__cards().find((c: { id: string }) => c.id === id) ?? null; }, id),
+  notes: (): Promise<string[]> => page.evaluate(() => (window as any).__notes()),
+  /** (the loops take at most ten seconds of the game's time a frame) */
+  tick: (n: number) => page.evaluate(async (n) => { const w = window as any; for (; n > 0; n -= 420) { w.__stand.tick(Math.min(n, 420)); await w.__frames(3); } }, n),
+  /** (and three frames, so that what it did is on the screen: a card's time counts only there) */
+  call: (module: string, name: string, arg?: string) => page.evaluate(async ([m, f, a]) => { const w = window as any, out = w.__fogLoops.module(m)[f!](a); await w.__frames(3); return out; }, [module, name, arg] as const),
+  carTo: (x: number, z: number) => page.evaluate(([x, z]) => { Object.assign((window as any).__stand.game.car, { x, z, speed: 0 }); }, [x, z] as const),
+});
+
+for (const [shape, use] of Object.entries(SHAPES)) {
+  test.describe(shape, () => {
+    test.use(use);
+
+    test("one card of the loops shows at a time, in the order of the list", async ({ page }) => {
+      const errors = await openLoops(page);
+      const got = await page.evaluate(async (strip) => {
+        const w = window as any, { CARDS } = await import("/waterfront/loops/front.mjs" as string);
+        type Card = { id: string; with?: string; strip?: boolean };
+        const nodes = [...document.querySelectorAll<HTMLElement>("#loops-hud .loops-col > *")].filter((n) => !["hud-notes", "flow-chain"].includes(n.id));
+        // (no cable car here, so no card of its grip)
+        const want = (CARDS as Card[]).filter((c) => (strip || !c.strip) && document.getElementById(c.id));
+        for (const n of nodes) { n.hidden = false; if (!n.textContent?.trim()) n.append("x"); for (const c of want) if (c.id === n.id && c.with) n.classList.add(c.with); }
+        await w.__frames(3);
+        const order: string[] = [];
+        for (let i = 0; i <= want.length; i++) {
+          const up = w.__cards().map((c: { id: string }) => c.id).filter((id: string) => strip || id !== "gigs-tracker");
+          if (!up.length) break;
+          order.push(up.join("+"));
+          const n = document.getElementById(up[0])!, c = want.find((k) => k.id === n.id && (!k.with || n.classList.contains(k.with)));
+          if (!c) break;
+          if (c.with) n.classList.remove(c.with);
+          if (!want.some((k) => k !== c && k.id === c.id && (!k.with || n.classList.contains(k.with)))) n.hidden = true;
+          await w.__frames(3);
+        }
+        return { order, want: want.map((c) => c.id) };
+      }, shape === "a phone held sideways");
+      expect(got.want.length).toBeGreaterThan(12);
+      expect(got.order).toEqual(got.want);
+      expect(errors).toEqual([]);
+    });
+
+    test("the Career panel: every page is short, and names no key on a phone", async ({ page }) => {
+      const errors = await openLoops(page), phone = shape !== "a computer";
+      await page.evaluate(async () => {
+        const w = window as any;
+        for (let i = 0; i < 9; i++) w.__stand.emit("fare", { cents: 2450 + i * 100, metres: 900 + i * 200, mode: "drive", tripId: "t" + i });
+        w.__stand.emit("race", { won: true, place: 1, of: 8, course: "marina", metres: 2000 });
+        await w.__frames(3);
+        w.__fogLoops.panel.open();
+        await w.__frames(2);
+      });
+      const pages: string[] = await page.evaluate(() => (window as any).__fogLoops.module("career").info().page.pages);
+      expect(pages.length).toBeGreaterThan(12);
+      for (const id of pages) {
+        const seen = await page.evaluate(async (id) => {
+          const w = window as any;
+          w.__fogLoops.panel.open(id);
+          await w.__frames(2);
+          const body = document.querySelector<HTMLElement>("#career-panel .cp-body")!;
+          return { words: body.innerText.match(/\S+/g)?.length ?? 0, wide: body.scrollWidth > body.clientWidth + 1, text: body.innerText.replace(/\s+/g, " ") };
+        }, id);
+        expect(seen.words, id + ": " + seen.text).toBeLessThan(110);
+        expect(seen.wide, id + " is wider than the panel").toBe(false);
+        if (phone) expect(seen.text, id).not.toMatch(/\b(?:press|hold|key) [A-Z]\b|\b[A-Z] · /i);
+      }
+      expect(errors).toEqual([]);
+    });
+
+    // (a happening, the owner of a lost item: waterfront/loops/offer.mjs)
+    for (const [what, module, start, id] of [["a happening", "happenings", ["startNow", "driveby"], "hap-card"], ["a lost item", "lostfound", ["leave", "napkin-deck"], "lost-line"]] as const) {
+      test(what + " far away makes an offer for a few seconds, then its card goes until the player wants it", async ({ page }) => {
+        const errors = await openLoops(page), { card, notes, tick, call, carTo } = handsOn(page);
+        // the map's waypoint
+        await page.evaluate(() => {
+          const w = window as any;
+          w.__way = null;
+          w.__fogPlayground = { setWaypoint: (p: { x: number; z: number }) => (w.__way = { x: p.x, z: p.z }), waypoint: () => w.__way, clearWaypoint: () => { w.__way = null; } };
+        });
+        const clearWay = () => page.evaluate(() => { (window as any).__way = null; });
+        if (module === "lostfound") { // (not the first one of all: that one has a note, which says what to do)
+          await call(module, "leave", "vibe-ring");
+          await call(module, "keep");
+          await tick(420);
+          await notes();
+        }
+        await call(module, start[0], start[1]);
+        await notes();
+        const info = await call(module, "info"), place = info.live ?? info.carried;
+        const lasts = async () => { const now = await call(module, "info"); return now.live ? now.live.state === "live" : Boolean(now.carried); };
+
+        await tick(420); // (its story, or "Left behind", comes first)
+        const offer = await card(id);
+        expect(offer.text, "what it pays, and the way").toMatch(/\+\$\d.*\bGo\b/);
+        expect(offer.text, "no clock").not.toMatch(/\d:\d\d/);
+        expect(offer.cut).toEqual([]);
+        await tick(900);
+        expect(await card(id), "the offer is over").toBeNull();
+        expect(await lasts(), "the thing itself goes on").toBe(true);
+
+        await carTo(place.x + 200, place.z);
+        expect((await card(id))?.text, "near: how far, and the way").toMatch(/\d (?:ft|mi)\b.*\bGo\b/);
+        await carTo(place.x + 900, place.z);
+        expect(await card(id), "away again").toBeNull();
+
+        await carTo(place.x + 200, place.z);
+        await card(id);
+        if (shape === "a computer") await page.locator("#" + id).click(); else await page.locator("#" + id).tap();
+        expect(await page.evaluate(() => (window as any).__way), "a tap sets the waypoint").not.toBeNull();
+        await carTo(place.x + 900, place.z);
+        await tick(1300);
+        const taken = await card(id);
+        expect(taken?.text, "taken: it stays, with the clock").toMatch(/\d:\d\d/);
+        expect(taken.text, "(the way is on the waypoint's own line)").not.toMatch(/\bGo\b|\d (?:ft|mi)\b/);
+        await clearWay();
+        await tick(30);
+        expect(await card(id), "the player let it go").toBeNull();
+        expect(await lasts()).toBe(true);
+        expect(errors).toEqual([]);
+      });
+    }
+
+    // (sideways a result has the only place and the notes wait for it: front.spec-node.mjs)
+    if (shape === "a phone held sideways") return;
+    test("each thing is told once: on its card, or in a note while the card cannot show", async ({ page }) => {
+      const errors = await openLoops(page), phone = shape !== "a computer";
+      const { card, notes, tick, call, carTo } = handsOn(page);
+
+      await test.step("a happening", async () => {
+        const h = await call("happenings", "startNow", "driveby");
+        let c = await card("hap-card");
+        expect(c.text).toContain(h.title);
+        if (!phone) expect(c.text, "its story").toContain(".");
+        expect((await notes()).filter((n) => n.includes(h.title))).toEqual([]);
+        await tick(420);
+        c = await card("hap-card");
+        if (!phone) expect(c.text).toContain("Get there");
+        await notes();
+        await carTo(h.x, h.z);
+        c = await card("hap-card");
+        expect(c.text, "made it: the pay").toMatch(/\+\$\d/);
+        expect((await notes()).filter((n) => /made it/i.test(n))).toEqual([]);
+        await tick(420);
+      });
+      await test.step("a slow zone says how slow", async () => {
+        const h = await call("happenings", "startNow", "slow");
+        await carTo(h.zone.start[0], h.zone.start[1]);
+        await tick(420);
+        const c = await card("hap-card");
+        expect(c.text).toMatch(/under 15/i);
+        expect(c.cut).toEqual([]);
+        await tick(600); for (let i = 0; i < 40 && await card("hap-card"); i++) await tick(600);
+      });
+      await test.step("a lost item", async () => {
+        await notes();
+        await call("lostfound", "leave", "vibe-ring");
+        expect((await notes()).filter((n) => n.includes("Smart ring")), "the first one: what to do with it").toHaveLength(1);
+        await call("lostfound", "keep");
+        let c = await card("lost-line");
+        expect(c.text).toContain("on your shelf");
+        expect((await notes()).filter((n) => n.includes("Smart ring"))).toEqual([]);
+        await tick(420);
+        await call("lostfound", "leave", "napkin-deck");
+        c = await card("lost-line");
+        expect(c.text).toContain("Left behind: Napkin pitch deck");
+        expect(c.cut).toEqual([]);
+        expect((await notes()).filter((n) => n.includes("Napkin"))).toEqual([]);
+        // a fare's calm screen hides the line: a note says it when the calm is over
+        await page.evaluate(() => document.body.classList.add("drive-hud"));
+        expect(await card("lost-line")).toBeNull();
+        await call("lostfound", "keep");
+        await page.evaluate(() => (window as any).__frames(3));
+        await tick(420);
+        expect((await notes()).filter((n) => n.includes("Napkin")), "not in the calm").toEqual([]);
+        await page.evaluate(() => document.body.classList.remove("drive-hud"));
+        await expect.poll(async () => (await notes()).filter((n) => n.includes("Napkin")).length, { timeout: 20_000 }).toBe(1);
+      });
+      expect(errors).toEqual([]);
+    });
+  });
+}

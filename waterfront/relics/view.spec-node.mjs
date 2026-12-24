@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as T from 'three';
-import { LIVE_MAX, RADAR_M } from './rules.mjs';
+import { BEAM_M, LIVE_MAX } from './rules.mjs';
 import { baseGeometry, createRelicView, relicGeometry } from './view.js';
 
 const relics = [0, 1, 2, 3, 4, 5].map((i) => ({ id: 'r' + i, set: ['dotcom', 'web2', 'apps', 'crypto', 'ai', 'web2'][i], x: i * 200, z: 0 }));
@@ -77,7 +77,7 @@ test('the pool of light lies on the slope and the relic stands on the ground', (
   }
 });
 
-test('the beam turns to the camera and is out of sight beyond the radar range', () => {
+test('the beam turns to the camera and is out of sight beyond its range', () => {
   const { view } = make();
   view.sync(Int16Array.from([0, -1, -1, -1]));
   const group = view.root.children.find((c) => c.isGroup && c.visible);
@@ -85,7 +85,7 @@ test('the beam turns to the camera and is out of sight beyond the radar range', 
   view.frame(0.016, 100, 0);
   assert.ok(Math.abs(beam.rotation.y - Math.PI / 2) < 1e-9, 'facing +x, where the camera is');
   assert.ok(view.info().live[0].beam > 0.4);
-  view.frame(0.016, 0, RADAR_M + 40);
+  view.frame(0.016, 0, BEAM_M + 40);
   assert.equal(view.info().live[0].beam, 0);
   assert.equal(view.info().live[0].solid, false, 'and the object is not drawn far away');
   view.frame(0.016, 0, 250);

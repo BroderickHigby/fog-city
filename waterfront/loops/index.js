@@ -25,6 +25,11 @@
 //             emit(type, detail), on(fn, types?)   the game's events (game-events.mjs)
 //             state()               the state of the last frame (below)
 //             hud.slot(name, node, { order })      a place on the driving HUD: 'left', 'right' or 'chips' (hud.js)
+//             hud.shows(node, cls?)  is this card on the screen now (or would it be, with the class `cls`)? Each thing is
+//                                   told once: on its card, or in a note while the card is not on the screen
+//             hud.onScreen(node)    does the player see it at this moment (no note over it)? For what a card says for a
+//                                   few seconds: they run only then. A card of something far away in the city makes an
+//                                   offer and goes (offer.mjs)
 //             panel.open(sectionId?), panel.close(), panel.isOpen()   the Career panel (career/ owns it)
 //             storage               localStorage, or null in a private window: keep working without it
 //             claim(key, owner), release(key, owner), claimed(key)   one module says a thing is its own for now, so the
@@ -66,7 +71,7 @@
 import { emitGameEvent, onGameEvent, recentGameEvents } from '../game-events.mjs';
 import { attachNotes, mayIntroduce, note, notes } from '../hud-notes/index.js';
 import { loopState, readPlayground } from './state.mjs';
-import { createHeldNotes, createQuiet, isCalm, RUNS_QUIET } from './quiet.mjs';
+import { createHeldNotes, createQuiet, isCalm, runsNow } from './quiet.mjs';
 import { createHud } from './hud.js';
 import { addStyle, PANEL_BLOCKS_CSS } from './ui.js';
 import { attachCareer } from '../career/index.js';
@@ -100,6 +105,15 @@ const MAX_FAULTS = 3;
 const RUN_PHASES = new Set(['count', 'run']);
 /** The Playground's phases with a card on screen (a challenge's start card, its result card). */
 const CARD_PHASES = new Set(['intro', 'result']);
+
+/** The first frames whose costs are kept (startCost()). */
+const START_FRAMES = 180;
+/**
+ * A module's first frame often does its setup (a saved record read, a list begun, a model placed): the modules start
+ * in their order, as many in one frame as fit in this many ms of first frames (at least one a frame), so the first
+ * frames of all modules never land in one frame together (that frame took 15.7 ms under SwiftShader).
+ */
+const FIRST_MS = 2;
 
 export function attachLoops(main) {
   const params = main.params ?? new URLSearchParams(globalThis.location?.search ?? '');
@@ -152,13 +166,14 @@ export function attachLoops(main) {
   };
   const release = (key, owner) => { if (claims.get(key) === owner) claims.delete(key); };
   const claimed = (key) => claims.get(key) ?? null;
-  const ctx = { ...main, params, storage: main.storage ?? null, notes: { note: say, mayIntroduce }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot }, panel,
+  const ctx = { ...main, params, storage: main.storage ?? null, notes: { note: say, mayIntroduce }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot, shows: hud.shows, onScreen: hud.onScreen }, panel,
     claim, release, claimed };
 
   attachNotes({
     // (and while Dax's or Bay FM's caption covers the column the notes are in, or on a phone held sideways the cable car
     // at the grip or a coin viewer's look fills it; and while the race says how it ended: one note at a time)
     busy: () => state.hold || state.calm || document.body.classList.contains('album-photo') || Boolean(document.getElementById('sticky-finish-note')) || hud.coveredByCaption() || hud.cardsHoldNotes(),
+    covered: hud.notesCovered,
     place: (layer) => { layer.dataset.hold = 'keep'; hud.slot('left', layer, { order: 100 }); },
   });
 
@@ -172,10 +187,13 @@ export function attachLoops(main) {
   for (const [id, attach] of MODULES) {
     try {
       const m = attach(ctx);
-      if (m) mods.push({ id, m, faults: 0, ms: 0, max: 0, off: false });
+      if (m) mods.push({ id, m, faults: 0, ms: -1, max: 0, sum: 0, n: 0, off: false, started: false, awake: false });
     } catch (error) { console.warn('[loops] ' + id + ' did not start', error); }
   }
 
+  // The first frames' costs (ms, each module's), kept to find the long frames of the start (startCost()).
+  const start = new Float32Array(START_FRAMES * mods.length);
+  let startN = 0;
   let last = performance.now(), lastTick = get().simTick ?? 0, t = 0;
   function frame(ms) {
     const dt = Math.min(0.1, Math.max(0, (ms - last) / 1000));
@@ -189,9 +207,16 @@ export function attachLoops(main) {
     hud.update(state);
     if (held.size() && !state.quiet && !state.calm) note(held.take());
     const f = { dt, ticks, t, g, state };
-    for (const mod of mods) {
+    const row = startN < START_FRAMES ? startN++ * mods.length : -1;
+    let firstMs = 0, firsts = 0;
+    for (let k = 0; k < mods.length; k++) {
+      const mod = mods[k];
       if (mod.off || !mod.m.frame) continue;
-      if (state.quiet && !RUNS_QUIET.includes(mod.id)) continue;
+      if (!runsNow(mod.id, state.quiet, mod.awake)) continue;
+      // (a module not started yet waits for a frame with room for its first frame: see FIRST_MS)
+      if (!mod.started && firsts > 0 && firstMs >= FIRST_MS) continue;
+      const first = !mod.started;
+      mod.awake = !state.quiet;
       const t0 = performance.now();
       try { mod.m.frame(f); }
       catch (error) {
@@ -199,9 +224,15 @@ export function attachLoops(main) {
         if (++mod.faults >= MAX_FAULTS) { mod.off = true; console.warn('[loops] ' + mod.id + ' is off for this session'); }
       }
       const cost = performance.now() - t0;
-      mod.ms += (cost - mod.ms) * 0.05;
+      if (first) { mod.started = true; firsts++; firstMs += cost; }
+      // (the running average starts at the first frame measured, also after resetPerf())
+      mod.ms = mod.ms < 0 ? cost : mod.ms + (cost - mod.ms) * 0.05;
       if (cost > mod.max) mod.max = cost;
+      mod.sum += cost; mod.n++;
+      if (row >= 0) start[row + k] = cost;
     }
+    // (after the modules: which one of the cards that came up shows)
+    hud.arrange();
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
@@ -235,16 +266,36 @@ export function attachLoops(main) {
     info() {
       const out = { state: { ...state }, hud: hud.info(), perf: {}, events: recentGameEvents(12).map((e) => e.type) };
       let total = 0;
-      for (const { id, m, ms, max, off, faults } of mods) {
-        out.perf[id] = { ms: +ms.toFixed(3), max: +max.toFixed(2), off, faults };
-        total += ms;
+      for (const { id, m, ms, max, sum, n, off, faults } of mods) {
+        const avg = Math.max(0, ms);
+        out.perf[id] = { ms: +avg.toFixed(3), mean: n ? +(sum / n).toFixed(3) : 0, frames: n, max: +max.toFixed(2), off, faults };
+        total += avg;
         try { out[id] = m.info?.() ?? null; } catch (error) { out[id] = { error: String(error) }; }
       }
       out.perf.total = +total.toFixed(3);
       return out;
     },
-    /** Start the per-module worst frame again (after the load has settled, before a measurement). */
-    resetPerf() { for (const mod of mods) mod.max = 0; },
+    /** Start the per-module numbers again (after the load has settled, before a measurement): the worst frame, the mean
+     *  since now, and the running average (from the next frame). */
+    resetPerf() { for (const mod of mods) { mod.max = 0; mod.sum = 0; mod.n = 0; mod.ms = -1; } },
+    /** The first frames (up to START_FRAMES) after the modules attached: their count, the frames whose modules took
+     *  `over` ms or more together ({ frame, ms, top: [[id, ms] x3] }), and each module's worst frame there. */
+    startCost(over = 2) {
+      const n = mods.length, long = [], worst = {};
+      for (let i = 0; i < startN; i++) {
+        let sum = 0;
+        for (let k = 0; k < n; k++) {
+          const c = start[i * n + k];
+          sum += c;
+          if (c > (worst[mods[k].id]?.ms ?? 0)) worst[mods[k].id] = { ms: +c.toFixed(2), frame: i };
+        }
+        if (sum >= over) {
+          const top = mods.map((m, k) => [m.id, +start[i * n + k].toFixed(2)]).sort((a, b) => b[1] - a[1]).slice(0, 3);
+          long.push({ frame: i, ms: +sum.toFixed(2), top });
+        }
+      }
+      return { frames: startN, long, worst };
+    },
     /** The claims held now: { key: owner } (tests). */
     claims: () => Object.fromEntries(claims),
     /** The owner of one claim, or null (the game's own parts: sticky/ leaves a regular's rider unnamed). */
