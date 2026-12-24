@@ -21,6 +21,9 @@ scene.add(sun, sun.target, sky);
 
 const lab = await createLab({ read: async (name) => new Uint8Array(await (await fetch('/tiles/sf/' + name)).arrayBuffer()), scene, camera, renderer, events: q.get('events'), seed: Number(q.get('seed')) || 1 });
 const chase = createChase(camera, lab.world), lambert = (color) => new T.MeshLambertMaterial({ color });
+// (the player's own two-seater sits low and so does its camera, 5 ft over the road (waterfront/vehicle.js SPORTS_RIDES): what is lower
+// than that and straight ahead hides behind the car. ?taxi=1 for the taxi's camera, a foot and a half higher)
+if (!q.has('taxi')) Object.assign(chase.rig, { boom: 0.9, rise: 0.7, aim: 1.0 });
 
 // ---------------------------------------------------------------- the ground, the streets and the houses round the car
 let city = null, cityAt = null;
