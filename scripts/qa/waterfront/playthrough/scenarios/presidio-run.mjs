@@ -19,6 +19,7 @@ import { StepFailed } from '../session.mjs';
 import { KEYS_PAGE, keyOf, keysOn, press } from './keys.mjs';
 import { DEVICES } from '../touch-core.mjs';
 import { touchDevice, openByTouch, withHands } from './touch.mjs';
+import { CONTROLS, STEPS } from '../../../../../waterfront/sticky/coach.mjs';
 
 const CARD = '.sticky-card[data-kind="sticky-run-card"]';
 const card = () => {
@@ -41,6 +42,17 @@ const loopNow = () => ({
   saved: localStorage.getItem('fogcity.presidioRun.v1'),
 });
 
+/** What lies on the start menu's button: null when a player can press it (the loading photo is gone, no other panel is over it). */
+const overStart = () => {
+  const button = document.querySelector('#sticky-intro-race'), r = button?.getBoundingClientRect();
+  if (!r?.width) return 'the button is not on the screen';
+  const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  return button.contains(top) ? null : (top?.id || top?.className || top?.tagName || 'nothing');
+};
+
+/** The five lines of the short tutorial for one input, in the order a player meets them on the first loop (coach.mjs). */
+const tutorial = (device) => STEPS.map((step) => step.text(CONTROLS[device]));
+
 /** The notice of a fare that damage ended before Fort Point (sticky/index.js). */
 const GOT_OUT = /your rider got out/i;
 
@@ -52,7 +64,7 @@ const MAC = { width: 1280, height: 720 };
 /** The ways a player gives the game input. Each: how it opens the game, starts the race and races again. */
 const PAD = {
   // (the field a player has on a Mac: 24 cars; on a phone 20. The other race bots race eight, session.mjs)
-  id: 'presidio-run', label: 'pad', query: { opening: '1', raceCars: '24' }, viewport: MAC,
+  id: 'presidio-run', label: 'pad', device: 'pad', query: { opening: '1', raceCars: '24' }, viewport: MAC,
   async open(s, query) { return s.boot(query); },
   startLabel: 'A on the start menu',
   async start(s) {
@@ -71,7 +83,7 @@ const PAD = {
   async noteAgain(s) { await s.tap(8, 40); }, // (View is read once a drawn frame, not once a sim step: hold it for several frames)
 };
 const KEYS = {
-  id: 'keys-presidio-run', label: 'keyboard', query: { opening: '1', raceCars: '24' }, page: KEYS_PAGE, viewport: MAC,
+  id: 'keys-presidio-run', label: 'keyboard', device: 'keys', query: { opening: '1', raceCars: '24' }, page: KEYS_PAGE, viewport: MAC,
   async open(s, query) { return s.boot(query); },
   startLabel: 'the start key',
   async start(s, { seed }) {
@@ -90,7 +102,7 @@ const KEYS = {
   async noteAgain(s) { await press(s, 't'); },
 };
 const touch = (name) => ({
-  id: 'touch-presidio-run-' + name, label: DEVICES[name].label, query: { opening: '1', raceCars: '20' }, ...touchDevice(name), touch: true,
+  id: 'touch-presidio-run-' + name, label: DEVICES[name].label, device: 'touch', query: { opening: '1', raceCars: '20' }, ...touchDevice(name), touch: true,
   async open(s, query) { return (await openByTouch(s, name, query)).v; },
   startLabel: 'a tap on Start race',
   async start(s) {
@@ -137,6 +149,8 @@ function presidioRun(input, { crash = false } = {}) {
       const v = await input.open(s, input.query);
       if (v.mode !== 'intro') throw new StepFailed(`The game opened in "${v.mode}", not on its start menu`);
       await s.picture('menu');
+      const over = await s.eval(overStart);
+      if (over) throw new StepFailed(`The start menu is up, but a player cannot press "Start race": ${over}`);
       savedBefore = (await s.eval(loopNow)).saved;
       return { bootSeconds: s.bootSeconds, layoutProblems: await look('start menu') };
     });
@@ -170,6 +184,9 @@ function presidioRun(input, { crash = false } = {}) {
           { sim: 900, progress: (v) => v.race.s, stall: 75, fail: (v) => { if (v.race.phase === 'racing' && v.race.seconds >= 30) midway('race-30s' + n); return null; } });
         await snap;
         const end = await s.until('the race to end', (v) => v.race.phase === 'idle' && v.race.result, { sim: 30 });
+        // (the tutorial's first line on the first loop: how to steer, 2 s after the green light)
+        const [steer] = await s.eval(() => window.__pt.coachLog());
+        if (!n && (steer?.text !== tutorial(input.device)[0] || steer.after > 6)) throw new StepFailed(`The tutorial's first line should be "${tutorial(input.device)[0]}" 2 s after the green light, not ${steer ? `"${steer.text}" after ${steer.after} s` : 'missing'}`);
         // (rivals: the seconds behind a rival that the bot could not pass, and its speed there)
         return { seconds: +v.race.seconds.toFixed(1), place: end.race.result.position, of: end.race.result.order.length, respawns: end.race.respawns, rivals: await s.eval(() => window.__pt.rivalLog?.() ?? null) };
       });
@@ -247,6 +264,12 @@ function presidioRun(input, { crash = false } = {}) {
       return { stars: c.stars, rows: c.rows, focus: c.focus, loopGameSeconds: Math.round(s.simNow() - t0), layoutProblems: problems };
     });
     if (!result.ok) return;
+
+    await s.step("The tutorial's lines on the first loop", async () => {
+      const lines = await s.eval(() => window.__pt.coachLog()), wanted = tutorial(input.device);
+      if (lines.map((l) => l.text).join('\n') !== wanted.join('\n')) throw new StepFailed(`The tutorial showed ${JSON.stringify(lines.map((l) => l.text))}, not ${JSON.stringify(wanted)}`, { lines });
+      return { lines: lines.map((l) => `${l.text} (${l.stage}, after ${l.after} s, for ${l.seconds} s)`) };
+    });
 
     await s.step(`Race again (${input.againLabel})`, async () => {
       const before = await s.eval(card);

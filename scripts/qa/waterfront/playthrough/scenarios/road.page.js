@@ -11,6 +11,8 @@
 //   could not pass (a field that slows down for a slow player can stand in the player's way), its mean speed there,
 //   every ten seconds [race seconds, course metres, mph, rivals up to 50 m ahead, their mean mph], and every second
 //   under 18 mph [race seconds, course metres, mph, the bot's reason, what is in front, metres to it, its mph]
+// pt.coachLog(): the lines of the short tutorial (#sticky-coach, waterfront/sticky/coach.mjs) as they came:
+//   [{ text, stage, after: seconds since that stage began, seconds: how long it stood there }]
 (() => {
   const HZ = 60;
   // (parts of the screen as the chase camera shows them, in shares of its width and height: x0, y0, x1, y1)
@@ -19,6 +21,7 @@
   // (effects over the whole picture, not text on it: the shade at its edges, the flash of a boost bottle)
   const SHADE = new Set(['vignette', 'race-nos-flash']);
   const boxes = new Map(), rockets = new Map(), looks = { race: 0, pickup: 0, ride: 0 }, rivals = { seconds: 0, behind: 0, mph: 0, pack: [], slow: [] };
+  const coach = [], began = {};
   let last = -Infinity;
   const realRead = pt.bot.read;
   pt.bot.read = function () {
@@ -89,6 +92,10 @@
     if (!stage) return;
     looks[stage]++;
     lookForRockets();
+    began[stage] ??= i.simTick;
+    const tutor = document.getElementById('sticky-coach'), line = tutor && shows(tutor) ? tutor.textContent.trim() : '';
+    if (line && coach.at(-1)?.text !== line) coach.push({ text: line, stage, after: Math.round(stage === 'race' ? i.race.raceSeconds : (i.simTick - began[stage]) / HZ), seconds: 0 });
+    if (line) coach.at(-1).seconds++;
     if (i.race?.phase === 'racing') {
       if (rivals.seconds++ % 10 === 0) {
         const c = i.car, fx = Math.sin(c.heading), fz = -Math.cos(c.heading);
@@ -130,6 +137,7 @@
       boxes.set(key, b);
     }
   }
+  pt.coachLog = () => coach;
   pt.rivalLog = () => ({ seconds: rivals.seconds, behind: rivals.behind, mph: rivals.behind ? Math.round(rivals.mph / rivals.behind) : null, pack: rivals.pack, slow: rivals.slow });
   pt.roadLog = () => ({ looks, boxes: [...boxes.values()].sort((a, b) => b.seconds * b.most - a.seconds * a.most), rockets: [...rockets].map(([what, seconds]) => ({ what, seconds })) });
 })();
