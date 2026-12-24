@@ -189,7 +189,9 @@ function poolMaterial(shared) {
   });
 }
 
-function headMaterial(shared) {
+// `posts`: each head has its lamp under it (city-lamps/), so it is lit close up too, as large as the guided route's
+// lamp glare (street-lamp-models.js). Without posts a near head would hang in the air, and only far ones show.
+function headMaterial(shared, posts = false) {
   return new T.ShaderMaterial({
     name: 'night-street-heads',
     uniforms: { uColor: { value: lin('#ffdcaa') }, uLevel: shared.level, uFog: shared.fog, uScale: shared.pixelScale },
@@ -203,7 +205,11 @@ function headMaterial(shared) {
         #endif
         vec4 mv = viewMatrix * w;
         float d = max(-mv.z, 0.1);
-        gl_PointSize = clamp(1.4 * uScale / d, 2.2, 28.0);
+        #ifdef NL_POSTS
+          gl_PointSize = clamp(mix(2.4, 1.4, smoothstep(160.0, 280.0, d)) * uScale / d, 2.2, 110.0);
+        #else
+          gl_PointSize = clamp(1.4 * uScale / d, 2.2, 28.0);
+        #endif
         vFar = smoothstep(150.0, 900.0, d);
         gl_Position = projectionMatrix * mv;
       }`,
@@ -213,12 +219,15 @@ function headMaterial(shared) {
         vec2 c = gl_PointCoord * 2.0 - 1.0; float r = dot(c, c);
         float a = exp(-r * 9.0) + 0.25 * exp(-r * 2.5);
         // far heads stay dimmer per point: many of them make the city's glow
-        float k = mix(1.3, 0.75, vFar) * smoothstep(160.,280.,distance(vWorld,cameraPosition));
+        float k = mix(1.3, 0.75, vFar);
+        #ifndef NL_POSTS
+          k *= smoothstep(160.,280.,distance(vWorld,cameraPosition));
+        #endif
         gl_FragColor = vec4(uColor * (a * k * uLevel * max(nlFade(vWorld), 0.15)), 1.0);
         ${OUT}
       }`,
     transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: false,
-    defines: AIR_LITE ? { NL_CUT: (HEAD_RANGE + LAMP_CELL * 0.71).toFixed(1) } : {},
+    defines: { ...(AIR_LITE && { NL_CUT: (HEAD_RANGE + LAMP_CELL * 0.71).toFixed(1) }), ...(posts && { NL_POSTS: 1 }) },
   });
 }
 
@@ -420,7 +429,7 @@ export function attachNightLights(scene, { roads = null, ground = null, roadLigh
   wash.visible = false;
   group.add(wash);
 
-  const poolMat = poolMaterial(shared), headMat = headMaterial(shared), ledMat = ledMaterial(shared);
+  const poolMat = poolMaterial(shared), headMat = headMaterial(shared, Boolean(standing)), ledMat = ledMaterial(shared);
   const buildLamps = () => {
     if (built || !roads) return;
     built = true;
