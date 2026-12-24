@@ -8,7 +8,7 @@ export const PLACES = Object.freeze([120, 900, 1650, 2300, 3000, 3400, 4000, 470
 /** The parts, by the names of their materials. */
 export const PARTS = Object.freeze({
   road: /^(phone-asphalt|fc:road|fc:road-uv|finish-line)$/, ground: /^fc:ground$/, walls: /^(fc:building-flat|phone-far)$/, fronts: /^phone-fronts$/,
-  walks: /^phone:(solid2?|over)$/, leaves: /^(phone:leaf|phone-palm)$/, sky: /^(sky|far-land|bay)$/, decals: /^phone:(decal|glass)$/, people: /^phone-people$/, streetcar: /^phone-(streetcar|tracks)$/,
+  walks: /^phone:(solid2?|over)$/, leaves: /^(phone:leaf|phone-palm)$/, sky: /^(sky|far-land|bay)$/, decals: /^phone:(decal|glass)$/, people: /^phone-people/, streetcar: /^phone-(streetcar|tracks)$/,
 });
 const GONE = new Set(['sky', 'leaves', 'people', 'streetcar']); // (left out; the others are drawn in one flat tone)
 

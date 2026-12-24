@@ -42,6 +42,18 @@ function moving(material, uniforms, { size, lo }) {
   return material;
 }
 
+/**
+ * The soft dark place under somebody's feet. The sun's own shadow is 10 ft long but only a hand high in the picture, and it
+ * starts a little beside the feet: without this, people seem to float over the walk. It counts as 2 % nearer than it is.
+ */
+function footing() {
+  const material = new T.ShaderMaterial({ name: 'phone-people-feet', transparent: true, depthWrite: false,
+    vertexShader: 'varying vec2 vAt; void main() { vAt = position.xz; vec4 at = modelViewMatrix * instanceMatrix * vec4( position.x * .5, .01, position.z * .5, 1. ); at.xyz *= .98; gl_Position = projectionMatrix * at; }',
+    fragmentShader: 'varying vec2 vAt; void main() { gl_FragColor = vec4( 0., 0., 0., .7 * ( 1. - smoothstep( .05, 1., length( vAt ) ) ) ); }' });
+  material.userData.moves = true;
+  return Object.assign(new T.InstancedMesh(new T.CircleGeometry(1, 12).rotateX(-Math.PI / 2), material, MOST), { name: 'phone-people:feet', renderOrder: 5, frustumCulled: false, count: 0 });
+}
+
 /** Add them. Returns { group, update(dt, camera), dispose(), info() }. */
 export async function build({ scene, renderer, shadows = true, get = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} people`); return r.arrayBuffer(); }) }) {
   const [bytes, picture] = await Promise.all([get(shapesUrl).then((b) => new Uint8Array(b)), peoplePicture(), MeshoptDecoder.ready]);
@@ -74,6 +86,7 @@ export async function build({ scene, renderer, shadows = true, get = (url) => fe
   };
   const close = layer('phone-people', full, 0, material), off = layer('phone-people:light', less, bodies.length * full, material), thrown = shadows ? layer('phone-people:shadow', less, bodies.length * full, shadeOnly(renderer, T.DoubleSide)) : null;
   if (thrown) Object.assign(thrown.mesh, { castShadow: true, receiveShadow: false, customDepthMaterial: shade });
+  const feet = thrown ? footing() : null; if (feet) { feet.instanceMatrix = thrown.mesh.instanceMatrix; group.add(feet); } // (the same people)
   scene.add(group);
 
   const starts = {}; clips.reduce((at, [name, n]) => { starts[name] = [at, n]; return at + n; }, 0);
@@ -90,11 +103,11 @@ export async function build({ scene, renderer, shadows = true, get = (url) => fe
       walks[p.body](p, clock - p.since, clock, pose); m.compose(spot.set(pose.x, pose.y, pose.z), turn.setFromAxisAngle(up, -pose.heading), size.setScalar(p.size));
       (away < FULL_M * FULL_M ? close : off).add(p.body, pose, m); if (away < SHADOW_M * SHADOW_M) thrown?.add(p.body, pose, m);
     }
-    for (const it of layers) it.send();
+    for (const it of layers) it.send(); if (feet) feet.count = thrown.mesh.count;
   }
   return {
     group, update,
-    dispose() { group.removeFromParent(); for (const { mesh } of layers) { mesh.geometry.dispose(); mesh.dispose(); } for (const it of [material, shade, picture, uniforms.motionMap.value, uniforms.cornerMap.value]) it.dispose(); },
+    dispose() { group.removeFromParent(); for (const { mesh } of layers) { mesh.geometry.dispose(); mesh.dispose(); } for (const it of [material, shade, picture, uniforms.motionMap.value, uniforms.cornerMap.value, ...(feet ? [feet.geometry, feet.material] : [])]) it.dispose(); },
     info: () => ({ people: people.length, close: close.mesh.count, off: off.mesh.count, bytes: Math.round(steps.byteLength + corners.byteLength + (full + 2 * less) * 12 + 1024 * 1024 * 4 * 4 / 3) }),
   };
 }
