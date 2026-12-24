@@ -78,6 +78,20 @@ async function menuByTouch(s, where) {
   });
 }
 
+/** A few steps from the car's door: straight away from it, or along the car where a wall or a parked car stands in that way. */
+async function fewSteps(s, { onFoot: door, car }) {
+  const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+  const ways = [[(door.x - car.x) * 3, (door.z - car.z) * 3], [-fx * 6, -fz * 6], [fx * 6, fz * 6]];
+  for (const [k, [dx, dz]] of ways.entries()) {
+    const to = { x: door.x + dx, z: door.z + dz };
+    try {
+      return await s.drive('a few steps away', { kind: 'walk', to, within: 1.5 }, (v) => !v.onFoot || Math.hypot(v.onFoot.x - to.x, v.onFoot.z - to.z) < 2, { sim: 12 });
+    } catch (error) {
+      if (k === ways.length - 1 || error.detail?.timeout !== 'sim') throw error;
+    }
+  }
+}
+
 /** Get out by touch, walk a few steps with the Walk button, come back and get in by touch. */
 async function outAndIn(s) {
   return s.step('Get out and back in by touch', async () => {
@@ -89,9 +103,7 @@ async function outAndIn(s) {
     const out = await s.until('the player to be on foot', (v) => v.onFoot, { sim: 10, wall: 40 });
     const look = await s.hands.look('on foot');
     // (walk 6 m away from the door with the Walk button and the left stick, then back to the taxi)
-    const side = { x: out.onFoot.x + (out.onFoot.x - out.car.x) * 3, z: out.onFoot.z + (out.onFoot.z - out.car.z) * 3 };
-    await s.drive('a few steps away', { kind: 'walk', to: side, within: 1.5 }, (v) => !v.onFoot || Math.hypot(v.onFoot.x - side.x, v.onFoot.z - side.z) < 2, { sim: 25 });
-    const away = await s.view();
+    const away = await fewSteps(s, out);
     await s.drive('back to the taxi door', { kind: 'walk', to: { x: out.onFoot.x, z: out.onFoot.z }, within: 1 }, (v) => !v.onFoot || /taxi|get in/i.test(v.extra.touch?.interact ?? ''), { sim: 25 });
     await s.goal({ kind: 'idle' });
     const offer = (await s.view()).extra.touch?.interact;
