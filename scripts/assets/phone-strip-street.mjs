@@ -8,6 +8,7 @@ import { looseParts, openStreet } from './phone-street-file.mjs';
 import { cut, readPicture, shore } from './phone-ground-cut.mjs';
 import { replaced } from '../../waterfront/phone-race/looks/fronts-kit.mjs';
 import { thingReplaced } from '../../waterfront/phone-race/looks/things-shape.mjs';
+import { findThings } from './phone-street-things.mjs';
 
 const [dir, out] = process.argv.slice(2);
 if (!dir || !out || dir === out) throw new Error('usage: phone-strip-street.mjs STREET_DIR OUT_DIR (another folder)');
@@ -16,7 +17,7 @@ const FROM_THE_AIR = new Set([1, 2, 3, 223]);
 const BRAND = 140; // the letters of a chocolate maker's roof sign: no real brands in the app
 await MeshoptEncoder.ready;
 const { list, load } = await openStreet(dir), old = fs.readFileSync(`${dir}/street-shapes.bin`);
-const things = thingReplaced(JSON.parse(fs.readFileSync(new URL('../../waterfront/phone-race/looks/things.json', import.meta.url))));
+const things = thingReplaced(await findThings(dir)); // (where the bake has them; some stand elsewhere now: phone-bay-street.mjs)
 // The parking lot by the Marina's boats has trees of a few green stones on a stick: trees of the street stand there instead.
 const STONES = ['63,95,51', '85,122,63', '77,107,58', '91,74,59'], [CROWN, , , TRUNK] = STONES;
 function stoneTrees() {

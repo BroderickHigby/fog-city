@@ -1,4 +1,4 @@
-// The small things beside the phone race: litter bins, benches, lamps, signals, lane posts. One light shape for each kind,
+// The small things beside the phone race: litter bins, benches, lamps, signals, lane posts, hydrants. One light shape for each kind,
 // drawn many times with one material; slats, wire mesh, glass and lights are drawn in the shader. The places come from the
 // packed street (things.json, made by scripts/assets/phone-street-things.mjs), whose own shapes of them are left out.
 import * as T from 'three';
@@ -7,7 +7,7 @@ import { SKIN, thing, thingPlaces, thingReplaced } from './things-shape.mjs';
 import { loadPicture } from './picture.js';
 
 export const replacedThing = thingReplaced(ROWS);
-const SEEN_M = { bin: 130, bench: 130, lamp: 420, streetlamp: 420, post: 260, mast: 420, arm: 420, head: 420, stake: 150 }, SHADOW = /^(bin|bench|lamp|streetlamp|mast|arm)$/;
+const SEEN_M = { bin: 130, bench: 130, lamp: 420, streetlamp: 420, post: 260, mast: 420, arm: 420, head: 420, stake: 150, hydrant: 110 }, SHADOW = /^(bin|bench|lamp|streetlamp|mast|arm|hydrant)$/;
 
 const PAINT = /* glsl */ `#include <color_fragment>
 float glow = 0., worn = texture2D( grainMap, vSpot.xy * .7 + vSpot.z * .37 ).g; int skin = int( vSkin.x + .5 );

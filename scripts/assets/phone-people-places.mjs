@@ -76,7 +76,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 
   const { list, load } = await openStreet(dir), classes = {};
   for (const cls of Object.keys(list.classes)) if (FLOOR.test(cls) || ROAD.test(cls) || SOLID.test(cls)) { const { streams, index } = load(cls); classes[cls] = { p: streams.p, index }; }
-  const things = thingPlaces(JSON.parse(fs.readFileSync(new URL('../../waterfront/phone-race/looks/things.json', import.meta.url)))), RADIUS = { bin: .42, bench: 1.05, lamp: .32, streetlamp: .25, mast: .25, post: .15, stake: .12, head: .3, arm: 0 };
+  const things = thingPlaces(JSON.parse(fs.readFileSync(new URL('../../waterfront/phone-race/looks/things.json', import.meta.url)))), RADIUS = { bin: .42, bench: 1.05, lamp: .32, streetlamp: .25, mast: .25, post: .15, stake: .12, hydrant: .25, head: .3, arm: 0 };
   const cross = crossings(race, data.curbs.segments, data.world.props);
   const posts = [...Object.entries(things).flatMap(([kind, all]) => all.map(({ x, z }) => ({ x, z, r: RADIUS[kind] ?? .3 }))), ...palmPlaces(race, cross).map(({ x, z }) => ({ x, z, r: .5 })), ...list.trees.places.map((row) => ({ x: row[13], z: row[15], r: .32 }))];
   const around = surroundings(classes, near, posts);
@@ -115,20 +115,27 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   // --- the people ---
   const random = dice(20261224), rows = [], taken = [], pick = (all) => all[Math.floor(random() * all.length)], round = (v) => +v.toFixed(2);
   const clear = (x, z, r) => taken.every((t) => Math.hypot(t.x - x, t.z - z) > r);
+  /** Nobody walks through anybody: each stretch of a lane belongs to one of them. */
+  const ways = [], alone = (l, a, b) => ways.every((w) => w.side !== l.side || Math.abs(w.off - l.off) > .8 || b < w.a - 1 || a > w.b + 1);
   // (at a corner the next street's own width counts: a place beside one street can lie on the other)
   const offRoad = (q) => { let best = Infinity, p = points[0]; for (const it of points) { const d = Math.hypot(it[0] - q.x, it[1] - q.z); if (d < best) { best = d; p = it; } } const lat = (q.x - p[0]) * Math.cos(p[3]) + (q.z - p[1]) * Math.sin(p[3]); return Math.abs(lat) - (lat < 0 ? p[4] : p[5]) > .6; };
-  let next = 0; const body = () => (next = (next + 1 + Math.floor(random() * 2)) % 8); // (never the same two side by side)
+  /** The body for somebody at (x, z): one that nobody near has, so that no twins stand or walk side by side. */
+  const bodies = Array.from({ length: 8 }, () => []);
+  const body = (x, z) => {
+    const away = bodies.map((all) => all.reduce((d, q) => Math.min(d, Math.hypot(q.x - x, q.z - z)), 90)), most = Math.max(...away), fit = away.flatMap((d, i) => (d > most * .75 ? [i] : [])), b = pick(fit);
+    bodies[b].push({ x, z }); return b;
+  };
   /** Somebody who stands and looks at the road (or, away: at a friend). */
   function stand(s, side, clip, off = null, turn = 0) {
-    const fit = lanes.filter((l) => l.side === side && (off === null ? l.off > 1.2 && l.off < 5 : Math.abs(l.off - off) < .3) && l.floor[s] != null); if (!fit.length) return false;
+    const fit = lanes.filter((l) => l.side === side && (off === null ? l.off > 1.2 && l.off < 5 : Math.abs(l.off - off) < .3) && l.floor[s] != null && ways.every((w) => !w.moves || w.side !== side || Math.abs(w.off - l.off) > .8 || s < w.a - 1 || s > w.b + 1)); if (!fit.length) return false;
     const lane = pick(fit), p = at(s, 0), lat = side * ((side < 0 ? p.left : p.right) + lane.off + (random() - .5) * .3), q = at(s + (random() - .5) * .6, lat); if (!clear(q.x, q.z, .75) || !offRoad(q)) return false;
-    taken.push(q); rows.push(['stand', body(), clip, round(q.x), round(q.z), round(lane.floor[s]), round(Math.atan2(Math.sin(q.h - side * Math.PI / 2 + turn + (random() - .5) * .5), Math.cos(q.h - side * Math.PI / 2 + turn + (random() - .5) * .5))), round(random())]); return true;
+    taken.push(q); ways.push({ side, off: lane.off, a: s, b: s }); rows.push(['stand', body(q.x, q.z), clip, round(q.x), round(q.z), round(lane.floor[s]), round(Math.atan2(Math.sin(q.h - side * Math.PI / 2 + turn + (random() - .5) * .5), Math.cos(q.h - side * Math.PI / 2 + turn + (random() - .5) * .5))), round(random())]); return true;
   }
   /** Somebody who walks (or runs) `long` metres on the same line, one way or the other. */
   function walk(s, side, clip, long) {
-    const fit = lanes.filter((l) => l.side === side && l.off > 1.3 && free(l, s, s + long)); if (!fit.length) return false;
+    const fit = lanes.filter((l) => l.side === side && l.off > 1.3 && alone(l, s, s + long) && free(l, s, s + long)); if (!fit.length) return false;
     const lane = pick(fit), p = at(s, 0), lat = side * ((side < 0 ? p.left : p.right) + lane.off), back = random() < .5, a = at(back ? s + long : s, lat), b = at(back ? s : s + long, lat), rise = lane.floor.slice(s, s + long + 1); if (!clear(a.x, a.z, 1.6) || [0, 1, 2, 3, 4, 5, 6].some((i) => !offRoad({ x: a.x + (b.x - a.x) * i / 6, z: a.z + (b.z - a.z) * i / 6 }))) return false; if (back) rise.reverse();
-    taken.push(a); rows.push([clip, body(), 0, round(a.x), round(a.z), round(rise[0]), round(b.x), round(b.z), round(random()), rise.map((y) => Math.round((y - rise[0]) * 100))]); return true;
+    taken.push(a); ways.push({ side, off: lane.off, a: s, b: s + long, moves: true }); rows.push([clip, body((a.x + b.x) / 2, (a.z + b.z) / 2), 0, round(a.x), round(a.z), round(rise[0]), round(b.x), round(b.z), round(random()), rise.map((y) => Math.round((y - rise[0]) * 100))]); return true;
   }
   // `n` of them, spread evenly from metre a to metre b, each tried at a few places near its own
   const some = (n, a, b, make) => { let made = 0; for (let i = 0; i < n; i++) for (let t = 0, wide = (b - a) / n; t < 14; t++) if (make(Math.round(a + (i + .5) * wide + (random() - .5) * wide * (1 + t * .25)))) { made++; break; } return made; };

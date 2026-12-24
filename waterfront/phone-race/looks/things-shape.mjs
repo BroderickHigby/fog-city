@@ -1,4 +1,4 @@
-// The small things of the street as plain numbers: litter bin, bench, lamps, signal pole, arm and head, lane post.
+// The small things of the street as plain numbers: litter bin, bench, lamps, signal pole, arm and head, lane post, fire hydrant.
 // Shaped after street photos of The Embarcadero, a few dozen triangles each; things.js draws the slats, mesh and glass in
 // the shader. No three.js here, so it is tested in node. Local axes: +x is the way it looks or reaches, +y is up.
 
@@ -27,6 +27,15 @@ function maker() {
         for (let j = 0; j <= sides; j++) { const t = j / sides * Math.PI * 2, q = Math.cos(t), s = Math.sin(t); corner([x + side[0] * q * r, y + side[1] * q * r, z + s * r], [side[0] * q, side[1] * q, s], c, kind, j / sides, i); }
       });
       for (let i = 0; i + 1 < points.length; i++) for (let j = 0; j < sides; j++) { const a = first + i * (sides + 1) + j, b = a + sides + 1; index.push(a, a + 1, b, b, a + 1, b + 1); }
+    },
+    /** A short round nozzle that points along (dx, dz), with a flat end. rings: [distance from the middle, radius]. */
+    nozzle([dx, dz], y, rings, sides, c, kind = SKIN.metal) {
+      const first = position.length / 3;
+      for (const [far, r] of rings) for (let i = 0; i <= sides; i++) { const a = i / sides * Math.PI * 2, q = Math.cos(a), s = Math.sin(a); corner([dx * far + dz * q * r, y + s * r, dz * far - dx * q * r], [dz * q, s, -dx * q], c, kind, i / sides, y); }
+      for (let r = 0; r + 1 < rings.length; r++) for (let i = 0; i < sides; i++) { const a = first + r * (sides + 1) + i, b = a + sides + 1; index.push(a, a + 1, b, b, a + 1, b + 1); }
+      const [far, r] = rings.at(-1), end = position.length / 3;
+      for (let i = 0; i < sides; i++) { const a = i / sides * Math.PI * 2; corner([dx * far + dz * Math.cos(a) * r, y + Math.sin(a) * r, dz * far - dx * Math.cos(a) * r], [dx, 0, dz], c, kind); }
+      for (let i = 1; i + 1 < sides; i++) index.push(end, end + i, end + i + 1);
     },
     /** A flat face through four corners, with (u, v) from (0, 0) to (1, 1). */
     face(a, b, c4, d, c, kind = SKIN.metal) {
@@ -75,6 +84,11 @@ export const SHAPES = Object.freeze({
       for (let i = 0; i < n; i++) { const a = first + i * 2; k.index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     }
   },
+  /** The white fire hydrant of San Francisco, its large nozzle toward the road. */
+  hydrant(k) {
+    k.turned([[0, .19], [.035, .19], [.05, .125], [.44, .12], [.45, .17], [.495, .17], [.5, .125], [.6, .11], [.68, .07], [.71, .035], [.755, .035], [.76, 0]], 9, WHITE);
+    k.nozzle([1, 0], .33, [[.08, .075], [.185, .075], [.195, .09], [.235, .09]], 8, WHITE); for (const z of [-1, 1]) k.nozzle([0, z], .37, [[.08, .045], [.165, .045], [.175, .06], [.205, .06]], 6, WHITE);
+  },
   stake(k) { k.turned([[0, .14], [.03, .13], [.05, .045]], 7, WHITE, SKIN.stake); k.turned([[.05, .045], [.97, .045], [1, .03], [1.01, 0]], 7, WHITE, SKIN.stake); },
 });
 export function thing(kind) { const k = maker(); SHAPES[kind](k); return { position: k.position, normal: k.normal, color: k.color, skin: k.skin, index: k.index }; }
@@ -91,7 +105,7 @@ export function thingPlaces(rows) {
 }
 
 /** The space that each old thing filled: [radius, from, to] around its foot. */
-const SPACE = { bin: [.5, -.2, 1.4], bench: [1.15, -.2, 1.1], lamp: [.6, -.2, 6.8], mast: [.75, -.2, 7], post: [.55, -.2, 5.2], head: [.75, -.95, .95], stake: [.3, -.2, 1.2] };
+const SPACE = { bin: [.5, -.2, 1.4], bench: [1.15, -.2, 1.1], lamp: [.6, -.2, 6.8], mast: [.75, -.2, 7], post: [.55, -.2, 5.2], head: [.75, -.95, .95], stake: [.3, -.2, 1.2], hydrant: [.45, -.1, .6] };
 /** (x, y, z, class) => is this corner of the packed street part of an old thing that is drawn anew? */
 export function thingReplaced(rows) {
   const cells = new Map(), put = (x, z, r, test) => { for (let i = Math.floor((x - r) / 4); i <= Math.floor((x + r) / 4); i++) for (let k = Math.floor((z - r) / 4); k <= Math.floor((z + r) / 4); k++) { const key = i * 100003 + k; if (!cells.has(key)) cells.set(key, []); cells.get(key).push(test); } };
