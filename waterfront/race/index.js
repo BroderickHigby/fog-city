@@ -27,7 +27,7 @@ import { buildCourses, courseCells } from './courses.mjs';
 import { prizeLine, prizeResult, prizeFor, dollars, raceLevel } from './ladder.mjs';
 import { createRaceRecords, bestRows, nextUp } from './records.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
-import { FIELD, PACK, FIELD_SIZE, askedSize, fieldOf, fieldSizeFor, rivalDrive, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE, CHASE } from './field.mjs';
+import { FIELD, PACK, FIELD_SIZE, askedSize, fieldOf, fieldSizeFor, rivalDrive, spreadOn, leaderGone, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE, CHASE } from './field.mjs';
 import { nextCourseId } from './next-course.mjs';
 import { padBackCloses } from './menu-pad.mjs';
 import { prepareRaceBody, createGridBody, createFieldViews, createStandingsHud, createCourseMenu, holdParkGroups, ordinal } from './field-game.js';
@@ -76,7 +76,7 @@ export { raceKeys, createRaceKeysState } from './input.mjs';
 export const DAX_PAINT = '#d4127a';
 // (45 s sent an average driver home before the line in 6 of 8 bot races, up to 1,300 m short, 2026-12-24; he now has the time to finish)
 /** The field's race rules: the race ends `dnf` s after the first car is in (a car not in by then is placed by its counted metre). */
-export const FIELD_RULES = Object.freeze({ dnf: 90 });
+export const FIELD_RULES = Object.freeze({ dnf: 105 });
 const ACTIVE = ['grid', 'countdown', 'racing', 'banner', 'result'];
 /** Every rival by key, for a name. */
 const RIVALS = new Map([...FIELD, ...PACK].map((f) => ['race:' + f.id, f]));
@@ -604,7 +604,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     };
     const around = (point, old = 0) => { if (old) return roundFar(point, old); const k = point.x.toFixed(2) + ',' + point.z.toFixed(2); if (!cache.has(k)) cache.set(k, split(point)); return cache.get(k); };
     // (gates: the course's own, so a rival counts its laps and its finish on every course)
-    const drive = (it) => rivalDrive(course, it, { leadM: it.d.progress.best - you.best, speed: Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0), left: finish - it.d.progress.best, mean: (you.best - course.start) / Math.max(1, (state.tick - state.startTick) / HZ), base: paceBase });
+    const spread = spreadOn(you.best - course.start, leaderGone(course, list));
+    const drive = (it) => rivalDrive(course, it, { leadM: it.d.progress.best - you.best, speed: Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0), left: finish - it.d.progress.best, mean: (you.best - course.start) / Math.max(1, (state.tick - state.startTick) / HZ), base: paceBase, spread });
     const r = stepRivals(list, { route, world, dt, racing: phase === 'racing', hold: phase === 'grid' || phase === 'countdown', finish, gates: course.gates, targetOffset,
       done: (it) => crossedAt.has(it.key), viewer: { x: car.x, z: car.z },
       boostSpots: course.north ? DAX_BOOST.at : course.boostSpots ?? [], feel: body?.feel ?? null, tireHeight: body?.tireHeight ?? (() => 0), ground, player: playerOn,
