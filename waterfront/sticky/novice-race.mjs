@@ -5,7 +5,7 @@
 // Pure apart from the city it is handed. Run: node waterfront/sticky/novice-race.mjs [races=6]
 import { createProgress, advanceProgress, crossed, respawnPose, rejoinProgress, respawnSpeed, RESPAWN, createHelp, stepHelp, upright } from '../race/course.mjs';
 import { receiveHit, daxCircles, daxGain, readyCells, seedOf } from '../race/rival-driver.mjs';
-import { createField, gridSlots, orderFor, stepRivals, standings, carView, FIELD } from '../race/field.mjs';
+import { createField, gridSlots, orderFor, stepRivals, standings, carView, fieldOf } from '../race/field.mjs';
 import { raceAutopilot } from '../race/autopilot.mjs';
 import { RACE_TUNES } from '../race/tune.mjs';
 import { createRaceCar, stepRaceCar, settleRaceCar } from '../race/race-car.mjs';
@@ -21,13 +21,13 @@ const HZ = 60;
 /** The new player: top speed (m/s), the share of grip it corners at, and its reaction to Go (s). */
 export const NOVICE = Object.freeze({ cruise: 36, grip: .6, brake: 6, react: .8 });
 
-/** One race on `course` with the novice at the wheel. Returns { player (1..8), order, seconds }. */
-export function runNoviceRace({ world, course, cells, ground = () => 0, seed = 1, seconds = 300, after = 60, driver = NOVICE }) {
+/** One race on `course` with the novice at the wheel. Returns { player (its place), order, seconds }. */
+export function runNoviceRace({ world, course, cells, ground = () => 0, seed = 1, seconds = 300, after = 60, driver = NOVICE, entries = fieldOf() }) {
   const dt = 1 / HZ, route = course.route, finish = course.finish, gates = course.gates;
   const targetOffset = (s) => route.lane(s) - (route.street(s).oneway ? 1.8 : 2.4);
   const tireHeight = () => 0;
-  const order = orderFor(course, seed, FIELD.length), slots = gridSlots(course);
-  let rivals = createField(course, { seed, order, ground });
+  const order = orderFor(course, seed, entries.length), slots = gridSlots(course, entries.length + 1);
+  let rivals = createField(course, { seed, order, ground, entries });
   const ps = slots[order.player];
   let car = makeCar(ps.x, ps.z, ps.heading, ground(ps.x, ps.z));
   let susp = restingSuspension(wheelSupports(car, tireHeight));

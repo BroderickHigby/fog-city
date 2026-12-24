@@ -128,6 +128,7 @@ export function createLoopGallery(parent, ground, low = false, shadows = true) {
     visible = 0;
     for (const item of inventory) {
       const { work } = item;
+      if (item.away) continue;
       const d2 = (viewer.x - work.x) ** 2 + (viewer.z - work.z) ** 2;
       const nearThreshold = near + (item.level === 'near' ? 12 : 0),
         farThreshold = far + (item.level !== 'off' ? 24 : 0);
@@ -158,17 +159,30 @@ export function createLoopGallery(parent, ground, low = false, shadows = true) {
     }
     pond.update(inventory.find((it) => it.work.id === 'naga').level !== 'off', seconds);
   }
+  /**
+   * The works a race course runs through (SMiLE and KiND stand on John F Kennedy Dr), off the street for the
+   * race: not drawn and not solid. `on(x, z)` says whether a point is on the course; null puts them back.
+   */
+  function setAside(on) {
+    for (const item of inventory) {
+      item.away = Boolean(on?.(item.work.x, item.work.z));
+      if (!item.away) continue;
+      item.level = 'off';
+      if (item.object) item.object.visible = false;
+    }
+  }
   function info() {
     return {
       total: LOOP_WORKS.length,
       models: inventory.length,
       visible,
-      installations: inventory.map(({ work, y, level, object }) => ({
+      installations: inventory.map(({ work, y, level, object, away }) => ({
         id: work.id,
         x: work.x,
         y,
         z: work.z,
         lod: level,
+        away: Boolean(away),
         triangles: level === 'off' ? 0 : object?.geometry.index.count / 3 || 0,
       })),
     };
@@ -176,6 +190,7 @@ export function createLoopGallery(parent, ground, low = false, shadows = true) {
   function nearby(p, reach) {
     const out = [];
     for (const item of inventory) {
+      if (item.away) continue;
       if (Math.hypot(p.x - item.work.x, p.z - item.work.z) > reach + 24) continue;
       item.contacts ??= contactCircles(item);
       for (const c of item.contacts) if (Math.hypot(p.x - c.x, p.z - c.z) <= reach + c.r) out.push(c);
@@ -186,6 +201,7 @@ export function createLoopGallery(parent, ground, low = false, shadows = true) {
     update,
     info,
     nearby,
+    setAside,
     dispose() {
       pond.dispose();
       parent.remove(root);

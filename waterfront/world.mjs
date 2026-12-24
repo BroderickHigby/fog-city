@@ -225,10 +225,10 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
     return response[format]();
   }
   const cache = new Map();
-  const tableArea = startArea; // (startArea turns null when the street pack comes whole)
+  let tableArea = startArea; // (startArea turns null when the street pack comes whole)
   const restPack = () => Promise.resolve().then(() => startArea.rest())
     .then(bytes => bytes && decodeStreetPack(new Uint8Array(bytes))).catch(() => null);
-  const restNow = startArea?.now ? restPack() : null;
+  let restNow = startArea?.now ? restPack() : null;
   // With startArea, the opening tables hold only the records near the start
   // (splitTables) and startArea.restTables() the others.
   const restTables = () => Promise.resolve().then(() => (startArea ?? tableArea).restTables?.())
@@ -300,6 +300,8 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
     partTables = null;
   }
   const result = prepareWorld(Array.isArray(pack) ? pack : new Uint8Array(pack), roads, shore);
+  // (the whole city is in: the packs' bytes, some 30 MB, would stay with the functions below for as long as the game runs)
+  if (!startArea) pack = restNow = tableArea = null;
   let full = null;
   let clearTrees = null;
   const clearTreeSite = (...args) => clearTrees(...args);
@@ -342,7 +344,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
       clearTrees = whole.clearTreeSite;
       partTables = null;
     }
-    pack = null; // (the start pack's bytes are not read again: the world holds every tile now)
+    pack = tableArea = null; // (the packs' bytes are not read again: the world holds every tile now)
     delete result.world.startArea;
     return result.world;
   };

@@ -17,11 +17,23 @@ import { hornSamples } from './horns.mjs';
 const BELT = .5;
 const STOCK_YELLOW = new T.Color('#f2b51d');
 
+/**
+ * The height row of the mesh's place in the model: height = row . (position, 1). Doors are parts of their own,
+ * set higher than the body, so a part's own y does not say how high on the car it is.
+ */
+function heightRow(mesh, root) {
+  const m = new T.Matrix4();
+  for (let o = mesh; o && o !== root; o = o.parent) { o.updateMatrix(); m.premultiply(o.matrix); }
+  const e = m.elements;
+  return [e[1], e[5], e[9], e[13]];
+}
+
 function patch(material, meshes) {
   if (material.userData.pgPaint) return material.userData.pgPaint;
   let lo = Infinity, hi = -Infinity;
   for (const m of meshes) {
     if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+    // (each part in its own space, as the paints were drawn from the start: on the taxi the line then runs under the hood)
     lo = Math.min(lo, m.geometry.boundingBox.min.y); hi = Math.max(hi, m.geometry.boundingBox.max.y);
   }
   const u = {
@@ -32,8 +44,8 @@ function patch(material, meshes) {
   material.onBeforeCompile = (shader, renderer) => {
     before?.call(material, shader, renderer);
     Object.assign(shader.uniforms, u);
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vPgY;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPgY = position.y;');
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 pgRow;\nvarying float vPgY;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPgY = dot(pgRow, vec4(position, 1.0));');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
 varying float vPgY;
 uniform float uPgOn, uPgTwo, uPgMapped, uPgBelt, uPgGold;
@@ -66,7 +78,7 @@ if (uPgGold > 0.5) {
 #endif`);
   };
   const key = material.customProgramCacheKey?.bind(material);
-  material.customProgramCacheKey = () => (key ? key() : '') + '|fog-paint';
+  material.customProgramCacheKey = () => (key ? key() : '') + '|fog-paint-2';
   material.needsUpdate = true;
   material.userData.pgPaint = u;
   return u;
@@ -84,6 +96,8 @@ export function applyPaint(root, paintId, colour = null) {
   const paint = colour ? { colour, finish: 'solid' } : itemOf('paint', paintId) ?? itemOf('paint', 'taxi-yellow');
   const meshes = paintMeshes(root);
   const byMaterial = new Map();
+  // (one value for the whole part: an instanced attribute in a plain draw reads its first entry for every vertex)
+  for (const m of meshes) m.geometry.attributes.pgRow ??= new T.InstancedBufferAttribute(new Float32Array(heightRow(m, root)), 4);
   for (const m of meshes) byMaterial.set(m.material, [...(byMaterial.get(m.material) ?? []), m]);
   for (const [material, list] of byMaterial) {
     const u = patch(material, list);

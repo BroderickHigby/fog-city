@@ -36,13 +36,21 @@ export function buildingFamily(height:number,glazing:number,year:number|null,col
 }
 
 const position=new THREE.Vector3();
-/** Attach `_building`=[seed, world baseY, height, family] without rewriting the shipped GLB. */
-export function characterizeBuildings(geo:THREE.BufferGeometry,matrix:THREE.Matrix4,colliders:ReadonlyMap<string,BuildingCollider>):BuildingCharacter[] {
+/** Metres of rising ground one step of `_ground` holds: a byte reaches 25.5 m up a wall. */
+export const WALL_GROUND_STEP_M=.1;
+/**
+ * Attach `_building`=[seed, world baseY, height, family] without rewriting the shipped GLB.
+ * With `ground`, also `_ground`: how far the ground stands above the building's base at each wall
+ * vertex, so the shader can lift window sills that a hill would bury.
+ */
+export function characterizeBuildings(geo:THREE.BufferGeometry,matrix:THREE.Matrix4,colliders:ReadonlyMap<string,BuildingCollider>,ground?:GroundFn):BuildingCharacter[] {
   const ranges=geo.userData.fcBuildings as Array<[string,number,number]>|undefined;
   const index=geo.getIndex(),pos=geo.getAttribute("position"),uv=geo.getAttribute("uv"),facade=geo.getAttribute("_facade"),color=geo.getAttribute("color");
   if(!ranges||!index||!pos||!uv||!facade)return [];
   const values=new Float32Array(pos.count*4);
   const finishes=new Uint8Array(pos.count*4);
+  // Four bytes a vertex: Metal wants vertex strides in fours, and a lone byte would be re-packed.
+  const rise=ground?new Uint8Array(pos.count*4):null;
   for(let i=0;i<pos.count;i++){values[i*4]=-1;values[i*4+3]=-1;}
   const out:BuildingCharacter[]=[];
   for(const [id,first,count]of ranges){
@@ -90,11 +98,16 @@ export function characterizeBuildings(geo:THREE.BufferGeometry,matrix:THREE.Matr
       const i=index.getX(at);if(i>=pos.count)continue;
       values[i*4]=seed;values[i*4+1]=baseY;values[i*4+2]=height;values[i*4+3]=family;
       finishes[i*4]=channels[0]!;finishes[i*4+1]=channels[1]!;finishes[i*4+2]=channels[2]!;finishes[i*4+3]=finish.sash;
+      if(rise&&facade.getW(i)<.5){
+        const p=worldVertex(i),up=ground!(p[0],p[2])-(p[1]-uv.getY(i));
+        rise[i*4]=Number.isFinite(up)?Math.min(255,Math.max(0,Math.round(up/WALL_GROUND_STEP_M))):0;
+      }
     }
     out.push({id,seed,family,baseY,height,facade:code,wall:finish.wall,walls:[...walls.values()],footprint:collider?.footprint??[],minX,maxX,minZ,maxZ,...(collider?.underY!==undefined?{underY:collider.underY}:{})});
   }
   geo.setAttribute("_building",new THREE.BufferAttribute(values,4));
   geo.setAttribute("_frontage",new THREE.Uint8BufferAttribute(finishes,4,true));
+  if(rise)geo.setAttribute("_ground",new THREE.Uint8BufferAttribute(rise,4,true));
   return out;
 }
 
