@@ -3,6 +3,8 @@ import { robotVoiceOn, builtInSpeaker } from './voices/robot.mjs';
 import { createCityGuide } from './bay-fm/city-guide.mjs';
 import { startFirstTrack } from './bay-fm/first-track.mjs';
 import { joinInProgress } from './bay-fm/live.mjs';
+import { firstSong } from './bay-fm/first-song.mjs';
+import { MUSIC_LEVEL, LINE_DUCK } from './mix.mjs';
 import guideScript from './bay-fm/guide-lines.json';
 
 import tonight from './assets/radio/suno/all-i-want-is-tonight.mp3?url';
@@ -23,19 +25,20 @@ import thinkinOfU from './assets/radio/suno/thinkin-of-u.mp3?url';
 import neverBeTheSame from './assets/radio/suno/never-be-the-same.mp3?url';
 
 // Keep the release playlist explicit. Only the current song is assigned to the player.
+// (the third value, where there is one, brings the song to the loudness of the others, -17.2 LUFS)
 const broadcasts = [
-  ['All I Want Is Tonight · Broderick Higby', tonight],
+  ['All I Want Is Tonight · Broderick Higby', tonight, .76],
   ['Dream Killer · ATNY', dreamKiller],
   ['Dancing All Night · ATNY', dancingAllNight],
   ['Real Friends · ATNY', realFriends],
   ['Feel The Boom · ATNY', feelTheBoom],
-  ['Love is the Funk · reiswerk feat. Duco', loveIsTheFunk],
+  ['Love is the Funk · reiswerk feat. Duco', loveIsTheFunk, 1.15],
   ['Just Not The Same · ATNY', justNotTheSame],
   ['Me vs Suno · BEXMAXX', meVsSuno],
   ['Lost in the Music · ATNY', lostInTheMusic],
   ['Ficus · Claho', ficus],
   ['Come On Now · ATNY', comeOnNow],
-  ['Foolish Game · Attic Ella feat. snowflake', foolishGame],
+  ['Foolish Game · Attic Ella feat. snowflake', foolishGame, .88],
   ['SHOW ME · ATNY', showMe],
   ['Born a Long Time Ago · AI Daily Song', bornALongTimeAgo],
   ['Thinkin of U · ATNY', thinkinOfU],
@@ -126,12 +129,28 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   { musicByDefault = false, startMuted = false } = {}) {
   const player = new Audio();
   const gain = context.createGain();
-  gain.gain.value = .55;
+  gain.gain.value = MUSIC_LEVEL;
   // (the player's own gain: the start song's one move on WebKit fades through it, bay-fm/first-track.mjs)
   const moveGain = context.createGain();
   context.createMediaElementSource(player).connect(moveGain);
   moveGain.connect(gain);
-  gain.connect(bus);
+  // (a line from Dax or the street: the music steps back, on a gain of its own; `trim` brings the song on air to the others' level)
+  const step = context.createGain(), trim = context.createGain();
+  let stepped = false;
+  function duck(on) {
+    if (stepped === Boolean(on)) return;
+    stepped = Boolean(on);
+    step.gain.cancelScheduledValues(context.currentTime);
+    step.gain.setTargetAtTime(on ? LINE_DUCK : 1, context.currentTime, on ? .04 : .25);
+  }
+  /** The music gives way for a moment (NOS): `depth` 0..1. */
+  function dip(depth = .5, seconds = .22) {
+    if (stepped) return;
+    const at = context.currentTime;
+    step.gain.cancelScheduledValues(at);
+    step.gain.setTargetAtTime(1 - depth, at, .015);
+    step.gain.setTargetAtTime(1, at + seconds, .22);
+  }
   const fade = (level, seconds) => {
     const at = context.currentTime;
     moveGain.gain.cancelScheduledValues(at);
@@ -146,8 +165,10 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   player.preload = 'none';
   // A muted link overrides the saved station for this launch only.
   let enabled = !startMuted && remembered('bayFmOn', musicByDefault);
-  let index = 0, hostOn = remembered('bayFmVoice', true), blocked = false;
-  // Every new game starts with the opener. Next and ended still advance the live session.
+  let index = firstSong(broadcasts.map(([title]) => title)), hostOn = remembered('bayFmVoice', true), blocked = false;
+  gain.connect(step).connect(trim).connect(bus);
+  trim.gain.value = broadcasts[index][2] ?? 1;
+  // Every new game starts with another song (owner, 2026-12-24). Next and ended still advance the live session.
   // The built-in voice only for testing (?robotVoice=1); Chrome loads its voice list on the first request.
   const robot = robotVoiceOn();
   if (robot) try { globalThis.speechSynthesis?.getVoices(); } catch { /* The built-in voice is optional. */ }
@@ -211,6 +232,7 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     cancelStream = null;
     playing = false;
     index = (index + 1) % broadcasts.length;
+    trim.gain.value = broadcasts[index][2] ?? 1;
     player.src = broadcasts[index][1];
     blocked = false;
     report();
@@ -257,5 +279,5 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   });
   report();
   play();
-  return { hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel };
+  return { duck, dip, onAir: host.onAir, hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel };
 }

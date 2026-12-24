@@ -30,6 +30,8 @@ import { secondsToGreen, signalAspect } from '../src/sim/traffic-signals.ts';
 import radioCredits from './assets/radio/credits.html?url&no-inline';
 import {BAY_FM_HOSTS, savedBayFmHost} from './radio.js';
 import { createStreetAudio } from './street-audio.js';
+import { createNosSound } from './nos-sound.mjs';
+import { BUS_LEVEL } from './mix.mjs';
 import { ROOF_STEP_M, circleBlocked, circleBlockedBand, meshGroundHeight, surfaceHeight } from '../src/sim/world.ts';
 import { carCircles, makeCar, sampleGround, CAR } from '../src/sim/car.ts';
 import { createWaterCrash, crashSpawn, dryCabPose, waterEntry, waterLevel } from './water-crash.mjs';
@@ -938,6 +940,7 @@ async function start() {
   let cameraMode = 'chase',
     carSound,
     streetAudio,
+    nosSound, lineOnAir = false, lineEndedAt = -Infinity,
     overheard,
     requestedVoices = false,
     cableAudio,
@@ -992,7 +995,7 @@ async function start() {
     if (walking.player) footChase(walking.player, 0, true);
     else chase(car, 0, true);
     curbs.stream.update(mode==='intro' && surveyViewer ? surveyViewer : worldHold.focus(walking.player ?? car));
-    if (bus) bus.gain.setTargetAtTime(muted ? 0 : .48, audioContext.currentTime, .05);
+    if (bus) bus.gain.setTargetAtTime(muted ? 0 : BUS_LEVEL, audioContext.currentTime, .05);
     (mode === 'intro' ? ($('fly-start').hidden ? $('drive') : $('fly-start')) : $('world')).focus({ preventScroll:true });
     lastHud = -1;
   }
@@ -1684,6 +1687,7 @@ async function start() {
       voiceBudget.setOnFoot(Boolean(walking.player));
       carSound = createCarSound(audioContext, bus);
       streetAudio = createStreetAudio(audioContext, bus, () => !muted, voiceBudget);
+      nosSound = createNosSound({ ctx: audioContext, bus, audible: () => !muted, onBang: (size) => radio.dip(.55 * size) });
       cableAudio = createCableAudio(audioContext, bus);
     } catch {
       /* Keyboard driving remains available on devices without a sound context. */
@@ -1692,7 +1696,7 @@ async function start() {
   function changeMute() {
     muted = !muted;
     if (muted) { radio?.cancelBreak(); streetAudio?.silenceSpeech(); }
-    if (bus) bus.gain.setTargetAtTime(muted ? 0 : 0.48, audioContext.currentTime, 0.05);
+    if (bus) bus.gain.setTargetAtTime(muted ? 0 : BUS_LEVEL, audioContext.currentTime, 0.05);
     $('mute').textContent = withKey(muted ? 'Sound off' : 'Sound on', 'M');
     $('mute').setAttribute('aria-pressed', String(!muted));
   }
@@ -2873,7 +2877,17 @@ async function start() {
     }
     // In the fly-around view no line starts, and a line on air still ends on time.
     // Let the music and countdown lead. The guide can speak once the field is moving.
-    if (mode !== 'intro' && !race.launching()) radio?.update({x:car.x, z:car.z, driving:mode !== 'flight' && !walking.player, weather});
+    // One voice at a time: a line from Dax or the street takes the air from the host, and he waits 8 s after it. The
+    // music and the engine step back under every voice.
+    if (streetAudio && radio) {
+      const line = streetAudio.speaking(), now = audioContext.currentTime;
+      if (line && !lineOnAir) radio.cancelBreak(true);
+      if (line) lineEndedAt = now;
+      lineOnAir = line;
+      radio.duck(line);
+      carSound?.duck(line || radio.onAir());
+    }
+    if (mode !== 'intro' && !race.launching() && !lineOnAir && (audioContext?.currentTime ?? 0) - lineEndedAt > 8) radio?.update({x:car.x, z:car.z, driving:mode !== 'flight' && !walking.player, weather});
     streetcars.view(car);
     streetcars.passengers(transitPeople, camera);
     const onCableNow = riding?.tram?.system === 'cable';
@@ -2894,6 +2908,7 @@ async function start() {
       // a streetcar, frame(null) fades it out in 0.15 s. No wind and no squeal (owner, 2026-12-03).
       // (a paused drive, with the menu open or a race on hold, keeps its last speed: no hum then)
       carSound?.frame(walking.player || riding?.tram || racePaused ? null : engine, tireSound);
+      nosSound?.frame(walking.player || riding?.tram || racePaused ? null : race.nos());
     }
     camera.getWorldDirection(cameraDirection);
     Object.assign(streetViewer,{x:camera.position.x,z:camera.position.z,fx:cameraDirection.x,fz:cameraDirection.z});
@@ -3294,6 +3309,7 @@ async function start() {
         radio: radio?.status(),
         voice: voiceBudget?.info() ?? null,
         engineSound: carSound?.info() ?? null,
+        nosSound: nosSound?.info() ?? null,
         speechSynthesisSpeaking: Boolean(globalThis.speechSynthesis?.speaking),
         harbor: harbor?.info() ?? null,
         harborReflection: sky.harborReflection?.info(),

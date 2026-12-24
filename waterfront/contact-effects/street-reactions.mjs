@@ -24,7 +24,7 @@ export function createStreetReactions(speech, Utterance, budget = OPEN_BUDGET, {
     const text = STREET_LINES[nextLine % STREET_LINES.length];
     const volume = (inCab ? .39 : .68) * (1 - .055 * closest);
     const voice = STREET_VOICE_IDS[nextLine % STREET_VOICE_IDS.length];
-    if (voices?.play(voice, text, { gain: volume * 1.2 })) {
+    if (voices?.play(voice, text, { gain: volume * 1.7 })) {
       last = { text, voice, source: 'recording' };
     } else if (robot && speech && Utterance) {
       const builtIn = speech.getVoices().filter(v => v.localService && /^en\b/i.test(v.lang));

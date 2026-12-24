@@ -22,6 +22,8 @@ import { SampleEngine } from '../src/audio/sample-engine.ts';
 import { EV_BASES } from './fleet-tiers.mjs';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { squealCents } from './drift-visuals/squeal.mjs';
+import { ENGINE_LEVEL, ENGINE_DUCKED } from './mix.mjs';
+import { createTopEnd } from './top-end.mjs';
 
 const ease = (n, target, dt, time) => n + (target - n) * (1 - Math.exp(-dt / time));
 const unit = (n) => Math.max(0, Math.min(1, n));
@@ -39,13 +41,14 @@ export const POWERTRAINS = {
     upFull: 6600, upLight: 2600, downFull: 3600, downLight: 1300, cutS: 0.1, slip: 1500, rise: 0.1, fall: 0.08, level: 1,
   },
   'riptide-spider': {
-    kind: 'engine', profile: FLAT_PLANE_V8, gears: [560, 400, 300, 235, 195, 170],
-    upFull: 8600, upLight: 4300, downFull: 5200, downLight: 2200, cutS: 0.07, slip: 3600, rise: 0.075, fall: 0.06, level: 1,
+    kind: 'engine', profile: FLAT_PLANE_V8, gears: [440, 312, 238, 186, 146, 115],
+    upFull: 7700, upLight: 3400, downFull: 4500, downLight: 1900, cutS: 0.07, slip: 3600, rise: 0.075, fall: 0.06, level: 1,
   },
-  // The Foschia Spider: the same kind of engine, a slightly longer first gear and quicker shifts.
+  // The Foschia Spider: the same kind of engine, slightly longer gears and quicker shifts. Sixth is long: about
+  // 6,200 rpm at 120 mph, and the redline only near 160 (owner, 2026-12-24: "high revving at 120").
   'foschia-spider': {
-    kind: 'engine', profile: FLAT_PLANE_V8, gears: [520, 380, 290, 230, 192, 166],
-    upFull: 8700, upLight: 4100, downFull: 5200, downLight: 2100, cutS: 0.05, slip: 3600, rise: 0.07, fall: 0.06, level: 1,
+    kind: 'engine', profile: FLAT_PLANE_V8, gears: [420, 300, 230, 180, 142, 112],
+    upFull: 7600, upLight: 3300, downFull: 4400, downLight: 1800, cutS: 0.05, slip: 3600, rise: 0.07, fall: 0.06, level: 1,
   },
   'longshore-roadster': {
     kind: 'engine', profile: CROSS_PLANE_V8, gears: [330, 230, 170, 130, 108, 91],
@@ -166,7 +169,8 @@ export function stepPowertrain(before, model, speed, pedal, dt, contact, kickdow
   const g = pt.gears, e = pt.profile;
   let gear = last?.gear ?? 0;
   let cut = Math.max(0, (last?.cut ?? 0) - dt);
-  const upAt = kickdown && p > 0.5 ? pt.upFull : pt.upLight + (pt.upFull - pt.upLight) * throttle;
+  // (a car that has stopped gaining speed takes the next gear at 78 percent: full gas on a long straight is no scream)
+  const upAt = kickdown && p > 0.5 ? pt.upFull : (pt.upLight + (pt.upFull - pt.upLight) * throttle) * (0.78 + 0.22 * Math.max(1 - throttle, unit(acceleration / 4)));
   const downAt = pt.downLight + (pt.downFull - pt.downLight) * throttle;
   if (speed < 0 || v < 0.35) {
     gear = 0;
@@ -247,10 +251,25 @@ function recordedVoice(ctx, bus, engine, fallback, sets, base) {
   };
 }
 
+/**
+ * How loud the engine is against its full level: all of it while the car pulls hard, less at a steady
+ * speed, so the music leads on a long straight and a pull or a gear still speaks. A car that stands idles
+ * a little louder than its recording, or one would not hear it at all. Pure.
+ */
+export const effort = (state) => (state?.kind === 'engine' ? 0.7 + 0.3 * unit(Math.abs(state.acceleration ?? 0) / 5) + 0.7 * unit(1 - (state.speed ?? 0) / 4) * (1 - state.throttle) : 1);
+/** A real engine never holds one exact speed: its rpm wanders by under half a percent. Pure (`t`: seconds). */
+export const wander = (t) => 1 + 0.0022 * Math.sin(t * 5.1) + 0.0016 * Math.sin(t * 13.7 + 1) + 0.001 * Math.sin(t * 31.3 + 2);
+
 /** The player car's sound: one voice per car and engine choice, made on first use, faded when left. */
-export function createCarSound(ctx, bus, { base = CITY_ASSET_ROOT, wanted = WANTED } = {}) {
+export function createCarSound(ctx, output, { base = CITY_ASSET_ROOT, wanted = WANTED } = {}) {
   const voices = new Map();
-  let active = null, activeKey = null, sounding = false, sets = null;
+  // Every car plays through one tone and one level: a little more weight, less hiss, and behind the music (mix.mjs).
+  const bus = ctx.createGain(), weight = ctx.createBiquadFilter(), hiss = ctx.createBiquadFilter();
+  bus.gain.value = ENGINE_LEVEL;
+  weight.type = 'lowshelf'; weight.frequency.value = 170; weight.gain.value = 3;
+  hiss.type = 'highshelf'; hiss.frequency.value = 2600; hiss.gain.value = -6;
+  bus.connect(weight).connect(hiss).connect(output);
+  let ducked = false, active = null, activeKey = null, sounding = false, sets = null, topEnd = null;
   const synthFor = (model) => { const pt = powertrain(model); return pt.kind === 'electric' ? new SoftElectricDrive(ctx, bus) : new VehicleSynth(ctx, bus, pt.profile); };
   const engineOf = (model) => engineFor(carOf(model), wanted);
   const keyFor = (model) => `${model}:${engineOf(model)}`;
@@ -276,7 +295,7 @@ export function createCarSound(ctx, bus, { base = CITY_ASSET_ROOT, wanted = WANT
     frame(state, tire = 0) {
       // Null (on foot, on a streetcar): every voice's one output gain fades to 0, which carries the
       // engine, the road, tread and wind layers, the squeal, the warning hum and the crackle.
-      if (!state) { sounding = false; for (const s of voices.values()) s.set(null); return; }
+      if (!state) { sounding = false; topEnd?.frame(null); for (const s of voices.values()) s.set(null); return; }
       const voice = voiceFor(state.model);
       if (active && active !== voice) active.set(null);
       active = voice;
@@ -284,15 +303,23 @@ export function createCarSound(ctx, bus, { base = CITY_ASSET_ROOT, wanted = WANT
       sounding = true;
       // No tyre squeal and no wind rush (owner, 2026-12-03 and 12-04): the car is its drive sound
       // and a little road under it. `tire` is kept in the call for the day a good squeal exists.
-      voice.set({ ...state.params, squealGain: 0, squealPitch: squealCents(tire), windGain: 0, roarGain: (state.params.roarGain ?? 0) * ROAD_SHARE });
+      bus.gain.setTargetAtTime(ENGINE_LEVEL * effort(state) * (ducked ? ENGINE_DUCKED : 1), ctx.currentTime, 0.18);
+      const { rpm } = state.params;
+      voice.set({ ...state.params, ...(state.kind === 'engine' && { rpm: rpm * wander(ctx.currentTime) }), squealGain: 0, squealPitch: squealCents(tire), windGain: 0, roarGain: (state.params.roarGain ?? 0) * ROAD_SHARE });
+      // (the sports cars only; made at the first drive)
+      const sports = state.kind === 'engine' && Object.hasOwn(ENGINES, state.model) && state.model !== 'family';
+      if (sports) topEnd ??= createTopEnd({ ctx, bus });
+      topEnd?.frame(sports ? { ...state.params, speed: state.speed, gear: state.gear, cut: state.cut } : null);
     },
+    /** A voice is on air: the engine steps back until it ends. */
+    duck(on) { ducked = Boolean(on); },
     /** Test hook (main.js ?perf info): the voice last used, whether it plays, each voice's output gain now and state. */
     info() {
       const gains = {}, states = {};
       // (`out` is each voice's private output GainNode: read here for the test hook only)
       for (const [key, s] of voices) { gains[key] = +(s.out?.gain.value ?? 0).toFixed(4); states[key] = s.state ?? 'synth'; }
-      return { synth: activeKey, engine: activeKey?.split(':')[1] ?? null, sounding, outGain: gains, state: states };
+      return { topEnd: topEnd?.info() ?? null, synth: activeKey, engine: activeKey?.split(':')[1] ?? null, sounding, outGain: gains, state: states };
     },
-    dispose() { for (const s of voices.values()) s.dispose(); voices.clear(); active = null; activeKey = null; sounding = false; },
+    dispose() { for (const s of voices.values()) s.dispose(); voices.clear(); topEnd?.dispose(); topEnd = null; hiss.disconnect(); active = null; activeKey = null; sounding = false; },
   };
 }

@@ -59,7 +59,7 @@ export function createStory(deps) {
     lastSpoken = { who, text, spoken: false, source: 'caption', voice: null };
     if (!audible()) return;
     const voice = voiceFor(who, { host: bayFmHost() });
-    if (deps.audio?.()?.voiceLine?.(voice, text, { gain: who === 'Dax' ? .85 : .75 })) {
+    if (deps.audio?.()?.voiceLine?.(voice, text, { gain: who === 'Dax' ? 1.3 : 1.2 })) {
       spoken++;
       Object.assign(lastSpoken, { spoken: true, source: 'recording', voice });
       return;
