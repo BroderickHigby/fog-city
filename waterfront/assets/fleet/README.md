@@ -15,11 +15,14 @@ Use the repository Node environment with dependencies installed, Git history con
 ```sh
 node waterfront/assets/fleet/restyle.mjs
 node assets/imports/vehicle-families/build-waterfront-variants.mjs
+node waterfront/assets/fleet/window-frames.mjs
 node --test waterfront/assets/fleet/*.spec-node.mjs waterfront/taxi-lighting/*.spec-node.mjs
 ```
 
 The first command writes near, middle and distant meshes for the sedan, compact, utility SUV, pickup, van and rack van. It also builds two middle-distance models for the [Bay Fastback](../../../public/models/waterfront-fleet/bay-fastback.glb) and [Bay Crossover](../../../public/models/waterfront-fleet/bay-crossover.glb). The EVs use the sedan and utility underpinnings, with a smooth nose, a contrasting panoramic roof panel and aero wheels. Both appear in traffic and parking and are selectable using `?cab=bay-fastback` or `?cab=bay-crossover`.
 
 The second command builds the surf wagon and service van from the refitted middle meshes, attaches the roof gear and resizes their maps for startup. The [older procedural exporter](export.mjs) is a separate texture-free prototype that overwrites five middle meshes. It is excluded from this build.
+
+The third command gives the ten middle bodies the black window frames of the near ones. Their own paint and glass meet in steps, which phones show 3 m from the camera at the start of a race. The frames add about 90 to 350 triangles, in the vertex-coloured trim, and no picture.
 
 The [closed executive taxi](../cab/generate_executive.py) uses the separate Blender rig. Its passenger door, steering and lamp tests live alongside the generator. The playable open taxi and two sports models use their own bodies.
