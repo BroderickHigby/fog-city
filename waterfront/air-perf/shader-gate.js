@@ -44,6 +44,7 @@ export function asksLimited(params, vendor = globalThis.navigator?.vendor ?? '')
 }
 
 import { phase } from './ready.js';
+import { installFirstDrawPace } from './first-draw-pace.mjs';
 
 /** ready(program): isReady() within the frame's time for questions; false when it may not be asked now. */
 export function createReadyAsker({ now = () => performance.now(), turnsOff = false } = {}) {
@@ -172,7 +173,11 @@ export function installShaderGate({ renderer, enabled = true }) {
   let starting = false; // (in the first seconds of a drive)
   const free = !limited && new URLSearchParams(globalThis.location?.search ?? '').get('askLimit') === '0';
   const asker = createReadyAsker({ turnsOff: !limited });
-  const isReady = (program) => free || starting ? program.isReady() : asker.ready(program, phase.settling || earlyUntil !== 0 ? SETTLE_ASK_MS : limited ? ASK_MS : CHROME_ASK_MS);
+  // (how many programs a frame may draw for the first time: first-draw-pace.mjs; while the graphics process is behind, nothing is asked)
+  const pace = installFirstDrawPace(gl, { safari: globalThis.navigator?.vendor?.startsWith('Apple') === true, flag: new URLSearchParams(globalThis.location?.search ?? '').get('firstPace') });
+  if (pace) stats.pace = pace.stats;
+  const drawn = new WeakSet(); // programs a scene draw has used
+  const isReady = (program) => pace?.behind() ? false : free || starting ? program.isReady() : asker.ready(program, phase.settling || earlyUntil !== 0 ? SETTLE_ASK_MS : limited ? ASK_MS : CHROME_ASK_MS);
   const met = new WeakSet(); // programs a scene draw has asked about (early first frame)
   let earlyUntil = 0, depthMs = 0, depthLeft = false; // the early start's end (0: not in it); spent on new depth programs in this frame
   // (the texture gate leaves a new object out while its maps wait; its program is compiled meanwhile)
@@ -209,8 +214,13 @@ export function installShaderGate({ renderer, enabled = true }) {
         else { pending.delete(program); stats.timedOut++; }
       }
       // (air-perf 4) the first draw of a program the gate compiled: a few per frame
-      if (program !== undefined && fresh.has(program)) {
-        if (firstUseMs >= (settling ? SETTLE_FIRST_USE_MS * (phase.scale ?? 1) : FIRST_USE_MS * (phase.stretch ?? 1))) { stats.skipped++; stats.firstUseWaits++; return; }
+      const isFresh = program !== undefined && fresh.has(program);
+      if (isFresh && firstUseMs >= (settling ? SETTLE_FIRST_USE_MS * (phase.scale ?? 1) : FIRST_USE_MS * (phase.stretch ?? 1))) { stats.skipped++; stats.firstUseWaits++; return; }
+      if (pace && program !== undefined && !drawn.has(program)) {
+        if (!pace.may()) { stats.skipped++; return; }
+        drawn.add(program);
+      }
+      if (isFresh) {
         fresh.delete(program);
         const t0 = performance.now();
         const out = direct.call(this, cam, sc, geometry, material, object, group);
@@ -259,11 +269,12 @@ export function installShaderGate({ renderer, enabled = true }) {
     firstUseMs = 0;
     depthMs = 0;
     asker.frame();
+    if (live) pace?.frame();
     const playing = document.body?.classList.contains('playing') === true;
     starting = startWindow(playing, performance.now());
     if (prime && !playing && !renderer.debug.checkShaderErrors) {
       if (scene && !phase.settling && earlyUntil === 0) { if (ahead.length) compileNow(ahead.splice(0)); stats.late += compileLate(scene); }
-      stats.primed += prime(renderer.info.programs ?? []);
+      if (!pace?.behind()) stats.primed += prime(renderer.info.programs ?? []);
       for (const picture of bodyPictures) { bodyPictures.delete(picture); try { renderer.initTexture(picture); } catch { /* sent by its first draw */ } break; }
     } else if (playing) {
       bodyPictures.clear();

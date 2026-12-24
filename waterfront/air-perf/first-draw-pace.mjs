@@ -1,0 +1,71 @@
+// How many programs may be drawn for the first time in a frame (air-perf, 2026-12-24).
+//
+// On a Mac the graphics process builds the chip's own version of a program at its first draw, one after the other, and
+// keeps it on disk. On a player's first visit nothing is stored: a frame with many new programs then holds that process
+// for seconds, and the page stops at its next question to it (Mac M5 Max, 60 s ride: stops of 3 to 4 s, some 20 frames
+// over 100 ms; none once the programs were stored). Linking is over by then, so the shader gate did not see it.
+//
+// Here a marker (a fence) goes behind each frame's commands. The time until it is passed says how far behind the
+// graphics process is. New programs that cost nothing double the number a frame may bring; slow ones cut it, down to one,
+// and while the process is behind no new one goes out and nothing is asked. The page keeps moving, and what is new comes in
+// a little later.
+
+/** Markers older than this mean that the graphics process is behind. */
+export const BEHIND_MS = 40;
+/** What a frame's new programs may cost over a frame without any. */
+export const COST_MS = 24;
+export const FIRST_ALLOWANCE = 4, MOST = 256;
+
+/** The rule without a graphics context (tests drive it). fence() returns a marker, passed(marker) whether it is behind us. */
+export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () => performance.now() }) {
+  const marks = []; // { mark, at, firsts, looks: how often it was not passed yet }
+  const stats = { on: true, firsts: 0, held: 0, allowance: FIRST_ALLOWANCE, usual: 0, longest: 0 };
+  let here = 0, usual = null, allowance = FIRST_ALLOWANCE, looked = false;
+  /** Once a frame: which markers are passed, and what the new programs behind them cost. */
+  function look() {
+    if (looked) return;
+    looked = true;
+    while (marks.length && passed(marks[0].mark)) {
+      const { mark, at, firsts, looks } = marks.shift();
+      drop(mark);
+      const lag = now() - at;
+      if (firsts === 0) usual = usual === null ? lag : usual + (lag - usual) * (lag < usual ? 0.3 : 0.05);
+      else {
+        // (passed by the very next frame: no cost that anyone can see, however long that frame was)
+        const cost = looks === 0 ? 0 : lag - (usual ?? 0);
+        stats.longest = Math.max(stats.longest, Math.round(cost));
+        // (as many as fit into COST_MS at this price; when they were cheap, twice as many as went out)
+        allowance = cost <= COST_MS ? Math.min(MOST, Math.max(allowance, firsts * 2)) : Math.max(1, Math.min(allowance, Math.floor(firsts * COST_MS / cost)));
+      }
+      stats.allowance = allowance; stats.usual = Math.round(usual ?? 0);
+    }
+    for (const m of marks) m.looks++;
+  }
+  const behind = () => { look(); return marks.length > 0 && now() - marks[0].at > (usual ?? 0) + BEHIND_MS; };
+  return {
+    stats, behind,
+    /** May a program that no draw has used go out now? Counts it when it may. */
+    may() {
+      if (behind() || here >= allowance) { stats.held++; return false; }
+      here++; stats.firsts++;
+      return true;
+    },
+    /** Once a frame, after its draws. */
+    frame() {
+      look();
+      if (marks.length < 8) marks.push({ mark: fence(), at: now(), firsts: here, looks: 0 });
+      else marks[7].firsts += here;
+      here = 0; looked = false;
+    },
+  };
+}
+
+/** On a real context. Off in Safari's engine, where asking for a marker stops the page as well; ?firstPace=1 or 0 decides. */
+export function installFirstDrawPace(gl, { safari = false, flag = null } = {}) {
+  if (flag === '0' || (safari && flag !== '1') || typeof gl?.fenceSync !== 'function') return null;
+  return createFirstDrawPace({
+    fence: () => { const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return s; },
+    passed: (s) => !s || gl.isContextLost() || gl.getSyncParameter(s, gl.SYNC_STATUS) === gl.SIGNALED,
+    drop: (s) => { if (s) gl.deleteSync(s); },
+  });
+}
