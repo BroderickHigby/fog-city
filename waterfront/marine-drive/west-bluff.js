@@ -1,11 +1,12 @@
 import * as T from 'three';
 import {Builder,rgb,triangulate} from '../marina-landmarks/geometry.js';
+import {ageConcrete} from './aged-concrete.mjs';
 import {warmingHut} from './warming-hut.js';
 import {createRiprap} from '../golden-gate-set/riprap.js';
 import {shopVisitor} from './shop-visitor.js';
 import {insideWharf,wharf,eastShore,storeShore,driveShore,hutPoint,hutLocal,hutLength,hutWidth} from './west-bluff-site.mjs';
 
-const salt=rgb('#aaa79a'),concrete=rgb('#b9b2a0'),pavement=rgb('#bcb7a8'),joint=rgb('#8c8b80');
+const salt=rgb('#aaa79a'),concrete=rgb('#a5a093'),pavement=rgb('#97948a'),joint=rgb('#5f5e57');
 const timber=rgb('#756e5c'),endGrain=rgb('#968a70'),pile=rgb('#4d4c42'),steel=rgb('#a4a9a7'),caps=rgb('#c1c7c4');
 const seaRock=['#77766c','#62655e','#89867c','#515954','#74786b'].map(rgb);
 
@@ -58,7 +59,7 @@ export function createWestBluff(scene,ground) {
       const p=points[Math.max(0,i-1)],q=points[Math.min(i+1,points.length-1)];
       const length=Math.hypot(q[0]-p[0],q[1]-p[1]),nx=(q[1]-p[1])/length,nz=(p[0]-q[0])/length;
       const width=rail?2.05:4.0,inner=[x+nx*width,z+nz*width];
-      const localFloor=(x,z)=>Math.max(ground(x,z)+.055,kind==='concrete'?storeGrade(x,z):x<-7269?fortGrade(x,z):-100);
+      const localFloor=(x,z)=>Math.max(ground(x,z)+(x<-7269?.17:.055),kind==='concrete'?storeGrade(x,z):x<-7269?fortGrade(x,z)+.03:-100);
       const yIn=localFloor(...inner),raw=Math.max(localFloor(x,z),Math.min(6.1,yIn+.015));
       const distance=Math.min(Math.hypot(x-wharf[0][0],z-wharf[0][1]),Math.hypot(x-wharf.at(-1)[0],z-wharf.at(-1)[1]));
       const t=Math.min(1,distance/8),y=raw*t+wharfFloor(x,z)*(1-t);
@@ -73,6 +74,8 @@ export function createWestBluff(scene,ground) {
       if(!i)continue;
       const a=cross[i-1], b=p;
       supportTri(a.inner,a.outer,b.outer);supportTri(b.outer,b.inner,a.inner);
+      // The saw cut between two slabs.
+      built.beam(b.x,b.y+.003,b.z,b.inner[0],b.inner[1]+.003,b.inner[2],.028,.004,joint);
       built.quadFacing(a.outer,b.outer,[b.x,-1,b.z],[a.x,-1,a.z],salt,[-a.nx,0,-a.nz]);
       built.beam(a.x,a.y-.035,a.z,b.x,b.y-.035,b.z,rail?.35:.47,rail?.12:.38,concrete);
       if(rail){
@@ -111,14 +114,14 @@ export function createWestBluff(scene,ground) {
     for(const triangle of triangulate(outline))fill(...triangle);
   }
   const storeApron=[...eastShore,...storeShore,[-6857,-1463],[-6850,-1449],[-6830,-1442],[-6818,-1435],[-6806,-1421],[-6794,-1400],[-6772,-1406],[-6763,-1412],[-6723,-1378]];
-  hardscape(storeApron,storeGrade,rgb('#c6beac'));
+  hardscape(storeApron,storeGrade,rgb('#a29d90'));
   // Saw cuts across the concrete slabs of the shop's pedestrian frontage.
   for(let u=-1.9;u>=-14;u-=3.1){
     const a=hutPoint(u,-3.85),b=hutPoint(u,5.5);
     const y=([x,z])=>Math.max(ground(x,z)+.086,storeGrade(x,z)+.012);
     built.beam(a[0],y(a),a[1],b[0],y(b),b[1],.025,.005,joint);
   }
-  const lotOuter=driveShore.slice(driveShore.findIndex(p=>p[0]===-7275.2),driveShore.findIndex(p=>p[0]===-7294.5));
+  const lotOuter=driveShore.slice(driveShore.findIndex(p=>p[0]===-7268.4),driveShore.findIndex(p=>p[0]===-7294.5));
   hardscape([...lotOuter,[-7308,-1695],[-7304,-1672],[-7320.4,-1657.3],[-7322.0,-1644.9],[-7319.6,-1635.8],[-7296.2,-1617.7],[-7283,-1614.3],[-7281.7,-1601.5]],fortGrade,rgb('#6f706c'),.145);
   // Parking bays occupy the long quay wall, with the open drive aisle inland.
   const stalls=subdivide(lotOuter.slice(1,5),2.8);
@@ -154,7 +157,7 @@ export function createWestBluff(scene,ground) {
   const onDeck=([x,z])=>[x,wharfFloor(x,z),z];
   supportTri(ashore(A),onDeck(A),onDeck(B));supportTri(onDeck(B),ashore(B),ashore(A));
 
-  const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.85});
+  const material=ageConcrete(new T.MeshStandardMaterial({vertexColors:true,roughness:.85}));
   for(const [name,builder] of [['maritime seawall and rail',built],['Torpedo Wharf fishing deck',piers],['shoreline riprap',rocks]]){
     const m=new T.Mesh(builder.geometry(),material);m.name=name;m.receiveShadow=true;m.castShadow=name!=='shoreline riprap';group.add(m);
   }

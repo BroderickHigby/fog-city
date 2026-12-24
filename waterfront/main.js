@@ -219,6 +219,7 @@ import { createMarkers } from './markers.js';
 import { attachPlayground } from './playground/index.js';
 import { autopilotArrived, autopilotRefusal, routeError, takesWheel } from './autopilot.mjs';
 import { addRoadMarkings, createNeighborhoodMarkings } from './markings.js';
+import { createJunctionPaint } from './junction-paint.mjs';
 import { createTraffic, curbMergeBlocked, followingSpeed } from './traffic.mjs';
 import { createTourPassing } from './tour-traffic.mjs';
 import { createParked } from './parked.mjs';
@@ -734,8 +735,9 @@ async function start() {
       return null;
     }),
   ]);
-  clipStripes(addRoadMarkings(scene, route, roads, ground));
-  const updateNeighborhoodPaint = createNeighborhoodMarkings(scene,route,roads,ground);
+  const junctionPaint = createJunctionPaint(roads, markings);
+  clipStripes(addRoadMarkings(scene, route, roads, ground, junctionPaint));
+  const updateNeighborhoodPaint = createNeighborhoodMarkings(scene,route,roads,ground,junctionPaint);
   // (far from the start: built after the first frame, air-perf/start-queue.js; `null` until then)
   let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null;
   const hideLate = (r) => { const ids = new Set(r.replacedIds ?? []); city.hideBuildings(ids, buildingRecords(world.tiles, ids)); };

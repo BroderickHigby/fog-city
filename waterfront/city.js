@@ -120,6 +120,7 @@ import { loadFacadeTextures } from '../src/render/facade-textures.ts';
 import { NightLights } from '../src/render/lights.ts';
 import { markParkTerrain, projectParkOverview } from './golden-gate-park/terrain-material.js';
 import { parkShapes, tintParks } from '../src/render/parks.ts';
+import { installSteepGround } from './landscape/steep-ground.mjs';
 import { createGroundCover, installNearCover, installFarCover } from './city/ground-cover.js';
 import { fcUniforms } from '../src/render/materials.ts';
 import { setGpuMaterialsEnabled } from '../src/render/node-materials.ts';
@@ -206,6 +207,7 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true, fer
   const shared = materials.shared;
   // Install these patches before the scans and atlas wrap the same shared shaders.
   installNearCover(shared.ground);
+  if (!low) installSteepGround(shared.ground);
   const transitPaint = installThirdStreetPaint(shared);
   const surfaces = loadSurfaceTextures(shared, bytes, { anisotropy: 8, waitForMaps: waitForSurfaceMaps, onAsphaltAlbedo: crosswalkFinish.setScan });
   const facadeKit = loadFacadeTextures(shared, bytes, { anisotropy: 8 });
