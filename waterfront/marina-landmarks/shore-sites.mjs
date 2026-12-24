@@ -94,6 +94,6 @@ export const SHORE_REPLACES = Object.freeze(Object.fromEntries(Object.entries(SH
   SHORE_BUILDINGS.filter((b) => s.buildings.includes(b.id)).flatMap((b) => b.replaces.map((id) => [id, site])))));
 
 /** Window light by weather id (0 day .. 1 night), for the light_* window material. */
-export const SHORE_NIGHT = Object.freeze({ night: 1, 'blue-hour': 0.85, dusk: 0.55, fog: 0.35, morning: 0.08, clear: 0 });
+export const SHORE_NIGHT = Object.freeze({ night: 1, 'blue-hour': 0.85, dusk: 0.55, fog: 0.35, golden: 0.2, morning: 0.08, clear: 0 });
 /** The same from the lamps id alone, when the caller passes no weather. */
 export const SHORE_NIGHT_BY_LAMPS = Object.freeze({ dusk: 0.55, fog: 0.35, clear: 0 });

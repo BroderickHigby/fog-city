@@ -23,7 +23,7 @@ test('ACES inverse lands back on the authored display colour', () => {
 });
 
 test('all selectable times of day and weathers resolve to finite uniform values', () => {
-  assert.deepEqual([...WEATHER_IDS].sort(), ['blue-hour', 'clear', 'dusk', 'fog', 'morning', 'night']);
+  assert.deepEqual([...WEATHER_IDS].sort(), ['blue-hour', 'clear', 'dusk', 'fog', 'golden', 'morning', 'night']);
   assert.deepEqual(Object.keys(WEATHER_CHOICES).sort(), [...WEATHER_IDS].sort());
   assert.ok(resolvePreset(PRESETS.morning).sunDir[0] > .8, 'morning light comes from the Bay');
   assert.ok(resolvePreset(PRESETS.clear).sunDir[0] < 0, 'afternoon light comes from the west');
@@ -151,4 +151,10 @@ test('createAtmosphere: contract, weather blend, camera-centred water, fog colou
   atmosphere.dispose();
   assert.equal(scene.getObjectByName('atmosphere'), undefined);
   assert.equal(scene.fog, null);
+});
+
+test('golden hour: a low warm sun, between the day and the dusk', () => {
+  const { golden, clear, dusk } = PRESETS;
+  assert.ok(golden.sun.elevation < clear.sun.elevation / 2);
+  assert.ok(golden.sun.elevation > dusk.sun.elevation);
 });
