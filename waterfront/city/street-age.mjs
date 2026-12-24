@@ -23,6 +23,19 @@ const SILL_STREAKS = /* glsl */ `
     }
 `;
 
+// Behind the panes, before their edges are shaded: in half of the windows somebody let a blind or a curtain
+// down, as far as they liked. Pale cloth breaks up a long front of equal dark openings, from far away too.
+const PANE = '    vec2 paneEdge = min( roomUv, 1.0 - roomUv );';
+const BLINDS = /* glsl */ `
+    if ( !shop && fcModern < 0.5 ) {
+      float who = fcHash( id * 2.3 + fcSeed * 53.0 ), paneH = max( win.w - win.z, 0.05 );
+      float down = who > 0.5 ? 0.18 + 0.8 * fract( who * 9.7 ) : 0.0, soft_ = fw.y / paneH;
+      vec3 cloth = mix( vec3( 0.40, 0.385, 0.34 ), vec3( 0.27, 0.24, 0.195 ), fract( who * 31.0 ) );
+      cloth *= 1.0 - 0.10 * ( 0.5 + 0.5 * sin( ( f.y - win.z ) * cell.y * 40.0 ) ) * ( 1.0 - smoothstep( 0.015, 0.05, fcPixelM ) );
+      glass = mix( glass, cloth, mix( step( 0.5, who ) * smoothstep( 1.0 - down - soft_, 1.0 - down + soft_, ( f.y - win.z ) / paneH ), 0.28, far ) );
+    }
+`;
+
 const WALL = /* glsl */ `
   if ( vFcFacade.w < 0.5 && fcAge > 0.0 ) {
     float up = max( vFcUv.y - vFcGround, 0.0 );
@@ -36,7 +49,17 @@ const WALL = /* glsl */ `
     // Old paint is never one color: sun-bleached and damp areas several meters wide.
     float fade = fcNoise( vFcUv * vec2( 0.16, 0.24 ) + fcSeed * 23.0 ) - 0.5;
     diffuseColor.rgb *= 1.0 + fcAge * ( 1.0 - fcWin ) * ( fade * 0.34 + ( blotch - 0.5 ) * 0.12 );
-    fcGrime = min( fcGrime, 0.7 ) * fcAge * ( 1.0 - fcWin );
+    // Streets are painted house by house: one wall in five has gone long without it, the others show a trace.
+    fcGrime = min( fcGrime, 0.7 ) * fcAge * ( 1.0 - fcWin ) * mix( 0.28, 1.0, step( 0.8, fract( fcSeed * 5.77 ) ) );
+    // A long wall was built and painted in parts: 16 to 24 m each with its own tone, a rain pipe where two meet.
+    // (a part ends between two windows; a short house is one part and keeps its own paint)
+    if ( fcModern < 0.5 ) {
+      float partM = fcBaseGrid.x * ceil( ( 14.0 + 8.0 * fract( fcSeed * 23.0 ) ) / fcBaseGrid.x );
+      float part = floor( vFcUv.x / partM ), own = part == 0.0 ? 0.5 : fcHash( vec2( part, fcSeed * 61.0 ) );
+      diffuseColor.rgb *= mix( vec3( 1.0 ), mix( vec3( 0.80, 0.79, 0.78 ), vec3( 1.16, 1.13, 1.07 ), own ), 1.0 - fcWin );
+      float pipe = part == 0.0 ? 0.0 : fcBand( 0.03, 0.14, vFcUv.x - part * partM, fcPixelM );
+      diffuseColor.rgb *= 1.0 - 0.45 * pipe * ( 1.0 - smoothstep( 0.05, 0.3, fcPixelM ) ) * ( 1.0 - fcWin );
+    }
     // Grime takes light and color together, toward a warm grey-brown.
     float light = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.30, 0.26, 0.21 ) * light, fcGrime );
@@ -117,10 +140,11 @@ export function installWallAge(material) {
     src = replaceOnce(src, '  float fcWallDetail = 1.0;', `  float fcWallDetail = 1.0;
   float fcAge = ( 1.0 - 0.75 * fcModern ) * ( 0.55 + 0.6 * fract( fcSeed * 9.13 ) ) * ( 1.0 - smoothstep( 0.12, 0.6, fcPixelM ) );`);
     src = replaceOnce(src, FRAME, `${SILL_STREAKS}${FRAME}`);
+    src = replaceOnce(src, PANE, `${BLINDS}${PANE}`);
     src = replaceOnce(src, ROUGH, `${WALL}${ROUGH}`);
     shader.fragmentShader = src;
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:wall-age-v1`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:wall-age-v2`;
 }
 
 /** Age the raised sidewalks (roadside.js createCurbView). The geometry carries `curbZone` (curb-paint.mjs). */
