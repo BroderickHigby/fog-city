@@ -9,7 +9,7 @@ const ALL = [-Infinity, Infinity, -Infinity, Infinity];
 export const TROLLEY_STREETS = Object.freeze([
   ['Castro St', ...ALL], ['Divisadero St', -Infinity, Infinity, 450, Infinity], ['18th St', -4486, -1300, 3000, 4500],
   ['Haight St', ...ALL], ['Fillmore St', ...ALL], ['Mission St', ...ALL], ['Hayes St', ...ALL], ['Balboa St', ...ALL],
-  ['Fulton St', -10336, -4300, 0, 3000], ['Mcallister St', ...ALL], ['Union St', -4500, -1000, -800, 0],
+  ['Fulton St', -10336, -4300, 0, 3000], ['McAllister St', ...ALL], ['Union St', -4500, -1000, -800, 0],
   ['Columbus Ave', -2279, -1200, -1252, -200], ['Stockton St', -Infinity, Infinity, -500, 180], ['Chestnut St', -4500, -2500, -1100, -400],
   ['Sacramento St', -3500, 0, 0, 1000], ['Clay St', -3500, 0, -100, 1000], ['California St', -7700, -3700, 0, 1400],
 ]);
@@ -23,7 +23,7 @@ export function trolleyWires({ roads, world, ground, near }) {
     if (!(e.points?.length > 1)) return;
     const xs = e.points.map((p) => p[0]), zs = e.points.map((p) => p[1]);
     const mx = (Math.min(...xs) + Math.max(...xs)) / 2, mz = (Math.min(...zs) + Math.max(...zs)) / 2;
-    if (!TROLLEY_STREETS.some(([name, x0, x1, z0, z1]) => e.name === name && mx > x0 && mx < x1 && mz > z0 && mz < z1)) return;
+    if (!TROLLEY_STREETS.some(([name, x0, x1, z0, z1]) => e.name?.toLowerCase() === name.toLowerCase() && mx > x0 && mx < x1 && mz > z0 && mz < z1)) return;
     lines.push({ e, mx, mz, half: Math.hypot(Math.max(...xs) - mx, Math.max(...zs) - mz), wires: null });
     runs.add(n);
   });
