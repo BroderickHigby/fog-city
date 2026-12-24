@@ -5,8 +5,18 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RUNNERS } from '../promenade/runners/index.js';
 import { createGreenVisitors } from './green-visitors.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { createPieceView } from '../knockables/piece-view.js';
+import { footprint, weightOf } from '../knockables/weights.mjs';
 
 const bench = [-4263,-1183], truck = [-4278.93,-1183.05];
+// What a car moves here (knockables/knocks.mjs): the truck and the two A-frame boards. The truck's own
+// board is part of its file; its middle in the file is TRUCK_BOARD.
+const TRUCK_YAW = -Math.PI/2, TRUCK_BOARD = [2.05,-1.315];
+const loose = {
+  truck:{ key:'run-club:truck', kind:'coffee-truck', x:truck[0], z:truck[1], yaw:TRUCK_YAW, lift:.02 },
+  truckBoard:{ key:'run-club:truck-board', kind:'sandwich-board', x:truck[0]-TRUCK_BOARD[1], z:truck[1]+TRUCK_BOARD[0], yaw:TRUCK_YAW, lift:.02, size:[.62,.92,.43] },
+  clubBoard:{ key:'run-club:board', kind:'sandwich-board', x:bench[0]+1, z:bench[1]+4.15, yaw:0, lift:.045, size:[.82,.91,.4] },
+};
 const positions = [{ x:bench[0], z:bench[1], leading:true, outfit:'tee-teal' }];
 for (const [count,radius] of [[7,3.25],[9,5.25]]) {
   for (let i=0;i<count;i++) {
@@ -16,8 +26,8 @@ for (const [count,radius] of [[7,3.25],[9,5.25]]) {
   }
 }
 
-function buildProps(group, ground) {
-  const boxes = [], mat = new T.MeshStandardMaterial({vertexColors:true,roughness:.71});
+function buildProps(group, ground, pieces, items) {
+  let boxes = []; const mat = new T.MeshStandardMaterial({vertexColors:true,roughness:.71});
   function part(geometry,color,x,y,z,rx=0,ry=0,rz=0) {
     geometry.rotateX(rx).rotateY(ry).rotateZ(rz).translate(x,y,z);
     const tint = new T.Color(color), rgb = new Float32Array(geometry.attributes.position.count*3);
@@ -32,13 +42,17 @@ function buildProps(group, ground) {
   // The bench itself is the textured promenade bench of the street furniture kit
   // (street-furniture-kit/placements.mjs, site 'run-club-bench'), seat top 0.47 m.
 
-  // A chalkboard at the edge of the warm-up circle faces the boulevard.
-  const signX=bx+1.0, signZ=bz+4.15, signY=ground(signX,signZ)+.045;
+  // A chalkboard at the edge of the warm-up circle faces the boulevard. It is its own mesh, built around
+  // its base: a car knocks it over.
+  const club=boxes, signX=0, signY=0, signZ=0;
+  boxes=[];
   for(const side of [-1,1]){
     for(const offset of [-1,1])
       box(signX+side*.39,signY+.45,signZ+offset*.15,.045,.91,.045,offset*.27);
   }
   box(signX,signY+.47,signZ+.15,.82,.70,.038,0x284d49,.27);
+  const boardGeometry=mergeGeometries(boxes);boxes.forEach(g=>g.dispose());boxes=club;
+  const boardMesh=new T.Mesh(boardGeometry,mat);boardMesh.castShadow=boardMesh.receiveShadow=true;
   // The lead runner's towel and refill bottles sit at the end of the bench.
   box(bx+.025,by+.471,bz+.76,.35,.027,.31,0xe7a860);
   box(bx+.20,by+.395,bz+.76,.024,.16,.31,0xe7a860);
@@ -48,11 +62,14 @@ function buildProps(group, ground) {
   }
   // A generic step-van coffee truck (public/models/props/coffee-truck.glb, no brand): its front (-Z in
   // the file) turns to +X and its service window (+X in the file) faces the footway at +Z.
-  const [x,z]=truck;
   createGltfLoader().loadAsync(CITY_ASSET_ROOT+'models/props/coffee-truck.glb').then(({scene:van})=>{
-    van.position.set(x,ground(x,z)+.02,z);van.rotation.y=-Math.PI/2;
     van.traverse(o=>{if(o.isMesh){o.castShadow=o.name!=='coffee_truck_glass';o.receiveShadow=true;}});
-    group.add(van);
+    const sign=van.getObjectByName('chalkboard_sign');
+    if(sign){
+      sign.removeFromParent();sign.position.set(-TRUCK_BOARD[0],0,-TRUCK_BOARD[1]);
+      pieces.add(items.truckBoard.key,[sign],items.truckBoard);
+    }
+    pieces.add(items.truck.key,[van],items.truck);
   }).catch(err=>console.warn('Marina Run Club coffee truck',err));
   const geom = mergeGeometries(boxes);boxes.forEach(g=>g.dispose());
   const mesh=new T.Mesh(geom,mat);mesh.castShadow=mesh.receiveShadow=true;group.add(mesh);
@@ -62,10 +79,11 @@ function buildProps(group, ground) {
     c.fillStyle='#fff0cf';c.textAlign='center';c.textBaseline='middle';c.font=font;c.fillText(text,256,66,495);
     const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
     const sign=new T.Mesh(new T.PlaneGeometry(width,height),new T.MeshStandardMaterial({map,roughness:.78}));
-    sign.position.set(px,py,pz);sign.rotation.y=angle;group.add(sign);return sign;
+    sign.position.set(px,py,pz);sign.rotation.y=angle;return sign;
   }
   const board=label('MARINA RUN CLUB',.74,.24,signX,signY+.50,signZ+.187,0,'#284d49','bold 59px sans-serif');
   board.rotation.x=.27;
+  pieces.add(items.clubBoard.key,[boardMesh,board],items.clubBoard);
 }
 
 const forward = new T.Vector3(1,0,0), across = new T.Vector3(0,0,1);
@@ -111,14 +129,23 @@ function warmup(gltf,leader) {
   for(const [k,rec] of bones)tracks.push(new T.QuaternionKeyframeTrack(rec.bone.name+'.quaternion',times,values.get(k)));
   return {body, clip:new T.AnimationClip('warmup',1,tracks)};
 }
-export function createRunClub(scene,ground,socialSeed) {
+export function createRunClub(scene,ground,socialSeed,knocks=null) {
   const social=createGreenVisitors(scene,ground,socialSeed);
   const group=new T.Group();group.name='Marina Run Club';scene.add(group);
   const actors=[], models=new Map(), loader=createGltfLoader();
   const obstacles=positions.map(p=>({x:p.x,z:p.z,r:.33,person:true}));
-  for(const dx of [-2.2,-.75,.75,2.2])obstacles.push({x:truck[0]+dx,z:truck[1],r:1.12});
-  obstacles.push({x:truck[0]+1.4,z:truck[1]+2.05,r:.4}); // the A-frame chalkboard beside the service window
   for(const dz of [-.7,0,.7])obstacles.push({x:bench[0],z:bench[1]+dz,r:.35});
+  const items=Object.fromEntries(Object.entries(loose).map(([name,it])=>[name,{...it,y:ground(it.x,it.z)+it.lift}]));
+  const movable=Object.values(items), pieces=createPieceView(group,'Marina Run Club loose things');
+  knocks?.add({near:(p,reach)=>movable.filter(it=>Math.abs(it.x-p.x)<reach+4&&Math.abs(it.z-p.z)<reach+4)});
+  // (walkers go around the truck where it stands now; a board that was hit is no longer in the way)
+  const contacts=()=>movable.flatMap(it=>{
+    const pose=knocks?.pose(it.key);
+    if(pose&&it!==items.truck)return [];
+    const [qx,qy,qz,qw]=pose?.q??[0,Math.sin(it.yaw/2),0,Math.cos(it.yaw/2)];
+    const yaw=Math.atan2(2*(qx*qz+qw*qy),1-2*(qx*qx+qy*qy));
+    return footprint(pose?.x??it.x,pose?.z??it.z,yaw,it.size??weightOf(it.kind).size).map(c=>({...c,...(knocks?{knock:it.key}:{})}));
+  });
   let loaded=false,attempt=0,clock=0,props=false;
   return {
     update(dt,camera) {
@@ -126,7 +153,8 @@ export function createRunClub(scene,ground,socialSeed) {
       clock+=dt;
       group.visible=Math.hypot(camera.x-bench[0],camera.z-bench[1])<265;
       if(!group.visible)return;
-      if(!props){buildProps(group,ground);props=true;}
+      if(!props){buildProps(group,ground,pieces,items);props=true;}
+      pieces.update(knocks??{pose:()=>null});
       if(!loaded && clock>=attempt){
         loaded=true;attempt=clock+15;
         Promise.all([...new Set(positions.map(p=>p.outfit))].map(async id=>{
@@ -147,7 +175,7 @@ export function createRunClub(scene,ground,socialSeed) {
       }
       for(const mixer of actors)mixer.update(dt);
     },
-    nearby:p=>Math.hypot(p.x-bench[0],p.z-bench[1])<28?[...obstacles,...social.nearby(p)]:social.nearby(p),
+    nearby:p=>Math.hypot(p.x-bench[0],p.z-bench[1])<34?[...obstacles,...contacts(),...social.nearby(p)]:social.nearby(p),
     info:()=>({runners:actors.length?actors.length-1:0, leader:actors.length>0,visible:group.visible,social:social.info()})
   };
 }

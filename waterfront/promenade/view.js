@@ -119,7 +119,7 @@ export function loadPromenadeAssets(assetRoot, walks) {
   ]);
 }
 
-export async function createPromenadeView(scene,state,{assetRoot='/',low=false,initialFocus,assets}={}){
+export async function createPromenadeView(scene,state,{assetRoot='/',low=false,initialFocus,assets,knocks=null}={}){
   const group=new T.Group();group.name='promenade';scene.add(group);
   const nearCap=low?7:NEAR_CAP,nearM=low?43:NEAR_M,nearKeep=low?49:NEAR_KEEP_M;
   const bags=createMarketBags(group,nearCap);
@@ -197,7 +197,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
 
   // ---- props
   const tents=state.tents;
-  const stall=ferryStalls(tents,surface);
+  const market=ferryStalls(tents,surface,knocks),stall=market.mesh;
   group.add(stall);
   const o3=new T.Object3D();
   const dogWalkers=state.people.filter(w=>w.dog);
@@ -364,6 +364,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       pigeons.visible=flock.some(p=>Math.hypot(p.x-cx,p.z-cz)<FAR_M);
     }
     shadows.end();
+    market.update();
     stall.visible=tents.some(t=>Math.hypot(t.x-cx,t.z-cz)<FAR_M+60);
     stats.near=humans.drawn+runners.drawn;stats.lod0=n0;stats.lod1=n1;stats.nearDraws=humans.drawCalls+runners.drawCalls;stats.visible=list.length;
     stats.peopleDraws=humans.drawCalls+runners.drawCalls+(n0>0)+(n1>0)+(shadows.mesh.visible?1:0);
@@ -376,7 +377,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     wardrobe.dispose();portraits.dispose();humans.dispose();runners.dispose();shadows.dispose();bags.dispose();
     for(const v of vats){v.vat.dispose();v.mesh.dispose();}
     for(const m of [dogs,pigeons])if(m){m.geometry.dispose();m.dispose();}
-    stall.geometry.dispose();stall.material.map.dispose();stall.material.dispose();
+    market.dispose();
     dogs?.material.dispose();pigeons?.material.dispose();
     crowdGlb.scene.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose?.();}});
     group.removeFromParent();
