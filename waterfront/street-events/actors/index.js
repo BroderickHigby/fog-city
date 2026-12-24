@@ -4,6 +4,8 @@
 //   actors.boxes      a 1 m box in any size and color: doors, signs, digits, ramps, confetti
 //   actors.coins      gold coins                        actors.robots     small delivery robots
 //   actors.unicorn    the balloon                       actors.drones     the judges
+//   actors.cards      a 1 m box like the first, for what the judges hold up (it hangs on the camera, pool.js hang)
+//   actors.hands      foam hands for a high five
 //   actors.confetti   burst(x, y, z, { n, up, out, along, colors })
 import * as T from 'three';
 import { warm } from '../../load-time/warm.js';
@@ -14,8 +16,9 @@ import { coinGeometry } from './coins.js';
 import { robotGeometry } from './robots.js';
 import { unicornGeometry } from './unicorn.js';
 import { droneGeometry } from './drones.js';
+import { handGeometry } from './hands.js';
 
-const SIZES = Object.freeze({ boxes: 320, coins: 64, robots: 64, unicorn: 2, drones: 6 });
+const SIZES = Object.freeze({ boxes: 320, coins: 64, robots: 64, unicorn: 2, drones: 6, cards: 48, hands: 14 });
 
 export function createActors({ scene, shadows = false, rand }) {
   const material = new T.MeshLambertMaterial({ vertexColors: true });
@@ -26,6 +29,8 @@ export function createActors({ scene, shadows = false, rand }) {
     robots: pool('robots', robotGeometry()),
     unicorn: pool('unicorn', unicornGeometry()),
     drones: pool('drones', droneGeometry()),
+    cards: pool('cards', paint(new T.BoxGeometry(1, 1, 1), '#ffffff')),
+    hands: pool('hands', handGeometry()),
   };
   void warm(pools.boxes.mesh);
   const confetti = createConfetti(pools.boxes, { rand });

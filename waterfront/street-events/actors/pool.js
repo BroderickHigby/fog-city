@@ -36,8 +36,8 @@ export function createPool({ scene, geometry, material, size, name, shadows = fa
         mesh.setMatrixAt(from + i, m.compose(p.set(x, y, z), q, s)); moved = true;
       },
       hide(i) { if (!free) { mesh.setMatrixAt(from + i, ZERO); moved = true; } },
-      /** Tints instance i (its baked colors times this one). */
-      tint(i, color) { if (!free) { mesh.setColorAt(from + i, c.set(color)); tinted = true; } },
+      /** Tints instance i (its baked colors times this one): a name, a number, or [r, g, b], where more than 1 is brighter than its own color. */
+      tint(i, color) { if (!free) { mesh.setColorAt(from + i, Array.isArray(color) ? c.setRGB(color[0], color[1], color[2]) : c.set(color)); tinted = true; } },
       free() {
         if (free) return;
         free = true;
@@ -50,6 +50,15 @@ export function createPool({ scene, geometry, material, size, name, shadows = fa
   function count() { mesh.count = used.lastIndexOf(true) + 1; mesh.visible = mesh.count > 0; }
   return {
     mesh, take,
+    /**
+     * From now on this shape hangs on the camera: its things are put in the camera's own space (x right, y up, -z ahead, m) and
+     * keep their place on the screen. (The events are stepped after the picture was drawn, so what flies along with the car in the
+     * world would lag it by a frame.) No other camera sees them, and they cast no shadow.
+     */
+    hang(camera) {
+      mesh.castShadow = false;
+      mesh.onBeforeRender = (_renderer, _scene, eye) => { if (eye === camera) mesh.matrixWorld.copy(eye.matrixWorld); else mesh.matrixWorld.copy(ZERO); };
+    },
     /** Once a frame, after the events have put their things: what changed goes to the graphics chip. */
     flush() {
       if (moved) mesh.instanceMatrix.needsUpdate = true;
