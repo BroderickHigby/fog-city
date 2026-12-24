@@ -189,8 +189,8 @@ export function loadSurfaceTextures(
   options: {
     anisotropy?: number;
     tier?: "high" | "low";
-    /** albedo: the colour picture alone, one read for each pixel in place of three (a phone), and 2 MB less to load. */
-    maps?: "all" | "albedo";
+    /** albedo: the colour picture alone, one read for each pixel in place of three. none: plain streets, nothing loads. */
+    maps?: "all" | "albedo" | "none";
     onAsphaltAlbedo?: (texture: THREE.Texture) => void;
     /** A renderer that defers uploads can hold the scan back until every channel is drawable. */
     waitForMaps?: (textures: readonly THREE.Texture[]) => boolean | Promise<boolean>;
@@ -199,7 +199,7 @@ export function loadSurfaceTextures(
   // The node path evaluates filtered, metre-scaled asphalt and concrete directly.
   // Its shaders do not consume the legacy onBeforeCompile scan uniforms; avoid
   // downloading and decoding six unused 1K textures in that renderer.
-  if (isGpuMaterialsEnabled()) {
+  if (isGpuMaterialsEnabled() || options.maps === "none") {
     let disposed = false;
     return {
       ready: Promise.resolve({ loaded: [], failed: [], disposed: false }),

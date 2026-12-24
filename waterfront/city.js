@@ -115,6 +115,7 @@ import { createTileLoader } from '../src/render/gltf-loader.ts';
 import { loadPalmModels } from '../src/render/palm-models.ts';
 import { createNightMaterials } from '../src/render/props.ts';
 import { waitForSurfaceMaps } from './air-perf/texture-gate.js';
+import { handheldStreetMaps } from './device-profile.mjs';
 import { loadSurfaceTextures } from '../src/render/surface-textures.ts';
 import { loadFacadeTextures } from '../src/render/facade-textures.ts';
 import { NightLights } from '../src/render/lights.ts';
@@ -217,10 +218,10 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true, fer
   installNearCover(shared.ground);
   if (!low) installSteepGround(shared.ground);
   const transitPaint = installThirdStreetPaint(shared);
-  // (a phone reads less for each pixel: a street the color picture of its scan alone, and both at anisotropy 2. With all
-  // of it a picture cost 65 % more work than plain streets and walls, like this 24 %: software graphics, 2026-12-24)
+  // (a phone reads less for each pixel: anisotropy 2, and plain streets unless ?streetGrain=1 asks for their color
+  // pictures: device-profile.mjs)
   const tier = handheld ? 'low' : 'high', anisotropy = handheld ? 2 : 8;
-  const surfaces = loadSurfaceTextures(shared, bytes, { anisotropy, tier, maps: handheld ? 'albedo' : 'all', waitForMaps: waitForSurfaceMaps, onAsphaltAlbedo: crosswalkFinish.setScan });
+  const surfaces = loadSurfaceTextures(shared, bytes, { anisotropy, tier, maps: handheld ? handheldStreetMaps(query) : 'all', waitForMaps: waitForSurfaceMaps, onAsphaltAlbedo: crosswalkFinish.setScan });
   const facadeKit = loadFacadeTextures(shared, bytes, { anisotropy, tier });
   void facadeKit.ready.then(r => { if (r.error) console.warn('[city] facade kit', r.error); });
   const windowAtlas = loadWindowAtlas(shared, bytes, { anisotropy: 8, tier: low ? 'low' : 'high' });

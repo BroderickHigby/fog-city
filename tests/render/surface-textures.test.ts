@@ -144,6 +144,18 @@ describe("optional surface scans", () => {
     expect(new Set([before, materials.road.customProgramCacheKey(), all.road.customProgramCacheKey()]).size).toBe(3);
   });
 
+  it("loads nothing and changes no material when the caller wants plain streets", async () => {
+    const bitmaps = images(), materials = createSharedMaterials(), bytes = vi.fn(async () => new Uint8Array([1]));
+    const original = materials.road.onBeforeCompile, key = materials.road.customProgramCacheKey();
+    const controller = loadSurfaceTextures(materials, bytes, { maps: "none" });
+    active.push(controller);
+    expect(controller.state).toBe("ready");
+    expect(await controller.ready).toEqual({ loaded: [], failed: [], disposed: false });
+    expect([bytes.mock.calls.length, bitmaps.length]).toEqual([0, 0]);
+    expect(materials.road.onBeforeCompile).toBe(original);
+    expect(materials.road.customProgramCacheKey()).toBe(key);
+  });
+
   it("rejects oversized decoded scans and keeps the fallback", async () => {
     const close = vi.fn();
     vi.stubGlobal("createImageBitmap", vi.fn(async () => ({ width: 4096, height: 4096, close })));
