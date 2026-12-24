@@ -544,6 +544,8 @@ export class CulledSet implements PassCulled {
    * material). 0 turns the size rule off: for parts that only read together (a figure's hands and shoes).
    */
   minPx: number | null = null;
+  /** Only instances whose center stands this far from the eye on the ground (metres, live values): a level that fades (tree-fade.ts). */
+  band: { readonly from: number; readonly to: number } | null = null;
   private split = false;
   private stale = true;
   private held: Int32Array;
@@ -612,9 +614,15 @@ export class CulledSet implements PassCulled {
       if (w) _sw.set(sp[q]!, sp[q + 1]!, sp[q + 2]!).applyMatrix4(w); else _sw.set(sp[q]!, sp[q + 1]!, sp[q + 2]!);
       return sp[q + 3]! * ws;
     };
+    const band = views && !views.all ? this.band : null, eye = views?.eye;
+    const inBand = (r: number): boolean => {
+      if (!band) return true;
+      const d = Math.hypot(_sw.x - eye!.x, _sw.z - eye!.z);
+      return d + BAND_SLACK_M >= band.from && d - BAND_SLACK_M <= band.to && r > 0;
+    };
     // In view and at least `px` pixels on screen; in the light box and its shadow at least `px` pixels.
-    const seen = (v: PassViews, r: number): boolean => colorInside(v, _sw.x, _sw.y, _sw.z, r) > 0 && screenPx(v, _sw.x, _sw.y, _sw.z, r) >= px;
-    const shades = (v: PassViews, r: number): boolean => shadows && shadowInside(v, _sw.x, _sw.y, _sw.z, r) > 0 && shadowPx(v, _sw.x, _sw.y, _sw.z, r) >= px;
+    const seen = (v: PassViews, r: number): boolean => inBand(r) && colorInside(v, _sw.x, _sw.y, _sw.z, r) > 0 && screenPx(v, _sw.x, _sw.y, _sw.z, r) >= px;
+    const shades = (v: PassViews, r: number): boolean => shadows && inBand(r) && shadowInside(v, _sw.x, _sw.y, _sw.z, r) > 0 && shadowPx(v, _sw.x, _sw.y, _sw.z, r) >= px;
     if (!views) {
       for (let i = 0; i < n0; i++) next[n++] = i;
       shadowCount = n;
@@ -677,6 +685,8 @@ export class CulledSet implements PassCulled {
   }
 }
 
+/** A crown's center can stand this far from its trunk, which the shader measures. */
+const BAND_SLACK_M = 1.5;
 const _box = new THREE.Box3(), _v = new THREE.Vector3(), _sw = new THREE.Vector3();
 const isIdentity = (m: THREE.Matrix4): boolean => { const e = m.elements; for (let i = 0; i < 16; i++) if (e[i] !== (i % 5 === 0 ? 1 : 0)) return false; return true; };
 

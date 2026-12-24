@@ -38,26 +38,50 @@ function meshOf(scene: THREE.Object3D, name: string): THREE.Mesh | null {
  */
 export const PALM_LEAF_U_MAX = 1792 / 2048;
 
+/** The leaf's light and color: see addLeafShading. */
+const PALM_LOOK = {
+  /** Factor on the leaf picture: the blades, and the old fronds that hang below the crown. The far card is a dark picture of the crown. */
+  blade: [3.6, 2.2, 3.6], old: [4.8, 2.6, 3.8], far: [8.4, 4.7, 9.5],
+  /** The darkest a blade's painted shade may get, light through it, light round its edge, and sky light in the crown. */
+  floor: 0.55, through: 1, wrap: 0.5, sky: 2.6,
+};
+
 /**
- * Shading for the alpha-tested crown material, three edits in the fragment shader:
+ * Shading for the alpha-tested crown material:
  * 1. Coverage. Thin leaflets average away in the mip chain, and alpha-to-coverage then draws them half clear,
  *    so a crown seen from the street turns into pale fuzz. Alpha is lifted by the mip level in use, so a frond
  *    keeps its outline with distance.
  * 2. Sky sheen. The default dielectric reflection (F0 0.04) of the sky on a rough leaf is as bright as the leaf
  *    itself and turns the crown milky grey-green. Leaf blades keep a quarter of it.
- * 3. Light through the leaf. A blade lit from behind glows yellow-green: albedo x light colour x
- *    max(dot(-N, L), 0) x 0.5, tinted (1.15, 1.25, 0.55), added to the direct diffuse light.
- * Edits 2 and 3 apply to the leaf blades only (u < leafUMax): the pineapple and the stalks share this material
+ * 3. Light. The painted shade of the inner fronds, the crown's own shadow and the shade side together made a crown in
+ *    full sun nearly black (26 31 24 on screen; a photograph of the same row has 86 81 63). So the painted shade has a
+ *    floor, a blade passes light (yellow-green) and takes some round its edge, and sky light reaches into the crown.
+ * 4. Color. Olive on top, and brown-gold on the old fronds, which hang lower than the model has them.
+ * Edits 2 to 4 apply to the leaf blades only (u < leafUMax): the pineapple and the stalks share this material
  * and must not glow. Pass leafUMax 1 for a far card, which is a picture of the whole crown.
  */
-export function addLeafShading(m: THREE.Material, leafUMax = PALM_LEAF_U_MAX): void {
-  const prior = m.onBeforeCompile;
+export function addLeafShading(m: THREE.Material, leafUMax = PALM_LEAF_U_MAX, look: "feather" | "fan" = "fan"): void {
+  const prior = m.onBeforeCompile, far = leafUMax === 1, feather = look === "feather";
+  const v3 = (c: readonly number[]): string => `vec3( ${c.map((v) => v.toFixed(3)).join(", ")} )`, L = PALM_LOOK;
   m.onBeforeCompile = (shader, renderer) => {
     prior?.call(m, shader, renderer);
-    shader.fragmentShader = shader.fragmentShader.replace("#include <alphatest_fragment>", `
+    if (feather) shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying float vFcOld;").replace("#include <begin_vertex>", `#include <begin_vertex>
+	{
+		float fcReach = length( position.xz );
+		vFcOld = smoothstep( 0.5, - 0.7, position.y );
+		${far ? "" : "transformed.y -= 0.09 * vFcOld * fcReach * fcReach;"}
+	}`);
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>" + (feather ? "\nvarying float vFcOld;" : "")).replace("#include <color_fragment>", `
 	float fcLeaf = 1.0;
 #ifdef USE_MAP
 	fcLeaf = step( vMapUv.x, ${leafUMax.toFixed(5)} );
+#endif
+#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
+	diffuseColor.rgb *= mix( vColor.rgb, max( vColor.rgb, vec3( ${L.floor.toFixed(3)} ) ), fcLeaf );
+#endif
+	${feather ? `diffuseColor.rgb *= mix( vec3( 1.0 ), ${far ? v3(L.far) : `mix( ${v3(L.blade)}, ${v3(L.old)}, vFcOld )`}, fcLeaf );
+	diffuseColor.rgb = min( diffuseColor.rgb, vec3( 0.55 ) );` : ""}`).replace("#include <alphatest_fragment>", `
+#ifdef USE_MAP
 	{
 		vec2 fcTexel = vMapUv * vec2( textureSize( map, 0 ) );
 		float fcMip = clamp( 0.5 * log2( max( dot( dFdx( fcTexel ), dFdx( fcTexel ) ), dot( dFdy( fcTexel ), dFdy( fcTexel ) ) ) ), 0.0, 5.0 );
@@ -69,12 +93,16 @@ export function addLeafShading(m: THREE.Material, leafUMax = PALM_LEAF_U_MAX): v
 	reflectedLight.indirectSpecular *= mix( 1.0, 0.25, fcLeaf );
 #if NUM_DIR_LIGHTS > 0
 	for ( int fcI = 0; fcI < NUM_DIR_LIGHTS; fcI ++ ) {
-		float fcBack = max( dot( - normal, directionalLights[ fcI ].direction ), 0.0 );
-		reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[ fcI ].color * ( fcLeaf * fcBack * 0.5 * RECIPROCAL_PI ) * vec3( 1.15, 1.25, 0.55 );
+		float fcNL = dot( normal, directionalLights[ fcI ].direction ), fcThrough = max( - fcNL, 0.0 );
+		float fcWrap = max( pow2( 0.5 * fcNL + 0.5 ) - max( fcNL, 0.0 ), 0.0 );
+		reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[ fcI ].color * fcLeaf * RECIPROCAL_PI * ( ${L.wrap.toFixed(3)} * fcWrap + ${L.through.toFixed(3)} * fcThrough * vec3( 1.15, 1.25, 0.55 ) );
 	}
+#endif
+#if NUM_HEMI_LIGHTS > 0
+	reflectedLight.indirectDiffuse += ${(0.3 * L.sky).toFixed(3)} * RECIPROCAL_PI * hemisphereLights[ 0 ].skyColor * diffuseColor.rgb * fcLeaf;
 #endif`);
   };
-  m.customProgramCacheKey = () => `fc-palm-leaf-shading-${leafUMax.toFixed(5)}`;
+  m.customProgramCacheKey = () => `fc-palm-leaf-shading-v2-${look}-${leafUMax.toFixed(5)}`;
 }
 
 let nearTier: Promise<PalmModelSet | null> = Promise.resolve(null);
@@ -110,7 +138,7 @@ export async function loadPalmModels(load: (url: string) => Promise<{ scene: THR
     const leaf = m as THREE.MeshStandardMaterial;
     if (leaf.alphaTest > 0) {
       leaf.alphaToCoverage = true;
-      addLeafShading(leaf, leaf.name.endsWith("-far") ? 1 : PALM_LEAF_U_MAX);
+      addLeafShading(leaf, leaf.name.endsWith("-far") ? 1 : PALM_LEAF_U_MAX, key.startsWith("feather") ? "feather" : "fan");
       // Leaf cards are seen edge-on from the street; without this the atlas drops to a coarse mip along them.
       for (const tex of [leaf.map, leaf.normalMap]) if (tex) tex.anisotropy = 8;
     }

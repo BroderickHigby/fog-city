@@ -10,6 +10,7 @@
 import * as T from 'three';
 import { cullInstances } from '../../src/render/pass-cull.ts';
 import { leafLook } from '../../src/render/leaf-look.ts';
+import { createTreeCard, treeCardCamera, usesCard } from '../landscape/tree-cards.js';
 
 const REF_H = 18, REF_R = 10.5;
 // Radius of each reference model's lower wood, including leaning trunks.
@@ -231,7 +232,10 @@ export function createConifers(trees, { shadows = true, textures = {}, passCull 
   const kinds = { cypress: 3, pine: 2, ficus: 1, broad: 2, willow: 1 };
   const o = new T.Object3D(), tint = new T.Color();
   const sets = [];
-  let nearTriangles = 0, farTriangles = 0;
+  let nearTriangles = 0, farTriangles = 0, lastX = Infinity, lastY = Infinity, lastZ = Infinity;
+  // Beyond the near tier a tree is a picture of its near model, once the pictures are taken (tree-cards.js).
+  const cards = feather && typeof document !== 'undefined' && !!textures.leaf;
+  if (cards) group.add(treeCardCamera(() => { lastX = Infinity; }));
   for (const [kind, count] of Object.entries(kinds)) {
     const list = trees.filter((t) => t.form === kind);
     for (let v = 0; v < count; v++) {
@@ -252,28 +256,39 @@ export function createConifers(trees, { shadows = true, textures = {}, passCull 
       const nearMeshes = [make(near.wood, w, 'wood', 'near'), make(near.core, cores[kind], 'core', 'near')];
       if (sprays[kind].map) nearMeshes.push(make(near.sprays, sprays[kind], 'sprays', 'near'));
       const farMeshes = [make(far.wood, w, 'wood', 'far'), make(far.core, cores[kind], 'core', 'far')];
+      let card = null, cardMesh = null;
+      if (cards) {
+        card = createTreeCard([{ geometry: near.wood, material: w, shade: 0.5 }, { geometry: near.core, material: cores[kind], mottled: true }, { geometry: near.sprays, material: sprays[kind] }], { name: 'alamo ' + kind + v, look: { sky: 3 } });
+        cardMesh = make(card.geometry, card.material, 'card', 'far');
+        cardMesh.castShadow = false;
+      }
       const tris = (ms) => ms.reduce((s, m) => s + m.geometry.getAttribute('position').count / 3, 0);
-      sets.push({ kind, list: mine, nearMeshes, farMeshes, nearTris: tris(nearMeshes), farTris: tris(farMeshes) });
+      sets.push({ kind, list: mine, nearMeshes, farMeshes, cardMeshes: cardMesh ? [cardMesh] : [], card, nearTris: tris(nearMeshes), farTris: tris(farMeshes) });
     }
   }
-  let lastX = Infinity, lastY = Infinity, lastZ = Infinity;
+  /** The meshes that draw tree t from this eye. */
+  const tierOf = (set, t, eye, d) => {
+    if (d < nearFor(set.kind)) return set.nearMeshes;
+    return set.card?.ready() && usesCard(eye.y, t.y, t.height, Math.hypot(t.x - eye.x, t.z - eye.z)) ? set.cardMeshes : set.farMeshes;
+  };
   function update(eye) {
     if (Math.hypot(eye.x - lastX, eye.y - lastY, eye.z - lastZ) < 4) return;
     lastX = eye.x; lastY = eye.y; lastZ = eye.z;
     nearTriangles = 0; farTriangles = 0;
     for (const set of sets) {
-      let n = 0, f = 0;
+      let n = 0, f = 0, c = 0;
       for (const t of set.list) {
         const d = Math.hypot(t.x - eye.x, t.y + t.height * 0.5 - eye.y, t.z - eye.z);
         if (d > FAR_M) continue;
         const s = t.height / REF_H, wd = widthScale(t);
         o.position.set(t.x, t.y, t.z); o.rotation.set(0, t.turn, 0); o.scale.set(wd, s, wd); o.updateMatrix();
-        const near = d < nearFor(set.kind), target = near ? set.nearMeshes : set.farMeshes, at = near ? n++ : f++;
+        const target = tierOf(set, t, eye, d), at = target === set.nearMeshes ? n++ : target === set.farMeshes ? f++ : c++;
         for (const m of target) m.setMatrixAt(at, o.matrix);
       }
       for (const m of set.nearMeshes) { m.count = n; m.instanceMatrix.needsUpdate = true; }
       for (const m of set.farMeshes) { m.count = f; m.instanceMatrix.needsUpdate = true; }
-      nearTriangles += n * set.nearTris; farTriangles += f * set.farTris;
+      for (const m of set.cardMeshes) { m.count = c; m.instanceMatrix.needsUpdate = true; }
+      nearTriangles += n * set.nearTris; farTriangles += f * set.farTris + c * 2;
     }
   }
   // Colours follow each tree, not its slot: a slot's colour is set to the tree it shows.
@@ -283,13 +298,13 @@ export function createConifers(trees, { shadows = true, textures = {}, passCull 
     baseUpdate(eye);
     if (before === lastX) return;
     for (const set of sets) {
-      let n = 0, f = 0;
+      let n = 0, f = 0, c = 0;
       for (const t of set.list) {
         const d = Math.hypot(t.x - eye.x, t.y + t.height * 0.5 - eye.y, t.z - eye.z);
         if (d > FAR_M) continue;
         const k = 0.9 + 0.2 * ((Math.sin(t.x * 3.1 + t.z * 1.7) + 1) / 2);
         tint.setRGB(k, k * (0.98 + 0.05 * Math.sin(t.z)), k * 0.94);
-        const near = d < nearFor(set.kind), target = near ? set.nearMeshes : set.farMeshes, at = near ? n++ : f++;
+        const target = tierOf(set, t, eye, d), at = target === set.nearMeshes ? n++ : target === set.farMeshes ? f++ : c++;
         for (const m of target) if (m.instanceColor) { m.setColorAt(at, tint); m.instanceColor.needsUpdate = true; }
       }
     }

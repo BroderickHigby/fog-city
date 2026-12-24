@@ -209,6 +209,23 @@ vec3 fcGroundCover( vec3 albedo, vec2 p, vec3 wn, float far, float bluff ) {
   float hi = max( albedo.r, max( albedo.g, albedo.b ) ), lo = min( albedo.r, min( albedo.g, albedo.b ) );
   float chroma = ( hi - lo ) / max( hi, 0.001 );
   float cover = smoothstep( 0.22, 0.42, chroma ) * smoothstep( 0.0, 0.02, albedo.g - max( albedo.r, albedo.b ) );
+  if ( far < 0.5 ) {
+    // The green comes from vertices 10 m apart, so between grass and bare ground it was a smear. Grass
+    // ends at a line: the middle of that ramp, frayed by noise at the scale of a clump. The line is as
+    // soft as a pixel is large, so it does not shimmer far away.
+    float mixed = cover * ( 1.0 - cover ) * 4.0;
+    float footM = max( length( dFdx( p ) ), length( dFdy( p ) ) );
+    float fray = ( fcCoverNoise( p * 0.23 ) - 0.5 ) * 0.42 + ( fcCoverNoise( p * 1.9 ) - 0.5 ) * 0.3 * ( 1.0 - smoothstep( 0.2, 0.8, footM ) );
+    float soft = clamp( footM * 0.25, 0.05, 0.4 );
+    float edge = smoothstep( 0.5 - soft, 0.5 + soft, cover + fray );
+    float light = dot( albedo, vec3( 0.21, 0.72, 0.07 ) );
+    // Bare ground by the Crissy Field shore is sandy soil, not city paving.
+    float shore = smoothstep( -6800.0, -6700.0, p.x ) * ( 1.0 - smoothstep( -4860.0, -4800.0, p.x ) ) * ( 1.0 - smoothstep( -800.0, -760.0, p.y ) );
+    vec3 bare = mix( light * vec3( 1.08, 1.0, 0.86 ), vec3( 0.34, 0.275, 0.185 ) * ( 0.72 + 0.4 * fcCoverNoise( p * 0.31 ) + 0.16 * fcCoverNoise( p * 2.3 ) ), shore );
+    albedo = mix( albedo, mix( bare, vec3( 0.117, 0.193, 0.045 ), edge ), mixed );
+    albedo = mix( albedo, bare, shore * ( 1.0 - edge ) );
+    cover = mix( cover, edge, min( 1.0, mixed * 3.0 ) );
+  }
   float slope = 1.0 - clamp( wn.y, 0.0, 1.0 );           // 0 flat, 0.29 at 45 degrees
   float south = clamp( wn.z / max( length( wn.xz ), 0.05 ), -1.0, 1.0 ) * smoothstep( 0.01, 0.08, slope );
   if ( cover > 0.001 ) {
@@ -225,12 +242,12 @@ vec3 fcGroundCover( vec3 albedo, vec2 p, vec3 wn, float far, float bluff ) {
     // Preserve the scrub's light and shade without transferring its pale stones to grass.
     vec3 field = dot( scan, vec3( 0.21, 0.72, 0.07 ) ) * vec3( 0.38, 1.06, 0.21 );
     // Dry patches on sunny, steep and exposed ground; darker scrub on north-facing slopes.
-    float patches = fcCoverNoise( p * 0.021 ) * 0.65 + fcCoverNoise( p * 0.083 ) * 0.35;
-    float dry = clamp( ( patches - 0.5 ) * 0.9 + 0.32 * max( south, 0.0 ) + 1.6 * slope - 0.05, 0.0, 0.55 );
+    float patches = fcCoverNoise( p * 0.0087 + 3.1 ) * 0.4 + fcCoverNoise( p * 0.027 ) * 0.35 + fcCoverNoise( p * 0.11 ) * 0.25;
+    float dry = clamp( ( patches - 0.42 ) * 2.2 + 0.32 * max( south, 0.0 ) + 1.2 * slope, 0.06, 0.8 );
     float brush = clamp( ( 0.3 * max( -south, 0.0 ) + 1.2 * slope ) * smoothstep( 0.45, 0.7, fcCoverNoise( p * 0.047 + 7.3 ) ), 0.0, 0.6 );
     vec3 lush = albedo * mix( vec3( 1.0 ), mix( vec3( dot( rel, vec3( 0.3, 0.6, 0.1 ) ) ), rel, 0.5 ), 0.6 * ( 1.0 - far * 0.4 ) );
-    vec3 grass = mix( lush * vec3( 0.69, 0.93, 0.92 ), field, 0.4 );
-    grass = mix( grass, vec3( 0.26, 0.21, 0.09 ) * ( 0.75 + 0.5 * sA.r / ${SCRUB_MEAN[0].toFixed(4)} ), dry * 0.55 );
+    vec3 grass = mix( lush * vec3( 0.8, 0.86, 0.92 ), field, 0.3 );
+    grass = mix( grass, vec3( 0.2, 0.165, 0.075 ) * ( 0.75 + 0.5 * sA.r / ${SCRUB_MEAN[0].toFixed(4)} ), dry * 0.8 );
     grass = mix( grass, vec3( 0.035, 0.06, 0.025 ), brush );
     // The packed scan is linear. RG are normals and B is luminance (mean 0.503).
     float pixelM = max( length( dFdx( p ) ), length( dFdy( p ) ) );
@@ -283,7 +300,7 @@ export function installNearCover(material) {
   }
 #include <roughnessmap_fragment>`);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v1|point-lobos:v1`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v3|point-lobos:v1`;
   material.needsUpdate = true;
 }
 
@@ -308,6 +325,6 @@ export function installFarCover(material) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   if ( fcFarLand > 0.5 ) normal = normalize( mat3( viewMatrix ) * normalize( vFcFarN ) );`);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:far-cover:v1`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:far-cover:v2`;
   material.needsUpdate = true;
 }

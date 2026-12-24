@@ -271,7 +271,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   const cover = createGroundCover({ roads: options.roads, cells: options.buildingCells });
   const foliage = options.streetJson ? new FoliageLayer('near', wharfPlanePrototype, planeSprayTexture(), {prototype:magnoliaPrototype, map:magnoliaSprayTexture()}) : null;
   // Street-tree crowns: generated at once, then the tree models (public/models/vegetation) when they arrive.
-  if(foliage) void installStreetCrowns(foliage, CITY_ASSET_ROOT);
+  if(foliage) void installStreetCrowns(foliage, CITY_ASSET_ROOT, { cards: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low' });
   // View culling at each screen render (src/render/pass-cull.ts): street detail and trees per instance and
   // per pass, and the whole scene's sub-pixel meshes and shadows that cannot reach the view.
   const passCull = scene.isScene ? passCullFor(scene, { detail: true }) : null;
@@ -675,7 +675,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       far?.update(x, z);
       far?.endFrame();
       updatePalace(x,z);
-      if(detail){detail.stepFallen(step,x,z); detail.setView(camera);detail.update(x,z,tick,2);foliage.update(x,z);}
+      if(detail){detail.stepFallen(step,x,z); detail.setView(camera);detail.update(x,z,tick,2);foliage.update(x,z,camera?.position.y);}
       time += step;
       fcUniforms.fcTime.value = time;
       const k = 1 - Math.exp(-step / 1.2);

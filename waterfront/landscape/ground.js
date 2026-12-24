@@ -97,7 +97,7 @@ export function createCoastalGround(scene, ground, renderer, bikeClearance=[]) {
       Object.assign(shader.uniforms, field.uniforms, { blades: { value: grassTexture }, beachGrain:{value:beachSandTexture()}, turfMap: { value: turfTexture } });
       patchCoastalGround(shader);
     };
-    mat.customProgramCacheKey = () => 'coastal-ground:v5';
+    mat.customProgramCacheKey = () => 'coastal-ground:v6';
     return mat;
   }
   function turfTextureOf(raster) {
@@ -125,7 +125,7 @@ export function createCoastalGround(scene, ground, renderer, bikeClearance=[]) {
         texture.colorSpace = T.SRGBColorSpace;
         texture.anisotropy = anisotropy;
         try {
-          site.raster = turfRaster(site.spec, { photo: photoPixels(texture.image), clearance: [...(clearance.sites?.[site.spec.id] ?? fortMasonClearance.sites?.[site.spec.id] ?? []), ...bikeClearance] });
+          site.raster = turfRaster(site.spec, { photo: photoPixels(texture.image), clearance: [...(clearance.sites?.[site.spec.id] ?? fortMasonClearance.sites?.[site.spec.id] ?? []), ...bikeClearance], dunes: !low });
           field.addSite(site.raster);
         } catch (error) {
           console.warn('Coastal grass', site.spec.id, error);

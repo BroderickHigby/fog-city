@@ -171,6 +171,7 @@ import { artStreetStart } from './public-art/loop-views.mjs';
 import { createPublicArt } from './public-art/index.js';
 import { fortMasonStart } from './landscape/fort-mason/spawns.mjs';
 import { createGoldenGatePark } from './golden-gate-park/index.js';
+import { createPresidioForest } from './presidio/forest.js';
 // (load-time T2: park life and the Panhandle load their code at the first frame, not with the start's script.
 // Its groups are asleep while the camera is far from every park; it starts on the frame after its code arrives.)
 let parkLifeCode = null, parkLifeLoad = null;
@@ -629,6 +630,7 @@ async function start() {
   });
   const surface = createDrivingSurface(roads, lawns);
   const goldenGatePark=createGoldenGatePark(scene,terrainGround,renderer,clearTreeSite);
+  const presidioForest = createPresidioForest(scene, terrainGround);
   southWaterfront.registerGrass(groundCover);
   const muni = await streetJson('muni.json');
   const metro = createEmbarcaderoMetro(scene, muni, ground);
@@ -719,8 +721,7 @@ async function start() {
       curbTop,
       apronHeight: forecourt.height,
       deckHeight: southWaterfront.deckHeight,
-      convertible: cab.vaultEntry,
-      vaultExit: cab.vaultExit,
+      doorMove: cab.doorMove,
       riderReady: cab.boarding.ready,
       initialFocus: startupFocus,
       // Quality limits detailed bodies in the view. The same people can
@@ -2580,7 +2581,7 @@ async function start() {
     } else if (cameraMode === 'chase' || mode === 'intro') {
       const look=cameraInput.sample(dt,currentPad());
       const film=mode!=='intro' && !look.userLooking && !riding ? cab.boarding.cameraHint(promenade?.passenger(),
-        fare?.phase === 'drop' && Math.abs(car.speed) < 3 && Math.hypot(car.x-fare.drop.x,car.z-fare.drop.z) < 8) : null;
+        fare?.phase === 'drop' && Math.abs(car.speed) < 3 && Math.hypot(car.x-fare.drop.x,car.z-fare.drop.z) < 8, parkedBeside) : null;
       chase(car, dt, false, suspension.offset, film ?? look);
     } else if (cameraMode === 'cabin') {
       cab.interior.view(camera, cameraInput.sample(dt,currentPad()));
@@ -2599,6 +2600,11 @@ async function start() {
       bonnetAim.applyAxisAngle(bonnetRight,-look.pitch).add(camera.position);
       camera.lookAt(bonnetAim);
     }
+  }
+  /** A parked car covers the point `right` m beside the taxi's center and `back` m behind it (the view of the open door goes over it). */
+  function parkedBeside(right, back) {
+    const sin = Math.sin(car.heading), cos = Math.cos(car.heading), x = car.x + right * cos - back * sin, z = car.z + right * sin + back * cos;
+    return [...(city?.streetLife?.kerbCarsNear({ x, z }, 5) ?? []), ...parked.cars.filter(v => Math.hypot(v.state.x - x, v.state.z - z) < 5)].some(v => bodyDistance(v, x, z) < 0.5);
   }
   /** The point over the door F would use: the driver's door of a car, a side door of a streetcar. */
   function markerAt(t) {
@@ -2781,6 +2787,7 @@ async function start() {
     if (mode === 'flight' || (mode === 'intro' && surveyViewer)) curbs.stream.update(sceneryViewer);
     groundCover.update(sceneryViewer,camera.position.y);
     goldenGatePark.update(camera.position);
+    presidioForest.update(camera.position);
     parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather });
     pier39.update(camera.position);
     pier39Garage(scene, camera.position);

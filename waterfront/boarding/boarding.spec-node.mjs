@@ -10,9 +10,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { BOARD, ALIGHT, VAULT, VAULT_OUT, DOOR, GRIPS, doorFor, boardDoor, alightDoor, boardPhase, alightPhase, doorPoint, crossed } from './script.mjs';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { BOARD, ALIGHT, DOOR, GRIPS, doorFor, boardDoor, alightDoor, boardPhase, alightPhase, doorPoint, crossed } from './script.mjs';
 import { KEYS, BOARD_KEYS, ALIGHT_KEYS } from './choreography.mjs';
-import { createBoarding } from './index.js';
+import { createBoarding, readDoorMove } from './index.js';
 import { createPassengerHandoff } from './handoff.mjs';
 import { createChase } from '../chase.js';
 import { buildWorld } from '../../src/sim/world.ts';
@@ -29,7 +30,7 @@ function withoutImages(buf) {
   buf.copy(out, 0, 0, 12); out.writeUInt32LE(text.length, 12); out.writeUInt32LE(0x4E4F534A, 16); out.write(text, 20); rest.copy(out, 20 + text.length);
   out.writeUInt32LE(out.length, 8); return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
 }
-const load = (file) => new GLTFLoader().parseAsync(withoutImages(fs.readFileSync(new URL(file, root))), '');
+const load = (file) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(withoutImages(fs.readFileSync(new URL(file, root))), '');
 
 // ---- vehicle.js's tree: chassis > body > (cab.glb, occupants.group), the cab's floor on y = 0
 const cab = (await load('waterfront/assets/cab/cab.glb')).scene;
@@ -42,10 +43,10 @@ const CURB = 0.15;
 const FPS = 30;
 
 // ---- the cab's triangles, the body's fixed and the door's posed per frame, in a 5 cm grid
-function trianglesOf(match) {
+function trianglesOf(match, model = cab) {
   const tris = [];
-  cab.updateMatrixWorld(true);
-  cab.traverse((o) => {
+  model.updateMatrixWorld(true);
+  model.traverse((o) => {
     if (!o.isMesh || !match(o)) return;
     const p = o.geometry.attributes.position, idx = o.geometry.index, n = idx ? idx.count : p.count;
     for (let t = 0; t < n; t += 3) {
@@ -312,13 +313,18 @@ test('away from the origin, turned and sprung: the palm on the drawn handle, the
 });
 
 test('the curb camera frames the shoe and head throughout entry and exit', () => {
-  const hint = boarding.cameraHint({ state:'approaching', entryMode:'vault' });
-  assert.deepEqual(boarding.cameraHint({ state:'alighting', exitMode:'vault-out' }), hint);
-  for (const aspect of [21/9, 16/9, 9/16]) {
+  const open = createBoarding({ occupants, move: {} }), hint = open.cameraHint({ state:'approaching', entryMode:'door-in' });
+  assert.deepEqual(open.cameraHint({ state:'alighting', exitMode:'door-out' }), hint);
+  // A car parked beside the taxi: the same view from above it, kept until the ride is over.
+  open.cameraHint(null);
+  const over = open.cameraHint({ state:'exiting' }, true, (right) => right < 3);
+  assert.ok(over.pitch > hint.pitch + .4 && over.yaw === hint.yaw);
+  assert.equal(open.cameraHint({ state:'alighting' }, true, () => false), over);
+  for (const [view, aspect] of [hint, over].flatMap((view) => [21/9, 16/9, 9/16].map((aspect) => [view, aspect]))) {
     const camera = new T.PerspectiveCamera(56, aspect, .1, 300);
     const follow = createChase(camera, buildWorld([]));
     const car = {x:0, y:0, z:0, heading:0, speed:0};
-    for (let i = 0; i < 90; i++) follow(car, 1/60, i === 0, 0, hint);
+    for (let i = 0; i < 90; i++) follow(car, 1/60, i === 0, 0, view);
     camera.updateMatrixWorld();
     for (const point of [[1.45, .03, 1.1], [.85, 2.35, .75], [.43, .44, .74]]) {
       const screen = new T.Vector3(...point).project(camera);
@@ -327,116 +333,76 @@ test('the curb camera frames the shoe and head throughout entry and exit', () =>
   }
 });
 
-// Measure the ledge on the open-cab asset itself. An ankle crossing the body
-// side can clear this edge while a long shoe still catches its inner margin.
-async function convertibleRailBounds() {
-  const convertible = (await load('waterfront/assets/cab/cab-open.glb')).scene;
-  convertible.updateMatrixWorld(true);
-  const palmY = doorPoint(GRIPS.belt.p, 0)[1], bounds = new T.Box3(), vertex = new T.Vector3();
-  convertible.getObjectByName('door_FR').traverse(part => {
-    if (!part.isMesh) return;
-    const positions = part.geometry.attributes.position;
-    for (let i = 0; i < positions.count; i++) {
-      vertex.fromBufferAttribute(positions, i).applyMatrix4(part.matrixWorld);
-      if (Math.abs(vertex.y - palmY) < .025) bounds.expandByPoint(vertex);
+// ---------------------------------------------------------------- an open car's own door
+/** The cars with an open top, and how far a limb segment may brush each (the two-seaters' footwells are tight). */
+const OPEN_CARS = [['cab-cross-open-web', 2], ['riptide-spider', 5], ['longshore-roadster', 5]];
+for (const [name, brushes] of OPEN_CARS) {
+  test('in and out through the real door of ' + name + ': one move, no jump, no fast-forward', async () => {
+    const model = (await load('waterfront/assets/cab/' + name + '.glb')).scene, { cabin } = model.getObjectByName('cab').userData;
+    const move = readDoorMove(model, cabin), doorName = cabin.frontRight ? 'door_FR' : 'door_RR', node = model.getObjectByName(doorName);
+    assert(move, 'the car has a door the fare can use');
+    const seats = createOccupants({ ...rigLoader, cabin }), entry = createBoarding({ occupants: seats, door: node, move });
+    const tree = new T.Group(); tree.add(model, seats.group); tree.updateMatrixWorld(true);
+    const rider = () => seats.group.children.find((o) => /^occupant:(front|rear)Right$/.test(o.name));
+    const jointsOf = () => { const J = {}; rider().updateMatrixWorld(true); rider().traverse((o) => { if (o.isBone) J[o.name.replace('Bip01_', '')] = o.getWorldPosition(new T.Vector3()); }); return J; };
+    const inDoor = (o) => { for (let p = o; p; p = p.parent) if (p === node) return true; return false; };
+    const shell = grid(trianglesOf((o) => !inDoor(o) && !/glass|wheel|tire|tyre|underbody/i.test(o.material.name), model));
+    // the longest and shortest bodies, and one between
+    for (const file of [RIDER_FILES[0], RIDER_FILES[4], RIDER_FILES[7]]) {
+      const id = idFor[file];
+      seats.update(0, { riderId: id }); assert.equal(await seats.prepare(id), true);
+      // the walker stands a little off the stance, still turning to the door
+      const stand = seats.claimRider(id).poses.stand; seats.releaseRider();
+      const walker = rider().clone(true), handoff = createPassengerHandoff(), at = [move.stance[0] + 0.06, move.stance[2] + 0.05], facing = move.heading + 0.25;
+      walker.traverse((o) => { if (!o.isBone) return; const i = stand.names.indexOf(o.name); if (i >= 0) { o.position.fromArray(stand.pos, i * 3); o.quaternion.fromArray(stand.quat, i * 4); } });
+      new T.Group().add(walker); walker.position.set(at[0], CURB, at[1]); walker.rotation.set(0, -facing, 0);
+      handoff.walker(id, walker, 0);
+      const frameOf = (mode, t, seated = false) => {
+        const f = doorFor(mode, t) ?? 0; node.rotation.y = node.userData.openAngle * f; tree.updateMatrixWorld(true);
+        entry.update(1 / FPS, { id, mode, t, groundY: CURB, handoff }); seats.update(1 / FPS, { riderId: id, riderSeated: seated }); return f;
+      };
+      for (const mode of ['door-in', 'door-out']) {
+        const E = mode === 'door-in' ? move.enter : move.leave, deep = {};
+        assert(E.duration > 2.6 && E.duration < 3.6, 'a person takes about three seconds');
+        let prev = null, open = 0;
+        for (let i = 0; i <= Math.round(E.duration * FPS); i++) {
+          const t = Math.min(E.duration, i / FPS), f = frameOf(mode, t), J = jointsOf(), V = vertices(rider());
+          open = Math.max(open, f);
+          if (f > 0 && t < E.latch + 0.05) assert.equal(E.contact < t, true, 'the hand is on the door first');
+          if (mode === 'door-in' && i === 0) {
+            walker.updateMatrixWorld(true);
+            for (const n of ['Pelvis', 'Head', 'L_Hand', 'R_Foot']) assert(J[n].distanceTo(walker.getObjectByName('Bip01_' + n).getWorldPosition(new T.Vector3())) < 1e-3, 'starts from the walker: ' + n);
+          }
+          if (prev) assert(maxDelta(V, prev) < 0.215, file + ' jumped ' + (maxDelta(V, prev) * 1000).toFixed(0) + ' mm at ' + mode + ' ' + t.toFixed(2));
+          prev = V;
+          // legs and body stay clear of the car and of the door as it swings
+          const moving = grid(trianglesOf(inDoor, model));
+          for (const [a, b] of CHAIN) if (!/Toe0|Hand|Forearm/.test(b)) for (const G of [shell, moving]) for (const h of crossings(G, J[a], J[b])) {
+            if (h.depth < 0.03 || h.kind === 'upholstery' && G === shell) continue;
+            (deep[(G === moving ? 'door ' : 'car ') + b] ??= new Set()).add(i);
+          }
+        }
+        assert(open > 0.99, 'the door opens all the way');
+        assert.equal(node.rotation.y, 0, 'and ends shut');
+        for (const [what, frames] of Object.entries(deep)) assert(frames.size <= brushes, `${file} ${mode}: ${what} in the car for ${frames.size} frames, ${[...frames]}`);
+        if (mode === 'door-in') {
+          const last = vertices(rider()); frameOf(null, 0, true);
+          assert(maxDelta(vertices(rider()), last) < 1e-3, 'ends in the seated pose');
+          const seated = vertices(rider()); frameOf('door-out', 0);
+          assert(maxDelta(vertices(rider()), seated) < 1e-3, 'and leaves from it');
+        } else {
+          const J = jointsOf(), feet = J.L_Foot.clone().add(J.R_Foot).multiplyScalar(0.5);
+          assert(Math.hypot(feet.x - move.exit[0], feet.z - move.exit[2]) < 0.08, 'stands at the exit');
+          assert.equal(handoff.info().seed?.id, id, 'the walker gets the last pose');
+        }
+      }
+      frameOf(null, 0, false);
     }
+    entry.dispose(); seats.dispose();
   });
-  assert(!bounds.isEmpty());
-  return bounds;
 }
 
-test('every open-cab rider pushes from a planted toe, clears the ledge shoe-first and absorbs the seat landing', async () => {
-  const rail = await convertibleRailBounds();
-  for (const file of RIDER_FILES) {
-    const id = idFor[file];
-    occupants.update(0, { riderId: id }); await occupants.prepare(id);
-    const firstCrossing = {}, pelvis = [];
-    let loadedToe, loadedAnkle, supportLift;
-    for (let tick = 0; tick <= VAULT.duration * 60; tick++) {
-      const t = tick / 60;
-      frame(id, 'vault', t);
-      const current = joints(riderRoot());
-      pelvis.push(current.L_Thigh.clone().lerp(current.R_Thigh, .5));
-      if (tick === 29) { loadedToe = current.R_Toe0; loadedAnkle = current.R_Foot; }
-      if (tick >= 29 && tick <= 38) {
-        assert((boarding.info().palmGapM.R ?? 1) < .012, file + ' lost palm support during the push');
-        assert(loadedToe.distanceTo(current.R_Toe0) < .023, file + ' slipped off the supporting toe');
-      }
-      if (tick === 38) supportLift = current.R_Foot.y - loadedAnkle.y;
-      if (t > .55 && t < 1.55) {
-        eachVertex(riderRoot(), (v, bone) => {
-          if (!/_(Thigh|Calf|Foot|Toe0)/.test(bone) || v.x < rail.min.x || v.x > rail.max.x || v.z < rail.min.z || v.z > rail.max.z) return;
-          assert(v.y >= rail.max.y + .025, file + ' ' + bone + ' clipped the closed rail at ' + t);
-          if (!/_(Foot|Toe0)/.test(bone)) return;
-          const foot = bone.includes('_L_') ? 'left' : 'right';
-          firstCrossing[foot] ??= t;
-        });
-      }
-    }
-    assert(supportLift > .035, file + ' kept its outer heel flat during takeoff');
-    assert(firstCrossing.right - firstCrossing.left > .14, file + ' moved both shoes over the rail together');
-    const loaded = pelvis[29].y, pushed = pelvis[38].y, settled = pelvis.at(-1).y;
-    assert(loaded < pelvis[0].y - .16 && pushed > loaded + .08, file + ' needs a countermovement before launch');
-    const compressed = Math.min(...pelvis.slice(98, 117).map(p => p.y));
-    assert(compressed < settled - .025 && compressed > settled - .065, file + ' needs a small seat compression');
-    assert(pelvis.every((p,i) => !i || p.distanceTo(pelvis[i-1]) < .065), file + ' jumped between simulation ticks');
-    frame(id, null, 0, false);
-  }
-});
-
-test('open-cab riders clear the closed beltline and hand off into the curbside bucket', async () => {
-  const open=(await load('waterfront/assets/cab/cab-open.glb')).scene;
-  const curbDoor=open.getObjectByName('door_FR');
-  const seats=createOccupants({...rigLoader,cabin:open.getObjectByName('cab').userData.cabin});
-  open.add(seats.group);open.updateMatrixWorld(true);
-  const entry=createBoarding({occupants:seats,door:curbDoor});
-  const passenger=()=>seats.group.getObjectByName('occupant:frontRight');
-  function roadsterFrame(id,mode,t,seated=false){
-    const f=doorFor(mode,t)??0;
-    curbDoor.rotation.y=curbDoor.userData.openAngle*f;
-    entry.update(1/FPS,{id,mode,t,groundY:CURB});
-    seats.update(1/FPS,{riderId:id,riderSeated:seated});
-    return f;
-  }
-  for (const file of RIDER_FILES) {
-    const id = idFor[file];
-    seats.update(0, { riderId: id });
-    await seats.prepare(id);
-    let previous;
-    const crossed = new Set();
-    for (let tick = 0; tick <= Math.round(VAULT.duration * FPS); tick++) {
-      assert.equal(roadsterFrame(id, 'vault', tick / FPS), 0);
-      const current = joints(passenger());
-      for (const name of ['L_Foot', 'R_Foot']) {
-        const foot = current[name];
-        if (previous && previous[name].x >= .94 && foot.x < .94) {
-          assert(foot.y > .94, file + ' ankle crossed below the door rail at ' + foot.y);
-          crossed.add(name);
-        }
-      }
-      previous = current;
-    }
-    assert.equal(crossed.size, 2, file + ' must get both feet inside');
-    const finalPose = vertices(passenger());
-    roadsterFrame(id, null, 0, true);
-    assert(maxDelta(finalPose, vertices(passenger())) < .001, file + ' changed pose on handoff');
-    const outside = new Set();
-    for (let tick = 0; tick <= Math.ceil(VAULT_OUT.duration * FPS); tick++) {
-      assert.equal(roadsterFrame(id, 'vault-out', tick / FPS), 0);
-      const current = joints(passenger());
-      for (const name of ['L_Foot', 'R_Foot']) {
-        if (previous[name].x < .94 && current[name].x >= .94) {
-          assert(current[name].y > 1.0, file + ' cleared the belt at ' + current[name].y);
-          outside.add(name);
-        }
-      }
-      previous = current;
-    }
-    assert.equal(outside.size, 2, file + ' must land both feet outside');
-    roadsterFrame(id, null, 0, false);
-  }
-  seats.dispose();
-});
+test('a roofed car keeps the sedan sequence', () => assert.equal(readDoorMove(cab, cab.getObjectByName('cab').userData.cabin), null));
 
 // (not a test: write the measured numbers when asked, and free the models)
 test.after(() => {

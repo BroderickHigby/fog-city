@@ -5,10 +5,17 @@
 //     no leaf under 4.3 m from 1.5 m radius outward; 5.5, 5.5, 4.2 and 3.0 m wide at both levels.
 //  2. When the tree models in public/models/vegetation/ have arrived: each species draws them at three
 //     levels (model, _lod1, _lod2), several variants per species, so a row of trees is not one crown.
+//  3. options.cards: pictures of the full models (landscape/tree-cards.js), one per model file, made before by
+//     bake-pictures.mjs and about 0.5 MB in all. They stand for every tree from the first frame, so step 1 shows only
+//     if the pictures or the models fail. When a model has arrived it fades in outward from the eye, and beyond
+//     110 m the picture stays (src/render/tree-fade.ts). false (phones): no pictures, the lightest model far away.
 // The models are read by readTreeGlb() below (plain float glTF written by the asset pass); only the
 // geometry is taken, the maps are loaded once here and shared by every tree.
 import * as THREE from 'three';
 import { streetCrownV2 } from '../../src/render/foliage-crowns.ts';
+import { createFoliagePrototype } from '../../src/render/foliage.ts';
+import { treeCardFromFiles, usesCard } from '../landscape/tree-cards.js';
+import PICTURES from './pictures.json' with { type: 'json' };
 
 const TEXTURES = 'textures/vegetation/';
 const MODELS = 'models/vegetation/';
@@ -26,6 +33,15 @@ export const TREE_HEIGHTS = Object.freeze({
 /** Crown reference diameter per species with measured rows (src/render/street-trees.ts STREET_CROWN_DIAMETER). */
 const REFERENCE_DIAMETER = Object.freeze({ 3: 4.2, 4: 5.5 });
 const GENERATED = Object.freeze({ 0: ['round', 'spreading', 'upright', 'young'], 3: ['upright', 'young'], 4: ['spreading', 'round'] });
+
+/** Trees whose near model forks lower on a trunk half as thick: in the fade both show, so the near level keeps the full model's wood. */
+const OWN_WOOD = new Set(['magnolia']);
+/** Leaf color (a factor, linear): the leaf atlases are about half as light as street trees in photographs, and too green. */
+const LEAF_COLOR = Object.freeze({ broadleaf: [1.75, 1.45, 1.6], magnolia: [2.4, 2.2, 2.3], conifer: [1.35, 1.25, 1.3] });
+const leafColor = (name) => LEAF_COLOR[name.split('-')[0]];
+
+/** The generated crown that stands in for a model that did not load. */
+const STAND_IN = Object.freeze({ 'broadleaf-round': 'round', 'broadleaf-spreading': 'spreading', 'broadleaf-upright': 'upright', 'broadleaf-young': 'young', magnolia: 'round' });
 
 /** Geometry of one tree file: nodes "bark" and "leaves", attributes POSITION, NORMAL, TEXCOORD_0, COLOR_0. */
 export function readTreeGlb(buffer) {
@@ -88,10 +104,30 @@ export function installStreetCrowns(foliage, root, options = {}) {
   };
   const castShadow = options.shadows !== false;
   const leaf = { leafMap: map('leaf-atlas-broadleaf.webp', true), leafNormalMap: map('leaf-atlas-broadleaf-normal.webp', false) };
-  for (const [species, habits] of Object.entries(GENERATED)) {
+  const bark = () => ({ barkMap: map('bark-smooth.webp', true, true), barkNormalMap: map('bark-smooth-normal.webp', false, true) });
+  const pictures = options.cards !== false && options.models !== false && typeof fetch === 'function';
+  /** Step 1 for one species with pictures: the forms of the models, so a tree keeps its form when its model arrives. */
+  const generated = (species, names, waiting) => foliage.setCrowns(Number(species), {
+    variants: names.map((name) => ({ heights: TREE_HEIGHTS[name], ...Object.fromEntries(['near', 'far'].map((level) => [level,
+      STAND_IN[name] ? streetCrownV2(STAND_IN[name], level === 'far') : createFoliagePrototype(1, level === 'far')])) })),
+    ...(species === '1' ? {} : leaf), ...bark(), castShadow, waiting,
+  });
+  if (pictures) {
+    for (const [species, names] of Object.entries(TREE_MODELS)) {
+      generated(species, names, true);
+      foliage.setCards(Number(species), names.map((name) => {
+        const { box, crownDiameter } = PICTURES[name], picture = (kind) => map(`tree-pictures/${name}-${kind}.webp`, false);
+        // (a material for each species: the radii of its fade are its own)
+        const card = treeCardFromFiles(box, picture('color'), picture('normal'), { name: 'street ' + name, tone: 1, look: { through: 1, wrap: 0.5, sky: name.startsWith('conifer') ? 3.4 : 3 } });
+        card.material.color.setRGB(...leafColor(name), 'srgb-linear');
+        return { geometry: card.geometry, material: card.material, height: box.high, ready: card.ready, uses: usesCard,
+          widthScale: REFERENCE_DIAMETER[species] && crownDiameter ? REFERENCE_DIAMETER[species] / crownDiameter : undefined };
+      }), { soft: true });
+    }
+  } else for (const [species, habits] of Object.entries(GENERATED)) {
     foliage.setCrowns(Number(species), {
       variants: habits.map((habit) => ({ near: streetCrownV2(habit, false), far: streetCrownV2(habit, true) })),
-      ...leaf, barkMap: map('bark-smooth.webp', true, true), barkNormalMap: map('bark-smooth-normal.webp', false, true), castShadow,
+      ...leaf, ...bark(), castShadow,
     });
   }
   if (options.models === false || typeof fetch !== 'function') return Promise.resolve(false);
@@ -108,10 +144,10 @@ export function installStreetCrowns(foliage, root, options = {}) {
     const variants = await Promise.all(names.map(async (name) => {
       const [hero, near, far] = await Promise.all([tree(name), tree(name + '_lod1'), tree(name + '_lod2')]);
       return {
-        hero: { bark: hero.bark, leaves: hero.leaves }, near: { bark: near.bark, leaves: near.leaves }, far: { bark: far.bark, leaves: far.leaves },
+        hero: { bark: hero.bark, leaves: hero.leaves }, near: { bark: pictures && OWN_WOOD.has(name) ? hero.bark : near.bark, leaves: near.leaves }, far: { bark: far.bark, leaves: far.leaves },
         barkMap: map(hero.images.bark.map, true, true), barkNormalMap: map(hero.images.bark.normalMap, false, true),
         leafFile: hero.images.leaves,
-        heights: TREE_HEIGHTS[name],
+        heights: TREE_HEIGHTS[name], leafColor: leafColor(name),
         widthScale: REFERENCE_DIAMETER[species] && hero.extras.crownDiameter ? REFERENCE_DIAMETER[species] / hero.extras.crownDiameter : undefined,
       };
     }));
@@ -120,6 +156,10 @@ export function installStreetCrowns(foliage, root, options = {}) {
       variants, leafMap: map(first.map, true), leafNormalMap: map(first.normalMap, false),
       frontAndBackFaces: true, castShadow,
     });
-  });
+  }).map((job, i) => job.catch((error) => {
+    // Without its models a species keeps the generated crowns, near and far.
+    if (pictures) generated(...Object.entries(TREE_MODELS)[i], false);
+    throw error;
+  }));
   return Promise.all(jobs).then(() => true, (error) => { console.warn(`[trees] models not used (${error instanceof Error ? error.message : String(error)})`); return false; });
 }

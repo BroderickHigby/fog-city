@@ -11,7 +11,8 @@ import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { cullInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { readTreeGlb } from '../street-canopy/tree-crowns.js';
-import { leafLook, bendLeafNormals } from '../../src/render/leaf-look.ts';
+import { createTreeCard, treeCardCamera, usesCard } from '../landscape/tree-cards.js';
+import { leafLook, leafGrade, bendLeafNormals } from '../../src/render/leaf-look.ts';
 import { DATA, plantTrees, pathRibbons, stripXZ, benches, lamps as lampSites, bins as binSites, bounds, COURTS, PLAYGROUND, TOILETS, MONUMENT, FOUNTAINS, siteHash, curbClearance, facePath } from './site.mjs';
 import { eucalyptus } from './eucalyptus.mjs';
 import { monument, hoop, playground, restroom, fountain } from './features.js';
@@ -61,7 +62,7 @@ export function lawnMaterial(texture, detail) {
   return mat;
 }
 
-export function createPanhandle(scene, ground) {
+export function createPanhandle(scene, ground, { low = false } = {}) {
   const root = new T.Group(); root.name = 'Panhandle';
   // Trees, far trees, furniture and lamp pools are culled per instance and per pass at each screen render
   // (src/render/pass-cull.ts), with bounds per instance and normal frustum culling; the distance rules here stay.
@@ -272,7 +273,7 @@ export function createPanhandle(scene, ground) {
     const [cypress, pine, spread, round] = await Promise.all(['conifer-cypress', 'conifer-pine', 'broadleaf-spreading', 'broadleaf-round'].map(model));
     // tree-leaves (2026-11-30): the shared leaf look (src/render/leaf-look.ts): light through the leaf, little sky
     // sheen, alpha to coverage, crown-volume normals. A softer normal map: the crown normal carries the shading.
-    const leafMat = (file, normal, tint, look = {}) => { const m = leafLook(new T.MeshStandardMaterial({ map: vegTex(file, true, false), normalMap: vegTex(normal, false, false), normalScale: new T.Vector2(0.45, 0.45), vertexColors: true, alphaTest: 0.42, side: T.DoubleSide, roughness: 0.9, color: tint }), look); m.forceSinglePass = true; return m; };
+    const leafMat = (file, normal, tint, look = {}) => { const m = leafLook(new T.MeshStandardMaterial({ map: vegTex(file, true, false), normalMap: vegTex(normal, false, false), normalScale: new T.Vector2(0.45, 0.45), vertexColors: true, alphaTest: 0.42, side: T.DoubleSide, roughness: 0.9, color: tint }), { grade: leafGrade(file), ...look }); m.forceSinglePass = true; return m; };
     const barkMat = (file, normal) => new T.MeshStandardMaterial({ map: vegTex(file, true), normalMap: vegTex(normal, false), vertexColors: true, roughness: 0.95 });
     const fromGlb = (lods, leaf, bark) => lods.map((l) => ({ bark: l.bark, leaves: l.leaves, barkMat: bark ?? barkMat(l.images.bark.map, l.images.bark.normalMap), leafMat: leaf ?? leafMat(l.images.leaves.map, l.images.leaves.normalMap, 0xffffff) }));
     const geo = (o) => { const g = new T.BufferGeometry(); for (const k of ['position', 'normal', 'uv', 'color']) g.setAttribute(k, new T.BufferAttribute(o[k], k === 'uv' ? 2 : 3)); g.setIndex(new T.BufferAttribute(o.index, 1)); g.computeBoundingSphere(); g.computeBoundingBox(); return g; };
@@ -280,8 +281,8 @@ export function createPanhandle(scene, ground) {
     const eucBark = barkMat('bark-plane.webp', 'bark-plane-normal.webp'), eucLeaf = leafMat('leaf-atlas-broadleaf.webp', 'leaf-atlas-broadleaf-normal.webp', 0xc9d4b2);
     const eucVariants = [0, 1, 2].map((v) => ['hero', 'near'].map((lv) => { const e = eucalyptus(v, lv, 36); return { bark: geo(e.bark), leaves: bendLeafNormals(geo(e.leaves), { amount: 0.45, occlusion: 0.3 }), barkMat: eucBark, leafMat: eucLeaf }; }));
     // Monterey cypress is dark, but not black-green: lift it and let the sun through its outer sprays
-    const cyprLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xb9c9a6, { through: 0.9, sky: 2.4 });
-    const pineLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xd2dcbc, { through: 0.9, sky: 2.4 });
+    const cyprLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xb9c9a6, { sky: 2.4 });
+    const pineLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xd2dcbc, { sky: 2.4 });
     for (const lods of [cypress, pine, spread, round]) for (const l of lods) bendLeafNormals(l.leaves);
     const species = [eucVariants, [fromGlb(cypress, cyprLeaf)], [fromGlb(pine, pineLeaf)], [fromGlb(spread), fromGlb(round)]];
     // each variant's native height (from its hero level)
@@ -290,7 +291,7 @@ export function createPanhandle(scene, ground) {
       return { lods, height: box.max.y - Math.max(0, box.min.y) };
     }));
     const fills = new Map();
-    const fillMat = (m) => { if (!fills.has(m)) { const f = leafLook(new T.MeshStandardMaterial({ map: m.map, normalMap: m.normalMap, normalScale: m.normalScale, vertexColors: true, alphaTest: 0.42, side: T.DoubleSide, roughness: 0.95, color: m.color.clone().multiplyScalar(0.62) }), { through: 0.35, wrap: 0.3 }); f.forceSinglePass = true; fills.set(m, f); } return fills.get(m); };
+    const fillMat = (m) => { if (!fills.has(m)) { const f = leafLook(new T.MeshStandardMaterial({ map: m.map, normalMap: m.normalMap, normalScale: m.normalScale, vertexColors: true, alphaTest: 0.42, side: T.DoubleSide, roughness: 0.95, color: m.color.clone().multiplyScalar(0.62) }), { through: 0.35, wrap: 0.3, grade: m.userData.fcLeafGrade }); f.forceSinglePass = true; fills.set(m, f); } return fills.get(m); };
     treeSet = { sets, meshes: [] };
     const cap = new Map();
     for (const t of trees) { const v = t[5] % sets[t[2]].length; const k = t[2] + ':' + v; cap.set(k, (cap.get(k) ?? 0) + 1); }
@@ -308,6 +309,19 @@ export function createPanhandle(scene, ground) {
         return { bark, leaves, leaves2 };
       });
     });
+    // beyond NEAR_M: a picture of the near model (tree-cards.js); from high above, the lobes below
+    if (!low) {
+      for (const [s, variants] of sets.entries()) variants.forEach((variant, v) => {
+        if (!variant.mesh) return;
+        const lod = variant.lods[0], inner = variant.lods[Math.min(1, variant.lods.length - 1)].leaves;
+        const parts = [{ geometry: lod.bark, material: lod.barkMat, shade: 0.6 }, { geometry: lod.leaves, material: lod.leafMat }];
+        if (s !== 0) parts.push({ geometry: inner.clone().applyMatrix4(new T.Matrix4().compose(new T.Vector3(0, -variant.height * 0.05, 0), new T.Quaternion().setFromAxisAngle(yAxis, 1.9), new T.Vector3(0.84, 0.92, 0.84))), material: fillMat(lod.leafMat) });
+        variant.card = createTreeCard(parts, { name: `panhandle ${s}.${v}`, tone: 1, look: { through: 1, wrap: 0.5, sky: s === 1 || s === 2 ? 2.4 : 1 } });
+        const n = variant.mesh[0].bark.instanceMatrix.count, m = variant.cardMesh = new T.InstancedMesh(variant.card.geometry, variant.card.material, n);
+        m.count = 0; m.visible = false; m.frustumCulled = false; m.name = `Panhandle tree ${s}.${v} card`; root.add(m); cull(m);
+      });
+      root.add(treeCardCamera(() => { lastEye = null; }));
+    }
     // far level: two or three shaded crown lobes and a trunk per tree, one draw each for the park
     const lobe = new T.IcosahedronGeometry(1, 1), lp = lobe.getAttribute('position'), shade = [];
     for (let i = 0; i < lp.count; i++) { const y = lp.getY(i), n = 0.68 + 0.3 * (y * 0.5 + 0.5) + 0.06 * Math.sin(lp.getX(i) * 9 + lp.getZ(i) * 7); shade.push(n, n, n); }
@@ -346,6 +360,7 @@ export function createPanhandle(scene, ground) {
   function bucketTrees(eye) {
     if (!treeSet) return;
     for (const variants of treeSet.sets) for (const v of variants) if (v.mesh) for (const l of v.mesh) { l.bark.count = 0; l.leaves.count = 0; if (l.leaves2) l.leaves2.count = 0; }
+    for (const variants of treeSet.sets) for (const v of variants) if (v.cardMesh) v.cardMesh.count = 0;
     if (treeSet.far) { treeSet.far.lobes.count = 0; treeSet.far.trunks.count = 0; }
     const seen = [0, 0, 0];
     for (const t of trees) {
@@ -354,10 +369,12 @@ export function createPanhandle(scene, ground) {
       const y = ground(x, z), d = Math.hypot(x - eye.x, y + h * 0.4 - eye.y, z - eye.z);
       const level = d < HERO_M ? 0 : d < NEAR_M ? 1 : d < TREE_FAR_M ? 2 : -1;
       if (level < 0) continue;
-      if (level === 2) { if (treeSet.far) farTree(t, y); seen[2]++; continue; }
+      const card = level === 2 && v.card?.ready() && usesCard(eye.y, y, h, Math.hypot(x - eye.x, z - eye.z));
+      if (level === 2 && !card) { if (treeSet.far) farTree(t, y); seen[2]++; continue; }
       const k = h / v.height, w = k * crown;
       q.setFromAxisAngle(yAxis, (seed % 628) / 100);
       mtx.compose(pos.set(x, y - 0.15, z), q, scl.set(w, k, w));
+      if (card) { v.cardMesh.setColorAt(v.cardMesh.count, crownTint(seed)); v.cardMesh.setMatrixAt(v.cardMesh.count++, mtx); seen[2]++; continue; }
       const m = v.mesh[level];
       m.bark.setMatrixAt(m.bark.count, mtx); m.leaves.setMatrixAt(m.leaves.count, mtx);
       m.leaves.setColorAt(m.leaves.count, crownTint(seed));
@@ -369,6 +386,7 @@ export function createPanhandle(scene, ground) {
       }
     }
     for (const variants of treeSet.sets) for (const v of variants) if (v.mesh) for (const l of v.mesh) { for (const m of [l.bark, l.leaves, l.leaves2]) if (m) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.visible = m.count > 0; } }
+    for (const variants of treeSet.sets) for (const v of variants) if (v.cardMesh) { const m = v.cardMesh; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.visible = m.count > 0; }
     if (treeSet.far) { const { lobes, trunks } = treeSet.far; for (const m of [lobes, trunks]) { m.instanceMatrix.needsUpdate = true; m.visible = m.count > 0; } if (lobes.instanceColor) lobes.instanceColor.needsUpdate = true; }
     info.visibleTrees = seen;
   }

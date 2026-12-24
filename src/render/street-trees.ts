@@ -496,7 +496,8 @@ function modelPalms(models: PalmModelSet, trees: readonly RenderTreeRecord[], cl
     // The same lean, girth, crown scale and spread as the procedural palms (palmMatrices).
     q.setFromAxisAngle(up, v * Math.PI * 2).multiply(lean.setFromAxisAngle(side, (v - 0.5) * 0.12));
     // Fan palms without a surveyed trunk are the booted plaza palms: 0.6 to 0.7 m over the leaf bases.
-    const girth = trunkDiameter ? trunkDiameter / 0.40 : fan ? 1.6 : 0.8 + Math.min(1.6, h / 12);
+    // A survey measures a date palm's wood; the cut leaf bases round it add about a fifth.
+    const girth = trunkDiameter ? trunkDiameter / 0.40 * (fan ? 1 : 1.2) : fan ? 1.6 : 0.8 + Math.min(1.6, h / 12);
     const crownHash = hashId(`palm-crown:${id}`);
     const spread = ((crownHash % 997) / 996 - 0.5) * 0.20 + 1;
     const k = Math.min(h / 6, 0.75 + Math.min(0.7, h / 20));
