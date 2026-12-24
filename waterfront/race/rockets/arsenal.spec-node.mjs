@@ -1,7 +1,7 @@
 // Rockets (arsenal.mjs): firing, lock-on, hits, bursts, what a blast does, and people kept safe.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createArsenal, stepArsenal, fire, lockOn, blastAt, launcherHud, ROCKET, BLAST } from './arsenal.mjs';
+import { createArsenal, stepArsenal, fire, lockOn, blastAt, verdict, launcherHud, ROCKET, BLAST } from './arsenal.mjs';
 
 const car = (key, x, z, heading = 0, extra = {}) => ({ key, x, y: 0, z, heading, speed: 0, half: { x: .95, y: .75, z: 2.3 }, mass: 1500, ...extra });
 const run = (a, ctx, ticks) => { const all = { events: [], blasts: [] }; for (let i = 0; i < ticks; i++) { const r = stepArsenal(a, ctx(i)); a = r.arsenal; all.events.push(...r.events); all.blasts.push(...r.blasts); } return { a, ...all }; };
@@ -94,4 +94,37 @@ test('a rocket that meets a wall bursts at the wall, so a person beyond it is ju
 test('the same burst throws a heavy car slower than a light one', () => {
   const car = (mass) => blastAt({ x: 0, y: 0, z: 0 }, [{ key: 'a', x: 4, y: 0, z: 0, heading: 0, mass, half: { x: .95, y: .75, z: 2.2 } }])[0].kick;
   assert.ok(Math.abs(car(2800).y * 2 - car(1400).y) < 1e-9 && Math.abs(car(2800).x * 2 - car(1400).x) < 1e-9);
+});
+
+test('a direct hit of the player puts a rival out; a rival\'s rocket only at the second; never over a third of the field', () => {
+  const hit = { key: 'race:moss', by: 'race:kit', outcome: 'explode', struck: true }, field = 23;
+  assert.equal(verdict(hit, { taken: 0, out: 0, field }).outcome, 'flip');
+  assert.equal(verdict(hit, { taken: 1, out: 0, field }).outcome, 'explode');
+  assert.equal(verdict({ ...hit, by: 'player' }, { taken: 0, out: 0, field }).outcome, 'explode');
+  assert.equal(verdict({ ...hit, by: 'player' }, { taken: 0, out: 6, field }).outcome, 'explode');
+  assert.equal(verdict({ ...hit, by: 'player' }, { taken: 3, out: 7, field }).outcome, 'flip', 'seven of 23 are out');
+  assert.equal(verdict({ ...hit, by: 'player', struck: false }, { taken: 3, out: 0, field }).outcome, 'flip', 'a car beside the burst drives on');
+  assert.equal(verdict({ ...hit, by: 'player' }, { out: 0, field: 1 }).outcome, 'explode', 'a duel');
+  const own = { key: 'player', by: 'race:kit', outcome: 'explode', struck: true };
+  assert.equal(verdict(own, { field }), own);
+});
+
+test('after a blast on his car the player is spared: no rival aims at him, and they still fire at each other', () => {
+  const at = (key, z) => ({ key, x: 0, y: 0, z, heading: 0, speed: 0 });
+  const run = (cars, spare) => {
+    let a = createArsenal({ seed: 4 }), n = 0;
+    for (let i = 0; i < 60 * 240; i++) { const r = stepArsenal(a, { dt: 1 / 60, cars, racing: true, rivals: ['race:kit'], spare }); a = r.arsenal; n += r.events.filter((e) => e.type === 'fire').length; }
+    return n;
+  };
+  assert.ok(run([at('race:kit', 40), at('player', 0)], false) > 0);
+  assert.equal(run([at('race:kit', 40), at('player', 0)], true), 0);
+  assert.ok(run([at('race:kit', 40), at('race:moss', 0)], true) > 0);
+});
+
+test('a car whose place or speed is no number fires no rocket, draws none and moves no other car', () => {
+  const lost = [car('race:dax', NaN, NaN, NaN, { speed: NaN }), car('race:moss', 0, 40, 0, { speed: NaN })], me = car('player', 0, 0), hana = car('race:hana', 1, -45);
+  const { events, blasts } = run(createArsenal({ seed: 4 }), (i) => ({ dt: 1 / 60, cars: [...lost, me, hana], racing: true, ground: () => 0, fire: i % 600 === 0 ? { player: true } : {}, rivals: ['race:dax', 'race:moss', 'race:hana'] }), 60 * 60);
+  assert.ok(events.some((e) => e.type === 'burst'), 'the player still fires');
+  assert.ok(events.every((e) => e.by === undefined || !lost.some((c) => c.key === e.by)), 'the lost cars do not');
+  for (const b of blasts) assert.ok([b.kick.x, b.kick.y, b.kick.z, b.spin.x, b.spin.y, b.spin.z].every(Number.isFinite), JSON.stringify(b));
 });

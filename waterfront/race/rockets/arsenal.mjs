@@ -28,6 +28,8 @@ export const ROCKET = Object.freeze({
   /** A rival's launcher (it fires only at the car ahead, now and then). */
   // (a 24-car field: .35 a second each blew up 14 cars in the first 20 s of the opening race, 2026-12-23)
   rival: Object.freeze({ rounds: 1, most: 1, reload: 30, gap: 10, range: [14, 75], cone: .1, chance: .05, after: 10 }),
+  /** s after a blast on the player's car in which no rival aims at it (five hits in one race cost him 24 s, 2026-12-24). */
+  spare: 20,
 });
 export const BLAST = Object.freeze({
   /** m: cars this close explode; cars within `reach` flip (or, far out, get shoved). */
@@ -38,6 +40,20 @@ export const BLAST = Object.freeze({
   /** m/s given to a car at the burst's middle: up and away; the spin, rad/s. */
   up: Object.freeze({ explode: 9.5, flip: 6.2 }), away: Object.freeze({ explode: 6.5, flip: 6 }), spin: Object.freeze({ explode: 3.4, flip: 2.6 }),
 });
+
+/** Who is out of a race after a blast: at most `most` of the rivals, and a rival's rocket only at a car's `hits`th direct hit. */
+// (every direct hit put its car out: 12 to 16 of 23 rivals in each of 14 bot races, 2026-12-24, so a place was won by staying
+// whole. Now most hits cost a rival the seconds of a flip and the way back up; a race of 24 loses 7 cars at most)
+export const OUT = Object.freeze({ most: 1 / 3, hits: 2 });
+/**
+ * The blast as the race takes it: an 'explode' stays one when it puts the car out, else it is a 'flip' (as hard a throw, but he
+ * drives on). `taken`: direct hits the car took before this one, `out` rivals out so far, `field` the rivals at the start.
+ */
+export function verdict(b, { taken = 0, out = 0, field = 0 } = {}) {
+  if (b.outcome !== 'explode' || b.key === 'player') return b;
+  const last = b.struck && (b.by === 'player' || taken + 1 >= OUT.hits) && out < Math.max(1, Math.floor(field * OUT.most));
+  return last ? b : { ...b, outcome: 'flip' };
+}
 
 /** A seeded sequence in [0, 1) (mulberry32). */
 export function seq(seed) {
@@ -53,6 +69,7 @@ export function seq(seed) {
 
 const fwd = (heading) => ({ x: Math.sin(heading), z: -Math.cos(heading) });
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const placed = (c) => Number.isFinite(c.x + c.z + c.heading + (c.speed ?? 0));
 
 /** A launcher: { rounds, most, reload (s to the next round), gap (s to the next launch) }. */
 export const launcher = (kind) => ({ rounds: ROCKET[kind].rounds, most: ROCKET[kind].most, reload: ROCKET[kind].reload, gap: 0, kind });
@@ -114,11 +131,12 @@ function crosses(p, q, c) {
  * One tick. ctx: { dt, cars: [{ key, x, y, z, heading, speed, half, mass, loose?, ghost? }], ground(x, z),
  * world (the sim's, for walls; optional), people(point) ([{ x, z }] near a point; optional), fire:
  * { [key]: true } (who pulls the trigger this tick: the player's button), rivals: [keys] (who may
- * choose to fire), racing }. Returns { arsenal, events: [{ type: 'fire' | 'burst' | 'pop', ... }],
+ * choose to fire), racing, spare (no rival aims at the player now) }. Returns { arsenal, events: [{ type: 'fire' | 'burst' | 'pop', ... }],
  * blasts: [{ key, outcome: 'explode' | 'flip' | 'shove', kick: { x, y, z } (m/s), spin: { x, y, z } (rad/s), by }] }.
  */
 export function stepArsenal(a0, ctx) {
-  const dt = ctx.dt ?? 1 / 60, cars = ctx.cars ?? [], events = [], blasts = [];
+  // (a car whose place is no number neither fires nor is a target: its rocket would burst nowhere and move every car there is)
+  const dt = ctx.dt ?? 1 / 60, cars = (ctx.cars ?? []).filter(placed), events = [], blasts = [];
   const rand = seq((a0.rand + a0.tick * 2654435761) >>> 0);
   let a = { ...a0, tick: a0.tick + 1, racingTicks: (a0.racingTicks ?? 0) + (ctx.racing ? 1 : 0), launchers: { ...a0.launchers } };
   // (launchers reload and cool)
@@ -138,7 +156,7 @@ export function stepArsenal(a0, ctx) {
       if (a.launches > before) events.push({ type: 'fire', by: k, rocket: a.rockets[a.rockets.length - 1].id });
     }
     // (a rival fires now and then at a car close ahead in its sights)
-    const r = ROCKET.rival;
+    const r = ROCKET.rival, marks = ctx.spare ? cars.filter((c) => c.key !== 'player') : cars;
     // (not in the opening seconds, while the whole field is still bunched up)
     for (const k of a.racingTicks * dt >= r.after ? ctx.rivals ?? [] : []) {
       const c = byKey.get(k);
@@ -146,11 +164,11 @@ export function stepArsenal(a0, ctx) {
       const l = a.launchers[k] ?? launcher('rival');
       a.launchers[k] = l;
       if (l.rounds < 1 || l.gap > 0) continue;
-      const t = lockOn(c, cars, r.cone, r.range[1]);
+      const t = lockOn(c, marks, r.cone, r.range[1]);
       if (!t || Math.hypot(t.x - c.x, t.z - c.z) < r.range[0]) continue;
       // (a chance per second, so a car in its sights is not hit at once)
       if (rand() > r.chance * dt) continue;
-      a = fire(a, c, cars, 'rival');
+      a = fire(a, c, marks, 'rival');
       events.push({ type: 'fire', by: k, rocket: a.rockets[a.rockets.length - 1].id, at: t.key });
     }
   }
@@ -234,7 +252,7 @@ export function blastAt(at, cars, struck = null, by = null, rand = seq(1)) {
     const roll = side * w, pitch = (rand() - .5) * w * .9, yaw = (rand() - .5) * w * .6;
     // (a roll is about the forward axis, a pitch about the right axis: world vectors)
     const rx = -f.z, rz = f.x;
-    out.push({ key: c.key, outcome, by, d,
+    out.push({ key: c.key, outcome, by, d, struck: c.key === struck,
       kick: { x: ux * away * light, y: up * light, z: uz * away * light },
       spin: { x: (f.x * roll + rx * pitch) * light, y: yaw * light, z: (f.z * roll + rz * pitch) * light } });
   }
