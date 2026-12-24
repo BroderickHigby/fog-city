@@ -89,6 +89,12 @@ for s in (-1, 1):
         cut((0, a, 0), (0, 1, 0), lambda f: rear(f) and f.calc_center_median().z > .6)
     cut((s * X_TAIL, 0, 0), (1, 0, 0), lambda f: rear(f) and f.calc_center_median().y < -1.5)
 cut((0, 0, Z_LOW), (0, 0, 1), lambda f: rear(f) and f.calc_center_median().y < -1.55)
+# the diffuser's outer ends hid the rear tyres from behind: it now ends at END, level with their inner side
+END, Z_END = .700, .335
+low_end = lambda f: names[f.material_index] in ('carbon', 'trim_black', 'underbody', 'interior') and f.calc_center_median().y < -1.70 and f.calc_center_median().z < .40
+for s in (-1, 1):
+    cut((s * END, 0, 0), (1, 0, 0), low_end)
+cut((0, 0, Z_END), (0, 0, 1), low_end)
 LAMPS = {'light_stop_cells', 'lamp_red_dark', 'light_taillight', 'light_stop_centre', 'light_reverse', 'plate'}
 # the windscreen: pillars, frame and glass end in one straight cut
 screen = lambda f: f.calc_center_median().z > .97 and -.35 < f.calc_center_median().y < .5
@@ -115,6 +121,8 @@ for f in bm.faces:
         dead.append(f)                                   # the old splitter and its corner blades
     elif m == 'brightwork' and c.y < -1.5:
         dead.append(f)                                   # old exhausts
+    elif low_end(f) and abs(c.x) > END and c.z < Z_END:
+        dead.append(f)                                   # the skin behind the rear tyres
 bmesh.ops.delete(bm, geom=dead, context='FACES')
 bm.to_mesh(body.data)
 bm.free()
@@ -149,6 +157,15 @@ for d in ('door_FL', 'door_FR'):                          # the frame of the old
     bmesh.ops.delete(b, geom=[f for f in b.faces if (M @ f.calc_center_median()).y < 0 and max((M @ v.co).z for v in f.verts) > (.93 if (M @ f.calc_center_median()).y > -.45 else .885)], context='FACES')
     b.to_mesh(O[d].data)
     b.free()
+
+# the headrests stood over the heads: 12 cm lower (into the seat), so the driver shows from behind
+for d in ('bucket_driver', 'bucket_passenger'):
+    M = O[d].matrix_world
+    for v in O[d].data.vertices:
+        at = M @ v.co
+        if at.z > 1.037:
+            at.z -= .125
+            v.co = M.inverted() @ at
 
 # ---- new parts -----------------------------------------------------------------------------------
 parts = []
@@ -232,7 +249,7 @@ def deck_z(x, y, ye):
     run = np.clip((y - Y_FRONT) / (-1.50 - Y_FRONT), 0, 1)
     w = .215 - .10 * run
     d = np.clip(np.abs(np.abs(x) - (.375 + .02 * run)) / w, 0, 1)
-    return z + .205 * (1 - run) ** 1.25 * (1 + .9 * run) * (1 - d ** 2.4) ** 1.5
+    return z + .150 * (1 - run) ** 1.25 * (1 + .9 * run) * (1 - d ** 2.4) ** 1.5
 
 
 vent = lambda y: np.interp(-y, [.70, 1.46], [.135, .285])
@@ -289,7 +306,7 @@ wall = np.stack([front, front + [0, .012, -.010], front + [0, .018, -.05], np.co
 grid('rear_wall', wall, 'interior', sharp=35)
 for s in (-1, 1):
     a = np.linspace(0, math.pi, 25)
-    path = np.column_stack([s * .375 + .150 * np.cos(a), np.full(25, Y_FRONT + .055), .93 + .215 * np.sin(a) ** .62])
+    path = np.column_stack([s * .375 + .150 * np.cos(a), np.full(25, Y_FRONT + .055), .93 + .145 * np.sin(a) ** .62])
     sweep('hoop', path, rounded(.034, .034, .5, 3), 'brightwork', up=(0, 1, 0))
 
 # the ducktail's edge and the tail panel
@@ -351,6 +368,12 @@ for x in (-.66, -.48, -.30, .30, .48, .66):
     fin = [(x, y1 + .40, .105), (x, y1 + .00, .115), (x, y1 - .035, .16), (x, y1 + .010, .33), (x, y1 + .40, .22)]
     V = [(p[0] + d, p[1], p[2]) for d in (-.005, .005) for p in fin]
     add('fin', V, [(0, 1, 2, 3, 4), (9, 8, 7, 6, 5)] + [(i, (i + 1) % 5, (i + 1) % 5 + 5, i + 5) for i in range(5)], 'carbon', flat=True)
+
+for s in (-1, 1):                                        # the diffuser's end plates, beside the tyres
+    y1 = float(paint_back(END - .01, .40))
+    side = [(y1 + .015, Z_END), (y1 + .030, .24), (y1 + .060, .125), (-1.62, .125), (-1.62, Z_END)]
+    V = [(s * (END + d), y, z) for d in (-.006, .006) for y, z in side]
+    add('end_plate', V, [(0, 1, 2, 3, 4), (9, 8, 7, 6, 5)] + [(i, (i + 1) % 5, (i + 1) % 5 + 5, i + 5) for i in range(5)], 'carbon', flat=True)
 
 # ---- black openings, laid over the skin: nose, doors, tail corners ----------------------------
 def skin(o):
