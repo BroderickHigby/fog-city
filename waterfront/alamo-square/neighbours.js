@@ -11,8 +11,9 @@
 import * as T from 'three';
 import data from './neighbours.json' with { type: 'json' };
 import { Mesher, rgb, tone } from './mesher.js';
-import { PAT, buildMeshes } from './materials.js';
+import { PAT, meshSteps } from './materials.js';
 import { Face, rake, column } from './facade.js';
+import { runSteps } from '../air-perf/steps.mjs';
 
 const SCHEMES = [
   ['#7f8b78', '#ece5d2', '#4b3a2c', '#5e6a55'], ['#b3a07a', '#efe6cf', '#7b3a2a', '#8a7353'], ['#8e9aa1', '#eeeeea', '#2f4256', '#6f7f8a'],
@@ -233,7 +234,7 @@ function sideFrame(side, s0, s1) {
 }
 
 /** All far-side houses, in chunks of about six with a near and a far tier each. */
-export function createNeighbours(materials, ground, { shadows = true } = {}) {
+export function* neighboursSteps(materials, ground, { shadows = true } = {}) {
   const group = new T.Group(); group.name = 'Alamo Square, Fulton, Scott and Hayes houses';
   const chunks = new Map();
   let nearTriangles = 0, farTriangles = 0;
@@ -247,6 +248,7 @@ export function createNeighbours(materials, ground, { shadows = true } = {}) {
   });
   for (const ch of chunks.values()) { const x = ch.xs / ch.n, z = ch.zs / ch.n; ch.origin = [x, ground(x, z), z]; }
   for (const { id, d0, d1, h, key, f } of lots) {
+    yield;
     const ch = chunks.get(key);
     const W = f.width, D = Math.max(10, d1 - 8.5), setback = Math.max(0, d0 - 8.5);
     const rand = (() => { let s = Math.floor(hash(id) * 4294967296) >>> 0; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); })();
@@ -263,8 +265,8 @@ export function createNeighbours(materials, ground, { shadows = true } = {}) {
   const lods = [];
   for (const [key, ch] of chunks) {
     const nearG = new T.Group(), farG = new T.Group();
-    nearTriangles += buildMeshes(nearG, ch.near, materials, 'Alamo Square neighbours ' + key, { shadows });
-    farTriangles += buildMeshes(farG, ch.far, materials, 'Alamo Square neighbours far ' + key, { shadows: false });
+    nearTriangles += yield* meshSteps(nearG, ch.near, materials, 'Alamo Square neighbours ' + key, { shadows });
+    farTriangles += yield* meshSteps(farG, ch.far, materials, 'Alamo Square neighbours far ' + key, { shadows: false });
     const lod = new T.LOD(); lod.name = 'Alamo Square neighbours ' + key;
     lod.position.set(ch.origin[0], ch.origin[1], ch.origin[2]);
     lod.addLevel(nearG, 0); lod.addLevel(farG, NEAR_M);
@@ -272,3 +274,5 @@ export function createNeighbours(materials, ground, { shadows = true } = {}) {
   }
   return { group, ids: data.houses.map((r) => r[0]), info: () => ({ houses: data.houses.length, chunks: chunks.size, nearTriangles, farTriangles }) };
 }
+/** createNeighbours, all its steps at once. */
+export function createNeighbours(...args) { return runSteps(neighboursSteps(...args)); }

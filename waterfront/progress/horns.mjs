@@ -37,6 +37,41 @@ export const HORN_SOUNDS = Object.freeze({
     { at: .18, len: .16, hz: [659, 1318], wave: 'square', gain: .35, attack: .005, release: .04 },
     { at: .36, len: .16, hz: [784, 1568], wave: 'square', gain: .35, attack: .005, release: .04 },
     { at: .54, len: .42, hz: [1046, 2092], wave: 'square', gain: .35, attack: .005, release: .15 }] }),
+  // ---- the earned horns (catalog.mjs: never sold)
+  // (a short low click, then a bright inharmonic bell that rings out: a cash drawer)
+  'tip-jar': Object.freeze({ loop: false, seconds: .9, notes: [
+    { at: 0, len: .08, hz: [1046, 2093], wave: 'square', gain: .22, attack: .002, release: .05 },
+    { at: .06, len: .82, hz: [2637, 3990, 5310], wave: 'sine', gain: .5, attack: .002, release: .74 }] }),
+  // (two rising sine chirps and a small closing boop: friendly, electronic, nobody's film robot)
+  'robot-small-talk': Object.freeze({ loop: false, seconds: .75, notes: [
+    { at: 0, len: .14, hz: [740, 1480], wave: 'sine', gain: .5, bend: 2200, attack: .005, release: .04 },
+    { at: .2, len: .2, hz: [988, 1976], wave: 'sine', gain: .5, bend: 2600, attack: .005, release: .06 },
+    { at: .5, len: .13, hz: [1480, 2960], wave: 'tri', gain: .32, attack: .004, release: .06 }] }),
+  // (one long ping that dies away, and its faint echo)
+  'sonar-ping': Object.freeze({ loop: false, seconds: 1.6, notes: [
+    { at: 0, len: 1.2, hz: [1175, 2350], wave: 'sine', gain: .6, attack: .003, release: 1.1 },
+    { at: .86, len: .7, hz: [1175, 2350], wave: 'sine', gain: .17, attack: .003, release: .65 }] }),
+  // (two saws a semitone apart: they beat against each other, as an old horn does; held, it goes on)
+  'human-error': Object.freeze({ loop: true, seconds: .7, notes: [{ at: 0, len: .7, hz: [207, 221, 414], wave: 'saw', gain: .5, attack: .03, release: .06 }] }),
+  // (a honk, then three answers, each later, softer and duller: the valleys took the edge off)
+  'hilltop-echo': Object.freeze({ loop: false, seconds: 1.5, notes: [
+    { at: 0, len: .28, hz: [440, 554], wave: 'square', gain: .5, attack: .01, release: .05 },
+    { at: .4, len: .28, hz: [440, 554], wave: 'tri', gain: .3, attack: .02, release: .08 },
+    { at: .77, len: .28, hz: [440, 554], wave: 'tri', gain: .14, attack: .03, release: .1 },
+    { at: 1.12, len: .28, hz: [440, 554], wave: 'tri', gain: .06, attack: .03, release: .12 }] }),
+  // (a dial tone, three keypad tones, the answer tone, the warble of two modems agreeing, a falling squeal)
+  'dial-up': Object.freeze({ loop: false, seconds: 1.6, notes: [
+    { at: 0, len: .2, hz: [350, 440], wave: 'sine', gain: .45, attack: .01, release: .03 },
+    { at: .24, len: .06, hz: [697, 1209], wave: 'sine', gain: .45, attack: .003, release: .01 },
+    { at: .32, len: .06, hz: [770, 1336], wave: 'sine', gain: .45, attack: .003, release: .01 },
+    { at: .4, len: .06, hz: [852, 1477], wave: 'sine', gain: .45, attack: .003, release: .01 },
+    { at: .5, len: .3, hz: [2100], wave: 'sine', gain: .38, attack: .01, release: .03 },
+    ...[0, 1, 2, 3, 4, 5, 6, 7].map((k) => ({ at: .84 + k * .06, len: .055, hz: k % 2 ? [1800, 900] : [1200, 2400], wave: 'square', gain: .26, attack: .003, release: .01 })),
+    { at: 1.36, len: .22, hz: [600, 1200, 1800], wave: 'saw', gain: .3, bend: -600, attack: .005, release: .1 }] }),
+  // (a short ding and a longer, higher one)
+  'push-alert': Object.freeze({ loop: false, seconds: .7, notes: [
+    { at: 0, len: .12, hz: [1568, 3136], wave: 'tri', gain: .45, attack: .003, release: .08 },
+    { at: .13, len: .5, hz: [2093, 4186], wave: 'tri', gain: .45, attack: .003, release: .44 }] }),
 });
 
 /** The samples of horn `id` at `rate` Hz: { samples (Float32Array, peak 0.9), rate, loop, seconds } or null. */

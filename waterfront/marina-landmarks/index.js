@@ -17,15 +17,15 @@ import * as T from 'three';
 import { STREET_COLORS } from '../fleet-colors.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
 import { Builder, Kit, createMaterials } from './geometry.js';
-import { buildFortMason } from './fort-mason.js';
+import { fortMasonSteps } from './fort-mason.js';
 import { UPPER_MASON_IDS } from './upper-fort-mason.js';
-import { buildAquaticPark, museumStreetSignSlot } from '../aquatic-park/model.js';
+import { aquaticParkSteps, museumStreetSignSlot } from '../aquatic-park/model.js';
 import { addDistantPier, buildMunicipalPier, municipalClosureSlot } from '../aquatic-park/municipal-pier.js';
 import { AQUATIC_IDS } from '../aquatic-park/site.mjs';
 import { museumLettering } from '../aquatic-park/lettering.js';
 import { aquaticLife, createAquaticMaterials, setAquaticNight } from '../aquatic-park/index.js';
 import { buildGrocery, signSlot, lotTreeRecords } from './grocery.js';
-import { buildMoscone } from './moscone.js';
+import { mosconeSteps } from './moscone.js';
 import { buildFitness } from './fitness.js';
 import { buildScottPier } from './scott-pier.js';
 import { pierOutline } from '../harbor-grade/scott-pier.mjs';
@@ -38,6 +38,7 @@ import { PIER_SHEDS, STOREHOUSE_REPLACES, BUILDING_A, GROCERY, GROCERY_LOT, CLUB
 import { parkCars } from './cars.js';
 import { streetGapFn } from './streets.mjs';
 import { REPLACED_BUILDINGS } from './replaced.mjs';
+import { runSteps, stepsOf } from '../air-perf/steps.mjs';
 
 /** Site centres and radii (metres) for distance culling. */
 export const SITES = Object.freeze({
@@ -131,7 +132,7 @@ function facadeLettering(slot, name, { font, fill, width, height }) {
  * Returns { group, sites, replacedBuildings, signSlot, ready, update(car, seconds), setWeather(id),
  * info(), dispose() }.
  */
-export function createMarinaLandmarks(scene, options = {}) {
+export function* marinaLandmarksSteps(scene, options = {}) {
   if (!scene || typeof scene.add !== 'function') throw TypeError('createMarinaLandmarks needs a scene');
   const { world = null, roads = null, waterY = 0, quality = 'high', hideBuildings = null } = options;
   const ground = options.ground ?? (world ? (x, z) => meshGroundHeight(world, x, z) : null);
@@ -143,37 +144,40 @@ export function createMarinaLandmarks(scene, options = {}) {
 
   const group = new T.Group();
   group.name = 'waterfront-marina-landmarks';
+  group.visible = false; // (until it is complete)
   scene.add(group);
   const materials = { ...createMaterials(), ...createShoreMaterials(), ...createAquaticMaterials() };
   // The Scott Street pier deck: weathered timber boards laid across its run, mapped from world x/z.
   useDeckMaps(materials.deck, 'timber', { worldAxis: deckAxis(pierOutline) });
   const sites = {};
   const report = {};
-  const add = (id, build) => {
+  const add = function* (id, build) {
     if (!wanted.has(id)) return;
     const t0 = performance.now();
     const kit = new Kit(materials), near = new Kit(materials);
     const main = new T.Group(), detail = new T.Group();
     main.name = `marina:${id}`;
     detail.name = `marina:${id}:detail`;
-    report[id] = build(kit, near);
-    const triangles = kit.build(main, `marina:${id}`, { shadows }) + near.build(detail, `marina:${id}:detail`, { shadows: false });
+    report[id] = yield* stepsOf(build(kit, near));
+    yield;
+    const triangles = (yield* kit.buildSteps(main, `marina:${id}`, { shadows })) + (yield* near.buildSteps(detail, `marina:${id}:detail`, { shadows: false }));
     main.add(detail);
     group.add(main);
     sites[id] = { main, detail, triangles, ms: performance.now() - t0, ...SITES[id] };
   };
   let plan = options.harborPlan ?? null;
-  add('fort-mason', (k, n) => buildFortMason(k, n, { ground }));
+  yield* add('fort-mason', (k, n) => fortMasonSteps(k, n, { ground }));
   // These neighboring silhouettes share a material. Store their triangles consecutively so
   // either one, or both together, can be submitted with a single draw.
+  yield;
   const distant = new Builder();
   const coveSites = [];
   if (wanted.has('aquatic-park')) {
-    add('aquatic-park', (k, n) => buildAquaticPark(k, n, { ground, distant }));
+    yield* add('aquatic-park', (k, n) => aquaticParkSteps(k, n, { ground, distant }));
     coveSites.push({ site:sites['aquatic-park'], start:0, end:distant.p.length / 3 });
   }
   if (wanted.has('municipal-pier')) {
-    add('municipal-pier', (k, n) => buildMunicipalPier(k, n));
+    yield* add('municipal-pier', (k, n) => buildMunicipalPier(k, n));
     const start = distant.p.length / 3;
     addDistantPier(distant);
     coveSites.push({ site:sites['municipal-pier'], start, end:distant.p.length / 3 });
@@ -186,12 +190,13 @@ export function createMarinaLandmarks(scene, options = {}) {
     group.add(silhouette);
   }
   let stalls = [], lotTrees = [];
-  add('grocery', (k, n) => {
+  yield* add('grocery', (k, n) => {
     const r = buildGrocery(k, n, { ground, drawTrees: options.lotTrees !== 'city' });
     stalls = r.stalls;
     lotTrees = lotTreeRecords(r.trees);
     return { base: +r.base.toFixed(2), stalls: r.stalls.length, trees: r.trees.length };
   });
+  yield;
   const grocerySlot = sites.grocery ? signSlot(ground) : null;
   const lettering = [];
   const addLettering = (site, slot, name, style) => {
@@ -202,17 +207,19 @@ export function createMarinaLandmarks(scene, options = {}) {
   };
   if (sites['municipal-pier']) addLettering('municipal-pier', municipalClosureSlot(), 'Pier Closed', {font:'bold 114px Arial',fill:'#97382d',width:1.75,height:.23});
   if (grocerySlot && options.groceryName) addLettering('grocery', grocerySlot, options.groceryName, {font:'bold 100px Arial, sans-serif',fill:'#fff4dd',width:11.6,height:1.45});
+  yield;
   if (sites['aquatic-park']) {
     const style = {font:'bold 77px Arial, sans-serif',fill:'#43535a'};
     addLettering('aquatic-park', museumStreetSignSlot(), 'Maritime Museum', {...style,width:9.5,height:1.1});
     const ends = museumLettering(); // "MARITIME MUSEUM" round both rounded ends, as on the building
     if (ends) { sites['aquatic-park'].main.add(ends); lettering.push(ends); }
+  yield;
     const life = aquaticLife(); // people on the bleachers, walks, sand and in the boats
     if (life) sites['aquatic-park'].detail.add(life.group);
   }
-  add('moscone', (k, n) => buildMoscone(k, n, { ground }));
+  yield* add('moscone', (k, n) => mosconeSteps(k, n, { ground }));
   const streetGap = roads ? streetGapFn(roads) : null;
-  add('fitness', (k, n) => buildFitness(k, n, { ground, streetGap }));
+  yield* add('fitness', (k, n) => buildFitness(k, n, { ground, streetGap }));
   const harborReady = wanted.has('harbor') && !plan
     ? import('../harbor/plan.mjs').then(({ planHarbor }) => { plan = planHarbor({ world, ground, roads, waterY, surveyedFuelDock: true }); })
     : Promise.resolve();
@@ -221,10 +228,11 @@ export function createMarinaLandmarks(scene, options = {}) {
     office: buildHarborOffice(k, n, ground),
     scott: buildScottPier(k,n),
   }));
-  if (plan) addHarbor();
+  if (plan) yield* addHarbor();
 
-  for (const site of Object.keys(SHORE_SITES)) add(site, (k, n) => ({ buildings: SHORE_BUILDERS[site](k, n, ground) }));
+  for (const site of Object.keys(SHORE_SITES)) yield* add(site, (k, n) => ({ buildings: SHORE_BUILDERS[site](k, n, ground) }));
 
+  yield;
   const replacedBuildings = REPLACED_BUILDINGS.filter((id) => {
     if (SHORE_REPLACES[id]) return wanted.has(SHORE_REPLACES[id]);
     if (id === HARBOR_OFFICE_ID) return wanted.has('harbor');
@@ -272,7 +280,7 @@ export function createMarinaLandmarks(scene, options = {}) {
     if (sites.grocery) cars.group.visible = Math.hypot(car.x - SITES.grocery.centre[0], car.z - SITES.grocery.centre[1]) < budget.cars + SITES.grocery.radius;
     if (cars.group.visible) cars.setViewer?.(car.x, car.z);
   };
-  const ready = Promise.all([harborReady.then(() => { if (!disposed && wanted.has('harbor') && !sites.harbor) addHarbor(); }), carsReady]).then(() => api);
+  const ready = Promise.all([harborReady.then(() => { if (!disposed && wanted.has('harbor') && !sites.harbor) runSteps(addHarbor()); }), carsReady]).then(() => api);
   const buildMs = performance.now() - started;
 
   const api = {
@@ -329,5 +337,8 @@ export function createMarinaLandmarks(scene, options = {}) {
     },
   };
   api.setWeather('dusk');
+  group.visible = true;
   return api;
 }
+/** createMarinaLandmarks, all its steps at once. */
+export function createMarinaLandmarks(...args) { return runSteps(marinaLandmarksSteps(...args)); }

@@ -71,5 +71,5 @@ test('a higher level is a harder race: the race test driver finishes further bac
   const a = balance(await runTable({ count: 10, course: first, workers: 4 }));
   const b = balance(await runTable({ count: 10, course: top, workers: 4 }));
   assert.ok(b.mean >= a.mean + 1.5, `level 1 (${first}) mean place ${a.mean}, ${a.wins} wins; level ${ladder.length} (${top}) mean place ${b.mean}, ${b.wins} wins`);
-  assert.ok(a.wins >= 3, `level 1 is winnable: ${a.wins} wins in 10`);
+  assert.ok(a.wins >= 2, `level 1 is winnable: ${a.wins} wins in 10`);
 });

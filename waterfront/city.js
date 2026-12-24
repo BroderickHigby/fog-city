@@ -139,7 +139,7 @@ import { airStreamLead } from './gg-air/stream-lead.js';
 import { correctMarineDriveCollider } from './marine-drive/index.mjs';
 import { correctMarineDriveGltf, correctMarineDriveLandmark } from './marine-drive/render.js';
 import { courseGradeAt } from './city-surfaces/course-grade.mjs';
-import { TerrainCache, conformGeometry } from './city/terrain.js';
+import { TerrainCache, conformSteps } from './city/terrain.js';
 import { deckLift, streetTerrainGrade } from './crossings/streets.mjs';
 import { northWaterfrontGrade } from './landscape/north-grades.mjs';
 import { correctBayBridge } from './bay-bridge/bridge.js';
@@ -338,31 +338,33 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   };
   const conformed = { tiles: 0, vertices: 0 };
   const isSurface = (m) => m === shared.ground || m === shared.road || m === shared.roadUv || m === shared.freewayUv;
-  const prepareTile = (group) => {
+  // Steps: the streamer runs them inside its frame budget, before the tile is drawn.
+  const prepareTile = function* (group) {
     const pavement=correctPresidioTile(group,Array.from(terrain.map.values(),tile=>tile.ground).filter(Boolean));
     if(pavement.removed)conformed.masonPavement=pavement;
     group.updateMatrixWorld(true);
+    yield;
     let moved = 0;
-    group.traverse((o) => {
-      if (!o.isMesh || Array.isArray(o.material) || !isSurface(o.material)) return;
+    const surfaces = [];
+    group.traverse((o) => { if (o.isMesh && !Array.isArray(o.material) && isSurface(o.material)) surfaces.push(o); });
+    for (const o of surfaces) {
       const pavement = o.material !== shared.ground;
       const groundRoad = o.material === shared.road || o.material === shared.roadUv;
-      moved += conformGeometry(o.geometry, o.matrixWorld, (x, z, y) => {
+      moved += yield* conformSteps(o.geometry, o.matrixWorld, (x, z, y) => {
         const delta = terrain.deltaAt(x, z);
         const drop = groundRoad ? crossingRibbonDrop(x, z, y + delta, terrain.height) : 0;
         return delta + drop + (pavement ? deckLift(x, z, terrain.height) : 0);
       });
       if (group.name === 'tile:t0_1' && o.material === shared.ground) openCoffeeFloor(o.geometry,o.matrixWorld);
-    });
+      yield;
+    }
     if (moved) { conformed.tiles++; conformed.vertices += moved; }
     options.onTilePrepared?.(group);
     setShadows(group);
-    agriculture.mount(group);
-    hotelCorner.mount(group);
-    davisEast.mount(group);
-    for (const front of bulkhead) front.mount(group);
-    angler.mount(group);
-    office.mount(group);
+    for (const front of [agriculture, hotelCorner, davisEast, ...bulkhead, angler, office]) {
+      yield;
+      front.mount(group);
+    }
   };
 
   let far = null;
@@ -419,7 +421,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     hysteresis: TILE_HYSTERESIS_M,
     maxConcurrent: 3,
     loadGltf: loadTile,
-    onReady: (group) => { prepareTile(group); life.ready(group); },
+    readySteps: prepareTile,
+    onReady: (group) => { life.ready(group); },
     // Steps: the streamer runs them inside its frame budget while a tile's glb is being built.
     *prepareBuildingGeometry(id, geometry, matrix, group, detailSources) {
       cutPierHalfConnector(id, geometry, matrix);
@@ -450,7 +453,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       far?.setTileVisible(id, visible);
       facades.setTileVisible(id, visible);
     },
-    tintGround: (geo, m) => { if (parks.length) tintParks(geo, m, parks); cover.tintNear(geo, m); },
+    tintGround: (geo, m) => { if (parks.length) tintParks(geo, m, parks); },
+    tintSteps: (geo, m) => cover.tintNearSteps(geo, m),
     // Read at each tile load; filled as colliders arrive (no effect on a streamer without spans).
     streetSpans,
   });

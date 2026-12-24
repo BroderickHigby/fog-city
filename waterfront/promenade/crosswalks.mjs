@@ -118,7 +118,8 @@ export function createCrosswalks({world,route,curbs,markings,intersections,roads
     if(people.at(-1)?.site===site)sites.push(site);
   }
 
-  function step(car,vehicles,tick){
+  /** One tick. `closed`: a race has the street, so nobody steps off the curb (a person already on it walks on). */
+  function step(car,vehicles,tick,closed=false){
     crossing.length=0;
     for(const w of people){
       const from=w.path[w.direction],to=w.path[1-w.direction];
@@ -130,7 +131,7 @@ export function createCrosswalks({world,route,curbs,markings,intersections,roads
         case 'wait':{
           w.waitTicks++;w.timer-=DT;
           w.heading=Math.atan2(to.lip.x-w.x,w.z-to.lip.z)+.24*Math.sin(tick*DT*1.5+w.id);
-          if(w.timer>0||(tick+w.id)%9!==0)break;
+          if(closed||w.timer>0||(tick+w.id)%9!==0)break;
           const distance=Math.hypot(to.lip.x-w.x,to.lip.z-w.z);
           if(!hasWalkTime(intersections.controls,w.site,tick,distance/w.pace+2))break;
           if(willReachWalker(w,to.lip,car,w.pace)||vehicles.some(v=>v.active&&willReachWalker(w,to.lip,v,w.pace)))break;

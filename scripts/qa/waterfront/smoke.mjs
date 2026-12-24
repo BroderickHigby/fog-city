@@ -10,6 +10,7 @@
 // Fails when the recovery dialog opens ("could not load", "could not draw"), on an uncaught page error, on a
 // failed or 4xx/5xx request from the site itself, or when the start menu or the drive does not come in time.
 // It presses "Play Online" (or "Take the wheel" on an older build) and checks that the taxi is driven and nothing fails for a few seconds.
+// While the game loads, the start's picture must stand on the screen, and it must be gone once the game shows (menu-starts/loading-photo.mjs).
 // SMOKE_PLAYERS=2 (the default for Playwright browsers) opens two visitors at once, each in its own browser, so
 // they meet in the online lobby: the "Take the wheel" crash of 2026-12-05 came only when a second driver joined.
 // `safari` drives real Safari through safaridriver (macOS: `sudo safaridriver --enable` once). Never run that
@@ -65,6 +66,12 @@ const STATE = String.raw`(() => {
     // (how far the rest has come: tries > 0 means its download failed and is being asked for again)
     rest: (() => { try { const i = window.__fcStartArea?.info(); return i ? { tries: i.tries,
       marks: (window.__fcLoad?.info().detail.marks ?? []).filter(([n]) => /rest-asked|full-world/.test(n)) } : null; } catch (e) { return String(e); } })(),
+    // (the loading photo: null on a build without it)
+    photo: (() => {
+      if (!window.__fcFirstStill) return null;
+      const view = document.getElementById('loading-view');
+      return { on: document.documentElement.classList.contains('loading-photo') && Boolean(view?.complete && view.naturalWidth), gone: !view || view.hidden };
+    })(),
     driveReady: Boolean(document.getElementById('drive') && !document.getElementById('drive').disabled),
     revision: document.querySelector('meta[name="fogcity-revision"]')?.content ?? null };
 })()`;
@@ -169,14 +176,24 @@ async function play(report, read, drive, online) {
   log(report.player, `start menu in ${report.menuSeconds} s; ${menu.online ? 'choosing Play Online' : 'taking the wheel'}`);
   if (menu.online) await within(STEP_MS, 'Choosing Play Online', online());
   else await within(STEP_MS, 'Pressing Take the wheel', drive());
-  const driving = await until(report, read, (s) => s?.mode === 'driver', menu.online ? MENU_MS : DRIVE_MS, 'Taking the wheel');
+  let photo = null; // [first, last] time the loading photo was seen, ms
+  const driving = await until(report, read, (s) => {
+    if (s?.photo?.on) photo = [photo?.[0] ?? s.elapsedMs, s.elapsedMs];
+    return s?.mode === 'driver';
+  }, menu.online ? MENU_MS : DRIVE_MS, 'Taking the wheel');
   report.driverSeconds = driving.elapsedMs / 1000;
+  if (menu.online && menu.photo) {
+    assert.ok(photo, 'The loading photo did not show while the game loaded');
+    report.photoSeconds = photo.map((ms) => ms / 1000);
+    log(report.player, `the loading photo stood from ${report.photoSeconds[0]} to at least ${report.photoSeconds[1]} s, driving at ${report.driverSeconds} s`);
+  }
   const watchEnd = Date.now() + WATCH_MS;
   await until(report, read, () => Date.now() >= watchEnd, WATCH_MS + 30000, 'Driving for a few seconds');
   // The start shows the Ferry Building area first: the visit passes only when the rest of the city
   // has been taken into the running game (a failed upgrade retries, and would otherwise pass unseen).
   const whole = await until(report, read, (s) => s && !s.restPending, REST_MS, 'The rest of the city after the start area');
   report.restSeconds = whole.elapsedMs / 1000;
+  if (whole.photo) assert.ok(whole.photo.gone, 'The loading photo is still there over the game');
   report.ok = true;
 }
 

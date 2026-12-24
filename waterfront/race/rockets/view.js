@@ -163,11 +163,14 @@ export function createRocketView({ scene, small = false, ground = null }) {
   const P = small ? ROCKET_VIEW.small : ROCKET_VIEW.pool;
   const tex = softTexture();
   const fire = pointPool(scene, P.fire, tex, true, .6), smoke = pointPool(scene, P.smoke, tex, false, 2.4);
-  const rockets = Array.from({ length: P.rockets }, () => { const m = rocketMesh(); scene.add(m); return m; });
+  // (copies share the first one's shapes and materials: a material of its own for each part made the first
+  // rockets and parachutes wait for the shader setup of every one of them)
+  const rocketOne = rocketMesh(), chuteOne = chuteMesh();
+  const rockets = Array.from({ length: P.rockets }, (_, i) => { const m = i ? rocketOne.clone() : rocketOne; scene.add(m); return m; });
   const ballMat = new T.MeshBasicMaterial({ color: '#ffb347', transparent: true, opacity: 1, blending: T.AdditiveBlending, depthWrite: false, fog: false });
   const ballGeo = new T.IcosahedronGeometry(1, 2);
   const balls = Array.from({ length: P.fireballs }, () => { const m = new T.Mesh(ballGeo, ballMat.clone()); m.visible = false; m.renderOrder = 13; scene.add(m); return { m, t: Infinity }; });
-  const chutes = Array.from({ length: P.chutes }, () => { const m = chuteMesh(); scene.add(m); return { m, t: Infinity, vx: 0, vz: 0, vy: 0, ground: 0 }; });
+  const chutes = Array.from({ length: P.chutes }, (_, i) => { const m = i ? chuteOne.clone() : chuteOne; scene.add(m); return { m, t: Infinity, vx: 0, vz: 0, vy: 0, ground: 0 }; });
   const burning = new Map(); // key -> { t, pose() }
   let pod = null, podOn = null, seed = 7;
   const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
@@ -273,9 +276,10 @@ export function createRocketView({ scene, small = false, ground = null }) {
   const free = (o) => o.traverse((x) => { x.geometry?.dispose(); x.material?.dispose?.(); });
   function dispose() {
     fire.dispose(); smoke.dispose();
-    for (const m of rockets) { scene.remove(m); free(m); }
+    for (const m of rockets) scene.remove(m);
+    free(rocketOne); free(chuteOne);
     for (const b of balls) { scene.remove(b.m); b.m.material.dispose(); }
-    for (const c of chutes) { scene.remove(c.m); free(c.m); }
+    for (const c of chutes) scene.remove(c.m);
     ballGeo.dispose(); tex?.dispose();
     if (pod) { pod.parent?.remove(pod); free(pod); pod = null; }
     burning.clear();

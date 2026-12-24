@@ -20,9 +20,11 @@ export function touchDrivingInput(previous, target, pedals, speed, dt, race = fa
   const reversingWheel = previous.steer * steerTarget < 0 || Math.abs(steerTarget) < Math.abs(previous.steer);
   const steer = approach(previous.steer, steerTarget, (reversingWheel ? 12 : 9) * dt);
   const corner = clamp((Math.abs(steer) - .30) / .70, 0, 1);
-  const cruise = 16.4 - corner * 6.8; // ordinary gas, metres per second
   const handbrake = pedals.has('drift') && !drift;
   const gas = Math.max(pedal, Number(pedals.has('w')));
+  // Ordinary gas, m/s: a light push of the stick holds 18 mph, a full one 70 mph (Boost goes on from there), and a
+  // turned wheel holds 31 mph at full lock, so the quick car (race/tune.mjs QUICK_ROAD) does not outrun a thumb.
+  const cruise = 8 + 23.3 * gas - corner * Math.max(0, 23.3 * gas - 6);
   const pull = Math.max(-pedal, Number(pedals.has('s')));
   const brakingToReverse = pull > 0 && speed > .05;
   const boost = pedals.has('shift') && !pedals.has('brake') && !pull && !handbrake;
@@ -30,11 +32,11 @@ export function touchDrivingInput(previous, target, pedals, speed, dt, race = fa
   if (boost) demand = 1;
   else if (pull) demand = brakingToReverse ? 0 : -pull * clamp((4.5 + speed) * .37, 0, .65);
   else if (race && !pedals.has('brake') && !handbrake) demand = 1;
-  else if (gas) demand = gas * clamp((cruise - speed) * .30, 0, .56);
-  const cornerBrake = !boost && !race && speed > 0 ? corner * clamp((speed - cruise - .5) * .065, 0, .25) : 0;
+  else if (gas) demand = gas * clamp((cruise - speed) * .30, 0, 1);
+  const cornerBrake = !boost && !race && speed > 0 ? corner * clamp((speed - cruise - .5) * .08, 0, .45) : 0;
   const brake = pedals.has('brake') || handbrake ? 1 : Math.max(cornerBrake, brakingToReverse ? pull : 0);
   const start = previous.throttle * demand > 0 ? previous.throttle : 0;
-  const throttle = brake || !demand ? 0 : approach(start, demand, (boost || race ? 4 : 1.65) * dt);
+  const throttle = brake || !demand ? 0 : approach(start, demand, (boost || race ? 5.5 : 4.5) * dt);
   if (drift) return { steer, throttle, brake, kickdown: false, handbrake: false, drift: pedals.has('drift'), boost };
   return { steer, throttle, brake, kickdown: boost && !race, handbrake };
 }

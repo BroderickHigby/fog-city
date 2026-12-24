@@ -18,7 +18,7 @@ export const shineOn = pageQuality.level !== 'low' && flag !== '0';
 export const SCUFFS = 6;
 
 /** One set for every car: day brightness of the horizon, the high sky and the walls, and the share of the coat that shows the street. */
-export const shine = { value: new T.Vector4(4.4, 1.5, 1.5, .92) };
+export const shine = { value: new T.Vector4(5.5, 2.2, 4, .92) };
 
 const PARS = /* glsl */ `
 uniform float fcNight;
@@ -37,15 +37,18 @@ vec3 fcStreet(vec3 env, vec3 R, float rough) {
   float wide = fwidth(along);
   // rooflines: smooth sums, so a curved panel never shimmers
   float roof = 3.9 + 1.5 * sin(along * 0.21) + 1.0 * sin(along * 0.57 + 1.3) + 0.6 * sin(along * 1.13 + 4.0);
-  float soft = 0.5 + rough * 9.0 + wide * 0.6;
+  float soft = 0.4 + rough * 6.0 + wide * 0.6; // (no sharper: the meshes' packed normals would show as blocks)
   float wall = 1.0 - smoothstep(roof - soft, roof + soft, y);
   float road = 1.0 - smoothstep(-0.4 - soft * 0.5, 0.5, y);
   float detail = 1.0 - smoothstep(0.5, 2.0, wide);
   float bays = 0.5 + 0.5 * sin(along * 1.9) * detail;
   float floors = 0.5 + 0.5 * sin(y * 1.95) * detail;
   vec3 skyDay = mix(vec3(0.95, 0.99, 1.03) * fcShine.x, vec3(0.42, 0.7, 1.15) * fcShine.y, smoothstep(0.1, 1.1, up));
-  vec3 wallDay = mix(vec3(0.13, 0.13, 0.14), vec3(0.42, 0.39, 0.35), bays * 0.55 + floors * 0.25) * fcShine.z;
-  vec3 day = mix(mix(skyDay, wallDay, wall), vec3(0.115, 0.12, 0.13), road);
+  // pale fronts with dark windows, over a dark row of parked cars: the row draws the line that a door shows
+  vec3 wallDay = mix(vec3(0.5, 0.47, 0.42), vec3(0.1, 0.11, 0.13), smoothstep(0.1, 1.0, bays) * smoothstep(0.1, 1.0, floors) * detail) * fcShine.z;
+  float row = 1.25 + 0.3 * sin(along * 1.2) * detail;
+  wallDay = mix(vec3(0.03), wallDay, smoothstep(row - soft, row + soft, y));
+  vec3 day = mix(mix(skyDay, wallDay, wall), vec3(0.075, 0.078, 0.082) * fcShine.z, road);
   vec3 col = day;
   if (fcNight > 0.01) {
     float lit = step(0.62, fract(sin(floor(along / 3.3) * 12.99 + floor(y / 3.2) * 78.23) * 43758.5));
@@ -124,6 +127,6 @@ export function streetShine(material, scuffs = null) {
         .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - 0.85 * fcScuffAt;\n#endif');
     }
   };
-  material.customProgramCacheKey = () => oldKey + '|street-shine-1' + (scuffs ? '-scuffs' : '');
+  material.customProgramCacheKey = () => oldKey + '|street-shine-2' + (scuffs ? '-scuffs' : '');
   return material;
 }
