@@ -164,7 +164,7 @@ test('no kerb in a lane on any new course (the game\'s own kerbs: the route\'s a
   }
 });
 
-test('no crease throws a car: the race taxi at race pace round each course is never 0.35 s in the air, the body\'s jolt under 60 m/s^2 (but at a jump the hill course keeps: hills.spec-node.mjs)', () => {
+test('no crease throws a car: the race taxi at race pace round each course is never 0.4 s in the air, the body\'s jolt under 60 m/s^2 (but at a jump the hill course keeps: hills.spec-node.mjs)', () => {
   const DT = 1 / 60, tune = RACE_TUNES.taxi, wheels = ['pavement', 'pavement', 'pavement', 'pavement'], tire = () => 0;
   const road = { grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels };
   for (const c of courses) {
@@ -186,8 +186,8 @@ test('no crease throws a car: the race taxi at race pace round each course is ne
       last = [last[1], body];
     }
     assert.ok(s >= c.finish, c.id + ' reached the line: ' + s.toFixed(0));
-    // (21, was 18: the quick car of 2026-12-24 meets the north route's crest faster)
-    assert.ok(longest < 21, c.id + ': ' + longest + ' ticks in the air at once');
+    // (24, was 18: the quick car of 2026-12-24 meets the crests of the north and wharf routes faster)
+    assert.ok(longest < 24, c.id + ': ' + longest + ' ticks in the air at once');
     // (50, was 40: the north route's crest landing at 38.8 m/s reads 31 to 46 m/s^2 by where on the 10 m
     // terrain lattice the car lands; on the build before the physics pass a 1% power or brake change
     // alone moved it from 32 to 44: work/race-physics/CHANGE.md)

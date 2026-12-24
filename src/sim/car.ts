@@ -603,8 +603,10 @@ export function stepCar(
   vz = speed * fz + lateral * rz;
   const moveVx=reference?reference.dx/DT:vx,moveVz=reference?reference.dz/DT:vz;
   const travel = Math.sqrt(moveVx * moveVx + moveVz * moveVz) * DT;
-  // (half steps for the player's quick car over 80 mph: at 0.3 m a thin wall can be stepped over)
-  const n = clamp(Math.ceil(travel / (tireContact?.quick && travel > 0.6 ? 0.15 : 0.3)), 1, 8);
+  // The rigid-body rules of a hit on another car (2026-12-24): a race car and the player's quick car.
+  const rigid = Boolean(tireContact?.race) || Boolean(tireContact?.quick);
+  // (half steps for a race car and the player's quick car over 80 mph: at 0.3 m a thin wall can be stepped over)
+  const n = clamp(Math.ceil(travel / (rigid && travel > 0.6 ? 0.15 : 0.3)), 1, 8);
   // Buildings block the body between its wheels plus the step it can climb onto a roof, and
   // its top (it passes under a structure higher than that).
   const colY = c.y + ROOF_STEP_M;
@@ -616,8 +618,6 @@ export function stepCar(
   let impactPerson = false;
   // (race tune: the sine of the angle the hardest hit came in at, for the race wall rule)
   const race = Boolean(tireContact?.race);
-  // The rigid-body rules of a hit on another car (2026-12-24): a race car and the player's quick car.
-  const rigid = race || Boolean(tireContact?.quick);
   let impactSin = 1;
   // Speed removed into walls and buildings this tick (their normal impulse, per unit mass).
   let scrape = 0;

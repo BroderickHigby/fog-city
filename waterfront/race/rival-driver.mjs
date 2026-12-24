@@ -37,7 +37,7 @@ export const DAX_DRIVE = Object.freeze({
   tune: RACE_TUNES.riptide,
   /** The speed plan at pace 1: top speed on a straight (m/s) and the lateral limit it corners at
    * (m/s^2, the test driver takes 0.78 of it). Pace scales the top, pace squared the corners. */
-  top: 47, lateral: 18.0,
+  top: 47, lateral: 18.5,
   /** Under this pace he waits for the player: no boost, and no speed kept from one. */
   eased: .85,
   /** He drifts the tight corners from this speed up (m/s; the test driver from 14.5). */
@@ -106,8 +106,6 @@ export const DAX_DRIVE = Object.freeze({
 
 /** Going round a car: from this closing speed (m/s) he checks that he has `spare` times the time he needs to move across. */
 const ROUND = Object.freeze({ closing: 8, spare: 1.4 });
-/** Out of a bend he feeds the gas in: `cut` of it is held back while his nose is `to` rad or more off the street's line, none under `from`. */
-const EXIT = Object.freeze({ cut: .5, from: .2, to: .8 });
 /** Making way: from this far ahead of the player (m); a player this far off the street's middle (m) shows his side. */
 const WAY = Object.freeze({ ahead: 80, sure: .8 });
 /**
@@ -117,8 +115,8 @@ const WAY = Object.freeze({ ahead: 80, sure: .8 });
  */
 export const PACK_DRIVE = Object.freeze({ queue: 2.5, rejoin: Object.freeze({ clear: 140, share: .6, most: 300 }), top: .16, nosPerS: 7 });
 
-/** Run wide: more than `past` m outside the carriageway and heading out of it by `heading` rad, he comes down to `speed` m/s. */
-export const WIDE = Object.freeze({ past: 1, heading: .25, speed: 11 });
+/** Run wide: past the edge of the carriageway less 1.5 m (`past`) and heading out of it by `heading` rad, he comes down to `speed` m/s. */
+export const WIDE = Object.freeze({ past: -1.5, heading: .25, speed: 11 });
 
 /**
  * The spin-out tune: the tyres let go (a low lateral limit), the yaw is the driver model's own
@@ -656,8 +654,7 @@ export function daxDrive(d0, ctx) {
     brakePlan: st.brake, grip: st.grip,
     // (going round a car at a crawl he looks close, so the car turns as tight as the way round needs)
     lookMin: line.why === 'round' && v < 10 ? W.lookClose : undefined });
-  const nose = clamp((Math.abs(wrap(c.heading - route.at(near.s).heading)) - EXIT.from) / (EXIT.to - EXIT.from), 0, 1);
-  let input = { ...a, throttle: a.throttle * (1 - EXIT.cut * nose), boost: false };
+  let input = { ...a, boost: false };
   // Boost: to pass, to answer a pass, to hold the player off, and on the long straights.
   const call = boostCall(d, near, v, ctx);
   let press = call.press && a.brake === 0 && !eased;

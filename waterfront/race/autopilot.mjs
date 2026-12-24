@@ -31,6 +31,8 @@ export const AUTOPILOT = Object.freeze({
 /** The turn of the route between s+a and s+b (rad, signed). */
 const turnBetween = (route, a, b) => wrap(route.at(b).heading - route.at(a).heading);
 
+/** Out of a bend the gas comes in with the turn: `cut` of it is held back while the nose is `to` rad or more off the street's line, none under `from`. */
+const EXIT = Object.freeze({ cut: .8, from: .2, to: .8 });
 /**
  * One tick. ctx: { lateral (the car's lateral limit, m/s^2), cruise (top speed wanted), lane
  * (offset, or null for the route's lane), drift (use it), boost (use it), pips (boost pips
@@ -77,7 +79,8 @@ export function raceAutopilot(route, car, near, ctx = {}) {
   // (the drift starts on a steer over 0.5 toward the corner)
   if (wantDrift && !drifting) steer = cornerSide * Math.max(.7, Math.abs(steer));
   const over = v - limit;
-  const throttle = over > 0 ? 0 : clamp(-over * .8, 0, 1);
+  const nose = clamp((Math.abs(wrap(car.heading - route.at(s).heading)) - EXIT.from) / (EXIT.to - EXIT.from), 0, 1);
+  const throttle = over > 0 ? 0 : clamp(-over * .8, 0, 1) * (1 - EXIT.cut * nose);
   // (a drift ends on a brake held 0.3 s: drifting, the driver lifts and brakes lightly)
   const brake = over > 0 ? clamp(over * .35, 0, drifting || holdDrift ? .45 : 1) : 0;
   // Boost: a long straight ahead, a pip ready, no burst firing.

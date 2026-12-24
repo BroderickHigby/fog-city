@@ -31,7 +31,7 @@ export const FIELD = Object.freeze([
   Object.freeze({ id: 'tobias', name: 'Tobias Wren', style: 'the blocker', model: 'utility-suv', paint: RIVAL_COLORS.tobias, tune: TAXI,
     drive: Object.freeze({ pace: 1.08, defendMove: 2, defendHold: 4.5 }) }),
   Object.freeze({ id: 'lark', name: 'Lark Ainsley', style: 'hoards boost', model: 'sedan', paint: RIVAL_COLORS.lark, tune: TAXI,
-    drive: Object.freeze({ pace: 1.06, hoard: 700 }) }),
+    drive: Object.freeze({ pace: 1.09, hoard: 700 }) }),
   Object.freeze({ id: 'wes', name: 'Wes Pemberton', style: 'nervous, makes mistakes', model: 'short-pickup', paint: RIVAL_COLORS.wes, tune: TAXI,
     drive: Object.freeze({ pace: 1.11, mistakes: Object.freeze([14, 22]) }) }),
 ]);

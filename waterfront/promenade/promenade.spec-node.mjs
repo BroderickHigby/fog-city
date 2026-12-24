@@ -215,9 +215,8 @@ test('a cab driven along the sidewalk: people get out of its way on their feet a
   for(const w of state.people)if(!w.dodge)assert(!solidAt(world,w.x,w.z,.2),`person ${w.id} dodged into a building or the bay`);
 });
 
-test('at a junction mouth people wait while the cab is on the crossing, then cross once it leaves',()=>{
-  const state=createCrowd(route,world,curbs,{density:.0001});
-  // The longest crossing on any strip: a real junction mouth (Beach St at Fisherman's Wharf).
+/** A walker 2.5 m before the longest crossing on any strip: a real junction mouth (Beach St at Fisherman's Wharf). */
+function walkerAtMouth(state){
   let best=null;
   for(const tr of state.tracks.filter(t=>t.area==='wharf'&&t.kind==='strip'))for(let i=1;i<tr.runs.length;i++){
     const a=framePoint(tr.frame,tr.runs[i-1][1],1.2,{}),b=framePoint(tr.frame,tr.runs[i][0],1.2,{}),len=Math.hypot(a.x-b.x,a.z-b.z);
@@ -228,7 +227,12 @@ test('at a junction mouth people wait while the cab is on the crossing, then cro
   const w=state.people.find(x=>x.track===track.id)??state.people[0];
   Object.assign(w,{track:track.id,run:track.runs.findIndex(r=>r[1]===g0),s:g0-2.5,u:1.2,uPref:1.2,uLine:1.2,dir:1,v:1.3,pref:1.3,mode:'walk',dodge:null,leader:-1,jog:false,nextPause:1e9});
   const at=framePoint(track.frame,w.s,w.u,{});w.x=at.x;w.z=at.z;
-  const mouth=framePoint(track.frame,(g0+g1)/2,1.2,{});
+  return {w,mouth:framePoint(track.frame,(g0+g1)/2,1.2,{})};
+}
+
+test('at a junction mouth people wait while the cab is on the crossing, then cross once it leaves',()=>{
+  const state=createCrowd(route,world,curbs,{density:.0001});
+  const {w,mouth}=walkerAtMouth(state);
   let car={...makeCar(mouth.x,mouth.z,Math.atan2(mouth.tx,-mouth.tz),meshGroundHeight(world,mouth.x,mouth.z)),speed:0};
   let waited=0,crossedEarly=false;
   for(let t=0;t<60*8;t++){stepCrowd(state,car,null);if(w.mode==='wait')waited++;if(w.mode==='cross')crossedEarly=true;}
@@ -242,6 +246,21 @@ test('at a junction mouth people wait while the cab is on the crossing, then cro
   }
   assert(crossed,'crossed once the cab left');
   assert(gapAtStart>4,'with the cab well clear ('+gapAtStart.toFixed(1)+' m)');
+});
+
+test('in a race nobody steps off the curb at a junction mouth, and after it people cross again',()=>{
+  const state=createCrowd(route,world,curbs,{density:.0001});
+  const {w,mouth}=walkerAtMouth(state);
+  // (the cab stands 30 m short of the mouth: near enough for the crowd to move, clear of the crossing)
+  const x=mouth.x-30*mouth.tx,z=mouth.z-30*mouth.tz,car={...makeCar(x,z,Math.atan2(mouth.tx,-mouth.tz),meshGroundHeight(world,x,z)),speed:0};
+  state.closed=true;
+  let waited=0;
+  for(let t=0;t<60*20;t++){stepCrowd(state,car,null);if(w.mode==='wait')waited++;assert.notEqual(w.mode,'cross');}
+  assert(waited>60*15,'waited at the curb ('+waited+' ticks)');
+  state.closed=false;
+  let crossed=false;
+  for(let t=0;t<60*5&&!crossed;t++){stepCrowd(state,car,null);crossed=w.mode==='cross';}
+  assert(crossed,'crossed when the race was over');
 });
 
 test('the fare passenger waits at the curb, boards the stopped cab and alights at the drop',()=>{

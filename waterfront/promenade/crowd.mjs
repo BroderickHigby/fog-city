@@ -664,7 +664,8 @@ function stepPerson(state,w,v,car,cells,others,player){
     case 'wait':{
       w.v=0;w.timer-=DT;
       const c=w.crossing,lead=w.leader>=0?state.people[w.leader]:null;
-      const canCross=()=>crossingClear(v,car,c)&&!state.traffic.some(other=>
+      // (state.closed, set by main.js: a race has the street, so nobody steps off the curb; a short gap in the sidewalk stays open)
+      const canCross=()=>!(state.closed&&c.len>=4)&&crossingClear(v,car,c)&&!state.traffic.some(other=>
         other.active&&willReachWalker(w,{x:c.bx,z:c.bz},other,w.pref));
       // A jogger runs on through a crossing that passes the same check now, at the pace it arrived.
       if(w.jog&&!lead&&canCross()){w.mode='cross';w.v=jogCarry(w);break;}
