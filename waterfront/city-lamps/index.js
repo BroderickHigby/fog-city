@@ -9,7 +9,7 @@
 //   nothing more to download), casting shadows. Until the model is in, the far shape stands in.
 // - to `far` m: a 46-triangle post, with no texture.
 // - on some streets of the outer districts, a wooden pole with crossarms and wires instead (wood.mjs, wires.js), with
-//   the same lamp on it. Not at low quality. ?wires=0 off.
+//   the same lamp on it. The trolley bus lines' wires hang from the posts of their streets (trolley.mjs). Not at low quality. ?wires=0 off.
 // Both are culled per instance and per pass (src/render/pass-cull.ts). Low quality draws a shorter range.
 // ?cityLamps=0 draws none, and the cab meets none.
 import * as T from 'three';
@@ -19,6 +19,7 @@ import { PROP_SPECS } from '../../src/sim/props.ts';
 import { createLampPosts } from './posts.mjs';
 import { POLE, woodPoles, nextPole, houseWires, spanWires } from './wood.mjs';
 import { createWires } from './wires.js';
+import { trolleyWires } from './trolley.mjs';
 
 export const RANGE = Object.freeze({ low: { near: 70, far: 190 }, high: { near: 130, far: 340 } });
 const REPLAN_M = 8, REST_ANGLE = Math.PI * 0.49;
@@ -83,7 +84,8 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
   const isWood = districts && !low ? woodPoles(roads, districts) : () => false;
   const wires = districts && !low ? createWires(range.far) : null;
   const woodParts = [{ name: 'wood', geometry: wires && woodPoleGeometry(), material: wires && new T.MeshStandardMaterial({ name: 'city-lamp-wood', vertexColors: true, roughness: 0.9 }) }];
-  let wooden = [], asking = [];
+  const trolley = wires && trolleyWires({ roads, world, ground, near: posts.near });
+  let wooden = [], asking = [], overhead = [];
   if (wires) group.add(wires.mesh);
 
   function part({ name, geometry, material }, tier, count) {
@@ -131,7 +133,7 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
   }
   /** The wires of the poles in range: to the next pole, and to the houses a pole has found so far. */
   function string() {
-    const stands = (l) => !l.fall && isWood(l), list = [];
+    const stands = (l) => !l.fall && isWood(l), list = [...overhead];
     const near = (x, z, r) => posts.near(x, z, r).filter(stands);
     const foot = (l) => { if (l.top === undefined) pose(l, Infinity); return l.top; };
     for (const l of wooden) {
@@ -147,6 +149,7 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
     if (wires) {
       wooden = posts.near(eye.x, eye.z, range.far).filter(isWood);
       fill('wood', wooden, eye);
+      overhead = trolley.wires(eye.x, eye.z, range.far);
       string();
       asking = wooden.filter((l) => !l.houses).sort((a, b) => Math.hypot(b.x - eye.x, b.z - eye.z) - Math.hypot(a.x - eye.x, a.z - eye.z));
     }
@@ -194,7 +197,7 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
     /** Once a frame, with the camera's position. */
     update(eye) {
       if (disposed) return;
-      if (startArea && !world.startArea) { startArea = false; posts.recheck(); for (const l of posts.lamps) l.next = l.houses = undefined; light?.relight(); dirty = true; }
+      if (startArea && !world.startArea) { startArea = false; posts.recheck(); for (const l of posts.lamps) l.next = l.houses = l.hold = undefined; trolley?.recheck(); light?.relight(); dirty = true; }
       if (dirty || (eye.x - lastX) ** 2 + (eye.z - lastZ) ** 2 > REPLAN_M ** 2) write(eye);
       if (asking.length) {
         for (let i = 0; i < HOUSES_PER_FRAME && asking.length; i++) { const l = asking.pop(); l.houses = houseWires(world, l); }

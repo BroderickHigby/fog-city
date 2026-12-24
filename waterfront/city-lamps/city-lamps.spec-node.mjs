@@ -8,6 +8,7 @@ import { createBreakableProps } from '../breakable-props.mjs';
 import { circleBlockedBand, meshGroundHeight } from '../../src/sim/world.ts';
 import { lampPlan } from '../night-lights/plan.mjs';
 import { createLampPosts, FIXTURE_CLEAR_M, LAMP_CLEAR_M } from './posts.mjs';
+import { trolleyWires } from './trolley.mjs';
 import { createCityLamps, farPostGeometry, RANGE } from './index.js';
 
 const read = (name) => readFileSync(new URL('../../public/tiles/sf/' + name, import.meta.url));
@@ -112,4 +113,17 @@ test('the Sunset has wooden poles on one side of a street, with wires that clear
   phone.update(eye);
   assert.ok(!phone.group.children.some((m) => /wood|wires/.test(m.name)), 'none on a phone');
   phone.dispose();
+});
+
+test('trolley wires hang over Castro and 18th, clear of a bus, and not over a street with no line', () => {
+  fresh();
+  const posts = createLampPosts({ roads, world });
+  const trolley = trolleyWires({ roads, world, ground, near: posts.near });
+  const castro = trolley.wires(-3636, 3895, 150);
+  assert.ok(castro.length > 60, 'wires ' + castro.length);
+  for (const [ax, ay, az, bx, by, bz, sag] of castro) {
+    assert.ok([ax, ay, az, bx, by, bz].every(Number.isFinite));
+    assert.ok((ay + by) / 2 - sag - ground((ax + bx) / 2, (az + bz) / 2) > 4.6);
+  }
+  assert.equal(trolley.wires(-9565, 4704, 150).length, 0);
 });

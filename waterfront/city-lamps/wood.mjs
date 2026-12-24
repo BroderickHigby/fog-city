@@ -46,19 +46,19 @@ export function nextPole(l, near) {
   return best;
 }
 
-/** Where a pole's wires reach the houses: [[x, y, z], ...], one on its own side and two across the street. */
-export function houseWires(world, l) {
-  const out = [], tx = -l.nz, tz = l.nx;
-  for (const [way, shift] of [[1, 3], [-1, 7], [-1, -8]]) {
-    for (let d = 1; d <= HOUSE_REACH_M; d += 0.75) {
-      const t = Math.min(1, d / 6) * shift, x = l.x + l.nx * d * way + tx * t, z = l.z + l.nz * d * way + tz * t;
-      const y = meshGroundHeight(world, x, z);
-      if (!Number.isFinite(y)) break;
-      if (circleBlockedBand(world, x, z, 0.15, y + HOUSE_WIRE_M - 0.4, y + HOUSE_WIRE_M + 0.4)) { out.push([x, y + HOUSE_WIRE_M, z]); break; }
-    }
+/** The first wall from a post at `height` over its foot: along its normal (`way` 1: away from the road), `shift` m aside. */
+export function wallFrom(world, l, way, shift, height) {
+  const tx = -l.nz, tz = l.nx;
+  for (let d = 1; d <= HOUSE_REACH_M; d += 0.75) {
+    const t = Math.min(1, d / 6) * shift, x = l.x + l.nx * d * way + tx * t, z = l.z + l.nz * d * way + tz * t;
+    const y = meshGroundHeight(world, x, z);
+    if (!Number.isFinite(y)) return null;
+    if (circleBlockedBand(world, x, z, 0.15, y + height - 0.4, y + height + 0.4)) return [x, y + height, z];
   }
-  return out;
+  return null;
 }
+/** Where a pole's wires reach the houses: [[x, y, z], ...], one on its own side and two across the street. */
+export const houseWires = (world, l) => [[1, 3], [-1, 7], [-1, -8]].map(([way, shift]) => wallFrom(world, l, way, shift, HOUSE_WIRE_M)).filter(Boolean);
 
 /** The wires between two standing poles: [ax, ay, az, bx, by, bz, sag, radius] each. `ya`, `yb`: the poles' feet. */
 export function spanWires(a, ya, b, yb) {
