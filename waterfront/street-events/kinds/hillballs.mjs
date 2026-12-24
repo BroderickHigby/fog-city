@@ -1,4 +1,4 @@
-// Giant beach balls on a San Francisco hill: six of them, taller than the car, come bouncing down the street, toward a player who
+// Giant beach balls on a San Francisco hill: six of them, twice as tall as the car, come bouncing down the street, toward a player who
 // drives up, along with one who drives down. Hit one: BOING, up it goes, it bursts in the air ahead of you, and its gold drops onto the road
 // where you are about to be. Four of them come down your own line, for two you have to steer. What you miss bounces on and is gone.
 // (The ball itself: rolling.mjs. They stay between the curbs, jump over the traffic, and stop short of people.)
@@ -8,15 +8,15 @@ import { coin, cue, noteAt } from '../sounds.mjs';
 import { POP, PUNT, THUD, boing, downBy, follow, hurdle, keepOff, makeBall, moveBall, punt, rails, turnBall, walls } from '../rolling.mjs';
 
 export const HILL = Object.freeze({
-  r: Object.freeze([1.05, 0.9, 1.15, 0.95, 1.1, 1]), // (m; 6 to 7.5 ft)
+  r: Object.freeze([1.55, 1.35, 1.7, 1.45, 1.6, 1.4]), // (m; 9 to 11 ft across: smaller ones are dots at 300 ft on a phone)
   // where each goes across the street, from the car's line (m to its right): four a car meets that just drives on, two to steer for
-  off: Object.freeze([0.3, -1, 3.4, 0.8, -3.4, -0.4]),
+  off: Object.freeze([0.4, -1, -5.4, 0.9, -4.6, -0.4]),
   apart: 9, // (m along the street, one behind the other)
   cents: 100, gold: 2, all: 500, // a hit; coins that drop out of it, $1 each; all six
   speed: 8.5, share: 0.55, fastest: 17, // down the hill toward the player (m/s); ahead of one who drives down: this share of the car's speed
   soonS: 5, downM: 55, // they set off when the player will be there in so long (s), or, on the way down, is so near (m)
   motor: 7, side: 7, helpM: 45, // m/s2; onto the car's line from so near on (m)
-  high: Object.freeze([4.6, 6.2]), low: 3, lowS: 1.3, // how fast they bounce up (m/s); this low when they meet the car within so long (s)
+  high: Object.freeze([7, 8.8]), low: 3, lowS: 1.3, // how fast they bounce up (m/s); this low when they meet the car within so long (s)
   flyS: 0.55, // so long after the hit it bursts
   punt: Object.freeze({ ...PUNT, share: 1.05, plus: 8, most: 50, up: 7.2, upShare: 0.05, aim: 0.35, least: 1.5, again: 9 }),
   behindM: 30, life: 60, tail: 3,

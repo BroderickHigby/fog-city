@@ -17,7 +17,7 @@ export function patched(geometry, color) {
   return g;
 }
 export function ballGeometry() {
-  const g = patched(new T.SphereGeometry(1, 24, 14), (x, y, z) => (Math.abs(y) > 0.93 ? '#ffffff' : STRIPES[Math.floor((Math.atan2(z, x) / (Math.PI * 2) + 1) * 6) % 6]));
+  const g = patched(new T.SphereGeometry(1, 24, 14), (x, y, z) => (Math.abs(y) > 0.9 ? '#ffffff' : STRIPES[Math.floor((Math.atan2(z, x) / (Math.PI * 2) + 1) * 6) % 6]));
   g.computeBoundingSphere();
   return g;
 }
