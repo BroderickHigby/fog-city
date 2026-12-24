@@ -23,6 +23,7 @@ import { trailerLightFromParams, trailerSettings, trailerSunrise, installSoftSha
 import { createPost } from './post.js';
 import { nearGate } from './gate-fog.js';
 import { createFarShadow, farCastUniform } from './far-shadow.js';
+import { roofMask, veilColors } from './open-air.js';
 import { filterDepthComparisons, smoothShadowEdges } from './depth-filter.js';
 import { fitShadow, shadowReach } from './shadow-fit.js';
 import { createCinema } from './cinema.js';
@@ -76,6 +77,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   const post = createPost(renderer, () => s);
   // (?farShadow=0: the street past the shadow map stays sunny, as before)
   const farShadow = s.post && query?.get('farShadow') !== '0' ? createFarShadow(renderer) : null;
+  const openSkyOn = query?.get('openSky') !== '0', veilOn = query?.get('veil') !== '0';
   // the trailer finish (level `cinema`): made only when asked for, so other levels pay nothing
   let cinema = null, lights = null;
   if (s.cinema?.on) {
@@ -230,6 +232,8 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     const gate = w.gate && nearGate(camera.position) ? w.gate : null;
     if ((w.mist || w.clouds || gate) && !noise) noise = scene.getObjectByName('atmosphere-sky')?.material.uniforms.tCloud?.value ?? null;
     if (w.mist) { const t = performance.now() / 1000 * w.mist.drift / 620; mistDrift.set(-t % 1, (t * 0.2) % 1); }
+    const roofs = openSkyOn && w.openSky ? roofMask() : null;
+    const tint = veilOn && w.veil ? veilColors(scene.getObjectByName('atmosphere-sky')?.material.uniforms, renderer.toneMappingExposure) : null;
     const now = performance.now() / 1000;
     if (w.clouds) shadeDrift.set(-now * w.clouds.drift / 3400 % 1, -now * w.clouds.drift * 0.3 / 3400 % 1);
     if (gate) gateDrift.set(-now * gate.drift / 2400 % 1, now * gate.drift * 0.15 / 2400 % 1);
@@ -238,6 +242,8 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
       bloom: w.bloom, sunDir: sky?.sunDirection ?? null,
       sunAir: w.sunAir ? { ...w.sunAir, color: sunAirColor.set(w.sunAir.color) } : null,
       mist: w.mist ? { ...w.mist, drift: mistDrift } : null,
+      open: roofs && sky?.sunDirection ? { roofs, strength: w.openSky } : null,
+      veil: tint && sky?.sunDirection ? { ...w.veil, ...tint } : null,
       cast: made ? { ...made, strength: w.cast, near: sun.shadow.matrix } : null,
       clouds: w.clouds ? { ...w.clouds, drift: shadeDrift } : null,
       gate: gate ? { ...gate, drift: gateDrift, lit: gateLit.set(gate.lit), shade: gateShade.set(gate.shade) } : null,
