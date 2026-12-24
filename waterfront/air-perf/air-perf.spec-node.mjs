@@ -1,7 +1,7 @@
 // air-perf: the GPU class and the frame-rate watch.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nextStep, median, shadowEveryFor, fastWindow, shouldRaise } from './governor.js';
+import { mayJudge, nextStep, median, shadowEveryFor, fastWindow, shouldRaise } from './governor.js';
 import { gpuClassLevel, qualityLevel } from '../load-time/quality.js';
 
 test('GPU class: an Air-class Apple chip gets Medium, Pro/Max/Ultra High, integrated and software Low', () => {
@@ -471,4 +471,11 @@ test('solid things are drawn program by program, and else in three\'s own order'
   const item = (id, material, program, z, renderOrder = 0) => ({ groupOrder: 0, renderOrder, material: { id: material, __fcProgram: program }, materialVariant: 0, z, id });
   const list = [item(1, 1, 7, 1), item(2, 2, 3, 1), item(3, 3, 7, 1), item(4, 1, 7, 0), item(5, 9, 1, 0, 2), item(6, 4, undefined, 0)];
   assert.deepEqual(list.sort(byProgram).map((i) => i.id), [6, 2, 4, 1, 3, 5]);
+});
+
+test('files on their way put the frame-rate watch off for 30 seconds, not for the whole drive', () => {
+  assert.equal(mayJudge(5000, false), false);
+  assert.equal(mayJudge(10000, false), true);
+  assert.equal(mayJudge(20000, true), false);
+  assert.equal(mayJudge(30000, true), true);
 });

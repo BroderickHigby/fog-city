@@ -6,11 +6,12 @@
 // On a page whose quality was chosen by the GPU class (no ?quality= flag and no saved menu choice,
 // load-time/quality.js), the watch measures the frame interval once the city is playable. When the
 // median frame takes longer than 22 ms (under some 45 fps) for three windows of 3 s in a row (after the
-// first 10 s and once no held file is loading), it steps down:
+// first 10 s, and up to 30 s while files are still loading), it steps down:
 //   1. a pixel ratio above 1 drops to 1 (the GPU fills fewer pixels: 2.25x fewer at 1.5). A phone or tablet goes from
 //      2 to 1.4 first (half the pixels), then to 1, and a step that did not make its frames shorter is taken back: the
 //      processor was the limit, or Low Power Mode, which holds every page to 30 frames a second;
-//   2. the look's finishing picture drops its multisampling and ambient occlusion (shadows, grade stay);
+//   2. the look's finishing picture drops its multisampling and ambient occlusion (shadows, grade stay), and
+//      meshes under 3 px on screen are left out (fewer draws, for a slow processor);
 // and the next visit starts one quality level lower (localStorage fogcity.quality.auto).
 // Step up (2026-12-03): a Medium page whose frames are healthy (median at most 18 ms and 95 of 100 frames
 // at most 25 ms) for five windows in a row takes High's finishing picture (4x multisampling, 12 AO taps,
@@ -40,6 +41,14 @@ import { lookSettings } from '../look/settings.js';
 const WINDOW_MS = 3000;
 const SETTLE_MS = 10000;
 const SLOW_MEDIAN_MS = 22;
+/** How long a file on its way may put the first judgement off. A drive always has some on the way: without this
+ *  limit a computer at 13 frames a second was never helped (Mac at a quarter of its speed, 2026-12-24). */
+const LOADING_MS = 30000;
+/** Meshes under this many pixels are left out once the page is slow: draws are what a slow processor pays for. */
+const SLOW_DETAIL_PX = 3;
+
+/** Whether the watch may judge the frame rate now, `since` ms after the city is ready (pure, for the spec). */
+export const mayJudge = (since, loading) => since >= SETTLE_MS && (!loading || since >= LOADING_MS);
 
 /** The step the watch takes after `slowWindows` slow windows in a row (pure, for the spec). */
 export function nextStep({ step, slowWindows, pixelRatio }) {
@@ -200,6 +209,7 @@ export function installAirPerf({ renderer, look }) {
       const s = structuredClone(look.settings);
       s.msaa = 0; s.ao = { ...s.ao, on: false };
       look.setLevel(s);
+      setDetailPx(Math.max(detailPx, SLOW_DETAIL_PX));
       lowerNextVisit();
       state.step = 2; // the last step
     }
@@ -212,9 +222,9 @@ export function installAirPerf({ renderer, look }) {
       prev = t;
       return;
     }
-    // (judged only once the start's held files are in: their decode and upload are not the steady frame rate)
+    // (the start's held files come first: their decode and upload are not the steady frame rate)
     const loading = (window.__loadGate?.pending?.() ?? 0) > 0;
-    if (t - readyAt < SETTLE_MS || document.hidden || loading) { prev = t; start = t; intervals.length = 0; return; }
+    if (document.hidden || !mayJudge(t - readyAt, loading)) { prev = t; start = t; intervals.length = 0; return; }
     intervals.push(t - prev); prev = t;
     if (t - start < WINDOW_MS) return;
     state.lastMedian = +median(intervals).toFixed(1);
