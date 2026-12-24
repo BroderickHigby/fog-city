@@ -1,7 +1,7 @@
 // The mixer's card on the HUD (waterfront/mixer): the left column, order 21, at the bar and during a run. One short
 // line at a time, the same on a desktop and on a phone. At the bar: "Sneak back to your car" and the Start button (it
 // does what Z does). During the run: the clock, how the room sees you ("Unseen", "Hide!", "Run!") and the corners left as
-// dots. Cornered: the guest's pitch, with a bar for how long it takes. At the end: a few words and the pay. The button
+// dots. Cornered: a bar for how long the pitch takes; the pitch itself stands over the guest's head (crowd.js). At the end: a few words and the pay. The button
 // never keeps the focus, so the keys stay with the game.
 //
 // On a touch screen the pitch itself shows over the walking controls (#mixer-hold): the player stands and listens, as a
@@ -74,7 +74,7 @@ export function createCard({ act = () => {} } = {}) {
   for (const type of ['pointerdown', 'touchstart']) hold.addEventListener(type, (e) => { e.stopPropagation(); if (e.cancelable) e.preventDefault(); }, { passive: false });
   document.body.append(hold);
 
-  const shown = { hidden: true, cls: '', line: '', clock: '', late: false, dots: '', btn: '', bar: 0, hold: true, say: '' };
+  const shown = { hidden: true, calm: '', cls: '', line: '', clock: '', late: false, dots: '', btn: '', bar: 0, hold: true, say: '' };
   const set = (key, value, write) => { if (shown[key] !== value) { shown[key] = value; write(value); } };
   const text = (target) => (t) => { target.textContent = t; };
   const dotsText = (left) => (left < 0 ? '' : '\u25cf'.repeat(left) + '\u25cb'.repeat(Math.max(0, CORNERS_MAX - left)));
@@ -85,13 +85,15 @@ export function createCard({ act = () => {} } = {}) {
 
   function frame(v) {
     set('hidden', !v, (h) => { node.hidden = h; });
+    // (a run goes on, and says how it ended, on a fare's calm screen as well: loops/hud.js)
+    set('calm', v?.state === 'run' || v?.state === 'over' ? 'now' : '', (c) => { node.dataset.calm = c; });
     const holding = Boolean(v && v.state === 'run' && v.pitch && v.touch);
     set('hold', !holding, (h) => { hold.hidden = h; document.body.classList.toggle(HELD, !h); });
     if (!v) return;
     const run = v.state === 'run', offer = v.state === 'offer', p = run ? v.pitch : null;
     set('cls', v.state + (run ? ' ' + v.status : '') + (v.state === 'over' && v.paid ? ' paid' : ''), (c) => { node.className = c; });
-    // (on a touch screen the pitch stands large over the walking controls: the card does not say it again)
-    set('line', offer ? 'Sneak back to your car' : v.state === 'far' ? 'Park closer first' : !run ? v.line : p ? (v.touch ? 'Cornered!' : '\u201c' + p.line + '\u201d') : STATE_LINE[v.status] ?? STATE_LINE.unseen, text(line));
+    // (the pitch itself: over the guest's head, or large over the walking controls of a touch screen)
+    set('line', offer ? 'Sneak back to your car' : v.state === 'far' ? 'Park closer first' : !run ? v.line : p ? 'Cornered!' : STATE_LINE[v.status] ?? STATE_LINE.unseen, text(line));
     set('clock', offer ? 'up to ' + money(PAY_MOST) : run ? clockText(v.left) : v.state === 'over' ? (v.paid ? '+' + money(v.cents) : 'No pay') : '', text(clock));
     set('late', run && v.left < LATE_S, (l) => clock.classList.toggle('late', l));
     set('dots', run ? dotsText(v.cornersLeft) : '', writeDots);

@@ -58,13 +58,14 @@ export const CARGO = Object.freeze({
     warm: 80,
     /** Conductance standing still and per m/s of airflow (heat sinks: slow when still, quick at speed). */
     k0: 0.0012, kv: 0.00045,
-    /** Heat from the full sun and from the chips' own load (°C/s): standing still they gain about 0.3 °C a second. */
-    qSun: 0.08, qSelf: 0.30,
+    /** Heat from the full sun and from the chips' own load (°C/s): standing still they gain about 0.2 °C a second (and
+     * a benchmark every half minute on top: runs.mjs EVENTS). */
+    qSun: 0.08, qSelf: 0.21,
     /** Hard driving: braking harder than `brake` m/s² adds `perBrake` °C for each m/s of speed it takes off (the cab's
      * full brake, the S key, is about 16 m/s² in the game, its full throttle about 12; so a full stop from 35 mph costs
-     * about 2 °C, and letting it roll to a stop, or half a trigger, costs nothing); a landing over `landing` m/s adds
+     * a good 1 °C, and letting it roll to a stop, or half a trigger, costs nothing); a landing over `landing` m/s adds
      * `perLanding` °C per extra m/s; a crash adds `hit` °C. */
-    knock: Object.freeze({ brake: 10, perBrake: 0.12, landing: 3, perLanding: 1.5, hit: 2.5 }),
+    knock: Object.freeze({ brake: 10, perBrake: 0.08, landing: 3, perLanding: 1.5, hit: 2.5 }),
   }),
 });
 

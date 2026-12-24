@@ -42,7 +42,7 @@ function markTexture(glyph, fill, ink) {
 /**
  * The guests' view. `bytes(path)`: the asset loader (a Uint8Array promise, path under the city asset root);
  * `ground(x, z)`: the ground height; `shadows`: cast shadows (the renderer has a shadow map). Returns { group, ready,
- * party(s, serial), keep(s), stepped(s), frame(s, alpha, dt, camera), hide(), info(), dispose() }: party() takes a new
+ * party(s, serial), keep(s), stepped(s), frame(s, alpha, dt, camera, captioned), hide(), info(), dispose() }: party() takes a new
  * party's guests, keep() is called before each sim step (the pose eased from), stepped() after the last step of a frame
  * (each cone's reach), frame() draws the guests `alpha` of the way from the last step to the next. Until the bodies
  * have loaded (`ready` settles) the cones and marks show alone.
@@ -187,7 +187,7 @@ export function createCrowd({ bytes, ground, shadows = false }) {
         reachAt[k] = g.x; reachAt[k + 1] = g.z; reachAt[k + 2] = g.h; reachAt[k + 3] = v.cone;
       });
     },
-    frame(s, alpha, dt, camera) {
+    frame(s, alpha, dt, camera, captioned = false) {
       const t0 = performance.now();
       const a = Math.max(0, Math.min(1, alpha));
       const step = Math.max(0, Math.min(0.25, Number(dt) || 0));
@@ -247,8 +247,8 @@ export function createCrowd({ bytes, ground, shadows = false }) {
           m.material = markMats.get(v.mark) ?? m.material;
           m.position.set(x, y + MARK_Y * (look?.height ?? 1), z); m.visible = true; markN++;
         }
-        // (while someone pitches, theirs is the only voice)
-        if (v.say && !far && (!s.corner || s.corner.id === g.id)) talkers.push([d2, x, y, z, v.say]);
+        // (while someone pitches, theirs is the only voice; on a touch screen it stands large over the controls instead)
+        if (v.say && !far && (!s.corner || (s.corner.id === g.id && !captioned))) talkers.push([d2, x, y, z, v.say]);
       }
       let drawn = 0;
       if (bodies) for (const t of bodies.tiers) {

@@ -267,7 +267,7 @@ export function createSigns(scene, places) {
         ring.updateMatrix();
         s.beam.position.set(s.p.stop.x, yStop, s.p.stop.z);
       }
-      if (Number.isFinite(far)) updateBeam(s.beam, far, { opacity: 0.8 });
+      if (Number.isFinite(far)) updateBeam(s.beam, far, { opacity: 0.95 });
       else s.beam.visible = false;
       if (!s.on) { s.on = true; for (const m of s.parts) m.visible = true; }
     },

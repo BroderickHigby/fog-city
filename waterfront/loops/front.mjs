@@ -22,7 +22,9 @@ export const CARDS = Object.freeze([
   // what a rider says now
   { id: 'regular-card' },
   { id: 'request-card' },
-  // a delivery on its way: the temperature and the clock, then how it went
+  // a delivery on its way: the temperature and the clock (a note waits while the driver has to act: too hot, a jolt), then
+  // how it went
+  { id: 'cold-card', with: 'urgent', hands: true },
   { id: 'cold-card', with: 'run' },
   { id: 'cold-card', with: 'over', hands: true },
   { id: 'hap-card', with: 'pass', hands: true }, // in a slow zone: under 15 mph, how far

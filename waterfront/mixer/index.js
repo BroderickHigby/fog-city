@@ -316,7 +316,7 @@ export function attachMixer(ctx) {
       if (stepped) { perf.steps++; perf.step += (performance.now() - t0 - perf.step) * 0.1; }
     }
     // the guests on screen
-    if (view && party && dCam < GUESTS_M) { view.crowd.frame(party, acc / STEP_TICKS, f.dt, ctx.camera); guestsShown = true; }
+    if (view && party && dCam < GUESTS_M) { view.crowd.frame(party, acc / STEP_TICKS, f.dt, ctx.camera, touch()); guestsShown = true; }
     else if (guestsShown) { view?.crowd.hide(); guestsShown = false; }
 
     // the light: over the bar before a run, over the player's own car during it (never in a race, a fare or a photo)

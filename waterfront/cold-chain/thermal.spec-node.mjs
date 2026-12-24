@@ -59,7 +59,7 @@ test('the starter: the throttle is its thermostat, in every weather: 35 mph hold
 
 test('the chips: hotter standing still, cooler at speed, a knock for hard driving, a crash and a hard landing', () => {
   const still = startCargo('bricks'); stepCargo(still, { air: 19, sun: 0.85, wind: 0, speed: 0 }, 60);
-  assert.ok(still.t - CARGO.bricks.start > 0.25 && still.t - CARGO.bricks.start < 0.45, 'a second standing: ' + (still.t - CARGO.bricks.start).toFixed(2));
+  assert.ok(still.t - CARGO.bricks.start > 0.15 && still.t - CARGO.bricks.start < 0.3, 'a second standing: ' + (still.t - CARGO.bricks.start).toFixed(2));
   assert.ok(settlesAt('bricks', { air: 19, sun: 0.85, wind: 0, speed: 0 }) > CARGO.bricks.ruin, 'standing still for good: shutdown');
   assert.ok(settlesAt('bricks', { air: 17.5, sun: 0.85, wind: 6, speed: 20 }) < CARGO.bricks.warm, 'on the breezy bay at 45 mph');
   const smooth = startCargo('bricks'), hard = startCargo('bricks');
@@ -77,7 +77,7 @@ test('the chips: hotter standing still, cooler at speed, a knock for hard drivin
   stepCargo(hard, { ...cruise, accel: -16 }, 2.25);
   const knock = hard.knocks;
   assert.ok(Math.abs(knock - CARGO.bricks.knock.perBrake * 15) < 1e-9, 'a full stop from 15 m/s: +' + knock.toFixed(2));
-  assert.ok(knock > 1.5 && knock < 2.5, 'a hard stop shows on the card: +' + knock.toFixed(2) + ' \u00b0C');
+  assert.ok(knock > 1 && knock < 2, 'a hard stop shows on the card: +' + knock.toFixed(2) + ' \u00b0C');
   const hit = startCargo('bricks'), base = startCargo('bricks');
   stepCargo(hit, { ...cruise, hits: 1, landing: 5 }, 1);
   stepCargo(base, cruise, 1);

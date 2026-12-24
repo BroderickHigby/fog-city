@@ -32,7 +32,7 @@
 // career/ gives the XP from it.
 import { TONES, money } from '../loops/ui.js';
 import { DEFAULT_WEATHER, climate, createBreeze, districtAt, toF, DISTRICT_AIR } from './climate.mjs';
-import { CARGO, settlesAt, trendArrow, weatherLift, zoneOf } from './thermal.mjs';
+import { CARGO, isGood, settlesAt, trendArrow, weatherLift, zoneOf } from './thermal.mjs';
 import {
   DROP_HOLD_S, LEAVE_S, NEAR_M, PAY, REACH_M, RUNS, RUN_IDS, STOP_SPEED, TICKS_PER_S, endRun, flashLine, gameDay, orderLine, repeatShare, shownTemp,
   startRun, stepRun, timeLeft,
@@ -360,7 +360,7 @@ export function attachColdChain(ctx) {
     if (!ctx.world?.startArea) groundAt.set(id, y);
     return y;
   }
-  const view = { state: 'offer', tone: '', zone: '', temp: '', arrow: '', line: '', flash: false, clock: '', late: false, meta: '', button: '', label: '', scale: null, needle: 0, grade: '' };
+  const view = { state: 'offer', tone: '', zone: '', temp: '', arrow: '', line: '', flash: false, urgent: false, clock: '', late: false, meta: '', button: '', label: '', scale: null, needle: 0, grade: '' };
   const env = { air: 0, sun: 0, wind: 0, speed: 0, lift: 0, accel: 0, landing: 0, hits: 0 };
 
   function stepTheRun(f, g, st, car, photo) {
@@ -444,7 +444,9 @@ export function attachColdChain(ctx) {
       const now = orderLine(run.id, temp, run.cargo.rate, st.driving && car ? Math.abs(Number(car.speed) || 0) : 0);
       if (now !== order.line && (f.t - order.at >= ORDER_S || !order.line)) { order.line = now; order.at = f.t; }
       view.flash = run.out > 0 || Boolean(say);
-      view.line = run.out > 0 ? 'Back to the car: ' + Math.max(0, Math.ceil(LEAVE_S - run.out / TICKS_PER_S)) + ' s' : say ?? order.line;
+      // (something the player has to act on: on a phone a note waits for it, loops/front.mjs)
+      view.urgent = view.flash || !isGood(RUNS[run.id].cargo, temp);
+      view.line = run.out > 0 ? 'To the car: ' + Math.max(0, Math.ceil(LEAVE_S - run.out / TICKS_PER_S)) + ' s' : say ?? order.line;
       view.clock = left >= 0 ? clockText(left) : '+' + clockText(-left); view.late = left < 0;
       // (how far: the game's purple line says it, by road; the card only while that line is away: a fare's, or cleared)
       const onTheWay = !(g.fare?.phase === 'pickup' || g.fare?.phase === 'drop') && ourWaypoint(d);

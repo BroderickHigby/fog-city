@@ -47,7 +47,8 @@ const CSS = `
  * Build the card. `act()`: what the key does at a pickup (start the run). Returns { node, frame(view), info() }.
  * view: null (hidden), or
  *   { state: 'offer', tone, line, meta (the pay), button, label (the button's for a screen reader) }
- *   { state: 'run', tone, zone (its colour), temp ('77°F'), arrow, line, flash (the line is news, not an order), clock,
+ *   { state: 'run', tone, zone (its colour), temp ('77°F'), arrow, line, flash (the line is news, not an order), urgent
+ *     (the player has to act: on a phone no note covers the card then), clock,
  *     late, meta, scale: { key, stops: [[from, to, colour]] (0 to 1) }, needle (0 to 1) }
  *   { state: 'over', tone, zone, temp (the grade: 'A' or '–'), line, clock (the pay or 'No pay') }
  */
@@ -72,7 +73,7 @@ export function createCard({ act = () => {} } = {}) {
     set('calm', v?.state === 'run' || v?.state === 'over' ? 'now' : '', (c) => { node.dataset.calm = c; });
     if (!v) return;
     const offer = v.state === 'offer', run = v.state === 'run';
-    set('cls', v.state + (run && v.flash ? ' flash' : ''), (c) => { node.className = c; });
+    set('cls', v.state + (run && v.flash ? ' flash' : '') + (run && v.urgent ? ' urgent' : ''), (c) => { node.className = c; });
     set('tone', v.tone ?? '#96f3d1', (c) => node.style.setProperty('--t', c));
     set('zone', v.zone ?? v.tone ?? '#96f3d1', (c) => node.style.setProperty('--z', c));
     set('temp', offer ? '' : v.temp ?? '', text(temp));

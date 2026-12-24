@@ -418,7 +418,7 @@ export function createJudge({ hills = HILLTOPS, routes = ROUTES, sights = SIGHTS
       case 'mixer':
         if (e.escaped) {
           if (e.unseen) push(rec, out, 'mixer-ghost');
-          if (e.clean && (e.weather === 'clear' || e.weather === 'morning')) push(rec, out, 'mixer-sun');
+          if (e.clean && (e.weather === 'clear' || e.weather === 'morning' || e.weather === 'golden')) push(rec, out, 'mixer-sun');
           if (e.clock > 0 && e.seconds <= e.clock / 2) push(rec, out, 'mixer-quick');
         }
         break;

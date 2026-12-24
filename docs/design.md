@@ -628,7 +628,7 @@ event forces its window with `event.force{id}`.
 | Fleet Week Pitch Window | Marina Green | During air-show rehearsals: fit talking points into the gaps between jet passes ("Was that revenue or reverence?") | 4 |
 | Coit Tower Recon | Telegraph Hill | A quarter buys 30 s in the coin-op viewer: tag bad robots by behaviour seen from above (a temporary fidelity anchor at the aim point, yaw limited to built sectors); the AI audio guide confidently names the wrong landmarks; flag its hallucination within 5 s ("You're absolutely right!") | 4 |
 | Vibe-coded tuning | Pier 70 | See Progression | 4 |
-| Mother Dough Run | Fisherman's Wharf → Dogpatch | Carry a sourdough starter "older than the bridge", bought at an unnamed bakery-icon counter, to an $18-toast startup; keep it in the right temperature band across microclimates; the price per slice rises $1 per minute late | 4 |
+| Mother Dough Run | Fisherman's Wharf → South Park | Carry a sourdough starter "older than the bridge", bought at an unnamed bakery-icon counter, to an $18-toast startup; keep it in the right temperature band across microclimates; the price per slice rises $1 per minute late | 4 |
 | Compute Brick Run | Piers → Pier 70 | A pallet of compute bricks lands on a pier; drive it to the Pier 70 rack before it throttles above 90 °C; fog routes cool it | 4 |
 | Term Sheet Jumps | Hill crests | Crests found in the road profiles, graded Pre-seed to Series D by airtime; landing envelopes kept clear | 4 |
 | Muni driver shift | Bus routes | Keep the schedule; robots and people board | 4 |

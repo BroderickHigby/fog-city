@@ -54,6 +54,7 @@ test('a note in the strip goes before every card but one the hands are on (or on
   assert.deepEqual(shown([GIGS, 'hap-card', NOTES], true, 'up'), [NOTES]);
   assert.deepEqual(shown([GIGS, 'request-card', NOTES], true, 'up'), [NOTES]);
   assert.deepEqual(shown([GIGS, 'cold-card.run', NOTES], true, 'up'), [NOTES]);
+  assert.deepEqual(shown([GIGS, 'cold-card.urgent', NOTES], true, 'up'), ['cold-card'], 'too hot: the gauge stays');
   assert.deepEqual(shown([GIGS, NOTES], true, 'up'), [NOTES]);
   for (const hands of ['grip-card', 'viewer-card.look', 'mixer-card.run', 'hap-card.pass']) assert.deepEqual(shown([GIGS, hands, 'lost-line', NOTES], true, 'up'), [hands.split('.')[0]]);
   // it fades out: only the regular, who waited for it, is back at once
@@ -71,6 +72,7 @@ test('hands on: the cards that hold the notes back in the strip', () => {
   assert.equal(handsOn('mixer-card', is('run')), true);
   assert.equal(handsOn('mixer-card', is('')), false);
   assert.equal(handsOn('cold-card', is('run')), false);
+  assert.equal(handsOn('cold-card', is('urgent')), true);
   assert.equal(handsOn('grip-card', is('')), true);
   assert.equal(handsOn(NOTES, is('')), false);
   assert.equal(handsOn('gigs-tracker', is('paid'), true), true, 'a gig paid, in the strip');

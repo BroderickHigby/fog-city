@@ -9,6 +9,10 @@
 //            Embarcadero; Cauldron Mind's rack is at Pier 70. Keep them under 90 °C: over it they throttle and the
 //            CEO shouts; over 105 °C they shut down. Keep moving, ease off early, take the bay breeze.
 //
+// The road is never quiet: every half minute or so something happens to the cargo (EVENTS: a fog bank cools the starter, a
+// steam vent warms it, the CEO runs one more benchmark on the chips), a jolt the driver answers with the throttle. They
+// come from the run's serial, so a run is the same each time it is played back.
+//
 // The words: the card has one short line at a time, an order for the next few seconds (orderLine: "Slow down", "Speed
 // up", "Just right"), or for a moment what just happened (a knock, the CEO). Nothing to read, only something to do.
 //
@@ -53,7 +57,7 @@ export const RUNS = Object.freeze({
     drop: Object.freeze({ x: -100.3, z: 1626.9, mark: Object.freeze({ x: -97.3, z: 1629.8 }), street: 'South Park', district: 'financial-district-south-beach', name: 'Brioche Labs', area: 'South Park' }),
     /** The words: the page's line, the offer's line, the run's first line, the button, the page's lesson. */
     offer: 'A starter older than the bridge, for an $18-toast startup.',
-    card: 'Deliver the dough warm', go: 'Keep it in the green', button: 'Buy \u00b7 $6',
+    card: 'Deliver the dough warm', go: 'Keep it green', button: 'Buy \u00b7 $6',
     tip: 'a sprint cools it, a stop warms it.',
   }),
   bricks: Object.freeze({
@@ -71,7 +75,7 @@ export const RUNS = Object.freeze({
 export const RUN_IDS = Object.freeze(Object.keys(RUNS));
 
 /** What the CEO shouts at the first throttle of a run (one by the run's serial). */
-export const CEO_CALLS = Object.freeze(['Utilization!', 'My demo!', 'The deck says 100!', 'My benchmark!']);
+export const CEO_CALLS = Object.freeze(['My demo!', 'My IPO!', 'My bonus!', 'My exit!']);
 
 /** The pay line of a run, and the line of the starter's price. */
 export const payId = (run, serial) => 'cold:' + run + '-' + serial;
@@ -91,14 +95,16 @@ export const repeatShare = (repeat) => REPEAT[Math.min(REPEAT.length - 1, Math.m
  * with the run's first line. Plain JSON:
  * { id, serial, repeat, cargo, ticks (the run's clock, sim ticks), good (ticks in the band), zone, minT, maxT,
  *   utilSum (the chips' utilization summed per tick), throttled (ever), flash: { line, until } or null, out (ticks out
- *   of the cab), hold (ticks stopped in the drop zone) }.
+ *   of the cab), hold (ticks stopped in the drop zone), next (the tick of the next event), events (how many so far),
+ *   push (the jolt going in now: { rate, left }) or null }.
  */
 export function startRun(id, { serial = 1, repeat = 0, say = false } = {}) {
   const r = RUNS[id];
   if (!r) return null;
   const cargo = startCargo(r.cargo);
   return { id, serial, repeat: Math.max(0, Math.floor(repeat) || 0), cargo, ticks: 0, good: 0, zone: zoneOf(r.cargo, cargo.t), minT: cargo.t, maxT: cargo.t,
-    utilSum: 0, throttled: false, flash: say ? { line: r.go, until: FLASH_S * TICKS_PER_S } : null, out: 0, hold: 0, bump: 0, bumpAt: null, knocksSeen: 0 };
+    utilSum: 0, throttled: false, flash: say ? { line: r.go, until: FLASH_S * TICKS_PER_S } : null, out: 0, hold: 0, bump: 0, bumpAt: null, knocksSeen: 0,
+    next: FIRST_JOLT_S * TICKS_PER_S, events: 0, push: null };
 }
 
 /** Knocks closer together than this (s) are one on the card (a hard stop takes a few frames). */
@@ -106,9 +112,39 @@ export const BUMP_S = 1;
 /** A knock shows on the card from this much heat (°C), for this long (s). */
 export const BUMP_SHOWN = 0.5;
 export const BUMP_FLASH_S = 3;
-const KICK_WORD = Object.freeze({ stop: 'Hard stop!', landing: 'Hard landing!', crash: 'Crash!' });
-/** The card's line for a knock: 'Hard stop! +1.8 °C'. */
-export const bumpLine = (kick, heat) => (KICK_WORD[kick] ?? 'Bump!') + ' +' + (Math.round(heat * 10) / 10).toFixed(1) + ' \u00b0C';
+const KICK_WORD = Object.freeze({ stop: 'Hard stop!', landing: 'Landing!', crash: 'Crash!' });
+/** The card's line for a knock: 'Hard stop! +2\u00b0' (the unit stands beside it, on the temperature). */
+export const bumpLine = (kick, heat) => (KICK_WORD[kick] ?? 'Bump!') + ' +' + Math.max(1, Math.round(heat)) + '\u00b0';
+
+/**
+ * What happens to the cargo on the way: `words` on the card and `heat` (°C) over JOLT_S. The starter's come cold and hot in
+ * turn; the chips only ever get hotter.
+ */
+export const EVENTS = Object.freeze({
+  dough: Object.freeze([
+    Object.freeze([['Fog bank!', -1.7], ['Bay gust!', -1.7], ['Freezer!', -2.2]]),
+    Object.freeze([['Steam vent!', 1.7], ['Pizza oven!', 2.2], ['Taco truck!', 1.7]]),
+  ]),
+  bricks: Object.freeze([Object.freeze([['Benchmark!', 4], ['Live demo!', 4], ['Big update!', 3], ['CEO mining!', 5]])]),
+});
+/** A jolt's length (s), the first one after the start and the time between two (s, at least and at most). */
+export const JOLT_S = 2;
+export const FIRST_JOLT_S = 14;
+export const JOLT_EVERY_S = Object.freeze([20, 32]);
+/** The run's own chance: a number in [0, 1) from its serial and the count `n` (no Math.random: the same run again). */
+function chance(serial, n) {
+  let h = Math.imul(serial ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(n + 1, 0xc2b2ae35);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h ^= h >>> 13;
+  return (h >>> 0) / 4294967296;
+}
+/** Event number `n` of run `id`: { words, heat, wait (s until the next) }. */
+export function eventOf(id, serial, n) {
+  const sides = EVENTS[id], list = sides[(n + serial) % sides.length];
+  const [words, heat] = list[Math.floor(chance(serial, 2 * n) * list.length)];
+  return { words, heat, wait: JOLT_EVERY_S[0] + chance(serial, 2 * n + 1) * (JOLT_EVERY_S[1] - JOLT_EVERY_S[0]) };
+}
+/** What the card says of an event, its heat in the run's own unit: 'Fog bank! −3°'. */
+export const eventLine = (run, words, heat) => words + ' ' + (heat < 0 ? '\u2212' : '+') + Math.round(Math.abs(heat) * (RUNS[run].unit === 'F' ? 1.8 : 1)) + '\u00b0';
 
 /** An order looks this far ahead (s): it comes before the cargo leaves its range, while there is time to act on it. */
 export const AHEAD_S = 5;
@@ -122,30 +158,44 @@ export function orderLine(run, t, rate = 0, speed = 0) {
   const soon = t + (rate / 60) * AHEAD_S;
   if (run === 'dough') {
     const [lo, hi] = CARGO.dough.band;
-    if (t > hi) return soon < t - 0.05 ? 'Cooling down' : speed > FAST ? 'Try the waterfront' : 'Too hot! Speed up';
-    if (t < lo) return soon > t + 0.05 ? 'Warming up' : 'Too cold! Slow down';
+    if (t > hi) return soon < t - 0.05 ? 'Cooling down' : speed > FAST ? 'Go by the bay' : 'Hot! Speed up';
+    if (t < lo) return soon > t + 0.05 ? 'Warming up' : 'Cold! Slow down';
     if (soon > hi) return 'Speed up';
     if (soon < lo) return 'Slow down';
     return 'Just right';
   }
   const c = CARGO.bricks;
-  if (t > c.limit) return soon < t - 0.05 ? 'Cooling down' : 'Too hot! Speed up';
-  if (soon > c.warm) return soon < t - 0.05 ? 'Cooling down' : speed > FAST ? 'Try the waterfront' : 'Speed up';
+  if (t > c.limit) return soon < t - 0.05 ? 'Cooling down' : 'Hot! Speed up';
+  if (soon > c.warm) return soon < t - 0.05 ? 'Cooling down' : speed > FAST ? 'Go by the bay' : 'Speed up';
   return 'Nice and cool';
 }
 
 /**
  * Step run `s` by `ticks` sim ticks in `env` (thermal.mjs stepCargo: air, sun, wind, speed, lift, accel, landing,
  * hits). Counts the clock and the ticks in the band. Returns what happened: null, or { zone } when the cargo crossed into
- * another zone, with `call` set at the run's first throttle (what the CEO shouts: the card shows it for FLASH_S) and
+ * another zone, with `jolt` when something happened on the way (eventOf), with `call` set at the run's first throttle (what the CEO shouts: the card shows it for FLASH_S) and
  * `ruined` when the cargo is lost.
  */
 export function stepRun(s, env, ticks) {
   if (!s || !(ticks > 0)) return null;
   const r = RUNS[s.id], c = r.cargo;
   stepCargo(s.cargo, env, ticks);
-  const t = s.cargo.t;
   s.ticks += ticks;
+  // (what happens on the way: a jolt starts at its time, and its heat goes in over JOLT_S)
+  let jolt = null;
+  if (s.ticks >= s.next) {
+    jolt = eventOf(s.id, s.serial, s.events++);
+    s.push = { rate: jolt.heat / (JOLT_S * TICKS_PER_S), left: JOLT_S * TICKS_PER_S };
+    s.next = s.ticks + Math.round(jolt.wait * TICKS_PER_S);
+    if (!flashLine(s) || s.flash.bump) s.flash = { line: eventLine(s.id, jolt.words, jolt.heat), until: s.ticks + BUMP_FLASH_S * TICKS_PER_S };
+  }
+  if (s.push) {
+    const n = Math.min(ticks, s.push.left);
+    s.cargo.t += s.push.rate * n;
+    s.push.left -= n;
+    if (s.push.left <= 0) s.push = null;
+  }
+  const t = s.cargo.t;
   // (a knock shows on the card, unless the CEO is shouting: the knocks of one stop add up)
   const knocked = s.cargo.knocks - (s.knocksSeen ?? 0);
   if (knocked > 0) {
@@ -159,10 +209,11 @@ export function stepRun(s, env, ticks) {
   if (t > s.maxT) s.maxT = t;
   if (c === 'bricks') s.utilSum += utilization(t) * ticks;
   const zone = zoneOf(c, t);
-  if (zone === s.zone) return null;
+  if (zone === s.zone) return jolt ? { zone, jolt } : null;
   s.zone = zone;
   if (zone === 'ruined') return { zone, ruined: true };
   const out = { zone };
+  if (jolt) out.jolt = jolt;
   if (zone === 'throttle' && !s.throttled) {
     s.throttled = true;
     out.call = CEO_CALLS[(s.serial - 1) % CEO_CALLS.length];
@@ -223,7 +274,7 @@ export function endRun(s, { delivered = false, why = null } = {}) {
 }
 
 function gradeLine(run, grade) {
-  if (run === 'dough') return { A: 'A perfect rise', B: 'A good rise', C: 'Sold as \u201crustic\u201d', D: 'Sold as flatbread' }[grade];
+  if (run === 'dough') return { A: 'Perfect rise', B: 'Good rise', C: 'Sold as \u201crustic\u201d', D: 'Sold as flatbread' }[grade];
   return { A: 'Racked. The CEO weeps.', B: 'Racked, barely cooked', C: 'Racked, medium rare', D: 'Racked, well done' }[grade];
 }
 

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { paintedOver } from "./painted-over.ts";
-import { fullDriveScreen, misplaced, PHONE_SCREENS, phoneHolder } from "./phone-screens.ts";
+import { fullDriveScreen, misplaced, onFootScreen, PHONE_CONTROLS, PHONE_SCREENS, phoneHolder } from "./phone-screens.ts";
 
 // The loops' cards, notes and Career panel (waterfront/loops): one card at a time, each thing told once, short pages.
 // (Owner, 2026-12-24: "Way too much text and stuff going on on this screen. Remove whatever we don't need. Esp for a
@@ -192,6 +192,7 @@ for (const [shape, use] of Object.entries(SHAPES)) {
         expect(await lasts(), "the thing itself goes on").toBe(true);
 
         await carTo(place.x + 200, place.z);
+        await notes(); // (what else is on that street: a delivery's light)
         expect((await card(id))?.text, "near: how far, and the way").toMatch(/\d (?:ft|mi)\b.*\bGo\b/);
         await carTo(place.x + 900, place.z);
         expect(await card(id), "away again").toBeNull();
@@ -347,6 +348,29 @@ test.describe("phones of every size", () => {
           for (const line of chunks(ride.ask, matchMedia(regular.NARROW).matches ? TUNE.narrow : TUNE.wide)) { says({ mode: "line", text: line }); look(rider.node); }
           says({ mode: "ask", text: ride.ask, answers: ride.answers.map((a: any) => a.text) }); look(rider.node);
         }
+        // the deliveries and the mixer: one short line each, in a strip that is never higher than the first one's 55 px
+        const [cold, { RUNS, CEO_CALLS, EVENTS, bumpLine, endRun, eventLine, orderLine, startRun }, mixer, { ENDS, PITCHES }] = await Promise.all(["cold-chain/card.js", "cold-chain/runs.mjs", "mixer/card.js", "mixer/lines.mjs"].map(load));
+        const crate = cold.createCard(), party = mixer.createCard();
+        const strip = (card: HTMLElement, line: string) => {
+          look(card);
+          if (card.offsetHeight > (innerWidth > 700 ? 55 : 64)) out.push(`#${card.id} is ${card.offsetHeight} px high at ${innerWidth} × ${innerHeight}: "${line}"`);
+          const words = card.innerText.replace(/[^\p{L}\s]/gu, " ").match(/\p{L}{2,}/gu) ?? [];
+          if (words.length > 9) out.push(`#${card.id} says ${words.length} words: "${card.innerText}"`);
+        };
+        for (const r of Object.values(RUNS) as any[]) {
+          const orders = new Set<string>([r.go, bumpLine("landing", 12.4), "To the car: 60 s", ...CEO_CALLS.map((call: string) => `CEO: “${call}”`), ...EVENTS[r.id].flat().map(([words, heat]: [string, number]) => eventLine(r.id, words, heat))]);
+          for (let t = 15; t < 105; t++) for (const rate of [-20, 0, 20]) for (const speed of [0, 25]) orders.add(orderLine(r.id, t, rate, speed));
+          const ends = [100, 80, 60, 0].map((share) => { const s = startRun(r.id); s.ticks = 6000; s.good = 60 * share; s.utilSum = 600000; return endRun(s, { delivered: true }); });
+          for (const why of ["ruined", "left", "race", "run"]) ends.push(endRun(startRun(r.id), { why }));
+          const views = [{ state: "offer", line: r.card, meta: "up to $90", button: r.button },
+            ...[...orders].map((line) => ({ state: "run", temp: "104°C", arrow: "▲▲", line, clock: "+12:04", late: true, scale: { key: r.id, stops: [[0, 1, "#96f3d1"]] }, needle: .5 })),
+            ...ends.map((e) => ({ state: "over", temp: e.grade ?? "–", line: e.line, clock: e.cents ? "+$90" : "No pay" }))];
+          for (const view of views) { crate.frame({ tone: "#fff", label: "", meta: "", ...view }); strip(crate.node, view.line); }
+        }
+        const night = { touch: true, key: "Z", left: 93, cornersLeft: 3, pitch: null, line: "", cents: 0, paid: false };
+        for (const view of [{ state: "offer" }, { state: "far" }, ...["unseen", "looking", "spotted"].map((status) => ({ state: "run", status })), { state: "run", status: "cornered", pitch: { line: PITCHES[0], share: .4 } },
+          ...(Object.values(ENDS).flat() as string[]).map((line) => ({ state: "over", line, cents: 8000, paid: true }))]) { party.frame({ ...night, ...view }); strip(party.node, party.info().line); }
+        party.dispose();
         const note = document.createElement("div"), noteLayer = document.getElementById("hud-notes")!;
         noteLayer.id = ""; note.id = "hud-notes"; note.innerHTML = '<div class="note"><i class="glyph">R</i><div><small></small><b></b><span>It still works.</span></div></div>';
         for (const { name } of RELICS) { note.querySelector("small")!.textContent = "Relic · 12 of 50 · +$250"; note.querySelector("b")!.textContent = name; look(note); }
@@ -355,6 +379,28 @@ test.describe("phones of every size", () => {
       }));
     }
     expect([...new Set(cut)]).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test("a guest at the mixer: the pitch shows whole, clear of the edges and the Menu, over the walking controls", async ({ page }) => {
+    const errors = await openLoops(page), hold = await phoneHolder(page), wrong: string[] = [];
+    await fullDriveScreen(page);
+    await onFootScreen(page);
+    await page.evaluate(async () => {
+      const load = (file: string) => import("/waterfront/" + file as string);
+      const [{ createCard }, { PITCHES }] = await Promise.all(["mixer/card.js", "mixer/lines.mjs"].map(load));
+      const line = PITCHES.reduce((a: string, b: string) => (b.length > a.length ? b : a));
+      createCard().frame({ state: "run", touch: true, key: "Z", left: 88, status: "cornered", cornersLeft: 2, pitch: { line, share: .4 }, line: "", cents: 0, paid: false });
+    });
+    for (const screen of PHONE_SCREENS) {
+      await hold(screen);
+      wrong.push(...await misplaced(page, screen, "#mixer-hold .mh-in"));
+      // (the player stands and listens: the walking controls are away, the Menu is not)
+      const left = await page.evaluate((controls) => [...document.querySelectorAll<HTMLElement>(controls)].filter((n) => n.checkVisibility({ checkVisibilityCSS: true })).map((n) => n.id || n.className), PHONE_CONTROLS);
+      for (const id of ["touch-interact", "jump"]) if (left.includes(id)) wrong.push(`#${id} shows under a guest at ${screen[0]} × ${screen[1]}`);
+      if (!left.includes("menu")) wrong.push(`no Menu at ${screen[0]} × ${screen[1]}`);
+    }
+    expect([...new Set(wrong)]).toEqual([]);
     expect(errors).toEqual([]);
   });
 });
