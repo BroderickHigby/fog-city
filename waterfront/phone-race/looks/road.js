@@ -2,6 +2,7 @@
 // Two meshes and one 512 px picture. All the paint is drawn in the shader from three numbers a corner carries: metres
 // from the right curb, metre of the race, and metres to the next crossing. So it stays sharp close up and costs no memory.
 import * as T from 'three';
+import { STONE, bands } from './concrete.mjs';
 import { crossings, curbShape, finder, inPieces, roadShape } from './road-shape.mjs';
 import { drawStretches } from '../stretches.mjs';
 import { loadPicture, PICTURE_BYTES, PLAIN_READ } from './picture.js';
@@ -39,7 +40,7 @@ if ( close > 0. ) fine = plain( roadMap, vAt, .5, level );
 float grain = ( fine.r - .5 ) * close, left = width - d;
 
 // Aged asphalt: warm mid gray, lighter where tires polish it, darker where oil drips between them.
-float tone = .128 * ( 1. + ( wide.g - .5 ) * .34 + ( broad - .5 ) * .42 + grain * .95 );
+float tone = .106 * ( 1. + ( wide.g - .5 ) * .34 + ( broad - .5 ) * .42 + grain * .95 );
 float lane0 = oneWay ? ( bikes ? 3.9 : 2.3 ) : 2.35, lanes = oneWay ? ( width > 12. ? 3. : width > 9. ? 2. : 1. ) : ( width > 14. ? 4. : 2. );
 float edge0 = oneWay ? .5 : lane0, laneW = ( width - lane0 - edge0 ) / lanes, inLane = ( d - lane0 ) / laneW, lane = floor( inLane );
 float mid = abs( fract( inLane ) - .5 ) * laneW, onLane = step( 0., inLane ) * step( inLane, lanes );
@@ -107,7 +108,7 @@ ink = mix( ink, vec3( .60, .585, .545 ) * ( .9 + grain * .3 ), white * worn );
 ink = mix( ink, vec3( .56, .36, .055 ), yellow * worn );
 // The concrete gutter with its dirt.
 float rim2 = min( d, left ), gutter = crossing ? 0. : 1. - smoothstep( .42, .42 + pd, rim2 );
-ink = mix( ink, vec3( .235, .222, .20 ) * ( .72 + .5 * wide.g + grain * .3 ) * mix( .62, 1., smoothstep( .0, .22, rim2 ) ), gutter );
+ink = mix( ink, vec3( .195, .180, .152 ) * ( .72 + .5 * wide.g + grain * .3 ) * mix( .62, 1., smoothstep( .0, .22, rim2 ) ), gutter );
 diffuseColor.rgb = ink;`;
 
 const CURB = /* glsl */ `
@@ -115,7 +116,9 @@ float o = vRoad.x, m = vRoad.y, kind = vRoad.z, pm = max( fwidth( m ), .002 ), p
 float close = 1. - smoothstep( 16., 50., vFar );
 float level = plainLevel( vAt ); vec3 wide = plain( roadMap, vAt, .06, level ), fine = vec3( .5 ); if ( close > 0. ) fine = plain( roadMap, vAt, .52, level );
 float slab = floor( m / 1.52 ), own = fract( sin( slab * 91.7 ) * 4375.85 );
-vec3 stone = vec3( .285, .268, .238 ) * ( .66 + .60 * wide.g + ( fine.r - .5 ) * .28 * close );
+float walk = step( 1.5, kind ) * step( .17, o ); // (behind the curb stone the walk begins, in the tone of ground.js)
+vec3 stone = mix( vec3( .285, .262, .220 ), ${STONE}, walk ) * ( .66 + .60 * wide.g + ( fine.r - .5 ) * .28 * close );
+if ( walk > .5 )${bands( 'vec2( dot( vAt, vec2( .5918, .8061 ) ), dot( vAt, vec2( -.8061, .5918 ) ) )', 'own' )}
 stone *= 1. - .07 * own * close;
 float joint = max( line( mod( m + .76, 1.52 ) - .76, .03, pm ), kind > 1.5 ? line( mod( o - .2, 1.5 ), .02, po ) : 0. );
 stone *= 1. - .5 * joint;
@@ -129,7 +132,7 @@ function paint(material, body, map, rough) {
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>' + HEAD + LINES)
       .replace('#include <color_fragment>', body).replace('#include <roughnessmap_fragment>', `float roughnessFactor = ${rough};`);
   };
-  material.customProgramCacheKey = () => 'phone-look:' + material.name + ':5';
+  material.customProgramCacheKey = () => 'phone-look:' + material.name + ':6';
   return material;
 }
 

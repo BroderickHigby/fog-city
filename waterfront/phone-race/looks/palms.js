@@ -24,11 +24,10 @@ if ( vLeaf.w > -.5 ) {
 }`;
 const PAINT = /* glsl */ CUT + `
 vec3 ink;
-if ( vLeaf.w < -.5 ) { // the trunk: rows of old leaf scars, light where the bark is worn
-  float row = vSpot.x / .17, turn = vLeaf.x * 11. / 6.28319 + .5 * floor( row ), near_ = 1. - smoothstep( .3, .9, max( fwidth( row ), fwidth( turn ) ) );
-  vec2 q = vec2( fract( turn ) - .5, fract( row ) - .5 ); float scar = smoothstep( .16, .5, abs( q.x ) * .55 + abs( q.y + .12 ) );
-  vec3 stain = texture2D( barkMap, vec2( vLeaf.x * .16, vSpot.x * .11 ) ).rgb;
-  ink = vec3( .118, .092, .068 ) * ( .62 + .75 * stain.g ) * mix( .86, 1.12 - .46 * scar, near_ );
+if ( vLeaf.w < -.5 ) { // the trunk: thin uneven ridges of old leaf scars, worn away here and there (as on the photos of the median)
+  vec3 stain = texture2D( barkMap, vec2( vLeaf.x * .16, vSpot.x * .11 ) ).rgb, chip = texture2D( barkMap, vec2( vLeaf.x * .47, vSpot.x * .9 ) ).rgb;
+  float row = vSpot.x / .062 + stain.r * 2.2 + sin( vLeaf.x * 3. + floor( vSpot.x / .7 ) * 2.4 ) * .45, near_ = 1. - smoothstep( .35, .95, fwidth( row ) ), ridge = abs( fract( row ) - .5 ) * 2.;
+  ink = vec3( .112, .092, .072 ) * ( .55 + .8 * stain.g ) * ( .72 + .56 * chip.g ) * mix( .95, .50 + .85 * smoothstep( .1, .75, ridge ), near_ * ( .45 + .55 * smoothstep( .35, .6, chip.r ) ) );
 } else {
   float along = clamp( vLeaf.x / 4.4, 0., 1. ), old = smoothstep( .66, .93, vLeaf.w + ( vSpot.y - .5 ) * .12 );
   ink = mix( vec3( .020, .036, .009 ), vec3( .098, .115, .024 ), along * .8 + .2 * vSpot.y );
@@ -48,7 +47,7 @@ function dress(material, shared, paint) {
       .replace('#include <normal_fragment_begin>', T.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0')) // a leaf has no dark back
       .replace('#include <emissivemap_fragment>', `if ( vLeaf.w > -.5 ) { vec3 eye = normalize( vViewPosition ), sun_ = normalize( ( viewMatrix * vec4( sunDir, 0. ) ).xyz ); totalEmissiveRadiance += ink * vec3( 1.1, 1., .5 ) * ( .05 + .9 * pow( max( - dot( eye, sun_ ), 0. ), 3. ) ); }`); // sun through the leaves
   };
-  material.customProgramCacheKey = () => `phone-look:palm:${paint}:2`;
+  material.customProgramCacheKey = () => `phone-look:palm:${paint}:3`;
   return material;
 }
 

@@ -2,6 +2,7 @@
 // reads nine pictures, works out eight noises and tests six places far apart in every pixel, and may throw the pixel away.
 // These read the looks' shared picture twice, and once from about 60 m on. The shore is cut into the shapes (scripts/assets/phone-ground-cut.mjs).
 import * as T from 'three';
+import { STONE, bands } from './concrete.mjs';
 import { loadPicture, PLAIN_READ } from './picture.js';
 
 const HEAD = /* glsl */ `#include <common>
@@ -21,7 +22,7 @@ const GROUND = /* glsl */ `#include <color_fragment>
   // concrete in slabs, along the street grid
   vec2 axis = vSpot.x > -1240. ? vec2( .5918, .8061 ) : vec2( .1575, .9875 ), q = vec2( dot( vSpot.xz, axis ), dot( vSpot.xz, vec2( - axis.y, axis.x ) ) ) / 1.52, slab = floor( q ), e = ( .5 - abs( fract( q ) - .5 ) ) * 1.52;
   float own = fract( sin( dot( slab, vec2( 12.99, 78.23 ) ) ) * 43758.5 ), joint = clamp( ( .016 - min( e.x, e.y ) ) / px + .5, 0., 1. ) * min( 1., .032 / px + .1 );
-  vec3 stone = vec3( .285, .268, .238 ) * ( .60 + .62 * wide.g + .5 * ( broad - .5 ) + ( fine.r - .5 ) * .34 * close ) * ( 1. - .12 * own * smoothstep( .8, .1, px ) ) * ( 1. - .62 * joint );
+  vec3 stone = ${STONE} * ( .60 + .62 * wide.g + .5 * ( broad - .5 ) + ( fine.r - .5 ) * .34 * close ) * ( 1. - .12 * own * smoothstep( .8, .1, px ) ) * ( 1. - .62 * joint );${bands( 'q * 1.52', 'own' )}
   float pale = ( 1. - smoothstep( .42, .52, spread / max( bright, .01 ) ) ) * smoothstep( .16, .30, bright );
   vec3 blade = mix( vec3( .070, .108, .026 ), vec3( .165, .150, .060 ), dry * .55 ) * ( .72 + .56 * wide.g ) * ( 1. + ( fine.r - .5 ) * 2. * close );
   diffuseColor.rgb = mix( mix( ink * ( .92 + .16 * wide.g ), stone, pale * .92 ), blade, grass );
@@ -33,7 +34,7 @@ const STREET = /* glsl */ `#include <color_fragment>
   float dark = ( 1. - smoothstep( .24, .34, spread / max( bright, .01 ) ) ) * ( 1. - smoothstep( .13, .26, bright ) );
   float close = 1. - smoothstep( .03, .12, max( length( fwidth( vSpot.xz ) ), .002 ) ), level = plainLevel( vSpot.xz ), broad = slow( vSpot.xz );
   vec3 wide = plain( groundMap, vSpot.zx, .043, level ), fine = vec3( .5 ); if ( close > 0. ) fine = plain( groundMap, vSpot.xz, .5, level );
-  float tone = .118 * ( 1. + ( wide.g - .5 ) * .34 + ( broad - .5 ) * .42 + ( fine.r - .5 ) * .95 * close );
+  float tone = .098 * ( 1. + ( wide.g - .5 ) * .34 + ( broad - .5 ) * .42 + ( fine.r - .5 ) * .95 * close );
   tone *= 1. - .4 * ( 1. - smoothstep( .01, .10, wide.b ) ) * close * smoothstep( .42, .56, broad );
   diffuseColor.rgb = mix( ink, vec3( 1.10, 1., .87 ) * tone, dark );
 }`;
@@ -45,7 +46,7 @@ function make(name, map, body, options) {
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSpot; varying float vUp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSpot = position; vUp = abs( normal.y );');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', HEAD).replace('#include <color_fragment>', body);
   };
-  material.customProgramCacheKey = () => `phone-look:${name}:2`;
+  material.customProgramCacheKey = () => `phone-look:${name}:3`;
   return material;
 }
 
