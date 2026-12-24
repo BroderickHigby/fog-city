@@ -9,7 +9,7 @@
 // Options: route, world, curbs (as main.js makes them); assetRoot ('/' in dev, '/city-assets/'
 // standalone); roadside (optional: anything with nearby({x,z}), e.g. createRoadside's result, so
 // people step around its lamps and palms too; the world's street props are always avoided);
-// density (default 1); lively (default true: the fare's rider waves hard, runs, jumps in and hops out,
+// density (default 1); low (phones: without the extra people of places.mjs `busy`; ?busy=0 too, for a comparison); lively (default true: the fare's rider waves hard, runs, jumps in and hops out,
 // lively-fares/pace.mjs; false: the plain rider).
 // knocks (optional: knockables/knocks.mjs): with it the market stalls come apart when a car hits them.
 // update(): camera is optional (without it, the cab's heading stands in for the view).
@@ -17,6 +17,7 @@
 // hides it). Gate the pickup on them: updateFare(...,promenade.passenger()?.state==='boarded'), or
 // hold a driver while holdCab() is true.
 // No network use beyond loading the shipped models from assetRoot; no clock; no Math.random.
+import streetActs from '../park-life/street-acts.json' with {type:'json'};
 import {createCrowd,stepCrowd,crowdDigest,noticeHorn,localHail,streetHail,clearHail,resetPassenger,DT} from './crowd.mjs';
 import {AREAS,STRIP_WIDTH,makeFrame,framePoint} from './places.mjs';
 import {createPromenadeView} from './view.js';
@@ -38,9 +39,12 @@ function roadsideCircles(route,roadside,areas){
   return out;
 }
 
-export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roadside=null,doorMove=null,riderReady,density=1,low=false,traffic=[],standing,curbTop,apronHeight,deckHeight,initialFocus,assets,areas=AREAS,lively=true,knocks=null}={}){
+export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roadside=null,doorMove=null,riderReady,density=1,low=false,traffic=[],standing,curbTop,apronHeight,deckHeight,initialFocus,assets,areas=AREAS,lively=true,knocks=null,tumble=!/[?&]tumble=0/.test(globalThis.location?.search??'')}={}){
   if(!scene||!route||!world||!curbs)throw TypeError('createPromenade needs scene, route, world and curbs');
-  const state=createCrowd(route,world,curbs,{obstacles:roadsideCircles(route,roadside,areas),areas,doorMove,riderReady,density,traffic,standing,curbTop,apronHeight,deckHeight,lively});
+  const busy=!low&&!/[?&]busy=0/.test(globalThis.location?.search??'');
+  // (people walk round the street acts of park-life, which a phone does not have)
+  const acts=busy?streetActs.map(({x,z,radius})=>({x,z,r:radius*.92,kind:'act'})):[];
+  const state=createCrowd(route,world,curbs,{obstacles:[...roadsideCircles(route,roadside,areas),...acts],areas,doorMove,riderReady,density,traffic,standing,curbTop,apronHeight,deckHeight,lively,busy,tumble});
   const view=await createPromenadeView(scene,state,{assetRoot,low,initialFocus,assets,knocks});
   let carry=0,disposed=false,walker=null;
   return {
@@ -49,7 +53,8 @@ export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roa
       walker=player;
       stepCrowd(state,car,fare,doorFraction,boardPoint,otherPeople,player);
     },
-    draw(car,dt,camera,otherPeople){view.render(car,dt,camera,otherPeople,walker);},
+    /** `rehearsing`: the menu shows: make the bodies of the people round the cab, one a frame, before the drive needs them. */
+    draw(car,dt,camera,otherPeople,rehearsing=false){view.render(car,dt,camera,otherPeople,walker,rehearsing);},
     streetHail(car,canStop){return streetHail(state,car,canStop);},
     clearHail(){clearHail(state);},
     resetRide(){carry=0;walker=null;resetPassenger(state);},
@@ -76,6 +81,8 @@ export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roa
     },
     visiblePeople(){return view.visiblePeople();},
     localHail(car,canStop,guided=false){return localHail(state,car,canStop,guided);},
+    /** A loud thing at (x, z), such as a strike in a street event: people within `radius` turn to it (thrills.mjs). */
+    loud(event){(state.louds??=[]).push(event);},
     horn(car){noticeHorn(state,car);view.horn();},
     info(){
       return {people:state.people.length,tick:state.tick,...view.stats,...state.stats,passenger:state.passenger?.state??null,

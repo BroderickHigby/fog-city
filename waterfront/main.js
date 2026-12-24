@@ -14,10 +14,11 @@ import { createRunClub } from './marina-trail/run-club.js';
 import { createStreetFurniture } from './street-furniture-kit/index.js';
 import { benchSites, LAYER_KINDS } from './street-furniture-kit/placements.mjs';
 import { createTrailLife } from './marina-trail/view.js';
+import { makeBikeLane } from './marina-trail/lane.mjs';
 import * as T from 'three';
 import { trackLoads, prioritizeStreet } from './load-time/index.js';
 import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
-import { earlyGrid, gridAudio } from './menu-starts/grid.js';
+import { earlyGrid, earlySound, gridAudio } from './menu-starts/grid.js';
 import { bindStartMenu, fillControlGuide } from './start-menu.js';
 import { withKey } from './key-names.mjs';
 import { makeMarinaFare } from './marina-fare.mjs';
@@ -35,7 +36,7 @@ import { carCircles, makeCar, sampleGround, CAR } from '../src/sim/car.ts';
 import { createWaterCrash, crashSpawn, dryCabPose, waterEntry, waterLevel } from './water-crash.mjs';
 import { createWaterCrashView } from './water-crash-view.js';
 import { recoveryPose, clearTourLane, createTourStallMonitor, createStandoffMonitor, facedByTraffic } from './recovery.mjs';
-import { createCarSound, powertrainFor, stepPowertrain } from './car-sound.mjs';
+import { carSoundSteps, createCarSound, powertrainFor, stepPowertrain } from './car-sound.mjs';
 import { loadWorld, waterfrontCurbs } from './world.mjs';
 import {
   advanceCab,
@@ -232,7 +233,7 @@ import { createTraffic, curbMergeBlocked, followingSpeed } from './traffic.mjs';
 import { createTourPassing } from './tour-traffic.mjs';
 import { createParked } from './parked.mjs';
 import { createParkedView, PARKED_COLORS } from './parked-view.js';
-import { electricVehicles, sportsVehicles, streetModel, streetVariant, vehicleCircles } from './street-vehicles.mjs';
+import { electricVehicles, sportsVehicles, streetModel, streetVariant, vehicleBody, vehicleCircles } from './street-vehicles.mjs';
 import { parkedTint, placeShowCars, rideRecord, sportsNear, bodyDistance } from './sports-cars.mjs';
 import { createFamilyRideView, createTramView, createTargetMarker, createPrompt, ringBell, createWalkOffs, pickTarget, promptFor, footGuide, tramSetting, familyName, TAKE_SPEED, REACH, GUIDE_RANGE } from './any-car/index.js';
 import { SERVICE as STREETCAR_SERVICE } from './streetcar/layout.mjs';
@@ -692,6 +693,7 @@ async function start() {
     const shore = shoreContact(x, z, ground(x, z), CURB_BASE_LIFT);
     return shore === null ? curbs.contact(x, z) || streetcars.contact(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, curbs.contact(x, z)) : shore.h;
   };
+  const sidewalk = (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z);
   const lagoonWalk = addLagoonWalk(scene,(x,z) => curbTop(x,z) ?? curbs.stream.stoneTop(x,z) ?? ground(x,z));
   const trailCurbTop = south ? stoneTop(northSegments) : curbTop;
   const marinaSeed=params.has('perf')&&params.has('marinaSeed')?Number(params.get('marinaSeed')):undefined;
@@ -702,7 +704,8 @@ async function start() {
   paintPier17Seats(streetFurniture.placements);
   // Patio tables beside real cafe, restaurant and bar doors on the played streets; ?patio=0 turns them off.
   const patio = params.get('patio') === '0' ? null : createPatioLayer(scene, { knocks, roads, streetJson, sidewalk: (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z), blocked: (x, z, r) => circleBlocked(world, x, z, r), assetRoot: CITY_ASSET_ROOT, shadows: !low });
-  const trailLife = createTrailLife(scene,{trail:bikeTrail,ground,curbTop:trailCurbTop,harborGrade,low});
+  const trailLife = createTrailLife(scene,{trail:bikeTrail,ground,curbTop:trailCurbTop,harborGrade,low,
+    lane:params.get('busy')==='0'?null:makeBikeLane(routeCurbs.segments),laneTop:curbTop});
   const transit = createStreetcarRiders(streetcars,{ground,stripTop:curbTop});
   const cameraDirection = new T.Vector3();
   const streetViewer = {x:car.x,z:car.z,fx:Math.sin(car.heading),fz:-Math.cos(car.heading)};
@@ -754,7 +757,7 @@ async function start() {
       roadside: street,
       traffic: traffic.vehicles,
       // (the parked cars and the street's curb cars, which a rider walks around)
-      standing: (at) => [...parked.nearby(at), ...(city?.streetLife?.nearby?.(at) ?? [])],
+      standing: (at) => [...parked.nearby(at), ...(city?.streetLife?.nearby?.(at) ?? []), ...strays.filter(({ record: v }) => Math.hypot(v.state.x - at.x, v.state.z - at.z) < 11).map(({ record }) => ({ body: vehicleBody(record) }))],
       curbTop,
       apronHeight: forecourt.height,
       deckHeight: southWaterfront.deckHeight,
@@ -1075,8 +1078,8 @@ async function start() {
   }
   const restaurant = addRestaurantDoors(scene);
   const walking = createOnFoot(scene, {...footWorld,walkableGround:(x,z)=>footWorld.walkableGround?.(x,z) ?? pierFloor(x,z) ?? coffeeFloor(x,z) ?? restaurantFloor(x,z) ?? westBluff.deckAt(x,z) ?? beachWalkingGround(x,z)}, !low, point => [
-    ...restaurant.nearby(point), ...nearbyObjects(point, true), ...museumFootObstacles(point), ...city.frontageFootObstacles(point),
-    ...(promenade?.state.people ?? []).filter(p => Math.hypot(p.x-point.x, p.z-point.z) < 4).map(p => ({x:p.x, z:p.z, r:.32, person:true})),
+    // (people are never in the way: they step aside, promenade/tumble.mjs)
+    ...restaurant.nearby(point), ...nearbyObjects(point, true).filter(o => !o.person), ...museumFootObstacles(point), ...city.frontageFootObstacles(point),
   ], footPavement, footSupportHeight,
   // Every vehicle body near the walker whatever its height: a walker on a roof still stands on it.
   point => { const p = { x: point.x, z: point.z }; return [...parked.nearby(p), ...traffic.nearby(p), ...streetcars.nearby(p)]; },
@@ -1095,6 +1098,7 @@ async function start() {
   const warmViews = [];
   let cabMet = false; // (the menu has looked at the player's car: see `warming`)
   const cabBall = new T.Sphere(), cabView = new T.Frustum(), cabMatrix = new T.Matrix4();
+  airPhase.mine = () => cab.reflectionExclusions?.[0]; // (air-perf/shader-gate.js: the player's car gets its programs first)
   const seesCab = () => cabView.setFromProjectionMatrix(cabMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)).intersectsSphere(cabBall.set(cab.body.getWorldPosition(cabBall.center), 4));
   // (a street family's view is keyed by its model id, or by its own record id for a car taken from traffic;
   // `ride`: the sports car a view of its own is made of, for a car set down under its own key)
@@ -1681,7 +1685,19 @@ async function start() {
   function cycleWeather() {
     chooseWeather(weatherIds[(weatherIds.indexOf(weather) + 1) % weatherIds.length]);
   }
+  // (2026-12-24) The menu makes the sound context and the engine's loops ahead, one step a frame, once the city stands:
+  // together they were 190 ms of the click on Drive. ?earlySound=0: in the click, as before. Not on phones.
+  let soundSteps = params.get('earlySound') === '0' || pageQuality.handheld ? null : (function* () {
+    const context = earlySound();
+    yield;
+    yield* carSoundSteps(context, powertrainFor(riding, undefined, ownCar));
+  })();
+  const readyPeople = params.get('readyPeople') !== '0' && !pageQuality.handheld; // (promenade/view.js rehearse)
+  function readySound() {
+    try { if (soundSteps?.next().done) soundSteps = null; } catch { soundSteps = null; /* the click tries again */ }
+  }
   function sound() {
+    soundSteps = null;
     try {
       ({ audioContext, bus, radio, voiceBudget } = gridAudio(Boolean(openingStart), () => muted));
       if (carSound) return;
@@ -2514,7 +2530,7 @@ async function start() {
     const contacts = [];
     const parkedTaxi = taxiPark && !race.ownsTaxi() && Math.hypot(taxiPark.car.x - car.x, taxiPark.car.z - car.z) < 12 ? carCircles(taxiPark.car) : [];
     const aboard = Boolean(riding?.tram);
-    const obstacles = walking.player || aboard ? [] : knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)]));
+    const obstacles = walking.player || aboard ? [] : knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)]));
     chase.cars = carsAmong([...obstacles, ...race.bodies(car)]); // (the camera comes in front of a car behind: chase-room.mjs)
     let advanced = car;
     if (!walking.player && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,
@@ -2601,7 +2617,7 @@ async function start() {
     // While the player drives a sports car the fare's rider holds still and the fare is frozen;
     // on foot its clock pauses.
     if (promenade) promenade.state.closed = streetClosed;
-    promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,guests,walking.player);
+    promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,guests.concat(parkLifeCode?.eventVisitors() ?? [], runClub.people()),walking.player);
     // (a stop the guided driver makes for traffic is given a stop sign's time, taximeter.mjs creditTrafficStop)
     if (!riding && mode === 'tour') fare = creditTrafficStop(fare, waitingFor, car.speed);
     if (!riding) fare = updateFare(
@@ -2714,7 +2730,7 @@ async function start() {
   /** A parked car covers the point `right` m beside the taxi's center and `back` m behind it (the view of the open door goes over it). */
   function parkedBeside(right, back) {
     const sin = Math.sin(car.heading), cos = Math.cos(car.heading), x = car.x + right * cos - back * sin, z = car.z + right * sin + back * cos;
-    return [...(city?.streetLife?.kerbCarsNear({ x, z }, 5) ?? []), ...parked.cars.filter(v => Math.hypot(v.state.x - x, v.state.z - z) < 5)].some(v => bodyDistance(v, x, z) < 0.5);
+    return [...(city?.streetLife?.kerbCarsNear({ x, z }, 5) ?? []), ...[...parked.cars, ...strays.map(st => st.record)].filter(v => Math.hypot(v.state.x - x, v.state.z - z) < 5)].some(v => bodyDistance(v, x, z) < 0.5);
   }
   /** The point over the door F would use: the driver's door of a car, a side door of a streetcar. */
   function markerAt(t) {
@@ -2905,7 +2921,7 @@ async function start() {
     groundCover.update(sceneryViewer,camera.position.y);
     goldenGatePark.update(camera.position);
     presidioForest.update(camera.position);
-    parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather });
+    parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, promenade, sidewalk });
     pier39.update(camera.position);
     pier39Garage(scene, camera.position);
     coitPlaza.update(camera.position);
@@ -2957,7 +2973,7 @@ async function start() {
     sky.update(dt, camera, seconds);
     scene.environmentIntensity = T.MathUtils.damp(scene.environmentIntensity, reflectionIntensity, 2.4, dt);
     markers(fare, fareTarget(fare), seconds, car);
-    promenade?.draw(rendered.car,dt,camera,guests);
+    promenade?.draw(rendered.car,dt,camera,guests,readyPeople && mode==='intro' && cityReady);
     // Street conversations belong to the walk. Never load clips for the grid or the race.
     const listen = onFootNow && mode === 'driver' && !muted && !document.hidden && $('options').hidden
       && audioContext?.state === 'running' && promenade && !race.locked() && !multiplayer?.racing() && !doorBusy();
@@ -3072,14 +3088,14 @@ async function start() {
     else $('race-start').hidden = true;
     // The player's own car is out of the menu's view: its eight large pictures and its programs were all used for the first
     // time in the first frame of a drive (a third of its 450 ms stop). The menu warms it up; a start ends that at once.
-    if (!cabMet && mode === 'intro' && introMenu.ready && !airPhase.settling) { cabMet = true; if (!seesCab()) warmViews.unshift(cab); }
+    if (!cabMet && mode === 'intro' && introMenu.ready && (!airPhase.settling || airPhase.programs)) { cabMet = true; if (!seesCab()) warmViews.unshift(cab); }
     cab.warm.outOfView = cabMet && mode === 'intro';
     const warming = warmViews[0], warmLights = Boolean(walking.player);
     warming?.warm.before(2, warmLights);
     // (air-perf 4) While the game waits for the city with the view held still (the menu, a race start's dark
     // screen), the picture is drawn 4 times a second, not every frame: the frame's time goes to the build.
     const settleNow = performance.now();
-    if (!(airPhase.settling && settleDraws && introMenu.ready && !warming && settleNow - lastSettleDraw < SETTLE_DRAW_MS)) {
+    if (!(airPhase.settling && !airPhase.programs && settleDraws && introMenu.ready && !warming && settleNow - lastSettleDraw < SETTLE_DRAW_MS)) {
       lastSettleDraw = settleNow;
       sceneLook.render(scene, camera);
     }
@@ -3103,6 +3119,7 @@ async function start() {
     if (!world.startArea) startQueue.pump(camera.position, (mode === 'intro' || mode === 'flight' || parkedDriver) && !pageQuality.handheld);
     // (air-perf 4) Is the city round the player complete? The menu's view stands still until it is, and a kept start begins.
     cityReady = worldReady.check();
+    if (mode === 'intro' && cityReady && !document.hidden) readySound();
     airPhase.settling = readyHold && !cityReady && (mode === 'intro' || race.worldHold());
     if (mode === 'intro') {
       menuPan.hold(readyHold && !cityReady);

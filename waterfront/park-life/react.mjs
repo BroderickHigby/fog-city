@@ -6,6 +6,8 @@ import { clamp, rand } from './rig.mjs';
 import { side, wave, blendPose } from './moves.mjs';
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+/** How long people look at the place of a loud thing (s), and from how far (m) unless the caller says. */
+export const LOUD_S = 3.5, LOUD_M = 45;
 export const WAVE_M = 13, LOOK_M = 22, CAR_LOOK_M = 30, CAR_PASS_M = 40;
 
 /**
@@ -17,7 +19,10 @@ export function reactTo(g, m, st, target, o) {
   const bearing = Math.atan2(dx, -dz);
   const waver = rand(m.seed, 'waver') < 0.38, looker = rand(m.seed, 'looker') < 0.82;
   let want = 0, kind = 'look';
-  if (o.onFoot) {
+  if (o.loud) { // a strike, a pop: all turn to it, and half of them cheer
+    want = 1; kind = rand(m.seed, 'loud') < 0.5 ? 'cheer' : 'look';
+  } else if (o.away) want = 0; // it is over: they turn back to what they do
+  else if (o.onFoot) {
     if (d < WAVE_M && waver && !st.pose.ground) { want = 1; kind = 'wave'; }
     else if (d < LOOK_M && (looker || waver)) want = 1;
   } else if (d < CAR_PASS_M && (o.speed ?? 0) > 2.5 && !st.pose.ground) {
@@ -30,7 +35,7 @@ export function reactTo(g, m, st, target, o) {
   m.react += (want - m.react) * k;
   m.wave += ((kind === 'wave' ? 1 : 0) - m.wave) * k;
   m.cheer = (m.cheer ?? 0) + ((kind === 'cheer' ? 1 : 0) - (m.cheer ?? 0)) * k;
-  return { weight: m.react, kind, bearing, wave: m.wave, cheer: m.cheer, distance: d, car: !o.onFoot };
+  return { weight: m.react, kind, bearing, wave: m.wave, cheer: m.cheer, distance: d, car: !!o.loud || !o.onFoot };
 }
 
 /** The member's pose and heading with the reaction blended in. */

@@ -6,6 +6,7 @@
 // phone call that keeps circling back).
 import { TAU, clamp, mix, smooth, rand, bodyDims } from './rig.mjs';
 import { stand, hang, walk, run, run as runPose, sit, sitBench, allFours, kneel, lie, laugh, wave, dance, blendPose, side, DANCES } from './moves.mjs';
+import { addStreetActs } from './street-acts.mjs';
 
 const ease = smooth;
 const ring = (n, r, i, a0 = 0) => { const a = a0 + (i / n) * TAU; return [Math.sin(a) * r, -Math.cos(a) * r, a]; };
@@ -1134,7 +1135,10 @@ def('bike-ride', {
   },
 });
 
-export const ACTIVITY_KEYS = Object.keys(ACTIVITIES);
+addStreetActs({ def, ACTIVITIES, adult, child, cyc, pulse, face });
+
+/** The activities that places.mjs puts somewhere; the others (onDemand) come with a street event. */
+export const ACTIVITY_KEYS = Object.keys(ACTIVITIES).filter((k) => !ACTIVITIES[k].onDemand);
 
 /** Build a member list for a group: dims and looks from the group seed. */
 export function castGroup(g) {

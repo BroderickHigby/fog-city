@@ -358,6 +358,24 @@ test('a rider walks around the cars parked between the cab and the sidewalk, bot
   assert(curbs.contact(p.x,p.z)>.1,'on the sidewalk');
 });
 
+test('a rider who comes from far walks around a car that stands half way',()=>{
+  const hl=2.15,hw=.9,boxes=[];
+  const state=createCrowd(route,world,curbs,{density:.0001,doorMove:MOVE,standing:(at)=>boxes.filter(b=>Math.hypot(b.x-at.x,b.z-at.z)<11).map(b=>({body:{key:'far',x:b.x,z:b.z,box:b}}))});
+  let fare=startFare(route,24);
+  const h=fare.pickup.heading,s=Math.sin(h),c=Math.cos(h);
+  const x=fare.pickup.x-c*2.65+s*26,z=fare.pickup.z-s*2.65-c*26, car={...makeCar(x,z,h,meshGroundHeight(world,x,z)),speed:0};
+  fare={...fare,pickup:{...fare.pickup,x,z}};
+  stepCrowd(state,car,fare);
+  const p=state.passenger, far=Math.hypot(p.x-x,p.z-z);
+  assert(far>22,'far enough: '+far);
+  // (across the straight way to the cab, out of sight of a look around the cab alone)
+  boxes.push({x:x+(p.x-x)*.65,z:z+(p.z-z)*.65,heading:h,hl,hw});
+  let least=Infinity;
+  for(let t=0;t<60*60&&p.state!=='boarded';t++){stepCrowd(state,car,fare);if(p.state==='approaching')least=Math.min(least,boxDistance(p.x,p.z,boxes[0].x,boxes[0].z,s,-c,hl,hw));}
+  assert.equal(p.state,'boarded');
+  assert(least>.2&&least<3,'beside it, not through it: '+least);
+});
+
 test('the crowd is deterministic for the same cab inputs',()=>{
   const run=()=>{
     const state=createCrowd(route,world,curbs);let car=spawnCab(world,route,24);
