@@ -16,6 +16,7 @@ import { startBoard } from '../../server/leaderboard/test/helpers.mjs';
 import { REPORT_WHY } from '../../server/leaderboard/app.mjs';
 import { COURSES } from '../../server/leaderboard/courses.mjs';
 import { COURSES as RACE_COURSES } from '../race/courses.mjs';
+import { RUN } from '../sticky/presidio-run.mjs';
 import { courseRecord } from '../sticky/board.mjs';
 
 function memoryStorage() {
@@ -100,12 +101,13 @@ test('which pages use the board: a hosted page that names it, a local page only 
 });
 
 test('all gameplay IDs remain registered on the board', () => {
-  assert.deepEqual(Object.keys(COURSES).sort(), RACE_COURSES.map(({ id }) => id).sort());
+  // (and the Presidio run's loop time, sticky/presidio-run.mjs: a board course that is not a race course)
+  assert.deepEqual(Object.keys(COURSES).sort(), [...RACE_COURSES.map(({ id }) => id), RUN.id].sort());
 });
 
 test('the northbound opening keeps a separate device best while other routes stay shared', () => {
   const shared = RACE_COURSES.map(({ id }) => courseRecord(id)).filter(r => r.shared);
-  assert.deepEqual(Object.keys(COURSES).filter(id => id !== 'opening').sort(), shared.map(r => r.id).sort());
+  assert.deepEqual(Object.keys(COURSES).filter(id => id !== 'opening' && id !== RUN.id).sort(), shared.map(r => r.id).sort());
   const current = courseRecord('opening');
   assert.equal(current.shared, false);
   assert.notEqual(current.id, 'opening');
