@@ -7,8 +7,8 @@ import fs from 'node:fs';
 import { prepareWorld } from '../world.mjs';
 import { makeCurbs } from '../curbs.mjs';
 import { trimJunctionCurbs } from '../embarcadero/curbs.mjs';
-import { NB_EMBARCADERO, BIKE_LANE, PIER35_CROSSWALK, RAILS, JEFFERSON_SETTS, ROAD_WEAR } from './sites.mjs';
-import { edgeFrame, northboundBikeLane, donCheePocket, pier35Crosswalk, flushRails, pier5Hedge, jeffersonPaving, hedgeRuns, pier35StopLine, roadWear, redKerbs } from './paint.mjs';
+import { NB_EMBARCADERO, SB_BIKE_LANE, DON_CHEE_POCKET, BIKE_LANE, PIER35_CROSSWALK, RAILS, JEFFERSON_SETTS, ROAD_WEAR } from './sites.mjs';
+import { edgeFrame, northboundBikeLane, plazaBikeLane, donCheePocket, pier35Crosswalk, flushRails, pier5Hedge, jeffersonPaving, hedgeRuns, pier35StopLine, roadWear, redKerbs } from './paint.mjs';
 
 const dir = new URL('../../public/tiles/sf/', import.meta.url);
 const read = (f) => fs.readFileSync(new URL(f, dir));
@@ -35,6 +35,20 @@ test('the bike lane runs on the waterfront side of every northbound block, Missi
   }
   assert.ok(bike.posts.length >= 120 && bike.posts.length <= 320, `posts ${bike.posts.length}`);
   assert.ok(bike.polys.length > 20, 'stencils and arrows');
+});
+
+test('the southbound bike lane by the plaza lies at the city curb, breaks at the crossing and ends before the pocket', () => {
+  const { stripes, posts, polys } = plazaBikeLane(roads), e = edge(SB_BIKE_LANE.edge), F = edgeFrame(e.points), half = e.widthM / 2;
+  const green = stripes.filter((s) => s.kind === 'bike'), cross = F.project(...SB_BIKE_LANE.crossing.at).s;
+  assert.ok(green.length > 100 && posts.length > 20 && polys.length > 0);
+  for (const s of green) {
+    const p = F.project((s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2);
+    assert.ok(Math.abs(p.lateral - (half - BIKE_LANE.gutter - BIKE_LANE.edge - BIKE_LANE.green / 2)) < 0.1, `lateral ${p.lateral}`);
+    assert.ok(Math.abs(p.s - cross) > 5, `green on the crossing at ${p.s}`);
+  }
+  // Drivers keep to 3.5 m lanes, so a car in the outer lane (its side 4.5 m out) clears the posts.
+  for (const p of posts) assert.ok(F.project(p.x, p.z).lateral > 4.9);
+  assert.equal(edge(DON_CHEE_POCKET.edge).a, e.b, 'the pocket is on the next piece of the same road');
 });
 
 test('the Pier 35 crosswalk bars span the northbound carriageway and the bike paint stays off them', () => {

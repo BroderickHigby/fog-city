@@ -8,6 +8,7 @@ import { registerOnlineService } from '../online-safety/accounts.mjs';
 import { needsRules } from '../online-safety/rules.mjs';
 import { COURSES } from '../race/courses.mjs';
 import { courseRecord } from '../sticky/board.mjs';
+import { RUN } from '../sticky/presidio-run.mjs';
 import { createProfilePanel } from './panel.js';
 import { createResultsCard } from './results.js';
 import { createRaceWatch } from './watch.mjs';
@@ -20,10 +21,10 @@ export function attachProfile({ race, ghosts = null, pollMs = 250 }) {
   if (!setup.on) return null;
   // (inside the apps, no player is made until the player agrees to the rules for online play: the panel asks)
   const client = createBoardClient({ base: setup.base, storage, waits: () => needsRules() });
-  const courses = COURSES.flatMap(({ id, name }) => {
+  const courses = [{ id: RUN.id, name: RUN.name }, ...COURSES.flatMap(({ id, name }) => {
     const record = courseRecord(id);
     return record.shared ? [{ id: record.id, name }] : [];
-  });
+  })];
   const panel = createProfilePanel({ client, email: setup.email, courses });
   // ("Delete my online data", the leaderboard's part: the player on the board and what this device keeps of it.
   // The button in this panel and the one in the Multiplayer panel both run it; online-safety/accounts.mjs)

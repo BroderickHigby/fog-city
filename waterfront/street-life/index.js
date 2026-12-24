@@ -145,7 +145,7 @@ export function streetLifeMaterial() {
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix( roughnessFactor, 0.12, slGlass );')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += slReflect + vSlGlow * fcNight * slLamp * 0.85;');
   };
-  m.customProgramCacheKey = () => 'fc:street-life:v2';
+  m.customProgramCacheKey = () => 'fc:street-life:v3';
   return m;
 }
 
@@ -245,7 +245,7 @@ export function createStreetLife(parent, options = {}) {
     const start = performance.now();
     const garages = [];
     t.pieces = [];
-    const ctx = { index, ground, district: data.district, shops: data.shops };
+    const ctx = { index, ground, district: data.district, shops: data.shops, groundFloors: options.groundFloors === true };
     const buildings = [];
     for (const id of t.ids) {
       const b = t.records.get(id);
