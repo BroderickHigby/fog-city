@@ -8,6 +8,7 @@ import { vehicleFamily, vehicleFamilyFar } from '../family-models.js';
 import { createTileLoader } from '../../src/render/gltf-loader.ts';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { shadowPicture } from './cars.js';
+import { createCaster } from './caster.js';
 import { VIEW, levels } from './rivals-levels.mjs';
 
 const LIFT_M = .205; // the drawn road lies this far above the ground the cars drive on (the same as the player's car)
@@ -30,7 +31,7 @@ function finish(source) {
   return m;
 }
 
-function createBatch(source, finished, shadows) {
+function createBatch(source, finished, shadows, throws = shadows) {
   const group = new T.Group(), wheels = new Map(), m = new T.Matrix4(), turn = new T.Matrix4();
   group.name = 'phone-rivals:' + source.name;
   source.updateMatrixWorld(true);
@@ -41,15 +42,18 @@ function createBatch(source, finished, shadows) {
     const mesh = new T.InstancedMesh(geometry, finished.get(material), VIEW.most * at.length), paint = material.name === 'paint';
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     if (paint) mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(VIEW.most * at.length * 3), 3).setUsage(T.DynamicDrawUsage);
-    mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = shadows && !mesh.material.transparent; mesh.receiveShadow = shadows; group.add(mesh);
+    mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = shadows; group.add(mesh); // (createCaster: one shape throws the whole shadow)
     return { mesh, paint, at: at.map((matrix) => ({ matrix, wheel: wheels.get(matrix.elements.map((v) => v.toFixed(3)).join()) ?? null, side: matrix.elements[0] < 0 ? -1 : 1 })) };
   });
+  const caster = throws ? createCaster(source, VIEW.most) : null;
+  if (caster) group.add(caster.mesh);
   let n = 0;
   return {
     group,
     begin() { n = 0; },
     add(world, color, roll, steer) {
       if (n >= VIEW.most) return;
+      caster?.set(n, world);
       for (const { mesh, at, paint } of meshes) at.forEach(({ matrix, wheel, side }, k) => {
         m.multiplyMatrices(world, matrix);
         if (wheel) { if (wheel.steer) m.multiply(turn.makeRotationY(-steer)); m.multiply(turn.makeRotationX(-roll * side)); }
@@ -57,7 +61,7 @@ function createBatch(source, finished, shadows) {
       });
       n++;
     },
-    end() { for (const { mesh, at, paint } of meshes) { mesh.count = n * at.length; mesh.visible = n > 0; if (n) { mesh.instanceMatrix.needsUpdate = true; if (paint) mesh.instanceColor.needsUpdate = true; } } },
+    end() { if (caster) caster.count = n; for (const { mesh, at, paint } of meshes) { mesh.count = n * at.length; mesh.visible = n > 0; if (n) { mesh.instanceMatrix.needsUpdate = true; if (paint) mesh.instanceColor.needsUpdate = true; } } },
   };
 }
 
@@ -66,7 +70,7 @@ export async function createRivals({ scene, entries, shadows = true }) {
   const finished = new Map(), files = new Map(), batches = [], cars = new Map();
   for (const id of new Set(entries.map((entry) => entry.model))) {
     const [near, mid, far] = await Promise.all([rivalNear(id), vehicleFamily(id), vehicleFamilyFar(id)]), set = {};
-    for (const [level, source] of Object.entries({ near, mid, far })) { set[level] = createBatch(source, finished, shadows && level !== 'far'); scene.add(set[level].group); batches.push(set[level]); }
+    for (const [level, source] of Object.entries({ near, mid, far })) { set[level] = createBatch(source, finished, shadows, shadows && level !== 'far'); scene.add(set[level].group); batches.push(set[level]); }
     files.set(id, set);
   }
   const under = new T.InstancedMesh(new T.PlaneGeometry(2.45, 5.2).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ name: 'phone-rival-shadow', color: 0, alphaMap: shadowPicture(4), transparent: true, opacity: .78, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -12 }), VIEW.most);

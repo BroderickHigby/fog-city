@@ -26,15 +26,26 @@ export function createScene(canvas, { ratio = 2, pixels = PIXELS, antialias = tr
   renderer.shadowMap.enabled = shadows; renderer.shadowMap.type = T.PCFShadowMap;
   renderer.info.autoReset = false;
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(56, 1, .15, 14000);
+  let budget = pixels;
   function size() {
     const width = canvas.clientWidth || innerWidth, height = canvas.clientHeight || innerHeight;
     if (!width || !height) return;
     camera.aspect = width / height; camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, ratio, Math.sqrt(pixels / (width * height)))); renderer.setSize(width, height, false);
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, ratio, Math.sqrt(budget / (width * height)))); renderer.setSize(width, height, false);
   }
   size();
-  new ResizeObserver(size).observe(canvas);
-  return { renderer, scene, camera, size };
+  const view = {
+    renderer, scene, camera, size,
+    /** Called when the window has another size. */
+    onResize: null,
+    /** The most pixels it would draw in this window. */
+    get most() { return Math.min(pixels, (canvas.clientWidth || innerWidth) * (canvas.clientHeight || innerHeight) * Math.min(devicePixelRatio || 1, ratio) ** 2); },
+    /** The pixels drawn now, and how many from now on (governor.mjs). */
+    get pixels() { return renderer.domElement.width * renderer.domElement.height; },
+    set pixels(n) { budget = n; size(); },
+  };
+  new ResizeObserver(() => { size(); view.onResize?.(); }).observe(canvas);
+  return view;
 }
 
 /** Sky, clouds, sun, far hills and the Bay. */

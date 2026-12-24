@@ -5,6 +5,7 @@ import { partsOf } from '../race/pack-view.js';
 import { placeVehicle } from '../vehicle-ground.mjs';
 import { wheelRollSpeed, wheelSteer } from '../tire-feedback.mjs';
 import { wheelTravel } from '../driving-pose.mjs';
+import { createCaster } from './caster.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import playerUrl from './car/foschia-spider.glb?url';
 import driverUrl from './car/foschia-driver.glb?url';
@@ -46,6 +47,7 @@ export async function createPlayerCar({ scene, renderer }, { url = playerUrl, dr
   const loader = createGltfLoader(renderer), { scene: model } = await loader.loadAsync(url), chassis = new T.Group(), body = new T.Group();
   chassis.name = 'player-car'; chassis.add(body); body.add(model); scene.add(chassis);
   if (driver) body.add((await loader.loadAsync(driver)).scene);
+  const caster = createCaster(body); // (its wheels stand still in the shadow)
   const wheels = WHEELS.map((id) => {
     const node = model.getObjectByName('wheel_' + id);
     if (!node) return null;
@@ -55,13 +57,14 @@ export async function createPlayerCar({ scene, renderer }, { url = playerUrl, dr
   });
   body.traverse((o) => {
     if (!o.isMesh) return;
-    o.castShadow = !o.material.transparent; o.receiveShadow = !o.material.transparent;
+    o.receiveShadow = !o.material.transparent;
     if (o.material.name === 'paint') { if (paint) o.material.color.set(paint); o.material.envMapIntensity = 1.7; }
   });
   // The wide cells of the tail light shine only while the car brakes; the thin bar above them is always on.
   let stop = null;
   model.traverse((o) => { if (o.material?.name === 'light_stop_cells') stop = o.material; });
   if (stop) stop.emissiveIntensity = 0;
+  body.add(caster.mesh); caster.set(0, new T.Matrix4()); caster.count = 1;
   const shadow = contactShadow(4);
   shadow.position.y = .02; chassis.add(shadow);
   // His hands are still, so with him in the car the steering wheel turns only a little; he looks into the curve.
