@@ -16,9 +16,9 @@ const roads = {
 
 test('the lamps are the sim\'s lamp props: the same posts, on lit streets only, alternate sides at the curb', () => {
   const lamps = lampPlan(roads), props = lampProps(roads.edges, nodeClearance(roads));
-  assert.deepEqual(lamps.map((l) => `lamp:${l.edge}:${l.i}`), props.map((p) => p.id));
+  assert.deepEqual(lamps.map((l) => `lamp:${roads.edges[l.edge].id}:${l.i}`), props.map((p) => p.id));
   lamps.forEach((l, k) => assert.ok(Math.hypot(l.x - props[k].x, l.z - props[k].z) < 0.01));
-  assert.ok(lamps.length > 8 && lamps.every((l) => l.edge === 'e1' && Math.abs(l.x) === 5.7));
+  assert.ok(lamps.length > 8 && lamps.every((l) => l.edge === 0 && Math.abs(l.x) === 5.7));
   for (let i = 1; i < lamps.length; i++) {
     assert.equal(Math.sign(lamps[i].x), -Math.sign(lamps[i - 1].x));
     const gap = lamps[i - 1].z - lamps[i].z;

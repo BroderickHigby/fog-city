@@ -67,7 +67,7 @@ const plans = new WeakMap();
 /**
  * Every street lamp: [{ x, y, z, cell, edge, i, ... }] with (x, z) the post at the curb, y the street height there
  * (linear between the edge's end nodes along its length), (nx, nz) from the road to the post and (gx, gz) the grade.
- * `edge` and `i` name the lamp, `n` is its place in the list. One list per road graph, shared by every reader: a lamp with
+ * `edge` (its place in roads.edges) and `i` name the lamp, `n` is its place in the list. One list per road graph, shared by every reader: a lamp with
  * no post (`post` false) or knocked over (`out`) is marked on it by city-lamps/.
  */
 export function lampPlan(roads) {
@@ -80,7 +80,9 @@ function planLamps(roads) {
   const nodes = new Map();
   for (const n of Array.isArray(roads.nodes) ? roads.nodes : Object.values(roads.nodes)) nodes.set(n.id, n);
   const lamps = [], clearance = nodeClearance(roads);
-  for (const e of roads.edges) {
+  const keys = new Map(), keyOf = (x, z) => { const k = cellKey(x, z); return keys.get(k) ?? (keys.set(k, k), k); }; // (one string a cell, not one a lamp)
+  for (let ei = 0; ei < roads.edges.length; ei++) {
+    const e = roads.edges[ei];
     if (UNLIT_KINDS.includes(e.kind) || !e.points || e.points.length < 2) continue;
     const a = nodes.get(e.a), b = nodes.get(e.b);
     if (!a || !b || !Number.isFinite(a.y) || !Number.isFinite(b.y)) continue;
@@ -96,8 +98,8 @@ function planLamps(roads) {
       const s = n > 1 ? s0 + i * step : (s0 + s1) / 2, p = pointAt(e.points, s);
       const side = (i + first) % 2 === 0 ? 1 : -1, nx = -p.dz * side, nz = p.dx * side;
       const x = p.x + nx * off, z = p.z + nz * off;
-      lamps.push({ x: +x.toFixed(2), y: +(a.y + grade * s).toFixed(2), z: +z.toFixed(2), cell: cellKey(x, z),
-        gx: +(p.dx * grade).toFixed(4), gz: +(p.dz * grade).toFixed(4), side, nx, nz, edge: e.id, i, n: lamps.length, post: undefined, out: false });
+      lamps.push({ x: +x.toFixed(2), y: +(a.y + grade * s).toFixed(2), z: +z.toFixed(2), cell: keyOf(x, z),
+        gx: +(p.dx * grade).toFixed(4), gz: +(p.dz * grade).toFixed(4), nx, nz, edge: ei, i, n: lamps.length, post: undefined, out: false });
     }
   }
   return lamps;

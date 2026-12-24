@@ -19,27 +19,30 @@ const WALL_M = 0.3;
 const PROP_M = 0.6;
 const cellOf = (v) => Math.floor(v / POST_CELL_M);
 
+/** Points by cell, in two number arrays: a list per cell of the city's 51,600 lamps took 4 MB more on a phone. */
+function grid(points) {
+  const key = (i, j) => (i + 4096) * 8192 + j + 4096, first = new Map(), next = new Int32Array(points.length);
+  for (let n = points.length - 1; n >= 0; n--) {
+    const k = key(cellOf(points[n].x), cellOf(points[n].z));
+    next[n] = first.get(k) ?? -1;
+    first.set(k, n);
+  }
+  return { points, next, first: (i, j) => first.get(key(i, j)) ?? -1 };
+}
+function* around({ points, next, first }, x, z, r) {
+  for (let i = cellOf(x - r); i <= cellOf(x + r); i++) for (let j = cellOf(z - r); j <= cellOf(z + r); j++)
+    for (let n = first(i, j); n >= 0; n = next[n]) yield points[n];
+}
+
 /**
  * `fixtures`: [{ x, z }] lamps other layers draw. Returns { near(x, z, r), standing(lamp), recheck() }.
  */
 export function createLampPosts({ roads, world, fixtures = [] }) {
-  const lamps = lampPlan(roads), cells = new Map();
-  for (const l of lamps) {
-    const key = cellOf(l.x) + ',' + cellOf(l.z), list = cells.get(key);
-    if (list) list.push(l); else cells.set(key, [l]);
-  }
-  const roadIndex = sharedRoadIndex(roads), edgeIndex = new Map(roads.edges.map((e, i) => [e.id, i]));
-  const beside = new Map();
-  for (const f of fixtures) {
-    const key = cellOf(f.x) + ',' + cellOf(f.z), list = beside.get(key);
-    if (list) list.push(f); else beside.set(key, [f]);
-  }
-  function* around(grid, x, z, r) {
-    for (let i = cellOf(x - r); i <= cellOf(x + r); i++) for (let j = cellOf(z - r); j <= cellOf(z + r); j++) yield* grid.get(i + ',' + j) ?? [];
-  }
+  const lamps = lampPlan(roads), roadIndex = sharedRoadIndex(roads);
+  const cells = grid(lamps), beside = grid(fixtures);
   function clear(l) {
     for (const f of around(beside, l.x, l.z, FIXTURE_CLEAR_M)) if (Math.hypot(f.x - l.x, f.z - l.z) < FIXTURE_CLEAR_M) return false;
-    if (insideAnotherRoad(roadIndex, edgeIndex.get(l.edge), l.x, l.z, 0)) return false;
+    if (insideAnotherRoad(roadIndex, l.edge, l.x, l.z, 0)) return false;
     if (propsNear(world, l.x, l.z, 2).some((p) => Math.hypot(p.x - l.x, p.z - l.z) < p.r + PROP_M)) return false;
     const y = meshGroundHeight(world, l.x, l.z);
     if (!Number.isFinite(y) || circleBlockedBand(world, l.x, l.z, WALL_M, y + 0.3, y + 6)) return false;
