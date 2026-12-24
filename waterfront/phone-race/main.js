@@ -9,6 +9,7 @@
 //   ?pixels=1500000   so many pixels, and no change of it while you play (governor.mjs)
 //   ?shadows=three ?walls=full ?even=0   the shadows, the walls and the light of the sky with all their work, to compare on a device
 //   ?cost=1           with ?drive=1: what each part of the street costs, place by place (cost.js), and no race
+//   ?cold=1           the start as after an install: the graphics chip makes all programs anew (each test needs a number of its own)
 //   ?perf=1           window.__phoneRace: the game's own objects, to look into it
 import * as T from 'three';
 import { countWaits } from './ahead.mjs';
@@ -49,7 +50,7 @@ import { watchGraphics } from './graphics-lost.mjs';
 import { createSound } from './sound.js';
 import { createTrace } from './trace.js';
 import { createVisitors } from './visitors.mjs';
-import { drawEveryKind, onePass, steadyShadows } from './warm.js';
+import { drawEveryKind, newPrograms, onePass, steadyShadows, warmUp } from './warm.js';
 
 const query = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
 const number = (key, fallback) => { const v = Number(query.get(key)); return query.has(key) && Number.isFinite(v) ? v : fallback; };
@@ -86,10 +87,12 @@ const file = async (name, how) => {
 
 async function boot() {
   hud.show('load'); trace.step('open', { screen: `${innerWidth}x${innerHeight}@${devicePixelRatio}`, drive: drives });
-  const steps = ['data', 'light', 'surfaces', 'street-files', 'street-pictures', 'street-shapes', 'cars', 'ready'];
+  // How far the start is after each step. The last half is for the programs of the graphics chip (warm.js): they take one and a
+  // half of an iPad's five seconds, and most of the first start after an install.
+  const steps = { data: .04, light: .1, surfaces: .12, 'street-files': .14, 'street-pictures': .3, 'street-shapes': .4, cars: .5, ready: 1 };
   let ready = 0;
   const bar = () => hud.loading(!ahead ? ready : ready < 1 ? ahead.part(ready) : ahead.later());
-  const step = (name, more) => { trace.step(name, more); ready = (steps.indexOf(name) + 1) / steps.length; bar(); };
+  const step = (name, more) => { trace.step(name, more); ready = steps[name] ?? ready; bar(); };
   if (ahead) { ahead.here(bar); loadPicture(); shadowPicture(4); peoplePicture(); } // (these come as pictures, not as files: ask for them now)
 
   const [pack, boundary, street, raceFile] = await Promise.all([file(FILES[0], 'arrayBuffer').then((b) => new Uint8Array(b)), ...FILES.slice(1).map((name) => file(name, 'json'))]);
@@ -98,7 +101,9 @@ async function boot() {
   let kept = null; try { kept = drives ? null : localStorage; } catch { /* storage is optional */ }
   const results = createResults(kept); race.pace = results.pace;
   step('data');
+  if (!ahead) sound.prepare(); // (the website: behind the title)
 
+  if (query.has('cold')) newPrograms(number('cold', 1));
   const view = createScene($('view'), { ratio: number('ratio', 3), pixels: number('pixels', undefined), shadows, plainShadows: query.get('shadows') === 'three' }), { renderer, scene, camera } = view;
   // As many pixels as this device can show 60 times a second; it starts with what it found the last time.
   let picture = null; try { picture = JSON.parse(localStorage.getItem(PICTURE) ?? 'null'); if (picture?.of !== BUILD) picture = null; } catch { /* storage is optional */ }
@@ -127,8 +132,9 @@ async function boot() {
   const models = new Map(race.entries.map((entry) => [entry, drawn(entry)])), driven = [...models.values(), ...race.rivals.map((it) => models.get(it.entry) ?? drawn(it.entry))];
   // (nothing loads during a race: every shape of every rival's car is here before it, on the website the full ones behind the title)
   await shrinkPictures(await Promise.all([...new Set(driven.map((entry) => entry.model))].flatMap((id) => [...(ahead ? [] : [rivalNear(id)]), vehicleFamily(id), vehicleFamilyFar(id)])));
-  const rivals = await createRivals({ scene, entries: driven, shadows, later: !!ahead });
-  step('cars', { ...streetView.info(), looks: looks.map((it) => it.info()) });
+  const rivals = await createRivals({ scene, renderer, entries: driven, shadows, later: !!ahead });
+  const sum = (key) => looks.reduce((all, it) => all + (it.info()[key] ?? 0), 0);
+  step('cars', { ...streetView.info(), looks: { MB: Math.round(sum('MB') + sum('bytes') / 1e6), draws: sum('draws'), people: sum('people') } });
 
   const follow = createChase(camera, data.world);
   Object.assign(follow.rig, PLAYER_RIG);
@@ -147,7 +153,11 @@ async function boot() {
     if (race.phase === 'grid') race.start(); else if (race.phase === 'done') race.again(); else return;
     begin();
   }
-  function begin() { governor?.rest(); rounds++; reset = true; over = 0; controls.clear(); effects.clear(); sound.start(); hud.show('race'); trace.step('race', { round: rounds }); }
+  function begin() {
+    const from = performance.now();
+    governor?.rest(); rounds++; reset = true; over = 0; controls.clear(); effects.clear(); sound.start(); hud.show('race');
+    trace.step('race', { round: rounds, took: Math.round(performance.now() - from) });
+  }
   function tick() {
     if (early()) return;
     const c = race.car, own = race.phase === 'race' || race.phase === 'count';
@@ -162,6 +172,7 @@ async function boot() {
     if (race.phase === 'done') { over += DT; if (drives && over > 4 && !done) go(); }
   }
   const viewer = { x: 0, z: 0, dx: 0, dz: 0 }, forward = new T.Vector3(), look = { yaw: 0, pitch: 0 }, ASIDE = .17, TALL = .7; // (a phone held upright, up to 7 : 10, has the name above the car: style.css)
+  let warm = false; // (at the start everything takes its place first, and nothing is drawn)
   let front = 1; // 1: the first picture; 0: the race
   /**
    * The length of the camera's boom, for chase.js. The car stays large on a small screen: 6.1 m from the camera when it
@@ -195,7 +206,7 @@ async function boot() {
     streetView.setPlace(s); streetView.update(camera, clock, light?.aimShadow(pose)); for (const it of looks) it.update(dt, camera);
     effects.update(pose, { drifting: race.drifting, boosting: race.boost.firing, dt, camera });
     renderer.info.reset();
-    renderer.render(scene, camera);
+    if (warm) renderer.render(scene, camera);
   }
   function draw(alpha, dt) {
     clock += dt;
@@ -263,10 +274,12 @@ async function boot() {
   // Every shader and picture is made ready behind the loading picture: the first metres of the race do not stop for them.
   tick(); draw(1, DT); reset = true;
   rivals.frame(field(1), { x: camera.position.x + 80, z: camera.position.z }); // (their far shapes too)
-  steadyShadows(scene); onePass(scene); await renderer.compileAsync(scene, camera); drawEveryKind(renderer, scene, camera);
+  steadyShadows(scene); onePass(scene);
+  const { slow, ...warmed } = await warmUp({ renderer, scene, camera, moved: (part) => { ready = steps.cars + (steps.ready - .01 - steps.cars) * part; bar(); } });
+  warm = true;
   for (let i = 0; i < 3; i++) { await new Promise(requestAnimationFrame); draw(1, DT); }
   if (query.get('perf') === '1') window.__phoneRace = { follow, looks, race, renderer, scene, camera, street: streetView, light, trace, hud, sound, player, effects, rivals, view, T, draw, tick, go, hold, lookAt, boom: (speed) => { follow.rig.boom = boom(speed); }, HZ };
-  step('ready', numbers());
+  trace.step('warm', { slow }); step('ready', { ...numbers(), ...warmed });
   if (failed) return;
   if (query.get('cost') === '1') { // (a test of the picture alone: cost.js)
     const { measureCost } = await import('./cost.js');
@@ -274,7 +287,7 @@ async function boot() {
     done = true; trace.step('done', numbers()); return;
   }
   hud.show('title'); last = performance.now();
-  requestAnimationFrame(frame);
+  requestAnimationFrame(frame); sound.prepare();
   if (drives) setTimeout(go, 1500);
   if (whole) return;
   await Promise.all(late.map((it) => it.more((meshes) => { steadyShadows(scene); onePass(scene); return new Promise((drawn) => { fresh.push([new Set(meshes), drawn]); }); })));

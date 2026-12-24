@@ -42,7 +42,7 @@ function rimFor(geometry, at) {
 }
 
 /** thrower: the model whose shape throws the shadow, or null. */
-function createBatch(source, finished, shadows, thrower = null) {
+function createBatch(renderer, source, finished, shadows, thrower = null) {
   const group = new T.Group(), wheels = new Map(), m = new T.Matrix4(), turn = new T.Matrix4();
   group.name = 'phone-rivals:' + source.name;
   source.updateMatrixWorld(true);
@@ -57,7 +57,7 @@ function createBatch(source, finished, shadows, thrower = null) {
     mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = shadows; group.add(mesh); // (createCaster: one shape throws the whole shadow)
     return { mesh, paint, at: at.map((matrix) => ({ matrix, wheel: wheels.get(matrix.elements.map((v) => v.toFixed(3)).join()) ?? null, side: matrix.elements[0] < 0 ? -1 : 1 })) };
   });
-  const caster = thrower ? createCaster(thrower, VIEW.most) : null;
+  const caster = thrower ? createCaster(renderer, thrower, VIEW.most) : null;
   if (caster) group.add(caster.mesh);
   let n = 0;
   return {
@@ -79,14 +79,14 @@ function createBatch(source, finished, shadows, thrower = null) {
 }
 
 /**
- * createRivals({ scene, entries, shadows, later }): { frame(list, viewer, dt), more, root(key), info() }; list: [{ key, entry, pose, susp }].
+ * createRivals({ scene, renderer, entries, shadows, later }): { frame(list, viewer, dt), more, root(key), info() }; list: [{ key, entry, pose, susp }].
  * later: the website gets the full models behind the title: more(arrived) loads them and waits for arrived(meshes) after each
  * one. Until then the middle shape stands in. Without `later` everything is here at once, and `more` is null.
  */
-export async function createRivals({ scene, entries, shadows = true, later = false }) {
+export async function createRivals({ scene, renderer, entries, shadows = true, later = false }) {
   const finished = new Map(), files = new Map(), batches = [], cars = new Map();
   const put = (id, level, source, thrower) => {
-    const batch = createBatch(source, finished, shadows, thrower);
+    const batch = createBatch(renderer, source, finished, shadows, thrower);
     files.get(id)[level] = batch; scene.add(batch.group); batches.push(batch);
     return batch.group.children;
   };

@@ -35,24 +35,27 @@ export function casterShape(source) {
   return shape;
 }
 
+const shades = new WeakMap();
 /**
  * The material of a shape that only throws a shadow. three asks a material twice if it is there, for the picture and for the
- * shadow: this one says yes only to the shadow, so the picture has no draw for it.
+ * shadow: this one says yes only to the shadow, so the picture has no draw for it and nobody makes a program of it. One for
+ * each side, for everything that a renderer draws.
  */
-export function shadeOnly(renderer, side = T.FrontSide) {
-  const material = new T.MeshBasicMaterial({ name: 'phone:shade', side }), { shadowMap } = renderer, render = shadowMap.render;
-  material.visible = false;
-  shadowMap.render = (...all) => { material.visible = true; render.apply(shadowMap, all); material.visible = false; };
-  return material;
+export function shadeOnly({ shadowMap }, side = T.FrontSide) {
+  let sides = shades.get(shadowMap);
+  if (!sides) {
+    const { render } = shadowMap, see = (yes) => { for (const material of sides.values()) material.visible = yes; };
+    shades.set(shadowMap, sides = new Map());
+    shadowMap.render = (...all) => { see(true); render.apply(shadowMap, all); see(false); };
+  }
+  if (!sides.has(side)) { const material = new T.MeshBasicMaterial({ name: 'phone:shade', side }); material.visible = false; sides.set(side, material); }
+  return sides.get(side);
 }
 
 /** Up to `most` shadows of that shape. `count` says how many are thrown; nothing of it shows in the picture itself. */
-export function createCaster(source, most = 1) {
-  const mesh = new T.InstancedMesh(casterShape(source), new T.MeshBasicMaterial({ name: 'phone-caster', colorWrite: false, depthWrite: false }), most);
-  let count = 0;
+export function createCaster(renderer, source, most = 1) {
+  const mesh = new T.InstancedMesh(casterShape(source), shadeOnly(renderer), most);
   Object.assign(mesh, { name: 'phone-caster:' + source.name, castShadow: true, receiveShadow: false, frustumCulled: false, visible: false, count: 0 });
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-  mesh.onBeforeShadow = () => { mesh.count = count; };
-  mesh.onAfterShadow = () => { mesh.count = 0; };
-  return { mesh, set(i, matrix) { mesh.setMatrixAt(i, matrix); }, get count() { return count; }, set count(n) { count = n; mesh.visible = n > 0; if (n) mesh.instanceMatrix.needsUpdate = true; } };
+  return { mesh, set(i, matrix) { mesh.setMatrixAt(i, matrix); }, get count() { return mesh.count; }, set count(n) { mesh.count = n; mesh.visible = n > 0; if (n) mesh.instanceMatrix.needsUpdate = true; } };
 }

@@ -82,7 +82,7 @@ function bedFinish(grain) {
 }
 
 /** Add them. Returns { group, update(dt, camera), dispose(), info() }. */
-export async function build({ scene, data, ground, shadows = true }) {
+export async function build({ scene, renderer, data, ground, shadows = true }) {
   const grain = await loadPicture(), sign = signTexture('F', "Fisherman's Wharf"), material = finish(grain, sign), group = new T.Group(), drop = function () { this.array = null; }, { points } = data.race;
   group.name = 'phone-streetcar';
   let bytes = 512 * 96 * 4 * 4 / 3, triangles = 0;
@@ -105,7 +105,7 @@ export async function build({ scene, data, ground, shadows = true }) {
   g.setIndex(paved.index); g.computeBoundingSphere(); triangles += paved.index.length / 3;
   const bed = Object.assign(new T.Mesh(g, bedFinish(grain)), { name: 'phone-streetcar:bed', receiveShadow: shadows, matrixAutoUpdate: false, renderOrder: 3 }); group.add(bed);
   // The shadow: a plain box of the car's size.
-  const { length, width, height: top } = SPEC.car, hull = new T.Mesh(new T.BoxGeometry(width * .97, top - .42, length - .9).translate(0, (top + .42) / 2, 0), new T.MeshBasicMaterial({ name: 'hull' })), caster = shadows ? createCaster(hull, CARS.length) : null;
+  const { length, width, height: top } = SPEC.car, hull = new T.Mesh(new T.BoxGeometry(width * .97, top - .42, length - .9).translate(0, (top + .42) / 2, 0), new T.MeshBasicMaterial({ name: 'hull' })), caster = shadows ? createCaster(renderer, hull, CARS.length) : null;
   if (caster) { caster.set(0, still); group.add(caster.mesh); }
   scene.add(group);
   const right = new T.Vector3(), up = new T.Vector3(), back = new T.Vector3(), m = new T.Matrix4(); let clock = 0;

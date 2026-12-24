@@ -53,7 +53,7 @@ export async function createPlayerCar({ scene, renderer }, { url = playerUrl, dr
   const loader = createGltfLoader(renderer), { scene: model } = await loader.loadAsync(url), chassis = new T.Group(), body = new T.Group();
   chassis.name = 'player-car'; chassis.add(body); body.add(model); scene.add(chassis);
   if (driver) body.add((await loader.loadAsync(driver)).scene);
-  const caster = createCaster(body); // (its wheels stand still in the shadow)
+  const caster = createCaster(renderer, body); // (its wheels stand still in the shadow)
   const wheels = WHEELS.map((id) => {
     const node = model.getObjectByName('wheel_' + id);
     if (!node) return null;
