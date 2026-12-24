@@ -38,7 +38,10 @@
 //             fare      'pickup' (on the way to a rider) or 'drop' (a rider on board), else null
 //             shift     a fare shift or the daily shift is on (their own combo scores the driving)
 //             map       the city map (L) is open: it covers the HUD
-//             onFoot, menu, intro, hold (true: nothing new on the HUD now: also while the map is open) }
+//             quiet     the ten-minute loop (waterfront/sticky) has the screen: nothing of the loops shows, nothing new
+//                       starts, and only the modules in quiet.mjs RUNS_QUIET run their frames; what the notes say
+//                       waits for one short note after its results card (free and roam are false)
+//             onFoot, menu, intro, hold (true: nothing new on the HUD now: also while the map is open, and in the quiet) }
 //   info()     for tests and pictures; summary() rows for the Career panel: [{ id, label, value, of?, detail? }]
 //   sections   the module's own pages in the Career panel: [{ id, title, order?, badge?(), render(host) }].
 //              render(host) fills the empty host element each time the page is shown and may return a function
@@ -58,6 +61,7 @@
 import { emitGameEvent, onGameEvent, recentGameEvents } from '../game-events.mjs';
 import { attachNotes, note, notes } from '../hud-notes/index.js';
 import { loopState, readPlayground } from './state.mjs';
+import { createHeldNotes, createQuiet, RUNS_QUIET } from './quiet.mjs';
 import { createHud } from './hud.js';
 import { addStyle, PANEL_BLOCKS_CSS } from './ui.js';
 import { attachCareer } from '../career/index.js';
@@ -111,11 +115,15 @@ export function attachLoops(main) {
   };
   // (a fare shift or the daily shift is on: their own combo scores the driving)
   const shiftOn = () => { const c = document.body.classList; return c.contains('sticky-shift') || c.contains('daily-on'); };
-  const look = (g) => {
+  const quiet = createQuiet();
+  const look = (g, dt = 0) => {
     readPlayground(playground(), pg);
-    return loopState(g, { racing: Boolean(race?.locked?.()), run: runNow(), shift: shiftOn(), card: CARD_PHASES.has(pg.phase), map: pg.map });
+    return loopState(g, { racing: Boolean(race?.locked?.()), run: runNow(), shift: shiftOn(), card: CARD_PHASES.has(pg.phase), map: pg.map, quiet: quiet(document.body.classList, dt) });
   };
   let state = look(get());
+  // (in the quiet a module's note waits here, and the wait ends in one note: quiet.mjs)
+  const held = createHeldNotes();
+  const say = (n) => (state.quiet ? held.add(n) : note(n));
   const hud = createHud({ $: main.$, perf: params.has('perf') });
   addStyle('loops-panel-blocks', PANEL_BLOCKS_CSS);
   const mods = [];
@@ -138,7 +146,7 @@ export function attachLoops(main) {
   };
   const release = (key, owner) => { if (claims.get(key) === owner) claims.delete(key); };
   const claimed = (key) => claims.get(key) ?? null;
-  const ctx = { ...main, params, storage: main.storage ?? null, notes: { note }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot }, panel,
+  const ctx = { ...main, params, storage: main.storage ?? null, notes: { note: say }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot }, panel,
     claim, release, claimed };
 
   attachNotes({
@@ -171,11 +179,14 @@ export function attachLoops(main) {
     const tick = g.simTick ?? lastTick;
     const ticks = Math.max(0, Math.min(600, tick - lastTick));
     lastTick = tick;
-    state = look(g);
+    const was = state.quiet;
+    state = look(g, dt);
     hud.update(state);
+    if (was && !state.quiet) { const n = held.take(); if (n) note(n); }
     const f = { dt, ticks, t, g, state };
     for (const mod of mods) {
       if (mod.off || !mod.m.frame) continue;
+      if (state.quiet && !RUNS_QUIET.includes(mod.id)) continue;
       const t0 = performance.now();
       try { mod.m.frame(f); }
       catch (error) {

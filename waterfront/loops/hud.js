@@ -10,6 +10,7 @@
 //
 //   const box = ctx.hud.slot('left', el('div', { id: 'gigs-tracker' }), { order: 10 });
 //
+// All of it, the chips too, is hidden while the ten-minute loop has the screen (state.quiet, quiet.mjs).
 // The two columns are hidden while the game holds the HUD (state.hold: the start screen, a menu, a race,
 // a Playground run or card), with the driving HUD itself, in photo mode and in trailer shots; the notes stay
 // (they hold their own queue), except over a Playground card. A slot child with data-hold="keep" stays shown
@@ -58,6 +59,7 @@ const CSS = `
 #loops-hud .loops-col>*{max-width:100%}
 #loops-hud .loops-col #hud-notes{position:static;width:100%}
 #loops-chips{display:contents}
+#loops-chips[hidden]{display:none}
 /* Every touch screen (a tablet too): the street card with its small map and "Find a fare" sits under the place name, so the
    left column starts under the card, never over it (the gig tracker is a button: it would take the card's taps). The
    phone places below win on a phone. (--pad-top and --map-height are the game's touch layout, style.css, on body.) */
@@ -133,7 +135,7 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
   const meter = $('hud')?.querySelector('.shift-meter');
   if (meter) meter.append(chips); else layer.append(chips);
   const hosts = { ...cols, chips };
-  let hold = null, hidden = null, card = null;
+  let hold = null, hidden = null, card = null, quiet = false;
   const media = (q) => { try { return globalThis.matchMedia?.(q) ?? null; } catch { return null; } };
   const short = media(SHORT), over = media(CAPTION_OVER), bayOver = media(BAYFM_OVER), sideways = media(PHONE_SIDEWAYS);
   const placed = []; // [node, home slot name, order]
@@ -156,10 +158,13 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
   // (a window made shorter or taller: the lower left children change column)
   short?.addEventListener?.('change', () => { for (const [node, name, order] of placed) if (node.parentNode !== hostOf(name, order)) insert(hostOf(name, order), node, order); });
 
-  /** Once a frame: show or hide the columns with the game's state. */
+  /** Once a frame: show or hide the columns with the game's state. In the quiet of the ten-minute loop (quiet.mjs)
+   *  nothing of the loops shows: not the columns, not the notes, not the chips in the shift total. */
   function update(state) {
     const hud = $('hud');
-    const off = !hud || hud.hidden;
+    const q = Boolean(state?.quiet);
+    if (q !== quiet) { quiet = q; chips.hidden = q; }
+    const off = !hud || hud.hidden || q;
     if (off !== hidden) { hidden = off; layer.hidden = off; }
     const h = Boolean(state?.hold);
     if (h !== hold) { hold = h; layer.classList.toggle('hold', h); }
@@ -193,5 +198,5 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
     return Boolean(viewer && !viewer.hidden && viewer.classList.contains('look'));
   }
 
-  return { slot, update, coveredByCaption, cardsHoldNotes, layer, info: () => ({ hidden: layer.hidden, hold: Boolean(hold), card: Boolean(card), short: Boolean(short?.matches), left: cols.left.children.length, right: cols.right.children.length, chips: chips.children.length }) };
+  return { slot, update, coveredByCaption, cardsHoldNotes, layer, info: () => ({ hidden: layer.hidden, hold: Boolean(hold), card: Boolean(card), quiet, short: Boolean(short?.matches), left: cols.left.children.length, right: cols.right.children.length, chips: chips.children.length }) };
 }
