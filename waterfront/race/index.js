@@ -332,7 +332,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     slipSeconds = 0; nearCount = 0; nearMemory = new Map(); graceUntil = -1; respawns = 0; help = createHelp();
     Object.assign(stats, { bursts: 0, kicks: 0, best: 0, driftSeconds: 0, gained: {}, launch: null, daxCells: 0, daxBursts: 0, daxHits: 0, daxSpins: 0, daxResets: 0, rivalResets: [] });
   }
-  function pay(kind, text, level) { boostHud.pay(kind, text, level); }
+  // (the opening race: little to read, owner 2026-12-24. The bottles by the speed flash; only the last stretch is said in words)
+  function pay(kind, text, level) { if (course.opening && kind !== 'stretch') boostHud.flash(); else boostHud.pay(kind === 'stretch' ? 'move' : kind, text, level); }
   /** One tick of the race moves: the boost they pay, the slingshot's push, and their words on the HUD. */
   function moveTick(car, wake, walker, dt) {
     if (walker) { moves = settleMoves(moves); moveKick = 0; }
@@ -346,7 +347,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         pay('move', moveText(e, f?.name.split(' ')[0]));
         if (e.type !== 'pass' || e.units) audio()?.raceChime?.('move');
       }
-      if (!lastStretch && finish - you.best < 400) { lastStretch = true; pay('move', 'Last 400 m'); }
+      if (!lastStretch && finish - you.best < 400) { lastStretch = true; pay('stretch', 'Last 400 m'); }
     }
     spunNow = []; touchedRival = false; boostFired = null;
   }
