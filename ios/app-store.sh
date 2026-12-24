@@ -3,9 +3,10 @@
 #   FogCityGame  the iPhone and iPad app     FogCityMac  the Mac app
 # Both use the bundle ID fun.fogcity.player, so one App Store record sells both (Universal Purchase).
 #
-# The archive carries the built game (README.md, "Online or bundled") in its App Store edition, which has its
-# own songs, ballpark signs, shop names and menu links (waterfront/app-store/edition.mjs). When FOG_CITY_SITE_DIR is not
-# set, the script builds that game from this checkout and stamps it with the commit. Signing is
+# The archive carries a built game: the iPhone and iPad app the small race (waterfront/phone-race), the Mac app the full
+# game in its App Store edition, which has its own songs, ballpark signs, shop names and menu links
+# (waterfront/app-store/edition.mjs). When FOG_CITY_SITE_DIR is not set, the script builds that game from
+# this checkout, and the game's release.json names the commit. Signing is
 # automatic for the team FOG_CITY_TEAM: Xcode makes or gets the distribution certificate and the App
 # Store profile. Xcode uses the team's Apple Account (Xcode > Settings > Accounts), or an App Store
 # Connect API key when FOG_CITY_ASC_KEY_ID and FOG_CITY_ASC_ISSUER_ID are set. The key file is
@@ -130,13 +131,21 @@ site=${FOG_CITY_SITE_DIR:-}
 if [[ -z "$site" ]]; then
   [[ -d "$root/node_modules" || -n "$dry" ]] || fail "Run pnpm install --frozen-lockfile first, or set FOG_CITY_SITE_DIR to a built game."
   site="$out/site"
-  step site-build node "$root/waterfront/build.mjs" --public-release --app-store --check-host-limits "$site"
-  step site-stamp node "$root/scripts/qa/waterfront/stamp-pages.mjs" "$site" "$commit"
+  if [[ "$scheme" == FogCityGame ]]; then
+    step site-build node "$root/waterfront/phone-race/build.mjs" "$site"
+  else
+    step site-build node "$root/waterfront/build.mjs" --public-release --app-store --check-host-limits "$site"
+    step site-stamp node "$root/scripts/qa/waterfront/stamp-pages.mjs" "$site" "$commit"
+  fi
 else
-  for required in index.html release.json city-assets/tiles/sf/roads.json; do
-    [[ -s "$site/$required" ]] || fail "Incomplete built game in FOG_CITY_SITE_DIR: missing $required"
-  done
-  [[ -s "$site/app-store.json" ]] || fail "The game in FOG_CITY_SITE_DIR is the website's. Build it with --app-store (waterfront/app-store/edition.mjs)."
+  need() { [[ -s "$site/$1" ]] || fail "$2"; }
+  for required in index.html release.json; do need "$required" "Incomplete built game in FOG_CITY_SITE_DIR: missing $required"; done
+  if [[ "$scheme" == FogCityGame ]]; then
+    need street/street-list.json "The iPhone and iPad app carries the small race, and the game in FOG_CITY_SITE_DIR is another one. Build it with: node waterfront/phone-race/build.mjs EMPTY_DIRECTORY"
+  else
+    need city-assets/tiles/sf/roads.json "Incomplete built game in FOG_CITY_SITE_DIR: missing city-assets/tiles/sf/roads.json"
+    need app-store.json "The game in FOG_CITY_SITE_DIR is the website's. Build it with --app-store (waterfront/app-store/edition.mjs)."
+  fi
   site=$(cd "$site" && pwd)
   grep -q "\"$commit\"" "$site/release.json" || echo "Note: the game in FOG_CITY_SITE_DIR was not built from this commit ($commit)."
 fi

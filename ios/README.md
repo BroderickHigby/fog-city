@@ -4,7 +4,7 @@
 
 | App | Scheme | What it is |
 |---|---|---|
-| **Fog City** for iPhone and iPad | FogCityGame | The full game from [fogcity.fun](https://fogcity.fun/) in a full-screen WebKit view. iOS 18 or later. |
+| **Fog City** for iPhone and iPad | FogCityGame | The [small race](../waterfront/phone-race/README.md) from the Ferry Building to Marina Boulevard, in a full-screen WebKit view, all of it inside the app. iOS 18 or later. |
 | **Fog City** for Mac | FogCityMac | The [Mac app](../macos/README.md) as an Xcode target, for App Store archives. macOS 15 or later. |
 | **Fog City Marina** | FogCity | A native RealityKit slice: about 0.9 km of Marina Boulevard, offline. It also runs on Mac. |
 
@@ -12,27 +12,41 @@ The two **Fog City** apps share the bundle ID `fun.fogcity.player`, so one App S
 
 App Store name (owner, 2026-12-23): **FogCity**, subtitle **San Francisco racing**. If App Store Connect says the name is taken, use **FogCity - San Francisco racing** (30 characters, Apple's limit for a name). The iPhone and iPad app shows **FogCity** under its icon (`CFBundleDisplayName`); the Mac app keeps the file name `Fog City.app`.
 
-## Fog City: the full game
+## Fog City for iPhone and iPad
 
-The full game supports either landscape direction on iPhone. iPad keeps all four orientations for multitasking. Both use the website’s touch controls and safe-area padding. [GameController.swift](FogCityGame/GameController.swift) adds what only an app can do.
+The app carries a game of its own: one race, there and back, that loads before the start and holds about 750 MB (an iPad Pro of 2018, 60 frames a second). The full city needs about 2 GB, and iOS stops a page of that size on an iPhone 17 Pro as on that iPad (measured 2026-12-24). So the full game stays on computers, and the same app shell can still show it for a test ([below](#the-small-race-or-the-full-game)).
+
+The game supports either landscape direction on iPhone. iPad keeps all four orientations for multitasking. [GameController.swift](FogCityGame/GameController.swift) adds what only an app can do.
 
 - The game uses the whole screen. The status bar is hidden. The home indicator stays, dimmed: the first swipe from a screen edge only wakes it, so a stick near the edge does not leave the game.
-- The app has one window, also on iPad: a second window would run a second copy of the city.
+- The app has one window, also on iPad: a second window would run a second copy of the game.
 - The game view does not pinch-zoom, and a long press shows no picture menu.
 - Credits and source pages open in a sheet with a **Done** button, and the game keeps running under it. Links to other websites open in Safari.
-- A device with less than 7 GiB of memory starts on the game's lighter picture (`?quality=low&texMax=256&raceCars=8`: the pictures at half their size a side and 8 cars in a race). If WebKit stops while the game is on screen, the app shows one sentence and a **Try Again** button, which opens the lighter picture; the app keeps that choice for this build. It never starts the game again by itself. The reason goes into the launch record (`fogCityLaunchEvents` in the app's settings file, and the launch before it in `fogCityPreviousLaunch`). The small phone game also writes one line about itself every second into `Documents/trace.jsonl` (the launch before: `trace-before.jsonl`).
+- The first picture is there at once: iOS shows the race's own loading picture ([Opening.storyboard](FogCityGame/Opening.storyboard)), and the app keeps it over the page until the page has drawn the same one. iOS keeps a copy of the launch screen for a file name: give the storyboard a new name when its picture's place or size changes.
+- If WebKit stops while the game is on screen, the app shows one sentence and a **Try Again** button. It never starts the game again by itself. The reason goes into the launch record (`fogCityLaunchEvents` in the app's settings file, and the launch before it in `fogCityPreviousLaunch`).
+- The small race writes one line about itself every second into `Documents/trace.jsonl` (the launch before: `trace-before.jsonl`): frames, what is drawn, how much is loaded, where the car is. Nothing leaves the device.
+- A hit, a boost and the start give a light knock in the hand on an iPhone.
+- For the full game only: a device with less than 7 GiB of memory starts on the lighter picture (`?quality=low&texMax=256&raceCars=8`: the pictures at half their size a side and 8 cars in a race), and so does **Try Again**; the app keeps that choice for this build.
 - If iOS takes the memory back while the app is in the background, the game starts again when the player comes back, on the same picture.
 - The display stays awake while a controller drives or a Ride along plays.
 
 The app shares three files with the Mac app: [GameSite.swift](../macos/Sources/GameSite.swift) (which addresses belong to the game, and the address the app opens), [BundledSite.swift](../macos/Sources/BundledSite.swift) (reads the game files from the app) and [PageBridge.swift](../macos/Sources/PageBridge.swift) (what the app adds to a game page).
 
-### Online or bundled
+### The small race or the full game
 
-Without `FOG_CITY_SITE_DIR` the app opens fogcity.fun. It needs a connection, always has the current game, and multiplayer and the shared leaderboard work as on the website.
+`FOG_CITY_SITE_DIR` names the built game that [the build phase](Tools/embed-game.sh) copies into the app.
 
-With `FOG_CITY_SITE_DIR` set to a built static game, [the build phase](Tools/embed-game.sh) copies the game into the app. That app plays online with the two Fog City game servers only: the multiplayer rooms (HTTPS and a web socket) and the shared leaderboard (HTTPS). Its WebKit content rules (`onlineContentRules` in [GameSite.swift](../macos/Sources/GameSite.swift)) block every other HTTP and web socket address, for example the website's analytics relay and Google sign-in, and the game starts with visit counts off (`analytics=off`). The rest of the game needs no connection. The automated check and the App Store screenshots stay offline: their address carries `mp=0&board=0&analytics=off`, and their content rules (`offlineContentRules`) block every address. Build the static game as [the Mac instructions](../macos/README.md#build-the-local-game) say.
+```sh
+node waterfront/phone-race/build.mjs "$game_site"   # the small race, about 50 MB: what the App Store app carries
+```
 
-The App Store edition is this bundled app with the game built by `node waterfront/build.mjs --public-release --app-store`: [edition.mjs](../waterfront/app-store/edition.mjs) gives Bay FM four songs with Creative Commons licenses in place of the website's songs, takes the real logos off the ballpark's signs, and leaves out the Mac download and the TestFlight link. It does not track and has no analytics or ads. Its [privacy manifest](FogCityGame/PrivacyInfo.xcprivacy) lists what online play sends to the game servers, all linked to the player's online account and used only to run the game: the online account ID (User ID), the driver name and the reports the player sends (Other User Content), and race results, best times, ghost runs and the car's place in the game city while online (Gameplay Content). The player can delete it in the game (**Delete my online data**). The App Store privacy answers must say the same: these three types, linked to the user, for App Functionality, with no tracking. [App Store privacy answers](../docs/app-store-privacy.md) lists each answer, the types to leave unselected and the notes for App Review. An edition that opens fogcity.fun also sends the website's visit counts, so it needs a different manifest and App Store privacy answers. For that reason an archive (**Product → Archive**, for both FogCityGame and FogCityMac) stops with an error when `FOG_CITY_SITE_DIR` is not set; `FOG_CITY_ALLOW_ONLINE_ARCHIVE=1` lets a test archive of the online edition through.
+The small race plays alone and needs no connection. It has no analytics, no ads, no accounts and no messages. It sends nothing.
+
+Without `FOG_CITY_SITE_DIR` the app opens fogcity.fun. It needs a connection, always has the current full game, and multiplayer and the shared leaderboard work as on the website.
+
+With the full game in `FOG_CITY_SITE_DIR` (for a test on a simulator, and as the Mac app does it), the app plays online with the two Fog City game servers only: the multiplayer rooms (HTTPS and a web socket) and the shared leaderboard (HTTPS). Its WebKit content rules (`onlineContentRules` in [GameSite.swift](../macos/Sources/GameSite.swift)) block every other HTTP and web socket address, for example the website's analytics relay and Google sign-in, and the game starts with visit counts off (`analytics=off`). The rest of the game needs no connection. The automated check and the App Store screenshots stay offline: their address carries `mp=0&board=0&analytics=off`, and their content rules (`offlineContentRules`) block every address. Build the static game as [the Mac instructions](../macos/README.md#build-the-local-game) say.
+
+The full game's App Store edition, for the Mac app, is built by `node waterfront/build.mjs --public-release --app-store`: [edition.mjs](../waterfront/app-store/edition.mjs) gives Bay FM four songs with Creative Commons licenses in place of the website's songs, takes the real logos off the ballpark's signs, and leaves out the Mac download and the TestFlight link. It does not track and has no analytics or ads. Its [privacy manifest](FogCityGame/PrivacyInfo.xcprivacy) lists what online play sends to the game servers, all linked to the player's online account and used only to run the game: the online account ID (User ID), the driver name and the reports the player sends (Other User Content), and race results, best times, ghost runs and the car's place in the game city while online (Gameplay Content). The player can delete it in the game (**Delete my online data**). The App Store privacy answers must say the same: these three types, linked to the user, for App Functionality, with no tracking. [App Store privacy answers](../docs/app-store-privacy.md) lists each answer, the types to leave unselected and the notes for App Review. An edition that opens fogcity.fun also sends the website's visit counts, so it needs a different manifest and App Store privacy answers. For that reason an archive (**Product → Archive**, for both FogCityGame and FogCityMac) stops with an error when `FOG_CITY_SITE_DIR` is not set; `FOG_CITY_ALLOW_ONLINE_ARCHIVE=1` lets a test archive of the online edition through.
 
 The game menu (**Privacy, sources and credits**) links the [privacy policy](../waterfront/privacy/index.html) and [support](../waterfront/support/index.html) pages, which App Store Connect also names (fogcity.fun/privacy/ and fogcity.fun/support/). In the bundled app they open from the app, without a connection. Email links open Mail, other web links open Safari.
 
