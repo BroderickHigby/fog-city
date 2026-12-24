@@ -99,11 +99,12 @@ export function airWetPavement(level = pageQuality.level) {
 /** A setting from the address as a number, or undefined (the default) when it is not there. */
 const numberFrom = (params, name) => { const v = params.has(name) ? Number(params.get(name)) : NaN; return v >= 0 ? v : undefined; };
 
-/** Large pictures in strips (strip-upload.mjs): not in Safari's engine. There every upload from a picture first copies all
- *  of it back from the graphics process, so sixteen strips cost sixteen whole pictures. ?texStrips=1 or 0 sets it. */
-export function stripsAllowed(params, vendor = globalThis.navigator?.vendor ?? '') {
-  const flag = params.get('texStrips');
-  return flag === null ? !vendor.startsWith('Apple') : flag !== '0';
+/** Large pictures in strips (strip-upload.mjs), in every browser. ?texStrips=0 sends them in one piece.
+ *  Do not turn them off for Safari's engine alone to save its copies: each strip there copies the picture back from the
+ *  graphics process, and those buffers are what makes the engine clear its memory often. Without them the page of a race
+ *  rose to 9 to 21 GB in 8 of 10 runs, with them it stayed under 8 GB in all 8 (Mac, 2026-12-24). */
+export function stripsAllowed(params) {
+  return params.get('texStrips') !== '0';
 }
 
 export function installAirPerf({ renderer, look }) {

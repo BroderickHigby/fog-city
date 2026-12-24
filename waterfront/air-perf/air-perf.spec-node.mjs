@@ -400,12 +400,10 @@ test('questions about linked programs are limited only in the engine of Safari, 
   assert.equal(asksLimited(p('askLimit=0'), 'Apple Computer, Inc.'), false);
 });
 
-test('pictures go up in strips except in the engine of Safari, unless the address says so', async () => {
+test('pictures go up in strips in every browser, unless the address says so', async () => {
   const { stripsAllowed } = await import('./governor.js');
-  assert.equal(stripsAllowed(new URLSearchParams(''), 'Google Inc.'), true);
-  assert.equal(stripsAllowed(new URLSearchParams(''), 'Apple Computer, Inc.'), false);
-  assert.equal(stripsAllowed(new URLSearchParams('texStrips=1'), 'Apple Computer, Inc.'), true);
-  assert.equal(stripsAllowed(new URLSearchParams('texStrips=0'), 'Google Inc.'), false);
+  assert.equal(stripsAllowed(new URLSearchParams('')), true);
+  assert.equal(stripsAllowed(new URLSearchParams('texStrips=0')), false);
 });
 
 test('shader gate: the menu makes linked programs ready to use, a few a frame, each one once', async () => {
