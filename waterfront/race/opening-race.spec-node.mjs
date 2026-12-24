@@ -11,6 +11,8 @@ import { runNoviceRace, NOVICE } from '../sticky/novice-race.mjs';
 import { FERRY_START, OPENING_STARTS } from '../sticky/opening-starts.mjs';
 import { OPENING_COURSE } from '../sticky/opening-course.mjs';
 import { routeInStartArea } from '../load-time/start-area.mjs';
+import { routeCurbsOf } from '../world.mjs';
+import { fanObstacles, planFans } from './fans.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
 
 const city = await loadRaceCity();
@@ -34,6 +36,13 @@ for (const id of away) {
     const near = routeInStartArea(course.route, course.start, course.closed ? course.start + course.lapLength : course.finish);
     assert.equal(near, !OPENING_STARTS[id].wholeCity);
     assert.ok(course.length > 2300 && course.length < 6500, 'two to three minutes: ' + course.length);
+  });
+
+  test(id + ': people stand along the race and at its line, with cards that fit the street', () => {
+    const course = buildCourse(city.roads, openingDef(id)), { segments } = routeCurbsOf(course.route, city.roads, city.world);
+    const fans = planFans(course, segments, fanObstacles(course, city.world, []));
+    assert.ok(fans.length > 300 && fans.filter((f) => f.s < course.start + 110).length >= 15, 'fans: ' + fans.length);
+    assert.ok(fans.some((f) => f.sign) && !fans.some((f) => /FERRY|SEA LIONS/.test(f.sign ?? '')));
   });
 
   test(id + ': a new player finishes, near the front, and every rival comes in', () => {

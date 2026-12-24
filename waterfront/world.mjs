@@ -210,8 +210,11 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
 
 // The Marina trail and the opening race always use the corrected north pavement,
 // even when the player starts on the separate Ballpark route.
+/** The drawn curbs along one route (one lap of a closed one). */
+export const routeCurbsOf = (route, roads, world) => trimJunctionCurbs(makeCurbs(route.lap ?? route, roads, world), { roads, world });
+
 export function waterfrontCurbs(northRoute, roads, world, route = northRoute) {
-  const build = leg => trimJunctionCurbs(makeCurbs(leg, roads, world), { roads, world });
+  const build = leg => routeCurbsOf(leg, roads, world);
   const routeCurbs = build(route);
   const northSegments = route === northRoute ? routeCurbs.segments : build(northRoute).segments;
   return { routeCurbs, northSegments };
