@@ -27,6 +27,8 @@ export const ROCKETS = Object.freeze({
   drivenReach: 22,
   /** m: a thrown car never comes closer than this to a person while it moves (it stops short and slides away). */
   people: 6,
+  /** s after a race (no wreck or rocket left) before its drawing is given back. */
+  release: 12,
   /** The player's car, thrown by a blast: share of the kick taken as lift, the most roll rate (rad/s). */
   player: Object.freeze({ lift: .7, roll: 5.5 }),
 });
@@ -41,7 +43,7 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
   hudParent = globalThis.document?.body, camera = null, renderer = null, seed = 1, enabled = true }) {
   if (!enabled || !race?.onTick || !race?.raceCars) return null;
   let arsenal = createArsenal({ seed });
-  let wrecks = null, wanting = false, triggered = false, pendingPlayer = null, view = null, hud = null, audio = null;
+  let idle = 0, wrecks = null, wanting = false, triggered = false, pendingPlayer = null, view = null, hud = null, audio = null;
   const loose = new Map(); // key -> { t, outcome, rest, prev, now, root }
   const stats = { launches: 0, bursts: 0, pops: 0, exploded: 0, flipped: 0, shoved: 0, playerHits: 0, released: 0, settled: 0 };
   const maxLoose = small ? ROCKETS.loose.small : ROCKETS.loose.big;
@@ -128,7 +130,17 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
     const racing = phase === 'racing';
     if (phase === 'grid' || phase === 'countdown' || racing) { want(); ensureHud().show(true); }
     else { ensureHud?.()?.show(false); if (!loose.size) closeWorld(); }
-    if (!racing && !loose.size && !arsenal.rockets.length) { triggered = false; if (phase !== 'grid' && phase !== 'countdown') arsenal = createArsenal({ seed: seed + arsenal.tick }); return; }
+    if (!racing && !loose.size && !arsenal.rockets.length) {
+      triggered = false;
+      if (phase !== 'grid' && phase !== 'countdown') {
+        arsenal = createArsenal({ seed: seed + arsenal.tick });
+        // (phones: what the race made goes away after it: the pools, the picture and the pod, once the last smoke has gone)
+        idle += dt;
+        if (view && idle >= ROCKETS.release) { view.dispose(); view = null; }
+      }
+      return;
+    }
+    idle = 0;
     const list = cars(), byKey = new Map(list.map((c) => [c.key, c]));
     const rivals = list.filter((c) => c.key !== 'player' && !c.loose && c.state === 'driving').map((c) => c.key);
     // (no rockets until the engine is ready to throw what they hit)
@@ -214,7 +226,7 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
   /** Each drawn frame: alpha between the last two ticks; body: the player's drawn car body (for the launcher pod). */
   function frame(dt, alpha = 1, body = null) {
     const live = race.racing?.() || arsenal.rockets.length || loose.size;
-    if (!live && !view) return;
+    if (!live) { view?.launcher(body, false); if (!view) return; }
     const v = ensureView();
     if (!audio) { const s = sound(); if (s?.ctx) audio = createRocketSound(s); }
     v.launcher(body, Boolean(race.racing?.() || race.active?.()));

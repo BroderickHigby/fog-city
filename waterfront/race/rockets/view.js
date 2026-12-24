@@ -268,12 +268,16 @@ export function createRocketView({ scene, small = false }) {
   }
 
   const info = () => ({ fire: fire.live(), smoke: smoke.live(), burning: burning.size, chutes: chutes.filter((c) => c.t !== Infinity).length, pod: Boolean(pod?.visible) });
+  // (everything it made: shapes and materials too, so nothing of the race stays in memory on a phone)
+  const free = (o) => o.traverse((x) => { x.geometry?.dispose(); x.material?.dispose?.(); });
   function dispose() {
     fire.dispose(); smoke.dispose();
-    for (const m of rockets) scene.remove(m);
+    for (const m of rockets) { scene.remove(m); free(m); }
     for (const b of balls) { scene.remove(b.m); b.m.material.dispose(); }
-    for (const c of chutes) scene.remove(c.m);
-    ballGeo.dispose(); tex?.dispose(); pod?.parent?.remove(pod);
+    for (const c of chutes) { scene.remove(c.m); free(c.m); }
+    ballGeo.dispose(); tex?.dispose();
+    if (pod) { pod.parent?.remove(pod); free(pod); pod = null; }
+    burning.clear();
   }
   return { launcher, events, frame, info, dispose, setScale(px) { fire.mat.uniforms.scale.value = smoke.mat.uniforms.scale.value = px; } };
 }

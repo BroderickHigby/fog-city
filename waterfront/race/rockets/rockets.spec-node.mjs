@@ -81,3 +81,21 @@ test('a car thrown toward a person on the sidewalk stops short of them', () => {
   assert.ok(closest > 2, 'kept clear of the person: ' + closest.toFixed(2) + ' m');
   assert.ok(c);
 });
+
+test('after the race the drawing is given back: no rocket objects stay in the scene', () => {
+  const race = fakeRace([{ key: 'race:dax', x: 0, z: -40 }]);
+  const me = { x: 0, y: 0, z: 0, heading: 0, speed: 0 };
+  const scene = new T.Scene();
+  const r = createRockets({ race, scene, player: () => ({ car: me }), seed: 4 });
+  race.setPhase('racing');
+  r.trigger();
+  race.run(30);
+  r.frame(1 / 60, 1, new T.Group());
+  const during = scene.children.length;
+  assert.ok(during > 0, 'drawn in the race');
+  race.setPhase('idle');
+  race.run(60 * 32);
+  r.frame(1 / 60, 1, null);
+  assert.ok(scene.children.length < during, 'pools removed: ' + scene.children.length + ' of ' + during);
+  assert.equal(scene.children.length, 0);
+});
