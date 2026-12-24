@@ -5,7 +5,7 @@
 // Pure apart from the city it is handed. Run: node waterfront/sticky/novice-race.mjs [races=6]
 import { createProgress, advanceProgress, crossed, respawnPose, rejoinProgress, respawnSpeed, RESPAWN, createHelp, stepHelp, upright } from '../race/course.mjs';
 import { receiveHit, daxCircles, daxGain, readyCells, seedOf } from '../race/rival-driver.mjs';
-import { createField, gridSlots, orderFor, stepRivals, standings, carView, fieldOf, rivalDrive } from '../race/field.mjs';
+import { createField, gridSlots, orderFor, stepRivals, standings, carView, fieldOf, rivalDrive, spreadOn, leaderGone } from '../race/field.mjs';
 import { raceAutopilot } from '../race/autopilot.mjs';
 import { RACE_TUNES } from '../race/tune.mjs';
 import { createRaceCar, stepRaceCar, settleRaceCar } from '../race/race-car.mjs';
@@ -48,7 +48,8 @@ export function runNoviceRace({ world, course, cells, ground = () => 0, seed = 1
     you = advanceProgress(you, near, gates);
     help = stepHelp(help, { speed: Math.hypot(car.speed, car.lateral ?? 0), dist: near.dist, upright: upright(car) }, dt);
     const youIn = at.has('player');
-    const drive = (it) => rivalDrive(course, it, { leadM: it.d.progress.best - you.best, speed: Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0), left: finish - it.d.progress.best, mean: (you.best - course.start) / Math.max(1, t) });
+    const spread = spreadOn(you.best - course.start, leaderGone(course, rivals));
+    const drive = (it) => rivalDrive(course, it, { leadM: it.d.progress.best - you.best, speed: Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0), left: finish - it.d.progress.best, mean: (you.best - course.start) / Math.max(1, t), spread });
     const r = stepRivals(rivals, { route, world, dt, racing: true, finish, gates, people: [], targetOffset, ground, tireHeight, boostSpots: course.boostSpots ?? [],
       done: (it) => at.has(it.key), viewer: { x: car.x, z: car.z }, player: youIn ? null : carView('player', car, near),
       pace: (it) => drive(it).pace,

@@ -11,8 +11,9 @@ export const LIVELY = Object.freeze({
   stopFrom: 1.1, // m from the door where the jog eases to a walk for the hand plant
   accel: 4.8, // m/s^2: off the mark like someone late for a meeting (the crowd's own is 1.6)
   startAfter: .2, // s the cab stands before the rider sets off (the plain wait is .55)
-  board: 1.45, // the jump in plays this much faster than the plain boarding
-  exit: 1.35, // the hop out
+  door: 1.12, // in and out through an open car's door: a little brisker than real time, never a fast-forward
+  board: 1.45, // the sedan's boarding plays this much faster than the plain one
+  exit: 1.35, // and its alighting
   hopAway: 1.7, // m/s: the walk away after the hop (plain 1.2)
   wave: 1.9, // the hail's wave plays this much faster ...
   // ... and never rests: the wave clip is one 0.53 s cycle played at 0.62 (crowd-activities.ts

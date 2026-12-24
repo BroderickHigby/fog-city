@@ -28,8 +28,10 @@ test('bodies are smooth: faces that meet at a point share its normal', () => {
   }
 });
 
-test('a person stays within 1,850 triangles', () => {
+test('a person stays within 1,850 triangles, a skater within 2,000', () => {
   const t = (key) => parts[key].mesh.geometry.attributes.position.count / 3;
-  const person = t('head') + Math.max(t('hair0'), t('hair1'), t('hair2')) + t('torso') + t('hips') + t('skirt') + 9 * t('limb') + 8 * t('ball') + 2 * t('shoe');
-  assert.ok(person < 1850, `${person} triangles`);
+  const person = t('head') + Math.max(t('hair0'), t('hair1'), t('hair2')) + t('torso') + t('hips') + t('skirt') + 9 * t('limb') + 8 * t('ball');
+  const walker = person + 2 * t('shoe'), skater = person + 2 * t('skate');
+  assert.ok(walker < 1850, `${walker} triangles`);
+  assert.ok(skater < 2000, `${skater} triangles on skates`);
 });
