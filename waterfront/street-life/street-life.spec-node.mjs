@@ -14,6 +14,8 @@ const index = roadIndex(roads);
 const district = districtLookup(json('districts.json'));
 const flat = () => 50;
 
+import { hasBoards } from '../car-finish/car-number.mjs';
+
 test('parking and building fronts reuse the default grid only for the same street graph', () => {
   const block = {edges: roads.edges.slice(0, 16)};
   const cached = sharedRoadIndex(block);
@@ -431,7 +433,7 @@ test('a walker stays on a wagon roof while its detailed model loads', async t =>
   const camera = { position: new T.Vector3(-3750, 90, 2250) };
   life.update(camera);
   const cars = life.standingCars([-4000, 2000, -3500, 2500]).filter(c => c.slot);
-  const wagon = cars.find(c => c.type === 'wagon');
+  const wagon = cars.find(c => c.type === 'wagon' && !hasBoards(c.id));
   camera.position.set(wagon.x, 4, wagon.z);
   life.update(camera);
   const nearby = p => life.nearby(p, { onFoot: true });
@@ -452,7 +454,7 @@ test('a walker stays on a wagon roof while its detailed model loads', async t =>
 
   // Longer parking slots must not stretch the vertical axis of the detailed mesh.
   for (const t of CAR_TYPES) {
-    const c = cars.find(c => c.type === t.id);
+    const c = cars.find(c => c.type === t.id && !hasBoards(c.id));
     camera.position.set(c.x, 4, c.z);
     life.update(camera);
     await Promise.resolve();
@@ -461,6 +463,7 @@ test('a walker stays on a wagon roof while its detailed model loads', async t =>
     const bounds = new T.Box3(), matrix = new T.Matrix4();
     for (const mesh of rec.meshes) {
       mesh.getMatrixAt(i, matrix);
+      if (!matrix.elements[0] && !matrix.elements[2]) { assert.ok(mesh.userData.board); continue; } // (a wagon with no boards)
       bounds.union(mesh.geometry.boundingBox.clone().applyMatrix4(matrix));
     }
     const { body } = kerbCar(c);

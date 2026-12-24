@@ -350,6 +350,8 @@ export function pointGrid(points, cell = 20) {
 // Convert once for the linear instance colours shared by the kerb and its far tier.
 const CAR_PAINT = STREET_COLORS.map(hex => lin(parseInt(hex.slice(1), 16)));
 const CAR_SHARE = [30, 14, 22, 7, 6, 21]; // sedan, hatch, suv, pickup, van, wagon
+/** At most one van in this many places of a row. */
+const VAN_EVERY = 12;
 function weighted(list, w, r) {
   const total = w.reduce((s, v) => s + v, 0);
   let t = r * total;
@@ -645,10 +647,12 @@ export function planKerb(box, ctx) {
     for (const { side, fill } of kerbSides(e, ctx.rules)) {
       if (side === 'L' && medianEdges(ctx.roads).has(e.id)) continue;
       const dir = side === 'R' ? 1 : -1, seed = String(e.id) + side;
-      let s = startGap + rand(seed, 1) * 3, slot = 0;
+      let s = startGap + rand(seed, 1) * 3, slot = 0, vanSlot = -VAN_EVERY;
       while (s < total - endGap) {
         const key = seed + ':' + slot++;
-        const type = weighted(CAR_TYPES, CAR_SHARE, rand(key, 1));
+        let type = weighted(CAR_TYPES, CAR_SHARE, rand(key, 1));
+        // (chance put two or three long vans in one row)
+        if (type.id === 'van') { if (slot - vanSlot < VAN_EVERY) type = CAR_TYPES[0]; else vanSlot = slot; }
         const L = type.L * (0.96 + rand(key, 2) * 0.08), half = L / 2;
         const mid = s + half;
         if (mid + half > total - endGap) break;
