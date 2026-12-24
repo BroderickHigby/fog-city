@@ -11,7 +11,7 @@ import { propsNear, PROP_SPECS } from '../src/sim/props.ts';
 import { bodyAfter } from '../src/sim/car.ts';
 import { createConcreteMaterial } from './harbor-grade/concrete.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
-import { MARINA_WALK_WIDTH, curbGeometry } from './curbs.mjs';
+import { MARINA_WALK_WIDTH, curbGeometry, withEndRamps } from './curbs.mjs';
 import { finishFerryCurb } from './street-fixes/forecourt.mjs';
 import { createNeighborhoodCurbs } from './neighborhood-curbs.mjs';
 
@@ -60,12 +60,13 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
     dressParkWalks(mesh, segments); // Golden Gate Park: walks, kerbs and verges over the strips (ggp-ground/kerbs.js)
     return mesh;
   }
-  add(curbGeometry(routeCurbs.segments),routeCurbs.segments);
+  const drawn=(segments)=>{const all=withEndRamps(segments,seg=>ferry.has(seg));return add(curbGeometry(all),all);};
+  drawn(routeCurbs.segments);
   const stream = createNeighborhoodCurbs(roads, world, {
     route,
     markings,
     onAdd(chunk) {
-      return chunk.segments.length ? add(chunk.geometry(),chunk.segments) : null;
+      return chunk.segments.length ? drawn(chunk.segments) : null;
     },
     onRemove(chunk, mesh) {
       if (mesh) {
