@@ -25,6 +25,7 @@ import { installShadowProxies } from './shadow-proxy.js';
 import { AIR_LITE } from './lite.js';
 import { installHiddenMatrixSkip } from './hidden-matrix.js';
 import { deliveryStats } from './deliveries.js';
+import { installFastSkinnedSphere } from '../../src/render/skinned-points.ts';
 import { lookSettings } from '../look/settings.js';
 
 
@@ -94,6 +95,7 @@ export function installAirPerf({ renderer, look }) {
     halve: (pageQuality.level === 'low' || (pageQuality.level === 'medium' && params.get('texHalf') === '1')) && params.get('texHalf') !== '0', // (air-perf 3: half-size large maps; 2026-12-03: Low only, Medium on ?texHalf=1)
     capPx: pageQuality.handheld ? handheldTexturePx(params) : 0 }); // (a phone or tablet at Low: no picture is decoded larger: device-profile.mjs)
   const shadowProxies = installShadowProxies({ renderer, enabled: AIR_LITE && params.get('shadowProxy') !== '0' });
+  installFastSkinnedSphere();
   const hiddenSkip = installHiddenMatrixSkip({ enabled: AIR_LITE && params.get('hiddenSkip') !== '0' }); // air-perf 3
   // What is still arriving for the picture on screen (air-perf/ready.js): a short reason, or null.
   state.busy = () => (textureGate.waiting > 0 ? 'textures' : (shaderGate.busy?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().inflight ?? 0) > 0 ? 'files' : null);

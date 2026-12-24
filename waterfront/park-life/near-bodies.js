@@ -73,7 +73,7 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
     bones.root = body.getObjectByName('Bip01');
     // rest: the idle clip's first frame
     const idle = rec.gltf.animations.find((a) => a.name === 'idle');
-    if (idle) { const mixer = new T.AnimationMixer(body); mixer.clipAction(idle).play(); mixer.update(0); mixer.stopAllAction(); mixer.uncacheRoot(body); }
+    if (idle) { const mixer = new T.AnimationMixer(body); mixer.clipAction(idle).play(); mixer.update(0); mixer.stopAllAction(); }
     const base = new Map();
     body.traverse((o) => { if (o.isBone) base.set(o, [o.quaternion.clone(), o.position.clone()]); });
     anchor.updateMatrixWorld(true);
