@@ -811,6 +811,7 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
 /* The loading photo (menu-starts/loading-photo.mjs): while the city loads, the start's picture alone with a thin bar at the
    bottom. At the first frame the picture stands over the live game and fades (.loading-photo-out, FADE_MS there). */
 html.menu-coming #intro { visibility: hidden; }
+#early-race { -webkit-tap-highlight-color: transparent; } /* (after the tap its place is under the photo) */
 html.loading-photo :is(#intro, #vignette) { opacity: 0; visibility: hidden; }
 html.loading-photo #vignette { transition: opacity .3s ease-out, visibility 0s .3s; }
 html.loading-photo-out :is(#intro, #vignette) { transition: opacity .45s ease-out; }

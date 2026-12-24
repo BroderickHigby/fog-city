@@ -51,6 +51,9 @@
         const view = document.getElementById('loading-view'), side = Math.min(screen.width, screen.height);
         // (a soft first view, in the page itself, until the file is in; in the iPhone app its own sharp copy shows through)
         if (root.dataset.fogCityShell !== 'ios') view.style.background = `center / cover url("${first.preview}")`;
+        // (the sharp picture comes in one piece, not line by line: until it is complete it stands beside the screen)
+        view.style.objectPosition = '-200vw 0';
+        view.onload = view.onerror = () => { view.style.objectPosition = ''; };
         view.src = side > 0 && side < 600 ? first.phone : first.wide;
       })();
     </script>

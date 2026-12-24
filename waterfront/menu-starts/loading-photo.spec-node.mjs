@@ -135,6 +135,16 @@ test('the raw words of the menu stay out of sight until the menu script has plac
   assert.equal(firstScript({ still: null }).root.classList.contains('menu-coming'), false);
 });
 
+test('the sharp picture comes in one piece over the soft one', () => {
+  for (const end of ['onload', 'onerror']) {
+    const { view } = firstScript();
+    assert.equal(view.style.objectPosition, '-200vw 0', 'beside the screen until it is complete');
+    view[end]();
+    assert.equal(view.style.objectPosition, '');
+  }
+  assert.equal(firstScript({ search: '?weather=night' }).view.style.objectPosition, undefined, 'the menu script sets the other pictures');
+});
+
 test('the first script of index.html picks what the menu script picks', () => {
   const first = FIRST_STILL;
   const run = (search, ua, protocol, size, still = first, shell = null) => {
