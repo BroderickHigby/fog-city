@@ -19,14 +19,16 @@ const read = (name) => fs.readFileSync(new URL('../../' + name, import.meta.url)
 
 /** Where every thing stands in the baked street: [[kind, x, y, z, turn, extra, meter of the race], ...], in the order of the race. lift(x, z): levelWalk().lift, for the hydrants of the city's list. */
 export async function findThings(dir, lift = () => 0) {
-  const { list, load } = await openStreet(dir), route = readCourse().race.points;
+  const { list, load } = await openStreet(dir), { race: { points: route }, data: { world } } = readCourse();
   const parts = ['solid', 'solid2'].flatMap((cls) => looseParts(load(cls), list.classes[cls].chunks)).map((p) => ({ ...p, x: (p.lo[0] + p.hi[0]) / 2, y: (p.lo[1] + p.hi[1]) / 2, z: (p.lo[2] + p.hi[2]) / 2, w: Math.max(p.hi[0] - p.lo[0], p.hi[2] - p.lo[2]), h: p.hi[1] - p.lo[1] }));
   const small = parts.filter((p) => p.w < 9.5 && p.h < 9), cells = new Map(), rows = [];
   for (const p of small) for (let x = Math.floor(p.lo[0] / 4); x <= Math.floor(p.hi[0] / 4); x++) for (let z = Math.floor(p.lo[2] / 4); z <= Math.floor(p.hi[2] / 4); z++) { const k = `${x},${z}`; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(p); }
   const around = (x, z, r) => { const got = new Set(); for (let i = Math.floor((x - r) / 4); i <= Math.floor((x + r) / 4); i++) for (let k = Math.floor((z - r) / 4); k <= Math.floor((z + r) / 4); k++) for (const p of cells.get(`${i},${k}`) ?? []) if (Math.hypot(p.x - x, p.z - z) < r) got.add(p); return [...got]; };
   const is = (p, color, slack = 3) => p.color.every((v, i) => Math.abs(v - color[i]) <= slack), turn = (dx, dz) => Math.atan2(-dz, dx); // the turn that points +x at (dx, dz)
   const along = (x, z) => { let best = 1e9, at = 0; route.forEach((p, i) => { const d = Math.hypot(p[0] - x, p[1] - z); if (d < best) { best = d; at = i; } }); return { s: at * 5, away: best, h: route[at][3] }; };
-  const put = (kind, x, y, z, angle = 0, extra = 0) => { const { s, away } = along(x, z); if (away < 260 && !rows.some((r) => r[0] === kind && Math.hypot(r[1] - x, r[3] - z) < .3 && Math.abs(r[2] - y) < .5)) rows.push([kind, +x.toFixed(2), +y.toFixed(2), +z.toFixed(2), +angle.toFixed(3), +extra.toFixed(2), s]); };
+  // (what looks like one but stands higher than that over the street belongs to a house: a pot on a roof, a lamp on a wall)
+  const HIGH_M = 1.2, ofHouse = (kind, x, y, z) => /^(bin|lamp|bench|stake)$/.test(kind) && y - meshGroundHeight(world, x, z) > HIGH_M;
+  const put = (kind, x, y, z, angle = 0, extra = 0) => { const { s, away } = along(x, z); if (away < 260 && !ofHouse(kind, x, y, z) && !rows.some((r) => r[0] === kind && Math.hypot(r[1] - x, r[3] - z) < .3 && Math.abs(r[2] - y) < .5)) rows.push([kind, +x.toFixed(2), +y.toFixed(2), +z.toFixed(2), +angle.toFixed(3), +extra.toFixed(2), s]); };
 
   // --- signals: a flat plate 1.5 m tall, and hoods in front of it that say which way it looks ---
   const heads = [], poles = new Map();
