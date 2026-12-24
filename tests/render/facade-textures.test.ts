@@ -1,0 +1,84 @@
+import { readFileSync } from "node:fs";
+import * as THREE from "three";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FACADE_KIT_LAYER_COUNT, loadFacadeTextures, validateFacadeKit } from "../../src/render/facade-textures.ts";
+import { createSharedMaterials } from "../../src/render/materials.ts";
+
+const FOLDER = new URL("../../public/", import.meta.url);
+const read = (path: string) => new Uint8Array(readFileSync(new URL(path, FOLDER)));
+/** A WebP file's size from its header: plain lossy ("VP8 ") or extended ("VP8X"). */
+function sizeOf(bytes: Uint8Array): [number, number] {
+  const kind = new TextDecoder().decode(bytes.subarray(12, 16)), at = (i: number) => bytes[i]! | bytes[i + 1]! << 8;
+  if (kind === "VP8 ") return [at(26) & 0x3fff, at(28) & 0x3fff];
+  if (kind === "VP8X") return [(at(24) | bytes[26]! << 16) + 1, (at(27) | bytes[29]! << 16) + 1];
+  throw new Error(`no size in a ${kind} file`);
+}
+
+/**
+ * The page's decoder, with a phone's rule (waterfront/air-perf/texture-gate.js): a file over `cap` px a side comes out
+ * smaller, unless the caller asks for a size.
+ */
+function fakeDecoder(cap: number) {
+  const asked: Array<ImageBitmapOptions | undefined> = [];
+  vi.stubGlobal("createImageBitmap", async (blob: Blob, options?: ImageBitmapOptions) => {
+    asked.push(options);
+    const [w, h] = sizeOf(new Uint8Array(await blob.arrayBuffer()));
+    const k = options?.resizeWidth ? options.resizeWidth / w : cap > 0 ? Math.min(1, cap / Math.max(w, h)) : 1;
+    return { width: Math.round(w * k), height: Math.round(h * k), close() {} };
+  });
+  vi.stubGlobal("OffscreenCanvas", class {
+    getContext() {
+      return { drawImage() {}, getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }) };
+    }
+  });
+  return asked;
+}
+
+const kitTextures = (building: THREE.MeshStandardMaterial) => {
+  const shader = { uniforms: {} as Record<string, THREE.IUniform>, defines: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+  building.onBeforeCompile(shader as never, null as never);
+  const at = (name: string) => (shader.uniforms[name]!.value as THREE.Texture).image as { width: number; height: number; depth: number };
+  return { walls: [at("fcKitAlbedo"), at("fcKitDetail")], rooms: [at("fcRoomDay"), at("fcRoomNight")] };
+};
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("facade kit", () => {
+  const manifest = validateFacadeKit(JSON.parse(new TextDecoder().decode(read("textures/facades/facade-kit.json"))));
+
+  it("ships strips of six square layers in both sizes", () => {
+    for (const strips of [manifest, manifest.low!]) {
+      for (const file of [strips.albedo, strips.detail]) {
+        expect(sizeOf(read(`textures/facades/${file}`)), file).toEqual([strips.layerPx, strips.layerPx * FACADE_KIT_LAYER_COUNT]);
+      }
+    }
+  });
+
+  it("refuses a small set that is not complete", () => {
+    expect(() => validateFacadeKit({ ...manifest, low: { ...manifest.low!, detail: undefined } })).toThrow("manifest");
+    expect(() => validateFacadeKit({ ...manifest, low: { ...manifest.low!, layerPx: 32 } })).toThrow("layer size");
+  });
+
+  it("a phone gets whole small layers although it decodes large pictures smaller", async () => {
+    fakeDecoder(512);
+    const materials = createSharedMaterials();
+    const asked: string[] = [];
+    const kit = loadFacadeTextures(materials, async (path) => { asked.push(path); return read(path); }, { tier: "low" });
+    expect(await kit.ready).toEqual({ loaded: true, error: null, disposed: false });
+    const { walls, rooms } = kitTextures(materials.building);
+    for (const { width, height, depth } of walls) expect([width, height, depth]).toEqual([256, 256, FACADE_KIT_LAYER_COUNT]);
+    for (const { width, height } of rooms) expect([width, height]).toEqual([256, 256]);
+    expect(asked).not.toContain(`textures/facades/${manifest.albedo}`);
+    kit.dispose();
+  });
+
+  it("a computer keeps the full layers", async () => {
+    const options = fakeDecoder(0);
+    const materials = createSharedMaterials();
+    const kit = loadFacadeTextures(materials, async (path) => read(path));
+    expect((await kit.ready).loaded).toBe(true);
+    for (const { width, depth } of kitTextures(materials.building).walls) expect([width, depth]).toEqual([1024, FACADE_KIT_LAYER_COUNT]);
+    expect(options.every((o) => o?.resizeWidth === undefined)).toBe(true);
+    kit.dispose();
+  });
+});
