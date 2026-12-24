@@ -15,7 +15,7 @@
 // default is a recorded inline four, so it drives the petrol powertrain 'taxi-four' (gears and
 // shifts); with `synth` it stays the electric 'taxi'. A recorded engine plays its car's
 // synth until its loops are decoded, then crossfades.
-import { VehicleSynth, INLINE_FOUR, FLAT_PLANE_V8, CROSS_PLANE_V8 } from '../src/audio/vehicle-synth.ts';
+import { VehicleSynth, engineBufferSteps, INLINE_FOUR, FLAT_PLANE_V8, CROSS_PLANE_V8 } from '../src/audio/vehicle-synth.ts';
 import { MOTOR_ORDER } from '../src/audio/ev-synth.ts';
 import { SoftElectricDrive } from './drive-sound.mjs';
 import { SampleEngine } from '../src/audio/sample-engine.ts';
@@ -259,6 +259,12 @@ function recordedVoice(ctx, bus, engine, fallback, sets, base) {
 export const effort = (state) => (state?.kind === 'engine' ? 0.7 + 0.3 * unit(Math.abs(state.acceleration ?? 0) / 5) + 0.7 * unit(1 - (state.speed ?? 0) / 4) * (1 - state.throttle) : 1);
 /** A real engine never holds one exact speed: its rpm wanders by under half a percent. Pure (`t`: seconds). */
 export const wander = (t) => 1 + 0.0022 * Math.sin(t * 5.1) + 0.0016 * Math.sin(t * 13.7 + 1) + 0.001 * Math.sin(t * 31.3 + 2);
+
+/** The engine loops of a powertrain in steps, for the menu: the click on Drive then finds them made. */
+export function* carSoundSteps(ctx, model) {
+  const pt = powertrain(model);
+  if (pt.kind !== 'electric') yield* engineBufferSteps(ctx, pt.profile);
+}
 
 /** The player car's sound: one voice per car and engine choice, made on first use, faded when left. */
 export function createCarSound(ctx, output, { base = CITY_ASSET_ROOT, wanted = WANTED } = {}) {

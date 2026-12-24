@@ -121,3 +121,18 @@ test('the two Bay EVs keep their electric drive sound even when the cab has a pe
     assert.equal(powertrain(model).kind, 'electric');
   }
 });
+
+test('the menu can make the engine loops ahead, one a step, and the synth then renders none', async () => {
+  const { carSoundSteps } = await import('./car-sound.mjs');
+  let made = 0;
+  const ctx = { sampleRate: 8000, createBuffer: (channels, length) => { made++; return { length, copyToChannel() {} }; } };
+  const model = 'riptide-spider';
+  const loops = powertrain(model).profile.bankRpms.length * 2;
+  let steps = 0;
+  for (const run = carSoundSteps(ctx, model); !run.next().done;) steps++;
+  assert.equal(steps, loops);
+  const all = made;
+  assert.ok(all > loops, 'the pops too');
+  for (const run = carSoundSteps(ctx, model); !run.next().done;);
+  assert.equal(made, all, 'made once for a context');
+});
