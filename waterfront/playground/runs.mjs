@@ -13,7 +13,6 @@ import { RULES, forward } from './challenges.mjs';
 import { jumpScore, trialScore, driftRate, driftScore, trapScore, photoScore, deliveryScore, clock, MPH } from './score.mjs';
 import { createProgress, advanceProgress, crossed, wrongWay } from '../race/course.mjs';
 
-import { distance } from '../units.mjs';
 const DEG = 180 / Math.PI;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 export const slipDeg = (car) => Math.abs(Math.atan2(car.lateral ?? 0, Math.max(0.5, Math.abs(car.speed)))) * DEG;
@@ -73,7 +72,7 @@ export function createRun(ch, extra = {}) {
       }
       if (left <= 0) return { status: 'failed', reason: 'Out of time.', hud: st.hud, events };
       hud({ clock: left, progress: Math.max(0, Math.min(1, (f.along + ch.runUp) / ch.runUp)),
-        lines: [st.phase === 'air' ? 'In the air!' : `${Math.round(car.speed * MPH)} mph · crest in ${distance(-f.along)}`],
+        lines: [st.phase === 'air' ? 'In the air!' : `${Math.round(car.speed * MPH)} mph · crest in ${Math.max(0, Math.round(-f.along))} m`],
         target: st.phase === 'approach' ? { x: ch.crest.x, z: ch.crest.z, label: 'Crest' } : null });
     }
 
@@ -85,8 +84,8 @@ export function createRun(ch, extra = {}) {
       if (s.t > par * 3) return { status: 'failed', reason: 'Out of time.', hud: st.hud, events };
       const ahead = c.route.at(Math.min(c.finish, st.progress.best + 45));
       const left = c.finish - st.progress.best;
-      hud({ clock: s.t, progress: 1 - left / c.length, target: { x: ahead.x, z: ahead.z, label: distance(left) + ' to go' },
-        lines: [wrongWay(st.progress) ? 'Wrong way!' : near.dist > 25 ? 'Back to the route' : `${distance(left)} to go · par ${clock(par)}`] });
+      hud({ clock: s.t, progress: 1 - left / c.length, target: { x: ahead.x, z: ahead.z, label: Math.round(left) + ' m to go' },
+        lines: [wrongWay(st.progress) ? 'Wrong way!' : near.dist > 25 ? 'Back to the route' : `${Math.round(left)} m to go · par ${clock(par)}`] });
     }
 
     if (kind === 'delivery') {
@@ -127,7 +126,7 @@ export function createRun(ch, extra = {}) {
       st.prevAlong = f.along;
       if (left <= 0) return { status: 'failed', reason: 'Out of time.', hud: st.hud, events };
       hud({ clock: left, progress: Math.max(0, Math.min(1, 1 + f.along / ch.runUp)), target: { x: ch.gate.x, z: ch.gate.z, label: 'Camera' },
-        lines: [`${Math.round(Math.abs(car.speed) * MPH)} mph · camera in ${distance(-f.along)}`] });
+        lines: [`${Math.round(Math.abs(car.speed) * MPH)} mph · camera in ${Math.max(0, Math.round(-f.along))} m`] });
     }
 
     if (kind === 'photo') {

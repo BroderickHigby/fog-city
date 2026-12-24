@@ -1,4 +1,3 @@
-import { distance } from '../units.mjs';
 // The map's waypoint (owner, 2026-12-03: "you should be able to click to make your car go exactly where you
 // need to or where things are"): the shortest way along the streets from the car to a point picked on the
 // map. Pure: no DOM, no three.js. The streets are the game's road file (nodes, edges with `a`, `b`, `points`,
@@ -159,5 +158,5 @@ export function progressOn(route, x, z, from = 0, window = Infinity) {
   return best;
 }
 
-/** "350 ft" or "1.5 mi" (units.mjs; the name stays for its callers). */
-export function metres(m) { return distance(m); }
+/** "350 m" or "2.4 km". */
+export function metres(m) { return m < 950 ? Math.round(m / 10) * 10 + ' m' : (m / 1000).toFixed(1) + ' km'; }

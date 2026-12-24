@@ -17,7 +17,7 @@ import { moveHighlight } from './menu-pad.mjs';
 import { createPackView } from './pack-view.js';
 import { orderWindow } from './result-rows.mjs';
 
-import { distance, miles } from '../units.mjs';
+import { distanceText, miles } from '../units.mjs';
 // A decoded model isn't necessarily drawable. The upload and shader queues
 // can admit the wheels several frames before the painted shell. Stage the
 // entire replacement off screen, including the tiers the chase camera can
@@ -375,8 +375,8 @@ export function createCourseMenu({ onPick, records = null }) {
       const b = doc.createElement('button');
       b.type = 'button';
       b.style.cssText = 'display:flex;gap:10px;align-items:center;width:100%;margin:0 0 6px;padding:8px;border:1px solid rgba(255,255,255,.14);border-radius:6px;background:rgba(255,255,255,.06);color:inherit;font:inherit;text-align:left;cursor:pointer';
-      const c = it.course, len = miles(c.length);
-      const where = i === 0 && it.dist < MENU.here ? 'Race here' : i === 0 ? 'Go to the start · ' + distance(it.dist) + ' away' : distance(it.dist) + ' away';
+      const c = it.course, len = miles(c.length) + ' mi';
+      const where = i === 0 && it.dist < MENU.here ? 'Race here' : i === 0 ? 'Go to the start · ' + distanceText(it.dist) + ' away' : distanceText(it.dist) + ' away';
       // (a ladder race: its level and what first place pays, ladder.mjs)
       const level = c.level ? `<span style="color:#ffd23a;font-size:12px">Level ${c.level} · 1st pays ${dollars(prizeFor(1, c.level))}</span><br>` : '';
       const best = bestLine(records?.get(c.id) ?? null, raceClock, ordinal);

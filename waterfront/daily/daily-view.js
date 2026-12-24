@@ -7,7 +7,7 @@ import { shownName } from '../online-safety/hidden.mjs';
 import { menuCardKey, focusIndexAfter } from './menu-card.mjs';
 import { STAKE_WARNING, stakeText } from './stake.mjs';
 
-import { distance } from '../units.mjs';
+import { distanceText } from '../units.mjs';
 const CSS = `
 #daily-layer{position:fixed;inset:0;pointer-events:none;z-index:34;font:500 14px/1.35 'Avenir Next','Trebuchet MS',system-ui,sans-serif;color:#f8f1df}
 #daily-layer button,.daily-card button{pointer-events:auto;font:inherit;cursor:pointer;border-radius:999px;border:1px solid #f7c77499;background:rgba(17,31,35,.92);color:#f8f1df;padding:10px 18px;min-height:44px}
@@ -229,7 +229,7 @@ export function createDailyView({ $ = (id) => document.getElementById(id) } = {}
     arrow.hidden = !d.target;
     if (d.target) {
       arrow.querySelector('svg').style.transform = 'rotate(' + (d.target.bearing * 180 / Math.PI).toFixed(1) + 'deg)';
-      arrow.querySelector('span').textContent = d.target.label + ' ' + distance(d.target.metres);
+      arrow.querySelector('span').textContent = d.target.label + ' ' + distanceText(d.target.metres);
     }
   }
   const clock = (s) => { const t = Math.max(0, Math.ceil(s)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };

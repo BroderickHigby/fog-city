@@ -3,7 +3,6 @@
 import { bindRaceClick } from '../touch-driving.mjs';
 import { countedLead, earlyChimeDue } from './early-count.mjs';
 
-import {  } from '../units.mjs';
 /** `count` (optional): { eta(): seconds to the first frame or null, chime(n): show and sound step n, clear(handOver), intervalMs, hz }. */
 export function earlyRace({ $, play, pause, online, count = null }) {
   const intro = $('intro');

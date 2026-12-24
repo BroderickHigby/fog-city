@@ -10,7 +10,6 @@
 
 import { RIVAL_COLORS } from '../fleet-colors.mjs';
 
-import {  } from '../units.mjs';
 /** The kinds the store keeps. A kind for a place does not exist, on purpose. */
 export const KINDS = Object.freeze(['paint', 'horn', 'upgrade', 'car']);
 

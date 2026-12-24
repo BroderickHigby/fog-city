@@ -95,8 +95,8 @@ test('the way out: "Let him go" ends a hunt as an escape, "Pull over" a run as a
 });
 
 test('the HUD line says the role, the gap and the time left', () => {
-  assert.match(chaseText({ ...won, phase: 'on', t: 10, gapM: 42 }), /^Catch Dax · 140 ft ahead · 1:35$/);
-  assert.match(chaseText({ ...lost, phase: 'on', t: 0, gapM: 80 }), /^Lose Dax · 260 ft back · 1:45$/);
+  assert.match(chaseText({ ...won, phase: 'on', t: 10, gapM: 42 }), /^Catch Dax · 150 ft ahead · 1:35$/);
+  assert.match(chaseText({ ...lost, phase: 'on', t: 0, gapM: 80 }), /^Lose Dax · 250 ft back · 1:45$/);
 });
 
 test('voice: at least 6 s between lines, cooldowns, no line twice in a race, a result may cut in', () => {

@@ -41,10 +41,10 @@ test('on foot with nothing in reach, the guide only names things that work', () 
   const guide = footGuide({ taxi: 35.2 });
   assert.equal(promptFor({ onFoot: true, guide }).label, guide);
   assert.equal(promptFor({ onFoot: true, guide }).action, null);
-  assert.match(guide, /^Taxi 120 ft away/);
+  assert.match(guide, /^Taxi 100 ft away/);
   assert.match(guide, /L Playground/);
   assert.equal(footGuide({ taxi: 35, drivable: { name: 'sedan', d: 18.4 } }), 'Gold ring: a sedan you can drive · 60 ft');
-  assert.match(footGuide({ taxi: 35, fare: true, drivable: { name: 'sedan', d: 5 } }), /^Your fare is waiting · walk back to the taxi · 110 ft/);
+  assert.match(footGuide({ taxi: 35, fare: true, drivable: { name: 'sedan', d: 5 } }), /^Your fare is waiting · walk back to the taxi · 100 ft/);
   assert.equal(footGuide({ taxi: 35, racing: true }), '');
   assert.equal(footGuide({}), '');
   for (const label of [guide, footGuide({ drivable: { name: 'sedan', d: 9 } }), footGuide({ taxi: 4, fare: true })])

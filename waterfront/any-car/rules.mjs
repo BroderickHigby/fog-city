@@ -1,4 +1,4 @@
-import { distance } from '../units.mjs';
+import { distanceText } from '../units.mjs';
 // Getting into any vehicle: one rule for in and out. Pure helpers, no three.js or DOM.
 //
 // F (E as a second key) gets the walker into the nearest vehicle and the driver out of the
@@ -88,7 +88,7 @@ export function promptFor({ onFoot, target = null, vehicle = 'taxi', speed = 0, 
   return { label: vehicle === 'tram' ? 'F · Get off' : 'F · Get out', action: 'leave' };
 }
 
-const metres = (d) => distance(Math.max(1, d));
+const metres = (d) => distanceText(Math.max(1, d));
 /**
  * What to do next on foot when F has nothing in reach. Only names things that work:
  *   drivable: the nearest car the player can drive ({ name, d }), marked with the gold ring;

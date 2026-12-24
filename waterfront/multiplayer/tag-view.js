@@ -2,7 +2,7 @@
 import { ordinal } from './protocol.mjs';
 import { clock } from './tag-cue.mjs';
 
-import { distance } from '../units.mjs';
+import { distanceText } from '../units.mjs';
 const STYLE = `
 #mp-tag { position: absolute; top: 122px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 7px 14px; white-space: nowrap;
   background: var(--panel, rgba(15,26,29,.87)); border-bottom: 3px solid #8de36b; border-radius: 4px; color: #fff4d7; font-size: 14px; font-variant-numeric: tabular-nums; pointer-events: none; }
@@ -75,7 +75,7 @@ export function createTagView({ hud, on, say }) {
       head.textContent = c.it ? 'You are it' : 'Free ' + clock(c.free);
       arrow.hidden = !c.target;
       if (c.target) arrow.style.transform = 'rotate(' + c.target.turn.toFixed(2) + 'rad)';
-      const far = c.target ? c.target.name + ' · ' + distance(c.target.metres) : '';
+      const far = c.target ? c.target.name + ' · ' + distanceText(c.target.metres) : '';
       where.textContent = c.it ? (c.wait > 0 ? 'Go in ' + Math.ceil(c.wait / 1000) + ' · ' + far : 'Touch ' + far) : 'Get away from ' + far;
       time.textContent = clock(c.left);
     },

@@ -4,7 +4,7 @@ import { gapRows } from './result-rows.mjs';
 
 test('a race with Dax: the gap to Dax', () => {
   assert.deepEqual(gapRows(123.4, null), [['Gap', '400 ft']]);
-  assert.deepEqual(gapRows(40, { rival: 'dax' }), [['Gap', '130 ft']]);
+  assert.deepEqual(gapRows(40, { rival: 'dax' }), [['Gap', '150 ft']]);
 });
 
 test('a rival\'s rematch (Dax does not race): no Gap row', () => {

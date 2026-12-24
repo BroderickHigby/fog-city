@@ -10,7 +10,7 @@ import { askInline, askReason, askRules } from '../online-safety/ask.js';
 import { RULES_PAGE, RULES_TEXTS, RULES_VERSION } from '../online-safety/rules.mjs';
 import { hiddenDrivers, isHidden, onHiddenChange, shownName, showDriver } from '../online-safety/hidden.mjs';
 
-import { distance, miles } from '../units.mjs';
+import { distanceText, miles } from '../units.mjs';
 /** The reasons a player can give for a report (protocol.mjs REPORT_WHY). */
 const REPORT_REASONS = Object.freeze([{ why: 'name', label: 'Offensive name' }, { why: 'driving', label: 'Bad driving' }, { why: 'cheating', label: 'Cheating' }, { why: 'other', label: 'Other' }]);
 const PRIVACY_PAGE = 'https://fogcity.fun/privacy/';
@@ -196,7 +196,7 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
   const sayStrip = createSay({ hud, onSay: (id) => { const r = on.say(id); if (r?.message) say(r.message, r.ok === false); } });
   const tagView = createTagView({ hud, on: on.tag, say });
   const askBox = el('div', {});
-  const courseSelect = el('select', { ariaLabel: 'Race course' }, ...courses.map((c) => el('option', { value: c.id, textContent: c.name + ' · ' + miles(c.km * 1000) + (c.laps > 1 ? ' · ' + c.laps + ' laps' : '') })));
+  const courseSelect = el('select', { ariaLabel: 'Race course' }, ...courses.map((c) => el('option', { value: c.id, textContent: c.name + ' · ' + miles(c.km * 1000) + ' mi' + (c.laps > 1 ? ' · ' + c.laps + ' laps' : '') })));
   const raceBtn = el('button', { type: 'button', className: 'main', textContent: 'Start a race' });
   raceBtn.onclick = () => { const r = on.propose(courseSelect.value); if (r?.message) say(r.message, r.ok === false); else close(); };
   const raceLine = el('p', { className: 'quiet-text' });
@@ -455,7 +455,7 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
       standings.replaceChildren(...rows.map((r) => {
         const dot = el('i'); dot.style.background = slotColour(r.i);
         return el('li', { className: r.me ? 'me' : '' }, el('b', { textContent: String(r.place) }), dot, el('span', { textContent: r.name }),
-          el('small', { textContent: r.ms !== null ? raceTime(r.ms) : r.place === 1 ? '' : '+' + distance(r.gapM ?? 0) }));
+          el('small', { textContent: r.ms !== null ? raceTime(r.ms) : r.place === 1 ? '' : '+' + distanceText(r.gapM ?? 0) }));
       }));
     },
     /** The result card: { id, courseName, rows: [{ i, name, place, ms }], me } or null. It closes by itself with the room's result. */

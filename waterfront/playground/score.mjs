@@ -2,7 +2,6 @@
 // personal-best rule fits every kind. A trial also keeps its time for the card.
 import { RULES } from './challenges.mjs';
 
-import { feet } from '../units.mjs';
 export const MEDALS = Object.freeze(['bronze', 'silver', 'gold']);
 export const MPH = 2.23694;
 
@@ -23,7 +22,7 @@ export function jumpScore({ dist, air, land }, par) {
   const score = jumpPoints(dist, air, l.factor);
   // (the medals: par is the test distance from the marker's run-up; its air is about dist / 20 m/s)
   const ref = jumpPoints(par, par / 20);
-  return { score, medal: medalFor(score, [ref * 0.4, ref * 0.7, ref * 0.95]), detail: `${feet(dist)}, ${air.toFixed(2)} s air · ${l.label}` };
+  return { score, medal: medalFor(score, [ref * 0.4, ref * 0.7, ref * 0.95]), detail: `${dist.toFixed(1)} m, ${air.toFixed(2)} s air · ${l.label}` };
 }
 
 /** Trial points from the time: 1,000 at par, more when faster. Par = the route length at RULES.trial.cruise. */

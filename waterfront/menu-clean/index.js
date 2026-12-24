@@ -10,7 +10,6 @@ import { arrangeMenu, LABELS, PAUSE_NAME_PASS, padEdges, stepIndex } from './mod
 import { nameKeeper } from './name.mjs';
 import { flightAvailable } from '../flight-access.mjs';
 
-import {  } from '../units.mjs';
 const CSS = `
 #intro .mc-front { display: grid; gap: 12px; }
 #intro .mc-primary { display: grid; gap: 6px; }
