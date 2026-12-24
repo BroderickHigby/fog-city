@@ -1,0 +1,56 @@
+name: fogcity.fun live smoke (Safari, best effort)
+# Real Safari on a hosted Mac opens https://fogcity.fun/ the way a visitor does, takes the wheel and drives
+# (scripts/qa/waterfront/smoke.mjs, one visitor). A best effort, kept apart from "fogcity.fun live smoke" so
+# that Safari can never change that result. GitHub's macOS arm64 runners are often short (Dec 2026): the job
+# is then cancelled ("The job was not acquired by Runner of type hosted"), and the run it is in fails, even
+# with continue-on-error (2026-12-14: Chrome, Chromium, WebKit and Firefox passed and the run was red).
+# A red run here means Safari did not pass or did not run. It says nothing about the other browsers.
+# Runs after every release, on a pull request that changes it, and by hand. Not every hour: a run that fails
+# for want of a Mac would send a failure notice every hour while the site is fine.
+on:
+  workflow_run:
+    workflows: [Waterfront release]
+    types: [completed]
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/waterfront-live-smoke-safari.yml
+      - scripts/qa/waterfront/smoke.mjs
+  workflow_dispatch:
+    inputs:
+      site:
+        description: Address to check
+        default: https://fogcity.fun/
+
+concurrency:
+  group: waterfront-live-smoke-safari-${{ github.event_name }}-${{ github.event.pull_request.number || 'all' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  SITE: ${{ inputs.site || 'https://fogcity.fun/' }}
+
+jobs:
+  safari:
+    name: Visit fogcity.fun (Safari)
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          # (setup-node v5 caches the packageManager from package.json, pnpm, by default; this job has no pnpm
+          # and needs no packages, and the missing pnpm failed the job before Safari opened)
+          package-manager-cache: false
+      - run: sudo safaridriver --enable
+      - name: A fresh Safari loads, takes the wheel and drives
+        run: node scripts/qa/waterfront/smoke.mjs "$SITE" "$RUNNER_TEMP/smoke" safari
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: live-smoke-safari
+          path: ${{ runner.temp }}/smoke
+          if-no-files-found: ignore

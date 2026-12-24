@@ -9,7 +9,7 @@ import { createNeighborhoodCurbs } from './neighborhood-curbs.mjs';
 import { createParked } from './parked.mjs';
 import { districtLookup, planKerb } from './street-life/plan.mjs';
 import { createCityDispatch } from './city-dispatch.mjs';
-import { makeMarinaFare } from './marina-fare.mjs';
+import { makeMarinaFare, PRESIDIO_DROP, PRESIDIO_PACE } from './marina-fare.mjs';
 import { clearFareStop, spawnCab, advanceCab, DT, fareTarget, tourInput, updateFare } from './journey.mjs';
 import { stepCurb, wheelSupports, restingSuspension } from './suspension.mjs';
 import { quoteRide } from './taximeter.mjs';
@@ -29,15 +29,22 @@ const finish = 4870.03;
 const car = spawnCab(world, north, finish);
 const request = { dispatch, car, canLoad, sequence: 1 };
 
-test('the pickup stays ahead on Marina Blvd and the ride follows joined streets to an actual park curb', () => {
+test('the pickup stays ahead on Marina Blvd and the ride follows joined streets through the Presidio to Fort Point', () => {
   const { route, fare } = makeMarinaFare(request);
   const { pickup, drop } = fare;
   assert.equal(fare.parkRide, true);
-  assert.ok(fare.allowance >= (drop.s - pickup.s) / 8);
+  assert.ok(fare.allowance >= (drop.s - pickup.s) / PRESIDIO_PACE);
+  // (one ten-minute loop: the ride is 3.5 to 5 km and its clock asks for more than a crawl)
+  assert.ok(drop.s - pickup.s > 3500 && drop.s - pickup.s < 5000, String(drop.s - pickup.s));
+  assert.ok(fare.allowance < (drop.s - pickup.s) / 7, String(fare.allowance));
   assert.equal(fare.phase, 'pickup');
   assert.equal(route.street(pickup.s).name, 'Marina Blvd');
-  assert.equal(route.street(drop.s).name, 'Martin Luther King Jr Dr');
-  assert.equal(districtLookup(file('districts'))(drop.x, drop.z), 'Golden Gate Park');
+  assert.equal(route.street(drop.s).name, 'Marine Dr');
+  assert.equal(districtLookup(file('districts'))(drop.x, drop.z), 'Presidio');
+  assert.ok(Math.hypot(drop.x - PRESIDIO_DROP.x, drop.z - PRESIDIO_DROP.z) < 170);
+  assert.equal(drop.label, PRESIDIO_DROP.label);
+  const streets = new Set(route.dirs.map((dir) => dir.street.edge.name));
+  for (const name of ['Marina Blvd', 'Mason St', 'Marine Dr']) assert.ok(streets.has(name), name);
   assert.equal(fare.quoteCents, quoteRide(route, pickup, drop).quoteCents);
   assert.deepEqual(makeMarinaFare(request).fare, fare);
   for (const stop of [pickup, drop]) {
@@ -48,7 +55,6 @@ test('the pickup stays ahead on Marina Blvd and the ride follows joined streets 
   let previous;
   for (const dir of route.dirs) {
     const edge = dir.street.edge;
-    assert.notEqual(edge.name, 'John F Kennedy Dr');
     assert(!edge.pedestrian && (!edge.oneway || dir.forward), edge.name);
     if (previous) {
       assert.equal(dir.start, previous.end);
@@ -72,7 +78,7 @@ test('a late finish or a parked row still gets a forward stop, never a blocked o
     assert(fare.pickup.curb, 'stops alongside the standing row');
   }
   assert.equal(makeMarinaFare({ ...request, canLoad: () => false }), null);
-  assert.equal(makeMarinaFare({ ...request, canLoad: p => p.z < 0 }), null);
+  assert.equal(makeMarinaFare({ ...request, canLoad: p => p.x > -5000 }), null); // (no curb free in the Presidio)
   assert.equal(makeMarinaFare({ ...request, car: { ...car, heading: car.heading + Math.PI } }), null);
   assert.equal(makeMarinaFare({ ...request, car: spawnCab(world, north, 150) }), null);
 });

@@ -355,8 +355,9 @@ function dodgeSpot(state,w,v,others){
     if(Number.isNaN(u))continue;
     if(sweepClearance(v,x,z)<PROFILE.margin+.15)continue;
     if(others.some(o=>o!==w&&Math.hypot((o.dodge?o.dodge.tx:o.x)-x,(o.dodge?o.dodge.tz:o.z)-z)<.6))continue;
-    // Sidewalk first: stepping off into the road is the last choice.
-    const cost=d+(k===side?0:4)+Math.abs(a)*.8+(u<-.1?3:0);
+    // Sidewalk first: stepping off into the road is the last choice. While a race has the street (state.closed)
+    // even the farthest free place on the sidewalk comes before the road: the field stops for a person on it.
+    const cost=d+(k===side?0:4)+Math.abs(a)*.8+(u<-.1?(state.closed?12:3):0);
     if(!best||cost<best.cost)best={x,z,cost};
   }
   return best;
@@ -431,14 +432,29 @@ function crossingClear(v,car,c){
 }
 
 // ------------------------------------------------------------------ one person, one tick
+// Walkers ask for the same few metres ahead of them many times a second, so the answers are kept on a
+// grid of 20 by 10 cm for a second (the side streets' curbs arrive while the player drives).
+const RAISED_S=5,RAISED_U=10,RAISED_TICKS=60;
+/** Is the strip raised at s along and u across? (a curb's or deck's contact of at least 10 cm) */
+function raisedAt(state,track,s,u){
+  const age=Math.floor(state.tick/RAISED_TICKS);
+  let memo=track.raised;
+  if(!memo||memo.age!==age||memo.curbs!==state.curbs)memo=track.raised={age,curbs:state.curbs,at:new Map()};
+  const i=Math.round(s*RAISED_S),j=Math.round(u*RAISED_U),key=i*4096+j;
+  let up=memo.at.get(key);
+  if(up===undefined){
+    framePoint(track.frame,i/RAISED_S,j/RAISED_U,tmp2);
+    memo.at.set(key,up=state.curbs.contact(tmp2.x,tmp2.z)>=.1);
+  }
+  return up;
+}
 /** Along-distance to where the raised strip stops under line u (a hole, a driveway), or Infinity. */
 function stripEnds(state,track,w,u,ahead){
   const run=track.runs[w.run];
   for(let d=.6;d<=ahead;d+=.9){
     const s=w.s+w.dir*d;
     if(run&&(s>run[1]||s<run[0]))return Infinity;
-    framePoint(track.frame,s,u,tmp2);
-    if(state.curbs.contact(tmp2.x,tmp2.z)<.1)return d;
+    if(!raisedAt(state,track,s,u))return d;
   }
   return Infinity;
 }
@@ -649,7 +665,8 @@ function stepPerson(state,w,v,car,cells,others,player){
     case 'wait':{
       w.v=0;w.timer-=DT;
       const c=w.crossing,lead=w.leader>=0?state.people[w.leader]:null;
-      const canCross=()=>crossingClear(v,car,c)&&!state.traffic.some(other=>
+      // (state.closed, set by main.js: a race has the street, so nobody steps off the curb; a short gap in the sidewalk stays open)
+      const canCross=()=>!(state.closed&&c.len>=4)&&crossingClear(v,car,c)&&!state.traffic.some(other=>
         other.active&&willReachWalker(w,{x:c.bx,z:c.bz},other,w.pref));
       // A jogger runs on through a crossing that passes the same check now, at the pace it arrived.
       if(w.jog&&!lead&&canCross()){w.mode='cross';w.v=jogCarry(w);break;}

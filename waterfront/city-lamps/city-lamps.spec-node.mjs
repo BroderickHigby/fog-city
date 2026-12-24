@@ -1,0 +1,95 @@
+// node --test waterfront/city-lamps/city-lamps.spec-node.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as T from 'three';
+import { prepareWorld } from '../world.mjs';
+import { createBreakableProps } from '../breakable-props.mjs';
+import { circleBlockedBand, meshGroundHeight } from '../../src/sim/world.ts';
+import { lampPlan } from '../night-lights/plan.mjs';
+import { createLampPosts, FIXTURE_CLEAR_M, LAMP_CLEAR_M } from './posts.mjs';
+import { createCityLamps, farPostGeometry, RANGE } from './index.js';
+
+const read = (name) => readFileSync(new URL('../../public/tiles/sf/' + name, import.meta.url));
+const { world, roads } = prepareWorld(read('world.colliders.bin'), JSON.parse(read('roads.json')), JSON.parse(read('boundary.json')));
+const ground = (x, z) => meshGroundHeight(world, x, z);
+const mission = { x: -2500, y: 20, z: 3600 };
+const fresh = () => { for (const l of lampPlan(roads)) { l.post = undefined; l.out = false; l.fall = null; } };
+const layer = (options = {}) => { fresh(); const scene = new T.Scene(); return createCityLamps(scene, { roads, world, ground, ...options }); };
+
+test('most of the city\'s lamps have a post', () => {
+  fresh();
+  const posts = createLampPosts({ roads, world });
+  const share = posts.lamps.filter(posts.standing).length / posts.lamps.length;
+  assert.ok(posts.lamps.length > 40000 && share > 0.7 && share < 0.95, 'share with a post ' + share);
+});
+
+test('no post stands in a building, beside another layer\'s lamp or beside another post', () => {
+  fresh();
+  const fixture = lampPlan(roads).find((l) => Math.hypot(l.x - mission.x, l.z - mission.z) < 200);
+  const posts = createLampPosts({ roads, world, fixtures: [{ x: fixture.x + 3, z: fixture.z }] });
+  const near = posts.near(mission.x, mission.z, 400);
+  assert.ok(near.length > 60);
+  for (const l of near) {
+    const y = ground(l.x, l.z);
+    assert.ok(!circleBlockedBand(world, l.x, l.z, 0.3, y + 0.3, y + 6));
+    assert.ok(Math.hypot(l.x - fixture.x - 3, l.z - fixture.z) >= FIXTURE_CLEAR_M);
+    assert.ok(near.every((o) => o === l || Math.hypot(l.x - o.x, l.z - o.z) >= LAMP_CLEAR_M));
+  }
+});
+
+test('the posts near the camera are drawn at the lamps, with the arm over the road', () => {
+  const lamps = layer();
+  lamps.update(mission);
+  const mesh = lamps.group.children.find((m) => m.name === 'city-lamps-far');
+  const expected = createLampPosts({ roads, world }).near(mission.x, mission.z, RANGE.high.far);
+  assert.equal(lamps.info().far, expected.length);
+  const m = new T.Matrix4(), foot = new T.Vector3(), head = new T.Vector3();
+  expected.forEach((l, i) => {
+    mesh.getMatrixAt(i, m);
+    foot.set(0, 0, 0).applyMatrix4(m); head.set(0, 0, -1).applyMatrix4(m).sub(foot);
+    assert.ok(Math.hypot(foot.x - l.x, foot.z - l.z) < 1e-3);
+    assert.ok(foot.y > ground(l.x, l.z) && foot.y < ground(l.x, l.z) + 0.4);
+    assert.ok(head.x * l.nx + head.z * l.nz < -0.99, 'the arm points to the road');
+  });
+  assert.ok(farPostGeometry().getAttribute('position').count / 3 <= 50);
+  lamps.dispose();
+});
+
+test('with the model in, the near posts take it and cast shadows; low quality draws a shorter range', async () => {
+  const geometry = new T.BoxGeometry(), material = new T.MeshStandardMaterial();
+  const lamps = layer({ model: Promise.resolve([{ name: 'foot', geometry, material }, { name: 'lens', geometry, material }]) });
+  await Promise.resolve(); await Promise.resolve();
+  lamps.update(mission);
+  const { near, far, model } = lamps.info();
+  assert.ok(model && near > 4 && far > near);
+  assert.ok(lamps.group.children.find((m) => m.name === 'city-lamps-foot').castShadow);
+  lamps.dispose();
+  const low = layer({ low: true, shadows: false });
+  low.update(mission);
+  assert.ok(low.info().far < near + far);
+  low.dispose();
+});
+
+test('a broken post falls and its light goes out; a new shift stands it up again', () => {
+  const lamps = layer(), lit = [];
+  lamps.lights({ relight: (list) => lit.push(list.length) });
+  lamps.update(mission);
+  const [prop] = lamps.obstacles(mission, 200), l = prop.lamp;
+  const props = createBreakableProps(lamps), slow = { x: l.x, z: l.z, speed: 3, lateral: 0 };
+  assert.ok(!props.obstacle(prop, slow).body, 'a wall to a slow cab');
+  assert.ok(props.obstacle(prop, { ...slow, speed: 12 }).body);
+  props.update([{ key: prop.id, speed: 12, nx: -1, nz: 0 }]);
+  assert.equal(props.obstacle(prop, slow), null, 'no obstacle once it is down');
+  assert.ok(l.out);
+  for (let i = 0; i < 120; i++) lamps.step(1 / 60);
+  lamps.update(mission);
+  const mesh = lamps.group.children.find((m) => m.name === 'city-lamps-far'), m = new T.Matrix4(), top = new T.Vector3();
+  let down = 0;
+  for (let i = 0; i < lamps.info().far; i++) { mesh.getMatrixAt(i, m); if (top.set(0, 1, 0).transformDirection(m).y < 0.1) down++; }
+  assert.equal(down, 1);
+  assert.equal(lamps.info().fallen, 1);
+  props.reset();
+  assert.ok(!l.out && lamps.info().fallen === 0 && lit.length === 2);
+  lamps.dispose();
+});

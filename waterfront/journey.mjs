@@ -177,12 +177,15 @@ export function besideParkedRow(route, s, laneOffset) {
 
 // A passenger ride exercises exactly the same controls and contacts as keyboard
 // driving. The lookahead shrinks on tight corners, with braking before the bend.
+/** The braking Ride along's driver plans with, m/s^2: a bend or a light (2.1 before: it slowed from half a block away), and
+ * the curb, gently, beside people on the sidewalk. */
+const TOUR_BRAKE = 3.2, CURB_BRAKE = 2.1;
 export function tourInput(route, car, projection, stop, cruiseSpeed = 17, laneOffset) {
   const s = projection.s,
     velocity = Math.max(0, car.speed);
   const look = clamp(4 + velocity * 0.62, 4, 16);
   let speedLimit = cruiseSpeed;
-  for (const distance of [4, 10, 18, 30, 45]) {
+  for (const distance of [4, 10, 18, 30, 45, 60]) {
     const turn = Math.abs(
       angle(route.at(s + distance + 3).heading - route.at(s + Math.max(0, distance - 8)).heading),
     );
@@ -192,7 +195,7 @@ export function tourInput(route, car, projection, stop, cruiseSpeed = 17, laneOf
     // beside it, as the middle lane of the Embarcadero, keeps its speed through a slight bend.)
     if (turn > 0.2 || (turn > 0.04 && besideParkedRow(route, s + distance, laneOffset))) {
       const cornerSpeed = clamp(7 / Math.sqrt(turn + 0.12), 3.5, 17.5);
-      speedLimit = Math.min(speedLimit, Math.sqrt(cornerSpeed ** 2 + 4.2 * Math.max(0, distance - 11)));
+      speedLimit = Math.min(speedLimit, Math.sqrt(cornerSpeed ** 2 + 2 * TOUR_BRAKE * Math.max(0, distance - 11)));
     }
   }
   const destination = stop ?? route.at(route.length - 4, 1.6);
@@ -215,7 +218,7 @@ export function tourInput(route, car, projection, stop, cruiseSpeed = 17, laneOf
   const error = angle(bearing - car.heading);
   const steer = clamp(error * (2.1 + velocity * 0.18) - car.yawRate * 0.36, -1, 1);
   const distance = Math.hypot(destination.x - car.x, destination.z - car.z);
-  if (remaining < 50) speedLimit = Math.min(speedLimit, Math.sqrt(4.2 * Math.max(0, distance - 1)));
+  if (remaining < 75) speedLimit = Math.min(speedLimit, Math.sqrt(2 * (stop?.kind ? TOUR_BRAKE : CURB_BRAKE) * Math.max(0, distance - 1)));
   // A guided cab can drift past its pull-over point on a bend. Back into reach of
   // the fare at walking speed, while traffic and signal holds take precedence.
   if (stop && !stop.kind && cruiseSpeed > 0 && remaining < -.8 && distance > 2.9 &&

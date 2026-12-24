@@ -121,7 +121,7 @@ test('the turn warning shows at least 2.5 s before each turn at race speed, with
       const s = c.s - v * 2.6;
       const w = turnWarning(corners.filter((k) => k.s >= c.s - 1), s, v);
       assert.ok(w, `no warning ${(v * 2.6).toFixed(0)} m before the turn at ${c.s.toFixed(0)} at ${v} m/s`);
-      assert.match(w.text, c.side > 0 ? /right · \d+ m$/i : /left · \d+ m$/i);
+      assert.match(w.text, c.side > 0 ? /right · \d+ ft$/i : /left · \d+ ft$/i);
     }
   }
   assert.equal(turnWarning(corners, corners[0].s - 400, 20), null, 'not from far away');
@@ -175,7 +175,7 @@ test('course kits share the recovery cue without hiding or relabeling the result
     assert.deepEqual(hud.map((el) => el.id).sort(), ['race-recovery', 'race-turn']);
     const cue = document.getElementById('race-recovery');
     assert.equal(cue.hidden, false);
-    assert.match(cue.innerHTML, /Back to the course · \d+ m/);
+    assert.match(cue.innerHTML, /Back to the course · \d+ ft/);
     wp.update(0, { racing: false });
     assert.equal(cue.hidden, true);
     assert.equal(button.hidden, false);

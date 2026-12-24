@@ -2,7 +2,8 @@
 // kept in this browser. The course list shows them, the result card compares the race just driven with them
 // and offers the next course to race. Pure apart from the storage object handed in: no three.js, no DOM.
 //
-// A rival's rematch, the opening race and a race the player did not finish keep no record. The race's money
+// A rival's rematch and a race the player did not finish keep no record. The opening race keeps one under its
+// own course id ('opening'). The race's money
 // is not here (settle.mjs), and nothing here changes a race.
 import { ladderOf } from './ladder.mjs';
 

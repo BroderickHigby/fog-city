@@ -81,7 +81,7 @@ const MOVE_SECONDS = 1.6;
 
 export function createBoostHud($) {
   const doc = globalThis.document;
-  if (!doc) return { update() {}, pay() {}, hint() {}, grab() {}, info: () => null };
+  if (!doc) return { update() {}, pay() {}, flash() {}, hint() {}, grab() {}, info: () => null };
   if (!doc.getElementById('race-m3-style')) {
     const style = doc.createElement('style');
     style.id = 'race-m3-style';
@@ -157,6 +157,8 @@ export function createBoostHud($) {
       payUntil = clock + (kind === 'move' ? MOVE_SECONDS : kind === 'drift' ? 1.3 : 1.0);
       flashUntil = clock + .35;
     },
+    /** Something paid, without words: the bottles flash. */
+    flash() { flashUntil = clock + .35; },
     /** The NOS hint: text such as "Grab the NOS · Shift to use it", or null to hide it. */
     hint(text) {
       if (text === hintText) return;

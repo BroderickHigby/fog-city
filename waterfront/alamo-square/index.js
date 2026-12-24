@@ -6,40 +6,46 @@
 import * as T from 'three';
 import { REPLACED_IDS } from './site.mjs';
 import { createMaterials } from './materials.js';
-import { createRow } from './row.js';
-import { createPark } from './park.js';
-import { createNeighbours } from './neighbours.js';
+import { rowSteps } from './row.js';
+import { parkSteps } from './park.js';
+import { neighboursSteps } from './neighbours.js';
 import { passCullFor } from '../../src/render/pass-cull.ts';
 import { addIceCreamTruck } from '../ice-cream-truck/index.js';
 import { createCornerApartments } from './corner-apartments.js';
 import { createSteinerLamps } from './steiner-lamps.js';
+import { runSteps } from '../air-perf/steps.mjs';
 
 // Postcard pass: the parked cars on Steiner (main.js adds them to parked.cars before the parked view is built).
 export { steinerParkedCars } from './steiner-parked.mjs';
 
 export { REPLACED_IDS };
 
-export function createAlamoSquare(scene, world, { quality = 'high', ground, terrain = ground, clearTreeSite } = {}) {
+export function* alamoSquareSteps(scene, world, { quality = 'high', ground, terrain = ground, clearTreeSite } = {}) {
   const root = new T.Group();
   root.name = 'Alamo Square';
   const shadows = quality !== 'low';
   const materials = createMaterials();
   const started = typeof performance !== 'undefined' ? performance.now() : 0;
-  const row = createRow(materials, ground, { shadows });
+  const row = yield* rowSteps(materials, ground, { shadows });
   root.add(row.object);
   // Trees, benches and bins are culled per instance and per pass at each screen render (src/render/pass-cull.ts).
   const passCull = scene?.isScene ? passCullFor(scene) : null;
-  const park = createPark(materials, terrain, ground, { shadows, quality, passCull, clearTreeSite });
+  const park = yield* parkSteps(materials, terrain, ground, { shadows, quality, passCull, clearTreeSite });
   root.add(park.object);
   // v2: the first row of houses on Fulton, Scott and Hayes, facing the park (lighter tier).
-  const neighbours = createNeighbours(materials, ground, { shadows });
+  yield;
+  const neighbours = yield* neighboursSteps(materials, ground, { shadows });
   root.add(neighbours.group);
+  yield;
   addIceCreamTruck(root, ground); // park-polish: the ice cream truck on Hayes (waterfront/ice-cream-truck/)
   // Postcard pass: the apartment house on the Hayes corner and the cobra lamps on Steiner's park sidewalk.
+  yield;
   const corner = createCornerApartments(materials, ground, { shadows });
   root.add(corner.object);
+  yield;
   const lamps = createSteinerLamps(ground);
   root.add(lamps.group);
+  yield;
   scene.add(root);
   const buildMs = typeof performance !== 'undefined' ? performance.now() - started : 0;
   const info = () => ({
@@ -59,3 +65,5 @@ export function createAlamoSquare(scene, world, { quality = 'high', ground, terr
     },
   };
 }
+/** createAlamoSquare, all its steps at once. */
+export function createAlamoSquare(...args) { return runSteps(alamoSquareSteps(...args)); }

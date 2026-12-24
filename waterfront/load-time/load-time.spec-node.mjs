@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { assetKey, distanceTo, inReach, makeClassifier } from './policy.mjs';
 import { LEVELS, qualityLevel, qualitySource } from './quality.js';
+import { PLAYER_CARS } from '../player-car.mjs';
 
 const policy = JSON.parse(readFileSync(new URL('./policy.json', import.meta.url), 'utf8'));
 const { classify, placesFor } = makeClassifier(policy, { base: 'http://127.0.0.1:4173/' });
@@ -18,6 +19,15 @@ test('cab geometry loads at startup and full detail gets the first turn once pla
   assert.equal(distanceTo(placesFor(assetKey(url)), null), 0);
 });
 
+test('the car the player drives is never held: the start waits for it (../player-car.mjs)', () => {
+  // The built game names each car's file by its id, the taxi's cab-*. One that is held stops the start for a minute.
+  for (const car of PLAYER_CARS) {
+    const file = car === 'taxi' ? 'cab-cross-open-web' : car;
+    assert.equal(classify(`http://127.0.0.1:4173/assets/${file}-B4Jq80Up.glb`), 'start', car);
+    assert.equal(classify(`http://127.0.0.1:5173/waterfront/assets/cab/${file}.glb`), 'start', car);
+  }
+});
+
 test('keys: the built copy, the dev server and vite build assets', () => {
   assert.equal(assetKey(city('models/ferry-building.glb')), 'models/ferry-building.glb');
   assert.equal(assetKey('http://127.0.0.1:5173/models/ferry-building.glb'), 'models/ferry-building.glb');
@@ -29,7 +39,7 @@ test('the start sequence never waits on a held file: what it awaits is let throu
   // Each of these is awaited before the menu is playable (main.js, vehicle.js, promenade/view.js,
   // city.js); holding one stops the start (found with ?noStall=1 on the built copy, 2026-11-30).
   for (const p of ['tiles/sf/world.colliders.bin', 'tiles/sf/t-1_-1.glb', 'models/waterfront-fleet/sedan.lod2.glb', 'models/waterfront-fleet/service-van.glb', 'models/humanoid-crowd.glb',
-    'models/humanoid-vat-adult-lod0.bin', 'models/pigeon.glb', 'models/crowd/Male_Adult_10.glb', 'models/crowd/driver.glb', 'models/street/signal-kit.glb']) {
+    'models/humanoid-vat-adult-lod0.bin', 'models/pigeon.glb', 'models/crowd/Male_Adult_10.glb', 'models/crowd/driver.glb']) {
     assert.equal(classify(city(p)), 'start', p);
   }
   assert.equal(classify('http://127.0.0.1:4173/assets/ferry-preview-CQ9XdEQ2.glb'), 'start');

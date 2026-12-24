@@ -468,3 +468,97 @@ test('a walker stays on a wagon roof while its detailed model loads', async t =>
     assert.ok(Math.abs(bounds.max.y - body.y - body.height) < .002, t.id);
   }
 });
+
+/** Pairs of triangles of one piece that lie in the same plane, less than `gap` apart, and overlap: they blink. */
+function fightingArea(g, gap = 0.009) {
+  const T = [];
+  for (let i = 0; i < g.idx.length; i += 3) {
+    const p = [0, 1, 2].map((k) => g.pos.slice(g.idx[i + k] * 3, g.idx[i + k] * 3 + 3));
+    const e = p[1].map((v, a) => v - p[0][a]), f = p[2].map((v, a) => v - p[0][a]);
+    const n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]], l = Math.hypot(...n);
+    if (l > 1e-6) T.push({ p, n: n.map((v) => v / l) });
+  }
+  const area = (q) => q.reduce((s, v, i) => { const w = q[(i + 1) % q.length]; return s + v[0] * w[1] - v[1] * w[0]; }, 0) / 2;
+  const shared = (A, B, n) => {
+    const ax = [0, 1, 2].sort((a, b) => Math.abs(n[a]) - Math.abs(n[b])).slice(0, 2);
+    const flat2 = (t) => t.map((q) => [q[ax[0]], q[ax[1]]]);
+    let S = flat2(A); const c = flat2(B);
+    if (area(c) < 0) c.reverse();
+    for (let i = 0; i < 3 && S.length; i++) {
+      const a = c[i], b = c[(i + 1) % 3], d = (q) => (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]), out = [];
+      S.forEach((q, j) => {
+        const r = S[(j + 1) % S.length], x = d(q), y = d(r);
+        if (x >= 0) out.push(q);
+        if (x * y < 0) { const t = x / (x - y); out.push([q[0] + (r[0] - q[0]) * t, q[1] + (r[1] - q[1]) * t]); }
+      });
+      S = out;
+    }
+    return S.length > 2 ? Math.abs(area(S)) : 0;
+  };
+  let total = 0;
+  for (let i = 0; i < T.length; i++) for (let j = i + 1; j < T.length; j++) {
+    const a = T[i], b = T[j];
+    // (two faces back to back never fight: only one of them faces the camera)
+    if (a.n[0] * b.n[0] + a.n[1] * b.n[1] + a.n[2] * b.n[2] < 0.9995) continue;
+    if (b.p.some((q) => Math.abs(q.reduce((s, v, k) => s + (v - a.p[0][k]) * a.n[k], 0)) > gap)) continue;
+    total += shared(a.p, b.p, a.n);
+  }
+  return total;
+}
+
+test('no kit piece draws two surfaces in the same place (they blink as the camera moves)', () => {
+  // (2026-12-24: the owner saw doors blink. The door drew the inside of its frame twice, 1.2 square meters.)
+  for (const [name, g] of Object.entries(buildKit())) {
+    const a = fightingArea(g);
+    assert.ok(a < 0.04, `${name}: ${a.toFixed(3)} square meters drawn twice`);
+  }
+});
+
+test('no two doors or garages of the city stand in the same place', () => {
+  // (2026-12-24: 28,801 of the 110,591 garages shared their place with the front door of the same lot.)
+  const kit = buildKit(), half = (n) => { let m = 0; for (let i = 0; i < kit[n].pos.length; i += 3) m = Math.max(m, Math.abs(kit[n].pos[i])); return m; };
+  const HALF = { door: half('door'), garage: half('garage') };
+  const pack = decodeColliderPack(new Uint8Array(readFileSync(new URL('world.colliders.bin', tiles))));
+  const cells = new Map(), all = [];
+  for (const t of pack.tiles) for (const b of t.buildings) {
+    if (EXCLUDED_IDS.has(b.id)) continue;
+    for (const p of planBuilding(b, { index, ground: () => b.baseY, district, shops: new Map() }).pieces) {
+      if (!HALF[p.piece]) continue;
+      const k = Math.floor(p.x / 8) + ',' + Math.floor(p.z / 8);
+      if (!cells.has(k)) cells.set(k, []);
+      p.n = all.push(p); cells.get(k).push(p);
+    }
+  }
+  assert.ok(all.length > 200000, String(all.length));
+  const bad = [];
+  for (const p of all) {
+    const i = Math.floor(p.x / 8), j = Math.floor(p.z / 8), c = Math.cos(p.angle), s = Math.sin(p.angle);
+    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) for (const q of cells.get((i + di) + ',' + (j + dj)) ?? []) {
+      if (q.n <= p.n || Math.cos(p.angle - q.angle) < 0.97) continue;
+      const dx = q.x - p.x, dz = q.z - p.z;
+      if (Math.abs(dx * s + dz * c) < 0.35 && Math.abs(dx * c - dz * s) < HALF[p.piece] * p.sx + HALF[q.piece] * q.sx - 0.02) bad.push(`${p.id} ${p.piece} / ${q.id} ${q.piece}`);
+    }
+  }
+  // (a handful of the survey's own footprints lie on top of each other)
+  assert.ok(bad.length <= 6, bad.length + ': ' + bad.slice(0, 5).join('; '));
+});
+
+test('commercial blocks get shopfronts at street level, not where a surveyed shop stands, and none at Low', () => {
+  const tile = json('t-2_0.collider.json'), kinds = new Set(['shopfront', 'awning', 'garage', 'door']);
+  const plan = (b, more) => planBuilding(b, { index, ground: () => b.baseY, district, shops: new Map(), ...more }).pieces.filter((p) => kinds.has(p.piece));
+  const commercial = tile.buildings.filter((b) => !EXCLUDED_IDS.has(b.id) && styleOf(b, 'Mission') === 'commercial');
+  assert.ok(commercial.length > 5, String(commercial.length));
+  let made = 0, checked = 0;
+  for (const b of commercial) {
+    assert.equal(plan(b, {}).length, 0, 'none at Low');
+    const pieces = plan(b, { groundFloors: true });
+    made += pieces.length;
+    for (const p of pieces) assert.ok(p.sx > 0.3 && p.sx < 1.8 && p.sy > 0.5 && p.sy <= 1.2, JSON.stringify(p));
+    const first = pieces.find((p) => p.piece === 'shopfront');
+    if (!first) continue;
+    checked++;
+    const shops = new Map([[String(b.id), [{ id: 's', name: 'x', x: first.x, z: first.z, heading: 0 }]]]);
+    assert.ok(!plan(b, { groundFloors: true, shops }).some((p) => p.piece === 'shopfront' && Math.hypot(p.x - first.x, p.z - first.z) < 2.8), b.id);
+  }
+  assert.ok(made > 10 && checked > 2, `${made} ${checked}`);
+});

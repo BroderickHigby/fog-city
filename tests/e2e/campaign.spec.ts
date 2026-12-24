@@ -85,7 +85,7 @@ test("Hot Desk and the first purchase complete through real controls, then Spill
   await page.getByRole("button", { name: "Counter", exact: true }).click();
   // tank-1 is sold as Pressure I since water became unlimited (2026-10-23): +2 m of reach.
   const tank = page.locator("article").filter({ has: page.getByRole("heading", { name: "Pressure I", exact: true }) });
-  await expect(tank.getByRole("button", { name: "Buy", exact: true })).toBeEnabled();
+  await expect(tank.getByRole("button", { name: "Buy", exact: true })).toBeEnabled({ timeout: 60_000 });
   const beforeBuy = await simState(page);
   await tank.getByRole("button", { name: "Buy", exact: true }).click();
   await applyQueuedCommand(page, "buy");
@@ -101,8 +101,9 @@ test("Hot Desk and the first purchase complete through real controls, then Spill
   const restored = restoreProgression(initial, captureProgression(bought, "p1"), "p1");
   expect(restored.ext.economy!.players.p1!.cashCents).toBe(bought.ext.economy!.players.p1!.cashCents);
   expect(restored.ext.economy!.players.p1!.ownedItemIds).toContain("tank-1");
-  await expect(tank.getByRole("button", { name: "Owned", exact: true })).toBeDisabled();
-  await expect(page.locator(".fc-cluster")).toContainText("∞");
+  // (the card changes on the next drawn frame: the same 60 s as every wait on the picture, docs/testing.md)
+  await expect(tank.getByRole("button", { name: "Owned", exact: true })).toBeDisabled({ timeout: 60_000 });
+  await expect(page.locator(".fc-cluster")).toContainText("∞", { timeout: 60_000 });
   // The upgrade took effect in the loadout (it now adds reach rather than litres).
   await page.waitForFunction(() => (window as unknown as FogWindow).__fogcity!.state().ext.progression?.players.p1?.tankTier === 1);
   await page.getByRole("button", { name: "Close", exact: true }).click();

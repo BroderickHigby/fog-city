@@ -15,6 +15,7 @@ import { createStyle, stepStyle, multiplier, LABELS } from '../sticky/combo.mjs'
 import { MOODS } from '../sticky/fare-run.mjs';
 import { createDailyView, money, moneyCents } from './daily-view.js';
 import { settledStake } from './stake.mjs';
+import { emitGameEvent } from '../game-events.mjs';
 
 const REACH = 13; // a stop this close to the spot boards or drops the passenger (m)
 const STOPPED = 2.5; // and this slow (m/s)
@@ -121,6 +122,7 @@ export function attachDaily(ctx) {
     const stake = settledStake(race.info());
     const rec = recordFinish(record, finishDay, total);
     record = rec.daily;
+    emitGameEvent('daily', { day: finishDay, total, streak: rec.daily.streak ?? null, position: result?.position ?? null });
     // (the fares go to the wallet once per day and attempt; the race paid its own purse)
     payWallet(done, meter, paid).then(() => { record = { ...record, paid: [...paid].slice(-50) }; save(); }).catch(() => {});
     record = { ...record, paid: [...paid].slice(-50) }; save();

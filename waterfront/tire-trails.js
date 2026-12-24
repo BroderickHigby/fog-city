@@ -5,6 +5,8 @@ import { createSoilView } from './contact-effects/soil-view.js';
 const SEGMENTS = 1280,
   DROPS = 96,
   LIFETIME = 32;
+// How bright the unlit marks and drops are drawn: without this they glow on dark ground.
+const DIM = { night: 0.2, 'blue-hour': 0.4, dusk: 0.5, fog: 0.8 };
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
 export function createTireTrails(scene, ground, curbs) {
@@ -226,8 +228,14 @@ export function createTireTrails(scene, ground, curbs) {
     soilView.update();
   }
   reset();
+  const wetGray = droplets.material.color.clone();
   return {
     tick,
+    setWeather(weather) {
+      const light = DIM[weather] ?? 1;
+      paint.color.setScalar(light);
+      droplets.material.color.copy(wetGray).multiplyScalar(light);
+    },
     reset,
     info: () => ({ softSegments, segments: used, drops: dropsGeo.drawRange.count, soil: soil.info() }),
   };

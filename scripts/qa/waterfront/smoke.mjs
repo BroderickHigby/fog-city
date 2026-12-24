@@ -10,6 +10,7 @@
 // Fails when the recovery dialog opens ("could not load", "could not draw"), on an uncaught page error, on a
 // failed or 4xx/5xx request from the site itself, or when the start menu or the drive does not come in time.
 // It presses "Play Online" (or "Take the wheel" on an older build) and checks that the taxi is driven and nothing fails for a few seconds.
+// While the game loads, the start's picture must stand on the screen, and it must be gone once the game shows (menu-starts/loading-photo.mjs).
 // SMOKE_PLAYERS=2 (the default for Playwright browsers) opens two visitors at once, each in its own browser, so
 // they meet in the online lobby: the "Take the wheel" crash of 2026-12-05 came only when a second driver joined.
 // `safari` drives real Safari through safaridriver (macOS: `sudo safaridriver --enable` once). Never run that
@@ -26,11 +27,25 @@ await fs.mkdir(out, { recursive: true });
 const software = process.env.WATERFRONT_PROFILE === 'ci-swiftshader';
 const MENU_MS = Number(process.env.SMOKE_MENU_MS ?? (software ? 300000 : 180000));
 const DRIVE_MS = 60000, WATCH_MS = Number(process.env.SMOKE_WATCH_MS ?? 20000);
-const REST_MS = Number(process.env.SMOKE_REST_MS ?? (software ? 240000 : 120000));
+const REST_MS = Number(process.env.SMOKE_REST_MS || (software ? 240000 : 120000));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// A step that never answers (a page.evaluate on a page whose main thread is stuck, a browser that will not
+// close) fails after `ms` with its name, so the run reports where it stopped. (2026-12-14: every WebKit run
+// since Dec 6 hung silently until the job's 25 min limit.)
+const STEP_MS = Number(process.env.SMOKE_STEP_MS ?? 60000);
+function within(ms, what, promise) {
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(Error(`${what} did not answer within ${Math.round(ms / 1000)} s`)), ms); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+const t0 = Date.now();
+const log = (n, text) => console.log(`[${String(Math.round((Date.now() - t0) / 1000)).padStart(4)} s] ${browserName} visitor ${n}: ${text}`);
 const players = browserName === 'safari' ? 1 : Math.max(1, Number(process.env.SMOKE_PLAYERS ?? 2));
+// SMOKE_VIEWPORT=960x600: a smaller window, for a browser that draws without a graphics chip.
+const [viewWidth, viewHeight] = (process.env.SMOKE_VIEWPORT || '1280x800').split('x').map(Number);
 const reports = [];
-const save = () => fs.writeFile(path.join(out, `smoke-${browserName}.json`), JSON.stringify({ site, browser: browserName, at: new Date().toISOString(), players: reports }, null, 2));
+let duringRelease = null; // the first try's reports, when a release went live during it
+const save = () => fs.writeFile(path.join(out, `smoke-${browserName}.json`), JSON.stringify({ site, browser: browserName, at: new Date().toISOString(), duringRelease, players: reports }, null, 2));
 
 // The page's state, read the same way in every browser. A failure the game showed is on window.__waterfrontFailure.
 const STATE = String.raw`(() => {
@@ -48,6 +63,15 @@ const STATE = String.raw`(() => {
       performance.getEntriesByType('resource').some(r => /\/assets\/(game-[^/]+\.js|three\.|streets-|street-tables-)|\.(glb|mp3)$/.test(r.name))),
     // (a staged start, load-time/start-area.mjs: true until the rest of the city is in the running game)
     restPending: (() => { try { return Boolean(window.__fcStartArea?.info().pending); } catch { return false; } })(),
+    // (how far the rest has come: tries > 0 means its download failed and is being asked for again)
+    rest: (() => { try { const i = window.__fcStartArea?.info(); return i ? { tries: i.tries,
+      marks: (window.__fcLoad?.info().detail.marks ?? []).filter(([n]) => /rest-asked|full-world/.test(n)) } : null; } catch (e) { return String(e); } })(),
+    // (the loading photo: null on a build without it)
+    photo: (() => {
+      if (!window.__fcFirstStill) return null;
+      const view = document.getElementById('loading-view');
+      return { on: document.documentElement.classList.contains('loading-photo') && Boolean(view?.complete && view.naturalWidth), gone: !view || view.hidden };
+    })(),
     driveReady: Boolean(document.getElementById('drive') && !document.getElementById('drive').disabled),
     revision: document.querySelector('meta[name="fogcity-revision"]')?.content ?? null };
 })()`;
@@ -62,10 +86,12 @@ function fail(state, what) {
 /** Waits for `done(state)`, failing at once on the recovery dialog or a page error. */
 async function until(report, read, done, ms, what) {
   const deadline = Date.now() + ms;
-  let state = null;
+  let state = null, last = '';
   while (Date.now() < deadline) {
-    state = await read();
+    state = await within(STEP_MS, `Reading the page (${what})`, read());
     report.state = state;
+    const now = `mode ${state?.mode} driveReady ${state?.driveReady}${state?.online ? " online menu" : ""}${state?.restPending ? ` rest of city pending ${JSON.stringify(state.rest)}` : ""}`;
+    if (now !== last) { log(report.player, now); last = now; }
     if (state?.failed) throw fail(state, 'The game showed its failure dialog');
     assert.deepEqual(report.errors, [], 'Errors on the page');
     if (done(state)) return state;
@@ -78,15 +104,23 @@ async function playwright(report, n) {
   const pw = await import('@playwright/test');
   const chromiumFamily = ['chromium', 'chrome', 'brave'].includes(browserName);
   const brave = process.env.BRAVE_PATH || (process.platform === 'darwin' ? '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser' : '/usr/bin/brave-browser');
-  const browser = await pw[chromiumFamily ? 'chromium' : browserName].launch({
+  // SMOKE_HEADED=1 opens a window (CI: under xvfb-run). Headless Firefox on a Linux runner has no WebGL at all;
+  // headed under Xvfb it draws with Mesa's software GL.
+  const browser = await within(STEP_MS * 2, 'Starting the browser', pw[chromiumFamily ? 'chromium' : browserName].launch({
+    headless: process.env.SMOKE_HEADED !== '1',
     channel: browserName === 'chrome' ? 'chrome' : undefined,
     executablePath: browserName === 'brave' ? brave : process.env.SMOKE_EXECUTABLE || undefined,
     args: chromiumFamily ? ['--mute-audio', '--no-sandbox', '--enable-unsafe-swiftshader', ...(software ? ['--use-angle=swiftshader'] : [])] : [],
-  });
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    // (Firefox turns WebGL off on a GPU it does not know, which is every CI runner; a visitor's Firefox has it on)
+    firefoxUserPrefs: browserName === 'firefox' ? { 'webgl.force-enabled': true, 'webgl.disabled': false } : undefined,
+  }));
+  log(n, `browser started (${browser.version()})`);
+  const context = await browser.newContext({ viewport: { width: viewWidth, height: viewHeight } });
   const page = await context.newPage();
   page.on('pageerror', (error) => report.errors.push('page error: ' + error.message));
   page.on('console', (message) => { if (message.type() === 'error' && message.text().startsWith('[waterfront]')) report.errors.push(message.text().slice(0, 600)); });
+  // (warnings are not failures, but say why a step is slow, e.g. "The rest of the city could not load")
+  page.on('console', (message) => { if (message.type() === 'warning' || message.type() === 'warn') log(n, 'page warning: ' + message.text().slice(0, 300)); });
   page.on('requestfailed', (request) => {
     const failure = request.failure()?.errorText ?? 'failed';
     if (new URL(request.url()).origin === url.origin && !/ERR_ABORTED|cancelled|NS_BINDING_ABORTED/i.test(failure)) report.errors.push(failure + ' ' + request.url());
@@ -98,10 +132,11 @@ async function playwright(report, n) {
   try {
     const response = await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 90000 });
     assert.equal(response?.status(), 200, 'The page did not load');
+    log(n, 'page loaded');
     return await play(report, () => page.evaluate(STATE), () => page.evaluate(DRIVE), () => page.locator('#early-race').click());
   } finally {
-    await page.screenshot({ path: path.join(out, `smoke-${browserName}-${n}.png`), timeout: 15000 }).catch(() => {});
-    await browser.close();
+    await within(20000, 'The screenshot', page.screenshot({ path: path.join(out, `smoke-${browserName}-${n}.png`), timeout: 15000 })).catch(() => {});
+    await within(30000, 'Closing the browser', browser.close()).catch((error) => log(n, error.message));
   }
 }
 
@@ -138,16 +173,27 @@ async function play(report, read, drive, online) {
   assert.equal(menu.eagerGame, false, 'The renderer loaded before choosing Play Online');
   report.menuSeconds = menu.elapsedMs / 1000;
   report.revision = menu.revision;
-  if (menu.online) await online();
-  else await drive();
-  const driving = await until(report, read, (s) => s?.mode === 'driver', menu.online ? MENU_MS : DRIVE_MS, 'Taking the wheel');
+  log(report.player, `start menu in ${report.menuSeconds} s; ${menu.online ? 'choosing Play Online' : 'taking the wheel'}`);
+  if (menu.online) await within(STEP_MS, 'Choosing Play Online', online());
+  else await within(STEP_MS, 'Pressing Take the wheel', drive());
+  let photo = null; // [first, last] time the loading photo was seen, ms
+  const driving = await until(report, read, (s) => {
+    if (s?.photo?.on) photo = [photo?.[0] ?? s.elapsedMs, s.elapsedMs];
+    return s?.mode === 'driver';
+  }, menu.online ? MENU_MS : DRIVE_MS, 'Taking the wheel');
   report.driverSeconds = driving.elapsedMs / 1000;
+  if (menu.online && menu.photo) {
+    assert.ok(photo, 'The loading photo did not show while the game loaded');
+    report.photoSeconds = photo.map((ms) => ms / 1000);
+    log(report.player, `the loading photo stood from ${report.photoSeconds[0]} to at least ${report.photoSeconds[1]} s, driving at ${report.driverSeconds} s`);
+  }
   const watchEnd = Date.now() + WATCH_MS;
   await until(report, read, () => Date.now() >= watchEnd, WATCH_MS + 30000, 'Driving for a few seconds');
   // The start shows the Ferry Building area first: the visit passes only when the rest of the city
   // has been taken into the running game (a failed upgrade retries, and would otherwise pass unseen).
   const whole = await until(report, read, (s) => s && !s.restPending, REST_MS, 'The rest of the city after the start area');
   report.restSeconds = whole.elapsedMs / 1000;
+  if (whole.photo) assert.ok(whole.photo.gone, 'The loading photo is still there over the game');
   report.ok = true;
 }
 
@@ -163,12 +209,42 @@ async function visit(n) {
     report.failure = error.message;
     console.error(`FAILED ${browserName} visitor ${n}: ${error.message}`);
     if (report.errors.length) console.error(report.errors.join('\n'));
-    process.exitCode = 1;
   }
 }
+// The whole check gives up before the job's own time limit, so the report and screenshots still get saved.
+const TOTAL_MS = Number(process.env.SMOKE_TOTAL_MS ?? 18 * 60000);
+setTimeout(async () => {
+  process.exitCode = 1;
+  console.error(`FAILED ${browserName}: the check did not finish within ${Math.round(TOTAL_MS / 60000)} min`);
+  for (const r of reports) if (r.ok === undefined) { r.ok = false; r.failure = `still running at ${Math.round(TOTAL_MS / 60000)} min (last state ${JSON.stringify(r.state ?? null)})`; console.error(`  visitor ${r.player}: ${r.failure}`); }
+  await save().catch(() => {});
+  process.exit(1);
+}, TOTAL_MS).unref();
+// The commit the site serves now (null when the site has no release.json, as a local build may).
+const liveRevision = () => fetch(new URL(`release.json?smoke=${Date.now()}`, url), { signal: AbortSignal.timeout(20000) })
+  .then((r) => (r.ok ? r.json() : null)).then((j) => j?.revision ?? null).catch(() => null);
+// (the second visitor arrives a few seconds after the first, as a friend joining would)
+const visitAll = () => Promise.all(Array.from({ length: players }, (_, i) => sleep(i * 5000).then(() => visit(i + 1))));
 try {
-  // (the second visitor arrives a few seconds after the first, as a friend joining would)
-  await Promise.all(Array.from({ length: players }, (_, i) => sleep(i * 5000).then(() => visit(i + 1))));
+  const before = await liveRevision();
+  await visitAll();
+  // A release that goes live during a visit removes the old build's files, so the open page gets 404s for the
+  // parts it has not loaded yet (2026-12-24: 11 of them, 76 s after a release). That is a real fault for a
+  // player with the page open, so it is a warning on the run page; but it says nothing about the new build.
+  // Visit the new build once: that result decides.
+  if (reports.some((r) => !r.ok)) {
+    const after = await liveRevision();
+    if (before && after && before !== after) {
+      const missing = [...new Set(reports.flatMap((r) => r.errors).filter((e) => e.startsWith('404 ')))];
+      console.log(`::warning title=A release went live during the ${browserName} visit::${before.slice(0, 8)} was replaced by ${after.slice(0, 8)}. A player with the page open got ${missing.length} missing files. Visiting the new build once more.`);
+      duringRelease = reports.splice(0);
+      await visitAll();
+    }
+  }
+  if (reports.some((r) => !r.ok)) process.exitCode = 1;
 } finally {
   await save();
 }
+// The result is known here. A browser that would not close keeps this process open: without this exit, a
+// check that passed would wait for TOTAL_MS and then report a failure.
+process.exit();

@@ -42,7 +42,7 @@ export function bindStartMenu({ cityStarts, params, sights }) {
     status(message) { status.textContent = message; },
     firstFrame(start) {
       this.ready = true;
-      document.querySelector('#loading-view').hidden = true;
+      // (the loading picture watches for this class: it fades into the game, menu-starts/loading-photo.mjs)
       document.body.classList.add('city-ready');
       status.hidden = true;
       for (const id of ['drive','tour','fly-start']) document.getElementById(id).disabled = false;
@@ -71,7 +71,7 @@ export function fillControlGuide(container, raceTune) {
       ['Drift','Space + steer'], ['Sound horn','H'], ['Return to route','R'],
     ],
     'Fares & races': [
-      ['Find a fare','E'], ['Start a race','T'], ['Challenge Dax','H twice'],
+      ['Find a fare','E'], ['Start a race','T'], ['Challenge Dax','H twice'], ['Career, gigs and relics','I'],
     ],
     'On foot': [
       ['Exit a parked taxi','F / tap S'], ['Walk','W A S D / arrows'], ['Run','Shift'],

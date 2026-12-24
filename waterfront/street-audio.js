@@ -142,6 +142,8 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
     reactions.update(car, people, seconds, inCar, audible() && ctx.state === 'running');
   }
   return {
+    // (the loops' own cues, waterfront/loop-sounds, play on this context and bus: the mute key silences them too)
+    context: ctx, output: bus,
     contact,
     waterBurst() { if(audible()) voices.hit({kind:'splash',level:.76,speed:12},ctx.currentTime,{inCar}); },
     silenceSpeech: reactions.silence,

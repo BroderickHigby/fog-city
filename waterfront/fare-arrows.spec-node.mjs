@@ -69,7 +69,7 @@ test('one occluded mesh follows the grade, changes color on boarding and clears 
   assert.ok(mesh.isInstancedMesh && mesh.material.depthTest && !mesh.visible);
   const fare = { phase:'pickup', streetRoute:route, pickup, drop };
   draw(fare, pickup, 1, cab(0));
-  assert.equal(mesh.material.color.getHexString(), '97f0c7');
+  assert.equal(mesh.material.color.getHexString(), '5df2a8');
   assert.ok(mesh.visible && mesh.count > 0);
   const m = new T.Matrix4(), pos = new T.Vector3();
   for (let i = 0; i < mesh.count; i++) {
@@ -78,7 +78,7 @@ test('one occluded mesh follows the grade, changes color on boarding and clears 
     assert.ok(Math.abs(pos.y - ground(pos.x,pos.z) - 4.15) < .001);
   }
   draw({...fare,phase:'drop'}, drop, 2, pickup);
-  assert.equal(mesh.material.color.getHexString(), 'ffd58c');
+  assert.equal(mesh.material.color.getHexString(), 'ff9f1c');
   assert.ok(mesh.count > 0 && mesh.count <= 9);
   draw(null, null, 3, drop);
   assert.ok(!mesh.visible && mesh.count === 0);

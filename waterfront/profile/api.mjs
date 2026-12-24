@@ -7,6 +7,7 @@ const OFF_KEY = 'fogcity.board.off.v1'; // set by "Delete my online data": no ne
 const GHOST_KEY = 'fogcity.ghost.v1'; // the runs kept for ghost races (waterfront/ghost/run.mjs): "Delete my online data" removes them too
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 export const DEFAULT_BOARD_URL = 'http://127.0.0.1:8788';
+const FINISH_RETRIES = 3;
 const JOIN_TO_REPORT = 'Join the leaderboard to send a report.';
 
 /**
@@ -76,7 +77,7 @@ export function localName(storage) {
  * online-safety/rules.mjs needsRules). Until then the client makes no player and posts nothing, as after
  * "Delete my online data"; the lists stay readable.
  */
-export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fetch = globalThis.fetch, timeoutMs = 8000, waits = () => false } = {}) {
+export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fetch = globalThis.fetch, timeoutMs = 8000, retryMs = 2000, waits = () => false } = {}) {
   let identity = readJson(storage, KEY, null);
   let online = null; // null: not tried yet
   const isOff = () => Boolean(waits()) || readJson(storage, OFF_KEY, false);
@@ -174,8 +175,31 @@ export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fe
       }
       return call('POST', '/reports', { name, why, courseId });
     },
-    startRun: (courseId) => (identity && !isOff() ? call('POST', '/runs', { courseId }) : Promise.resolve({ offline: true })),
-    finishRun: (runToken, courseId, timeMs) => call('POST', '/runs/finish', { runToken, courseId, timeMs }),
+    /** Asks for the run's token at the green light. One lost call asks again at once: the board refuses a time longer than the token's age. */
+    async startRun(courseId) {
+      if (!identity || isOff()) return { offline: true };
+      const r = await call('POST', '/runs', { courseId });
+      return r.offline && identity ? call('POST', '/runs', { courseId }) : r;
+    },
+    /** Sends a run's time. A lost call is sent again, so one bad moment of the network does not cost the player the run. */
+    async finishRun(runToken, courseId, timeMs) {
+      const send = () => call('POST', '/runs/finish', { runToken, courseId, timeMs });
+      let r = await send();
+      for (let k = 1; r.offline && k <= FINISH_RETRIES; k++) {
+        await new Promise((done) => setTimeout(done, k * retryMs));
+        r = await send();
+        // (the lost call did arrive, and only its answer was lost: the board has judged the run. Its best and rank say how it stands)
+        if (r.error === 'token_used') {
+          const mine = await call('GET', `/courses/${encodeURIComponent(courseId)}/me`);
+          if (mine.offline) { r = mine; continue; }
+          // (a refused run stays refused: only a stored best at least this fast shows that the time counted)
+          if (mine.ok && mine.data.best && mine.data.best.ms <= timeMs)
+            return { ok: true, data: { accepted: true, timeMs, improved: mine.data.best.ms === timeMs, best: mine.data.best, rank: mine.data.rank, of: mine.data.of } };
+          return r;
+        }
+      }
+      return r;
+    },
     top: (courseId) => call('GET', `/courses/${encodeURIComponent(courseId)}/top`, undefined, false),
     /** Sends the packed run of the player's best time on a course (waterfront/ghost). The board takes it only for the time it holds. */
     saveGhost: (courseId, timeMs, data) => call('PUT', `/courses/${encodeURIComponent(courseId)}/ghost`, { timeMs, data }),

@@ -8,11 +8,11 @@
 // Beside it stands the adobe mission of 1791 (the tiles drew its survey record as a four-storey
 // block): a tiled gable roof, thick columns on plinths, a balcony and three bells.
 // One mesh in the model's own frame: the front faces -z, the floor is at y = 0.
-import { BufferGeometry, Color, Float32BufferAttribute, Mesh, MeshStandardMaterial } from 'three';
+import { colorMesh, tints, wallKit } from './wall-kit.mjs';
 
-const TINT = Object.freeze(Object.fromEntries(Object.entries({
+const TINT = tints({
   stucco: 0xece6da, trim: 0xd8cbb2, carved: 0xe3d8c2, shade: 0x8d8371, wood: 0x5b3a24, glass: 0x2c4258, lead: 0x7f7a68, tile: 0xa5543a, dome: 0xb98b4e, dark: 0x3a352e, stone: 0xb9b1a2,
-}).map(([k, hex]) => { const c = new Color(hex); return [k, [c.r, c.g, c.b]]; })));
+});
 /** The body record's outer walls that carry window bays: [from, to] in model x, z. The first is the front. */
 const FRONT = [[11.8, -33.3], [-12.17, -33.3]];
 const SIDES = [
@@ -31,76 +31,15 @@ const ADOBE = Object.freeze({ front: [[25.9, -32.3], [14, -32.3]], depth: 45, ea
 
 /** Plain arrays (position, normal, color), so the shape can be tested without a renderer. */
 export function basilicaMesh() {
-  const position = [], normal = [], color = [];
-  /** A flat convex polygon, wound to face `toward`. */
-  const poly = (points, toward, tint) => {
-    const [a, b, c] = points, e = [0, 1, 2].map((k) => b[k] - a[k]), f = [0, 1, 2].map((k) => c[k] - a[k]);
-    let n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
-    const size = Math.hypot(...n), flip = n[0] * toward[0] + n[1] * toward[1] + n[2] * toward[2] < 0;
-    n = n.map((v) => (flip ? -v : v) / size);
-    for (let i = 1; i < points.length - 1; i++) for (const p of flip ? [a, points[i + 1], points[i]] : [a, points[i], points[i + 1]]) {
-      position.push(...p); normal.push(...n); color.push(...TINT[tint]);
-    }
-  };
-  /** Drawing on one wall: u meters along it, y up, out from its face. */
-  const wall = ([a, b]) => {
-    const length = Math.hypot(b[0] - a[0], b[1] - a[1]), tx = (b[0] - a[0]) / length, tz = (b[1] - a[1]) / length, nx = -tz * wall.sign(a, b), nz = tx * wall.sign(a, b);
-    const at = (u, y, out) => [a[0] + tx * u + nx * out, y, a[1] + tz * u + nz * out], dir = (u, y, out) => [tx * u + nx * out, y, tz * u + nz * out];
-    const box = (u0, u1, y0, y1, o0, o1, tint) => {
-      poly([at(u0, y0, o1), at(u1, y0, o1), at(u1, y1, o1), at(u0, y1, o1)], dir(0, 0, 1), tint);
-      for (const [u, s] of [[u0, -1], [u1, 1]]) poly([at(u, y0, o0), at(u, y0, o1), at(u, y1, o1), at(u, y1, o0)], dir(s, 0, 0), tint);
-      poly([at(u0, y1, o0), at(u1, y1, o0), at(u1, y1, o1), at(u0, y1, o1)], [0, 1, 0], tint);
-      if (y0 > 1) poly([at(u0, y0, o0), at(u1, y0, o0), at(u1, y0, o1), at(u0, y0, o1)], [0, -1, 0], tint);
-    };
-    /** The outline of an arched opening, from its lower left over the round head to its lower right. */
-    const outline = (mid, y0, width, height, n = 8) => {
-      const r = width / 2, spring = y0 + height - r, points = [[mid - r, y0]];
-      for (let i = 0; i <= n; i++) { const t = Math.PI * (1 - i / n); points.push([mid + r * Math.cos(t), spring + r * Math.sin(t)]); }
-      points.push([mid + r, y0]);
-      return points;
-    };
-    const arch = (mid, y0, width, height, out, tint) => poly(outline(mid, y0, width, height).map(([u, y]) => at(u, y, out)), dir(0, 0, 1), tint);
-    /** A raised frame around an arched opening: `band` wide, standing from `o0` to `o1`. */
-    const frame = (mid, y0, width, height, band, o0, o1, tint) => {
-      const inner = outline(mid, y0, width, height), outer = outline(mid, y0, width + band * 2, height + band);
-      for (let i = 0; i < inner.length - 1; i++) {
-        const [p, q, r, s] = [inner[i], inner[i + 1], outer[i + 1], outer[i]], mu = (p[0] + q[0]) / 2 - mid, my = (p[1] + q[1]) / 2 - (y0 + height - width / 2);
-        poly([at(...p, o1), at(...q, o1), at(...r, o1), at(...s, o1)], dir(0, 0, 1), tint);
-        const away = i === 0 ? dir(-1, 0, 0) : i === inner.length - 2 ? dir(1, 0, 0) : dir(mu, Math.max(my, 0), 0);
-        poly([at(...s, o0), at(...r, o0), at(...r, o1), at(...s, o1)], away, tint);
-        poly([at(...p, o0), at(...q, o0), at(...q, o1), at(...p, o1)], away.map((v) => -v), 'shade');
-      }
-    };
-    /** Stained glass in a raised frame with a sill and lead lines. */
-    const window = (mid, y0, width, height, out = 0) => {
-      arch(mid, y0, width, height, out + 0.03, 'glass');
-      frame(mid, y0, width, height, 0.24, out, out + 0.22, 'trim');
-      box(mid - width / 2 - 0.35, mid + width / 2 + 0.35, y0 - 0.22, y0, out, out + 0.32, 'trim');
-      box(mid - 0.05, mid + 0.05, y0, y0 + height - 0.1, out, out + 0.08, 'lead');
-      for (let y = y0 + 1; y < y0 + height - width / 2 + 0.1; y += 1) box(mid - width / 2, mid + width / 2, y, y + 0.07, out, out + 0.07, 'lead');
-    };
-    return { length, at, dir, box, arch, frame, window };
-  };
-  // Outward is away from the middle of the building.
-  wall.sign = (a, b) => (-(b[1] - a[1]) * (a[0] + b[0]) + (b[0] - a[0]) * (a[1] + b[1]) > 0 ? 1 : -1);
-  /** A faceted solid of revolution about a vertical line: profile of [radius, y] from the bottom up. */
-  const turned = ([cx, , cz], profile, n, tint) => {
-    for (let i = 0; i < profile.length - 1; i++) for (let k = 0; k < n; k++) {
-      const [r0, y0] = profile[i], [r1, y1] = profile[i + 1], p = (r, y, j) => { const t = 2 * Math.PI * (j + 0.5) / n; return [cx + r * Math.cos(t), y, cz + r * Math.sin(t)]; };
-      const t = 2 * Math.PI * (k + 1) / n, ring = [p(r0, y0, k), p(r0, y0, k + 1), p(r1, y1, k + 1), p(r1, y1, k)];
-      poly(r1 < 0.01 ? ring.slice(0, 3) : ring, [Math.cos(t) * (y1 - y0) + 1e-3 * Math.cos(t), r0 - r1, Math.sin(t) * (y1 - y0) + 1e-3 * Math.sin(t)], tint);
-    }
-  };
-
+  const { position, normal, color, poly, wall, turned } = wallKit(TINT, { trim: 'trim', inside: 'shade' });
   const f = wall(FRONT), mid = f.length / 2, TOWER = 6.6;
   /** One square stage of a tower: an arch in each face, carved corners, and a cornice. */
   const tier = (c, middle, half, y0, y1) => {
     const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => f.at(c + a * half, 0, middle + b * half)), center = f.at(c, 0, middle);
     const open = half * 0.8, head = y1 - y0 - half * 0.75, sill = y0 + half * 0.35, rib = half * 0.24;
     for (let k = 0; k < 4; k++) {
-      const p = corners[k], q = corners[(k + 1) % 4], sx = (p[0] + q[0]) / 2 - center[0], sz = (p[2] + q[2]) / 2 - center[2], keep = wall.sign;
-      wall.sign = (a, b) => (-(b[1] - a[1]) * sx + (b[0] - a[0]) * sz > 0 ? 1 : -1);
-      const s = wall([[p[0], p[2]], [q[0], q[2]]]); wall.sign = keep;
+      const p = corners[k], q = corners[(k + 1) % 4], away = [(p[0] + q[0]) / 2 - center[0], (p[2] + q[2]) / 2 - center[2]];
+      const s = wall([[p[0], p[2]], [q[0], q[2]]], away);
       s.box(0, s.length, y0, y1, -0.3, 0, 'stucco');
       s.arch(half, sill, open, head, 0.04, 'dark');
       s.frame(half, sill, open, head, 0.22, 0, 0.2, 'carved');
@@ -218,11 +157,5 @@ export function dressBasilica(model) {
     for (let i = 0; i < at.count; i++) at.setY(i, crossingHeight(at.getX(i), at.getY(i), at.getZ(i)));
     node.geometry.computeBoundingBox(); node.geometry.computeBoundingSphere();
   });
-  const { position, normal, color } = basilicaMesh(), geometry = new BufferGeometry();
-  geometry.setAttribute('position', new Float32BufferAttribute(position, 3));
-  geometry.setAttribute('normal', new Float32BufferAttribute(normal, 3));
-  geometry.setAttribute('color', new Float32BufferAttribute(color, 3));
-  const mesh = new Mesh(geometry, new MeshStandardMaterial({ name: 'basilica_front', vertexColors: true, roughness: 0.82 }));
-  mesh.name = 'basilica-front';
-  model.add(mesh);
+  model.add(colorMesh(basilicaMesh(), 'basilica-front', 0.82));
 }

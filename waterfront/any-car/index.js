@@ -11,6 +11,7 @@ import { wheelRollSpeed, wheelSteer } from '../tire-feedback.mjs';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { placeVehicle } from '../vehicle-ground.mjs';
 import { vehicleFamilyTiers } from '../family-models.js';
+import { skyShadeOn, skyShadeQuad } from '../car-finish/sky-shade.mjs';
 import { familyDrive, familyName } from './rules.mjs';
 
 export * from './rules.mjs';
@@ -57,6 +58,11 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
       paints.push(o.material);
     }
   });
+  const shade = skyShadeOn ? skyShadeQuad(model.bodyWidthM, model.lengthM) : null;
+  if (shade) {
+    shade.position.y = .015;
+    chassis.add(shade);
+  }
   chassis.visible = false;
   scene.add(chassis);
   const drive = familyDrive(model);
@@ -90,6 +96,7 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
         }
       }
       placeVehicle(chassis, body, c, susp, vehicleSurface);
+      if (shade) shade.visible = c.grounded !== false;
     },
     dispose() { scene.remove(chassis); },
   };
@@ -166,7 +173,7 @@ export function createPrompt(container) {
       try { if (localStorage.getItem('fogcity.anyCarHint')) return false; localStorage.setItem('fogcity.anyCarHint', '1'); } catch { /* storage blocked */ }
       const hint = doc.createElement('div');
       hint.id = 'act-hint';
-      hint.textContent = 'F gets you in and out: the taxi, any parked car (the gold ring marks its door), a car stopped in traffic, a streetcar or a cable car.';
+      hint.textContent = 'F gets you in and out: your own car, any parked car (the gold ring marks its door), a car stopped in traffic, a streetcar or a cable car.';
       container.append(hint);
       setTimeout(() => hint.classList.add('gone'), 9000);
       setTimeout(() => hint.remove(), 9800);
