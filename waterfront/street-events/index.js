@@ -141,6 +141,9 @@ export function attachStreetEvents(ctx, { kinds = KINDS, reactions = REACTIONS }
     seen.busy = ctx.claimed?.('street') ? 'stop' : ctx.claimed?.('street-big') ? 'small' : null;
     return seen;
   }
+  // (what the director is asked each frame, one object: nothing is made anew sixty times a second)
+  const ask = { dt: 0, state: null, x: 0, z: 0, speed: 0, fog: false, place: (kind, lead, free) => places.spot(kind.needs, lead, free), fit: (kind) => kind.fit?.(places) ?? 1 };
+  let weather = null;
   const at = { x: 0, y: 0, z: 0, heading: 0, speed: 0, lateral: 0, grounded: true };
   /** The car `k` of the way from its last place to this one. */
   function along(from, to, k) {
@@ -172,7 +175,9 @@ export function attachStreetEvents(ctx, { kinds = KINDS, reactions = REACTIONS }
       if (!last || Math.hypot(now.x - last.x, now.z - last.z) > 25 + Math.abs(now.speed) * f.ticks * DT * 1.5) last = { ...now };
       car = now;
       places.look(now);
-      const cue = director.step({ dt: f.ticks * DT, state, x: now.x, z: now.z, speed: Math.abs(now.speed), fog: /fog|karl/i.test(String(g.weather ?? '')), place: (kind, lead, free) => places.spot(kind.needs, lead, free), fit: (kind) => kind.fit?.(places) ?? 1 });
+      if (g.weather !== weather) { weather = g.weather; ask.fog = /fog|karl/i.test(String(weather ?? '')); }
+      ask.dt = f.ticks * DT; ask.state = state; ask.x = now.x; ask.z = now.z; ask.speed = Math.abs(now.speed);
+      const cue = director.step(ask);
       if (cue?.type === 'clear') clear();
       else if (cue?.type === 'begin') begin(cue.kind, cue.at);
       const ticks = Math.min(TICKS_MOST, f.ticks);
