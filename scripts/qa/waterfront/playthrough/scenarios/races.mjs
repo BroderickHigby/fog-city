@@ -18,13 +18,19 @@ const CHASE_MONEY = [0, 20000, 100000];
  */
 export const LADDER = Object.freeze({ first: 100000, firstStep: 25000, second: 50000, third: 20000, back: Object.freeze([-25000, -50000, -75000, -100000, -100000]), forfeit: -100000 });
 
-/** What a ladder race of `level` pays for `position` (1 is first), or for a forfeit: cents, negative is paid. */
-export function ladderPrize(position, level, how = 'line') {
+/**
+ * What a ladder race of `level` pays for `position` (1 is first) of `cars`, or for a forfeit: cents, negative is
+ * paid. In a field bigger than eight the losses spread over the places from 4th back (race/ladder.mjs prizeFor,
+ * PR 334: of 24 cars 4th to 8th pay $250, 9th to 12th $500, 13th to 16th $750, the rest $1,000; software graphics,
+ * as on the bots' machines, races 10 cars). In eight cars 4th to 8th pay $250, $500, $750, $1,000, $1,000.
+ */
+export function ladderPrize(position, level, how = 'line', cars = 8) {
   if (how === 'forfeit') return LADDER.forfeit;
   if (position === 1) return LADDER.first + LADDER.firstStep * (Math.round(level) - 1);
   if (position === 2) return LADDER.second;
   if (position === 3) return LADDER.third;
-  return LADDER.back[Math.min(Math.max(0, position - 4), LADDER.back.length - 1)];
+  const back = LADDER.back.length;
+  return LADDER.back[Math.min(Math.floor(Math.max(0, position - 4) * back / Math.max(back, cars - 3)), back - 1)];
 }
 
 /** The courses of the race list (race/courses.mjs COURSES) and the menu start nearest each. */
@@ -45,10 +51,10 @@ export const COURSES = {
  * the course's level, 0 off the ladder and in the daily shift's race for Dax's stake) pays its prize by place
  * alone. Returns null when `gained` is right, else the reason.
  */
-export function purseCheck({ gained, deltaCents, position, how, north = false, rematch = false, openingRun = false, level = 0 }) {
+export function purseCheck({ gained, deltaCents, position, how, north = false, rematch = false, openingRun = false, level = 0, cars = 8 }) {
   if (level >= 1 && !rematch && !openingRun) {
-    const prize = ladderPrize(position, level, how);
-    return gained === prize ? null : `the meter gained ${dollars(gained)}, not ${dollars(prize)} (a level ${level} race pays ${dollars(prize)} for ${how === 'forfeit' ? 'a forfeit' : 'place ' + position}, with no stake or purse)`;
+    const prize = ladderPrize(position, level, how, cars);
+    return gained === prize ? null : `the meter gained ${dollars(gained)}, not ${dollars(prize)} (a level ${level} race of ${cars} cars pays ${dollars(prize)} for ${how === 'forfeit' ? 'a forfeit' : 'place ' + position}, with no stake or purse)`;
   }
   const purse = openingRun || rematch || how === 'forfeit' ? 0 : PURSE[position - 1] ?? 0;
   const want = deltaCents + purse;
@@ -120,7 +126,7 @@ export async function raceOnce(s, label, { north = false } = {}) {
     const r = v.race.result;
     // (the meter is paid through a promise: give it a moment)
     // (the stake and the purse are two meter adjustments, each paid through a promise: wait until the sum is right, 4 s at most)
-    const check = (w) => purseCheck({ gained: w.earnings.cents - before, deltaCents: v.race.deltaCents ?? 0, position: r?.position, how: v.race.how, north, level: v.race.level ?? 0 });
+    const check = (w) => purseCheck({ gained: w.earnings.cents - before, deltaCents: v.race.deltaCents ?? 0, position: r?.position, how: v.race.how, north, level: v.race.level ?? 0, cars: r?.order?.length || 8 });
     const paid = await s.until('the money on the meter', (w) => !check(w), { sim: 4 }).catch(() => s.last);
     const gained = paid.earnings.cents - before;
     const why = check(paid);
