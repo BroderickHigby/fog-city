@@ -71,7 +71,7 @@ test('nobody parks along the median of Marina Boulevard; the house and Green ker
     onBlock++;
     assert.ok(Math.abs(t) > block.spacing / 2 + 1.5, 'a car stands at the median: ' + car.id);
   }
-  assert.ok(onBlock >= 8, String(onBlock));
+  assert.ok(onBlock >= 4, String(onBlock));
 });
 
 test('the real-car zone covers the boulevard and the Green, and nothing else changes', () => {

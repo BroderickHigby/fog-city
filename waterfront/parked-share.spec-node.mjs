@@ -6,7 +6,7 @@ import { createParked } from './parked.mjs';
 import { planKerb, kerbSides, lineDistance } from './street-life/plan.mjs';
 import { REAL_CAR_MODELS } from './street-life/kerb-cars.mjs';
 import { streetVehicles, sportsVehicles } from './street-vehicles.mjs';
-import { carLook, curbShare, OPEN_GAP_M, OPEN_ROW, OPEN_STREETS } from './parked-share.mjs';
+import { carLook, OPEN_GAP_M, OPEN_STREETS } from './parked-share.mjs';
 
 const tile = (name) => fs.readFileSync(new URL('../public/tiles/sf/' + name, import.meta.url)), file = (name) => JSON.parse(tile(name + '.json'));
 const { roads, world, route } = prepareWorld(tile('world.colliders.bin'), file('roads'), file('boundary'));
@@ -19,13 +19,7 @@ const plan = (box, extra = {}) => planKerb(box, { roads, rules, degree, ground: 
 const MARINA = [-4500, -1300, -3300, -500], MISSION = [-3000, 3500, -2000, 5000];
 const edgeOf = (car) => car.id.slice(0, car.id.lastIndexOf(':') - 1), sideOf = (car) => car.id.slice(0, car.id.lastIndexOf(':'));
 
-test('the shares: under half on Marina Boulevard, about half on the main drive, a third fewer elsewhere', () => {
-  assert.ok(curbShare('Marina Blvd') <= 0.5);
-  assert.equal(curbShare('Valencia St'), 0.67);
-  assert.equal(curbShare(undefined), 0.67);
-});
-
-test('rows leave gaps: well under half of the curb places are taken', () => {
+test('rows leave gaps: under a third of the curb is taken', () => {
   for (const box of [MARINA, MISSION]) {
     const cars = plan(box), taken = new Map();
     for (const c of cars) taken.set(sideOf(c), (taken.get(sideOf(c)) ?? 0) + c.half * 2);
@@ -37,14 +31,14 @@ test('rows leave gaps: well under half of the curb places are taken', () => {
       for (let i = 1; i < e.points.length; i++) length += Math.hypot(e.points[i][0] - e.points[i - 1][0], e.points[i][1] - e.points[i - 1][1]);
       for (const { side } of kerbSides(e, rules)) { curb += length; used += taken.get(e.id + side) ?? 0; }
     }
-    assert.ok(cars.length > 1000, `a living street still has cars: ${cars.length}`);
-    assert.ok(used / curb > 0.12 && used / curb < 0.4, `share of the curb under cars ${(used / curb).toFixed(2)}`);
+    assert.ok(cars.length > 800, `a living street still has cars: ${cars.length}`);
+    assert.ok(used / curb > 0.08 && used / curb < 0.3, `share of the curb under cars ${(used / curb).toFixed(2)}`);
   }
 });
 
 test('Marina Boulevard has the emptiest rows', () => {
   const cars = plan(MARINA).filter((c) => edges.get(edgeOf(c))?.name === 'Marina Blvd');
-  assert.ok(cars.length > 35 && cars.length < 125, `cars ${cars.length}`);
+  assert.ok(cars.length > 20 && cars.length < 80, `cars ${cars.length}`);
 });
 
 test('two cars with one look never stand side by side', () => {
@@ -77,20 +71,28 @@ test('a row is planned the same twice, also after a mapped car was shoved away',
   v.state = at;
 });
 
-test('the main drive: at most two cars bumper to bumper, then room to get back on the road', () => {
+test('the main drive: every car stands alone, with room before and after it to get back on the road', () => {
   // (the route's own streets, so a new route cannot leave the list behind)
   for (let s = 0; s < route.length; s += 40) {
     const at = route.at(s), near = roads.edges.filter((e) => lineDistance(e.points, at.x, at.z) < 1);
     if (near.length) assert.ok(near.some((e) => OPEN_STREETS.has(e.name)), `${near[0].name} at ${s} m`);
   }
-  const rows = new Map();
-  for (const c of plan(MARINA)) if (edges.get(edgeOf(c))?.name === 'Marina Blvd') { const k = sideOf(c); if (!rows.has(k)) rows.set(k, []); rows.get(k).push(c); }
-  for (const cars of rows.values()) {
-    let row = 1;
-    for (let i = 1; i < cars.length; i++) {
-      const gap = Math.hypot(cars[i].x - cars[i - 1].x, cars[i].z - cars[i - 1].z) - cars[i].half - cars[i - 1].half;
-      if (row === OPEN_ROW) assert.ok(gap > OPEN_GAP_M - 2, `${cars[i].id}: ${gap.toFixed(1)} m after a pair`);
-      row = gap < 4 ? row + 1 : 1;
+  for (const name of ['Marine Dr', 'Mason St', 'Marina Green Dr']) assert.ok(roads.edges.some((e) => e.name === name), name);
+  let last = null, seen = 0;
+  for (const c of plan([-7400, -2600, -3300, -500])) {
+    if (!OPEN_STREETS.has(edges.get(edgeOf(c))?.name)) continue;
+    seen++;
+    assert.equal(mapped.looks(c.x, c.z, OPEN_GAP_M).size, 0, `${c.id} beside a mapped car`);
+    if (last && sideOf(last) === sideOf(c)) {
+      const gap = Math.hypot(c.x - last.x, c.z - last.z) - c.half - last.half;
+      assert.ok(gap > OPEN_GAP_M * 0.8, `${c.id}: ${gap.toFixed(1)} m after ${last.id}`); // (a bend shortens the inside of a row)
     }
+    last = c;
   }
+  assert.ok(seen > 60, String(seen));
+});
+
+test('a place beside a full lot, where every look stands already, still gets a car', () => {
+  const all = new Set(['suv', 'sedan', 'hatch', 'pickup', 'van']);
+  assert.ok(plan(MISSION, { looks: () => all }).length > 800);
 });

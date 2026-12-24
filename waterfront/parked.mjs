@@ -17,7 +17,7 @@ import { makePath, pathPoint } from '../src/sim/roads.ts';
 import { circleBlockedBand, meshGroundHeight } from '../src/sim/world.ts';
 import { propsNear } from '../src/sim/props.ts';
 import { parkedModel } from './sports-cars.mjs';
-import { carLook, CURB_SHARE, curbShare } from './parked-share.mjs';
+import { carLook, CURB_SHARE } from './parked-share.mjs';
 import { keepOutLookup } from './street-life/keep-out.mjs';
 import { sharedRoadIndex, insideAnotherRoad, bothKerbsReserved } from './street-life/plan.mjs';
 
@@ -78,7 +78,7 @@ export function createParked(world, roads, route, parking) {
         )
       )
         continue;
-      const seed = hash(edge.id + side), share = curbShare(edge.name) / CURB_SHARE.other * .4;
+      const seed = hash(edge.id + side), share = .6 * CURB_SHARE;
       let last = null;
       for (let s = 23 + (seed % 19), slot = 0; s < path.len - 21; s += 21 + (seed % 11), slot++) {
         const id = 'parked:' + edge.id + ':' + side + ':' + slot,

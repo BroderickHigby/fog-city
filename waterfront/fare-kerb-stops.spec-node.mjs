@@ -222,7 +222,7 @@ test('booking, riding and finishing a fare never takes a parked car from, or add
   for (let i = 0; i < 6; i++) look(-30);
   assert.equal(life.info().planned, 4);
   const before = ids();
-  assert.ok(before.length > 60, 'cars standing on the planned street: ' + before.length);
+  assert.ok(before.length > 45, 'cars standing on the planned street: ' + before.length);
 
   // Street-life takes no standing car away for a clearway, whatever is asked of it: a clearway laid over
   // a stop booked blind, a parked car in it, leaves that car drawn and in the cab's way as it was.

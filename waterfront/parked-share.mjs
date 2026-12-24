@@ -4,16 +4,16 @@
 // player can shove from the start (parked.mjs) and the rest of the city's rows (street-life/plan.mjs). A place is empty
 // or taken when the row is planned, so no car comes or goes in view.
 
-/** The streets of the main drive, Ferry Building to Fort Point (parked-share.spec-node.mjs holds the list to the route). */
-export const OPEN_STREETS = new Set(['The Embarcadero', 'Beach St', 'Mason St', 'Bay St', 'Laguna St', 'Marina Blvd', 'Old Mason St', 'Crissy Field Ave', 'Long Ave', 'Marine Dr']);
-/** The share of the earlier rows that is left: on Marina Boulevard, on the rest of the main drive, elsewhere. */
-export const CURB_SHARE = Object.freeze({ marina: 0.45, open: 0.55, other: 0.67 });
-export const curbShare = (street) => street === 'Marina Blvd' ? CURB_SHARE.marina : OPEN_STREETS.has(street) ? CURB_SHARE.open : CURB_SHARE.other;
+/** The streets of the main drive, Ferry Building to Fort Point, and those beside it (the spec holds the list to the route). */
+export const OPEN_STREETS = new Set(['The Embarcadero', 'Beach St', 'Mason St', 'Bay St', 'Laguna St', 'Marina Blvd', 'Marina Green Dr', 'Old Mason St', 'Crissy Field Ave', 'Long Ave', 'Marine Dr']);
+/** The share of the earlier rows that is left away from the main drive (and of the few mapped cars everywhere). */
+export const CURB_SHARE = 0.5;
 /**
- * On the main drive no more than this many cars stand bumper to bumper, and then the curb is free for OPEN_GAP_M: a car
- * that slid off gets back on the road (owner, the same day: "there being so many cars, it's hard to get back on track").
+ * On the main drive cars stand alone, and then the curb is free for OPEN_GAP_M to OPEN_GAP_M + OPEN_GAP_MORE_M: a car
+ * that slid off gets back on the road (owner, the same day: "there being so many cars, it's hard to get back on track",
+ * "I'm basically either hitting a car or a person"). OPEN_SHARE: the chance that a place after the gap is taken.
  */
-export const OPEN_ROW = 2, OPEN_GAP_M = 14;
+export const OPEN_GAP_M = 20, OPEN_GAP_MORE_M = 26, OPEN_SHARE = 0.5;
 
 const LOOKS = {
   'utility-suv': 'suv', 'surf-wagon': 'suv', 'bay-crossover': 'suv', suv: 'suv', wagon: 'suv', // (one body: the wagon adds boards)
