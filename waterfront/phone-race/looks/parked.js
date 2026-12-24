@@ -27,8 +27,12 @@ function open(bytes) {
   })]));
 }
 
+let shapes = null;
+/** The cars' shapes, read once for everybody who draws them (traffic.js drives them): { [model]: [near, far] }. */
+export const carShapes = (get = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} parked cars`); return r.arrayBuffer(); })) => (shapes ??= Promise.all([get(carsUrl), MeshoptDecoder.ready]).then(([bytes]) => open(new Uint8Array(bytes))));
+
 /** One finish for all of them. */
-function finish() {
+export function finish() {
   const m = new T.MeshStandardMaterial({ name: 'phone-parked', roughness: .34, metalness: .12, envMapIntensity: 1.9 });
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 tone; varying float vRough;')
@@ -40,8 +44,8 @@ function finish() {
 }
 
 /** Add them. Returns { group, update(dt, camera), dispose(), info() }. */
-export async function build({ scene, renderer, ground, shadows = true, get = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} parked cars`); return r.arrayBuffer(); }) }) {
-  const [bytes] = await Promise.all([get(carsUrl).then((b) => new Uint8Array(b)), MeshoptDecoder.ready]);
+export async function build({ scene, renderer, ground, shadows = true, get }) {
+  const shapes = await carShapes(get);
   const group = new T.Group(), up = new T.Vector3(), right = new T.Vector3(), back = new T.Vector3(), cars = PARKED.rows.flatMap((row) => row.cars);
   group.name = 'phone-parked';
   for (const car of cars) {
@@ -52,7 +56,7 @@ export async function build({ scene, renderer, ground, shadows = true, get = (ur
   }
   const material = finish(), many = (shape, mat, most, name, more) => { const mesh = Object.assign(new T.InstancedMesh(shape, mat, most), { name, count: 0, visible: false, frustumCulled: false, ...more }); mesh.instanceMatrix.setUsage(T.DynamicDrawUsage); group.add(mesh); return mesh; };
   const painted = (mesh) => { mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count * 3), 3).setUsage(T.DynamicDrawUsage); return mesh; };
-  const shapes = open(bytes), kinds = Object.entries(shapes).map(([model, [near, far]]) => ({
+  const kinds = Object.entries(shapes).map(([model, [near, far]]) => ({
     model, drawn: [painted(many(near, material, NEAR, `phone-parked:${model}`, { receiveShadow: shadows })), painted(many(far, material, MOST, `phone-parked:${model}:far`, { receiveShadow: shadows }))],
     shade: shadows ? many(far, shadeOnly(renderer), MOST, `phone-parked:${model}:shade`, { castShadow: true }) : null,
   }));

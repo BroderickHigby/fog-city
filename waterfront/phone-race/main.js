@@ -25,6 +25,7 @@ import { build as buildPalms } from './looks/palms.js';
 import { build as buildTrim } from './looks/house-trim.js';
 import { build as buildThings, replacedThing } from './looks/things.js';
 import { build as buildParked } from './looks/parked.js';
+import { build as buildTraffic } from './looks/traffic.js';
 import { build as buildBarriers } from './looks/barriers.js';
 import { matteStreet } from './looks/even-light.mjs';
 import { build as buildFinish } from './looks/finish.js';
@@ -133,7 +134,7 @@ async function boot() {
   if (wear) await weatherWalks(streetView.group);
   scene.add(streetView.group);
   // The pieces made from street photos. The race street's own road is one of them: the packed street leaves it out.
-  const looks = query.get('looks') === '0' ? [] : await Promise.all([buildRoad, buildFronts, buildTrim, buildPalms, buildThings, buildParked, buildBarriers, buildFinish, buildStreetcar, buildPeople].map((build) => build({ scene, renderer, camera, data, ground: race.ground, places: race.barriers, shadows })));
+  const looks = query.get('looks') === '0' ? [] : await Promise.all([buildRoad, buildFronts, buildTrim, buildPalms, buildThings, buildParked, buildTraffic, buildBarriers, buildFinish, buildStreetcar, buildPeople].map((build) => build({ scene, renderer, camera, data, ground: race.ground, places: race.barriers, shadows })));
   if (query.get('even') !== '0') matteStreet(scene);
   const player = await createPlayerCar(view, { lift: .205 }), effects = createEffects(scene, player.body, race.ground);
   const models = new Map(race.entries.map((entry) => [entry, drawn(entry)])), driven = [...models.values(), ...race.rivals.map((it) => models.get(it.entry) ?? drawn(it.entry))];
