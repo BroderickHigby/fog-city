@@ -346,7 +346,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         pay('move', moveText(e, f?.name.split(' ')[0]));
         if (e.type !== 'pass' || e.units) audio()?.raceChime?.('move');
       }
-      if (!lastStretch && finish - you.best < 400) { lastStretch = true; pay('move', 'Last 400 m'); }
+      if (!lastStretch && finish - you.best < 400) { lastStretch = true; pay('move', 'Last quarter mile'); }
     }
     spunNow = []; touchedRival = false; boostFired = null;
   }

@@ -34,11 +34,12 @@
 // request (12, never both: a regular's rider asks nothing), the cable car at the grip (13), a lost item on its way back
 // (14), a live happening (15) and a coin viewer in reach or in a look (16). Where room is short they win over the others
 // in this order: the cable car at the grip and a viewer's look (each has the button its run needs, and the two never
-// meet: one is on a cable car, one on foot), a note, a regular's ride or a request, the happening, a viewer in reach, the
-// lost item, the gig line, the relic radar.
+// meet: one is on a cable car, one on foot), a note, a regular's ride or a request, a viewer in reach (it has a key, so it
+// must show), the happening, the lost item, the gig line, the relic radar.
 //   - every screen (owner, 2026-12-24: no piles of labels): one card beside the gig line. A regular's ride, a request, the
 //     grip or a look sends the lost item, the happening and the radar aside (the lost item's clock stops in a fare, a
-//     happening's too); a happening or a viewer in reach sends the lost item and the radar aside; a lost item the radar;
+//     happening's too); a viewer in reach sends the same three aside; a happening the lost item and the radar; a lost
+//     item the radar;
 //   - a phone held sideways: the one thing shown is the first of that order; while the grip or a look shows, the notes
 //     wait too (cardsHoldNotes()), so none runs out unseen.
 //
@@ -65,7 +66,8 @@ const CSS = `
 #loops-chips[hidden]{display:none}
 /* One card at a time beside the gig line (owner, 2026-12-24: no piles of labels). */
 #loops-hud .loops-col[data-slot=left]:has(>:is(#regular-card,#request-card,#grip-card):not([hidden]),>#viewer-card.look:not([hidden]))>:is([data-order="14"],[data-order="15"],[data-order="20"]),
-#loops-hud .loops-col[data-slot=left]:has(>:is(#hap-card,#viewer-card):not([hidden]))>:is([data-order="14"],[data-order="20"]),
+#loops-hud .loops-col[data-slot=left]:has(>#viewer-card:not([hidden]))>:is([data-order="14"],[data-order="15"],[data-order="20"]),
+#loops-hud .loops-col[data-slot=left]:has(>#hap-card:not([hidden]))>:is([data-order="14"],[data-order="20"]),
 #loops-hud .loops-col[data-slot=left]:has(>#lost-line:not([hidden]))>[data-order="20"]{display:none}
 /* Every touch screen (a tablet too): the street card with its small map and "Find a fare" sits under the place name, so the
    left column starts under the card, never over it (the gig tracker is a button: it would take the card's taps). The
@@ -84,16 +86,16 @@ const CSS = `
   body:has(#race-caption:not([hidden])) #loops-hud .loops-col[data-slot=left]>:not(:first-child){visibility:hidden}
   body:has(#hud-messages>:is(#notice,#caption-toggle):not([hidden])) #loops-hud .loops-col[data-slot=right]{visibility:visible}
   /* (the column has the strip above the game's own lines, 63 px down: the fare step, a signal, Bay FM. One thing at a
-     time there, the first of: the grip or a viewer's look, a note, a regular's ride or a request, a happening, a viewer
-     in reach, the lost item, the gig line, the radar. A note covers a regular's ride only until it starts to go: the
+     time there, the first of: the grip or a viewer's look, a note, a regular's ride or a request, a viewer in reach, a
+     happening, the lost item, the gig line, the radar. A note covers a regular's ride only until it starts to go: the
      ride waits for the same (regulars/card.js covered())) */
   #loops-hud .loops-col[data-slot=left]:has(>#grip-card:not([hidden]))>:not(#grip-card),
   #loops-hud .loops-col[data-slot=left]:has(>#viewer-card.look:not([hidden]))>:not(#viewer-card),
   #loops-hud .loops-col[data-slot=left]:has(>#hud-notes .note)>:is([data-order="10"],[data-order="12"],[data-order="14"],[data-order="15"],[data-order="20"],#viewer-card:not(.look)),
   #loops-hud .loops-col[data-slot=left]:has(>#hud-notes .note:not(.out))>#regular-card,
   #loops-hud .loops-col[data-slot=left]:has(>:is(#regular-card,#request-card):not([hidden]))>:is([data-order="10"],[data-order="14"],[data-order="15"],[data-order="16"],[data-order="20"]),
-  #loops-hud .loops-col[data-slot=left]:has(>#hap-card:not([hidden]))>:is([data-order="10"],[data-order="14"],[data-order="20"],#viewer-card:not(.look)),
-  #loops-hud .loops-col[data-slot=left]:has(>#viewer-card:not([hidden]))>:is([data-order="10"],[data-order="14"],[data-order="20"]),
+  #loops-hud .loops-col[data-slot=left]:has(>#viewer-card:not([hidden]))>:is([data-order="10"],[data-order="14"],[data-order="15"],[data-order="20"]),
+  #loops-hud .loops-col[data-slot=left]:has(>#hap-card:not([hidden]))>:is([data-order="10"],[data-order="14"],[data-order="20"]),
   #loops-hud .loops-col[data-slot=left]:has(>#lost-line:not([hidden]))>:is([data-order="10"],[data-order="20"]),
   #loops-hud .loops-col[data-slot=left]:has(>#gigs-tracker.one)>[data-order="20"]{display:none}
 }
