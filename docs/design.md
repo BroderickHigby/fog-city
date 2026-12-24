@@ -1357,7 +1357,9 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   a wall or the road; the car it strikes and any within 1.2 m explode and are out of the race, cars within 8.5 m flip
   and rejoin. Thrown cars are rigid bodies in Rapier (rapier.rs, Apache-2.0), loaded only when a race starts, with the
   real ground and the walls of nearby buildings. The non-violence rules still hold and set the limits: a blast moves
-  cars only, never people; a rocket that would burst within 9 m of a person turns into confetti; the driver of an
+  cars only, never people; a rocket that would burst within 7 m of a person turns into confetti; the driver of an
   exploding car ejects on a parachute and lands safe; the player's own car is never out (it flips and is put back).
   This keeps the App Store 13+ rating (cartoon violence; no person shown hurt). Code: `waterfront/race/rockets/`,
-  `waterfront/physics/`; `?rockets=0` turns it off.
+  `waterfront/physics/`; `?rockets=0` turns it off. The opening race (Ferry Building to Marina Boulevard) has no
+  rockets, so a new player's first ten minutes teach driving first (asked by the first-loop thread, 2026-12-24);
+  `?rockets=all` arms them there too.

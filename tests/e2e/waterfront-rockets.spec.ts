@@ -13,25 +13,25 @@ type Hooks = {
   rockets: { info(): RocketInfo | null; fire(): void };
 };
 
-async function toGrid(page: Page, url: string) {
+async function toGrid(page: Page, url: string, course: string) {
   await page.goto(url, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => (window as unknown as { __waterfront?: Hooks }).__waterfront?.info().mode === "intro", null, { timeout: 600_000 });
   await page.evaluate(() => (document.getElementById("drive") as HTMLButtonElement).click());
   await page.waitForFunction(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().mode === "driver", null, { timeout: 600_000 });
   await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.raceTest({ autopilot: { race: true, seed: "field:2" } }));
-  await expect.poll(() => page.evaluate(() => {
+  await expect.poll(() => page.evaluate((course) => {
     const h = (window as unknown as { __waterfront: Hooks }).__waterfront;
     const start = document.getElementById("race-start") as HTMLButtonElement;
     if (!start.hidden && !start.disabled) {
       start.click();
-      [...document.querySelectorAll<HTMLButtonElement>("#race-courses button")].find((x) => x.textContent!.includes("Ferry Building to Marina Boulevard"))?.click();
+      [...document.querySelectorAll<HTMLButtonElement>("#race-courses button")].find((x) => x.textContent!.includes(course))?.click();
       return "picked";
     }
     const fare = document.getElementById("fare") as HTMLButtonElement;
     if ((h.info() as { target?: unknown }).target && !fare.disabled) fare.click();
     else h.advance(30);
     return "waiting";
-  }), { timeout: 120_000, intervals: [500] }).toBe("picked");
+  }, course), { timeout: 120_000, intervals: [500] }).toBe("picked");
 }
 
 async function runUntil(page: Page, phase: string, seconds: number) {
@@ -49,7 +49,8 @@ async function runUntil(page: Page, phase: string, seconds: number) {
 
 test("a rocket blows up a rival, the physics throws it, the race puts it out and still ends with every car placed", async ({ page }) => {
   test.setTimeout(600_000);
-  await toGrid(page, "/waterfront/?view=ferry&weather=clear&quality=low&perf=1&raceCars=24");
+  // (on Race Dax's course: the opening race, Ferry Building to Marina Boulevard, runs without rockets)
+  await toGrid(page, "/waterfront/?view=ferry&weather=clear&quality=low&perf=1&raceCars=24", "Ferry Building to the Marina");
   await runUntil(page, "racing", 60);
   const rockets = () => page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.rockets.info()!);
   await expect.poll(async () => (await rockets()).engine, { message: "the physics engine is loaded by the green light", timeout: 60_000 }).toBe(true);
@@ -72,11 +73,24 @@ test("a rocket blows up a rival, the physics throws it, the race puts it out and
   expect(result?.order, "every car is placed, the cars that are out included").toHaveLength(24);
 });
 
+test("the opening race runs without rockets: no physics engine, no Rocket button", async ({ page }) => {
+  test.setTimeout(600_000);
+  const fetched: string[] = [];
+  page.on("request", (r) => { if (/rapier/i.test(r.url())) fetched.push(r.url()); });
+  await toGrid(page, "/waterfront/?view=ferry&weather=clear&quality=low&perf=1&raceCars=24", "Ferry Building to Marina Boulevard");
+  await runUntil(page, "racing", 60);
+  await page.evaluate(() => { const h = (window as unknown as { __waterfront: Hooks }).__waterfront; h.rockets.fire(); h.advance(60 * 5); });
+  const info = await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.rockets.info()!);
+  expect(info.launches, "no rocket in the opening race").toBe(0);
+  expect(fetched, "the physics engine is not fetched for the opening race").toEqual([]);
+  expect(await page.locator('#touch [data-key="rocket"]').isHidden()).toBe(true);
+});
+
 test("with ?rockets=0 the physics engine is never fetched", async ({ page }) => {
   test.setTimeout(600_000);
   const fetched: string[] = [];
   page.on("request", (r) => { if (/rapier/i.test(r.url())) fetched.push(r.url()); });
-  await toGrid(page, "/waterfront/?view=ferry&weather=clear&quality=low&perf=1&raceCars=24&rockets=0");
+  await toGrid(page, "/waterfront/?view=ferry&weather=clear&quality=low&perf=1&raceCars=24&rockets=0", "Ferry Building to the Marina");
   await runUntil(page, "racing", 60);
   await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.advance(60 * 5));
   expect(await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.rockets.info())).toBeNull();

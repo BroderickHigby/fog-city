@@ -99,3 +99,19 @@ test('after the race the drawing is given back: no rocket objects stay in the sc
   assert.ok(scene.children.length < during, 'pools removed: ' + scene.children.length + ' of ' + during);
   assert.equal(scene.children.length, 0);
 });
+
+test('the opening race has no rockets (the first loop teaches driving); ?rockets=all arms them there', () => {
+  for (const everywhere of [false, true]) {
+    const race = fakeRace([{ key: 'race:dax', x: 0, z: -40 }]);
+    race.clock = () => ({ courseId: 'opening' });
+    const r = createRockets({ race, scene: new T.Scene(), player: () => ({ car: { x: 0, y: 0, z: 0, heading: 0, speed: 0 } }), seed: 3, everywhere });
+    race.run(5);
+    race.setPhase('racing');
+    r.trigger();
+    race.run(60 * 3);
+    assert.equal(r.armed(), everywhere);
+    assert.equal(r.info().launches > 0, everywhere, JSON.stringify(r.info()));
+    assert.equal(race.log.length > 0, everywhere);
+    r.dispose();
+  }
+});

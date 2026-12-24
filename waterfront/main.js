@@ -1868,7 +1868,7 @@ async function start() {
   // Hosted pages use the configured leaderboard; loopback is opt-in.
   ghosts = attachGhosts({ scene, race });
   // (owner, 2026-12-23: rocket launchers on the player's car, real physics for the cars they blow up)
-  rockets = createRockets({ race, scene, ground, world, small: Boolean(pageQuality.handheld), camera, renderer, enabled: params.get('rockets') !== '0',
+  rockets = createRockets({ race, scene, ground, world, small: Boolean(pageQuality.handheld), camera, renderer, enabled: params.get('rockets') !== '0', everywhere: params.get('rockets') === 'all',
     player: () => (walking.player ? null : { car }), seed: 1,
     people: (point) => [...(crossings?.crossing ?? []), ...(promenade?.state.people ?? [])].filter((p) => Math.abs(p.x - point.x) < 20 && Math.abs(p.z - point.z) < 20),
     sound: () => (audioContext ? { ctx: audioContext, bus, audible: () => !muted } : null) });
@@ -2179,7 +2179,7 @@ async function start() {
     if (event.repeat) return;
     if (k === 'f') { event.preventDefault(); useKey(); }
     if (k === 'j') { event.preventDefault(); requestJump(); }
-    if (k === 'x' && rockets && race.racing() && !walking.player) { event.preventDefault(); rockets.trigger(); }
+    if (k === 'x' && rockets && race.racing() && !walking.player && rockets.armed()) { event.preventDefault(); rockets.trigger(); }
     if (k === 'g') { event.preventDefault(); requestGrab(); }
     if (k === 'e') { event.preventDefault(); if (!driveKey()) requestRider(); }
     if (k === 'r') recover();
@@ -2316,10 +2316,10 @@ async function start() {
       if (curbDwell > HAIL_DWELL) acceptHail(nearbyHail);
     }
     // Rockets: X, the touch Rocket button or gamepad Y (it jumps only on foot), in a race
-    const rocketNow = Boolean(rockets && race.racing() && !walking.player && (touch.has('rocket') || (!padInMenu && !!pad?.buttons[3]?.pressed)));
+    const rocketNow = Boolean(rockets && race.racing() && !walking.player && rockets.armed() && (touch.has('rocket') || (!padInMenu && !!pad?.buttons[3]?.pressed)));
     if (rocketNow && !rocketHeld) rockets.trigger();
     rocketHeld = rocketNow;
-    { const show = Boolean(rockets && race.racing() && !walking.player); if (show !== rocketButtonShown) { rocketButtonShown = show; const b = document.querySelector('#touch [data-key="rocket"]'); if (b) b.hidden = !show; } }
+    { const show = Boolean(rockets && race.racing() && !walking.player && rockets.armed()); if (show !== rocketButtonShown) { rocketButtonShown = show; const b = document.querySelector('#touch [data-key="rocket"]'); if (b) b.hidden = !show; } }
     const horn = foot('h') || (!padInMenu && !!pad?.buttons[0]?.pressed) || touch.has('horn');
     // On a streetcar H rings its bell instead of the horn.
     if (riding?.tram) { streetAudio?.horn(false); if (horn && !hornHeld) { if (riding.tram.system === 'cable') cablecars.ring(riding.tram.id); else ringBell(); bellCount++; } }

@@ -31,16 +31,18 @@ export const ROCKETS = Object.freeze({
   release: 12,
   /** The player's car, thrown by a blast: share of the kick taken as lift, the most roll rate (rad/s). */
   player: Object.freeze({ lift: .7, roll: 5.5 }),
+  /** Courses run without rockets: the opening race teaches driving first (the ten-minute first loop). ?rockets=all arms them there too. */
+  offCourses: Object.freeze(['opening']),
 });
 
 /**
  * Options: race (the race object with raceCars, release, placeLoose, settle, onTick, racing), scene,
  * ground(x, z), world (the sim's), player() ({ car } the player's car), people(point) (people near a
  * point: [{ x, z }]), small (a phone), sound() ({ ctx, bus, audible } or null), hudParent, camera,
- * renderer, seed, enabled (default true; ?rockets=0 turns it off).
+ * renderer, seed, enabled (default true; ?rockets=0 turns it off), everywhere (also on ROCKETS.offCourses: ?rockets=all).
  */
 export function createRockets({ race, scene, ground = () => 0, world = null, player = () => null, people = () => [], small = false, sound = () => null,
-  hudParent = globalThis.document?.body, camera = null, renderer = null, seed = 1, enabled = true }) {
+  hudParent = globalThis.document?.body, camera = null, renderer = null, seed = 1, enabled = true, everywhere = false }) {
   if (!enabled || !race?.onTick || !race?.raceCars) return null;
   let arsenal = createArsenal({ seed });
   let idle = 0, wrecks = null, wanting = false, triggered = false, pendingPlayer = null, view = null, hud = null, audio = null;
@@ -125,8 +127,17 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
     if (!throwCar(c, b)) stats.shoved++;
   }
 
+  /** True when this race's course has rockets (not the opening race, unless everywhere). */
+  function armed() {
+    if (everywhere) return true;
+    const id = race.clock?.().courseId;
+    return !ROCKETS.offCourses.includes(id);
+  }
+
   // The race's fixed step: after the rivals have stepped.
-  race.onTick(({ dt, phase }) => {
+  race.onTick(({ dt, phase: racePhase }) => {
+    // (a course without rockets runs as if no race were on, once nothing of an earlier race is left)
+    const phase = armed() || loose.size || arsenal.rockets.length ? racePhase : 'idle';
     const racing = phase === 'racing';
     if (phase === 'grid' || phase === 'countdown' || racing) { want(); ensureHud().show(true); }
     else { ensureHud?.()?.show(false); if (!loose.size) closeWorld(); }
@@ -229,7 +240,7 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
     if (!live) { view?.launcher(body, false); if (!view) return; }
     const v = ensureView();
     if (!audio) { const s = sound(); if (s?.ctx) audio = createRocketSound(s); }
-    v.launcher(body, Boolean(race.racing?.() || race.active?.()));
+    v.launcher(body, Boolean((race.racing?.() || race.active?.()) && armed()));
     if (camera && renderer) {
       const h = renderer.domElement?.height ?? 900;
       v.setScale(h / (2 * Math.tan((camera.fov ?? 60) * Math.PI / 360)));
@@ -247,14 +258,14 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
       root.visible = true;
     }
     v.frame(arsenal.rockets, dt);
-    hud?.update(launcherHud(arsenal), race.racing?.());
+    hud?.update(launcherHud(arsenal), Boolean(race.racing?.() && armed()));
   }
 
   function dispose() { closeWorld(); view?.dispose(); hud?.dispose(); view = null; hud = null; }
-  const info = () => ({ ...stats, rockets: arsenal.rockets.length, launcher: launcherHud(arsenal), loose: [...loose.keys()], engine: Boolean(loadedEngine()), world: wrecks?.info() ?? null, view: view?.info() ?? null });
+  const info = () => ({ ...stats, armed: armed(), rockets: arsenal.rockets.length, launcher: launcherHud(arsenal), loose: [...loose.keys()], engine: Boolean(loadedEngine()), world: wrecks?.info() ?? null, view: view?.info() ?? null });
   // (_blast: a test hook, one blast on one car as the arsenal would give it)
   const _blast = (b) => { const c = cars().find((x) => x.key === b.key); return c ? throwCar(c, b) : false; };
-  return { trigger, applyToPlayer, frame, info, dispose, want, ROCKET, _blast };
+  return { trigger, applyToPlayer, frame, info, dispose, want, armed, ROCKET, _blast };
 }
 
 function slerp(a, b, t, out) {
