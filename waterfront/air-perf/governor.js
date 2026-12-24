@@ -21,6 +21,7 @@
 // ?quality=cinema are never touched. window.__airPerf.info() for tests.
 import { pageQuality, AUTO_KEY, LEVELS } from '../load-time/quality.js';
 import { installShaderGate } from './shader-gate.js';
+import { installUniformThrift } from './uniform-thrift.js';
 import { installTextureGate } from './texture-gate.js';
 import { installLookAroundDraws } from './look-around.js';
 import { Vector2 } from 'three';
@@ -112,6 +113,8 @@ export function installAirPerf({ renderer, look }) {
   const params = new URLSearchParams(location.search);
   const watch = pageQuality.source === 'auto' && !pageQuality.cinema && !params.has('trailer') && params.get('airWatch') !== '0';
   const state = { level: pageQuality.level, source: pageQuality.source, watching: watch, step: 0, steps: [], slowWindows: 0, fastWindows: 0, raised: false, wasRaised: false, lastMedian: 0 };
+  // (the innermost of the draw hooks: it sees only what the gates let through)
+  const thrift = installUniformThrift({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('thrift') !== '0', sort: params.get('programSort') !== '0' });
   // (what stands around the car is prepared before the camera turns to it: its counters sit inside and outside the two gates)
   const around = installLookAroundDraws({ renderer, enabled: !pageQuality.cinema && !pageQuality.handheld && !params.has('trailer') && params.get('lookAround') !== '0' });
   const shaderGate = installShaderGate({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('shaderGate') !== '0' });
@@ -134,7 +137,7 @@ export function installAirPerf({ renderer, look }) {
   state.busy = () => (textureGate.waiting > 0 ? 'textures' : (shaderGate.busy?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().inflight ?? 0) > 0 ? 'files' : null);
   // What is still arriving near the viewer (a start waits for this: ready.js), as busy() is for everything.
   state.busyNear = () => ((textureGate.wantedNear ?? textureGate.waiting) > 0 ? 'textures' : (shaderGate.busy?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().inflightNear ?? 0) > 0 ? 'files' : null);
-  window.__airPerf = { info: () => ({ ...state, busy: state.busy(), busyNear: state.busyNear(), pixelRatio: renderer.getPixelRatio(), shadowEvery, loadStretch: Math.round((globalThis.__fcAirPhase?.stretch ?? 1) * 10) / 10, lookAround: { ...around.stats }, shaderGate: { ...shaderGate }, textureGate: { ...textureGate }, shadowProxies: { ...shadowProxies }, hiddenSkip: { ...hiddenSkip }, deliveries: { ...deliveryStats }, shapesLost: state.shapesLost(), geometry: shapes?.info() ?? null }) };
+  window.__airPerf = { info: () => ({ ...state, busy: state.busy(), busyNear: state.busyNear(), pixelRatio: renderer.getPixelRatio(), shadowEvery, loadStretch: Math.round((globalThis.__fcAirPhase?.stretch ?? 1) * 10) / 10, lookAround: { ...around.stats }, shaderGate: { ...shaderGate }, thrift: { ...thrift }, textureGate: { ...textureGate }, shadowProxies: { ...shadowProxies }, hiddenSkip: { ...hiddenSkip }, deliveries: { ...deliveryStats }, shapesLost: state.shapesLost(), geometry: shapes?.info() ?? null }) };
   // The sun's shadow map is drawn on every frame. ?shadowEvery=2 on Medium draws it on every second frame
   // (a measurement flag, shadowEveryFor above): it was Medium's default until 2026-12-03 and made moving cars flicker.
   const shadowEvery = shadowEveryFor({ level: pageQuality.level, cinema: pageQuality.cinema, trailer: params.has('trailer'), flag: params.get('shadowEvery') });

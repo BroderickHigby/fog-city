@@ -444,3 +444,31 @@ test('shader gate: the menu compiles what has changed since the warm-up, and not
   for (let i = 0; i < 20; i++) step(scene);
   assert.deepEqual(handed.slice(n), [pair]);
 });
+
+test('graphics commands: a dark spot light is sent once, then only when it is lit; a matrix array only when it changes', async () => {
+  const { skipDark, sendChanged } = await import('./uniform-thrift.js');
+  let sent = 0;
+  const light = { setValue() { sent++; } }, rgb = (v) => ({ color: { r: v, g: v, b: v } });
+  skipDark(light);
+  for (let i = 0; i < 3; i++) light.setValue(null, rgb(0));
+  assert.equal(sent, 1);
+  light.setValue(null, rgb(1)); light.setValue(null, rgb(1));
+  assert.equal(sent, 3); // (a lit light always goes to three, which compares its numbers)
+  light.setValue(null, rgb(0)); light.setValue(null, rgb(0));
+  assert.equal(sent, 4);
+  let arrays = 0;
+  const matrices = { setValue() { arrays++; } }, value = [{ elements: new Array(16).fill(0) }];
+  sendChanged(matrices);
+  matrices.setValue(null, value); matrices.setValue(null, value);
+  assert.equal(arrays, 1);
+  value[0].elements[13] = 2;
+  matrices.setValue(null, value); matrices.setValue(null, value);
+  assert.equal(arrays, 2);
+});
+
+test('solid things are drawn program by program, and else in three\'s own order', async () => {
+  const { byProgram } = await import('./uniform-thrift.js');
+  const item = (id, material, program, z, renderOrder = 0) => ({ groupOrder: 0, renderOrder, material: { id: material, __fcProgram: program }, materialVariant: 0, z, id });
+  const list = [item(1, 1, 7, 1), item(2, 2, 3, 1), item(3, 3, 7, 1), item(4, 1, 7, 0), item(5, 9, 1, 0, 2), item(6, 4, undefined, 0)];
+  assert.deepEqual(list.sort(byProgram).map((i) => i.id), [6, 2, 4, 1, 3, 5]);
+});
