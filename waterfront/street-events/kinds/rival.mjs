@@ -19,13 +19,14 @@ export const RIVAL = Object.freeze({
   bend: 0.3, kink: 0.1, // the course turns at most so much in all, and in any 20 m (rad)
   // THE START: the player is this near (m) or this many seconds away, and moves (m/s)
   startM: 38, startS: 2.4, moving: 4,
+  jamM: 90, jamS: 2.5, // (or they stand this near for so long: behind the cars that wait behind it)
   // THE PACE (m/s, m/s2): whoever drives `keen` (38 mph) or more races it, and it waits for them by up to `wait`; from anybody
   // slower it runs away at its own pace. Faster than `sure` (67 mph) nobody loses.
   own: 17.6, most: 53, pull: 12.5, brake: 9, keen: 17.1, sure: 30, wait: 7, least: 12,
   lead: 7, nose: -3.8, goodNose: 2.4, turn: 0.46, late: 0.9, // it leads by so much (m); from half way on it falls back to this
   goodDay: 0.17, // on a good day of its own (this often, never in a first race) it wins by a nose against a player who does not floor it
   // THE PAY (cents) and the rain
-  win: 1500, coins: 25, second: 8, rainS: 1.15, rainM: 9, apart: 4.2,
+  win: 1500, coins: 25, place: 200, second: 6, rainS: 1.15, rainM: 9, apart: 4.2,
   waitS: 12, // so long after the wagon's finish the player may still come through (s)
   offS: 3.5, // away from the race for so long: it goes on alone (s)
   tail: 4.5,
@@ -33,7 +34,7 @@ export const RIVAL = Object.freeze({
 /** The mouths of the two pipes on the wagon (m: right, up, back of its middle), and how far they lean back (rad). */
 export const MOUTHS = Object.freeze([Object.freeze([-0.62, 1.95, 2.75]), Object.freeze([0.62, 1.95, 2.75])]), LEAN = 0.72;
 /** The checkered flag on its roof, for whoever sees it from far off: cells of half a meter on a pole (m: right, up, back; w, h). */
-const FLAG = Object.freeze([{ x: -0.1, y: 3.35, z: 0.7, w: 0.09, h: 3.1, col: 0, color: '#eef2f4' }, ...Array.from({ length: 15 }, (_, i) => ({ x: 0.23 + (i % 5) * 0.52, y: 3.75 + Math.floor(i / 5) * 0.5, z: 0.7, w: 0.52, h: 0.5, col: 1 + (i % 5), color: i % 2 ? '#ffffff' : '#14171b' }))]);
+const FLAG = Object.freeze([{ x: -0.1, y: 3.6, z: 0.7, w: 0.15, h: 3.5, col: 0, color: '#ff5a2c' }, ...Array.from({ length: 15 }, (_, i) => ({ x: 0.23 + (i % 5) * 0.52, y: 3.75 + Math.floor(i / 5) * 0.5, z: 0.7, w: 0.52, h: 0.5, col: 1 + (i % 5), color: i % 2 ? '#ffffff' : '#14171b' }))]);
 const TRAIL = 14, GLOW = Object.freeze({ isColor: true, r: 1.9, g: 1.8, b: 1.6 });
 
 const TOOT = cue('toot-toot', 0.2, [0, 0.19].flatMap((at) => [
@@ -115,7 +116,7 @@ export const rival = Object.freeze({
     const trail = Array.from({ length: TRAIL }, () => ({ x: 0, y: 0, z: 0, t: -9 }));
     const good = raced > 0 && env.rand() < RIVAL.goodDay;
     let phase = 'wait', t = 0, since = 0, pace = 0, want = 0, fire = 0, puff = 1, shown = 1, ended = null, there = true, over = false;
-    let ps = at.s0, pd = 0, ws = s, gap = s - at.s0, speed = 0, off = 0, first = null, theirs = null, look = 0, stopAt = Infinity, laid = 0, rain = null, passedAt = null;
+    let ps = at.s0, pd = 0, ws = s, gap = s - at.s0, speed = 0, off = 0, first = null, theirs = null, look = 0, stopAt = Infinity, laid = 0, rain = null, passedAt = null, jam = 0;
 
     const has = () => there && (there = !wagon.taken && !wagon.gone && Math.abs(wagon.state.x) < 5e4 && env.traffic.vehicles.includes(wagon));
     /** Where along the road, and how far off it, the player is; and whether they come this way. */
@@ -220,9 +221,9 @@ export const rival = Object.freeze({
         env.crowd.loud(arch.x, arch.z);
         env.traffic.scene([]);
         env.sound.play(who === 'player' ? WIN : TOOT, who === 'player' ? null : wagon.state);
-        if (who === 'player') env.pay.add(RIVAL.win); else puff = 0;
+        if (who === 'wagon') puff = 0;
       }
-      if (who === 'player') { theirs = first === 'player' ? 1 : 2; passedAt = t; }
+      if (who === 'player') { theirs = first === 'player' ? 1 : 2; passedAt = t; env.pay.add(theirs === 1 ? RIVAL.win : RIVAL.place); }
     }
     const end = (how) => { over = true; ended = t; return how; };
 
@@ -242,7 +243,8 @@ export const rival = Object.freeze({
         if (over) return null;
         if (phase === 'wait') {
           const how = there ? meeting.step(dt, wagon.state, car) : 'passed';
-          if (there && with_ && gap < Math.max(RIVAL.startM, v * RIVAL.startS) && gap > -12 && (v > RIVAL.moving || gap < -2)) { speed = v; go(); return null; }
+          jam = with_ && v < 5 && gap > 0 && gap < RIVAL.jamM ? jam + dt : 0;
+          if (there && with_ && gap > -12 && ((gap < Math.max(RIVAL.startM, v * RIVAL.startS) && (v > RIVAL.moving || gap < -2)) || jam > RIVAL.jamS)) { speed = v; go(); return null; }
           if (how) { arch.fold(); return end(how); }
           return null;
         }
@@ -260,6 +262,7 @@ export const rival = Object.freeze({
         return null;
       },
       draw() {
+        if (shown < 0) return;
         arch.draw(); loot.draw();
         const c = wagon.state, small = over ? clamp((RIVAL.tail - 0.2 - (t - ended)) / 0.5, 0, 1) : 1;
         if (!there || !small) { if (shown) { shown = 0; pipes.hide(0); for (let i = 0; i < 2 + TRAIL; i++) flames.hide(i); for (let i = 0; i < FLAG.length; i++) flag.hide(i); } return; }
@@ -285,7 +288,7 @@ export const rival = Object.freeze({
       },
       end() { if (shown < 0) return; shown = -1; there = false; free(); },
       /** (`aim`: where a player who wants to win drives, for the lab) */
-      info: () => ({ phase, first, place: theirs, gap: +gap.toFixed(1), way: +((Math.max(ws, ps) - s) / (goal.s - s)).toFixed(2), wagon: +(pace * 2.237).toFixed(0), length: goal.s - s, picked: loot.picked, x: wagon.state.x, z: wagon.state.z, aim: aimOf() }),
+      info: () => ({ phase, first, place: theirs, gap: +gap.toFixed(1), way: +((Math.max(ws, ps) - s) / (goal.s - s)).toFixed(2), wagon: +(pace * 2.237).toFixed(0), length: goal.s - s, picked: loot.picked, arch: [Math.round(arch.x), Math.round(arch.z)], x: wagon.state.x, z: wagon.state.z, aim: aimOf() }),
     };
     function aimOf() {
       const to = rain ? loot.nearest(env.car()) : null;
