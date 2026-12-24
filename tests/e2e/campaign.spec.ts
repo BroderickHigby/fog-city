@@ -101,7 +101,7 @@ test("Hot Desk and the first purchase complete through real controls, then Spill
   const restored = restoreProgression(initial, captureProgression(bought, "p1"), "p1");
   expect(restored.ext.economy!.players.p1!.cashCents).toBe(bought.ext.economy!.players.p1!.cashCents);
   expect(restored.ext.economy!.players.p1!.ownedItemIds).toContain("tank-1");
-  // (the shop redraws on the next rendered frame, which can take seconds under CI SwiftShader)
+  // (the card changes on the next drawn frame: the same 60 s as every wait on the picture, docs/testing.md)
   await expect(tank.getByRole("button", { name: "Owned", exact: true })).toBeDisabled({ timeout: 60_000 });
   await expect(page.locator(".fc-cluster")).toContainText("∞", { timeout: 60_000 });
   // The upgrade took effect in the loadout (it now adds reach rather than litres).
