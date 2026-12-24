@@ -222,7 +222,8 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true, fer
   // pictures: device-profile.mjs)
   const tier = handheld ? 'low' : 'high', anisotropy = handheld ? 2 : 8;
   const surfaces = loadSurfaceTextures(shared, bytes, { anisotropy, tier, maps: handheld ? handheldStreetMaps(query) : 'all', waitForMaps: waitForSurfaceMaps, onAsphaltAlbedo: crosswalkFinish.setScan });
-  const facadeKit = loadFacadeTextures(shared, bytes, { anisotropy, tier });
+  // (?wallPictures=0 leaves the painted walls: one build shows what the pictures of the walls cost a device)
+  const facadeKit = loadFacadeTextures(shared, bytes, { anisotropy, tier: query.get('wallPictures') === '0' ? 'none' : tier });
   void facadeKit.ready.then(r => { if (r.error) console.warn('[city] facade kit', r.error); });
   const windowAtlas = loadWindowAtlas(shared, bytes, { anisotropy: 8, tier: low ? 'low' : 'high' });
   const loader = createTileLoader();
