@@ -1,11 +1,11 @@
 import { fareDirection } from './fare-arrows.mjs';
 import { dollars } from './taximeter.mjs';
 import { createStreetMap } from './street-map.js';
+import { distanceText } from './units.mjs';
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
-const formatDistance = (m) =>
-  m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.max(0, Math.round(m / 5) * 5) + ' m';
+const formatDistance = (m) => distanceText(m).replace(' ', '\u00a0'); // (a narrow card never breaks between a number and its unit)
 const marinaPickup = 'Pick up on Marina Boulevard';
-const parkDrop = 'Drop off in Golden Gate Park';
+const parkDrop = 'Drop off at Fort Point';
 const streetNames = {
   'The Embarcadero': 'The Embarcadero',
   'Beach St': 'Beach Street',
@@ -128,10 +128,12 @@ export function createInstruments(outbound, geography) {
       const boarding = pickup && ['approaching','boarding'].includes(riderState);
       const close = distance < (fare.manual ? 8 : 5);
       note = pickup ? (boarding ? 'Passenger boarding · stay stopped'
-        : close ? 'Stop beside the rider' : fare.parkRide ? marinaPickup : 'Pick up the waiting rider')
+        : close ? 'Stop beside the rider' : fare.parkRide ? marinaPickup : '')
         : 'Drop off passenger · '+Math.ceil(fare.left)+' s';
       dir = boarding ? 'PASSENGER BOARDING' : close ? 'HOLD THE BRAKE'
-        : (pickup ? 'PICKUP' : 'DROPOFF') + ' · ' + formatDistance(distance);
+        : (pickup ? 'PICKUP' : 'DROPOFF') + ' ' + formatDistance(distance);
+      // (the card has one distance, to the stop: not a second one to the end of the drawn route)
+      if (name.endsWith(' ahead')) name = streetNames[route.street(target.s).name] ?? route.street(target.s).name;
       arrow = close ? '●' : Math.abs(turn)>2.35 ? '↶' : Math.abs(turn)<.35 ? '↑' : turn>0 ? '↱' : '↰';
       if (!close && !boarding && !detached && next && next.s < target.s && next.s - s < 175) {
         const delta = route.at(next.s + 8).heading - route.at(next.s - 8).heading;
@@ -142,7 +144,8 @@ export function createInstruments(outbound, geography) {
           name = streetNames[next.name] ?? next.name;
         }
       }
-      if (!pickup && fare.tripId) note = close ? 'Pull over to let your passenger out' : fare.parkRide ? parkDrop : 'Drop off on ' + (streetNames[route.street(target.s).name] ?? route.street(target.s).name);
+      if (!pickup && fare.tripId) note = close ? 'Pull over to let your passenger out' : fare.parkRide ? parkDrop + ' · ' + Math.ceil(fare.left) + ' s' : '';
+      // (owner, 2026-12-24: two hints under the car were too much; the drop-off arrow and the map card already say where)
     } else if (receipt) note = receipt.depleted ? 'Passenger bailed · $0.00' : 'Fare paid · ' + dollars(receipt.amount) + ' of ' + dollars(receipt.quote);
     else if (fare?.depleted) note = 'Fare ran out · passenger getting out';
     else if (riderState==='exiting' || riderState==='alighting') note = 'Passenger getting out';

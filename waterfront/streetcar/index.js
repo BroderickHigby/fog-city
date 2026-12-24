@@ -20,6 +20,7 @@ import {
   nearbyBodies,
 } from './service.mjs';
 import { buildCarParts, signTexture, DOORS } from './model.js';
+import { paveTrackway } from './cobbles.mjs';
 import { buildTrackGeometry, buildOverheadGeometry } from './track-view.js';
 import { createCabin, CABIN_M, CABIN_LOW_M } from './cabin/index.js';
 
@@ -65,6 +66,7 @@ export function createStreetcars(scene, options) {
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
+  paveTrackway(trackMaterial);
   const track = new T.Mesh(buildTrackGeometry(alignment, ground).geometry(), trackMaterial);
   track.receiveShadow = high;
   track.name = 'streetcar-track';

@@ -19,6 +19,7 @@ import postcards from '../menu-postcards/postcards.json' with { type: 'json' };
 import { galleryPhotos, playableViews, albumPages, progress, matchShot, framable, judge, hint, REWARD, rewardId, pageRewardId, AIR } from './rules.mjs';
 import { createAlbumStore, indexedBlobs } from './store.mjs';
 import { startCam, stepCam, forwardOf, eyeOf, RANGE, FILTERS, applyFilter, caption, fileName } from './photo.mjs';
+import { emitGameEvent } from '../game-events.mjs';
 
 // The outline pictures by file name. A URL built from a variable is invisible to the build, which then
 // leaves the pictures out of the release, so the build is shown every outline here.
@@ -260,7 +261,10 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
     const after = progress(PAGES, store.found());
     let cents = 0;
     for (const id of newly) { cents += REWARD.postcard; meter?.adjust(rewardId(id), REWARD.postcard); }
-    cents += payPages(after.pages);
+    const pageCents = payPages(after.pages);
+    cents += pageCents;
+    // (the game's own events, waterfront/game-events.mjs: one for each new postcard)
+    for (const id of newly) emitGameEvent('postcard', { id, page: PAGES.find(p => p.views.some(v => v.id === id))?.id ?? null, pageDone: pageCents > 0, found: after.found, total: after.total });
     if (newly.includes(guideId)) setGuide(null);
     last = { ids, newly, cents, file: fileName(names, date), at: date.toISOString(), found: after.found, total: after.total };
     if (photo) showResult(fileBlob, last, shot);
