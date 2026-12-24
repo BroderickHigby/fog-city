@@ -361,7 +361,9 @@ function think(i, w) {
   // line 20 m to the side of the path. What stands in front of its own nose counts then.)
   const off = here ? Math.hypot(c.x - here.x, c.z - here.z) : 0;
   const astray = off > OFF_PATH_M || carLat < min - 2.5 || carLat > max + 2.5;
-  const plan = astray ? nosePlan(c, tick < bot.pushUntil ? [] : othersNear(i, w, 40), { top, brake: skill.brake })
+  // (it has stood here for 5 s: the jam's own count, below)
+  const waited = bot.jam?.t > 5 && Math.hypot(c.x - bot.jam.x, c.z - bot.jam.z) < 12;
+  const plan = astray ? nosePlan(c, tick < bot.pushUntil ? [] : othersNear(i, w, 40), { top, brake: skill.brake, creepPeople: waited })
     : planAround(c, things, { base: g.offset ?? 0, now: bot.offset, carLat, min, max, top, brake: skill.brake, passes: skill.passes || racing, reach });
   bot.offset = plan.offset;
   bot.plan = plan;

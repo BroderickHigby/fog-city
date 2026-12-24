@@ -101,6 +101,8 @@ test('far off the path, what is in front of the car\'s own nose sets the speed',
   assert.equal(nosePlan(me, [thing({ x: 25.8, z: 5, heading: -Math.PI / 2 })], { top: 16 }).cap, 1.6);
   // (a person there: it stands; a car ahead that drives the same way: it follows at that car's speed)
   assert.equal(nosePlan(me, [thing({ kind: 'person', x: 25.8, z: 5, r: .45, len: .45 })], { top: 16 }).cap, 0);
+  // (and once it has waited, it creeps up to a person who keeps standing there: a rider waits for the car in front of it)
+  assert.equal(nosePlan(me, [thing({ kind: 'person', x: 25.8, z: 5, r: .45, len: .45 })], { top: 16, creepPeople: true }).cap, 1.6);
   const lead = nosePlan(me, [thing({ kind: 'traffic', x: 22, z: 5, heading: -Math.PI / 2, speed: 8 })], { top: 16 });
   assert.ok(lead.cap >= 8 && lead.cap < 16, JSON.stringify(lead));
 });

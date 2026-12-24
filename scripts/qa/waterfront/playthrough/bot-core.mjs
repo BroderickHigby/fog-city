@@ -255,9 +255,11 @@ export const OFF_PATH_M = 10;
  * up 20 m to the side of the path, in the car's line there), so only what is in front of its own nose counts,
  * and driveInput aims it back at the path. The car comes up behind a thing in its line and follows or waits
  * for it; a parked car it creeps up to (`creep` m/s), so that it touches it, stands and backs off round it as
- * when it is stuck, and does not stand behind it until a jam is called. car: { x, z, heading, speed }.
+ * when it is stuck, and does not stand behind it until a jam is called. A person who keeps standing there it creeps
+ * up to as well, once the driver has waited (`creepPeople`): people step out of the way of a slow car, and a rider
+ * who waits for this one stands in front of it as long as it stands. car: { x, z, heading, speed }.
  * things: othersNear's { x, z, heading, speed, r (half width), len (half length), kind } in the world.
- * opt: { top, brake, half, len, margin, creep }. Returns planAround's { offset, cap, free, why, lead }.
+ * opt: { top, brake, half, len, margin, creep, creepPeople }. Returns planAround's { offset, cap, free, why, lead }.
  */
 export function nosePlan(car, things, opt = {}) {
   const half = opt.half ?? 1, own = opt.len ?? 2.3, margin = opt.margin ?? .55, brake = opt.brake ?? 4.5, top = opt.top ?? 99;
@@ -271,7 +273,7 @@ export function nosePlan(car, things, opt = {}) {
     if (along + deep < 0 || Math.abs(lat) > across + half + margin) continue; // (behind the nose, or beside its line)
     const its = Math.max(0, (t.speed ?? 0) * c), room = along - deep - own - 2.5; // (stands 2.5 m short, as planAround)
     let allow = its + (room <= 0 ? 0 : Math.sqrt(2 * brake * .7 * room));
-    if ((t.kind === 'parked' || t.kind === 'kerb') && allow < creep) allow = creep;
+    if ((t.kind === 'parked' || t.kind === 'kerb' || (t.kind === 'person' && opt.creepPeople)) && allow < creep) allow = creep;
     if (allow < cap) { cap = allow; lead = { t, along, lat, its }; }
   }
   return { offset: 0, cap: Math.max(0, cap), free: !lead, why: lead ? 'in the way back' : 'back to the path',
