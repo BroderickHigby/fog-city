@@ -172,10 +172,10 @@ export const orderFor = (course, seed, n = FIELD.length) => gridOrder(seed, n, c
  */
 export function createField(course, { seed = 1, entries = FIELD, order = gridOrder(seed, entries.length), ground = () => 0, tireHeight = () => 0 } = {}) {
   const slots = gridSlots(course, entries.length + 1), last = Math.max(1, entries.length - 1);
-  // (rank, 0 the fastest to 1: the opening race only. The nearer the front of the grid the faster, so the cars part at Go
+  // (rank, 0 the fastest to 1; `tier` in every other race, SPREAD. The nearer the front of the grid the faster, so the cars part at Go
   // and do not meet in the first corner; Dax is always among the fastest)
   const front = (i) => (entries[i].id === 'dax' ? -1 : order.rivals[i]);
-  const ranks = course.opening ? new Map(entries.map((_, i) => i).sort((a, b) => front(a) - front(b)).map((i, k) => [i, k / last])) : null;
+  const ranks = new Map(entries.map((_, i) => i).sort((a, b) => front(a) - front(b)).map((i, k) => [i, k / last]));
   return entries.map((entry, i) => {
     const slot = slots[order.rivals[i]];
     const d = createDax(course.route, { s: slot.s, offset: slot.offset, seed: (seed + 7919 * (i + 1)) >>> 0, ground, tireHeight, tune: entry.tune, style: entry.drive,
@@ -184,7 +184,7 @@ export function createField(course, { seed = 1, entries = FIELD, order = gridOrd
       // The opening grid keeps rivals off the tracks. Other events retain their usual kerb passing.
       avoidRailMedian: Boolean(course.opening),
       progress: { s: slot.s, best: slot.s, gate: 0, back: 0, dist: 0 } });
-    return { key: 'race:' + entry.id, entry, slot: slot.i, d, ...(ranks ? { rank: ranks.get(i) } : null) };
+    return { key: 'race:' + entry.id, entry, slot: slot.i, d, ...(course.opening ? { rank: ranks.get(i) } : { tier: ranks.get(i) }) };
   });
 }
 
@@ -351,11 +351,45 @@ export function firstFieldPace(rank, leadS, mean = 0) {
   return Math.min(F.most, Math.max(floor, F.near - F.gain * (leadS - want)));
 }
 /**
- * How a rival drives now on `course`: { pace, chase }. `leadM` its counted lead over the player (m), `speed` its own (m/s), `left`
- * metres to the line, `mean` the player's mean speed since Go (m/s), `base` a test's share of the pace.
+ * The spread of every other race. An average driver ended 13th to 17th of 24, behind nearly every car still in the race, and stood
+ * at half the course when the first was in (bot races, 2026-12-24). So the first five (`first`, a share of the ranks) race as they
+ * always did, and the cars after them spread out over the road between the leader and the player: the one at `level` keeps level with
+ * him, the last at `last` of his way. Each drives the share of its pace
+ * that holds it there, less by `gain` for its way ahead of that place, and never under `least`.
+ * A driver who has covered `share[1]` of the leader's way or more has the whole field against him, one under `share[0]` all of the
+ * spread (`free` m behind do not count: a fast driver in the middle of the grid is that far back after Go). It waits until the leader has gone `after` m, so every car leaves the grid at full pace.
  */
-export function rivalDrive(course, it, { leadM, speed, left, mean = 0, base = 1 }) {
+export const SPREAD = Object.freeze({ first: 4 / 22, level: .4, last: .65, keeps: 1, gain: 4, least: .4, share: Object.freeze([.88, .95]), free: 200, after: 250 });
+/** The spread for a player `gone` m from the start and the leading car at `leader` m: { on (0 to 1), share (his of the leader's way), leader }. */
+export function spreadOn(gone, leader) {
+  if (!(leader > SPREAD.after)) return { on: 0, share: 1, leader };
+  const share = Math.max(0, gone / leader), on = Math.max(0, Math.min(1, (SPREAD.share[1] - (gone + SPREAD.free) / leader) / (SPREAD.share[1] - SPREAD.share[0])));
+  return { on: on * Math.min(1, (leader - SPREAD.after) / SPREAD.after), share, leader };
+}
+/** The leading rival's metres from the start of `course`. */
+export const leaderGone = (course, list) => list.reduce((m, it) => Math.max(m, it.d.progress.best - course.start), 0);
+/** A rival's share of its pace in the spread: its `tier` (0 the fastest to 1) and the metres it has `gone`. */
+export function tierPace(tier, gone, { on, share, leader }) {
+  const S = SPREAD, u = (tier - S.first) / (1 - S.first);
+  // (Dax is in no rank and has no tier: he races as he always did. His pace became NaN here, then his car, and 3 s after
+  // his next rocket every car near it with the player's: the game stopped in 2 of 6 bot races, 2026-12-24)
+  if (!(u > 0) || on <= 0) return 1;
+  const place = u < S.level ? 1 + (share - 1) * u / S.level : share * (1 - (1 - S.last) * (u - S.level) / (1 - S.level));
+  // (`keeps`: the share of his pace that holds him at that place)
+  const pace = Math.max(S.least, Math.min(1, place * S.keeps - S.gain * (gone / leader - place)));
+  return 1 - on * (1 - pace);
+}
+/**
+ * How a rival drives now on `course`: { pace, chase }. `leadM` its counted lead over the player (m), `speed` its own (m/s), `left`
+ * metres to the line, `mean` the player's mean speed since Go (m/s), `base` a test's share of the pace,
+ * `spread` spreadOn().
+ */
+export function rivalDrive(course, it, { leadM, speed, left, mean = 0, base = 1, spread = null }) {
   const leadS = leadM / Math.max(8, speed), pace = base * FIELD_PACE * (course.pace ?? 1), first = it.rank !== undefined;
+  if (!first && spread?.on > 0) {
+    const slow = tierPace(it.tier, it.d.progress.best - course.start, spread);
+    return { pace: bandPace(pace, leadS, left) * slow, chase: fieldChase(leadM, speed, left) * (slow < 1 ? 1 - spread.on : 1) };
+  }
   const chases = !first || it.rank <= FIRST_FIELD.chase + firstFieldClosed(mean);
   const band = bandPace(pace, leadS, left), closed = first ? firstFieldClosed(mean) : 1;
   return { pace: first ? pace * firstFieldPace(it.rank, leadS, mean) * (1 - closed) + band * closed : band, chase: chases ? fieldChase(leadM, speed, left) : 0 };

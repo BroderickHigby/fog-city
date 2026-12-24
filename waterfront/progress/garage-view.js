@@ -251,7 +251,7 @@ async function loadCarModel(id, renderer) {
       if (!o.isMesh) return;
       if (bulbs && o.material?.name === 'light_headlight') fitHeadlight(o.material, bulbs, true);
       if (o.material?.name === 'glass') { o.material.transparent = true; o.material.opacity = .3; o.material.depthWrite = false; }
-      if (o.material?.name === 'paint' && 'clearcoat' in o.material) { o.material.clearcoat = .87; o.material.clearcoatRoughness = .12; o.material.roughness = .29; o.material.metalness = .16; }
+      if (o.material?.name === 'paint' && 'clearcoat' in o.material) { o.material.clearcoat = .87; o.material.clearcoatRoughness = .12; o.material.roughness = .29; o.material.metalness = .16; Object.assign(o.material, vehicle.SPORTS_RIDES[id]?.paint?.finish); }
     });
     return root;
   }

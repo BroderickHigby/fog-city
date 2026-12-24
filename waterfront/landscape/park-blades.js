@@ -41,22 +41,31 @@ const PARKS = [
   } },
   { id: 'panhandle', bounds: PANHANDLE_BOUNDS, load: async () => panhandleGrass() },
   { id: 'alamo-square', bounds: ALAMO_BOUNDS, async load() {
-    const [{ default: survey }, img] = await Promise.all([import('../alamo-square/park-survey.json'), image(ALAMO_CLASSES_URL)]);
+    const [{ default: survey }, { plantTrees }, { squareTrunkRadius }, img] = await Promise.all([import('../alamo-square/park-survey.json'), import('../alamo-square/park.js'), import('../alamo-square/conifers.js'), image(ALAMO_CLASSES_URL)]);
     const canvas = document.createElement('canvas'); canvas.width = img.width; canvas.height = img.height;
     const context = canvas.getContext('2d'); context.drawImage(img, 0, 0);
     const rgba = context.getImageData(0, 0, img.width, img.height).data;
-    return alamoGrass({ survey, classes: Uint8Array.from({ length: img.width * img.height }, (_, i) => Math.round(rgba[i * 4] / 32)) });
+    const trunks = plantTrees().map((t) => [t.x, t.z, squareTrunkRadius(t)]);
+    return alamoGrass({ survey, trunks, classes: Uint8Array.from({ length: img.width * img.height }, (_, i) => Math.round(rgba[i * 4] / 32)) });
   } },
 ];
 
-export function createParkBlades(field) {
-  const started = new Set();
+/** A park whose data did not arrive is asked for again after this long, this many times in all. */
+export const RETRY_MS = 15000, MAX_TRIES = 4;
+
+export function createParkBlades(field, { parks = PARKS, now = () => performance.now() } = {}) {
+  const started = new Set(), failed = new Map();
   return {
     update(viewer) {
-      for (const park of PARKS) {
-        if (started.has(park.id) || !boxWithin(park.bounds, viewer.x, viewer.z, LAWN_REACH_M)) continue;
+      for (const park of parks) {
+        if (started.has(park.id) || now() < (failed.get(park.id)?.next ?? 0) || !boxWithin(park.bounds, viewer.x, viewer.z, LAWN_REACH_M)) continue;
         started.add(park.id);
-        park.load().then((lawn) => field.addSite(parkRaster(park.id, park.bounds, lawn)), (error) => console.warn('Park grass', park.id, error));
+        park.load().then((lawn) => field.addSite(parkRaster(park.id, park.bounds, lawn)), (error) => {
+          const tries = (failed.get(park.id)?.tries ?? 0) + 1;
+          console.warn('Park grass', park.id, error);
+          failed.set(park.id, { tries, next: now() + RETRY_MS });
+          if (tries < MAX_TRIES) started.delete(park.id);
+        });
       }
     },
   };

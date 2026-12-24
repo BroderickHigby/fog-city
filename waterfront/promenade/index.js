@@ -38,9 +38,9 @@ function roadsideCircles(route,roadside,areas){
   return out;
 }
 
-export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roadside=null,convertible=false,vaultExit=convertible,riderReady,density=1,low=false,traffic=[],curbTop,apronHeight,deckHeight,initialFocus,assets,areas=AREAS,lively=true,knocks=null}={}){
+export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roadside=null,doorMove=null,riderReady,density=1,low=false,traffic=[],standing,curbTop,apronHeight,deckHeight,initialFocus,assets,areas=AREAS,lively=true,knocks=null}={}){
   if(!scene||!route||!world||!curbs)throw TypeError('createPromenade needs scene, route, world and curbs');
-  const state=createCrowd(route,world,curbs,{obstacles:roadsideCircles(route,roadside,areas),areas,convertible,vaultExit,riderReady,density,traffic,curbTop,apronHeight,deckHeight,lively});
+  const state=createCrowd(route,world,curbs,{obstacles:roadsideCircles(route,roadside,areas),areas,doorMove,riderReady,density,traffic,standing,curbTop,apronHeight,deckHeight,lively});
   const view=await createPromenadeView(scene,state,{assetRoot,low,initialFocus,assets,knocks});
   let carry=0,disposed=false,walker=null;
   return {
@@ -66,12 +66,14 @@ export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roa
      * ride-along tour) should hold the brake until it is false, as a cab waits for its fare.
      */
     holdCab(){const p=state.passenger;return !!p&&(p.state==='approaching'||p.state==='boarding'||p.state==='exiting');},
+    /** The fare's car changed: how a passenger gets in and out of this one (vehicle.js cab.doorMove). */
+    setDoorMove(move){state.doorMove=move??null;},
     /** What the passenger is doing: waiting, hailing, approaching, boarding, boarded, alighting, walking-off, leaving, gone. */
     passenger(){
       const p=state.passenger;
       if(!p)return null;
       const t=p.state==='boarding'?p.boardT:p.state==='exiting'?p.exitT:null;
-      return {id:p.id,tripId:p.tripId,state:p.state,entryMode:state.convertible?'vault':'board',exitMode:state.vaultExit?'vault-out':'alight',x:p.x,z:p.z,visible:p.visible,t,y:t===null?undefined:state.surface(p.x,p.z,p.base)};
+      return {id:p.id,tripId:p.tripId,state:p.state,entryMode:state.doorMove?'door-in':'board',exitMode:state.doorMove?'door-out':'alight',x:p.x,z:p.z,visible:p.visible,t,y:t===null?undefined:state.surface(p.x,p.z,p.base)};
     },
     visiblePeople(){return view.visiblePeople();},
     localHail(car,canStop,guided=false){return localHail(state,car,canStop,guided);},
