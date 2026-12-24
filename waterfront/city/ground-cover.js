@@ -16,6 +16,7 @@
 // two texture reads more per ground pixel; nothing per frame on the CPU.
 import * as THREE from 'three';
 import { POINT_LOBOS_GLSL } from './point-lobos.mjs';
+import { DUNES_GLSL } from './dunes.mjs';
 import { runSteps } from '../air-perf/steps.mjs';
 import { waitForSurfaceMaps } from '../air-perf/texture-gate.js';
 import { createPavementMask } from '../../src/render/pavement.ts';
@@ -207,13 +208,17 @@ float fcCoverNoise( vec2 p ) {
   return mix( mix( fcCoverHash( i ), fcCoverHash( i + vec2( 1.0, 0.0 ) ), f.x ),
               mix( fcCoverHash( i + vec2( 0.0, 1.0 ) ), fcCoverHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
 }
+${DUNES_GLSL}
 // Grass and scrub over green ground, and the slope, aspect and hillshade term over all ground.
 // p: world x/z in metres; wn: smooth world normal; far: 1 on the far lattice (coarser detail).
 vec3 fcGroundCover( vec3 albedo, vec2 p, vec3 wn, float far, float bluff ) {
   float hi = max( albedo.r, max( albedo.g, albedo.b ) ), lo = min( albedo.r, min( albedo.g, albedo.b ) );
   float chroma = ( hi - lo ) / max( hi, 0.001 );
   float cover = smoothstep( 0.22, 0.42, chroma ) * smoothstep( 0.0, 0.02, albedo.g - max( albedo.r, albedo.b ) );
-  if ( far < 0.5 ) {
+  // Ocean Beach: ice plant on the dunes, and on the strip between the two roads, which the tiles store as paving.
+  vec2 dune = fcDuneMask( p );
+  if ( dune.y > 0.0 ) albedo = mix( albedo, fcDunes( p, 0.0, max( length( dFdx( p ) ), length( dFdy( p ) ) ) ), dune.y );
+  if ( far < 0.5 && dune.y < 0.5 ) {
     // The green comes from vertices 10 m apart, so between grass and bare ground it was a smear. Grass
     // ends at a line: the middle of that ramp, frayed by noise at the scale of a clump. The line is as
     // soft as a pixel is large, so it does not shimmer far away.
@@ -266,6 +271,7 @@ vec3 fcGroundCover( vec3 albedo, vec2 p, vec3 wn, float far, float bluff ) {
       grass = mix( grass, rock, stone * bluff );
     }
     albedo = mix( albedo, grass, cover );
+    if ( dune.x > 0.0 ) albedo = mix( albedo, fcDunes( p, 1.0, pixelM ), cover * dune.x );
   }
   // Far ground that stays paved: break the flat lattice colour with the scan's large-scale tone.
   if ( far > 0.5 ) {
@@ -304,7 +310,7 @@ export function installNearCover(material) {
   }
 #include <roughnessmap_fragment>`);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v3|point-lobos:v1`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v4|point-lobos:v1`;
   material.needsUpdate = true;
 }
 
@@ -329,6 +335,6 @@ export function installFarCover(material) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   if ( fcFarLand > 0.5 ) normal = normalize( mat3( viewMatrix ) * normalize( vFcFarN ) );`);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:far-cover:v2`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:far-cover:v3`;
   material.needsUpdate = true;
 }
