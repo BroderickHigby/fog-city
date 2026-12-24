@@ -318,7 +318,9 @@ function othersNear(i, w, reach) {
   for (const v of [...near.streetcars, ...near.cablecars]) if (Math.hypot(v.x - c.x, v.z - c.z) < far + 10) out.push({ id: v.id, kind: 'rail', x: v.x, z: v.z, heading: v.heading, speed: v.v ?? 0, r: 1.4, len: 8 });
   for (const p of i.pedestrians?.closest ?? []) if (Math.hypot(p.x - c.x, p.z - c.z) < far) out.push({ id: p.id, kind: 'person', x: p.x, z: p.z, heading: p.heading ?? 0, speed: p.speed ?? 0, r: .45, len: .45 });
   if (i.race && ['racing', 'countdown', 'grid'].includes(i.race.phase)) {
-    for (const r of i.race.field.cars) if (Math.hypot(r.x - c.x, r.z - c.z) < far) out.push({ id: r.key, kind: 'rival', x: r.x, z: r.z, heading: r.heading, speed: r.v, r: 1 });
+    // (a car that a rocket or a crash took from its driver lies where it stopped, field.out: a wreck)
+    const wrecks = new Set((i.race.field.out ?? []).map((o) => o.key));
+    for (const r of i.race.field.cars) if (Math.hypot(r.x - c.x, r.z - c.z) < far) out.push({ id: r.key, kind: wrecks.has(r.key) ? 'wreck' : 'rival', x: r.x, z: r.z, heading: r.heading, speed: r.v, r: 1 });
     const d = i.race.dax;
     if (d && !d.gone && Math.hypot(d.pose.x - c.x, d.pose.z - c.z) < far) out.push({ id: 'dax', kind: 'rival', x: d.pose.x, z: d.pose.z, heading: d.pose.heading, speed: d.v, r: 1 });
   }
@@ -460,8 +462,18 @@ function place(i) {
   const p = i.onFoot || i.car;
   return { x: +p.x.toFixed(1), z: +p.z.toFixed(1), y: +(p.y ?? 0).toFixed(1), heading: +(p.heading ?? 0).toFixed(2), street: document.getElementById('place')?.textContent ?? null };
 }
+/** What is round the car, nearest first: [kind, id, metres ahead, metres to the right, mph]. For the findings about a car that stands. */
+function roundCar(i) {
+  const c = i.car, fx = Math.sin(c.heading), fz = -Math.cos(c.heading);
+  return othersNear(i, game(), 10).map((o) => {
+    const dx = o.x - c.x, dz = o.z - c.z;
+    return [o.kind, o.id, +(dx * fx + dz * fz).toFixed(1), +(dz * fx - dx * fz).toFixed(1), Math.round(Math.abs(o.speed) * 2.237)];
+  }).sort((p, q) => Math.hypot(p[2], p[3]) - Math.hypot(q[2], q[3])).slice(0, 10);
+}
+const STANDS = new Set(['stuck', 'traffic-jam', 'race-help-offered', 'softlock']);
 function finding(type, i, detail = {}) {
   if ((quiet[type] ?? -1) >= i.simTick) return null;
+  if (STANDS.has(type) && !i.onFoot) detail = { ...detail, near: roundCar(i) };
   const f = { type, tick: i.simTick, t: +(i.simTick / HZ).toFixed(1), mode: i.mode, ...place(i), speed: +(i.car.speed || 0).toFixed(1), racePhase: i.race?.phase ?? null, farePhase: i.phase ?? null,
     routeMetres: Number.isFinite(i.routeMetres) ? Math.round(i.routeMetres) : null, step: pt.stepName ?? null, ...detail };
   pt.findings.push(f);
@@ -506,7 +518,7 @@ function watch(i) {
   } else seen.airSince = null;
   // The race's own help (the game saw the player stuck) and its respawns.
   const help = Boolean(i.race?.m3?.help?.offer);
-  if (help && !seen.help) finding('race-help-offered', i, {});
+  if (help && !seen.help) finding('race-help-offered', i, { plan: bot.plan && { why: bot.plan.why, offset: bot.plan.offset, cap: +bot.plan.cap.toFixed(1), lead: bot.plan.lead } });
   seen.help = help;
   if (respawns > seen.respawns) finding('race-respawn', i, { respawns });
   seen.respawns = respawns;
