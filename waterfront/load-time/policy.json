@@ -4,7 +4,7 @@
   "^(asset:|waterfront/south-waterfront/)ferry-preview\\.glb$",
   "^(waterfront/assets/cab/|asset:cab-|asset:foschia-spider\\.glb$)",
   "^asset:grid-fleet\\.glb$",
-  "\\.hdr$",
+  "^(waterfront/phone-race/looks/|asset:)reflection\\.webp$",
   "^models/waterfront-fleet/(?!.*\\.lod0\\.glb$)(?!(bay-crossover|bay-fastback|cargo-van|cargo-van-rack|compact-hatch|longshore-roadster|riptide-spider|sedan|short-pickup|utility-suv)\\.glb$)",
   "^models/humanoid-",
   "^models/pigeon\\.glb$",

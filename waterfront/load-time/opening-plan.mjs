@@ -19,7 +19,7 @@ export const OPENING = Object.freeze({
     'assets/atmosphere-*.js', // (not at low quality)
     'assets/foschia-spider-*.glb', // the player's default car (player-car.mjs)
     'assets/cab-contact-shadow-*.png',
-    'assets/urban_street_01_512-*.hdr',
+    'assets/reflection-*.webp', // the street that car paint mirrors (street-mirror.mjs)
     'assets/street-tables-start-*.bin', // the street data, packed (load-time/street-tables.mjs)
     'city-assets/tiles/sf/manifest.json',
   ],

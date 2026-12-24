@@ -22,24 +22,17 @@ import openCabUrl from './assets/cab/cab-cross-open-web.glb?url';
 import cabUrl from './assets/cab/cab.glb?url';
 import * as T from 'three';
 import { createGltfLoader } from '../src/render/gltf-loader.ts';
-import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import reflectionUrl from './assets/urban_street_01_512.hdr?url';
+import { streetReflection } from './load-time/street-mirror.mjs';
+import reflectionUrl from './phone-race/looks/reflection.webp?url';
 import contactShadowUrl from './assets/cab/cab-contact-shadow.png?url';
 
-// Poly Haven (CC0) street lighting for the cab's paint, glass and chrome.
-// Average in linear HDR before PMREM filtering. Rebuild in assets/ with ImageMagick HDRI:
-// magick urban_street_01_1k.hdr -scale 512x256 -strip urban_street_01_512.hdr
-export const REFLECTION_HDR_URL = reflectionUrl;
+// Poly Haven (CC0) street lighting for the cab's paint, glass and chrome: assets/urban_street_01_512.hdr in a third of its
+// size (load-time/street-mirror.mjs).
+// Average in linear HDR before PMREM filtering. Rebuild in assets/ with ImageMagick HDRI, then run
+// scripts/assets/phone-reflection.py: magick urban_street_01_1k.hdr -scale 512x256 -strip urban_street_01_512.hdr
+export const REFLECTION_URL = reflectionUrl;
+export const addReflection = (renderer) => streetReflection(renderer, REFLECTION_URL);
 
-export async function addReflection(renderer, url = REFLECTION_HDR_URL) {
-  const hdr = await new HDRLoader().loadAsync(url);
-  const generator = new T.PMREMGenerator(renderer),
-    env = generator.fromEquirectangular(hdr);
-
-  hdr.dispose();
-  generator.dispose();
-  return env;
-}
 function taxiSign() {
   // Taper the diffuser toward its crown while retaining the six labeled faces.
   const housing = new T.BoxGeometry(0.68, 0.16, 0.22);
