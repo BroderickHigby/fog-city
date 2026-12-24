@@ -565,6 +565,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
    * others and the player (field.mjs stepRivals). `walker`: the player on foot (a person nobody drives
    * at; the player's car then stands where it was left, a solid car in their way).
    */
+  const farStreet = new Map();
   function fieldStep(car, walker, near, dt) {
     const phase = state.phase;
     const list = [];
@@ -583,12 +584,22 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     };
     // (the street round each rival, once a tick: its obstacles, the people among them, and the player on foot)
     const cache = new Map();
-    const around = (point) => { const k = point.x.toFixed(2) + ',' + point.z.toFixed(2); if (!cache.has(k)) cache.set(k, split(point)); return cache.get(k); };
+    // (round a rival away from the player: one answer for each 4 m of street, up to `old` ticks old, field.mjs OLD)
+    const roundFar = (point, old) => {
+      const k = Math.round(point.x / 4) + ',' + Math.round(point.z / 4);
+      let kept = farStreet.get(k);
+      if (!kept || state.tick - kept.tick >= old || state.tick < kept.tick) {
+        if (farStreet.size > 200) farStreet.clear();
+        farStreet.set(k, kept = { tick: state.tick, ...split({ x: Math.round(point.x / 4) * 4, z: Math.round(point.z / 4) * 4 }) });
+      }
+      return kept;
+    };
+    const around = (point, old = 0) => { if (old) return roundFar(point, old); const k = point.x.toFixed(2) + ',' + point.z.toFixed(2); if (!cache.has(k)) cache.set(k, split(point)); return cache.get(k); };
     // (gates: the course's own, so a rival counts its laps and its finish on every course)
     const r = stepRivals(list, { route, world, dt, racing: phase === 'racing', hold: phase === 'grid' || phase === 'countdown', finish, gates: course.gates, targetOffset,
       done: (it) => crossedAt.has(it.key), viewer: { x: car.x, z: car.z },
       boostSpots: course.north ? DAX_BOOST.at : course.boostSpots ?? [], feel: body?.feel ?? null, tireHeight: body?.tireHeight ?? (() => 0), ground, player: playerOn,
-      people: (point) => around(point).people, obstacles: (point) => around(point).out,
+      people: (point, old) => around(point, old).people, obstacles: (point, old) => around(point, old).out,
       // (a course's own pace: the field's speed on its streets, against the player's car, courses.mjs)
       pace: (it) => bandPace(paceBase * FIELD_PACE * (course.pace ?? 1), (it.d.progress.best - you.best) / Math.max(8, Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0)), finish - it.d.progress.best),
       // (behind the player they chase, so a big field stays in the mirror)

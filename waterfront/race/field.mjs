@@ -204,16 +204,19 @@ export function stepRivals(list0, ctx) {
     if (it.out || it.loose) continue; // (a loose car, loose-cars.mjs: the others see it and steer round it)
     const cars = [];
     if (ctx.player) cars.push(ctx.player);
-    const obstacles = [...(ctx.obstacles?.({ x: it.d.car.x, z: it.d.car.z }) ?? [])];
+    const far = pack && farOff(it.d.car, ctx.viewer), here = { x: it.d.car.x, z: it.d.car.z };
+    // (what stands round it may be `old` ticks old: ctx.obstacles(point, old), ctx.people(point, old))
+    const old = far ? OLD.far : pack && ctx.viewer && Math.hypot(here.x - ctx.viewer.x, here.z - ctx.viewer.z) > SMOOTH.off ? OLD.near : 0;
+    const obstacles = [...(ctx.obstacles?.(here, old) ?? [])];
     for (let j = 0; j < list.length; j++) {
       if (j === i || list[j].out || (pack && passThrough(it, list[j], ctx.viewer))) continue;
       cars.push(views[j]);
       const o = list[j].d.car;
       if (Math.abs(o.x - it.d.car.x) < 14 && Math.abs(o.z - it.d.car.z) < 14) obstacles.push(...daxCircles(list[j].d, list[j].key));
     }
-    const people = typeof ctx.people === 'function' ? ctx.people({ x: it.d.car.x, z: it.d.car.z }) : ctx.people ?? [];
+    const people = typeof ctx.people === 'function' ? ctx.people(here, old) : ctx.people ?? [];
     // (a car in at the line races no more: it rolls to a stop on its line)
-    const r = stepDax(it.d, { ...ctx, racing: ctx.racing && !ctx.done?.(it), cars, player: undefined, obstacles, people, pace: ctx.pace?.(it) ?? 1, pack, look: pack ? lookOf(it.d.car, ctx.viewer) : 1, chase: pack ? ctx.chase?.(it) ?? 0 : 0, leadS: ctx.leadS?.(it) ?? 0, cells: ctx.cells?.(it) ?? [] });
+    const r = stepDax(it.d, { ...ctx, ...(far ? FLAT : pack && smooth(views[i], it.d.car, ctx) ? NO_CURB : null), racing: ctx.racing && !ctx.done?.(it), cars, player: undefined, obstacles, people, pace: ctx.pace?.(it) ?? 1, pack, look: pack ? lookOf(it.d.car, ctx.viewer) : 1, chase: pack ? ctx.chase?.(it) ?? 0 : 0, leadS: ctx.leadS?.(it) ?? 0, cells: ctx.cells?.(it) ?? [] });
     it.d = r.dax;
     views[i] = viewOf(it, ctx);
     for (const e of r.events) events.push({ key: it.key, ...e });
@@ -230,6 +233,19 @@ export function stepRivals(list0, ctx) {
   return { list, events, hits };
 }
 
+/**
+ * A rival of a big field more than `FAR` m from the player drives on plain pavement: no curb or bump under each wheel, the
+ * dearest part of a car's body.
+ */
+export const FAR = 100;
+const farOff = (c, viewer) => Boolean(viewer) && Math.hypot(c.x - viewer.x, c.z - viewer.z) > FAR;
+/** So does one over `off` m from the player with its wheels well inside the carriageway (`inside` m from its edge): no curb is near them. */
+export const SMOOTH = Object.freeze({ off: 25, inside: 2.2 });
+const smooth = (view, c, ctx) => Boolean(ctx.viewer) && Math.abs(view.d) < ctx.route.street(view.s).width / 2 - SMOOTH.inside && Math.hypot(c.x - ctx.viewer.x, c.z - ctx.viewer.z) > SMOOTH.off;
+/** How old (ticks) the street round a rival may be: over FAR m from the player, and over SMOOTH.off m. */
+export const OLD = Object.freeze({ far: 6, near: 3 });
+const NO_CURB = Object.freeze({ tireHeight: () => 0 });
+const FLAT = Object.freeze({ feel: null, tireHeight: () => 0 });
 /** In a big field a driver looks for a new way every `near` ticks within `view` m of the player, and every `far` ticks beyond it. */
 export const LOOK = Object.freeze({ near: 3, far: 7, view: 90 });
 const lookOf = (c, viewer) => (viewer && Math.hypot(c.x - viewer.x, c.z - viewer.z) < LOOK.view ? LOOK.near : LOOK.far);
