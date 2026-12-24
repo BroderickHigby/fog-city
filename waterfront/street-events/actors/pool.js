@@ -9,7 +9,7 @@ export function createPool({ scene, geometry, material, size, name, shadows = fa
   const mesh = new T.InstancedMesh(geometry, material, size);
   mesh.name = 'street:' + name;
   mesh.frustumCulled = false;
-  mesh.castShadow = shadows; mesh.receiveShadow = false;
+  mesh.castShadow = mesh.receiveShadow = shadows; // (in the shade of a house too: white things there shone as if the sun came through it)
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
   for (let i = 0; i < size; i++) { mesh.setMatrixAt(i, ZERO); mesh.setColorAt(i, c.setRGB(1, 1, 1)); }
   mesh.count = 0; mesh.visible = false;
