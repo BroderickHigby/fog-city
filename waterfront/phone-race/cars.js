@@ -35,11 +35,17 @@ let shadowMap = null;
 /** The soft dark patch under a car: one picture for all of them. */
 export const shadowPicture = (anisotropy) => (shadowMap ??= Object.assign(new T.TextureLoader().load(shadowUrl), { anisotropy }));
 
-function contactShadow(anisotropy, width = 2.5, length = 5.1) {
-  const alphaMap = shadowPicture(anisotropy);
-  const mesh = new T.Mesh(new T.PlaneGeometry(width, length), new T.MeshBasicMaterial({ color: 0, alphaMap, transparent: true, opacity: .72, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -12 }));
-  mesh.rotation.x = -Math.PI / 2; mesh.renderOrder = 5;
-  return mesh;
+/**
+ * The soft dark patch on the road under a car of this size, in metres. The picture is dark on 60 % of its width and 83 % of
+ * its length, and fades out from there: so the car stands in it, also in the shade of a house.
+ */
+export function contactShadow(width, length) {
+  const material = new T.MeshBasicMaterial({ name: 'phone-car-shadow', color: 0, alphaMap: shadowPicture(4), transparent: true, opacity: .8, depthWrite: false });
+  // The road is drawn up to some centimeters higher or lower than the plane that the car stands on. This patch counts as 4 %
+  // nearer to the camera than it is: that is 9 cm of height for the camera behind the car, at every distance.
+  material.onBeforeCompile = (shader) => { shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n{ float nearer = mvPosition.z * .96; gl_Position.z = - ( projectionMatrix[ 2 ][ 2 ] * nearer + projectionMatrix[ 3 ][ 2 ] ) / nearer * gl_Position.w; }'); };
+  material.customProgramCacheKey = () => 'phone-car-shadow';
+  return Object.assign(new T.Mesh(new T.PlaneGeometry(width / .6, length / .83).rotateX(-Math.PI / 2), material), { name: 'phone-car-shadow', renderOrder: 5 });
 }
 
 /** The player's car, with its driver at the wheel. */
@@ -65,7 +71,7 @@ export async function createPlayerCar({ scene, renderer }, { url = playerUrl, dr
   model.traverse((o) => { if (o.material?.name === 'light_stop_cells') stop = o.material; });
   if (stop) stop.emissiveIntensity = 0;
   body.add(caster.mesh); caster.set(0, new T.Matrix4()); caster.count = 1;
-  const shadow = contactShadow(4);
+  const shadow = contactShadow(2, 4.6);
   shadow.position.y = .02; chassis.add(shadow);
   // His hands are still, so with him in the car the steering wheel turns only a little; he looks into the curve.
   const wheel = model.getObjectByName('steering_wheel'), head = body.getObjectByName('driver_head'), arch = new T.Vector3();

@@ -231,7 +231,8 @@ async function boot() {
     else if ((a && !padA) || (menu && !padMenu)) { if (held) hold(false); else if (credits.shown) credits.open(false); else go(); }
     padA = a; padMenu = menu;
     if (document.body.dataset.hand !== controls.hand) document.body.dataset.hand = controls.hand;
-    if (!held && !done && governor?.frame(ms)) { view.pixels = governor.pixels; try { localStorage.setItem(PICTURE, JSON.stringify({ ...governor.saved, of: BUILD })); } catch { /* storage is optional */ } }
+    if (race.phase === 'count') governor?.rest(); // (the first pictures of a new race take longer, and nobody drives yet: they say nothing about the street)
+    else if (!held && !done && governor?.frame(ms)) { view.pixels = governor.pixels; try { localStorage.setItem(PICTURE, JSON.stringify({ ...governor.saved, of: BUILD })); } catch { /* storage is optional */ } }
     trace.frame(ms, numbers, performance.now() - woke);
     if (minutes && !done && performance.now() - began > minutes * 60000) { done = true; trace.step('done', numbers()); hud.show('title'); }
   }
