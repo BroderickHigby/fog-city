@@ -18,11 +18,12 @@ export const RIVAL = Object.freeze({
   far: 390, near: 270, beyond: 95, // the arch stands so far down the road from the wagon, with so much road after it (m)
   bend: 0.3, kink: 0.1, // the course turns at most so much in all, and in any 20 m (rad)
   // THE START: the player is this near (m) or this many seconds away, and moves (m/s)
-  startM: 38, startS: 2.4, moving: 4,
+  startM: 26, startS: 1.9, moving: 4,
   jamM: 90, jamS: 2.5, // (or they stand this near for so long: behind the cars that wait behind it)
-  // THE PACE (m/s, m/s2): whoever drives `keen` (38 mph) or more races it, and it waits for them by up to `wait`; from anybody
-  // slower it runs away at its own pace. Faster than `sure` (67 mph) nobody loses.
-  own: 17.6, most: 53, pull: 12.5, brake: 9, keen: 17.1, sure: 30, wait: 9, least: 8, graceS: 5, // (held up for a moment: still a racer)
+  // THE PACE (m/s, m/s2): for the first half it stays just ahead of anybody, down to `least`. Whoever drives `keen` (38 mph) or more
+  // races it, and it waits for them by up to `wait`; from a dawdler it runs away in the second half, `away` faster than they are.
+  // Faster than `sure` (67 mph) nobody loses.
+  own: 17.6, away: 3.5, most: 53, pull: 12.5, brake: 9, keen: 17.1, sure: 30, wait: 9, least: 8, graceS: 5, // (held up for a moment: still a racer)
   lead: 7, nose: -3.8, goodNose: 2.4, turn: 0.46, late: 0.9, // it leads by so much (m); from half way on it falls back to this
   goodDay: 0.12, // on a good day of its own (this often, never in a first race) it wins by a nose against a player who does not floor it
   // THE PAY (cents) and the rain
@@ -53,7 +54,7 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), angle = (a) => Math.atan
 export function paceOf({ way, gap, speed, keen = speed >= RIVAL.keen, good = false }, R = RIVAL) {
   const end = good && speed < R.sure ? R.goodNose : R.nose, k = clamp((way - R.turn) / (R.late - R.turn), 0, 1);
   const lead = keen ? R.lead + (end - R.lead) * k * k * (3 - 2 * k) : R.lead;
-  return clamp(speed + 1.3 * (lead - gap), keen ? Math.max(R.least, speed - R.wait) : R.own, R.most);
+  return clamp(speed + 1.3 * (lead - gap), keen || way < R.turn ? Math.max(R.least, speed - R.wait) : Math.max(R.own, speed + R.away), R.most);
 }
 /** The lines a car can race on, m to the right of the middle: beside the parked cars at most. The first is where the wagon waits. */
 export function linesOf(width, oneway) {
@@ -117,7 +118,7 @@ export const rival = Object.freeze({
     const trail = Array.from({ length: TRAIL }, () => ({ x: 0, y: 0, z: 0, t: -9 }));
     const good = raced > 0 && env.rand() < RIVAL.goodDay;
     let phase = 'wait', t = 0, since = 0, pace = 0, want = 0, fire = 0, puff = 1, shown = 1, ended = null, there = true, over = false;
-    let ps = at.s0, pd = 0, ws = s, gap = s - at.s0, speed = 0, off = 0, first = null, theirs = null, look = 0, stopAt = Infinity, laid = 0, rain = null, passedAt = null, jam = 0, keen = 0, taken = 0;
+    let ps = at.s0, pd = 0, ws = s, gap = s - at.s0, speed = 0, off = 0, first = null, theirs = null, look = 0, stopAt = Infinity, laid = 0, rain = null, passedAt = null, jam = 0, keen = 0, taken = 0, asked = false;
 
     const has = () => there && (there = !wagon.taken && !wagon.gone && Math.abs(wagon.state.x) < 5e4 && env.traffic.vehicles.includes(wagon));
     /** Where along the road, and how far off it, the player is; and whether they come this way. */
@@ -164,6 +165,7 @@ export const rival = Object.freeze({
       const side = clamp((line - u) * 2.6, -4.4, 4.4);
       u += side * dt;
       const way = (Math.max(ws, ps) - s) / (goal.s - s);
+      if (!asked && way > 0.3 && keen <= 0 && first === null && c.grounded !== false) { asked = true; c.vy = 2.6; fire = 1; env.sound.play(TOOT, c); } // ("come on!", once)
       if (first === null) want = paceOf({ way, gap, speed, keen: keen > 0, good });
       else want = first === 'wagon' ? 15 : Math.max(9, 17 - since * 2); // (it is over: it rolls out)
       if (stopAt < Infinity) want = Math.min(want, Math.sqrt(2 * 7 * Math.max(0, stopAt - 6)));
