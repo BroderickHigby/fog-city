@@ -48,13 +48,14 @@ test('a walker on a roof is carried by the car, then loses its footing above the
 
 test('a walker on the ground beside a car is blocked by it; a running jump lands on the bonnet', (t) => {
   const { walking, taxi } = setup(t);
-  // The car faces north (-z): its front is at z = -2.15. Start 6 m ahead of it, facing it; jump 2.3 m out.
+  // The car faces north (-z): its front is at z = -2.15. Start 6 m ahead of it, facing it; jump 3.4 m out.
   walking.begin({ x: 0, y: 0, z: -2.15 - 6, heading: Math.PI, speed: 0, sprint: false, vy: 0, grounded: true, dodge: null });
   const sprint = { throttle: 1, steer: 0, brake: 1, actions: 0 };
   let jumped = false;
-  for (let i = 0; i < 160; i++) {
+  // (a run is 9 m/s: a player who keeps running is over the car and off it a moment later)
+  for (let i = 0; i < 160 && walking.move.mount !== 'v1'; i++) {
     const p = walking.player;
-    if (!jumped && p.z > -2.15 - 2.3) { walking.jump(); jumped = true; }
+    if (!jumped && p.z > -2.15 - 3.4) { walking.jump(); jumped = true; }
     walking.step(jumped && i > 120 ? idle : sprint, taxi);
   }
   assert.equal(walking.move.mount, 'v1');
@@ -73,4 +74,13 @@ test('standing beside a sedan bonnet, Space jumps on in one move: no grab step',
   assert.ok(phases.has('vault') && !phases.has('hold'), [...phases].join(' '));
   assert.equal(walking.move.mount, 'v1');
   assert.ok(walking.player.y > 0.6 && walking.player.y < 0.9, 'on the bonnet at ' + walking.player.y);
+});
+
+test('on foot the player is quick: 9 mph, 20 mph with Shift, and the door walk keeps its own pace', (t) => {
+  for (const [input, pace, mps] of [[{ throttle: 1, brake: 0 }, undefined, 4], [{ throttle: 1, brake: 1 }, undefined, 9], [{ throttle: -1, brake: 0 }, undefined, -2.2], [{ throttle: .65, brake: 0 }, 1, 2.275]]) {
+    const { walking, taxi } = setup(t);
+    walking.begin({ x: 40, y: 0, z: 0, heading: 0, speed: 0, sprint: false, vy: 0, grounded: true, dodge: null });
+    for (let i = 0; i < 90; i++) walking.step({ steer: 0, actions: 0, ...input }, taxi, pace);
+    assert.ok(Math.abs(walking.player.speed - mps) < .05, `${JSON.stringify(input)}: ${walking.player.speed} m/s`);
+  }
 });

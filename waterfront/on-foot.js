@@ -15,6 +15,9 @@ import { DRIVER_ID } from './driver-door/script.mjs';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { DRIVER_FILE } from './occupants/index.js';
 
+/** The player on foot, m/s: forward (9 mph), with Shift (20 mph), backward. runTurn: a run turns as fast as a walk. */
+export const PACE = Object.freeze({ walk: 4, run: 9, back: 2.2, runTurn: 1.5 });
+
 // `vehiclesAt(point)` (optional): every vehicle body near a plan point whatever its height, so a
 // walker standing on a roof or jumping over one still meets it (waterfront/foot-moves).
 export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, supportHeight, vehiclesAt = null, boardingPose = car => car) {
@@ -287,10 +290,11 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
       if (walker.grounded && move.phase !== 'tumble') move = startJump(move, walker.speed);
     }
     const tumbling = move.phase === 'tumble';
-    // The shared pedestrian simulation defaults to a jog. Use a strolling pace to explore the street.
+    // The owner's pace (2026-12-24: "still walks too slowly"): fun before real. As fast as the clips go with planted feet.
     // (`pace`: the walk to the driver's door sets its own share of the jog.)
-    const cadence = pace ?? (input.brake > .5 ? .78 : .52);
-    let throttle = input.throttle * cadence, steer = input.steer, brake = input.brake;
+    const run = input.brake > .5;
+    const cadence = pace ?? (input.throttle < 0 ? PACE.back / FOOT.back : run ? PACE.run / FOOT.sprint : PACE.walk / FOOT.walk);
+    let throttle = input.throttle * cadence, steer = input.steer * (pace === undefined && run ? PACE.runTurn : 1), brake = input.brake;
     if (move.phase === 'land') throttle *= JUMP.landControl + (1 - JUMP.landControl) * Math.min(1, move.t / move.dur);
     if (tumbling) {
       // A slide to a stop, then getting up: no control.

@@ -568,7 +568,7 @@ export class PlayerBodies {
       // lowest 35 mm of a stance is 1.40 / 3.20 / 5.01 m/s, measured after
       // retargeting. Reverse the walk cycle as the driver steps backwards.
       const pace = body.current === "walk" ? 1.40 : body.current === "run" ? 3.20 : 5.01;
-      action.timeScale = Math.sign(speed) * THREE.MathUtils.clamp(velocity / pace, 0.35, 1.65);
+      action.timeScale = Math.sign(speed) * THREE.MathUtils.clamp(velocity / pace, 0.35, 1.85);
     } else if (action && this.activityBank && body.current === "walk" && !dodge) {
       // Once below the slowest gait, queueing pedestrians still advance at their actual pace.
       action.timeScale = Math.min(2, velocity / this.walkSpeed);
