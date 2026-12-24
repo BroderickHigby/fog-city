@@ -24,10 +24,10 @@ Asked for by the owner on 2026-12-24: does the game get its physics right? These
 | rollover slide, wreck roll, wreck slide | 0.36 to 0.65 g for a rolling car; about 0.5 for a body sliding on asphalt | [J.S. Held](https://www.jsheld.com/uploads/Development-of-a-Variable-Deceleration-Rate-Approach-to-Rollover-Crash.pdf) |
 | wall-5, wall-40 | restitution 0.39 at 5.8 mph, 0.28 at 13 mph, and lower as the speed rises | [barrier tests](https://assets.noviams.com/novi-file-uploads/tbtla/Documents/Biomechanics_Defense_Experts_Referenced_Materials/tann_trb-704e881c.pdf), [SAE 1999-01-0097](https://saemobilus.sae.org/papers/determination-mechanisms-motor-vehicle-structural-restitution-crash-test-data-1999-01-0097) |
 | bounce | 0.5 to 1.5 Hz for road cars | [OptimumG spring notes](https://www.lfs.net/attachment/32094) |
-| cart-hit | a hot dog cart weighs 200 to over 1,000 lb | [Wikipedia](https://en.wikipedia.org/wiki/Hot_dog_cart) |
+| cart-hit, cart-moves | a hot dog cart weighs 200 to over 1,000 lb; the car keeps what the momentum of the parts it strikes leaves it | [Wikipedia](https://en.wikipedia.org/wiki/Hot_dog_cart) |
 | hills, jumps, momentum, side hits, knocked objects, driven wreck, blast | Newton's laws: g sin(angle), free flight, momentum kept, a rigid body hit off its middle | mechanics |
 
 Ranges are wider than the sources, to leave room for other cars and tires. A few limits are judgment, not a source: the
-time a braked slide takes, the slowing of a knocked object, the 20% allowed on side hits, and the 3 mph a wreck may lose in one tick.
+time a braked slide takes, the slowing of a knocked object, the 20% allowed on side hits, the 3 to 80 ft a stall's table may go, and the 3 mph a wreck may lose in one tick.
 Not judged, because no good source was found: body roll (4.6 degrees per g) and pitch (2.0 degrees per g).
 Not measured: water. A car in the water bursts and comes back on the road at once, which is a choice of the game.

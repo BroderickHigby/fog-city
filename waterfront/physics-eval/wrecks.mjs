@@ -46,12 +46,21 @@ export function wreckPair(E, at = 30) {
   const p = 1500 * w.pose('a').vz + 2000 * w.pose('b').vz; w.dispose();
   return { share: p / (1500 * -v) };
 }
-/** A car of 1,400 kg still driving at `at` mph runs into a 1,500 kg wreck at rest, as rockets/index.js moves it: the wreck's speed over the car's. */
+/**
+ * A car of 1,400 kg still driving at `at` mph runs into a 1,500 kg wreck at rest, as rockets/index.js moves
+ * it: the wreck's speed over the car's, and the momentum of the two just after they meet over the car's before
+ * (the road slows the wreck in that tick too). A game without `taken` gives the car nothing back.
+ */
 export function driveIntoWreck(E, at = 45) {
-  const w = world(E), v = mph(at); let z = 6, top = 0;
+  const w = world(E), v0 = mph(at); let v = v0, z = 6, top = 0, share = null;
   w.add('a', { x: 0, y: .02, z: 0, mass: 1500 }); for (let i = 0; i < 20; i++) w.step();
-  for (let i = 0; i < 40; i++) { z -= v * DT; w.drive('car', { x: 0, y: 0, z, heading: 0 }); w.step(); top = Math.max(top, -w.pose('a').vz); }
-  w.dispose(); return { wreckShare: top / v, real: 1.15 * 1400 / 2900 };
+  for (let i = 0; i < 40; i++) {
+    z -= v * DT; w.drive('car', { x: 0, y: 0, z, heading: 0, vx: 0, vz: -v, mass: 1400 }); w.step();
+    v -= w.taken?.('car')?.z ?? 0;
+    const its = -w.pose('a').vz; top = Math.max(top, its);
+    if (share === null && its > 1) share = (1400 * v + 1500 * its) / (1400 * v0);
+  }
+  w.dispose(); return { wreckShare: top / v0, real: 1.15 * 1400 / 2900, momentum: share };
 }
 /** The same blast on a small and a large car: the ratio of the speeds it gives (large / small), against the masses. */
 export function blastByMass(E, light = 1130, heavy = 2270) {

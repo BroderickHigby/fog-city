@@ -43,7 +43,9 @@ export async function rows() {
   const k2 = (4.6 ** 2 + 1.8 ** 2) / 12, side = (at) => ({ game: hits.carHit('street', { at, heading: Math.PI / 2, offset: 1.2, kind: 'sedan' }), real: hits.rigidTbone({ v: mph(at), r: 1.2, m: 1480, k2 }) });
   for (const at of [20, 45]) { const s = side(at); h(`side-hit-push-${at}`, `side hit off the middle at ${at} mph: struck car's speed over a rigid body's`, mph(s.game.theirDvMph) / s.real.dv, 'x', .8, 1.2); h(`side-hit-spin-${at}`, `side hit off the middle at ${at} mph: struck car's spin over a rigid body's`, s.game.theirSpin / s.real.spin, 'x', .8, 1.2); }
 
-  o('cart-hit', 'food cart, 400 lb, hit at 30 mph: speed the car keeps', hits.fixedThing('street').kept, 'share', .8, .92);
+  const stall = await hits.marketStall('street');
+  o('cart-hit', 'food stall, 440 to 600 lb in parts, hit at 30 mph: speed the car keeps', stall.kept, 'share', .75, .92);
+  o('cart-moves', 'food stall hit at 30 mph: how far its table goes', stall.movedFt, 'ft', 3, 80);
   for (const [lb, kg] of [[100, 45], [400, 180], [1000, 450]]) {
     const k = hits.knock('street', kg);
     o(`knock-${lb}-loss`, `street object, ${lb} lb, at 40 mph: car's speed loss over the real one`, k.lossPct / k.realLossPct, 'x', .85, 1.15);
@@ -63,6 +65,7 @@ export async function rows() {
     o('wreck-pair', 'wreck into wreck: momentum kept', wrecks.wreckPair(E).share, 'x', .97, 1.03);
     const w = wrecks.driveIntoWreck(E);
     o('wreck-driven', 'car driving into a wreck: wreck\'s speed over the real one', w.wreckShare / w.real, 'x', .8, 1.2);
+    o('wreck-momentum', 'car driving into a wreck: momentum of the two after over before', w.momentum, 'x', .9, 1.05);
     const m = wrecks.blastByMass(E);
     o('blast-mass', 'same blast, car twice as heavy: speed over the small car\'s', m.ratio, 'x', .4, .6);
   }

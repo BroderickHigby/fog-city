@@ -85,7 +85,7 @@ export function rigidTbone({ v, r, m, k2, e = .15, M = CAR.mass }) {
 /** An object of `mass` kg that the car knocks loose (knockables) at `at` mph: against (1 + e) momentum exchange. */
 export function knock(setup, mass, at = 40) {
   const v = mph(at), knocks = createKnocks();
-  knocks.add({ near: (p) => (Math.abs(p.z + 8) < 8 ? [{ key: 'thing', kind: 'bench', x: .1, z: -8, y: 0, r: .4, mass, yaw: 0 }] : []) });
+  knocks.add({ near: (p) => (Math.abs(p.z + 8) < 8 ? [{ key: 'thing', kind: 'bench', x: .1, z: -8, y: 0, r: .4, mass, kg: mass, size: [.8, .9, .8], yaw: 0 }] : []) });
   const rig = createRig({ setup, car: startAt(v), knocks }), alone = createRig({ setup, car: startAt(v) });
   let first = null, lost = 0;
   for (let i = 0; i < 8 * HZ; i++) {
@@ -111,11 +111,23 @@ export function breakable(setup, { mass = 180, breakSpeed = 6, at = 40 } = {}) {
   }
   return null;
 }
-/** A fixed thing with no mass (a market stall, promenade/ferry-stalls.js): speed kept after driving into it. */
-export function fixedThing(setup, at = 30, r = .39) {
-  const rig = createRig({ setup, car: startAt(mph(at)) });
-  for (let i = 0; i < 1.5 * HZ; i++) rig.step({}, { obstacles: [{ x: 0, z: -8, r, person: false }] });
-  return { kept: speedOf(rig.car) / mph(at), stoppedAtIt: rig.car.z > -8 };
+/**
+ * The table side of a farmers market stall (promenade/ferry-stalls.js): the speed the car keeps 1.5 s after
+ * driving into it, and how far the table went (ft). A game without `stallSource` holds the stall as fixed circles.
+ */
+export async function marketStall(setup, at = 30) {
+  const { ferryStallContacts, stallSource } = await import('../promenade/ferry-stalls.js');
+  const tents = [{ x: 0, z: -8, heading: Math.PI }], knocks = createKnocks(), car = startAt(mph(at));
+  const source = stallSource?.(tents, () => 0);
+  if (source) knocks.add(source);
+  const rig = createRig({ setup, car, knocks }), alone = createRig({ setup, car });
+  for (let i = 0; i < 1.5 * HZ; i++) {
+    const circles = ferryStallContacts(tents, rig.car, source ? knocks : null);
+    rig.step({}, { obstacles: source ? knocks.filter(circles) : circles });
+    alone.step({});
+  }
+  const table = source && source.near({ x: 0, z: -8 }, 5).find((i) => i.kind === 'stall-table'), now = table && knocks.pose(table.key);
+  return { kept: speedOf(rig.car) / speedOf(alone.car), movedFt: now ? Math.hypot(now.x - table.x, now.z - table.z) * FT : 0 };
 }
 
 /** Thin things at `speed` m/s, 40 starting places each: how often the car passed without touching. */
