@@ -69,8 +69,9 @@ export const DAX_DRIVE = Object.freeze({
   // `holds` looks at most; after that he is put back in sight: a visible put-back beats a race with no rivals.)
   watch: Object.freeze({ seconds: 6, onRoad: 8, metres: 4, view: 45, holds: 1, past: 10 }),
   /** People: he stops this far short of a person in his path (m), the path this wide each side of
-   * his line (m), braking at this (m/s^2); slow, he holds still with a person this near his body. */
-  person: Object.freeze({ short: 4, half: 2.2, brake: 7, hold: 3.2, slow: 3 }),
+   * his line (m), braking at this (m/s^2); slow, he holds still with a person this near his body. While he
+   * drives along the road (`straight` rad), a person more than `curb` m past its edge is not in his way. */
+  person: Object.freeze({ short: 4, half: 2.2, brake: 7, hold: 3.2, slow: 3, curb: .3, straight: .4 }),
   /** Seeded mistakes (race plan 2.3): one each 25 to 40 s (sooner leading by over 3 s), none in the last 600 m. */
   mistakes: Object.freeze({ every: Object.freeze([25, 40]), leadS: 3, leadEvery: .6, quiet: 600, late: .25, lift: .8, liftThrottle: .5 }),
   /**
@@ -515,6 +516,12 @@ function keptLine(d, near, v, ctx) {
   return line;
 }
 
+/** Does a person near route metre `s` stand past the edge of the road (on the sidewalk)? */
+function pastCurb(route, s, q) {
+  const p = route.at(s), d = (q.x - p.x) * Math.cos(p.heading) + (q.z - p.z) * Math.sin(p.heading);
+  return Math.abs(d) > route.street(s).width / 2 + DAX_DRIVE.person.curb;
+}
+
 /** The speed he may drive with a car in his way (follow, or stop short of it) and with people ahead (stop short). */
 function speedCaps(d, near, ctx, block, v, round = false) {
   let cap = Infinity, hold = null;
@@ -535,8 +542,11 @@ function speedCaps(d, near, ctx, block, v, round = false) {
     if (gap < 4 && v < 1) hold = 'blocked';
   }
   const c = d.car, fx = Math.sin(c.heading), fz = -Math.cos(c.heading), rx = -fz, rz = fx;
+  // (a walker on the sidewalk held the outer car of the front row at the start, and the whole field stood behind it)
+  const onRoad = Math.abs(near.d) < ctx.route.street(near.s).width / 2 && Math.abs(wrap(c.heading - ctx.route.at(near.s).heading)) < DAX_DRIVE.person.straight;
   for (const q of ctx.people ?? []) {
     const ox = q.x - c.x, oz = q.z - c.z, along = ox * fx + oz * fz, across = ox * rx + oz * rz;
+    if (onRoad && pastCurb(ctx.route, near.s + along, q)) continue;
     if (Math.hypot(ox, oz) < DAX_DRIVE.person.hold + CAR.halfLength && v < DAX_DRIVE.person.slow) hold = 'person';
     // (far enough ahead to stop short of a person at the speed he has: his braking and 15 m)
     if (along < -1 || along > Math.max(60, v * v / (2 * DAX_DRIVE.person.brake) + 15) || Math.abs(across) > DAX_DRIVE.person.half + CAR.halfWidth) continue;

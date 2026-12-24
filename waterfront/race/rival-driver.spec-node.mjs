@@ -151,6 +151,31 @@ test('he never drives at a person: he stops short of one standing in his lane an
   assert.equal(d.resets, 0, 'the watchdog waits while he is held');
 });
 
+test('a person on the sidewalk does not hold him: he starts beside one, and drives past one', () => {
+  // (24 cars at the start: a walker 1.5 m past the curb held the outer car of the front row, and the field stood behind it)
+  const s0 = 560, half = route.street(s0).width / 2, lane = half - DAX_DRIVE.edge;
+  const beside = (s) => { const p = route.at(s, route.street(s).width / 2 + 1.4); return { x: p.x, z: p.z }; };
+  const at = route.at(s0, lane);
+  let d = rolling(s0, 0);
+  d = { ...d, car: { ...d.car, x: at.x, z: at.z, heading: at.heading, speed: 0 }, laneNow: lane };
+  const walkers = [beside(s0 + 1), beside(s0 + 25), beside(s0 + 60)];
+  assert.ok(Math.hypot(walkers[0].x - d.car.x, walkers[0].z - d.car.z) < DAX_DRIVE.person.hold + 2.2, 'the first one stands beside his car');
+  let slowest = Infinity;
+  for (let i = 0; i < 60 * 6; i++) {
+    d = stepDax(d, { ...base, targetOffset: () => lane, people: walkers }).dax;
+    assert.notEqual(d.held, 'person');
+    if (i > 60 * 2) slowest = Math.min(slowest, d.car.speed);
+  }
+  assert.ok(d.progress.s > s0 + 60 && slowest > 10, 'at metre ' + d.progress.s.toFixed(0) + ', slowest ' + slowest.toFixed(1) + ' m/s after two seconds');
+  // (the same person one step onto the road does hold a car that stands there)
+  const c = route.at(700, lane), p = route.at(701, half - .3);
+  let e = rolling(700, 0);
+  e = { ...e, car: { ...e.car, x: c.x, z: c.z, heading: c.heading, speed: 0 }, laneNow: lane };
+  for (let i = 0; i < 60 * 2; i++) e = stepDax(e, { ...base, targetOffset: () => lane, people: [{ x: p.x, z: p.z }] }).dax;
+  assert.equal(e.held, 'person');
+  assert.ok(e.car.speed < .5);
+});
+
 /** The player's car standing at route metre s, offset d (heading along the route, or turned by `turn`): its state for Dax's ctx and its circles. */
 function standing(s, d, turn = 0) {
   const p = route.at(s, d), heading = p.heading + turn;
