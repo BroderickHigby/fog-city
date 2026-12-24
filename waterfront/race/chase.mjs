@@ -1,3 +1,4 @@
+import { distance } from '../units.mjs';
 // Race Dax M6, the Presidio chase (race plan 1, leg 2; owner's spec: "Ferry Building to Marina race,
 // Presidio chase"). After the line at Marina Green the loser of the stake runs into the Presidio and
 // the winner hunts him to Fort Point:
@@ -114,6 +115,6 @@ export function hunterPace(gapM, base = CHASE_PACE.hunt.base) {
 export function chaseText(c) {
   const left = Math.max(0, CHASE.limitS - (c.phase === 'on' ? c.t : 0));
   const clock = Math.floor(left / 60) + ':' + String(Math.floor(left % 60)).padStart(2, '0');
-  const gap = Math.max(0, Math.round(c.gapM)) + ' m';
+  const gap = distance(c.gapM);
   return c.role === 'hunt' ? 'Catch Dax · ' + gap + ' ahead · ' + clock : 'Lose Dax · ' + gap + ' back · ' + clock;
 }

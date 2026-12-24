@@ -90,6 +90,6 @@ test('progress along the route follows the car and reports how far off it is', (
 });
 
 test('distances read in metres, then kilometres', () => {
-  assert.equal(metres(344), '340 m');
-  assert.equal(metres(2360), '2.4 km');
+  assert.equal(metres(344), '0.2 mi');
+  assert.equal(metres(2360), '1.5 mi');
 });

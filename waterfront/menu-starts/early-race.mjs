@@ -3,6 +3,7 @@
 import { bindRaceClick } from '../touch-driving.mjs';
 import { countedLead, earlyChimeDue } from './early-count.mjs';
 
+import {  } from '../units.mjs';
 /** `count` (optional): { eta(): seconds to the first frame or null, chime(n): show and sound step n, clear(handOver), intervalMs, hz }. */
 export function earlyRace({ $, play, pause, online, count = null }) {
   const intro = $('intro');
@@ -31,7 +32,7 @@ export function earlyRace({ $, play, pause, online, count = null }) {
       && intro.classList.contains('grid-start') && !$('game-recovery').open;
   }
   function show() {
-    hint.textContent = pending ? (count ? 'Get ready' : 'Countdown starts when the street is ready') : '4.8 km · 8 cars · Earn $1,000';
+    hint.textContent = pending ? (count ? 'Get ready' : 'Countdown starts when the street is ready') : 'Earn $1,000';
     button.textContent = pending ? 'Cancel start' : online ? 'Play Online' : 'Start race';
     online?.choose(!pending);
     button.classList.toggle('waiting', Boolean(pending));

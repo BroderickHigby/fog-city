@@ -10,6 +10,7 @@
 
 import { RIVAL_COLORS } from '../fleet-colors.mjs';
 
+import {  } from '../units.mjs';
 /** The kinds the store keeps. A kind for a place does not exist, on purpose. */
 export const KINDS = Object.freeze(['paint', 'horn', 'upgrade', 'car']);
 
@@ -52,7 +53,7 @@ const upgrade = (id, name, about, price, extra = {}) => Object.freeze({ kind: 'u
  */
 export const UPGRADES = Object.freeze([
   upgrade('drift-refill', 'Drift refill', 'A drift fills the nitro a quarter faster.', 80000),
-  upgrade('brakes', 'Better brakes', 'Stops from 100 km/h about 5 percent shorter.', 150000),
+  upgrade('brakes', 'Better brakes', 'Stops from 60 mph about 5 percent shorter.', 150000),
   upgrade('nitro-tank', 'Larger nitro tank', 'One more nitro bottle: five in place of four.', 250000),
 ]);
 

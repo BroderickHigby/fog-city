@@ -29,6 +29,7 @@ import { bindRaceStart } from '../touch-driving.mjs';
 import { thumbHelp } from './thumb-help.mjs';
 import { createStall, stepStall } from './ride-stall.mjs';
 
+import { distance } from '../units.mjs';
 /** Sights named on a ride along (S6) when the taxi passes within `near` m: the opening's and the north shore's. */
 const RIDE_SIGHTS = Object.freeze([
   ...OPENING_SIGHTS,
@@ -564,7 +565,7 @@ export function attachSticky(ctx) {
       const label = g.fare?.parkRide
         ? (g.fare.phase === 'drop' ? (g.fare.drop?.label ?? 'Fort Point') : 'Marina Blvd pickup')
         : (g.fare?.phase === 'drop' ? 'Drop-off' : 'Pick-up');
-      arrow.querySelector('span').textContent = label + ' · ' + (d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km');
+      arrow.querySelector('span').textContent = label + ' · ' + distance(d);
     }
     if (!on) return;
     const m = multiplier(shift.chain), mood = cur && MOODS.find((x) => x.id === cur.mood);

@@ -10,6 +10,7 @@ import fortMason from '../landscape/fort-mason/surfaces.json' with { type: 'json
 import { metres } from './waypoint.mjs';
 import { ONLINE_INK, onlineCount, onlineDrivers } from '../multiplayer/online-store.mjs';
 
+import { FT_PER_M, M_PER_MI } from '../units.mjs';
 export const MAP_INK = Object.freeze({
   water: '#1c3347', shallows: '#223d54', land: '#39414a', block: '#4a545e', blockEdge: '#2f363e', park: '#3d5a41', sand: '#6d6a52', wetland: '#2f5560',
   street: '#8a949c', main: '#d7dce0', freeway: '#f0b24a', casing: '#22282e', shore: '#5d7f9a',
@@ -438,10 +439,12 @@ export function createCityMap(opts) {
     ink.beginPath(); ink.moveTo(0, -14); ink.lineTo(5, -2); ink.lineTo(-5, -2); ink.closePath(); ink.fillStyle = '#ff6b5a'; ink.fill();
     ink.font = '800 10px system-ui,sans-serif'; ink.textAlign = 'center'; ink.textBaseline = 'middle'; ink.fillStyle = '#eef2f5'; ink.fillText('N', 0, 8);
     ink.restore();
-    const want = 110 / k, step = [50, 100, 200, 250, 500, 1000, 2000, 5000].reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a));
+    // (the scale bar in feet or miles, units.mjs)
+    const want = 110 / k, steps = [[100, ' ft'], [250, ' ft'], [500, ' ft'], [1000, ' ft'], [0.25, ' mi'], [0.5, ' mi'], [1, ' mi'], [2, ' mi']].map(([n, u]) => ({ n, u, m: u === ' ft' ? n / FT_PER_M : n * M_PER_MI }));
+    const pick = steps.reduce((a, b) => (Math.abs(b.m - want) < Math.abs(a.m - want) ? b : a)), step = pick.m;
     ink.fillStyle = 'rgba(13,18,23,.82)'; ink.fillRect(12, H - 34, step * k + 16, 24);
     ink.strokeStyle = '#eef2f5'; ink.lineWidth = 2; ink.beginPath(); ink.moveTo(20, H - 20); ink.lineTo(20, H - 15); ink.lineTo(20 + step * k, H - 15); ink.lineTo(20 + step * k, H - 20); ink.stroke();
-    ink.font = '600 10.5px system-ui,sans-serif'; ink.textAlign = 'left'; ink.fillStyle = '#eef2f5'; ink.fillText(step >= 1000 ? step / 1000 + ' km' : step + ' m', 24, H - 25);
+    ink.font = '600 10.5px system-ui,sans-serif'; ink.textAlign = 'left'; ink.fillStyle = '#eef2f5'; ink.fillText(pick.n + pick.u, 24, H - 25);
   }
 
   function frame(now) {

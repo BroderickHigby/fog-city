@@ -11,6 +11,7 @@
 
 import { flightAvailable } from '../flight-access.mjs';
 
+import { distance } from '../units.mjs';
 /** The pages of the album, in order. Each page has six frames. A view not named here goes on "More". */
 export const PAGES = Object.freeze([
   { id: 'embarcadero', title: 'The Embarcadero', views: ['ferry-front', 'ferry-front-night', 'ferry-arcade-north', 'ferry-arcade-south', 'embarcadero-north-fog', 'bay-bridge-under'] },
@@ -154,7 +155,7 @@ export function compass(from, to) {
   return COMPASS[((Math.round(bearing / (Math.PI / 4)) % 8) + 8) % 8];
 }
 export function distanceWords(m) {
-  return m < 950 ? Math.max(10, Math.round(m / 10) * 10) + ' m' : (m / 1000).toFixed(m < 9950 ? 1 : 0) + ' km';
+  return distance(m);
 }
 
 /** The hint under an empty frame: how and when to take it, and where it is from the player. */

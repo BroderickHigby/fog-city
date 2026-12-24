@@ -1,3 +1,4 @@
+import { distance } from '../units.mjs';
 // Race Dax: the course's waypoints (owner, 2026-11-29, item 12: "waypoints, like arrows in the sky
 // or arrows at the turn"). Pure: no three.js, no DOM. Everything is placed from the course itself
 // (the north route, course.mjs metres), so it follows the course.
@@ -171,9 +172,9 @@ export function turnWarning(corners, s, speed, W = WAYPOINTS, previous = null) {
   const continuing = previous?.brake && previous.corner === corner && dist <= previous.dist;
   const brakeAt = turnIn + reaction * speed + (speed * speed - entry * entry) / (2 * decel);
   const brake = corner.sharp && dist > 0 && (continuing ? speed > entry : speed > entry + 2 && dist <= brakeAt);
-  const distance = Math.max(10, Math.round(dist / 10) * 10) + ' m';
+  const far = distance(Math.max(3, dist));
   const direction = corner.sharp && Math.abs(corner.angle) > 2 ? 'Hard ' + word.toLowerCase() : word;
-  return { text: direction + ' · ' + distance, distance, brake, corner, side: corner.side, angle: corner.angle, dist };
+  return { text: direction + ' · ' + far, distance: far, brake, corner, side: corner.side, angle: corner.angle, dist };
 }
 
 /**

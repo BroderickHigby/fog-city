@@ -233,7 +233,7 @@ test("the position toggles the field without covering the road by default", asyn
   await rank.evaluate(el => {
     el.querySelector("#race-place")!.textContent = "3rd of 8";
     el.querySelector("#race-gap")!.textContent = "▲ Wes Pemberton 0.2\u00a0s · ▼ Juno Reyes 0.1\u00a0s";
-    el.querySelector("#race-clock")!.textContent = "0:08.2 · 4.6 km";
+    el.querySelector("#race-clock")!.textContent = "0:08.2 · 2.9 mi";
   });
   await expect(rank).toHaveAttribute("aria-expanded", "false");
   await expect(board).toBeHidden();
@@ -305,7 +305,7 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
       const el = (id: string) => document.getElementById(id)!;
       el("race-place").textContent = "3rd of 8";
       el("race-gap").textContent = "▲ Wes Pemberton 0.2\u00a0s · ▼ Juno Reyes 0.1\u00a0s";
-      el("race-clock").textContent = "0:08.2 · 4.6 km to go";
+      el("race-clock").textContent = "0:08.2 · 2.9 mi to go";
       el("direction").textContent = "TO MARINA BLVD";
     });
     const phases = ["countdown", "expanded", "go", "challenge", "parting", "rival", "turn", "recovery", "radio", "exit"] as const;
@@ -526,7 +526,7 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
           fare.phase = 'drop';
           $('notice').textContent = 'Drop off at Fort Point · 413 s';
           $('notice').className = 'park-drop';
-          $('direction').textContent = 'DROPOFF · 8.5 km';
+          $('direction').textContent = 'DROPOFF · 5.3 mi';
         }, 150);
       } else if (!paid && !free) sticky.finishForTest({ raceSeconds: 129.8, field: { result: { reward: 100000, position: 1, order: Array(8) } } });
     `,

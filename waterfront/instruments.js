@@ -1,9 +1,9 @@
 import { fareDirection } from './fare-arrows.mjs';
 import { dollars } from './taximeter.mjs';
 import { createStreetMap } from './street-map.js';
+import { distance } from './units.mjs';
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
-const formatDistance = (m) =>
-  m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.max(0, Math.round(m / 5) * 5) + ' m';
+const formatDistance = distance;
 const marinaPickup = 'Pick up on Marina Boulevard';
 const parkDrop = 'Drop off at Fort Point';
 const streetNames = {

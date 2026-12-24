@@ -36,6 +36,7 @@ import { cardPadAction } from './pad.mjs';
 import { pointInPolygon } from '../../src/sim/world.ts';
 import { ONLINE_INK, onlineDrivers } from '../multiplayer/online-store.mjs';
 
+import { distance, miles, feet } from '../units.mjs';
 const MEDAL_COLOUR = { gold: '#f7c774', silver: '#cfd8dc', bronze: '#c98a4b' };
 const CSS = `
 #pg-layer{position:fixed;inset:0;pointer-events:none;z-index:31;font:500 14px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;color:#f8f1df}
@@ -139,7 +140,7 @@ export function attachPlayground(ctx) {
     phase = 'intro'; current = c; clearCard();
     const k = KINDS[c.kind], best = bests.get(c.id), d = districtOf(c.district);
     const meta = el('div', { className: 'meta' });
-    const goal = c.kind === 'jump' ? `Gold: ${c.par} m, clean` : c.kind === 'trial' ? `Par ${clock(c.par)} · ${(c.course.length / 1000).toFixed(1)} km`
+    const goal = c.kind === 'jump' ? `Gold: ${feet(c.par)}, clean` : c.kind === 'trial' ? `Par ${clock(c.par)} · ${miles(c.course.length)}`
       : c.kind === 'delivery' ? `${RULES.delivery.drops} drops · ${RULES.delivery.seconds} s` : c.kind === 'drift' ? `${RULES.drift.seconds} s in the ring`
         : c.kind === 'trap' ? 'Gold: 72 mph' : `${c.targets.length} sights · ${RULES.photo.seconds / 60} min · photo key K`;
     meta.append(el('span', { textContent: d?.name ?? '' }), el('span', { textContent: goal }));
@@ -294,7 +295,7 @@ export function attachPlayground(ctx) {
   }
 
   // ------------------------------------------------------------ the map (L)
-  const describe = (c) => (c.kind === 'jump' ? `Gold: ${c.par} m, clean` : c.kind === 'trial' ? `Par ${clock(c.par)} · ${(c.course.length / 1000).toFixed(1)} km`
+  const describe = (c) => (c.kind === 'jump' ? `Gold: ${feet(c.par)}, clean` : c.kind === 'trial' ? `Par ${clock(c.par)} · ${miles(c.course.length)}`
     : c.kind === 'delivery' ? `${RULES.delivery.drops} drops · ${RULES.delivery.seconds} s` : c.kind === 'drift' ? `${RULES.drift.seconds} s in the ring`
       : c.kind === 'trap' ? 'Gold: 72 mph' : `${c.targets.length} sights · ${RULES.photo.seconds / 60} min`);
   const cityMap = createCityMap({
@@ -408,7 +409,7 @@ export function attachPlayground(ctx) {
       arrow.hidden = false;
       const bearing = Math.atan2(h.target.x - me.x, -(h.target.z - me.z)), look = Math.atan2(viewDir.x, -viewDir.z);
       arrow.querySelector('svg').style.transform = `rotate(${bearing - look}rad)`;
-      arrow.querySelector('span').textContent = `${h.target.label} · ${Math.round(Math.hypot(h.target.x - me.x, h.target.z - me.z))} m`;
+      arrow.querySelector('span').textContent = `${h.target.label} · ${distance(Math.hypot(h.target.x - me.x, h.target.z - me.z))}`;
     } else arrow.hidden = true;
   }
 
