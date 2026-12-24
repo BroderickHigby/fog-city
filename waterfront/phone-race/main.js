@@ -172,7 +172,7 @@ async function boot() {
       if (e.type === 'hit') fx.shake = Math.min(1, e.speed / 14);
       if (e.type === 'finish') { hud.finish(race.place, race.seconds, results.finish(race.place, race.seconds)); race.pace = results.pace; hud.show('finish'); trace.step('finish', { round: rounds, place: race.place, seconds: +race.seconds.toFixed(1) }); over = 0; }
     }
-    if (race.phase === 'done') { over += DT; if (drives && over > 4 && !done) go(); }
+    if (race.phase === 'done') { over += DT; if (over > 1.5) sound.ready(); if (drives && over > 4 && !done) go(); }
   }
   const viewer = { x: 0, z: 0, dx: 0, dz: 0 }, forward = new T.Vector3(), look = { yaw: 0, pitch: 0 }, ASIDE = .17, TALL = .7; // (a phone held upright, up to 7 : 10, has the name above the car: style.css)
   let warm = false; // (at the start everything takes its place first, and nothing is drawn)
