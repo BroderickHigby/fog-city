@@ -93,3 +93,23 @@ test('a broken post falls and its light goes out; a new shift stands it up again
   assert.ok(!l.out && lamps.info().fallen === 0 && lit.length === 2);
   lamps.dispose();
 });
+
+test('the Sunset has wooden poles on one side of a street, with wires that clear the road and reach the houses', () => {
+  const districts = JSON.parse(read('districts.json')), eye = { x: -8700, y: 40, z: 3600 };
+  const lamps = layer({ districts });
+  for (let i = 0; i < 60; i++) lamps.update(eye);
+  const { wood, far, wires } = lamps.info();
+  assert.ok(wood > 10 && far > 10, `wood ${wood}, metal ${far}`);
+  assert.ok(wires > wood * 5, 'wires ' + wires);
+  const { wireA, wireB, wireSag } = lamps.group.children.find((m) => m.name === 'city-lamps-wires').geometry.attributes;
+  for (let i = 0; i < wires; i++) {
+    const x = (wireA.getX(i) + wireB.getX(i)) / 2, z = (wireA.getZ(i) + wireB.getZ(i)) / 2;
+    const y = (wireA.getY(i) + wireB.getY(i)) / 2 - wireSag.getX(i);
+    assert.ok(y - ground(x, z) > 4, `wire ${i} hangs ${y - ground(x, z)} m over the ground`);
+  }
+  lamps.dispose();
+  const phone = layer({ districts, low: true });
+  phone.update(eye);
+  assert.ok(!phone.group.children.some((m) => /wood|wires/.test(m.name)), 'none on a phone');
+  phone.dispose();
+});

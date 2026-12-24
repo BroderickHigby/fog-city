@@ -8,6 +8,8 @@
 // - to `near` m: the guided route's lamp model (street-lamp-models.js: its 590-triangle version and its textures,
 //   nothing more to download), casting shadows. Until the model is in, the far shape stands in.
 // - to `far` m: a 46-triangle post, with no texture.
+// - on some streets of the outer districts, a wooden pole with crossarms and wires instead (wood.mjs, wires.js), with
+//   the same lamp on it. Not at low quality. ?wires=0 off.
 // Both are culled per instance and per pass (src/render/pass-cull.ts). Low quality draws a shorter range.
 // ?cityLamps=0 draws none, and the cab meets none.
 import * as T from 'three';
@@ -15,12 +17,16 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cullInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { PROP_SPECS } from '../../src/sim/props.ts';
 import { createLampPosts } from './posts.mjs';
+import { POLE, woodPoles, nextPole, houseWires, spanWires } from './wood.mjs';
+import { createWires } from './wires.js';
 
 export const RANGE = Object.freeze({ low: { near: 70, far: 190 }, high: { near: 130, far: 340 } });
 const REPLAN_M = 8, REST_ANGLE = Math.PI * 0.49;
 /** The paving is read at posts this near (m); farther off, a post stands CURB_M over the road. */
 const PAVING_M = 90, CURB_M = 0.2;
 const METAL = '#8b9496';
+/** Poles that look for their houses on one frame at most: each asks the world about 60 times. */
+const HOUSES_PER_FRAME = 4;
 
 /** The far post: a tapered shaft, an arm toward the road (local -z) and a flat head, about 46 triangles. */
 export function farPostGeometry() {
@@ -33,11 +39,38 @@ export function farPostGeometry() {
   return merged;
 }
 
+/** The wooden pole: shaft, two crossarms with insulators, a yellow band, and the lamp on a gray arm (local -z). */
+export function woodPoleGeometry() {
+  const parts = [];
+  const add = (g, color) => {
+    const flat = g.index ? g.toNonIndexed() : g, c = new T.Color(color), n = flat.getAttribute('position').count;
+    flat.deleteAttribute('uv');
+    flat.setAttribute('color', new T.Float32BufferAttribute(Array.from({ length: n }, () => [c.r, c.g, c.b]).flat(), 3));
+    parts.push(flat);
+    if (flat !== g) g.dispose();
+  };
+  const WOOD = '#7f6650', DARK = '#6b5643';
+  add(new T.CylinderGeometry(0.12, 0.18, POLE.top, 8, 1, true).translate(0, POLE.top / 2, 0), WOOD);
+  add(new T.CylinderGeometry(0.02, 0.12, 0.06, 8, 1, true).translate(0, POLE.top + 0.03, 0), DARK);
+  add(new T.CylinderGeometry(0.176, 0.18, 0.3, 8, 1, true).translate(0, 1.9, 0), '#c9a227');
+  for (const y of [POLE.arm, POLE.arm2]) {
+    add(new T.BoxGeometry(0.1, 0.13, POLE.half * 2).translate(0.17, y, 0), DARK);
+    for (const z of y === POLE.arm ? [-1.05, -0.45, 1.05] : [-0.8, 0.8]) add(new T.CylinderGeometry(0.03, 0.05, 0.17, 5, 1, true).translate(0.17, y + 0.14, z), '#a9b0ac');
+  }
+  add(new T.CylinderGeometry(0.035, 0.04, 1.6, 5, 1, true).rotateX(-Math.PI / 2 + 0.17).translate(0, 6.95, -0.85), METAL);
+  add(new T.BoxGeometry(0.34, 0.14, 0.8).translate(0, 7.05, -1.72), METAL);
+  const merged = mergeGeometries(parts);
+  for (const g of parts) g.dispose();
+  merged.computeBoundingSphere();
+  return merged;
+}
+
 /**
  * `surface(x, z)`: the paving's height, or null where none is drawn; `ground(x, z)`: the road's.
+ * `districts`: districts.json, for the streets with wooden poles (none without it).
  * `model`: a promise of the route's lamp parts [{ name, geometry, material }], or of null.
  */
-export function createCityLamps(scene, { roads, world, ground, surface = () => null, fixtures = [], model = null, low = false, shadows = true }) {
+export function createCityLamps(scene, { roads, world, ground, surface = () => null, fixtures = [], model = null, districts = null, low = false, shadows = true }) {
   const posts = createLampPosts({ roads, world, fixtures });
   const range = RANGE[low ? 'low' : 'high'], group = new T.Group();
   group.name = 'city-lamps';
@@ -47,19 +80,24 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
   let nearParts = null, light = null, disposed = false, dirty = true, startArea = Boolean(world.startArea);
   let lastX = Infinity, lastZ = Infinity, shown = { near: 0, far: 0 };
   const fallen = new Set(), moving = new Set();
+  const isWood = districts && !low ? woodPoles(roads, districts) : () => false;
+  const wires = districts && !low ? createWires(range.far) : null;
+  const woodParts = [{ name: 'wood', geometry: wires && woodPoleGeometry(), material: wires && new T.MeshStandardMaterial({ name: 'city-lamp-wood', vertexColors: true, roughness: 0.9 }) }];
+  let wooden = [], asking = [];
+  if (wires) group.add(wires.mesh);
 
   function part({ name, geometry, material }, tier, count) {
     const mesh = new T.InstancedMesh(geometry, material, count);
     mesh.name = `city-lamps-${name}`;
     mesh.count = 0;
-    mesh.castShadow = shadows && tier === 'near' && name === 'foot';
+    mesh.castShadow = shadows && (tier === 'wood' || (tier === 'near' && name === 'foot'));
     mesh.receiveShadow = true;
     group.add(mesh);
     if (passCull) cullInstances(mesh, passCull);
     return mesh;
   }
   const build = (parts, tier, count) => parts.map((p) => part(p, tier, count));
-  const tiers = { near: [], far: build(farParts, 'far', 192) };
+  const tiers = { near: [], far: build(farParts, 'far', 192), wood: wires ? build(woodParts, 'wood', 96) : [] };
   Promise.resolve(model).then((parts) => {
     if (!parts?.length || disposed) return;
     nearParts = parts;
@@ -82,7 +120,7 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
     const meshes = tiers[tier];
     if (meshes.length && list.length > meshes[0].instanceMatrix.count) {
       for (const mesh of meshes) { group.remove(mesh); mesh.dispose(); }
-      tiers[tier] = build(tier === 'near' ? nearParts : farParts, tier, Math.ceil(list.length * 1.5));
+      tiers[tier] = build({ near: nearParts, far: farParts, wood: woodParts }[tier], tier, Math.ceil(list.length * 1.5));
     }
     list.forEach((l, i) => {
       pose(l, (l.x - eye.x) ** 2 + (l.z - eye.z) ** 2);
@@ -91,9 +129,29 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
     for (const mesh of tiers[tier]) { mesh.count = list.length; mesh.instanceMatrix.needsUpdate = true; mesh.computeBoundingSphere(); }
     shown[tier] = list.length;
   }
+  /** The wires of the poles in range: to the next pole, and to the houses a pole has found so far. */
+  function string() {
+    const stands = (l) => !l.fall && isWood(l), list = [];
+    const near = (x, z, r) => posts.near(x, z, r).filter(stands);
+    const foot = (l) => { if (l.top === undefined) pose(l, Infinity); return l.top; };
+    for (const l of wooden) {
+      if (!stands(l)) continue;
+      if (l.next === undefined) l.next = nextPole(l, near);
+      if (l.next && !l.next.fall) list.push(...spanWires(l, foot(l), l.next, foot(l.next)));
+      for (const h of l.houses ?? []) list.push([l.x, foot(l) + POLE.house, l.z, ...h, 0.35, 0.014]);
+    }
+    wires.set(list);
+    shown.wires = list.length;
+  }
   function write(eye) {
+    if (wires) {
+      wooden = posts.near(eye.x, eye.z, range.far).filter(isWood);
+      fill('wood', wooden, eye);
+      string();
+      asking = wooden.filter((l) => !l.houses).sort((a, b) => Math.hypot(b.x - eye.x, b.z - eye.z) - Math.hypot(a.x - eye.x, a.z - eye.z));
+    }
     const near = [], far = [], r2 = tiers.near.length ? range.near ** 2 : 0;
-    for (const l of posts.near(eye.x, eye.z, range.far)) ((l.x - eye.x) ** 2 + (l.z - eye.z) ** 2 < r2 ? near : far).push(l);
+    for (const l of posts.near(eye.x, eye.z, range.far)) if (!isWood(l)) ((l.x - eye.x) ** 2 + (l.z - eye.z) ** 2 < r2 ? near : far).push(l);
     fill('near', near, eye);
     fill('far', far, eye);
     lastX = eye.x; lastZ = eye.z; dirty = false;
@@ -136,13 +194,18 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
     /** Once a frame, with the camera's position. */
     update(eye) {
       if (disposed) return;
-      if (startArea && !world.startArea) { startArea = false; posts.recheck(); light?.relight(); dirty = true; }
+      if (startArea && !world.startArea) { startArea = false; posts.recheck(); for (const l of posts.lamps) l.next = l.houses = undefined; light?.relight(); dirty = true; }
       if (dirty || (eye.x - lastX) ** 2 + (eye.z - lastZ) ** 2 > REPLAN_M ** 2) write(eye);
+      if (asking.length) {
+        for (let i = 0; i < HOUSES_PER_FRAME && asking.length; i++) { const l = asking.pop(); l.houses = houseWires(world, l); }
+        string();
+      }
     },
     info: () => ({ ...shown, fallen: fallen.size, model: Boolean(nearParts) }),
     dispose() {
       disposed = true;
-      for (const mesh of [...tiers.near, ...tiers.far]) mesh.dispose();
+      for (const mesh of [...tiers.near, ...tiers.far, ...tiers.wood]) mesh.dispose();
+      wires?.dispose(); woodParts[0].geometry?.dispose(); woodParts[0].material?.dispose();
       farParts[0].geometry.dispose(); farParts[0].material.dispose();
       scene.remove(group);
     },
