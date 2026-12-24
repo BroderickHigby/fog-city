@@ -13,6 +13,7 @@ import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { farHullAttributes } from './hulls.mjs';
 import { MASK } from './mask-layout.mjs';
 import { farCastUniform, setCityMask } from '../look/far-shadow.js';
+import { setRoofs } from '../look/open-air.js';
 import { installFarCityShader, litRoomsTexture } from './shader.js';
 
 function enabled() {
@@ -59,6 +60,7 @@ export function createFarCity({ assetRoot = CITY_ASSET_ROOT, software = false } 
       uniforms.fcFarMask.value = mask;
       uniforms.fcFarMaskRect.value.w = 1;
       setCityMask(mask);
+      setRoofs(mask);
       stats.mask = 'ready';
     }, undefined, (err) => { stats.mask = 'failed'; console.warn('[far-city] city mask', err?.message ?? err); });
   }
@@ -87,7 +89,7 @@ export function createFarCity({ assetRoot = CITY_ASSET_ROOT, software = false } 
     info() { return { ...stats }; },
     dispose() {
       disposed = true;
-      if (mask) setCityMask(null);
+      if (mask) { setCityMask(null); setRoofs(null); }
       mask?.source?.data?.close?.();
       mask?.dispose();
       lit?.dispose();

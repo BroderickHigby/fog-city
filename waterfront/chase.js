@@ -11,7 +11,9 @@ export function createChase(camera, world) {
     ready = false,
     orbitYaw = 0,
     orbitPitch = 0,
-    room = Infinity;
+    room = Infinity,
+    withCar = 0; // (0 to 1: how much of the car's own way the camera goes along with at once)
+  const carAt = { x: 0, z: 0 };
   // Boom length and height scales and the aim height over the car: a low sports car sets a lower rig.
   const rig = { boom: 1, rise: 1, aim: 1.43 };
   let shut = false; // (follow.beside: something stands in the view from the side)
@@ -68,8 +70,12 @@ export function createChase(camera, world) {
     const wall = wallOn(at, back);
     if (wall < back) wanted.copy(at(Math.max(0.5, wall - 0.48)));
     // The same for a car behind (chase-room.mjs): in at once, and out again at 3 m/s, because traffic comes and goes.
-    room = Math.min(boomRoom(follow.cars, at, back), room + 3 * dt);
+    // (at speed the camera trails its place by a twelfth of the speed, 2 m at 55 mph, and that put it into the rival on the
+    // bumper: the boom is looked at as far back as the camera trails, and while a car is there it moves with the player's car)
+    const trails = Math.abs(car.speed) / 12, free = boomRoom(follow.cars, (r) => (r > back ? { ...at(r), y: at(back).y } : at(r)), back + trails);
+    room = Math.min(free, room + 3 * dt);
     if (room < Math.min(wall - 0.48, back)) wanted.copy(at(room));
+    withCar = reset || !ready ? 0 : T.MathUtils.damp(withCar, free < back + trails ? 1 : 0, free < back + trails ? 14 : 3, dt);
     wanted.y = Math.max(wanted.y, meshGroundHeight(world, wanted.x, wanted.z) + 0.55);
     if (look?.subject) {
       const [right, height, rear] = look.subject;
@@ -85,9 +91,11 @@ export function createChase(camera, world) {
       aim.copy(focus);
       ready = true;
     } else {
+      if (withCar > 1e-3) { camera.position.x += (car.x - carAt.x) * withCar; camera.position.z += (car.z - carAt.z) * withCar; }
       camera.position.lerp(wanted, -Math.expm1(-dt * 12));
       aim.lerp(focus, -Math.expm1(-dt * 11));
     }
+    carAt.x = car.x; carAt.z = car.z;
     const fov = 56 + t * 11 + 7 * kick + (race?.fov ?? 0) * on;
     if (Math.abs(fov - camera.fov) > 0.03) {
       camera.fov = fov;

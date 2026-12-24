@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 // waypoint it stays where it is.
 
 type Hooks = {
-  info(): { mode: string; car: { x: number; z: number }; waterCrash: { phase: string } };
+  info(): { mode: string; car: { x: number; z: number; heading: number; speed: number }; lostNumbers: number; waterCrash: { phase: string } };
   placeCar(x: number, z: number, heading: number, speed?: number): boolean;
   advance(n: number): number;
 };
@@ -50,6 +50,27 @@ test("Jump there puts the cab on the waypoint's street, and does nothing without
   expect(Math.hypot(after.car.x - wp!.x, after.car.z - wp!.z)).toBeLessThan(40);
   // A plain waypoint is reached by the jump, so it is cleared.
   expect(await page.evaluate(() => (window as unknown as W).__fogPlayground.waypoint())).toBeNull();
+
+  // A number that gets lost in the car's state costs the speed, not the game (Dec 24, 2026: a blast without a
+  // place made the speed "NaN", and the game stopped): the car stands where it was, and W drives it on.
+  const lost = await page.evaluate(() => {
+    const w = (window as unknown as W).__waterfront;
+    // (one step first: the game goes back to the last place that a step or a frame has seen, and on a slow machine
+    // no frame has come since the jump)
+    w.advance(1);
+    const was = w.info().car;
+    w.placeCar(was.x, was.z, was.heading, NaN);
+    w.advance(5);
+    const stood = w.info();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "w" }));
+    w.advance(120);
+    window.dispatchEvent(new KeyboardEvent("keyup", { key: "w" }));
+    const on = w.info().car;
+    return { stood: Math.hypot(stood.car.x - was.x, stood.car.z - was.z), speed: stood.car.speed, times: stood.lostNumbers, on: Math.hypot(on.x - was.x, on.z - was.z) };
+  });
+  expect(lost).toMatchObject({ speed: 0, times: 1 });
+  expect(lost.stood).toBeLessThan(1);
+  expect(lost.on).toBeGreaterThan(2);
 
   // A real double-click on a street of the open map goes there too: Jackson St at Front St, about 1.4 km back.
   const target = { x: -507, z: -160 };
