@@ -4,7 +4,7 @@
 import { palmReplaced } from './palm-shape.mjs';
 
 /** What a wall shows. The numbers are read by fronts.js. */
-export const LOOK = Object.freeze({ plain: 0, wing: 1, hall: 2, shaft: 3, colonnade: 4, frieze: 5, pier: 6, portal: 7, roof: 8, ledge: 9, side: 10 });
+export const LOOK = Object.freeze({ plain: 0, wing: 1, hall: 2, shaft: 3, colonnade: 4, frieze: 5, pier: 6, portal: 7, roof: 8, ledge: 9, side: 10, tower: 11, block: 12 });
 
 export function createWalls() {
   const position = [], normal = [], wall = [], kind = [];
@@ -104,3 +104,19 @@ export const replaced = (x, y, z, kind) => (/^(leaf|solid)/.test(kind) && palmRe
   const a = x * along[0] + z * along[1], b = x * out[0] + z * out[1];
   return a > u[0] && a < u[1] && b > d[0] && b < d[1] && y > h[0] && y < h[1];
 });
+
+/** Facades over the blank walls of the packed street. walls: blank-walls.json rows [x0, z0, x1, z1, foot, top at 0, top at 1, r, g, b, metre of the race, metres from it]. */
+export function cityWalls(k, walls, ground, { out = .05 } = {}) {
+  for (const [x0, z0, x1, z1, y0, ya, yb, r, g, b, s] of walls) {
+    const y1 = Math.min(ya, yb);
+    const l = Math.hypot(x1 - x0, z1 - z0), n = [-(z1 - z0) / l, (x1 - x0) / l], field = ground((x0 + x1) / 2 + n[0] * 2, (z0 + z1) / 2 + n[1] * 2);
+    const foot = Number.isFinite(field) && field > y0 && field < y1 - 4 ? field : y0, high = y1 - foot;
+    const look = high > 27 ? LOOK.tower : high < 18 && l > 32 && s < 2000 ? LOOK.side : LOOK.block, m = (r + g + b) / 3;
+    // the pack's colors are shades of one gray: pull each building toward a stone, brick or concrete tone of its own
+    const pick = Math.abs(Math.sin(r * 12.9 + g * 78.2 + b * 37.7 + Math.round(y1) * 4.1) * 43758.5) % 1, tone = [[.50, .47, .41], [.42, .41, .39], [.33, .23, .17], [.55, .53, .49], [.30, .29, .28], [.46, .38, .29]][Math.floor(pick * 6)], bright = m / 140;
+    const tint = [r, g, b].map((v, i) => Math.min(1, v / 255 * .45 + tone[i] * .55 * bright));
+    const at = [[x0, z0], [x1, z1]].map((p) => [p[0] + n[0] * out, p[1] + n[1] * out]);
+    const right = (x1 - x0) * n[1] - (z1 - z0) * n[0] > 0, u = right ? [0, l] : [l, 0]; // metres along run to the right for someone in front
+    k.face([[at[0][0], y0, at[0][1]], [at[1][0], y0, at[1][1]], [at[1][0], yb, at[1][1]], [at[0][0], ya, at[0][1]]], [n[0], 0, n[1]], [[u[0], y0 - foot], [u[1], y0 - foot], [u[1], yb - foot], [u[0], ya - foot]], [l, high], look, tint);
+  }
+}

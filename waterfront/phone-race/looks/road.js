@@ -99,9 +99,9 @@ float o = vRoad.x, m = vRoad.y, kind = vRoad.z, pm = max( fwidth( m ), .002 ), p
 float close = 1. - smoothstep( 16., 50., vFar );
 vec3 fine = texture2D( roadMap, vAt * .52 ).rgb, wide = texture2D( roadMap, vAt * .06 ).rgb;
 float slab = floor( m / 1.52 ), own = fract( sin( slab * 91.7 ) * 4375.85 );
-vec3 stone = vec3( .355, .338, .305 ) * ( .8 + .34 * wide.g + ( fine.r - .5 ) * .28 * close );
+vec3 stone = vec3( .285, .268, .238 ) * ( .66 + .60 * wide.g + ( fine.r - .5 ) * .28 * close );
 stone *= 1. - .07 * own * close;
-float joint = max( line( mod( m + .76, 1.52 ) - .76, .02, pm ), kind > 1.5 ? line( mod( o - .2, 1.5 ), .02, po ) : 0. );
+float joint = max( line( mod( m + .76, 1.52 ) - .76, .03, pm ), kind > 1.5 ? line( mod( o - .2, 1.5 ), .02, po ) : 0. );
 stone *= 1. - .5 * joint;
 if ( kind < 1.5 ) stone *= mix( .62, 1., smoothstep( -.2, .9, kind + ( wide.g - .5 ) ) ); // tire marks and dirt on the face
 diffuseColor.rgb = stone;`;
@@ -113,7 +113,7 @@ function paint(material, body, map, rough) {
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>' + HEAD + LINES)
       .replace('#include <color_fragment>', body).replace('#include <roughnessmap_fragment>', `float roughnessFactor = ${rough};`);
   };
-  material.customProgramCacheKey = () => 'phone-look:' + material.name + ':2';
+  material.customProgramCacheKey = () => 'phone-look:' + material.name + ':3';
   return material;
 }
 

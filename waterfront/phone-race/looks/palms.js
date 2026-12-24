@@ -58,7 +58,7 @@ export async function build({ scene, data, ground, shadows = true }) {
   const places = palmPlaces(data.race, crossings(data.race, data.curbs.segments, data.world.props));
   const matrix = new T.Matrix4(), turn = new T.Quaternion(), up = new T.Vector3(0, 1, 0), spot = new T.Vector3(), size = new T.Vector3();
   for (const p of places) { p.y = ground(p.x, p.z) - .12; p.matrix = new T.Matrix4().compose(spot.set(p.x, p.y, p.z), turn.setFromAxisAngle(up, p.turn), size.setScalar(p.size)); }
-  const leafy = dress(new T.MeshStandardMaterial({ name: 'phone-palm', side: T.DoubleSide, roughness: .55 }), shared, true);
+  const leafy = dress(new T.MeshStandardMaterial({ name: 'phone-palm', side: T.DoubleSide, roughness: .9, envMapIntensity: .5 }), shared, true);
   const shade = dress(new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, side: T.DoubleSide }), shared, false);
   let bytes = 0;
   const levels = LEVELS.map((level, i) => {
