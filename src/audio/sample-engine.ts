@@ -10,6 +10,7 @@
 // then the caller keeps its synthesised engine playing (waterfront/car-sound.mjs crossfades).
 // Road roar, tread, wind and tyre squeal come from road-layers.ts, as for the synthesised cars.
 
+import { glide } from "./glide.ts";
 import { RoadLayers, type RoadParams } from "./road-layers.ts";
 
 export interface EngineLoop {
@@ -246,7 +247,7 @@ export class SampleEngine {
   /** This frame's parameters, or null for silence (on foot, paused). */
   set(p: SampleEngineParams | null): void {
     const t = this.ctx.currentTime;
-    this.out.gain.setTargetAtTime(p ? 1 : 0, t, p ? 0.08 : 0.15);
+    glide(this.out.gain, p ? 1 : 0, t, p ? 0.08 : 0.15);
     if (!p) return;
     const s = this.engineSet;
     const mapped = mapRpm(fin(p.rpm, s.idleRpm), fin(p.idleRpm, s.idleRpm), fin(p.redlineRpm, s.redlineRpm), s);
@@ -258,14 +259,16 @@ export class SampleEngine {
     for (const [slots, level] of [[this.on, blend.on], [this.off, blend.off]] as const) {
       const g = loopGains(rpm, slots.map((x) => x.rpm));
       slots.forEach((x, i) => {
-        x.gain.gain.setTargetAtTime(g[i]! * level, t, RAMP_S);
-        x.src?.playbackRate.setTargetAtTime(loopRate(rpm, x.rpm) * pitch, t, RAMP_S);
+        const loud = g[i]! * level;
+        glide(x.gain.gain, loud, t, RAMP_S);
+        // (a silent loop turns with the others: one that waits with its pitch loses step, and the level jumps when it is heard again)
+        if (x.src) glide(x.src.playbackRate, loopRate(rpm, x.rpm) * pitch, t, RAMP_S);
       });
     }
     const rev = clamp((rpm - s.idleRpm) / (Math.min(s.maxRpm, s.redlineRpm) - s.idleRpm), 0, 1);
-    this.body.gain.setTargetAtTime(1.5 * (1 - rev) * load, t, RAMP_S * 2);
-    this.top.gain.setTargetAtTime(this.tuning.topDb - 3 + 3 * load + 3 * boost, t, RAMP_S * 2);
-    this.engineGain.gain.setTargetAtTime((Math.max(0, fin(p.engineGain, 0)) / UNITY_GAIN) * (1 + 0.25 * boost), t, RAMP_S);
+    glide(this.body.gain, 1.5 * (1 - rev) * load, t, RAMP_S * 2);
+    glide(this.top.gain, this.tuning.topDb - 3 + 3 * load + 3 * boost, t, RAMP_S * 2);
+    glide(this.engineGain.gain, (Math.max(0, fin(p.engineGain, 0)) / UNITY_GAIN) * (1 + 0.25 * boost), t, RAMP_S);
     this.road.set(p, t);
   }
 
