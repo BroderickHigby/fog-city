@@ -7,11 +7,9 @@ import { rows, showRange } from './eval.mjs';
 
 const KNOWN = new Set([
   // car handling (src/sim/race-driving.ts, reference-driving.ts, car.ts, suspension.mjs)
-  'race-braked-slide', 'rival-braked-slide', 'race-momentum-stopped', 'rival-momentum-stopped',
   'race-stop', 'rival-stop', 'race-corner-40', 'race-corner-60', 'rival-corner-40', 'rival-corner-60', 'rival-grip',
   'street-corner-40', 'street-corner-60', 'tip-over', 'rollover-slide',
-  'side-hit-push-20', 'side-hit-push-45', 'side-hit-spin-45', 'wall-5',
-  'street-tunnel-thin-wall', 'race-tunnel-thin-wall', 'rival-tunnel-thin-wall',
+  'side-hit-spin-45', 'wall-5',
 ]);
 
 const list = await rows();

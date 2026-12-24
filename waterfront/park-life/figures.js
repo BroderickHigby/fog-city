@@ -139,7 +139,7 @@ const SHOE = [[0, 0.043, 0.132, -0.035], [0.026, 0.047, 0.138, -0.035], [0.05, 0
 const BOOT = [[0, 0.043, 0.132, -0.035], [0.026, 0.047, 0.138, -0.035], [0.06, 0.044, 0.12, -0.026], [0.095, 0.04, 0.074, 0.014], [0.18, 0.042, 0.054, 0.03]];
 function shoeGeometry(skate) {
   const parts = [ringsGeometry(skate ? BOOT : SHOE, 8, { round: 0.8, shades: [0.55, 0.8, 1, 1, 0.75] })];
-  if (skate) for (const z of [-0.12, -0.04, 0.04, 0.11]) parts.push(tint(clean(new T.CylinderGeometry(0.03, 0.03, 0.08, 8).rotateZ(Math.PI / 2).translate(0, -0.015, z)), [0.16, 0.12, 0.14]));
+  if (skate) for (const z of [-0.12, -0.04, 0.04, 0.11]) parts.push(tint(clean(new T.CylinderGeometry(0.03, 0.03, 0.08, 5).rotateZ(Math.PI / 2).translate(0, -0.015, z)), [0.16, 0.12, 0.14]));
   return merge(parts);
 }
 

@@ -79,6 +79,19 @@ test('the player paint also takes the marks: colour, roughness and clear coat', 
   assert.notEqual(paint.customProgramCacheKey(), streetShine(new T.MeshPhysicalMaterial()).customProgramCacheKey());
 });
 
+test('one car can have its own street light, and the other cars keep the shared one', () => {
+  const uniform = (look) => {
+    const m = streetShine(new T.MeshPhysicalMaterial({ clearcoat: 1 }), null, look), shader = physical();
+    m.onBeforeCompile(shader, null);
+    return [shader.uniforms.fcShine, m.customProgramCacheKey()];
+  };
+  const [own, ownKey] = uniform([6.5, .5, 3.4, .92]), [shared, key] = uniform();
+  assert.deepEqual(own.value.toArray(), [6.5, .5, 3.4, .92]);
+  assert.notEqual(shared, own);
+  assert.equal(uniform()[0], shared);
+  assert.equal(ownKey, key, 'both use one shader program');
+});
+
 test('flying bits: none for a light touch, never over the pool, all gone and hidden after their life', () => {
   const bits = createBits(null);
   assert.equal(bits.burst(0, 0, 0, BITS.from - .1, [0, 0], [1, 0]), 0);

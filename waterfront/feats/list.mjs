@@ -47,11 +47,11 @@ export const FEATS = Object.freeze([
   // ---------------------------------------------------------------- Sights: a place at a time of day (V, or Weather in the menu)
   F('sights', 'sky-fog-fare', 'Fog runner', 75, 'A fare finished in the marine fog.', 'Set the weather to Marine fog, then take a fare.'),
   F('sights', 'sky-coit-night', 'Coit after dark', 100, 'Up to Coit Tower at night.', 'Set the weather to Night and drive up Telegraph Hill Blvd.'),
-  F('sights', 'sky-gg-dusk', 'Bridge at sundown', 125, 'The south end of the Golden Gate Bridge at dusk.', 'Set the weather to Wet dusk or Blue hour, then drive onto the bridge.'),
+  F('sights', 'sky-gg-dusk', 'Bridge at sundown', 125, 'The south end of the Golden Gate Bridge at sundown.', 'Set the weather to Golden hour, Wet dusk or Blue hour, then drive onto the bridge.'),
   F('sights', 'sky-peaks-fog', 'Above the fog', 100, 'Twin Peaks in the marine fog.', 'Set the weather to Marine fog, then drive up out of it to the top.'),
   F('sights', 'sky-dawn-beach', 'Dawn patrol', 75, 'The Great Highway in the early morning.', 'Set the weather to Early morning, then drive out to Ocean Beach.'),
   F('sights', 'sky-night-relics', 'Night hunter', 200, 'Three relics found in one night.', 'Set the weather to Night and hunt: three before it changes.', { goal: 3, unit: 'relics tonight' }),
-  F('sights', 'sky-all-weather', 'All-weather cabbie', 200, 'A fare in each of the six weathers.', 'Change the weather with V between fares.', { goal: 6, unit: 'weathers' }),
+  F('sights', 'sky-all-weather', 'All-weather cabbie', 200, 'A fare in each of the seven weathers.', 'Change the weather with V between fares.', { goal: 7, unit: 'weathers' }),
   // ---------------------------------------------------------------- Flow: a banked chain (the flow event)
   F('flow', 'flow-x3', 'On a roll', 50, 'A ×3 chain banked.', 'Chain five moves in free roam: near misses, drifts, air, speed.'),
   F('flow', 'flow-x5', 'Five alive', 150, 'A ×5 chain banked.', 'Fourteen moves in one chain, then let it bank.'),

@@ -8,6 +8,8 @@
 // Headings are relative to car.heading, compass convention (0 = the cab's forward, +PI/2 = the
 // cab's right). Times are seconds on the shared animation timeline from the start of the boarding or alighting.
 
+import { doorIn, doorOut } from './door-times.mjs';
+
 // ---------------------------------------------------------------- the door, from cab.glb
 /**
  * cab.glb node `door_RR` (waterfront/assets/cab/README.md): the hinge on the front shut line,
@@ -34,7 +36,6 @@ export const DOOR = Object.freeze({
  * - lever: the inside release lever (brightwork at x -0.153, y 0.47, z 0.09). From inside.
  */
 export const GRIPS = Object.freeze({
-  belt: Object.freeze({ p: [-0.045, 0.665, 0.36], x: [-1, 0, 0], y: [0, -1, 0] }),
   handle: Object.freeze({ p: [0.012, 0.515, 0.5], x: [0, -0.15, -0.989], y: [-1, 0, 0] }),
   edgePush: Object.freeze({ p: [-0.075, 0.62, 0.815], x: [0, 1, 0], y: [0, 0, -1] }),
   edge: Object.freeze({ p: [-0.075, 0.62, 0.815], x: [1, 0, 0], y: [0, 0, -1] }),
@@ -100,9 +101,6 @@ const BOARD_PHASES = Object.freeze([
   [6.3, 'close'], // the right hand pulls the door shut by its armrest
   [7.13, 'settle-seat'], // let go, and settle into the occupants' seated pose
 ]);
-
-export const VAULT = Object.freeze({ duration: 2.5, playbackRate: 1.18 });
-export const VAULT_OUT = Object.freeze({ duration: 1.85, playbackRate: 1 });
 
 export const BOARD = Object.freeze({
   /** Where the walker stops (feet centre, cab frame): beside the shut door, behind its handle. */
@@ -186,9 +184,11 @@ export function boardPhase(t) {
 export function alightPhase(t) {
   return t >= ALIGHT.duration ? 'walking' : phaseOf(ALIGHT.phases, t);
 }
-/** The door fraction for a mode ('board' | 'alight') at t, or null for no mode. */
+/** The door fraction for a mode ('board' | 'alight' | 'door-in' | 'door-out') at t, or null for no mode. */
 export function doorFor(mode, t) {
-  return mode === 'vault' || mode === 'vault-out' ? 0 : mode === 'board' ? boardDoor(t) : mode === 'alight' ? alightDoor(t) : null;
+  if (mode === 'door-in') return doorIn(t);
+  if (mode === 'door-out') return doorOut(t);
+  return mode === 'board' ? boardDoor(t) : mode === 'alight' ? alightDoor(t) : null;
 }
 /** True when the time step (t0, t1] crosses the event time `at` (for one-shot sounds). */
 export function crossed(t0, t1, at) {

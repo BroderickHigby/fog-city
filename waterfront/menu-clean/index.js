@@ -62,7 +62,7 @@ body.sticky-finish #act-hint { display: none; } /* (the one-time F hint never co
 #options .mc-pause-name .row > button { flex: 0 0 auto; width: auto; padding: 0 14px; }
 #options .mc-pause-name input { flex: 1 1 auto; width: auto; min-width: 0; height: 42px; padding: 0 10px; color: #f8f1df; background: #233337; border: 1px solid #85928c77; border-radius: 4px; font: inherit; font-size: 15px; font-weight: 600; }
 #options .mc-pause-name .opt-note { margin: 0; min-height: 1em; }
-#options .mc-time-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+#options .mc-time-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 #options .mc-time-row button { justify-content: center; padding: 0 4px; font-size: 13px; }
 #options .mc-time-row button[aria-pressed="true"] { box-shadow: inset 0 -3px 0 var(--gold, #f7c774); }
 #options .mc-fold { gap: 6px; }
@@ -334,12 +334,12 @@ function attachPauseName($) {
 // ------------------------------------------------------------ the short pause menu
 /**
  * The pause menu, short (owner, 2026-12-03: "there's too many buttons", "I want it to be daytime"): the time
- * of day is one tap at the top (Morning, Day, Dusk, Night: the game's own Weather choice, which stays under
+ * of day is one tap at the top (Morning, Day, Golden, Dusk, Night: the game's own Weather choice, which stays under
  * Settings with the rest), Drive keeps the four things a driver reaches for, and everything else folds into
  * "More", "Radio host" and "Controls". Nothing is deleted and every node keeps its listeners: this only moves
  * nodes, again each time the menu opens, so a button another module adds later is folded too.
  */
-export const PAUSE_TIMES = Object.freeze([['morning', 'Morning'], ['clear', 'Day'], ['dusk', 'Dusk'], ['night', 'Night']]);
+export const PAUSE_TIMES = Object.freeze([['morning', 'Morning'], ['clear', 'Day'], ['golden', 'Golden'], ['dusk', 'Dusk'], ['night', 'Night']]);
 /** Stays on the front of the pause menu, by id; MORE folds away in this order. */
 export const PAUSE_MORE = Object.freeze(['ride', 'recover', 'restart', 'waterfront-route', 'fly-drive', 'album-menu', 'album-menu-photo', 'qa-ride-menu', 'street-view']);
 export const PAUSE_RADIO_FOLD = Object.freeze(['host-voice', 'radio-host']);

@@ -109,6 +109,30 @@ PRESETS.morning = {
   fog: { density: .00013 },
 };
 
+// Golden hour: the sun nine degrees up in the west, about an hour before it sets. It comes down the east-west
+// streets and along the waterfront, warms every wall that faces it and throws shadows a block long; the sky
+// overhead is still blue. Dry roads and dark lamps, unlike the wet dusk after it.
+PRESETS.golden = {
+  ...PRESETS.clear,
+  sun: { azimuth: 281, elevation: 9, color: '#ffc27c', intensity: 3.5, disc: 40, radius: .38 },
+  hemi: { sky: '#9db4d8', ground: '#8f7152', intensity: 1.42 },
+  envIntensity: .48,
+  sky: {
+    zenith: '#2f5597', mid: '#6d93c0', horizon: '#aeb6c0', horizonSun: '#f3cd92',
+    haze: '#a3b6ca', hazeSun: '#f5d9a8', warmPow: 2.4, stops: [5, 24],
+    glow: { tint: '#ffcf8c', wide: .36, mid: .7, tight: 3.2 }, band: [0, 1.4], ground: '#4b4640',
+  },
+  clouds: {
+    ...PRESETS.clear.clouds,
+    low: { cover: .24, altitude: 1500, softness: .2, opacity: .92, lit: '#ffe0b0', shade: '#7f86a3' },
+    high: { cover: .3, altitude: 8300, softness: .3, opacity: .5, lit: '#ffe2ba', shade: '#a9afc6' },
+    bank: { ...PRESETS.clear.clouds.bank, color: '#e6cfae', rim: .6 },
+  },
+  fog: { density: .00015 },
+  water: { ...PRESETS.clear.water, deep: '#1a3f4c', spec: 1.5, haze: 11000 },
+  land: { visibility: 34000, hazeHeight: 150, lowBoost: .75, fogScale: .3 },
+};
+
 // Cool diffuse skylight after sunset. Warm windows and streetlights carry the street
 // scene while a narrow pink band still marks the western horizon.
 PRESETS['blue-hour'] = {
@@ -162,6 +186,7 @@ PRESETS.night = {
 export const WEATHER_CHOICES = Object.freeze({
   morning: {label:'Early morning', lamps:'clear', pavement:'clear', roadFilm:0},
   clear: {label:'Clear afternoon', lamps:'clear', pavement:'clear', roadFilm:0},
+  golden: {label:'Golden hour', lamps:'clear', pavement:'clear', roadFilm:0},
   dusk: {label:'Wet dusk', lamps:'dusk', pavement:'dusk', roadFilm:1},
   'blue-hour': {label:'Blue hour', lamps:'dusk', pavement:'clear', roadFilm:0},
   night: {label:'Night', lamps:'dusk', pavement:'clear', roadFilm:0},
