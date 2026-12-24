@@ -23,12 +23,16 @@ export function createLoot(env, { most = 24, reach = LOOT.reach } = {}) {
   const block = env.actors.coins.take(most);
   if (!block) return null;
   const coins = new Array(most).fill(null);
-  let next = 0, picked = 0, note = 0, since = Infinity, t = 0;
+  let picked = 0, note = 0, since = Infinity, t = 0;
   const loot = {
     picked: 0, left: 0,
     drop(x, y, z, { vx = 0, vy = 0, vz = 0, cents = LOOT.cents, size = 1 } = {}) {
       let i = coins.indexOf(null);
-      if (i < 0) i = next++ % most; // (more than there are: the oldest goes)
+      if (i < 0) { // (more than there are: the oldest goes, but none that is on its way into the car)
+        i = 0;
+        for (let k = 1; k < most; k++) if (coins[i].pull || (!coins[k].pull && coins[k].age > coins[i].age)) i = k;
+        if (coins[i].pull) return;
+      }
       coins[i] = { x, y, z, vx, vy, vz, cents, size, age: 0, rest: false, pull: 0, a: env.rand() * 6 };
     },
     step(dt, car) {
