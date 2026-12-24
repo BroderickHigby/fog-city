@@ -13,6 +13,7 @@ const BANK = 0.9;      // steepest cut or fill behind the sidewalk
 const REACH = [18, 26]; // the bank has met the old ground by here, metres past the sidewalk
 const TILT = 0.05;     // steepest crossfall away from a junction
 const SIGMA = 9;       // smoothing along the street, metres
+const ROUND = 4;       // rounds the corners of the centreline, metres
 const STEP = 1;
 
 const { world, roads } = await loadRaceCity();
@@ -122,6 +123,25 @@ for (const e of roads.edges) if (!included.has(e.id) && !e.pedestrian && !e.tunn
 }
 for (const tile of world.tiles) for (const b of tile.buildings) into(...box(b.footprint, 5), 'buildings', b.footprint);
 
+// The street's own surface at a point. The centreline is a polyline: inside a bend the nearest
+// point on it jumps from one leg to the next, metres of hill at once, so the surface is averaged
+// over a small round patch (which leaves a plane as it is).
+const PATCH = [];
+for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) if (i * i + j * j <= 10) PATCH.push([i * ROUND / 1.5, j * ROUND / 1.5, Math.exp(-(i * i + j * j) / 4.5)]);
+function surface(r, x, z) {
+  let sum = 0, weight = 0;
+  for (const [dx, dz, w] of PATCH) {
+    const p = project(r.e.points, r.cum, x + dx, z + dz), most = r.half + WALK + 2 * ROUND;
+    const reach = v => Math.max(-most, Math.min(most, v));
+    if (p.beyond) { // past the end of a street its junction's plane carries on
+      const node = nodes.get(p.s ? r.e.b : r.e.a), end = r.e.points.at(p.s ? -1 : 0);
+      sum += w * (node.y + node.gx * reach(x + dx - end[0]) + node.gz * reach(z + dz - end[1]));
+    } else sum += w * (read(r.c, r, p.s) + reach(p.d) * read(r.m, r, p.s));
+    weight += w;
+  }
+  return sum / weight;
+}
+
 function graded(x, z) {
   const near = cells.get(key(x, z)), old = base(x, z);
   if (!near || groundWater(world, x, z)) return old;
@@ -129,8 +149,7 @@ function graded(x, z) {
   for (const r of near.roads) {
     const p = project(r.e.points, r.cum, x, z), edge = p.dist - r.half, past = Math.max(0, edge - WALK);
     if (past > REACH[1]) continue;
-    // (past the end of a street its junction's plane carries on)
-    const road = read(r.c, r, p.s) + Math.max(-r.half - WALK, Math.min(r.half + WALK, p.beyond ? 0 : p.d)) * read(r.m, r, p.s);
+    const road = surface(r, x, z);
     const limit = BANK * past;
     let y = road + Math.max(-limit, Math.min(limit, old - road));
     let hold = 1 - smoothstep(...REACH, past);
@@ -142,7 +161,7 @@ function graded(x, z) {
     }
     y = old + hold * (y - old);
     const share = 1 / (.4 + Math.max(0, edge + 1)) ** 3;
-    sum += share * y; weight += share; level = Math.min(level, edge); lane ||= edge < .8;
+    sum += share * y; weight += share; level = Math.min(level, edge); lane ||= edge < 3.6; // (a lattice cell across)
   }
   if (!weight) return old;
   let keep = 1;
