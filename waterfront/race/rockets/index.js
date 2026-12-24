@@ -32,6 +32,8 @@ export const ROCKETS = Object.freeze({
   resting: Object.freeze({ big: 12, small: 4 }),
   /** s after a race (no wreck or rocket left) before its drawing is given back. */
   release: 12,
+  /** s until the race asks for the physics engine again after its download was lost. */
+  retry: 5,
   /** The player's car, thrown by a blast: share of the kick taken as lift, the most roll rate (rad/s). */
   player: Object.freeze({ lift: .7, roll: 5.5 }),
   /** Courses run without rockets: the opening race teaches driving first (the ten-minute first loop). ?rockets=all arms them there too. */
@@ -60,7 +62,10 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
   function want() {
     if (wanting) return;
     wanting = true;
-    loadEngine().catch((e) => console.warn('Rockets: physics engine', e?.message ?? e));
+    loadEngine().catch((e) => {
+      console.warn('Rockets: physics engine', e?.message ?? e);
+      setTimeout(() => { wanting = false; }, ROCKETS.retry * 1000); // (then the race asks for it again)
+    });
   }
   function wreckWorld() {
     if (wrecks) return wrecks;
