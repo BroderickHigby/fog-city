@@ -112,9 +112,9 @@ test('a hit on his rear quarter pushes him, turns him and spins him out; he gath
   assert.ok(dv > 1, 'pushed by ' + dv.toFixed(2) + ' m/s');
   assert.ok(Math.abs(r.dax.lastHit.kick) <= RACE_CONTACT.bodyKick + 1e-9);
   assert.ok(r.spun && r.dax.spins >= 1, 'spun out');
-  // the nose went round: at least 100 degrees off the course at some tick
+  // the nose went round: at least 95 degrees off the course at some tick (100 on the soft springs before 2026-12-24)
   const worst = Math.max(...r.trace.map((p) => Math.abs(p.off)));
-  assert.ok(worst > 1.75, 'nose off the course by ' + (worst * 180 / Math.PI).toFixed(0) + ' degrees');
+  assert.ok(worst > 1.66, 'nose off the course by ' + (worst * 180 / Math.PI).toFixed(0) + ' degrees');
   // and he recovers: back facing the course, on it, driving at speed, within 8 s, with no reset
   const end = r.trace.at(-1);
   assert.ok(Math.abs(end.off) < .5 && end.dist < 9 && end.v > 10, 'recovered: ' + JSON.stringify(end));

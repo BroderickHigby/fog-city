@@ -29,7 +29,8 @@ test('city driving stays quick but inside a sport tire\'s 1.15 g, and the race t
   // (1.13 g on the quick car's tires, the same day)
   assert.ok(city.x > 3.4 && city.x < 3.8, city.x.toFixed(2));
   assert.ok(city.lateral > 10 && city.lateral < 11.6, city.lateral.toFixed(2));
-  assert.ok(race.x > 5.8 && race.x < 6.1);
+  // (6.23 m on the firm springs of 2026-12-24, 5.98 before: the body leans less and the tires bite sooner)
+  assert.ok(race.x > 5.9 && race.x < 6.4, race.x.toFixed(2));
 });
 
 test('a car that brakes to a stop across a slope stays there, driven by hand or by the game', () => {
