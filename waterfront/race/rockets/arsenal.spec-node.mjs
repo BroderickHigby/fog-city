@@ -120,3 +120,11 @@ test('after a blast on his car the player is spared: no rival aims at him, and t
   assert.equal(run([at('race:kit', 40), at('player', 0)], true), 0);
   assert.ok(run([at('race:kit', 40), at('race:moss', 0)], true) > 0);
 });
+
+test('a car whose place or speed is no number fires no rocket, draws none and moves no other car', () => {
+  const lost = [car('race:dax', NaN, NaN, NaN, { speed: NaN }), car('race:moss', 0, 40, 0, { speed: NaN })], me = car('player', 0, 0), hana = car('race:hana', 1, -45);
+  const { events, blasts } = run(createArsenal({ seed: 4 }), (i) => ({ dt: 1 / 60, cars: [...lost, me, hana], racing: true, ground: () => 0, fire: i % 600 === 0 ? { player: true } : {}, rivals: ['race:dax', 'race:moss', 'race:hana'] }), 60 * 60);
+  assert.ok(events.some((e) => e.type === 'burst'), 'the player still fires');
+  assert.ok(events.every((e) => e.by === undefined || !lost.some((c) => c.key === e.by)), 'the lost cars do not');
+  for (const b of blasts) assert.ok([b.kick.x, b.kick.y, b.kick.z, b.spin.x, b.spin.y, b.spin.z].every(Number.isFinite), JSON.stringify(b));
+});

@@ -193,4 +193,8 @@ test('the spread: the first five race on, the rest part round an average driver,
   assert.equal(tierPace(1, 1000, on), SPREAD.least);
   const it = { tier: 1, d: { progress: { best: 960 } } }, drive = { leadM: 0, speed: 20, left: 1000 };
   assert.deepEqual(rivalDrive({ start: 0 }, it, { ...drive, spread: off }), rivalDrive({ start: 0 }, it, drive));
+  // Dax stands in the list without a tier (index.js fieldStep): he drives as before, at a pace that is a number
+  const dax = { d: it.d };
+  assert.deepEqual(rivalDrive({ start: 0 }, dax, { ...drive, spread: on }), rivalDrive({ start: 0 }, dax, drive));
+  assert.ok(Number.isFinite(rivalDrive({ start: 0 }, dax, { ...drive, spread: on }).pace));
 });

@@ -371,7 +371,9 @@ export const leaderGone = (course, list) => list.reduce((m, it) => Math.max(m, i
 /** A rival's share of its pace in the spread: its `tier` (0 the fastest to 1) and the metres it has `gone`. */
 export function tierPace(tier, gone, { on, share, leader }) {
   const S = SPREAD, u = (tier - S.first) / (1 - S.first);
-  if (u <= 0 || on <= 0) return 1;
+  // (Dax is in no rank and has no tier: he races as he always did. His pace became NaN here, then his car, and 3 s after
+  // his next rocket every car near it with the player's: the game stopped in 2 of 6 bot races, 2026-12-24)
+  if (!(u > 0) || on <= 0) return 1;
   const place = u < S.level ? 1 + (share - 1) * u / S.level : share * (1 - (1 - S.last) * (u - S.level) / (1 - S.level));
   // (`keeps`: the share of his pace that holds him at that place)
   const pace = Math.max(S.least, Math.min(1, place * S.keeps - S.gain * (gone / leader - place)));

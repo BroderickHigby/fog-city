@@ -69,6 +69,7 @@ export function seq(seed) {
 
 const fwd = (heading) => ({ x: Math.sin(heading), z: -Math.cos(heading) });
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const placed = (c) => Number.isFinite(c.x + c.z + c.heading + (c.speed ?? 0));
 
 /** A launcher: { rounds, most, reload (s to the next round), gap (s to the next launch) }. */
 export const launcher = (kind) => ({ rounds: ROCKET[kind].rounds, most: ROCKET[kind].most, reload: ROCKET[kind].reload, gap: 0, kind });
@@ -134,7 +135,8 @@ function crosses(p, q, c) {
  * blasts: [{ key, outcome: 'explode' | 'flip' | 'shove', kick: { x, y, z } (m/s), spin: { x, y, z } (rad/s), by }] }.
  */
 export function stepArsenal(a0, ctx) {
-  const dt = ctx.dt ?? 1 / 60, cars = ctx.cars ?? [], events = [], blasts = [];
+  // (a car whose place is no number neither fires nor is a target: its rocket would burst nowhere and move every car there is)
+  const dt = ctx.dt ?? 1 / 60, cars = (ctx.cars ?? []).filter(placed), events = [], blasts = [];
   const rand = seq((a0.rand + a0.tick * 2654435761) >>> 0);
   let a = { ...a0, tick: a0.tick + 1, racingTicks: (a0.racingTicks ?? 0) + (ctx.racing ? 1 : 0), launchers: { ...a0.launchers } };
   // (launchers reload and cool)
