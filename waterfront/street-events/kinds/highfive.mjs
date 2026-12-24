@@ -13,6 +13,7 @@ export const FIVE = Object.freeze({
   beside: 1.25, // from the side of a car that keeps its lane to the middle of a robot (m)
   reach: 2.15, // so near the car's side a hand reaches it: a hop to the side if need be (m)
   door: 1.1, // the slap falls when this place of the car, so far ahead of its middle, is at the robot (m)
+  parked: 2.2, // a car parked at the curb takes so much of the street (m)
   size: 1.2, hand: 1.6, shoulder: 0.74, kg: 14, // the robot, its hand, the height of its shoulder (m)
   each: 100, all: 500, // cents
   near: 17, far: 4.5, // a hand keeps its size on the screen from 17 m on, up to so much bigger than it is
@@ -42,18 +43,31 @@ export const spinAt = (t) => FIVE.spins * 2 * Math.PI * ease(t / FIVE.spinS);
 /** How high a robot is off the ground `t` seconds after its slap: two hops, the second one smaller (m). */
 export const hopAt = (t) => (t < 0 || t > 0.95 ? 0 : t < 0.5 ? FIVE.hop * Math.sin((t / 0.5) * Math.PI) : FIVE.hop * 0.45 * Math.sin(((t - 0.5) / 0.45) * Math.PI));
 
+/**
+ * How far to the right of the street's line the row stands (m), or null when there is no room for it: on the left of where the
+ * player drives now (in the lane they keep, on a wide street the outer one too), clear of whoever is parked at the curb.
+ */
+export function lineFor(route, s, car = null) {
+  const { width, oneway } = route.street(s), lane = route.lane(s), room = width / 2 - FIVE.parked, side = CAR.halfWidth + FIVE.beside;
+  const here = car ? route.nearest(car.x, car.z).d : lane, mine = Math.max(oneway ? -room + CAR.halfWidth : lane, Math.min(room - CAR.halfWidth, here));
+  const off = mine - side;
+  return Math.abs(off) + SIZE[0] / 2 < room ? off : Math.abs(lane - side) + SIZE[0] / 2 < room ? lane - side : null;
+}
+
 let serial = 0;
 export const highfive = Object.freeze({
   id: 'highfive', size: 'small', family: 'close', weight: 1.1, along: false,
   needs: Object.freeze({ width: 8, slopeMost: 0.08, clear: Object.freeze([30, 50]), room: 60, tall: 3 }),
   start(env, at) {
-    const { route, s } = at, N = FIVE.robots, key = 'street-five-' + ++serial + '-';
+    const { route, s } = at, N = FIVE.robots, off = lineFor(route, s, env.car()), key = 'street-five-' + ++serial + '-';
+    if (off === null) return null;
+    const row = Array.from({ length: N }, (_, i) => {
+      const p = route.at(s + i * FIVE.apart, off);
+      return { key: key + i, kind: 'street-robot', x: p.x, z: p.z, y: env.ground(p.x, p.z), yaw: Math.PI - p.heading, kg: FIVE.kg, size: SIZE, heading: p.heading, side: 1, arm: 1, hit: null, way: 1, lunge: 0, down: false, up: null };
+    });
+    if (row.some((r) => env.blocked(r.x, r.z, 0.6))) return null;
     const bodies = env.actors.robots.take(N), hands = bodies && env.actors.hands.take(N);
     if (!hands) { bodies?.free(); return null; }
-    const row = Array.from({ length: N }, (_, i) => {
-      const a = s + i * FIVE.apart, p = route.at(a, route.lane(a) - CAR.halfWidth - FIVE.beside);
-      return { key: key + i, kind: 'street-robot', x: p.x, z: p.z, y: env.ground(p.x, p.z), yaw: Math.PI - p.heading, kg: FIVE.kg, size: SIZE, heading: p.heading, side: 1, arm: 0, hit: null, way: 1, lunge: 0, down: false, up: null };
-    });
     const mid = { x: (row[0].x + row[N - 1].x) / 2, z: (row[0].z + row[N - 1].z) / 2 }, half = ((N - 1) / 2) * FIVE.apart;
     const items = row.map(({ key: k, kind, x, y, z, yaw, kg, size }) => ({ key: k, kind, x, y, z, yaw, kg, size }));
     row.forEach((_, i) => hands.tint(i, COLORS[i % COLORS.length]));
@@ -62,7 +76,7 @@ export const highfive = Object.freeze({
     env.traffic.scene(row);
     const meeting = createMeeting({ sees: () => env.places.sees(env.car(), mid, 2.5), reach: half + 5 });
     /** Robot i has had its high five. */
-    function slap(i, r) {
+    function slap(i, r, car) {
       r.hit = last = t;
       hands.tint(i, GOLD);
       env.sound.play(five(done++), r);
@@ -70,7 +84,9 @@ export const highfive = Object.freeze({
       if (done < N) return;
       env.pay.add(FIVE.all);
       env.sound.play(ALL);
-      env.actors.confetti.burst(r.x, r.y + 1.6, r.z, { n: 60, up: 8, out: 4 });
+      // (over the hood, and along with the car: at 40 mph the last robot is behind the player by now)
+      const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
+      env.actors.confetti.burst(car.x + sin * 6, car.y + 1.8, car.z - cos * 6, { n: 60, up: 7, out: 4, along: [sin * car.speed, -cos * car.speed] });
       env.crowd.loud(r.x, r.z);
     }
     return {
@@ -84,7 +100,7 @@ export const highfive = Object.freeze({
           if (!r.down && env.knocks.knocked(r.key)) { // (over it goes: that counts too)
             r.down = true; fallen++;
             env.sound.play(GIGGLE, r);
-            if (r.hit === null) slap(i, r); else last = t;
+            if (r.hit === null) slap(i, r, car); else last = t;
           }
           if (r.hit !== null) continue;
           const dx = r.x - car.x, dz = r.z - car.z, along = dx * sin - dz * cos, across = dx * cos + dz * sin;
@@ -94,7 +110,7 @@ export const highfive = Object.freeze({
           if (along > FIVE.door || along < -CAR.halfLength || Math.abs(across) > CAR.halfWidth + FIVE.reach || Math.abs(r.y - car.y) > 3) continue;
           r.way = car.speed * Math.cos(car.heading - r.heading) < 0 ? -1 : 1;
           r.lunge = Math.max(0, Math.abs(across) - CAR.halfWidth - FIVE.beside);
-          slap(i, r);
+          slap(i, r, car);
         }
         if (ended) return null;
         if (done && (how || (t - last > 0.7 && (done === N || (t - last > 1.6 && meeting.ahead < -half))))) { ended = true; return 'joined'; }
