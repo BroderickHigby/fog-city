@@ -160,13 +160,14 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
   for (const r of plan.rails) addRail(zones[zoneIndex(r.line[0][1])].metal, r);
   // benchModels: the street furniture kit draws plan.benches as textured GLB benches instead.
   if (!benchModels) for (const b of plan.benches) addBench(zones[zoneIndex(b.z)].solid, b.x, b.y, b.z, b.heading);
-  const labelRects = addNorthPierFronts(zones[0].solid, records, groundAt);
+  const pierPanes = low ? null : new Builder();
+  const labelRects = addNorthPierFronts(zones[0].solid, records, groundAt, pierPanes);
   const bulkheadLights={p:[],c:[]};
   const wingFinishes = {stucco: new Builder(), glass: new Builder(), floor: zones[0].deck};
   const glassStart = zones[0].metal.p.length / 3;
   labelRects.push(...addCentralBulkheads(zones[0].solid, records, groundAt, bulkheadLights, zones[0].metal, wingFinishes));
   const glassEnd = zones[0].metal.p.length / 3;
-  addNorthPierSides(zones[0].solid,records,groundAt);
+  addNorthPierSides(zones[0].solid,records,groundAt,pierPanes);
   const rooms = new RoomBuilder();
   for (const f of plan.facades) {
     const rect = addFacade(zones[zoneIndex(f.a[1])].solid, f, rooms);
@@ -195,6 +196,14 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
   if (pierOne && pierOneDeck) addPierOneShed(zones[0], pierOne, pierOneDeck.top, disposables);
   const pierSeven = records.get(PIER_SEVEN.id);
   if (pierSeven) addPierSeven(pierSeven, zones[0], plan, waterY, disposables);
+  if (pierPanes?.triangles) {
+    const geo = pierPanes.geometry(), glass = new T.MeshStandardMaterial({ name: 'north-pier-sash-panes', vertexColors: true, roughness: 0.09, metalness: 0.6, side: T.DoubleSide });
+    geo.computeBoundingBox();
+    const panes = new T.Mesh(geo, glass);
+    panes.name = 'north-pier-panes';
+    panes.receiveShadow = true;
+    zones[0].group.add(panes); zones[0].meshes.push(panes); disposables.push(geo, glass);
+  }
   for (const z of zones) {
     z.group.name = `south-waterfront-${z.id}`;
     for (const key of ['deck', 'solid', 'metal', 'cloth', 'glow']) {

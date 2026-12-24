@@ -57,6 +57,7 @@ import {surveyPier41WaterTile} from './pier41/water.mjs';
 import {replacePier41BuildingTile} from './pier41/building-records.mjs';
 import { replaceFerryArchTile } from './fishermans-wharf/ferry-arch-site.mjs';
 import { replacePier39EntranceTile } from './pier39/entrance-colliders.mjs';
+import { removeTreeTowers } from './presidio/tree-towers.mjs';
 import { westBluffBoundary, replaceHutTile } from './marine-drive/west-bluff-site.mjs';
 import { beachBoundary } from './aquatic-park/beach-access.mjs';
 import { dryWharfDecks } from './fishermans-wharf/sites.mjs';
@@ -163,7 +164,7 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
   }
   const gradedTiles = gradeNorthWaterfrontTiles(restoreMarinaHouseTiles(neighborhoodTiles.map(addFieldBuilding).map(smoothStreetTile).map(gradeTelegraphTile).map(gradePotreroTile).map(gradeLincolnTile)));
   yield;
-  const streetTiles = dryWharfDecks(correctStreetTiles(gradedTiles.map(tile=>splitPowerhouse(tile)).map(replaceMiraSite).map(correctBryantCollider).map(correctSomaCollider), replacedPortBuildings)).map(replacePier39EntranceTile).map(replaceFerryArchTile).map(replacePier41BuildingTile).map(surveyPier41WaterTile).map(replaceFranciscanTile).map(replacePier45ShedsTile).map(replaceHydePierTile).map(replaceHydeClubsTile).map(replaceHaslettTile).map(replaceTurnaroundTile).map(addMunicipalGate).map(tile=>replaceHutTile(tile,replacedPortBuildings));
+  const streetTiles = dryWharfDecks(correctStreetTiles(gradedTiles.map(tile=>splitPowerhouse(tile)).map(replaceMiraSite).map(correctBryantCollider).map(correctSomaCollider), replacedPortBuildings)).map(replacePier39EntranceTile).map(replaceFerryArchTile).map(replacePier41BuildingTile).map(surveyPier41WaterTile).map(replaceFranciscanTile).map(replacePier45ShedsTile).map(replaceHydePierTile).map(replaceHydeClubsTile).map(replaceHaslettTile).map(replaceTurnaroundTile).map(addMunicipalGate).map(tile=>replaceHutTile(tile,replacedPortBuildings)).map(tile=>removeTreeTowers(tile,replacedPortBuildings));
   yield;
   const fields = new Map(streetTiles.map(tile=>[tile.tileId,tile.ground]));
   const gates = bridgeGates(roads,(x,z)=>{

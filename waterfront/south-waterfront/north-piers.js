@@ -25,7 +25,9 @@ const CAFE_BLUE = [0.034, 0.119, 0.205];
 const STEEL = [0.26, 0.31, 0.32];
 const TIMBER = [0.20, 0.095, 0.075];
 
-function front(builder, record, pier, edgeNo, bays, grade, label, sideWall = false) {
+const hash = (n) => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
+
+function front(builder, record, pier, edgeNo, bays, grade, label, sideWall = false, glazing = null) {
   const ring = record.footprint;
   const a = ring[edgeNo], b = ring[(edgeNo + 1) % ring.length];
   const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -42,6 +44,32 @@ function front(builder, record, pier, edgeNo, bays, grade, label, sideWall = fal
   const quad = (lo, hi, low, high, offset, color) =>
     builder.quad(P(hi, low, offset), P(lo, low, offset), P(lo, high, offset), P(hi, high, offset), color);
   const detail = (lo, hi, low, high, color) => quad(lo, hi, low, high, .23, color);
+  /**
+   * A steel sash window: a frame that stands proud of the wall, thin bars, and one pane per light. Old
+   * panes sit a little crooked and differ in tone, so each one mirrors its own piece of sky. Without
+   * `glazing` (Low) it is one flat panel.
+   */
+  const sash = (lo, hi, low, high, offset, { pane = [.62, .56], bar = .022, frame = .07, color = STEEL } = {}) => {
+    if (!glazing) { quad(lo, hi, low, high, offset, GLASS); return; }
+    const cols = Math.max(1, Math.round((hi - lo) / pane[0])), rows = Math.max(1, Math.round((high - low) / pane[1]));
+    const w = (hi - lo) / cols, h = (high - low) / rows, face = offset + .035, rim = offset + .13;
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const id = Math.round(origin[0] * 7 + (lo + c * w) * 31 + (low + r * h) * 57), k = hash(id), lean = (hash(id + 3) - .5) * .022, tip = (hash(id + 9) - .5) * .022;
+      const shade = r === rows - 1 ? .62 : 1, milky = k > .93 ? 1.7 : 1;
+      const tone = [.30, .355, .365].map(v => v * (.72 + .5 * k) * shade * milky);
+      const l = lo + c * w, t = low + r * h;
+      glazing.quad(P(l + w, t, offset + lean), P(l, t, offset - lean), P(l, t + h, offset - lean + tip), P(l + w, t + h, offset + lean + tip), tone);
+    }
+    for (let c = 1; c < cols; c++) quad(lo + c * w - bar, lo + c * w + bar, low, high, face, color);
+    for (let r = 1; r < rows; r++) quad(lo, hi, low + r * h - bar, low + r * h + bar, face + .004, color);
+    // The frame, with the inner faces that show its depth.
+    for (const [a, b, y0, y1] of [[lo - frame, lo + frame, low - frame, high + frame], [hi - frame, hi + frame, low - frame, high + frame],
+      [lo + frame, hi - frame, low - frame, low + frame], [lo + frame, hi - frame, high - frame, high + frame]]) quad(a, b, y0, y1, rim, color);
+    builder.quad(P(lo + frame, low, offset), P(lo + frame, low, rim), P(lo + frame, high, rim), P(lo + frame, high, offset), color);
+    builder.quad(P(hi - frame, low, rim), P(hi - frame, low, offset), P(hi - frame, high, offset), P(hi - frame, high, rim), color);
+    builder.quad(P(hi, high - frame, offset), P(lo, high - frame, offset), P(lo, high - frame, rim), P(hi, high - frame, rim), color);
+    builder.quad(P(lo, low + frame, offset), P(hi, low + frame, offset), P(hi, low + frame, rim), P(lo, low + frame, rim), color);
+  };
   const wall = pier.wall;
   const modern = pier.face === 'terminal';
   const cafe = pier.face === 'cafe';
@@ -61,13 +89,13 @@ function front(builder, record, pier, edgeNo, bays, grade, label, sideWall = fal
     const interval = length/bays;
     for (let i=0; i<bays; i++) {
       const left = i*interval, right = left+interval;
-      quad(left+.12,right-.12,height*.61,height*.82,.21,GLASS);
-      for (let pane=1; pane<4; pane++) {
+      sash(left+.12,right-.12,height*.61,height*.82,.21);
+      if (!glazing) for (let pane=1; pane<4; pane++) {
         const x=left+pane*interval/4;
         quad(x-.055,x+.055,height*.61,height*.82,.24,STEEL);
       }
       if (modern) {
-        quad(left+.15,right-.15,.48,height*.57,.19,GLASS);
+        sash(left+.15,right-.15,.48,height*.57,.19,{pane:[1.5,1.7]});
       } else if (i%3 === 1) {
         quad(left+interval*.21,right-interval*.21,.15,height*.51,.22,STONE);
         quad(left+interval*.24,right-interval*.24,.19,height*.48,.24,[.23,.25,.24]);
@@ -92,19 +120,20 @@ function front(builder, record, pier, edgeNo, bays, grade, label, sideWall = fal
     const start = i * cell;
     if (modern) {
       // Broad curtain-wall panes, a recessed lower lobby and a deeper roof overhang.
-      detail(start + .12, start + cell - .12, height * .45, height - .68, GLASS);
-      for (let k = 1; k < 3; k++) {
+      sash(start + .12, start + cell - .12, height * .45, height - .68, .23, { pane: [1.4, 1.5] });
+      if (!glazing) for (let k = 1; k < 3; k++) {
         const bar = start + cell * k / 3;
         quad(bar - .026, bar + .026, height * .45, height - .68, .28, STEEL);
       }
-      detail(left, right, .55, height * .35, i % 3 === 2 ? STEEL : GLASS);
+      if (i % 3 === 2) detail(left, right, .55, height * .35, STEEL);
+      else sash(left, right, .55, height * .35, .23, { pane: [1.2, 2.4] });
       cornice(start, start + cell, height * .38, height * .42, .46, STEEL);
       continue;
     }
     if (cafe) {
       const top = height * .72, sill = Math.max(.64, height * .2);
       detail(left - .16, right + .16, sill - .10, top + .10, CAFE_BLUE);
-      quad(left, right, sill, top, .25, GLASS);
+      sash(left, right, sill, top, .25, { pane: [1.1, 2.2], color: CAFE_BLUE });
       quad(left, right, sill + .13, sill + .20, .27, TRIM);
       if (i % 3 === 0) quad(at - .038, at + .038, sill, top, .28, TRIM);
       cornice(left - .22, right + .21, top + .21, top + .39, .58, CAFE_BLUE);
@@ -139,16 +168,19 @@ function front(builder, record, pier, edgeNo, bays, grade, label, sideWall = fal
     }
     const sill = (museum || heritage) ? height * .14 : .8;
     const top = height * .52;
-    detail(left, right, sill, top, pier.face === 'freight' ? TIMBER : GLASS);
+    if (pier.face === 'freight') detail(left, right, sill, top, TIMBER);
+    else sash(left, right, sill, top, .23);
     if (pier.face === 'freight') {
       for (let y = sill + .25; y < top - .12; y += .42) quad(left, right, y, y + .03, .27, STONE);
     } else {
-      quad(at - .035, at + .035, sill, top, .28, STEEL);
-      quad(left, right, top * .72, top * .72 + .070, .27, STEEL);
-      cornice(left - .15, right + .15, sill - .09, sill + .025, .35, trim);
+      if (!glazing) {
+        quad(at - .035, at + .035, sill, top, .28, STEEL);
+        quad(left, right, top * .72, top * .72 + .070, .27, STEEL);
+      }
+      cornice(left - .15, right + .15, sill - .09 - (glazing ? .07 : 0), sill + (glazing ? -.05 : .025), glazing ? .42 : .35, trim);
     }
     const upper = Math.min(cell * .21, .85);
-    detail(at - upper, at + upper, height * .66, height * .78, GLASS);
+    sash(at - upper, at + upper, height * .66, height * .78, .23);
     const pilaster = Math.min(.25, cell * .1);
     if (i > 0 && heritage) quad(start - pilaster, start + pilaster, .42, height - .85, .32, trim);
     if (pier.face === 'ferry' && i % 2 === 0) cornice(left - .2, right + .2, top, top + .25, .74, [0.13, 0.19, 0.16]);
@@ -200,7 +232,8 @@ function front(builder, record, pier, edgeNo, bays, grade, label, sideWall = fal
   return { P, x: labelX, y: labelY, z: .39, w: labelW, h: labelH, text: pier.label };
 }
 
-export function addNorthPierFronts(builder, records, grade) {
+/** `glazing`: a second builder for the window panes, drawn as mirroring glass (not at Low). */
+export function addNorthPierFronts(builder, records, grade, glazing = null) {
   return PIERS.flatMap((pier, index) => {
     const record = records.get(NORTH_PIER_BUILDINGS[index]);
     if (!record) return [];
@@ -216,14 +249,14 @@ export function addNorthPierFronts(builder, records, grade) {
       // Keep the original bay allocation on the surrounding north pier fronts.
       if (pier.id === '0000010' && (edge === 15 || edge === 18)) return [];
       if (pier.id === '0000005' && (edge === 14 || edge === 16)) return [];
-      const label = front(builder, record, pier, edge, Math.max(1, Math.round(pier.bays * lengths[i] / total)), grade, edge === labelEdge);
+      const label = front(builder, record, pier, edge, Math.max(1, Math.round(pier.bays * lengths[i] / total)), grade, edge === labelEdge, false, glazing);
       return label ? [label] : [];
     });
   });
 }
 
 /** Service elevations along the recorded pier footprints, with clerestory bays and loading doors. */
-export function addNorthPierSides(builder, records, grade) {
+export function addNorthPierSides(builder, records, grade, glazing = null) {
   const finished = new Set();
   for (const [index,pier] of PIERS.entries()) {
     const record = records.get(NORTH_PIER_BUILDINGS[index]);
@@ -236,7 +269,7 @@ export function addNorthPierSides(builder, records, grade) {
         let skin=builder;
         if(pier.id==='0000005'&&edge===5)skin=behindPier17Canopy(builder);
         if(pier.id==='0000005'&&edge===2)skin=gableSideSkin(builder);
-        front(skin, record, pier, edge, Math.round(span/9), grade, false, true);
+        front(skin, record, pier, edge, Math.round(span/9), grade, false, true, skin === builder ? glazing : null);
       }
     });
     finished.add(pier.id);

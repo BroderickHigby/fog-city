@@ -120,6 +120,7 @@ import { loadFacadeTextures } from '../src/render/facade-textures.ts';
 import { NightLights } from '../src/render/lights.ts';
 import { markParkTerrain, projectParkOverview } from './golden-gate-park/terrain-material.js';
 import { parkShapes, tintParks } from '../src/render/parks.ts';
+import { NORTH_PIER_BUILDINGS } from './south-waterfront/north-piers.js';
 import { installSteepGround } from './landscape/steep-ground.mjs';
 import { createGroundCover, installNearCover, installFarCover } from './city/ground-cover.js';
 import { fcUniforms } from '../src/render/materials.ts';
@@ -452,7 +453,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
 
   air.attach(streamer, { foliage, ground: terrain.height, roads: options.roads, streetJson: options.streetJson, clearTreeSite: options.clearTreeSite });
   life.attach(streamer, { foliage });
-  streamer.hideFacadeDetails([cowellWarehouseId]);
+  // (the pier fronts bring their own trim: south-waterfront/north-piers.js)
+  streamer.hideFacadeDetails([cowellWarehouseId, ...NORTH_PIER_BUILDINGS]);
 
   // Landmarks: one shared model cache; the spawn's first, the rest after the spawn tiles.
   const registry = new ModelRegistry({
