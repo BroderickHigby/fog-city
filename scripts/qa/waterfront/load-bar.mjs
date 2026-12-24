@@ -104,7 +104,7 @@ await context.addInitScript(() => {
       const info = window.__fcLoadBar?.info();
       const frameTime = document.timeline?.currentTime;
       const then = info && typeof frameTime === 'number' ? window.__fcLoadBar.info(frameTime / 1000).shown : null;
-      samples.push([Math.round(performance.now()), +(1 + moved / (fill.offsetWidth || 1)).toFixed(4), info ? +info.shown.toFixed(4) : null, info ? +info.eta.toFixed(2) : null, then === null ? null : +then.toFixed(4)]);
+      samples.push([Math.round(performance.now()), +(1 + moved / (fill.offsetWidth || 1)).toFixed(4), info ? +info.shown.toFixed(4) : null, info ? +info.eta.toFixed(2) : null, then === null ? null : +then.toFixed(4), typeof frameTime === 'number' ? Math.round(frameTime) : null]);
     }
     if (!window.__barReadyAt || performance.now() - window.__barReadyAt < 1500) requestAnimationFrame(sample);
   };
@@ -173,15 +173,18 @@ try {
     const origin = (got.bar?.origin ?? 0) * 1000;
     const frame = got.readyAt - origin;
     const marks = Object.fromEntries(got.marks.map(([name, at]) => [name, at - origin]));
-    const before = got.samples.map(([ms, ...rest]) => [ms - origin, ...rest]).filter(([ms]) => ms >= 0 && ms <= frame);
+    const before = got.samples.map(([ms, seen, shown, eta, then, at = null]) => [ms - origin, seen, shown, eta, then, at === null ? null : at - origin]).filter(([ms]) => ms >= 0 && ms <= frame);
     // The line is judged by the model's own value (the fill follows it between frames, also while the
     // page is busy); the fill on screen is checked against the model, and must never go back.
-    let worst = 0, worstAt = 0, wentBack = 0, top = 0, stop = 0, movedAt = before[0]?.[0] ?? 0, movedFrom = before[0]?.[1] ?? 0, apart = 0;
-    for (const [ms, seen, shown, , then] of before) {
+    let worst = 0, worstAt = 0, wentBack = 0, top = 0, stop = 0, movedAt = before[0]?.[5] ?? before[0]?.[0] ?? 0, movedFrom = before[0]?.[1] ?? 0, apart = 0;
+    for (const [ms, seen, shown, , then, at] of before) {
       if (seen < top - 0.003) wentBack++;
-      // (a stop: the fill not 0.05 points on from where it last moved; a slow, steady fill moves less than that in one frame)
-      if (seen > movedFrom + 0.0005) { movedAt = ms; movedFrom = seen; }
-      stop = Math.max(stop, ms - movedAt);
+      // (a stop: the fill not 0.05 points on from where it last moved; a slow, steady fill moves less than that in one frame.
+      // Timed by the frame's own clock: the first frame after a long task can carry a time from before that task, and
+      // reads the fill where it was then, while the compositor moved it on screen: that is no stop.)
+      const when = at ?? ms;
+      if (seen > movedFrom + 0.0005) { movedAt = when; movedFrom = seen; }
+      stop = Math.max(stop, when - movedAt);
       top = Math.max(top, seen);
       const model = then ?? shown;
       if (model !== null) apart = Math.max(apart, Math.abs(seen - model));

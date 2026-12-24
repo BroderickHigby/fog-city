@@ -177,8 +177,13 @@ await build({
             // Keep the same direct fetch as the collision pack. The game's
             // district loader defers unrecognised binaries until after play.
             const get = window.fetch.bind(window);
+            // The street records come with the street pack, at Play Online: the world is built in one long
+            // task once both are in, and then runs while the taxi and the rest of the start still download.
+            // Asked for when the game began (after its 1.7 MB script), they came last but one, and on a slow
+            // processor that task then waited for them (2026-12-24, cloud at 12 Mbps: 'world' 1.2 s later).
+            const tables = inflate(get('./assets/${tableName}'), ${encoded.length}, 'assets/${tableName}');
             window.__fcOpeningExtras = () => ({
-              tables: inflate(get('./assets/${tableName}'), ${encoded.length}, 'assets/${tableName}'),
+              tables,
               // The other street tiles and records: asked for at the city mark, or at once by starts away from the Ferry Building.
               rest: late('${restName}', ${restColliders.length}),
               restTables: late('${restTableName}', ${restTables.length}),
