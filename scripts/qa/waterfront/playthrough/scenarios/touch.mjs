@@ -200,6 +200,8 @@ function goldenPath(name) {
         await s.until('the rider to walk off', (v) => v.fare.phase !== 'drop' && !['boarded', 'exiting', 'alighting'].includes(v.fare.passenger), { sim: 60 });
         await s.goal({ kind: 'idle' });
         const before = s.last.fare.tripId;
+        // (the loop's results card covers the street until the player chooses: "Race again" or "Keep driving")
+        await s.hands.tap('.sticky-card button', { text: 'Keep driving', must: false });
         await s.hands.tap('#hail');
         const v = await s.until('a new booking', (v) => v.fare.phase === 'pickup' && v.fare.tripId !== before, { sim: 30 });
         return { pickup: v.fare.booking.pickup, drop: v.fare.booking.drop };
@@ -512,17 +514,37 @@ function layout(name) {
         const c = await s.hands.look('racing, turned back');
         return { problems: a.length + b.length + c.length };
       });
-      await s.step('A fare and its card on the same device', async () => {
-        // (a race takes no fare, and "Restart drive" is the Menu's only way out of one; then the fare's own panel and the meter show)
-        const open = async () => { if (!(await s.view()).menuOpen) { await s.hands.tap('#menu'); await s.until('the Menu', (v) => v.menuOpen, { sim: 5, wall: 30 }); } };
-        await open();
+      const openMenu = async () => { if (!(await s.view()).menuOpen) { await s.hands.tap('#menu'); await s.until('the Menu', (v) => v.menuOpen, { sim: 5, wall: 30 }); } };
+      await s.step('The list of races opens, and a phone player gets out of it again without a race', async () => {
+        // ("Restart drive" is the Menu's only way out of a race)
+        await openMenu();
         if ((await s.view()).race.phase !== 'idle') {
           await s.quiet('moved', 6);
           await s.hands.tap('#restart');
           await s.until('no race', (v) => v.race.phase === 'idle', { sim: 10, wall: 60 });
           await s.pass(1);
         }
-        await open();
+        if ((await s.view()).menuOpen) await s.hands.tap('#menu', { must: false });
+        await s.goal({ kind: 'brake' });
+        await s.until('the car to stand', (v) => Math.abs(v.car.speed) < .5, { sim: 15 });
+        await s.goal({ kind: 'idle' });
+        const listed = () => s.eval(() => { const list = document.getElementById('race-courses'); return Boolean(list && !list.hidden); });
+        await s.hands.tap('#race-start');
+        await s.pass(.5);
+        if (!(await listed())) throw new StepFailed('A tap on the race button opened no list of races');
+        const problems = await s.hands.look('list of races');
+        // (a phone has no Esc key: a button of the list that says so, or a tap on the street beside it)
+        const closers = await s.eval(() => [...document.querySelectorAll('#race-courses button')].filter((b) => /^(close|back|×|✕|‹ back)$/i.test((b.getAttribute('aria-label') ?? b.textContent).trim())).length);
+        const how = closers ? 'button' : 'beside';
+        if (closers) await s.eval(() => { [...document.querySelectorAll('#race-courses button')].find((b) => /^(close|back|×|✕|‹ back)$/i.test((b.getAttribute('aria-label') ?? b.textContent).trim())).dataset.ptClose = '1'; });
+        const at = closers ? await s.hands.tap('#race-courses button[data-pt-close]') : await s.hands.tapBeside('#race-courses');
+        await s.pass(.5);
+        const open = await listed(), race = (await s.view()).race.phase;
+        if (open || race !== 'idle') throw new StepFailed(open ? 'The list of races stays open: it has no button to close it, and a tap beside it does nothing. A phone player can only start a race' : `The list of races closed with a race: "${race}"`, { how, at });
+        return { how, problems: problems.length };
+      });
+      await s.step('A fare and its card on the same device', async () => {
+        await openMenu();
         await s.hands.tap('#fare');
         if ((await s.view()).menuOpen) await s.hands.tap('#menu', { must: false });
         const v = await s.until('a fare', (v) => v.fare.phase === 'pickup' || v.fare.phase === 'drop', { sim: 60, wall: 180 });

@@ -226,6 +226,30 @@ export class TouchPlayer {
     if (closed) await this.tap('#options details.mc-pause-more > summary', { must: false });
   }
 
+  /** A tap on the street beside a panel, as a player closes one that has no button for it. Returns the point, or null when the panel leaves no room. */
+  async tapBeside(selector) {
+    this.busy++;
+    try {
+      while (this.pumping) await sleep(5);
+      await this.lift();
+      const at = await this.s.eval((sel) => {
+        const panel = document.querySelector(sel), stage = document.querySelector('canvas');
+        for (let y = innerHeight * .5; y > 8; y -= 12) for (let x = innerWidth * .5; x > 8; x -= 12) {
+          for (const [px, py] of [[x, y], [innerWidth - x, y], [x, innerHeight - y], [innerWidth - x, innerHeight - y]]) {
+            const top = document.elementFromPoint(px, py);
+            if (top && !panel?.contains(top) && (top === stage || top === document.body || top === document.documentElement)) return { x: px, y: py };
+          }
+        }
+        return null;
+      }, selector);
+      if (at) { await this.send('touchStart', [['tap', at]]); await sleep(60); await this.send('touchEnd', [['tap', at]]); await sleep(120); }
+      return at;
+    } finally {
+      await this.s.eval(() => window.__pt.touchAgain()).catch(() => {});
+      this.busy--;
+    }
+  }
+
   /**
    * The bot is stuck and would press R. A touch player taps the Reset button when the game shows it, and
    * else opens Menu and taps "Return to route". Both are written down (the scenario's report counts them).

@@ -181,9 +181,11 @@ function visibleControl(el) {
   // (inside a closed fold: laid out, not shown; its summary is the control)
   const fold = el.closest('details:not([open])');
   if (fold && !el.closest('summary')) return false;
-  // (an open Menu is a dialog over the game: only its own controls and the Menu button count then)
-  const menu = document.getElementById('options');
-  if (menu && !menu.hidden && !menu.contains(el) && el.id !== 'menu') return false;
+  // (an open Menu or list of races is a dialog over the game: only its own controls and the button that opened it count then)
+  for (const [id, opener] of [['options', 'menu'], ['race-courses', 'race-start']]) {
+    const panel = document.getElementById(id);
+    if (panel && !panel.hidden && !panel.contains(el) && el.id !== opener) return false;
+  }
   const st = getComputedStyle(el);
   if (st.visibility === 'hidden' || st.pointerEvents === 'none') return false;
   if (el.disabled) return false;
@@ -237,7 +239,7 @@ pt.touchControls = () => {
   // (a control inside another listed control is part of it)
   const list = found.filter((el) => !found.some((o) => o !== el && o.contains(el)));
   const controls = list.map((el) => {
-    const at = el.getBoundingClientRect(), scroll = Boolean(el.closest('#options, #intro'));
+    const at = el.getBoundingClientRect(), scroll = Boolean(el.closest('#options, #intro, #race-courses'));
     // (under the fold of its panel: whether it is covered, and its text, are looked at where the player scrolls to it)
     const box = scroll ? scrollBox(el) : null, was = box?.scrollTop, b = box?.getBoundingClientRect();
     if (box) box.scrollTop += Math.min(0, at.top - b.top) || Math.max(0, at.bottom - b.bottom);
