@@ -1,3 +1,4 @@
+// The lamps and signals wear the blue of the photos (53,103,135 on a lit post of 2019; 143,175,206 on the upper half of a signal pole).
 // The small things of the street as plain numbers: litter bin, bench, lamps, signal pole, arm and head, lane post, fire hydrant,
 // and for the plaza at the Ferry Building: market tent, planter, handrail, streetcar shelter, cafe table, granite bollard.
 // Shaped after street photos of The Embarcadero, a few dozen triangles each; things.js draws the slats, mesh and glass in
@@ -5,7 +6,7 @@
 
 /** What the shader paints on a face. */
 export const SKIN = Object.freeze({ metal: 0, slats: 1, mesh: 2, globe: 3, signal: 4, stake: 5, dark: 6, cloth: 7, goods: 8, leaf: 9 });
-const TEAL = [.020, .074, .078], ARM = [.036, .118, .138], GALVANIZED = [.17, .18, .185], GREEN = [.010, .030, .021], IRON = [.012, .013, .013], WHITE = [.62, .62, .60], RAIL = [.045, .105, .125], STEEL = [.22, .24, .25], FROST = [.50, .58, .53], STONE = [.36, .34, .30], GRANITE = [.31, .30, .28];
+const TEAL = [.036, .132, .200], SKY = [.20, .33, .45], GALVANIZED = [.17, .18, .185], GREEN = [.010, .030, .021], IRON = [.012, .013, .013], WHITE = [.62, .62, .60], RAIL = [.045, .105, .125], STEEL = [.22, .24, .25], FROST = [.50, .58, .53], STONE = [.36, .34, .30], GRANITE = [.31, .30, .28];
 
 function maker() {
   const position = [], normal = [], color = [], skin = [], index = [];
@@ -84,8 +85,8 @@ export const SHAPES = Object.freeze({
   },
   post(k) { k.turned([[0, .2], [.3, .17], [.36, .06], [4.65, .055], [4.7, 0]], 7, TEAL); k.box([.06, 2.5, -.17], [.28, 2.86, .17], IRON, SKIN.dark); },
   /** Pole and curved arm; the arm is one meter long here and gets its length from the place. */
-  mast(k) { base(k, ARM); k.turned([[.8, .12], [5.35, .1], [5.4, .13], [5.55, .13], [5.62, 0]], 8, ARM); k.box([.1, 2.5, -.17], [.32, 2.86, .17], IRON, SKIN.dark); },
-  arm(k) { k.tube([[0, 4.75, 0, .085], [.12, 5.0, 0, .08], [.3, 5.22, 0, .072], [.55, 5.4, 0, .062], [.8, 5.48, 0, .054], [1, 5.5, 0, .048]], 6, ARM, SKIN.metal, true); },
+  mast(k) { base(k, TEAL); k.turned([[.8, .12], [2.95, .112]], 8, TEAL); k.turned([[2.95, .112], [5.35, .1], [5.4, .13], [5.55, .13], [5.62, 0]], 8, SKY); k.box([.1, 2.5, -.17], [.32, 2.86, .17], IRON, SKIN.dark); },
+  arm(k) { k.tube([[0, 4.75, 0, .085], [.12, 5.0, 0, .08], [.3, 5.22, 0, .072], [.55, 5.4, 0, .062], [.8, 5.48, 0, .054], [1, 5.5, 0, .048]], 6, SKY, SKIN.metal, true); },
   head(k) {
     k.box([-.1, -.52, -.17], [.1, .52, .17], IRON, SKIN.dark, SKIN.signal); k.face([-.02, -.62, .27], [-.02, -.62, -.27], [-.02, .62, -.27], [-.02, .62, .27], IRON, SKIN.dark);
     for (const y of [.345, 0, -.345]) { // a hood over each light
