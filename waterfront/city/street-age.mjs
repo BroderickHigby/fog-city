@@ -3,6 +3,7 @@
 // rubber on the sidewalk itself. Arithmetic on coordinates the shaders already have: no texture, no
 // draw, no vertex data. Not installed at Low (phones).
 import { RED_M, YELLOW_M } from '../curb-paint.mjs';
+import { WINDOW_DEPTH_ANCHOR, WINDOW_DEPTH_GLSL } from './window-depth.mjs';
 
 const FRAME = '    vec3 frameColor = mix( diffuseColor.rgb * 0.54, fcTrimColor, fcCharacter );';
 const ROUGH = '#include <roughnessmap_fragment>';
@@ -140,11 +141,12 @@ export function installWallAge(material) {
     src = replaceOnce(src, '  float fcWallDetail = 1.0;', `  float fcWallDetail = 1.0;
   float fcAge = ( 1.0 - 0.75 * fcModern ) * ( 0.55 + 0.6 * fract( fcSeed * 9.13 ) ) * ( 1.0 - smoothstep( 0.12, 0.6, fcPixelM ) );`);
     src = replaceOnce(src, FRAME, `${SILL_STREAKS}${FRAME}`);
+    src = replaceOnce(src, WINDOW_DEPTH_ANCHOR, `${WINDOW_DEPTH_GLSL}${WINDOW_DEPTH_ANCHOR}`);
     src = replaceOnce(src, PANE, `${BLINDS}${PANE}`);
     src = replaceOnce(src, ROUGH, `${WALL}${ROUGH}`);
     shader.fragmentShader = src;
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:wall-age-v2`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:wall-age-v3`;
 }
 
 /** Age the raised sidewalks (roadside.js createCurbView). The geometry carries `curbZone` (curb-paint.mjs). */
