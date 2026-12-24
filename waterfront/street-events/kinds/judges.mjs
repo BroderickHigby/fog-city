@@ -107,7 +107,7 @@ export const SHOW = Object.freeze({
   dollar: 100, // cents a point
 });
 /** Where they are, in half-heights of the screen from its middle, and how wide a card is: an arc over the money (pay.js, 36% of the height). */
-const PAY_Y = 0.28, PLACES = Object.freeze([[-0.6, 0.372, 0.35], [0, 0.545, 0.32], [0.6, 0.372, 0.35]]);
+const PAY_Y = 0.28, PLACES = Object.freeze([[-0.6, 0.372, 0.35], [0, 0.53, 0.3], [0.6, 0.372, 0.35]]);
 /** Judge i's card on a screen this wide: { x, y (its middle), k (its width) }. An upright phone gets the same picture, smaller. */
 export function spotOf(i, aspect) {
   const w = Math.min(1, aspect / 1.55), [x, y, k] = PLACES[i];
