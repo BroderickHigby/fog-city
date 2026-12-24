@@ -41,6 +41,14 @@ import {createRunnerBodies,addRunnerOutfits,runnerVatLook,runnerOf} from './runn
 export const NEAR_CAP=14;
 /** Near tier from this camera distance; kept until NEAR_KEEP_M (no flicker at the edge). */
 export const NEAR_M=64,NEAR_KEEP_M=70;
+// A busy sidewalk always has someone near: fewer skinned bodies, closer, or their bones and draws cost 5 ms a frame (Mac, 2026-12-24).
+const BUSY_CAP=8,BUSY_M=32,BUSY_KEEP_M=36;
+/** Beyond this a skinned person keeps the soft contact shadow but casts none in the sun's shadow pass. */
+const CAST_M=18;
+const casts=(root,on)=>{
+  if(!root||root.userData.casts===on)return;
+  root.userData.casts=on;root.traverse(o=>{if(o.isSkinnedMesh)o.castShadow=on;});
+};
 export const LOD0_M=70,FAR_M=175;
 const LOD0_CAP=56,LOD1_CAP=170;
 
@@ -95,7 +103,7 @@ export function loadPromenadeAssets(assetRoot, walks) {
 
 export async function createPromenadeView(scene,state,{assetRoot='/',low=false,initialFocus,assets,knocks=null}={}){
   const group=new T.Group();group.name='promenade';scene.add(group);
-  const nearCap=low?7:NEAR_CAP,nearM=low?43:NEAR_M,nearKeep=low?49:NEAR_KEEP_M;
+  const busy=!low&&state.people.some(w=>w.busy),nearCap=low?7:busy?BUSY_CAP:NEAR_CAP,nearM=low?43:busy?BUSY_M:NEAR_M,nearKeep=low?49:busy?BUSY_KEEP_M:NEAR_KEEP_M;
   const bags=createMarketBags(group,nearCap);
   const url=(p)=>assetRoot+p;
   const load=async(p)=>{const r=await fetch(url(p));if(!r.ok)throw Error(p+' '+r.status);return new Uint8Array(await r.arrayBuffer());};
@@ -278,6 +286,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
         const rigId=w.id;
         if(w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,speed,step,pose,item.activity)){
           nearNow.add(w.id);shadows.add(x,y,z,w.heading,.62,.5);
+          if(!low)casts((w.jog?runners:humans).rootOf(rigId),d<CAST_M*zoom);
           if(!w.jog&&w!==pas){
             const root=humans.rootOf(rigId);
             if(root){

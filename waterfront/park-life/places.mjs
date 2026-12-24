@@ -304,7 +304,7 @@ export function placeGroups(plan = PLAN, { low = false } = {}) {
       const heading = p.heading ?? (p.backdrop ? Math.atan2(p.backdrop[0] - found[0], -(p.backdrop[1] - found[1])) : ((hash32(seed, 9) % 628) / 100));
       g = { x: Math.round(found[0] * 100) / 100, z: Math.round(found[1] * 100) / 100, heading };
     }
-    groups.push({ id, venue: p.venue, ...(p.liveM && { liveM: p.liveM }), activity: p.activity, seed, radius: spec.radius, ...g });
+    groups.push({ id, venue: p.venue, ...(p.act && { act: true }), ...(p.liveM && { liveM: p.liveM }), activity: p.activity, seed, radius: spec.radius, ...g });
   });
   return groups;
 }

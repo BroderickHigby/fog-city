@@ -24,11 +24,18 @@ import { figureHeadphones } from './headphones.js';
 import { createNearBodies, parkPrint } from './near-bodies.js';
 import { createPanhandle } from '../panhandle/index.js';
 
-export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, SMALL_PROP_M = 240;
+export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, SMALL_PROP_M = 240, ACT_NEAR_MAX = 4;
 const SMALL_PROPS = new Set(['cup', 'phone', 'sandwich', 'bottle', 'bowl', 'plate', 'watermelon', 'cone', 'ball', 'tennis', 'camera', 'headphones', 'headset']);
 /** The park ground images and the Panhandle lawn are drawn 7.5 to 9.5 cm over the terrain. */
 const LIFT = 0.085;
 let instance = null;
+
+/** The adults close enough for a skinned body, nearest first, with at most ACT_NEAR_MAX of the street acts' people. */
+export function skinnedFirst(list) {
+  let acting = 0;
+  return list.filter((e) => e.m.kind === 'adult' && e.dist < NEAR_M).sort((a, b) => a.dist - b.dist)
+    .filter((e) => !e.g.act || acting++ < ACT_NEAR_MAX);
+}
 
 /** The one per-frame hook. */
 export function parkLife(scene, ground, dt, camera, state = {}) {
@@ -42,8 +49,8 @@ export function createParkLife(scene, ground) {
   const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
   // low quality mode (?quality=low, as main.js decides it) halves the live groups and the skinned bodies
   const low = params.get('quality') === 'low', caps = liveCaps(low);
-  // The street acts stand right beside the drive: more of their people, and farther ones, are skinned bodies (?busy=0: without the acts)
-  const acts = !low && params.get('busy') !== '0', nearM = acts ? 40 : NEAR_M;
+  // The street acts (?busy=0: without them) share their streets with the sidewalk crowd's own skinned bodies: only the nearest few are skinned.
+  const acts = !low && params.get('busy') !== '0';
   const groups = placeGroups(acts ? PLAN : PLAN.filter((p) => !p.act), { low }).map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));
   let figures = null, props = null, shadows = null, near = null, awake = false, frame = 0;
   let standing = [];
@@ -64,7 +71,7 @@ export function createParkLife(scene, ground) {
     // The figures are culled per instance at each screen render (src/render/pass-cull.ts).
     if (scene.isScene) figures.usePassCull(passCullFor(scene));
     root.add(figures.group, props.group, shadows.mesh);
-    near = createNearBodies(root, caps.near + (acts ? 4 : 0), { shoeContact: true });
+    near = createNearBodies(root, caps.near, { shoeContact: true });
     awake = true;
   }
 
@@ -126,7 +133,7 @@ export function createParkLife(scene, ground) {
       g.frameProps = fr.props;
     }
     // the nearest adults are skinned bodies
-    const nearSet = near.choose(drawList.filter((e) => e.m.kind === 'adult' && e.dist < nearM).sort((a, b) => a.dist - b.dist));
+    const nearSet = near.choose(skinnedFirst(drawList));
     const joints = new Map();
     for (const e of drawList) {
       const { m, st, wx, wy, wz, wh } = e;
