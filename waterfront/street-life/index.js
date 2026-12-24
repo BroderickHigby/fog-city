@@ -44,6 +44,7 @@ import '../marina-boulevard/car-zone.mjs';   // registers the Marina Boulevard r
 // (carNear 80 -> 170, first-race polish 2026-12-03: past 80 m a kerb car was the 20-triangle far form, a plain dark
 // box in the open lots along The Embarcadero; the 150-triangle car with wheels, glass and lamps now holds to 170 m)
 export const RANGES = Object.freeze({ facadeNear: 150, smallNear: 110, facadeFar: 420, carNear: 170, carFar: 380, realNear: REAL_CAR_RANGE_M });
+const KEEP_M = 15;
 const SMALL = new Set(['door', 'stairs', 'garage', 'awning', 'shopfront']);
 const TREE_RADIUS = 900, TREE_STEP = 150;
 const REFRESH_M = 10;
@@ -422,7 +423,9 @@ export function createStreetLife(parent, options = {}) {
       if (Math.hypot(tcx - cx, tcz - cz) > reach) continue;
       for (const p of t.pieces) {
         const d = Math.hypot(p.x - cx, p.y - cy, p.z - cz);
-        if (d < (SMALL.has(p.piece) ? RANGES.smallNear : RANGES.facadeNear)) { put(near, p.piece, p); count(near, p.piece); }
+        // (a piece on show keeps its form 15 m longer, so one at the limit does not come and go as the car turns)
+        p.shown = d < (SMALL.has(p.piece) ? RANGES.smallNear : RANGES.facadeNear) + (p.shown ? KEEP_M : 0);
+        if (p.shown) { put(near, p.piece, p); count(near, p.piece); }
         else if (p.far && d < RANGES.facadeFar) { put(far, p.far, p); count(far, p.far); }
       }
       for (const c of t.cars) {

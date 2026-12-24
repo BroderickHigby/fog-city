@@ -222,7 +222,6 @@ export function garagePiece() {
   const G = new Geo();
   const w = GARAGE.width / 2, h = GARAGE.height, r = 0.05, f = 0.17; // (see WALL above)
   // Reveals and the door's horizontal panels (paint = the door's colour).
-  G.quad([-w, h, f], [w, h, f], [w, h, r], [-w, h, r], scale(SHADOW, 0.8));
   G.quad([-w, 0, r], [-w, 0, f], [-w, h, f], [-w, h, r], SHADOW);
   G.quad([w, 0, f], [w, 0, r], [w, h, r], [w, h, f], SHADOW);
   for (let k = 0; k < 4; k++) {
@@ -231,10 +230,11 @@ export function garagePiece() {
     G.quad([-w, y0, r - 0.02], [w, y0, r - 0.02], [w, y0 + 0.03, r], [-w, y0 + 0.03, r], scale(WHITE, 0.6), 1);
   }
   // Trim surround and a small lintel.
-  for (const [x0, x1] of [[-w - 0.16, -w], [w, w + 0.16]]) G.box(x0, 0, 0, x1, h, f, TRIM, 0, 'kb');
+  // (the side toward the opening is the reveal above: two faces in one place blink as the camera moves)
+  for (const [x0, x1, inner] of [[-w - 0.16, -w, 'r'], [w, w + 0.16, 'l']]) G.box(x0, 0, 0, x1, h, f, TRIM, 0, 'kbt' + inner);
   G.box(-w - 0.2, h, 0, w + 0.2, h + 0.22, f + 0.05, TRIM, 0, 'k');
   // A darker band of the driveway apron inside the opening (stops the door floating).
-  G.quad([-w, 0.01, f], [w, 0.01, f], [w, 0.01, r], [-w, 0.01, r], SHADOW);
+  G.quad([-w, 0.012, f], [w, 0.012, f], [w, 0.012, r], [-w, 0.012, r], SHADOW);
   return G;
 }
 
@@ -244,13 +244,13 @@ export function doorPiece() {
   const G = new Geo();
   const w = DOOR.width / 2, h = DOOR.height, r = 0.05, f = 0.3; // (see WALL above)
   G.quad([-w, 0, r], [w, 0, r], [w, h - 0.55, r], [-w, h - 0.55, r], WHITE, 1);
-  G.quad([-w + 0.18, h - 1.4, r + 0.01], [w - 0.18, h - 1.4, r + 0.01], [w - 0.18, h - 0.75, r + 0.01], [-w + 0.18, h - 0.75, r + 0.01], GLASS, 0, 1);
+  G.quad([-w + 0.18, h - 1.4, r + 0.025], [w - 0.18, h - 1.4, r + 0.025], [w - 0.18, h - 0.75, r + 0.025], [-w + 0.18, h - 0.75, r + 0.025], GLASS, 0, 1);
   G.quad([-w, h - 0.5, r], [w, h - 0.5, r], [w, h, r], [-w, h, r], GLASS, 0, 1);
   G.quad([-w, h, f], [w, h, f], [w, h, r], [-w, h, r], scale(SHADOW, 0.7));
   G.quad([-w, 0, r], [-w, 0, f], [-w, h, f], [-w, h, r], scale(WHITE, 0.7), 1);
   G.quad([w, 0, f], [w, 0, r], [w, h, r], [w, h, f], scale(WHITE, 0.7), 1);
   G.quad([-w, 0, f], [w, 0, f], [w, 0, r], [-w, 0, r], STONE);
-  for (const [x0, x1] of [[-w - 0.22, -w], [w, w + 0.22]]) G.box(x0, 0, 0, x1, h, f, TRIM, 0, 'kb');
+  for (const [x0, x1, inner] of [[-w - 0.22, -w, 'r'], [w, w + 0.22, 'l']]) G.box(x0, 0, 0, x1, h, f, TRIM, 0, 'kb' + inner);
   // Hood on two brackets.
   G.box(-w - 0.35, h + 0.1, 0, w + 0.35, h + 0.32, 0.62, TRIM, 0, 'k');
   for (const x of [-w - 0.18, w + 0.18]) G.box(x - 0.06, h - 0.25, f, x + 0.06, h + 0.1, 0.55, TRIM, 0, 'kt');
@@ -298,9 +298,7 @@ export function awningPiece() {
   G.quad([w, low - v, d - 0.01], [-w, low - v, d - 0.01], [-w, low, d - 0.01], [w, low, d - 0.01], scale(WHITE, 0.5), 1);
   for (const s of [-1, 1]) {
     const x = s * w;
-    const tri = s < 0 ? [[x, low - v, d], [x, top, 0], [x, low, d]] : [[x, low - v, d], [x, low, d], [x, top, 0]];
-    G.poly(s < 0 ? [[x, low, d], [x, top, 0], [x, low - v * 0.2, 0.6 * d]] : [[x, low, d], [x, low - v * 0.2, 0.6 * d], [x, top, 0]], scale(WHITE, 0.8), 1);
-    G.poly(tri, scale(WHITE, 0.8), 1);
+    G.poly(s < 0 ? [[x, low - v, d], [x, top, 0], [x, low, d]] : [[x, low - v, d], [x, low, d], [x, top, 0]], scale(WHITE, 0.8), 1);
   }
   // Iron arms back to the wall.
   for (const x of [-w + 0.1, w - 0.1]) G.box(x - 0.02, low - 0.02, 0, x + 0.02, low + 0.02, d, IRON, 0, 'kb');
@@ -327,8 +325,8 @@ export function shopfrontPiece() {
   G.box(-0.4, 1.02, door, 0.4, 1.07, door + 0.08, HUB, 0, 'k');
   // Transom over the whole front, behind a painted bar.
   G.quad([-w, gh, r], [w, gh, r], [w, SHOP.height, r], [-w, SHOP.height, r], GLASS, 0, 1);
-  G.box(-w, gh - 0.05, r, w, gh + 0.06, f - 0.04, WHITE, 1, 'k');
-  for (const [x0, x1] of [[-w - 0.25, -w], [w, w + 0.25]]) G.box(x0, 0, 0, x1, SHOP.height, f, WHITE, 1, 'kb');
+  G.box(-w, gh - 0.05, r, w, gh + 0.06, f - 0.02, WHITE, 1, 'klr');
+  for (const [x0, x1] of [[-w - 0.25, -w], [w, w + 0.25]]) G.box(x0, 0, 0, x1, SHOP.height, f, WHITE, 1, 'kbt');
   G.box(-w - 0.3, SHOP.height, 0, w + 0.3, SHOP.height + 0.18, f + 0.08, TRIM, 0, 'k');
   return G;
 }
@@ -379,11 +377,11 @@ function wheel(G, cx, cz, r, wdt, side) {
       : [[xo, r + ya, cz + za], [xo, r + yb, cz + zb], [xi, r + yb, cz + zb], [xi, r + ya, cz + za]];
     G.poly(q, TYRE);
   }
-  const hub = ring.map(([y, z]) => [xo, r + y * 0.62, cz + z * 0.62]);
+  const hub = ring.map(([y, z]) => [xo + side * 0.012, r + y * 0.62, cz + z * 0.62]);
   G.poly(side > 0 ? hub : [...hub].reverse(), HUB);
   const rim = ring.map(([y, z]) => [xo, r + y, cz + z]);
-  // The tyre's sidewall ring between rim and hub as one dark octagon behind the hub.
-  G.poly(side > 0 ? rim.map(([x, y, z]) => [x - side * 0.005, y, z]) : [...rim].reverse().map(([x, y, z]) => [x - side * 0.005, y, z]), TYRE);
+  // The tyre's sidewall ring between rim and hub as one dark octagon, 12 mm behind the hub.
+  G.poly(side > 0 ? rim : [...rim].reverse(), TYRE);
 }
 
 /** Extrude a convex side profile [[z, y]] (counter-clockwise seen from +x) across x0..x1. */
@@ -422,7 +420,7 @@ export function carPiece(t) {
   G.quad(lo(-hw, zf), lo(hw, zf), hi(hw - inset, tf), hi(-hw + inset, tf), scale(WHITE, 0.97), 1);
   G.quad(lo(hw, zb), lo(-hw, zb), hi(-hw + inset, tb), hi(hw - inset, tb), scale(WHITE, 0.9), 1);
   G.quad(hi(-hw + inset, tb), hi(-hw + inset, tf), hi(hw - inset, tf), hi(hw - inset, tb), WHITE, 1);
-  if (t.bed) G.box(-hw, sh, -hl, hw, belt, zb, WHITE, 1, 't');
+  if (t.bed) G.box(-hw, sh, -hl, hw, belt, zb, WHITE, 1, 'tbf');
   // Glasshouse: narrower at the roof than at the belt (tumblehome).
   const [c0, c1, c2, c3] = t.cab, ib = 0.07, ir = 0.2;
   const cab = [[z(c0), belt], [z(c3), belt], [z(c2), roof], [z(c1), roof]];
@@ -436,8 +434,9 @@ export function carPiece(t) {
   }
   // Window frames: a thin body-coloured line at the roof edge, and a dark rocker band along the sills.
   for (const sx of [-1, 1]) {
-    const x = sx * (hw + 0.004);
-    const q = [[x, sill, -hl + 0.3], [x, sill, hl - 0.3], [x, sill + 0.13, hl - 0.3], [x, sill + 0.13, -hl + 0.3]];
+    // Between the wheels only: the tires stand 2 cm proud of the body in the same place.
+    const x = sx * (hw + 0.015), e = axleOffset(t) - 0.36;
+    const q = [[x, sill, -e], [x, sill, e], [x, sill + 0.13, e], [x, sill + 0.13, -e]];
     G.poly(sx > 0 ? q : [...q].reverse(), PLASTIC);
   }
   if (t.rack) {
@@ -458,8 +457,8 @@ export function carPiece(t) {
   G.box(-hw + 0.05, sill - 0.08, hl - 0.02, hw - 0.05, sill + 0.14, hl + 0.06, PLASTIC, 0, 'k');
   G.box(-hw + 0.05, sill - 0.08, -hl - 0.06, hw - 0.05, sill + 0.14, -hl + 0.02, PLASTIC, 0, 'f');
   for (const s of [-1, 1]) {
-    G.quad([s > 0 ? hw - 0.42 : -hw + 0.08, belt - 0.32, hl + 0.003], [s > 0 ? hw - 0.08 : -hw + 0.42, belt - 0.32, hl + 0.003], [s > 0 ? hw - 0.08 : -hw + 0.42, belt - 0.2, hl + 0.003], [s > 0 ? hw - 0.42 : -hw + 0.08, belt - 0.2, hl + 0.003], HEAD);
-    G.quad([s > 0 ? hw - 0.08 : -hw + 0.38, belt - 0.3, -hl - 0.003], [s > 0 ? hw - 0.38 : -hw + 0.08, belt - 0.3, -hl - 0.003], [s > 0 ? hw - 0.38 : -hw + 0.08, belt - 0.16, -hl - 0.003], [s > 0 ? hw - 0.08 : -hw + 0.38, belt - 0.16, -hl - 0.003], TAIL);
+    G.quad([s > 0 ? hw - 0.42 : -hw + 0.08, belt - 0.32, hl + 0.02], [s > 0 ? hw - 0.08 : -hw + 0.42, belt - 0.32, hl + 0.02], [s > 0 ? hw - 0.08 : -hw + 0.42, belt - 0.2, hl + 0.02], [s > 0 ? hw - 0.42 : -hw + 0.08, belt - 0.2, hl + 0.02], HEAD);
+    G.quad([s > 0 ? hw - 0.08 : -hw + 0.38, belt - 0.3, -hl - 0.02], [s > 0 ? hw - 0.38 : -hw + 0.08, belt - 0.3, -hl - 0.02], [s > 0 ? hw - 0.38 : -hw + 0.08, belt - 0.16, -hl - 0.02], [s > 0 ? hw - 0.08 : -hw + 0.38, belt - 0.16, -hl - 0.02], TAIL);
   }
   const r = 0.34, wz = axleOffset(t);
   for (const sz of [-1, 1]) for (const sx of [-1, 1]) wheel(G, sx * (hw - 0.08), sz * wz, r, 0.2, sx);

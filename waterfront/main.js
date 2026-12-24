@@ -49,11 +49,12 @@ import {
 import { clipStripes } from './embarcadero/markings.js';
 import { CURB_BASE_LIFT } from './curbs.mjs';
 import { boardingPose, parkedCarState, stepCurb, wheelSupports, restingSuspension } from './suspension.mjs';
-import { createCab, addReflection, SPORTS_RIDES } from './vehicle.js';
+import { createCab, addReflection, REFLECTION_HDR_URL, SPORTS_RIDES } from './vehicle.js';
 import { setGltfRenderer } from '../src/render/gltf-loader.ts';
 import { impactFeedback } from './gamepad-feedback.mjs';
 import { trackRoute } from './route-progress.mjs';
 import { createTaximeter, priceFare, scoreRide, controlSeconds, creditTrafficStop, dollars, signedDollars } from './taximeter.mjs';
+import { createRockets } from './race/rockets/index.js';
 import { createRace, carLimits, stepCarBody, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState } from './race/index.js';
 import { attachProfile } from './profile/index.js';
 import { attachGhosts } from './ghost/index.js';
@@ -104,6 +105,7 @@ import { attachQaRide } from './qa-ride/index.js';
 import { attachSticky, openingGrid } from './sticky/index.js';
 import { openingWanted } from './sticky/opening-course.mjs';
 import { auditStartWorld, routeInStartArea } from './load-time/start-area.mjs';
+import { afterDownloads } from './load-time/after-downloads.mjs';
 import { walkingWorld } from './walking-world.mjs';
 // A task boundary (frames and input run between): the full world after a start-area world is built in steps.
 const nextTask = () => new Promise(resolve => globalThis.scheduler?.yield ? globalThis.scheduler.yield().then(resolve) : setTimeout(resolve, 0));
@@ -428,16 +430,21 @@ async function start() {
   };
   const startArea = extras?.rest ? { rest: later(extras.rest, 'rest'), restTables: extras.restTables ? later(extras.restTables, 'rest-tables') : () => null, now: !stagedStart, pause: nextTask } : null;
   markLoad('start');
-  const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, clearTreeSite, parking, lawns, districts, boundary, full: fullWorld }, cab, env, appearance] =
-    await Promise.all([
-      low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r)),
-      loadWorld(fetch, openingPack, extras?.tables, startArea).then(r => (markLoad('got-world'), r)),
-      loadCab(openTop, null, openingCab).then(r => (markLoad('got-cab'), r)),
-      addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r)),
-      loadCityAppearance({ ferryStart: startPick?.opening }),
-    ]);
+  const skyLoad = low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r));
+  const worldLoad = loadWorld(fetch, openingPack, extras?.tables, startArea).then(r => (markLoad('got-world'), r));
+  const cabLoad = loadCab(openTop, null, openingCab).then(r => (markLoad('got-cab'), r));
+  const reflectionLoad = addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r));
+  // The files the city mark needs (the Ferry Building preview, the signal poles, the walkers) are asked for
+  // once the taxi and the sky picture are in: the line then carries them while the streets are built
+  // (load-time/after-downloads.mjs). A start without the opening taxi waits for its loads instead.
+  const cabFile = openingCab ? './assets/' + openingCab.model : null;
+  const cityFiles = afterDownloads(cabFile ? [cabFile, REFLECTION_HDR_URL] : [], { settled: Promise.allSettled([cabLoad, reflectionLoad]) });
+  const walks = extras?.walks?.(cityFiles);
+  const appearance = loadCityAppearance({ ferryStart: startPick?.opening, after: cityFiles });
+  const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, clearTreeSite, parking, lawns, districts, boundary, full: fullWorld }, cab, env] =
+    await Promise.all([skyLoad, worldLoad, cabLoad, reflectionLoad]);
   const streetFirst = prioritizeStreet();
-  const walkingModels = loadPromenadeAssets(CITY_ASSET_ROOT, extras?.walks);
+  const walkingModels = loadPromenadeAssets(CITY_ASSET_ROOT, walks);
   // A deep link can await its own interior first. Observe early rejection now;
   // createPromenade below still handles the failure and cleans up its people.
   walkingModels.catch(() => {});
@@ -989,6 +996,8 @@ async function start() {
   const foot = (...names) => names.some((key) => keys.has(key));
   let race = null; // Race Dax (waterfront/race), made once the taximeter is there
   let ghosts = null; // Ghost races (waterfront/ghost), made with the race
+  let rockets = null; // Rockets in races and the wreck physics (waterfront/race/rockets), made with the race; ?rockets=0 turns them off
+  let rocketHeld = false, rocketButtonShown = false;
   let multiplayer = null; // Live multiplayer (waterfront/multiplayer): null unless the page has a room server
   let cablecarJump = null; // the cable car jump: riders, ?trailer=cablecar-jump (waterfront/cablecar-jump)
   // (onFoot: the kerb cars come with their bodies, so the walker can jump onto one)
@@ -1866,6 +1875,11 @@ async function start() {
     taxi: () => taxiPark?.car ?? car, setDown: setDownCar, pickUp: pickUpCar, carBlocked, inCar }); // waterfront/progress: shop, garage, rival stories
   // Hosted pages use the configured leaderboard; loopback is opt-in.
   ghosts = attachGhosts({ scene, race });
+  // (owner, 2026-12-23: rocket launchers on the player's car, real physics for the cars they blow up)
+  rockets = createRockets({ race, scene, ground, world, small: Boolean(pageQuality.handheld), camera, renderer, enabled: params.get('rockets') !== '0', everywhere: params.get('rockets') === 'all',
+    player: () => (walking.player || riding?.tram ? null : { car }), seed: 1,
+    people: (point) => [...(crossings?.people ?? []), ...(promenade?.state.people ?? [])].filter((p) => Math.abs(p.x - point.x) < 20 && Math.abs(p.z - point.z) < 20),
+    sound: () => (audioContext ? { ctx: audioContext, bus, audible: () => !muted } : null) });
   attachProfile({ race, ghosts });
   /** Why no race can start now, or null. */
   const streetBlocked = () => fareTarget(fare) || lettingRiderOut() ? 'fare'
@@ -2179,6 +2193,7 @@ async function start() {
     if (event.repeat) return;
     if (k === 'f') { event.preventDefault(); useKey(); }
     if (k === 'j') { event.preventDefault(); requestJump(); }
+    if (k === 'x' && rockets && race.racing() && !walking.player && rockets.armed()) { event.preventDefault(); rockets.trigger(); }
     if (k === 'g') { event.preventDefault(); requestGrab(); }
     if (k === 'e') { event.preventDefault(); if (!driveKey()) requestRider(); }
     if (k === 'r') recover();
@@ -2314,6 +2329,11 @@ async function start() {
       curbDwell = hailDwell(curbDwell, { armed: pullOverArmed, close, speed: car.speed, waitingFor, menuOpen: !$('options').hidden }, DT);
       if (curbDwell > HAIL_DWELL) acceptHail(nearbyHail);
     }
+    // Rockets: X, the touch Rocket button or gamepad Y (it jumps only on foot), in a race
+    const rocketNow = Boolean(rockets && race.racing() && !walking.player && rockets.armed() && (touch.has('rocket') || (!padInMenu && !!pad?.buttons[3]?.pressed)));
+    if (rocketNow && !rocketHeld) rockets.trigger();
+    rocketHeld = rocketNow;
+    { const show = Boolean(rockets && race.racing() && !walking.player && rockets.armed()); if (show !== rocketButtonShown) { rocketButtonShown = show; const b = document.querySelector('#touch [data-key="rocket"]'); if (b) b.hidden = !show; } }
     const horn = foot('h') || (!padInMenu && !!pad?.buttons[0]?.pressed) || touch.has('horn');
     // On a streetcar H rings its bell instead of the horn.
     if (riding?.tram) { streetAudio?.horn(false); if (horn && !hornHeld) { if (riding.tram.system === 'cable') cablecars.ring(riding.tram.id); else ringBell(); bellCount++; } }
@@ -2439,8 +2459,11 @@ async function start() {
     let advanced = car;
     if (!walking.player && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,
       dimensions: riding?.view.family ? riding.view.drive.dimensions ?? undefined : undefined, limits, roadFeel, tireHeight, dt: DT, player: true, rideSurface: rampTrucks.rideSurface(car) }));
-    if (!walking.player && !aboard) car = knocks.step(car, DT);
-    else if (doorSettle > 0) {
+    if (!walking.player && !aboard) {
+      car = knocks.step(car, DT);
+      // (a rocket blast's lift and roll on the player's car: waterfront/race/rockets)
+      if (rockets) ({ car, suspension } = rockets.applyToPlayer(car, suspension));
+    } else if (doorSettle > 0) {
       // The body is still settling from the driver's weight and the door: let the springs finish.
       doorSettle--;
       suspension = stepCurb(car, suspension, tireHeight, DT, car).suspension;
@@ -2760,6 +2783,7 @@ async function start() {
     walking.draw(dt, eyeLevel && !filmCam && !doorBusy() && mode !== 'flight');
     race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body, mode === 'intro');
     ghosts?.frame(accumulator / DT, camera.position);
+    try { rockets?.frame(dt, accumulator / DT, walking.player ? null : (riding ? riding.view : cab).body); } catch (error) { reportError('rockets', error); }
     // (online play is extra: a fault in it is reported and the drive goes on, never "could not draw the street")
     try { multiplayer?.frame(dt, camera.position); } catch (error) { reportError('multiplayer', error); }
     view(dt, rendered.car, rendered.suspension);
@@ -3075,6 +3099,8 @@ async function start() {
       // Race test hooks: Dax's base pace and the game's own route driving for the player's car;
       // advance(n) runs n sim ticks at once (the frame loop waits).
       raceTest: (options) => race.test(options),
+      // (rockets in races: what they did, and the fire button for a test)
+      rockets: Object.freeze({ info: () => rockets?.info() ?? null, fire: () => rockets?.trigger() }),
       // The tyre contact the car step reads at points [x, z]: ground, tireHeight and its parts (the
       // side-street curbs streamed around `at` [x, z]; 'car' streams them back around the car).
       surfaceProbe(points, at = null) {

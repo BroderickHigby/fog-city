@@ -9,7 +9,10 @@ import { STREET_TABLES, encodeTables, decodeTables } from './load-time/street-ta
 import { encodeCrowdPack } from './load-time/crowd-pack.mjs';
 import { writeOpeningCab } from './load-time/cab-pack.mjs';
 import { writeGridFleet } from './load-time/grid-fleet.mjs';
+import { writeWalkingDog } from './load-time/dog-pack.mjs';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
+import { OPENING_START, STILL_SIZES, startStill } from './menu-starts/pick.mjs';
+import { startingWeatherFor } from './art/presets.js';
 import { sizeOpeningPlan, wireSize } from './load-time/opening-plan.mjs';
 import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
 import { fileURLToPath } from 'node:url';
@@ -123,6 +126,12 @@ const walks = await Promise.all([0, 1].map(async i => {
   return { file, size: bytes.length };
 }));
 
+// The promenade's walking dog, packed (load-time/dog-pack.mjs): the same model and walk frames in 0.18 MB of
+// gzip, not 0.67 MB. promenade/view.js imports the source file; the build hands it this one instead.
+const walkingDog = await writeWalkingDog(path.join(outDir, 'assets'));
+const dogImport = '../assets/walking-dog.glb?url', dogModule = '\0packed-walking-dog';
+let dogSwapped = false;
+
 await build({
   configFile: false, root, publicDir: false, base: './',
   define: {
@@ -130,6 +139,20 @@ await build({
     __GRID_FLEET__: JSON.stringify(await writeGridFleet(source, path.join(outDir, 'assets'))),
   },
   plugins: [{
+    name: 'packed-walking-dog',
+    enforce: 'pre',
+    resolveId(id, importer) {
+      if (id === dogImport && importer === path.join(root, 'promenade/view.js')) return dogModule;
+    },
+    load(id) {
+      if (id !== dogModule) return;
+      dogSwapped = true;
+      return 'export default ' + JSON.stringify('./assets/' + walkingDog) + ';';
+    },
+    buildEnd() {
+      if (!dogSwapped) this.error('promenade/view.js no longer imports ' + dogImport + ': update the packed walking dog step');
+    },
+  }, {
     name: 'preload-driving-world',
     transformIndexHtml: {
       order: 'post',
@@ -157,6 +180,18 @@ await build({
           pack: { name: 'assets/' + packName, bytes: (await fs.stat(path.join(outDir, 'assets', packName))).size },
         });
         if (missing.length) console.warn('Loading bar: the opening plan lists files this build does not have: ' + missing.join(', '));
+        // The picture of the plain start, for the page's very first paint (index.html, menu-starts/loading-photo.mjs).
+        // The iPhone and Mac apps read its name from opening-picture.json: they show it before their page does.
+        const still = size => startStill(OPENING_START, startingWeatherFor(new URLSearchParams()), size);
+        const firstStill = Object.fromEntries(Object.keys(STILL_SIZES).map(size => {
+          const name = still(size);
+          const file = files.find(file => file.type === 'asset' && file.originalFileNames?.some(from => path.basename(from) === name));
+          if (!file) throw Error('The build has no loading picture ' + name);
+          return [size, './' + file.fileName];
+        }));
+        await fs.writeFile(path.join(outDir, 'opening-picture.json'), JSON.stringify(firstStill) + '\n');
+        // (and a soft first view of it, 0.4 kB in the page itself: the street is there before its picture is)
+        const preview = await fs.readFile(path.join(root, 'menu-starts/stills', still('preview')), 'base64');
         // Brotli browsers fetch the .br.bin copies: the page swaps these names and sizes in.
         await Promise.all(brotliCopies);
         plan.brotli = brotliSizes;
@@ -164,7 +199,8 @@ await build({
         // the same origin. Share the actual request and consume its body once.
         return [{ tag: 'script', injectTo: 'head-prepend', attrs: { type: 'module', crossorigin: true, src: './' + grid.fileName } },
           { tag: 'script', injectTo: 'head', children:
-          `window.__fcOpeningPlan = ${JSON.stringify(plan)};
+          `window.__fcFirstStill = ${JSON.stringify({ ...firstStill, preview: 'data:image/webp;base64,' + preview })};
+          window.__fcOpeningPlan = ${JSON.stringify(plan)};
           window.__fcStartPacks = () => {
             if (typeof DecompressionStream === 'undefined') return;
             // Prefer the smaller Brotli copy where the browser can inflate it.
@@ -223,13 +259,19 @@ await build({
             // Keep the same direct fetch as the collision pack. The game's
             // district loader defers unrecognised binaries until after play.
             const get = window.fetch.bind(window);
+            // The street records come with the street pack, at Play Online: the world is built in one long
+            // task once both are in, and then runs while the taxi and the rest of the start still download.
+            // Asked for when the game began (after its 1.7 MB script), they came last but one, and on a slow
+            // processor that task then waited for them (2026-12-24, cloud at 12 Mbps: 'world' 1.2 s later).
+            const tables = inflate(get(pick('./assets/${tableName}')), ${encoded.length}, pick('assets/${tableName}'));
             window.__fcOpeningExtras = () => ({
-              tables: inflate(get(pick('./assets/${tableName}')), ${encoded.length}, pick('assets/${tableName}')),
+              tables,
               // The other street tiles and records: asked for at the city mark, or at once by starts away from the Ferry Building.
               rest: late('${restName}', ${restColliders.length}),
               restTables: late('${restTableName}', ${restTables.length}),
-              walks: ${JSON.stringify(walks)}.map(({file, size}) =>
-                inflate(get(pick('./assets/' + file), {priority: 'low'}), size, pick('assets/' + file)))
+              // The walkers' animation, asked for once 'after' resolves (the taxi and the sky picture are in).
+              walks: after => ${JSON.stringify(walks)}.map(({file, size}) => Promise.resolve(after).then(() =>
+                inflate(get(pick('./assets/' + file), {priority: 'low'}), size, pick('assets/' + file))))
             });
           };` }];
       },

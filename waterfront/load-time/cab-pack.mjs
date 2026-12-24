@@ -83,7 +83,7 @@ export async function packGeometry(doc, bin, { positionStep, positionBits, norma
   const FLOAT = 5126, SHORT = 5122, UNSIGNED_SHORT = 5123;
   const floats = (index, type, stride) => {
     const accessor = accessors[index], compressed = record(accessor.bufferView);
-    if (accessor.componentType !== FLOAT || accessor.type !== type || accessor.byteOffset || accessor.normalized ||
+    if (accessor.componentType !== FLOAT || accessor.type !== type || accessor.byteOffset || accessor.normalized || accessor.sparse ||
         compressed.byteStride !== stride || compressed.mode !== 'ATTRIBUTES' || (compressed.filter ?? 'NONE') !== 'NONE' ||
         accessor.count !== compressed.count || accessors.some((other, i) => i !== index && other.bufferView === accessor.bufferView))
       throw Error('Unexpected cab vertex data in accessor ' + index);
@@ -100,7 +100,7 @@ export async function packGeometry(doc, bin, { positionStep, positionBits, norma
     const { POSITION, NORMAL, TEXCOORD_0, ...other } = primitive.attributes;
     const ia = accessors[primitive.indices];
     if ((primitive.mode ?? 4) !== 4 || Object.keys(other).length || primitive.targets || TEXCOORD_0 === undefined ||
-        ia.bufferView !== indexView || ia.componentType !== UNSIGNED_SHORT || ia.count % 3 ||
+        ia.bufferView !== indexView || ia.componentType !== UNSIGNED_SHORT || ia.count % 3 || ia.sparse ||
         [POSITION, NORMAL, TEXCOORD_0].some(a => seen.has(a))) throw Error('Unexpected cab primitive');
     [POSITION, NORMAL, TEXCOORD_0].forEach(a => seen.add(a));
     const count = accessors[POSITION].count;

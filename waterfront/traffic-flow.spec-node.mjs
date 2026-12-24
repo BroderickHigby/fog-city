@@ -93,6 +93,26 @@ test('two cars each giving way to the other push on', () => {
   assert(Math.hypot(a.state.x - p.x, a.state.z - p.z) > 3, 'the first car moved on');
 });
 
+test('two cars giving way to each other push on, also where one of them is close to its stop line', () => {
+  // (Scott St at Beach St, 2026-12-24: a car 9 m short of its stop sign and one turning left across it stood nose
+  // to nose. The first counted as waiting for the sign and the second as its queue, so neither was ever stuck.)
+  const traffic = createTraffic(world, route, roads, intersections);
+  const a = traffic.vehicles.find((x) => x.rules.some((r) => r.kind === 'stop' && r.s > 60)), b = traffic.vehicles.find((x) => x !== a);
+  const s = a.rules.find((r) => r.kind === 'stop' && r.s > 60).s - 9, p = a.path.at(s, a.path.lane(s));
+  const ahead = { x: p.x + Math.sin(p.heading) * 2, z: p.z - Math.cos(p.heading) * 2 };
+  a.state = { ...a.state, x: p.x, z: p.z, heading: p.heading, speed: 0 };
+  Object.assign(b, { state: { ...b.state, ...ahead, heading: p.heading + Math.PI, speed: 0 }, path: a.path, rules: [], deadEnd: true });
+  const player = { x: p.x + 60, z: p.z + 60 };
+  run(traffic, player, 0.5);
+  assert(a.blocker === b && b.blocker === a, 'each gives way to the other');
+  let stood = 0, worst = 0;
+  run(traffic, player, 9.5, () => {
+    stood = Math.abs(a.state.speed) < 0.3 && a.blocker === b ? stood + 1 : 0;
+    worst = Math.max(worst, stood);
+  }, 30);
+  assert(worst < 60 * 5, `they stood nose to nose for ${(worst / 60).toFixed(1)} s`);
+});
+
 test('a car another part of the game has put off the map (a race\'s closed course) is left there', () => {
   const traffic = createTraffic(world, route, roads, intersections);
   const v = traffic.vehicles[3], held = { ...v.state, x: v.state.x + 1e5, z: v.state.z + 1e5, speed: 0 };

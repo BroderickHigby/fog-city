@@ -1,7 +1,8 @@
 // Pick the street before the game loads so the loading picture, menu and first playable
 // frame agree. The default race starts at the Ferry Building. Without the opening race,
 // use Marina Green. A chosen street without a matching still uses the menu background.
-// See ./index.js for the page binding and scripts/qa/waterfront/start-stills.mjs for captures.
+// See ./index.js for the page binding, ./loading-photo.mjs for the loading screen and
+// scripts/qa/waterfront/start-stills.mjs for captures.
 
 import { openingWanted, OPENING_COURSE } from '../sticky/opening-course.mjs';
 
@@ -57,8 +58,28 @@ export function pickStart(params) {
   return openingWanted(params) ? { id: OPENING_START, chosen: false, opening: true } : { id: DEFAULT_START, chosen: false };
 }
 
-/** The loading picture's light for a weather id: the two the pictures are made in. */
-export const startLook = (weather) => (weather === 'night' || weather === 'blue-hour' ? 'night' : 'day');
+/** The lights the pictures are made in. */
+export const STILL_LOOKS = Object.freeze(['day', 'night', 'golden']);
+
+/** The loading picture's light for a weather id. */
+export const startLook = (weather) => (weather === 'night' || weather === 'blue-hour' ? 'night' : weather === 'golden' ? 'golden' : 'day');
+
+/**
+ * The two copies of each picture, [width, height] in pixels. Both are as wide as a phone held sideways (about 2.2 : 1):
+ * the game keeps its camera's height of view on every screen, so the picture scaled to the screen's height and cut at
+ * the sides is the first frame on any screen up to that width. The phone copy has as many pixels as the 1280 x 720
+ * pictures before it, so a phone holds no more memory while it loads.
+ */
+export const STILL_SIZES = Object.freeze({ wide: Object.freeze([1920, 864]), phone: Object.freeze([1440, 648]) });
+
+/** A soft first view of the opening's picture, [width, height]: 0.4 kB, so the build puts it in the page itself (../build.mjs). */
+export const STILL_PREVIEW = Object.freeze([40, 18]);
+
+/** The copy for a screen whose shorter side is `shortSide` CSS pixels: phones get the smaller one. */
+export const stillSize = (shortSide) => (shortSide > 0 && shortSide < 600 ? 'phone' : 'wide');
+
+/** The file of one copy: <id>-<look>.webp, <id>-<look>.phone.webp or <id>-<look>.preview.webp. */
+export const stillFile = (id, look, size = 'wide') => `${id}-${look}${size === 'wide' ? '' : '.' + size}.webp`;
 
 /** The loading picture's file for a start, or null when it has none (the page then shows no street at all). */
-export const startStill = (id, weather) => (STILL_STARTS.includes(id) ? `${id}-${startLook(weather)}.webp` : null);
+export const startStill = (id, weather, size = 'wide') => (STILL_STARTS.includes(id) ? stillFile(id, startLook(weather), size) : null);
