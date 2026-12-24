@@ -445,17 +445,24 @@ function crossingClear(v,car,c){
 // ------------------------------------------------------------------ one person, one tick
 // Walkers ask for the same few metres ahead of them many times a second, so the answers are kept on a
 // grid of 20 by 10 cm for a second (the side streets' curbs arrive while the player drives).
-const RAISED_S=5,RAISED_U=10,RAISED_TICKS=60;
+const RAISED_S=5,RAISED_U=10,RAISED_TICKS=60,RAISED_ACROSS=128,RAISED_AHEAD=20;
 /** Is the strip raised at s along and u across? (a curb's or deck's contact of at least 10 cm) */
 function raisedAt(state,track,s,u){
   const age=Math.floor(state.tick/RAISED_TICKS);
   let memo=track.raised;
-  if(!memo||memo.age!==age||memo.curbs!==state.curbs)memo=track.raised={age,curbs:state.curbs,at:new Map()};
-  const i=Math.round(s*RAISED_S),j=Math.round(u*RAISED_U),key=i*4096+j;
-  let up=memo.at.get(key);
-  if(up===undefined){
+  if(!memo||memo.age!==age||memo.curbs!==state.curbs){
+    // (a byte for each grid point: 0 not asked yet, 1 no, 2 yes)
+    const f=track.frame,i0=Math.floor((f.s0-RAISED_AHEAD)*RAISED_S),size=(Math.ceil((f.s1+RAISED_AHEAD)*RAISED_S)-i0+1)*RAISED_ACROSS;
+    const at=memo?.at.length===size?memo.at.fill(0):new Uint8Array(size);
+    memo=track.raised={age,curbs:state.curbs,i0,at};
+  }
+  const i=Math.round(s*RAISED_S),j=Math.round(u*RAISED_U),across=j+RAISED_ACROSS/2;
+  const key=across>=0&&across<RAISED_ACROSS?(i-memo.i0)*RAISED_ACROSS+across:-1;
+  let up=memo.at[key]===2;
+  if(!memo.at[key]){
     framePoint(track.frame,i/RAISED_S,j/RAISED_U,tmp2);
-    memo.at.set(key,up=state.curbs.contact(tmp2.x,tmp2.z)>=.1);
+    up=state.curbs.contact(tmp2.x,tmp2.z)>=.1;
+    if(key>=0&&key<memo.at.length)memo.at[key]=up?2:1;
   }
   return up;
 }
