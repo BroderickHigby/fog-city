@@ -5,7 +5,7 @@ const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
 const formatDistance = (m) =>
   m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.max(0, Math.round(m / 5) * 5) + ' m';
 const marinaPickup = 'Pick up on Marina Boulevard';
-const parkDrop = 'Drop off in Golden Gate Park';
+const parkDrop = 'Drop off at Fort Point';
 const streetNames = {
   'The Embarcadero': 'The Embarcadero',
   'Beach St': 'Beach Street',
@@ -142,7 +142,7 @@ export function createInstruments(outbound, geography) {
           name = streetNames[next.name] ?? next.name;
         }
       }
-      if (!pickup && fare.tripId) note = close ? 'Pull over to let your passenger out' : fare.parkRide ? parkDrop : 'Drop off on ' + (streetNames[route.street(target.s).name] ?? route.street(target.s).name);
+      if (!pickup && fare.tripId) note = close ? 'Pull over to let your passenger out' : fare.parkRide ? parkDrop + ' · ' + Math.ceil(fare.left) + ' s' : 'Drop off on ' + (streetNames[route.street(target.s).name] ?? route.street(target.s).name);
     } else if (receipt) note = receipt.depleted ? 'Passenger bailed · $0.00' : 'Fare paid · ' + dollars(receipt.amount) + ' of ' + dollars(receipt.quote);
     else if (fare?.depleted) note = 'Fare ran out · passenger getting out';
     else if (riderState==='exiting' || riderState==='alighting') note = 'Passenger getting out';

@@ -226,6 +226,18 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
       if (e.a && !(active instanceof HTMLInputElement)) active.click();
       return;
     }
+    // (the Presidio run's results card, sticky/presidio-run.mjs: the d-pad moves, A chooses, B is "Keep driving".
+    // It holds the focus even when the player clicked the road, so a pad can always leave it)
+    const runCard = document.querySelector('.sticky-card[data-kind="sticky-run-card"]');
+    if (runCard) {
+      const buttons = [...runCard.querySelectorAll('button')];
+      if (!runCard.contains(active)) buttons[0]?.focus({ preventScroll: true });
+      const at = Math.max(0, buttons.indexOf(document.activeElement));
+      if (e.up || e.down || e.left || e.right) buttons[(at + (e.down || e.right ? 1 : -1) + buttons.length) % buttons.length]?.focus({ preventScroll: true });
+      if (e.a) document.activeElement?.click();
+      else if (e.b) buttons.at(-1)?.click();
+      return;
+    }
     if (intro.hidden) return;
     // (another screen over the menu, the garage or the album, keeps its own focus)
     if (active && active !== document.body && active.id !== 'world' && !intro.contains(active)) return;

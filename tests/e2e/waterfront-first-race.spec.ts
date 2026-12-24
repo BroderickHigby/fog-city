@@ -118,7 +118,7 @@ test("a new player races the first race from the menu to the finish with the key
   page.on("pageerror", (e) => errors.push(e.message));
 
   // No weather, no view: what a first visit gets (perf adds the test hooks, opening=1 keeps the opening with them).
-  await page.goto("/waterfront/?opening=1&perf=1&mute=1&quality=low&analytics=off", { waitUntil: "domcontentloaded" });
+  await page.goto("/waterfront/?opening=1&perf=1&mute=1&quality=low&raceCars=24&analytics=off", { waitUntil: "domcontentloaded" });
   const race = page.locator("#sticky-intro-race");
   await expect(race).toBeEnabled({ timeout: 300_000 });
   await page.waitForFunction(() => (window as unknown as { __waterfront?: Hooks }).__waterfront?.info().mode === "intro", null, { timeout: 300_000 });
@@ -281,21 +281,22 @@ test("a new player races the first race from the menu to the finish with the key
   });
   expect(result).toMatchObject({ reward: 100_000, purse: 0 });
   expect(result!.position).toBeGreaterThanOrEqual(1);
-  expect(result!.order).toHaveLength(8);
+  expect(result!.order).toHaveLength(24);
   expect(earnings).toMatchObject({ cents: 100_000, rides: 0 });
   expect(Object.keys(earnings.recent)).toEqual([expect.stringMatching(/^race:[^:]+:1:finish$/)]);
   expect(Object.values(earnings.recent)).toEqual([100_000]);
   expect(phase).toBe("pickup");
   expect(booking).toMatchObject({
     pickup: "Marina Blvd", pickupPoint: { label: "Marina Boulevard" },
-    drop: "Martin Luther King Jr Dr", dropPoint: { label: "Golden Gate Park · Martin Luther King Jr Drive" },
+    drop: "Marine Dr", dropPoint: { label: "Fort Point · Golden Gate Bridge" },
   });
   const { pickupPoint, dropPoint } = booking!;
   const dx = pickupPoint.x - car.x, dz = pickupPoint.z - car.z;
   const ahead = dx * Math.sin(car.heading) - dz * Math.cos(car.heading);
   expect(ahead).toBeGreaterThan(90);
   expect(Math.hypot(dx, dz)).toBeLessThan(145);
-  expect(Math.hypot(dropPoint.x + 7640, dropPoint.z - 3220)).toBeLessThan(60);
+  // (the Presidio run: the first fare drops at Fort Point, marina-fare.mjs PRESIDIO_DROP)
+  expect(Math.hypot(dropPoint.x + 7230, dropPoint.z + 1640)).toBeLessThan(170);
   // Down must keep braking when the racing controls hand off to the moving taxi.
   await page.keyboard.down("ArrowDown");
   const slowed = await page.evaluate(() => {
