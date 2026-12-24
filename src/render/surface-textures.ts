@@ -6,6 +6,8 @@ import { isGpuMaterialsEnabled } from "./node-materials.ts";
 
 export type SurfaceName = "asphalt" | "concrete";
 export const SURFACE_TEXTURE_ROOT = "textures/surfaces/";
+/** A scan's side in pixels. low: a phone, 4 MB on the graphics chip in place of 34 MB. */
+const SCAN_PX = { high: { albedo: 1024, data: 1024 }, low: { albedo: 512, data: 256 } } as const;
 export const SURFACE_TEXTURE_FILES = ["asphalt_albedo.webp", "asphalt_normal.webp", "asphalt_orm.webp",
   "concrete_albedo.webp", "concrete_normal.webp", "concrete_orm.webp"] as const;
 
@@ -15,7 +17,8 @@ const SCANS = {
 } as const;
 type SurfaceMaterials = Pick<SharedMaterials, "ground" | "road" | "roadUv" | "freewayUv">;
 type BytesProvider = (path: string) => Promise<Uint8Array>;
-type Scan = { albedo: THREE.Texture; normal: THREE.Texture; orm: THREE.Texture };
+/** normal and orm are missing when the caller asked for the colour alone. */
+type Scan = { albedo: THREE.Texture; normal?: THREE.Texture; orm?: THREE.Texture };
 
 export interface SurfaceTextureResult {
   loaded: readonly SurfaceName[];
@@ -34,10 +37,12 @@ export interface SurfaceTextures {
 const PARS = /* glsl */ `
 #define FC_HAS_SURFACE_SCAN
 uniform sampler2D fcSurfaceAlbedo;
-uniform sampler2D fcSurfaceNormal;
-uniform sampler2D fcSurfaceOrm;
 uniform vec3 fcSurfaceMean;
 uniform float fcSurfaceRepeatM;
+`;
+const RELIEF_PARS = /* glsl */ `
+uniform sampler2D fcSurfaceNormal;
+uniform sampler2D fcSurfaceOrm;
 uniform float fcSurfaceNormalStrength;
 `;
 
@@ -76,9 +81,10 @@ function colour(kind: SurfaceName): string {
   vec3 fcSurfaceRelative = clamp( textureGrad( fcSurfaceAlbedo, fcSurfaceUv, fcSurfaceGx, fcSurfaceGy ).rgb / fcSurfaceMean,
     vec3( 0.25 ), vec3( 2.0 ) );
   diffuseColor.rgb *= mix( vec3( 1.0 ), fcSurfaceRelative, fcSurfaceWeight * 0.85 );
-  vec3 fcSurfaceData = textureGrad( fcSurfaceOrm, fcSurfaceUv, fcSurfaceGx, fcSurfaceGy ).rgb;
   `;
 }
+
+const DATA = /* glsl */ `vec3 fcSurfaceData = textureGrad( fcSurfaceOrm, fcSurfaceUv, fcSurfaceGx, fcSurfaceGy ).rgb;`;
 
 const NORMAL = /* glsl */ `
   // Project the world-X axis onto the surface in view space. The bitangent faces
@@ -99,18 +105,23 @@ function install(material: THREE.MeshStandardMaterial, kind: SurfaceName, scan: 
   const before = material.onBeforeCompile;
   const cache = material.customProgramCacheKey;
   const spec = SCANS[kind];
+  const { albedo, normal, orm } = scan, relief = Boolean(normal && orm);
   const compile: THREE.Material["onBeforeCompile"] = function (this: THREE.MeshStandardMaterial, shader, renderer) {
     before.call(this, shader, renderer);
     Object.assign(shader.uniforms, {
-      fcSurfaceAlbedo: { value: scan.albedo }, fcSurfaceNormal: { value: scan.normal },
-      fcSurfaceOrm: { value: scan.orm }, fcSurfaceMean: { value: new THREE.Vector3(...spec.mean) },
-      fcSurfaceRepeatM: { value: spec.sizeM }, fcSurfaceNormalStrength: { value: spec.strength },
+      fcSurfaceAlbedo: { value: albedo }, fcSurfaceMean: { value: new THREE.Vector3(...spec.mean) },
+      fcSurfaceRepeatM: { value: spec.sizeM },
     });
     // This point is after the original road paint, kerbs, and procedural colour code.
     // Stock map/normalMap stay unset: several canonical surfaces do not have UV attributes.
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\n${PARS}`)
-      .replace("#include <roughnessmap_fragment>", `${colour(kind)}\n#include <roughnessmap_fragment>`)
+      .replace("#include <common>", `#include <common>\n${PARS}${relief ? RELIEF_PARS : ""}`)
+      .replace("#include <roughnessmap_fragment>", `${colour(kind)}${relief ? DATA : ""}\n#include <roughnessmap_fragment>`);
+    if (!relief) return;
+    Object.assign(shader.uniforms, {
+      fcSurfaceNormal: { value: normal }, fcSurfaceOrm: { value: orm }, fcSurfaceNormalStrength: { value: spec.strength },
+    });
+    shader.fragmentShader = shader.fragmentShader
       .replace("#include <metalnessmap_fragment>", `
   roughnessFactor = mix( roughnessFactor, clamp( fcSurfaceData.g, 0.54, 0.98 ), fcSurfaceWeight );
   #include <metalnessmap_fragment>
@@ -121,7 +132,7 @@ function install(material: THREE.MeshStandardMaterial, kind: SurfaceName, scan: 
   reflectedLight.indirectDiffuse *= fcSurfaceAo;
   reflectedLight.indirectSpecular *= fcSurfaceAo;`);
   };
-  const key = () => `${cache.call(material)}|fc:surface:${kind}:v2`;
+  const key = () => `${cache.call(material)}|fc:surface:${kind}:${relief ? "v2" : "albedo"}`;
   material.onBeforeCompile = compile;
   material.customProgramCacheKey = key;
   material.needsUpdate = true;
@@ -139,12 +150,17 @@ function release(texture: THREE.Texture): void {
   image?.close?.();
 }
 
-async function imageTexture(bytes: Uint8Array, colour: boolean, anisotropy: number): Promise<THREE.Texture> {
+/**
+ * own: ask for the size by name. A phone decodes a picture over 512 px a side at a smaller size, unless a size is asked
+ * for (waterfront/air-perf/texture-gate.js): the check below then refused every scan, and the streets stayed plain.
+ */
+async function imageTexture(bytes: Uint8Array, colour: boolean, anisotropy: number, px: number, own: boolean): Promise<THREE.Texture> {
   if (bytes.byteLength === 0 || bytes.byteLength > 4_000_000) throw new Error("Surface scan size is invalid");
   const blob = new Blob([bytes as BlobPart], { type: "image/webp" });
   let texture: THREE.Texture;
   if (typeof createImageBitmap === "function") {
-    const bitmap = await createImageBitmap(blob, { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" });
+    const bitmap = await createImageBitmap(blob, { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none",
+      ...(own ? { resizeWidth: px, resizeQuality: "high" } : {}) });
     texture = new THREE.Texture(bitmap);
     texture.flipY = false; // ImageBitmap was flipped exactly once while decoding.
   } else {
@@ -153,9 +169,9 @@ async function imageTexture(bytes: Uint8Array, colour: boolean, anisotropy: numb
     finally { URL.revokeObjectURL(url); }
   }
   const image = texture.image as { width: number; height: number };
-  if (image.width !== 1024 || image.height !== 1024) {
+  if (image.width !== px || image.height !== px) {
     release(texture);
-    throw new Error("Surface scan must be 1024 by 1024 pixels");
+    throw new Error(`Surface scan must be ${px} by ${px} pixels`);
   }
   texture.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
@@ -172,6 +188,9 @@ export function loadSurfaceTextures(
   bytesProvider: BytesProvider,
   options: {
     anisotropy?: number;
+    tier?: "high" | "low";
+    /** albedo: the colour picture alone, one read for each pixel in place of three (a phone), and 2 MB less to load. */
+    maps?: "all" | "albedo";
     onAsphaltAlbedo?: (texture: THREE.Texture) => void;
     /** A renderer that defers uploads can hold the scan back until every channel is drawable. */
     waitForMaps?: (textures: readonly THREE.Texture[]) => boolean | Promise<boolean>;
@@ -194,10 +213,12 @@ export function loadSurfaceTextures(
   const owned: THREE.Texture[] = [];
   const restore: Array<() => void> = [];
   const anisotropy = Math.max(1, Math.min(8, Math.floor(options.anisotropy ?? 4)));
+  const tier = options.tier ?? "high", low = tier === "low";
+  const channels = options.maps === "albedo" ? ["albedo"] as const : ["albedo", "normal", "orm"] as const;
   const ready = Promise.all((["asphalt", "concrete"] as const).map(async kind => {
-    const outcomes = await Promise.allSettled((["albedo", "normal", "orm"] as const).map(async channel => {
+    const outcomes = await Promise.allSettled(channels.map(async channel => {
       const path = `${SURFACE_TEXTURE_ROOT}${kind}_${channel}.webp`;
-      return imageTexture(await bytesProvider(path), channel === "albedo", anisotropy);
+      return imageTexture(await bytesProvider(path), channel === "albedo", anisotropy, SCAN_PX[tier][channel === "albedo" ? "albedo" : "data"], low);
     }));
     const textures = outcomes.flatMap(outcome => outcome.status === "fulfilled" ? [outcome.value] : []);
     let drawable = textures.length === outcomes.length;
@@ -210,7 +231,7 @@ export function loadSurfaceTextures(
       if (state !== "disposed") failed.push(kind);
       return;
     }
-    const scan = { albedo: textures[0]!, normal: textures[1]!, orm: textures[2]! };
+    const scan: Scan = { albedo: textures[0]!, normal: textures[1], orm: textures[2] };
     owned.push(...textures);
     const targets = kind === "asphalt" ? [materials.road, materials.roadUv, materials.freewayUv] : [materials.ground];
     for (const material of targets) restore.push(install(material, kind, scan));
