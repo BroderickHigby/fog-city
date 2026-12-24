@@ -1,4 +1,4 @@
-// The parked cars on Bay Street: three cars of the city's fleet, each in two light shapes (scripts/assets/phone-parked-cars.mjs):
+// The parked cars on Bay Street and along the piers: three cars of the city's fleet, each in two light shapes (scripts/assets/phone-parked-cars.mjs):
 // one for the few beside you, one for the rest of the street. No picture: each corner has its tone, so windows, lamps and
 // rims stay sharp when you pass. They throw a shadow, and a soft dark place lies under each of them. The places come from
 // parked.json (scripts/assets/phone-parked.mjs); the same list gives the race its walls along the rows.

@@ -1,5 +1,6 @@
-// Places the parked cars of the phone race on Bay Street: in the parking lanes, clear of cross streets, crossings,
-// signals and the garage doors that looks/homes.js draws. Writes looks/parked.json. Run it after each new street bake.
+// Places the parked cars of the phone race. Bay Street: in the parking lanes of both sides, clear of cross streets,
+// crossings, signals and the garage doors that looks/homes.js draws. The Embarcadero: on the water side, between the bike
+// lane and the curb, a car to a painted bay (looks/road.js). Writes looks/parked.json. Run it after each new street bake.
 // node scripts/assets/phone-parked.mjs STREET_DIR waterfront/phone-race/looks/parked.json
 import fs from 'node:fs';
 import { openStreet } from './phone-street-file.mjs';
@@ -11,6 +12,9 @@ import { GARAGE } from '../../waterfront/phone-race/looks/homes.js';
 const [dir, out] = process.argv.slice(2);
 if (!dir || !out) throw new Error('usage: phone-parked.mjs STREET_DIR OUT.json');
 const FROM = 2900, TO = 3860, CLEAR_M = 20, CURB_M = .15, SPACE_M = 5.9, DOOR_M = 1.32;
+// The Embarcadero, from behind the Ferry Building to where the road gets narrow: bays of `bay` metres from metre 0 on, as
+// they are painted. `row`: how many bays a row has, `gap`: how many stay empty up to the next one, `free`: a single empty bay.
+const PIERS = { from: 256, to: 1830, bay: 6.4, row: [6, 15], gap: [4, 7], free: .14 };
 const MODELS = { sedan: { length: 4.30, width: 1.99 }, 'compact-hatch': { length: 3.78, width: 1.89 }, 'utility-suv': { length: 4.47, width: 1.95 } }; // (the SUV without its mirrors)
 const PAINTS = ['#d9d9d6', '#c3c6c8', '#393b3f', '#45494f', '#6b7075', '#8e9296', '#e6e3da', '#35496b', '#7a2626', '#4d6156', '#4a443e', '#b0a48c'];
 
@@ -67,5 +71,21 @@ for (const side of [-1, 1]) {
   }
   end();
 }
-fs.writeFileSync(out, JSON.stringify({ description: 'Parked cars on Bay Street, from scripts/assets/phone-parked.mjs. s: metres of the race; side: -1 left, 1 right; x, z: middle of the car; heading: radians clockwise from north.', rows }, null, 0).replaceAll('{"side"', '\n{"side"').replaceAll('{"x"', '\n  {"x"') + '\n');
+const some = ([lo, hi]) => lo + Math.floor(random() * (hi - lo + 1));
+for (let bay = Math.ceil(PIERS.from / PIERS.bay), left = some(PIERS.row), cars = [], last = false; bay <= PIERS.to / PIERS.bay; bay++) {
+  const s0 = bay * PIERS.bay, s1 = s0 + PIERS.bay, stop = barred.some(([a, b]) => s1 > a && s0 < b) || s1 > PIERS.to;
+  if (stop || left <= 0) {
+    if (cars.length > 2) rows.push({ side: 1, from: +cars[0].s0.toFixed(2), to: +cars.at(-1).s1.toFixed(2), cars: cars.map(({ s0, s1, ...car }) => car) });
+    if (!stop) bay += some(PIERS.gap) - 1;
+    cars = []; left = some(PIERS.row); last = false; continue;
+  }
+  left--;
+  if (cars.length && !last && random() < PIERS.free) { last = true; continue; }
+  last = false;
+  const pick = random(), model = pick < .42 ? 'sedan' : pick < .7 ? 'compact-hatch' : 'utility-suv', { length, width } = MODELS[model], s = (s0 + s1) / 2 + (random() - .5) * .8;
+  const [x, z, , h, , right] = place(s), lat = right - CURB_M - width / 2 - random() * .06, turn = h + (random() - .5) * .03;
+  if (uneven(x + Math.cos(h) * lat, z + Math.sin(h) * lat, turn) > .11) continue;
+  cars.push({ s0: s - length / 2, s1: s + length / 2, x: +(x + Math.cos(h) * lat).toFixed(2), z: +(z + Math.sin(h) * lat).toFixed(2), heading: +Math.atan2(Math.sin(turn), Math.cos(turn)).toFixed(4), model, paint: PAINTS[Math.floor(random() * PAINTS.length)] });
+}
+fs.writeFileSync(out, JSON.stringify({ description: 'Parked cars on Bay Street and The Embarcadero, from scripts/assets/phone-parked.mjs. s: metres of the race; side: -1 left, 1 right; x, z: middle of the car; heading: radians clockwise from north.', rows }, null, 0).replaceAll('{"side"', '\n{"side"').replaceAll('{"x"', '\n  {"x"') + '\n');
 console.log(`${doors.size} garage doors, ${cross.filter((c) => c.to > FROM && c.from < TO).length} cross streets, ${rows.length} rows, ${rows.reduce((n, r) => n + r.cars.length, 0)} cars`, rows.map((r) => `${r.side}:${r.from}-${r.to}:${r.cars.length}`).join(' '));
