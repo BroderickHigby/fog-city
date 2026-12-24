@@ -41,6 +41,7 @@ const START = [[
 const NEVER_RUN = [
   ['src/render/node-materials.ts', 'export const isGpuMaterialsEnabled = () => false, createGpuGrassMaterial = () => { throw new Error("not in the small race"); };'], // (WebGPU)
   ['waterfront/landscape/fort-point-cover.js', 'export const installFortPointCover = () => {};'], // (the lawn at Fort Point: the race ends 2 miles before it, and looks/ground.js draws the ground)
+  ['waterfront/load-time/quality.js', 'export const pageQuality = Object.freeze({ level: "low", source: "flag", cinema: false, handheld: true });'], // (the race has one quality, a phone's: a choice saved by the full city changes nothing here, and the address stays as it is)
   ...(web ? [] : [['waterfront/phone-race/visitors.mjs', 'export const createVisitors = () => null;']]), // (the apps send nothing about their players: the website's counts and the library behind them stay out)
 ];
 const cars = readyCars(), carAt = (file) => cars[path.relative(top, file).split(path.sep).join('/')] ?? file;
