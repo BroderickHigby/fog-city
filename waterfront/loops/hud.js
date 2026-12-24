@@ -36,11 +36,11 @@
 // in this order: the cable car at the grip and a viewer's look (each has the button its run needs, and the two never
 // meet: one is on a cable car, one on foot), a note, a regular's ride or a request, the happening, a viewer in reach, the
 // lost item, the gig line, the relic radar.
-//   - every touch screen: a regular's ride, a request, the grip or a look sends the lost item, the happening and the radar
-//     aside (the lost item's clock stops in a fare, a happening's too), and a happening sends the radar aside;
+//   - every screen (owner, 2026-12-24: no piles of labels): one card beside the gig line. A regular's ride, a request, the
+//     grip or a look sends the lost item, the happening and the radar aside (the lost item's clock stops in a fare, a
+//     happening's too); a happening or a viewer in reach sends the lost item and the radar aside; a lost item the radar;
 //   - a phone held sideways: the one thing shown is the first of that order; while the grip or a look shows, the notes
-//     wait too (cardsHoldNotes()), so none runs out unseen;
-//   - a short desktop window: a regular's ride, a request, the grip or a look sends the lost item and the happening aside.
+//     wait too (cardsHoldNotes()), so none runs out unseen.
 //
 // Two more rules keep the columns off the game's own HUD:
 //   - a short desktop window (560 px high or less): the Playground button and the "Next" line sit under the
@@ -63,6 +63,10 @@ const CSS = `
 #loops-hud .loops-col #hud-notes{position:static;width:100%}
 #loops-chips{display:contents}
 #loops-chips[hidden]{display:none}
+/* One card at a time beside the gig line (owner, 2026-12-24: no piles of labels). */
+#loops-hud .loops-col[data-slot=left]:has(>:is(#regular-card,#request-card,#grip-card):not([hidden]),>#viewer-card.look:not([hidden]))>:is([data-order="14"],[data-order="15"],[data-order="20"]),
+#loops-hud .loops-col[data-slot=left]:has(>:is(#hap-card,#viewer-card):not([hidden]))>:is([data-order="14"],[data-order="20"]),
+#loops-hud .loops-col[data-slot=left]:has(>#lost-line:not([hidden]))>[data-order="20"]{display:none}
 /* Every touch screen (a tablet too): the street card with its small map and "Find a fare" sits under the place name, so the
    left column starts under the card, never over it (the gig tracker is a button: it would take the card's taps). The
    phone places below win on a phone. (--pad-top and --map-height are the game's touch layout, style.css, on body.) */
@@ -71,10 +75,6 @@ const CSS = `
   /* (the game's own lines, the fare step and Bay FM's caption button, stand on the right under the Playground button,
      where the right column is: the flow card steps aside while they show; on a phone held sideways they are apart) */
   body:has(#hud-messages>:is(#notice,#caption-toggle):not([hidden])) #loops-hud .loops-col[data-slot=right]{visibility:hidden}
-  /* (a regular's ride, a rider's request, the grip or a viewer's look sends the lost item, a happening and the relic radar
-     aside; a happening sends the radar aside) */
-  #loops-hud .loops-col[data-slot=left]:has(>:is(#regular-card,#request-card,#grip-card):not([hidden]),>#viewer-card.look:not([hidden]))>:is([data-order="14"],[data-order="15"],[data-order="20"]),
-  #loops-hud .loops-col[data-slot=left]:has(>#hap-card:not([hidden]))>[data-order="20"]{display:none}
 }
 /* Phones. Landscape: the street card fills the left side under the header, so the left column is at the top in the
    middle; the right column is under the Menu, Photo and Playground buttons. Portrait: under the street card. */
@@ -108,10 +108,6 @@ const CSS = `
   body:has(#pg-way:not([hidden])) #loops-hud .loops-col[data-slot=left]{top:278px}
   /* (Bay FM's caption, opened, reaches down over the column: the column steps aside, the notes wait meanwhile) */
   body:has(#caption-toggle[aria-expanded=true]:not([hidden])) #loops-hud .loops-col[data-slot=left]{visibility:hidden}
-}
-/* A short desktop window: the Playground button sits under the left column's gig list and a rider's request. */
-@media (pointer:fine) and (max-height:560px){
-  #loops-hud .loops-col[data-slot=left]:has(>:is(#regular-card,#request-card,#grip-card):not([hidden]),>#viewer-card.look:not([hidden]))>:is([data-order="14"],[data-order="15"]){display:none}
 }
 /* The calm screen of a fare on a computer: the place name and the shift total are gone, the rider's words take their place. */
 @media (pointer:fine){#loops-hud.calm .loops-col[data-slot=left]{top:18px}}

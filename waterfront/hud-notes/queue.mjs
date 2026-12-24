@@ -1,13 +1,15 @@
 // The order of the HUD's short notes (waterfront/hud-notes): one note on screen at a time, the rest wait.
 // Pure: no DOM, no clock (the caller passes the time in ms).
 //
-// A note: { title, line?, kind?, tone?, glyph?, ms?, key?, priority?, intro? }
+// A note: { title, line?, kind?, tone?, glyph?, ms?, key?, priority?, intro?, moment? }
 //   key       two waiting notes with the same key become one (the later text wins, `count` says how many)
 //   priority  0 routine (a new street), 1 normal (a relic, a banked chain), 2 big (a new rank, a gig paid)
 //   ms        how long it stays (default by priority)
 //   intro     true: a first-time explainer ("Gigs pay cash"). They come one at a time, minutes apart, and in a calm
 //             moment, never right behind another note (owner, 2026-12-24: "way too much text"): push() refuses one that
 //             comes too soon, and its module asks again later (introReady).
+//   moment    true: only good at its moment ("Over 15 mph"). Shown like any other; but where the loops hold their notes
+//             for the end of a fare (loops/quiet.mjs), it is dropped.
 // While the game is busy (a race, a challenge run, a menu) nothing new is shown: notes wait, and the
 // routine ones that waited too long are dropped rather than shown late.
 
