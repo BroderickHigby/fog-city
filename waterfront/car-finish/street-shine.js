@@ -104,8 +104,9 @@ export function scuffUniforms() {
   return { fcToCar: { value: new T.Matrix4() }, fcScuff: { value: Array.from({ length: SCUFFS }, () => new T.Vector4()) } };
 }
 
-/** Finish one car paint material in place. `scuffs`: scuffUniforms() for a car that can be marked. Idempotent. */
-export function streetShine(material, scuffs = null) {
+/** Finish one car paint material in place. `scuffs`: scuffUniforms() for a car that can be marked. `look`: this car's
+ *  own four numbers in place of `shine`. Idempotent. */
+export function streetShine(material, scuffs = null, look = null) {
   if (!shineOn || material.userData.fcShine) return material;
   material.userData.fcShine = true;
   const before = material.onBeforeCompile, key = material.customProgramCacheKey.bind(material);
@@ -114,7 +115,7 @@ export function streetShine(material, scuffs = null) {
   material.onBeforeCompile = function (shader, renderer) {
     if (own) before.call(this, shader, renderer);
     shader.uniforms.fcNight = fcUniforms.fcNight;
-    shader.uniforms.fcShine = shine;
+    shader.uniforms.fcShine = look ? { value: new T.Vector4(...look) } : shine;
     const lookup = T.ShaderChunk.envmap_physical_pars_fragment.replace(
       /(vec4 envMapColor = textureCubeUV\( envMap, envMapRotation \* reflectVec, roughness \);\s*)return envMapColor\.rgb \* envMapIntensity;/,
       '$1return fcStreet( envMapColor.rgb, reflectVec, roughness ) * envMapIntensity;');
