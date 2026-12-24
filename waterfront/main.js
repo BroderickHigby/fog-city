@@ -2566,7 +2566,7 @@ async function start() {
     parked.update(contacts, peopleNear);
     city.streetLife.step?.(contacts, world, DT, peopleNear); // (the neighborhood kerb cars the cab shoved: street-life/kerb-cars.mjs)
     race.impacts(contacts);
-    traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);
+    traffic.update(contacts, car, simTick, movingPeople, [], peopleNear, streetViewer);
     const streetClosed = Boolean(race.active() || multiplayer?.racing()); // (a race has the street: nobody steps off the curb)
     crossings?.step(car, traffic.vehicles, simTick, streetClosed);
     // On a streetcar W and S set its speed along its own track; the service keeps the spacing.

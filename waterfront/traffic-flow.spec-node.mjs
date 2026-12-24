@@ -28,7 +28,7 @@ const inJunction = (x, z) => {
     for (const p of cells.get((Math.floor(x / 50) + i) + ',' + (Math.floor(z / 50) + j)) ?? []) if (Math.hypot(p[0] - x, p[1] - z) < 8) return true;
   return false;
 };
-const DRAWN = 310; // traffic-view.js
+const DRAWN = 328; // traffic-view.js DRAWN_M
 const run = (traffic, player, seconds, each = () => {}, from = 0) => {
   for (let tick = from + 1; tick <= from + 60 * seconds; tick++) { traffic.nearby(player); traffic.update([], player, tick); each(tick); }
 };
@@ -68,10 +68,10 @@ test('round a standing player the streets keep moving traffic, and no car stands
 test('a car with nowhere left to go leaves the street within seconds, out of the player\'s sight', () => {
   const traffic = createTraffic(world, route, roads, intersections);
   const v = traffic.vehicles.find((x) => x.kind === 'neighborhood');
-  // Parked at the end of a street that goes no further, the player 40 m away.
+  // Parked at the end of a street that goes no further, the player 40 m away and looking the other way.
   const stop = v.path.length - 17, p = v.path.at(stop, v.path.lane(stop));
   Object.assign(v, { state: { ...v.state, x: p.x, z: p.z, heading: p.heading, speed: 0 }, deadEnd: true });
-  const player = { x: p.x + 40, z: p.z };
+  const player = { x: p.x + 40, z: p.z, heading: Math.PI / 2 };
   run(traffic, player, 2);
   assert(Math.hypot(v.state.x - p.x, v.state.z - p.z) < 3, 'it does not vanish at once');
   run(traffic, player, STUCK_LEAVE_SECONDS + 1, () => {}, 120);
@@ -111,6 +111,24 @@ test('two cars giving way to each other push on, also where one of them is close
     worst = Math.max(worst, stood);
   }, 30);
   assert(worst < 60 * 5, `they stood nose to nose for ${(worst / 60).toFixed(1)} s`);
+});
+
+test('a stuck car stays in the street while the player looks at it, and leaves once they look away', () => {
+  // (owner, 2026-12-24: "the cars just disappear")
+  const traffic = createTraffic(world, route, roads, intersections);
+  const a = traffic.vehicles.find((x) => x.kind === 'neighborhood'), s = a.s + 60, p = a.path.at(s, a.path.lane(s));
+  const sin = Math.sin(p.heading), cos = Math.cos(p.heading), player = { x: p.x - sin * 40, z: p.z + cos * 40, heading: p.heading, speed: 0 };
+  a.state = { ...a.state, x: p.x, z: p.z, heading: p.heading, speed: 0 };
+  const stand = (seconds, look, from) => {
+    for (let tick = from + 1; tick <= from + 60 * seconds; tick++) {
+      if (Math.hypot(a.state.x - p.x, a.state.z - p.z) > 30) return tick;
+      a.state = { ...a.state, x: p.x, z: p.z, heading: p.heading, speed: 0 }; // (wedged)
+      traffic.nearby(player); traffic.update([], player, tick, [], [], undefined, { x: player.x, z: player.z, fx: sin * look, fz: -cos * look });
+    }
+    return null;
+  };
+  assert.equal(stand(STUCK_LEAVE_SECONDS * 2 + 10, 1, 0), null, 'it left in plain view');
+  assert(stand(STUCK_LEAVE_SECONDS * 2 + 10, -1, 6000), 'it never left');
 });
 
 test('a car another part of the game has put off the map (a race\'s closed course) is left there', () => {

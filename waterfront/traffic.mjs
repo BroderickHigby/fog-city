@@ -10,7 +10,7 @@ import {
   keepClearOf,
 } from './street-vehicles.mjs';
 import { makeCar } from '../src/sim/car.ts';
-import { meshGroundHeight } from '../src/sim/world.ts';
+import { circleBlockedBand, meshGroundHeight } from '../src/sim/world.ts';
 import { advanceCab, tourInput, DT } from './journey.mjs';
 import { drivingRule } from './intersections.mjs';
 import { makeRoute } from './route.mjs';
@@ -504,7 +504,7 @@ export function followingSpeed(car, vehicles, requested = 17, way = null) {
   }
   return limit;
 }
-// Traffic is drawn within 310 m of the player (traffic-view.js) and simulated within ACTIVE_RANGE: past the
+// Traffic is drawn within 328 m of the player (traffic-view.js, DRAWN_M) and simulated within ACTIVE_RANGE: past the
 // drawn range, so a car that joins its street out of sight (RESPAWN_HIDDEN to SPAWN_REACH away) drives into view.
 export const ACTIVE_RANGE = 420;
 export const RESPAWN_HIDDEN = 330;
@@ -517,7 +517,8 @@ export const AWAY_SECONDS = 6;
 // own car in front of it, or a queue that is itself waiting or moving. Two cars each giving way to the
 // other push on after STUCK_PUSH_SECONDS; a car still standing there after STUCK_LEAVE_SECONDS (wedged after
 // a crash, at the end of a dead-end street), or one that has crept about on the spot for STUCK_CREEP_SECONDS,
-// leaves the street and joins a street again out of sight.
+// leaves the street and joins a street again out of sight: but only while the player cannot see it (inSight). In plain
+// view it stands where it is until they look away or have gone by (owner, 2026-12-24: "the cars just disappear").
 export const STUCK_PROGRESS_M = 3;
 export const STUCK_PUSH_SECONDS = 2;
 export const PUSH_SECONDS = 4;
@@ -545,8 +546,8 @@ export const BEHIND_M = 150, AHEAD_SPEED = 6;
 export const OWN_GAP_M = 70, CATCH_SPEED = 13, ONE_WAY_SPEED = 9;
 /** The waterfront tour keeps the traffic it was tuned with: this near its line (m) twelve cars at most, joining all round the player. */
 export const TOUR_M = 14;
-/** A driving player sees a car this near in front of them leave the street. */
-export const SEEN_M = 200;
+/** A car no further off than this is seen by its shape alone, whichever way the eye looks: it turns in a moment. */
+export const CLOSE_BY_M = 25;
 const aheadOf = (player, x, z) => (x - player.x) * Math.sin(player.heading) - (z - player.z) * Math.cos(player.heading);
 /** Is (x, z) in front of the player, within 60 degrees of the way they drive? */
 const inFrontOf = (player, x, z) => aheadOf(player, x, z) > 0.5 * Math.hypot(x - player.x, z - player.z);
@@ -743,8 +744,19 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   // Does the player drive, with the street to themself? Then cars join ahead of them. And how many are kept (set at every update).
   let driving = false, kept = ambientCars;
   const met = (player, c) => driving && aheadOf(player, c.x, c.z) < -BEHIND_M;
-  // (in front of a player who drives up to it: a stuck car leaves once they are by, not under their eyes)
-  const inView = (player, c) => driving && inFrontOf(player, c.x, c.z) && Math.hypot(c.x - player.x, c.z - player.z) < SEEN_M;
+  // Can the player see a car at `c`? `view`: the camera, { x, z, fx, fz } (without one: the player, looking the way they
+  // face). Within the drawn range, in a wide view (75 degrees each side) and with no house or hill between.
+  function inSight(player, c, view) {
+    const x = view?.x ?? player.x, z = view?.z ?? player.z, dx = c.x - x, dz = c.z - z, d = Math.hypot(dx, dz);
+    if (d < CLOSE_BY_M) return true;
+    if (d > RESPAWN_HIDDEN || dx * (view?.fx ?? Math.sin(player.heading)) + dz * (view?.fz ?? -Math.cos(player.heading)) < 0.26 * d) return false;
+    const eye = meshGroundHeight(world, x, z) + 2.6, roof = meshGroundHeight(world, c.x, c.z) + 1.4;
+    for (let s = 3; s < d - 3; s += 2) {
+      const k = s / d, px = x + dx * k, pz = z + dz * k, y = eye + (roof - eye) * k;
+      if (meshGroundHeight(world, px, pz) > y || circleBlockedBand(world, px, pz, 0.05, y, y + 0.1)) return false;
+    }
+    return true;
+  }
   // A point of the car's first streets just past the drawn range, on the player's upstream side.
   function upstream(v, player) {
     const { path } = v.origin, near = path.nearest(player.x, player.z);
@@ -893,7 +905,8 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   }
   // `others`: more cars it gives way to as to the player (a race's cars: race/race-traffic.mjs).
   // `people(point)`: the people near a point (circles with `person`); a car coasting from a hit stops short of them.
-  function update(contacts, player, tick = 0, pedestrians = [], others = [], people = () => []) {
+  // `view`: where the camera is and which way it looks ({ x, z, fx, fz }): no car leaves the street before its eyes.
+  function update(contacts, player, tick = 0, pedestrians = [], others = [], people = () => [], view = null) {
     // (a race, which gives its cars as `others` or has put cars off the map, and the waterfront tour keep the traffic they
     // were tuned with: twelve cars at most, all round the player)
     const tuned = others.length > 0 || vehicles.some((v) => !v.taken && !v.gone && offMap(v)) || route.nearest(player.x, player.z).dist <= TOUR_M;
@@ -1003,7 +1016,8 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
       if (wait || Math.hypot(v.state.x - v.anchor.x, v.state.z - v.anchor.z) > STUCK_PROGRESS_M) {
         v.stuck = 0;
         v.anchor = { x: v.state.x, z: v.state.z };
-      } else if ((v.stuck += DT) >= (Math.abs(v.state.speed) < 0.3 ? STUCK_LEAVE_SECONDS : STUCK_CREEP_SECONDS) && !inView(player, v.state)) {
+      } else if ((v.stuck += DT) >= (Math.abs(v.state.speed) < 0.3 ? STUCK_LEAVE_SECONDS : STUCK_CREEP_SECONDS)
+        && (tick + v.index * 7) % 15 === 0 && !inSight(player, v.state, view)) {
         // (nothing ahead of it and not knocked there: the street itself is blocked, or ends)
         if (!v.blocker && v.sinceHit > 30) avoid(v.path.street(pos.s).id);
         if (v.path === v.origin.path) v.origin.bad = true;

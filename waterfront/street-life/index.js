@@ -187,12 +187,12 @@ export function createStreetLife(parent, options = {}) {
     const families = Object.values(REAL_CAR_MODELS);
     if (families.some((id) => !shapes.has(id + ':2'))) return;
     // (a phone's picture is small: the two smaller bodies do there, and take less memory than the boxes did)
-    bodies = createDistanceCars(parent, shapes, { families, capacity: 3000, sizes: pageQuality.level === 'low' ? [2, 3] : [1, 2, 3], name: 'street-life:cars' });
+    bodies = createDistanceCars(parent, shapes, { families, capacity: 3000, sizes: pageQuality.level === 'low' ? [2, 3] : [1, 2, 3], end: RANGES.carFar, name: 'street-life:cars' });
     bodies.mesh.visible = near.mesh.visible;
     if (skyShadeOn) shade = parkingShade(parent, SHADE_MAX);
     lengths = new Map(families.map((id) => [id, bodyLength(shapes.get(id + ':2'))]));
     plain.mesh.removeFromParent(); plain.mesh.dispose(); plain = null;
-    if (pageQuality.level === 'low') releaseDistanceBodies();
+    if (pageQuality.handheld) releaseDistanceBodies();
     dirty = true;
   });
   // The nearest kerb cars draw from the fleet's real models (real-cars.js); the kit car beyond.
@@ -432,7 +432,8 @@ export function createStreetLife(parent, options = {}) {
         if (kept(c)) continue;
         const d = Math.hypot(c.x - cx, c.y - cy, c.z - cz);
         if (d < realNear) { c.realD = d; close.push([d, c]); cars++; }
-        else if (d < RANGES.carFar) { putCar(c, d); cars++; }
+        else if (d < RANGES.carFar + (bodies ? REFRESH_M : 0)) { // (what is drawn is chosen again every REFRESH_M: until then the shader's own range holds)
+          putCar(c, d); cars++; }
       }
     }
     // Real models for the nearest REAL_CAR_MAX; a car whose model is still loading keeps the kit car.
