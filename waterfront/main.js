@@ -396,7 +396,7 @@ async function start() {
   resizeView();
   new ResizeObserver(resizeView).observe(viewport);
   const lightBalance = installLightBalance({ renderer, scene, enabled: lightBalanceAllowed(params) });
-  if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), lightBalance: { ...lightBalance }, ready: (() => { try { const ci = city.info(); return { cityReady, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info(), near: ci.near, tiles: ci.tiles, far: ci.far && { loaded: ci.far.loaded, queued: ci.far.queued, loading: ci.far.loading } }; } catch { return null; } })() }); }
+  if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), startQueue: startQueue.info(), lightBalance: { ...lightBalance }, ready: (() => { try { const ci = city.info(); return { cityReady, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info(), near: ci.near, tiles: ci.tiles, far: ci.far && { loaded: ci.far.loaded, queued: ci.far.queued, loading: ci.far.loading } }; } catch { return null; } })() }); }
   trackLoads({ scene, camera, renderer });
   airPhase.view = { scene, camera }; // (air-perf/texture-gate.js: far textures are small)
   // Cab models load alongside the city. They only sample its decks at render time.
@@ -770,11 +770,11 @@ async function start() {
   let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null;
   const hideLate = (r) => { const ids = new Set(r.replacedIds ?? []); city.hideBuildings(ids, buildingRecords(world.tiles, ids)); };
   await lateCode;
-  startQueue.later('marina-restaurants', LATE_SITES.chestnut, (m) => m.createMarinaRestaurants(scene, world, { quality }), r => { marinaRestaurants = r; }, r => { hideLate(r); r.setWeather(weather); });
-  startQueue.later('marina-houses', LATE_SITES.marina, (m) => m.createMarinaHouses(scene, world, { quality }), r => { marinaHouses = r; r.update(startupFocus); }, r => { hideLate(r); r.setWeather(weather); });
-  startQueue.later('prado-frontages', LATE_SITES.marina, (m) => m.createPradoFrontages(scene, world, { quality }), r => { pradoFrontages = r; }, r => { hideLate(r); r.setWeather(weather); });
-  startQueue.later('alamo-square', LATE_SITES.alamo, (m) => m.createAlamoSquare(scene, world, { quality, ground, terrain: terrainGround, clearTreeSite }), r => { alamoSquare = r; }, hideLate);
-  startQueue.later('lombard', LATE_SITES.lombard, (m) => m.createLombard(scene, world, { quality, ground }), r => { lombard = r; }, hideLate); // Lombard Street's crooked block (waterfront/lombard)
+  startQueue.later('marina-restaurants', LATE_SITES.chestnut, (m) => m.marinaRestaurantsSteps(scene, world, { quality }), r => { marinaRestaurants = r; }, r => { hideLate(r); r.setWeather(weather); });
+  startQueue.later('marina-houses', LATE_SITES.marina, (m) => m.marinaHousesSteps(scene, world, { quality }), r => { marinaHouses = r; r.update(startupFocus); }, r => { hideLate(r); r.setWeather(weather); });
+  startQueue.later('prado-frontages', LATE_SITES.marina, (m) => m.pradoFrontagesSteps(scene, world, { quality }), r => { pradoFrontages = r; }, r => { hideLate(r); r.setWeather(weather); });
+  startQueue.later('alamo-square', LATE_SITES.alamo, (m) => m.alamoSquareSteps(scene, world, { quality, ground, terrain: terrainGround, clearTreeSite }), r => { alamoSquare = r; }, hideLate);
+  startQueue.later('lombard', LATE_SITES.lombard, (m) => m.lombardSteps(scene, world, { quality, ground }), r => { lombard = r; }, hideLate); // Lombard Street's crooked block (waterfront/lombard)
   const replacedIds = new Set([...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? [])]);
   const replacedBuildings = buildingRecords(world.tiles, replacedIds);
   const museumParc=addMuseumParc(scene,world,startupFocus);
@@ -818,7 +818,7 @@ async function start() {
   createStreetCrossings(scene, ground, !low);
   cityLamps?.lights(attachNightLights(scene, { roads, ground, roadLight: city.roadLight, standing: cityLamps?.standing }));
   let ballpark = null;
-  startQueue.later('ballpark', LATE_SITES.ballpark, (m) => m.createBallpark(scene, { ground, quality, shadows: !low }), r => { ballpark = r; });
+  startQueue.later('ballpark', LATE_SITES.ballpark, (m) => m.ballparkSteps(scene, { ground, quality, shadows: !low }), r => { ballpark = r; });
   const ferries = createFerries(scene);
   const sculptureGround = (x,z) => southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z) ?? ground(x,z);
   const rincon = createRinconArt(scene,sculptureGround);
@@ -833,7 +833,7 @@ async function start() {
     quality: low ? 'low' : 'high',
   }), r => {
     harbor = r;
-    startQueue.later('marina-landmarks', LATE_SITES.fortMason, (m) => m.createMarinaLandmarks(scene, {
+    startQueue.later('marina-landmarks', LATE_SITES.fortMason, (m) => m.marinaLandmarksSteps(scene, {
       groceryName: 'Safeway',
       world, roads, ground, quality, waterY: sky.waterY, harborPlan: harbor.plan,
     }), m => {
@@ -1073,6 +1073,9 @@ async function start() {
   // Ride views that still have programs to link and textures to upload. One warms up at a time,
   // hidden, two materials a frame (vehicle.js `warm`), so the frame after the E key is cheap.
   const warmViews = [];
+  let cabMet = false; // (the menu has looked at the player's car: see `warming`)
+  const cabBall = new T.Sphere(), cabView = new T.Frustum(), cabMatrix = new T.Matrix4();
+  const seesCab = () => cabView.setFromProjectionMatrix(cabMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)).intersectsSphere(cabBall.set(cab.body.getWorldPosition(cabBall.center), 4));
   // (a street family's view is keyed by its model id, or by its own record id for a car taken from traffic;
   // `ride`: the sports car a view of its own is made of, for a car set down under its own key)
   function rideView(id, model = null, ride = id) {
@@ -2259,7 +2262,7 @@ async function start() {
   // Race Dax: the race tune (and the race key map) in race states, or as ?tune says.
   let raceKeyState = createRaceKeysState();
   const resetHint = createResetHintView({ parent: $('race-count')?.parentElement ?? document.body, storage: store, onReset: () => recover() }); // (the reset prompt: reset-hint/)
-  const tuneNow = () => activeTune(tuneSwitch, race.locked(), riding?.record?.model?.id ?? ownCar);
+  const tuneNow = () => activeTune(tuneSwitch, race.locked(), race.openingOn() ? 'taxi' : riding?.record?.model?.id ?? ownCar);
   function manualInput(pad) {
     const axis = pad?.axes[0] ?? 0;
     const wheel = Math.abs(axis) > 0.1 ? (Math.sign(axis) * (Math.abs(axis) - 0.1)) / 0.9 : 0;
@@ -2418,7 +2421,7 @@ async function start() {
     const lane = mode === 'tour'
       ? passing.update(navigation, pos, car, traffic.vehicles, parked.cars, movingPeople, stop, DT)
       : navigation.lane(pos.s);
-    let pedestrianLimit = pedestrianSpeedLimit(car, movingPeople, 23.8);
+    let pedestrianLimit = pedestrianSpeedLimit(car, movingPeople, 26.8);
     if (movingPeople.length && mode === 'tour' && Math.abs(lane - pos.d) > .25)
       pedestrianLimit = pedestrianSpeedLimit({...navigation.at(pos.s, lane), speed: car.speed}, movingPeople, pedestrianLimit);
     const mergingAtCurb = mode === 'tour' && curbMergeBlocked(navigation, pos, car, lane, stop, traffic.vehicles);
@@ -2473,7 +2476,7 @@ async function start() {
     wetness += (WEATHER_CHOICES[weather].roadFilm - wetness) * wetResponse;
     roadFeel = surface.sample(car, suspension, curbs.contact);
     // The per-car step (waterfront/race/car-step.mjs): tyre limits, then the sim's car step and the springs.
-    const limits = carLimits(car, suspension, roadFeel.wheels, wetness, { manual: mode === 'driver' && !handlingDoor,
+    const limits = carLimits(car, suspension, roadFeel.wheels, wetness, { manual: mode === 'driver' && !handlingDoor, tour: mode === 'tour' && !handlingDoor,
       handbrake: touchDriving ? touch.has('drift') : foot(' ') || (pad?.buttons[5]?.value ?? 0) > .5,
       kickdown: mode === 'driver' && Boolean(input.kickdown), ride: riding && !riding.tram ? riding.view : null, tune: race.drive(tuneNow(), input, car, DT) });
     if (riding && !riding.tram && riding.view.family && input.throttle > 0) input.throttle *= riding.view.drive.power;
@@ -2526,7 +2529,8 @@ async function start() {
     city.streetLife.step?.(contacts, world, DT, peopleNear); // (the neighborhood kerb cars the cab shoved: street-life/kerb-cars.mjs)
     race.impacts(contacts);
     traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);
-    crossings?.step(car, traffic.vehicles, simTick);
+    const streetClosed = Boolean(race.active() || multiplayer?.racing()); // (a race has the street: nobody steps off the curb)
+    crossings?.step(car, traffic.vehicles, simTick, streetClosed);
     // On a streetcar W and S set its speed along its own track; the service keeps the spacing.
     let driven = null, cableDriven = null;
     const onCable = riding?.tram?.system === 'cable';
@@ -2566,6 +2570,7 @@ async function start() {
     guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people());
     // While the player drives a sports car the fare's rider holds still and the fare is frozen;
     // on foot its clock pauses.
+    if (promenade) promenade.state.closed = streetClosed;
     promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,guests,walking.player);
     // (a stop the guided driver makes for traffic is given a stop sign's time, taximeter.mjs creditTrafficStop)
     if (!riding && mode === 'tour') fare = creditTrafficStop(fare, waitingFor, car.speed);
@@ -3028,6 +3033,10 @@ async function start() {
     $('hud').classList.toggle('launching', race.launching());
     if (mode !== 'intro' && mode !== 'flight') race.hud({ car, inCar: !walking.player && !riding?.tram, driving: mode === 'driver', blocked: raceBlocked() });
     else $('race-start').hidden = true;
+    // The player's own car is out of the menu's view: its eight large pictures and its programs were all used for the first
+    // time in the first frame of a drive (a third of its 450 ms stop). The menu warms it up; a start ends that at once.
+    if (!cabMet && mode === 'intro' && introMenu.ready && !airPhase.settling) { cabMet = true; if (!seesCab()) warmViews.unshift(cab); }
+    cab.warm.outOfView = cabMet && mode === 'intro';
     const warming = warmViews[0], warmLights = Boolean(walking.player);
     warming?.warm.before(2, warmLights);
     // (air-perf 4) While the game waits for the city with the view held still (the menu, a race start's dark

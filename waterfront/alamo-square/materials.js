@@ -8,6 +8,7 @@ import * as T from 'three';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { Mesher } from './mesher.js';
 import { streetPoint, ALONG } from './site.mjs';
+import { runSteps } from '../air-perf/steps.mjs';
 
 export const PAT = Object.freeze({
   plain: 0, siding: 1, fishScale: 2, diamond: 3, boards: 4, brick: 5, channel: 6, shingle: 7,
@@ -246,7 +247,7 @@ function splitGlass(m, cool = 0) {
 }
 
 /** One mesh per non-empty Mesher, named name:key (glass split into the light_* materials). */
-export function buildMeshes(group, meshers, materials, name, { frame = null, shadows = true, cool = 0 } = {}) {
+export function* meshSteps(group, meshers, materials, name, { frame = null, shadows = true, cool = 0 } = {}) {
   let triangles = 0;
   const all = { ...meshers };
   if (all.glass) Object.assign(all, splitGlass(all.glass, cool));
@@ -258,6 +259,9 @@ export function buildMeshes(group, meshers, materials, name, { frame = null, sha
     mesh.receiveShadow = true;
     triangles += m.triangles;
     group.add(mesh);
+    yield;
   }
   return triangles;
 }
+/** buildMeshes, all its steps at once. */
+export function buildMeshes(...args) { return runSteps(meshSteps(...args)); }

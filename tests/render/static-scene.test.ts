@@ -18,6 +18,24 @@ async function admitted(onUnload?:(group:THREE.Group)=>void|Promise<void>): Prom
   return{parent,root:parent.getObjectByName("tile:one")!,streamer,readyParent};
 }
 
+describe("a tile's last steps",()=>{
+  it("run a few at a time inside the frame budget, with the tile in the scene but hidden until they are done",async()=>{
+    const page=globalThis as {__fcAirPhase?:unknown};page.__fcAirPhase={settling:false};
+    const parent=new THREE.Group(),glb=new THREE.Group();glb.add(new THREE.Mesh(new THREE.BoxGeometry(2,3,4),new THREE.MeshStandardMaterial({name:"building"})));
+    const seen:Array<[boolean,boolean]>=[],events:string[]=[];
+    const streamer=new TileStreamer({parent,manifest:{version:1,world:"fixture",spawn:{x:0,z:0,heading:0},tileSizeM:500,tiles:[{id:"one",bbox:[0,0,500,500],collider:"none",glb:"one.glb"}]},
+      base:"/fixture/",colliders:new Map(),roads:null,ground:()=>0,materials:createSharedMaterials(),night:createNightMaterials(),radius:100,
+      loadGltf:async()=>({scene:glb} as unknown as GLTF),onTileVisible:()=>{events.push("visible");},onReady:()=>{events.push("ready");},
+      *readySteps(group){for(let i=0;i<4;i++){seen.push([group.parent===parent,group.visible]);yield;}events.push("steps");}});
+    try{
+      let updates=0;
+      for(;updates<60&&!streamer.settled();updates++){streamer.update(0,0,-1);await new Promise(r=>setTimeout(r,0));}
+      expect(seen).toEqual(Array.from({length:4},()=>[true,false]));expect(updates).toBeGreaterThan(4);
+      expect(events).toEqual(["steps","ready","visible"]);expect(parent.getObjectByName("tile:one")!.visible).toBe(true);
+    }finally{streamer.dispose();delete page.__fcAirPhase;}
+  });
+});
+
 describe("static tile admission",()=>{
   it("admits under its real parent before lifecycle hooks compute world transforms",async()=>{
     const result=await admitted();try{

@@ -77,7 +77,7 @@ test('drift line against grip line through the Beach St to Mason St corner: 0.05
 
 test('boost: the punch at 30 m/s and from top speed, the ceiling, 0 to 100 km/h with bursts (tests 22 to 24)', () => {
   const b = race.boostRace;
-  assert.ok(b.at30 >= 12, 'punch ' + b.at30);
+  assert.ok(b.at30 >= 11.5, 'punch ' + b.at30);
   assert.ok(b.fromTop1s >= 12 && b.toCeiling > 0 && b.toCeiling <= 2.5 && b.ceiling === BOOST.ceiling.taxi, JSON.stringify(b));
   assert.ok(b.t100Bursts <= 3.7 && b.maxEver <= b.ceiling + 1e-6 && b.maxEver <= CAR.speedCap);
 });

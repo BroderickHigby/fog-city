@@ -12,6 +12,7 @@
 import { Builder, rgb, rayHit, resample, smooth } from './geometry.mjs';
 import { chairs, passages, entranceCut, passageLimits, rowSamples, handrail, entrance, galleryBay } from './grandstand.mjs';
 import { RIM, SEAT_FRONT, FOOTPRINT } from './plan.mjs';
+import { runSteps } from '../air-perf/steps.mjs';
 
 export const BOWL = Object.freeze({
   step: 3, frontWall: 1.2, lip: 0.35,
@@ -221,7 +222,7 @@ export function earclip(pts) {
  * Build the bowl. y0: field level. Returns { builders: {solid, steel, glass, seats}, stations,
  * rim: [x, z] list of the lofted rim (main bowl), corner: the corner stations, info }.
  */
-export function buildBowl(y0) {
+export function* bowlSteps(y0) {
   const out = { solid: new Builder('bowl-solid'), steel: new Builder('bowl-steel'), glass: new Builder('bowl-glass'), seats: new Builder('bowl-seats') };
   const all = bowlStations();
   // Fill missing or wild depths from neighbours, then clamp.
@@ -235,12 +236,15 @@ export function buildBowl(y0) {
   // The corner starts at the last main station so the two parts share a section plane.
   if (corner.length) corner.unshift({ ...main.at(-1), depth: Math.min(BOWL.cornerDepth, main.at(-1).depth) });
   const mainProfiles = main.map((st) => profile(st.depth));
+  yield;
   loft(out, main, mainProfiles, y0, true);
   const chairMesh=new Builder('folding-chairs');
+  yield;
   let chairSpans=chairs(chairMesh,main,mainProfiles,y0),accessPassages=0;
   // Separate the sloping concrete underside, catwalk and light steel roof. The street sees
   // the shadowed backs of individual decks and open concourses between their elevations.
   for(let i=0;i+1<main.length;i++){
+    yield;
     const A=main[i],B=main[i+1],pa=mainProfiles[i],pb=mainProfiles[i+1];
     galleryBay(out,A,B,pa,pb,y0,i);
     const passage=passages(A,B);
@@ -301,3 +305,5 @@ export function buildBowl(y0) {
   const top = profile(main[0].depth).at(-2)[1];
   return { builders: out, detail:{chairs:chairMesh}, stations: main, corner, rim, cornerBack, info: { stations: all.length, main: main.length, corner: corner.length, rimTop: top, chairSpans, accessPassages } };
 }
+/** buildBowl, all its steps at once. */
+export function buildBowl(...args) { return runSteps(bowlSteps(...args)); }

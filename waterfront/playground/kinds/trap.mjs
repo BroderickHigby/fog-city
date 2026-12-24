@@ -1,11 +1,11 @@
 // Speed trap: the speed through the gate. Pure: no DOM, no three.js, no clock.
 import { MPH, forward, frame, local, makeRun, medalFor } from './shared.mjs';
 
-const RULES = Object.freeze({ seconds: 40, gate: 12 }), GOLD = 72, GOAL = `Gold: ${GOLD} mph`;
+const RULES = Object.freeze({ seconds: 40, gate: 12 }), GOLD = 110, GOAL = `Gold: ${GOLD} mph`;
 
 export function trapScore(speed) {
   const mph = speed * MPH, score = Math.round(mph * 10);
-  return { score, medal: medalFor(mph, [45, 60, GOLD]), detail: Math.round(mph) + ' mph through the gate' };
+  return { score, medal: medalFor(mph, [70, 92, GOLD]), detail: Math.round(mph) + ' mph through the gate' };
 }
 
 export const trap = Object.freeze({
