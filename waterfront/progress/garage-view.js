@@ -125,9 +125,11 @@ function el(tag, props = {}, ...kids) {
   for (const k of kids) if (k) e.append(k);
   return e;
 }
-/** The colour and the name of a paint on the player's car: the stock paint is the car's own. */
-const paintOf = (car, id) => (car === 'foschia-spider' && itemOf('paint', id)?.stock ? '#d9480f' : itemOf('paint', id)?.colour ?? '#f2b51d');
-const paintName = (car, id) => (car === 'foschia-spider' && itemOf('paint', id)?.stock ? 'Ember orange' : itemOf('paint', id)?.name ?? '');
+/** How an item reads on this car: the stock paint is the car's own, so on the Spider it is no taxi yellow. */
+const SPIDER_PAINT = Object.freeze({ name: 'Ember orange', about: 'The paint it came with.', colour: '#d9480f' });
+const onCar = (car, it) => (car === 'foschia-spider' && it?.kind === 'paint' && it.stock ? { ...it, ...SPIDER_PAINT } : it);
+const paintOf = (car, id) => onCar(car, itemOf('paint', id))?.colour ?? '#f2b51d';
+const paintName = (car, id) => onCar(car, itemOf('paint', id))?.name ?? '';
 function drawWave(canvas, id, colour = '#46c8ff') {
   const w = canvas.width = 240, h = canvas.height = 64, g = canvas.getContext('2d');
   g.clearRect(0, 0, w, h);
@@ -326,7 +328,10 @@ export function createGarage(ctx0) {
   }
 
   function itemsOf(kind) { return kind === 'paint' ? PAINTS : kind === 'horn' ? HORNS : UPGRADES; }
-  function tileFor(it) {
+  /** The car the shop's paints go on: the player's car on the turntable, or the one in use while a rival's stands there. */
+  const paintedCar = () => (own(viewCar) ? viewCar : inUse);
+  function tileFor(item) {
+    const it = onCar(paintedCar(), item);
     const d = data(), act = actionFor(it, d, balance(), chosenOf(it.kind));
     const b = el('button', { className: 'pg-tile' });
     b.dataset.item = it.id;
@@ -408,7 +413,7 @@ export function createGarage(ctx0) {
   }
 
   function renderDetail() {
-    const it = selected ? itemOf(tab, selected) : null;
+    const it = selected ? onCar(paintedCar(), itemOf(tab, selected)) : null;
     if (tab === 'rivals') { detail.replaceChildren(el('p', { textContent: 'Finish ahead of a rival three times and they ask for a rematch on their home course. Win it and their car is yours. The city is open: no race locks anything.' })); return; }
     if (!it) {
       const hint = tab === 'upgrade' ? 'Upgrades work in races. A board run uses the stock car.' : tab === 'horn' ? 'Pick a horn to see its sound and try it.' : 'Pick a paint to see it on the car.';
@@ -490,7 +495,7 @@ export function createGarage(ctx0) {
           let where = false;
           try { where = await ctx.park(it); } catch (error) { console.warn('Park failed', error); }
           if (where === 'driving') { say('You are driving this car'); return; }
-          say(where ? 'Parked ' + (where === 'ahead' ? 'ahead of' : 'behind') + ' your car · press E beside it' : 'No room here');
+          say(where ? 'Parked ' + (where === 'ahead' ? 'ahead of' : 'behind') + ' your car' : 'No room here');
           if (where) close();
         });
         detail.replaceChildren(el('h3', { textContent: it.name }), el('p', { textContent: it.about }), go);

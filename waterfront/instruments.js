@@ -1,5 +1,6 @@
 import { fareDirection } from './fare-arrows.mjs';
 import { createReceiptLine } from './fare-receipt.mjs';
+import { withKey } from './key-names.mjs';
 import { createStreetMap } from './street-map.js';
 import { distanceText } from './units.mjs';
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
@@ -177,7 +178,7 @@ export function createInstruments(outbound, geography) {
     el('turn').textContent = '●';
     el('notice').classList.remove('marina-pickup', 'park-drop', 'fare-receipt');
     el('notice').hidden = false;
-    el('notice').textContent = canEnter ? 'Get back in · F or Menu' : 'Your car · ' + formatDistance(distance);
+    el('notice').textContent = canEnter ? withKey('Get back in', 'F') : 'Your car · ' + formatDistance(distance);
     drawMap(player, route.nearest(player.x, player.z), cab);
   }
   return { paint, walking, setRoute, placeAt: map.placeAt, refreshWorld: map.refresh, info: map.info };

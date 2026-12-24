@@ -20,6 +20,7 @@ import { galleryPhotos, playableViews, albumPages, progress, matchShot, framable
 import { createAlbumStore, indexedBlobs } from './store.mjs';
 import { startCam, stepCam, forwardOf, eyeOf, RANGE, FILTERS, applyFilter, caption, fileName } from './photo.mjs';
 import { emitGameEvent } from '../game-events.mjs';
+import { onTouch, withKey } from '../key-names.mjs';
 
 // The outline pictures by file name. A URL built from a variable is invisible to the build, which then
 // leaves the pictures out of the release, so the build is shown every outline here.
@@ -112,7 +113,7 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
     const gridBtn = el('button', { type: 'button', textContent: 'Grid', title: 'Framing grid (G)', 'aria-pressed': 'true' });
     const shutter = el('button', { type: 'button', className: 'shutter', textContent: 'SNAP', 'aria-label': 'Take the photo (Space)' });
     const albumBtn = el('button', { type: 'button', textContent: 'Album' });
-    const done = el('button', { type: 'button', textContent: 'Done · P', title: 'Leave photo mode (P or Esc)' });
+    const done = el('button', { type: 'button', textContent: withKey('Done', 'P'), title: 'Leave photo mode (P or Esc)' });
     filterBtn.onclick = () => cycleFilter(1);
     gridBtn.onclick = () => setGrid(!photo.grid);
     shutter.onclick = () => shoot();
@@ -367,18 +368,18 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
     const cards = el('div', { className: 'cards' });
     const from = player()?.at ?? null;
     if (roll) {
-      if (!photos.length) cards.append(el('p', { className: 'empty-roll', textContent: 'No photos yet. Press P while you play to take one.' }));
+      if (!photos.length) cards.append(el('p', { className: 'empty-roll', textContent: 'No photos yet. ' + (onTouch() ? 'Tap the camera' : 'Press P') + ' while you play.' }));
       photos.forEach((r, n) => cards.append(photoCard(r, r.postcards?.length ? ALL_VIEWS.find(v => v.id === r.postcards[0])?.name ?? 'Photo' : 'Photo', n)));
     } else p.views.forEach((v, n) => cards.append(found[v.id] ? photoCard(found[v.id], v.name, n, v) : emptyCard(v, n, from)));
     const foot = el('div', { className: 'foot' });
     if (!roll) foot.append(pp.done ? el('span', { className: 'done',
       textContent: store.hasPageBonus(p.id) ? 'Page complete · +$' + REWARD.page / 100 + ' bonus booked' : 'Page complete' })
-      : el('span', { textContent: 'Drive to a sight, press P and snap it: that is its postcard. +$' + REWARD.postcard / 100 + ' each, +$' + REWARD.page / 100 + ' for the page (' + pp.found + ' of ' + pp.total + ').' }));
+      : el('span', { textContent: 'Drive to a sight and snap it: +$' + REWARD.postcard / 100 + ' each, +$' + REWARD.page / 100 + ' for the page.' }));
     const reset = el('button', { type: 'button', className: 'reset', textContent: 'Start the album over' });
     reset.onclick = async () => { if (confirm('Remove every photo and start the album over? Money already booked stays.')) { await store.clear(); render(); refreshButtons(); } };
     foot.append(reset);
     if (playing()) {
-      const shootBtn = el('button', { type: 'button', className: 'go', textContent: 'Take a photo · P' });
+      const shootBtn = el('button', { type: 'button', className: 'go', textContent: withKey('Take a photo', 'P') });
       shootBtn.onclick = () => { closeAlbum(true); enterPhoto(); };
       foot.append(shootBtn);
     }
@@ -439,7 +440,7 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
       camera.getWorldDirection(tmp);
       const rel = Math.atan2(dx, -dz) - Math.atan2(tmp.x, -tmp.z);
       arrow.style.transform = 'rotate(' + rel + 'rad)';
-      text.textContent = 'Postcard · ' + v.place + ' · ' + (d < 60 ? 'here: press P and frame it' : hint(v, p.at).split(' · ').pop());
+      text.textContent = 'Postcard · ' + v.place + ' · ' + (d < 60 ? 'here: ' + (onTouch() ? 'tap the camera' : 'press P') : hint(v, p.at).split(' · ').pop());
     };
     tick();
     guideTimer = setInterval(tick, 300);
@@ -463,7 +464,7 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
     if (explore) {
       menuBtn = el('button', { type: 'button', id: 'album-menu' });
       menuBtn.onclick = () => open(); // the pause menu stays open under the album, so the game stays paused
-      menuPhoto = el('button', { type: 'button', id: 'album-menu-photo', textContent: 'Photo mode · P', 'aria-keyshortcuts': 'P' });
+      menuPhoto = el('button', { type: 'button', id: 'album-menu-photo', textContent: withKey('Photo mode', 'P'), 'aria-keyshortcuts': 'P' });
       menuPhoto.onclick = () => enterPhoto();
       explore.after(menuBtn, menuPhoto);
     }

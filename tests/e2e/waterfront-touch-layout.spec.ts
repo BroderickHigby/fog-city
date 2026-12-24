@@ -28,6 +28,30 @@ async function showMarinaRadio(page: Page) {
   });
 }
 
+/** The Menu as the game has it: folded, with its controls guide. Opened, with every fold open: its words, and the guide's parts. */
+async function wholeMenu(page: Page) {
+  await page.route("**/waterfront/main.js*", route => route.fulfill({
+    contentType: "text/javascript",
+    body: `
+      import { attachMenuClean } from '/waterfront/menu-clean/index.js';
+      import { fillControlGuide } from '/waterfront/start-menu.js';
+      attachMenuClean();
+      fillControlGuide(document.getElementById('pause-keys'), true);
+      document.getElementById('intro').hidden = true;
+      document.getElementById('hud').hidden = document.getElementById('options').hidden = false;
+      document.querySelectorAll('#options details').forEach(fold => { fold.open = true; });
+      document.body.classList.add('playing');
+    `,
+  }));
+  await page.goto("/waterfront/");
+  await expect(page.locator("#pause-keys")).toBeVisible();
+  return {
+    words: (await page.locator("#options").innerText()).replace(/\s+/g, " "),
+    folds: await page.locator("#options .mc-fold > summary").allInnerTexts(),
+    guide: await page.locator("#pause-keys h3").allInnerTexts(),
+  };
+}
+
 async function expectInsideSafeArea(locator: Locator, bounds: SafeBounds) {
   const box = await locator.boundingBox();
   expect(box, locator.toString()).toBeTruthy();
@@ -227,6 +251,18 @@ async function mountRaceHud(page: Page) {
   }));
 }
 
+test("the Menu names no key of a keyboard on a touch screen", async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  const menu = await wholeMenu(page);
+  expect(menu.words).toMatch(/Bay FM off/);
+  expect(menu.words).toMatch(/Weather/);
+  expect(menu.words).toMatch(/Sound on/);
+  expect(menu.words).not.toMatch(/· [A-Z]\b/);
+  // (the buttons stand on the screen with their names: the guide is for a connected controller)
+  expect(menu.folds).toContain("Controller");
+  expect(menu.guide).toEqual(["Controller", "Controller menu"]);
+});
+
 test("the position toggles the field without covering the road by default", async ({ page }) => {
   await mountRaceHud(page);
   await page.setViewportSize({ width: 568, height: 320 });
@@ -410,32 +446,47 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
   }
 });
 
-test("walking beside Dax keeps Back and Walk separate on short race screens", async ({ page }) => {
+test("on foot one stick walks, and only Jump and Run stand beside it", async ({ page }) => {
   await mountRaceHud(page);
   await page.setViewportSize({ width: 480, height: 320 });
   await page.goto("/waterfront/?best=209");
   // The race stays active when the player gets out beside Dax. Match syncWalkingControls.
   await page.evaluate(() => {
     const key = (name: string) => document.querySelector<HTMLButtonElement>(`#touch [data-key="${name}"]`)!;
-    document.getElementById("jump")!.hidden = key("w").hidden = key("s").hidden = false;
+    document.getElementById("jump")!.hidden = false;
     document.getElementById("meter")!.hidden = document.getElementById("drive-stick")!.parentElement!.hidden = true;
     key("drift").hidden = key("horn").hidden = true;
     key("shift").textContent = "Run";
     key("shift").setAttribute("aria-label", "Run");
   });
-  const controls = page.locator("#touch");
-  for (const width of [480, 509, 510]) {
-    await page.setViewportSize({ width, height: 320 });
-    let right = 0;
-    for (const name of ["Back", "Jump", "Run", "Walk"]) {
-      const button = controls.getByRole("button", { name, exact: true });
+  const buttons = page.locator("#touch button:visible"), stick = page.locator(".steer-stick"), knob = stick.locator(".stick-knob");
+  const touch = await page.context().newCDPSession(page);
+  const thumb = (type: string, points: { x: number; y: number }[]) => touch.send("Input.dispatchTouchEvent", { type: type as "touchStart", touchPoints: points });
+  for (const [width, height] of [[480, 320], [509, 320], [510, 320], [844, 390], [390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(buttons).toHaveText(["Run", "Jump"]);
+    const pad = (await stick.boundingBox())!;
+    let right = pad.x + pad.width;
+    for (const name of ["Jump", "Run"]) {
+      const button = page.locator("#touch").getByRole("button", { name, exact: true });
       const box = (await button.boundingBox())!;
       expect(box.x, name).toBeGreaterThanOrEqual(right + 8);
       expect(box.x + box.width, name).toBeLessThanOrEqual(width);
+      expect(box.y + box.height, name).toBeLessThanOrEqual(height);
       expect(Math.min(box.width, box.height), name).toBeGreaterThanOrEqual(44);
       await button.tap({ trial: true, timeout: 3000 });
       right = box.x + box.width;
     }
+    // The knob goes where the thumb goes, up and down too.
+    const rest = (await knob.boundingBox())!, x = pad.x + pad.width / 2, y = pad.y + pad.height / 2;
+    await thumb("touchStart", [{ x, y }]);
+    await thumb("touchMove", [{ x: x + 10, y: y - 40 }]);
+    const up = (await knob.boundingBox())!;
+    expect(up.y, "the knob goes up").toBeLessThan(rest.y - 10);
+    expect(up.x, "and leans with the thumb").toBeGreaterThan(rest.x);
+    expect(up.y, "inside its pad").toBeGreaterThanOrEqual(pad.y - 1);
+    await thumb("touchEnd", []);
+    expect(Math.abs((await knob.boundingBox())!.y - rest.y)).toBeLessThan(1);
   }
 });
 
@@ -1082,6 +1133,13 @@ test.describe("keyboard and mouse", () => {
         await page.locator("#sticky-take").click({ trial: true });
       }
     }
+  });
+
+  test("the Menu names its keys at a computer", async ({ page }) => {
+    const menu = await wholeMenu(page);
+    for (const label of ["Get out · F", "Bay FM off · B", "Weather · V", "Sound on · M"]) expect(menu.words).toContain(label);
+    expect(menu.folds).toContain("Controls");
+    expect(menu.guide).toEqual(["Driving", "Fares & races", "On foot", "Camera & sound", "Controller", "Controller menu"]);
   });
 
   test("driving actions stay off the desktop HUD even in a narrow window", async ({ page }) => {
