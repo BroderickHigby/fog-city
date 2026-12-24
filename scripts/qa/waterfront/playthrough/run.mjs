@@ -90,15 +90,18 @@ function above0(flag, text, unit) {
 }
 export { options as parseOptions };
 
-/** Every scenario in scenarios/: { id, title, query, minutes, run(session, { seed, skill }) }. */
-export async function loadScenarios() {
-  const all = [];
+/** The scenarios of each file in scenarios/: [[file, [scenario, ...]], ...]; a scenario is { id, title, query, minutes, run(session, { seed, skill }) }. */
+export async function scenarioFiles() {
+  const files = [];
   for (const file of readdirSync(path.join(here, 'scenarios')).filter((f) => f.endsWith('.mjs') && !f.endsWith('.spec-node.mjs')).sort()) {
     const module = await import(pathToFileURL(path.join(here, 'scenarios', file)).href);
-    for (const s of [module.scenario, ...(module.scenarios ?? [])]) if (s?.id && typeof s.run === 'function') all.push(s);
+    const own = [module.scenario, ...(module.scenarios ?? [])].filter((s) => s?.id && typeof s.run === 'function');
+    if (own.length) files.push([file, own]);
   }
-  return all;
+  return files;
 }
+/** Every scenario in scenarios/. */
+export const loadScenarios = async () => (await scenarioFiles()).flatMap(([, own]) => own);
 
 /**
  * The scenarios a run plays when --scenario names none: all but those on request. A session of an hour and more

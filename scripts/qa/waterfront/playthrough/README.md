@@ -20,9 +20,14 @@ plan, as a failed run, so a machine that stopped early does not make a shorter l
 packages.
 
 The [Waterfront playthrough](../../../../.github/workflows/waterfront-playthrough.yml) workflow plays every
-scenario on GitHub's runners, on 18 machines (6 at once), and puts the report in the run's summary. It plays
-one seed for each scenario: seed 1 on a pull request, and seed 1 or seed 2 by the date at night, so two nights
-play both. A run by hand takes the seeds and the scenarios as inputs.
+scenario on GitHub's runners each night, on 18 machines (6 at once), and puts the report in the run's summary. It
+plays one seed for each scenario: seed 1 or seed 2 by the date, so two nights play both. A run by hand takes the
+seeds and the scenarios as inputs.
+
+A pull request that changes this folder plays 24 runs with seed 1 on 3 machines, because the whole list is
+17 hours of machine time and every other check waits behind it. [pull-request.mjs](pull-request.mjs) picks them:
+some of each scenario file the pull request changes, and one of each kind of play (`EACH_KIND`). For more, start a
+run by hand on the branch.
 
 **Before you merge a game change**, play the first visit and two fare shifts on your own machine. With a GPU
 the game can play at the runner's top speed (4 times real time), so this takes 10 to 15 minutes:

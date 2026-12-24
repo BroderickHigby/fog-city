@@ -11,8 +11,8 @@ import { cityStarts } from '../../../../waterfront/city-dispatch.mjs';
 const workflow = () => readFileSync(new URL('../../../../.github/workflows/waterfront-playthrough.yml', import.meta.url), 'utf8');
 // (the first limit of the file is the Play job's)
 const jobLimit = () => Number(/timeout-minutes:\s*(\d+)/.exec(workflow())[1]);
-/** The machines of the workflow's Play job (its matrix). */
-const machines = () => /shard:\s*\[([\d,\s]+)\]/.exec(workflow())[1].split(',').length;
+/** The machines of the workflow's Play job (the second list of its matrix; the first is a pull request's). */
+const machines = () => [...workflow().matchAll(/'\[([\d,\s]+)\]'/g)].map((m) => m[1].split(',').length)[1];
 
 test('the parts of the "Starting area" list play each entry once, in the list\'s order', () => {
   // (the menu's own two groups: start-menu.js)
