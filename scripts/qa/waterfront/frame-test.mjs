@@ -55,8 +55,10 @@ await page.goto(url.href);
 await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, { timeout: 300000 });
 const menuMs = Date.now() - t0;
 // Let the start area settle as a player's menu does (the start waits for the city).
-await page.waitForFunction(() => { const r = window.__airPerf?.info?.().ready; return !r || r.cityReady; }, null, { timeout: 120000 }).catch(() => {});
-const readyMs = Date.now() - t0;
+const cityWait = page.waitForFunction(() => { const r = window.__airPerf?.info?.().ready; return !r || r.cityReady; }, null, { timeout: 120000 }).then(() => true, () => false);
+// A city that was not ready in time: no ready time, and the report says so (the frames then include the start hold).
+const cityReady = await cityWait;
+const readyMs = cityReady ? Date.now() - t0 : null;
 const heap0 = await page.evaluate(() => performance.memory?.usedJSHeapSize ?? 0);
 await page.evaluate(() => { window.__frameRec.on = true; window.__frameRec.started = performance.now(); });
 const button = mode === 'tour' ? 'tour' : mode;
@@ -114,7 +116,7 @@ const renderMs = raw.loaf.reduce((a, f) => a + f.render, 0);
 const worstFrames = raw.loaf.slice().sort((a, b) => b.dur - a.dur).slice(0, 12).map(f => ({ at: r1((f.start - raw.started) / 1000), ms: Math.round(f.dur),
   scripts: f.scripts.sort((a, b) => b.dur - a.dur).slice(0, 4).map(s => `${Math.round(s.dur)}ms ${s.fn || '(anon)'}@${s.url}:${s.ch}`) }));
 const report = {
-  url: url.href, cpu, size: `${width}x${height}`, seconds, gpu: raw.gpu, menuMs, readyMs,
+  url: url.href, cpu, size: `${width}x${height}`, seconds, gpu: raw.gpu, menuMs, readyMs, cityReady,
   frames: iv.length, fps: r1(1000 * iv.length / total), medianMs: r1(pct(0.5)), p95Ms: r1(pct(0.95)), p99Ms: r1(pct(0.99)),
   low1Fps: r1(1000 * worst1.length / worst1.reduce((a, b) => a + b, 0)), maxMs: Math.round(sorted.at(-1) ?? 0),
   over25: over(25), over50: over(50), over100: over(100), over250: over(250),
