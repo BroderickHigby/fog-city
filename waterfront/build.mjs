@@ -132,6 +132,10 @@ const walks = await Promise.all([0, 1].map(async i => {
 const walkingDog = await writeWalkingDog(path.join(outDir, 'assets'));
 const dogImport = '../assets/walking-dog.glb?url', dogModule = '\0packed-walking-dog';
 let dogSwapped = false;
+// Every import() of the game goes through Vite's preload helper. There, a module that does not arrive is asked for
+// again (load-time/second-try.mjs).
+const preloadHelper = '\0vite/preload-helper.js', importOnce = 'return baseModule().catch(';
+let importsAgain = false;
 
 await build({
   configFile: false, root, publicDir: false, base: './',
@@ -152,6 +156,17 @@ await build({
     },
     buildEnd() {
       if (!dogSwapped) this.error('promenade/view.js no longer imports ' + dogImport + ': update the packed walking dog step');
+    },
+  }, {
+    name: 'second-try-for-imports',
+    transform(code, id) {
+      if (id !== preloadHelper || code.split(importOnce).length !== 2) return;
+      importsAgain = true;
+      return { code: `import { importAgain } from ${JSON.stringify(path.join(root, 'load-time/second-try.mjs'))};\n` +
+        code.replace(importOnce, 'return importAgain(baseModule).catch('), map: null };
+    },
+    buildEnd(error) {
+      if (!error && !importsAgain) this.error("Vite's preload helper has changed: update the second try for imports");
     },
   }, {
     name: 'preload-driving-world',

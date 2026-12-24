@@ -19,6 +19,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { createFailedFiles, GRACE_MS } from './failed-files.mjs';
 
 const [site, out, browserName = 'chromium'] = process.argv.slice(2);
 if (!site || !out) { console.error('usage: smoke.mjs <site url> <out dir> [chromium|chrome|brave|webkit|firefox|safari]'); process.exit(2); }
@@ -87,7 +88,7 @@ async function until(report, read, done, ms, what) {
     const now = `mode ${state?.mode} driveReady ${state?.driveReady}${state?.online ? " online menu" : ""}${state?.restPending ? ` rest of city pending ${JSON.stringify(state.rest)}` : ""}`;
     if (now !== last) { log(report.player, now); last = now; }
     if (state?.failed) throw fail(state, 'The game showed its failure dialog');
-    assert.deepEqual(report.errors, [], 'Errors on the page');
+    assert.deepEqual([...report.errors, ...(report.files?.failed() ?? [])], [], 'Errors on the page');
     if (done(state)) return state;
     await sleep(1000);
   }
@@ -121,6 +122,8 @@ async function playwright(report, n) {
   };
   browser.on('disconnected', () => died('The browser'));
   page.on('crash', () => died('The page'));
+  // (a file the site refused for a moment and the game then got on a later try is a warning)
+  const files = report.files = createFailedFiles();
   page.on('pageerror', (error) => report.errors.push('page error: ' + error.message));
   page.on('console', (message) => { if (message.type() === 'error' && message.text().startsWith('[waterfront]')) report.errors.push(message.text().slice(0, 600)); });
   // (warnings are not failures, but say why a step is slow, e.g. "The rest of the city could not load")
@@ -131,7 +134,8 @@ async function playwright(report, n) {
   });
   page.on('response', (response) => {
     const address = new URL(response.url());
-    if (address.origin === url.origin && response.status() >= 400) report.errors.push(response.status() + ' ' + address.pathname);
+    const failure = address.origin === url.origin && files.see(response.status(), address.pathname);
+    if (failure) report.errors.push(failure);
   });
   try {
     const response = await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 90000 });
@@ -192,6 +196,7 @@ async function play(report, read, drive, online) {
   // has been taken into the running game (a failed upgrade retries, and would otherwise pass unseen).
   const whole = await until(report, read, (s) => s && !s.restPending, REST_MS, 'The rest of the city after the start area');
   report.restSeconds = whole.elapsedMs / 1000;
+  if (report.files?.waiting()) await until(report, read, () => !report.files.waiting(), GRACE_MS + 15000, 'A later try for a refused file');
   report.ok = true;
 }
 
@@ -201,6 +206,7 @@ async function visit(n) {
   try {
     if (browserName === 'safari') await safari(report);
     else await playwright(report, n);
+    if (report.files?.recovered.length) console.log(`::warning title=${browserName}: the site refused a file, and a later try got it::${report.files.recovered.join(', ')}`);
     console.log(`OK ${browserName} visitor ${n}: menu in ${report.menuSeconds} s, revision ${report.revision}`);
   } catch (error) {
     report.ok = false;
