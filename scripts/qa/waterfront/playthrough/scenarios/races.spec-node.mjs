@@ -4,7 +4,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { purseCheck, ladderPrize, LADDER, PURSE } from './races.mjs';
+import { COURSES, purseCheck, ladderPrize, LADDER, PURSE } from './races.mjs';
+import { COURSES as GAME } from '../../../../../waterfront/race/courses.mjs';
+
+test('the bots race every course of the game, by its name in the list', () => {
+  assert.deepEqual(Object.fromEntries(Object.entries(COURSES).map(([id, c]) => [id, c.name])), Object.fromEntries(GAME.map((c) => [c.id, c.name])));
+});
 
 test('off the ladder, the meter gains the stake and the purse by place', () => {
   assert.equal(purseCheck({ gained: 100000 + PURSE[0], deltaCents: 100000, position: 1, how: 'line' }), null);

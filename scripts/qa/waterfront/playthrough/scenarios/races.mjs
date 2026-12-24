@@ -43,6 +43,10 @@ export const COURSES = {
   hills: { start: 'filbert-crest', name: 'Russian Hill' },
   ocean: { start: 'inner-sunset', name: 'Ocean Beach circuit' },
   'south-beach': { start: 'south-beach', name: 'South Beach sprint' },
+  'golden-gate': { start: 'lincoln-boulevard', name: 'Golden Gate sprint' },
+  castro: { start: 'castro', name: 'Castro and Dolores Park' },
+  coit: { start: 'north-beach', name: 'Chinatown to Telegraph Hill' },
+  lombard: { start: 'filbert-crest', name: 'Lombard Street' },
 };
 
 /**
