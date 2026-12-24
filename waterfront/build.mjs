@@ -27,7 +27,7 @@ const release = args.includes('--public-release');
 const paths = args.filter(arg => !arg.startsWith('-'));
 const checkHost = args.includes('--check-host-limits');
 if (checkHost && !release) throw Error('--check-host-limits requires --public-release.');
-// What the apps from the App Store carry: other songs, invented shop names, no real logos at the ballpark, no downloads (app-store/edition.mjs).
+// What the apps from the App Store carry: other songs, invented shop names (on the signs in pictures too), no real logos at the ballpark, no downloads (app-store/edition.mjs).
 const appStore = args.includes('--app-store');
 if (appStore && !release) throw Error('--app-store requires --public-release.');
 if (paths.length > 2) throw Error('Expected an output directory and optional offline map.');

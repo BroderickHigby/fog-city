@@ -84,6 +84,8 @@ test('canvas signs and map names agree without changing actual landmarks or mesh
   for (const [path, expected] of Object.entries(displays)) assert.match(apple(path), expected);
   assert.match(apple('sights/views.mjs'), /Oracle Park/);
   assert.match(apple('sights/views.mjs'), /City Lamps Booksellers/);
+  assert.match(apple('sights/views.mjs'), /name:"Golden Heron Social"/);
+  assert.match(apple('sights/views.mjs'), /place:"Pelican Club and South Cove Rowing Club"/);
   assert.match(apple('city-facades/mira/coffee.js'), /group.name = 'Saint Frank Coffee · 120 Folsom'/);
   assert.match(apple('sights/views.mjs'), /start:'city-lights-booksellers'/);
   assert.match(apple('marina-restaurants/sites.mjs'), /id:'little-original-joes'/);

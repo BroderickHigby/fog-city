@@ -151,8 +151,9 @@ async function writeName(api, item, page, log) {
   }
 }
 
-/** The age rating questions that Apple leaves out of the count when they are empty. */
-const OPTIONAL_AGE_QUESTIONS = /^(kidsAgeBand|.*[oO]verride(V2)?|developerAgeRatingInfoUrl)$/;
+/** The age rating questions that Apple leaves out of the count when they are empty (gracRatingClassificationNumber:
+ *  the number of a rating from Korea's game board, for a game that has one). */
+const OPTIONAL_AGE_QUESTIONS = /^(kidsAgeBand|.*[oO]verride(V2)?|developerAgeRatingInfoUrl|gracRatingClassificationNumber)$/;
 
 function* ageItems(api, declaration, page) {
   const live = declaration.attributes;

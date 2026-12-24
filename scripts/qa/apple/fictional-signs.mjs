@@ -32,6 +32,8 @@ const labels = {
     'Marina Supermarket': market,
     'SkyStar observation wheel': 'SkyRays observation wheel',
     'SkyStar boarding platform': 'SkyRays boarding platform',
+    'Golden Eye Social': 'Golden Heron Social',
+    'Dolphin Club and South End Rowing Club': 'Pelican Club and South Cove Rowing Club',
   },
   'marina-restaurants/sites.mjs': {
     'Little Original Joe’s': little,

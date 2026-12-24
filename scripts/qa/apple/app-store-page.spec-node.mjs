@@ -49,7 +49,7 @@ async function apple({ takenNames = [], questions = {} } = {}) {
   const info = put('appInfos', { state: 'PREPARE_FOR_SUBMISSION', appStoreAgeRating: null }, { app: link(app) });
   put('appInfoLocalizations', { locale: 'en-US', name: 'Fog City', subtitle: null, privacyPolicyUrl: null, privacyChoicesUrl: null }, { appInfo: link(info) });
   const { ageRating } = loadPage();
-  const declaration = put('ageRatingDeclarations', { ...Object.fromEntries(Object.keys(ageRating).map(name => [name, null])), kidsAgeBand: null, ageRatingOverrideV2: 'NONE', ...questions });
+  const declaration = put('ageRatingDeclarations', { ...Object.fromEntries(Object.keys(ageRating).map(name => [name, null])), kidsAgeBand: null, gracRatingClassificationNumber: null, ageRatingOverrideV2: 'NONE', ...questions });
   info.relationships.ageRatingDeclaration = link(declaration);
   app.relationships.betaAppReviewDetail = link(put('betaAppReviewDetails', { contactFirstName: 'Ada', contactLastName: 'Example', contactPhone: PHONE, contactEmail: 'ada@example.com' }));
   put('appPricePoints', { customerPrice: '0.99' }, { app: link(app) });

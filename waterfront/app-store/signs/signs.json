@@ -1,0 +1,85 @@
+{
+ "made": "scripts/assets/app-store-signs.py",
+ "signs": {
+  "waterfront/pier39/entrance-signs.webp": {
+   "fromSha256": "9f73520fd7c9b94be4c0124f1021c9ca31da007a6742d7a1770bb35226db7135",
+   "sha256": "3ab9593f5b31318b3b38650c89b102f6446db83e4a8b129ab1b81c3d5808a25f"
+  },
+  "waterfront/pier41/gate-signs.webp": {
+   "fromSha256": "97e8e4cd7e3d077abb7f2aa41cac260b9a7a4bb1975664d4f638ad6f3336beb9",
+   "sha256": "8a66a228131efd581bc2c12310d8de73c89f76d6c05fb631e71c712a26957a01"
+  },
+  "waterfront/pier41/terminal-signs.webp": {
+   "fromSha256": "98c47f02efca42bce075d368594b86ee4c76a71cb902c6e005c5848a97493364",
+   "sha256": "aec722f5eed968ce2fa75f217a2aeccc09db980f939be9b5c3c242508d7a9aca"
+  },
+  "waterfront/pier41/vessel-lettering.webp": {
+   "fromSha256": "ac4d0b2673e20a30409b0ccf8cdb396529350c94eb6d337a3f4f0a27144e024d",
+   "sha256": "2b682f1966f38c84c24c714de93ddc06014d9a6d9eabfaf3eac04c441d8d7ef5"
+  },
+  "waterfront/pier45/franciscan-signs.webp": {
+   "fromSha256": "193e526869c89fb2e3ba9f108c2d4b9d1e67079c021f83fe663b9296aa5862d7",
+   "sha256": "f6d066c857b1631ea5fa29c66c881b801e625b4f83a88cce7743c768982161f1"
+  },
+  "waterfront/pier45/bakery-letters.png": {
+   "fromSha256": "53e667c6b2da6dccd725a6b17e0b720eea055c2df0573b3c019427fd4c4a6007",
+   "sha256": "3cc9d8a76525a9a16fcaa11edc3e00c82dd51a58ff76715a5d3c428558d15d61"
+  },
+  "waterfront/pier45/bakery-materials.webp": {
+   "fromSha256": "1a48c29ccc52ac9108e88f98a101e99dc7386d59edfb4a259a079ddfb6ceb26b",
+   "sha256": "dcacf3ecb3ee68a989af611bb0b25724be1cfb09830a73babb23a8b8e1306dc5"
+  },
+  "waterfront/pier45/sheds-materials.webp": {
+   "fromSha256": "8294c35b92a16076aa215284c260da37d800ea5429fe20be94b86953ee00b881",
+   "sha256": "15209be517dbe3fa304d73076df731baf30e0a83bc4faf776593c6f603ce8267"
+  },
+  "waterfront/hyde-pier/visitor-frontage.webp": {
+   "fromSha256": "3bdeb83d5d86f279bc7367f71cdbc86ed172a6302f105103dd9bb46da11efaf5",
+   "sha256": "5ba2cf9a1acac00c046c27e147d402b759c1b4e35356fe93892f0ca120a65053"
+  },
+  "waterfront/hyde-pier/clubs-decals.webp": {
+   "fromSha256": "d9431b22f42fe533baa2b22230bb16ca43ede154ce023a7591e95ef5356b2360",
+   "sha256": "c893308816b54ee069e48ae3c81bc2643caffaa5b1d5638620190313ebfdf55e"
+  },
+  "waterfront/soma-streets/golden-eye-signs.webp": {
+   "fromSha256": "52f42f9b46401ac1a95ac015926f12700f0b69a03d5ad8e2457a9fb0805dddd3",
+   "sha256": "3ce25655049c3a958f39e1a97794bf83b3f01493ff6fdf012e4717ebb9124100"
+  },
+  "waterfront/soma-streets/museum-shop-signs.webp": {
+   "fromSha256": "7c83f3368fe5685331598d799758fde6cdfbac541c5bc634136209a519ca994a",
+   "sha256": "92aaeffb4dd8601a3370f2aef1cd400f9aa8f42ced51146c83f71eb495ef0951"
+  },
+  "waterfront/city-facades/audiffred/elevations.webp": {
+   "fromSha256": "928a834303334db1ae9339b1d2f372e7c4588bad02fa925a27c3738bbde0c0da",
+   "sha256": "37c7fdec1683cd1ed0371dcbe1749f2e96b514b1da7bf2a10a10749c47c8c8c7"
+  },
+  "waterfront/north-beach/city-lights.webp": {
+   "fromSha256": "2ff2fd475a308f328510f3a35593827fa017466453cedff3bd550cc41ed09d57",
+   "sha256": "fe686cbe2ead0987d021fe0b1d984b0008de627fa1e205f9ee8e7c978f66e0f4"
+  },
+  "waterfront/north-beach/vesuvio.webp": {
+   "fromSha256": "0358d86974b67fb8c768d7d3524a8f926df3af4af56e7c65a01f186b1a8e6fc1",
+   "sha256": "162faebf805794556b13a3a9868819d02efe369e2c5cabf40c88a17ecf466713"
+  },
+  "waterfront/landmark-studies/surfaces/castro-marquee.webp": {
+   "fromSha256": "496caa5ec0959d59e048b572a976eb4cf05a09971818d3ac255a00cf8414adfe",
+   "sha256": "b660356d32c5c0e0884aacf24170e80b5f1cdd25d8c047ee8ff09f494dda3fd9"
+  },
+  "assets/blender/data/colmap/second-street-marquee.webp": {
+   "fromSha256": "0c86b97a590e0f2e00c8f2bafeebd2460a957e37f46a3eab49d75c38df284a8a",
+   "sha256": "d0dcda314b41be4da18ae820fd959ddadc7fe24bf25f95235fdf0fb5eb292428"
+  },
+  "public/landmark-studies/building-fronts/tosca-cafe.webp": {
+   "fromSha256": "3475382a1ac24f3312f62afc785c6067bc4b50be59d31f4b95b45754637854f4",
+   "sha256": "c8ecdd6abfc76d662ecea01ccffc3dc1a1ea4121083670892a8ab4e070c5da5d"
+  },
+  "public/landmark-studies/building-fronts/klockars-blacksmith.webp": {
+   "fromSha256": "a3cd85d2df65b5764796a9c0f9b8f15581416d589f0f04f869a854c33ff3edb3",
+   "sha256": "ec04599970e67185d9a13a50cfc5087044397c0737001cc74603eb408c9aed5f"
+  },
+  "public/landmark-studies/building-fronts/mission-bowling-club.webp": {
+   "fromSha256": "b7dc87d851f25a8b685f64dd981b347b8d2d8e276fd04274c97deda7bc82d862",
+   "sha256": "20745dc37ff3c364fee5cfc2de517f8d549f1d3693349f7053d356edb122536f"
+  }
+ }
+}

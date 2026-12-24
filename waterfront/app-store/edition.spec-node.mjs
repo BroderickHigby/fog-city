@@ -7,8 +7,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { imageSizeFromBytes } from '../air-perf/texture-gate.js';
 import { appStoreCredits, GAME_CREDITS } from '../credits/credits-data.mjs';
-import { EDITION_FILE, LEFT_OUT, plainSigns, songsIn, SWAPS, withoutWebsiteParts } from './edition.mjs';
+import { appStoreModules, EDITION_FILE, LEFT_OUT, plainSigns, signPictures, songsIn, SWAPS, withoutWebsiteParts } from './edition.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const repo = path.join(root, '..');
@@ -59,6 +60,40 @@ test('ballpark: the plain signs take the place of the sheet with the logos, and 
   assert.throws(() => plainSigns(glb, signs.subarray(1), note), /oracle-park-plain-signs\.py/);
 });
 
+test('pictures: each one with invented names has the size and the file name of the website\'s', async () => {
+  const pictures = await signPictures(root);
+  assert.equal(pictures.length, 20);
+  for (const { source, from, to } of pictures) {
+    assert.equal(path.basename(to), path.basename(from), source + ' (the loading order goes by the name)');
+    const size = imageSizeFromBytes(fs.readFileSync(from));
+    assert.ok(size, source);
+    assert.deepEqual(imageSizeFromBytes(fs.readFileSync(to)), size, source);
+  }
+  assert.deepEqual(fs.readdirSync(path.join(root, 'app-store/signs')).sort(), [...pictures.map(({ to }) => path.basename(to)), 'signs.json'].sort(), 'no picture without its note');
+});
+
+test('pictures: a module gets the App Store picture, and a changed one stops the build', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'waterfront-signs-')), site = path.join(home, 'waterfront');
+  try {
+    fs.mkdirSync(path.join(site, 'app-store/signs'), { recursive: true });
+    fs.mkdirSync(path.join(site, 'pier'));
+    fs.writeFileSync(path.join(site, 'pier/sign.webp'), 'real');
+    fs.writeFileSync(path.join(site, 'app-store/signs/sign.webp'), 'invented');
+    const note = (fromSha256) => fs.writeFileSync(path.join(site, 'app-store/signs/signs.json'), JSON.stringify({ made: 'make.py', signs: { 'waterfront/pier/sign.webp': { fromSha256, sha256: sha256('invented') } } }));
+    note(sha256('real'));
+    const plugin = appStoreModules(site), at = (name) => path.join(site, 'pier', name);
+    await plugin.buildStart();
+    assert.throws(() => plugin.buildEnd(), /sign\.webp/, 'the game no longer has the picture');
+    const code = "import a from './sign.webp?url';\nconst b = new URL(\"../pier/sign.webp\", import.meta.url), c = './other.webp', d = 'sign.webp';";
+    assert.equal(plugin.transform(code, at('index.js') + '?v=1').code, code.replace('./sign.webp?url', '../app-store/signs/sign.webp?url').replace('../pier/sign.webp', '../app-store/signs/sign.webp'));
+    assert.equal(plugin.transform("const c = './other.webp';", at('index.js')), null);
+    note(sha256('older'));
+    await assert.rejects(appStoreModules(site).buildStart(), /run python3 make\.py sign\.webp/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test('credits: the two logos are credited on the website only', () => {
   const names = (groups) => groups.flatMap((g) => g.entries.map((e) => e.what));
   const gone = names(GAME_CREDITS).filter((what) => !names(appStoreCredits()).includes(what));
@@ -76,7 +111,7 @@ test('pages: no beta, no other download', () => {
   for (const id of ['game-recovery', 'script-help', 'intro', 'start-panel', 'help', 'hud', 'options']) assert.ok(app.includes(`id="${id}"`), id);
 });
 
-test('the built edition has its own songs, signs, shop names and pages, and says what it is', { timeout: 600000 }, async () => {
+test('the built edition has its own songs, signs, pictures, shop names and pages, and says what it is', { timeout: 600000 }, async () => {
   // (realpath: on macOS the temp folder is a /var symlink, which build.mjs --public-release refuses)
   const out = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'waterfront-app-store-')));
   try {
@@ -90,6 +125,11 @@ test('the built edition has its own songs, signs, shop names and pages, and says
     assert.deepEqual(Object.keys(shops.names), Object.keys(JSON.parse(fs.readFileSync(path.join(repo, 'public/tiles/sf/storefront-names.json'), 'utf8')).names), 'every shop keeps a sign');
     const signs = parts(fs.readFileSync(path.join(out, 'city-assets/models/oracle-park.glb')));
     assert.deepEqual(view(signs, signs.json.images.find((i) => i.name === 'oracle-park-atlas').bufferView), read('app-store/oracle-park-signs.webp', null));
+    const built = new Set(fs.readdirSync(out, { recursive: true }).filter((name) => /\.(?:webp|png)$/.test(name)).map((name) => sha256(fs.readFileSync(path.join(out, name)))));
+    for (const { source, from, to } of await signPictures(root)) {
+      assert.ok(built.has(sha256(fs.readFileSync(to))), 'the invented names of ' + source);
+      assert.ok(!built.has(sha256(fs.readFileSync(from))), 'the real names of ' + source);
+    }
     for (const file of [...LEFT_OUT.map((name) => 'city-assets/' + name), 'mac']) assert.ok(!fs.existsSync(path.join(out, file)), file);
     const assets = fs.readdirSync(path.join(out, 'assets'));
     assert.ok(assets.some((name) => /^credits-app-store-[\w-]{8}\.html$/.test(name)));
