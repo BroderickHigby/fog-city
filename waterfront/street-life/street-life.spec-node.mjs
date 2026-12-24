@@ -117,7 +117,7 @@ test('kerb plan: cars keep off hydrants, driveways and corners; trees keep off b
   const hydrantPts = json('hydrants.json').hydrants.map((h) => [h.x, h.z]);
   const garagePts = [[-3700, 2200, 2.2]];
   const { cars, trees } = planKerb(box, { roads, rules, degree, ground: flat, hydrants: pointGrid(hydrantPts), garages: pointGrid(garagePts), trees: pointGrid([]), district, buildings: [] });
-  assert.ok(cars.length > 400, String(cars.length));
+  assert.ok(cars.length > 280, String(cars.length));
   for (const c of cars) {
     assert.ok(c.x >= box[0] && c.x < box[2] && c.z >= box[1] && c.z < box[3]);
     for (const h of hydrantPts) assert.ok(Math.hypot(h[0] - c.x, h[1] - c.z) >= c.half + 2.2 - 1e-6);

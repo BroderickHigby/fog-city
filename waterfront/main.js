@@ -802,7 +802,7 @@ async function start() {
     lagoonMaterial:sky.lagoonMaterial, lagoonReflection:sky.lagoonReflection,
     surveyedMarin: !!scene.getObjectByName('atmosphere-landforms'),
     streetJson, roads, clearTreeSite, buildingCells: world.cells, intersections, breakables:street.breakables,
-    parkedTaken: (x,z) => !parked.open(x,z,5) || coitPlaza.occupied(x,z), parkedLooks: (x,z) => parked.looks(x,z),
+    parkedTaken: (x,z) => !parked.open(x,z,5) || coitPlaza.occupied(x,z), parkedLooks: parked.looks,
     replacedBuildings: replacedBuildings.concat(museumParc, replacedPortBuildings, pier39.replacedBuildings, pier35.replacedBuildings, ferryArch.replacedBuildings, pier41Buildings.replacedBuildings, franciscan.replacedBuildings, sheds.replacedBuildings, hydePier.replacedBuildings, turnaround.replacedBuildings, warehouse.replacedBuildings, rowingClubs.replacedBuildings, bakery.replacedBuildings),
     onTilePrepared(root) {
       harborGrade.trimCityGround(root);

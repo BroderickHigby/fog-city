@@ -706,8 +706,8 @@ export function createPresidioSite({ world, roads, routeCurbs }) {
     }
     return chosen.map((c) => c.v);
   }
-  const parkedCars = (w=world,count=14) => pickCars(site.stalls,w,count,-4772.8);
-  const terminusParkedCars = (w=world,count=24) => pickCars(site.terminusLot.stalls,w,count,-5472);
+  const parkedCars = (w=world,count=8) => pickCars(site.stalls,w,count,-4772.8);
+  const terminusParkedCars = (w=world,count=12) => pickCars(site.terminusLot.stalls,w,count,-5472);
   return {
     site, cuts, curbFill, surfaces, contact, surfaceKind, paved, obstacles, nearby, parkedCars, terminusParkedCars,
     replacedBuildings: REPLACED_BUILDINGS,
