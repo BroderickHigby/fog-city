@@ -143,7 +143,7 @@ def put(pts, mat, uv):
     pos,norm,tex,ids=batches[mat]; start=len(pos)
     pos.extend(pts); norm.extend([n/ln]*len(pts))
     tex.extend(uv)
-    if mat==wash and room_centre is not None: lining.append((pts,uv,n/ln,room_centre))
+    if (mat==wash or mat==white and abs(n[1])>.99*ln) and room_centre is not None: lining.append((pts,uv,n/ln,room_centre))
     for k in range(1,len(pts)-1): ids.extend([start,start+k,start+k+1])
 
 room_centre=None   # the middle of the room that is being drawn, for the lining
@@ -186,7 +186,12 @@ def levels(rings):
             j=(i+1)%len(a)
             p0=(a[i][0],y0,a[i][1]);p1=(a[j][0],y0,a[j][1]);q0=(b[i][0],y1,b[i][1]);q1=(b[j][0],y1,b[j][1])
             L=math.dist(a[i],a[j]); u=L/1.35; v=math.dist(p0,q0)/1.25
-            face([p0,q0,q1,p1],mat,[(0,0),(0,v),(u,v),(u,0)])
+            # one face a bay: on a roof that narrows upward the panes lean with the raised bars (one big quad breaks
+            # them into zigzags where its two triangles meet)
+            cuts=[0]+[k for k in range(1,math.ceil(u)) if u-k>.15]+[u] if mat in (wash,window,lattice) else [0,u]
+            low=lambda t:tuple(p0[k]+(p1[k]-p0[k])*t/u for k in range(3)); high=lambda t:tuple(q0[k]+(q1[k]-q0[k])*t/u for k in range(3))
+            if u<1e-6: continue
+            for t0,t1 in zip(cuts,cuts[1:]): face([low(t0),high(t0),high(t1),low(t1)],mat,[(t0,0),(t0,v),(t1,v),(t1,0)])
             if mat in (wash,window,lattice) and L>0.3 and abs(y1-y0)>0.2:
                 mx,mz=(a[i][0]+a[j][0])/2-cx,(a[i][1]+a[j][1])/2-cz
                 ml=math.hypot(mx,mz) or 1.0
@@ -199,7 +204,7 @@ def levels(rings):
                     k+=1
                 if mat is window:
                     beam(P0+out*1.2,P1+out*1.2,.09,white)
-    ring,y,mat=rings[-1];face([(x,y,z) for x,z in ring],mat)
+    ring,y,mat=rings[-1];face([(x,y,z) for x,z in ring],mat,[(x/1.35,z/1.25) for x,z in ring])
 
 def room(cx,cz,hx,hz,clip,profile):
     global room_centre
