@@ -363,7 +363,7 @@ test.describe("phones of every size", () => {
           const ends = [100, 80, 60, 0].map((share) => { const s = startRun(r.id); s.ticks = 6000; s.good = 60 * share; s.utilSum = 600000; return endRun(s, { delivered: true }); });
           for (const why of ["ruined", "left", "race", "run"]) ends.push(endRun(startRun(r.id), { why }));
           const views = [{ state: "offer", line: r.card, meta: "up to $90", button: r.button },
-            ...[...orders].map((line) => ({ state: "run", temp: "104°C", arrow: "▲▲", line, clock: "+12:04", late: true, scale: { key: r.id, stops: [[0, 1, "#96f3d1"]] }, needle: .5 })),
+            ...[...orders].map((line) => ({ state: "run", temp: "104°C", arrow: "▲▲", line, clock: "+9:59", late: true, scale: { key: r.id, stops: [[0, 1, "#96f3d1"]] }, needle: .5 })),
             ...ends.map((e) => ({ state: "over", temp: e.grade ?? "–", line: e.line, clock: e.cents ? "+$90" : "No pay" }))];
           for (const view of views) { crate.frame({ tone: "#fff", label: "", meta: "", ...view }); strip(crate.node, view.line); }
         }

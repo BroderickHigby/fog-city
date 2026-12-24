@@ -447,7 +447,7 @@ export function attachColdChain(ctx) {
       // (something the player has to act on: on a phone a note waits for it, loops/front.mjs)
       view.urgent = view.flash || !isGood(RUNS[run.id].cargo, temp);
       view.line = run.out > 0 ? 'To the car: ' + Math.max(0, Math.ceil(LEAVE_S - run.out / TICKS_PER_S)) + ' s' : say ?? order.line;
-      view.clock = left >= 0 ? clockText(left) : '+' + clockText(-left); view.late = left < 0;
+      view.clock = left >= 0 ? clockText(left) : left > -600 ? '+' + clockText(-left) : 'Late'; view.late = left < 0;
       // (how far: the game's purple line says it, by road; the card only while that line is away: a fare's, or cleared)
       const onTheWay = !(g.fare?.phase === 'pickup' || g.fare?.phase === 'drop') && ourWaypoint(d);
       view.meta = Number.isFinite(dist) && !onTheWay ? distanceText(dist) : '';

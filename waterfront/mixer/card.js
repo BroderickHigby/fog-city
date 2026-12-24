@@ -12,7 +12,7 @@ import { addStyle, el, money } from '../loops/ui.js';
 import { CORNERS_MAX, PAY_MOST, clockText } from './rules.mjs';
 
 const CSS = `
-#mixer-card{--t:#c9d8ff;position:relative;display:flex;align-items:center;gap:10px;width:100%;margin:0;padding:8px 10px 8px 14px;border-radius:12px;background:rgba(15,26,29,.8);color:#f8f1df;font:700 14px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.22);overflow:hidden;pointer-events:auto;box-sizing:border-box}
+#mixer-card{--t:#c9d8ff;position:relative;container:mixer/inline-size;display:flex;align-items:center;gap:10px;width:100%;margin:0;padding:8px 10px 8px 14px;border-radius:12px;background:rgba(15,26,29,.8);color:#f8f1df;font:700 14px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.22);overflow:hidden;pointer-events:auto;box-sizing:border-box}
 #mixer-card[hidden]{display:none}
 #mixer-card::before{content:"";position:absolute;left:0;top:6px;bottom:6px;width:3px;border-radius:0 2px 2px 0;background:var(--t)}
 #mixer-card.unseen{--t:#96f3d1}
@@ -43,6 +43,8 @@ const CSS = `
   #mixer-card.run{min-height:34px}
   #mixer-card.run .mx-clock{font-size:18px}
 }
+/* (a strip with no room for the pay beside the line and the button: the line stays) */
+@container mixer (max-width:235px){#mixer-card.offer .mx-clock{display:none}}
 #mixer-hold{position:fixed;left:0;right:0;bottom:0;height:min(46vh,260px);z-index:34;display:flex;align-items:flex-start;justify-content:center;padding:14px 18px;box-sizing:border-box;background:linear-gradient(to top,rgba(15,26,29,.82),rgba(15,26,29,.55) 70%,rgba(15,26,29,0));color:#f8f1df;font:700 20px/1.25 system-ui,-apple-system,"Segoe UI",sans-serif;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
 #mixer-hold[hidden]{display:none}
 #mixer-hold .mh-in{max-width:520px;text-align:center}
