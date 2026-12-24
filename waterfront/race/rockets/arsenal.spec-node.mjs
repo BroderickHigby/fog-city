@@ -80,3 +80,13 @@ test('blast numbers stay in their rule: explode inside flip inside reach', () =>
   assert.ok(BLAST.explode < BLAST.reach);
   assert.ok(BLAST.up.explode > BLAST.up.flip);
 });
+
+test('a rocket that meets a wall bursts at the wall, so a person beyond it is judged from there', () => {
+  // (a building face at z = -40.2; a tick moves the rocket nearly a yard)
+  const footprint = [[-5, -50], [5, -50], [5, -40.2], [-5, -40.2]];
+  const wall = { footprint, baseY: 0, topY: 20, minX: -5, maxX: 5, minZ: -50, maxZ: -40.2 };
+  const world = { cells: { get: () => [wall] }, cellBoxes: { get: () => [-5, -50, 5, -40.2] } };
+  const { events } = run(createArsenal(), (i) => ({ dt: 1 / 60, cars: [car('player', 0, 0)], racing: true, world, ground: () => 0, fire: i === 0 ? { player: true } : {} }), 90);
+  const burst = events.find((e) => e.type === 'burst');
+  assert.ok(burst && burst.z > -40.2 && burst.z < -40.1, 'burst at ' + burst?.z);
+});

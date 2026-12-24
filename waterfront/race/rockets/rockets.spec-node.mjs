@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import { createRockets } from './index.js';
+import { clearOf, createRockets } from './index.js';
 import { loadEngine } from '../../physics/engine.mjs';
 
 await loadEngine();
@@ -114,4 +114,58 @@ test('the opening race has no rockets (the first loop teaches driving); ?rockets
     assert.equal(race.log.length > 0, everywhere);
     r.dispose();
   }
+});
+
+test('a race without rockets makes nothing to draw them with, frame after frame', () => {
+  const race = fakeRace([{ key: 'race:dax', x: 0, z: -40 }]), scene = new T.Scene();
+  race.clock = () => ({ courseId: 'opening', raceId: 1 });
+  const r = createRockets({ race, scene, player: () => ({ car: { x: 0, y: 0, z: 0, heading: 0, speed: 0 } }), seed: 3 });
+  race.setPhase('racing');
+  race.run(60, () => { r.frame(1 / 60, 1, null); assert.equal(r.info().view, null); });
+  assert.equal(scene.children.length, 0);
+  r.dispose();
+});
+
+test('the next race starts clean: a wreck of the last one never stands in for a car of the new field', () => {
+  let raceId = 1;
+  const race = fakeRace([{ key: 'race:dax', x: 0, z: -40 }]);
+  race.clock = () => ({ courseId: 'marina', raceId });
+  const r = createRockets({ race, scene: new T.Scene(), player: () => ({ car: { x: 0, y: 0, z: 0, heading: 0, speed: 0 } }), seed: 3 });
+  race.setPhase('racing');
+  race.run(5);
+  assert.ok(r._blast({ key: 'race:dax', outcome: 'flip', kick: { x: 0, y: 6, z: -4 }, spin: { x: 3, y: 0, z: 0 } }));
+  race.run(5);
+  assert.deepEqual(r.info().loose, ['race:dax']);
+  // (a rematch: straight from the result to a new grid, the same names in new cars)
+  raceId = 2; race.setPhase('grid');
+  const fresh = race.cars.get('race:dax');
+  fresh.state = 'driving'; fresh.placed = 0;
+  const settled = race.log.filter(([what]) => what === 'settle').length;
+  race.run(5);
+  assert.deepEqual(r.info().loose, []);
+  assert.equal(fresh.placed, 0, 'the new car is left alone');
+  assert.equal(race.log.filter(([what]) => what === 'settle').length, settled);
+  r.dispose();
+});
+
+test('a thrown car among people on several sides stops; it is never steered at one of them', () => {
+  const p = { x: 0, z: 0, vx: 0, vz: -15 };
+  const stop = clearOf(p, [{ x: 0, z: -5 }, { x: .5, z: 6 }, { x: -.5, z: 6 }]);
+  assert.deepEqual(stop, { steer: true, x: 0, z: 0 });
+  const away = clearOf(p, [{ x: 0, z: -5 }]);
+  assert.ok(away.steer && away.z > .99, 'one person ahead: it goes back');
+  assert.equal(clearOf(p, [{ x: 0, z: 5 }]).steer, false, 'already leaving them');
+});
+
+test('a blast on his car is not kept for the next car when he boards a streetcar', () => {
+  const race = fakeRace([]);
+  let car = { x: 0, y: 0, z: 0, heading: 0, speed: 5, lateral: 0 }, aboard = false;
+  const r = createRockets({ race, scene: new T.Scene(), player: () => (aboard ? null : { car }), seed: 3 });
+  race.setPhase('racing');
+  race.run(2);
+  r._blast({ key: 'player', by: 'race:dax', outcome: 'flip', kick: { x: 0, y: 6, z: 0 }, spin: { x: 0, y: 0, z: 3 } });
+  assert.ok(r.info().playerHits > 0);
+  aboard = true; race.run(2); aboard = false;
+  assert.deepEqual(r.applyToPlayer(car, { roll: 0 }).car, car);
+  r.dispose();
 });

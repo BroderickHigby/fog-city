@@ -1870,7 +1870,7 @@ async function start() {
   ghosts = attachGhosts({ scene, race });
   // (owner, 2026-12-23: rocket launchers on the player's car, real physics for the cars they blow up)
   rockets = createRockets({ race, scene, ground, world, small: Boolean(pageQuality.handheld), camera, renderer, enabled: params.get('rockets') !== '0', everywhere: params.get('rockets') === 'all',
-    player: () => (walking.player ? null : { car }), seed: 1,
+    player: () => (walking.player || riding?.tram ? null : { car }), seed: 1,
     people: (point) => [...(crossings?.people ?? []), ...(promenade?.state.people ?? [])].filter((p) => Math.abs(p.x - point.x) < 20 && Math.abs(p.z - point.z) < 20),
     sound: () => (audioContext ? { ctx: audioContext, bus, audible: () => !muted } : null) });
   attachProfile({ race, ghosts });

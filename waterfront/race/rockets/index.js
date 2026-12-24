@@ -73,6 +73,19 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
     wrecks = null;
   }
 
+  /** A new field stands on the grid under the old names: the last race's wrecks go, and touch none of its cars. */
+  let raceId = null;
+  function newRace(id) {
+    if (id === raceId) return;
+    raceId = id;
+    pendingPlayer = null;
+    if (!loose.size && !arsenal.rockets.length) return;
+    loose.clear();
+    wrecks?.dispose();
+    wrecks = null;
+    arsenal = createArsenal({ seed: seed + arsenal.tick });
+  }
+
   /** The cars as the rockets see them: the race's rivals and the player. */
   function cars() {
     const out = [];
@@ -136,6 +149,9 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
 
   // The race's fixed step: after the rivals have stepped.
   race.onTick(({ dt, phase: racePhase }) => {
+    newRace(race.clock?.().raceId ?? null);
+    // (he got out or boarded a streetcar with a blast still to land: it is not kept for the next car)
+    if (pendingPlayer && !player()) pendingPlayer = null;
     // (a course without rockets runs as if no race were on, once nothing of an earlier race is left)
     const phase = armed() || loose.size || arsenal.rockets.length ? racePhase : 'idle';
     // (the race was left or ended with cars still loose: its cars are gone, so the wrecks go too)
@@ -201,10 +217,8 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
       // (people are never hit: a thrown car heading at someone within PEOPLE m stops short and slides away from them)
       const near = people(p).filter((m) => Math.hypot(m.x - p.x, m.z - p.z) < ROCKETS.people);
       if (near.length) {
-        let ax = 0, az = 0;
-        for (const m of near) { const d = Math.max(.3, Math.hypot(p.x - m.x, p.z - m.z)); ax += (p.x - m.x) / d; az += (p.z - m.z) / d; }
-        const n = Math.hypot(ax, az) || 1, toward = -(p.vx * ax + p.vz * az) / n;
-        if (toward > -1) w.steer(key, ax / n * 2, az / n * 2);
+        const { steer, x, z } = clearOf(p, near);
+        if (steer) w.steer(key, x * 2, z * 2);
       }
       race.placeLoose(key, { x: p.x, y: p.y, z: p.z, vx: p.vx, vz: p.vz, heading: p.heading, q: p.q, up: p.up });
       if (w.atRest(key)) l.rest += dt;
@@ -238,7 +252,8 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
   const tmpQ = { x: 0, y: 0, z: 0, w: 1 };
   /** Each drawn frame: alpha between the last two ticks; body: the player's drawn car body (for the launcher pod). */
   function frame(dt, alpha = 1, body = null) {
-    const live = race.racing?.() || arsenal.rockets.length || loose.size;
+    // (a race without rockets makes nothing here)
+    const live = (race.racing?.() && armed()) || arsenal.rockets.length || loose.size;
     if (!live) { view?.launcher(body, false); if (!view) return; }
     const v = ensureView();
     if (!audio) { const s = sound(); if (s?.ctx) audio = createRocketSound(s); }
@@ -266,8 +281,20 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
   function dispose() { closeWorld(); view?.dispose(); hud?.dispose(); view = null; hud = null; }
   const info = () => ({ ...stats, armed: armed(), rockets: arsenal.rockets.length, launcher: launcherHud(arsenal), loose: [...loose.keys()], engine: Boolean(loadedEngine()), world: wrecks?.info() ?? null, view: view?.info() ?? null });
   // (_blast: a test hook, one blast on one car as the arsenal would give it)
-  const _blast = (b) => { const c = cars().find((x) => x.key === b.key); return c ? throwCar(c, b) : false; };
+  const _blast = (b) => { if (b.key === 'player') { applyBlast(b, new Map()); return true; } const c = cars().find((x) => x.key === b.key); return c ? throwCar(c, b) : false; };
   return { trigger, applyToPlayer, frame, info, dispose, want, armed, ROCKET, _blast };
+}
+
+/**
+ * Whether a thrown car (at p, moving p.vx, p.vz) must be steered off the people near it, and which way: away from
+ * them all, or a dead stop (0, 0) when they stand on several sides and every way out leads at one of them.
+ */
+export function clearOf(p, near) {
+  const away = near.map((m) => { const d = Math.max(.3, Math.hypot(p.x - m.x, p.z - m.z)); return { x: (p.x - m.x) / d, z: (p.z - m.z) / d }; });
+  if (away.every((u) => p.vx * u.x + p.vz * u.z >= 1)) return { steer: false, x: 0, z: 0 };
+  const x = away.reduce((s, u) => s + u.x, 0), z = away.reduce((s, u) => s + u.z, 0), n = Math.hypot(x, z);
+  if (n < 1e-6 || away.some((u) => u.x * x + u.z * z < 0)) return { steer: true, x: 0, z: 0 };
+  return { steer: true, x: x / n, z: z / n };
 }
 
 function slerp(a, b, t, out) {

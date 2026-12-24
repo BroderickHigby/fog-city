@@ -177,7 +177,7 @@ export function stepArsenal(a0, ctx) {
     const hitAt = hit && { x: p.x + (q.x - p.x) * tHit, y: p.y + (q.y - p.y) * tHit, z: p.z + (q.z - p.z) * tHit };
     // (a wall before the car takes the rocket: no direct hit through a wall)
     const wallTo = hitAt ?? q;
-    if (ctx.world && segmentBlocked(ctx.world, p.x, p.z, wallTo.x, wallTo.z, { bottom: wallTo.y - .2, top: wallTo.y + .2 })) at = { ...p };
+    if (ctx.world && segmentBlocked(ctx.world, p.x, p.z, wallTo.x, wallTo.z, { bottom: wallTo.y - .2, top: wallTo.y + .2 })) at = lastClear(ctx.world, p, wallTo);
     else if (hit) { at = hitAt; on = hit.key; }
     else if (ctx.ground && q.y <= ctx.ground(q.x, q.z)) at = { ...q, y: ctx.ground(q.x, q.z) };
     else if (r.t >= ROCKET.life) at = q;
@@ -195,6 +195,16 @@ export function stepArsenal(a0, ctx) {
   }
   a.rockets = flying;
   return { arsenal: a, events, blasts };
+}
+
+/** The last open point of a segment that runs into a wall: where the rocket bursts. */
+function lastClear(world, p, q) {
+  let open = 0, shut = 1;
+  for (let i = 0; i < 5; i++) {
+    const u = (open + shut) / 2, y = p.y + (q.y - p.y) * u;
+    if (segmentBlocked(world, p.x, p.z, p.x + (q.x - p.x) * u, p.z + (q.z - p.z) * u, { bottom: y - .2, top: y + .2 })) shut = u; else open = u;
+  }
+  return { x: p.x + (q.x - p.x) * open, y: p.y + (q.y - p.y) * open, z: p.z + (q.z - p.z) * open };
 }
 
 /**
