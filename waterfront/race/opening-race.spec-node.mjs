@@ -1,0 +1,47 @@
+// node --test waterfront/race/opening-race.spec-node.mjs — the opening race of each start: its street, its grid, a new player on it.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { loadRaceCity } from './field-table.mjs';
+import { COURSES, START_COURSES, buildCourse, courseCells } from './courses.mjs';
+import { coursesWith, openingDef } from './opening-race.mjs';
+import { gridSlots, openingSlot } from './field.mjs';
+import { layoutPickups } from './pickups.mjs';
+import { seedOf } from './rival-driver.mjs';
+import { runNoviceRace, NOVICE } from '../sticky/novice-race.mjs';
+import { FERRY_START, OPENING_STARTS } from '../sticky/opening-starts.mjs';
+import { OPENING_COURSE } from '../sticky/opening-course.mjs';
+import { routeInStartArea } from '../load-time/start-area.mjs';
+import { circleBlocked } from '../../src/sim/world.ts';
+
+const city = await loadRaceCity();
+const away = Object.keys(OPENING_STARTS).filter((id) => id !== FERRY_START);
+
+test('the Ferry Building keeps its own opening race; every other start runs a course of its own id', () => {
+  assert.equal(openingDef(), OPENING_COURSE);
+  assert.equal(coursesWith(FERRY_START), COURSES);
+  for (const id of away) {
+    const def = openingDef(id);
+    assert.ok(def.opening && def.openingAt === id && !def.level, id);
+    assert.ok(!COURSES.some((c) => c.id === def.id) && !START_COURSES.some((c) => c.id === def.id), 'its times are not the ladder race\'s');
+    assert.deepEqual(coursesWith(id).slice(0, -1), [...COURSES]);
+  }
+});
+
+for (const id of away) {
+  test(id + ': the grid stands on clear road, and the page loads the streets the race needs', () => {
+    const course = buildCourse(city.roads, openingDef(id)), player = openingSlot(course);
+    for (const slot of [player, ...gridSlots(course)]) assert.ok(!circleBlocked(city.world, slot.x, slot.z, 1.2), 'a car of the grid stands in a wall');
+    const near = routeInStartArea(course.route, course.start, course.closed ? course.start + course.lapLength : course.finish);
+    assert.equal(near, !OPENING_STARTS[id].wholeCity);
+    assert.ok(course.length > 2300 && course.length < 6500, 'two to three minutes: ' + course.length);
+  });
+
+  test(id + ': a new player finishes, near the front, and every rival comes in', () => {
+    const course = buildCourse(city.roads, openingDef(id)), { rows, gold } = courseCells(course);
+    const cells = layoutPickups(course.route, [], { rows, gold, blocked: (x, z) => circleBlocked(city.world, x, z, 1.2) });
+    const r = runNoviceRace({ world: city.world, course, cells, ground: city.ground, seed: seedOf('opening:1'), driver: NOVICE });
+    assert.ok(r.seconds > 75 && r.seconds < 200, 'seconds: ' + r.seconds);
+    assert.ok(r.player <= 5, 'place: ' + r.player);
+    assert.ok(r.order.every((o) => o.at !== null), 'no rival is left on the street');
+  });
+}

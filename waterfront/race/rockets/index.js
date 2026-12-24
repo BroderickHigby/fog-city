@@ -162,7 +162,7 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
   function armed() {
     if (everywhere) return true;
     const id = race.clock?.().courseId;
-    return !ROCKETS.offCourses.includes(id);
+    return !ROCKETS.offCourses.some((course) => id === course || id?.startsWith(course + '-')); // ('opening-hills': race/opening-race.mjs)
   }
 
   // The race's fixed step: after the rivals have stepped.

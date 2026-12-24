@@ -146,6 +146,25 @@ export const COURSES = Object.freeze([
   }),
 ]);
 
+/**
+ * Courses that only a game's start runs (sticky/opening-starts.mjs): not in the race menu, the ladder, the daily race or the
+ * shared boards.
+ */
+export const START_COURSES = Object.freeze([
+  Object.freeze({
+    // (owner, 2026-12-24: "a level where I start in Golden Gate Park and you have to run down JFK": the park's main
+    // road end to end, from the Panhandle past the Conservatory of Flowers, the de Young, Spreckels Lake and the bison
+    // to the Dutch windmill and Ocean Beach. Every node: the route builder would leave it for the park's side roads.
+    // The line 130 m on, so the whole grid stands on the wide two-way road)
+    id: 'jfk', name: 'JFK Drive to Ocean Beach', short: 'JFK Drive · Conservatory · de Young · Ocean Beach', laps: 1, pace: 1, start: 130, runOut: 150,
+    bounds: Object.freeze([-10700, -5200, 2200, 3700]),
+    stops: Object.freeze([['n26443000', 'John F. Kennedy Dr'], ['n27185000', 'John F. Kennedy Dr'], ['n32855000', 'Conservatory of Flowers'], ['n27188000', 'John F. Kennedy Dr'], ['n27187000', 'John F. Kennedy Dr'],
+      ['n27197000', 'John F. Kennedy Dr'], ['n27257000', 'John F. Kennedy Dr'], ['n27260000', 'de Young'], ['n27259000', 'John F. Kennedy Dr'], ['n27451000', 'John F. Kennedy Dr'], ['n27464000', 'John F. Kennedy Dr'],
+      ['n27524000', 'John F. Kennedy Dr'], ['n27820000', 'Spreckels Lake'], ['n27826000', 'John F. Kennedy Dr'], ['n32850000', 'John F. Kennedy Dr'], ['n32849000', 'John F. Kennedy Dr'], ['n27827000', 'John F. Kennedy Dr'], ['n27869000', 'John F. Kennedy Dr'],
+      ['n32842000', 'John F. Kennedy Dr'], ['n27967000', 'Dutch Windmill'], ['n32846000', 'John F. Kennedy Dr'], ['n27966000', 'Ocean Beach']]),
+  }),
+]);
+
 /** The north course's line, metres past course.mjs COURSE.start: room on the route for the grid's back row. */
 export const NORTH_GRID = 12;
 /**
@@ -263,9 +282,9 @@ export function courseBoostSpots(route, start, finish) {
 }
 
 /** Every course in COURSES built on `roads`; the north course uses the game's own north route. */
-export function buildCourses(roads, north) {
+export function buildCourses(roads, north, defs = COURSES) {
   // (with no road graph only the north course can be built)
-  return COURSES.filter((def) => roads || def.north).map((def) => buildCourse(roads, def, { north }));
+  return defs.filter((def) => roads || def.north).map((def) => buildCourse(roads, def, { north }));
 }
 
 /** The courses nearest first from a point: [{ course, dist (m to its start) }]. */

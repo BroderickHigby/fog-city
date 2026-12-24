@@ -35,7 +35,7 @@ import { SUPPRESS as retiredPortFootprints, CENTRAL_BULKHEADS, CENTRAL_ROOF_BOXE
 import { BALLPARK_TREES, replaceBallparkTiles } from './ballpark/records.mjs';
 import { gradeHarborWorld } from './harbor-grade/grade.mjs';
 import { gradeCourse } from './city-surfaces/course-grade.mjs';
-import { COURSES, buildCourse } from './race/courses.mjs';
+import { COURSES, START_COURSES, buildCourse } from './race/courses.mjs';
 import { gradeOpeningReturn } from './sticky/opening-grade.mjs';
 import { gradeHydeCrest } from './cablecar-jump/crest.mjs';
 import { gradeCaliforniaCrest } from './california-jump/crest.mjs';
@@ -192,7 +192,7 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
   // carriageway and the independent courses. Shared streets keep their first grade.
   const courseGrades = [gradeOpeningReturn(world, roads, route)];
   yield;
-  for (const def of COURSES) {
+  for (const def of [...COURSES, ...START_COURSES]) {
     if (def.north || def.opening) continue;
     const c = buildCourse(roads, def);
     const lap = c.closed ? c.route.lap : c.route;
