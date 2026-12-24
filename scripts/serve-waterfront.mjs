@@ -21,8 +21,9 @@ const TEXT = /\.(html|js|mjs|css|json|map|svg|txt)$/;
  * Start serving `dir` on 127.0.0.1:`port`; resolves to the http.Server.
  * compress: the files compressed on the fly (the public host also compresses .glb and .bin: pass
  * /\.(html|js|mjs|css|json|map|svg|txt|glb|bin)$/ to download what a player downloads).
+ * line: a shared download line (qa/waterfront/line.mjs createLine) that every answer goes through.
  */
-export function serveDir(dir, port, { gzip = true, compress = TEXT } = {}) {
+export function serveDir(dir, port, { gzip = true, compress = TEXT, line = null } = {}) {
   const root = path.resolve(dir);
   const onFly = new Map();
   const server = createServer((req, res) => {
@@ -35,22 +36,27 @@ export function serveDir(dir, port, { gzip = true, compress = TEXT } = {}) {
     // (a texture several loaders ask for was downloaded once per loader).
     const st = statSync(file), etag = `"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
     const headers = { 'content-type': TYPES[ext] ?? 'application/octet-stream', 'cache-control': /\/assets\//.test(file) ? 'public, max-age=31536000, immutable' : 'no-cache', etag };
-    if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); return res.end(); }
+    // (with a line every answer is read whole and sent through it; without one, files stream as they are)
+    const answer = (status, extra, from, range) => {
+      if (line) return line.send(res, status, { ...headers, ...extra }, typeof from === 'string'
+        ? (range ? readFileSync(from).subarray(range.start, range.end + 1) : readFileSync(from)) : from);
+      res.writeHead(status, { ...headers, ...extra });
+      if (typeof from === 'string') return createReadStream(from, range ?? undefined).pipe(res);
+      return res.end(from ?? undefined);
+    };
+    if (req.headers['if-none-match'] === etag) return answer(304, {}, null);
     const takesGzip = gzip && /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
     const takesBr = gzip && /\bbr\b/.test(req.headers['accept-encoding'] ?? '');
     if (takesBr && existsSync(file + '.br')) {
-      res.writeHead(200, { ...headers, 'content-encoding': 'br', 'content-length': statSync(file + '.br').size, vary: 'accept-encoding' });
-      return createReadStream(file + '.br').pipe(res);
+      return answer(200, { 'content-encoding': 'br', 'content-length': statSync(file + '.br').size, vary: 'accept-encoding' }, file + '.br');
     }
     if (takesGzip && existsSync(file + '.gz')) {
-      res.writeHead(200, { ...headers, 'content-encoding': 'gzip', 'content-length': statSync(file + '.gz').size, vary: 'accept-encoding' });
-      return createReadStream(file + '.gz').pipe(res);
+      return answer(200, { 'content-encoding': 'gzip', 'content-length': statSync(file + '.gz').size, vary: 'accept-encoding' }, file + '.gz');
     }
     if (takesGzip && compress.test(ext)) {
       let z = onFly.get(file);
       if (!z) { z = gzipSync(readFileSync(file), { level: 6 }); onFly.set(file, z); }
-      res.writeHead(200, { ...headers, 'content-encoding': 'gzip', 'content-length': z.byteLength, vary: 'accept-encoding' });
-      return res.end(z);
+      return answer(200, { 'content-encoding': 'gzip', 'content-length': z.byteLength, vary: 'accept-encoding' }, z);
     }
     // A file sent as it is answers a range request, as the host does (the radio asks for its first 32 s so).
     const size = st.size, range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
@@ -58,11 +64,9 @@ export function serveDir(dir, port, { gzip = true, compress = TEXT } = {}) {
       const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
       const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
       if (start > end) { res.writeHead(416, { 'content-range': `bytes */${size}` }); return res.end(); }
-      res.writeHead(206, { ...headers, 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 });
-      return createReadStream(file, { start, end }).pipe(res);
+      return answer(206, { 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 }, file, { start, end });
     }
-    res.writeHead(200, { ...headers, 'accept-ranges': 'bytes', 'content-length': size });
-    createReadStream(file).pipe(res);
+    answer(200, { 'accept-ranges': 'bytes', 'content-length': size }, file);
   });
   return new Promise((done) => server.listen(port, '127.0.0.1', () => done(server)));
 }
