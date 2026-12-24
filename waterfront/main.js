@@ -2445,9 +2445,11 @@ async function start() {
     let advanced = car;
     if (!walking.player && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,
       dimensions: riding?.view.family ? riding.view.drive.dimensions ?? undefined : undefined, limits, roadFeel, tireHeight, dt: DT, player: true, rideSurface: rampTrucks.rideSurface(car) }));
-    if (!walking.player && !aboard) car = knocks.step(car, DT);
-    if (rockets && !walking.player && !aboard) ({ car, suspension } = rockets.applyToPlayer(car, suspension));
-    else if (doorSettle > 0) {
+    if (!walking.player && !aboard) {
+      car = knocks.step(car, DT);
+      // (a rocket blast's lift and roll on the player's car: waterfront/race/rockets)
+      if (rockets) ({ car, suspension } = rockets.applyToPlayer(car, suspension));
+    } else if (doorSettle > 0) {
       // The body is still settling from the driver's weight and the door: let the springs finish.
       doorSettle--;
       suspension = stepCurb(car, suspension, tireHeight, DT, car).suspension;
