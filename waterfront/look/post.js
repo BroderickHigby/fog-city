@@ -11,10 +11,16 @@ import { createBloom } from './bloom.js';
 import { createSpeedBlur } from './speed-blur.js';
 import { GATE_FOG_GLSL } from './gate-fog.js';
 import { FAR_SHADOW_GLSL } from './far-shadow.js';
+import { EYE_GLSL, OPEN_AIR_GLSL, OPEN_SKY_GLSL } from './open-air.js';
 
 const VERT = /* glsl */`
 varying vec2 vUv;
 void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+
+const COMPOSITE_VERT = /* glsl */`
+${EYE_GLSL}
+varying vec2 vUv;
+void main() { vUv = position.xy * 0.5 + 0.5; eye(); gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
 // view-space position from the depth buffer (a perspective camera, ordinary depth)
 const DEPTH = /* glsl */`
@@ -42,6 +48,7 @@ uniform vec2 uAoTexel;    // one AO texel
 uniform float uProj;      // AO pixels per metre at 1 m
 uniform vec4 uRadius;     // radius, per metre, max, bias
 uniform vec2 uStrength;   // intensity, fade distance
+${OPEN_SKY_GLSL}
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 void main() {
   // At half resolution the AO sample lies on the corner of four depth
@@ -60,8 +67,10 @@ void main() {
   vec3 N = normalize(cross(dx, dy));
   float r = min(uRadius.z, uRadius.x + uRadius.y * dist);
   float rpx = min(r * uProj / dist, 90.0);
-  if (rpx < 1.0) { gl_FragColor = vec4(1.0, packDist(dist), 1.0); return; }
-  float a0 = ign(gl_FragCoord.xy) * 6.2831853;
+  float spin = ign(gl_FragCoord.xy), open = 1.0;
+  if (uOpenSky > 0.5 && dist < 800.0) open = openSky(uSkyEye + uSkyToWorld * P, uSkyToWorld * N, spin);
+  if (rpx < 1.0) { gl_FragColor = vec4(1.0, packDist(dist), open); return; }
+  float a0 = spin * 6.2831853;
   float sum = 0.0, r2 = r * r;
   for (int i = 0; i < AO_SAMPLES; i++) {
     float t = (float(i) + 0.5) / float(AO_SAMPLES);
@@ -75,7 +84,7 @@ void main() {
   }
   float ao = clamp(1.0 - uStrength.x * 2.0 * sum / float(AO_SAMPLES), 0.0, 1.0);
   ao = mix(ao, 1.0, smoothstep(uStrength.y * 0.5, uStrength.y, dist));
-  gl_FragColor = vec4(ao, packDist(dist), 1.0);
+  gl_FragColor = vec4(ao, packDist(dist), open);
 }`;
 
 const BLUR_FRAG = /* glsl */`
@@ -86,14 +95,15 @@ void main() {
   ivec2 at = ivec2(gl_FragCoord.xy), last = textureSize(tAo, 0) - 1;
   vec4 here = texelFetch(tAo, at, 0);
   float z0 = unpackDist(here.gb), soft = 1.0 / (0.03 * z0 + 0.05);
-  float sum = here.r, wsum = 1.0;
+  vec2 sum = here.ra; float wsum = 1.0;
   for (int i = -4; i <= 4; i++) {
     if (i == 0) continue;
     vec4 t = texelFetch(tAo, clamp(at + uStep * i, ivec2(0), last), 0);
     float w = exp(-float(i * i) / 12.0 - abs(unpackDist(t.gb) - z0) * soft);
-    sum += t.r * w; wsum += w;
+    sum += t.ra * w; wsum += w;
   }
-  gl_FragColor = vec4(sum / wsum, here.gb, 1.0);
+  sum /= wsum;
+  gl_FragColor = vec4(sum.x, here.gb, sum.y);
 }`;
 
 const COMPOSITE_FRAG = /* glsl */`
@@ -119,6 +129,7 @@ vec3 toLin(vec3 c) { return pow(max(c, 0.0), vec3(2.2)); }
 vec3 toDisp(vec3 c) { return pow(max(c, 0.0), vec3(1.0 / 2.2)); }
 ${GATE_FOG_GLSL}
 ${FAR_SHADOW_GLSL}
+${OPEN_AIR_GLSL}
 void main() {
   vec3 c = texture2D(tColor, vUv).rgb;
   if (uFinish.z > 0.0) {
@@ -138,12 +149,14 @@ void main() {
     float fog = 1.0 - exp(-pow(uFinish.w * dist, 2.0));
     if (uFinish.x > 0.5) lin *= mix(pow(texture2D(tAo, vUv).r, uFinish.y), 1.0, fog);
     if (uCast.w > 0.0) lin = castShade(lin, uEye + uViewToWorld * P, uViewToWorld * normalize(cross(across, up)), 1.0 - fog);
+    if (uOpen > 0.0) lin = openShade(lin, texture2D(tAo, vUv).a, uEye + uViewToWorld * P, uViewToWorld * normalize(cross(across, up)), dist);
     if (uCloudShade.x > 0.0) {
       // The clouds' shadows cross the city with the wind: a third darker and a little bluer.
       vec2 at = (uEye + uViewToWorld * P).xz / 3400.0 + uCloudShade.yz;
       float under = smoothstep(0.5, 0.64, texture2D(tNoise, at).r);
       lin *= mix(vec3(1.0), vec3(0.64, 0.69, 0.77), under * uCloudShade.x * (1.0 - fog));
     }
+    if (uVeil.x > 0.0) lin = veil(lin, uViewToWorld * P, dist);
     if (uSunAir.w > 0.0) {
       // Looking toward the sun the air itself is lit: streets fade into warm light, away from it they stay clear.
       float mu = max(dot(normalize(P), uSunView.xyz), 0.0);
@@ -164,6 +177,7 @@ void main() {
     float reach = d < 0.99999 ? -viewZAt(vUv) : 30000.0;
     lin = gateFog(lin, uEye, uViewToWorld * V, reach, uFinish.w, toLin(uMistColor));
   }
+  if (d < 0.99999) lin = openEye(lin);
   if (uBloom > 0.0) {
     vec3 glow = texture2D(tBloom, vUv).rgb * uBloom;
     lin += glow / (1.0 + 4.0 * max(glow.r, max(glow.g, glow.b))); // a quarter of full white at most
@@ -178,8 +192,8 @@ void main() {
   gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
 
-function pass(fragmentShader, uniforms, defines = {}) {
-  const material = new T.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, defines, depthTest: false, depthWrite: false, toneMapped: false });
+function pass(fragmentShader, uniforms, defines = {}, vertexShader = VERT) {
+  const material = new T.ShaderMaterial({ vertexShader, fragmentShader, uniforms, defines, depthTest: false, depthWrite: false, toneMapped: false });
   const geometry = new T.BufferGeometry();
   geometry.setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
   const mesh = new T.Mesh(geometry, material);
@@ -200,7 +214,9 @@ export function createPost(renderer, settings) {
     tBloom: { value: null }, uBloom: { value: 0 }, uSunAir: { value: new T.Vector4() }, uSunView: { value: new T.Vector4(0, 1, 0, 8) },
     tNoise: { value: null }, uViewToWorld: { value: new T.Matrix3() }, uEye: { value: new T.Vector3() }, uMist: { value: new T.Vector4(0, 0, 0, 30) }, uMistColor: { value: new T.Vector3() },
     uCloudShade: { value: new T.Vector3() }, tCast: { value: null }, uCast: { value: new T.Vector4() }, uCastNear: { value: new T.Matrix4() }, uCastEdge: { value: 0.06 },
-    uGate: { value: new T.Vector4() }, uGateLit: { value: new T.Vector3() }, uGateShade: { value: new T.Vector3() } });
+    uOpen: { value: 0 }, uVeil: { value: new T.Vector4(0, 100, 1, 1) }, uVeilAway: { value: new T.Vector3() }, uVeilSun: { value: new T.Vector3() }, uVeilDir: { value: new T.Vector3(0, 1, 0) },
+    uGate: { value: new T.Vector4() }, uGateLit: { value: new T.Vector3() }, uGateShade: { value: new T.Vector3() },
+    tRoofs: { value: null }, uOpenSky: { value: 0 }, uSkyEye: { value: new T.Vector3() } }, {}, COMPOSITE_VERT);
   const bloom = createBloom(renderer), sunView = new T.Vector3(), rgb = {};
   const speedBlur = createSpeedBlur(renderer, pass, settings);
   let size = [0, 0, 0, 0];
@@ -239,7 +255,8 @@ export function createPost(renderer, settings) {
     if (aoPass?.material.defines.AO_SAMPLES === n) return;
     aoPass?.material.dispose();
     aoPass = pass(AO_FRAG, { ...depthUniforms(), uTexel: { value: new T.Vector2() }, uAoTexel: { value: new T.Vector2() }, uProj: { value: 1 },
-      uRadius: { value: new T.Vector4() }, uStrength: { value: new T.Vector2() } }, { AO_SAMPLES: n });
+      uRadius: { value: new T.Vector4() }, uStrength: { value: new T.Vector2() },
+      tRoofs: { value: null }, uOpenSky: { value: 0 }, uSkyToWorld: { value: new T.Matrix3() }, uSkyEye: { value: new T.Vector3() } }, { AO_SAMPLES: n, SKY_LOOKS: n >= 12 ? 6 : 4 });
   }
 
   function setDepth(u, camera) {
@@ -251,7 +268,7 @@ export function createPost(renderer, settings) {
 
   /** Finish the picture to the screen (or to `out`, for the cinema passes). fogDensity: the scene's FogExp2 density (0 without fog).
    * air: { bloom, sunAir: { color, strength, tight }, sunDir, mist: { amount, height, drift }, clouds: { strength, drift },
-   * gate: { amount, top, drift, lit, shade }, noise, fogColor }, each part optional; the last three need the noise. */
+   * gate: { amount, top, drift, lit, shade }, open: { roofs, strength }, veil: { density, height, reach, warm, away, sun }, noise, fogColor }, each part optional; the last three need the noise. */
   function finish(camera, fogDensity, out = null, air = null) {
     const s = settings();
     const [w, h, aw, ah] = size;
@@ -265,6 +282,12 @@ export function createPost(renderer, settings) {
       u.uProj.value = ah / (2 * Math.tan((camera.fov * Math.PI) / 360));
       u.uRadius.value.set(s.ao.radius, s.ao.radiusPerMetre, s.ao.maxRadius, s.ao.bias);
       u.uStrength.value.set(s.ao.intensity, s.ao.fade);
+      u.uOpenSky.value = air?.open ? 1 : 0;
+      if (air?.open) {
+        u.tRoofs.value = air.open.roofs;
+        u.uSkyToWorld.value.setFromMatrix4(camera.matrixWorld);
+        u.uSkyEye.value.setFromMatrixPosition(camera.matrixWorld);
+      }
       renderer.setRenderTarget(aoA); renderer.render(aoPass.scene, ortho);
       const b = blurPass.material.uniforms;
       b.tAo.value = aoA.texture; b.uStep.value.set(1, 0);
@@ -307,7 +330,16 @@ export function createPost(renderer, settings) {
       c.uCast.value.set(cast.sun.x, cast.sun.y, cast.sun.z, cast.strength);
       c.uCastNear.value.copy(cast.near); c.uCastEdge.value = s.shadow.edge;
     }
-    if (mist || clouds || gate || cast) {
+    const veil = air?.veil ?? null, open = aoOn ? air?.open : null;
+    c.uOpen.value = c.uOpenSky.value = open ? open.strength : 0;
+    if (open) { c.tRoofs.value = open.roofs; c.uSkyEye.value.setFromMatrixPosition(camera.matrixWorld); }
+    c.uVeil.value.x = veil ? veil.density : 0;
+    if (veil) {
+      c.uVeil.value.set(veil.density, veil.height, veil.reach, veil.warm);
+      c.uVeilAway.value.copy(veil.away); c.uVeilSun.value.copy(veil.sun);
+    }
+    if (veil || open) c.uVeilDir.value.copy(air.sunDir);
+    if (mist || clouds || gate || cast || veil || open) {
       c.uViewToWorld.value.setFromMatrix4(camera.matrixWorld);
       c.uEye.value.setFromMatrixPosition(camera.matrixWorld);
     }
