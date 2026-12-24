@@ -27,6 +27,7 @@ import { vehicleFamily, vehicleFamilyFar } from '../family-models.js';
 import { createControls } from './controls.js';
 import { createHud } from './hud.js';
 import { createCredits } from './credits.js';
+import { createResults } from './results.mjs';
 import { createSound } from './sound.js';
 import { createTrace } from './trace.js';
 import { drawEveryKind, steadyShadows } from './warm.js';
@@ -69,6 +70,8 @@ async function boot() {
   const [pack, boundary, street, raceFile] = await Promise.all([file(FILES[0], 'arrayBuffer').then((b) => new Uint8Array(b)), ...FILES.slice(1).map((name) => file(name, 'json'))]);
   const data = readPhoneRace({ pack, boundary, street, race: raceFile });
   const race = createPhoneRace(data, { seed: number('seed', 1), cars: Math.max(2, Math.min(8, number('cars', 6))) });
+  let kept = null; try { kept = drives ? null : localStorage; } catch { /* storage is optional */ }
+  const results = createResults(kept); race.pace = results.pace;
   step('data');
 
   const view = createScene($('view'), { ratio: number('ratio', 2), pixels: number('pixels', undefined), shadows }), { renderer, scene, camera } = view;
@@ -85,7 +88,7 @@ async function boot() {
   scene.add(streetView.group);
   // The pieces made from street photos. The race street's own road is one of them: the packed street leaves it out.
   const looks = query.get('looks') === '0' ? [] : await Promise.all([buildRoad, buildFronts, buildPalms, buildThings].map((build) => build({ scene, renderer, camera, data, ground: race.ground, shadows })));
-  const player = await createPlayerCar(view, { lift: .205 }), effects = createEffects(scene, player.chassis, race.ground);
+  const player = await createPlayerCar(view, { lift: .205 }), effects = createEffects(scene, player.body, race.ground);
   const models = new Map(race.entries.map((entry) => [entry, drawn(entry)])), driven = [...models.values(), ...race.rivals.map((it) => models.get(it.entry) ?? drawn(it.entry))];
   // (nothing loads after the start: every shape of every rival's car is here first)
   await shrinkPictures(await Promise.all([...new Set(driven.map((entry) => entry.model))].flatMap((id) => [rivalNear(id), vehicleFamily(id), vehicleFamilyFar(id)])));
@@ -99,11 +102,12 @@ async function boot() {
   const controls = createControls({ steer: $('steer'), buttons: [...document.querySelectorAll('#hands button')] });
 
   const began = performance.now(), IDLE = Object.freeze({ throttle: 0, brake: 1, steer: 0, drift: false, boost: false });
-  let last = began, waiting = 0, held = false, reset = true, input = IDLE, clock = 0, over = 0, done = false, padDown = false, rounds = 0;
+  let last = began, waiting = 0, held = false, reset = true, input = IDLE, clock = 0, over = 0, done = false, padA = false, padMenu = false, rounds = 0;
   function go() {
     if (race.phase === 'grid') race.start(); else if (race.phase === 'done') race.again(); else return;
-    rounds++; reset = true; over = 0; controls.clear(); effects.clear(); sound.start(); hud.show('race');
+    begin();
   }
+  function begin() { rounds++; reset = true; over = 0; controls.clear(); effects.clear(); sound.start(); hud.show('race'); }
   function tick() {
     const c = race.car, own = race.phase === 'race' || race.phase === 'count';
     input = drives ? race.autopilot() : own ? controls.read(c.speed, DT) : IDLE;
@@ -112,7 +116,7 @@ async function boot() {
     for (const e of race.events) {
       if (e.type === 'back') reset = true;
       if (e.type === 'hit') fx.shake = Math.min(1, e.speed / 14);
-      if (e.type === 'finish') { hud.finish(race.place, race.seconds); hud.show('finish'); trace.step('finish', { round: rounds, place: race.place, seconds: +race.seconds.toFixed(1) }); over = 0; }
+      if (e.type === 'finish') { hud.finish(race.place, race.seconds, results.finish(race.place, race.seconds)); race.pace = results.pace; hud.show('finish'); trace.step('finish', { round: rounds, place: race.place, seconds: +race.seconds.toFixed(1) }); over = 0; }
     }
     if (race.phase === 'done') { over += DT; if (drives && over > 4 && !done) go(); }
   }
@@ -180,25 +184,34 @@ async function boot() {
       while (waiting >= DT) { tick(); waiting -= DT; }
       draw(waiting / DT, Math.min(.1, ms / 1000));
     }
-    const pad = controls.padStart(); // (the main button of a controller presses the button on the screen)
-    if (pad && !padDown) { if (held) hold(false); else if (credits.shown) credits.open(false); else go(); }
-    padDown = pad;
+    // (a controller's main button presses the button on the screen, its menu button is the pause)
+    const a = controls.padA, menu = controls.padMenu;
+    if (menu && !padMenu && hud.screen === 'race') hold(!held);
+    else if ((a && !padA) || (menu && !padMenu)) { if (held) hold(false); else if (credits.shown) credits.open(false); else go(); }
+    padA = a; padMenu = menu;
     if (document.body.dataset.hand !== controls.hand) document.body.dataset.hand = controls.hand;
     trace.frame(ms, numbers);
     if (minutes && !done && performance.now() - began > minutes * 60000) { done = true; trace.step('done', numbers()); hud.show('title'); }
   }
-  // The app goes away: everything waits, and goes on with a tap.
+  // A pause, or the app goes away: everything waits, and goes on with a tap.
   function hold(on) {
     if (held === on) return;
-    held = on; $('hold').hidden = !on; sound.away(on); controls.clear(); waiting = 0;
+    held = on; $('hold').hidden = !on; document.body.classList.toggle('held', on); sound.away(on); controls.clear(); waiting = 0;
     trace.step(on ? 'away' : 'back');
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden) hold(true); else if (drives || hud.screen === 'title') hold(false); });
-  $('hold').onclick = () => { sound.start(); hold(false); };
+  $('pause').onclick = () => hold(true);
+  $('go-on').onclick = () => { sound.start(); hold(false); };
+  $('restart').onclick = () => { race.again(); begin(); hold(false); };
+  $('leave').onclick = () => { race.grid(); reset = true; effects.clear(); hud.show('title'); hold(false); };
   $('go').onclick = go; $('again').onclick = go;
   $('sound').onclick = () => { sound.start(); sound.on = !sound.on; $('sound').setAttribute('aria-pressed', String(sound.on)); };
   $('sound').setAttribute('aria-pressed', String(sound.on));
-  document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && hud.screen !== 'race' && !credits.shown && !e.repeat) { e.preventDefault(); if (held) hold(false); else go(); } });
+  document.addEventListener('keydown', (e) => {
+    if (e.repeat || credits.shown) return;
+    if (e.key === 'Escape' && hud.screen === 'race') hold(!held);
+    else if ((e.key === 'Enter' || e.key === ' ') && (held || hud.screen !== 'race')) { e.preventDefault(); if (held) hold(false); else go(); }
+  });
 
   // (the iPhone and iPad app asks this now and then, and keeps the screen on while a race runs: PageBridge.activity)
   window.__waterfrontStatus = () => ({ mode: !held && !done && (drives || hud.screen === 'race') ? 'tour' : '' });

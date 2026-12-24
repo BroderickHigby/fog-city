@@ -156,6 +156,8 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     grid, step,
     /** 3, 2, 1: the race starts when the count is over. */
     start() { if (phase === 'grid') { phase = 'count'; tick = 0; } },
+    /** How fast the rivals drive from now on (RULES.pace is the usual pace; results.mjs changes it after a race). */
+    set pace(value) { pace = value; },
     /** The same race again, with the rivals in another order. */
     again() { grid(round + 1); phase = 'count'; },
     /** The test driver's controls for this tick (it knows the route and drives well). */

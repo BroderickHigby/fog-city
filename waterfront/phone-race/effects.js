@@ -61,29 +61,51 @@ function markDraw(scene) {
   return { mesh, age, now };
 }
 
-/** Two flames behind the exhausts, in the car's own space. */
-function flameDraw(chassis) {
-  const one = (x) => { const cone = new T.ConeGeometry(.085, 1.15, 10, 1, true).translate(0, .575, 0).rotateX(Math.PI / 2); return cone.translate(x, .36, 2.22); };
-  const [a, b] = [one(-.12), one(.12)], geometry = new T.BufferGeometry(), join = (key, size) => new T.BufferAttribute(new Float32Array([...a.attributes[key].array, ...b.attributes[key].array]), size);
-  geometry.setAttribute('position', join('position', 3)); geometry.setAttribute('uv', join('uv', 2));
-  geometry.setIndex([...a.index.array, ...Array.from(b.index.array, (i) => i + a.attributes.position.count)]);
+/** Where the car's two exhausts end, in its body's own space (m). */
+const PIPES = Object.freeze({ x: [-.12, .12], y: .36, z: 2.24 });
+/** The flame behind a pipe is a row of soft discs that face the camera: how far behind it (m), how wide (m), how blue. */
+const GLOW = Object.freeze([[0, .32, 0], [.06, .33, .15], [.13, .32, .35], [.21, .30, .6], [.30, .27, .8], [.40, .24, .95], [.51, .20, 1], [.63, .16, 1], [.76, .11, 1]]);
+
+/** The boost's two flames, in the space of the car's body: they lean with it. */
+function flameDraw(body) {
+  const at = [], corner = [], index = [];
+  for (const x of PIPES.x) for (const [back, wide, blue] of GLOW) {
+    const n = at.length / 4;
+    for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { at.push(x, back, wide, blue); corner.push(u, v); }
+    index.push(n, n + 1, n + 2, n, n + 2, n + 3);
+  }
+  const geometry = new T.BufferGeometry().setIndex(index);
+  geometry.setAttribute('position', new T.BufferAttribute(new Float32Array(at.length / 4 * 3), 3)); // (three wants one; the shader places the corners)
+  geometry.setAttribute('at', new T.BufferAttribute(new Float32Array(at), 4)); geometry.setAttribute('corner', new T.BufferAttribute(new Float32Array(corner), 2));
   const material = new T.ShaderMaterial({
-    name: 'phone:flame', transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, uniforms: { now: { value: 0 }, power: { value: 0 } },
-    vertexShader: 'uniform float power; varying float vAlong; void main() { vAlong = uv.y; vec3 p = position; p.z = 2.22 + ( p.z - 2.22 ) * ( .35 + .65 * power ); gl_Position = projectionMatrix * modelViewMatrix * vec4( p, 1. ); }',
-    fragmentShader: 'uniform float now, power; varying float vAlong; void main() { float knots = .74 + .26 * sin( vAlong * 24. - now * 41. ); float a = pow( 1. - vAlong, 1.6 ) * knots * power; gl_FragColor = vec4( mix( vec3( 1., .94, .82 ), vec3( .20, .52, 1. ), smoothstep( 0., .45, vAlong ) ) * a * 1.5, 1. ); }',
+    name: 'phone:flame', transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { now: { value: 0 }, power: { value: 0 } },
+    vertexShader: `attribute vec4 at; attribute vec2 corner; uniform float now, power; varying vec2 vCorner; varying float vBlue;
+void main() {
+  vCorner = corner; vBlue = at.w;
+  float beat = 1. + .16 * sin( now * 61. + at.y * 19. + at.x * 40. );
+  vec4 seen = modelViewMatrix * vec4( at.x, ${PIPES.y.toFixed(2)}, ${PIPES.z.toFixed(2)} + at.y * ( .3 + .7 * power ) * beat, 1. );
+  seen.xy += corner * at.z * .5 * ( .55 + .45 * power ) * beat; gl_Position = projectionMatrix * seen;
+}`,
+    fragmentShader: `uniform float power; varying vec2 vCorner; varying float vBlue;
+void main() {
+  float r = length( vCorner ); if ( r > 1. ) discard;
+  float soft = ( 1. - r ) * ( 1. - r ), core = smoothstep( .55, 0., r );
+  vec3 color = mix( vec3( 1., .62, .26 ), vec3( .16, .42, 1. ), vBlue ) * soft + vec3( 1., .95, .86 ) * core * ( 1. - .8 * vBlue );
+  gl_FragColor = vec4( color * power * .72, 1. );
+}`,
   });
   const mesh = new T.Mesh(geometry, material);
   Object.assign(mesh, { name: 'phone:flame', visible: false, renderOrder: 8, frustumCulled: false });
-  chassis.add(mesh);
+  body.add(mesh);
   return mesh;
 }
 
 /** The drawn road lies this much (m) over the driven one, where the marks and the foot of the smoke are. */
 const ROAD = .2;
 
-/** The effects of the player's car. chassis: the drawn car; ground(x, z): the driven road's height. */
-export function createEffects(scene, chassis, ground) {
-  const smoke = createSmoke(11), skids = createSkids(), puffs = smokeDraw(scene), marks = markDraw(scene), flame = flameDraw(chassis);
+/** The effects of the player's car. body: the drawn car's body; ground(x, z): the driven road's height. */
+export function createEffects(scene, body, ground) {
+  const smoke = createSmoke(11), skids = createSkids(), puffs = smokeDraw(scene), marks = markDraw(scene), flame = flameDraw(body);
   const matrix = new T.Matrix4(), along = new T.Vector3(), up = new T.Vector3(), side = new T.Vector3();
   const road = (x, z) => ground(x, z) + ROAD, mark = (x, z) => ground(x, z) + ROAD + .03 - SKID.lift;
   let next = 0, clock = 0, power = 0;

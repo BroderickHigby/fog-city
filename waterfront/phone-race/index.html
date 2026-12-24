@@ -28,9 +28,10 @@
     <p id="count" aria-live="assertive"></p>
 
     <section id="title"><h1>FogCity</h1><button type="button" id="go">Race</button><button type="button" id="credits-open">Credits</button></section>
-    <section id="end"><p><b id="end-place">1</b><sup id="end-nth">st</sup></p><p id="end-time">0:00.0</p><button type="button" id="again">Race again</button></section>
+    <section id="end"><p><b id="end-place">1</b><sup id="end-nth">st</sup></p><p id="end-time">0:00.0</p><p id="end-best"></p><button type="button" id="again">Race again</button></section>
     <section id="credits" role="dialog" aria-label="Credits" hidden><div></div><button type="button" id="credits-close" aria-label="Close">×</button></section>
-    <button type="button" id="hold" aria-label="Go on" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l14 8-14 8z" /></svg></button>
+    <section id="hold" hidden><button type="button" id="go-on" aria-label="Go on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l14 8-14 8z" /></svg></button><p><button type="button" id="restart">Race again</button><button type="button" id="leave">Menu</button></p></section>
+    <button type="button" id="pause" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h4v16H7zM14 4h4v16h-4z" /></svg></button>
     <button type="button" id="sound" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 5V4L8 9z" /><path class="waves" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" /></svg></button>
 
     <div id="loading"><span id="bar"></span></div>

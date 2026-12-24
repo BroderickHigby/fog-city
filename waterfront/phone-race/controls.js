@@ -49,8 +49,9 @@ export function createControls({ steer, buttons, page = document }) {
   return {
     /** 'touch', 'keys' or 'pad': what the player last used. */
     get hand() { return hand; },
-    /** Is the main button of a controller pressed (A)? */
-    padStart: () => Boolean(pad()?.buttons[0]?.pressed || pad()?.buttons[9]?.pressed),
+    /** A controller's main button (A) and its menu button. */
+    get padA() { return Boolean(pad()?.buttons[0]?.pressed); },
+    get padMenu() { return Boolean(pad()?.buttons[9]?.pressed); },
     /** Nothing is held any more (a menu opens, the app goes away). */
     clear() { for (const k in held) held[k] = false; pedals.clear(); fingers.clear(); thumb = null; turn(0); before = REST; steer.classList.remove('held'); for (const b of buttons) b.classList.remove('held'); },
     /** The controls of one tick. */

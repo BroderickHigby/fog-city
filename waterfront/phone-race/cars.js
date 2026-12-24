@@ -68,7 +68,7 @@ export async function createPlayerCar({ scene, renderer }, { url = playerUrl, dr
   const wheel = model.getObjectByName('steering_wheel'), head = body.getObjectByName('driver_head'), arch = new T.Vector3();
   const perSteer = (wheel?.userData.radPerSteer ?? -.75) * (head ? .2 : 1);
   return {
-    chassis, model, shadow,
+    chassis, body, model, shadow,
     /** The car at pose c with its springs (as vehicle.js does it for the full game's cars). */
     place(c, springs, dt, braking = false) {
       if (stop) stop.emissiveIntensity = braking ? 2.4 : 0;

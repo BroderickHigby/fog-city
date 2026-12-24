@@ -1,17 +1,19 @@
 // A short line about the game once a second, for tests on a real phone: seconds, frames, what is drawn, how much is
-// loaded. The app writes it into its own log (window.webkit), and the last lines stay in the page's storage, so what
-// happened before a stop can be read after it. Nothing leaves the device.
-const KEY = 'fogcity.phone.trace', KEEP = 180;
+// loaded. The app writes it into its own log (window.webkit); in a browser the last lines go into the page's storage every
+// SAVE lines, so what happened before a stop can be read after it. Nothing leaves the device.
+const KEY = 'fogcity.phone.trace', KEEP = 180, SAVE = 5;
 
 export function createTrace({ on = true, page = globalThis } = {}) {
   const began = performance.now(), lines = [];
   const app = page.webkit?.messageHandlers?.fogCity; // (macos/Sources/PageBridge.swift)
-  let frames = 0, worst = 0, last = 0, step = 'open';
+  let frames = 0, worst = 0, last = 0, step = 'open', sent = 0;
   function send(line) {
     if (!on) return;
     lines.push(line); if (lines.length > KEEP) lines.shift();
-    try { app?.postMessage({ kind: 'trace', detail: JSON.stringify(line) }); } catch { /* not in the app */ }
-    try { localStorage.setItem(KEY, JSON.stringify(lines)); } catch { /* storage is optional */ }
+    try {
+      if (app) app.postMessage({ kind: 'trace', detail: JSON.stringify(line) });
+      else if (sent++ % SAVE === 0 || line.step === 'fail') localStorage.setItem(KEY, JSON.stringify(lines));
+    } catch { /* the log and the storage are optional */ }
   }
   const at = () => +((performance.now() - began) / 1000).toFixed(1);
   return {
