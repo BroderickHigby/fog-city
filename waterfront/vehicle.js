@@ -64,6 +64,13 @@ function taxiSign() {
 // carries extras.drive; these are the numbers vehicle.js otherwise holds for the taxi:
 // head lamp bulb centres and beam per side, chase-camera rig and bonnet-camera eye height.
 export const SPORTS_RIDES = {
+  // The player's own two-seater (player-car.mjs; built by assets/cab/foschia/).
+  'foschia-spider': {
+    name: 'Foschia Spider',
+    url: new URL('./assets/cab/foschia-spider.glb', import.meta.url).href,
+    bulbs: [[0.48, 0.55, -2.14], [0.63, 0.575, -2.00]], beam: [0.56, 0.56, -2.08],
+    chase: { boom: 0.9, rise: 0.7, aim: 1.0 }, eye: 1.08,
+  },
   'riptide-spider': {
     name: 'Riptide Spider',
     url: new URL('./assets/cab/riptide-spider.glb', import.meta.url).href,

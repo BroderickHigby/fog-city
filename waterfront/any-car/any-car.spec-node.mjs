@@ -44,7 +44,7 @@ test('on foot with nothing in reach, the guide only names things that work', () 
   assert.match(guide, /^Taxi 35 m away/);
   assert.match(guide, /L Playground/);
   assert.equal(footGuide({ taxi: 35, drivable: { name: 'sedan', d: 18.4 } }), 'Gold ring: a sedan you can drive · 18 m');
-  assert.match(footGuide({ taxi: 35, fare: true, drivable: { name: 'sedan', d: 5 } }), /^Your fare is waiting · walk back to the taxi · 35 m/);
+  assert.match(footGuide({ taxi: 35, fare: true, drivable: { name: 'sedan', d: 5 } }), /^Your fare is waiting · walk back to your car · 35 m/);
   assert.equal(footGuide({ taxi: 35, racing: true }), '');
   assert.equal(footGuide({}), '');
   for (const label of [guide, footGuide({ drivable: { name: 'sedan', d: 9 } }), footGuide({ taxi: 4, fare: true })])

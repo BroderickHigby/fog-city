@@ -173,7 +173,7 @@ export function createPrompt(container) {
       try { if (localStorage.getItem('fogcity.anyCarHint')) return false; localStorage.setItem('fogcity.anyCarHint', '1'); } catch { /* storage blocked */ }
       const hint = doc.createElement('div');
       hint.id = 'act-hint';
-      hint.textContent = 'F gets you in and out: the taxi, any parked car (the gold ring marks its door), a car stopped in traffic, a streetcar or a cable car.';
+      hint.textContent = 'F gets you in and out: your own car, any parked car (the gold ring marks its door), a car stopped in traffic, a streetcar or a cable car.';
       container.append(hint);
       setTimeout(() => hint.classList.add('gone'), 9000);
       setTimeout(() => hint.remove(), 9800);

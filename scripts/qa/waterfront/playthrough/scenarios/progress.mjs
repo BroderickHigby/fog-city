@@ -307,11 +307,11 @@ async function parkAndDrive(s, id) {
     
     await press(s, `.pg-cars [data-car="${id}"]`);
     const g = P(await s.view());
-    if (!g.park) throw new StepFailed('The garage has no "Park it by your taxi" for ' + id, { detail: g.detail });
+    if (!g.park) throw new StepFailed('The garage has no "Park it by your car" for ' + id, { detail: g.detail });
     await press(s, '[data-action="park"]');
     const v = await s.until('the garage to close', (v) => !P(v).open, { sim: 10 });
     const parked = P(v).parkedWon;
-    if (!parked.length) throw new StepFailed('"Park it by your taxi" closed the garage, but no won car is parked near the taxi');
+    if (!parked.length) throw new StepFailed('"Park it by your car" closed the garage, but no won car is parked near the taxi');
     return { parked, vehicle: v.vehicle };
   });
   await s.step('Get out (B), walk to the won car, get in (B), and drive it', async () => {
