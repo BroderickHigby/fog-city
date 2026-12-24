@@ -22,7 +22,34 @@ const PLAY_MAX_WAIT_MS = 8000;
  *  that draw, a round trip to the GPU process: 5 to 15 ms each while a district arrives. */
 const FIRST_USE_MS = 3, SETTLE_FIRST_USE_MS = 40;
 
+/** Questions to the GPU "is this program linked" (program.isReady). In Safari's engine each one stops the page until
+ *  another process has answered: 8 % of the main thread in a race (2026-12-24). So a frame asks for this long at most
+ *  (at least one question), and a program that was not linked is asked about again some frames later, not at every draw. */
+const ASK_MS = 1, SETTLE_ASK_MS = 8;
+export const ASK_AGAIN_FRAMES = [1, 2, 4, 8];
+
 import { phase } from './ready.js';
+
+/** ready(program): isReady() within the frame's time for questions; false when it may not be asked now. */
+export function createReadyAsker({ now = () => performance.now() } = {}) {
+  const state = new WeakMap(); // program -> { frame: when it may be asked again, no: answers "not linked" so far }
+  let frame = 0, spent = 0, asked = 0, here = 0, denied = 0, turns = 0; // (turns: the frames it takes to ask everyone who waits)
+  return {
+    asked: () => asked,
+    frame() { turns = Math.ceil(denied / Math.max(1, here)); frame++; spent = here = denied = 0; },
+    ready(program, budgetMs = ASK_MS) {
+      const s = state.get(program);
+      if (s === true) return true;
+      if (s && frame < s.frame) return false;
+      if (spent >= budgetMs) { denied++; return false; }
+      const t0 = now(), yes = program.isReady();
+      spent += now() - t0; asked++; here++;
+      const no = (s?.no ?? 0) + 1;
+      state.set(program, yes ? true : { no, frame: frame + ASK_AGAIN_FRAMES[Math.min(no, ASK_AGAIN_FRAMES.length) - 1] + turns });
+      return yes;
+    },
+  };
+}
 
 // Early first frame (2026-12-19). Until now the gate began at the first playable frame, so that frame drew
 // every object of the start and waited, one program after the other, for the GPU to finish all of them: on a
@@ -57,6 +84,8 @@ export function installShaderGate({ renderer, enabled = true }) {
   const fresh = new WeakSet(); // programs the gate compiled that no draw has used yet
   const known = new WeakSet();
   let firstUseMs = 0; // spent on first draws in this frame
+  const asker = createReadyAsker();
+  const isReady = (program) => asker.ready(program, phase.settling || earlyUntil !== 0 ? SETTLE_ASK_MS : ASK_MS);
   const met = new WeakSet(); // programs a scene draw has asked about (early first frame)
   let earlyUntil = 0, depthMs = 0, depthLeft = false; // the early start's end (0: not in it); spent on new depth programs in this frame
   // (the texture gate leaves a new object out while its maps wait; its program is compiled meanwhile)
@@ -83,11 +112,11 @@ export function installShaderGate({ renderer, enabled = true }) {
       // (early first frame) a program something else began to compile, the start's warm-up above all
       if (program !== undefined && !met.has(program)) {
         met.add(program);
-        if (!program.isReady()) { pending.set(program, performance.now()); fresh.add(program); stats.waited++; }
+        if (!isReady(program)) { pending.set(program, performance.now()); fresh.add(program); stats.waited++; }
       }
       const since = pending.get(program);
       if (since !== undefined) {
-        if (program.isReady()) pending.delete(program);
+        if (isReady(program)) pending.delete(program);
         else if (performance.now() - since < maxWait) { stats.skipped++; return; }
         else { pending.delete(program); stats.timedOut++; }
       }
@@ -141,6 +170,8 @@ export function installShaderGate({ renderer, enabled = true }) {
     requestAnimationFrame(flush);
     firstUseMs = 0;
     depthMs = 0;
+    asker.frame();
+    stats.asked = asker.asked();
     // The early phase ends when nothing waits (no program, no depth draw held back last frame), or at its limit.
     const depthWaits = depthLeft; depthLeft = false;
     if (earlyUntil && (performance.now() > earlyUntil || (stats.early.frames++ > 2 && !queue.size && !pending.size && !depthWaits))) { earlyUntil = 0; stats.early.ms = Math.round(performance.now() - stats.early.at); }
@@ -155,7 +186,7 @@ export function installShaderGate({ renderer, enabled = true }) {
     if (materials) for (const m of materials) {
       const p = props.get(m).currentProgram;
       if (p && !known.has(p)) fresh.add(p);
-      if (p && !p.isReady()) { pending.set(p, now); stats.waited++; }
+      if (p && !isReady(p)) { pending.set(p, now); stats.waited++; }
       stats.compiled++;
     }
   }
@@ -163,7 +194,7 @@ export function installShaderGate({ renderer, enabled = true }) {
   stats.busy = () => {
     // (a program whose object is not drawn again would wait here for ever: the linked ones leave, a few per call)
     let n = 0;
-    for (const p of pending.keys()) { if (n++ >= 12) break; if (p.isReady()) pending.delete(p); }
+    for (const p of pending.keys()) { if (n++ >= 12) break; if (isReady(p)) pending.delete(p); }
     return queue.size + pending.size;
   };
   const start = () => {

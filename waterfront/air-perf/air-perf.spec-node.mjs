@@ -336,3 +336,37 @@ test('a part that fails in the middle of its steps is dropped and the next one i
   for (let i = 0; i < 20 && q.pending(); i++) { q.pump({ x: 0, z: 0 }, false); await new Promise((ok) => setTimeout(ok, 2)); }
   assert.deepEqual([got, q.info().failed, q.pending()], [['fine'], 1, 0]);
 });
+
+test('a linking shader program is asked about within a small time a frame, and not at every draw', async () => {
+  const { createReadyAsker } = await import('./shader-gate.js');
+  let t = 0;
+  const program = (linked = () => false, cost = 0.4) => ({ n: 0, isReady() { this.n++; t += cost; return linked(); } });
+  const asker = createReadyAsker({ now: () => t });
+  let done = false;
+  const a = program(() => done);
+  asker.frame();
+  for (let i = 0; i < 5; i++) assert.equal(asker.ready(a), false);
+  assert.equal(a.n, 1);
+  for (let i = 0; i < 40; i++) { asker.frame(); asker.ready(a); }
+  assert.ok(a.n >= 5 && a.n <= 9, `${a.n} questions in 40 frames`);
+  done = true;
+  for (let i = 0; i < 9; i++) { asker.frame(); asker.ready(a); }
+  const n = a.n;
+  assert.equal(asker.ready(a), true);
+  assert.equal(a.n, n); // (a linked program is not asked about again)
+  // many at once: the frame's time is the limit, and each gets its turn
+  const many = Array.from({ length: 30 }, () => program());
+  asker.frame();
+  for (const p of many) asker.ready(p);
+  assert.ok(many.filter((p) => p.n).length <= 3);
+  for (let i = 0; i < 40; i++) { asker.frame(); for (const p of many) asker.ready(p); }
+  assert.ok(many.every((p) => p.n > 0));
+});
+
+test('pictures go up in strips except in the engine of Safari, unless the address says so', async () => {
+  const { stripsAllowed } = await import('./governor.js');
+  assert.equal(stripsAllowed(new URLSearchParams(''), 'Google Inc.'), true);
+  assert.equal(stripsAllowed(new URLSearchParams(''), 'Apple Computer, Inc.'), false);
+  assert.equal(stripsAllowed(new URLSearchParams('texStrips=1'), 'Apple Computer, Inc.'), true);
+  assert.equal(stripsAllowed(new URLSearchParams('texStrips=0'), 'Google Inc.'), false);
+});

@@ -99,6 +99,13 @@ export function airWetPavement(level = pageQuality.level) {
 /** A setting from the address as a number, or undefined (the default) when it is not there. */
 const numberFrom = (params, name) => { const v = params.has(name) ? Number(params.get(name)) : NaN; return v >= 0 ? v : undefined; };
 
+/** Large pictures in strips (strip-upload.mjs): not in Safari's engine. There every upload from a picture first copies all
+ *  of it back from the graphics process, so sixteen strips cost sixteen whole pictures. ?texStrips=1 or 0 sets it. */
+export function stripsAllowed(params, vendor = globalThis.navigator?.vendor ?? '') {
+  const flag = params.get('texStrips');
+  return flag === null ? !vendor.startsWith('Apple') : flag !== '0';
+}
+
 export function installAirPerf({ renderer, look }) {
   if (typeof window === 'undefined') return null;
   const params = new URLSearchParams(location.search);
@@ -107,7 +114,7 @@ export function installAirPerf({ renderer, look }) {
   // (what stands around the car is prepared before the camera turns to it: its counters sit inside and outside the two gates)
   const around = installLookAroundDraws({ renderer, enabled: !pageQuality.cinema && !pageQuality.handheld && !params.has('trailer') && params.get('lookAround') !== '0' });
   const shaderGate = installShaderGate({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('shaderGate') !== '0' });
-  const textureGate = installTextureGate({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('texGate') !== '0', evict: params.get('texEvict') !== '0', far: params.get('texFar') !== '0', strips: params.get('texStrips') !== '0', // (on since 2026-12-04: 16 frozen views on a real GPU matched; ?texFar=0 turns it off)
+  const textureGate = installTextureGate({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('texGate') !== '0', evict: params.get('texEvict') !== '0', far: params.get('texFar') !== '0', strips: stripsAllowed(params), // (on since 2026-12-04: 16 frozen views on a real GPU matched; ?texFar=0 turns it off)
     farM: Number(params.get('texFar')) >= 50 ? Number(params.get('texFar')) : pageQuality.handheld ? HANDHELD_FAR_M : undefined, // (?texFar=1: on at the default distance; 50 or more: that many metres)
     halve: (pageQuality.level === 'low' || (pageQuality.level === 'medium' && params.get('texHalf') === '1')) && params.get('texHalf') !== '0', // (air-perf 3: half-size large maps; 2026-12-03: Low only, Medium on ?texHalf=1)
     capPx: pageQuality.handheld ? handheldTexturePx(params) : 0, dataPx: pageQuality.handheld ? handheldDataPx(params) : 0, // (a phone or tablet at Low: no picture is decoded larger: device-profile.mjs)
