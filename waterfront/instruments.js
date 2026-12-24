@@ -177,7 +177,7 @@ export function createInstruments(outbound, geography) {
     el('turn').textContent = '●';
     el('notice').classList.remove('marina-pickup', 'park-drop', 'fare-receipt');
     el('notice').hidden = false;
-    el('notice').textContent = canEnter ? 'Get back in · F or Menu' : 'Parked taxi · ' + formatDistance(distance);
+    el('notice').textContent = canEnter ? 'Get back in · F or Menu' : 'Your car · ' + formatDistance(distance);
     drawMap(player, route.nearest(player.x, player.z), cab);
   }
   return { paint, walking, setRoute, placeAt: map.placeAt, refreshWorld: map.refresh, info: map.info };
