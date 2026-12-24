@@ -123,8 +123,9 @@ export function installAirPerf({ renderer, look }) {
   // (the innermost of the draw hooks: it sees only what the gates let through)
   const thrift = installUniformThrift({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('thrift') !== '0', sort: params.get('programSort') !== '0' });
   // (what stands around the car is prepared before the camera turns to it: its counters sit inside and outside the two gates)
-  const around = installLookAroundDraws({ renderer, enabled: !pageQuality.cinema && !pageQuality.handheld && !params.has('trailer') && params.get('lookAround') !== '0' });
-  const shaderGate = installShaderGate({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('shaderGate') !== '0' });
+  const looksAround = !pageQuality.cinema && !pageQuality.handheld && !params.has('trailer') && params.get('lookAround') !== '0';
+  const around = installLookAroundDraws({ renderer, enabled: looksAround });
+  const shaderGate = installShaderGate({ renderer, lookAround: looksAround, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('shaderGate') !== '0' });
   const textureGate = installTextureGate({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('texGate') !== '0', evict: params.get('texEvict') !== '0', far: params.get('texFar') !== '0', strips: stripsAllowed(params), // (on since 2026-12-04: 16 frozen views on a real GPU matched; ?texFar=0 turns it off)
     farM: Number(params.get('texFar')) >= 50 ? Number(params.get('texFar')) : pageQuality.handheld ? HANDHELD_FAR_M : undefined, // (?texFar=1: on at the default distance; 50 or more: that many metres)
     halve: (pageQuality.level === 'low' || (pageQuality.level === 'medium' && params.get('texHalf') === '1')) && params.get('texHalf') !== '0', // (air-perf 3: half-size large maps; 2026-12-03: Low only, Medium on ?texHalf=1)

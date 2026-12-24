@@ -583,3 +583,19 @@ test('programs count as stored after twenty quick questions, and never again aft
   for (let i = 0; i < 100; i++) watch.note(0.1);
   assert.equal(watch.stored(), false);
 });
+
+test('new programs that go out while eight markers are on the way wait for a marker of their own', async () => {
+  const { createFirstDrawPace } = await import('./first-draw-pace.mjs');
+  let t = 0, made = 0, passedTo = 0;
+  const pace = createFirstDrawPace({ fence: () => ++made, passed: (m) => m <= passedTo, now: () => t });
+  for (let i = 0; i < 8; i++) { t += 16; pace.frame(); }
+  pace.note(); t += 16; pace.frame(); // no ninth marker
+  assert.equal(made, 8);
+  passedTo = 8; t += 16;
+  assert.equal(pace.clear(), false); // all eight are passed, the new program is not known to be
+  pace.frame();
+  assert.equal(made, 9);
+  assert.equal(pace.clear(), false);
+  passedTo = 9; pace.frame();
+  assert.equal(pace.clear(), true);
+});

@@ -47,6 +47,7 @@ export function createStoredWatch() {
 export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () => performance.now(), costMs = () => COST_MS, stored = () => false }) {
   const marks = []; // { mark, at, firsts, links, looks: how often it was not passed yet }
   const stats = { on: true, firsts: 0, held: 0, allowance: 0, price: FIRST_PRICE, usual: 0, longest: 0 };
+  let over = 0, overLinks = false; // (went out while eight markers were on the way: they belong to the next marker, never to an earlier one)
   let here = 0, usual = null, price = FIRST_PRICE, looked = false, heldSince = null, firstsThen = 0, heldHere = false;
   /** As many as fit into a frame's cost at this price. */
   const allowance = () => stored() ? MOST : Math.max(1, Math.min(MOST, Math.floor(Math.max(costMs(), (usual ?? 0) / 2) / Math.max(price, 0.01))));
@@ -82,7 +83,7 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
     stats, behind,
     /** No new program is on its way, to be linked or drawn, so a question to the graphics process is answered at once. (It answers in order: one
      *  asked behind a new program waits for it.) */
-    clear() { look(); return price < CHEAP_PRICE || stored() ? !behind() : here === 0 && !marks.some((x) => x.firsts > 0 || x.links); },
+    clear() { look(); return price < CHEAP_PRICE || stored() ? !behind() : here === 0 && over === 0 && !overLinks && !marks.some((x) => x.firsts > 0 || x.links); },
     /** Something has waited in every frame for a long time: then it goes, whatever it costs. */
     impatient,
     /** Something was held back for another reason than this count. */
@@ -98,8 +99,8 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
     /** Once a frame, after its draws. links: programs were sent off to be linked in it. */
     frame(links = false) {
       look();
-      if (marks.length < 8) marks.push({ mark: fence(), at: now(), firsts: here, links, looks: 0 });
-      else { marks[7].firsts += here; marks[7].links ||= links; }
+      over += here; overLinks ||= links;
+      if (marks.length < 8) { marks.push({ mark: fence(), at: now(), firsts: over, links: overLinks, looks: 0 }); over = 0; overLinks = false; }
       if (!heldHere) heldSince = null;
       else if (heldSince === null) { heldSince = now(); firstsThen = stats.firsts; }
       here = 0; looked = heldHere = false;

@@ -219,11 +219,13 @@ function isGround(object) {
 }
 /** People made ahead in the menu (promenade/view.js rehearse): the late compiler takes them at once, not on its next round. */
 const ahead = [];
-export function readyAhead(root) { root.traverse((o) => { if (o.isMesh) ahead.push(o); }); }
+let takesAhead = false; // (a gate is there that empties the list)
+export function readyAhead(root) { if (takesAhead) root.traverse((o) => { if (o.isMesh) ahead.push(o); }); }
 /** main.js, once the start is built and before its first frame is drawn. */
 export function openShaderGate() { open?.(); }
 
-export function installShaderGate({ renderer, enabled = true }) {
+/** lookAround: objects out of view reach the draw hooks (look-around.js), so the menu can draw them for their program. */
+export function installShaderGate({ renderer, enabled = true, lookAround: drawsOutOfView = true }) {
   const stats = { on: false, skipped: 0, compiled: 0, waited: 0, timedOut: 0, firstUses: 0, firstUseWaits: 0, primed: 0, late: 0 };
   const slowLog = typeof location !== 'undefined' && new URLSearchParams(location.search).get('gateLog') === '1' ? (stats.slow = []) : null;
   const gl = renderer?.getContext?.();
@@ -249,6 +251,7 @@ export function installShaderGate({ renderer, enabled = true }) {
   const compileNow = (list) => {
     for (const o of list) if (o.userData?.crowdCompact) for (const t of [o.material.map, o.material.normalMap]) if (t) bodyPictures.add(t);
     stand.list = list; try { renderer.compile(stand, camera, scene); } catch { /* compiled by its first draw */ } stand.list = []; };
+  takesAhead = prime !== null;
   const compileLate = prime && createLateCompiler({ compile: compileNow });
   let starting = false; // (in the first seconds of a drive)
   const free = !limited && new URLSearchParams(globalThis.location?.search ?? '').get('askLimit') === '0';
@@ -301,7 +304,7 @@ export function installShaderGate({ renderer, enabled = true }) {
   let rankNow = 2, rankHeld = 2; // the most important rank held back in the last frame, and in this one
   let spare = false; // (nothing on screen was held back in the last frame)
   let heldBefore = 0;
-  const picker = pace && prime ? createDrawPicker({ programOf: (m) => props.get(m).currentProgram, drawn: (p) => drawn.has(p), able: (o) => mayPrepare(o) && !lookAround.has(o), rank }) : null;
+  const picker = pace && prime && drawsOutOfView ? createDrawPicker({ programOf: (m) => props.get(m).currentProgram, drawn: (p) => drawn.has(p), able: (o) => mayPrepare(o) && !lookAround.has(o), rank }) : null;
   const tries = new Map(); // essential program -> how often it was sent out
   const went = new WeakMap(); // any other program -> the same
   let essentials = [];
@@ -342,6 +345,7 @@ export function installShaderGate({ renderer, enabled = true }) {
     gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, 1, 1);
     renderer.__fcProgramOnly = true; // (look-around.js: the object itself is not ready by this)
     try { withStandIns(material, () => direct.call(renderer, cam, sc, geometry, material, object, group)); } finally { renderer.__fcProgramOnly = false; }
+    renderer.state.useProgram(null); // (else a real draw of this material right after it keeps the stand-ins)
     if (!was) gl.disable(gl.SCISSOR_TEST);
     gl.scissor(Math.round(box.x * k), Math.round(box.y * k), Math.round(box.z * k), Math.round(box.w * k));
   }
