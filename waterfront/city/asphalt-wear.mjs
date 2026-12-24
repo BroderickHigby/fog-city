@@ -93,8 +93,31 @@ const wear = (ribbon, streets) => /* glsl */ `
   }
 `;
 
+// The shipped ribbons have the color of fresh blacktop (5 to 7 percent reflectance). San Francisco's
+// streets are mostly old: sun and tires take the binder off and the gray stone shows, near 16 percent,
+// about as light as the sidewalk (matched to a street photo in front of the Ferry Building:
+// "The Embarcadero (San Francisco)" on Wikimedia Commons, 2026). It runs after the wear, the paint and the scan,
+// so all three keep their own thresholds, and squeezes their contrast: old asphalt is even.
+export const AGED = Object.freeze({ from: 0.075, to: 0.165, contrast: 0.62, tint: 0.35 });
+const AGE = /* glsl */ `
+  {
+    float fcAgeTop = max( vColor.r, max( vColor.g, vColor.b ) );
+    float fcAgeRange = fcAgeTop - min( vColor.r, min( vColor.g, vColor.b ) );
+    if ( fcAgeTop < 0.08 && fcAgeRange < 0.015 ) {
+      float fcL = max( dot( diffuseColor.rgb, vec3( 0.3333 ) ), 0.0005 );
+      float fcHi = max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) );
+      float fcLo = min( diffuseColor.r, min( diffuseColor.g, diffuseColor.b ) );
+      // (yellow lines and pale marks drawn by this shader keep their color)
+      float fcBare = ( 1.0 - smoothstep( 0.32, 0.55, ( fcHi - fcLo ) / max( fcHi, 0.001 ) ) ) * ( 1.0 - smoothstep( 0.2, 0.34, fcL ) );
+      vec3 fcAged = mix( vec3( 1.045, 1.0, 0.94 ), diffuseColor.rgb / fcL, ${AGED.tint} )
+        * ${AGED.to} * pow( fcL / ${AGED.from}, ${AGED.contrast} );
+      diffuseColor.rgb = mix( diffuseColor.rgb, fcAged, fcBare );
+    }
+  }
+`;
+
 /** streets false keeps only the cheap wear (the Low level: phones draw this shader over half the screen). */
-export function installAsphaltWear(material, { streets = true } = {}) {
+export function installAsphaltWear(material, { streets = true, aged = true } = {}) {
   const before = material.onBeforeCompile, key = material.customProgramCacheKey;
   material.onBeforeCompile = function (shader, renderer) {
     before.call(this, shader, renderer);
@@ -103,10 +126,10 @@ export function installAsphaltWear(material, { streets = true } = {}) {
     if (ribbon) src = src.replace('#include <color_fragment>', '#include <color_fragment>\n  float fcRibbonM = 0.0;')
       .replace(WIDTH, `${WIDTH}\n    fcRibbonM = widthM;`);
     const anchor = '#include <roughnessmap_fragment>';
-    src = src.replace(anchor, `${streets ? '  float fcWearGloss = 0.0;\n' : ''}${wear(ribbon, streets)}\n${anchor}`);
+    src = src.replace(anchor, `${streets ? '  float fcWearGloss = 0.0;\n' : ''}${wear(ribbon, streets)}\n${anchor}${aged ? `\n${AGE}` : ''}`);
     // After the scan has set its roughness and before rain covers it (materials.ts WET_FRAGMENT).
     if (streets) src = src.replace(WET, `roughnessFactor = clamp( roughnessFactor - fcWearGloss, 0.3, 1.0 );\n    ${WET}`);
     shader.fragmentShader = src;
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:asphalt-wear-v2${streets ? ':streets' : ''}`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:asphalt-wear-v2${streets ? ':streets' : ''}${aged ? ':aged' : ''}`;
 }
