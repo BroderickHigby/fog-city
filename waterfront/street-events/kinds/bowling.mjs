@@ -21,9 +21,9 @@ const HEY = cue('hey', 0.1, [{ wave: 'square', hz: 740, glide: [1108, 0.08], hol
 let serial = 0;
 export const bowling = Object.freeze({
   id: 'bowling', size: 'small', family: 'smash', weight: 1.2, along: false,
-  needs: Object.freeze({ width: 9, slopeMost: 0.07, clear: Object.freeze([40, 30]), room: 45, tall: 2 }),
+  needs: Object.freeze({ width: 9, slopeMost: 0.07, clear: Object.freeze([40, 30]), room: 45, tall: 2, wide: 4, long: 4 }),
   start(env, at) {
-    const { route, s } = at, lane = route.lane(s), key = 'street-robot-' + ++serial + '-';
+    const { route, s } = at, lane = at.lane ?? route.lane(s), key = 'street-robot-' + ++serial + '-';
     const block = env.actors.robots.take(PINS.length);
     if (!block) return null;
     const pins = PINS.map(({ a, u }, i) => {

@@ -49,10 +49,11 @@ export const RULES = Object.freeze({
   circleS: 90, circleShare: 0.25,
 });
 
-/** What may start now: 'all', 'small' (on the way to a rider) or 'stop' (nothing starts, and what is there goes). */
+/** What may start now: 'all', 'small' (on the way to a rider or a happening) or 'stop' (nothing starts, and what is there goes).
+ *  `busy`: what another part of the loops has the player at (index.js): 'small', 'stop' or null. */
 export function gate(s) {
-  if (!s || !s.driving || s.hold || s.menu || s.intro || s.onFoot || s.racing || s.run || s.shift || s.quiet || s.fare === 'drop') return 'stop';
-  if (s.free && !s.calm) return 'all';
+  if (!s || !s.driving || s.hold || s.menu || s.intro || s.onFoot || s.racing || s.run || s.shift || s.quiet || s.fare === 'drop' || s.busy === 'stop') return 'stop';
+  if (s.free && !s.calm && !s.busy) return 'all';
   return s.roam ? 'small' : 'stop'; // (neither: the autopilot drives)
 }
 

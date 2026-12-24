@@ -233,6 +233,8 @@ export function attachHappenings(ctx) {
     else if (h?.state === 'done') up = true; // (a missed one says so only when the card was up: the player let it go)
     view.up = up; view.mine = offer.mine(); view.near = offer.near(); view.car = look.car;
     card.frame(h, view);
+    // (while its card is up or the player follows it, no big street event: one thing at a time)
+    if (h?.state === 'live' && (up || view.mine)) ctx.claim?.('street-big', 'happenings'); else ctx.release?.('street-big', 'happenings');
     watchPhoto();
     if (f.t - wrote >= WRITE_S && (hap.dirty() || (f.t - wrote >= IDLE_WRITE_S && hap.gap() !== wroteGap))) { wrote = f.t; write(); }
   }

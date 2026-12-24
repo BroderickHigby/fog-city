@@ -24,7 +24,9 @@
 // knocks (things the car throws about), traffic (lend, giveBack, scene, vehicles), crowd (the people who watch), time().
 //
 // Nothing starts, and what is there goes, in a race, a challenge, a fare with a rider, the ten-minute loop, a menu, on foot
-// (director.mjs gate). ?events=off leaves the module out (tests that need a quiet street); ?events=<id> plays only that kind.
+// (director.mjs gate). Another module of the loops that has the player at something says so with a claim (loops/index.js): 'street'
+// (a delivery against the clock: nothing happens) or 'street-big' (on the way to a happening: small things only).
+// ?events=off leaves the module out (tests that need a quiet street); ?events=<id> plays only that kind.
 import { circleBlocked, segmentBlocked } from '../../src/sim/world.ts';
 import { DT } from '../journey.mjs';
 import { RULES, createDirector, gate } from './director.mjs';
@@ -56,7 +58,10 @@ export function attachStreetEvents(ctx, { kinds = KINDS, reactions = REACTIONS }
     try { way = pg()?.waypoint?.() ?? null; } catch { /* no map */ }
     return Number.isFinite(way?.x) ? [...(starts ?? []), way] : starts ?? [];
   }
-  const places = createPlaces({ streets: traffic.streets, wayAt: traffic.wayAt, ground, hides: (ax, az, bx, bz) => segmentBlocked(world, ax, az, bx, bz), markers });
+  // (where a cable car runs, nothing stands: its line has a point each metre)
+  const line = ctx.cablecars?.route?.()?.path ?? null;
+  const rails = (x, z) => { if (line) for (let i = 0; i < line.xs.length; i += 3) if (Math.abs(line.xs[i] - x) < 4.5 && Math.abs(line.zs[i] - z) < 4.5) return true; return false; };
+  const places = createPlaces({ streets: traffic.streets, wayAt: traffic.wayAt, ground, hides: (ax, az, bx, bz) => segmentBlocked(world, ax, az, bx, bz), markers, standing: (p) => ctx.standing?.(p) ?? [], rails });
   let car = null, clock = 0;
   const actors = createActors({ scene: ctx.scene, shadows: ctx.renderer?.shadowMap?.enabled === true, rand });
   const sound = createSound(ctx, { car: () => car });
@@ -110,6 +115,7 @@ export function attachStreetEvents(ctx, { kinds = KINDS, reactions = REACTIONS }
   function clear() {
     finish(live); finish(going); finish(aside);
     live = going = aside = null;
+    actors.confetti.clear(); // (the ten-minute loop runs no frame of this module: what is in the air would hang there)
     pay.settle();
   }
   function react(r, what) {
@@ -128,6 +134,13 @@ export function attachStreetEvents(ctx, { kinds = KINDS, reactions = REACTIONS }
     }
   }
 
+  /** The loops' state with what another module of theirs claims: { ..., busy: null | 'small' | 'stop' } (one object, filled again). */
+  const seen = {};
+  function stateNow(state) {
+    Object.assign(seen, state);
+    seen.busy = ctx.claimed?.('street') ? 'stop' : ctx.claimed?.('street-big') ? 'small' : null;
+    return seen;
+  }
   const at = { x: 0, y: 0, z: 0, heading: 0, speed: 0, lateral: 0, grounded: true };
   /** The car `k` of the way from its last place to this one. */
   function along(from, to, k) {
@@ -146,14 +159,14 @@ export function attachStreetEvents(ctx, { kinds = KINDS, reactions = REACTIONS }
   }
 
   function frame(f) {
-    const g = f.g, now = g.car, may = gate(f.state);
+    const g = f.g, now = g.car, here = stateNow(f.state), may = gate(here);
     clock += f.ticks * DT;
     // (the ten-minute loop, a race and the menu show no flying money; a fare paid in free roam does)
     blind = f.state.quiet || f.state.racing || f.state.hold;
     // (an online race keeps the car for itself and the loops' state does not say so)
     let online = false;
     try { online = Boolean(globalThis.__fogMultiplayer?.racing?.()); } catch { /* none */ }
-    const state = online ? null : f.state;
+    const state = online ? null : here;
     if (now) {
       // (put elsewhere at once, a jump on the map, a rescue: not driven through what stands between)
       if (!last || Math.hypot(now.x - last.x, now.z - last.z) > 25 + Math.abs(now.speed) * f.ticks * DT * 1.5) last = { ...now };

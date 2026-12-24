@@ -18,8 +18,10 @@ const CSS = `
 /** "+$7", "+$18.40". */
 export const plus = (cents) => '+$' + (cents % 100 ? (cents / 100).toFixed(2) : String(Math.round(cents / 100)));
 const newId = () => { try { return crypto.randomUUID().slice(0, 13); } catch { return Date.now().toString(36) + Math.round(performance.now() * 1000).toString(36); } };
-/** At most so many lines fly at once, and a sum fades after this long without more (s). */
+/** At most so many lines fly at once, one after another, and a sum fades after this long without more (s). */
 const FLYERS = 3, FADE_S = 2.2;
+/** A flight takes this long and lands at this share of it; the next one starts so much later (ms). */
+const FLIGHT_MS = 820, LANDS = 0.92, APART_MS = 240;
 
 export function createPay(ctx, { sound, doc = globalThis.document }) {
   const layer = doc.createElement('div'), style = doc.createElement('style');
@@ -29,7 +31,7 @@ export function createPay(ctx, { sound, doc = globalThis.document }) {
   sum.className = 'sum';
   layer.append(sum, ...flyers);
   doc.head.append(style); doc.body.append(layer);
-  let total = 0, quiet = 0, next = 0, banked = 0, shown = null;
+  let total = 0, quiet = 0, next = 0, banked = 0, shown = null, nextAt = 0, landing = null;
   const mine = new Set();
 
   const over = () => [innerWidth / 2, innerHeight * 0.36]; // (over the car, under the top row)
@@ -41,13 +43,21 @@ export function createPay(ctx, { sound, doc = globalThis.document }) {
   const at = ([x, y], k = 1) => `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px) translate(-50%, -50%) scale(${k})`;
   function fly(cents, from = over()) {
     const el = flyers[next++ % FLYERS], to = cash(), up = [(from[0] * 2 + to[0]) / 3, Math.min(from[1], to[1]) * 0.7 + 20];
+    // (two lines paid in one moment, a gig and its rank, go one behind the other, not one on top of the other)
+    const now = performance.now(), delay = Math.max(0, nextAt - now), lands = delay + FLIGHT_MS * LANDS;
+    nextAt = now + delay + APART_MS;
     el.getAnimations().forEach((a) => a.cancel());
     el.textContent = plus(cents);
     el.animate([
-      { transform: at(from, 1.15), opacity: 1 }, { transform: at(from, 1.35), opacity: 1, offset: 0.16 }, { transform: at(up, 1.1), opacity: 1, offset: 0.55 }, { transform: at(to, 0.55), opacity: 0.2 },
-    ], { duration: 780, easing: 'cubic-bezier(.45,.05,.55,.95)' });
-    sound.play(CASH, null, { after: 0.62 });
+      { transform: at(from, 1.15), opacity: 1 }, { transform: at(from, 1.35), opacity: 1, offset: 0.16 }, { transform: at(up, 1.1), opacity: 1, offset: 0.55 },
+      { transform: at(to, 0.7), opacity: 1, offset: LANDS }, { transform: at(to, 0.5), opacity: 0 },
+    ], { duration: FLIGHT_MS, delay, easing: 'cubic-bezier(.45,.05,.55,.95)' });
+    // (and the cash takes it: a hop in the color of the money)
+    landing = doc.getElementById('earnings')?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.45)', color: '#ffe27a', offset: 0.3 }, { transform: 'scale(1)' }], { duration: 320, delay: lands - 40, easing: 'ease-out' }) ?? null;
+    sound.play(CASH, null, { after: (lands - 60) / 1000 });
   }
+  /** Nothing in the air any more, at once. */
+  function ground() { for (const el of flyers) el.getAnimations().forEach((a) => a.cancel()); landing?.cancel(); landing = null; nextAt = 0; }
   function hide() {
     if (shown === null) return;
     shown = null;
@@ -78,7 +88,7 @@ export function createPay(ctx, { sound, doc = globalThis.document }) {
     /** Nothing may show now (a race, the ten-minute loop): what has been earned is booked without a picture. */
     settle() {
       const cents = total;
-      total = 0; hide();
+      total = 0; hide(); ground();
       if (cents) { banked += cents; const id = 'happening:se-' + newId(); mine.add(id); void ctx.meter?.adjust?.(id, cents); }
     },
     saw({ id, cents }) { if (cents > 0 && !mine.has(id)) fly(cents); },

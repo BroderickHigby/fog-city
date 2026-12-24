@@ -17,6 +17,8 @@ export function createConfetti(pool, { rand = Math.random } = {}) {
         block.tint(i, colors[Math.floor(rand() * colors.length)]);
       }
     },
+    /** What is still in the air goes at once. */
+    clear() { block?.free(); block = null; bits.length = 0; next = 0; },
     frame(dt) {
       if (!block) return;
       let live = 0;

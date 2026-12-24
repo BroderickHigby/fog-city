@@ -1,14 +1,16 @@
 // The road ahead of the player, and where on it a street event can stand (waterfront/street-events). Pure: the city comes
 // in as functions (the directed streets of traffic.mjs, the ground, what hides one point from another).
 //
-//   const places = createPlaces({ streets, wayAt, ground, hides });
+//   const places = createPlaces({ streets, wayAt, ground, hides, markers, standing, rails });
 //   places.look(car)               once a frame, before anything below: the player's place (the road is worked out when asked for)
 //   places.ahead()                 the street straight on from the player, as a route: { route, s0 (their place on it), joints } or null
 //   places.spot(needs, lead, free) a spot on it from `lead` metres on, or null: what the director asks for (director.mjs place)
 //   places.sideStreet(from, to)    a side street that the player cannot see into: for whatever comes out of it
 //   places.sees(a, b, tall)        does an eye 2.6 m over a see the top of a thing `tall` metres high at b?
 //
-// A spot is a place in the road: { x, z, heading, s, route, s0, width (curb to curb, m), slope (uphill +), street, oneway }.
+// A spot is a place in the road: { x, z, heading, s, route, s0, width (curb to curb, m), slope (uphill +), street, oneway, lane }.
+// `lane` is where the thing's middle fits between what stands there now (m right of the street's line): the player's own lane, or
+// moved over toward the middle of the street, away from the parked cars. route.lane(s) of the spot's route says the same there.
 import { makeRoute } from '../route.mjs';
 import { RULES } from './director.mjs';
 
@@ -20,6 +22,9 @@ export const PLACES = Object.freeze({
   tall: 9, // events carry something about 30 ft tall: a balloon, a flag, a column of coins
   eye: 2.6, // the chase camera, over the road
   up: 45, // how far up a side street something waits (m)
+  wide: 2.4, long: 5, // what a thing takes of the road when it does not say (m)
+  over: 2.1, shift: 0.35, // it may stand so far over from the lane's middle, looked for in steps of this (m): the car still meets it
+  air: 0.15, person: 2.5, // room to what stands beside it, and to a person (m)
 });
 const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const bearingOf = ([ax, az], [bx, bz]) => Math.atan2(bx - ax, -(bz - az));
@@ -37,7 +42,14 @@ function tail(points, metres) {
   return out;
 }
 
-export function createPlaces({ streets, wayAt, ground, hides, markers = () => [] }) {
+/** The same road with its lane moved over to `lane` where the thing stands, and back to its own within 30 m before and after. */
+const laneOver = (route, from, to, lane) => ({ ...route, lane(s) { const own = route.lane(s); return own + (lane - own) * Math.max(0, 1 - Math.max(0, from - s, s - to) / 30); } });
+
+/**
+ * `standing(point)`: what stands in the street within 11 m of a point now, parked cars above all, as circles { x, z, r, person };
+ * `rails(x, z)`: does a cable car run there?
+ */
+export function createPlaces({ streets, wayAt, ground, hides, markers = () => [], standing = () => [], rails = () => false }) {
   const { exits, into } = streets;
   let car = null, road; // (undefined: not looked up yet in this frame)
 
@@ -86,14 +98,29 @@ export function createPlaces({ streets, wayAt, ground, hides, markers = () => []
   }
   const slopeAt = (route, s) => { const a = route.at(s - 10), b = route.at(s + 10); return (ground(b.x, b.z) - ground(a.x, a.z)) / 20; };
 
+  /** Where a thing `wide` m wide, from s to s + long, fits between what stands there: its middle, m right of the line, or null. */
+  function fits(route, s, wide, long) {
+    const p = route.at(s), sin = Math.sin(p.heading), cos = Math.cos(p.heading), there = [];
+    for (let a = Math.min(8, long / 2); ; a += 16) {
+      for (const o of standing(route.at(s + a))) {
+        const dx = o.x - p.x, dz = o.z - p.z, r = o.r + (o.person ? PLACES.person : PLACES.air), along = dx * sin - dz * cos;
+        if (along > -r - 1 && along < long + r) there.push({ across: dx * cos + dz * sin, reach: r + wide / 2 });
+      }
+      if (a + 8 >= long) break;
+    }
+    const lane = route.lane(s), way = lane > 0 ? -1 : 1;
+    for (let d = 0; d <= PLACES.over; d += PLACES.shift) if (!there.some((o) => Math.abs(o.across - lane - way * d) < o.reach)) return lane + way * d;
+    return null;
+  }
+
   /**
    * needs: { width (at least, m curb to curb), slopeLeast, slopeMost (steepness), down (true: only downhill), clear [before, after]
-   * (no street corner so near, m), room (m of the same street after it), tall (m) }
+   * (no street corner so near, m), room (m of the same street after it), tall (m), wide, long (the road it takes, m) }
    */
   function spot(needs, lead, free = () => true) {
     const on = ahead();
     if (!on) return null;
-    const { route, s0, joints } = on, { width = 0, slopeLeast = 0, slopeMost = 1, down = false, clear = null, room = 0, tall = PLACES.tall } = needs ?? {};
+    const { route, s0, joints } = on, { width = 0, slopeLeast = 0, slopeMost = 1, down = false, clear = null, room = 0, tall = PLACES.tall, wide = PLACES.wide, long = PLACES.long } = needs ?? {};
     const near = markers();
     for (let s = s0 + lead; s <= s0 + lead + RULES.windowM; s += PLACES.step) {
       if (s + room > route.length - 6) return null;
@@ -107,7 +134,10 @@ export function createPlaces({ streets, wayAt, ground, hides, markers = () => []
       // (nearer than this it would appear before the player's eyes; and it is in sight in time)
       if (Math.hypot(q.x - car.x, q.z - car.z) < RULES.popM && sees(car, q, tall)) continue;
       if (!sees(route.at(Math.max(s0, s - RULES.seeS * Math.max(8, car.speed))), q, tall)) continue;
-      return { ...q, heading: p.heading, s, route, s0, width: street.width, slope, street: street.name, oneway: Boolean(street.oneway) };
+      if (rails(q.x, q.z)) continue; // (a cable car would run through it)
+      const lane = fits(route, s, wide, long);
+      if (lane === null) continue;
+      return { ...q, heading: p.heading, s, route: lane === route.lane(s) ? route : laneOver(route, s, s + long, lane), s0, width: street.width, slope, street: street.name, oneway: Boolean(street.oneway), lane };
     }
     return null;
   }

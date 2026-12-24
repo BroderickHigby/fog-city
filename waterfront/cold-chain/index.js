@@ -233,6 +233,7 @@ export function attachColdChain(ctx) {
     book();
     // (the card says it all, one short line at a time: first the run's rule, then an order for the next few seconds)
     run = startRun(id, { serial: b.serial, repeat: b.repeat, say: true });
+    ctx.claim?.('street', 'coldchain'); // (no street event in the way of a cargo that wants a smooth drive and has a clock)
     order.line = ''; order.at = -Infinity;
     over = null; overLeft = 0;
     setWaypoint(r.drop);
@@ -266,6 +267,7 @@ export function attachColdChain(ctx) {
     cargo?.drop();
     cab = null;
     run = null;
+    ctx.release?.('street', 'coldchain');
     layer?.touch?.();
     return result;
   }

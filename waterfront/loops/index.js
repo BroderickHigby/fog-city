@@ -36,7 +36,9 @@
 //             panel.open(sectionId?), panel.close(), panel.isOpen()   the Career panel (career/ owns it)
 //             storage               localStorage, or null in a private window: keep working without it
 //             claim(key, owner), release(key, owner), claimed(key)   one module says a thing is its own for now, so the
-//                                   others leave it alone. Keys: 'rider:<tripId>' (regulars/ has this rider: no request)
+//                                   others leave it alone. Keys: 'rider:<tripId>' (regulars/ has this rider: no request),
+//                                   'street' (a delivery against the clock: no street event), 'street-big' (on the way to a
+//                                   happening: only a small one)
 //   f     = { dt (s, drawn-frame time, at most 0.1), ticks (sim ticks since the last frame, 60 a second: use these
 //             for game timers, so a paused or stepped sim does not run them), t (s since the loops began),
 //             g (the game this frame: ctx.get()), state (below) }
@@ -69,7 +71,8 @@
 //   get(): { mode, car, walking, riding, vehicle, fare, menuOpen, cameraMode, autopilot, vehicles, weather, simTick,
 //            tram: null, or on a streetcar or cable car { id, system ('cable' or 'street'), gripman, grip, brake, bells } },
 //   cablecars (the Powell-Hyde line, cable-car/index.js: read info(), pose(id), route(); nothing else),
-//   floor(x, z) (the drawn road's height), knocks (knockables/knocks.mjs), traffic (traffic.mjs), people(point): street-events/ only,
+//   floor(x, z) (the drawn road's height), knocks (knockables/knocks.mjs), traffic (traffic.mjs), people(point), standing(point) (all
+//   that is within 11 m of a point): street-events/ only,
 //   act: { place(pose), travel(x, z) } }
 // Off with ?loops=off; never on in a trailer shot (?trailer=...).
 import { emitGameEvent, onGameEvent, recentGameEvents } from '../game-events.mjs';

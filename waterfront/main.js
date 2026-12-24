@@ -3385,8 +3385,9 @@ async function start() {
       tram: riding?.tram ? { id: riding.tram.id, system: riding.tram.system === 'cable' ? 'cable' : 'street', gripman: Boolean(riding.tram.gripman),
         grip: Boolean(riding.tram.grip), brake: Boolean(riding.tram.brake), bells: bellCount } : null }),
     cablecars,
-    // (for what happens in the street, street-events/: the drawn road's height, what the car throws about, the traffic, the people near a point)
-    floor: streetFloor, knocks, traffic, people: point => nearbyObjects(point).filter(o => o.person),
+    // (for what happens in the street, street-events/: the drawn road's height, what the car throws about, the traffic, the people near a
+    // point, and all that stands or moves within 11 m of it: parked cars, walls, people, as circles)
+    floor: streetFloor, knocks, traffic, people: point => nearbyObjects(point).filter(o => o.person), standing: point => nearbyObjects(point),
     act: { place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
       travel(x, z) { const pose = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!pose) return false; waterCrash.reset(); return recoverCab(pose); } } };
   const loadLoops = () => import('./loops/index.js').then(m => m.attachLoops(loopsCtx)).catch(error => console.warn('[loops]', error));
