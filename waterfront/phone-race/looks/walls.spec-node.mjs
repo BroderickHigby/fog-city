@@ -10,7 +10,7 @@ function full() {
   const shader = { uniforms: {}, vertexShader, fragmentShader };
   createSharedMaterials().buildingFlat.onBeforeCompile(shader, null);
   const rooms = ['CELLS', 'CELL_PX', 'MEAN_LOD', 'GUARD', 'TRANSMISSION'].map((n) => `const float FC_ATLAS_${n} = 1.0;`).join('\n');
-  return `${rooms}\nint fcKitLayerFor( float family, float seed ) { return 0; }\nvec2 fcAtlasCell( vec2 id ) { return id; }\nvec2 fcAtlasNominal( float row ) { return vec2( row ); }\nvec2 fcAtlasUv( vec2 cell ) { return cell; }\n${shader.fragmentShader}`;
+  return `${rooms}\nint fcKitLayerFor( float family, float seed, float rows ) { return 0; }\nvec2 fcAtlasCell( vec2 id ) { return id; }\nvec2 fcAtlasNominal( float row ) { return vec2( row ); }\nvec2 fcAtlasUv( vec2 cell ) { return cell; }\n${shader.fragmentShader}`;
 }
 
 test('the light walls take the city\'s own windows and stay small', () => {
