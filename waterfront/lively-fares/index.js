@@ -32,6 +32,8 @@ const CSS = `
 #sticky-arrow.lively-pulse svg{animation:lively-arrow .45s ease-in-out 6 alternate}
 @keyframes lively-arrow{from{filter:drop-shadow(0 0 0 #f7c774)}to{filter:drop-shadow(0 0 14px #f7c774) brightness(1.25)}}
 body.lively-fares #sticky-pay{display:none!important}
+/* (the shift's card has the total: a tip or a stamp of the last fare over it hid its button) */
+body:has(.sticky-card) :is(#lively-tip,#lively-rating,#lively-next){visibility:hidden}
 @media (max-width:640px){#lively-tip{font-size:40px}#lively-rating{font-size:22px}}
 /* (a phone held sideways: the tip and the stamp stand above the rider's last words, not on them) */
 @media (max-height:480px){#lively-tip{top:24%;font-size:40px}#lively-rating{top:calc(24% + 66px);font-size:22px}}

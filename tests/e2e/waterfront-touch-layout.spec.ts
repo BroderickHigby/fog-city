@@ -555,7 +555,7 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
       }
       const overlaps = await page.evaluate(() => {
         const controls = [...document.querySelectorAll(
-          "#pg-open, #navcard, #trip-meter, #hud header, #hud nav, #meter, #touch, #touch-interact, #sticky-next, #sticky-race, #caption-toggle, #bayfm-line, #notice, #sticky-arrow, #sticky-finish-note, #sticky-take, #lively-caption:not(:empty), #lively-flag.on",
+          "#pg-open, #navcard, #trip-meter, #hud header, #hud nav, #meter, #touch, #touch-interact, #sticky-next, #sticky-race, #caption-toggle, #bayfm-line, #race-caption, #notice, #sticky-arrow, #sticky-finish-note, #sticky-take, #lively-caption:not(:empty), #lively-flag.on",
         )].filter(control => control.getBoundingClientRect().width);
         const errors: string[] = [];
         for (const button of document.querySelectorAll("#pg-open, #hail, #sticky-race, #caption-toggle, #sticky-take, #touch-interact, #hud nav button")) {
@@ -654,6 +654,15 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
   await expect(page.locator("#sticky-next")).toBeVisible();
   await checkLayout(page.locator("#notice"), page.locator("#sticky-next"));
 
+  // So can what Bay FM says about the races. It lay on the map and on the receipt (the playthrough bots, 2026-12-24).
+  const call = page.locator("#race-caption");
+  await call.evaluate(el => {
+    el.replaceChildren(Object.assign(document.createElement("small"), { textContent: "BAY FM" }), "Bay FM traffic. A hot pink Spider wants a race. Honk if you want it.");
+    el.removeAttribute("hidden");
+  });
+  await checkLayout(page.locator("#notice"), call);
+  await call.evaluate(el => el.setAttribute("hidden", ""));
+
   // A live radio line can arrive independently while the receipt is on screen.
   const toggle = page.getByRole("button", { name: "Bay FM captions" });
   await page.evaluate(() => {
@@ -707,6 +716,73 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
   await expect(page.locator("#pg-open")).toBeHidden();
   await shortcut.tap();
   await expect(page.locator("#options")).toBeHidden();
+});
+
+test("a fare shift's box lies on no touch control, whichever way the phone is held", async ({ page }) => {
+  // Found by the playthrough bots (2026-12-24): the box with the clock lay on "Take the wheel", Drift and
+  // Boost of an upright iPhone, and on "Get out" of one held sideways.
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  await page.route("**/waterfront/main.js*", route => route.fulfill({
+    contentType: "text/javascript",
+    body: `
+      import { attachSticky, openingGrid } from '/waterfront/sticky/index.js';
+      import { attachLivelyFares } from '/waterfront/lively-fares/index.js';
+      const $ = id => document.getElementById(id);
+      const roads = await fetch('/tiles/sf/roads.json').then(r => r.json());
+      const car = { ...openingGrid(roads), speed: 0 };
+      const fare = { tripId: 1, phase: 'drop', pickup: { ...car, s: 0 }, drop: { ...car, s: 800 } };
+      const get = () => ({ mode: 'driver', car, fare, rider: 'boarded', target: { x: car.x, z: car.z + 800 } });
+      document.body.classList.add('city-ready', 'playing');
+      $('intro').hidden = true;
+      $('hud').hidden = false;
+      const sticky = attachSticky({ $, roads, get, race: { info: () => ({ phase: 'idle' }), previewOpening() {} },
+        meter: { adjust() {} }, act: { requestRider() {} }, touchScreen: matchMedia('(pointer: coarse)') });
+      attachLivelyFares({ get });
+      sticky.beginShift();
+      window.dispatchEvent(new CustomEvent('trip', { detail: { tripId: 1, phase: 'drop', rider: 'boarded' } }));
+    `,
+  }));
+  const cdp = await page.context().newCDPSession(page);
+  await page.goto("/waterfront/?opening=0");
+  const box = page.locator("#sticky-fare");
+  await expect(box).toBeAttached();
+  await page.clock.runFor(100);
+  await expect(box).toBeVisible();
+  // The fullest screen: the longest words of the box, a message, a line of Bay FM, and the two buttons for a car that stands.
+  await page.evaluate(() => {
+    const text = (selector: string, value: string) => {
+      const el = document.querySelector<HTMLElement>(selector)!;
+      el.textContent = value;
+      el.hidden = false;
+    };
+    text("#sticky-fare small", "Fare 5 of 5 · shift last fare");
+    text("#sticky-fare small + small", "$1,234");
+    text("#sticky-fare .moves", "Startled a walker · combo lost");
+    text("#notice", "Drop off on Marina Boulevard · 413 s");
+    text("#lively-caption", "First time in San Francisco! The scenic way, please. Slowly.");
+    text("#race-caption", "Bay FM. Next stop, the Ferry Building.");
+    text("#touch-interact", "Get out");
+    text("#sticky-take", "Take the wheel");
+  });
+  for (const [width, height, top, right, bottom, left] of [
+    [320, 568, 0, 0, 0, 0], [390, 844, 44, 0, 34, 0], [480, 840, 24, 0, 20, 0],
+    [568, 320, 0, 0, 0, 0], [812, 375, 0, 44, 21, 44], [844, 390, 0, 47, 21, 47],
+    [820, 1180, 24, 0, 20, 0], [1180, 820, 24, 0, 20, 0],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top, right, bottom, left } });
+    await expectInsideSafeArea(box, { left, right: width - right, top, bottom: height - bottom });
+    const covers = await box.evaluate(el => {
+      const a = el.getBoundingClientRect();
+      return [...document.querySelectorAll<HTMLElement>("#touch input, #touch button, #touch-interact, #sticky-take, #hud nav button, #hud header, #navcard, #meter, #notice, #lively-caption, #race-caption")]
+        .filter(other => {
+          const b = other.getBoundingClientRect();
+          return b.width > 0 && getComputedStyle(other).visibility !== "hidden" && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        }).map(other => other.id || other.textContent!.trim());
+    });
+    expect(covers, `${width} × ${height}: the box lies on these`).toEqual([]);
+  }
 });
 
 test("Drive free restores the menu race once the last passenger has left", async ({ page }) => {

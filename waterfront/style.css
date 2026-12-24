@@ -1550,11 +1550,20 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
     max-width: calc(100% - var(--pad-left) - var(--map-width) - 8px - var(--pad-right));
   }
   body:has(#notice.fare-receipt:not([hidden])) #sticky-next { top: calc(var(--pad-top) + 155px); }
+  /* Outside a race, what Bay FM says about the races stands beside the map, under the messages.
+     Across the screen it lay on the map and on "Fare paid". */
+  #hud:has(#race-status[hidden]) #race-caption {
+    top: calc(var(--pad-top) + 204px); left: calc(var(--pad-left) + var(--map-width) + 8px); right: var(--pad-right);
+    transform: none; width: fit-content; max-width: none; margin-left: auto; padding: 5px 8px; font-size: 12px; line-height: 1.35;
+  }
 }
 @media (pointer: coarse) and (max-height: 480px) and (min-width: 510px) {
   /* The receipt has its own column between the map and Playground. */
   body #sticky-next, body:has(#notice.fare-receipt:not([hidden])) #sticky-next {
     top: calc(var(--pad-top) + 103px); max-width: var(--map-width);
+  }
+  #hud:has(#race-status[hidden]) #race-caption {
+    top: calc(var(--pad-top) + 84px); right: calc(var(--pad-right) + var(--status-width) + 8px); margin-inline: auto;
   }
 }
 @media (pointer: fine) {
