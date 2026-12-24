@@ -65,7 +65,8 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
 
   // WebKit can take several seconds to produce its very first frame. Keep
   // this underneath the transparent web view so the page's own progress
-  // bar replaces it as soon as the page paints, even before didFinish.
+  // bar replaces it as soon as the page paints (PageBridge.painted): that
+  // can be some seconds before or after didFinish.
   private func prepareOpeningView() {
     let title = UILabel()
     title.font = UIFont(name: "Georgia", size: 36) ?? .preferredFont(forTextStyle: .largeTitle)
@@ -267,12 +268,17 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     if !qa { UserDefaults.standard.set(events.joined(separator: "\n"), forKey: Self.eventsKey) }
   }
 
-  /// Uncaught errors of the game page (PageBridge). The first few go into the launch record, once each.
+  /// Messages of the game page (PageBridge): its first picture is on the screen, or an uncaught error.
+  /// The first few errors go into the launch record, once each.
   func userContentController(
     _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
   ) {
-    guard message.webView === web, message.frameInfo.isMainFrame,
-      let line = PageBridge.line(from: message.body), pageErrors.count < 8,
+    guard message.webView === web, message.frameInfo.isMainFrame else { return }
+    if PageBridge.painted(message.body) {
+      finishOpening()
+      return
+    }
+    guard let line = PageBridge.line(from: message.body), pageErrors.count < 8,
       !pageErrors.contains(line)
     else { return }
     pageErrors.append(line)
@@ -436,7 +442,6 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     guard webView === web else { return }
-    finishOpening()
     record("Document loaded")
     // A hardware keyboard (an iPad keyboard, or a Mac running the app) reaches the page only through the
     // first responder: without this, W does nothing until the player first touches the screen.

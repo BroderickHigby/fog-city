@@ -2,9 +2,9 @@
 // ios/app-store-page.mjs fills in the App Store page through Apple's App Store Connect API. These checks run
 // it against a small copy of that API on this machine: no request leaves it, and the key is made for the test.
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import { createHash, generateKeyPairSync, verify } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -15,7 +15,9 @@ const KEY_ID = 'KEY0123456';
 const ISSUER = '01234567-89ab-cdef-0123-456789abcdef';
 const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const PEM = privateKey.export({ type: 'pkcs8', format: 'pem' });
-const keyPath = path.join(mkdtempSync(path.join(tmpdir(), 'asc-key-')), 'key.p8');
+const HOME = mkdtempSync(path.join(tmpdir(), 'app-store-page-')); // (every folder of these tests is in it)
+after(() => rmSync(HOME, { recursive: true, force: true }));
+const keyPath = path.join(HOME, 'key.p8');
 writeFileSync(keyPath, PEM);
 const env = { FOG_CITY_ASC_KEY_ID: KEY_ID, FOG_CITY_ASC_ISSUER_ID: ISSUER, FOG_CITY_ASC_KEY_PATH: keyPath };
 const PHONE = '+1 415 555 0100';
@@ -151,7 +153,7 @@ async function apple({ takenNames = [], questions = {} } = {}) {
 }
 
 function shotFolder(alpha = false) {
-  const dir = mkdtempSync(path.join(tmpdir(), 'shots-'));
+  const dir = mkdtempSync(path.join(HOME, 'shots-'));
   for (const { folder, sizes } of loadPage().screenshots.IOS) {
     mkdirSync(path.join(dir, folder));
     const [width, height] = sizes[0].split('x').map(Number);

@@ -130,6 +130,11 @@ final class GameSiteTests: XCTestCase {
       "Page promise failed: No road data")
     XCTAssertNil(PageBridge.line(from: ["kind": "error", "detail": ""]))
     XCTAssertNil(PageBridge.line(from: ["kind": "other", "detail": "x"]))
+    let painted = ["kind": "painted", "detail": "first picture"]
+    XCTAssertNil(PageBridge.line(from: painted))
+    XCTAssertTrue(PageBridge.painted(painted))
+    XCTAssertFalse(PageBridge.painted(["kind": "error", "detail": "x"]))
+    XCTAssertFalse(PageBridge.painted("text"))
     XCTAssertNil(PageBridge.line(from: "text"))
   }
 

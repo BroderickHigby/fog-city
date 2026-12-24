@@ -2,7 +2,7 @@
 // ios/app-store.sh archives the app and sends it to App Store Connect. It runs only on a Mac with Xcode, so
 // these checks use its dry run: they read the export options it writes and the xcodebuild commands it prints.
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,9 +14,11 @@ const script = path.join(root, 'ios/app-store.sh');
 const TEAM = 'ABCDE12345';
 const KEY_ID = 'KEY0123456';
 const ISSUER = '01234567-89ab-cdef-0123-456789abcdef';
+const HOME = mkdtempSync(path.join(tmpdir(), 'app-store-')); // (every folder of these tests is in it)
+after(() => rmSync(HOME, { recursive: true, force: true }));
 
 function scratch() {
-  const dir = mkdtempSync(path.join(tmpdir(), 'app-store-'));
+  const dir = mkdtempSync(path.join(HOME, 'run-'));
   const site = path.join(dir, 'site');
   mkdirSync(path.join(site, 'city-assets/tiles/sf'), { recursive: true });
   writeFileSync(path.join(site, 'index.html'), '<!doctype html><title>Fog City</title>\n');
@@ -28,7 +30,7 @@ function scratch() {
 
 /** A stand-in for Xcode's command-line tools that reports one Xcode version. */
 function fakeXcode(build, developer) {
-  const bin = mkdtempSync(path.join(tmpdir(), 'fake-xcode-'));
+  const bin = mkdtempSync(path.join(HOME, 'fake-xcode-'));
   writeFileSync(path.join(bin, 'xcodebuild'), `#!/bin/sh\n[ "$1" = -version ] && printf 'Xcode 27\\nBuild version ${build}\\n'\nexit 0\n`, { mode: 0o755 });
   writeFileSync(path.join(bin, 'xcode-select'), `#!/bin/sh\necho '${developer}'\n`, { mode: 0o755 });
   return bin;

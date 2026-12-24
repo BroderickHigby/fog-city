@@ -200,7 +200,8 @@ import { installAirPerf, airWetPavement } from './air-perf/governor.js';
 import { openShaderGate } from './air-perf/shader-gate.js'; // (Air frame-rate watch, Medium wet mirror)
 import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
-import { createStartQueue, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
+import { createStartQueue, createLateWarm, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
+import { createStartPicture } from './air-perf/start-picture.js'; // (a phone's first picture, over several frames)
 import { onlineStartMs } from './menu-starts/online.js';
 import { pageQuality } from './load-time/quality.js';
 import { HANDHELD_CANVAS_PX, handheldTexturePx } from './device-profile.mjs';
@@ -406,7 +407,7 @@ async function start() {
   resizeView();
   new ResizeObserver(resizeView).observe(viewport);
   const lightBalance = installLightBalance({ renderer, scene, enabled: lightBalanceAllowed(params) });
-  if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), lightBalance: { ...lightBalance }, ready: (() => { try { const ci = city.info(); return { cityReady, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info(), near: ci.near, tiles: ci.tiles, far: ci.far && { loaded: ci.far.loaded, queued: ci.far.queued, loading: ci.far.loading } }; } catch { return null; } })() }); }
+  if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), lightBalance: { ...lightBalance }, ready: (() => { try { const ci = city.info(); return { cityReady, firstPicture: startPicture.info(), latePrograms: lateWarm?.info() ?? null, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info(), near: ci.near, tiles: ci.tiles, far: ci.far && { loaded: ci.far.loaded, queued: ci.far.queued, loading: ci.far.loading } }; } catch { return null; } })() }); }
   trackLoads({ scene, camera, renderer });
   airPhase.view = { scene, camera }; // (air-perf/texture-gate.js: far textures are small)
   // Cab models load alongside the city. They only sample its decks at render time.
@@ -782,6 +783,25 @@ async function start() {
   // Select the skyline budget independently from street-level detail.
   const glContext = renderer.getContext(), glDebug = glContext.getExtension?.('WEBGL_debug_renderer_info');
   const rendererName = String(glContext.getParameter(glDebug ? glDebug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER) ?? '');
+  /** The menu's view where it does not follow the car: a review camera, or the Ferry plaza. True when it is set. */
+  function fixedMenuView() {
+    if (reviewCamera) {
+      camera.position.fromArray(reviewCamera.eye);
+      camera.lookAt(...reviewCamera.target);
+      if (camera.fov !== reviewCamera.fov) { camera.fov = reviewCamera.fov; camera.updateProjectionMatrix(); }
+      return true;
+    }
+    if (initial !== 24 || localStart || south) return false;
+    camera.position.set(-89, 10.4, 124);
+    camera.lookAt(-5, 19, 0);
+    return true;
+  }
+  // (the warm-up below asks what the camera sees, so it stands where the first picture is taken from: until 2026-12-24
+  // it was still at the world's origin then, and the ground, the houses and the road of that picture were not asked for)
+  if (!flightStart && !fixedMenuView()) createChase(camera, world)(car, 0, true);
+  // (a phone or tablet puts its first picture together over several frames, large parts first: air-perf/start-picture.js)
+  const startPicture = createStartPicture({ renderer, scene, camera, enabled: !params.has('warmPrograms') && (params.get('startPicture') ?? (pageQuality.handheld ? '1' : '0')) !== '0' });
+  if (startPicture.on) startPicture.ask();
   markLoad('streets');
   startupStep('streets');
   const cityLoad = createCity(scene, startupFocus, terrainGround, {
@@ -812,8 +832,11 @@ async function start() {
     apronHeight: forecourt.height,
     fixtures: () => [...(bikeShare?.footprints() ?? []), ...(patio?.footprints() ?? [])],
   });
-  if (!params.has('warmPrograms')) warmPrograms(renderer, scene, camera, 'view'); // (what the first frame shows is first in the GPU's queue)
-  warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
+  if (startPicture.on) startPicture.ask(); // (the city is there now)
+  else if (!params.has('warmPrograms')) warmPrograms(renderer, scene, camera, 'view'); // (what the first frame shows is first in the GPU's queue)
+  // (a phone builds the rest from the menu or a parked car, a few at a time)
+  const lateWarm = pageQuality.handheld && !params.has('warmPrograms') ? createLateWarm({ renderer, scene, camera }) : null;
+  if (!lateWarm) warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
   createStreetCrossings(scene, ground, !low);
   attachNightLights(scene, { roads, ground, roadLight: city.roadLight });
   let ballpark = null;
@@ -2584,13 +2607,7 @@ async function start() {
         camera.lookAt(player.x+Math.sin(angle),camera.position.y+Math.tan(look.pitch),player.z-Math.cos(angle));
       }
     } else if(mode==='intro' && (!openingStart || params.get('menuPan') === '1') && !reviewCamera && menuPan.aim(camera, dt, car)){ // the menu pans round the postcard views (menu-postcards/)
-    } else if(mode==='intro' && reviewCamera){
-      camera.position.fromArray(reviewCamera.eye);
-      camera.lookAt(...reviewCamera.target);
-      if(camera.fov!==reviewCamera.fov){camera.fov=reviewCamera.fov;camera.updateProjectionMatrix();}
-    } else if (mode === 'intro' && initial === 24 && !localStart && !south) {
-      camera.position.set(-89, 10.4, 124);
-      camera.lookAt(-5, 19, 0);
+    } else if (mode === 'intro' && fixedMenuView()) { // (a review camera, or the Ferry plaza)
     } else if (riding?.tram?.system === 'cable' && cameraMode !== 'chase') {
       // On the running board holding a pole (or at the grip): the rider's own eye; look around with the mouse.
       if (camera.fov !== 64) { camera.fov = 64; camera.updateProjectionMatrix(); }
@@ -2986,12 +3003,12 @@ async function start() {
     // (air-perf 4) While the game waits for the city with the view held still (the menu, a race start's dark
     // screen), the picture is drawn 4 times a second, not every frame: the frame's time goes to the build.
     const settleNow = performance.now();
-    if (!(airPhase.settling && settleDraws && introMenu.ready && !warming && settleNow - lastSettleDraw < SETTLE_DRAW_MS)) {
+    if (!(airPhase.settling && settleDraws && introMenu.ready && !startPicture.filling() && !warming && settleNow - lastSettleDraw < SETTLE_DRAW_MS)) {
       lastSettleDraw = settleNow;
       sceneLook.render(scene, camera);
       if (graphicsWatch.paused()) return;
     }
-    if (!introMenu.ready) {
+    if (!introMenu.ready && startPicture.ready()) {
       const walkIn=atBaths && !reviewCamera && !params.has('enter');
       startupStep('playable');
       introMenu.firstFrame(startSelectedMode);
@@ -3012,6 +3029,7 @@ async function start() {
     if (!world.startArea) startQueue.pump(camera.position, (mode === 'intro' || mode === 'flight' || parkedDriver) && !pageQuality.handheld);
     // (air-perf 4) Is the city round the player complete? The menu's view stands still until it is, and a kept start begins.
     cityReady = worldReady.check();
+    if (cityReady && (mode === 'intro' || parkedDriver)) lateWarm?.step();
     airPhase.settling = readyHold && !cityReady && (mode === 'intro' || race.worldHold());
     if (mode === 'intro') {
       menuPan.hold(readyHold && !cityReady);
@@ -3320,7 +3338,7 @@ async function start() {
   await firstPeople(promenade?.openingPeople, streetFirst ? 0 : undefined);
   markLoad('built');
   startupStep('built');
-  openShaderGate(); // (the first frame draws what the GPU has linked: air-perf/shader-gate.js)
+  openShaderGate(startPicture); // (the first frame draws what the GPU has linked: air-perf/shader-gate.js)
   startDone = true;
   startQueue.started();
   previous = performance.now();
