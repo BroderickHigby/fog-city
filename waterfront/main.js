@@ -31,7 +31,7 @@ import {BAY_FM_HOSTS, savedBayFmHost} from './radio.js';
 import { createStreetAudio } from './street-audio.js';
 import { ROOF_STEP_M, circleBlocked, circleBlockedBand, meshGroundHeight, surfaceHeight } from '../src/sim/world.ts';
 import { carCircles, makeCar, sampleGround, CAR } from '../src/sim/car.ts';
-import { createWaterCrash, dryCabPose, respawnNearWater, waterEntry, waterLevel } from './water-crash.mjs';
+import { createWaterCrash, crashSpawn, dryCabPose, waterEntry, waterLevel } from './water-crash.mjs';
 import { createWaterCrashView } from './water-crash-view.js';
 import { recoveryPose, clearTourLane, createTourStallMonitor, createStandoffMonitor, facedByTraffic } from './recovery.mjs';
 import { createCarSound, powertrainFor, stepPowertrain } from './car-sound.mjs';
@@ -53,7 +53,7 @@ import { createCab, addReflection, REFLECTION_HDR_URL, SPORTS_RIDES } from './ve
 import { setGltfRenderer } from '../src/render/gltf-loader.ts';
 import { impactFeedback } from './gamepad-feedback.mjs';
 import { trackRoute } from './route-progress.mjs';
-import { createTaximeter, priceFare, scoreRide, controlSeconds, creditTrafficStop, dollars, signedDollars, LATE_CENTS_PER_S } from './taximeter.mjs';
+import { createTaximeter, priceFare, scoreRide, chargeWaterCrash, controlSeconds, creditTrafficStop, dollars, signedDollars, LATE_CENTS_PER_S } from './taximeter.mjs';
 import { createRockets } from './race/rockets/index.js';
 import { createRace, carLimits, stepCarBody, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState } from './race/index.js';
 import { attachProfile } from './profile/index.js';
@@ -2302,8 +2302,12 @@ async function start() {
     if(crashPhase==='driving' && !walking.player) {
       const entry=waterEntry(car,DT,levelAt);
       if(entry) {
-        const spawn=respawnNearWater(entry,clearSpawn) ?? recoveryPose(car,roads,world,ground,nearbyObjects);
+        // (with a fare on, the cab comes back on a street lane and the rider aboard pays the crash fee:
+        // water-crash.mjs crashSpawn, taximeter.mjs chargeWaterCrash)
+        const onFare=Boolean(fareTarget(fare));
+        const spawn=crashSpawn(entry,clearSpawn,()=>recoveryPose(car,roads,world,ground,nearbyObjects),onFare);
         if(waterCrash.begin(entry,spawn)) {
+          if(onFare && !riding) fare=chargeWaterCrash(fare);
           streetAudio?.horn(false);
           streetAudio?.waterBurst();
           return;

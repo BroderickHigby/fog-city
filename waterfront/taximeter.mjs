@@ -76,6 +76,18 @@ export const hitCents = (speed) => (speed < TOUCH_MS ? TOUCH_CENTS : Math.min(80
 export const priceFare = fare => Math.max(0, fare.quoteCents - (fare.damageCents ?? 0)
   - Math.floor((fare.overdue ?? 0) * LATE_CENTS_PER_S + 1e-7));
 
+// A crash into the bay with the rider aboard costs one fixed fee, and the fare goes on from the street lane the cab
+// is put back on (main.js, water-crash.mjs crashSpawn). The on-foot crew's finding F1 (reports/on-foot.md), settled
+// 2026-12-24 on the crew's pick: at Marina Green a crash with a rider took most of the fare, and the cab came back on
+// the lawn behind the cars parked along Marina Green Dr, so the drive back to the street touched one and the fare
+// ended at $0. (The hits before the water were the cab pushing one of those parked cars: they cost what a hit costs.)
+export const WATER_CRASH_CENTS = 500;
+/** The fare after a crash into the water: the fee, when the rider is aboard. */
+export function chargeWaterCrash(fare) {
+  if (fare?.phase !== 'drop') return fare;
+  return { ...fare, damageCents: Math.min(fare.quoteCents, (fare.damageCents ?? 0) + WATER_CRASH_CENTS), lastFault: 'Water crash' };
+}
+
 export function scoreRide(fare, before, after) {
   if (fare?.phase !== 'drop') return fare;
   const people = Math.max(0, after.personBumps - before.personBumps);
