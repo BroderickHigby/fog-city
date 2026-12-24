@@ -689,6 +689,7 @@ async function start() {
     const shore = shoreContact(x, z, ground(x, z), CURB_BASE_LIFT);
     return shore === null ? curbs.contact(x, z) || streetcars.contact(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, curbs.contact(x, z)) : shore.h;
   };
+  const sidewalk = (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z);
   const lagoonWalk = addLagoonWalk(scene,(x,z) => curbTop(x,z) ?? curbs.stream.stoneTop(x,z) ?? ground(x,z));
   const trailCurbTop = south ? stoneTop(northSegments) : curbTop;
   const marinaSeed=params.has('perf')&&params.has('marinaSeed')?Number(params.get('marinaSeed')):undefined;
@@ -2599,7 +2600,7 @@ async function start() {
     // While the player drives a sports car the fare's rider holds still and the fare is frozen;
     // on foot its clock pauses.
     if (promenade) promenade.state.closed = streetClosed;
-    promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,guests,walking.player);
+    promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,parkLifeCode ? guests.concat(parkLifeCode.eventVisitors()) : guests,walking.player);
     // (a stop the guided driver makes for traffic is given a stop sign's time, taximeter.mjs creditTrafficStop)
     if (!riding && mode === 'tour') fare = creditTrafficStop(fare, waitingFor, car.speed);
     if (!riding) fare = updateFare(
@@ -2903,7 +2904,7 @@ async function start() {
     groundCover.update(sceneryViewer,camera.position.y);
     goldenGatePark.update(camera.position);
     presidioForest.update(camera.position);
-    parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather });
+    parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, promenade, sidewalk });
     pier39.update(camera.position);
     pier39Garage(scene, camera.position);
     coitPlaza.update(camera.position);

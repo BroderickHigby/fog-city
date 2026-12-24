@@ -1137,7 +1137,8 @@ def('bike-ride', {
 
 addStreetActs({ def, ACTIVITIES, adult, child, cyc, pulse, face });
 
-export const ACTIVITY_KEYS = Object.keys(ACTIVITIES);
+/** The activities that places.mjs puts somewhere; the others (onDemand) come with a street event. */
+export const ACTIVITY_KEYS = Object.keys(ACTIVITIES).filter((k) => !ACTIVITIES[k].onDemand);
 
 /** Build a member list for a group: dims and looks from the group seed. */
 export function castGroup(g) {

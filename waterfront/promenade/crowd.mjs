@@ -6,7 +6,7 @@ import {cabThreat} from './reaction.mjs';
 import {MARINA_WALK_WIDTH} from '../curbs.mjs';
 import {jogSteer,jogCarry} from './runners/gait.mjs';
 import {wayAround,clearance} from './walk-around.mjs';
-import {noticeFastCar,stepThrill} from './thrills.mjs';
+import {noticeFastCar,noticeLoud,stepThrill} from './thrills.mjs';
 // The promenade's people, as a deterministic simulation stepped at the game's DT. No three.js,
 // DOM, clock or Math.random: every choice comes from a per-person seeded generator, so the same
 // cab inputs give the same crowd. State is plain data, updated in place for speed.
@@ -1048,7 +1048,11 @@ export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[
   for(const w of state.people)if(!w.onFare&&(nearby(w,car)||player&&nearby(w,player)))active.push(w);
   const cells=grid(state,active,guests);
   const dodgers=active.filter(w=>w.dodge);
-  if(state.lively)noticeFastCar(state,car,active);
+  if(state.lively){
+    for(const e of state.louds??[])noticeLoud(state,e,active);
+    noticeFastCar(state,car,active);
+  }
+  state.louds=null;
   for(const w of active){
     // Far from the cab and the player on foot (small on screen), people reconsider their line less often.
     w.far=(w.x-car.x)**2+(w.z-car.z)**2>FAR_R*FAR_R&&!(player&&(w.x-player.x)**2+(w.z-player.z)**2<=FAR_R*FAR_R);

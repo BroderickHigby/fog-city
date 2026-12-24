@@ -124,6 +124,39 @@ export function addStreetActs({ def, ACTIVITIES, adult, child, cyc, pulse, face 
     },
   });
 
+  // The people who come to look at a street event (index.js addGroup): two loose rows along the curb that face -z, the
+  // street. g.size: 4 to 8 people; g.cheers: the times on the group's clock when they throw their arms up (index.js cheer).
+  def('audience', {
+    label: 'A small audience at the curb for a street event', radius: 3.2, stare: 'look', fixed: true, onDemand: true,
+    cast: (g) => { const n = clamp(Math.round(g.size ?? 6), 4, 8); return Array.from({ length: n }, (_, i) => (i === 3 && n > 5 ? child : adult)('watcher', { slot: i })); },
+    frame(g, t, ms) {
+      const out = [], props = [], front = Math.ceil(ms.length / 2), cheers = g.cheers ?? [];
+      ms.forEach((m, i) => {
+        const d = m.d, s = m.slot, r = (k) => rand(m.seed, k), back = s >= front, n = back ? ms.length - front : front;
+        // (the second row looks between the shoulders of the first; a child stands in front)
+        const x = ((back ? s - front : s) - (n - 1) / 2) * 0.92 + (back ? 0.4 : 0) + 0.12 * (r('x') - 0.5), z = (back ? 0.95 : 0) + 0.2 * (r('z') - 0.5);
+        const sway = Math.sin(t * (0.5 + 0.3 * r('sway')) + s), kind = m.kind === 'child' ? 'hop' : ['film', 'clap', 'arms', 'point'][(s + (g.seed % 4)) % 4];
+        let pose = { ...stand(d), cLean: 0.03 * sway, hTurn: 0.25 * sway }, lift = 0;
+        if (kind === 'film') {
+          pose = { ...pose, hTurn: 0.12 * sway, handL: side(-1, -0.12, 0.28, -0.34), handR: side(1, -0.12, 0.3, -0.34), hNod: -0.06 };
+          props.push({ type: 'phone', attach: { m: i, joint: 'wrR', offset: [-0.05, 0.05, 0] } });
+        } else if (kind === 'clap') {
+          const c = Math.abs(Math.sin(t * 5.2 + s)), k = pulse(cyc(t + 7 * r('clap'), 9), 1, 6, 0.4);
+          pose = blendPose(pose, { ...pose, handL: side(-1, -0.06 + 0.08 * c, -0.12, -0.32), handR: side(1, -0.06 + 0.08 * c, -0.12, -0.32) }, k, d);
+        } else if (kind === 'point') pose = blendPose(pose, { ...pose, handR: side(1, 0.2, 0.25, -0.55), mouth: 0.4 }, pulse(cyc(t + 7 * r('point'), 8), 1, 3.2, 0.4), d);
+        // the cheer: up in a quarter of a second, each a moment after the other, with hops while the arms are up
+        const wait = 0.3 * r('wait'), up = cheers.reduce((k, at) => Math.max(k, pulse(t, at + wait, at + wait + 2.6, 0.25)), 0);
+        if (up > 0) {
+          const c = Math.abs(Math.sin(t * 8 + s));
+          pose = blendPose(pose, { ...stand(d), handL: side(-1, 0.16 + 0.04 * c, 0.55, -0.08), handR: side(1, 0.16 + 0.04 * c, 0.55, -0.08), mouth: 0.9, hNod: -0.2 }, up, d);
+          if (kind !== 'film') lift = 0.13 * up * c;
+        } else if (kind === 'hop') lift = 0.08 * Math.max(0, Math.sin(t * 6)) * pulse(cyc(t, 7), 1, 4, 0.4);
+        out.push({ x, z, heading: 0.12 * sway, lift, pose });
+      });
+      return { members: out, props };
+    },
+  });
+
   def('steps-friends', {
     label: 'Friends who sit on the ground with coffee and one who tells a story', radius: 2.6, stare: 'look', fixed: true,
     cast: () => [adult('teller'), ...Array.from({ length: 4 }, (_, i) => adult('friend', { slot: i }))],

@@ -429,3 +429,38 @@ test('street acts: every kind along the whole drive, with a crowd that faces the
     }), 60, 1.3);
   }
 });
+
+test('an audience for a street event: 4 to 8 people in two rows who face the street, and throw their arms up at a cheer', () => {
+  for (const size of [1, 4, 6, 8, 20]) for (const seed of [3, 77]) {
+    const g = { activity: 'audience', seed, size, cheers: [20] }, ms = castGroup(g), arms = [];
+    assert.equal(ms.length, Math.min(8, Math.max(4, size)));
+    for (let t = 0; t < 40; t += 0.1) {
+      const fr = ACTIVITIES.audience.frame(g, t, ms);
+      assert.deepEqual(fr.members, ACTIVITIES.audience.frame(g, t, ms).members);
+      let up = 0;
+      fr.members.forEach((a, i) => {
+        assert.ok(Math.hypot(a.x, a.z) < ACTIVITIES.audience.radius && a.z > -0.25, 'near its place, and not toward the street');
+        assert.ok(Math.cos(a.heading) > 0.9, 'faces the street');
+        fr.members.slice(i + 1).forEach((b) => assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 0.6, 'nobody stands in another'));
+        const j = solvePose(ms[i].d, a.pose);
+        if (j.wrL[1] > j.head[1] + 0.1 && j.wrR[1] > j.head[1] + 0.1) up++; // (higher than hands that hold a phone)
+      });
+      arms.push([t, up]);
+    }
+    assert.ok(arms.some(([t, up]) => t > 20.5 && t < 22 && up === ms.length), 'all arms are up');
+    assert.ok(arms.every(([t, up]) => (t > 19.9 && t < 24) || up === 0), 'and only then');
+  }
+});
+
+test('people of a group turn to a loud thing, cheer, and turn back', () => {
+  const g = { activity: 'audience', seed: 5, size: 8, cheers: [] }, ms = castGroup(g).map((m) => ({ ...m, react: 0, wave: 0 }));
+  const step = (m, st, o, n) => { let r; for (let k = 0; k < n; k++) r = reactTo(g, m, st, [20, -4], { dt: 1 / 60, stare: 0, onFoot: false, ...o }); return r; };
+  let cheers = 0;
+  ACTIVITIES.audience.frame(g, 1, ms).members.forEach((st, i) => {
+    const r = step(ms[i], st, { loud: true }, 90), o = reactionPose(ms[i], st, r, 1);
+    assert.ok(r.weight > 0.9 && o.heading > st.heading + 0.4, 'turns to it');
+    if (r.cheer > 0.5) cheers++;
+    assert.ok(step(ms[i], st, { away: true }, 300).weight < 0.02, 'and back');
+  });
+  assert.ok(cheers >= 2, `${cheers} cheer`);
+});

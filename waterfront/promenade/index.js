@@ -80,6 +80,8 @@ export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roa
     },
     visiblePeople(){return view.visiblePeople();},
     localHail(car,canStop,guided=false){return localHail(state,car,canStop,guided);},
+    /** A loud thing at (x, z), such as a strike in a street event: people within `radius` turn to it (thrills.mjs). */
+    loud(event){(state.louds??=[]).push(event);},
     horn(car){noticeHorn(state,car);view.horn();},
     info(){
       return {people:state.people.length,tick:state.tick,...view.stats,...state.stats,passenger:state.passenger?.state??null,

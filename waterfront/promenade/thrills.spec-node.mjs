@@ -89,3 +89,18 @@ test('arms go up and come down smoothly, and only a cheer hops',()=>{
   }
   assert.equal(last,0);
 });
+
+test('people on the sidewalk turn to a loud thing at a point, and those out of reach do not',()=>{
+  const state=make(),car={...spawnCab(world,route,480),speed:0};
+  for(let i=0;i<30;i++)stepCrowd(state,car,null);
+  const at={x:car.x,z:car.z,radius:40},within=state.people.filter(w=>Math.hypot(w.x-at.x,w.z-at.z)<at.radius).length;
+  state.louds=[at];stepCrowd(state,car,null);
+  const first=state.people.filter(w=>w.thrill);
+  assert(first.length>within*.3&&first.length<=within,`${first.length} of ${within}`);
+  for(let i=0;i<2/DT;i++)stepCrowd(state,car,null);
+  const turned=first.filter(w=>w.thrill);
+  assert(turned.length>first.length*.6);
+  for(const w of turned)assert(Math.cos(Math.atan2(at.x-w.x,w.z-at.z)-w.heading)>.8,`person ${w.id} looks away`);
+  for(let i=0;i<5/DT;i++)stepCrowd(state,car,null);
+  assert(!state.people.some(w=>w.thrill),'they go on');
+});

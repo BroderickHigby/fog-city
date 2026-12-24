@@ -38,6 +38,17 @@ export function noticeFastCar(state,car,active){
   }
 }
 
+/** A loud thing at (x, z), once: the people within `radius` turn to it, and most of them cheer or film. */
+export function noticeLoud(state,{x,z,radius},people){
+  for(const w of people){
+    if(Math.hypot(w.x-x,w.z-z)>radius||!free(w)||state.hail?.id===w.id)continue;
+    const n=w.thrills??0,wait=Math.round((.05+.4*unit(w.id^0x51ed27))/DT);
+    w.thrills=n+1;w.thrilled=state.tick+Math.round(REST_S/DT);
+    if(unit(Math.imul(w.id,31)^n*104729)>SHARE)continue;
+    w.thrill={kind:thrillKind(w.id,n),start:state.tick+wait,end:state.tick+wait+Math.round((2.2+1.4*unit(w.id^0x2f6b1d))/DT),back:0,at:{x,z}};
+  }
+}
+
 /** One tick of a person who reacts. False when they go on with their walk. */
 export function stepThrill(state,w,car,track,turnToward,accel){
   const h=w.thrill,t=(state.tick-h.start)*DT;
@@ -49,7 +60,8 @@ export function stepThrill(state,w,car,track,turnToward,accel){
   if(run)w.s=Math.max(run[0],Math.min(run[1],w.s));
   // (away from the street: the band's far edge is as far as they go)
   if(h.back&&t<BACK_S)w.u=Math.max(w.u,Math.min(track.band(w.s)[1],w.u+h.back*DT/BACK_S));
-  turnToward(w,Math.atan2(car.x-w.x,w.z-car.z),6);
+  const at=h.at??car;
+  turnToward(w,Math.atan2(at.x-w.x,w.z-at.z),6);
   return true;
 }
 
