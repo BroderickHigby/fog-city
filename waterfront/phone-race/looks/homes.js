@@ -20,6 +20,7 @@ const STREET = '#include <roughnessmap_fragment>';
 export const GARAGE = .45;
 export const DOORS = /* glsl */ `
 #define GARAGE ${GARAGE.toFixed(2)}
+float phPlain = 0.; // (1 on doors, windows and their frames: the wall's boards or bricks end there)
 if ( phHouse > .5 && fcPixelM < .5 ) {
   float bay = fcBaseGrid.x * 2., at = floor( vFcUv.x / bay ), x = vFcUv.x - ( at + .5 ) * bay, px = max( fcPixelM * .7, .004 );
   float up = vFcUv.y - vFcGround - fcRiseSlope * ( ( at + .5 ) * bay - vFcUv.x ), own = fcHash( vec2( at + 3.1, fcSeed * 91. ) ), far = smoothstep( .08, .3, fcPixelM );
@@ -40,20 +41,20 @@ if ( phHouse > .5 && fcPixelM < .5 ) {
       paint *= mix( 1. - .34 * groove - .45 * seam, .88, far );
       if ( stock > .3 && stock < .6 ) paint = mix( paint, vec3( .045, .055, .065 ), step( 3., q.y ) * smoothstep( .07, .08, rim ) );
       paint *= mix( .55, 1., smoothstep( 2.25, 1.75, up ) ) * mix( .72, 1., smoothstep( .0, .45, up ) );
-      wall = mix( wall, vec3( .035 ), hole ); wall = mix( wall, paint, door ); fcRelief -= hole * .03 * ( 1. - far );
+      wall = mix( wall, vec3( .035 ), hole ); wall = mix( wall, paint, door ); fcRelief -= hole * .03 * ( 1. - far ); phPlain = hole;
     }
     else { // a low window with a deep sill
       vec2 p = vec2( x + .75, up ); float pane = phBox( p, vec2( -.85, 1.0 ), vec2( .85, 2.2 ), px ), casing = phBox( p, vec2( -.97, .86 ), vec2( .97, 2.32 ), px );
       float bars = max( 1. - smoothstep( .025, .025 + px, abs( p.x ) ), 1. - smoothstep( .025, .025 + px, abs( p.y - 1.66 ) ) );
       vec3 glass = mix( vec3( .05, .06, .07 ), vec3( .30, .29, .26 ), step( .72, own ) * smoothstep( 1.5, 1.52, up ) );
-      wall = mix( wall, fcTrimColor, casing ); wall = mix( wall, mix( glass * mix( .6, 1., smoothstep( 2.2, 1.95, up ) ), fcTrimColor, bars ), pane ); fcRelief -= pane * .03 * ( 1. - far );
+      wall = mix( wall, fcTrimColor, casing ); wall = mix( wall, mix( glass * mix( .6, 1., smoothstep( 2.2, 1.95, up ) ), fcTrimColor, bars ), pane ); fcRelief -= pane * .03 * ( 1. - far ); phPlain = casing;
     }
     // the entry: a dark porch, a door with a glass light, a lamp beside it
     if ( own > .22 ) {
       vec2 p = vec2( x - 1.55, up ); float porch = phBox( p, vec2( -.62, 0. ), vec2( .62, 2.42 ), px ), leaf = phBox( p, vec2( -.45, .16 ), vec2( .45, 2.2 ), px ), light_ = phBox( p, vec2( -.27, 1.05 ), vec2( .27, 2.0 ), px );
       float casing = phBox( p, vec2( -.74, -1. ), vec2( .74, 2.54 ), px ); vec3 paint = own < .5 ? vec3( .11, .05, .03 ) : ( own < .7 ? vec3( .045, .07, .10 ) : vec3( .055, .075, .055 ) );
       wall = mix( wall, fcTrimColor, casing ); wall = mix( wall, vec3( .05, .047, .042 ), porch ); wall = mix( wall, paint, leaf ); wall = mix( wall, vec3( .10, .115, .125 ), light_ );
-      wall = mix( wall, vec3( .30, .28, .25 ), phBox( p, vec2( -.62, -1. ), vec2( .62, .15 ), px ) ); fcRelief -= porch * .03 * ( 1. - far );
+      wall = mix( wall, vec3( .30, .28, .25 ), phBox( p, vec2( -.62, -1. ), vec2( .62, .15 ), px ) ); fcRelief -= porch * .03 * ( 1. - far ); phPlain = max( phPlain, casing );
     }
     wall *= mix( vec3( 1. ), vec3( .70, .68, .64 ), 1. - smoothstep( .0, .55, up + fcNoise( vFcUv * vec2( 1.7, .6 ) ) * .35 ) );
   }
@@ -76,6 +77,6 @@ export function patchHomes(fragment) {
 export function dressHomes(shared) {
   const m = shared.buildingFlat, before = m.onBeforeCompile, name = m.customProgramCacheKey.bind(m);
   m.onBeforeCompile = function (shader, renderer) { before.call(this, shader, renderer); shader.fragmentShader = patchHomes(shader.fragmentShader); };
-  m.customProgramCacheKey = () => name() + ':phone-homes:3';
+  m.customProgramCacheKey = () => name() + ':phone-homes:4';
   m.needsUpdate = true;
 }

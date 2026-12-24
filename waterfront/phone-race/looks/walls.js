@@ -191,6 +191,7 @@ else {
 }`;
 
 const NORMAL = /* glsl */ `
+wallGrain.xy *= 1. - phPlain;
 if ( dot( wallGrain.xy, wallGrain.xy ) > 0. ) { // the grain of brick and stone, near the car
   vec3 side = mat3( viewMatrix ) * tangent, up = mat3( viewMatrix ) * vec3( 0., 1., 0. );
   normal = normalize( normal + side * wallGrain.x + up * wallGrain.y );
@@ -222,6 +223,6 @@ export function lightWalls(shared) {
     shader.vertexShader = made.vertex; shader.fragmentShader = made.fragment;
     for (const name of LEFT_OUT) { shader.uniforms[name]?.value?.image?.close?.(); delete shader.uniforms[name]; }
   };
-  m.customProgramCacheKey = () => 'phone-look:walls:2';
+  m.customProgramCacheKey = () => 'phone-look:walls:3';
   m.needsUpdate = true;
 }

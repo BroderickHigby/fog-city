@@ -9,7 +9,7 @@ import { shadowPicture } from '../cars.js';
 import PARKED from './parked.json';
 import carsUrl from './parked-cars.bin?url';
 
-const LIFT_M = .205, SEEN_M = 260, MOST = 44, NEAR = 8, NEAR_M = 42, SHADE_M = 75; // (44 cars and 8 of them near: under 75,000 triangles)
+const LIFT_M = .205, SEEN_M = 260, MOST = 44, NEAR = 8, NEAR_M = 42, SHADE_M = 75; // (44 cars and 8 of them near: under 85,000 triangles)
 
 /** The shapes of the file: { [model]: [near, far] }. Corner: three places (tenths of a millimeter), a direction, a tone, how light. */
 function open(bytes) {

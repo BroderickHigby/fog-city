@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // A phone's visit to the small race at race/ (waterfront/build.mjs --small-race):
 //   node scripts/qa/waterfront/phone-visit.mjs <site url> <out dir> [chromium|chrome|webkit]
-// It opens race/ as an iPhone held sideways, taps Race and drives, and fails on anything that a visitor would see go wrong: no
-// loading picture, the failure screen, a page error, a missing file, a car that does not move. The race is a test page for now:
-// search engines must be told to leave it out, and the site's bare address must keep a phone in the city.
+// It opens race/ as an iPhone held sideways, taps Race and drives, and fails on anything that a visitor would notice: no loading
+// picture, the failure screen, a page error, a missing file, a car that does not move, a race without a song. The race is a test
+// page for now: search engines must be told to leave it out, and the site's bare address must keep a phone in the city.
 // (Firefox cannot pretend to be a phone.)
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -18,12 +18,22 @@ const STATE = String.raw`(() => {
     count: document.getElementById('count')?.textContent ?? '', waits: Boolean(body?.classList.contains('waits')), mph: Number(document.getElementById('speed')?.textContent ?? 0) };
 })()`;
 
-/** devices: Playwright's. Returns { titleSeconds, raceSeconds, revision }; throws with the reason. */
+/** Runs before the page's own code and remembers its players. */
+const LISTEN = () => {
+  const { play } = HTMLMediaElement.prototype;
+  window.__players = new Set();
+  HTMLMediaElement.prototype.play = function () { window.__players.add(this); return play.call(this); };
+};
+/** How far the player that plays now has come, seconds. */
+const SONG = () => Math.max(0, ...[...window.__players].map((it) => (it.paused ? 0 : it.currentTime)));
+
+/** devices: Playwright's. Returns { titleSeconds, raceSeconds, songSeconds, revision }; throws with the reason. */
 export async function phoneVisit({ site, browser, devices, shot = null, log = () => {}, startMs = 120000, raceMs = 180000 }) {
   const url = new URL(site), race = new URL('race/', url), errors = [], phone = await browser.newContext({ ...devices['iPhone 15 landscape'], deviceScaleFactor: 1 }), page = await phone.newPage();
   page.on('pageerror', (error) => errors.push('page error: ' + error.message));
   page.on('response', (r) => { if (new URL(r.url()).origin === url.origin && r.status() >= 400) errors.push(`${r.status()} ${new URL(r.url()).pathname}`); });
   page.on('requestfailed', (r) => { const why = r.failure()?.errorText ?? 'failed'; if (new URL(r.url()).origin === url.origin && !/ERR_ABORTED|cancelled/i.test(why)) errors.push(`${why} ${r.url()}`); });
+  await page.addInitScript(LISTEN);
   const read = (at = page) => at.evaluate(STATE).catch(() => null); // (null while the page goes on to another one)
   async function until(what, ms, done, look = () => {}) {
     let state = null;
@@ -46,6 +56,9 @@ export async function phoneVisit({ site, browser, devices, shot = null, log = ()
     await page.locator('#go').tap();
     const drives = await until('The race', raceMs, (s) => s.screen === 'race' && s.mph >= 20);
     log(`drives at ${drives.mph} mph after ${drives.elapsedMs / 1000} s`);
+    const from = await page.evaluate(SONG); let at = from;
+    for (let i = 0; i < 60 && !(at > from + .5); i++) { await new Promise((next) => setTimeout(next, 250)); at = await page.evaluate(SONG); }
+    assert.ok(at > from + .5, `No song plays in the race (it stands at ${at} s)`);
     if (shot) await page.screenshot({ path: shot });
     const [revision, robots] = await page.evaluate(() => ['fogcity-revision', 'robots'].map((name) => document.querySelector(`meta[name="${name}"]`)?.content ?? null));
     assert.equal(robots, 'noindex', 'Search engines must leave the test page out');
@@ -55,7 +68,7 @@ export async function phoneVisit({ site, browser, devices, shot = null, log = ()
     await city.goto(url.href, { waitUntil: 'commit', timeout: 90000 });
     let state = null; for (let i = 0; i < 60 && !state?.city; i++) { await new Promise((next) => setTimeout(next, 250)); state = await read(city); }
     assert.ok(state?.city && state.path === url.pathname, `The bare address must open the city on a phone: ${JSON.stringify(state)}`);
-    return { titleSeconds: title.elapsedMs / 1000, raceSeconds: drives.elapsedMs / 1000, revision };
+    return { titleSeconds: title.elapsedMs / 1000, raceSeconds: drives.elapsedMs / 1000, songSeconds: +at.toFixed(1), revision };
   } finally {
     if (shot && !page.isClosed()) await page.screenshot({ path: shot, timeout: 15000 }).catch(() => {});
     await phone.close().catch(() => {});
