@@ -3,7 +3,7 @@ import { crossingBlend } from './soma-streets/crossing.mjs';
 import { createCabInterior } from './cab-interior.js';
 import { createOccupants } from './occupants/index.js';
 import { stepAirLift } from './cablecar-jump/air-lift.mjs';
-import { createBoarding } from './boarding/index.js';
+import { createBoarding, readDoorMove } from './boarding/index.js';
 import { createDriverDoor } from './driver-door/index.js';
 import { createTaxiLighting } from './taxi-lighting/index.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
@@ -100,7 +100,7 @@ export const SPORTS_RIDES = {
 };
 /** How much of the taxi's own sky picture its paint shows. That picture is as bright as by day, so in a low sun the
  *  side in the shade looked lit by a flat lamp while the cars around it were dark. */
-export const SKY_LEVEL = Object.freeze({ night: .16, 'blue-hour': .3, dusk: .28, morning: .8 });
+export const SKY_LEVEL = Object.freeze({ night: .16, 'blue-hour': .3, dusk: .28, golden: .6, morning: .8 });
 function contactShadow(anisotropy) {
   if (skyShadeOn) return skyShadeQuad(1.94, 4.84);
   // Car-shaped soft shadow: the cab's footprint seen from above, blurred (grey = alpha, image top = front).
@@ -145,7 +145,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   body.add(occupants.group);
   const door = model.getObjectByName(cabin.frontRight ? 'door_FR' : 'door_RR');
   // The fare getting in and out at the curb, on the occupants' own rider body (waterfront/boarding).
-  const boarding = createBoarding({ occupants, door });
+  const doorMove = readDoorMove(model, cabin);
+  const boarding = createBoarding({ occupants, door, move: doorMove });
   // The driver getting out to walk and back in, through a hinged front door (waterfront/driver-door).
   const driverDoor = createDriverDoor({ occupants, model, cabin });
   const steeringWheel = model.getObjectByName('steering_wheel');
@@ -283,8 +284,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     drive: model.getObjectByName('cab').userData.drive ?? null,
     setPaint(color) { for (const material of paints) material.color.set(color); },
     setVisible(visible) { chassis.visible = shadow.visible = visible; },
-    vaultEntry: Boolean(cabin.frontRight),
-    vaultExit: cabin.bodyStyle === 'convertible' || Boolean(cabin.frontRight),
+    /** How the fare gets in and out of this car (boarding/door-move.mjs); null for the roofed sedan. */
+    doorMove,
     interior,
     boarding,
     driverDoor,

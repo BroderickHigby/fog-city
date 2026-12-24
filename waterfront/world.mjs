@@ -26,6 +26,7 @@ import { correctEmbarcaderoRoads } from './embarcadero/junctions.mjs';
 import { correctHillstoneKerb } from './street-fixes/hillstone-kerb.mjs';
 import { correctEmbarcaderoStreetDetail } from './embarcadero/street-detail.mjs';
 import { registerMissionPalms } from './embarcadero/mission-palms.mjs';
+import { registerFerryPalms } from './embarcadero/ferry-palms.mjs';
 import { registerMedianPalms } from './embarcadero/median-palms.mjs';
 import { registerHillstoneTrees } from './businesses/hillstone/trees.mjs';
 import { propsFromStreetDetail, propIndex } from '../src/sim/props.ts';
@@ -64,6 +65,7 @@ import { westBluffBoundary, replaceHutTile } from './marine-drive/west-bluff-sit
 import { beachBoundary } from './aquatic-park/beach-access.mjs';
 import { dryWharfDecks } from './fishermans-wharf/sites.mjs';
 import parkCanopy from './golden-gate-park/trees.json' with { type: 'json' };
+import { forestProps, hasForest } from './presidio/forest.mjs';
 import canopy from './landscape/canopy.json' with { type: 'json' };
 import { makeIntersections } from './intersections.mjs';
 import { STREET_TABLES, decodeTables } from './load-time/street-tables.mjs';
@@ -390,7 +392,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
 function prepareTables({ streetTrees, rawMarkings, rawFurniture, rawSigns, rawLawns, signals }, roads, world) {
   const lawns = addPlazaLawns(rawLawns);
   // The ballpark plazas use tall fan palms. Keep their surveyed location and the same tree IDs for collisions.
-  const wharfTrees = registerSkyStarTrees(registerHillstoneTrees(registerMedianPalms(registerMissionPalms(streetTrees))));
+  const wharfTrees = registerSkyStarTrees(registerHillstoneTrees(registerMedianPalms(registerMissionPalms(registerFerryPalms(streetTrees)))));
   const fanClass = wharfTrees.classes.length;
   const ballparkPalms = BALLPARK_TREES.map(([id, x, z, , height]) => [id, x, z, fanClass, height]);
   // Rincon Park by Harrison: crown widths from SF's 2025 8 cm orthophoto.
@@ -413,7 +415,8 @@ function prepareTables({ streetTrees, rawMarkings, rawFurniture, rawSigns, rawLa
   // Filter after local additions and corrections, before both rendering and collision indexing.
   const clearTreeSite = createTreeClearance(roads, markings, (x, z) => meshGroundHeight(world, x, z));
   trees.trees = trees.trees.filter(row => clearStreetTree(clearTreeSite, row, trees.classes));
-  const props = propsFromStreetDetail({ furniture, trees, signs });
+  // The Presidio's forest is drawn by its own module (presidio/forest.js); here its trunks stop a car.
+  const props = propsFromStreetDetail({ furniture, trees: hasForest() ? { ...trees, trees: [...trees.trees, ...forestProps()] } : trees, signs });
   return { lawns, trees, markings, furniture, signs, props, clearTreeSite, intersections: makeIntersections(roads, signals, markings, furniture) };
 }
 

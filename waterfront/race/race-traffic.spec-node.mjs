@@ -3,7 +3,7 @@
 // one-lane pinch are kept clear, and traffic gives way to the racing cars.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { leavesForRace, yieldToRacers, courseKeepOut, COURSE_KEEP_OUT, RACE_TRAFFIC } from './race-traffic.mjs';
+import { leavesForRace, yieldToRacers, courseKeepOut, raceKeepOut, gridKeepOut, clearKeepOut, COURSE_KEEP_OUT, RACE_TRAFFIC } from './race-traffic.mjs';
 
 const north = { start: 36, finish: 5954, north: true };
 const cars = Array.from({ length: 200 }, (_, i) => ({ id: 'traffic-' + i }));
@@ -105,4 +105,14 @@ test('a course that starts or ends near its route\'s ends keeps to the route; a 
   assert.ok(zones.every((k) => k.r === K.min + K.margin));
   const bare = courseKeepOut({ start: 20, finish: 480, route: { at: (s) => ({ x: 0, z: -s }) } });
   assert.ok(-bare.at(-1).z <= 480 + K.after && bare.every((k) => k.r === K.min + K.margin));
+});
+
+test('a big field has its whole course without parked cars, as the opening race; eight cars only their grid and the stretches the course names', () => {
+  const course = { ...straight(2600, 11), clear: [[576, 624]] }, slots = Array.from({ length: 24 }, (_, i) => ({ s: 100 + 7 * Math.floor(i / 4) }));
+  assert.deepEqual(raceKeepOut(course, slots, true), courseKeepOut(course));
+  assert.deepEqual(raceKeepOut({ ...course, opening: true }, slots), courseKeepOut(course));
+  const few = raceKeepOut(course, slots.slice(0, 8));
+  assert.deepEqual(few, [...gridKeepOut(course, slots.slice(0, 8)), ...clearKeepOut(course)]);
+  // (a car in the parked row, 4.4 m off the middle, 400 m on)
+  assert.ok(covered(raceKeepOut(course, slots, true), 4.4, -500) && !covered(few, 4.4, -500) && covered(few, 4.4, -700));
 });

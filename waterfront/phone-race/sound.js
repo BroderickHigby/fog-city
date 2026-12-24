@@ -14,24 +14,25 @@ const LEVEL = .5, MUSIC = .7, ENGINE = .7, ROAD = .5, KEY = 'fogcity.phone.sound
 
 export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, quiet = false, stored = false, note = () => {} } = {}) {
   let ctx = null, bus = null, motor = null, music = null, player = null, car = null, song = 0, engine = null, away = false, begun = false, woke = 0, broken = 0, look = null, stood = 0;
-  let on = true;
+  let on = true, place = 0, lost = -1;
   try { on = localStorage.getItem(KEY) !== '0'; } catch { /* storage is optional */ }
   const level = () => (on && !quiet ? LEVEL : 0), play = () => player.play().catch(() => {});
   /** On an iPhone and iPad a game with songs stops the music of other apps. A silent one must not. */
   const share = () => { if (navigator.audioSession) navigator.audioSession.type = quiet ? 'ambient' : 'auto'; };
   /**
-   * The radio goes round and round. A quiet one is not `muted`: WebKit on iOS finds no sound in a muted player, takes the song for
-   * over and starts it again, 350 times a second. `level()` makes it quiet.
+   * The radio goes round and round. A quiet one is not `muted`: in the iPhone simulator WebKit finds no sound in a muted player,
+   * takes the song for over and starts it again, 350 times a second. `level()` makes it quiet.
    */
   function addRadio() {
     player = new Audio(); player.loop = true; player.preload = stored ? 'auto' : 'none';
     ctx.createMediaElementSource(player).connect(music); music.connect(bus); music.gain.value = MUSIC * songs[0].loud;
     player.addEventListener('timeupdate', () => {
+      if (!player.error) place = player.currentTime; // (a player whose file broke off may say 0)
       const now = Math.max(0, songs.filter(({ from }) => player.currentTime >= from).length - 1);
       if (now !== song) { song = now; music.gain.value = MUSIC * songs[now].loud; }
     });
     player.addEventListener('error', () => { // (a visitor's connection broke: on from the same place, a few times)
-      const at = player.currentTime;
+      const at = place === lost ? 0 : place; lost = place; // (twice at the same place: from the start, not every server can give a part of a file)
       if (player.src && broken++ < 5) setTimeout(() => { player.src = radio; player.currentTime = at; if (begun && on && !away) play(); }, 4000);
     });
     const heard = [], from = performance.now();

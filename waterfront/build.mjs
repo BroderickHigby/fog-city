@@ -2,6 +2,7 @@
 // the parent game. Build into a fresh folder, then put its index in service last.
 import { build } from 'vite';
 import { deferRenderer } from './menu-starts/defer.mjs';
+import { execFileSync } from 'node:child_process';
 import { gzipSync, brotliCompress, constants as zlibConstants } from 'node:zlib';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
@@ -16,9 +17,6 @@ import { DEFAULT_CAR, PLAYER_CARS } from './player-car.mjs';
 import { startingWeatherFor } from './art/presets.js';
 import { sizeOpeningPlan, wireSize } from './load-time/opening-plan.mjs';
 import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
-import { appStoreAssets, appStoreModules, appStorePages, markAppStoreSite } from './app-store/edition.mjs';
-import { fictionalSigns } from '../scripts/qa/apple/fictional-signs.mjs';
-import { rewriteShopDirectory } from '../scripts/qa/apple/fictional-shops.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -26,15 +24,16 @@ import { existsSync } from 'node:fs';
 
 const root=fileURLToPath(new URL('.',import.meta.url));
 const args = process.argv.slice(2);
-const unknown = args.find(arg => arg.startsWith('-') && !['--public-release','--check-host-limits','--app-store'].includes(arg));
+const unknown = args.find(arg => arg.startsWith('-') && !['--public-release','--check-host-limits','--small-race'].includes(arg));
 if (unknown) throw Error('Unknown waterfront build option: ' + unknown);
 const release = args.includes('--public-release');
 const paths = args.filter(arg => !arg.startsWith('-'));
 const checkHost = args.includes('--check-host-limits');
 if (checkHost && !release) throw Error('--check-host-limits requires --public-release.');
-// What the apps from the App Store carry: other songs, invented shop names (on the signs in pictures too), no real logos at the ballpark, no downloads (app-store/edition.mjs).
-const appStore = args.includes('--app-store');
-if (appStore && !release) throw Error('--app-store requires --public-release.');
+// The small race for phones (phone-race/) at race/: a test page. No page links to it, and search engines leave it out.
+// Only the website's release asks for it; the Mac app carries the city alone.
+const smallRace = args.includes('--small-race');
+if (smallRace && !release) throw Error('--small-race requires --public-release.');
 if (paths.length > 2) throw Error('Expected an output directory and optional offline map.');
 const [output, offlineMap] = paths;
 if (release && offlineMap) throw Error('The public release accepts only an output directory.');
@@ -52,7 +51,6 @@ const galleries = [
 const hasPhotoArchive = !release && galleries.every(([, , index]) =>
   existsSync(path.join(source, 'landmark-studies', index)));
 const entries = {grid: path.join(root, 'menu-starts/grid.js'), game: path.join(root, 'index.html'), mac: path.join(root, 'mac/index.html'), privacy: path.join(root, 'privacy/index.html'), support: path.join(root, 'support/index.html'), storefrontCredits: path.join(root, 'north-beach/credits.html')};
-if (appStore) delete entries.mac; // (the page that offers the Mac download)
 const links = [];
 if (hasPhotoArchive) {
   for (const [key, directory, , label] of galleries) {
@@ -68,7 +66,6 @@ if (release) {
   const { copyReleaseAssets } = await import('./release-assets.mjs');
   const { BINARY_LIMITS } = await import('../scripts/build-web.ts');
   await copyReleaseAssets(root, source, target, BINARY_LIMITS.maxFileBytes);
-  if (appStore) await appStoreAssets(root, target);
 }
 // Gzip the reversible filters at build time. Leave the original files in
 // city-assets for old pages, unsupported browsers and independent retries.
@@ -152,9 +149,8 @@ await build({
   define: {
     __OPENING_CAB__: JSON.stringify(await writeOpeningCab(path.join(outDir, 'assets'))),
     __GRID_FLEET__: JSON.stringify(await writeGridFleet(source, path.join(outDir, 'assets'))),
-    __APP_STORE__: JSON.stringify(appStore),
   },
-  plugins: [...(appStore ? [appStoreModules(root), appStorePages(), fictionalSigns()] : []), {
+  plugins: [{
     name: 'packed-walking-dog',
     enforce: 'pre',
     resolveId(id, importer) {
@@ -356,14 +352,21 @@ await build({
 });
 const home = path.join(outDir, 'index.html');
 await fs.writeFile(home, deferRenderer(await fs.readFile(home, 'utf8')));
-if (appStore) {
-  console.log('Shops with an invented name:', rewriteShopDirectory(outDir));
-  await markAppStoreSite(outDir, root);
-} else await fs.copyFile(path.join(root, 'mac/Fog-City.webloc'), path.join(outDir, 'mac/Fog-City.webloc'));
+await fs.copyFile(path.join(root, 'mac/Fog-City.webloc'), path.join(outDir, 'mac/Fog-City.webloc'));
+if (smallRace) {
+  const race = path.join(outDir, 'race'), page = path.join(race, 'index.html'), canonical = /<link rel="canonical"[^>]*>/;
+  execFileSync(process.execPath, [path.join(root, 'phone-race/build.mjs'), race, '--web'], { stdio: 'inherit' });
+  const html = await fs.readFile(page, 'utf8');
+  if (!canonical.test(html)) throw Error('The page of the small race has changed: no place to say that it is a test page');
+  await fs.writeFile(page, html.replace(canonical, '<meta name="robots" content="noindex" />'));
+}
 if (checkHost) {
   const { checkHostLimits, BINARY_LIMITS } = await import('../scripts/build-web.ts');
   const report = checkHostLimits(outDir, BINARY_LIMITS);
-  if (report.problems.length) throw Error(report.problems.join('\n'));
+  // (The small race has all its songs in one file: phone-race/songs.mjs. A player takes such a file piece by piece while it plays,
+  // so nobody waits for it, and only what the hosts can carry counts. The smallest of them, Cloudflare, stops at 25 MiB a file.)
+  const problems = report.problems.filter((it) => !(Number(/^race\/assets\/radio-[\w-]+\.mp3: (\d+) bytes, over/.exec(it)?.[1]) <= 25 * 2 ** 20));
+  if (problems.length) throw Error(problems.join('\n'));
   console.log(`Waterfront host limits passed (${report.files} files, ${report.totalBytes} bytes).`);
 }
 if (!release) {

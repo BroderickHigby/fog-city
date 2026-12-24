@@ -83,7 +83,7 @@ export const DAX_DRIVE = Object.freeze({
    * (`alongside` toward a car beside him). Boxed in: he backs up at `backSpeed` m/s, the nose swung
    * `backAngle` rad toward the way round, for at most `reverseS` s or `backMost` m.
    */
-  path: Object.freeze({ step: 2.5, ahead: 30, extra: 14, clear: .35, carClear: .15, corner: .4, wall: .55, tight: .05, person: 2.4, offRoad: 3.2, offCost: 3, stepAcross: .6,
+  path: Object.freeze({ step: 2.5, ahead: 30, extra: 14, clear: .35, carClear: .15, corner: .4, wall: .55, tight: .05, person: 2.4, nearer: .1, offRoad: 3.2, offCost: 3, stepAcross: .6,
     rate: 2.2, alongside: .8, turnRadius: 5.5, reverseS: 2.6, reverseMin: .6, backLeast: 1.5, backMost: 4.5, commit: 1.2, slowTry: 8, lookClose: 3.5, rampLock: 1.4, backSpeed: 2.5, backAngle: .45, boxed: 9 }),
   /** Racing the player (race plan 2.3: "It never yields to the player. It covers the inside one time per straight"). */
   race: Object.freeze({
@@ -293,7 +293,18 @@ function roadAt(route, s) {
 function withinReach(ctx, near, c, length, across) {
   const W = DAX_DRIVE.path, far = length + across + 12 + CAR.halfLength + W.person;
   const close = (q) => (q.x - c.x) ** 2 + (q.z - c.z) ** 2 < (far + (q.r ?? .3)) ** 2;
-  return { ...ctx, obstacles: (ctx.obstacles ?? []).filter((q) => !q.person && !q.dax && close(q)), people: (ctx.people ?? []).filter(close), road: { s: near.s, at: [] } };
+  let people = (ctx.people ?? []).filter(close);
+  // (a person nearer than `person` m does not shut in a car that was pushed off the road: he drives off, and comes no nearer)
+  if (people.length && Math.abs(near.d) > ctx.route.street(near.s).width / 2 - .3) {
+    const road = roadAt(ctx.route, near.s);
+    people = people.map((q) => {
+      let now = Infinity;
+      for (let k = -1; k <= 1; k++) now = Math.min(now, Math.hypot(c.x + road.fx * o * k - q.x, c.z + road.fz * o * k - q.z));
+      const touch = CAR.halfWidth + (q.r ?? .3);
+      return { ...q, reach: clamp(now - W.nearer, touch + W.nearer, touch + W.person) };
+    });
+  }
+  return { ...ctx, obstacles: (ctx.obstacles ?? []).filter((q) => !q.person && !q.dax && close(q)), people, road: { s: near.s, at: [] } };
 }
 /** How fast his line moves across at speed v (m/s): the path test and the line itself use the same. */
 const acrossRate = (v) => Math.max(DAX_DRIVE.path.rate, .1 * v);
@@ -328,7 +339,7 @@ function pathRoom(ctx, near, v, to, length, shapes, margin, slope = 0) {
     }
     // (a person on the road stops him (speedCaps): he never steers round one; off the carriageway he keeps well clear)
     if (Math.abs(off) > half - .3) for (const q of people) {
-      const reach = CAR.halfWidth + (q.r ?? .3) + W.person, x = q.x - p.x, z = q.z - p.z;
+      const reach = q.reach ?? CAR.halfWidth + (q.r ?? .3) + W.person, x = q.x - p.x, z = q.z - p.z;
       for (let k = -1; k <= 1; k++) if ((fx * o * k - x) ** 2 + (fz * o * k - z) ** 2 < reach * reach) return ds;
     }
   }
@@ -550,10 +561,12 @@ function speedCaps(d, near, ctx, block, v, round = false) {
   }
   const c = d.car, fx = Math.sin(c.heading), fz = -Math.cos(c.heading), rx = -fz, rz = fx;
   // (a walker on the sidewalk held the outer car of the front row at the start, and the whole field stood behind it)
-  const onRoad = Math.abs(near.d) < ctx.route.street(near.s).width / 2 && Math.abs(wrap(c.heading - ctx.route.at(near.s).heading)) < DAX_DRIVE.person.straight;
+  const inside = Math.abs(near.d) < ctx.route.street(near.s).width / 2, onRoad = inside && Math.abs(wrap(c.heading - ctx.route.at(near.s).heading)) < DAX_DRIVE.person.straight;
   for (const q of ctx.people ?? []) {
     const ox = q.x - c.x, oz = q.z - c.z, along = ox * fx + oz * fz, across = ox * rx + oz * rz;
-    if (onRoad && pastCurb(ctx.route, near.s + along, q)) continue;
+    // (off the road only someone ahead of his bumper is in his way. Pushed onto the sidewalk by the field, a car stood for up to
+    // 9 s beside a walker at its door, or in front of one behind it)
+    if ((onRoad || (!inside && (Math.abs(across) > CAR.halfWidth || along < 0))) && pastCurb(ctx.route, near.s + along, q)) continue;
     if (Math.hypot(ox, oz) < DAX_DRIVE.person.hold + CAR.halfLength && v < DAX_DRIVE.person.slow) hold = 'person';
     // (far enough ahead to stop short of a person at the speed he has: his braking and 15 m)
     if (along < -1 || along > Math.max(60, v * v / (2 * DAX_DRIVE.person.brake) + 15) || Math.abs(across) > DAX_DRIVE.person.half + CAR.halfWidth) continue;

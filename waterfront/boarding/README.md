@@ -4,11 +4,26 @@ The fare gets into and out of the waterfront cab through the curbside rear door,
 motion on one body. This folder is render-only, plus a pure timeline the passenger's state
 machine can read. It owns `waterfront/boarding/`.
 
-## Convertible pickup
+## Open cars: through the door
 
-The passenger braces one palm on the closed rear door, pushes off, tucks both feet over the beltline and settles into the rear passenger seat. The pickup plays in about 2.1 seconds. At drop-off the rider swivels toward the curb, pushes off the closed beltline, swings the free arm, tucks both shoes, lands with bent knees and steps away. The exit plays in about 1.85 seconds. The chase view begins moving to the curb side during the approach. Players can still control the camera during the pickup. The same passenger and seat handoff are used in manual driving and Ride Along.
+The game's taxi is open, and so are the two-seat cars. Their fare gets in and out through the real door on the curb
+side: the rear one of a four-seat car (`door_RR`), the front one of a two-seat car (`door_FR`, when the cabin has
+`frontRight`). One continuous move at the speed of a person: 3.4 s in, 3.1 s out (`door-times.mjs`).
 
-At the door, the walking body stays visible until the matching seated rig has finished loading. If its asset fails, the pickup clears and the rider walks away. A later fare can request the model again. The sedan uses the hinged-door sequence below.
+- In: the hand takes the handle and pulls, the door swings out on its hinge, the rider walks into the opening, turns
+  the back to the seat, sits, takes one leg in and then the other over the sill, and pulls the door shut by its card.
+- Out: a push on the door, the legs out over the sill, up, out past the door's rear edge with a hand on its top, which
+  brings it round and shuts it, and a turn toward the curb.
+
+`door-move.mjs` makes the points and the key poses from the car itself: the hinge, the swing, the door's length, the
+sill (`driver-door/script.mjs` `layout()`, read by `readDoors()`) and the seat's hip. So a new car needs no numbers here,
+only a `door_*` node with `hingeAxis`, `openAngle` and `sillY`, as the driver's door does. `cab.doorMove` holds the
+stance, the exit and the headings for the walker; after a change of the fare car call `promenade.setDoorMove()`.
+
+The chase view goes to the curb side during the approach. With a parked car in the way (`occupied` in `cameraHint`) it
+looks over that car. Players can still turn the camera.
+
+At the door, the walking body stays visible until the matching seated rig has finished loading. If its asset fails, the pickup clears and the rider walks away. A later fare can request the model again. A car with a roof (`cab.glb`) uses the longer sequence below, which ducks under it.
 
 ## What the rider does
 
@@ -40,7 +55,8 @@ takes over at `ALIGHT.exit` and blends out of the rider's last pose.
 | `script.mjs` | The timeline: stance and exit points, times, the door fraction, events, the grip points on the door | no |
 | `choreography.mjs` | Key poses (hips, facing, spine, head, feet, hands) and their monotone cubic interpolation | no |
 | `pose.mjs` | The solver on the Rocketbox skeleton: pose snapshots, two-bone IK for the legs and arms, the reach and headroom assists | yes |
-| `index.js` | `createBoarding({occupants, door})`, which `vehicle.js` exposes as `cab.boarding` | yes |
+| `door-times.mjs`, `door-move.mjs` | The move of an open car: times and door angle; points and key poses made from the car | no |
+| `index.js` | `readDoorMove(model, cabin)` and `createBoarding({occupants, door, move})`, which `vehicle.js` exposes as `cab.boarding` | yes |
 | `handoff.mjs` | The walker's pose into the boarding and the alighting's pose back to the walker (`promenade/view.js`) | yes |
 | `boarding.spec-node.mjs` | The test, on the real `cab.glb` and the eight real rider GLBs | yes |
 
@@ -106,7 +122,8 @@ checks these points:
 - No limb segment (the spine, thighs, shins, feet, upper arms and forearms) goes through the cab
   or the swinging door by more than 3 cm. Exceptions are the cushion, the seat back and the
   armrest, which may take a press of up to 12 cm.
-- No vertex moves more than 16 cm in one 1/30 s step.
+- No vertex moves more than 16 cm in one 1/30 s step (an open car: 21.5 cm, a hand that lets go of the door).
+- An open car's move passes the same checks on the taxi and on two two-seat cars.
 - The same time gives the same pose.
 
 ## Limits

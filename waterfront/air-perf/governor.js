@@ -29,6 +29,7 @@ import { saveCrowdMemory } from '../../src/render/crowd-avatar-compact.ts';
 import { installShadowProxies } from './shadow-proxy.js';
 import { AIR_LITE } from './lite.js';
 import { installHiddenMatrixSkip } from './hidden-matrix.js';
+import { installSameWriteSkip } from './same-writes.mjs';
 import { sizeHandheld } from './handheld-frame.js';
 import { deliveryStats } from './deliveries.js';
 import { installFastSkinnedSphere } from '../../src/render/skinned-points.ts';
@@ -132,6 +133,7 @@ export function installAirPerf({ renderer, look }) {
   const shadowProxies = installShadowProxies({ renderer, enabled: AIR_LITE && params.get('shadowProxy') !== '0' });
   installFastSkinnedSphere();
   const hiddenSkip = installHiddenMatrixSkip({ enabled: AIR_LITE && params.get('hiddenSkip') !== '0' }); // air-perf 3
+  installSameWriteSkip({ enabled: params.get('sameWrites') !== '0' }); // (texts and hidden states that did not change)
   // What is still arriving for the picture on screen (air-perf/ready.js): a short reason, or null.
   state.busy = () => (textureGate.waiting > 0 ? 'textures' : (shaderGate.busy?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().inflight ?? 0) > 0 ? 'files' : null);
   // What is still arriving near the viewer (a start waits for this: ready.js), as busy() is for everything.

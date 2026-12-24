@@ -15,7 +15,7 @@ export const SHADE_MARGIN = 1.3;
 const SIDE = .85, GAP = .2, CORNER = .35; // height of the body side, of the floor over the road, corner radius (m)
 
 /** The part of the light on a sunlit road that comes from the sky and not from the sun or moon. */
-export const SKY_SHARE = Object.freeze({ clear: .4, morning: .45, dusk: .6, 'blue-hour': .85, night: .9, fog: .9 });
+export const SKY_SHARE = Object.freeze({ clear: .4, morning: .45, golden: .5, dusk: .6, 'blue-hour': .85, night: .9, fog: .9 });
 const share = { value: SKY_SHARE.clear };
 export function setShadeWeather(weather) { share.value = SKY_SHARE[weather] ?? SKY_SHARE.clear; }
 

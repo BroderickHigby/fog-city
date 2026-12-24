@@ -16,7 +16,7 @@ import { ContactShadows } from '../../src/render/contact-shadows.ts';
 import { passCullFor } from '../../src/render/pass-cull.ts';
 import { solvePose, clamp, rand } from './rig.mjs';
 import { ACTIVITIES, castGroup } from './activities.mjs';
-import { placeGroups, liveCaps, BANDSHELL, STAGE } from './places.mjs';
+import { PLAN, placeGroups, liveCaps, BANDSHELL, STAGE } from './places.mjs';
 import { reactTo, reactionPose } from './react.mjs';
 import { Figures, lookFor } from './figures.js';
 import { Props } from './props.js';
@@ -39,8 +39,8 @@ export function parkLife(scene, ground, dt, camera, state = {}) {
 
 export function createParkLife(scene, ground) {
   const root = new T.Group(); root.name = 'park life'; scene.add(root);
-  const groups = placeGroups().map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));
-  const panhandle = createPanhandle(scene, ground);
+  const quality = new URLSearchParams(globalThis.location?.search ?? '').get('quality');
+  const groups = placeGroups(PLAN, { low: quality === 'low' }).map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));
   let figures = null, props = null, shadows = null, near = null, awake = false, frame = 0;
   const stats = { live: 0, people: 0, near: 0, creatures: 0, props: 0, ms: 0 };
   const lamps = { on: false };
@@ -51,6 +51,7 @@ export function createParkLife(scene, ground) {
   let pretend = null;
   // low quality mode (?quality=low, as main.js decides it) halves the live groups and the skinned bodies
   const low = params.get('quality') === 'low', caps = liveCaps(low);
+  const panhandle = createPanhandle(scene, ground, { low });
 
 
   const support = (g, x, z) => g.stage ? g.stageY

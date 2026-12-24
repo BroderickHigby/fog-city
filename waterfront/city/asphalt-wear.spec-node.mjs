@@ -4,7 +4,7 @@ import { ShaderLib } from 'three';
 import { loadSurfaceTextures } from '../../src/render/surface-textures.ts';
 import { installCityAir } from '../city-air/shaders.js';
 import { installRoadPatch } from '../wet-pavement/shader.js';
-import { createCityMaterials } from './surface.js';
+import { createCityMaterials, WEATHER_LOOKS } from './surface.js';
 import { AGED } from './asphalt-wear.mjs';
 
 function compile(material) {
@@ -81,8 +81,30 @@ test('old roads are lighter than new blacktop at every level, can be turned off,
     assert.notEqual(low.shared[name].customProgramCacheKey(), plain.shared[name].customProgramCacheKey());
   }
   assert.doesNotMatch(compile(low.shared.ground), /fcAged/);
-  // The curve itself: fresh blacktop (5 to 7 percent) comes out at 12 to 17, in the same order, less far apart.
+  // The curve itself: fresh blacktop (5 to 7 percent) comes out at 8 to 11, in the same order, less far apart.
   const aged = l => AGED.to * (l / AGED.from) ** AGED.contrast;
-  assert.ok(aged(0.05) > 0.12 && aged(0.07) < 0.17 && aged(0.05) < aged(0.07));
+  assert.ok(aged(0.05) > 0.08 && aged(0.07) < 0.115 && aged(0.05) < aged(0.07));
   assert.ok(aged(0.075) / aged(0.0375) < 1.6);
+});
+
+test('a soaked old road goes dark and flat, fog and dry weather leave it alone, and the grain is softened', t => {
+  const full = createCityMaterials(), low = createCityMaterials({ streetWear: false });
+  t.after(() => { full.dispose(); low.dispose(); });
+  const step = x => { const v = Math.min(1, Math.max(0, (x - AGED.soak[0]) / (AGED.soak[1] - AGED.soak[0]))); return v * v * (3 - 2 * v); };
+  assert.equal(step(WEATHER_LOOKS.clear.wet), 0);
+  assert.equal(step(WEATHER_LOOKS.fog.wet), 0);
+  assert.equal(step(WEATHER_LOOKS.dusk.wet), 1);
+  assert.ok(AGED.wetContrast > AGED.contrast, 'cracks and patches stay visible in the dark');
+  assert.ok(AGED.soaked < 1 && AGED.grain < AGED.contrast);
+  for (const city of [full, low]) {
+    const src = compile(city.shared.roadUv);
+    assert.equal(src.match(/float fcToneL =/g)?.length, 1);
+    assert.ok(src.indexOf('float fcToneL') < src.indexOf('vec3 fcAged'), 'the tone is read before the grain');
+    assert.match(src, /mix\( normal, nonPerturbedNormal, mix\( 0\.5, 1\.0, fcAgeSoak \) \* fcAgeAmt \)/);
+  }
+  const gloss = src => /roughnessFactor \*= 1\.0 - 0\.4 \* fcAgeSoak;/.test(src);
+  assert.ok(gloss(compile(full.shared.roadUv)));
+  assert.ok(!gloss(compile(low.shared.roadUv)), 'no extra shine at Low');
+  const held = src => /0\.85 \* fcWetAmt \);\s+roughnessFactor = max\( roughnessFactor, 0\.56 \* fcAgeSoak \);/.test(src);
+  assert.ok(held(compile(low.shared.roadUv)) && !held(compile(full.shared.roadUv)), 'the sun spot is held back at Low only');
 });

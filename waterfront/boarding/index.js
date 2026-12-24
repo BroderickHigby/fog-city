@@ -4,11 +4,12 @@
 // passenger's state machine, so the door the sim waits for is the door the hand pulls.
 //
 //   import {createBoarding} from './boarding/index.js';             // vehicle.js creates it:
-//   const boarding=createBoarding({occupants,door});               // cab.boarding
+//   const move=readDoorMove(model,cabin);                          // an open car: its own door
+//   const boarding=createBoarding({occupants,door,move});          // cab.boarding
 //   // each frame, after promenade.draw(...) and before cab.occupants.update(...):
 //   cab.boarding.update(dt,{id,mode,t,groundY,handoff});
 //
-// mode: 'board' | 'alight' | null; t: seconds into it (the state machine's sim time); groundY: the
+// mode: 'door-in' | 'door-out' (door-move.mjs), 'board' | 'alight' (the sedan) or null; t: seconds into it (the state machine's sim time); groundY: the
 // world height of the ground under the rider (optional; default the cab's tyre plane); handoff: the
 // promenade's passenger handoff (promenade.group.userData.passengerHandoff), so the walker's last
 // pose flows into the boarding and the alighting's last pose flows back into the walker.
@@ -16,6 +17,10 @@
 import * as T from 'three';
 import { BOARD, ALIGHT, DOOR, GRIPS, doorPoint, doorDirection, doorFor, boardPhase, alightPhase } from './script.mjs';
 import { keysFor, segment, monotone, scalar, toesAt } from './choreography.mjs';
+import { doorInKeys, doorOutKeys, doorMove } from './door-move.mjs';
+import { readDoors } from '../driver-door/index.js';
+import { sample } from '../driver-door/choreography.mjs';
+import { createFrame, applySample } from '../driver-door/frame.mjs';
 import { createRiderRig, solveFrame, readPose, palmPoint } from './pose.mjs';
 
 export { BOARD, ALIGHT, DOOR, GRIPS, boardDoor, alightDoor, doorFor, boardPhase, alightPhase, crossed } from './script.mjs';
@@ -26,8 +31,12 @@ export const BLEND_IN_S = 0.3;
 const SEAT_EDGE = Object.freeze({ p: [0.5, 0.418, 0.62], x: [-0.75, 0, -0.66], y: [0, -1, 0] });
 /** Suggested chase-camera orbit (the `look` argument of chase.js) while boarding or alighting. */
 export const CAMERA_HINT = Object.freeze({ yaw: -0.55, pitch: -0.06 });
-// A side-on, slightly elevated view keeps both feet and the closed door in silhouette.
-const VAULT_CAMERA = Object.freeze({ yaw:-1.15, pitch:.095, subject:Object.freeze([.83, .90, .78]) });
+// Beside an open car: side-on and a little high, so the door, both feet and the seat stay in view.
+const DOOR_CAMERA = Object.freeze({ yaw: -1.15, pitch: 0.095, subject: Object.freeze([0.83, 0.90, 0.78]) });
+/** The same view from above a car that is parked between the eye and the door. */
+const DOOR_CAMERA_OVER = Object.freeze({ ...DOOR_CAMERA, pitch: 0.62 });
+/** Where the eye of DOOR_CAMERA stands beside the car: metres right of its center and behind it, and the points on the way there. */
+const EYE_PATH = Object.freeze([[5.0, 2.2], [3.9, 1.8], [2.8, 1.45]]);
 
 const smooth = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const V = (a) => new T.Vector3(a[0], a[1], a[2]);
@@ -57,12 +66,23 @@ function fromGround(G, x, h, z, out) {
 }
 
 /**
- * Options: occupants (createOccupants' result; required), door (cab.glb's door_RR node: the hand
- * follows the door as drawn; optional, else the script's fraction).
+ * The door move of a car model (`model`: its GLB scene, `cabin`: its extras.cabin), or null: a car
+ * with a roof keeps the sedan's sequence below, which ducks under it.
  */
-export function createBoarding({ occupants, door = null } = {}) {
+export function readDoorMove(model, cabin) {
+  if (cabin?.bodyStyle !== 'convertible') return null;
+  const seat = cabin.frontRight ?? cabin.rearRight;
+  return doorMove(readDoors(model, { R: cabin.frontRight ? 'door_FR' : 'door_RR' }).R, seat?.hip);
+}
+
+/**
+ * Options: occupants (createOccupants' result; required), door (cab.glb's door_RR node: the hand
+ * follows the door as drawn; optional, else the script's fraction), move (readDoorMove(): the modes
+ * 'door-in' and 'door-out').
+ */
+export function createBoarding({ occupants, door = null, move = null } = {}) {
   if (!occupants?.claimRider) throw TypeError('createBoarding needs the occupants module (claimRider)');
-  let claimed = null, claimedId = null, claimedMode = null, rig = null, from = null, lastT = 0, lastFrame = null, disposed = false;
+  let claimed = null, claimedId = null, claimedMode = null, rig = null, from = null, lastT = 0, lastFrame = null, disposed = false, doorView = null, doorViewOut = false;
   const G = { heading: 0, origin: new T.Vector3(), inv: new T.Matrix4(), groupQ: new T.Quaternion(), upright: new T.Quaternion() };
   const tmp = { hips: [], feet: { L: [], R: [] } };
   const frame = {
@@ -71,10 +91,27 @@ export function createBoarding({ occupants, door = null } = {}) {
     hands: { L: { w: 0, curl: 0, p: new T.Vector3(), x: new T.Vector3(), y: new T.Vector3() }, R: { w: 0, curl: 0, p: new T.Vector3(), x: new T.Vector3(), y: new T.Vector3() } },
   };
   const _p = new T.Vector3(), _q = new T.Vector3(), _inv = new T.Matrix4(), arr = [0, 0, 0], arr2 = [0, 0, 0];
+  // The move through an open car's own door: its keys and the claimed rider's measures.
+  const doorFrame = createFrame(G.upright), NO_OFFSET = new T.Vector3();
+  let moveKeys = null, metrics = null;
+  const ground = (x, h, z) => fromGround(G, x, h, z, _p).toArray();
+  function measure() {
+    const sp = rig.standParams, st = rig.seatParams;
+    return { hipH: sp.hipH, ankleH: sp.ankleH, hipXZ: [sp.hipXZ.x, sp.hipXZ.y], standFeet: { L: sp.feet.L.toArray(), R: sp.feet.R.toArray() },
+      seatHip: st.hip.toArray(), seatFeet: { L: st.feet.L.toArray(), R: st.feet.R.toArray() } };
+  }
+  /** Where the walker stands beside the car now (the move starts from that very point), as a side-frame stance. */
+  function walkerStance(last) {
+    if (!last) return undefined;
+    const e = last.matrixWorld.elements, dx = e[12] - G.origin.x, dz = e[14] - G.origin.z, c = Math.cos(G.heading), s = Math.sin(G.heading);
+    const lay = move.layout, turn = Math.atan2(-e[8], e[10]) - G.heading;
+    return { u: lay.sx * (dx * c + dz * s), z: -dx * s + dz * c, out: lay.sx * Math.atan2(Math.sin(turn), Math.cos(turn)) };
+  }
+  const isDoorMove = (mode) => mode === 'door-in' || mode === 'door-out';
 
   /** The door fraction as drawn (the node), or the script's. */
   function doorNow(mode, t) {
-    if (door && Number.isFinite(door.rotation.y)) return door.rotation.y / DOOR.openAngle;
+    if (door && Number.isFinite(door.rotation.y)) return door.rotation.y / (door.userData.openAngle || DOOR.openAngle);
     return doorFor(mode, t) ?? 0;
   }
   function hipsOf(k, out) {
@@ -92,14 +129,7 @@ export function createBoarding({ occupants, door = null } = {}) {
   function footOf(k, s, out) {
     const f = k.feet[s], sp = rig.standParams;
     if (f.ref === 'ground') {
-      if (!f.toeDown) return fromGround(G, f.x, sp.ankleH, f.z, out);
-      // Pivot about the planted toe. Each rig's ankle rises and travels forward
-      // by its own shoe length as its heel peels away from the pavement.
-      const pitch = sp.toePitch - f.toeDown;
-      const forward = sp.toeLength * (Math.cos(sp.toePitch) - Math.cos(pitch));
-      const rise = sp.toeLength * (Math.sin(sp.toePitch) - Math.sin(pitch));
-      const yaw = (k.toes ?? k.yaw) + (s === 'R' ? .12 : -.12);
-      return fromGround(G, f.x + forward * Math.sin(yaw), sp.ankleH + rise, f.z - forward * Math.cos(yaw), out);
+      return fromGround(G, f.x, sp.ankleH, f.z, out);
     }
     if (f.ref === 'stand') {
       const c = Math.cos(k.yaw), sn = Math.sin(k.yaw), a = sp.feet[s];
@@ -113,15 +143,6 @@ export function createBoarding({ occupants, door = null } = {}) {
     // the knee: the solver puts the palm on the posed knee (pose.mjs)
     if (at === 'knee') { if (k == null) h.knee = true; return true; }
     if (k == null) h.knee = false;
-    if (at === 'counterbalance') {
-      // The free left arm swings away from the planted palm as the hips turn.
-      const angle = frame.yaw, sn = Math.sin(angle), cs = Math.cos(angle);
-      _p.set(.30*sn - .53*cs, .53, -.30*cs - .53*sn).add(frame.hips);
-      _q.set(sn, -.25, -cs).normalize();
-      if (k == null) { h.p.copy(_p); h.x.copy(_q); h.y.set(0,-1,0); }
-      else { h.p.lerp(_p,k); h.x.lerp(_q,k); h.y.lerp(_p.set(0,-1,0),k); }
-      return true;
-    }
     if (at === 'seatEdge') {
       const sp = SEAT_EDGE;
       if (k == null) { h.p.set(...sp.p); h.x.set(...sp.x); h.y.set(...sp.y); }
@@ -139,6 +160,10 @@ export function createBoarding({ occupants, door = null } = {}) {
 
   /** The targets of `mode` at time t, in the occupants group's frame. */
   function targets(mode, t) {
+    if (isDoorMove(mode)) {
+      moveKeys ??= mode === 'door-in' ? doorInKeys(move.layout) : doorOutKeys(move.layout);
+      return applySample(doorFrame, sample(moveKeys, t, metrics ??= measure(), ground), move.layout, doorNow(mode, t), NO_OFFSET);
+    }
     const keys = keysFor(mode), seg = segment(keys, t), n = keys.length;
     while (tmp.hips.length < n) { tmp.hips.push(new T.Vector3()); tmp.feet.L.push(new T.Vector3()); tmp.feet.R.push(new T.Vector3()); }
     for (let i = 0; i < n; i++) { hipsOf(keys[i], tmp.hips[i]); footOf(keys[i], 'L', tmp.feet.L[i]); footOf(keys[i], 'R', tmp.feet.R[i]); }
@@ -153,7 +178,6 @@ export function createBoarding({ occupants, door = null } = {}) {
       const lift = k1.feet[s].lift ?? 0;
       if (lift > 0 && seg.s > 0 && seg.s < 1) foot.ankle.y += lift * Math.sin(Math.PI * seg.s);
       foot.yaw = toes;
-      foot.toeDown = mode === 'vault' ? monotone(keys, keys.map(k => k.feet[s].toeDown ?? 0), seg.i, seg.s) : 0;
     }
     // The sedan passenger clears the roof first, then hops through the open
     // doorway. Both soles and the pelvis travel along the same short arc.
@@ -176,8 +200,6 @@ export function createBoarding({ occupants, door = null } = {}) {
       else if (atB) ok = gripOf(atB, fraction, h);
       if (!ok) h.w = 0;
     }
-    frame.vaultEntry = mode === 'vault';
-    frame.openTop = frame.vaultEntry || mode === 'vault-out';
     frame.upright = G.upright;
     return frame;
   }
@@ -185,11 +207,13 @@ export function createBoarding({ occupants, door = null } = {}) {
   function release() {
     if (!claimed) return;
     occupants.releaseRider();
-    claimed = null; claimedId = null; claimedMode = null; rig = null; from = null; lastFrame = null;
+    claimed = null; claimedId = null; claimedMode = null; rig = null; from = null; lastFrame = null; moveKeys = metrics = null;
   }
 
   return {
     /** True once the rider body for passenger `id` is loaded and can board (gate the 'boarding' state on it). */
+    /** The move through this car's own door (door-move.mjs), or null. */
+    move,
     ready(id) { return !disposed && id != null && occupants.riderReady(id); },
     /** Each frame, after promenade.draw(...) and before cab.occupants.update(...). */
     update(dt, { id = null, mode = null, t = 0, groundY, handoff = null } = {}) {
@@ -204,9 +228,10 @@ export function createBoarding({ occupants, door = null } = {}) {
         claimed = body; claimedId = id; claimedMode = mode;
         rig = createRiderRig(body.root, body.poses);
         from = null;
-        if (mode === 'board' || mode === 'vault') {
+        if (mode === 'board' || mode === 'door-in') {
           // the walker's last drawn pose, carried into this frame
           const last = handoff?.lastWalker(id);
+          if (mode === 'door-in') moveKeys = doorInKeys(move.layout, walkerStance(last));
           if (last) {
             const m = new T.Matrix4().copy(G.inv).multiply(last.matrixWorld), p = new T.Vector3(), q = new T.Quaternion(), s = new T.Vector3();
             m.decompose(p, q, s);
@@ -216,7 +241,7 @@ export function createBoarding({ occupants, door = null } = {}) {
           }
         } else if (handoff) {
           // the alighting's last pose, for the walker that takes over at the exit
-          solveFrame(rig, targets(mode, keysFor(mode).at(-1).t));
+          solveFrame(rig, targets(mode, isDoorMove(mode) ? move.leave.duration : keysFor(mode).at(-1).t));
           const pose = readPose(rig.list, rig.root.position, rig.root.quaternion);
           const world = new T.Matrix4().compose(pose.rootPos, pose.rootQuat, new T.Vector3(1, 1, 1)).premultiply(parent.matrixWorld);
           handoff.seedWalker(id, { names: rig.list.map((b) => b?.name ?? ''), pos: pose.pos, quat: pose.quat, scale: pose.scale, matrixWorld: world });
@@ -228,19 +253,28 @@ export function createBoarding({ occupants, door = null } = {}) {
       solveFrame(rig, f, from && fromW > 0 ? { pose: from.pose, w: fromW } : null);
       lastT = time; lastFrame = f;
     },
-    /** The suggested chase orbit while active ({yaw, pitch}, the `look` of chase.js), else null. */
-    cameraHint(passenger, atDrop = false) {
-      if (passenger?.exitMode === 'vault-out' && (atDrop || passenger.state === 'alighting')) return VAULT_CAMERA;
-      if (claimedMode === 'vault-out') return VAULT_CAMERA;
-      if (claimedMode === 'vault' || passenger?.entryMode === 'vault' && (passenger.state === 'approaching' || passenger.state === 'boarding')) return VAULT_CAMERA;
+    /**
+     * The suggested chase orbit while active ({yaw, pitch}, the `look` of chase.js), else null.
+     * occupied(right, back): whether a parked car covers that point beside the car; asked once for each view.
+     */
+    cameraHint(passenger, atDrop = false, occupied = null) {
+      if (move && (claimed || atDrop || ['approaching', 'boarding', 'exiting', 'alighting'].includes(passenger?.state))) {
+        // (asked again when the rider starts to get out: the car has stopped by then)
+        const out = ['exiting', 'alighting'].includes(passenger?.state);
+        if (out && !doorViewOut) doorView = null;
+        doorViewOut = out;
+        doorView ??= occupied && EYE_PATH.some(([right, back]) => occupied(right, back)) ? DOOR_CAMERA_OVER : DOOR_CAMERA;
+        return doorView;
+      }
+      doorView = null; doorViewOut = false;
       if (passenger && (atDrop || ['approaching', 'exiting', 'alighting'].includes(passenger.state))) return CAMERA_HINT;
       return claimed ? CAMERA_HINT : null;
     },
     /** Read-only state for tests and the perf overlay. */
     info() {
       const out = { mode: claimedMode, id: claimedId, t: lastT, active: !!claimed,
-        phase: claimedMode?.startsWith('vault') ? keysFor(claimedMode)[segment(keysFor(claimedMode), lastT).i].phase : claimedMode === 'board' ? boardPhase(lastT) : claimedMode === 'alight' ? alightPhase(lastT) : null,
-        doorFraction: claimedMode ? doorFor(claimedMode, lastT) : null, doorDrawn: door ? door.rotation.y / DOOR.openAngle : null,
+        phase: isDoorMove(claimedMode) ? moveKeys?.findLast((k) => k.t <= lastT)?.phase ?? null : claimedMode === 'board' ? boardPhase(lastT) : claimedMode === 'alight' ? alightPhase(lastT) : null,
+        doorFraction: claimedMode ? doorFor(claimedMode, lastT) : null, doorDrawn: door ? doorNow(claimedMode, lastT) : null,
         palmGapM: null, handOnHandle: false, assist: rig?.assist ?? null, duck: rig?.duck ?? null };
       if (claimed && lastFrame) {
         out.palmGapM = {};
@@ -249,7 +283,8 @@ export function createBoarding({ occupants, door = null } = {}) {
           // (the palm in the occupants group's frame, where the grip is)
           out.palmGapM[s] = h.w > 0.99 ? palmPoint(rig.bones[s + '_Hand'], _p).applyMatrix4(_inv.copy(occupants.group.matrixWorld).invert()).distanceTo(h.p) : null;
         }
-        out.handOnHandle = claimedMode === 'board' && lastT >= BOARD.events.contact && lastT < 1.8 && (out.palmGapM.R ?? 1) < 0.02;
+        if (claimedMode === 'door-in') out.handOnHandle = lastT >= move.enter.contact && lastT < 0.6 && (out.palmGapM.L ?? 1) < 0.02;
+        else out.handOnHandle = claimedMode === 'board' && lastT >= BOARD.events.contact && lastT < 1.8 && (out.palmGapM.R ?? 1) < 0.02;
       }
       return out;
     },
