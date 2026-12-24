@@ -85,6 +85,10 @@ about one second. Two things make a run take about its game time:
 One game needs 6 to 9 GB of memory under the software renderer, so a 16 GB machine runs one browser at a
 time (`--workers 1`). On a machine with a GPU use `--gpu --draw` to play with every frame drawn.
 
+The browser is Playwright's Chromium. `PLAYTHROUGH_CHANNEL=chrome` plays in the Google Chrome of the machine, the
+browser most players have: the runs on GitHub do that, and the report names the browser and its version.
+`PLAYTHROUGH_CHROMIUM=FILE` names another browser file.
+
 ## What a run is not
 
 - It is not a frame rate test (see `frame-test.mjs` for that) and not a picture test.

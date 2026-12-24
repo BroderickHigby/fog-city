@@ -20,7 +20,18 @@ export function addonScript(file) {
   return `(() => {\nconst pt = window.__pt;\nif (!pt || (pt.addons ??= new Set()).has(${JSON.stringify(name)})) return;\npt.addons.add(${JSON.stringify(name)});\n${readFileSync(where, 'utf8')}\n})();`;
 }
 
-/** The browser: Playwright's Chromium, or the one this machine has (the cloud containers keep theirs in /opt/pw-browsers). */
+/**
+ * The browser file or channel of a run: PLAYTHROUGH_CHROMIUM names a file, PLAYTHROUGH_CHANNEL=chrome asks for the machine's own
+ * Google Chrome (as the nightly run does), else the one the cloud containers keep in /opt/pw-browsers, else Playwright's own.
+ */
+export function whichBrowser(env = process.env, exists = existsSync) {
+  const cloud = '/opt/pw-browsers/chromium';
+  if (env.PLAYTHROUGH_CHROMIUM) return { executablePath: env.PLAYTHROUGH_CHROMIUM };
+  if (env.PLAYTHROUGH_CHANNEL) return { channel: env.PLAYTHROUGH_CHANNEL };
+  return exists(cloud) ? { executablePath: cloud } : {};
+}
+/** Its name for the report: 'Google Chrome 158.0.8127.88', or the Chromium of the tests with its version. */
+export const browserName = (version, env = process.env) => (env.PLAYTHROUGH_CHANNEL === 'chrome' && !env.PLAYTHROUGH_CHROMIUM ? 'Google Chrome ' : 'Chromium for tests ') + version;
 /**
  * The browser for a run. `url`: the game's address. A bot never writes to a hosted service (the leaderboard,
  * the multiplayer rooms, analytics): the browser reaches no host but the game's own and this machine, whatever
@@ -28,11 +39,9 @@ export function addonScript(file) {
  */
 export async function launchBrowser({ gpu = false, headless = true, url = null } = {}) {
   const { chromium } = await import('@playwright/test');
-  const local = process.env.PLAYTHROUGH_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
   return chromium.launch({
     headless,
-    executablePath: local,
-    channel: local ? undefined : process.env.PLAYTHROUGH_CHANNEL || undefined,
+    ...whichBrowser(),
     args: ['--mute-audio', '--no-sandbox', ...hostGuard(url), ...(gpu ? [] : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])],
   });
 }
@@ -398,7 +407,7 @@ export class Session {
     if (lost && steps.every((s) => s.ok)) steps.push({ name: 'The car keeps its numbers', ok: false, error: `A number of the car got lost at ${lost.t} s (${lost.step ?? 'between two steps'})`, detail: lost });
     const failed = steps.filter((s) => !s.ok);
     return {
-      name: this.o.name, scenario: this.o.scenario ?? null, seed: this.o.seed, skill: this.o.skill, slice: this.o.slice, draw: Boolean(this.o.draw), address: this.address ?? null, revision: this.revision ?? null,
+      name: this.o.name, scenario: this.o.scenario ?? null, seed: this.o.seed, skill: this.o.skill, slice: this.o.slice, draw: Boolean(this.o.draw), address: this.address ?? null, revision: this.revision ?? null, browser: this.o.browserName ?? null,
       result: failed.length ? 'fail' : 'pass', failedSteps: failed.map((s) => s.name), stopped: this.stopped,
       bootSeconds: this.bootSeconds ?? null, simSeconds: +this.simNow().toFixed(1), wallSeconds: +((Date.now() - this.started) / 1000).toFixed(1),
       steps, findings: this.findings, covered: this.coveredWords(), errors: dedupe(this.errors), pictures: this.pictures,

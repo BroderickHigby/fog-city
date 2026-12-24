@@ -23,7 +23,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFi
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Session, launchBrowser } from './session.mjs';
+import { Session, browserName, launchBrowser } from './session.mjs';
 import { covered, coveredLine, summarize, markdown } from './report.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -140,7 +140,7 @@ async function playOne(job, o, url, log) {
   const started = Date.now();
   try {
     browser = await launchBrowser({ gpu: o.gpu, headless: !o.headed, url });
-    session = new Session(browser, { url, out: path.join(o.out, 'pictures'), name, scenario: job.scenario.id, seed: job.seed, skill: job.skill, slice: o.slice, maxSpeed: o.maxSpeed, film: o.film, draw: o.draw, gpu: o.gpu, log,
+    session = new Session(browser, { url, out: path.join(o.out, 'pictures'), name, browserName: browserName(browser.version()), scenario: job.scenario.id, seed: job.seed, skill: job.skill, slice: o.slice, maxSpeed: o.maxSpeed, film: o.film, draw: o.draw, gpu: o.gpu, log,
       ...(job.scenario.viewport ? { viewport: job.scenario.viewport } : {}), context: job.scenario.context, pageFiles: job.scenario.page });
     const minutes = o.minutes ?? job.scenario.minutes ?? 30;
     const timeout = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`The run took more than ${minutes} minutes of real time`)), minutes * 60000); });
