@@ -618,6 +618,8 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   // nothing ahead of it), and with them every exit that leads nowhere. No car is sent that way again.
   const blocked = new Set();
   const dead = deadExits(exits, blocked);
+  // (what scene() was told: something goes on in the road there, and the traffic stops short of it)
+  const scenes = [];
   const startPose = (path, s, speed) => {
     const p = path.at(s, path.lane(s));
     const state = makeCar(p.x, p.z, p.heading, meshGroundHeight(world, p.x, p.z));
@@ -670,7 +672,7 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
     blocked.add(street);
     if (byId.has(street)) alsoDead(streets, dead, byId.get(street));
     for (const v of vehicles) {
-      if (v.taken || v.gone || offMap(v)) continue;
+      if (v.taken || v.gone || v.lent || offMap(v)) continue;
       const here = v.path.street(v.s);
       if (here.id !== street && v.path.streets.some((part) => part.id === street && part.s > here.s)) reroute(v);
     }
@@ -732,10 +734,10 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
     }
     return circles;
   }
-  const place = (v, path, s) => {
+  const place = (v, path, s, rules = null) => {
     const fresh = startPose(path, s, v.cruise);
     if (path !== v.home.path) v.homeRules = null;
-    Object.assign(v, { state: fresh, path, home: { path, s, x: fresh.x, z: fresh.z }, rules: v.homeRules ??= rulesFor(path), s, ruleState: {}, deadEnd: false, gone: false,
+    Object.assign(v, { state: fresh, path, home: { path, s, x: fresh.x, z: fresh.z }, rules: rules ?? (v.homeRules ??= rulesFor(path)), s, ruleState: {}, deadEnd: false, gone: false,
       away: 0, stuck: 0, anchor: { x: fresh.x, z: fresh.z }, wait: null, held: 0, push: 0, giving: false, blocker: null, hitTime: 0, braking: false, active: false, body: null, rock: null, facing: 0, backOff: null });
   };
   const free = (v, x, z, room = 22) => !vehicles.some((o) => o !== v && !o.taken && !o.gone && Math.hypot(o.state.x - x, o.state.z - z) < room);
@@ -812,7 +814,7 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   // A street that starts just past the drawn range and leads toward the player (any street of the city).
   function ambient(v, player, tick) {
     let inRange = 0;
-    for (const o of vehicles) if (!o.taken && !o.gone && Math.hypot(o.state.x - player.x, o.state.z - player.z) < ACTIVE_RANGE && !met(player, o.state)) inRange++;
+    for (const o of vehicles) if (!o.taken && !o.gone && !o.lent && Math.hypot(o.state.x - player.x, o.state.z - player.z) < ACTIVE_RANGE && !met(player, o.state)) inRange++;
     if (inRange >= kept) return null;
     if (driving && v.index % 2) { const at = ownStreet(v, player, tick); if (at) return at; }
     const candidates = [];
@@ -909,11 +911,12 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
       // (a car another part of the game has put off the map, a race's closed course: left alone)
       if (offMap(v)) continue;
       // Met, left behind and out of sight: it joins a street ahead of the player as soon as there is room.
-      if (met(player, v.state) && (tick + v.index * 7) % 30 === 0 && Math.hypot(v.state.x - player.x, v.state.z - player.z) > RESPAWN_HIDDEN) {
+      if (!v.lent && met(player, v.state) && (tick + v.index * 7) % 30 === 0 && Math.hypot(v.state.x - player.x, v.state.z - player.z) > RESPAWN_HIDDEN) {
         const at = upstream(v, player) ?? ambient(v, player, tick);
         if (at) { place(v, at.path, at.s); continue; }
       }
       if (!v.active) {
+        if (v.lent) continue; // (it waits where it is: the scene that has it sees that, and gives it back)
         // Out of range: after a while it joins the streets round the player, or goes back to its own.
         if ((v.away += DT) >= AWAY_SECONDS && (tick + v.index * 7) % 30 === 0) {
           const home = v.path === v.origin.path && Math.hypot(v.state.x - v.origin.x, v.state.z - v.origin.z) < 30;
@@ -936,7 +939,7 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
       if (!v.deadEnd && pos.s > v.path.length - 110 && pos.dist < 12) {
         const next = carryOn(v);
         if (next) {
-          v.path = next; v.rules = rulesFor(next); v.ruleState = {};
+          v.path = next; v.rules = v.lent ? [] : rulesFor(next); v.ruleState = {};
           pos = next.nearest(c.x, c.z);
         } else v.deadEnd = true;
       }
@@ -952,7 +955,7 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
       const hold = boxHold(v, pos);
       const first = stop && (!layby || stop.s < layby.s) ? stop : layby;
       const target = hold && (!first || hold.s < first.s) ? hold : first;
-      const cruise=pedestrianSpeedLimit(c,pedestrians,v.cruise,v.model.lengthM/2);
+      const cruise=pedestrianSpeedLimit(c,scenes.length && !v.lent ? pedestrians.concat(scenes) : pedestrians,v.cruise,v.model.lengthM/2);
       // Finish moving across the lane before reaching the parking point.
       // Steering directly at the curb until stopped leaves a rear corner in traffic.
       let lane = v.path.lane(pos.s);
@@ -1003,7 +1006,7 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
       if (wait || Math.hypot(v.state.x - v.anchor.x, v.state.z - v.anchor.z) > STUCK_PROGRESS_M) {
         v.stuck = 0;
         v.anchor = { x: v.state.x, z: v.state.z };
-      } else if ((v.stuck += DT) >= (Math.abs(v.state.speed) < 0.3 ? STUCK_LEAVE_SECONDS : STUCK_CREEP_SECONDS) && !inView(player, v.state)) {
+      } else if ((v.stuck += DT) >= (Math.abs(v.state.speed) < 0.3 ? STUCK_LEAVE_SECONDS : STUCK_CREEP_SECONDS) && !v.lent && !inView(player, v.state)) {
         // (nothing ahead of it and not knocked there: the street itself is blocked, or ends)
         if (!v.blocker && v.sinceHit > 30) avoid(v.path.street(pos.s).id);
         if (v.path === v.origin.path) v.origin.bad = true;
@@ -1011,6 +1014,35 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
       }
     }
   }
+  /**
+   * Lend a car of the traffic to a scene in the street (street-events/): it drives `path` (a route) from metre `s` on at
+   * `cruise` m/s, with no signs or lights of its own, `lane(s)` metres to the right of the line where the scene says so,
+   * and nobody sends it elsewhere or takes it off the street until giveBack(). It is drawn, struck, heard and gives way
+   * like every other car. Only a car that the player cannot see is taken (`wants(v)`: one that will do). Null: there is none.
+   * The scene reads v.state, and v.stuck (s) when it cannot get on; a restart makes new records (`vehicles.includes(v)`), a
+   * race may put it off the map, and the player may take its wheel (v.taken): then the scene is over.
+   */
+  function lend(player, { path, s, speed = 0, cruise = 10, lane = null, wants = () => true }) {
+    const away = (v) => v.gone || (!offMap(v) && Math.hypot(v.state.x - player.x, v.state.z - player.z) > RESPAWN_HIDDEN);
+    const v = vehicles.find((o) => !o.taken && !o.lent && wants(o) && away(o));
+    if (!v) return null;
+    v.lent = { cruise: v.cruise, path };
+    v.cruise = cruise;
+    place(v, path, s, []);
+    if (lane) v.path = { ...path, lane };
+    v.state.speed = speed;
+    return v;
+  }
+  /** The lent car is everyday traffic again: it drives on along the street it is on, by the rules of the road. */
+  function giveBack(v) {
+    if (!v?.lent) return;
+    if (v.path.path === v.lent.path.path) v.path = v.lent.path;
+    v.cruise = v.lent.cruise;
+    v.lent = null;
+    Object.assign(v, { rules: rulesFor(v.path), ruleState: {}, deadEnd: false, stuck: 0, anchor: { x: v.state.x, z: v.state.z } });
+  }
+  /** Something goes on in the road at these points ([{ x, z }], none: it is over): the traffic stops short of them, as for people. */
+  function scene(points) { scenes.splice(0, scenes.length, ...points.map(({ x, z }) => ({ x, z, heading: 0, pace: 0 }))); }
   reset();
-  return { vehicles, reset, nearby, update };
+  return { vehicles, reset, nearby, update, lend, giveBack, scene, streets, wayAt };
 }

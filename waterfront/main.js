@@ -644,7 +644,8 @@ async function start() {
   });
   curbs.stream.prime(car);
   // Street objects the car moves by their weight (food stalls, bins, benches, racks, cafe furniture, cones: knockables/).
-  const knocks = createKnocks({ floor: (x, z) => ground(x, z) + CURB_BASE_LIFT + tireHeight(x, z), blocked: (x, z, r) => circleBlocked(world, x, z, r),
+  const streetFloor = (x, z) => ground(x, z) + CURB_BASE_LIFT + tireHeight(x, z);
+  const knocks = createKnocks({ floor: streetFloor, blocked: (x, z, r) => circleBlocked(world, x, z, r),
     people: (point) => peopleBy(point) });
   wharfWest.street.loosen(knocks);
   // Benches, bins, hydrants, news and bike racks on the streamed sidewalks; ?furniture=0 turns them off.
@@ -3370,6 +3371,8 @@ async function start() {
       tram: riding?.tram ? { id: riding.tram.id, system: riding.tram.system === 'cable' ? 'cable' : 'street', gripman: Boolean(riding.tram.gripman),
         grip: Boolean(riding.tram.grip), brake: Boolean(riding.tram.brake), bells: bellCount } : null }),
     cablecars,
+    // (for what happens in the street, street-events/: the drawn road's height, what the car throws about, the traffic, the people near a point)
+    floor: streetFloor, knocks, traffic, people: point => nearbyObjects(point).filter(o => o.person),
     act: { place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
       travel(x, z) { const pose = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!pose) return false; waterCrash.reset(); return recoverCab(pose); } } };
   const loadLoops = () => import('./loops/index.js').then(m => m.attachLoops(loopsCtx)).catch(error => console.warn('[loops]', error));

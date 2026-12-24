@@ -1,0 +1,61 @@
+// One instanced mesh for everything of one shape: an event takes a block of it, puts its things where they are now, and
+// gives the block back. One draw call a shape, and none while nobody uses it. All shapes share one material (colors baked in
+// the vertices, tinted per instance), so the graphics chip compiles one program for all of them, once, before the first event.
+import * as T from 'three';
+
+const m = new T.Matrix4(), q = new T.Quaternion(), p = new T.Vector3(), s = new T.Vector3(), up = new T.Vector3(0, 1, 0), c = new T.Color(), ZERO = new T.Matrix4().makeScale(0, 0, 0);
+
+export function createPool({ scene, geometry, material, size, name, shadows = false }) {
+  const mesh = new T.InstancedMesh(geometry, material, size);
+  mesh.name = 'street:' + name;
+  mesh.frustumCulled = false;
+  mesh.castShadow = shadows; mesh.receiveShadow = false;
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  for (let i = 0; i < size; i++) { mesh.setMatrixAt(i, ZERO); mesh.setColorAt(i, c.setRGB(1, 1, 1)); }
+  mesh.count = 0; mesh.visible = false;
+  scene.add(mesh);
+  const used = new Array(size).fill(false);
+  let moved = false, tinted = false;
+
+  /** `n` instances of this shape in a row, all hidden, or null when so many are not free. */
+  function take(n) {
+    let from = -1;
+    for (let i = 0, run = 0; i < size; i++) { run = used[i] ? 0 : run + 1; if (run === n) { from = i - n + 1; break; } }
+    if (from < 0) return null;
+    for (let i = from; i < from + n; i++) { used[i] = true; mesh.setColorAt(i, c.setRGB(1, 1, 1)); }
+    moved = tinted = true;
+    count();
+    let free = false;
+    return {
+      n,
+      /** Instance i at (x, y, z), turned (`turn`: a compass heading, or a quaternion [x, y, z, w]), sized (a number, or [x, y, z]). */
+      put(i, x, y, z, turn = 0, size = 1) {
+        if (free) return;
+        if (typeof turn === 'number') q.setFromAxisAngle(up, -turn); else q.set(turn[0], turn[1], turn[2], turn[3]);
+        if (typeof size === 'number') s.set(size, size, size); else s.set(size[0], size[1], size[2]);
+        mesh.setMatrixAt(from + i, m.compose(p.set(x, y, z), q, s)); moved = true;
+      },
+      hide(i) { if (!free) { mesh.setMatrixAt(from + i, ZERO); moved = true; } },
+      /** Tints instance i (its baked colors times this one). */
+      tint(i, color) { if (!free) { mesh.setColorAt(from + i, c.set(color)); tinted = true; } },
+      free() {
+        if (free) return;
+        free = true;
+        for (let i = from; i < from + n; i++) { used[i] = false; mesh.setMatrixAt(i, ZERO); }
+        moved = true;
+        count();
+      },
+    };
+  }
+  function count() { mesh.count = used.lastIndexOf(true) + 1; mesh.visible = mesh.count > 0; }
+  return {
+    mesh, take,
+    /** Once a frame, after the events have put their things: what changed goes to the graphics chip. */
+    flush() {
+      if (moved) mesh.instanceMatrix.needsUpdate = true;
+      if (tinted) mesh.instanceColor.needsUpdate = true;
+      moved = tinted = false;
+    },
+    info: () => ({ used: used.filter(Boolean).length, size, draws: mesh.visible ? 1 : 0 }),
+  };
+}

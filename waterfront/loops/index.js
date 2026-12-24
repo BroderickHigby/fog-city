@@ -17,6 +17,7 @@
 //   angel/           small stakes in the city's startups, paid out (or not) days later
 //   cold-chain/      deliveries kept in their temperature band: a sourdough starter, a pallet of hot AI chips
 //   mixer/           a foggy investor mixer to slip out of without being cornered
+//   street-events/   things that happen in the street right ahead of the player, one every 30 to 60 seconds: seen, not read
 //   hud-notes/       the one queue all of them speak through
 //
 // Each module: attachX(ctx) returns { frame?(f), info?(), summary?(), sections? } or null.
@@ -68,6 +69,7 @@
 //   get(): { mode, car, walking, riding, vehicle, fare, menuOpen, cameraMode, autopilot, vehicles, weather, simTick,
 //            tram: null, or on a streetcar or cable car { id, system ('cable' or 'street'), gripman, grip, brake, bells } },
 //   cablecars (the Powell-Hyde line, cable-car/index.js: read info(), pose(id), route(); nothing else),
+//   floor(x, z) (the drawn road's height), knocks (knockables/knocks.mjs), traffic (traffic.mjs), people(point): street-events/ only,
 //   act: { place(pose), travel(x, z) } }
 // Off with ?loops=off; never on in a trailer shot (?trailer=...).
 import { emitGameEvent, onGameEvent, recentGameEvents } from '../game-events.mjs';
@@ -93,6 +95,7 @@ import { attachViewers } from '../viewers/index.js';
 import { attachAngel } from '../angel/index.js';
 import { attachColdChain } from '../cold-chain/index.js';
 import { attachMixer } from '../mixer/index.js';
+import { attachStreetEvents } from '../street-events/index.js';
 
 const MODULES = Object.freeze([
   ['career', attachCareer], ['gigs', attachGigs], ['flow', attachFlow], ['streets', attachStreets], ['relics', attachRelics],
@@ -105,6 +108,8 @@ const MODULES = Object.freeze([
   ['regulars', attachRegulars], ['lostfound', attachLostFound], ['gripman', attachGripman], ['viewers', attachViewers], ['angel', attachAngel],
   // (the two activities: cold chain deliveries by car, out of the foggy mixer on foot)
   ['coldchain', attachColdChain], ['mixer', attachMixer],
+  // (what happens in the street right ahead: last, so that it sees what the others say this frame)
+  ['street', attachStreetEvents],
 ]);
 /** A module is switched off after this many frames that threw. */
 const MAX_FAULTS = 3;
