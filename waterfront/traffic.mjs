@@ -540,8 +540,9 @@ export const AMBIENT_CARS = 12;
 // drawn (a look back, a turn round), and past RESPAWN_HIDDEN, out of everyone's sight, it is free to join ahead itself.
 export const BEHIND_M = 150, AHEAD_SPEED = 6;
 // Every other car joins the player's own street, OWN_GAP_M apart, where they are sure to meet: it comes toward them. A player
-// faster than the traffic (CATCH_SPEED, m/s) also comes up on cars that go their way: on a one-way street there are no others.
-export const OWN_GAP_M = 70, CATCH_SPEED = 13;
+// faster than the traffic (CATCH_SPEED, m/s) also comes up on some that go their way. On a one-way street there are no
+// others, and from ONE_WAY_SPEED they are met at the lights and the stop signs.
+export const OWN_GAP_M = 70, CATCH_SPEED = 13, ONE_WAY_SPEED = 9;
 /** The waterfront tour keeps the traffic it was tuned with: this near its line (m) cars join all round, as for a player who stands. */
 export const TOUR_M = 14;
 /** A driving player sees a car this near in front of them leave the street. */
@@ -794,15 +795,16 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
     return own.route = makeRoute({ edges: parts, districts: [] });
   }
   // A place on the player's own street just past the drawn range, for a car that comes toward them (on a divided street:
-  // on its other side) or, every fourth and where nothing may come toward them, for one that they come up on.
+  // on its other side) or, one in four and wherever nothing may come toward them, for one that they come up on.
   function ownStreet(v, player, tick) {
     const ahead = streetOf(player, tick);
     if (!ahead) return null;
     let s = ahead.nearest(player.x, player.z).s + 300, p = ahead.at(s);
     while (s < ahead.length && Math.hypot(p.x - player.x, p.z - player.z) <= RESPAWN_HIDDEN + 6) p = ahead.at(s += 8);
     if (s >= ahead.length || !hiddenFrom(player, p.x, p.z) || !free(v, p.x, p.z, OWN_GAP_M)) return null;
-    const along = player.speed > CATCH_SPEED ? wayAt(p.x, p.z, p.heading, 12) : null;
-    const way = (hash(tick * 64 + v.index) % 4 === 0 && along) || wayAt(p.x, p.z, p.heading + Math.PI, 30) || along;
+    const toward = wayAt(p.x, p.z, p.heading + Math.PI, 30);
+    const catches = toward ? player.speed > CATCH_SPEED && hash(tick * 64 + v.index) % 4 === 0 : player.speed > ONE_WAY_SPEED;
+    const way = (catches && wayAt(p.x, p.z, p.heading, 12)) || toward;
     if (!way || dead.has(way)) return null;
     const { route: path } = streetsAhead(way.edge, way.points, way.from, way.to, player), at = path.nearest(p.x, p.z).s, q = path.at(at, path.lane(at));
     return hiddenFrom(player, q.x, q.z) ? { path, s: at } : null;
