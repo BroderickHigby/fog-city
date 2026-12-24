@@ -345,7 +345,11 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       return { full, args: [source, { ...(opts ?? {}), resizeWidth: to[0], resizeHeight: to[1], resizeQuality: 'medium' }] };
     }, () => ({ full: 0, args }));
   };
-  window.createImageBitmap = (...args) => { const c = capArgs(args); return c ? c.then((r) => decode({ full: r.full }, ...r.args)) : decode({}, ...args); };
+  // (fcUrgent in the options: a picture the player stands and waits for, the rider at the cab's door: occupants/index.js)
+  window.createImageBitmap = (...args) => {
+    const urgent = Boolean(args[1]?.fcUrgent), c = capArgs(args);
+    return c ? c.then((r) => decode({ urgent, full: r.full }, ...r.args)) : decode({ urgent }, ...args);
+  };
 
   // --- decoded pictures are closed once the GPU has them (see the head of this file) ---
   const records = new WeakMap(); // TextureSource -> { origin, w, h, keys: uploads the GPU has, owed: Set(WeakRef(texture)) marked for an upload three has not done yet, at, gone, restoring }

@@ -13,7 +13,7 @@ import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {SEATS,CABIN,STEERING_WHEEL,WHEEL,GRIP,HEADROOM,seatCharacter,pose,gripAngles,rimTurn,rimPoint,palmPoint,
   passengerSeatFor,floorPanAt,cushionTopAt,ceilingAt,backZAt,REAR_BACK,FRONT_BACK,eachVertex} from './seat-pose.mjs';
-import {RIDER_FILES,DRIVER_FILE,riderFileFor,createOccupants} from './index.js';
+import {RIDER_FILES,DRIVER_FILE,riderFileFor,createOccupants,waitedFor} from './index.js';
 
 const root=new URL('../../',import.meta.url);
 function withoutImages(buf){
@@ -231,6 +231,13 @@ test('the seated pose is deterministic',async()=>{
     for(const n of ['Head','L_Hand','R_Hand','L_Foot'])assert.deepEqual(a.rig.bones[n].quaternion.toArray(),b.rig.bones[n].quaternion.toArray(),n);
     assert.deepEqual(a.scene.position.toArray(),b.scene.position.toArray());
   }
+});
+
+test('a body loads with its pictures marked as waited for, whatever else its loader asks',()=>{
+  const textureLoader={isImageBitmapLoader:true,options:{premultiplyAlpha:'none'},setOptions(o){this.options=o;}};
+  waitedFor({textureLoader}).beforeRoot();
+  assert.deepEqual(textureLoader.options,{premultiplyAlpha:'none',fcUrgent:true});
+  waitedFor({textureLoader:{}}).beforeRoot(); // (a browser that loads pictures as <img>: nothing to mark)
 });
 
 test('createOccupants: the hands follow car.steer on the rim node, and the rider shows only when seated',async()=>{
