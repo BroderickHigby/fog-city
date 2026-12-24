@@ -134,7 +134,8 @@ export function attachSticky(ctx) {
     }
   } catch (error) { console.warn('Opening course unavailable', error); opening.wanted = false; }
   // The Presidio run (presidio-run.mjs): the opening race, the Fort Point fare, one results card.
-  let run = createRun(), runFare = null, runToken = null;
+  // (runClock: seconds of play, not of the page: a menu or a hidden tab adds nothing to the loop time)
+  let run = createRun(), runFare = null, runToken = null, runT = 0;
   // (the short tutorial, coach.mjs: on a player's first loop only; ?coach=0 turns it off, ?coach=1 shows it again)
   const coachParam = params.get('coach');
   let coach = createCoach({ on: coachParam === '1' || (coachParam !== '0' && readRecord(storage).runs === 0), seen: coachParam === '1' ? [] : readSeen(storage) });
@@ -200,7 +201,7 @@ export function attachSticky(ctx) {
     leaveRace();
     const placeText = ordinal(place) + ' of ' + of;
     const booked = r.reward && act.startParkRide();
-    run = booked ? raceDone(run, { place, of, seconds }, performance.now() / 1000) : runOff(run);
+    run = booked ? raceDone(run, { place, of, seconds }, runT) : runOff(run);
     const line = r.reward ? placeText + ' · ' + time(seconds)
       : time(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
     const freeDrive = ctx.touchScreen?.matches ? 'Keep driving' : 'Keep driving · E finds a fare';
@@ -229,23 +230,28 @@ export function attachSticky(ctx) {
     return finishNote;
   }
   // ------------------------------------------------------------ the Presidio run
-  function runFrame(g, onOpening) {
+  function runFrame(g, onOpening, dt) {
+    runT += dt;
     // (green light of a guided opening: the loop starts; a run token for the board is asked for at once)
     if (onOpening && raceInfo?.openingRun && info.phase === 'racing' && run.phase !== 'race') {
-      run = startRun(performance.now() / 1000);
-      runToken = runBoard ? runBoard.ensurePlayer().then(() => runBoard.startRun(RUN.id)).catch(() => ({ offline: true })) : null;
+      beginRun();
     }
     coachFrame(g, onOpening);
     if (run.phase !== 'fare') return;
     if (g.fare?.parkRide) runFare = g.fare;
     if (g.receipt && runFare && (g.fare === runFare || !g.fare || g.fare.tripId === runFare.tripId) && runFare.phase === 'complete') {
-      run = fareDone(run, g.receipt, runFare, performance.now() / 1000);
+      run = fareDone(run, g.receipt, runFare, runT);
       runFare = null;
       if (run.phase === 'done') showRunCard();
       return;
     }
     // (the ride went: called off, replaced by another booking, or a race started)
     if (runFare && g.fare !== runFare && g.fare?.tripId !== runFare.tripId) { run = runOff(run); runFare = null; }
+  }
+  function beginRun() {
+    run = startRun(runT);
+    // (the board's run token at green: the board refuses a time longer than the real time since this call)
+    runToken = runBoard ? Promise.resolve().then(() => runBoard.ensurePlayer()).then(() => runBoard.startRun(RUN.id)).catch(() => ({ offline: true })) : null;
   }
   function coachFrame(g, onOpening) {
     if (!coach.on) return;
@@ -475,7 +481,7 @@ export function attachSticky(ctx) {
     const onOpening = info.course === 'opening';
     raceBtn.hidden = !(opening.wanted && opening.grid && !opening.raced && g.mode === 'driver'
       && !g.walking && !g.target && !riderUsingCab.has(g.rider) && info.phase === 'idle' && !card && !shift.on);
-    runFrame(g, onOpening);
+    runFrame(g, onOpening, paused ? 0 : dt);
     if (onOpening && info.phase === 'racing') {
       const sight = sightAt(info.best);
       if (sight && sight !== lastSight) { lastSight = sight; showToast(sight.name, sight.line); }
@@ -567,6 +573,18 @@ export function attachSticky(ctx) {
     startOpening, beginShift, leaveRace,
     /** Test hook: the finish card for a given result ({ field: { result }, raceSeconds }). */
     finishForTest: (info) => showFinish(info),
+    /** The Presidio run now: { phase, race, fare, result, coach (the tutorial line's step id or null) }. */
+    run: () => ({ phase: run.phase, race: run.race, fare: run.fare, result: run.result ?? null, coach: coach.current, coachLine }),
+    /** Test hooks for the board check: start a run as the green light does; end it at the drop-off with a chosen
+     * loop time (`seconds`, never more than the real time since the start) and show the results card. */
+    startRunForTest: () => { beginRun(); return run.phase; },
+    finishRunForTest: ({ place = 1, of = 8, raceSeconds = 200, seconds = 500, cents = 6406, late = 0, damage = 0 } = {}) => {
+      if (run.phase !== 'race') return null;
+      run = raceDone(run, { place, of, seconds: raceSeconds }, 0);
+      run = fareDone(run, { amount: cents, quote: cents, late, damage }, { seconds: seconds - raceSeconds, allowance: 413 }, seconds - raceSeconds);
+      showRunCard();
+      return run.result;
+    },
     /** Test hook: every traffic vehicle within r m of the taxi, drawn or not (active, taken). */
     vehiclesAround: (r = 40) => { const g = get(); return (g.vehicles ?? []).filter((v) => Math.hypot(v.state.x - g.car.x, v.state.z - g.car.z) < r)
       .map((v) => ({ id: v.id, active: v.active, taken: Boolean(v.taken), x: +v.state.x.toFixed(1), z: +v.state.z.toFixed(1), heading: +v.state.heading.toFixed(2), speed: +(v.state.speed ?? 0).toFixed(2) })); },
