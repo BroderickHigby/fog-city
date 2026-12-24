@@ -58,11 +58,11 @@ export const SIGHTS = Object.freeze([
   // Coit Tower's parking loop on Telegraph Hill Blvd (c12479001, c12479002; coit-park/plaza.js).
   { id: 'coit', name: 'Coit Tower', x: -1064.3, z: -800.9, r: 60, weathers: Object.freeze(['night']) },
   // The south end of the Golden Gate Bridge: the deck of Hwy 101 past the toll plaza (c19205000, c19256000).
-  { id: 'gg-south', name: 'the Golden Gate Bridge', x: -7372, z: -1660, r: 60, weathers: Object.freeze(['dusk', 'blue-hour']) },
+  { id: 'gg-south', name: 'the Golden Gate Bridge', x: -7372, z: -1660, r: 60, weathers: Object.freeze(['golden', 'dusk', 'blue-hour']) },
   // The top of Twin Peaks, above the marine layer.
   { id: 'peaks-fog', name: 'Twin Peaks', x: -4691.6, z: 4504.1, r: 60, weathers: Object.freeze(['fog']) },
 ].map((s) => Object.freeze(s)));
 
-/** The six weathers of the game (art/presets.js WEATHER_CHOICES), for "a fare in every weather". */
-export const WEATHERS = Object.freeze(['morning', 'clear', 'dusk', 'blue-hour', 'night', 'fog']);
-export const WEATHER_NAMES = Object.freeze({ morning: 'Early morning', clear: 'Clear afternoon', dusk: 'Wet dusk', 'blue-hour': 'Blue hour', night: 'Night', fog: 'Marine fog' });
+/** The seven weathers of the game (art/presets.js WEATHER_CHOICES), for "a fare in every weather". */
+export const WEATHERS = Object.freeze(['morning', 'clear', 'golden', 'dusk', 'blue-hour', 'night', 'fog']);
+export const WEATHER_NAMES = Object.freeze({ morning: 'Early morning', clear: 'Clear afternoon', golden: 'Golden hour', dusk: 'Wet dusk', 'blue-hour': 'Blue hour', night: 'Night', fog: 'Marine fog' });

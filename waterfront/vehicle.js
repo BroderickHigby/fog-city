@@ -86,7 +86,7 @@ export const SPORTS_RIDES = {
 };
 /** How much of the taxi's own sky picture its paint shows. That picture is as bright as by day, so in a low sun the
  *  side in the shade looked lit by a flat lamp while the cars around it were dark. */
-export const SKY_LEVEL = Object.freeze({ night: .16, 'blue-hour': .3, dusk: .28, morning: .8 });
+export const SKY_LEVEL = Object.freeze({ night: .16, 'blue-hour': .3, dusk: .28, golden: .6, morning: .8 });
 function contactShadow(anisotropy) {
   if (skyShadeOn) return skyShadeQuad(1.94, 4.84);
   // Car-shaped soft shadow: the cab's footprint seen from above, blurred (grey = alpha, image top = front).
