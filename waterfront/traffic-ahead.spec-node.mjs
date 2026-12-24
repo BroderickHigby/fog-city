@@ -15,7 +15,6 @@ const file = (n) => JSON.parse(read(n + '.json'));
 const { furniture, markings } = prepareStreetDetail({ furniture: file('street-furniture'), markings: file('street-markings'), signs: file('street-signs') });
 const intersections = makeIntersections(roads, file('signals'), markings, furniture);
 const streets = streetExits(roads);
-const DRAWN = 310; // traffic-view.js
 
 /** A street of the city from end to end, driven west (every block of it, the way it may be driven). */
 function along(name) {
@@ -53,16 +52,19 @@ function watcher(traffic, jumps) {
   };
 }
 
-test('a player who drives across the Sunset meets several moving cars a minute, coming toward them, most of the traffic ahead', () => {
+test('a player who drives across the Sunset meets moving cars all the way, and mostly has one in front of them within 300 ft', () => {
   const traffic = createTraffic(world, route, roads, intersections), { met, look } = counter(traffic);
-  let front = 0, back = 0;
-  drive(traffic, along('Irving St'), { s0: 60, seconds: 200 }, (tick, player) => {
+  let seen = 0, samples = 0;
+  drive(traffic, along('Irving St'), { s0: 60, seconds: 140 }, (tick, player) => {
     if (tick < 60 * 20) return; // (they are still on their way)
     look(tick, player);
-    if (tick % 60 === 0) for (const v of traffic.vehicles) if (Math.hypot(v.state.x - player.x, v.state.z - player.z) < DRAWN) (aheadOf(player, v.state) > 0 ? front++ : back++);
+    if (tick % 10) return;
+    samples++;
+    if (traffic.vehicles.some((v) => Math.abs(v.state.speed) > 1 && Math.hypot(v.state.x - player.x, v.state.z - player.z) < 91.4 && aheadOf(player, v.state) > 0)) seen++;
   });
-  assert(met.size / 3 >= 7, `only ${(met.size / 3).toFixed(1)} cars met a minute`); // (4 to 5 with the cars all round the player)
-  assert(front > back, `${front} seen ahead, ${back} behind`);
+  // (with the cars all round the player: 5 a minute, and one in front 3 seconds in 10)
+  assert(met.size / 2 >= 7, `only ${(met.size / 2).toFixed(1)} cars met a minute`);
+  assert(seen / samples > 0.5, `a moving car in front only ${((100 * seen) / samples).toFixed(0)} seconds of 100`);
 });
 
 test('no car is taken away or put down where the player could see it: not behind them, not as they turn round, not after a stop', () => {
