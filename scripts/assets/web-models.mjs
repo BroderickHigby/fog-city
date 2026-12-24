@@ -9,6 +9,10 @@
 //             (normal, roughness/metal, occlusion) quality 95, both with sharp RGB to YUV. A picture is
 //             kept as it was when its new copy is not 5 % smaller or its PSNR falls under MIN_PSNR dB.
 //             Identical pictures are stored once.
+//   KTX2      the files in KTX2_FILES get GPU-compressed pictures instead (KHR_texture_basisu, ETC1S
+//             quality 160, mipmaps in the file): the graphics chip holds them at a quarter of the
+//             memory of a decoded WebP. Their loader must be createGltfLoader() (src/render/gltf-loader.ts).
+//             Not for the crowd bodies: the page draws their pictures into atlases.
 //   checks    every accessor equal to the source's (value for value); same nodes, animations,
 //             materials and picture sizes.
 //
@@ -23,20 +27,28 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
-import { ALL_EXTENSIONS, EXTMeshoptCompression, EXTTextureWebP } from '@gltf-transform/extensions';
+import { ALL_EXTENSIONS, EXTMeshoptCompression, EXTTextureWebP, KHRTextureBasisu } from '@gltf-transform/extensions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import { sameAccessors } from './compress-glb.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const WEB_MODELS_DIR = path.join(ROOT, 'waterfront/assets/web-models');
 export const MANIFEST = path.join(WEB_MODELS_DIR, 'manifest.json');
+/** The street models of the public release (public/models/street/*.glb in waterfront/public-assets.txt). */
+const STREET_MODELS = readFileSync(path.join(ROOT, 'waterfront/public-assets.txt'), 'utf8').split(/\r?\n/)
+  .filter((file) => /^models\/street\/[^/]+\.glb$/.test(file)).sort();
 /** Files (paths under public/) that get a web copy. The driver has its own (waterfront/assets/driver-web.glb). */
 export const WEB_MODEL_FILES = Object.freeze([
   'models/ferry-building.glb',
   'models/crowd/dax.glb',
   ...['01', '02', '03', '05', '07', '09', '11'].map((n) => `models/crowd/Female_Adult_${n}.glb`),
   ...['02', '03', '04', '06', '08', '10', '12'].map((n) => `models/crowd/Male_Adult_${n}.glb`),
+  ...STREET_MODELS,
 ]);
+/** Files whose pictures ship GPU-compressed (KTX2). Bump KTX2_METHOD when that recipe changes. */
+export const KTX2_FILES = Object.freeze(['models/ferry-building.glb', ...STREET_MODELS]);
+export const KTX2_METHOD = 1;
+const KTX2_QUALITY = 160;
 /** Bump when the method changes: --check then asks for every copy to be made again. */
 export const METHOD = 1;
 const MIN_PSNR = 38;
@@ -113,8 +125,20 @@ function summary(doc) {
   });
 }
 
-/** The web copy of one model's bytes, with a note. */
-export async function webModel(input) {
+/** One picture as KTX2 (ETC1S, with mipmaps). Colour maps are sRGB; a normal map is told to the encoder. */
+async function ktx2Picture(bytes, role, normal) {
+  const [{ encodeToKTX2 }, { default: sharp }] = await Promise.all([import('ktx2-encoder'), import('sharp')]);
+  const imageDecoder = async (b) => {
+    const { data, info } = await sharp(b).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    return { data: new Uint8Array(data), width: info.width, height: info.height };
+  };
+  const color = role === 'color';
+  return encodeToKTX2(bytes, { isUASTC: false, generateMipmap: true, isPerceptual: color, isSetKTX2SRGBTransferFunc: color,
+    imageDecoder, needSupercompression: false, qualityLevel: KTX2_QUALITY, compressionLevel: 2, isNormalMap: normal && !color });
+}
+
+/** The web copy of one model's bytes, with a note. With ktx2, its pictures become GPU-compressed. */
+export async function webModel(input, { ktx2 = false } = {}) {
   const io = await nodeIO();
   const doc = await io.readBinary(input);
   const work = mkdtempSync(path.join(tmpdir(), 'fogcity-web-model-'));
@@ -130,7 +154,17 @@ export async function webModel(input) {
       t.dispose(); merged++;
     }
     const role = roles(doc);
-    await Promise.all(doc.getRoot().listTextures().map(async (t, n) => {
+    if (ktx2) {
+      const normals = new Set(doc.getRoot().listMaterials().map((m) => m.getNormalTexture()));
+      // One at a time: the encoder is one WebAssembly instance.
+      for (const t of doc.getRoot().listTextures()) {
+        const img = t.getImage();
+        if (!img || !/^image\/(png|jpeg|webp)$/.test(t.getMimeType())) { kept++; continue; }
+        t.setImage(await ktx2Picture(img, role.get(t) ?? 'data', normals.has(t))).setMimeType('image/ktx2');
+        if (t.getURI()) t.setURI(t.getURI().replace(/\.(png|jpe?g|webp)$/i, '.ktx2'));
+        changed++;
+      }
+    } else await Promise.all(doc.getRoot().listTextures().map(async (t, n) => {
       const img = t.getImage();
       const webp = img && await lossy(img, t.getMimeType(), role.get(t) ?? 'data', work, n);
       if (!webp) { kept++; return; }
@@ -139,7 +173,10 @@ export async function webModel(input) {
       changed++;
     }));
   } finally { rmSync(work, { recursive: true, force: true }); }
-  if (changed) doc.createExtension(EXTTextureWebP).setRequired(true);
+  if (changed && ktx2) {
+    for (const e of doc.getRoot().listExtensionsUsed()) if (e.extensionName === 'EXT_texture_webp') e.dispose();
+    doc.createExtension(KHRTextureBasisu).setRequired(true);
+  } else if (changed) doc.createExtension(EXTTextureWebP).setRequired(true);
   if (doc.getRoot().listAccessors().length) {
     doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });
   }
@@ -147,7 +184,7 @@ export async function webModel(input) {
   const before = await io.readBinary(input), after = await io.readBinary(bytes);
   const problem = sameAccessors(before, after) ?? (summary(before) === summary(after) ? null : 'structure');
   if (problem) throw new Error('web copy check failed: ' + problem);
-  return { bytes, note: `pictures: ${changed} re-encoded, ${kept} kept, ${merged} duplicates merged` };
+  return { bytes, note: `pictures: ${changed} ${ktx2 ? 'as KTX2' : 're-encoded'}, ${kept} kept, ${merged} duplicates merged` };
 }
 
 export function readManifest(file = MANIFEST) {
@@ -163,14 +200,16 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const src = readFileSync(path.join(ROOT, 'public', file));
     const out = path.join(WEB_MODELS_DIR, file);
     const entry = manifest.files[file];
-    const fresh = manifest.method === METHOD && entry?.source === sha256(src) && existsSync(out) && sha256(readFileSync(out)) === entry.web;
+    const ktx2 = KTX2_FILES.includes(file);
+    const fresh = manifest.method === METHOD && entry?.source === sha256(src) && existsSync(out) && sha256(readFileSync(out)) === entry.web &&
+      (entry.ktx2 ?? 0) === (ktx2 ? KTX2_METHOD : 0);
     if (fresh) { before += src.length; after += entry.bytes; continue; }
     stale.push(file);
     if (check) continue;
-    const { bytes, note } = await webModel(new Uint8Array(src));
+    const { bytes, note } = await webModel(new Uint8Array(src), { ktx2 });
     mkdirSync(path.dirname(out), { recursive: true });
     writeFileSync(out, bytes);
-    manifest.files[file] = { source: sha256(src), web: sha256(bytes), bytes: bytes.byteLength };
+    manifest.files[file] = { source: sha256(src), web: sha256(bytes), bytes: bytes.byteLength, ...(ktx2 ? { ktx2: KTX2_METHOD } : {}) };
     before += src.length; after += bytes.byteLength;
     console.log(`${(src.length / 1e6).toFixed(2).padStart(6)} -> ${(bytes.byteLength / 1e6).toFixed(2).padStart(5)} MB  ${file}  (${note})`);
   }

@@ -10,7 +10,7 @@
 // junction stubs, and clear of every marked crossing landing from street-markings.json `junctions`). With waterfront/street-furniture-layer.js adopted too, pass
 // { leave: LAYER_KINDS } and give that layer footprints() as obstacles: see CHANGE.md "Two layers".
 import * as T from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { decodeJunction } from '../../src/render/street-markings.ts';
 import { SITES, ROUTE_ZONES, placementsFromCurbs, crossingLandings, modelFor, seedOf, TURN, HALF_LEN } from './placements.mjs';
@@ -86,7 +86,7 @@ export function createStreetFurniture(scene, { ground, surface = null, segments 
     if (!byModel.has(p.model)) byModel.set(p.model, []);
     byModel.get(p.model).push(p);
   }
-  const loader = new GLTFLoader();
+  const loader = createGltfLoader();
   const kinds = new Map();         // model -> { kind, state, lods: [[InstancedMesh...], [...]], items, card }
   const matrix = new T.Matrix4(), q = new T.Quaternion(), up = new T.Vector3(0, 1, 0), one = new T.Vector3(1, 1, 1), pos = new T.Vector3();
   const frac = (v) => v - Math.floor(v);

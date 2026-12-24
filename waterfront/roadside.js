@@ -2,7 +2,7 @@ import {ferryTransform} from './south-waterfront/plan.mjs';
 import {ferryLamps,crossingStones,graniteBollards} from './embarcadero/ferry-lamps.js';
 import {createFallingLamps} from './falling-lamps.js';
 import * as T from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGltfLoader } from '../src/render/gltf-loader.ts';
 import { marinaLanternGeometry, roadLampGeometry } from '../src/render/lamp-fixtures.ts';
 import { marinaLamps, surveyedMarinaBlock } from './marina-landmarks/residential-lamps.mjs';
 import { meshGroundHeight, circleBlockedBand } from '../src/sim/world.ts';
@@ -226,7 +226,7 @@ export function createRoadside(scene, route, world, curbs, roads) {
   });
   // Asset pass: the textured cone model replaces the three primitive cones once it has loaded.
   // The primitives stay as the fallback when the file is missing.
-  const propLoader = new GLTFLoader();
+  const propLoader = createGltfLoader();
   propLoader.loadAsync(CITY_ASSET_ROOT + 'models/traffic-cone.glb').then(({ scene: model }) => {
     model.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     cones.forEach((c, i) => {

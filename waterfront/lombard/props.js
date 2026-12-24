@@ -2,7 +2,7 @@
 // (public/models/vegetation, public/models/street), the signs (DO NOT ENTER at the Leavenworth mouth, the 5 mph
 // limit at the top), and the visitors: people taking the photograph at the top and at the bottom, and on the stairs.
 import * as T from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { Figures, lookFor } from '../park-life/figures.js';
 import { bodyDims, solvePose } from '../park-life/rig.mjs';
@@ -22,7 +22,7 @@ export const TREES = Object.freeze([
 export const LAMP_SITES = Object.freeze([[17.5, 9.75, -1], [47.5, -5.35, 1], [76.5, 9.75, -1], [104.5, -5.35, 1], [131, 9.75, -1]]);
 
 function place(root, ground, list, { shadows }) {
-  const loader = new GLTFLoader();
+  const loader = createGltfLoader();
   const byModel = new Map();
   for (const t of list) { if (!byModel.has(t[0])) byModel.set(t[0], []); byModel.get(t[0]).push(t); }
   const state = { loaded: 0, failed: 0 };
@@ -55,7 +55,7 @@ function place(root, ground, list, { shadows }) {
 }
 
 function lamps(root, ground, { shadows }) {
-  const loader = new GLTFLoader(), heads = [];
+  const loader = createGltfLoader(), heads = [];
   const sites = LAMP_SITES.map(([u, v, reach]) => {
     const [x, z] = fromUV(u, v), y = ground(x, z) + ROAD_LIFT + 0.2;
     const [hx, hz] = fromUV(u, v + reach * 2.3);

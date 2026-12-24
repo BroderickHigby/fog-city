@@ -18,7 +18,7 @@
 // camera-facing additive point sprite at its lens (one THREE.Points per style, named
 // waterfront-<style>-glare). It follows the emitter instance, so a fallen lamp loses it.
 import * as T from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGltfLoader } from '../src/render/gltf-loader.ts';
 import { INSTANCE_GLOW_PX, colorInside, markRange, passCullFor, screenPx } from '../src/render/pass-cull.ts';
 
 export const LAMP_MODELS = { mast: 'models/street/lamp-cobra', lantern: 'models/street/lamp-marina-lantern' };
@@ -280,7 +280,7 @@ export function createLampModels(scene, root, batches, { load } = {}) {
   };
   if (!load) {
     if (typeof window === 'undefined') return controller;
-    const loader = new GLTFLoader();
+    const loader = createGltfLoader();
     load = (url) => loader.loadAsync(url);
   }
   controller.ready = Promise.all(Object.entries(batches).map(async ([style, batch]) => {
