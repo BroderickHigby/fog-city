@@ -34,6 +34,7 @@ import { addHornblowerLanding } from './hornblower.js';
 import { addCentralBulkheads, applyPierGlazing } from './central-bulkheads.js';
 import { installPierOneWingFinishes } from './pier-one-wing-materials.js';
 import { addPierSeven } from './pier-seven.js';
+import { SashGlass, sashMaterial } from './sash-glass.mjs';
 import { NORTH_PIER_BUILDINGS, addNorthPierFronts, addNorthPierSides } from './north-piers.js';
 import { CENTRAL_BULKHEADS, PIER_ONE, PIER_SEVEN, SUPPRESS, SOUTH_STOPS, VERIFIED, EXCLUDE, PIERS } from './sites.mjs';
 import { createBoatGeometries, REF, triangles } from '../harbor/models.js';
@@ -160,7 +161,7 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
   for (const r of plan.rails) addRail(zones[zoneIndex(r.line[0][1])].metal, r);
   // benchModels: the street furniture kit draws plan.benches as textured GLB benches instead.
   if (!benchModels) for (const b of plan.benches) addBench(zones[zoneIndex(b.z)].solid, b.x, b.y, b.z, b.heading);
-  const pierPanes = low ? null : new Builder();
+  const pierPanes = low ? null : new SashGlass();
   const labelRects = addNorthPierFronts(zones[0].solid, records, groundAt, pierPanes);
   const bulkheadLights={p:[],c:[]};
   const wingFinishes = {stucco: new Builder(), glass: new Builder(), floor: zones[0].deck};
@@ -197,7 +198,7 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
   const pierSeven = records.get(PIER_SEVEN.id);
   if (pierSeven) addPierSeven(pierSeven, zones[0], plan, waterY, disposables);
   if (pierPanes?.triangles) {
-    const geo = pierPanes.geometry(), glass = new T.MeshStandardMaterial({ name: 'north-pier-sash-panes', vertexColors: true, roughness: 0.09, metalness: 0.6, side: T.DoubleSide });
+    const geo = pierPanes.geometry(), glass = sashMaterial();
     geo.computeBoundingBox();
     const panes = new T.Mesh(geo, glass);
     panes.name = 'north-pier-panes';

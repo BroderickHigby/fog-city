@@ -26,24 +26,32 @@ function nearMarket(point, reach) {
 
 // The west clock surround and arcade are photographic panels set into the
 // stone. Give them the same sky fill so their seams don't show in shade.
-const towerStone = new Set(['tower_sandstone', 'tower_sandstone_trim', 'clock-surround', 'tower-arcade-band']);
+// Below the wings' roof line the same stone stands in the same shade. It gets a smaller share, because the
+// street and the canopies hold back part of the sky; without any, the base read as a second, darker building.
+const STONE_FILL = new Map([
+  ...['tower_sandstone', 'tower_sandstone_trim', 'clock-surround', 'tower-arcade-band'].map(name => [name, 1]),
+  ...['sandstone', 'sandstone_trim', 'south_market_gray_ashlar'].map(name => [name, .72]),
+  ...['west_portico_ashlar', 'west_portico_dressed_limestone', 'light_tower_flood.003', 'south_return_buff_ashlar'].map(name => [name, .5]),
+]);
 
 function towerDaylight(model) {
   model.traverse(mesh => {
     const source = mesh.material;
-    if (!towerStone.has(source?.name)) return;
+    const fill = STONE_FILL.get(source?.name);
+    if (!fill) return;
     const material = source.clone();
     material.onBeforeCompile = function (shader, renderer) {
       source.onBeforeCompile.call(this, shader, renderer);
       shader.uniforms.fcNight = fcUniforms.fcNight;
-      shader.fragmentShader = 'uniform float fcNight;\n' + shader.fragmentShader.replace(
+      shader.uniforms.fcStoneFill = { value: fill };
+      shader.fragmentShader = 'uniform float fcNight, fcStoneFill;\n' + shader.fragmentShader.replace(
         '#include <lights_fragment_end>', `#include <lights_fragment_end>
         float vertical = 1.0 - smoothstep(.25, .85, abs(dot(nonPerturbedNormal, viewMatrix[1].xyz)));
         // Keep the authored contrast in direct sun and under the cornices.
-        vec3 bounce = max(vec3(0.), diffuseColor.rgb * vec3(.38, .44, .54) - .8 * reflectedLight.directDiffuse);
+        vec3 bounce = max(vec3(0.), fcStoneFill * diffuseColor.rgb * vec3(.38, .44, .54) - .8 * reflectedLight.directDiffuse);
         reflectedLight.indirectDiffuse += bounce * vertical * (1.0 - smoothstep(.08, .60, fcNight));`);
     };
-    material.customProgramCacheKey = () => 'ferry-tower-daylight-v1';
+    material.customProgramCacheKey = () => 'ferry-tower-daylight-v2';
     mesh.material = material;
   });
 }

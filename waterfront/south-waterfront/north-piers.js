@@ -45,30 +45,23 @@ function front(builder, record, pier, edgeNo, bays, grade, label, sideWall = fal
     builder.quad(P(hi, low, offset), P(lo, low, offset), P(lo, high, offset), P(hi, high, offset), color);
   const detail = (lo, hi, low, high, color) => quad(lo, hi, low, high, .23, color);
   /**
-   * A steel sash window: a frame that stands proud of the wall, thin bars, and one pane per light. Old
-   * panes sit a little crooked and differ in tone, so each one mirrors its own piece of sky. Without
-   * `glazing` (Low) it is one flat panel.
+   * A steel sash window: a frame that stands proud of the wall, and the bars and panes of sash-glass.mjs.
+   * Without `glazing` (Low) it is one flat panel.
    */
   const sash = (lo, hi, low, high, offset, { pane = [.62, .56], bar = .022, frame = .07, color = STEEL } = {}) => {
     if (!glazing) { quad(lo, hi, low, high, offset, GLASS); return; }
     const cols = Math.max(1, Math.round((hi - lo) / pane[0])), rows = Math.max(1, Math.round((high - low) / pane[1]));
-    const w = (hi - lo) / cols, h = (high - low) / rows, face = offset + .035, rim = offset + .13;
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-      const id = Math.round(origin[0] * 7 + (lo + c * w) * 31 + (low + r * h) * 57), k = hash(id), lean = (hash(id + 3) - .5) * .022, tip = (hash(id + 9) - .5) * .022;
-      const shade = r === rows - 1 ? .62 : 1, milky = k > .93 ? 1.7 : 1;
-      const tone = [.30, .355, .365].map(v => v * (.72 + .5 * k) * shade * milky);
-      const l = lo + c * w, t = low + r * h;
-      glazing.quad(P(l + w, t, offset + lean), P(l, t, offset - lean), P(l, t + h, offset - lean + tip), P(l + w, t + h, offset + lean + tip), tone);
-    }
-    for (let c = 1; c < cols; c++) quad(lo + c * w - bar, lo + c * w + bar, low, high, face, color);
-    for (let r = 1; r < rows; r++) quad(lo, hi, low + r * h - bar, low + r * h + bar, face + .004, color);
+    const rim = offset + .13;
+    glazing.window([P(hi, low, offset), P(lo, low, offset), P(lo, high, offset), P(hi, high, offset)], hi - lo, high - low, cols, rows, bar, color,
+      hash(Math.round(origin[0] * 7 + lo * 31 + low * 57)));
+    if (sideWall) return; // over the water between two piers: the bars at the edge are frame enough
     // The frame, with the inner faces that show its depth.
     for (const [a, b, y0, y1] of [[lo - frame, lo + frame, low - frame, high + frame], [hi - frame, hi + frame, low - frame, high + frame],
       [lo + frame, hi - frame, low - frame, low + frame], [lo + frame, hi - frame, high - frame, high + frame]]) quad(a, b, y0, y1, rim, color);
+    if (high - low < 1.5) return; // small and high up: nobody sees the depth
     builder.quad(P(lo + frame, low, offset), P(lo + frame, low, rim), P(lo + frame, high, rim), P(lo + frame, high, offset), color);
     builder.quad(P(hi - frame, low, rim), P(hi - frame, low, offset), P(hi - frame, high, offset), P(hi - frame, high, rim), color);
     builder.quad(P(hi, high - frame, offset), P(lo, high - frame, offset), P(lo, high - frame, rim), P(hi, high - frame, rim), color);
-    builder.quad(P(lo, low + frame, offset), P(hi, low + frame, offset), P(hi, low + frame, rim), P(lo, low + frame, rim), color);
   };
   const wall = pier.wall;
   const modern = pier.face === 'terminal';
@@ -232,7 +225,7 @@ function front(builder, record, pier, edgeNo, bays, grade, label, sideWall = fal
   return { P, x: labelX, y: labelY, z: .39, w: labelW, h: labelH, text: pier.label };
 }
 
-/** `glazing`: a second builder for the window panes, drawn as mirroring glass (not at Low). */
+/** `glazing`: the sheds' SashGlass, drawn as mirroring panes (not at Low). */
 export function addNorthPierFronts(builder, records, grade, glazing = null) {
   return PIERS.flatMap((pier, index) => {
     const record = records.get(NORTH_PIER_BUILDINGS[index]);

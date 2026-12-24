@@ -95,6 +95,9 @@ ${NOISE}`)
       .replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
 vec2 paintUv = vPaintWorld.xz / PAINT_FILM_M;
 vec4 paintTex = texture2D(paintFilm, paintUv);
+// Mostly small chips: the film's own blots are a hand wide, too large for a crosswalk beside a car.
+float paintChips = texture2D(paintFilm, paintUv.yx * 2.9 + .37).a;
+paintTex.a = clamp((mix(paintTex.a, paintChips, .62) - .5) * 1.36 + .5, 0., 1.);
 vec3 paintOrmTex = texture2D(paintOrm, paintUv).rgb;
 // Slow world variation: a bar in a wheel path wears more than its neighbour.
 float paintVar = .65 * paintNoise(vPaintWorld.xz / 2.3) + .35 * paintNoise(vPaintWorld.xz / 9.1 + 7.);
@@ -124,7 +127,7 @@ normal = normalize(normal + paintReady * paintNormalK * (mat3(viewMatrix) * vec3
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 reflectedLight.indirectDiffuse *= mix(1., paintOrmTex.r, paintReady);`);
   };
-  material.customProgramCacheKey = () => `${baseKey}|worn-paint-${centred ? 'stripe' : 'quad'}`;
+  material.customProgramCacheKey = () => `${baseKey}|worn-paint-v2-${centred ? 'stripe' : 'quad'}`;
   material.needsUpdate = true;
   return material;
 }

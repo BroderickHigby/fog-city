@@ -27,8 +27,9 @@ export function createCurbPaint(roads, markings) {
   const decoded = new Map();
   const legsOf = (id) => {
     if (!decoded.has(id)) decoded.set(id, (ends.get(id) ?? []).flatMap((raw) => {
-      const j = decodeJunction(raw), leg = j?.legs.find((l) => l.edge === id);
-      return leg && leg.to > leg.from ? [{ x: j.x + leg.ox, z: j.z + leg.oz, ux: leg.ux, uz: leg.uz, to: leg.to, key: `${j.id}:${id}` }] : [];
+      const j = decodeJunction(raw);
+      return (j?.legs ?? []).filter((leg) => leg.edge === id && leg.to > leg.from)
+        .map((leg) => ({ x: j.x + leg.ox, z: j.z + leg.oz, ux: leg.ux, uz: leg.uz, to: leg.to, key: `${j.id}:${id}` }));
     }));
     return decoded.get(id);
   };
