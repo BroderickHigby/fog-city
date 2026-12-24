@@ -17,6 +17,7 @@ import { createEffects } from './effects.js';
 import { build as buildRoad } from './looks/road.js';
 import { build as buildFronts } from './looks/fronts.js';
 import { build as buildPalms } from './looks/palms.js';
+import { build as buildThings, replacedThing } from './looks/things.js';
 import { weather, weatherWalks } from './looks/surfaces.js';
 import { replaced } from './looks/fronts-kit.mjs';
 import { createChase } from '../chase.js';
@@ -78,11 +79,11 @@ async function boot() {
   const shared = await loadSurfaces({ pictures: query.get('pictures') === 'low' ? 'low' : 'high' });
   if (query.get('looks') !== '0') await weather(shared);
   step('surfaces');
-  const streetView = await loadStreet({ renderer, shared, base: STREET, parts, shadows, step, without: query.get('looks') === '0' ? null : replaced });
+  const streetView = await loadStreet({ renderer, shared, base: STREET, parts, shadows, step, without: query.get('looks') === '0' ? null : (...at) => replaced(...at) || replacedThing(...at) });
   if (query.get('looks') !== '0') weatherWalks(streetView.group);
   scene.add(streetView.group);
   // The pieces made from street photos. The race street's own road is one of them: the packed street leaves it out.
-  const looks = query.get('looks') === '0' ? [] : await Promise.all([buildRoad, buildFronts, buildPalms].map((build) => build({ scene, renderer, camera, data, ground: race.ground, shadows })));
+  const looks = query.get('looks') === '0' ? [] : await Promise.all([buildRoad, buildFronts, buildPalms, buildThings].map((build) => build({ scene, renderer, camera, data, ground: race.ground, shadows })));
   const player = await createPlayerCar(view, { lift: .205 }), effects = createEffects(scene, player.chassis, race.ground);
   const rivals = createPackView({ scene, vehicleSurface: null, light: true });
   const models = new Map(race.entries.map((entry) => [entry, drawn(entry)]));

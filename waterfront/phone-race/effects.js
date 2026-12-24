@@ -46,7 +46,7 @@ function smokeDraw(scene) {
 function markDraw(scene) {
   const geometry = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), age = new T.InstancedBufferAttribute(new Float32Array(MARKS * 2), 2).setUsage(T.DynamicDrawUsage), now = { value: 0 };
   geometry.setAttribute('age', age);
-  const material = new T.MeshBasicMaterial({ name: 'phone:marks', color: '#0b0b0c', map: markTexture(), transparent: true, opacity: .62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -10 });
+  const material = new T.MeshBasicMaterial({ name: 'phone:marks', color: '#0b0b0c', map: markTexture(), side: T.DoubleSide, transparent: true, opacity: .62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -10 });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.fcNow = now;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 age; uniform float fcNow; varying float vLeft;')
