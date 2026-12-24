@@ -37,7 +37,7 @@ function paint(name, body, grain, roughness) {
   return m;
 }
 
-/** Add them. places: [{ x, z, heading, corner, turn, side }]. Returns { group, update(dt, camera), dispose(), info() }. */
+/** Add them. places: [{ x, z, heading, corner, turn, side }]. Returns { group, update(dt, camera), turn(back), dispose(), info() }. (turn: on the way back the arrows point the other way) */
 export async function build({ scene, data, ground, places, shadows = true }) {
   const grain = await loadPicture(), group = new T.Group(), drop = function () { this.array = null; }, forward = new T.Vector3(), up = new T.Vector3(), right = new T.Vector3();
   group.name = 'phone-barriers';
@@ -59,7 +59,7 @@ export async function build({ scene, data, ground, places, shadows = true }) {
   blocks.mesh.setColorAt(0, new T.Color()); blocks.mesh.instanceColor.setUsage(T.DynamicDrawUsage);
   const under = new T.InstancedMesh(new T.PlaneGeometry(DEPTH_M * 2.3, LENGTH_M * 1.12).rotateX(-Math.PI / 2).translate(-DEPTH_M / 2, .015, 0), new T.MeshBasicMaterial({ name: 'phone-barrier-shadow', color: 0, alphaMap: shadowPicture(4), transparent: true, opacity: .7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -12 }), MOST);
   under.name = 'phone-barriers:under'; under.renderOrder = 5; under.count = 0; under.visible = false; under.frustumCulled = false; under.instanceMatrix.setUsage(T.DynamicDrawUsage); group.add(under); scene.add(group);
-  const ORANGE = new T.Color(.80, .115, .012), WHITE = new T.Color(.70, .69, .65), ahead = new T.Vector3(); let wait = 0, triangles = 0;
+  const ORANGE = new T.Color(.80, .115, .012), WHITE = new T.Color(.70, .69, .65), ahead = new T.Vector3(); let wait = 0, triangles = 0, way = 1;
   function update(dt, camera) {
     if ((wait -= dt) > 0) return;
     wait = .15; camera.getWorldDirection(ahead);
@@ -69,10 +69,10 @@ export async function build({ scene, data, ground, places, shadows = true }) {
     let n = 0, k = 0;
     for (const [, p] of seen) {
       blocks.mesh.setMatrixAt(n, p.matrix); blocks.mesh.setColorAt(n, p.orange ? ORANGE : WHITE); under.setMatrixAt(n, p.matrix); blocks.own.setX(n++, p.own);
-      if (p.sign && k < MOST / 2) { signs.mesh.setMatrixAt(k, p.matrix); signs.own.setX(k++, p.sign); }
+      if (p.sign && k < MOST / 2) { signs.mesh.setMatrixAt(k, p.matrix); signs.own.setX(k++, p.sign * way); }
     }
     for (const [mesh, count] of [[blocks.mesh, n], [under, n], [signs.mesh, k]]) { mesh.count = count; mesh.visible = count > 0; mesh.instanceMatrix.needsUpdate = true; }
     blocks.mesh.instanceColor.needsUpdate = blocks.own.needsUpdate = signs.own.needsUpdate = true; triangles = n * (blocks.triangles + 2) + k * signs.triangles;
   }
-  return { group, update, dispose() { group.removeFromParent(); for (const mesh of [blocks.mesh, signs.mesh, under]) { mesh.geometry.dispose(); mesh.material.dispose(); mesh.dispose(); } }, info: () => ({ barriers: list.length, draws: 3, triangles }) };
+  return { group, update, turn(back) { way = back ? -1 : 1; wait = 0; }, dispose() { group.removeFromParent(); for (const mesh of [blocks.mesh, signs.mesh, under]) { mesh.geometry.dispose(); mesh.material.dispose(); mesh.dispose(); } }, info: () => ({ barriers: list.length, draws: 3, triangles }) };
 }

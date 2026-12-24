@@ -88,7 +88,7 @@ export function createGovernor({ most, first = most, least = GOVERN.least, saved
  * part, and nobody steers there. (The iPad went up as soon as the cars drove: a long frame, then 50 frames a second in the next
  * countdown.)
  */
-export const AT_START = Object.freeze({ ...GOVERN, window: 60, fine: 59.3, calm: 1, soon: 1, until: 300 }); // (fine: not one frame of the second is missing; until: metre of the course)
+export const AT_START = Object.freeze({ ...GOVERN, window: 60, fine: 59.3, calm: 1, soon: 1, until: 240 }); // (fine: not one frame of the second is missing; until: metres from the start line)
 
 /**
  * Two sizes. At the start line the picture costs the most: every car stands before you, with the plaza and the Ferry Building
@@ -101,7 +101,7 @@ export function createSizes({ most, first = most, saved = null } = {}) {
   return {
     get pixels() { return now.pixels; },
     set most(n) { start.most = n; road.most = n; },
-    /** A drawn frame, `ms` after the one before, with the car at `metre` of the course (0: the countdown). True: the picture's size changes now. */
+    /** A drawn frame, `ms` after the one before, with the car `metre` metres from the start line (0: the countdown). True: the picture's size changes now. */
     frame(ms, metre = 0) {
       const next = metre < AT_START.until ? start : road;
       if (next === now) return now.frame(ms, now === road || metre === 0);

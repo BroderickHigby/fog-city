@@ -5,7 +5,7 @@ import { startAnalytics, track } from '../analytics.mjs';
 import { CRASH_REPORT, createRunRecord, restartReport, takeLastRun } from '../crash-report.mjs';
 import { MAX_ERROR_REPORTS, failureReport } from '../failure-report.mjs';
 
-const MODE = 'small_race', COURSE = 'small-race';
+const MODE = 'small_race', courseOf = (back) => (back ? 'small-race-back' : 'small-race');
 
 /** Returns tell(step, more) for createTrace, or null in an app. */
 export function createVisitors({ page = globalThis, send = track, start = startAnalytics, every = setInterval } = {}) {
@@ -31,12 +31,12 @@ export function createVisitors({ page = globalThis, send = track, start = startA
       start({ soon: true }); // (behind the title: nothing loads while a race runs)
     },
     whole() { const now = ms(); say('load_settled', { mode: MODE, settledMs: now, sincePlayableMs: now - title }); },
-    race() {
+    race({ back } = {}) {
       racing = true;
       if (!races++) say('game_start', { mode: MODE, area: 'default', picked: false });
-      say('race_start', { course: COURSE, rematch: races > 1 });
+      say('race_start', { course: courseOf(back), rematch: races > 1 });
     },
-    finish({ place, seconds }) { racing = false; say('race_finish', { course: COURSE, rematch: races > 1, won: place === 1, how: 'finish', position: place, seconds }); },
+    finish({ place, seconds, back }) { racing = false; say('race_finish', { course: courseOf(back), rematch: races > 1, won: place === 1, how: 'finish', position: place, seconds }); },
     fail({ why }) {
       const kind = title ? 'game_failed' : 'load_failed';
       say(kind, { ...failureReport(kind, { message: why }, { stage, env: { ms: ms() } }), mode: MODE });

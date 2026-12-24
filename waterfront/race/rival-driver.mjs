@@ -232,12 +232,17 @@ function wallAt(world, route, s, off) {
   return v;
 }
 
-/** True when the way he slides now (not the way his nose points) meets a wall within WIDE.wall s, on a stretch without a bend. */
-function slidesToWall({ route, world }, near, c, v) {
+/**
+ * True when the way he slides now (not the way his nose points) meets a wall within WIDE.wall s, on a stretch without a bend.
+ * `lanes` (the small phone race, which drives between rails at the curbs): on his way out to `lane`, a line clear of the wall,
+ * he does not slide. A change of lane alone goes .1 to the side (acrossRate), and beside a rail every one of them braked him to 25 mph.
+ */
+function slidesToWall({ route, world, lanes = false }, near, c, v, lane = near.d) {
   if (v <= WIDE.speed) return false;
   const sin = Math.sin(c.heading), cos = Math.cos(c.heading), across = c.lateral ?? 0;
   const slide = wrap(Math.atan2(sin * c.speed + cos * across, cos * c.speed - sin * across) - route.at(near.s).heading);
   if (Math.abs(slide) < WIDE.slide || Math.abs(slide) > 1 || slide * near.d <= 0 || Math.abs(turnOf(route, near.s, 0, v * WIDE.wall)) > .3) return false;
+  if (lanes && (lane - near.d) * slide > 0 && !wallAt(world, route, near.s + v * WIDE.wall, lane)) return false;
   for (let i = 1; i <= 4; i++) {
     const way = v * WIDE.wall * i / 4;
     if (wallAt(world, route, near.s + way * Math.cos(slide), near.d + way * Math.sin(slide))) return true;
@@ -411,10 +416,12 @@ function chooseLine(d, near, v, ctx) {
   // Waiting for a slower player (eased) and just ahead of him, he makes way: the edge lane away from the player's own line,
   // not a rolling block across the street (2026-12-24: a beginner on a phone sat behind a waiting rival for 250 s of 314).
   const you = ctx.you, lead = you ? near.s - you.s : 0;
+  // (`lanes`: he keeps to the side where he is. In a narrow street he crossed in front of a player who only moved a little.)
   if (lead > 0 && lead < WAY.ahead && (ctx.pace ?? 1) < DAX_DRIVE.eased) {
-    if (!d.way || Math.abs(you.d) > WAY.sure) d.way = you.d > 0 ? -1 : 1;
+    if (ctx.lanes && !d.way) d.way = Math.abs(near.d) > WAY.sure ? Math.sign(near.d) : you.d > 0 ? -1 : 1;
+    else if (!ctx.lanes && (!d.way || Math.abs(you.d) > WAY.sure)) d.way = you.d > 0 ? -1 : 1;
     want = d.way * room; why = 'way'; d.defend = null;
-  }
+  } else if (ctx.lanes) d.way = 0;
   // The path: the wanted line if it is clear, else the nearest clear one (onto the kerb if the road has none).
   const fight = P && rel !== null && Math.abs(rel) < 2 * CAR.halfLength + 1 && Math.abs(turnOf(route, near.s, 0, 60)) > .4;
   const margin = fight ? W.tight : W.clear;
@@ -680,7 +687,7 @@ export function daxDrive(d0, ctx) {
   // (eased: he waits for a slower player, the opening race's spread field, field.mjs firstFieldPace. He rolls down to his
   // pace and saves his boost; no other race gives a pace this low, rival-rail.mjs bandPace)
   const eased = (ctx.pace ?? 1) < DAX_DRIVE.eased;
-  const cruise = wide || slidesToWall(ctx, near, c, v) ? WIDE.speed : eased ? Math.max(target, v - 1.5) : firing(b) || v > target + .5 ? tune.boostCeiling : target;
+  const cruise = wide || slidesToWall(ctx, near, c, v, d.lane) ? WIDE.speed : eased ? Math.max(target, v - 1.5) : firing(b) || v > target + .5 ? tune.boostCeiling : target;
   const a = raceAutopilot(route, c, near, { lateral: DAX_DRIVE.lateral * pace * pace, cruise, lane: d.lane, drift: true, boost: false,
     pips: pipsReady(b), firing: firing(b), drifting: d.rc.drift.phase === 'drift', driftSpeed: st.driftSpeed ?? DAX_DRIVE.driftSpeed,
     brakePlan: st.brake, grip: st.grip,
@@ -717,7 +724,8 @@ export function daxDrive(d0, ctx) {
     d.rejoin += dt;
     const R = DAX_DRIVE.rejoin, look = Math.max(R.lookMin, R.lookPerMps * v + 6);
     const q = route.at(near.s + look, d.lane), bearing = Math.atan2(q.x - c.x, -(q.z - c.z)), aimErr = wrap(bearing - c.heading);
-    const aligned = Math.abs(off) < R.aligned && Math.abs(near.d - d.lane) < R.onLine;
+    // (`lanes`: between rails the nose is enough; he drove at 49 mph for four seconds to reach his line)
+    const aligned = Math.abs(off) < R.aligned && (ctx.lanes || Math.abs(near.d - d.lane) < R.onLine);
     if (aligned || d.rejoin > (near.dist > halfRoad ? R.mostOff : R.most)) { d.rejoin = null; d.turn = 0; }
     else if (!caps.hold) {
       // (the way back lies behind him: one way round, kept until he faces it, so he never flips between

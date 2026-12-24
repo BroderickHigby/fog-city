@@ -25,6 +25,8 @@ test('a visit: how long the start took, then every race and its result', () => {
     ['load_settled', { mode: 'small_race', settledMs: 12400, sincePlayableMs: 5000 }],
     ['race_finish', { course: 'small-race', rematch: false, won: false, how: 'finish', position: 2, seconds: 121.4 }], ['race_start', { course: 'small-race', rematch: true }],
   ]);
+  v.at(151000, 'race', { round: 3, back: true }); v.at(270000, 'finish', { round: 3, back: true, place: 1, seconds: 118.2 });
+  assert.deepEqual(v.sent.slice(-2).map(([, more]) => [more.course, more.won ?? null]), [['small-race-back', null], ['small-race-back', true]], 'the way back is counted by itself');
 });
 
 test('a start that fails is reported at once, with the step it reached and no address in it', () => {

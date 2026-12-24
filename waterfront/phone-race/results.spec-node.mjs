@@ -14,6 +14,15 @@ test('the best time stays, and only a faster race is a record', () => {
   assert.equal(createResults(storage).best, 130, 'after the next start of the app');
 });
 
+test('the way back has a best time of its own', () => {
+  const storage = memory({ 'fogcity.phone.results': JSON.stringify({ best: 125, level: 4 }) }), it = createResults(storage); // (what an earlier version kept)
+  assert.deepEqual(it.finish(2, 119, 6, true), { best: null, record: false }, 'the first race back has nothing to beat');
+  assert.deepEqual(it.finish(2, 118, 6, true), { best: 119, record: true });
+  assert.deepEqual(it.finish(2, 126, 6), { best: 125, record: false });
+  assert.deepEqual(createResults(storage).finish(2, 130, 6, true), { best: 118, record: false }, 'after the next start of the app');
+  assert.equal(createResults(storage).level, 3, 'one level for both ways: this was the third race without a win');
+});
+
 test('a win makes the rivals faster, a last place slower, within limits', () => {
   const it = createResults(memory());
   assert.equal(it.pace, paceAt(LEVELS.first)); assert.equal(it.push, RULES.push, 'the first race has the usual share');
@@ -26,10 +35,17 @@ test('a win makes the rivals faster, a last place slower, within limits', () => 
   assert.ok(it.pace > 1.04 && it.pace < 1.1, 'at the top they are a little quicker than the player\'s own car'); assert.ok(it.push > 1 && it.push === pushAt(LEVELS.most));
 });
 
-test('the last quarter of a bigger field makes the next race easier too', () => {
+test('the last half of the field makes the next race easier', () => {
   const level = (place, cars) => { const it = createResults(memory()); it.finish(place, 140, cars); return it.level - LEVELS.first; };
-  assert.deepEqual([1, 4, 5, 6].map((p) => level(p, 6)), [1, 0, -1, -1]);
-  assert.deepEqual([1, 9, 10, 12].map((p) => level(p, 12)), [1, 0, -1, -1]);
+  assert.deepEqual([1, 2, 3, 4, 6].map((p) => level(p, 6)), [1, 0, 0, -1, -1]);
+  assert.deepEqual([1, 2, 6, 7, 12].map((p) => level(p, 12)), [1, 0, 0, -1, -1]);
+});
+
+test('three races without a win make the next one easier, over a restart of the app too', () => {
+  const storage = memory(), levels = (places) => places.map((p) => { const it = createResults(storage); it.finish(p, 140); return it.level - LEVELS.first; });
+  assert.deepEqual(levels([1, 2, 3]), [1, 1, 1]);
+  assert.deepEqual(levels([2, 2, 2, 2]), [0, 0, 0, -1], 'the third one, and three more');
+  assert.deepEqual(levels([2, 2, 1, 2, 2, 3]), [-1, -1, 0, 0, 0, -1], 'a win begins the count again');
 });
 
 test('broken or missing storage never stops the game; a test race is not remembered', () => {
