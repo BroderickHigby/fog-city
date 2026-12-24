@@ -25,6 +25,7 @@ import json, math, os, random, sys
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage as nd
+from scipy.spatial import ConvexHull
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, '..', '..')
@@ -234,10 +235,16 @@ def main():
             return out + ([run] if len(run) > 2 else [])
 
         line = lambda f, *keys: {'line': [P(p) for p in f['line']], **{key: f[key] for key in keys if key in f}}
-        plans.append({'id': park['id'], 'name': park['name'], 'x0': x0, 'z0': z0, 'x1': x0 + w * CELL, 'z1': z0 + h * CELL,
+        # The outline on the street map: the known one, or the hull round the park's largest piece.
+        shape = park.get('outline')
+        if not shape:
+            pieces, _ = nd.label(region)
+            cells = np.argwhere(pieces == np.bincount(pieces[pieces > 0]).argmax())[::7]
+            shape = [[x0 + cells[v][1] * CELL, z0 + cells[v][0] * CELL] for v in ConvexHull(cells).vertices]
+        plans.append({'map': [[round(x), round(z)] for x, z in shape], 'id': park['id'], 'name': park['name'], 'x0': x0, 'z0': z0, 'x1': x0 + w * CELL, 'z1': z0 + h * CELL,
                       'lawnM2': int(lawn.sum() * cell), 'pathM2': int(path.sum() * cell), 'bedM2': int(bed.sum() * cell), 'trees': len(rows) - before, 'lamps': lamps, 'benches': benches,
                       'courts': courts, **({'play': play} if play else {}), 'walls': [{'line': r, 'top': f['top'], **({'edge': 1} if f.get('edge') else {})} for f in park.get('walls', []) for r in runs(f)], 'stairs': [line(f, 'width', 'cheek') for f in park.get('stairs', [])]})
-        print({k: v for k, v in plans[-1].items() if k not in ('lamps', 'benches', 'courts', 'walls', 'stairs')}, len(lamps), len(benches), os.path.getsize(os.path.join(HERE, 'plans', park['id'] + '.png')) // 1024, 'kB')
+        print({k: v for k, v in plans[-1].items() if k not in ('map', 'lamps', 'benches', 'courts', 'walls', 'stairs')}, len(lamps), len(benches), os.path.getsize(os.path.join(HERE, 'plans', park['id'] + '.png')) // 1024, 'kB')
     json.dump({'cell': CELL, 'step': STEP, 'plans': plans}, open(os.path.join(HERE, 'plans.json'), 'w'), separators=(',', ':'))
     json.dump({'source': 'waterfront/city-parks/make-parks.py: places by rule and by the parks\' plans, not surveyed', 'forms': forms, 'rows': rows}, open(os.path.join(HERE, 'trees.json'), 'w'), separators=(',', ':'))
     print(len(rows), 'trees')

@@ -1,3 +1,4 @@
+import cityParks from './city-parks/plans.json' with { type: 'json' };
 import { MapAtlas, paintAtlasSteps } from '../src/ui/map-atlas.ts';
 import { pointInPolygon } from '../src/sim/world.ts';
 import coastSites from './landscape/surfaces.json' with { type: 'json' };
@@ -17,8 +18,10 @@ const START_M = 45,
   SLICE_MS = 2,
   CHUNK = 120;
 
-export function createStreetMap({ world, roads, boundary, districts }, { now = () => performance.now() } = {}) {
-  let atlas = new MapAtlas({ tiles: world.tiles, roads, boundary, districts });
+export function createStreetMap({ world, roads, boundary, districts, lawns }, { now = () => performance.now() } = {}) {
+  const parks = cityParks.plans.map((plan) => plan.map);
+  const makeAtlas = () => new MapAtlas({ tiles: world.tiles, roads, boundary, districts, parks, lawns: lawns?.grass });
+  let atlas = makeAtlas();
   const sheets = [0, 1].map(() => {
     const sheet = document.createElement('canvas');
     sheet.width = sheet.height = SIZE;
@@ -131,7 +134,7 @@ export function createStreetMap({ world, roads, boundary, districts }, { now = (
   }
   /** The world's tiles changed (the full world after a start-area world: load-time/start-area.mjs). */
   function refresh() {
-    atlas = new MapAtlas({ tiles: world.tiles, roads, boundary, districts });
+    atlas = makeAtlas();
     cached = null;
     job = null; // (a repaint under way was of the old atlas)
   }

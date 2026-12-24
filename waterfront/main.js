@@ -926,7 +926,7 @@ async function start() {
   const footChase = createChase(camera, footWorld);
   const chase = createChase(camera, world),
     markers = createMarkers(scene, ground, !promenade),
-    instruments = createInstruments(route, { world, roads, districts, boundary });
+    instruments = createInstruments(route, { world, roads, districts, boundary, lawns });
   if (navigation !== route) { // (any start off the waterfront route: the place name and next turn read the route the car is on)
     pos = navigation.nearest(car.x,car.z);
     instruments.setRoute(navigation);

@@ -20,6 +20,9 @@ export interface MapGeography {
   readonly tiles:readonly TileCollider[]; readonly roads:RoadGraph|null;
   readonly boundary:BoundaryFile|null; readonly districts?:unknown;
   readonly landmarks?:readonly MapBlip[];
+  /** City parks: an outline each, and the lawns inside and between them as flat [x,z,x,z...] rings. */
+  readonly parks?:readonly (readonly (readonly [number,number])[])[];
+  readonly lawns?:readonly {readonly rings:readonly (readonly number[])[]}[];
   readonly inlandWater?:readonly (readonly (readonly [number,number])[])[];
 }
 export interface MapBlip extends MapPoint { readonly id:string; readonly kind:"water"|"mission"|"safehouse"|"bounty"|"wash"|"robot"|"landmark"; readonly label:string; readonly confirmed?:boolean }
