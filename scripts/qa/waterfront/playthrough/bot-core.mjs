@@ -161,6 +161,8 @@ export function alongPath(path, things, reach, step = 3) {
  * half (the car's half width), len (its half length), margin (m kept to a thing's side), reach (m: how far
  * ahead a standing thing counts; give alongPath 45 m more than this, for the ones that come the other way) }.
  * A thing with `queue: true` is one the driver waits behind (a queue at a light): no way round it is taken.
+ * A thing with `push` (m/s) moves when a car runs into it (a burnt-out car in a race): with no way round it the
+ * driver goes on at that speed, where the least of it is in his line.
  * Returns { offset, cap (the speed the things allow), free (a clear way was found), why, lead (the thing that
  * sets the speed, or null) }.
  */
@@ -194,11 +196,12 @@ export function planAround(car, things, opt = {}) {
   const roomTo = (t) => (t.along - t.len - own) * (t.va < -.3 ? v / (v - t.va) : 1);
   let pick = null;
   const consider = (c) => {
-    const b = first(c, solid), room = b ? roomTo(b) : Infinity, cost = Math.abs(c - base) + .35 * Math.abs(c - now);
+    const b = first(c, solid), room = b ? roomTo(b) : Infinity, far = room + (b?.push ? 40 : 0); // (it gives way: no wall)
+    const cost = Math.abs(c - base) + .35 * Math.abs(c - now) + (b?.push ? 3 * (width(b) - Math.abs(b.lat - c)) : 0);
     const better = !pick ? true
-      : room === Infinity ? pick.room !== Infinity || cost < pick.cost - 1e-9
-      : pick.room !== Infinity && (room > pick.room + .5 || (Math.abs(room - pick.room) <= .5 && cost < pick.cost - 1e-9));
-    if (better) pick = { c, room, cost, block: b };
+      : far === Infinity ? pick.far !== Infinity || cost < pick.cost - 1e-9
+      : pick.far !== Infinity && (far > pick.far + .5 || (Math.abs(far - pick.far) <= .5 && cost < pick.cost - 1e-9));
+    if (better) pick = { c, room, far, cost, block: b };
   };
   // (the lane and the last offset only inside the bounds: a road that narrows must not keep an old offset in the
   // parked row or across the middle, CodeRabbit on PR 249)
@@ -213,8 +216,8 @@ export function planAround(car, things, opt = {}) {
   if (pick.room !== Infinity) {
     // No way round within reach: come up behind the first thing in the way, and stand there (or follow it).
     const b = pick.block, dist = pick.room - 2.5, its = Math.max(0, b.va);
-    cap = Math.min(top, dist <= 0 ? its : its + Math.sqrt(2 * brake * .7 * dist));
-    lead = b; why = b.queue ? 'in a queue' : 'no way round';
+    cap = Math.min(top, Math.max(b.push ?? 0, dist <= 0 ? its : its + Math.sqrt(2 * brake * .7 * dist)));
+    lead = b; why = b.queue ? 'in a queue' : b.push ? 'pushing' : 'no way round';
   } else {
     // A way round: be across before the thing that stands in the car's present line.
     const near = first(carLat, solid);
@@ -227,12 +230,12 @@ export function planAround(car, things, opt = {}) {
   // A car the same way that is not passed: follow it at a gap.
   for (const t of leads) {
     if (Math.abs(t.lat - pick.c) >= width(t)) continue;
-    const follow = Math.max(0, t.va + (t.along - t.len - own - (2.5 + .5 * v)) * .7);
+    const follow = Math.max(t.push ?? 0, t.va + (t.along - t.len - own - (2.5 + .5 * v)) * .7);
     if (follow < cap) { cap = follow; lead = t; why = 'following'; }
   }
   // A thing that crosses the car's line: let it go first.
   for (const t of crossers) {
-    if (t.along < 0) continue;
+    if (t.along < 0 || t.push) continue;
     const w = width(t) + .6, a = (pick.c - w - t.lat) / t.vl, b = (pick.c + w - t.lat) / t.vl;
     const t1 = Math.max(0, Math.min(a, b)), t2 = Math.max(a, b); // the seconds from now it is in the car's line
     if (t2 < 0 || t1 > 4) continue;
@@ -274,6 +277,7 @@ export function nosePlan(car, things, opt = {}) {
     const its = Math.max(0, (t.speed ?? 0) * c), room = along - deep - own - 2.5; // (stands 2.5 m short, as planAround)
     let allow = its + (room <= 0 ? 0 : Math.sqrt(2 * brake * .7 * room));
     if ((t.kind === 'parked' || t.kind === 'kerb' || (t.kind === 'person' && opt.creepPeople)) && allow < creep) allow = creep;
+    if (t.push && allow < t.push) allow = t.push; // (planAround: it moves when a car runs into it)
     if (allow < cap) { cap = allow; lead = { t, along, lat, its }; }
   }
   return { offset: 0, cap: Math.max(0, cap), free: !lead, why: lead ? 'in the way back' : 'back to the path',

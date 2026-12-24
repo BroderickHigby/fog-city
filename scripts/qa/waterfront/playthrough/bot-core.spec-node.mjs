@@ -157,6 +157,20 @@ test('no room to either side: the driver comes up behind it and stands', () => {
   assert.ok(!slalom.free && slalom.offset <= -1 && slalom.cap > 8, `left of the near one first: ${slalom.offset}, ${slalom.cap}`);
 });
 
+test('a burnt-out car in a race with no way round it is pushed aside, by its side', () => {
+  // (a park road between two rows of parked cars, a wreck a little right of the middle: Golden Gate Park, PR 341)
+  const rows = [thing({ id: 'left', kind: 'kerb', x: -4.2, z: -8 }), thing({ id: 'right', kind: 'kerb', x: 4.4, z: -8 })];
+  const wreck = thing({ id: 'w', kind: 'wreck', x: .3, z: -8, push: 7 }), room = { top: 20, min: -3, max: 3 };
+  const plan = planAround(car(), alongPath(straight, [...rows, wreck], 60), room);
+  assert.equal(plan.why, 'pushing');
+  assert.ok(plan.cap >= 7 && plan.offset <= -1, `${plan.cap} at ${plan.offset}`);
+  // (it slides in front of the car, or across: the driver goes on)
+  for (const heading of [0, Math.PI / 2]) assert.ok(planAround(car({ speed: 5 }), alongPath(straight, [...rows, { ...wreck, z: -5, heading, speed: 2 }], 60), room).cap >= 7);
+  // (a car that stands there with its driver is not pushed; with room beside it the driver goes round the wreck)
+  assert.equal(planAround(car(), alongPath(straight, [...rows, { ...wreck, push: undefined }], 60), room).why, 'no way round');
+  assert.equal(planAround(car(), alongPath(straight, [wreck], 60), { ...room, max: 4 }).why, 'going round');
+});
+
 test('a way past that is only a little wider than the car is found', () => {
   // (the taxi stands in the middle of a street 7.8 m wide, 8 m in front: 2.6 m to its side is past it)
   const things = alongPath(straight, [thing({ id: 'taxi', kind: 'parked', x: 0, z: -8, r: 1 })], 60);

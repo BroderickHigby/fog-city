@@ -318,9 +318,10 @@ function othersNear(i, w, reach) {
   for (const v of [...near.streetcars, ...near.cablecars]) if (Math.hypot(v.x - c.x, v.z - c.z) < far + 10) out.push({ id: v.id, kind: 'rail', x: v.x, z: v.z, heading: v.heading, speed: v.v ?? 0, r: 1.4, len: 8 });
   for (const p of i.pedestrians?.closest ?? []) if (Math.hypot(p.x - c.x, p.z - c.z) < far) out.push({ id: p.id, kind: 'person', x: p.x, z: p.z, heading: p.heading ?? 0, speed: p.speed ?? 0, r: .45, len: .45 });
   if (i.race && ['racing', 'countdown', 'grid'].includes(i.race.phase)) {
-    // (a car that a rocket or a crash took from its driver lies where it stopped, field.out: a wreck)
+    // (a car that a rocket or a crash took from its driver lies where it stopped, field.out: a wreck. What runs into
+    // it moves it, so a driver with no way round pushes it aside.)
     const wrecks = new Set((i.race.field.out ?? []).map((o) => o.key));
-    for (const r of i.race.field.cars) if (Math.hypot(r.x - c.x, r.z - c.z) < far) out.push({ id: r.key, kind: wrecks.has(r.key) ? 'wreck' : 'rival', x: r.x, z: r.z, heading: r.heading, speed: r.v, r: 1 });
+    for (const r of i.race.field.cars) if (Math.hypot(r.x - c.x, r.z - c.z) < far) out.push({ id: r.key, ...(wrecks.has(r.key) ? { kind: 'wreck', push: 7 } : { kind: 'rival' }), x: r.x, z: r.z, heading: r.heading, speed: r.v, r: 1 });
     const d = i.race.dax;
     if (d && !d.gone && Math.hypot(d.pose.x - c.x, d.pose.z - c.z) < far) out.push({ id: 'dax', kind: 'rival', x: d.pose.x, z: d.pose.z, heading: d.pose.heading, speed: d.v, r: 1 });
   }
