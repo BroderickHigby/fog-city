@@ -34,7 +34,9 @@ const gone = (x, y, z, cls) => replaced(x, y, z, cls) || things(x, y, z, cls), b
 const isStone = (p, c, i) => STONES.includes(c.subarray(i * 4, i * 4 + 3).join()) && stones.some(({ x, z }) => Math.hypot(p[i * 3] - x, p[i * 3 + 2] - z) < 3.2);
 let at = 0, before = 0, after = 0;
 const put = (bytes) => { const start = at, pad = (4 - bytes.length % 4) % 4; blocks.push(bytes, new Uint8Array(pad)); at += bytes.length + pad; return [start, bytes.length]; };
-const result = { ...list, classes: {}, trees: { ...list.trees, places: [...list.trees.places, ...places] } };
+const result = { ...list, classes: {}, trees: { ...list.trees, places: [...list.trees.places, ...places], kinds: structuredClone(list.trees.kinds) } };
+// The middle shape of this round tree lost its trunk when it was made smaller, and its crown hung in the air: it stands on the trunk of the far shape.
+result.trees.kinds['0.4'][0].bark = result.trees.kinds['0.4'][1].bark;
 const dry = shore(readPicture(new URL('../../waterfront/fishermans-wharf/shore-mask.png', import.meta.url)));
 /** The ground without what lies in the water. New corners go to the end; every piece keeps its place in the list. */
 function cutGround(entry, { streams, index }) {

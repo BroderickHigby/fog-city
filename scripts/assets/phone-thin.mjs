@@ -129,7 +129,7 @@ export async function thinStreet(dir, out, points) {
       let made = ids;
       if (tree) {
         const level = levelOf.get(`${tree}:${piece}`), how = TREE[level]?.[tree];
-        if (level === null) made = ids.subarray(0, 3); // (no tree of this kind is drawn; every piece keeps its place in the list)
+        if (level == null) made = ids.subarray(0, 3); // (no tree is drawn from it; every piece keeps its place in the list)
         else if (how && (tree === 'bark' || n / 3 > MOST_LEAVES)) made = tree === 'bark' ? thin(streams, ids, how) : fewerLeaves(p, [...ids], how);
       } else {
         const parts = partsOf(p, ids), boxes = new Map(), bands = new Map();
