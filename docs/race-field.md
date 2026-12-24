@@ -72,7 +72,8 @@ Measured without boost or drift (`sticky/novice-race.mjs`), 24 cars, four races 
 
 | Driver | Time | Place before | Place now | Behind third place |
 |---|---|---|---|---|
-| Average (28 m/s top) | 3:12 | 24 | 4 to 5 | under 1 s |
-| Careful (36 m/s top) | 2:44 | 24 | 4 to 6 | 1 s or less |
-| Slow (22 m/s top) | 3:58 | 24 | 6 to 13 | 9 to 29 s |
+| Average (28 m/s top) | 3:11 | 24 | 3 to 6 | under 1 s |
+| Careful (36 m/s top) | 2:41 | 24 | 4 to 5 | 1 s or less |
+| Slow (22 m/s top) | 3:53 | 24 | 5 to 7 | under 2 s |
+| Very slow (18.6 m/s top) | 4:30 | 24 | 6 to 7 | 14 to 16 s |
 | Race test driver, with NOS and drift | 1:57 | not measured again | 1 to 2 | |

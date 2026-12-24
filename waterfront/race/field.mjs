@@ -325,7 +325,7 @@ export function fieldChase(leadM, speed, left) {
  * has the whole field against him as in any race, an average one is in the fight for the top three, and a slow one still has cars
  * behind him (sticky/novice-race.mjs measures them).
  */
-export const FIRST_FIELD = Object.freeze({ behind: 12, floor: Object.freeze([.48, .3]), gain: .2, near: 1.05, most: 1.1, mean: Object.freeze([34, 41]), chase: .35 });
+export const FIRST_FIELD = Object.freeze({ behind: 12, floor: Object.freeze([.42, .2]), gain: .2, near: 1.05, most: 1.1, mean: Object.freeze([34, 41]), chase: .35 });
 /** 0 to 1: how much of the spread the player's mean speed (m/s) has closed. */
 export const firstFieldClosed = (mean) => Math.max(0, Math.min(1, (mean - FIRST_FIELD.mean[0]) / (FIRST_FIELD.mean[1] - FIRST_FIELD.mean[0])));
 export function firstFieldPace(rank, leadS, mean = 0) {

@@ -22,6 +22,8 @@ export const NOVICE = Object.freeze({ cruise: 36, grip: .6, brake: 6, react: .8 
 /** An average and a slow first drive, as long as the playthrough bots need in the full game (2026-12-24: about 3:15 and 3:55). */
 export const AVERAGE = Object.freeze({ cruise: 28, grip: .55, brake: 6, react: .8 });
 export const SLOW = Object.freeze({ cruise: 22, grip: .5, brake: 5, react: 1.2 });
+/** As slow as the novice iPhone bot in the full game (2026-12-24: 4:33). */
+export const VERY_SLOW = Object.freeze({ cruise: 18.6, grip: .45, brake: 5, react: 1.5 });
 
 /** One race on `course` with the novice at the wheel. Returns { player (its place), order, seconds, hits }. */
 export function runNoviceRace({ world, course, cells, ground = () => 0, seed = 1, seconds = 300, after = 60, driver = NOVICE, entries = fieldOf() }) {
