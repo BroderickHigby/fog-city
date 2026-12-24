@@ -3,6 +3,7 @@
 // playground's own kinds have their colours).
 import * as T from 'three';
 import { AIR_LITE } from '../air-perf/lite.js';
+import { beamGeometry, createBeam, updateBeam } from '../light-beam.js';
 
 const COLOUR = '#a56bff', STEP = 3, HALF = 1.15, AHEAD = 420, BEHIND = 6, COLUMN_H = 80;
 
@@ -27,12 +28,12 @@ export function createRouteGuide(scene, ground) {
   const tex = chevrons();
   const bandMat = new T.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.9, depthWrite: false, side: T.DoubleSide, fog: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   let band = null, samples = [];
-  const glow = (opacity) => new T.MeshBasicMaterial({ color: COLOUR, transparent: true, opacity, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, fog: false, forceSinglePass: AIR_LITE });
   const end = new T.Group();
-  const columns = [[1.5, 0.24], [0.45, 0.6]].map(([r, o]) => { const m = new T.Mesh(new T.CylinderGeometry(r, r, COLUMN_H, 20, 1, true).translate(0, COLUMN_H / 2, 0), glow(o)); m.renderOrder = 5; m.userData.opacity = o; return m; });
-  const ring = new T.Mesh(new T.RingGeometry(4.2, 5.4, 48).rotateX(-Math.PI / 2), glow(0.85));
+  const beam = createBeam(beamGeometry(COLUMN_H), COLOUR);
+  const ring = new T.Mesh(new T.RingGeometry(4.2, 5.4, 48).rotateX(-Math.PI / 2),
+    new T.MeshBasicMaterial({ color: COLOUR, transparent: true, opacity: 0.85, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, fog: false, forceSinglePass: AIR_LITE }));
   ring.position.y = 0.15; ring.renderOrder = 5;
-  end.add(...columns, ring);
+  end.add(beam, ring);
   root.add(end);
   let clock = 0;
 
@@ -84,8 +85,7 @@ export function createRouteGuide(scene, ground) {
     band.geometry.setDrawRange(first * 6, Math.max(0, last - first) * 6);
     tex.offset.y = -(clock * 0.9) % 1;
     bandMat.opacity = 0.8 + 0.12 * Math.sin(clock * 3);
-    const d = Math.hypot(end.position.x - eye.x, end.position.z - eye.z), w = Math.max(1, Math.min(6, d / 150)), near = T.MathUtils.smoothstep(d, 14, 45);
-    for (const m of columns) { m.scale.set(w, 1, w); m.material.opacity = m.userData.opacity * near; }
+    updateBeam(beam, end.position.distanceTo(eye));
     ring.material.opacity = 0.6 + 0.3 * Math.sin(clock * 4);
   }
 

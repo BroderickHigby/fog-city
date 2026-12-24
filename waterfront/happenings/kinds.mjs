@@ -13,6 +13,8 @@
 // $15 to $40 (a fare pays about $20 to $40) and 40 to 250 XP. Nothing is put on the street: a happening is a ring
 // on the map and a line on the HUD.
 import { districtAt, nearestCorner, pickCorner, pointAlong, walkStreets } from './places.mjs';
+import { distanceText, withinText } from '../units.mjs';
+import { NEAR_M } from '../loops/offer.mjs';
 
 /** 15 mph in metres a second: the slow zone's limit. */
 export const SLOW_MPS = 6.7056;
@@ -33,80 +35,123 @@ const TONE = Object.freeze({ coral: '#ff8a6b', blue: '#62b8ff', violet: '#b99bff
 
 /**
  * The kinds. label: the card's word; ask: what to do, in a few words; glyph: one letter on the map and the notes;
- * weight: how often it is dealt (when it can be); lines: [title, satire] pairs ({street}, {district}, {sight},
- * {challenge}, {clock} are filled in). A photo op has its own lines for fog.
+ * weight: how often it is dealt (when it can be); lines: [title, the story, what to do] ({street}, {district}, {sight},
+ * {challenge}, {clock} are filled in; the HUD shows the story alone, its card says what to do anyway). A photo op has its
+ * own lines for fog.
  */
 export const KINDS = Object.freeze({
   driveby: {
     id: 'driveby', toneName: 'coral', label: 'Drive-by', ask: 'Get there', glyph: '!', tone: TONE.coral, weight: 3,
     lines: [
-      ['Food-truck rally', 'A robot food-truck rally on {street}. The trucks are lost. Be there in {clock}.'],
-      ['Seed-round party', 'Two founders raised $40 million for an app that writes thank-you notes. Their party on {street} ends in {clock}.'],
-      ['Unicorn sighting', 'A startup on {street} just hit a billion-dollar valuation with nine users. Swing by in {clock}.'],
-      ['Robot dog meetup', 'Forty robot dogs and their product managers meet on {street}. None of them fetch. Be there in {clock}.'],
-      ['Pivot party', 'A crypto startup on {street} is pivoting to AI, then to kombucha. The party lasts {clock}.'],
-      ['Hackathon demo', 'A weekend hackathon on {street} just shipped its fourth to-do app. Cheer them on: be there in {clock}.'],
+      ['Food-truck rally', 'A robot food-truck rally on {street}. The trucks are lost.', 'Be there in {clock}.'],
+      ['Seed-round party', 'Two founders raised $40 million for an app that writes thank-you notes.', 'Their party on {street} ends in {clock}.'],
+      ['Unicorn sighting', 'A startup on {street} just hit a billion-dollar valuation with nine users.', 'Swing by in {clock}.'],
+      ['Robot dog meetup', 'Forty robot dogs and their product managers meet on {street}. None of them fetch.', 'Be there in {clock}.'],
+      ['Pivot party', 'A crypto startup on {street} is pivoting to AI, then to kombucha.', 'The party lasts {clock}.'],
+      ['Hackathon demo', 'A weekend hackathon on {street} just shipped its fourth to-do app.', 'Cheer them on: be there in {clock}.'],
     ],
   },
   slow: {
     id: 'slow', toneName: 'blue', label: 'Slow zone', ask: 'Under 15 mph', glyph: 'S', tone: TONE.blue, weight: 2,
     lines: [
-      ['Launch line', 'The line for the Orbly Ring 2 (the Orbly Ring 1, in beige) runs down {street}. Drive the blocks under 15 mph, no bumps.'],
-      ['Street fair', 'A street fair on {street}: kettle corn, vinyl and a booth selling a subscription to the kettle corn. Under 15 mph through it.'],
-      ['Walking meeting', 'A Series B walking meeting fills {street}. They are "aligning". Creep past under 15 mph, no bumps.'],
-      ['Delivery-bot parade', 'Sixty delivery bots on a team-building walk down {street}. Under 15 mph the whole way, no bumps.'],
-      ['Sidewalk AI demo', 'A drone startup is demoing "sidewalk-aware AI" on {street}. Show it how: under 15 mph, no bumps.'],
+      ['Launch line', 'The line for the Orbly Ring 2 (the Orbly Ring 1, in beige) runs down {street}.', 'Drive the blocks under 15 mph, no bumps.'],
+      ['Street fair', 'A street fair on {street}: kettle corn, vinyl and a booth selling a subscription to the kettle corn.', 'Under 15 mph through it.'],
+      ['Walking meeting', 'A Series B walking meeting fills {street}. They are "aligning".', 'Creep past under 15 mph, no bumps.'],
+      ['Delivery-bot parade', 'Sixty delivery bots on a team-building walk down {street}.', 'Under 15 mph the whole way, no bumps.'],
+      ['Sidewalk AI demo', 'A drone startup is demoing "sidewalk-aware AI" on {street}.', 'Show it how: under 15 mph, no bumps.'],
     ],
   },
   convoy: {
     id: 'convoy', toneName: 'violet', label: 'Convoy', ask: 'Lead the way', glyph: 'C', tone: TONE.violet, weight: 2,
     lines: [
-      ['Lost robotaxi', 'Robotaxi Unit 7 is lost and too proud to ask. Lead it: three stops in order, from {street}.'],
-      ['Investor tour', 'A VC wants a "ground truth" tour of blocks he only knows from a slide. Three stops in order, from {street}.'],
-      ['Wedding limo', 'A self-driving wedding limo forgot the route. Lead the way: three stops in order, from {street}.'],
-      ['Press-tour bus', 'A driverless bus on a press tour lost its own map. Lead it: three stops in order, from {street}.'],
+      ['Lost robotaxi', 'Robotaxi Unit 7 is lost and too proud to ask.', 'Lead it: three stops in order, from {street}.'],
+      ['Investor tour', 'A VC wants a "ground truth" tour of blocks he only knows from a slide.', 'Three stops in order, from {street}.'],
+      ['Wedding limo', 'A self-driving wedding limo forgot the route.', 'Lead the way: three stops in order, from {street}.'],
+      ['Press-tour bus', 'A driverless bus on a press tour lost its own map.', 'Lead it: three stops in order, from {street}.'],
     ],
   },
   photo: {
     id: 'photo', toneName: 'pink', label: 'Photo op', ask: 'Snap it', glyph: 'P', tone: TONE.pink, weight: 2,
     lines: [
-      ['{sight} photo op', 'A growth hacker needs {sight} for a slide called "Why SF". Take the photo in {clock}.'],
-      ['{sight} photo op', 'An AI art startup wants one real photo of {sight} to learn from. Take it in {clock}.'],
-      ['{sight} photo op', 'A travel app with no travel in it needs a picture of {sight}. Take it in {clock}.'],
+      ['{sight} photo op', 'A growth hacker needs {sight} for a slide called "Why SF".', 'Take the photo in {clock}.'],
+      ['{sight} photo op', 'An AI art startup wants one real photo of {sight} to learn from.', 'Take it in {clock}.'],
+      ['{sight} photo op', 'A travel app with no travel in it needs a picture of {sight}.', 'Take it in {clock}.'],
     ],
     fog: [
-      ['{sight} in the fog', 'Fog over {sight}. An influencer bot needs a real photo to prove it is not a bot. Take it in {clock}.'],
-      ['{sight} in the fog', 'The fog is in. A weather startup with no weather data wants {sight} in it. Take the photo in {clock}.'],
+      ['{sight} in the fog', 'Fog over {sight}. An influencer bot needs a real photo to prove it is not a bot.', 'Take it in {clock}.'],
+      ['{sight} in the fog', 'The fog is in. A weather startup with no weather data wants {sight} in it.', 'Take the photo in {clock}.'],
     ],
   },
   hotspot: {
     id: 'hotspot', toneName: 'gold', label: 'Hot spot', ask: 'Double XP', glyph: '×2', tone: TONE.gold, weight: 2,
     lines: [
-      ['Hot spot: {challenge}', '{challenge} is trending on a leaderboard app with no other features. Double XP for a run in {clock}.'],
-      ['Hot spot: {challenge}', 'A scout from a self-driving startup is watching {challenge}. Double XP for a run in {clock}.'],
-      ['Hot spot: {challenge}', 'A fitness-band startup streams {challenge} live to eleven viewers. Double XP for a run in {clock}.'],
+      ['Hot spot: {challenge}', '{challenge} is trending on a leaderboard app with no other features.', 'Double XP for a run in {clock}.'],
+      ['Hot spot: {challenge}', 'A scout from a self-driving startup is watching {challenge}.', 'Double XP for a run in {clock}.'],
+      ['Hot spot: {challenge}', 'A fitness-band startup streams {challenge} live to eleven viewers.', 'Double XP for a run in {clock}.'],
     ],
   },
   rush: {
     id: 'rush', toneName: 'mint', label: 'Rush', ask: 'Pick up a rider', glyph: 'R', tone: TONE.mint, weight: 2,
     lines: [
-      ['Demo day rush', 'Demo day just ended in {district}: riders everywhere. Pick one up there in {clock} for a bonus.'],
-      ['All-hands rush', 'A 900-person all-hands just let out in {district}. Nobody read the agenda. Pick up a rider there in {clock}.'],
-      ['Offsite rush', 'A "flat hierarchy" offsite just ended in {district}. Pick up a rider there in {clock} for a bonus.'],
+      ['Demo day rush', 'Demo day just ended in {district}: riders everywhere.', 'Pick one up there in {clock} for a bonus.'],
+      ['All-hands rush', 'A 900-person all-hands just let out in {district}. Nobody read the agenda.', 'Pick up a rider there in {clock}.'],
+      ['Offsite rush', 'A "flat hierarchy" offsite just ended in {district}.', 'Pick up a rider there in {clock} for a bonus.'],
     ],
   },
 });
 export const KIND_IDS = Object.freeze(Object.keys(KINDS));
+
+/** The kinds whose place is a part of the city, not a spot (loops/offer.mjs). */
+export const AREAS = Object.freeze(new Set(['photo', 'rush']));
 
 /** Seconds as the clock reads: "2:41". */
 export function clockText(ticks) {
   const s = Math.max(0, Math.ceil((Number.isFinite(ticks) ? ticks : 0) / 60));
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 }
-export { distanceText, withinText } from '../units.mjs';
+export { distanceText, withinText };
 /** A line with its {words} filled in (a word with no value is left as it is: a spec catches it). */
 export function fill(text, words) {
   return String(text).replace(/\{(\w+)\}/g, (m, k) => (words[k] !== undefined && words[k] !== null ? String(words[k]) : m));
+}
+
+// ---------------------------------------------------------------- what the HUD's card says
+export const MPH = 2.23694;
+/** What the second line says now, from the live happening and the car. */
+export function askText(h, car, paused) {
+  const k = KINDS[h.kind];
+  if (h.state === 'done') return h.xp ? 'Made it · ' + h.xp + ' XP' : 'Made it';
+  if (h.state === 'missed') return 'Another comes soon.';
+  if (paused) return h.kind === 'rush' && h.aboard ? 'Rider aboard: bonus at the drop-off' : 'Paused while you are busy';
+  switch (h.kind) {
+    case 'slow': return h.pass ? Math.round(Math.abs(car?.speed ?? 0) * MPH) + ' mph' + (Math.abs(car?.speed ?? 0) > SLOW_MPS ? ': slow down' : ': keep it under 15') : 'Drive the blocks under 15 mph';
+    case 'convoy': return 'Stop ' + Math.min(3, (h.next ?? 0) + 1) + ' of 3';
+    case 'photo': return car && Math.hypot(car.x - h.x, car.z - h.z) <= h.r ? 'In range: take the photo' : 'Get within ' + withinText(h.r) + ', take a photo';
+    case 'rush': return h.aboard ? 'Rider aboard: bonus at the drop-off' : car && Math.hypot(car.x - h.x, car.z - h.z) <= h.r ? 'Pick up a rider here' : 'Pick up a rider in ' + (h.district?.name ?? 'the area');
+    case 'hotspot': return 'Double XP for a run';
+    default: return k?.ask ?? '';
+  }
+}
+
+/** How far the player is from what to do next (m), or null when the place is not the point now. */
+export function awayOf(h, car) {
+  if (!car || h.state !== 'live') return null;
+  if (h.kind === 'rush' && h.aboard) return null;
+  if (h.kind === 'slow') return h.pass ? null : Math.max(0, h.off ?? Math.hypot(car.x - h.x, car.z - h.z));
+  if (h.kind === 'photo' || h.kind === 'rush') return Math.max(0, Math.hypot(car.x - h.x, car.z - h.z) - h.r);
+  const t = h.kind === 'convoy' ? h.stops[h.next] ?? h.target : h;
+  return Math.hypot(car.x - t.x, car.z - t.z);
+}
+/** A phone's one line: the title, then what to do once the player is there (a phone has no second line). */
+export function lineText(h, car) {
+  if (h.state !== 'live') return h.title;
+  switch (h.kind) {
+    case 'slow': return h.pass || (awayOf(h, car) ?? Infinity) <= NEAR_M ? 'Under 15 mph' : h.title;
+    case 'convoy': return h.next ? 'Stop ' + Math.min(3, h.next + 1) + ' of 3' : h.title;
+    case 'photo': return awayOf(h, car) === 0 ? 'Take the photo' : h.title;
+    case 'rush': return h.aboard ? 'Bonus at the drop-off' : awayOf(h, car) === 0 ? 'Pick up a rider here' : h.title;
+    default: return h.title;
+  }
 }
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -138,7 +183,7 @@ const words = (h, extra = {}) => ({ street: h.street ?? 'the street', district: 
  * env: { here {x, z}, streets (places.mjs), water(x, z), districts (districts.json), sights ([{ id, name, x, z, range,
  * corner }]: places.mjs photoSights), photo (the album's photo mode is there), challenges ([{ id, name, x, z }]
  * near the cab), weather, avoid ([{x, z}]: the last places) }.
- * Returns { kind, title, line, x, z, r, street, district, total (ticks), cents, xp, target {x, z} | {id}, ...the kind's parts }.
+ * Returns { kind, title, story, line (the story and what to do), x, z, r, street, district, total (ticks), cents, xp, target {x, z} | {id}, ...the kind's parts }.
  */
 export function makeHappening(kind, env, rand) {
   const k = KINDS[kind], here = env?.here;
@@ -146,9 +191,9 @@ export function makeHappening(kind, env, rand) {
   const corner = () => pickCorner(env.streets, here, rand, { ...RING, water: env.water, avoid: env.avoid ?? [] });
   const base = (c, extra) => ({ kind, x: c.x, z: c.z, street: c.street ?? null, district: districtAt(env.districts, c.x, c.z), ...extra });
   const finish = (h, set = k.lines, more = {}) => {
-    const [title, line] = pickOf(set, rand);
+    const [title, story, ask] = pickOf(set, rand);
     const w = words(h, more);
-    return { ...h, title: fill(title, w), line: fill(line, w) };
+    return { ...h, title: fill(title, w), story: fill(story, w), line: fill(story + ' ' + ask, w) };
   };
   switch (kind) {
     case 'driveby': {

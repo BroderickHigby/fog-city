@@ -26,7 +26,7 @@
 // Before the lookup is ready isDriven() is false, driven() is [] and stats().ready is false. A `street` event
 // ({ id, name, district, metres, newName }) is emitted for every new block, so a layer can also draw as they come
 // (`name` is '' for a block with no real name: the road file's "Unnamed 42" counts for the percent only).
-import { addStyle, count, el, money } from '../loops/ui.js';
+import { addStyle, count, money } from '../loops/ui.js';
 import { createBlocks } from './blocks.mjs';
 import { CLOSED } from './closed.mjs';
 import { createDetector } from './detect.mjs';
@@ -111,11 +111,10 @@ export function attachStreets(ctx) {
     render(host) {
       const p = here();
       renderStreetsPage(host, {
-        el, money, count, stats: stats(),
+        stats: stats(),
         here: tally && p ? blocks.districts[blocks.districtIndexAt(p.x, p.z)]?.id ?? null : null,
         close: tally && p ? tally.closeToDone(p.x, p.z) : [],
         waypoint: typeof globalThis.__fogPlayground?.setWaypoint === 'function' ? setWaypoint : null,
-        touch: Boolean(ctx.touchScreen?.matches),
       });
     },
   };

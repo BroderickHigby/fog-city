@@ -211,7 +211,9 @@ nav button[aria-expanded="true"] { border-color: var(--gold); color: var(--gold)
   border: 1px solid #d9d9c445;
   border-radius: 10px;
   box-shadow: 0 10px 40px #02080a8c;
-  z-index: 3;
+  /* Above every part of the driving screen (the fare box, notes, cards and results: 20 to 34), under the full-screen
+     pages it opens (the album, the course list, Career: 40 and up). */
+  z-index: 35;
 }
 .opt-group { display: flex; flex-direction: column; gap: 6px; margin: 0; }
 #options h2 {
@@ -1527,10 +1529,8 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
   /* In free drive Playground takes the empty fare slot. Once booked,
      it moves under the map, above the sticks. */
   body #pg-open {
-    bottom: auto; min-height: 44px; width: var(--map-width); font-size: 11px !important;
-    right: var(--pad-right); left: auto; top: calc(var(--pad-top) + 53px);
+    bottom: auto; right: var(--pad-right); left: auto; top: calc(var(--pad-top) + 53px);
   }
-  body #pg-open kbd { display: none; }
   body:has(#trip-meter:not([hidden])) #pg-open {
     left: var(--pad-left); right: auto; top: calc(var(--pad-top) + var(--map-height) + 112px);
   }

@@ -58,6 +58,7 @@ export function keysFor(touch) {
 }
 const paren = (k) => (k ? ' (' + k + ')' : '');
 const grip = (k) => (k.grip ? k.grip : 'grip');
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** How to work the grip, in one line. */
 export function controlsText(touch) {
@@ -80,7 +81,7 @@ export function cueText(next, run, { touch = false, to = '' } = {}) {
     switch (cue) {
       case 'now': return line(GLYPH.stop, 'Let go now' + paren(k.go) + ' to stop', 'Let go now', at, 'coral');
       case 'coast': return line(GLYPH.stop, 'Gliding to ' + g.name, 'Gliding', at, 'gold');
-      case 'short': return line(GLYPH.stop, 'Short of ' + g.name + ': ' + grip(k) + ' a moment', 'Short: ' + grip(k) + ' a moment', at, 'coral');
+      case 'short': return line(GLYPH.stop, 'Short of ' + g.name + ': ' + grip(k) + ' a moment', cap(grip(k)) + ' a moment', at, 'coral');
       case 'board': {
         const left = Math.max(0, Math.ceil((g.need - g.boarded) / 60));
         return line(GLYPH.stop, g.name + ': ' + g.on + ' on · ' + g.off + ' off', g.on + ' on · ' + g.off + ' off', left + ' s', 'mint');
@@ -93,7 +94,7 @@ export function cueText(next, run, { touch = false, to = '' } = {}) {
     switch (cue) {
       case 'now': return line(GLYPH.letgo, 'Let go now' + paren(k.go) + ': ' + g.name, 'Let go now', at, 'coral');
       case 'coast': return line(GLYPH.letgo, 'Gliding over ' + g.name, 'Gliding', at, 'gold');
-      case 'short': return line(GLYPH.letgo, 'Short of the let-go: ' + grip(k) + ' a moment', 'Short: ' + grip(k) + ' a moment', at, 'coral');
+      case 'short': return line(GLYPH.letgo, 'Short of the let-go: ' + grip(k) + ' a moment', cap(grip(k)) + ' a moment', at, 'coral');
       case 'late': return line(GLYPH.letgo, 'Let go!' + paren(k.go) + ' ' + g.name, 'Let go!', '', 'coral');
       default: return line(GLYPH.letgo, 'Let go: ' + g.name, null, at, 'gold');
     }
@@ -114,7 +115,6 @@ export function scoreLine(score, late) {
 }
 
 const MEDAL_WORD = { gold: 'Gold', silver: 'Silver', bronze: 'Bronze' };
-const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 /** The result in a few words: "Gold · 96", "Score 48", "Part of the leg · 90". */
 export function resultTitle(r) {
   if (!r.scored) return 'Too short to score';

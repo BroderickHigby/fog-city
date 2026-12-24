@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { paintedOver } from "./painted-over.ts";
 
 test.use({ isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
 
@@ -762,6 +763,10 @@ test("Drive free restores the menu race once the last passenger has left", async
       await expect(overlays.filter({ visible: true })).toHaveCount(0);
       await page.locator("#race-status").evaluate(el => el.setAttribute("hidden", ""));
       await expect(overlays.filter({ visible: true })).toHaveCount(3);
+      // The menu opens above them: the fare box used to cover "Cancel fare".
+      await page.locator("#options").evaluate(el => el.removeAttribute("hidden"));
+      expect(await paintedOver(page, "#options")).toEqual([]);
+      await page.locator("#options").evaluate(el => el.setAttribute("hidden", ""));
     }
   }
   await page.getByRole("button", { name: "Drive free" }).tap();

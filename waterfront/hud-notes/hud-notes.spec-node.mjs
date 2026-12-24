@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createNoteQueue, INTRO_CALM_MS, INTRO_GAP_MS, NOTE_MS, STALE_MS, MAX_WAITING } from './queue.mjs';
+import { createNoteQueue, INTRO_CALM_MS, INTRO_GAP_MS, NOTE_MS, STALE_MS, MAX_WAITING, READ_MS } from './queue.mjs';
 
 test('one note shows at a time, each for its own time, in the order they came', () => {
   const q = createNoteQueue();
@@ -108,4 +108,26 @@ test('a note that is tapped away also leaves a calm moment before an explainer',
   q.dismiss();
   assert.equal(q.introReady(100 + INTRO_CALM_MS - 1), false);
   assert.equal(q.introReady(100 + INTRO_CALM_MS), true);
+});
+
+test('a note that a card covers before it could be read comes again; one that was read does not', () => {
+  const q = createNoteQueue();
+  q.push({ title: 'New rank', priority: 2 }, 0);
+  q.push({ title: 'New street' }, 1);
+  assert.equal(q.tick(10).title, 'New rank');
+  assert.equal(q.tick(600, { hold: true, covered: true }), null, 'half a second: not read');
+  assert.equal(q.size(), 2);
+  assert.equal(q.tick(5000, { covered: true }), null, 'nothing starts under a card');
+  const back = q.tick(6000);
+  assert.equal(back.title, 'New rank', 'first in the line again');
+  assert.equal(back.until, 6000 + NOTE_MS[2], 'with all its time');
+  assert.equal(q.tick(6000 + READ_MS, { hold: true, covered: true }).title, 'New rank', 'read: it stays its time under the card');
+  assert.equal(q.tick(6000 + NOTE_MS[2], { hold: true, covered: true }), null);
+  assert.equal(q.tick(12_000).title, 'New street');
+  // a note that was only good at its moment does not come late
+  const m = createNoteQueue();
+  m.push({ title: 'Over 15 mph', moment: true }, 0);
+  m.tick(10);
+  assert.equal(m.tick(20, { covered: true }), null);
+  assert.equal(m.size(), 0);
 });

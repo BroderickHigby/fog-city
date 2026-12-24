@@ -28,8 +28,9 @@ import { nameKeeper } from '../menu-clean/name.mjs';
 import { bindRaceStart } from '../touch-driving.mjs';
 import { thumbHelp } from './thumb-help.mjs';
 import { createStall, stepStall } from './ride-stall.mjs';
-
+import { fareTip, tipHidden } from './next-tip.mjs';
 import { distanceText } from '../units.mjs';
+
 /** Sights named on a ride along (S6) when the taxi passes within `near` m: the opening's and the north shore's. */
 const RIDE_SIGHTS = Object.freeze([
   ...OPENING_SIGHTS,
@@ -475,19 +476,19 @@ export function attachSticky(ctx) {
   let rideSeen = new Set();
 
   // ------------------------------------------------------------ the map's one marker
-  const mapCanvas = $('map');
+  const mapCanvas = $('map'), onTouch = () => Boolean(ctx.touchScreen?.matches);
   function nextThing(g, info) {
     if (info.phase !== 'idle' || g.mode === 'intro' || g.mode === 'flight' || card) return null;
     if (g.target) return null; // (the game marks the fare's own target)
     if (shift.on) return g.hail?.stop ? { x: g.hail.stop.x, z: g.hail.stop.z, label: 'Passenger waving', key: 'Stop beside them' }
-      : { label: 'Next fare', key: g.walking ? 'get back in the car, then E' : 'E · find a fare' };
+      : fareTip({ shift: true, walking: Boolean(g.walking), touch: onTouch() });
     if (g.touringBaths) return null;
     if (opening.explore) {
       const s = RIDE_SIGHTS.filter((v) => !rideSeen.has(v.id)).sort((a, b) => Math.hypot(a.x - g.car.x, a.z - g.car.z) - Math.hypot(b.x - g.car.x, b.z - g.car.z))[0];
       if (s) return { x: s.x, z: s.z, label: s.name, key: 'Explore' };
     }
-    if (opening.grid) return { x: opening.grid.x, z: opening.grid.z, label: 'Race · Ferry Building', key: 'Race', race: true };
-    return { label: 'Find a fare', key: g.walking ? 'get in the car, then E' : 'E' };
+    if (opening.grid) return { x: opening.grid.x, z: opening.grid.z, label: 'Race · Ferry Building', key: null, race: true };
+    return fareTip({ walking: Boolean(g.walking), touch: onTouch() });
   }
   function drawMarker(g, thing) {
     if (!mapCanvas || !thing || thing.x === undefined) return;
@@ -566,7 +567,7 @@ export function attachSticky(ctx) {
     const thing = nextThing(g, info);
     drawMarker(g, thing);
     // Touch players already have a race action in the HUD. Keep the map pin on foot too.
-    next.hidden = !thing || (thing.race && (ctx.touchScreen?.matches || !raceBtn.hidden)) || run.phase === 'fare';
+    next.hidden = !thing || run.phase === 'fare' || tipHidden({ race: Boolean(thing.race), raceShown: !raceBtn.hidden, shift: shift.on, walking: Boolean(g.walking), touch: onTouch() });
     if (!next.hidden) next.replaceChildren('Next: ', el('b', { textContent: thing.label }), thing.key ? ' · ' + thing.key : '');
     if (now > toastUntil) toast.style.opacity = '0';
     if (now > payUntil || card) payBox.style.opacity = '0';

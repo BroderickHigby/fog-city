@@ -10,11 +10,9 @@ const DARK = '#12171c';
 const DASH = [6, 5], NO_DASH = [];
 
 const CSS = `
-#pg-map .hm-sec .hm-line{margin:2px 4px 8px;color:#8fa1ae;font-size:12px;line-height:1.35}
 #pg-map .hm-sec .lm-dot,#pg-map .hm-dot{width:10px;height:10px;border-radius:50%;flex:none;box-shadow:0 0 0 2px ${DARK}}
 #pg-map .hm-sec .hm-n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #pg-map:has(.legend button[data-kind="${LAYER_ID}"][aria-pressed="false"]) .hm-sec{display:none}
-@media (pointer:coarse){#pg-map .hm-sec .item{min-height:44px}}
 `;
 
 /** The legend's picture: a ring with a clock hand, 22 px. */
@@ -60,6 +58,7 @@ export function createLayer(src) {
     title: 'Show or hide the happening now: its ring and its clock (a click on the clock sets the waypoint)',
     swatch,
     count: () => (shown() ? '1' : '0'),
+    now: () => true,
     version() { const h = shown(); return h ? h.n + ':' + (h.next ?? 0) : 'none'; },
     base(c, { k }) {
       const h = shown();
@@ -126,7 +125,7 @@ export function createLayer(src) {
       const row = el('div', { class: 'item', title: 'Set the waypoint for this happening', data: { kind: LAYER_ID } },
         el('span', { class: 'hm-dot', style: { background: tone } }), el('span', { class: 'hm-n', text: h.title }), el('span', { class: 's', text: KINDS[h.kind].label }));
       row.onclick = () => { const p = src.pick(); if (p) api.pick(p); api.look(h.x, h.z, 0.45); };
-      return el('div', { class: 'hm-sec' }, el('h3', { text: 'Happening now' }), row, el('p', { class: 'hm-line', text: h.line }));
+      return el('div', { class: 'hm-sec' }, el('h3', { text: 'Happening now' }), row);
     },
     info: () => ({ base: +stats.base.toFixed(3), top: +stats.top.toFixed(3), tag: tag.on ? { x: Math.round(tag.cx), y: Math.round(tag.y0 + 9) } : null }),
   };

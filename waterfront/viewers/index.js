@@ -20,7 +20,7 @@
 import { money } from '../loops/ui.js';
 import { LANDMARKS, VIEWERS, marksOf, viewerById } from './places.mjs';
 import {
-  DRAW_M, GUIDE, LEAVE_M, REACH_M, TICKS_PER_S, endLine, flagLeft, flagLook, leaveLook, lookResult, prepareSight, secondsLeft, seedOf,
+  DRAW_M, LEAVE_M, REACH_M, TICKS_PER_S, endLine, flagLeft, flagLook, leaveLook, lookResult, prepareSight, secondsLeft, seedOf,
   startLook, stepLook, viewBearing,
 } from './rules.mjs';
 import { createRecord } from './record.mjs';
@@ -32,7 +32,7 @@ import { createViewerModel } from './model.js';
 /** The record is written at most this often (s) while it has changes; at once after a look starts or ends. */
 const WRITE_S = 2;
 /** The end stays on the card this long (s); no new look starts meanwhile (a second press of Z is not a new quarter). */
-const OVER_S = 4;
+const OVER_S = 6;
 /** Coit Tower's telescope stands just past the parapet, and a walker at the parapet is about 1.9 m from it: the reach
  * there is longer. */
 const REACH_COIT_M = REACH_M + 1.1;
@@ -91,7 +91,7 @@ export function attachViewers(ctx) {
     const r = lookResult(look);
     if (!r) return;
     last = r;
-    over = { line: look.line, short: look.short, paid: r.paid, cents: r.cents, xp: r.xp, summary: r.paid ? r.caught + ' caught \u00b7 ' + r.missed + ' missed' : 'No pay' };
+    over = { place: viewer.place, line: endLine(r), short: r.paid ? r.caught + ' caught \u00b7 ' + r.missed + ' missed' : viewer.place, paid: r.paid, cents: r.cents, xp: r.xp };
     overUntil = t + OVER_S;
     if (record.judged(r)) {
       record.flush();
@@ -103,7 +103,8 @@ export function attachViewers(ctx) {
         } catch (error) { console.warn('[viewers] event', error); }
         layer?.touch();
       }
-      note({ title: viewer.place + (r.paid ? ' \u00b7 +' + money(r.cents) + ' \u00b7 ' + r.xp + ' XP' : ''), line: endLine(r), priority: r.paid ? 1 : 0, ms: 6500 });
+      // (the card says it for a few seconds; a note does only while the card is not on the screen)
+      if (!ctx.hud?.shows?.(card.node, 'over')) note({ title: viewer.place + (r.paid ? ' \u00b7 +' + money(r.cents) + ' \u00b7 ' + r.xp + ' XP' : ''), line: endLine(r), priority: r.paid ? 1 : 0, ms: 6500 });
     }
     look = null;
   }
@@ -152,7 +153,7 @@ export function attachViewers(ctx) {
   }
 
   const groundAt = new Map();
-  const view = { state: 'offer', place: '', line: '', short: '', tone: '', seconds: 0, score: 0, caught: 0, flag: 0, cents: 0, xp: 0, paid: false, summary: '', touch: false, guide: GUIDE };
+  const view = { state: 'offer', place: '', line: '', short: '', tone: '', seconds: 0, score: 0, caught: 0, flag: 0, cents: 0, xp: 0, paid: false, touch: false };
 
   function frame(f) {
     t = f.t;
@@ -194,7 +195,7 @@ export function attachViewers(ctx) {
       view.state = 'look'; view.line = look.line; view.short = look.short; view.tone = look.tone; view.seconds = secondsLeft(look); view.score = look.score; view.caught = look.caught; view.flag = flagLeft(look);
       card.frame(view);
     } else if (over && t < overUntil) {
-      view.state = 'over'; view.line = over.line; view.short = over.short; view.paid = over.paid; view.cents = over.cents; view.xp = over.xp; view.summary = over.summary;
+      view.state = 'over'; view.place = over.place; view.line = over.line; view.short = over.short; view.paid = over.paid; view.cents = over.cents; view.xp = over.xp;
       card.frame(view);
     } else if (near && !st.hold) {
       view.state = 'offer'; view.place = near.place;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CALM_CLASSES, createHeldNotes, createQuiet, isCalm, isQuiet, LINGER_S, MOST_HELD, QUIET_CLASSES, RUNS_QUIET } from './quiet.mjs';
+import { CALM_CLASSES, createHeldNotes, createQuiet, isCalm, isQuiet, LINGER_S, MOST_HELD, QUIET_CLASSES, RUNS_QUIET, runsNow } from './quiet.mjs';
 import { loopState } from './state.mjs';
 
 const classes = (...on) => ({ contains: (c) => on.includes(c) });
@@ -79,4 +79,12 @@ test('the notes made in the quiet come back as one: the most important, and how 
   for (let i = 0; i < MOST_HELD + 5; i++) held.add({ title: 'n' + i });
   assert.equal(held.size(), MOST_HELD);
   assert.equal(held.take().line, '+' + (MOST_HELD - 1) + ' more in Career');
+});
+
+test('as the quiet starts each module runs once more, to take down what it offers; then only those that count run', () => {
+  assert.equal(runsNow('happenings', false), true);
+  assert.equal(runsNow('happenings', true, true), true, 'its last frame was outside the quiet');
+  assert.equal(runsNow('happenings', true, false), false);
+  assert.equal(runsNow('viewers', true), false, 'a module that never ran waits for the end of the quiet');
+  for (const id of RUNS_QUIET) assert.equal(runsNow(id, true, false), true, id);
 });
