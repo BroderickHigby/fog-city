@@ -61,12 +61,12 @@ The bot is a player with a gamepad. The game does not know it is there.
   The watch also keeps the last shift total that came as a short note (`s.view().sticky.total`).
 - **Covered words** ([screen.page.js](screen.page.js)). Once a second of game time the page says which
   words another panel lies on, so that a player cannot read them. The report lists each pair of panels
-  with its seconds and the share of the words, and the log has a `COVERED` line for the worst five of a
-  run. A window that the player opened and a results card are left out. They are no findings: only the
-  ten-minute loop fails on them, for the reward of the race and the lines of the tutorial. The page looks
-  only in a window of a phone's size or larger. The pad and keyboard scenarios play in 480 by 300 pixels to
-  save memory, where panels crowd as they do for no player: `PT_WINDOW=1280x720` in the runner's
-  environment gives them a player's window.
+  with its seconds, the share of the words and a picture (four a run, of pairs that stay for 3 s), and the
+  log has a `COVERED` line for the worst five of a run. A window that the player opened and a results card
+  are left out. They are no findings: only the ten-minute loop fails on them, for the reward of the race and
+  the lines of the tutorial. The page looks only in a window of a phone's size or larger. The pad and keyboard
+  scenarios play in 480 by 300 pixels to save memory, where panels crowd as they do for no player:
+  `PT_WINDOW=1280x720` in the runner's environment gives them a player's window.
 
 ## How it runs fast enough
 

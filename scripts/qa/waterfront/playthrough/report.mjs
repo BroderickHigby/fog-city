@@ -91,8 +91,8 @@ export function covered(runs) {
     if (c.seconds < 2 && c.most < .5) continue;
     const key = c.what + '|' + c.by;
     let x = byPair.get(key);
-    if (!x) byPair.set(key, x = { what: c.what, by: c.by, seconds: 0, runs: [], most: 0, text: '', byText: '', steps: new Set() });
-    x.seconds += c.seconds; x.runs.push(run.name);
+    if (!x) byPair.set(key, x = { what: c.what, by: c.by, seconds: 0, runs: [], most: 0, text: '', byText: '', steps: new Set(), picture: null });
+    x.seconds += c.seconds; x.runs.push(run.name); x.picture ??= c.picture ?? null;
     if (c.most > x.most) Object.assign(x, { most: c.most, text: c.text, byText: c.byText });
     for (const step of c.steps ?? []) x.steps.add(`${run.scenario}: ${step}`);
   }
@@ -162,7 +162,7 @@ export function markdown(summary) {
   if (summary.covered?.length) {
     out.push('## Words that another panel covered', '', '| Words | Under | Runs | Seconds | Most | Step |', '|---|---|---|---|---|---|');
     const cell = (t) => String(t).replace(/\|/g, '\\|');
-    for (const c of summary.covered.slice(0, 30)) out.push(`| ${cell(c.text)} (${c.what}) | ${cell(c.byText)} (${c.by}) | ${c.runs} | ${c.seconds} | ${Math.round(c.most * 100)}% | ${c.steps[0] ?? ''} |`);
+    for (const c of summary.covered.slice(0, 30)) out.push(`| ${cell(c.text)} (${c.what}) | ${cell(c.byText)} (${c.by}) | ${c.runs} | ${c.seconds} | ${Math.round(c.most * 100)}% | ${c.steps[0] ?? ''}${c.picture ? ` [picture](pictures/${c.picture})` : ''} |`);
     out.push('');
   }
 

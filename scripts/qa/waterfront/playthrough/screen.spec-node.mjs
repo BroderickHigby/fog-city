@@ -65,12 +65,15 @@ function session(looks) {
   return s;
 }
 
-test('a run keeps each pair of panels once, with its seconds, the worst share and the steps', async () => {
+test('a run keeps each pair of panels once, with its seconds, the worst share, the steps and one picture', async () => {
   const words = (share, text, step) => ({ what: 'note', by: 'caption', share, text, byText: 'We passed.', step });
-  const s = session([[words(.2, 'You earned', 'Race')], [words(.5, 'You earned $1,000', 'Race'), { ...words(.9, '12', 'Race'), what: 'meter' }], [words(.3, 'You', 'Pickup')], []]);
-  for (let i = 0; i < 4; i++) await s.view();
+  const s = session([[words(.2, 'You earned', 'Race')], [words(.5, 'You earned $1,000', 'Race'), { ...words(.9, '12', 'Race'), what: 'meter' }], [words(.3, 'You', 'Pickup')], [words(.3, 'You', 'Pickup')], []]);
+  const asked = [];
+  s.picture = async (name) => { asked.push(name); return name + '.jpg'; };
+  for (let i = 0; i < 5; i++) await s.view();
+  assert.deepEqual(asked, ['covered-1-note'], 'once, from the third second on, and none of a line that is covered for a moment');
   assert.deepEqual(s.report().covered, [
-    { what: 'note', by: 'caption', seconds: 3, most: .5, text: 'You earned $1,000', byText: 'We passed.', steps: ['Race', 'Pickup'] },
+    { what: 'note', by: 'caption', seconds: 4, most: .5, text: 'You earned $1,000', byText: 'We passed.', steps: ['Race', 'Pickup'], picture: 'covered-1-note.jpg' },
     { what: 'meter', by: 'caption', seconds: 1, most: .9, text: '12', byText: 'We passed.', steps: ['Race'] },
   ]);
 });
@@ -78,11 +81,11 @@ test('a run keeps each pair of panels once, with its seconds, the worst share an
 test('the report adds the runs up and leaves a brief touch out', () => {
   const run = (name, ...list) => ({ name, scenario: 'loop', result: 'pass', steps: [], findings: [], errors: [], covered: list });
   const pair = { what: 'note', by: 'caption', seconds: 3, most: .5, text: 'You earned | $1,000', byText: 'We passed.', steps: ['Race'] };
-  const runs = [run('a', pair, { ...pair, what: 'meter', seconds: 1, most: .2 }), run('b', { ...pair, seconds: 1, most: .8 }), { ...run('c'), covered: undefined }];
+  const runs = [run('a', pair, { ...pair, what: 'meter', seconds: 1, most: .2 }), run('b', { ...pair, seconds: 1, most: .8, picture: 'b-covered-1-note.jpg' }), { ...run('c'), covered: undefined }];
   const [only, ...more] = covered(runs);
   assert.deepEqual(more, []);
   assert.deepEqual([only.seconds, only.runs, only.most, only.steps], [4, 2, .8, ['loop: Race']]);
   assert.equal(coveredLine(only), '"You earned | $1,000" (note) under "We passed." (caption), 4 s, up to 80% of the words');
-  assert.match(markdown(summarize(runs)), /## Words that another panel covered[\s\S]*\| You earned \\\| \$1,000 \(note\) \| We passed\. \(caption\) \| 2 \| 4 \| 80% \| loop: Race \|/);
+  assert.match(markdown(summarize(runs)), /## Words that another panel covered[\s\S]*\| You earned \\\| \$1,000 \(note\) \| We passed\. \(caption\) \| 2 \| 4 \| 80% \| loop: Race \[picture\]\(pictures\/b-covered-1-note\.jpg\) \|/);
   assert.doesNotMatch(markdown(summarize([run('d')])), /another panel covered/);
 });

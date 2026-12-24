@@ -78,7 +78,7 @@ export class Session {
    */
   constructor(browser, options) {
     this.browser = browser;
-    this.o = { slice: .1, maxSpeed: 4, draw: false, skill: 'average', seed: 1, viewport: playWindow(), findingPictures: 6, log: () => {}, ...options };
+    this.o = { slice: .1, maxSpeed: 4, draw: false, skill: 'average', seed: 1, viewport: playWindow(), findingPictures: 6, coveredPictures: 4, log: () => {}, ...options };
     this.steps = [];
     this.findings = [];
     this.trace = [];
@@ -90,7 +90,7 @@ export class Session {
     this.blocked = new Set(); // (other hosts the game asked for: the browser's guard finds none of them)
     this.memoryAt = 0;
     this.crashed = false;
-    this.findingShots = 0;
+    this.findingShots = this.coveredShots = 0;
     this.last = null;
     this.stopped = null; // (why the page was given up: every later call fails at once with it)
     this.closing = false;
@@ -209,6 +209,11 @@ export class Session {
       if (c.share > had.most) Object.assign(had, { most: c.share, text: c.text, byText: c.byText });
       if (c.step && !had.steps.includes(c.step)) had.steps.push(c.step);
       this.covered.set(key, had);
+      // A picture of each pair that stays for 3 s, while the panel still lies there (a few a run).
+      if (had.seconds >= 3 && had.most >= .4 && had.picture === undefined && !this.closing && this.coveredShots < this.o.coveredPictures) {
+        had.picture = null; // (asked for once, also when it fails)
+        had.picture = await this.picture(`covered-${++this.coveredShots}-${c.what.replace(/[^\w-]+/g, '-')}`).catch(() => null);
+      }
     }
     this.last = got.view;
     if (got.view.ready && Number.isFinite(got.view.t)) {
