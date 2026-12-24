@@ -124,22 +124,22 @@ export function attachHappenings(ctx) {
         note({ title: 'Made it: +' + money(h.cents), line: h.title + ' · ' + h.xp + ' XP', tone: 'mint', glyph: '✓', key: 'happening', priority: 1 });
         if (waypointAt(h.target)) try { pg()?.clearWaypoint?.(); } catch { /* the waypoint is the Playground's */ }
       } else if (s.type === 'miss') {
-        note({ title: 'Missed: ' + h.title, line: s.why === 'fare' ? 'The ride fell through. Another comes soon.' : 'The clock ran out. Another comes soon.', tone: 'coral', glyph: '·', key: 'happening', priority: 1 });
+        note({ title: 'Missed: ' + h.title, line: s.why === 'fare' ? 'The ride fell through. Another comes soon.' : 'The clock ran out. Another comes soon.', tone: 'coral', glyph: '·', key: 'happening', priority: 1, moment: true });
         if (waypointAt(h.target)) try { pg()?.clearWaypoint?.(); } catch { /* the waypoint is the Playground's */ }
       } else if (s.type === 'stop') {
         const before = h.stops[s.stop - 1];
         note({ title: 'Stop ' + s.stop + ' of 3', line: 'On to stop ' + (s.stop + 1) + '.', tone: k.toneName, glyph: String(s.stop), key: 'happening-step', priority: 0, ms: 2200 });
         if (before && waypointAt(before)) go();
       } else if (s.type === 'broke') {
-        note({ title: s.why === 'hit' ? 'A bump in the slow zone' : 'Over 15 mph', line: 'Drive the blocks again, slowly.', tone: 'coral', glyph: '!', key: 'happening-step', priority: 1, ms: 2600 });
+        note({ title: s.why === 'hit' ? 'A bump in the slow zone' : 'Over 15 mph', line: 'Drive the blocks again, slowly.', tone: 'coral', glyph: '!', key: 'happening-step', priority: 1, ms: 2600, moment: true });
       } else if (s.type === 'aboard') {
         note({ title: 'Rush rider aboard', line: 'The bonus pays at the drop-off.', tone: k.toneName, glyph: k.glyph, key: 'happening-step', priority: 0 });
       } else if (s.type === 'far') {
         note({ title: 'Not a rush rider', line: 'Pick up within ' + withinText(h.r) + ' of the ring in ' + (h.district?.name ?? 'the area') + '.', tone: 'coral', glyph: '!', key: 'happening-step', priority: 0 });
       } else if (s.type === 'photo-far') {
-        note({ title: 'Too far for the photo op', line: 'Get within ' + withinText(h.r) + ' of ' + h.sight.name + '.', tone: 'coral', glyph: 'P', key: 'happening-step', priority: 1, ms: 3000 });
+        note({ title: 'Too far for the photo op', line: 'Get within ' + withinText(h.r) + ' of ' + h.sight.name + '.', tone: 'coral', glyph: 'P', key: 'happening-step', priority: 1, ms: 3000, moment: true });
       } else if (s.type === 'photo-aim') {
-        note({ title: h.sight.name + ' is not in the frame', line: 'Face it and take the photo again.', tone: 'coral', glyph: 'P', key: 'happening-step', priority: 1, ms: 3000 });
+        note({ title: h.sight.name + ' is not in the frame', line: 'Face it and take the photo again.', tone: 'coral', glyph: 'P', key: 'happening-step', priority: 1, ms: 3000, moment: true });
       }
     }
   }

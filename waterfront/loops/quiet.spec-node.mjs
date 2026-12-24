@@ -53,12 +53,14 @@ test('an ordinary fare or shift is calm, not quiet: the loops go on and only the
   assert.equal(s.roam, true);
   assert.equal(s.hold, false);
   assert.equal(loopState(g, { calm: true, quiet: true }).calm, false, 'the quiet of the ten-minute loop goes first');
+  assert.equal(loopState({ ...g, riding: 'tram' }, { calm: true }).calm, false, 'at the grip of the cable car its card is the game');
 });
 
 test('the notes made in the quiet come back as one: the most important, and how many more', () => {
   const held = createHeldNotes();
   assert.equal(held.take(), null);
   assert.equal(held.add({ title: '3 new streets', priority: 0 }), null, 'a routine note is dropped');
+  assert.equal(held.add({ title: 'Over 15 mph', priority: 1, moment: true }), null, 'so is one that was only good at its moment');
   held.add({ title: 'Gig done', line: '+$20', priority: 1 });
   held.add({ title: 'New rank: Night Owl', line: 'Horn unlocked', priority: 2 });
   held.add({ title: 'Podium', priority: 1 });

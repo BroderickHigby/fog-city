@@ -47,15 +47,16 @@ export function createQuiet({ linger = LINGER_S, is = isQuiet } = {}) {
 }
 
 /**
- * The notes made in the quiet or the calm: add(note) keeps one (a routine one, priority 0, is not news by then and is dropped),
- * take() gives them back as one note: the most important one (the newest of those: a loop can earn two ranks, and the
- * last is where the driver stands), with one line that says how many more there are in place of its own.
+ * The notes made in the quiet or the calm: add(note) keeps one, take() gives them back as one note: the most important
+ * one (the newest of those: a loop can earn two ranks, and the last is where the driver stands), with one line that says
+ * how many more there are in place of its own. Two kinds are no news by then and are dropped: a routine one (priority 0),
+ * and one that is only good at its moment (`moment: true`: "Over 15 mph", a missed clock).
  */
 export function createHeldNotes() {
   let held = [];
   return {
     add(note) {
-      if (!note?.title || (note.priority ?? 1) <= 0) return null;
+      if (!note?.title || note.moment || (note.priority ?? 1) <= 0) return null;
       held.push(note);
       if (held.length > MOST_HELD) held.shift();
       return note;

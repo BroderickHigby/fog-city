@@ -159,12 +159,10 @@ export function attachLostFound(ctx) {
       if (!item || !c) continue;
       if (s.type === 'left') {
         ended = null;
-        note({ title: 'Left in the cab: ' + item.name, line: item.found, tone: 'blue', glyph: item.glyph, key: 'lostfound', priority: 1, ms: 6500 });
-        if (!lf.taught()) {
-          lf.teach();
-          note({ title: 'Give it back, or keep it', line: (touch() ? 'Tap' : 'Click') + ' the line for the waypoint, then stop by the owner. If the clock runs out, it\'s yours.',
-            tone: 'blue', glyph: '?', key: 'lostfound-teach', priority: 1, ms: 6500 });
-        }
+        // (one note: the first one ever says what to do with it, a later one what it is)
+        const first = !lf.taught();
+        if (first) lf.teach();
+        note({ title: 'Left in the cab: ' + item.name, line: first ? 'Drive it back for a tip, or keep it.' : item.found, tone: 'blue', glyph: item.glyph, key: 'lostfound', priority: 1, ms: 6500 });
       } else if (s.type === 'returned') {
         emit({ id: s.id, item: c.item, title: item.name, returned: true, cents: s.cents, xp: s.xp });
         const how = s.how === 'drop' ? 'Ran it over' : s.how === 'foot' ? 'Handed back' : 'Given back';
