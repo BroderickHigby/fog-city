@@ -128,8 +128,6 @@ function el(tag, props = {}, ...kids) {
 /** The colour and the name of a paint on the player's car: the stock paint is the car's own. */
 const paintOf = (car, id) => (car === 'foschia-spider' && itemOf('paint', id)?.stock ? '#d9480f' : itemOf('paint', id)?.colour ?? '#f2b51d');
 const paintName = (car, id) => (car === 'foschia-spider' && itemOf('paint', id)?.stock ? 'Ember orange' : itemOf('paint', id)?.name ?? '');
-/** The item as it reads for `car`: the taxi's stock paint is the Foschia's own orange there. */
-const itemFor = (car, it) => (it?.stock && it.kind === 'paint' && car === 'foschia-spider' ? { ...it, name: paintName(car, it.id), colour: paintOf(car, it.id), about: 'The color it came in. Yours from day one.' } : it);
 function drawWave(canvas, id, colour = '#46c8ff') {
   const w = canvas.width = 240, h = canvas.height = 64, g = canvas.getContext('2d');
   g.clearRect(0, 0, w, h);
@@ -328,10 +326,7 @@ export function createGarage(ctx0) {
   }
 
   function itemsOf(kind) { return kind === 'paint' ? PAINTS : kind === 'horn' ? HORNS : UPGRADES; }
-  /** The player's car whose paint is on show. */
-  const ownCar = () => (own(viewCar) ? viewCar : inUse);
-  function tileFor(item) {
-    const it = itemFor(ownCar(), item);
+  function tileFor(it) {
     const d = data(), act = actionFor(it, d, balance(), chosenOf(it.kind));
     const b = el('button', { className: 'pg-tile' });
     b.dataset.item = it.id;
@@ -376,8 +371,7 @@ export function createGarage(ctx0) {
     select(it);
     list.querySelector(`[data-item="${it.id}"]`)?.scrollIntoView?.({ block: 'nearest' });
   }
-  async function doAction(item) {
-    const it = itemFor(ownCar(), item);
+  async function doAction(it) {
     const d = data(), act = actionFor(it, d, balance(), chosenOf(it.kind));
     if (!act.enabled) return;
     if (act.kind === 'buy') {
@@ -414,7 +408,7 @@ export function createGarage(ctx0) {
   }
 
   function renderDetail() {
-    const it = selected ? itemFor(ownCar(), itemOf(tab, selected)) : null;
+    const it = selected ? itemOf(tab, selected) : null;
     if (tab === 'rivals') { detail.replaceChildren(el('p', { textContent: 'Finish ahead of a rival three times and they ask for a rematch on their home course. Win it and their car is yours. The city is open: no race locks anything.' })); return; }
     if (!it) {
       const hint = tab === 'upgrade' ? 'Upgrades work in races. A board run uses the stock car.' : tab === 'horn' ? 'Pick a horn to see its sound and try it.' : 'Pick a paint to see it on the car.';
