@@ -54,7 +54,7 @@ function shapesOf(entry, bytes, kit, without = null) {
 
 /**
  * Load the street. shared: the city's surface materials (city/surface.js). parts: a Set of PARTS names, or null for all.
- * without(x, y, z): true where a new piece stands in for the packed shapes.
+ * without(x, y, z, class): true where a new piece stands in for the packed shapes.
  * Returns { group, setPlace(s), update(camera), info() }.
  */
 export async function loadStreet({ renderer, shared, base, parts = null, without = null, shadows = true, anisotropy = 4, get = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} ${url}`); return r.arrayBuffer(); }), step = () => {} }) {
@@ -78,7 +78,7 @@ export async function loadStreet({ renderer, shared, base, parts = null, without
   const treeShapes = {};
   for (const [cls, entry] of Object.entries(list.classes)) {
     if (!wanted(cls)) continue;
-    const material = materialOf[cls], { pieces: shapes, bytes } = shapesOf(entry, shapeBytes, material.name.startsWith('phone:'), /^(building|solid|solid2|glass|over)$/.test(cls) ? without : null);
+    const material = materialOf[cls], { pieces: shapes, bytes } = shapesOf(entry, shapeBytes, material.name.startsWith('phone:'), /^(building|solid|solid2|glass|over|leaf)$/.test(cls) && without ? (x, y, z) => without(x, y, z, cls) : null);
     memory.shapes += bytes;
     if (cls.startsWith('tree')) { treeShapes[cls] = shapes; continue; }
     for (const { geometry, lo, hi, near } of shapes) {

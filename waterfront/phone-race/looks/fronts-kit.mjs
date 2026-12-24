@@ -1,6 +1,8 @@
 // Buildings made of few flat walls, as plain numbers: windows, arches, columns and stone joints are drawn by the
 // shader in fronts.js from metres along and up each wall. No three.js here, so it is tested in node.
 
+import { palmReplaced } from './palm-shape.mjs';
+
 /** What a wall shows. The numbers are read by fronts.js. */
 export const LOOK = Object.freeze({ plain: 0, wing: 1, hall: 2, shaft: 3, colonnade: 4, frieze: 5, pier: 6, portal: 7, roof: 8, ledge: 9, side: 10 });
 
@@ -97,8 +99,8 @@ export function ferryBuilding(k, { ground = 3 } = {}) {
  * areas: { u: [from, to], d: [from, to] } in the building's own axes, y: [from, to] in metres.
  */
 export const REPLACED = Object.freeze([{ name: 'Ferry Building', along: [.5918, .8061], out: [-.8061, .5918], u: [-94.5, 115], d: [-52, 14], y: [-6, 120] }]);
-/** Is this point of the packed street replaced? */
-export const replaced = (x, y, z) => REPLACED.some(({ along, out, u, d, y: h }) => {
+/** Is this point of the packed street replaced? kind: its class of shapes. */
+export const replaced = (x, y, z, kind) => (/^(leaf|solid)/.test(kind) && palmReplaced(x, y, z, kind)) || REPLACED.some(({ along, out, u, d, y: h }) => {
   const a = x * along[0] + z * along[1], b = x * out[0] + z * out[1];
   return a > u[0] && a < u[1] && b > d[0] && b < d[1] && y > h[0] && y < h[1];
 });
