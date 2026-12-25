@@ -90,7 +90,11 @@ final class GameSmoke {
           const gl = WebGL2RenderingContext.prototype, met = new WeakSet(), kinds = new WeakMap();
           const seen = window.__macLook = { firsts: 0, pictures: 0, changed: 0 };
           const wrap = (name, before) => { const native = gl[name]; gl[name] = function (...given) { before(given); return native.apply(this, given); }; };
-          wrap('useProgram', ([program]) => { if (program && !met.has(program)) { met.add(program); seen.firsts++; } });
+          // Each program by the name of its material, and when it was used first: [ms, name].
+          const names = new WeakMap(), used = seen.used = [];
+          wrap('shaderSource', ([shader, text]) => { const name = /#define SHADER_NAME ([^\\n]*)/.exec(text)?.[1]; if (name) names.set(shader, name); });
+          wrap('attachShader', ([program, shader]) => { if (names.has(shader)) names.set(program, names.get(shader)); });
+          wrap('useProgram', ([program]) => { if (program && !met.has(program)) { met.add(program); seen.firsts++; used.push([performance.now(), names.get(program) ?? '?']); } });
           for (const name of ['texImage2D', 'texSubImage2D', 'compressedTexImage2D', 'compressedTexSubImage2D', 'texSubImage3D', 'compressedTexSubImage3D']) wrap(name, () => { seen.pictures++; });
           // From the page's first moment: when the menu answers, the loading picture goes and the player drives, and each frame of the
           // 30 seconds after the picture has gone: [ms after it, its length, programs drawn for the first time, pictures sent].
@@ -105,6 +109,20 @@ final class GameSmoke {
             if (shown === undefined || now - shown < 30000) requestAnimationFrame(step);
           };
           requestAnimationFrame(step);
+          // How much of each tenth of a second the page was busy (ms), until three seconds after the picture has gone: by how much a timer came late.
+          const busy = opening.busy = [];
+          let beat = performance.now();
+          const tick = () => {
+            const now = performance.now(), shown = opening.marks['city-shown'];
+            for (let from = Math.min(now, beat + 6), to; from < now; from = to) {
+              const slot = Math.floor(from / 100);
+              to = Math.min(now, (slot + 1) * 100);
+              busy[slot] = (busy[slot] ?? 0) + to - from;
+            }
+            beat = now;
+            if (shown === undefined || now - shown < 3000) setTimeout(tick, 4);
+          };
+          setTimeout(tick, 4);
           if (!\(newShaders)) return;
           const number = (1 + Math.random()).toFixed(7) + 'e-9', create = gl.createShader;
           gl.createShader = function (kind) { const shader = create.call(this, kind); if (shader) kinds.set(shader, kind); return shader; };
@@ -133,6 +151,7 @@ final class GameSmoke {
                 if Self.looks {
                     let shown = try await waitFor("document.body?.classList.contains('city-shown') ? { ms: Math.round(performance.now()) } : null", pause: 0.05)
                     note("The loading picture has gone: "+String(describing: shown))
+                    try await Task.sleep(nanoseconds: 700_000_000) // (it fades)
                     first = await picture(width: 1200)
                 }
                 if let film { try await Task.sleep(nanoseconds: 8_000_000_000); film.cancel(); await film.value }
@@ -284,7 +303,7 @@ final class GameSmoke {
             (() => {
               const times = window.__macFrameTimes = [], seen = window.__macLook;
               let last = 0, firsts = seen.firsts, pictures = seen.pictures;
-              seen.menu = firsts;
+              seen.menu = firsts; seen.began = performance.now();
               const step = now => {
                 if (last) times.push([now - last, seen.firsts - firsts, seen.pictures - pictures]);
                 last = now; firsts = seen.firsts; pictures = seen.pictures;
@@ -309,8 +328,9 @@ final class GameSmoke {
               // Every five seconds: frames, the longest one, those over 50 ms, programs drawn for the first time, pictures sent.
               // Then the time above the usual frame, by what the frame had: new programs, only new pictures, neither.
               let clock = 0;
-              const lost = { programs: 0, pictures: 0, neither: 0 };
+              const lost = { programs: 0, pictures: 0, neither: 0 }, stops = [];
               for (const [ms, programs, pictures] of times) {
+                if (ms > 200) stops.push(`${(clock / 1000).toFixed(1)}s ${Math.round(ms)}ms`);
                 const slot = slots[Math.floor(clock / 5000)] ??= [0, 0, 0, 0, 0];
                 clock += ms; slot[0]++; slot[1] = Math.max(slot[1], Math.round(ms)); slot[2] += ms > 50 ? 1 : 0; slot[3] += programs; slot[4] += pictures;
                 lost[programs ? 'programs' : pictures ? 'pictures' : 'neither'] += Math.max(0, ms - middle);
@@ -321,6 +341,7 @@ final class GameSmoke {
               return { race: \(Self.races) ? JSON.stringify({ phase: race?.phase, place: race?.place, rivals }) : '', level: String(air.level ?? ''), pixelRatio: air.pixelRatio ?? 0, frames: all.length, seconds: clock / 1000, middle, slowest5of100: at(.95), slowest1of100: at(.99),
                 longest: at(1), over50: all.filter(ms => ms > 50).length, visibility: document.visibilityState, mode: game.mode, draws: game.draws,
                 everyFiveSeconds: slots.map(slot => (slot ?? []).join(' ')), programsBefore: seen.menu, programsInDrive: firsts, newShaders: seen.changed,
+                stops: stops.join(', '), firstUses: seen.used.slice(seen.menu).map(([at, name]) => `${((at - seen.began) / 1000).toFixed(1)} ${name}`).join('; ').slice(0, 9000),
                 lostSeconds: Object.fromEntries(Object.entries(lost).map(([why, ms]) => [why, Math.round(ms / 100) / 10])), gate: JSON.stringify(air.shaderGate ?? {}).slice(0, 700) };
             })()
             """)
@@ -335,7 +356,8 @@ final class GameSmoke {
               const over = ms => frames.filter(it => it[1] > ms).length;
               return { marks, frames: frames.length, over50: over(50), over100: over(100), over250: over(250),
                 longest: [...frames].sort((a, b) => b[1] - a[1]).slice(0, 10).map(it => it.join(' ')),
-                waits: text(window.__fcCurtain?.info?.().log, 2000), shown: text(load.shown, 1500), steps: text(load.detail?.marks, 2500), stalls: text(load.detail?.stalls, 2500) };
+                busy: Array.from(window.__macOpening.busy, ms => Math.min(9, Math.floor((ms ?? 0) / 10))).join('').replace(/(.{10})/g, '$1 '),
+                waits: text(window.__fcCurtain?.info?.().log, 2000), playable: text(load.playable, 900), shown: text(load.shown, 1500), steps: text(load.detail?.marks, 2500), stalls: text(load.detail?.stalls, 2500) };
             })()
             """)
         var result = (value as? [String: Any]) ?? [:]
