@@ -12,7 +12,6 @@ import * as THREE from "three";
 import type { DodgeState } from "../sim/contract.ts";
 import { PlayerBodies, type BodyRenderCost } from "./player-body.ts";
 import type { HumanSupportHeight } from "./human-feet.ts";
-import { hideBones } from "./bone-walk.ts";
 import { activityPhase, loadActivityBank, type ActivityBank, type ActivityRequest } from "./crowd-activities.ts";
 
 export interface CrowdHumansOptions {
@@ -117,9 +116,7 @@ export class CrowdHumans {
     const index = this.characterIndex(id), bodies = this.kinds[index];
     if (!bodies) { void this.requestKind(index); return false; }
     this.seen.set(id, this.time);
-    const made = bodies.prepare(String(id));
-    if (made) hideBones(bodies.rootOf(String(id))!);
-    return made;
+    return bodies.prepare(String(id));
   }
 
   /** Apply actual road/ground support to current characters and ones still loading. */
@@ -179,9 +176,7 @@ export class CrowdHumans {
       this.play.phase = activityPhase(id);
       play = this.play;
     }
-    const known = bodies.rootOf(String(id)) !== null;
     bodies.add(String(id), x, y, z, heading, speed, dt, undefined, dodge, play);
-    if (!known) hideBones(bodies.rootOf(String(id))!);
     this.seen.set(id, this.time);
     this.drawnCount++;
     this.calls += cost.drawCalls;

@@ -5,7 +5,6 @@ import {planting} from './vegetation.js';
 import {cableCar} from './cable-car.js';
 import {addParkSign} from './park-sign.js';
 import {personParts,CLOTHES,SKIN} from '../cable-car/model.js';
-import {standingCrowd} from '../park-life/near-crowd.js';
 import {station, gardens, beds, parkPaths, parkTrees, stationApron, platform, tracks, queue,
   gardenFence, turntable, tableRadius, carPlaces, kiosk, hutPlaces} from './turnaround-site.mjs';
 
@@ -210,7 +209,6 @@ export function addTurnaround(scene,world,{line=false}={}){
   group.add(textured(cobbles,new URL('./cobblestones.webp',import.meta.url).href,(x,z)=>[(x*.59-z*.81)/1.25,(x*.81+z*.59)/2.5],true,new URL('./cobblestones-normal.webp',import.meta.url).href));
   const near=mesh(details);near.castShadow=true;group.add(near,planting(ground),contactPatches(ground,line));
   const waiting=riders(ground,queueRiders());group.add(waiting);
-  standingCrowd(group,'Riders waiting near',queueRiders().map(([x,z,heading],i)=>({x,y:ground(x,z)+.38,z,heading,seed:52000+i*1223})),queue[4],waiting);
   if(!line)for(const {center:[x,z],yaw,number} of carPlaces){
     const carriage=new T.LOD();carriage.position.set(x,ground(x,z)+.435,z);
     carriage.rotation.order='YXZ';carriage.rotation.y=yaw;

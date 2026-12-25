@@ -7,7 +7,6 @@ const CLEARANCE_M = 0.004;
 const MAX_CORRECTION_M = 0.25;
 const TOE_YAW_RAD = 8 * Math.PI / 180;
 const FLOOR_CELL_M = 0.025;
-const SMOOTH_M = 0.002;
 export type HumanSupportHeight = (x: number, referenceY: number, z: number) => number | undefined;
 interface ShoeMesh { mesh: THREE.SkinnedMesh; points: SkinPoints }
 interface Shoe { bone: THREE.Object3D; toe: THREE.Object3D; meshes: ShoeMesh[] }
@@ -81,45 +80,17 @@ export class HumanFeet {
   // under a vertex is read from its cell's query (air-perf 4: up to 5 % of a crowded frame at CPU x3).
   private readonly floors = new Map<number, number | undefined>();
 
-  // The corners of the smooth piece of floor under the shoe, from probe().
-  private readonly corner = [0, 0, 0, 0];
-
-  /** True when the floor under a shoe is one smooth piece: five support queries then stand for about fifty. A curb
-   *  or a step under any part of the shoe puts the middle off the average of the corners. */
-  private probe(support: HumanSupportHeight, referenceY: number, x0: number, x1: number, z0: number, z1: number): boolean {
-    const c = this.corner;
-    for (let i = 0; i < 4; i++) {
-      const y = support(i & 1 ? x1 : x0, referenceY, i & 2 ? z1 : z0);
-      if (y === undefined || !Number.isFinite(y)) return false;
-      c[i] = y;
-    }
-    const middle = support((x0 + x1) / 2, referenceY, (z0 + z1) / 2);
-    if (middle === undefined || !Number.isFinite(middle)) return false;
-    const [a, b, d, e] = c as [number, number, number, number];
-    return Math.abs(a + e - b - d) < 2 * SMOOTH_M && Math.abs((a + b + d + e) / 4 - middle) < SMOOTH_M;
-  }
-
   private low(shoe: Shoe, support?: HumanSupportHeight): number {
     let height = Infinity;
-    const floors = this.floors, c = this.corner;
+    const floors = this.floors;
     floors.clear();
     const referenceY = this.root.matrixWorld.elements[13]!;
     for (const { mesh, points } of shoe.meshes) {
       posed = posePoints(mesh, points, posed, true);
-      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-      if (support) for (let i = 0; i < points.count; i++) {
-        const x = posed[i * 3]!, z = posed[i * 3 + 2]!;
-        if (x < x0) x0 = x; if (x > x1) x1 = x;
-        if (z < z0) z0 = z; if (z > z1) z1 = z;
-      }
-      const smooth = support !== undefined && x1 > x0 && z1 > z0 && this.probe(support, referenceY, x0, x1, z0, z1);
       for (let i = 0; i < points.count; i++) {
         this.point.set(posed[i * 3]!, posed[i * 3 + 1]!, posed[i * 3 + 2]!);
         let floor: number | undefined;
-        if (smooth) {
-          const u = (this.point.x - x0) / (x1 - x0), v = (this.point.z - z0) / (z1 - z0);
-          floor = (c[0]! * (1 - u) + c[1]! * u) * (1 - v) + (c[2]! * (1 - u) + c[3]! * u) * v;
-        } else if (support) {
+        if (support) {
           const cx = Math.round(this.point.x / FLOOR_CELL_M), cz = Math.round(this.point.z / FLOOR_CELL_M);
           const key = cx * 1_000_003 + cz;
           if (floors.has(key)) floor = floors.get(key);

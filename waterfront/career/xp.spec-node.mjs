@@ -27,6 +27,7 @@ test('every event on the bus but the career\'s own is worth XP', () => {
     angel: { id: 'a1', deal: 'd1', kind: 'exit', title: 'An exit', cents: 40_000, xp: 120 },
     coldchain: { id: 'c1', run: 'dough', title: 'Mother Dough Run', delivered: true, grade: 'A', cents: 4000, xp: 180 },
     mixer: { id: 'm1', title: 'Out of the mixer', escaped: true, cornered: 1, seconds: 74, cents: 2500, xp: 140 },
+    mission: { id: 'getaway', name: 'Getaway driver', won: true, stars: 2, cents: 32_000, seconds: 81, first: true, xp: 300 },
   };
   for (const type of GAME_EVENTS.filter((t) => t !== 'rank')) {
     const a = award(freshSeen(), type, events[type]);
@@ -186,7 +187,7 @@ test('a fresh record has every counter at zero, and the guide names every way to
   assert.deepEqual(Object.keys(seen.counts), [...COUNTERS]);
   assert.ok(Object.values(seen.counts).every((v) => v === 0));
   assert.notEqual(freshSeen().medals, freshSeen().medals, 'each record has maps of its own');
-  assert.equal(XP_GUIDE.length, 21);
+  assert.equal(XP_GUIDE.length, 22);
   for (const [label, pays] of XP_GUIDE) assert.ok(label.length > 0 && /\d/.test(pays), label);
 });
 
@@ -241,4 +242,12 @@ test('a delivery not made and a caught slip pay no XP; named XP is kept in its r
   award(seen, 'coldchain', { id: 'c1', title: 'A run', delivered: true });
   award(seen, 'mixer', { id: 'm1', title: 'Out', escaped: true });
   assert.deepEqual([seen.counts.deliveries, seen.counts.escapes], [1, 1]);
+});
+
+test('a mission pays by its stars, and a lost one pays no XP', () => {
+  const seen = freshSeen(), won = { id: 'getaway', name: 'Getaway driver', won: true };
+  assert.deepEqual([award(seen, 'mission', { ...won, xp: 300 }).xp, award(seen, 'mission', won).xp, award(seen, 'mission', { ...won, xp: 9999 }).xp], [300, XP.mission.plain, XP.mission.most]);
+  assert.equal(award(seen, 'mission', { ...won, xp: 300 }).detail, 'Getaway driver');
+  assert.equal(award(seen, 'mission', { ...won, won: false, xp: 300 }), null);
+  assert.equal(seen.counts.missions, 4);
 });

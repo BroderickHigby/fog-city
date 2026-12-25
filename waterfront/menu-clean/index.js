@@ -6,7 +6,7 @@
 // and every element keeps its own listeners: this file only moves nodes (see model.mjs for the plan).
 // Also here: the driver-name row for the race result card, the name field in the pause menu, and
 // arrow-key and gamepad focus in the start menu.
-import { arrangeMenu, LABELS, PAUSE_NAME_PASS, padEdges, stepIndex } from './model.mjs';
+import { arrangeMenu, cardPress, cardQuiet, CHOICE_CARDS, LABELS, PAUSE_NAME_PASS, padEdges, stepIndex } from './model.mjs';
 import { nameKeeper } from './name.mjs';
 import { flightAvailable } from '../flight-access.mjs';
 import { openingHintNow } from '../race/opening-prize.mjs';
@@ -156,10 +156,10 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
       const p = items.get(plan.primary);
       p.classList.add('mc-go'); p.classList.remove('quiet');
       primaryBox.replaceChildren(p);
-      // (a touch screen has no E key: its "Find a fare" button, main.js, finds the fare)
       const touchHint = globalThis.matchMedia?.('(pointer: coarse)').matches;
       hint.textContent = plan.primary === 'sticky-intro-race' ? openingHintNow()
-        : touchHint ? 'Drive anywhere. Tap Find a fare to pick up riders.' : 'Drive anywhere. Pick up fares with E.';
+        // (a touch screen has no E key; its button by the map says what it does: "Pick up rider" beside one, else "Find a fare")
+        : touchHint ? 'Drive anywhere.' : 'Drive anywhere. Pick up fares with E.';
       primaryBox.append(hint);
       if (plan.alt) { const a = items.get(plan.alt); a.classList.add('mc-alt'); a.classList.remove('quiet'); primaryBox.append(a); }
     }
@@ -218,6 +218,10 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     else if (e.key === 'Escape' && intro.classList.contains('grid-options')) { e.preventDefault(); openOptions(false); }
   });
   const held = {};
+  let quiet = null, quietCard = null;
+  // (a live list: a search of the page in every frame took 3 ms of each second)
+  const cards = document.getElementsByClassName('sticky-card');
+  const choiceCard = () => { for (const card of cards) if (CHOICE_CARDS.includes(card.dataset.kind)) return card; return null; };
   function padLoop() {
     requestAnimationFrame(padLoop);
     const pad = [...(navigator.getGamepads?.() ?? [])].find(Boolean);
@@ -225,22 +229,23 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     const e = padEdges(pad, held);
     const active = document.activeElement;
     // (the race result card with the name row: the d-pad moves, A chooses)
-    const card = active?.closest?.('.sticky-card');
+    const card = active?.closest?.('.sticky-card'), choice = choiceCard();
+    if ((choice ?? card ?? null) !== quietCard) { quietCard = choice ?? card ?? null; quiet = null; }
+    const { since, takes } = quietCard ? cardQuiet(quiet, performance.now(), e.a || e.b) : { since: null, takes: true };
+    quiet = since;
     if (card && card.querySelector('.mc-name')) {
       if (e.up || e.down || e.left || e.right) step(e.down || e.right ? 1 : -1, card);
-      if (e.a && !(active instanceof HTMLInputElement)) active.click();
+      if (e.a && takes && !(active instanceof HTMLInputElement)) active.click();
       return;
     }
-    // (the Presidio run's results card, sticky/presidio-run.mjs: the d-pad moves, A chooses, B is "Keep driving".
-    // It holds the focus even when the player clicked the road, so a pad can always leave it)
-    const runCard = document.querySelector('.sticky-card[data-kind="sticky-run-card"]');
-    if (runCard) {
-      const buttons = [...runCard.querySelectorAll('button')];
-      if (!runCard.contains(active)) buttons[0]?.focus({ preventScroll: true });
-      const at = Math.max(0, buttons.indexOf(document.activeElement));
-      if (e.up || e.down || e.left || e.right) buttons[(at + (e.down || e.right ? 1 : -1) + buttons.length) % buttons.length]?.focus({ preventScroll: true });
-      if (e.a) document.activeElement?.click();
-      else if (e.b) buttons.at(-1)?.click();
+    // (the run's results, sticky/presidio-run.mjs, and the shift's total: the d-pad moves, A chooses, B is "Keep driving" or "Drive free".
+    // The card holds the focus even when the player clicked the road, so a pad can always leave it)
+    if (choice) {
+      const buttons = [...choice.querySelectorAll('button')];
+      if (!choice.contains(active)) buttons[0]?.focus({ preventScroll: true });
+      const press = cardPress(e, { count: buttons.length, at: Math.max(0, buttons.indexOf(document.activeElement)), takes });
+      buttons[press?.focus ?? -1]?.focus({ preventScroll: true });
+      buttons[press?.click ?? -1]?.click();
       return;
     }
     if (intro.hidden) return;
@@ -260,12 +265,23 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     const button = $('early-race') ?? primaryBox.querySelector('button');
     button?.focus({ preventScroll: true });
   };
-  // Do not steal focus if the player already moved to another control.
-  const firstFocus = () => {
+  const nobody = (n) => !n || n === document.body || n.id === 'world';
+  // Do not steal focus if the player already moved to another control. The loading photo hides the menu until the same moment
+  // (menu-starts/loading-photo.mjs), and a hidden button takes no focus: then the next frames try again.
+  const firstFocus = (tries = 90) => {
     const a = document.activeElement;
-    if (a && a !== document.body && a.id !== 'world' && a.id !== 'fly-start') return;
+    if (!nobody(a) && a.id !== 'fly-start') return;
     focusPrimary();
+    if (nobody(document.activeElement) && !intro.hidden && tries > 0) requestAnimationFrame(() => firstFocus(tries - 1));
   };
+  // Nothing has the focus, for example after a click on the picture: the down arrow gives it to the first choice. The up arrow
+  // stays the gas, which starts the race (main.js).
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' || intro.hidden || !nobody(e.target) || document.querySelector('dialog[open]')) return;
+    e.preventDefault();
+    if (intro.classList.contains('grid-options') || !more.hidden) step(1);
+    else focusPrimary();
+  });
   const ready = new MutationObserver(() => { if (document.body.classList.contains('city-ready')) { ready.disconnect(); firstFocus(); } });
   ready.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
@@ -374,6 +390,8 @@ function attachPauseTidy($) {
     for (const id of PAUSE_RADIO_FOLD) { const n = whole($(id)); if (n && n.parentElement !== host) host.append(n); }
     // (a group left with only its heading is not shown)
     for (const g of options.querySelectorAll('section.opt-group')) g.classList.toggle('mc-empty', ![...g.children].some((c) => c.tagName !== 'H2' && !(c.id === 'pause-keys')) || g === controls);
+    // (a touch screen with no controller has no guide)
+    keys.hidden = !$('pause-keys')?.childElementCount;
     mark();
   }
   new MutationObserver(tidy).observe(options, { attributes: true, attributeFilter: ['hidden'] });

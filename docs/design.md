@@ -409,8 +409,7 @@ ACQUI-HIRED.
     never step out in front of a vehicle whose stopping distance exceeds the gap. Dodging comes
     before the override. The `?bench=` summary reports override activations per minute; the target
     is at most 1 per minute of normal driving.
-  - If contact ever happens, it is a gentle push that stops the car dead. (Not in the website game: there people leap
-    aside or tumble and get up, and never stop the car; decision log, 2026-12-24.)
+  - If contact ever happens, it is a gentle push that stops the car dead.
   - Drops, cones, sprinklers and props spawn only on spots with no people.
   - A no-brakes contract fails the moment the override fires, instead of hitting anyone.
   - **Jumps.** An airborne car cannot brake, so the crest detector stores each crest's landing
@@ -1364,20 +1363,19 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   `waterfront/physics/`; `?rockets=0` turns it off. The opening race (Ferry Building to Marina Boulevard) has no
   rockets, so a new player's first ten minutes teach driving first (asked by the first-loop thread, 2026-12-24);
   `?rockets=all` arms them there too.
+- 2026-12-24: **Out of the car while it moves** (user: "I should be able to get out of the car ... in the middle of the car
+  moving"). F works at any speed outside a race: a step out below 10 mph, above it over the side (or out of
+  the door of a car with a roof) with hands and feet, a push, a roll with the speed of the car, and up by hands and knees
+  (user, 2026-12-25: "jumping out of the car isn't realistic yet"). On a controller Y does what F does. While the car is
+  in the air F is a leap, and a very hard crash throws the driver out without a
+  key (user, 2026-12-25: "when the car jumps, you can have the guy come out of the car"); in a race the race puts driver
+  and car back on the course within 4 seconds. The empty car rolls on by its own physics and is parked at rest. Slapstick: no injury, and
+  nobody on foot is touched. Code: `waterfront/bail/`.
 - 2026-12-24 · **The Tensor Brick Run becomes the Compute Brick Run** (the live game's cold chain runs,
   `waterfront/cold-chain/`). Tensor is a chip brand and TENSOR trademarks exist, so the pallet carries "compute
   bricks" from Pier 30-32 to Cauldron Mind's rack at Pier 70 (an invented chip startup); the rules are unchanged
   (under 194 °F, 90 °C; throttling above it). The streak reward "Tensor Brick Drop" (`content/streaks.json`, the older
   campaign) and the Accelerator contract above keep the old name until their owners rename them.
-- 2026-12-24 · **People can be knocked over in the website game** (owner: "can you make it so I can actually knock people
-  over?", "people should be able to jump out of the way", "I can't run past this passenger", "I should be able to hit
-  the people"). Nobody on foot is solid for the player any more, in the car or on foot. From a slow car and from the
-  player on foot they step aside and go back; from a fast car (over 8 m/s) they leap clear with their whole body; a car
-  over 3 m/s that reaches them throws them a few metres, they roll, get up, shake a fist or laugh and go on. Slapstick
-  only: no blood, no injury, nobody stays down. Cyclists fall off and get back on. Children and animals are never
-  touched: they step clear, as before. This replaces "contact is a gentle push" for `waterfront/` only; the sim in
-  `src/sim/` and the phone race keep their rules. Code: `waterfront/promenade/tumble.mjs`; `?tumble=0` turns the leaps
-  and falls off.
 - 2026-12-24 · **Guns, and people who turn into robots** (owner: "add in shooting, add some guns, make it more fun ...
   press 1 to pull a gun ... if they pull a gun, then have everyone turn into a zombie robot, and then attack them",
   with "a morphing animation"). In the Waterfront game on the website, outside a race, the player can pull a pistol, a
@@ -1391,6 +1389,25 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   puts itself together again, and when the gun goes away everyone turns back and walks on. The guns and the robots are our
   own designs, no real maker's gun and no film's robot. It stays out of the Apple apps (age rating) and off touch
   screens. Code: `waterfront/robot-uprising/`; `?guns=0` turns it off.
+- 2026-12-25 · **Robot night looks real** (the owner: "the explosions could be a lot cooler and more extreme and fun, just
+  like the photo", "we had a whole transformation from human to robot, we need to bring that back", "running at you full
+  speed, and then you need to reload"). The first people change close by and in view, one after another, before anyone
+  attacks. The robots sprint at 19 to 22 mph. The drum runs empty and is changed in 1.4 s (`R`, X on a controller, or by
+  itself). A robot that is beaten goes up in a fireball two to three times its height, drawn from our own simulation; only
+  that robot is hurt by it, and the person walks on whole.
+- 2026-12-25 · **The robots can win, and whoever he shoots at was a robot** (the owner: "when they die, I should fall down ... I
+  should respawn"; "I should be able to shoot the people that should explode"). With no health left he goes down like a rag
+  doll, unhurt, under one big word of our own, and stands beside his car three seconds later, whole; it costs no cash. A shot
+  at somebody on the street harms no person: the skin tears off, there is metal under it, and that robot blows up. Never a
+  child, an animal, or anyone seated or with a walking aid. Three hits break a robot, its parts fly far and bang off cars, up
+  to four robots shoot at a time. On a controller the D-pad pulls and changes the gun, X reloads, RT half pressed raises it and
+  helps the aim (a switch in the menu turns the help off). This replaces the falls of earlier the same day.
+- 2026-12-25 · **A fair time to shoot the robots.** While they stare, the robots step back to 65 ft; then each gets its turn to run, at full sprint, so that they do not all arrive together. From a robot's first sight to its first blow a player has at least 3 s, the first blow of a wave comes 3 s or more after the attack begins, and at most three strike in one second. The wave number and the robots beaten stay at the top right for the whole fight. `waterfront/robot-uprising/fair-time.spec-node.mjs` holds the times.
+- 2026-12-25 · **Robot night comes by itself and pays** (the owner: "maybe it gets dark like every 30 minutes ... the robot
+  zombies come out, and then they start attacking my car"; "we need to have some narration at the start"). Every 30 minutes
+  of play it gets dark for three minutes and robots come; the map starts it too. It never begins in a race, in a mission or
+  with a rider in the car. Each beaten robot pays $50. A recorded radio voice says the first time what to do, one short line
+  at a time, only what is still to be done; later only that they come. Never the tones of a real emergency alert.
 - 2026-12-24: on foot in the Waterfront game (the owner: "I'm just walking too slow unless I press shift", "a full out
   sprint", "my feet are still going through the ground", "it's not very easy to run upstairs"). Forward runs at once with
   no key (16 mph), Shift sprints (25 mph, reached in half a second). Stairs and hills do not slow him. The sprint opens the

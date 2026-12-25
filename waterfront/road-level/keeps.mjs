@@ -53,6 +53,12 @@ export const racedStreets = roads => new Set([...COURSES, ...START_COURSES].flat
   return ids;
 }));
 
+// The Presidio up to Lyon Street and Pacific Avenue, and everything from Arguello Boulevard to the ocean: few streets cross that line.
+// (HELD: level streets that would press on one outside that touches or runs beside them)
+const HELD = new Set(['c2180101', 'c2180202', 'c4542000', 'c5423000', 'c12609000', 'c19643000', 'c4528000', 'c4733000', 'c9801000', 'c6000102', 'c6000103', 'c6000202',
+  'c10620101', 'c10620201', 'c11500000', 'c11501000', 'c6419000', 'c6420000', 'c2180203', 'c7534000']);
+export const inWest = ({ id, points }) => !HELD.has(id) && points.every(([x, z]) => x < -5786 || x < -4637 + .122 * (z - 402) && z < 396 - .19 * (x + 4633));
+
 export function keeps(world, roads) {
   const fields = new Map(world.tiles.map(t => [t.tileId, t.ground])), shipped = new Map();
   const authored = (x, z) => {

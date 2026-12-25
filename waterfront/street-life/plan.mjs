@@ -631,6 +631,30 @@ export function insideAnotherRoad(index, own, x, z, limit = KERB_INTRUDE_M) {
   return false;
 }
 
+// Nor in the lanes of a divided street where it goes straight over a crossing. Each carriageway has a line of its own, and at a crossing
+// that line swings over to the one node on the median and back again: the lanes themselves go straight on. The first car of the cross
+// street's row, or the last of the street's own row where its line swings in, stood in the middle of them (Van Ness Ave at Broadway,
+// Geary Blvd, Dolores St, Lombard St: 212 cars in the whole city, 2026-12-25). No car is planned whose middle or either end is more than
+// KERB_INTRUDE_M inside those lanes.
+const THROUGH_BEND = 0.5; // (rad: a carriageway that turns more than this at the crossing does not go straight over it)
+const throughCache = new WeakMap();
+/** The lanes of the city's divided streets over their crossings, from the last bend before one to the first after it: an index like roadIndex. */
+export function throughLanes(roads) {
+  let index = throughCache.get(roads);
+  if (index) return index;
+  const median = medianEdges(roads), into = new Map(), edges = [], way = ([ax, az], [bx, bz]) => Math.atan2(bx - ax, bz - az);
+  const turn = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  for (const e of roads.edges ?? []) if (median.has(e.id) && e.points?.length > 2) into.set(e.b, [...(into.get(e.b) ?? []), e]);
+  for (const e of roads.edges ?? []) if (median.has(e.id) && e.points?.length > 2) for (const from of into.get(e.a) ?? []) {
+    const points = [from.points.at(-2), e.points[1]], over = way(...points);
+    if (from.name !== e.name || from.a === e.b || turn(way(from.points.at(-3), points[0]), over) > THROUGH_BEND || turn(way(points[1], e.points[2]), over) > THROUGH_BEND) continue;
+    edges.push({ points, widthM: Math.min(from.widthM, e.widthM) });
+  }
+  index = roadIndex({ edges });
+  throughCache.set(roads, index);
+  return index;
+}
+
 // Nor on the inside of a bend in its own street. A car is placed off the one piece of the street's line
 // its middle is on; where the line turns sharply (Avila St's last 17 m swing 43 degrees to meet the
 // Marina Blvd junction) the car at the turn's inside stood at the old angle across the next piece's travel
@@ -669,7 +693,7 @@ export function planKerb(box, ctx) {
   const [bx0, bz0, bx1, bz1] = box, cars = [], trees = [], level = ctx.level ?? 1;
   const inBox = (x, z) => x >= bx0 && x < bx1 && z >= bz0 && z < bz1;
   const nodes = ctx.nodes ?? new Map();
-  const index = sharedRoadIndex(ctx.roads), junctions = junctionNodes(ctx.roads);
+  const index = sharedRoadIndex(ctx.roads), junctions = junctionNodes(ctx.roads), through = throughLanes(ctx.roads);
   const clearTreeSite = ctx.clearTreeSite ?? createTreeClearance(ctx.roads, ctx.markings, ctx.ground);
   const walls = ctx.buildings?.length ? buildingGrid(ctx.buildings) : null;
   for (let ei = 0; ei < ctx.roads.edges.length; ei++) {
@@ -725,6 +749,10 @@ export function planKerb(box, ctx) {
           if ((fromA < KERB_TAPER_M && taper['a' + side] > inner) || (fromB < KERB_TAPER_M && taper['b' + side] > inner)) continue;
         }
         const x = p.x - p.tz * off, z = p.z + p.tx * off;
+        const fx = e.oneway || dir > 0 ? p.tx : -p.tx, fz = e.oneway || dir > 0 ? p.tz : -p.tz, reach = half * 0.9;
+        const inLanes = (lanes, own) => insideAnotherRoad(lanes, own, x, z) || insideAnotherRoad(lanes, own, x + fx * reach, z + fz * reach) || insideAnotherRoad(lanes, own, x - fx * reach, z - fz * reach);
+        // (asked before the tile's box: two tiles must plan a row over their border alike)
+        if (inLanes(through, -1)) continue;
         // (round a corner the inside of the row is shorter than the street)
         const near = open && before && Math.hypot(x - before.x, z - before.z) < OPEN_GAP_M + half + before.half;
         before = { x, z, half };
@@ -734,9 +762,7 @@ export function planKerb(box, ctx) {
         if (ctx.hydrants?.near(x, z, half + 2.2) || ctx.garages?.near(x, z, half + 0.2) || ctx.noPark?.near(x, z, half + 4)) continue;
         if (open && (ctx.looks?.(x, z, OPEN_APART_M).size || mid - half < OPEN_END_M || total - mid - half < OPEN_END_M)) continue;
         if (nearPostcardCamera(x, z, half, ctx.ground, ctx.cameras)) continue;
-        const fx = e.oneway || dir > 0 ? p.tx : -p.tx, fz = e.oneway || dir > 0 ? p.tz : -p.tz;
-        const reach = half * 0.9;
-        if (junctions.near(x, z, KERB_NODE_M) || insideAnotherRoad(index, ei, x, z) || insideAnotherRoad(index, ei, x + fx * reach, z + fz * reach) || insideAnotherRoad(index, ei, x - fx * reach, z - fz * reach)) continue;
+        if (junctions.near(x, z, KERB_NODE_M) || inLanes(index, ei)) continue;
         if (pts.length > 2) {
           const least = Math.abs(off) - KERB_BEND_M;
           if (lineDistance(pts, x, z) < least || lineDistance(pts, x + fx * half, z + fz * half) < least || lineDistance(pts, x - fx * half, z - fz * half) < least) continue;

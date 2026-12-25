@@ -100,7 +100,7 @@ A race stays open 105 s after the winner (`FIELD_RULES.dnf`).
 - Dax's lines fit the scene: `lineFits` (`race/voice.mjs`) and `lineAtTheEnd` (`race/state.mjs`, no "thousand" in a ladder race).
 - Cars that stand, in car-seconds a race, average driver without rockets, before and after: Coit Tower 40 and 12, Lombard Street 56 and 13,
   South Beach 23 and 11, Castro 26 and 11, Wharf 27 and 11, Alamo Square 18 and 7. Russian Hill did not get better (19 and 22).
-- Paces: Wharf 1.005, South Beach 1.045, Russian Hill 1.09, Ferry Building to the Marina 1.052 (since the rivals brake for each other in time). An average driver ends the same with them.
+- Paces: Wharf 1.005, South Beach 1.045, Russian Hill 1.09, Ferry Building to the Marina 1.044 (since the rivals brake for each other in time). An average driver ends the same with them.
 - `freePlace` (`race/rival-driver.mjs`): a car put back takes the nearest place free of other cars. `untangle` (`race/field.mjs`): two
   rivals one inside the other slide apart at 1.5 m/s each. Seconds of that a race on Coit Tower's course, before and after: 3.6 and 0.4.
 
@@ -113,7 +113,7 @@ out, a higher top speed and eight usable boost bottles.
 - The player's own tunes (`race/tune.mjs`): `QUICK_ROAD` on the street, the sharp race tune in a race. Rivals keep `RACE_TUNES`,
   so the player turns faster than they do. Turning is the same on the street and in a race, and damage does not change it.
 - Top speed on the street 150 mph on gas, 175 mph or more with boost. A drift needs more than 25 mph.
-- `DAX_DRIVE.top` is 57.9 m/s, and `form` (rival-driver.mjs) gives him a day 2.5 % faster or slower, from the race's seed.
+- `DAX_DRIVE.top` is 58.7 m/s, and `form` (rival-driver.mjs) gives him a day 2.5 % faster or slower, from the race's seed.
   Without it a small change swings the count from 12 to 38 wins of 40. Now he wins 30 or 31 of 40, on two sets of seeds.
 - `OPENING_PACE` 1.03. In the other races a perfect driver who never uses boost gets no place on the podium.
 - Leaving a race is free at any time: no stake is lost, also not after a reload of the page.

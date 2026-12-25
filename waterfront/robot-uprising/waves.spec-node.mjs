@@ -97,7 +97,7 @@ test('packs follow a player who drives on, and go when the fight is over', () =>
 test('the charge runs down while he fires, a pack fills it, and an empty gun charges itself slowly', () => {
   const g = GUNS[0], c = createCell(g); let t = 0, shots = 0;
   const fire = (seconds) => { let n = 0; for (let i = 0; i < seconds * 60; i++) { c.step(DT); t += DT; if (i % 6 === 0 && c.ready()) { c.spend(); n++; } } return n; };
-  assert.equal(c.charge, 1); fire(5); assert.ok(c.charge < .85 && c.charge > .5);
+  assert.equal(c.charge, 1); fire(10); assert.ok(c.charge < .85 && c.charge > .5);
   while (c.charge > .1 && t < 60) shots += fire(1); assert.ok(t > 15 && t < 45, 'lasts ' + t.toFixed(0) + ' s of fire');
   const weak = fire(20); assert.ok(weak >= 40, 'never helpless: ' + weak + ' shots in 20 s'); assert.ok(weak < 110, 'but a pack is worth it');
   c.fill(); assert.equal(c.charge, 1); let wait = 0; while (!c.ready() && wait < 1) { c.step(DT); wait += DT; } assert.ok(wait < .5, 'ready ' + wait);

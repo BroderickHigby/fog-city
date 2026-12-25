@@ -46,6 +46,13 @@ const screenWatch = (() => {
     return n.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   }
 
+  /** A canvas that lies over a panel and draws nothing at this point of the window (the arrows over the small map): the words below show. */
+  function seeThrough(n, x, y) {
+    if (n.tagName !== 'CANVAS') return false;
+    const r = n.getBoundingClientRect();
+    try { return n.getContext('2d').getImageData(Math.floor((x - r.left) / r.width * n.width), Math.floor((y - r.top) / r.height * n.height), 1, 1).data[3] < 100; } catch { return false; } // (a canvas of another kind cannot be read)
+  }
+
   const apart = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) < 4 || Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) < 3;
   const inside = (x, y, r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
   // (one control is one panel: the knob of a thumb stick moves over the stick's own "Gas" and "Brake")
@@ -82,7 +89,7 @@ const screenWatch = (() => {
           const list = document.elementsFromPoint(x, y), at = list.indexOf(a.n);
           if (at < 0) continue; // (outside the window, or cut off by its own panel)
           points++;
-          const top = list.slice(0, at).map((e) => boxOf.get(e)).find((b) => b && over(a, b) && inside(x, y, b.box) && !b.n.closest(WINDOWS));
+          const top = list.slice(0, at).map((e) => boxOf.get(e)).find((b) => b && over(a, b) && inside(x, y, b.box) && !b.n.closest(WINDOWS) && !seeThrough(b.n, x, y));
           if (top) by.set(top, (by.get(top) ?? 0) + 1);
         }
         for (const [b, count] of by) if (count / points >= .15) found.push({ what: a.what, by: b.what, share: +(count / points).toFixed(2), text: lineOf(a.n), byText: lineOf(b.n) });

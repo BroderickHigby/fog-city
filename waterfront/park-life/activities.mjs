@@ -6,8 +6,6 @@
 // phone call that keeps circling back).
 import { TAU, clamp, mix, smooth, rand, bodyDims } from './rig.mjs';
 import { stand, hang, walk, run, run as runPose, sit, sitBench, allFours, kneel, lie, laugh, wave, dance, blendPose, side, DANCES } from './moves.mjs';
-import { addStreetActs } from './street-acts.mjs';
-import { addTownActs } from './town-acts.mjs';
 
 const ease = smooth;
 const ring = (n, r, i, a0 = 0) => { const a = a0 + (i / n) * TAU; return [Math.sin(a) * r, -Math.cos(a) * r, a]; };
@@ -166,15 +164,13 @@ def('tai-chi', {
     const out = [];
     for (const m of ms) {
       const d = m.d, teacher = m.role === 'teacher';
-      // Nobody stands on a grid, and each follows the teacher a moment late, with a reach of their own.
-      const r = (k) => (teacher ? 0.5 : rand(m.seed, k)), big = 0.78 + 0.44 * r('reach');
-      const x = teacher ? 0 : ((m.slot % 3) - 1) * 2.3 + 0.9 * (r('x') - 0.5), z = teacher ? -3.6 : 0.4 + Math.floor(m.slot / 3) * 2.3 + 0.9 * (r('z') - 0.5);
-      const heading = teacher ? Math.PI : 0.3 * (r('h') - 0.5);
-      const u = (t - (m.late ? 1.1 : teacher ? 0 : 0.1 + 0.6 * r('lag'))) / 9, ph = u * TAU, sw = Math.sin(ph);
+      const x = teacher ? 0 : ((m.slot % 3) - 1) * 2.3, z = teacher ? -3.6 : 0.4 + Math.floor(m.slot / 3) * 2.3;
+      const heading = teacher ? Math.PI : 0;
+      const u = (t - (m.late ? 0.9 : 0)) / 9, ph = u * TAU, sw = Math.sin(ph);
       const wrong = m.late ? -1 : 1;
-      const arm = (s, off) => side(s, 0.16 + 0.2 * big * Math.sin(ph * wrong + off), -0.12 + 0.3 * big * Math.cos(ph * wrong + off), -0.34 - 0.08 * Math.sin(ph + off));
+      const arm = (s, off) => side(s, 0.25 + 0.2 * Math.sin(ph * wrong + off), -0.05 + 0.32 * Math.cos(ph * wrong + off), -0.32 - 0.08 * Math.sin(ph + off));
       let pose = {
-        hipY: d.hipY * (0.93 - 0.05 * big - 0.02 * Math.cos(2 * ph)), px: 0.12 * sw, pTurn: 0.25 * sw, cTurn: 0.12 * sw, hTurn: 0.2 * sw, hNod: 0.05,
+        hipY: d.hipY * (0.9 - 0.02 * Math.cos(2 * ph)), px: 0.12 * sw, pTurn: 0.25 * sw, cTurn: 0.12 * sw, hTurn: 0.2 * sw, hNod: 0.05,
         footL: [-0.3, d.ankleY, 0.03], footR: [0.3, d.ankleY, -0.03], toeL: -0.3, toeR: 0.3,
         handL: arm(-1, 0), handR: arm(1, Math.PI), elbowL: { c: [-1, -0.6, 0.2] }, elbowR: { c: [1, -0.6, 0.2] },
       };
@@ -625,70 +621,45 @@ def('dog-circles', {
   },
 });
 
-/** Waiting on their feet: the weight goes from leg to leg, the eyes wander, and each holds the arms in an own way. */
-function linger(d, seed, t) {
-  const r = (k) => rand(seed, k), w = Math.sin(t * (0.35 + 0.2 * r('w')) + 6 * r('w0')), look = Math.sin(t * (0.4 + 0.3 * r('l')) + 6 * r('l0'));
-  const p = { ...stand(d), pLean: 0.035 * w, cLean: -0.05 * w, hTurn: 0.45 * look, hNod: 0.06 * Math.sin(t * 0.7 + 6 * r('n')), cTurn: 0.08 * look,
-    footL: [-d.hipHalf * (1 + 0.5 * r('f')), d.ankleY, 0.05 - 0.12 * r('g')], footR: [d.hipHalf * (1 + 0.5 * r('h')), d.ankleY, -0.06 + 0.12 * r('j')], toeL: -0.12, toeR: 0.16 };
-  const arms = Math.floor(r('arms') * 4), breath = 0.01 * Math.sin(t * 1.6 + 6 * r('b'));
-  if (arms === 0) return { ...p, handR: side(1, 0.02, -0.3 + breath, 0.02), elbowR: { c: [1, 0, 0.5] } }; // a hand on the hip
-  if (arms === 1) return { ...p, handL: side(-1, -0.16, -0.28 + breath, -0.2), handR: side(1, -0.18, -0.25 + breath, -0.22) }; // the arms crossed
-  if (arms === 2) return { ...p, handL: side(-1, 0.02, -0.42, -0.05), handR: side(1, -0.04, -0.12 + breath, -0.26) }; // a cup or a bag strap
-  return p;
-}
-const TOURIST_POSES = ['peace', 'hip', 'point', 'thumb', 'flex', 'heart', 'cheer', 'lean', 'fold'];
-function touristPose(d, kind, p, s) {
-  const near = (q) => (s > 0 ? { handR: q, elbowR: { c: [1, -0.4, 0.2] } } : { handL: q, elbowL: { c: [-1, -0.4, 0.2] } });
+const TOURIST_POSES = ['jump', 'flex', 'point', 'heart', 'karate'];
+function touristPose(d, kind, k, t) {
+  const p = stand(d);
   switch (kind) {
-    case 'jump': return { ...p, handL: side(-1, 0.32, 0.46, -0.05), handR: side(1, 0.22, 0.55, -0.08), footL: [-0.16, d.ankleY + 0.32, 0.24], footR: [0.12, d.ankleY + 0.2, 0.12], mouth: 0.8 };
-    case 'peace': return { ...p, ...near(side(s, 0.12, 0.08, -0.3)), hTilt: 0.12 * s, mouth: 0.3 };
-    case 'hip': return { ...p, handL: side(-1, 0.02, -0.3, 0.02), elbowL: { c: [-1, 0, 0.5] }, handR: side(1, 0.02, -0.3, 0.02), elbowR: { c: [1, 0, 0.5] }, pLean: 0.06 * s, cLean: -0.07 * s, mouth: 0.2 };
-    case 'point': return { ...p, handR: side(1, 0.25, 0.4, -0.3), handL: side(-1, 0.05, -0.38, 0.05), hTurn: 0.35, hNod: -0.25, mouth: 0.4 };
-    case 'thumb': return { ...p, ...near(side(s, 0.02, -0.06, -0.38)), mouth: 0.35, hNod: 0.05 };
-    case 'flex': return { ...p, ...near(side(s, 0.24, 0.24, 0)), hTurn: 0.4 * s, mouth: 0.4 };
-    case 'heart': return { ...p, handL: side(-1, -0.12, 0.42, -0.1), handR: side(1, -0.12, 0.42, -0.1), elbowL: { c: [-1, 0.3, 0] }, elbowR: { c: [1, 0.3, 0] }, hTilt: 0.15 * s, mouth: 0.3 };
-    case 'cheer': return { ...p, ...near(side(s, 0.16, 0.52, -0.08)), mouth: 0.8, hNod: -0.12 };
-    case 'lean': return { ...p, cLean: 0.16 * s, hTilt: 0.2 * s, handL: side(-1, 0.05, -0.3, -0.1), handR: side(1, 0.05, -0.3, -0.1), mouth: 0.3 };
-    default: return { ...p, handL: side(-1, -0.16, -0.26, -0.2), handR: side(1, -0.18, -0.23, -0.22), hTilt: -0.1 * s, mouth: 0.15 };
+    case 'flex': return { ...p, handL: side(-1, 0.2, 0.3, 0.0), handR: side(1, 0.2, 0.3, 0.0), elbowL: { c: [-1, -0.5, 0] }, elbowR: { c: [1, -0.5, 0] }, mouth: 0.4 * k, hNod: -0.1 };
+    case 'point': return { ...p, handR: side(1, 0.25, 0.48, -0.32), handL: side(-1, 0.05, -0.38, 0.05), hTurn: 0.4, hNod: -0.4, pTurn: 0.2 };
+    case 'heart': return { ...p, handL: side(-1, -0.12, 0.45, -0.1), handR: side(1, -0.12, 0.45, -0.1), elbowL: { c: [-1, 0.3, 0] }, elbowR: { c: [1, 0.3, 0] }, hTilt: 0.2 };
+    case 'karate': return { ...p, cTurn: 0.4, footR: [0.25, 0.75, -0.35], kneeR: [0.3, 0.2, -1], handL: side(-1, 0.1, 0.0, -0.4), handR: side(1, -0.25, 0.05, -0.3), hTurn: -0.3 };
+    default: return { ...p, handL: side(-1, 0.3, 0.52, -0.05), handR: side(1, 0.3, 0.52, -0.05), footL: [-0.14, d.ankleY + 0.32, 0.22], footR: [0.14, d.ankleY + 0.32, 0.22], mouth: 0.8 };
   }
 }
-// Five friends as friends stand for a picture: three behind, two low in front, nobody level with the next. [x, z]
-const TOURIST_SPOTS = [[-0.88, -0.12], [-0.42, 0.62], [-0.06, -0.3], [0.5, 0.5], [0.86, 0.02]];
 def('tourist-photo', {
-  label: 'Friends who have their photograph taken, each with a pose of their own', radius: 6, stare: 'stop',
+  label: 'Tourists who all take the same pose for a photograph', radius: 6, stare: 'stop',
   cast: () => [...Array.from({ length: 5 }, (_, i) => adult('tourist', { slot: i })), adult('photographer')],
   frame(g, t, ms) {
-    const per = 11, n = Math.floor(t / per), u = t - n * per, out = [];
-    const shot = 4.2, phX = 0, phZ = 4.6, leap = n % 4 === 3;
+    const per = 8, n = Math.floor(t / per), u = t - n * per, kind = TOURIST_POSES[n % TOURIST_POSES.length], out = [];
+    const shot = 3.0, phX = 0, phZ = 4.6;
     ms.forEach((m) => {
-      const d = m.d, idle = linger(d, m.seed, t);
+      const d = m.d;
       if (m.role === 'photographer') {
-        const down = ease(clamp((u - 0.4) / 0.9, 0, 1)) * (1 - ease(clamp((u - 4.8) / 0.8, 0, 1)));
-        const up = blendPose({ ...idle, handL: side(-1, -0.1, -0.15, -0.3), handR: side(1, -0.1, -0.15, -0.3), hNod: 0.5, hTurn: 0 }, idle, pulse(u, 9, 10.6, 0.5), d);
-        const aim = { ...stand(d), hipY: d.hipY * 0.72, cBend: 0.22, footL: [-0.2, d.ankleY, 0.15], footR: [0.22, d.ankleY, -0.2], handL: side(-1, -0.12, 0.08, -0.3), handR: side(1, -0.12 + 0.35 * pulse(u, 1.8, 3.2, 0.3), 0.08 + 0.25 * pulse(u, 1.8, 3.2, 0.3), -0.3) };
-        out.push({ x: phX, z: phZ, heading: Math.PI, pose: blendPose(up, aim, down, d) });
+        const count = u > 1.5 && u < shot ? Math.floor((u - 1.5) * 2) : -1;
+        const pose = u < 3.6 ? { ...stand(d), hipY: d.hipY * 0.66, cBend: 0.25, footL: [-0.2, d.ankleY, 0.15], footR: [0.22, d.ankleY, -0.2], handL: side(-1, -0.12, 0.08, -0.3), handR: count >= 0 ? side(1, 0.3, 0.35, -0.2) : side(1, -0.12, 0.08, -0.3) } : { ...stand(d), handL: side(-1, -0.1, -0.15, -0.3), handR: side(1, -0.1, -0.15, -0.3), hNod: 0.6 };
+        out.push({ x: phX, z: phZ, heading: Math.PI, pose });
         return;
       }
-      const i = m.slot, r = rand(m.seed, 'late'), s = i < 2 ? -1 : i > 2 ? 1 : n % 2 ? 1 : -1;
-      const jig = (k) => 0.12 * (rand(m.seed, k) - 0.5), [sx, sz] = TOURIST_SPOTS[i], home = [sx + jig('x'), sz + jig('z')];
-      const huddle = [phX + [-0.75, -0.42, 0.02, 0.44, 0.78][i], phZ - [0.35, 0.8, 0.95, 0.78, 0.3][i]];
-      // everybody picks a pose; no two next to each other take the same
-      const kind = leap && i !== 3 ? 'jump' : TOURIST_POSES[(n * 4 + i * 2 + (g.seed % 9)) % TOURIST_POSES.length], low = i === 1 || i === 3;
-      const settle = 0.5 + 1.1 * r, away = shot + 0.5 + 0.9 * rand(m.seed, 'away');
-      const crouch = low && !leap ? { hipY: d.hipY * 0.6, cBend: 0.2, hNod: -0.15, footL: [-0.17, d.ankleY, 0.14], footR: [0.17, d.ankleY, -0.16] } : {};
-      let x = home[0], z = home[1], heading = Math.PI + 0.35 * -Math.sign(home[0]) * Math.min(1, Math.abs(home[0])), pose = idle, lift = 0;
-      if (u < away) {
-        const k = ease(clamp((u - settle) / 0.9, 0, 1)) * (1 - ease(clamp((u - away + 0.6) / 0.6, 0, 1)));
-        if (kind === 'jump') { const j = Math.sin(clamp((u - (shot - 0.45) - 0.3 * r) / 0.62, 0, 1) * Math.PI); lift = (0.3 + 0.18 * r) * j; pose = blendPose(blendPose(idle, { ...idle, hTurn: 0, mouth: 0.4 }, k, d), touristPose(d, 'jump', idle, s), j, d); }
-        else pose = blendPose(idle, touristPose(d, kind, { ...idle, hTurn: 0, hNod: 0, ...crouch }, s), k, d);
+      const i = m.slot, home = [(i - 2) * 1.05, 0], huddle = [phX + (i - 2) * 0.42, phZ - 0.75 - 0.15 * (i % 2)];
+      const late = i === 3 ? 0.55 : 0;
+      let x = home[0], z = home[1], heading = Math.PI, pose, lift = 0;
+      if (u < shot + 0.6) {
+        const k = ease(clamp((u - 0.6 - late) / 0.8, 0, 1));
+        pose = blendPose(stand(d), touristPose(d, kind, k, t), k, d);
+        if (kind === 'jump') { const j = clamp((u - (shot - 0.25) - late) / 0.6, 0, 1); lift = 0.45 * Math.sin(j * Math.PI); pose = blendPose(stand(d), touristPose(d, 'jump', 1, t), Math.sin(j * Math.PI), d); }
+      } else if (u < 6.6) {
+        const w = stroll(d, u, shot + 0.6, shot + 1.8, home, huddle);
+        x = w.x; z = w.z; heading = w.moving ? w.heading : Math.PI; pose = w.moving ? w.pose : { ...stand(d), cBend: 0.15, hNod: 0.55 };
+        if (!w.moving && u > 5.3 && u < 6.4) pose = laugh(d, t + i, pose, { k: 0.7 });
       } else {
-        // they walk over one by one to look at the picture, laugh, and wander back
-        const arrive = away + 1.3, leave = 8 + 0.7 * r, back = u > leave, w = back ? stroll(d, u, leave, leave + 1.5, huddle, home) : stroll(d, u, away, arrive, home, huddle);
-        const to = face(huddle[0], huddle[1], phX, phZ);
-        x = w.x; z = w.z; pose = w.pose;
-        if (w.moving) heading = w.heading;
-        else if (!back) { heading = to; pose = { ...idle, cBend: 0.12, hNod: 0.45, hTurn: 0 }; if (u > arrive + 0.5 * r && u < leave - 0.4) pose = laugh(d, t + i, pose, { k: 0.4 + 0.5 * r, hands: r > 0.6 }); }
-        else pose = idle;
+        const w = stroll(d, u, 6.6, 7.9, huddle, home);
+        x = w.x; z = w.z; heading = w.moving ? w.heading : Math.PI; pose = w.pose;
       }
       out.push({ x, z, heading, lift, pose });
     });
@@ -835,7 +806,7 @@ def('run-club', {
       if (i === 5 && cyc(t, 14) < 2) pose = { ...pose, handL: side(-1, -0.1, -0.15, -0.3), hNod: 0.5 }; // checks the watch
       if (turnaround) pose = walk(d, t * 1.2);
       out.push({ x, z, heading, pose });
-      if (m.stroller) props.push({ type: 'stroller', rider: i, x: x + Math.sin(heading) * 0.95, y: 0, z: z - Math.cos(heading) * 0.95, yaw: heading, kid: i });
+      if (m.stroller) props.push({ type: 'stroller', x: x + Math.sin(heading) * 0.95, y: 0, z: z - Math.cos(heading) * 0.95, yaw: heading, kid: i });
       void lap;
     });
     return { members: out, props };
@@ -1098,7 +1069,7 @@ def('family-photo', {
   frame(g, t, ms) {
     const u = cyc(t, 14), out = [], props = [];
     const smile = pulse(u, 4, 9, 0.4), jump = u > 6.2 && u < 7.4 ? Math.sin(((u - 6.2) / 1.2) * Math.PI) : 0, look = pulse(u, 9.5, 13, 0.5);
-    const row = [-0.34, 0.33, -0.12, 0.62];
+    const row = [-0.95, -0.32, 0.3, 0.92];
     ms.forEach((m, i) => {
       const d = m.d;
       if (m.role === 'photographer') {
@@ -1117,9 +1088,8 @@ def('family-photo', {
         props.push({ type: 'tripod', x: 3.4 - 0.45 * Math.sin(-0.25), y: 0, z: 2.4 - 0.45 * Math.cos(-0.25), yaw: -0.25 });
       } else {
         // the family, backs to the building; the parents put an arm round each other, the children in front
-        const kid = m.kind === 'child', x = row[m.slot] * (kid ? 0.9 : 1), z = (kid ? -1.0 : -1.7) + 0.3 * (rand(m.seed, 'z') - 0.5);
-        const rest = linger(d, m.seed, t);
-        let pose = { ...rest, hTurn: rest.hTurn * (1 - smile), mouth: 0.35 * smile };
+        const kid = m.kind === 'child', x = row[m.slot] * (kid ? 0.9 : 1), z = kid ? -1.0 : -1.7;
+        let pose = { ...stand(d), hTurn: 0.25 * Math.sin(t * 0.5 + i) * (1 - smile), mouth: 0.35 * smile };
         if (!kid) pose = m.slot === 0 ? { ...pose, handL: [-0.42, d.H * 0.7, 0.12], elbowL: [-1, 0, 0.5], handR: side(1, 0.02, -0.5, -0.05) }
           : { ...pose, handR: [0.42, d.H * 0.7, 0.12], elbowR: [1, 0, 0.5], handL: side(-1, 0.02, -0.5, -0.05) };
         else if (jump > 0) pose = { ...pose, handL: side(-1, 0.2, 0.5, -0.05), handR: side(1, 0.2, 0.5, -0.05), mouth: 0.9 };
@@ -1158,65 +1128,13 @@ def('bike-ride', {
       // the parent at the back rings the bell and points out something to the child now and then
       if (m.slot === 2 && cyc(t, 17) < 2.5) pose = { ...pose, handR: side(1, 0.3, 0.1, -0.35), hTurn: 0.4 };
       out.push({ x, z, heading, pose, turnable: false });
-      props.push({ type: 'bike', rider: i, x, y: 0, z, yaw: heading, s: sc, color: g.seed + i });
+      props.push({ type: 'bike', x, y: 0, z, yaw: heading, s: sc, color: g.seed + i });
     });
     return { members: out, props };
   },
 });
 
-/** One skating stride at `ph` (cycles): a long push to the side, the other leg glides. */
-function skateStride(d, ph) {
-  const push = Math.sin(ph * TAU), s = Math.sign(push);
-  return {
-    hipY: d.hipY * 0.9, cBend: 0.32, pLean: -0.09 * push, cLean: 0.1 * push, hNod: -0.22,
-    footL: [-d.hipHalf - (s < 0 ? 0.3 * -push : 0.02), d.ankleY + (s > 0 ? 0.05 * push : 0), s < 0 ? 0.28 * -push : -0.05],
-    footR: [d.hipHalf + (s > 0 ? 0.3 * push : 0.02), d.ankleY + (s < 0 ? 0.05 * -push : 0), s > 0 ? 0.28 * push : -0.05],
-    toeL: -0.3, toeR: 0.3, handL: side(-1, 0.16, -0.36 + 0.1 * push, 0.05 - 0.25 * push), handR: side(1, 0.16, -0.36 - 0.1 * push, 0.05 + 0.25 * push),
-  };
-}
-// Who is on the park road that has no cars: each kind keeps to its own line right of the middle and to one speed, so nobody
-// runs into the next. [kind, m right of the middle, m/s, how many, two abreast]
-const ROAD_LINES = [['walker', 4.5, 1.3, 6, true], ['skater', 2.8, 3.6, 3, false], ['rider', 1.7, 4.8, 4, false]];
-def('park-road', {
-  label: 'Walkers, skaters and bikes on the car-free park road', radius: 5.5, stare: 'look', path: true, onRoad: true,
-  cast: () => ROAD_LINES.flatMap(([kind, , , n]) => Array.from({ length: n }, (_, i) => adult(kind === 'skater' ? 'skater' : kind, { slot: i, line: kind, skates: kind === 'skater', sport: kind === 'rider' && i % 2 === 0 }))),
-  frame(g, t, ms) {
-    const path = g.path ?? [[-120, 0], [120, 0]], length = pathLength(path), out = [], props = [];
-    ms.forEach((m, i) => {
-      const d = m.d, [, right, speed, n, pairs] = ROAD_LINES.find((q) => q[0] === m.line);
-      // down one side, round in a half circle at the end, and back up the other side
-      const turn = Math.PI * right, loop = 2 * (length + turn), pair = pairs ? Math.floor(m.slot / 2) : m.slot, places = pairs ? n / 2 : n;
-      const gap = (rand(g.seed, m.line + pair) - 0.5) * 0.5, travelled = t * speed, q = cyc(travelled + ((pair + gap) / places) * loop, loop);
-      const back = q >= length + turn, u = back ? q - length - turn : q, bend = clamp((u - length) / turn, 0, 1) * Math.PI;
-      // (the direction over 10 m, so that nobody turns on a corner of the line)
-      const s = back ? length - Math.min(u, length) : Math.min(u, length), [px, pz] = alongPath(path, s);
-      const [ax, az] = alongPath(path, Math.max(0, s - 5)), [bx, bz] = alongPath(path, Math.min(length, s + 5)), dir = Math.atan2(bx - ax, az - bz);
-      const way = back ? dir + Math.PI : dir, side2 = pairs && m.slot % 2 ? right - 0.85 : right;
-      const over = side2 * Math.cos(bend), out2 = side2 * Math.sin(bend), heading = way - bend;
-      const x = px + Math.cos(way) * over + Math.sin(way) * out2, z = pz + Math.sin(way) * over - Math.cos(way) * out2;
-      let pose;
-      if (m.line === 'walker') {
-        const stride = 0.58 * d.H / 1.72;
-        pose = walk(d, travelled / (2 * stride) + rand(m.seed, 'step'), { stride });
-        const chat = Math.sin(t * 0.35 + pair * 2.1 + (m.slot % 2) * 2.4);
-        pose = { ...pose, hTurn: (m.slot % 2 ? 1 : -1) * 0.7 * clamp(chat * 2, 0, 1), mouth: chat > 0.4 ? 0.3 * Math.abs(Math.sin(t * 6 + i)) : 0 };
-        if (chat > 0.5 && m.slot % 3 === 0) pose.handR = side(1, 0.08, -0.22 + 0.06 * Math.sin(t * 4), -0.28);
-      } else if (m.line === 'skater') pose = skateStride(d, t * (0.62 + 0.1 * rand(m.seed, 'rate')) + rand(m.seed, 'step'));
-      else {
-        pose = riding(d, travelled + 3 * rand(m.seed, 'step'), { look: 0.08 * Math.sin(t * 0.6 + i) });
-        props.push({ type: 'bike', rider: i, x, y: 0, z, yaw: heading, s: d.H / 1.72, color: g.seed + i });
-      }
-      out.push({ x, z, heading, pose, turnable: m.line !== 'rider' });
-    });
-    return { members: out, props };
-  },
-});
-
-addStreetActs({ def, ACTIVITIES, adult, child, cyc, pulse, face });
-addTownActs({ def, ACTIVITIES, adult, cyc, pulse, face });
-
-/** The activities that places.mjs puts somewhere; the others (onDemand) come with a street event. */
-export const ACTIVITY_KEYS = Object.keys(ACTIVITIES).filter((k) => !ACTIVITIES[k].onDemand);
+export const ACTIVITY_KEYS = Object.keys(ACTIVITIES);
 
 /** Build a member list for a group: dims and looks from the group seed. */
 export function castGroup(g) {

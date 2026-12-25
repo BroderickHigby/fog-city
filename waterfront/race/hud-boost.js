@@ -176,7 +176,7 @@ export function createBoostHud($) {
       hintEl.hidden = !text;
       if (!text) return;
       const [head, use] = text.split(' · ');
-      const key = /^(Shift|LB)\b/.exec(use ?? '')?.[1];
+      const key = /^(Shift|A)\b/.exec(use ?? '')?.[1];
       const tail = key ? `<kbd>${key}</kbd><span>${use.slice(key.length).trim()}</span>` : `<em>${use ?? ''}</em>`;
       hintEl.innerHTML = `<span class="can">${canSvg()}</span><span>${head}</span><span>·</span>${tail}`;
     },

@@ -45,7 +45,8 @@ export function indexStations(streets) {
   return tiles;
 }
 
-/** Heights of the 2.5 m lattice of tile (tx, tz), or null when no station reaches it. `old(x, z)`: the ground as surveyed. */
+/** Heights of the 2.5 m lattice of tile (tx, tz), or null when no station reaches it. `old(x, z)`: the ground as surveyed.
+ * `share`: 0 to 255, how much of each height a level street decides (the rest is the old ground's). */
 export function levelHeights(stations, tx, tz, old) {
   if (!stations) return null;
   const n = NODES * NODES, x0 = tx * TILE, z0 = tz * TILE;
@@ -65,15 +66,17 @@ export function levelHeights(stations, tx, tz, old) {
       else kept[j] += w;
     }
   }
-  const heights = new Float32Array(n), base = new Float32Array(n);
+  const heights = new Float32Array(n), base = new Float32Array(n), share = new Uint8Array(n);
   for (let j = 0; j < n; j++) {
     const ground = base[j] = heights[j] = old(x0 + j % NODES * LEVEL_M, z0 + Math.floor(j / NODES) * LEVEL_M);
     if (edge[j] > 1e8) continue;
     const road = (sum[j] + kept[j] * ground) / weight[j], past = Math.max(0, edge[j] - WALK), limit = BANK * past;
     const y = road + Math.max(-limit, Math.min(limit, ground - road));
-    heights[j] = ground + (1 - smooth(REACH[0], REACH[1], past)) * (y - ground);
+    const near = 1 - smooth(REACH[0], REACH[1], past);
+    heights[j] = ground + near * (y - ground);
+    share[j] = Math.round(255 * near * (1 - kept[j] / weight[j]));
   }
-  return { heights, sizes: flatten(heights, base) };
+  return { heights, sizes: flatten(heights, base), share };
 }
 
 /**

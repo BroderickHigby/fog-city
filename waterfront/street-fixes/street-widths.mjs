@@ -43,9 +43,9 @@ export const BAY_STREET = Object.freeze({
  * [from, to, sigma] of the course grade (city-surfaces/course-grade.mjs), metres of the race route.
  * The corrected line lies 1.5 m further north on the 10 m ground lattice, where the same crests come out
  * sharper: a car flew 0.57 s, before 0.35 s. Smoothed over 8 m, not 5, it flies 0.3 s
- * (race/courses.spec-node.mjs).
+ * (race/courses.spec-node.mjs). The first one is the foot of the hill before Leavenworth St: a hard bump on the Russian Hill course.
  */
-export const NARROWED_CRESTS = Object.freeze([Object.freeze([3235, 3310, 8]), Object.freeze([3780, 3850, 8])]);
+export const NARROWED_CRESTS = Object.freeze([Object.freeze([3190, 3235, 12]), Object.freeze([3235, 3310, 8]), Object.freeze([3780, 3850, 8])]);
 
 const r2 = (v) => Math.round(v * 100) / 100;
 

@@ -54,6 +54,29 @@ export function padEdges(pad, held) {
 }
 
 /**
+ * A card that comes up over the road (a run's results) takes A and B only after .6 s without a press of them: at the finish line
+ * a player still presses A to boost and B to drift. since: when the quiet began, null on the card's first frame.
+ */
+export const CARD_QUIET_MS = 600;
+export function cardQuiet(since, now, pressed) {
+  if (since === null) return { since: now, takes: false };
+  const takes = now - since >= CARD_QUIET_MS;
+  return { since: pressed && !takes ? now : since, takes };
+}
+
+/**
+ * The cards of the taxi loop (sticky/index.js) that a controller answers: the run's results and the shift's total. The d-pad moves along
+ * the buttons, A takes the one with the focus, B the last one, which is always the way back to the road ("Keep driving", "Drive free").
+ */
+export const CHOICE_CARDS = Object.freeze(['sticky-run-card', 'sticky-shift-card']);
+/** What this frame's presses do on such a card with `count` buttons and the focus on number `at`: { focus } or { click }, or null. */
+export function cardPress(e, { count, at, takes }) {
+  if (!count) return null;
+  if (e.up || e.down || e.left || e.right) return { focus: stepIndex(count, at, e.down || e.right ? 1 : -1) };
+  if (takes && (e.a || e.b)) return { click: e.a ? at : count - 1 };
+  return null;
+}
+/**
  * The keys that leave the pause menu's name row (its field and "Save name") for the game: Escape closes the
  * menu, the up and down arrows move the focus on. All other keys stay in the row, so typing a name drives
  * nothing. Without the arrows the focus could not leave the row by keys (playthrough menu-pause-keys,

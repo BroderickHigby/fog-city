@@ -10,6 +10,7 @@ import { relens } from '../taxi-lighting/lens.js';
 import { wheelRollSpeed, wheelSteer } from '../tire-feedback.mjs';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { placeVehicle } from '../vehicle-ground.mjs';
+import { thrownHeight } from '../cab-shadow.mjs';
 import { vehicleFamilyTiers } from '../family-models.js';
 import { skyShadeOn, skyShadeQuad } from '../car-finish/sky-shade.mjs';
 import { onTouch, withKey } from '../key-names.mjs';
@@ -59,6 +60,8 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
       paints.push(o.material);
     }
   });
+  body.userData.wreckage = { model: root, wheels: wheels.filter(Boolean), doors: [] }; // (wrecks/index.js)
+  body.userData.paintColor = () => (paints[0] ? '#' + paints[0].color.getHexString() : undefined);
   const shade = skyShadeOn ? skyShadeQuad(model.bodyWidthM, model.lengthM) : null;
   if (shade) {
     shade.position.y = .015;
@@ -97,7 +100,12 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
         }
       }
       placeVehicle(chassis, body, c, susp, vehicleSurface);
-      if (shade) shade.visible = c.grounded !== false;
+      if (shade) {
+        const up = thrownHeight(susp);
+        shade.visible = c.grounded !== false;
+        shade.material.opacity = 1 / (1 + .55 * up);
+        shade.material.userData.lift.value = up;
+      }
     },
     dispose() { scene.remove(chassis); },
   };
@@ -169,7 +177,7 @@ export function createPrompt(container) {
     hide() { el.hidden = true; },
     /** The first time on foot. Once per browser (and once per page when storage is blocked). */
     hint() {
-      if (hintShown || onTouch()) return false;
+      if (hintShown || onTouch() || !el.hidden) return false; // (the prompt names the same button: one at a time)
       hintShown = true;
       try { if (localStorage.getItem('fogcity.anyCarHint')) return false; localStorage.setItem('fogcity.anyCarHint', '1'); } catch { /* storage blocked */ }
       const hint = doc.createElement('div');
@@ -198,13 +206,12 @@ export function createWalkOffs(groundAt) {
       // The driver's side is the left: (-cos, -sin) in this frame (+x east, +z south).
       const x = car.x - c * out + s * 0.4, z = car.z - s * out - c * 0.4;
       list.push({ id: 880000 + next++, x, z, y: groundAt(x, z), heading: car.heading - Math.PI / 2, v: 0, base: undefined,
-        visible: true, knockable: true, t: 0, along: car.heading + Math.PI });
+        visible: true, t: 0, along: car.heading + Math.PI });
       return list[list.length - 1];
     },
     step(dt) {
       for (let i = list.length - 1; i >= 0; i--) {
         const p = list[i];
-        if (p.fall) continue; // (promenade/tumble.mjs)
         p.t += dt;
         // First a step away from the door, then a turn and a walk back down the street.
         const heading = p.t < 1.1 ? p.heading : p.along;

@@ -82,7 +82,10 @@ test('real skinned dancers keep ear contact through jumps and level shoes on pla
     queueMicrotask(() => done(map));
     return map;
   });
-  t.mock.method(globalThis, 'fetch', async (url) => new Response(readFileSync(new URL('../../public/' + url.split('/city-assets/')[1], import.meta.url))));
+  t.mock.method(GLTFLoader.prototype, 'loadAsync', function(url) {
+    const data = readFileSync(new URL('../../public/' + url.split('/city-assets/')[1], import.meta.url));
+    return this.parseAsync(Uint8Array.from(data).buffer, '');
+  });
   const roster = new Map();
   for (let seed = 0; seed < 1000; seed++) {
     const m = { ...cast[roster.size % cast.length], seed };

@@ -3,11 +3,9 @@
 // === 'stop') pause, turn and stare: some point, some hold their heads, one takes a photograph.
 // Pure: the caller keeps the smoothed weights on the member object it passes in.
 import { clamp, rand } from './rig.mjs';
-import { side, walk, wave, blendPose } from './moves.mjs';
+import { side, wave, blendPose } from './moves.mjs';
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-/** How long people look at the place of a loud thing (s), and from how far (m) unless the caller says. */
-export const LOUD_S = 3.5, LOUD_M = 45;
 export const WAVE_M = 13, LOOK_M = 22, CAR_LOOK_M = 30, CAR_PASS_M = 40;
 
 /**
@@ -19,10 +17,7 @@ export function reactTo(g, m, st, target, o) {
   const bearing = Math.atan2(dx, -dz);
   const waver = rand(m.seed, 'waver') < 0.38, looker = rand(m.seed, 'looker') < 0.82;
   let want = 0, kind = 'look';
-  if (o.loud) { // a strike, a pop: all turn to it, and half of them cheer
-    want = 1; kind = rand(m.seed, 'loud') < 0.5 ? 'cheer' : 'look';
-  } else if (o.away) want = 0; // it is over: they turn back to what they do
-  else if (o.onFoot) {
+  if (o.onFoot) {
     if (d < WAVE_M && waver && !st.pose.ground) { want = 1; kind = 'wave'; }
     else if (d < LOOK_M && (looker || waver)) want = 1;
   } else if (d < CAR_PASS_M && (o.speed ?? 0) > 2.5 && !st.pose.ground) {
@@ -35,7 +30,7 @@ export function reactTo(g, m, st, target, o) {
   m.react += (want - m.react) * k;
   m.wave += ((kind === 'wave' ? 1 : 0) - m.wave) * k;
   m.cheer = (m.cheer ?? 0) + ((kind === 'cheer' ? 1 : 0) - (m.cheer ?? 0)) * k;
-  return { weight: m.react, kind, bearing, wave: m.wave, cheer: m.cheer, distance: d, car: !!o.loud || !o.onFoot };
+  return { weight: m.react, kind, bearing, wave: m.wave, cheer: m.cheer, distance: d, car: !o.onFoot };
 }
 
 /** The member's pose and heading with the reaction blended in. */
@@ -68,32 +63,4 @@ export function reactionPose(m, st, r, t) {
     pose = blendPose(pose, { ...pose, handL: side(-1, 0.16 + 0.04 * c, 0.55, -0.08), handR: side(1, 0.16 + 0.04 * c, 0.55, -0.08), elbowL: undefined, elbowR: undefined, mouth: 0.9, hNod: -0.2 }, clamp(r.cheer, 0, 1), d);
   }
   return { pose, heading };
-}
-
-/** People keep this far from a car on their lawn (m), and back away from it at this speed (m/s). */
-export const BACK_OFF_M = 5.5, BACK_STEP = 1.7;
-const mix3 = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
-/**
- * A car stands or rolls on the lawn next to member m, who would be at (x, z) (world): they walk backwards until it has
- * its room, and return when it is gone (car null). m.back keeps how far they went. Gives the place and the pose with the steps.
- */
-export function backOff(m, x, z, car, dt, pose) {
-  const b = m.back ??= [0, 0], away = Math.hypot(b[0], b[1]), step = BACK_STEP * dt;
-  let walking = false;
-  if (car) {
-    const cx = x + b[0] - car.x, cz = z + b[1] - car.z, cd = Math.hypot(cx, cz), room = Math.min(1, Math.max(0, BACK_OFF_M - cd));
-    if (room > 0.02 && cd > 1e-3) { b[0] += (cx / cd) * room * step; b[1] += (cz / cd) * room * step; walking = room > 0.1; }
-  } else if (away > 0) {
-    const k = Math.min(1, step / away);
-    b[0] -= b[0] * k; b[1] -= b[1] * k; walking = away > 0.1;
-  }
-  m.backing = clamp((m.backing ?? 0) + (walking ? 5 : -3) * dt, 0, 1);
-  if (m.backing > 0 && !pose.ground && !pose.seated) {
-    m.steps = (m.steps ?? 0) - step / 1.1;
-    const w = walk(m.d, m.steps, { stride: 0.5 });
-    pose = { ...pose, footL: mix3(pose.footL ?? w.footL, w.footL, m.backing), footR: mix3(pose.footR ?? w.footR, w.footR, m.backing) };
-  }
-  const at = { x: x + b[0], z: z + b[1], pose };
-  if (!car && m.backing === 0 && Math.hypot(b[0], b[1]) < 0.01) m.back = null;
-  return at;
 }
