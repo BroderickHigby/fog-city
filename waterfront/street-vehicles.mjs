@@ -107,7 +107,7 @@ export function receiveVehicleImpulse(vehicle, hit) {
 // damped spring (ROCK.hz, ROCK.damping). As the taxi's own crash (suspension.mjs hitTumble), the top
 // goes the way of the push: hit on its left, pushed right, it leans right; shunted forward, the nose
 // lifts. About 6 degrees of lean for a 10 m/s shove across, 3 of pitch along; up to ROCK.most rad. Drawn on top of the ground's pitch and roll (traffic-view.js, parked-view.js).
-export const ROCK = Object.freeze({ roll: 0.016, pitch: 0.009, hz: 1.6, damping: 0.3, most: 0.2, rest: 0.002 }); // roll, pitch: rad of kick per m/s
+export const ROCK = Object.freeze({ roll: 0.016, pitch: 0.009, hz: 1.6, damping: 0.7, most: 0.2, rest: 0.002 }); // roll, pitch: rad of kick per m/s
 
 // A shoved car never runs into anyone (CLAUDE.md: vehicles never hurt people). The people near it are
 // circles grown by KEEP_CLEAR m that it stops against without a blow (src/sim/car.ts: a circle marked

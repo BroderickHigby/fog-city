@@ -11,16 +11,19 @@ function run(b, press, ticks) {
   return { b, thrust };
 }
 
-test('the meter: four pips of 25, gains capped at 100, by source', () => {
+test('the meter: eight bottles of 25, every one usable, gains by source', () => {
   let b = createBoost(0);
   assert.equal(pipsReady(b), 0);
   b = gainBoost(b, 25, 'cell');
   b = gainBoost(b, 10, 'drift');
   assert.equal(pipsReady(b), 1);
   b = gainBoost(b, 100, 'gold');
+  assert.equal(pipsReady(b), 5, 'a gold bottle is four more');
+  b = gainBoost(b, 100, 'gold');
   assert.equal(b.units, BOOST.max);
-  assert.equal(pipsReady(b), 4);
-  assert.deepEqual(b.gained, { cell: 25, drift: 10, gold: 65 });
+  assert.deepEqual(b.gained, { cell: 25, drift: 10, gold: 165 });
+  // (owner, 2026-12-24: "if I have 8 bottles, shouldn't I be able to use all 8")
+  assert.equal(run(b, (i) => i % 61 === 0, 61 * 12).b.bursts, 8);
 });
 
 test('one fresh press fires one burst: 25 units over 1.0 s, with the strongest punch in the first 0.3 s', () => {

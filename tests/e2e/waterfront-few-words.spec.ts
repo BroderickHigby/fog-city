@@ -2,10 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 
 // Few words on the road (owner, 2026-12-24: "Way too much text and stuff going on on this screen"): while the player
 // drives, the screen has at most twelve words. Not counted: the names of the street, the next cross street and the
-// district, which he asked for. A note that comes for a few seconds (a gig paid, Dax's offer) may go over it, so the
+// district, which he asked for, nor his money and the key of the gun, which he wants there all the time (2026-12-25). A note that comes for a few seconds (a gig paid, Dax's offer) may go over it, so the
 // middle one of five looks counts.
 const LIMIT = 12;
-const NAMES = "#street, #direction, #place, #district-name";
+const NAMES = "#street, #direction, #place, #district-name, .shift-meter, #gun-hint";
 
 /** The words that can be read on the screen now: { id: words }. */
 const words = (page: Page) => page.evaluate((names) => {
@@ -30,6 +30,8 @@ const count = (seen: Record<string, string>) => Object.values(seen).join(" ").sp
 async function drive(page: Page) {
   // The city boots under software WebGL: about 2 minutes alone, over the default 3 beside another worker on CI.
   test.setTimeout(420_000);
+  // (the race key, told once for 7 s in a player's first drives, has been told)
+  await page.addInitScript(() => localStorage.setItem("fogcity.race.startHint", '{"shown":3,"used":false}'));
   await page.goto("/waterfront/?view=marina&weather=clear&quality=low&perf=1&mp=0", { waitUntil: "domcontentloaded" });
   await page.locator("#drive").click();
   await expect(page.locator("#hud")).toBeVisible({ timeout: 60_000 });
@@ -49,11 +51,11 @@ async function drive(page: Page) {
     }
   }, { ...start, times });
   await roll(18);
-  // (told once at the start of a drive: the three gigs of the day, one after the other, and the race key for 7 s)
+  // (told once at the start of a drive: the three gigs of the day, one after the other)
   await expect(async () => {
     await roll(5);
     await page.waitForTimeout(500);
-    await expect(page.locator("#gigs-tracker, #race-start-hint").filter({ visible: true })).toHaveCount(0, { timeout: 1_000 });
+    await expect(page.locator("#gigs-tracker").filter({ visible: true })).toHaveCount(0, { timeout: 1_000 });
   }).toPass({ timeout: 150_000 });
   const looks: Record<string, string>[] = [];
   for (let look = 0; look < 5; look++) {
