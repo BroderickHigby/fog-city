@@ -14,7 +14,7 @@ Use the [agent guide](https://github.com/BroderickHigby/fog-city/blob/main/AGENT
 - [ ] Every line of the keep list (#529) that this touches still passes
 - [ ] Looks, movement or sound: before and after from the same place, and the new one is clearly better
 - [ ] Frame rate on a Mac before and after, no new stops, no errors in the game (or: nothing drawn or run has changed)
-- [ ] No test weakened, skipped or deleted
+- [ ] No test weakened, skipped or deleted, or each one is named with its reason under its own heading (see the quality rules)
 - [ ] Joined with other branches: the joined game was driven and compared with the copy before it
 - [ ] Affected builds, intended differences between platforms and missing coverage are named
 - [ ] New assets: rights records linked, packaged output checked

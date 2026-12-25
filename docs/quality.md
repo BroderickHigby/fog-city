@@ -21,6 +21,15 @@ change and every tool. The tasks, in order, are in
 8. **The owner's newest word wins** over older notes. Fun comes before realism in driving.
 9. **Check the live site after a release.** If something got worse, repair it or take the change back before new work.
 
+Two exceptions must be written in the pull request's text, where a check on GitHub reads them:
+
+- **A test that is skipped, deleted or emptied** needs a line under the heading `## Tests changed on purpose`, with the
+  file's name and the reason. "To make the checks green" is not a reason (rule 6).
+- **A frame that takes over 5 percent more work** needs a line under the heading `## Slower on purpose`, and the numbers
+  before and after under the heading `## Frame rate on the Mac`. Rule 5 still holds: the Mac must not lose frame rate.
+
+The [testing guide](testing.md) explains how each check counts, from the pull request on that adds the check.
+
 Pull requests say "Part of #number", never "Fixes" or "Closes": a merge must not close a task that nobody has seen
 working (rule 2).
 
