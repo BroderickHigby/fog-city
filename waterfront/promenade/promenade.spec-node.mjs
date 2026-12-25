@@ -443,10 +443,28 @@ test('a delayed convertible rider waits visibly for its skin, then gets in by th
   assert.equal(rider.boardT,undefined);
   ready=true;stepCrowd(state,cab,fare);
   assert.equal(rider.state,'boarding');assert.equal(rider.boardT,0);
-  for(let t=0;t<Math.ceil(MOVE.enter.duration*60)+2;t++)stepCrowd(state,cab,fare);
+  for(let t=0;t<Math.ceil(MOVE.enter.duration*1.4*60);t++)stepCrowd(state,cab,fare); // (doorPace: slower where the body moves fast)
   assert.equal(rider.state,'boarded');
   stepCrowd(state,cab,{...fare,tripId:'two'});
   assert.notEqual(state.passenger,rider);assert.equal(state.passenger.visible,true);
+});
+
+test('the fare steps down a curb over a few frames, not in one',()=>{
+  // (a stone stands 20 cm over the road here, as it does in the drawn city)
+  const pickup=startFare(route,24).pickup,curbTop=(x,z)=>meshGroundHeight(world,x,z)+((x-pickup.x)*Math.cos(pickup.heading)+(z-pickup.z)*Math.sin(pickup.heading)>1.9?.35:.15);
+  const state=createCrowd(route,world,curbs,{density:.0001,doorMove:MOVE,lively:true,curbTop});
+  const fare={...startFare(route,24),tripId:'step'},at=fare.pickup,cab=makeCar(at.x,at.z,at.heading,meshGroundHeight(world,at.x,at.z));
+  let last,drop=0,least=Infinity,most=-Infinity;
+  for(let t=0;t<900&&state.passenger?.state!=='boarding';t++){
+    stepCrowd(state,cab,fare);
+    const p=state.passenger;
+    if(p.y===undefined)break; // (in the car's own hands now)
+    if(last!==undefined)drop=Math.max(drop,Math.abs(p.y-last));
+    last=p.y;least=Math.min(least,p.y);most=Math.max(most,p.y);
+  }
+  assert.equal(state.passenger.state,'boarding');
+  assert.ok(most-least>.08,'the way to the cab has a curb in it');
+  assert.ok(drop<=1.2*DT+1e-9,`${(drop*100).toFixed(1)} cm in one tick`);
 });
 
 test('the four-seat convertible leaves by its door once on an early exit off route',()=>{
@@ -472,7 +490,7 @@ test('the four-seat convertible leaves by its door once on an early exit off rou
       assert.ok(Math.hypot(rider.x-origin.x,rider.z-origin.z)<.01);
     }
   }
-  assert.ok(Math.abs(exitTicks*DT-MOVE.leave.duration)<.04);
+  assert.ok(exitTicks*DT>MOVE.leave.duration&&exitTicks*DT<MOVE.leave.duration*1.4);
   assert.equal(landings,1);
   assert.equal(rider.state,'gone');
   assert.ok(Math.hypot(rider.x-origin.x,rider.z-origin.z)<6);

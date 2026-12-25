@@ -1,5 +1,6 @@
 import {curbsideDoorPoint,boardingPath} from '../passenger-door.mjs';
 import { BOARD, ALIGHT } from '../boarding/script.mjs';
+import { doorPace } from '../boarding/door-times.mjs';
 import {willReachWalker} from './crosswalks.mjs';
 import {LIVELY,eagerPace,pathLeft} from '../lively-fares/pace.mjs';
 import {cabThreat} from './reaction.mjs';
@@ -920,6 +921,15 @@ function pathToDoor(state,car,p,stance){
   if(bodies.length<2)return boardingPath(car,p,stance);
   return wayAround(p,curbsideDoorPoint(car,stance),bodies,(x,z)=>solidAt(state.world,x,z,BODY_R));
 }
+const STEP_UP=1.2; // m/s: how fast the fare rises or sinks at a curb, not in one frame
+/** The height the fare is drawn at: the ground, reached over a stride where it steps (a curb). */
+function stepUp({passenger:p,surface}){
+  if(!p||p.fall)return;
+  if(!p.visible){p.y=undefined;return;}
+  const ground=surface(p.x,p.z,p.base),far=p.y===undefined||Math.hypot(p.x-p.yx,p.z-p.yz)>.5;
+  p.y=far?ground:p.y+Math.max(-STEP_UP*DT,Math.min(STEP_UP*DT,ground-p.y));
+  p.yx=p.x;p.yz=p.z;
+}
 function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
   const key=fare?(fare.tripId ?? (Math.round(fare.pickup.s*10)+':'+Math.round(fare.drop.s*10)+':'+(fare.riderId??'dispatch'))):null;
   let p=state.passenger;
@@ -1020,7 +1030,7 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
         p.approachPath=null;p.visible=true;p.stillFor=0;
         break;
       }
-      p.boardT+=move ? DT*(state.lively?LIVELY.door:1) : DT*BOARD.playbackRate*(state.lively?LIVELY.board:1);
+      p.boardT+=move ? DT*Math.min(state.lively?LIVELY.door:1,doorPace(p.boardT)) : DT*BOARD.playbackRate*(state.lively?LIVELY.board:1);
       if(p.boardT>=(move?.enter??BOARD).duration){p.state='boarded';p.boardedAt=state.tick;p.stillFor=0;}
       break;
     case 'boarded':{
@@ -1049,7 +1059,7 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
       break;
     }
     case 'exiting':{
-      p.exitT+=move ? DT*(state.lively?LIVELY.door:1) : DT*ALIGHT.playbackRate*(state.lively?LIVELY.exit:1);
+      p.exitT+=move ? DT*Math.min(state.lively?LIVELY.door:1,doorPace(p.exitT,true)) : DT*ALIGHT.playbackRate*(state.lively?LIVELY.exit:1);
       if(p.exitT>=(move?.leave??ALIGHT).duration){
         const point=curbsideDoorPoint(car,exitPoint);
         p.x=point.x;p.z=point.z;p.heading=car.heading+(move?.exitHeading??ALIGHT.heading);
@@ -1128,6 +1138,7 @@ export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[
   }
   state.crossing=active.filter(w=>w.mode==='cross'&&w.crossing?.len>2);
   updatePassenger(state,car,fare,v,doorFraction,boardPoint);
+  stepUp(state);
   for(const w of active)if(Math.abs(w.x-car.x)<8&&Math.abs(w.z-car.z)<8&&!w.fall&&!(state.tumble&&!w.dog&&!player))override(state,w,car,v);
   const p=state.passenger;
   if(p?.visible&&!p.dodge&&p.state!=='approaching'&&p.state!=='boarding'&&p.state!=='alighting')override(state,p,car,v);
