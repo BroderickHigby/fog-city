@@ -213,15 +213,6 @@ test('the photo waits for the first ones only, and once the game shows, nothing 
   assert.equal(made.adopt({ program: row.program }), false);
 });
 
-test('draws that cost nothing: the chip has its versions from an earlier visit', () => {
-  for (const [ms, stored] of [[4, true], [30, false]]) {
-    let t = 0;
-    const stage = chip(), names = Array.from({ length: 36 }, (_, i) => `p${i}`), made = createReadyMade({ gl: stage.gl, programs: names.map((n) => program(n)), now: () => t });
-    for (let i = 0; i < 8; i++) { made.step(); stage.link(...names); t += 12 * ms; stage.done(); }
-    assert.deepEqual([made.stats.drawn, made.stored], [36, stored], `${ms} ms each`);
-  }
-});
-
 test('it says when the photo had what it waits for, and how fast the others went', () => {
   let t = 0;
   const stage = chip(), names = Array.from({ length: 30 }, (_, i) => `p${i}`), made = createReadyMade({ gl: stage.gl, programs: names.map((n) => program(n)), photo: 10, now: () => t });

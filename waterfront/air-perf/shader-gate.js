@@ -384,7 +384,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   /** Are the chip's programs stored from an earlier visit, as far as one can tell so far? */
   // (the recorder of the start's programs, main.js madeBy, plays a first visit on a computer where they cost nothing)
   const firstVisit = new URLSearchParams(globalThis.location?.search ?? '').has('madeBy');
-  const stored = () => firstVisit ? false : photo ? Boolean(made?.stored) || (pace.stats.made >= STORED_READS && pace.stats.cost / pace.stats.made < STORED_PRICE) : watch.stored();
+  const stored = () => firstVisit ? false : photo ? pace.stats.made >= STORED_READS && pace.stats.cost / pace.stats.made < STORED_PRICE : watch.stored();
   const mayAsk = () => !pace || pace.clear() || pace.impatient();
   const ask = (program) => free || starting ? program.isReady() : asker.ready(program, phase.settling || earlyUntil !== 0 ? SETTLE_ASK_MS : limited ? ASK_MS : CHROME_ASK_MS);
   const isReady = (program) => {

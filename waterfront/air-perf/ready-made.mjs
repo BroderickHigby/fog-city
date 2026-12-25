@@ -15,7 +15,6 @@
 
 import { AddEquation, AdditiveBlending, Color, CustomBlending, NoBlending, SubtractEquation, ZeroFactor } from 'three';
 import { readTexts } from '../load-time/program-list.mjs';
-import { STORED_PRICE, STORED_READS } from './first-draw-pace.mjs';
 
 /** While the page builds the street, so many programs are with the browser at once: work for its linkers until somebody comes by again. */
 export const AT_ONCE = 60;
@@ -199,17 +198,15 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
 
   // Has the graphics process done what it got from here? A fence says so, but its answer only changes from one task of the page to
   // the next, and building the street has tasks of a second and more: inside one of them a guess has to do.
-  let fence = null, freeAt = 0, since = 0, behind = 0, cheap = 0; // (behind: programs drawn before the fence, set at `since`; cheap: those that cost nothing)
-  function setFence(drawn, texts) {
-    if (fence) gl.deleteSync(fence); else { since = now(); behind = 0; }
+  let fence = null, freeAt = 0;
+  function setFence(ms) {
+    if (fence) gl.deleteSync(fence);
     fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
-    freeAt = Math.max(now(), freeAt) + (drawn * DRAW_MS + texts * SEND_MS) * scale;
-    behind += drawn;
+    freeAt = Math.max(now(), freeAt) + ms * scale;
   }
   function busy(guess) {
     if (!fence) return false;
     if (!gl.isContextLost() && gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) return !guess || now() < freeAt;
-    if (now() - since < behind * STORED_PRICE) cheap += behind;
     gl.deleteSync(fence); fence = null; freeAt = 0;
     return false;
   }
@@ -277,14 +274,12 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
         more();
         for (const row of next) { draw(row); row.drawn = true; stats.drawn++; if (row.user) onDrawn(row.user); }
       }); else more();
-      if (next.length || texts) setFence(next.length, texts);
+      if (next.length || texts) setFence(next.length * DRAW_MS + texts * SEND_MS);
       noteTimes();
       return next.length;
     },
     /** Do its texts fit this browser? */
     get fits() { return !over; },
-    /** The chip's versions are there from an earlier visit: so many draws cost nothing. */
-    get stored() { return cheap >= STORED_READS; },
     /** Programs of the list that are not made yet, and those that the photo waits for. */
     get left() { return waiting.length + sent.length + linked.length; },
     get awaited() { return [waiting, sent, linked].reduce((sum, list) => sum + list.filter((row) => row.awaited).length, 0); },
@@ -316,7 +311,7 @@ export function threeAgain({ state }) {
  * picture at this quality (the list was written with High's). Returns null, or what the shader gate goes on with:
  *   here      a promise: the list is in, or does not come in time. From then on three.js finds the programs that are made
  *   turn()    the first one goes out with the first turn. Another turn between two long pieces of the start: the next ones go
- *   follow()  the gate comes by from now on: step(), adopt(), waits(), want(), onDrawn, fits, stored, left, awaited, shown(), stats (createReadyMade)
+ *   follow()  the gate comes by from now on: step(), adopt(), waits(), want(), onDrawn, fits, left, awaited, shown(), stats (createReadyMade)
  */
 export function openReadyMade({ renderer, list, msaa, options = new URLSearchParams(location.search) }) {
   const gl = renderer.getContext();
@@ -330,7 +325,6 @@ export function openReadyMade({ renderer, list, msaa, options = new URLSearchPar
     want(p) { maker?.want(p); },
     step: (how) => maker?.step(how) ?? 0,
     get fits() { return maker?.fits ?? false; },
-    get stored() { return maker?.stored ?? false; },
     get left() { return maker ? maker.left : open ? 1 : 0; },
     get awaited() { return maker ? maker.awaited : open ? 1 : 0; },
     shown() { maker?.shown(); },
