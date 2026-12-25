@@ -164,7 +164,8 @@ export const COURSES = Object.freeze([
     // (downhill, not up: from the foot of Twin Peaks through the curves of upper Market St to the Castro, then straight
     // through downtown with the Ferry Building's clock tower at the end of the street)
     // (its grade ends before Steuart St, whose ground the small phone race has baked)
-    id: 'market', name: 'Market Street', short: 'Twin Peaks · the Castro · Civic Center · Ferry Building', laps: 1, level: 11, pace: 1.1, start: 130, runOut: 150, straight: true, grade: Object.freeze({ to: 6170, bank: .05, kerb: 5, most: 6 }), clear: Object.freeze({ c8759101: Object.freeze([1, Object.freeze([-2602.5, 2614])]) }),
+    // (`clear`: off the curb corner at Octavia St, and `aside`: off the houses on the right lane of upper Market St)
+    id: 'market', name: 'Market Street', short: 'Twin Peaks · the Castro · Civic Center · Ferry Building', laps: 1, level: 11, pace: 1.1, start: 130, runOut: 150, straight: true, grade: Object.freeze({ to: 6170, bank: .05, kerb: 5, most: 6 }), clear: Object.freeze({ c8759101: [1, [-2602.5, 2614]] }), aside: Object.freeze({ c8774103: 1.5, c8773101: 3, c8772103: 3, c8772102: 2, c8772101: 1 }),
     bounds: Object.freeze([-4700, 200, 0, 4700]),
     stops: Object.freeze([['n26152000', 'Market St'], ['n26180000', 'Market St'], ['n26185000', 'Market St'], ['n33567000', 'Market St'], ['n32920000', 'Market St'], ['n26175000', 'Market St'], ['n26165000', 'Market St'],
       ['n32923000', 'Market St'], ['n32922000', 'Market St'], ['n25829000', 'Market St'], ['n25830000', 'Market St'], ['n25827000', 'Market St'], ['n25820000', 'Market St'], ['n25814000', 'The Castro'],
@@ -301,10 +302,19 @@ const JOG = 9, JOG_OVER = 40;
  * `itinerary` with each one-way carriageway of a divided street run straight over its junctions. The road graph gives both
  * carriageways of Market St one node at each cross street, on the middle line, so a route on it would swerve 7 m to the left and
  * back at every junction. The node moves onto the line between the points before and after it.
- * `clear`: { edge id: [index, point] }, a bend of the road graph moved clear of a curb corner.
+ * `clear`: { edge id: [index, point] or a list of them }, points of the road graph moved clear of a curb corner.
+ * `aside`: { edge id: metres to the left }, a street whose houses stand on its right lane (the survey's width is more than the street's).
  */
-export function straightened(itinerary, clear = {}) {
-  const edges = itinerary.edges.map((e) => ({ ...e, points: e.points.map((p, i) => [...(clear[e.id]?.[0] === i ? clear[e.id][1] : p)]) }));
+export function straightened(itinerary, clear = {}, aside = {}) {
+  const moved = (id, i) => { const c = clear[id]; return c && (Array.isArray(c[0]) ? c : [c]).find((m) => m[0] === i)?.[1]; };
+  const edges = itinerary.edges.map((e) => ({ ...e, points: e.points.map((p, i) => [...(moved(e.id, i) ?? p)]) }));
+  for (const e of edges) {
+    const by = aside[e.id], was = by && e.points.map((p) => [...p]);
+    if (by) for (let i = 1; i < was.length - 1; i++) {
+      const dx = was[i + 1][0] - was[i - 1][0], dz = was[i + 1][1] - was[i - 1][1], l = Math.hypot(dx, dz) || 1;
+      e.points[i] = [was[i][0] + dz / l * by, was[i][1] - dx / l * by];
+    }
+  }
   for (let i = 1; i < edges.length; i++) {
     const a = edges[i - 1], b = edges[i];
     if (!a.oneway || !b.oneway || a.name !== b.name) continue;
@@ -342,7 +352,7 @@ export function buildCourse(roads, def, { north = null } = {}) {
   }
   // (`only`: the streets the course may use, where the route builder would leave it for one it prefers)
   const own = def.only ? { ...roads, edges: roads.edges.filter((e) => def.only.includes(e.name)) } : roads;
-  const found = buildItinerary(own, def.stops, def.bounds ?? COURSE_RULES.bounds), it = def.straight ? straightened(found, def.clear) : found;
+  const found = buildItinerary(own, def.stops, def.bounds ?? COURSE_RULES.bounds), it = def.straight ? straightened(found, def.clear, def.aside) : found;
   let route;
   if (def.closed) route = unrolled(it, def.laps, def.runOut ?? 80);
   else route = windowedRoute(makeRoute(it));
