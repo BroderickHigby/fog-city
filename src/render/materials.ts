@@ -591,7 +591,7 @@ function patchGrainShader(amount: number, scale: number, road = false) {
   // Aggregate, old repairs and sparse hairline cracks; painted lines remain clean and legible.
   float fcAsphalt = 1.0 - smoothstep( 0.22, 0.5, max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ) );
   vec2 warped = ( fcP + vec2( fcN( fcP * 0.21 ), fcN( fcP * 0.21 + 31.7 ) ) * 1.7 ) * 0.19;
-  vec2 wf = fract( warped ), wa = max( fwidth( warped ), vec2( 0.0001 ) );
+  vec2 wf = fract( warped ), wa = vec2( max( 0.25 * fcPixelM, 0.0001 ) );
   vec2 we = min( wf, 1.0 - wf );
   float crack = ( 1.0 - smoothstep( 0.001, 0.0025 + max( wa.x, wa.y ), min( we.x, we.y ) ) )
               * step( 0.7, fcRand( floor( warped ) ) ) * smoothstep( 0.28, 0.65, fcN( fcP * 0.7 ) );
@@ -634,7 +634,7 @@ function patchGrainShader(amount: number, scale: number, road = false) {
       .replace("#include <common>", `#include <common>\n${GRAIN_PARS}\n${RELIEF_NORMAL_PARS}`)
       .replace("#include <color_fragment>", `#include <color_fragment>
   vec2 fcP = vFcWorld.xz;
-  float fcPixelM = max( length( dFdx( fcP ) ), length( dFdy( fcP ) ) );
+  float fcPixelM = max( length( dFdx( vViewPosition ) ), length( dFdy( vViewPosition ) ) );
   float fcFineVisible = 1.0 - smoothstep( 0.012, 0.055, fcPixelM );
   float fcFine = fcN( fcP * 48.0 ) - 0.5;
   float fcG = fcN( fcP * ${scale.toFixed(3)} ) * 0.6 + fcN( fcP * ${(scale * 7.3).toFixed(3)} ) * 0.4;
@@ -656,8 +656,10 @@ const ROAD_UV_FRAGMENT = (freeway: boolean): string => /* glsl */ `
     vec2 ruv = vFcRoadUv;
     // Metres per unit of u (the ribbon's width) from screen-space derivatives: solve
     // dP = P_u du + P_v dv for P_u. Clamped, since it is noisy at grazing angles.
-    vec3 dpx = dFdx( vFcWorld );
-    vec3 dpy = dFdy( vFcWorld );
+    // (from the camera: at 5 km from the origin a world position has steps of half a millimetre, and the
+    // width came out so noisy that every line drawn from it had a torn edge)
+    vec3 dpx = dFdx( vViewPosition );
+    vec3 dpy = dFdy( vViewPosition );
     vec2 dux = dFdx( ruv );
     vec2 duy = dFdy( ruv );
     float det = dux.x * duy.y - duy.x * dux.y;
