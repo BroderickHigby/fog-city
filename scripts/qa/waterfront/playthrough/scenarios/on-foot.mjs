@@ -128,8 +128,8 @@ export async function walkToParked(s) {
   throw new StepFailed('No parked car in 80 m could be reached on foot', { tried: list.slice(0, 3).map((c) => ({ id: c.id, at: round(c) })) });
 }
 
-/** The nearest street (the game's road graph) to a point: { metres, name }. */
-async function nearestStreet(s, p) {
+/** The nearest street (the game's road graph) to a point: { metres, name }; 0 metres on the street itself. */
+export async function nearestStreet(s, p) {
   return s.eval(([x, z]) => {
     let best = { metres: Infinity, name: null };
     for (const e of window.__waterfront.roadEdges()) {

@@ -7,6 +7,7 @@ import { INPUTS, dropFare, look, mark } from './menus.mjs';
 import { MPH, measure, place } from './car-numbers.mjs';
 import { drift, slip } from './car-turns.mjs';
 import { gunButtons } from './guns.mjs';
+import { nearestStreet } from './on-foot.mjs';
 import { facing, push, turn } from './right-stick.mjs';
 
 const BUTTON = Object.freeze({ A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, View: 8, Start: 9, L3: 10, R3: 11, 'D-pad ↑': 12, 'D-pad ↓': 13, 'D-pad ←': 14, 'D-pad →': 15 });
@@ -308,9 +309,10 @@ export const scenario = {
       await s.pass(1);
       const a = await look(s);
       await s.tap(one(street, 'Return to route'), 8); await s.pass(2);
-      const b = await look(s);
-      if (Math.abs(b.cross) > 3 || Math.hypot(b.car.x - a.car.x, b.car.z - a.car.z) < .5) throw new StepFailed(`The car stood ${a.cross} m off the route and stands ${b.cross} m off it after the press`, { a, b });
-      return { metresOff: [a.cross, b.cross] };
+      // (without a fare the game takes the nearest lane, and after a race and a fight on foot the route can lie streets away: main.js wayBack)
+      const b = await look(s), street = await nearestStreet(s, b.car), moved = Math.hypot(b.car.x - a.car.x, b.car.z - a.car.z);
+      if (street.metres > 0 || moved < .5) throw new StepFailed(`The car stands ${street.metres} m beside ${street.name ?? 'the nearest street'} after the press, ${moved.toFixed(1)} m from where it was`, { a, b });
+      return { street: street.name, moved: +moved.toFixed(1), metresOffTheRoute: [a.cross, b.cross] };
     });
 
     await s.step(`Find a fare (${street.get('Find a fare')})`, async () => {
