@@ -56,6 +56,9 @@ out="$(cd "$(mktemp -d)" && pwd -P)"
 
 step() { echo; echo "== $1"; shift; "$@"; }
 step install pnpm install --frozen-lockfile
+gh api "repos/$repo/pulls/$pr" --jq '.body // ""' > "$out/body.md"
+git fetch -q origin main
+step "tests kept" node .github/scripts/tests-kept.mjs --base origin/main --head HEAD --body "$out/body.md"
 step typecheck pnpm typecheck
 step "unit tests" pnpm test
 step "waterfront native tests" pnpm test:waterfront
