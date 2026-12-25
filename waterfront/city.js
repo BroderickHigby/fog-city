@@ -133,6 +133,7 @@ import { disposeObject } from '../src/render/tile-streamer.ts';
 import { createCityMaterials, weatherLook, DEFAULT_LOOK } from './city/surface.js';
 import { loadWindowAtlas } from '../src/render/window-atlas.ts';
 import { removeStalePierBuildings } from './world.mjs';
+import { DEMOLISHED } from './street-fixes/demolished.mjs';
 import { replaceBallparkCollider } from './ballpark/records.mjs';
 import { replaceFortPointCollider } from './fort-point/index.mjs';
 import { addJapantown } from './district-landmarks/japantown.js';
@@ -499,7 +500,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   let bayBridge = null;
   const landmarkSets = [];
   const hide = (ids) => streamer.hideBuildings(ids);
-  hide([...landmarkSources.map(record => record.id),powerhouseId]);
+  hide([...landmarkSources.map(record => record.id),powerhouseId,...DEMOLISHED]);
   const fortPoint = attachFortPoint({parent:root,hide,farSources:landmarkSources,onModel:setShadows});
   let disposed = false;
   const placeLandmarks = async (picked) => {

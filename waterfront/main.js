@@ -457,7 +457,7 @@ async function start() {
   const cityFiles = afterDownloads(cabFile ? [cabFile, REFLECTION_HDR_URL] : [], { settled: Promise.allSettled([cabLoad, reflectionLoad]) });
   const walks = extras?.walks?.(cityFiles);
   const appearance = loadCityAppearance({ ferryStart: startPick?.opening, handheld: pageQuality.handheld, after: cityFiles });
-  const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, clearTreeSite, parking, lawns, districts, boundary, full: fullWorld }, cab, env] =
+  const [fullSky, { world, gates, roads, replacedPortBuildings, demolished, route: northRoute, intersections, streetJson, clearTreeSite, parking, lawns, districts, boundary, full: fullWorld }, cab, env] =
     await Promise.all([skyLoad, worldLoad, cabLoad, reflectionLoad]);
   const streetFirst = prioritizeStreet();
   const walkingModels = loadPromenadeAssets(CITY_ASSET_ROOT, walks);
@@ -821,7 +821,7 @@ async function start() {
     surveyedMarin: !!scene.getObjectByName('atmosphere-landforms'),
     streetJson, roads, clearTreeSite, buildingCells: world.cells, intersections, breakables:street.breakables,
     parkedTaken: (x,z) => !parked.open(x,z,5) || coitPlaza.occupied(x,z),
-    replacedBuildings: replacedBuildings.concat(museumParc, replacedPortBuildings, pier39.replacedBuildings, pier35.replacedBuildings, ferryArch.replacedBuildings, pier41Buildings.replacedBuildings, franciscan.replacedBuildings, sheds.replacedBuildings, hydePier.replacedBuildings, turnaround.replacedBuildings, warehouse.replacedBuildings, rowingClubs.replacedBuildings, bakery.replacedBuildings),
+    replacedBuildings: replacedBuildings.concat(museumParc, replacedPortBuildings, demolished, pier39.replacedBuildings, pier35.replacedBuildings, ferryArch.replacedBuildings, pier41Buildings.replacedBuildings, franciscan.replacedBuildings, sheds.replacedBuildings, hydePier.replacedBuildings, turnaround.replacedBuildings, warehouse.replacedBuildings, rowingClubs.replacedBuildings, bakery.replacedBuildings),
     onTilePrepared(root) {
       harborGrade.trimCityGround(root);
       trimBallparkQuay(root);
@@ -3512,6 +3512,8 @@ async function start() {
     await nextTask();
     instruments.refreshWorld();
     race?.worldChanged();
+    // The far masks of the buildings that no longer stand: their records came with the rest of the city.
+    city?.hideBuildings([], demolished);
     // The citywide street tables (when they came after the start-area ones): the layers that read them read again.
     curbs.stream.refreshMarkings?.();
     await city?.streetLife?.refreshData?.();

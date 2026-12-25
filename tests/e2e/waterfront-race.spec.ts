@@ -122,7 +122,7 @@ test("a race won from the grid to the line pays the stake and a purse; a race lo
   // ---- Race 1: Ferry Building to Marina Boulevard, driven by the race's test driver.
   // Replay a competitive winning grid from the field table. The driver still has to earn
   // its NOS, pass Dax and cross every checkpoint under the normal race rules.
-  await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.raceTest({ autopilot: { race: true, seed: "field:17" } }));
+  await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.raceTest({ autopilot: { race: true, seed: "field:19" } }));
   const grid = await startRace(page, "Ferry Building to Marina Boulevard");
   expect(grid.race).toMatchObject({ phase: "grid", raceId: 1, course: { id: "opening" }, balanceBefore: 0 });
   expect(grid.race.forfeit, "the stake is on the table from the grid").toMatchObject({ stakeCents: STAKE_CENTS });

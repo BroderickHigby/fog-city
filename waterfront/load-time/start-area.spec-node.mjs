@@ -8,6 +8,7 @@ import { propIndex } from '../../src/sim/props.ts';
 import { encodeStreetPack } from './street-pack.mjs';
 import { decodeColliderPack } from '../../src/sim/pack.ts';
 import { loadWorld } from '../world.mjs';
+import { FITS_FILE, applyStreetFits } from '../street-fixes/street-fits.mjs';
 import { groundHeight, groundWater, circleBlocked } from '../../src/sim/world.ts';
 import { propsNear } from '../../src/sim/props.ts';
 import { createParked } from '../parked.mjs';
@@ -22,7 +23,9 @@ const fakeFetch = async url => {
   return { ok: true, status: 200, json: async () => JSON.parse(bytes), arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) };
 };
 const buffer = bytes => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length);
-const allTables = Object.fromEntries(STREET_TABLES.map(f => [f, JSON.parse(readFileSync(new URL(f, dir), 'utf8'))]));
+// (as the release packs them: build.mjs)
+const json = f => JSON.parse(readFileSync(new URL(f, dir), 'utf8')), fits = json(FITS_FILE);
+const allTables = Object.fromEntries(STREET_TABLES.map(f => [f, applyStreetFits(f, json(f), fits)]));
 const tableParts = splitTables(allTables);
 const tableBytes = value => buffer(encodeTables(JSON.stringify(value)));
 

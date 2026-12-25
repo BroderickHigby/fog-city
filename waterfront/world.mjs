@@ -89,9 +89,12 @@ import { correctLombardRoads, addLombardWalls, correctLombardMarkings } from './
 
 import {addFieldBuilding} from './landscape/washington-buildings.mjs';
 import {SCOTT_SHED} from './harbor-grade/scott-pier.mjs';
-const retiredIds = new Set([...retiredPortFootprints.map(record => record.id), ...CENTRAL_ROOF_BOXES, ...DEMOLISHED]);
+const retiredIds = new Set([...retiredPortFootprints.map(record => record.id), ...CENTRAL_ROOF_BOXES]), demolishedIds = new Set(DEMOLISHED);
+/** The records of the buildings that no longer stand (street-fixes/demolished.mjs), for the city's far masks. */
+export const demolishedRecords = (tiles) => tiles.flatMap(tile => tile.buildings?.filter(record => demolishedIds.has(record.id)) ?? []);
 export function removeStalePierBuildings(tile, sources) {
   tile = correctHillstoneTile(tile);
+  if (tile?.buildings?.some(record => demolishedIds.has(record.id))) tile = { ...tile, buildings: tile.buildings.filter(record => !demolishedIds.has(record.id)) };
   const removed = tile?.buildings?.filter(record => retiredIds.has(record.id) || record.id===SCOTT_SHED || CENTRAL_BULKHEADS.includes(record.id) || record.id === PIER_SEVEN.id || record.id === PIER_ONE.building);
   if (!removed?.length) return tile;
   sources?.push(...removed);
@@ -154,7 +157,7 @@ export async function prepareWorldSliced(bytes, sourceRoads, boundary, again, pa
 function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
   const roads = again?.roads ?? correctLombardRoads(correctStreetWidths(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads)))));
   const packTiles = bytes instanceof Uint8Array ? decodeColliderPack(bytes).tiles : bytes;
-  const landmarks = replaceLandmarkWorld(packTiles, 'sf').tiles;
+  const landmarks = replaceLandmarkWorld(packTiles, 'sf').tiles, demolished = demolishedRecords(packTiles);
   const ballpark = replaceBallparkTiles(landmarks);
   const replacedPortBuildings = [...ballpark.sources];
   const tiles = correctMarineDriveTiles(replaceFortPointTiles(ballpark.tiles).tiles.map(tile => removeStalePierBuildings(tile, replacedPortBuildings)));
@@ -209,7 +212,7 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
   yield;
   // The California St crest at Powell St, the California jump (california-jump/crest.mjs).
   Object.defineProperty(world, 'californiaCrest', { value: gradeCaliforniaCrest(world, roads), configurable: true, enumerable: false, writable: true });
-  return { world, gates, boundary: shore, replacedPortBuildings, route, roads };
+  return { world, gates, boundary: shore, replacedPortBuildings, demolished, route, roads };
 }
 
 // The Marina trail and the opening race always use the corrected north pavement,
@@ -345,6 +348,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
     adopt(result.world, whole.world);
     adopt(result.gates, whole.gates);
     adopt(result.replacedPortBuildings, whole.replacedPortBuildings);
+    adopt(result.demolished, whole.demolished);
     if (all) {
       // The citywide tables, prepared again and moved into the objects the game already holds.
       await pause();
