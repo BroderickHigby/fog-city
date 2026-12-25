@@ -57,13 +57,13 @@ export async function createLab({ read, scene = new T.Scene(), camera = new T.Pe
 
   // ---------------------------------------------------------------- a drive through the streets
   const { exits } = traffic.streets, DRIVE = { arterial: 3, collector: 2, residential: 1 };
-  function wander(first, metres, rand) {
+  function wander(first, metres, rand, straight = false) {
     const parts = [first], seen = new Map([[first.edge.id, 1]]);
     let length = 0;
     while (length < metres) {
       const here = parts.at(-1), list = (exits.get(here.to) ?? []).filter((o) => o.edge !== here.edge && DRIVE[o.edge.kind] && (exits.get(o.to) ?? []).length > 1);
       if (!list.length) break;
-      const w = list.map((o) => { const turn = Math.abs(angle(outOf(o) - intoOf(here))); return DRIVE[o.edge.kind] * (turn < 0.5 ? 1 : turn > 2.4 ? 0.001 : 0.15) * 0.12 ** (seen.get(o.edge.id) ?? 0); });
+      const w = list.map((o) => { const turn = Math.abs(angle(outOf(o) - intoOf(here))); return DRIVE[o.edge.kind] * (turn < 0.5 ? 1 : turn > 2.4 ? 0.001 : straight ? 0.002 : 0.15) * 0.12 ** (seen.get(o.edge.id) ?? 0); });
       let r = rand() * w.reduce((a, b) => a + b, 0), next = list.at(-1);
       for (let i = 0; i < list.length; i++) if ((r -= w[i]) <= 0) { next = list[i]; break; }
       parts.push(next); seen.set(next.edge.id, (seen.get(next.edge.id) ?? 0) + 1);
@@ -71,33 +71,47 @@ export async function createLab({ read, scene = new T.Scene(), camera = new T.Pe
     }
     return makeRoute({ edges: parts.map((o) => ({ id: o.edge.id, name: o.edge.name, width: o.edge.widthM, lanes: o.edge.lanes, oneway: o.edge.oneway, points: o.points })), districts: [] });
   }
+  /** The place of a point on the drive, { s, d, dist }, from a bit behind the car to `ahead` metres on. (A long drive crosses itself: the
+   *  nearest point of the whole of it may be one that comes ten minutes later.) Further off than a street: the nearest of all. */
+  lab.where = (x, z, ahead = 120) => {
+    const { xs, zs, cum } = lab.drive.path;
+    let best = { s: 0, d: 0, dist: Infinity };
+    for (let i = 0; i + 1 < xs.length; i++) {
+      if (cum[i + 1] < lab.s - 40 || cum[i] > lab.s + ahead) continue;
+      const ex = xs[i + 1] - xs[i], ez = zs[i + 1] - zs[i], l = Math.hypot(ex, ez) || 1, t = Math.min(1, Math.max(0, ((x - xs[i]) * ex + (z - zs[i]) * ez) / (l * l)));
+      const dx = x - xs[i] - ex * t, dz = z - zs[i] - ez * t, dist = Math.hypot(dx, dz);
+      if (dist < best.dist) best = { s: cum[i] + t * l, d: (dx * -ez + dz * ex) / l, dist };
+    }
+    return best.dist < 30 ? best : lab.drive.nearest(x, z);
+  };
   let rig = null;
-  /** `pose` { x, z, heading }: the car stands there, and the drive goes on along that street. Else: somewhere on `street`, or `near` a place. */
-  lab.start = ({ street = null, near: at = null, heading = null, pose = null, mph = 35, seed: s = 1, metres = 8000, speed = null } = {}) => {
+  /** `pose` { x, z, heading }: the car stands there, and the drive goes on along that street. Else: somewhere on `street`, or `near` a place.
+   *  `straight`: it stays on its street for as long as that goes on, as somebody in a hurry does. */
+  lab.start = ({ street = null, near: at = null, heading = null, pose = null, mph = 35, seed: s = 1, metres = 8000, speed = null, straight = false } = {}) => {
     const rand = rng(s);
     if (pose) {
       const way = traffic.wayAt(pose.x, pose.z, pose.heading, 16), first = way && (exits.get(way.from) ?? []).find((o) => o.edge === way.edge && o.to === way.to);
       if (!first) throw Error('no street at ' + pose.x + ', ' + pose.z);
-      lab.drive = wander(first, metres, rand); lab.mph = mph;
+      lab.drive = wander(first, metres, rand, straight); lab.mph = mph;
       rig = createRig({ world, car: { ...makeCar(pose.x, pose.z, pose.heading, ground(pose.x, pose.z)), speed: speed ?? 0 } });
-      lab.car = rig.car; lab.wheel = 0;
+      lab.car = rig.car; lab.wheel = 0; lab.s = 0; lab.s = lab.where(pose.x, pose.z, first.edge.lengthM ?? 600).s;
       return lab;
     }
     const all = [...exits.values()].flat().filter((e) => DRIVE[e.edge.kind] && (exits.get(e.to) ?? []).length > 1 && (!street || e.edge.name === street));
     if (!all.length) throw Error('no such street: ' + street);
     const mid = (e) => e.points[Math.floor(e.points.length / 2)], far = (e) => (at ? Math.hypot(mid(e)[0] - at[0], mid(e)[1] - at[1]) : 0) + (heading === null ? 0 : 200 * Math.abs(angle(outOf(e) - heading)));
     const first = at || heading !== null ? all.reduce((a, b) => (far(b) < far(a) ? b : a)) : all[Math.floor(rand() * all.length)];
-    lab.drive = wander(first, metres, rand); lab.mph = mph;
+    lab.drive = wander(first, metres, rand, straight); lab.mph = mph;
     const p = lab.drive.at(8, lab.drive.lane(8));
     rig = createRig({ world, car: { ...makeCar(p.x, p.z, p.heading, ground(p.x, p.z)), speed: speed ?? mph * MPH * 0.8 } });
-    lab.car = rig.car; lab.wheel = 0;
+    lab.car = rig.car; lab.wheel = 0; lab.s = 8;
     return lab;
   };
   /** The human at the wheel: along the street in its lane, slower for a corner, behind whoever is ahead, or to where lab.aim says. */
   function drive() {
-    const car = lab.car, way = lab.drive, pos = way.nearest(car.x, car.z), wish = lab.aim?.(car) ?? null;
+    const car = lab.car, way = lab.drive, pos = lab.where(car.x, car.z), wish = lab.aim?.(car) ?? null;
     let cruise = (wish?.mph ?? lab.mph) * MPH, lane = way.lane(pos.s);
-    if (wish && Number.isFinite(wish.x)) { const to = way.nearest(wish.x, wish.z); if (to.s > pos.s - 2) lane = to.d; }
+    if (wish && Number.isFinite(wish.x)) { const to = lab.where(wish.x, wish.z, 400); if (to.s > pos.s - 2) lane = to.d; }
     for (let d = 10; d < 60; d += 10) { const turn = Math.abs(angle(way.at(Math.min(way.length, pos.s + d + 6)).heading - way.at(Math.min(way.length, pos.s + d - 6)).heading)); if (turn > 0.5) cruise = Math.min(cruise, Math.sqrt((turn > 1 ? 7 : 11) ** 2 + 2 * 5 * Math.max(0, d - 8))); }
     if (!wish?.through) cruise = followingSpeed(car, traffic.vehicles, cruise, { route: way, pos, lane });
     return tourInput(way, car, pos, null, cruise, lane);
@@ -109,6 +123,7 @@ export async function createLab({ read, scene = new T.Scene(), camera = new T.Pe
       rig.car = lab.car;
       const stepped = rig.step(input, { obstacles: traffic.nearby(lab.car), contacts });
       lab.car = knocks.step(stepped, DT, contacts);
+      lab.s = lab.where(lab.car.x, lab.car.z).s;
       lab.contacts = contacts;
       traffic.update(contacts, lab.car, lab.tick, [], [], near);
     }
