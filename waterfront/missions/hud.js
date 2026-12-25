@@ -44,6 +44,9 @@ const CSS = `
 #mission-card small{display:block;font:800 14px/1.2 system-ui;letter-spacing:.1em;text-transform:uppercase;color:var(--k)}
 #mission-card b{display:block;margin-top:3px;font:900 38px/1.02 system-ui;letter-spacing:-.02em;white-space:nowrap}
 #mission-result{position:fixed;left:50%;top:50%;z-index:34;transform:translate(-50%,-50%);box-sizing:border-box;width:min(430px,calc(100vw - 32px));padding:20px 22px 18px;border-radius:24px;background:rgba(12,16,22,.94);box-shadow:inset 0 0 0 3px var(--k),0 22px 70px rgba(0,0,0,.55);color:#fff;text-align:center;font:600 15px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;pointer-events:auto}
+/* (what became of the car is the best of the result: on a computer the card stands beside it, on a screen held upright above it) */
+@media (min-height:600px){#mission-result{top:31%}}
+@media (min-height:600px) and (min-width:1000px){#mission-result{--w:min(430px,34vw);width:var(--w);left:calc(100% - var(--w) / 2 - clamp(16px,5vw,110px));top:44%}}
 #mission-result h2{margin:0 34px;font:900 34px/1.05 system-ui;letter-spacing:-.02em;text-wrap:balance}
 #mission-result .stars{display:flex;justify-content:center;gap:8px;margin:10px 0 2px}#mission-result .stars i{width:46px;height:46px;color:#39434d}#mission-result .stars i.on{color:#ffd23c;animation:mission-pop .5s cubic-bezier(.2,1.6,.4,1) backwards;filter:drop-shadow(0 3px 8px rgba(255,190,40,.5))}
 #mission-result .pay{font:900 34px/1.1 system-ui;color:#8df0b0;font-variant-numeric:tabular-nums}

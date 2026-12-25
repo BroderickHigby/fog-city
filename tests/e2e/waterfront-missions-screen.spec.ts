@@ -16,7 +16,7 @@ const standIn = `
   requestAnimationFrame(frame);
   window.__screen = { hud, rows: MISSIONS, pressed };
 `;
-const COMPUTER = [1280, 720, 0, 0, 0, 0] as unknown as PhoneScreen, MINE = ["getaway", "robotaxi", "bomb"];
+const COMPUTERS = [[1280, 720, 0, 0, 0, 0], [1000, 620, 0, 0, 0, 0]] as unknown as readonly PhoneScreen[], MINE = ["getaway", "robotaxi", "bomb"];
 /** What a thumb needs. (On a phone held upright the start card stands over the small map, for the three seconds that it is up.) */
 const THUMBS = "#hud nav button, #touch button, #touch .thumbstick, #meter";
 
@@ -84,7 +84,16 @@ test("a mission's cards on a computer: nothing cut off, nothing on a button, eig
   const goals = await page.evaluate((mine) => (window as any).__screen.rows.filter((r: any) => mine.includes(r.id)).map((r: any) => r.goal), MINE);
   expect(goals).toHaveLength(3);
   for (const goal of goals) expect(goal.split(/\s+/).length, goal).toBeLessThanOrEqual(8);
-  await look(page, [COMPUTER], async () => {});
+  const hold = (s: PhoneScreen) => page.setViewportSize({ width: s[0], height: s[1] });
+  await look(page, COMPUTERS, hold);
+  // The result stands beside the car, which is drawn in the middle: it shows what became of it (a cake, or frosting all over).
+  for (const screen of COMPUTERS) {
+    await hold(screen);
+    for (const end of ["won", "lost"] as const) {
+      await show(page, "bomb", end);
+      expect((await page.locator("#mission-result").boundingBox())!.x, `${end} at ${screen[0]}`).toBeGreaterThan(screen[0] * 0.6);
+    }
+  }
   expect(errors).toEqual([]);
 });
 

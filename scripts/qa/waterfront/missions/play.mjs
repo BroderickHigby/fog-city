@@ -57,11 +57,18 @@ await page.evaluate(async () => {
     const dx = o.state.x - c.x, dz = o.state.z - c.z, s = Math.sin(c.heading), k = Math.cos(c.heading);
     return 'a car ' + (dx * s - dz * k).toFixed(1) + '/' + (dx * k + dz * s).toFixed(1) + ' ' + ((o.state.heading - c.heading) * 57.3).toFixed(0) + ' deg';
   }).join(', ');
+  /** What the car ran into since the last line: what it was, how hard, and where. */
+  let hitAt = -1;
+  const knock = (i) => {
+    const o = i.lastContact; if (!o || o.tick === hitAt) return '';
+    hitAt = o.tick;
+    return 'INTO ' + JSON.stringify(Object.fromEntries(Object.entries(o).filter(([k, v]) => k !== 'tick' && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')).map(([k, v]) => [k, typeof v === 'number' ? +v.toFixed(1) : v])));
+  };
   /** One line of the trace: the time, where, how fast, the driver's hands, and each hunter's way behind, side, speed and state. */
   const line = (hand) => {
-    const c = W.info().car, m = M.state(), h = m.info?.hunters ?? [];
+    const i = W.info(), c = i.car, m = M.state(), h = m.info?.hunters ?? [];
     return [(m.t ?? 0).toFixed(1), Math.round(c.x) + ',' + Math.round(c.z), (c.heading * 57.3).toFixed(0) + ' deg', Math.round(c.speed * 2.237) + ' mph', 'gas ' + hand.throttle.toFixed(1) + ' wheel ' + hand.steer.toFixed(2) + ' brake ' + hand.brake,
-      m.live ?? '', ...h.map((q) => (q.on ? q.mode : q.how) + ' ' + q.gap + '/' + q.d + ' ' + q.v + (q.hits ? ' hit ' + q.hits : '')), beside(c)].filter(Boolean).join(' | ');
+      m.live ?? '', ...h.map((q) => (q.on ? q.mode : q.how) + ' ' + q.gap + '/' + q.d + ' ' + q.v + (q.hits ? ' hit ' + q.hits : '')), beside(c), knock(i)].filter(Boolean).join(' | ');
   };
   window.__play = {
     told, trace,
@@ -136,6 +143,8 @@ async function booked() {
 }
 const wallet = () => page.evaluate(() => document.getElementById('earnings').textContent);
 const home = { x: -3657, z: -1165, heading: -0.9 };
+/** So many metres before a mission's first ring, on its own street, looking at it. */
+const ahead = (id, m) => page.evaluate(([id, m]) => { const r = window.__fogMissions.places().find((q) => q.mission === id).start; return { x: r.x - Math.sin(r.heading) * m, z: r.z + Math.cos(r.heading) * m, heading: r.heading }; }, [id, m]);
 
 // ---------------------------------------------------------------- what is played
 const STEPS = {
@@ -213,23 +222,29 @@ const STEPS = {
     const label = await press('#mission-offer'); await go(12, 'stand', {}, LIVE); const l = await st(); check('one press starts it', l.phase === 'live' && l.from === 'offer', JSON.stringify([label, l.id]));
     check('the rider has found another car', (await page.evaluate(() => window.__waterfront.info().phase ?? null)) === null);
   },
-  /** Driving into the ring starts it: with nothing on, and on the way to a rider. */
+  /** Driving into the ring starts it: with nothing on, and on the way to a rider. Through it at speed: it is offered, and one press starts it. */
   async ring() {
-    for (const waits of [false, true]) {
+    // (it drives there: a ring does not start for a player who was put down beside it)
+    const before = async (m) => {
       if ((await st()).id) { await page.evaluate(() => window.__fogMissions.stop()); await go(0.5); }
-      const r = await page.evaluate(() => window.__fogMissions.places().find((q) => q.mission === 'getaway').start), s = Math.sin(r.heading), c = Math.cos(r.heading);
-      await page.evaluate((p) => window.__waterfront.placeCar(p.x, p.z, p.heading, 0), { x: r.x - s * 34, z: r.z + c * 34, heading: r.heading }); await go(0.6);
+      await page.evaluate((p) => window.__waterfront.placeCar(p.x, p.z, p.heading, 0), await ahead('getaway', m)); await go(0.6);
+    };
+    for (const waits of [false, true]) {
+      await before(34);
       if (waits) check('a rider waits', (await booked()) === 'pickup'); else await picture('ring');
-      // (it drives there: a ring does not start for a player who was put down beside it)
       await go(14, 'bold', { mph: 13 }, '(m) => Boolean(m.id)'); const q = await st(); check('the ring starts it' + (waits ? ' on the way to a rider' : ''), q.id === 'getaway' && q.from === 'ring', JSON.stringify([q.id, q.from]));
     }
+    await before(150); await go(14, 'bold', { mph: 50 }, '(m) => m.up.offer || Boolean(m.id)'); await go(1, 'bold', { mph: 50 });
+    const q = await st(), text = await words('#mission-offer'); check('through it at speed: it is offered', q.id === null && q.up.offer && /Getaway/.test(text ?? ''), q.mph + ' mph: ' + text); await picture('ring-fast');
+    await press('#mission-offer'); await go(12, 'stand', {}, LIVE); const l = await st(); check('and one press starts it there', l.id === 'getaway' && l.from === 'offer', JSON.stringify([l.id, l.from, l.at]));
   },
   /** The purple line to a ring (what the results card of the ten-minute loop asks for when a mission cannot begin at once). */
   async guide() {
     if ((await st()).id) { await page.evaluate(() => window.__fogMissions.stop()); await go(0.5); }
-    await page.evaluate((p) => window.__waterfront.placeCar(p.x, p.z, p.heading, 0), home); await go(0.6);
+    await page.evaluate((p) => window.__waterfront.placeCar(p.x, p.z, p.heading, 0), await ahead('getaway', 150)); await go(0.6);
     const yes = await page.evaluate(() => window.__fogMissions.guide('getaway')); await go(1.5, 'bold', { mph: 30 });
-    const goal = await page.evaluate(() => window.__fogPlayground.goal()?.label ?? null); check('the purple line leads to its ring', yes && goal === 'Getaway driver', String(goal)); await picture('guide');
+    const [to, goal] = await page.evaluate(() => { const w = window.__fogPlayground.waypoint(), g = window.__fogPlayground.goal(); return [w && { x: w.x, z: w.z, name: w.name }, g && { ...g }]; });
+    check('the purple line leads to its ring', yes && goal && to && Math.hypot(to.x + 3590.4, to.z + 1112) < 3, JSON.stringify([to, goal])); await picture('guide');
     await go(30, 'bold', { mph: 30 }, '(m, i) => Math.hypot(i.car.x + 3590.4, i.car.z + 1112) < 42'); await go(12, 'bold', { mph: 13 }, '(m) => Boolean(m.id)'); const s = await st();
     check('and there it begins', s.id === 'getaway' && s.from === 'ring', JSON.stringify([s.id, s.from, s.at])); await go(1); await picture('guide-there');
     check('the line is gone', (await page.evaluate(() => window.__fogPlayground.goal()?.label ?? null)) === null);

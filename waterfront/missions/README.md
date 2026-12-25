@@ -21,7 +21,7 @@ one result card. This folder holds everything that is the same for all of them. 
 
 One press or none, always:
 
-1. **The ring.** Drive into it slowly (under 15 mph), or walk into it.
+1. **The ring.** Drive into it slowly (under 20 mph), or walk into it. Whoever drives through it faster sees its offer: one press starts it.
 2. **The city map.** Each mission is a sign on it. A click shows its card with "Start now".
 3. **The radio.** Bay FM calls one out after a while of free driving, and a small card offers it ("Play", key Y).
 4. **"Next"** on the result of the last one.

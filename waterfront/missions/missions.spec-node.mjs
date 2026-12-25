@@ -169,6 +169,18 @@ test('driving slowly or walking into the ring starts it, once; racing past does 
   const b = createStarts(); drive(b, 40, 10); for (let i = 0; i < 20; i++) assert.equal(b.step(there({ free: false })).start, null, 'something else is on');
 });
 
+test('whoever drives through a ring too fast, or stops just past it, gets it as an offer: once each time they come by', () => {
+  const s = createStarts(), run = (from, to, speed) => { const seen = []; for (let x = from; x > to; x -= speed / 60) seen.push({ x, ...s.step(there({ x, speed, dt: 1 / 60 })) }); return seen; };
+  let seen = run(60, -60, 22); // (50 mph)
+  assert.ok(seen.every((o) => o.start === null && o.call === null), 'neither a start nor a radio call'); assert.equal(seen.find((o) => o.offer)?.offer, spot);
+  assert.ok(seen.find((o) => o.offer).x <= STARTS.passM); assert.equal(seen.at(-1).offer, spot, 'it still stands there further on');
+  s.away(); assert.equal(s.step(there({ x: -61, speed: 22 })).offer, null);
+  seen = run(60, 8, 22); assert.equal(seen.at(-1).offer, spot, 'the next time it is there again');
+  s.away(); for (let i = 0; i < 100; i++) assert.equal(s.step(there({ x: -7, speed: 0 })).offer, null, 'waved off: not again while the player stands there');
+  const past = createStarts(); for (let x = -40; x <= -7; x++) past.step(there({ x, speed: 3 })); assert.equal(past.step(there({ x: -7, speed: 0 })).offer, spot, 'stopped just short of it');
+  const foot = createStarts(); for (let x = 40; x >= 7; x--) assert.equal(foot.step(there({ x, foot: true, speed: 0 })).offer, null, 'nobody on foot');
+});
+
 test('a jump on the map into a ring does not start its mission: the player leaves it and comes back for that', () => {
   const s = createStarts(); s.step(there({ x: 900 }));
   for (let i = 0; i < 100; i++) assert.equal(s.step(there()).start, null, 'put down in it');

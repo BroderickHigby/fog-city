@@ -1,13 +1,15 @@
 // When a mission starts by itself and when one is called out. Pure: where the player is, how fast, whether they are free.
 //
-//   The ring: slow (under 15 mph) or on foot in a glowing ring, and its mission starts. One that has just ended there does not start
+//   The ring: slow (under 20 mph) or on foot in a glowing ring, and its mission starts. One that has just ended there does not start
 //   again before the player has left the ring, and neither does one that the player was put down in (a jump on the city map, a reset):
-//   they come to a ring, it does not come to them.
+//   they come to a ring, it does not come to them. Whoever drives through one too fast, or stops just past it, gets it as an offer.
 //   The call: a player who drives about freely hears of one nearby: the first after 20 seconds, then one now and then. It stands on the
 //   screen as an offer for a few seconds and goes by itself. Whoever drives on has missed nothing.
 export const STARTS = Object.freeze({
-  /** In the ring: so near its middle (m), in a car and on foot, no faster than this (m/s: 15 mph), for so long (s). */
-  carM: 5.2, footM: 4, slow: 6.7, holdS: 0.15,
+  /** In the ring: so near its middle (m), in a car and on foot, no faster than this (m/s: 20 mph), for so long (s). */
+  carM: 5.2, footM: 4, slow: 8.94, holdS: 0.15,
+  /** A car that comes this near its middle (m) and does not start it gets it as an offer, once each time it comes by. */
+  passM: 9,
   /** A ring that was used is open again once the player is this far from it (m). Its file is fetched from this far. */
   rearmM: 22, nearM: 160,
   /** Nobody drives this far in one step (m): the player was put there. */
@@ -26,7 +28,7 @@ export const STARTS = Object.freeze({
  */
 export function createStarts({ rules = {}, called = 0 } = {}) {
   const S = { ...STARTS, ...rules };
-  let shut = null, inside = 0, wait = called ? S.nextS : S.firstS, offer = null, left = 0, calls = 0, lx = Infinity, lz = Infinity;
+  let shut = null, passed = null, inside = 0, wait = called ? S.nextS : S.firstS, offer = null, left = 0, calls = 0, lx = Infinity, lz = Infinity;
   const out = { near: null, start: null, call: null, offer: null };
   const same = (a, b) => Boolean(a && b) && a.id === b.id && a.spot === b.spot;
   return {
@@ -38,9 +40,11 @@ export function createStarts({ rules = {}, called = 0 } = {}) {
       if (best && least <= S.rearmM && !(Math.hypot(p.x - lx, p.z - lz) <= S.leapM)) shut = best;
       lx = p.x; lz = p.z;
       if (shut && (!p.spots.some((s) => same(s, shut)) || Math.hypot(shut.x - p.x, shut.z - p.z) > S.rearmM)) shut = null;
+      if (passed && Math.hypot(passed.x - p.x, passed.z - p.z) > S.rearmM) passed = null;
       const there = p.free && best && least <= (p.foot ? S.footM : S.carM) && (p.foot || Math.abs(p.speed) <= S.slow) && !same(best, shut);
       inside = there ? inside + p.dt : 0;
       if (there && inside >= S.holdS) { out.start = best; inside = 0; offer = null; }
+      else if (p.free && !p.foot && best && least <= S.passM && !same(best, shut) && !same(best, passed)) { passed = offer = best; left = S.offerS; wait = Math.max(wait, S.afterS); }
       // (an offer runs on only while the player is free: what covers it for a moment does not use it up)
       if (offer && (!p.free || (left -= p.dt) <= 0)) { if (p.free || (left -= p.dt * 0.5) <= 0) offer = null; }
       if (p.free && !offer && !out.start && !p.foot && (wait -= p.dt) <= 0) {
@@ -52,7 +56,7 @@ export function createStarts({ rules = {}, called = 0 } = {}) {
       return out;
     },
     /** A mission has begun, or ended at `spot`: the ring there is shut until the player has left it, and the calls wait. */
-    used(spot) { shut = spot ?? null; offer = null; inside = 0; wait = Math.max(wait, S.afterS); },
+    used(spot) { shut = spot ?? null; offer = passed = null; inside = 0; wait = Math.max(wait, S.afterS); },
     /** The player waved the offer off, or took it. */
     away() { offer = null; wait = S.nextS; },
     info: () => ({ offer, left: +left.toFixed(1), wait: +wait.toFixed(1), shut, calls }),
