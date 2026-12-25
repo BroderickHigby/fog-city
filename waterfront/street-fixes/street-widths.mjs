@@ -28,14 +28,18 @@ import detail from './street-widths.json' with { type: 'json' };
 import { HIGHWAY_FIXES } from './great-highway.mjs';
 import { TWO_LEVEL_FIXES } from './two-level.mjs';
 
+// (BAY_WAITS: Bay Street keeps the graph's line and width until the ground there is level too, issue 509. On the surveyed
+// ground the narrower street has fewer samples under it, and the race car flies in two more places.)
+export const BAY_WAITS = true;
+const bay = (list) => Object.freeze(BAY_WAITS ? [] : list);
 export const BAY_STREET = Object.freeze({
   widthM: 15, was: 18, shift: 1.5,
   /** Width changes on all of these; west to Van Ness Ave. */
-  edges: Object.freeze([2772, 2773, 2774, 2775, 2776, 2777, 2778, 2779, 2780, 2781, 2782, 2783, 2784].map((n) => `c${n}000`)),
+  edges: bay([2772, 2773, 2774, 2775, 2776, 2777, 2778, 2779, 2780, 2781, 2782, 2783, 2784].map((n) => `c${n}000`)),
   /** These nodes move: Midway, Stockton, Powell, Mason, Taylor, Jones, Columbus, Leavenworth, Hyde, Larkin, North View, Polk. */
-  nodes: Object.freeze(['n25407000', 'n25410000', 'n25461000', 'n25473000', 'n25524000', 'n25535000', 'n25533000', 'n25536000', 'n25577000', 'n25583000', 'n30059000', 'n26701000']),
+  nodes: bay(['n25407000', 'n25410000', 'n25461000', 'n25473000', 'n25524000', 'n25535000', 'n25533000', 'n25536000', 'n25577000', 'n25583000', 'n30059000', 'n26701000']),
   /** The unmoved ends: Kearny St and Van Ness Ave. */
-  ends: Object.freeze(['n25384000', 'n26705000']),
+  ends: bay(['n25384000', 'n26705000']),
 });
 
 const r2 = (v) => Math.round(v * 100) / 100;

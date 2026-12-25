@@ -5,15 +5,17 @@
 // Street. Placement rules are in site.mjs. Built in steps when the camera first comes within
 // BUILD_M, so the Ferry Building start pays nothing; trees and furniture change level of detail
 // by distance; lamps light at dusk, at night and in fog.
-import { LAWN_OLIVE_GLSL } from '../landscape/lawn-olive.mjs';
 import * as T from 'three';
 import { lawnBlades, LAWN_BLADES_GLSL } from '../landscape/lawn-blades.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { createStandIns } from '../air-perf/hand-over.js';
+import { usedAt } from '../load-time/used-at.mjs';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { cullInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { readTreeGlb } from '../street-canopy/tree-crowns.js';
 import { createTreeCard, treeCardCamera, usesCard } from '../landscape/tree-cards.js';
 import { leafLook, leafGrade, bendLeafNormals } from '../../src/render/leaf-look.ts';
+import { knockedMatrix } from '../knockables/pose.js';
 import { DATA, plantTrees, pathRibbons, stripXZ, benches, lamps as lampSites, bins as binSites, bounds, COURTS, PLAYGROUND, TOILETS, MONUMENT, FOUNTAINS, siteHash, curbClearance, facePath } from './site.mjs';
 import { eucalyptus } from './eucalyptus.mjs';
 import { monument, hoop, playground, restroom, fountain } from './features.js';
@@ -48,7 +50,7 @@ export function lawnMaterial(texture, detail) {
   mat.onBeforeCompile = (s) => {
     s.uniforms.turf = { value: detail }; s.uniforms.lawnBladesMap = lawnBlades();
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 lawnXZ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nlawnXZ=position.xz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 lawnXZ; uniform sampler2D turf;' + LAWN_BLADES_GLSL + LAWN_OLIVE_GLSL).replace('#include <map_fragment>', `#include <map_fragment>
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 lawnXZ; uniform sampler2D turf;' + LAWN_BLADES_GLSL).replace('#include <map_fragment>', `#include <map_fragment>
       vec2 grain = texture2D(turf, lawnXZ * .87).ba; // (alpha 0: the texture gate still holds the picture back)
       float coarse = texture2D(turf, mat2(.8,.6,-.6,.8) * lawnXZ * .093).b;
       float fine = 1. - smoothstep(.02, .7, max(length(dFdx(lawnXZ)), length(dFdy(lawnXZ))));
@@ -58,10 +60,9 @@ export function lawnMaterial(texture, detail) {
       diffuseColor.rgb *= 1. + lawnBlades(lawnXZ) * 1.15 * (1. - .8 * earth);
       float bits = texture2D(turf, lawnXZ * 1.9 + vec2(.37, .11)).g, flecks = texture2D(turf, lawnXZ * 3.3).r;
       diffuseColor.rgb *= 1. - earth * (smoothstep(.55, .75, bits) * .32 - smoothstep(.62, .8, flecks) * .22);
-      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, .98, .86), earth * fine * .5);
-      diffuseColor.rgb = lawnOlive(diffuseColor.rgb, .5 * smoothstep(.45, .7, coarse));`);
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, .98, .86), earth * fine * .5);`);
   };
-  mat.customProgramCacheKey = () => 'panhandle-lawn-v4';
+  mat.customProgramCacheKey = () => 'panhandle-lawn-v3';
   return mat;
 }
 
@@ -269,11 +270,14 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
   }
 
   // --- trees -----------------------------------------------------------------------------------
-  async function loadTrees() {
+  async function loadTrees(eye) {
+    // (the start does not wait for them: a player at the Ferry Building is miles away)
+    const names = ['conifer-cypress', 'conifer-pine', 'broadleaf-spreading', 'broadleaf-round'], nearest = Math.min(...trees.map((t) => Math.hypot(t[0] - eye.x, t[1] - eye.z)));
+    usedAt(names.flatMap((n) => [`models/vegetation/${n}.glb`, `models/vegetation/${n}_lod1.glb`]), nearest);
     const fetchTree = (name) => fetch(CITY_ASSET_ROOT + 'models/vegetation/' + name + '.glb').then((r) => { if (!r.ok) throw new Error(name + ' ' + r.status); return r.arrayBuffer(); }).then(readTreeGlb);
     const levels = ['', '_lod1'];
     const model = async (name) => Promise.all(levels.map((l) => fetchTree(name + l)));
-    const [cypress, pine, spread, round] = await Promise.all(['conifer-cypress', 'conifer-pine', 'broadleaf-spreading', 'broadleaf-round'].map(model));
+    const [cypress, pine, spread, round] = await Promise.all(names.map(model));
     // tree-leaves (2026-11-30): the shared leaf look (src/render/leaf-look.ts): light through the leaf, little sky
     // sheen, alpha to coverage, crown-volume normals. A softer normal map: the crown normal carries the shading.
     const leafMat = (file, normal, tint, look = {}) => { const m = leafLook(new T.MeshStandardMaterial({ map: vegTex(file, true, false), normalMap: vegTex(normal, false, false), normalScale: new T.Vector2(0.45, 0.45), vertexColors: true, alphaTest: 0.42, side: T.DoubleSide, roughness: 0.9, color: tint }), { grade: leafGrade(file), ...look }); m.forceSinglePass = true; return m; };
@@ -360,6 +364,7 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
   // a small tint change for each tree: a little warmer or cooler, a little lighter or darker
   const tint = new T.Color();
   const crownTint = (seed) => { const a = ((seed * 7919) % 1000) / 1000, b = ((seed * 104729) % 1000) / 1000, l = 0.9 + 0.18 * b; return tint.setRGB(l * (0.94 + 0.12 * a), l, l * (1.04 - 0.1 * a)); };
+  const standsIn = createStandIns(() => { lastEye = null; });
   function bucketTrees(eye) {
     if (!treeSet) return;
     for (const variants of treeSet.sets) for (const v of variants) if (v.mesh) for (const l of v.mesh) { l.bark.count = 0; l.leaves.count = 0; if (l.leaves2) l.leaves2.count = 0; }
@@ -375,18 +380,30 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
       const card = level === 2 && v.card?.ready() && usesCard(eye.y, y, h, Math.hypot(x - eye.x, z - eye.z));
       if (level === 2 && !card) { if (treeSet.far) farTree(t, y); seen[2]++; continue; }
       const k = h / v.height, w = k * crown;
-      q.setFromAxisAngle(yAxis, (seed % 628) / 100);
-      mtx.compose(pos.set(x, y - 0.15, z), q, scl.set(w, k, w));
-      if (card) { v.cardMesh.setColorAt(v.cardMesh.count, crownTint(seed)); v.cardMesh.setMatrixAt(v.cardMesh.count++, mtx); seen[2]++; continue; }
-      const m = v.mesh[level];
-      m.bark.setMatrixAt(m.bark.count, mtx); m.leaves.setMatrixAt(m.leaves.count, mtx);
-      m.leaves.setColorAt(m.leaves.count, crownTint(seed));
-      m.bark.count++; m.leaves.count++; seen[level]++;
-      if (m.leaves2 && d < FILL_M) {
-        q.setFromAxisAngle(yAxis, (seed % 628) / 100 + 1.9);
-        mtx.compose(pos.set(x, y - 0.15 - h * 0.05, z), q, scl.set(w * 0.84, k * 0.92, w * 0.84));
-        m.leaves2.setColorAt(m.leaves2.count, crownTint(seed)); m.leaves2.setMatrixAt(m.leaves2.count++, mtx);
+      const stand = () => mtx.compose(pos.set(x, y - 0.15, z), q.setFromAxisAngle(yAxis, (seed % 628) / 100), scl.set(w, k, w));
+      seen[level]++;
+      // (a model that was never on the screen has the next simpler one under it, until it was drawn: air-perf/hand-over.js)
+      let form = level;
+      for (; form < 2; form++) {
+        const m = v.mesh[form];
+        stand();
+        m.bark.setMatrixAt(m.bark.count, mtx); m.leaves.setMatrixAt(m.leaves.count, mtx);
+        m.leaves.setColorAt(m.leaves.count, crownTint(seed));
+        m.bark.count++; m.leaves.count++;
+        if (m.leaves2 && d < FILL_M) {
+          q.setFromAxisAngle(yAxis, (seed % 628) / 100 + 1.9);
+          mtx.compose(pos.set(x, y - 0.15 - h * 0.05, z), q, scl.set(w * 0.84, k * 0.92, w * 0.84));
+          m.leaves2.setColorAt(m.leaves2.count, crownTint(seed)); m.leaves2.setMatrixAt(m.leaves2.count++, mtx);
+        }
+        if (!standsIn(m.bark, m.leaves)) break;
       }
+      if (form < 2) continue;
+      if (v.card?.ready()) {
+        stand();
+        v.cardMesh.setColorAt(v.cardMesh.count, crownTint(seed)); v.cardMesh.setMatrixAt(v.cardMesh.count++, mtx);
+        if (!standsIn(v.cardMesh)) continue;
+      }
+      if (treeSet.far) farTree(t, y);
     }
     for (const variants of treeSet.sets) for (const v of variants) if (v.mesh) for (const l of v.mesh) { for (const m of [l.bark, l.leaves, l.leaves2]) if (m) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.visible = m.count > 0; } }
     for (const variants of treeSet.sets) for (const v of variants) if (v.cardMesh) { const m = v.cardMesh; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.visible = m.count > 0; }
@@ -441,6 +458,19 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
     cull(pool);
     lastEye = null;
   }
+  // A car knocks its bins and benches over, as on the streets (knockables/knocks.mjs).
+  let knocks = null, seen = 0;
+  const looseKey = (kind, s) => 'panhandle:' + kind + ':' + s.x.toFixed(1) + ',' + s.z.toFixed(1);
+  function loosen(to) {
+    knocks = to;
+    knocks.add({ near(point, reach) {
+      const out = [];
+      if (built && furniture) for (const [kind, model] of [['bin', 'litter-bin'], ['bench', 'bench-city']]) for (const s of furniture.sites[kind]) {
+        if (Math.abs(s.x - point.x) < reach + 1 && Math.abs(s.z - point.z) < reach + 1) out.push({ key: looseKey(kind, s), kind: model, x: s.x, y: ground(s.x, s.z), z: s.z, yaw: -s.heading });
+      }
+      return out;
+    } });
+  }
   function bucketFurniture(eye) {
     if (!furniture) return;
     for (const levels of Object.values(furniture.kinds)) for (const parts of levels) for (const m of parts) m.count = 0;
@@ -450,7 +480,8 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
         if (d > FURNITURE_RANGE[kind]) continue;
         const parts = levels[d < FURNITURE_NEAR_M ? 0 : 1];
         q.setFromAxisAngle(yAxis, -s.heading);
-        const base = new T.Matrix4().compose(pos.set(s.x, y, s.z), q, scl.set(1, 1, 1));
+        const base = new T.Matrix4().compose(pos.set(s.x, y, s.z), q, scl.set(1, 1, 1)), loose = knocks?.pose(looseKey(kind, s));
+        if (loose) knockedMatrix(loose, base);
         for (const m of parts) { mtx.multiplyMatrices(base, m.userData.local); m.setMatrixAt(m.count++, mtx); }
       }
     }
@@ -470,17 +501,18 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
     () => paths(),
     () => courts(),
     () => features(),
-    () => { loadTrees().catch((e) => console.warn('[panhandle] trees', e)); },
+    (eye) => { loadTrees(eye).catch((e) => console.warn('[panhandle] trees', e)); },
     () => { loadFurniture().catch((e) => console.warn('[panhandle] furniture', e)); },
   ];
   let lampsWanted = false;
   return {
     group: root,
-    update(eye, lampsOn = false) {
+    update(eye, lampsOn = false, objects = null) {
+      if (objects && !knocks) loosen(objects);
       const d = Math.hypot(eye.x - CENTRE[0], eye.z - CENTRE[1], Math.max(0, eye.y - 100) * 0.5);
       if (!built && d > BUILD_M) return;
       if (!built) { scene.add(root); built = true; }
-      if (stage < steps.length) { steps[stage++](); info.stage = stage; }
+      if (stage < steps.length) { steps[stage++](eye); info.stage = stage; }
       root.visible = d < BUILD_M + 300;
       if (!root.visible) return;
       const now = performance.now();
@@ -489,6 +521,7 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
         bucketTrees(eye); bucketFurniture(eye);
         setLamps(lampsOn);
       }
+      if (knocks && furniture && (seen !== knocks.changes() || knocks.moving())) { seen = knocks.changes(); bucketFurniture(eye); }
       if (lampsOn !== lampsWanted) { lampsWanted = lampsOn; setLamps(lampsOn); }
     },
     info: () => ({ ...info, built }),

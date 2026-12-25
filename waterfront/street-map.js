@@ -1,5 +1,8 @@
 import { MapAtlas, paintAtlasSteps } from '../src/ui/map-atlas.ts';
 import { pointInPolygon } from '../src/sim/world.ts';
+import { placeNames } from './map-names.mjs';
+import { localName } from './district-name/rules.mjs';
+import { streetAhead, streetHere } from './street-here.mjs';
 import coastSites from './landscape/surfaces.json' with { type: 'json' };
 import fortMason from './landscape/fort-mason/surfaces.json' with { type: 'json' };
 const coast = [...coastSites, ...fortMason];
@@ -28,10 +31,12 @@ export function createStreetMap({ world, roads, boundary, districts }, { now = (
     cached = null,
     job = null,
     lastPlace = null,
+    lastStreet = null,
+    shownNames = [],
     repaints = 0,
     longestMs = 0;
   function* steps(ink, position, heading) {
-    yield* paintAtlasSteps(ink, atlas, position, RADIUS, SIZE, 1, heading, CHUNK);
+    yield* paintAtlasSteps(ink, atlas, position, RADIUS, SIZE, 1, heading, CHUNK, false); // (the names stand upright, on top: names())
     ink.save();
     ink.translate(SIZE / 2, SIZE / 2);
     ink.rotate(-heading);
@@ -92,33 +97,32 @@ export function createStreetMap({ world, roads, boundary, districts }, { now = (
     ctx.drawImage(sheets[front].sheet, -RADIUS, -RADIUS, RADIUS * 2, RADIUS * 2);
     ctx.restore();
   }
-  function streetAt(car) {
-    let best = Infinity,
-      street = null;
-    for (const road of atlas.query([car.x - 65, car.z - 65, car.x + 65, car.z + 65])) {
-      if (road.kind !== 'road' || !road.name) continue;
-      // Fort Point and Marine Drive pass beneath the elevated US-101 approach.
-      if (car.x < -6650 && car.x > -7600 && car.z < -1180 && car.z > -1900
-        && car.y < 24 && /(?:hwy|highway|us)[ -]?101|golden gate bridge/i.test(road.name)) continue;
-      for (let i = 1; i < road.points.length; i++) {
-        const [x, z] = road.points[i - 1],
-          [bx, bz] = road.points[i],
-          dx = bx - x,
-          dz = bz - z;
-        const t = Math.max(
-          0,
-          Math.min(1, ((car.x - x) * dx + (car.z - z) * dz) / (dx * dx + dz * dz || 1)),
-        );
-        const distance = Math.hypot(x + t * dx - car.x, z + t * dz - car.z);
-        if (distance < best && distance < 65) {
-          best = distance;
-          street = distance < road.width * .5 + 4 ? road.name : 'Near ' + road.name;
-        }
-      }
-    }
-    return street;
+  /** The street the car is on (the last one while it is off the road, a block at most) and the next that crosses it. */
+  function streets(car, look = true) {
+    const roads = atlas.query([car.x - 160, car.z - 160, car.x + 160, car.z + 160]);
+    const name = streetHere(roads, car);
+    if (name) lastStreet = { x: car.x, z: car.z, name };
+    const here = name ?? (lastStreet && Math.hypot(car.x - lastStreet.x, car.z - lastStreet.z) < 100 ? lastStreet.name : null);
+    return { here, ahead: look && name ? streetAhead(roads, car, name) : null };
   }
-  function placeAt(car) {
+  /** The main streets near the car by name, upright. ctx in canvas pixels; view: { w, h, scale, cx, cy }; size: px. */
+  function names(ctx, car, view, size, skip, most) {
+    const reach = Math.hypot(view.w, view.h) / view.scale;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.font = `700 ${size}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = size * .28;
+    ctx.strokeStyle = '#0d1a1d';
+    ctx.fillStyle = '#fff4d8';
+    shownNames = placeNames({ roads: atlas.query([car.x - reach, car.z - reach, car.x + reach, car.z + reach]), car, view, skip, size, most, before: shownNames, measure: (text) => ctx.measureText(text).width });
+    for (const n of shownNames) { ctx.setTransform(1, 0, 0, view.tall ?? 1, n.px, n.py); ctx.strokeText(n.text, 0, 0); ctx.fillText(n.text, 0, 0); }
+    ctx.restore();
+  }
+  /** The city's district here, or null outside them (the bay, a pier). */
+  function districtAt(car) {
     if (lastPlace && Math.hypot(car.x - lastPlace.x, car.z - lastPlace.z) < 30) return lastPlace.place;
     const district = districts?.districts.find((d) =>
       d.polygons.some(
@@ -126,14 +130,17 @@ export function createStreetMap({ world, roads, boundary, districts }, { now = (
           pointInPolygon(car.x, car.z, outer) && !holes.some((h) => pointInPolygon(car.x, car.z, h)),
       ),
     );
-    lastPlace = { x: car.x, z: car.z, place: district?.name ?? 'San Francisco' };
+    lastPlace = { x: car.x, z: car.z, place: district?.name ?? null };
     return lastPlace.place;
   }
-  /** The world's tiles changed (the full world after a start-area world: load-time/start-area.mjs). */
-  function refresh() {
-    atlas = new MapAtlas({ tiles: world.tiles, roads, boundary, districts });
+  /** (in the words people here use: the city's own "Financial District/South Beach" is wider than the map card) */
+  const placeAt = (car) => localName(districtAt(car)) ?? 'San Francisco';
+  /** The world's tiles changed (the full world after a start-area world: load-time/start-area.mjs). In steps (air-perf/steps.mjs):
+   *  the map goes on with the old atlas until the new one is whole. */
+  function* refresh() {
+    atlas = yield* MapAtlas.inSteps({ tiles: world.tiles, roads, boundary, districts });
     cached = null;
     job = null; // (a repaint under way was of the old atlas)
   }
-  return { draw, streetAt, placeAt, refresh, info: () => ({ features: atlas.features, repaints, longestMs }) };
+  return { draw, names, streets, placeAt, districtAt, refresh, info: () => ({ features: atlas.features, repaints, longestMs }) };
 }

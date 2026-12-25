@@ -16,7 +16,7 @@
 //    car, backs off when it is stuck and presses R when that does not help, as a player would.
 //  - Watch: every look is a sample; a car that stands when asked to go, a jump across the map, water,
 //    a flip and a fare that ends unpaid are findings with the place they happened at.
-/* global clamp, wrap, SKILLS, seeded, varySkill, driveInput, alongPath, planAround, nosePlan, OFF_PATH_M, padFor, createStuck, stepStuck, shiftTotal, withoutLoopPay */
+/* global clamp, wrap, SKILLS, seeded, varySkill, driveInput, alongPath, planAround, nosePlan, OFF_PATH_M, rocketTarget, padFor, createStuck, stepStuck, shiftTotal, withoutLoopPay */
 const HZ = 60, DT = 1 / HZ;
 const realNow = performance.now.bind(performance);
 const realRaf = window.requestAnimationFrame.bind(window);
@@ -104,10 +104,36 @@ window.clearTimeout = window.clearInterval = (id) => { const t = timers.get(id);
 // (the real clock's own beat: an interval, and any timer the pump did not reach, still fire)
 realSetInterval(runDue, 25);
 
+/**
+ * The tab behind another one for `seconds` of the page's clock, as a player leaves it: it says that it is hidden, it draws no
+ * frame, its timers run once a second, and the clock goes on. It takes a moment of real time. With the warp off the game then
+ * meets the whole time in one frame, as in a browser.
+ */
+let away = false;
+pt.background = async (seconds) => {
+  const tell = (hidden) => {
+    if (hidden) for (const [name, value] of [['hidden', true], ['visibilityState', 'hidden']]) Object.defineProperty(document, name, { configurable: true, get: () => value });
+    else { delete document.hidden; delete document.visibilityState; }
+    window.dispatchEvent(new Event(hidden ? 'blur' : 'focus'));
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+  };
+  tell(true);
+  away = true;
+  try {
+    for (let n = 0; n < seconds; n++) {
+      if (warp.on) { warp.last = warp.startV += 1000; warp.startReal = realNow(); } else offset += 1000;
+      runDue();
+      if (n % 10 === 9) await new Promise((done) => realSetTimeout(done, 0));
+    }
+  } finally { away = false; tell(false); }
+  return seconds;
+};
+
 // Animation frames: the game's callbacks wait in a list; each real frame the pump moves the clock, then runs them.
 let frameCallbacks = [], nextFrameId = 1, frameAsked = false;
 function onFrame() {
   frameAsked = false;
+  if (away) { frameAsked = true; realRaf(onFrame); return; }
   // (a quiet hold: the game's frames wait too, so the page is free for input at once; a picture still draws)
   if (warp.on && warp.hold && warp.quiet && !drawing && frameCallbacks.length) { frameAsked = true; realRaf(onFrame); return; }
   const w = game();
@@ -244,6 +270,27 @@ const bot = (pt.bot = {
     return i;
   },
 });
+/**
+ * Whether the driver presses Rocket now: one is loaded and a rival who is still racing is ahead of his nose. The rockets
+ * that went are counted from the launcher (bot.rockets, in the record of a race). A press of a second that fires nothing
+ * is a finding: the button, the key or the pad did not reach the game.
+ */
+function fires(i, w, skill) {
+  const info = w.rockets?.info?.(), l = info?.armed ? info.launcher : null;
+  if (bot.rockets?.race !== i.race.raceId) bot.rockets = { race: i.race.raceId, fired: 0, rounds: l?.rounds ?? 0, last: -Infinity, asked: null, lost: false };
+  const seen = bot.rockets;
+  if (!l || i.race.phase !== 'racing') { seen.asked = null; return false; }
+  if (l.rounds < seen.rounds) { seen.fired += seen.rounds - l.rounds; seen.last = i.simTick; seen.asked = null; }
+  seen.rounds = l.rounds;
+  const f = i.race.field, dax = i.race.dax, away = new Set([...(f.out ?? []).map((o) => o.key), ...Object.keys(f.crossed ?? {}), ...(!dax || dax.out || dax.gone ? ['race:dax'] : [])]);
+  const rivals = [{ key: 'race:dax', ...dax?.pose }, ...(f.cars ?? [])].filter((q) => !away.has(q.key));
+  // (one at a time: he looks where the last one goes)
+  const go = Boolean(skill.rockets && l.ready && i.simTick - seen.last > .75 * HZ && !i.suspension?.tumble && rocketTarget(i.car, rivals));
+  if (!go) seen.asked = null;
+  else if (seen.asked === null) seen.asked = i.simTick;
+  else if (i.simTick - seen.asked > HZ && !seen.lost) { seen.lost = true; finding('rocket-lost', i, { rounds: l.rounds, seconds: 1 }); }
+  return go;
+}
 /** Put an input on the pad (with any taps still held). */
 function show(input, i) {
   // (pt.sink(input, info): a scenario's own hands take the bot's input, as touches for example; the pad rests)
@@ -332,6 +379,12 @@ function think(i, w) {
   if (g.kind === 'brake') return { throttle: 0, brake: g.force ?? 1, steer: 0, hold: true };
   if (g.kind === 'walk') return walkInput(i, g);
   if (pt.goals[g.kind]) return pt.goals[g.kind](i, w, bot) ?? { pad: null };
+  // The rider of a booked ride walks up to the door or climbs in where the car stands, also some meters short of the
+  // stop: stand still until they sit, as the line on the screen asks ("Passenger boarding · stay stopped").
+  if (g.stop && i.phase === 'pickup' && ['approaching', 'boarding'].includes(i.passenger?.state) && Math.abs(c.speed) < 1.1) {
+    bot.backing = 0; bot.stuck = createStuck();
+    return { throttle: 0, brake: 1, steer: 0, hold: true, arrived: true, limit: 0, offset: bot.offset, why: 'the rider gets in' };
+  }
   const path = pathFor(i, w);
   if (!path) { bot.error = 'no path for goal ' + g.kind; return { throttle: 0, brake: 1, steer: 0 }; }
   const racing = g.kind === 'race';
@@ -383,9 +436,9 @@ function think(i, w) {
     if (g.kind === 'route' && Number.isFinite(g.stop.s)) stop.along = g.stop.s - i.routeMetres;
     if (g.kind === 'points' && g.left > 40) stop.along = g.left;
   }
-  const d = driveInput(c, path, { ...skill, top: plan.cap }, { top: plan.cap, offset: plan.offset, stop, noise: bot.wobble });
+  const d = driveInput(c, path, { ...skill, top: plan.cap }, { top: plan.cap, offset: plan.offset, stop, noise: bot.wobble, turn: PT_OPTIONS.turn });
   const input = { throttle: d.throttle, brake: d.brake, reverse: d.reverse, steer: d.steer, arrived: d.arrived, limit: +d.limit.toFixed(1), hold: d.limit === 0, offset: plan.offset, why: plan.why };
-  // The kickdown (R3), as a player holds Shift for all the pull the cab has: when the goal asks for it, with the
+  // The boost (A), as a player holds Shift for all the pull the cab has: when the goal asks for it, with the
   // gas full down and the car still short of the speed the bot wants (a climb to a crest, a run at a jump).
   if (g.kickdown && !racing) input.kickdown = d.throttle >= .95 && d.limit > v + 1;
   // Race buttons: a boost on a straight when a pip is ready, a drift through a tight bend (experts).
@@ -394,6 +447,7 @@ function think(i, w) {
     input.boost = Boolean(skill.boost && i.race.m3.boost.pips >= 1 && !i.race.m3.boost.firing && bend < .12 && v > 14 && d.limit > v + 4 && plan.free && !plan.lead);
     const near = path(26), turn = near ? Math.abs(wrap(near.heading - c.heading)) : 0;
     input.drift = Boolean(skill.drift && v > 15 && turn > .7);
+    input.rocket = pt.plainHands ? false : fires(i, w, skill); // (pad.page.js pt.plain: the scenario presses the button itself)
   }
   // Pulling out from behind a parked car close in front (a won car set down behind the taxi): with too little room
   // to steer out round it, back up straight first, as a player does, twice at most in half a minute.
@@ -449,9 +503,16 @@ pt.setGoal = (goal) => { bot.goal = goal ?? { kind: 'idle' }; bot.input = null; 
   if (bot.goal.kind === 'idle') show(null, null);
   return true; };
 pt.setSkill = (profile, seed = 1) => { bot.random = seeded(seed); bot.profile = profile; bot.skill = varySkill(SKILLS[profile] ?? SKILLS.average, bot.random); bot.skill.react = (SKILLS[profile] ?? SKILLS.average).react; return bot.skill; };
-pt.padOn = (on) => { padState.on = Boolean(on); if (!on) setPad(NEUTRAL); return padState.on; };
+/** The controller is plugged in or taken away. The page hears of it as from a browser, which names a controller only after its first button. */
+pt.padOn = (on) => {
+  const was = padState.on;
+  padState.on = Boolean(on);
+  if (!on) setPad(NEUTRAL);
+  if (was !== padState.on) dispatchEvent(new Event(on ? 'gamepadconnected' : 'gamepaddisconnected'));
+  return padState.on;
+};
 /** One button of the pad pressed for `polls` polls, and for one whole frame at least (a tap: 0 horn, 1 use, 2 fare, 3 jump, 4 grab, 9 menu). */
-pt.tap = (button, polls = 8) => { padState.on = true; bot.taps.set(button, pressFor(polls, warp.frames)); return true; };
+pt.tap = (button, polls = 8) => { pt.padOn(true); bot.taps.set(button, pressFor(polls, warp.frames)); return true; };
 /** No finding of `type` for the next `seconds` of game time (a jump the scenario makes itself). */
 pt.quiet = (type, seconds = 3) => { quiet[type] = (bot.info?.simTick ?? 0) + seconds * HZ; return true; };
 pt.status = () => ({ goal: bot.goal.kind, input: bot.input, plan: bot.plan, error: bot.error, looks: bot.looks, polls: padState.polls, backoffs: bot.backoffs.length, recovers: bot.recovers.length, findings: pt.findings.length });
@@ -582,7 +643,7 @@ pt.view = () => {
   if (!w) return { ready: false, status: window.__waterfrontStatus?.() ?? null, failure: window.__waterfrontFailure ?? null };
   const i = w.info(), r = i.race, dialog = document.getElementById('game-recovery');
   return {
-    ready: true, tick: i.simTick, t: +(i.simTick / HZ).toFixed(2), mode: i.mode, weather: i.weather, vehicle: i.vehicle,
+    ready: true, shown: !window.__fcCurtain || document.body.classList.contains('city-shown'), tick: i.simTick, t: +(i.simTick / HZ).toFixed(2), mode: i.mode, weather: i.weather, vehicle: i.vehicle,
     car: { x: i.car.x, z: i.car.z, y: i.car.y, heading: i.car.heading, speed: i.car.speed, grounded: i.car.grounded, hits: i.car.hits, personBumps: i.car.personBumps },
     onFoot: i.onFoot ? { x: i.onFoot.x, z: i.onFoot.z, y: i.onFoot.y, heading: i.onFoot.heading } : null,
     route: { s: i.routeMetres, length: i.routeLength, cross: i.crossTrack }, waitingFor: i.waitingFor, finished: i.finished,
@@ -590,7 +651,7 @@ pt.view = () => {
       booking: i.booking && { pickup: i.booking.pickup, drop: i.booking.drop, pickupPoint: i.booking.pickupPoint, dropPoint: i.booking.dropPoint }, passenger: i.passenger?.state ?? null },
     earnings: withoutLoopPay(i.earnings, loopPay), receipt: i.lastReceipt,
     race: { phase: r.phase, course: r.course.id, level: r.course.level ?? 0, finish: r.course.finish, s: r.player.best, seconds: r.raceSeconds, races: r.races, wins: r.wins, losses: r.losses, winner: r.winner, how: r.how,
-      result: r.field.result, order: r.field.order, respawns: r.m3.respawns, help: Boolean(r.m3.help?.offer), tune: Boolean(r.raceTune), locked: r.locked, brakesHeld: r.brakesHeld, notice: r.notice, banner: r.banner,
+      result: r.field.result, order: r.field.order, respawns: r.m3.respawns, rockets: bot.rockets?.fired ?? 0, help: Boolean(r.m3.help?.offer), tune: Boolean(r.raceTune), locked: r.locked, brakesHeld: r.brakesHeld, notice: r.notice, banner: r.banner,
       worldHold: r.worldHold, views: r.field.views?.length ?? 0, viewsLoaded: (r.field.views ?? []).filter((v) => v.loaded).length, menu: r.field.menu, deltaCents: r.deltaCents },
     autopilot: i.autopilot, autopilotEnded: i.autopilotEnded, waterCrash: i.waterCrash?.phase ?? null,
     cityLoad: { settled: i.cityLoad.settled, tiles: i.cityLoad.drawn.length, missing: i.cityLoad.landmarksMissing },

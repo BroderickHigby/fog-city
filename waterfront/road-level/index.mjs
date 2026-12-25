@@ -19,7 +19,7 @@ const sources = new WeakMap();
 export const levelSource = field => sources.get(field);
 export const isLevelled = id => tiles().has(id) || gradesTile(id);
 export const tileIdAt = (x, z) => 't' + Math.floor(x / 500) + '_' + Math.floor(z / 500);
-export const stats = { laid: 0, ms: 0 };
+export const stats = { laid: 0, again: 0, ms: 0 };
 
 /** The ground as shipped, under the grades of single places (the drawn mesh was made on it). */
 export function shippedGround(ground) {
@@ -28,6 +28,20 @@ export function shippedGround(ground) {
     if (!next) return g;
     g = next;
   }
+}
+
+// The drawn and the driven world lay the same tiles, one soon after the other: the second takes the heights of the first
+// (its own copy: a race course grades the driven ground further). Only for the same streets on the same ground.
+const LAID = 40, laid = new Map(), laidKey = ground => ground.x0 + ',' + ground.z0;
+function laidBefore(list, ground) {
+  const one = laid.get(laidKey(ground)), old = one?.ground;
+  if (!one || one.list !== list || old.nx !== ground.nx || old.cellSizeM !== ground.cellSizeM) return null;
+  for (let j = 0; j < one.from.length; j++) if (one.from[j] !== ground.heights[j]) return null;
+  return one;
+}
+function keepLaid(list, ground, heights, sizes, share) {
+  if (laid.size >= LAID) laid.delete(laid.keys().next().value);
+  laid.set(laidKey(ground), { list, ground: { nx: ground.nx, cellSizeM: ground.cellSizeM }, from: ground.heights.slice(), heights: heights.slice(), sizes: sizes.slice(), share });
 }
 
 /**
@@ -43,16 +57,26 @@ export function levelTile(tile, shipped = null) {
   const original = shippedGround(shipped ?? ground), M = Math.min(LEVEL_M, ground.cellSizeM), fine = M < LEVEL_M;
   const n = 500 / M + 1, step = ground.cellSizeM / M;
   const field = { x0: ground.x0, z0: ground.z0, cellSizeM: M, nx: n, nz: n, sizes: null };
+  // (base: the original's heights on this lattice, once `changed` was asked for; share: surface.mjs levelHeights, once the heights were)
+  const source = { original, base: null, share: null, from: ground };
   lazy(field, 'heights', () => {
-    const t = performance.now();
-    const { heights, sizes } = levelHeights(list, ground.x0 / 500, ground.z0 / 500, (x, z) => heightOnField(ground, x, z));
+    const t = performance.now(), known = !fine && laidBefore(list, ground);
+    if (known) {
+      field.sizes = known.sizes.slice();
+      source.share = known.share;
+      stats.again++;
+      return known.heights.slice();
+    }
+    const { heights, sizes, share } = levelHeights(list, ground.x0 / 500, ground.z0 / 500, (x, z) => heightOnField(ground, x, z));
     if (fine) {
       const at = 500 / LEVEL_M + 1, x = i => ground.x0 + i * LEVEL_M, z = k => ground.z0 + k * LEVEL_M;
       const change = { x0: ground.x0, z0: ground.z0, cellSizeM: LEVEL_M, nx: at, nz: at, heights: heights.map((h, j) => h - heightOnField(ground, x(j % at), z(Math.floor(j / at)))) };
       return Array.from(ground.heights, (h, j) => { const px = ground.x0 + j % n * M, pz = ground.z0 + Math.floor(j / n) * M; return h + (1 - bryantShare(px, pz)) * heightOnField(change, px, pz); });
     }
     keepSmallNodes(gradeHighway(tile.tileId, heights, ground.x0, ground.z0, n, M), n, sizes); // (cut and fill beside the highway)
+    source.share = share;
     field.sizes = sizes; // (surface.mjs flatten: how large the drawn triangles may be)
+    keepLaid(list, ground, heights, sizes, share);
     stats.laid++; stats.ms += performance.now() - t;
     return heights;
   });
@@ -69,11 +93,10 @@ export function levelTile(tile, shipped = null) {
     field.neverSea = !ground.surveyedWater;
     field.surveyedWater = (x, z) => ground.surveyedWater?.(x, z) ?? (ground.water[cell(z, ground.z0, ground.nz) * ground.nx + cell(x, ground.x0, ground.nx)] === 1 ? null : false);
   } else if (ground.surveyedWater) field.surveyedWater = ground.surveyedWater;
-  const source = { original };
   lazy(source, 'changed', () => {
-    const changed = new Set(), cells = original.nx - 1, per = original.cellSizeM / M, h = field.heights;
+    const changed = new Set(), cells = original.nx - 1, per = original.cellSizeM / M, h = field.heights, base = source.base = new Float64Array(n * n);
     for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) {
-      if (Math.abs(h[k * n + i] - heightOnField(original, field.x0 + i * M, field.z0 + k * M)) < .002) continue;
+      if (Math.abs(h[k * n + i] - (base[k * n + i] = heightOnField(original, field.x0 + i * M, field.z0 + k * M))) < .002) continue;
       for (const a of [Math.ceil(i / per) - 1, Math.floor(i / per)]) for (const b of [Math.ceil(k / per) - 1, Math.floor(k / per)]) if (a >= 0 && b >= 0 && a < cells && b < cells) changed.add(b * cells + a);
     }
     return changed;
@@ -88,7 +111,12 @@ export function keepSmallWhere(field, more) {
   Object.defineProperty(field, 'checked', { value: true });
   const { heights, sizes, nx, x0, z0 } = field;
   if (!sizes) return true;
-  const nodes = heights.map((h, j) => Math.abs(more(x0 + j % nx * LEVEL_M, z0 + Math.floor(j / nx) * LEVEL_M, h) - h) < 1e-4 ? 0 : 1);
+  const authored = new Float64Array(nx * nx), nodes = new Uint8Array(nx * nx);
+  for (let j = 0; j < nodes.length; j++) {
+    const h = heights[j], y = authored[j] = more(x0 + j % nx * LEVEL_M, z0 + Math.floor(j / nx) * LEVEL_M, h);
+    if (Math.abs(y - h) >= 1e-4) nodes[j] = 1;
+  }
+  Object.defineProperty(field, 'authored', { value: { by: more, heights: authored } }); // (city/terrain.js conformField needs them next)
   keepSmallNodes(nodes, nx, sizes);
   return true;
 }

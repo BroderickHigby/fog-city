@@ -10,6 +10,7 @@ import { unstick } from '../kerb-physics.mjs';
 import { BRISK_TOUR, QUICK_NOS, QUICK_ROAD } from './tune.mjs';
 
 import { CAR } from '../../src/sim/car.ts';
+import { ROOF_STEP_M, surfaceHeight } from '../../src/sim/world.ts';
 
 const IDLE = Object.freeze({ throttle: 0, steer: 0, brake: 0, actions: 0 });
 /** A contact's body is heavy (a car, a post) when it changes the car's velocity by this share of the closing speed. */
@@ -19,7 +20,7 @@ const HEAVY = .3;
  * The tyre contact the sim drives with this tick.
  *  manual     the player drives the car by hand (driver mode, not in a door sequence)
  *  tour       Ride along's driver has the wheel
- *  handbrake  the hand brake is held (Space, gamepad RB over half, the touch Drift button)
+ *  handbrake  the hand brake is held (Space, gamepad B or RB, the touch Drift button)
  *  nos        a NOS burst outside a race: 1, or 2 in its first hard push (street-nos.mjs)
  *  kickdown   the older kickdown tune of the sports cars (no more top speed on the quick car)
  *  ride       the sports car or street family car being driven (main.js riding.view), or null
@@ -84,6 +85,11 @@ export function holdStanding(car, input, limits, traction, dt) {
   return { ...car, lateral: Math.sign(car.lateral) * Math.max(0, Math.abs(car.lateral) - less) };
 }
 
+/** The player's car slides past a corner it catches by at most this much sideways, m (reference-driving.ts `slip`): a third of its width. */
+const SLIP_M = .6;
+/** What the player's car feels of a blow with another car, and how much harder that one is thrown (reference-driving.ts `plow`). */
+const PLOW = Object.freeze({ felt: .3, throws: 1.35, aside: .15 });
+
 /**
  * The car and its springs one tick on: the sim's car step with these limits, then soft-ground
  * drag and the suspension. Returns { car, suspension, advanced } (`advanced`: the sim's car
@@ -91,21 +97,44 @@ export function holdStanding(car, input, limits, traction, dt) {
  * The crash (suspension.mjs TUMBLE): a big hit this tick starts a tumble; while the car tumbles
  * the controls do nothing (the tyres hold nothing either: the suspension gives them no load).
  */
-export function stepCarBody({ world, car, input, obstacles = [], contacts = [], suspension, dimensions, limits, roadFeel, tireHeight, dt, player = false, rideSurface = undefined }) {
+export function stepCarBody({ world, car, input, obstacles = [], contacts = [], suspension, dimensions, limits, roadFeel, tireHeight, dt, player = false, wild = player, wrecked = false, rideSurface = undefined }) {
   // (`player`: the car the player drives. In a race too it takes a car hit as its own change of speed and rights
   // itself where it lies, as outside a race (owner, 2026-12-04: "we shouldn't be so quick to press reset if you hit
   // a car"); the rivals keep the closing speed and the put-back on the course line.)
+  // (`wild`: that car slips past corners, flies crooked, lands heavy and rolls as a whole body. The small phone race turns
+  // it off: it throws its cars by itself.)
   const raceRules = Boolean(limits?.race) && !player;
   const before = car;
   const controls = suspension.tumble ? IDLE : roadInput(car, input, limits);
-  const advanced = holdStanding(advanceCab(world, car, controls, obstacles, contacts, Math.min(1, suspension.traction), dimensions, limits, rideSurface), controls, limits, suspension.traction, dt);
-  const stepped = stepCurb(rollingResistance(advanced, roadFeel, dt), suspension, tireHeight, dt, before);
+  const advanced = holdStanding(advanceCab(world, car, controls, obstacles, contacts, Math.min(1, suspension.traction), dimensions, wild && limits ? { ...limits, slip: SLIP_M, plow: PLOW } : limits, rideSurface), controls, limits, suspension.traction, dt);
+  // (the ground itself, for the flight, the landing and a rollover: a truck's ramp too)
+  const ground = (x, z) => { const h = surfaceHeight(world, x, z, car.y + ROOF_STEP_M); return rideSurface ? rideSurface({ h, slopeF: 0, slopeR: 0 }, x, z, car.heading, car.y).h : h; };
+  const stepped = stepCurb(rollingResistance(advanced, roadFeel, dt), suspension, tireHeight, dt, before, player && !wild ? null : { ground, player: wild, wrecked, closed: Boolean(dimensions) });
   // (never stuck on a kerb: kerb-physics.mjs unstick)
   const next = unstick(stepped.car, stepped.suspension, input, dt);
   let springs = crashed(next.suspension, before, advanced, contacts, raceRules);
   // (a race car on its side or roof is put back on the course, not righted where it lies: suspension.mjs TUMBLE)
   if (raceRules && springs.tumble && !springs.tumble.putBack) springs = { ...springs, tumble: { ...springs.tumble, putBack: true } };
   return { car: next.car, suspension: springs, advanced };
+}
+
+/** Dry pavement under all four wheels. */
+const PAVEMENT = Object.freeze({ grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels: Object.freeze(['pavement', 'pavement', 'pavement', 'pavement']) });
+/** Ticks until a car that was just put down stands still. Its springs swing longest where the street leans most to one side: on
+ *  Market Street's grid 45 left a roll of .05 degrees to come, 70 leave .01. (23 cars: 20 ms on a slow computer.) */
+const REST_TICKS = 70;
+/**
+ * A car that was just put down, at rest: leaning as its street leans, its springs still. makeCar puts it down flat, at the
+ * height of the street under its middle, and in the game it would then drop and roll onto its springs for half a second:
+ * 24 cars at once at the start of a race, in full view (the owner, 2026-12-24: they bounce around too much).
+ */
+export function standStill({ world, car, suspension, tireHeight = () => 0, dt = 1 / 60 }) {
+  const input = { throttle: 0, steer: 0, brake: 1, actions: 0 };
+  let c = car, susp = suspension;
+  for (let i = 0; i < REST_TICKS; i++) {
+    ({ car: c, suspension: susp } = stepCarBody({ world, car: c, input, suspension: susp, limits: carLimits(c, susp, PAVEMENT.wheels, 0), roadFeel: PAVEMENT, tireHeight, dt }));
+  }
+  return { car: { ...c, x: car.x, z: car.z, heading: car.heading }, suspension: susp };
 }
 
 /** True when every number of a car's place and motion is a number (main.js: one that is not stops the sound, the picture and the game). */
@@ -122,7 +151,7 @@ export function hitClosing(before, advanced, contacts = [], race = false) {
   // a little more. A wall takes nothing and gives back a little, so it counts in full, as before.
   // A race keeps the closing speed: its flips stay as they were, for the leaderboard.)
   for (const k of contacts) {
-    const dv = Math.hypot((k.j ?? 0) * (k.nx ?? 0) + (k.jt ?? 0) * (k.tx ?? 0), (k.j ?? 0) * (k.nz ?? 0) + (k.jt ?? 0) * (k.tz ?? 0)) / CAR.mass;
+    const dv = Math.hypot((k.j ?? 0) * (k.nx ?? 0) + (k.jt ?? 0) * (k.tx ?? 0), (k.j ?? 0) * (k.nz ?? 0) + (k.jt ?? 0) * (k.tz ?? 0)) / CAR.mass * (k.felt ?? 1);
     if (!k.person && dv >= HEAVY * (k.speed ?? 0)) closing = Math.max(closing, race ? k.speed ?? 0 : Math.min(k.speed ?? 0, dv));
   }
   return closing;

@@ -2,6 +2,8 @@
 // lane, and a car that drives each line from end to end.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import * as THREE from 'three';
+import { runSteps } from '../air-perf/steps.mjs';
 import { loadRaceCity } from '../race/field-table.mjs';
 import { CAR, makeCar, stepCar } from '../../src/sim/car.ts';
 import { NEUTRAL_INPUT } from '../../src/sim/contract.ts';
@@ -9,6 +11,8 @@ import { blocksBand, circleBlocked, meshGroundHeight, nearbyBuildings, pointInPo
 import { LIMIT } from '../city-surfaces/road-level.mjs';
 import { DECK, TUNNEL, highwayLevel, highwayLines, highwayWalls, onLevel } from './index.mjs';
 import { lineCrossings, shape, streetCrossings } from './check.mjs';
+import { LINES } from './lines.mjs';
+import { highwaySteps } from './view.js';
 import { CLEAR_M, DECK_M, DIPS, PLAN } from './plan.mjs';
 
 const { world, roads } = await loadRaceCity(), lines = highwayLines(), ground = (x, z) => meshGroundHeight(world, x, z);
@@ -118,4 +122,18 @@ test('what stands on Lincoln Boulevard does not stop a car on the ramp above it,
   assert.equal(up({ ...street, y: p[2] }), true, 'a car on the bridge does');
   assert.equal(onLevel({ ...street, y: ground(p[0], p[1]) }, ground), null, 'the street has all of its things');
   assert.equal(onLevel({ x: 0, y: 3, z: 0 }, ground), null);
+});
+
+test('from Marina Boulevard the whole highway is a dozen draws, and near it nothing is missing', () => {
+  const view = runSteps(highwaySteps(new THREE.Scene(), world, { asphalt: new THREE.MeshStandardMaterial() })), camera = new THREE.PerspectiveCamera(60, 1.6, .1, 6000);
+  const shown = (x, z, heading) => {
+    view.update({ x, z }); view.root.updateMatrixWorld(true);
+    camera.position.set(x, 6, z); camera.lookAt(x + Math.sin(heading) * 100, 6, z - Math.cos(heading) * 100); camera.updateMatrixWorld();
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)), meshes = [];
+    view.root.traverseVisible(o => { if (o.isMesh && frustum.intersectsObject(o)) meshes.push(o.name); });
+    return meshes;
+  };
+  assert.ok(shown(-3900, -1190, 4.6).length <= 14, shown(-3900, -1190, 4.6).join(', '));
+  const [x, z] = LINES[0].at[20];
+  assert.deepEqual([...new Set(shown(x, z, 0).concat(shown(x, z, Math.PI)))].filter(n => /lane-paint|concrete/.test(n)).length, 2);
 });

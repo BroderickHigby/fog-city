@@ -232,6 +232,41 @@ test('no kerb car anywhere in the city stands in another road: not in a junction
   assert.ok(!cars.some((c) => /^c1254[89][12]01L:/.test(c.id)), 'no cars along The Embarcadero median');
 });
 
+test('no curb car anywhere in the city stands in the lanes of a divided street that goes straight over a crossing', () => {
+  // (Van Ness Ave at Broadway, 2026-12-25: the mission's driver kept to his lane at 77 mph and hit a parked sedan in the middle of the crossing)
+  const box = roads.edges.reduce((b, e) => { for (const [x, z] of e.points) { b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], z); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], z); } return b; }, [Infinity, Infinity, -Infinity, -Infinity]);
+  const degree = new Map();
+  for (const e of roads.edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
+  const { cars } = planKerb([box[0] - 1, box[1] - 1, box[2] + 1, box[3] + 1], { roads, rules: new Map(), degree, ground: flat, buildings: [], cameras: [], packed: true });
+  assert.ok(cars.length > 250000, String(cars.length));
+  const cells = new Map(), cell = (x, z) => Math.floor(x / 20) + ',' + Math.floor(z / 20);
+  for (const c of cars) { const k = cell(c.x, c.z); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(c); }
+  // One carriageway goes on as the next: the same name, one way, and the other carriageway goes the same way back.
+  const oneWay = roads.edges.filter((e) => e.oneway && e.name && e.points.length > 2), pairs = new Set(oneWay.map((e) => e.name + e.a + '>' + e.b));
+  const divided = oneWay.filter((e) => pairs.has(e.name + e.b + '>' + e.a));
+  let crossings = 0;
+  const bad = [];
+  for (const e of divided) for (const before of divided) {
+    if (before.b !== e.a || before.name !== e.name || before.a === e.b) continue;
+    const [ax, az] = before.points.at(-2), [bx, bz] = e.points[1], l = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / l, uz = (bz - az) / l;
+    const [px, pz] = before.points.at(-3), [nx, nz] = e.points[2];
+    if ((ax - px) * ux + (az - pz) * uz < 0.88 * Math.hypot(ax - px, az - pz) || (nx - bx) * ux + (nz - bz) * uz < 0.88 * Math.hypot(nx - bx, nz - bz)) continue; // (it turns here)
+    crossings++;
+    // (the middle of each of its lanes, and a car's half width beside it)
+    const lanes = Math.max(1, e.lanes ?? 1), w = Math.min(3.5, Math.min(before.widthM, e.widthM) / lanes);
+    for (let lane = 0; lane < lanes; lane++) for (let s = 0; s <= l; s += 1) {
+      const d = (lane + 0.5 - lanes / 2) * w, x = ax + ux * s - uz * d, z = az + uz * s + ux * d;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const c of cells.get(cell(x + i * 20, z + j * 20)) ?? []) {
+        const fx = Math.sin(c.angle), fz = Math.cos(c.angle), dx = x - c.x, dz = z - c.z;
+        if (Math.abs(dx * fx + dz * fz) < c.half && Math.abs(dx * fz - dz * fx) < c.r + 0.4) bad.push(`${c.id} (${c.x.toFixed(0)}, ${c.z.toFixed(0)}) ${e.name}`);
+      }
+    }
+  }
+  assert.ok(crossings > 800, String(crossings));
+  assert.deepEqual([...new Set(bad)], []);
+  assert.ok(!cars.some((c) => Math.hypot(c.x + 2628.3, c.z + 19.9) < 3), 'Van Ness Ave at Broadway');
+});
+
 test('no kerb car anywhere in the city stands across its own street\'s lane on the inside of a bend', async () => {
   // (2026-12-04: Ride Along's driver, turning off Marina Blvd down Avila St on its first fare from the Marina
   // start, met a parked hatch end on. Avila St's line swings 43 degrees 17 m short of the junction, and
@@ -407,6 +442,38 @@ test('a kerb car keeps its detailed form to 150 m and more; the far form is the 
     // (the cost of holding it further: a detailed car stays a few hundred triangles)
     assert.ok(near <= 400, `${t.id}: ${near} triangles`);
   }
+});
+
+test('behind the loading poster the pieces are chosen from where the game opens, not from 10 m beside it', async t => {
+  const T = await import('three');
+  const { createStreetLife, RANGES } = await import('./index.js');
+  const { phase } = await import('../air-perf/ready.js');
+  t.after(() => { phase.settling = false; });
+  const scene = new T.Scene(), life = createStreetLife(scene, { roads, ground: () => 0, distanceBodies: Promise.resolve(null) });
+  t.after(() => life.dispose());
+  await life.loaded;
+  const geometry = new T.BufferGeometry();
+  geometry.userData.fcBuildings = [];
+  life.prepare('t-8_4', geometry, new T.Matrix4(), scene, new Map());
+  const camera = { position: new T.Vector3(-3750, 5, 2250), getWorldDirection: (v) => v.set(0, 0, -1) };
+  life.update(camera);
+  const cars = life.standingCars([-4000, 2000, -3500, 2500]);
+  const at = (x) => cars.filter((c) => Math.hypot(c.x - x, c.y - 5, c.z - 2250) < RANGES.carFar).length;
+  // Two places 2 m apart from which another number of the block's cars is near enough to be drawn.
+  let x = -3750;
+  while (at(x) === at(x + 2) && x < -2500) x++;
+  assert.notEqual(at(x), at(x + 2));
+  const drawnAfter = (settling) => {
+    phase.settling = false;
+    camera.position.x = x - 50; life.update(camera);
+    camera.position.x = x; life.update(camera);
+    assert.equal(life.info().shown.cars, at(x));
+    phase.settling = settling;
+    camera.position.x = x + 2; life.update(camera);
+    return life.info().shown.cars;
+  };
+  assert.equal(drawnAfter(true), at(x + 2), 'the poster waits: chosen again');
+  assert.equal(drawnAfter(false), at(x), 'on the road: every 10 m is enough');
 });
 
 test('a walker stays on a wagon roof while its detailed model loads', async t => {

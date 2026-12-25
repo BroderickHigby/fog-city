@@ -4,8 +4,8 @@
 // districts, landmark models, their textures and their shader programs keep arriving (about 5 s more at CPU
 // x1 and 15 s at x3). A drive that begins in that time runs at a few frames a second. A race start moves
 // the player to the grid of the nearest course, where nothing is built yet. So:
-//   - `phase.settling` is true while the game waits for the city (the menu before the city is complete, a
-//     race start's dark screen). The budgets that spread work over frames (texture uploads, far cells,
+//   - `phase.settling` is true while the game waits for the city (the menu before the city is complete, the
+//     loading picture: ../menu-starts/curtain.mjs). The budgets that spread work over frames (texture uploads, far cells,
 //     queued districts, first use of a shader program) are wide then, so the wait is short. In play they
 //     are narrow, so a frame stays short.
 //   - createReadiness({ busy }) says when nothing is arriving: busy() returns a short reason or null, and
@@ -13,15 +13,17 @@
 //   - createStartHold({ ready, now }) keeps a start that was pressed early: ask(choice) is true when the
 //     start may happen now; else the choice is kept, and take() hands it back when the city is ready or
 //     after MAX_HOLD_MS (the game never waits for ever on one file).
-// Off with ?readyHold=0, ?trailer=, ?quality=cinema, ?perf, ?view= and review cameras (see readyHoldAllowed).
+// Off with ?readyHold=0, ?trailer=, ?quality=cinema, ?perf and review cameras (see readyHoldAllowed).
 import { pageQuality } from '../load-time/quality.js';
 
 export const QUIET_MS = 350;
+/** Reasons that the pictures themselves bring to an end: nothing new arrives with them, so the quiet time goes on. */
+const OWN = new Set(['shaders', 'view', 'programs']);
 export const MAX_HOLD_MS = 25000;
-export const MAX_RACE_HOLD_MS = 12000;
 
-/** The one switch the budgets read (texture-gate.js, shader-gate.js, start-queue.js, src/render/far-layer.ts). */
-export const phase = (globalThis.__fcAirPhase ??= { settling: false, scale: 1 });
+/** The one switch the budgets read (texture-gate.js, shader-gate.js, start-queue.js, src/render/far-layer.ts).
+ *  `place` counts how often the player was put in another part of the city behind the loading picture (main.js). */
+export const phase = (globalThis.__fcAirPhase ??= { settling: false, scale: 1, place: 0 });
 // (?buildSteps=0, for measurements: a district or a street tile is built in one go, as before 2026-12-24)
 if (new URLSearchParams(globalThis.location?.search ?? '').get('buildSteps') === '0') phase.whole = true;
 // (?settleScale=x scales every settle budget, for runs that weigh a smooth menu against a short wait)
@@ -49,6 +51,8 @@ export function createStretch({ baseMs = STRETCH_BASE_MS, max = STRETCH_MAX, fra
   return {
     /** Loading work done inside a play budget since the last frame (ms). */
     spend(ms) { if (ms > 0) spent += ms; },
+    /** What a frame's own drawing takes now (ms): the middle one of the last three, so one long frame does not count. */
+    drawMs() { return recent.length < 3 ? 0 : recent.slice(-3).sort((a, b) => a - b)[1]; },
     /** Once per frame, with the time since the last frame (ms). Returns the stretch for the next frame. */
     frame(intervalMs) {
       const draw = Math.max(0, intervalMs - spent);
@@ -61,6 +65,7 @@ export function createStretch({ baseMs = STRETCH_BASE_MS, max = STRETCH_MAX, fra
   };
 }
 phase.stretch = 1;
+phase.drawMs = 0; // (createStretch drawMs: the start queue's budget for the rest of the city)
 phase.spend = () => {};
 if (typeof requestAnimationFrame === 'function' && typeof location !== 'undefined' && new URLSearchParams(location.search).get('loadStretch') !== '0') {
   const meter = createStretch();
@@ -68,7 +73,7 @@ if (typeof requestAnimationFrame === 'function' && typeof location !== 'undefine
   let last = 0;
   const tick = (t) => {
     requestAnimationFrame(tick);
-    if (last) phase.stretch = meter.frame(t - last);
+    if (last) { phase.stretch = meter.frame(t - last); phase.drawMs = meter.drawMs(); }
     last = t;
   };
   requestAnimationFrame(tick);
@@ -76,9 +81,10 @@ if (typeof requestAnimationFrame === 'function' && typeof location !== 'undefine
 
 export function readyHoldAllowed(params) {
   if (params.get('readyHold') === '0' || params.has('trailer') || pageQuality.cinema) return false;
-  if (params.get('readyHold') === '1') return true;
-  // (?perf and ?view: the repo's QA scripts click a start and expect it at once; ?readyHold=1 keeps the hold for runs)
-  for (const key of ['sight', 'photo', 'reviewCamera', 'buildingId', 'postcard', 'perf', 'view']) if (params.has(key)) return false;
+  // (?perf: the repo's QA scripts click a start and expect it at once. ?readyHold=player keeps the hold as a player has it;
+  // ?readyHold=1 waits for every part within DRIVE_NEAR_M too, so that a measurement begins with a built city)
+  if (['1', 'player'].includes(params.get('readyHold'))) return true;
+  for (const key of ['sight', 'photo', 'reviewCamera', 'buildingId', 'postcard', 'perf']) if (params.has(key)) return false;
   return params.get('fly') !== '1';
 }
 
@@ -93,16 +99,16 @@ export function createReadiness({ busy, quietMs = QUIET_MS, now = () => performa
   let quietSince = null, last = 'start', quiet = quietMs;
   const log = []; // (the reasons the city waited for, with the time each began: info() for runs and tests)
   return {
-    /** Call once per frame. True once nothing has been arriving for quietMs. */
+    /** Call once per frame. True once nothing has been arriving for quietMs, and nothing is waited for. */
     check() {
       const t = now();
       let why = null;
       try { why = busy() || null; } catch { why = null; }
       if (why !== last && log.length < 200) log.push([Math.round(t), why]);
       last = why;
-      if (why) { quietSince = null; return false; }
+      if (why && !OWN.has(why)) { quietSince = null; return false; }
       quietSince ??= t;
-      return t - quietSince >= quiet;
+      return !why && t - quietSince >= quiet;
     },
     /** What the city was waiting for at the last check (null: nothing). */
     get waitingFor() { return last; },

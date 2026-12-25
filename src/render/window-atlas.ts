@@ -30,7 +30,8 @@ export const WINDOW_ATLAS_GLASS_TRANSMISSION = 0.85;
 export const WINDOW_ATLAS_STEPS = 6;
 
 type BuildingMaterials = Pick<SharedMaterials, "building" | "buildingFlat">;
-type BytesProvider = (path: string) => Promise<Uint8Array>;
+/** A Blob is a small copy of the sheet: it is worn as it is, and changed for the whole one later (waterfront/load-time/small-pictures.mjs). */
+type BytesProvider = (path: string) => Promise<Uint8Array | Blob>;
 type Atlas = { day: THREE.Texture; night: THREE.Texture; depth: THREE.Texture | null };
 
 export interface WindowAtlasResult { loaded: boolean; disposed: boolean; }
@@ -41,7 +42,16 @@ export interface WindowAtlas {
   dispose(): void;
 }
 
-const PARS = (steps: number, cellPx: number) => /* glsl */ `
+/**
+ * FC_ATLAS_CELL_PX: a room's side on the sheet. FC_ATLAS_MEAN_LOD: the mip level where a room is one texel, its mean colour.
+ * cellPx null: read from the sheets that are worn now (a small copy of a sheet can come first).
+ */
+const CELL = (cellPx: number | null) => cellPx === null ? /* glsl */ `
+#define FC_ATLAS_CELL_PX ( float( textureSize( fcWindowDay, 0 ).x ) / FC_ATLAS_CELLS )
+#define FC_ATLAS_MEAN_LOD log2( float( textureSize( fcWindowNight, 0 ).x ) / FC_ATLAS_CELLS )` : /* glsl */ `
+const float FC_ATLAS_CELL_PX = ${cellPx.toFixed(1)};
+const float FC_ATLAS_MEAN_LOD = ${Math.log2(cellPx).toFixed(1)};`;
+const PARS = (steps: number, cellPx: number | null) => /* glsl */ `
 #define FC_HAS_WINDOW_ATLAS
 #define FC_WINDOW_ATLAS_STEPS ${steps}
 uniform sampler2D fcWindowDay;
@@ -54,9 +64,7 @@ vec3 fcAtlasNight = vec3( 0.0 );
 vec3 fcAtlasSpill = vec3( 0.0 );
 float fcAtlasMix = 0.0;
 float fcAtlasOn = 0.0;
-const float FC_ATLAS_CELLS = 8.0;
-const float FC_ATLAS_CELL_PX = ${cellPx.toFixed(1)};
-const float FC_ATLAS_MEAN_LOD = ${Math.log2(cellPx).toFixed(1)};   // one texel per cell: the cell's mean colour
+const float FC_ATLAS_CELLS = 8.0;${CELL(cellPx)}
 const float FC_ATLAS_GUARD = 0.0625;          // 16 px of a 256 px cell on every side
 const float FC_ATLAS_TRANSMISSION = ${WINDOW_ATLAS_GLASS_TRANSMISSION.toFixed(3)};
 const vec2 FC_ATLAS_EYE = vec2( 0.0, -0.147 ); // tangent of the baked view: the eye is 1.10 m below the window centre at 7.5 m
@@ -158,7 +166,7 @@ export const WINDOW_ATLAS_ANCHORS = {
  * anchor line is present exactly as written: a half-applied edit would leave an undeclared name and the
  * building shader would not compile. Pure, so a unit test can run it on the real shader text.
  */
-export function patchWindowAtlasShader(src: string, steps: number, cellPx: number): string | null {
+export function patchWindowAtlasShader(src: string, steps: number, cellPx: number | null): string | null {
   const a = WINDOW_ATLAS_ANCHORS;
   for (const anchor of Object.values(a)) if (!src.includes(anchor)) return null;
   const out = src
@@ -176,14 +184,13 @@ export function patchWindowAtlasShader(src: string, steps: number, cellPx: numbe
   return out;
 }
 
-function install(material: THREE.MeshStandardMaterial, atlas: Atlas, steps: number): (() => void) | null {
+function install(material: THREE.MeshStandardMaterial, atlas: Atlas, steps: number, cellPx: number | null): (() => void) | null {
   const before = material.onBeforeCompile;
   const cache = material.customProgramCacheKey;
   // A lit room averages WINDOW_ATLAS_LIT_LUMINANCE before fcLit: lamps and shades clip to white, walls,
   // shelves and pictures stay readable under ACES. Far windows show the cell mean at the same level.
   const litMean = WINDOW_ATLAS_NIGHT_LIT_MEAN;
   const gain = WINDOW_ATLAS_LIT_LUMINANCE / (0.2126 * litMean[0] + 0.7152 * litMean[1] + 0.0722 * litMean[2]);
-  const cellPx = (atlas.day.image as { width: number }).width / 8;
   const useSteps = atlas.depth ? steps : 0;
   let warned = false;
   const compile: THREE.Material["onBeforeCompile"] = function (this: THREE.MeshStandardMaterial, shader, renderer) {
@@ -199,7 +206,7 @@ function install(material: THREE.MeshStandardMaterial, atlas: Atlas, steps: numb
     });
     shader.fragmentShader = patched;
   };
-  const key = () => `${cache.call(material)}|fc:window-atlas:v6:${useSteps}:${cellPx}`;
+  const key = () => `${cache.call(material)}|fc:window-atlas:v7:${useSteps}:${cellPx}`;
   material.onBeforeCompile = compile;
   material.customProgramCacheKey = key;
   material.needsUpdate = true;
@@ -217,10 +224,10 @@ function release(texture: THREE.Texture): void {
   image?.close?.();
 }
 
-async function sheet(bytes: Uint8Array, colour: boolean, anisotropy: number): Promise<THREE.Texture> {
+async function sheet(bytes: Uint8Array | Blob, colour: boolean, anisotropy: number): Promise<THREE.Texture> {
   // colour false = the depth sheet: one channel, uploaded as R8 (a quarter of the memory of RGBA8).
-  if (bytes.byteLength === 0 || bytes.byteLength > 6_000_000) throw new Error("Window atlas size is invalid");
-  const blob = new Blob([bytes as BlobPart], { type: "image/webp" });
+  const blob = bytes instanceof Blob ? bytes : new Blob([bytes as BlobPart], { type: "image/webp" });
+  if (blob.size === 0 || blob.size > 6_000_000) throw new Error("Window atlas size is invalid");
   let texture: THREE.Texture;
   if (typeof createImageBitmap === "function") {
     const bitmap = await createImageBitmap(blob, { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" });
@@ -274,8 +281,9 @@ export function loadWindowAtlas(
     }
     owned.push(...textures);
     const atlas: Atlas = { day: textures[0]!, night: textures[1]!, depth: textures[2] ?? null };
+    const cellPx = low ? (atlas.day.image as { width: number }).width / 8 : null; // (a phone decodes its sheets smaller, and keeps that size)
     for (const material of [materials.building, materials.buildingFlat]) {
-      const undo = install(material, atlas, steps);
+      const undo = install(material, atlas, steps, cellPx);
       if (undo) restore.push(undo);
     }
     state = "ready";

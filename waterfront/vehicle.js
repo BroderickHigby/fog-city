@@ -8,11 +8,13 @@ import { createDriverDoor } from './driver-door/index.js';
 import { createTaxiLighting } from './taxi-lighting/index.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { wheelSteer, wheelRollSpeed } from './tire-feedback.mjs';
-import { placeCabShadow, SHADOW_WIDTH, SHADOW_LENGTH } from './cab-shadow.mjs';
+import { placeCabShadow, thrownHeight, SHADOW_WIDTH, SHADOW_LENGTH } from './cab-shadow.mjs';
 import { wheelTravel } from './driving-pose.mjs';
 import { finishGlass } from './cab-glass.js';
 import { SCUFFS, scuffUniforms, streetShine } from './car-finish/street-shine.js';
 import { createScuffs } from './car-finish/scuffs.mjs';
+import { createDents } from './wrecks/dents.mjs';
+import { dentPaint, dentUniforms, setDents } from './wrecks/dent-shader.js';
 import { fitHeadlight } from './taxi-lighting/lens.js';
 import { setShadeWeather, skyShadeOn, skyShadeQuad } from './car-finish/sky-shade.mjs';
 import { headPools, setOwnPool, setPoolWeather } from './night-lights/head-pools.mjs';
@@ -22,24 +24,17 @@ import openCabUrl from './assets/cab/cab-cross-open-web.glb?url';
 import cabUrl from './assets/cab/cab.glb?url';
 import * as T from 'three';
 import { createGltfLoader } from '../src/render/gltf-loader.ts';
-import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import reflectionUrl from './assets/urban_street_01_512.hdr?url';
+import { streetReflection } from './load-time/street-mirror.mjs';
+import reflectionUrl from './phone-race/looks/reflection.webp?url';
 import contactShadowUrl from './assets/cab/cab-contact-shadow.png?url';
 
-// Poly Haven (CC0) street lighting for the cab's paint, glass and chrome.
-// Average in linear HDR before PMREM filtering. Rebuild in assets/ with ImageMagick HDRI:
-// magick urban_street_01_1k.hdr -scale 512x256 -strip urban_street_01_512.hdr
-export const REFLECTION_HDR_URL = reflectionUrl;
+// Poly Haven (CC0) street lighting for the cab's paint, glass and chrome: assets/urban_street_01_512.hdr in a third of its
+// size (load-time/street-mirror.mjs).
+// Average in linear HDR before PMREM filtering. Rebuild in assets/ with ImageMagick HDRI, then run
+// scripts/assets/phone-reflection.py: magick urban_street_01_1k.hdr -scale 512x256 -strip urban_street_01_512.hdr
+export const REFLECTION_URL = reflectionUrl;
+export const addReflection = (renderer) => streetReflection(renderer, REFLECTION_URL);
 
-export async function addReflection(renderer, url = REFLECTION_HDR_URL) {
-  const hdr = await new HDRLoader().loadAsync(url);
-  const generator = new T.PMREMGenerator(renderer),
-    env = generator.fromEquirectangular(hdr);
-
-  hdr.dispose();
-  generator.dispose();
-  return env;
-}
 function taxiSign() {
   // Taper the diffuser toward its crown while retaining the six labeled faces.
   const housing = new T.BoxGeometry(0.68, 0.16, 0.22);
@@ -68,6 +63,8 @@ export const SPORTS_RIDES = {
   'foschia-spider': {
     name: 'Foschia Spider',
     url: new URL('./assets/cab/foschia-spider.glb', import.meta.url).href,
+    // Its driver as a still figure (assets/cab/foschia/phone-driver.mjs), a tenth of the bytes: at the wheel until the one who moves is in.
+    stillDriver: new URL('./assets/cab/foschia-driver.glb', import.meta.url).href,
     bulbs: [[0.48, 0.55, -2.14], [0.63, 0.575, -2.00]], beam: [0.56, 0.56, -2.08],
     chase: { boom: 0.9, rise: 0.7, aim: 1.0 }, eye: 1.08,
     shade: { width: 1.92, length: 4.5, ahead: .21 }, headTop: 1.45,
@@ -130,6 +127,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   scene.add(chassis);
   chassis.add(body);
   const url = ride?.url ?? (convertible ? openCabUrl : cabUrl);
+  const still = ride?.stillDriver ? createGltfLoader(renderer).loadAsync(ride.stillDriver).then((g) => g.scene, () => null) : null;
   const { scene: model, maps } = await loadCabModel(createGltfLoader(renderer), url, openingPack);
   body.add(model);
   const cabNode = model.getObjectByName('cab');
@@ -141,7 +139,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   const interior = createCabInterior(interiorFrame, cabNode.userData.displays, interiorFrame.position);
   // The cluster and taxi meter displays sit where the taxi dashboard is.
   if (ride) interiorFrame.visible = false;
-  const occupants = createOccupants({ assetRoot: CITY_ASSET_ROOT, renderer, cabin, headTop: ride?.headTop });
+  const occupants = createOccupants({ assetRoot: CITY_ASSET_ROOT, renderer, cabin, headTop: ride?.headTop, still: await still });
   let airLift = null;
   body.add(occupants.group);
   const door = model.getObjectByName(cabin.frontRight ? 'door_FR' : 'door_RR');
@@ -161,6 +159,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   const paints = [];
   // Marks a hit leaves in the paint (car-finish/scuffs.mjs; race/index.js adds them), read by the paint's shader.
   const scuffs = body.userData.scuffs = createScuffs(SCUFFS), scuffed = scuffUniforms();
+  // Bent metal from a big crash (wrecks/ adds it).
+  const dents = body.userData.dents = createDents(), dented = dentUniforms();
   // Lamp points come from the model when it carries them (cab.extras.lampPoints, right side, model frame).
   // The old numbers are the fallback, so a cab without them still works. A sports car brings its own.
   const lampPoints = (!ride && convertible && cabNode.userData.lampPoints) || {};
@@ -189,6 +189,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       material.clearcoat = 0.87;
       material.clearcoatRoughness = 0.12;
       if (ride?.paint) Object.assign(material, ride.paint.finish);
+      body.userData.paintColor = () => (material.map ? (ride ? '#d9531c' : '#eceae4') : '#' + material.color.getHexString()); // (for the parts that fly off)
+      dentPaint(material, dented);
       streetShine(material, scuffed, ride?.paint?.street);
     }
     if (material.name === 'glass') finishGlass(material, convertible);
@@ -217,6 +219,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     const radius = ride ? wheel.userData.radius ?? 0.34 : 0.34;
     return { wheel, pivot, radius, rest: pivot.position.clone() };
   });
+  // What bends in a crash and what a wreck can lose (wrecks/index.js).
+  body.userData.wreckage = { model, wheels: wheels.map((w) => w.pivot), doors: ['door_FL', 'door_FR', 'door_RL', 'door_RR'].map((name) => model.getObjectByName(name)).filter(Boolean) };
   const beams = [-1, 1].map(side => {
     // (owner, 2026-12-04: "you also should have brighter headlights". The beams reached 40 m and fell off with the
     // square of the distance: a hot patch at the bumper and nothing at 20 m. Now 90 m, wider, aimed further down
@@ -284,6 +288,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     body,
     cabin,
     ride,
+    /** No roof: a driver in a hurry goes over the side (waterfront/bail). */
+    open: convertible,
     drive: model.getObjectByName('cab').userData.drive ?? null,
     setPaint(color) { for (const material of paints) material.color.set(color); },
     setVisible(visible) { chassis.visible = shadow.visible = visible; },
@@ -352,7 +358,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
         scuffed.fcToCar.value.copy(body.matrixWorld).invert();
       }
       scuffed.fcScuff.value.forEach((v, i) => { const k = scuffs.list[i]; if (k) v.set(k.x, k.y, k.z, k.w); else v.w = 0; });
-      placeCabShadow(shadow, chassis, c, crossingDrop, landingPlane, vehicleSurface?.deckAt, vehicleSurface?.drawLift);
+      setDents(dented, dents, body);
+      placeCabShadow(shadow, chassis, c, crossingDrop, landingPlane, vehicleSurface?.deckAt, vehicleSurface?.drawLift, thrownHeight(susp));
     },
   };
 }

@@ -114,6 +114,11 @@ for (const A of done.values()) if (A.street) { const e = A.street === 'end' ? A.
 
 for (const A of done.values()) if (A.join) { const e = A.join === 'end' ? A.points.length - 1 : 0; for (const w of [A.wallLeft, A.wallRight]) for (let k = 0; k < 9; k++) w[e ? e - k : k] = 0; }
 
+// No barrier on the short ramps at the toll plaza, and none shorter than 20 m.
+for (const A of done.values()) for (const w of [A.wallLeft, A.wallRight]) for (let i = 0, j; i < w.length; i = j) {
+  for (j = i + 1; j < w.length && w[j] === w[i];) j++;
+  if (w[i] && (A.ground || j - i < 4)) w.fill(0, i, j);
+}
 const r = (v, d = 2) => +v.toFixed(d);
 const out = [...done.values()].map(A => ({ id: A.id, name: A.name, main: A.main ? 1 : 0,
   at: A.points.map((p, i) => [r(p[0]), r(p[1]), r(A.y[i]), r(A.left[i], 1), r(A.right[i], 1), r(A.drawLeft[i], 1), r(A.drawRight[i], 1), A.lanes[i], A.kind[i], A.wallLeft[i] + 2 * A.wallRight[i]]) }));

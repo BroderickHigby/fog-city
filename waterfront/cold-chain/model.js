@@ -163,51 +163,6 @@ export function ringGeometry(tone) {
   return merge([part(new T.RingGeometry(2.7, 3.15, 40), tone, { rx: -HALF_PI })]);
 }
 
-/**
- * Where the cargo rides in a cab (`body`: the cab's body group; `model`: its glTF scene in it), in the body's frame:
- * { dough: [x, y, z] (the dash, in the passenger's corner), bricks: [x, y, z] (the rear deck) }. Read
- * once from the model itself, so a sports car's dash and deck work too: the steering wheel's place, the shell's box,
- * and a ray down onto the surface (the glass, and anything over the dash such as a roof, left out).
- */
-export function cargoSpots(body, model) {
-  body.updateWorldMatrix(true, true);
-  const inv = new T.Matrix4().copy(body.matrixWorld).invert();
-  const local = (p) => p.clone().applyMatrix4(inv);
-  const wheelNode = model.getObjectByName('steering_wheel');
-  const wheel = wheelNode ? local(wheelNode.getWorldPosition(new T.Vector3())) : new T.Vector3(-0.37, 1, -0.5);
-  const shell = model.getObjectByName('body') ?? model;
-  const box = new T.Box3(), part = new T.Box3(), m = new T.Matrix4();
-  shell.traverse((o) => {
-    if (!o.isMesh || !o.geometry) return;
-    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
-    part.copy(o.geometry.boundingBox).applyMatrix4(m.multiplyMatrices(inv, o.matrixWorld));
-    box.union(part);
-  });
-  if (box.isEmpty()) box.set(new T.Vector3(-0.95, 0.1, -2.2), new T.Vector3(0.95, 1.5, 2.1));
-  const ray = new T.Raycaster();
-  const down = (x, z, maxY) => {
-    const from = new T.Vector3(x, box.max.y + 1, z).applyMatrix4(body.matrixWorld);
-    const to = new T.Vector3(x, box.min.y, z).applyMatrix4(body.matrixWorld);
-    const dir = to.clone().sub(from);
-    ray.set(from, dir.clone().normalize());
-    ray.far = dir.length();
-    for (const h of ray.intersectObject(model, true)) {
-      if (!h.object.visible || /glass/i.test(h.object.material?.name ?? '')) continue;
-      const y = local(h.point).y;
-      if (y <= maxY) return y;
-    }
-    return null;
-  };
-  // (the jar: on the dash in the passenger's corner, clear of the middle of the windshield in the cabin camera, and
-  // beside the passenger's headrest in the chase camera)
-  const jx = Math.min(-wheel.x + 0.19, box.max.x - 0.36), jz = wheel.z - 0.34;
-  const jy = down(jx, jz, wheel.y + 0.3) ?? wheel.y + 0.04;
-  const dz = box.max.z - 0.42;
-  const dy = down(0, dz, box.max.y) ?? box.max.y - 0.4;
-  const r2 = (v) => Math.round(v * 1000) / 1000;
-  return { dough: [r2(jx), r2(jy), r2(jz)], bricks: [0, r2(dy), r2(dz)], wheel: [r2(wheel.x), r2(wheel.y), r2(wheel.z)], box: [r2(box.min.z), r2(box.max.z), r2(box.max.y)] };
-}
-
 const material = (basic = false) => (basic
   ? new T.MeshBasicMaterial({ vertexColors: true })
   : new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15 }));

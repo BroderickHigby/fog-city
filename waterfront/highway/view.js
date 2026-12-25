@@ -2,23 +2,21 @@
 // near the Presidio (main.js, startQueue.later), in blocks of BLOCK metres so those out of view cost nothing.
 import * as T from 'three';
 import { Builder, rgb } from '../marina-landmarks/geometry.js';
+import { weatherLook } from '../city/surface.js';
 import { wearPaint } from '../city-surfaces/road-paint.js';
 import { meshGroundHeight } from '../../src/sim/world.ts';
 import { DECK, REPLACED, TUNNEL, highwayLines, highwayPillars, highwaysAt } from './index.mjs';
-import { sections } from './sections.mjs';
+import { dressHighway } from './dress.js';
+import { laneLines, sections } from './sections.mjs';
+import { nightLevel } from '../night-lights/plan.mjs';
 import { COVER_M, DECK_M } from './plan.mjs';
 
-const BLOCK = 400, SEEN_M = 2600;
+// (lane lines and the inside of the tunnels are too small to see from NEAR_M away: a far block is its road and its concrete)
+const BLOCK = 800, SEEN_M = 2300, NEAR_M = 500;
 const ASPHALT = rgb('#6f6e6a'), PAINT = { white: rgb('#eceada'), yellow: rgb('#e9b649') };
 const CONCRETE = [rgb('#b9b3a6'), rgb('#b2ac9f'), rgb('#bdb7ab')], UNDER = rgb('#8d887d'), FASCIA = rgb('#a9a396'), WALL = [rgb('#c0b5a2'), rgb('#bbb09d')];
 const TILE = rgb('#d9d6cc'), CEILING = rgb('#83827c'), LAMP = rgb('#fff1d2');
 const RAIL_H = .92, ROOM = 5;
-
-/** Where the lane lines lie on a section: [offset, color, dashed]. */
-export function laneLines(c) {
-  const width = c.left + c.right, lane = Math.min(3.45, (width - .5) / c.lanes), rest = width - lane * c.lanes, first = -c.left + Math.min(1.25, rest * .3);
-  return [[first, 'yellow', false], ...Array.from({ length: c.lanes - 1 }, (_, i) => [first + lane * (i + 1), 'white', true]), [first + lane * c.lanes, 'white', false]];
-}
 
 class Road { // asphalt and paint: positions, colors, uv
   constructor(half) { this.p = []; this.c = []; this.uv = []; this.half = half ? [] : null; this.index = []; }
@@ -90,6 +88,8 @@ function* drawLine(line, block, ground) {
         quad(0, -.02, .02, .1, tint, inn); quad(.02, .1, .14, .34, tint, inn); quad(.14, .34, .2, RAIL_H, tint, inn);
         quad(.2, RAIL_H, .4, RAIL_H, tint, [0, 1, 0]); quad(.4, RAIL_H, .46, -.1, tint, out);
       }
+      // (an open edge has a side: where two roads join at different heights, no grass shows under the higher one)
+      if (!solid && !deck && full(a) && full(b)) quad(0, 0, 0, -.6, FASCIA, out);
       if (deck) quad(.46, solid ? -.05 : 0, .46, -DECK_M, FASCIA, out);
       else if (full(a) && full(b) && solid) {
         // Where the ground stands high behind the barrier, or falls away, a wall holds it.
@@ -131,11 +131,11 @@ function mouth(k, c, dir, ground) { // dir: which way it looks along the road
 }
 
 /** In steps, for the start queue. `asphalt`: the city's own freeway material (city.js). */
-export function* highwaySteps(scene, world, { asphalt, shadows = true } = {}) {
+export function* highwaySteps(scene, world, { asphalt, shadows = true, low = false } = {}) {
   const ground = (x, z) => meshGroundHeight(world, x, z), blocks = new Map();
   const block = (x, z) => {
     const key = Math.floor(x / BLOCK) + ',' + Math.floor(z / BLOCK);
-    if (!blocks.has(key)) blocks.set(key, { x: (Math.floor(x / BLOCK) + .5) * BLOCK, z: (Math.floor(z / BLOCK) + .5) * BLOCK, road: new Road(false), paint: new Road(true), stone: new Builder(), tiles: new Builder(), lamps: new Builder() });
+    if (!blocks.has(key)) blocks.set(key, { x: (Math.floor(x / BLOCK) + .5) * BLOCK, z: (Math.floor(z / BLOCK) + .5) * BLOCK, road: new Road(false), paint: new Road(true), stone: new Builder(), tiles: new Builder(), lamps: new Builder(), heads: new Builder(), pools: { p: [], c: [], index: [] } });
     return blocks.get(key);
   };
   for (const line of highwayLines()) { yield* drawLine(line, block, ground); yield; }
@@ -147,29 +147,48 @@ export function* highwaySteps(scene, world, { asphalt, shadows = true } = {}) {
     k.stone.extrude(ring(1), (p, q, t) => { const w = .85 + .75 * t; return [x + c * p * .95 - s * q * w, top - 1.5 + 1.52 * t, z + s * p * .95 + c * q * w]; }, CONCRETE[2], { caps: false });
   }
   yield;
-  const root = new T.Group(); root.name = 'highway'; scene.add(root);
+  const signs = yield* dressHighway(block, { low });
+  const root = new T.Group(); root.name = 'highway'; scene.add(root); root.add(signs);
   const stone = new T.MeshStandardMaterial({ name: 'highway:concrete', vertexColors: true, roughness: .93, metalness: 0 });
   const tiles = new T.MeshStandardMaterial({ name: 'highway:tunnel', vertexColors: true, roughness: .55, metalness: 0, emissive: '#ffe2b0', emissiveIntensity: .16 });
   const lamps = new T.MeshBasicMaterial({ name: 'highway:tunnel lamps', vertexColors: true });
+  const heads = new T.MeshStandardMaterial({ name: 'highway:lamp heads', vertexColors: true, roughness: .4, metalness: 0, emissive: '#ffe9c0', emissiveIntensity: .25 });
   const paint = wearPaint(new T.MeshStandardMaterial({ name: 'fc:lane-paint', vertexColors: true, side: T.DoubleSide, transparent: true, opacity: .92,
     roughness: .7, metalness: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), { centred: true, wear: .16, spread: .2 });
+  const glow = new T.MeshBasicMaterial({ name: 'highway:lamp light', vertexColors: true, blending: T.AdditiveBlending, transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -3, opacity: 0 });
   const groups = [];
   let triangles = 0;
   for (const k of blocks.values()) {
-    const group = new T.Group(); group.position.set(0, 0, 0);
-    for (const [part, material, casts] of [[k.road, asphalt, false], [k.paint, paint, false], [k.stone, stone, true], [k.tiles, tiles, true], [k.lamps, lamps, true]]) {
+    const group = new T.Group(), fine = [], far = [], shine = [];
+    for (const [part, material, casts] of [[k.road, asphalt, false], [k.paint, paint, false], [k.stone, stone, true], [k.tiles, tiles, true], [k.lamps, lamps, true], [k.heads, heads, false]]) {
       if (!part.p.length) continue;
       const mesh = new T.Mesh(part.geometry(), material);
       mesh.name = 'highway ' + material.name; mesh.receiveShadow = material !== lamps; mesh.castShadow = shadows && casts;
       triangles += part.p.length / 9; group.add(mesh);
+      if (part === k.paint || part === k.tiles || part === k.lamps) fine.push(mesh);
+      if (part === k.heads) far.push(mesh);
       yield;
     }
-    group.visible = false; root.add(group); groups.push({ x: k.x, z: k.z, group });
+    if (k.pools.p.length) {
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(k.pools.p, 3)); g.setAttribute('color', new T.Float32BufferAttribute(k.pools.c, 3)); g.setIndex(k.pools.index);
+      const mesh = new T.Mesh(g, glow); mesh.name = 'highway lamp light'; group.add(mesh); shine.push(mesh);
+    }
+    group.visible = false; root.add(group); groups.push({ x: k.x, z: k.z, group, fine, far, shine });
   }
+  let lit = 0;
   return {
     root, replacedIds: REPLACED,
-    update({ x, z }) { for (const g of groups) g.group.visible = Math.hypot(g.x - x, g.z - z) < SEEN_M; },
-    setWeather() {},
+    update({ x, z }) {
+      for (const g of groups) {
+        const away = Math.hypot(Math.max(0, Math.abs(g.x - x) - BLOCK / 2), Math.max(0, Math.abs(g.z - z) - BLOCK / 2)); // (to the block's edge)
+        g.group.visible = away < SEEN_M;
+        for (const mesh of g.fine) mesh.visible = away < NEAR_M;
+        for (const mesh of g.far) mesh.visible = lit > 0 || away < NEAR_M; // (by night the lamps are seen from far)
+        for (const mesh of g.shine) mesh.visible = lit > 0 && away < NEAR_M;
+      }
+    },
+    /** Lamps, reflectors and signs shine in the dark. */
+    setWeather(id) { const night = weatherLook(id).night; lit = nightLevel(night); glow.opacity = lit; heads.emissiveIntensity = .15 + night * 2.2; signs.material.emissiveIntensity = .08 + night * .55; tiles.emissiveIntensity = .16 + night * .12; },
     info: () => ({ blocks: groups.length, triangles: Math.round(triangles), shown: groups.filter(g => g.group.visible).length }),
   };
 }

@@ -11,7 +11,7 @@ test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 1, viewport: { wid
 test("the first fare offered after getting back into the taxi accepts one tap", async ({ page }) => {
   // The city boots under software WebGL: about 2 minutes alone, over the default 3 beside another worker on CI.
   test.setTimeout(420_000);
-  await page.goto("/waterfront/?view=marina&weather=clear&quality=low&perf=1", { waitUntil: "domcontentloaded" });
+  await page.goto("/waterfront/?view=marina&weather=clear&quality=low&perf=1&events=off", { waitUntil: "domcontentloaded" });
   await page.locator("#drive").tap();
   const interact = page.locator("#touch-interact");
   await expect(interact).toHaveText("Get out", { timeout: 60_000 });
@@ -34,7 +34,6 @@ test("the first fare offered after getting back into the taxi accepts one tap", 
   ]);
   expect(doorActiveAtOffer).toBe(false);
   await hail.tap();
-  // The fare is on: a shift shows its fare card and hides the plain meter (waterfront/sticky), free
-  // driving shows the meter. This waited for the meter alone and failed once shifts arrived.
-  await expect(page.locator("#sticky-fare:visible, #trip-meter:visible").first()).toBeVisible({ timeout: 60_000 });
+  // The fare is on: the same button takes it back.
+  await expect(hail).toHaveText("Cancel pickup", { timeout: 60_000 });
 });

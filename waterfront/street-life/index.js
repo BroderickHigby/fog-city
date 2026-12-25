@@ -37,7 +37,9 @@ import { pageQuality } from '../load-time/quality.js';
 import { parkingShade } from '../parked-detail.mjs';
 import { skyShadeOn } from '../car-finish/sky-shade.mjs';
 import { inClearway, clearwayBox, CLEARWAY_VIEW_M } from '../fare-kerb.mjs';
-import { overlapsVehicleHeight } from '../street-vehicles.mjs';
+import { whenDrawn } from '../air-perf/hand-over.js';
+import { phase } from '../air-perf/ready.js';
+import { overlapsVehicleHeight, rockLift } from '../street-vehicles.mjs';
 import { keepOutLookup } from './keep-out.mjs';
 import '../marina-boulevard/car-zone.mjs';   // registers the Marina Boulevard real-car zone
 
@@ -48,7 +50,9 @@ export const RANGES = Object.freeze({ facadeNear: 150, smallNear: 110, facadeFar
 const KEEP_M = 15;
 const SMALL = new Set(['door', 'stairs', 'garage', 'awning', 'shopfront']);
 const TREE_RADIUS = 900, TREE_STEP = 150;
-const REFRESH_M = 10;
+// The camera moves so far (m), or turns so far (the cosine), before the pieces are chosen again. Behind the loading poster
+// they are chosen from the very place where the game opens: else some come a moment after the poster went.
+const REFRESH_M = 10, REFRESH = { m: REFRESH_M, cos: .985 }, REFRESH_SETTLING = { m: .5, cos: .9999 };
 // (the shade a car throws on the road fades out with the traffic's: traffic-view.js)
 const SHADE_M = 65, SHADE_MAX = 80;
 const HALF_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
@@ -193,7 +197,9 @@ export function createStreetLife(parent, options = {}) {
     bodies.mesh.visible = near.mesh.visible;
     if (skyShadeOn) shade = parkingShade(parent, SHADE_MAX);
     lengths = new Map(families.map((id) => [id, bodyLength(shapes.get(id + ':2'))]));
-    plain.mesh.removeFromParent(); plain.mesh.dispose(); plain = null;
+    const boxes = plain.mesh;
+    plain = null;
+    whenDrawn([bodies.mesh], () => { boxes.removeFromParent(); boxes.dispose(); }); // (they stand there until the bodies can be drawn)
     if (pageQuality.handheld) releaseDistanceBodies();
     dirty = true;
   });
@@ -359,7 +365,7 @@ export function createStreetLife(parent, options = {}) {
     if (i >= set.mesh.instanceCount) set.mesh.addInstance(gid); else set.mesh.setGeometryIdAt(i, gid);
     if (p.half && !bodies) p.slot = { set, i, gen: drawGen }; // moved in place when struck
     carEuler(p);
-    m4.compose(v.set(p.x, p.y + (p.half ? fleetDrawLift(p.x, p.z) : 0), p.z), q.setFromEuler(e), s.set(p.sx, p.sy, p.sz));
+    m4.compose(v.set(p.x, p.y + (p.half ? fleetDrawLift(p.x, p.z) + rockLift(p.rock) : 0), p.z), q.setFromEuler(e), s.set(p.sx, p.sy, p.sz));
     set.mesh.setMatrixAt(i, m4);
     set.mesh.setColorAt(i, col.setRGB(p.color[0], p.color[1], p.color[2]));
     set.mesh.setVisibleAt(i, true);
@@ -372,7 +378,7 @@ export function createStreetLife(parent, options = {}) {
     const id = REAL_CAR_MODELS[c.type], k = Math.min(1.1, Math.max(0.9, (2 * c.half) / lengths.get(id)));
     carEuler(c);
     q.setFromEuler(e).multiply(HALF_TURN);
-    return m4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z), q, s.set(k, 1, k));
+    return m4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z) + rockLift(c.rock), c.z), q, s.set(k, 1, k));
   }
   /** A kerb car past the real models, `d` metres off. */
   function putCar(c, d) {
@@ -400,7 +406,7 @@ export function createStreetLife(parent, options = {}) {
     if (c.slot?.gen === drawGen && c.slot.body) { if (c.slot.i >= 0) bodies.move(c.slot.i, placeBody(c)); }
     else if (c.slot?.gen === drawGen) {
       carEuler(c);
-      m4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z), q.setFromEuler(e), s.set(c.sx, c.sy, c.sz));
+      m4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z) + rockLift(c.rock), c.z), q.setFromEuler(e), s.set(c.sx, c.sy, c.sz));
       c.slot.set.mesh.setMatrixAt(c.slot.i, m4);
     }
     real.place(c);
@@ -543,7 +549,8 @@ export function createStreetLife(parent, options = {}) {
         if (best) plan(best, p);
       }
       camera.getWorldDirection?.(dir);
-      if (dirty || Math.hypot(p.x - lastX, p.y - lastY, p.z - lastZ) > REFRESH_M || dir.dot(lastDir) < 0.985) {
+      const step = phase.settling ? REFRESH_SETTLING : REFRESH;
+      if (dirty || Math.hypot(p.x - lastX, p.y - lastY, p.z - lastZ) > step.m || dir.dot(lastDir) < step.cos) {
         lastDir.copy(dir);
         if (camera.projectionMatrix && camera.matrixWorldInverse) {
           camera.updateMatrixWorld?.();

@@ -1,5 +1,5 @@
 // waterfront/lost-found: what riders leave in the cab (wave 4). Now and then, after a fare the player drove, the rider
-// has left something on the back seat: a note says what, and a line on the HUD shows how far the owner is and the clock.
+// has left something on the back seat: a line on the HUD says what, then how far the owner is and the clock.
 // Take it back (stop by the owner, or end a fare a block from them) and it pays a line of its own ('lost:<item>-<n>.<key>')
 // and the event `lost` (career XP); let the clock run out, or keep it on purpose, and it goes to the shelf.
 // (waterfront/loops attaches this module: see loops/index.js for the contract.)
@@ -161,7 +161,7 @@ export function attachLostFound(ctx) {
   let ended = null; // { state, c, item, cents, ticks } the line's last few seconds after an end
   let newsLeft = 0; // (sim ticks the line still says that something was left in the cab; they wait while it is not on the screen)
   /** Told once: on the line, or in a note while the line can not show ('over': how it ended). */
-  const seen = (cls = 'over') => Boolean(ctx.hud?.shows?.(card.node, cls));
+  const seen = () => Boolean(ctx.hud?.shows?.(card.node, 'over'));
   function tell(said) {
     for (const s of said) {
       const item = s.item, c = s.c;
@@ -169,13 +169,8 @@ export function attachLostFound(ctx) {
       if (s.type === 'left') {
         ended = null;
         offer.make();
-        // (the line tells it when it shows, after a fare's calm screen too; the first one ever gets a note: what to do with it)
-        const first = !lf.taught();
-        newsLeft = first ? 0 : NEWS_TICKS;
-        if (first) {
-          lf.teach();
-          note({ title: 'Left in the cab: ' + item.name, line: 'Drive it back for a tip, or keep it.', tone: 'blue', glyph: item.glyph, key: 'lostfound', priority: 1, ms: 6500 });
-        }
+        // (the line tells it when it shows: after a fare's calm screen, and after the quiet minute that follows)
+        newsLeft = NEWS_TICKS;
       } else if (s.type === 'returned') {
         emit({ id: s.id, item: c.item, title: item.name, returned: true, cents: s.cents, xp: s.xp });
         const how = s.how === 'drop' ? 'Ran it over' : s.how === 'foot' ? 'Handed back' : 'Given back';
@@ -226,7 +221,7 @@ export function attachLostFound(ctx) {
     // the HUD line
     const c = lf.live();
     if (c) {
-      if (newsLeft > 0 && seen('news')) newsLeft -= f.ticks;
+      if (newsLeft > 0 && ctx.hud?.onScreen?.(card.node)) newsLeft -= f.ticks;
       view.state = 'carry'; view.c = c; view.item = itemOf(c.item); view.away = awayNow(); view.cents = c.cents; view.paused = !look.clock; view.news = newsLeft > 0;
       view.up = offer.shows(view.away, false, f.ticks, ctx.hud?.onScreen?.(card.node) ? f.ticks : 0) || view.news;
       view.mine = offer.mine(); view.near = offer.near();

@@ -16,6 +16,7 @@ export const TIMING = Object.freeze({
   fareLine: 30 * HZ, // the fare-on-board line repeats no sooner
   fade: Math.round(0.4 * HZ), // out, then in
   countIn: 60, // the countdown line plays, then the first chime
+  firstDigit: 15, // (a start behind the loading picture: no line, the first chime a quarter second after the picture is gone)
   honkGap: Math.round(cues.intervalMs * HZ / 1000),
   honks: Object.freeze([0.3, 0.3, cues.goDelayMs / 1000]), // legacy event timings in seconds
   banner: 3 * HZ,
@@ -38,7 +39,6 @@ export const LINES = Object.freeze({
     'Nice cab. Does it come in fast? One thousand says no.',
     'A honk! Finally, some inbound interest. Want to race?',
   ],
-  daxOffers: ['Ferry Building to the Marina. Loser pays a grand. Honk if you\'re funded.'],
   menuOffer: ['This is Dax. Pink Spider, Ferry Building, extremely bored. Want to race?'],
   fare: ['Drop your customer first. I don\'t race with witnesses.', 'Finish your fare. I can wait. I\'m between ventures.'],
   decline: ['Thought so.', 'Smart. Protect your downside.', 'No? Fine. I\'ll go disrupt someone else.'],
@@ -92,9 +92,9 @@ export const LOCKED = Object.freeze(['grid', 'countdown', 'racing', 'banner']);
 export function createRaceState() {
   return {
     phase: 'idle', t: 0, tick: 0,
-    firstInputAt: null, narrated: false, noticeUntil: -1, daxOffered: false,
+    firstInputAt: null, narrated: false, noticeUntil: -1,
     cooldownUntil: 0, fareLineAt: -Infinity, offerCount: 0, declines: 0,
-    raceId: 0, openingRun: false, races: 0, wins: 0, losses: 0,
+    raceId: 0, openingRun: false, staged: false, races: 0, wins: 0, losses: 0,
     startTick: 0, leader: null, pendingLeader: null, pendingSince: 0, leadChanges: 0,
     lineAt: -Infinity, used: [],
     winner: null, raceTicks: 0, gapM: 0, deltaCents: 0, how: null,
@@ -107,8 +107,8 @@ export const racing = (s) => s.phase === 'racing';
  * in the countdown the player's own grid slot (the street pose can face against the course: owner, 2026-12-03,
  * "i started facing the wrong way in a race"); otherwise the nearest street. */
 export const resetKind = (s) => (racing(s) ? 'respawn' : brakesHeld(s) ? 'grid' : 'street');
-/** True while the offer notice may show ("Honk to race Dax (H)"). */
-/** "Honk to race Dax (H)" is shown: the notice window is open and nothing blocks a race (a fare, on foot: `blocked`). */
+
+/** Dax waits for a honk (H): his call is open and nothing blocks a race (a fare, on foot: `blocked`). He says it; no line on the screen (few words, 2026-12-25). */
 export const noticeOpen = (s, blocked = null) => !blocked && s.phase === 'idle' && s.tick < s.noticeUntil && s.tick >= s.cooldownUntil;
 
 function line(events, who, list, n) { events.push({ type: 'caption', who, text: pick(list, n) }); }
@@ -142,6 +142,7 @@ export function stepRace(state, input = {}) {
   if (s.firstInputAt === null && driving && !blocked) s.firstInputAt = s.tick;
   switch (s.phase) {
     case 'idle': {
+      // (Dax does not make the offer by himself: his card stood over the road 45 s into a free drive, unasked.)
       if (!s.narrated && s.firstInputAt !== null && s.tick - s.firstInputAt >= TIMING.narrateAfter && !blocked) {
         s = { ...s, narrated: true, noticeUntil: s.tick + TIMING.notice };
         line(events, 'Bay FM', LINES.narrator, 0);
@@ -155,11 +156,6 @@ export function stepRace(state, input = {}) {
           line(events, 'Dax', LINES.challenge, s.offerCount - 1);
           events.push({ type: 'offer', by: 'honk' });
         }
-      } else if (s.narrated && !s.daxOffered && s.races === 0 && s.tick >= s.noticeUntil && !blocked) {
-        // Nobody honked in 45 s: Dax makes the offer himself, one time.
-        s = { ...to(s, 'offered'), daxOffered: true, offerCount: s.offerCount + 1 };
-        line(events, 'Dax', LINES.daxOffers, 0);
-        events.push({ type: 'offer', by: 'dax' });
       }
       break;
     }
@@ -178,7 +174,8 @@ export function stepRace(state, input = {}) {
       // (the countdown waits for Dax to pull up beside the player: input.gridReady, true by default)
       if (s.t >= 2 * TIMING.fade && input.gridReady !== false) {
         s = to(s, 'countdown');
-        s = raceLine(s, events, LINES.countdown, s.raceId - 1, true);
+        if (s.staged) s.t = TIMING.countIn - TIMING.firstDigit;
+        else s = raceLine(s, events, LINES.countdown, s.raceId - 1, true);
       }
       break;
     }
@@ -223,7 +220,7 @@ export function stepRace(state, input = {}) {
 }
 
 function accept(s, events, rematch = false) {
-  const next = { ...to(s, 'grid'), raceId: s.raceId + 1, openingRun: false, used: [], lineAt: -Infinity, winner: null, how: null, deltaCents: 0, leadChanges: 0, gapM: 0 };
+  const next = { ...to(s, 'grid'), raceId: s.raceId + 1, openingRun: false, staged: false, used: [], lineAt: -Infinity, winner: null, how: null, deltaCents: 0, leadChanges: 0, gapM: 0 };
   events.push({ type: 'accept', rematch, raceId: next.raceId });
   return next;
 }
@@ -257,9 +254,11 @@ export function requestRace(state, blocked = null) {
 /**
  * The "Start race" button (owner, 2026-11-29, item 11): one press, no offer card, no second honk.
  * From idle or an open offer straight to the grid; blocked (a fare, on foot) nothing happens but the
- * fare line. The grid then waits for Dax's arrival (stepRace input gridReady) before the countdown.
+ * fare line. The grid then waits until everything on it is ready (stepRace input gridReady) before the countdown.
+ * `staged`: the player already stands on this grid: no transport, no fade and no line to read, the first digit comes at
+ * once. `seen` false: the loading picture is still in front of it (menu-starts/curtain.mjs), and the count begins when it is gone.
  */
-export function startNow(state, blocked = null, staged = false, openingRun = false, lead = null) {
+export function startNow(state, blocked = null, staged = false, openingRun = false, seen = true) {
   const events = [];
   if (state.phase !== 'idle' && state.phase !== 'offered') return { state, events };
   if (blocked) {
@@ -269,18 +268,11 @@ export function startNow(state, blocked = null, staged = false, openingRun = fal
   const s = accept({ ...state, offerCount: state.offerCount + 1 }, events);
   s.openingRun = openingRun;
   events.at(-1).by = 'button';
-  // A player already looking at the grid needs no transport, fade or second prompt.
-  if (staged) {
-    // `lead`: ticks of the countdown that already ran before the street was drawn, its first chime included
-    // (menu-starts/early-count.mjs). The count goes on from there, always short of the last chime.
-    if (Number.isInteger(lead) && lead >= 0) {
-      events.push({ type: 'grid' });
-      return { state: { ...to(s, 'countdown'), t: TIMING.countIn + Math.min(lead, (cues.countdown.length - 1) * TIMING.honkGap - 1) }, events };
-    }
-    events.push({ type: 'grid' }, { type: 'honk', n: 1, seconds: TIMING.honks[0] });
-    return { state: { ...to(s, 'countdown'), t: TIMING.countIn }, events };
-  }
-  return { state: s, events };
+  if (!staged) return { state: s, events };
+  events.push({ type: 'grid' });
+  if (!seen) return { state: { ...s, staged: true, t: 2 * TIMING.fade }, events };
+  events.push({ type: 'honk', n: 1, seconds: TIMING.honks[0] });
+  return { state: { ...to(s, 'countdown'), t: TIMING.countIn }, events };
 }
 
 /** A pause during the three-honk countdown (waterfront/race/pause.mjs): the countdown starts again. */

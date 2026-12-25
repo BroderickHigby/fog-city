@@ -3,7 +3,7 @@
 // grants nothing twice (the real progress store on a fake storage); none is for sale; the words.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PRIZES, prizeAtRank, rankPrizes, nextRankPrize, relicSets, holds, earnedBy, toGrant, prizeName, whereText, whereAll, rankNote, prizeNote, nextPrizeText, prizeRows, nextPrize } from './rewards.mjs';
+import { PRIZES, prizeAtRank, rankPrizes, nextRankPrize, relicSets, holds, earnedBy, toGrant, prizeName, whereText, rankText, prizeNote, nextPrizeText, prizeRows, nextPrize } from './rewards.mjs';
 import { RANKS, MAX_RANK, standing } from './ranks.mjs';
 import { RELICS, SETS } from '../relics/relics.mjs';
 import { CITY_STEPS } from '../streets-driven/rules.mjs';
@@ -128,15 +128,14 @@ test('the words: the note names the prize and where it is; short enough for the 
   const pearl = itemOf('paint', 'marine-layer-pearl'), dial = itemOf('horn', 'dial-up');
   assert.equal(prizeName(pearl), 'Marine layer pearl paint');
   assert.equal(whereText(dial), 'In the garage, Horn');
-  // (the rank-up note: the brief's "Rank 6 · Fog Squinter · Fog grey pearl is yours", with the prize as the title)
-  const plain = (n) => ({ ...n, label: n.label.replace(/\u00a0/g, ' ') });
-  assert.deepEqual(plain(rankNote(6, 'Fog Squinter', [pearl], '+$150')), { label: 'New rank 6 · Fog Squinter', title: 'Marine layer pearl paint is yours', line: 'In the garage, Paint · +$150' });
-  assert.deepEqual(plain(rankNote(12, 'Tip Jar Optimist', rankPrizes(1, 12), '')), { label: 'New rank 12 · Tip Jar Optimist', title: '4 prizes are yours', line: 'In the garage, Paint and Horn' });
-  // (the label breaks only after the dot)
-  assert.deepEqual(rankNote(27, "Algorithm's Nemesis", [pearl]).label.split(' '), ['New\u00a0rank\u00a027', '·', "Algorithm's\u00a0Nemesis"]);
-  assert.equal(rankNote(4, 'Hill Starter', [], '+$100'), null);
-  assert.equal(whereAll([pearl]), 'In the garage, Paint');
-  assert.equal(whereAll([dial, pearl, dial]), 'In the garage, Horn and Paint');
+  // (the note of a new rank: one line, and nothing about how a prize works)
+  const plain = (text) => text.replace(/\u00a0/g, ' ');
+  assert.equal(plain(rankText(4, [], '+$100')), 'Rank 4 · +$100');
+  assert.equal(plain(rankText(6, [pearl], '+$150')), 'Rank 6 · +$150 · New paint');
+  assert.equal(plain(rankText(9, [dial], '')), 'Rank 9 · New horn');
+  assert.equal(plain(rankText(12, rankPrizes(1, 12), '+$450')), 'Rank 12 · +$450 · 4 prizes');
+  // (it breaks only after a dot)
+  assert.deepEqual(rankText(27, [pearl], '+$500').split(' '), ['Rank\u00a027', '·', '+$500', '·', 'New\u00a0paint']);
   assert.deepEqual(prizeNote([dial], { by: 'relic-set', name: 'Dot-com' }), { label: 'Dot-com set · prize', title: 'Dial-up horn is yours', line: 'In the garage, Horn' });
   assert.deepEqual(prizeNote([itemOf('paint', 'street-sign-green')], { by: 'city', percent: 10 }), { label: '10% of the city · prize', title: 'Street sign green paint is yours', line: 'In the garage, Paint' });
   assert.equal(prizeNote(rankPrizes(1, 9)).title, '3 prizes are yours');
@@ -144,8 +143,8 @@ test('the words: the note names the prize and where it is; short enough for the 
   assert.equal(prizeNote([]), null);
   for (const it of PRIZES) {
     assert.ok(prizeName(it).length <= 28, prizeName(it));
-    const n = rankNote(it.earn.rank ?? 30, "Algorithm's Nemesis", [it], '+$500');
-    assert.ok(n.label.length <= 34 && n.title.length <= 36 && n.line.length <= 36, JSON.stringify(n));
+    const words = plain(rankText(it.earn.rank ?? 30, [it], '+$500')).split(' ').filter((w) => w !== '·');
+    assert.ok(words.length <= 6, words.join(' '));
     assert.ok(prizeNote([it]).title.length <= 36, prizeNote([it]).title);
   }
 });

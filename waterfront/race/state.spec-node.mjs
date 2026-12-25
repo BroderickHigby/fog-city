@@ -85,11 +85,11 @@ test('no offer with a fare aboard or on foot; a fare honk gets the fare line ins
   assert.equal(requestRace(r.state, 'fare').state.phase, 'idle');
 });
 
-test('Dax offers himself once if nobody honks in the 45 s notice', () => {
-  let { state } = run(createRaceState(), TIMING.narrateAfter + 2, { driving: true });
-  const r = run(state, TIMING.notice + 2);
-  assert.equal(r.events.filter((e) => e.type === 'offer' && e.by === 'dax').length, 1);
-  assert.equal(r.state.phase, 'offered');
+test('no offer comes by itself: nobody honked, and the road stays free (few words on the road, 2026-12-25)', () => {
+  const { state } = run(createRaceState(), TIMING.narrateAfter + 2, { driving: true });
+  const r = run(state, TIMING.notice * 3);
+  assert.equal(r.events.filter((e) => e.type === 'offer').length, 0);
+  assert.equal(r.state.phase, 'idle');
 });
 
 test('three honks one second apart, the third long, then Go; the brakes hold until Go', () => {
@@ -265,6 +265,26 @@ test('a staged start commits once and shows three immediately, then two, one and
   assert.equal(startNow(idle).state.phase, 'grid');
 });
 
+test('a staged start behind the loading picture sets the grid once and counts only when the picture is gone', () => {
+  const first = startNow(createRaceState(), null, true, false, false);
+  assert.deepEqual(types(first.events), ['accept', 'grid']);
+  assert.equal(first.state.phase, 'grid');
+  assert.equal(brakesHeld(first.state), true);
+  assert.deepEqual(startNow(first.state, null, true).events, []);
+  const behind = run(first.state, 20 * HZ, { gridReady: false });
+  assert.equal(behind.state.phase, 'grid');
+  assert.deepEqual(behind.events, [], 'the cars are not set out a second time, and nothing is counted or said');
+  const shown = stepRace(behind.state, {});
+  assert.equal(shown.state.phase, 'countdown');
+  assert.deepEqual(shown.events, [], 'no line to read');
+  assert.deepEqual(run(shown.state, TIMING.firstDigit - 1).events, [], 'the player sees the grid for a moment first');
+  assert.equal(run(shown.state, TIMING.firstDigit).events[0].n, 1);
+  const race = run(shown.state, GO_TICK - shown.state.t);
+  assert.deepEqual(race.events.map((e) => [e.type, e.n]), [['honk', 1], ['honk', 2], ['honk', 3], ['go', undefined]]);
+  assert.equal(race.state.phase, 'racing');
+  assert.equal(brakesHeld(race.state), false);
+});
+
 test('the opening drive rewards the finish once, including behind Dax, and leaves other starts alone', () => {
   const start = startNow(createRaceState(), null, true, true);
   const driving = run(start.state, GO_TICK).state;
@@ -280,7 +300,7 @@ test('the opening drive rewards the finish once, including behind Dax, and leave
   assert.equal(stepRace({ ...driving, tick: driving.startTick + TIMING.limit }).state.deltaCents, 0);
 });
 
-test('"Honk to race Dax (H)" is not shown while a fare or the street blocks a race (playthrough race-rules)', () => {
+test('Dax does not wait for a honk while a fare or the street blocks a race (playthrough race-rules)', () => {
   let { state } = run(createRaceState(), 1, { driving: true });
   ({ state } = run(state, TIMING.narrateAfter + 2));
   assert.equal(noticeOpen(state), true);

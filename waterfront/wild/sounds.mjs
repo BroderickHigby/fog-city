@@ -95,8 +95,8 @@ export const VOICES = Object.freeze({
 });
 
 /** The samples of one voice, all at once (tests). */
-export function samplesOf(id, rate = RATE) {
-  const v = VOICES[id], out = new Float32Array(Math.round(v.s * rate)), f = v.make();
+export function samplesOf(id, rate = RATE, voices = VOICES) {
+  const v = voices[id], out = new Float32Array(Math.round(v.s * rate)), f = v.make();
   for (let i = 0; i < out.length; i++) out[i] = f(i / rate);
   return out;
 }

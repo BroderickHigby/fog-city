@@ -1,11 +1,9 @@
 import * as T from 'three';
 import { characterFor, CROWD_FILES } from '../../src/render/crowd-humans.ts';
 import { ContactShadows } from '../../src/render/contact-shadows.ts';
-import { Figures } from '../park-life/figures.js';
-import { AHEAD_M, createNearBodies, lookLike } from '../park-life/near-bodies.js';
+import { Figures, lookFor } from '../park-life/figures.js';
+import { createNearBodies, parkPrint } from '../park-life/near-bodies.js';
 import { bodyDims, rand, solvePose } from '../park-life/rig.mjs';
-import { jointsOf, pointsOf } from '../park-life/tumbled.mjs';
-import { upright } from '../promenade/tumble.mjs';
 import { fanObstacles, fanPose, furnitureBlocksFans, planFans, SIGNS } from './fans.mjs';
 
 const PAPER = ['#ffe065', '#fc9882', '#80e2d1', '#fff1d7'];
@@ -50,7 +48,7 @@ function member(f) {
   // the city walkers. near-bodies picks its GLB from (seed >>> 3) % length.
   const seed = f.seed + 8 * (characterFor(f.slot) - (f.seed >>> 3) % CROWD_FILES.length);
   const m = { kind: 'adult', role, seed, d };
-  m.look = lookLike(m);
+  m.look = lookFor(m, parkPrint(m));
   return m;
 }
 
@@ -64,16 +62,15 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
   scene.add(root);
   const figures = new Figures(budget), shadows = new ContactShadows(budget);
   root.add(figures.group, shadows.mesh);
-  const near = createNearBodies(root, light ? 4 : 14, { shoeContact: true });
+  const near = createNearBodies(root, light ? 4 : 10, { shoeContact: true });
   const cards = new Map(), sphere = new T.Sphere(new T.Vector3(), 2.6);
   const frustum = new T.Frustum(), clip = new T.Matrix4();
   const stats = { total: fans.length, budget, drawn: 0, skinned: 0, signs: 0 };
-  let time = 0, cheering = [];
+  let time = 0;
 
   let lastFurniture, occupied;
   function frame(dt, viewer, active, furniture) {
     root.visible = active;
-    cheering = [];
     stats.drawn = stats.skinned = stats.signs = 0;
     if (!active) {
       // Release pooled skeletons after the finish as well as during the drive.
@@ -93,35 +90,28 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
       if (Math.abs(f.x - eye.x) > reach || Math.abs(f.z - eye.z) > reach) continue;
       sphere.center.set(f.x, f.y + 1.25, f.z);
       const distance = sphere.center.distanceTo(eye);
-      if (f.person?.fall && distance < reach) { f.distance = f.dist = distance; visible.push(f); continue; }
       if (distance > reach || !frustum.intersectsSphere(sphere) || occupied?.(f.x, f.z)) continue;
-      f.distance = f.dist = distance;
+      f.distance = distance;
       visible.push(f);
     }
     visible.sort((a, b) => a.distance - b.distance);
     if (visible.length > budget) visible.length = budget;
     for (const f of visible) {
       f.m ??= member(f);
-      // The player's car: a fan steps aside, leaps or tumbles (promenade/tumble.mjs).
-      const w = f.person ??= { id: 9e6 + f.slot, type: 'walker', knockable: true, v: 0, x: f.x, z: f.z, heading: f.heading, pointsNow: () => f.joints && pointsOf(f.joints, f.m.d, { x: f.wx, y: f.wy, z: f.wz, heading: f.wh }) };
-      if (!w.fall) { w.x = f.x; w.z = f.z; w.heading = f.heading; }
-      f.wx = w.x; f.wz = w.z; f.wh = w.heading;
-      f.wy = floor(w.x, w.z, f.y) ?? f.y;
-      if (!w.fall) w.y = f.wy;
-      f.body = w.fall ? w.fall.points ?? upright(w, f.wy) : null;
-      f.pose = f.body ? { ground: true } : fanPose(f, f.m.d, time, viewer);
-      cheering.push(w);
+      f.pose = fanPose(f, f.m.d, time, viewer);
+      f.wx = f.x; f.wz = f.z; f.wh = f.heading;
+      f.wy = floor(f.x, f.z, f.y) ?? f.y;
     }
     figures.begin(); shadows.begin(); near.begin();
-    if (!light) near.ahead(visible.filter(f => f.distance < AHEAD_M));
-    const skinned = near.choose(visible.filter(f => f.distance < (light ? 25 : 32)));
+    const skinned = near.choose(visible.filter(f => f.distance < 25));
     for (const card of cards.values()) card.visible = false;
     for (const f of visible) {
-      const { m, wx: x, wz: z, wh: heading } = f;
-      const joints = f.joints = f.body ? jointsOf(f.body, m.d, { x, y: f.wy, z, heading }) : solvePose(m.d, f.pose);
+      const { m, x, z, heading } = f;
+      const joints = solvePose(m.d, f.pose);
       shadows.add(x, f.wy, z, heading, .5, .44);
-      if (skinned.has(f)) f.wy += near.draw(f, joints);
-      else figures.person([x, f.wy, z], heading, joints, m.d, m.look);
+      const y = f.wy, isNear = skinned.has(f);
+      if (isNear) f.wy += near.draw(f, joints);
+      if (!isNear || near.coming(m)) figures.person([x, y, z], heading, joints, m.d, m.look);
       if (!f.sign) continue;
       if (!cards.has(f.sign)) {
         const card = makeCard(f.sign);
@@ -135,7 +125,5 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
     stats.skinned = skinned.size;
   }
 
-  return { frame,
-    /** The fans as drawn in the last frame, for promenade/tumble.mjs. */
-    people: () => cheering, info: () => ({ ...stats }) };
+  return { frame, info: () => ({ ...stats }) };
 }

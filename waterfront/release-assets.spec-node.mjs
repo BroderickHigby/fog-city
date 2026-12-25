@@ -143,25 +143,30 @@ test('the standalone Ferry Building retains every mesh and image byte within hos
   }
 });
 
-test('the Ferry Building and crowd bodies ship as checked web copies with the same rig, nodes and picture sizes', async t => {
-  const {WEB_MODEL_FILES, readManifest, sha256, METHOD} = await import('../scripts/assets/web-models.mjs');
+test('the Ferry Building, crowd bodies and small street models ship as checked web copies with the same rig and nodes', async t => {
+  const {WEB_MODEL_FILES, FAR_PICTURES, readManifest, sha256, METHOD} = await import('../scripts/assets/web-models.mjs');
   const manifest = readManifest();
   assert.equal(manifest.method, METHOD);
   assert.deepEqual(Object.keys(manifest.files).sort(), [...WEB_MODEL_FILES].sort());
   const inventory = (await readFile(new URL('./public-assets.txt', import.meta.url), 'utf8')).trim().split('\n');
   await MeshoptDecoder.ready;
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.decoder': MeshoptDecoder});
+  // [what a model is made of, its pictures by material slot]
   const look = async bytes => {
     const root = (await io.readBinary(bytes)).getRoot();
-    return {
+    return [{
       nodes: root.listNodes().map(node => node.getName()),
       clips: root.listAnimations().map(clip => clip.getName()),
       materials: root.listMaterials().map(m => m.getName()),
-      // Pictures by material slot: the same size in pixels.
-      maps: root.listMaterials().map(m => [m.getBaseColorTexture(), m.getNormalTexture(), m.getMetallicRoughnessTexture(),
-        m.getOcclusionTexture(), m.getEmissiveTexture()].map(tex => tex?.getSize()?.join('x') ?? null)),
-    };
+    }, root.listMaterials().flatMap(m => [m.getBaseColorTexture(), m.getNormalTexture(), m.getMetallicRoughnessTexture(),
+      m.getOcclusionTexture(), m.getEmissiveTexture()])];
   };
+  // The same size in pixels, or no side longer than `most`. A picture that did not get lighter, or not alike enough, is the source's own.
+  const sizes = (pictures, sources, most) => pictures.map((picture, i) => {
+    if (!picture) return null;
+    const size = sources[i].getSize(), own = Buffer.compare(picture.getImage(), sources[i].getImage()) === 0;
+    return size.map(side => own ? side : Math.round(side * Math.min(1, most / Math.max(...size)))).join('x');
+  });
   let before = 0, after = 0;
   for (const file of WEB_MODEL_FILES) {
     assert(inventory.includes(file), file + ' is in the public release');
@@ -170,7 +175,9 @@ test('the Ferry Building and crowd bodies ship as checked web copies with the sa
     // Made from the source in this checkout: run node scripts/assets/web-models.mjs after changing a model.
     assert.equal(manifest.files[file].source, sha256(src), file + ' web copy is out of date');
     assert.equal(manifest.files[file].web, sha256(web));
-    assert.deepEqual(await look(web), await look(src), file);
+    const [made, pictures] = await look(web), [from, sources] = await look(src);
+    assert.deepEqual(made, from, file);
+    assert.deepEqual(pictures.map(picture => picture?.getSize().join('x') ?? null), sizes(pictures, sources, FAR_PICTURES[file] ?? Infinity), file);
     before += src.length; after += web.length;
   }
   assert(after < before * .5, `web copies ${after} of ${before} bytes`);

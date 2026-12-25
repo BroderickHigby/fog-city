@@ -11,10 +11,9 @@ import { encodeCrowdPack } from './load-time/crowd-pack.mjs';
 import { writeOpeningCab } from './load-time/cab-pack.mjs';
 import { writeGridFleet } from './load-time/grid-fleet.mjs';
 import { writeWalkingDog } from './load-time/dog-pack.mjs';
+import { packPictures } from './load-time/small-pictures.mjs';
+import { smallPictures } from '../scripts/assets/small-pictures.mjs';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
-import { OPENING_START, STILL_SIZES, startStill } from './menu-starts/pick.mjs';
-import { DEFAULT_CAR, PLAYER_CARS } from './player-car.mjs';
-import { startingWeatherFor } from './art/presets.js';
 import { sizeOpeningPlan, wireSize } from './load-time/opening-plan.mjs';
 import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
 import { fileURLToPath } from 'node:url';
@@ -135,6 +134,10 @@ const walks = await Promise.all([0, 1].map(async i => {
 // The promenade's walking dog, packed (load-time/dog-pack.mjs): the same model and walk frames in 0.18 MB of
 // gzip, not 0.67 MB. promenade/view.js imports the source file; the build hands it this one instead.
 const walkingDog = await writeWalkingDog(path.join(outDir, 'assets'));
+// Small copies of the pictures that the start view wears (load-time/small-pictures.mjs): the full ones come after the first frame.
+const pictures = await smallPictures(), picturePack = packPictures(pictures);
+const pictureFile = 'small-pictures-' + createHash('sha256').update(picturePack).digest('hex').slice(0, 8) + '.bin';
+await fs.writeFile(path.join(outDir, 'assets', pictureFile), picturePack);
 const dogImport = '../assets/walking-dog.glb?url', dogModule = '\0packed-walking-dog';
 let dogSwapped = false;
 // Every import() of the game goes through Vite's preload helper. There, a module that does not arrive is asked for
@@ -149,6 +152,7 @@ await build({
   define: {
     __OPENING_CAB__: JSON.stringify(await writeOpeningCab(path.join(outDir, 'assets'))),
     __GRID_FLEET__: JSON.stringify(await writeGridFleet(source, path.join(outDir, 'assets'))),
+    __SMALL_PICTURES__: JSON.stringify({ file: './assets/' + pictureFile, keys: pictures.map(([key]) => key) }),
   },
   plugins: [{
     name: 'packed-walking-dog',
@@ -217,28 +221,17 @@ await build({
           pack: { name: 'assets/' + packName, bytes: (await fs.stat(path.join(outDir, 'assets', packName))).size },
         });
         if (missing.length) console.warn('Loading bar: the opening plan lists files this build does not have: ' + missing.join(', '));
-        // The pictures of the plain start, for the page's very first paint (index.html, menu-starts/loading-photo.mjs):
-        // the game's own car on top, the player's other choices under `cars` (player-car.mjs), each in both sizes
-        // and with a soft first view, 0.4 kB in the page itself: the street is there before its picture is.
-        const weather = startingWeatherFor(new URLSearchParams());
-        const stillsWith = async car => {
-          const still = size => startStill(OPENING_START, weather, size, car);
-          const sizes = Object.fromEntries(Object.keys(STILL_SIZES).map(size => {
-            const name = still(size);
-            const file = files.find(file => file.type === 'asset' && file.originalFileNames?.some(from => path.basename(from) === name));
-            if (!file) throw Error('The build has no loading picture ' + name);
-            return [size, './' + file.fileName];
-          }));
-          const preview = await fs.readFile(path.join(root, 'menu-starts/stills', still('preview')), 'base64');
-          return { sizes, preview: 'data:image/webp;base64,' + preview };
-        };
-        const { sizes, preview } = await stillsWith(DEFAULT_CAR), cars = {};
-        for (const car of PLAYER_CARS) if (car !== DEFAULT_CAR) {
-          const other = await stillsWith(car);
-          cars[car] = { ...other.sizes, preview: other.preview };
-        }
-        // The iPhone and Mac apps read the names from opening-picture.json: they show the picture before their page does.
-        await fs.writeFile(path.join(outDir, 'opening-picture.json'), JSON.stringify(sizes) + '\n');
+        // The poster of the loading screen (menu-starts/pick.mjs), for the page's very first paint: its two sizes by name, and
+        // a soft first view, 0.4 kB in the page itself, which is there before the file is.
+        const poster = Object.fromEntries(['wide', 'phone'].map(size => {
+          const name = size === 'wide' ? 'poster.webp' : 'poster.phone.webp';
+          const file = files.find(file => file.type === 'asset' && file.originalFileNames?.some(from => path.basename(from) === name));
+          if (!file) throw Error('The build has no ' + name);
+          return [size, './' + file.fileName];
+        }));
+        const preview = 'data:image/webp;base64,' + await fs.readFile(path.join(root, 'menu-starts/poster.preview.webp'), 'base64');
+        // The iPhone and Mac apps read the names from opening-picture.json: they show the poster before their page does.
+        await fs.writeFile(path.join(outDir, 'opening-picture.json'), JSON.stringify(poster) + '\n');
         // Brotli browsers fetch the .br.bin copies: the page swaps these names and sizes in.
         await Promise.all(brotliCopies);
         plan.brotli = brotliSizes;
@@ -246,7 +239,7 @@ await build({
         // the same origin. Share the actual request and consume its body once.
         return [{ tag: 'script', injectTo: 'head-prepend', attrs: { type: 'module', crossorigin: true, src: './' + grid.fileName } },
           { tag: 'script', injectTo: 'head', children:
-          `window.__fcFirstStill = ${JSON.stringify({ ...sizes, preview, cars })};
+          `window.__fcPoster = ${JSON.stringify({ ...poster, preview })};
           window.__fcOpeningPlan = ${JSON.stringify(plan)};
           window.__fcStartPacks = () => {
             if (typeof DecompressionStream === 'undefined') return;
@@ -281,7 +274,7 @@ await build({
             const late = (file, size) => {
               file = pick(file);
               const url = new URL('./assets/' + file, location.href).href;
-              const job = 'onmessage=async e=>{try{const r=await fetch(e.data,{priority:"high"});' +
+              const job = 'onmessage=async e=>{try{const r=await fetch(e.data[0],{priority:e.data[1]});' +
                 'if(!r.ok||!r.body)throw 0;const b=await new Response(r.body.pipeThrough(new DecompressionStream("' + codec + '"))).arrayBuffer();' +
                 'postMessage(b,[b])}catch{postMessage(null)}}';
               const spawn = () => {
@@ -292,14 +285,14 @@ await build({
               };
               let waiting = null;
               try { waiting = spawn(); waiting.onerror = () => { waiting = null; }; } catch {}
-              return () => new Promise(resolve => {
-                const here = () => resolve(inflate(get(url, {priority: 'high'}), size, 'assets/' + file));
+              return (priority = 'high') => new Promise(resolve => {
+                const here = () => resolve(inflate(get(url, {priority}), size, 'assets/' + file));
                 try {
                   const worker = waiting ?? spawn();
                   waiting = null;
                   worker.onmessage = e => { worker.terminate(); e.data?.byteLength === size ? resolve(e.data) : here(); };
                   worker.onerror = () => { worker.terminate(); here(); };
-                  worker.postMessage(url);
+                  worker.postMessage([url, priority]);
                 } catch { here(); }
               });
             };
@@ -313,12 +306,17 @@ await build({
             const tables = inflate(get(pick('./assets/${tableName}')), ${encoded.length}, pick('assets/${tableName}'));
             window.__fcOpeningExtras = () => ({
               tables,
-              // The other street tiles and records: asked for at the city mark, or at once by starts away from the Ferry Building.
+              // The other street tiles and records: asked for once the near street is in (main.js upgradeWorld), or at once by
+              // starts away from the Ferry Building.
               rest: late('${restName}', ${restColliders.length}),
               restTables: late('${restTableName}', ${restTables.length}),
-              // The walkers' animation, asked for once 'after' resolves (the taxi and the sky picture are in).
-              walks: after => ${JSON.stringify(walks)}.map(({file, size}) => Promise.resolve(after).then(() =>
-                inflate(get(pick('./assets/' + file), {priority: 'low'}), size, pick('assets/' + file))))
+              // The walkers' animation, asked for once 'after' resolves (the taxi and the sky picture are in). With
+              // 'detailed' (the first race: its first picture stands), the detailed one, the first, comes then, in a worker.
+              walks: (after, detailed) => ${JSON.stringify(walks)}.map(({file, size}, i) => {
+                if (i || !detailed) return Promise.resolve(after).then(() => inflate(get(pick('./assets/' + file), {priority: 'low'}), size, pick('assets/' + file)));
+                const load = late(file, size);
+                return detailed.then(() => load());
+              })
             });
           };` }];
       },
@@ -328,6 +326,8 @@ await build({
     transformIndexHtml: html => html.replace('<!-- local-photo-galleries -->', links.join('\n        ')),
   }],
   build: {
+    // (the districts' fonts stay files: each loads only when its name shows)
+    assetsInlineLimit: (file) => (file.endsWith('.woff2') ? false : undefined),
     outDir, emptyOutDir: false, reportCompressedSize: false, target: 'es2022',
     // (FC_PROFILE_BUILD=1: readable function names for frame-time profiles, scripts/qa/waterfront/frame-test.mjs)
     ...(process.env.FC_PROFILE_BUILD ? { minify: false } : {}),
@@ -352,6 +352,9 @@ await build({
 });
 const home = path.join(outDir, 'index.html');
 await fs.writeFile(home, deferRenderer(await fs.readFile(home, 'utf8')));
+// (the license texts of the districts' fonts go out with the fonts; the Menu links to them)
+await fs.mkdir(path.join(outDir, 'fonts/districts'), { recursive: true });
+await fs.copyFile(path.join(root, 'fonts/districts/LICENSES.txt'), path.join(outDir, 'fonts/districts/LICENSES.txt'));
 await fs.copyFile(path.join(root, 'mac/Fog-City.webloc'), path.join(outDir, 'mac/Fog-City.webloc'));
 if (smallRace) {
   const race = path.join(outDir, 'race'), page = path.join(race, 'index.html'), canonical = /<link rel="canonical"[^>]*>/;
