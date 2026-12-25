@@ -34,6 +34,15 @@ function limbShape() {
   ]);
 }
 
+/** An eye, or the light in an arm's gun: hot in the middle, red at its rim, and it thins out right before the camera. */
+const lampMaterial = () => new T.ShaderMaterial({ transparent: true, toneMapped: false,
+  vertexShader: `varying float vFace, vNear;
+void main() { vec4 at = modelViewMatrix * instanceMatrix * vec4(position, 1.); vec3 n = normalize(mat3(modelViewMatrix) * mat3(instanceMatrix) * normal);
+  vFace = max(0., dot(n, normalize(-at.xyz))); vNear = -at.z; gl_Position = projectionMatrix * at; }`,
+  fragmentShader: `varying float vFace, vNear;
+void main() { gl_FragColor = vec4(mix(vec3(1., .10, .03), vec3(1., .80, .52), pow(vFace, 5.)), smoothstep(0., .45, vFace) * smoothstep(.5, 1.4, vNear));
+  #include <colorspace_fragment>
+}` });
 /** A block of the body, 1 m each way (scaled to its size): two shells with a gap between them, a frame, pipes and bolt heads. */
 function blockShape() {
   const shell = (w, h, d, x, y, z) => new RoundedBoxGeometry(w, h, d, 1, .07).translate(x, y, z), pipe = (r, l, x, y, z, turn = 0) => new T.CylinderGeometry(r, r, l, 7).rotateZ(turn).translate(x, y, z);
@@ -58,7 +67,7 @@ export function createEffects(scene, random = Math.random) {
   const rod = pool(limbShape(), metal, ROBOTS * perKind.rod + STUMPS, 'limbs');
   for (const m of [box, rod]) m.setColorAt(0, new T.Color(1, 1, 1));
   const blasts = createBlasts(random), ray = createRayEffects(group), booms = createExplosions(group, scene, random); group.add(blasts.group);
-  const eyes = pool(new T.SphereGeometry(1, 8, 6), new T.MeshBasicMaterial({ color: 0xff3a14, toneMapped: false }), EYES, 'eyes');
+  const eyes = pool(new T.SphereGeometry(1, 8, 6), lampMaterial(), EYES, 'eyes');
 
   // The gun in a robot's arm: a barrel with coils that slides out of the forearm, and three plates that open round it. Along -z.
   const tube = (r0, l, z) => new T.CylinderGeometry(r0, r0, l, 10).rotateX(Math.PI / 2).translate(0, 0, z);
@@ -225,7 +234,7 @@ export function createEffects(scene, random = Math.random) {
       petals.setMatrixAt(arms * PETALS + i, o.matrix); petals.setColorAt(arms * PETALS + i, color.setRGB(.62, .64, .67));
     }
     arms++;
-    if (charge > .05) { w.copy(at).addScaledVector(dir, -.02 + .42 * open - .09 * kick); eye(w.x, w.y, w.z, .012 + .034 * charge * (.85 + .15 * random())); blasts.beam(v.copy(w).addScaledVector(dir, -.02), end.copy(w).addScaledVector(dir, .02), .018 + .026 * charge, GREEN[0] * charge, GREEN[1] * charge, GREEN[2] * charge); }
+    if (charge > .05) { w.copy(at).addScaledVector(dir, -.02 + .42 * open - .09 * kick); eye(w.x, w.y, w.z, .010 + .017 * charge * (.85 + .15 * random())); blasts.beam(v.copy(w).addScaledVector(dir, -.02), end.copy(w).addScaledVector(dir, .02), .018 + .026 * charge, GREEN[0] * charge, GREEN[1] * charge, GREEN[2] * charge); }
   }
   /** The torn end where a part was: a dark piece of the joint that glows and spits sparks. Told anew each frame. */
   function stump(at, dir, id, part) {
