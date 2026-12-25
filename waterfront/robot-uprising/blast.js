@@ -79,7 +79,12 @@ void main() {
   vec3 line = b - a; float l = max(length(line), 1e-4); line /= l;
   vec3 mid = mix(a, b, position.y + .5), side = normalize(cross(line, mid) + vec3(1e-6, 0., 0.));
   // (never thinner than about a pixel, so a far bolt does not flicker)
-  float w = max(abs(from.w), -mid.z * .0016) * 5.; vTracer = step(from.w, 0.);
+  #ifdef FINE
+  float w = max(from.w * .5, -mid.z * .0006) * 5.; // (sparks: threads of light, not sticks)
+  #else
+  float w = max(abs(from.w), -mid.z * .0016) * 5.;
+  #endif
+  vTracer = step(from.w, 0.);
   vAt = vec2(position.x * 2., position.y * 2.); vTint = tint; vLong = l / w;
   gl_Position = projectionMatrix * vec4(mid + side * position.x * w + line * position.y * w * .5, 1.);
 }`;
@@ -101,6 +106,9 @@ void main() {
   if (r > 1.) discard;
   float halo = pow(1. - r, 2.4), core = exp(-r * r * 90.);
   // (it covers a little too: on a sunlit street light alone would wash out to white)
+  #ifdef FINE
+  halo *= halo;
+  #endif
   gl_FragColor = vec4(vTint * halo * .8 + (vTint * .3 + max(vTint.r, max(vTint.g, vTint.b)) * .6) * core, min(.85, halo * 1.5));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -150,7 +158,7 @@ void main() {
 
 // A body on fire, head to foot: one card a layer that turns to the camera about the upright. Where the fire is comes out of a
 // picture made once (pyreTexture: a standing body, and how far up its flames reach over it); noise that rises tears it into tongues.
-// Two layers a body: one through its middle (the body hides that part of it), and a thin one before it.
+// Two layers a body: one behind it (so that the body stands dark before its own fire), and before it only a few thin licks.
 const PYRE_WIDE = 1.5, PYRE_LOW = -.1, PYRE_HIGH = 3.3;
 const PYRE_VERT = /* glsl */`
 attribute vec4 spot;  // x y z of its feet, how much of it burns 0..1
@@ -160,7 +168,7 @@ void main() {
   vAt = vec2(position.x * 2. * ${PYRE_WIDE.toFixed(2)}, mix(${PYRE_LOW.toFixed(2)}, ${PYRE_HIGH.toFixed(2)}, position.y + .5)); vLook = vec3(look.xy, spot.w);
   vec3 to = cameraPosition - spot.xyz; to.y = 0.; to = normalize(to + vec3(1e-5, 0., 0.));
   float up = max(0., vAt.y) / 2.; up *= up;
-  vec3 at = spot.xyz + vec3(to.z, 0., -to.x) * vAt.x + vec3(look.z * up, vAt.y, look.w * up) + to * look.y * .34;
+  vec3 at = spot.xyz + vec3(to.z, 0., -to.x) * vAt.x + vec3(look.z * up, vAt.y, look.w * up) + to * mix(-.24, .34, look.y);
   vec4 eye = viewMatrix * vec4(at, 1.); vNear = -eye.z;
   gl_Position = projectionMatrix * eye;
 }`;
@@ -176,11 +184,11 @@ void main() {
   float up = clamp(p.y / 2.2, 0., 1.4);
   p.x += a1 * (.16 + .62 * up) + a2 * (.10 + .16 * up); p.y += a2 * .22 * min(1., max(0., vAt.y) * 3.);
   float reach = texture2D(body, vec2(p.x / ${(PYRE_WIDE * 2).toFixed(2)} + .5, (p.y - ${PYRE_LOW.toFixed(2)}) / ${(PYRE_HIGH - PYRE_LOW).toFixed(2)})).r;
-  float d = reach * 1.55 + a2 * 1.25 + a3 * .95 + a1 * .5 - .52 - (1. - vLook.z) * .75 - vLook.y * .86;
+  float d = reach * 1.55 + a2 * 1.25 + a3 * .95 + a1 * .5 - .52 - (1. - vLook.z) * .75 - vLook.y * 1.12;
   float a = smoothstep(0., .34, d) * smoothstep(.02, .10, reach) * smoothstep(.0, .2, vAt.y + a3 * .16);
   if (a < .01) discard;
   // (deep orange at the torn edges, yellow within; white only where it is thickest)
-  vec3 c = mix(vec3(.30, .022, .002), vec3(.72, .135, .008), smoothstep(.0, .5, d)); c = mix(c, vec3(.98, .34, .035), smoothstep(.4, 1.1, d)); c = mix(c, vec3(1.15, .62, .16), smoothstep(1.1, 1.8, d));
+  vec3 c = mix(vec3(.30, .022, .002), vec3(.72, .135, .008), smoothstep(.0, .5, d)); c = mix(c, vec3(.92, .29, .025), smoothstep(.45, 1.2, d)); c = mix(c, vec3(1.02, .50, .10), smoothstep(1.3, 2.1, d));
   gl_FragColor = vec4(c * a, a * mix(.42, .74, day) * (1. - .45 * vLook.y)) * (1. - .35 * vLook.y) * smoothstep(.5, 1.5, vNear);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -227,7 +235,7 @@ export function createBlasts(random = Math.random) {
   const blend = { transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.CustomBlending, blendEquation: T.AddEquation, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor };
   const uniforms = { now: { value: 0 }, noise: { value: noiseTexture() }, day: { value: 1 }, body: { value: pyreTexture() } };
   const puffs = pool({ born: 4, move: 4, form: 4 }, PUFFS, new T.ShaderMaterial({ ...blend, uniforms, vertexShader: PUFF_VERT, fragmentShader: PUFF_FRAG }), 'fire');
-  const light = new T.ShaderMaterial({ ...blend, vertexShader: BEAM_VERT, fragmentShader: BEAM_FRAG }), beams = pool({ from: 4, to: 3, tint: 3 }, BEAMS, light, 'beams'), sparks = pool({ from: 4, to: 3, tint: 3 }, SPARKS, light, 'sparks');
+  const light = new T.ShaderMaterial({ ...blend, vertexShader: BEAM_VERT, fragmentShader: BEAM_FRAG }), beams = pool({ from: 4, to: 3, tint: 3 }, BEAMS, light, 'beams'), sparks = pool({ from: 4, to: 3, tint: 3 }, SPARKS, new T.ShaderMaterial({ ...blend, defines: { FINE: 1 }, vertexShader: BEAM_VERT, fragmentShader: BEAM_FRAG }), 'sparks');
   const flames = pool({ from: 4, to: 3, look: 3 }, FLAMES, new T.ShaderMaterial({ ...blend, uniforms, vertexShader: FLAME_VERT, fragmentShader: FLAME_FRAG }), 'flames');
   const pyres = pool({ spot: 4, look: 4 }, PYRES, new T.ShaderMaterial({ ...blend, uniforms, vertexShader: PYRE_VERT, fragmentShader: PYRE_FRAG }), 'pyres'); pyres.mesh.renderOrder = 13.5;
   puffs.mesh.renderOrder = 13; beams.mesh.renderOrder = sparks.mesh.renderOrder = flames.mesh.renderOrder = 14; sparks.mesh.visible = false;

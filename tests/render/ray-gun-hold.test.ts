@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { gunInside, gunPoints } from "./gun-inside.ts";
+import { gunInside, gunPoints, stockGap } from "./gun-inside.ts";
 import { PlayerBodies } from "../../src/render/player-body.ts";
 // @ts-expect-error plain JS
 import { DRIVER_FILE } from "../../waterfront/occupants/roster.mjs";
@@ -58,4 +58,25 @@ it.each(cases)("%s and %s: no part of the ray gun goes through him", (_how, _wha
   // (a grip, and the cell in the left hand, are what the hands close round)
   const through = [...worst].filter(([k, d]) => d > (/^(grip|fore grip|cell) in the (left |right )?hand/.test(k) ? GRIP : CLOTH)).map(([k, d]) => `${k}: ${(d * 1000).toFixed(0)} mm`);
   expect(through).toEqual([]);
+}, 60_000);
+
+// The owner: "the guy should have the ray gun on his right shoulder ... pushed onto his right shoulder". Whenever he can shoot,
+// the end of the stock is on him, at the right shoulder: beside the chest, under the collarbone, right of the neck.
+const SHOOTS = ["aims", "aims up", "aims down", "aims left", "aims right", "fires"];
+it.each(cases.filter(([, what]) => SHOOTS.includes(what)))("%s and %s: the stock is pushed against his right shoulder", (_how, _what, speed, hold) => {
+  const points = gunPoints(guns), joint = new THREE.Vector3(), neck = new THREE.Vector3(), said: string[] = [], wrong: string[] = [];
+  for (let moment = 0; moment < (speed ? 3 : 1); moment++) {
+    for (let i = 0; i < (moment ? 1 : 12); i++) { bodies.begin(); bodies.add("p", 0, 0, 0, 0, speed, moment ? .11 : 1 / 30); bodies.end(); }
+    const root = bodies.rootOf("p")!, poser = createPoser();
+    root.updateMatrixWorld(true); guns.frame(null, 1, 0);
+    expect(holdLong(poser, root, guns, "ray", { aim: FORWARD.clone(), ...hold })).toBeTruthy();
+    const { gap, bone } = stockGap(guns, root, points), at = (name: string, out: THREE.Vector3) => guns.group.worldToLocal((root.getObjectByName(`Bip01_${name}`) ?? root.getObjectByName(`Bip01 ${name.replace("_", " ")}`))!.getWorldPosition(out));
+    at("R_UpperArm", joint); at("Neck", neck);
+    said.push(`${(gap * 1000).toFixed(0)} mm from ${bone}, joint ${joint.x.toFixed(3)} ${joint.y.toFixed(3)}, neck ${neck.x.toFixed(3)}`);
+    // (in the gun's own frame: +x is its right, y 0 the grip, its barrel at .05)
+    if (gap > .015 || !/Spine|Clavicle|R.UpperArm/.test(bone) || joint.x < .02 || joint.x > .07 || neck.x > -.07 || Math.abs(joint.y - .09) > .08) wrong.push(said.at(-1)!);
+    poser.begin();
+  }
+  if (process.env.SHOW) console.log(_how, _what, said.join(" | "));
+  expect(wrong).toEqual([]);
 }, 60_000);

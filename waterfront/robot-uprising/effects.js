@@ -165,8 +165,8 @@ export function createEffects(scene, random = Math.random) {
   /** Where a round lands: a white flash, orange sparks, and on metal a burst of fire. */
   function splash(x, y, z, floor, { size = 1, metal = true } = {}) {
     blasts.puff('blueflash', x, y, z, { life: .08, size: 1.1 * size, to: .5 * size });
-    spark(x, y, z, Math.round(11 * size), { speed: 6 * size, up: 2.5, life: .4, floor });
-    if (metal) blasts.puff('fire', x, y, z, { vx: (random() - .5) * 2, vy: .6 + random() * 1.2, vz: (random() - .5) * 2, life: .18 + random() * .14, size: .2 * size, to: (.55 + random() * .3) * size });
+    spark(x, y, z, Math.round(11 * size), { speed: 5 * size, up: 2, life: .3, floor });
+    if (metal) { if (random() < .5) blasts.puff('fire', x, y, z, { vx: (random() - .5) * 2, vy: .6 + random() * 1.2, vz: (random() - .5) * 2, life: .14 + random() * .1, size: .1 * size, to: (.24 + random() * .14) * size }); }
     else blasts.puff('wisp', x, y + .1, z, { vy: .5, life: .7, size: .2, to: .8 });
   }
   /** A robot on fire (r.fire 0..1), each frame: flames head to foot that trail behind it as it runs, embers and black smoke. `m`: how far off it is. */
