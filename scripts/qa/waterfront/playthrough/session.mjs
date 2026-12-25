@@ -181,7 +181,10 @@ export class Session {
     // the bot's sliced clock reads as a slow machine. A scenario can ask for a field, raceCars: '24', or for the
     // game's own choice, raceCars: null; PT_RACE_CARS=24 gives every scenario that field)
     const raceCars = process.env.PT_RACE_CARS || '8';
-    for (const [k, v] of Object.entries({ perf: '1', mute: '1', quality: 'low', analytics: 'off', mp: '0', readyHold: '1', raceCars, ...query, ...(process.env.PT_RACE_CARS ? { raceCars } : {}) })) if (v !== null && v !== undefined) url.searchParams.set(k, String(v));
+    // ?loopFare=1: a rider to Fort Point follows the opening race. The game does so by itself until its second game is the
+    // getaway mission; the plays of the first visit go on with the rider either way.
+    const loopFare = query.opening === '1' ? '1' : null;
+    for (const [k, v] of Object.entries({ perf: '1', mute: '1', quality: 'low', analytics: 'off', mp: '0', readyHold: '1', raceCars, loopFare, ...query, ...(process.env.PT_RACE_CARS ? { raceCars } : {}) })) if (v !== null && v !== undefined) url.searchParams.set(k, String(v));
     this.address = url.href;
     const t0 = Date.now();
     await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 120000 });

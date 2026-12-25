@@ -3,6 +3,7 @@
 // trusted events to the focused element, as a player's keys go), held for game time where the game reads a
 // held key on its steps (H, Q, W, Shift).
 import { StepFailed } from '../session.mjs';
+import { MPH, ROAD, freeLane, lineOf } from './car-numbers.mjs';
 
 const PAGE = new URL('../keys.page.js', import.meta.url);
 
@@ -47,7 +48,7 @@ const look = (s) => s.eval(() => {
     mute: document.getElementById('mute')?.textContent ?? null, race: r.phase, fare: i.phase ?? null, cents: i.earnings.cents,
     onFoot: i.onFoot ? { x: +i.onFoot.x.toFixed(1), z: +i.onFoot.z.toFixed(1), y: +(i.onFoot.y ?? 0).toFixed(2), move: i.onFoot.move ?? null, eyeLevel: i.onFoot.eyeLevel } : null,
     car: { x: +i.car.x.toFixed(1), z: +i.car.z.toFixed(1), heading: +i.car.heading.toFixed(3), speed: +i.car.speed.toFixed(2) },
-    camera: i.camera.map((n) => +n.toFixed(2)), cross: +(i.crossTrack ?? 0).toFixed(2), kickdown: Boolean(i.controls?.kickdown), steer: +(i.controls?.steer ?? 0).toFixed(2),
+    camera: i.camera.map((n) => +n.toFixed(2)), cross: +(i.crossTrack ?? 0).toFixed(2), steer: +(i.controls?.steer ?? 0).toFixed(2),
     mapOpen: globalThis.__fogPlayground?.state?.().mapOpen ?? null, hud: !document.getElementById('hud')?.hidden,
   };
 });
@@ -167,6 +168,7 @@ export const scenario = {
 
     await s.step('T starts a race', async () => {
       const a = await look(s);
+      await s.quiet('moved', 40); // (the game puts the car on the grid, and back into the street)
       // (T opens the list of courses, nearest first; T again starts the first: race/index.js startPress)
       await tapKey(s, 't'); await s.pass(.5);
       const list = await s.eval(() => window.__waterfront.info().race.field.menu);
@@ -188,6 +190,7 @@ export const scenario = {
       const guide = await s.eval(() => [...document.querySelectorAll('#intro-keys .binding-list > div')]
         .map((row) => [row.querySelector('dt')?.textContent ?? '', (row.querySelector('dd')?.textContent ?? '').replace(/\s+/g, ' ').trim()])
         .find(([action]) => /Dax/.test(action)) ?? null);
+      await s.quiet('moved', 40);
       const v = await honk();
       const raced = ['offered', 'grid', 'countdown'].includes(v.race);
       if (!raced && !/\bwhen Dax calls\b/.test(guide?.[1] ?? '')) throw new StepFailed(`Two honks ${Math.round(v.t)} s into the game gave the race phase "${v.race}", and the guide's "${guide?.join(': ') ?? 'Challenge Dax'}" does not say they work only when Dax calls`, { a, v, guide });
@@ -226,7 +229,10 @@ export const scenario = {
     });
 
     await s.step('A tap of S in a standing taxi gets out (the guide: "F / tap S")', async () => {
+      // (the driver has just got in: the game takes no tap until the door is closed, main.js doorBusy, and with few frames a
+      // second the door takes longer)
       await s.pass(1.5);
+      for (let n = 0; n < 20 && await s.eval(() => window.__waterfront.info().driverDoor.active); n++) await s.pass(.5);
       await quickTap(s, 's');
       const v = await s.until('the driver on foot', (v) => v.onFoot, { sim: 6 }).catch(() => null);
       if (!v) throw new StepFailed('A tap of S in the standing taxi did not get out', { look: await look(s) });
@@ -264,18 +270,29 @@ export const scenario = {
       return { field, unchanged: true };
     });
 
-    await s.step('Shift is the kickdown, and W still drives after all of it', async () => {
-      await s.page.keyboard.down('w');
-      await s.page.keyboard.down('Shift');
-      let a;
-      try { await s.pass(1.5); a = await look(s); } finally { await s.page.keyboard.up('Shift'); }
-      try { await s.pass(1.5); } finally { await s.page.keyboard.up('w'); }
-      const b = await look(s);
-      if (!a.kickdown) throw new StepFailed('Shift held with W gave no kickdown', { a });
-      if (Math.abs(b.car.speed) < 3) throw new StepFailed(`W held for 3 s left the car at ${b.car.speed} m/s`, { b });
-      if (!b.hud) throw new StepFailed('The driving HUD is hidden');
+    await s.step('Shift is the boost, and W still drives after all of it', async () => {
+      // (from 60 mph on the straight road, W alone and then W with Shift. The page's clock stands until the keys are down)
+      const from = 60 / MPH, home = (await look(s)).car;
+      const place = async (at, speed) => {
+        await s.quiet('moved', 3);
+        if (!await s.eval(({ at, speed }) => window.__waterfront.placeCar(at.x, at.z, at.heading, speed), { at, speed })) throw new StepFailed('The game did not take the car to the road', { at });
+      };
+      const gain = async (...keys) => {
+        await place(lineOf(ROAD, 200), 0); // (the traffic round the new place comes first: then the lane is chosen)
+        await s.pass(1);
+        const at = lineOf(ROAD, 200, await freeLane(s, 200));
+        await s.eval(() => window.__pt.hold(true));
+        try { await place(at, from); for (const k of keys) await s.page.keyboard.down(k); } finally { await s.eval(() => window.__pt.hold(false)); }
+        try { await s.pass(1.5); return +(((await look(s)).car.speed - from) * MPH).toFixed(1); }
+        finally { for (const k of [...keys].reverse()) await s.page.keyboard.up(k); }
+      };
+      const gas = await gain('w'), boost = await gain('w', 'Shift');
+      if (gas < 7) throw new StepFailed(`W held for 1.5 s from 60 mph brought ${gas} mph`, { gas, boost });
+      if (boost < gas + 2) throw new StepFailed(`1.5 s from 60 mph: W brings ${gas} mph, W and Shift ${boost} mph`, { gas, boost });
+      if (!(await look(s)).hud) throw new StepFailed('The driving HUD is hidden');
+      await place(home, 0);
       await s.goal({ kind: 'idle' });
-      return { kickdown: a.kickdown, speed: b.car.speed };
+      return { gas, boost };
     });
 
     // (last: a rider who walks to the cab holds the driver in it, promenade holdCab, so F and the tap of S

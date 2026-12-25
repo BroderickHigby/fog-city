@@ -365,13 +365,22 @@ scenarios.push({
       return { pickup: v.fare.booking.pickup };
     });
     if (!booked.ok) return;
-    await s.step('Press T with a fare booked: no race, the button says why', async () => {
+    // (two rules, the second from the full game thread's next pull request on: no race while a rider is booked, and the button
+    // says why; or T opens the list, and a race that starts lets the rider out)
+    await s.step('Press T with a fare booked: the button says why there is no race, or the race lets the rider out', async () => {
       await s.key('t');
       const v = await s.pass(2);
-      const out = { phase: v.race.phase, list: v.extra.raceUi.list, button: v.extra.raceUi.button, notice: v.extra.raceUi.notice };
-      if (v.race.phase !== 'idle' || v.extra.raceUi.list) throw new StepFailed('T started a race or opened the list with a fare booked', out);
-      if (!v.extra.raceUi.button?.disabled) throw new StepFailed('The Start race button is not disabled with a fare booked', out);
-      return out;
+      const out = { phase: v.race.phase, list: v.extra.raceUi.list, button: v.extra.raceUi.button, notice: v.extra.raceUi.notice, fare: v.fare.phase };
+      if (v.race.phase === 'idle' && !v.extra.raceUi.list) {
+        if (!v.extra.raceUi.button?.disabled) throw new StepFailed('T started no race with a fare booked, and the Start race button does not say why', out);
+        return out;
+      }
+      await s.quiet('moved', 15);
+      await s.quiet('fare-ended-unpaid', 15);
+      if (v.extra.raceUi.list) await s.key('1');
+      const r = await s.until('the race to start', (v) => RACING.includes(v.race.phase), { sim: 15, wall: 60 });
+      if (r.fare.target) throw new StepFailed(`The race started and the fare is still "${r.fare.phase}"`, out);
+      return { ...out, course: r.race.course, fareAfter: r.fare.phase };
     });
   },
 });

@@ -165,6 +165,7 @@ function pauseScenario(kind) {
       }
 
       await s.step('"Race Dax" offers the race', async () => {
+        await s.quiet('moved', 40);
         const a = await choose(s, input, 'race-dax');
         if (!['offered', 'grid', 'countdown'].includes(a.race)) throw new StepFailed(`"Race Dax" left the race at "${a.race}"`, { a });
         await s.pass(10); // (the offer goes by itself after 8 s)
@@ -175,6 +176,7 @@ function pauseScenario(kind) {
       await s.step(`In a race, ${kind === 'keys' ? 'Esc' : 'Start'} opens the menu and ${kind === 'keys' ? 'Esc' : 'B'} closes it`, async () => {
         // (the open menu pauses a race: race/pause.mjs)
         if ((await look(s)).menuOpen) { await input.close(s); await s.pass(.3); }
+        await s.quiet('moved', 40); // (the game puts the car on the grid, and back into the street)
         await tapKey(s, 't'); await s.pass(.5); await tapKey(s, 't');
         await s.until('the race grid', (v) => ['grid', 'countdown', 'racing'].includes(v.race.phase), { sim: 15 });
         await s.pass(2);

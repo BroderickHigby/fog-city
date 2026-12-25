@@ -59,7 +59,7 @@ async function place(s, along, speed = 0, lane = 0) {
   if (!ok) throw new StepFailed('The game did not take the car to the road', { at });
 }
 /** The lane whose next car is the farthest away. */
-async function freeLane(s, along) {
+export async function freeLane(s, along) {
   const at = lineOf(ROAD, along), cars = await s.eval(({ x, z }) => window.__waterfront.vehiclesNear(x, z, 900).traffic.map((v) => [v.x, v.z]), at);
   const near = LANES.map((lane) => Math.min(900, ...cars.map(([x, z]) => {
     const dx = x - at.x, dz = z - at.z, ahead = dx * Math.sin(at.heading) - dz * Math.cos(at.heading), across = dx * Math.cos(at.heading) + dz * Math.sin(at.heading);

@@ -269,6 +269,33 @@ const fare = {
       return s.until('a booking', (v) => v.fare.phase === 'pickup' && v.fare.target, { sim: 60,
         fail: (v) => { if (!v.fare.target && v.t - asked > 8) { asked = v.t; s.tap(2, 10).catch(() => {}); } return null; } });
     };
+    // (from PR 380 on a point on the map is the player's own goal at once)
+    if (await s.eval(() => typeof globalThis.__fogPlayground.goal === 'function')) await s.step('A point on the map is the goal: the booked pickup ends, none comes while it stands, its × puts it away', async () => {
+      await s.goal({ kind: 'brake' });
+      const cents = (await book()).earnings?.cents, goal = () => s.eval(() => globalThis.__fogPlayground.goal());
+      await s.key('l');
+      await s.until('the map (L)', (v) => pg(v).mapOpen, { sim: 5, wall: 30 });
+      await pickOnMap(s, 'jump-jones');
+      await s.until('the waypoint', (v) => pg(v).waypoint?.id === 'jump-jones', { sim: 5, wall: 30 });
+      await s.key('l');
+      await s.until('the map to close', (v) => !pg(v).mapOpen, { sim: 5, wall: 30 });
+      await s.pass(1);
+      const first = await goal();
+      if (!(first?.metres > 30)) throw new StepFailed('The point on the map is not the goal', { goal: first });
+      // (a free cab books its next rider after a few seconds: not now)
+      for (let n = 0; n < 20; n++) {
+        const v = await s.view();
+        if (v.fare.phase) throw new StepFailed(`With a point on the map the fare is in the phase "${v.fare.phase}" after ${n} s`, { goal: await goal() });
+        if (v.earnings?.cents !== cents) throw new StepFailed(`The point on the map changed the money from ${cents} to ${v.earnings?.cents} cents`);
+        await s.pass(1);
+      }
+      const last = await goal();
+      if (!last) throw new StepFailed('The goal went away by itself, with the cab standing');
+      await s.click('#pg-way');
+      await s.pass(.5);
+      if (await goal()) throw new StepFailed('The × of the card under the small map did not put the goal away');
+      return { label: first.label, metres: [round(first.metres), round(last.metres)] };
+    }, { task: 'FOG-9' });
     // (the map's rule from PR 380 on: its buttons never refuse, a booked pickup ends first and costs nothing. Before it, a jump
     // in a fare was refused. Both are right here, and nothing in between: no jump with the rider still booked, no money gone)
     const booked = await s.step('Book a fare, then L and "Jump there": refused, or the pickup ends and the cab goes', async () => {
