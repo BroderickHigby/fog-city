@@ -21,7 +21,7 @@ export function handOf(words) {
 }
 
 /** The rows that this robot presses: with the car (in the street, and again in a race: only the words of a row may change), and in the menu. */
-const CAR = Object.freeze(['Steer', 'Gas', 'Brake, then reverse', 'Boost', 'Drift', 'Get out, or in', 'Find a fare', 'Sound horn', 'Return to route', 'Start a race',
+const CAR = Object.freeze(['Steer', 'Gas', 'Brake, then reverse', 'Boost', 'Drift', 'Get out, or in', 'Find a fare', 'Sound horn', 'Return to route', 'Start a race', 'Next chapter',
   'Fire a rocket in a race', 'Jump on foot', 'Run on foot', 'Look around', 'Look back', 'Pull or change a gun', 'Put it away', 'Aim', 'Shoot', 'Change the shot', 'Reload']);
 export const KNOWN = Object.freeze({ street: CAR, race: CAR, menu: Object.freeze(['Open menu', 'Move focus', 'Choose', 'Close']) });
 /** What is wrong between the rows of a screen and the rows that the robot knows; '' when nothing is. */
@@ -383,6 +383,19 @@ export const scenario = {
       if (boosts) throw new StepFailed(`${street.get('Jump on foot')} on foot fired ${boosts} boosts of the car`, detail);
       if (!(fast > walk * 1.3)) throw new StepFailed(`${street.get('Run on foot')}: ${detail.run} mph on foot, ${detail.walk} without it`, detail);
       return detail;
+    });
+    // (the very last: it takes him across the city)
+    await s.step(`Next chapter (${street.get('Next chapter')}): the chapter that the line at the map names begins`, async () => {
+      const tale = () => s.eval(() => { const m = globalThis.__fogMissions, e = document.getElementById('sticky-next'); return { next: m?.nextChapter?.() ?? null, live: m?.live?.() ?? null, line: e?.checkVisibility?.() ? e.textContent.trim() : null }; });
+      await s.goal({ kind: 'idle' });
+      const a = await wait(s, tale, (v) => v.next && v.line, 40);
+      if (!a) throw new StepFailed('No line at the map names a chapter within 40 s', await tale());
+      if (!a.line.includes(street.get('Next chapter'))) throw new StepFailed(`The line at the map says "${a.line}" and names another button`, a);
+      await s.quiet('moved', 60); // (a picture covers the way there)
+      await s.tap(one(street, 'Next chapter'), 8);
+      const b = await wait(s, tale, (v) => v.live === a.next, 60);
+      if (!b) throw new StepFailed(`The press did not begin "${a.next}" in a minute`, { a, b: await tale() });
+      return { line: a.line, chapter: b.live };
     });
   },
 };

@@ -99,7 +99,7 @@ export const endings = (open) => open.map((id, n) => ({ id, end: n === 0 ? 'left
 
 /** The hands: how they take what is offered (on the left of the screen, under the map, on a card), and how they leave a chapter. */
 const HANDS = {
-  pad: { offer: (s) => s.tap(HAND.fare, 8), line: null, card: (s) => s.tap(HAND.choose, 8), leave: (s) => s.goal({ kind: 'pad', axes: [0, 0, 0, 0], buttons: { [HAND.fare]: 1 } }) }, // (held)
+  pad: { offer: (s) => s.tap(HAND.fare, 8), line: (s) => s.tap(HAND.chapter, 8), card: (s) => s.tap(HAND.choose, 8), leave: (s) => s.goal({ kind: 'pad', axes: [0, 0, 0, 0], buttons: { [HAND.fare]: 1 } }) }, // (held)
   keys: { offer: (s) => s.key('y'), line: (s) => s.key('y'), card: (s) => s.key('Enter'), leave: (s) => s.key('x') },
 };
 
