@@ -39,7 +39,7 @@ import { carCircles, makeCar, sampleGround, CAR } from '../src/sim/car.ts';
 import { createWaterCrash, crashSpawn, dryCabPose, waterEntry, waterLevel } from './water-crash.mjs';
 import { createWaterCrashView } from './water-crash-view.js';
 import { recoveryPose, clearTourLane, createTourStallMonitor, createStandoffMonitor, facedByTraffic } from './recovery.mjs';
-import { carSoundSteps, createCarSound, powertrainFor, stepPowertrain } from './car-sound.mjs';
+import { carSoundSteps, createCarSound, powertrainFor, stepPowertrain, stepPull } from './car-sound.mjs';
 import { loadWorld, waterfrontCurbs } from './world.mjs';
 import {
   advanceCab,
@@ -956,7 +956,7 @@ async function start() {
     overheard,
     requestedVoices = false,
     cableAudio,
-    engine,
+    engine, gearbox,
     lastInput = {},
     braking = false, hornHeld = false;
   let lastStat = 0,
@@ -2534,9 +2534,9 @@ async function start() {
       handbrake: touchDriving ? touch.has('drift') : foot(' ') || (pad?.buttons[5]?.value ?? 0) > .5,
       kickdown: mode === 'driver' && Boolean(input.kickdown), ride: riding && !riding.tram ? riding.view : null, tune: race.drive(tuneNow(), input, car, DT) });
     if (riding && !riding.tram && riding.view.family && input.throttle > 0) input.throttle *= riding.view.drive.power;
-    // Let the gearbox ease torque during the same upshift heard in the engine (the electric taxi has none).
-    if (mode==='driver' && engine?.cut>0 && input.throttle>0)
-      input.throttle *= 1-.40*Math.sin(Math.PI*Math.min(1,engine.cut/engine.cutS));
+    // Let the gearbox ease torque during an upshift (the electric taxi has none).
+    if (mode==='driver' && engine && gearbox.cut>0 && input.throttle>0)
+      input.throttle *= 1-.40*Math.sin(Math.PI*Math.min(1,gearbox.cut/gearbox.cutS));
     const contacts = [];
     const parkedTaxi = taxiPark && !race.ownsTaxi() && Math.hypot(taxiPark.car.x - car.x, taxiPark.car.z - car.z) < 12 ? carCircles(taxiPark.car) : [];
     const aboard = Boolean(riding?.tram);
@@ -2651,12 +2651,14 @@ async function start() {
       input.brake > 0.03 || (Math.abs(before.speed) >= 0.05 && before.speed * input.throttle < 0);
     // Each car its own powertrain: the electric taxi, the sports car being driven, or the
     // street family car's inline-four (a streetcar keeps the taxi's numbers for the dashboard only).
-    engine = stepPowertrain(engine, powertrainFor(riding, undefined, ownCar), car.speed, braking ? 0 : input.throttle, DT, {
+    const drivetrain = [powertrainFor(riding, undefined, ownCar), car.speed, braking ? 0 : input.throttle, DT, {
       wetness,
       soft: roadFeel.soft,
       load: car.grounded ? suspension.normalLoad.reduce((sum, n) => sum + Math.min(1, n), 0) / 4 : 0,
       boost: limits.race?.thrust > 0 ? 1 : 0, drift: limits.race?.drift && !limits.race.drift.exit ? 1 : 0,
-    }, Boolean(limits.kickdown));
+    }, Boolean(limits.kickdown)];
+    gearbox = stepPull(engine && gearbox, ...drivetrain);
+    engine = stepPowertrain(engine, ...drivetrain);
     lastInput = input;
     finished = navigation.length - pos.s < 12 && pos.dist < 10 && Math.abs(car.speed) < 0.7;
 

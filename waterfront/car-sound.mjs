@@ -65,6 +65,20 @@ export const POWERTRAINS = {
 /** The powertrain a model drives with; anything unknown drives like the taxi. */
 export const powertrain = (model) => POWERTRAINS[model] ?? POWERTRAINS.taxi;
 
+/**
+ * The gearbox that eases the car's pull for a moment at each upshift (main.js). It is apart from the gears one hears:
+ * the races are balanced on it, so a change of the sound above must not make a car quicker or slower.
+ */
+const PULLS = {
+  ...POWERTRAINS,
+  'riptide-spider': { ...POWERTRAINS['riptide-spider'], gears: [560, 400, 300, 235, 195, 170], upFull: 8600, upLight: 4300, downFull: 5200, downLight: 2200 },
+  'foschia-spider': { ...POWERTRAINS['foschia-spider'], gears: [520, 380, 290, 230, 192, 166], upFull: 8700, upLight: 4100, downFull: 5200, downLight: 2100 },
+};
+for (const [id, pull] of Object.entries(PULLS)) PULLS[id] = { ...pull, settle: 1 };
+/** One step of that gearbox; `cut` and `cutS` say how far a shift is. Pure, takes what stepPowertrain takes. */
+export const stepPull = (before, model, speed, pedal, dt, contact, kickdown = false) =>
+  stepPowertrain(before, model, speed, pedal, dt, contact, kickdown, PULLS[model] ?? PULLS.taxi);
+
 /** Each car's engine sounds, its default first. `synth`: the synthesised sound of before. */
 export const ENGINES = {
   // The taxi is electric (owner, 2026-11-29): its sound is the soft hum of drive-sound.mjs (2026-12-04). `four` stays as a choice.
@@ -143,8 +157,7 @@ function road(v, contact) {
  * spins the driven wheels, so the engine flares on the throttle. Returns the next state; `params`
  * go to the car's synth (or recorded engine: `rpm`, `boost`).
  */
-export function stepPowertrain(before, model, speed, pedal, dt, contact, kickdown = false) {
-  const pt = powertrain(model);
+export function stepPowertrain(before, model, speed, pedal, dt, contact, kickdown = false, pt = powertrain(model)) {
   const v = Math.abs(speed);
   const boost = unit(contact?.boost ?? 0), drift = unit(contact?.drift ?? 0);
   const p = unit(Math.max(Math.abs(pedal), boost));
@@ -170,7 +183,8 @@ export function stepPowertrain(before, model, speed, pedal, dt, contact, kickdow
   let gear = last?.gear ?? 0;
   let cut = Math.max(0, (last?.cut ?? 0) - dt);
   // (a car that has stopped gaining speed takes the next gear at 78 percent: full gas on a long straight is no scream)
-  const upAt = kickdown && p > 0.5 ? pt.upFull : (pt.upLight + (pt.upFull - pt.upLight) * throttle) * (0.78 + 0.22 * Math.max(1 - throttle, unit(acceleration / 4)));
+  const settle = pt.settle ?? 0.78;
+  const upAt = kickdown && p > 0.5 ? pt.upFull : (pt.upLight + (pt.upFull - pt.upLight) * throttle) * (settle + (1 - settle) * Math.max(1 - throttle, unit(acceleration / 4)));
   const downAt = pt.downLight + (pt.downFull - pt.downLight) * throttle;
   if (speed < 0 || v < 0.35) {
     gear = 0;
