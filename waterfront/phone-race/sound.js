@@ -1,4 +1,4 @@
-// The sound of the small phone game: the car's recorded engine, and a radio with one song after another. Making it and waking the phone's
+// The sound of the small phone game: the car's recorded engine, recorded crashes, and a radio with one song after another. Making it and waking the phone's
 // sound hold an iPad for almost half a second, so the app does both behind the loading picture. A browser gives no sound before
 // the first tap: there it wakes with that tap. One hears nothing before the first race, and nothing while the app is away.
 // `quiet`: all of it runs and nothing is heard, until `fresh()`. `stored`: the songs are on the device, so the radio is opened
@@ -6,14 +6,17 @@
 import { RECORDED, engineFor, stepPowertrain } from '../car-sound.mjs';
 import { SampleEngine } from '../../src/audio/sample-engine.ts';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { createImpactVoices } from '../contact-effects/voices.js';
+import { CRASH_CLIPS } from '../contact-effects/crash-sounds.mjs';
+import { KERB_CLIPS } from '../contact-effects/kerb-sounds.mjs';
 import { watchPlayer } from './radio-watch.mjs';
 import { radio, songs } from 'virtual:radio'; // (all songs in one file: songs.mjs; build.mjs makes it. Recorded songs only, each with a Creative Commons license: credits.mjs)
 
-const LEVEL = .5, MUSIC = .7, ENGINE = .7, ROAD = .5, KEY = 'fogcity.phone.sound'; // (ROAD: how much of the road one hears under the engine, as in car-sound.mjs)
+const LEVEL = .5, MUSIC = .7, ENGINE = .7, ROAD = .5, HITS = 1, KEY = 'fogcity.phone.sound'; // (ROAD: how much of the road one hears under the engine, as in car-sound.mjs)
 // Together they measure about -18 LUFS, near what other games on a phone have, and the engine is 3 LU over the songs (it was 8).
 
 export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, quiet = false, stored = false, from = 0, note = () => {} } = {}) {
-  let ctx = null, bus = null, motor = null, music = null, player = null, car = null, song = 0, engine = null, away = false, begun = false, woke = 0, broken = 0, look = null, stood = 0;
+  let ctx = null, bus = null, motor = null, music = null, voices = null, player = null, car = null, song = 0, engine = null, away = false, begun = false, woke = 0, broken = 0, look = null, stood = 0;
   let on = true, place = 0, lost = -1;
   try { on = localStorage.getItem(KEY) !== '0'; } catch { /* storage is optional */ }
   const level = () => (on && !quiet ? LEVEL : 0), play = () => player.play().catch(() => {});
@@ -55,6 +58,12 @@ export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, 
     await made.ready;
     car = made;
   }
+  /** The hits (contact-effects/voices.js). Until a clip is here a made sound stands in for it. */
+  function addHits() {
+    const out = ctx.createGain(), clips = new Map(); out.gain.value = HITS; out.connect(bus);
+    voices = createImpactVoices(ctx, out, { samples: clips });
+    for (const id of [...CRASH_CLIPS, ...KERB_CLIPS]) fetch(`${base}audio/${id}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(Error(`${r.status} ${id}`)))).then((data) => ctx.decodeAudioData(data)).then((clip) => clips.set(id, clip)).catch(() => { /* the made sound */ });
+  }
   /** Wake the phone's sound. The page stands still until it answers. (Before the first tap a browser puts this off, at no cost.) */
   function wake() {
     if (!ctx || away) return;
@@ -73,7 +82,7 @@ export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, 
       const limit = ctx.createDynamicsCompressor(); music = ctx.createGain(); motor = ctx.createGain();
       bus.connect(limit); limit.connect(ctx.destination);
       motor.gain.value = ENGINE; motor.connect(bus);
-      addRadio();
+      addRadio(); addHits();
       prepareCar().catch(() => { /* the songs play without the engine */ });
     } catch { ctx = null; /* the game plays on without sound */ }
   }
@@ -101,6 +110,12 @@ export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, 
       engine = stepPowertrain(engine, model, c.speed, input.brake > .05 ? 0 : Math.max(0, input.throttle), dt,
         { wetness: 0, soft: 0, load: 1, boost: race.boost.firing ? 1 : 0, drift: race.drifting ? 1 : 0 }, race.boost.firing);
     },
+    /** The hits of one tick: what crash.step gives (crash.mjs). */
+    hits({ events, scrape }) {
+      if (!voices || !on || away || ctx.state !== 'running') return;
+      for (const event of events) voices.hit(event, ctx.currentTime);
+      voices.scrape(scrape, ctx.currentTime);
+    },
     /** Once a drawn frame. (A paused sound engine keeps all it is told and does none of it: src/audio/glide.ts.) */
     frame(racing) {
       look?.(performance.now(), begun && on && !away && !player.paused && player.readyState >= 2); // (2: it has a sound to play)
@@ -119,9 +134,9 @@ export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, 
     close() {
       away = true;
       if (!ctx) return;
-      player.pause(); player.removeAttribute('src'); player.load(); car = null; ctx.close?.().catch(() => {});
+      player.pause(); player.removeAttribute('src'); player.load(); car = voices = null; ctx.close?.().catch(() => {});
     },
     get state() { return begun ? ctx.state : 'off'; },
-    info: () => ({ on, state: ctx?.state ?? 'off', woke: Math.round(woke), song, stood, playing: Boolean(player && !player.paused), at: player?.currentTime ?? 0, engine: car ? { gain: +car.out.gain.value.toFixed(3) } : null }),
+    info: () => ({ on, state: ctx?.state ?? 'off', woke: Math.round(woke), song, stood, playing: Boolean(player && !player.paused), at: player?.currentTime ?? 0, engine: car ? { gain: +car.out.gain.value.toFixed(3) } : null, hits: voices?.info() ?? null }),
   };
 }

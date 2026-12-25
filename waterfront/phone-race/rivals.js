@@ -2,7 +2,7 @@
 // instanced draws: the paint, with the car's own as the instance's color; all parts without a picture as one shape
 // (one-shape.js); the front wheels; the rear wheels. A near car has its license plate too. The nearest two cars get the full
 // model; wheels turn, somebody sits behind the wheel (looks/racer.js), and a soft shadow lies under each car, so that none of
-// them floats.
+// them floats. A hit bends a car's body (dents.js).
 import * as T from 'three';
 import { placeVehicle } from '../vehicle-ground.mjs';
 import { vehicleFamily, vehicleFamilyFar } from '../family-models.js';
@@ -11,6 +11,7 @@ import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { contactShadow } from './cars.js';
 import { createCaster } from './caster.js';
 import { coatMaterial, oneShape } from './one-shape.js';
+import { bend, putDents, roomForDents } from './dents.js';
 import { createRacers } from './looks/racer.js';
 import { plateCorners, plateLetters } from './looks/plate-letters.mjs';
 import { rimShape } from './looks/rim-shape.mjs';
@@ -32,7 +33,7 @@ function finish(source) {
   else if (m.name === 'rubber') { m.color.set('#141414'); m.roughness = .9; m.map = null; }
   else if (/^light_taillight/.test(m.name)) { m.emissive.set('#ff1508'); m.emissiveIntensity = .22; }
   else if (/^light_headlight/.test(m.name)) { m.emissive.set('#fff2dc'); m.emissiveIntensity = .8; }
-  return m;
+  return m.name === 'paint' || m.name === 'plate' ? bend(m, { paint: m.name === 'paint' }) : m;
 }
 
 const ALLOY = new T.MeshStandardMaterial({ name: 'alloy', color: '#a4a8ad', metalness: .85, roughness: .3 }), PLATE = new T.MeshStandardMaterial({ name: 'plate', color: '#b9bec2', roughness: .5, metalness: 0 }), INK = new T.MeshStandardMaterial({ name: 'ink', color: '#1d2733', roughness: .6, metalness: 0 }), WHEELS = ['FL', 'FR', 'RL', 'RR'];
@@ -60,11 +61,11 @@ function createBatch(renderer, source, finished, shadows, { thrower = null, plat
   source.updateMatrixWorld(true);
   const back = source.matrixWorld.clone().invert(), done = (material) => { if (!finished.has(material)) finished.set(material, finish(material)); return finished.get(material); };
   function put(geometry, material, at, paint = false) {
-    const mesh = new T.InstancedMesh(geometry, material, VIEW.most * at.length);
+    const mesh = new T.InstancedMesh(geometry, material, VIEW.most * at.length), body = at[0].isMatrix4 ?? false; roomForDents(mesh);
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     if (paint) mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(VIEW.most * at.length * 3), 3).setUsage(T.DynamicDrawUsage);
     mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = shadows; group.add(mesh); // (createCaster: one shape throws the whole shadow)
-    pieces.push({ mesh, paint, at: at.map((it) => (it.isMatrix4 ? { matrix: it, wheel: null, side: 1 } : it)) });
+    pieces.push({ mesh, paint, body, at: at.map((it) => (it.isMatrix4 ? { matrix: it, wheel: null, side: 1 } : it)) });
   }
   const wheels = WHEELS.map((id) => source.getObjectByName('wheel_' + id)), hub = (o) => { for (let it = o; it; it = it.parent) if (wheels.includes(it)) return it; return null; };
   const body = [], own = new Map(wheels.filter(Boolean).map((w) => [w, []]));
@@ -87,11 +88,11 @@ function createBatch(renderer, source, finished, shadows, { thrower = null, plat
     group,
     begin() { n = 0; },
     /** world: the body, which moves on its springs. ground: the car without them: its wheels stay on the road, each `lifts[i]` higher. */
-    add(world, ground, lifts, color, roll, steer) {
+    add(world, ground, lifts, color, roll, steer, dents) {
       if (n >= VIEW.most) return;
       caster?.set(n, world);
-      for (const { mesh, at, paint } of pieces) at.forEach(({ matrix, wheel, side }, k) => {
-        m.multiplyMatrices(wheel ? ground : world, matrix);
+      for (const { mesh, at, paint, body } of pieces) at.forEach(({ matrix, wheel, side }, k) => {
+        m.multiplyMatrices(wheel ? ground : world, matrix); if (body) putDents(mesh, n, dents);
         if (wheel) { m.elements[13] += Math.max(-.1, Math.min(.1, lifts?.[wheel.i] ?? 0)); if (wheel.steer) m.multiply(turn.makeRotationY(-steer)); m.multiply(turn.makeRotationX(-roll * side)); }
         mesh.setMatrixAt(n * at.length + k, m); if (paint) mesh.setColorAt(n * at.length + k, color);
       });
@@ -102,7 +103,7 @@ function createBatch(renderer, source, finished, shadows, { thrower = null, plat
 }
 
 /**
- * createRivals({ scene, renderer, entries, shadows, later }): { frame(list, viewer, dt), more, root(key), info() }; list: [{ key, entry, pose, susp }].
+ * createRivals({ scene, renderer, entries, shadows, later }): { frame(list, viewer, dt), more, root(key), info() }; list: [{ key, entry, pose, susp, dents }].
  * later: the website gets the full models behind the title: more(arrived) loads them and waits for arrived(meshes) after each
  * one. Until then the middle shape stands in. Without `later` everything is here at once, and `more` is null.
  */
@@ -146,7 +147,7 @@ export async function createRivals({ scene, renderer, entries, shadows = true, l
         c.roll = (c.roll + (p.speed ?? 0) * dt / .34) % (2 * Math.PI); c.level = level[i];
         if (!level[i]) return;
         c.chassis.visible = true; placeVehicle(c.chassis, c.body, p, it.susp, null, LIFT_M); c.chassis.updateMatrixWorld(true);
-        const shapes = files.get(it.entry.model); (shapes[level[i]] ?? shapes.mid).add(c.body.matrixWorld, c.chassis.matrixWorld, it.susp?.wheels, c.color, c.roll, p.steer ?? 0);
+        const shapes = files.get(it.entry.model); (shapes[level[i]] ?? shapes.mid).add(c.body.matrixWorld, c.chassis.matrixWorld, it.susp?.wheels, c.color, c.roll, p.steer ?? 0, it.dents);
         if (level[i] !== 'far') racers.add(c.body.matrixWorld, it.entry.model, c.color);
         if (away[i] < 120 && n < VIEW.most) under.setMatrixAt(n++, m.multiplyMatrices(c.chassis.matrixWorld, lift));
       });

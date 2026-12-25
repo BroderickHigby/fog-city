@@ -121,10 +121,10 @@ test('a corner does not hold the rivals: nobody comes out of it into the back of
   let slow = 0, races = 0;
   for (const back of [false, true]) {
     const it = make({ parked }); if (back) it.grid(1, true);
-    const { route, finish } = it.course; it.start(); races++;
+    const { route, start, finish } = it.course; it.start(); races++;
     for (let i = 0; i < HZ * 260 && it.phase !== 'done'; i++) {
       it.step(it.autopilot({ lateral: 13, drift: false }));
-      if (it.phase === 'race') for (const { d } of it.rivals) { const { s } = d.progress; if (s > 150 && s < finish - 20 && d.car.speed < 24.5 && speedFor(route, s, 47, 15) > 40 && speedFor(route, s - 45, 47, 15) > 36) slow++; }
+      if (it.phase === 'race') for (const { d } of it.rivals) { const { s } = d.progress; if (s > start + 90 && s < finish - 20 && d.car.speed < 24.5 && speedFor(route, s, 47, 15) > 40 && speedFor(route, s - 45, 47, 15) > 36) slow++; }
     }
   }
   assert.ok(slow / HZ / races < 4, `five rivals drove under 55 mph on open street for ${(slow / HZ / races).toFixed(1)} s in a race`);

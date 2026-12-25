@@ -7,7 +7,7 @@
 //   race.start(); race.step({ throttle, brake, steer, drift, boost });   // 60 times a second
 import { makeCar } from '../../src/sim/car.ts';
 import { meshGroundHeight } from '../../src/sim/world.ts';
-import { restingSuspension, wheelSupports } from '../suspension.mjs';
+import { restingSuspension, startTumble, TUMBLE, wheelSupports } from '../suspension.mjs';
 import { drivingPose } from '../driving-pose.mjs';
 import { collisionJolt } from '../contact-effects/jolt.mjs';
 import { CURB_BASE_LIFT } from '../curbs.mjs';
@@ -75,10 +75,14 @@ export const RULES = Object.freeze({
   // A rival after a spin too, below `theirs` m/s: the rail held his nose, and he crept along it for ten seconds, against the race.
   // Below `still` m/s and more than `across` radians off the street he stands across it.
   nose: Object.freeze({ speed: 8, theirs: 20, still: 4, across: .6, turn: 2.6, from: .25, ticks: 12, hold: 60 }),
-  roll: 2.4,        // seconds a car rolls after a very hard hit; then it comes back on its wheels, still moving, and drives on
-  // A hit that rolls a car (from `from` m/s on, suspension.mjs TUMBLE) takes most of its speed: it keeps this share. With all of it
-  // left a car that never braked slid along the barrier round every corner, as quick as one that drove well.
-  crash: Object.freeze({ from: 16, keep: .2 }),
+  roll: 2.1,        // seconds a car rolls after a very hard hit; then it comes back on its wheels, still moving, and drives on
+  // A hit from `from` m/s on takes most of a car's speed: it keeps this share. With all of it left a car that never braked slid along
+  // the barrier round every corner, as quick as one that drove well. The hit throws the car off the road, with `up` m/s and `more` for
+  // each m/s over `from`, at most `most`; there it goes on rolling as the hit began it (suspension.mjs TUMBLE), bangs down, which
+  // takes a part of the roll (`slap`), and slides; below `still` m/s it stands up. Straight into something it does not roll: its tail
+  // comes up with `tail` rad/s, and it leaves the road by half as much. Back on its wheels the engine has `power` of its strength for
+  // `weak` s: he who brakes for a square corner is quicker than he who lets the barrier stop him.
+  crash: Object.freeze({ from: 16, keep: .45, up: 1.7, more: .15, most: 4, off: .09, slap: .6, tail: 1.5, still: 1.5, weak: 1.8, power: .45 }),
   // Where the sim's car finds no way out (the inside of a corner in its side, or a rail on one side and a car on the other) it stands
   // still at once. Here it goes on: it loses `drop` of its speed in each tick, moves over to the middle by `over` metres, and its nose
   // follows the street, `turn` radians a tick. `bend`: radians, a corner that is near; `lost`: m/s, more than any touch takes.
@@ -157,7 +161,7 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
   const ways = [there, courseOf(data, { back: true, line })].map((course, i) => ({ course, back: i === 1, clear: i ? 1.8 : -1.8, route: besideRows(course.route, i ? turnedRows(parked, length) : parked), slots: big ? lanesGrid(course, cars, F) : openGrid(course, cars), time: createTimetable(course.route) }));
   let way = ways[0], { course, route } = way, { finish, gates } = course;
   const aim = (s) => route.lane(s) + (route.street(s).oneway ? way.clear : -2.4);
-  let phase, tick, car, was, springs, wasSprings, touch = null, rc, you, help, off, rough, held, day, rivals, wants, ranks, at, speeds, grace, events, place, form, round = seed;
+  let phase, tick, car, was, springs, wasSprings, touch = null, rc, you, help, off, rough, held, day, rivals, wants, ranks, at, speeds, grace, events, place, form, round = seed, rolled = -1e6;
 
   /** Everyone on the grid. `back`: at the other end of the street, for the way back. */
   function grid(next = round, back = false) {
@@ -174,7 +178,7 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     car = was = makeCar(slot.x, slot.z, slot.heading, ground(slot.x, slot.z));
     springs = wasSprings = restingSuspension(wheelSupports(car, curb));
     rc = createRaceCar(RULES.pips * BOOST.pip);
-    you = createProgress(slot.s); help = createHelp(); form = createForm(); off = 0; at = new Map(); speeds = new Float64Array(HZ); grace = -1; events = []; rough = createRough({ seed: round, hard }); held = { until: 0 };
+    you = createProgress(slot.s); help = createHelp(); form = createForm(); off = 0; at = new Map(); speeds = new Float64Array(HZ); grace = -1; events = []; rough = createRough({ seed: round, hard }); held = { until: 0 }; rolled = -1e6;
     const random = seeded((round ^ 0xda1) >>> 0); day = { fate: (random() * 2 - 1) * RULES.band.fate, turns: new Map(rivals.map((it) => [it.key, random()])) };
     phase = 'grid'; tick = 0; place = order.player + 1;
   }
@@ -214,7 +218,9 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
       boostSpots: course.boostSpots, feel: () => PAVED, tireHeight: curb, ground, player: at.has('player') ? null : { ...carView('player', car, near), boosts: firing(rc.boost) || seconds() < RULES.launch }, people: [], obstacles: () => [],
       pace: (it) => (big ? pace * FIELD_PACE * keeps(it) : paceOf(pace * FIELD_PACE, lead(it), goal(it), left(it), form.value)) * (1 + RULES.chase.pace * chase(it)), chase, leadS: lead, cells: () => [] });
     const after = (it, i) => {
-      const { d } = rivals[i], rolls = it.d.susp.tumble && !d.susp.tumble, car = rolls ? wrecked(it.d.car) : it.d.susp.tumble || it.d.loose || it.d.back || d.progress.s > it.d.progress.s + 5 ? it.d.car : freed(d.car, it.d.car, it.d.progress.s);
+      const { d } = rivals[i], roll = it.d.susp.tumble;
+      if (roll) return helpUp({ ...it, d: { ...it.d, ...(d.susp.tumble ? flown(d.car, d.susp, it.d.car, it.d.susp) : thrown(it.d.car, it.d.susp, Math.abs(roll.rate) / TUMBLE.rollGain, 0)) } });
+      const car = it.d.loose || it.d.back || d.progress.s > it.d.progress.s + 5 ? it.d.car : freed(d.car, it.d.car, it.d.progress.s);
       return helpUp(car === it.d.car ? it : { ...it, d: { ...it.d, car } });
     };
     rivals = racing ? out.list.map(after) : out.list;
@@ -249,12 +255,27 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     const turned = Math.abs(along) > .01 ? along : Math.max(-F.turn, Math.min(F.turn, to));
     return { ...c, x: c.x + Math.cos(h) * over, z: c.z + Math.sin(h) * over, heading: before.heading + turned, speed: before.speed * (1 - F.drop), lateral: 0, yawRate: 0 };
   }
-  /** What a crash leaves of a car's speed. */
-  const wrecked = (c) => ({ ...c, speed: c.speed * RULES.crash.keep, lateral: (c.lateral ?? 0) * RULES.crash.keep });
-  /** A car that rolled over is back on its wheels after RULES.roll seconds. (From 120 mph it slid for six seconds before it stood up.) */
-  function standUp(s) {
-    const t = s.tumble;
-    return t && !t.righting && t.t > RULES.roll ? { ...s, tumble: { ...t, settled: true, slow: 0, hop: 0, righting: { from: t.angle, to: 2 * Math.PI * Math.round(t.angle / (2 * Math.PI)) } } } : s;
+  /** A car after a hit of `v` m/s (RULES.crash) and its body, { car, susp }. `lost`: how the hit changed its speed, m/s; `keep`: the share of it that is left. */
+  function thrown(c, susp, v, lost, keep = RULES.crash.keep) {
+    const C = RULES.crash, rolls = susp.tumble?.axis === 'roll', up = Math.min(C.most, C.up + C.more * (v - C.from)) * (rolls ? 1 : .5);
+    return { car: { ...c, speed: c.speed * keep, lateral: (c.lateral ?? 0) * keep, y: c.y + C.off, vy: up, grounded: false },
+      susp: rolls ? susp : startTumble({ ...susp, tumble: null }, { axis: 'pitch', rate: (Math.sign(susp.tumble?.rate ?? lost) || -1) * C.tail }) };
+  }
+  /** One tick of a rolling car in the air: only the road slows its turn and its flight. (The tumble of suspension.mjs loses half its turn with each side that comes under, also up there.) */
+  function flown(old, oldSusp, c, susp) {
+    const a = oldSusp.tumble, b = susp.tumble;
+    if (!a || !b || b.righting || old.grounded !== false) return { car: c, susp };
+    if (c.grounded) return { car: c, susp: { ...susp, tumble: { ...b, rate: b.rate * RULES.crash.slap } } };
+    const turned = startTumble({ ...susp, tumble: null }, { axis: a.axis, angle: a.angle + a.rate * DT, rate: a.rate }), { angle, rate, corner } = turned.tumble;
+    return { car: c.sinceContact ? { ...c, speed: old.speed, lateral: old.lateral } : c, susp: { ...turned, impact: susp.impact, tumble: { ...b, angle, rate, corner, settled: false, slow: 0 } } };
+  }
+  /**
+   * A car that rolled over is back on its wheels after RULES.roll seconds (from 120 mph it slid for six seconds before it stood up), and
+   * as soon as it lies still (it turned over its roof in slow motion for another second).
+   */
+  function standUp(s, c) {
+    const t = s.tumble, lies = t && t.t > .5 && c.grounded !== false && speedOf(c) < RULES.crash.still && (t.axis === 'roll' || Math.cos(t.angle) < Math.SQRT1_2); // (a tail that is up falls back by itself)
+    return t && !t.righting && (t.t > RULES.roll || lies) ? { ...s, tumble: { ...t, settled: true, slow: 0, hop: 0, righting: { from: t.angle, to: 2 * Math.PI * Math.round(t.angle / (2 * Math.PI)) } } } : s;
   }
   /**
    * A rival after a roll or a spin faces the race again soon: he turns on the spot, with his nose away from the barrier beside
@@ -262,7 +283,10 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
    */
   function helpUp(it) {
     const { car: c, back, reverse, loose, susp, progress } = it.d, v = speedOf(c);
-    if (susp.tumble) { const stood = standUp(susp); return stood === susp ? it : { ...it, d: { ...it.d, susp: stood } }; }
+    if (susp.tumble) {
+      const { settled, flipped, righting } = susp.tumble, stood = settled && !flipped && !righting ? restingSuspension(susp.supports) : standUp(susp, c); // (on its wheels it drives on: it need not stop first)
+      return stood === susp ? it : { ...it, d: { ...it.d, susp: stood } };
+    }
     const off = wrap(c.heading - route.at(progress.s + 8).heading), turned = Math.abs(off) > Math.PI / 2, stands = v < RULES.nose.still && Math.abs(off) > RULES.nose.across;
     if (loose || v >= RULES.nose.theirs || (!stands && (back || reverse > 0 || c.speed < 0))) return it;
     if (!turned && !stands) return { ...it, d: { ...it.d, car: alongRail(c, progress.s, RULES.nose.theirs) } };
@@ -303,6 +327,8 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
       for (const it of rivals) { const n = route.nearest(it.d.car.x, it.d.car.z, it.d.progress.s); if (inSlipstream(near, n)) { units += BOOST.gains.slipPerS * DT; break; } }
       rc = { ...rc, boost: gainBoost(rc.boost, units, 'slip') };
     }
+    if (springs.tumble) rolled = tick;
+    if (tick - rolled < RULES.crash.weak * HZ && input.throttle > 0) input = { ...input, throttle: input.throttle * RULES.crash.power };
     // (a thumb that stays on the rail's side: the nose does not dig into it, the car goes along it)
     if (mine && car.sinceContact < RULES.nose.hold) {
       const into = wrap(car.heading - route.at(near.s + 8).heading);
@@ -316,7 +342,7 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     const before = car, next = stepCarBody({ world, car, input: { throttle: input.throttle, brake: input.brake, steer: input.steer, actions: 0 }, obstacles, contacts, suspension: springs,
       limits: carLimits(car, springs, PAVED.wheels, 0, { manual: true, tune: stepped.tune }), roadFeel: PAVED, tireHeight: curb, dt: DT, player: true });
     car = next.car;
-    touch = { before, car, contacts, obstacles };
+    touch = { before, car, contacts, obstacles, prevSusp: springs, susp: springs };
     const hardest = Math.max(0, ...contacts.map((k) => k.speed)), ahead = Math.abs(wrap(before.heading - route.at(near.s).heading)) < .6;
     car = freed(before, car, near.s, hardest);
     if (tick < held.until && ahead && !(input.brake > .2)) { if (hardest > RULES.firm && !contacts.some((k) => k.key === held.key)) held.until = 0; else car = { ...car, speed: Math.max(car.speed, held.least) }; }
@@ -324,18 +350,22 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     // A touch in a corner takes a good driver under a second)
     if (mine && car.sinceContact === 0 && !contacts.length) car = { ...car, speed: car.speed * (1 - RULES.scrape * DT) };
     if (mine && input.throttle > 0) car = alongRail(car, near.s, RULES.nose.speed);
-    springs = standUp(collisionJolt(next.suspension, before, next.advanced, contacts, DT));
+    springs = standUp(collisionJolt(next.suspension, before, next.advanced, contacts, DT), car);
+    ({ car, susp: springs } = flown(before, wasSprings, car, springs));
+    touch.susp = springs;
     // (the car counts a hit from 2 m/s on, half a second apart at least; `impactSpeed` keeps the last one's until then)
     if (car.hits > before.hits) events.push({ type: 'hit', speed: car.impactSpeed });
     // (who goes for him does not end his race: only a hit from others, or from the wall, can)
     const foe = (k) => k.speed < RULES.knock.most && (rough.now?.key === k.key || (held.key === k.key && tick < held.until));
-    if (Math.max(car.hits > before.hits ? car.impactSpeed : 0, ...contacts.map((k) => (foe(k) ? 0 : k.speed))) >= RULES.crash.from) car = wrecked(car);
+    const crash = Math.max(car.hits > before.hits ? car.impactSpeed : 0, ...contacts.map((k) => (foe(k) ? 0 : k.speed)));
+    if (crash >= RULES.crash.from) { ({ car, susp: springs } = thrown(car, springs, crash, car.speed - before.speed)); touch.susp = springs; }
     for (const k of contacts) {
       const i = rivals.findIndex((it) => it.key === k.key);
       if (i < 0) continue;
       const theirs = foe(k), kind = mine && k.speed > .8 && k.speed < RULES.knock.most ? rough.hit(k.key) : null;
       if (kind) { held = { key: k.key, until: tick + RULES.knock.hold * HZ, least: before.speed * RULES.knock.keep }; car = knocked({ ...car, speed: Math.max(car.speed, held.least) }, kind, rivals[i].d.car); events.push({ type: 'knock', kind, key: k.key, speed: k.speed }); }
-      const { dax } = receiveHit(rivals[i].d, k, { spin: !theirs }), later = theirs && !kind;
+      const later = theirs && !kind; let { dax } = receiveHit(rivals[i].d, k, { spin: !theirs });
+      if (dax.susp.tumble && !rivals[i].d.susp.tumble) dax = { ...dax, ...thrown(dax.car, dax.susp, k.speed, 0, 1) }; // (the player rolled him over)
       if (later) car = eased(car, before);
       rivals[i] = { ...rivals[i], d: later ? { ...dax, car: eased(dax.car, rivals[i].d.car) } : dax };
       if (kind === 'slam') rivals[i] = bounced(rivals[i]);
@@ -398,7 +428,7 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     get rivals() { return rivals; },
     /** Who goes for the player (rough.mjs). */
     get rough() { return rough; },
-    /** What the car touched in the last tick, for its sounds and marks: { before, car, contacts, obstacles }, with the car as the hit left it. */
+    /** What the car touched in the last tick, for its sounds and marks (crash.mjs): { before, car, contacts, obstacles, prevSusp, susp }, with the car as the hit left it. */
     get touch() { return touch; },
     get car() { return car; },
     get springs() { return springs; },

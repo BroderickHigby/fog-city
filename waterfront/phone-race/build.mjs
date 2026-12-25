@@ -18,6 +18,8 @@ import { gzipSync } from 'node:zlib';
 import { build } from 'vite';
 import { readyCars } from '../../scripts/assets/phone-cars.mjs';
 import { COURSE_ID, COURSES, NOW } from '../../scripts/assets/phone-course.mjs';
+import { CRASH_CLIPS } from '../contact-effects/crash-sounds.mjs';
+import { KERB_CLIPS } from '../contact-effects/kerb-sounds.mjs';
 import { askAhead } from './ahead.mjs';
 import { joinSongs, SONGS } from './songs.mjs';
 
@@ -35,7 +37,7 @@ export const PUBLIC_FILES = Object.freeze([
   ...['day', 'night'].map((name) => `textures/facades/room-test-${name}.webp`),
   'textures/facades/facade-kit.json',
   ...['riptide-spider', 'longshore-roadster'].flatMap((car) => [`models/waterfront-fleet/${car}.lod0.glb`, `models/waterfront-fleet/${car}.glb`, `models/waterfront-fleet/${car}.lod2.glb`]),
-  'audio/engine/manifest.json',
+  'audio/engine/manifest.json', ...[...CRASH_CLIPS, ...KERB_CLIPS].map((id) => `audio/${id}.mp3`),
 ]);
 
 /** What the start asks for, in the order in which main.js needs it (names without the build's hash). [before the title view, behind it] */
