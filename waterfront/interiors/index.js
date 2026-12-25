@@ -27,6 +27,8 @@ export function createInteriors(scene, world, { low = false } = {}) {
     /** Door leaves a walker can touch. */
     nearby: (point) => all.flatMap((one) => one.doors.nearby(point)),
     step(dt, people) { for (const one of all) one.doors.step(dt, people); },
+    /** The house a walker is in, or null. */
+    within,
     /** The camera behind a walker, each picture. */
     camera(rig, player, dt) { cameraRig(rig, STREET_RIG, within(player), dt); },
     /** One tick for a walker by a lift: null, or { dark: 0 to 1, foot?: where the ride puts them }. */

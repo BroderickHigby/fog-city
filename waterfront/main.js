@@ -2799,7 +2799,7 @@ async function start() {
       else if (market) {
         if (!eyeLevel && !touchScreen.matches) guide = 'C · First-person view';
       } else {
-        if (!racing) guideCar = guideTarget();
+        if (!racing && !interiors.within(walking.player)) guideCar = guideTarget(); // (in a house the cars of the street are behind its walls)
         const taxi = taxiPark || riding ? null : Math.hypot(walking.player.x - car.x, walking.player.z - car.z);
         guide = footGuide({ drivable: guideCar, racing, fare: onFare, taxi });
       }

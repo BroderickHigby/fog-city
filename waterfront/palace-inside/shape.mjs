@@ -5,7 +5,7 @@ import { APRON, ARCHES, AXIS, BLOCKS, CEILING, CUTS, DOORS, FLOOR, GAP, IN, MODE
 
 const RAD = Math.PI / 180, WHITE = [1, 1, 1], STEEL = hex(0x4d5a5c), DARK = hex(0x2e3335), OAK = hex(0x96683c), DEEP = hex(0x54351f), GOLD = hex(0xd6a84c), RED = hex(0x9c2430), CREAM = hex(0xf0e6d2), STONE = hex(0xd8ccb6), GREEN = hex(0x4c7a48), BLACK = hex(0x191a1d), BRASS = hex(0xb98a3c);
 const SKY = [1.25, .14], LAMP = [.9, 1.1];
-const TONE = { foyer: hex(0xe9dcc2), machines: hex(0x55758a), fair: hex(0xb9563f), paintings: hex(0x8fa08a), theater: hex(0x6d3a34), stage: hex(0x2c2628) };
+const TONE = { foyer: hex(0xe9dcc2), machines: hex(0x55758a), fair: hex(0xb9563f), paintings: hex(0x8fa08a), theater: hex(0x9a4f45), stage: hex(0x2c2628) };
 /** The skylight: a strip along the middle of the roof. */
 export const LIGHT = { r0: 131.4, r1: 140 };
 const SPANS = Object.entries(CUTS).map(([id, [a, b]]) => ({ id, a: a + GAP, b: b - GAP }));
@@ -13,9 +13,9 @@ const SPANS = Object.entries(CUTS).map(([id, [a, b]]) => ({ id, a: a + GAP, b: b
 export const LAMPS = Object.fromEntries(SPANS.map(({ id, a, b }) => [id, ARCHES.filter((d) => d > a && d < b).flatMap((d) => (id === 'theater' ? [122, 150] : [121.5, AXIS, 150]).map((r) => { const [u, v] = on(r, d); return { at: [u, r === AXIS ? 8.6 : 6.2, v], size: 2.6 }; }))]));
 LAMPS.stage = [[131, 38], [140, 38], [AXIS, 42]].map(([r, d]) => { const [u, v] = on(r, d); return { at: [u, 9, v], size: 3 }; });
 const SHOWN = Object.fromEntries(Object.entries(LAMPS).map(([id, list]) => [id, list.filter(({ at }) => { const [r, d] = polar(at[0], at[2]); return id !== 'stage' && !(Math.abs(r - AXIS) < 1 && ((d < -15 && d > -29) || (d > -46 && d < -37))); })])); // (not where the planets and the plane hang)
-const WINDOWS = Object.fromEntries(SPANS.map(({ id, a, b }) => { const list = []; if (id !== 'stage') for (let d = a + 1.1; d < b; d += 2.2) { const [u, v] = on(AXIS, d); list.push({ at: [u, CEILING - .2, v], out: [0, 1, 0], area: id === 'theater' ? 9 : 30 }); } return [id, list]; }));
+const WINDOWS = Object.fromEntries(SPANS.map(({ id, a, b }) => { const list = []; if (id !== 'stage') for (let d = a + 1.1; d < b; d += 2.2) { const [u, v] = on(AXIS, d); list.push({ at: [u, CEILING - .2, v], out: [0, 1, 0], area: id === 'theater' ? 16 : 30 }); } return [id, list]; }));
 for (const d of DOORS) WINDOWS.foyer.push({ at: [d.at[0], 2.4, d.at[1]], out: [0, 0, d.out[1]], area: 12 });
-const light = roomLight({ windows: WINDOWS, lamps: LAMPS, sunk: { foyer: .36, machines: .3, fair: .33, paintings: .36, theater: .36, stage: .4 } });
+const light = roomLight({ windows: WINDOWS, lamps: LAMPS, sunk: { foyer: .36, machines: .3, fair: .33, paintings: .36, theater: .5, stage: .4 } });
 
 /** All at once (the tests). */
 export function drawRooms() { const steps = roomsInSteps(); for (;;) { const { value, done } = steps.next(); if (done) return value; } }
@@ -172,7 +172,7 @@ export function* roomsInSteps() {
 
   // --- the paintings ---
   room = 'paintings';
-  for (const [r, list] of [[126, [4, 5, 6, 7]], [145.4, [9, 6, 8, 0]]]) stand(r, 13.5, () => {
+  for (const [r, list] of [[126, [4, 5, 6, 7]], [145.4, [3, 5, 8, 0]]]) stand(r, 13.5, () => {
     plain(CREAM); box(0, 1.9, 0, 5.6, 1.9, .18, '', { cell: 1.8 }); plain(DEEP); box(0, .1, 0, 5.62, .1, .2);
     for (const [k, i] of list.entries()) { const s = k < 2 ? -1 : 1, x = k % 2 ? 2.6 : -2.6; plain(GOLD); box(x, 2.1, s * .2, 1.85, 1.42, .05); use('art'); quad([x + s * 1.7, 1.8 + .3 - 1.27, s * .26], [x - s * 1.7, .83, s * .26], [x - s * 1.7, 3.37, s * .26], [x + s * 1.7, 3.37, s * .26], [0, 0, s], { cell: 1.8, uv: ((q) => (s > 0 ? [q[2], q[1], q[0], q[3]] : [q[2], q[1], q[0], q[3]]))(cell(i)) }); }
   });
