@@ -2082,13 +2082,15 @@ async function start() {
   // Nobody sees a frame then: the loading budgets are HOP_SCALE times those of the menu, and once the streets are in each
   // frame is drawn (it asks for the last pictures and programs), so a short quiet time is enough.
   const HOP_SCALE = 2.5, HOP_QUIET_MS = 120, settleScale = airPhase.scale;
-  let hopHeld = false;
+  let hopHeld = false, mapCovers = false; // (mapCovers: the city map is open, over the whole picture)
   const hopCity = {
     whole: () => { if (world.startArea) upgradeWorld(); return !world.startArea && !worldRefreshing; },
     built: () => !readyHold || cityReady,
     hold(on) { if (on) { cityReady = false; worldReady.reset(HOP_QUIET_MS); } hopHeld = on; airPhase.scale = on ? HOP_SCALE * settleScale : settleScale; },
     /** A place chosen on the open map: its streets are made ready ahead of the jump. null: no longer. (A phone's memory has no room for two places.) */
     expect: at => { if (!pageQuality.handheld) city.expect(at); },
+    /** The city map is open or shut again: nobody sees the city behind it, so its frame's time goes to the map and the streets. */
+    covered(on) { mapCovers = on; },
   };
   function canRequestRider() {
     return !walking.player && !riding && !doorBusy() && !fareTarget(fare) && !lettingRiderOut();
@@ -3148,10 +3150,10 @@ async function start() {
     const warming = warmViews[0], warmLights = Boolean(walking.player);
     warming?.warm.before(2, warmLights);
     // (air-perf 4) While the game waits for the city with the view held still (the menu, a race start's dark
-    // screen), the picture is drawn 4 times a second, not every frame: the frame's time goes to the build.
+    // screen) or the city map covers it, the picture is drawn 4 times a second, not every frame: the frame's time goes to the build.
     const settleNow = performance.now();
     const everyFrame = airPhase.programs || !settleDraws || !introMenu.ready || warming || (hopHeld && worldReady.waitingFor !== 'city');
-    if (!airPhase.settling || everyFrame || settleNow - lastSettleDraw >= SETTLE_DRAW_MS) {
+    if (!(airPhase.settling || mapCovers) || everyFrame || settleNow - lastSettleDraw >= SETTLE_DRAW_MS) {
       lastSettleDraw = settleNow;
       sceneLook.render(scene, camera);
     }

@@ -447,9 +447,10 @@ export function attachPlayground(ctx) {
     jump: () => jumpToWaypoint(),
     drive: () => driveToWaypoint(),
     driveState: () => { const g = get(); return g.autopilot ? 'driving' : 'ready'; },
+    closed: () => act.city?.covered?.(false),
   });
   // (one page at a time: the race's course list and the Menu stood over the map's buttons and took their presses)
-  const openMap = () => { race?.closeList?.(); act.closeMenu?.(); cityMap.open(); }, closeMap = () => cityMap.close();
+  const openMap = () => { race?.closeList?.(); act.closeMenu?.(); cityMap.open(); act.city?.covered?.(cityMap.isOpen); }, closeMap = () => cityMap.close();
   openBtn.onclick = () => (cityMap.isOpen ? closeMap() : openMap());
 
   // ------------------------------------------------------------ keys
