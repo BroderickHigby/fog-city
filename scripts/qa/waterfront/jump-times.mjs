@@ -23,7 +23,7 @@
 //   --mbps <n>         download speed with 20 ms latency (default: no limit)
 //   --early            jump as soon as the game can be driven (default: once the rest of the city is in)
 //   --look <dir>       a picture of every arrival, and the cars that stand in the lane ahead
-//   --json <file>      also write every jump's numbers: files, frames, what it waited for
+//   --json <file>      also write every jump's numbers: every file and its times, frames, what it waited for
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
@@ -133,7 +133,10 @@ async function jumpTo(name, x, z) {
   await page.waitForFunction(() => window.__jump.marks.gone !== undefined, null, { timeout: 90_000, polling: 100 });
   return page.evaluate(() => {
     const { marks: m, frames } = window.__jump, files = performance.getEntriesByType('resource').filter((e) => e.startTime >= m.press && e.startTime <= m.gone);
-    return { drive: m.drive - m.press, gone: m.gone - m.press, frames, files: files.length, megabytes: files.reduce((s, e) => s + (e.transferSize > 0 ? e.encodedBodySize : 0), 0) / 1048576,
+    const MB = 1048576, sent = (e) => (e.transferSize > 0 ? e.encodedBodySize : 0) / MB;
+    return { drive: m.drive - m.press, gone: m.gone - m.press, frames, files: files.length, megabytes: files.reduce((s, e) => s + sent(e), 0),
+      // (every file: name, MB sent, when it was asked for and when it was in, ms after the press)
+      list: files.map((e) => [e.name.split('/').pop(), +sent(e).toFixed(2), Math.round(e.startTime - m.press), Math.round(e.responseEnd - m.press)]),
       waited: (window.__airPerf?.info().ready?.log ?? []).filter(([t]) => t >= m.press).map(([t, why]) => [Math.round(t - m.press), why]) };
   });
 }
@@ -153,6 +156,8 @@ try {
     jumps.push(j);
     if (!ok) failed++;
     console.log(`${ok ? 'pass' : 'FAIL'}  jump ${round} to ${name.padEnd(17)} ${seconds.toFixed(2)} s   ${j.files} files, ${j.megabytes.toFixed(1)} MB, longest frame ${Math.max(0, ...j.frames)} ms${j.inTheWay ? ', in the way: ' + (j.inTheWay.join(', ') || 'nothing') : ''}`);
+    // (a large file in the middle of a slow jump shares the line with the streets: is it from there?)
+    if (!ok) console.log('      largest: ' + [...j.list].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([file, mb, from, to]) => `${file} ${mb} MB, ${from} to ${to} ms`).join(' | '));
     await page.waitForTimeout(3000);
   }
 } finally {
