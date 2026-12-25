@@ -1,7 +1,7 @@
 // The cars parked along the curbs of the lab's streets: the plan of the game itself (waterfront/street-life/plan.mjs), a tile at a time as the
 // player comes near, and they are hit and pushed as there. Driveways and mapped lots are not known here, so a few more stand than in the game.
 //
-//   const parked = createParked({ roads, world, ground, json, clear });   clear: circles { x, z, r } where none is parked
+//   const parked = createParked({ roads, world, ground, json, clear, level });   clear: circles { x, z, r } where none is parked; level 0 to 1
 //   parked.circles(p)       what a car near `p` meets: three circles each, with the body that it can push
 //   parked.step(contacts)   a tick: the blows of `contacts`, and those that still slide
 //   parked.near(x, z, reach)   the cars themselves (plan.mjs planKerb)
@@ -11,7 +11,7 @@ import { DT } from '../../../../waterfront/journey.mjs';
 
 const TILE = 500, CELL = 20;
 
-export async function createParked({ roads, world, ground, json, clear = [] }) {
+export async function createParked({ roads, world, ground, json, clear = [], level = 1 }) {
   const rules = new Map(), degree = new Map(), tiles = new Set(), cells = new Map(), curb = createKerbCars();
   for (const { edge, side, kind } of (await json('parking.json')).rules) { const k = edge + '/' + side; if (!rules.has(k)) rules.set(k, new Set()); rules.get(k).add(kind); }
   for (const e of roads.edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
@@ -21,7 +21,7 @@ export async function createParked({ roads, world, ground, json, clear = [] }) {
 
   function plan(ix, iz) {
     const box = [ix * TILE, iz * TILE, (ix + 1) * TILE, (iz + 1) * TILE];
-    const { cars } = planKerb(box, { roads, rules, degree, ground, hydrants, buildings: footprintsNear(box, buildings) });
+    const { cars } = planKerb(box, { roads, rules, degree, ground, hydrants, buildings: footprintsNear(box, buildings), level });
     for (const c of cars) {
       if (clear.some((o) => Math.hypot(o.x - c.x, o.z - c.z) < o.r + c.half)) continue;
       const k = cellOf(c.x, c.z);
