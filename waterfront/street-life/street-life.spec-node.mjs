@@ -232,6 +232,41 @@ test('no kerb car anywhere in the city stands in another road: not in a junction
   assert.ok(!cars.some((c) => /^c1254[89][12]01L:/.test(c.id)), 'no cars along The Embarcadero median');
 });
 
+test('no curb car anywhere in the city stands in the lanes of a divided street that goes straight over a crossing', () => {
+  // (Van Ness Ave at Broadway, 2026-12-25: the mission's driver kept to his lane at 77 mph and hit a parked sedan in the middle of the crossing)
+  const box = roads.edges.reduce((b, e) => { for (const [x, z] of e.points) { b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], z); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], z); } return b; }, [Infinity, Infinity, -Infinity, -Infinity]);
+  const degree = new Map();
+  for (const e of roads.edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
+  const { cars } = planKerb([box[0] - 1, box[1] - 1, box[2] + 1, box[3] + 1], { roads, rules: new Map(), degree, ground: flat, buildings: [], cameras: [], packed: true });
+  assert.ok(cars.length > 250000, String(cars.length));
+  const cells = new Map(), cell = (x, z) => Math.floor(x / 20) + ',' + Math.floor(z / 20);
+  for (const c of cars) { const k = cell(c.x, c.z); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(c); }
+  // One carriageway goes on as the next: the same name, one way, and the other carriageway goes the same way back.
+  const oneWay = roads.edges.filter((e) => e.oneway && e.name && e.points.length > 2), pairs = new Set(oneWay.map((e) => e.name + e.a + '>' + e.b));
+  const divided = oneWay.filter((e) => pairs.has(e.name + e.b + '>' + e.a));
+  let crossings = 0;
+  const bad = [];
+  for (const e of divided) for (const before of divided) {
+    if (before.b !== e.a || before.name !== e.name || before.a === e.b) continue;
+    const [ax, az] = before.points.at(-2), [bx, bz] = e.points[1], l = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / l, uz = (bz - az) / l;
+    const [px, pz] = before.points.at(-3), [nx, nz] = e.points[2];
+    if ((ax - px) * ux + (az - pz) * uz < 0.88 * Math.hypot(ax - px, az - pz) || (nx - bx) * ux + (nz - bz) * uz < 0.88 * Math.hypot(nx - bx, nz - bz)) continue; // (it turns here)
+    crossings++;
+    // (the middle of each of its lanes, and a car's half width beside it)
+    const lanes = Math.max(1, e.lanes ?? 1), w = Math.min(3.5, Math.min(before.widthM, e.widthM) / lanes);
+    for (let lane = 0; lane < lanes; lane++) for (let s = 0; s <= l; s += 1) {
+      const d = (lane + 0.5 - lanes / 2) * w, x = ax + ux * s - uz * d, z = az + uz * s + ux * d;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const c of cells.get(cell(x + i * 20, z + j * 20)) ?? []) {
+        const fx = Math.sin(c.angle), fz = Math.cos(c.angle), dx = x - c.x, dz = z - c.z;
+        if (Math.abs(dx * fx + dz * fz) < c.half && Math.abs(dx * fz - dz * fx) < c.r + 0.4) bad.push(`${c.id} (${c.x.toFixed(0)}, ${c.z.toFixed(0)}) ${e.name}`);
+      }
+    }
+  }
+  assert.ok(crossings > 800, String(crossings));
+  assert.deepEqual([...new Set(bad)], []);
+  assert.ok(!cars.some((c) => Math.hypot(c.x + 2628.3, c.z + 19.9) < 3), 'Van Ness Ave at Broadway');
+});
+
 test('no kerb car anywhere in the city stands across its own street\'s lane on the inside of a bend', async () => {
   // (2026-12-04: Ride Along's driver, turning off Marina Blvd down Avila St on its first fare from the Marina
   // start, met a parked hatch end on. Avila St's line swings 43 degrees 17 m short of the junction, and
@@ -571,4 +606,45 @@ test('commercial blocks get shopfronts at street level, not where a surveyed sho
     assert.ok(!plan(b, { groundFloors: true, shops }).some((p) => p.piece === 'shopfront' && Math.hypot(p.x - first.x, p.z - first.z) < 2.8), b.id);
   }
   assert.ok(made > 10 && checked > 2, `${made} ${checked}`);
+});
+
+test('Grant Avenue from the Dragon Gate to Broadway is shop beside shop under deep awnings, and stays as it was at Low', () => {
+  const pieces = [], low = [];
+  for (const tile of ['t-3_-1', 't-3_0']) for (const b of json(`${tile}.collider.json`).buildings) {
+    if (EXCLUDED_IDS.has(b.id)) continue;
+    const ctx = { index, ground: () => b.baseY, district, shops: new Map() };
+    pieces.push(...planBuilding(b, { ...ctx, groundFloors: true }).pieces); low.push(...planBuilding(b, ctx).pieces);
+  }
+  // (the street is one straight line there)
+  const near = (p) => p.z > -258 && p.z < 535 && Math.abs(p.x + 1050 + (540 - p.z) * 0.155) < 16;
+  const count = (list, piece) => list.filter((p) => p.piece === piece && near(p)).length;
+  assert.ok(count(pieces, 'shopfront') > 100, `${count(pieces, 'shopfront')} shops`);
+  assert.ok(count(pieces, 'awning') > count(pieces, 'shopfront') * 0.7);
+  const deep = pieces.filter((p) => p.piece === 'awning' && p.sz > 1);
+  assert.ok(deep.length > 60 && deep.every((p) => p.sz * 1.25 <= 1.951));
+  assert.equal(low.filter((p) => p.piece === 'awning').length, 0);
+});
+
+test('no home door, stairs, garage or low bay window stands over a surveyed shop or its name board', () => {
+  const byBuilding = new Map();
+  for (const s of json('storefronts.json').storefronts) byBuilding.set(String(s.buildingId), [...(byBuilding.get(String(s.buildingId)) ?? []), s]);
+  const HALF = { door: 0.6, stairs: 0.75, garage: 1.3 }, bad = [];
+  let shops = 0, bays = 0, doors = 0;
+  for (const tile of ['t-6_0', 't-5_-1', 't-6_5', 't-8_4', 't-3_-1', 't-3_0']) for (const b of json(`${tile}.collider.json`).buildings) {
+    const own = byBuilding.get(String(b.id));
+    if (!own || EXCLUDED_IDS.has(b.id)) continue;
+    shops += own.length;
+    const { pieces } = planBuilding(b, { index, ground: () => b.baseY, district, shops: byBuilding, groundFloors: true });
+    for (const s of own) for (const p of pieces) {
+      const bay = p.piece.startsWith('bay-'), half = bay ? 1.2 : HALF[p.piece];
+      if (!half) continue;
+      if (p.piece === 'door') doors++;
+      const fx = Math.sin(s.heading), fz = -Math.cos(s.heading), dx = p.x - s.x, dz = p.z - s.z;
+      if (Math.abs(dx * fx + dz * fz) > 2 || Math.abs(dz * fx - dx * fz) > half + 1.9) continue;
+      if (bay) { bays++; if (p.y > b.baseY + 4) continue; }
+      bad.push(`${s.id} ${p.piece}`);
+    }
+  }
+  assert.ok(shops > 100 && bays > 10 && doors > 10, `${shops} ${bays} ${doors}`);
+  assert.deepEqual(bad.slice(0, 5), [], `${bad.length} pieces over ${shops} shops`);
 });

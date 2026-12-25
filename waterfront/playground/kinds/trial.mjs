@@ -35,6 +35,7 @@ export const trial = Object.freeze({
     return { ...c, course, par: trialPar(course.length), start: { x: course.startPose.x, z: course.startPose.z, heading: course.startPose.heading } };
   },
   goal: (c) => `Par ${parClock(c.par)} · ${miles(c.course.length)} mi`,
+  task: () => 'Race to the finish!',
   /** `extra.course`: the course to run (the challenge's own when left out). */
   createRun(ch, extra = {}) {
     const c = extra.course ?? ch.course, par = ch.par;

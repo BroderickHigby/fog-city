@@ -163,7 +163,8 @@ export function createTracker({ gigs, open = () => false, media = globalThis.mat
     frame(ticks, showing) {
       const v = gigs.version();
       if (v !== drawn) { drawn = v; draw(); }
-      if (one >= 0 && showing && ticks > 0) {
+      // (it waits, not used up, while something else has the place: loops/front.mjs)
+      if (one >= 0 && showing && ticks > 0 && !node.hasAttribute('data-behind')) {
         left -= ticks;
         if (left <= 0) { if (waiting.length) showOne(waiting.shift()); else clearOne(); }
       }

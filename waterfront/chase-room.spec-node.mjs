@@ -3,7 +3,8 @@ import test from 'node:test';
 import * as T from 'three';
 import { createChase } from './chase.js';
 import { boomRoom, carsAmong, insideCar } from './chase-room.mjs';
-import { flatWorld } from './physics-eval/rig.mjs';
+import { meshGroundHeight } from '../src/sim/world.ts';
+import { flatWorld, profileWorld } from './physics-eval/rig.mjs';
 
 // The player's car stands at the origin and faces north (-z); a car `gap` m behind its rear bumper faces the same way.
 const HALF = 2.3;
@@ -58,6 +59,55 @@ test('a rival on the bumper does not hide the view at speed either: the camera d
       worst = Math.min(worst, back);
     }
     assert.ok(worst > 2, `${what}: the camera is ${worst.toFixed(2)} m back`);
+  }
+});
+
+test('in a chase the camera stands high behind: over the cars on the bumper, with the roof of the player\'s car in view, from a stop to 60 mph', () => {
+  for (const mps of [0, 12, 22, 27]) for (const kind of ['sedan', 'suv']) for (const gap of [0, .5, 1.5, 4]) for (const aspect of [16 / 9, 844 / 390, 390 / 844]) {
+    const camera = new T.PerspectiveCamera(56, aspect, .1, 400), chase = createChase(camera, flatWorld), what = `${mps} m/s, a ${kind} ${gap} m behind, ${aspect.toFixed(2)}`;
+    Object.assign(chase.rig, FOSCHIA);
+    chase.high = 1;
+    for (let i = 0; i < 240; i++) {
+      const z = -mps * i / 60, car = behind(kind, gap, { z: z + HALF + gap + 2.3 });
+      chase.cars = [car];
+      chase(player({ z, speed: mps }), 1 / 60, i === 0);
+      if (i < 90) continue;
+      const { x, y } = camera.position, back = camera.position.z - z;
+      assert.ok(back > 7.8 && y > 2.9, `${what}: ${back.toFixed(1)} m back, ${y.toFixed(1)} m up`);
+      assert.ok(!insideCar([car], x, y, z + back), what + ': it stands in that car');
+      for (let k = .05; k < 1; k += .05) assert.ok(!insideCar([{ ...car, height: car.height - .25 }], 0, 1.2 + (y - 1.2) * k, z + back * k), what + ': that car hides the roof');
+    }
+  }
+});
+
+test('in a chase a truck on the bumper, or a car that flies past, still brings the camera in', () => {
+  const high = (cars) => {
+    const camera = new T.PerspectiveCamera(56, 16 / 9, .1, 400), chase = createChase(camera, flatWorld);
+    Object.assign(chase.rig, FOSCHIA); chase.high = 1; chase.cars = cars;
+    for (let i = 0; i < 120; i++) chase(player(), 1 / 60, i === 0);
+    return camera.position;
+  };
+  const free = high([]).z;
+  assert.ok(Math.abs(free - 8) < .1, `${free.toFixed(2)} m`);
+  for (const [what, car] of [['a truck', behind('truck', .5)], ['a car in the air', behind('sedan', 2.6, { y: 1.9 })]]) {
+    const at = high([car]);
+    assert.ok(at.z < 5 && !insideCar([car], at.x, at.y, at.z), `${what}: ${at.z.toFixed(2)} m back, ${at.y.toFixed(2)} m up`);
+  }
+  assert.ok(Math.abs(high([behind('suv', .5)]).z - free) < .1, 'a car on the road does not');
+});
+
+test('in a chase down a steep street the camera stays over the cars that come down behind', () => {
+  // (one in seven, the player goes down it: the road behind is 1.1 m higher where the camera stands)
+  const slope = profileWorld((z) => z / 7, { from: -200, to: 200 }), camera = new T.PerspectiveCamera(56, 16 / 9, .1, 400), chase = createChase(camera, slope);
+  Object.assign(chase.rig, FOSCHIA); chase.high = 1;
+  const z = 0, y = meshGroundHeight(slope, 0, z);
+  for (const gap of [.5, 2, 4]) {
+    const car = behind('suv', gap); car.y = meshGroundHeight(slope, 0, car.z);
+    chase.cars = [car];
+    for (let i = 0; i < 180; i++) chase(player({ y }), 1 / 60, i === 0);
+    const at = camera.position;
+    assert.ok(at.z > 7.8 && at.y - meshGroundHeight(slope, 0, at.z) > 2.8, `${gap} m: ${at.z.toFixed(1)} m back, ${(at.y - meshGroundHeight(slope, 0, at.z)).toFixed(2)} m over the road`);
+    assert.ok(!insideCar([car], at.x, at.y, at.z), 'not in it');
   }
 });
 

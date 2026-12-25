@@ -9,7 +9,8 @@
 //                         a coin viewer's look that paid -> 'gig', a startup's exit that paid -> 'gig' (2x or more:
 //                         fuller; 10x: 'district', fullest); a stake bought or a startup folded: nothing; a cold
 //                         chain run delivered that paid -> 'gig' (grade A: fuller), a mixer slipped that paid -> 'gig'
-//                         (never seen: fuller); a run lost and a cornered mixer: nothing
+//                         (never seen: fuller); a run lost and a cornered mixer: nothing; a mission won -> 'district'
+//                         (three stars: fuller)
 //   a relic picked up     'find', or 'set' when it filled a set of ten (all fifty: the fullest)
 //   the flow chain        followed frame by frame (flow/index.js chain(): the live chain, the same object every
 //                         frame): a move -> 'tick' at the multiplier's step, a move that raised the multiplier ->
@@ -38,6 +39,7 @@ export function cueOfEvent(e, into = ['', 0]) {
     }
     case 'coldchain': if (!e.delivered || !(Number(e.cents) > 0)) return null; into[0] = 'gig'; into[1] = e.grade === 'A' ? 1 : 0; return into;
     case 'mixer': if (!e.escaped || !(Number(e.cents) > 0)) return null; into[0] = 'gig'; into[1] = e.unseen ? 1 : 0; return into;
+    case 'mission': if (!e.won) return null; into[0] = 'district'; into[1] = e.stars >= 3 ? 1 : 0; return into;
     default: return null;
   }
 }

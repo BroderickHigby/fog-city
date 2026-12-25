@@ -205,7 +205,8 @@ export const cargo = Object.freeze({
     const p = course.startPose;
     return { ...c, course, start: { x: p.x, z: p.z, heading: p.heading } };
   },
-  goal: (c, where) => `Par ${parClock(c.par)} · ` + (where === 'card' ? 'gold: slosh under half' : `${miles(c.course.length)} mi`),
+  goal: (c, where) => (where === 'card' ? 'Gold: slosh under half' : `Par ${parClock(c.par)} · ${miles(c.course.length)} mi`),
+  task: () => 'Don’t spill the jar!',
   /** `extra.course`: the course to run (the challenge's own when left out); `extra.slosh`: the jar (SLOSH). */
   createRun(ch, extra = {}) {
     const c = extra.course ?? ch.course, par = ch.par, P = extra.slosh ?? SLOSH;

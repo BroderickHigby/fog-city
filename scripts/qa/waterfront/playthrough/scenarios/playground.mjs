@@ -13,7 +13,7 @@ const STORE_KEY = 'fog-city-playground.v1';
 // Flat out for each skill (m/s): what a player of that skill holds on a straight run at a crest.
 const FLAT_OUT = { novice: 24, average: 36, expert: 60 };
 const TOO_SLOW = 7;
-// A player who goes flat out at a crest holds the kickdown too (Shift, or R3 on a pad: the cab's full pull up a
+// A player who goes flat out at a crest holds the kickdown too (Shift, or A on a pad: the cab's full pull up a
 // hill): the average and the expert do, a novice does not know it. ("No air. Hit the crest faster." on Vallejo St
 // was the average bot at 24.9 m/s without it.)
 export const kicksDown = (top) => top >= 30;
@@ -51,9 +51,10 @@ export async function jumpThere(s, id) {
   const before = s.last.car;
   await s.quiet('moved', 5);
   await s.click('#pg-map .sel button.jump');
-  const v = await s.until('the cab at the start', (v) => !pg(v).mapOpen && Math.hypot(v.car.x - before.x, v.car.z - before.z) > 1, { sim: 5, wall: 30,
+  // (a picture covers the game until the streets there are built, 53 s at most: playground/hop.mjs. The brakes hold for as long)
+  await s.until('the cab at the start', (v) => !pg(v).mapOpen && Math.hypot(v.car.x - before.x, v.car.z - before.z) > 1, { sim: 60, wall: 90,
     fail: (v) => (pg(v).toast && /first|No clear/i.test(pg(v).toast) ? `"Jump there" was refused: ${pg(v).toast}` : null) });
-  return v;
+  return s.until('the picture over the jump to go', (v) => !pg(v).hopping, { sim: 60, wall: 90 });
 }
 
 /** The thing's own start, read from the playground's list (for the line the bot drives). */
@@ -231,7 +232,7 @@ const jumps = {
 };
 const fare = {
   id: 'playground-fare',
-  title: 'Playground during and after a fare: Jump there is refused in a fare; after the fare a marker shows its card again',
+  title: 'Playground during and after a fare: Jump there in a pickup; after the fare a marker shows its card again',
   query: { view: 'marina' },
   minutes: 40, viewport, page,
   async run(s) {
@@ -264,26 +265,66 @@ const fare = {
       await s.until('the result card to close (pad B)', (v) => pg(v).phase === 'free', { sim: 3, wall: 20 });
       return { closedBy: 'B', startedBy: 'A' };
     });
-    const booked = await s.step('Book a fare, then L and "Jump there": refused', async () => {
-      await jumpThere(s, 'jump-chestnut').catch(() => null);
-      await s.goal({ kind: 'brake' });
+    const book = () => {
       let asked = -100;
-      await s.until('a booking', (v) => v.fare.phase === 'pickup' && v.fare.target, { sim: 60,
+      return s.until('a booking', (v) => v.fare.phase === 'pickup' && v.fare.target, { sim: 60,
         fail: (v) => { if (!v.fare.target && v.t - asked > 8) { asked = v.t; s.tap(2, 10).catch(() => {}); } return null; } });
-      const before = s.last.car;
+    };
+    // (from PR 380 on a point on the map is the player's own goal at once)
+    if (await s.eval(() => typeof globalThis.__fogPlayground.goal === 'function')) await s.step('A point on the map is the goal: the booked pickup ends, none comes while it stands, its × puts it away', async () => {
+      await s.goal({ kind: 'brake' });
+      const cents = (await book()).earnings?.cents, goal = () => s.eval(() => globalThis.__fogPlayground.goal());
       await s.key('l');
       await s.until('the map (L)', (v) => pg(v).mapOpen, { sim: 5, wall: 30 });
       await pickOnMap(s, 'jump-jones');
       await s.until('the waypoint', (v) => pg(v).waypoint?.id === 'jump-jones', { sim: 5, wall: 30 });
-      await s.click('#pg-map .sel button.jump');
-      const v = await s.until('the refusal', (v) => pg(v).toast, { sim: 3, wall: 20 });
-      const moved = Math.hypot(v.car.x - before.x, v.car.z - before.z);
       await s.key('l');
-      if (moved > 5) throw new StepFailed(`"Jump there" moved the cab ${round(moved)} m during a fare`);
-      // (refused for another reason, such as "No clear street there", is not the fare guard)
-      if (!/fare/i.test(pg(v).toast)) throw new StepFailed(`"Jump there" in a fare was refused, but not for the fare: "${pg(v).toast}"`);
-      return { toast: pg(v).toast, fare: v.fare.phase };
-    });
+      await s.until('the map to close', (v) => !pg(v).mapOpen, { sim: 5, wall: 30 });
+      await s.pass(1);
+      const first = await goal();
+      if (!(first?.metres > 30)) throw new StepFailed('The point on the map is not the goal', { goal: first });
+      // (a free cab books its next rider after a few seconds: not now)
+      for (let n = 0; n < 20; n++) {
+        const v = await s.view();
+        if (v.fare.phase) throw new StepFailed(`With a point on the map the fare is in the phase "${v.fare.phase}" after ${n} s`, { goal: await goal() });
+        if (v.earnings?.cents !== cents) throw new StepFailed(`The point on the map changed the money from ${cents} to ${v.earnings?.cents} cents`);
+        await s.pass(1);
+      }
+      const last = await goal();
+      if (!last) throw new StepFailed('The goal went away by itself, with the cab standing');
+      await s.click('#pg-way');
+      await s.pass(.5);
+      if (await goal()) throw new StepFailed('The × of the card under the small map did not put the goal away');
+      return { label: first.label, metres: [round(first.metres), round(last.metres)] };
+    }, { task: '#493' });
+    // (the map's rule from PR 380 on: its buttons never refuse, a booked pickup ends first and costs nothing. Before it, a jump
+    // in a fare was refused. Both are right here, and nothing in between: no jump with the rider still booked, no money gone)
+    const booked = await s.step('Book a fare, then L and "Jump there": refused, or the pickup ends and the cab goes', async () => {
+      await jumpThere(s, 'jump-chestnut').catch(() => null);
+      await s.goal({ kind: 'brake' });
+      const at = await book(), before = s.last.car, cents = at.earnings?.cents;
+      await s.key('l');
+      await s.until('the map (L)', (v) => pg(v).mapOpen, { sim: 5, wall: 30 });
+      await pickOnMap(s, 'jump-jones');
+      await s.until('the waypoint', (v) => pg(v).waypoint?.id === 'jump-jones', { sim: 5, wall: 30 });
+      await s.quiet('moved', 10);
+      await s.click('#pg-map .sel button.jump');
+      const far = (v) => Math.hypot(v.car.x - before.x, v.car.z - before.z);
+      const v = await s.until('the refusal or the jump', (v) => pg(v).toast || far(v) > 5, { sim: 8, wall: 40 });
+      if (far(v) <= 5) {
+        await s.key('l');
+        // (refused for another reason, such as "No clear street there", is not the fare guard)
+        if (!/fare/i.test(pg(v).toast)) throw new StepFailed(`"Jump there" in a fare was refused, but not for the fare: "${pg(v).toast}"`);
+        return { toast: pg(v).toast, fare: v.fare.phase };
+      }
+      for (let n = 0; n < 40 && await s.eval(() => Boolean(globalThis.__fogPlayground.hopping?.())); n++) await s.pass(.25);
+      const w = await s.view();
+      if (w.fare.phase === 'pickup') throw new StepFailed(`"Jump there" moved the cab ${round(far(w))} m with the rider still booked`);
+      if (w.earnings?.cents !== cents) throw new StepFailed(`"Jump there" in a pickup changed the money from ${cents} to ${w.earnings?.cents} cents`);
+      await s.goal({ kind: 'brake' });
+      await book();
+      return { jumped: round(far(w)), fare: w.fare.phase ?? null };
+    }, { task: '#493' });
     if (!booked.ok) return;
     // (the booked fare, driven as the fares scenarios drive it: the pickup, the drop-off, the receipt)
     const paid = await (async () => {

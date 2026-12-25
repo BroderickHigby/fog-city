@@ -5,6 +5,7 @@ import { rgb } from './geometry.js';
 import { rectFrame, wallRect, sash, rollDoor, shade, gableRoof, hipRoof } from './parts.js';
 import { PIER_SHEDS, STOREHOUSES, STOREHOUSE_FORM, STOREHOUSE_BRIDGES, BUILDING_A } from './sites.mjs';
 import { BUILDING_A_FLOOR, LOWER_MEADOW, LOWER_MEADOW_PATH } from '../landscape/fort-mason/lower-grade.mjs';
+import { WALL_END, YARD, PIER_DOORS, createYard, deckToWall, yardAt, yardStalls } from './fort-mason-yard.mjs';
 import { buildUpperFortMason } from './upper-fort-mason.js';
 import { runSteps } from '../air-perf/steps.mjs';
 
@@ -26,36 +27,18 @@ const C = {
   tile: rgb(0x9a563f),
   tileRidge: rgb(0x8f4a31),
   dock: rgb(0xb8b0a0),
+  asphalt: rgb(0x68625c),
+  stall: rgb(0xdededa),
   awning: rgb(0x8a8f8f),
   stack: rgb(0x9a5a46),
   insignia: rgb(0xd8c27a),
   lantern: rgb(0x222629),
 };
 
-/**
- * Deck top for the piers: the level of the Lower Fort Mason lot they open onto (the drawn ground's
- * median over the lot between the pier heads and the storehouses), clamped to a plausible range.
- */
-export function pierDeckTop(ground) {
-  const h = [];
-  for (let x = -3370; x <= -3220; x += 10) for (let z = -1306; z <= -1288; z += 6) h.push(ground(x, z));
-  h.sort((p, q) => p - q);
-  return Math.min(6, Math.max(3, h[Math.floor(h.length / 2)]));
-}
-
-/** How far south of the shed's south wall the deck runs before it meets ground at deck level. */
-export function pierDeckSouth(f, ground, top, max = 34) {
-  for (let k = 0; k <= max; k++) {
-    const [x, z] = f.at(f.W / 2, -k);
-    if (ground(x, z) >= top - 0.5) return k + 1.5;
-  }
-  return max;
-}
-
 function pier(kit, near, def, ground, D, report) {
   const f = rectFrame(def);
   const { W, L } = f;
-  const south = pierDeckSouth(f, ground, D, def.southMax ?? 34);
+  const south = deckToWall(def);
   const [aw, ae, an] = def.apron;
   const P = (a, b, y) => { const p = f.at(a, b); return [p[0], y, p[1]]; };
   const A0 = -aw, A1 = W + ae, B0 = -south, B1 = L + an;
@@ -302,24 +285,29 @@ function bridges(kit, near, bases) {
   }
 }
 
+/** Length of Building A's lean-to, from its north wall to the seawall. */
+const TAIL_LENGTH = 30.6;
+
 function buildingA(kit, near, def, ground) {
   const f = rectFrame(def);
   const { W, L } = f;
   const base = BUILDING_A_FLOOR;
   const foundation = (x, z) => Math.min(base - .25, ground(x, z) - .35);
-  const westApron = [f.at(-3.8,1.1),f.at(0,1.1),f.at(0,L),f.at(-3.8,L)];
+  // The quay runs on along the lean-to, to the corner of the seawall.
+  const Q = L + TAIL_LENGTH;
+  const westApron = [f.at(-3.8,1.1),f.at(0,1.1),f.at(0,Q),f.at(-3.8,Q)];
   const level = (x, z) => Math.max(base - .41, ground(x,z) + .09);
-  kit.ground.drape(westApron, level, 0, C.dock, 2.5);
-  for (let b=1.1; b<L; b+=4) {
-    const p=f.at(-3.8,b),q=f.at(-3.8,Math.min(L,b+4));
+  kit.matte.drape(westApron, level, 0, C.dock, 2.5);
+  for (let b=1.1; b<Q; b+=4) {
+    const p=f.at(-3.8,b),q=f.at(-3.8,Math.min(Q,b+4));
     const wallTop = (v) => level(...v);
     kit.matte.quadFacing([p[0],-1.15,p[1]],[q[0],-1.15,q[1]],
       [q[0],wallTop(q),q[1]],[p[0],wallTop(p),p[1]],C.deckEdge,f.sides.west.out);
   }
   // Tide-darkened plinth and the timber rub piles on the cove-facing apron.
   const quay = { at: (b, o = 0) => f.at(-3.8 - o, b), out: f.sides.west.out };
-  wallRect(kit.matte, quay, 1.1, L, -.65, .64, C.pile, .035);
-  for (let b = 4; b < L; b += 4.2) {
+  wallRect(kit.matte, quay, 1.1, Q, -.65, .64, C.pile, .035);
+  for (let b = 4; b < Q; b += 4.2) {
     const [x,z] = quay.at(b,.16);
     near.matte.cylinder(x,-.9,z,.2,5.5,C.pile,8);
   }
@@ -364,14 +352,57 @@ function buildingA(kit, near, def, ground) {
       else sash(near, side, c - 1.6, c + 1.6, base + 1.3, base + 4.6, C.trim, { cols: 4, rows: 3 });
     }
   }
-  // The lean-to that continues the west wall north toward Pier 1.
-  kit.matte.prism(def.tail, foundation, base + 3.6, C.wall, { top: C.tile });
+  // The lean-to that continues the west wall north toward Pier 1: one storey on the quay's plinth, with
+  // the building's sash on both long sides and a low tile roof that falls toward the bay.
+  const [sw, se, ne, nw] = def.tail, top = base + 3.6;
+  kit.matte.prism(def.tail, foundation, base, C.dock, { top: false });
+  kit.matte.prism(def.tail, base, top - .05, C.wall, { top: false });
+  const rise = (p, q, k, o) => [p[0] + (q[0] - p[0]) * k + f.u[0] * o, p[1] + (q[1] - p[1]) * k + f.u[1] * o];
+  const [w0, w1, e0, e1] = [rise(sw, nw, 0, -.4), rise(sw, nw, 1, -.4), rise(se, ne, 0, .3), rise(se, ne, 1, .3)];
+  const at = ([x, z], y) => [x, y, z];
+  kit.matte.quadFacing(at(w0, top - .05), at(w1, top - .05), at(e1, top + 1.1), at(e0, top + 1.1), C.tile, [0, 1, 0]);
+  kit.matte.quadFacing(at(e0, top - .05), at(e1, top - .05), at(e1, top + 1.1), at(e0, top + 1.1), C.wall, f.sides.east.out);
+  kit.matte.quadFacing(at(w0, top - .22), at(w1, top - .22), at(w1, top - .05), at(w0, top - .05), C.tileRidge, f.sides.west.out);
+  for (const [w, e, out] of [[w0, e0, f.sides.south.out], [w1, e1, f.sides.north.out]]) {
+    kit.matte.triFacing(at(w, top - .05), at(e, top - .05), at(e, top + 1.1), C.wall, out);
+  }
+  for (const [p, q, out, door] of [[sw, nw, f.sides.west.out, -1], [se, ne, f.sides.east.out, 2]]) {
+    const length = Math.hypot(q[0] - p[0], q[1] - p[1]), n = 5, w = length / n;
+    const side = { length, out, at: (s, o = 0) => [p[0] + (q[0] - p[0]) * s / length + out[0] * o, p[1] + (q[1] - p[1]) * s / length + out[2] * o] };
+    for (let i = 0; i < n; i++) {
+      if (i === door) rollDoor(near, side, (i + .5) * w - 1.4, (i + .5) * w + 1.4, base, base + 2.9, C.door);
+      else sash(near, side, i * w + .9, (i + 1) * w - .9, base + 1.1, base + 2.95, C.trim, { cols: 4, rows: 2 });
+    }
+  }
+}
+
+/** The paved yard: asphalt with painted stalls, a concrete edge on the seawall, and the wall itself. */
+function buildYard(kit, near, { deck, level }) {
+  kit.b.asphalt.drape(YARD, level, 0, C.asphalt, 8);
+  const wall = { at: (s, o = 0) => yardAt(s, -o), out: [-yardAt(0, 1)[0] + yardAt(0, 0)[0], 0, -yardAt(0, 1)[1] + yardAt(0, 0)[1]] };
+  wallRect(kit.matte, wall, -4.3, WALL_END, -1.15, deck, C.deckEdge, 0);
+  wallRect(kit.matte, wall, -4.3, WALL_END, -.65, .64, C.pile, .035);
+  const atDoor = (s) => PIER_DOORS.some(([a, b]) => s > a && s < b);
+  for (let s = 4; s < WALL_END - 10; s += 4.2) if (!atDoor(s)) {
+    const [x, z] = wall.at(s, .16);
+    near.matte.cylinder(x, -.9, z, .2, deck + .6, C.pile, 6);
+  }
+  near.paint.drape([[0, 0], [WALL_END - 12, 0], [WALL_END - 12, 1.6], [0, 1.6]].map(([s, t]) => yardAt(s, t)), level, .03, C.dock, 5);
+  // The stop beam along the edge, open where the pier decks begin.
+  const cuts = [0, ...PIER_DOORS.flat(), WALL_END - 12].map((s) => Math.max(0, Math.min(WALL_END - 12, s)));
+  for (let i = 0; i < cuts.length; i += 2) if (cuts[i + 1] - cuts[i] > 1) {
+    const p = yardAt(cuts[i], .3), q = yardAt(cuts[i + 1], .3);
+    kit.matte.beam(p[0], deck + .02, p[1], q[0], deck + .02, q[1], .35, .24, C.deckEdge);
+  }
+  for (const [a, b] of yardStalls().lines) near.paint.stripe(a, b, .1, level, .03, C.stall, 6);
 }
 
 /** Builds Fort Mason Center into `kit` (always drawn) and `near` (detail). Returns a report. */
 export function* fortMasonSteps(kit, near, { ground }) {
   const report = { piers: [], storehouses: [] };
-  const deck = pierDeckTop(ground);
+  const yard = createYard(ground), deck = yard.deck;
+  buildYard(kit, near, yard);
+  yield;
   for (const def of PIER_SHEDS) { pier(kit, near, def, ground, deck, report.piers); yield; }
   const bases = new Map();
   for (const def of STOREHOUSES) { const base = storehouse(kit, near, def, ground); bases.set(def.id, base); report.storehouses.push({ id: def.id, base: +base.toFixed(2) }); yield; }
@@ -380,7 +411,7 @@ export function* fortMasonSteps(kit, near, { ground }) {
   buildingA(kit, near, BUILDING_A, ground);
   yield;
   kit.b.parkTurf.drape(LOWER_MEADOW, ground, .095, rgb(0x778655), 2.6);
-  for (const [a,b,width] of LOWER_MEADOW_PATH) kit.ground.stripe(a,b,width,ground,.15,rgb(0x898584),1.2);
+  for (const [a,b,width] of LOWER_MEADOW_PATH) near.paint.stripe(a,b,width,ground,.15,rgb(0x898584),1.2);
   report.buildingA = { floor: BUILDING_A_FLOOR, lowGround: Math.min(...[BUILDING_A.nw, BUILDING_A.ne, BUILDING_A.se, BUILDING_A.sw].map(([x, z]) => ground(x, z))) };
   yield;
   report.upper = buildUpperFortMason(kit, near, {ground});

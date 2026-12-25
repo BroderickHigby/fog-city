@@ -3,6 +3,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { taskLine } from './tasks.mjs';
+import * as TUNE from '../../../../waterfront/race/tune.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HZ = 60;
@@ -30,14 +32,16 @@ export function whichBrowser(env = process.env, exists = existsSync) {
   if (env.PLAYTHROUGH_CHANNEL) return { channel: env.PLAYTHROUGH_CHANNEL };
   return exists(cloud) ? { executablePath: cloud } : {};
 }
-/** Its name for the report: 'Google Chrome 158.0.8127.88', or the Chromium of the tests with its version. */
-export const browserName = (version, env = process.env) => (env.PLAYTHROUGH_CHANNEL === 'chrome' && !env.PLAYTHROUGH_CHROMIUM ? 'Google Chrome ' : 'Chromium for tests ') + version;
+/** Its name for the report: 'Google Chrome 158.0.8127.88', the Chromium of the tests with its version, or what webdriver.mjs calls its own ('Safari 26.2'). */
+export const browserName = (version, env = process.env) => (env.PLAYTHROUGH_BROWSER ? '' : env.PLAYTHROUGH_CHANNEL === 'chrome' && !env.PLAYTHROUGH_CHROMIUM ? 'Google Chrome ' : 'Chromium for tests ') + version;
 /**
  * The browser for a run. `url`: the game's address. A bot never writes to a hosted service (the leaderboard,
  * the multiplayer rooms, analytics): the browser reaches no host but the game's own and this machine, whatever
  * page it plays (hostGuard).
  */
 export async function launchBrowser({ gpu = false, headless = true, url = null } = {}) {
+  // (PLAYTHROUGH_BROWSER=safari or webkitgtk: Safari and its engine, with a guard of their own. See webdriver.mjs)
+  if (process.env.PLAYTHROUGH_BROWSER) return (await import('./webdriver.mjs')).launchWebDriver(process.env.PLAYTHROUGH_BROWSER);
   const { chromium } = await import('@playwright/test');
   return chromium.launch({
     headless,
@@ -83,11 +87,11 @@ export function playWindow(env = process.env) {
 export class Session {
   /**
    * options: { url (the game's address), out (a directory for this run's files), name, seed, skill ('novice' |
-   * 'average' | 'expert'), slice (game seconds a drawn frame, .1), draw (draw every frame: slow), gpu, viewport, log }
+   * 'average' | 'expert'), slice (game seconds a drawn frame, .1), draw (draw every frame: slow), gpu, viewport, pictureWait (ms, 30,000), log }
    */
   constructor(browser, options) {
     this.browser = browser;
-    this.o = { slice: .1, maxSpeed: 4, draw: false, skill: 'average', seed: 1, viewport: playWindow(), findingPictures: 6, coveredPictures: 4, log: () => {}, ...options };
+    this.o = { slice: .1, maxSpeed: 4, draw: false, skill: 'average', seed: 1, viewport: playWindow(), findingPictures: 6, coveredPictures: 4, pictureWait: 30_000, log: () => {}, ...options };
     this.steps = [];
     this.findings = [];
     this.trace = [];
@@ -126,7 +130,7 @@ export class Session {
     const other = (address) => { try { const u = new URL(address); if (u.hostname && u.hostname !== host && !/^(data|blob|about):$/.test(u.protocol)) this.blocked.add(u.host); } catch { /* not an address */ } };
     page.on('request', (r) => other(r.url()));
     page.on('websocket', (ws) => other(ws.url()));
-    await page.addInitScript(pageScript({ noDraw: !this.o.draw, slice: this.o.slice, maxSpeed: this.o.maxSpeed, clockAt: Number.isFinite(clockAt) ? clockAt : undefined }));
+    await page.addInitScript(pageScript({ noDraw: !this.o.draw, slice: this.o.slice, maxSpeed: this.o.maxSpeed, turn: TUNE.PLAYER_DRIVE?.turn, clockAt: Number.isFinite(clockAt) ? clockAt : undefined }));
     // (a scenario's own page files, after the bot: each is one closure with `pt` in it)
     for (const file of [this.o.pageFiles ?? []].flat()) await page.addInitScript(addonScript(file));
     // (once: a reload() keeps what the game stored since)
@@ -178,7 +182,10 @@ export class Session {
     // the bot's sliced clock reads as a slow machine. A scenario can ask for a field, raceCars: '24', or for the
     // game's own choice, raceCars: null; PT_RACE_CARS=24 gives every scenario that field)
     const raceCars = process.env.PT_RACE_CARS || '8';
-    for (const [k, v] of Object.entries({ perf: '1', mute: '1', quality: 'low', analytics: 'off', mp: '0', readyHold: '1', raceCars, ...query, ...(process.env.PT_RACE_CARS ? { raceCars } : {}) })) if (v !== null && v !== undefined) url.searchParams.set(k, String(v));
+    // ?loopFare=1: a rider to Fort Point follows the opening race. The game does so by itself until its second game is the
+    // getaway mission; the plays of the first visit go on with the rider either way.
+    const loopFare = query.opening === '1' ? '1' : null;
+    for (const [k, v] of Object.entries({ perf: '1', mute: '1', quality: 'low', analytics: 'off', mp: '0', readyHold: '1', raceCars, loopFare, ...query, ...(process.env.PT_RACE_CARS ? { raceCars } : {}) })) if (v !== null && v !== undefined) url.searchParams.set(k, String(v));
     this.address = url.href;
     const t0 = Date.now();
     await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 120000 });
@@ -329,9 +336,11 @@ export class Session {
   async pass(seconds) { const v0 = await this.view(); return this.until(`${seconds} s to pass`, (v) => v.t >= v0.t + seconds, { sim: seconds + 30 }); }
 
   /** One named step of a scenario. A step that throws is a failed step with a picture; the scenario decides whether to go on. */
-  async step(name, fn) {
+  async step(name, fn, { task = this.o.task ?? null } = {}) {
     // (simStart: the page's own clock, which scenarios compare with view.t; the step's length is run time)
     const entry = { name, ok: false, simStart: this.last?.t ?? 0, wallStart: Date.now() }, runStart = this.simNow();
+    // (the task of the board that this step tests: tasks.mjs)
+    if (task) entry.task = taskLine(task);
     this.steps.push(entry);
     this.stepName = name;
     if (this.page) await this.call((n) => { window.__pt.stepName = n; }, name).catch(() => {});
@@ -350,6 +359,7 @@ export class Session {
       else entry.stack = String(error.stack ?? '').split('\n').slice(0, 4).join(' | ');
       entry.picture = await this.picture(`${this.steps.length}-${slug(name)}`).catch(() => null);
       this.log('FAILED', name, '·', entry.error);
+      if (entry.task) this.log('  task', entry.task);
       // (the job log is all that a cloud session can read of a CI run: it cannot download the run's pictures and
       // records. So the failed step's last look, and what the step before it ended with, go into the log too)
       if (entry.detail && Object.keys(entry.detail).length) this.log('  detail', clip(entry.detail));
@@ -375,7 +385,8 @@ export class Session {
   async picture(name) {
     if (!this.o.out || !this.page || this.crashed || this.stopped) return null;
     mkdirSync(this.o.out, { recursive: true });
-    const file = path.join(this.o.out, `${this.o.name}-${name}.jpg`);
+    const type = this.page.pictureType ?? 'jpeg'; // (Safari gives a PNG and nothing else)
+    const file = path.join(this.o.out, `${this.o.name}-${name}.${type === 'png' ? 'png' : 'jpg'}`);
     // (through call(): a tab that hangs or crashes ends the picture with that reason, and the run records it. The
     // game is let go in `finally` also when the hold itself timed out. When the page does not answer that either,
     // the game may still be held: the session stops, so the rest of the run fails at once and not at each wait)
@@ -383,7 +394,7 @@ export class Session {
       await this.call(async () => { const pt = window.__pt; pt.wasDrawing = pt.drawing(); pt.hold(true); pt.draw(true); await pt.frames(3); });
       // (a machine that still loads the city may need more than 30 s for one: the run notes it in `errors` and plays on
       // without this picture. On 2026-12-24 one such picture failed the wait for green, and with it the whole loop)
-      const late = await this.page.screenshot({ path: file, type: 'jpeg', quality: 70, timeout: 30000 }).then(() => null, (e) => e);
+      const late = await this.page.screenshot({ path: file, type, ...(type === 'jpeg' ? { quality: 70 } : {}), timeout: this.o.pictureWait }).then(() => null, (e) => e);
       if (late && !/Timeout \d+ms/.test(late.message)) throw late;
       if (late) { this.errors.push({ kind: 'picture', text: `No picture "${name}": ${late.message.split('\n')[0]}`, at: this.last?.t ?? null }); return null; }
     } finally {

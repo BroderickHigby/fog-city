@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 // Click-to-drive (owner, 2026-12-04: "clicking the map could make the car drive itself there"). In the real game:
 // a waypoint set on the city map, then its card's "Drive there" hands the cab to Ride Along's self-driving along the
 // streets; a press of the accelerator takes the wheel back at once, and left alone the cab pulls up at the waypoint
-// and gives the wheel back.
+// and gives the wheel back. A cab that cannot move is put on free road by the game and drives itself on.
 
 type Info = {
   mode: string;
@@ -12,7 +12,7 @@ type Info = {
   autopilotEnded: string | null;
   routeMetres: number;
 };
-type Hooks = { info(): Info; advance(n: number): number };
+type Hooks = { info(): Info; advance(n: number): number; placeCar(x: number, z: number, heading: number): boolean };
 type Playground = {
   setWaypoint(t: { x: number; z: number }): { name: string } | null;
   waypoint(): { name: string } | null;
@@ -21,12 +21,12 @@ type Playground = {
 const info = (page: Page) => page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info());
 const advance = (page: Page, ticks: number) => page.evaluate((n) => (window as unknown as { __waterfront: Hooks }).__waterfront.advance(n), ticks);
 
-/** A waypoint `metres` ahead of the cab, set on the map, and the map's own "Drive there" pressed. */
-async function driveAhead(page: Page, metres: number) {
+/** A waypoint `metres` ahead of the cab, or the point `metres`, set on the map, and the map's own "Drive there" pressed. */
+async function driveAhead(page: Page, metres: number | { x: number; z: number }) {
   const wp = await page.evaluate((m) => {
     const w = window as unknown as { __waterfront: Hooks; __fogPlayground: Playground };
     const { x, z, heading } = w.__waterfront.info().car;
-    const set = w.__fogPlayground.setWaypoint({ x: x + Math.sin(heading) * m, z: z - Math.cos(heading) * m });
+    const set = w.__fogPlayground.setWaypoint(typeof m === "number" ? { x: x + Math.sin(heading) * m, z: z - Math.cos(heading) * m } : m);
     w.__fogPlayground.openMap();
     return set;
   }, metres);
@@ -82,4 +82,21 @@ test("Drive there: the cab drives itself to the map's waypoint, the accelerator 
   expect(Math.abs(now.car.speed)).toBeLessThan(0.6);
   // The waypoint is done with once the cab is there.
   await page.waitForFunction(() => (window as unknown as { __fogPlayground: Playground }).__fogPlayground.waypoint() === null, null, { timeout: 30_000 });
+
+  // 4. The cab stands with its nose at the Ferry Building's wall and cannot move. After some seconds the game puts it
+  // on free road (recovery.mjs createTourStallMonitor), and it drives itself on: only the player takes the wheel.
+  await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.placeCar(-15.5, 6.5, 0.94));
+  await advance(page, 60);
+  await driveAhead(page, { x: -175, z: -190 });
+  let put = 0, was = (await info(page)).car;
+  for (let i = 0; i < 1200; i++) {
+    await advance(page, 30);
+    now = await info(page);
+    // (more than the car's own way in half a second: it was put there)
+    if (Math.abs(was.speed) < 1 && Math.hypot(now.car.x - was.x, now.car.z - was.z) > 5) put++;
+    was = now.car;
+    if (now.mode !== "tour") break;
+  }
+  expect(put, "the game put the cab on free road").toBeGreaterThan(0);
+  expect(now.autopilotEnded).toBe("arrived");
 });

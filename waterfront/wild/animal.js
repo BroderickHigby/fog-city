@@ -5,6 +5,7 @@
 // Loaded the first time the player comes near (index.js), so nothing here is on the way to the first frame.
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 const hides = new Map();
@@ -36,13 +37,14 @@ function load(url) {
 const V = new T.Vector3(), Q = new T.Quaternion(), P = new T.Quaternion(), E = new T.Euler();
 
 export async function loadAnimal(url, skin, look = {}) {
-  const gltf = await load(url);
+  // (a second one of the same kind gets bones of its own)
+  const gltf = await load(url), scene = gltf.scene.parent ? clone(gltf.scene) : gltf.scene;
   let mesh = null;
-  gltf.scene.traverse((o) => { if (o.isSkinnedMesh) mesh = o; });
+  scene.traverse((o) => { if (o.isSkinnedMesh) mesh = o; });
   mesh.material = hide(skin, look);
   mesh.frustumCulled = false; // (its box is the rest pose's; index.js hides the whole animal when it is far)
   mesh.castShadow = mesh.receiveShadow = true;
-  const root = new T.Group(); root.name = 'wild ' + mesh.name; root.add(gltf.scene);
+  const root = new T.Group(); root.name = 'wild ' + mesh.name; root.add(scene);
   const bones = new Map(mesh.skeleton.bones.map((b) => [b.name, b]));
   const rest = new Map(), at = new Map(), all = new Map();
   const place = (b) => { const p = b.parent?.isBone ? place(b.parent).clone() : new T.Vector3(); return p.add(b.position); };
