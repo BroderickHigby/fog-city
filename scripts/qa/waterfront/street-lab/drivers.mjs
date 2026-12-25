@@ -16,12 +16,14 @@ const MPH = 0.44704;
  * himself: the lab's own driver keeps to its lane.
  */
 export function bold({ mph = 75, grip = 6.5, brake = 8, gates = true } = {}) {
-  let side = null, turned = null, stuck = 0, back = 0, wheel = 1;
+  let side = null, turned = null, stuck = 0, back = 0, wheel = 1, last = null;
   const cuts = new Map(); // (how far before and after a crossing he leaves the street's line)
   const partOf = ({ edge, points }) => ({ id: edge.id, name: edge.name, width: edge.widthM, lanes: edge.lanes, oneway: edge.oneway, points });
   return (car, m) => {
-    const on = m.places.ahead(), v = Math.max(0, car.speed);
+    // (knocked off the street, or turned round on it: back to the one he was on)
+    const here = m.places.ahead(), on = here ?? (last && { ...last, s0: last.route.nearest(car.x, car.z).s }), v = Math.max(0, car.speed);
     if (!on) return null;
+    last = on;
     let { route, s0, joints } = on;
     // (the street ends: on along the street with the least turn)
     if (route.length - s0 < 40 + v * 4) {
@@ -89,6 +91,7 @@ export function bold({ mph = 75, grip = 6.5, brake = 8, gates = true } = {}) {
       const p = point(a, 0), q = point(a + 14, 0), r = point(a + 28, 0), bend = Math.abs(angle(to2([q.x, q.z], [r.x, r.z]) - to2([p.x, p.z], [q.x, q.z]))) / 14;
       if (bend > 0.004) fast = Math.min(fast, Math.sqrt(grip / bend + 2 * brake * Math.max(0, a - 4)));
     }
+    if (!here || Math.abs(turn) > 0.9) fast = Math.min(fast, 9);
     // (somebody is in the way whatever he does: he brakes for them)
     if (most < 18 + v * 0.5) fast = Math.min(fast, Math.max(6, v - 4));
     stuck = Math.abs(car.speed) < 0.8 ? stuck + 2 * DT : 0;
@@ -105,6 +108,9 @@ export function fighting({ mph = 50 } = {}) {
     if (!h || h.mode !== 'drive' || typeof drive !== 'function') return drive;
     const along = (h.x - car.x) * s - (h.z - car.z) * c, side = (h.x - car.x) * c + (h.z - car.z) * s;
     if (Math.abs(along) > 4.2 || Math.abs(side) > 5.5) return drive;
+    // (a shove, not a turn: he stays on his street)
+    const street = m.places.ahead(), askew = street ? angle(car.heading - street.route.at(street.s0).heading) : 0;
+    if (askew * side > 0 && Math.abs(askew) > 0.24) return drive;
     return () => ({ ...drive(), steer: Math.sign(side) });
   };
 }

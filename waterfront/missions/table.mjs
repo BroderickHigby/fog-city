@@ -8,6 +8,7 @@
 //   go       optional: the word that begins it, for "GO!" (at most 10)
 //   card     optional: [so long the start card is up (s), from when on it waits for the car to stand (s before the start)]
 //   call     optional: the line of Bay FM that calls it out (its recording's id, streetAudio.voiceLine)
+//   guns     optional: true for one that is played with the guns (robot-uprising/). In all others they stay away
 //   load     its file, fetched when a player comes near or picks it: export function start(m, at) (run.mjs)
 export const LIMITS = Object.freeze({ name: 18, goal: 28, words: 8, go: 10, place: 18, line: 24, title: 18 });
 export const MISSIONS = Object.freeze([

@@ -25,6 +25,7 @@ test('every row is easy to read: a name, a goal of at most eight words, a place'
     assert.ok(r.goal.split(/\s+/).length <= LIMITS.words, r.goal);
     assert.ok((r.go ?? '').length <= LIMITS.go); assert.match(r.color, /^#[0-9a-f]{6}$/);
     assert.ok(ICONS[r.icon], 'its sign: ' + r.icon); assert.ok(r.pay > 0 && r.pay <= 1000);
+    assert.ok(r.guns === undefined || r.guns === true, 'the ray gun only where the row says so');
     assert.ok(r.spots.length); assert.equal(typeof r.load, 'function');
     for (const s of r.spots) { assert.ok(s.place && s.place.length <= LIMITS.place, s.place); assert.ok([s.x, s.z, s.heading].every(Number.isFinite)); }
     // (feet and miles, never meters; nobody is hurt in any of them)

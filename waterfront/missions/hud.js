@@ -59,8 +59,9 @@ const CSS = `
 #mission-offer[hidden]{display:none}
 #mission-offer .icon{flex:none;width:36px;height:36px;padding:6px;box-sizing:border-box;border-radius:50%;background:var(--t);color:#10151b}#mission-offer svg{display:block;width:100%;height:100%}
 #mission-offer span{flex:1;min-width:0}#mission-offer b{display:block;font:800 16px/1.15 system-ui;text-wrap:balance}#mission-offer small{color:#cfd8dc;font-size:12.5px}
-/* What the mission has the screen to itself for. The small map stays: it shows the streets and who is after you. */
-body.mission-live :is(#place,.shift-meter,#race-start,#race-start-hint,#mp-open,#sticky-next,#sticky-arrow,#bayfm-line,#caption-toggle,#race-caption,#act-hint,#act-prompt,#album-photo-btn,#pg-arrow){display:none!important}
+/* What the mission has the screen to itself for. The small map stays: it shows the streets and who is after you. What it says under them
+   (the next turn of a way that is not the mission's, a rider at the curb) goes. */
+body.mission-live :is(#place,.shift-meter,#race-start,#race-start-hint,#mp-open,#sticky-next,#sticky-arrow,#bayfm-line,#caption-toggle,#race-caption,#act-hint,#act-prompt,#album-photo-btn,#pg-arrow,#hail,#navcard .navtext){display:none!important}
 body.mission-live.mission-paid #hud header .shift-meter{display:flex!important}
 body.mission-paid #reset-hint{display:none!important}
 body:is(.mission-getaway,.mission-robotaxi,.mission-bomb) #touch-interact{display:none!important}

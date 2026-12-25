@@ -52,11 +52,16 @@ await page.evaluate(async () => {
   const seen = { get run() { return M.test.run; }, get chases() { return M.test.run.on()?.chases ?? []; }, hud: { get target() { return M.test.run.on()?.target ?? null; } }, places: M.test.places, lab: { traffic: M.test.traffic, ctx: { traffic: M.test.traffic } } };
   const told = [], trace = []; M.on((e) => told.push(e));
   W.film({ clock: true });
+  /** The everyday cars within 9 m: how far ahead / to the right (m), and which way they go. */
+  const beside = (c) => M.test.traffic.vehicles.filter((o) => !o.gone && !o.taken && !o.lent && Math.hypot(o.state.x - c.x, o.state.z - c.z) < 9).map((o) => {
+    const dx = o.state.x - c.x, dz = o.state.z - c.z, s = Math.sin(c.heading), k = Math.cos(c.heading);
+    return 'a car ' + (dx * s - dz * k).toFixed(1) + '/' + (dx * k + dz * s).toFixed(1) + ' ' + ((o.state.heading - c.heading) * 57.3).toFixed(0) + ' deg';
+  }).join(', ');
   /** One line of the trace: the time, where, how fast, the driver's hands, and each hunter's way behind, side, speed and state. */
   const line = (hand) => {
     const c = W.info().car, m = M.state(), h = m.info?.hunters ?? [];
     return [(m.t ?? 0).toFixed(1), Math.round(c.x) + ',' + Math.round(c.z), (c.heading * 57.3).toFixed(0) + ' deg', Math.round(c.speed * 2.237) + ' mph', 'gas ' + hand.throttle.toFixed(1) + ' wheel ' + hand.steer.toFixed(2) + ' brake ' + hand.brake,
-      m.live ?? '', ...h.map((q) => (q.on ? q.mode : q.how) + ' ' + q.gap + '/' + q.d + ' ' + q.v)].join(' | ');
+      m.live ?? '', ...h.map((q) => (q.on ? q.mode : q.how) + ' ' + q.gap + '/' + q.d + ' ' + q.v + (q.hits ? ' hit ' + q.hits : '')), beside(c)].filter(Boolean).join(' | ');
   };
   window.__play = {
     told, trace,

@@ -219,6 +219,8 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     /** Is the car held (the start card, the result)? main.js asks every tick. */
     holds: () => run.holds(),
     phase: () => run.phase(),
+    /** May a gun be out? Not in a mission, but for one that is played with them (its row says `guns`). */
+    guns: () => { const row = run.on()?.row; return !row || row.guns === true; },
     /** The mission's people in the street, and who rides along (main.js draws them with everybody else). */
     people: () => cast.people,
     rider: () => cast.rider,
