@@ -52,10 +52,10 @@ export function fareDone(run, receipt, fare, at) {
 
 /** The result: the loop time, the money, the three stars and their reasons. */
 export function resultOf(race, fare, seconds) {
-  const onTime = fare.late === 0;
   const stars = [
     { id: 'podium', got: race.place <= 3, text: 'Race: top three', next: 'Next star: top three in the race' },
-    { id: 'on-time', got: onTime && fare.damage === 0, text: 'Fare: on time, no damage', next: 'Next star: drop off on time, no dents' },
+    // (a dent costs money, not the star: a first loop that ends in time has something to show)
+    { id: 'on-time', got: fare.late === 0, text: 'Fare: on time', next: 'Next star: drop off on time' },
     { id: 'quick', got: seconds <= RUN.starSeconds, text: 'Loop under ' + clock(RUN.starSeconds), next: 'Next star: loop under ' + clock(RUN.starSeconds) },
   ];
   // (the card lights stars from the left by count, and names one missing goal: a phone has no hover title)

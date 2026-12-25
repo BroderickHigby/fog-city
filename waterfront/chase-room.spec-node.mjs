@@ -33,6 +33,15 @@ test('a car close behind never hides the view: the camera stands in front of it 
   }
 });
 
+test('a rival on the bumper does not push the camera into the rockets on the rear deck', () => {
+  for (const kind of ['sedan', 'suv', 'truck']) for (const gap of [0, .15, .3, .5]) {
+    const at = look(FOSCHIA, [behind(kind, gap)]), what = `a ${kind} ${gap} m behind: the camera is ${at.z.toFixed(2)} m back and ${at.y.toFixed(2)} m up`;
+    // (the rocket pod, waterfront/race/rockets/view.js: 1 to 2 m back, its top at 1.25 m)
+    assert.ok(at.z > 2.5 || at.y > 1.75, what);
+    assert.ok(at.y < 2.6, what);
+  }
+});
+
 test('a rival on the bumper does not hide the view at speed either: the camera does not trail behind that car', () => {
   for (const mps of [12, 22, 27, 40]) for (const gap of [.6, 1.5, 3]) for (const kind of ['sedan', 'suv']) {
     const camera = new T.PerspectiveCamera(56, 16 / 9, .1, 400), chase = createChase(camera, flatWorld), what = `${mps} m/s, a ${kind} ${gap} m behind`;

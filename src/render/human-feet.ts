@@ -106,6 +106,15 @@ export class HumanFeet {
     return height;
   }
 
+  /** The height the content stands at with no correction. */
+  get standY(): number { return this.baseY; }
+
+  /** How far each posed shoe (left, right) is over its own floor, m: below zero it is in the ground. World matrices must be up to date. */
+  gaps(support?: HumanSupportHeight): number[] {
+    this.inverse.copy(this.root.matrixWorld).invert();
+    return this.shoes.map(shoe => this.low(shoe, support));
+  }
+
   update(running: boolean, support?: HumanSupportHeight): void {
     this.content.position.y = this.baseY;
     this.root.updateMatrixWorld(true);

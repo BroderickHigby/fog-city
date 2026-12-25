@@ -9,3 +9,30 @@ test('automatic scene starts follow San Francisco local time through daylight sa
     ['2026-07-03T02:00Z','blue-hour'], ['2026-07-03T03:00Z','night'],
   ]) assert.equal(sanFranciscoTimePreset(new Date(utc)), expected);
 });
+
+test('the guide offers guns and moves Jump to A only on the enabled desktop site', async (t) => {
+  const coarse = {matches:false};
+  globalThis.matchMedia = () => coarse;
+  t.after(() => { delete globalThis.matchMedia; delete globalThis.location; delete globalThis.document; });
+  const { gunControlsAvailable, fillControlGuide } = await import('./start-menu.js');
+  const node = () => ({ children: [], append(...items) { this.children.push(...items); } });
+  globalThis.document = {createDocumentFragment: node, createElement: node};
+  const container = {dataset:{}, replaceChildren(fragment) { this.sections = fragment.children; }};
+  for (const [url, touch, expected] of [
+    ['https://fogcity.fun/', false, true],
+    ['https://fogcity.fun/?guns=0', false, false],
+    ['https://fogcity.fun/', true, false],
+    ['fogcity-game://app/', false, false],
+  ]) {
+    globalThis.location = new URL(url);
+    coarse.matches = touch;
+    const enabled = gunControlsAvailable(location.searchParams);
+    assert.equal(enabled, expected, url);
+    fillControlGuide(container, true, enabled);
+    const sections = new Map(container.sections.map(({children:[title, list]}) => [title.textContent, list.children]));
+    assert.equal(sections.has('Guns'), expected);
+    const pad = new Map(sections.get('Controller').map(({children:[label, keys]}) => [label.textContent, keys.children[0].textContent]));
+    assert.equal(pad.get('Jump on foot'), expected ? 'A' : 'Y');
+    for (const action of ['Pull a gun', 'Shoot', 'Change guns']) assert.equal(pad.has(action), expected, action);
+  }
+});
