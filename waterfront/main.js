@@ -94,6 +94,7 @@ import { restaurantFloor, restaurantFootWorld } from './soma-streets/restaurant-
 import { createFootPavement } from './foot-pavement.js';
 import { addStreetFixes } from './street-fixes/index.js';
 import { createForecourt } from './street-fixes/forecourt.mjs';
+import { medianContact } from './street-fixes/great-highway-median.mjs';
 import { medianTop } from './marina-boulevard/median.mjs';
 import { createJunctionTop, createPaving, harborTop } from './street-fixes/paving-height.mjs';
 import { addStreetRepairs } from './street-repairs/index.js';
@@ -579,6 +580,7 @@ async function start() {
     'prado-frontages': [LATE_SITES.marina, () => import('./prado-frontages/index.js')],
     'alamo-square': [LATE_SITES.alamo, () => import('./alamo-square/index.js')],
     lombard: [LATE_SITES.lombard, () => import('./lombard/index.js')],
+    'great-highway': [LATE_SITES.greatHighway, () => import('./street-fixes/great-highway-view.js')],
     ballpark: [LATE_SITES.ballpark, () => import('./ballpark/index.js')],
     harbor: [LATE_SITES.harbor, () => import('./harbor/index.js')],
     'marina-landmarks': [LATE_SITES.fortMason, () => import('./marina-landmarks/index.js')],
@@ -690,13 +692,14 @@ async function start() {
     gableFloor(x,z,terrainGround) ?? pier17Floor(x,z,terrainGround) ??
     northApronFloor(x,z,terrainGround) ?? gateFloor(x,z,terrainGround) ??
     pierFifteenFloor(x,z) ?? northFloor(x,z);
+  const highwayMedian = medianContact();
   const tireHeight = (x, z) => {
     const apron = forecourt.tireHeight(x, z);
     if (apron != null) return apron;
     const deck=northPierHeight(x,z) ?? westBluff.deckAt(x,z);
     if(deck!=null)return deck-ground(x,z)-CURB_BASE_LIFT;
     const shore = shoreContact(x, z, ground(x, z), CURB_BASE_LIFT);
-    return shore === null ? curbs.contact(x, z) || streetcars.contact(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, curbs.contact(x, z)) : shore.h;
+    return shore === null ? curbs.contact(x, z) || streetcars.contact(x, z) || highwayMedian(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, curbs.contact(x, z)) : shore.h;
   };
   const lagoonWalk = addLagoonWalk(scene,(x,z) => curbTop(x,z) ?? curbs.stream.stoneTop(x,z) ?? ground(x,z));
   const trailCurbTop = south ? stoneTop(northSegments) : curbTop;
@@ -791,7 +794,7 @@ async function start() {
   clipStripes(addRoadMarkings(scene, route, roads, ground, junctionPaint));
   const updateNeighborhoodPaint = createNeighborhoodMarkings(scene,route,roads,ground,junctionPaint);
   // (far from the start: built after the first frame, air-perf/start-queue.js; `null` until then)
-  let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null;
+  let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null, greatHighway = null;
   const hideLate = (r) => { const ids = new Set(r.replacedIds ?? []); city.hideBuildings(ids, buildingRecords(world.tiles, ids)); };
   await lateCode;
   startQueue.later('marina-restaurants', LATE_SITES.chestnut, (m) => m.marinaRestaurantsSteps(scene, world, { quality }), r => { marinaRestaurants = r; }, r => { hideLate(r); r.setWeather(weather); });
@@ -799,6 +802,7 @@ async function start() {
   startQueue.later('prado-frontages', LATE_SITES.marina, (m) => m.pradoFrontagesSteps(scene, world, { quality }), r => { pradoFrontages = r; }, r => { hideLate(r); r.setWeather(weather); });
   startQueue.later('alamo-square', LATE_SITES.alamo, (m) => m.alamoSquareSteps(scene, world, { quality, ground, terrain: terrainGround, clearTreeSite }), r => { alamoSquare = r; }, hideLate);
   startQueue.later('lombard', LATE_SITES.lombard, (m) => m.lombardSteps(scene, world, { quality, ground }), r => { lombard = r; }, hideLate); // Lombard Street's crooked block (waterfront/lombard)
+  startQueue.later('great-highway', LATE_SITES.greatHighway, (m) => m.greatHighwaySteps(scene, world, { quality }), r => { greatHighway = r; }); // its planted median (street-fixes)
   const replacedIds = new Set([...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? [])]);
   const replacedBuildings = buildingRecords(world.tiles, replacedIds);
   const museumParc=addMuseumParc(scene,world,startupFocus);
@@ -3024,6 +3028,7 @@ async function start() {
     westBluff.update(camera.position);
     marinaLandmarks?.update(camera.position);
     marinaHouses?.update(camera.position);
+    greatHighway?.update(camera.position);
     marinaRestaurants?.update(camera.position);
     pradoFrontages?.update(camera.position);
     frontages.update(camera.position);
