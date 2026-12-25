@@ -39,7 +39,11 @@ function lightAt(room, [u, y, v], [nu, ny, nv]) {
   return [base * 1.04 + day * .98 + .1 * Math.min(1, lamp), base * .97 + day * 1 + .08 * Math.min(1, lamp), base * .86 + day * 1.03 + .05 * Math.min(1, lamp), night * 1.08, night * .82, night * .56];
 }
 
-export function drawRooms() {
+/** All at once (the tests). */
+export function drawRooms() { const steps = roomsInSteps(); for (;;) { const { value, done } = steps.next(); if (done) return value; } }
+
+/** The same in small steps, so that the game can draw its pictures in between; returns { parts, pictures }. */
+export function* roomsInSteps() {
   const parts = {};
   let mat = 'plain', tint = WHITE, room = 'hall', T = null, bright = null;
   const set = (o) => { ({ mat = mat, tint = tint, room = room, bright = null } = o); };
@@ -190,6 +194,7 @@ export function drawRooms() {
       const way = ways.some((w) => (w.along === 'v' ? m[0] > w.faces[0] + .01 && m[0] < w.faces[1] - .01 : m[1] > w.faces[0] + .01 && m[1] < w.faces[1] - .01));
       if (!r || way || l < .01) continue;
       if (r.id === 'landing' || r.from) wall(r, [au, av], [bu, bv], r.from ?? CEILING, r.ceiling, UP); else wall(r, [au, av], [bu, bv], r.floor, r.floor === FLOOR ? CEILING : r.ceiling);
+      yield;
     }
     // the ways between two rooms, cased in walnut
     for (const w of ways) {
@@ -205,6 +210,7 @@ export function drawRooms() {
       set({ mat: 'wood', tint: WALNUT, room: 'hall' });
       quad(at(w.from, w.floor, f0), at(w.from, w.floor, f1), at(w.from, top, f1), at(w.from, top, f0), N(1, 0, 0)); quad(at(w.to, w.floor, f0), at(w.to, w.floor, f1), at(w.to, top, f1), at(w.to, top, f0), N(-1, 0, 0)); quad(at(w.from, top, f0), at(w.to, top, f0), at(w.to, top, f1), at(w.from, top, f1), [0, -1, 0]);
       set({ mat: 'floor', tint: WHITE }); const [p, q] = [at(w.from, 0, f0), at(w.to, 0, f1)]; flat(p[0], p[2], q[0], q[2], w.floor, 1, { size: 1.6 });
+      yield;
     }
   }
   // over each street or ocean door, and its jambs
@@ -219,11 +225,16 @@ export function drawRooms() {
 
   // --- floors and ceilings ---
   const ground = (id, ...r) => { set({ mat: 'floor', tint: WHITE, room: id }); flat(...r, 1, { cell: .75, size: 1.6 }); }, over = (id, u0, v0, u1, v1, y) => { set({ mat: 'plain', tint: CREAM, room: id }); flat(u0, v0, u1, v1, y, -1, { cell: 1.2 }); };
-  ground('hall', -1, -5, U, 5, FLOOR); ground('hall', U, -3.4, BAY, 3.4, FLOOR); ground('dining', -U, -V, -1.2, V, FLOOR); ground('dining', -BAY, -3.4, -U, 3.4, FLOOR); ground('parlor', -1, 5.2, U, V, FLOOR); ground('gallery', -1, -V, U, -5.2, FLOOR);
-  over('dining', -U, -V, -1.2, V, CEILING); over('dining', -BAY, -3.4, -U, 3.4, CEILING); over('parlor', -1, 5.2, U, V, CEILING); over('gallery', -1, -V, U, -5.2, CEILING);
-  over('hall', -1, -5, 2.3, 5, CEILING); over('hall', -1, -5, U, 5, UP_CEILING); over('hall', U, -3.4, BAY, 3.4, UP_CEILING);
-  ground('hall', -1, -5, 2.3, 5, UP); ground('sitting', -U, -11, -1.2, 11, UP); ground('sitting', -BAY, -3.4, -U, 3.4, UP); over('sitting', -U, -11, -1.2, 11, UP_CEILING); over('sitting', -BAY, -3.4, -U, 3.4, UP_CEILING);
-  ground('tower', -4.6, -4.95, 4.6, 4.95, TOWER); over('tower', -4.6, -4.95, 4.6, 4.95, TOWER_CEILING);
+  ground('hall', -1, -5, U, 5, FLOOR); yield; ground('hall', U, -3.4, BAY, 3.4, FLOOR); yield; for (let k = 0; k < 5; k++) { const at = (i) => -V + ((V + V) * i) / 5; ground('dining', -U, at(k), -1.2, at(k + 1), FLOOR); yield; } ground('dining', -BAY, -3.4, -U, 3.4, FLOOR); yield; for (let k = 0; k < 2; k++) { const at = (i) => 5.2 + ((V - 5.2) * i) / 2; ground('parlor', -1, at(k), U, at(k + 1), FLOOR); yield; } for (let k = 0; k < 2; k++) { const at = (i) => -V + ((-5.2 + V) * i) / 2; ground('gallery', -1, at(k), U, at(k + 1), FLOOR); yield; }
+  yield;
+  over('dining', -U, -V, -1.2, V, CEILING); yield; over('dining', -BAY, -3.4, -U, 3.4, CEILING); yield; over('parlor', -1, 5.2, U, V, CEILING); yield; over('gallery', -1, -V, U, -5.2, CEILING);
+  yield;
+  over('hall', -1, -5, 2.3, 5, CEILING); yield; over('hall', -1, -5, U, 5, UP_CEILING); yield; over('hall', U, -3.4, BAY, 3.4, UP_CEILING);
+  yield;
+  ground('hall', -1, -5, 2.3, 5, UP); yield; for (let k = 0; k < 3; k++) { const at = (i) => -11 + ((11 + 11) * i) / 3; ground('sitting', -U, at(k), -1.2, at(k + 1), UP); yield; } ground('sitting', -BAY, -3.4, -U, 3.4, UP); yield; over('sitting', -U, -11, -1.2, 11, UP_CEILING); yield; over('sitting', -BAY, -3.4, -U, 3.4, UP_CEILING);
+  yield;
+  ground('tower', -4.6, -4.95, 4.6, 4.95, TOWER); yield; over('tower', -4.6, -4.95, 4.6, 4.95, TOWER_CEILING);
+  yield;
   for (const r of ROOMS) for (const ring of r.rings) if (ring.length === 8) {
     const c = [0, 1].map((i) => ring.reduce((n, p) => n + p[i], 0) / 8);
     ring.forEach((p, i) => { const q = ring[(i + 1) % 8]; for (const [y, up, m, t] of [[FLOOR - .012, 1, 'floor', WHITE], [CEILING + .012, -1, 'plain', CREAM]]) { set({ mat: m, tint: t, room: r.id }); const e = (k, f) => c[k] + (f[k] - c[k]); corners3([e(0, p), y, e(1, p)], [e(0, q), y, e(1, q)], [c[0], y, c[1]], [0, up, 0]); } });
@@ -236,6 +247,7 @@ export function drawRooms() {
   for (const v of [-8, -3, 3, 8]) beam('sitting', -U, v - .1, -1.2, v + .1, UP_CEILING);
   for (const u of [3.4, 9]) beam('hall', u - .1, -5, u + .1, 5, UP_CEILING);
 
+  yield;
   // --- the hall: two flights of stairs, the landing's edge, the cage of the lift ---
   const STEPS = 22, foot = STAIRS[0].from[0], headU = STAIRS[0].to[0], tread = (foot - headU) / STEPS, rise = (UP - FLOOR) / STEPS;
   const post = (u, y, v, h) => { set({ mat: 'plain', tint: DARK, room: 'hall' }); box(u, y + h / 2, v, .075, h / 2, .075, 'y'); box(u, y + h + .02, v, .1, .03, .1); set({ mat: 'lamp', tint: hex(0xffe3a8), bright: 1 }); lathe(u, v, [[0, y + h + .06], [.09, y + h + .11], [.11, y + h + .19], [.07, y + h + .28], [0, y + h + .31]], 8); };
@@ -277,6 +289,7 @@ export function drawRooms() {
     set({ mat: 'lamp', tint: hex(0xffe3a8), bright: .9 }); flat(u - CAR, v - CAR, u + CAR, v + e, lintel, -1);
     set({ mat: 'carpet', tint: WHITE, bright: .6 }); flat(u - CAR, v - CAR, u + CAR, v + e, floor + .015, 1, { size: 1.4 });
   }
+  yield;
   cage(LIFT[0].at, FLOOR, CEILING, 'hall'); cage(LIFT[0].at, UP, UP_CEILING, null); cage(LIFT[1].at, TOWER, TOWER_CEILING, 'tower');
   /** A carpet with a border. */
   const rug = (id, floor, u0, v0, u1, v1) => { set({ mat: 'carpet', tint: WHITE, room: id }); const y = floor + .022; flat(u0, v0, u1, v1, y, 1, { cell: 1, size: 1.4 }); set({ mat: 'plain', tint: hex(0x7a5a2a), room: id }); for (const [a, b, c, d] of [[u0 - .12, v0 - .12, u1 + .12, v0], [u0 - .12, v1, u1 + .12, v1 + .12], [u0 - .12, v0, u0, v1], [u1, v0, u1 + .12, v1]]) flat(a, b, c, d, y, 1); };
@@ -317,9 +330,10 @@ export function drawRooms() {
   };
   function disc(r, y, n) { T2disc(0, 0, r, y, n); }
   function T2disc(u, v, r, y, n = 8) { for (let k = 0; k < n; k++) { const a = (k / n) * 6.2832, b = ((k + 1) / n) * 6.2832; tri([u, y, v], [u + r * Math.cos(a), y, v + r * Math.sin(a)], [u + r * Math.cos(b), y, v + r * Math.sin(b)], [0, 1, 0]); } }
-  for (const t of THINGS) { room = roomOf(ROOMS.find((r) => r.floor === t.floor && inRings(r, ...t.at)).id); place(t, DRAW[t.kind]); }
+  for (const t of THINGS) { room = roomOf(ROOMS.find((r) => r.floor === t.floor && inRings(r, ...t.at)).id); place(t, DRAW[t.kind]); yield; }
   // chandeliers: a brass stem, curved arms, a globe on each
   for (const l of LAMPS) {
+    yield;
     const [u, y, v] = l.at, reach = .42 * (l.size ?? 1) ** .8;
     set({ mat: 'plain', tint: GOLD, room: l.room }); bar([u, y, v], [u, l.drop, v], .03); lathe(u, v, [[0, y - .16], [.05, y - .1], [.09, y - .02], [.04, y + .06], [.02, y + .2]], 8); lathe(u, v, [[.02, l.drop - .1], [.12, l.drop - .02], [.12, l.drop]], 8);
     for (let k = 0; k < l.arms; k++) { const a = (k / l.arms) * 6.2832, c = Math.cos(a), s = Math.sin(a), p = [u + c * reach, y - .03, v + s * reach]; set({ mat: 'plain', tint: GOLD, room: l.room }); bar([u, y - .05, v], [u + c * reach * .6, y - .13, v + s * reach * .6], .022); bar([u + c * reach * .6, y - .13, v + s * reach * .6], p, .022); set({ mat: 'lamp', tint: hex(0xffe3a8), bright: 1 }); lathe(p[0], p[2], [[0, y - .03], [.06, y + .01], [.075, y + .07], [.05, y + .13], [0, y + .15]], 7); }
@@ -338,5 +352,7 @@ export function drawRooms() {
   [-7.2, -9.6, -16.3, -18.4].forEach((v, k) => picture('gallery', k, [-1, 1.95, v], [1, 0], .8, .6)); [1, 3.4, 5.8, 8.1].forEach((u, k) => picture('gallery', 4 + k, [u, 1.95, -5.2], [0, -1], .8, .6));
   picture('parlor', 8, [-1, 1.95, 8.4], [1, 0], .8, .6); picture('parlor', 9, [-1, 1.95, 16.2], [1, 0], .8, .6); [-1, 1].forEach((t, k) => { picture('hall', 10 + k, [6.6, 6.1, t * 5], [0, -t], 1.5, 1.05); picture('dining', 12 + k, [-1.2, 1.95, t * 5.6], [-1, 0], .9, .65); picture('dining', 2 + k * 3, [-1.2, 1.95, t * 17.6], [-1, 0], .9, .65); picture('sitting', 14 - k, [-6.4, 6, t * 11], [0, -t], 1.1, .8); });
 
-  return { parts: Object.fromEntries(Object.entries(parts).map(([k, p]) => [k, Object.fromEntries(Object.entries(p).map(([n, a]) => [n, new Float32Array(a)]))])), pictures };
+  const packed = {};
+  for (const [name, p] of Object.entries(parts)) { packed[name] = {}; for (const [k, a] of Object.entries(p)) { packed[name][k] = new Float32Array(a); yield; } }
+  return { parts: packed, pictures };
 }

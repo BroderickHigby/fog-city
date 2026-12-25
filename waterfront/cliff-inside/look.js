@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { painted } from '../sutro-baths/craft.js';
 import { CLIFF } from '../sutro-baths/site.mjs';
 import { DOORS, FLOOR } from './plan.mjs';
-import { drawRooms } from './shape.mjs';
+import { roomsInSteps } from './shape.mjs';
 
 const seeded = (seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const EXPOSURE = 1.22;
@@ -50,7 +50,9 @@ const carpet = () => painted(256, 256, (c, W) => {
 });
 
 /** Fifteen views of the shore in oils, and a looking glass (the last cell). */
-const paintings = () => painted(2048, 1536, (c, W, H) => {
+function* paintings() {
+  let c;
+  const map = painted(2048, 1536, (context) => { c = context; }), W = 2048, H = 1536;
   const w = W / 4, h = H / 4, random = seeded(1896);
   const SKIES = [['#f0c88a', '#7f9fb5'], ['#e8a06a', '#5a5f86'], ['#d6dfe0', '#7fa2b8'], ['#f2d9a8', '#93a9a6'], ['#53607c', '#20283f']], SEAS = ['#3f6f78', '#4d5f7d', '#41727f', '#5b7f7a', '#1c2f45'];
   for (let i = 0; i < 15; i++) {
@@ -69,9 +71,26 @@ const paintings = () => painted(2048, 1536, (c, W, H) => {
     if (what === 3) { c.fillStyle = '#d9c398'; c.beginPath(); c.moveTo(0, h); c.lineTo(0, h * .8); c.quadraticCurveTo(w * .5, h * .72, w, h * .9); c.lineTo(w, h); c.fill(); for (let k = 0; k < 6; k++) { const px = 60 + k * 74 + random() * 20, py = h * .86 + random() * 14; c.fillStyle = ['#2c2a33', '#7a3b3b', '#e9e2d3'][k % 3]; c.fillRect(px, py - 34, 11, 30); c.fillStyle = '#3a2a20'; c.beginPath(); c.arc(px + 5, py - 39, 6, 0, 7); c.fill(); } ship(w * .7, line + 12, 34); }
     if (what === 4) { ship(w * .4, line + 40, 60); c.fillStyle = '#f7efcf'; c.beginPath(); c.arc(w * .74, line * .4, 17, 0, 7); c.fill(); for (let k = 0; k < 24; k++) { c.fillStyle = 'rgb(247 239 207 / .3)'; c.fillRect(w * .74 - 24 + random() * 48, line + k * 8, 10 + random() * 26, 2); } }
     c.fillStyle = 'rgb(70 44 14 / .13)'; c.fillRect(0, 0, w, h); c.restore();
+    yield;
   }
   const x = 3 * w, y = 3 * h, glass = c.createLinearGradient(x, y, x + w, y + h); glass.addColorStop(0, '#8e9a98'); glass.addColorStop(.45, '#c8d0ca'); glass.addColorStop(.55, '#aab5b0'); glass.addColorStop(1, '#6f7a78'); c.fillStyle = glass; c.fillRect(x, y, w, h);
-});
+  return map;
+}
+
+/** Run a generator to its end, at most 5 ms of it in one picture of the game. */
+async function between(steps) {
+  for (;;) {
+    const start = performance.now();
+    do { const { value, done } = steps.next(); if (done) return value; } while (performance.now() - start < 5);
+    await new Promise((next) => setTimeout(next, 8));
+  }
+}
+function* everything() {
+  const maps = {};
+  for (const [name, draw] of Object.entries({ floor: parquet, paper: damask, wood: grain, carpet })) { maps[name] = draw(); yield; }
+  maps.art = yield* paintings();
+  return { ...(yield* roomsInSteps()), maps };
+}
 
 /** Paint that carries its own light: by day as drawn, after dark by the lamps. */
 function surface(name, night, map = null, more = {}) {
@@ -101,11 +120,10 @@ export const cliffHouseLook = {
   /** The hotel is drawn with the Baths, not with the city's landmarks. */
   find: (scene) => scene.getObjectByName('Cliff House · 1896') ?? null,
   open() { return this.leaves = doorLeaves(); },
-  load: async () => drawRooms(),
-  build({ parts }, { model }) {
+  load: () => between(everything()),
+  build({ parts, maps }, { model }) {
     const group = new THREE.Group(), night = { value: 0 };
     group.name = 'cliff-house-inside';
-    const maps = { floor: parquet(), paper: damask(), wood: grain(), carpet: carpet(), art: paintings() };
     const materials = [];
     for (const [name, p] of Object.entries(parts)) {
       const shape = new THREE.BufferGeometry();

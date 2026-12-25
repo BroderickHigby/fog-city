@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import test from 'node:test';
-import { Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, Vector3 } from 'three';
+import { PerspectiveCamera, Vector3 } from 'three';
 import { createTileLoader } from '../../src/render/gltf-loader.ts';
 import { FOOT, makeFoot, stepFoot } from '../../src/sim/foot.ts';
 import { ROOF_STEP_M, circleBlocked, circleBlockedBand, pointInPolygon, surfaceHeight } from '../../src/sim/world.ts';
 import { createChase } from '../chase.js';
 import { cameraRig, STREET_RIG } from '../interiors/camera.mjs';
+import { sightLines } from '../interiors/sight.mjs';
 import { loadRaceCity } from '../race/field-table.mjs';
 import { deYoung } from './house.mjs';
 import { APPROACH, DOOR, LIFT, OUTLINE, OUTLINE_UP, ROOMS, STAIR, TOUR, WINDOWS, deYoungWorld, toPlan, toWorld } from './site.mjs';
@@ -112,19 +113,16 @@ test('5. the camera stays in the rooms or in the open air on the whole tour', ()
 });
 
 test('6. from the middle of every room there is no hole to see', () => {
-  const ray = new Raycaster(), meshes = [];
-  model.scene.traverse(o => { if (o.isMesh) meshes.push(o); });
+  const parts = [];
+  model.scene.traverse(o => { if (o.isMesh) { const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); g.applyMatrix4(o.matrixWorld); const at = g.getAttribute('position'); parts.push({ name: o.material.name, both: o.material.side === 2, position: Float32Array.from({ length: at.count * 3 }, (_, i) => at.getComponent(Math.floor(i / 3), i % 3)) }); } });
+  const look = sightLines(parts);
   for (const r of HALLS) for (const eye of [1.7, 2.6]) for (let i = 0; i < 300; i++) {
     const y = 1 - 2 * (i + .5) / 300, a = i * 2.399963, s = Math.sqrt(1 - y * y);
-    const dir = new Vector3(Math.cos(a) * s, y, Math.sin(a) * s);
-    ray.set(new Vector3(r.middle[0], r.floor + eye, r.middle[1]), dir);
-    const hit = ray.intersectObjects(meshes, false)[0];
-    const win = WINDOWS.some(w => through(ray.ray.origin, dir, w, hit?.distance ?? Infinity));
-    assert.ok(hit || win, `${r.id}: a hole towards ${dir.toArray().map(n => n.toFixed(2))}`);
-    if (!hit || win) continue;
+    const from = new Vector3(r.middle[0], r.floor + eye, r.middle[1]), dir = new Vector3(Math.cos(a) * s, y, Math.sin(a) * s), hit = look(from.toArray(), dir.toArray());
+    if (WINDOWS.some(w => through(from, dir, w, hit.t))) continue;
+    assert.ok(hit.name, `${r.id}: a hole towards ${dir.toArray().map(n => n.toFixed(2))}`);
     // The first surface on the line must show its front: a back side is not drawn and reads as a hole.
-    const both = backs(meshes, ray)[0];
-    assert.ok(both.distance > hit.distance - .02, `${r.id}: the back of ${both.object.material.name} towards ${dir.toArray().map(n => n.toFixed(2))}`);
+    assert.ok(hit.front, `${r.id}: the back of ${hit.name} towards ${dir.toArray().map(n => n.toFixed(2))}`);
   }
 });
 /** Does the line go through window `w` ({ from, to, bottom, top } in the plan) before `far`? */
@@ -133,10 +131,6 @@ function through(o, d, w, far) {
   if (Math.abs(den) < 1e-9) return false;
   const wx = w.from[0] - o.x, wz = w.from[1] - o.z, t = (wx * ez - wz * ex) / den, s = (wx * d.z - wz * d.x) / den, y = o.y + d.y * t;
   return t > 0 && t < far && s > -.01 && s < 1.01 && y > w.bottom - .01 && y < w.top + .01;
-}
-function backs(meshes, ray) {
-  const doubled = meshes.map(m => { const c = new Mesh(m.geometry, new MeshBasicMaterial({ side: 2, name: m.material.name })); c.matrixWorld.copy(m.matrixWorld); return c; });
-  return ray.intersectObjects(doubled, false);
 }
 
 test('7. nothing of the inside shows on the outside of the copper', () => {

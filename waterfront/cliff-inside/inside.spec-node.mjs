@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { FOOT, makeFoot, stepFoot } from '../../src/sim/foot.ts';
 import { ROOF_STEP_M, circleBlockedBand, pointInPolygon, surfaceHeight } from '../../src/sim/world.ts';
+import { sightLines } from '../interiors/sight.mjs';
 import { loadRaceCity } from '../race/field-table.mjs';
 import { CLIFF, sutroExterior, sutroWorld } from '../sutro-baths/site.mjs';
 import { cliffHouse as house } from './house.mjs';
@@ -89,23 +90,7 @@ test('6. at least 8 windows of the dining room and of the sitting room show the 
 
 const drawn = drawRooms(), solid = Object.entries(drawn.parts).filter(([name]) => name !== 'glass');
 const FACES = solid.flatMap(([name, { position: p }]) => Array.from({ length: p.length / 9 }, (_, i) => ({ name, p: Array.from(p.slice(i * 9, i * 9 + 9)) })));
-/** The first surface on a line and whether it shows its front: Moeller and Trumbore, over all faces. */
-function look(o, d) {
-  let best = { t: Infinity, front: true, name: null };
-  for (const { name, p } of FACES) {
-    const e1 = [p[3] - p[0], p[4] - p[1], p[5] - p[2]], e2 = [p[6] - p[0], p[7] - p[1], p[8] - p[2]];
-    const h = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]], det = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2];
-    if (Math.abs(det) < 1e-9) continue;
-    const s = [o[0] - p[0], o[1] - p[1], o[2] - p[2]], a = (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]) / det;
-    if (a < 0 || a > 1) continue;
-    const q = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]], b = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det;
-    if (b < 0 || a + b > 1) continue;
-    const t = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det;
-    // (a front and a back at one distance: the front is what is drawn)
-    if (t > 1e-3 && (t < best.t - .004 || (t < best.t + .004 && det > 0 && !best.front))) best = { t, front: det > 0, name };
-  }
-  return best;
-}
+const look = sightLines(solid.map(([name, { position }]) => ({ name, position })));
 const open = (o, d, far) => [...WINDOWS, ...DOORS.map((t) => ({ at: t.at, out: t.out, half: t.half, bottom: .2, top: .21 + t.height }))].some((w) => {
   const k = d[0] * w.out[0] + d[2] * w.out[1];
   if (k < 1e-6) return false;
