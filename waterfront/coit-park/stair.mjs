@@ -1,5 +1,6 @@
 import { toLocal } from '../../src/geo/project.ts';
 import { heightOnField } from '../../src/sim/world.ts';
+import { housesIn } from '../../src/sim/pack.ts';
 import stair from '../../assets/imports/fog-city-landmarks/source/assets/blender/data/coit-stair.json' with { type: 'json' };
 
 const origin = toLocal(stair.lat, stair.lon);
@@ -23,10 +24,11 @@ export function statueCollider(groundY, id = stair.baseId + ':columbus') {
   return { id, baseY: groundY - 1.5, topY: groundY + STATUE_COLLIDER.height, footprint };
 }
 
+const towerBase = new Set([stair.baseId]);
 // LiDAR merged the north stair and the gallery into a single roof-height solid.
 // The visible treads and the playable support share the Blender plan and dimensions.
 export function replaceCoitStair(tile) {
-  const base = tile.buildings.find(b => b.id === stair.baseId);
+  const [base] = housesIn(tile, towerBase);
   if (!base) return tile;
   const ground = base.topY - stair.galleryRoof;
   const left = stair.center - stair.width / 2, right = stair.center + stair.width / 2;

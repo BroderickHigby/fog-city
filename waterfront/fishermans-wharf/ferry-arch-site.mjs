@@ -1,6 +1,9 @@
 // DataSF LiDAR footprint and the 2025 city orthophoto locate Pier 43 at the
 // water end of its rail apron. Across points northeast and out points inshore.
+import {housesIn} from '../../src/sim/pack.ts';
+
 export const ARCH_SOURCE = '201006.0030019';
+const archSources = new Set([ARCH_SOURCE]);
 export const apronY = 1.55;
 export const archHalfWidth = 10.32;
 export const boreRadius = 4.92;
@@ -18,7 +21,7 @@ export function archRectangle(left,right,back,front) {
 }
 
 export function replaceFerryArchTile(tile) {
-  const source=tile.buildings.find(b=>b.id===ARCH_SOURCE);
+  const [source]=housesIn(tile,archSources);
   if(!source)return tile;
   const piece=(name,left,right,back,front,topY,underY)=>({
     ...source,id:ARCH_SOURCE+':'+name,footprint:archRectangle(left,right,back,front),topY,

@@ -11,6 +11,10 @@ import type { SidewalkGraph } from "./agents/navigation.ts";
 import type { TransitLayer } from "./agents/transit-runtime.ts";
 import type { ParkingLayer, StreetCleaningLayer } from "./parking-data.ts";
 import type { TrafficSignalControls } from "./traffic-signals.ts";
+import { CELL, cellKey, houseCells, indexBuildings } from "./house-cells.ts";
+import { housesPacked } from "./pack.ts";
+
+export { cellKey };
 
 export interface BuildingCollider {
   id: string;
@@ -86,13 +90,7 @@ export interface World {
   walls: Walls | null;
 }
 
-const CELL = 50;
 const GROUND_CELL = 250;
-
-/** Integer cell coordinates (|c| < 2^20) packed into one number, for allocation-free Map keys. */
-export function cellKey(cx: number, cz: number): number {
-  return (cx + 1048576) * 2097152 + (cz + 1048576);
-}
 
 /** cellKey(ix, iz) -> heightfield when every heightfield sits exactly on its own tile, else null. */
 function tileAligned(sorted: readonly TileCollider[]): Map<number, Heightfield> | null {
@@ -132,35 +130,8 @@ export function buildWorld(tiles: readonly TileCollider[], roads: RoadsFile | nu
 const STEP_TILES = 12;
 const STEP_CELLS = 2000;
 
-/** Add one tile's buildings to the 50 m cells they overlap. */
-function indexBuildings(t: TileCollider, cells: Map<number, BuildingCollider[]>, boxLists: Map<number, number[]>): void {
-  for (const b of t.buildings) {
-    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
-    for (const [x, z] of b.footprint) {
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (z < minZ) minZ = z;
-      if (z > maxZ) maxZ = z;
-    }
-    for (let cx = Math.floor(minX / CELL); cx <= Math.floor(maxX / CELL); cx++) {
-      for (let cz = Math.floor(minZ / CELL); cz <= Math.floor(maxZ / CELL); cz++) {
-        const key = cellKey(cx, cz);
-        let list = cells.get(key);
-        let boxes = boxLists.get(key);
-        if (!list || !boxes) {
-          cells.set(key, (list = []));
-          boxLists.set(key, (boxes = []));
-        }
-        list.push(b);
-        boxes.push(minX, minZ, maxX, maxZ);
-      }
-    }
-  }
-}
-
-/** buildWorld in steps, for a page that builds the citywide world while the game runs: the same world, with a pause every few tiles. */
-export function* buildWorldSteps(tiles: readonly TileCollider[], roads: RoadsFile | null = null, boundary: BoundaryFile | null = null, gameplay?: Readonly<GameplayWorldData>): Generator<void, World, void> {
-  const sorted = [...tiles].sort((a, b) => (a.tileId < b.tileId ? -1 : a.tileId > b.tileId ? 1 : 0));
+/** The building index of plain tiles: every cell at once. */
+function* indexSteps(sorted: readonly TileCollider[]): Generator<void, Pick<World, "cells" | "cellBoxes">, void> {
   const cells = new Map<number, BuildingCollider[]>();
   const boxLists = new Map<number, number[]>();
   let n = 0;
@@ -174,6 +145,14 @@ export function* buildWorldSteps(tiles: readonly TileCollider[], roads: RoadsFil
     cellBoxes.set(key, new Float64Array(boxes));
     if (++n % STEP_CELLS === 0) yield;
   }
+  return { cells, cellBoxes };
+}
+
+/** buildWorld in steps, for a page that builds the citywide world while the game runs: the same world, with a pause every few tiles. */
+export function* buildWorldSteps(tiles: readonly TileCollider[], roads: RoadsFile | null = null, boundary: BoundaryFile | null = null, gameplay?: Readonly<GameplayWorldData>): Generator<void, World, void> {
+  const sorted = [...tiles].sort((a, b) => (a.tileId < b.tileId ? -1 : a.tileId > b.tileId ? 1 : 0));
+  // (houses that are still packed stay so: their cells are made square by square, house-cells.ts)
+  const { cells, cellBoxes } = sorted.some(housesPacked) ? houseCells(sorted) : yield* indexSteps(sorted);
   const groundIndex = new Map<number, TileCollider[]>();
   for (const t of sorted) {
     const g = t.ground;

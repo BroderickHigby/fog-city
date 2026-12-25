@@ -75,7 +75,7 @@ import { runSteps } from './air-perf/steps.mjs';
 import { inOneCopy } from './foot-building.mjs';
 import { adopt, adoptSteps, mergeTiles, mergeTables } from './load-time/start-area.mjs';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
-import { decodeColliderPack, decodeColliderPackSteps } from '../src/sim/pack.ts';
+import { housesIn, openColliderPack, openColliderPackSteps } from '../src/sim/pack.ts';
 import { buildWalls } from '../src/sim/boundary.ts';
 import { correctStreetBoundary, correctStreetTiles, ODOUL_EDGES } from './crossings/streets.mjs';
 import { buildWorldSteps, groundWater, heightOnField, meshGroundHeight } from '../src/sim/world.ts';
@@ -90,10 +90,12 @@ import { correctLombardRoads, addLombardWalls, correctLombardMarkings } from './
 import {addFieldBuilding} from './landscape/washington-buildings.mjs';
 import {SCOTT_SHED} from './harbor-grade/scott-pier.mjs';
 const retiredIds = new Set([...retiredPortFootprints.map(record => record.id), ...CENTRAL_ROOF_BOXES]);
+/** Every record that removeStalePierBuildings takes away or changes. */
+const staleIds = new Set([...retiredIds, SCOTT_SHED, ...CENTRAL_BULKHEADS, PIER_SEVEN.id, PIER_ONE.building]);
 export function removeStalePierBuildings(tile, sources) {
   tile = correctHillstoneTile(tile);
-  const removed = tile?.buildings?.filter(record => retiredIds.has(record.id) || record.id===SCOTT_SHED || CENTRAL_BULKHEADS.includes(record.id) || record.id === PIER_SEVEN.id || record.id === PIER_ONE.building);
-  if (!removed?.length) return tile;
+  const removed = housesIn(tile, staleIds);
+  if (!removed.length) return tile;
   sources?.push(...removed);
   const buildings = tile.buildings.filter(record => !retiredIds.has(record.id)).map(record => {
     if (record.id===SCOTT_SHED)return {...record,baseY:1.94,topY:5.60};
@@ -151,9 +153,11 @@ function* eachTile(tiles, change) {
 
 // The same steps with pauses between them, so the full world after a start-area world does not stop the
 // game for the whole build: whoever runs them (air-perf/start-queue.js) does a few milliseconds of it after a frame.
+// (The tiles come with their houses still packed, src/sim/pack.ts. A pass over all tiles asks with housesIn, by id, and
+// changes a ground with tileWith: so only the tiles that it changes make their houses.)
 function* prepareWorldSteps(bytes, sourceRoads, boundary, again = null) {
   const roads = again?.roads ?? correctRoads(sourceRoads);
-  const packTiles = bytes instanceof Uint8Array ? (yield* decodeColliderPackSteps(bytes)).tiles : bytes;
+  const packTiles = bytes instanceof Uint8Array ? (yield* openColliderPackSteps(bytes)).tiles : bytes;
   let tiles = (yield* replaceLandmarkWorldSteps(packTiles, 'sf')).tiles;
   yield;
   const replacedPortBuildings = [];
@@ -305,7 +309,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
         if (bytes && startArea?.now) {
           // A start away from the Ferry Building: the whole city before the first frame.
           const rest = await restNow;
-          if (rest) return mergeTiles(decodeColliderPack(new Uint8Array(bytes)).tiles, decodeColliderPack(rest).tiles);
+          if (rest) return mergeTiles(openColliderPack(new Uint8Array(bytes)).tiles, openColliderPack(rest).tiles);
           bytes = null;
         }
         if (!bytes) startArea = null; // the citywide file below holds every tile
@@ -359,9 +363,9 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
   function* upgradeSteps(bytes, isRest, all) {
     let tiles = bytes;
     if (isRest) {
-      const restTiles = (yield* decodeColliderPackSteps(bytes)).tiles;
+      const restTiles = (yield* openColliderPackSteps(bytes)).tiles;
       // (decoded again: the world-level grades write into the heights of their tiles)
-      tiles = mergeTiles((yield* decodeColliderPackSteps(new Uint8Array(pack))).tiles, restTiles);
+      tiles = mergeTiles((yield* openColliderPackSteps(new Uint8Array(pack))).tiles, restTiles);
       yield;
     }
     const whole = yield* prepareWorldSteps(tiles, roads, shore, result);

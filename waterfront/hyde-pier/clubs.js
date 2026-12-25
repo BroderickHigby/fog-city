@@ -2,6 +2,7 @@ import * as T from 'three';
 import {Builder,rgb,createMaterials} from '../marina-landmarks/geometry.js';
 import {clubParts,clubSourceIds,clubOrigin,clubAngle,clubLocal,clubYards,clubLaunches,cupolas,polygon8} from './clubs-site.mjs';
 
+import {housesIn} from '../../src/sim/pack.ts';
 import {sandStations,sandBands,sandEnd,sandPoint} from './clubs-shore.mjs';
 
 function sandMesh(){
@@ -237,7 +238,7 @@ function build(near,materials){
   return group;
 }
 export function addHydeClubs(scene,world){
-  const sources=(world.tiles??[]).flatMap(t=>t.hydeClubSources??t.buildings.filter(b=>clubSourceIds.has(b.id)));
+  const sources=(world.tiles??[]).flatMap(t=>t.hydeClubSources??housesIn(t,clubSourceIds));
   const group=new T.Group();group.name='Dolphin Club and South End Rowing Club';
   group.position.set(clubOrigin[0],0,clubOrigin[1]);group.rotation.y=clubAngle;
   if(!sources.length)return {group,replacedBuildings:[],update(){}};

@@ -1,6 +1,8 @@
 // SF's 2010 roof outlines, checked against the 2025 city ortho and the Port's
 // Embarcadero Historic District nomination, section 7, pp. 89–90. All dimensions
 // are in the game's Ferry Building metre frame. Shed C burned in May 2020.
+import {housesIn} from '../../src/sim/pack.ts';
+
 export const sourceIds = {
   A:'201006.0000164', B:'201006.0000166', C:'201006.0000150',
   D:'201006.0000201', formerTower:'201006.0000201-tower'
@@ -30,8 +32,9 @@ export function dCoordinates(x,z){
 }
 export const dLookout=[[185.1,7.9],[194.8,7.9],[194.8,19.7],[186.9,19.7],[185.1,18.15]];
 const names=new Map(Object.entries(sourceIds).map(([k,v])=>[v,k]));
+export const SHED_SOURCES=new Set(names.keys());
 export function replacePier45ShedsTile(tile){
-  const original=tile.buildings.filter(b=>names.has(b.id));
+  const original=housesIn(tile,SHED_SOURCES);
   if(!original.length)return tile;
   const point=frontFrame(outlines.A).point;
   const notch=[[-recessWidth,0],[-recessWidth,recessDepth],[-.09,recessDepth],[-.09,0]].map(([x,v])=>worldXZ(point(x,0,v)));

@@ -1,4 +1,5 @@
 import {clubSandSurface} from './clubs-shore.mjs';
+import {housesIn} from '../../src/sim/pack.ts';
 // Survey basis: Jefferson Street facade with U east, V inland-to-bay. All Y values are
 // metres in the Fog City vertical datum. Roof outlines are from SF's 2025 8 cm orthophoto.
 const angle = 9.15 * Math.PI / 180;
@@ -58,7 +59,7 @@ export function clubFootHeight(x,z){
 export const cupolas = [[1.4,18.67,2.57,10.03,11.06],[24.16,22.87,2.48,13.53,14.62]];
 export const polygon8 = (u,v,r) => Array.from({length:8},(_,i)=>[u+r*Math.cos(i*Math.PI/4+.3927),v+r*Math.sin(i*Math.PI/4+.3927)]);
 export function replaceHydeClubsTile(tile) {
-  const sources=tile.buildings.filter(b=>clubSourceIds.has(b.id));if(!sources.length)return tile;
+  const sources=housesIn(tile,clubSourceIds);if(!sources.length)return tile;
   const buildings=tile.buildings.flatMap(b=>{
     if(!clubSourceIds.has(b.id))return [b];
     const parts=clubParts.filter(part=>part[3]===b.id).map(([name,ring,top])=>({...b,id:'hyde:clubs:'+name,footprint:ring.map(p=>clubWorld(...p)),topY:top}));
