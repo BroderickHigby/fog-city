@@ -10,7 +10,7 @@
 //    laid on the road along its slope, fading out over 60 s, none on grass (drift-visuals/skid-marks*).
 //  - Sparks: streaks off the car's side on a wall scrape or a hard hit, flying back and falling.
 //  - Spray: in the wet, a sheet of mist off each tyre at speed, wide off the rear wheels in a drift.
-//  - A burst's first hard push (ignite): a flash, sparks and vapour from the exhausts, long flames, a hard camera shake.
+//  - A burst's first hard push (ignite): thin sparks and a breath of vapour from the pipes, long flames, a hard camera shake.
 //  - Boost fire: flames out of the exhaust pipes, their light on the road and a few embers while a burst fires
 //    (the player's and Dax's; car-finish/exhaust-fire.js).
 //  - Speed lines: one screen layer, from 50 mph up and on a boost.
@@ -200,30 +200,31 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
     }
   }
 
-  /** The first hard push of a burst: a flash and a spray of sparks from the two exhausts, vapour, and the screen's edge lights up. */
-  function ignite(car) {
-    const fx0 = Math.sin(car.heading), fz0 = -Math.cos(car.heading), y = (car.y ?? 0) + .45;
+  const emberAt = new T.Vector3();
+  /**
+   * The first hard push of a burst: a spray of thin sparks from the two pipes, a breath of vapour, and the screen's edge
+   * lights up. (No round flash and no round dots: they hid the flames, and the owner wants flames, "not just circles".)
+   */
+  function ignite(car, body = null) {
+    const own = body?.userData.pipes ?? null, pipes = own ?? PIPES.other, v = car.speed ?? 0;
+    const fx0 = Math.sin(car.heading), fz0 = -Math.cos(car.heading), floor = (car.y ?? 0) + .02;
     for (const side of [-1, 1]) {
-      const x = car.x - fx0 * 2.4 - fz0 * .42 * side, z = car.z - fz0 * 2.4 + fx0 * .42 * side;
-      const sp = flashes.reduce((a, b) => (b.userData.age > a.userData.age ? b : a));
-      sp.position.set(x, y, z); sp.userData.age = 0; sp.visible = true;
-      sp.material.color.setRGB(1.1, 1.5, 2.6); sp.scale.setScalar(G.from * .6); sp.material.opacity = .9;
+      const at = own ? emberAt.set(side * pipes[0], pipes[1], pipes[2]).applyMatrix4(body.matrixWorld)
+        : emberAt.set(car.x - fx0 * pipes[2] - fz0 * side * pipes[0], (car.y ?? 0) + pipes[1], car.z - fz0 * pipes[2] + fx0 * side * pipes[0]);
       for (let i = 0; i < U.sparks; i++) {
-        if (burstList.length >= U.pool) burstList.shift();
-        const back = 5 + rand() * 13, out = (rand() - .5) * 5, hot = rand();
-        burstList.push({ x, y, z, vx: carVel.x * U.carry - fx0 * back - fz0 * out, vy: .4 + rand() * 3, vz: carVel.z * U.carry - fz0 * back + fx0 * out, age: 0, life: U.life * (.6 + rand() * .6),
-          r: hot > .6 ? 1 : .5, g: hot > .6 ? .75 : .85, b: hot > .6 ? .35 : 1 });
+        if (sparkList.length >= K.count) sparkList.shift();
+        const back = 5 + rand() * 13, out = (rand() - .5) * 5;
+        sparkList.push({ x: at.x, y: at.y, z: at.z, floor, vx: fx0 * (v - back) - fz0 * out, vy: .4 + rand() * 3, vz: fz0 * (v - back) + fx0 * out, age: 0, life: .25 + rand() * .3 });
       }
     }
     for (const [n, pf] of puffs.entries()) {
-      pf.position.set(car.x - fx0 * 2.7 + (rand() - .5), y + n * .15, car.z - fz0 * 2.7 + (rand() - .5));
+      pf.position.set(car.x - fx0 * 2.9 + (rand() - .5), (car.y ?? 0) + .45 + n * .15, car.z - fz0 * 2.9 + (rand() - .5));
       pf.userData.v.copy(carVel).multiplyScalar(.35).add(sc.set((rand() - .5) * 2, .8, (rand() - .5) * 2));
-      pf.userData.age = 0; pf.visible = true; pf.scale.setScalar(1.1); pf.material.opacity = .42; pf.material.color.set('#e4f2ff');
+      pf.userData.age = 0; pf.visible = true; pf.scale.setScalar(1.1); pf.material.opacity = .16; pf.material.color.set('#e4f2ff');
     }
     if (edge) { edgeAge = 0; edge.style.boxShadow = 'inset 0 0 140px 40px rgba(90,180,255,.95)'; }
   }
 
-  const emberAt = new T.Vector3();
   /** The fire of one car this frame; `body`: its drawn body when that knows its own pipes, so the fire leans with it. */
   function fireFrom(fire, pose, on, dt, body = null) {
     const own = body?.userData.pipes ?? null, pipes = own ?? PIPES.other;
@@ -366,7 +367,7 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
       if (camera) q.copy(camera.quaternion);
       // (a car thrown over by a rocket turns in the air: its flames would stand on the road beside it)
       const own = thrownOver ? null : car;
-      if (own && s.boost > 1 && !lit) ignite(own);
+      if (own && s.boost > 1 && !lit) ignite(own, ownBody);
       lit = s.boost > 1;
       fireFrom(flames.player, own, s.boost, dt, ownBody);
       fireFrom(flames.dax, s.dax, s.daxBoost, dt);
