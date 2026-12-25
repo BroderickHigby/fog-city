@@ -409,7 +409,8 @@ ACQUI-HIRED.
     never step out in front of a vehicle whose stopping distance exceeds the gap. Dodging comes
     before the override. The `?bench=` summary reports override activations per minute; the target
     is at most 1 per minute of normal driving.
-  - If contact ever happens, it is a gentle push that stops the car dead.
+  - If contact ever happens, it is a gentle push that stops the car dead. (Not in the website game: there people leap
+    aside or tumble and get up, and never stop the car; decision log, 2026-12-24.)
   - Drops, cones, sprinklers and props spawn only on spots with no people.
   - A no-brakes contract fails the moment the override fires, instead of hitting anyone.
   - **Jumps.** An airborne car cannot brake, so the crest detector stores each crest's landing
@@ -1366,10 +1367,20 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
 - 2026-12-24: **Out of the car while it moves** (user: "I should be able to get out of the car ... in the middle of the car
   moving"). F works at any speed outside a race: a step out below 10 mph, above it over the side (or out of
   the door of a car with a roof) with hands and feet, a push, a roll with the speed of the car, and up by hands and knees
-  (user, 2026-12-25: "jumping out of the car isn't realistic yet"). On a controller Y does what F does. While the car is in the air F is a leap, and a very hard crash throws the driver out without a
+  (user, 2026-12-25: "jumping out of the car isn't realistic yet"). On a controller Y does what F does. While the car is
+  in the air F is a leap, and a very hard crash throws the driver out without a
   key (user, 2026-12-25: "when the car jumps, you can have the guy come out of the car"); in a race the race puts driver
   and car back on the course within 4 seconds. The empty car rolls on by its own physics and is parked at rest. Slapstick: no injury, and
   nobody on foot is touched. Code: `waterfront/bail/`.
+- 2026-12-24 · **People can be knocked over in the website game** (owner: "can you make it so I can actually knock people
+  over?", "people should be able to jump out of the way", "I can't run past this passenger", "I should be able to hit
+  the people"). Nobody on foot is solid for the player any more, in the car or on foot. From a slow car and from the
+  player on foot they step aside and go back; from a fast car (over 8 m/s) they leap clear with their whole body; a car
+  over 3 m/s that reaches them throws them a few metres, they roll, get up, shake a fist or laugh and go on. Slapstick
+  only: no blood, no injury, nobody stays down. Cyclists fall off and get back on. Children and animals are never
+  touched: they step clear, as before. This replaces "contact is a gentle push" for `waterfront/` only; the sim in
+  `src/sim/` and the phone race keep their rules. Code: `waterfront/promenade/tumble.mjs`; `?tumble=0` turns the leaps
+  and falls off.
 - 2026-12-24 · **Guns, and people who turn into robots** (owner: "add in shooting, add some guns, make it more fun ...
   press 1 to pull a gun ... if they pull a gun, then have everyone turn into a zombie robot, and then attack them",
   with "a morphing animation"). In the Waterfront game on the website, outside a race, the player can pull a pistol, a

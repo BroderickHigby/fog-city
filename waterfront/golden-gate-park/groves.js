@@ -4,7 +4,7 @@
 // and pine (the Alamo Square conifer models), and round and spreading broadleaf trees.
 //
 // Levels by distance from the eye: the full model within HERO_M, the light model (with a turned fill
-// copy of the foliage inside FILL_M for a dense crown seen from below) within NEAR_M, the lightest
+// copy of the foliage inside FILL_M, the thin conifers' always, for a dense crown seen from below) within NEAR_M, the lightest
 // model within MID_M, then two lit crown lobes and a trunk out to FAR_M and one lobe to EDGE_M. A
 // picture of the full model (landscape/tree-cards.js) stands for every tree beyond CARD_M (LOW_CARD_M on low
 // quality, with smaller pictures), unless the eye looks steeply down on it. Every
@@ -14,6 +14,7 @@
 // (ggp-ground/grove-infill.json, baked off the paths and drives). The Concourse pollards (the bowl)
 // and the Conservatory palms are drawn by their own modules.
 import * as T from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cullInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { leafLook, leafGrade, bendLeafNormals } from '../../src/render/leaf-look.ts';
 import samples from './trees.json' with { type: 'json' };
@@ -44,6 +45,26 @@ export function parkDrives() {
   });
 }
 
+/**
+ * A crown of loose clumps: each has its own tone, the upper ones are lighter, and the leaves turn some way to the sky, as
+ * hanging leaves do. A blue gum seen from the side was one even, black shape in the evening.
+ */
+export function airy(geometry) {
+  const p = geometry.getAttribute('position'), n = geometry.getAttribute('normal'), c = geometry.getAttribute('color');
+  geometry.computeBoundingBox();
+  const { min, max } = geometry.boundingBox, hash = (a, b, d) => { const v = Math.sin(a * 127.1 + b * 311.7 + d * 74.7) * 43758.5453; return v - Math.floor(v); };
+  // (a card is four corners: all take the tone of the clump at its middle)
+  for (let i = 0; i + 3 < p.count; i += 4) {
+    const mid = [0, 1, 2].map((k) => (p.getComponent(i, k) + p.getComponent(i + 1, k) + p.getComponent(i + 2, k) + p.getComponent(i + 3, k)) / 4);
+    const up = (mid[1] - min.y) / (max.y - min.y), tone = (0.72 + 0.62 * hash(...mid.map((v) => Math.round(v / 2.2)))) * (0.8 + 0.45 * up);
+    for (let k = i; k < i + 4; k++) {
+      const x = n.getX(k), y = n.getY(k) + 0.55 + 0.35 * hash(i, 1, 2), z = n.getZ(k), l = Math.hypot(x, y, z) || 1;
+      n.setXYZ(k, x / l, y / l, z / l); c.setXYZ(k, c.getX(k) * tone, c.getY(k) * tone, c.getZ(k) * tone);
+    }
+  }
+  return geometry;
+}
+
 /** The tree models, their materials and their cards: [{ bark, leaves, barkMat, leafMat }] by level, per species and variant. */
 let modelsPromise = null;
 function treeModels(low) { return modelsPromise ??= loadModels(low).catch((e) => { modelsPromise = null; throw e; }); }
@@ -68,11 +89,19 @@ async function loadModels(low) {
   const barkMat = (file, normal) => new T.MeshStandardMaterial({ map: vegTex(file, true), normalMap: vegTex(normal, false), vertexColors: true, roughness: 0.95 });
   const fromGlb = (lods, leaf) => lods.map((l) => ({ bark: l.bark, leaves: l.leaves, barkMat: barkMat(l.images.bark.map, l.images.bark.normalMap), leafMat: leaf ?? leafMat(l.images.leaves.map, l.images.leaves.normalMap, 0xffffff) }));
   const geo = (o) => { const g = new T.BufferGeometry(); for (const k of ['position', 'normal', 'uv', 'color']) g.setAttribute(k, new T.BufferAttribute(o[k], k === 'uv' ? 2 : 3)); g.setIndex(new T.BufferAttribute(o.index, 1)); g.computeBoundingSphere(); g.computeBoundingBox(); return g; };
-  const eucBark = barkMat('bark-plane.webp', 'bark-plane-normal.webp'), eucLeaf = leafMat('leaf-atlas-broadleaf.webp', 'leaf-atlas-broadleaf-normal.webp', 0xbfcaa6);
-  const euc = [0, 1, 2].map((v) => ['hero', 'near', 'far'].map((lv) => { const e = eucalyptus(v, lv, 36); return { bark: geo(e.bark), leaves: bendLeafNormals(geo(e.leaves), { amount: 0.45, occlusion: 0.3 }), barkMat: eucBark, leafMat: eucLeaf }; }));
+  const eucBark = barkMat('bark-plane.webp', 'bark-plane-normal.webp'), eucLeaf = leafMat('leaf-atlas-broadleaf.webp', 'leaf-atlas-broadleaf-normal.webp', 0xdde6cc, { sky: 4.4 }); // (blue gum leaves are pale and grey-green; darker, a whole crown was one black shape in the evening)
+  const euc = [0, 1, 2].map((v) => ['hero', 'near', 'far'].map((lv) => { const e = eucalyptus(v, lv, 36); return { bark: geo(e.bark), leaves: airy(bendLeafNormals(geo(e.leaves), { amount: 0.6, occlusion: 0.24 })), barkMat: eucBark, leafMat: eucLeaf }; }));
   const cyprLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xb6c8a4, { through: 1.1, sky: 4.4 });
   const pineLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xd0dcbc, { through: 1.1, sky: 4.4 });
   for (const lods of [cypress, pine, round, spreading]) lods.forEach((l, i) => bendLeafNormals(l.leaves, { amount: i < 2 ? 0.75 : 0.5, occlusion: i < 2 ? 0.42 : 0.2 }));
+  // The lightest conifers are a few flat sprays with sky between them, a stack of plates from afar: a turned, smaller and
+  // darker copy of the sprays fills the gaps (a few hundred triangles, in the same draw).
+  for (const lods of [cypress, pine]) {
+    const l = lods.at(-1), h = l.leaves.boundingBox.max.y, dark = l.leaves.clone(), c = dark.getAttribute('color');
+    for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * 0.72, c.getY(i) * 0.72, c.getZ(i) * 0.72);
+    dark.applyMatrix4(new T.Matrix4().compose(new T.Vector3(0, -h * 0.045, 0), new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), 1.9), new T.Vector3(0.88, 0.97, 0.88)));
+    l.leaves = mergeGeometries([l.leaves, dark]); l.leaves.computeBoundingBox(); l.leaves.computeBoundingSphere(); l.leaves.userData.fcLeafBent = true;
+  }
   const sets = { eucalyptus: euc, cypress: [fromGlb(cypress, cyprLeaf)], pine: [fromGlb(pine, pineLeaf)], round: [fromGlb(round)], spreading: [fromGlb(spreading)] };
   const cards = new Map();
   /** The picture of the full model, with its darker inner foliage as the near levels have it. */
@@ -227,7 +256,7 @@ export function createForest(scene, groundFn, trees, { name, center, half, low =
         const m = variant.levels[level];
         m.leaves.setColorAt(m.leaves.count, c); if (m.fill) m.fill.setColorAt(m.fill.count, c);
         m.bark.setMatrixAt(m.bark.count++, mtx); m.leaves.setMatrixAt(m.leaves.count++, mtx);
-        if (m.fill && d < FILL_M) {
+        if (m.fill && d < (t.species === 'cypress' || t.species === 'pine' ? NEAR_M : FILL_M)) {
           q.setFromAxisAngle(yAxis, (t.seed % 628) / 100 + 1.9);
           mtx.compose(pos.set(t.x, y - 0.15 - t.height * 0.05, t.z), q, scl.set(w * 0.84, k * 0.92, w * 0.84));
           m.fill.setMatrixAt(m.fill.count++, mtx);
