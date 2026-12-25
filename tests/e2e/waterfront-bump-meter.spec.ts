@@ -68,6 +68,7 @@ test("it counts the cars that the player hits with a passenger aboard, and the f
   // The next one loves a wild ride: a new count, and every bump pays.
   await ride(page, "r.aboard('local:2')");
   expect(await seen(page)).toMatchObject({ text: "Bumps +$2", face: "wild" });
+  expect(await page.locator("#bump-meter").innerText(), "nothing is left of the ride before").toBe("Bumps +$2");
   await ride(page, "r.hit(1)");
   expect(await seen(page)).toMatchObject({ text: "1 Tip $2", face: "grin" });
   await ride(page, "r.hit(11)");

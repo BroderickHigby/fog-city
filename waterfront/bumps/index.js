@@ -123,6 +123,7 @@ export function attachBumps(ctx) {
     if (ride?.trip !== trip) {
       if (ride) last = ride;
       ride = { trip, wild: null, count: createCount(), at: tick };
+      fly.textContent = ''; root.classList.remove('hit'); // (what the last bump of the ride before was worth)
     }
     const fresh = countBumps(ride.count, contacts, car, tick);
     if (ride.wild === null) {

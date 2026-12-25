@@ -154,5 +154,5 @@ test('the pay of a ride is the tip on the meter, for ten rides of each kind with
 test('the stars go by the face: a smooth ride has five, a ride without a tip one, and a wild one needs its bumps', () => {
   assert.deepEqual([0, 1, 2, 3, 4, 5, 9].map((n) => ratingOf(false, n).stars), [5, 4, 4, 2, 2, 1, 1]);
   assert.deepEqual([0, 1, 3, 4, 9].map((n) => ratingOf(true, n).stars), [2, 4, 4, 5, 5]);
-  assert.equal(isPleased(false, 0), true); assert.equal(isPleased(false, 3), false); assert.equal(isPleased(true, 0), false); assert.equal(isPleased(true, 1), true);
+  assert.equal(isPleased(false, 0), true); assert.equal(isPleased(false, 1), false, 'nobody says "Five stars" and gives four'); assert.equal(isPleased(false, 3), false); assert.equal(isPleased(true, 0), false); assert.equal(isPleased(true, 1), true);
 });
