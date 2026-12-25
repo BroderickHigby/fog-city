@@ -241,9 +241,9 @@ export function stepRivals(list0, ctx) {
       if (!list[j].loose && Math.abs(o.x - it.d.car.x) < 14 && Math.abs(o.z - it.d.car.z) < 14) obstacles.push(...daxCircles(list[j].d, list[j].key));
     }
     const people = typeof ctx.people === 'function' ? ctx.people(here, old) : ctx.people ?? [];
-    // (a car in at the line races no more: it rolls on to its own place past it, the first one furthest)
-    if (pack && !it.d.park && ctx.done?.(it) && ctx.finish !== undefined) it.d = { ...it.d, park: parkingPlace(ctx.route, ctx.finish, list.filter((o) => o.d.park).length) };
-    const r = stepDax(it.d, { ...ctx, ...(far ? FLAT : pack && smooth(views[i], it.d.car, ctx) ? NO_CURB : null), racing: ctx.racing && !ctx.done?.(it), cars, player: undefined, you: ctx.player ?? null, obstacles, people, pace: ctx.pace?.(it) ?? 1, pack, look: pack ? lookOf(it.d.car, ctx.viewer) : 1, chase: pack ? ctx.chase?.(it) ?? 0 : 0, leadS: ctx.leadS?.(it) ?? 0, cells: ctx.cells?.(it) ?? [] });
+    // (a car in at the line races no more: it rolls on to its own place past it, the first one furthest; in the small phone race, `lanes`, it stops round the player)
+    if (pack && !ctx.lanes && !it.d.park && ctx.done?.(it) && ctx.finish !== undefined) it.d = { ...it.d, park: parkingPlace(ctx.route, ctx.finish, list.filter((o) => o.d.park).length) };
+    const r = stepDax(it.d, { ...ctx, ...(far ? FLAT : pack && smooth(views[i], it.d.car, ctx) ? NO_CURB : null), racing: ctx.racing && !ctx.done?.(it), cars, player: undefined, you: ctx.player ?? null, obstacles, people, pace: ctx.pace?.(it) ?? 1, pack, look: pack ? lookOf(it.d.car, ctx.viewer) : 1, chase: pack ? ctx.chase?.(it) ?? 0 : 0, attack: ctx.attack?.(it) ?? null, leadS: ctx.leadS?.(it) ?? 0, cells: ctx.cells?.(it) ?? [] });
     it.d = r.dax;
     views[i] = viewOf(it, ctx);
     for (const e of r.events) events.push({ key: it.key, ...e });

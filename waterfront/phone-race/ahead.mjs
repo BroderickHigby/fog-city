@@ -29,7 +29,7 @@ export function askAhead(files, { page = globalThis, base = page.document?.baseU
     return file;
   });
   const behind = list.reduce((sum, file) => sum + file.wave * file.sent, 0);
-  let next = 0, busy = 0, far = 0, ends = null, tell = null;
+  let next = 0, busy = 0, far = 0, ends = null, tell = null, over = false;
   try { work = Number(page.localStorage.getItem(KEY)) || work; } catch { /* storage is optional */ }
   const left = (wave) => list.reduce((sum, file) => sum + (file.wave <= wave ? file.sent * (1 - Math.min(1, file.got / file.bytes)) : 0), 0);
   const rate = () => { const all = list.reduce((sum, file) => sum + file.sent * Math.min(1, file.got / file.bytes), 0); return all > 5e4 ? all / (now() - began) : 1.5e6; };
@@ -64,7 +64,7 @@ export function askAhead(files, { page = globalThis, base = page.document?.baseU
       const ms = left(0);
       if (!ms && ends === null) ends = now();
       const t = now() - began, rest = ms / rate() + work * (1 - done);
-      if (done >= 1 && ends !== null) { try { page.localStorage.setItem(KEY, String(Math.min(8, Math.max(.3, now() - ends)))); } catch { /* storage is optional */ } }
+      if (done >= 1 && ends !== null && !over) { over = true; try { page.localStorage.setItem(KEY, String(Math.min(8, Math.max(.3, now() - ends)))); } catch { /* storage is optional */ } }
       return far = Math.max(far, done >= 1 ? 1 : t / (t + rest));
     },
     later: () => (behind ? 1 - (left(1) - left(0)) / behind : 1),
