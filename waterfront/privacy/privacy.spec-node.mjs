@@ -29,7 +29,10 @@ test('pages: each stands alone, with no script and nothing from another site', (
     assert.match(html, /<meta name="viewport"/, name);
     assert.match(html, /<title>Fog City [a-z ]+<\/title>/, name);
     assert.doesNotMatch(html, /<script/i, name + ' (the apps block scripts from the network, and the page needs none)');
-    assert.doesNotMatch(html, /\b(?:src|href)="(?:https?:)?\/\//i, name + ' links nothing from another site');
+    // (the canonical link only tells search engines the page's own address: nothing loads from it)
+    const own = `<link rel="canonical" href="https://fogcity.fun/${name}/">`;
+    assert.ok(html.includes(own), name + ' names its own address');
+    assert.doesNotMatch(html.replace(own, ''), /\b(?:src|href)="(?:https?:)?\/\//i, name + ' links nothing from another site');
     assert.ok(html.includes(CONTACT), name + ' names the contact address');
   }
   assert.match(pages.privacy, /href="\.\/page\.css"/);

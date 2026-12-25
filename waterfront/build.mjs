@@ -17,6 +17,7 @@ import { DEFAULT_CAR, PLAYER_CARS } from './player-car.mjs';
 import { startingWeatherFor } from './art/presets.js';
 import { sizeOpeningPlan, wireSize } from './load-time/opening-plan.mjs';
 import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
+import { robotsText, sitemapText } from './search/pages.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -50,7 +51,7 @@ const galleries = [
 // The galleries cross-link each other and use a separately installed photo archive.
 const hasPhotoArchive = !release && galleries.every(([, , index]) =>
   existsSync(path.join(source, 'landmark-studies', index)));
-const entries = {grid: path.join(root, 'menu-starts/grid.js'), game: path.join(root, 'index.html'), mac: path.join(root, 'mac/index.html'), privacy: path.join(root, 'privacy/index.html'), support: path.join(root, 'support/index.html'), storefrontCredits: path.join(root, 'north-beach/credits.html')};
+const entries = {grid: path.join(root, 'menu-starts/grid.js'), game: path.join(root, 'index.html'), mac: path.join(root, 'mac/index.html'), privacy: path.join(root, 'privacy/index.html'), support: path.join(root, 'support/index.html'), about: path.join(root, 'about/index.html'), storefrontCredits: path.join(root, 'north-beach/credits.html')};
 const links = [];
 if (hasPhotoArchive) {
   for (const [key, directory, , label] of galleries) {
@@ -353,6 +354,12 @@ await build({
 const home = path.join(outDir, 'index.html');
 await fs.writeFile(home, deferRenderer(await fs.readFile(home, 'utf8')));
 await fs.copyFile(path.join(root, 'mac/Fog-City.webloc'), path.join(outDir, 'mac/Fog-City.webloc'));
+// For search engines and shared links, under fixed names (waterfront/search/).
+for (const file of ['icon.png', 'favicon.ico', 'share.png']) await fs.copyFile(path.join(root, 'search', file), path.join(outDir, file));
+if (release) {
+  await fs.writeFile(path.join(outDir, 'robots.txt'), robotsText());
+  await fs.writeFile(path.join(outDir, 'sitemap.xml'), sitemapText());
+}
 if (smallRace) {
   const race = path.join(outDir, 'race'), page = path.join(race, 'index.html'), canonical = /<link rel="canonical"[^>]*>/;
   execFileSync(process.execPath, [path.join(root, 'phone-race/build.mjs'), race, '--web'], { stdio: 'inherit' });
