@@ -76,11 +76,13 @@ test('a rival brakes for a car of the street in his lane, not for one beside it 
   assert.equal(cap(streetCar(STREET_CAR.ahead + 30, 0, 0)), Infinity);
   assert.equal(cap([{ x: 0, z: 40, r: .3, person: true }]), Infinity, 'people have their own rule');
 });
-test('street cars leave the course round its sharp turns only', () => {
-  // (1,000 m north, a right angle at metre 500, then east)
-  const course = { at: (s) => ({ x: Math.max(0, s - 500), z: -Math.min(s, 500), heading: s < 500 ? 0 : Math.PI / 2 }) };
-  const kept = turnsKept(course, 0, 1000);
-  assert.equal(kept.length, 1);
-  assert.ok(kept[0][0] > 400 && kept[0][0] < 460 && kept[0][1] > 540 && kept[0][1] < 580, `${kept[0]}`);
-  assert.deepEqual(turnsKept(street(), 0, 1000), []);
+test('street cars leave the start of the course and its sharp turns', () => {
+  // (a right angle at metre 1500)
+  const course = { at: (s) => ({ x: Math.max(0, s - 1500), z: -Math.min(s, 1500), heading: s < 1500 ? 0 : Math.PI / 2 }) };
+  const [start, turn, ...more] = turnsKept(course, 50, 2500);
+  assert.deepEqual(start, [50, 750]);
+  assert.ok(turn[0] > 1400 && turn[0] < 1460 && turn[1] > 1540 && turn[1] < 1580, `${turn}`);
+  assert.equal(more.length, 0);
+  const near = turnsKept({ at: course.at }, 800, 2500);
+  assert.ok(near.length === 1 && near[0][0] === 800 && near[0][1] === turn[1], 'on to the end of a turn that begins there');
 });

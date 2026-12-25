@@ -12,7 +12,8 @@ export function streetCarsOn(course, apart) {
   for (let s = from, i = 0; s < from + span; s += apart / 2, i++) cars.push({ key: 'street' + i, s, way: i % 2 ? -1 : 1, top: i % 3 ? K.speed : 0, v: i % 3 ? K.speed : 0 });
   // (none on the blocks the game keeps clear of them, nor one that comes against a one-way street)
   const turns = turnsKept(course.route, course.start, course.finish);
-  const away = (c) => [...(course.keepClear ?? []), ...turns].some(([a, b]) => c.s > a && c.s < b) || (c.way < 0 && course.route.street(c.s).oneway);
+  // (the opening race has a closed street)
+  const away = (c) => Boolean(course.opening) || [...(course.keepClear ?? []), ...turns].some(([a, b]) => c.s > a && c.s < b) || (c.way < 0 && course.route.street(c.s).oneway);
   const place = (c) => {
     const w = course.route.street(c.s).width / 2, p = course.route.at(c.s, c.way * Math.min(w - 1.2, Math.max(1.4, w / 2)));
     const heading = p.heading + (c.way < 0 ? Math.PI : 0), fx = Math.sin(heading), fz = -Math.cos(heading), along = CAR.halfLength - r;
