@@ -37,17 +37,17 @@ async function drive(page: Page) {
   // place again, so the car never meets the end of the street)
   type Hooks = { advance(ticks: number): void; info(): { car: { x: number; z: number; heading: number } }; placeCar(x: number, z: number, heading: number, offset: number): void };
   const start = await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().car);
-  // Three seconds of gas from the start. (Setting the car down lets go of its pedals, so the key goes down after it.)
+  // A second and a half of gas from the start, to about 45 mph: a drive through town, with no stunts that pay. (Setting the car down lets go of its pedals, so the key goes down after it.)
   const roll = (times: number) => page.evaluate(({ x, z, heading, times }) => {
     const game = (window as unknown as { __waterfront: Hooks }).__waterfront;
     for (let i = 0; i < times; i++) {
       window.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW" }));
       game.placeCar(x, z, heading, 0);
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW" }));
-      game.advance(180);
+      game.advance(90);
     }
   }, { ...start, times });
-  await roll(9);
+  await roll(18);
   const looks: Record<string, string>[] = [];
   for (let look = 0; look < 5; look++) {
     await roll(1);
