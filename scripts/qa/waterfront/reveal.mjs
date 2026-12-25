@@ -9,12 +9,14 @@
 //   drawn   when the picture starts to go, every race car within 60 m in front of the camera is drawn, and stays drawn
 //   still   from then until Go no car moves: at most 1 mm and .05 degrees from one frame to the next
 //   count   the countdown's first digit comes when the picture is gone, not before
-//   wait    the game waits behind the picture for 12 s at most (and one long frame)
+//   wait    the game waits behind the picture for 12 s at most (and one long frame), or LIMIT_S
 //   black   no dark screen at any time; when the picture comes back, the old place stands under it until it is opaque
 //   late    no building, street, tree or other still thing comes into that view later (start-view.mjs says what counts)
+//   whole   no part of the game says that it is missing or failed, and people walk in the street
 //
 // Environment: DRAW=0 leaves out the drawing itself (much faster without a graphics chip; everything else runs), LINE=12 the
-// speed of the download line in Mbit/s, GPU="Apple M5 Max" plays that graphics chip's quality, COURSE=wharf the second race
+// speed of the download line in Mbit/s, GPU="Apple M5 Max" plays that graphics chip's quality, LIMIT_S=40 gives a slow computer
+// more time behind the picture, COURSE=wharf the second race
 // (COURSE=0: none), JUMP=0 no jump, LATE_S=12 when the view is looked at again, CHANNEL=chrome the installed browser, SIZE=960x600, SHOTS=1 a picture of each start as
 // it shows.
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -24,11 +26,13 @@ import { serveDir } from '../../serve-waterfront.mjs';
 import { createLine } from './line.mjs';
 import { installStartView } from './start-view.mjs';
 
-const MOVE_M = .001, TURN_RAD = .05 * Math.PI / 180, NEAR_M = 60, WAIT_MS = 12000;
+const MOVE_M = .001, TURN_RAD = .05 * Math.PI / 180, NEAR_M = 60, LIMIT_S = Number(process.env.LIMIT_S ?? 12);
 /** The picture fades in this long when it comes back (style.css photo-in), and a car that nobody drives stands this long after a jump. */
 const FADE_IN_MS = 250, STAND_MS = 2000;
 /** The jump on the map: Alamo Square, on its hill more than two miles from the race at the wharf. */
 const JUMP = { x: -3602, z: 2120 };
+/** What a whole game says too: words of the browser on a test computer, and what is known about the street data. */
+const NOISE = /GL Driver Message|KHR_parallel_shader_compile|AudioContext was not allowed|ERR_(TUNNEL|PROXY|CONNECTION|INTERNET|NAME)|signal approaches have no safe/;
 
 /**
  * The rules over the frames of one start: [{ t, front ('on' | 'out' | null: the picture stands in front, goes, is away), covered, phase, digit,
@@ -68,17 +72,17 @@ export function judge(frames, { race = true } = {}) {
   if (!race) delete out.count;
   const built = frames.find((f) => f.built && f.front === 'on'), longest = Math.max(...frames.slice(1).map((f, i) => f.t - frames[i].t));
   const waited = built ? frames[at].t - built.t : 0;
-  if (waited > WAIT_MS + 1500 + longest) out.wait = `${(waited / 1000).toFixed(1)} s`;
+  if (waited > LIMIT_S * 1000 + 1500 + longest) out.wait = `${(waited / 1000).toFixed(1)} s`;
   return { ...out, info: { waitedS: +(waited / 1000).toFixed(1), digitAfterS: digit < 0 ? null : +((frames[digit].t - frames[at].t) / 1000).toFixed(2), mostMm: +(most[0] * 1000).toFixed(2), mostDeg: +(most[1] * 180 / Math.PI).toFixed(3), cars: seen.size } };
 }
 
 /** In the page: one record a frame. */
-function record({ gpu, draw }) {
+function record({ gpu, draw, limit }) {
   let pressed = false;
   addEventListener('click', (e) => { if (e.target?.closest?.('#early-race')) pressed = true; }, true);
   // (an option in the address would switch the early start off, so the game is told its test options only after the press)
   const { get, has } = URLSearchParams.prototype;
-  URLSearchParams.prototype.get = function (k) { return k === 'gpu' && gpu ? gpu : k === 'readyHold' ? 'player' : (k === 'perf' || k === 'opening') && pressed ? '1' : get.call(this, k); };
+  URLSearchParams.prototype.get = function (k) { return k === 'gpu' && gpu ? gpu : k === 'readyHold' ? 'player' : k === 'photoLimit' ? limit : (k === 'perf' || k === 'opening') && pressed ? '1' : get.call(this, k); };
   URLSearchParams.prototype.has = function (k) { return k === 'perf' && pressed ? true : has.call(this, k); };
   let draws = 0;
   for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'drawRangeElements']) {
@@ -145,10 +149,11 @@ async function main() {
   const browser = await chromium.launch({ channel: process.env.CHANNEL, executablePath: process.env.CHROMIUM_PATH || undefined,
     args: ['--mute-audio', '--ignore-gpu-blocklist', ...(software ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [])] });
   const page = await (await browser.newContext({ viewport: { width, height } })).newPage();
-  const errors = [];
+  const errors = [], said = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (['warning', 'error'].includes(m.type()) && !NOISE.test(m.text())) said.push(m.text().slice(0, 200)); });
   await page.addInitScript(`window.__startView = (${installStartView})()`);
-  await page.addInitScript(record, { gpu: process.env.GPU ?? null, draw: process.env.DRAW !== '0' });
+  await page.addInitScript(record, { gpu: process.env.GPU ?? null, draw: process.env.DRAW !== '0', limit: String(LIMIT_S) });
   const cut = () => page.evaluate(() => window.__reveal.splice(0));
   const phase = (want, ms = 300000) => page.waitForFunction((p) => window.__waterfront?.info().race.phase === p, want, { timeout: ms });
   const reports = [];
@@ -172,6 +177,8 @@ async function main() {
     if (process.env.SHOTS) await page.screenshot({ path: path.join(outDir, name + '.png') });
     await page.waitForTimeout(race ? 6000 : 3000);
     const frames = await cut(), result = judge(frames, { race }), came = await late();
+    const people = await page.evaluate(() => window.__waterfront.info().crowd ?? 0);
+    result.whole = said.length ? [...new Set(said.splice(0))].join(' | ') : people < 50 ? `${people} people in the street` : null;
     result.late = came.length ? came.map(([what, share, meters, count]) => `${count} x ${what.replace('/Scene/', '')} (${(share * 100).toFixed(2)} % of the view, ${meters} m)`).join(', ') : null;
     await writeFile(path.join(outDir, name + '.json'), JSON.stringify(frames));
     reports.push([name, result]);

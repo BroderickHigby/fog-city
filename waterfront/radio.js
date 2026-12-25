@@ -25,21 +25,30 @@ import bornALongTimeAgo from './assets/radio/suno/born-a-long-time-ago.mp3?url';
 import thinkinOfU from './assets/radio/suno/thinkin-of-u.mp3?url';
 import neverBeTheSame from './assets/radio/suno/never-be-the-same.mp3?url';
 
+import everyLight from './assets/radio/suno/every-light-turned-green.mp3?url';
+import geary from './assets/radio/suno/take-the-long-way-down-geary.mp3?url';
+import lastSun from './assets/radio/suno/last-patch-of-sun.mp3?url';
+import thereYouAre from './assets/radio/suno/there-you-are.mp3?url';
+
 // Keep the release playlist explicit. Only the current song is assigned to the player.
 const broadcasts = [
   ['All I Want Is Tonight · Broderick Higby', tonight],
+  ['Every Light Turned Green · Bay FM', everyLight],
   ['Dream Killer · ATNY', dreamKiller],
   ['Dancing All Night · ATNY', dancingAllNight],
   ['Real Friends · ATNY', realFriends],
+  ['Take the Long Way Down Geary · Bay FM', geary],
   ['Feel The Boom · ATNY', feelTheBoom],
   ['Love is the Funk · reiswerk feat. Duco', loveIsTheFunk],
   ['Just Not The Same · ATNY', justNotTheSame],
   ['Me vs Suno · BEXMAXX', meVsSuno],
+  ['Last Patch of Sun · Bay FM', lastSun],
   ['Lost in the Music · ATNY', lostInTheMusic],
   ['Ficus · Claho', ficus],
   ['Come On Now · ATNY', comeOnNow],
   ['Foolish Game · Attic Ella feat. snowflake', foolishGame],
   ['SHOW ME · ATNY', showMe],
+  ['There You Are · Bay FM', thereYouAre],
   ['Born a Long Time Ago · AI Daily Song', bornALongTimeAgo],
   ['Thinkin of U · ATNY', thinkinOfU],
   ['Never Be the Same · ATNY', neverBeTheSame],
@@ -265,5 +274,7 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   setInterval(() => look(performance.now(), enabled && !held && !blocked && !document.hidden && !native.paused && native.readyState >= 2), 1000);
   report();
   play();
-  return { hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel };
+  // Use playback, not the saved station switch. A blocked or stalled song leaves the car alone.
+  const audible = () => (enabled && playing && !player.paused) || host.audible();
+  return { hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel, audible };
 }

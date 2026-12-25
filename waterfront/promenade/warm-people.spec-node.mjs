@@ -25,7 +25,7 @@ test('the first Ferry view asks for the bodies of the two nearest people in view
     return new Promise(() => {});
   }, false, RIDER_FILES, { stream: true });
   // IDs 0 and 1 are closer to the taxi but outside the picture.
-  assert.deepEqual(warmPeople(state, car, humans, 64, desktop), [riderFileFor(61), riderFileFor(60)]);
+  assert.deepEqual(warmPeople(state, car, humans, 64, desktop), [61, 60]);
   assert.deepEqual(requests, [[riderFileFor(61), true], [riderFileFor(60), true]]);
   assert.ok(toldPlace(PLAYER_DODGE_FILE));
   for (const w of state.people) {

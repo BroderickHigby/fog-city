@@ -11,8 +11,8 @@ export function fareTip({ shift = false, walking = false, touch = false } = {}) 
 }
 
 /**
- * No room for the tip: a race pin on a touch screen (the race button says it), or on foot in a shift there (the shift
- * card has the corner). `race`: the tip is the race's; `raceShown`: the race button is on the screen.
+ * No tip: for the race (its pin is on the map, and "Find a fare" stands under the map as the one next step), or on
+ * foot in a shift on a touch screen (the shift card has the corner). `race`: the tip is the race's.
  */
-export const tipHidden = ({ race = false, raceShown = false, shift = false, walking = false, touch = false } = {}) =>
-  (race && (touch || raceShown)) || (touch && shift && walking);
+export const tipHidden = ({ race = false, shift = false, walking = false, touch = false } = {}) =>
+  race || (touch && shift && walking);

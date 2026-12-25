@@ -496,7 +496,7 @@ body:not(.playing) #perf {
 }
 #touch, #touch-interact, #caption-toggle { display: none; }
 @media not (pointer: coarse) {
-  #hud :is(#race-start, #hail) { display: none; }
+  #hud #race-start { display: none; }
 }
 button:active {
   filter: brightness(1.25);
@@ -1437,7 +1437,12 @@ body:has(#script-help) #intro { display: none; }
   border-radius: 6px; border: 1px solid #f8f1df59; background: #101f25db;
 }
 #intro.grid-options #start-options { margin-bottom: 12px; }
-#intro.grid-options .itinerary { display: none; }
+#intro.grid-options .itinerary, #intro.mc-in-more #start-options { display: none; }
+/* A phone held sideways: the options themselves stand first, and the panel does not scroll. */
+@media (pointer: coarse) and (max-height: 480px) {
+  #intro.grid-options :is(.mast, h1, .mc-hint) { display: none; }
+  #intro.grid-options .mc-primary { order: 1; }
+}
 #intro.grid-start:not(.grid-options) {
   inset: 0; width: 100%; max-height: none; padding: max(5vh, env(safe-area-inset-top)) var(--left);
   border: 0; border-radius: 0; box-shadow: none; pointer-events: none; overflow: hidden;

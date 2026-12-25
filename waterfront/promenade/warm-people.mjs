@@ -8,7 +8,7 @@ import { openingWanted } from '../sticky/opening-course.mjs';
 /** Bodies asked for ahead of all others. */
 const AHEAD = 2;
 /** The main camera isn't placed yet. Preview its actual chase pose once, and ask for the bodies of the two nearest people
- * in view ahead of the others. Returns their files. */
+ * in view ahead of the others. Returns the two people. */
 export function warmPeople(state, focus, humans, nearM, aspect = globalThis.innerWidth / globalThis.innerHeight) {
   if (!Number.isFinite(focus?.heading) || !Number.isFinite(aspect) || aspect <= 0 ||
       !openingWanted(new URLSearchParams(globalThis.location?.search))) return [];
@@ -24,18 +24,19 @@ export function warmPeople(state, focus, humans, nearM, aspect = globalThis.inne
     if (Math.abs(point.x) <= 1 && Math.abs(point.y) <= 1 && Math.abs(point.z) <= 1) visible.push({ id: w.id, d });
   }
   visible.sort((a, b) => a.d - b.d || a.id - b.id);
-  const files = [];
+  const files = [], ids = [];
   for (const { id, d } of visible) {
     const file = riderFileFor(id);
     if (files.includes(file)) continue;
     // (the light far body stands there until this one is in: the loading picture does not wait for it)
     usedAt([file], d, { light: true });
     files.push(file);
+    ids.push(id);
     humans.preload(id);
     if (files.length === AHEAD) break;
   }
-  if (files.length) usedAt([PLAYER_DODGE_FILE], 0, { light: true });
-  return files;
+  if (ids.length) usedAt([PLAYER_DODGE_FILE], 0, { light: true });
+  return ids;
 }
 
 // PlayerBodies asks for these in series after decoding each mesh. Start both

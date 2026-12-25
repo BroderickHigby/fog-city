@@ -100,3 +100,13 @@ test('the guide leaves the opening bars clear even when the song duration is unk
   f.host.update(at); await flush();
   assert.equal(f.sources.length, 1);
 });
+test('only audible host lines lower the engine, and cancelling releases it', async t => {
+  for (const options of [{recorded:true}, {recorded:false}, {recorded:false,builtIn:true}]) {
+    const f=fixture(t, options);
+    assert.equal(f.host.audible(),false);
+    f.host.update(at); await flush();
+    assert.equal(f.host.audible(),Boolean(options.recorded || options.builtIn));
+    f.host.cancel();
+    assert.equal(f.host.audible(),false);
+  }
+});

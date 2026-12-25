@@ -11,7 +11,8 @@
   "walking-dog"
  ],
  "rest": [
-  "^models/anim/mixamo-"
+  "^models/anim/mixamo-",
+  "^audio/city-fx-"
  ],
  "first": [
   "^models/vegetation/",
@@ -25,6 +26,7 @@
   "tiles/sf/world.colliders.bin"
  ],
  "soon": {
+  "^audio/city-fx-": 0,
   "^asset:taxi-": 0,
   "^models/crowd/driver\\.glb$": 0,
   "^models/waterfront-fleet/": 250,

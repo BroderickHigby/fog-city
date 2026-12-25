@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createRaceState, stepRace, requestRace, startNow, stopRace, locked, brakesHeld, noticeOpen, TIMING, GO_TICK, STAKE_CENTS, HZ } from './state.mjs';
+import { createRaceState, stepRace, requestRace, startNow, stopRace, locked, brakesHeld, noticeOpen, leaveLabel, TIMING, GO_TICK, STAKE_CENTS, HZ } from './state.mjs';
 
 /** Run ticks with one input; collect every event. */
 function run(state, ticks, input = {}) {
@@ -151,6 +151,14 @@ test('the banner lasts 3 s, the result card takes a rematch honk, or ends by its
   r = run(r.state, TIMING.result);
   assert.equal(r.state.phase, 'idle');
   assert.ok(types(r.events).includes('end'));
+});
+
+test('the menu says what leaving a race costs', () => {
+  const racing = { ...createRaceState(), phase: 'racing' };
+  assert.equal(leaveLabel(racing), 'Leave race · −$1,000');
+  assert.equal(leaveLabel(racing, true), 'Leave race', 'a rematch has no stake');
+  assert.equal(leaveLabel({ ...racing, openingRun: true }), 'Leave race', 'the opening race costs nothing');
+  assert.equal(leaveLabel({ ...racing, phase: 'countdown' }), 'Leave race', 'nothing is paid before Go');
 });
 
 test('stopping a race: before Go nothing is paid; after Go it is a forfeit and a loss', () => {
