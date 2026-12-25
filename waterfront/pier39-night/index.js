@@ -83,11 +83,13 @@ export function glowAtNight(material, k) {
   material.onBeforeCompile = (shader, renderer) => {
     before?.call(material, shader, renderer);
     shader.uniforms.fcNight = fcUniforms.fcNight;
+    // (the share is a uniform, not a number in the text: the signs then share one program, and each new one stops the page)
+    shader.uniforms.uShopGlow = { value: k };
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float fcNight;')
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.86, 0.66) * fcNight * ${k.toFixed(3)};`);
+      .replace('#include <common>', '#include <common>\nuniform float fcNight;\nuniform float uShopGlow;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.86, 0.66) * fcNight * uShopGlow;');
   };
-  material.customProgramCacheKey = () => (key ? key.call(material) : '') + '|pier39-night:' + k;
+  material.customProgramCacheKey = () => (key ? key.call(material) : '') + '|pier39-night:glow';
   material.needsUpdate = true;
   return true;
 }

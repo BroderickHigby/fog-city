@@ -321,7 +321,7 @@ export function addEntranceBuildings(scene,world) {
     if(roofMesh){roofMesh.name='Mapped Pier 39 roofs';detailed.add(roofMesh);}
     const nameboards=mappedMesh(signs,signURL,0xffffff,true);
     if(nameboards){nameboards.name='Pier 39 entrance nameboards';detailed.add(nameboards);}
-    const sideboards=mappedMesh(fascia,new URL('./shop-fascia.webp',import.meta.url).href,0xcdba9a);
+    const sideboards=mappedMesh(fascia,new URL('./shop-fascia.webp',import.meta.url).href,0xcdba9a,true); // (as the other boards: one program for all three)
     if(sideboards){sideboards.name='Sportswear and souvenirs fascia';detailed.add(sideboards);}
     const windows=mappedMesh(finishes,finishURL,0x798788,true);
     if(windows){windows.name='Interior displays and aquarium mural';detailed.add(windows);}

@@ -11,7 +11,7 @@ export function createHarborReflection(scene, renderer, uniforms, lights, {bound
   // everyFrame(): true for film frames (?quality=cinema: trailers, reels). The mirror then renders on every new
   // frame, not about 7 times a second, so a slowly moving camera does not see the reflection step (the "shaky"
   // Palace of Fine Arts lagoon in the Dec 2026 reel).
-  const mirror = new T.PerspectiveCamera();
+  const mirror = new T.PerspectiveCamera(); mirror.userData.mirror = true; // (air-perf/mirror-first-draws.mjs)
   const frustum = new T.Frustum(), viewProjection = new T.Matrix4(), savedColor = new T.Color();
   const tagged = new Set();
   const lastPosition = new T.Vector3(), lastRotation = new T.Quaternion();

@@ -65,6 +65,10 @@ function boxOf(parts) {
   return { half: half * 1.02, low, high: high + (high - low) * 0.01 };
 }
 
+// One material of the pictures stays: with the last one gone three.js drops their program, and every tree made it again (15 times
+// along Bay Street, about 100 ms each on a Mac).
+let keeper = null;
+
 function photograph(renderer, card, size) {
   const { parts, box } = card, scene = new T.Scene(), made = [];
   for (const { geometry, material, mottled, shade = 1, grade = material.userData?.fcLeafGrade ?? [1, 1, 1, 1] } of parts) {
@@ -77,7 +81,8 @@ function photograph(renderer, card, size) {
       map: { value: material.map ?? whitePixel() }, base: { value: material.color.clone().multiplyScalar(shade) }, cut: { value: material.alphaTest || 0 }, normals: { value: 0 }, grade: { value: new T.Vector4(...grade) }, mottled: { value: mottled ? 1 : 0 }, toEye: { value: new T.Vector3() },
     } });
     m.forceSinglePass = true;
-    const mesh = new T.Mesh(g, m); mesh.frustumCulled = false; scene.add(mesh); made.push(mesh);
+    m.name = 'tree card picture';
+    const mesh = new T.Mesh(g, m); mesh.name = 'tree card picture'; mesh.frustumCulled = false; scene.add(mesh); made.push(mesh);
   }
   const target = (px) => {
     const t = new T.WebGLRenderTarget(px * VIEWS, px, { generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter, colorSpace: T.NoColorSpace, stencilBuffer: false });
@@ -106,7 +111,7 @@ function photograph(renderer, card, size) {
   try { card.color = shoot(size, 0); card.normal = shoot(size / 2, 1); } finally {
     renderer.shadowMap.autoUpdate = before.shadow; renderer.autoClear = before.auto;
     renderer.setClearColor(before.clear, before.alpha); renderer.setRenderTarget(before.target);
-    for (const m of made) m.material.dispose();
+    for (const m of made) if (keeper || !card.color) m.material.dispose(); else { keeper = m.material; keeper.uniforms.map.value = whitePixel(); }
   }
 }
 

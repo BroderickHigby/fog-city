@@ -163,7 +163,7 @@ export function createWetPavement(options = {}) {
     root?.traverse?.((o) => { if ((o.isMesh || o.isLine || o.isPoints || o.isSprite) && !keep(o)) excluded.push(o); });
   }
 
-  const mirror = new T.PerspectiveCamera();
+  const mirror = new T.PerspectiveCamera(); mirror.userData.mirror = true; // (air-perf/mirror-first-draws.mjs)
   mirror.matrixAutoUpdate = true;
   const normal = new T.Vector3(0, 1, 0), dir = new T.Vector3(), anchor = new T.Vector3(), probe = new T.Vector3();
   const plane = { height: 0, grade: 0, ready: false };
