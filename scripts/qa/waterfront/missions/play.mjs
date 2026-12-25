@@ -7,6 +7,7 @@
 //     --steps map,fight,next    only these, in this order (STEPS below; default: all)
 //     --size 1280x720           or --touch: a phone held sideways, 844x390
 //     --url http://...          a dev server that runs already (default: it starts one of its own)
+//     --chapter robot-night     the story stands at this chapter: those before it are won (the step `night` needs it)
 //     --trace                   a line for every half second of a drive: where the car is, what the driver does, who is after it
 //     --sound                   with the game's sound: each recorded line that is heard, when, that only one voice speaks at a time, and that
 //                               nobody says the same words twice within a minute of a play
@@ -15,6 +16,7 @@
 // frame. A mission takes about as long as it does for a player. Ends with 1 when a check failed or the page threw.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { CHAPTERS } from '../../../../waterfront/story/story.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const arg = (name, def = null) => { const i = process.argv.indexOf('--' + name); return i < 0 ? def : process.argv[i + 1]; }, has = (name) => process.argv.includes('--' + name);
@@ -48,6 +50,8 @@ if (sound) await page.addInitScript(() => {
   };
   AudioScheduledSourceNode.prototype.stop = function (when = 0) { const line = on.get(this); if (line) line.to = Math.min(line.to, Math.max(when, this.context.currentTime)); return stop.call(this, when); };
 });
+
+if (arg('chapter')) await page.addInitScript((won) => localStorage.setItem('fogcity.story.v1', JSON.stringify({ tries: {}, won })), Object.fromEntries(CHAPTERS.slice(0, CHAPTERS.findIndex((c) => c.id === arg('chapter'))).map((c) => [c.id, true])));
 
 // ---------------------------------------------------------------- the game, and the hands on it
 const query = new URLSearchParams({ perf: '1', ...(sound ? {} : { mute: '1' }), quality: 'low', analytics: 'off', opening: '0', view: 'marina', weather: 'clear', shaderGate: '0', portrait: '1', events: 'off' });
@@ -181,6 +185,13 @@ async function booked() {
   const phase = () => page.evaluate(() => window.__waterfront.info().phase ?? null);
   for (let i = 0; i < 12 && (await phase()) !== 'pickup'; i++) { await page.evaluate(() => document.getElementById('hail')?.click()); await go(1.5); }
   return phase();
+}
+/** The next rider sits in the car (the car is put beside them, and stands). */
+async function aboard() {
+  if ((await booked()) !== 'pickup') return false;
+  await page.evaluate(() => { const p = window.__waterfront.info().booking.pickupPoint; window.__waterfront.placeCar(p.x, p.z, p.heading, 0); });
+  await go(25, 'stand', {}, '(m, i) => i.phase === "drop"');
+  return page.evaluate(() => window.__waterfront.info().phase === 'drop');
 }
 const wallet = () => page.evaluate(() => document.getElementById('earnings').textContent);
 const home = { x: -3657, z: -1165, heading: -0.9 };
@@ -329,6 +340,26 @@ const STEPS = {
     const yes = await page.evaluate(() => window.__fogMissions.play('getaway', { from: 'loop' })), before = await st(); await go(4, 'bold', { mph: 45 }, LIVE); const s = await st();
     check('right after the race it begins where the car is, and the car rolls on', yes && s.id === 'getaway' && s.phase === 'live' && s.mph > 15, JSON.stringify([before.mph, s.mph, s.at])); await picture('loop');
     const e = await drives('getaway-loop', 'fighting', { mph: 50 }, 170); check('the loop hears how it ended', !e.id || e.phase !== 'result', JSON.stringify(await told()));
+  },
+  /** Robot night as the story's next chapter (--chapter robot-night), begun with a rider aboard: they get out, it gets dark, and until it is light again nothing else is offered or told. Then the last race is. */
+  async night() {
+    if ((await st()).id) { await page.evaluate(() => window.__fogMissions.stop()); await go(0.5); }
+    const phase = () => page.evaluate(() => window.__waterfront.guns.info().night.phase), next = () => page.evaluate(() => window.__fogMissions.nextChapter());
+    check('Robot night is the next chapter', (await next()) === 'robot-night', await next());
+    await page.evaluate((p) => window.__waterfront.placeCar(p.x, p.z, p.heading, 0), home); await go(1);
+    check('a rider is aboard', await aboard());
+    const yes = await page.evaluate(() => window.__fogMissions.play('robot-night', { from: 'story' })), waited = await go(12, 'stand', {}, '() => window.__waterfront.guns.info().night.phase !== "day"');
+    check('it gets dark', yes && (await phase()) !== 'day', waited.toFixed(1) + ' s'); check('the rider is out', (await page.evaluate(() => window.__waterfront.info().phase ?? null)) === null);
+    await go(12, 'bold', { mph: 40 }); await picture('night');
+    await page.evaluate(() => { window.__beside = {}; });
+    const long = await go(230, 'bold', { mph: 40 }, `() => {
+      const up = (q) => { const o = document.querySelector(q); return o && o.getClientRects().length ? o.textContent.trim() : null; }, B = window.__beside, night = window.__waterfront.guns.info().night.phase;
+      if (night === 'dusk' || night === 'night') for (const q of ['#mission-offer', '#sticky-next', '#mission-card', '#mission-result']) { const t = up(q); if (t && !B[q]) B[q] = t; }
+      return night === 'day';
+    }`);
+    check('it is light again', (await phase()) === 'day', long.toFixed(0) + ' s'); check('nothing else was offered in the dark', !Object.keys(await page.evaluate(() => window.__beside)).length, JSON.stringify(await page.evaluate(() => window.__beside)));
+    check('the last race is the next chapter', (await next()) === 'last-race', await next());
+    const s = await go(70, 'bold', { mph: 40 }, '(m) => m.up.offer'), text = await words('#mission-offer'); check('and it is offered', (await st()).up.offer && /Dax|race/i.test(text ?? ''), s.toFixed(0) + ' s: ' + text); await picture('last-race');
   },
 };
 const steps = (arg('steps') ?? 'map,fight,next,robotaxi,bomb,boom,part,stop,offer,ring,pad,guide,loop').split(',');
