@@ -287,31 +287,49 @@ export function withoutStreetProps(world: World): World {
 
 /** Every prop in the world (built on first use). */
 export function propIndex(world: World): PropIndex {
+  const steps = propIndexSteps(world);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** Props read or indexed between two pauses of propIndexSteps. */
+const STEP_PROPS = 4000;
+
+/** propIndex in steps, for a page that indexes the citywide props while the game runs. */
+export function* propIndexSteps(world: World): Generator<void, PropIndex, void> {
   if ((world as World & { streetProps?: boolean }).streetProps === false) return EMPTY;
-  let idx = indexes.get(world);
-  if (idx) return idx;
+  const known = indexes.get(world);
+  if (known) return known;
   const edges = rawEdges(world);
   const clearance = nodeClearance(edges);
   const extra = (world as World & { props?: readonly PropPlacement[] }).props ?? [];
   const realTrees = extra.some((p) => p.kind === "tree");
   const list: Prop[] = [...(realTrees ? [] : treeProps(edges, clearance)), ...lampProps(edges, clearance)];
   for (const r of world.gameplay?.refills ?? []) if (r.kind === "hydrant") list.push({ id: `hydrant:${r.id}`, kind: "hydrant", x: r.x, z: r.z, ...PROP_SPECS.hydrant });
+  let n = 0;
   for (const p of extra) {
     if (p.kind === "tree") list.push(realTreeProp(p.id, p.x, p.z, p.height ?? 6));
     else list.push({ id: p.id, kind: p.kind, x: p.x, z: p.z, ...PROP_SPECS[p.kind] });
+    if (++n % STEP_PROPS === 0) yield;
   }
+  yield;
   list.sort((p, q) => (p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
+  yield;
   const byId = new Map<string, Prop>();
   const cells = new Map<number, number[]>();
-  list.forEach((p, i) => {
-    if (byId.has(p.id)) return;
+  for (let i = 0; i < list.length; i++) {
+    if (i && i % STEP_PROPS === 0) yield;
+    const p = list[i]!;
+    if (byId.has(p.id)) continue;
     byId.set(p.id, p);
     const k = cellKey(Math.floor(p.x / PROP_CELL_M), Math.floor(p.z / PROP_CELL_M));
     let l = cells.get(k);
     if (!l) cells.set(k, (l = []));
     l.push(i);
-  });
-  idx = { list, byId, cells };
+  }
+  const idx: PropIndex = { list, byId, cells };
   indexes.set(world, idx);
   return idx;
 }

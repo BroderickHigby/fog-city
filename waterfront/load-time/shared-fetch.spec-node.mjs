@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SHARED_FILES, shareFetch } from './shared-fetch.mjs';
+import { SHARED_FILES, shareFetch, shareLoad } from './shared-fetch.mjs';
 
 const BASE = 'https://fogcity.test/game/';
 function server() {
@@ -56,4 +56,33 @@ test('a network error reaches every waiting caller and is not kept', async () =>
   assert.deepEqual(results.map((r) => r.status), ['rejected', 'rejected']);
   await assert.rejects(f('models/crowd/driver.glb'));
   assert.equal(n, 2);
+});
+
+test('the hydrants are shared too: two parts of the street ask for them after the first frame', () => {
+  assert.ok(SHARED_FILES.test(BASE + 'city-assets/tiles/sf/hydrants.json'));
+  assert.ok(!SHARED_FILES.test(BASE + 'city-assets/tiles/sf/parking.json'));
+});
+
+test('a picture that five house fronts ask for loads once, and all get the same one', async () => {
+  const loads = [];
+  const picture = shareLoad(async (url, init) => { loads.push([url, init]); await new Promise((r) => setTimeout(r, 5)); return { url }; }, 30);
+  const five = await Promise.all(Array.from({ length: 5 }, (_, i) => picture('stone.webp', { priority: i ? 'low' : 'high' })));
+  assert.deepEqual(loads, [['stone.webp', { priority: 'high' }]]);
+  assert.ok(five.every((img) => img === five[0]));
+  assert.equal(await picture('stone.webp'), five[0]); // (in the moment after it)
+  await picture('brick.webp');
+  assert.equal(loads.length, 2);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.notEqual(await picture('stone.webp'), five[0]); // (later the browser's own cache has the file)
+  assert.equal(loads.length, 3);
+});
+
+test('a picture that does not come fails for everybody who waits, and the next one asks again', async () => {
+  let loads = 0;
+  const picture = shareLoad(async () => { loads++; await null; throw Error('404'); });
+  const both = await Promise.allSettled([picture('missing.webp'), picture('missing.webp')]);
+  assert.deepEqual(both.map((r) => r.reason.message), ['404', '404']);
+  assert.equal(loads, 1);
+  await assert.rejects(picture('missing.webp'), /404/);
+  assert.equal(loads, 2);
 });

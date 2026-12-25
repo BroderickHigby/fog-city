@@ -9,6 +9,9 @@ export function offerPlatforms(protocol, params, ua = '') {
     ['ref', 'fbclid', 'gclid', 'ttclid', 'analytics', 'mp', 'board', 'mute', 'weather', 'quality'].includes(k));
 }
 
+/** Can this device use one of our apps? (An Android phone can use neither the Mac's nor the iPhone's.) */
+export const appsHelp = (ua = '') => !/Android/.test(ua);
+
 // Zero for direct starts, otherwise the first gesture that requests the 3D city.
 // Cancel or Back to grid must not reset the clock while a download is in flight.
 export let onlineStartMs = 0;
@@ -27,7 +30,7 @@ export function prepareOnline($, eligible, cancel) {
     const graph = document.importNode(assets.content, true);
     graph.querySelector('script').addEventListener('error', () => {
       cancel();
-      window.__fcDownloadFailed();
+      window.__fcShowFailure();
     });
     window.__fcStartPacks();
     document.head.append(graph);
@@ -36,7 +39,7 @@ export function prepareOnline($, eligible, cancel) {
   const platforms = $('platforms');
   $('start-options').addEventListener('click', load, { once: true });
   return {
-    mount(box) { box.append(platforms); platforms.hidden = false; },
+    mount(box) { box.append(platforms); platforms.hidden = !appsHelp(globalThis.navigator?.userAgent); },
     choose(choosing) {
       intro.classList.toggle('choosing', choosing);
       if (!choosing) load();

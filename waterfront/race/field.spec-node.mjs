@@ -7,7 +7,7 @@ import test from 'node:test';
 import { loadRaceCity, runTable, balance } from './field-table.mjs';
 import { runFieldRace } from './field-race.mjs';
 import { seedOf } from './rival-driver.mjs';
-import { FIELD, PACK, FIELD_SIZE, fieldSizeFor, fieldOf, fieldChase, CHASE, GRID, gridSlots, gridOrder, createField, standings, PURSE, purseFor, SPREAD, spreadOn, tierPace, rivalDrive } from './field.mjs';
+import { FIELD, PACK, FIELD_SIZE, fieldSizeFor, fieldOf, fieldChase, CHASE, GRID, gridSlots, gridOrder, createField, standings, PURSE, purseFor, SPREAD, spreadOn, tierPace, rivalDrive, stepRivals } from './field.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
 import { carCircles } from '../../src/sim/car.ts';
 import { streetVehicles, sportsVehicles } from '../street-vehicles.mjs';
@@ -62,6 +62,19 @@ test('the grid on every course: 24 slots in full rows at the line, no two cars o
   const field = createField(city.courses[0], { seed: 7 });
   assert.equal(field.length, 7);
   assert.equal(new Set(field.map((f) => f.key)).size, 7);
+});
+
+test('the grid stands still: on every course no car drops, rolls or creeps while the countdown runs', () => {
+  for (const course of city.courses) {
+    let list = createField(course, { seed: 7, entries: fieldOf(), order: gridOrder(7, fieldOf().length), ground: city.ground, world: city.world });
+    const pose = ({ d }) => [d.car.x, d.car.y + d.susp.offset, d.car.z, d.car.pitch + d.susp.pitch, d.car.roll - d.susp.roll];
+    const put = list.map(pose);
+    for (let tick = 0; tick < 60; tick++) {
+      list = stepRivals(list, { route: course.route, world: city.world, dt: 1 / 60, racing: false, hold: true, finish: course.finish, gates: course.gates, ground: city.ground, tireHeight: () => 0,
+        targetOffset: () => 0, boostSpots: [], player: null, people: [], obstacles: () => [], pace: () => 1, chase: () => 0, leadS: () => 0, cells: () => [] }).list;
+      list.forEach((it, i) => pose(it).forEach((v, k) => assert.ok(Math.abs(v - put[i][k]) < (k < 3 ? .001 : .0009), `${course.id} ${it.key} ${['x', 'y', 'z', 'pitch', 'roll'][k]} ${v - put[i][k]} after ${tick + 1} ticks`)));
+    }
+  }
 });
 
 test('the standings: cars in at the line first by their time, the rest by their counted metre; the purse by position', () => {
