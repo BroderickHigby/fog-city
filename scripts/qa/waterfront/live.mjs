@@ -34,6 +34,10 @@ async function bounded(task, ms, description) {
   } finally { clearTimeout(timer); }
 }
 
+/** Close a page or the browser. Every visit is judged before that, so a busy machine that closes slowly is no fault of the
+ *  game: it says so and goes on (2026-12-24: both visits were complete, and a release stopped at this). */
+const close = (task, description) => bounded(task, 30000, description).catch(error => console.log('::warning title=Slow to close::' + error.message));
+
 async function picture(page, file) {
   // CDP captures the compositor surface without waiting for Playwright's actionability frames.
   const session = await context.newCDPSession(page);
@@ -193,12 +197,13 @@ try {
       try { await bounded(picture(page, path.join(directory, cache + '-failure.jpg')), 5000, 'Capture failure screenshot'); }
       catch (captureError) { sample.captureError = captureError.message; }
       throw error;
-    } finally { await bounded(page.close(), 10000, 'Close page'); }
+    } finally { await close(page.close(), 'Close page'); }
   }
 } catch (error) {
   report.failure = error.message;
   throw error;
 } finally {
   await saveReport();
-  await bounded(browser.close(), 10000, 'Close browser');
+  await close(browser.close(), 'Close browser');
 }
+process.exit(0); // (a browser that is still closing ends with this process)

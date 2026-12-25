@@ -20,6 +20,7 @@ import {portraitScale,shapeSilhouettes} from './silhouettes.mjs';
 import {createPortraits} from './portraits.mjs';
 import {createStandbyLooks} from './standby.mjs';
 import {warmPeople,promenadeBytes} from './warm-people.mjs';
+import {readyAhead} from '../air-perf/shader-gate.js';
 import {createGlances,glanceYaw} from './glances.mjs';
 import {flatten} from './flatten.mjs';
 import {RIDER_FILES} from '../occupants/roster.mjs';
@@ -90,7 +91,7 @@ export function loadPromenadeAssets(assetRoot, walks) {
   ]);
 }
 
-export async function createPromenadeView(scene,state,{assetRoot='/',low=false,initialFocus,assets,knocks=null}={}){
+export async function createPromenadeView(scene,state,{assetRoot='/',low=false,initialFocus,assets,knocks=null,robots=null}={}){
   const group=new T.Group();group.name='promenade';scene.add(group);
   const nearCap=low?7:NEAR_CAP,nearM=low?43:NEAR_M,nearKeep=low?49:NEAR_KEEP_M;
   const bags=createMarketBags(group,nearCap);
@@ -132,6 +133,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   const standby=createStandbyLooks(meta,opening?.ids);
   const vats=['0','1'].map((lod,i)=>{
     const vat=createHumanoidVat(meta,'adult',lod,i?bin1:bin0);
+    robots?.farMaterial(vat.material); // (robot-uprising/: the far crowd's one material knows both looks)
     const geo=crowdGlb.scene.getObjectByName('adult_lod'+lod).geometry;
     const mesh=new T.InstancedMesh(geo,vat.material,i?LOD1_CAP:LOD0_CAP);
     addVatAttributes(mesh);mesh.count=0;mesh.frustumCulled=false;mesh.name='promenade:vat-lod'+lod;
@@ -212,10 +214,30 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   const glances=createGlances(),wardrobe=createWardrobe(),portraits=createPortraits();
   let time=0,hornAt=-Infinity;
   const seen=new Set(),nearNow=new Set(),offset={x:0,z:0},frustum=new T.Frustum(),pv=new T.Matrix4(),sphere=new T.Sphere(new T.Vector3(),1.3);
-  const stats={near:0,lod0:0,lod1:0,nearDraws:0,peopleDraws:0,propDraws:0,visible:0};
+  const stats={near:0,lod0:0,lod1:0,nearDraws:0,peopleDraws:0,propDraws:0,visible:0,rehearsed:0};
   let lastPeople=[],lastLookSweep=0;
-  function render(car,dt,camera,otherPeople=[],player=null){
-    glances.begin();
+  // The people round the cab get their bodies and clothes while the menu looks elsewhere, one a frame, hidden. The first
+  // frame of a drive made them all (40 ms) and waited for their programs (70 ms; Mac, 2026-12-24).
+  function rehearse(car,otherPeople){
+    const near=[];
+    for(const people of [state.people,otherPeople])for(const w of people){
+      if(w.onFare||w.visible===false)continue;
+      const d=Math.hypot(w.x-car.x,w.z-car.z);if(d<nearM)near.push({w,d});
+    }
+    near.sort((a,b)=>a.d-b.d||a.w.id-b.w.id);
+    let made=false;
+    for(const {w} of near.slice(0,nearCap)){
+      const bodies=w.jog?runners:humans;
+      if(made&&!bodies.rootOf(w.id))continue;
+      if(!bodies.prepare(w.id))continue;
+      made=true;stats.rehearsed++;
+      const root=bodies.rootOf(w.id);
+      if(!w.jog){portraits.fit(root,w.id);if(canDress(w))wardrobe.dress(root,w.id);}
+      readyAhead(root);
+    }
+  }
+  function render(car,dt,camera,otherPeople=[],player=null,rehearsing=false){
+    robots?.begin(dt);glances.begin();
     time+=dt;
     for(const v of vats)v.vat.uniforms.vatTime.value=time;
     const cx=camera?camera.position.x:car.x,cz=camera?camera.position.z:car.z;
@@ -234,8 +256,9 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       if(d>=warmRange&&d<warmRange*zoom)warmBody(w);
       list.push({w,d,y});
     };
-    for(const w of people)if(!w.onFare&&Math.abs(w.x-cx)<FAR_M&&Math.abs(w.z-cz)<FAR_M)consider(w);
-    for(const w of otherPeople)if(w.visible!==false)consider(w);
+    for(const w of people)if(!w.onFare&&Math.abs(w.x-cx)<FAR_M&&Math.abs(w.z-cz)<FAR_M&&!robots?.has(w.id))consider(w);
+    for(const w of otherPeople)if(w.visible!==false&&!robots?.has(w.id))consider(w);
+    if(robots)for(const r of robots.list())if(r.body.visible)consider(r.body);
     if(time-lastLookSweep>8){
       // The residents persist. Fares and streetcar riders arrive and leave.
       const transient=new Set(otherPeople.map(w=>w.id));
@@ -261,7 +284,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       if(nearNow.size<nearCap&&(d<nearM*zoom||wasNear&&d<nearKeep*zoom||w===pas&&d<nearKeep+10)){
         base=w.base??0;absoluteFloor=w.y;
         // A body drawn for the first time starts its cycle at its own phase, not in step with the rest.
-        const step=wasNear?dt:dt+lookOf(w).phase*.3;
+        let step=wasNear?dt:dt+lookOf(w).phase*.3;if(w.robot)step=robots.pace(w.robot,step);
         item.activity=activityFor(w,state.tick,speed,lookOf(w));
         if(state.lively&&w===pas)item.activity=eagerHail(item.activity); // (lively fares: the fare's rider waves hard)
         const rigId=w.id;
@@ -272,9 +295,10 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
             if(root){
               portraits.fit(root,rigId);
               if(canDress(w))wardrobe.dress(root,rigId);
-              glances.apply(root,glanceYaw(w,-root.rotation.y,car,time-hornAt,y,player),dt,wasNear);
+              if(!w.robot)glances.apply(root,glanceYaw(w,-root.rotation.y,car,time-hornAt,y,player),dt,wasNear);
             }
           }
+          if(w.robot)robots.near((w.jog?runners:humans).rootOf(rigId),w.robot);
           if(w.tote)bags.add(w,humans.rootOf(rigId));
           if(w===pas)passengerHandoff.walker(w.id,humans.rootOf(rigId),dt);
           continue;
@@ -289,7 +313,9 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       const clip=moving?walk:w.chat?talk:idle;
       const startTime=moving?time-stepStride(look,w.jog&&speed>=1.85?speed*.6:speed,dt,walkMps,walkDuration):-look.phase;
       setVatInstance(mesh,i,{clip,startTime,rate:1,variant:look.variant,palette:look.palette,wet:0});
+      if(w.robot)robots.far(mesh,i,w.robot,x,y,z,look.height);
     }
+    if(rehearsing)rehearse(car,otherPeople);
     humans.end();runners.end();bags.end();
     seen.clear();for(const id of nearNow)seen.add(id);
     lod0.count=n0;lod1.count=n1;lod0.visible=n0>0;lod1.visible=n1>0;
@@ -361,5 +387,5 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       distance:d,skinned:seen.has(w.id),gesture:activity?.activity,runnerOutfit:w.jog?runnerOf(w).id:undefined,
     }))};
   }
-  return {group,render,stats,dispose,visiblePeople,openingPeople:opening?.ready,horn(){if(time-hornAt>4.5)hornAt=time;}};
+  return {group,render,stats,dispose,bodyGroups:()=>[...humans.group.children,...runners.group.children],visiblePeople,openingPeople:opening?.ready,horn(){if(time-hornAt>4.5)hornAt=time;}};
 }
