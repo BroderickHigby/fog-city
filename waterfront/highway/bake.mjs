@@ -4,7 +4,7 @@
 // Run it again after a change to plan.mjs, to the ground or to the street data near the highway.
 import fs from 'node:fs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
-import { PLAN, DIPS, DECK_M } from './plan.mjs';
+import { PLAN, CROSSINGS, DIPS, DECK_M } from './plan.mjs';
 import { heading, joined, lengths, nearest, profileAt, resample, rounded, smooth, STEP } from './geometry.mjs';
 import { useLines } from './index.mjs';
 
@@ -135,7 +135,7 @@ for (const A of done.values()) for (let i = 3; i < A.points.length - 3; i += 6) 
   }
 }
 // Streets beside the highway: the cut or bank for the highway stops at them (a retaining wall there).
-const beside = streetPoints.filter(e => !DIPS.some(d => d[0] === e.id) && e.points.some(p => [...done.values()].some(A => nearest(A.points, ...p).d < 45)))
+const beside = streetPoints.filter(e => ![...DIPS, ...CROSSINGS].some(d => d[0] === e.id) && e.points.some(p => [...done.values()].some(A => nearest(A.points, ...p).d < 45)))
   .map(e => [e.half, ...edges.get(e.id).points.map(p => [+p[0].toFixed(1), +p[1].toFixed(1)])]);
-fs.writeFileSync(new URL('./lines.mjs', import.meta.url), '// Written by bake.mjs: [x, z, height, left, right, drawn left, drawn right, lanes, kind (0 ground, 1 deck, 2 tunnel), barriers (1 left, 2 right)].\nexport const LINES = ' + JSON.stringify(out).replaceAll('{"id"', '\n{"id"') + ';\nexport const DIPPED = ' + JSON.stringify(dips) + ';\nexport const PILLARS = ' + JSON.stringify(posts) + ';\nexport const BESIDE = ' + JSON.stringify(beside) + ';\n');
+fs.writeFileSync(new URL('./lines.mjs', import.meta.url), '// Written by bake.mjs: [x, z, height, left, right, drawn left, drawn right, lanes, kind (0 ground, 1 deck, 2 tunnel), barriers (1 left, 2 right)].\nexport const LINES = ' + JSON.stringify(out).replaceAll('{"id"', '\n{"id"') + ';\nexport const DIPPED = ' + JSON.stringify(dips) + ';\nexport const PILLARS = ' + JSON.stringify(posts) + ';\nexport const CROSSED = ' + JSON.stringify(CROSSINGS.map(c => c.slice(1))) + ';\nexport const BESIDE = ' + JSON.stringify(beside) + ';\n');
 for (const A of out) { let t = '', last = -1; A.at.forEach((p, i) => { if (p[8] !== last) { t += ` ${Math.round(done.get(A.id).s[i])}:${'gdT'[p[8]]}`; last = p[8]; } }); console.log(A.id, A.at.length, t); }

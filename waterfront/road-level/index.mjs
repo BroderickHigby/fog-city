@@ -49,7 +49,7 @@ export function levelTile(tile, shipped = null) {
     if (fine) {
       const at = 500 / LEVEL_M + 1, x = i => ground.x0 + i * LEVEL_M, z = k => ground.z0 + k * LEVEL_M;
       const change = { x0: ground.x0, z0: ground.z0, cellSizeM: LEVEL_M, nx: at, nz: at, heights: heights.map((h, j) => h - heightOnField(ground, x(j % at), z(Math.floor(j / at)))) };
-      return Float32Array.from(ground.heights, (h, j) => { const px = ground.x0 + j % n * M, pz = ground.z0 + Math.floor(j / n) * M; return h + (1 - bryantShare(px, pz)) * heightOnField(change, px, pz); });
+      return Array.from(ground.heights, (h, j) => { const px = ground.x0 + j % n * M, pz = ground.z0 + Math.floor(j / n) * M; return h + (1 - bryantShare(px, pz)) * heightOnField(change, px, pz); });
     }
     keepSmallNodes(gradeHighway(tile.tileId, heights, ground.x0, ground.z0, n, M), n, sizes); // (cut and fill beside the highway)
     field.sizes = sizes; // (surface.mjs flatten: how large the drawn triangles may be)
@@ -66,6 +66,7 @@ export function levelTile(tile, shipped = null) {
       for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) out[k * n + i] = wet(lo(i), lo(k)) || wet(hi(i), lo(k)) || wet(lo(i), hi(k)) || wet(hi(i), hi(k)) ? 1 : 0;
       return out;
     });
+    field.neverSea = !ground.surveyedWater;
     field.surveyedWater = (x, z) => ground.surveyedWater?.(x, z) ?? (ground.water[cell(z, ground.z0, ground.nz) * ground.nx + cell(x, ground.x0, ground.nx)] === 1 ? null : false);
   } else if (ground.surveyedWater) field.surveyedWater = ground.surveyedWater;
   const source = { original };
@@ -81,14 +82,15 @@ export function levelTile(tile, shipped = null) {
   return { ...tile, ground: field };
 }
 
-/** Small triangles wherever a later grade (`more(x, z, h)`: a race course, the wharf) moves the surface again. */
+/** (true when this was the field's first time, which lays its ground.) Small triangles wherever a later grade (`more(x, z, h)`: a race course, the wharf) moves the surface again. */
 export function keepSmallWhere(field, more) {
-  if (!sources.has(field) || field.checked) return;
+  if (!sources.has(field) || field.checked) return false;
   Object.defineProperty(field, 'checked', { value: true });
   const { heights, sizes, nx, x0, z0 } = field;
-  if (!sizes) return;
+  if (!sizes) return true;
   const nodes = heights.map((h, j) => Math.abs(more(x0 + j % nx * LEVEL_M, z0 + Math.floor(j / nx) * LEVEL_M, h) - h) < 1e-4 ? 0 : 1);
   keepSmallNodes(nodes, nx, sizes);
+  return true;
 }
 
 /** The cells that touch a marked node of the lattice get the smallest triangles. */
@@ -106,10 +108,14 @@ function keepSmallNodes(nodes, nx, sizes) {
   }
 }
 
+// (every field gets its late values through the same two functions, so that the engine sees one kind of object: cars, wheels and
+// people ask for the height of the ground some thousand times a frame, and own functions made each question twice as slow)
+const late = {};
 function lazy(object, name, make) {
-  Object.defineProperty(object, name, { configurable: true, enumerable: true, get() {
-    const value = make();
-    Object.defineProperty(object, name, { value, configurable: true, enumerable: true, writable: true });
-    return value;
-  } });
+  const slot = '_' + name, { get, set } = late[name] ??= {
+    get() { const value = this[slot](); Object.defineProperty(this, name, { value, writable: true, enumerable: true, configurable: true }); return value; },
+    set(value) { Object.defineProperty(this, name, { value, writable: true, enumerable: true, configurable: true }); },
+  };
+  Object.defineProperty(object, slot, { value: make, writable: true });
+  Object.defineProperty(object, name, { get, set, enumerable: true, configurable: true });
 }

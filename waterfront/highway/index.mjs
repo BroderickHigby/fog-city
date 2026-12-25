@@ -4,7 +4,7 @@
 // `highwayLevel` gives it (src/sim/world.ts World.level), so a car on the viaduct stays up there, the streets
 // below stay streets, and a hill with its houses stays over the tunnel. Beside the highway the ground is cut
 // and filled to meet it (`gradeHighway`, called by road-level/index.mjs for the driven and the drawn ground).
-import { LINES as BAKED, DIPPED, PILLARS as BAKED_PILLARS, BESIDE } from './lines.mjs';
+import { LINES as BAKED, DIPPED, PILLARS as BAKED_PILLARS, BESIDE, CROSSED } from './lines.mjs';
 import { CLEAR_M, COVER_M, DECK_M } from './plan.mjs';
 
 let lines = BAKED, dips = DIPPED, pillars = BAKED_PILLARS, cells = null, byTile = null;
@@ -92,7 +92,7 @@ export function highwaysAt(x, z, margin = 0) {
   return [...out.values()].sort((a, b) => a.y - b.y);
 }
 
-const FILL = .55, CUT = .9, REACH = 32, PARK = .12, PARK_REACH = 40;
+const FILL = .55, FLAT_FILL = .22, CUT = .9, REACH = 32, PARK = .12, PARK_REACH = 40;
 function tilePieces(id) {
   if (!byTile) {
     byTile = new Map();
@@ -149,7 +149,7 @@ export function gradeHighway(id, heights, x0, z0, n, M) {
       const under = held[j] && (side < .5 - p.left || side > p.right - .5); // (no bank on it either: the road stands on its wall there)
       if (p.kind === TUNNEL) { const top = y + COVER_M - PARK * Math.max(0, r - 1); if (r <= 1) roof[j] = Math.max(roof[j], top); lo[j] = Math.max(lo[j], top); }
       else if (p.kind === DECK) hi[j] = Math.min(hi[j], y - DECK_M - 1 + CUT * r);
-      else { if (!p.dip && !under) lo[j] = Math.max(lo[j], y - FILL * r); hi[j] = Math.min(hi[j], y + CUT * Math.max(0, r - 1.6)); }
+      else { if (!p.dip && !under) lo[j] = Math.max(lo[j], y - (CROSSED.some(([cx, cz, far]) => Math.hypot(x0 + i * M - cx, z0 + k * M - cz) < far) ? FLAT_FILL : FILL) * r); hi[j] = Math.min(hi[j], y + CUT * Math.max(0, r - 1.6)); }
     }
   }
   const moved = new Uint8Array(size);

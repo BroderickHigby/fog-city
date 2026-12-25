@@ -115,9 +115,11 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
       if (_v.y < SHORE_Y) continue;
       // Footprints by point (dilated 2.5 m): yards and gaps between buildings grow green, while
       // the ground under a building, which its walls hide, keeps its colour.
-      if (feet && [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].some(([dx, dz]) => feet.contains(_v.x + dx, _v.z + dz))) continue;
+      // (the colour first: it costs less to ask, and a level street has a vertex every 2.5 m)
       _c.fromBufferAttribute(col, i);
       if (chroma(_c.r, _c.g, _c.b) > 0.3) continue; // already a park green or a painted surface
+      const { x, z } = _v;
+      if (feet && (feet.contains(x, z) || feet.contains(x + 2.5, z) || feet.contains(x - 2.5, z) || feet.contains(x, z + 2.5) || feet.contains(x, z - 2.5))) continue;
       _c.lerp(hash(_v.x, _v.z) < 0.5 ? COVER_A : COVER_B, TINT);
       col.setXYZ(i, _c.r, _c.g, _c.b);
       n++;

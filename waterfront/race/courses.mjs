@@ -22,7 +22,7 @@ import { FILLMORE_GRADE, FILLMORE_JUMPS } from './fillmore.mjs';
 import { OPENING_COURSE } from '../sticky/opening-course.mjs'; // (S0, the opening race: waterfront/sticky)
 
 export const COURSES = Object.freeze([
-  Object.freeze({ id: 'north', name: 'Ferry Building to the Marina', short: 'Embarcadero · Beach · Bay · Marina', laps: 1, pace: 1.044, north: true }),
+  Object.freeze({ id: 'north', name: 'Ferry Building to the Marina', short: 'Embarcadero · Beach · Bay · Marina', laps: 1, pace: 1.052, north: true }),
   OPENING_COURSE,
   Object.freeze({
     id: 'wharf', name: 'Fisherman\'s Wharf sprint', short: 'Pier 39 · Jefferson · Aquatic Park · Bay', laps: 1, level: 5, pace: 1.005, start: 50, runOut: 150,
@@ -117,7 +117,8 @@ export const COURSES = Object.freeze([
     // the ground lattice is the hill over it; not from Columbus Ave, which meets Lombard St at a hairpin)
     // (graded to Telegraph Hill Blvd only: the boulevard keeps its own grade, city-surfaces/telegraph, and its
     // switchbacks throw a car at race pace, so the finish comes before them)
-    grade: Object.freeze({ to: 2078 }),
+    // [from, to, sigma]: the crossing where the hill gives way under a car at 120 mph, softer
+    grade: Object.freeze({ to: 2078, crests: Object.freeze([Object.freeze([500, 575, 24])]) }),
     bounds: Object.freeze([-1800, -700, -1100, 1000]),
     stops: Object.freeze([['n24660000', 'Grant Ave'], ['n54155000', 'Grant Ave'], ['n24661000', 'Grant Ave'], ['n24663000', 'Grant Ave'], ['n24662000', 'Grant Ave'], ['n24741000', 'Dragon Gate'], ['n24747000', 'Grant Ave'], ['n24752000', 'Grant Ave'], ['n24751000', 'Grant Ave'], ['n24749000', 'Chinatown'],
       ['n24986000', 'Grant Ave'], ['n30770000', 'Grant Ave'], ['n24781000', 'Grant Ave'], ['n25030000', 'Grant Ave'], ['n25032000', 'Grant Ave'], ['n25031000', 'Grant Ave'], ['n25060000', 'Broadway'],

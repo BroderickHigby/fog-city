@@ -350,6 +350,9 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   lights.setNight(look.night);
   // A tile's glb waits for its collider and its neighbours' (building detail, paving drape
   // and the route conform read them); all fetches run together.
+  const turns = new MessageChannel(), waiting = [];
+  turns.port1.onmessage = () => waiting.shift()?.();
+  const nextTurn = () => new Promise((done) => { waiting.push(done); turns.port2.postMessage(0); });
   const loadTile = async (url) => {
     const id = url.slice(TILE_BASE.length).replace(/\.glb$/, '');
     const [gltf] = await Promise.all([loader.loadAsync(url), ...terrain.around(id).map((n) => terrain.ensure(n))]);
@@ -357,7 +360,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     correctSomaTile(id,gltf.scene,terrain.map);
     correctBryantTile(id,gltf.scene,terrain.map.get(id)?.ground);
     correctMarineDriveGltf(id,gltf.scene,terrain.map.get(id)?.ground);
-    for (const n of terrain.around(id)) keepSmallWhere(terrain.map.get(n)?.ground, terrain.authoredHeight);
+    // (the ground of nine tiles is laid here: one a turn, so that frames are drawn in between)
+    for (const n of terrain.around(id)) if (keepSmallWhere(terrain.map.get(n)?.ground, terrain.authoredHeight)) await nextTurn();
     prepareTelegraphMesh(gltf.scene, terrain.map.get(id)?.ground, (x, z) => terrain.map.get(terrain.idAt(x, z))?.ground);
     if (gradesTile(id)) clearHighwayTile(gltf.scene);
     return gltf;

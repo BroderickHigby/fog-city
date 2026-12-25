@@ -22,10 +22,11 @@ import { LOTS, SITES } from '../harbor-grade/sites.mjs';
 
 const AUTHORED = .02, NEAR = 7.5; // metres the place moved the ground, and how near that must be
 const PAST = 60, ASIDE = 5; // metres of street past a crest, and beside its line
-const SHARPER = { california: 1, franklin: .5, hyde: .8, 'jump-steiner': .5 }; // (a car only just clears these)
+const SHARPER = { california: 1, franklin: 3, hyde: .8, 'jump-steiner': .5 }; // (a car only just clears these)
 const HILL_RACES = ['california', 'fillmore', 'divisadero'], FRANKLIN = 887; // (California St's race metre at Franklin St)
 const FILLMORE = 640;            // (its race metre past Geary Boulevard, which runs in a trench there: the two share one height before it)
 const LIP = 12;                  // metres on each side of it
+const ENTRY = 24;                // metres before Franklin St's: the level road there starts as sharply as the hill's did
 const AS_IS = { 'jump-pierce': [-66, -44] }; // metres from the crest: the step in the hill that this car leaves from
 /** Ground beside the streets that stays: steep blocks without a street that a car flies down: the ground there stays, though streets on both sides move. */
 export const GAPS = [{ half: 5.5, own: false, points: [[-2507, -788.8], [-2498, -790], [-2489, -791.2], [-2480, -792.4], [-2473, -793.4]] }]; // Chestnut St above Culebra Ter
@@ -41,6 +42,9 @@ export function trackBed(roads, muni, ground) {
 
 // Jefferson Street ends at Aquatic Park, whose promenade and its ramp are built to the surveyed ground: x, z, radius.
 const SHORE_END = [-2476.6, -1327.1, 16];
+// Where a street ends at the foot (or the head) of steep stairs, the hill begins before the last house: the Filbert Steps, Vallejo and Baker Streets. A
+// street cut level into it would leave a wall in front of the first step.
+const STAIR_ENDS = [[-854.2, -733.9, 12], [-1684.8, -286, 12], [-4516.8, 199, 12]];
 
 /** The streets that a race runs over. */
 export const racedStreets = roads => new Set([...COURSES, ...START_COURSES].flatMap(c => {
@@ -67,7 +71,7 @@ export function keeps(world, roads) {
   // (the hill races of 2026-12-25: California, Fillmore and Divisadero Streets throw a car at their crossings)
   for (const c of [...COURSES, ...START_COURSES].filter(c => HILL_RACES.includes(c.id)).map(c => buildCourse(roads, c))) {
     const route = c.route.lap ?? c.route;
-    if (c.id === 'california') along(route, FRANKLIN - LIP, FRANKLIN + LIP, CREST_KEPT + SHARPER.franklin);
+    if (c.id === 'california') along(route, FRANKLIN - ENTRY, FRANKLIN + LIP, CREST_KEPT + SHARPER.franklin);
     along(route, c.id === 'fillmore' ? FILLMORE : c.grade?.from ?? 0, c.grade?.to ?? c.route.length);
   }
   // (sharper only at the lip itself: elsewhere the street's own bumps would grow with it)
@@ -88,7 +92,7 @@ export function keeps(world, roads) {
     return Math.hypot(ax + dx * t - x, az + dz * t - z) < ASIDE;
   }));
   return (id, x, z, dx, dz) => {
-    if (Math.hypot(x - SHORE_END[0], z - SHORE_END[1]) < SHORE_END[2]) return GROUND;
+    if ([SHORE_END, ...STAIR_ENDS].some(p => Math.hypot(x - p[0], z - p[1]) < p[2])) return GROUND;
     if (id === EDGE_WEST || id === EDGE_EAST || TELEGRAPH.has(id)) return GROUND;
     for (const [a, b] of [[0, 0], [NEAR, 0], [-NEAR, 0], [0, NEAR], [0, -NEAR]]) if (authored(x + a, z + b)) return GROUND;
     if (harbor.some(p => Math.hypot(p[0] - x, p[1] - z) < HARBOR)) return GROUND;

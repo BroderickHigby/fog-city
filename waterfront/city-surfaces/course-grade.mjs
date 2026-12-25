@@ -245,8 +245,8 @@ export function gradeCourse(world, route, options = {}) {
     }
   }
   const undo = [];
-  if (!options.append) graded.clear();
-  for (const [key, value] of decided) if (value !== null) graded.set(key, value);
+  if (!options.append) forgetGrades();
+  for (const [key, value] of decided) if (value !== null) keepGrade(key, value);
   let maxRaise = 0, maxDrop = 0;
   for (const [g, k, value] of writes) {
     const before = g.heights[k];
@@ -262,14 +262,23 @@ export function gradeCourse(world, route, options = {}) {
 // values (city.js authoredHeight), so a sample moved further than the drawn-ground conform follows
 // (city/terrain.js CONFORM_FULL_M) is still drawn where the car drives.
 const graded = new Map();
+// The same by number, x then z: courseGradeAt is asked for every lattice sample of a tile while the player drives.
+const gradedColumns = new Map();
+function keepGrade(key, value) {
+  graded.set(key, value);
+  const comma = key.indexOf(','), x = Number(key.slice(0, comma));
+  if (!gradedColumns.has(x)) gradedColumns.set(x, new Map());
+  gradedColumns.get(x).set(Number(key.slice(comma + 1)), value);
+}
+function forgetGrades() { graded.clear(); gradedColumns.clear(); }
 /** The course grade at a lattice sample (x, z) of the drawn ground, or `height` where it grades nothing. */
 export function courseGradeAt(x, z, height) {
-  return graded.get(x + ',' + z) ?? height;
+  return gradedColumns.get(x)?.get(z) ?? height;
 }
 
 /** Put back the lattice samples gradeCourse changed (before/after comparisons). */
 export function ungradeCourse(result) {
-  graded.clear();
+  forgetGrades();
   for (let i = result.undo.length - 1; i >= 0; i--) { const [g, k, before] = result.undo[i]; g.heights[k] = before; }
   return result.undo.length;
 }
