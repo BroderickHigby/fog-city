@@ -13,7 +13,7 @@ export const DIVISADERO_GRADE = Object.freeze({
   // [from, to, sigma]: the ridge at Broadway, with its own Gaussian
   crests: Object.freeze([Object.freeze([1118, 1178, 9])]),
   // [s, half, ramp]: Vallejo, Green, Union, Filbert and Greenwich St, level for 7 m either side
-  tables: Object.freeze([1247, 1352, 1456, 1561, 1665].map((s) => Object.freeze([s, 7, 18]))),
+  tables: Object.freeze([[1247, 7, 18], [1352, 7, 18], [1456, 7, 18], [1561, 7, 18], [1665, 7, 12]].map((t) => Object.freeze(t))),
 });
 
 /** The jumps, by route metre (the lip): the drivers plan no braking in the air (courses.mjs airSpans). */
