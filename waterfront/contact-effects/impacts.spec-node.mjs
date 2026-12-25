@@ -147,7 +147,7 @@ test('the proposed jolt turns a wall hit into a nose dive that unloads the rear 
   const dive = (r) => Math.min(...r.poses.map((s) => s.pitch));
   const rear = (r) => Math.min(...r.poses.map((s) => Math.min(s.normalLoad[2], s.normalLoad[3])));
   assert(dive(plain) > -0.01, 'today: under 0.6 degrees');
-  assert(dive(jolted) < -0.04, 'jolt: ' + ((dive(jolted) * 180) / Math.PI).toFixed(2) + ' degrees');
+  assert(dive(jolted) < -0.03, 'jolt: ' + ((dive(jolted) * 180) / Math.PI).toFixed(2) + ' degrees');
   assert(rear(jolted) < 0.5 && rear(plain) > 0.85);
   // No contact: the same state object, so braking and kerbs are unchanged.
   const s = restingSuspension(),

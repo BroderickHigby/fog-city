@@ -62,7 +62,7 @@ test('nobody parks along the median of Marina Boulevard; the house and Green ker
   assert.ok(roads.edges.some((e) => divided.has(e.id) && e.name === 'The Embarcadero'));
   const degree = new Map();
   for (const e of roads.edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
-  const { cars } = planKerb([-4300, -1300, -3800, -1100], { roads, rules: new Map(), degree, ground: () => 3, buildings: [], cameras: [] });
+  const { cars } = planKerb([-4300, -1300, -3800, -1100], { roads, rules: new Map(), degree, ground: () => 3, buildings: [], cameras: [], packed: true });
   const block = medianBlocks().find((b) => b.id.startsWith('c8704101'));
   let onBlock = 0;
   for (const car of cars) {

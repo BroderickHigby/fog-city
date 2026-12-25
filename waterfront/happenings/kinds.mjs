@@ -41,7 +41,7 @@ const TONE = Object.freeze({ coral: '#ff8a6b', blue: '#62b8ff', violet: '#b99bff
  */
 export const KINDS = Object.freeze({
   driveby: {
-    id: 'driveby', toneName: 'coral', label: 'Drive-by', ask: 'Get there', glyph: '!', tone: TONE.coral, weight: 3,
+    id: 'driveby', toneName: 'coral', label: 'Swing by', ask: 'Get there', glyph: '!', tone: TONE.coral, weight: 3,
     lines: [
       ['Food-truck rally', 'A robot food-truck rally on {street}. The trucks are lost.', 'Be there in {clock}.'],
       ['Seed-round party', 'Two founders raised $40 million for an app that writes thank-you notes.', 'Their party on {street} ends in {clock}.'],

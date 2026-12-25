@@ -122,7 +122,6 @@ test('a sprint goes up and down stairs at full speed, on the ground, and the dra
       assert.ok(-walking.player.z >= 14 + total, `${what}: stopped after ${-walking.player.z - 14} m`);
       assert.equal(slow, 0, `${what}: slow for ${slow} of ${ticks} ticks`); assert.equal(air, 0, `${what}: ${air} ticks in the air`);
       const jerk = Math.max(...ys.slice(2).map((y, i) => Math.abs(y - 2 * ys[i + 1] + ys[i])));
-      if (process.env.SHOW) console.log(what, jerk);
       assert.ok(jerk < .02, `${what}: ${jerk} m of jerk in a tick`);
     }
   }

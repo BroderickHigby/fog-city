@@ -20,7 +20,7 @@ type Wallet = { cents: number; rides: number; recent: Record<string, number> };
 type RaceInfo = {
   phase: string; raceId: number; races: number; wins: number; losses: number;
   winner: string | null; how: string | null; deltaCents: number; raceSeconds: number;
-  banner: string | null; balanceBefore: number; forfeit: { stakeCents: number } | null;
+  banner: string | null; balanceBefore: number;
   events: { type: string }[];
   player: { best: number; gate: number };
   course: { id: string; start: number; finish: number };
@@ -125,7 +125,6 @@ test("a race won from the grid to the line pays the stake and a purse; a race lo
   await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.raceTest({ autopilot: { race: true, seed: "field:17" } }));
   const grid = await startRace(page, "Ferry Building to Marina Boulevard");
   expect(grid.race).toMatchObject({ phase: "grid", raceId: 1, course: { id: "opening" }, balanceBefore: 0 });
-  expect(grid.race.forfeit, "the stake is on the table from the grid").toMatchObject({ stakeCents: STAKE_CENTS });
 
   const go = await runUntil(page, ["racing"], 60);
   expect(go.race.events.map((e) => e.type)).toEqual(expect.arrayContaining(["accept", "grid", "honk", "go"]));
@@ -188,7 +187,7 @@ test("a race won from the grid to the line pays the stake and a purse; a race lo
   await expect.poll(async () => raceMoney((await snapshot(page)).wallet), { timeout: 60_000 }).toBe(wallet2);
   await expect(page.locator("#race-card")).toBeVisible({ timeout: 60_000 });
   await expect(page.locator("#race-card-title")).toHaveText("24th OF 24");
-  await expect(page.locator("#race-card-text")).toHaveText("Fisherman's Wharf sprint. Level 4. You pay $1,000.");
+  await expect(page.locator("#race-card-text")).toHaveText("Fisherman's Wharf sprint. Level 5. You pay $1,000.");
   // (the Balance row is the whole wallet, the loops' lines too: read with it in one look)
   const card = await page.locator("#race-card-lines > div").evaluateAll((divs) => ({
     rows: divs.map((d) => [d.querySelector("span")!.textContent, d.querySelector("b")!.textContent]),
@@ -200,8 +199,7 @@ test("a race won from the grid to the line pays the stake and a purse; a race lo
   expect(card.rows.map(([k]) => k), "a ladder race has no purse row").not.toContain("Purse");
 
   // The card goes by itself; the stake was taken once and nothing else moved.
-  const after2 = await runUntil(page, ["idle"], 30);
-  expect(after2.race.forfeit).toBeNull();
+  await runUntil(page, ["idle"], 30);
   await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.advance(300));
   const end = (await snapshot(page)).wallet;
   expect(raceMoney(end)).toBe(wallet2);

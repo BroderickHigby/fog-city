@@ -1,4 +1,4 @@
-// The city map (L): the pause map of an open-world game (owner, 2026-12-03: "this should look like Grand Theft
+// The city map (M, L, or a press on the small map): the pause map of an open-world game (owner, 2026-12-03: "this should look like Grand Theft
 // Auto ... and you should be able to click to make your car go exactly where you need to or where things are").
 // The whole city from the game's own data (land and water, parks, blocks, every street by class, street names up
 // close), district names, landmarks, an icon for each thing to do, the player as an arrow that turns with the car,
@@ -91,8 +91,14 @@ export const MAP_CSS = `
 #pg-map .sel .kick{color:var(--k,${MAP_INK.route});font:700 11px system-ui;text-transform:uppercase;letter-spacing:.14em}
 #pg-map .sel .name{font:800 19px/1.15 system-ui;margin:2px 26px 4px 0}#pg-map .sel p{margin:0 0 6px;color:#c8d2da;font-size:13px}
 #pg-map .sel .meta{display:flex;flex-wrap:wrap;gap:2px 12px;color:#9fb0bd;font-size:12.5px;margin-bottom:10px}#pg-map .sel .meta b{color:#eef2f5}
-#pg-map .sel .row{display:flex;flex-wrap:wrap;gap:8px}#pg-map .sel .row button{flex:1;padding:7px 10px!important;font-size:13px!important}
-#pg-map .sel .row button.drive{flex-basis:100%;background:${MAP_INK.route}!important;color:#fff!important;font-weight:700!important}
+/* (one big button that begins, two equal smaller ones below it; a place with nothing to begin: "Jump there" is the big one) */
+#pg-map .sel .row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#pg-map .sel .row button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:5px 6px;border-color:#465360;background:#232f3a;font-weight:600;white-space:nowrap}
+#pg-map .sel .row button:hover{border-color:#f7c774}
+#pg-map .sel .row button.main{grid-column:1/-1;min-height:52px;gap:10px;border-color:#f7c774;background:#f7c774;color:#16272b;font-size:18px;font-weight:800}
+#pg-map .sel .row button.main:hover{background:#ffdb9a}
+#pg-map .sel .row button.main + button:last-child{grid-column:1/-1}
+#pg-map .sel .row svg{flex:none;width:19px;height:19px}
 #pg-map .sel button.clear{position:absolute;right:0;top:0;width:40px;height:40px;padding:0!important;border:0!important;background:none!important;color:#9fb0bd!important;font:700 19px/1 system-ui!important}
 #pg-map .sel button.clear:hover{color:#fff!important}
 #pg-map .item{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:8px;font-size:13px;cursor:pointer}
@@ -114,6 +120,7 @@ export const MAP_CSS = `
   #pg-map .bar .close,#pg-map .side .item,#pg-map .legend button,#pg-map .sel .row button,#pg-map summary{min-height:44px}
   #pg-map summary{line-height:22px}
   #pg-map .sel button.clear{width:44px;height:44px}
+  #pg-map .sel .row button:not(.main){gap:5px;padding:5px 2px;font-size:13px}
   #pg-map .stage .tools button{width:44px;height:44px}#pg-map .tools .zoom,#pg-map>.hints{display:none}
 }
 @media (pointer:coarse) and (max-height:480px),(pointer:coarse) and (max-width:460px){#pg-map .sel{position:relative;top:0;box-shadow:none}}
@@ -121,12 +128,20 @@ export const MAP_CSS = `
 `;
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+/** The signs on the picked place's buttons: begin, land there, a steering wheel. */
+const sign = (inner) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+const SIGNS = {
+  start: sign('<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>'),
+  jump: sign('<path d="M3 15C4 3 16 2 17.5 13.5"/><path d="M12.8 10.2l4.8 4.6 3.6-5.6"/><path d="M12 21h10"/>'),
+  drive: sign('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2"/><path d="M3.4 10.5l6.5 1M20.6 10.5l-6.5 1M12 14.2V21"/>'),
+};
 
 /**
  * opts: host (the element the map goes in), geography { world, roads, boundary, districts }, list (the challenges),
  * kinds, districts (the playground's, with their sights), landmarks [{ name, x, z }], bests,
  * player() -> { x, z, heading } | null, waypoint() -> { x, z, name, id, route, s } | null,
- * describe(challenge) -> the goal line, pick({ id } | { x, z }) (set the waypoint), clear(), start(id), jump() (Jump there), drive(), closed().
+ * describe(challenge) -> the goal line, pick({ id } | { x, z }) (set the waypoint), clear(), and the picked place's buttons: start(id) (Start now),
+ * jump() (Jump there), drive() (Drive there); closed().
  */
 export function createCityMap(opts) {
   const { host, geography, list, kinds, landmarks, bests } = opts;
@@ -549,12 +564,12 @@ export function createCityMap(opts) {
     if (c) meta.append(el('span', { textContent: opts.describe(c) }));
     if (best) meta.append(el('span', { textContent: `Best ${best.score}${best.medal ? ' · ' + best.medal : ''}` }));
     const row = el('div', { className: 'row' });
-    const button = (className, text, title, fn) => { const b = el('button', { className, textContent: text, title }); b.onclick = fn; row.append(b); };
-    if (opts.drive) button('drive', 'Drive me there', 'The cab drives itself there, stopping for lights and traffic. Steer, brake or press the pedal to take the wheel back.', () => opts.drive());
-    if (c) button('go', 'Start now', 'Start it from here', () => opts.start(c.id));
-    button('jump', 'Jump there', 'Put the cab on this street now', () => opts.jump?.());
+    const button = (kind, className, text, title, fn) => { const b = el('button', { className, title }); b.innerHTML = SIGNS[kind]; b.append(text); b.onclick = fn; row.append(b); };
+    if (c) button('start', 'go main', 'Start now', 'Go there and start it', () => opts.start(c.id));
+    button('jump', c ? 'jump' : 'jump main', 'Jump there', 'Put your car there now', () => opts.jump?.());
+    if (opts.drive) button('drive', 'drive', 'Drive there', 'The car drives itself there. Steer or brake to take over.', () => opts.drive());
     const clear = el('button', { className: 'clear', textContent: '×', title: 'Clear the waypoint', ariaLabel: 'Clear the waypoint' }); clear.onclick = () => opts.clear();
-    selBox.append(el('div', { className: 'kick', textContent: c ? kinds[c.kind].label : 'Waypoint' }), el('div', { className: 'name', textContent: c ? c.name : wp.name }));
+    selBox.append(el('div', { className: 'kick', textContent: c ? kinds[c.kind].label : 'Your goal' }), el('div', { className: 'name', textContent: c ? c.name : wp.name }));
     if (c) selBox.append(el('p', { textContent: c.line }));
     selBox.append(meta, row, clear);
   }
@@ -579,7 +594,7 @@ export function createCityMap(opts) {
 
   function build() {
     panel = el('div', { id: 'pg-map', role: 'dialog', ariaLabel: 'City map' });
-    const close = el('button', { className: 'close' }); close.append('Close', el('kbd', { textContent: 'L' })); close.onclick = () => api.close();
+    const close = el('button', { className: 'close' }); close.append('Close', el('kbd', { textContent: 'M' })); close.onclick = () => api.close();
     const bar = el('div', { className: 'bar' }, el('h2', { textContent: 'Map' }), el('div', { className: 'tally', textContent: medalsWon(bests.tally()) }), close);
     canvas = el('canvas', { ariaLabel: 'Map of the city: click to set a waypoint' });
     g = canvas.getContext('2d');
@@ -604,7 +619,7 @@ export function createCityMap(opts) {
     });
     side.append(selBox, ...now, nearBox, fold('All places', ...rest, ...districts), fold('Show on the map', legendBox()));
     const hints = el('div', { className: 'hints' });
-    for (const [k2, text] of [['Click', 'go here'], ['Double-click', 'jump there'], ['Right-click', 'clear']])
+    for (const [k2, text] of [['Click', 'set your goal'], ['Double-click', 'jump there'], ['Right-click', 'clear']])
       hints.append(el('span', {}, el('b', { textContent: k2 }), text));
     panel.append(bar, stage, side, hints);
     host.append(panel);
@@ -632,7 +647,7 @@ export function createCityMap(opts) {
     for (const [kind, kd] of Object.entries(kinds)) toggle(kind, 'Show or hide ' + (kd.plural ?? kd.label.toLowerCase() + 's'), pinCanvas(kd), kd.label);
     const key = (draw, text) => { const c = el('canvas'), i = el('i', {}, c); c.width = c.height = 44; c.style.width = c.style.height = '22px'; const k2 = c.getContext('2d'); k2.translate(22, 22); draw(k2); legend.append(el('div', { className: 'key' }, i, text)); };
     key((c) => { c.beginPath(); c.moveTo(0, -16); c.lineTo(11, 12); c.lineTo(0, 6); c.lineTo(-11, 12); c.closePath(); c.fillStyle = '#fff'; c.fill(); }, 'You');
-    key((c) => { c.beginPath(); c.arc(0, 0, 11, 0, Math.PI * 2); c.fillStyle = MAP_INK.route; c.fill(); c.lineWidth = 4; c.strokeStyle = '#fff'; c.stroke(); }, 'Waypoint');
+    key((c) => { c.beginPath(); c.arc(0, 0, 11, 0, Math.PI * 2); c.fillStyle = MAP_INK.route; c.fill(); c.lineWidth = 4; c.strokeStyle = '#fff'; c.stroke(); }, 'Your goal');
     key((c) => { c.beginPath(); c.moveTo(0, -14); c.lineTo(10, 11); c.lineTo(0, 5); c.lineTo(-10, 11); c.closePath(); c.fillStyle = ONLINE_INK; c.fill(); }, 'Other drivers online');
     key((c) => { c.scale(15, 15); c.fillStyle = '#ffe9a8'; ICONS.landmark(c); }, 'Landmark');
     key((c) => { c.beginPath(); c.arc(0, 0, 12, 0, Math.PI * 2); c.fillStyle = '#39414a'; c.fill(); c.lineWidth = 5; c.strokeStyle = MEDAL.gold; c.stroke(); }, 'Medal won');
