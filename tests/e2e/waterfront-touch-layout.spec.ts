@@ -385,7 +385,7 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
   // landscape phone and a tablet, where the desktop race panel used to overflow.
   for (const [width, height, top, side, bottom] of [
     [320, 540, 0, 0, 0], [320, 568, 0, 0, 0], [390, 844, 47, 0, 34], [480, 320, 0, 0, 0], [510, 320, 0, 0, 0],
-    [568, 320, 0, 0, 0], [667, 375, 0, 0, 0], [844, 390, 0, 47, 21], [740, 490, 0, 0, 0], [768, 1024, 24, 0, 20],
+    [568, 320, 0, 0, 0], [667, 375, 0, 0, 0], [844, 390, 0, 47, 21], [740, 490, 0, 0, 0], [768, 1024, 24, 0, 20], [1180, 820, 24, 0, 20],
   ] as const) {
     await page.setViewportSize({ width, height });
     await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top, left: side, right: side, bottom } });
@@ -398,6 +398,7 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
       el("race-gap").textContent = "▲ Wes Pemberton 0.2\u00a0s · ▼ Juno Reyes 0.1\u00a0s";
       el("race-clock").textContent = "0:08.2 · 2.9 mi to go";
       el("direction").textContent = "TO MARINA BLVD";
+      el("earnings").textContent = "$12,345.67";
     });
     const phases = ["countdown", "expanded", "go", "challenge", "parting", "rival", "turn", "recovery", "radio", "exit"] as const;
     for (const withGhost of [false, true]) for (const phase of phases) {
@@ -443,7 +444,7 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
       if (phase === "radio" || phase === "exit") await showMarinaRadio(page);
       const label = width + " × " + height + " " + phase + (withGhost ? " with ghost" : "");
       const issues = await page.evaluate(() => {
-        const selectors = ["#hud nav", "#navcard", "#race-status", "#race-standings", "#race-caption", "#sticky-toast",
+        const selectors = ["#hud nav", ".shift-meter", "#navcard", "#race-status", "#race-standings", "#race-caption", "#sticky-toast",
           "#race-turn", "#race-recovery", "#race-count", "#notice", "#race-nos-hint", "#race-pay", "#meter", "#caption-toggle", "#bayfm-line",
           "#lively-caption:not(:empty)", "#touch-interact", "#touch button", "#touch .thumbstick"];
         const items = [...document.querySelectorAll(selectors.join(","))].map(el => ({
@@ -476,6 +477,7 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
       });
       expect(issues, label).toEqual([]);
       await expect(page.locator("#race-status")).toBeVisible();
+      await expect(page.locator("#earnings"), "the money stays at the top in a race").toBeVisible();
       if (phase === "parting") await expect(page.locator("#lively-caption")).toBeVisible();
       if (countdown) await expect(page.locator("#notice")).toBeVisible();
       if (countdown || phase === "go") await expect(page.locator("#race-count")).toBeVisible();

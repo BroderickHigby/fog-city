@@ -14,7 +14,6 @@
 // Bay Street is 14.5 m wide here, not 18 m as in the full game (phone-bay-street.mjs).
 // --check writes nothing and fails when a committed file is not what the city gives now.
 import fs from 'node:fs';
-import { useStations } from '../../waterfront/road-level/index.mjs';
 import { fileURLToPath } from 'node:url';
 import { loadWorld, waterfrontCurbs } from '../../waterfront/world.mjs';
 import { buildItinerary } from '../../waterfront/route.mjs';
@@ -37,13 +36,9 @@ const round = (value, places) => Number(value.toFixed(places)) || 0;
 
 /** The finished city, read from the files on disk. */
 export function loadCity() {
-  // (this game keeps the surveyed ground with its own race grade: its files have no room for the city's level streets)
-  useStations('');
   return loadWorld(async url => {
-    const file = String(url).split('tiles/sf/').at(-1), bytes = fs.readFileSync(new URL(file, CITY));
-    // (the city's own Bay Street correction, street-widths.mjs, stays out: phone-bay-street.mjs makes this game's, from the survey's 18 m)
-    const own = ['roads.json', 'street-markings.json', 'street-furniture.json', 'street-signs.json'].includes(file) ? { surveyWidths: true } : {};
-    return { ok: true, status: 200, json: async () => { const data = JSON.parse(bytes); return Array.isArray(data) ? data : Object.assign(data, own); }, arrayBuffer: async () => new Uint8Array(bytes).buffer };
+    const bytes = fs.readFileSync(new URL(String(url).split('tiles/sf/').at(-1), CITY));
+    return { ok: true, status: 200, json: async () => JSON.parse(bytes), arrayBuffer: async () => new Uint8Array(bytes).buffer };
   });
 }
 

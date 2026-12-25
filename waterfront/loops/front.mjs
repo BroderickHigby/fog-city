@@ -62,6 +62,8 @@ const is = (id, has, flag) => { const i = placeOf(id, has); return i >= 0 && Boo
 export const handsOn = (id, has) => is(id, has, 'hands');
 /** Is it something the player took up, going on or just over? */
 export const goesOn = (id, has) => is(id, has, 'on');
+/** Is it the offer of something right here, with a button that key Y (the controller's X) presses? */
+export const offersHere = (id, has) => { const i = placeOf(id, has); return i >= 0 && CARDS[i].offer === 'here'; };
 /** Does the card at place `i` of the list wait now? `quiet`: the minute after a game; `talk`: somebody is talking. */
 const waits = (i, quiet, talk) => i >= 0 && Boolean(CARDS[i].offer) && (talk || (quiet && CARDS[i].offer !== 'here'));
 

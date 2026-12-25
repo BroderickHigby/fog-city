@@ -10,10 +10,10 @@
 export const CALIFORNIA_GRADE = Object.freeze({
   // (the sidewalks keep the street's grade, as in hills.mjs)
   kerb: 3,
-  // [from, to, sigma]: the foot of the climb at Hyde St, softer
-  crests: Object.freeze([Object.freeze([1440, 1500, 22])]),
+  // [from, to, sigma]: the foot of the climb at Hyde St and the edge past it, softer
+  crests: Object.freeze([Object.freeze([1440, 1500, 22]), Object.freeze([1725, 1780, 22])]),
   // [s, half, ramp]: Franklin, Mason, Powell, Stockton, Grant and Kearny, level for `half` m either side
-  tables: Object.freeze([[880, 8, 16], [2054, 7, 18], [2200, 14, 8], [2348, 7, 18], [2489, 7, 18], [2624, 7, 18]].map((t) => Object.freeze(t))),
+  tables: Object.freeze([[880, 7, 18], [2054, 7, 18], [2200, 14, 8], [2348, 7, 18], [2489, 7, 18], [2624, 7, 18]].map((t) => Object.freeze(t))),
 });
 
 /** The jumps, by route metre (the lip): the drivers plan no braking in the air (courses.mjs airSpans).

@@ -100,3 +100,21 @@ test('a note that a card covers before it could be read comes again; one that wa
   assert.equal(m.tick(20, { covered: true }), null);
   assert.equal(m.size(), 0);
 });
+
+test('a note goes when the player has done what it says, from the screen and from the waiting list', () => {
+  // (a delivery: "stop at the light" stood five seconds before the button that starts it, with the car at the light)
+  const q = createNoteQueue();
+  q.push({ title: 'Delivery: stop at the light', key: 'near' }, 0);
+  q.push({ title: 'Relic found', key: 'relic' }, 1);
+  assert.equal(q.tick(2).title, 'Delivery: stop at the light');
+  q.drop('near');
+  assert.equal(q.current(), null);
+  assert.equal(q.tick(3).title, 'Relic found', 'the next one has the place at once');
+  q.push({ title: 'Delivery: stop at the light', key: 'near' }, 4);
+  q.drop('near'); q.drop('nothing with this key');
+  assert.equal(q.size(), 0);
+  assert.equal(q.tick(5).title, 'Relic found', 'the others stay');
+  q.push({ title: 'No key' }, 6);
+  q.drop(undefined);
+  assert.equal(q.size(), 1, 'a note with no key is nobody\u2019s to drop');
+});

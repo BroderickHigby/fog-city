@@ -7,7 +7,7 @@ const waypoints=[[-6.2,7.4],[-6.35,4.65],[-5.30,2.17],[-3.2,.55],[-1.25,-.16],
 const route=waypoints.map(([u,v])=>hutPoint(u,v));
 const closed=0, fullyOpen=Math.PI*.492;
 export function shopVisitor(ground,doorView) {
-  const visitor={id:760210,type:'walker',x:route[0][0],z:route[0][1],v:0,heading:0,tote:true,knockable:true};
+  const visitor={id:760210,type:'walker',x:route[0][0],z:route[0][1],v:0,heading:0,tote:true};
   let index=1,direction=1,pause=1.5,angle=closed,hold=0,visits=0,phase='approaching',active=false;
   const latch=shopLeaf(0,.5);
   function nearLeaf(point,r){return point&&Math.hypot(point.x-latch[0],point.z-latch[1])<r;}
@@ -23,7 +23,6 @@ export function shopVisitor(ground,doorView) {
       else if(direction===-1&&index===0){direction=1;index=1;pause=3.6;phase='outside';visits++;}
       else index+=direction;
     };
-    if(visitor.fall)return [visitor]; // (promenade/tumble.mjs brings them back)
     if(pause>0)pause=Math.max(0,pause-dt);
     else {
       const [tx,tz]=route[index],dx=tx-visitor.x,dz=tz-visitor.z,dist=Math.hypot(dx,dz);

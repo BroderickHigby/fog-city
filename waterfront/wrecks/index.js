@@ -84,8 +84,9 @@ export function createWrecks(scene, { floor, blocked, people, other = () => null
   }
   return {
     /** One tick, after the player's car step. `body`: his car's drawn body (its dents and paint). `calm`: no slow motion (online).
-     * `empty`: the driver jumped out and the car rolls on alone: it bends, but nobody waits to be put back. */
-    step({ before, advanced, contacts, body, empty = false, suspension = null, dt, calm = false }) {
+     * `empty`: the driver jumped out and the car rolls on alone: it bends, but nobody waits to be put back.
+     * `someone`: a person on foot stands at the car and holds it. That is never a crash. */
+    step({ before, advanced, contacts, body, empty = false, suspension = null, dt, calm = false, someone = false }) {
       now += dt;
       parts.step(dt);
       const c = carOf(body);
@@ -93,7 +94,7 @@ export function createWrecks(scene, { floor, blocked, people, other = () => null
       if (c?.dents.list.length && Math.hypot(advanced.x - before.x, advanced.z - before.z) > MOVED) mend(c);
       // (the change in his speed too: the sim counts no second hit within half a second, a wall behind a tree is one, and so
       // is a wall met in the same tick as a bin or a bump into someone)
-      const speed = advanced.sinceContact === 0 ? Math.max(hitClosing(before, advanced, contacts), Math.hypot(...changeOf(before, advanced)) - TIRE_DV) : 0;
+      const speed = advanced.sinceContact === 0 ? Math.max(hitClosing(before, advanced, contacts), someone ? 0 : Math.hypot(...changeOf(before, advanced)) - TIRE_DV) : 0;
       const was = back.wrecked(), roll = suspension?.tumble?.body ?? null;
       if (c && !empty) back.step({ hit: speed, turned: roll?.turned ?? 0, speed: Math.hypot(advanced.speed, advanced.lateral ?? 0) + (roll && !(roll.lies > 0) ? 9 : 0), dt });
       const wreck = back.wrecked();

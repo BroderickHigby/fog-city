@@ -1,6 +1,7 @@
 import { MapAtlas, paintAtlasSteps } from '../src/ui/map-atlas.ts';
 import { pointInPolygon } from '../src/sim/world.ts';
 import { placeNames } from './map-names.mjs';
+import { localName } from './district-name/rules.mjs';
 import { streetAhead, streetHere } from './street-here.mjs';
 import coastSites from './landscape/surfaces.json' with { type: 'json' };
 import fortMason from './landscape/fort-mason/surfaces.json' with { type: 'json' };
@@ -132,7 +133,8 @@ export function createStreetMap({ world, roads, boundary, districts }, { now = (
     lastPlace = { x: car.x, z: car.z, place: district?.name ?? null };
     return lastPlace.place;
   }
-  const placeAt = (car) => districtAt(car) ?? 'San Francisco';
+  /** (in the words people here use: the city's own "Financial District/South Beach" is wider than the map card) */
+  const placeAt = (car) => localName(districtAt(car)) ?? 'San Francisco';
   /** The world's tiles changed (the full world after a start-area world: load-time/start-area.mjs). */
   function refresh() {
     atlas = new MapAtlas({ tiles: world.tiles, roads, boundary, districts });

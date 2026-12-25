@@ -78,7 +78,8 @@ export function createChase(camera, world) {
     return Infinity;
   }
   function follow(car, dt, reset = false, bodyLift = 0, look) {
-    if (reset || !ready) {
+    // (one height that is no number would stay in the view for good, and the sound of a footstep beside it stopped the game: it starts anew)
+    if (reset || !ready || !Number.isFinite(eyeHeight + yaw + camera.position.x + camera.position.y + camera.position.z)) {
       yaw = car.heading;
       eyeHeight = car.y;
       orbitYaw = 0;
@@ -138,9 +139,7 @@ export function createChase(camera, world) {
     room = Math.min(free, over < room ? Math.max(over, Math.min(room, back) - 9 * dt) : room + 3 * dt);
     if (room < Math.min(wall - 0.48, back)) wanted.copy(at(room));
     withCar = reset || !ready ? 0 : T.MathUtils.damp(withCar, close ? 1 : 0, close ? 14 : 3, dt);
-    // (in a tunnel the camera stays under the hill, and on a viaduct over the deck: World.level)
-    const under = meshGroundHeight(world, wanted.x, wanted.z);
-    wanted.y = Math.max(wanted.y, (world.level?.(wanted.x, wanted.z, car.y + 2, under) ?? under) + 0.55);
+    wanted.y = Math.max(wanted.y, meshGroundHeight(world, wanted.x, wanted.z) + 0.55);
     const aheadFor = (pitch) => (10.5 + on * (rig.fast ? 0.06 : 0.2) * Math.abs(car.speed)) * Math.max(0.25, Math.cos(pitch * 1.6));
     if (look?.subject) {
       const [right, height, rear] = look.subject;

@@ -1,22 +1,22 @@
 // Getting out while the car moves, joined to the game (main.js jumpOut): a step out that jogs on, or a dive that the
 // walker is moved by until the driver stands again (on-foot.js mount). README.md has the whole of it.
 //
-//   const bail = createBail({ walking, ground(x, z), tires(x, z), level(x, z, y, ground), audio })
+//   const bail = createBail({ walking, height(x, z), camera, audio })
 //   bail.leave(car, { halfWidth, roof, open (no roof), sill, shut (doors that cannot swing) }) -> { kind: 'step' | 'dive', foot, rider } or null: no room, or the car stands still
 import { DT } from '../../src/sim/contract.ts';
 import { makeFoot } from '../../src/sim/foot.ts';
 import { createRiderBody } from './body.js';
 import { createThuds } from './thuds.js';
-import { floorUnder, gapTo, thingsFrom } from './things.mjs';
+import { gapTo, thingsFrom } from './things.mjs';
 import { BAIL, beside, createDive, exitKind, throwWay, velocityOf, wayOut } from './bail.mjs';
 
-export function createBail({ walking, ground, tires, level, audio }) {
-  const body = createRiderBody(), height = floorUnder({ walk: (x, z, y) => walking.space.height(x, z, y), ground, tires, level });
+export function createBail({ walking, height, audio }) {
+  const body = createRiderBody();
   let dives = 0;
   function dive(car, { halfWidth, roof, open, sill, shut }, how = 'dive') {
     let own = car;
     const space = {
-      height, wall: walking.space.wall,
+      height: (x, z, y) => Math.max(walking.space.height(x, z, y), height(x, z)), wall: walking.space.wall,
       things: (p) => thingsFrom(walking.space.circles(p), p.y, Math.hypot(own.x - p.x, own.z - p.z) < 12 ? own : null),
     };
     const around = space.things(car).filter((t) => t.key !== 'taxi');

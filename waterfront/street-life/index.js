@@ -26,7 +26,6 @@ import { cleanRing } from '../city-air/roof-detail.mjs';
 import { EXCLUDED_IDS } from './excluded-ids.mjs';
 import { NORTH_BEACH_BOX, AIR_TREE_CLASSES } from '../city-air/trees.mjs';
 import { foliagePlacements } from '../../src/render/street-trees.ts';
-import { createTreeSeats } from '../street-fixes/tree-seats.mjs';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { SHOP_DAY_LEVEL, SHOP_INTERIOR_GLSL } from '../../src/render/shop-interior.ts';
 import { createRealCars, REAL_CAR_RANGE_M, REAL_CAR_MAX, realCarZone } from './real-cars.js';
@@ -180,11 +179,11 @@ export function createStreetLife(parent, options = {}) {
   parent.add(near.mesh, far.mesh);
   // Past the real models a kerb car wears its family's distance body (car-finish/distance-cars.js). The kit's plain
   // boxes only stand in until that file is here (and stay when it can not be had).
-  const carsPark = (options.parkedLevel ?? 1) > 0; // (no parked cars today: parked-share.mjs)
-  let plain = make(carsPark ? 3000 : 1, 'street-life:plain-cars', true, names.filter(isCar)), bodies = null, lengths = null;
+  const standing = (options.parkedLevel ?? 1) > 0; // (no parked cars today: parked-share.mjs)
+  let plain = make(standing ? 3000 : 1, 'street-life:plain-cars', true, names.filter(isCar)), bodies = null, lengths = null;
   parent.add(plain.mesh);
   let disposed = false, shade = null, shaded = 0;
-  (options.distanceBodies ?? (distanceCarsOn && carsPark ? distanceBodies() : Promise.resolve(null))).then((shapes) => {
+  (options.distanceBodies ?? (distanceCarsOn && standing ? distanceBodies() : Promise.resolve(null))).then((shapes) => {
     if (!shapes || disposed) return;
     const families = Object.values(REAL_CAR_MODELS);
     if (families.some((id) => !shapes.has(id + ':2'))) return;
@@ -207,9 +206,6 @@ export function createStreetLife(parent, options = {}) {
   const degree = new Map();
   for (const e of roads.edges ?? []) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
   const ground = options.ground ?? (() => 0);
-  /** What its trees stand on: the sidewalk where one is drawn. */
-  // (standing: from the sidewalks that are drawn now; seated: also from the ones still to come, which costs more)
-  const standing = options.standing ?? ground, seats = createTreeSeats(options.seated ?? standing, standing);
   const groundReady = options.groundReady ?? (() => true);
   let occupied = options.occupied ?? null;
   // Kerb cars keep out of buildings and off the water: the tile colliders (Map tileId -> { buildings }) give
@@ -465,10 +461,9 @@ export function createStreetLife(parent, options = {}) {
       if (Math.hypot(t.box[0] + 250 - cx, t.box[1] + 250 - cz) > TREE_RADIUS + 360) continue;
       for (const tr of t.trees) if (Math.hypot(tr[1] - cx, tr[2] - cz) < TREE_RADIUS) list.push(tr);
     }
-    const placements = foliagePlacements(list, AIR_TREE_CLASSES, seats.height);
+    const placements = foliagePlacements(list, AIR_TREE_CLASSES, ground);
     foliage.setPlacements('street-life', placements);
     shown.trees = placements.length;
-    seats.planted(list, cx, cz);
     treeX = cx; treeZ = cz; treesDirty = false;
   }
 
@@ -552,7 +547,6 @@ export function createStreetLife(parent, options = {}) {
         refresh(p.x, p.y, p.z);
         lastX = p.x; lastY = p.y; lastZ = p.z; dirty = false;
       }
-      if (!treesOff && seats.step(p.x, p.z)) treesDirty = true;
       if (!treesOff && (treesDirty || Math.hypot(p.x - treeX, p.z - treeZ) > TREE_STEP)) replant(p.x, p.z);
     },
     /** No parked car inside these circles ([{ x, z, r }], [] for none): a trailer shot's drive line. */

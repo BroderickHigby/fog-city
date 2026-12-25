@@ -45,13 +45,6 @@ function terrace(x, z, base) {
   return { y };
 }
 
-/** How much of the ground here is this place's own (1: all of it), for a grade that comes later (road-level/). */
-export function bryantShare(x, z) {
-  if (x < 116 || x > 377 || z < 1010 || z > 1280) return 0;
-  const q = project(bryantSections, stations, x, z), l = project(delanceySections, lowerStations, x, z), width = q.d < 0 ? 10 : 13;
-  return Math.max((1 - smoothstep(width, width + 7, Math.abs(q.d))) * (1 - smoothstep(0, 10, q.beyond)), (1 - smoothstep(4, 7, l.dist)) * (1 - smoothstep(0, 8, l.beyond)));
-}
-
 function offsetPoint(p, distance) {
   return [p.x + p.dz * distance, p.z - p.dx * distance];
 }

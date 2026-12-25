@@ -66,8 +66,15 @@ export function createNoteQueue() {
     return showing;
   }
 
+  /** The player has done what the notes with this key say, or it is no longer so: they go, from the screen too. */
+  function drop(key) {
+    if (!key) return;
+    waiting = waiting.filter((w) => w.key !== key);
+    if (showing?.key === key) dismiss();
+  }
+
   /** Take the note off the screen now (the player tapped it, or the HUD went away). */
   function dismiss() { showing = null; }
   const clear = () => { waiting = []; dismiss(); };
-  return { push, tick, dismiss, clear, size: () => waiting.length, current: () => showing };
+  return { push, tick, drop, dismiss, clear, size: () => waiting.length, current: () => showing };
 }

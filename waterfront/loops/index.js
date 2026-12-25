@@ -28,6 +28,7 @@
 //   ctx   = what main.js hands this file (below), plus:
 //             notes.note({...})     a short card on the HUD (hud-notes/): news in a few words, never how something works (that
 //                                   stands on the module's Career page)
+//             notes.drop(key)       that note goes: the player has done what it says, or it is no longer so
 //             emit(type, detail), on(fn, types?)   the game's events (game-events.mjs)
 //             state()               the state of the last frame (below)
 //             hud.slot(name, node, { order })      a place on the driving HUD: 'left', 'right' or 'chips' (hud.js)
@@ -36,6 +37,8 @@
 //             hud.onScreen(node)    does the player see it at this moment (no note over it)? For what a card says for a
 //                                   few seconds: they run only then. A card of something far away in the city makes an
 //                                   offer and goes (offer.mjs)
+//             hud.offering()        an offer that key Y takes stands on the screen (a challenge, a delivery ...): the key is
+//                                   its button's, so nobody else may answer it
 //             panel.open(sectionId?), panel.close(), panel.isOpen()   the Career panel (career/ owns it)
 //             storage               localStorage, or null in a private window: keep working without it
 //             claim(key, owner), release(key, owner), claimed(key)   one module says a thing is its own for now, so the
@@ -208,7 +211,7 @@ export function attachLoops(main) {
   };
   const release = (key, owner) => { if (claims.get(key) === owner) claims.delete(key); };
   const claimed = (key) => claims.get(key) ?? null;
-  const ctx = { ...main, params, storage: main.storage ?? null, notes: { note: say }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot, shows: hud.shows, onScreen: hud.onScreen }, panel,
+  const ctx = { ...main, params, storage: main.storage ?? null, notes: { note: say, drop: notes.drop }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot, shows: hud.shows, onScreen: hud.onScreen, offering: hud.offering }, panel,
     claim, release, claimed };
 
   attachNotes({

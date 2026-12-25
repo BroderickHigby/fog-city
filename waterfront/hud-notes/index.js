@@ -89,6 +89,7 @@ export function attachNotes({ busy: isBusy = () => false, covered = () => false,
 const api = Object.freeze({
   note,
   info: () => ({ showing: queue.current() ? { title: queue.current().title, line: queue.current().line, kind: queue.current().kind, count: queue.current().count } : null, waiting: queue.size() }),
+  drop: (key) => queue.drop(key),
   dismiss: () => queue.dismiss(),
   clear: () => queue.clear(),
 });

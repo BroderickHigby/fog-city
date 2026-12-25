@@ -18,7 +18,7 @@ const { route, marks } = hydeRoute(roads);
 const lip = lipMetre(marks);
 
 test('the crest is graded in the world: Hyde St level across Chestnut St, then the lip', () => {
-  // (the streets of road-level/ carry the crest; where one is missing, crest.mjs grades it)
+  assert.ok(world.hydeCrest && world.hydeCrest.changed > 20, 'graded samples: ' + world.hydeCrest?.changed);
   assert.ok(world.hydeCrest.maxRaise < 2.5 && world.hydeCrest.maxDrop > -2.5);
   const h = (u) => { const p = route.at(lip + u); return ground(p.x, p.z); };
   // (level over the crossing, about 1 in 3 down the first metres past the lip, the street's own grade on)

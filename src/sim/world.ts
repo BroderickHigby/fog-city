@@ -51,11 +51,6 @@ export interface TileCollider {
 export interface World {
   /** Optional authored walkable ground replacing an excavated heightfield beneath a visible site. */
   walkableGround?: (x: number, z: number) => number | undefined;
-  /**
-   * Optional second level where one road passes over another (a viaduct, a tunnel): the height a body
-   * with its feet at `feet` stands on at (x, z), given the ground's own height there.
-   */
-  level?: (x: number, z: number, feet: number, ground: number) => number;
   /** Shared deterministic approach phases for authored signalized intersections. */
   signals?: TrafficSignalControls;
   /** Immutable legal-parking rules; absence never grants parking permission. */
@@ -426,7 +421,6 @@ export function meshGroundRange(world: World, minX: number, minZ: number, maxX: 
  */
 export function surfaceHeight(world: World, x: number, z: number, feet: number): number {
   let h = world.walkableGround?.(x,z) ?? meshGroundHeight(world, x, z);
-  if (world.level) h = world.level(x, z, feet, h);
   const lim = feet + ROOF_STEP_M;
   if (lim <= h) return h;
   const key = cellKey(Math.floor(x / CELL), Math.floor(z / CELL));
@@ -570,8 +564,6 @@ export function circleBlocked(world: World, x: number, z: number, r: number): bo
         if (b.topY <= b.baseY) continue;
         // A deck or bridge high enough over the ground here: agents pass under it.
         if (b.underY !== undefined && b.underY - meshGroundHeight(world, x, z) >= UNDER_CLEARANCE_M) continue;
-        // The walls of a tunnel (World.level) under the street here.
-        if (world.level && b.topY <= meshGroundHeight(world, x, z)) continue;
         if (circleTouchesPolygon(x, z, r2, b.footprint)) return true;
       }
     }
@@ -676,7 +668,6 @@ export function segmentBlocked(world: World, ax: number, az: number, bx: number,
         const b = list[i]!;
         if (b.topY <= b.baseY || (band && !blocksBand(b, band.bottom, band.top))) continue;
         if (!band && b.underY !== undefined && b.underY - Math.max(meshGroundHeight(world, ax, az), meshGroundHeight(world, bx, bz)) >= UNDER_CLEARANCE_M) continue;
-        if (!band && world.level && b.topY <= Math.min(meshGroundHeight(world, ax, az), meshGroundHeight(world, bx, bz))) continue;
         if (pointInPolygon(ax, az, b.footprint) || pointInPolygon(bx, bz, b.footprint)) return true;
         const poly = b.footprint;
         for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {

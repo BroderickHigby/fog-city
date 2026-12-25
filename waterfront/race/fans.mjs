@@ -60,11 +60,7 @@ export function planFans(course, segments, blocked) {
         const atGate = s < start + 110 || s > finish - 90;
         if (!inGroup) inGroup = (atGate ? 6 : 3) + Math.floor(rand(seed, 2) * 5);
         at += 1.16 + .49 * rand(seed, 3);
-        if (--inGroup === 0) {
-          // (no pause empties the last 11 m of a walk: a long crossing may follow it)
-          const next = at + (atGate ? 3 : 7) + (atGate ? 4 : 13) * rand(seed, 4);
-          at = next > run.len - 2.5 && run.len - at > 11 ? run.len - 6.5 : next;
-        }
+        if (--inGroup === 0) at += (atGate ? 3 : 7) + (atGate ? 4 : 13) * rand(seed, 4);
         if (s < start - 28 || s > finish + 16 || Math.abs(d) < route.street(s).width / 2 + .42) continue;
         const y = stoneTopIn(run.segs, x, z);
         if (y == null || blocked(x, z, y)) continue;

@@ -8,14 +8,13 @@
 // head of seven lumps, about 5.5 to 6 m to the top as the photographs show; London planes clipped every
 // winter). People: 26 walkers drawn with the park-life figures (waterfront/park-life/figures.js), the
 // game's own walkers, on loops along the promenade, the grove walks and the lawn paths. They are
-// posed only while the eye is within WALK_M, and real bodies near the camera (park-life/near-crowd.js).
+// posed only while the eye is within WALK_M.
 import * as T from 'three';
 import { leafLook } from '../../src/render/leaf-look.ts';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Figures } from '../park-life/figures.js';
-import { createNearCrowd, crowdMember } from '../park-life/near-crowd.js';
-import { rand } from '../park-life/rig.mjs';
+import { Figures, lookFor } from '../park-life/figures.js';
+import { bodyDims, solvePose, rand } from '../park-life/rig.mjs';
 import { walk } from '../park-life/moves.mjs';
 
 export const WALK_M = 450;
@@ -217,10 +216,11 @@ export function createPlaza(root, extras) {
   });
   const people = Array.from({ length: WALKERS }, (_, i) => {
     const seed = (77003 + i * 7919) >>> 0;
-    const m = crowdMember(seed, { slot: i, height: 1.56 + 0.32 * rand(seed, 1), build: (rand(seed, 2) - 0.45) * 1.6 });
-    return { m, d: m.d, path: lens[i % lens.length], s: rand(seed, 3), v: 1.1 + 0.45 * rand(seed, 4), dir: rand(seed, 5) < 0.5 ? 1 : -1, ph: rand(seed, 6), lane: (rand(seed, 7) - 0.5) * 2.4 };
+    const d = bodyDims({ height: 1.56 + 0.32 * rand(seed, 1), build: (rand(seed, 2) - 0.45) * 1.6 });
+    const m = { kind: 'adult', seed, d };
+    return { m, d, look: lookFor(m), path: lens[i % lens.length], s: rand(seed, 3), v: 1.1 + 0.45 * rand(seed, 4), dir: rand(seed, 5) < 0.5 ? 1 : -1, ph: rand(seed, 6), lane: (rand(seed, 7) - 0.5) * 2.4 };
   });
-  let figures = null, crowd = null, last = null;
+  let figures = null;
 
   function at(path, s) {
     // s in metres; open paths ping-pong, loops wrap
@@ -236,19 +236,17 @@ export function createPlaza(root, extras) {
     return { x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t, dx, dz };
   }
 
-  function update(eye, t, night = 0, camera = null) {
+  function update(eye, t, night = 0) {
     const local = group.worldToLocal(new T.Vector3(eye.x, eye.y, eye.z));
     const d = Math.hypot(local.x, local.z + 140, Math.max(0, local.y - 40));
     const near = d < WALK_M;
-    if (!near) { if (figures && figures.group.visible) { figures.group.visible = false; crowd.rest(); } info.posed = false; return; }
+    if (!near) { if (figures) figures.group.visible = false; info.posed = false; return; }
     if (!figures) {
       figures = new Figures(WALKERS + 4);
-      figures.group.name = 'City Hall plaza walkers';
       group.add(figures.group);
-      crowd = createNearCrowd(group, figures);
     }
     figures.group.visible = true;
-    const walking = [];
+    figures.begin();
     // fewer people after dark
     const count = Math.round(WALKERS * (1 - 0.55 * night));
     for (let i = 0; i < count; i++) {
@@ -260,10 +258,9 @@ export function createPlaza(root, extras) {
       // the direction of travel: along the segment (at() turns it on the way back), times p.dir
       const h = Math.atan2(q.dx * p.dir, -q.dz * p.dir);
       const pose = walk(p.d, p.ph + t * p.v / (1.15 * p.d.H / 1.72));
-      walking.push(Object.assign(p, { wx: x, wy: y, wz: z, wh: h, pose }));
+      figures.person([x, y, z], h, solvePose(p.d, pose), p.d, p.look);
     }
-    crowd.draw(walking, camera, last === null ? 0 : Math.max(0, Math.min(0.5, t - last)));
-    last = t;
+    figures.end();
     info.walkers = count;
     info.posed = true;
   }

@@ -73,8 +73,6 @@ function rgb(hex){
   return [linear((v>>16&255)/255),linear((v>>8&255)/255),linear((v&255)/255)];
 }
 const STONE={top:rgb(CURB_COLORS.top),side:rgb(CURB_COLORS.side),seam:rgb(CURB_COLORS.seam)};
-/** How far the far end of a drawn end ramp (withEndRamps) is below the curb's top: it goes into the ground. */
-const RAMP_DROP=-.1-CURB_HEIGHT;
 /** Same rendered curb surface when the caller already owns a grid of candidate segments. */
 export function stoneTopIn(segments,x,z){
   let best=null;
@@ -85,8 +83,7 @@ export function stoneTopIn(segments,x,z){
       const t=Math.min(1,Math.max(0,t0));
       const nx=a.nx+(b.nx-a.nx)*t,nz=a.nz+(b.nz-a.nz)*t,u=(x-a.x-dx*t)*nx+(z-a.z-dz*t)*nz;
       if(u<0||u>seg.width)continue;
-      const y=(a.y+(a.outerY-a.y)*u/seg.width)*(1-t)+(b.y+(b.outerY-b.y)*u/seg.width)*t
-        +(seg.drop?CURB_HEIGHT+RAMP_DROP*(seg.drop==='a'?1-t:t):CURB_HEIGHT);
+      const y=(a.y+(a.outerY-a.y)*u/seg.width)*(1-t)+(b.y+(b.outerY-b.y)*u/seg.width)*t+CURB_HEIGHT;
       if(best===null||y>best)best=y;
     }
     return best;
@@ -107,7 +104,7 @@ export function curbGeometry(segments){
     const seg=segments[i],{a,b,width}=seg,start=i*12;
     const top=(seg.seam??i%6===0)?STONE.seam:STONE.top,side=STONE.side;
     for(const p of [a,b]){
-      const high=seg.drop&&p===seg[seg.drop]?CURB_HEIGHT+RAMP_DROP:CURB_HEIGHT;
+      const high=seg.drop&&p===seg[seg.drop]?-.1:CURB_HEIGHT;
       for(const [out,rise,color] of [[0,Math.min(0,high),side],[0,high,side],[0,high,STONE.top],[width,high,top],[width,high,side],[width,Math.min(0,high),side]]){
         positions[v++]=p.x+out*p.nx;positions[v++]=(out?p.outerY:p.y)+rise;positions[v++]=p.z+out*p.nz;
         colors[c++]=color[0];colors[c++]=color[1];colors[c++]=color[2];

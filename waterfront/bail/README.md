@@ -1,6 +1,6 @@
 # Out of a moving car
 
-F (E in another car, Y on a controller) gets the driver out at any speed. A standing car is still left through its door
+F (E in another car, Y or B on a controller) gets the driver out at any speed. A standing car is still left through its door
 (`../driver-door/`).
 
 | Speed | What happens |
@@ -27,9 +27,6 @@ standing (`riseKeys`, 1.25 s). Something in the way of the jump: the driver wait
 It moves the walker (`../on-foot.js` `mount`), so streaming, people and traffic go on as for a walk. Nobody on foot is
 touched and no injury is shown.
 
-The floor under the body is what a walker stands on or the street with its curbs, whichever is higher (`things.mjs` `floorUnder`).
-Where the highway goes through a hill or over a street it is the road at the body's own height, not the hill over the tunnel.
-
 **The empty car** keeps its own physics (`main.js`: `empty`): it coasts, then slows, hits what it meets, and is parked at
 rest. On its roof it is set on its wheels. In the bay it comes back on the nearest street. Below 7 mph the driver can hop
 back in. Taking another car stops it where it is.
@@ -40,5 +37,5 @@ Not on a streetcar or a cable car.
 
 Files: `bail.mjs` (pure: the choice, the side, the course of a dive, the empty car), `moves.mjs` (pure: the poses and the
 muscles), `ragdoll.mjs`, `points.mjs`, `things.mjs`, `body.js` (the drawn body), `index.js` (all of it joined to the game),
-`thuds.js`. Tests: `bail.spec-node.mjs`, `highway.spec-node.mjs` (tunnels and bridges), `tests/e2e/waterfront-moving-exit.spec.ts`. To see it without the game:
+`thuds.js`. Tests: `bail.spec-node.mjs`, `tests/e2e/waterfront-moving-exit.spec.ts`. To see it without the game:
 `node scripts/qa/waterfront/bail-lab/look.mjs [folder] [mph30 ...]` films it from outside.
