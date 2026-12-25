@@ -5,7 +5,7 @@
 // It plays each start of the built game as a visitor on a fast Mac does, lets the race's test driver go for `ride` seconds, and
 // notes every program that is drawn, with the state of the chip (program-list.page.js). The next build takes the file along.
 // About a minute and a half for each start, and 4 GB of memory for each of the --jobs. Without --starts all of them are played. With it, the others stay in the file as they are.
-// --into-site: also puts the lists into this site (its index.html must have none), for a test without a new build.
+// --into-site: also puts the lists into this site, for a test without a new build.
 //
 // When: after a change of many shaders. A program whose text the list does not have is made when the scene asks for it, as if
 // there were no list. window.__airPerf.info().shaderGate.made says how many were on it (met) and how many were not (other).
@@ -100,9 +100,8 @@ async function main() {
   console.log(`${path.relative(process.cwd(), HOME)}: ${Object.keys(all.starts).length} starts, ${all.programs.length} programs, ${all.texts.length} texts, ${all.states.length} states; ${kB(text)} kB, ${packed(text)} kB compressed`);
   for (const id of Object.keys(all.starts)) console.log(`  ${id}: ${all.starts[id].length - 1} programs, the photo waits for ${all.starts[id][0]}; ${packed(JSON.stringify(listOf(all, id)))} kB compressed`);
   if (!values['into-site']) return;
-  const home = path.join(dist, 'index.html'), html = await readFile(home, 'utf8');
-  if (html.split(PROGRAMS_PLACE + 'null;').length !== 2) throw Error('index.html has no place for the lists of programs, or has them already');
-  const names = JSON.stringify(await writeLists(all, dist));
-  await writeFile(home, html.replace(PROGRAMS_PLACE + 'null;', () => PROGRAMS_PLACE + names + ';'));
+  const home = path.join(dist, 'index.html'), html = await readFile(home, 'utf8'), from = html.indexOf(PROGRAMS_PLACE) + PROGRAMS_PLACE.length, to = html.indexOf(';', from);
+  if (from < PROGRAMS_PLACE.length || !/^(null|\{.*\})$/s.test(html.slice(from, to))) throw Error('index.html has no place for the lists of programs');
+  await writeFile(home, html.slice(0, from) + JSON.stringify(await writeLists(all, dist)) + html.slice(to));
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) await main();

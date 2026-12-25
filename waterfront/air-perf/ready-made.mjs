@@ -7,12 +7,15 @@
 //      have: a Mac makes the chip's own version of a program at that moment, one after the other in its graphics process, which
 //      has little else to do while the street is built. What the page asks this process waits for these versions, so nothing is
 //      asked and nothing drawn until the last ones are done;
-//   3. when three.js makes a program with the same texts, it gets this one (load-time/three-thrift.mjs asks take()).
-// A program that is not in the list, or whose turn has not come yet, is made as before. Nothing here changes a picture: each
-// state of the chip that is changed is put back.
+//   3. when three.js makes a program with the same texts, it gets this one (load-time/three-thrift.mjs asks take()). One whose turn
+//      has not come yet keeps its place in the row: for three it is then a program that is not linked yet. Somebody who misses it in
+//      the picture sends it at once (want()), and so does somebody who uses it all the same.
+// A program that is not in the list is made as before. Nothing here changes a picture: each state of the chip that is changed is
+// put back.
 
 import { AddEquation, AdditiveBlending, Color, CustomBlending, NoBlending, SubtractEquation, ZeroFactor } from 'three';
 import { readTexts } from '../load-time/program-list.mjs';
+import { STORED_PRICE, STORED_READS } from './first-draw-pace.mjs';
 
 /** While the page builds the street, so many programs are with the browser at once: work for its linkers until somebody comes by again. */
 export const AT_ONCE = 60;
@@ -52,24 +55,39 @@ const BINDING = { TEXTURE_2D: 'TEXTURE_BINDING_2D', TEXTURE_3D: 'TEXTURE_BINDING
  * msaa: the samples of the game's own picture here. putBack(): three.js sets the blending and the color mask of the chip again, as it has them in its own notes.
  */
 export function createReadyMade({ gl, programs, photo = programs.length, msaa = 4, onDrawn = () => {}, putBack = () => {}, stats = {}, now = () => performance.now() }) {
-  const rows = programs.map((p, i) => ({ ...p, awaited: i < photo, program: null, shaders: [], linked: false, drawn: false, user: null }));
+  const rows = programs.map((p, i) => ({ ...p, awaited: i < photo, program: null, shaders: [], sent: false, linked: false, drawn: false, user: null }));
   const known = new Map(); // vertex text -> pixel text -> the row
   for (const row of rows) (known.get(row.vertex) ?? known.set(row.vertex, new Map()).get(row.vertex)).set(row.pixel, row);
   let waiting = rows.slice(), sent = [], linked = [], over = false, draws = true, scale = 1;
   const boxes = new Map();
-  Object.assign(stats, { listed: rows.length, sent: 0, linked: 0, drawn: 0, met: 0, late: 0, other: 0, over: null });
+  Object.assign(stats, { listed: rows.length, photo: Math.min(photo, rows.length), sent: 0, linked: 0, drawn: 0, met: 0, early: 0, wanted: 0, other: 0, over: null, photoLinked: null, photoDrawn: null, went: [] });
   const byProgram = new Map();
 
-  function send(row) {
-    const program = gl.createProgram();
+  /** The browser's program with its texts. It has nothing to do for it yet. */
+  function prepare(row) {
+    row.program = gl.createProgram();
     for (const [kind, text] of [[gl.VERTEX_SHADER, row.vertex], [gl.FRAGMENT_SHADER, row.pixel]]) {
       const shader = gl.createShader(kind);
-      gl.shaderSource(shader, text); gl.compileShader(shader); gl.attachShader(program, shader);
+      gl.shaderSource(shader, text); gl.attachShader(row.program, shader);
       row.shaders.push(shader);
     }
-    if (row.first) gl.bindAttribLocation(program, 0, row.first);
-    gl.linkProgram(program);
-    row.program = program; byProgram.set(program, row); sent.push(row); stats.sent++;
+    if (row.first) gl.bindAttribLocation(row.program, 0, row.first);
+    byProgram.set(row.program, row);
+  }
+  function send(row) {
+    if (!row.program) prepare(row);
+    for (const shader of row.shaders) gl.compileShader(shader);
+    gl.linkProgram(row.program);
+    row.sent = true; sent.push(row); stats.sent++;
+  }
+  /** Before its turn. */
+  function sendNow(row) { waiting = waiting.filter((r) => r !== row); stats.wanted++; send(row); }
+  /** How fast it goes here, for a measurement: [ms, linked, drawn] with every 25th one, and when the photo's part was ready. */
+  function noteTimes() {
+    const t = Math.round(now());
+    if (stats.linked >= 25 * (stats.went.length + 1)) stats.went.push([t, stats.linked, stats.drawn]);
+    if (stats.photoLinked === null && !waiting.some((row) => row.awaited) && !sent.some((row) => row.awaited)) stats.photoLinked = t;
+    if (stats.photoLinked !== null && stats.photoDrawn === null && !linked.some((row) => row.awaited)) stats.photoDrawn = t;
   }
 
   /** The picture that a state draws into, or null: this chip has no such one. */
@@ -181,20 +199,23 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
 
   // Has the graphics process done what it got from here? A fence says so, but its answer only changes from one task of the page to
   // the next, and building the street has tasks of a second and more: inside one of them a guess has to do.
-  let fence = null, freeAt = 0;
-  function setFence(ms) {
-    if (fence) gl.deleteSync(fence);
+  let fence = null, freeAt = 0, since = 0, behind = 0, cheap = 0; // (behind: programs drawn before the fence, set at `since`; cheap: those that cost nothing)
+  function setFence(drawn, texts) {
+    if (fence) gl.deleteSync(fence); else { since = now(); behind = 0; }
     fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
-    freeAt = Math.max(now(), freeAt) + ms * scale;
+    freeAt = Math.max(now(), freeAt) + (drawn * DRAW_MS + texts * SEND_MS) * scale;
+    behind += drawn;
   }
   function busy(guess) {
     if (!fence) return false;
     if (!gl.isContextLost() && gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) return !guess || now() < freeAt;
+    if (now() - since < behind * STORED_PRICE) cheap += behind;
     gl.deleteSync(fence); fence = null; freeAt = 0;
     return false;
   }
   const gone = (row) => row.user !== null && row.user.program === undefined; // (three let it go with its last material)
-  function stop(why) { over = true; stats.over = why; waiting = []; }
+  // (what three has got from here already is made in any case)
+  function stop(why) { over = true; stats.over = why; const left = waiting; waiting = []; for (const row of left) if (row.user && !gone(row)) send(row); }
   return {
     stats,
     /** three.js makes a program with these texts: this one, or undefined. `first`: the name that it binds to place 0. */
@@ -205,12 +226,31 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
         return undefined;
       }
       known.get(vertex).delete(pixel);
-      if (!row.program) { stats.late++; waiting = waiting.filter((r) => r !== row); return undefined; } // (its turn did not come: three makes it now)
       stats.met++;
+      if (!row.program) { stats.early++; prepare(row); }
       return row;
     },
-    /** three's own object for a program of this list. True: it was drawn already. */
-    adopt(p) { const row = byProgram.get(p.program); if (!row) return false; row.user = p; return row.drawn; },
+    /** three's own object for a program of this list. True: it was drawn already. Undefined: it is not on the list. */
+    adopt(p) {
+      const row = byProgram.get(p.program);
+      if (!row) return undefined;
+      row.user = p;
+      if (row.sent) return row.drawn;
+      // (the browser would say of a program that was never linked that it has nothing more to do for it)
+      for (const name of ['getUniforms', 'getAttributes', 'isReady']) {
+        const own = p[name], guard = p[name] = function () {
+          if (!row.sent && name === 'isReady') return false;
+          if (!row.sent) sendNow(row);
+          if (p[name] === guard) p[name] = own;
+          return own.call(p);
+        };
+      }
+      return false;
+    },
+    /** Is this one of the list whose turn has not come? */
+    waits: (p) => byProgram.get(p.program)?.sent === false,
+    /** Somebody misses it: it goes now. */
+    want(p) { const row = byProgram.get(p.program); if (row && !row.sent) sendNow(row); },
     /**
      * Once in a while. most: so many programs may be with the browser. draws: so many may be drawn (0: the graphics process has
      * something else to do). used(p): three's program p was drawn by the game itself. guess: in the middle of a long task. Returns
@@ -219,12 +259,13 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     step({ most = AT_ONCE, draws: some = DRAWS, used = () => false, guess = false } = {}) {
       let asks = 0;
       sent = sent.filter((row) => {
+        if (gone(row)) return false;
         if (asks >= ASKS || (asks++, !gl.getProgramParameter(row.program, DONE))) return true;
         row.linked = true; stats.linked++; if (draws) linked.push(row);
         return false;
       });
       let texts = 0;
-      const more = () => { while (waiting.length && sent.length < most) { send(waiting.shift()); texts++; } };
+      const more = () => { while (waiting.length && sent.length < most) { const row = waiting.shift(); if (gone(row)) continue; send(row); texts++; } };
       const next = [];
       if (some && linked.length && !busy(guess)) {
         linked = linked.filter((row) => !gone(row) && !(row.user && used(row.user)));
@@ -236,9 +277,14 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
         more();
         for (const row of next) { draw(row); row.drawn = true; stats.drawn++; if (row.user) onDrawn(row.user); }
       }); else more();
-      if (next.length || texts) setFence(next.length * DRAW_MS + texts * SEND_MS);
+      if (next.length || texts) setFence(next.length, texts);
+      noteTimes();
       return next.length;
     },
+    /** Do its texts fit this browser? */
+    get fits() { return !over; },
+    /** The chip's versions are there from an earlier visit: so many draws cost nothing. */
+    get stored() { return cheap >= STORED_READS; },
     /** Programs of the list that are not made yet, and those that the photo waits for. */
     get left() { return waiting.length + sent.length + linked.length; },
     get awaited() { return [waiting, sent, linked].reduce((sum, list) => sum + list.filter((row) => row.awaited).length, 0); },
@@ -247,7 +293,7 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     /** What nobody asked for goes. */
     clear() {
       if (!over) stop('done');
-      for (const row of rows) if (row.program && !row.user) { gl.deleteProgram(row.program); for (const shader of row.shaders) gl.deleteShader(shader); row.program = null; }
+      for (const row of rows) if (row.program && !row.user) { gl.deleteProgram(row.program); for (const shader of row.shaders) gl.deleteShader(shader); byProgram.delete(row.program); row.program = null; }
       sent = sent.filter((row) => row.program); linked = linked.filter((row) => row.program); known.clear();
     },
   };
@@ -270,7 +316,7 @@ export function threeAgain({ state }) {
  * picture at this quality (the list was written with High's). Returns null, or what the shader gate goes on with:
  *   here      a promise: the list is in, or does not come in time. From then on three.js finds the programs that are made
  *   turn()    the first one goes out with the first turn. Another turn between two long pieces of the start: the next ones go
- *   follow()  the gate comes by from now on: step(), adopt(), onDrawn, left, awaited, shown(), stats (createReadyMade)
+ *   follow()  the gate comes by from now on: step(), adopt(), waits(), want(), onDrawn, fits, stored, left, awaited, shown(), stats (createReadyMade)
  */
 export function openReadyMade({ renderer, list, msaa, options = new URLSearchParams(location.search) }) {
   const gl = renderer.getContext();
@@ -279,8 +325,12 @@ export function openReadyMade({ renderer, list, msaa, options = new URLSearchPar
   let maker = null, begun = false, followed = false, open = true;
   const made = {
     onDrawn: () => {}, stats: { at: null },
-    adopt: (p) => maker?.adopt(p) ?? false,
+    adopt: (p) => maker?.adopt(p),
+    waits: (p) => maker?.waits(p) ?? false,
+    want(p) { maker?.want(p); },
     step: (how) => maker?.step(how) ?? 0,
+    get fits() { return maker?.fits ?? false; },
+    get stored() { return maker?.stored ?? false; },
     get left() { return maker ? maker.left : open ? 1 : 0; },
     get awaited() { return maker ? maker.awaited : open ? 1 : 0; },
     shown() { maker?.shown(); },

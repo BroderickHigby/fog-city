@@ -32,3 +32,10 @@ test('the programs stand in the order of their first draws, each once with all i
   assert.equal(list.states.length, 3);
   assert.equal(texts.length, 3);
 });
+
+test('what the picture showed comes first, then what was only made ready; the photo waits for what was seen until its time', () => {
+  const p = (pixel, at, asideAt) => ({ vertex: 'v', pixel, first: null, at, asideAt, states: [] });
+  const list = listPrograms([p('never', null, null), p('aside', null, 50), p('late', 900, 60), p('soon', 400, 40), p('now', 100, null), p('aside first', null, 20)], 500), texts = readTexts(list);
+  assert.deepEqual(list.programs.map(([, f]) => texts[f]), ['now', 'soon', 'late', 'aside first', 'aside']);
+  assert.equal(list.photo, 2);
+});

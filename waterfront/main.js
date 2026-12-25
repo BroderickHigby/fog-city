@@ -230,7 +230,7 @@ import { warmTreePictures } from './landscape/tree-cards.js';
 import { openReadyMade } from './air-perf/ready-made.mjs';
 import { openShaderGate } from './air-perf/shader-gate.js'; // (Air frame-rate watch, Medium wet mirror)
 import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
-import { AHEAD_MS, MADE_BY_MS, wayOf } from './air-perf/first-stretch.mjs';
+import { AHEAD_MS, MADE_BY_MS, SEEN_SOON_MS, wayOf } from './air-perf/first-stretch.mjs';
 import { landmarksInView } from './city/landmark-sight.mjs';
 import { createSight } from './air-perf/in-sight.mjs';
 import { createCurtain, CURTAIN, QUIET } from './menu-starts/curtain.mjs'; // (the picture in front of the game goes when the game is ready to be seen)
@@ -3703,9 +3703,10 @@ async function start() {
     const full = calm && airPhase.way && performance.now() - fullSince < FULL_WAIT_MS ? airPerf?.busyFull?.() ?? null : null;
     // On a first visit the browser still makes the programs of the drive then. Nobody sees its stops behind the picture, so the way
     // of the first half minute has its turn there as long as the start is young; what is left is made while the race counts.
-    const young = curtain.closed && performance.now() < madeBy && airPhase.way && airPerf?.makesPrograms?.();
+    const makes = curtain.closed && airPhase.way && airPerf?.makesPrograms?.(), young = makes && performance.now() < madeBy;
     if (young && calm && !full && !airPhase.ahead && !wayMade) goAhead(madeBy);
-    const along = young && (airPhase.ahead || airPerf.madeLeft() > 0) ? 'first stretch' : null;
+    const seenSoon = makes && performance.now() < madeBy + SEEN_SOON_MS && airPerf.madeLeft() > 0;
+    const along = seenSoon || (young && (airPhase.ahead || airPerf.madeLeft(true) > 0)) ? 'first stretch' : null;
     if (curtain.step(race.gridWaits() ?? (photoFades ? 'photo' : full ?? along ?? (cityReady ? null : worldReady.waitingFor ?? QUIET)), raw * 1000, curtain.closed && airPhase.leftOut?.lacks(camera) ? 'view' : null, curtain.closed ? arrived() : null)) showGame();
     airPhase.settling = readyHold && (curtain.building || (!cityReady && (mode === 'intro' || hopHeld)));
     if (mode === 'intro') {
@@ -3731,7 +3732,7 @@ async function start() {
           ' ms p95  ·  ' +
           renderer.info.render.calls +
           ' draws';
-        perf.title = renderer.getContext().getParameter(renderer.getContext().RENDERER);
+        perf.title = rendererName;
         lastStat = ms;
         intervals = [];
       }

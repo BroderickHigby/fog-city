@@ -124,18 +124,30 @@ test('three.js gets the program of the same texts, once, and hears whether it wa
   const a = made.take('v', 'a', 'position'), b = made.take('v', 'b', 'position'), pa = { name: 'a', program: a.program }, pb = { name: 'b', program: b.program };
   assert.equal(a.shaders.length, 2);
   assert.equal(made.take('v', 'a', 'position'), undefined);
-  assert.equal(made.adopt(pa), true); assert.equal(made.adopt(pb), false); assert.equal(made.adopt({ program: { kind: 'of the game' } }), false);
+  assert.equal(made.adopt(pa), true); assert.equal(made.adopt(pb), false); assert.equal(made.adopt({ program: { kind: 'of the game' } }), undefined);
   stage.done(); made.step({ draws: 1 });
   assert.deepEqual(heard, ['b']);
 });
 
-test('one whose turn has not come is made by three.js, and leaves the row', () => {
-  const { gl, log } = chip(), made = createReadyMade({ gl, programs: ['a', 'b', 'c'].map((n) => program(n)) });
+/** three's own object for a program: it asks the browser. */
+const threes = (gl, { program }) => ({ program, isReady: () => gl.getProgramParameter(program, DONE), getUniforms: () => 'uniforms', getAttributes: () => 'attributes' });
+
+test('one whose turn has not come keeps its place: for three.js it is not linked yet, and who misses it sends it at once', () => {
+  const { gl, log, link } = chip(), made = createReadyMade({ gl, programs: ['a', 'b', 'c', 'd', 'e'].map((n) => program(n)) });
   made.step({ most: 1 });
-  assert.equal(made.take('v', 'b', 'position'), undefined);
-  made.step({ most: 9 });
-  assert.deepEqual(of(log, 'link'), ['a', 'c']);
-  assert.equal(made.stats.late, 1);
+  const [c, d, e] = ['c', 'd', 'e'].map((n) => threes(gl, made.take('v', n, 'position')));
+  for (const p of [c, d, e]) assert.equal(made.adopt(p), false);
+  link('c', 'd', 'e'); // (a browser says of a program that nobody has asked it to link that it is done with it)
+  assert.deepEqual([c, d, e].map((p) => [made.waits(p), p.isReady()]), [[true, false], [true, false], [true, false]]);
+  made.want(d);
+  assert.deepEqual([of(log, 'link'), made.waits(d), d.isReady()], [['a', 'd'], false, true]);
+  assert.equal(e.getUniforms(), 'uniforms'); // (somebody uses it)
+  assert.deepEqual(of(log, 'link'), ['a', 'd', 'e']);
+  link('a'); made.step({ most: 9 });
+  assert.deepEqual(of(log, 'link'), ['a', 'd', 'e', 'b', 'c']);
+  assert.equal(c.isReady(), true);
+  assert.deepEqual([made.stats.early, made.stats.wanted, made.stats.met], [3, 2, 3]);
+  assert.equal(made.adopt({ program: { kind: 'of the game' } }), undefined);
 });
 
 test('one that the game has drawn, or let go, is not drawn again', () => {
@@ -147,13 +159,15 @@ test('one that the game has drawn, or let go, is not drawn again', () => {
   assert.deepEqual(of(log, 'draw'), ['c']);
 });
 
-test('a browser with other texts gets no more of them', () => {
+test('a browser with other texts gets no more of them, only what three.js has already', () => {
   const { gl, log } = chip(), made = createReadyMade({ gl, programs: Array.from({ length: 9 }, (_, i) => program(`p${i}`)) });
   made.step({ most: 2 });
+  made.adopt(threes(gl, made.take('v', 'p7', 'position')));
+  assert.equal(made.fits, true);
   for (let i = 0; i < ENOUGH; i++) made.take('v', `other ${i}`, 'position');
   made.step({ most: 9 });
-  assert.equal(of(log, 'link').length, 2);
-  assert.equal(made.stats.over, 'other texts');
+  assert.deepEqual(of(log, 'link'), ['p0', 'p1', 'p7']);
+  assert.deepEqual([made.stats.over, made.fits], ['other texts', false]);
 });
 
 test('at the end the programs go that nobody has asked for', () => {
@@ -197,4 +211,24 @@ test('the photo waits for the first ones only, and once the game shows, nothing 
   // (linked, not drawn: three gets it, and its first draw has its turn like any other)
   const row = made.take(program('d').vertex, program('d').pixel, 'position');
   assert.equal(made.adopt({ program: row.program }), false);
+});
+
+test('draws that cost nothing: the chip has its versions from an earlier visit', () => {
+  for (const [ms, stored] of [[4, true], [30, false]]) {
+    let t = 0;
+    const stage = chip(), names = Array.from({ length: 36 }, (_, i) => `p${i}`), made = createReadyMade({ gl: stage.gl, programs: names.map((n) => program(n)), now: () => t });
+    for (let i = 0; i < 8; i++) { made.step(); stage.link(...names); t += 12 * ms; stage.done(); }
+    assert.deepEqual([made.stats.drawn, made.stored], [36, stored], `${ms} ms each`);
+  }
+});
+
+test('it says when the photo had what it waits for, and how fast the others went', () => {
+  let t = 0;
+  const stage = chip(), names = Array.from({ length: 30 }, (_, i) => `p${i}`), made = createReadyMade({ gl: stage.gl, programs: names.map((n) => program(n)), photo: 10, now: () => t });
+  const next = (...linked) => { t += 100; stage.link(...linked); stage.done(); made.step({ draws: 20 }); };
+  next(); next(...names.slice(0, 5)); next(...names.slice(5, 10));
+  assert.deepEqual([made.stats.photoLinked, made.stats.photoDrawn], [300, 300]);
+  next(...names.slice(10)); next(); next();
+  assert.deepEqual(made.stats.went, [[500, 30, 30]]); // (twelve questions in one go)
+  assert.equal(made.stats.photo, 10);
 });

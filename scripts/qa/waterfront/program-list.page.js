@@ -21,7 +21,7 @@
   wrap('createShader', (native) => function (kind) { const shader = native.call(this, kind); if (shader) kinds.set(shader, kind); return shader; });
   wrap('shaderSource', (native) => function (shader, text) { texts.set(shader, text); return native.call(this, shader, text); });
   wrap('attachShader', (native) => function (program, shader) {
-    const p = programs.get(program) ?? programs.set(program, { vertex: '', pixel: '', first: null, at: null, states: [], keys: new Set() }).get(program);
+    const p = programs.get(program) ?? programs.set(program, { vertex: '', pixel: '', first: null, at: null, asideAt: null, states: [], keys: new Set() }).get(program);
     p[kinds.get(shader) === this.VERTEX_SHADER ? 'vertex' : 'pixel'] = texts.get(shader) ?? '';
     return native.call(this, program, shader);
   });
@@ -75,7 +75,8 @@
   function see(gl, mode) {
     const chip = chipOf(gl), p = programs.get(chip.program);
     if (!p) return;
-    p.at ??= performance.now();
+    // (a thing that is made ready out of the picture is drawn too: air-perf/look-around.js, shader-gate.js)
+    p[globalThis.__fcAirPhase?.aside ? 'asideAt' : 'at'] ??= performance.now();
     const target = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING), blend = chip.blend ? [...chip.blends, ...chip.how] : null;
     const key = [idOf(gl.getParameter(gl.VERTEX_ARRAY_BINDING)), idOf(target), KIND[mode], blend, chip.mask, chip.cover].join('|');
     if (p.keys.has(key)) return;

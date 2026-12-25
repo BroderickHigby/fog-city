@@ -154,7 +154,7 @@ export function installAirPerf({ renderer, look }) {
   state.busyNear = () => orPrograms((textureGate.wantedNear ?? textureGate.waiting) > 0 ? 'textures' : (shaderGate.busyNear?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().firstLeft ?? 0) > 0 ? 'files' : viewLacks() ? 'view' : null);
   state.programsDrawn = () => shaderGate.programsDrawn?.() ?? 0;
   state.makesPrograms = () => shaderGate.makes?.() ?? false;
-  state.madeLeft = () => shaderGate.madeLeft?.() ?? 0;
+  state.madeLeft = (all) => shaderGate.madeLeft?.(all) ?? 0;
   state.programsLeft = () => (shaderGate.menuLeft ?? 0) + (shaderGate.soon?.left ?? 0);
   // What the start shows stands there in its full model, where the line brings these quickly (load-time/near-first.mjs waitsFull).
   state.busyFull = () => ((window.__loadGate?.fullLeft?.() ?? 0) > 0 ? 'full models' : (phase.leftOut?.handing ?? 0) > 0 ? 'hand-over' : null);

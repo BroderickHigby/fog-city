@@ -69,17 +69,20 @@ export function readTexts({ lines, texts }) {
 }
 
 /**
- * The list from what a start did: [{ vertex, pixel, first (the name bound to place 0, or null), at: ms of its first draw or null, states: [state] }].
- * Programs that were never drawn stay out. A program that was made twice from the same texts is one here. The photo waits for those drawn until `until`.
+ * The list from what a start did: [{ vertex, pixel, first (the name bound to place 0, or null), at: ms of its first draw in the picture
+ * or null, asideAt: ms of its first draw out of it (a thing that was only made ready) or null, states: [state] }].
+ * First come those that the picture showed, in that order, then those of things that were made ready and not seen. Programs that were
+ * never drawn stay out. A program that was made twice from the same texts is one here. The photo waits for those seen until `until`.
  */
 export function listPrograms(seen, until = Infinity) {
   const texts = [], textOf = new Map(), states = [], stateOf = new Map(), programs = [], same = new Map();
   const put = (list, map, key, value) => { let n = map.get(key); if (n === undefined) { map.set(key, n = list.length); list.push(value); } return n; };
+  const shown = seen.filter((p) => p.at !== null).sort((a, b) => a.at - b.at), aside = seen.filter((p) => p.at === null && (p.asideAt ?? null) !== null).sort((a, b) => a.asideAt - b.asideAt);
   let photo = 0;
-  for (const p of seen.filter((p) => p.at !== null).sort((a, b) => a.at - b.at)) {
+  for (const p of [...shown, ...aside]) {
     const v = put(texts, textOf, p.vertex, p.vertex), f = put(texts, textOf, p.pixel, p.pixel), key = `${v},${f},${p.first}`;
     let row = same.get(key);
-    if (!row) { same.set(key, row = [v, f, p.first ?? 0]); programs.push(row); if (p.at <= until) photo++; }
+    if (!row) { same.set(key, row = [v, f, p.first ?? 0]); programs.push(row); if (p.at !== null && p.at <= until) photo++; }
     for (const state of p.states) { const s = put(states, stateOf, JSON.stringify(state), state); if (!row.includes(s, 3)) row.push(s); }
   }
   return { ...packTexts(texts), states, programs, photo };

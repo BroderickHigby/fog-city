@@ -23,9 +23,11 @@ export const STEP_M = 25;
 export const BESIDE_M = 160;
 /** The way has the first turn this long after the poster at most: the count, and the first hundred meters of the race. */
 export const AHEAD_MS = 7000;
-/** On a first visit all programs are new: some 270, 20 a second. The poster stays up to this moment of the page's life (ms) for those
- *  of the way, once everything that it waits for is there. The car then moves within 15 s of the opening of the page. */
-export const MADE_BY_MS = 11000;
+/** On a first visit all programs are new: some 300 with those of the way, 20 a second or a few more. The poster stays up to this moment of
+ *  the page's life (ms) for them, once everything else that it waits for is there. The car then moves 17 s after the opening of the page. */
+export const MADE_BY_MS = 14000;
+/** For the programs that the first 15 s after the poster show it stays so much longer (ms): each of them would be a stop there. */
+export const SEEN_SOON_MS = 3000;
 
 /** The points of `route` (race/course.mjs: at(s, offset)) from `s` on: [{ x, z, heading }]. */
 export function wayOf(route, s, metres = WAY_M, step = STEP_M) {

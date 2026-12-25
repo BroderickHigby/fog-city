@@ -83,13 +83,13 @@ export function createLinkQueue({ gl }) {
       if (level === 0) { release(p); return; }
       rows[was].delete(p); rows[level].add(p); at.set(p, level);
     },
-    /** Once a frame. mayAsk: the chip is idle, a question is answered at once. */
-    frame(mayAsk, most = MOST) {
+    /** Once a frame. mayAsk: the chip is idle, a question is answered at once. levels: only the first so many go now. */
+    frame(mayAsk, most = MOST, levels = LEVELS) {
       if (mayAsk) {
         let asks = 0;
         sent = sent.filter((p) => !gone(p) && (asks >= ASKS || (asks++, !p.isReady())));
       }
-      for (const row of rows) for (const p of row) { if (sent.length >= most) break; release(p); }
+      for (const row of rows.slice(0, levels)) for (const p of row) { if (sent.length >= most) break; release(p); }
       stats.rows = rows.map((row) => row.size);
     },
     get left() { return at.size; },

@@ -54,6 +54,17 @@ test('what the photo waits for goes at once, however many are with the browser',
   assert.deepEqual(queue.stats.rows, [0, 0, 0, 2]);
 });
 
+test('a frame may leave out what nobody has asked for', () => {
+  const { calls, all, queue } = stage();
+  queue.begin();
+  const [, b, c] = all('a', 'b', 'c');
+  queue.want(b, 1); queue.want(c, 2);
+  queue.frame(true, 9, 2);
+  assert.deepEqual(links(calls), ['b']);
+  queue.frame(true, 9);
+  assert.deepEqual(links(calls), ['b', 'c', 'a']);
+});
+
 test('a linked one makes room, but only a frame that may ask sees that', () => {
   const { calls, all, queue, linked } = stage();
   queue.begin();

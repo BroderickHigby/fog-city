@@ -38,7 +38,15 @@ let drawnOnce = null;
 export const wasDrawn = (object) => drawnOnce === null || drawnOnce.has(object);
 
 const plainHook = T.Object3D.prototype.onBeforeRender;
-const sphere = new T.Sphere(), eye = new T.Vector3();
+const sphere = new T.Sphere(), eye = new T.Vector3(), frustum = new T.Frustum(), toClip = new T.Matrix4();
+
+/** Does this camera see it? (What is made ready passes three's own test in any case.) */
+export function inView(cam, object) {
+  const bounds = object.boundingSphere ?? object.geometry.boundingSphere;
+  if (!bounds) return true;
+  frustum.setFromProjectionMatrix(toClip.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth);
+  return frustum.intersectsSphere(sphere.copy(bounds).applyMatrix4(object.matrixWorld));
+}
 
 /** True for a mesh that may be drawn out of view without a side effect. */
 export function mayPrepare(o) {
@@ -228,14 +236,19 @@ export function installLookAroundDraws({ renderer, enabled = true }) {
       if (picker) installLookAround();
       const outer = renderer.renderBufferDirect;
       renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
+        let aside = false;
         if (lookAround.size > 0 && sc !== null && sc.isScene) {
           if (renderer.__fcMenuDraw?.(cam, sc, geometry, material, object, group)) return;
           active?.asked(object);
+          aside = lookAround.has(object) && !inView(cam, object);
         }
         through = false;
         const seen = sc !== null && cam === phase.view?.camera;
         if (seen) leftOut.asked(object);
+        // (out of the picture: what notes the programs of a start wants to know it, scripts/qa/waterfront/program-list.page.js)
+        phase.aside = aside;
         const out = outer.call(this, cam, sc, geometry, material, object, group);
+        phase.aside = false;
         if (!through && seen) leftOut.add(object);
         return out;
       };
