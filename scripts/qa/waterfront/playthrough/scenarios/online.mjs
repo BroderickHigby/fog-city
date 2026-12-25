@@ -55,7 +55,7 @@ export function worstJump(seen, speed) {
   return { feet: +worst.toFixed(2), pictures, longestPicture: +longest.toFixed(2) };
 }
 
-const room = (s) => s.eval(() => { const i = globalThis.__fogMultiplayer?.info(); return i ? { link: i.link, me: i.account?.name ?? null, players: (i.room?.players ?? []).map((p) => p.name), note: i.ui.note } : null; });
+const room = (s) => s.eval(() => { const i = globalThis.__fogMultiplayer?.info(); return i ? { link: i.link, code: i.room?.code ?? null, me: i.account?.name ?? null, players: (i.room?.players ?? []).map((p) => p.name), note: i.ui.note } : null; });
 /** Look until `done(await read())`, for at most `seconds` of real time: { value, seconds }, or null. */
 async function within(read, done, seconds) {
   const t0 = Date.now();
@@ -128,6 +128,7 @@ export const scenario = {
         await s.goal({ kind: 'route', top: 12 });
         await sleep(seconds * 1000);
         const b = await own(s);
+        await s.goal({ kind: 'brake' });
         return { metres: Math.round(apart(a, b)), share: +(((b.tick - a.tick) / 60) / ((b.at - a.at) / 1000)).toFixed(2), menuOpen: b.menuOpen };
       };
       /** The second player sees the first where the first really is. */
@@ -146,7 +147,10 @@ export const scenario = {
           const had = before.result?.share ?? 1;
           if (went.metres < 10 || went.menuOpen || went.share < had * .7) throw new StepFailed(`Without the line the car drove ${went.metres} m, at ${went.share} of the clock (${had} before)`, went);
           const met = await meetAgain(40);
-          if (!met) throw new StepFailed('The two did not meet again within 40 seconds after the line was back', { a: await room(s), b: await room(second), car: await sees(second, A), own: await own(s) });
+          if (!met) {
+            const a = await room(s), b = await room(second);
+            throw new StepFailed(a?.code === ROOM ? 'The two did not meet again within 40 seconds after the line was back' : `After the line was back the first player is in room ${a?.code}, without the friend`, { a, b, car: await sees(second, A), own: await own(s) });
+          }
           return { ...went, backAfter: met.seconds };
         });
       }
