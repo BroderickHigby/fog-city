@@ -98,6 +98,9 @@ export const TREE_SHARE = Object.freeze({
 });
 
 /** Victorian (to 1905), Edwardian (to 1924), the Marina's and the avenues' stucco (to 1950), modern. */
+/** The industrial waterfront east of Illinois Street, from 19th to 23rd Street: Pier 70 and the old power plant. */
+export const inShipyard = (x, z) => z > 3640 && z < 4450 && x > 555 + (z - 3879) * 0.078 && x < 1200;
+
 export function styleOf(b, district) {
   const meta = b.meta ?? {}, use = String(meta.use ?? '').toLowerCase(), year = Number.isFinite(meta.year) ? meta.year : null;
   const residential = use.includes('residential') || use.includes('mixed') || use === '';
@@ -244,7 +247,8 @@ export function planBuilding(b, ctx) {
       P('awning', wx + rx * along, g + 2.75, wz + rz * along, angle, w, 1, 1, pick(district === 'Chinatown' ? DEEP_AWNING.cloth : CLOTH, rand(s.id, 3)));
     }
   }
-  if (tall && style !== 'commercial') return out;
+  // Shipyard and power plant sheds have no home's bays, garages or stoops.
+  if (inShipyard(cx, cz) || (tall && style !== 'commercial')) return out;
 
   for (let i = 0; i < pts.length; i++) {
     const a = pts[i], c = pts[(i + 1) % pts.length];

@@ -8,6 +8,8 @@ const C = Object.fromEntries(Object.entries({
   wall: 0xf0ebe0, shade: 0xd9d3c6, base: 0xb9b3a6, trim: 0xf7f4ec, sand: 0xd3c6ac,
   roof: 0x7d3526, roofLight: 0x883b2a, seam: 0x65291d, roofBrown: 0x5d4238, tile: 0x744332, cream: 0xe6dcc0, metal: 0xc9c2b0, metalLine: 0xa49d8c, red: 0x8a2f25, amber: 0x8d8a4a, redDoor: 0x5a3128, flat: 0x8d8a83, soffit: 0xcfc9bb,
   steel: 0x3d4a48, frame: 0xe9e6dc, glass: 0x33424a, glassHigh: 0x41525b, door: 0x5d6b66, doorRib: 0x4a5753, dark: 0x22282a, wood: 0x6b2f24, concrete: 0xc9c4b8, pipe: 0xc4bfb2,
+  // (Pier 70 and the Japan Center)
+  brick: 0x76493d, zinc: 0xa3a69f, rust: 0x6e6057, sage: 0x8d9a8a, iron: 0x6d7374, pour: 0xb4aea1, putty: 0xcbc3b0, panel: 0xc7c2b6, bronze: 0x3a322b, roofZinc: 0x7c807c, roofRust: 0x665850,
 }).map(([k, v]) => [k, rgb(v)]));
 const EAVE = 0.7, REVEAL = 0.2;
 
@@ -26,10 +28,11 @@ export function openings(face, length, eave, base = 0) {
   };
   const { kind, every, width } = face;
   if (kind === 'steel') {
-    const mids = spaced(length, every, width);
+    const mids = spaced(length, every, width), story = (eave - base) / (face.floors ?? 1);
+    for (let f = 1; f < (face.floors ?? 1); f++) mids.forEach((mid) => add(mid, width, base + f * story + face.sill, base + f * story + Math.min(face.sill + face.height, story - 0.5), 'steel', { frame: face.frame }));
     mids.forEach((mid, i) => face.doorEvery && i % face.doorEvery === Math.floor(face.doorEvery / 2)
       ? add(mid, width, base, base + Math.min(3.6, eave - 0.6), 'roller')
-      : add(mid, width, base + face.sill, base + Math.min(face.sill + face.height, eave - 0.5), 'steel', { frame: face.frame }));
+      : add(mid, width, base + face.sill, base + Math.min(face.sill + face.height, (face.floors ? story : eave) - 0.5), 'steel', { frame: face.frame }));
   } else if (kind === 'sash') {
     const story = (eave - base) / face.floors, mids = spaced(length, every, width, 0.8), middle = Math.floor(mids.length / 2);
     for (let f = face.from ? face.from - 1 : 0; f < face.floors; f++) mids.forEach((mid, i) => {
@@ -70,7 +73,7 @@ const covered = (blocks, own, s, t, y) => blocks.some((b) => b !== own && !b.bas
 export function buildLot(shell, near, lot) {
   const y0 = lot.foot;
   for (const block of lot.blocks) {
-    const wallColor = C[block.skin ?? block.skinTone ?? lot.tone] ?? C.wall;
+    const wallColor = C[block.skinTone ?? block.skin ?? lot.tone] ?? C.wall, brick = lot.brick && !block.skin && !block.skinTone;
     const { s: [s0, s1], t: [t0, t1], eave, base = 0 } = block;
     const gabled = block.roof === 'gable';
     const walls = [
@@ -88,7 +91,7 @@ export function buildLot(shell, near, lot) {
         const mid = (h.u0 + h.u1) / 2;
         return !covered(lot.blocks, block, a[0] + ds * mid + n[0] * 0.3, a[1] + dt * mid + n[1] * 0.3, h.y1 - 0.2);
       });
-      wall(shell, near, { at, dir, along, length, top, holes, base, wallColor, kink: onGable, metal: block.skin === 'metal', panels: block.panels });
+      wall(shell, near, { at, dir, along, length, top, holes, base, wallColor, kink: onGable, metal: block.skin === 'metal', metalLine: block.skinTone ? wallColor.map((v) => v * 0.72) : C.metalLine, panels: block.panels, brick, below: block.base ? 0 : lot.below });
       if (block.tileEdge) shell.b.matte.quadFacing(at(-0.5, eave + 0.05, 0.5), at(length + 0.5, eave + 0.05, 0.5), at(length, eave + 0.7, 0), at(0, eave + 0.7, 0), C.tile, [dir[0], 1, dir[2]]);
       if (block.mission?.includes(key)) missionTop(shell, at, dir, along, length, eave, block.ridge, wallColor);
       if (block.sign?.on === key) letters(near, block.sign, length, at, dir, along, !lot.tone);
@@ -121,7 +124,8 @@ function missionTop(shell, at, dir, along, length, eave, ridge, color) {
 }
 
 function wall(shell, near, w) {
-  const { at, dir, along, length, top, holes, base, wallColor } = w, m = shell.b.matte, bottom = base ? base - 1.6 : -0.7;
+  const { at, dir, along, length, top, holes, base, wallColor } = w, m = shell.b.matte, bottom = base ? base - 1.6 : -(w.below ?? 0.7);
+  const skin = (w.brick && shell.b.brick) || m; // (brick walls carry their courses: brick.js)
   const back = along.map((v) => -v), up = [0, 1, 0], down = [0, -1, 0];
   const cuts = [...new Set([0, length, ...(w.kink ? [length / 2] : []), ...holes.flatMap((h) => [h.u0, h.u1])])].sort((p, q) => p - q);
   for (let i = 0; i < cuts.length - 1; i++) {
@@ -129,10 +133,10 @@ function wall(shell, near, w) {
     if (u1 - u0 < 1e-4) continue;
     let y = bottom;
     for (const h of holes.filter((o) => mid > o.u0 && mid < o.u1).sort((p, q) => p.y0 - q.y0)) {
-      if (h.y0 > y) m.quadFacing(at(u0, y), at(u1, y), at(u1, h.y0), at(u0, h.y0), wallColor, dir);
+      if (h.y0 > y) skin.quadFacing(at(u0, y), at(u1, y), at(u1, h.y0), at(u0, h.y0), wallColor, dir);
       y = h.y1;
     }
-    m.quadFacing(at(u0, y), at(u1, y), at(u1, top(u1)), at(u0, top(u0)), wallColor, dir);
+    skin.quadFacing(at(u0, y), at(u1, y), at(u1, top(u1)), at(u0, top(u0)), wallColor, dir);
   }
   // A low concrete foot, and a drain pipe at both ends.
   if (!base) near.b.matte.quadFacing(at(0, bottom, 0.03), at(length, bottom, 0.03), at(length, 0.45, 0.03), at(0, 0.45, 0.03), C.base, dir);
@@ -142,7 +146,7 @@ function wall(shell, near, w) {
   if (w.metal || w.panels) for (let k = 1, n = Math.round(length / (w.panels ?? 0.9)); k < n; k++) {
     const u = length * k / n, wide = w.panels ? 0.2 : 0.035, out = w.panels ? 0.12 : 0.03;
     if (!free(u, wide)) continue;
-    near.b.matte.quadFacing(at(u - wide, base, out), at(u + wide, base, out), at(u + wide, top(u), out), at(u - wide, top(u), out), w.metal ? C.metalLine : wallColor, dir);
+    near.b.matte.quadFacing(at(u - wide, base, out), at(u + wide, base, out), at(u + wide, top(u), out), at(u - wide, top(u), out), w.metal ? w.metalLine : wallColor, dir);
     if (w.panels) for (const s of [-1, 1]) near.b.matte.quadFacing(at(u + s * wide, base, out), at(u + s * wide, top(u), out), at(u + s * wide, top(u), 0), at(u + s * wide, base, 0), wallColor, s < 0 ? back : along);
   }
   if (w.panels) near.b.matte.quadFacing(at(0, 4.4, 0.05), at(length, 4.4, 0.05), at(length, 4.65, 0.05), at(0, 4.65, 0.05), C.base, dir);
@@ -205,7 +209,7 @@ function wall(shell, near, w) {
         const r = wide / 2, spring = y1 - r, mid = (u0 + u1) / 2, n = 6;
         for (const side of [-1, 1]) for (let k = 0; k < n; k++) {
           const p = (j) => { const q = Math.PI / 2 * j / n; return at(mid + side * r * Math.cos(q), spring + r * Math.sin(q), 0.005); };
-          m.triFacing(at(mid + side * r, y1, 0.005), p(k), p(k + 1), wallColor, dir);
+          skin.triFacing(at(mid + side * r, y1, 0.005), p(k), p(k + 1), wallColor, dir);
         }
       }
     }
@@ -213,18 +217,18 @@ function wall(shell, near, w) {
 }
 
 function roof(shell, near, lot, block, y0) {
-  const { s: [s0, s1], t: [t0, t1], eave, ridge } = block, m = shell.b.matte, tint = C[block.tint] ?? C.roof, light = block.tint ? tint.map((v) => v * 1.12) : C.roofLight, seam = block.tint ? tint.map((v) => v * 0.72) : C.seam;
+  const { s: [s0, s1], t: [t0, t1], eave, ridge } = block, m = shell.b.matte, trim = C[block.trim] ?? C.trim, tint = C[block.tint] ?? C.roof, light = block.tint ? tint.map((v) => v * 1.12) : C.roofLight, seam = block.tint ? tint.map((v) => v * 0.72) : C.seam;
   const P = (s, t, y) => { const [x, z] = place(lot.frame, s, t); return [x, y0 + y, z]; };
   const D = (s, t, y = 0) => { const [x, z] = place([0, 0, lot.frame[2], lot.frame[3]], s, t); return [x, y, z]; };
   if (block.roof === 'flat') {
     // A deck behind a low parapet with a pale cap.
     const h = block.eave > 5 ? 0.55 : 0.3, k = 0.3;
     m.quadFacing(P(s0, t0, eave), P(s1, t0, eave), P(s1, t1, eave), P(s0, t1, eave), C.flat, [0, 1, 0]);
-    if (block.eaves) { const e = block.eaves; m.prism([[s0 - e, t0 - e], [s1 + e, t0 - e], [s1 + e, t1 + e], [s0 - e, t1 + e]].map(([s, t]) => place(lot.frame, s, t)), y0 + eave, y0 + eave + 0.35, C.trim, { top: C.flat, bottom: C.soffit }); return; }
+    if (block.eaves) { const e = block.eaves; m.prism([[s0 - e, t0 - e], [s1 + e, t0 - e], [s1 + e, t1 + e], [s0 - e, t1 + e]].map(([s, t]) => place(lot.frame, s, t)), y0 + eave, y0 + eave + 0.35, trim, { top: C.flat, bottom: C.soffit }); return; }
     for (const [a, b, n] of [[[s0, t0], [s1, t0], [0, -1]], [[s1, t0], [s1, t1], [1, 0]], [[s1, t1], [s0, t1], [0, 1]], [[s0, t1], [s0, t0], [-1, 0]]]) {
       const inn = ([s, t]) => [s === s0 ? s0 + k : s1 - k, t === t0 ? t0 + k : t1 - k], [ai, bi] = [inn(a), inn(b)];
-      m.quadFacing(P(...a, eave), P(...b, eave), P(...b, eave + h), P(...a, eave + h), C[block.skin ?? lot.tone] ?? C.wall, D(...n));
-      m.quadFacing(P(...a, eave + h), P(...b, eave + h), P(...bi, eave + h), P(...ai, eave + h), C.trim, [0, 1, 0]);
+      m.quadFacing(P(...a, eave), P(...b, eave), P(...b, eave + h), P(...a, eave + h), C[block.skinTone ?? block.skin ?? lot.tone] ?? C.wall, D(...n));
+      m.quadFacing(P(...a, eave + h), P(...b, eave + h), P(...bi, eave + h), P(...ai, eave + h), trim, [0, 1, 0]);
       m.quadFacing(P(...ai, eave), P(...bi, eave), P(...bi, eave + h), P(...ai, eave + h), C.shade, D(-n[0], -n[1]));
     }
     return;
@@ -240,7 +244,7 @@ function roof(shell, near, lot, block, y0) {
   for (const side of [-1, 1]) {
     const c = mid + side * (half + over);
     m.quadFacing(Q(end0, c, low + thick), Q(end1, c, low + thick), Q(r1, mid, top), Q(r0, mid, top), side < 0 ? tint : light, N(0, side * slope, 1));
-    m.quadFacing(Q(end0, c, low), Q(end1, c, low), Q(end1, c, low + thick), Q(end0, c, low + thick), C.trim, N(0, side));
+    m.quadFacing(Q(end0, c, low), Q(end1, c, low), Q(end1, c, low + thick), Q(end0, c, low + thick), trim, N(0, side));
     m.quadFacing(Q(end0, c, low), Q(end1, c, low), Q(end1, mid + side * half, eave), Q(end0, mid + side * half, eave), C.soffit, [0, -1, 0]);
     // Raised rows down the slope, the tiles' and the metal sheets' lines from the street.
     const length = end1 - end0, rows = Math.round(length / (hip || length < 45 ? 0.62 : 0.9));
@@ -257,17 +261,17 @@ function roof(shell, near, lot, block, y0) {
     const L = mid - half - over, R = mid + half + over;
     if (hip) {
       m.triFacing(Q(end, L, low + thick), Q(end, R, low + thick), Q(r, mid, top), side < 0 ? tint : light, N(side * slope, 0, 1));
-      m.quadFacing(Q(end, L, low), Q(end, R, low), Q(end, R, low + thick), Q(end, L, low + thick), C.trim, N(side, 0));
+      m.quadFacing(Q(end, L, low), Q(end, R, low), Q(end, R, low + thick), Q(end, L, low + thick), trim, N(side, 0));
       m.quadFacing(Q(end, L, low), Q(end, R, low), Q(side < 0 ? a0 : a1, mid + half, eave), Q(side < 0 ? a0 : a1, mid - half, eave), C.soffit, [0, -1, 0]);
     } else for (const [c, s] of [[L, -1], [R, 1]]) {
       // The verge board along the gable, and the underside of its overhang.
-      m.quadFacing(Q(end, c, low - 0.08), Q(end, mid, ridge - 0.08), Q(end, mid, top), Q(end, c, low + thick), C.trim, N(side, 0));
+      m.quadFacing(Q(end, c, low - 0.08), Q(end, mid, ridge - 0.08), Q(end, mid, top), Q(end, c, low + thick), trim, N(side, 0));
       m.quadFacing(Q(end, c, low), Q(end, mid, ridge), Q(side < 0 ? a0 : a1, mid, ridge), Q(side < 0 ? a0 : a1, c, low), C.soffit, N(0, s * 0.01, -1));
     }
   }
   if (block.monitor) {
     // The raised strip along the ridge, glass on both sides, lights the hall from above.
-    const { half: w, rise, inset, panes, tint: strip } = block.monitor, skin = C[block.skin] ?? C.wall, foot = top - slope * w, head = top + rise * 0.55, m0 = a0 + inset, m1 = a1 - inset, peak = head + 0.75;
+    const { half: w, rise, inset, panes, tint: strip } = block.monitor, skin = C[block.skinTone ?? block.skin] ?? C.wall, foot = top - slope * w, head = top + rise * 0.55, m0 = a0 + inset, m1 = a1 - inset, peak = head + 0.75;
     for (const side of [-1, 1]) {
       const c = mid + side * w, n = panes, gap = strip ? 0.08 : (m1 - m0) / n * 0.36;
       for (let k = 0; k < n; k++) {
@@ -277,7 +281,7 @@ function roof(shell, near, lot, block, y0) {
       }
       m.quadFacing(Q(m0, c, foot - 0.2), Q(m1, c, foot - 0.2), Q(m1, c, head), Q(m0, c, head), skin, N(0, side));
       m.quadFacing(Q(m0 - 0.3, mid + side * (w + 0.4), head - 0.1), Q(m1 + 0.3, mid + side * (w + 0.4), head - 0.1), Q(m1 + 0.3, mid, peak), Q(m0 - 0.3, mid, peak), side < 0 ? tint : light, N(0, side * 0.3, 1));
-      m.quadFacing(Q(m0 - 0.3, mid + side * (w + 0.4), head - 0.28), Q(m1 + 0.3, mid + side * (w + 0.4), head - 0.28), Q(m1 + 0.3, mid + side * (w + 0.4), head - 0.1), Q(m0 - 0.3, mid + side * (w + 0.4), head - 0.1), C.trim, N(0, side));
+      m.quadFacing(Q(m0 - 0.3, mid + side * (w + 0.4), head - 0.28), Q(m1 + 0.3, mid + side * (w + 0.4), head - 0.28), Q(m1 + 0.3, mid + side * (w + 0.4), head - 0.1), Q(m0 - 0.3, mid + side * (w + 0.4), head - 0.1), trim, N(0, side));
     }
     for (const [a, side] of [[m0, -1], [m1, 1]]) m.polygonFacing([Q(a, mid - w, foot - 0.2), Q(a, mid + w, foot - 0.2), Q(a, mid + w, head), Q(a, mid, peak), Q(a, mid - w, head)], skin, N(side, 0));
   }
@@ -288,12 +292,12 @@ function roof(shell, near, lot, block, y0) {
   // Walls that cut the roof into parts, standing a little above it.
   for (const a of block.walls ?? []) for (const s of [-1, 1]) {
     m.polygonFacing([Q(a + s * 0.2, c0, eave - 0.2), Q(a + s * 0.2, c1, eave - 0.2), Q(a + s * 0.2, c1 + 0.3, eave + 0.7), Q(a + s * 0.2, mid, top + 0.7), Q(a + s * 0.2, c0 - 0.3, eave + 0.7)], C.wall, N(s, 0));
-    m.quadFacing(Q(a - 0.28, mid + s * (half + 0.4), eave + 0.7), Q(a + 0.28, mid + s * (half + 0.4), eave + 0.7), Q(a + 0.28, mid, top + 0.7), Q(a - 0.28, mid, top + 0.7), C.trim, N(0, s * slope, 1));
+    m.quadFacing(Q(a - 0.28, mid + s * (half + 0.4), eave + 0.7), Q(a + 0.28, mid + s * (half + 0.4), eave + 0.7), Q(a + 0.28, mid, top + 0.7), Q(a - 0.28, mid, top + 0.7), trim, N(0, s * slope, 1));
   }
   // The field's name for the pilots, one word on each half, on both slopes.
   if (block.roofText) for (const side of [-1, 1]) block.roofText.split(' ').forEach((word, i) => {
     const size = half * 0.62, { quads, width } = lettering(word, size, 0.2), from = side < 0 ? 1 - i : i, on = (from ? 1 : -1) * (a1 - a0) * 0.29;
-    for (const q of quads) m.quadFacing(...q.map(([s, h]) => { const c = mid + side * (half * 0.82 - h), a = on + side * (s - width / 2); return Q(a, c, ridge + thick - Math.abs(c - mid) * slope + 0.09); }), C.trim, N(0, side * slope, 1));
+    for (const q of quads) m.quadFacing(...q.map(([s, h]) => { const c = mid + side * (half * 0.82 - h), a = on + side * (s - width / 2); return Q(a, c, ridge + thick - Math.abs(c - mid) * slope + 0.09); }), trim, N(0, side * slope, 1));
   });
   for (let k = 0; k < (block.dormers ?? 0); k++) {
     // A small gabled window in the front slope.
