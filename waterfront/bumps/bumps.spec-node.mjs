@@ -1,8 +1,9 @@
 // The bump meter's rules (rules.mjs, issue 585): what counts as a bump, and what it does to the tip and the face.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MOODS } from '../sticky/fare-run.mjs';
-import { BUMPS, WILD, changeOf, countBumps, createCount, dealText, faceOf, isCar, isWild, resultLine, signed, tipOf } from './rules.mjs';
+import { MOODS, boarded, settleFare, startShift } from '../sticky/fare-run.mjs';
+import { createShow, rateRide, stepShow } from '../lively-fares/show.mjs';
+import { BUMPS, WILD, changeOf, countBumps, createCount, dealText, faceOf, isCar, isPleased, isWild, ratingOf, resultLine, signed, tipOf } from './rules.mjs';
 
 /** The player drives north (z falls) at `v` m/s and touches a car ahead of the hood: the normal points back to the player. */
 const ahead = (key) => ({ key, nx: 0, nz: 1, speed: 5 });
@@ -85,4 +86,36 @@ test('the words: at most three on the meter, at most six in the result, whole do
     assert.ok(words(resultLine(n, tipOf(wild, n))) <= 6);
     assert.ok(words(dealText(wild)) <= 3);
   }
+});
+
+test('the pay of a ride is the tip on the meter, for ten rides of each kind with 0 to 9 bumps', () => {
+  const words = (text) => text.split(/[\s·]+/).filter(Boolean).length;
+  for (const mood of MOODS) {
+    const wild = isWild(mood.id);
+    for (let n = 0; n < 10; n++) {
+      const trip = 't' + n, fare = 1410, tip = tipOf(wild, n);
+      // (a combo of three and a late ride too: nothing multiplies the meter's tip, and nothing takes it away)
+      for (const [chain, left] of [[0, 30], [9, 30], [0, 0]]) {
+        const start = { ...boarded(startShift(), { tripId: trip, metres: 800, sequence: 0 }), chain };
+        const shift = { ...start, current: { ...start.current, mood: mood.id, left, crashes: n, bumps: n, tip } };
+        const { pay, shift: after } = settleFare(shift, trip, fare);
+        assert.equal(pay.tip, tip); assert.equal(pay.bumps, n); assert.equal(pay.calm, 0);
+        const plain = settleFare({ ...shift, current: { ...shift.current, bumps: undefined, tip: undefined, crashes: 1 } }, trip, fare).pay;
+        assert.equal(pay.total - plain.total, tip, `${mood.id}, ${n} bumps: the meter's tip comes on top as it is`);
+        assert.equal(pay.extra, pay.total - fare); assert.equal(after.cents, pay.total);
+        // what is said at the drop-off
+        const cues = stepShow({ ...createShow(), stage: 'ride', trip }, { tripId: trip, phase: 'complete', pay }, 1 / 60).cues, shown = cues.find((c) => c.type === 'tip');
+        assert.deepEqual([shown.bumps, shown.tip, shown.total], [n, tip, pay.total]);
+        assert.ok(words(resultLine(shown.bumps, shown.tip)) <= 6);
+        assert.deepEqual({ stars: rateRide(pay).stars, word: rateRide(pay).word }, ratingOf(wild, n));
+        assert.equal(pay.line, isPleased(wild, n) ? mood.good : mood.poor);
+      }
+    }
+  }
+});
+
+test('the stars go by the face: a smooth ride has five, a ride without a tip one, and a wild one needs its bumps', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 9].map((n) => ratingOf(false, n).stars), [5, 4, 4, 2, 2, 1, 1]);
+  assert.deepEqual([0, 1, 3, 4, 9].map((n) => ratingOf(true, n).stars), [2, 4, 4, 5, 5]);
+  assert.equal(isPleased(false, 0), true); assert.equal(isPleased(false, 3), false); assert.equal(isPleased(true, 0), false); assert.equal(isPleased(true, 1), true);
 });

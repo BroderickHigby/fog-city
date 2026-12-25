@@ -8,6 +8,7 @@
 // passenger toast and pay box, so a line never shows twice. Sound: it only fires the hook
 // (a 'fog-city:sfx' event, { id: 'cash' }); nothing here plays a sound. ?lively=0 turns it off.
 import { createShow, stepShow } from './show.mjs';
+import { resultLine } from '../bumps/rules.mjs';
 import { MOODS, moodFor } from '../sticky/fare-run.mjs';
 
 const CSS = `
@@ -101,8 +102,9 @@ export function attachLivelyFares(ctx) {
         for (const id of ['sticky-fare', 'trip-meter']) { const n = document.getElementById(id); if (n) { n.classList.remove('lively-glow'); void n.offsetWidth; n.classList.add('lively-glow'); } }
         break;
       case 'tip':
-        tip.replaceChildren('+' + dollars(c.cents || c.total), el('small', { textContent: c.cents ? 'Tip · total ' + dollars(c.total) : 'Fare paid' }));
-        flash(tip, 1.9); bills(c.cents > 0 ? 7 : 3);
+        if (c.bumps !== undefined) tip.replaceChildren('+' + dollars(c.total), el('small', { textContent: resultLine(c.bumps, c.tip) }));
+        else tip.replaceChildren('+' + dollars(c.cents || c.total), el('small', { textContent: c.cents ? 'Tip · total ' + dollars(c.total) : 'Fare paid' }));
+        flash(tip, 1.9); bills((c.tip ?? c.cents) > 0 ? 7 : 3);
         break;
       case 'sound':
         // The hook only: an audio module may listen and play its own cash sound. Nothing plays here.

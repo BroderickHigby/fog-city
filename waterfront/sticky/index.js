@@ -535,6 +535,9 @@ export function attachSticky(ctx) {
         if (g.receipt.depleted) shift = dropFare(shift, trip);
         else {
           if (style.sinceHit > 6) shift = styleEvents(shift, [{ type: 'stop' }]);
+          // (the bump meter's count and its tip, as they stood on the screen: waterfront/bumps)
+          const bumps = globalThis.__fogBumps?.count(trip) ?? null;
+          if (bumps !== null) shift = { ...shift, current: { ...shift.current, bumps, tip: globalThis.__fogBumps.tip(trip) } };
           const r = settleFare(shift, trip, g.receipt.amount);
           shift = r.shift;
           if (r.pay) {

@@ -61,6 +61,15 @@ export function faceOf(wild, n) {
   return n <= 0 ? 'glad' : tipOf(false, n) <= 0 ? 'angry' : n < 3 ? 'uneasy' : 'upset';
 }
 
+/** The passenger's stars and word when they get out (lively-fares/show.mjs): what the face has said all along. */
+export function ratingOf(wild, n) {
+  if (wild) return n <= 0 ? { stars: 2, word: 'Too tame!' } : n < 4 ? { stars: 4, word: 'Fun!' } : { stars: 5, word: 'Wild!' };
+  return n <= 0 ? { stars: 5, word: 'Smooth!' } : tipOf(false, n) <= 0 ? { stars: 1, word: 'Ouch!' } : { stars: n < 3 ? 4 : 2, word: 'Bumpy!' };
+}
+
+/** Does the passenger leave with the good line (true) or with the other one? */
+export const isPleased = (wild, n) => ratingOf(wild, n).stars > 3;
+
 /** A sum in whole dollars: "$8". */
 export const dollars = (cents) => '$' + Math.round(cents / 100);
 
