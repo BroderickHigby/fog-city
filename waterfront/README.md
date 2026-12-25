@@ -75,6 +75,7 @@ The hosted game can count unique visitors, sessions and a few game events in [Po
 | --- | --- |
 | `$pageview`, `$pageleave` | Sent by PostHog; every event also carries `platform` (`web-desktop`, `web-touch`, `mac-app`, `ios-app`), `quality` (`high`, `low`) and the release `revision` |
 | `game_start` | `mode` (`drive`, `ride_along`, `flight`), `area`, `picked` (chosen in the menu or the URL) |
+| `time_played` | `seconds` in sight since the first `game_start` of the visit: each minute, and when the page is hidden or left. The largest one of a session is its time played ([play-clock.mjs](./play-clock.mjs)) |
 | `fare_complete` | `mode`, `cents`, `metres` |
 | `race_start` | `course`, `rematch` |
 | `race_finish` | `course`, `rematch`, `won`, `how`, `position`, `field`, `seconds` |
