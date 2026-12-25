@@ -104,16 +104,19 @@ function* drawLine(line, block, ground) {
     if (tunnel) k.lamps.quadFacing(a.p(-a.left), b.p(-b.left), b.p(b.right), a.p(a.right), CEILING, [0, -1, 0]), lift(k.lamps, ROOM); // (in the light of its own lamps, day and night)
     if (deck) k.stone.quadFacing(a.p(-a.left - .46, -DECK_M), b.p(-b.left - .46, -DECK_M), b.p(b.right + .46, -DECK_M), a.p(a.right + .46, -DECK_M), UNDER, [0, -1, 0]);
     // the face of a tunnel's mouth, and the end of a deck
-    if ((a.kind === TUNNEL) !== (b.kind === TUNNEL) && a.drawLeft + a.drawRight > 8) mouth(k, { ...(a.kind === TUNNEL ? a : b), id: line.id }, a.kind === TUNNEL ? 1 : -1);
+    if ((a.kind === TUNNEL) !== (b.kind === TUNNEL) && a.drawLeft + a.drawRight > 8) mouth(k, { ...(a.kind === TUNNEL ? a : b), id: line.id }, a.kind === TUNNEL ? 1 : -1, ground);
     if ((a.kind === DECK) !== (b.kind === DECK)) { const c = a.kind === DECK ? b : a, dir = a.kind === DECK ? -1 : 1; k.stone.quadFacing(c.p(-c.left - .46, -.05), c.p(c.right + .46, -.05), c.p(c.right + .46, -DECK_M - 3), c.p(-c.left - .46, -DECK_M - 3), FASCIA, [c.dx * dir, 0, c.dz * dir]); }
   }
 }
 /** (the last quad of a builder, moved up) */
 function lift(b, up) { for (let i = b.p.length - 17; i < b.p.length; i += 3) b.p[i] += up; }
 
-const TOP = COVER_M + .9, WING = 9;
-function mouth(k, c, dir) { // dir: which way it looks along the road
+const WING = 9;
+function mouth(k, c, dir, ground) { // dir: which way it looks along the road
   const at = (off, y, along) => { const p = c.p(off, y); return [p[0] + c.dx * along * dir, p[1], p[2] + c.dz * along * dir]; }, look = [c.dx * dir, 0, c.dz * dir], l = -c.left, r = c.right, back = -2.6;
+  // The wall stands as high as the hill right behind it (up to 2.5 m more), so that no sky shows under the edge of the grass.
+  let TOP = COVER_M + .9;
+  for (let o = l; o <= r; o += 2) for (const d of [-3, -5, -7, -9]) { const p = at(o, 0, d); TOP = Math.max(TOP, Math.min(COVER_M + 3.4, ground(p[0], p[2]) - p[1] + .3)); }
   // (the face ends where another highway line or its tunnel runs beside this one)
   const wing = side => { let w = 1; const e = side < 0 ? l : r; while (w < WING && [0, back].every(d => { const p = at(e + side * (w + 1.2), 0, d); return !highwaysAt(p[0], p[2], .6).some(h => h.id !== c.id && Math.abs(h.y - p[1]) < TOP + 2); })) w += .5; return w; }, L = l - wing(-1), R = r + wing(1);
   const face = (o0, y0, o1, y1) => { for (const [d, s] of [[.5, 1], [back, -1]]) k.stone.quadFacing(at(o0, y0, d), at(o1, y0, d), at(o1, y1, d), at(o0, y1, d), CONCRETE[0], look.map(v => v * s)); };
