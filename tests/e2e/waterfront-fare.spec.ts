@@ -56,10 +56,10 @@ test("a fare booked from the menu, picked up and dropped off pays its quote into
   expect(metres).toBeGreaterThan(100);
   expect(quote).toBe(1250 + Math.round(metres * 1.25));
   expect(booked.fareValue).toBe(quote);
-  // On screen: the fare run's panel (waterfront/sticky; it stands in for the trip meter, which keeps the price).
-  await expect(page.locator("#sticky-fare")).toBeVisible({ timeout: 60_000 });
-  await expect(page.locator("#sticky-fare")).toContainText("Fare 1 of 5");
-  await expect(page.locator("#sticky-fare .clock")).toHaveText("Pick-up");
+  // On screen: where the rider is and how far. The fare run's panel (waterfront/sticky) waits for the ride itself
+  // (it stands in for the trip meter, which keeps the price).
+  await expect(page.locator("#direction")).toContainText("Pickup", { timeout: 60_000 });
+  await expect(page.locator("#sticky-fare")).toBeHidden();
   await expect(page.locator("#trip-label")).toHaveText("Fare offered", { timeout: 60_000 });
   await expect(page.locator("#trip-price")).toHaveText(dollars(quote));
 

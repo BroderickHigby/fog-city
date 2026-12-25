@@ -156,10 +156,10 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
       const p = items.get(plan.primary);
       p.classList.add('mc-go'); p.classList.remove('quiet');
       primaryBox.replaceChildren(p);
-      // (a touch screen has no E key: its "Find a fare" button, main.js, finds the fare)
       const touchHint = globalThis.matchMedia?.('(pointer: coarse)').matches;
       hint.textContent = plan.primary === 'sticky-intro-race' ? openingHintNow()
-        : touchHint ? 'Drive anywhere. Tap Find a fare to pick up riders.' : 'Drive anywhere. Pick up fares with E.';
+        // (a touch screen has no E key; its button by the map says what it does: "Pick up rider" beside one, else "Find a fare")
+        : touchHint ? 'Drive anywhere.' : 'Drive anywhere. Pick up fares with E.';
       primaryBox.append(hint);
       if (plan.alt) { const a = items.get(plan.alt); a.classList.add('mc-alt'); a.classList.remove('quiet'); primaryBox.append(a); }
     }
@@ -388,6 +388,8 @@ function attachPauseTidy($) {
     for (const id of PAUSE_RADIO_FOLD) { const n = whole($(id)); if (n && n.parentElement !== host) host.append(n); }
     // (a group left with only its heading is not shown)
     for (const g of options.querySelectorAll('section.opt-group')) g.classList.toggle('mc-empty', ![...g.children].some((c) => c.tagName !== 'H2' && !(c.id === 'pause-keys')) || g === controls);
+    // (a touch screen with no controller has no guide)
+    keys.hidden = !$('pause-keys')?.childElementCount;
     mark();
   }
   new MutationObserver(tidy).observe(options, { attributes: true, attributeFilter: ['hidden'] });
