@@ -6,6 +6,7 @@ import { prepareWorld, prepareStreetDetail } from '../world.mjs';
 import { CURB_HEIGHT, makeCurbs, stoneTopIn, withEndRamps } from '../curbs.mjs';
 import { createNeighborhoodCurbs } from '../neighborhood-curbs.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
+import { medianBlocks, medianTop } from '../marina-boulevard/median.mjs';
 import { createJunctionTop, createPaving } from './paving-height.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url)), file = (n) => JSON.parse(read(n + '.json'));
@@ -60,4 +61,11 @@ test('a signal inside a junction stands on its asphalt, and the end of a sidewal
   const drawn = withEndRamps([flat]), at = (x) => stoneTopIn(drawn, x, 1);
   assert.equal(at(2), CURB_HEIGHT);
   assert(at(-0.45) < CURB_HEIGHT && at(-0.45) > at(-0.8) && at(5.45) < CURB_HEIGHT);
+});
+
+test('a tree in the island of Marina Boulevard stands on it', () => {
+  const block = medianBlocks().find((b) => b.island), top = medianTop(() => 1);
+  assert(Math.abs(top(...block.at(block.length / 2)) - 1.3) < 0.1);
+  assert.equal(top(...block.at(block.length / 2, 4)), null);
+  assert.equal(top(...block.at(-3)), null);
 });

@@ -93,6 +93,7 @@ import { restaurantFloor, restaurantFootWorld } from './soma-streets/restaurant-
 import { createFootPavement } from './foot-pavement.js';
 import { addStreetFixes } from './street-fixes/index.js';
 import { createForecourt } from './street-fixes/forecourt.mjs';
+import { medianTop } from './marina-boulevard/median.mjs';
 import { createJunctionTop, createPaving } from './street-fixes/paving-height.mjs';
 import { addStreetRepairs } from './street-repairs/index.js';
 import { tireFeedback } from './tire-feedback.mjs';
@@ -717,7 +718,7 @@ async function start() {
   const trails = createTireTrails(scene, ground, curbs);
   let tireSound = 0;
   // What the objects of the survey stand on: the drawn sidewalk or junction, else the ground.
-  const paving = createPaving([drawnCurbTop, forecourt.height, curbs.stream.plannedStoneTop, createJunctionTop(markings.junctions, terrainGround)]);
+  const paving = createPaving([drawnCurbTop, forecourt.height, curbs.stream.plannedStoneTop, createJunctionTop(markings.junctions, terrainGround), medianTop(terrainGround)]);
   const standing = (x, z) => paving(x, z) ?? terrainGround(x, z);
   const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads, knocks, standing));
   const cityLamps = params.get('cityLamps') === '0' ? null : createCityLamps(scene, { roads, world, ground, fixtures: street.lampFixtures,
