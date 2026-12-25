@@ -117,8 +117,8 @@ export function createRunClub(scene,ground,socialSeed,knocks=null) {
   });
   let loaded=false,attempt=0,clock=0,props=false,towel=null;
   return {
-    update(dt,camera) {
-      social.update(dt,camera);
+    update(dt,camera,taken=()=>false) {
+      social.update(dt,camera,taken);
       clock+=dt;
       group.visible=Math.hypot(camera.x-bench[0],camera.z-bench[1])<265;
       if(!group.visible)return;
@@ -145,7 +145,8 @@ export function createRunClub(scene,ground,socialSeed,knocks=null) {
         }).catch(err=>{loaded=false;console.warn('Marina Run Club',err);});
       }
       for(const a of actors){
-        const w=a.person,down=!!w.fall?.points;
+        // (one who is a robot now, robot-uprising/, is drawn there)
+        const w=a.person,down=!!w.fall?.points;a.anchor.visible=!taken(w.id);
         a.body.restore();
         // On their own way (aside, or back to their place) they jog; the rest of the time they jump.
         if(w.v>.1!==a.run.isRunning()){const go=w.v>.1;a.jack.setEffectiveWeight(go?0:1);if(go)a.run.reset().play();else a.run.stop();}

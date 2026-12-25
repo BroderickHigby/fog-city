@@ -42,7 +42,7 @@ test('the guide offers guns only on the desktop site and in its Mac app; the con
     const pad = new Map(sections.get('Controller').map(({children:[label, keys]}) => [label.textContent, keys.children[0].textContent]));
     // (A boosts, B drifts, Y is the door, with guns or without: pad-buttons.mjs)
     for (const [action, button] of [['Boost', 'A'], ['Drift', 'B'], ['Get out, or in', 'Y'], ['Sound horn', 'R3'], ['Find a fare', 'X'], ['Jump on foot', 'A']]) assert.equal(pad.get(action), button, action);
-    for (const action of ['Pull or change a gun', 'Put it away', 'Shoot', 'Change the shot']) assert.equal(pad.has(action), expected, action);
+    for (const action of ['Pull or change a gun', 'Put it away', 'Aim', 'Shoot', 'Reload', 'Change the shot']) assert.equal(pad.has(action), expected, action);
   }
 });
 
