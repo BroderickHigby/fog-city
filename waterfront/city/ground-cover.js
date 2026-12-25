@@ -18,7 +18,7 @@ import * as THREE from 'three';
 import { POINT_LOBOS_GLSL } from './point-lobos.mjs';
 import { DUNES_GLSL } from './dunes.mjs';
 import { runSteps } from '../air-perf/steps.mjs';
-import { waitForSurfaceMaps } from '../air-perf/texture-gate.js';
+import { SCRUB_MEAN, coverTextures } from './cover-scans.js';
 import { createPavementMask } from '../../src/render/pavement.ts';
 import { roadHalfWidth, sidewalkWidth } from '../../src/render/roads.ts';
 import { cellKey } from '../../src/sim/world.ts';
@@ -35,7 +35,6 @@ const TINT = 0.92;
 /** Building-index cell size of src/sim/world.ts (world.cells). */
 const CELL_M = 50;
 /** Linear mean of art/land-scrub.webp (measured with magick, 1 x 1 resize in linear RGB). */
-const SCRUB_MEAN = [0.1725, 0.1243, 0.0266];
 
 const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3();
 const _c = new THREE.Color();
@@ -185,21 +184,6 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
 }
 
 // ------------------------------------------------------------------ shaders
-
-const loader = new THREE.TextureLoader();
-let scans = null;
-function coverTextures() {
-  if (scans) return scans;
-  // Uniform-only textures have no standard material slot for the upload gate
-  // to discover. Queue them with the other surface scans as soon as decoded.
-  const queue = texture => waitForSurfaceMaps([texture]);
-  const scrub = loader.load(new URL('../art/land-scrub.webp', import.meta.url).href, queue);
-  const blades = loader.load(new URL('../landscape/turf-detail.webp', import.meta.url).href, queue);
-  scrub.colorSpace = THREE.SRGBColorSpace;
-  for (const t of [scrub, blades]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; }
-  scans = { scrub, blades };
-  return scans;
-}
 
 const COVER_PARS = /* glsl */ `
 uniform sampler2D fcCoverScrub;

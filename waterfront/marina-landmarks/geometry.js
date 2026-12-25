@@ -5,6 +5,7 @@ import {beachSandTexture,sandShader} from '../landscape/sand-detail.js';
 // +x east, +y up, +z south). Rings are [x, z] pairs in either winding.
 import * as T from 'three';
 import { spendLists } from '../spent-lists.mjs';
+import { SCRUB_MEAN, coverTextures } from '../city/cover-scans.js';
 import { runSteps } from '../air-perf/steps.mjs';
 
 const color = new T.Color();
@@ -305,6 +306,12 @@ export function createMaterials() {
           f = f * f * (3.0 - 2.0 * f);
           return mix(mix(terrainHash(i), terrainHash(i+vec2(1,0)), f.x), mix(terrainHash(i+vec2(0,1)), terrainHash(i+vec2(1,1)), f.x), f.y);
         }\n` + shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + fragment);
+      if (name === 'park-turf') {
+        const { scrub, blades } = coverTextures();
+        shader.uniforms.turfScrub = { value: scrub };
+        shader.uniforms.turfBlades = { value: blades };
+        shader.fragmentShader = 'uniform sampler2D turfScrub;\nuniform sampler2D turfBlades;\n' + shader.fragmentShader;
+      }
       if(name==='sand'){
         shader.uniforms.beachGrain={value:beachSandTexture()};
         shader.fragmentShader=sandShader+'\n'+shader.fragmentShader.replace(
@@ -335,10 +342,21 @@ export function createMaterials() {
       float wet = 1.0 - smoothstep(0.14, 0.72, terrainPoint.y + (broad - 0.5) * 0.22);
       diffuseColor.rgb *= (0.90 + 0.14 * broad + 0.07 * coarse) * mix(1.0, grain, detailAmount) * (1.0 - wet * 0.36);
     `),
+    // The same grass as the city's ground beside it (city/ground-cover.js), from the same two scans.
     parkTurf: terrainCover('park-turf', `
       vec2 p = terrainPoint.xz;
-      float grassPatch = terrainNoise(p * 0.29), fine = terrainNoise(p * 5.2);
-      diffuseColor.rgb *= 0.85 + 0.24 * grassPatch + 0.11 * fine;
+      vec3 sA = mix(texture2D(turfScrub, p / 10.3).rgb, texture2D(turfScrub, mat2(0.8, -0.6, 0.6, 0.8) * p / 15.7 + vec2(0.43, 0.11)).rgb, smoothstep(0.3, 0.7, terrainNoise(p * 0.043)));
+      vec3 sB = texture2D(turfScrub, p / 47.0 + vec2(0.31, 0.67)).rgb, mean = vec3(${SCRUB_MEAN.map((v) => v.toFixed(4)).join(', ')});
+      vec3 scan = min(sA, vec3(0.36, 0.3, 0.12)) * clamp(sB / mean, vec3(0.6), vec3(1.5));
+      float tone = dot(scan / mean, vec3(0.3, 0.6, 0.1));
+      vec3 lush = vec3(0.117, 0.193, 0.045) * mix(1.0, tone, 0.6) * vec3(0.8, 0.86, 0.92);
+      vec3 turf = mix(lush, dot(scan, vec3(0.21, 0.72, 0.07)) * vec3(0.38, 1.06, 0.21), 0.3);
+      float patches = terrainNoise(p * 0.0087 + 3.1) * 0.4 + terrainNoise(p * 0.027) * 0.35 + terrainNoise(p * 0.11) * 0.25;
+      turf = mix(turf, vec3(0.2, 0.165, 0.075) * (0.75 + 0.5 * sA.r / mean.r), clamp((patches - 0.42) * 2.2, 0.06, 0.8) * 0.8);
+      float px = max(length(dFdx(p)), length(dFdy(p)));
+      turf *= 1.0 + (texture2D(turfBlades, p / 1.15).b * 1.99 - 1.0) * 0.55 * (1.0 - smoothstep(0.02, 0.12, px));
+      // The builders' own green only sets how light a lawn is.
+      diffuseColor.rgb = turf * clamp(diffuseColor.g / 0.22, 0.8, 1.2);
     `),
     // Parking lots: paving lanes, worn and dark patches, and the stone of the mix close by.
     asphalt: terrainCover('asphalt', `
@@ -357,7 +375,7 @@ export function createMaterials() {
       float crack = (1.0 - smoothstep(0.002, 0.005 + px * 0.4, line)) * smoothstep(0.52, 0.72, broad) * (1.0 - smoothstep(0.02, 0.10, px));
       float tone = 0.86 + 0.22 * broad + 0.16 * (patchy - 0.5) + 0.07 * (mottle - 0.5) + 0.09 * lane;
       tone += stone * 0.4 * (1.0 - smoothstep(0.004, 0.022, px));
-      diffuseColor.rgb *= tone * (1.0 - 0.42 * seam) * (1.0 - 0.5 * crack);
+      diffuseColor.rgb *= tone * (1.0 - 0.42 * seam) * (1.0 - 0.3 * crack);
     `),
     // Paint on ground covers.
     paint: std('paint', { roughness: 0.7, metalness: 0, envMapIntensity: 0.35, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }),
