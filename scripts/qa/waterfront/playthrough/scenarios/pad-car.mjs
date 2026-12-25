@@ -118,6 +118,23 @@ export const scenario = {
     });
 
     await end(); await still();
+    await s.step('The city map: B closes it, and no button boosts, drifts or opens the door under it', async () => {
+      const map = () => s.eval(() => { const p = globalThis.__fogPlayground; return p?.closeMap ? Boolean(p.mapOpen()) : null; });
+      if (await map() === null) return { map: 'this game has no city map' };
+      await s.eval(() => { globalThis.__fogPlayground.openMap(); return true; });
+      await s.pass(.5);
+      if (!await map()) throw new StepFailed('The city map did not open');
+      const a = await raceLook(s);
+      await s.tap(HAND.boost, 8); await s.pass(.5); await s.tap(HAND.door, 8); await s.pass(.5);
+      const under = { open: await map(), boosts: (await raceLook(s)).bursts - a.bursts, onFoot: (await s.view()).onFoot };
+      await s.tap(HAND.close, 8); await s.pass(.5);
+      const detail = { under, closed: !await map(), onFoot: (await s.view()).onFoot };
+      if (!under.open || under.boosts || under.onFoot) throw new StepFailed('A button of the car worked under the city map', detail);
+      if (!detail.closed) throw new StepFailed('B did not close the city map', detail);
+      if (detail.onFoot) throw new StepFailed('B on the city map opened the door', detail);
+      return detail;
+    });
+
     await s.step('Y at a standstill: out of the car, and with one more press in again; the horn button does not honk on foot', async () => {
       await s.tap(HAND.door, 8);
       const out = await s.until('the player on foot', (v) => v.onFoot, { sim: 15 });

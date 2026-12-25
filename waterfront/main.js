@@ -1944,6 +1944,8 @@ async function start() {
       if (b) menu(false);
       return true;
     }
+    // (the city map covers the road: B closes it, and no button drives under it)
+    if (globalThis.__fogPlayground?.mapOpen?.()) { if (b) globalThis.__fogPlayground.closeMap(); menuPadLatched = true; return true; }
     // (a card that has the focus reads the pad itself: the run's results, the shift's sheet. Nothing is driven under it)
     if (mode !== 'intro' && document.activeElement?.closest?.('.sticky-card, .daily-sheet')) { menuPadLatched = true; return true; }
     // (what stands on the screen comes first: a mission, a challenge, a delivery, a race's result card or its list. A starts, but only from a
