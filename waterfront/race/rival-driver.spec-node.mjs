@@ -8,7 +8,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import { prepareWorld } from '../world.mjs';
 import { COURSE, finishMetre, gridPoses } from './course.mjs';
-import { createDax, stepDax, receiveHit, daxCircles, DAX_DRIVE, SPIN_TUNE, seedOf, movedSpeed, narrowsAhead, filesIn, freePlace } from './rival-driver.mjs';
+import { createDax, stepDax, receiveHit, daxCircles, DAX_DRIVE, SPIN_TUNE, seedOf, movedSpeed, narrowsAhead, filesIn, freePlace, pastStanding } from './rival-driver.mjs';
 import { carView, parkingPlace, PARKING } from './field.mjs';
 import { carLimits, stepCarBody } from './car-step.mjs';
 import { RACE_TUNES } from './tune.mjs';
@@ -451,4 +451,12 @@ test('seven cars put back at one spot stand clear of each other, on the road', a
     assert.ok(Math.abs(a.d) + .95 < route.street(a.s).width / 2, JSON.stringify(a));
     for (const b of cars.slice(i + 1)) assert.ok(Math.abs(a.s - b.s) > 4.6 || Math.abs(a.d - b.d) > 2, JSON.stringify([a, b]));
   }
+});
+
+test('past the line a rival goes by the standing player on the side it is on, not across behind his car', () => {
+  const me = { s: 100, d: 2.5 }, you = (s, d, speed = 0) => [{ key: 'player', s, d, speed }];
+  assert.equal(pastStanding(me, you(125, .4), -3.2, 3.7), 3.7);
+  assert.equal(pastStanding({ s: 100, d: -1 }, you(125, .4), 3.2, 3.7), -3.7);
+  assert.equal(pastStanding(me, you(125, 2.6), 3.2, 3.7), -3.7, 'no room on this side');
+  for (const free of [you(90, 0), you(180, 0), you(125, 0, 20), []]) assert.equal(pastStanding(me, free, -3.2, 3.7), -3.2);
 });
