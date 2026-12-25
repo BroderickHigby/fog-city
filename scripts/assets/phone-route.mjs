@@ -35,8 +35,10 @@ const round = (value, places) => Number(value.toFixed(places)) || 0;
 /** The finished city, read from the files on disk. */
 export function loadCity() {
   return loadWorld(async url => {
-    const bytes = fs.readFileSync(new URL(String(url).split('tiles/sf/').at(-1), CITY));
-    return { ok: true, status: 200, json: async () => JSON.parse(bytes), arrayBuffer: async () => new Uint8Array(bytes).buffer };
+    const file = String(url).split('tiles/sf/').at(-1), bytes = fs.readFileSync(new URL(file, CITY));
+    // (the city's own Bay Street correction, street-widths.mjs, stays out: phone-bay-street.mjs makes this game's, from the survey's 18 m)
+    const own = ['roads.json', 'street-markings.json', 'street-furniture.json', 'street-signs.json'].includes(file) ? { surveyWidths: true } : {};
+    return { ok: true, status: 200, json: async () => { const data = JSON.parse(bytes); return Array.isArray(data) ? data : Object.assign(data, own); }, arrayBuffer: async () => new Uint8Array(bytes).buffer };
   });
 }
 

@@ -49,10 +49,26 @@ test('the posts near the camera are drawn at the lamps, with the arm over the ro
     mesh.getMatrixAt(i, m);
     foot.set(0, 0, 0).applyMatrix4(m); head.set(0, 0, -1).applyMatrix4(m).sub(foot);
     assert.ok(Math.hypot(foot.x - l.x, foot.z - l.z) < 1e-3);
-    assert.ok(foot.y > ground(l.x, l.z) && foot.y < ground(l.x, l.z) + 0.4);
+    // Near the camera a post with no sidewalk stands on the ground; farther off a sidewalk is taken as given.
+    const lift = foot.y - ground(l.x, l.z), near = Math.hypot(l.x - mission.x, l.z - mission.z) < 90;
+    assert.ok(near ? lift > 0 && lift < 0.1 : lift > 0.1 && lift < 0.4, `${lift.toFixed(2)} m over the ground`);
     assert.ok(head.x * l.nx + head.z * l.nz < -0.99, 'the arm points to the road');
   });
   assert.ok(farPostGeometry().getAttribute('position').count / 3 <= 50);
+  lamps.dispose();
+});
+
+test('a post near the camera stands on the sidewalk where there is one', () => {
+  const lamps = layer({ surface: (x, z) => ground(x, z) + 0.385 }), m = new T.Matrix4();
+  lamps.update(mission);
+  const mesh = lamps.group.children.find((o) => o.name === 'city-lamps-far');
+  let near = 0;
+  createLampPosts({ roads, world }).near(mission.x, mission.z, RANGE.high.far).forEach((l, i) => {
+    if (Math.hypot(l.x - mission.x, l.z - mission.z) >= 90) return;
+    mesh.getMatrixAt(i, m); near++;
+    assert.ok(Math.abs(m.elements[13] - ground(l.x, l.z) - 0.385) < 1e-3);
+  });
+  assert.ok(near > 4);
   lamps.dispose();
 });
 

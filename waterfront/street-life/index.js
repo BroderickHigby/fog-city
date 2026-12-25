@@ -26,6 +26,7 @@ import { cleanRing } from '../city-air/roof-detail.mjs';
 import { EXCLUDED_IDS } from './excluded-ids.mjs';
 import { NORTH_BEACH_BOX, AIR_TREE_CLASSES } from '../city-air/trees.mjs';
 import { foliagePlacements } from '../../src/render/street-trees.ts';
+import { createTreeSeats } from '../street-fixes/tree-seats.mjs';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { SHOP_DAY_LEVEL, SHOP_INTERIOR_GLSL } from '../../src/render/shop-interior.ts';
 import { createRealCars, REAL_CAR_RANGE_M, REAL_CAR_MAX, realCarZone } from './real-cars.js';
@@ -205,6 +206,9 @@ export function createStreetLife(parent, options = {}) {
   const degree = new Map();
   for (const e of roads.edges ?? []) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
   const ground = options.ground ?? (() => 0);
+  /** What its trees stand on: the sidewalk where one is drawn. */
+  // (standing: from the sidewalks that are drawn now; seated: also from the ones still to come, which costs more)
+  const standing = options.standing ?? ground, seats = createTreeSeats(options.seated ?? standing, standing);
   const groundReady = options.groundReady ?? (() => true);
   let occupied = options.occupied ?? null;
   // Kerb cars keep out of buildings and off the water: the tile colliders (Map tileId -> { buildings }) give
@@ -459,9 +463,10 @@ export function createStreetLife(parent, options = {}) {
       if (Math.hypot(t.box[0] + 250 - cx, t.box[1] + 250 - cz) > TREE_RADIUS + 360) continue;
       for (const tr of t.trees) if (Math.hypot(tr[1] - cx, tr[2] - cz) < TREE_RADIUS) list.push(tr);
     }
-    const placements = foliagePlacements(list, AIR_TREE_CLASSES, ground);
+    const placements = foliagePlacements(list, AIR_TREE_CLASSES, seats.height);
     foliage.setPlacements('street-life', placements);
     shown.trees = placements.length;
+    seats.planted(list, cx, cz);
     treeX = cx; treeZ = cz; treesDirty = false;
   }
 
@@ -545,6 +550,7 @@ export function createStreetLife(parent, options = {}) {
         refresh(p.x, p.y, p.z);
         lastX = p.x; lastY = p.y; lastZ = p.z; dirty = false;
       }
+      if (!treesOff && seats.step(p.x, p.z)) treesDirty = true;
       if (!treesOff && (treesDirty || Math.hypot(p.x - treeX, p.z - treeZ) > TREE_STEP)) replant(p.x, p.z);
     },
     /** No parked car inside these circles ([{ x, z, r }], [] for none): a trailer shot's drive line. */
