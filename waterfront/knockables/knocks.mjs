@@ -44,6 +44,14 @@ export const KNOCK = Object.freeze({
   /** At most this many objects move at once; the oldest stops first. */
   most: 40,
 });
+/** What spills from a struck litter bin: the kinds, in order, and the most pieces that lie about at once. */
+export const SPILL = Object.freeze({ kinds: Object.freeze(['spill-bag', 'spill-cup', 'spill-paper', 'spill-box', 'spill-cup', 'spill-paper', 'spill-cup']), most: 56 });
+const spills = (kind) => kind.startsWith('spill-');
+/** The trash in a bin, stacked up to its mouth: parts that come off it like a stall's trays. */
+const spillOf = (it) => it.kind !== 'litter-bin' ? [] : SPILL.kinds.map((kind, i) => ({
+  key: it.key + '/spill' + i, kind, x: it.x + 0.12 * scatter(it.key, 20 + i), z: it.z + 0.12 * scatter(it.key, 40 + i),
+  y: (it.y ?? 0) + 0.5 + 0.08 * i, yaw: 3 * scatter(it.key, 60 + i),
+}));
 /** The kinds the knockables take over (from the furniture kit and the furniture layer). */
 export const KNOCKABLE_KINDS = Object.freeze(['litter-bin', 'bench', 'bench-city', 'bench-promenade', 'news-rack', 'news-rack-row', 'bike-rack', 'bike-rack-u', 'bike-rack-ring']);
 export const knockMass = (kind) => weightOf(kind).kg;
@@ -74,7 +82,8 @@ export function createKnocks({ floor = null, blocked = null, people = null } = {
     const row = weightOf(it.kind);
     const s = Object.assign(makeBody({ x: it.x, y: it.y ?? 0, z: it.z, yaw: it.yaw ?? 0, kg: it.kg ?? row.kg, size: it.size ?? row.size, low: row.low }), { kind: it.kind, struck: -1 });
     loose.set(it.key, s);
-    knocked++; changes++;
+    if (!spills(it.kind)) knocked++;
+    changes++;
     // (settled objects cost nothing; only the moving ones count)
     let moving = 0, oldest = null;
     for (const b of loose.values()) if (!b.rest) { moving++; oldest ??= b; }
@@ -83,7 +92,14 @@ export function createKnocks({ floor = null, blocked = null, people = null } = {
   }
   /** The parts of a struck item fly on with it, each a little its own way. */
   function shedParts(it, s) {
-    for (const part of it.parts ?? []) {
+    const trash = it.parts ? [] : spillOf(it);
+    if (trash.length) {
+      // (old trash is cleared away first)
+      let over = trash.length - SPILL.most;
+      for (const b of loose.values()) if (spills(b.kind)) over++;
+      for (const [key, b] of loose) { if (over <= 0) break; if (spills(b.kind)) { loose.delete(key); over--; } }
+    }
+    for (const part of it.parts ?? trash) {
       if (loose.has(part.key)) continue;
       const p = free(part);
       p.floor = s.floor; // (it falls to the ground its parent stands on)
@@ -214,6 +230,8 @@ export function createKnocks({ floor = null, blocked = null, people = null } = {
     knocked: (key) => loose.has(key),
     /** A loose item's body (body.mjs: center of mass x, y, z, turn q, cy its height over the base), or null. */
     pose: (key) => loose.get(key) ?? null,
+    /** The trash that lies about: spilled(fn) calls fn(kind, body) for each piece. */
+    spilled(fn) { for (const s of loose.values()) if (spills(s.kind)) fn(s.kind, s); },
     moving() { for (const s of loose.values()) if (!s.rest) return true; return false; },
     /** Goes up each time something comes loose or everything is put back. */
     changes: () => changes,

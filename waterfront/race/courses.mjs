@@ -22,7 +22,7 @@ import { FILLMORE_GRADE, FILLMORE_JUMPS } from './fillmore.mjs';
 import { OPENING_COURSE } from '../sticky/opening-course.mjs'; // (S0, the opening race: waterfront/sticky)
 
 export const COURSES = Object.freeze([
-  Object.freeze({ id: 'north', name: 'Ferry Building to the Marina', short: 'Embarcadero · Beach · Bay · Marina', laps: 1, pace: 1.044, north: true }),
+  Object.freeze({ id: 'north', name: 'Ferry Building to the Marina', short: 'Embarcadero · Beach · Bay · Marina', laps: 1, pace: 1.048, north: true }),
   OPENING_COURSE,
   Object.freeze({
     id: 'wharf', name: 'Fisherman\'s Wharf sprint', short: 'Pier 39 · Jefferson · Aquatic Park · Bay', laps: 1, level: 5, pace: 1.005, start: 50, runOut: 150,

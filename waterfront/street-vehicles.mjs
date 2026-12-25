@@ -84,6 +84,10 @@ export function vehicleBody(vehicle) {
   };
 }
 
+// rad/s: how fast a hit can turn a struck car (the player's own car keeps car.ts maxSpinKick). At 2.5 a hard side hit at 45 mph gave
+// it half of a real car's spin. (Not a scrape, closing under 8 m/s: a parked car's tail would swing out in front of him.)
+const SPIN_MOST = 6, SPIN_SHARE = .83;
+
 export function receiveVehicleImpulse(vehicle, hit) {
   const c = vehicle.state,
     body = vehicle.body,
@@ -97,7 +101,7 @@ export function receiveVehicleImpulse(vehicle, hit) {
     ...c,
     speed: s * after.vx - co * after.vz,
     lateral: co * after.vx + s * after.vz,
-    yawRate: c.yawRate + spinKick(body.mass, inertia, hit.x - c.x, hit.z - c.z, jx, jz),
+    yawRate: c.yawRate + SPIN_SHARE * spinKick(body.mass, inertia, hit.x - c.x, hit.z - c.z, jx, jz, hit.speed > 8 ? SPIN_MOST : undefined),
   };
 }
 
