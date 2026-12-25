@@ -224,7 +224,7 @@ export function installAirPerf({ renderer, look }) {
     }
     // (the start's held files come first: their decode and upload are not the steady frame rate)
     const loading = (window.__loadGate?.pending?.() ?? 0) > 0;
-    if (document.hidden || !mayJudge(t - readyAt, loading)) { prev = t; start = t; intervals.length = 0; return; }
+    if (document.hidden || globalThis.__fcAirPhase?.resting?.() || !mayJudge(t - readyAt, loading)) { prev = t; start = t; intervals.length = 0; return; }
     intervals.push(t - prev); prev = t;
     if (t - start < WINDOW_MS) return;
     state.lastMedian = +median(intervals).toFixed(1);
