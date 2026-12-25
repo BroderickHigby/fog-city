@@ -1373,3 +1373,19 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   touched: they step clear, as before. This replaces "contact is a gentle push" for `waterfront/` only; the sim in
   `src/sim/` and the phone race keep their rules. Code: `waterfront/promenade/tumble.mjs`; `?tumble=0` turns the leaps
   and falls off.
+- 2026-12-24 · **Guns, and people who turn into robots** (owner: "add in shooting, add some guns, make it more fun ...
+  press 1 to pull a gun ... if they pull a gun, then have everyone turn into a zombie robot, and then attack them",
+  with "a morphing animation"). In the Waterfront game on the website, outside a race, the player can pull a pistol, a
+  shotgun or a ray gun. The ray gun fires separate blue tracers. The finishing hit blows apart only the robot it struck.
+  The people nearby change into robots, plate by plate, and attack. This is the owner's exception
+  to the lexicon's ban on "gun" and "shoot" in ids and UI, for this feature only. The non-violence rules set the limits:
+  a shot meets robots only, never a person or an animal; children, seated people and riders do not change; a broken robot
+  puts itself together again, and when the gun goes away everyone turns back and walks on. The guns and the robots are our
+  own designs, no real maker's gun and no film's robot. It stays out of the Apple apps (age rating) and off touch
+  screens. Code: `waterfront/robot-uprising/`; `?guns=0` turns it off.
+- 2026-12-24: on foot in the Waterfront game (the owner: "I'm just walking too slow unless I press shift", "a full out
+  sprint", "my feet are still going through the ground", "it's not very easy to run upstairs"). Forward runs at once with
+  no key (16 mph), Shift sprints (25 mph, reached in half a second). Stairs and hills do not slow him. The sprint opens the
+  clip's own stride by 42 percent, so the feet are faster over the ground without whirling. Each foot takes the height of
+  its own ground (a step, a curb, a slope); the body goes along the mean of the ground under a stride. He is drawn between
+  two ticks of the sim, as the car is: before, a screen that is not at exactly 60 Hz showed the same place twice, a stutter.

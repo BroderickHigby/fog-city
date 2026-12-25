@@ -24,6 +24,8 @@ export const TUMBLE = Object.freeze({
   leapFrom: 8, leapWithin: 1.05,
   /** Contact, and how near a slow car or a player on foot comes before they step aside (m). */
   touch: .12, near: .5, foot: .62,
+  /** How long before a player who runs is there they step out of his line (s). */
+  runner: .55,
   /** From this speed (m/s; 14 mph) the car throws them; below it, as fast as they can run, they stagger ahead of it first. */
   thrown: 6.2,
   /** Bending the knees and pushing off for a leap; at most this long before that, to see the car (s). */

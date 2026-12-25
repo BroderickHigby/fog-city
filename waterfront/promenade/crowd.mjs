@@ -662,8 +662,10 @@ function meetPlayer(state,w,car,v,player,hit){
     }
   }
   if(player){
-    const dx=w.x-player.x,dz=w.z-player.z;
-    if(dx*dx+dz*dz<TUMBLE.foot**2&&(player.speed===undefined||Math.abs(player.speed)>.2)){const h=player.heading??Math.atan2(dx,-dz);stepAside(w,player,Math.sin(h),-Math.cos(h),.95);return true;}
+    const dx=w.x-player.x,dz=w.z-player.z,h=player.heading??Math.atan2(dx,-dz),fx=Math.sin(h),fz=-Math.cos(h),run=Math.abs(player.speed??0);
+    // (who runs or sprints is seen coming: they are out of his line before he is there)
+    const ahead=dx*fx+dz*fz,seen=run>3.5&&ahead>0&&ahead<run*TUMBLE.runner&&Math.abs(dz*fx-dx*fz)<TUMBLE.foot;
+    if(seen||dx*dx+dz*dz<TUMBLE.foot**2&&(player.speed===undefined||run>.2)){stepAside(w,player,fx,fz,.95);return true;}
   }else if(speed<TUMBLE.knock&&gap<(speed>=.15?TUMBLE.near:.02)){
     const s=car.speed<0?-1:1;stepAside(w,car,Math.sin(car.heading)*s,-Math.cos(car.heading)*s,CAR.halfWidth+.75);w.dodge=null;return true;
   }
@@ -672,7 +674,7 @@ function meetPlayer(state,w,car,v,player,hit){
 
 function stepPerson(state,w,v,car,cells,others,player){
   const track=state.tracks[w.track];
-  if(state.tumble&&!w.dog){
+  if(state.tumble&&!w.dog&&!state.taken?.(w.id)){
     const hit=!player&&Math.abs(car.speed)>=TUMBLE.leapFrom&&!w.dodge&&(!w.fall||w.fall.phase==='back'||w.fall.phase==='wait')?threatened(v,w):null;
     if(meetPlayer(state,w,car,v,player,hit)){
       stepTumble(w,{...groundOf(state,w),car,player,back:false,tick:state.tick});
@@ -1132,7 +1134,7 @@ export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[
   }
   if(state.tumble)for(const g of state.others.length?guests.concat(state.others):guests){
     // The walkers of other streets and parks, the run club and the cyclists keep their own path; what the player does to them happens here.
-    if(!g.knockable||g.visible===false||!g.fall&&!(Math.abs(g.x-car.x)<60&&Math.abs(g.z-car.z)<60||player&&Math.hypot(g.x-player.x,g.z-player.z)<2))continue;
+    if(!g.knockable||g.visible===false||state.taken?.(g.id)||!g.fall&&!(Math.abs(g.x-car.x)<60&&Math.abs(g.z-car.z)<60||player&&Math.hypot(g.x-player.x,g.z-player.z)<7))continue;
     const hit=!player&&Math.abs(car.speed)>=TUMBLE.leapFrom&&(!g.fall||g.fall.phase==='back'||g.fall.phase==='wait')?threatened(v,g):null;
     if(meetPlayer(state,g,car,v,player,hit))stepTumble(g,{...groundOf(state,g),car,player,back:true,tick:state.tick});
   }

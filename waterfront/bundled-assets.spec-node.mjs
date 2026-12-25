@@ -147,7 +147,10 @@ test('the public release ships every file its code asks for by URL', { timeout: 
     const songs = new Set(files.filter(f => f.endsWith('.mp3')).map(f => path.basename(f).replace(/-[\w-]{8}\.mp3$/, '.mp3')));
     const radio = path.join(here, 'assets/radio');
     const suno = fs.readdirSync(path.join(radio, 'suno')).filter(f => f.endsWith('.mp3'));
-    assert.equal(suno.length, 14);
+    assert.equal(suno.length, 18);
+    for (const track of ['every-light-turned-green', 'take-the-long-way-down-geary', 'last-patch-of-sun', 'there-you-are']) {
+      assert.ok(suno.includes(track + '.mp3'), 'missing Bay FM original ' + track);
+    }
     assert.ok(songs.has('all-i-want-is-tonight.mp3'));
     const vocals = new Set([...suno, 'love-is-the-funk.mp3', 'foolish-game.mp3']);
     for (const song of vocals) assert.ok(songs.has(song), 'missing vocal track ' + song);
