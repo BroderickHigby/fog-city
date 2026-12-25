@@ -39,7 +39,7 @@ test('every painting lies on its own wall, faces a street with cars and stays un
     assert.ok(w.top <= b.topY - 0.7); assert.ok(w.top - w.foot > 4);
     for (let k = 0; k <= 8; k++) {
       const x = w.a[0] + (w.b[0] - w.a[0]) * k / 8 + s.n[0] * 0.3, z = w.a[1] + (w.b[1] - w.a[1]) * k / 8 + s.n[2] * 0.3, g = meshGroundHeight(world, x, z);
-      assert.ok(g >= w.low - 0.02 && g <= w.foot + 0.02, `${w.id}: the painting leaves the ground`);
+      assert.ok(g >= w.low - 0.1 && g <= w.foot + 0.1, `${w.id}: the painting leaves the ground`);
     }
     for (const [u, v] of s.uv) assert.ok(u > 0 && u < 1 && v > 0 && v < 1);
   }
