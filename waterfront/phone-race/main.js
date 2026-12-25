@@ -127,7 +127,7 @@ async function boot() {
   if (came?.back) race.grid(undefined, true); // (the way back starts at the other end)
   // What stays on the device: how good the player is, the money and the best times. (A test drive remembers nothing.)
   let results, purse, board, local = null; try { local = localStorage; } catch { /* storage is optional */ }
-  const rivalsDrive = () => { race.pace = results.pace; race.push = results.push; race.edge = results.edge; race.hard = results.hard; };
+  const rivalsDrive = () => { race.pace = results.pace; race.push = results.push; race.edge = results.edge; race.hard = results.hard; race.answer = results.answer; };
   function remember() { const store = drives ? null : local; results = createResults(store, PIECE); purse = createPurse(store); board = createBoard(store, { piece: PIECE, mine: results.times }); rivalsDrive(); }
   remember();
   step('data');

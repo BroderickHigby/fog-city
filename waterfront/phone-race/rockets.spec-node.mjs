@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { FILES, readPhoneRace } from './data/read.mjs';
-import { createPhoneRace, DT, HZ, RULES } from './race.mjs';
+import { createPhoneRace, DT, HZ, RULES, stronger } from './race.mjs';
 import { createRockets, ROCKET } from './rockets.mjs';
 import { seeded } from '../race/rival-driver.mjs';
 
@@ -113,4 +113,32 @@ test('a race without a shot is the race as it was: nobody drives another way bec
   const run = (fires) => { const at = []; drive({ seed: 7, fires, seconds: 20, each: (it, t) => { if (t % HZ === 0) at.push(it.car.x, ...it.rivals.map((r) => r.d.car.x)); } }); return at; };
   assert.deepEqual(run(false), run(false)); assert.notDeepEqual(run(true), run(false));
   assert.ok(ROCKET.first > RULES.launch, 'nobody is hit in the first metres');
+});
+
+test('after a hit the others come closer, up to the line: the player has somebody to fight again', () => {
+  // (the same race with one shot, with the others' answer and without it: how far behind the first of those behind the player is, 10 s later)
+  const near = (seed, back, answer) => {
+    const it = createPhoneRace(data, { seed, parked, hard: 0, answer }); if (back) it.grid(seed, true); it.start(); let hit = null, fired = false;
+    for (let t = 0; t < 40 * HZ; t++) {
+      const fire = !fired && it.rocket.loaded && Boolean(it.rocket.aim); it.step({ ...it.autopilot(), rocket: fire }); fired ||= fire;
+      for (const e of it.events) if (e.type === 'blast') hit ??= { key: e.key, at: it.seconds };
+      if (hit && it.seconds >= hit.at + 10) break;
+    }
+    assert.ok(hit, `seed ${seed}: a hit`);
+    return Math.min(...it.rivals.filter((r) => r.key !== hit.key).map((r) => it.progress.best - r.d.progress.best).filter((m) => m > 15));
+  };
+  const closer = [[1, false], [2, true], [3, false], [4, true], [6, true]].map(([seed, back]) => near(seed, back, 0) - near(seed, back, .2));
+  const mean = closer.reduce((a, b) => a + b, 0) / closer.length; assert.ok(mean > 10, `closer by ${closer.map((m) => m.toFixed(0)).join(' ')} m`);
+});
+
+test('without a shot nobody gets a stronger engine, at any level', () => {
+  const run = (answer) => { const it = createPhoneRace(data, { seed: 5, parked, answer }), at = []; it.start(); for (let t = 0; t < 25 * HZ; t++) { it.step(it.autopilot()); if (t % HZ === 0) at.push(it.car.x, ...it.rivals.flatMap((r) => [r.d.car.x, r.d.car.speed])); } return at; };
+  assert.deepEqual(run(.3), run(0));
+});
+
+test('a stronger engine comes in steps of one percent, one object for each step, and never more than 30 %', () => {
+  const tune = { power: 5, drive: 10, top: 50, brake: 20 };
+  assert.equal(stronger(tune, 0), tune); assert.equal(stronger(tune, .004), tune); assert.equal(stronger(tune, -1), tune);
+  const a = stronger(tune, .1); assert.equal(stronger(tune, .102), a, 'the same object: nothing new is made in every tick'); assert.ok(Math.abs(a.top - 55) < 1e-9); assert.equal(a.brake, 20);
+  assert.ok(Math.abs(stronger(tune, 9).power - 6.5) < 1e-9); assert.notEqual(stronger({ ...tune }, .1), a);
 });
