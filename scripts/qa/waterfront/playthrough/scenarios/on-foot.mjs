@@ -17,7 +17,7 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const foot = (v) => v.extra?.foot ?? {};
 
 /** Boot at a start and press Drive. */
-export async function open(s, start, query = {}) {
+async function open(s, start, query = {}) {
   return s.step('Open the game and press Drive', async () => {
     const v = await s.boot({ view: start, ...query });
     if (v.mode === 'intro') await s.click('#drive');
@@ -543,6 +543,7 @@ function recoverScenario(start) {
   };
 }
 
+export { open };
 export const scenarios = [
   walkBack, walkAwayReset, fareAboard, farePickup, sutro, anyCar,
   ...Object.keys(SHORES).flatMap((k) => Object.keys(SPEEDS).map((sp) => waterScenario(k, sp))), waterScenario('marina', 'fast', true),

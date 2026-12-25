@@ -4,7 +4,7 @@
 // A row of the help screen that has no check here fails the first step, by its name.
 import { StepFailed } from '../session.mjs';
 import { INPUTS, dropFare, look, mark } from './menus.mjs';
-import { MPH, measure } from './car-numbers.mjs';
+import { MPH, measure, place } from './car-numbers.mjs';
 import { slip } from './car-turns.mjs';
 import { gunButtons } from './guns.mjs';
 import { facing, push, turn } from './right-stick.mjs';
@@ -135,7 +135,7 @@ export const scenario = {
   title: 'Every button of a controller that the help screen names, once, with no key and no touch',
   query: { view: 'marina' },
   page: ['straight', 'pad', 'keep'].map((name) => new URL(`../${name}.page.js`, import.meta.url)),
-  task: '#416',
+  task: '#518',
   minutes: 25,
   async run(s) {
     const street = new Map(), menu = new Map(), racing = new Map();
@@ -143,7 +143,7 @@ export const scenario = {
     const hand = (rows, action) => handOf(rows.get(action) ?? '') ?? (() => { throw new StepFailed(`The help screen does not name a button for "${action}"`, { rows: [...rows] }); })();
     const one = (rows, action) => hand(rows, action)[0];
 
-    const open = await s.step('Read the controller\'s rows on the help screen', async () => {
+    await s.step('Read the controller\'s rows on the help screen', async () => {
       await s.boot(scenario.query);
       await mark(s);
       const a = await rowsOn(s, 'intro-keys', 'Controller'), b = await rowsOn(s, 'intro-keys', 'Controller menu');
@@ -264,40 +264,6 @@ export const scenario = {
       });
     }
 
-    await s.step(`Get out (${street.get('Get out, or in')}), jump (${street.get('Jump on foot')}), run (${street.get('Run on foot')}), and in again`, async () => {
-      const button = one(street, 'Get out, or in'), jump = one(street, 'Jump on foot'), run = one(street, 'Run on foot');
-      await s.goal({ kind: 'brake' }); await s.until('the car to stand', (v) => Math.abs(v.car.speed) < .2, { sim: 15 }); await s.goal({ kind: 'idle' });
-      await dropFare(s, INPUTS.pad);
-      if ((await look(s)).menuOpen) await press(s, close);
-      await s.tap(button, 8);
-      const out = await s.until('the driver on foot', (v) => v.onFoot, { sim: 15 });
-      await s.pass(1.5);
-      const feet = () => s.eval(() => window.__waterfront.info().onFoot?.y ?? null), floor = await feet();
-      let top = floor;
-      await s.tap(jump, 8);
-      for (let n = 0; n < 8; n++) { await s.pass(.1); top = Math.max(top, await feet() ?? top); }
-      // (one second on with the stick and one second back, so that the car stays near; then the same with the run button)
-      const pace = async (buttons) => {
-        const at = () => s.eval(() => { const p = window.__waterfront.info().onFoot; return [p.x, p.z]; });
-        let far = 0;
-        for (const way of [-1, 1]) {
-          await s.goal({ kind: 'pad', axes: [0, way], buttons }); await s.pass(.4);
-          const [a, t0] = [await at(), (await s.view()).t]; await s.pass(.8);
-          const [b, t1] = [await at(), (await s.view()).t];
-          far = Math.max(far, Math.hypot(b[0] - a[0], b[1] - a[1]) / (t1 - t0));
-        }
-        await s.goal({ kind: 'idle' }); await s.pass(.6);
-        return far;
-      };
-      const walk = await pace({}), fast = await pace({ [run]: 1 });
-      await s.tap(button, 8);
-      const back = await s.until('the driver back in the car', (v) => !v.onFoot && v.mode === 'driver', { sim: 25 });
-      if (top - floor < .2) throw new StepFailed(`${street.get('Jump on foot')} on foot lifted the walker ${(top - floor).toFixed(2)} m`);
-      const detail = { seconds: +(back.t - out.t).toFixed(1), jump: +(top - floor).toFixed(2), walk: +(walk * MPH).toFixed(1), run: +(fast * MPH).toFixed(1) };
-      if (!(fast > walk * 1.3)) throw new StepFailed(`${street.get('Run on foot')}: ${detail.run} mph on foot, ${detail.walk} without it`, detail);
-      return detail;
-    });
-
     if (street.has('Pull or change a gun')) {
       const hold = (b) => (on) => s.goal(on ? { kind: 'pad', buttons: { [b]: 1 } } : { kind: 'idle' }), away = one(street, 'Put it away');
       const sides = hand(street, 'Pull or change a gun').map((b) => ({ name: b === BUTTON['D-pad →'] ? 'D-pad →' : 'D-pad ←', press: () => s.tap(b, 8), by: b === BUTTON['D-pad →'] ? 1 : -1 }));
@@ -375,6 +341,43 @@ export const scenario = {
     await s.step(`Boost (${street.get('Boost')}): more speed than the gas alone`, () =>
       streetBoost(s, hand(street, 'Boost').map((b, n) => ({ name: street.get('Boost').split(' / ')[n], input: { buttons: { [b]: 1 } } }))));
     await s.eval(() => window.__pt.straight.end());
-    if (!open.ok) return;
+    // (last, on the same road: no traffic beside him, and no other car that he could jump onto or get into)
+    await s.step(`Get out (${street.get('Get out, or in')}), jump (${street.get('Jump on foot')}), run (${street.get('Run on foot')}), and in again`, async () => {
+      const button = one(street, 'Get out, or in'), jump = one(street, 'Jump on foot'), run = one(street, 'Run on foot');
+      await place(s, 60); await s.pass(1); await s.eval(() => window.__pt.straight.end());
+      await s.goal({ kind: 'brake' }); await s.until('the car to stand', (v) => Math.abs(v.car.speed) < .2, { sim: 15 }); await s.goal({ kind: 'idle' });
+      await dropFare(s, INPUTS.pad);
+      if ((await look(s)).menuOpen) await press(s, close);
+      await s.tap(button, 8);
+      const out = await s.until('the driver on foot', (v) => v.onFoot, { sim: 15 });
+      await s.pass(1.5);
+      const at = () => s.eval(() => { const i = window.__waterfront.info(), p = i.onFoot; return p && { x: p.x, y: p.y, z: p.z, heading: p.heading, t: i.simTick / 60 }; });
+      const ahead = async (seconds, buttons = {}) => { await s.goal({ kind: 'pad', axes: [0, -1], buttons }); await s.pass(seconds); };
+      const door = await at();
+      // (on from the car first: beside it A jumps onto it)
+      await ahead(1.2); await s.goal({ kind: 'idle' }); await s.pass(.8);
+      const floor = (await at()).y, { bursts } = await raceLook(s);
+      let top = floor;
+      await s.tap(jump, 8);
+      for (let n = 0; n < 8; n++) { await s.pass(.1); top = Math.max(top, (await at()).y); }
+      await s.pass(.5);
+      const boosts = (await raceLook(s)).bursts - bursts;
+      const pace = async (buttons) => {
+        await ahead(.6, buttons); const a = await at(); await s.pass(.8); const b = await at();
+        await s.goal({ kind: 'idle' }); await s.pass(.6);
+        return Math.hypot(b.x - a.x, b.z - a.z) / (b.t - a.t);
+      };
+      const walk = await pace({}), fast = await pace({ [run]: 1 });
+      // (to the door again: the long walk back is what the robots of on-foot.mjs do)
+      if (!await s.eval((p) => window.__waterfront.placeWalker(p.x, p.z, p.heading, true), door)) throw new StepFailed('The game did not put the player beside the car', door);
+      await s.pass(.6);
+      await s.tap(button, 8);
+      const back = await s.until('the driver back in the car', (v) => !v.onFoot && v.mode === 'driver', { sim: 25 });
+      const detail = { seconds: +(back.t - out.t).toFixed(1), jump: +(top - floor).toFixed(2), walk: +(walk * MPH).toFixed(1), run: +(fast * MPH).toFixed(1), boosts };
+      if (top - floor < .2) throw new StepFailed(`${street.get('Jump on foot')} on foot lifted the walker ${(top - floor).toFixed(2)} m`, detail);
+      if (boosts) throw new StepFailed(`${street.get('Jump on foot')} on foot fired ${boosts} boosts of the car`, detail);
+      if (!(fast > walk * 1.3)) throw new StepFailed(`${street.get('Run on foot')}: ${detail.run} mph on foot, ${detail.walk} without it`, detail);
+      return detail;
+    });
   },
 };
