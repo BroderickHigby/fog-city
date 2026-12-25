@@ -160,8 +160,8 @@ async function booked() {
 }
 const wallet = () => page.evaluate(() => document.getElementById('earnings').textContent);
 const home = { x: -3657, z: -1165, heading: -0.9 };
-/** So many metres before a mission's first ring, on its own street, looking at it. */
-const ahead = (id, m) => page.evaluate(([id, m]) => { const r = window.__fogMissions.places().find((q) => q.mission === id).start; return { x: r.x - Math.sin(r.heading) * m, z: r.z + Math.cos(r.heading) * m, heading: r.heading }; }, [id, m]);
+/** So many metres before one of a mission's rings, on its own street, looking at it. (Far off only where that street is straight: SoMa.) */
+const SOMA = 1, ahead = (id, m, ring = 0) => page.evaluate(([id, m, ring]) => { const r = window.__fogMissions.places().filter((q) => q.mission === id)[ring].start; return { x: r.x - Math.sin(r.heading) * m, z: r.z + Math.cos(r.heading) * m, heading: r.heading, ring: r }; }, [id, m, ring]);
 
 // ---------------------------------------------------------------- what is played
 const STEPS = {
@@ -229,6 +229,15 @@ const STEPS = {
     check('leaving costs nothing', (await wallet()) === before, before);
     await go(4, 'bold', { mph: 40 }); const later = await st(); check('nothing else starts by itself', !later.id && later.mph > 15, later.mph + ' mph'); await picture('left');
   },
+  /** Lost in the second part: "Retry" begins with that part, at its own speed. */
+  async part() {
+    if ((await st()).phase === 'result') { await press('#mission-result .x'); await go(0.5); }
+    await page.evaluate(() => window.__fogMissions.play('bomb')); await begins('bomb');
+    await go(70, 'bold', { mph: 75 }, '(m) => (m.phase === "live" && m.stage === 1) || m.phase === "over"'); const on = await st(), s = await drives('bomb-part', 'stand', {}, 40);
+    check('it is lost in its second part', on.stage === 1 && s.out && !s.out.won && s.out.stage === 1, JSON.stringify([on.stage, s.out]));
+    await press('#mission-result button.main'); await begins('bomb'); await go(8, 'stand', {}, LIVE); const r = await st();
+    check('"Retry" begins with that part', r.stage === 1 && r.goal === 'Stay above 60!', JSON.stringify([r.stage, r.goal])); await picture('bomb-part');
+  },
   /** Bay FM calls one out to whoever drives about, also on the way to a rider. */
   async offer() {
     if ((await st()).phase === 'result') { await press('#mission-result .x'); await go(0.5); }
@@ -242,27 +251,28 @@ const STEPS = {
   /** Driving into the ring starts it: with nothing on, and on the way to a rider. Through it at speed: it is offered, and one press starts it. */
   async ring() {
     // (it drives there: a ring does not start for a player who was put down beside it)
-    const before = async (m) => {
+    const before = async (m, ring) => {
       if ((await st()).id) { await page.evaluate(() => window.__fogMissions.stop()); await go(0.5); }
-      await page.evaluate((p) => window.__waterfront.placeCar(p.x, p.z, p.heading, 0), await ahead('getaway', m)); await go(0.6);
+      await page.evaluate((p) => window.__waterfront.placeCar(p.x, p.z, p.heading, 0), await ahead('getaway', m, ring)); await go(0.6);
     };
     for (const waits of [false, true]) {
       await before(34);
       if (waits) check('a rider waits', (await booked()) === 'pickup'); else await picture('ring');
       await go(14, 'bold', { mph: 13 }, '(m) => Boolean(m.id)'); const q = await st(); check('the ring starts it' + (waits ? ' on the way to a rider' : ''), q.id === 'getaway' && q.from === 'ring', JSON.stringify([q.id, q.from]));
     }
-    await before(150); await go(14, 'bold', { mph: 50 }, '(m) => m.up.offer || Boolean(m.id)'); await go(1, 'bold', { mph: 50 });
+    await before(150, SOMA); await go(14, 'bold', { mph: 50 }, '(m) => m.up.offer || Boolean(m.id)'); await go(1, 'bold', { mph: 50 });
     const q = await st(), text = await words('#mission-offer'); check('through it at speed: it is offered', q.id === null && q.up.offer && /Getaway/.test(text ?? ''), q.mph + ' mph: ' + text); await picture('ring-fast');
     await press('#mission-offer'); await go(12, 'stand', {}, LIVE); const l = await st(); check('and one press starts it there', l.id === 'getaway' && l.from === 'offer', JSON.stringify([l.id, l.from, l.at]));
   },
   /** The purple line to a ring (what the results card of the ten-minute loop asks for when a mission cannot begin at once). */
   async guide() {
     if ((await st()).id) { await page.evaluate(() => window.__fogMissions.stop()); await go(0.5); }
-    await page.evaluate((p) => window.__waterfront.placeCar(p.x, p.z, p.heading, 0), await ahead('getaway', 150)); await go(0.6);
+    const from = await ahead('getaway', 150, SOMA), off = (p) => Math.hypot(p.x - from.ring.x, p.z - from.ring.z);
+    await page.evaluate((p) => window.__waterfront.placeCar(p.x, p.z, p.heading, 0), from); await go(0.6);
     const yes = await page.evaluate(() => window.__fogMissions.guide('getaway')); await go(1.5, 'bold', { mph: 30 });
     const [to, goal] = await page.evaluate(() => { const w = window.__fogPlayground.waypoint(), g = window.__fogPlayground.goal(); return [w && { x: w.x, z: w.z, name: w.name }, g && { ...g }]; });
-    check('the purple line leads to its ring', yes && goal && to && Math.hypot(to.x + 3590.4, to.z + 1112) < 3, JSON.stringify([to, goal])); await picture('guide');
-    await go(30, 'bold', { mph: 30 }, '(m, i) => Math.hypot(i.car.x + 3590.4, i.car.z + 1112) < 42'); await go(12, 'bold', { mph: 13 }, '(m) => Boolean(m.id)'); const s = await st();
+    check('the purple line leads to its ring', yes && goal && to && off(to) < 3, JSON.stringify([to, goal])); await picture('guide');
+    await go(30, 'bold', { mph: 30 }, `(m, i) => Math.hypot(i.car.x - ${from.ring.x}, i.car.z - ${from.ring.z}) < 42`); await go(12, 'bold', { mph: 13 }, '(m) => Boolean(m.id)'); const s = await st();
     check('and there it begins', s.id === 'getaway' && s.from === 'ring', JSON.stringify([s.id, s.from, s.at])); await go(1); await picture('guide-there');
     check('the line is gone', (await page.evaluate(() => window.__fogPlayground.goal()?.label ?? null)) === null);
   },
@@ -275,7 +285,7 @@ const STEPS = {
     const e = await drives('getaway-loop', 'fighting', { mph: 50 }, 170); check('the loop hears how it ended', !e.id || e.phase !== 'result', JSON.stringify(await told()));
   },
 };
-const steps = (arg('steps') ?? 'map,fight,next,robotaxi,bomb,boom,stop,offer,ring,guide,loop').split(',');
+const steps = (arg('steps') ?? 'map,fight,next,robotaxi,bomb,boom,part,stop,offer,ring,guide,loop').split(',');
 for (const step of steps) {
   log('---', step);
   try { await STEPS[step](); } catch (error) { check(step, false, String(error).slice(0, 200)); await picture('broken-' + step).catch(() => {}); await page.evaluate(() => window.__fogMissions.stop()).catch(() => {}); }
