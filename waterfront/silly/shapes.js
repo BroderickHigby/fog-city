@@ -41,8 +41,10 @@ function gnome(n) {
   return mergeGeometries(out.map((g) => g.toNonIndexed()));
 }
 function stool() {
-  const spot = (x, y, z) => { for (let i = 0; i < 11; i++) { const a = i * 2.4, h = 0.12 + 0.8 * ((i * 0.618) % 1), k = Math.sqrt(1 - h * h) * 0.62; if (Math.hypot(x - Math.sin(a) * k, y - 0.55 - h * 0.42, z - Math.cos(a) * k) < 0.1) return '#fbf6ea'; } return '#c4221b'; };
-  return mergeGeometries([part(turned([[0, 0], [0.2, 0], [0.17, 0.12], [0.13, 0.35], [0.16, 0.56]], 16), '#efe5cf'), part(new T.SphereGeometry(0.62, 44, 18, 0, Math.PI * 2, 0, Math.PI / 2), spot, { at: [0, 0.55, 0], size: [1, 0.68, 1] }), part(turned([[0.12, 0.56], [0.62, 0.55]], 32), '#e9d8ba')].map((g) => g.toNonIndexed()));
+  // (its spots are flat drops laid on the cap)
+  const out = [part(turned([[0, 0], [0.2, 0], [0.17, 0.12], [0.13, 0.35], [0.16, 0.56]], 16), '#efe5cf'), part(new T.SphereGeometry(0.62, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2), '#c4221b', { at: [0, 0.55, 0], size: [1, 0.68, 1] }), part(turned([[0.12, 0.56], [0.62, 0.55]], 32), '#e9d8ba')];
+  for (let i = 0; i < 12; i++) { const a = i * 2.4, h = 0.14 + 0.84 * ((i * 0.618 + 0.3) % 1), k = Math.sqrt(1 - h * h); out.push(part(ball(0.055 + 0.03 * (i % 3), 12, 6), '#fbf6ea', { at: [Math.sin(a) * k * 0.61, 0.55 + h * 0.415, Math.cos(a) * k * 0.61], turn: [0, a, 0], size: [1, 0.35 + 0.65 * k, 1 - 0.65 * k] })); }
+  return mergeGeometries(out.map((g) => g.toNonIndexed()));
 }
 /** A party balloon, 0.42 to its knot; white, so that each one gets its color where it is drawn. */
 const party = () => mergeGeometries([part(turned([[0, -0.44], [0.035, -0.45], [0.02, -0.41], [0.09, -0.35], [0.2, -0.2], [0.27, 0], [0.28, 0.1], [0.24, 0.24], [0.13, 0.34], [0, 0.375]], 20), '#ffffff')].map((g) => g.toNonIndexed()));

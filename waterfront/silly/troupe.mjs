@@ -59,8 +59,11 @@ export function createTroupe(spot, { at = 0, floor = () => 0, blocked = () => fa
     holder = gnome(0, at, { size: 1.08 });
     for (let i = 0; i < 9; i++) { const a = i * 2.4, k = i === 0 ? 0 : 0.45 + 0.32 * (i % 3); balloon({ ox: Math.sin(a) * k, oz: Math.cos(a) * k, oy: 2.7 + 0.42 * ((i * 5) % 4) - k * 0.35 }); strings.push(add('string', { of: balloons[i] })); }
   } else if (spot.kind === 'arch') {
-    const n = Math.max(20, Math.round(span * 3.4)), rise = 6.4;
-    for (let i = 0; i <= n; i++) { const u = (i / n) * 2 - 1, p = place(0, u * span), y = rise * (1 - Math.abs(u) ** 3.2); balloon({ ...p, base: y, u, size: 1.5 + 0.18 * (i % 2), tone: i }); }
+    // (as many to a metre of the legs as of the top)
+    const rise = 6.4, high = (u) => rise * (1 - Math.abs(u) ** 3.2), way = [0];
+    for (let i = 1; i <= 200; i++) way.push(way[i - 1] + Math.hypot(span / 100, high(i / 100 - 1) - high((i - 1) / 100 - 1)));
+    const n = Math.round(way[200] / 0.56);
+    for (let i = 0, k = 0; i <= n; i++) { while (k < 200 && way[k] < (way[200] * i) / n - 1e-9) k++; const u = k / 100 - 1, p = place(0, u * span), y = high(u); balloon({ ...p, base: y, u, size: 1.5 + 0.18 * (i % 2), tone: i }); }
     const y0 = Math.min(floor(balloons[0].x, balloons[0].z), floor(balloons[n].x, balloons[n].z)), mid = floor(spot.x, spot.z);
     for (const b of balloons) { b.y = b.home = Math.max(mid, y0) + 0.45 + b.base; b.hx = b.x; b.hz = b.z; }
   } else if (spot.kind === 'rope') {
