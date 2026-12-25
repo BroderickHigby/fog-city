@@ -3265,7 +3265,7 @@ async function start() {
     } else if (walking.player) {
       const player = walking.riding ? walking.eye : walking.shown ?? walking.player; // (as drawn: between two ticks)
       const look = cameraInput.sample(dt, currentPad(), walking.riding || (walking.visible && !eyeLevel));
-      if (walking.riding || (walking.visible && !eyeLevel)) footChase(player,dt,false,.25,look);
+      if (walking.riding || (walking.visible && !eyeLevel)) footChase(player,dt,false,.25,smallTalk?.look(look,dt) ?? look);
       else {
         camera.position.set(player.x,player.y+1.7,player.z);
         const angle = player.heading+look.yaw;
