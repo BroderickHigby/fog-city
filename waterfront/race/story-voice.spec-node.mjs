@@ -16,7 +16,7 @@ test.afterEach(() => { delete globalThis.location; delete globalThis.speechSynth
 
 test('Dax says a recorded line in his own voice, not the built-in voice', () => {
   const { story, played, builtIn } = setup();
-  story.said('Dax', 'Thought so.', 10);
+  assert.equal(story.said('Dax', 'Thought so.', 10), true, 'heard: the screen need not say it too');
   assert.deepEqual(played, [{ voice: 'dax', id: lineId('Thought so.') }]);
   assert.equal(builtIn.length, 0);
   assert.deepEqual([story.info().voice.spoken, story.info().voice.last.source], [1, 'recording']);
@@ -30,7 +30,7 @@ test('the race Bay FM line uses the chosen host voice', () => {
 
 test('a line with no recording is a caption only; the built-in voice reads it only with ?robotVoice=1', () => {
   const off = setup({ recorded: false });
-  off.story.said('Dax', 'A brand new line.', 1);
+  assert.equal(off.story.said('Dax', 'A brand new line.', 1), false, 'not heard: the caption shows it');
   assert.deepEqual([off.builtIn.length, off.story.info().voice.spoken, off.story.info().voice.last.source], [0, 0, 'caption']);
   const on = setup({ recorded: false, search: '?robotVoice=1' });
   on.story.said('Dax', 'A brand new line.', 1);

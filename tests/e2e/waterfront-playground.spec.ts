@@ -97,8 +97,9 @@ for (const [shape, use] of Object.entries(SHAPES)) {
       // The box is written every frame: its button must stay the same one from the start of a press to its end.
       const box = (await seen(page, "#pg-run"))!, stop = (await seen(page, "#pg-run .quit"))!, arrow = (await seen(page, "#pg-arrow .lab"))!;
       expect(box.words, box.text).toBeLessThan(16);
-      // (the screen of a fare: what the run needs, not the place and the cash)
-      for (const id of ["#place", ".shift-meter", "#act-prompt"]) expect(await seen(page, id), id).toBeNull();
+      // (the screen of a fare: what the run needs, and the cash, which is always at the top)
+      expect(await seen(page, ".shift-meter"), "the cash").not.toBeNull();
+      for (const id of ["#place", "#act-prompt"]) expect(await seen(page, id), id).toBeNull();
       if (phone) {
         expect(Math.min(stop.width, stop.height)).toBeGreaterThanOrEqual(44);
         expect(await seen(page, "#navcard")).toBeNull();
