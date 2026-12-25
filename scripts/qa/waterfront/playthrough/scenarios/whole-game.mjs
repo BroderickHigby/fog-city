@@ -34,7 +34,7 @@ export const scenario = {
   id: 'whole-game', task: '#417',
   title: 'The whole game in one page with a controller: the first race, five rides, a race from the list, a fight with the robots, and the drive after it',
   query: { opening: '1' },
-  page: ['races', 'pad'].map((name) => new URL(`../${name}.page.js`, import.meta.url)),
+  page: [new URL('./races.page.js', import.meta.url), new URL('../pad.page.js', import.meta.url)],
   minutes: 60,
   async run(s, { seed = 1 } = {}) {
     const start = process.env.PT_START || startOf(seed), hand = padHands(s);
