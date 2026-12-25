@@ -56,7 +56,7 @@ export function* roomsInSteps() {
   /** A wall seen from the side `n`, from a to b (plan points): what one draws on it is at (s along, y, out of it). */
   function wallOf(a, b, n) {
     const l = Math.hypot(b[0] - a[0], b[1] - a[1]), e = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], N3 = [n[0], 0, n[1]], at = (s, y, out = 0) => [a[0] + e[0] * s + n[0] * out, y, a[1] + e[1] * s + n[1] * out];
-    const right = n[0] * e[1] - n[1] * e[0] > 0 ? 1 : -1; // (left to right for who looks at it)
+    const right = n[0] * e[1] - n[1] * e[0] > 0 ? -1 : 1; // (left to right for who looks at it)
     const w = { l, at,
       piece(s0, s1, y0, y1, out = 0, o = O) { if (s1 - s0 > .002 && y1 - y0 > .002) quad(at(s0, y0, out), at(s1, y0, out), at(s1, y1, out), at(s0, y1, out), N3, o); },
       /** The wall from y0 up to `top` (a height, or a curve of s) with pointed holes { s, half, bottom, spring }. */
