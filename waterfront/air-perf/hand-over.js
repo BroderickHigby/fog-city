@@ -38,3 +38,16 @@ export function takeOver(model, leave) {
     whenDrawn([model], () => { leave(); done(); });
   }));
 }
+
+/**
+ * For bodies that come one by one and have a simpler version (people, cars): must that one be drawn as well? Ask in each
+ * frame that shows the body `root`. True from the first time on, until two pictures had all of the body.
+ */
+export function createStandIns() {
+  const whole = new WeakSet(), coming = new WeakSet();
+  return (root) => {
+    if (whole.has(root)) return false;
+    if (!coming.has(root)) { coming.add(root); whenDrawn([root], () => whole.add(root)); }
+    return !whole.has(root);
+  };
+}

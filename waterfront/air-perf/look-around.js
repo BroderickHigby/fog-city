@@ -137,35 +137,51 @@ export function isMissed(object, camera) {
  * its better version is left out.
  */
 export function createLeftOut({ now: clock = () => performance.now() } = {}) {
-  let now = new Set(), last = new Set(), waits = []; // (of a wait: seen = a part of it is in the picture that is being drawn)
-  const isIn = (object, root) => { for (let o = object; o; o = o.parent) if (o === root) return true; return false; };
-  /** Was a part of this model left out? */
-  const of = (root) => { for (const o of last) if (isIn(o, root)) return true; return false; };
+  let now = new Set(), last = new Set();
+  // The better versions that wait: { roots, leave, pictures, since, seen: a part of it is in the picture that is being drawn,
+  // late: and one of these was left out }, and which of them each root belongs to.
+  const waits = new Set(), byRoot = new Map();
+  const none = [];
+  const forget = (w) => {
+    waits.delete(w);
+    for (const root of w.roots) { const all = byRoot.get(root); all.delete(w); if (!all.size) byRoot.delete(root); }
+  };
   /** Is this a part of a better version whose old one still stands there? */
-  const isBetter = (object) => waits.some((w) => w.roots.some((root) => isIn(object, root)));
+  const isBetter = (object) => { for (let o = object; o; o = o.parent) if (byRoot.has(o)) return true; return false; };
   return {
-    of,
-    add(object) { now.add(object); },
+    add(object) {
+      now.add(object);
+      if (waits.size) for (let o = object; o; o = o.parent) for (const w of byRoot.get(o) ?? none) w.late = true;
+    },
     /** This picture asks for the object, whether it can be drawn or not. */
-    asked(object) { for (const w of waits) w.seen ||= w.roots.some((root) => isIn(object, root)); },
+    asked(object) { if (waits.size) for (let o = object; o; o = o.parent) for (const w of byRoot.get(o) ?? none) w.seen = true; },
     get size() { return last.size; },
     /** The parts themselves, for tests. */
     parts: () => [...last],
     /** Does the picture of this camera lack something that somebody would miss? */
     lacks(camera) { for (const o of last) if (isMissed(o, camera) && !isBetter(o)) return true; return false; },
+    /** All of it, for tests. */
+    missing: (camera) => [...last].filter((o) => isMissed(o, camera) && !isBetter(o)),
     /** A picture was drawn: the answers are about it from now on. */
     picture() {
       [last, now] = [now, last]; now.clear();
-      const done = waits.filter((w) => {
+      for (const w of [...waits]) {
+        const { seen, late } = w;
+        w.seen = w.late = false;
         // (out of the view both stay: its programs would be drawn for the first time when the player looks there)
-        if (!w.seen) return false;
-        w.seen = false; w.since ??= clock();
-        return ++w.pictures > 1 && (clock() - w.since > HAND_OVER_MS || !w.roots.some(of));
-      });
-      if (done.length) { waits = waits.filter((w) => !done.includes(w)); for (const w of done) w.leave(); }
+        if (seen) { w.since ??= clock(); w.pictures++; }
+        const done = seen && w.pictures > 1 && (!late || clock() - w.since > HAND_OVER_MS);
+        if (!done && w.roots.some((root) => root.parent)) continue;
+        forget(w); // (or it is gone from the scene itself)
+        w.leave();
+      }
     },
     /** A better version is in the scene: `leave` (it takes the old one away) runs once two pictures showed it and the last one had all of it. */
-    whenDrawn(roots, leave) { waits.push({ roots, leave, pictures: 0, since: null, seen: false }); },
+    whenDrawn(roots, leave) {
+      const w = { roots, leave, pictures: 0, since: null, seen: false, late: false };
+      waits.add(w);
+      for (const root of roots) { if (!byRoot.has(root)) byRoot.set(root, new Set()); byRoot.get(root).add(w); }
+    },
   };
 }
 

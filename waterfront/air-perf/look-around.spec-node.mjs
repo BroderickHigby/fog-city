@@ -121,7 +121,7 @@ test('somebody would miss a solid thing in the street or a landmark, not a small
 test('nobody misses a better version while the old one still stands there', () => {
   const camera = new T.PerspectiveCamera(50, 1.6); camera.updateMatrixWorld();
   const out = createLeftOut(), better = new T.Group(), wall = new T.Mesh(new T.BoxGeometry(12, 12, 12), new T.MeshBasicMaterial()), left = [];
-  wall.position.z = -60; better.add(wall); better.updateMatrixWorld(true); wall.geometry.computeBoundingSphere();
+  wall.position.z = -60; better.add(wall); new T.Scene().add(better); better.updateMatrixWorld(true); wall.geometry.computeBoundingSphere();
   out.add(wall); out.picture();
   assert.equal(out.lacks(camera), true);
   out.whenDrawn([better], () => left.push('old'));
@@ -135,7 +135,7 @@ test('nobody misses a better version while the old one still stands there', () =
 
 test('a model leaves only once two pictures showed its better version and the last one had all of it', () => {
   const out = createLeftOut(), better = new T.Group(), part = box(0, 20), other = box(9, 20), left = [];
-  better.add(new T.Group().add(part));
+  better.add(new T.Group().add(part)); new T.Scene().add(better);
   out.whenDrawn([better], () => left.push('old'));
   picture(out, [], [part]);
   picture(out, [], [part]);
@@ -154,7 +154,7 @@ test('a model leaves only once two pictures showed its better version and the la
 test('a model that nobody looks at stays until its better version was seen', () => {
   let t = 0;
   const out = createLeftOut({ now: () => t }), better = new T.Group(), part = box(0, 20), other = box(9, 20), left = [];
-  better.add(part);
+  better.add(part); new T.Scene().add(better);
   out.whenDrawn([better], () => left.push('old'));
   for (let i = 0; i < 9; i++) { t += HAND_OVER_MS; picture(out, [other]); }
   assert.deepEqual(left, []); // (its programs were never drawn: a gap would show when the player turns round)
@@ -168,6 +168,7 @@ test('a model that nobody looks at stays until its better version was seen', () 
 test('a model in view does not stay for ever, and one that leaves may bring the next', () => {
   let t = 0;
   const out = createLeftOut({ now: () => t }), part = box(0, 20), left = [];
+  new T.Scene().add(part);
   out.whenDrawn([part], () => { left.push('first'); out.whenDrawn([part], () => left.push('second')); });
   for (let i = 0; i < 9; i++) { t += 100; picture(out, [], [part]); }
   assert.deepEqual(left, []);
@@ -175,4 +176,16 @@ test('a model in view does not stay for ever, and one that leaves may bring the 
   assert.deepEqual(left, ['first']);
   picture(out, [part]); picture(out, [part]);
   assert.deepEqual(left, ['first', 'second']);
+});
+
+test('when a better version leaves the scene again, nobody waits for it any more', () => {
+  const out = createLeftOut(), scene = new T.Scene(), better = box(0, 20), left = [];
+  scene.add(better);
+  out.whenDrawn([better], () => left.push('old'));
+  picture(out, [], [better]);
+  scene.remove(better);
+  picture(out, []);
+  assert.deepEqual(left, ['old']); // (else the old one would stand there for ever)
+  picture(out, [better]); picture(out, [better]);
+  assert.deepEqual(left, ['old']);
 });

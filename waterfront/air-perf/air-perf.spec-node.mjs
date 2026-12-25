@@ -200,6 +200,10 @@ test('readiness (air-perf 4): ready once nothing arrives for the quiet time; a k
   why = 'textures'; now = 500; assert.equal(ready.check(), false, 'busy again');
   assert.equal(ready.waitingFor, 'textures');
   assert.deepEqual(ready.log().map(([, w]) => w), ['city', null, 'textures']);
+  // (what the pictures themselves bring to an end, a part that waits for its program, is no arrival: the quiet time goes on)
+  why = null; now = 520; assert.equal(ready.check(), false);
+  why = 'view'; now = 900; assert.equal(ready.check(), false);
+  why = null; now = 910; assert.equal(ready.check(), true);
   let isReady = false;
   const hold = createStartHold({ ready: () => isReady, maxMs: 1000, now: () => now });
   assert.equal(hold.ask('tour'), false, 'pressed early: kept');

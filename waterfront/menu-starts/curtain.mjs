@@ -18,18 +18,18 @@ export const CURTAIN = Object.freeze({
   mostMs: 12000,
   /** The view may still hold it on a first visit, when the browser has to make every graphics program. */
   viewMs: 40000,
-  /** Frames in a row, none longer than stopMs; a computer that never gets there is not asked for more than smoothMs. */
+  /** Frames in a row, none longer than stopMs; a computer that never gets there is not asked for more than smoothMs in all. */
   frames: 6, stopMs: 60, smoothMs: 1200,
 });
 
 /** One curtain for the page. `now`: the page's clock (ms). */
 export function createCurtain({ now = () => performance.now(), rule = CURTAIN } = {}) {
-  let phase = 'open', since = 0, runs = 0, good = 0, waits = null;
+  let phase = 'open', since = 0, spent = 0, good = 0, waits = null; // (spent: ms of waiting for smooth frames)
   const log = []; // [name, ms after it closed]: what it waited for, for runs and tests
   const note = (name) => { if (log.length < 60 && log.at(-1)?.[0] !== name) log.push([name, Math.round(now() - since)]); };
   return {
     /** The picture is in front of the game from now on. */
-    close() { phase = 'build'; since = now(); good = 0; waits = null; log.length = 0; },
+    close() { phase = 'build'; since = now(); spent = good = 0; waits = null; log.length = 0; },
     /** No picture is in front (it never was, or the start failed). */
     drop() { phase = 'open'; },
     /**
@@ -41,9 +41,10 @@ export function createCurtain({ now = () => performance.now(), rule = CURTAIN } 
       const t = now(), ms = t - since;
       waits = (ms < rule.mostMs ? missing : null) ?? (ms < rule.viewMs ? lacks : null);
       if (waits) { phase = 'build'; good = 0; note(waits); return false; }
-      if (phase === 'build') { phase = 'smooth'; runs = t; good = 0; note('smooth'); return false; }
+      if (phase === 'build') { phase = 'smooth'; good = 0; note('smooth'); return false; }
       good = frameMs <= rule.stopMs ? good + 1 : 0;
-      if (good < rule.frames && t - runs < rule.smoothMs) return false;
+      spent += frameMs;
+      if (good < rule.frames && spent < rule.smoothMs) return false;
       phase = 'open';
       note('open');
       return true;

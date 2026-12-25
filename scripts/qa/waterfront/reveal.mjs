@@ -211,7 +211,9 @@ function record({ gpu, draw, limit, chosen, cold, firstMs, linkMs, watchMs }) {
     if (f.built && state === 'on' && t >= partsAt) {
       partsAt = t + PARTS_MS;
       const { near = {}, waitingFor } = window.__airPerf?.info().ready ?? {};
-      f.lacks = [...Object.keys(near).filter((part) => !near[part]), ...(waitingFor && waitingFor !== 'city' ? [waitingFor] : [])];
+      // (what the picture lacks by name: the last one says what the poster waited for)
+      const lost = (globalThis.__fcAirPhase.leftOut?.missing?.(view.camera) ?? []).map((o) => { const n = []; for (let p = o; p?.parent && n.length < 3; p = p.parent) if (p.name) n.unshift(p.name); return n.join('/') || o.type; });
+      f.lacks = [...Object.keys(near).filter((part) => !near[part]), ...(waitingFor && waitingFor !== 'city' ? [waitingFor] : []), ...lost.map((name) => 'view: ' + name)];
     }
     if (f.built && w && view) {
       const info = w.info(), race = info.race, field = race.field, cam = view.camera, e = cam.matrixWorld.elements;

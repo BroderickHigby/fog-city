@@ -17,6 +17,8 @@
 import { pageQuality } from '../load-time/quality.js';
 
 export const QUIET_MS = 350;
+/** Reasons that the pictures themselves bring to an end: nothing new arrives with them, so the quiet time goes on. */
+const OWN = new Set(['shaders', 'view', 'programs']);
 export const MAX_HOLD_MS = 25000;
 
 /** The one switch the budgets read (texture-gate.js, shader-gate.js, start-queue.js, src/render/far-layer.ts).
@@ -94,16 +96,16 @@ export function createReadiness({ busy, quietMs = QUIET_MS, now = () => performa
   let quietSince = null, last = 'start';
   const log = []; // (the reasons the city waited for, with the time each began: info() for runs and tests)
   return {
-    /** Call once per frame. True once nothing has been arriving for quietMs. */
+    /** Call once per frame. True once nothing has been arriving for quietMs, and nothing is waited for. */
     check() {
       const t = now();
       let why = null;
       try { why = busy() || null; } catch { why = null; }
       if (why !== last && log.length < 200) log.push([Math.round(t), why]);
       last = why;
-      if (why) { quietSince = null; return false; }
+      if (why && !OWN.has(why)) { quietSince = null; return false; }
       quietSince ??= t;
-      return t - quietSince >= quietMs;
+      return !why && t - quietSince >= quietMs;
     },
     /** What the city was waiting for at the last check (null: nothing). */
     get waitingFor() { return last; },

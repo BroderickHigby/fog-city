@@ -68,6 +68,15 @@ test('a computer that draws 5 frames a second is let in too', () => {
   assert.ok(at <= CURTAIN.smoothMs + 600, `opened at ${at}`);
 });
 
+test('a slow computer pays for the smooth frames once, however often something comes back', () => {
+  const { curtain, run } = rig();
+  curtain.close();
+  for (let i = 0; i < 5; i++) { assert.equal(run(400, null, 200), null); assert.equal(run(400, null, 200, 'view'), null); }
+  assert.ok(run(1000, null, 200) !== null);
+  curtain.close(); // (and again at the next place)
+  assert.equal(run(CURTAIN.smoothMs - 200, null, 200), null);
+});
+
 test('something that comes back while the frames are watched is waited for', () => {
   const { curtain, run } = rig();
   curtain.close();

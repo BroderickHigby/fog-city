@@ -30,7 +30,8 @@ import { launchBurnAt } from './tyre-smoke.mjs';
 import { FIELD, PACK, FIELD_SIZE, askedSize, fieldOf, fieldSizeFor, rivalDrive, spreadOn, leaderGone, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE, CHASE } from './field.mjs';
 import { nextCourseId } from './next-course.mjs';
 import { padBackCloses } from './menu-pad.mjs';
-import { prepareRaceBody, createGridBody, createFieldViews, createStandingsHud, createCourseMenu, holdParkGroups, ordinal } from './field-game.js';
+import { whenDrawn } from '../air-perf/hand-over.js';
+import { prepareRaceBody, viewRoot, createGridBody, createFieldViews, createStandingsHud, createCourseMenu, holdParkGroups, ordinal } from './field-game.js';
 import { railHoldFor } from './rail-hold.mjs';
 import { RACE_TUNES } from './tune.mjs';
 import { sportsVehicles } from '../street-vehicles.mjs';
@@ -358,7 +359,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       v.setPaint(DAX_PAINT);
       const wait = prepareRaceBody(v.body);
       if (wait) await wait;
-      gridBody.release();
+      // (his simple body goes along until this one was drawn whole)
+      whenDrawn([viewRoot(v)].filter(Boolean), () => gridBody.release());
       view = v;
       record.ownView = v;
       v.setVisible(ACTIVE.includes(state.phase) && dax !== null);
@@ -947,9 +949,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     if (state.phase === 'racing') forfeit.beat();
     const pinned = daxPin && dax ? daxPin(state.tick - 1 + alpha, true) : null;
     const pose = pinned ? pinned.car : daxPose(alpha);
-    if (!view) {
+    if (!view || gridBody.root) {
       const waiting = staged ? staged.leader.car : pose;
-      if (waiting && !inTaxi && !daxGone) gridBody.draw(waiting, staged?.leader?.susp ?? pinned?.susp ?? dax?.susp ?? springs(waiting));
+      if (waiting && !inTaxi && !daxGone) gridBody[view ? 'follow' : 'draw'](waiting, staged?.leader?.susp ?? pinned?.susp ?? dax?.susp ?? springs(waiting));
       else gridBody.hide();
     }
     if (daxGone && view) { view.setVisible(false); tag.visible = false; }

@@ -19,6 +19,7 @@ import {decodeCrowdPack} from '../load-time/crowd-pack.mjs';
 import {portraitScale,shapeSilhouettes} from './silhouettes.mjs';
 import {createPortraits} from './portraits.mjs';
 import {createStandbyLooks} from './standby.mjs';
+import {createStandIns} from '../air-perf/hand-over.js';
 import {warmPeople,promenadeBytes} from './warm-people.mjs';
 import {readyAhead} from '../air-perf/shader-gate.js';
 import {createGlances,glanceYaw} from './glances.mjs';
@@ -238,6 +239,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   const glances=createGlances(),wardrobe=createWardrobe(),portraits=createPortraits();
   let time=0,hornAt=-Infinity;
   const seen=new Set(),nearNow=new Set(),offset={x:0,z:0},frustum=new T.Frustum(),pv=new T.Matrix4(),sphere=new T.Sphere(new T.Vector3(),1.3);
+  const standsIn=createStandIns();
   const stats={near:0,lod0:0,lod1:0,nearDraws:0,peopleDraws:0,propDraws:0,visible:0,rehearsed:0};
   let lastPeople=[],lastLookSweep=0;
   // The people round the cab get their bodies and clothes while the menu looks elsewhere, one a frame, hidden. The first
@@ -304,7 +306,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       // A ground escape is ordinary locomotion. The player's authored dodge
       // sequence starts a run even at walking speed and holds it while braking.
       const pose=w.dodge?.phase==='dive'&&!w.dodge.leap?null:w.dodge;
-      const wasNear=seen.has(w.id);
+      const wasNear=seen.has(w.id);let isNear=false;
       if(nearNow.size<nearCap&&(d<nearM*zoom||wasNear&&d<nearKeep*zoom||w===pas&&d<nearKeep+10)){
         base=w.base??0;absoluteFloor=w.y;
         // A body drawn for the first time starts its cycle at its own phase, not in step with the rest.
@@ -312,7 +314,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
         item.activity=activityFor(w,state.tick,speed,lookOf(w));
         if(state.lively&&w===pas)item.activity=eagerHail(item.activity); // (lively fares: the fare's rider waves hard)
         const rigId=w.id;
-        if(w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,speed,step,pose,item.activity)){
+        if(isNear=w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,speed,step,pose,item.activity)){
           nearNow.add(w.id);shadows.add(x,y,z,w.heading,.62,.5);
           if(!w.jog&&w!==pas){
             const root=humans.rootOf(rigId);
@@ -325,7 +327,9 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
           if(w.robot)robots.near((w.jog?runners:humans).rootOf(rigId),w.robot);
           if(w.tote)bags.add(w,humans.rootOf(rigId));
           if(w===pas)passengerHandoff.walker(w.id,humans.rootOf(rigId),dt);
-          continue;
+          // (the far body stays until this one can be drawn: else the person is gone for that long)
+          const root=(w.jog?runners:humans).rootOf(rigId);
+          if(w.robot||!root||!standsIn(root))continue;
         }
       }
       const isClose=d<LOD0_M&&close<LOD0_CAP;
@@ -333,7 +337,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       if(!mesh)continue;
       const i=mesh===lod1?n1++:n0++;
       o3.position.set(x,y,z);o3.rotation.set(0,-w.heading,0);o3.scale.setScalar(look.height);o3.updateMatrix();mesh.setMatrixAt(i,o3.matrix);
-      if(isClose){close++;shadows.add(x,y,z,w.heading,.6,.48);}
+      if(isClose){close++;if(!isNear)shadows.add(x,y,z,w.heading,.6,.48);}
       const moving=speed>.2;
       const clip=moving?walk:w.chat?talk:idle;
       const startTime=moving?time-stepStride(look,w.jog&&speed>=1.85?speed*.6:speed,dt,walkMps,walkDuration):-look.phase;
