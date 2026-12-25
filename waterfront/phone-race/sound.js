@@ -2,7 +2,8 @@
 // sound hold an iPad for almost half a second, so the app does both behind the loading picture. A browser gives no sound before
 // the first tap: there it wakes with that tap. One hears nothing before the first race, and nothing while the app is away.
 // `quiet`: all of it runs and nothing is heard, until `fresh()`. `stored`: the songs are on the device, so the radio is opened
-// early too. `from`: the second of the songs where the radio begins. `note(name, more)` hears about a song that stood still.
+// early too. `from`: the second of the songs where the radio begins; without it a song by chance. `note(name, more)` hears about a song
+// that stood still.
 import { RECORDED, engineFor, stepPowertrain } from '../car-sound.mjs';
 import { SampleEngine } from '../../src/audio/sample-engine.ts';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
@@ -10,14 +11,25 @@ import { createImpactVoices } from '../contact-effects/voices.js';
 import { CRASH_CLIPS } from '../contact-effects/crash-sounds.mjs';
 import { KERB_CLIPS } from '../contact-effects/kerb-sounds.mjs';
 import { watchPlayer } from './radio-watch.mjs';
+import { firstSong } from './songs.mjs';
 import { radio, songs } from 'virtual:radio'; // (all songs in one file: songs.mjs; build.mjs makes it. Recorded songs only, each with a Creative Commons license: credits.mjs)
 
-const LEVEL = .5, MUSIC = .7, ENGINE = .7, ROAD = .5, HITS = 1, KEY = 'fogcity.phone.sound'; // (ROAD: how much of the road one hears under the engine, as in car-sound.mjs)
+const LEVEL = .5, MUSIC = .7, ENGINE = .7, ROAD = .5, HITS = 1, KEY = 'fogcity.phone.sound', FIRST = 'fogcity.phone.song'; // (ROAD: how much of the road one hears under the engine, as in car-sound.mjs)
 // Together they measure about -18 LUFS, near what other games on a phone have, and the engine is 3 LU over the songs (it was 8).
 
-export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, quiet = false, stored = false, from = 0, note = () => {} } = {}) {
-  let ctx = null, bus = null, motor = null, music = null, voices = null, player = null, car = null, song = 0, engine = null, away = false, begun = false, woke = 0, broken = 0, look = null, stood = 0;
-  let on = true, place = 0, lost = -1;
+/** Where a song begins that was not the first one the last time. */
+function another() {
+  let last = null; try { last = localStorage.getItem(FIRST); } catch { /* storage is optional */ }
+  const n = firstSong(songs.length, last === null ? null : Number(last));
+  try { localStorage.setItem(FIRST, String(n)); } catch { /* storage is optional */ }
+  return songs[n].from;
+}
+/** The number of the song that plays at that second. */
+const songAt = (second) => Math.max(0, songs.filter(({ from }) => second >= from).length - 1);
+
+export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, quiet = false, stored = false, from = another(), note = () => {} } = {}) {
+  let ctx = null, bus = null, motor = null, music = null, voices = null, player = null, car = null, song = songAt(from), engine = null, away = false, begun = false, woke = 0, broken = 0, look = null, stood = 0;
+  let on = true, place = from, lost = -1;
   try { on = localStorage.getItem(KEY) !== '0'; } catch { /* storage is optional */ }
   const level = () => (on && !quiet ? LEVEL : 0), play = () => player.play().catch(() => {});
   /** On an iPhone and iPad a game with songs stops the music of other apps. A silent one must not. */
@@ -31,17 +43,17 @@ export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, 
   function addRadio() {
     player = new Audio(); player.preload = stored ? 'auto' : 'none';
     player.addEventListener('ended', () => { if (on && !away) play(); }); // (a player at its end begins at the start)
-    ctx.createMediaElementSource(player).connect(music); music.connect(bus); music.gain.value = MUSIC * songs[0].loud;
+    ctx.createMediaElementSource(player).connect(music); music.connect(bus); music.gain.value = MUSIC * songs[song].loud;
     player.addEventListener('timeupdate', () => {
       if (!player.error) place = player.currentTime; // (a player whose file broke off may say 0)
-      const now = Math.max(0, songs.filter(({ from }) => player.currentTime >= from).length - 1);
+      const now = songAt(player.currentTime);
       if (now !== song) { song = now; music.gain.value = MUSIC * songs[now].loud; }
     });
     player.addEventListener('error', () => { // (a visitor's connection broke: on from the same place, a few times)
       const at = place === lost ? 0 : place; lost = place; // (twice at the same place: from the start, not every server can give a part of a file)
       if (player.src && broken++ < 5) setTimeout(() => { player.src = radio; player.currentTime = at; if (begun && on && !away) play(); }, 4000);
     });
-    if (from > 0) player.addEventListener('loadedmetadata', () => { player.currentTime = from; }, { once: true }); // (the song goes on from the page before)
+    if (from > 0) player.addEventListener('loadedmetadata', () => { player.currentTime = from; }, { once: true });
     const heard = [], began = performance.now();
     for (const name of ['waiting', 'stalled', 'suspend', 'playing', 'pause', 'seeking', 'ended', 'emptied']) player.addEventListener(name, () => { heard.push(`${name} ${((performance.now() - began) / 1000).toFixed(1)}`); if (heard.length > 6) heard.shift(); });
     if (stored) player.src = radio;
