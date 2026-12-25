@@ -105,7 +105,9 @@ test('at the first race the dog and the detailed far body wait for the near stre
   assert.equal(in_, true);
   const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
   const main = read('../main.js'), view = read('../promenade/view.js');
-  assert.match(main, /const afterStreet = startPick\?\.opening \? afterNearStreet\(\) : null;/);
+  // (at the other opening races somebody may walk a dog beside the grid: sticky/opening-starts.mjs)
+  assert.match(main, /const ferryStart = Boolean\(startPick\?\.opening\) && startPick\.race === FERRY_START;/);
+  assert.match(main, /const afterStreet = ferryStart \? afterNearStreet\(\) : null;/);
   assert.match(main, /extras\?\.walks\?\.\(cityFiles, afterStreet\)/);
   assert.match(main, /loadPromenadeAssets\(CITY_ASSET_ROOT, walks, \{ after: afterStreet \}\)/);
   assert.match(view, /const behind = load => after \? \{later:after\.then\(load\)\} : load\(\);/);
