@@ -59,7 +59,7 @@ export function levelTile(tile, shipped = null) {
   const cell = (v, v0, most) => Math.min(most - 1, Math.max(0, Math.floor((v - v0) / ground.cellSizeM + .5)));
   if (ground.water) {
     lazy(field, 'water', () => {
-      const out = new Array(n * n), wet = (i, k) => ground.water[k * ground.nx + i] === 1, most = ground.nx - 1;
+      const out = new Uint8Array(n * n), wet = (i, k) => ground.water[k * ground.nx + i] === 1, most = ground.nx - 1;
       const lo = i => Math.min(most, Math.ceil(i / step - .5)), hi = i => Math.min(most, Math.floor(i / step + .5));
       for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) out[k * n + i] = wet(lo(i), lo(k)) || wet(hi(i), lo(k)) || wet(lo(i), hi(k)) || wet(hi(i), hi(k)) ? 1 : 0;
       return out;

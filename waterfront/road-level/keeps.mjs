@@ -22,7 +22,7 @@ import { LOTS, SITES } from '../harbor-grade/sites.mjs';
 
 const AUTHORED = .02, NEAR = 7.5; // metres the place moved the ground, and how near that must be
 const PAST = 60, ASIDE = 5; // metres of street past a crest, and beside its line
-const SHARPER = { california: 1, hyde: .8 }; // (a car only just clears these)
+const SHARPER = { california: 1, hyde: .8, 'jump-steiner': .5 }; // (a car only just clears these)
 const LIP = 12;                  // metres on each side of it
 const AS_IS = { 'jump-pierce': [-66, -44] }; // metres from the crest: the step in the hill that this car leaves from
 /** Ground beside the streets that stays: steep blocks without a street that a car flies down: the ground there stays, though streets on both sides move. */
