@@ -204,5 +204,7 @@ test('the shift card never covers a drive: only for a standing cab at the wheel,
   assert.equal(shiftCardLeaves(g), false);
   assert.equal(shiftCardLeaves({ ...g, target: { x: 0, z: 0 } }), true, 'a fare is booked');
   assert.equal(shiftCardLeaves({ ...g, mode: 'tour' }), true);
+  assert.equal(shiftCardLeaves({ ...g, walking: { x: 0, z: 0 } }), true, 'the player got out');
+  assert.equal(shiftCardFits({ ...g, walking: { x: 0, z: 0 } }), false);
   assert.equal(shiftCardLeaves({ ...g, car: { speed: -8 } }), true);
 });
