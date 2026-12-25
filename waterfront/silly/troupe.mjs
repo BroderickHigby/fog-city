@@ -165,10 +165,10 @@ export function createTroupe(spot, { at = 0, floor = () => 0, blocked = () => fa
     s.alarm += ((reach < 1.9 ? 1 : 0) - s.alarm) * Math.min(1, dt * (reach < 1.9 ? 7 : 1.5));
     if (was < 0.3 && s.alarm >= 0.3) { s.alarmed = (s.alarmed ?? 0) + 1; say('alarm', { x: mid.x, y: floor(mid.x, mid.z), z: mid.z }, { kind: s.kind }); }
     if (s.kind === 'crossing') {
-      // (they set off when somebody comes, and stop dead in the middle when they see how fast)
-      const d = mine ? Math.hypot(mine.x - spot.x, mine.z - spot.z) : 99;
-      if (!s.walking && !s.over && d < 95 && may) s.walking = true;
-      if (s.walking && s.alarm < 0.5) { s.walk = (s.walk ?? 0) + dt * 1.75; if (s.walk > span * 2 + 7) { s.walking = false; s.over = true; } }
+      // (they set off when somebody comes, with the worst timing there is, and stop dead in the middle when they see how fast)
+      const d = mine ? Math.hypot(mine.x - spot.x, mine.z - spot.z) : Infinity;
+      if (!s.walking && !s.over && d < 120 && may) s.walking = true;
+      if (s.walking && s.alarm < 0.5) { const walk = s.walk ?? 0, eta = mine && reach < 12 ? reach - 1.5 : 0; s.walk = walk + dt * (eta > 0 && walk < span + 2.7 ? clamp((span + 2.7 - walk) / eta, 0.7, 3) : 1.75); if (s.walk > span * 2 + 7) { s.walking = false; s.over = true; } }
     }
     if (s.kind === 'tower' && mine) s.face = wrap(Math.atan2(mine.x - mid.x, -(mine.z - mid.z)) - base);
     gnomes.forEach((g, i) => {

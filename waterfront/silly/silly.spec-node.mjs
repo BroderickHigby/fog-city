@@ -72,6 +72,9 @@ test('a gnome that is hit flies, bounces, gets up and complains', () => {
     for (const g of r.it.gnomes) { assert.ok(['play', 'back', 'cross'].includes(g.mode), kind + ' ' + g.mode); assert.ok(g.y > -0.01 && g.y < 3.2 && Math.hypot(g.x, g.z) < 130, kind + ' ' + JSON.stringify(g)); }
   }
 });
+test('the row is in the middle of the street when a car comes at 35 or at 60 mph', () => {
+  for (const v of [15.6, 26.8]) for (const off of [0, -2.8]) { const r = drive('crossing', { v, off, from: 160, s: 16 }); assert.ok(r.n('bonk') >= 1, v + ' at ' + off); }
+});
 test('the tower falls whole and pays once; nothing pays when the car stays away', () => {
   const r = drive('tower'); assert.equal(r.n('crash'), 1); assert.equal(r.n('score'), 1);
   for (const kind of KINDS_OF) { const far = drive(kind, { off: 40 }); assert.equal(far.n('score'), 0, kind); assert.equal(far.n('bonk'), 0, kind); }
