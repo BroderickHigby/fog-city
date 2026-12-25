@@ -25,6 +25,8 @@ import { restoreMarinaHouseTiles } from './marina-houses/parcels.mjs';
 import { correctEmbarcaderoRoads } from './embarcadero/junctions.mjs';
 import { correctHillstoneKerb } from './street-fixes/hillstone-kerb.mjs';
 import { NARROWED_CRESTS, correctStreetWidths, correctStreetWidthDetail } from './street-fixes/street-widths.mjs';
+import { FITS_FILE, FITTED_TABLES, applyStreetFits } from './street-fixes/street-fits.mjs';
+import { DEMOLISHED } from './street-fixes/demolished.mjs';
 import { correctEmbarcaderoStreetDetail } from './embarcadero/street-detail.mjs';
 import { registerMissionPalms } from './embarcadero/mission-palms.mjs';
 import { registerFerryPalms } from './embarcadero/ferry-palms.mjs';
@@ -86,7 +88,7 @@ import { correctLombardRoads, addLombardWalls, correctLombardMarkings } from './
 
 import {addFieldBuilding} from './landscape/washington-buildings.mjs';
 import {SCOTT_SHED} from './harbor-grade/scott-pier.mjs';
-const retiredIds = new Set([...retiredPortFootprints.map(record => record.id), ...CENTRAL_ROOF_BOXES]);
+const retiredIds = new Set([...retiredPortFootprints.map(record => record.id), ...CENTRAL_ROOF_BOXES, ...DEMOLISHED]);
 export function removeStalePierBuildings(tile, sources) {
   tile = correctHillstoneTile(tile);
   const removed = tile?.buildings?.filter(record => retiredIds.has(record.id) || record.id===SCOTT_SHED || CENTRAL_BULKHEADS.includes(record.id) || record.id === PIER_SEVEN.id || record.id === PIER_ONE.building);
@@ -223,7 +225,15 @@ export function waterfrontCurbs(northRoute, roads, world, route = northRoute) {
 // gets full(): it builds the citywide world with the same code and moves it
 // into the start world's objects. Until then, only start-area tiles exist.
 export async function loadWorld(fetchAsset = fetch, openingPack = null, openingTables = null, startArea = null) {
+  // (the plain files are the survey's; the packs have the fitted streets in)
+  let fits = null;
   async function read(file, format) {
+    if (!FITTED_TABLES.includes(file)) return readPlain(file, format);
+    fits ??= readPlain(FITS_FILE, 'json');
+    const [table, changes] = await Promise.all([readPlain(file, format), fits]);
+    return applyStreetFits(file, table, changes);
+  }
+  async function readPlain(file, format) {
     const response = await fetchAsset(CITY_ASSET_ROOT + 'tiles/sf/' + file);
     if (!response.ok) throw Error(file + ' returned ' + response.status);
     return response[format]();

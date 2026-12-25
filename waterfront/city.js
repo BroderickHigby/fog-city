@@ -88,7 +88,7 @@ import { cafeId, formerBuildings as oldMiraSite } from './city-facades/mira/site
 import { createPhotoFacades, photoShopIds } from './city-facades/index.js';
 import { cowellWarehouseId } from './city-facades/saigonese.js';
 import { correctPresidioTile } from './presidio/pavement.js';
-import { correctStreetWidthTile } from './street-fixes/street-width-ribbons.js';
+import { streetWidthSteps } from './street-fixes/street-width-ribbons.js';
 import { wharfPlanePrototype, planeSprayTexture } from './pier45/skystar-planes.js';
 import { StreetDetailLayer } from '../src/render/street-detail.ts';
 import { setArmLettering } from '../src/render/street-furniture.ts';
@@ -350,7 +350,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     const fields=Array.from(terrain.map.values(),tile=>tile.ground).filter(Boolean);
     const pavement=correctPresidioTile(group,fields);
     if(pavement.removed)conformed.masonPavement=pavement;
-    correctStreetWidthTile(group,fields);
+    yield* streetWidthSteps(group,fields,options.roads);
     group.updateMatrixWorld(true);
     yield;
     let moved = 0;

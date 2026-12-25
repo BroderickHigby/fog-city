@@ -114,9 +114,10 @@ describe("street spans in the renderer", () => {
 
   it("over each witness the drawn deck has its underside and roof where the collider has them", async () => {
     const { mesh, geo } = await bakedBuildings();
+    const here = new Set((geo.userData.fcBuildings as Array<[string]>).map(([id]) => id));
     const extra = cutStreetSpans(geo, mesh.matrixWorld, spans)!;
     const drawn = [...triangles(geo, mesh.matrixWorld), ...triangles(extra, new THREE.Matrix4())];
-    for (const correction of STREET_SPANS.filter(c => c.parcel !== "0015001")) for (const cut of correction.cuts) {
+    for (const correction of STREET_SPANS.filter(c => c.parcel !== "0015001" && here.has(c.building))) for (const cut of correction.cuts) {
       const deck = pieces.get(`${correction.building}:span:${cut.name}`)!, [x, z] = cut.under, ground = groundHeight(world, x, z);
       const ys = new Set(hits(drawn, new THREE.Vector3(x, ground + 0.15, z), new THREE.Vector3(x, deck.topY + 1, z)).map((p) => Math.round(p.y * 10) / 10));
       expect([...ys].sort((a, b) => a - b), `${correction.building} ${cut.name}`).toEqual([Math.round(deck.underY! * 10) / 10, Math.round(deck.topY * 10) / 10]);

@@ -151,7 +151,15 @@ export const tileBox = (id) => {
  * them) comes in, draped on `fields` exactly as the streamer drapes the baked ones.
  * Returns {removed, added} triangle counts; {removed: 0, added: 0} leaves it untouched.
  */
-export function replaceRibbons(geometry, matrixWorld, fields, isOld, ribbons) {
+export function replaceRibbons(...args) {
+  const steps = replaceRibbonSteps(...args);
+  for (;;) { const { done, value } = steps.next(); if (done) return value; }
+}
+
+/** Corners read in one step. */
+const STEP_CORNERS = 6000;
+/** replaceRibbons in steps, for the streamer's frame budget. */
+export function* replaceRibbonSteps(geometry, matrixWorld, fields, isOld, ribbons) {
   const pos = geometry.getAttribute('position'), uv = geometry.getAttribute('uv');
   const none = { removed: 0, added: 0 };
   if (!pos || !uv || geometry.groups.length || Object.keys(geometry.morphAttributes).length) return none;
@@ -160,20 +168,24 @@ export function replaceRibbons(geometry, matrixWorld, fields, isOld, ribbons) {
   const v = new THREE.Vector3(), keep = [], sample = { color: null };
   let removed = 0;
   for (let t = start; t + 2 < end; t += 3) {
+    if ((t - start) % STEP_CORNERS === 0 && t > start) yield;
     const ids = [0, 1, 2].map((k) => (index ? index.getX(t + k) : t + k));
     const corners = ids.map((i) => { v.fromBufferAttribute(pos, i).applyMatrix4(matrixWorld); return { x: v.x, z: v.z, u: uv.getX(i), s: uv.getY(i) }; });
     if (isOld(corners)) { removed++; sample.color ??= ids[0]; continue; }
     keep.push(ids);
   }
   if (!removed) return none;
+  yield;
   const tris = ribbons();
   const fresh = new THREE.BufferGeometry();
   fresh.setAttribute('position', new THREE.Float32BufferAttribute(tris.flatMap((tri) => tri.flatMap((p) => [p.x, p.y, p.z])), 3));
   fresh.setAttribute('uv', new THREE.Float32BufferAttribute(tris.flatMap((tri) => tri.flatMap((p) => [p.u, p.s])), 2));
   const draped = drapePavement(fresh, new THREE.Matrix4(), fields) ?? fresh;
+  yield;
   const fp = draped.getAttribute('position'), fu = draped.getAttribute('uv');
   // Rebuild every attribute: kept triangles as they were, new ones in the mesh's own space.
   const inverse = matrixWorld.clone().invert(), count = keep.length * 3 + fp.count;
+  const attributes = [];
   for (const [name, attr] of Object.entries(geometry.attributes)) {
     const asFloat = name === 'position';
     const Type = asFloat ? Float32Array : attr.array.constructor;
@@ -185,8 +197,11 @@ export function replaceRibbons(geometry, matrixWorld, fields, isOld, ribbons) {
       else if (name === 'uv') out.setXY(n, fu.getX(i), fu.getY(i));
       else for (let k = 0; k < attr.itemSize; k++) out.setComponent(n, k, attr.getComponent(sample.color, k));
     }
-    geometry.setAttribute(name, out);
+    attributes.push([name, out]);
+    yield;
   }
+  // (all at once, so that no half-made geometry is ever drawn)
+  for (const [name, out] of attributes) geometry.setAttribute(name, out);
   geometry.setIndex(null);
   geometry.setDrawRange(0, Infinity);
   geometry.computeBoundingBox();

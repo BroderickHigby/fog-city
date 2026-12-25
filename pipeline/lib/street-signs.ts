@@ -93,7 +93,7 @@ const norm = (s: string): string => s.toUpperCase().replace(/[^A-Z0-9]+/g, " ").
  * lines offset to the sidewalk (half + POST_OFFSET_M) cross, or, for a flat or reflex corner,
  * just off leg k's kerb at its mouth.
  */
-function cornerSpot(j: Junction, k: number): P2 {
+export function cornerSpot(j: Junction, k: number): P2 {
   const a = j.legs[k]!, b = j.legs[(k + 1) % j.legs.length]!;
   const oa = a.half + POST_OFFSET_M, ob = b.half + POST_OFFSET_M;
   // a: (ox, oz) + oa r_a + t u_a ; b: (ox, oz) - ob r_b + s u_b ; r = (-uz, ux)
@@ -123,6 +123,19 @@ function nearestCorner(j: Junction, b: number): number {
   return best;
 }
 
+/** A corner post steps out from the node, away from the streets, until it is on the sidewalk; null after 12 m. */
+export function cornerClearance(nearby: ReturnType<typeof streetIndex>): (j: Junction, p: P2) => P2 | null {
+  return (j, p) => {
+    const dx = p[0] - j.x, dz = p[1] - j.z;
+    const d = Math.hypot(dx, dz) || 1;
+    for (let s = 0; s < 12; s += 0.25) {
+      const q: P2 = [p[0] + (dx / d) * s, p[1] + (dz / d) * s];
+      if (offStreet(nearby, q[0], q[1])) return q;
+    }
+    return null;
+  };
+}
+
 export function buildStreetSigns(
   graph: RoadGraph,
   junctions: readonly Junction[],
@@ -132,16 +145,7 @@ export function buildStreetSigns(
   const byNode = new Map(junctions.map((j) => [j.id, j]));
   const legEdge = (l: JunctionLeg): RoadEdge => edges.get(l.edge)!;
   const nearby = streetIndex(graph);
-  // A corner post steps out from the node, away from the streets, until it is on the sidewalk.
-  const clear = (j: Junction, p: P2): P2 | null => {
-    const dx = p[0] - j.x, dz = p[1] - j.z;
-    const d = Math.hypot(dx, dz) || 1;
-    for (let s = 0; s < 12; s += 0.25) {
-      const q: P2 = [p[0] + (dx / d) * s, p[1] + (dz / d) * s];
-      if (offStreet(nearby, q[0], q[1])) return q;
-    }
-    return null;
-  };
+  const clear = cornerClearance(nearby);
   const posts = new Map<string, CornerPost>();
   const curb: CurbSign[] = [];
   const named = new Set<string>();

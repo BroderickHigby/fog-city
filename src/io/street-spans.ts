@@ -40,12 +40,14 @@ export interface StreetSpanCorrection {
   parcel: string;
   label: string;
   cuts: readonly StreetSpanCut[];
+  /** The whole record is a bridge over the street: one deck, no podium. */
+  whole?: { name: string; road: string; elevations: readonly [underY: number, topY: number] };
 }
 
 /** Depth of the modelled deck (structure and parapet) below the LiDAR roof, metres. */
 export const STREET_SPAN_DECK_M = 3;
 /** Change this when a cut changes; it is part of the world fingerprint. */
-export const STREET_SPAN_VERSION = 3;
+export const STREET_SPAN_VERSION = 4;
 const VERTEX_TOLERANCE_M = 0.005;
 
 export const STREET_SPANS: readonly StreetSpanCorrection[] = [
@@ -75,6 +77,41 @@ export const STREET_SPANS: readonly StreetSpanCorrection[] = [
       { name: "davis", road: "Davis St", neck: [[-354.68, 85.51], [-350.31, 81.77]], under: [-366.02, 85.8] },
       { name: "drumm", road: "Drumm St", neck: [[-281.14, 48.86], [-279.42, 57.05]], under: [-262.77, 50.02] },
     ],
+  },
+  // The survey has no height for these five decks: each leaves about 5 m over its street.
+  {
+    building: "201006.0000792",
+    parcel: "0230028",
+    label: "Office block east of Battery Street (1970), with its bridge over the street",
+    cuts: [{ name: "battery", road: "Battery St", neck: [[-565.63, 95], [-564.19, 96.26]], under: [-576, 100], elevations: [9.1, 12.6] }],
+  },
+  {
+    building: "201006.0000664",
+    parcel: "0208024",
+    label: "Hotel on Kearny Street (1970), with its footbridge to Portsmouth Square",
+    cuts: [{ name: "kearny", road: "Kearny St", neck: [[-971.79, 40.65], [-970.43, 48.05]], under: [-988, 47], elevations: [17.4, 19.6] }],
+  },
+  {
+    building: "201006.0000802",
+    parcel: "3734091",
+    label: "Yerba Buena Gardens halls, with the bridge over Howard Street",
+    cuts: [
+      { name: "north", road: "Howard St", neck: [[-743.31, 1290.65], [-747.49, 1294.86]], under: [-748, 1286], solid: true },
+      { name: "howard", road: "Howard St", neck: [[-711.05, 1331.7], [-715.79, 1334.34]], under: [-729, 1312], elevations: [19.2, 22] },
+    ],
+  },
+  {
+    building: "201006.0021341",
+    parcel: "",
+    label: "Footbridge over upper Market Street and its round ramp",
+    cuts: [{ name: "market", road: "Market St", neck: [[-4160.08, 4336.56], [-4163.09, 4341.87]], under: [-4176, 4347.5], elevations: [140.4, 142.2] }],
+  },
+  {
+    building: "201006.0006661",
+    parcel: "0701005",
+    label: "Shops on the bridge over Webster Street (1967)",
+    cuts: [],
+    whole: { name: "webster", road: "Webster St", elevations: [46.8, 51.82] },
   },
 ];
 
@@ -133,10 +170,15 @@ export function splitRecord(source: BuildingCollider & { meta?: Record<string, u
     throw new Error(`street span ${source.id}: parcel ${String(meta.parcel)} is not ${correction.parcel}; the footprint record changed`);
   }
   const underY = cm(source.topY - STREET_SPAN_DECK_M);
-  if (underY - source.baseY < UNDER_CLEARANCE_M) throw new Error(`street span ${source.id}: a ${STREET_SPAN_DECK_M} m deck leaves less than ${UNDER_CLEARANCE_M} m clearance`);
+  if (correction.cuts.some((cut) => !cut.solid && !cut.elevations) && underY - source.baseY < UNDER_CLEARANCE_M) throw new Error(`street span ${source.id}: a ${STREET_SPAN_DECK_M} m deck leaves less than ${UNDER_CLEARANCE_M} m clearance`);
   let rest: Array<[number, number]> = source.footprint.map(([x, z]) => [x, z]);
   // A deck keeps the record's look (use, year, storeys) but is not its tower's podium.
   const deckMeta = meta ? Object.fromEntries(Object.entries(meta).filter(([k]) => k !== "tower")) : undefined;
+  if (correction.whole) {
+    const { name, elevations: [bottom, roof] } = correction.whole;
+    if (bottom - source.baseY < UNDER_CLEARANCE_M || roof <= bottom) throw new Error(`street span ${source.id}:${name}: invalid deck clearance or roof height`);
+    return [{ id: `${source.id}:span:${name}`, footprint: rest, baseY: source.baseY, topY: roof, underY: bottom, ...(deckMeta ? { meta: deckMeta } : {}) } as BuildingCollider];
+  }
   const pieces: BuildingCollider[] = [];
   for (const cut of correction.cuts) {
     const [strip, remaining] = splitAtChord(rest, cut.neck, cut.under, `${source.id}:${cut.name}`);

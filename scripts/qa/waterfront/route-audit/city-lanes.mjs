@@ -8,6 +8,7 @@ import { prepareWorld, prepareTables } from '../../../../waterfront/world.mjs';
 import { blocksBand, circleBlockedBand, groundHeight, nearbyBuildings, pointInPolygon } from '../../../../src/sim/world.ts';
 import { hydrantSpots } from '../../../../waterfront/street-fixes/hydrant-spots.mjs';
 import { createJunctionTop } from '../../../../waterfront/street-fixes/paving-height.mjs';
+import { FITS_FILE, applyStreetFits } from '../../../../waterfront/street-fixes/street-fits.mjs';
 import { createLampPosts } from '../../../../waterfront/city-lamps/posts.mjs';
 
 export const STEP_M = 5, ACROSS_M = 0.5;
@@ -15,11 +16,12 @@ export const STEP_M = 5, ACROSS_M = 0.5;
 export const INSIDE_M = 0.3;
 /** The surveyed ring of a junction reaches over the rounded corners of the sidewalk by up to this much. */
 export const CORNER_M = 1;
-const CELL = 64, read = (f) => fs.readFileSync(new URL('../../../../public/tiles/sf/' + f, import.meta.url)), json = (f) => JSON.parse(read(f));
+const CELL = 64, read = (f) => fs.readFileSync(new URL('../../../../public/tiles/sf/' + f, import.meta.url)), plain = (f) => JSON.parse(read(f));
 const r1 = (v) => Math.round(v * 10) / 10;
 
-/** The corrected world and street tables of the game, without a browser. */
-export function loadCity() {
+/** The corrected world and street tables of the game, without a browser. `fitted: false`: before the streets were fitted (street-fits.mjs). */
+export function loadCity({ fitted = true } = {}) {
+  const fits = fitted ? plain(FITS_FILE) : null, json = (f) => applyStreetFits(f, plain(f), fits);
   const { world, roads } = prepareWorld(read('world.colliders.bin'), json('roads.json'), json('boundary.json'));
   const tables = prepareTables({ streetTrees: json('street-trees.json'), rawMarkings: json('street-markings.json'), rawFurniture: json('street-furniture.json'),
     rawSigns: json('street-signs.json'), rawLawns: json('street-grass.json'), signals: json('signals.json') }, roads, world);
@@ -93,7 +95,7 @@ export function streetObjects({ world, roads, tables }) {
   const top = createJunctionTop(tables.markings.junctions, () => 0), crossing = (x, z) => top(x, z) !== null, wall = (x, z) => nearbyBuildings(world, x, z, 0.3).some((b) => pointInPolygon(x, z, b.footprint));
   const out = [];
   for (const t of tables.trees.trees) out.push({ kind: 'tree', id: t[0], x: t[1], z: t[2] });
-  for (const h of hydrantSpots(json('hydrants.json').hydrants, roads, wall, crossing)) out.push({ kind: 'hydrant', id: h.id, x: h.x, z: h.z });
+  for (const h of hydrantSpots(plain('hydrants.json').hydrants, roads, wall, crossing)) out.push({ kind: 'hydrant', id: h.id, x: h.x, z: h.z });
   for (const s of tables.furniture.signals) out.push({ kind: 'signal', id: s.id, x: s.x, z: s.z });
   for (const s of tables.furniture.stopSigns) out.push({ kind: 'stop sign', id: s.id, x: s.x, z: s.z });
   for (const c of tables.signs.corners) out.push({ kind: 'street sign', id: c.id, x: c.x, z: c.z });

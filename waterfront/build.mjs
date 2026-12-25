@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { gzipSync, brotliCompress, constants as zlibConstants } from 'node:zlib';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
+import { FITS_FILE, applyStreetFits } from './street-fixes/street-fits.mjs';
 import { STREET_TABLES, encodeTables, decodeTables } from './load-time/street-tables.mjs';
 import { encodeCrowdPack } from './load-time/crowd-pack.mjs';
 import { writeOpeningCab } from './load-time/cab-pack.mjs';
@@ -112,8 +113,12 @@ const colliders = await fs.readFile(path.join(source, 'tiles/sf/world.colliders.
 const [startColliders, restColliders] = cutColliderPack(colliders, inStartPack);
 const packName = await writePack('streets-start', encodeStreetPack(startColliders));
 const restName = await writePack('streets-rest', encodeStreetPack(restColliders));
-const tables = await Promise.all(STREET_TABLES.map(file =>
-  fs.readFile(path.join(source, 'tiles/sf', file), 'utf8')));
+// (with the streets fitted between their buildings: street-fixes/street-fits.mjs)
+const fits = JSON.parse(await fs.readFile(path.join(source, 'tiles/sf', FITS_FILE), 'utf8'));
+const tables = await Promise.all(STREET_TABLES.map(async file => {
+  const table = await fs.readFile(path.join(source, 'tiles/sf', file), 'utf8');
+  return fits[file] ? JSON.stringify(applyStreetFits(file, JSON.parse(table), fits)) : table;
+}));
 // The records near the start first, the others after the first frame (load-time/start-area.mjs).
 const tableParts = splitTables(Object.fromEntries(tables.map((table, i) => [STREET_TABLES[i], JSON.parse(table)])));
 const text = '{' + tables.map((table, i) => JSON.stringify(STREET_TABLES[i]) + ':' +

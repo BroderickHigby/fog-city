@@ -19,6 +19,7 @@ import { bayStreet, levelCurbs } from './phone-bay-street.mjs';
 import { levelWalk } from './phone-level.mjs';
 import { COURSE_RULES, buildCourse } from '../../waterfront/race/courses.mjs';
 import { OPENING_COURSE, OPENING_SIGHTS } from '../../waterfront/sticky/opening-course.mjs';
+import { FITS_FILE } from '../../waterfront/street-fixes/street-fits.mjs';
 import { gridSlots } from '../../waterfront/race/field.mjs';
 
 const CITY = new URL('../../public/tiles/sf/', import.meta.url);
@@ -37,6 +38,8 @@ export function loadCity() {
   return loadWorld(async url => {
     const file = String(url).split('tiles/sf/').at(-1), bytes = fs.readFileSync(new URL(file, CITY));
     // (the city's own Bay Street correction, street-widths.mjs, stays out: phone-bay-street.mjs makes this game's, from the survey's 18 m)
+    // (the streets fitted between their buildings stay out too: the packed street has the survey's)
+    if (file === FITS_FILE) return { ok: true, status: 200, json: async () => ({}) };
     const own = ['roads.json', 'street-markings.json', 'street-furniture.json', 'street-signs.json'].includes(file) ? { surveyWidths: true } : {};
     return { ok: true, status: 200, json: async () => { const data = JSON.parse(bytes); return Array.isArray(data) ? data : Object.assign(data, own); }, arrayBuffer: async () => new Uint8Array(bytes).buffer };
   });

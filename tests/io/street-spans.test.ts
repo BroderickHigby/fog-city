@@ -116,7 +116,7 @@ describe("street spans in the real SF world", () => {
   });
 
   it("each deck is the record's own strip, solid from its underside to the roof, high enough to pass under", () => {
-    for (const correction of STREET_SPANS.filter(c => c.parcel !== "0015001")) {
+    for (const correction of STREET_SPANS.filter(c => c.parcel !== "0015001" && !c.whole)) {
       const source = rawById.get(correction.building)!;
       const podium = byId.get(correction.building)!;
       const decks = correction.cuts.map((c) => byId.get(`${correction.building}:span:${c.name}`)!);
@@ -127,10 +127,12 @@ describe("street spans in the real SF world", () => {
       for (const piece of [podium, ...decks]) for (const p of piece.footprint) expect(vertices.has(p.join(","))).toBe(true);
       expect(podium.underY).toBeUndefined();
       for (const [i, deck] of decks.entries()) {
-        const [x, z] = correction.cuts[i]!.under, ground = groundHeight(world, x, z);
+        const { under, solid, elevations } = correction.cuts[i]!;
+        if (solid) { expect(deck.underY).toBeUndefined(); expect(deck.topY).toBe(source.topY); continue; }
+        const [x, z] = under, ground = groundHeight(world, x, z);
         expect(pointInPolygon(x, z, deck.footprint)).toBe(true);
         expect(pointInPolygon(x, z, podium.footprint)).toBe(false);
-        expect(deck.topY).toBe(source.topY);
+        expect(deck.topY).toBe(elevations?.[1] ?? source.topY);
         expect(deck.underY! - ground).toBeGreaterThanOrEqual(UNDER_CLEARANCE_M);
         // A cab passes under; anything at deck level hits it, as drawn.
         expect(blocksBand(deck, ground + 0.15, ground + 1.65)).toBe(false);
@@ -138,7 +140,7 @@ describe("street spans in the real SF world", () => {
         expect(blocksBand(deck, ground + 0.15, deck.underY! + 0.2)).toBe(true);
       }
       // The podium stays solid at grade just inside each chord.
-      for (const cut of correction.cuts) {
+      for (const cut of correction.cuts.filter((c) => !c.solid)) {
         const [a, b] = cut.neck, mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
         const inward = [mx + (mx - cut.under[0]) * 0.1, mz + (mz - cut.under[1]) * 0.1] as const;
         expect(pointInPolygon(inward[0], inward[1], podium.footprint), `${correction.building} ${cut.name}`).toBe(true);
@@ -147,9 +149,21 @@ describe("street spans in the real SF world", () => {
     }
   });
 
+  it("a record that is a bridge from end to end becomes one deck over its street", () => {
+    const whole = STREET_SPANS.filter((c) => c.whole);
+    expect(whole.length).toBeGreaterThan(0);
+    for (const { building, whole: w } of whole) {
+      const source = rawById.get(building)!, deck = byId.get(`${building}:span:${w!.name}`)!;
+      expect(byId.has(building)).toBe(false);
+      expect(deck.footprint).toEqual(source.footprint);
+      expect([deck.underY, deck.topY]).toEqual([...w!.elevations]);
+      for (const [x, z] of deck.footprint) expect(deck.underY! - groundHeight(world, x, z)).toBeGreaterThanOrEqual(UNDER_CLEARANCE_M);
+    }
+  });
+
   it("every client gets the same cut, and it is part of the world fingerprint", () => {
     const spans = files.landmarkReplacements!.filter((l) => l.kind === "street-span");
-    expect(spans.map((l) => l.id).sort()).toEqual(["street-span:201006.0000037", "street-span:201006.0000158", "street-span:201006.0000189"].sort());
+    expect(spans.map((l) => l.id).sort()).toEqual(["0000037", "0000158", "0000189", "0000664", "0000792", "0000802", "0006661", "0021341"].map((n) => `street-span:201006.${n}`));
     // The per-tile JSON path (fallback collider) produces the same pieces as the pack.
     const json = JSON.parse(readFileSync(join(ROOT, "public/tiles/sf/t-1_0.collider.json"), "utf8")) as TileCollider;
     const fromJson = replaceLandmarkWorld([json], "sf").tiles[0]!.buildings.filter((b) => b.id.startsWith("201006.0000158") || b.id.startsWith("201006.0000189"));
