@@ -6,7 +6,7 @@ import { CURB_HEIGHT, curbSample, curbSegment, curbGround } from '../curbs.mjs';
 import { makePath } from '../../src/sim/roads.ts';
 import { circleBlocked, meshGroundHeight } from '../../src/sim/world.ts';
 import { BANK_M } from './forecourt.mjs';
-import { REACH_M, createSidewalkBacks } from './sidewalk-back.mjs';
+import { OPEN_M, REACH_M, createSidewalkBacks, openGround } from './sidewalk-back.mjs';
 
 const data = (name) => readFileSync(new URL('../../public/tiles/sf/' + name, import.meta.url));
 const roads = JSON.parse(data('roads.json'));
@@ -37,6 +37,13 @@ test('on house streets the paving meets the wall, with no step and no steep ramp
   }
   assert.ok(walls > segs.length * 0.5, `${walls} of ${segs.length} strips have a wall behind them`);
   console.log(`${walls} of ${segs.length} meet a wall, ${gentle} slope less than 0.3`);
+});
+
+test('beside a lawn the paving eases down, and it never reaches into another street', () => {
+  const open = openGround(roads), segs = strips(['Haight St', 'Steiner St', 'Market St']), { backs } = createSidewalkBacks(world, open).add(segs);
+  const wide = backs.filter(({ a }) => a.m === OPEN_M && !a.wall), short = backs.filter(({ a }) => a.m === BANK_M && !a.wall);
+  assert.ok(wide.length > 50 && short.length > 0, `${wide.length} eased, ${short.length} short`);
+  for (const { seg: { a: p }, a } of wide) assert.ok(open(p.x + p.nx * (p.width + a.m), p.z + p.nz * (p.width + a.m)));
 });
 
 test('shoes stand on the paving that is drawn, and a dropped chunk leaves nothing', () => {

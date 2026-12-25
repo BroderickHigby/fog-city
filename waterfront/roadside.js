@@ -15,7 +15,7 @@ import { createConcreteMaterial } from './harbor-grade/concrete.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { MARINA_WALK_WIDTH, curbGeometry, withEndRamps } from './curbs.mjs';
 import { bankCurb, finishFerryCurb, footCurb } from './street-fixes/forecourt.mjs';
-import { createSidewalkBacks } from './street-fixes/sidewalk-back.mjs';
+import { createSidewalkBacks, openGround } from './street-fixes/sidewalk-back.mjs';
 import { createNeighborhoodCurbs } from './neighborhood-curbs.mjs';
 
 import { sidewalkFinish } from './city-surfaces/neighborhoods.mjs';
@@ -23,7 +23,7 @@ import { isHowardMedianPaving } from './embarcadero/median-paving.mjs';
 import { createLampModels } from './street-lamp-models.js';
 import { installSidewalkAge } from './city/street-age.mjs';
 import { createCurbPaint } from './curb-paint.mjs';
-import { dressParkWalks } from './ggp-ground/kerbs.js';
+import { dressParkWalks, inGoldenGatePark, inPanhandle } from './ggp-ground/kerbs.js';
 
 export function createCurbView(scene, route, routeCurbs, world, roads, markings, forecourtStrips = [], { aged = false } = {}) {
   const ferry = new Set(forecourtStrips);
@@ -38,7 +38,7 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
   stone.side = T.DoubleSide;
   const curbZone = aged ? createCurbPaint(roads, markings) : null;
   if (aged) installSidewalkAge(stone);
-  const backs = createSidewalkBacks(world);
+  const backs = createSidewalkBacks(world, openGround(roads, (x, z) => inGoldenGatePark(x, z) || inPanhandle(x, z)));
   function add(geometry, segments) {
     const back = backs.add(segments);
     let index = 0;
