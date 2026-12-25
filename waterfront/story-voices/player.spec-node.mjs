@@ -6,14 +6,14 @@ import { lineId } from '../voices/lines.mjs';
 
 const LINES = [{ id: 'a', speaker: 'dax', text: 'Hey, cabbie!' }, { id: 'b', speaker: 'bayfm', text: 'Step on it!' }, { id: 'c', speaker: 'engineer', text: 'No file yet.' }];
 function game({ sound = true } = {}) {
-  let t = 0, last = null, speaking = false, host = false;
+  let t = 0, last = null, speaking = false, host = false, busy = false;
   const played = [], shown = [], faded = [];
   const voiceLine = (voice, text, { file }) => { if (!sound) return false; played.push(file); last = { state: 'loading', seconds: 4 }; return true; };
-  const v = createStoryVoices({ lines: LINES, clock: () => t, radio: () => ({ onAir: () => host }),
+  const v = createStoryVoices({ lines: LINES, clock: () => t, busy: () => busy, radio: () => ({ onAir: () => host }),
     clipUrl: (who, id) => (who === 'engineer' ? null : `${who}/${id}`),
-    audio: () => ({ voiceLine, fadeLine: () => { faded.push(1); speaking = false; }, speaking: () => speaking || last?.state === 'loading', voices: () => ({ last, speaking }) }),
+    audio: () => ({ voiceLine, fadeLine: () => { faded.push(1); speaking = false; }, speaking: () => speaking || last?.state === 'loading', voices: () => ({ air: last, speaking }) }),
     caption: { show: (name, text, s) => shown.push([name, text, s]), hide: () => shown.push(null) } });
-  return { v, played, shown, faded, at: (s) => { t = s; v.frame(); }, host: (on) => { host = on; },
+  return { v, played, shown, faded, at: (s) => { t = s; v.frame(); }, host: (on) => { host = on; }, busy: (on) => { busy = on; },
     start() { last.state = 'playing'; speaking = true; v.frame(); }, end() { last.state = 'ended'; speaking = false; v.frame(); },
     other() { last = { state: 'playing', seconds: 2 }; speaking = true; v.frame(); }, cut() { speaking = false; v.frame(); } };
 }
@@ -33,6 +33,7 @@ test('one voice at a time: nothing starts while the host, the race or another st
   const g = game();
   assert.equal(g.v.has('c'), false); assert.equal(g.v.say('c'), false); assert.equal(g.v.say('nobody'), false);
   g.host(true); assert.equal(g.v.speaking(), true); assert.equal(g.v.say('a'), false); g.host(false);
+  g.busy(true); assert.equal(g.v.say('a'), false, 'not under the words of somebody else'); g.busy(false);
   assert.equal(g.v.say('a'), true); assert.equal(g.v.say('b'), false);
   g.start(); assert.equal(g.v.say('b'), false); g.end();
   assert.equal(g.v.say('b'), true);

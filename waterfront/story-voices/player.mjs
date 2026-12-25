@@ -8,7 +8,7 @@ import { lineId } from '../voices/lines.mjs';
 /** The name over the caption, and the level of the voice. */
 export const SPEAKERS = Object.freeze({
   dax: { name: 'Dax', gain: 0.85 },
-  engineer: { name: 'Engineer', gain: 0.85 },
+  engineer: { name: 'Nell', gain: 0.85 },
   bayfm: { name: 'Bay FM', gain: 0.8 },
   'rider-1': { name: 'Rider', gain: 0.85 },
   'rider-2': { name: 'Rider', gain: 0.85 },
@@ -17,9 +17,10 @@ export const SPEAKERS = Object.freeze({
 
 /**
  * lines: [{ id, speaker, text }]. clipUrl(speaker, lineId(text)): the recording's address or null.
- * audio(): the game's street audio; radio(): Bay FM; caption: { show(name, text, seconds), hide() }; clock(): seconds.
+ * audio(): the game's street audio; radio(): Bay FM; caption: { show(name, text, seconds), hide() };
+ * busy(): somebody else's words are on the screen; clock(): seconds.
  */
-export function createStoryVoices({ lines, clipUrl, audio, radio = () => null, caption = null, clock }) {
+export function createStoryVoices({ lines, clipUrl, audio, radio = () => null, caption = null, busy = () => false, clock }) {
   const byId = new Map(lines.map((l) => [l.id, l]));
   let mine = null, spokeAt = -Infinity, said = 0;
   const fileOf = (l) => (l && SPEAKERS[l.speaker] ? clipUrl(l.speaker, lineId(l.text)) : null);
@@ -36,16 +37,16 @@ export function createStoryVoices({ lines, clipUrl, audio, radio = () => null, c
   /** Says a line. True only when it will be heard: recorded, the sound on, and nobody else speaks. onEnd(true) at its end, onEnd(false) when it was cut off. */
   function say(id, { onEnd } = {}) {
     const line = byId.get(id), file = fileOf(line), a = audio();
-    if (!file || !a || mine || speaking()) return false;
+    if (!file || !a || mine || speaking() || busy()) return false;
     const { name, gain } = SPEAKERS[line.speaker];
     if (!a.voiceLine(line.speaker, line.text, { gain, file })) return false;
-    mine = { id, onEnd, name, text: line.text, clip: a.voices().last, shown: false };
+    mine = { id, onEnd, name, text: line.text, clip: a.voices().air, shown: false };
     return true;
   }
   /** Stops the story line on air (a race or a mission begins); other voices go on. */
   function stop() {
     if (!mine) return;
-    if (audio()?.voices().last === mine.clip) audio().fadeLine();
+    if (audio()?.voices().air === mine.clip) audio().fadeLine();
     over(false);
   }
   /** Once a frame. `hold`: a race begins, the story is quiet. */
@@ -53,9 +54,9 @@ export function createStoryVoices({ lines, clipUrl, audio, radio = () => null, c
     if (hold) stop();
     if (mine) {
       const { clip } = mine, now = audio()?.voices();
-      if (clip.state === 'playing' && now?.last === clip && now.speaking) {
+      if (clip.state === 'playing' && now?.air === clip && now.speaking) {
         if (!mine.shown) { mine.shown = true; said++; caption?.show(mine.name, mine.text, clip.seconds + 0.5); }
-      } else if (clip.state !== 'loading' || now?.last !== clip) over(clip.state === 'ended');
+      } else if (clip.state !== 'loading' || now?.air !== clip) over(clip.state === 'ended');
     }
     if (speaking()) spokeAt = clock();
   }
