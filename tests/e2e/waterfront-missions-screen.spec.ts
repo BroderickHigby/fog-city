@@ -19,6 +19,8 @@ const standIn = `
   window.__screen = { hud, rows: MISSIONS, pressed };
 `;
 const COMPUTERS = [[1280, 720, 0, 0, 0, 0], [1000, 620, 0, 0, 0, 0]] as unknown as readonly PhoneScreen[], MINE = ["getaway", "robotaxi", "bomb"];
+/** Tablets on their side and upright, with the app's whole screen: the status line above, the home line below. */
+const TABLETS = [[1180, 820, 24, 0, 20, 0], [1366, 1024, 24, 0, 20, 0], [1024, 768, 20, 0, 0, 0], [820, 1180, 24, 0, 20, 0], [744, 1133, 24, 0, 20, 0]] as unknown as readonly PhoneScreen[];
 /** What a thumb needs. (On a phone held upright the start card stands over the small map, for the three seconds that it is up.) */
 const THUMBS = "#hud nav button, #touch button, #touch .thumbstick, #meter";
 
@@ -107,6 +109,15 @@ test.describe("phones", () => {
   test("a mission's cards on seven phones: in the safe part of the screen, nothing cut off, on none of the controls", async ({ page }) => {
     const errors = await open(page);
     await look(page, PHONE_SCREENS, await phoneHolder(page));
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe("tablets", () => {
+  test.use({ viewport: { width: 1180, height: 820 }, isMobile: true, hasTouch: true });
+  test("a mission's cards on five tablets: in the safe part of the screen, nothing cut off, on none of the controls", async ({ page }) => {
+    const errors = await open(page);
+    await look(page, TABLETS, await phoneHolder(page));
     expect(errors).toEqual([]);
   });
 });

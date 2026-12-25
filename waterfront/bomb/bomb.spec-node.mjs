@@ -5,10 +5,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { MPH, createLab } from '../../scripts/qa/waterfront/street-lab/core.mjs';
-import { bold, playMission } from '../../scripts/qa/waterfront/street-lab/mission.mjs';
+import { bold, doubled, playMission } from '../../scripts/qa/waterfront/street-lab/mission.mjs';
 import { LIMITS, MISSIONS } from '../missions/table.mjs';
+import { circleBlocked } from '../../src/sim/world.ts';
 import { makeRoute } from '../route.mjs';
-import { GATES, cornerAfter, createGates } from './gates.mjs';
+import { GATES, cornerAfter, createGates, wallBefore } from './gates.mjs';
 import { GAME, clock, createFuse, lasts, settle } from './rules.mjs';
 
 const DT = 1 / 60, row = MISSIONS.find((r) => r.id === 'bomb'), whole = GAME.lines.length * GAME.partS;
@@ -18,13 +19,22 @@ const times = (r, text) => r.log.filter((l) => l.type === 'flash' && l.text === 
 
 test('who keeps his foot down wins, wherever it starts: two minutes, a gate every few seconds, cake at the end', async () => {
   for (const [spot, seed] of [[0, 1], [1, 2], [2, 1]]) {
-    const r = await playMission(lab, row, { spot, seed, mph: 75, straight: true, seconds: 200, driver: bold({ mph: 75 }) });
+    let was = 0; const stops = [], behind = new Set();
+    const r = await playMission(lab, row, { spot, seed, mph: 75, straight: true, seconds: 200, driver: bold({ mph: 75 }), each(m) {
+      const { car } = lab, g = m.hud.target, far = g ? Math.hypot(g.x - car.x, g.z - car.z) : 0;
+      if (was - car.speed > 20 * MPH) stops.push(`${car.x.toFixed(0)}, ${car.z.toFixed(0)}`);
+      was = car.speed;
+      if (far > 15 && far < 100) for (let k = 3; k < far; k += 3) if (circleBlocked(lab.world, car.x + ((g.x - car.x) * k) / far, car.z + ((g.z - car.z) * k) / far, 1)) { behind.add(`${g.x.toFixed(0)}, ${g.z.toFixed(0)}`); break; }
+    } });
     const name = row.spots[spot].place + ': ', { info } = r.state;
+    assert.deepEqual(stops, [], name + 'no wall stops him'); assert.deepEqual([...behind], [], name + 'no gate stands behind a wall');
     assert.ok(r.out?.won, name + 'won, not ' + r.out?.title); assert.equal(r.out.title, 'It was cake!');
     assert.ok(r.seconds >= whole - 1 && r.seconds <= whole + 1, name + r.seconds.toFixed(0) + ' s');
     assert.ok(info.gates >= GAME.two, name + info.gates + ' gates'); assert.ok(r.out.stars >= 2, name + r.out.stars + ' stars');
     assert.ok(r.out.cents >= GAME.cash * 100 && r.out.cents <= row.pay * 100, name + r.out.cents);
     assert.deepEqual(r.log.filter((l) => l.type === 'goal').map((l) => l.text), GAME.lines.map((v) => `Stay above ${v}!`), name + 'each part says its speed');
+    const said = r.log.filter((l) => l.type === 'said').map((l) => l.text);
+    assert.ok(said.includes('Now stay above sixty!') && said.includes('Seventy now! Hold on!'), name + 'and the announcer says it too'); assert.deepEqual(doubled(r.log), [], name + 'one line at a time');
   }
 });
 
@@ -88,6 +98,13 @@ test('none stands right before a sharp corner, where its push would throw the ca
   // (the line of a wide street goes over to the middle of each crossing and back: that is no corner)
   const wide = street([[0, 0], [0, -385], [9, -400], [0, -415], [0, -900]]);
   for (const s of [200, 300, 370, 430]) assert.equal(cornerAfter(wide, s), false, 'before a crossing, at ' + s + ' m');
+});
+
+test('none stands where the corner of a house is in the straight way to it', () => {
+  const bends = makeRoute({ edges: [{ id: 'a', name: 'Main St', width: 20, lanes: 4, oneway: true, points: [[0, 0], [0, -300], [24, -340], [24, -700]] }], districts: [] });
+  const house = (x, z, r) => x - r < 10 && x + r > -20 && z - r < -332 && z + r > -345; // (beside the street, where it goes over to the right)
+  assert.equal(wallBefore(bends, 390, house), true, 'just past the house'); assert.equal(wallBefore(bends, 260, house), false, 'before it');
+  assert.equal(wallBefore(bends, 480, house), false, 'where the street is straight again'); assert.equal(wallBefore(bends, 390, () => false), false, 'and no house, no harm');
 });
 
 test('"Retry" begins with the part that was lost, and with its speed', async () => {

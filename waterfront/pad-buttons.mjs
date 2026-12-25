@@ -50,3 +50,12 @@ export function padY({ onFoot = false, locked = false, rockets = false, canLeave
  * (Y), so the pedals, the stick, X and Y stay the car's (playthrough whole-game, 2026-12-25: nothing moved until a key was pressed).
  */
 export const cardTakes = (kind, pressed) => kind !== 'sticky-shift-card' || [PAD.a, PAD.b, PAD.up, PAD.down, PAD.left, PAD.right].some((i) => pressed(i));
+
+/**
+ * The right trigger is the gas in the car and the gun on foot. The gas that is still down when the player gets out is no shot: on foot
+ * the trigger counts once it was let go. Ask at every step, also in the car: (value, onFoot) => what the gun gets, 0 to 1.
+ */
+export function footTrigger(rest = .06) {
+  let gas = false;
+  return (value, onFoot) => { if (!onFoot) gas = value > rest; else if (value <= rest) gas = false; return onFoot && !gas ? value : 0; };
+}

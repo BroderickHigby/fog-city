@@ -82,8 +82,10 @@ export async function measure(s, what, along, speed, work) {
     const lane = await freeLane(s, along);
     await place(s, along, speed, lane);
     const before = await hits(s), notes = [];
+    // (a street car can still come into the lane on the way: the robot goes to another one in time. A plan of several inputs is short and
+    // steers by itself)
     const drive = async (input, done, seconds) => {
-      await hold(s, input);
+      await hold(s, Array.isArray(input) ? input : { ...input, lanes: LANES.map((l) => +(l - lane).toFixed(1)) });
       const start = (await s.view()).t;
       for (;;) {
         await s.pass(.25);

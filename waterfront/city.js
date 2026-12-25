@@ -146,7 +146,8 @@ import { addPeacePlaza } from './real-halls/peace-plaza.js';
 import { addBazaars, addDragonGateTablet } from './district-landmarks/chinatown.js';
 import { attachFortPoint } from './fort-point/render.js';
 import { finishGoldenGateSet } from './golden-gate-set/index.js';
-import { airStreamLead } from './gg-air/stream-lead.js';
+import { airStreamLead, hillLead } from './gg-air/stream-lead.js';
+import { createHillView, onePlace } from './gg-air/hill-view.mjs';
 import { correctMarineDriveCollider } from './marine-drive/index.mjs';
 import { correctMarineDriveGltf, correctMarineDriveLandmark } from './marine-drive/render.js';
 import { courseGradeAt } from './city-surfaces/course-grade.mjs';
@@ -719,6 +720,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   }
 
   let expected = null; // (a place chosen on the map, that the player may go to at once: expect)
+  const hillView = options.handheld ? null : createHillView(); // (a phone's memory has no room for a second place)
   let clockAt = 0, trimAt = 0, time = 0;
   let afterNear = null;
   // Buildings replaced after their far cell was built (a later landmark, a district built after the start, Fort
@@ -768,7 +770,10 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       focus.lastX = x; focus.lastZ = z;
       const leadMax = Number.isFinite(position.leadMax) && position.leadMax > 0 ? position.leadMax : LEAD_MAX_M;
       const lead = Math.min(leadMax, Math.abs(speed) * 2.2) * back;
-      const air0 = airStreamLead(camera); // gg-air: high cameras stream what they look at
+      const air0 = airStreamLead(camera, groundHeight); // gg-air: cameras high in the air stream what they look at
+      const below = hillLead(camera, groundHeight); // (and from a hill the city below, after the streets round the player: gg-air/hill-view.mjs)
+      if (hillView) streamer.look(streamer.radius === TILE_RADIUS_M ? hillView.update({ x, z }, below, step, globalThis.__fcAirPhase?.settling === true) : null);
+      else { const near = onePlace(below); air0.x += near.x; air0.z += near.z; }
       focus.x = x + focus.dirX * lead + air0.x; focus.z = z + focus.dirZ * lead + air0.z;
       const buildT0 = performance.now();
       streamer.update(focus.x, focus.z, buildMs(expected ? EXPECT_BUILD_BUDGET_MS : BUILD_BUDGET_MS));
@@ -848,6 +853,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     },
     /** True once the streets, the houses and the skyline near the viewer stand there (settledNear asks for all that is seen on them, too). */
     standsNear: () => nearNow(),
+    /** True once the tiles below the hill that the viewer looks down from are in, too (true everywhere else). */
+    viewStands: () => streamer.lookSettled(),
     /** True once the tiles and far cells round the viewer are in (air-perf/ready.js asks every frame). */
     settled() {
       const tiles = streamer.settled(), skyline = far?.settled() ?? false;

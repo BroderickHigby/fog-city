@@ -16,7 +16,7 @@
 // (swap.mjs, through main.js's body.taxi); the money settles at the line as the stake card says.
 import * as T from 'three';
 import cues from './start-cues.json' with { type: 'json' };
-import { lineAtTheEnd, createRaceState, stepRace, requestRace, startNow, stopRace, restartCountdown, leaveLabel, locked, brakesHeld, racing, resetKind, noticeOpen, STAKE_CARD, STAKE_CENTS, LINES, TIMING, HZ } from './state.mjs';
+import { lineAtTheEnd, createRaceState, stepRace, requestRace, startNow, stopRace, restartCountdown, leaveLabel, locked, brakesHeld, racing, resetKind, noticeOpen, STAKE_CARD, STAKE_CENTS, LINES, TIMING, HZ, wasLeft } from './state.mjs';
 import { START, startButton, startWhere, arrivalPlan, arrivalAt } from './start.mjs';
 import { createWaypoints } from './waypoints-view.js';
 import { COURSE, finishMetre, gridPoses, createProgress, advanceProgress, crossed, standings, respawnPose, rejoinProgress, respawnSpeed, RESPAWN, raceClock, wrongWay, createHelp, stepHelp, upright } from './course.mjs';
@@ -1072,6 +1072,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   let retry = null;
   /** One press of Start race (the button, T, or the gamepad's View button). */
   function startPress(car, blocked = null) {
+    if (wasLeft(state)) { const r = stopRace(state); state = r.state; handle(r.events, car); } // (another race, right away: the last one is over)
     if (state.phase !== 'idle' && state.phase !== 'offered') return false;
     // The course list first (nearest first); one more press (the button, T, View or Enter) starts the first.
     if (blocked) { menu.close(); return false; }
@@ -1086,7 +1087,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     if (!btn) return null;
     if (ctx.car && (state.tick - buttonAt >= 15 || buttonAt < 0 || state.tick < buttonAt)) { buttonAt = state.tick; buttonWhere = startWhere(route, ctx.car, finish).where; }
     // (the button opens the course list: it always says where the stake stands)
-    const b = startButton({ inCar: ctx.inCar, driving: ctx.driving, phase: state.phase, blocked: ctx.blocked, where: 'here', device: startHint.device() });
+    const b = startButton({ inCar: ctx.inCar, driving: ctx.driving, phase: wasLeft(state) ? 'idle' : state.phase, blocked: ctx.blocked, where: 'here', device: startHint.device() });
     if (!b.shown && menu.isOpen()) menu.close();
     if (btn.hidden === b.shown) btn.hidden = !b.shown;
     if (b.shown) {
@@ -1147,7 +1148,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         : [ahead ? '▲ ' + ahead.name + ' ' + sec(ahead, rows[me]) : 'Leading', behind ? '▼ ' + behind.name + ' ' + sec(behind, rows[me]) : ''].filter(Boolean).join(' · '));
       setText('race-clock', raceClock(seconds) + ' · ' + distanceText(Math.max(0, finish - you.best)));
     }
-    const offered = state.phase === 'offered', result = state.phase === 'result' && !state.openingRun;
+    const offered = state.phase === 'offered', result = state.phase === 'result' && !state.openingRun && !wasLeft(state);
     show('race-card', offered || result);
     if (offered) {
       setText('race-card-title', 'RACE DAX');
@@ -1211,7 +1212,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     // A tap can start the countdown before the first physics tick reads the controls.
     const touchKeys = touch || Boolean(globalThis.matchMedia?.('(pointer: coarse)').matches), onPad = !touch && startHint.device() === 'pad';
     if (countInDigit(pause)) return 'Get ready';
-    if (state.tick < refused) return 'To leave the race: Menu, Leave race';
+    if (state.tick < refused) return touchKeys ? 'To leave the race: Menu, Leave race' : 'Hold ' + (onPad ? 'X' : 'E') + ' to leave the race'; // (main.js holdToLeaveRace)
     // (off the course or stuck: the reset prompt says so, waterfront/reset-hint/, from resetHelp())
     if (state.phase === 'racing' && wrongWay(you)) return 'Wrong way';
     if (state.phase === 'grid' && arrival && !arrival.done) return (levelNow() && !rematch ? prizeLine(levelNow()) : 'Race Dax for ' + START.stake) + ' · here he comes';
@@ -1221,7 +1222,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     }
     if (state.phase === 'countdown') return (rematch ? 'Rematch · no stake' : levelNow() ? prizeLine(levelNow()) : START.stake + ' on it') + ' · ' + (onPad ? 'RT gas · LT brake · B drift · A boost · D-pad ↑ reset' : touchKeys ? 'Gas · Brake · drag to steer · Drift · Boost' : 'W gas · S brake · A D steer · Space drift · Shift boost · R reset');
     if (state.phase === 'offered') return 'Honk again to race Dax (' + (onPad ? 'R3' : 'H') + ') · ' + Math.ceil((TIMING.offer - state.t) / HZ) + ' s';
-    if (state.phase === 'result') return onPad ? (onward ? null : 'A for a rematch') : 'Honk for a rematch (H)';
+    if (state.phase === 'result') return wasLeft(state) ? null : onPad ? (onward ? null : 'A for a rematch') : 'Honk for a rematch (H)';
     // (Dax's own call is heard, not written: the Start race button is on the screen all the time)
     return null;
   }
@@ -1286,7 +1287,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       return true;
     },
     /** The result card's Rematch button: the same as a honk on the card. */
-    rematch() { if (state.phase === 'result') pendingHorn = true; },
+    rematch() { if (this.resultUp()) pendingHorn = true; },
     /** The result card's Next button: this race ends and the next level's grid is set (records.mjs nextUp). True when it is. */
     nextRace(car = null) {
       const id = state.phase === 'result' ? fieldResult?.next?.id : null;
@@ -1301,13 +1302,13 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
      */
     padCard({ a = false, b = false, driving = false, car = null } = {}) {
       if (menu.isOpen()) { if (b) menu.close(); else if (a) menu.pickSelected(); return true; }
-      if (!padBackCloses(state.phase, state.openingRun)) return false;
+      if (!padBackCloses(state.phase, state.openingRun) || wasLeft(state)) return false;
       const press = cardPad({ a, b, driving });
       if (press.close) this.stop(car); else if (press.start) pendingHorn = true;
       return press.taken;
     },
     /** The result card is up: there the controller's horn is no rematch (A is), a honk on the keys is one. */
-    resultUp: () => state.phase === 'result',
+    resultUp: () => state.phase === 'result' && !wasLeft(state),
     request(blocked = null) { const r = requestRace(state, blocked); state = r.state; handle(r.events, null); },
     /**
      * Item 11: the Start race button (or T): one press, the race starts. On or near the course it starts

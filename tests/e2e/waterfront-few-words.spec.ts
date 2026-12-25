@@ -27,6 +27,13 @@ const words = (page: Page) => page.evaluate((names) => {
 }, NAMES);
 const count = (seen: Record<string, string>) => Object.values(seen).join(" ").split(/[\s·|]+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 
+/** Two pictures later, with no fade running. The words on the screen are the last picture's, a machine without a graphics chip
+ *  needs up to 5 s for the next one, and the names on a phone's sticks then fade out in another second. */
+const settled = (page: Page) => page.evaluate(async () => {
+  for (let picture = 0; picture < 2; picture++) await new Promise((drawn) => requestAnimationFrame(drawn));
+  await Promise.all(document.getAnimations().filter((it) => it instanceof CSSTransition).map((fade) => fade.finished.catch(() => {})));
+});
+
 async function drive(page: Page) {
   // The city boots under software WebGL: about 2 minutes alone, over the default 3 beside another worker on CI.
   test.setTimeout(420_000);
@@ -70,8 +77,8 @@ async function drive(page: Page) {
   const looks: Record<string, string>[] = [];
   for (let look = 0; look < 5; look++) {
     await roll(1);
-    await page.waitForTimeout(500);
-    // (the words are drawn with a frame, and a slow machine needs seconds for one: not before the drawn speed is this drive's)
+    await settled(page);
+    // (not before the drawn speed is this drive's)
     await page.waitForFunction(() => Number(document.getElementById("speed")!.textContent) > 5, null, { timeout: 30_000 }).catch(() => {});
     looks.push(await words(page));
   }
@@ -80,6 +87,16 @@ async function drive(page: Page) {
   expect(count(middle), JSON.stringify(looks, null, 1)).toBeLessThanOrEqual(LIMIT);
   // (it did look at a drive: the car rolls)
   expect(Number(middle.speed), JSON.stringify(middle)).toBeGreaterThan(5);
+  // One question at a time: a mission that offers itself ("Getaway driver, Play") stays inside the limit too. It comes
+  // by itself now and then and stands 14 s; here it is asked for before each look.
+  await expect(async () => {
+    await page.evaluate(() => (window as unknown as { __fogMissions: { soon(seconds: number): void } }).__fogMissions.soon(0));
+    await roll(1);
+    await settled(page);
+    await expect(page.locator("#mission-offer")).toBeVisible({ timeout: 1_000 });
+    const seen = await words(page);
+    expect(count(seen), JSON.stringify(seen, null, 1)).toBeLessThanOrEqual(LIMIT);
+  }).toPass({ timeout: 90_000 });
 }
 
 test("a computer shows at most twelve words on the road", async ({ page }) => {

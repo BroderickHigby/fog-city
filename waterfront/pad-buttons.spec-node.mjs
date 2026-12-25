@@ -15,6 +15,14 @@ test('A is the boost, in a race and in free drive; the left bumper boosts only i
   assert.equal(padBoost(null), false);
 });
 
+test('the gas that is still down when the player gets out is no trigger: on foot it counts once it was let go', async () => {
+  const { footTrigger } = await import('./pad-buttons.mjs'), gun = footTrigger();
+  assert.deepEqual([[1, false], [1, true], [.7, true], [.4, true], [1, true]].map(([value, onFoot]) => gun(value, onFoot)), [0, 0, 0, 0, 0], 'from the car with the pedal down');
+  assert.deepEqual([[0, true], [.5, true], [1, true]].map(([value, onFoot]) => gun(value, onFoot)), [0, .5, 1], 'let go once, then it raises and fires');
+  assert.deepEqual([[.03, false], [.5, true]].map(([value, onFoot]) => gun(value, onFoot)), [0, .5], 'out of the car with the foot off the gas: the first pull counts');
+  assert.equal(footTrigger()(1, true), 1, 'the player was on foot from the start');
+});
+
 test('B is the drift, like the right bumper', () => {
   assert.equal(padDrift(pad(PAD.b)), 1);
   assert.equal(padDrift(pad(PAD.rb)), 1);

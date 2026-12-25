@@ -28,7 +28,7 @@
 // card starts. Any other end pays its line ('mixer:<serial>') and emits the 'mixer' event { id, title, escaped, cornered,
 // seconds, cents, xp } and spotted, unseen, clean, how, clock, weather, first: career/ gives the XP from it.
 import { money } from '../loops/ui.js';
-import { holdToStop } from '../loops/hold-stop.js';
+import { holdToStop, stopKey } from '../loops/hold-stop.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { BAR, PARK, PROPS, TENT } from './place.mjs';
 import { CAB_MAX_M, STEP_TICKS, TICKS_PER_S, clockText } from './rules.mjs';
@@ -211,7 +211,7 @@ export function attachMixer(ctx) {
   function onKey(e) {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || typing(e)) return;
     const key = String(e.key).toLowerCase();
-    if (key === 'y' || key === 'z' ? take() : key === 'x' && !has('gun-out') && letGo()) e.preventDefault();
+    if ((key === 'y' || key === 'z') && take()) e.preventDefault();
   }
   /** One press takes the offer that the player sees, and one lets go of the run. */
   const take = () => ctx.hud?.onScreen?.(card.node) !== false && act();
@@ -236,6 +236,7 @@ export function attachMixer(ctx) {
     }
   }
   globalThis.addEventListener?.('keydown', onKey);
+  stopKey(letGo, () => party?.phase === 'run' && !has('gun-out')); // (a raised gun has X)
   globalThis.addEventListener?.('keydown', onWalkKey, true);
   globalThis.addEventListener?.('keyup', onWalkKey, true);
 
