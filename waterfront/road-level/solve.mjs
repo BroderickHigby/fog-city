@@ -6,7 +6,7 @@ const SIGMA = 9, ROUND = 3; // smoothing along the street; rounding of the line 
 const SPACING = 5;
 
 /**
- * `edges`: every street on the ground; `base(x, z)`: the surveyed ground; `keep(id, x, z)`: what must stay there
+ * `edges`: every street on the ground; `base(x, z)`: the surveyed ground; `keep(id, x, z, dx, dz)`: what must stay there
  * (keeps.mjs): GROUND, all of it, CREST_KEPT, the hill along the middle of the street,
  * CREST_KEPT + .8, the same with a top that is sharper by the mean of .8 m on each side, or nothing. `driven(x, z)`: the
  * ground with the race courses' own grades, on which the jumps were set. Returns id -> {half, points}.
@@ -59,7 +59,10 @@ export function solveStreets(edges, base, keep = () => 0, driven = base) {
     }
     landings(r, points, held);
     const crest = (k, s) => sharp(driven, pointAt(r.e.points, r.cum, s), k - CREST_KEPT);
-    const kept = points.map(([x, z]) => keep(r.e.id.split('/')[0], x, z));
+    const kept = points.map(([x, z], i) => {
+      const a = points[Math.max(0, i - 1)], b = points[Math.min(n, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      return keep(r.e.id.split('/')[0], x, z, (b[0] - a[0]) / l, (b[1] - a[1]) / l);
+    });
     kept.forEach((k, i) => { if (k) points[i][2] = k === GROUND ? base(points[i][0], points[i][1]) : crest(k, r.len * i / n); });
     // (between two stations of a kept crest there is one more)
     const mid = points.slice(1).map((p, i) => {
