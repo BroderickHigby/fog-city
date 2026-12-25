@@ -37,4 +37,3 @@ test("the first fare offered after getting back into the taxi accepts one tap", 
   // The fare is on: the same button takes it back.
   await expect(hail).toHaveText("Cancel pickup", { timeout: 60_000 });
 });
-});
