@@ -7,8 +7,8 @@
 export const QUIET_M=500;
 /** Nobody is drawn beyond this distance (view.js FAR_M, and a little more). */
 export const UNSEEN_M=190;
-/** The car is put somewhere else, not driven there, when it goes this far in one tick (m). */
-const PUT_M=30;
+/** The car is put somewhere else (the grid may be only 25 m away), not driven there, when it goes this far in one tick (m). */
+const PUT_M=4,FAR_PUT_M=30;
 const AWAY=1e6,EVERY=15;
 
 const near=(w,car)=>Math.abs(w.x-car.x)<UNSEEN_M&&Math.abs(w.z-car.z)<UNSEEN_M;
@@ -17,10 +17,10 @@ const near=(w,car)=>Math.abs(w.x-car.x)<UNSEEN_M&&Math.abs(w.z-car.z)<UNSEEN_M;
 export function raceQuiet(state,car){
   if(!state.busy)return;
   const q=state.quiet??={on:false,was:false,driven:0,out:[],x:car.x,z:car.z,first:true};
-  const moved=Math.hypot(car.x-q.x,car.z-q.z),put=moved>PUT_M||q.first;
+  const moved=Math.hypot(car.x-q.x,car.z-q.z),put=moved>PUT_M||q.first,farPut=moved>FAR_PUT_M||q.first;
   q.x=car.x;q.z=car.z;q.first=false;
   const starts=!!state.closed&&!q.was;q.was=!!state.closed;
-  if(starts||state.closed&&put){q.on=true;q.driven=0;}
+  if(starts||state.closed&&farPut){q.on=true;q.driven=0;}
   else if(q.on&&!put)q.driven+=moved;
   if(!state.closed||q.driven>QUIET_M)q.on=false;
   if(!q.on&&!q.out.length)return;

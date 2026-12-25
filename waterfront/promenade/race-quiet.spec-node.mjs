@@ -30,6 +30,17 @@ test('put on the grid: the extra people near it wait, the others stay',()=>{
   assert.equal(state.people.filter(w=>!w.busy&&w.x<1e5).length,state.people.filter(w=>!w.busy).length);
 });
 
+test('a grid 25 m from the car counts as well, and a short rejoin late in the race does not start the wait again',()=>{
+  const state=street(),car={x:300,z:0};
+  raceQuiet(state,car);state.tick++;
+  state.closed=true;raceQuiet(state,car);state.tick++;
+  car.x+=25;raceQuiet(state,car);state.tick++;
+  assert.equal(count(state,car),0);
+  drive(state,car,1200);const now=count(state,car);assert(now>10);
+  car.x+=20;raceQuiet(state,car);state.tick++;
+  assert(count(state,car)>10);
+});
+
 test('a race that starts where the car stands takes nobody away in view, and the streets fill again out of view',()=>{
   const state=street(),car={x:100,z:0};
   raceQuiet(state,car);state.tick++;
