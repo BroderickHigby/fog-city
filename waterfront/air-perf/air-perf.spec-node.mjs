@@ -355,6 +355,35 @@ test('a part that fails in the middle of its steps is dropped and the next one i
   assert.deepEqual([got, q.info().failed, q.pending()], [['fine'], 1, 0]);
 });
 
+test('the rest of the city comes in a minute too on a computer that draws a picture in three seconds', async () => {
+  const { jobBudget, STEP_MS, SLOW_SHARE } = await import('./start-queue.js');
+  const { createStretch, STRETCH_MAX } = await import('./ready.js');
+  // Quick frames keep the few milliseconds.
+  for (const ms of [0, 8, 16, 33, 100, 250]) assert.equal(jobBudget(STEP_MS, ms), STEP_MS, `${ms} ms`);
+  // Slower ones give more, and never more than half of the time.
+  let before = 0;
+  for (const ms of [300, 400, 600, 1000, 3000]) { const b = jobBudget(STEP_MS, ms); assert.ok(b > before && b <= ms * SLOW_SHARE, `${ms} ms: ${b}`); before = b; }
+  // How long the work takes: 10 s of it, with the meter that the game asks.
+  const city = (drawMs, work = 10000) => {
+    const meter = createStretch();
+    let time = 0, stretch = 1;
+    for (let left = work; left > 0;) {
+      const took = Math.min(left, jobBudget(STEP_MS * stretch, meter.drawMs()));
+      left -= took; time += drawMs + took;
+      meter.spend(took);
+      stretch = meter.frame(drawMs + took);
+      assert.ok(stretch <= STRETCH_MAX);
+    }
+    return time / 1000;
+  };
+  assert.ok(city(3000) < 60, `3 s a picture: ${city(3000)} s`);
+  assert.ok(city(1000) < 60, `1 s a picture: ${city(1000)} s`);
+  assert.ok(city(200) < 120, `0.2 s a picture: ${city(200)} s`);
+  // One long picture between quick ones changes nothing.
+  const meter = createStretch();
+  for (const ms of [16, 16, 16, 900, 16, 16]) { meter.frame(ms); assert.equal(jobBudget(STEP_MS, meter.drawMs()), STEP_MS); }
+});
+
 test('the game\'s own long work goes first, a little after each frame, and hands over its result or its error', async (t) => {
   const { createStartQueue } = await import('./start-queue.js');
   const { phase } = await import('./ready.js');

@@ -58,6 +58,14 @@ export const DRIVE_NEAR_M = 2200;
 export const HERE_M = 1000;
 /** Time a part in steps may take after one frame: in play, on the menu, and while the game waits for the city. */
 export const STEP_MS = 4, MENU_STEP_MS = 12, SETTLE_STEP_MS = 40;
+/** The rest of the city is 5 to 10 s of work on a slow computer. One that draws a picture in seconds (a computer without
+ *  a graphics chip, the release check) gave it 64 ms a picture, and the city was not in after 4 minutes (2026-12-25).
+ *  So the game's own jobs may take more of a frame that takes over SLOW_FRAME_MS to draw, up to half of the time at SLOWEST_FRAME_MS. */
+export const SLOW_FRAME_MS = 250, SLOWEST_FRAME_MS = 600, SLOW_SHARE = 0.5;
+export function jobBudget(small, drawMs = 0) {
+  const share = SLOW_SHARE * Math.min(1, (drawMs - SLOW_FRAME_MS) / (SLOWEST_FRAME_MS - SLOW_FRAME_MS));
+  return Math.max(small, drawMs * share);
+}
 
 /** A step longer than this is named in info().slow: it needs another yield. */
 export const SLOW_STEP_MS = 8;
@@ -90,8 +98,8 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
   let running = null, menu = true;
   function work() {
     const { job, steps } = running, t0 = now();
-    const budget = phase.whole ? Infinity
-      : phase.settling ? SETTLE_STEP_MS * (phase.scale ?? 1) : (menu ? MENU_STEP_MS : STEP_MS) * (phase.stretch ?? 1);
+    const small = phase.settling ? SETTLE_STEP_MS * (phase.scale ?? 1) : (menu ? MENU_STEP_MS : STEP_MS) * (phase.stretch ?? 1);
+    const budget = phase.whole ? Infinity : job.resolve ? jobBudget(small, phase.drawMs) : small;
     let r = null, t = t0;
     try {
       do {
