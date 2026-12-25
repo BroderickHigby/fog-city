@@ -4,8 +4,8 @@
 // the warm patch on the ground are drawn. Anything else that explodes can use boom(): it knows nothing of robots.
 import * as T from 'three';
 
-const PUFFS = 320, BEAMS = 72, SPARKS = 720;
-const KIND = Object.freeze({ fire: 0, smoke: 1, flash: 2, ring: 3, glow: 4, scorch: 5 });
+const PUFFS = 480, BEAMS = 72, FLAMES = 64, SPARKS = 720;
+const KIND = Object.freeze({ fire: 0, smoke: 1, flash: 2, ring: 3, glow: 4, scorch: 5, wisp: 1.2, sheen: 4.2, greensheen: 6 }); // (wisp: thin smoke behind a shot; sheen: a shot's light on the road)
 
 const PUFF_VERT = /* glsl */`
 attribute vec4 born;   // x y z, time
@@ -50,16 +50,16 @@ void main() {
     c = vec4(mix(soot, heat(t), smoothstep(.0, .25, t)) * a, a * mix(.72, .95, smoothstep(.1, .6, vAge))); // (gives light at first, covers at the end)
   } else if (vKind < 1.5) {
     float body = (1. - r * r) * 1.15 + (n - .5) * 1.5 - vAge * .75;
-    float a = smoothstep(.0, .75, body) * smoothstep(1., .7, r) * min(1., vAge * 9.) * (1. - vAge) * .8;
-    c = vec4((vec3(.055, .052, .05) + .10 * day * (n + .2)) * a + vec3(1.9, .55, .1) * a * max(0., .22 - vAge) * n * 1.4, a);
+    float a = smoothstep(.0, .75, body) * smoothstep(1., .7, r) * min(1., vAge * 9.) * (1. - vAge) * (vKind > 1.1 ? .42 * (1. - r) * (1. - r) : .8);
+    c = vec4((vec3(.055, .052, .05) + .10 * day * (n + .2)) * a + vec3(1.9, .55, .1) * a * (vKind > 1.1 ? 0. : max(0., .22 - vAge)) * n * 1.4, a);
   } else if (vKind < 2.5) {
     float g = pow(1. - r, 2.2) + .9 * exp(-r * r * 26.);
     c = vec4(vec3(1.9, 1.25, .62) * g * smoothstep(1.5, 9., vNear) * (1. - vAge) * (1. - vAge), 0.);
   } else if (vKind < 3.5) {
     float edge = exp(-pow((r - .9) * 26., 2.)) * (.3 + n * n * 1.6);
     c = vec4(vec3(.8, .62, .45) * edge * (1. - vAge) * (1. - vAge), edge * .22 * (1. - vAge));
-  } else if (vKind < 4.5) {
-    c = vec4(vec3(.7, .3, .08) * pow(1. - r, 1.9) * (1. - vAge) * (1. - vAge * .6) * (.75 + .5 * n), 0.);
+  } else if (vKind < 4.5 || vKind > 5.5) {
+    c = vec4((vKind > 5. ? vec3(.12, .7, .14) : vec3(.7, .3, .08)) * pow(1. - r, 1.9) * (1. - vAge) * (1. - vAge * .6) * (.75 + .5 * n) * (vKind > 4.1 ? .55 - .35 * day : 1.), 0.);
   } else {
     float a = smoothstep(.0, .55, (1. - r) + (n - .5) * .9) * smoothstep(1., .75, r) * .62 * (1. - smoothstep(.65, 1., vAge)) * min(1., vAge * 40.);
     c = vec4(vec3(.012, .010, .009) * a, a);
@@ -95,6 +95,48 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+// A shot of fire that flies: a card from its tail to its head, turned to the camera round its own line. Its fire streams back
+// from the head: white inside, orange, then dark red edges that tear off. green: the robots' own.
+const FLAME_VERT = /* glsl */`
+attribute vec4 from;  // the tail: x y z, half its width
+attribute vec3 to;    // the head
+attribute vec3 look;  // its own number 0..1, how hot, green
+varying vec2 vAt; varying vec3 vLook; varying float vLong, vNear;
+void main() {
+  vec3 a = (modelViewMatrix * vec4(from.xyz, 1.)).xyz, b = (modelViewMatrix * vec4(to, 1.)).xyz;
+  vec3 line = b - a; float l = max(length(line), 1e-4); line /= l;
+  float w = max(from.w, -b.z * .006);
+  // (seen from behind it is as long as it is wide: a ball of fire, not a dot)
+  vec3 flat_ = vec3(line.xy + vec2(0., 1e-4), 0.); flat_ = normalize(flat_) * w * 1.3 * line.z * line.z;
+  a -= flat_ + line * w * .3; b += flat_ + line * w * .3;
+  vec3 mid = mix(a, b, position.y + .5), side = normalize(cross(b - a, mid) + vec3(1e-6, 0., 0.));
+  vAt = vec2(position.x * 2., .5 - position.y); vLook = look; vLong = length(b - a) / w; vNear = -mid.z;
+  gl_Position = projectionMatrix * vec4(mid + side * position.x * 2. * w, 1.);
+}`;
+const FLAME_FRAG = /* glsl */`
+uniform sampler2D noise;
+uniform float now;
+varying vec2 vAt; varying vec3 vLook; varying float vLong, vNear;
+vec3 heat(float t) { return vec3(2.9, 1.7, .95) * vec3(smoothstep(.0, .42, t), smoothstep(.2, .95, t), smoothstep(.62, 1.25, t)); }
+void main() {
+  float s = vAt.y, u = vAt.x, k = vLook.x * 17.;
+  // (the noise runs from the head to the tail; the torn part is finer and faster)
+  vec2 at = vec2(u * .16 + k, s * vLong * .075 + k * 1.7 - now * 1.9);
+  float n = texture2D(noise, at).r, f = texture2D(noise, at * vec2(2.7, 2.3) - vec2(0., now * 1.5)).r;
+  u += (n - .5) * (.35 + 1.5 * s);
+  float wide = sqrt(clamp(s / .16, 0., 1.)) * mix(.66, .34, smoothstep(.12, 1., s)), d = 1. - abs(u) / max(wide, .02);
+  float body = d * 1.25 + ((n - .5) * 1.7 + (f - .5) * 1.5) * smoothstep(.0, .5, s) - smoothstep(.45, 1., s) * .95 + .12;
+  float a = smoothstep(.0, .42, body) * smoothstep(1., .82, abs(vAt.x)) * smoothstep(1., .9, s);
+  if (a < .02) discard;
+  float core = exp(-u * u * 34.) * (1. - smoothstep(.1, .62, s)) * smoothstep(.0, .05, s);
+  float t = body * .44 + (f - .5) * .5 + core * 1.45 * vLook.y - s * .1;
+  vec3 h = heat(t); h = mix(h, vec3(h.g * .5, h.r * .66, h.b * .95 + h.g * .12), vLook.z);
+  vec3 soot = mix(vec3(.10, .02, .008), vec3(.01, .07, .02), vLook.z);
+  gl_FragColor = vec4(mix(soot, h, smoothstep(.0, .22, t)) * a, a * mix(.94, .55, smoothstep(.5, 1.2, t))) * smoothstep(.12, .7, vNear);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
 /** Smooth noise that repeats, 128 px, made once. */
 function noiseTexture() {
   const N = 128, d = new Uint8Array(N * N), f = new Float32Array(N * N);
@@ -125,9 +167,10 @@ export function createBlasts(random = Math.random) {
   const uniforms = { now: { value: 0 }, noise: { value: noiseTexture() }, day: { value: 1 } };
   const puffs = pool({ born: 4, move: 4, form: 4 }, PUFFS, new T.ShaderMaterial({ ...blend, uniforms, vertexShader: PUFF_VERT, fragmentShader: PUFF_FRAG }), 'fire');
   const light = new T.ShaderMaterial({ ...blend, vertexShader: BEAM_VERT, fragmentShader: BEAM_FRAG }), beams = pool({ from: 4, to: 3, tint: 3 }, BEAMS, light, 'beams'), sparks = pool({ from: 4, to: 3, tint: 3 }, SPARKS, light, 'sparks');
-  puffs.mesh.renderOrder = 13; beams.mesh.renderOrder = sparks.mesh.renderOrder = 14; sparks.mesh.visible = false;
+  const flames = pool({ from: 4, to: 3, look: 3 }, FLAMES, new T.ShaderMaterial({ ...blend, uniforms, vertexShader: FLAME_VERT, fragmentShader: FLAME_FRAG }), 'flames');
+  puffs.mesh.renderOrder = 13; beams.mesh.renderOrder = sparks.mesh.renderOrder = flames.mesh.renderOrder = 14; sparks.mesh.visible = false;
   puffs.a.born.array.fill(-99); puffs.g.instanceCount = PUFFS;
-  let now = 0, next = 0, until = 0, nb = 0, dirty = false;
+  let now = 0, next = 0, until = 0, nb = 0, nf = 0, dirty = false;
   function puff(kind, x, y, z, { vx = 0, vy = 0, vz = 0, life = .6, size = .5, to = 1.5, wait = 0 } = {}) {
     const i = next; next = (next + 1) % PUFFS;
     puffs.a.born.setXYZW(i, x, y, z, now + wait); puffs.a.move.setXYZW(i, vx, vy, vz, life); puffs.a.form.setXYZW(i, size, to, KIND[kind], random());
@@ -161,6 +204,11 @@ export function createBlasts(random = Math.random) {
       if (nb >= BEAMS) return;
       beams.a.from.setXYZW(nb, a.x, a.y, a.z, wide); beams.a.to.setXYZ(nb, b.x, b.y, b.z); beams.a.tint.setXYZ(nb++, r, g, bl);
     },
+    /** A flying flame for this frame alone, from its tail to its head. `own`: a number 0..1 that it keeps, so that it is no other's twin. */
+    flame(tail, head, wide, own, { hot = 1, green = false } = {}) {
+      if (nf >= FLAMES) return;
+      flames.a.from.setXYZW(nf, tail.x, tail.y, tail.z, wide); flames.a.to.setXYZ(nf, head.x, head.y, head.z); flames.a.look.setXYZ(nf++, own, hot, green ? 1 : 0);
+    },
     get live() { return until > now; },
     set day(v) { uniforms.day.value = v; },
     frame(dt) {
@@ -168,9 +216,10 @@ export function createBlasts(random = Math.random) {
       if (dirty) { for (const k in puffs.a) puffs.a[k].needsUpdate = true; dirty = false; }
       puffs.mesh.visible = until > now;
       beams.g.instanceCount = nb; beams.mesh.visible = nb > 0; if (nb) for (const k in beams.a) beams.a[k].needsUpdate = true;
-      nb = 0;
+      flames.g.instanceCount = nf; flames.mesh.visible = nf > 0; if (nf) for (const k in flames.a) flames.a[k].needsUpdate = true;
+      nb = nf = 0;
     },
     clear() { puffs.a.born.array.fill(-99); dirty = true; until = 0; },
-    dispose() { uniforms.noise.value.dispose(); for (const p of [puffs, beams, sparks]) { p.g.dispose(); p.mesh.material.dispose(); } group.removeFromParent(); },
+    dispose() { uniforms.noise.value.dispose(); for (const p of [puffs, beams, sparks, flames]) { p.g.dispose(); p.mesh.material.dispose(); } group.removeFromParent(); },
   };
 }

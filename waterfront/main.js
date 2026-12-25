@@ -221,6 +221,7 @@ import { firstPeople } from './promenade/warm-people.mjs';
 import { createPromenade, loadPromenadeAssets } from './promenade/index.js';
 import { inApp } from './online-safety/accounts.mjs';
 import { createCrowdRobots, createGunplay } from './robot-uprising/index.js';
+import { createStreetSpots } from './robot-uprising/street-spots.mjs';
 import { ferryStallContacts } from './promenade/ferry-stalls.js';
 import { createNeighborhoodWalkers } from './promenade/neighborhood-walks.mjs';
 import { createCrosswalks, pedestrianSpeedLimit } from './promenade/crosswalks.mjs';
@@ -1951,6 +1952,7 @@ async function start() {
     walker: () => walking.player, shown: () => walking.shown ?? walking.player, car: () => car, carHalf: { hl: CAR.halfLength, hw: CAR.halfWidth }, eyeLevel: () => eyeLevel,
     people: () => promenade.state.people.concat(guests.filter((p) => !transitPeople.includes(p) && !trailLife.fliers.includes(p))),
     ground: robotGround, sees: (a, b) => { const y = Math.min(a.y, b.y); return !segmentBlocked(world, a.x, a.z, b.x, b.z, { bottom: y, top: y + .3 }); },
+    spot: createStreetSpots({ edges: roads.edges, ground: robotGround, solid: (x, z, y) => circleBlockedBand(footWorld, x, z, .6, y + .3, y + 1.7) || circleBlocked(world, x, z, .6) || groundWater(world, x, z), cars: (at) => [...parked.nearby(at), ...city.streetLife.nearby(at, {}), ...strayNearby(at)] }),
     solid: (x, z, y) => circleBlockedBand(footWorld, x, z, .3, y + .35, y + 1.7) || (groundWater(world, x, z) && footSupportHeight(x, z, y) == null),
     wallAt: (x, y, z) => circleBlockedBand(footWorld, x, z, .2, y - .2, y + .2),
     things: (p) => { const at = { x: p.x, z: p.z }; return [...parked.nearby(at), ...traffic.nearby(at), ...strayNearby(at), ...city.streetLife.nearby(at, {}), ...(walking.player ? carCircles(car) : [])]; },

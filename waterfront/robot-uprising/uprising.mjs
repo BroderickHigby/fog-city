@@ -24,6 +24,8 @@ export const TUNE = Object.freeze({
   spare: 25,                    // and stays one for so long
   health: 100, heal: 9, healAfter: 3.5,
   forget: 120,                  // a robot this far from the player goes back to being a person
+  scrap: .5, swept: 5,          // one that was nobody (raid): s its scrap lies there before it gathers; s until a beaten one is cleared away
+  lostAfter: 7, behind: 90,     // s with no way made before one is lost; and how far (m) such a one is left behind
   home: 11,                     // the longest walk home, s
 });
 
@@ -37,7 +39,9 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = (v, to, rate, dt) => v + (to - v) * -Math.expm1(-rate * dt);
 
 export function createUprising(seed = 7) {
-  return { on: false, wave: 0, t: 0, rng: seed | 0, robots: new Map(), broken: 0, health: TUNE.health, hurtAt: -99, overrun: false, spread: true, bolts: [], fuses: [], spared: new Map(), events: [] };
+  return { on: false, wave: 0, t: 0, rng: seed | 0, robots: new Map(), broken: 0, health: TUNE.health, hurtAt: -99, overrun: false, spread: true, bolts: [], fuses: [], spared: new Map(),
+    // (waves.mjs: how many more people may turn; how many did, and how many robots were left behind, since it last looked; the wave's strength)
+    taking: Infinity, takes: 0, strays: 0, grade: null, events: [] };
 }
 /** Whether a person is a robot now (then the crowd does not draw them, and nobody bumps into them). */
 export const taken = (s, id) => s.robots.has(id);
@@ -55,8 +59,19 @@ function free(r, x, z, solid) {
 
 export function rise(s) {
   if (s.on) { s.spread = true; return; }
-  s.on = s.spread = true; s.spared.clear(); s.wave = 0; s.broken = 0; s.health = TUNE.health; s.hurtAt = -99; s.overrun = false;
+  s.on = s.spread = true; s.spared.clear(); s.wave = 0; s.broken = 0; s.health = TUNE.health; s.hurtAt = -99; s.overrun = false; s.taking = Infinity; s.takes = s.strays = 0; s.grade = null;
 }
+/** A robot that was nobody: scrap on the ground at (x, z) that puts itself together and comes. */
+export function raid(s, { id, x, z, y, heading = 0 }) {
+  if (s.robots.has(id)) return null;
+  take(s, { id, x, z, y, heading }, () => y); s.events.pop();
+  const r = s.robots.get(id);
+  r.raid = true; r.morph = 1; r.phase = 'down'; r.whole = TUNE.scrap + TUNE.gather;
+  s.events.push({ type: 'scrap', robot: r });
+  return r;
+}
+/** The robots that still come for the player: not those that are beaten, nor those on their way back to being a person. */
+export const coming = (s) => { let n = 0; for (const r of s.robots.values()) if (r.phase === 'down' ? r.raid && !r.gone : r.phase !== 'back' && r.phase !== 'home') n++; return n; };
 /** The gun is away: nobody new turns. Those who are robots stay robots until they are beaten or left behind. */
 export function lower(s) { s.spread = false; }
 /** It is over: everyone turns back. */
@@ -69,7 +84,7 @@ function take(s, p, ground) {
   const run = next(s);
   const r = {
     id: p.id, src: p, x: p.x, z: p.z, y: p.y ?? ground(p.x, p.z, 0), heading: p.heading ?? 0, v: 0, vx: 0, vz: 0,
-    phase: 'turn', t: 0, morph: 0, hp: TUNE.hp, side: next(s) < .5 ? -1 : 1, pace: run < .22 ? 1 : .15 + .6 * next(s), lane: (next(s) - .5) * 2, hits: 0, wait: 1 + 4 * next(s), fired: 0, probe: Math.floor(next(s) * 6), turnTo: null,
+    phase: 'turn', t: 0, morph: 0, hp: s.grade?.hp ?? TUNE.hp, side: next(s) < .5 ? -1 : 1, pace: Math.min(1, (run < .22 ? 1 : .15 + .6 * next(s)) + (s.grade?.pace ?? 0)), lane: (next(s) - .5) * 2, hits: 0, wait: 1 + 4 * next(s), fired: 0, probe: Math.floor(next(s) * 6), turnTo: null,
   };
   // What the crowd's own drawing needs of the person: their looks, and none of what they were doing.
   r.body = { ...p, chat: false, tote: false, lookOut: false, mode: 'walk', phase: undefined, activity: undefined, state: undefined, dodge: null, attention: null, hailSince: undefined, hailActive: false, hailTick: undefined,
@@ -87,6 +102,8 @@ export function carGap(car, x, z) {
 
 function crumble(s, r, vx, vz, how) {
   r.phase = 'down'; r.t = 0; r.v = 0; r.vx = r.vz = 0;
+  if (r.raid) r.gone = true;
+  if (how === 'calm') { s.events.push({ type: 'broke', robot: r, vx, vz, how }); return; }
   s.broken++;
   s.events.push({ type: 'broke', robot: r, vx, vz, how });
   let n = 0;
@@ -153,11 +170,12 @@ export function step(s, dt, ctx) {
   if (s.on && !s.spread && !s.robots.size) { calm(s); return; }
   if (s.on) {
     s.wave = Math.min(TUNE.reach, s.wave + TUNE.wave * dt);
-    if (s.spread && s.robots.size < TUNE.most) for (const p of ctx.people()) {
-      if (s.robots.size >= TUNE.most) break;
+    let room = s.spread ? Math.min(TUNE.most - s.robots.size, s.taking) : 0;
+    if (room > 0) for (const p of ctx.people()) {
+      if (room <= 0) break;
       if (s.robots.has(p.id) || p.visible === false || p.onFare || !Number.isFinite(p.x) || s.spared.get(p.id) > s.t) continue;
       const dx = p.x - player.x, dz = p.z - player.z;
-      if (dx * dx + dz * dz < s.wave * s.wave && Math.abs((p.y ?? player.y) - player.y) < 6) take(s, p, ground);
+      if (dx * dx + dz * dz < s.wave * s.wave && Math.abs((p.y ?? player.y) - player.y) < 6) { take(s, p, ground); s.takes++; room--; }
     }
     if (s.t - s.hurtAt > TUNE.healAfter) s.health = Math.min(TUNE.health, s.health + TUNE.heal * dt);
   } else s.wave += TUNE.wave * 2 * dt;
@@ -170,7 +188,14 @@ export function step(s, dt, ctx) {
   for (const r of all) {
     r.t += dt;
     const dx = player.x - r.x, dz = player.z - r.z, d = Math.hypot(dx, dz) || 1e-6;
-    if (d > TUNE.forget) { s.robots.delete(r.id); continue; }
+    if (d > (r.raid ? TUNE.behind : TUNE.forget)) { if (r.raid ? !r.gone : r.phase !== 'down' && r.phase !== 'back' && r.phase !== 'home') s.strays++; s.robots.delete(r.id); if (r.raid) s.events.push({ type: 'swept', robot: r }); continue; }
+    if (r.raid && r.gone) { if (r.t > TUNE.swept) { s.robots.delete(r.id); s.events.push({ type: 'swept', robot: r }); } continue; }
+    if (r.raid && !s.on && d < s.wave) { crumble(s, r, 0, 0, 'calm'); continue; }
+    if (s.on && r.phase === 'hunt') {
+      // (no nearer for a while and not just waiting for its turn: it has found no way)
+      if (r.best === undefined || d < r.best - .6) { r.best = d; r.idle = 0; } else if (d < 9) { r.best = Math.min(r.best, d); r.idle = 0; }
+      else if ((r.idle += dt) > TUNE.lostAfter) { r.best = undefined; s.strays++; if (r.raid) crumble(s, r, 0, 0, 'calm'); else { r.phase = 'back'; r.t = 0; s.spared.set(r.id, s.t + TUNE.spare); } continue; }
+    }
     // The gun is away: whoever the wave back reaches turns into a person again.
     if (!s.on && r.phase !== 'back' && r.phase !== 'home' && r.phase !== 'down' && d < s.wave) { r.phase = 'back'; r.t = 0; }
     let goX = 0, goZ = 0, speed = 0, face = null;
@@ -183,14 +208,15 @@ export function step(s, dt, ctx) {
       if (!r.morph) { r.phase = 'home'; r.t = 0; r.hp = TUNE.hp; }
     } else if (r.phase === 'home') {
       // Back to the person's own line; they are there when the two meet.
-      if (s.on && s.spread && !(s.spared.get(r.id) > s.t)) { r.phase = 'turn'; r.t = 0; continue; }
+      if (s.on && s.spread && s.taking > 0 && !(s.spared.get(r.id) > s.t)) { r.phase = 'turn'; r.t = 0; s.takes++; s.taking--; continue; }
       const hx = r.src.x - r.x, hz = r.src.z - r.z, h = Math.hypot(hx, hz);
       if (h < .5 || (r.t > 3 && h < 1.4) || r.t > TUNE.home) { s.robots.delete(r.id); continue; }
       goX = hx / h; goZ = hz / h; speed = Math.min(h > 8 ? 3.2 : 1.9, h * 1.5 + .9);
     } else if (r.phase === 'down') {
-      const left = (s.on ? TUNE.down : Math.min(TUNE.down, r.whole ??= Math.max(r.t + TUNE.gather, 2.4))) - r.t;
+      const left = (r.raid ? r.whole : s.on ? TUNE.down : Math.min(TUNE.down, r.whole ??= Math.max(r.t + TUNE.gather, 2.4))) - r.t;
       if (!r.gathering && left <= TUNE.gather) { r.gathering = true; s.events.push({ type: 'gather', robot: r, seconds: Math.max(.05, left) }); }
-      if (left <= 0) { r.phase = 'back'; r.t = 0; r.gathering = false; r.whole = undefined; s.spared.set(r.id, s.t + TUNE.spare); s.events.push({ type: 'whole', robot: r }); }
+      if (left <= 0 && r.raid) { r.phase = 'hunt'; r.t = 0; r.gathering = false; s.events.push({ type: 'whole', robot: r }); }
+      else if (left <= 0) { r.phase = 'back'; r.t = 0; r.gathering = false; r.whole = undefined; s.spared.set(r.id, s.t + TUNE.spare); s.events.push({ type: 'whole', robot: r }); }
       continue;
     } else if (r.phase === 'stagger') {
       face = Math.atan2(dx, -dz);

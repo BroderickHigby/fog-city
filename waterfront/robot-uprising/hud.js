@@ -1,5 +1,5 @@
 // What the player reads: one line at the top left with the key that pulls a gun; with a gun out, the guns, the
-// health and the count, in the same place; the sight in the middle; a red edge on a hit. Few words, no numbers but the count.
+// health and the gun's charge, in the same place; the robots beaten and the wave, large, at the top right; the sight in the middle; a red edge on a hit. Few words, no numbers but the count.
 import { GUNS } from './guns.mjs';
 const CSS = `
 #gun-hud { margin-top: 6px; width: fit-content; pointer-events: none; text-shadow: none; font: 600 13px/1 'Avenir Next', 'Helvetica Neue', system-ui, sans-serif; color: #fff3df; }
@@ -12,7 +12,16 @@ const CSS = `
 #gun-box .guns { display: flex; gap: 4px; } #gun-box .guns kbd.on { background: #ff9a3c; color: #241202; }
 #gun-box .life { width: 78px; height: 7px; border-radius: 4px; background: #ffffff26; overflow: hidden; }
 #gun-box .life b { display: block; height: 100%; width: 100%; transform-origin: 0 50%; background: #6fe08a; } #gun-box .life.low b { background: #ff5747; }
-#gun-box .count { font-variant-numeric: tabular-nums; font-size: 15px; }
+#gun-box .charge { width: 60px; height: 11px; padding: 2px; border: 1.5px solid #ffffffa6; border-radius: 3px; box-sizing: border-box; position: relative; }
+#gun-box .charge::after { content: ''; position: absolute; right: -5px; top: 1.5px; width: 3px; height: 5px; border-radius: 0 2px 2px 0; background: #ffffffa6; }
+#gun-box .charge b { display: block; height: 100%; width: 100%; transform-origin: 0 50%; background: #59d8ff; } #gun-box .charge.low b { background: #ff5747; } #gun-box .charge.full { box-shadow: 0 0 10px 2px #59ffc8; border-color: #b8ffe8; }
+#gun-count { position: absolute; right: 22px; top: 70px; display: flex; gap: 14px; padding: 4px 12px 5px; border-radius: 6px; background: rgba(15, 26, 29, .78); color: #fff3df; pointer-events: none; text-align: center; font: 700 30px/1 'Avenir Next', 'Helvetica Neue', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+#gun-count[hidden], #gun-wave[hidden] { display: none; }
+#gun-count small { display: block; margin-top: 3px; font: 600 13px/1 'Avenir Next', 'Helvetica Neue', system-ui, sans-serif; color: #f0c493; }
+@media (max-width: 640px) { #gun-count { right: 12px; top: 64px; } }
+@media (pointer: coarse) { #gun-count { right: var(--pad-right, 12px); top: calc(var(--pad-top, 10px) + 52px); padding: 3px 10px 4px; font-size: 26px; } }
+#gun-wave { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); color: #fff; pointer-events: none; white-space: nowrap; font: 800 clamp(44px, 9vw, 92px)/1 'Avenir Next', 'Helvetica Neue', system-ui, sans-serif; text-shadow: 0 3px 14px #000c, 0 0 2px #000; animation: gun-wave 1.8s ease-out both; }
+@keyframes gun-wave { 0% { opacity: 0; scale: 1.6; } 14% { opacity: 1; scale: 1; } 75% { opacity: 1; scale: 1; } 100% { opacity: 0; scale: .96; } }
 #gun-sight { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
 #gun-sight i { position: absolute; background: #fff; box-shadow: 0 0 3px #000b; width: 2px; height: 9px; margin: -4.5px -1px; transform: rotate(var(--a)) translateY(calc(-9px - var(--open, 0px))); }
 #gun-sight.on i { background: #ff5b3c; } #gun-sight.hit i { background: #ffd27a; --open: 4px; }
@@ -29,15 +38,17 @@ const TIPS = { pull: ['Pull a gun', '1', 'Y'], raise: ['Raise your gun', 'Click'
 export function createGunHud(hud) {
   const doc = hud.ownerDocument, el = (tag, id, html = '') => Object.assign(doc.createElement(tag), { id, innerHTML: html });
   if (!doc.getElementById('gun-hud-css')) doc.head.append(Object.assign(doc.createElement('style'), { id: 'gun-hud-css', textContent: CSS }));
-  const box = el('div', 'gun-hud', `<div id="gun-box" hidden><span class="guns">${GUNS.map((g) => `<kbd data-gun="${g.id}">${g.key}</kbd>`).join('')}</span><span class="life" aria-label="Health"><b></b></span><span class="count" aria-label="Robots broken">0</span></div><div id="gun-hint"><kbd>1</kbd><span>Pull a gun</span></div>`);
+  const box = el('div', 'gun-hud', `<div id="gun-box" hidden><span class="guns">${GUNS.map((g) => `<kbd data-gun="${g.id}">${g.key}</kbd>`).join('')}</span><span class="life" aria-label="Health"><b></b></span><span class="charge" aria-label="Charge"><b></b></span></div><div id="gun-hint"><kbd>1</kbd><span>Pull a gun</span></div>`);
   const sight = el('div', 'gun-sight', [0, 90, 180, 270].map((a) => `<i style="--a:${a}deg"></i>`).join('')), hurt = el('div', 'gun-hurt'), over = el('div', 'gun-over');
+  const counts = el('div', 'gun-count', '<span><b class="kills">0</b><small>Robots</small></span><span><b class="wave">1</b><small>Wave</small></span>'), big = el('div', 'gun-wave');
+  counts.hidden = big.hidden = true; counts.setAttribute('aria-label', 'Robots beaten and wave'); big.setAttribute('role', 'status');
   sight.hidden = over.hidden = true; over.setAttribute('role', 'status');
-  (hud.querySelector('header') ?? hud).append(box); hud.append(hurt, sight, over);
-  const hint = box.querySelector('#gun-hint'), hintKey = hint.querySelector('kbd'), hintText = hint.querySelector('span'), armedBox = box.querySelector('#gun-box'), life = box.querySelector('.life'), bar = life.querySelector('b'), count = box.querySelector('.count'), keys = [...box.querySelectorAll('[data-gun]')];
+  (hud.querySelector('header') ?? hud).append(box); hud.append(hurt, sight, over, counts, big);
+  const hint = box.querySelector('#gun-hint'), hintKey = hint.querySelector('kbd'), hintText = hint.querySelector('span'), armedBox = box.querySelector('#gun-box'), life = box.querySelector('.life'), bar = life.querySelector('b'), charge = box.querySelector('.charge'), level = charge.querySelector('b'), kills = counts.querySelector('.kills'), waveText = counts.querySelector('.wave'), keys = [...box.querySelectorAll('[data-gun]')];
   const was = {}; const put = (k, v, f) => { if (was[k] !== v) { was[k] = v; f(v); } };
-  let overFor = 0, hitFor = 0;
+  let overFor = 0, hitFor = 0, bigFor = 0, fullFor = 0;
   return {
-    /** view: {tip ('pull', 'raise', 'away' or null), gun (id or null), pad, health 0..1, broken, target, hurt 0..1, x, y (sight, px from the middle)} */
+    /** view: {tip ('pull', 'raise', 'away' or null), gun (id or null), pad, health 0..1, broken, wave, fight (robots are after them), charge 0..1 or null, target, hurt 0..1, x, y (sight, px from the middle)} */
     frame(dt, view) {
       put('shown', Boolean(view.tip || view.gun), (v) => { box.hidden = !v; doc.body.classList.toggle('gun-line', v); });
       put('gun', view.gun ?? '', (v) => { doc.body.classList.toggle('gun-out', Boolean(v)); armedBox.hidden = !v; for (const k of keys) k.classList.toggle('on', k.dataset.gun === v); });
@@ -49,17 +60,26 @@ export function createGunHud(hud) {
       });
       if (view.gun) {
         put('health', Math.round(view.health * 50) / 50, (v) => { bar.style.transform = `scaleX(${v})`; life.classList.toggle('low', v < .35); });
-        put('broken', view.broken, (v) => { count.textContent = v; });
+        put('charged', view.charge !== null, (v) => { charge.hidden = !v; });
+        if (view.charge !== null) put('charge', Math.ceil(view.charge * 40) / 40, (v) => { level.style.transform = `scaleX(${v})`; charge.classList.toggle('low', v < .2); });
         put('target', Boolean(view.target), (v) => sight.classList.toggle('on', v));
         put('at', `translate(${Math.round(view.x)}px,${Math.round(view.y)}px)`, (v) => { sight.style.transform = v; });
       }
+      put('fight', Boolean(view.fight && view.wave), (v) => { counts.hidden = !v; });
+      if (view.fight) { put('kills', view.broken, (v) => { kills.textContent = v; }); put('wave', view.wave, (v) => { waveText.textContent = v; }); }
+      if (bigFor > 0 && ((bigFor -= dt) <= 0 || !view.fight)) { bigFor = 0; big.hidden = true; }
+      fullFor = Math.max(0, fullFor - dt); put('full', fullFor > 0, (v) => charge.classList.toggle('full', v));
       hitFor = Math.max(0, hitFor - dt); put('hit', hitFor > 0, (v) => sight.classList.toggle('hit', v));
       put('hurt', Math.round(view.hurt * 20) / 20, (v) => { hurt.style.opacity = v; });
       if (overFor > 0 && (overFor -= dt) <= 0) over.hidden = true;
     },
     hit() { hitFor = .09; },
+    /** The start of a wave, large, for less than 2 s. */
+    wave(n) { big.textContent = `Wave ${n}`; big.hidden = true; void big.offsetWidth; big.hidden = false; bigFor = 1.8; },
+    /** A battery pack has filled the gun. */
+    filled() { fullFor = .7; },
     over(broken, best) { over.replaceChildren('They got you', Object.assign(doc.createElement('small'), { textContent: `${broken} ${broken === 1 ? 'robot' : 'robots'} · best ${best}` })); over.hidden = false; overFor = 4; },
     clearOver() { over.hidden = true; overFor = 0; },
-    dispose() { for (const n of [box, sight, hurt, over]) n.remove(); },
+    dispose() { for (const n of [box, sight, hurt, over, counts, big]) n.remove(); },
   };
 }

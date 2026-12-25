@@ -14,8 +14,8 @@ const PARTS = [
   ['box', .12, 1.36, .10, .13, .12, .02, .7], ['box', -.12, 1.30, .10, .12, .14, .02, .75], ['box', .1, 1.1, -.1, .15, .12, .02, .65],
 ];
 const ROBOTS = 26, SPARKS = 720, BEAMS = 56, EYES = 110, ARMS = 12, PETALS = 3;
-const BOLT = Object.freeze({ speed: 150, long: 1.3 }); // the player's bolts of light: m/s and m
-const BLUE = [.35, 1.5, 5], RED = [5, .75, .16];
+const FLAME = Object.freeze({ speed: 150, long: 2.3, wide: .27, theirs: .22, smoke: 1.5 }); // the shots of fire: m/s, m, half their width (his, the robots'), m between two wisps of smoke
+const RED = [5, .75, .16], GREEN = [.5, 4.2, .7];
 const HIDE = new T.Matrix4().makeScale(0, 0, 0);
 
 export function createEffects(scene, random = Math.random) {
@@ -43,7 +43,7 @@ export function createEffects(scene, random = Math.random) {
   const sp = { at: new Float32Array(SPARKS * 3), v: new Float32Array(SPARKS * 3), life: new Float32Array(SPARKS), of: new Float32Array(SPARKS).fill(1), tint: new Float32Array(SPARKS * 3), floor: new Float32Array(SPARKS), next: 0, live: 0 };
 
   const o = new T.Object3D(), m = new T.Matrix4(), color = new T.Color(), v = new T.Vector3(), w = new T.Vector3(), end = new T.Vector3(), q = new T.Quaternion(), turn = new T.Quaternion(), tilt = new T.Quaternion(), e = new T.Euler();
-  const wrecks = [], shots = []; let eyeCount = 0;
+  const wrecks = [], shots = []; let eyeCount = 0, more = false;
 
   function spark(x, y, z, n, { speed = 5, up = 2, tint = [4, 1.9, .45], life = .5, dir = null, floor = y - 1.2 } = {}) {
     for (let i = 0; i < n; i++) {
@@ -61,20 +61,32 @@ export function createEffects(scene, random = Math.random) {
     outV.set(r.x - fz * p[1] + fx * p[3], r.y + p[2], r.z + fx * p[1] + fz * p[3]);
     outQ.setFromAxisAngle(v.set(0, 1, 0), -r.heading);
   }
-  function broke(r, vx, vz, size = 1) {
+  function broke(r, vx, vz, size = 1, quiet = false) {
     let wreck = wrecks.find((x) => x.id === r.id);
     if (!wreck) { if (wrecks.length >= ROBOTS) wrecks.shift(); wrecks.push(wreck = { id: r.id }); }
-    Object.assign(wreck, { r, t: 0, back: null, still: false });
+    Object.assign(wreck, { r, t: 0, back: null, still: false, sink: null });
     wreck.parts = PARTS.map((p, i) => {
       const at = new T.Vector3(), rot = new T.Quaternion(); seat(i, r, at, rot);
       const force = .35 + random() * .9;
       return { at, rot, v: new T.Vector3(vx * force + (random() - .5) * 11, 2.6 + random() * 7 + Math.hypot(vx, vz) * .16, vz * force + (random() - .5) * 11), hot: 1, trail: random() < .3,
         spin: new T.Vector3(random() - .5, random() - .5, random() - .5).multiplyScalar(34), floor: r.y + Math.min(p[4], p[6]) * .5, rest: false, from: null };
     });
+    if (quiet) return;
     blasts.boom(r.x, r.y, r.z, { vx, vz, size });
     spark(r.x, r.y + 1.2, r.z, 46, { speed: 11, up: 6, floor: r.y, life: .9 });
     spark(r.x, r.y + 1.2, r.z, 8, { speed: 4, up: 3, tint: [.5, 1.6, 3], floor: r.y, life: .9 });
   }
+  /** Scrap for a robot that was nobody: its parts, lying about the place where it will stand. */
+  function scrap(r) {
+    broke(r, 0, 0, 1, true);
+    for (const p of wrecks.find((x) => x.id === r.id).parts) {
+      const a = random() * Math.PI * 2, d = .3 + random() * 1.3;
+      p.at.set(r.x + Math.cos(a) * d, p.floor, r.z + Math.sin(a) * d); p.hot = 0; p.trail = false; p.rest = true;
+    }
+    spark(r.x, r.y + .2, r.z, 14, { speed: 2, up: 4, tint: RED, floor: r.y, life: .8 });
+  }
+  /** Cleared away: the parts sink and are gone. */
+  function sweep(r) { const w = wrecks.find((x) => x.id === r.id); if (w) w.sink = 0; }
   /** The parts rise and find their places again within `seconds`. */
   function gather(r, seconds) {
     const wreck = wrecks.find((x) => x.id === r.id);
@@ -87,9 +99,9 @@ export function createEffects(scene, random = Math.random) {
     if (i >= 0) wrecks.splice(i, 1);
     spark(r.x, r.y + 1.1, r.z, 10, { speed: 2.5, tint: [3, .9, .2], floor: r.y, life: .35 });
   }
-  /** A shot drawn from a to b: a bolt of light that flies there, a thin streak, or (arc) a bent blue one that stays. */
-  function shot(a, b, { arc = false, wide = .012, ray = false } = {}) {
-    if (ray) { const l = a.distanceTo(b); shots.push({ a: a.clone(), b: b.clone(), t: 0, life: Math.max(.05, l / BOLT.speed), wide: .042, tint: BLUE, ray: true }); return; }
+  /** A shot drawn from a to b: (ray) a flame that flies there, over a road at `floor`; a thin streak, or (arc) a bent blue one that stays. */
+  function shot(a, b, { arc = false, wide = .012, ray = false, floor = null } = {}) {
+    if (ray) { const l = a.distanceTo(b); shots.push({ a: a.clone(), b: b.clone(), t: 0, life: Math.max(.05, l / FLAME.speed), own: random(), wide: FLAME.wide * (.85 + random() * .3), long: FLAME.long * (.8 + random() * .45), smoked: 0, floor, ray: true }); return; }
     const tint = arc ? [.7, 1.9, 4] : [3.2, 2.1, .9];
     if (!arc) { shots.push({ a: a.clone(), b: b.clone(), t: 0, life: .07, wide, tint }); }
     else {
@@ -105,16 +117,30 @@ export function createEffects(scene, random = Math.random) {
     shots.push({ a: at.clone().addScaledVector(dir, -.03), b: at.clone().add(v.copy(dir).multiplyScalar(.2 * size)), t: 0, life: .05, wide: .075 * size, tint });
     for (let i = 0; i < 5; i++) shots.push({ a: at.clone(), b: at.clone().add(v.copy(dir).multiplyScalar(.13 * size).add(w.set(random() - .5, random() - .5, random() - .5).multiplyScalar(.42 * size))), t: 0, life: .04, wide: .012 * size, tint });
   }
-  /** Where a bolt of light lands: a short blue burst. */
-  function splash(x, y, z, floor) {
-    blasts.puff('flash', x, y, z, { life: .09, size: .75, to: .4 }); spark(x, y, z, 9, { speed: 4.5, up: 2, tint: [.6, 2, 4.4], life: .3, floor });
+  /** The gun's own fire: a tongue out of the barrel and two beside it, never the same twice, and a wisp of smoke. */
+  function muzzle(at, dir) {
+    for (let i = 0; i < 3; i++) {
+      const l = (i ? .22 : .5) + random() * (i ? .28 : .55);
+      shots.push({ a: at.clone(), b: at.clone().add(v.copy(dir).add(w.set(random() - .5, random() - .5, random() - .5).multiplyScalar(i ? 1.1 : .16)).normalize().multiplyScalar(l)), t: 0, life: .035 + random() * .03, own: random(), wide: (i ? .06 : .11) + random() * .05, tongue: true });
+    }
+    if (random() < .5) blasts.puff('wisp', at.x, at.y, at.z, { vx: dir.x * 2, vy: .6, vz: dir.z * 2, life: .5 + random() * .3, size: .12, to: .7 });
   }
-  /** A robot's bolts, each frame: red, slow enough to see and to step away from. `ahead`: s since the last tick. */
+  /** Where a shot of fire lands: it bursts, throws sparks and leaves smoke. */
+  function splash(x, y, z, floor) {
+    blasts.puff('flash', x, y, z, { life: .09, size: 1, to: .6 });
+    for (let i = 0; i < 2; i++) blasts.puff('fire', x, y, z, { vx: (random() - .5) * 2, vy: random() * 1.6, vz: (random() - .5) * 2, life: .2 + random() * .16, size: .28, to: .75 + random() * .35 });
+    if (random() < .4) blasts.puff('smoke', x, y, z, { vy: .8, life: .8, size: .25, to: .9, wait: .08 });
+    spark(x, y, z, 9, { speed: 4.5, up: 2.5, life: .35, floor });
+  }
+  /** A robot's shots, each frame: green fire, slow enough to see and to step away from. `ahead`: s since the last tick. */
   function bolts(list, ahead) {
     for (const b of list) {
       const x = b.x + b.vx * ahead, y = b.y + b.vy * ahead, z = b.z + b.vz * ahead, k = Math.min(.055, b.t);
-      blasts.beam(w.set(x - b.vx * k, y - b.vy * k, z - b.vz * k), v.set(x, y, z), .055, ...RED);
-      if (random() < .3) spark(x, y, z, 1, { speed: .5, up: .4, tint: RED, life: .25, floor: y - 1.4 });
+      const own = Math.abs(Math.sin(b.vx * 12.99 + b.vz * 78.23 + b.vy * 37.7)) * 43.7 % 1;
+      blasts.flame(w.set(x - b.vx * k, y - b.vy * k, z - b.vz * k), v.set(x, y, z), FLAME.theirs, own, { green: true });
+      if (random() < .3) spark(x, y, z, 1, { speed: .5, up: .4, tint: GREEN, life: .3, floor: y - 1.4 });
+      if (random() < .3) blasts.puff('wisp', w.x, w.y, w.z, { vy: .4, life: .6, size: .25, to: .8 });
+      if (random() < .3) blasts.puff('greensheen', x, y - 1.25, z, { life: .16, size: 3, to: 2.4 });
     }
   }
   /** The gun in a robot's arm: at the wrist `at`, along `dir` (unit), `open` 0..1, `charge` 0..1 the light in its mouth, `kick` 0..1. */
@@ -129,7 +155,7 @@ export function createEffects(scene, random = Math.random) {
       petals.setMatrixAt(arms * PETALS + i, o.matrix); petals.setColorAt(arms * PETALS + i, color.setRGB(.62, .64, .67));
     }
     arms++;
-    if (charge > .05) { w.copy(at).addScaledVector(dir, -.02 + .42 * open - .09 * kick); eye(w.x, w.y, w.z, .012 + .034 * charge * (.85 + .15 * random())); blasts.beam(v.copy(w).addScaledVector(dir, -.02), end.copy(w).addScaledVector(dir, .02), .018 + .026 * charge, RED[0] * charge, RED[1] * charge, RED[2] * charge); }
+    if (charge > .05) { w.copy(at).addScaledVector(dir, -.02 + .42 * open - .09 * kick); eye(w.x, w.y, w.z, .012 + .034 * charge * (.85 + .15 * random())); blasts.beam(v.copy(w).addScaledVector(dir, -.02), end.copy(w).addScaledVector(dir, .02), .018 + .026 * charge, GREEN[0] * charge, GREEN[1] * charge, GREEN[2] * charge); }
   }
   function beginEyes() { eyeCount = 0; }
   function eye(x, y, z, size) {
@@ -138,7 +164,7 @@ export function createEffects(scene, random = Math.random) {
   }
 
   function frame(dt) {
-    group.visible = Boolean(wrecks.length || shots.length || eyeCount || eyes.count || sp.live || arms || blasts.live || sp.life.some((l) => l > 0));
+    group.visible = Boolean(more || wrecks.length || shots.length || eyeCount || eyes.count || sp.live || arms || blasts.live || sp.life.some((l) => l > 0));
     if (!group.visible) { arms = 0; blasts.frame(dt); return; }
     barrels.count = arms; petals.count = arms * PETALS;
     for (const mesh of [barrels, petals]) if (mesh.count) { mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor.needsUpdate = true; }
@@ -148,6 +174,7 @@ export function createEffects(scene, random = Math.random) {
     let nb = 0, nr = 0;
     for (const wreck of wrecks) {
       wreck.t += dt; let moving = false;
+      if (wreck.sink !== null) wreck.sink += dt;
       const back = wreck.back; if (back) back.t = Math.min(back.of, back.t + dt);
       wreck.parts.forEach((p, i) => {
         const [kind, , , , sx, sy, sz, tone] = PARTS[i];
@@ -167,21 +194,31 @@ export function createEffects(scene, random = Math.random) {
             if (!p.v.y && Math.hypot(p.v.x, p.v.z) < .25) { p.rest = true; }
           }
         }
-        o.position.copy(p.at); o.quaternion.copy(p.rot); o.scale.set(sx, sy, sz); o.updateMatrix();
+        o.position.copy(p.at); if (wreck.sink !== null) o.position.y -= wreck.sink * .35;
+        o.quaternion.copy(p.rot); o.scale.set(sx, sy, sz); o.updateMatrix();
         const mesh = kind === 'box' ? box : rod, at = kind === 'box' ? nb++ : nr++;
         mesh.setMatrixAt(at, o.matrix); mesh.setColorAt(at, color.setRGB(tone * .8 + p.hot ** 3 * 2.2, tone * .82 + p.hot ** 3 * .45, tone * .85));
       });
       wreck.still = !moving && !back;
     }
+    for (let i = wrecks.length - 1; i >= 0; i--) if (wrecks[i].sink > 1.6) wrecks.splice(i, 1);
     box.count = nb; rod.count = nr;
     for (const mesh of [box, rod]) if (mesh.count) { mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor.needsUpdate = true; }
     // --- shots
     for (let i = shots.length - 1; i >= 0; i--) if ((shots[i].t += dt) > shots[i].life + dt) shots.splice(i, 1);
     for (const s of shots) {
-      let k = Math.max(0, 1 - s.t / (s.life + .02));
-      if (s.ray) {
-        w.copy(s.b).sub(s.a); const l = w.length() || .001, to = Math.min(l, 1.3 + s.t * BOLT.speed), from = Math.max(0, to - BOLT.long);
-        blasts.beam(v.copy(s.a).addScaledVector(w, from / l), end.copy(s.a).addScaledVector(w, to / l), s.wide, ...s.tint);
+      const k = Math.max(0, 1 - s.t / (s.life + .02));
+      if (s.tongue) blasts.flame(s.a, v.copy(s.a).lerp(s.b, .6 + .4 * Math.min(1, s.t * 40)), s.wide, s.own, { hot: 1.2 });
+      else if (s.ray) {
+        w.copy(s.b).sub(s.a); const l = w.length() || .001, to = Math.min(l, 1.3 + s.t * FLAME.speed), from = Math.max(0, to - s.long);
+        s.head = end.copy(s.a).addScaledVector(w, to / l).x;
+        blasts.flame(v.copy(s.a).addScaledVector(w, from / l), end, s.wide, s.own);
+        for (; s.smoked < to - s.long * .5; s.smoked += FLAME.smoke * (.5 + random())) {
+          const x = s.a.x + w.x * s.smoked / l, y = s.a.y + w.y * s.smoked / l, z = s.a.z + w.z * s.smoked / l;
+          if (s.smoked > .8) blasts.puff('wisp', x, y, z, { vx: w.x / l * 4, vy: .4 + random() * .6, vz: w.z / l * 4, life: .45 + random() * .45, size: .3, to: .9 + random() * .6 });
+          if (random() < .3) spark(x, y, z, 1, { speed: 1.4, up: .6, life: .35, dir: { x: w.x / l * 9, y: 0, z: w.z / l * 9 }, floor: s.floor ?? y - 1.3 });
+          if (s.floor !== null) blasts.puff('sheen', x, s.floor + .05, z, { life: .12, size: 4, to: 3 });
+        }
       } else blasts.beam(s.a, s.b, s.wide, s.tint[0] * k, s.tint[1] * k, s.tint[2] * k);
     }
     blasts.frame(dt);
@@ -210,7 +247,9 @@ export function createEffects(scene, random = Math.random) {
     });
   }
   for (const mesh of [box, rod, eyes, barrels, petals]) mesh.setMatrixAt(0, HIDE);
-  return { group, spark, broke, gather, whole, shot, splash, bolts, arm, flash, beginEyes, eye, frame, boom: blasts.boom, set day(v) { blasts.day = v; }, clear() { blasts.clear(); wrecks.length = shots.length = 0; eyeCount = 0; sp.life.fill(0); },
-    info: () => ({ wrecks: wrecks.length, shots: shots.length, sparks: sp.live, eyes: eyes.count }),
+  return { group, spark, muzzle, broke, scrap, sweep, beam: blasts.beam, gather, whole, shot, splash, bolts, arm, flash, beginEyes, eye, frame, boom: blasts.boom, set day(v) { blasts.day = v; }, clear() { blasts.clear(); wrecks.length = shots.length = 0; eyeCount = 0; sp.life.fill(0); },
+    /** Something more that this group shows (the battery packs). */
+    set more(v) { more = v; },
+    info: () => ({ wrecks: wrecks.length, shots: shots.length, heads: shots.filter((s) => s.ray).map((s) => s.head), sparks: sp.live, eyes: eyes.count }),
     dispose() { group.removeFromParent(); blasts.dispose(); for (const x of group.children) { if (!x.geometry) continue; x.geometry.dispose(); x.material.dispose(); x.dispose?.(); } } };
 }
