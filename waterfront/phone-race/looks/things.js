@@ -8,7 +8,7 @@ import { SKIN, thing, thingPlaces, thingReplaced } from './things-shape.mjs';
 import { loadPicture } from './picture.js';
 
 export const replacedThing = thingReplaced(ROWS);
-const SEEN_M = { bin: 130, bench: 130, lamp: 420, streetlamp: 420, post: 260, mast: 420, arm: 420, head: 420, stake: 150, hydrant: 110, tent: 330, planter: 170, rail: 130, shelter: 330, cafe: 200, bollard: 130 }, SHADOW = /^(bin|bench|lamp|streetlamp|mast|arm|hydrant|tent|planter|rail|shelter|cafe|bollard)$/;
+const SEEN_M = { bin: 130, bench: 130, lamp: 420, streetlamp: 420, post: 260, mast: 420, arm: 420, head: 420, stake: 150, hydrant: 110, tent: 330, planter: 170, rail: 130, shelter: 330, cafe: 200, shrub: 210, parapet: 210, bollard: 130 }, SHADOW = /^(bin|bench|lamp|streetlamp|mast|arm|hydrant|tent|planter|rail|shelter|cafe|bollard)$/;
 
 const PAINT = /* glsl */ `#include <color_fragment>
 float glow = 0., worn = texture2D( grainMap, vSpot.xy * .7 + vSpot.z * .37 ).g; int skin = int( vSkin.x + .5 );
@@ -49,9 +49,10 @@ export async function build({ scene, shadows = true }) {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkin = skin; vLit = lit; vSpot = position + instanceMatrix[ 3 ].xyz * .31;');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSkin; varying vec3 vSpot; varying float vLit; uniform sampler2D grainMap; vec3 signalTone = vec3( 0. );')
       .replace('#include <color_fragment>', PAINT)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nif ( skin == ${SKIN.leaf} ) roughnessFactor = 1.;`)
       .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += signalTone * glow * 1.6; if ( skin == ${SKIN.globe} ) totalEmissiveRadiance += vec3( .10, .095, .08 );`);
   };
-  material.customProgramCacheKey = () => 'phone-look:things:3';
+  material.customProgramCacheKey = () => 'phone-look:things:4';
   let bytes = 0; const matrix = new T.Matrix4(), turn = new T.Quaternion(), up = new T.Vector3(0, 1, 0), spot = new T.Vector3(), size = new T.Vector3();
   const kinds = Object.entries(places).filter(([, list]) => list.length).map(([kind, list]) => {
     const s = thing(kind), g = new T.BufferGeometry(), put = (name, a) => { bytes += a.array.byteLength; a.onUpload(drop); g.setAttribute(name, a); };
