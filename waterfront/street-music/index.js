@@ -18,6 +18,7 @@ const FETCH_M = 220, KEEP = 4;
 
 /** `bus`: the game's bus (the mute key and the limiter are behind it). `giveWay(k)`: Bay FM's share of its level, 0 to 1. */
 export function createStreetMusic({ ctx, bus, giveWay = () => {} }) {
+  let startled = 0; // (for the test hook: how often a car ran at an act)
   const mix = createLiveMix(), startle = createStartle(), out = ctx.createGain(), tunes = new Map(), playing = new Map();
   out.gain.value = STREET_MUSIC_LEVEL;
   out.connect(bus);
@@ -97,13 +98,13 @@ export function createStreetMusic({ ctx, bus, giveWay = () => {} }) {
       for (const id of playing.keys()) if (!heard.voices.some((v) => v.id === id)) stop(id);
       // who the car runs at: a band loses its beat, a balloon seller lets go (street-music/acts.mjs reads g.jolt)
       const way = Math.sign(mover?.speed ?? 0);
-      if (awake && way) for (const g of startle.step({ ...at, fx: way * Math.sin(mover.heading), fz: -way * Math.cos(mover.heading), speed: Math.abs(mover.speed) }, acts, dt)) { g.jolt = g.t; stumble(g.id); }
+      if (awake && way) for (const g of startle.step({ ...at, fx: way * Math.sin(mover.heading), fz: -way * Math.cos(mover.heading), speed: Math.abs(mover.speed) }, acts, dt)) { g.jolt = g.t; startled++; stumble(g.id); }
       if (ducked !== line) { ducked = line; out.gain.setTargetAtTime(STREET_MUSIC_LEVEL * (line ? LINE_DUCK : 1), ctx.currentTime, line ? 0.04 : 0.25); }
       // (a band whose tune is not in yet takes nothing from the radio)
       const share = heard.voices.length && !playing.size ? 1 : heard.radio;
       if (Math.abs(share - gave) > 0.01 || (share !== gave && (share > 0.995 || share === 1))) giveWay(gave = share > 0.995 ? 1 : share);
     },
     info: () => ({ bands: bands.length, loaded: [...tunes].filter(([, e]) => e.buffer).map(([name]) => name), playing: [...playing].map(([id, v]) => ({ id, tune: v.tune })),
-      voices: (last?.voices ?? []).map((v) => ({ id: v.id, tune: v.tune, level: +v.level.toFixed(2), d: Math.round(v.d) })), radio: +gave.toFixed(2) }),
+      voices: (last?.voices ?? []).map((v) => ({ id: v.id, tune: v.tune, level: +v.level.toFixed(2), d: Math.round(v.d) })), radio: +gave.toFixed(2), startled }),
   };
 }
