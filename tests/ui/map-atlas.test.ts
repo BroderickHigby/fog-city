@@ -5,6 +5,8 @@ import { mapCoordinates } from "../../src/ui/navigation.ts";
 import { uiProjection } from "../../src/ui/projection.ts";
 import { createInitialState } from "../../src/sim/step.ts";
 import { buildWorld } from "../../src/sim/world.ts";
+import { decodeColliderPack, housesMade, openColliderPack } from "../../src/sim/pack.ts";
+import { encodeWorldColliders } from "../../pipeline/lib/world-colliders.ts";
 import type { RoadGraph } from "../../src/render/types.ts";
 import type { MapGeography, UiView } from "../../src/ui/types.ts";
 
@@ -59,6 +61,26 @@ it("indexes the whole city in steps, with the same answers as in one go",()=>{
   const atlas=step.value,whole=new MapAtlas(source);
   expect(pauses).toBeGreaterThan(8);expect(atlas.features).toBe(whole.features);expect(atlas.features).toBe(40+4500+2);expect(atlas.hasGround).toBe(false);
   for(const box of [[-100,-100,100,100],[900,-900,1500,-500],[-1e5,-1e5,1e5,1e5]] as const)expect(atlas.query(box)).toEqual(whole.query(box));
+});
+it("draws a city whose houses are packed the same, and asks only for the houses in the picture",()=>{
+  const flat=Array.from({length:51*51},()=>0);
+  const bytes=encodeWorldColliders({origin:{lat:37.7955,lon:-122.3937},tileSizeM:500,tiles:Array.from({length:12},(_,i)=>{const ix=i%4,iz=Math.floor(i/4);return{tileId:`t${ix}_${iz}`,ix,iz,
+    ground:{x0:ix*500,z0:iz*500,cellSizeM:10,nx:51,nz:51,heights:flat,water:flat},
+    buildings:Array.from({length:90},(_,n)=>{const x=ix*500+(n*37)%520,z=iz*500+(n*71)%510,w=8+n%30;return{id:`201006.${String(n+1).padStart(7,"0")}-${i+1}`,footprint:[[x,z],[x+w,z],[x+w,z+12],[x,z+12]] as [number,number][],baseY:0,topY:5+n};})};})});
+  const {roads}=geography(),plain=new MapAtlas({roads,tiles:decodeColliderPack(bytes).tiles}),tiles=openColliderPack(bytes).tiles,packed=new MapAtlas({roads,tiles});
+  const made=()=>tiles.reduce((n,t)=>n+housesMade(t),0);
+  expect([packed.features,packed.hasGround]).toEqual([plain.features,plain.hasGround]);expect(packed.features).toBe(12*90+12+1);
+  // The streets alone: no house.
+  const box=[620,540,980,890] as const;
+  expect(packed.query(box,false)).toEqual(plain.query(box).filter(f=>f.kind!=="building"));expect(made()).toBe(0);
+  const seen=packed.query(box),houses=seen.filter(f=>f.kind==="building");
+  expect(seen).toEqual(plain.query(box));expect(houses.length).toBeGreaterThan(30);expect(made()).toBe(houses.length);
+  expect(packed.query(box)).toEqual(seen);packed.query(box).forEach((f,i)=>expect(f).toBe(seen[i]));
+  // The whole town: every house once, in the same order, whichever were there before.
+  const all=[-50,-50,2100,1600] as const;
+  expect(packed.query(all)).toEqual(plain.query(all));expect(made()).toBe(12*90);
+  const wide=[-20000,-20000,20000,20000] as const;
+  expect(packed.query(wide)).toEqual(plain.query(wide));
 });
 it("uses actual directed curved route edges for the phone and mini map",()=>{
   const state=createInitialState(buildWorld([]),1,["p"],{x:0,z:0,heading:0}),source=geography();

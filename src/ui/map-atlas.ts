@@ -1,6 +1,6 @@
 // SF geography only. Immutable source vertices are shared with the city, indexed once; a
 // neighborhood paint builds temporary vector paths, then the minimap caches the raster.
-import { housesCount, housesPacked, housesReach } from "../sim/pack.ts";
+import { houseAt, housesBoxes, housesCount, housesPacked, housesReach } from "../sim/pack.ts";
 import type { BuildingCollider, Heightfield, TileCollider } from "../sim/world.ts";
 import { route } from "./navigation.ts";
 import type { MapEdge, MapGeography, MapNode, MapPoint, MapView } from "./types.ts";
@@ -27,8 +27,8 @@ function bounds(points:readonly (readonly number[])[]):MapBounds|null {
   for(const p of points){const x=p[0],z=p[1];if(typeof x!=="number"||typeof z!=="number"||!Number.isFinite(x+z))return null;x0=Math.min(x0,x);z0=Math.min(z0,z);x1=Math.max(x1,x);z1=Math.max(z1,z);}
   return[x0,z0,x1,z1];
 }
-/** The houses of one tile. A tile whose houses are still packed (sim/pack.ts) gets its shapes when a query first reaches them. */
-interface Block { readonly tile:TileCollider; readonly reach:MapBounds; houses:MapPolygon[]|null }
+/** The houses of one tile. Of a tile whose houses are still packed (sim/pack.ts) each gets its shape when a query first reaches it: until then it is null, and only its box is here. */
+interface Block { readonly tile:TileCollider; readonly reach:MapBounds; readonly boxes:Float64Array|null; readonly houses:(MapPolygon|null)[] }
 function house(building:BuildingCollider):MapPolygon|null {
   const b=building.footprint.length<3?null:bounds(building.footprint),height=building.topY-building.baseY;
   return b&&{kind:"building",rings:[building.footprint],bounds:b,shade:height>45?2:height>15?1:0};
@@ -55,10 +55,10 @@ export class MapAtlas {
     const seen=new Set<string>();
     for(const tile of geography?.tiles??[]){
       const field=tile.ground;if(field&&field.nx>1&&field.nz>1){ground=true;add({kind:"ground",field,bounds:[field.x0,field.z0,field.x0+(field.nx-1)*field.cellSizeM,field.z0+(field.nz-1)*field.cellSizeM]});}
-      const packed=housesPacked(tile),houses:MapPolygon[]=[];
+      const packed=housesPacked(tile),houses:(MapPolygon|null)[]=packed?new Array(housesCount(tile)).fill(null):[];
       if(!packed)for(const building of tile.buildings){if(seen.has(building.id))continue;seen.add(building.id);const shape=house(building);if(shape)houses.push(shape);}
-      count+=packed?housesCount(tile):houses.length;
-      const reach=packed||houses.length?housesReach(tile):null;if(reach)this.blocks.push({tile,reach,houses:packed?null:houses});
+      count+=houses.length;
+      const reach=houses.length?housesReach(tile):null;if(reach)this.blocks.push({tile,reach,boxes:packed?housesBoxes(tile):null,houses});
       if(++n%STEP_TILES===0)yield;
     }
     yield;
@@ -71,7 +71,7 @@ export class MapAtlas {
     for(const shore of geography?.boundary?.shore??[]){const b=bounds(shore.points);if(b)add({kind:"shore",points:shore.points as Ring,bounds:b});}
     this.hasGround=ground;this.features=count;
   }
-  /** The shapes that touch the box. `houses`: false for a caller that draws none of them, so that no tile makes its houses for it. */
+  /** The shapes that touch the box. `houses`: false for a caller that draws none of them, so that none is made for it. */
   query(box:MapBounds,houses=true):readonly MapFeature[]{
     const seen=new Set<MapFeature>(),out:MapFeature[]=[];
     const take=(f:MapFeature):void=>{if(!seen.has(f)&&overlap(f.bounds,box)){seen.add(f);out.push(f);}};
@@ -84,8 +84,10 @@ export class MapAtlas {
     if(!houses)return out;
     // (cell by cell too, then in the order of the tiles)
     const rows:MapPolygon[][]=[];
-    for(const block of this.blocks)if(overlap(block.reach,box))for(const f of block.houses??=block.tile.buildings.flatMap(b=>house(b)??[])){
-      if(!overlap(f.bounds,box))continue;
+    for(const {tile,reach,boxes,houses} of this.blocks)if(overlap(reach,box))for(let i=0,k=0;i<houses.length;i++,k+=4){
+      if(boxes&&!(boxes[k]!<=box[2]&&boxes[k+2]!>=box[0]&&boxes[k+1]!<=box[3]&&boxes[k+3]!>=box[1]))continue;
+      const f=houses[i]??=house(houseAt(tile,i));
+      if(!f||!overlap(f.bounds,box))continue;
       if(wide)out.push(f);
       else(rows[(Math.max(x0,Math.floor(f.bounds[0]/CELL))-x0)*(z1-z0+1)+Math.max(z0,Math.floor(f.bounds[1]/CELL))-z0]??=[]).push(f);
     }

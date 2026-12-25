@@ -13,6 +13,15 @@ import {
   circleBlocked,
   decodeColliderPack,
   groundHeight,
+  houseAt,
+  housesBoxes,
+  housesCount,
+  housesIn,
+  housesMade,
+  housesPacked,
+  housesReach,
+  openColliderPack,
+  tileWith,
   type Heightfield,
   type TileCollider,
   type World,
@@ -22,6 +31,7 @@ import { SF_RUN_MS } from "./fixtures.ts";
 
 const SF = "public/tiles/sf";
 const sfPresent = worldExists("sf");
+const made = (tiles: readonly TileCollider[]): number => tiles.reduce((n, t) => n + housesMade(t), 0);
 
 /** The pre-index lookup: the first tile in id order whose heightfield covers the point (bilinear), else 0. */
 const sortedTiles = new WeakMap<readonly TileCollider[], TileCollider[]>();
@@ -124,6 +134,75 @@ describe("collider pack reader: synthetic packs", () => {
     expect(() => decodeColliderPack(lying)).toThrow();
   });
 
+  it("opens to the same tiles as it decodes to, each house made when somebody asks for it, and only once", () => {
+    const { tiles } = openColliderPack(bytes);
+    const plain = decodeColliderPack(bytes).tiles;
+    expect(tiles.every(housesPacked)).toBe(true);
+    expect(plain.some(housesPacked)).toBe(false);
+    expect(tiles.map(housesCount)).toEqual([2, 0, 1, 1]);
+    expect(tiles.map(housesReach)).toEqual(plain.map(housesReach));
+    expect(tiles.map(housesReach)).toEqual([[-400, -400, -0.01, -9], null, [-327.68, 0, 327.67, 327.68], [1, 1, 2, 2]]);
+    expect(tiles.map(housesBoxes)).toEqual(plain.map(housesBoxes));
+    expect(made(tiles)).toBe(0);
+    const second = houseAt(tiles[0]!, 1);
+    expect(second).toEqual(plain[0]!.buildings[1]);
+    expect(tiles.map(housesMade)).toEqual([1, 0, 0, 0]);
+    expect(tiles[0]!.buildings[1]).toBe(second);
+    expect(tiles[0]!.buildings).toBe(tiles[0]!.buildings);
+    expect(tiles.map(housesMade)).toEqual([2, 0, 0, 0]);
+    expect(JSON.parse(JSON.stringify(tiles))).toEqual(plain);
+    expect(tiles.map((t) => ({ ...t }))).toEqual(plain);
+    expect(made(tiles)).toBe(4);
+  });
+
+  it("finds houses by id and leaves the others packed", () => {
+    const { tiles } = openColliderPack(bytes);
+    const plain = decodeColliderPack(bytes).tiles;
+    const ids = new Set(["201006.0000001-2", "201006.0123456", "201006.9999999", "201006.9999999-3-tower", "201006.0000002", "not-an-id", "201006.x"]);
+    for (const [i, t] of tiles.entries()) expect(housesIn(t, ids)).toEqual(housesIn(plain[i]!, ids));
+    expect(tiles.map((t) => housesIn(t, ids).map((b) => b.id))).toEqual([["201006.0000001-2"], [], ["201006.9999999-3-tower"], ["201006.0123456"]]);
+    expect(tiles.map(housesMade)).toEqual([1, 0, 1, 1]);
+    expect(housesIn(tiles[0], new Set(["201006.0000001-2", "201006.0000001"]))).toEqual(tiles[0]!.buildings); // (the tile's order)
+    expect(housesIn(tiles[0], ids)[0]).toBe(tiles[0]!.buildings[1]);
+    expect(housesIn(undefined, ids)).toEqual([]);
+  });
+
+  it("gives a tile another ground without asking for its houses, which both tiles share", () => {
+    const [tile] = openColliderPack(bytes).tiles;
+    const plain = decodeColliderPack(bytes).tiles[0]!;
+    const ground = { ...tile!.ground, heights: tile!.ground.heights.map((h) => h + 1) };
+    const higher = tileWith(tile!, { ground });
+    expect([housesMade(tile!), housesMade(higher), housesPacked(higher), housesCount(higher)]).toEqual([0, 0, true, 2]);
+    expect(higher.ground).toBe(ground);
+    expect(tile!.ground).toEqual(plain.ground);
+    expect(higher.buildings).toBe(tile!.buildings);
+    expect({ ...higher }).toEqual({ ...plain, ground });
+    expect(tileWith(plain, { ground })).toEqual({ ...plain, ground });
+    // A copy with houses of its own is a plain tile.
+    const other = { ...tile!, buildings: [] };
+    expect([housesPacked(other), housesCount(other), housesReach(other)]).toEqual([false, 0, null]);
+  });
+
+  it("refuses the same broken files when it opens them, not when somebody asks for a house", () => {
+    for (const [at, value] of [[0, 0x58], [4, 2]] as const) {
+      const bad = bytes.slice();
+      bad[at] = value;
+      expect(() => openColliderPack(bad)).toThrow();
+    }
+    expect(() => openColliderPack(bytes.slice(0, 40))).toThrow(/truncated/);
+    expect(() => openColliderPack(bytes.slice(0, bytes.byteLength - 8))).toThrow(/truncated|vertex/);
+    const lying = bytes.slice();
+    new DataView(lying.buffer).setUint32(64 + 8, 99, true);
+    expect(() => openColliderPack(lying)).toThrow();
+  });
+
+  it("keeps its own copy of the houses: the caller may use the buffer again", () => {
+    const buffer = bytes.slice();
+    const { tiles } = openColliderPack(buffer);
+    buffer.fill(0);
+    expect(tiles.map((t) => t.buildings)).toEqual(sample.tiles.map((t) => t.buildings));
+  });
+
   it("indexes ground by floor(x / 500), floor(z / 500): the same heights as scanning every tile, borders and corners included", () => {
     const tiles = decodeColliderPack(bytes).tiles;
     const world = buildWorld(tiles);
@@ -166,6 +245,31 @@ describe.skipIf(!sfPresent)("collider pack reader: the committed sf pack", () =>
       expect(ours.tiles.length).toBe(ref.tiles.length);
       ours.tiles.forEach((t, i) => expect(t, t.tileId).toEqual(ref.tiles[i]));
       expect(ours.tiles.reduce((s, t) => s + t.buildings.length, 0)).toBeGreaterThan(170_000);
+    },
+    SF_RUN_MS,
+  );
+
+  it(
+    "opens the whole city to the same houses as it decodes to",
+    () => {
+      const { tiles } = openColliderPack(bytes);
+      const plain = decodeColliderPack(bytes).tiles;
+      expect(made(tiles)).toBe(0);
+      // Every 50th house alone and by its id, from all over the city.
+      const ids = new Set(plain.flatMap((t) => t.buildings.filter((_, i) => i % 50 === 0).map((b) => b.id)));
+      let n = 0;
+      plain.forEach((t, i) => {
+        const some = t.buildings.filter((b) => ids.has(b.id));
+        expect(housesIn(tiles[i], ids), t.tileId).toEqual(some);
+        expect(housesMade(tiles[i]!)).toBe(some.length);
+        n += some.length;
+      });
+      expect(n).toBeGreaterThan(3_500);
+      plain.forEach((t, i) => {
+        expect([housesCount(tiles[i]!), housesReach(tiles[i]!)], t.tileId).toEqual([housesCount(t), housesReach(t)]);
+        expect(housesBoxes(tiles[i]!), t.tileId).toEqual(housesBoxes(t));
+        expect(tiles[i]!.buildings, t.tileId).toEqual(t.buildings);
+      });
     },
     SF_RUN_MS,
   );
