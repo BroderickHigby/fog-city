@@ -3,7 +3,7 @@ import test from 'node:test';
 import { CHAPTERS } from './story.mjs';
 import { CHAPTER_LINES, EVENT_LINES, STORY_VOICE_LINES, VOICES } from './voice-lines.mjs';
 import { createDeeds, createStoryVoices, TIMES } from './voices.mjs';
-import { riderOf } from './voices.js';
+import { attachStoryVoices, riderOf } from './voices.js';
 
 const LINE_S = 6;
 const store = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; };
@@ -121,4 +121,18 @@ test('deeds: a second in the air, a hard hit, a flat-out stretch; a small bump a
   assert.deepEqual(run([{}, { hits: 1, impactSpeed: 15 }, { hits: 1, impactSpeed: 15 }]), ['crash']);
   assert.deepEqual(run([{}, { hits: 1, impactSpeed: 3 }, { speed: 0 }]), []);
   assert.deepEqual(run(many(600, { speed: 56 })), ['fast']);
+});
+
+test('a long mission is not silent: a light word after a while, nothing of the story, and nothing under its start card', () => {
+  const said = [], phase = { now: 'live' };
+  globalThis.__fogStoryVoices = { say: (id) => { said.push(id); return true; }, has: () => true, speaking: () => false };
+  globalThis.__fogMissions = { phase: () => phase.now, live: () => 'getaway', nextChapter: () => 'getaway' };
+  try {
+    const voices = attachStoryVoices({}), state = { driving: true, menu: false, map: false, racing: false, run: null, mission: true, paid: false, fare: null };
+    const play = (seconds) => { for (let i = 0; i < seconds * 60; i++) voices.frame({ state, g: { car: { speed: 20, grounded: true, hits: 0 } }, ticks: 1 }); };
+    phase.now = 'card'; play(60); assert.equal(said.length, 0);
+    phase.now = 'live'; play(120);
+    assert.ok(said.length >= 2, String(said)); assert.ok(said.every((id) => STORY_VOICE_LINES.find((l) => l.id === id).when === 'free'), String(said));
+    state.mission = false; play(60); assert.ok(said.some((id) => STORY_VOICE_LINES.find((l) => l.id === id).when === 'story'), 'the story goes on after it');
+  } finally { delete globalThis.__fogStoryVoices; delete globalThis.__fogMissions; }
 });
