@@ -319,7 +319,7 @@ function driveRun(ch, style) {
 }
 
 test('the game\'s car, quick but smooth, earns gold on every run: par is fair', () => {
-  const PAR_STYLE = { 'cargo-california': 'q20', 'cargo-lombard': 'q16', 'cargo-vermont': 'q16', 'cargo-elcamino': 'q20', 'cargo-seventeenth': 'q14', 'cargo-dolores': 'q22' };
+  const PAR_STYLE = { 'cargo-california': 'q20', 'cargo-lombard': 'q16', 'cargo-vermont': 'q16', 'cargo-elcamino': 'q20', 'cargo-seventeenth': 'q14', 'cargo-dolores': 'q16' };
   for (const c of RUNS) {
     const out = driveRun(c, PAR_STYLE[c.id]);
     assert.equal(out.status, 'done', c.id + ': ' + out.reason);
