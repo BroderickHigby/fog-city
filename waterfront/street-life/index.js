@@ -29,7 +29,7 @@ import { foliagePlacements } from '../../src/render/street-trees.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { SHOP_DAY_LEVEL, SHOP_INTERIOR_GLSL } from '../../src/render/shop-interior.ts';
 import { createRealCars, REAL_CAR_RANGE_M, REAL_CAR_MAX, realCarZone } from './real-cars.js';
-import { createKerbCars, kerbCar, playerInBay, withoutTaken, KERB_REACH_M, REAL_CAR_MODELS } from './kerb-cars.mjs';
+import { clearOfOthers, createKerbCars, kerbCar, playerInBay, withoutTaken, KERB_REACH_M, REAL_CAR_MODELS } from './kerb-cars.mjs';
 import { bodyLength, bodySize, createDistanceCars, distanceBodies, distanceCarsOn, releaseDistanceBodies } from '../car-finish/distance-cars.js';
 import { carPixels } from '../fleet-tiers.mjs';
 import { pageQuality } from '../load-time/quality.js';
@@ -304,7 +304,7 @@ export function createStreetLife(parent, options = {}) {
       clearTreeSite: options.clearTreeSite,
       skipTrees: (x, z) => x > nb.x0 && x < nb.x1 && z > nb.z0 && z < nb.z1,
     });
-    t.cars = withoutTaken(cars, taken);
+    t.cars = clearOfOthers(withoutTaken(cars, taken), (c) => carsNear(c.x, c.z, 12));
     if (clearBox !== null) {
       // (only a car out of sight: one within CLEARWAY_VIEW_M of the camera is planned where it stands)
       const all = t.cars.length;
