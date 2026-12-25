@@ -38,16 +38,27 @@
   const CODES = { w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD', ArrowUp: 'ArrowUp', ArrowDown: 'ArrowDown', ArrowLeft: 'ArrowLeft', ArrowRight: 'ArrowRight', Shift: 'ShiftLeft', ' ': 'Space', Escape: 'Escape', Enter: 'Enter' };
   const held = new Set(); // (keys held now, as KeyboardEvent.key)
   const target = () => { const a = document.activeElement; return a && a !== document.documentElement ? a : document.body; };
-  const send = (type, key) => {
+  const send = (type, key, repeat = false) => {
     const code = CODES[key] ?? (key.length === 1 ? 'Key' + key.toUpperCase() : key);
     const shift = held.has('Shift');
     const k = key.length === 1 && shift && key !== ' ' ? key.toUpperCase() : key;
-    const event = new KeyboardEvent(type, { key: k, code, bubbles: true, cancelable: true, composed: true, shiftKey: shift || key === 'Shift' });
+    const event = new KeyboardEvent(type, { key: k, code, bubbles: true, cancelable: true, composed: true, repeat, shiftKey: shift || key === 'Shift' });
     target().dispatchEvent(event);
     return event;
   };
-  const down = (key) => { if (held.has(key)) return null; const e = send('keydown', key); held.add(key); return e; };
-  const up = (key) => { if (!held.has(key)) return null; held.delete(key); return send('keyup', key); };
+  // A keyboard sends the key that went down last again and again, about thirty times a second from half a second on. The game
+  // takes a repeated W as a W that is down, so a player who holds the gas while a race starts or a reset forgets the keys drives
+  // on: without the repeats the bot would report a lost key that no player loses. (Shift does not repeat on a Mac.)
+  const again = { key: null, at: 0 };
+  const down = (key) => {
+    if (held.has(key)) return null;
+    const e = send('keydown', key);
+    held.add(key);
+    if (key !== 'Shift') { again.key = key; again.at = performance.now() + 500; }
+    return e;
+  };
+  const up = (key) => { if (!held.has(key)) return null; held.delete(key); if (again.key === key) again.key = null; return send('keyup', key); };
+  const repeat = () => { const t = performance.now(); if (again.key && t >= again.at) { again.at = t + 33; send('keydown', again.key, true); } };
   const set = (key, on) => (on ? down(key) : up(key));
 
   const keys = (pt.keys = {
@@ -72,6 +83,7 @@
   pt.key = (key, ms) => { keys.lastOther = key; return coreKey(key, ms); };
 
   pt.inputHook = (input, info, polls) => {
+    repeat();
     if (!keys.on) return input;
     const k = keys.style === 'arrows' ? { gas: NAMES.up, brake: NAMES.down, left: NAMES.left, right: NAMES.right } : { gas: NAMES.w, brake: NAMES.s, left: NAMES.a, right: NAMES.d };
     if (!input || input.pad !== undefined || input.foot) {
@@ -100,16 +112,17 @@
     const gas = !brake && ((input.throttle ?? 0) >= .25 || (stop && speed < -.6));
     set(k.brake, brake);
     // A held key that the game has let go of (its key set cleared: the throttle it reads is 0 with the gas
-    // key down for half a second): a `key-lost` finding, and the player lets go of the key and presses it again.
+    // key down for half a second of game time; polls go on while the runner holds the game for a picture): a
+    // `key-lost` finding, and the player lets go of the key and presses it again.
     // (Not while the game holds the cab on purpose: a pickup's hold, a race's brakes, a rider getting out
     // at the drop-off before the fare is paid.)
-    if (gas && held.has(k.gas) && polls - keys.gasAt > 30 && info && info.simTick !== keys.lostTick && (info.controls?.throttle ?? 1) <= 0 && !info.onFoot
+    if (gas && held.has(k.gas) && info && info.simTick - keys.gasAt > 30 && info.simTick !== keys.lostTick && (info.controls?.throttle ?? 1) <= 0 && !info.onFoot
       && !info.hold && !(info.phase === 'complete' && !info.lastReceipt) && !info.race?.brakesHeld && !['grid', 'countdown'].includes(info.race?.phase)) {
       keys.lostTick = info.simTick;
       keys.lost++;
       if (info.simTick - keys.lostFound > 600) { keys.lostFound = info.simTick; pt.finding('key-lost', { key: k.gas, lastKey: keys.lastOther, lost: keys.lost }); }
       up(k.gas);
-    } else if (gas && !held.has(k.gas)) { set(k.gas, true); keys.gasAt = polls; }
+    } else if (gas && !held.has(k.gas)) { set(k.gas, true); keys.gasAt = info?.simTick ?? 0; }
     else if (!gas) set(k.gas, false);
     if (race) {
       const fire = Boolean(input.boost) && polls - keys.boostAt > 30;

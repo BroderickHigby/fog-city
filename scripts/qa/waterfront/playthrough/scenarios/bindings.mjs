@@ -8,6 +8,12 @@ const PAGE = new URL('../keys.page.js', import.meta.url);
 
 /** A short press of a real key (to the focused element). */
 export const tapKey = (s, key) => s.page.keyboard.press(key);
+/** A tap as short as a finger's on a page that draws only two frames a second too (Safari's engine with software graphics): the
+ *  page's clock stands while the key is down. The game takes S for a tap only under 220 ms (main.js tapWindow). */
+export const quickTap = async (s, key) => {
+  await s.eval(() => window.__pt.hold(true));
+  try { await tapKey(s, key); } finally { await s.eval(() => window.__pt.hold(false)); }
+};
 /** A real key held for `seconds` of game time. */
 export async function holdKey(s, key, seconds) {
   await s.page.keyboard.down(key);
@@ -76,20 +82,22 @@ export const scenario = {
       return { focusInMenu: a.focus, focusAfter: b.focus };
     });
 
-    await s.step('M changes the sound, V the weather, B the radio', async () => {
+    // (the sound button names its key, "Sound on · M": the key moves to 0 when M becomes the map's)
+    const soundKey = /·\s*(\S)\s*$/.exec((await look(s)).mute ?? '')?.[1].toLowerCase() ?? 'm';
+    await s.step(`${soundKey.toUpperCase()} changes the sound, V the weather, B the radio`, async () => {
       const a = await look(s);
-      await tapKey(s, 'm'); await s.pass(.3);
+      await tapKey(s, soundKey); await s.pass(.3);
       const b = await look(s);
       await tapKey(s, 'v'); await s.pass(.3);
       const c = await look(s);
       await tapKey(s, 'b'); await s.pass(.5);
       const d = await look(s);
       const bad = [];
-      if (a.mute === b.mute) bad.push(`M left the sound button at "${b.mute}"`);
+      if (a.mute === b.mute) bad.push(`${soundKey.toUpperCase()} left the sound button at "${b.mute}"`);
       if (b.weather === c.weather) bad.push(`V left the weather at "${c.weather}"`);
       if (JSON.stringify(c.radio) === JSON.stringify(d.radio)) bad.push(`B left the radio at ${JSON.stringify(d.radio)}`);
-      // (back as it was: M and B again)
-      await tapKey(s, 'm'); await tapKey(s, 'b');
+      // (back as it was)
+      await tapKey(s, soundKey); await tapKey(s, 'b');
       if (bad.length) throw new StepFailed(bad.join('; '), { a, b, c, d });
       return { mute: [a.mute, b.mute], weather: [b.weather, c.weather], radio: [c.radio, d.radio] };
     });
@@ -219,7 +227,7 @@ export const scenario = {
 
     await s.step('A tap of S in a standing taxi gets out (the guide: "F / tap S")', async () => {
       await s.pass(1.5);
-      await tapKey(s, 's');
+      await quickTap(s, 's');
       const v = await s.until('the driver on foot', (v) => v.onFoot, { sim: 6 }).catch(() => null);
       if (!v) throw new StepFailed('A tap of S in the standing taxi did not get out', { look: await look(s) });
       await s.pass(1);
@@ -228,12 +236,12 @@ export const scenario = {
       return { out: true };
     });
 
-    await s.step('L opens the city map and L closes it', async () => {
-      await tapKey(s, 'l'); await s.pass(.5);
+    for (const key of soundKey === 'm' ? ['l'] : ['l', 'm']) await s.step(`${key.toUpperCase()} opens the city map and closes it`, async () => {
+      await tapKey(s, key); await s.pass(.5);
       const a = await look(s);
-      await tapKey(s, 'l'); await s.pass(.5);
+      await tapKey(s, key); await s.pass(.5);
       const b = await look(s);
-      if (a.mapOpen !== true || b.mapOpen !== false) throw new StepFailed(`L: map open ${a.mapOpen}, then ${b.mapOpen}`);
+      if (a.mapOpen !== true || b.mapOpen !== false) throw new StepFailed(`${key.toUpperCase()}: map open ${a.mapOpen}, then ${b.mapOpen}`);
       return { open: a.mapOpen, closed: !b.mapOpen };
     });
 

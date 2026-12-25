@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { taskLine } from './tasks.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HZ = 60;
@@ -331,9 +332,11 @@ export class Session {
   async pass(seconds) { const v0 = await this.view(); return this.until(`${seconds} s to pass`, (v) => v.t >= v0.t + seconds, { sim: seconds + 30 }); }
 
   /** One named step of a scenario. A step that throws is a failed step with a picture; the scenario decides whether to go on. */
-  async step(name, fn) {
+  async step(name, fn, { task = this.o.task ?? null } = {}) {
     // (simStart: the page's own clock, which scenarios compare with view.t; the step's length is run time)
     const entry = { name, ok: false, simStart: this.last?.t ?? 0, wallStart: Date.now() }, runStart = this.simNow();
+    // (the task of the board that this step tests: tasks.mjs)
+    if (task) entry.task = taskLine(task);
     this.steps.push(entry);
     this.stepName = name;
     if (this.page) await this.call((n) => { window.__pt.stepName = n; }, name).catch(() => {});
@@ -352,6 +355,7 @@ export class Session {
       else entry.stack = String(error.stack ?? '').split('\n').slice(0, 4).join(' | ');
       entry.picture = await this.picture(`${this.steps.length}-${slug(name)}`).catch(() => null);
       this.log('FAILED', name, '·', entry.error);
+      if (entry.task) this.log('  task', entry.task);
       // (the job log is all that a cloud session can read of a CI run: it cannot download the run's pictures and
       // records. So the failed step's last look, and what the step before it ended with, go into the log too)
       if (entry.detail && Object.keys(entry.detail).length) this.log('  detail', clip(entry.detail));

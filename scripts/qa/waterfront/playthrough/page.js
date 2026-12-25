@@ -104,10 +104,36 @@ window.clearTimeout = window.clearInterval = (id) => { const t = timers.get(id);
 // (the real clock's own beat: an interval, and any timer the pump did not reach, still fire)
 realSetInterval(runDue, 25);
 
+/**
+ * The tab behind another one for `seconds` of the page's clock, as a player leaves it: it says that it is hidden, it draws no
+ * frame, its timers run once a second, and the clock goes on. It takes a moment of real time. With the warp off the game then
+ * meets the whole time in one frame, as in a browser.
+ */
+let away = false;
+pt.background = async (seconds) => {
+  const tell = (hidden) => {
+    if (hidden) for (const [name, value] of [['hidden', true], ['visibilityState', 'hidden']]) Object.defineProperty(document, name, { configurable: true, get: () => value });
+    else { delete document.hidden; delete document.visibilityState; }
+    window.dispatchEvent(new Event(hidden ? 'blur' : 'focus'));
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+  };
+  tell(true);
+  away = true;
+  try {
+    for (let n = 0; n < seconds; n++) {
+      if (warp.on) { warp.last = warp.startV += 1000; warp.startReal = realNow(); } else offset += 1000;
+      runDue();
+      if (n % 10 === 9) await new Promise((done) => realSetTimeout(done, 0));
+    }
+  } finally { away = false; tell(false); }
+  return seconds;
+};
+
 // Animation frames: the game's callbacks wait in a list; each real frame the pump moves the clock, then runs them.
 let frameCallbacks = [], nextFrameId = 1, frameAsked = false;
 function onFrame() {
   frameAsked = false;
+  if (away) { frameAsked = true; realRaf(onFrame); return; }
   // (a quiet hold: the game's frames wait too, so the page is free for input at once; a picture still draws)
   if (warp.on && warp.hold && warp.quiet && !drawing && frameCallbacks.length) { frameAsked = true; realRaf(onFrame); return; }
   const w = game();
@@ -415,7 +441,7 @@ function think(i, w) {
     input.boost = Boolean(skill.boost && i.race.m3.boost.pips >= 1 && !i.race.m3.boost.firing && bend < .12 && v > 14 && d.limit > v + 4 && plan.free && !plan.lead);
     const near = path(26), turn = near ? Math.abs(wrap(near.heading - c.heading)) : 0;
     input.drift = Boolean(skill.drift && v > 15 && turn > .7);
-    input.rocket = fires(i, w, skill);
+    input.rocket = pt.plainHands ? false : fires(i, w, skill); // (pad.page.js pt.plain: the scenario presses the button itself)
   }
   // Pulling out from behind a parked car close in front (a won car set down behind the taxi): with too little room
   // to steer out round it, back up straight first, as a player does, twice at most in half a minute.

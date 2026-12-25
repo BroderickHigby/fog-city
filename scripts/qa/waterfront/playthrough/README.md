@@ -94,7 +94,10 @@ browser most players have: the runs on GitHub do that, and the report names the 
 
 **Safari.** `PLAYTHROUGH_BROWSER=safari` plays in the real Safari of a Mac, `PLAYTHROUGH_BROWSER=webkitgtk` in Safari's
 engine (WebKit) on Linux. [webdriver.mjs](webdriver.mjs) says how, what to install, and what is different. The same
-scenarios play there, but not those with touches and `long-mix`. One game needs up to 8 GB in WebKitGTK.
+scenarios play there, but not those with touches and `long-mix`. One game needs up to 10 GB in WebKitGTK, so nothing else
+plays beside it: WebKit itself ends a page at 8 GB, and [webkit-window.py](webkit-window.py), the window of these runs, lets
+it grow further. The night plays the 20 scenarios of [safari.mjs](safari.mjs) there on four of GitHub's machines (every race,
+the ten-minute loop, the menus, the sound, the garage and the album), and a pull request that changes the bots plays three.
 
 ```sh
 PLAYTHROUGH_BROWSER=webkitgtk LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1600x1200x24" \
@@ -145,6 +148,8 @@ export const scenario = {
   `progress(view)` has not grown for `stall` game seconds.
 - `s.until(what, done, { sim, wall })`: wait in game time (and at most `wall` real seconds).
 - `s.click(selector)`, `s.key('r')`, `s.tap(button)`: a menu button, a key, a pad button.
+- `s.step(name, fn, { task: 'FOG-72' })`, or `task: 'FOG-62'` in the scenario: the task of the team's board that this step
+  tests ([tasks.mjs](tasks.mjs)). A failed step prints the task and the thread that repairs it, in the log and in the report.
 
 A scenario can bring its own browser and page parts, so a new kind of play needs no change to `page.js`:
 
@@ -168,6 +173,11 @@ Now there are:
 | `fares-<start>` | Drive from one of the 17 starts of the menu: fares one after the other until the shift ends (5 fares or 5 minutes), "Drive free" on its card, and a free drive after it. On the move, with a fare ahead or in Ride along the shift ends with a short note instead of the card, and that is right too. Fails when the total is not the money the meter got in the shift. |
 | `shift-last-fare` | A fare shift from Marina Green in which the taxi is still on its way to a booked rider when the 5 minutes end (the bot stands 30 m short of the pickup until then). Fails when the shift ends (its card or its note) before that pickup, and when its total does not count every paid fare. |
 | `ride-<start>` | "More", then "Ride along" from the same 17 starts: the game's own driver takes fares for ten game minutes with the pad at rest. Fails when the taxi stands for two minutes with nothing to wait for, when no fare is paid, or when the ride ends by itself. Counts the game's rescues of its own driver. Then the player takes the wheel. |
+| `keys-bindings`, `pad-bindings` | Every key, and every button of a controller, that the game's help screen names, pressed once, with proof that it does what its row says. `pad-bindings` takes the button from the words of the row and touches no key; a row on the help screen that it does not know fails in `pad-bindings.spec-node.mjs` already. |
+| `touch-bindings` | The same for the buttons on a phone: the horn, the race button and its list, Boost, Rocket and Drift in a race, the Menu, Get out, Run, Jump, and the fare button. |
+| `background-tab` | Five minutes behind another tab, on the start menu, in a race and with a rider booked (`pt.background` in `page.js`: hidden, no frame, slow timers). Nothing may happen in that time, and the game goes on. |
+| `car-numbers` | The player's car on 2.2 km of straight road (the Great Highway): 0 to 60 mph, the top speed on gas and with boost, 100 mph to a stop, and steering under the brakes, each against the number that the owner asked for. |
+| `sound` | The only scenario with the sound on: silence before the first click, then the song without a hole, the next track, the car's own sound, and the Menu's sound button. It listens to what goes to the loudspeaker. |
 
 The bot's pure parts have a spec: `node --test scripts/qa/waterfront/playthrough/bot-core.spec-node.mjs`
 (part of `pnpm test:waterfront`).

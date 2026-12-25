@@ -533,6 +533,15 @@ function layout(name) {
         const listed = () => s.eval(() => { const list = document.getElementById('race-courses'); return Boolean(list && !list.hidden); });
         // (for a minute after the first race ended early the button says "Race again" and starts that race: sticky/presidio-run.mjs AGAIN_S)
         for (let k = 0; k < 40 && await s.eval(() => /again/i.test(document.getElementById('race-start')?.textContent ?? '')); k++) await s.pass(2);
+        // (a shift can book its rider at once, and a booked rider keeps the race button off: on an upright phone it is then not on
+        // the screen at all. A player cancels the rider in the Menu; the next one comes 6 s later, so the race button comes right away)
+        for (let k = 0; k < 3 && ['pickup', 'drop'].includes((await s.view()).fare.phase); k++) {
+          await s.quiet('fare-ended-unpaid', 5);
+          await openMenu();
+          await s.hands.tap('#fare');
+          if ((await s.view()).menuOpen) await s.hands.tap('#menu', { must: false });
+          await s.pass(.3);
+        }
         await s.hands.tap('#race-start');
         await s.pass(.5);
         if (!(await listed())) throw new StepFailed('A tap on the race button opened no list of races');
