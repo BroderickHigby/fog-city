@@ -5,8 +5,9 @@ import { boomOver, boomRoom } from './chase-room.mjs';
 
 /** How fast the view follows the player's own look (mouse, finger, right stick), per second: 90 % of it in a tenth of a second. */
 const OWN_LOOK_RATE = 24;
-/** The camera stands this much (m) higher than it did until 2026-12-25, for every car (owner: "the camera needs to be higher as well"). */
-const HIGHER = 0.45;
+/** The camera stands this much (m) higher than it did until 2026-12-25, for every car: 2 feet, and with FAST.up 5 feet at 100 mph (owner:
+ * "the camera needs to be about 2 feet higher ... maybe 5 feet higher when you're going fast"). */
+const HIGHER = 0.61;
 /** In a drift the camera goes up (m, s up, s down), so the road shows over the car (owner, 2026-12-25). */
 const DRIFT_LIFT = Object.freeze({ up: 0.7, inS: 0.5, outS: 0.9 });
 /** On the crooked block of Lombard St it goes up this much (m, s up, s down): the next bend lies under the car's nose. */
@@ -14,12 +15,12 @@ const BLOCK_LIFT = Object.freeze({ up: 2, inS: 1.4, outS: 1.6 });
 /** The faster, the closer and the higher (owner, 2026-12-25: "camera needs to be closer and higher when going faster"): the boom at a stop and
  * what it loses at `top` m/s, the metres it goes up, how far the point it looks at goes down, and the share of the car's own way
  * ahead that the camera goes along with at once: it trailed its place by a twelfth of the speed, 4 m at 100 mph. */
-const FAST = Object.freeze({ stop: 6.1, nearer: 2.2, up: 0.85, down: 2.2, top: 60, along: 0.85 });
+const FAST = Object.freeze({ stop: 6.1, nearer: 2.2, up: 1.1, down: 2.2, top: 60, along: 0.85 });
 /**
  * And the wider the view (owner, 2026-12-25: 97 mph felt like 55 to 60): `more` degrees between `from` and `to` m/s (`calm` with less motion
  * asked for), never past `most`. The camera above the car sees the road pass more slowly than a low one; the wider view gives that back and more.
  */
-const WIDE = Object.freeze({ from: 9, to: 45, more: 16, calm: 2, most: 90 });
+const WIDE = Object.freeze({ from: 9, to: 45, more: 20, calm: 2, most: 90 });
 const eased = (x) => x * x * (3 - 2 * x);
 
 export function createChase(camera, world) {
