@@ -138,7 +138,7 @@ export async function createRivals({ scene, renderer, entries, shadows = true, l
       const away = list.map((it) => { // (null: not in the picture)
         const { pose } = it, x = pose.x - (viewer?.x ?? pose.x), z = pose.z - (viewer?.z ?? pose.z), d = Math.hypot(x, z);
         if (viewer?.dx === undefined) return d;
-        const c = carOf(it), ahead = x * viewer.dx + z * viewer.dz; c.out = inTheWay(ahead, z * viewer.dx - x * viewer.dz, c.out);
+        const c = carOf(it), ahead = x * viewer.dx + z * viewer.dz; c.out = inTheWay(ahead, z * viewer.dx - x * viewer.dz, c.out, viewer.more);
         return c.out || ahead < -VIEW.behind ? null : d;
       }), level = levels(away);
       let n = 0;

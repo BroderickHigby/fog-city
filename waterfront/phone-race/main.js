@@ -47,6 +47,7 @@ import { replaced } from './looks/fronts-kit.mjs';
 import { createChase } from '../chase.js';
 import { createBodyFilter } from '../driving-pose.mjs';
 import { createRivals, rivalNear } from './rivals.js';
+import { tallBoom } from './rivals-levels.mjs';
 import { vehicleFamily, vehicleFamilyFar } from '../family-models.js';
 import { createControls } from './controls.js';
 import { createHud } from './hud.js';
@@ -287,7 +288,7 @@ async function boot() {
     if (front) { const { clientWidth: w, clientHeight: h } = renderer.domElement; camera.setViewOffset(w, h, -(w / h > TALL ? ASIDE : 0) * front * w, 0, w, h); } else if (camera.view?.enabled) camera.clearViewOffset();
     camera.updateMatrixWorld();
     camera.getWorldDirection(forward);
-    Object.assign(viewer, { x: camera.position.x, z: camera.position.z, dx: forward.x, dz: forward.z }); Object.assign(ear, { x: viewer.x, z: viewer.z, fx: viewer.dx, fz: viewer.dz });
+    Object.assign(viewer, { x: camera.position.x, z: camera.position.z, dx: forward.x, dz: forward.z, more: tallBoom(camera.aspect) * follow.rig.boom }); Object.assign(ear, { x: viewer.x, z: viewer.z, fx: viewer.dx, fz: viewer.dz });
     // (on the first picture no rival stands right before the camera)
     rivals.frame(front ? field(alpha).filter((it) => Math.hypot(it.pose.x - viewer.x, it.pose.z - viewer.z) > 6.5) : field(alpha), viewer, dt);
     light?.sky.update(dt, camera, clock);
