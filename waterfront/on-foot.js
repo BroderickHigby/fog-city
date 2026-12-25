@@ -37,7 +37,7 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
   // Beyond walking: the move (jump phases, a hold, a climb, a tumble), the vehicle stood on, the
   // vehicles near the walker this tick, and their previous poses and motions (for riding).
   let move = idleMove(), mount = null, hold = null, wantJump = false, wantGrab = false, near = [], lastVault = null;
-  // The tumble out of a moving car (waterfront/bail) or the skateboard (waterfront/skateboard): it moves the walker and poses the body until the driver stands.
+  // The tumble out of a moving car (waterfront/bail): it moves the walker and poses the body until the driver stands.
   let rider = null;
   function offRider() { const was = rider; rider = null; was?.off(); }
   // What is drawn: between the last two ticks (the screen's frames do not fall on them), with a curb or a step eased.
@@ -423,13 +423,10 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     drawn(alpha = 1) { return shown = between(alpha); },
     /** The drawn body's root, posed by the last draw (robot-uprising/ puts a gun in its hand), or null. */
     root() { return bodies?.rootOf?.('taxi-driver') ?? null; },
-    /** `by` (waterfront/bail/index.js, waterfront/skateboard/index.js) moves the walker from here on: { step(car, { input, jump }), walker(w), draw(root, dt, alpha, contact), before(), eye(), off() }. */
+    /** `by` (waterfront/bail/index.js) moves the walker from here on: { step(car), walker(w), draw(root, dt, alpha, contact), before(), eye(), off() }. */
     mount(by) { offRider(); if (!walker) return false; rider = by; move = idleMove(); mount = null; hold = null; wantJump = wantGrab = false; walker = rider.walker(walker); return true; },
     dismount() { if (!rider) return; offRider(); still(); },
     get riding() { return Boolean(rider); },
-    /** What the walker rides can be left with F (the skateboard; not a tumble). */
-    get canLeave() { return Boolean(rider?.leave); },
-    leaveMount() { return Boolean(rider?.leave?.()); },
     /** The car's door that the driver threw open on the way out (driver-door/ fling), or null. */
     get flung() { return rider?.door ?? null; },
     /** Where the camera looks at the tumbling driver, between two steps. */
@@ -473,7 +470,7 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     /** G / LB: take hold of the nearest edge in reach, or let go. */
     grab() { if (walker) wantGrab = true; },
     step(input, car, pace) {
-      if (rider) { near = []; const jump = wantJump; wantJump = wantGrab = false; rider.step(car, { input, jump }); if (rider) walker = rider.walker(walker); return; }
+      if (rider) { near = []; wantJump = wantGrab = false; rider.step(car); if (rider) walker = rider.walker(walker); return; }
       pavement.prepare(walker.x,walker.z);
       near = vehiclesNear(walker.x, walker.z, car && boardingPose(car));
       const from = walker, on = move.phase;

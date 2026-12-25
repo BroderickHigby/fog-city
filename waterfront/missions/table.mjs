@@ -24,10 +24,6 @@ export const MISSIONS = Object.freeze([
   { id: 'bomb', name: 'Bomb on board', brief: 'The bomb', goal: 'Stay above 50!', go: 'Floor it!', card: [3.4, 2.4], color: '#ffd23c', icon: 'bomb', pay: 450,
     spots: [{ x: 498.7, z: 1441, heading: 0.01, place: 'South Beach' }, { x: -10387.5, z: 2136.6, heading: 2.793, place: 'Ocean Beach' }, { x: -2774.5, z: -916, heading: 2.982, place: 'Van Ness Ave' }],
     load: () => import('../bomb/mission.js') },
-  // (stand on the board at the top, ride to the bottom; the third ring is at the foot of Hyde, beside the ten-minute loop's way, and takes the rider up)
-  { id: 'skate', name: 'Skate the hill', goal: 'No brakes. Reach the bottom!', go: 'Drop in!', color: '#9b7bff', icon: 'board', pay: 170,
-    spots: [{ x: -2279.04, z: -721.73, heading: -0.1573, place: 'Hyde Street' }, { x: -1761.64, z: -273.54, heading: -0.1581, place: 'Taylor Street' }, { x: -2370.16, z: -1288.1, heading: -0.1581, place: 'Foot of Hyde' }],
-    load: () => import('../skateboard/mission.js') },
 ].map((row) => Object.freeze({ ...row, spots: Object.freeze(row.spots.map(Object.freeze)) })));
 
 /** No car is parked on a ring or beside it: the circles { x, z, r } that the city's parked cars keep out of (main.js). */

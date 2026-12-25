@@ -187,7 +187,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     ask.rest = Boolean(s.rest); ask.seen = !hud.offered() || offerSeen();
     // (a delivery against the clock has the street, cold-chain/: no ring stops it, and no call covers its card)
     const taken = Boolean(ctx.claimed?.('street'));
-    ask.free = !live && !taken && !ending.on() && !hands.online() && !s.map && !s.card && !s.menu && !s.quiet && !pg()?.hopping?.() && (s.loose || (s.onFoot && g.mode === 'driver' && !s.racing && !s.run && !s.intro && g.riding !== 'tram' && g.riding !== 'board' && !ctx.held?.()));
+    ask.free = !live && !taken && !ending.on() && !hands.online() && !s.map && !s.card && !s.menu && !s.quiet && !pg()?.hopping?.() && (s.loose || (s.onFoot && g.mode === 'driver' && !s.racing && !s.run && !s.intro && g.riding !== 'tram' && !ctx.held?.()));
     const out = starts.step(ask);
     if (out.near && !files.has(out.near.id)) { files.add(out.near.id); Promise.resolve().then(out.near.row.load).catch(() => files.delete(out.near?.id)); }
     if (out.start) begin(out.start, { from: 'ring', here: !g.walking });

@@ -14,7 +14,6 @@
 //   lost-found/      what riders leave in the cab, and taking it back to them
 //   gripman/         a run at the grip of a Powell-Hyde cable car
 //   viewers/         coin viewers at the city's lookouts, with a tour guide that is sure of itself
-//   skateboard/      hill runs on a skateboard, with falls
 //   angel/           small stakes in the city's startups, paid out (or not) days later
 //   cold-chain/      deliveries kept in their temperature band: a sourdough starter, a pallet of hot AI chips
 //   mixer/           a foggy investor mixer to slip out of without being cornered
@@ -86,7 +85,6 @@
 //   geography: { world, roads, districts, boundary }, audio() (street audio or null),
 //   get(): { mode, car, walking, riding, vehicle, fare, menuOpen, cameraMode, autopilot, vehicles, weather, simTick,
 //            tram: null, or on a streetcar or cable car { id, system ('cable' or 'street'), gripman, grip, brake, bells } },
-//   foot: { walking (on-foot.js), chase (the camera on foot), mount(foot, rider), shadows } (for skateboard/ only),
 //   cablecars (the Powell-Hyde line, cable-car/index.js: read info(), pose(id), route(); nothing else),
 //   floor(x, z) (the drawn road's height), knocks (knockables/knocks.mjs), traffic (traffic.mjs), people(point), standing(point) (all
 //   that is within 11 m of a point): street-events/ only,
@@ -122,7 +120,6 @@ import { attachStreetEvents } from '../street-events/index.js';
 import { attachStoryVoices } from '../story/voices.js';
 import { attachWild } from '../wild/index.js';
 import { attachSilly } from '../silly/index.js';
-import { attachSkateboard } from '../skateboard/attach.mjs';
 
 const MODULES = Object.freeze([
   ['career', attachCareer], ['gigs', attachGigs], ['flow', attachFlow], ['streets', attachStreets], ['relics', attachRelics],
@@ -146,8 +143,6 @@ const MODULES = Object.freeze([
   ['street', (ctx) => (ctx.params?.get?.('events') ? attachStreetEvents(ctx) : null)],
   // (Dax, his engineer, the radio and the riders tell the story while the player drives)
   ['voices', attachStoryVoices],
-  // (the hill runs on a skateboard)
-  ['skate', attachSkateboard],
 ]);
 /** A module is switched off after this many frames that threw. */
 const MAX_FAULTS = 3;
