@@ -37,7 +37,8 @@ export default async function evals({ out, page, tick, shot, log }) {
       const { car, p, note } = await probe(id);
       if (note && note !== said) { said = note; log(id, t.toFixed(1), 'says: ' + note); }
       if (p.seen) { seen += DT; first ??= t; }
-      if (p.wall) { walls++; if (walls % 10 === 1) log(id, 'IN A WALL', JSON.stringify({ mode: p.mode, x: p.x, z: p.z })); }
+      if (p.wall && p.size > 0.001) { // (one that is away is nowhere)
+        walls++; if (walls % 10 === 1) log(id, 'IN A WALL', JSON.stringify({ mode: p.mode, x: p.x, z: p.z })); }
       for (const f of p.feet) if (f.down) { worst = Math.max(worst, f.over); sunk = Math.min(sunk, f.over); }
       if (modes.at(-1) !== p.mode) { modes.push(p.mode); log(id, t.toFixed(1), p.mode, JSON.stringify({ away: +p.away.toFixed(0), seen: p.seen, near: p.near, v: +car.v.toFixed(1) })); }
       // (thrown over and lying there: the drive past is finished)
