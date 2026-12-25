@@ -39,6 +39,7 @@ const CELL_M = 50;
 const SCRUB_MEAN = [0.1725, 0.1243, 0.0266];
 
 const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3();
+const _e1 = new THREE.Vector3(), _e2 = new THREE.Vector3();
 const _c = new THREE.Color();
 
 const chroma = (r, g, b) => { const hi = Math.max(r, g, b), lo = Math.min(r, g, b); return (hi - lo) / Math.max(hi, 1e-3); };
@@ -103,7 +104,7 @@ export function createGroundCover({ roads = null, cells = null, grassToWalk = tr
     geo.computeBoundingBox();
     const box = geo.boundingBox.clone().applyMatrix4(matrixWorld);
     const feet = footprintMask(box.min.x - 17, box.min.z - 17, box.max.x + 17, box.max.z + 17);
-    const paved = new Uint8Array(pos.count);
+    const paved = new Uint8Array(pos.count), slope = new Float32Array(pos.count * 3); // (sums of the triangles' normals)
     const index = geo.index, count = index?.count ?? pos.count;
     for (let i = 0; i + 2 < count; i += 3) {
       const a = index ? index.getX(i) : i, b = index ? index.getX(i + 1) : i + 1, d = index ? index.getX(i + 2) : i + 2;
@@ -112,8 +113,12 @@ export function createGroundCover({ roads = null, cells = null, grassToWalk = tr
       _d.fromBufferAttribute(pos, d).applyMatrix4(matrixWorld);
       const A = [_a.x, _a.z], B = [_b.x, _b.z], D = [_d.x, _d.z];
       if (roadMask.intersectsTriangle(A, B, D)) paved[a] = paved[b] = paved[d] = 1;
+      _e1.subVectors(_b, _a); _e2.subVectors(_d, _a); _e1.cross(_e2);
+      for (const k of [a, b, d]) { slope[k * 3] += _e1.x; slope[k * 3 + 1] += _e1.y; slope[k * 3 + 2] += _e1.z; }
       if (i % 1500 === 1497) yield;
     }
+    const building = feet ? (x, z) => feet.contains(x, z) : () => false;
+    const bank = (i) => grassToWalk && verge.bank(_v.x, _v.z, slope[i * 3] / (slope[i * 3 + 1] || 1), slope[i * 3 + 2] / (slope[i * 3 + 1] || 1), building);
     let n = 0;
     for (let i = 0; i < pos.count; i++) {
       if (i % 1000 === 999) yield;
@@ -122,8 +127,8 @@ export function createGroundCover({ roads = null, cells = null, grassToWalk = tr
       if (_v.y < SHORE_Y || quay.contains(_v.x, _v.z)) continue;
       // Footprints by point (dilated 2.5 m): yards and gaps between buildings grow green, while
       // the ground under a building, which its walls hide, keeps its colour.
-      if (feet && [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].some(([dx, dz]) => feet.contains(_v.x + dx, _v.z + dz))) continue;
-      if (grassToWalk && feet && verge.front(_v.x, _v.z, (x, z) => feet.contains(x, z))) continue;
+      if (feet && [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].some(([dx, dz]) => feet.contains(_v.x + dx, _v.z + dz)) && !bank(i)) continue;
+      if (grassToWalk && feet && verge.front(_v.x, _v.z, building) && !bank(i)) continue;
       _c.fromBufferAttribute(col, i);
       if (chroma(_c.r, _c.g, _c.b) > 0.3) continue; // already a park green or a painted surface
       _c.lerp(hash(_v.x, _v.z) < 0.5 ? COVER_A : COVER_B, TINT);
@@ -142,7 +147,7 @@ export function createGroundCover({ roads = null, cells = null, grassToWalk = tr
       _c.fromBufferAttribute(col, i);
       const green = _c.g > _c.r * 1.12 && chroma(_c.r, _c.g, _c.b) > 0.3;
       if (!paved[i] && !green) continue;
-      const open = green || verge.open(_v.x, _v.z, feet ? (x, z) => feet.contains(x, z) : () => false, (x, z) => plazas.contains(x, z));
+      const open = green || verge.open(_v.x, _v.z, building, (x, z) => plazas.contains(x, z)) || (!plazas.contains(_v.x, _v.z) && bank(i));
       if (!open) continue;
       strip[i * 2] = 1;
       if (paved[i]) any = true;

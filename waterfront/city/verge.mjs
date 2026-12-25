@@ -6,7 +6,7 @@
 // nearest sidewalk (metres, negative on the road). Between the points the distance changes evenly, so the
 // shader finds the back of the sidewalk itself and ends the grass there. The ground's own colors stay as they
 // are: without the two numbers nothing changes (?verge=0).
-const CELL = 40, REACH = 14, FRONT_M = 9;
+const CELL = 40, REACH = 14, FRONT_M = 9, BANK = 0.3;
 
 /**
  * Fisherman's Wharf and Pier 39: from the middle of Jefferson Street and The Embarcadero out to the water the
@@ -41,6 +41,19 @@ export function createVerge() {
       if (verge.distance(x, z) > FRONT_M) return false;
       for (let k = 0; k < 8; k++) for (const m of [5, 9]) if (building(x + Math.cos(k * Math.PI / 4) * m, z + Math.sin(k * Math.PI / 4) * m)) return true;
       return false;
+    },
+    /**
+     * Whether a point lies on a bank: ground that rises or falls steeply away from the street (slope sx, sz), with
+     * no house within 8 m on its street side. Nobody paves a bank, so it is green up to the house behind it.
+     */
+    bank(x, z, sx, sz, building) {
+      if (sx * sx + sz * sz < BANK ** 2) return false;
+      const d = verge.distance(x, z);
+      if (d >= REACH) return !building(x, z);
+      const nx = verge.distance(x + 1, z) - verge.distance(x - 1, z), nz = verge.distance(x, z + 1) - verge.distance(x, z - 1), l = Math.hypot(nx, nz);
+      if (l < 0.5 || Math.abs(sx * nx + sz * nz) / l < BANK) return false;
+      for (let k = 0; k < 8; k++) if (building(x - nx / l * 2 + Math.cos(k * Math.PI / 4) * 6, z - nz / l * 2 + Math.sin(k * Math.PI / 4) * 6)) return false;
+      return !building(x, z);
     },
     /**
      * Whether grass may reach a paved point: no building or plaza within 14 m, and open land on at least two

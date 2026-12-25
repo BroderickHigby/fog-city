@@ -116,3 +116,13 @@ test('no grass grows between a house and its sidewalk, and a lawn away from hous
   assert.ok(!verge.front(80, 12, house), 'open ground beside the street');
   assert.ok(!verge.front(30, 36, house), 'the yard behind the house');
 });
+
+test('a steep bank beside a street is green up to the house on it; a level front and a street that climbs are not', async () => {
+  const { createVerge } = await import('./verge.mjs'), verge = createVerge();
+  verge.addRoad(0, 0, 100, 0, 9);
+  const house = (x, z) => x > 20 && x < 40 && z > 26 && z < 40;
+  assert.ok(verge.bank(30, 16, 0, 0.5, house), 'the ground rises from the street');
+  assert.ok(!verge.bank(30, 16, 0, 0.1, house), 'a level front');
+  assert.ok(!verge.bank(30, 16, 0.5, 0, house), 'the slope of the street itself');
+  assert.ok(!verge.bank(30, 20, 0, 0.5, (x, z) => z > 10 && z < 17), 'a house between it and the street');
+});
