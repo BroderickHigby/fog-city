@@ -17,8 +17,9 @@ jobs:
   build:
     name: Build and play the public site
     runs-on: ubuntu-24.04
-    # (14 to 36 minutes for the build and its checks, then on main the release and a visit to the public site)
-    timeout-minutes: 65
+    # (14 to 36 minutes for the build and its checks, then on main the release and a visit to the public site,
+    # or on a pull request the work of a frame, up to 40 minutes when it has to be measured twice)
+    timeout-minutes: 100
     # One release of main at a time. While it runs, only the newest commit waits: it replaces an older one that
     # waits (GitHub's default). With every commit in the queue (`queue: max` until 2026-12-24) the site fell
     # further behind with each merge of a busy day. A new push to a pull request stops the check of its old one.
@@ -32,13 +33,17 @@ jobs:
       contents: read
       pages: write
       id-token: write
+      pull-requests: read
     environment:
       name: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'github-pages' || '' }}
       url: https://fogcity.fun
     outputs:
       packed: ${{ steps.pack.outcome }}
     steps:
+      # (two commits: a pull request's merge and main, for "The work of a frame" below)
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
       - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
         with:
@@ -81,6 +86,22 @@ jobs:
           trap 'kill "$server"' EXIT
           curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:4177/race/release.json > /dev/null
           node scripts/qa/waterfront/phone-visit.mjs http://127.0.0.1:4177/ "$RUNNER_TEMP/artifact-probe/phone" chromium
+      # Issue 525: draw calls, triangles, shader programs, texture memory and script time of a frame, on this change and
+      # on main, on this one machine (scripts/qa/waterfront/frame-work.mjs, docs/testing.md "The work of a frame").
+      - name: The work of a frame, compared with main
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}" --jq '.body // ""' > "$RUNNER_TEMP/body.md"
+          if [ "$(node scripts/qa/waterfront/frame-work.mjs --drawn HEAD^1 --body "$RUNNER_TEMP/body.md")" = "nothing drawn has changed" ]; then
+            echo "Nothing drawn has changed, so the work of a frame is the same as on main." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git worktree add --detach "$RUNNER_TEMP/main" HEAD^1
+          (cd "$RUNNER_TEMP/main" && pnpm install --frozen-lockfile --prefer-offline && pnpm build:waterfront "$RUNNER_TEMP/main-site" --small-race)
+          node scripts/qa/waterfront/frame-work.mjs --main "$RUNNER_TEMP/main-site" --change "$RUNNER_TEMP/site" \
+            --body "$RUNNER_TEMP/body.md" --json "$RUNNER_TEMP/artifact-probe/frame-work.json"
       - if: always()
         uses: actions/upload-artifact@v6
         with:
