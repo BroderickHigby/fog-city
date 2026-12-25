@@ -397,11 +397,12 @@ async function start() {
     // CSS fits the canvas to the screen. A stale inline pixel width can zoom out the HUD on rotation.
     if (fineHandheld) sizeHandheld(renderer, width, height, airPerf.mostRatio);
     else if (budget) {
-      const ratio = frameRatio(budget, width, height, devicePixelRatio, airPerf.steps.includes('pixel-ratio'));
+      const ratio = frameRatio(budget, width, height, devicePixelRatio, airPerf.dropped === true);
       renderer.setDrawingBufferSize(width, height, ratio);
     } else renderer.setSize(width, height, false);
   }
   resizeView();
+  airPerf.fit = resizeView; // (the frame-rate watch takes its step down back: air-perf/governor.js)
   new ResizeObserver(resizeView).observe(viewport);
   const lightBalance = installLightBalance({ renderer, scene, enabled: lightBalanceAllowed(params) });
   if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), startQueue: startQueue.info(), lightBalance: { ...lightBalance }, ready: (() => { try { const ci = city.info(); return { cityReady, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info(), near: ci.near, tiles: ci.tiles, far: ci.far && { loaded: ci.far.loaded, queued: ci.far.queued, loading: ci.far.loading } }; } catch { return null; } })() }); }

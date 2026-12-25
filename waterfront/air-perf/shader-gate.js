@@ -226,7 +226,7 @@ export function openShaderGate() { open?.(); }
 
 /** lookAround: objects out of view reach the draw hooks (look-around.js), so the menu can draw them for their program. */
 export function installShaderGate({ renderer, enabled = true, lookAround: drawsOutOfView = true }) {
-  const stats = { on: false, skipped: 0, compiled: 0, waited: 0, timedOut: 0, firstUses: 0, firstUseWaits: 0, primed: 0, late: 0 };
+  const stats = { on: false, skipped: 0, compiled: 0, waited: 0, timedOut: 0, firstUses: 0, firstUseWaits: 0, primed: 0, late: 0, met: 0 }; // (met: programs a picture has asked for)
   const slowLog = typeof location !== 'undefined' && new URLSearchParams(location.search).get('gateLog') === '1' ? (stats.slow = []) : null;
   const gl = renderer?.getContext?.();
   if (!enabled || !gl || !renderer.extensions?.get?.('KHR_parallel_shader_compile')) return stats;
@@ -374,7 +374,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
       }
       // (early first frame) a program something else began to compile, the start's warm-up above all
       if (program !== undefined && !met.has(program)) {
-        met.add(program);
+        met.add(program); stats.met++;
         if (!isReady(program)) { pending.set(program, performance.now()); fresh.add(program); stats.waited++; }
       }
       const since = pending.get(program);
