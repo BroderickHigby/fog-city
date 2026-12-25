@@ -2,8 +2,8 @@
 
     python3 assets/blender/lib/de_young_art.py      (numpy and Pillow; about a minute)
 
-writes assets/blender/data/de-young-art.jpg (one atlas) and de-young-art.json (title, room, place in the atlas,
-size on the wall). Each picture is a scene of tones and shapes, then painted over with brush strokes, large to small.
+writes assets/blender/data/de-young-art.json (title, room, place in the atlas, size on the wall). The atlas itself is
+drawn by atlas() straight into the model (models/de_young_inside.py). Each picture is a scene of tones and shapes, then painted over with brush strokes, large to small.
 """
 import json
 import math
@@ -480,14 +480,19 @@ def places():
 
 PLACES, USED = places()
 
-if __name__ == "__main__":
-    atlas = np.zeros((ATLAS, ATLAS, 3), np.uint8) + 128
+
+def atlas():
+    """All the pictures on one sheet (uint8, ATLAS x ATLAS x 3)."""
+    sheet = np.zeros((ATLAS, ATLAS, 3), np.uint8) + 128
     with ProcessPoolExecutor() as pool:
         for i, im in pool.map(make, range(len(PICTURES))):
             x, y, w, h = PLACES[i]
             im = np.pad(im.astype(np.uint8), ((3, 3), (3, 3), (0, 0)), mode="edge")
-            atlas[y - 3:y + h + 3, x - 3:x + w + 3] = im
-    Image.fromarray(atlas).save(os.path.join(OUT, "de-young-art.jpg"), quality=86)
+            sheet[y - 3:y + h + 3, x - 3:x + w + 3] = im
+    return sheet
+
+
+if __name__ == "__main__":
     with open(os.path.join(OUT, "de-young-art.json"), "w") as f:
         json.dump([{"title": t, "room": r, "size": [w, h], "at": [round(v / ATLAS, 5) for v in PLACES[i]]} for i, (t, r, w, h, _) in enumerate(PICTURES)], f, indent=1)
-    print("rows used", USED, "of", ATLAS, os.path.getsize(os.path.join(OUT, "de-young-art.jpg")) // 1024, "KiB")
+    print("rows used", USED, "of", ATLAS)

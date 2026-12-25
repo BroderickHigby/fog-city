@@ -1,7 +1,7 @@
 """The rooms of the de Young Museum -> public/models/de-young-inside.glb, and their plan for the game ->
 waterfront/de-young/plan.json.
 
-    python3 assets/blender/models/de_young_inside.py      (numpy and Pillow; about 10 s)
+    python3 assets/blender/models/de_young_inside.py      (numpy and Pillow; about a minute)
 
 Frame: that of de_young.py (its outside), glTF meters, floor at 0, the Music Concourse front toward -z. In here a plan
 point is (u, v) = (x, z). The rooms stand 0.7 m inside the copper, and their windows lie on the glass of the outside.
@@ -24,6 +24,7 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "lib"))
+import de_young_art  # noqa: E402
 import ggp_kit as K  # noqa: E402
 
 # ------------------------------------------------------------------ the outside it stands in (de_young.py)
@@ -235,12 +236,12 @@ ART, HUNG = hang()
 kit = K.Kit()
 
 
-def jpeg(im, name, q=84):
+def webp(im, name, q=84):
     buf = io.BytesIO()
-    im.save(buf, "JPEG", quality=q)
+    im.save(buf, "WEBP", quality=q, method=6)
     g = kit.w.gltf
-    g.setdefault("images", []).append({"name": name, "bufferView": kit.w._view(buf.getvalue(), None), "mimeType": "image/jpeg"})
-    g.setdefault("textures", []).append({"source": len(g["images"]) - 1, "sampler": 0})
+    g.setdefault("images", []).append({"name": name, "bufferView": kit.w._view(buf.getvalue(), None), "mimeType": "image/webp"})
+    g.setdefault("textures", []).append({"extensions": {"EXT_texture_webp": {"source": len(g["images"]) - 1}}, "sampler": 0})
     return len(g["textures"]) - 1
 
 
@@ -282,12 +283,12 @@ def unlit(name, base=None, tile=(1, 1), double=False):
     return m
 
 
-kit.w.gltf["extensionsUsed"] = sorted({*kit.w.gltf.get("extensionsUsed", []), "KHR_materials_unlit"})
+kit.w.gltf["extensionsUsed"] = sorted({*kit.w.gltf.get("extensionsUsed", []), "KHR_materials_unlit", "EXT_texture_webp"})
+kit.w.gltf["extensionsRequired"] = sorted({*kit.w.gltf.get("extensionsRequired", []), "EXT_texture_webp"})
 PLAIN = unlit("de_young_in_plain")
-STONE = unlit("de_young_in_stone", jpeg(picture(slabs()).resize((768, 768), Image.LANCZOS), "court stone"), (4.8, 4.8))
-WOOD = unlit("de_young_in_wood", jpeg(picture(boards(((152, 96, 66), (178, 122, 86)))).resize((768, 768), Image.LANCZOS), "eucalyptus boards"), (4.8, 4.8))
-with open(os.path.join(HERE, "data", "de-young-art.jpg"), "rb") as f_:
-    ART_TEX = jpeg(Image.open(io.BytesIO(f_.read())), "pictures", 86)
+STONE = unlit("de_young_in_stone", webp(picture(slabs()).resize((768, 768), Image.LANCZOS), "court stone"), (4.8, 4.8))
+WOOD = unlit("de_young_in_wood", webp(picture(boards(((152, 96, 66), (178, 122, 86)))).resize((768, 768), Image.LANCZOS), "eucalyptus boards"), (4.8, 4.8))
+ART_TEX = webp(Image.fromarray(de_young_art.atlas()), "pictures", 88)
 ARTMAT = unlit("de_young_in_art", ART_TEX)
 LAMP = unlit("de_young_in_lamp")  # what shines: the ceiling panes, the light tracks
 GLAZE = kit.material("de_young_in_glass", color=(188, 208, 210), rough=.05, blend=True)
