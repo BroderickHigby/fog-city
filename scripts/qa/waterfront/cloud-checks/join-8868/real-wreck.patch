@@ -1,4 +1,4 @@
-From a2c7136a6f8b2cf3a315399afcfedd3f245f1176 Mon Sep 17 00:00:00 2001
+From a50c5aab921abb709007e680057a590279b76592 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 02:43:31 +0000
 Subject: [PATCH] A real wreck crumples, loses a wheel and a door, then comes
@@ -208,7 +208,7 @@ index 6a6913f61..37935f1c1 100644
    return { body, vx: v[0], vz: v[2], done: landed };
  }
 diff --git a/waterfront/suspension.mjs b/waterfront/suspension.mjs
-index 165bec81c..8638d66c5 100644
+index 27f5a6d08..5a0f1f7ba 100644
 --- a/waterfront/suspension.mjs
 +++ b/waterfront/suspension.mjs
 @@ -287,12 +287,12 @@ const onWheels = (angle) => Math.abs(angle - 2 * Math.PI * Math.round(angle / (2
