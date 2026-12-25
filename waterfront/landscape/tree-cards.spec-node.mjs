@@ -88,11 +88,14 @@ test('soft street trees: pictures stand from the first frame, then the models fa
   layer.dispose();
 });
 
-test('two levels share every pixel of a tree between them', () => {
+test('the levels of a tree cover every pixel between them, with one level always whole', () => {
   const rings = new DetailRings(); rings.hero.value = 40; rings.near.value = 110;
   for (const d of [0, 33, 36, 39.9, 60, 95, 109, 111, 900]) {
     const [a, b] = rings.inner.share(d), [c, e] = rings.middle.share(d), [f, g] = rings.outer.share(d);
-    assert.deepEqual([a, b, e, g], [0, c, f, 1], 'at ' + d);
+    // (they overlap while they change: with the pixels shared out, the sky showed through the leaves)
+    assert.deepEqual([a, g], [0, 1], 'at ' + d);
+    assert.ok(c <= b && f <= e, `a hole at ${d}: ${[a, b, c, e, f, g]}`);
+    assert.ok([[a, b], [c, e], [f, g]].some(([from, to]) => from === 0 && to === 1), `no whole level at ${d}`);
     assert.ok(c >= a && e >= c);
   }
 });
