@@ -7,6 +7,7 @@ import { wheelRollSpeed, wheelSteer } from '../tire-feedback.mjs';
 import { wheelTravel } from '../driving-pose.mjs';
 import { createCaster } from './caster.js';
 import { coatMaterial, glowOf, oneShape } from './one-shape.js';
+import { bend, putDents, roomForDents } from './dents.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import playerUrl from './car/foschia-spider.glb?url';
 import driverUrl from './car/foschia-driver.glb?url';
@@ -63,10 +64,10 @@ export async function createPlayerCar({ scene, renderer }, { url = playerUrl, dr
     return { hub, node, y: hub.position.y, front: id[0] === 'F', radius: node.userData.radius ?? .34, roll: 0 };
   });
   // 26 meshes, 13 draws: the parts of the body without a picture are one shape (one-shape.js), and so are those of the
-  // steering wheel; the two wheels of an axle are drawn together, the right one turned round.
+  // steering wheel; the two wheels of an axle are drawn together, the right one turned round. What a hit bends has dents (dents.js).
   const coat = coatMaterial(), plain = (o) => o.isMesh && !o.material.map && !o.material.transparent, half = new T.Matrix4().makeRotationY(Math.PI), m = new T.Matrix4();
   const drawn = (geometry, material, count, parent) => { const mesh = new T.InstancedMesh(geometry, material, count); mesh.name = 'player-car:' + material.name; mesh.frustumCulled = false; for (let i = 0; i < count; i++) mesh.setMatrixAt(i, m.identity()); parent.add(mesh); return mesh; };
-  let brakes = 0; // (the wide cells of the tail light shine only while the car brakes; the thin bar above them is always on)
+  const bent = []; let brakes = 0; // (the wide cells of the tail light shine only while the car brakes; the thin bar above them is always on)
   const within = (node) => { // the parts of one node: [{ geometry, material, at }], and nothing of its own children's children that moves
     node.updateMatrixWorld(true); const back = node.matrixWorld.clone().invert(), parts = [];
     for (const o of node.isMesh ? [node, ...node.children] : node.children) if (o.isMesh) parts.push({ mesh: o, geometry: o.geometry, material: o.material, at: new T.Matrix4().multiplyMatrices(back, o.matrixWorld) });
@@ -76,11 +77,14 @@ export async function createPlayerCar({ scene, renderer }, { url = playerUrl, dr
     const node = model.getObjectByName(name), parts = node ? within(node).filter((it) => plain(it.mesh)) : [];
     if (parts.length < 2) continue;
     for (const { mesh, material } of parts) { if (/^light_stop/.test(material.name)) brakes = glowOf({ color: material.color, emissive: material.emissive, emissiveIntensity: 2.4 }); mesh.removeFromParent(); }
-    drawn(oneShape(parts), coat, 1, node);
+    const mesh = roomForDents(drawn(oneShape(parts), coat, 1, node)); if (name === 'body') bent.push(mesh);
+  }
+  for (const o of [...model.getObjectByName('body').children]) if (o.isMesh && /^(paint|plate)$/.test(o.material.name)) {
+    const mesh = roomForDents(drawn(o.geometry, bend(o.material, { paint: o.material.name === 'paint' }), 1, o.parent)); mesh.setMatrixAt(0, o.matrix); bent.push(mesh); o.removeFromParent();
   }
   const axles = AXLES.map((pair) => pair.map((i) => wheels[i])).filter(([l, r]) => l && r).map((pair) => {
     const [parts] = pair.map(({ node }) => { const all = within(node); for (const { mesh } of all) mesh.removeFromParent(); return all; }), solid = parts.filter((it) => plain(it.mesh)), rest = parts.filter((it) => !plain(it.mesh));
-    return { pair, meshes: [...(solid.length ? [drawn(oneShape(solid), coat, 2, body)] : []), ...rest.map((it) => drawn(it.geometry, it.material, 2, body))] };
+    return { pair, meshes: [...(solid.length ? [roomForDents(drawn(oneShape(solid), coat, 2, body))] : []), ...rest.map((it) => drawn(it.geometry, it.material, 2, body))] };
   });
   for (const { meshes } of axles) for (const mesh of meshes) mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
   body.traverse((o) => {
@@ -95,7 +99,11 @@ export async function createPlayerCar({ scene, renderer }, { url = playerUrl, dr
   const wheel = model.getObjectByName('steering_wheel'), head = body.getObjectByName('driver_head'), arch = new T.Vector3();
   const perSteer = (wheel?.userData.radPerSteer ?? -.75) * (head ? .2 : 1);
   return {
-    chassis, body, model, shadow,
+    chassis, body, model, shadow, coat,
+    /** The color of its paint. */
+    paint: bent.find((it) => it.material.name === 'paint').material.color,
+    /** Its dents from now on: what crash.dents gives. */
+    dents(list) { for (const mesh of bent) putDents(mesh, 0, list); },
     /** The car at pose c with its springs (as vehicle.js does it for the full game's cars). */
     place(c, springs, dt, braking = false) {
       coat.braking.value = braking ? brakes : 0;

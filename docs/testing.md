@@ -519,6 +519,30 @@ job again. A line that names no file, or gives no reason, does not count.
 
 It reads code and does not run it: a list of cases that comes from another file or from data can shrink unseen.
 
+## The work of a frame: no change makes the game slower unseen
+
+GitHub's machines have no graphics chip, so `scripts/qa/waterfront/frame-work.mjs` counts what a frame asks for:
+draw calls, triangles, shader programs, texture memory and script time. It opens main's build and the change's build
+on the same machine, puts the car at five fixed places (Ferry Building, Pier 39, Marina Boulevard, Market Street,
+Golden Gate Park) and at the start of a race with its full field, holds the game's clock while the city loads, and
+counts 60 frames at each. The draw calls are counted and left out, so a frame takes 50 ms and not seconds. Two runs of
+the same build give the same draw calls and triangles; texture memory differs by up to 2 percent.
+
+It runs in the "Waterfront release" check of a pull request that changes something drawn; for others it says that
+nothing drawn has changed. It stops a change when a count grows by more than 5 percent at one place (script time:
+over all places), when a shader program is compiled after a place has settled, or when a new page error appears. What
+it finds it measures a second time, and only what shows again counts.
+
+A grown count passes with a reason in the pull request's text, one line for each count:
+
+```
+## Slower on purpose
+
+- triangles: the piers have real roofs now, 60 fps on the Mac as before
+```
+
+The frame rate itself comes from a Mac: write the numbers before and after under `## Frame rate on the Mac`.
+
 ## Merging: the tests-passed status
 
 Main's branch protection requires one status, `tests-passed`. Two things post it, and either
