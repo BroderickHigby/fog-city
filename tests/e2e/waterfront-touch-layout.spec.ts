@@ -854,6 +854,31 @@ test("a fare shift's box, Dax's challenge and the end of a fare lie on no touch 
     expect(await card.evaluate(covers), `${width} × ${height}: Dax's card lies on these`).toEqual([]);
     expect(await card.evaluate(el => el.scrollHeight - el.clientHeight), `${width} × ${height}: the card cuts off its words`).toBe(0);
     await card.evaluate((el: HTMLElement) => { el.hidden = true; });
+    // The end of a shift, and the longest line of the tutorial: not on a button of the drive.
+    for (const id of ["shift-stand-in", "sticky-coach"]) {
+      await page.evaluate(id => {
+        const el = document.createElement("div");
+        el.id = id;
+        if (id === "sticky-coach") el.textContent = "Fort Point before the clock runs out";
+        else {
+          el.className = "sticky-card";
+          el.dataset.kind = "sticky-shift-card";
+          el.innerHTML = '<small>5 fares · 5:01</small><h2>Shift total $1,234<span class="best">New best!</span></h2><div class="fares">$156 ×2  ·  $160 ×2  ·  $252 ×3  ·  $340 ×4  ·  $326 ×5</div><div class="choices"><button class="go">Again</button><button>Race</button><button>Drive free</button></div>';
+        }
+        document.getElementById("sticky-layer")!.append(el);
+      }, id);
+      const piece = page.locator("#" + id);
+      await expectInsideSafeArea(piece, { left, right: width - right, top, bottom: height - bottom });
+      const on = await piece.evaluate((el: HTMLElement) => {
+        const a = el.getBoundingClientRect();
+        return [...document.querySelectorAll<HTMLElement>("#touch input, #touch button, #touch-interact, #hud nav button")].filter(other => {
+          const b = other.getBoundingClientRect();
+          return b.width > 0 && getComputedStyle(other).visibility !== "hidden" && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        }).map(other => other.id || other.textContent!.trim());
+      });
+      expect.soft(on, `${width} × ${height}: ${id} lies on these buttons`).toEqual([]);
+      await piece.evaluate(el => el.remove());
+    }
     // The end of a fare: the tip, then the stars, then "Next fare" in the tip's place.
     const before = await words("Fare paid · $14.59 of $18.59", "My grandma takes corners better. She walks.");
     await signs.evaluateAll(all => { for (const el of all) el.classList.add("on"); });
@@ -1236,7 +1261,7 @@ test.describe("keyboard and mouse", () => {
     expect(menu.guide).toEqual(["Driving", "Fares & races", "On foot", "Camera & sound", "Controller", "Controller menu"]);
   });
 
-  test("driving actions stay off the desktop HUD even in a narrow window", async ({ page }) => {
+  test("touch actions stay off the desktop HUD even in a narrow window, and the fare button stays on", async ({ page }) => {
     await page.route("**/waterfront/main.js*", route =>
       route.fulfill({ contentType: "text/javascript", body: "" }));
     await page.goto("/waterfront/");
@@ -1250,9 +1275,11 @@ test.describe("keyboard and mouse", () => {
     });
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 844 });
-      for (const id of ["touch", "touch-interact", "race-start", "hail"]) {
+      for (const id of ["touch", "touch-interact", "race-start"]) {
         await expect(page.locator(`#${id}`)).toBeHidden();
       }
+      // (the only words on a computer that say how to find a fare: "Find a fare · E", under the map)
+      await expect(page.locator("#hail")).toBeVisible();
       await expect(page.locator("#map")).toBeVisible();
     }
   });
