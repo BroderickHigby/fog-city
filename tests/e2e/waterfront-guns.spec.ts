@@ -34,7 +34,7 @@ test("1 pulls a gun, everyone near turns into a robot and attacks, shots break t
   await page.keyboard.press("1");
   await expect.poll(async () => (await guns(page))!.gun).toBe("pistol");
   await expect(page.locator("#gun-box")).toBeVisible();
-  await expect(page.locator("#gun-hint")).toBeHidden();
+  await expect(page.locator("#gun-hint"), "until they have put one away, the player is told how").toHaveText("1Put it away");
 
   // The city map over the game: a gun holds the mouse, and with the mouse held no button of the map can be pressed.
   // So the open map gets the mouse back, and the gun keys do nothing there.
