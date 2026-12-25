@@ -55,28 +55,28 @@ export function pedalAt(x, y, was = null, middle = 'gas') {
   return at >= split && at < POD.brake ? 'brake' : at >= POD.boost && at < split ? 'shift' : middle;
 }
 
-const NONE = Object.freeze({ mode: null, side: 0, aim: 0, left: 0, wheel: 1, quick: false }), DRIFTS = new Set(['drift']), GAS = new Set(['gas']), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const NONE = Object.freeze({ mode: null, side: 0, aim: 0, left: 0, wheel: 1, top: 0 }), DRIFTS = new Set(['drift']), GAS = new Set(['gas']), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 export const createPedals = () => ({ steer: 0, throttle: 0, brake: 0, still: 0, ...NONE });
 
 /** What the brake button does now. mode: 'slide', 'out' (after a slide), 'keep' (slow enough for the corner ahead) or null: it brakes. */
 function brakeButton(state, speed, corner, dt) {
-  const { mode, side, aim } = state, P = PEDALS, quick = state.quick || speed > P.fast; // (the finger came down at speed)
-  if (mode === 'slide') return speed > P.slow && corner && wrap(aim - corner.way) * side > P.turned ? { ...NONE, mode, side, aim } : { ...NONE, mode: 'out', left: P.out };
-  if (mode === 'out' && state.left > dt) return { ...NONE, mode, left: state.left - dt };
-  if (!corner?.angle) return { ...NONE, quick };
-  if (speed <= P.slow) return { ...NONE, quick, mode: quick && Math.abs(corner.at) < P.near ? 'keep' : null };
+  const { mode, side, aim } = state, P = PEDALS, top = Math.max(state.top, speed), quick = top > P.fast; // (`top`: the speed at which the finger came down)
+  if (mode === 'slide') return speed > P.slow && corner && wrap(aim - corner.way) * side > P.turned ? { ...NONE, top, mode, side, aim } : { ...NONE, top, mode: 'out', left: P.out };
+  if (mode === 'out' && state.left > dt) return { ...NONE, top, mode, left: state.left - dt };
+  if (!corner?.angle) return { ...NONE, top };
+  if (speed <= P.slow) return { ...NONE, top, mode: quick && Math.abs(corner.at) < P.near ? 'keep' : null };
   const over = speed - corner.most, into = Math.sign(state.steer), here = speed * speed / P.grip * Math.tan(Math.min(1.2, Math.abs(corner.angle) / 2)) + speed * P.lag;
-  if (speed > P.fast && Math.abs(state.steer) > P.wheel && into * corner.angle > P.bend && corner.at < here && over < (corner.at < 4 ? P.late : P.over)) return { ...NONE, mode: 'slide', side: into, aim: corner.aim };
+  if (speed > P.fast && Math.abs(state.steer) > P.wheel && into * corner.angle > P.bend && corner.at < here && over < (corner.at < 4 ? P.late : P.over)) return { ...NONE, top, mode: 'slide', side: into, aim: corner.aim };
   const wheel = corner.at > here ? Math.max(0, Math.min(1, 2 - wrap(corner.way - corner.street) * Math.sign(corner.angle) / P.early)) : 1; // (its share of the steering into the corner)
-  return { ...NONE, quick, side: Math.sign(corner.angle), wheel, mode: over <= 0 && corner.at > -4 ? 'keep' : null };
+  return { ...NONE, top, side: Math.sign(corner.angle), wheel, mode: over <= 0 && (corner.end ?? corner.at) > -4 ? 'keep' : null };
 }
 
 /**
  * One tick. `wheel`: the steering that the other thumb asks for, -1 to 1; `held`: the names of the pedals under a finger; `corner`:
- * () => cornerAt(…) (help.mjs), asked for only with the brake button. Returns { input, state }.
+ * (top) => cornerAt(…, top) (help.mjs), asked for only with the brake button. Returns { input, state }.
  */
 export function stepPedals(state, wheel, held, speed, dt, { auto = false, corner = null } = {}) {
-  const braking = held.has('brake'), button = braking ? brakeButton(state, speed, corner?.() ?? null, dt) : NONE, { mode } = button;
+  const braking = held.has('brake'), button = braking ? brakeButton(state, speed, corner?.(Math.max(state.top, speed)) ?? null, dt) : NONE, { mode } = button;
   const { steer, throttle, brake, drift, boost } = touchDrivingInput(state, wheel * button.side > 0 ? wheel * button.wheel : wheel, mode === 'slide' ? DRIFTS : mode ? GAS : held, speed, dt, true, true);
   const input = { steer, throttle, brake, drift, boost };
   let still = 0;

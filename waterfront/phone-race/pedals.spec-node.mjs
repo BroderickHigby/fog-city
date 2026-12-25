@@ -17,7 +17,7 @@ function drive(held, { auto = false, seconds = 6, cars = 6, wheel = null, until 
   const it = createPhoneRace(data, { cars }), rows = []; let pedals = createPedals();
   it.start(); while (it.phase === 'count') it.step({ throttle: 0, brake: 1, steer: 0 });
   for (let i = 0; i < seconds * HZ && !until(it); i++) {
-    const got = stepPedals(pedals, wheel?.(it) ?? it.autopilot({ boost: false }).steer, new Set(held(it)), it.car.speed, DT, { auto, corner: () => cornerAt(it.course.route, it.progress.s, it.car) }); pedals = got.state;
+    const got = stepPedals(pedals, wheel?.(it) ?? it.autopilot({ boost: false }).steer, new Set(held(it)), it.car.speed, DT, { auto, corner: (top) => cornerAt(it.course.route, it.progress.s, it.car, top) }); pedals = got.state;
     const input = auto ? helpHands(got.input, it.course.route, it.car, it.progress.s) : got.input;
     it.step(input); rows.push({ t: (i + 1) * DT, speed: it.car.speed, all: Math.hypot(it.car.speed, it.car.lateral), s: it.progress.s, input }); // (all: with its slide to the side)
   }

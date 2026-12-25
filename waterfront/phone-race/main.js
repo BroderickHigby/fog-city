@@ -172,7 +172,7 @@ async function boot() {
   Object.assign(follow.rig, PLAYER_RIG);
   const sprung = createBodyFilter();
   const fx = follow.race = { on: 0, drift: 0, swing: 0, kick: 0, fov: 0, shake: 0, slide: 0, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, seconds: 0 };
-  const gas = createGas(local), next = createNext(), controls = createControls({ steer: $('steer'), hands: $('hands'), gas, corner: () => cornerAt(race.course.route, race.progress.s, race.car) }), brakes = document.querySelector('#hands .brake'); let buzz = createBuzz({ on: !drives });
+  const gas = createGas(local), next = createNext(), controls = createControls({ steer: $('steer'), hands: $('hands'), gas, corner: (top) => cornerAt(race.course.route, race.progress.s, race.car, top) }), brakes = document.querySelector('#hands .brake'); let buzz = createBuzz({ on: !drives });
   const setGas = (auto) => { gas.auto = auto; showGas(); }, showGas = () => { document.body.dataset.gas = gas.auto ? 'auto' : 'own'; $('auto').setAttribute('aria-checked', String(gas.auto)); };
   showGas();
 

@@ -219,23 +219,23 @@ export function daxCircles(d, key, height) {
 
 // ---------------------------------------------------------------------------- the path ahead
 
-// (the walls along the route do not move: one answer per metre and quarter metre, per route and world)
-const WALLS = new WeakMap();
+// The walls along the route do not move: one answer for each metre and quarter metre, per route and world. A byte for each place up
+// to 16 m beside the route, made once: a Map of them grew by some MB in a row of races.
+const WALLS = new WeakMap(), BESIDE = 64, ROW = 2 * BESIDE + 1, ENDS = 64;
 function wallAt(world, route, s, off) {
   if (!world) return false;
+  const m = Math.round(s), q = Math.round(off * 4), i = (m + ENDS) * ROW + q + BESIDE;
   let byWorld = WALLS.get(route);
-  if (!byWorld) { byWorld = new WeakMap(); WALLS.set(route, byWorld); }
-  let m = byWorld.get(world);
-  if (!m) { m = new Map(); byWorld.set(world, m); }
-  const key = Math.round(s) * 512 + Math.round(off * 4) + 256;
-  let v = m.get(key);
-  if (v === undefined) {
-    const p = route.at(Math.round(s), Math.round(off * 4) / 4);
-    // (half his width and a margin for the swing of his line at speed)
-    v = circleBlocked(world, p.x, p.z, CAR.halfWidth + DAX_DRIVE.path.wall);
-    m.set(key, v);
-  }
-  return v;
+  if (!byWorld) WALLS.set(route, byWorld = new WeakMap());
+  let known = byWorld.get(world);
+  if (!known) byWorld.set(world, known = new Uint8Array((Math.ceil(route.length) + 2 * ENDS) * ROW));
+  const kept = Math.abs(q) <= BESIDE && i >= 0 && i < known.length;
+  if (kept && known[i]) return known[i] === 2;
+  const p = route.at(m, q / 4);
+  // (half his width and a margin for the swing of his line at speed)
+  const wall = circleBlocked(world, p.x, p.z, CAR.halfWidth + DAX_DRIVE.path.wall);
+  if (kept) known[i] = wall ? 2 : 1;
+  return wall;
 }
 
 /**

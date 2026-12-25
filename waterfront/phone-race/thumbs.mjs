@@ -47,7 +47,7 @@ export function createThumb(kind, it, seed = 1) {
     }
     const straight = !corner && Math.abs(seen[0]) < .25 && v > 20; ready = K.boosts !== null && straight && it.boost.pips > 0 ? ready + DT : 0;
     if (ready > K.boosts) { held = 'shift'; if (it.boost.firing) ready = 0; }
-    const got = stepPedals(pedals, wheel, new Set([held]), car.speed, DT, { corner: () => cornerAt(route, s, car) }); pedals = got.state;
+    const got = stepPedals(pedals, wheel, new Set([held]), car.speed, DT, { corner: (top) => cornerAt(route, s, car, top) }); pedals = got.state;
     it.step(got.input); return got.input;
   }
   return { step };

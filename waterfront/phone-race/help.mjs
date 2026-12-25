@@ -35,20 +35,22 @@ export function speedFor(route, s, v, grip = HELP.grip, H = HELP) {
 }
 
 /**
- * The corner ahead of a car at metre `s`, for the brake button (pedals.mjs): `at`, the metres to its middle; `angle`, how far the
- * street turns there (rad, to the right more than 0; 0: no corner within reach that the car has to slow down for); `most`, the
- * speed at which it can slide round it; `street` and `aim`, the directions of the street here and of the next one; `way`, the direction the car goes in now.
+ * The corner ahead of a car at metre `s`, for the brake button (pedals.mjs): `at`, the metres to its middle; `end`, to its last tight
+ * place (the same metre in a square corner, up to 24 m farther in a long bend); `angle`, how far the street turns there (rad, to the right
+ * more than 0; 0: no corner within reach that the car has to slow down for); `most`, the speed at which it can slide round it; `street` and
+ * `aim`, the directions of the street here and of the next one; `way`, the direction the car goes in now. `top`: the speed at which the
+ * finger came down. A long bend is a corner for a car that comes in at 125 mph, and it still is one when the car has slowed down for it.
  */
-export function cornerAt(route, s, car, H = HELP) {
+export function cornerAt(route, s, car, top = 0, H = HELP) {
   const v = Math.hypot(car.speed, car.lateral ?? 0), far = v * v / (2 * H.hard) + H.more, way = car.heading + Math.atan2(car.lateral ?? 0, car.speed), street = route.at(s + 4).heading;
-  let bend = H.slide / Math.max(24, v) ** 2, from = Infinity, to = 0; // (the tightest place, and where it begins and ends)
+  let bend = H.slide / Math.max(24, v, top) ** 2, from = Infinity, to = 0; // (the tightest place, and where it begins and ends)
   for (let d = -H.behind; d <= Math.min(far, from + 2 * H.window); d += 3) {
     const b = bendAt(route, s + d, H);
     if (b > bend * 1.05) { bend = b; from = to = d; } else if (from < Infinity && b > bend * .95) to = d;
   }
-  if (from === Infinity) return { at: Infinity, angle: 0, most: Infinity, aim: way, way, street };
+  if (from === Infinity) return { at: Infinity, end: Infinity, angle: 0, most: Infinity, aim: way, way, street };
   const at = (from + to) / 2, aim = route.at(s + at + H.around).heading;
-  return { at, angle: wrap(aim - route.at(s + at - H.around).heading), most: Math.sqrt(H.slide / bend), aim, way, street };
+  return { at, end: Math.max(at, to - H.window / 2), angle: wrap(aim - route.at(s + at - H.around).heading), most: Math.sqrt(H.slide / bend), aim, way, street };
 }
 
 /** Is it time for the brake button? (The control lights it up. The player is the one who brakes.) */

@@ -31,7 +31,7 @@ function drawPod(pod, page) {
   return parts;
 }
 
-/** `gas`: who gives gas (createGas in pedals.mjs); `corner`: () => cornerAt(…), for the brake button. */
+/** `gas`: who gives gas (createGas in pedals.mjs); `corner`: (top) => cornerAt(…), for the brake button. */
 export function createControls({ steer, hands, gas, corner = null, page = document }) {
   const held = {}, fingers = new Map(), pod = hands.querySelector('svg'), parts = drawPod(pod, page);
   let thumb = null, wanted = 0, pedals = createPedals(), keys = createRaceKeysState(), hand = 'touch';

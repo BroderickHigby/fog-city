@@ -7,8 +7,11 @@ import { oneStreet, straightened } from '../../../scripts/assets/phone-boulevard
 import { offTheRoad } from '../../../scripts/assets/phone-street/off-the-road.mjs';
 import { circleBlocked } from '../../../src/sim/world.ts';
 import { bends } from '../easy-line.mjs';
-import { createPhoneRace, DT } from '../race.mjs';
+import { cornerAt } from '../help.mjs';
+import { createPedals, stepPedals } from '../pedals.mjs';
+import { createPhoneRace, DT, HZ } from '../race.mjs';
 import { createRails, railedWorld } from '../rails.mjs';
+import { createThumb, THUMBS } from '../thumbs.mjs';
 
 const { race, data } = readCourse(COURSES.gate), game = createPhoneRace(data, { seed: 1 }), { route, start, finish } = game.course, turned = (c) => Math.round(c.turn * 180 / Math.PI);
 const roads = JSON.parse(fs.readFileSync(new URL('../../../public/tiles/sf/roads.json', import.meta.url)));
@@ -61,6 +64,35 @@ test('a good driver is at the line in under two minutes, both ways, and nobody i
     for (; game.phase !== 'done' && t < 200; t += DT) { game.step(game.autopilot()); put += game.events.filter((e) => e.type === 'back').length; }
     assert.ok(game.phase === 'done' && game.seconds < 120, `${back ? 'back' : 'there'}: ${game.seconds.toFixed(1)} s`);
     assert.equal(put, 0); assert.ok(game.place <= 3, `${game.place}`);
+  }
+});
+
+// The long bend at Crissy Field, to metre 2,700, with a radius of 80 m: at 125 mph a car cannot stay on it, at 80 it can. (Behind it
+// the street is straight, and there a held brake button is a brake.)
+test('in the long bend the brake button brakes to the speed of the bend and drives on round it', () => {
+  const MPH = 1 / 2.236936;
+  for (const from of [2440, 2500, 2560, 2620]) {
+    const it = createPhoneRace(data, { seed: 2, cars: 1 }), rows = []; let pedals = createPedals(); it.grid(2, false); it.start();
+    for (let t = 0; t < 90 * HZ && it.progress.s < 2690; t++) {
+      const { s } = it.progress, held = it.phase === 'race' && s > from ? 'brake' : 'gas'; // (the finger comes down at `from` and stays)
+      const got = stepPedals(pedals, it.autopilot({ boost: false, lateral: 15 }).steer, new Set([held]), it.car.speed, DT, { corner: (top) => cornerAt(it.course.route, s, it.car, top) }); pedals = got.state; it.step(got.input);
+      if (s > from) rows.push(Math.hypot(it.car.speed, it.car.lateral));
+    }
+    assert.ok(it.progress.s >= 2690, `pressed at metre ${from} it stands at metre ${it.progress.s.toFixed(0)}`);
+    assert.ok(Math.min(...rows) > 55 * MPH, `pressed at metre ${from}: not slower than ${(Math.min(...rows) / MPH).toFixed(0)} mph`);
+  }
+});
+
+for (const kind of Object.keys(THUMBS)) test(`a thumb of the kind "${kind}" comes to the line both ways, and stands nowhere`, () => {
+  const parked = JSON.parse(fs.readFileSync(new URL('./looks/parked.json', import.meta.url))).rows;
+  for (const back of [false, true]) {
+    const it = createPhoneRace(data, { seed: 5, cars: 6, parked }); it.grid(5, back); const thumb = createThumb(kind, it, 5); it.start(); let still = 0, longest = 0, where = 0;
+    for (let t = 0; t < 180 * HZ && it.phase !== 'done'; t++) {
+      thumb.step(); if (it.phase !== 'race' || it.seconds < 5) continue;
+      still = Math.hypot(it.car.speed, it.car.lateral) < 4 ? still + DT : 0; if (still > longest) { longest = still; where = it.progress.s; }
+    }
+    const what = `${kind}, ${back ? 'back' : 'there'}: `; assert.equal(it.phase, 'done', `${what}at metre ${it.progress.s.toFixed(0)} after three minutes`);
+    assert.ok(longest < 3.5, `${what}it stood ${longest.toFixed(1)} s near metre ${where.toFixed(0)}`);
   }
 });
 
