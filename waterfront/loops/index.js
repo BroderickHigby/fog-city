@@ -18,6 +18,7 @@
 //   cold-chain/      deliveries kept in their temperature band: a sourdough starter, a pallet of hot AI chips
 //   mixer/           a foggy investor mixer to slip out of without being cornered
 //   wild/            big wild surprises in one place each (the T. rex of the bison paddock)
+//   silly/           small silly things on every street: gnomes, balloons, hot air balloons, the Sasquatch in other woods
 //   hud-notes/       the one queue all of them speak through
 //
 // Each module: attachX(ctx) returns { frame?(f), info?(), summary?(), sections? } or null.
@@ -95,6 +96,7 @@ import { attachAngel } from '../angel/index.js';
 import { attachColdChain } from '../cold-chain/index.js';
 import { attachMixer } from '../mixer/index.js';
 import { attachWild } from '../wild/index.js';
+import { attachSilly } from '../silly/index.js';
 
 const MODULES = Object.freeze([
   ['career', attachCareer], ['gigs', attachGigs], ['flow', attachFlow], ['streets', attachStreets], ['relics', attachRelics],
@@ -108,7 +110,7 @@ const MODULES = Object.freeze([
   // (the two activities: cold chain deliveries by car, out of the foggy mixer on foot)
   ['coldchain', attachColdChain], ['mixer', attachMixer],
   // (the T. rex and its like: they live in the city and are loaded when the player is near)
-  ['wild', attachWild],
+  ['wild', attachWild], ['silly', attachSilly],
 ]);
 /** A module is switched off after this many frames that threw. */
 const MAX_FAULTS = 3;
