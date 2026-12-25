@@ -59,7 +59,8 @@ export function levelTile(tile, shipped = null) {
   // The shore stays where the survey's own cells have it: a sample between two cells is water if either is, and
   // surveyedWater says where such a sample's surroundings are land.
   const cell = (v, v0, most) => Math.min(most - 1, Math.max(0, Math.floor((v - v0) / ground.cellSizeM + .5)));
-  if (ground.water) {
+  // (a tile without water needs neither: every height the game asks for would call the function)
+  if (ground.water?.some(wet => wet === 1)) {
     lazy(field, 'water', () => {
       const out = new Uint8Array(n * n), wet = (i, k) => ground.water[k * ground.nx + i] === 1, most = ground.nx - 1;
       const lo = i => Math.min(most, Math.ceil(i / step - .5)), hi = i => Math.min(most, Math.floor(i / step + .5));
@@ -67,7 +68,10 @@ export function levelTile(tile, shipped = null) {
       return out;
     });
     field.surveyedWater = (x, z) => ground.surveyedWater?.(x, z) ?? (ground.water[cell(z, ground.z0, ground.nz) * ground.nx + cell(x, ground.x0, ground.nx)] === 1 ? null : false);
-  } else if (ground.surveyedWater) field.surveyedWater = ground.surveyedWater;
+  } else {
+    if (ground.water) field.water = new Uint8Array(0);
+    if (ground.surveyedWater) field.surveyedWater = ground.surveyedWater;
+  }
   const source = { original };
   lazy(source, 'changed', () => {
     const changed = new Set(), cells = original.nx - 1, per = original.cellSizeM / M, h = field.heights;
