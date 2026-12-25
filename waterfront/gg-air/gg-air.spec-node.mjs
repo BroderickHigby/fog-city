@@ -25,6 +25,33 @@ test('stream lead: none near the ground, toward the view and at most 1.5 km in t
   assert.ok(air.x < 0 && air.z < 0, 'leads north-west, where the camera looks');
 });
 
+test('stream lead: none for somebody on a hill, however high the hill (issue 492)', () => {
+  // The top of Twin Peaks is 254 m above the sea. A car's camera there is 4 m above the ground: nobody flies.
+  const hill = () => 254, look = [-3663, 100, 4071];
+  assert.deepEqual(airStreamLead(camera([-4663, 258, 4571], look), hill), { x: 0, z: 0 });
+  assert.deepEqual(airStreamLead(camera([-4663, 284, 4571], look), hill), { x: 0, z: 0 }, 'nor in a jump, or over a steep slope');
+  // In the air over the same hill the streets ahead stream as they do over the bay.
+  const high = camera([-4663, 700, 4571], look), lead = airStreamLead(high, hill);
+  assert.deepEqual(lead, airStreamLead(high));
+  assert.ok(Math.hypot(lead.x, lead.z) > 600, `${Math.hypot(lead.x, lead.z).toFixed(0)} m`);
+  // Between the two it grows with the height above the ground, with no jump.
+  let was = 0;
+  for (let y = 284; y <= 384; y += 2) {
+    const at = airStreamLead(camera([-4663, y, 4571], look), hill), d = Math.hypot(at.x, at.z);
+    assert.ok(d >= was && d - was < 60, `${y} m: ${was.toFixed(0)} to ${d.toFixed(0)} m`);
+    was = d;
+  }
+});
+
+test('stream lead: the ground is asked for only when a camera is high above the sea', () => {
+  let asked = 0;
+  const ground = () => { asked++; return 0; };
+  airStreamLead(camera([0, 6, 0], [100, 5, 0]), ground);
+  assert.equal(asked, 0);
+  airStreamLead(camera([-6450, 800, -1050], [-7450, 60, -2450]), ground);
+  assert.equal(asked, 1);
+});
+
 /** A stand-in for the span GLB's deck node: an asphalt slab with a crown, along -z. */
 function fakeDeck() {
   const deck = new THREE.Group(); deck.name = 'deck';

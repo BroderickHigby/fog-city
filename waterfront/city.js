@@ -745,7 +745,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       focus.lastX = x; focus.lastZ = z;
       const leadMax = Number.isFinite(position.leadMax) && position.leadMax > 0 ? position.leadMax : LEAD_MAX_M;
       const lead = Math.min(leadMax, Math.abs(speed) * 2.2) * back;
-      const air0 = airStreamLead(camera); // gg-air: high cameras stream what they look at
+      const air0 = airStreamLead(camera, groundHeight); // gg-air: cameras high in the air stream what they look at
       focus.x = x + focus.dirX * lead + air0.x; focus.z = z + focus.dirZ * lead + air0.z;
       const buildT0 = performance.now();
       streamer.update(focus.x, focus.z, buildMs(expected ? EXPECT_BUILD_BUDGET_MS : BUILD_BUDGET_MS));
