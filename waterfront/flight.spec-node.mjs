@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRig, startAt, profileWorld, DT, HZ } from './physics-eval/rig.mjs';
 import { createDrawn } from './physics-eval/sink.mjs';
+import { makeCar } from '../src/sim/car.ts';
 import { crooked, FLIGHT } from './flight.mjs';
 
 const deg = (a) => a * 180 / Math.PI;
@@ -33,11 +34,11 @@ function jump(world, { v = 30, setup = 'street', steer = 0, seconds = 7 } = {}) 
   return out;
 }
 
-test('a jump never draws the wheels or the floor more than 11 cm into the road, on the flat or on a falling street, for the player and a rival', () => {
+test('a jump never draws the wheels or the floor more than 4 cm into the road, on the flat or on a falling street, for the player and a rival', () => {
   for (const world of [flat, hill]) for (const setup of ['street', 'race', 'rival']) for (const v of [18, 30, 45]) {
     const r = jump(world, { v, setup });
     assert.ok(r.landings.length >= 1 || v < 20, `${setup} ${v} m/s flew`);
-    assert.ok(r.sunk < .11, `${setup} at ${v} m/s: ${(r.sunk * 100).toFixed(1)} cm`);
+    assert.ok(r.sunk < .04, `${setup} at ${v} m/s: ${(r.sunk * 100).toFixed(1)} cm`);
     assert.equal(r.tumbled, false);
   }
 });
@@ -63,4 +64,19 @@ test('the player\'s jump is longer than a rival\'s, and a car that slides off th
 
 test('the same jump twice is the same jump', () => {
   assert.deepEqual(jump(hill, { v: 37 }), jump(hill, { v: 37 }));
+});
+
+test('a car put down on a sloping street stands still from the first tick: its body moves less than 1 cm', () => {
+  const side = profileWorld((z) => .08 * z, { cell: .5, from: -320 });
+  for (const heading of [0, 1.2, -2.4]) for (const setup of ['street', 'race', 'rival']) {
+    const z = -40, rig = createRig({ setup, world: side, car: { ...makeCar(0, z, heading, .08 * z), speed: 0 } });
+    let most = 0;
+    for (let i = 0; i < HZ * 2; i++) {
+      rig.step({});
+      const s = rig.suspension;
+      // (after its first tick, how far the bumpers and the sides rise or fall)
+      most = Math.max(most, Math.abs(s.offset) + Math.abs(2.1 * s.pitch), Math.abs(s.offset) + Math.abs(.82 * s.roll));
+    }
+    assert.ok(most < .01, `${setup}, heading ${heading}: ${(most * 100).toFixed(1)} cm`);
+  }
 });

@@ -1,5 +1,6 @@
 import { CAR } from '../src/sim/car.ts';
 import { crossingBlend } from './soma-streets/crossing.mjs';
+import { sunkIn } from './above-road.mjs';
 import { turn } from './knockables/body.mjs';
 import { ROLL } from './rollover.mjs';
 import { deckSupports, restingSuspension } from './suspension.mjs';
@@ -71,6 +72,10 @@ export function placeVehicle(chassis, body, c, springs, surface, lift, rock) {
     body.position.x = body.position.z = 0;
     body.position.y = p.springs?.offset ?? 0;
     body.rotation.set(p.springs?.pitch ?? 0, 0, p.springs?.roll ?? 0);
+    if (surface?.ground && p.springs && surface.deckAt(c.x, c.z) == null) {
+      chassis.updateMatrix(); body.updateMatrix();
+      chassis.position.y += sunkIn(chassis, body, p.springs, surface.ground, p.y - c.y);
+    }
   }
   return p.springs;
 }

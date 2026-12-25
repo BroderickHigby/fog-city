@@ -50,6 +50,9 @@ const follow = 2 * Math.PI * 3.5;
 const settledTerrain = [0, 0, 0, 0, 0, 0, 0, 0, 0];
 function planeRate(car, before, dt) {
   if (!before || !(dt > 0) || !car.grounded || !before.grounded) return null;
+  // (a car just put down has no grade yet, and gets the street's in its first tick: that is no motion. It rocked every car
+  // on a sloping start grid by an inch and a half.)
+  if (!before.pitch && !before.roll && !before.speed && !before.lateral) return null;
   return [
     clamp((car.y - before.y) / dt, planeLimit[0]),
     clamp((car.pitch - before.pitch) / dt, planeLimit[1]),
