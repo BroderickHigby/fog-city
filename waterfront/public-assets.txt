@@ -120,6 +120,7 @@ models/civilian-car.glb
 models/coit-telegraph-hill.glb
 models/coit-telegraph-hill_far.glb
 models/coit-tower.glb
+models/conservatory-inside.glb
 models/conservatory-of-flowers.glb
 models/conservatory-valley.glb
 models/crowd/dax.glb
