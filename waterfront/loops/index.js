@@ -108,6 +108,7 @@ import { attachAngel } from '../angel/index.js';
 import { attachColdChain } from '../cold-chain/index.js';
 import { attachMixer } from '../mixer/index.js';
 import { attachMissions } from '../missions/index.js';
+import { attachFinish } from '../finish/index.js';
 import { attachStreetEvents } from '../street-events/index.js';
 
 const MODULES = Object.freeze([
@@ -123,6 +124,8 @@ const MODULES = Object.freeze([
   ['coldchain', attachColdChain], ['mixer', attachMixer],
   // (the missions: before the street's own events, which stop for one)
   ['missions', attachMissions],
+  // (the end of a race: the place, the crowd, the confetti)
+  ['finish', attachFinish],
   // (what happens in the street right ahead: last, so that it sees what the others say this frame. `?events=off`: a quiet
   // street, for a test that measures a drive; `?events=<id>`: only that kind)
   ['street', attachStreetEvents],

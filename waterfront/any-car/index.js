@@ -173,7 +173,7 @@ export function createPrompt(container) {
     hide() { el.hidden = true; },
     /** The first time on foot. Once per browser (and once per page when storage is blocked). */
     hint() {
-      if (hintShown || onTouch()) return false;
+      if (hintShown || onTouch() || !el.hidden) return false; // (the prompt names the same button: one at a time)
       hintShown = true;
       try { if (localStorage.getItem('fogcity.anyCarHint')) return false; localStorage.setItem('fogcity.anyCarHint', '1'); } catch { /* storage blocked */ }
       const hint = doc.createElement('div');

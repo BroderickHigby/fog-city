@@ -453,6 +453,8 @@ kbd {
 /* While a Bay FM caption is up, the F prompt and the start hint (any-car) sit above it. */
 body:has(#bayfm-line:not([hidden])) #act-prompt { bottom: 176px; }
 body:has(#bayfm-line:not([hidden])) #act-hint { bottom: 224px; }
+/* The F prompt names the button already: the one-time hint gives way to it. */
+body:has(#act-prompt:not([hidden])) #act-hint { display: none; }
 /* The open menu covers the right side: the one-time hint (any-car) waits under it. */
 body:has(#options:not([hidden])) #act-hint { display: none; }
 /* Phones: the menu and the race course list are dialogs; the F prompt and the hint wait under them. */
@@ -472,7 +474,7 @@ body:has(#race-courses:not([hidden])) #act-hint { display: none; }
 @media (pointer: coarse) and (max-width: 460px) and (orientation: portrait) {
   body #act-prompt, body:has(#bayfm-line:not([hidden])) #act-prompt { bottom: 244px; }
   body #act-hint, body:has(#bayfm-line:not([hidden])) #act-hint { bottom: 336px; max-width: calc(100vw - 32px); }
-  body:has(#act-hint:not(.gone)) #move-prompt { bottom: 516px !important; }
+  body:has(#act-hint) #move-prompt { bottom: 516px !important; }
   /* Start race, Photo and Menu fill the top row: the place name and shift total start under it. */
   #hud > header { top: 62px; }
 }
@@ -481,7 +483,7 @@ nav #race-start { border-color: #d4127a; background: #2a0f1ff0; color: #ffe0f0; 
 nav #race-start:hover:not(:disabled) { background: #4a1535f0; }
 nav #race-start:disabled { opacity: .62; }
 /* While the one-time hint shows, the Space prompt on foot (main.js #move-prompt) sits above it. */
-body:has(#act-hint:not(.gone)) #move-prompt { bottom: 250px; }
+body:has(#act-hint) #move-prompt { bottom: 250px; }
 #perf {
   position: absolute;
   top: 76px;

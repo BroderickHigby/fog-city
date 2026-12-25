@@ -36,6 +36,7 @@ import { thumbHelp } from './thumb-help.mjs';
 import { createStall, stepStall } from './ride-stall.mjs';
 import { fareTip, tipHidden } from './next-tip.mjs';
 import { distanceText } from '../units.mjs';
+import { SHOW_S } from '../finish/look.mjs';
 
 /** Sights named on a ride along (S6) when the taxi passes within `near` m: the opening's and the north shore's. */
 const RIDE_SIGHTS = Object.freeze([
@@ -237,6 +238,8 @@ export function attachSticky(ctx) {
     // the taxi drives on, fares open as on any street. T or the Start race button races again. Neither waits
     // for the board: its answer only adds the best time to the notice, when it comes while the notice shows.)
     leaveRace();
+    await new Promise((done) => setTimeout(done, SHOW_S * 1000)); // (the place has the screen first: finish/)
+    if (get().fare || ['grid', 'countdown', 'racing'].includes(race.info().phase)) { run = runOff(run); return; } // (the player went on already)
     const placeText = ordinal(place) + ' of ' + of;
     // (no rider is given to a player who asked for none, owner, 2026-12-24: "dropping off a passenger as the second game isn't
     // very fun": the getaway starts right here, second-game.mjs. ?loopFare=1 books the loop's old fare to Fort Point. The $1,000 pays once per player, race/opening-prize.mjs, and a
@@ -246,7 +249,7 @@ export function attachSticky(ctx) {
     run = booked || second ? raceDone(run, { place, of, seconds, cents: (r.reward ?? 0) + (r.purse ?? 0) }, runT, second ? 'mission' : 'fare') : runOff(run);
     const line = r.reward ? placeText + ' · ' + runClock(seconds)
       : runClock(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
-    const freeDrive = ctx.touchScreen?.matches ? 'Keep driving' : 'Keep driving · E finds a fare';
+    const freeDrive = 'Keep driving';
     const note = showFinishNote(r.reward ? 'You earned $1,000' : placeText, line,
       booked ? 'Brake · Marina Blvd pickup' : second ? 'Next: a getaway' : freeDrive);
     let rows = [];
@@ -710,9 +713,10 @@ export function attachSticky(ctx) {
       else if (!moodOn) told?.remove();
       return;
     }
-    // (no rider in the car: the arrow and the map say where to go, so only a combo to keep or a move just made is told)
+    // (no rider in the car: the arrow and the map say where to go, so only a move just made is told, with its combo.
+    // A combo alone, "×2", stood there for minutes after a paid fare: issue 488)
     const move = moveNote && now < moveNote.until ? moveNote.text : '';
-    farePanel.replaceChildren(...(m > 1 ? [el('div', { className: 'row' }, el('span', { className: 'combo x' + m, textContent: '×' + m }))] : []),
+    farePanel.replaceChildren(...(m > 1 && move ? [el('div', { className: 'row' }, el('span', { className: 'combo x' + m, textContent: '×' + m }))] : []),
       ...(move ? [el('div', { className: 'moves', textContent: move })] : []));
     farePanel.hidden = !farePanel.childElementCount;
   }

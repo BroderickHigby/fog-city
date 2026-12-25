@@ -19,7 +19,8 @@ import { trackLoads, prioritizeStreet } from './load-time/index.js';
 import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
 import { earlyGrid, earlySound, gridAudio } from './menu-starts/grid.js';
 import { bindStartMenu, fillControlGuide, gunControlsAvailable, keepControlGuide } from './start-menu.js';
-import { withKey } from './key-names.mjs';
+import { EASE_S, easeOff } from './finish/look.mjs';
+import { inHand, padNames, withKey } from './key-names.mjs';
 import { stepPickup } from './pickup-left.mjs';
 import { createDistrictName } from './district-name/index.js';
 import { makeMarinaFare } from './marina-fare.mjs';
@@ -1989,6 +1990,7 @@ async function start() {
     player: () => (walking.player || riding?.tram ? null : { car }), seed: 1,
     people: peopleBy,
     sound: () => (audioContext ? { ctx: audioContext, bus, audible: () => !muted } : null) });
+  if (crowdRobots && promenade) padNames({ Space: 'A' }); // (Y pulls the gun)
   if (crowdRobots && promenade) gunplay = createGunplay({ scene, camera, renderer, canvas: renderer.domElement, hud: $('hud'), crowd: crowdRobots, storage: store,
     // (not in a race, its grid or its countdown, on a streetcar, in the water, while the menu's own runs hold the car, or in a mission
     // that is not played with them)
@@ -2434,6 +2436,14 @@ async function start() {
   let raceKeyState = createRaceKeysState();
   const resetHint = createResetHintView({ parent: $('race-count')?.parentElement ?? document.body, storage: store, onReset: () => recover() }); // (the reset prompt: reset-hint/)
   const tuneNow = () => activeTune(tuneSwitch, race.locked(), race.openingOn() ? 'taxi' : riding?.record?.model?.id ?? ownCar);
+  /** After the line a car that nobody drives brakes by itself (finish/look.mjs); a phone's gas is automatic: there it drives on. */
+  let easeUntil = 0;
+  function afterFinish(input) {
+    if (simTick >= easeUntil || touchDriving || walking.player || riding) return input;
+    const eased = easeOff(input, car.speed);
+    if (eased === input) easeUntil = 0; // (the player drives, or it stands)
+    return eased;
+  }
   function manualInput(pad) {
     const axis = pad?.axes[0] ?? 0;
     const wheel = Math.abs(axis) > 0.1 ? (Math.sign(axis) * (Math.abs(axis) - 0.1)) / 0.9 : 0;
@@ -2499,7 +2509,7 @@ async function start() {
     pos = trackRoute(navigation, car.x, car.z, pos?.s); // (route-progress.mjs: a route that comes back over a street)
     const scripted = cablecarJump?.drive(car); if (scripted) car = scripted.car; // (?trailer=cablecar-jump)
     const pad = currentPad(),
-      manual = scripted?.input ?? manualInput(pad);
+      manual = scripted?.input ?? afterFinish(manualInput(pad));
     const padInMenu = menuPad(pad);
     const walkPad = Boolean(pad?.buttons[1]?.pressed);
     if (padInMenu) { walkPadHeld = walkPad; jumpPadHeld = !!pad?.buttons[gunplay ? 0 : 3]?.pressed; farePadHeld = !!pad?.buttons[2]?.pressed; grabPadHeld = !!pad?.buttons[4]?.pressed; }
@@ -2966,7 +2976,7 @@ async function start() {
     // ("Stop to get out" while driving the taxi says nothing a player needs: the F prompt shows once stopped)
     const idleHint = !walking.player && !riding && !actPrompt.action && actPrompt.label === 'Stop to get out';
     if (navigating || idleHint) actPromptView.hide();
-    else actPromptView.set(actPrompt.label, Boolean(actPrompt.action));
+    else actPromptView.set(inHand(actPrompt.label), Boolean(actPrompt.action));
     const action = $('touch-interact');
     action.hidden = !actPrompt.action;
     // On touch the action is a real button, so it needs only the verb and targeted vehicle.
@@ -2974,11 +2984,11 @@ async function start() {
     if (actPrompt.action && action.textContent !== touchLabel) action.textContent = touchLabel;
     // What Space does on foot right now (jump on, jump down, climb up, let go), above the F prompt.
     const moves = walking.player && !busy ? walking.prompt() : { jump: '', grab: '' };
-    movePromptLabel = [moves.jump, moves.grab].filter(Boolean).join('   ');
+    movePromptLabel = inHand([moves.jump, moves.grab].filter(Boolean).join('   '));
     movePromptView.hidden = !movePromptLabel;
     if (movePromptView.textContent !== movePromptLabel) movePromptView.textContent = movePromptLabel;
     const button = $('walk');
-    const menuLabel = touchScreen.matches ? touchLabel || 'Get out' : actPrompt.label || 'Get out · F';
+    const menuLabel = touchScreen.matches ? touchLabel || 'Get out' : actPrompt.label ? inHand(actPrompt.label) : withKey('Get out', 'F');
     if (button.textContent !== menuLabel) button.textContent = menuLabel;
     button.disabled = !actPrompt.action;
     // (not during the Presidio run or on its results card: sticky/presidio-run.mjs, the first loop teaches driving first)
@@ -3200,7 +3210,7 @@ async function start() {
       if (canLetOut) hailButton.textContent = withKey(dailyOn() ? 'End shift' : fare.phase === 'drop' ? 'Let rider out' : 'Cancel pickup', 'E');
       else hailButton.textContent = touchScreen.matches
         ? (nearby ? 'Pick up rider' : 'Find a fare')
-        : (nearby ? 'Pick up rider  ·  E' : 'Find a fare  ·  E');
+        : withKey(nearby ? 'Pick up rider' : 'Find a fare', 'E');
       const nearRide = nearbyRide();
       // The ride view of a sports car the walker stands beside loads ahead of the E key.
       // On foot within 30 m of a free sports car its ride view loads and warms up too, and beside
@@ -3597,7 +3607,7 @@ async function start() {
     // (for what happens in the street, street-events/: the drawn road's height, what the car throws about, the traffic, the people near a
     // point, and all that stands or moves within 11 m of it: parked cars, walls, people, as circles)
     floor: streetFloor, knocks, traffic, people: point => nearbyObjects(point).filter(o => o.person), standing: point => nearbyObjects(point),
-    act: { letGo, place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
+    act: { letGo, easeOff: () => { easeUntil = simTick + EASE_S * 60; }, place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
       // (missions/: the camera stands at { x, y, z } and looks `to` a point, until it is given back with null; where somebody gets in)
       shot(at) { const was = sceneShot; sceneShot = at; if (was?.to && !at?.to) { chase.high = at?.high ?? 0; chase.near = at?.near ?? 0; chase(car, 0, true); } }, door: () => curbsideDoorPoint(car, promenade?.state.doorMove?.stance ?? BOARD.stance), riderReady: id => cab.boarding.ready(id),
       // (missions/bomb: a gate that makes the car faster, up to `most` m/s, with a boost's fire: only for a car on its wheels, with the player at its wheel)

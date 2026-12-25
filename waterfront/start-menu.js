@@ -1,8 +1,7 @@
 import { garageEntry } from './progress/entry.js';
 import { startAnalytics } from './analytics.mjs';
 import { DEFAULT_START, WATERFRONT_STARTS, pickStart } from './menu-starts/pick.mjs';
-import { onTouch } from './key-names.mjs';
-import { hintDevice } from './race/nos-hint-view.js';
+import { onTouch, padPlugged } from './key-names.mjs';
 import { inApp } from './online-safety/accounts.mjs';
 // The neighborhood selector uses the same mapped starting streets as dispatch.
 export function bindStartMenu({ cityStarts, params, sights }) {
@@ -81,7 +80,7 @@ export function keepControlGuide(fill, target = globalThis) {
 // A touch screen has its controls on the screen, each with its name: there the guide says only what a controller does.
 // The controller's part shows only while one is plugged in (owner, 2026-12-24, at his keyboard: "How do you actually start
 // a race? It says view. That doesn't make sense").
-export function fillControlGuide(container, raceTune, guns = false, pad = hintDevice() === 'pad') {
+export function fillControlGuide(container, raceTune, guns = false, pad = padPlugged()) {
   const layout = [raceTune, guns, onTouch(), pad].join('-');
   if (container.dataset.layout === layout) return;
   container.dataset.layout = layout;
