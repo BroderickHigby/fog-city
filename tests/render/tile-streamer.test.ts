@@ -241,13 +241,17 @@ describe("TileStreamer startup surface readiness", () => {
     expect(streamer.lookSettled()).toBe(true);
     streamer.look({ x: 910, z: 10, radius: 200 });
     streamer.update(10, 10);
+    expect(loads()).toEqual(["near", "west"]); // (the view takes nothing from them: neither the line nor the frame's time)
+    await resolve("near");
+    streamer.update(10, 10);
+    expect(loads()).toEqual(["near", "west"]);
+    await resolve("west");
+    streamer.update(10, 10);
     expect(loads()).toEqual(["near", "west", "below", "beside"]);
     // The player's own streets do not wait for them; who waits for the view asks for it.
-    for (const id of ["near", "west", "below"]) await resolve(id);
-    streamer.update(10, 10);
     expect(streamer.settledWithin(10, 10, 60)).toBe(true);
     expect(streamer.lookSettled()).toBe(false);
-    await resolve("beside");
+    for (const id of ["below", "beside"]) await resolve(id);
     streamer.update(10, 10);
     expect(streamer.lookSettled()).toBe(true);
     expect(streamer.stats()).toMatchObject({ ready: 4, pending: 0 });
@@ -262,12 +266,25 @@ describe("TileStreamer startup surface readiness", () => {
     streamer.dispose();
   });
 
-  it("loads a place chosen on the map before what somebody on a hill looks at (issue 492)", () => {
-    const { streamer, pending } = setup([tile("below", [900, 0, 1000, 100]), tile("there", [5000, 0, 5100, 100]), near], 60);
+  it("loads a place chosen on the map before what somebody on a hill looks at (issue 492)", async () => {
+    const { streamer, pending, resolve } = setup([tile("below", [900, 0, 1000, 100]), tile("there", [5000, 0, 5100, 100]), near], 60);
     streamer.look({ x: 910, z: 10, radius: 60 });
     streamer.expect({ x: 5010, z: 10, radius: 60 });
     streamer.update(10, 10);
+    expect([...pending.keys()]).toEqual(["/startup/near.glb", "/startup/there.glb"]);
+    for (const id of ["near", "there"]) await resolve(id);
+    streamer.update(10, 10);
     expect([...pending.keys()]).toEqual(["/startup/near.glb", "/startup/there.glb", "/startup/below.glb"]);
+    streamer.dispose();
+  });
+
+  it("goes on with what somebody on a hill looks at when a file near them cannot be had (issue 492)", async () => {
+    const { streamer, pending } = setup([tile("below", [900, 0, 1000, 100]), near], 60);
+    streamer.look({ x: 910, z: 10, radius: 60 });
+    streamer.update(10, 10);
+    await quietly(async () => { pending.get("/startup/near.glb")!.reject(new Error("no tile and no fallback")); await Promise.resolve(); });
+    streamer.update(10, 10);
+    expect([...pending.keys()]).toEqual(["/startup/near.glb", "/startup/below.glb"]);
     streamer.dispose();
   });
 

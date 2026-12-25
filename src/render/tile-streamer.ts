@@ -170,6 +170,8 @@ export class TileStreamer {
   private readonly characters:BuildingDetailLayer;
   private next: NextPlace | null = null;
   private view: NextPlace | null = null;
+  /** Tiles that nothing but `view` asks for: they wait until all the others stand. */
+  private viewOnly: ReadonlySet<string> = new Set();
   radius: number;
   hysteresis: number;
 
@@ -321,8 +323,9 @@ export class TileStreamer {
   }
 
   /**
-   * What somebody on a hill looks at, farther ahead than `radius` reaches: its tiles stand too, after those round the
-   * camera and after an expected place. They come in no hurry, and stay until another place is named, or null.
+   * What somebody on a hill looks at, farther ahead than `radius` reaches: its tiles stand too. Each of them is asked for
+   * once all those round the camera and of an expected place are built, so the streets that the player drives on wait for
+   * none of them. They stay until another place is named, or null.
    */
   look(place: NextPlace | null): void {
     if (samePlace(this.view, place)) return;
@@ -349,16 +352,18 @@ export class TileStreamer {
     const present = new Set<string>([...this.records.keys(), ...this.queue]);
     const sel = selectTiles(this.bounds, x, z, present, { radius: this.radius, hysteresis: this.hysteresis });
     // (the place expected next, then the one that is looked at: their tiles stay, and come after all of the camera's own)
-    const own = new Set(sel.load), later = new Map<string, number>();
+    const own = new Set(sel.load), later = new Map<string, number>(), viewOnly = new Set<string>();
     for (const [turn, place] of [this.next, this.view].entries()) {
       if (!place) continue;
       for (const b of this.bounds) {
         const d = distanceToBounds(b, place.x, place.z);
         if (d > place.radius || own.has(b.id) || later.has(b.id)) continue;
         later.set(b.id, (turn + 1) * this.radius + d);
+        if (place === this.view && distanceToBounds(b, x, z) > this.radius) viewOnly.add(b.id);
         if (!present.has(b.id)) sel.load.push(b.id);
       }
     }
+    this.viewOnly = viewOnly;
     if (later.size > 0) sel.unload = sel.unload.filter((id) => !later.has(id));
     for (const id of sel.unload) this.unload(id);
     // Re-sort the queue nearest first with the new wants.
@@ -380,6 +385,8 @@ export class TileStreamer {
     const settling = (globalThis as { __fcAirPhase?: { settling?: boolean } }).__fcAirPhase?.settling === true;
     const max = (this.opts.maxConcurrent ?? 3) * (settling || this.next ? 3 : 1);
     while (this.queue.length > 0 && this.inFlight < max) {
+      // (sorted: when a tile of the view is first, only such tiles are left in the queue)
+      if (this.viewOnly.has(this.queue[0]!) && this.othersArrive()) break;
       const id = this.queue.shift()!;
       if (this.records.has(id)) continue;
       const spec = this.specs.get(id);
@@ -414,6 +421,12 @@ export class TileStreamer {
         this.startBuild(rec, { buildings: true, ground: true, roads: true });
       }
     }
+  }
+
+  /** True while a tile that not only the view asks for is loading or being built. */
+  private othersArrive(): boolean {
+    for (const r of this.records.values()) if ((r.state === "loading" || r.state === "building") && !this.viewOnly.has(r.id)) return true;
+    return false;
   }
 
   private loadGlb(rec: TileRecord, glb: string): void {
