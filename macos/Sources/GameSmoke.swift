@@ -173,7 +173,7 @@ final class GameSmoke {
                 let driving = try await waitFor("""
                     (() => {
                       const g=window.__waterfront.info();
-                      const d=Math.hypot(g.car.x-\(x), g.car.z-\(z));
+                      const d=Math.hypot(g.car.x-(\(x)), g.car.z-(\(z)));
                       return d > 5 && g.car.grounded && g.mode === 'driver' ? {
                         mode:g.mode, metres:d, speed:g.car.speed, grounded:g.car.grounded, draws:g.draws,
                         triangles:g.triangles, keys:window.__macSmokeKeys, presentation:window.__macPresentationProbe(), landmarks:g.cityLoad?.landmarks, missing:g.cityLoad?.landmarksMissing,
