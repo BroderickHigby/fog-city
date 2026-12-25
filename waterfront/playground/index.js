@@ -372,7 +372,7 @@ export function attachPlayground(ctx) {
   /** The place chosen on the open map is made ready ahead (main.js hopCity.expect), so that the jump there is a short one. */
   let ahead = null;
   function lookAhead() {
-    const at = hop.on ? ahead : cityMap.isOpen && waypoint ? jumpTarget(waypoint, waypoint.id ? thingOf(waypoint.id) : null) : null;
+    const at = hop.on ? ahead : cityMap.isOpen && waypoint ? jumpTarget(waypoint, waypoint.id ? byId.get(waypoint.id) : null) : null;
     if (at?.x === ahead?.x && at?.z === ahead?.z) return;
     ahead = at && { x: at.x, z: at.z };
     act.city?.expect?.(ahead);

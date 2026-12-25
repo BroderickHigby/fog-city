@@ -28,6 +28,8 @@ const SHAPES = {
 async function openGame(page: Page) {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error)));
+  // (a frame of the playground that throws is caught in the page, which says so in the console)
+  page.on("console", (message) => { if (message.type() === "error" && message.text().startsWith("playground")) errors.push(message.text()); });
   await page.route("**/waterfront/main.js*", (route) => route.fulfill({ contentType: "text/javascript", body: "" }));
   await page.goto("/waterfront/");
   await page.evaluate(async () => { await (await import(new URL("/tests/e2e/waterfront-playground.scene.js", location.href).href)).openPlayground(); });
