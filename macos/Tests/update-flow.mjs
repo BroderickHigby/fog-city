@@ -44,7 +44,8 @@ if (${JSON.stringify(kind)} === 'good') {
   await done(db.transaction('progress', 'readwrite').objectStore('progress').put(races, 'races'));
   const starts = Number(localStorage.getItem('starts') ?? 0) + 1;
   localStorage.setItem('starts', starts);
-  document.title = ['game ${name}', tile, 'starts ' + starts, 'races ' + races].join(' | ');
+  document.title = ['game ${name}', tile, 'starts ' + starts, 'races ' + races, 'left ' + (localStorage.getItem('left') ?? 0)].join(' | ');
+  addEventListener('pagehide', () => localStorage.setItem('left', starts));
   const car = { x: 0, z: 0, speed: 0, grounded: true };
   let mode = 'intro', gas = false;
   addEventListener('keydown', (e) => { if (e.key.toLowerCase() === 'w') gas = true; });
@@ -118,10 +119,10 @@ async function start(...flags) {
   let receipt;
   try { receipt = JSON.parse(out.trim().split('\n').at(-1)); } catch { assert.fail('The app gave no receipt.\n' + out + notes); }
   assert(receipt.pass, 'The self test failed:\n' + JSON.stringify(receipt, null, 1) + '\n' + notes);
-  const [version, tile, starts, races] = receipt.menu.title.split(' | ');
+  const [version, tile, ...counts] = receipt.menu.title.split(' | '), [starts, races, left] = counts.map((text) => Number(text.split(' ')[1]));
   assert.equal(tile, version.replace('game', 'tile'), 'All files are of one version: ' + receipt.menu.title);
   console.log(`  ${version}: ${receipt.update.found}, waited ${receipt.update.waited.toFixed(1)} s, asked for ${website.asked.length} files`);
-  return { version, starts: Number(starts.split(' ')[1]), races: Number(races.split(' ')[1]), update: receipt.update, receipt };
+  return { version, starts, races, left, update: receipt.update, receipt };
 }
 
 before(async () => {
@@ -140,6 +141,7 @@ let last; // the receipt of the start before
 /** One more start of a page, with the same progress. */
 const goesOn = (now, pages = 1) => {
   assert.deepEqual([now.starts, now.races], [last.starts + pages, last.races + pages], 'The progress of the player goes on');
+  assert.equal(now.left, now.starts - 1, 'What the game stores when the player quits is there at the next start');
   last = now;
 };
 

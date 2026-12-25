@@ -244,6 +244,24 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     func windowWillClose(_ notification: Notification) {
         if notification.object as? NSWindow === window { NSApp.terminate(nil) }
     }
+    private var quitting = false
+    /// The game stores its last news (money, times, streets driven) when the page hears that it goes away, and WebKit puts what a
+    /// page stores on the disk about half a second later. An app that ends at once loses both. So the window closes at once and
+    /// the app ends one second later. A second Quit does not wait. (A timer of the run loop, not a task: the app waits for the
+    /// answer in a loop of its own, and a task that called Quit would keep every other task waiting.)
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let web, web.url != nil, !quitting else { return .terminateNow }
+        quitting = true
+        web.evaluateJavaScript("dispatchEvent(new Event('pagehide'))", completionHandler: nil)
+        web.setAllMediaPlaybackSuspended(true, completionHandler: nil)
+        if !window.styleMask.contains(.fullScreen) { window.orderOut(nil) }
+        let end = Timer(timeInterval: 1, repeats: false) { _ in
+            MainActor.assumeIsolated { NSApp.reply(toApplicationShouldTerminate: true) }
+        }
+        RunLoop.main.add(end, forMode: .common)
+        RunLoop.main.add(end, forMode: .modalPanel)
+        return .terminateLater
+    }
     private static let fullScreenKey = "fogCityFullScreen"
     func windowDidEnterFullScreen(_ notification: Notification) {
         if !qa { UserDefaults.standard.set(true, forKey: Self.fullScreenKey) }

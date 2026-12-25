@@ -38,7 +38,7 @@ node macos/Tests/update-flow.mjs "$(mktemp -d)"
 16. A game that needs a newer app is not taken.
 17. Old versions leave the disk, and the app keeps the signature that we gave it.
 
-After each start they also check that the player's progress went on.
+After each start they also check that the player's progress went on, and that what the game stored at the moment of quitting is there.
 
 **The key.** [make-update-key.command](./make-update-key.command) makes it once, on the owner's Mac. The private half is the secret `MAC_UPDATE_KEY` of the repository, the public half stands in [Info.plist](./Info.plist) (`FogCityUpdateKeys`). With no key there, the app plays the game that it carries and asks nothing. To change the key, first ship an app that knows both.
 
