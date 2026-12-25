@@ -310,6 +310,8 @@ export function filesIn(ctx, near) {
   ahead.sort((a, b) => b - a);
   return Math.max(FILES.least, ahead[FILES.cars - 1] - FILES.drop);
 }
+/** Is a sharp turn within `FILE.before` m after metre `s`, or `FILE.after` m before it? */
+const atTurn = (route, s) => Math.max(Math.abs(turnOf(route, s, 0, FILE.before)), Math.abs(turnOf(route, s, -FILE.after, FILE.after))) > FILES.turn;
 /**
  * The place of a slow car of a big field in a full corner: one of two files that both fit into the narrower of the two streets.
  * In the middle of the turn a car steered back out to go round the one in front of it, stood across the street and shut it for
@@ -317,7 +319,7 @@ export function filesIn(ctx, near) {
  */
 function inFile(d, near, v, ctx) {
   const { route } = ctx;
-  if (!ctx.pack || v > FILE.speed || (d.still ?? 0) > FILE.wait || !(Math.max(Math.abs(turnOf(route, near.s, 0, FILE.before)), Math.abs(turnOf(route, near.s, -FILE.after, FILE.after))) > FILES.turn)
+  if (!ctx.pack || v > FILE.speed || (d.still ?? 0) > FILE.wait || !atTurn(route, near.s)
     || !(ctx.cars ?? []).some((q) => q.s > near.s + .5 && q.s < near.s + FILE.ahead)) { d.file = null; return null; }
   let half = Infinity;
   for (let a = 0; a <= FILE.before; a += 8) half = Math.min(half, route.street(near.s + a).width / 2 - DAX_DRIVE.edge);
@@ -660,7 +662,10 @@ export function jumpCap(near, { route }, v) {
   return Infinity;
 }
 
-/** In a queue a car of a big field closes up to `gap` m (under `speed` m/s): waiting for 4 m of room each, ten cars stood one after the other. */
+/**
+ * In the queue of a sharp turn a car of a big field closes up to `gap` m (under `speed` m/s): waiting for 4 m of room each, ten cars
+ * stood one after the other. Only there: from the start of a race on, it doubled the flips of the opening race.
+ */
 const CREEP = Object.freeze({ speed: 5, gap: .5 });
 /** The speed he may drive with a car in his way (follow, or stop short of it) and with people ahead (stop short). */
 function speedCaps(d, near, ctx, block, v, round = false) {
@@ -668,7 +673,7 @@ function speedCaps(d, near, ctx, block, v, round = false) {
   // (a car straight ahead in his present line: never into its back, whatever line he wants; on a way
   // round that the path test has found clear, that test keeps him off it, unless he comes up on it faster than
   // he can move across: a wreck, at race speed)
-  const across = 2 * CAR.halfWidth + .25, short = ctx.pack && v < CREEP.speed ? CREEP.gap : 1.5;
+  const across = 2 * CAR.halfWidth + .25, creeps = ctx.pack && v < CREEP.speed && atTurn(ctx.route, near.s), short = creeps ? CREEP.gap : 1.5;
   for (const P of carsOf(ctx)) {
     if (!(P.s > near.s && P.s - near.s < 120 && Math.abs(P.d - near.d) < across)) continue;
     const gap = P.s - near.s - 2 * CAR.halfLength, bv = Math.max(0, P.speed ?? 0);
@@ -677,7 +682,7 @@ function speedCaps(d, near, ctx, block, v, round = false) {
   }
   if (block) {
     const gap = block.s - near.s - 2 * CAR.halfLength, bv = Math.max(0, block.speed ?? 0);
-    const creeps = ctx.pack && v < CREEP.speed, want = creeps ? CREEP.gap : 2 + DAX_DRIVE.follow * v;
+    const want = creeps ? CREEP.gap : 2 + DAX_DRIVE.follow * v;
     cap = Math.min(cap, Math.max(0, bv + 1.2 * (gap - want)), Math.sqrt(bv * bv + 2 * DAX_DRIVE.stopBrake * Math.max(0, gap - (creeps ? CREEP.gap : 2))));
     if (gap < (creeps ? CREEP.gap : 4) && v < 1) hold = 'blocked';
   }
