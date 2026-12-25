@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stepPowertrain, powertrain, powertrainFor, effort, wander } from './car-sound.mjs';
+import { stepPowertrain, stepPull, powertrain, powertrainFor, effort, wander } from './car-sound.mjs';
 import { referenceDriveSpeed } from '../src/sim/reference-driving.ts';
 import { CROSS_PLANE_V8, FLAT_PLANE_V8, INLINE_FOUR, LOOP_PEAK, bankWeights, renderEngineLoop } from '../src/audio/vehicle-synth.ts';
 import { AVAS_TOP_MPS, evMix } from '../src/audio/ev-synth.ts';
@@ -135,4 +135,19 @@ test('the menu can make the engine loops ahead, one a step, and the synth then r
   assert.ok(all > loops, 'the pops too');
   for (const run = carSoundSteps(ctx, model); !run.next().done;);
   assert.equal(made, all, 'made once for a context');
+});
+
+test('the gears one hears never change how the car drives: the pull eases at the speeds the races are balanced on', () => {
+  // Upshift speeds (m/s) at full gas with an even gain of 6 m/s each second.
+  const want = { 'foschia-spider': [16.8, 22.9, 30, 37.9, 45.4], 'riptide-spider': [15.4, 21.5, 28.7, 36.6, 44.2] };
+  for (const [model, speeds] of Object.entries(want)) {
+    let v = 0, s, gear = 0;
+    const got = [];
+    for (let i = 0; i < 600; i++) {
+      s = stepPull(s, model, v += 0.1, 1, DT, { load: 1 });
+      if (s.gear > gear) { got.push(Math.round(v * 10) / 10); assert.equal(s.cut, s.cutS); }
+      gear = s.gear;
+    }
+    assert.deepEqual(got, speeds, model);
+  }
 });
