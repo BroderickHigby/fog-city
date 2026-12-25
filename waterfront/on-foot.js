@@ -20,6 +20,8 @@ import { DRIVER_FILE } from './occupants/index.js';
  * part of the way walks. runTurn: a sprint turns as fast as a walk. push and stop: more
  * acceleration and braking than the sim's own (m/s^2), so he is off, and stands again, in a step or two.
  */
+/** The steepest ground he goes up: the Filbert Steps are 1.25 to 1, a bluff is more. */
+const STAIR_GRADE = 1.35;
 export const PACE = Object.freeze({ run: 7, sprint: 11, back: 2.6, runTurn: 1.5, push: 14, stop: 14 });
 /**
  * The drawn height follows the ground with its slope (y and rise are the shares taken up each tick): no lag on a hill or a
@@ -346,7 +348,7 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     }
     const before = walker;
     const { boxes, circles } = stepObstacles();
-    walker = stepFoot(world, walker, { ...input, steer, brake, throttle }, boxes, circles, support);
+    walker = stepFoot(world, walker, { ...input, steer, brake, throttle }, boxes, circles, support, STAIR_GRADE);
     if (pace === undefined && !tumbling && walker.grounded && before.grounded) {
       if (throttle > 0 && walker.speed > before.speed) walker.speed = Math.max(walker.speed, Math.min(input.throttle * (run ? PACE.sprint : PACE.run), walker.speed + PACE.push * DT));
       else if (throttle === 0 && walker.speed > 0) walker.speed = Math.max(0, walker.speed - PACE.stop * DT);
@@ -403,6 +405,8 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     },
     /** Walking begins at `foot` (a walker's state): the end of the driver's door sequence. */
     begin(foot) { offRider(); walker = { ...foot }; move = idleMove(); mount = null; hold = null; still(); loadBody(); },
+    /** He stands again at another place near by (robot-uprising/: he got up from the ground). */
+    stand(x, z, heading) { if (walker) { walker = { ...walker, x, z, y: groundAt(x, z, walker.y), heading, speed: 0, vy: 0, grounded: true, dodge: null }; move = idleMove(); still(); } },
     get visible() { return Boolean(walker && bodies); },
     /** Before each tick of the game: what was drawn up to now is where the next frames come from. */
     tick() { last = posed(); },

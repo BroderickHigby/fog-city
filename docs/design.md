@@ -1374,6 +1374,9 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   press 1 to pull a gun ... if they pull a gun, then have everyone turn into a zombie robot, and then attack them",
   with "a morphing animation"). In the Waterfront game on the website, outside a race, the player can pull a pistol, a
   shotgun or a ray gun. The ray gun fires separate blue tracers. The finishing hit blows apart only the robot it struck.
+  Every attack is announced (they stop, stare at him, eyes and picture edges red), and too many robots bring the player
+  down: he falls, unhurt, and gets up; the third fall in a wave ends the fight (owner, 2026-12-25: "needs to fall down if
+  too many robots come get him", "clearly apparent that the robots are going to start attacking").
   The people nearby change into robots, plate by plate, and attack. This is the owner's exception
   to the lexicon's ban on "gun" and "shoot" in ids and UI, for this feature only. The non-violence rules set the limits:
   a shot meets robots only, never a person or an animal; children, seated people and riders do not change; a broken robot
