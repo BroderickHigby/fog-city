@@ -193,7 +193,7 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
   const courseGrades = [gradeOpeningReturn(world, roads, route)];
   yield;
   for (const def of [...COURSES, ...START_COURSES]) {
-    if (def.north || def.opening) continue;
+    if (def.north || def.opening || def.sameRoad) continue;
     const c = buildCourse(roads, def);
     const lap = c.closed ? c.route.lap : c.route;
     courseGrades.push(gradeCourse(world, lap, { from: 0, to: lap.length, keep: [], append: true, sigma: 15, slopeSigma: 20, ...c.grade }));

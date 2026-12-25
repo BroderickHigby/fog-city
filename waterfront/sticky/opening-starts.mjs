@@ -23,6 +23,12 @@ export const OPENING_STARTS = Object.freeze({
   'golden-gate': Object.freeze({ course: 'golden-gate', place: 'Golden Gate Bridge', to: 'Baker Beach', short: 'Presidio · under the Golden Gate Bridge', mean: Object.freeze([30.5, 37]) }),
   divisadero: Object.freeze({ course: 'divisadero', place: 'Pacific Heights', to: 'Marina Green', short: 'Pacific Heights · Divisadero St hill jumps to the Marina', mean: Object.freeze([31, 37.5]), wholeCity: true }),
   'golden-gate-park': Object.freeze({ course: 'jfk', place: 'Golden Gate Park', to: 'Ocean Beach', short: 'Golden Gate Park · JFK Drive to Ocean Beach', mean: Object.freeze([34, 41]), wholeCity: true }),
+  california: Object.freeze({ course: 'california', place: 'California Street', to: 'Drumm St', short: 'California Street · over Nob Hill and down to the bay', mean: Object.freeze([35.5, 42.5]) }),
+  market: Object.freeze({ course: 'market', place: 'Market Street', to: 'Ferry Building', short: 'Market Street · Twin Peaks to the Ferry Building', mean: Object.freeze([35, 42.5]), wholeCity: true }),
+  'twin-peaks': Object.freeze({ course: 'twinpeaks', place: 'Twin Peaks', to: 'West Portal', short: 'Twin Peaks · down Portola Dr to West Portal', mean: Object.freeze([26.5, 32]), wholeCity: true }),
+  chinatown: Object.freeze({ course: 'chinatown', place: 'Chinatown', to: 'Telegraph Hill', short: 'Chinatown · Dragon Gate to Telegraph Hill', mean: Object.freeze([30, 36]) }),
+  fillmore: Object.freeze({ course: 'fillmore', place: 'Japantown', to: 'Marina Green', short: 'Fillmore Street · over the edge at Broadway', mean: Object.freeze([34, 41]), wholeCity: true }),
+  'north-beach': Object.freeze({ course: 'columbus', place: 'North Beach', to: 'Montgomery St', short: 'Columbus Avenue · North Beach to the Pyramid', mean: Object.freeze([34.5, 41.5]) }),
 });
 
 /** The starts a page may draw. */

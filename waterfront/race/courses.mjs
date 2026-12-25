@@ -17,13 +17,15 @@ import { COURSE, finishMetre } from './course.mjs';
 import { PICKUPS } from './pickups.mjs';
 import { HILLS_GRADE, HILLS_JUMPS } from './hills.mjs';
 import { DIVISADERO_GRADE, DIVISADERO_JUMPS } from './divisadero.mjs';
+import { CALIFORNIA_GRADE, CALIFORNIA_JUMPS } from './california.mjs';
+import { FILLMORE_GRADE, FILLMORE_JUMPS } from './fillmore.mjs';
 import { OPENING_COURSE } from '../sticky/opening-course.mjs'; // (S0, the opening race: waterfront/sticky)
 
 export const COURSES = Object.freeze([
   Object.freeze({ id: 'north', name: 'Ferry Building to the Marina', short: 'Embarcadero · Beach · Bay · Marina', laps: 1, pace: 1.02, north: true }),
   OPENING_COURSE,
   Object.freeze({
-    id: 'wharf', name: 'Fisherman\'s Wharf sprint', short: 'Pier 39 · Jefferson · Aquatic Park · Bay', laps: 1, level: 4, pace: .99, start: 50, runOut: 150,
+    id: 'wharf', name: 'Fisherman\'s Wharf sprint', short: 'Pier 39 · Jefferson · Aquatic Park · Bay', laps: 1, level: 5, pace: .99, start: 50, runOut: 150,
     // (no street car on Hyde St from Jefferson St to past the turn onto Beach St in a race, route metres: they
     // queue there by the cable car turn, and the race's respawn puts a stopped car behind the same queue;
     // race-traffic.mjs, playthrough races F3. courses.spec-node.mjs checks that the block is still Hyde St)
@@ -39,7 +41,7 @@ export const COURSES = Object.freeze([
     jumps: Object.freeze([Object.freeze({ s: 2083, name: 'North Point St' })]),
   }),
   Object.freeze({
-    id: 'ggp', name: 'Golden Gate Park loop', short: 'JFK Drive · de Young · Music Concourse · MLK Drive', laps: 2, level: 9, pace: 1.01, closed: true, start: 40, runOut: 180,
+    id: 'ggp', name: 'Golden Gate Park loop', short: 'JFK Drive · de Young · Music Concourse · MLK Drive', laps: 2, level: 10, pace: 1.01, closed: true, start: 40, runOut: 180,
     // (west on John F. Kennedy Dr past the de Young, round the Music Concourse by Hagiwara Tea Garden Dr
     // past the bandshell, east on Martin Luther King Jr Dr by the Academy of Sciences, back up Nancy Pelosi Dr)
     stops: Object.freeze([['n27188000', 'John F. Kennedy Dr'], ['n27257000', 'John F. Kennedy Dr'], ['n27260000', 'de Young'], ['n27256000', 'Hagiwara Tea Garden Dr'],
@@ -59,7 +61,7 @@ export const COURSES = Object.freeze([
     jumps: Object.freeze([Object.freeze({ s: 1306, name: 'Fulton St at Alamo Square' })]),
   }),
   Object.freeze({
-    id: 'hills', name: 'Russian Hill', short: 'Bay · Polk · Filbert over Hyde · Taylor', laps: 1, level: 5, pace: 1.08, closed: true, start: 40, runOut: 180, grade: HILLS_GRADE, jumps: HILLS_JUMPS,
+    id: 'hills', name: 'Russian Hill', short: 'Bay · Polk · Filbert over Hyde · Taylor', laps: 1, level: 6, pace: 1.08, closed: true, start: 40, runOut: 180, grade: HILLS_GRADE, jumps: HILLS_JUMPS,
     // (the line on Bay St west of Taylor St, 700 m of flat wide street to the first turn; across Hyde St
     // (the cable car line), south up Polk St, east up Filbert St, over the crest at Hyde St (the cable car
     // line again) and down the steepest block in the city to Leavenworth St, on down to Taylor St, and down
@@ -77,14 +79,14 @@ export const COURSES = Object.freeze([
       ['n27795000', '41st Ave'], ['n27798000', 'Irving St']]),
   }),
   Object.freeze({
-    id: 'south-beach', name: 'South Beach sprint', short: 'Embarcadero · Ballpark · 3rd · Folsom', laps: 1, level: 7, pace: 1.025, start: 50, runOut: 150,
+    id: 'south-beach', name: 'South Beach sprint', short: 'Embarcadero · Ballpark · 3rd · Folsom', laps: 1, level: 8, pace: 1.025, start: 50, runOut: 150,
     bounds: Object.freeze([-800, 1000, 0, 2400]),
     stops: Object.freeze([['n23597000', 'The Embarcadero at Brannan St'], ['n23592000', 'King St'], ['n23799000', 'Ballpark'],
       ['n24583000', '3rd St at Folsom St'], ['n24545000', 'Folsom St']]),
   }),
   // Iconic San Francisco (Broderick, 2026-12-15: "make more races through iconic parts of the city").
   Object.freeze({
-    id: 'golden-gate', name: 'Golden Gate sprint', short: 'Presidio · Crissy Field bluffs · under the bridge · Baker Beach', laps: 1, level: 10, pace: .975, start: 320, runOut: 150, grade: Object.freeze({ kerb: 5 }),
+    id: 'golden-gate', name: 'Golden Gate sprint', short: 'Presidio · Crissy Field bluffs · under the bridge · Baker Beach', laps: 1, level: 12, pace: .975, start: 320, runOut: 150, grade: Object.freeze({ kerb: 5 }),
     // (west on Lincoln Blvd through the Presidio from the Main Post, along the bluffs over Crissy Field,
     // under the bridge's south approach by the toll plaza, then south along the cliffs to Baker Beach.
     // Every node: the route builder would leave Lincoln Blvd for the post's side streets. The line 320 m on,
@@ -97,7 +99,7 @@ export const COURSES = Object.freeze([
       ['n51370000', 'Lincoln Blvd'], ['n51382000', 'Lincoln Blvd'], ['n51383000', 'Baker Beach']]),
   }),
   Object.freeze({
-    id: 'castro', name: 'Castro and Dolores Park', short: 'Castro St · 18th St · Dolores Park · Church St · Market St', laps: 1, level: 6, pace: 1, closed: true, start: 40, runOut: 180,
+    id: 'castro', name: 'Castro and Dolores Park', short: 'Castro St · 18th St · Dolores Park · Church St · Market St', laps: 1, level: 7, pace: 1, closed: true, start: 40, runOut: 180,
     // (the line on Castro St at Market under the rainbow flag, south to 18th St, east past the Castro's
     // shops to Church St at the corner of Dolores Park, north down Church St on the J line to Market St,
     // and west up Market St to Castro. Not Dolores St: its palm median hides every turn board)
@@ -105,7 +107,7 @@ export const COURSES = Object.freeze([
     stops: Object.freeze([['n25814000', 'Castro St'], ['n25813000', 'Castro St at 18th St'], ['n25712000', 'Dolores Park'], ['n25881000', 'Church St'], ['n25814000', 'Castro St']]),
   }),
   Object.freeze({
-    id: 'coit', name: 'Chinatown to Telegraph Hill', short: 'Grant Ave · Dragon Gate · Chinatown · Stockton St · Washington Square · Telegraph Hill', laps: 1, level: 3, pace: 1.025, start: 40, runOut: 541,
+    id: 'coit', name: 'Chinatown to Telegraph Hill', short: 'Grant Ave · Dragon Gate · Chinatown · Stockton St · Washington Square · Telegraph Hill', laps: 1, level: 4, pace: 1.025, start: 40, runOut: 541,
     // (the line on Grant Ave just past Post St, north through the Dragon Gate at Bush St and up Chinatown's
     // main street to Broadway, a jog west to Stockton St, north into North Beach past Washington Square, east
     // on Lombard St and onto Telegraph Hill Blvd: the finish is at the foot of the climb to Coit Tower, and the
@@ -124,7 +126,7 @@ export const COURSES = Object.freeze([
       ['n50128000', 'Telegraph Hill'], ['n35014000', 'Coit Tower']]),
   }),
   Object.freeze({
-    id: 'lombard', name: 'Lombard Street', short: 'Bay St · Hyde St cable car · the crooked block · Lombard St · Polk St', laps: 3, level: 8, pace: 1.02, closed: true, start: 40, runOut: 180,
+    id: 'lombard', name: 'Lombard Street', short: 'Bay St · Hyde St cable car · the crooked block · Lombard St · Polk St', laps: 3, level: 9, pace: 1.02, closed: true, start: 40, runOut: 180,
     // (the line on Bay St at Polk St, east to Hyde St, south up the cable car line over Chestnut St to the
     // top of the crooked block at Lombard St, west down Russian Hill on Lombard St to Polk St and north to
     // Bay St, three times. The climb brings the field to the hilltop turn slowly. Not down the block's eight
@@ -145,6 +147,34 @@ export const COURSES = Object.freeze([
     stops: Object.freeze([['n26701000', 'Bay St'], ['n30059000', 'Bay St'], ['n25583000', 'Bay St'], ['n25577000', 'Hyde St'], ['n30027000', 'Hyde St'], ['n25571000', 'Hyde St at Chestnut St'],
       ['n25570000', 'Hyde St'], ['n25565000', 'The crooked block'], ['n25566000', 'Lombard St'], ['n26691000', 'Polk St'], ['n26690000', 'Polk St'], ['n26702000', 'Polk St'], ['n26701000', 'Bay St']]),
   }),
+  // The two streets every visitor knows (Broderick, 2026-12-25: "let's do a California Street and a Market Street race as well").
+  Object.freeze({
+    // (east from Fillmore St, up past Lafayette Park, down to Van Ness Ave, over the top of Nob Hill along the cable car
+    // line, and down eight blocks that fall 280 ft through Chinatown to the bay: race/california.mjs, the level crossings
+    // kept as jumps)
+    id: 'california', name: 'California Street', short: 'Fillmore · Nob Hill · Chinatown · the drop to the bay', laps: 1, level: 3, pace: 1, start: 130, runOut: 150, grade: CALIFORNIA_GRADE, jumps: CALIFORNIA_JUMPS,
+    bounds: Object.freeze([-3800, 0, 0, 1000]),
+    stops: Object.freeze([['n26611000', 'California St'], ['n26610000', 'California St'], ['n26605000', 'California St'], ['n26534000', 'California St'], ['n26533000', 'California St'], ['n26529000', 'Lafayette Park'], ['n26508000', 'California St'],
+      ['n26500000', 'California St'], ['n25225000', 'California St'], ['n25221000', 'California St'], ['n25294000', 'California St'], ['n25252000', 'California St'], ['n25236000', 'California St'], ['n25231000', 'California St'],
+      ['n25091000', 'Nob Hill'], ['n25088000', 'California St'], ['n25082000', 'California St'], ['n25073000', 'California St'], ['n25002000', 'California St at Powell St'], ['n24989000', 'California St'], ['n24999000', 'California St'],
+      ['n30769000', 'California St'], ['n24980000', 'California St'], ['n24984000', 'California St'], ['n24751000', 'Chinatown'], ['n24746000', 'California St'], ['n24748000', 'California St'], ['n24731000', 'California St'],
+      ['n24729000', 'Montgomery St'], ['n24688000', 'California St'], ['n24685000', 'California St'], ['n24675000', 'California St'], ['n24674000', 'California St'], ['n24568000', 'California St'], ['n30049000', 'California St']]),
+  }),
+  Object.freeze({
+    // (downhill, not up: from the foot of Twin Peaks through the curves of upper Market St to the Castro, then straight
+    // through downtown with the Ferry Building's clock tower at the end of the street)
+    // (its grade ends before Steuart St, whose ground the small phone race has baked)
+    id: 'market', name: 'Market Street', short: 'Twin Peaks · the Castro · Civic Center · Ferry Building', laps: 1, level: 11, pace: 1.1, start: 130, runOut: 150, straight: true, grade: Object.freeze({ to: 6170, bank: .05, kerb: 5, most: 6 }), clear: Object.freeze({ c8759101: Object.freeze([1, Object.freeze([-2602.5, 2614])]) }),
+    bounds: Object.freeze([-4700, 200, 0, 4700]),
+    stops: Object.freeze([['n26152000', 'Market St'], ['n26180000', 'Market St'], ['n26185000', 'Market St'], ['n33567000', 'Market St'], ['n32920000', 'Market St'], ['n26175000', 'Market St'], ['n26165000', 'Market St'],
+      ['n32923000', 'Market St'], ['n32922000', 'Market St'], ['n25829000', 'Market St'], ['n25830000', 'Market St'], ['n25827000', 'Market St'], ['n25820000', 'Market St'], ['n25814000', 'The Castro'],
+      ['n25804000', 'Market St'], ['n25806000', 'Market St'], ['n25880000', 'Market St'], ['n25881000', 'Market St'], ['n25878000', 'Market St'], ['n25865000', 'Market St'], ['n30758000', 'Market St'],
+      ['n30757000', 'Market St'], ['n30759000', 'Market St'], ['n30756000', 'Market St'], ['n30755000', 'Market St'], ['n30753000', 'Market St'], ['n30752000', 'Market St'], ['n30750000', 'Market St'],
+      ['n30749000', 'Market St'], ['n30748000', 'Market St'], ['n30747000', 'Market St'], ['n30746000', 'Market St'], ['n30745000', 'Civic Center'], ['n24429000', 'Market St'], ['n30742000', 'Market St'],
+      ['n24922000', 'Market St'], ['n24898000', 'Market St'], ['n30739000', 'Market St'], ['n34016000', 'Market St'], ['n24892000', 'Union Square'], ['n54124000', 'Market St'], ['n30768000', 'Market St'],
+      ['n30738000', 'Market St'], ['n30737000', 'Market St'], ['n30735000', 'Market St'], ['n30734000', 'Market St'], ['n30731000', 'Market St'], ['n30730000', 'Market St'], ['n30729000', 'Market St'],
+      ['n30728000', 'Market St'], ['n30727000', 'Ferry Building'], ['n30726000', 'Market St'], ['n30725000', 'Ferry Building']]),
+  }),
 ]);
 
 /**
@@ -152,6 +182,9 @@ export const COURSES = Object.freeze([
  * shared boards.
  */
 export const START_COURSES = Object.freeze([
+  // (the ladder's Chinatown race with its line 125 m earlier, on Lombard St: at the ladder race's own line, on the hill, the
+  // field is slow, and the cars that are in stand in the way of the last. `sameRoad`: the ladder race grades the road)
+  Object.freeze({ ...COURSES.find((c) => c.id === 'coit'), id: 'chinatown', level: undefined, runOut: 666, sameRoad: true }),
   Object.freeze({
     // (owner, 2026-12-24: "a level where I start in Golden Gate Park and you have to run down JFK": the park's main
     // road end to end, from the Panhandle past the Conservatory of Flowers, the de Young, Spreckels Lake and the bison
@@ -174,6 +207,38 @@ export const START_COURSES = Object.freeze([
       ['n26876000', 'Divisadero St'], ['n26871000', 'Divisadero St'], ['n26872000', 'Divisadero St'], ['n26875000', 'Divisadero St'], ['n26967000', 'Divisadero St'], ['n26974000', 'Divisadero St'],
       ['n26977000', 'Divisadero St'], ['n27003000', 'Divisadero St'], ['n27004000', 'Divisadero St'], ['n26994000', 'Divisadero St'], ['n27012000', 'Divisadero St'], ['n26998000', 'Divisadero St'],
       ['n27015000', 'Marina Blvd'], ['n26796000', 'Marina Green'], ['n26799000', 'Marina Blvd'], ['n26791000', 'Marina Blvd'], ['n26795000', 'Marina Blvd']]),
+  }),
+  Object.freeze({
+    // (over the top of the city's best known viewpoint and down: up to the lookouts, round both peaks with the whole city
+    // below, and down Portola Dr's long curves, 500 ft lower, to West Portal)
+    id: 'twinpeaks', name: 'Twin Peaks to West Portal', short: 'Twin Peaks Blvd · the lookout · Portola Dr · West Portal', laps: 1, pace: 1, start: 130, runOut: 150, straight: true, grade: Object.freeze({ kerb: 13, sigma: 25, most: 9, bank: .06 }),
+    bounds: Object.freeze([-7000, -4400, 4000, 6900]),
+    stops: Object.freeze([['n26134000', 'Twin Peaks Blvd'], ['n26223000', 'Twin Peaks'], ['n32928000', 'Twin Peaks Blvd'], ['n32930000', 'Twin Peaks Blvd'], ['n22415000', 'Twin Peaks Blvd'], ['n22435000', 'Portola Dr'], ['n22436000', 'Portola Dr'],
+      ['n22424000', 'Portola Dr'], ['n22433000', 'Portola Dr'], ['n22840000', 'Portola Dr'], ['n22837000', 'Portola Dr'], ['n22828000', 'Portola Dr'], ['n22830000', 'Portola Dr'], ['n22835000', 'Portola Dr'],
+      ['n22921000', 'Portola Dr'], ['n22924000', 'Portola Dr'], ['n22943000', 'Portola Dr'], ['n22933000', 'Portola Dr'], ['n22939000', 'Portola Dr'], ['n23141000', 'West Portal']]),
+  }),
+  Object.freeze({
+    // (the steepest way from Pacific Heights to the bay: up Fillmore St past Japantown, over the edge at Broadway and down three
+    // blocks that fall a foot in five, race/fillmore.mjs, on through Cow Hollow to the Marina Green)
+    id: 'fillmore', name: 'Fillmore Street plunge', short: 'Japantown · over the edge at Broadway · Cow Hollow · Marina Green', laps: 1, pace: 1, start: 130, runOut: 150, straight: true, grade: FILLMORE_GRADE, jumps: FILLMORE_JUMPS,
+    bounds: Object.freeze([-4100, -3100, -1400, 1900]),
+    stops: Object.freeze([['n25971000', 'Fillmore St'], ['n25973000', 'Fillmore St'], ['n26044000', 'Fillmore St'], ['n26586000', 'Fillmore St'], ['n26589000', 'Fillmore St'], ['n26590000', 'Fillmore St'], ['n26592000', 'Japantown'],
+      ['n26607000', 'Fillmore St'], ['n26608000', 'Fillmore St'], ['n26602000', 'Fillmore St'], ['n26609000', 'Fillmore St'], ['n26611000', 'Fillmore St'], ['n26639000', 'Fillmore St'], ['n26648000', 'Fillmore St'],
+      ['n26649000', 'Fillmore St'], ['n26653000', 'Fillmore St'], ['n26657000', 'Fillmore St'], ['n26670000', 'Fillmore St at Broadway'], ['n26663000', 'Fillmore St'], ['n26664000', 'Fillmore St'], ['n26667000', 'Fillmore St'],
+      ['n26676000', 'Fillmore St'], ['n26746000', 'Fillmore St'], ['n26747000', 'Fillmore St'], ['n26750000', 'Fillmore St'], ['n26751000', 'Fillmore St'], ['n26763000', 'Fillmore St'], ['n26764000', 'Fillmore St'],
+      ['n26784000', 'Fillmore St'], ['n26786000', 'Fillmore St'], ['n26790000', 'Fillmore St'], ['n26797000', 'Fillmore St'], ['n26791000', 'Marina Green']]),
+  }),
+  Object.freeze({
+    // (southeast on Columbus Ave from the end of the cable car line, through North Beach with the Transamerica Pyramid straight
+    // ahead, past its foot and between the towers of Montgomery St to Market St)
+    // (its grade begins past Bay St, whose ground the small phone race has baked)
+    id: 'columbus', name: 'Columbus Avenue to the Pyramid', short: 'Columbus Ave · North Beach · Transamerica Pyramid · Montgomery St', laps: 1, pace: 1.03, start: 130, runOut: 100, grade: Object.freeze({ from: 460 }), only: Object.freeze(['Columbus Ave', 'Montgomery St']),
+    bounds: Object.freeze([-2400, -600, -1400, 900]),
+    stops: Object.freeze([['n25598000', 'Columbus Ave'], ['n25576000', 'Columbus Ave'], ['n25573000', 'Columbus Ave'], ['n25533000', 'Columbus Ave'], ['n25534000', 'Columbus Ave'], ['n25525000', 'Columbus Ave'], ['n25526000', 'Columbus Ave'],
+      ['n25468000', 'Columbus Ave'], ['n25465000', 'Columbus Ave'], ['n25462000', 'Columbus Ave'], ['n25442000', 'Columbus Ave'], ['n30710000', 'Columbus Ave'], ['n25424000', 'Columbus Ave'], ['n25364000', 'Washington Square'],
+      ['n25352000', 'Columbus Ave'], ['n25332000', 'Columbus Ave'], ['n25330000', 'Columbus Ave'], ['n25321000', 'North Beach'], ['n24794000', 'Columbus Ave'], ['n24792000', 'Columbus Ave'], ['n24791000', 'Columbus Ave'],
+      ['n24766000', 'Columbus Ave'], ['n24782000', 'Columbus Ave'], ['n24758000', 'Transamerica Pyramid'], ['n24757000', 'Montgomery St'], ['n24756000', 'Montgomery St'], ['n24755000', 'Montgomery St'], ['n24734000', 'Montgomery St'],
+      ['n24729000', 'Montgomery St'], ['n24726000', 'Montgomery St'], ['n24716000', 'Montgomery St'], ['n24678000', 'Montgomery St'], ['n24623000', 'Montgomery St'], ['n30735000', 'Montgomery St']]),
   }),
 ]);
 

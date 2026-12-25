@@ -42,7 +42,7 @@ for (const id of away) {
     for (const slot of [player, ...gridSlots(course)]) assert.ok(!circleBlocked(city.world, slot.x, slot.z, 1.2), 'a car of the grid stands in a wall');
     const near = routeInStartArea(course.route, course.start, course.closed ? course.start + course.lapLength : course.finish);
     assert.equal(near, !OPENING_STARTS[id].wholeCity);
-    assert.ok(course.length > 2300 && course.length < 6500, 'two to three minutes: ' + course.length);
+    assert.ok(course.length > 1900 && course.length < 6500, 'one to three minutes: ' + course.length);
   });
 
   test(id + ': people stand along the race and at its line, with cards that fit the street', () => {
@@ -56,7 +56,7 @@ for (const id of away) {
     const course = buildCourse(city.roads, openingDef(id)), { rows, gold } = courseCells(course);
     const cells = layoutPickups(course.route, [], { rows, gold, blocked: (x, z) => circleBlocked(city.world, x, z, 1.2) });
     const r = runNoviceRace({ world: city.world, course, cells, ground: city.ground, seed: seedOf('opening:1'), driver: NOVICE });
-    assert.ok(r.seconds > 75 && r.seconds < 200, 'seconds: ' + r.seconds);
+    assert.ok(r.seconds > 60 && r.seconds < 200, 'seconds: ' + r.seconds);
     assert.ok(r.player <= 5, 'place: ' + r.player);
     assert.ok(r.order.every((o) => o.at !== null), 'no rival is left on the street');
   });
