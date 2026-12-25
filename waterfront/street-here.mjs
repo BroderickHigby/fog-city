@@ -1,8 +1,11 @@
 // The street the player is on and the next one that crosses it (owner, 2026-12-24: "I don't have what street I'm coming up
 // on"). The map card shows both, on every drive. Pure: roads are { kind, name, width, points: [[x, z], ...] }.
 
+import { UNNAMED } from './streets-driven/blocks.mjs';
+
 const REACH = 140; // m ahead: about a block
-const named = (road) => road.kind === 'road' && Boolean(road.name);
+/** A street with a name of its own. (The city's road file calls a lane without one "Unnamed 42".) */
+export const named = (road) => road.kind === 'road' && Boolean(road.name) && !UNNAMED.test(road.name);
 // (Fort Point and Marine Drive pass beneath the elevated US-101 approach)
 const overhead = (road, car) => car.x < -6650 && car.x > -7600 && car.z < -1180 && car.z > -1900 && car.y < 24
   && /(?:hwy|highway|us)[ -]?101|golden gate bridge/i.test(road.name);

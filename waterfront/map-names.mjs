@@ -1,5 +1,6 @@
 // The street names on the small map: upright, large enough to read at a glance, and only the main streets near the player
 // (owner, 2026-12-24: "add the street names back into the game. On the map. On the bottom left"). Pure.
+import { named } from './street-here.mjs';
 
 /** "Fillmore St" -> "Fillmore"; "3rd St" and "3rd Ave" keep theirs, for there are both. */
 export const shortName = (name) => (/^\d/.test(name) ? name : name.replace(/ St(reet)?$/, ''));
@@ -16,7 +17,7 @@ export function placeNames({ roads, car, view, skip = null, size, measure, befor
   const toMap = (x, z) => [cx + ((x - car.x) * cos + (z - car.z) * sin) * scale, cy + (-(x - car.x) * sin + (z - car.z) * cos) * scale];
   const streets = new Map();
   for (const road of roads) {
-    if (road.kind !== 'road' || !road.name || road.name === skip || road.highway) continue;
+    if (!named(road) || road.name === skip || road.highway) continue;
     let street = streets.get(road.name);
     if (!street) streets.set(road.name, street = { name: road.name, width: 0, seen: 0, spots: [] });
     for (let i = 1; i < road.points.length; i++) {

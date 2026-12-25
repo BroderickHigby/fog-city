@@ -33,3 +33,7 @@ test('short names, but 3rd St and 3rd Ave stay apart', () => {
   assert.equal(shortName('3rd St'), '3rd St');
   assert.equal(shortName('John F Kennedy Dr'), 'John F Kennedy Dr');
 });
+test('a lane without a name gets no name on the map', () => {
+  const lane = road('Unnamed 64', [[-300, -90], [300, -90]], 30);
+  assert.deepEqual(placeNames({ roads: [...roads, lane], car: { x: 0, z: 0, heading: 0 }, view, skip: 'Fillmore St', size: 22, measure }).map((n) => n.text), ['Lombard', 'Chestnut']);
+});

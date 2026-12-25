@@ -39,3 +39,10 @@ test('a freeway ramp is not the next cross street', () => {
   const roads = [road('Harrison St', [[0, 200], [0, -200]]), road('I-80 W Off Ramp', [[-40, -40], [40, -40]]), road('2nd St', [[-40, -90], [40, -90]])];
   assert.equal(streetAhead(roads, { x: 0, y: 0, z: 0, heading: 0 }, 'Harrison St').name, '2nd St');
 });
+
+test('a lane without a name is never shown as "Unnamed 64"', () => {
+  const road = (name, points) => ({ kind: 'road', name, width: 10, points });
+  const roads = [road('Mason St', [[0, 200], [0, -200]]), road('Unnamed 64', [[-40, -40], [40, -40]]), road('Crook St', [[-40, -90], [40, -90]])];
+  assert.equal(streetAhead(roads, { x: 0, y: 0, z: 0, heading: 0 }, 'Mason St').name, 'Crook St');
+  assert.equal(streetHere(roads.slice(1), { x: 0, y: 0, z: -40, heading: Math.PI / 2 }), null);
+});
