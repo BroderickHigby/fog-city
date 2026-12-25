@@ -50,7 +50,8 @@ uniform sampler2D sheet;
 uniform float day;
 varying vec2 vAt; varying vec4 vPlay; varying float vNear;
 const vec2 GRID = vec2(${SHEET.across.toFixed(1)}, ${SHEET.down.toFixed(1)});
-vec3 cell(float i, vec2 at) {
+vec3 cell(float n, vec2 at) {
+  float i = floor(n + .5); // (a number that comes over the quad is not quite whole: without this, lines of the next row)
   vec2 c = vec2(mod(i, GRID.x), GRID.y - 1. - floor(i / GRID.x));
   return texture2D(sheet, (c + clamp(at, .008, .992)) / GRID).rgb;
 }

@@ -1376,6 +1376,12 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   puts itself together again, and when the gun goes away everyone turns back and walks on. The guns and the robots are our
   own designs, no real maker's gun and no film's robot. It stays out of the Apple apps (age rating) and off touch
   screens. Code: `waterfront/robot-uprising/`; `?guns=0` turns it off.
+- 2026-12-25 · **Robot night looks real** (the owner: "the explosions could be a lot cooler and more extreme and fun, just
+  like the photo", "we had a whole transformation from human to robot, we need to bring that back", "running at you full
+  speed, and then you need to reload"). The first people change close by and in view, one after another, before anyone
+  attacks. The robots sprint at 19 to 22 mph. The drum runs empty and is changed in 1.4 s (`R`, X on a controller, or by
+  itself). A robot that is beaten goes up in a fireball two to three times its height, drawn from our own simulation; only
+  that robot is hurt by it, and the person walks on whole.
 - 2026-12-24: on foot in the Waterfront game (the owner: "I'm just walking too slow unless I press shift", "a full out
   sprint", "my feet are still going through the ground", "it's not very easy to run upstairs"). Forward runs at once with
   no key (16 mph), Shift sprints (25 mph, reached in half a second). Stairs and hills do not slow him. The sprint opens the

@@ -34,6 +34,17 @@ function limbShape() {
   ]);
 }
 
+/** A block of the body, 1 m each way (scaled to its size): two shells with a gap between them, a frame, pipes and bolt heads. */
+function blockShape() {
+  const shell = (w, h, d, x, y, z) => new RoundedBoxGeometry(w, h, d, 1, .07).translate(x, y, z), pipe = (r, l, x, y, z, turn = 0) => new T.CylinderGeometry(r, r, l, 7).rotateZ(turn).translate(x, y, z);
+  const parts = [
+    shell(.94, .42, .9, 0, .27, .03), shell(.8, .30, .98, .05, -.24, 0), shell(.5, .2, .84, -.2, -.42, .02), shell(.24, .5, .2, .4, .02, -.42),
+    pipe(.17, .96, 0, 0, .08, Math.PI / 2), pipe(.08, .9, -.3, 0, .42), pipe(.06, .84, .24, .02, .45), pipe(.06, .94, -.36, .04, -.4),
+    pipe(.09, .06, .26, .49, .26), pipe(.09, .06, -.26, .49, .26), pipe(.09, .06, .26, .49, -.24), pipe(.09, .06, -.26, .49, -.24),
+  ];
+  return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)));
+}
+
 export function createEffects(scene, random = Math.random) {
   const group = new T.Group(); group.name = 'uprising:effects'; group.visible = false; scene.add(group);
   const metal = new T.MeshStandardMaterial({ color: 0xffffff, metalness: .82, roughness: .38 });
@@ -43,7 +54,7 @@ export function createEffects(scene, random = Math.random) {
     m.name = 'uprising:' + name; m.frustumCulled = false; m.count = 0; m.instanceMatrix.setUsage(T.DynamicDrawUsage); group.add(m);
     return m;
   };
-  const box = pool(new RoundedBoxGeometry(1, 1, 1, 2, .09), metal, ROBOTS * perKind.box, 'plates');
+  const box = pool(blockShape(), metal, ROBOTS * perKind.box, 'plates');
   const rod = pool(limbShape(), metal, ROBOTS * perKind.rod + STUMPS, 'limbs');
   for (const m of [box, rod]) m.setColorAt(0, new T.Color(1, 1, 1));
   const blasts = createBlasts(random), ray = createRayEffects(group), booms = createExplosions(group, scene, random); group.add(blasts.group);
@@ -277,7 +288,7 @@ export function createEffects(scene, random = Math.random) {
         o.position.copy(p.at); if (wreck.sink !== null) o.position.y -= wreck.sink * .35;
         o.quaternion.copy(p.rot); o.scale.set(sx, sy, sz); o.updateMatrix();
         const mesh = kind === 'box' ? box : rod, at = kind === 'box' ? nb++ : nr++;
-        mesh.setMatrixAt(at, o.matrix); mesh.setColorAt(at, color.setRGB(tone * .8 + p.hot ** 3 * 2.2, tone * .82 + p.hot ** 3 * .45, tone * .85));
+        mesh.setMatrixAt(at, o.matrix); mesh.setColorAt(at, color.setRGB(tone * .55 + p.hot ** 3 * 2.2, tone * .56 + p.hot ** 3 * .45, tone * .58));
       });
       wreck.still = !moving && !back;
     }

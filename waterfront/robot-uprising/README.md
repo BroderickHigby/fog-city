@@ -6,8 +6,7 @@ gun, then have everyone turn into a zombie robot, and then attack them, kind of 
 **Play.** Website only, outside a race. `1` pistol, `2` shotgun, `3` ray gun; the same number again puts it away. Y on a
 controller pulls the last gun and puts it away, D-pad left and right change it. Mouse or right stick aims. Click or X
 shoots; RT on foot, LB in the car. On foot A jumps (Y did). A driver with both hands on the keys shoots at the nearest
-robot in front. The change spreads out from the player at 13 m/s. A broken robot puts itself together again, faster as the
-count goes up. At no health "They got you" shows the count and the best, and everyone turns back. No cash is won or lost.
+robot in front. `R` (X on a controller) changes the drum; an empty gun does it by itself. At no health "They got you" shows the count and the best, and everyone turns back. No cash is won or lost.
 `?guns=0` turns it all off. Not offered in the Apple apps (`inApp()`; age rating) or on a touch screen.
 
 **Ray gun.** The owner's own model. Hold click or X: six rounds a second, each a separate blue dash that is gone before
@@ -15,6 +14,20 @@ the next one, never a beam. The sixth hit breaks a fresh robot. The trigger stay
 hurts the robot it was shot at and no other, whoever crosses its way. `Z`, the wheel or D-pad up changes the shot: fast
 rounds, one heavy charged round, a spread. Shots drain the drum; it charges by itself, and packs that float about the city
 (`packs.mjs`) fill it. Parts come off a robot as it is hit; the last hit throws the rest.
+
+**The change.** The first wave begins with up to five people near him and in the picture, one after another: they stop, bend,
+shake, are pulled straight, and the plates run over them (2.7 s each, phase `change` in `waves.mjs`). The rest change
+farther off. Nobody strikes before the last of the five is done.
+
+**The sprint.** 8.3 to 10 m/s (19 to 22 mph) until they are close, never two of them in step, some distance apart; at most
+three stand still to shoot at one time, and none in the first 2.4 s.
+
+**The explosion.** `explosions.js` draws one of three sheets of pictures (48 moments each: heat, sky light, cover), larger
+about once in eight, never the same kind twice in a row. `effects.js` adds the flash, ring, dust, burning metal, sparks
+and the burnt patch, `main.js` the slow moment and the kick of the camera. One spot light, registered with the light balance
+(`uprising:boom-light`), falls on everything near. The sheets come from our own simulation: `make-explosions.py KIND
+OUT_DIR` (it writes a PNG and the raw numbers), stored as WebP at quality 90. They load once the drive runs quietly, never
+with the first load; until then the older fire shows.
 
 **Every attack is announced.** Before the robots strike they stop, all turn to him, tilt their heads together, their eyes
 glare, and the edges of the picture beat red (`state.stare`, 0 to 1 in 3.4 s, `#gun-alarm`). Then they sprint.
@@ -44,18 +57,21 @@ still turning aside, and at the end every person walks on. Children, dogs, rider
 | `skin.js` | the change, in the crowd's own shaders: plates by plates from the chest out, no second model, no extra draw |
 | `pose.js` | arms, head and hands moved over the clip that played, and put back before the next |
 | `crowd-robots.js` | the hook `promenade/view.js` calls: a robot is drawn as its person's own body, near or far |
-| `effects.js` | parts, sparks, shots, eyes: fixed pools, no lights |
+| `effects.js` | parts, sparks, shots, eyes: fixed pools |
 | `aim.js`, `hud.js`, `gun-models.js`, `sound.mjs` | controls, sight, health, gun models and sound |
 | `packs.mjs`, `fall.js` | battery packs; the player's fall |
 | `ray-hands.mjs`, `fit-hands.mjs` | the hands on the ray gun, and what writes them |
 | `ray-model.js`, `ray-effects.js`, `tracer-sound.mjs` | shoulder gun, tracer ribbons, fire, smoke and film recordings |
+| `explosions.js`, `boom-*.webp`, `make-explosions.py` | the fireballs, their pictures, and what makes them |
+| `blast.js` | smoke, dust, sparks, burnt patches: fixed pools |
+| `waves.mjs` | change, stare, attack, rest |
 | `index.js` | `createGunplay`: joins them; `main.js` calls it |
 
 **The seam with the crowd.** This module never writes to a person's record. While a person is a robot, `robots.has(id)` is
 true: the crowd view leaves them out and draws `robot.body`, a copy with the robot's place. The record walks on unseen, and
 the robot walks back to it. So everyone offered in `people()` needs an `id` of their own.
 
-**Traps.** No light may be added (three.js then rebuilds every material). Every program is compiled ahead by `warm()` while
+**Traps.** No light may be added except through `registerSpot` (three.js otherwise rebuilds every material). Every program is compiled ahead by `warm()` while
 nothing happens. The patches in `skin.js` hang on shader chunk names and one line of the walking crowd's shader:
 `robot-uprising.spec-node.mjs` fails when one is gone. A ray round keeps its muzzle place and
 the first robot on its path from the launch on; the impact meets that robot, even if the player has moved the sight.
