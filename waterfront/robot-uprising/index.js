@@ -20,7 +20,7 @@ import { createGuns } from './gun-models.js';
 import { createGunHud } from './hud.js';
 import { bonesOf, createPoser, gunPose, holdLong, lowHand } from './pose.js';
 import { createUprisingSound } from './sound.mjs';
-import { padUp } from '../pad-buttons.mjs';
+import { PAD, footTrigger, padUp } from '../pad-buttons.mjs';
 import { holding } from '../key-names.mjs'; // (what the player used last: every other line on the screen goes by it)
 export { createCrowdRobots } from './crowd-robots.js';
 
@@ -52,6 +52,7 @@ export function createGunplay(o) {
   // minds it until it is raised. rest: s before a click can raise it again. Each hint goes once it has been done; how to pull a gun stays on foot, and leaves the road's few words alone.
   // (away: he put it away or was beaten: nothing in his hands until he takes a gun again, or gets out of the car the next time)
   let low = false, away = false, shown = null, rest = 0, heldBefore = false;
+  const footPull = footTrigger(HOLD.aims);
   const defeat = createDefeat(); let zoom = 0, heldFor = 0;
   const did = (k) => { try { return Boolean(o.storage?.getItem(k)); } catch { return false; } }, learned = { [PULLED]: did(PULLED), [RAISED]: did(RAISED), [AWAY]: did(AWAY), [RELOADED]: did(RELOADED), [CALLED]: did(CALLED) };
   const learn = (k) => { if (learned[k]) return; learned[k] = true; try { o.storage?.setItem(k, '1'); } catch { /* known for this visit */ } };
@@ -328,11 +329,11 @@ export function createGunplay(o) {
     { const at = gun?.cell ? cells.get(gun.id).at : null; if (at !== null && !changing) { charge = 0; voice()?.reload(gun.reload); } changing = at !== null; }
     wait = Math.max(0, wait - dt); sinceShot += dt; rest = Math.max(0, rest - dt);
     low = carries(); if (!o.walker()) away = false; if ((low || gun) && !asked) fetchGun();
-    const press = held || (pad?.buttons[7]?.value ?? 0) > .35, clicked = pointer.click() && !state.beaten;
+    const pulled = footPull(pad?.buttons[PAD.rt]?.value ?? 0, Boolean(w)), press = held || pulled > .35, clicked = pointer.click() && !state.beaten;
     if (low && playing && !rest && (clicked || (press && !heldBefore))) { learn(RAISED); trigger = true; pull(last); } // (this press raises it, the next one shoots)
     heldBefore = press;
     if (gun) {
-      const p = playing && !state.beaten ? pad?.buttons : null, squeeze = w ? p?.[7]?.value ?? 0 : Number(Boolean(p?.[4]?.pressed)), fired = trigger, holds = squeeze > HOLD.aims;
+      const p = playing && !state.beaten ? pad?.buttons : null, squeeze = w ? (p ? pulled : 0) : Number(Boolean(p?.[PAD.lb]?.pressed)), fired = trigger, holds = squeeze > HOLD.aims;
       heldFor = holds ? heldFor + dt : 0; zoom += ((w && holds ? 1 : 0) - zoom) * -Math.expm1(-(holds ? 11 : 8) * dt);
       pointer.step(dt, playing ? pad : null, helps && Boolean(target?.robot.phase), holds && w ? 1 : 0, helps && holds && w ? nearSight() : null, heldFor <= HOLD.fresh);
       trigger = playing && !o.busy() && !state.beaten && (held || aim.button || squeeze > HOLD.fires);
