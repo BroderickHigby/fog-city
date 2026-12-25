@@ -172,7 +172,7 @@ pt.frames = (n = 1) => new Promise((done) => { const step = () => (--n <= 0 ? do
 // ------------------------------------------------------------------ the gamepad
 const buttons = Array.from({ length: 17 }, () => ({ value: 0, pressed: false, touched: false }));
 const pad = { id: 'Fog City playthrough bot (STANDARD GAMEPAD)', index: 0, connected: true, mapping: 'standard', timestamp: 0, axes: [0, 0, 0, 0], buttons, vibrationActuator: null };
-const padState = { on: false, polls: 0, taps: [] };
+const padState = { on: false, polls: 0 };
 function setPad(shape) {
   pad.axes = [shape.axes?.[0] ?? 0, shape.axes?.[1] ?? 0, shape.axes?.[2] ?? 0, shape.axes?.[3] ?? 0];
   for (let i = 0; i < buttons.length; i++) {
@@ -210,12 +210,13 @@ const bot = (pt.bot = {
   input: null, info: null, lastLook: -1e9, lastWatch: -1e9, looks: 0,
   stuck: createStuck(), backing: 0, backSteer: 0, backoffs: [], recovers: [], pullOuts: [], wobble: 0,
   offset: 0, plan: null, queueWait: 0, queueSeen: -1e9, jam: null, pushUntil: -1e9,
-  taps: new Map(),
+  taps: new Map(), letGo: false,
   /** Called on every poll of the pad (the game polls once a simulation step). */
   poll() {
     // (the game also reads the pad outside its simulation steps: while the clock is held no game time passes,
     // so the bot does not look, and its stuck watch does not count time that did not pass)
     if (warp.on && warp.hold) return;
+    for (const [button, press] of bot.taps) if (!pressHeld(press, warp.frames, warp.on)) { bot.taps.delete(button); bot.letGo = true; }
     const driving = bot.goal.kind !== 'idle';
     if (driving && (padState.polls - bot.lastLook >= bot.skill.react || !bot.input)) {
       // One look every `react` polls; the pad holds between looks.
@@ -228,7 +229,8 @@ const bot = (pt.bot = {
     }
     // (a scenario's own input on top of the driver's, every poll: keys held for the driver's input, page files)
     if (pt.inputHook) show(pt.inputHook(driving ? bot.input : null, bot.info, padState.polls), bot.info);
-    else if (bot.taps.size) show(bot.input, bot.info);
+    else if (bot.taps.size || bot.letGo) show(bot.input, bot.info);
+    bot.letGo = false;
   },
   /** Read the game once, and let the watch see it. */
   read() {
@@ -249,10 +251,7 @@ function show(input, i) {
   const shape = !input || input.pad === null ? { axes: [0, 0, 0, 0], buttons: {} }
     : input.pad ? { axes: [...(input.pad.axes ?? [0, 0, 0, 0])], buttons: { ...(input.pad.buttons ?? {}) } }
       : toPad(input, Boolean(i?.race?.raceTune), i?.car?.speed ?? 0);
-  for (const [button, until] of bot.taps) {
-    if (padState.polls > until) bot.taps.delete(button);
-    else shape.buttons[button] = 1;
-  }
+  for (const button of bot.taps.keys()) shape.buttons[button] = 1;
   setPad(shape);
 }
 /** The pad for an input: on foot the left stick walks (x turns, y forward) and R3 runs; in a car, bot-core's padFor. */
@@ -451,8 +450,8 @@ pt.setGoal = (goal) => { bot.goal = goal ?? { kind: 'idle' }; bot.input = null; 
   return true; };
 pt.setSkill = (profile, seed = 1) => { bot.random = seeded(seed); bot.profile = profile; bot.skill = varySkill(SKILLS[profile] ?? SKILLS.average, bot.random); bot.skill.react = (SKILLS[profile] ?? SKILLS.average).react; return bot.skill; };
 pt.padOn = (on) => { padState.on = Boolean(on); if (!on) setPad(NEUTRAL); return padState.on; };
-/** One button of the pad pressed for `polls` polls (a tap: 0 horn, 1 use, 2 fare, 3 jump, 4 grab, 9 menu). */
-pt.tap = (button, polls = 8) => { padState.on = true; bot.taps.set(button, padState.polls + polls); return true; };
+/** One button of the pad pressed for `polls` polls, and for one whole frame at least (a tap: 0 horn, 1 use, 2 fare, 3 jump, 4 grab, 9 menu). */
+pt.tap = (button, polls = 8) => { padState.on = true; bot.taps.set(button, pressFor(polls, warp.frames)); return true; };
 /** No finding of `type` for the next `seconds` of game time (a jump the scenario makes itself). */
 pt.quiet = (type, seconds = 3) => { quiet[type] = (bot.info?.simTick ?? 0) + seconds * HZ; return true; };
 pt.status = () => ({ goal: bot.goal.kind, input: bot.input, plan: bot.plan, error: bot.error, looks: bot.looks, polls: padState.polls, backoffs: bot.backoffs.length, recovers: bot.recovers.length, findings: pt.findings.length });
