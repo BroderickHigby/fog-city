@@ -131,6 +131,8 @@ reflectedLight.indirectDiffuse *= mix(1., paintOrmTex.r, paintReady);`);
     addHeadLight(shader, 'vPaintWorld');
   };
   material.customProgramCacheKey = () => `${baseKey}|worn-paint-v2-${centred ? 'stripe' : 'quad'}`;
+  // (paint lies flat: without this three draws a double-sided see-through material twice, its backs and then its fronts, with a program for each)
+  material.forceSinglePass = true;
   material.needsUpdate = true;
   return material;
 }

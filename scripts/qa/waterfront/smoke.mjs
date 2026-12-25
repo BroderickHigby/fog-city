@@ -70,7 +70,7 @@ const STATE = String.raw`(() => {
       marks: (window.__fcLoad?.info().detail.marks ?? []).filter(([n]) => /rest-asked|full-world/.test(n)) } : null; } catch (e) { return String(e); } })(),
     // (the loading photo: null on a build without it)
     photo: (() => {
-      if (!window.__fcFirstStill) return null;
+      if (!window.__fcPoster) return null;
       const view = document.getElementById('loading-view');
       return { on: document.documentElement.classList.contains('loading-photo') && Boolean(view?.complete && view.naturalWidth), gone: !view || view.hidden };
     })(),

@@ -20,7 +20,9 @@ const switchRow = (label, turnOff = false) => el('div', { className: 'graphics-t
 export function showGraphicsHelp(dialog, reason = 'no-webgl') {
   const family = browserFamily(navigator.userAgent, navigator.userAgentData?.brands ?? []);
   const mac = /Mac/.test(navigator.platform || navigator.userAgent);
-  const help = graphicsHelp(family, reason, { mac });
+  // (a phone, or a window of its size)
+  const phone = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 500;
+  const help = graphicsHelp(family, reason, { mac, phone });
   const retry = dialog.querySelector('#retry-game');
   dialog.querySelector('.graphics-help')?.remove();
   dialog.querySelector('.graphics-arrow')?.remove();
@@ -30,7 +32,6 @@ export function showGraphicsHelp(dialog, reason = 'no-webgl') {
   dialog.prepend(panel);
   if (help.text) {
     panel.append(el('p', { className: 'graphics-text', textContent: help.text }));
-    if (retry) retry.textContent = 'Try again';
     return { family, help };
   }
 
@@ -62,7 +63,8 @@ export function showGraphicsHelp(dialog, reason = 'no-webgl') {
     back.style.visibility = at ? 'visible' : 'hidden';
     next.hidden = at === steps.length - 1;
     arrow.hidden = at !== 0;
-    if (retry) retry.hidden = at !== steps.length - 1;
+    // (the way out at every step, and the thing to press once the switch is on)
+    retry?.classList.toggle('graphics-quiet', at !== steps.length - 1);
   };
   copy.onclick = async () => {
     let copied = false;
@@ -73,7 +75,6 @@ export function showGraphicsHelp(dialog, reason = 'no-webgl') {
   };
   back.onclick = () => show(at - 1);
   next.onclick = () => show(at + 1);
-  if (retry) retry.textContent = 'Start Fog City';
   show(0);
   return { family, help };
 }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { deferRenderer } from './defer.mjs';
-import { offerPlatforms, prepareOnline, cityLoadMs } from './online.js';
+import { appsHelp, offerPlatforms, prepareOnline, cityLoadMs } from './online.js';
 
 test('a normal browser or shared campaign link gets a choice, a deep link or app still opens directly', () => {
   const here = (q, ua, scheme = 'https:') => offerPlatforms(scheme, new URLSearchParams(q), ua);
@@ -16,6 +16,13 @@ test('a normal browser or shared campaign link gets a choice, a deep link or app
   for (const ua of ['iPhone AppleWebKit Mobile', 'iPad AppleWebKit', 'Macintosh AppleWebKit']) {
     assert.equal(here('', ua), false);
   }
+});
+
+test('an Android phone is offered neither the Mac app nor the iPhone app', () => {
+  assert.equal(appsHelp('Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36'), false);
+  for (const ua of ['Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit Safari', 'Mozilla/5.0 (Macintosh) Safari', 'Mozilla/5.0 (Windows NT 10.0) Chrome', '']) assert.ok(appsHelp(ua), ua);
+  const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(page, /getElementById\('recovery-mac'\)\.hidden = .*\/Android\/\.test\(navigator\.userAgent\)/);
 });
 
 test('the public build holds the game and every module preload in one template', () => {
@@ -50,7 +57,7 @@ test('Play and Options start one download, exclude chooser time and silence audi
   };
   globalThis.window = {
     __fcStartPacks() { events.push('streets'); },
-    __fcDownloadFailed() { events.push('reload'); },
+    __fcShowFailure() { events.push('reload'); },
   };
   t.after(() => { delete globalThis.document; delete globalThis.window; });
   const now = t.mock.method(performance, 'now', () => 30_000);
