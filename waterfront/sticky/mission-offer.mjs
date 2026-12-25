@@ -28,7 +28,7 @@ export const missionLive = (missions) => Boolean(ask(missions, 'live'));
 /** The story's next chapter (waterfront/story/) as the one next thing at the map: { x, z, label, key, color, offered, story }, or null. */
 export function nextChapter(missions, touch = false, pad = deviceInHand() === 'pad') {
   const c = ask(missions, 'chapter');
-  return c ? { x: c.x, z: c.z, label: c.name, key: touch || pad ? null : 'Y', color: c.color, offered: Boolean(c.offered), story: c.id } : null;
+  return c ? { x: c.x, z: c.z, label: c.name, key: touch ? null : pad ? 'D-pad ↓' : 'Y', color: c.color, offered: Boolean(c.offered), story: c.id } : null;
 }
 
 /** Does the getaway follow the race by itself? Not for a player who is further in the story: then the offer names their next chapter. */

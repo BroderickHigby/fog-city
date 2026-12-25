@@ -114,7 +114,7 @@ export function fillControlGuide(container, raceTune, guns = false, pad = padPlu
     Controller: [
       ['Steer','Left stick'], ['Gas','RT'], ['Brake, then reverse','LT'], ['Boost',raceTune ? 'A / LB' : 'A'],
       ['Drift','B + steer'], ['Get out, or in','Y'], ['Find a fare','X'], ['Sound horn','R3'],
-      ['Return to route','D-pad ↑'], ['Start a race','View'], ['Fire a rocket in a race','Y'], ['Jump on foot','A'], ['Run on foot','R3'],
+      ['Return to route','D-pad ↑'], ['Start a race','View'], ['Next chapter','D-pad ↓'], ['Fire a rocket in a race','Y'], ['Jump on foot','A'], ['Run on foot','R3'],
       ['Look around','Right stick'], ['Look back','Hold L3'],
       ...(guns ? [['Pull or change a gun','D-pad ← / →'], ['Put it away','D-pad ↓'], ['Aim','RT half way'], ['Shoot','RT on foot / LB in the car'], ['Change the shot','D-pad ↑ with the ray gun'], ['Reload','X with a gun out']] : []),
     ],

@@ -221,8 +221,10 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     if (!up.result && run.live() && key === (run.on().row.guns ? 'e' : 'x')) { event.preventDefault(); event.stopImmediatePropagation(); run.leave(); return; }
     if (key !== 'y') return;
     // (an offer on the screen, whoever makes it, comes before the story: one thing at a time has this key)
-    if (takeOffer() || (ask.free && !ask.foot && !ctx.hud?.offering?.() && playChapter())) event.stopImmediatePropagation();
+    if (takeOffer() || nextNow()) event.stopImmediatePropagation();
   }, true);
+  /** The story's next chapter by its key: Y, or the controller's D-pad down. Not while an offer stands on the screen, and not on foot. */
+  function nextNow() { return ask.free && !ask.foot && !offerSeen() && !ctx.hud?.offering?.() && playChapter(); }
 
   /** Key Y and the controller's X take the offer that stands on the screen. */
   function takeOffer() { if (!ask.free || !offerSeen()) return false; hud.nodes.offer.click(); return true; }
@@ -333,6 +335,8 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
       const press = cardPad({ a, b, driving }), to = end ? ending : hud; // (A starts from a slow car only, B always closes: the same on every card)
       return press.start ? to.press('main') : press.close && to.press('close') && press.taken;
     },
+    /** The controller's D-pad down: the line "Next: ..." at the map. True when a chapter began. */
+    padNext: () => Boolean(nextNow()),
     /** fn({ type: 'start' | 'finish' | 'fail' | 'cancel', id, from, stars?, cash?, cents?, seconds? }); returns the way to stop listening. */
     on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     state: () => ({ ...run.state(), offer: starts.info(), rings: rings.info(), up: hud.up(), calls }),
