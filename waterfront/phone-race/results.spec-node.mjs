@@ -23,6 +23,20 @@ test('the way back has a best time of its own', () => {
   assert.equal(createResults(storage).level, 3, 'one level for both ways: this was the third race without a win');
 });
 
+test('each piece of the street has best times of its own, and all have one level', () => {
+  const storage = memory(), first = createResults(storage), second = createResults(storage, 'gate');
+  first.finish(2, 125); first.finish(2, 119, 6, true);
+  assert.deepEqual(second.finish(2, 96), { best: null, record: false }, 'the first race on the second piece has nothing to beat');
+  const again = createResults(storage, 'gate');
+  assert.deepEqual(again.finish(1, 95), { best: 96, record: true });
+  assert.deepEqual(again.finish(2, 92, 6, true), { best: null, record: false });
+  const home = createResults(storage);
+  assert.equal(home.level, LEVELS.first + 1, 'the win on the second piece counts here too');
+  assert.deepEqual(home.finish(2, 126), { best: 125, record: false });
+  assert.deepEqual(home.finish(2, 118, 6, true), { best: 119, record: true });
+  assert.deepEqual(createResults(storage, 'gate').finish(2, 91, 6, true), { best: 92, record: true });
+});
+
 test('a win makes the rivals faster, a last place slower, within limits', () => {
   const it = createResults(memory());
   assert.equal(it.pace, paceAt(LEVELS.first)); assert.equal(it.push, RULES.push, 'the first race has the usual share');

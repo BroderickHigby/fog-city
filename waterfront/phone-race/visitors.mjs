@@ -5,15 +5,19 @@ import { startAnalytics, track } from '../analytics.mjs';
 import { CRASH_REPORT, createRunRecord, restartReport, takeLastRun } from '../crash-report.mjs';
 import { MAX_ERROR_REPORTS, failureReport } from '../failure-report.mjs';
 
-const MODE = 'small_race', courseOf = (back) => (back ? 'small-race-back' : 'small-race');
+const MODE = 'small_race';
 
-/** Returns tell(step, more) for createTrace, or null in an app. */
-export function createVisitors({ page = globalThis, send = track, start = startAnalytics, every = setInterval } = {}) {
+/**
+ * Returns tell(step, more) for createTrace, or null in an app. piece: of the street (tour.mjs). raced: the races on the page before
+ * this one; then this page is no new start of the game.
+ */
+export function createVisitors({ page = globalThis, send = track, start = startAnalytics, every = setInterval, piece = 'piers', raced = 0 } = {}) {
   if (!page.__ahead) return null;
   const say = (...it) => { try { send(...it); } catch { /* a count never stops the race */ } }, ms = () => Math.round(page.performance.now()), marks = {};
+  const courseOf = (back) => ['small-race', piece !== 'piers' && piece, back && 'back'].filter(Boolean).join('-');
   let store = null; try { store = page.sessionStorage; } catch { /* storage is optional */ }
   const stopped = restartReport(takeLastRun(store)), run = createRunRecord(store), begin = () => run.begin({ mode: MODE, weather: 'day', quality: MODE, racing });
-  let stage = 'open', title = 0, races = 0, racing = false, faults = 0;
+  let stage = 'open', title = 0, races = raced, racing = false, faults = 0;
   const fault = (kind, error) => { if (faults++ < MAX_ERROR_REPORTS) say('js_error', { ...failureReport(kind, error, { stage }), mode: MODE }); };
   page.addEventListener('error', (e) => { if (e.error || e.message) fault('uncaught', e.error ?? e.message); });
   page.addEventListener('unhandledrejection', (e) => fault('unhandled_rejection', e.reason));
@@ -27,10 +31,10 @@ export function createVisitors({ page = globalThis, send = track, start = startA
       if (title) return;
       title = ms();
       const paint = Math.round(page.performance.getEntriesByName?.('first-contentful-paint')[0]?.startTime ?? 0) || null;
-      say('load_timing', { mode: MODE, playableMs: title, firstPaintMs: paint, hidden: Boolean(page.document?.hidden), ...marks });
+      if (!raced) say('load_timing', { mode: MODE, playableMs: title, firstPaintMs: paint, hidden: Boolean(page.document?.hidden), ...marks });
       start({ soon: true }); // (behind the title: nothing loads while a race runs)
     },
-    whole() { const now = ms(); say('load_settled', { mode: MODE, settledMs: now, sincePlayableMs: now - title }); },
+    whole() { const now = ms(); if (!raced) say('load_settled', { mode: MODE, settledMs: now, sincePlayableMs: now - title }); },
     race({ back } = {}) {
       racing = true;
       if (!races++) say('game_start', { mode: MODE, area: 'default', picked: false });

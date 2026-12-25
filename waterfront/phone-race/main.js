@@ -1,5 +1,6 @@
 // The small phone game: one race from the Ferry Building to Marina Boulevard, and nothing else. All of it is loaded
 // before the race, one thing after the other, and nothing is loaded while you drive: the memory it needs does not grow.
+// The street goes on in a page of its own, to the Golden Gate Bridge (tour.mjs): the same program with other files (gate/).
 //
 // For tests, in the address:
 //   ?drive=1          the race starts and drives by itself, there and back again (&minutes=10: until then). After that, or
@@ -54,8 +55,11 @@ import { createBuzz } from './buzz.mjs';
 import { createSizes } from './governor.mjs';
 import { watchGraphics } from './graphics-lost.mjs';
 import { createSound } from './sound.js';
+import { createTour } from './tour.mjs';
 import { createTrace } from './trace.js';
 import { createVisitors } from './visitors.mjs';
+import { PIECE } from './here.mjs';
+import { covers, pages } from 'virtual:tour'; // (build.mjs: the pages of all pieces and their loading pictures, or none)
 import { drawEveryKind, newPrograms, onePass, steadyShadows, warmUp } from './warm.js';
 
 const query = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
@@ -67,16 +71,19 @@ const minutes = number('minutes', 0), shadows = query.get('shadows') !== '0'; le
 // elsewhere has another paint here.
 const DRAWN = Object.freeze({ 'taxi-sedan': 'longshore-roadster', 'utility-suv': 'longshore-roadster', 'short-pickup': 'longshore-roadster', 'compact-hatch': 'riptide-spider', sedan: 'riptide-spider', 'bay-fastback': 'riptide-spider' });
 const PAINT = Object.freeze({ lark: '#e6e3da', boone: '#5f4bb6' }), drawn = (entry) => ({ ...entry, model: DRAWN[entry.model] ?? entry.model, paint: PAINT[entry.id] ?? entry.paint });
-const PICTURE = 'fogcity.phone.picture'; // (the sizes of the picture that this device holds at 60 frames a second)
+const PICTURE = `fogcity.phone.picture${PIECE === 'piers' ? '' : `.${PIECE}`}`; // (the sizes of the picture that this device holds at 60 frames a second)
 const BUILD = new URL(import.meta.url).pathname.split('/').pop(); // (another build draws at another price: it finds the sizes anew)
 const ahead = window.__ahead ?? null; // (the website asks for the files of the start itself: ahead.mjs)
 const parts = query.has('parts') ? new Set(query.get('parts').split(',').filter(Boolean)) : null;
 
-const hud = createHud(), trace = createTrace({ tell: createVisitors() }), sound = createSound({ quiet: drives && query.get('loud') !== '1', stored: !ahead, note: trace.note }), credits = createCredits();
-let failed = false;
+let session = null; try { session = sessionStorage; } catch { /* storage is optional */ }
+const tour = createTour({ here: PIECE, pages, store: session }), came = tour.arrive(); // (came: from the other piece of the street, to race on here at once)
+const until = drives && minutes ? came?.until ?? Date.now() + minutes * 60000 : 0; // (the end of a test drive, over both pages)
+const hud = createHud(), trace = createTrace({ tell: createVisitors({ piece: PIECE, raced: came?.rounds }) }), sound = createSound({ quiet: drives && query.get('loud') !== '1', stored: !ahead, from: came?.radio, note: trace.note }), credits = createCredits();
+let failed = false, leaving = false, gone = false; // (leaving: the other piece's picture comes over the view; gone: this page has given its graphics back)
 /** It could not load, or the picture was lost: one sentence and one button. It never starts again by itself. */
 function fail(error) {
-  if (failed) return;
+  if (failed || leaving) return;
   failed = true;
   console.error(error);
   trace.step('fail', { why: String(error?.message ?? error).slice(0, 160) });
@@ -93,12 +100,17 @@ const file = async (name, how) => {
 };
 
 async function boot() {
-  hud.show('load'); trace.step('open', { screen: `${innerWidth}x${innerHeight}@${devicePixelRatio}`, drive: drives });
+  hud.show('load'); trace.step('open', { piece: PIECE, screen: `${innerWidth}x${innerHeight}@${devicePixelRatio}`, drive: drives });
   // How far the start is after each step. The last half is for the programs of the graphics chip (warm.js): they take one and a
   // half of an iPad's five seconds, and most of the first start after an install.
   const steps = { data: .04, light: .1, surfaces: .12, 'street-files': .14, 'street-pictures': .3, 'street-shapes': .4, cars: .5, ready: 1 };
   let ready = 0;
-  const bar = () => hud.loading(!ahead ? ready : ready < 1 ? ahead.part(ready) : ahead.later());
+  // (On the website the rest of the street comes behind the title. The way back begins in that rest: there the loading picture waits for it too.)
+  const bar = () => {
+    if (!ahead) return hud.loading(ready);
+    const part = ahead.part(ready), rest = ahead.later();
+    hud.loading(came?.back ? .6 * part + .4 * rest : ready < 1 ? part : rest);
+  };
   const step = (name, more) => { trace.step(name, more); ready = steps[name] ?? ready; bar(); };
   if (ahead) { ahead.here(bar); loadPicture(); shadowPicture(4); peoplePicture(); } // (these come as pictures, not as files: ask for them now)
 
@@ -106,8 +118,9 @@ async function boot() {
   const [pack, boundary, street, raceFile, fine] = await Promise.all([bytes(FILES[0]), ...FILES.slice(1).map((name) => file(name, 'json')), DATA[`./${FINE}`] ? bytes(FINE) : null]);
   const data = readPhoneRace({ pack, fine, boundary, street, race: raceFile });
   const race = createPhoneRace(data, { seed: number('seed', 1), cars: Math.max(2, Math.min(RULES.most, number('cars', RULES.cars))), parked: query.get('looks') === '0' ? [] : PARKED.rows });
+  if (came?.back) race.grid(undefined, true); // (the way back starts at the other end)
   // (a test drive remembers nothing)
-  const remembered = () => { try { return createResults(drives ? null : localStorage); } catch { return createResults(null); /* storage is optional */ } };
+  const remembered = () => { try { return createResults(drives ? null : localStorage, PIECE); } catch { return createResults(null); /* storage is optional */ } };
   let results = remembered(); const rivalsDrive = () => { race.pace = results.pace; race.push = results.push; };
   rivalsDrive();
   step('data');
@@ -119,8 +132,7 @@ async function boot() {
   let picture = null; try { picture = JSON.parse(localStorage.getItem(PICTURE) ?? 'null'); if (picture?.of !== BUILD) picture = null; } catch { /* storage is optional */ }
   const governor = query.has('pixels') ? null : createSizes({ most: view.most, first: view.first, saved: picture });
   if (governor) { view.pixels = governor.pixels; view.onResize = () => { governor.most = view.most; view.pixels = governor.pixels; }; }
-  let session = null; try { session = sessionStorage; } catch { /* storage is optional */ }
-  watchGraphics({ canvas: renderer.domElement, page: document, store: session, reopen: () => { trace.step('reopen'); location.reload(); }, fail });
+  watchGraphics({ canvas: renderer.domElement, page: document, store: session, reopen: () => { if (leaving) return; trace.step('reopen'); location.reload(); }, fail });
   const light = query.get('sky') === '0' ? null : await createSky(view, { shadows, plain: query.get('sky') !== 'full' });
   if (!light) { scene.background = new T.Color('#8fb4cf'); scene.add(new T.HemisphereLight('#dbe8f2', '#6d675c', 2.4)); }
   await addReflection(view, { even: query.get('even') !== '0' });
@@ -155,15 +167,34 @@ async function boot() {
   const controls = createControls({ steer: $('steer'), buttons: [...document.querySelectorAll('#hands button')] }), brakes = document.querySelector('#hands [data-pedal="brake"]'); let buzz = createBuzz({ on: !drives });
 
   const began = performance.now(), IDLE = Object.freeze({ throttle: 0, brake: 1, steer: 0, drift: false, boost: false });
-  let last = began, waiting = 0, held = false, reset = true, input = IDLE, clock = 0, over = 0, done = false, padA = false, padMenu = false, rounds = 0;
+  let last = began, waiting = 0, held = false, reset = true, input = IDLE, clock = 0, over = 0, done = false, padA = false, padMenu = false, rounds = came?.rounds ?? 0;
   // The website shows the title when the start of the street is there, and the rest comes behind it (`more` in street.js and
   // rivals.js). The race waits on the grid until all of it is here: the count begins when that is expected at its end.
   const fresh = [], late = [streetView, rivals].filter((it) => it.more);
   let whole = !late.length;
   const early = () => !whole && countWaits(race, ahead?.seconds());
   function go() {
-    if (race.phase === 'grid') race.start(); else if (race.phase === 'done') race.again(!race.back); else return; // (the next race goes the other way)
+    if (leaving || hud.screen === 'load') return;
+    if (race.phase === 'grid') race.start();
+    else if (race.phase === 'done') { const next = tour.after(race.back); if (next.page) return void leave(next).catch(() => location.replace(next.page)); race.again(next.back); } else return;
     begin();
+  }
+  /**
+   * The next race is on the other piece of the street, in a page of its own. Its loading picture comes over the view; then this page
+   * gives back what it holds, because a phone has no room for two streets, and the other one opens behind the same picture.
+   */
+  async function leave(next) {
+    leaving = true; if (!drives) query.delete('drive'); // (somebody took a test drive over: the game is theirs)
+    const cover = $('cover'), [wide, tall] = covers[next.piece], from = performance.now(), rest = String(query), page = new URL(next.page + (rest && `?${rest}`), document.baseURI);
+    if (!(await fetch(page).then((it) => it.ok, () => false))) { leaving = false; race.again(!race.back); return begin(); } // (a visitor without a connection: the next race is here once more)
+    cover.previousElementSibling.srcset = tall; cover.src = wide;
+    await cover.decode().catch(() => {});
+    hud.show('load');
+    tour.leave(next, { radio: sound.info().at, rounds, until });
+    await new Promise((covered) => setTimeout(covered, 520)); // (style.css: the picture comes in half a second, over the live view)
+    trace.step('leave', { ...numbers(), took: Math.round(performance.now() - from) });
+    gone = true; sound.close(); renderer.dispose(); renderer.forceContextLoss();
+    location.replace(page);
   }
   /** What stands on the street is right for the way that is driven now. */
   const turn = () => { for (const it of looks) it.turn?.(race.back); };
@@ -193,7 +224,7 @@ async function boot() {
       if (e.type === 'back') reset = true;
       if (e.type === 'hit') { fx.shake = Math.min(1, e.speed / 14); buzz(.2 + e.speed / 16); tale[e.car ? 'cars' : 'hits']++; }
       if (e.type === 'boost') { buzz(.35); tale.boosts++; } if (e.type === 'go') buzz(.5);
-      if (e.type === 'finish') { hud.finish(race.place, race.seconds, { ...results.finish(race.place, race.seconds, race.size, race.back), next: race.back ? 'Race again' : 'Race back' }); rivalsDrive(); hud.show('finish'); trace.step('finish', { round: rounds, back: race.back, place: race.place, seconds: +race.seconds.toFixed(1), ...Object.fromEntries(Object.entries(tale).map(([key, n]) => [key, Math.round(n)])) }); over = 0; }
+      if (e.type === 'finish') { hud.finish(race.place, race.seconds, { ...results.finish(race.place, race.seconds, race.size, race.back), next: tour.after(race.back).words }); rivalsDrive(); hud.show('finish'); trace.step('finish', { round: rounds, back: race.back, place: race.place, seconds: +race.seconds.toFixed(1), ...Object.fromEntries(Object.entries(tale).map(([key, n]) => [key, Math.round(n)])) }); over = 0; }
     }
     if (race.phase === 'done') { over += DT; if (drives && over > 4 && !done) go(); }
   }
@@ -255,7 +286,7 @@ async function boot() {
     return { phase: race.phase, round: rounds, s: Math.round(race.metre), mph: Math.round(race.car.speed * 2.237), place: race.place, draws: render.calls, triangles: render.triangles, textures: memory.textures, geometries: memory.geometries, programs: programs?.length ?? 0, kpx: Math.round(view.pixels / 1000), sound: sound.state, radio: Math.round(sound.info().at), held, ...(sound.info().stood ? { stood: sound.info().stood } : {}) }; // (radio: the second of the songs that plays; stood: the player of the songs had to be woken, radio-watch.mjs)
   };
   function frame(now) {
-    if (failed) return;
+    if (failed || gone) return;
     requestAnimationFrame(frame);
     const ms = now - last, woke = performance.now(); last = now;
     if (!held && !done) {
@@ -272,7 +303,7 @@ async function boot() {
     if (document.body.dataset.hand !== controls.hand) document.body.dataset.hand = controls.hand;
     if (!held && !done && race.phase !== 'grid' && governor?.frame(ms, race.phase === 'count' ? 0 : Math.max(1, race.progress.best - race.course.start))) { view.pixels = governor.pixels; try { localStorage.setItem(PICTURE, JSON.stringify({ ...governor.saved, of: BUILD })); } catch { /* storage is optional */ } }
     trace.frame(ms, numbers, performance.now() - woke);
-    if (drives && minutes && performance.now() - began > minutes * 60000) freeHands();
+    if (drives && minutes && Date.now() > until && !leaving) freeHands();
   }
   /** Back to the first picture. */
   function home() { race.grid(); turn(); reset = true; effects.clear(); hud.show('title'); }
@@ -308,6 +339,7 @@ async function boot() {
   window.__waterfrontStatus = () => ({ mode: !held && !done && (drives || hud.screen === 'race') ? 'tour' : '' });
 
   // Every shader and picture is made ready behind the loading picture: the first metres of the race do not stop for them.
+  if (came) turn(); // (what stands on the street is right for the way that is driven now)
   tick(); draw(1, DT); reset = true;
   rivals.frame(field(1), { x: camera.position.x + 80, z: camera.position.z }); // (their far shapes too)
   steadyShadows(scene); onePass(scene);
@@ -322,11 +354,15 @@ async function boot() {
     await measureCost({ renderer, scene, camera, lookAt, trace, view, pictures: number('pictures', 10), places: query.get('places')?.split(',').map(Number) });
     done = true; trace.step('done', numbers()); return;
   }
-  hud.show('title'); last = performance.now();
+  if (whole || !race.back) hud.show('title');
+  if (whole) hud.loading(0); // (nobody sees the bar now: at the next change of piece it begins empty)
+  last = performance.now();
   requestAnimationFrame(frame); sound.prepare();
+  if (came && !drives && !ahead && !document.hidden) go(); // (it goes on at once. On the website a tap wakes the sound: there the title waits for it)
   if (drives) { setTimeout(() => { if (drives) go(); }, 1500); addEventListener('pointerdown', () => { if (drives) freeHands(true); }, { capture: true, once: true }); }
   if (whole) return;
   await Promise.all(late.map((it) => it.more((meshes) => { steadyShadows(scene); onePass(scene); return new Promise((drawn) => { fresh.push([new Set(meshes), drawn]); }); })));
-  whole = true; trace.step('whole', streetView.info());
+  whole = true; if (hud.screen === 'load') hud.show('title');
+  hud.loading(0); trace.step('whole', streetView.info());
 }
 boot().catch(fail);

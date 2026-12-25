@@ -2,6 +2,8 @@
 
 One race through the real San Francisco, from the Ferry Building to Marina Boulevard (3 miles), and the way back as the next one. It is a game of its own, made for a phone: the [iPhone and iPad app](../../ios/README.md) carries it, and fogcity.fun/race/ serves it. The full city needs about 2 GB there, and iOS stops such a page. This race holds about 750 MB on an iPad Pro of 2018 and draws 60 frames a second there.
 
+The street has a second piece, from the Marina along Crissy Field to the Golden Gate Bridge (2.5 miles). With it there are four races in a row, to the bridge and back. The normal build does not have it yet: it needs ten good minutes on a real iPhone first.
+
 The streets, houses, cars, rivals, engine sounds and handling are the full game's own. What is different: all of it loads before the start, only what one can see from the course is there, and the street comes from two packed files.
 
 ## Build and look
@@ -9,10 +11,11 @@ The streets, houses, cars, rivals, engine sounds and handling are the full game'
 ```sh
 node waterfront/phone-race/build.mjs EMPTY_DIR          # as the app carries it, about 50 MB
 node waterfront/phone-race/build.mjs EMPTY_DIR --web    # as the website serves it: the street in two parts, the start's files first
+node waterfront/phone-race/build.mjs EMPTY_DIR --tour   # both pieces of the street, about 67 MB: index.html and gate.html (with --web too)
 python3 -m http.server 4180 --bind 127.0.0.1 -d EMPTY_DIR
 ```
 
-`FC_PROFILE_BUILD=1` keeps the names in the program. `FC_PHONE_STREET=DIR` takes other street files than `street/`. The options for tests, for example `?drive=1&minutes=10` (the race drives by itself), are at the top of [main.js](main.js).
+`FC_PROFILE_BUILD=1` keeps the names in the program. `FC_PHONE_STREET=DIR` takes other street files than `street/`, `FC_PHONE_STREET_GATE=DIR` than `gate/street/`. `FC_COURSE=gate` builds the second piece alone. The options for tests, for example `?drive=1&minutes=10` (the race drives by itself), are at the top of [main.js](main.js).
 
 ## Rules that keep it alive on a phone
 
@@ -38,6 +41,7 @@ Each of them was a crash, a stop or a slow picture on a real device first.
 | [controls.js](controls.js), [hud.js](hud.js), [buzz.mjs](buzz.mjs) | Touch, keys and controller; what one reads on the screen; the knock in the hand |
 | [sound.js](sound.js), [songs.mjs](songs.mjs), [radio-watch.mjs](radio-watch.mjs) | Engine and radio; all songs as one file; a player that stands still is woken |
 | [street.js](street.js), [stretches.mjs](stretches.mjs), [scene.js](scene.js) | The packed street, drawn by pieces; light, shadow and sky |
+| [tour.mjs](tour.mjs), [gate/](gate/) | The way over both pieces. Each piece is a page of its own, because a phone has room for one street: the page gives everything back behind the next one's loading picture. `gate/` has the files of the second piece in the same places as this folder (`gate/looks/people.json` stands in for `looks/people.json`); what is not there is the first one's |
 | [looks/](looks/) | Everything made from photos of the real street: road, walls, palms, people, parked cars, barriers, the finish. One module each: `build({ scene, … })` gives `{ update }` |
 | [trace.js](trace.js), [cost.js](cost.js) | One line a second about the game (the app keeps it), and what each part of the street costs |
 | [ahead.mjs](ahead.mjs), [visitors.mjs](visitors.mjs) | The website only: files asked for early, and anonymous counts |
@@ -46,7 +50,7 @@ Each of them was a crash, a stop or a slow picture on a real device first.
 
 `street/` holds the baked street: `street-list.json`, `street-shapes.bin` and `street-pictures.bin`. [scripts/assets/phone-street](../../scripts/assets/phone-street/README.md) says how to make them again. `data/` holds the course and the part of the city's map that the cars need, made by [phone-route.mjs](../../scripts/assets/phone-route.mjs): run it again when the map changes, a test compares them. `looks/*.json` say where people, parked cars and other things stand.
 
-When the start line looks different, take the loading pictures anew: serve a build and run [phone-cover.mjs](../../scripts/assets/phone-cover.mjs).
+When the start line looks different, take the loading pictures anew: serve a build and run [phone-cover.mjs](../../scripts/assets/phone-cover.mjs) (for the second piece: a build of it alone, and `FC_COURSE=gate`).
 
 ## Tests
 

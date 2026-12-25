@@ -12,7 +12,7 @@ node scripts/assets/phone-street/pack.mjs CAPTURE CUT FULL           # 3. three 
 node scripts/assets/phone-street/finish.mjs FULL STREET              # 4. lighter, the right signs, the places of people and things (2 minutes)
 ```
 
-STREET is the new `waterfront/phone-race/street/`. `CHROMIUM_PATH` names the browser when Playwright's own is not there. A computer without a graphics chip is fast enough. Steps 3 and 4 need `python3` with Pillow and numpy. Then run `pnpm test:waterfront`: the tests look for people, cars and things on the road, for walls without a picture, and for files that do not belong together.
+STREET is the new `waterfront/phone-race/street/`. All steps work on the first piece of the street. With `FC_COURSE=gate` in the environment they work on the second one, whose files are in `waterfront/phone-race/gate/` ([phone-course.mjs](../phone-course.mjs) has the facts of both); its far shores come from `phone-far-land.mjs`. `CHROMIUM_PATH` names the browser when Playwright's own is not there. A computer without a graphics chip is fast enough. Steps 3 and 4 need `python3` with Pillow and numpy. Then run `pnpm test:waterfront`: the tests look for people, cars and things on the road, for walls without a picture, and for files that do not belong together.
 
 ## Good to know
 

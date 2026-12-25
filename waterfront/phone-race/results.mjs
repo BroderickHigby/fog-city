@@ -1,8 +1,8 @@
-// What the small race remembers between two races: the best time of each way, and how hard the rivals drive. A win makes the next race
+// What the small race remembers between two races: the best time of each piece and way, and how hard the rivals drive. A win makes the next race
 // a little harder, a place in the last half (of six cars the last three) makes it easier, and so do three races without a win.
 // (Without that a test driver came 2nd or 3rd ten times in a row.) It stays on the device.
 //
-//   const results = createResults(localStorage);
+//   const results = createResults(localStorage, 'piers');
 //   race.pace = results.pace;  hud.finish(place, seconds, results.finish(place, seconds, cars));
 import { RULES } from './race.mjs';
 
@@ -18,16 +18,18 @@ export const paceAt = (level) => LEVELS.easiest + LEVELS.step * level;
 export const pushAt = (level) => Math.max(LEVELS.calm, RULES.push + LEVELS.fight * (level - LEVELS.first));
 const whole = (n) => Number.isInteger(n) && n >= 0 && n <= LEVELS.most;
 
-/** `storage`: localStorage, or null for a race that must not be remembered (it keeps the rivals of RULES.pace). */
-export function createResults(storage = null) {
+/**
+ * `storage`: localStorage, or null for a race that must not be remembered (it keeps the rivals of RULES.pace). `piece`: of the street
+ * (tour.mjs). The times of the first one stand beside the level, where an earlier version kept them, and another one's under its name.
+ */
+export function createResults(storage = null, piece = 'piers') {
   const best = { there: null, back: null }; let level = LEVELS.first, dry = 0; // (`dry`: races in a row at this level without a win)
-  try {
-    const saved = JSON.parse(storage?.getItem(KEY) ?? 'null');
-    if (saved?.best > 0) best.there = saved.best;
-    if (saved?.back > 0) best.back = saved.back;
-    if (whole(saved?.level)) level = saved.level;
-    if (whole(saved?.dry)) dry = saved.dry;
-  } catch { /* storage is optional */ }
+  const read = () => { try { return JSON.parse(storage?.getItem(KEY) ?? 'null') ?? {}; } catch { return {}; /* storage is optional */ } };
+  const saved = read(), times = piece === 'piers' ? saved : saved[piece] ?? {};
+  if (times.best > 0) best.there = times.best;
+  if (times.back > 0) best.back = times.back;
+  if (whole(saved.level)) level = saved.level;
+  if (whole(saved.dry)) dry = saved.dry;
   return {
     get pace() { return storage ? paceAt(level) : RULES.pace; },
     get push() { return storage ? pushAt(level) : RULES.push; },
@@ -39,7 +41,8 @@ export function createResults(storage = null) {
       if (before === null || record) best[way] = seconds;
       const step = place === 1 ? 1 : place > cars / 2 || ++dry >= LEVELS.dry ? -1 : 0;
       if (step) { level = Math.max(0, Math.min(LEVELS.most, level + step)); dry = 0; }
-      try { storage?.setItem(KEY, JSON.stringify({ best: best.there, back: best.back, level, dry })); } catch { /* storage is optional */ }
+      const mine = { best: best.there, back: best.back };
+      try { storage?.setItem(KEY, JSON.stringify({ ...read(), ...(piece === 'piers' ? mine : { [piece]: mine }), level, dry })); } catch { /* storage is optional */ }
       return storage ? { best: before, record } : {};
     },
   };
