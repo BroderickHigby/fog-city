@@ -6,6 +6,7 @@ import { bodyDims, solvePose } from '../park-life/rig.mjs';
 import { walk, stand, side } from '../park-life/moves.mjs';
 import { X,Y,Z,CLIFF,cliffPoint,cliffFloor,sutroFloor } from './site.mjs';
 import { painted } from './craft.js';
+import { nearest, prepare, standsIn } from './near.mjs';
 
 // Pairs of endpoints in local metres. Separate passing lanes stay off the
 // ironwork, the lips of the plunge tanks and the player's starting line.
@@ -98,7 +99,7 @@ export function visitors(root,ground,low, startEye) {
   shade.frustumCulled=false;
   root.add(shade);
   const m=new T.Matrix4();
-  const near=createNearBodies(root,low?3:7,{ shoeContact:true });
+  const most=low?4:20, near=createNearBodies(root,most,{ shoeContact:true });
   // On direct visits begin decoding the two foreground walkers while the
   // scene is still being assembled. Never wait for a model to start play.
   if(startEye) {
@@ -110,7 +111,9 @@ export function visitors(root,ground,low, startEye) {
     near.choose(ahead);
   }
   let last=0;
-  return (people,t,eye)=>{
+  // `guests` stand still elsewhere in the hall. Returns those not to be drawn as simple figures now.
+  return (people,t,camera,guests)=>{
+    const eye=camera.position;
     shade.count=0;
     near.begin();
     const visible=[];
@@ -134,8 +137,7 @@ export function visitors(root,ground,low, startEye) {
       const deck=cliffFloor(wx,wz)??sutroFloor(wx,wz);
       const y=(deck??ground(wx,wz))-Y;
       pose.hTurn=.38*Math.sin(time*.81);
-      visible.push({m:p,pose,wx:x,wy:y,wz:z,wh:heading,
-        dist:Math.hypot(wx-eye.x,y+Y-eye.y,wz-eye.z)});
+      visible.push({m:p,pose,wx:x,wy:y,wz:z,wh:heading});
       // The promenade slopes toward the hotel. Fit both axes of the
       // contact patch to it so the uphill half doesn't disappear.
       m.makeTranslation(x,y+.024,z);
@@ -145,14 +147,18 @@ export function visitors(root,ground,low, startEye) {
       }
       shade.setMatrixAt(shade.count++,m);
     }
-    const chosen=near.choose(visible.filter(e=>e.dist<(low?26:40)).sort((a,b)=>a.dist-b.dist));
+    const all=[...visible,...guests], dt=Math.max(0,t-last);
+    prepare(near,all,camera);
+    const chosen=near.choose(nearest(all,camera,low?26:40,12));
+    for(const e of guests) if(chosen.has(e)) near.draw(e,solvePose(e.m.d,e.pose));
     for (const e of visible) {
       const j=solvePose(e.m.d,e.pose);
       if(chosen.has(e)) near.draw(e,j);
-      else people.person([e.wx,e.wy,e.wz],e.wh,j,e.m.d,e.m.look);
+      else if(low || standsIn(e,chosen,most,dt)) people.person([e.wx,e.wy,e.wz],e.wh,j,e.m.d,e.m.look);
     }
-    near.end(Math.max(0,t-last));
+    near.end(dt);
     last=t;
     shade.instanceMatrix.needsUpdate=true;
+    return low ? chosen : new Set(guests.filter(e=>!standsIn(e,chosen,most,dt)));
   };
 }

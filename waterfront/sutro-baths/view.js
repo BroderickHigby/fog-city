@@ -34,7 +34,7 @@ export function createBaths(scene, low, ground, startEye) {
     const distance=Math.hypot(camera.position.x-X,camera.position.z-Z);
     root.visible=distance<1100;
     if (root.visible) { heights(camera); pennant(seconds); }
-    const swimmers=updatePeople(seconds,camera.position,distance);
+    const swimmers=updatePeople(seconds,camera,distance);
     if (distance<WATER_RANGE) {
       water(seconds,camera,swimmers);
       shore(seconds);

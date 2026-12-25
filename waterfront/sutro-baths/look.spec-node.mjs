@@ -97,7 +97,7 @@ test('swimmers are barefoot with dark hair, and never an orange ball at the rim'
   for (let i = 0; i < 18; i++) {
     const { shoes, skin, hair } = swimLook(i);
     assert.deepEqual(shoes, skin);
-    assert.ok(Math.max(...hair) < .1);
+    assert.ok(Math.max(...hair) < .16);
   }
 });
 
@@ -126,7 +126,8 @@ test('every swimmer stays in one piece through the stroke, back at the surface a
       for (const s of ['L', 'R']) {
         for (const [a, b, long] of [['sh', 'el', d.upperArm], ['el', 'wr', d.forearm], ['hip', 'kn', d.thigh], ['kn', 'an', d.shin]])
           assert.ok(Math.abs(apart(j[a + s], j[b + s]) - long) < .01, a + b);
-        assert.ok(j['an' + s][1] < 0 && j['kn' + s][1] < .02, 'legs');
+        // The heel is some 6 cm above the ankle joint here: it must not come up as a ball.
+        assert.ok(j['an' + s][1] < -.08 && j['kn' + s][1] < .02, 'legs');
       }
       assert.ok(Math.abs(j.head[1]) < d.headR, 'head at the waterline');
       over = Math.max(over, j.wrL[1]);

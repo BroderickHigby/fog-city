@@ -27,7 +27,8 @@ export function parkPrint(m) {
   return discoLook(m.seed, outfitOf(m), m.role === 'dancer');
 }
 
-export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false } = {}) {
+/** `dress` ({ ready, fit(mesh, member, url) }) puts its own clothes on every body here (sutro-baths/bathers.js). */
+export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false, dress = null } = {}) {
   const wardrobe = discoWardrobe(), dancers = discoWardrobe();
   const loader = createGltfLoader();
   const templates = new Map(); // url -> { state, gltf, height }
@@ -51,7 +52,7 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
     return rec;
   }
 
-  function makeBody(url, print, phones) {
+  function makeBody(url, print, phones, member) {
     const rec = templates.get(url);
     const body = clone(rec.gltf.scene);
     const anchor = new T.Group();
@@ -61,6 +62,7 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
     stance.add(body);
     const restY = body.position.y;
     body.traverse((o) => { if (o.isSkinnedMesh) { o.frustumCulled = false; o.castShadow = false; } });
+    if (dress) body.traverse((o) => { if (o.userData.crowdCompact) dress.fit(o, member, url); });
     if (print) body.traverse(o => {
       if (!o.userData.crowdCompact) return;
       // The dancer and ordinary walker may share a print but wear their hair differently.
@@ -193,7 +195,7 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
       for (const e of list) {
         if (chosen.size >= max) break;
         const rec = request(outfitOf(e.m));
-        if (rec.state === 'ready') chosen.add(e);
+        if (rec.state === 'ready' && (!dress || dress.ready)) chosen.add(e);
       }
       return chosen;
     },
@@ -201,8 +203,8 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
     draw(e, j) {
       const url = outfitOf(e.m), print = e.m.look?.print, phones = !!e.m.phones;
       let b = pool.find((p) => p.member === e.m && p.url === url);
-      if (!b) b = pool.find((p) => !p.used && p.url === url && p.print === print && p.phones === phones && clock - p.seen > 0.5);
-      if (!b) { b = makeBody(url, print, phones); pool.push(b); }
+      if (!b) b = pool.find((p) => !p.used && p.url === url && p.print === print && p.phones === phones && !dress && clock - p.seen > 0.5);
+      if (!b) { b = makeBody(url, print, phones, e.m); pool.push(b); }
       b.member = e.m; b.used = true; b.seen = clock;
       return pose(b, e, j);
     },

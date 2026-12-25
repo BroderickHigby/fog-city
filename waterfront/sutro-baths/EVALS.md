@@ -4,7 +4,7 @@ Written before the code (owner's rule, 2026-12-24). A line counts as done only w
 Targets: the [colored view of about 1896](https://commons.wikimedia.org/wiki/File:Sutro_Baths_interior,_circa_1896.jpg)
 and the [photo of May 1, 1896](https://commons.wikimedia.org/wiki/File:Sutro_Baths_Interior,_looking_northeast,_May_1,_1896.png), both in the public domain.
 
-`A` is checked by `look.spec-node.mjs`. `P` is checked on pictures of the same views before and after, clear and dusk.
+`A` is checked by `look.spec-node.mjs` and `bathers.spec-node.mjs`. `P` is checked on pictures of the same views before and after, clear and dusk.
 
 | # | It passes when | Check |
 |---|---|---|
@@ -24,3 +24,7 @@ and the [photo of May 1, 1896](https://commons.wikimedia.org/wiki/File:Sutro_Bat
 | 14 | Nobody hangs still at the pool's edge with only hair above the rim (it looked like an orange ball). Pairs tread water 3.4 m out, talking, with head and shoulders in view from the walkway. | A, P |
 | 15 | Close up, a swimmer's head, arms and legs stay joined through the whole stroke. The parts under the water show through it, darker with depth. | P |
 | 16 | The walk works both ways, by day and by night, with the real keys: Cliff House veranda, its steps, the avenue, the baths and back. | P |
+| 17 | From 6 feet every bather is a real person, of the same quality as the visitors on the deck: a face, natural hair, neck and shoulders in one skin, elbows and knees that bend without gaps. No flat color. | P |
+| 18 | At least eight different people bathe, and no two neighbors are alike. Their wool suits of 1896 have braid at the collar, sleeves and hems, folds and a wet shine. Calves and feet are bare. | A, P |
+| 19 | A bather keeps their skin, hair and suit from far to near. A heel never comes out of the water as a ball. | A, P |
+| 20 | At Medium and High nobody within 50 feet of the player is drawn as a simple figure, whichever way the camera looks, also in the first seconds after arrival. | A, P |
