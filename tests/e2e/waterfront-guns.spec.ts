@@ -4,11 +4,11 @@ import { expect, test, type Page } from "@playwright/test";
 // people nearby turn into robots and attack, shots break them, and it ends with everyone a person again.
 // The sim is run by window.__waterfront.advance.
 
-type Info = { gun: string | null; offered: boolean; on: boolean; robots: number; phases: Record<string, number>; broken: number; health: number; best: number; hits: number };
+type Info = { gun: string | null; offered: boolean; on: boolean; robots: number; phases: Record<string, number>; broken: number; health: number; best: number; hits: number; night: { phase: string; next: number }; pay: { beaten: number; cents: number; owed: number } };
 type Hooks = {
   info(): { mode: string; car: { speed: number } };
   advance(n: number): number;
-  guns: { info(): Info | null; key(k: string): boolean; fire(): void; hurt(n: number): void };
+  guns: { info(): Info | null; key(k: string): boolean; fire(): void; hurt(n: number): void; night(s?: number): boolean };
 };
 type W = { __waterfront: Hooks };
 
@@ -54,6 +54,52 @@ test("3 pulls the ray gun, everyone near turns into a robot and attacks, shots b
   expect((await guns(page))!.robots, "everyone is a person again").toBe(0);
   await expect(page.locator("#gun-hint"), "on the road the hint goes once a gun has been pulled").toBeHidden();
   expect(errors).toEqual([]);
+});
+
+test("Robot night: begun on the map it gets dark, robots come with no gun out, each one beaten pays $50, and then it is light again", async ({ page }) => {
+  test.setTimeout(900_000);
+  await drive(page, URL_);
+  const night = async () => (await guns(page))!.night;
+  const sky = page.locator("#weather");
+  const own = await sky.inputValue();
+  const next = (await night()).next;
+  expect(next, "the first one comes after about 30 minutes of play").toBeGreaterThan(28 * 60);
+  expect(next).toBeLessThanOrEqual(31 * 60);
+
+  const start = page.getByRole("button", { name: "Start Robot night" });
+  await expect.poll(async () => {
+    await page.evaluate(() => { const p = (window as unknown as { __fogPlayground?: { openMap(): void; closeMap(): void; mapOpen(): boolean } }).__fogPlayground; if (p?.mapOpen()) p.closeMap(); p?.openMap(); });
+    return start.count();
+  }, { message: "the map offers it", timeout: 120_000 }).toBe(1);
+  await start.click();
+  await expect(start, "the map goes away").toHaveCount(0);
+  await advance(page, 2);
+  await expect(page.locator("#gun-wave")).toHaveText("Robot night");
+  await expect(sky).toHaveValue("night");
+  await advance(page, 6.1 * 60);
+  expect((await night()).phase).toBe("night");
+  await advance(page, 240);
+  const risen = (await guns(page))!;
+  expect(risen.gun, "nobody raised a gun").toBeNull();
+  expect(risen.robots, "and robots are there").toBeGreaterThan(0);
+
+  await page.keyboard.press("3");
+  await expect.poll(async () => {
+    await page.evaluate(() => { const h = (window as unknown as W).__waterfront; for (let i = 0; i < 6; i++) { h.guns.hurt(h.guns.info()!.health - 100); h.guns.fire(); h.advance(6); } });
+    return (await guns(page))!.pay.beaten;
+  }, { message: "robots are beaten", timeout: 180_000 }).toBeGreaterThan(1);
+  await expect.poll(async () => (await guns(page))!.pay.owed, { message: "the wallet has it all" }).toBe(0);
+  const { pay } = (await guns(page))!;
+  expect(pay.cents).toBe(pay.beaten * 5000);
+  const cents = () => page.evaluate(() => (JSON.parse(localStorage.getItem("fog-city-waterfront.wallet.v2") ?? "{}") as { cents?: number }).cents ?? 0);
+  expect(await cents(), "and keeps it for the next visit").toBeGreaterThanOrEqual(pay.cents);
+
+  await expect.poll(async () => {
+    await page.evaluate(() => { const h = (window as unknown as W).__waterfront; for (let i = 0; i < 20; i++) { h.guns.hurt(h.guns.info()!.health - 100); h.advance(30); } });
+    return (await night()).phase;
+  }, { message: "after three minutes it is over", timeout: 400_000 }).not.toBe("night");
+  await expect(page.locator("#gun-over")).toContainText("You made it");
+  await expect(sky, "his own sky is back").toHaveValue(own);
 });
 
 test("a controller: the hint says Y, and Y pulls the gun", async ({ page }) => {
