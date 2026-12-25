@@ -119,9 +119,10 @@ export function wayOut(car, halfWidth, free) {
  * space: { height(x, z, y), wall(x, z, y), things(point) } (things.mjs); the car itself is the thing 'taxi'.
  * how: 'dive' | 'leap' (out of a car in the air) | 'throw' (a crash; `fly`: throwWay; at once, from the seat, or from over the `roof`).
  * open: the car has no roof. sill: { top, wide } the door's top (m, over the street and from the car's middle).
+ * shut: a door that cannot swing (the street's own cars): the driver is seen from outside it on, pushing off.
  * Returns { step(dt, car) -> events, joints(), at(), look(), door(), phase }; phase: 'out' | 'fall' | 'rise' | 'done'.
  */
-export function createDive(car, space, { side = -1, spin = 0, how = 'dive', fly = null, open = true, roof = 1.5, sill } = {}) {
+export function createDive(car, space, { side = -1, spin = 0, how = 'dive', fly = null, open = true, roof = 1.5, sill, shut = false } = {}) {
   let things = [], own = car, tilt = null;
   const env = { height: space.height, wall: space.wall, get things() { return things; } };
   // (over the roof of a car with no room beside it: out on the driver's side all the same, and higher)
@@ -143,7 +144,8 @@ export function createDive(car, space, { side = -1, spin = 0, how = 'dive', fly 
     const { f, r, u } = lie(own), o = [own.x, own.y, own.z];
     return wayOutPose(t, outOn, { open: open || high, ...sill }).map((q) => add(add(add(o, r, q[0]), u, q[1]), f, q[2]));
   }
-  let last = onCar(0);
+  if (shut && !open && !high && phase === 'out') clock = EXIT_S - 0.1;
+  let last = onCar(clock);
   if (how === 'throw' && !open) last = last.map((q) => [q[0], q[1] + roof - 0.35, q[2]]); // (out over the roof)
   /** Off the car: from here the body falls. */
   function go() {

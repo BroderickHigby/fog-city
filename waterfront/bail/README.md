@@ -17,7 +17,8 @@ body loaded (on a computer it loads during the first drive).
 
 **How it looks** (`moves.mjs`). 0.46 s on the car, which drives on: a hand on the door's top, the feet up under the body, one
 shoe on the seat and one on the door, the back turning to the way ahead, and a push off the door. A car with a roof is left
-through its door, which the driver throws open and the wind shuts again. Then the body falls by its own weight
+through its door, which the driver throws open and the wind shuts again. The street's own cars have no
+doors that swing: there the picture begins with the driver outside the door, about to push off (`shut`). Then the body falls by its own weight
 (`ragdoll.mjs`) with muscles that never add speed or spin of their own (`pull`): arms out in the air, then the fists
 under the chin, the elbows in and the legs together, down on the back of the shoulder, and over and over like a log at the
 pace of the street. As it slows, the arms and legs go out and stop it on the chest. Up by hands and knees, one foot, and

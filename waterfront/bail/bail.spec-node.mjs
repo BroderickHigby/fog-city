@@ -152,3 +152,10 @@ test('muscles never give a falling body speed or spin', () => {
   pull(p, was, { shape: SHAPES.log, k: 0.1 }, 1 / 120);
   assert.ok(len(sub(middle(p), m)) < 1e-9 && len(sub(middle(was), m)) < 1e-9);
 });
+
+test('a car whose doors cannot swing: head, shoulders and arms are outside from the first picture', () => {
+  const car = { x: 0, y: 0, z: 0, heading: 0, speed: 13, lateral: 0, grounded: true }, space = { height: () => 0, wall: () => false, things: () => [] };
+  const inmost = (o) => { const p = createDive(car, space, { open: false, ...o }).joints(); return Math.max(...['crown', 'shL', 'shR', 'elL', 'haL', 'elR', 'haR'].map((k) => p[J[k]][0])); };
+  assert.ok(inmost({ shut: true }) < -0.95, 'pushing off outside the door');
+  assert.ok(inmost({}) > -0.3, 'any other car: from the seat');
+});

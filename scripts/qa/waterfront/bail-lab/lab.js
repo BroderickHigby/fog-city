@@ -36,7 +36,7 @@ window.lab = {
     for (const [k, v] of Object.entries(cars)) v.model.visible = k === vehicle;
     now = cars[vehicle]; car = { x: 0, y, z: 0, heading: 0, speed: mph / 2.237, lateral: 0, vy, grounded: how !== 'leap' }; n = 0;
     dive = createDive(car, { height: () => 0, wall: () => false, things: () => [{ key: 'taxi', x: car.x, z: car.z, y: 0, top: 1.2, box: { heading: 0, hl: 2.26, hw: 0.97 } }] },
-      { side, how, open: vehicle === 'spider', spin, halfWidth: 0.95, roof: vehicle === 'spider' ? 1.23 : 1.5, fly: { x: 0, z: -Math.min(15, mph / 4.47) } });
+      { side, how, open: vehicle === 'spider', shut: !now.doors.L, spin, halfWidth: 0.95, roof: vehicle === 'spider' ? 1.23 : 1.5, fly: { x: 0, z: -Math.min(15, mph / 4.47) } });
     if (how === 'throw') car.speed = 0;
     return true;
   },

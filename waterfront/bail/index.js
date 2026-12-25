@@ -2,7 +2,7 @@
 // walker is moved by until the driver stands again (on-foot.js mount). README.md has the whole of it.
 //
 //   const bail = createBail({ walking, height(x, z), camera, audio })
-//   bail.leave(car, { halfWidth, roof, open (no roof), sill }) -> { kind: 'step' | 'dive', foot, rider } or null: no room, or the car stands still
+//   bail.leave(car, { halfWidth, roof, open (no roof), sill, shut (doors that cannot swing) }) -> { kind: 'step' | 'dive', foot, rider } or null: no room, or the car stands still
 import { DT } from '../../src/sim/contract.ts';
 import { makeFoot } from '../../src/sim/foot.ts';
 import { createRiderBody } from './body.js';
@@ -13,7 +13,7 @@ import { BAIL, beside, createDive, exitKind, throwWay, velocityOf, wayOut } from
 export function createBail({ walking, height, audio }) {
   const body = createRiderBody();
   let dives = 0;
-  function dive(car, { halfWidth, roof, open, sill }, how = 'dive') {
+  function dive(car, { halfWidth, roof, open, sill, shut }, how = 'dive') {
     let own = car;
     const space = {
       height: (x, z, y) => Math.max(walking.space.height(x, z, y), height(x, z)), wall: walking.space.wall,
@@ -25,7 +25,7 @@ export function createBail({ walking, height, audio }) {
     // (thrown: over the hoods of cars, but past walls, trees and people)
     const tall = around.filter((t) => t.person || t.top - car.y > 1.75);
     const fly = how === 'throw' ? throwWay(car, velocityOf(car), (x, z) => !space.wall(x, z, car.y + 0.8) && tall.every((t) => gapTo(t, x, z) > 0.6)) : null;
-    const run = createDive(car, space, { side, roof, open, sill, how, fly, spin: [0.6, -0.8, 0.2, -0.3][dives++ % 4] });
+    const run = createDive(car, space, { side, roof, open, sill, shut, how, fly, spin: [0.6, -0.8, 0.2, -0.3][dives++ % 4] });
     let sound = null, before = run.joints().map((q) => [...q]), last = before, was = run.at(), now = was;
     const between = (a, b, k) => a + (b - a) * k;
     const eye = { ...now };
