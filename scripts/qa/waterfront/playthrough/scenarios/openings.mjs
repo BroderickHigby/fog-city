@@ -41,8 +41,14 @@ const toGreen = (s, id, label) => s.step(label + ': the menu names the place, an
   // (PT_QUALITY=high: the pictures as a good computer shows them; that page plays alone)
   const v = await s.boot({ opening: '1', start: id, ...(process.env.PT_QUALITY && { quality: process.env.PT_QUALITY }) });
   if (v.mode !== 'intro') throw new StepFailed('The game opened in "' + v.mode + '", not on its start menu');
+  // (what the loading photo waited for before the menu came: [reason, ms since it closed]. Null: there was no photo, and the menu stands before a city in the making)
+  const photo = await s.eval(() => { const log = window.__fcCurtain?.info().log; return log?.length ? log.slice(-6) : null; });
   const menu = await s.eval(() => ({ line: document.querySelector('.itinerary')?.textContent?.trim() ?? '', race: document.getElementById('sticky-intro-race')?.textContent?.trim() ?? null }));
+  // (The robots' clock stands still in the menu, and its camera with it, so the picture would show the sky: the real clock for a moment)
+  await s.warp(false);
+  await new Promise((done) => setTimeout(done, 2500));
   await s.picture('menu-' + id);
+  await s.warp(true);
   if (!menu.race) throw new StepFailed('The start menu has no race button', menu);
   const want = game.OPENING_STARTS[id].short;
   if (id !== game.FERRY_START && menu.line !== want) throw new StepFailed('The menu names "' + menu.line + '", not "' + want + '"', menu);
@@ -59,7 +65,7 @@ const toGreen = (s, id, label) => s.step(label + ': the menu names the place, an
   if (!grid.grounded || grid.tumble) bad.push('the car is not on its wheels');
   if (!grid.street) bad.push('no street name on the screen');
   if (bad.length) throw new StepFailed(label + ': ' + bad.join(', '), grid);
-  return { bootSeconds: s.bootSeconds, menu: menu.line, greenAfterClick: Math.round((Date.now() - t0) / 1000), ...grid };
+  return { bootSeconds: s.bootSeconds, photo, menu: menu.line, greenAfterClick: Math.round((Date.now() - t0) / 1000), ...grid };
 });
 
 const firstLook = {
@@ -88,15 +94,19 @@ const whole = (id) => ({
   id: 'opening-from-' + id, task: '#483',
   title: 'The first race of a visit from ' + game.OPENING_STARTS[id].place + ': to the line, the $1,000, and the drive after it',
   query: {}, minutes: 30,
+  page: [new URL('../rivals.page.js', import.meta.url)],
   async run(s) {
     const label = game.OPENING_STARTS[id].place;
     if (!(await toGreen(s, id, label)).ok) return;
     const race = await s.step('Race to the line', async () => {
       const minute = [];
+      await s.eval(() => window.__pt.rivals.watch());
       const v = await s.drive('the finish line', { kind: 'race' }, (v) => { if (v.t - s.greenAt <= 60) minute.push([v.t - s.greenAt, v.car.speed]); return !RACING.includes(v.race.phase); },
         { sim: 900, progress: (v) => v.race.s, stall: 75 });
       const end = await s.until('the race to end', (v) => v.race.phase === 'idle' && v.race.result, { sim: 40, wall: 120 });
-      return { seconds: +v.race.seconds.toFixed(1), metres: Math.round(v.race.s), place: end.race.result.position, of: end.race.result.order.length, respawns: end.race.respawns, ...flow(minute) };
+      return { seconds: +v.race.seconds.toFixed(1), metres: Math.round(v.race.s), place: end.race.result.position, of: end.race.result.order.length, respawns: end.race.respawns, ...flow(minute),
+        // (rivals that stood for more than three seconds, and where: for the thread that has the rivals)
+        stood: await s.eval(() => window.__pt.rivals.take()) };
     });
     if (!race.ok) return;
     await s.step('Get $1,000 for the first race', async () => {

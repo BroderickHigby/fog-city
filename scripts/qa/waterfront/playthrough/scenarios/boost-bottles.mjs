@@ -1,26 +1,40 @@
 // Eight boost bottles in the running game: picked up in a race until the display shows eight, eight boosts from them that each
-// add 15 mph or more to the top speed on gas, and nothing at all from an empty meter; and the same for the bottles that the
+// add 15 mph or more to the top speed on gas and burn for two seconds, and nothing at all from an empty meter; a boost that the brake
+// stops keeps the rest of its bottle; the button that fires stands beside the bottles; and the same for the bottles that the
 // car has outside a race. The numbers are the owner's (../tasks.mjs has the task).
 // The bottles are real ones of the race's course. The boosts are measured on the road of car-numbers, straight and level, one try after
 // the other with the race going on (car-turns has how).
 import { StepFailed } from '../session.mjs';
 import { MPH, hold, place } from './car-numbers.mjs';
-import { start, watch } from './car-turns.mjs';
+import { start } from './car-turns.mjs';
 import { raceOver } from './fares.mjs';
 import { pickCourse } from './races.mjs';
 
-/** What the owner wants of one bottle, mph, and how much an empty one may move the needle. */
-export const WANTED = Object.freeze({ bottles: 8, gain: 15, nothing: 1 });
+/** What the owner wants of one bottle: mph on top, how much an empty one may move the needle, and seconds of flame ("boost needs to last
+ *  longer", 2026-12-25: it was one second). */
+export const WANTED = Object.freeze({ bottles: 8, gain: 15, nothing: 1, seconds: 1.9 });
 // The notes of straight.page.js that count here.
-const SPEED = 1, PRESSED = 14, FLAME = 15;
+const SPEED = 1, BRAKE = 8, PRESSED = 14, FLAME = 15;
 
-/** What one press of the boost did: the speed before it and the most that came on top (mph), and if its flame showed. Null
- *  while the press or the `steps` steps after it are not in the notes. */
-export function press(notes, steps = 90) {
+/** What one press of the boost did: the speed before it and the most that came on top (mph), if its flame showed and for how long
+ *  (seconds). Null while the press or the `steps` steps after it are not in the notes. */
+export function press(notes, steps = 126) {
   const k = notes.findIndex((q) => q[PRESSED]);
   if (k < 1 || notes.at(-1)[0] - notes[k][0] < steps) return null;
   const from = notes[k - 1][SPEED], after = notes.slice(k).filter((q) => q[0] - notes[k][0] <= steps);
-  return { from: +(from * MPH).toFixed(1), gain: +((Math.max(...after.map((q) => q[SPEED])) - from) * MPH).toFixed(1), flame: after.some((q) => q[FLAME]) };
+  return { from: +(from * MPH).toFixed(1), gain: +((Math.max(...after.map((q) => q[SPEED])) - from) * MPH).toFixed(1), flame: after.some((q) => q[FLAME]),
+    seconds: +(after.filter((q) => q[FLAME]).length / 60).toFixed(2) };
+}
+/** Seconds of flame from the first step with the brake down on. Null without a brake in the notes. */
+export function afterBrake(notes) {
+  const k = notes.findIndex((q) => q[BRAKE] > .5);
+  return k < 0 ? null : +(notes.slice(k).filter((q) => q[FLAME]).length / 60).toFixed(2);
+}
+
+/** The speed in mph that the brake took while it was down, from its first step to its last. */
+export function lostToBrake(notes) {
+  const down = notes.filter((q) => q[BRAKE] > .5);
+  return down.length ? +((down[0][SPEED] - down.at(-1)[SPEED]) * MPH).toFixed(1) : null;
 }
 
 /** The bottles as the player sees them: the full ones of the rack and the number beside it. Null when no meter shows. */
@@ -30,22 +44,68 @@ const shown = (s) => s.eval(() => {
   const more = box.querySelector('.cells');
   return box.querySelectorAll('.pips i.ready').length + (more && !more.hidden ? Number(more.textContent) || 0 : 0);
 });
+/** One more bottle of the race from the place `at` on its course, where one was taken: it stands there again after a while. */
+async function another(s, at) {
+  const count = () => s.eval(() => window.__waterfront.info().race.m3.pickups.player), had = await count();
+  await s.eval(() => window.__pt.straight.end());
+  await s.goal({ kind: 'brake' });
+  const wait = at.t + BACK - (await s.view()).t;
+  if (wait > 0) await s.pass(wait);
+  await s.quiet('moved', 3);
+  await s.eval((p) => window.__waterfront.placeCar(p.x - Math.sin(p.heading) * 40, p.z + Math.cos(p.heading) * 40, p.heading, 12), at);
+  await s.goal({ kind: 'race', top: 20 });
+  for (let n = 0; n < 60 && await count() === had; n++) await s.pass(.1);
+  await s.goal({ kind: 'idle' });
+  return { more: await count() - had };
+}
 const PLACES = [300, 450, 600, 750, 900, 1050];
 /** The least speed at the press, mph: the car starts at 149 and rolls half a second on gas, also in a car that is slower than that. */
 const FAST = 135;
 /** Seconds after which a bottle that was taken stands on the road again (race/pickups.mjs), and a little more. */
 const BACK = 8.3;
-/** One press of the boost at the top speed on gas: the speed settles for half a second, the button is down for 5 steps. */
+/** What is in the meter, in bottles (race/boost.mjs: a bottle holds 25 units). Null in a build that does not tell. */
+const meter = (s) => s.eval(() => { const u = window.__waterfront.info().race?.m3?.boost.now?.units; return u === undefined ? null : +(u / 25).toFixed(2); });
+/**
+ * A try at the top speed on gas with the pedals of `plan`: its notes, and what is in the meter after them. The game stands still after
+ * the last step of the plan and the car goes back to the course: a race puts a car back that is off its course for three seconds.
+ */
+async function run(s, course, plan) {
+  const steps = plan.reduce((n, p) => n + p.steps, 0);
+  await start(s, { course, mph: 149, lane: 0, places: PLACES, plan: [...plan, { brake: 1 }] });
+  await s.eval((steps) => window.__pt.straight.stopAt(steps), steps);
+  const notes = await s.eval(() => window.__pt.straight.take()), left = await meter(s);
+  await s.eval((p) => { if (p) window.__waterfront.placeCar(p.x, p.z, p.heading); window.__pt.hold(false); }, course ?? null);
+  return { notes, left };
+}
+/** One press of the boost at the top speed on gas: the speed settles for a third of a second, the button is down for 5 steps, and the
+ *  gas stays down until the bottle has burnt. */
 async function boost(s, course) {
-  const before = await shown(s);
-  await start(s, { course, mph: 149, lane: 0, places: PLACES, plan: [{ steps: 30, gas: 1 }, { steps: 5, gas: 1, boost: 1 }, { steps: 100, gas: 1 }, { brake: 1 }] });
-  const p = press(await watch(s, (n) => press(n) !== null, 4));
-  if (!p) throw new StepFailed('The boost button was never down');
+  const before = await shown(s), { notes } = await run(s, course, [{ steps: 18, gas: 1 }, { steps: 5, gas: 1, boost: 1 }, { steps: 126, gas: 1 }]);
+  const p = press(notes);
+  if (!p) throw new StepFailed('The boost button was never down', { notes: notes.length });
   // (a rival's push, or the race that puts the car back on its course, can take speed before the press: such a try spends its bottle,
   // but its gain says nothing about the boost)
   return { before, ...p, ...(p.from < FAST && { disturbed: true }) };
 }
 const weak = (tries) => tries.filter((t) => !t.disturbed && t.gain < WANTED.gain).map((t) => `${t.gain} mph from ${t.from}`);
+/** The bottles that burnt for less than two seconds, as text. */
+const brief = (tries) => tries.filter((t) => t.flame && t.seconds < WANTED.seconds).map((t) => `${t.seconds} s`);
+/** A boost that the brake stops after half a second: { seconds: flame before the brake, after: flame after it, lost: mph that a quarter
+ *  second of the brake took, spent: of a bottle }. The gas comes back after the brake, and the boost does not. */
+async function stopped(s, course) {
+  const before = await meter(s);
+  const { notes, left } = await run(s, course, [{ steps: 18, gas: 1 }, { steps: 5, gas: 1, boost: 1 }, { steps: 25, gas: 1 }, { steps: 15, brake: 1 }, { steps: 45, gas: 1 }]);
+  const all = press(notes, 80), after = afterBrake(notes);
+  if (!all?.flame || after === null) throw new StepFailed('The try had no boost or no brake', { all, after });
+  return { seconds: +(all.seconds - after).toFixed(2), after, lost: lostToBrake(notes), spent: before === null || left === null ? null : +(before - left).toFixed(2) };
+}
+/**
+ * What is wrong with a boost that the brake stopped: the flame must be out with the next picture after the pedal (this page draws one
+ * for each tenth of a second of the game), the car must slow down at once, and at least half a bottle must be left.
+ */
+export const stopWrong = (r) => (r.after > .15 ? `the flame burnt on for ${r.after} s after the brake` : r.lost < 5 ? `the brake took only ${r.lost} mph in a quarter of a second` : r.spent !== null && r.spent > .5 ? `half a second of boost took ${r.spent} of a bottle` : '');
+/** The button's name beside the bottles, or null. */
+const named = (s) => s.eval(() => { const k = document.querySelector('#race-boost kbd'); return k?.getClientRects().length ? k.textContent.trim() : null; });
 /** How many of the eight presses must come at the top speed on gas: two may be disturbed. */
 const MEASURED = 6;
 /** One press with an empty meter, at the top speed on gas. */
@@ -53,24 +113,39 @@ async function emptyPress(s, course) {
   for (let n = 1; ; n++) { const t = await boost(s, course); if (!t.disturbed || n === 3) return t; }
 }
 
+const end = (s) => s.eval(() => window.__pt.straight.end());
+export const toTheBeach = (s) => s.step('Open the game, take the wheel and go to Ocean Beach', async () => {
+  const v = await s.boot(scenario.query);
+  if (v.mode === 'intro') await s.click('#drive');
+  await s.until('the drive to start', (v) => v.mode === 'driver', { sim: 10, wall: 60 });
+  await place(s, 1500); await s.pass(3); await end(s);
+  await s.quiet('moved', 600);
+  return { bottles: await shown(s) };
+});
+export const brakeOnTheStreet = (s) => s.step('Outside a race: the brake stops a boost and keeps the rest of its bottle, and the button stands beside the bottles', async () => {
+  // (the bottles fill again on the way)
+  await place(s, 300); await hold(s, { keep: 20 });
+  for (let n = 0; n < 30 && !(await shown(s) >= 2); n++) await s.pass(1);
+  const pad = await named(s), r = await stopped(s), wrong = stopWrong(r);
+  if (wrong) throw new StepFailed(`Outside a race ${wrong}`, { ...r, pad });
+  await end(s);
+  // (the page names the button of the device that the player used last, and looks every two seconds)
+  await s.eval(() => window.__pt.padOn(false)); await s.key('w'); await s.pass(3);
+  const keys = await named(s);
+  await s.eval(() => window.__pt.padOn(true));
+  if (pad !== 'A' || keys !== 'Shift') throw new StepFailed(`Beside the bottles stands "${pad}" with a controller and "${keys}" with the keys, not A and Shift`, r);
+  return { ...r, pad, keys };
+});
+
 export const scenario = {
   id: 'boost-bottles',
-  title: 'Eight boost bottles: picked up in a race, eight boosts of 15 mph or more, and nothing from an empty one; and the same outside a race',
+  title: 'Eight boost bottles: picked up in a race, eight boosts of 15 mph or more for two seconds each, stopped by the brake, and nothing from an empty one; and the same outside a race',
   query: { view: 'inner-sunset' },
   page: [new URL('../straight.page.js', import.meta.url), new URL('../pad.page.js', import.meta.url), new URL('./races.page.js', import.meta.url)],
   task: '#476',
   minutes: 25,
   async run(s) {
-    const end = () => s.eval(() => window.__pt.straight.end());
-    const open = await s.step('Open the game, take the wheel and go to Ocean Beach', async () => {
-      const v = await s.boot(scenario.query);
-      if (v.mode === 'intro') await s.click('#drive');
-      await s.until('the drive to start', (v) => v.mode === 'driver', { sim: 10, wall: 60 });
-      await place(s, 1500); await s.pass(3); await end();
-      await s.quiet('moved', 600);
-      return { bottles: await shown(s) };
-    });
-    if (!open.ok) return;
+    if (!(await toTheBeach(s)).ok) return;
 
     if ((await pickCourse(s, 'ocean')).ok) {
       let course = null;
@@ -110,12 +185,22 @@ export const scenario = {
       // (a meter that holds fewer still says what each bottle does)
       if (course) {
         await s.goal({ kind: 'idle' });
+        await s.step('In the race: the brake stops a boost and keeps the rest of its bottle, and the button stands beside the bottles', async () => {
+          const button = await named(s), r = await stopped(s, course), wrong = stopWrong(r);
+          if (wrong) throw new StepFailed(`In a race ${wrong}`, { ...r, button });
+          if (button !== 'A') throw new StepFailed(`Beside the bottles stands ${button === null ? 'no button' : `"${button}"`}, not A`, r);
+          // (one more bottle, from the same place on the course: the meter is full again for the eight boosts)
+          const from = await another(s, course);
+          return { button, ...r, bottles: await shown(s), ...from };
+        });
         const tries = [];
         await s.step(`${WANTED.bottles} boosts, one after the other: each adds ${WANTED.gain} mph or more`, async () => {
           for (let n = 0; n < WANTED.bottles; n++) tries.push(await boost(s, course));
           const spent = tries.filter((t) => t.flame).length, few = weak(tries);
           if (spent < WANTED.bottles) throw new StepFailed(`Only ${spent} of ${WANTED.bottles} presses made a flame`, { tries });
           if (few.length) throw new StepFailed(`A boost added only ${few.join(', ')}`, { tries });
+          const short = brief(tries);
+          if (short.length) throw new StepFailed(`A bottle burnt for only ${short.join(', ')}, not for two seconds`, { tries });
           const measured = tries.filter((t) => !t.disturbed).length;
           if (measured < MEASURED) throw new StepFailed(`Only ${measured} of ${WANTED.bottles} presses came at ${FAST} mph or more, so they say too little about the boost`, { tries });
           return { tries };
@@ -129,7 +214,7 @@ export const scenario = {
           if (t.flame || t.gain > WANTED.nothing) throw new StepFailed(`The empty meter added ${t.gain} mph`, t);
           return t;
         });
-        await end();
+        await end(s);
         await s.step('Leave the race', async () => {
           await s.eval(() => window.__pt.plain(false));
           await s.goal({ kind: 'brake' });
@@ -150,6 +235,8 @@ export const scenario = {
       // (they fill again on the way: one in 9 seconds)
       if (!at) { await hold(s, { keep: 20 }); await s.pass(30); at = await shown(s); }
       for (let n = 0; n < 14 && await shown(s) > 0; n++) tries.push(await boost(s));
+      const short = brief(tries);
+      if (short.length) throw new StepFailed(`A bottle burnt for only ${short.join(', ')}, not for two seconds`, { at, tries });
       const few = weak(tries), left = await shown(s);
       if (!tries.length || left) throw new StepFailed(`${left} bottles are left after ${tries.length} boosts`, { at, tries });
       const empty = await emptyPress(s);
@@ -157,6 +244,7 @@ export const scenario = {
       if (empty.before === 0 && (empty.flame || empty.gain > WANTED.nothing)) throw new StepFailed(`The empty meter added ${empty.gain} mph`, { at, tries, empty });
       return { at, tries, empty };
     });
-    await end();
+    await brakeOnTheStreet(s);
+    await end(s);
   },
 };
