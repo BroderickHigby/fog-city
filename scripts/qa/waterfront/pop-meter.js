@@ -44,7 +44,9 @@
     if (!kit || !globalThis.__fcAirPhase?.view?.camera) { setTimeout(attach, 100); return; }
     const { renderer, scene } = kit, ask = renderer.renderBufferDirect;
     let V = null, M = null;
-    const note = (kind, o, x, y, z) => seen.push({ kind, x, y, z, fade: o.userData.fade ?? null });
+    const note = (kind, o, x, y, z, of = o) => seen.push({ kind, x, y, z, of, fade: o.userData.fade ?? null });
+    /** A street car's own group: its near bodies count by it, at the place its distance body has too. */
+    const rootOf = (o) => { let p = o; while (p.parent && p.parent.name !== 'traffic') p = p.parent; return p.parent ? p : null; };
     renderer.renderBufferDirect = function (camera, sc, geometry, material, object, group) {
       const was = draws, out = ask.call(this, camera, sc, geometry, material, object, group);
       if (!on || sc !== scene || draws === was || camera !== globalThis.__fcAirPhase.view.camera) return out;
@@ -61,6 +63,8 @@
       if (kind === 'other') return out;
       if (object.isInstancedMesh) {
         for (let i = 0; i < object.count; i++) { object.getMatrixAt(i, M); geometry.boundingBox.getCenter(V).applyMatrix4(M).applyMatrix4(object.matrixWorld); note(kind, object, V.x, V.y, V.z); }
+      } else if (kind === 'traffic:near' && rootOf(object)) {
+        const root = rootOf(object), e = root.matrixWorld.elements; note(kind, object, e[12], e[13] + .7, e[14], root);
       } else { geometry.boundingBox.getCenter(V).applyMatrix4(object.matrixWorld); note(kind, object, V.x, V.y, V.z); }
       return out;
     };
@@ -69,6 +73,14 @@
   setTimeout(attach, 100);
   const project = (m, x, y, z) => { const e = m, w = e[3] * x + e[7] * y + e[11] * z + e[15]; return w <= 0 ? null : [(e[0] * x + e[4] * y + e[8] * z + e[12]) / w, (e[1] * x + e[5] * y + e[9] * z + e[13]) / w]; };
   const inView = (m, p, edge = .96) => { const n = project(m, p.x, p.y, p.z); return Boolean(n) && Math.abs(n[0]) < edge && Math.abs(n[1]) < edge; };
+  // Two draws of one car (its parts, or two forms of it at a change) or two cars side by side? Cars of different parts of the
+  // game are never one, nor are two pieces of one layer; else a car that passes another one counted as gone for a moment.
+  const part = (kind) => kind.split(':')[0];
+  const oneCar = (c, s) => {
+    if (part(c.kinds[0]) !== part(s.kind)) return false;
+    const near = c.of === s.of ? .5 : s.kind.startsWith('traffic') ? .8 : 2.2;
+    return Math.abs(c.x - s.x) < near && Math.abs(c.z - s.z) < near;
+  };
   /** After each frame of the game: compare what was drawn with the frame before. dt: the game's time of that frame. */
   function close(dt) {
     const cam = globalThis.__fcAirPhase.view.camera, m = cam.projectionMatrix.clone().multiply(cam.matrixWorldInverse).elements;
@@ -77,21 +89,25 @@
     const cars = [];
     for (const s of seen) {
       if (Math.hypot(s.x - player.x, s.z - player.z) < 1) continue; // (the player's own; one passed door to door counts)
-      const same = cars.find((c) => Math.abs(c.x - s.x) < 2.2 && Math.abs(c.z - s.z) < 2.2);
-      if (same) { if (!same.kinds.includes(s.kind)) same.kinds.push(s.kind); same.fade = same.fade && s.fade; } else cars.push({ x: s.x, y: s.y, z: s.z, kinds: [s.kind], fade: s.fade });
+      const same = cars.find((c) => oneCar(c, s));
+      if (same) { if (!same.kinds.includes(s.kind)) same.kinds.push(s.kind); same.fade = same.fade && s.fade; } else cars.push({ x: s.x, y: s.y, z: s.z, kinds: [s.kind], of: s.of, fade: s.fade });
     }
     seen = []; frame++; simT += dt;
     if (before) {
       const left = new Set(tracks), reach = 2.6 + 28 * dt;
       const fresh = [];
-      for (const c of cars) {
-        let best = null, least = reach;
+      const meet = (c, within) => {
+        let best = null, least = within;
         for (const t of left) { const px = t.x + t.vx * dt, pz = t.z + t.vz * dt, d = Math.min(Math.hypot(px - c.x, pz - c.z), Math.hypot(t.x - c.x, t.z - c.z)); if (d < least) { least = d; best = t; } }
-        if (!best) { fresh.push(c); continue; }
+        if (!best) return false;
         left.delete(best);
         if (dt > 0) { best.vx = (c.x - best.x) / dt; best.vz = (c.z - best.z) / dt; }
         Object.assign(best, c); best.age++;
-      }
+        return true;
+      };
+      // (first the cars that are where they are looked for: else a new car at the end of a parked row takes its neighbor's
+      // track, that one the next, and the last of the row counts as new)
+      for (const c of cars.filter((it) => !meet(it, .6))) if (!meet(c, reach)) fresh.push(c);
       const say = (what, c, view) => {
         const d = Math.hypot(c.x - eye[0], c.y - eye[1], c.z - eye[2]);
         const ev = { what, frame, t: +simT.toFixed(2), kinds: c.kinds, d: Math.round(d), px: +(1.5 * perM / d).toFixed(1), share: +share(c.fade, d).toFixed(2), x: +c.x.toFixed(1), y: +c.y.toFixed(1), z: +c.z.toFixed(1), eye: (view ?? eye).map((v) => +v.toFixed(1)), moving: Math.hypot(c.vx ?? 0, c.vz ?? 0) > 1 };

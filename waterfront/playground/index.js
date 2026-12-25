@@ -368,13 +368,29 @@ export function attachPlayground(ctx) {
     if (!went) toast('No clear street there');
     return went;
   }
+  /** The place chosen on the open map is made ready ahead (main.js hopCity.expect), so that the jump there is a short one. */
+  let ahead = null;
+  function lookAhead() {
+    const at = hop.on ? ahead : cityMap.isOpen && waypoint ? jumpTarget(waypoint, waypoint.id ? thingOf(waypoint.id) : null) : null;
+    if (at?.x === ahead?.x && at?.z === ahead?.z) return;
+    ahead = at && { x: at.x, z: at.z };
+    act.city?.expect?.(ahead);
+  }
+  /** The nearest challenge whose marker a player at `at` has not left, or null. */
+  function challengeBy(at) {
+    let best = null, bd = RULES.rearm;
+    for (const c of list) { const d = Math.hypot(c.start.x - at.x, c.start.z - at.z); if (d < bd) { bd = d; best = c; } }
+    return best;
+  }
   /** Jump there: the car is put on the street at the waypoint. Returns true when it goes. */
   function jumpToWaypoint() {
     if (!waypoint) { toast('Pick a place first'); return false; }
     if (hop.on) return false;
     const c = waypoint.id ? thingOf(waypoint.id) : null, at = jumpTarget(waypoint, c), { name } = waypoint;
     if (!goTo(at, name, letGo())) return false;
-    if (c) dismissed = null; else clearWaypoint();
+    // (the challenge that was chosen shows its card; one that only starts beside the place keeps it until the player comes by)
+    dismissed = c ? null : challengeBy(at)?.id ?? null;
+    if (!c) clearWaypoint();
     emit({ type: 'jump', id: c?.id ?? null, x: at.x, z: at.z });
     return true;
   }
@@ -440,9 +456,10 @@ export function attachPlayground(ctx) {
     jump: () => jumpToWaypoint(),
     drive: () => driveToWaypoint(),
     driveState: () => { const g = get(); return g.autopilot ? 'driving' : 'ready'; },
+    closed: () => act.city?.covered?.(false),
   });
   // (one page at a time: the race's course list and the Menu stood over the map's buttons and took their presses)
-  const openMap = () => { race?.closeList?.(); act.closeMenu?.(); cityMap.open(); }, closeMap = () => cityMap.close();
+  const openMap = () => { race?.closeList?.(); act.closeMenu?.(); cityMap.open(); act.city?.covered?.(cityMap.isOpen); }, closeMap = () => cityMap.close();
   openBtn.onclick = () => (cityMap.isOpen ? closeMap() : openMap());
 
   // ------------------------------------------------------------ keys
@@ -604,6 +621,7 @@ export function attachPlayground(ctx) {
     if (openBtn.parentNode !== home) home.append(openBtn);
     if (live !== liveShown) { liveShown = live; document.body.classList.toggle('pg-live', live); }
     hop.frame();
+    lookAhead();
     if (phase === 'free' && me && !hop.on && eligible(g)) {
       const speed = g.walking ? 0 : Math.abs(g.car.speed);
       let best = null, bd = Infinity;

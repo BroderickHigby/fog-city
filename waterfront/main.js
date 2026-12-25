@@ -73,6 +73,7 @@ import { attachRampTrucks } from './stunts/trucks.js';
 import {drawPlaza} from './city-surfaces/plaza.js';
 import {drawBridgeGates} from './city-surfaces/bridge-gates.js';
 import { createCameraInput } from './camera-input.js';
+import { createUnusedWindow } from './air-perf/unused-window.mjs';
 import { addLagoonWalk } from './fishermans-wharf/lagoon-walk.js';
 import { createOnFoot } from './on-foot.js';
 import { TIMING as DRIVER_DOOR, walkToward, turnToward, worldXZ } from './driver-door/script.mjs';
@@ -1795,11 +1796,11 @@ async function start() {
   const readyAll = params.get('readyAll') === '1';
   const worldReady = createReadiness({ busy: () => (!(readyAll ? city.settled() : city.settledNear?.() ?? city.settled()) ? 'city' : params.get('readyHold') === '1' && startQueue.pendingNear(car) ? 'districts' : (readyAll ? airPerf?.busy?.() : (airPerf?.busyNear ?? airPerf?.busy)?.()) ?? null) });
   const startHold = createStartHold({ ready: () => !readyHold || cityReady });
-  const startLabels = { driver: ['drive', 'Take the wheel'], tour: ['tour', 'Ride along'] };
+  const startLabels = { driver: ['drive', 'Free drive'], tour: ['tour', 'Ride along'] };
   function showStartHold(choice) {
     for (const [key, [id, label]] of Object.entries(startLabels)) $(id).textContent = key === choice ? 'Getting the city ready…' : label;
     $('load-status').hidden = choice === null && cityReady;
-    $('load-status').textContent = choice ? 'Your drive starts as soon as the streets round the cab are built. Press again to start now.' : 'Finishing the streets round your cab…';
+    $('load-status').textContent = 'Loading nearby streets…' + (choice ? ' Press again to start now.' : '');
   }
   function chooseMode(next, startNow = false) {
     if (mode === 'intro' && !startNow && !startHold.ask(next)) { showStartHold(next); return; }
@@ -2091,11 +2092,18 @@ async function start() {
     return ended;
   }
   // (the picture of a change of place stands over the game: the brakes hold, and the streets there have the loading budgets)
-  let hopHeld = false;
+  // Nobody sees a frame then: the loading budgets are HOP_SCALE times those of the menu, and once the streets are in each
+  // frame is drawn (it asks for the last pictures and programs), so a short quiet time is enough.
+  const HOP_SCALE = 2.5, HOP_QUIET_MS = 120, settleScale = airPhase.scale;
+  let hopHeld = false, mapCovers = false; // (mapCovers: the city map is open, over the whole picture)
   const hopCity = {
     whole: () => { if (world.startArea) upgradeWorld(); return !world.startArea && !worldRefreshing; },
     built: () => !readyHold || cityReady,
-    hold(on) { if (on) { cityReady = false; worldReady.reset(); } hopHeld = on; },
+    hold(on) { if (on) { cityReady = false; worldReady.reset(HOP_QUIET_MS); } hopHeld = on; airPhase.scale = on ? HOP_SCALE * settleScale : settleScale; },
+    /** A place chosen on the open map: its streets are made ready ahead of the jump. null: no longer. (A phone's memory has no room for two places.) */
+    expect: at => { if (!pageQuality.handheld) city.expect(at); },
+    /** The city map is open or shut again: nobody sees the city behind it, so its frame's time goes to the map and the streets. */
+    covered(on) { mapCovers = on; },
   };
   function canRequestRider() {
     return !walking.player && !riding && !doorBusy() && !fareTarget(fare) && !lettingRiderOut() && !missions()?.live?.();
@@ -2106,6 +2114,7 @@ async function start() {
     acceptHail(nearbyHail ?? promenade?.localHail(car, canLoad));
   }
   function toggleFare() {
+    if (race.locked()) { race.stop(car); menu(false); lastHud = -1; return; }
     if (lettingRiderOut()) return;
     if (fareTarget(fare)) {
       fare = null;
@@ -2350,6 +2359,9 @@ async function start() {
     keyPedal = 0;
     touch.clear(); touchDriving = false;
   });
+  // (a measured or filmed page never rests, nor one that still loads the city)
+  const unusedWindow = createUnusedWindow({ rest: () => !params.has('perf') && !params.has('trailer') && cityReady && !airPerf.busy() });
+  airPhase.resting = unusedWindow.resting;
   // Race Dax: the race tune (and the race key map) in race states, or as ?tune says.
   let raceKeyState = createRaceKeysState();
   const resetHint = createResetHintView({ parent: $('race-count')?.parentElement ?? document.body, storage: store, onReset: () => recover() }); // (the reset prompt: reset-hint/)
@@ -2877,7 +2889,7 @@ async function start() {
     button.disabled = !actPrompt.action;
     // (not during the Presidio run or on its results card: sticky/presidio-run.mjs, the first loop teaches driving first)
     const inRun = document.body.classList.contains('presidio-run') || document.body.classList.contains('sticky-run-card');
-    if (!race.locked() && !navigating && !inRun && !touringBaths(walking.player)) actPromptView.hint();
+    if (walking.player && !race.locked() && !navigating && !inRun && !touringBaths(walking.player)) actPromptView.hint();
   }
   // ?perf test hooks (window.__waterfront.film): a script-driven clock (each frame runs only the
   // time the script hands it) and a fixed side camera on the walker, for frame-by-frame film.
@@ -2886,7 +2898,7 @@ async function start() {
     if (needsReload) return;
     if (graphicsPaused) {
       previous = ms;
-    } else {
+    } else if (!unusedWindow.skip(ms)) {
       try { frame(ms); }
       catch (error) {
         failGame(error, 'Fog City could not draw the street. Reload to try again.');
@@ -3085,7 +3097,7 @@ async function start() {
       const nearby = nearbyHail?.distance < 28;
       hailButton.textContent = touchScreen.matches
         ? (nearby ? 'Pick up rider' : 'Find a fare')
-        : (nearby ? 'Hailing rider  ·  E' : 'Find a fare  ·  E');
+        : (nearby ? 'Pick up rider  ·  E' : 'Find a fare  ·  E');
       const nearRide = nearbyRide();
       // The ride view of a sports car the walker stands beside loads ahead of the E key.
       // On foot within 30 m of a free sports car its ride view loads and warms up too, and beside
@@ -3140,8 +3152,10 @@ async function start() {
       document.querySelector('.shift-label').textContent = walletLabel(shift.cents);
       $('ride-count').textContent=shift.rides+(shift.rides===1?' ride':' rides');$('ride-count').hidden=!shift.rides;
       updatePrompt();
-      $('fare').disabled = Boolean(walking.player) || Boolean(riding) || lettingRiderOut();
-      $('fare').textContent = lettingRiderOut()
+      $('fare').disabled = !race.locked() && (Boolean(walking.player) || Boolean(riding) || lettingRiderOut());
+      $('fare').textContent = race.locked()
+        ? race.leaveLabel()
+        : lettingRiderOut()
         ? 'Passenger exiting'
         : fareTarget(fare)
           ? 'Cancel fare'
@@ -3158,9 +3172,10 @@ async function start() {
     const warming = warmViews[0], warmLights = Boolean(walking.player);
     warming?.warm.before(2, warmLights);
     // (air-perf 4) While the game waits for the city with the view held still (the menu, a race start's dark
-    // screen), the picture is drawn 4 times a second, not every frame: the frame's time goes to the build.
+    // screen) or the city map covers it, the picture is drawn 4 times a second, not every frame: the frame's time goes to the build.
     const settleNow = performance.now();
-    if (!(airPhase.settling && !airPhase.programs && settleDraws && introMenu.ready && !warming && settleNow - lastSettleDraw < SETTLE_DRAW_MS)) {
+    const everyFrame = airPhase.programs || !settleDraws || !introMenu.ready || warming || (hopHeld && worldReady.waitingFor !== 'city');
+    if (!(airPhase.settling || mapCovers) || everyFrame || settleNow - lastSettleDraw >= SETTLE_DRAW_MS) {
       lastSettleDraw = settleNow;
       sceneLook.render(scene, camera);
     }

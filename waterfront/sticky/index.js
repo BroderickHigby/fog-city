@@ -20,6 +20,7 @@ import { createStyle, stepStyle, multiplier, LABELS } from './combo.mjs';
 import { SHIFT, MOODS, startShift, createShift, tickShift, bookedFare, unbookFare, boarded, styleEvents, settleFare, dropFare, shiftDollars, clockText, mayAskRider, shiftCardFits, shiftCardLeaves } from './fare-run.mjs';
 import { createStore } from './store.mjs';
 import { autoName, pickBoard, cleanName, createLocalBoard, OPENING_RECORD } from './board.mjs';
+import { cardMission, takeMission, missionLive } from './mission-offer.mjs';
 import { createCoach, stepCoach, readSeen, writeSeen } from './coach.mjs';
 import { hintDevice } from '../race/nos-hint-view.js';
 import { loopHud, driveHud, LOOP_HUD_CSS } from './loop-hud.mjs';
@@ -70,13 +71,18 @@ const CSS = `
 .sticky-card ol{list-style:none;margin:10px 0 14px;padding:0;text-align:left}.sticky-card li{display:flex;justify-content:space-between;padding:4px 8px;border-radius:8px}
 .sticky-card li.you{background:rgba(247,199,116,.16);color:#f7c774}
 .sticky-card .choices{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}.sticky-card .choices button{flex:1 1 110px}
+.sticky-card .choices button.mission{flex-basis:100%}
 .sticky-card .fares{font-size:13px;color:#c9d2cf;margin:8px 0 14px}
 .sticky-card .stars{font-size:30px;letter-spacing:.12em;color:#f7c774;margin:4px 0 2px}.sticky-card .stars .off{color:#46575a}.sticky-card .next-star{margin:0 0 4px;font-size:13px;color:#cdbf9f}
 #sticky-coach{position:fixed;left:50%;top:92px;transform:translateX(-50%);z-index:25;width:max-content;max-width:min(460px,calc(100vw - 28px));padding:9px 14px;border-radius:12px;background:rgba(15,26,29,.9);border:1px solid #f7c77466;color:#fbf2d9;font:600 15px/1.35 system-ui,sans-serif;text-align:center;pointer-events:none;box-shadow:0 6px 18px #0007}
 @media (pointer:coarse){#intro.grid-start:not(.grid-options) .itinerary{display:none}#intro.grid-start #start-options{min-height:44px;min-width:44px}}
 @media (pointer:coarse),(max-height:500px){#sticky-coach{top:calc(env(safe-area-inset-top,0px) + 10px);font-size:14px;padding:7px 12px}}
-.sticky-card[data-kind=sticky-run-card]{max-height:calc(100vh - 20px);overflow:auto}
+/* (held upright: between the edges of the Menu button, not on it) */
+@media (pointer:coarse) and (orientation:portrait){#sticky-coach{max-width:calc(100vw - 2*(var(--pad-right) + 68px))}}
+.sticky-card[data-kind=sticky-run-card]{max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px);overflow:auto}
 body.sticky-run-card #pg-layer{visibility:hidden}
+/* (a small phone: the total and its three buttons, clear of the buttons of the drive) */
+@media (max-height:600px){.sticky-card[data-kind=sticky-shift-card]{top:45%;max-width:400px;padding:10px 12px 12px}.sticky-card[data-kind=sticky-shift-card] h2{font-size:24px;margin-bottom:10px}.sticky-card[data-kind=sticky-shift-card] .fares{display:none}.sticky-card[data-kind=sticky-shift-card] .choices button{flex:1 1 80px;padding-left:6px;padding-right:6px}}
 @media (max-height:420px){.sticky-card[data-kind=sticky-run-card]{padding:12px 16px 10px}.sticky-card[data-kind=sticky-run-card] h2{font-size:26px}.sticky-card[data-kind=sticky-run-card] .stars{font-size:22px;margin:0}.sticky-card[data-kind=sticky-run-card] ol{margin:6px 0 8px}.sticky-card[data-kind=sticky-run-card] li{padding:2px 8px}}
 #sticky-layer .sticky-card button.plain{border-color:transparent;background:none;flex:0 1 auto;color:#c9d2cf}
 #sticky-next{position:absolute;left:24px;bottom:calc(178px + env(safe-area-inset-bottom));background:rgba(15,26,29,.82);padding:6px 12px;border-radius:999px;font-size:13px}
@@ -340,9 +346,13 @@ export function attachSticky(ctx) {
     const done = run, r = done.result;
     const { record, improved } = saveRun(storage, r);
     // (one headline, three numbers, one main button: loop-hud.mjs, owner 2026-12-24 "way too much text")
-    const again = el('button', { className: 'go', textContent: 'Race again' }), free = el('button', { className: 'plain', textContent: 'Keep driving' });
+    // (the first mission is the main button once there is one near: mission-offer.mjs)
+    const mission = cardMission(globalThis.__fogMissions, get().car);
+    const again = el('button', { className: mission ? 'plain' : 'go', textContent: 'Race again' }), free = el('button', { className: 'plain', textContent: 'Keep driving' });
     again.onclick = () => { clearCard(); run = createRun(); startOpening(false, null, true); act.closeMenu?.(); };
     free.onclick = () => { clearCard(); run = createRun(); };
+    const first = mission && el('button', { className: 'go mission', textContent: 'Next: ' + mission.name });
+    if (first) first.onclick = () => { clearCard(); run = createRun(); takeMission(globalThis.__fogMissions, mission.id); };
     const list = el('ol');
     const fill = (rank) => list.replaceChildren(...resultRows(done, record, rank).map(([k, v]) => el('li', {}, el('span', { textContent: k }), el('b', { textContent: v }))));
     fill(null);
@@ -351,8 +361,8 @@ export function attachSticky(ctx) {
       el('h2', {}, runClock(r.seconds), el('span', { className: 'best', textContent: improved ? 'New best' : '' })),
       el('div', { className: 'stars', title: r.stars.map((st) => (st.got ? '★ ' : '☆ ') + st.text).join('\n'), 'aria-label': r.starCount + ' of 3 stars' }, ...r.stars.map((st, i) => el('span', { className: i < r.starCount ? '' : 'off', textContent: '★' }))),
       ...(r.next ? [el('p', { className: 'next-star', textContent: r.next })] : []),
-      list, el('div', { className: 'choices' }, again, free));
-    again.focus?.();
+      list, el('div', { className: 'choices' }, ...(first ? [first] : []), again, free));
+    (first || again).focus?.();
     if (!runBoard || !runToken) return;
     const token = runToken;
     runToken = null;
@@ -389,9 +399,11 @@ export function attachSticky(ctx) {
     if (ask) { seen.againAt = performance.now(); seen.againMs = null; askRider(); }
   }
   function askRider() {
+    seen.askAt = performance.now();
+    // (nor while a mission runs: the shift asks again a few seconds after it)
+    if (missionLive(globalThis.__fogMissions)) return;
     // (not while the menu is open: the booking would close it under the player, fare-run.mjs mayAskRider)
     if (mayAskRider(get())) act.requestRider();
-    seen.askAt = performance.now();
   }
   function showPay(pay) {
     const parts = [];
@@ -415,9 +427,10 @@ export function attachSticky(ctx) {
     again.onclick = () => beginShift(true);
     race0.onclick = () => { clearCard(); shift = createShift(); startOpening(); };
     done.onclick = () => { clearCard(); shift = createShift(); };
-    showCard('sticky-shift-card', el('small', { textContent: shift.fares.length + ' fares · ' + clockText(shift.t) }),
+    showCard('sticky-shift-card', el('small', { textContent: shift.fares.length + (shift.fares.length === 1 ? ' fare · ' : ' fares · ') + clockText(shift.t) }),
       el('h2', {}, 'Shift total ' + shiftDollars(shift.cents), el('span', { className: 'best', textContent: isBest ? 'New best!' : 'Best ' + shiftDollars(best) })),
-      el('div', { className: 'fares', textContent: shift.fares.map((f) => shiftDollars(f.total) + (f.multiplier > 1 ? ' ×' + f.multiplier : '')).join('  ·  ') }),
+      // (one fare: the total says it all)
+      ...(shift.fares.length > 1 ? [el('div', { className: 'fares', textContent: shift.fares.map((f) => shiftDollars(f.total) + (f.multiplier > 1 ? ' ×' + f.multiplier : '')).join('  ·  ') })] : []),
       el('div', { className: 'choices' }, again, race0, done));
     again.focus?.();
     shift = { ...shift, on: false, shown: true };
@@ -543,10 +556,12 @@ export function attachSticky(ctx) {
       info = { phase: raceInfo.phase, course: raceInfo.course?.id, best: raceInfo.player?.best ?? 0, raceId: raceInfo.raceId };
     }
     const paused = g.mode === 'intro' || g.menuOpen || document.hidden;
+    // (a mission has the screen: the race button, the shift and its clock, and the tips wait until its result is gone)
+    const mission = missionLive(globalThis.__fogMissions);
     // S0: the free race in the drive menu, the sights, the finish
     const onOpening = info.course === 'opening';
     raceBtn.hidden = !(opening.wanted && opening.grid && !opening.raced && g.mode === 'driver'
-      && !g.walking && !g.target && !riderUsingCab.has(g.rider) && info.phase === 'idle' && !card && !shift.on);
+      && !g.walking && !g.target && !riderUsingCab.has(g.rider) && info.phase === 'idle' && !card && !shift.on && !mission);
     runFrame(g, onOpening, paused ? 0 : dt);
     if (onOpening && info.phase === 'racing') {
       const sight = sightAt(info.best);
@@ -584,19 +599,19 @@ export function attachSticky(ctx) {
       moveNote = { text: LABELS[e.type] + (e.type === 'crash' || e.type === 'scare' ? ' · combo lost' : ' · ×' + multiplier(shift.chain)), until: now + 1800 };
     }
     if (finishNote && g.fare?.parkRide && g.fare.phase === 'drop') { finishNote.remove(); finishNote = null; }
-    if (info.phase === 'idle' && !g.fare?.parkRide) { fareFrame(g, dt, paused); stallFrame(g, dt, paused); }
-    hud(g, now);
+    if (info.phase === 'idle' && !g.fare?.parkRide) { fareFrame(g, dt, paused || mission); stallFrame(g, dt, paused || mission); }
+    hud(g, now, mission);
     const thing = nextThing(g, info);
     drawMarker(g, thing);
-    // Touch players already have a race action in the HUD. Keep the map pin on foot too.
-    next.hidden = !thing || run.phase === 'fare' || tipHidden({ race: Boolean(thing.race), raceShown: !raceBtn.hidden, shift: shift.on, walking: Boolean(g.walking), touch: onTouch() });
+    // The race is a pin on the map, on foot too, and never a tip.
+    next.hidden = !thing || mission || run.phase === 'fare' || tipHidden({ race: Boolean(thing.race), shift: shift.on, walking: Boolean(g.walking), touch: onTouch() });
     if (!next.hidden) next.replaceChildren('Next: ', el('b', { textContent: thing.label }), thing.key ? ' · ' + thing.key : '');
     if (now > toastUntil) toast.style.opacity = '0';
     if (now > payUntil || card) payBox.style.opacity = '0';
   }
   let moveNote = null, moodTrip = null, moodUntil = 0;
-  function hud(g, now) {
-    const on = shift.on && !card;
+  function hud(g, now, mission = false) {
+    const on = shift.on && !card && !mission;
     farePanel.hidden = !on;
     const target = g.target, cur = shift.current;
     arrow.hidden = !((on || g.fare?.parkRide) && target && g.mode !== 'intro') || Boolean(finishNote?.isConnected);
