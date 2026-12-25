@@ -1,0 +1,1125 @@
+From a2c7136a6f8b2cf3a315399afcfedd3f245f1176 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 02:43:31 +0000
+Subject: [PATCH] A real wreck crumples, loses a wheel and a door, then comes
+ back whole on the road and blinks three times
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ENgPWpC39Mhkk34gNQYuFz
+---
+ waterfront/any-car/index.js            |   2 +
+ waterfront/main.js                     |  18 +--
+ waterfront/physics-eval/rig.mjs        |   7 +-
+ waterfront/race/car-step.mjs           |   4 +-
+ waterfront/rollover.mjs                |  13 +-
+ waterfront/suspension.mjs              |   4 +-
+ waterfront/vehicle.js                  |   2 +
+ waterfront/wrecks/back.mjs             |  43 +++++++
+ waterfront/wrecks/back.spec-node.mjs   | 158 +++++++++++++++++++++++++
+ waterfront/wrecks/bend.js              | 113 ++++++++++++++++++
+ waterfront/wrecks/dent-shader.js       |  38 +++---
+ waterfront/wrecks/dents.mjs            |  60 ++++++----
+ waterfront/wrecks/index.js             | 143 ++++++++++++++++++----
+ waterfront/wrecks/parts-view.js        |  28 ++++-
+ waterfront/wrecks/parts.mjs            |  45 ++++++-
+ waterfront/wrecks/wheel.mjs            |  37 ++++++
+ waterfront/wrecks/wrecks.spec-node.mjs |   6 +-
+ 17 files changed, 628 insertions(+), 93 deletions(-)
+ create mode 100644 waterfront/wrecks/back.mjs
+ create mode 100644 waterfront/wrecks/back.spec-node.mjs
+ create mode 100644 waterfront/wrecks/bend.js
+ create mode 100644 waterfront/wrecks/wheel.mjs
+
+diff --git a/waterfront/any-car/index.js b/waterfront/any-car/index.js
+index c122b4269..71961a284 100644
+--- a/waterfront/any-car/index.js
++++ b/waterfront/any-car/index.js
+@@ -60,6 +60,8 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
+       paints.push(o.material);
+     }
+   });
++  body.userData.wreckage = { model: root, wheels: wheels.filter(Boolean), doors: [] }; // (wrecks/index.js)
++  body.userData.paintColor = () => (paints[0] ? '#' + paints[0].color.getHexString() : undefined);
+   const shade = skyShadeOn ? skyShadeQuad(model.bodyWidthM, model.lengthM) : null;
+   if (shade) {
+     shade.position.y = .015;
+diff --git a/waterfront/main.js b/waterfront/main.js
+index 9a1a35989..be274a61f 100644
+--- a/waterfront/main.js
++++ b/waterfront/main.js
+@@ -1371,7 +1371,7 @@ async function start() {
+     if (mode === 'intro' || mode === 'flight') return false;
+     // (in a race only to take Dax's car: out of the taxi beside it, and on foot to it or back in)
+     if (race.locked() && !walking.player && !race.canLeave(car)) { race.refuse(); return true; }
+-    if (doorBusy() || staged || rideLoading) return true;
++    if (doorBusy() || staged || rideLoading || (!walking.player && wrecks.busy())) return true; // (a wreck comes back whole first)
+     if (riding) { leaveRide(); return true; }
+     if (doorWalk) { doorWalk = null; unstageRide(); return true; }
+     if (!walking.player) { toggleWalking(); return true; }
+@@ -2566,6 +2566,7 @@ async function start() {
+       (rider?.state === 'boarded' && !fareTarget(fare));
+     const raceAuto = race.autopilot();
+     const input = walking.player || handlingDoor ? {throttle:0,steer:0,brake:1,actions:0}
++      : wrecks.wrecked() ? {throttle:0,steer:0,brake:.35,actions:0}
+       : race.brakesHeld() || multiplayer?.held() ? {throttle:0,steer:manual.steer,brake:1,actions:0}
+         : raceAuto ? (pos.s > raceAuto.stopAt ? {throttle:0,steer:0,brake:1,actions:0} : raceAuto.drive?.(car, pos)
+           ?? tourInput(navigation, car, pos, null, raceAuto.cruise, navigation.lane(pos.s) + (navigation.street(pos.s).oneway ? 1.8 : 0)))
+@@ -2600,28 +2601,28 @@ async function start() {
+     const contacts = [];
+     const parkedTaxi = taxiPark && !race.ownsTaxi() && Math.hypot(taxiPark.car.x - car.x, taxiPark.car.z - car.z) < 12 ? carCircles(taxiPark.car) : [];
+     const aboard = Boolean(riding?.tram);
+-    const obstacles = walking.player || aboard ? [] : knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)]));
++    const obstacles = walking.player || aboard ? [] : wrecks.clear(knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)])), car);
+     chase.cars = carsAmong([...obstacles, ...race.bodies(car)]); // (the camera comes in front of a car behind: chase-room.mjs)
+     let advanced = car;
+     if (!walking.player && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,
+-      dimensions: riding?.view.family ? riding.view.drive.dimensions ?? undefined : undefined, limits, roadFeel, tireHeight, dt: DT, player: true, rideSurface: rampTrucks.rideSurface(car) }));
++      dimensions: riding?.view.family ? riding.view.drive.dimensions ?? undefined : undefined, limits, roadFeel, tireHeight, dt: DT, player: true, wrecked: wrecks.wrecked(), rideSurface: rampTrucks.rideSurface(car) }));
+     if (!walking.player && !aboard) {
+       car = knocks.step(car, DT, contacts);
+       // (a rocket blast's lift and roll on the player's car: waterfront/race/rockets)
+-      if (rockets) ({ car, suspension } = rockets.applyToPlayer(car, suspension, contacts));
++      if (rockets && !wrecks.safe()) ({ car, suspension } = rockets.applyToPlayer(car, suspension, contacts));
+       keepWhole();
+     } else if (doorSettle > 0) {
+       // The body is still settling from the driver's weight and the door: let the springs finish.
+       doorSettle--;
+       suspension = stepCurb(car, suspension, tireHeight, DT, car).suspension;
+     }
+-    wrecks.step({ before, advanced, contacts, body: walking.player || aboard ? null : (riding ? riding.view : cab).body, dt: DT, calm: Boolean(multiplayer?.racing()) });
++    wrecks.step({ before, advanced, contacts, body: walking.player || aboard ? null : (riding ? riding.view : cab).body, suspension, dt: DT, calm: Boolean(multiplayer?.racing()) });
+     if (driverDoorEvents.length) suspension = driverDoor.kick(suspension, driverDoorEvents);
+     suspension = collisionJolt(suspension, before, advanced, contacts, DT);
+     // (Spotlight or another window over the game can take the keys with no blur event: a held key must not stay down)
+     if (focusHint.update({ driving: mode === 'driver' && !walking.player && $('options').hidden, touch: touchDriving || touchScreen.matches, pad: gamepadDriving, dt: DT }) && keys.size) releaseDrivingKeys();
+-    resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden, dt: DT });
+-    if (crashReset(suspension) || race.autoRejoin?.()) { recover(); return; } // (a flipped car is put back: race/crash-view.js; the prompt: reset-hint/)
++    resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && !wrecks.busy() && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden, dt: DT });
++    if (crashReset(suspension) || race.autoRejoin?.() || wrecks.due()) { recover(); wrecks.repair((riding ? riding.view : cab).body); return; } // (a flipped car is put back: race/crash-view.js; the prompt: reset-hint/)
+     const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle, puddleAt: tirePuddleAt });
+     trails.tick(tires, DT);
+     race.setTires(tires);
+@@ -2882,7 +2883,7 @@ async function start() {
+     actPrompt = promptFor({ onFoot: Boolean(walking.player), target: actTarget, vehicle: riding?.tram ? (riding.tram.system === 'cable' ? (riding.tram.gripman ? 'grip' : 'cable') : 'tram') : riding ? 'car' : 'taxi', speed, busy, name: actTarget?.name, guide });
+     if (!walking.player && !riding && !busy && (promenade?.holdCab() || door.fraction > 0)) actPrompt = { label: 'Wait for your rider', action: null };
+     if (riding?.tram && performance.now() < tramRefused) actPrompt = { label: 'No room to step off here', action: null };
+-    if (race.locked() && !walking.player && !race.canLeave(car)) actPrompt = { label: '', action: null };
++    if (!walking.player && (wrecks.busy() || (race.locked() && !race.canLeave(car)))) actPrompt = { label: '', action: null };
+     const navigating = fare?.parkRide && fareTarget(fare) && !walking.player && !riding;
+     // ("Stop to get out" while driving the taxi says nothing a player needs: the F prompt shows once stopped)
+     const idleHint = !walking.player && !riding && !actPrompt.action && actPrompt.label === 'Stop to get out';
+@@ -2958,6 +2959,7 @@ async function start() {
+     if (staged) staged.view.update(staged.car, staged.springs, dt, false, 0);
+     const crash=waterCrash.info();
+     (riding ? riding.view : cab).setVisible(crash.visible);
++    wrecks.blink((riding ? riding.view : cab).body, riding ? null : cab.reflectionExclusions[1]);
+     drawWaterCrash(crash);
+     gunplay?.begin();
+     walking.draw(dt, eyeLevel && !filmCam && !doorBusy() && mode !== 'flight');
+diff --git a/waterfront/physics-eval/rig.mjs b/waterfront/physics-eval/rig.mjs
+index be1b3995f..178e7767a 100644
+--- a/waterfront/physics-eval/rig.mjs
++++ b/waterfront/physics-eval/rig.mjs
+@@ -37,12 +37,15 @@ export function createRig({ setup = 'street', world = flatWorld, tireHeight = ()
+     get car() { return c; },
+     get suspension() { return suspension; },
+     set suspension(s) { suspension = s; },
+-    step({ throttle = 0, steer = 0, brake = 0, handbrake = false, kickdown = false } = {}, { obstacles = [], contacts = [] } = {}) {
++    /** Put on the road again (main.js recoverCab). */
++    reset(at) { c = at; suspension = restingSuspension(wheelSupports(c, tireHeight)); },
++    step({ throttle = 0, steer = 0, brake = 0, handbrake = false, kickdown = false } = {}, { obstacles = [], contacts = [], wrecked = false, after = null } = {}) {
+       const before = c;
+       const limits = carLimits(c, suspension, ROAD.wheels, wetness, { manual: player, nos: Number(nos), handbrake, kickdown, tune: tune && extra ? { ...tune, ...extra } : tune });
+-      const next = stepCarBody({ world, car: c, input: { throttle, steer, brake, actions: 0 }, obstacles, contacts, suspension, limits, roadFeel: ROAD, tireHeight, dt: DT, player });
++      const next = stepCarBody({ world, car: c, input: { throttle, steer, brake, actions: 0 }, obstacles, contacts, suspension, limits, roadFeel: ROAD, tireHeight, dt: DT, player, wrecked });
+       suspension = next.suspension;
+       c = knocks ? knocks.step(next.car, DT) : next.car;
++      after?.({ before, advanced: next.advanced, contacts, suspension }); // (main.js: wrecks.step)
+       suspension = collisionJolt(suspension, before, next.advanced, contacts, DT);
+       return c;
+     },
+diff --git a/waterfront/race/car-step.mjs b/waterfront/race/car-step.mjs
+index 78fbb4a32..3a3643214 100644
+--- a/waterfront/race/car-step.mjs
++++ b/waterfront/race/car-step.mjs
+@@ -95,7 +95,7 @@ const SLIP_M = .6;
+  * The crash (suspension.mjs TUMBLE): a big hit this tick starts a tumble; while the car tumbles
+  * the controls do nothing (the tyres hold nothing either: the suspension gives them no load).
+  */
+-export function stepCarBody({ world, car, input, obstacles = [], contacts = [], suspension, dimensions, limits, roadFeel, tireHeight, dt, player = false, rideSurface = undefined }) {
++export function stepCarBody({ world, car, input, obstacles = [], contacts = [], suspension, dimensions, limits, roadFeel, tireHeight, dt, player = false, wrecked = false, rideSurface = undefined }) {
+   // (`player`: the car the player drives. In a race too it takes a car hit as its own change of speed and rights
+   // itself where it lies, as outside a race (owner, 2026-12-04: "we shouldn't be so quick to press reset if you hit
+   // a car"); the rivals keep the closing speed and the put-back on the course line.)
+@@ -105,7 +105,7 @@ export function stepCarBody({ world, car, input, obstacles = [], contacts = [],
+   const advanced = holdStanding(advanceCab(world, car, controls, obstacles, contacts, Math.min(1, suspension.traction), dimensions, player && limits ? { ...limits, slip: SLIP_M } : limits, rideSurface), controls, limits, suspension.traction, dt);
+   // (the ground itself, for the flight, the landing and a rollover: a truck's ramp too)
+   const ground = (x, z) => { const h = surfaceHeight(world, x, z, car.y + ROOF_STEP_M); return rideSurface ? rideSurface({ h, slopeF: 0, slopeR: 0 }, x, z, car.heading, car.y).h : h; };
+-  const stepped = stepCurb(rollingResistance(advanced, roadFeel, dt), suspension, tireHeight, dt, before, { ground, player, closed: Boolean(dimensions) });
++  const stepped = stepCurb(rollingResistance(advanced, roadFeel, dt), suspension, tireHeight, dt, before, { ground, player, wrecked, closed: Boolean(dimensions) });
+   // (never stuck on a kerb: kerb-physics.mjs unstick)
+   const next = unstick(stepped.car, stepped.suspension, input, dt);
+   let springs = crashed(next.suspension, before, advanced, contacts, raceRules);
+diff --git a/waterfront/rollover.mjs b/waterfront/rollover.mjs
+index 6a6913f61..37935f1c1 100644
+--- a/waterfront/rollover.mjs
++++ b/waterfront/rollover.mjs
+@@ -88,9 +88,10 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+ /**
+  * One tick. `b`: the body (startRoll); (x, z) and v [vx, vz]: the car's place and speed over the ground after the
+  * sim's own step (walls and other cars have already changed them). Returns { body, vx, vz, done } (`done`: on its
+- * wheels: the springs take over).
++ * wheels: the springs take over). `stay`: a wreck (wrecks/back.mjs) rolls until it lies still and does not swing back.
++ * body.at: the place on the body, [right, up, back], that met the ground hardest this tick, at body.hit m/s.
+  */
+-export function stepRoll(b, { x, z, vx, vz, ground, closed = false, dt }) {
++export function stepRoll(b, { x, z, vx, vz, ground, closed = false, stay = false, dt }) {
+   const n = 4, h = dt / n, points = outlineOf(closed), speed = Math.hypot(vx, vz);
+   let { q, y } = b;
+   const t = b.t + dt;
+@@ -105,7 +106,7 @@ export function stepRoll(b, { x, z, vx, vz, ground, closed = false, dt }) {
+     if (u >= 1) y = rest;
+     return { body: { ...b, q, y, w: [0, 0, 0], vy: 0, t, swing: { ...b.swing, t: b.swing.t + dt }, hit: 0 }, vx: vx * keep, vz: vz * keep, done: u >= 1 };
+   }
+-  let v = [vx, b.vy, vz], w = [...b.w], touched = false, hit = 0;
++  let v = [vx, b.vy, vz], w = [...b.w], touched = false, hit = 0, at = null;
+   // (the road under the car as a plane: its own normal)
+   const e = 1, gx = (ground(x + e, z) - ground(x - e, z)) / (2 * e), gz = (ground(x, z + e) - ground(x, z - e)) / (2 * e), l = Math.hypot(gx, 1, gz);
+   const steep = Math.hypot(gx, gz) > 1.2, N = steep ? [0, 1, 0] : [-gx / l, 1 / l, -gz / l];
+@@ -119,7 +120,7 @@ export function stepRoll(b, { x, z, vx, vz, ground, closed = false, dt }) {
+       const c = cross(r, N), vn = dot(v, N) + dot(cross(w, r), N);
+       on.push({ r, mu: rubber ? ROLL.tire : ROLL.body, give: 1 + dot(c, ease(q, c)), sum: 0,
+         aim: Math.max(vn < -ROLL.bounceFrom ? -vn * ROLL.bounce : 0, Math.min(1.5, deep * 9)) });
+-      hit = Math.max(hit, -vn);
++      if (-vn > hit) { hit = -vn; at = [ax, ay, az]; }
+     }
+     const push = (r, j) => { v = [v[0] + j[0], v[1] + j[1], v[2] + j[2]]; const a = ease(q, cross(r, j)); w = [w[0] + a[0], w[1] + a[1], w[2] + a[2]]; };
+     for (let i = 0; i < 5; i++) for (const c of on) {
+@@ -144,9 +145,9 @@ export function stepRoll(b, { x, z, vx, vz, ground, closed = false, dt }) {
+   y = Math.max(y, clear(q, px, pz, ground, points) - .02);
+   const spin = Math.hypot(...w), up = dot(upOf(q), N), planar = Math.hypot(v[0], v[2]);
+   const lies = touched && planar < 1.5 && spin < .6 ? b.lies + dt : 0;
+-  const body = { ...b, q, y, w, vy: v[1], t, lies, hit, turned: b.turned + spin * dt };
++  const body = { ...b, q, y, w, vy: v[1], t, lies, hit, at, turned: b.turned + spin * dt };
+   const landed = touched && up > ROLL.upright && spin < ROLL.calm && t > .25;
+-  if (!landed && up < .985 && touched && (lies >= ROLL.lies || t >= ROLL.most || (t >= ROLL.after && planar < ROLL.slow)))
++  if (!stay && !landed && up < .985 && touched && (lies >= ROLL.lies || t >= ROLL.most || (t >= ROLL.after && planar < ROLL.slow)))
+     body.swing = { t: 0, from: q, high: y - ground(px, pz), heading: noseAfter(q, v, planar) };
+   return { body, vx: v[0], vz: v[2], done: landed };
+ }
+diff --git a/waterfront/suspension.mjs b/waterfront/suspension.mjs
+index 165bec81c..8638d66c5 100644
+--- a/waterfront/suspension.mjs
++++ b/waterfront/suspension.mjs
+@@ -287,12 +287,12 @@ const onWheels = (angle) => Math.abs(angle - 2 * Math.PI * Math.round(angle / (2
+  * the game reads (angle: how far it has turned; settled, flipped, righting, still, slow, reset); `turn` in the
+  * suspension is the body for drawing.
+  */
+-function stepPlayerRoll(car, previous, contact, dt, { ground, closed = false }) {
++function stepPlayerRoll(car, previous, contact, dt, { ground, closed = false, wrecked = false }) {
+   const t0 = previous.tumble;
+   const height = (x, z) => ground(x, z) + Math.max(0, contact(x, z));
+   const b0 = t0.body ?? startRoll({ ...car, pitch: t0.axis === 'pitch' ? 0 : car.pitch }, { [t0.axis]: t0.angle, offset: 0 }, { [t0.axis]: t0.rate });
+   const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
+-  const n = stepRoll(b0, { x: car.x, z: car.z, vx: sin * car.speed + cos * car.lateral, vz: -cos * car.speed + sin * car.lateral, ground: height, closed, dt });
++  const n = stepRoll(b0, { x: car.x, z: car.z, vx: sin * car.speed + cos * car.lateral, vz: -cos * car.speed + sin * car.lateral, ground: height, closed, stay: wrecked, dt });
+   const body = n.body, up = uprightness(body.q);
+   // (the heading follows the nose as it stands up; while it rolls it stays, and the camera with it)
+   const heading = n.done ? bearing(body.q) : car.heading;
+diff --git a/waterfront/vehicle.js b/waterfront/vehicle.js
+index 1c13dd72e..7b7d37469 100644
+--- a/waterfront/vehicle.js
++++ b/waterfront/vehicle.js
+@@ -223,6 +223,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
+     const radius = ride ? wheel.userData.radius ?? 0.34 : 0.34;
+     return { wheel, pivot, radius, rest: pivot.position.clone() };
+   });
++  // What bends in a crash and what a wreck can lose (wrecks/index.js).
++  body.userData.wreckage = { model, wheels: wheels.map((w) => w.pivot), doors: ['door_FL', 'door_FR', 'door_RL', 'door_RR'].map((name) => model.getObjectByName(name)).filter(Boolean) };
+   const beams = [-1, 1].map(side => {
+     // (owner, 2026-12-04: "you also should have brighter headlights". The beams reached 40 m and fell off with the
+     // square of the distance: a hot patch at the bumper and nothing at 20 m. Now 90 m, wider, aimed further down
+diff --git a/waterfront/wrecks/back.mjs b/waterfront/wrecks/back.mjs
+new file mode 100644
+index 000000000..7eb880d0a
+--- /dev/null
++++ b/waterfront/wrecks/back.mjs
+@@ -0,0 +1,43 @@
++// A real wreck and the way back (owner, 2026-12-25: "make the crash extremely realistic ... the car breaks and crumbles,
++// but then we reset, and then the whole car just blinks three times and it's back in the place that it was supposed to
++// be"). A hard crash, or a roll past half a turn, ends the car: it rolls until it lies still, with no hand on the wheel.
++// A moment later it is whole again on the road and blinks three times; until the blinking ends no car can hit it.
++// A smaller hit only leaves its dents. Pure and deterministic: no DOM, no clock. index.js runs it.
++export const BACK = Object.freeze({
++  from: 18, turned: Math.PI, // m/s of speed lost at once (40 mph); rad rolled
++  slow: 1, still: 1.2, most: 6, // m/s: it lies still; s it lies there; s after the crash at the latest
++  blinks: 3, off: .16, on: .24, // s gone and s seen, each time
++  overlap: 3.2, longer: 2.5, // m: a car this near when the blinking ends still cannot hit it, for this many s at most
++});
++const SHOW = BACK.blinks * (BACK.off + BACK.on);
++
++export function createBack() {
++  let phase = 'drive', t = 0, still = 0, wrecks = 0;
++  return {
++    /** One tick: `hit` m/s of speed lost now, `turned` rad this roll has turned, `speed` m/s. */
++    step({ hit = 0, turned = 0, speed = 0, dt }) {
++      t += dt;
++      if (phase === 'drive') {
++        if (hit >= BACK.from || turned >= BACK.turned) { phase = 'wreck'; t = 0; still = 0; wrecks++; }
++      } else if (phase === 'wreck') still = speed < BACK.slow ? still + dt : 0;
++      else if (t >= SHOW + BACK.longer) phase = 'drive';
++    },
++    /** The car is a wreck: it does not answer the controls. */
++    wrecked: () => phase === 'wreck',
++    /** Time to put it back on the road. */
++    due: () => phase === 'wreck' && (still >= BACK.still || t >= BACK.most),
++    /** It stands on the road again: it starts to blink, if it was a wreck. */
++    whole() { if (phase === 'wreck') { phase = 'blink'; t = 0; } },
++    /** Seen in this frame? */
++    seen: () => phase !== 'blink' || t >= SHOW || t % (BACK.off + BACK.on) >= BACK.off,
++    /** The obstacles that can touch the car now: while it blinks, and while a car still stands in it, no car can. */
++    clear(obstacles, car) {
++      if (phase !== 'blink') return obstacles;
++      const cars = (c) => c.body && !c.person && c.body.breakSpeed === undefined;
++      if (t >= SHOW && !obstacles.some((c) => cars(c) && Math.hypot(c.x - car.x, c.z - car.z) < BACK.overlap)) { phase = 'drive'; return obstacles; }
++      return obstacles.filter((c) => !cars(c));
++    },
++    phase: () => phase,
++    count: () => wrecks,
++  };
++}
+diff --git a/waterfront/wrecks/back.spec-node.mjs b/waterfront/wrecks/back.spec-node.mjs
+new file mode 100644
+index 000000000..529c4b2e5
+--- /dev/null
++++ b/waterfront/wrecks/back.spec-node.mjs
+@@ -0,0 +1,158 @@
++// LC_ALL=C node --test waterfront/wrecks/back.spec-node.mjs
++// A real wreck and the way back (owner, 2026-12-25: "make the crash extremely realistic ... the car breaks and crumbles, but
++// then we reset, and then the whole car just blinks three times and it's back in the place that it was supposed to be").
++// The task board's tests, on the game's own car step and a car of simple boxes.
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import * as T from 'three';
++import { buildWorld, createRig, startAt, HZ, DT, speedOf } from '../physics-eval/rig.mjs';
++import { circleBlocked } from '../../src/sim/world.ts';
++import { BACK, createBack } from './back.mjs';
++import { dentAt } from './dents.mjs';
++import { createWrecks } from './index.js';
++import { makeWheel, moveWheel } from './wheel.mjs';
++
++const wall = buildWorld([{ tileId: 'w', buildings: [{ id: 'a', footprint: [[-60, -60], [60, -60], [60, -40], [-60, -40]], baseY: 0, topY: 9 }], ground: null }]);
++const box = (w, h, d, x, y, z, name, material = 'paint') => { const m = new T.Mesh(new T.BoxGeometry(w, h, d, 12, 6, 12), new T.MeshStandardMaterial({ name: material })); m.position.set(x, y, z); m.name = name; return m; };
++function carBody() {
++  const chassis = new T.Group(), body = new T.Group(), model = new T.Group();
++  chassis.add(body); body.add(model);
++  model.add(box(1.8, .6, 4.5, 0, .65, 0, 'body'), box(1.3, .4, .1, 0, 1.1, -.5, 'windshield', 'glass'));
++  const wheels = [[-.85, -1.4], [.85, -1.4], [-.85, 1.4], [.85, 1.4]].map(([x, z]) => { const p = new T.Group(); p.position.set(x, .34, z); p.add(box(.2, .68, .68, 0, 0, 0, 'wheel_')); body.add(p); return p; });
++  const doors = [-1, 1].map((s) => { const m = box(.1, .5, 1, s * .92, .7, 0, 'door'); model.add(m); return m; });
++  body.userData.wreckage = { model, wheels, doors };
++  return body;
++}
++/** main.js's order: the step, the wreck, and the car put back on the road when it is due. */
++function drive({ speed, world = wall, x = 0, z = -20, heading = 0, people = [], seconds = 9, tumble = null, obstacles = () => [] }) {
++  const scene = new T.Scene(), body = carBody(), rig = createRig({ world, car: { ...startAt(speed), x, z, heading } });
++  const blocked = (a, b, r) => circleBlocked(world, a, b, r), wrecks = createWrecks(scene, { floor: () => 0, blocked, people: () => people });
++  const log = { crash: null, still: null, back: null, end: null, most: 0, lost: 0, kinds: new Set(), blinks: 0, bad: [], marks: 0, dents: null, wrecks };
++  if (tumble) rig.suspension = tumble(rig.suspension);
++  let seen = true;
++  for (let i = 0; i < seconds * HZ; i++) {
++    const held = wrecks.wrecked();
++    rig.step(held ? { brake: .35 } : { throttle: log.crash === null ? .5 : 0 }, { wrecked: held, obstacles: wrecks.clear(obstacles(), rig.car), contacts: [],
++      after: (s) => wrecks.step({ ...s, body, dt: DT }) });
++    if (wrecks.wrecked()) {
++      if (log.crash === null) log.crash = i;
++      log.marks = Math.max(log.marks, body.userData.marks?.() ?? 0);
++      log.lost = Math.max(log.lost, [...body.userData.wreckage.wheels, ...body.userData.wreckage.doors].filter((n) => !n.visible).length);
++      if (speedOf(rig.car) >= BACK.slow || (rig.suspension.tumble && !(rig.suspension.tumble.body?.lies > 0))) log.still = null; else log.still ??= i;
++    }
++    wrecks.parts((p) => {
++      log.kinds.add(p.kind); const b = p.body;
++      if (b.y < -.03) log.bad.push(`${p.kind} under the road ${b.y}`);
++      if (p.age > .5 && blocked(b.x, b.z, .02)) log.bad.push(`${p.kind} in the wall at ${p.age.toFixed(2)} s`);
++      for (const q of people) if (Math.hypot(b.x - q.x, b.z - q.z) < q.r + .3) log.bad.push(`${p.kind} touches a person`);
++    });
++    log.most = Math.max(log.most, wrecks.info().parts);
++    if (wrecks.due()) {
++      log.back = i; log.atWreck = { ...rig.car };
++      rig.reset({ ...startAt(0), z: -15 });
++      wrecks.repair(body);
++      log.whole = [...body.userData.wreckage.wheels, ...body.userData.wreckage.doors].every((n) => n.visible);
++    }
++    if (log.back !== null) {
++      wrecks.blink(body);
++      const now = body.parent.scale.x > .5;
++      if (seen && !now) log.blinks++;
++      seen = now;
++      if (log.end === null && !wrecks.busy()) log.end = i;
++    }
++  }
++  return { ...log, rig, body };
++}
++
++test('60 mph into a wall: the metal goes in 8 inches or more, four parts or more come off with a wheel, and glass breaks', () => {
++  const body = carBody(), scene = new T.Scene(), wrecks = createWrecks(scene, { floor: () => 0, blocked: () => false, people: () => [] });
++  const mesh = body.userData.wreckage.model.children[0], glass = body.userData.wreckage.model.children[1], pushed = (now, was) => { let most = 0; const p = now.attributes.position, q = was.attributes.position; for (let i = 0; i < p.count; i++) most = Math.max(most, Math.hypot(p.getX(i) - q.getX(i), p.getY(i) - q.getY(i), p.getZ(i) - q.getZ(i))); return most; };
++  const panes = glass.geometry.index.count, shape = mesh.geometry, rig = createRig({ world: wall, car: { ...startAt(27.5), z: -20 } });
++  for (let i = 0; i < HZ; i++) rig.step({ throttle: .3 }, { wrecked: wrecks.wrecked(), after: (s) => wrecks.step({ ...s, body, dt: DT }) });
++  assert.ok(wrecks.wrecked());
++  assert.ok(pushed(mesh.geometry, shape) >= .203, `the metal went in ${(pushed(mesh.geometry, shape) * 39.37).toFixed(1)} in`);
++  assert.ok(glass.geometry.index.count < panes * .6);
++  const kinds = []; wrecks.parts((p) => kinds.push(p.kind));
++  assert.ok(kinds.filter((k) => k !== 'glass').length >= 4 && kinds.includes('wheel') && kinds.includes('glass'), kinds.join(' '));
++  wrecks.repair(body);
++  assert.equal(mesh.geometry, shape); assert.equal(glass.geometry.index.count, panes);
++});
++
++test('a wall hit in the same tick as something light, or right after another hit, is a wreck too', () => {
++  const step = (advanced, contacts) => { const body = carBody(), w = createWrecks(new T.Scene(), { floor: () => 0, blocked: () => false, people: () => [] }); w.step({ before: startAt(31), advanced: { ...startAt(-3), sinceContact: 0, impactSpeed: 30, ...advanced }, contacts, body, dt: DT }); return w.wrecked(); };
++  assert.ok(step({ personBumps: 1 }, []));
++  assert.ok(step({}, [{ key: 'bin', j: 20, nx: 0, nz: 1, jt: 0, tx: 1, tz: 0, speed: 30 }]));
++  assert.equal(step({ speed: 30.6 }, [{ key: 'bin', j: 600, nx: 0, nz: 1, jt: 0, tx: 1, tz: 0, speed: 30 }]), false);
++});
++
++test('a roll bends other places too: the corners that meet the road', async () => {
++  const { startTumble } = await import('../suspension.mjs');
++  const flat = buildWorld([{ tileId: 'f', buildings: [], ground: null }]), body = carBody();
++  body.userData.dents = { list: [] };
++  const wrecks = createWrecks(new T.Scene(), { floor: () => 0, blocked: () => false, people: () => [] }), rig = createRig({ world: flat, car: startAt(28) });
++  rig.suspension = startTumble(rig.suspension, { axis: 'roll', angle: .1, rate: 8 });
++  const places = new Set(); let turned = 0;
++  for (let i = 0; i < 6 * HZ && !wrecks.due(); i++) {
++    rig.step({}, { wrecked: wrecks.wrecked(), after: (s) => wrecks.step({ ...s, body, dt: DT }) });
++    turned = Math.max(turned, rig.suspension.tumble?.body?.turned ?? 0);
++    for (const d of body.userData.dents.list) places.add(`${d.x} ${d.y} ${d.z}`);
++  }
++  assert.ok(wrecks.info().wrecks === 1 && turned > Math.PI * 1.5, `turned ${turned.toFixed(1)}`);
++  assert.ok(places.size >= 2, `${places.size} places bent`);
++  assert.ok(dentAt(body.userData.dents, ...[...places][0].split(' ').map(Number)) >= .05);
++});
++
++test('no part goes through the road or the wall, or touches a person', () => {
++  for (const [speed, heading] of [[27, 0], [36, .4], [45, .8], [30, -.6]]) {
++    const log = drive({ speed, heading, x: -8, people: [{ x: -4, z: -33, r: .3 }, { x: -12, z: -30, r: .3 }] });
++    assert.deepEqual([...new Set(log.bad)].slice(0, 4), [], `${speed} m/s, heading ${heading}`);
++  }
++});
++
++test('within 3 s of lying still the car is whole again; it blinks exactly three times', () => {
++  for (const [speed, heading] of [[27, 0], [40, .5], [48, .9]]) {
++    const log = drive({ speed, heading, x: -8 });
++    assert.ok(log.crash !== null && log.back !== null, `${speed} ${heading}`);
++    if (log.still !== null) assert.ok((log.back - log.still) * DT <= 3);
++    assert.ok((log.back - log.crash) * DT <= BACK.most + .1, `back after ${((log.back - log.crash) * DT).toFixed(1)} s`);
++    assert.ok(log.lost >= 2 && log.whole);
++    assert.equal(log.blinks, 3);
++    assert.equal(log.wrecks.info().wrecks, 1);
++  }
++});
++
++test('nothing can hit it until the blinking ends, and no longer while a car stands in it', () => {
++  const back = createBack(), car = { x: 0, z: 0 }, near = { x: 1, z: 0, r: 1, body: {} }, person = { x: 1, z: 1, r: .3, person: true }, bin = { x: 0, z: 1, r: .3, body: { breakSpeed: 2 } };
++  assert.equal(back.clear([near], car).length, 1);
++  back.step({ hit: 30, dt: DT }); back.whole();
++  let safe = 0;
++  for (let i = 0; i < 6 * HZ; i++) { back.step({ hit: 40, speed: 5, dt: DT }); const left = back.clear([near, person, bin], car); assert.ok(left.includes(person) && left.includes(bin)); if (!left.includes(near)) safe += DT; }
++  const show = BACK.blinks * (BACK.on + BACK.off);
++  assert.ok(safe > show && safe < show + BACK.longer + .1, `${safe}`);
++  const far = createBack(); far.step({ hit: 30, dt: DT }); far.whole();
++  let t = 0; while (far.phase() !== 'drive') { far.step({ dt: DT }); far.clear([], car); t += DT; }
++  assert.ok(Math.abs(t - show) < .05);
++});
++
++test('a scrape, a small hit or a car on its side for a moment never takes the car back to the road', () => {
++  for (const [speed, heading] of [[12, 0], [30, 1.35], [13, .4]]) {
++    const log = drive({ speed, heading, x: -20, z: -34 });
++    assert.equal(log.crash, null, `${speed} m/s, heading ${heading}`);
++  }
++  const back = createBack();
++  for (let i = 0; i < HZ; i++) back.step({ hit: i ? 0 : 14, turned: 1.6, dt: DT });
++  assert.equal(back.phase(), 'drive');
++});
++
++test('after the reset the car steers as a new one does', () => {
++  const log = drive({ speed: 36, heading: .3, x: -8 }), turn = (rig) => { rig.reset(startAt(15)); for (let i = 0; i < HZ; i++) rig.step({ throttle: .2, steer: 1 }); return rig.car.heading; };
++  assert.equal(turn(log.rig), turn(createRig({ world: wall })));
++});
++
++test('a loose wheel bounces, rolls on by itself, falls over and lies flat on the road', () => {
++  const w = makeWheel({ x: 0, y: .4, z: 0, vx: 0, vy: 2, vz: -14 }); let high = 0, low = 9, t = 0;
++  for (; t < 20 && !w.rest; t += DT) { moveWheel(w, DT, 0); high = Math.max(high, w.y); low = Math.min(low, w.y); }
++  assert.ok(w.rest, 'it lies still'); assert.ok(t > 2 && t < 14, `${t.toFixed(1)} s`);
++  assert.ok(Math.hypot(w.x, w.z) > 12, `${Math.hypot(w.x, w.z).toFixed(0)} m`);
++  assert.ok(high > .5 && low > .1 && Math.abs(w.lean) > 1.5);
++});
+diff --git a/waterfront/wrecks/bend.js b/waterfront/wrecks/bend.js
+new file mode 100644
+index 000000000..71bfd81bb
+--- /dev/null
++++ b/waterfront/wrecks/bend.js
+@@ -0,0 +1,113 @@
++// Moves the metal of one car's body where a crash hit it (dents.mjs): every sheet, lamp and trim piece near the mark goes
++// in together, folds, and catches the light anew; the window glass near it breaks out. Done once a hit on the processor, for
++// a few milliseconds, so a whole car costs nothing more to draw. mend() gives the car its own shapes back.
++import * as T from 'three';
++import { foldAt, shareAt } from './dents.mjs';
++
++const GLASS = 1.5, E = .012, REACH = 2.2; // m of a mark that breaks windows; m; no mark reaches further
++const REHEARSAL = Object.freeze({ x: 0, y: .6, z: 0, depth: .1, more: 0, way: [0, 0, 1], reach: [3, 3, 3] });
++const own = (a) => { const out = new Float32Array(a.count * 3); for (let i = 0; i < a.count; i++) { out[i * 3] = a.getX(i); out[i * 3 + 1] = a.getY(i); out[i * 3 + 2] = a.getZ(i); } return new T.BufferAttribute(out, 3); };
++const noise = (i) => { const v = Math.sin(i * 12.9898 + 4.1) * 43758.5453; return v - Math.floor(v); };
++
++/** `body`: the car's sprung body; `model`: the part of it that bends (no people). */
++export function createBend(body, model) {
++  const sheets = new Map(); // mesh -> { was, now, own }
++  const toCar = new T.Matrix4(), toMesh = new T.Matrix4(), inverse = new T.Matrix4(), p = new T.Vector3(), n = new T.Vector3(), ball = new T.Sphere();
++  let bent = false, waiting = null;
++  const bends = (o) => o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && o.geometry.attributes.position && !/^wheel_/.test(o.name) && !/^wheel_/.test(o.parent?.name ?? '');
++  function sheetOf(mesh) {
++    let s = sheets.get(mesh);
++    if (!s) {
++      const was = mesh.geometry, now = new T.BufferGeometry();
++      for (const [name, a] of Object.entries(was.attributes)) now.setAttribute(name, a);
++      now.setIndex(was.index); now.groups = was.groups;
++      sheets.set(mesh, s = { was, now, whole: false });
++    }
++    if (!s.whole) { // (first mark since it was whole)
++      for (const name of ['position', 'normal']) {
++        const a = s.was.attributes[name];
++        if (!a) continue;
++        const b = own(a);
++        if (s[name]) { s[name].array.set(b.array); s[name].needsUpdate = true; } else s.now.setAttribute(name, s[name] = b);
++      }
++      s.now.setIndex(s.was.index);
++      s.now.boundingSphere = s.was.boundingSphere?.clone() ?? null; s.now.boundingBox = s.was.boundingBox?.clone() ?? null;
++      s.whole = true;
++    }
++    return s;
++  }
++  function crumple(mesh, d) {
++    const s = sheetOf(mesh), { position, normal } = s, into = new T.Vector3(...d.way).transformDirection(toMesh), scale = toMesh.getMaxScaleOnAxis();
++    const crease = Math.min(.45, .13 / d.depth); // (folds of a few inches, however deep the mark)
++    const field = (x, y, z) => { const k = shareAt(d, x, y, z); return k ? k * (.8 + crease * foldAt(x, y, z)) : 0; };
++    const slope = new T.Vector3(), normalToMesh = new T.Matrix3().setFromMatrix4(toMesh);
++    mesh.geometry = s.now;
++    let moved = false;
++    for (let i = 0; i < position.count; i++) {
++      p.fromBufferAttribute(position, i).applyMatrix4(toCar);
++      const f = field(p.x, p.y, p.z);
++      if (f === 0) continue;
++      moved = true;
++      if (normal) {
++        slope.set(field(p.x + E, p.y, p.z) - f, field(p.x, p.y + E, p.z) - f, field(p.x, p.y, p.z + E) - f).multiplyScalar(d.more / E);
++        n.fromBufferAttribute(normal, i);
++        const along = n.dot(into);
++        n.addScaledVector(slope.applyMatrix3(normalToMesh).divideScalar(scale), -along).normalize();
++        normal.setXYZ(i, n.x, n.y, n.z);
++      }
++      const go = d.more * f * scale;
++      position.setXYZ(i, position.getX(i) + into.x * go, position.getY(i) + into.y * go, position.getZ(i) + into.z * go);
++    }
++    if (moved) { position.needsUpdate = true; if (normal) normal.needsUpdate = true; }
++  }
++  /** Drops the panes near the mark (`all`: nearly every one), with a ragged edge. Returns how many went. */
++  function shatter(mesh, d, all) {
++    const s = sheetOf(mesh), index = s.now.index, at = s.now.attributes.position, keep = [], count = index ? index.count : at.count;
++    for (let i = 0; i < count; i += 3) {
++      const k = index ? [index.getX(i), index.getX(i + 1), index.getX(i + 2)] : [i, i + 1, i + 2];
++      p.set(0, 0, 0);
++      for (const v of k) p.add(n.fromBufferAttribute(at, v));
++      p.divideScalar(3).applyMatrix4(toCar);
++      const far = Math.hypot(p.x - d.x, p.y - d.y, p.z - d.z), ragged = noise(Math.floor(p.x * 9) + 31 * Math.floor(p.y * 9) + 7 * Math.floor(p.z * 9));
++      if (far > GLASS * (.75 + .5 * ragged) && !(all && ragged < .8)) keep.push(...k);
++    }
++    const gone = (count - keep.length) / 3;
++    if (gone) { s.now.setIndex(keep); mesh.geometry = s.now; }
++    return gone;
++  }
++  return {
++    /** One sheet a call, while the car is whole: its own copy is ready before the first crash (all at once took a tenth of a second). */
++    prepare() {
++      if (bent || waiting?.length === 0) return;
++      if (!waiting) { waiting = []; model.traverse((o) => { if (bends(o)) waiting.push(o); }); return; }
++      const mesh = waiting.pop(), shape = mesh.geometry;
++      toCar.identity(); toMesh.identity();
++      crumple(mesh, REHEARSAL); mesh.geometry = shape;
++    },
++    /** Bend the body at a mark (addDent's answer). `wreck`: nearly all the glass goes. Returns true when glass broke. */
++    hit(d, { wreck = false } = {}) {
++      let glass = 0;
++      bent = true;
++      body.updateWorldMatrix(true, true);
++      inverse.copy(body.matrixWorld).invert();
++      model.traverse((o) => {
++        if (!bends(o)) return;
++        toCar.multiplyMatrices(inverse, o.matrixWorld); toMesh.copy(toCar).invert();
++        const pane = o.material.name === 'glass' && (wreck || d.depth > .12);
++        if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
++        ball.copy(o.geometry.boundingSphere).applyMatrix4(toCar);
++        const near = Math.hypot(ball.center.x - d.x, ball.center.y - d.y, ball.center.z - d.z) < ball.radius + REACH;
++        if (near) crumple(o, d);
++        if (pane && (near || wreck)) glass += shatter(o, d, wreck);
++      });
++      return glass > 0;
++    },
++    /** The car is whole again. */
++    mend() {
++      if (!bent) return;
++      bent = false; waiting = null;
++      for (const [mesh, s] of sheets) { mesh.geometry = s.was; s.whole = false; }
++    },
++    bent: () => bent,
++  };
++}
+diff --git a/waterfront/wrecks/dent-shader.js b/waterfront/wrecks/dent-shader.js
+index 62db6095e..a4bd8ba4a 100644
+--- a/waterfront/wrecks/dent-shader.js
++++ b/waterfront/wrecks/dent-shader.js
+@@ -1,41 +1,31 @@
+-// Draws the bent metal of dents.mjs on one car's paint: the vertices go in where the crash was, and the light breaks on
+-// the folds. No texture, no extra draw. Not on Low (phones), like the paint's reflections (car-finish/street-shine.js).
++// The light on the bent metal of dents.mjs, on one car's paint: it breaks on the folds, finer than the body's own points
++// (bend.js moves those). No texture, no extra draw. Not on Low (phones), like the paint's reflections (car-finish/street-shine.js).
+ import * as T from 'three';
+ import { shineOn } from '../car-finish/street-shine.js';
+ import { DENT } from './dents.mjs';
+ 
+-const N = DENT.marks, reach = DENT.reach.map((v) => v.toFixed(3)).join(', ');
++const N = DENT.marks;
+ const SHARED = /* glsl */ `
+ uniform mat4 wkToCar;
+ uniform vec4 wkDent[${N}];
++uniform vec3 wkReach[${N}];
+ varying vec3 wkCar;
+-float wkIn(vec3 p, vec4 dent) { vec3 q = (p - dent.xyz) / vec3(${reach}); float k = max(0.0, 1.0 - dot(q, q)); return dent.w * k * k; }
+-float wkFold(vec3 p) { return 0.5 * sin(p.x * 15.0 + p.y * 11.0 + 2.0 * sin(p.z * 7.0)) + 0.5 * sin(p.z * 17.0 - p.y * 19.0 + p.x * 4.0); }
++float wkIn(vec3 p, vec4 dent, vec3 reach) { vec3 q = (p - dent.xyz) / reach; float k = max(0.0, 1.0 - dot(q, q)); return dent.w * k * k; }
++float wkFold(vec3 p) { return 0.55 * (1.0 - 2.0 * abs(sin(p.x * 7.5 + p.y * 5.5 + sin(p.z * 7.0)))) + 0.45 * (1.0 - 2.0 * abs(sin(p.z * 8.5 - p.y * 9.5 + p.x * 3.0))); }
+ `;
+ const VERTEX = /* glsl */ `
+-{
+-  mat4 wkM = wkToCar * modelMatrix;
+-  wkCar = (wkM * vec4(transformed, 1.0)).xyz;
+-  vec3 wkMove = vec3(0.0);
+-  for (int i = 0; i < ${N}; i++) {
+-    float k = wkIn(wkCar, wkDent[i]);
+-    if (k <= 0.0) continue;
+-    vec3 way = abs(wkDent[i].z) / 2.25 > abs(wkDent[i].x) / 0.96 ? vec3(0.0, 0.25, -sign(wkDent[i].z)) : vec3(-sign(wkDent[i].x), 0.1, 0.0);
+-    wkMove += way * k * (0.8 + 0.3 * wkFold(wkCar));
+-  }
+-  if (dot(wkMove, wkMove) > 0.0) transformed += inverse(mat3(wkM)) * wkMove;
+-}
++wkCar = (wkToCar * modelMatrix * vec4(transformed, 1.0)).xyz;
+ #include <project_vertex>`;
+ const NORMAL = /* glsl */ `
+ {
+   vec3 wkG = vec3(0.0);
+   for (int i = 0; i < ${N}; i++) {
+-    if (wkDent[i].w <= 0.0 || wkIn(wkCar, wkDent[i]) <= 0.0) continue;
++    if (wkDent[i].w <= 0.0 || wkIn(wkCar, wkDent[i], wkReach[i]) <= 0.0) continue;
+     const float e = 0.012;
+-    float h = wkIn(wkCar, wkDent[i]) * wkFold(wkCar);
+-    wkG += vec3(wkIn(wkCar + vec3(e, 0, 0), wkDent[i]) * wkFold(wkCar + vec3(e, 0, 0)) - h,
+-                wkIn(wkCar + vec3(0, e, 0), wkDent[i]) * wkFold(wkCar + vec3(0, e, 0)) - h,
+-                wkIn(wkCar + vec3(0, 0, e), wkDent[i]) * wkFold(wkCar + vec3(0, 0, e)) - h) / e;
++    float h = wkIn(wkCar, wkDent[i], wkReach[i]) * wkFold(wkCar);
++    wkG += vec3(wkIn(wkCar + vec3(e, 0, 0), wkDent[i], wkReach[i]) * wkFold(wkCar + vec3(e, 0, 0)) - h,
++                wkIn(wkCar + vec3(0, e, 0), wkDent[i], wkReach[i]) * wkFold(wkCar + vec3(0, e, 0)) - h,
++                wkIn(wkCar + vec3(0, 0, e), wkDent[i], wkReach[i]) * wkFold(wkCar + vec3(0, 0, e)) - h) / e;
+   }
+   if (dot(wkG, wkG) > 0.0) {
+     vec3 wkV = mat3(viewMatrix) * (transpose(mat3(wkToCar)) * wkG) * 0.55;
+@@ -46,7 +36,7 @@ const NORMAL = /* glsl */ `
+   }
+ }`;
+ 
+-export const dentUniforms = () => ({ wkToCar: { value: new T.Matrix4() }, wkDent: { value: Array.from({ length: N }, () => new T.Vector4()) } });
++export const dentUniforms = () => ({ wkToCar: { value: new T.Matrix4() }, wkDent: { value: Array.from({ length: N }, () => new T.Vector4()) }, wkReach: { value: Array.from({ length: N }, () => new T.Vector3(1, 1, 1)) } });
+ 
+ /** Finish one paint material of the player's car in place. Before streetShine(), which keeps what is there. */
+ export function dentPaint(material, uniforms) {
+@@ -67,5 +57,5 @@ export function dentPaint(material, uniforms) {
+ /** Each frame: the car's marks and where it stands. */
+ export function setDents(uniforms, dents, body) {
+   if (dents.list.length) { body.updateWorldMatrix(true, false); uniforms.wkToCar.value.copy(body.matrixWorld).invert(); }
+-  uniforms.wkDent.value.forEach((v, i) => { const d = dents.list[i]; if (d) v.set(d.x, d.y, d.z, d.depth); else v.w = 0; });
++  uniforms.wkDent.value.forEach((v, i) => { const d = dents.list[i]; if (d) { v.set(d.x, d.y, d.z, Math.min(d.depth, DENT.most)); uniforms.wkReach.value[i].fromArray(d.reach); } else v.w = 0; });
+ }
+diff --git a/waterfront/wrecks/dents.mjs b/waterfront/wrecks/dents.mjs
+index c07e11b2a..3e14b3315 100644
+--- a/waterfront/wrecks/dents.mjs
++++ b/waterfront/wrecks/dents.mjs
+@@ -1,28 +1,48 @@
+-// Bent metal on the player's car: where a big crash hit, the body goes in and folds. Render only: nothing here feeds the
+-// sim, and damage never changes how the car drives (owner, 2026-12-24). Pure: no three.js. dent-shader.js draws it.
+-export const DENT = Object.freeze({ from: 11, full: 32, least: .05, most: .17, marks: 4, reach: Object.freeze([.85, .6, .75]), near: .9 }); // m/s; m
++// Bent metal on the player's car: where a crash hit, the body goes in and folds. In a roll each corner that meets the road
++// bends its own place. Render only: nothing here feeds the sim, and damage never changes how the car drives (owner,
++// 2026-12-24). Pure: no three.js. bend.js moves the metal, dent-shader.js breaks the light on the folds.
++export const DENT = Object.freeze({
++  from: 11, full: 27, least: .05, most: .34, worst: .42, // m/s; m: a 60 mph wall pushes the metal in by a foot
++  road: Object.freeze({ from: 2.2, full: 6.5, least: .05, most: .2 }), // a corner of a rolling car on the road
++  // The whole nose or tail of a hard crash caves in and buckles up: m more at `full`, and how far round the mark it goes.
++  cave: Object.freeze({ from: 18, full: 32, more: .3, reach: Object.freeze([1.3, 1, 1.45]) }),
++  marks: 6, reach: Object.freeze([.95, .65, .9]), near: .8,
++});
+ 
+ export const createDents = () => ({ list: [] });
+ 
+-/** Mark a crash: hit { x, z } on the body (car frame, x right, z back), speed m/s. The same place gets worse. */
++/**
++ * Mark a crash: hit { x, y, z } on the body (car frame: x right, y up, z back), speed m/s, `road`: a rolling car's corner
++ * on the road. The same place gets worse. Returns { ...mark, more } (`more`: m deeper than before), or null.
++ */
+ export function addDent(dents, hit) {
+-  if (!hit || hit.x === undefined || !(hit.speed >= DENT.from)) return false;
+-  const depth = DENT.least + (DENT.most - DENT.least) * Math.min(1, (hit.speed - DENT.from) / (DENT.full - DENT.from));
+-  const old = dents.list.find((d) => Math.hypot(d.x - hit.x, d.z - hit.z) < DENT.near);
+-  if (old) { old.depth = Math.min(DENT.most, Math.max(old.depth, depth) + .02); return true; }
+-  dents.list.push({ x: hit.x, y: .62, z: hit.z, depth });
++  const of = hit?.road ? DENT.road : DENT;
++  if (!hit || hit.x === undefined || !(hit.speed >= of.from)) return null;
++  const end = Math.abs(hit.z) / 2.25, side = Math.abs(hit.x) / .96, cave = !hit.road && end > side ? Math.max(0, Math.min(1, (hit.speed - DENT.cave.from) / (DENT.cave.full - DENT.cave.from))) : 0;
++  const depth = cave * DENT.cave.more + of.least + (of.most - of.least) * Math.min(1, (hit.speed - of.from) / (of.full - of.from)), y = hit.y ?? .62;
++  const old = dents.list.find((d) => Math.hypot(d.x - hit.x, d.y - y, d.z - hit.z) < DENT.near);
++  if (old) {
++    const was = old.depth;
++    old.depth = Math.min(Math.max(was, DENT.worst + cave * DENT.cave.more), Math.max(was, depth) + .02);
++    if (cave > 0) old.reach = DENT.cave.reach;
++    return { ...old, more: old.depth - was };
++  }
++  // (in and a little up at an end, in at a side, down on the roof)
++  const way = y > .95 ? [-.3 * Math.sign(hit.x), -1, 0] : end > side ? [0, .25 + .2 * cave, -Math.sign(hit.z)] : [-Math.sign(hit.x), .1, 0];
++  const mark = { x: hit.x, y, z: hit.z, depth, way, reach: cave > 0 ? DENT.cave.reach : DENT.reach };
++  dents.list.push(mark);
+   if (dents.list.length > DENT.marks) dents.list.shift();
+-  return true;
++  return { ...mark, more: depth };
+ }
+ 
+-/** How far in the metal is at a place on the body, m, before the folds (the shader's own sum). */
+-export function dentAt(dents, x, y, z) {
+-  let most = 0;
+-  for (const d of dents.list) {
+-    const r = Math.hypot((x - d.x) / DENT.reach[0], (y - d.y) / DENT.reach[1], (z - d.z) / DENT.reach[2]);
+-    if (r >= 1) continue;
+-    const k = 1 - r * r;
+-    most = Math.max(most, d.depth * k * k);
+-  }
+-  return most;
++/** The folds, -1 to 1, with sharp ridges as in torn sheet metal (the shader's own sum). */
++export const foldAt = (x, y, z) => .55 * (1 - 2 * Math.abs(Math.sin(x * 7.5 + y * 5.5 + Math.sin(z * 7)))) + .45 * (1 - 2 * Math.abs(Math.sin(z * 8.5 - y * 9.5 + x * 3)));
++
++/** The share of a mark's depth that a place on the body goes in, 0 to 1. */
++export function shareAt(d, x, y, z) {
++  const a = (x - d.x) / d.reach[0], b = (y - d.y) / d.reach[1], c = (z - d.z) / d.reach[2], k = 1 - a * a - b * b - c * c;
++  return k > 0 ? k * k : 0;
+ }
++
++/** How far in the metal is at a place on the body, m, before the folds. */
++export const dentAt = (dents, x, y, z) => dents.list.reduce((most, d) => Math.max(most, d.depth * shareAt(d, x, y, z)), 0);
+diff --git a/waterfront/wrecks/index.js b/waterfront/wrecks/index.js
+index efd26011e..375c33816 100644
+--- a/waterfront/wrecks/index.js
++++ b/waterfront/wrecks/index.js
+@@ -1,34 +1,107 @@
+-// Big crashes: the parts that fly off (parts.mjs), the bent metal on the player's car (dents.mjs) and the slow-motion
+-// moment (slow.mjs), put together for main.js. For show only: it reads the car and its contacts, and changes neither.
++// Crashes, put together for main.js: the parts that fly off (parts.mjs), the bent metal (dents.mjs, bend.js), the
++// slow-motion moment (slow.mjs), and a real wreck, from which the car comes back whole and blinks (back.mjs). It never
++// changes the car: it says when the wreck does not answer the controls, what can touch it, and when to put it back.
++import * as T from 'three';
+ import { hitClosing } from '../race/car-step.mjs';
+-import { collisionDv } from '../contact-effects/jolt.mjs';
++import { TIRE_DV } from '../contact-effects/impacts.mjs';
+ import { hitBetween } from '../car-finish/scuffs.mjs';
+-import { createParts, PARTS } from './parts.mjs';
++import { createParts, KINDS, PARTS } from './parts.mjs';
+ import { createPartsView } from './parts-view.js';
+-import { addDent } from './dents.mjs';
++import { addDent, createDents } from './dents.mjs';
++import { createBend } from './bend.js';
++import { createBack } from './back.mjs';
+ import { createSlow } from './slow.mjs';
+ 
+ const AGAIN = .6, MOVED = 12, PLAIN = '#c8cdd0'; // s before the same car throws parts again; m: put somewhere else
++const SLAP = .16; // s between two marks from the road
+ const over = (c) => { const s = Math.sin(c.heading), k = Math.cos(c.heading); return { vx: s * c.speed + k * (c.lateral ?? 0), vz: -k * c.speed + s * (c.lateral ?? 0) }; };
++const changeOf = (a, b) => { const p = over(a), q = over(b); return [q.vx - p.vx, q.vz - p.vz]; };
++
++/** A piece of the car as an object of its own, centered: { object, at: [right, up, back] of its middle }. */
++function pieceOf(node, body) {
++  body.updateWorldMatrix(true, true);
++  const inner = node.clone(true), lights = [], toBody = new T.Matrix4().copy(body.matrixWorld).invert().multiply(node.matrixWorld);
++  inner.traverse((o) => { if (o.isLight) lights.push(o); });
++  for (const l of lights) l.removeFromParent(); // (one more light in the scene is a new program for everything in view)
++  inner.matrixAutoUpdate = false; inner.matrix.copy(toBody); inner.visible = true;
++  const object = new T.Group();
++  object.add(inner);
++  object.updateMatrixWorld(true);
++  const middle = new T.Box3().setFromObject(object).getCenter(new T.Vector3());
++  inner.matrix.premultiply(new T.Matrix4().makeTranslation(-middle.x, -middle.y, -middle.z));
++  object.matrixAutoUpdate = false;
++  return { object, at: middle.toArray() };
++}
+ 
+ /** `other(key)`: { x, y, z, heading, vx, vz, color } of a car that was hit, or null. */
+ export function createWrecks(scene, { floor, blocked, people, other = () => null }) {
+-  const parts = createParts({ floor, blocked, people }), view = createPartsView(scene, parts), slow = createSlow(), last = new Map();
+-  let now = 0, crashes = 0;
++  const parts = createParts({ floor, blocked, people }), view = createPartsView(scene, parts), slow = createSlow(), back = createBack(), last = new Map();
++  const cars = new WeakMap(); // body -> what is bent and lost
++  let now = 0, crashes = 0, slap = -9, hurt = null, ticks = 0;
+   const ready = (key) => { if (now - (last.get(key) ?? -9) < AGAIN) return false; last.set(key, now); return true; };
++  /** `body.userData.wreckage` { model, wheels, doors } comes from the car's view (vehicle.js, any-car/). */
++  function carOf(body) {
++    let c = body && cars.get(body);
++    if (body && !c) {
++      const w = body.userData.wreckage;
++      cars.set(body, c = { body, dents: body.userData.dents ?? createDents(), bend: w ? createBend(body, w.model) : null, wheels: w?.wheels ?? [], doors: w?.doors ?? [], lost: [], glass: false, shed: { wheel: 0, door: 0 } });
++    }
++    return c;
++  }
++  function mend(c) {
++    if (!c) return;
++    c.dents.list.length = 0; c.bend?.mend();
++    for (const node of c.lost) node.visible = true;
++    c.lost = []; c.glass = false; c.shed = { wheel: 0, door: 0 };
++    if (hurt === c) hurt = null;
++  }
++  /** One wheel or door leaves the car, the nearest to the hit. */
++  function lose(c, kind, car, hit) {
++    const nodes = c[kind + 's'].filter((n) => !c.lost.includes(n));
++    c.shed[kind]++;
++    const color = c.body.userData.paintColor?.() ?? PLAIN, from = { ...car, y: car.y ?? 0, ...over(car), color };
++    if (!nodes.length) { const z = kind === 'door' ? 0 : 1.35 * (Math.sign(hit.z) || -1); parts.shed(kind, { ...from, at: [.95 * (Math.sign(hit.x) || 1), KINDS[kind].high, z] }); return; }
++    const near = nodes.map((node) => ({ node, ...pieceOf(node, c.body) })).sort((a, b) => Math.hypot(a.at[0] - hit.x, a.at[2] - hit.z) - Math.hypot(b.at[0] - hit.x, b.at[2] - hit.z))[0];
++    near.node.visible = false; c.lost.push(near.node);
++    parts.shed(kind, { ...from, at: near.at, real: near.object });
++  }
++  function mark(c, car, hit, wreck) {
++    const d = addDent(c.dents, hit);
++    if (!d) return false;
++    hurt = c;
++    const broke = c.bend?.hit(d, { wreck }) || (wreck && !c.bend);
++    if (broke && !c.glass) {
++      c.glass = true;
++      for (let i = 0; i < PARTS.shards; i++) parts.shed('glass', { ...car, y: car.y ?? 0, ...over(car), at: [.6 * Math.sin(i * 2.4), KINDS.glass.high, .9 * Math.cos(i * 2.4) - .2] });
++    }
++    return true;
++  }
++  /** For tests: each loose part's height over the road (its middle), whether it is in a wall, and how near a person it is. */
++  function loose() {
++    const out = [];
++    parts.each(({ kind, body: b, age }) => out.push({ kind, age, over: b.y - floor(b.x, b.z), inside: blocked(b.x, b.z, .02), person: Math.min(99, ...people(b).map((p) => Math.hypot(p.x - b.x, p.z - b.z) - (p.r ?? .3))) }));
++    return out;
++  }
+   return {
+     /** One tick, after the player's car step. `body`: his car's drawn body (its dents and paint). `calm`: no slow motion (online). */
+-    step({ before, advanced, contacts, body, dt, calm = false }) {
++    step({ before, advanced, contacts, body, suspension = null, dt, calm = false }) {
+       now += dt;
+       parts.step(dt);
+-      const dents = body?.userData.dents;
+-      if (dents?.list.length && Math.hypot(advanced.x - before.x, advanced.z - before.z) > MOVED) dents.list.length = 0;
+-      // (the change in his speed too: the sim counts no second hit within half a second, and a wall behind a tree is one)
+-      const speed = Math.max(hitClosing(before, advanced, contacts), Math.hypot(...collisionDv(before, advanced, contacts)));
++      const c = carOf(body);
++      if (++ticks % 4 === 0 && back.phase() === 'drive') c?.bend?.prepare();
++      if (c?.dents.list.length && Math.hypot(advanced.x - before.x, advanced.z - before.z) > MOVED) mend(c);
++      // (the change in his speed too: the sim counts no second hit within half a second, a wall behind a tree is one, and so
++      // is a wall met in the same tick as a bin or a bump into someone)
++      const speed = advanced.sinceContact === 0 ? Math.max(hitClosing(before, advanced, contacts), Math.hypot(...changeOf(before, advanced)) - TIRE_DV) : 0;
++      const was = back.wrecked(), roll = suspension?.tumble?.body ?? null;
++      if (c) back.step({ hit: speed, turned: roll?.turned ?? 0, speed: Math.hypot(advanced.speed, advanced.lateral ?? 0) + (roll && !(roll.lies > 0) ? 9 : 0), dt });
++      const wreck = back.wrecked();
++      let at = null;
+       if (speed > 1) {
+         const hit = hitBetween(before, { ...advanced, impactSpeed: Math.max(speed, 1.01) });
+         if (hit) {
+-          if (dents) addDent(dents, { ...hit, speed });
++          at = hit;
++          if (c) mark(c, advanced, { x: hit.x, z: hit.z, speed }, wreck);
+           if (speed >= PARTS.from && ready('player')) {
+             crashes++;
+             parts.crash({ ...advanced, y: advanced.y ?? 0, ...over(advanced), speed, at: hit, color: body?.userData.paintColor?.() ?? PLAIN });
+@@ -36,20 +109,50 @@ export function createWrecks(scene, { floor, blocked, people, other = () => null
+           }
+         }
+       }
++      // A rolling car: each corner that meets the road bends its own place.
++      if (c && roll?.at && now - slap > SLAP) {
++        const [x, y, z] = roll.at;
++        if (y > .1 && mark(c, advanced, { x, y, z, speed: roll.hit, road: true }, wreck)) { slap = now; at ??= { x, z }; }
++      }
++      // A wreck loses a wheel at once and a door, and one more of each as it goes on hitting.
++      if (c && wreck && (!was || at)) {
++        const hit = at ?? { x: 1, z: -1 };
++        if (!was) { lose(c, 'wheel', advanced, hit); lose(c, 'door', advanced, hit); }
++        else if (c.shed.door < 2 && roll) lose(c, 'door', advanced, hit);
++        else if (c.shed.wheel < 2 && roll) lose(c, 'wheel', advanced, hit);
++      }
+       // (a car he hits hard loses parts too)
+       for (const k of contacts) {
+         if (k.person || !(k.speed >= PARTS.from) || last.get(k.key) > now - AGAIN) continue;
+-        const c = other(k.key);
+-        if (!c || !ready(k.key)) continue;
+-        const dx = k.x - c.x, dz = k.z - c.z, s = Math.sin(c.heading), q = Math.cos(c.heading);
+-        parts.crash({ ...c, speed: k.speed, at: { x: dx * q + dz * s, z: -(dx * s - dz * q) }, color: c.color ?? PLAIN });
++        const hitCar = other(k.key);
++        if (!hitCar || !ready(k.key)) continue;
++        const dx = k.x - hitCar.x, dz = k.z - hitCar.z, s = Math.sin(hitCar.heading), q = Math.cos(hitCar.heading);
++        parts.crash({ ...hitCar, speed: k.speed, at: { x: dx * q + dz * s, z: -(dx * s - dz * q) }, color: hitCar.color ?? PLAIN });
+       }
+     },
+-    /** He was put back on the road: the car is whole again. */
+-    repair(body) { if (body?.userData.dents) body.userData.dents.list.length = 0; slow.stop(); },
++    /** He was put back on the road: the car is whole again, and after a wreck it blinks. */
++    repair(body) { mend(hurt); mend(body && cars.get(body)); slow.stop(); back.whole(); },
++    /** The car is a wreck: no controls, and it rolls until it lies still. */
++    wrecked: back.wrecked,
++    /** The wreck has lain still long enough: put it back on the road (main.js recover()). */
++    due: back.due,
++    /** From the crash until the blinking ends: no prompts. */
++    busy: () => back.phase() !== 'drive',
++    /** It blinks: nothing can hit it. */
++    safe: () => back.phase() === 'blink',
++    /** What can touch the car now. */
++    clear: back.clear,
++    /** Each frame, after the car was drawn in its place: gone or seen, while it blinks. Its lamps stay on: hiding them would change the scene's lights. */
++    blink(body, shadow = null) {
++      const seen = back.seen(), chassis = body?.parent;
++      if (!chassis) return;
++      if (!seen) { chassis.userData.blinked = true; chassis.scale.setScalar(1e-4); if (shadow) shadow.visible = false; }
++      else if (chassis.userData.blinked) { chassis.userData.blinked = false; chassis.scale.setScalar(1); }
++    },
+     /** The clock's speed for this frame. */
+     time: (dt) => slow.scale(dt),
+     frame: () => view.update(),
+-    info: () => ({ crashes, parts: parts.count() }),
++    info: () => ({ crashes, parts: parts.count(), wrecks: back.count(), phase: back.phase(), bent: hurt?.dents.list.map((d) => [d.x, d.y, d.z, d.depth]) ?? [], loose: loose() }),
++    parts: (fn) => parts.each(fn),
+   };
+ }
+diff --git a/waterfront/wrecks/parts-view.js b/waterfront/wrecks/parts-view.js
+index 1f8b48b1e..e4d6eb903 100644
+--- a/waterfront/wrecks/parts-view.js
++++ b/waterfront/wrecks/parts-view.js
+@@ -39,12 +39,23 @@ const SHAPES = {
+     return g;
+   },
+   mirror: () => { const [w, h, d] = KINDS.mirror.size; return sheet([w, h * 2, d], [4, 4, 3], (x, y, z) => [0, 0, z > 0 ? -.03 * (x * x) : .02]); },
++  // (for a car that has no wheels and doors of its own to lose: a dark tire on a bright rim, a bent door)
++  wheel: () => {
++    const [w, h] = KINDS.wheel.size, g = new T.CylinderGeometry(h / 2, h / 2, w, 24, 1).toNonIndexed(), rim = new T.CylinderGeometry(h * .33, h * .33, w * 1.02, 16).toNonIndexed(), out = new T.BufferGeometry();
++    for (const name of ['position', 'normal']) out.setAttribute(name, new T.BufferAttribute(new Float32Array([...g.attributes[name].array, ...rim.attributes[name].array]), 3));
++    const colors = new Float32Array(out.attributes.position.count * 3).fill(.05); colors.fill(.8, g.attributes.position.count * 3);
++    out.setAttribute('color', new T.BufferAttribute(colors, 3));
++    return out.rotateZ(Math.PI / 2).translate(0, h / 2, 0);
++  },
++  door: () => { const [w, h, d] = KINDS.door.size; return sheet([w, h, d], [2, 8, 10], (x, y, z) => [.05 * fold(z, y * 3 - 1), 0, 0]); },
++  glass: () => sheet(KINDS.glass.size, [2, 1, 2], (x, y, z) => [0, .02 * x * z, 0], true),
+ };
++const GLASS = new T.Color('#bfe0dc');
+ const BARE = new T.Color('#a7adb2');
+ 
+ export function createPartsView(scene, parts) {
+   const material = new T.MeshStandardMaterial({ vertexColors: true, metalness: .25, roughness: .38 });
+-  const meshes = new Map(), matrix = new T.Matrix4(), scale = new T.Matrix4(), color = new T.Color();
++  const meshes = new Map(), matrix = new T.Matrix4(), scale = new T.Matrix4(), color = new T.Color(), place = new T.Vector3(), turned = new T.Quaternion(), size = new T.Vector3();
+   for (const kind of Object.keys(KINDS)) {
+     const mesh = new T.InstancedMesh(SHAPES[kind](), material, PARTS.most);
+     mesh.name = 'wreck:' + kind; mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = true;
+@@ -52,18 +63,29 @@ export function createPartsView(scene, parts) {
+     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+     scene.add(mesh); meshes.set(kind, mesh); void warm(mesh);
+   }
+-  let drawn = -1;
++  let drawn = -1, own = new Set(); // (own: the car's own wheel and door, drawn as they are)
+   return {
+     /** Once a frame. */
+     update() {
+       if (drawn === parts.changes()) return;
+       drawn = parts.changes();
+       for (const m of meshes.values()) m.count = 0;
++      const still = new Set();
+       parts.each((p) => {
++        if (p.real) {
++          const b = p.body;
++          if (!own.has(p.real)) scene.add(p.real);
++          still.add(p.real);
++          p.real.matrix.compose(place.set(b.x, b.y, b.z), turned.fromArray(b.q), size.setScalar(Math.max(.001, p.size)));
++          p.real.matrixWorldNeedsUpdate = true;
++          return;
++        }
+         const m = meshes.get(p.kind), i = m.count++;
+         m.setMatrixAt(i, knockedMatrix(p.body, matrix).multiply(scale.makeScale(p.size, p.size, p.size)));
+-        m.setColorAt(i, p.kind === 'cover' ? BARE : color.set(p.color));
++        m.setColorAt(i, p.kind === 'cover' || p.kind === 'wheel' ? BARE : p.kind === 'glass' ? GLASS : color.set(p.color));
+       });
++      for (const o of own) if (!still.has(o)) scene.remove(o);
++      own = still;
+       for (const m of meshes.values()) { m.visible = m.count > 0; if (m.count) { m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; } }
+     },
+   };
+diff --git a/waterfront/wrecks/parts.mjs b/waterfront/wrecks/parts.mjs
+index 0922174d5..e30a4009c 100644
+--- a/waterfront/wrecks/parts.mjs
++++ b/waterfront/wrecks/parts.mjs
+@@ -4,11 +4,13 @@
+ // For show only: no car meets them, the sim never sees them, and they stop short of people.
+ // Pure and deterministic: no three.js, no DOM, no clock, no random. parts-view.js draws them.
+ import { makeBody, moveBody } from '../knockables/body.mjs';
++import { makeWheel, moveWheel } from './wheel.mjs';
+ 
+ export const PARTS = Object.freeze({
+   from: 13, // m/s of closing speed: about 29 mph
+   each: 5, // m/s more for one more part
+-  perCrash: 5, most: 20,
++  perCrash: 5, most: 32,
++  shards: 9, // bits of glass from a window that breaks
+   life: 14, fade: .6, // s on the road, and to go
+   clear: .9, // m it keeps from a person
+ });
+@@ -20,6 +22,10 @@ export const KINDS = Object.freeze({
+   panel: { size: [.62, .07, 1.05], kg: 12, high: .6 },
+   cover: { size: [.5, .06, .5], kg: 2.2, high: .35 },
+   mirror: { size: [.22, .15, .13], kg: 1.2, high: 1 },
++  // From a real wreck only: `real` (index.js) draws the car's own wheel or door; a car without them loses these.
++  wheel: { size: [.22, .68, .68], kg: 20, high: .4 },
++  door: { size: [.14, .62, 1.1], kg: 26, high: .75 },
++  glass: { size: [.16, .02, .13], kg: .3, high: 1.05 },
+ });
+ const FROM_END = ['bumper', 'hood', 'cover', 'mirror', 'panel'], FROM_REAR = ['bumper', 'panel', 'cover', 'mirror', 'cover'], FROM_SIDE = ['panel', 'cover', 'mirror', 'bumper', 'panel'];
+ 
+@@ -29,7 +35,13 @@ export function createParts({ floor, blocked = () => false, people = () => [] })
+   const rand = () => { const v = Math.sin(++n * 12.9898) * 43758.5453; return v - Math.floor(v); };
+   function keepOff(b, was) {
+     if (b.rest) return;
+-    if (blocked(b.x, b.z, .15)) { b.x = was.x; b.z = was.z; b.vx *= -.25; b.vz *= -.25; }
++    if (blocked(b.x, b.z, b.r ?? .15)) {
++      if (blocked(was.x, was.z, b.r ?? .15)) { // (it came off inside a wall: out toward the car)
++        const dx = b.from.x - b.x, dz = b.from.z - b.z, d = Math.hypot(dx, dz) || 1;
++        b.x = was.x + dx / d * .12; b.z = was.z + dz / d * .12;
++      } else { b.x = was.x; b.z = was.z; }
++      b.vx *= -.25; b.vz *= -.25;
++    }
+     for (const p of people(b)) {
+       const dx = b.x - p.x, dz = b.z - p.z, d = Math.hypot(dx, dz), near = (p.r ?? .3) + PARTS.clear;
+       if (d >= near || d < 1e-6) continue;
+@@ -59,18 +71,45 @@ export function createParts({ floor, blocked = () => false, people = () => [] })
+         b.vx = vx * keep + ox * away + ax * aside; b.vz = vz * keep + oz * away + az * aside;
+         b.vy = 2.6 + Math.min(3, hard * .1) * (.5 + rand());
+         b.wx = (rand() - .5) * 15; b.wy = (rand() - .5) * 12; b.wz = (rand() - .5) * 15;
++        b.from = { x, z };
++        keepOff(b, b.from);
+         list.push({ id: n, kind, body: b, color, age: 0 });
+       }
+       if (list.length > PARTS.most) list = list.slice(-PARTS.most);
+       changes++;
+       return count;
+     },
++    /**
++     * One part of a wreck leaves the car (at x, y, z on `heading`, going vx, vz) from `at` [right, up, back]: a wheel rolls
++     * away, a door and the glass tumble. `real`: the car's own piece, which its view draws.
++     */
++    shed(kind, { x, y, z, heading, vx = 0, vz = 0, at, color = '#c8cdd0', real = null }) {
++      const k = KINDS[kind], s = Math.sin(heading), c = Math.cos(heading), side = Math.sign(at[0]) || 1;
++      const px = x + c * at[0] - s * at[2], pz = z + s * at[0] + c * at[2];
++      const out = kind === 'glass' ? (rand() - .5) * 5 : side * (1.6 + 1.8 * rand()), keep = kind === 'glass' ? .3 + .6 * rand() : .65 + .3 * rand();
++      const go = Math.hypot(vx, vz) * keep, on = go > 4 ? 0 : (5 - go) * (at[2] > 0 ? 1 : -1); // (off a car that stopped dead it still rolls: along the car)
++      const fast = { vx: vx * keep + c * out - s * on, vz: vz * keep + s * out + c * on, vy: 1.8 + 1.8 * rand() };
++      let b;
++      if (kind === 'wheel') b = makeWheel({ x: px, y: y + at[1], z: pz, ...fast, lean: side * (.05 + .06 * rand()) });
++      else {
++        b = Object.assign(makeBody({ x: px, y: y + at[1] - k.size[1] / 2, z: pz, yaw: -heading, kg: k.kg, size: k.size, low: .5 }), fast);
++        b.wx = (rand() - .5) * 9; b.wy = (rand() - .5) * 9; b.wz = -side * (2 + 4 * rand());
++      }
++      b.from = { x, z };
++      keepOff(b, b.from); // (from the first moment: someone may stand right beside the car)
++      list.push({ id: ++n, kind, body: b, color, real, age: 0 });
++      if (list.length > PARTS.most) list = list.slice(-PARTS.most);
++      changes++;
++    },
+     step(dt) {
+       if (!list.length) return;
+       for (const p of list) {
+         const was = { x: p.body.x, z: p.body.z };
+         p.age += dt;
+-        moveBody(p.body, dt, floor(p.body.x, p.body.z));
++        // (someone walks up to a part that lies there: it goes)
++        if (p.body.rest && p.age < PARTS.life && Math.floor(p.age * 6) !== Math.floor((p.age - dt) * 6)
++          && people(p.body).some((q) => Math.hypot(p.body.x - q.x, p.body.z - q.z) < (q.r ?? .3) + PARTS.clear + .4)) p.age = PARTS.life;
++        (p.kind === 'wheel' ? moveWheel : moveBody)(p.body, dt, floor(p.body.x, p.body.z));
+         keepOff(p.body, was);
+         // (on a hill the solver's corners stand on the middle's height: lift what is left under the road)
+         const under = floor(p.body.x, p.body.z) - p.body.y;
+diff --git a/waterfront/wrecks/wheel.mjs b/waterfront/wrecks/wheel.mjs
+new file mode 100644
+index 000000000..ae0a1e458
+--- /dev/null
++++ b/waterfront/wrecks/wheel.mjs
+@@ -0,0 +1,37 @@
++// A wheel torn off in a wreck: it bounces, rolls on by itself, leans into a turn as it slows, falls over and lies flat.
++// (The box solver of the other parts would make it tumble like a brick.) Pure: no three.js, no clock, no random.
++// State: center x, y, z; vx, vy, vz; way (bearing it rolls along); spin and lean (rad); rest.
++const G = 9.81;
++export const makeWheel = ({ x, y, z, vx, vy, vz, r = .34, lean = .08 }) =>
++  ({ x, y, z, vx, vy, vz, r, cy: r, way: Math.atan2(vx, -vz), spin: 0, lean, fall: 0, rest: false, q: [0, 0, 0, 1] });
++
++export function moveWheel(w, dt, floor) {
++  if (w.rest) return;
++  const flat = .11, high = Math.max(flat, w.r * Math.cos(w.lean) + flat * Math.abs(Math.sin(w.lean)));
++  w.vy -= G * dt;
++  let v = Math.hypot(w.vx, w.vz);
++  if (v > .3) w.way = Math.atan2(w.vx, -w.vz);
++  w.x += w.vx * dt; w.z += w.vz * dt; w.y += w.vy * dt;
++  if (w.y <= floor + high) {
++    w.y = floor + high;
++    w.vy = w.vy < -1.2 ? -w.vy * .45 : 0;
++    const over = Math.abs(w.lean) > 1.2, slow = Math.max(0, v - (over ? 6 : .9 + .02 * v * v) * dt);
++    // (it steers the way it leans, and a slow wheel cannot hold itself up)
++    const turn = over || v < .5 ? 0 : Math.min(1.6, G * Math.tan(Math.min(.6, Math.abs(w.lean))) / v) * Math.sign(w.lean) * dt;
++    w.way += turn; v = slow;
++    w.vx = Math.sin(w.way) * v; w.vz = -Math.cos(w.way) * v;
++    const hold = Math.min(1, v / 4);
++    w.fall += (G / w.r * Math.sin(w.lean) * .5 * (1 - hold) - 3 * hold * (w.lean - .06 * Math.sign(w.lean))) * dt;
++    w.fall *= 1 - .6 * dt;
++    w.lean += w.fall * dt;
++    if (Math.abs(w.lean) >= Math.PI / 2) {
++      w.lean = Math.sign(w.lean) * Math.PI / 2; w.fall = Math.abs(w.fall) > 1 ? -w.fall * .25 : 0;
++      if (v < .1 && w.fall === 0) { w.rest = true; w.vx = w.vy = w.vz = 0; }
++    }
++  }
++  w.spin -= v / w.r * dt;
++  // (turned about its own axle, then leaned, then along its way: -way about y, lean about z, spin about x)
++  const [a, b, c] = [-w.way / 2, -w.lean / 2, w.spin / 2], [sy, cy, sz, cz, sx, cx] = [Math.sin(a), Math.cos(a), Math.sin(b), Math.cos(b), Math.sin(c), Math.cos(c)];
++  const yz = [sy * sz, sy * cz, cy * sz, cy * cz];
++  w.q = [yz[3] * sx + yz[0] * cx, yz[1] * cx + yz[2] * sx, yz[2] * cx - yz[1] * sx, yz[3] * cx - yz[0] * sx];
++}
+diff --git a/waterfront/wrecks/wrecks.spec-node.mjs b/waterfront/wrecks/wrecks.spec-node.mjs
+index 0e2adfb23..c744d1545 100644
+--- a/waterfront/wrecks/wrecks.spec-node.mjs
++++ b/waterfront/wrecks/wrecks.spec-node.mjs
+@@ -43,15 +43,15 @@ test('never more than the pool, however many cars crash, and the same crash flie
+   assert.deepEqual(run(), run());
+ });
+ 
+-test('a big crash bends the metal where it hit, by at most a hand; the same place gets worse, a small bump does nothing', () => {
++test('a big crash bends the metal where it hit; the same place gets worse, a small bump does nothing', () => {
+   const dents = createDents();
+-  assert.equal(addDent(dents, { x: 0, z: -2.25, speed: 5 }), false);
++  assert.equal(addDent(dents, { x: 0, z: -2.25, speed: 5 }), null);
+   assert.ok(addDent(dents, { x: .3, z: -2.25, speed: 20 }));
+   const once = dentAt(dents, .3, .6, -2.2), away = dentAt(dents, 0, .6, 2.2);
+   assert.ok(once > .05 && away === 0, `${once} ${away}`);
+   addDent(dents, { x: .35, z: -2.2, speed: 25 });
+   assert.equal(dents.list.length, 1);
+-  assert.ok(dentAt(dents, .3, .6, -2.2) >= once && dentAt(dents, .3, .6, -2.2) <= DENT.most);
++  assert.ok(dentAt(dents, .3, .6, -2.2) >= once && dentAt(dents, .3, .6, -2.2) <= DENT.worst + DENT.cave.more);
+   for (let i = 0; i < 9; i++) addDent(dents, { x: i % 2 ? .96 : -.96, z: i * .5 - 2, speed: 30 });
+   assert.ok(dents.list.length <= DENT.marks);
+ });
+-- 
+2.43.0
+
