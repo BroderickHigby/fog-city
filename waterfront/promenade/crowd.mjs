@@ -1,11 +1,14 @@
 import {curbsideDoorPoint,boardingPath} from '../passenger-door.mjs';
 import { BOARD, ALIGHT } from '../boarding/script.mjs';
+import { doorPace } from '../boarding/door-times.mjs';
 import {willReachWalker} from './crosswalks.mjs';
 import {LIVELY,eagerPace,pathLeft} from '../lively-fares/pace.mjs';
 import {cabThreat} from './reaction.mjs';
 import {MARINA_WALK_WIDTH} from '../curbs.mjs';
 import {jogSteer,jogCarry} from './runners/gait.mjs';
 import {wayAround,clearance} from './walk-around.mjs';
+import {TUMBLE,bodyGround,clearOfCar,knockOver,leapAway,stepAside,stepTumble} from './tumble.mjs';
+import {noticeFastCar,noticeLoud,stepThrill} from './thrills.mjs';
 // The promenade's people, as a deterministic simulation stepped at the game's DT. No three.js,
 // DOM, clock or Math.random: every choice comes from a per-person seeded generator, so the same
 // cab inputs give the same crowd. State is plain data, updated in place for speed.
@@ -20,14 +23,23 @@ import {wayAround,clearance} from './walk-around.mjs';
 import {vehicleOfCar,sweepHit,sweepClearance,boxDistance,DODGE_PROFILE,REACT_S,WATCH_M,DODGE_MIN_SPEED,redirectDive,advanceDodge,leapShape} from '../../src/sim/dodge.ts';
 import {CAR} from '../../src/sim/car.ts';
 import {DT} from '../../src/sim/contract.ts';
-import {AREAS,STRIP_BAND,STRIP_WIDTH,JUNCTION_TOP,ROAD_TOP,PLAZA_TOP,makeFrame,framePoint,frameProject,stripRuns,plazaBand,frameObstacles,solidAt,makeSurface} from './places.mjs';
+import {NB_EMBARCADERO} from '../street-repairs/sites.mjs';
+import {AREAS,STRIP_BAND,STRIP_WIDTH,JUNCTION_TOP,PAINT_TOP,ROAD_TOP,PLAZA_TOP,makeFrame,framePoint,frameProject,stripRuns,plazaBand,frameObstacles,solidAt,makeSurface} from './places.mjs';
+import {raceQuiet} from './race-quiet.mjs';
 
 export {DT};
 export const PROFILE=DODGE_PROFILE.person;
 /** Keep the sidewalks active around both the parked cab and its driver on foot. */
 export const SIM_RADIUS=230;
+/** The same for the many extra people of a computer's sidewalks (just past where people are drawn, view.js FAR_M). */
+const BUSY_RADIUS=182;
 /** Beyond this many metres from the cab (and the player on foot) a person replans their walking line a third as often. */
 const FAR_R=60;
+/** On busy streets nobody beyond the reach of the real bodies (promenade/view.js) moves in every tick: from 38 m on in every second,
+ * from FAR_R on in every third, from 110 m on in every sixth, as many ticks at once. Nobody sees it, and they are most of the crowd. */
+const HALF_R=38,FAR_TICKS=3,MORE_FAR_R=110;
+/** The time (s) that the person who moves now takes in one go. */
+let stepS=DT;
 const BODY_R=.26,LOOK_AHEAD=3.6,PASS_GAP=.62,MAX_CROSSING=24,LATERAL_MPS=.75,ACCEL=1.6;
 const SEED=0x5f3759df;
 
@@ -154,11 +166,17 @@ export function createCrowd(route,world,curbs,options={}){
   // Add the newer waterfront walkers after the established route population.
   // A busier Marina then leaves hails, outfits and walking patterns elsewhere stable.
   const extraWalks=areas.filter(a=>a.extra).map(a=>({...a,...a.extra,spread:true}));
-  for(const area of [...areas,...extraWalks]){
+  // The busy sidewalks of a computer (options.busy): one more person every `busy` metres of each sidewalk, and more dogs.
+  const busyWalks=options.busy?areas.filter(a=>a.busy).map(a=>{
+    const length=tracks.filter(t=>t.area===a.id&&t.kind==='strip').reduce((n,t)=>n+t.runs.reduce((m,r)=>m+r[1]-r[0],0),0),walkers=Math.round(length/a.busy);
+    return {...a,walkers,joggers:Math.min(a.joggers??0,.1),dogs:Math.round(walkers/14),plaza:null,spread:true,busier:true};
+  }):[];
+  for(const area of [...areas,...extraWalks,...busyWalks]){
     const mine=tracks.filter(t=>t.area===area.id);
-    const strips=mine.filter(t=>t.kind==='strip' && (!area.extra || area.spread || t.side===1)),plaza=mine.find(t=>t.kind==='plaza');
+    const strips=mine.filter(t=>t.kind==='strip' && (!area.extra || area.spread || t.side===1)),plaza=area.busier?null:mine.find(t=>t.kind==='plaza');
     if(!strips.length)continue;
-    const g={rng:hash(SEED^area.id.length*7919^area.s[0])};
+    const g={rng:hash(SEED^area.id.length*7919^area.s[0]^(area.busier?0x3c6ef372:0))};
+    const first=people.length;
     const total=strips.reduce((n,t)=>n+t.runs.reduce((m,r)=>m+r[1]-r[0],0),0);
     const count=Math.round(area.walkers*density);
     let dogs=area.dogs??0;
@@ -185,6 +203,7 @@ export function createCrowd(route,world,curbs,options={}){
         mate.uPref=mate.u;w.mate=mate.id;k++;
       }
     }
+    if(area.busier)for(let i=first;i<people.length;i++)people[i].busy=true;
     if(plaza){
       const pl=Math.round(area.plaza.walkers*density),len=plaza.runs.reduce((n,r)=>n+r[1]-r[0],0);
       for(let k=0;k<pl;k++){
@@ -214,7 +233,7 @@ export function createCrowd(route,world,curbs,options={}){
     }
   }
   const surface=makeSurface(world,curbs,options.curbTop,options.apronHeight,options.deckHeight);
-  const state={tick:0,lively:!!options.lively,riderReady:options.riderReady,doorMove:options.doorMove??null,people,tracks,tents,pigeons,passenger:null,fareKey:null,prevCar:null,stats:{dodges:0,overrides:0,waits:0,minClear:Infinity},surface,route,world,curbs,traffic:options.traffic??[],standing:options.standing??(()=>[]),crossing:[]};
+  const state={tick:0,busy:!!options.busy,lively:!!options.lively,tumble:!!options.tumble,others:[],riderReady:options.riderReady,doorMove:options.doorMove??null,people,tracks,tents,pigeons,passenger:null,fareKey:null,prevCar:null,stats:{dodges:0,overrides:0,waits:0,minClear:Infinity,knocked:0,leaps:0},surface,route,world,curbs,traffic:options.traffic??[],standing:options.standing??(()=>[]),crossing:[]};
   for(const w of people){
     // Nobody starts inside a prop or a stall: walkers step along their run until clear.
     const track=tracks[w.track];
@@ -265,7 +284,7 @@ function place(state,w,initial=false){
   }
   const dx=w.x-px,dz=w.z-pz;
   // The path speed w.v excludes lateral steps around people and obstacles.
-  w.groundSpeed=state.tick>0&&!w.jog&&w.mode==='walk'&&!w.dodge ? Math.hypot(dx,dz)/DT : undefined;
+  w.groundSpeed=state.tick>0&&!w.jog&&w.mode==='walk'&&!w.dodge ? Math.hypot(dx,dz)/stepS : undefined;
   if(dx*dx+dz*dz>4e-6&&Number.isFinite(px)){
     const bearing=Math.atan2(dx,-dz);
     // When two sidewalk segments meet at a bend the tangent can change in one tick.
@@ -278,7 +297,7 @@ function place(state,w,initial=false){
 const wrap=(a)=>Math.atan2(Math.sin(a),Math.cos(a));
 /** Turn on the spot toward a bearing at a person's pace (no snapping round). */
 function turnToward(w,target,rate=3.2){
-  const d=wrap(target-w.heading),m=rate*DT;w.heading=wrap(w.heading+Math.max(-m,Math.min(m,d)));
+  const d=wrap(target-w.heading),m=rate*stepS;w.heading=wrap(w.heading+Math.max(-m,Math.min(m,d)));
 }
 /** Where a person not walking looks: the stall, the view, or back the way they came when turning. */
 function standingLook(w,track){
@@ -342,7 +361,10 @@ function vehicle(car,prev){
 }
 /** The cab's hit if this person gets out of its way now (reaction.mjs: what they see it doing, at their own moment), else null. */
 function threatened(v,w){
-  return cabThreat(v,w);
+  // (asked once a tick for each person: what they remember of the cab counts ticks)
+  const asked=v.asked??(v.asked=new Map());
+  if(!asked.has(w))asked.set(w,cabThreat(v,w));
+  return asked.get(w);
 }
 /** Where to get out of the cab's way: off its path on the side the person is on, on their feet. */
 function dodgeSpot(state,w,v,others){
@@ -434,18 +456,25 @@ function crossingClear(v,car,c){
 
 // ------------------------------------------------------------------ one person, one tick
 // Walkers ask for the same few metres ahead of them many times a second, so the answers are kept on a
-// grid of 20 by 10 cm for a second (the side streets' curbs arrive while the player drives).
-const RAISED_S=5,RAISED_U=10,RAISED_TICKS=60;
+// grid of 20 by 10 cm for three seconds (the side streets' curbs arrive while the player drives).
+const RAISED_S=5,RAISED_U=10,RAISED_TICKS=180,RAISED_ACROSS=128,RAISED_AHEAD=20;
 /** Is the strip raised at s along and u across? (a curb's or deck's contact of at least 10 cm) */
 function raisedAt(state,track,s,u){
   const age=Math.floor(state.tick/RAISED_TICKS);
   let memo=track.raised;
-  if(!memo||memo.age!==age||memo.curbs!==state.curbs)memo=track.raised={age,curbs:state.curbs,at:new Map()};
-  const i=Math.round(s*RAISED_S),j=Math.round(u*RAISED_U),key=i*4096+j;
-  let up=memo.at.get(key);
-  if(up===undefined){
+  if(!memo||memo.age!==age||memo.curbs!==state.curbs){
+    // (a byte for each grid point: 0 not asked yet, 1 no, 2 yes)
+    const f=track.frame,i0=Math.floor((f.s0-RAISED_AHEAD)*RAISED_S),size=(Math.ceil((f.s1+RAISED_AHEAD)*RAISED_S)-i0+1)*RAISED_ACROSS;
+    const at=memo?.at.length===size?memo.at.fill(0):new Uint8Array(size);
+    memo=track.raised={age,curbs:state.curbs,i0,at};
+  }
+  const i=Math.round(s*RAISED_S),j=Math.round(u*RAISED_U),across=j+RAISED_ACROSS/2;
+  const key=across>=0&&across<RAISED_ACROSS?(i-memo.i0)*RAISED_ACROSS+across:-1;
+  let up=memo.at[key]===2;
+  if(!memo.at[key]){
     framePoint(track.frame,i/RAISED_S,j/RAISED_U,tmp2);
-    memo.at.set(key,up=state.curbs.contact(tmp2.x,tmp2.z)>=.1);
+    up=state.curbs.contact(tmp2.x,tmp2.z)>=.1;
+    if(key>=0&&key<memo.at.length)memo.at[key]=up?2:1;
   }
   return up;
 }
@@ -520,8 +549,10 @@ function steer(state,w,track,cells,car,player){
   const mate=w.mate>=0?state.people[w.mate]:null,mateBeside=mate&&mate.track===w.track&&!mate.dodge&&Math.abs(mate.s-w.s)<.8&&Math.abs(mate.u-w.u)>.4;
   // Choose a lateral line every few ticks (staggered), or at once when the current one is blocked.
   const ahead=LOOK_AHEAD+w.v*1.2;
-  const here=together?Infinity:blocked(w.u,ahead);
-  if(!together&&((state.tick+w.id)%(w.far?24:8)===0||here<1.6)){
+  // (the extra people of a busy sidewalk look less often when they are far from the player: `lazy`)
+  const lazy=w.busy&&w.far&&(state.tick+w.id)%6!==0;
+  const here=together?Infinity:lazy?w.hereHeld??Infinity:w.hereHeld=blocked(w.u,ahead);
+  if(!together&&((state.tick+w.id)%(w.far?24:8)===0||here<1.6&&!lazy)){
     let pick=w.uLine??w.uPref,cost=Infinity;
     for(let u=a;u<=b+1e-6;u+=.16){
       const base=Math.abs(u-w.uPref)*.9+Math.abs(u-w.u)*.6;
@@ -539,11 +570,11 @@ function steer(state,w,track,cells,car,player){
   }
   const line=Math.min(b,Math.max(a,w.uLine??w.uPref));
   // Ease the first side step into the walking lane as a conversation breaks up.
-  const sidePace=w.friend===undefined?LATERAL_MPS:Math.min(LATERAL_MPS,(w.groundSpeed??0)+ACCEL*DT);
-  w.u+=Math.max(-sidePace*DT,Math.min(sidePace*DT,line-w.u));
+  const sidePace=w.friend===undefined?LATERAL_MPS:Math.min(LATERAL_MPS,(w.groundSpeed??0)+ACCEL*stepS);
+  w.u+=Math.max(-sidePace*stepS,Math.min(sidePace*stepS,line-w.u));
   // Pace: our own, or the pace of whoever is right ahead; a pair keeps together.
   let want=w.pref;
-  const block=blocked(w.u,1.4);
+  const block=lazy?w.blockHeld??Infinity:w.blockHeld=blocked(w.u,1.4);
   // Off the band ahead (a corner of the plaza): slow to a shuffle while stepping back onto it.
   if(w.u>b+.08||w.u<a-.08)want=Math.min(want,.35);
   if(together){
@@ -553,10 +584,10 @@ function steer(state,w,track,cells,car,player){
   }
   // Friends walking abreast match pace unless the player steps into their path.
   if(block<1.4&&(!together||behind||playerBlock(w.u)<1.4))want=Math.min(want,Math.max(0,(block-.85)*1.6));
-  const dv=want-w.v;w.v+=Math.max(-ACCEL*2*DT,Math.min(ACCEL*DT,dv));
-  w.s+=w.dir*w.v*DT;
+  const dv=want-w.v;w.v+=Math.max(-ACCEL*2*stepS,Math.min(ACCEL*stepS,dv));
+  w.s+=w.dir*w.v*stepS;
   // Nobody stands nose to nose for long: after a few seconds held up, turn back.
-  w.stuck=w.v<.08&&w.pref>.3?(w.stuck??0)+DT:0;
+  w.stuck=w.v<.08&&w.pref>.3?(w.stuck??0)+stepS:0;
   if(w.stuck>3){w.stuck=0;w.mode='turn';w.timer=range(w,.6,1.4);w.v=0;}
 }
 
@@ -590,8 +621,75 @@ function endOfRun(state,w,track){
   }
 }
 
+/** Back to the walkway from wherever a dodge or a tumble left them. */
+function rejoin(w,track){
+  const q=frameProject(track.frame,w.x,w.z,w.s,12);w.s=q.s;w.u=q.u;w.run=runAt(track,w.s);
+  w.uLine=undefined;w.v=0;
+  if(w.mode==='cross'||w.mode==='wait')w.mode='walk';
+  // Out of the way but off the walkway: a stander becomes a walker, and walks back on.
+  const [a,b]=track.band(w.s);
+  if(w.mode==='stand'&&(w.u<a-.2||w.u>b+.2)){w.mode='walk';w.face=null;w.lookOut=false;}
+  if(w.run<0){
+    // In a junction mouth: back to the nearest edge of the walkway, at street level.
+    const i=nearestRun(track,w.s),r=track.runs[i],toS=w.s<r[0]?r[0]+.4:r[1]-.4,toU=Math.min(b,Math.max(a,w.u)),p=framePoint(track.frame,toS,toU,{});
+    w.run=i;w.dir=toS>=w.s?1:-1;
+    w.crossing={ax:w.x,az:w.z,bx:p.x,bz:p.z,len:Math.max(1e-6,Math.hypot(p.x-w.x,p.z-w.z)),t:0,toRun:i,toS,toU,clear:1,need:0};
+    if(w.mode!=='stand')w.mode='cross';else w.s=toS,w.u=toU;
+  }
+}
+
+/** The height of the ground a person stands on, and what stops a body there. */
+function groundOf(state,w){
+  const own=w.y!==undefined?w.y-state.surface(w.x,w.z,w.base??0):0,lift=Math.abs(own)<.6?own:0,at=w.fall??{};
+  if(at.y0===undefined){at.y0=w.y??state.surface(w.x,w.z,w.base??0);at.lift=lift;}
+  return bodyGround(at,at.y0,(x,z)=>state.surface(x,z,w.base??0)+at.lift,(x,z)=>solidAt(state.world,x,z,.12));
+}
+/**
+ * The player is on them, or nearly (tumble.mjs): knocked over, a leap, or a step aside. `v`: the car as its threat
+ * (vehicle), `hit`: the moment it reaches them, or null.
+ */
+function meetPlayer(state,w,car,v,player,hit){
+  if(w.rides&&!w.fall){
+    // A cyclist gets out of the way by himself; the car that touches the bicycle throws him off it.
+    if(player||Math.abs(car.speed)<.8||clearOfCar(w,car)>.4)return false;
+    knockOver(w,car,w.y);state.stats.knocked++;return true;
+  }
+  const f=w.fall,speed=Math.abs(car.speed),gap=Math.abs(w.x-car.x)<9&&Math.abs(w.z-car.z)<9?clearOfCar(w,car):Infinity;
+  if(!player&&speed>=TUMBLE.knock&&gap<TUMBLE.touch&&!(f?.again>0)&&(f?.phase!=='air'||f.kind==='leap')){
+    knockOver(w,car,w.y??state.surface(w.x,w.z,w.base??0));w.dodge=null;w.thrill=null;state.stats.knocked++;return true;
+  }
+  if(f&&f.phase!=='back'&&f.phase!=='wait')return true;
+  if(hit&&!player&&speed>=TUMBLE.leapFrom&&hit.t<TUMBLE.leapWithin){
+    const rx=-v.fz,rz=v.fx,off=(w.x-v.x)*rx+(w.z-v.z)*rz,side=Math.sign(off)||1;
+    for(const k of [side,-side]){
+      const reach=CAR.halfWidth+1.1-k*off,x=w.x+rx*k*reach,z=w.z+rz*k*reach;
+      if(reach>5||solidAt(state.world,x,z,BODY_R)||solidAt(state.world,(x+w.x)/2,(z+w.z)/2,BODY_R)||Math.abs(state.surface(x,z,w.base??0)-state.surface(w.x,w.z,w.base??0))>.8)continue;
+      // (a little ahead with the car's own way: nobody jumps square to what comes at them)
+      leapAway(w,rx*k+v.fx*.25,rz*k+v.fz*.25,Math.max(1.6,reach),hit.t);w.dodge=null;w.thrill=null;state.stats.leaps++;return true;
+    }
+  }
+  if(player){
+    const dx=w.x-player.x,dz=w.z-player.z,h=player.heading??Math.atan2(dx,-dz),fx=Math.sin(h),fz=-Math.cos(h),run=Math.abs(player.speed??0);
+    // (who runs or sprints is seen coming: they are out of his line before he is there)
+    const ahead=dx*fx+dz*fz,seen=run>3.5&&ahead>0&&ahead<run*TUMBLE.runner&&Math.abs(dz*fx-dx*fz)<TUMBLE.foot;
+    if(seen||dx*dx+dz*dz<TUMBLE.foot**2&&(player.speed===undefined||run>.2)){stepAside(w,player,fx,fz,.95);return true;}
+  }else if(speed<TUMBLE.knock&&gap<(speed>=.15?TUMBLE.near:.02)){
+    const s=car.speed<0?-1:1;stepAside(w,car,Math.sin(car.heading)*s,-Math.cos(car.heading)*s,CAR.halfWidth+.75);w.dodge=null;return true;
+  }
+  return !!w.fall;
+}
+
 function stepPerson(state,w,v,car,cells,others,player){
   const track=state.tracks[w.track];
+  if(state.tumble&&!w.dog&&!state.taken?.(w.id)){
+    const hit=!player&&Math.abs(car.speed)>=TUMBLE.leapFrom&&!w.dodge&&(!w.fall||w.fall.phase==='back'||w.fall.phase==='wait')?threatened(v,w):null;
+    if(meetPlayer(state,w,car,v,player,hit)){
+      stepTumble(w,{...groundOf(state,w),car,player,back:false,tick:state.tick});
+      if(!w.fall){if(w.mode==='cross'||w.mode==='wait'){w.mode='walk';w.crossing=null;}rejoin(w,track);}
+      w.base=track.base===PLAZA_TOP?PLAZA_TOP:ROAD_TOP;
+      return;
+    }
+  }
   // Dodging: the sim's own motion on foot, re-aimed if the landing stops being clear.
   if(w.dodge){
     w.groundSpeed=undefined;
@@ -599,19 +697,7 @@ function stepPerson(state,w,v,car,cells,others,player){
     if(w.dodge&&w.dodge.phase==='dive'&&!w.dodge.leap&&(state.tick+w.id)%6===0&&v.moving&&sweepClearance(v,w.dodge.tx,w.dodge.tz)<PROFILE.margin)startDodge(state,w,v,others);
     if(w.dodge?.phase==='recover'&&threatened(v,w))startDodge(state,w,v,others);
     if(!w.dodge){
-      const q=frameProject(track.frame,w.x,w.z,w.s,12);w.s=q.s;w.u=q.u;w.run=runAt(track,w.s);
-      w.uLine=undefined;w.v=0;
-      if(w.mode==='cross'||w.mode==='wait')w.mode='walk';
-      // Out of the way but off the walkway: a stander becomes a walker, and walks back on.
-      const [a,b]=track.band(w.s);
-      if(w.mode==='stand'&&(w.u<a-.2||w.u>b+.2)){w.mode='walk';w.face=null;w.lookOut=false;}
-      if(w.run<0){
-        // In a junction mouth: back to the nearest edge of the walkway, at street level.
-        const i=nearestRun(track,w.s),r=track.runs[i],toS=w.s<r[0]?r[0]+.4:r[1]-.4,toU=Math.min(b,Math.max(a,w.u)),p=framePoint(track.frame,toS,toU,{});
-        w.run=i;w.dir=toS>=w.s?1:-1;
-        w.crossing={ax:w.x,az:w.z,bx:p.x,bz:p.z,len:Math.max(1e-6,Math.hypot(p.x-w.x,p.z-w.z)),t:0,toRun:i,toS,toU,clear:1,need:0};
-        if(w.mode!=='stand')w.mode='cross';else w.s=toS,w.u=toU;
-      }
+      rejoin(w,track);
     }
     w.base=track.base===PLAZA_TOP?PLAZA_TOP:ROAD_TOP;
     return;
@@ -619,14 +705,15 @@ function stepPerson(state,w,v,car,cells,others,player){
   if(threatened(v,w)&&startDodge(state,w,v,others))return;
   if(state.hail?.id===w.id&&!w.onFare){
     w.groundSpeed=0;
-    w.v=Math.max(0,w.v-ACCEL*DT);
+    w.v=Math.max(0,w.v-ACCEL*stepS);
     turnToward(w,Math.atan2(car.x-w.x,w.z-car.z),2.5);
     return;
   }
+  if(w.thrill&&stepThrill(state,w,car,track,turnToward,ACCEL)){place(state,w);return;}
   switch(w.mode){
     case 'talk':{
       const friend=state.people[w.friend];
-      w.timer-=DT;
+      w.timer-=stepS;
       if(w.timer<=0||friend.dodge||Math.hypot(w.x-friend.x,w.z-friend.z)>2.3){
         w.mode='depart';w.chat=false;w.uPref=prefU(w,track);
       }else{
@@ -658,13 +745,13 @@ function stepPerson(state,w,v,car,cells,others,player){
       break;
     }
     case 'pause':case 'turn':{
-      w.v=0;w.timer-=DT;
+      w.v=0;w.timer-=stepS;
       const h=standingLook(w,track);if(h!==null)turnToward(w,h,w.mode==='turn'?3.4:2.2);
       if(w.timer<=0){if(w.mode==='turn'){w.dir=-w.dir;w.uPref=prefU(w,track);}w.mode='walk';w.uLine=undefined;w.lookOut=false;}
       break;
     }
     case 'wait':{
-      w.v=0;w.timer-=DT;
+      w.v=0;w.timer-=stepS;
       const c=w.crossing,lead=w.leader>=0?state.people[w.leader]:null;
       // (state.closed, set by main.js: a race has the street, so nobody steps off the curb; a short gap in the sidewalk stays open)
       const canCross=()=>!(state.closed&&c.len>=4)&&crossingClear(v,car,c)&&!state.traffic.some(other=>
@@ -677,14 +764,14 @@ function stepPerson(state,w,v,car,cells,others,player){
         break;
       }
       if((state.tick+w.id)%5===0){
-        if(canCross())c.clear+=5*DT;else{if(c.clear>0||w.timer<=0)w.waits++,state.stats.waits++;c.clear=0;}
+        if(canCross())c.clear+=5*stepS;else{if(c.clear>0||w.timer<=0)w.waits++,state.stats.waits++;c.clear=0;}
       }
       if(w.timer<=0&&c.clear>=(c.need??.5)){w.mode='cross';}
       else if(w.timer<-25){w.mode='turn';w.timer=1;w.crossing=null;}
       break;
     }
     case 'cross':{
-      const c=w.crossing;w.v=Math.min(w.pref,w.v+ACCEL*DT);c.t+=w.v*DT;
+      const c=w.crossing;w.v=Math.min(w.pref,w.v+ACCEL*stepS);c.t+=w.v*stepS;
       if(c.len>1e-6){w.tx=(c.bx-c.ax)/c.len;w.tz=(c.bz-c.az)/c.len;}
       if(c.t>=c.len){w.mode='walk';w.run=c.toRun;w.s=c.toS;if(c.toU!==undefined)w.u=c.toU;w.crossing=null;}
       break;
@@ -692,7 +779,7 @@ function stepPerson(state,w,v,car,cells,others,player){
     default:{
       steer(state,w,track,cells,car,player);
       if(w.leader<0&&!w.jog){
-        w.nextPause-=w.v*DT;
+        w.nextPause-=w.v*stepS;
         if(w.nextPause<=0){w.nextPause=range(w,70,260);w.mode='pause';w.timer=range(w,2,8);w.v=0;
           if(next(w)<.5)w.lookOut=true;else w.lookOut=false;}
       }else if(w.leader>=0){
@@ -719,7 +806,7 @@ export function localHail(state, car, canStop, guided = false) {
   const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
   const candidates = [];
   for (const w of state.people) {
-    if (w.onFare || (w.hailBreak??0)>state.tick || w.dodge || w.dog || w.jog || w.leader >= 0 || w.mate >= 0 ||
+    if (w.busy || w.onFare || (w.hailBreak??0)>state.tick || w.dodge || w.fall || w.dog || w.jog || w.leader >= 0 || w.mate >= 0 ||
         !['walk','pause','stand','turn'].includes(w.mode)) continue;
     const dx = w.x-car.x, dz = w.z-car.z;
     if (Math.abs(dx)>(guided?95:58) || Math.abs(dz)>(guided?95:58)) continue;
@@ -747,7 +834,7 @@ export function streetHail(state, car, canStop) {
   if (old) {
     const dx=resident.x-car.x, dz=resident.z-car.z;
     const ahead=dx*Math.sin(car.heading)-dz*Math.cos(car.heading);
-    if (!resident.dodge && !resident.onFare && Math.hypot(dx,dz)<32 && ahead> -11) return old;
+    if (!resident.dodge && !resident.fall && !resident.onFare && Math.hypot(dx,dz)<32 && ahead> -11) return old;
     resident.hailBreak=state.tick+420;
     resident.hailActive=false;
     state.hail=null;
@@ -826,9 +913,11 @@ function walkOffDestination(state, exit) {
 }
 // The cab and the cars at the curb a rider has to walk around. `standing(car)` gives them as the
 // driving contacts do: circles that carry their vehicle's `body` (vehicleBody).
-function bodiesAround(state,car){
+// (`to`: the other end of the walk, for a rider who comes from farther than `standing` looks, about 11 m)
+function bodiesAround(state,car,to=car){
   const out=[{x:car.x,z:car.z,heading:car.heading,hl:CAR.halfLength,hw:CAR.halfWidth}], seen=new Set();
-  for(const {body} of state.standing(car)){
+  const legs=Math.max(1,Math.ceil(Math.hypot(to.x-car.x,to.z-car.z)/12));
+  for(let i=0;i<=(to===car?0:legs);i++)for(const {body} of state.standing({...car,x:car.x+(to.x-car.x)*i/legs,z:car.z+(to.z-car.z)*i/legs})){
     if(!body?.box||seen.has(body.key))continue;
     seen.add(body.key);
     out.push({x:body.x,z:body.z,...body.box});
@@ -837,9 +926,18 @@ function bodiesAround(state,car){
 }
 /** The path to the cab's door: around the parked cars and the cab when a parked car is near, else around the cab alone. */
 function pathToDoor(state,car,p,stance){
-  const bodies=bodiesAround(state,car);
+  const bodies=bodiesAround(state,car,p);
   if(bodies.length<2)return boardingPath(car,p,stance);
   return wayAround(p,curbsideDoorPoint(car,stance),bodies,(x,z)=>solidAt(state.world,x,z,BODY_R));
+}
+const STEP_UP=1.2; // m/s: how fast the fare rises or sinks at a curb, not in one frame
+/** The height the fare is drawn at: the ground, reached over a stride where it steps (a curb). */
+function stepUp({passenger:p,surface}){
+  if(!p||p.fall)return;
+  if(!p.visible){p.y=undefined;return;}
+  const ground=surface(p.x,p.z,p.base),far=p.y===undefined||Math.hypot(p.x-p.yx,p.z-p.yz)>.5;
+  p.y=far?ground:p.y+Math.max(-STEP_UP*DT,Math.min(STEP_UP*DT,ground-p.y));
+  p.yx=p.x;p.yz=p.z;
 }
 function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
   const key=fare?(fare.tripId ?? (Math.round(fare.pickup.s*10)+':'+Math.round(fare.drop.s*10)+':'+(fare.riderId??'dispatch'))):null;
@@ -872,7 +970,9 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
     if(d>1e-6){const k=Math.min(1,p.v*DT/d);p.x+=dx*k;p.z+=dz*k;}
     return d;
   };
-  const baseHere=()=>{p.base=state.curbs.contact(p.x,p.z)>0?JUNCTION_TOP:ROAD_TOP;};
+  // (off the curb they stand beside the car: on the green bike lane, where the Embarcadero has one)
+  const painted=()=>{const at=state.route.nearest(p.x,p.z);return Math.abs(at.d)<14&&NB_EMBARCADERO.includes(state.route.street(at.s)?.id);};
+  const baseHere=()=>{p.base=state.curbs.contact(p.x,p.z)>0?JUNCTION_TOP:painted()?PAINT_TOP:ROAD_TOP;};
   if(p.dodge){stepDodge(p);baseHere();return;}
   // Someone waiting for this cab does not run from it pulling in: only from its body itself coming
   // within reach (no widening for what the driver might do), or from it coming in fast.
@@ -941,7 +1041,7 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
         p.approachPath=null;p.visible=true;p.stillFor=0;
         break;
       }
-      p.boardT+=move ? DT*(state.lively?LIVELY.door:1) : DT*BOARD.playbackRate*(state.lively?LIVELY.board:1);
+      p.boardT+=move ? DT*Math.min(state.lively?LIVELY.door:1,doorPace(p.boardT)) : DT*BOARD.playbackRate*(state.lively?LIVELY.board:1);
       if(p.boardT>=(move?.enter??BOARD).duration){p.state='boarded';p.boardedAt=state.tick;p.stillFor=0;}
       break;
     case 'boarded':{
@@ -970,7 +1070,7 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
       break;
     }
     case 'exiting':{
-      p.exitT+=move ? DT*(state.lively?LIVELY.door:1) : DT*ALIGHT.playbackRate*(state.lively?LIVELY.exit:1);
+      p.exitT+=move ? DT*Math.min(state.lively?LIVELY.door:1,doorPace(p.exitT,true)) : DT*ALIGHT.playbackRate*(state.lively?LIVELY.exit:1);
       if(p.exitT>=(move?.leave??ALIGHT).duration){
         const point=curbsideDoorPoint(car,exitPoint);
         p.x=point.x;p.z=point.z;p.heading=car.heading+(move?.exitHeading??ALIGHT.heading);
@@ -981,7 +1081,7 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
     case 'alighting':{
       if(p.localWalk){p.state='walking-off';p.arrival=0;break;}
       const e=p.exit,pt=framePoint(e.track.frame,e.s,Math.max(.9,e.u),{});
-      p.exitPath??=wayAround(p,pt,bodiesAround(state,car),(x,z)=>solidAt(state.world,x,z,BODY_R));
+      p.exitPath??=wayAround(p,pt,bodiesAround(state,car,pt),(x,z)=>solidAt(state.world,x,z,BODY_R));
       const next=p.exitPath[0], d=walkTo(next.x,next.z,state.lively?LIVELY.hopAway:1.2);baseHere();
       if(p.exitPath.length>1){if(d<.12)p.exitPath.shift();break;}
       if(d<.25){p.state='walking-off';p.walkS=e.s;p.destination=walkOffDestination(state,e);p.arrival=0;}
@@ -1019,26 +1119,52 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
 // ------------------------------------------------------------------ the step
 /** One tick (DT) of everyone near the cab or the player on foot. `car` is the cab's CarState after its own step. */
 export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[],player=null){
+  raceQuiet(state,car);
   const prev=state.prevCar;state.prevCar={...car};
   const v=vehicle(car,prev);
   const active=[];
-  const nearby=(w,p)=>Math.abs(w.x-p.x)<SIM_RADIUS&&Math.abs(w.z-p.z)<SIM_RADIUS;
-  for(const w of state.people)if(!w.onFare&&(nearby(w,car)||player&&nearby(w,player)))active.push(w);
+  const nearby=(w,p)=>{const r=w.busy?BUSY_RADIUS:SIM_RADIUS;return Math.abs(w.x-p.x)<r&&Math.abs(w.z-p.z)<r;};
+  // (all 1,700 are looked through four times a second, or when somebody has gone 10 m since: car, player or a jump of either)
+  const at=player??car,c=state.close;
+  if(!c||state.tick>=c.until||Math.abs(car.x-c.x)+Math.abs(car.z-c.z)>10||Math.abs(at.x-c.px)+Math.abs(at.z-c.pz)>10){
+    const about=(w,p)=>{const r=(w.busy?BUSY_RADIUS:SIM_RADIUS)+14;return Math.abs(w.x-p.x)<r&&Math.abs(w.z-p.z)<r;};
+    state.close={until:state.tick+15,x:car.x,z:car.z,px:at.x,pz:at.z,list:state.people.filter(w=>w.fall||about(w,car)||player&&about(w,player))};
+  }
+  for(const w of state.close.list)if(!w.onFare&&(w.fall||nearby(w,car)||player&&nearby(w,player)))active.push(w);
   const cells=grid(state,active,guests);
   const dodgers=active.filter(w=>w.dodge);
+  if(state.lively){
+    for(const e of state.louds??[])noticeLoud(state,e,active);
+    noticeFastCar(state,car,active);
+  }
+  state.louds=null;
   for(const w of active){
     // Far from the cab and the player on foot (small on screen), people reconsider their line less often.
-    w.far=(w.x-car.x)**2+(w.z-car.z)**2>FAR_R*FAR_R&&!(player&&(w.x-player.x)**2+(w.z-player.z)**2<=FAR_R*FAR_R);
+    let away=(w.x-car.x)**2+(w.z-car.z)**2;
+    if(player)away=Math.min(away,(w.x-player.x)**2+(w.z-player.z)**2);
+    w.far=away>FAR_R*FAR_R;
+    const calm=state.busy&&away>HALF_R*HALF_R&&!w.dodge&&!w.fall&&!w.thrill&&state.hail?.id!==w.id;
+    const ticks=!calm?1:!w.far?2:away>MORE_FAR_R*MORE_FAR_R?FAR_TICKS*2:FAR_TICKS;
+    if((state.tick+w.id)%ticks)continue;
+    stepS=DT*ticks;
     stepPerson(state,w,v,car,cells,dodgers,player);
     if(w.dodge&&!dodgers.includes(w))dodgers.push(w);
-    if(!w.dodge&&w.attention&&state.tick>=w.attention.start&&w.v<.2){
+    if(!w.dodge&&!w.fall&&w.attention&&state.tick>=w.attention.start&&w.v<.2){
       if(state.tick>=w.attention.end)w.attention=null;
       else turnToward(w,Math.atan2(w.attention.x-w.x,w.z-w.attention.z),5.5);
     }
   }
+  stepS=DT;
+  if(state.tumble)for(const g of state.others.length?guests.concat(state.others):guests){
+    // The walkers of other streets and parks, the run club and the cyclists keep their own path; what the player does to them happens here.
+    if(!g.knockable||g.visible===false||state.taken?.(g.id)||!g.fall&&!(Math.abs(g.x-car.x)<60&&Math.abs(g.z-car.z)<60||player&&Math.hypot(g.x-player.x,g.z-player.z)<7))continue;
+    const hit=!player&&Math.abs(car.speed)>=TUMBLE.leapFrom&&(!g.fall||g.fall.phase==='back'||g.fall.phase==='wait')?threatened(v,g):null;
+    if(meetPlayer(state,g,car,v,player,hit))stepTumble(g,{...groundOf(state,g),car,player,back:true,tick:state.tick});
+  }
   state.crossing=active.filter(w=>w.mode==='cross'&&w.crossing?.len>2);
   updatePassenger(state,car,fare,v,doorFraction,boardPoint);
-  for(const w of active)if(Math.abs(w.x-car.x)<8&&Math.abs(w.z-car.z)<8)override(state,w,car,v);
+  stepUp(state);
+  for(const w of active)if(Math.abs(w.x-car.x)<8&&Math.abs(w.z-car.z)<8&&!w.fall&&!(state.tumble&&!w.dog&&!player))override(state,w,car,v);
   const p=state.passenger;
   if(p?.visible&&!p.dodge&&p.state!=='approaching'&&p.state!=='boarding'&&p.state!=='alighting')override(state,p,car,v);
   state.tick++;
@@ -1048,7 +1174,7 @@ export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[
 /** Only a few nearby people interrupt what they were doing to look at a horn. */
 export function noticeHorn(state,car){
   for(const w of state.people){
-    if(w.dodge||w.jog||w.v>.2||w.mode==='wait'||w.mode==='cross'||w.id%4===1)continue;
+    if(w.dodge||w.fall||w.jog||w.v>.2||w.mode==='wait'||w.mode==='cross'||w.id%4===1)continue;
     if((w.lastHorn??-1000)+270>state.tick||Math.hypot(w.x-car.x,w.z-car.z)>18)continue;
     const start=state.tick+6+w.id%18;
     w.attention={x:car.x,z:car.z,start,end:start+65+w.id%49};

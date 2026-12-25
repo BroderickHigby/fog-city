@@ -1,8 +1,12 @@
 import * as T from 'three';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
+import { compactCrowdAvatar } from '../../src/render/crowd-avatar-compact.ts';
+import { HAIR_ALPHA_CUT } from '../../src/render/player-body.ts';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RUNNERS } from '../promenade/runners/index.js';
+import { createTumbleBody } from '../promenade/tumble-body.js';
+import { bakeJack } from './jumping-jack.mjs';
 import { createGreenVisitors } from './green-visitors.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { createPieceView } from '../knockables/piece-view.js';
@@ -12,6 +16,7 @@ const bench = [-4263,-1183], truck = [-4278.93,-1183.05];
 // What a car moves here (knockables/knocks.mjs): the truck and the two A-frame boards. The truck's own
 // board is part of its file; its middle in the file is TRUCK_BOARD.
 const TRUCK_YAW = -Math.PI/2, TRUCK_BOARD = [2.05,-1.315];
+const BENCH_KEY = 'kit:run-club-bench:bench-promenade';
 const loose = {
   truck:{ key:'run-club:truck', kind:'coffee-truck', x:truck[0], z:truck[1], yaw:TRUCK_YAW, lift:.02 },
   truckBoard:{ key:'run-club:truck-board', kind:'sandwich-board', x:truck[0]-TRUCK_BOARD[1], z:truck[1]+TRUCK_BOARD[0], yaw:TRUCK_YAW, lift:.02, size:[.62,.92,.43] },
@@ -73,6 +78,7 @@ function buildProps(group, ground, pieces, items) {
   }).catch(err=>console.warn('Marina Run Club coffee truck',err));
   const geom = mergeGeometries(boxes);boxes.forEach(g=>g.dispose());
   const mesh=new T.Mesh(geom,mat);mesh.castShadow=mesh.receiveShadow=true;group.add(mesh);
+  mesh.name='run club towel and bottles';
   function label(text,width,height,px,py,pz,angle=0,background='#493627',font='bold italic 78px Georgia') {
     const canvas=document.createElement('canvas'); canvas.width=512;canvas.height=128;
     const c=canvas.getContext('2d');c.fillStyle=background;c.fillRect(0,0,512,128);
@@ -86,55 +92,23 @@ function buildProps(group, ground, pieces, items) {
   pieces.add(items.clubBoard.key,[boardMesh,board],items.clubBoard);
 }
 
-const forward = new T.Vector3(1,0,0), across = new T.Vector3(0,0,1);
 function warmup(gltf,leader) {
   const body=clone(gltf.scene);
-  const idle=gltf.animations.find(c=>c.name==='idle');
-  const mixer=new T.AnimationMixer(body);
-  if(idle){mixer.clipAction(idle).play();mixer.update(0);}
-  const bones = new Map();
-  for(const side of ['L','R'])for(const name of ['UpperArm','Forearm','Thigh','Calf','Foot']){
-    const bone=body.getObjectByName('Bip01_'+side+'_'+name);
-    if(bone)bones.set(side+name,{bone,rest:bone.quaternion.clone()});
-  }
-  body.updateMatrixWorld(true);
-  const q=new T.Quaternion(),axis=new T.Vector3(), footPoint=new T.Vector3();
-  const baseY=body.position.y;
-  const ankleHeight=()=>Math.min(...['LFoot','RFoot'].map(n=>bones.get(n).bone.getWorldPosition(footPoint).y));
-  const sole=ankleHeight();
-  function rotate(name,worldAxis,angle) {
-    const b=bones.get(name); if(!b)return;
-    b.bone.parent.getWorldQuaternion(q).invert();
-    axis.copy(worldAxis).applyQuaternion(q);
-    b.bone.quaternion.copy(b.rest).premultiply(q.setFromAxisAngle(axis,angle));
-  }
-  // Bake once per outfit. Each attendee can sample the same skeleton clip at a different phase.
-  const times=[], positions=[], values=new Map([...bones.keys()].map(k=>[k,[]]));
-  for(let i=0;i<=32;i++){
-    const phase=i/32, lift=Math.max(0,Math.sin(phase*Math.PI*2)), bend=Math.max(0,-Math.sin(phase*Math.PI*2));
-    body.position.y=baseY;
-    for(const [side,sign] of [['L',1],['R',-1]]){
-      rotate(side+'Thigh',forward,-.49*bend-.075*lift);
-      rotate(side+'Calf',forward,1.02*bend+.16*lift);
-      rotate(side+'Foot',forward,-.53*bend-.085*lift);
-      rotate(side+'UpperArm',across,sign*(leader?.24+lift*.97:.14+lift*1.10));
-      rotate(side+'Forearm',forward,-.32-.40*lift);
-    }
-    body.updateMatrixWorld(true);
-    positions.push(body.position.x,baseY+sole-ankleHeight()+(leader?0:.27*lift),body.position.z);
-    for(const [k,rec] of bones)values.get(k).push(...rec.bone.quaternion.toArray());
-    times.push(phase);
-  }
-  const tracks=[new T.VectorKeyframeTrack('.position',times,positions)];
-  for(const [k,rec] of bones)tracks.push(new T.QuaternionKeyframeTrack(rec.bone.name+'.quaternion',times,values.get(k)));
-  return {body, clip:new T.AnimationClip('warmup',1,tracks)};
+  // Baked once per outfit. Each attendee samples the same skeleton clip at a different phase.
+  return {body, clip:bakeJack(body,gltf.animations,{standing:leader})};
 }
+/** The clip of a runner's file for who moves aside (the first one in the file only stands). */
+export const runClip=clips=>clips.find(c=>c.name==='run')??clips[0];
+
 export function createRunClub(scene,ground,socialSeed,knocks=null) {
   const social=createGreenVisitors(scene,ground,socialSeed);
   const group=new T.Group();group.name='Marina Run Club';scene.add(group);
   const actors=[], models=new Map(), loader=createGltfLoader();
-  const obstacles=positions.map(p=>({x:p.x,z:p.z,r:.33,person:true}));
-  for(const dz of [-.7,0,.7])obstacles.push({x:bench[0],z:bench[1]+dz,r:.35});
+  // What the player's car does to them is promenade/tumble.mjs: a fall, or a step aside.
+  const people=positions.map((p,i)=>({id:761000+i,x:p.x,z:p.z,v:0,type:'walker',knockable:true,
+    y:ground(p.x,p.z)+.05,heading:p.leading?Math.PI/2:-Math.atan2(p.x-bench[0],p.z-bench[1])}));
+  // (the bench is the street furniture kit's, and a car knocks it away: a second, fixed one here stopped a car dead)
+  const benchGone=()=>!!knocks?.pose(BENCH_KEY);
   const items=Object.fromEntries(Object.entries(loose).map(([name,it])=>[name,{...it,y:ground(it.x,it.z)+it.lift}]));
   const movable=Object.values(items), pieces=createPieceView(group,'Marina Run Club loose things');
   knocks?.add({near:(p,reach)=>movable.filter(it=>Math.abs(it.x-p.x)<reach+4&&Math.abs(it.z-p.z)<reach+4)});
@@ -146,7 +120,7 @@ export function createRunClub(scene,ground,socialSeed,knocks=null) {
     const yaw=Math.atan2(2*(qx*qz+qw*qy),1-2*(qx*qx+qy*qy));
     return footprint(pose?.x??it.x,pose?.z??it.z,yaw,it.size??weightOf(it.kind).size).map(c=>({...c,...(knocks?{knock:it.key}:{})}));
   });
-  let loaded=false,attempt=0,clock=0,props=false;
+  let loaded=false,attempt=0,clock=0,props=false,towel=null;
   return {
     update(dt,camera) {
       social.update(dt,camera);
@@ -155,10 +129,15 @@ export function createRunClub(scene,ground,socialSeed,knocks=null) {
       if(!group.visible)return;
       if(!props){buildProps(group,ground,pieces,items);props=true;}
       pieces.update(knocks??{pose:()=>null});
+      const gone=benchGone();(towel??=group.getObjectByName('run club towel and bottles')).visible=!gone;
       if(!loaded && clock>=attempt){
         loaded=true;attempt=clock+15;
         Promise.all([...new Set(positions.map(p=>p.outfit))].map(async id=>{
-          if(!models.has(id))models.set(id,await loader.loadAsync(RUNNERS.find(r=>r.id===id).url));
+          if(models.has(id))return;
+          const gltf=await loader.loadAsync(RUNNERS.find(r=>r.id===id).url);
+          // (one skin with the walkers' program, as in bikes.js)
+          try{await compactCrowdAvatar(gltf.scene,{alphaTest:HAIR_ALPHA_CUT,side:T.FrontSide});}catch{/* keep the authored parts */}
+          models.set(id,gltf);
         })).then(()=>{
           const templates=new Map();
           for(const [i,p] of positions.entries()){
@@ -168,14 +147,26 @@ export function createRunClub(scene,ground,socialSeed,knocks=null) {
             anchor.position.set(p.x,ground(p.x,p.z)+.05+(p.leading?.461:0),p.z);
             anchor.rotation.y=p.leading?-Math.PI/2:Math.atan2(p.x-bench[0],p.z-bench[1]);
             const mixer=new T.AnimationMixer(model);
-            mixer.clipAction(clip).play();mixer.setTime(i*.137);mixer.timeScale=.87+(i%5)*.029;
-            group.add(anchor);actors.push(mixer);
+            const jack=mixer.clipAction(clip).play();mixer.setTime(i*.137);mixer.timeScale=.87+(i%5)*.029;
+            const run=mixer.clipAction(runClip(models.get(p.outfit).animations));
+            group.add(anchor);actors.push({mixer,jack,run,anchor,model,person:people[i],stage:p.leading?.461:0,body:createTumbleBody()});
           }
         }).catch(err=>{loaded=false;console.warn('Marina Run Club',err);});
       }
-      for(const mixer of actors)mixer.update(dt);
+      for(const a of actors){
+        const w=a.person,down=!!w.fall?.points;
+        a.body.restore();
+        // On their own way (aside, or back to their place) they jog; the rest of the time they jump.
+        if(w.v>.1!==a.run.isRunning()){const go=w.v>.1;a.jack.setEffectiveWeight(go?0:1);if(go)a.run.reset().play();else a.run.stop();}
+        a.mixer.update(dt);
+        // (the leader comes down off the bench)
+        const off=Math.min(1,Math.hypot(w.x-(a.homeX??=w.x),w.z-(a.homeZ??=w.z))/.4);
+        a.anchor.position.set(w.x,ground(w.x,w.z)+.05+(gone?0:a.stage)*(1-off),w.z);a.anchor.rotation.y=-w.heading;
+        if(down)a.body.pose(a.model,w);
+      }
     },
-    nearby:p=>Math.hypot(p.x-bench[0],p.z-bench[1])<34?[...obstacles,...contacts(),...social.nearby(p)]:social.nearby(p),
+    nearby:p=>Math.hypot(p.x-bench[0],p.z-bench[1])<34?[...people.filter(w=>Math.hypot(p.x-w.x,p.z-w.z)<8).map(w=>({x:w.x,z:w.z,r:.33,person:true})),...contacts(),...social.nearby(p)]:social.nearby(p),
+    people:()=>group.visible&&actors.length?people.concat(social.people()):social.people(),
     info:()=>({runners:actors.length?actors.length-1:0, leader:actors.length>0,visible:group.visible,social:social.info()})
   };
 }

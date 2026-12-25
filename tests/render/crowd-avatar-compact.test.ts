@@ -31,7 +31,7 @@ describe("existing textured crowd characters in one draw", () => {
 });
 
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { compactCrowdAvatar, saveCrowdMemory, type AvatarPixels } from "../../src/render/crowd-avatar-compact.ts";
+import { compactCrowdAvatar, saveCrowdMemory, type AvatarPixels, liftedByte } from "../../src/render/crowd-avatar-compact.ts";
 
 function skins(root: THREE.Object3D): THREE.SkinnedMesh[] {
   const out: THREE.SkinnedMesh[] = [];
@@ -91,8 +91,11 @@ describe("compact prototype preservation", () => {
     }
     expect(result[0]!.skeleton.bones.map(b => b.name)).toEqual(originals[0]!.skeleton.bones.map(b => b.name));
     expect(result[0]!.geometry.getAttribute("position").count).toBe(originals.reduce((sum, mesh) => sum + mesh.geometry.getAttribute("position").count, 0));
-    expect(Object.keys(result[0]!.geometry.attributes).sort()).toEqual([...new Set([...Object.keys(originals[0]!.geometry.attributes),"uv1","uv2"])].sort());
-    for (const attr of Object.keys(originals[0]!.geometry.attributes).filter(name=>!["uv","uv1","uv2"].includes(name))) {
+    // (vertex colours that are white everywhere change nothing: they are left out)
+    const white=Object.keys(originals[0]!.geometry.attributes).filter(name=>/^_?color(_\d+)?$/.test(name));
+    for(const name of white)for(const mesh of originals){const a=mesh.geometry.getAttribute(name);for(let i=0;i<a.count;i++)for(let k=0;k<a.itemSize;k++)if(a.getComponent(i,k)!==1)throw Error(file+" has a colour that is not white");}
+    expect(Object.keys(result[0]!.geometry.attributes).sort()).toEqual([...new Set([...Object.keys(originals[0]!.geometry.attributes).filter(name=>!white.includes(name)),"uv1","uv2"])].sort());
+    for (const attr of Object.keys(originals[0]!.geometry.attributes).filter(name=>!["uv","uv1","uv2",...white].includes(name))) {
       const merged = result[0]!.geometry.getAttribute(attr); let at = 0;
       for (const mesh of originals) { const a = mesh.geometry.getAttribute(attr);
         expect(merged.itemSize).toBe(a.itemSize);expect(merged.normalized).toBe(a.normalized);expect(merged.array.constructor).toBe(a.array.constructor);
@@ -131,6 +134,12 @@ describe("compact prototype preservation", () => {
     }
   });
 
+  it("lifts pure black to dark cloth and leaves light colors as they are",()=>{
+    expect(liftedByte(0)).toBeGreaterThan(30);expect(liftedByte(0)).toBeLessThan(60);
+    for(const byte of [150,200,255])expect(Math.abs(liftedByte(byte)-byte)).toBeLessThanOrEqual(2);
+    for(let i=1;i<256;i++)expect(liftedByte(i)).toBeGreaterThanOrEqual(liftedByte(i-1));
+  });
+
   it("preserves map pixels, repeated UVs, hair alpha, flat hair normals and exact roughness regions", async () => {
     const {root,source} = simple(), sourceMaps = source.map(mesh => (mesh.material as THREE.MeshStandardMaterial).map!), sourceRough = source.map(mesh => (mesh.material as THREE.MeshStandardMaterial).roughness);
     const compact = await compactCrowdAvatar(root), material = compact.material as THREE.MeshStandardMaterial;
@@ -140,7 +149,7 @@ describe("compact prototype preservation", () => {
     const coordinates = [[-.25,.25],[1.25,.25],[.25,1.25]];
     for(let part=0;part<3;part++)for(let i=0;i<3;i++){
       const index=part*3+i, old=coordinates[i]!, u=((old[0]!%1)+1)%1,v=((old[1]!%1)+1)%1, uv=compact.geometry.getAttribute("uv"), normal=compact.geometry.getAttribute("uv1"), rough=compact.geometry.getAttribute("uv2");
-      expect(pixel(material.map!,uv.getX(index),uv.getY(index))).toEqual(pixel(sourceMaps[part]!,u,v));
+      expect(pixel(material.map!,uv.getX(index),uv.getY(index))).toEqual(pixel(sourceMaps[part]!,u,v).map((byte,k)=>k<3?liftedByte(byte):byte));
       expect(pixel(material.roughnessMap!,rough.getX(index),rough.getY(index))[1]).toBeCloseTo(sourceRough[part]!,6);
       if(part===2)expect(pixel(material.normalMap!,normal.getX(index),normal.getY(index))).toEqual([128,128,255,255]);
     }
@@ -169,6 +178,17 @@ describe("compact prototype preservation", () => {
     expect(bufferOf(compact.geometry.getAttribute("color"))).toBe(bufferOf(compact.geometry.getAttribute("_color_1")));
     expect(bufferOf(compact.geometry.getAttribute("authoredIds"))).toBe(bufferOf(compact.geometry.getAttribute("authoredTags")));
     expect(bufferOf(compact.geometry.getAttribute("authoredIds"))).not.toBe(bufferOf(compact.geometry.getAttribute("skinIndex")));
+  });
+
+  it("the whole cast needs one graphics program: the same attributes, sides, hair cut and vertex colours", async () => {
+    const kinds=new Set<string>();
+    for(const file of CROWD_FILES){
+      const body=await PlayerBodies.load(bytes,false,file,{compactCrowd:true});owned.push(body);
+      body.begin();body.add("a",0,0,0,0,0,0);body.end();
+      const mesh=skins(body.rootOf("a")!)[0]!,m=mesh.material as THREE.MeshStandardMaterial;
+      kinds.add([m.side,m.alphaTest>0,m.vertexColors,m.transparent,!!m.map,!!m.normalMap,!!m.roughnessMap,...Object.keys(mesh.geometry.attributes).sort()].join());
+    }
+    expect([...kinds]).toHaveLength(1);
   });
 
   it("retires removed prototype resources once, while individual clones keep shared atlases alive", async () => {

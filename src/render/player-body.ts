@@ -14,6 +14,7 @@ import type { DodgeState } from "../sim/contract.ts";
 import { MOTIONS, ONCE, motionFor, type Motion } from "./human-motion.ts";
 import { HumanFeet, type HumanSupportHeight } from "./human-feet.ts";
 import { disposeRenderObjects } from "./gpu-instance-ownership.ts";
+import { crowdPrototype, type CrowdPrototype } from "./crowd-prototypes.ts";
 import { compactCrowdAvatar } from "./crowd-avatar-compact.ts";
 import { retireRenderTree } from "./renderer-warmup.ts";
 import { ACTIVITY_FADE_S, pickActivity, type ActivityBank, type ActivityPlay } from "./crowd-activities.ts";
@@ -416,6 +417,8 @@ export class PlayerBodies {
   private readonly sprintSpeed: number;
   private readonly driverGait: boolean;
   private readonly gltf: Pick<GLTF, "scene" | "animations">;
+  /** True when no other crowd uses the prototype any more: only then it is freed. */
+  private readonly release: () => boolean;
   private readonly clips: THREE.AnimationClip[];
   private readonly shadows: boolean;
   private drawnCount = 0;
@@ -424,8 +427,10 @@ export class PlayerBodies {
   private supportHeight: HumanSupportHeight | undefined;
   private activityBank: ActivityBank | null = null;
 
-  private constructor(gltf: GLTF, shadows: boolean, dodge: GLTF | null, mixamoDodge: THREE.AnimationClip[], driverGait: boolean) {
+  private constructor(prototype: CrowdPrototype, shadows: boolean, dodge: GLTF | null, mixamoDodge: THREE.AnimationClip[], driverGait: boolean) {
     this.driverGait = driverGait;
+    const gltf = prototype.gltf;
+    this.release = prototype.release;
     // Parser dependency caches retain superseded primitive maps after crowd compaction.
     this.gltf = { scene: gltf.scene, animations: gltf.animations };
     this.clips = [...gltf.animations, ...(dodge?.animations ?? []), ...mixamoDodge];
@@ -475,14 +480,20 @@ export class PlayerBodies {
 
   /** Load a body model: the player's by default, or another Rocketbox-rigged file (the crowd's). */
   static async load(bytes: (path: string) => Promise<Uint8Array>, shadows: boolean, file: string = PLAYER_BODY_FILE, options: Readonly<{ compactCrowd?: boolean; driverGait?: boolean }> = {}): Promise<PlayerBodies> {
-    const [buffer, motions] = await Promise.all([bytes(file), file === PLAYER_BODY_FILE ? mixamoMotions(bytes) : Promise.resolve([] as THREE.AnimationClip[])]);
-    const gltf = await createGltfLoader().parseAsync(buffer.slice().buffer as ArrayBuffer, "");
-    try {
-      if (options.compactCrowd) await compactCrowdAvatar(gltf.scene, { alphaTest: HAIR_ALPHA_CUT });
-    } catch (error) {
-      disposeBodyPrototype(gltf.scene);
-      throw error;
-    }
+    const read = (): Promise<Uint8Array> => bytes(file);
+    const parse = async (buffer: Uint8Array): Promise<GLTF> => {
+      const parsed = await createGltfLoader().parseAsync(buffer.slice().buffer as ArrayBuffer, "");
+      try {
+        if (options.compactCrowd) await compactCrowdAvatar(parsed.scene, { alphaTest: HAIR_ALPHA_CUT, side: THREE.FrontSide });
+      } catch (error) {
+        disposeBodyPrototype(parsed.scene);
+        throw error;
+      }
+      return parsed;
+    };
+    // Park people wear the same crowd files (waterfront/park-life/near-bodies.js): one parsed copy for all.
+    const [body, motions] = await Promise.all([options.compactCrowd ? crowdPrototype(file, read, parse) : read().then(parse).then(gltf => ({ gltf, release: () => true })), file === PLAYER_BODY_FILE ? mixamoMotions(bytes) : Promise.resolve([] as THREE.AnimationClip[])]);
+    const gltf = body.gltf;
     if (motions.length) {
       gltf.animations = motions;
       gltf.scene.userData.motionSource = "mixamo";
@@ -495,7 +506,7 @@ export class PlayerBodies {
     } catch {
       dodge = null;
     }
-    return new PlayerBodies(gltf, shadows, dodge, await mixamoDodge(bytes, file), Boolean(options.driverGait));
+    return new PlayerBodies(body, shadows, dodge, await mixamoDodge(bytes, file), Boolean(options.driverGait));
   }
 
   private body(id: string, tint?: THREE.Color): Body {
@@ -710,7 +721,7 @@ export class PlayerBodies {
     this.disposed = true;
     this.remove(new Set());
     this.drawnCount = 0;
-    const release=():void=>disposeBodyPrototype(this.gltf.scene);
+    const release=():void=>{if(this.release())disposeBodyPrototype(this.gltf.scene);};
     if(this.retirements.size)void Promise.all(this.retirements).then(release,release);else release();
     this.group.removeFromParent();
   }

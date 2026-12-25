@@ -130,7 +130,7 @@ export function cityHallInfo(detail = false) {
 if (typeof globalThis !== 'undefined') globalThis.__cityHall = cityHallInfo;
 
 /** Per frame: find the landmark, keep its lighting scheme, swap the far tier by distance. */
-export function cityHall(scene, eye) {
+export function cityHall(scene, eye, camera = null, t = null) {
   if (!scene || !eye) return;
   if (!state || state.scene !== scene) state = { scene, root: null, nextLook: 0, far: null, farLoading: false, useFar: false, flood: [], farFlood: [], scheme: null, night: -1, nextScheme: 0, plaza: null };
   const s = state;
@@ -159,7 +159,7 @@ export function cityHall(scene, eye) {
   const p = s.root.position;
   const dist = Math.hypot(eye.x - p.x, eye.y - p.y, eye.z - p.z);
   s.useFar = useFarTier(s.useFar, dist);
-  s.plaza?.update(eye, now / 1000, fcUniforms.fcNight.value);
+  s.plaza?.update(eye, t ?? now / 1000, fcUniforms.fcNight.value, camera);
   if (s.useFar && !s.far && !s.farLoading) loadFar(s);
   const swap = s.useFar && Boolean(s.far);
   s.root.visible = !swap;

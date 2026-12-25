@@ -12,6 +12,7 @@
 import * as T from 'three';
 import { createNearBodies } from '../park-life/near-bodies.js';
 import { bodyDims, solvePose } from '../park-life/rig.mjs';
+import { closeOn } from '../cable-car/real-riders.js';
 import { flyover, restingReaction, stepReaction, reactionPose, stepCrowd, filmPose, cheerPose, flashAt } from './react.mjs';
 
 export const RIDERS_M = 60;
@@ -99,8 +100,11 @@ export function createBoardRiders(scene, cablecars, { range = RIDERS_M } = {}) {
         const st = reactions.get(best.id) ?? restingReaction();
         for (const e of list) {
           const m = e.m, { feet, wh, toLocal } = frameOf(best.id, m, best.p.heading);
-          const grip = toLocal(cablecars.worldSpot(best.id, [m.s * POLE_X, GRIP_Y + (m.d.H - 1.72) * 0.6, m.zp + 0.12]));
+          const grip = toLocal(cablecars.worldSpot(best.id, [m.s * POLE_X, GRIP_Y + (m.d.H - 1.72) * 0.6, m.zp]));
           const hold = m.s > 0 ? 'L' : 'R';
+          // (the fingers round the pole, not beside it)
+          const nudge = closeOn(near, m, 'wr' + hold, grip, { wx: feet.x, wy: feet.y, wz: feet.z, wh });
+          grip[0] += nudge[0]; grip[2] += nudge[1];
           // (standing easy: weight back on the pole hand, a small sway with the car)
           const sway = Math.sin(clock * 1.3 + m.seed) * 0.02;
           const base = { hipY: m.d.hipY * 0.99, cLean: -m.s * 0.05 + sway, hTurn: -m.s * 0.25 * (m.tone - 0.5), ['hand' + hold]: grip, ['elbow' + hold]: { c: [m.s > 0 ? -1 : 1, -0.6, 0.2] } };

@@ -6,7 +6,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 export interface AvatarPixels { width: number; height: number; data: Uint8Array | Uint8ClampedArray }
 export type AvatarPixelReader = (texture: THREE.Texture) => Promise<AvatarPixels>;
 /** `maxImageSide`: the largest map side allowed (default 512, the crowd's cap; Dax's body has 1024 px colour maps). */
-export interface CompactAvatarOptions { readPixels?: AvatarPixelReader; alphaTest?: number; maxImageSide?: number }
+export interface CompactAvatarOptions { readPixels?: AvatarPixelReader; alphaTest?: number; maxImageSide?: number; side?: THREE.Side }
 const GUTTER = 16;
 const MAX_IMAGE_SIDE = 512;
 interface Rect { x: number; y: number; width: number; height: number }
@@ -82,6 +82,22 @@ function atlas(images: readonly AvatarPixels[], colorSpace: THREE.ColorSpace, na
   if (saving.releaseBytes) releaseAfterUpload(texture);
   return { texture, rects };
 }
+/**
+ * Black cloth and hair in daylight send back 2 to 4 % of the light. In the bodies' pictures they are pure black, and in
+ * the shade or the evening whole people were black shapes. Done once in the atlas, so a frame costs nothing more.
+ */
+const BLACK_CLOTH = 0.03;
+const LIFTED = Uint8Array.from({ length: 256 }, (_, i) => {
+  const s = i / 255, l = (s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4);
+  const v = l + BLACK_CLOTH * (1 - l) ** 8; // (light cloth and skin stay as they are)
+  return Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055));
+});
+/** What a color byte of a body's picture becomes. */
+export const liftedByte = (byte: number): number => LIFTED[byte]!;
+function liftBlacks(texture: THREE.DataTexture): void {
+  const data = texture.image.data as Uint8Array;
+  for (let i = 0; i < data.length; i += 4) { data[i] = LIFTED[data[i]!]!; data[i + 1] = LIFTED[data[i + 1]!]!; data[i + 2] = LIFTED[data[i + 2]!]!; }
+}
 function uv(source: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, rect: Rect, width: number, height: number, constant = false): THREE.BufferAttribute {
   const array = new Float32Array(source.count * 2);
   for (let i = 0; i < source.count; i++) {
@@ -128,6 +144,19 @@ function interleavePrototype(geometry: THREE.BufferGeometry): void {
   }
 }
 
+/** Some bodies carry a colour for every vertex, and all of them are white: they change nothing, and cost 12 bytes a vertex. */
+function dropWhite(meshes: readonly THREE.BufferGeometry[]): boolean {
+  const names = Object.keys(meshes[0]!.attributes).filter(name => /^_?color(_\d+)?$/i.test(name));
+  const white = names.length > 0 && meshes.every(geometry => names.every(name => {
+    const attribute = geometry.getAttribute(name);
+    if (!attribute) return false;
+    for (let i = 0; i < attribute.count; i++) for (let k = 0; k < attribute.itemSize; k++) if (attribute.getComponent(i, k) !== 1) return false;
+    return true;
+  }));
+  if (white) for (const geometry of meshes) for (const name of names) geometry.deleteAttribute(name);
+  return white;
+}
+
 /** Mutates only this owned prototype, atomically after every image and new resource is ready. */
 export async function compactCrowdAvatar(root: THREE.Object3D, options: Readonly<CompactAvatarOptions> = {}): Promise<THREE.SkinnedMesh> {
   const meshes: THREE.SkinnedMesh[] = [];
@@ -162,6 +191,7 @@ export async function compactCrowdAvatar(root: THREE.Object3D, options: Readonly
   try {
     const maxSide = Math.max(MAX_IMAGE_SIDE, options.maxImageSide ?? MAX_IMAGE_SIDE);
     colorAtlas = atlas(colors, THREE.SRGBColorSpace, "crowd:color-atlas", maxSide);
+    liftBlacks(colorAtlas.texture);
     normalAtlas = atlas(normals, THREE.NoColorSpace, "crowd:normal-atlas", maxSide);
     const rough = new Float32Array(materials.length * 4);
     materials.forEach((m, i) => rough.set([1, m.roughness, 1, 1], i * 4));
@@ -178,14 +208,17 @@ export async function compactCrowdAvatar(root: THREE.Object3D, options: Readonly
       geometry.setAttribute("uv2", new THREE.BufferAttribute(roughUV, 2));
       geometry.clearGroups();
     }
+    // One graphics program for the whole cast: with white vertex colours on some, no hair to cut out on others and front or
+    // both sides, the same clothes needed up to eight, and one of them was made just after a race start (Mac, 2026-12-25).
+    const white = dropWhite(copies);
     merged = mergeGeometries(copies, false);
     if (!merged) throw new Error("Crowd primitive vertex layouts cannot be merged");
     interleavePrototype(merged);
     merged.computeBoundingBox(); merged.computeBoundingSphere();
     material = new THREE.MeshStandardMaterial({ name: "crowd:compact", map: colorAtlas.texture, normalMap: normalAtlas.texture,
-      roughnessMap: roughness, color: materials[0]!.color.clone(), roughness: 1, metalness: 0, side: THREE.DoubleSide,
-      alphaTest: materials.some(m => m.transparent || m.alphaTest > 0) ? options.alphaTest ?? .45 : 0,
-      vertexColors: materials[0]!.vertexColors });
+      roughnessMap: roughness, color: materials[0]!.color.clone(), roughness: 1, metalness: 0, side: options.side ?? THREE.DoubleSide,
+      alphaTest: options.alphaTest ?? (materials.some(m => m.transparent || m.alphaTest > 0) ? .45 : 0),
+      vertexColors: materials[0]!.vertexColors && !white });
     const compact = new THREE.SkinnedMesh(merged, material);
     compact.name = first.name; compact.userData = { ...first.userData, crowdCompact: true, sourcePrimitives: meshes.length };
     compact.position.copy(first.position); compact.quaternion.copy(first.quaternion); compact.scale.copy(first.scale);
