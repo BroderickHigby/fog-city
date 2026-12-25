@@ -1,7 +1,7 @@
 // S3, the daily shift in the game. main.js makes one call, attachDaily(ctx), after attachSticky:
 //   ctx = { $, scene, race, meter, roads, ground, params, get(): { mode, car, walking, menuOpen, vehicles },
 //           act: { chooseMode(mode), place(pose) } }
-// "Today's shift" starts from the start menu (a card in #intro) and from the fare run's end card.
+// "Today's shift" starts from the start menu (a card in #intro).
 // Every player gets the same 3 fares and race today (daily.mjs). The shift runs its own fares: an
 // arrow and a beacon to the pick-up, a stop there boards the passenger, the fare clock runs to the
 // drop-off; the combo is the fare run's. Then the day's race (race.test({ course, stake: 'dax' })). The end card
@@ -190,17 +190,6 @@ export function attachDaily(ctx) {
     { start: () => (run ? act.chooseMode('driver') : begin()), board: openBoard });
   }
   refreshMenu();
-  // (the fare run's end card, waterfront/sticky: one more choice, "Today's shift")
-  const stickyLayer = document.getElementById('sticky-layer');
-  if (stickyLayer) new MutationObserver(() => {
-    const card = stickyLayer.querySelector('.sticky-card[data-kind="sticky-shift-card"] .choices');
-    if (card && !card.querySelector('.daily-entry')) {
-      const b = Object.assign(document.createElement('button'), { className: 'daily-entry', textContent: "Today's shift" });
-      b.onclick = () => { card.closest('.sticky-card')?.querySelector('button:last-child')?.click(); begin(); };
-      card.append(b);
-    }
-  }).observe(stickyLayer, { childList: true });
-
   // the board's day and history (online only)
   // (a board busy or slow while the city loads is asked again: 5 tries, 6 s apart)
   if (client) (async () => {
