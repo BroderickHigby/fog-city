@@ -52,11 +52,11 @@ if (${JSON.stringify(kind)} === 'good') {
   addEventListener('keyup', (e) => { if (e.key.toLowerCase() === 'w') gas = false; });
   setInterval(() => { if (gas && mode === 'driver') { car.speed = 10; car.z -= .5; } }, 50);
   byId('mute').onclick = () => byId('mute').setAttribute('aria-pressed', String(byId('mute').getAttribute('aria-pressed') !== 'true'));
-  byId('drive').onclick = () => { mode = 'driver'; };
+  byId('drive').onclick = () => { mode = 'driver'; document.body.classList.add('playing'); };
   byId('drive').disabled = false;
   window.__waterfront = { info: () => ({ mode, draws: 1, triangles: 2, car: { ...car }, cityLoad: { landmarks: 0, landmarksMissing: [] }, controls: {} }) };
   window.__waterfrontStatus = () => ({ mode });
-  document.body.classList.add('city-ready');
+  document.body.classList.add('city-ready', 'city-shown');
 }
 `;
 
@@ -304,6 +304,17 @@ test('a game that needs a newer app is not taken', async () => {
   assert.equal(now.update.found, 'needs a newer app');
   assert.deepEqual(files(), []);
   goesOn(now);
+});
+
+test('each start writes down its seconds: to the window, the picture, the menu, the game and the drive', () => {
+  const steps = last.receipt.start, at = (step) => steps.find((it) => it.step.startsWith(step))?.seconds;
+  console.log(steps.map((it) => `  ${it.seconds.toFixed(1)} s  ${it.step}`).join('\n'));
+  const [open, picture, menu, shown, drive] = ['The window opens', 'The page shows its picture', 'The menu answers', 'The game shows', 'The player drives'].map(at);
+  assert(open > 0 && open < picture && open < menu, 'They count from the moment the app was opened');
+  assert(menu <= shown && shown <= drive && drive < 60, JSON.stringify(steps));
+  // (the log of macOS keeps them for later, with those of the starts before)
+  const log = execFileSync('/usr/bin/log', ['show', '--last', '15m', '--style', 'compact', '--predicate', 'subsystem == "fun.fogcity.player"'], { encoding: 'utf8', maxBuffer: 1e8 });
+  assert(log.split('\n').filter((line) => line.includes('The player drives')).length > 5, log.slice(-2000));
 });
 
 test('old versions leave the disk, and the app itself is as we signed it', async () => {
