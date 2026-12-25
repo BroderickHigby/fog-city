@@ -33,7 +33,7 @@ export function streetCarsOn(course, apart) {
         place(c);
       }
     },
-    near: (p) => cars.filter(within(p, K.see)).flatMap((c) => c.circles),
-    hit: (x, z, m) => cars.some(within({ x, z }, m)),
+    near: (p) => cars.filter((c) => !away(c) && within(p, K.see)(c)).flatMap((c) => c.circles),
+    hit: (x, z, m) => cars.some((c) => !away(c) && within({ x, z }, m)(c)),
   };
 }
