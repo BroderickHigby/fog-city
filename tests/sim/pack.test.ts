@@ -4,6 +4,8 @@
 // is the world built from the JSON. Also the tile index the ground lookup uses.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { decodeWorldColliders, encodeWorldColliders, type WorldColliders } from "../../pipeline/lib/world-colliders.ts";
 import { ORIGIN, TILE_SIZE_M } from "../../src/geo/project.ts";
@@ -203,6 +205,22 @@ describe("collider pack reader: synthetic packs", () => {
     const buffer = bytes.slice();
     const { tiles } = openColliderPack(buffer);
     buffer.fill(0);
+    expect(tiles.map((t) => t.buildings)).toEqual(sample.tiles.map((t) => t.buildings));
+  });
+
+  it("lets go of the pack: only the houses' part stays in memory", async () => {
+    setFlagsFromString("--expose-gc");
+    const gc = runInNewContext("gc") as () => void;
+    const open = () => {
+      const own = bytes.slice();
+      return { tiles: openColliderPack(own).tiles, pack: new WeakRef(own.buffer) };
+    };
+    const { tiles, pack } = open();
+    for (let i = 0; i < 20 && pack.deref(); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      gc();
+    }
+    expect(pack.deref()).toBeUndefined();
     expect(tiles.map((t) => t.buildings)).toEqual(sample.tiles.map((t) => t.buildings));
   });
 
