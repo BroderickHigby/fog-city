@@ -96,7 +96,7 @@ export function canDriveFromGrid(params, city, car) {
 }
 
 export function createReadiness({ busy, quietMs = QUIET_MS, now = () => performance.now() }) {
-  let quietSince = null, last = 'start';
+  let quietSince = null, last = 'start', quiet = quietMs;
   const log = []; // (the reasons the city waited for, with the time each began: info() for runs and tests)
   return {
     /** Call once per frame. True once nothing has been arriving for quietMs, and nothing is waited for. */
@@ -108,13 +108,14 @@ export function createReadiness({ busy, quietMs = QUIET_MS, now = () => performa
       last = why;
       if (why && !OWN.has(why)) { quietSince = null; return false; }
       quietSince ??= t;
-      return !why && t - quietSince >= quietMs;
+      return !why && t - quietSince >= quiet;
     },
     /** What the city was waiting for at the last check (null: nothing). */
     get waitingFor() { return last; },
     /** The reasons in the order they came, each with its start time (ms). */
     log: () => log.slice(),
-    reset() { quietSince = null; },
+    /** The wait begins again; `ms`: how long nothing may arrive this time (a jump on the map: shorter). */
+    reset(ms = quietMs) { quietSince = null; quiet = ms; },
   };
 }
 

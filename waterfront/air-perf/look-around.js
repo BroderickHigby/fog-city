@@ -31,6 +31,11 @@ export const HAND_OVER_MS = 60_000;
 /** An object the renderer does not even ask for (no instances, another layer) gives its place back after this many. */
 export const UNASKED_FRAMES = 4;
 
+let drawnOnce = null;
+/** True once a draw of this object got through the gates (a new one is held back until its shader and pictures are ready).
+ *  Always true where nothing keeps count (phones, tests). */
+export const wasDrawn = (object) => drawnOnce === null || drawnOnce.has(object);
+
 const plainHook = T.Object3D.prototype.onBeforeRender;
 const sphere = new T.Sphere(), eye = new T.Vector3();
 
@@ -79,7 +84,7 @@ export function createLookAround({ open = lookAround, now = () => performance.no
     list = found.sort((a, b) => a.d - b.d); found = [];
   }
   return {
-    stats,
+    stats, seen,
     asked(o) { const w = work.get(o); if (w) w.asked++; },
     reached(o) { const w = work.get(o); if (w) w.reached++; else if (!seen.has(o)) seen.add(o); },
     frame(root, at, way = { x: 0, z: 0 }) {
@@ -190,6 +195,7 @@ export function installLookAroundDraws({ renderer, enabled = true }) {
   const leftOut = createLeftOut();
   if (typeof requestAnimationFrame !== 'function') return { stats: { on: false }, leftOut, install() {} };
   const picker = enabled ? createLookAround() : null;
+  if (picker) drawnOnce = picker.seen;
   const inner = renderer.renderBufferDirect;
   let through = false;
   renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {

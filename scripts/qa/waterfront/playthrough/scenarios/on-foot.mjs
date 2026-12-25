@@ -16,9 +16,9 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const foot = (v) => v.extra?.foot ?? {};
 
 /** Boot at a start and press Drive. */
-async function open(s, start) {
+async function open(s, start, query = {}) {
   return s.step('Open the game and press Drive', async () => {
-    const v = await s.boot({ view: start });
+    const v = await s.boot({ view: start, ...query });
     if (v.mode === 'intro') await s.click('#drive');
     const d = await s.until('the drive to start', (v) => v.mode === 'driver', { sim: 10, wall: 60 });
     await s.goal({ kind: 'brake' });
@@ -361,7 +361,8 @@ const sutro = {
 const anyCar = {
   id: 'anycar-kerb', title: 'Get out, take a parked car (B), drive it 300 m, ask for a fare in it, walk back to the cab', minutes: 35, page: PAGE,
   async run(s) {
-    if (!(await open(s, 'marina')).ok) return;
+    // (?parked=1: the game has no parked cars, waterfront/parked-share.mjs; this bot tests taking one from a row)
+    if (!(await open(s, 'marina', { parked: '1' })).ok) return;
     const own = s.last.vehicle; // (the player's own car: the Foschia, or the taxi with ?cab=taxi)
     if (!(await s.step('Get out (B)', () => getOut(s))).ok) return;
     const taxi = { x: s.last.car.x, z: s.last.car.z, heading: s.last.car.heading };

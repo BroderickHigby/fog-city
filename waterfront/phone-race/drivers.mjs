@@ -3,15 +3,19 @@
 //
 //   const drivers = createDrivers(6, seed);  drivers.now;  drivers.next();   // entries of the full game's field, in quicker cars
 import { fieldOf } from '../race/field.mjs';
+import { RACE_TUNES } from '../race/tune.mjs';
 import { seeded } from '../race/rival-driver.mjs';
 
 /**
- * Everything is quicker here than in the full game (the owner, December 25: "make them go faster"): 125 mph on the gas alone, 0 to
- * 60 in under a second and a half. The sim ends at 139 mph (CAR.speedCap), so a boost still has 14 mph to give. `brake`, m/s²: the
- * player's brakes meet a corner that he sees late; `theirs`: the rivals'. `plan`: how late a rival brakes at least.
+ * Everything is quicker here than in the full game was (the owner, December 25: "make them go faster"): 125 mph on the gas alone, 0
+ * to 60 in under a second and a half, and 139 mph with a boost (`most`, m/s). `brake`, m/s²: the player's brakes meet a corner that he
+ * sees late; `theirs`: the rivals'. `plan`: how late a rival brakes at least; `meter`: the boost units a car can hold. The numbers
+ * are this race's own, so a new tune of the full game's cars changes nothing here.
  */
-export const QUICKER = Object.freeze({ power: 1.25, drive: 1.1, top: 56 / 49, brake: 26, theirs: 22, plan: 14, straight: 57 });
-export const quicker = (tune, brake = QUICKER.brake, Q = QUICKER) => Object.freeze({ ...tune, power: tune.power * Q.power, drive: tune.drive * Q.drive, top: tune.top * Q.top, brake });
+export const QUICKER = Object.freeze({ power: 6.75, drive: 18.92, top: 56, most: 62, brake: 26, theirs: 22, plan: 14, straight: 57, meter: 100 });
+const SPIDER = RACE_TUNES.riptide; // (the player's car; a slower car of the full game is slower here too)
+export const quicker = (tune, brake = QUICKER.brake, Q = QUICKER) => Object.freeze({ ...tune, power: Q.power * (tune.power / SPIDER.power), drive: Q.drive * (tune.drive / SPIDER.drive), top: Q.top * (tune.top / SPIDER.top),
+  maxSpeed: Q.most, boostCeiling: Q.most - (SPIDER.boostCeiling - tune.boostCeiling), boostCap: Q.meter, brake });
 
 /**
  * On this street every rival drives one of the two sports cars, each in the driver's own color: two models instead of five are less
