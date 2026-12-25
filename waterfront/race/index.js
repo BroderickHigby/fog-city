@@ -75,6 +75,7 @@ import { track } from '../analytics.mjs';
 import { emitGameEvent } from '../game-events.mjs';
 
 import { distanceText } from '../units.mjs';
+import { wayOf } from '../air-perf/first-stretch.mjs';
 // The race's own modules main.js reaches through this one import.
 export { carLimits, standStill, stepCarBody, wholeCar } from './car-step.mjs';
 export { activeTune, tuneParam, TUNE_START_METRE, RACE_KEYS } from './tune.mjs';
@@ -1255,6 +1256,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     tick, frame, drawFans, hud, notice,
     /** A race that puts the player on its grid has begun, and has not moved the player yet: the loading picture comes in front (main.js). */
     movesPlayer: () => state.phase === 'grid' && !state.staged && state.t < TIMING.fade,
+    /** The way of the race's first half minute from its start on (air-perf/first-stretch.mjs): the picture waits for what stands there, too. */
+    wayAhead: () => wayOf(route, COURSE.start),
     /** What the grid itself still waits for behind the picture: 'move', or 'cars' while a car on it has no body to draw; or null. */
     gridWaits() {
       if (state.phase !== 'grid') return null;

@@ -94,6 +94,15 @@ export function createFarShadow(renderer) {
     renderer.render(pass.scene, pass.camera);
     renderer.setRenderTarget(before);
   }
+  /** Is the pass's graphics program made? It is asked for here and made beside the game. A draw would wait for it, behind all the
+   *  programs of the city that are on their way: 0.9 s in the middle of a drive after an update, 2.7 s on a first visit (Mac app, 2026-12-25). */
+  function programReady(to) {
+    const before = renderer.getRenderTarget();
+    renderer.setRenderTarget(to); // (what it draws into is a part of a program)
+    renderer.compile?.(pass.scene, pass.camera);
+    renderer.setRenderTarget(before);
+    return renderer.properties?.get(pass.material)?.currentProgram?.isReady?.() !== false;
+  }
   return {
     /** Once a frame. dir: toward the sun. Returns the shade's picture and the sun it was made for, or null. */
     update(dir) {
@@ -104,7 +113,7 @@ export function createFarShadow(renderer) {
         want.copy(dir).normalize(); step = sunStep(want); done = 0; from = mask;
         pass ??= makePass(); work = [target(), target()];
       }
-      if (work) {
+      if (work && programReady(work[done % 2])) {
         const to = work[done % 2];
         draw(from.isTexture ? from : from.texture, to, done);
         from = to; done++;

@@ -422,8 +422,14 @@ export class StreetDetailLayer {
     if (camera) { this.eyeX = camera.matrixWorld.elements[12]!; this.eyeZ = camera.matrixWorld.elements[14]!; }
   }
 
-  /** Build the cells near (x, z) under a time budget; drop the far ones; light the signals for `tick`. */
-  update(x: number, z: number, tick = 0, budgetMs = STREET_DETAIL_BUDGET_MS): void {
+  /** What the last update() spent on building (ms): the rest of it is every frame's. */
+  builtMs = 0;
+
+  /** Is a part of the street near the viewer still to be built? */
+  building(): boolean { return this.job !== null || this.queue.length > 0 || this.treeQueue.length > 0 || !this.grass.settled(); }
+
+  /** Build the cells near (x, z) under a time budget (null: none in this frame); drop the far ones; light the signals for `tick`. */
+  update(x: number, z: number, tick = 0, budgetMs: number | null = STREET_DETAIL_BUDGET_MS): void {
     const start = performance.now();
     if (!this.reloading && !(Math.abs(x - this.lastX) < 25 && Math.abs(z - this.lastZ) < 25)) {
       this.lastX = x;
@@ -434,7 +440,7 @@ export class StreetDetailLayer {
       this.treeQueue = this.near(x, z, TREES_NEAR_M, (cell) => cell.trees.length > 0 && cell.treesPlaced === false);
     }
     // Nearest first; at least one step of each per frame, then only while the budget lasts.
-    for (let k = 0; (this.job || this.queue.length) && (k === 0 || performance.now() - start < budgetMs); k++) {
+    for (let k = 0; budgetMs !== null && (this.job || this.queue.length) && (k === 0 || performance.now() - start < budgetMs); k++) {
       if (!this.job) {
         const cell = this.queue.shift()!;
         if (cell.built) continue;
@@ -442,7 +448,8 @@ export class StreetDetailLayer {
       }
       if (this.job.steps.next().done) this.job = null;
     }
-    for (let k = 0; this.treeQueue.length && (k === 0 || performance.now() - start < budgetMs); k++) this.placeTrees(this.treeQueue.shift()!);
+    for (let k = 0; budgetMs !== null && this.treeQueue.length && (k === 0 || performance.now() - start < budgetMs); k++) this.placeTrees(this.treeQueue.shift()!);
+    this.builtMs = performance.now() - start;
     // Palm models arrived (or changed): re-place every placed palm cell once. GLB palms also change
     // tier with distance from the camera (not from the car: a free or cinematic camera can stand far
     // from it), so a cell's palms are re-placed when one of them crosses a tier; checked each time
@@ -454,7 +461,11 @@ export class StreetDetailLayer {
       if (eye) { this.tierX = eye.x; this.tierZ = eye.z; }
       for (const cell of this.treeCells) if (cell.palmCount && (fresh || cell.palmKey !== this.palmKey(cell))) this.placePalms(cell, true);
     }
-    this.grass.update(x, z, Math.max(0, budgetMs - (performance.now() - start)));
+    if (budgetMs !== null) {
+      const from = performance.now();
+      this.grass.update(x, z, Math.max(0, budgetMs - (from - start)));
+      this.builtMs += performance.now() - from;
+    }
     for (const cell of this.builtCells) cell.built?.furniture?.update(tick);
     if (!this.opts.passCull) this.pool.flush(this.view);
   }

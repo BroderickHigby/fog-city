@@ -195,6 +195,7 @@ export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = ()
         mesh.castShadow = shadow; mesh.receiveShadow = true;
         mesh.count = 0; mesh.visible = false;
         mesh.frustumCulled = false;
+        mesh.userData.inTurn = true; // (four new programs in one picture were a stop of 0.3 s: the car keeps its simpler body until then)
         mesh.userData.painted = part === 'paint';
         if (mesh.userData.painted) mesh.setColorAt(0, new THREE.Color(1, 1, 1));
         rec.root.add(mesh);

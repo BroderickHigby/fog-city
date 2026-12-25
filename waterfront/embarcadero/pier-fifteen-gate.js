@@ -225,7 +225,7 @@ function materials(){
   const mats={stone:mat('sculpted mineral plaster'),roof:mat('gable roof coping'),inscription:mat('cast PIER 15 lettering',{metalness:.38,roughness:.57}),
     frame:mat('door and banner metal',{metalness:.28,roughness:.50}),room:mat('vestibule and thresholds'),pavement:mat('forecourt paving'),
     fixture:mat('vestibule ceiling practicals',{emissive:0xffdca5,emissiveIntensity:0}),cloth:mat('woven banners'),
-    glass:mat('entrance glazing',{transparent:true,opacity:.47,depthWrite:false,metalness:.18,roughness:.13}),
+    glass:mat('entrance glazing',{transparent:true,opacity:.47,depthWrite:false,metalness:.18,roughness:.13,forceSinglePass:true}),
     mural:mat('marbled lunette')};
   applyPierNineStoneCoating(mats.stone);
   const decorate=(material,key,fragment)=>{

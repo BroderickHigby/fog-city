@@ -35,18 +35,36 @@
 //   FIRST_MS=54 the same on a computer without a graphics chip, whose programs cost nothing: it plays a Mac's graphics process.
 //               Four programs at a time are linked, LINK_MS each, beside everything else. The first draw of each one then holds
 //               that process for FIRST_MS, and a question that it has to answer stops the page until then
+//   LINK_MS=mac with FIRST_MS: the prices that Chrome had on an M5 Max on 2026-12-25, two programs at a time. They hang on what is
+//               new in the texts of a program; one whose texts are known already costs next to nothing
 //   LATE_S=12   when the view is looked at again     CHANNEL=chrome  the installed browser     SIZE=960x600
+//   RIDE_M=900  a drive instead of the looks at the start view: the race's test driver drives this far (900 m: about the first
+//               30 s after the picture), and the rules are:
+//                 ride    nothing that somebody would miss is left out of the picture for longer than 0.1 s, and within 60 m
+//                         nothing comes into it at a place that was in the picture before (start-view.mjs)
+//                 fresh   at most FRESH graphics programs are drawn for the first time once the car drives (with FIRST_MS); those
+//                         of the way ahead are made in the race's 3-2-1 count (waterfront/air-perf/first-stretch.mjs)
+//                 smooth  no frame takes longer than SMOOTH_S (without it the longest is only printed)
+//   PROFILE=1   with RIDE_M: what the page works on from its first frame to the end of the drive (profile.json: { k: SLOW, ride: {
+//               profile: Chrome's CPU profile, t: the page's clock when it ended and when the picture went } })
+//   SLOW=3.5    the page's clock runs this many times slower: the start and the drive of a computer that is so many times faster
+//               than this one (slow-clock.mjs). All times above and in the report are then the page's own
 //   SHOTS=1     a picture of each start as it shows, and of the poster before it
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
 import { serveDir } from '../../serve-waterfront.mjs';
 import { createLine } from './line.mjs';
+import { slowClock } from './slow-clock.mjs';
 import { installStartView } from './start-view.mjs';
 import { CURTAIN } from '../../../waterfront/menu-starts/curtain.mjs';
 
 const MOVE_M = .001, TURN_RAD = .05 * Math.PI / 180, NEAR_M = 60, LIMIT_S = Number(process.env.LIMIT_S ?? CURTAIN.mostMs / 1000);
 const SOON_S = Number(process.env.SOON_S ?? Infinity), SMOOTH_S = Number(process.env.SMOOTH_S ?? Infinity);
+/** The page's clock is so many times slower than the real one. */
+const SLOW = Number(process.env.SLOW ?? 1);
+/** The drive after the start, and how many graphics programs may still be new in it. */
+const RIDE_M = Number(process.env.RIDE_M ?? 0), FRESH = Number(process.env.FRESH ?? 8), RIDE_AT_MOST_MS = 240000;
 /** The picture fades in this long when it comes back (style.css photo-in), and a car that nobody drives stands this long after a jump. */
 const FADE_IN_MS = 250, STAND_MS = 2000, SMOOTH_FOR_MS = 10000;
 /** The jump on the map: Alamo Square, on its hill more than two miles from the race at the wharf. */
@@ -63,7 +81,7 @@ const NOISE = /GL Driver Message|KHR_parallel_shader_compile|AudioContext was no
  * `race` false: a jump, nothing counts. `pressed`: when the start was asked for, ms on the frames' clock. Returns
  * { rule: null (it holds) or what broke it }.
  */
-export function judge(frames, { race = true, pressed = frames[0]?.t ?? 0, soonS = Infinity, smoothS = Infinity } = {}) {
+export function judge(frames, { race = true, pressed = frames[0]?.t ?? 0, soonS = Infinity, smoothS = Infinity, smoothMs = SMOOTH_FOR_MS } = {}) {
   const at = frames.findIndex((f, i) => f.front !== 'on' && frames[i - 1]?.front === 'on');
   if (at < 0) return { shown: 'the picture never went away' };
   const go = race ? frames.findIndex((f, i) => i > at && f.phase === 'racing') : frames.findIndex((f) => f.t > frames[at].t + STAND_MS), end = go < 0 ? frames.length : go;
@@ -101,7 +119,7 @@ export function judge(frames, { race = true, pressed = frames[0]?.t ?? 0, soonS 
   const held = Object.fromEntries(Object.entries(until).sort((a, b) => b[1] - a[1]).slice(0, HELD));
   const shownS = (frames[at].t - pressed) / 1000;
   let long = [0, 0];
-  for (let i = at + 1; i < frames.length && frames[i].t < frames[at].t + SMOOTH_FOR_MS; i++) {
+  for (let i = at + 1; i < frames.length && frames[i].t < frames[at].t + smoothMs; i++) {
     const ms = frames[i].t - frames[i - 1].t - (frames[i - 1].own ?? 0);
     if (ms > long[0]) long = [ms, frames[i - 1].t - frames[at].t];
   }
@@ -111,7 +129,7 @@ export function judge(frames, { race = true, pressed = frames[0]?.t ?? 0, soonS 
 }
 
 /** In the page: one record a frame. */
-function record({ gpu, draw, limit, cold, firstMs, linkMs, watchMs }) {
+function record({ gpu, draw, limit, cold, firstMs, linkMs, watchMs, rideM }) {
   // (a page with a place in its address starts by itself)
   const chosen = /[?&](view|start)=/.test(location.search);
   let pressed = chosen;
@@ -132,15 +150,35 @@ function record({ gpu, draw, limit, cold, firstMs, linkMs, watchMs }) {
   }
   if (firstMs) {
     const P = WebGL2RenderingContext.prototype, name = 'KHR_parallel_shader_compile', DONE = 0x91b1, now = () => performance.now();
-    const { getExtension, getSupportedExtensions, getProgramParameter, linkProgram, useProgram, fenceSync, getSyncParameter, readPixels } = P;
-    const workers = [0, 0, 0, 0], linked = new WeakMap(), known = new WeakSet(), used = new WeakSet(), marks = new WeakMap();
+    const { getExtension, getSupportedExtensions, getProgramParameter, linkProgram, useProgram, fenceSync, getSyncParameter, readPixels, getError, shaderSource, attachShader } = P;
+    const mac = linkMs === 'mac', textOf = new WeakMap(), partsOf = new WeakMap(), vertexTexts = new Map(), pixelTexts = new Map(), pairs = new Set(), price = new WeakMap();
+    if (mac) {
+      P.shaderSource = function (shader, text) { textOf.set(shader, text); return shaderSource.call(this, shader, text); };
+      P.attachShader = function (p, shader) { partsOf.set(p, [...(partsOf.get(p) ?? []), textOf.get(shader)]); return attachShader.call(this, p, shader); };
+    }
+    /** What this program costs that Mac, ms: { link, first }. */
+    const priceOf = (p) => {
+      if (!mac) return { link: linkMs, first: firstMs };
+      const [vertex, pixel] = partsOf.get(p) ?? ['', ''], newVertex = !vertexTexts.has(vertex), newPixel = !pixelTexts.has(pixel);
+      if (newVertex) vertexTexts.set(vertex, vertexTexts.size);
+      if (newPixel) pixelTexts.set(pixel, pixelTexts.size);
+      const pair = `${vertexTexts.get(vertex)}|${pixelTexts.get(pixel)}`;
+      if (pairs.has(pair)) return { link: 10, first: .3 };
+      pairs.add(pair);
+      if (/SHADER_TYPE Mesh(Depth|Distance)/.test(pixel)) return { link: 40, first: 10.6 };
+      if (!pixel.includes('RE_IndirectSpecular')) return { link: 39, first: 15 };
+      const loop = pixel.includes('int lamp'); // (the lamps in a loop: waterfront/look/lamp-loop.mjs)
+      return { link: 10 + (newPixel ? loop ? 90 : 115 : 0) + (newVertex ? 34 : 0), first: (newPixel ? loop ? 30.5 : 42.5 : .3) + (newVertex ? 8.6 : 0) };
+    };
+    const workers = mac ? [0, 0] : [0, 0, 0, 0], linked = new WeakMap(), known = new WeakSet(), used = new WeakSet(), marks = new WeakMap();
     let busy = 0, current = null; // (the graphics process works until then; the program in use)
     const stop = (until) => { while (now() < until); };
     P.getSupportedExtensions = function () { return [...getSupportedExtensions.call(this), name]; };
     P.getExtension = function (n) { return n === name ? { COMPLETION_STATUS_KHR: DONE } : getExtension.call(this, n); };
     P.linkProgram = function (p) {
       const k = workers.indexOf(Math.min(...workers));
-      workers[k] = Math.max(now(), workers[k]) + linkMs; linked.set(p, workers[k]);
+      price.set(p, priceOf(p));
+      workers[k] = Math.max(now(), workers[k]) + price.get(p).link; linked.set(p, workers[k]);
       return linkProgram.call(this, p);
     };
     P.getProgramParameter = function (p, what) {
@@ -152,11 +190,12 @@ function record({ gpu, draw, limit, cold, firstMs, linkMs, watchMs }) {
     P.fenceSync = function (...a) { const s = fenceSync.apply(this, a); if (s) marks.set(s, busy); return s; };
     P.getSyncParameter = function (s, what) { return what === this.SYNC_STATUS && marks.has(s) ? (now() >= marks.get(s) ? this.SIGNALED : this.UNSIGNALED) : getSyncParameter.call(this, s, what); };
     P.readPixels = function (...a) { stop(busy); return readPixels.apply(this, a); };
+    P.getError = function () { stop(busy); return getError.call(this); };
     window.__firstDraw = () => {
       if (!current || used.has(current)) return;
       used.add(current);
-      busy = Math.max(now(), busy, linked.get(current) ?? 0) + firstMs;
-      (window.__firsts ??= []).push(now());
+      busy = Math.max(now(), busy, linked.get(current) ?? 0) + (price.get(current)?.first ?? firstMs);
+      (window.__firsts ??= []).push(now()); (window.__firstNames ??= []).push(window.__startView.drawing); (window.__firstPrograms ??= []).push(current);
     };
   }
   // (an option in the address would switch the early start off, so the game is told its test options only after the press)
@@ -192,7 +231,8 @@ function record({ gpu, draw, limit, cold, firstMs, linkMs, watchMs }) {
   const LOOK_MS = 250;
   /** How often the game is asked what the picture still waits for. */
   const PARTS_MS = 500;
-  let n = 0, was = null, shownAt = Infinity, lookAt = Infinity, partsAt = 0;
+  let n = 0, was = null, shownAt = Infinity, lookAt = Infinity, partsAt = 0, way = 0, last = null;
+  window.__rode = null;
   const tick = (t) => {
     requestAnimationFrame(tick);
     if (!pressed || !document.body) return;
@@ -207,7 +247,15 @@ function record({ gpu, draw, limit, cold, firstMs, linkMs, watchMs }) {
     if (was === 'on' && state !== 'on') { window.__startView.keep(); shownAt = lookAt = t; }
     if (state === 'on') shownAt = lookAt = Infinity;
     was = state;
-    if (t >= lookAt && t - shownAt < watchMs) {
+    if (rideM && shownAt < Infinity && !window.__rode) {
+      const from = performance.now(), { x, z } = w.info().car, all = window.__firsts?.length ?? 0;
+      window.__startView.ride(t - shownAt);
+      way += last ? Math.min(20, Math.hypot(x - last.x, z - last.z)) : 0;
+      // (programs are counted from the moment the car drives: those of the first half mile are made while the race counts 3-2-1)
+      last = { x, z, all: way < 1 ? all : last.all, shown: last?.shown ?? all, files: last?.files ?? window.__loadGate?.stats().started ?? 0 };
+      f.own = performance.now() - from; f.way = way;
+      if (way >= rideM) window.__rode = { ...window.__startView.rode(), shownAt, way, seconds: (t - shownAt) / 1000, fresh: all - last.all, inCount: last.all - last.shown, names: window.__firstNames?.slice(last.all, all) ?? [], files: (window.__loadGate?.stats().started ?? 0) - last.files };
+    } else if (t >= lookAt && t - shownAt < watchMs) {
       const from = performance.now();
       window.__startView.note(t - shownAt, t === shownAt);
       f.own = performance.now() - from; // (the test's own work: not the game's stop)
@@ -253,22 +301,24 @@ async function main() {
   const places = [...list('VIEW').map((view) => ({ name: 'chosen-' + view, address: `?view=${view}&enter=driver` })),
     ...list('START').map((start) => ({ name: (menu ? 'menu-' : 'start-') + start, start, address: menu ? `?start=${start}&opening=1` : '' }))];
   const [width, height] = (process.env.SIZE ?? '960x600').split('x').map(Number), courses = places.length ? [] : list('COURSE', 'wharf');
-  const server = await serveDir(dist, 0, { compress: /\.(html|js|mjs|css|json|map|svg|txt|glb|bin)$/, ...(process.env.LINE ? { line: createLine({ mbps: Number(process.env.LINE) }) } : {}) });
+  const server = await serveDir(dist, 0, { compress: /\.(html|js|mjs|css|json|map|svg|txt|glb|bin)$/, ...(process.env.LINE ? { line: createLine({ mbps: Number(process.env.LINE) / SLOW }) } : {}) });
   const jump = !places.length && process.env.JUMP !== '0', visits = places.length ? 0 : Number(process.env.VISITS ?? 1), software = !process.env.CHANNEL, lateMs = Number(process.env.LATE_S ?? 12) * 1000;
   const browser = await chromium.launch({ channel: process.env.CHANNEL, executablePath: process.env.CHROMIUM_PATH || undefined,
     args: ['--mute-audio', '--ignore-gpu-blocklist', ...(software ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [])] });
   const errors = [], said = [];
-  let context = null, page = null;
+  let context = null, page = null, profiler = null;
   /** One visit, up to the press. `fresh`: in an empty browser. */
   async function visit({ start, address = '' } = {}, fresh = true) {
     await page?.close();
     if (fresh) {
       await context?.close();
       context = await browser.newContext({ viewport: { width, height } });
+      if (SLOW > 1) await context.addInitScript(slowClock, SLOW);
       await context.addInitScript(`window.__startView = (${installStartView})()`);
-      await context.addInitScript(record, { gpu: process.env.GPU ?? null, draw: process.env.DRAW !== '0', limit: String(LIMIT_S), cold: process.env.COLD === '1', firstMs: Number(process.env.FIRST_MS ?? 0), linkMs: Number(process.env.LINK_MS ?? 60), watchMs: lateMs });
+      await context.addInitScript(record, { gpu: process.env.GPU ?? null, draw: process.env.DRAW !== '0', limit: String(LIMIT_S), cold: process.env.COLD === '1', firstMs: Number(process.env.FIRST_MS ?? 0), linkMs: process.env.LINK_MS === 'mac' ? 'mac' : Number(process.env.LINK_MS ?? 60), watchMs: RIDE_M ? 0 : lateMs, rideM: RIDE_M });
       // (a player gets the starts in a random order: this browser says that only this one is left)
-      if (start && !address) await context.addInitScript((id) => { localStorage.setItem('fog-city-starts.v1', JSON.stringify({ last: 'none', left: [id] })); Object.defineProperty(navigator, 'webdriver', { get: () => false }); }, start);
+      // (a test browser opens at the Ferry Building by itself, and the draw of a visitor never gives that one first)
+      if (start && start !== 'ferry' && !address) await context.addInitScript((id) => { localStorage.setItem('fog-city-starts.v1', JSON.stringify({ last: 'none', left: [id] })); Object.defineProperty(navigator, 'webdriver', { get: () => false }); }, start);
     }
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
@@ -279,11 +329,33 @@ async function main() {
   const cut = () => page.evaluate(() => window.__reveal.splice(0));
   const phase = (want, ms = 300000) => page.waitForFunction((p) => window.__waterfront?.info().race.phase === p, want, { timeout: ms });
   const reports = [];
+  /** The drive after the start: what broke its rules, and its numbers. */
+  async function ride() {
+    await page.waitForFunction(() => window.__rode, null, { timeout: RIDE_AT_MOST_MS * Math.max(1, SLOW / 2) }).catch(() => {});
+    if (profiler) {
+      const { profile } = await profiler.send('Profiler.stop'), ended = await page.evaluate(() => performance.now()), pressed = await page.evaluate(() => window.__rode?.shownAt ?? 0);
+      await writeFile(path.join(outDir, 'profile.json'), JSON.stringify({ k: SLOW, ride: { profile, t: { ended, pressed } } }));
+      profiler = null;
+    }
+    const d = await page.evaluate(() => window.__rode);
+    if (!d) return { broke: { ride: `the drive did not reach ${RIDE_M} m` }, info: {} };
+    await writeFile(path.join(outDir, 'drive.json'), JSON.stringify(d, null, 1));
+    // (each graphics program of the visit: when it was first drawn, by what, and three's key of it, which says how two of them differ)
+    const programs = await page.evaluate(() => {
+      const of = new Map((window.__fcFrameTest?.renderer.info.programs ?? []).map((p) => [p.program, p.cacheKey]));
+      return (window.__firstPrograms ?? []).map((p, i) => ({ t: Math.round(window.__firsts[i]), name: window.__firstNames[i], key: of.get(p) ?? null }));
+    });
+    await writeFile(path.join(outDir, 'programs.json'), JSON.stringify({ shownS: d.shownAt / 1000, programs }));
+    const at = (ms) => (ms / 1000).toFixed(1), list = [...d.held.map(([what, n, ms, from]) => `${n} x ${what} left out for ${at(ms)} s at ${at(from)} s`),
+      ...d.came.map(([what, n, meters, from, to]) => `${n} x ${what} came late, ${meters} m from the camera, ${at(from)} to ${at(to)} s`)];
+    return { broke: { ride: list.length ? `${d.held.length} kinds left out, ${d.came.length} came late: ${list.slice(0, 40).join(', ')}` : null, fresh: d.fresh > FRESH ? `${d.fresh} new graphics programs` : null },
+      info: { rideS: +d.seconds.toFixed(1), rideM: Math.round(d.way), fresh: d.fresh, inCount: d.inCount, files: d.files, leftOut: d.held.reduce((sum, row) => sum + row[1], 0), cameLate: d.came.reduce((sum, row) => sum + row[1], 0) } };
+  }
   /** Out of the race. */
   const leave = () => page.evaluate(() => new Promise((done) => { const step = () => { const p = window.__waterfront.info().race.phase; if (p === 'idle') { clearInterval(timer); done(); } else document.getElementById('race-back').click(); }; const timer = setInterval(step, 500); }));
   /** What came into the view of the last start since the picture began to go. */
   async function late() {
-    await page.waitForTimeout(lateMs);
+    await page.waitForTimeout(lateMs * SLOW);
     await page.evaluate(() => { window.__late = window.__startView.late(); });
     await page.waitForTimeout(1000);
     return page.evaluate(() => {
@@ -300,22 +372,38 @@ async function main() {
       await page.waitForTimeout(600);
       await page.screenshot({ path: path.join(outDir, name + '-poster.png'), timeout: 120000 });
     }
+    if (race && RIDE_M) {
+      await page.waitForFunction(() => window.__waterfront && document.body.classList.contains('city-ready'), null, { timeout: 300000 });
+      await page.evaluate(() => window.__waterfront.raceTest({ autopilot: { race: true, seed: 'field:2' } }));
+      if (process.env.PROFILE) {
+        profiler = await context.newCDPSession(page);
+        await profiler.send('Profiler.enable');
+        await profiler.send('Profiler.setSamplingInterval', { interval: 2000 });
+        await profiler.send('Profiler.start');
+      }
+    }
     if (race) await phase('racing');
     else await page.waitForFunction(() => { const f = window.__reveal, i = f.findIndex((x) => x.front === 'on'); return i >= 0 && f.at(-1).front === null; }, null, { timeout: 300000 });
     if (process.env.SHOTS) await page.screenshot({ path: path.join(outDir, name + '.png') });
-    await page.waitForTimeout(race ? 6000 : 3000);
+    const drove = race && RIDE_M ? await ride() : null;
+    if (!drove) await page.waitForTimeout(race ? 6000 : 3000);
     // (a visit counts from the press; a race and a jump from the first frame after they were asked for)
     const pressed = opens ? await page.evaluate(() => window.__pressedAt) : undefined, frames = await cut();
-    const result = judge(frames, { race, pressed, soonS: opens ? SOON_S : Infinity, smoothS: SMOOTH_S }), came = await late();
+    const result = judge(frames, { race, pressed, soonS: opens ? SOON_S : Infinity, smoothS: SMOOTH_S, ...(drove ? { smoothMs: Infinity } : {}) });
+    if (drove) { Object.assign(result, drove.broke); Object.assign(result.info ?? {}, drove.info); } else await looked(result);
+    await writeFile(path.join(outDir, name + '.json'), JSON.stringify(frames));
+    reports.push([name, result]);
+    console.log(name, JSON.stringify(result.info ?? {}), await page.evaluate(() => JSON.stringify(window.__fcCurtain?.info() ?? null)));
+    for (const [rule, broke] of Object.entries(result)) if (rule !== 'info') console.log(`  ${broke ? 'FAIL' : 'pass'} ${rule}${broke ? ': ' + broke : ''}`);
+  }
+  /** The rules about the start view: what is missing in it, what came later, who walks there. */
+  async function looked(result) {
+    const came = await late();
     const [looks, gaps] = await page.evaluate(() => { window.__drawNow = true; const rows = window.__startView.missing(); window.__drawNow = false; return [window.__startView.looks, rows]; });
     result.missing = looks ? named(gaps) : 'the view was not looked at';
     const people = await page.evaluate(() => window.__waterfront.info().crowd ?? 0);
     result.whole = said.length ? [...new Set(said.splice(0))].join(' | ') : people < 50 ? `${people} people in the street` : null;
     result.late = named(came);
-    await writeFile(path.join(outDir, name + '.json'), JSON.stringify(frames));
-    reports.push([name, result]);
-    console.log(name, JSON.stringify(result.info ?? {}), await page.evaluate(() => JSON.stringify(window.__fcCurtain?.info() ?? null)));
-    for (const [rule, broke] of Object.entries(result)) if (rule !== 'info') console.log(`  ${broke ? 'FAIL' : 'pass'} ${rule}${broke ? ': ' + broke : ''}`);
   }
   try {
     for (const place of places) {
