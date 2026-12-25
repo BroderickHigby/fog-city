@@ -227,12 +227,14 @@ const play = (id, title, hands, page) => ({
       if (!v) throw new StepFailed(`${(await gunLook(s)).robots} robots are left 60 s after the gun went away`, await gunLook(s));
       return { robots: [a.robots, 0], seconds: +(v.t - b.t).toFixed(1) };
     };
+    let earlier = 0; // (cents of the attack that is over: the game counts anew from the next one on)
     await s.step('Beat the whole wave, and put the gun away in the pause: everyone is a person again', async () => {
       const wave = await beatWave(150), after = await calm();
       await s.pass(8);
       const v = await gunLook(s);
       if (v.robots || v.wave) throw new StepFailed(`8 s later there are ${v.robots} robots, in wave ${v.wave}`, v);
-      return { ...wave, after };
+      earlier = v.paid;
+      return { ...wave, after, paid: earlier / 100 };
     });
 
     const foot = await s.step('Get out, and beat three robots with the ray gun', async () => {
@@ -259,7 +261,7 @@ const play = (id, title, hands, page) => ({
 
     await s.step('The robots he beat paid him, no money is lost, and the drive goes on', async () => {
       let v = await wait(s, (v) => !v.owed, 10) ?? await gunLook(s);
-      const paid = v.paid - start.paid; // (each robot that he beat pays, #550)
+      const paid = earlier + v.paid; // (each robot that he beat pays, #550)
       if (v.cents !== start.cents + paid) throw new StepFailed(`The cash went from ${start.cents} to ${v.cents} cents, and the robots paid ${paid}`, v);
       if (v.onFoot) { await hand.door(); await s.until('the player back in the car', (v) => !v.onFoot && v.mode === 'driver', { sim: 30 }); await s.pass(1.5); }
       const shots = (await gunLook(s)).shots;

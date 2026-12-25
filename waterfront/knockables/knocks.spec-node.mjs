@@ -150,6 +150,18 @@ test('a knocked object lying in the road is knocked on again by the next car thr
   assert.equal(r.knocks.info().knocked, 1, 'still one object');
 });
 
+test('a thing struck in the air as the car is gone lies on the ground when somebody comes back, and still where it fell', () => {
+  for (const kind of ['share-bike', 'litter-bin', 'bench', 'planter-concrete']) {
+    const r = run(kind, 40, { seconds: .4 }), before = r.pose; // (just struck: it flies)
+    assert.ok(before && !before.rest, kind + ' flies');
+    r.knocks.step({ ...makeCar(0, -400, 0, 0), speed: 40 }, DT);
+    const s = r.knocks.pose(r.it.key), x = s.x, z = s.z;
+    assert.ok(s.rest && Math.abs(span(s)[0] - s.floor) < .06, `${kind} hangs ${(span(s)[0] - s.floor).toFixed(2)} m over the road`);
+    for (let i = 0; i < 600; i++) r.knocks.step(makeCar(0, -400 + i * .6, 0, 0), DT);
+    const later = r.knocks.pose(r.it.key);
+    assert.ok(Math.hypot(later.x - x, later.z - z) < .01, kind);
+  }
+});
 test('the car step hears of heavy hits only, and its walls list loses what can be moved', () => {
   assert.equal(run('cone', 15).contacts.length, 0);
   const [hit] = run('ai-barista-kiosk', 15).contacts;

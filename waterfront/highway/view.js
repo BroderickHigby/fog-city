@@ -4,14 +4,14 @@ import * as T from 'three';
 import { Builder, rgb } from '../marina-landmarks/geometry.js';
 import { wearPaint } from '../city-surfaces/road-paint.js';
 import { meshGroundHeight } from '../../src/sim/world.ts';
-import { DECK, REPLACED, TUNNEL, highwayLines, highwayPillars } from './index.mjs';
+import { DECK, REPLACED, TUNNEL, highwayLines, highwayPillars, highwaysAt } from './index.mjs';
 import { sections } from './sections.mjs';
 import { COVER_M, DECK_M } from './plan.mjs';
 
 const BLOCK = 400, SEEN_M = 2600;
 const ASPHALT = rgb('#6f6e6a'), PAINT = { white: rgb('#eceada'), yellow: rgb('#e9b649') };
 const CONCRETE = [rgb('#b9b3a6'), rgb('#b2ac9f'), rgb('#bdb7ab')], UNDER = rgb('#8d887d'), FASCIA = rgb('#a9a396'), WALL = [rgb('#c0b5a2'), rgb('#bbb09d')];
-const TILE = rgb('#d9d6cc'), CEILING = rgb('#77736b'), LAMP = rgb('#fff1d2');
+const TILE = rgb('#d9d6cc'), CEILING = rgb('#83827c'), LAMP = rgb('#fff1d2');
 const RAIL_H = .92, ROOM = 5;
 
 /** Where the lane lines lie on a section: [offset, color, dashed]. */
@@ -101,10 +101,10 @@ function* drawLine(line, block, ground) {
         } else quad(.46, 0, .46, -.6, FASCIA, out);
       }
     }
-    if (tunnel) k.tiles.quadFacing(a.p(-a.left), b.p(-b.left), b.p(b.right), a.p(a.right), CEILING, [0, -1, 0]), lift(k.tiles, ROOM);
+    if (tunnel) k.lamps.quadFacing(a.p(-a.left), b.p(-b.left), b.p(b.right), a.p(a.right), CEILING, [0, -1, 0]), lift(k.lamps, ROOM); // (in the light of its own lamps, day and night)
     if (deck) k.stone.quadFacing(a.p(-a.left - .46, -DECK_M), b.p(-b.left - .46, -DECK_M), b.p(b.right + .46, -DECK_M), a.p(a.right + .46, -DECK_M), UNDER, [0, -1, 0]);
     // the face of a tunnel's mouth, and the end of a deck
-    if ((a.kind === TUNNEL) !== (b.kind === TUNNEL) && a.drawLeft + a.drawRight > 8) mouth(k, a.kind === TUNNEL ? a : b, a.kind === TUNNEL ? 1 : -1);
+    if ((a.kind === TUNNEL) !== (b.kind === TUNNEL) && a.drawLeft + a.drawRight > 8) mouth(k, { ...(a.kind === TUNNEL ? a : b), id: line.id }, a.kind === TUNNEL ? 1 : -1);
     if ((a.kind === DECK) !== (b.kind === DECK)) { const c = a.kind === DECK ? b : a, dir = a.kind === DECK ? -1 : 1; k.stone.quadFacing(c.p(-c.left - .46, -.05), c.p(c.right + .46, -.05), c.p(c.right + .46, -DECK_M - 3), c.p(-c.left - .46, -DECK_M - 3), FASCIA, [c.dx * dir, 0, c.dz * dir]); }
   }
 }
@@ -114,13 +114,17 @@ function lift(b, up) { for (let i = b.p.length - 17; i < b.p.length; i += 3) b.p
 const TOP = COVER_M + .9, WING = 9;
 function mouth(k, c, dir) { // dir: which way it looks along the road
   const at = (off, y, along) => { const p = c.p(off, y); return [p[0] + c.dx * along * dir, p[1], p[2] + c.dz * along * dir]; }, look = [c.dx * dir, 0, c.dz * dir], l = -c.left, r = c.right, back = -2.6;
+  // (the face ends where another highway line or its tunnel runs beside this one)
+  const wing = side => { let w = 1; const e = side < 0 ? l : r; while (w < WING && [0, back].every(d => { const p = at(e + side * (w + 1.2), 0, d); return !highwaysAt(p[0], p[2], .6).some(h => h.id !== c.id && Math.abs(h.y - p[1]) < TOP + 2); })) w += .5; return w; }, L = l - wing(-1), R = r + wing(1);
   const face = (o0, y0, o1, y1) => { for (const [d, s] of [[.5, 1], [back, -1]]) k.stone.quadFacing(at(o0, y0, d), at(o1, y0, d), at(o1, y1, d), at(o0, y1, d), CONCRETE[0], look.map(v => v * s)); };
-  face(l - WING, -1, l, TOP); face(r, -1, r + WING, TOP); face(l, ROOM, r, TOP);
+  face(L, -1, l, TOP); face(r, -1, R, TOP); face(l, ROOM, r, TOP);
   const strip = (o0, o1, y, dirY, color) => k.stone.quadFacing(at(o0, y, .5), at(o1, y, .5), at(o1, y, back), at(o0, y, back), color, [0, dirY, 0]);
-  strip(l - WING, r + WING, TOP, 1, CONCRETE[2]); strip(l, r, ROOM, -1, UNDER);
-  for (const [o, s] of [[l, 1], [r, -1], [l - WING, -1], [r + WING, 1]]) k.stone.quadFacing(at(o, -1, .5), at(o, -1, back), at(o, o === l || o === r ? ROOM : TOP, back), at(o, o === l || o === r ? ROOM : TOP, .5), CONCRETE[1], [-c.dz * s, 0, c.dx * s]);
+  // (the frame stands an inch in front of the tunnel's own walls and ceiling: in one plane the two flicker)
+  const PROUD = .03;
+  strip(L, R, TOP, 1, CONCRETE[2]); strip(l, r, ROOM - PROUD, -1, UNDER);
+  for (const [o, s, top] of [[l + PROUD, 1, ROOM], [r - PROUD, -1, ROOM], [L, -1, TOP], [R, 1, TOP]]) k.stone.quadFacing(at(o, -1, .5), at(o, -1, back), at(o, top, back), at(o, top, .5), CONCRETE[1], [-c.dz * s, 0, c.dx * s]);
   // a dark line under the coping
-  k.stone.quadFacing(at(l - WING, TOP - .55, .53), at(r + WING, TOP - .55, .53), at(r + WING, TOP - .4, .53), at(l - WING, TOP - .4, .53), UNDER, look);
+  k.stone.quadFacing(at(L, TOP - .55, .53), at(R, TOP - .55, .53), at(R, TOP - .4, .53), at(L, TOP - .4, .53), UNDER, look);
 }
 
 /** In steps, for the start queue. `asphalt`: the city's own freeway material (city.js). */
@@ -150,7 +154,7 @@ export function* highwaySteps(scene, world, { asphalt, shadows = true } = {}) {
   let triangles = 0;
   for (const k of blocks.values()) {
     const group = new T.Group(); group.position.set(0, 0, 0);
-    for (const [part, material, casts] of [[k.road, asphalt, false], [k.paint, paint, false], [k.stone, stone, true], [k.tiles, tiles, true], [k.lamps, lamps, false]]) {
+    for (const [part, material, casts] of [[k.road, asphalt, false], [k.paint, paint, false], [k.stone, stone, true], [k.tiles, tiles, true], [k.lamps, lamps, true]]) {
       if (!part.p.length) continue;
       const mesh = new T.Mesh(part.geometry(), material);
       mesh.name = 'highway ' + material.name; mesh.receiveShadow = material !== lamps; mesh.castShadow = shadows && casts;

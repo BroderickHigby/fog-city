@@ -1272,7 +1272,7 @@ body.pad-in-hand :is(.key-name, #pg-open kbd) { display: none; }
       bottom: calc(var(--pad-bottom) + var(--primary-height) + var(--pad-gap));
     }
     & #race-count:is(.digit, .go) { top: 63%; font-size: 64px; }
-    &.launching:has(#race-status[aria-expanded="false"]) #race-count:is(.digit, .go) { top: max(39%, var(--pad-top) + 240px); }
+    &.launching:has(#race-status[aria-expanded="false"]) #race-count:is(.digit, .go) { top: max(39%, var(--pad-top) + 256px); }
     @media (max-height: 599px) {
       & #race-standings { font-size: 11px !important; line-height: 1 !important; padding-block: 4px !important; }
       /* Two arrows can wrap to five lines. Keep room for a scrollable radio transcript. */
@@ -1636,6 +1636,10 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
   #race-chase { width: clamp(144px, 28vw, 212px); }
   body:has(#race-chase:not([hidden])) #hud { --fare-message-offset: 53px; }
 }
+/* Held upright, the name alone (a voice that is only heard) stands a little higher: above the loops' cards, which stay then. */
+@media (pointer: coarse) and (max-width: 460px) and (orientation: portrait) {
+  #hud:has(#race-status[hidden]) #race-caption.name-only { top: calc(var(--pad-top) + 195px); }
+}
 /* The smallest phones have no room for Dax's card and the rider's words: the words wait while it is up. */
 @media (pointer: coarse) and (max-height: 340px), (pointer: coarse) and (max-width: 509px) and (max-height: 620px) {
   #hud:has(#race-card:not([hidden], .result)) #lively-caption { visibility: hidden; }
@@ -1869,7 +1873,7 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
 body:has(#sticky-arrow:not([hidden])) #district-name { top: max(206px, 27vh); }
 body:has(#pg-arrow.way:not([hidden])) #district-name { top: max(244px, 32vh); }
 @media (max-height: 550px), (max-width: 600px) { body:has(#sticky-arrow:not([hidden]), #pg-arrow.way:not([hidden])) #district-name { top: 146px; } }
-@media (pointer: coarse) and (max-width: 460px) and (orientation: portrait) { body:has(#pg-arrow.way:not([hidden])) #district-name { top: calc(var(--pad-top, 10px) + 244px); } }
+@media (pointer: coarse) and (max-width: 460px) and (orientation: portrait) { body:has(#pg-arrow.way:not([hidden])) #district-name { top: calc(var(--pad-top, 10px) + 262px); } }
 @keyframes district-name {
   0% { opacity: 0; clip-path: inset(-20% 100% -20% 0); }
   25% { opacity: 1; clip-path: inset(-20% -5% -20% 0); }

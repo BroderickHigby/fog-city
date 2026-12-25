@@ -1237,6 +1237,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (box.dataset.key !== key) {
         box.dataset.key = key;
         box.classList.toggle('narrator', caption.who !== 'Dax');
+        box.classList.toggle('name-only', !caption.text); // (nothing to read: what waits for words does not wait for this, loops/hud.js)
         box.replaceChildren(Object.assign(document.createElement('small'), { textContent: caption.who.toUpperCase() }), caption.text);
       }
     }

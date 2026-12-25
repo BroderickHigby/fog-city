@@ -34,7 +34,7 @@
 // back by themselves. A note goes before every card but one that the player's hands are on (the grip, a look, a delivery
 // that needs the throttle) or that says what has just happened: that one holds the notes back (notesCovered()), so no note
 // runs out unseen. Offers wait for the quiet minute after a game (state.rest), and notes and offers wait while somebody
-// talks in words on the screen (Dax's and Bay FM's caption, Dax's offer of a race). While the car rolls (state.rolling)
+// talks in words on the screen (Dax's and Bay FM's caption, Dax's offer of a race; not while the caption is a speaker's name alone). While the car rolls (state.rolling)
 // every card and every note has one line.
 //
 // More cards join the left column, each only while it has something to say: a mission's offer (order 6), a regular's ride
@@ -92,13 +92,15 @@ body.mixer-held :is(#touch,#touch-interact){visibility:hidden}
   #loops-hud{--place:225px;--buttons:203px}body:has(#mp-open) #loops-hud{--buttons:287px}
   #loops-hud .loops-col[data-slot=left],#loops-hud.perf .loops-col[data-slot=left]{top:8px;left:calc(var(--pad-left,12px) + var(--place) + 8px);right:calc(var(--pad-right,12px) + var(--buttons) + 8px);width:auto;max-width:270px;margin-inline:auto;align-items:center}
   #loops-hud .loops-col[data-slot=right]{top:112px;right:max(16px,env(safe-area-inset-right));width:210px}
-  body:has(#race-caption:not([hidden])) #loops-hud .loops-col[data-slot=left]{visibility:hidden}
+  body:has(#race-caption:not([hidden],.name-only)) #loops-hud .loops-col[data-slot=left]{visibility:hidden}
   body:has(#hud-messages>:is(#notice,#caption-toggle):not([hidden])) #loops-hud .loops-col[data-slot=right]{visibility:visible}
 }
 /* (a small one: the place name and the cash are no wider than the street card under them) */
 @media (pointer:coarse) and (max-height:480px) and (max-width:740px) and (orientation:landscape){#loops-hud{--place:148px}#hud header{max-width:148px}}
 @media (pointer:coarse) and (max-width:460px) and (orientation:portrait){
   #loops-hud .loops-col[data-slot=left],#loops-hud.perf .loops-col[data-slot=left]{top:calc(var(--pad-top,10px) + 222px);left:var(--pad-left,12px);width:min(250px,calc(100vw - 24px))}
+  /* (under the words of the arrow to the player's own point: playground/) */
+  body:has(#pg-arrow:not([hidden])) #loops-hud .loops-col[data-slot=left],body:has(#pg-arrow:not([hidden])) #loops-hud.perf .loops-col[data-slot=left]{top:calc(var(--pad-top,10px) + 272px)}
   #loops-hud .loops-col[data-slot=right]{top:calc(var(--pad-top,10px) + 102px);right:var(--pad-right,12px);width:min(190px,calc(50vw - 16px))}
   body:has(#race-caption:not([hidden])) #loops-hud .loops-col[data-slot=right]{top:calc(var(--pad-top,10px) + 204px)}
   /* (Bay FM's caption, opened, reaches down over the column: the column steps aside, the notes wait meanwhile) */
@@ -111,7 +113,7 @@ body:has(#race-card:not([hidden])) #loops-hud .loops-col[data-slot=right]{visibi
 @media (pointer:coarse){body:has(#sticky-finish-note) #loops-hud .loops-col{visibility:hidden}}
 /* A narrow desktop window: the race caption (top middle, up to 520 px wide) reaches over the left column. */
 @media (pointer:fine) and (max-width:1150px){
-  body:has(#race-caption:not([hidden])) #loops-hud .loops-col[data-slot=left]{visibility:hidden}
+  body:has(#race-caption:not([hidden],.name-only)) #loops-hud .loops-col[data-slot=left]{visibility:hidden}
 }
 `;
 /** Where the race caption reaches over the left column (see the rules above): what is said there is not seen. */
@@ -185,9 +187,11 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
   }
   /** Somebody talks to the player in words: Dax's and Bay FM's caption, Dax's offer of a race. Offers and notes wait. Cheap: no
    *  layout is read. */
-  const talking = () => Boolean(part('race-caption') || part('race-card'));
+  const talking = () => Boolean(captionWords() || part('race-card'));
+  /** The caption, when there is something to read in it. (The story's voices are heard, and only the speaker's name shows: story-voices/.) */
+  const captionWords = () => { const node = part('race-caption'); return node && !node.classList.contains('name-only') ? node : null; };
   /** The race caption, or Bay FM's opened caption, shows where it covers the left column. Cheap: no layout is read. */
-  const coveredByCaption = () => Boolean((over?.matches && part('race-caption')) || (bayOver?.matches && part('caption-toggle')?.getAttribute('aria-expanded') === 'true'));
+  const coveredByCaption = () => Boolean((over?.matches && captionWords()) || (bayOver?.matches && part('caption-toggle')?.getAttribute('aria-expanded') === 'true'));
 
   let front = null;
   /** Once a frame, after the modules' own frames: one thing shows (front.mjs). Cheap: no layout is read. */

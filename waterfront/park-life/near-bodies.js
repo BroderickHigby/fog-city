@@ -11,6 +11,7 @@ import { compactCrowdAvatar } from '../../src/render/crowd-avatar-compact.ts';
 import { HumanFeet } from '../../src/render/human-feet.ts';
 import { HAIR_ALPHA_CUT } from '../../src/render/player-body.ts';
 import { discoLook, discoWardrobe } from '../promenade/disco.mjs';
+import { heldSkeleton } from './held-skeleton.mjs';
 import { headphoneMount, pressHair } from './headphones.js';
 import { lookFor } from './figures.js';
 import { outfitLook } from './outfit-looks.mjs';
@@ -19,7 +20,7 @@ import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 
 export const NEAR_MAX = 10;
 /** [from m, seconds between two poses]: far bodies take a new pose less often, but they stand and turn where they must in every frame. */
-const POSE_EVERY = [[24, 0.045], [12, 0.025]];
+const POSE_EVERY = [[40, 0.095], [24, 0.06], [12, 0.03]];
 const FORGET_S = 8;
 /** Nobody stands closer than this as an instanced figure while any outfit is loaded (m). */
 export const CLOSE_M = 12;
@@ -143,7 +144,7 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
       soles[side] = foot.getWorldQuaternion(new T.Quaternion()).premultiply(aqi)
         .premultiply(q.setFromAxisAngle(up, yaw));
     }
-    return { url, print, phones, anchor, body, bones, base, feet, soles, stance, restY, height: rec.height, flip: left > 0, member: null, seen: 0 };
+    return { url, print, phones, anchor, body, bones, base, feet, soles, stance, restY, bonesHeld: heldSkeleton(body), height: rec.height, flip: left > 0, member: null, seen: 0 };
   }
 
   // Rotate a bone by dq (a rotation in the anchor's frame), keeping its children attached.
@@ -317,10 +318,11 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
       b.member = e.m; b.used = true; b.seen = clock;
       const every = POSE_EVERY.find(([m]) => e.dist > m)?.[1] ?? 0;
       if (kept && clock - b.posed < every) {
+        b.bonesHeld.keep();
         b.anchor.position.set(e.wx, e.wy + b.sunk, e.wz); b.anchor.rotation.set(0, -e.wh, 0);
         return b.lift;
       }
-      b.posed = clock;
+      b.posed = clock; b.bonesHeld.pose();
       b.lift = pose(b, e, j);
       b.sunk = b.anchor.position.y - e.wy;
       return b.lift;

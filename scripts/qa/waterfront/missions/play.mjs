@@ -242,7 +242,8 @@ const STEPS = {
     await page.evaluate(() => window.__fogMissions.play('bomb')); await begins('bomb');
     await go(70, 'bold', { mph: 75 }, '(m) => (m.phase === "live" && m.stage === 1) || m.phase === "over"'); const on = await st(), s = await drives('bomb-part', 'stand', {}, 40);
     check('it is lost in its second part', on.stage === 1 && s.out && !s.out.won && s.out.stage === 1, JSON.stringify([on.stage, s.out]));
-    await press('#mission-result button.main'); await begins('bomb'); await go(8, 'stand', {}, LIVE); const r = await st();
+    // (by its name: after a second loss the big button is the story's next chapter)
+    await press('#mission-result button', 'retry'); await begins('bomb'); await go(8, 'stand', {}, LIVE); const r = await st();
     check('"Retry" begins with that part', r.stage === 1 && r.goal === 'Stay above 60!', JSON.stringify([r.stage, r.goal])); await picture('bomb-part');
   },
   /** Bay FM calls one out to whoever drives about, also on the way to a rider. */

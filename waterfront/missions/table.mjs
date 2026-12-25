@@ -21,7 +21,7 @@ export const MISSIONS = Object.freeze([
     spots: [{ x: 25.6, z: 78.6, heading: -0.638, place: 'Embarcadero' }, { x: -1700.3, z: -1345.2, heading: -1.729, place: 'Fisherman’s Wharf' }, { x: -1899.6, z: 1425.8, heading: -1.73, place: 'Civic Center' }],
     load: () => import('../robotaxi/mission.js') },
   // (its rings stand where a street goes straight on for two miles: the Embarcadero, the Great Highway, Van Ness Ave)
-  { id: 'bomb', name: 'Bomb on board', goal: 'Stay above 50!', go: 'Floor it!', card: [3.4, 2.4], color: '#ffd23c', icon: 'bomb', pay: 450,
+  { id: 'bomb', name: 'Bomb on board', brief: 'The bomb', goal: 'Stay above 50!', go: 'Floor it!', card: [3.4, 2.4], color: '#ffd23c', icon: 'bomb', pay: 450,
     spots: [{ x: 498.7, z: 1441, heading: 0.01, place: 'South Beach' }, { x: -10387.5, z: 2136.6, heading: 2.793, place: 'Ocean Beach' }, { x: -2774.5, z: -916, heading: 2.982, place: 'Van Ness Ave' }],
     load: () => import('../bomb/mission.js') },
   // (one ring: the boat leaves from Pier 33, half a mile on. Asked for elsewhere, the car is brought there: heist/mission.js)
