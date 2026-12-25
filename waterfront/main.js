@@ -178,6 +178,7 @@ import { createPublicArt } from './public-art/index.js';
 import { fortMasonStart } from './landscape/fort-mason/spawns.mjs';
 import { createGoldenGatePark } from './golden-gate-park/index.js';
 import { createPresidioForest } from './presidio/forest.js';
+import { createLandsEnd } from './lands-end/index.js';
 import { createHillTrees } from './golden-gate-set/hill-trees.js';
 // (load-time T2: park life and the Panhandle load their code at the first frame, not with the start's script.
 // Its groups are asleep while the camera is far from every park; it starts on the frame after its code arrives.)
@@ -678,6 +679,7 @@ async function start() {
   const surface = createDrivingSurface(roads, lawns);
   const goldenGatePark=createGoldenGatePark(scene,terrainGround,renderer,clearTreeSite);
   const presidioForest = createPresidioForest(scene, terrainGround);
+  const landsEnd = createLandsEnd(scene, terrainGround, { low });
   const hillTrees = createHillTrees(scene, terrainGround);
   southWaterfront.registerGrass(groundCover);
   const muni = await streetJson('muni.json');
@@ -2997,6 +2999,7 @@ async function start() {
     oceanBeach.update(sceneryViewer);
     goldenGatePark.update(camera.position);
     presidioForest.update(camera.position);
+    landsEnd.update(camera.position);
     hillTrees.update(camera.position);
     parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, promenade, sidewalk });
     pier39.update(camera.position);

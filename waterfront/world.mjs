@@ -73,6 +73,7 @@ import { beachBoundary } from './aquatic-park/beach-access.mjs';
 import { dryWharfDecks } from './fishermans-wharf/sites.mjs';
 import parkCanopy from './golden-gate-park/trees.json' with { type: 'json' };
 import { forestProps, hasForest } from './presidio/forest.mjs';
+import { hasLandsEnd, landsEndProps } from './lands-end/forest.mjs';
 import canopy from './landscape/canopy.json' with { type: 'json' };
 import { makeIntersections } from './intersections.mjs';
 import { STREET_TABLES, decodeTables } from './load-time/street-tables.mjs';
@@ -425,8 +426,9 @@ function prepareTables({ streetTrees, rawMarkings, rawFurniture, rawSigns, rawLa
   // Filter after local additions and corrections, before both rendering and collision indexing.
   const clearTreeSite = createTreeClearance(roads, markings, (x, z) => meshGroundHeight(world, x, z));
   trees.trees = trees.trees.filter(row => clearStreetTree(clearTreeSite, row, trees.classes));
-  // The Presidio's forest is drawn by its own module (presidio/forest.js); here its trunks stop a car.
-  const props = propsFromStreetDetail({ furniture, trees: hasForest() ? { ...trees, trees: [...trees.trees, ...forestProps()] } : trees, signs });
+  // The forests of the Presidio and Lands End are drawn by their own modules; here their trunks stop a car.
+  const trunks = [...(hasForest() ? forestProps() : []), ...(hasLandsEnd() ? landsEndProps() : [])];
+  const props = propsFromStreetDetail({ furniture, trees: trunks.length ? { ...trees, trees: [...trees.trees, ...trunks] } : trees, signs });
   return { lawns, trees, markings, furniture, signs, props, clearTreeSite, intersections: makeIntersections(roads, signals, markings, furniture) };
 }
 
