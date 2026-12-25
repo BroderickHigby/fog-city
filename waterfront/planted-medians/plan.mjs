@@ -23,6 +23,8 @@ export const WIDENED = Object.freeze({
 export const PALM_EVERY = 13.5, PALM_END = 4;
 /** Bed ends this far from the corner of the street's full width (crosswalk and turn room), its edge this far inside the curb face. */
 export const BED_END = 9, EDGE = 0.38;
+/** The most that the bend at the end of a half is long, from the shared node to its own line. */
+const BEND = 22;
 /**
  * Room between the curbs of the two halves, m: from the first, one half lays a stone strip 2.35 m wide (the one that
  * comes first in the road list, neighborhood-curbs.mjs), from the second both do; past the third it is no middle strip.
@@ -66,7 +68,7 @@ function onLine(points, x, z) {
     const t = ((x - ax) * dx + (z - az) * dz) / l2;
     if (t < 0 || t > 1) continue;
     const px = ax + dx * t, pz = az + dz * t, d = Math.hypot(px - x, pz - z);
-    if (!best || d < best.d) best = { x: px, z: pz, d };
+    if (!best || d < best.d) best = { x: px, z: pz, d, along: (tx, tz) => (dx * tx + dz * tz) / Math.sqrt(l2) };
   }
   return best;
 }
@@ -75,28 +77,41 @@ function onLine(points, x, z) {
  * across, half is the half width of the grass or soil. A bed breaks where the strip gets too narrow or too wide.
  */
 export function medianBeds(roads) {
-  const halves = new Map(), beds = [], order = new Map();
-  roads.edges.forEach((e, i) => { if (e.oneway && e.name && (e.name === DOLORES.name || PLANTED.has(e.name)) && e.points.length > 3) halves.set(e.name + e.a + '>' + e.b, e), order.set(e, i); });
-  for (const e of halves.values()) {
-    const other = halves.get(e.name + e.b + '>' + e.a);
-    if (!other || e.id > other.id) continue;
-    const mine = e.points.slice(1, -1), theirs = other.points.slice(1, -1);
-    let length = 0; for (let i = 1; i < mine.length; i++) length += Math.hypot(mine[i][0] - mine[i - 1][0], mine[i][1] - mine[i - 1][1]);
-    let rows = [];
-    const flush = () => { if (rows.length > 5) beds.push({ id: e.id + (beds.at(-1)?.edge === e.id ? '+' + beds.length : ''), edge: e.id, street: e.name, lawn: e.name === DOLORES.name, rows }); rows = []; };
-    for (let s = BED_END; s <= length - BED_END; s += STEP) {
-      let left = s, x = 0, z = 0;
-      for (let i = 1; i < mine.length; i++) {
-        const dx = mine[i][0] - mine[i - 1][0], dz = mine[i][1] - mine[i - 1][1], l = Math.hypot(dx, dz);
-        if (left <= l || i === mine.length - 1) { x = mine[i - 1][0] + dx / l * left; z = mine[i - 1][1] + dz / l * left; break; }
+  // The other half is found by its place, not by its nodes: one half may be cut in two in the middle of a block.
+  const halves = [], byName = new Map(), beds = [], degree = new Map();
+  roads.edges.forEach((e, order) => {
+    for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
+    if (!e.oneway || !e.name || !(e.name === DOLORES.name || PLANTED.has(e.name)) || e.points.length < 2) return;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of e.points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    const h = { e, order, x0, x1, z0, z1 };
+    halves.push(h); if (!byName.has(e.name)) byName.set(e.name, []); byName.get(e.name).push(h);
+  });
+  for (const { e, order, x0, x1, z0, z1 } of halves) {
+    const p = e.points, others = byName.get(e.name).filter((o) => o.order > order && o.x0 < x1 + 30 && o.x1 > x0 - 30 && o.z0 < z1 + 30 && o.z1 > z0 - 30);
+    if (!others.length) continue;
+    let length = 0; for (let i = 1; i < p.length; i++) length += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+    let rows = [], n = 0;
+    const flush = () => { if (rows.length > 5) beds.push({ id: e.id + (n++ ? '+' + n : ''), edge: e.id, street: e.name, lawn: e.name === DOLORES.name, rows }); rows = []; };
+    const bend = (a, b) => Math.min(BEND, p.length > 2 ? Math.hypot(b[0] - a[0], b[1] - a[1]) : 0);
+    const first = degree.get(e.a) > 2 ? BED_END + bend(p[0], p[1]) : 1, end = length - (degree.get(e.b) > 2 ? BED_END + bend(p.at(-1), p.at(-2)) : 1);
+    for (let s = first; s <= end; s += STEP) {
+      let left = s, x = 0, z = 0, tx = 0, tz = 0;
+      for (let i = 1; i < p.length; i++) {
+        const dx = p[i][0] - p[i - 1][0], dz = p[i][1] - p[i - 1][1], l = Math.hypot(dx, dz) || 1;
+        if (left <= l || i === p.length - 1) { x = p[i - 1][0] + dx / l * left; z = p[i - 1][1] + dz / l * left; tx = dx / l; tz = dz / l; break; }
         left -= l;
       }
-      const far = onLine(theirs, x, z), room = far ? far.d - (e.widthM + other.widthM) / 2 : 0;
+      let far = null, other = null;
+      for (const o of others) { const f = onLine(o.e.points, x, z); if (f && f.along(tx, tz) < -0.9 && (!far || f.d < far.d)) { far = f; other = o.e; } }
+      const room = far ? far.d - (e.widthM + other.widthM) / 2 : 0;
       if (!far || room < ROOM[0] || room > ROOM[2]) { flush(); continue; }
-      // The middle between the two inner curbs, for halves of different width too.
-      const nx = (far.x - x) / far.d, nz = (far.z - z) / far.d, one = room < ROOM[1], wide = one ? CURB_WIDTH : room;
-      const at = e.widthM / 2 + (one && order.get(other) < order.get(e) ? room - wide / 2 : wide / 2);
-      rows.push({ s, x: x + nx * at, z: z + nz * at, nx, nz, half: wide / 2 - EDGE });
+      // The middle of the stone between the two inner curbs, for halves of different width too.
+      const nx = (far.x - x) / far.d, nz = (far.z - z) / far.d, wide = room < ROOM[1] ? CURB_WIDTH : room, at = e.widthM / 2 + wide / 2;
+      const row = { s, x: x + nx * at, z: z + nz * at, nx, nz, half: wide / 2 - EDGE }, back = rows.at(-1);
+      // (a jump to the side, where the other half begins a new piece, ends the bed)
+      if (back && Math.abs((row.x - back.x) * nx + (row.z - back.z) * nz) > 0.3) flush();
+      rows.push(row);
     }
     flush();
   }
