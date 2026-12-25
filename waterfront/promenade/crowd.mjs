@@ -7,6 +7,7 @@ import {cabThreat} from './reaction.mjs';
 import {MARINA_WALK_WIDTH} from '../curbs.mjs';
 import {jogSteer,jogCarry} from './runners/gait.mjs';
 import {wayAround,clearance} from './walk-around.mjs';
+import {standHeld} from '../small-talk/hold.mjs';
 import {TUMBLE,bodyGround,clearOfCar,knockOver,leapAway,stepAside,stepTumble} from './tumble.mjs';
 import {noticeFastCar,noticeLoud,stepThrill} from './thrills.mjs';
 // The promenade's people, as a deterministic simulation stepped at the game's DT. No three.js,
@@ -709,6 +710,7 @@ function stepPerson(state,w,v,car,cells,others,player){
     turnToward(w,Math.atan2(car.x-w.x,w.z-car.z),2.5);
     return;
   }
+  if(standHeld(state.talk,w,DT)){w.groundSpeed=0;return;} // (they talk with the player on foot: small-talk/)
   if(w.thrill&&stepThrill(state,w,car,track,turnToward,ACCEL)){place(state,w);return;}
   switch(w.mode){
     case 'talk':{

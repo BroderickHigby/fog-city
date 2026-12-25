@@ -261,6 +261,8 @@ import { southWalks } from './promenade/places.mjs';
 import { createPromenade, loadPromenadeAssets } from './promenade/index.js';
 import { createCrowdRobots, createGunplay } from './robot-uprising/index.js';
 import { createStreetSpots } from './robot-uprising/street-spots.mjs';
+import { createSmallTalk } from './small-talk/index.js';
+import { company as bathsCompany } from './sutro-baths/company.mjs';
 import { ferryStallContacts } from './promenade/ferry-stalls.js';
 import { MAIN_STREETS } from './promenade/main-streets.mjs';
 import { createNeighborhoodWalkers } from './promenade/neighborhood-walks.mjs';
@@ -1178,6 +1180,12 @@ async function start() {
   const foot = (...names) => names.some((key) => keys.has(key));
   let race = null; // Race Dax (waterfront/race), made once the taximeter is there
   let ghosts = null; // Ghost races (waterfront/ghost), made with the race
+  let smallTalk = null, residents = []; // People to talk to (waterfront/small-talk), and the walkers of the other streets in the last step
+  /** Only on foot with free hands: never in a race or its grid, a mission, a run of the menu, on the skateboard or with a gun up. */
+  const mayTalk = () => Boolean(walking.player) && mode === 'driver' && $('options').hidden && !walking.busy && !walking.riding && !doorWalk && !doorBusy() && !staged && !race.locked() && !race.racing()
+    && !multiplayer?.racing() && !gunplay?.armed && !['mission-live', 'pg-live', 'mixer-held'].some((c) => document.body.classList.contains(c));
+  /** The talk key: true when it was used for a person (otherwise the key does what it always did). */
+  const requestTalk = () => mayTalk() && Boolean(smallTalk?.press());
   let gunplay = null; // Guns and robots (waterfront/robot-uprising), made with the race
   let bumps = null; // The bump meter of a taxi ride (waterfront/bumps)
   let rockets = null; // Rockets in races and the wreck physics (waterfront/race/rockets), made with the race; ?rockets=0 turns them off
@@ -1911,6 +1919,7 @@ async function start() {
   }
   $('walk').onclick = useKey;
   $('touch-interact').onclick = () => { if (actPrompt.action) useKey(); };
+  $('touch-talk').onclick = requestTalk;
   const perf = params.has('perf') ? $('perf') : null;
   if (perf) perf.hidden = false;
   function applyWeather(instant = false) {
@@ -2342,6 +2351,14 @@ async function start() {
     footRoot: () => walking.root(), driverRoot: () => (riding?.view ?? cab).occupants.driverBody?.()?.root ?? null, warmGroups: () => promenade.bodyGroups(),
     rumble: () => { if (gamepadDriving || currentPad()) currentPad()?.vibrationActuator?.playEffect?.('dual-rumble', { duration: 160, strongMagnitude: .8, weakMagnitude: .4 })?.catch?.(() => {}); },
     sound: () => (audioContext ? { ctx: audioContext, bus, audible: () => !muted } : null) });
+  // People the player on foot can talk to (waterfront/small-talk): E, X on a controller, Talk on a phone; ?talk=0 turns it off.
+  if (promenade && params.get('talk') !== '0') {
+    smallTalk = createSmallTalk({ parent: $('hud'), camera, taken: (id) => gunplay?.taken(id) ?? false,
+      sources: { walkers: () => [promenade.state.people, residents], standing: (x, z, r) => parkLifeCode ? window.__parkLife?.membersNear(x, z, r) ?? [] : [], visitors: () => bathsCompany.people },
+      heightOf: (w) => promenade.state.surface(w.x, w.z, w.base),
+      clear: (a, b) => { const y = Math.min(a.y, b.y ?? a.y); return !segmentBlocked(footWorld, a.x, a.z, b.x, b.z, { bottom: y + .9, top: y + 1.5 }); } });
+    promenade.state.talk = bathsCompany.hold = smallTalk.hold;
+  }
   const profile = attachProfile({ race, ghosts }); // (its board client also takes the Presidio run's loop time: sticky/presidio-run.mjs)
   /** Why no race can start now, or null. */
   const streetBlocked = () => fareTarget(fare) || lettingRiderOut() ? 'fare'
@@ -2751,7 +2768,7 @@ async function start() {
     if (k === 'x' && (gunplay?.armed || gunplay?.low)) { event.preventDefault(); keys.add('x'); }
     if (k === 'x' && rockets && race.racing() && !walking.player && rockets.armed()) { event.preventDefault(); rockets.trigger(); }
     if (k === 'g') { event.preventDefault(); requestGrab(); }
-    if (k === 'e') { event.preventDefault(); riderKeyDown = true; if (race.locked() && !walking.player || !driveKey()) requestRider(true); }
+    if (k === 'e') { event.preventDefault(); if (!requestTalk()) { riderKeyDown = true; if (race.locked() && !walking.player || !driveKey()) requestRider(true); } }
     if (k === 'r' && gunplay?.reload()) return; // (with the ray gun out R changes its drum)
     if (k === 'r') recover();
     if (k === 't' && !walking.player) race.start(car, raceStartBlocked());
@@ -2916,7 +2933,7 @@ async function start() {
     if (grabPad && !grabPadHeld) requestGrab();
     grabPadHeld = grabPad;
     const farePad = !!pad?.buttons[PAD.x]?.pressed;
-    if (farePad && !farePadHeld && !gunplay?.armed) requestRider(); // (with a gun out X is the gun's)
+    if (farePad && !farePadHeld && !gunplay?.armed && !requestTalk()) requestRider(); // (with a gun out X is the gun's)
     farePadHeld = farePad;
     if (mode === 'driver' && canRequestRider()) {
       if (Math.abs(car.speed) > 2.2) pullOverArmed = true;
@@ -3173,7 +3190,8 @@ async function start() {
     const doorwayUsers=[walking.player, promenade?.state.passenger?.visible ? promenade.state.passenger : null];
     pier39.shopDoors.step(DT,doorwayUsers);
     restaurant.step(DT,doorwayUsers);
-    const residents=neighborhoodWalkers?.step(walking.player ?? car,car,walking.player,DT) ?? [];
+    smallTalk?.step(DT, mayTalk() ? walking.player : null);
+    residents=neighborhoodWalkers?.step(walking.player ?? car,car,walking.player,DT,smallTalk?.hold) ?? [];
     guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people(),missions()?.people?.() ?? []);
     // While the player drives a sports car the fare's rider holds still and the fare is frozen;
     // on foot its clock pauses.
@@ -3394,6 +3412,7 @@ async function start() {
     // What Space does on foot right now (jump on, jump down, climb up, let go), above the F prompt.
     const moves = walking.player && !busy ? walking.prompt() : { jump: '', grab: '' };
     movePromptLabel = inHand([moves.jump, moves.grab].filter(Boolean).join('   '));
+    { const words = smallTalk?.button() ?? '', b = $('touch-talk'); if (b.hidden === Boolean(words)) b.hidden = !words; if (words && b.textContent !== words) b.textContent = words; }
     movePromptView.hidden = !movePromptLabel;
     if (movePromptView.textContent !== movePromptLabel) movePromptView.textContent = movePromptLabel;
     const button = $('walk');
@@ -3548,7 +3567,7 @@ async function start() {
     groundCover.update(sceneryViewer,camera.position.y);
     goldenGatePark.update(camera.position);
     presidioForest.update(camera.position);
-    parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, knocks, promenade, sidewalk });
+    parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, knocks, promenade, sidewalk, talk: smallTalk?.hold });
     alamoSquare?.update();
     spill.update();
     wrecks.frame();
@@ -3609,6 +3628,7 @@ async function start() {
     scene.environmentIntensity = T.MathUtils.damp(scene.environmentIntensity, reflectionIntensity, 2.4, dt);
     const ownGoal = globalThis.__fogPlayground?.goal() ?? null; // (the point the player set on the map, while it leads)
     markers(fare, fareTarget(fare), seconds, car, !ownGoal);
+    smallTalk?.draw();
     promenade?.draw(rendered.car,dt,camera,guests,readyPeople && mode==='intro' && cityReady);
     // Street conversations belong to the walk. Never load clips for the grid or the race.
     const listen = onFootNow && mode === 'driver' && !muted && !document.hidden && $('options').hidden
@@ -3889,6 +3909,7 @@ async function start() {
       trainer: Object.freeze({ simulate: (next) => trainer.simulate(next), info: () => trainer.info() }),
       // (rockets in races: what they did, and the fire button for a test)
       // (guns and robots: what is going on, the keys, a shot, and where the sight points)
+      talk: Object.freeze({ info: () => smallTalk?.info() ?? null, press: requestTalk }),
       guns: Object.freeze({ info: () => gunplay?.info() ?? null, people: () => gunplay?.test.people() ?? [], lookAt: (x, y, z) => gunplay?.test.lookAt(x, y, z), key: (k) => gunplay?.key(String(k)) ?? false, fire: () => gunplay?.test.fire(), aim: (yaw, pitch = 0) => gunplay?.test.aim(yaw, pitch), hurt: (n) => gunplay?.test.hurt(n), move: (id, x, z) => gunplay?.test.move(id, x, z), part: (id, part) => gunplay?.test.part(id, part), night: (s) => gunplay?.test.night(s) ?? false,
         robots: () => (gunplay ? [...gunplay.test.state.robots.values()].map((r) => ({ id: r.id, x: r.x, y: r.y, z: r.z, phase: r.phase, morph: r.morph, hp: r.hp, lost: r.lost, fire: r.fire })) : []) }),
       rockets: Object.freeze({ info: () => rockets?.info() ?? null, fire: () => rockets?.trigger() }),

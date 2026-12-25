@@ -6,6 +6,8 @@ import { bodyDims, solvePose } from '../park-life/rig.mjs';
 import { walk, stand, side } from '../park-life/moves.mjs';
 import { X,Y,Z,CLIFF,cliffPoint,cliffFloor,sutroFloor } from './site.mjs';
 import { painted } from './craft.js';
+import { company } from './company.mjs';
+import { isHeld, turned } from '../small-talk/hold.mjs';
 
 // Pairs of endpoints in local metres. Separate passing lanes stay off the
 // ironwork, the lips of the plunge tanks and the player's starting line.
@@ -55,6 +57,8 @@ export function stroll(t,length,speed,pause) {
   return {distance:n%2?length-d:d, metres:n*length+d, k, turn:(n%2+f*f*(3-2*f))*Math.PI};
 }
 
+const angle=a=>Math.atan2(Math.sin(a),Math.cos(a));
+
 export function visitors(root,ground,low, startEye) {
   const rangeSquared=sightRange(low)**2;
   const cast=visitorPaths.map(([a,b],i)=>{
@@ -90,12 +94,17 @@ export function visitors(root,ground,low, startEye) {
   let last=0;
   return (people,t,eye)=>{
     shade.count=0;
+    company.people=[];
+    const dt=Math.max(0,Math.min(.1,t-last));
     near.begin();
     const visible=[];
     for(const [i,p] of cast.entries()){
       if(low && i%3===2) continue;
       let [x,z]=p.a, heading=p.heading, pose;
-      const time=t+i*23.7, d=p.d;
+      // Somebody who talks with the player stands still: their own time waits for them.
+      const id='baths:'+i, held=isHeld(company.hold,id);
+      if(held) p.late=(p.late??0)+dt;
+      const time=t+i*23.7-(p.late??0), d=p.d;
       if(p.length){
         const {distance,k,metres,turn}=stroll(time,p.length,.91+(i%5)*.107,2.3+(i%4)*.55);
         x+=p.dx*distance/p.length;z+=p.dz*distance/p.length;
@@ -108,10 +117,18 @@ export function visitors(root,ground,low, startEye) {
           handR:side(1,.09,-.46+.29*wave,-.15-.23*wave)});
       }
       const wx=X+x,wz=Z+z;
+      // (off: how far they have turned from their own way, and back to it when the talk is over)
+      if(held){
+        p.off=angle(turned(company.hold,wx,wz,heading+(p.off??0),dt)-heading);
+        const talking=company.hold.speaking;
+        pose=stand(d,{hNod:talking?.06*Math.sin(t*5):0,handR:side(1,.09,talking?-.3+.12*Math.sin(t*6):-.46,talking?-.3:-.05)});
+      }else if(p.off) p.off=Math.abs(p.off)<4*dt?0:p.off-Math.sign(p.off)*4*dt;
+      heading+=p.off??0;
       if((wx-eye.x)**2+(wz-eye.z)**2>rangeSquared) continue;
       const deck=cliffFloor(wx,wz)??sutroFloor(wx,wz);
       const y=(deck??ground(wx,wz))-Y;
-      pose.hTurn=.38*Math.sin(time*.81);
+      if(!held) pose.hTurn=.38*Math.sin(time*.81);
+      company.people.push({id,x:wx,y:y+Y,z:wz,kind:cliffFloor(wx,wz)==null?'baths':'cliff'});
       visible.push({m:p,pose,wx:x,wy:y,wz:z,wh:heading,
         dist:Math.hypot(wx-eye.x,y+Y-eye.y,wz-eye.z)});
       // The promenade slopes toward the hotel. Fit both axes of the
