@@ -10,6 +10,7 @@ import { roadHalfWidth } from '../../src/render/roads.ts';
 import { placeGroups } from '../park-life/places.mjs';
 import { TOWN } from '../park-life/town-places.mjs';
 import { castGroup, ACTIVITIES } from '../park-life/activities.mjs';
+import { createTrackLine } from '../embarcadero/track-line.mjs';
 import { STYLES, bandsOf, createLiveMix, createStartle } from './bands.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url)), json = (f) => JSON.parse(read(f));
@@ -100,6 +101,15 @@ test('nothing stands on the road: every act keeps 0.4 m of sidewalk to every str
       assert.ok(Math.hypot(ax + dx * k - g.x, az + dz * k - g.z) - half > g.radius + 0.39, `${g.activity} at ${g.x}, ${g.z} is on ${e.name}`);
     }
   }
+});
+
+test('nobody stands on the streetcar bed or the median beside it, up to Pier 35', () => {
+  const bed = createTrackLine(roads), wrong = [];
+  for (const g of acts) {
+    const at = bed.local(g.x, g.z);
+    if (at && at.d > -g.radius && at.d < at.station.width + g.radius) wrong.push(`${g.activity} at ${g.x}, ${g.z}`);
+  }
+  assert.deepEqual(wrong, []);
 });
 
 test('every band has its tune on file, small enough: all of them under 1.2 MB, and one step costs next to nothing', () => {

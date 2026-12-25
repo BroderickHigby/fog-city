@@ -1,13 +1,14 @@
 // Finds places for the street acts (street-acts.mjs) along the ten-minute drive and writes street-acts.json:
 //   node waterfront/park-life/place-street-acts.mjs
 // A place is a circle of open, level ground beside the sidewalk: clear of buildings, water, roads, street props, the
-// farmers market, the groups of places.mjs and the Marina's trail. Run it again when the route or the street data changes.
+// streetcar bed and its median, the farmers market, the groups of places.mjs and the Marina's trail. Run it again when the route or the street data changes.
 import fs from 'node:fs';
 import { prepareWorld } from '../world.mjs';
 import { makeFrame, framePoint, solidAt, STRIP_WIDTH } from '../promenade/places.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
 import { propsFromStreetDetail, propsNear } from '../../src/sim/props.ts';
 import { buildAlignment, pathAt } from '../streetcar/alignment.mjs';
+import { createTrackLine } from '../embarcadero/track-line.mjs';
 import { roadHalfWidth } from '../../src/render/roads.ts';
 import { ACTIVITIES } from './activities.mjs';
 import { STYLES, PARK_STYLES } from '../street-music/bands.mjs';
@@ -35,6 +36,9 @@ const FIRST_IN_FILE = 20;
 // The streetcar's rails (streetcar/), with a car's half width and a step to spare
 const rails = buildAlignment(roads, json('muni.json'), (x, z) => meshGroundHeight(world, x, z)).tracks.map((t) => ({ half: 2.2,
   points: Array.from({ length: Math.ceil(t.path.length / 3) + 1 }, (_, i) => pathAt(t.path, Math.min(t.path.length, i * 3))) }));
+// The bed goes on in the median north of the streetcars' own rails, to Pier 35: nobody stands on it or beside it there.
+const bed = createTrackLine(roads);
+const onMedian = (x, z, r) => { const at = bed.local(x, z); return !!at && at.d > -r && at.d < at.station.width + r; };
 // (the game moves some streets a little: keep clear of them as surveyed and as drawn)
 const lines = [...rails, ...[...roads.edges, ...json('roads.json').edges].filter((e) => !e.tunnel).map((e) => ({ points: e.points, half: roadHalfWidth(e) }))];
 const trail = makeMarinaTrail(route, roads);
@@ -55,6 +59,7 @@ const out = [], frames = { 1: makeFrame(route, 20, 6990, 1), '-1': makeFrame(rou
 
 function open(x, z, r, apart = 2) {
   const g = meshGroundHeight(world, x, z);
+  if (onMedian(x, z, r)) return false;
   if (lineGap(lines, x, z) < r + 0.4 || lineGap(trails, x, z) < r) return false;
   for (let a = 0; a < 16; a++) for (const k of [0.45, 0.75, 1]) {
     const px = x + Math.cos(a * Math.PI / 8) * r * k, pz = z + Math.sin(a * Math.PI / 8) * r * k;
