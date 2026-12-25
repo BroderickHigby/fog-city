@@ -707,9 +707,8 @@ async function start() {
     pier19ArchFloor(x,z,terrainGround) ?? pier19Floor(x,z,terrainGround) ??
     gableFloor(x,z,terrainGround) ?? pier17Floor(x,z,terrainGround) ??
     northApronFloor(x,z,terrainGround) ?? gateFloor(x,z,terrainGround) ??
-    pierFifteenFloor(x,z) ?? northFloor(x,z);
-  const highwayMedian = medianContact();
     pierFifteenFloor(x,z) ?? northFloor(x,z) ?? fortMasonYard.edge(x,z) ?? peacePlazaTop(x,z);
+  const highwayMedian = medianContact();
   const tireHeight = (x, z) => {
     const apron = forecourt.tireHeight(x, z);
     if (apron != null) return apron;
