@@ -53,6 +53,8 @@ const CSS = `
 #mission-result .stars{display:flex;justify-content:center;gap:8px;margin:10px 0 2px}#mission-result .stars i{width:46px;height:46px;color:#39434d}#mission-result .stars i.on{color:#ffd23c;animation:mission-pop .5s cubic-bezier(.2,1.6,.4,1) backwards;filter:drop-shadow(0 3px 8px rgba(255,190,40,.5))}
 #mission-result .pay{font:900 34px/1.1 system-ui;color:#8df0b0;font-variant-numeric:tabular-nums}
 #mission-result p{margin:4px 0 0;color:#cfd8dc}
+#mission-result p.dax{color:#ff7cbf;font:italic 700 18px/1.25 system-ui}
+#mission-result .steps{display:flex;justify-content:center;gap:7px;margin-top:12px}#mission-result .steps i{width:11px;height:11px;border-radius:50%;background:#39434d}#mission-result .steps i.done{background:#8df0b0}#mission-result .steps i.next{background:var(--n,#f7c774);box-shadow:0 0 0 3px rgba(255,255,255,.18)}
 #mission-result .row{display:grid;grid-template-columns:1fr 1.5fr;gap:10px;margin-top:16px}#mission-result .row.one{grid-template-columns:1fr}
 #mission-result .row button{min-height:52px;padding:6px 12px;border-radius:14px;border:2px solid #46525d;background:#232d37;color:#fff;font:800 17px/1.15 system-ui;cursor:pointer}
 #mission-result .row button:is(:hover,:focus-visible){border-color:#fff;outline:0}
@@ -134,11 +136,11 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
   function dress(r) { row = r; for (const n of [layer, card, sheet]) n.style.setProperty('--k', r.color); face.innerHTML = iconSvg(r.icon); stop.setAttribute('aria-keyshortcuts', r.guns ? 'E' : 'X'); held = null; }
   const api = {
     // ---------------------------------------------------------------- what run.mjs calls
-    card(r) {
+    card(r, why = null) {
       dress(r); api.offer(null);
       body.remove('mission-paid', 'mission-hot'); bar.classList.remove('hot'); body.add('mission-live', 'mission-' + r.id);
       sheet.hidden = true; layer.hidden = false; box.hidden = true; arrow.hidden = true; to = null; bar.hidden = true; signs.replaceChildren(); sign = []; write(live, '');
-      write(order, r.goal); card.replaceChildren(icon(r.icon), el('div', null, el('small', { text: r.name }), order));
+      write(order, r.goal); card.replaceChildren(icon(r.icon), el('div', null, el('small', { text: why ?? r.name }), order));
       card.hidden = false;
       card.animate([{ opacity: 0, transform: 'translate(-50%,-50%) scale(.6)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1.05)', offset: 0.6 }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)' }], { duration: 320, easing: 'ease-out' });
     },
@@ -162,20 +164,22 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
     flash: (text, seconds, color) => say(text, seconds, color),
     /** (How it ended, above what there is to see.) */
     over(out) { say(out.title, 1.5, out.won ? '#8df0b0' : '#ff8a7a', true); arrow.hidden = true; to = null; },
-    /** `more`: { next: the row that "Next" starts, best } */
-    result(r, out, { next = null, best = false } = {}) {
+    /** `more`: { next: the row that "Next" starts, best, dax: what he says about it, on: the story goes on also when it was lost, steps: its chapters } */
+    result(r, out, { next = null, best = false, dax = null, on = false, steps = [] } = {}) {
+      const ahead = Boolean(next) && (out.won || on);
       layer.hidden = true; body.remove('mission-hot'); bar.classList.remove('hot'); body.add('mission-paid');
       const button = (text, fn, className = '') => el('button', { type: 'button', class: className, text, on: { click: fn } });
-      const retry = button(next && out.won ? 'Again' : 'Retry', () => act.retry(), out.won ? '' : 'main'), go = next && button('Next: ' + next.name, () => act.next(), out.won ? 'main' : '');
+      const retry = button(next && out.won ? 'Again' : 'Retry', () => act.retry(), ahead || out.won ? '' : 'main'), go = next && button('Next: ' + next.name, () => act.next(), ahead ? 'main' : '');
       buttons = { retry, next: go };
-      sheet.style.setProperty('--n', next && out.won ? next.color : '#f7c774');
+      sheet.style.setProperty('--n', ahead ? next.color : '#f7c774');
       const stars = [1, 2, 3].map((n) => { const s = drawing(STAR, n <= out.stars ? 'on' : ''); s.style.animationDelay = 0.12 + n * 0.16 + 's'; return s; });
       sheet.replaceChildren(...[
         el('button', { type: 'button', class: 'x', text: '×', title: 'Drive on', attrs: { 'aria-label': 'Drive on' }, on: { click: () => act.close() } }),
         el('h2', { text: out.title }),
         out.won ? el('div', { class: 'stars', attrs: { role: 'img', 'aria-label': out.stars + ' of 3 stars' } }, ...stars) : null,
         out.cents ? el('div', { class: 'pay', text: '+' + money(out.cents) }) : null,
-        ...[best ? 'Your best yet' : null, ...out.lines].filter(Boolean).slice(0, 3).map((t) => el('p', { text: t })),
+        ...(dax ? [el('p', { class: 'dax', text: '“' + dax + '”' })] : [best ? 'Your best yet' : null, ...out.lines].filter(Boolean).slice(0, 3).map((t) => el('p', { text: t }))),
+        steps.length ? el('div', { class: 'steps', attrs: { 'aria-label': 'Story: ' + steps.filter((s) => s === 'done').length + ' of ' + steps.length } }, ...steps.map((s) => el('i', { class: s }))) : null,
         el('div', { class: go ? 'row' : 'row one' }, retry, go),
       ].filter(Boolean));
       sheet.hidden = false;

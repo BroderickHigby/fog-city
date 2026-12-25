@@ -7,7 +7,8 @@
 //   - nothing new starts: no gig line, rider's request, happening, regular or lost item. Of the modules' frames only
 //     those in RUNS_QUIET run: they count (streets driven) or hold (the sounds: a held cue drops in time), or only
 //     animate what is hidden (the career's chip), or are asked for by the ten-minute loop itself (a mission right after
-//     its race: missions/ offers and starts nothing on its own in the quiet), or are the end of its race (finish/);
+//     its race: missions/ offers and starts nothing on its own in the quiet), or are the end of its race (finish/),
+//     or only speak (voices);
 //   - what the race and the fare earned is kept (XP, a rank, a gig paid), and told in one short note once the card has
 //     closed (createHeldNotes).
 // A player who leaves the loop (an unfinished race, free roam) leaves these classes too, and the loops start then.
@@ -21,7 +22,7 @@
 /** The body classes under which the loops say nothing and start nothing. */
 export const QUIET_CLASSES = Object.freeze(['loop-hud', 'sticky-run-card', 'loop-again']);
 /** The modules whose frame runs in the quiet (loops/index.js MODULES ids). */
-export const RUNS_QUIET = Object.freeze(['career', 'streets', 'sounds', 'missions', 'finish']);
+export const RUNS_QUIET = Object.freeze(['career', 'streets', 'sounds', 'missions', 'finish', 'voices']);
 /**
  * Does this module's frame run now? In the quiet only those of RUNS_QUIET do, and each other module once more as the
  * quiet starts (`awake`: its last frame was outside the quiet): in that frame nothing is free and the HUD is held, so
