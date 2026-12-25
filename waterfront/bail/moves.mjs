@@ -1,6 +1,6 @@
 // How a driver gets out of a car that moves, as a stunt performer does it: a hand on the door's top, the feet up under the
-// body, over the side, a push off the door, the arms in and the back to the way ahead, down on the back of the shoulder, over
-// and over like a log, and up again by hands and knees. The key poses here, and the muscles of the falling body between them
+// body, over the side, a push off the door, the knees up and the arms ahead, down on the shoulder, over and over with the back
+// round while the arms and legs are thrown out and drawn in again, and up by hands and knees. The key poses here, and the muscles of the falling body between them
 // (ragdoll.mjs gives it weight and the street). Pure.
 import { BODY, J, JOINTS, add, bend, cross, dot, len, mix, sub, turn, unit } from './points.mjs';
 
@@ -146,13 +146,37 @@ const shape = (elbow, hand, knee, ankle, chin = 0) => {
   return P;
 };
 export const SHAPES = Object.freeze({
-  // the fists under the chin, the elbows in, the legs together: it rolls
-  log: shape([0.17, 0.29, 0.1], [0.06, 0.5, 0.2], [0.09, -0.33, 0.22], [0.08, -0.7, 0.05], 0.09),
-  // the arms and legs go out and stop the roll
-  loose: shape([0.42, 0.42, 0.08], [0.6, 0.6, 0.2], [0.17, -0.36, 0.14], [0.23, -0.74, 0.04], 0.05),
+  // small: the knees to the chest, the arms round the head
+  tuck: shape([0.24, 0.36, 0.2], [0.08, 0.5, 0.36], [0.15, 0.1, 0.37], [0.13, -0.26, 0.22], 0.13),
+  // thrown out: the arms and legs go wide, never quite straight
+  open: shape([0.44, 0.5, 0.1], [0.66, 0.62, 0.2], [0.2, -0.32, 0.2], [0.3, -0.67, 0.02], 0.02),
+  // out of the car: the knees up under it, the arms ahead to meet the street
+  reach: shape([0.34, 0.62, 0.22], [0.26, 0.78, 0.42], [0.15, -0.1, 0.38], [0.15, -0.44, 0.17], 0.07),
   // on the way down from high up: the knees up, the arms wide for balance
   fly: shape([0.45, 0.62, 0.02], [0.66, 0.78, 0.12], [0.16, -0.2, 0.33], [0.17, -0.55, 0.13], 0.05),
+  // at rest: one knee drawn up to the side, one arm over the head
+  rest: shape([0.42, 0.42, 0.08], [0.6, 0.6, 0.2], [0.2, -0.3, 0.2], [0.24, -0.66, 0.06], 0.05).map((q, i) => (i === J.knL ? [-0.36, -0.12, 0.2] : i === J.anL ? [-0.24, -0.46, 0.08] : i === J.elR ? [0.38, 0.76, 0.06] : i === J.haR ? [0.3, 0.98, 0.16] : q)),
 });
+/** When in a turn each limb is out the farthest (radians): the left arm, the right arm, the left leg, the right leg. No two at once. */
+const THROWN = Object.freeze([0.4, 2.7, 4.4, 5.6]);
+/** The shape of a body that rolls, by how far round it is (`at`, radians) and how much its limbs are thrown out (`wide`, 0 to 1). */
+export function rolling(at, wide = 1) {
+  const P = SHAPES.tuck.map((q) => [...q]);
+  [J.elL, J.elR, J.knL, J.knR].forEach((j, i) => {
+    const out = (0.5 + 0.5 * Math.cos(at - THROWN[i])) * wide;
+    for (const k of [j, j + 1]) P[k] = mix(SHAPES.tuck[k], SHAPES.open[k], out);
+  });
+  return P;
+}
+/** The shape `P` of a body in the air, `left` s before it lands: the legs run and the arms swing, against each other. */
+export function running(P, left) {
+  const to = P.map((q) => [...q]), swing = Math.sin(left * 9) * Math.min(1, left * 4);
+  for (const [j, k] of [[J.knL, 1], [J.knR, -1], [J.elR, 0.6], [J.elL, -0.6]]) {
+    const u = swing * k;
+    to[j][1] += u * 0.16; to[j][2] -= Math.abs(u) * 0.06; to[j + 1][1] += u * 0.26; to[j + 1][2] -= u * 0.2;
+  }
+  return to;
+}
 const WEIGHT = Object.freeze([4, 5, 7, 7, 9, 9, 2, 1.2, 2, 1.2, 5, 2.5, 5, 2.5]), ALL = WEIGHT.reduce((a, b) => a + b, 0);
 export const middle = (P) => P.reduce((m, p, i) => add(m, p, WEIGHT[i] / ALL), [0, 0, 0]);
 
@@ -170,11 +194,11 @@ function turnOf(p, by, m) {
 /**
  * One step of the muscles, before the bones are held (ragdoll.mjs calls it): the body pulls itself to `shape` with the
  * strength `k`, and turns as `turns` ask ([{ axis, rate (rad/s), gain }]). Neither moves its middle. `give`: the share of a
- * bounce that the body takes up.
+ * bounce that the body takes up. `limp`: joints that only their weight moves.
  */
-export function pull(p, was, { shape: want, k, turns = [], give = 0 }, dt) {
+export function pull(p, was, { shape: want, k, turns = [], give = 0, limp = [] }, dt) {
   const T = trunkOf(p), m = middle(p), rest = middle(want), O = { ...T, o: [0, 0, 0] };
-  const by = p.map((q, i) => sub(add(m, outOf(O, sub(want[i], rest))), q).map((d) => d * k));
+  const by = p.map((q, i) => sub(add(m, outOf(O, sub(want[i], rest))), q).map((d) => (limp.includes(i) ? 0 : d * k)));
   // (a limb that swings one way turns the rest the other way: muscles alone never spin a body)
   const spin = turnOf(p, by, m);
   for (let i = 0; i < JOINTS; i++) { const d = sub(by[i], cross(spin, sub(p[i], m))); for (let a = 0; a < 3; a++) { p[i][a] += d[a]; was[i][a] += d[a] * 0.5; } }
@@ -188,18 +212,24 @@ export function pull(p, was, { shape: want, k, turns = [], give = 0 }, dt) {
   const up = mv[1] / dt - 1;
   if (give && up > 0) for (const q of was) q[1] += up * give * dt;
 }
-const UP = [0, 1, 0];
-/** What the muscles do now: `v` (the velocity), high (m over the street), down (it has touched), left (s until it lands, about), slow (0 to 1: the roll runs out). */
-export function muscles(P, v, { high, down, left, slow }) {
+const UP = [0, 1, 0], ARMS = [J.elL, J.haL, J.elR, J.haR];
+/** How round the back is (radians) in the pose P: with the knees drawn up, and flat again as the chest comes down on the street. */
+export function curlOf(P) {
+  const T = trunkOf(P), up = (hip, knee) => dot(unit(sub(P[J[knee]], P[J[hip]])), T.s);
+  return 0.75 * clamp(0.75 + (up('hipL', 'knL') + up('hipR', 'knR')) / 2) * clamp(1 + T.f[1] * 1.2);
+}
+/** What the muscles do now: `v` (the velocity), high (m over the street), down (it has touched), left (s until it lands, about). */
+export function muscles(P, v, { high, down, left }) {
   const T = trunkOf(P), speed = Math.hypot(v[0], v[2]), way = speed > 0.3 ? [v[0] / speed, 0, v[2] / speed] : [0, 0, 0];
-  if (!down && left > 0.42) return { shape: SHAPES.fly, k: 0.05 };
+  if (!down && left > 0.42) return { shape: running(SHAPES.fly, left), k: 0.06 };
   const across = dot(cross(way, UP), T.s) < 0 ? 1 : -1; // (rolling on: the top of the body goes ahead)
-  const off = dot(T.s, way), side = dot(cross(UP, T.s), way) < 0 ? -1 : 1, square = { axis: UP, rate: -off * side * 5, gain: down ? 0.12 : 0.04 };
-  if (!down) return { shape: SHAPES.log, k: 0.09, turns: [{ axis: T.s, rate: across * 4, gain: 0.1 }, square] };
-  if (speed > 2.2 && high < 0.9) return { shape: SHAPES.log, k: 0.1 - 0.05 * slow, turns: [{ axis: T.s, rate: across * Math.min(13, speed / 0.26), gain: 0.09 }, square], give: 0.12 };
-  // The last turn ends on the chest.
+  const off = dot(T.s, way), side = dot(cross(UP, T.s), way) < 0 ? -1 : 1, square = { axis: UP, rate: -off * side * 5, gain: down ? 0.06 : 0.03 };
+  if (!down) return { shape: running(SHAPES.reach, left), k: 0.07, turns: [{ axis: T.s, rate: across * 4, gain: 0.08 }, square] };
+  // (the muscles are slack: the street and the weight of the limbs bend the body as much as they do)
+  if (speed > 1.6 && high < 0.9) return { shape: rolling(Math.atan2(T.f[1], dot(T.f, way)) * across, 1), k: 0.05, turns: [{ axis: T.s, rate: across * Math.min(12, speed / 0.3), gain: 0.09 }, square], give: 0.12 };
+  // The last turn ends on the chest; the arms drop where they are.
   const back = 1 + T.f[1], turn = Math.abs(T.r[1]) > 0.15 ? Math.sign(T.r[1]) : across;
-  return { shape: SHAPES.loose, k: 0.035, turns: high < 0.9 ? [{ axis: T.s, rate: turn * Math.min(5, back * 5), gain: 0.08 }] : [], give: 0.12 };
+  return { shape: SHAPES.rest, k: 0.03, limp: ARMS, turns: high < 0.9 ? [{ axis: T.s, rate: turn * Math.min(5, back * 5), gain: 0.08 }] : [], give: 0.12 };
 }
 
 // ---------------------------------------------------------------- up again
