@@ -50,6 +50,7 @@ import {
 import { clipStripes } from './embarcadero/markings.js';
 import { CURB_BASE_LIFT } from './curbs.mjs';
 import { boardingPose, parkedCarState, stepCurb, wheelSupports, restingSuspension } from './suspension.mjs';
+import { createLiveReflection } from './look/live-reflection.js';
 import { createCab, addReflection, REFLECTION_HDR_URL, SPORTS_RIDES } from './vehicle.js';
 import { setGltfRenderer } from '../src/render/gltf-loader.ts';
 import { impactFeedback } from './gamepad-feedback.mjs';
@@ -447,7 +448,8 @@ async function start() {
   const skyLoad = low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r));
   const worldLoad = loadWorld(fetch, openingPack, extras?.tables, startArea).then(r => (markLoad('got-world'), r));
   const cabLoad = loadCab(openTop, ownRide, openingCab).then(r => (markLoad('got-cab'), r));
-  const reflectionLoad = addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r));
+  const skyMirror = !low && params.get('skyMirror') !== '0';
+  const reflectionLoad = addReflection(renderer, REFLECTION_HDR_URL, skyMirror).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r));
   // The files the city mark needs (the Ferry Building preview, the signal poles, the walkers) are asked for
   // once the player's car and the sky picture are in: the line then carries them while the streets are built
   // (load-time/after-downloads.mjs). The taxi at another start is no single small file: there its load decides.
@@ -520,6 +522,7 @@ async function start() {
   if (env) {
     scene.environment = env.texture;
   }
+  const liveReflection = env?.street ? createLiveReflection(renderer, env) : null;
   const ground = (x, z) => roadGround(world, x, z);
   drawBridgeGates(scene,gates);
   drawPlaza(scene,ground);
@@ -3024,6 +3027,7 @@ async function start() {
     publicArt.update(camera.position,seconds);
     metro.view(camera.position);
     sky.update(dt, camera, seconds);
+    liveReflection?.update(scene.getObjectByName('atmosphere-sky')?.material.uniforms, dt); // (cars and glass mirror this sky)
     scene.environmentIntensity = T.MathUtils.damp(scene.environmentIntensity, reflectionIntensity, 2.4, dt);
     markers(fare, fareTarget(fare), seconds, car);
     promenade?.draw(rendered.car,dt,camera,guests,readyPeople && mode==='intro' && cityReady);

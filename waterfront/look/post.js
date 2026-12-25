@@ -130,6 +130,18 @@ vec3 toDisp(vec3 c) { return pow(max(c, 0.0), vec3(1.0 / 2.2)); }
 ${GATE_FOG_GLSL}
 ${FAR_SHADOW_GLSL}
 ${OPEN_AIR_GLSL}
+// The way a surface faces, from depth. Neighbouring pixels do near by; far off, the steps of a 24-bit depth are
+// as large as the slope between two pixels, and the shade of a far wall broke up into bricks. There it takes
+// pixels three apart: both sides where they lie on one plane, else the nearer one.
+vec3 slope(vec3 P, vec2 to) {
+  vec3 a = viewPosAt(vUv + to) - P, b = P - viewPosAt(vUv - to);
+  if (abs(a.z - b.z) < 0.25 * abs(a.z + b.z) + 0.004 * -P.z) return a + b;
+  return abs(a.z) < abs(b.z) ? a : b;
+}
+vec3 facingAt(vec3 P, vec3 across, vec3 up) {
+  if (P.z > -90.0) return uViewToWorld * normalize(cross(across, up));
+  return uViewToWorld * normalize(cross(slope(P, vec2(3.0 * uTexel.x, 0.0)), slope(P, vec2(0.0, 3.0 * uTexel.y))));
+}
 void main() {
   vec3 c = texture2D(tColor, vUv).rgb;
   if (uFinish.z > 0.0) {
@@ -148,8 +160,9 @@ void main() {
     float dist = -P.z;
     float fog = 1.0 - exp(-pow(uFinish.w * dist, 2.0));
     if (uFinish.x > 0.5) lin *= mix(pow(texture2D(tAo, vUv).r, uFinish.y), 1.0, fog);
-    if (uCast.w > 0.0) lin = castShade(lin, uEye + uViewToWorld * P, uViewToWorld * normalize(cross(across, up)), 1.0 - fog);
-    if (uOpen > 0.0) lin = openShade(lin, texture2D(tAo, vUv).a, uEye + uViewToWorld * P, uViewToWorld * normalize(cross(across, up)), dist);
+    vec3 facing = uCast.w > 0.0 || uOpen > 0.0 ? facingAt(P, across, up) : vec3(0.0, 1.0, 0.0);
+    if (uCast.w > 0.0) lin = castShade(lin, uEye + uViewToWorld * P, facing, 1.0 - fog);
+    if (uOpen > 0.0) lin = openShade(lin, texture2D(tAo, vUv).a, uEye + uViewToWorld * P, facing, dist);
     if (uCloudShade.x > 0.0) {
       // The clouds' shadows cross the city with the wind: a third darker and a little bluer.
       vec2 at = (uEye + uViewToWorld * P).xz / 3400.0 + uCloudShade.yz;
