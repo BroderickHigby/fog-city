@@ -37,23 +37,26 @@ async function drive(page: Page) {
   // place again, so the car never meets the end of the street)
   type Hooks = { advance(ticks: number): void; info(): { car: { x: number; z: number; heading: number } }; placeCar(x: number, z: number, heading: number, offset: number): void };
   const start = await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().car);
-  await page.keyboard.down("w");
   const looks: Record<string, string>[] = [];
-  for (let look = 0; look < 14; look++) {
-    await page.evaluate(({ x, z, heading }) => {
-      const game = (window as unknown as { __waterfront: Hooks }).__waterfront;
-      game.placeCar(x, z, heading, 0);
-      for (let i = 0; i < 3; i++) game.advance(60);
-    }, start);
-    await page.waitForTimeout(400);
-    if (look >= 7) looks.push(await words(page));
+  for (let look = 0; look < 17; look++) {
+    // (setting the car down lets go of its pedals, so the key goes down again after it)
+    await page.keyboard.up("w");
+    await page.evaluate(({ x, z, heading }) => (window as unknown as { __waterfront: Hooks }).__waterfront.placeCar(x, z, heading, 0), start);
+    await page.keyboard.down("w");
+    // (second by second with a drawn frame after each: the screen counts the time at the wheel as it draws)
+    for (let second = 0; second < 3; second++) await page.evaluate(() => new Promise<void>((done) => {
+      (window as unknown as { __waterfront: Hooks }).__waterfront.advance(60);
+      requestAnimationFrame(() => requestAnimationFrame(() => done()));
+    }));
+    await page.waitForTimeout(300);
+    if (look >= 10) looks.push(await words(page));
   }
   await page.keyboard.up("w");
   looks.sort((a, b) => count(a) - count(b));
   const middle = looks[Math.floor(looks.length / 2)]!;
   expect(count(middle), JSON.stringify(looks, null, 1)).toBeLessThanOrEqual(LIMIT);
-  // (it did look at a drive: the speed is there)
-  expect(Object.keys(middle)).toContain("speed");
+  // (it did look at a drive: the car rolls)
+  expect(Number(middle.speed), JSON.stringify(middle)).toBeGreaterThan(5);
 }
 
 test("a computer shows at most twelve words on the road", async ({ page }) => {
