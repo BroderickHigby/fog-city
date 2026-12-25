@@ -51,8 +51,8 @@ export function leavesForRace(v, near, course) {
  * is closed to every car that would come later (traffic.mjs close). In the race only cars the player can not see go
  * (owner, 2026-12-24: "the cars just disappear"): they join the course further off than they are drawn, and leave it there.
  */
-export function clearCourse(traffic, hidden, car, course, { route = course.route, finish = course.finish, all = false } = {}) {
-  const clear = Boolean(course.opening), rule = { start: course.start, finish, north: course.north, clear, keep: course.keepClear };
+export function clearCourse(traffic, hidden, car, course, { route = course.route, finish = course.finish, all = false, keep = course.keepClear } = {}) {
+  const clear = Boolean(course.opening), rule = { start: course.start, finish, north: course.north, clear, keep };
   for (const v of traffic?.vehicles ?? []) {
     if (v.taken || hidden.has(v)) continue;
     const c = v.state;

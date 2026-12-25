@@ -27,7 +27,7 @@ const HZ = 60;
  * boost (whether the test driver spends earned NOS) }. Returns
  * { order ([{ key, name, at (s) | null, best }]), player (its position 1..8), winner, hits, ... }.
  */
-export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1, paceBase = 1, seconds = 420, after = 40, entries = fieldOf(), boost = true, onTick = null, street = null }) {
+export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1, paceBase = 1, seconds = 420, after = 40, entries = fieldOf(), boost = true, onTick = null, street = null, cruise = 60 }) {
   const dt = 1 / HZ, route = course.route, finish = course.finish, gates = course.gates;
   const targetOffset = (s) => route.lane(s) - (route.street(s).oneway ? 1.8 : 2.4);
   const tireHeight = () => 0;
@@ -97,7 +97,7 @@ export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1,
       rc = settleRaceCar(rc); moves = settleMoves(moves); kick = 0; help = createHelp(); graceUntil = tick + RESPAWN.graceTicks; respawns++;
     }
     const pos = route.nearest(car.x, car.z, you.s);
-    const auto = youIn ? { throttle: 0, steer: 0, brake: .6, drift: false, boost: false } : raceAutopilot(route, car, pos, { ...PLAYER_DRIVE, cruise: 60, drift: true, boost,
+    const auto = youIn ? { throttle: 0, steer: 0, brake: .6, drift: false, boost: false } : raceAutopilot(route, car, pos, { ...PLAYER_DRIVE, cruise, drift: true, boost,
       pips: pipsReady(rc.boost), firing: firing(rc.boost), drifting: rc.drift.phase === 'drift' });
     const stepped = stepRaceCar(rc, tune, { drift: Boolean(auto.drift), boost: Boolean(auto.boost), steer: auto.steer, throttle: auto.throttle, brake: auto.brake }, car, dt);
     rc = stepped.raceCar;

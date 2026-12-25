@@ -66,6 +66,7 @@ import { carCircles, makeCar } from '../../src/sim/car.ts';
 // (the race's story: Dax's voice, the Presidio chase, traffic on the course: story.js)
 import { createStory } from './story.js';
 import { CONTACT_LINES } from './contact-lines.mjs';
+import { turnsKept } from './meet-traffic.mjs';
 import { clearCourse, yieldToRacers, trafficAhead, courseKeepOut, raceKeepOut, onCourse } from './race-traffic.mjs';
 import { startTumble, TUMBLE } from '../suspension.mjs';
 import { FERRY_START, OPENING_STARTS } from '../sticky/opening-starts.mjs';
@@ -414,8 +415,12 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   }
   // The race corridor is a closed course in M1: traffic cars within 30 m of the route leave the
   // street for the race and come back where they were afterwards.
-  // (race-traffic.mjs: thinned by half, the start and the pinch kept clear; the rest stays in the race)
-  const clearStreet = (car, all = false) => { if (!trailerTraffic) clearCourse(traffic, hidden, car, course, { route, finish, all }); };
+  // (race-traffic.mjs: thinned by half, the start, the pinch and for a big field the sharp turns kept clear; the rest stays in the race)
+  const clearStreet = (car, all = false) => {
+    if (trailerTraffic) return;
+    const keep = entries.length >= CHASE.cars ? [...(course.keepClear ?? []), ...turnsKept(route, course.start, finish)] : course.keepClear;
+    clearCourse(traffic, hidden, car, course, { route, finish, all, keep });
+  };
   function restoreCourse() {
     traffic?.open?.();
     if (traffic?.putBack) traffic.putBack(hidden);
