@@ -38,6 +38,7 @@ import { skyShadeOn } from '../car-finish/sky-shade.mjs';
 import { inClearway, clearwayBox, CLEARWAY_VIEW_M } from '../fare-kerb.mjs';
 import { overlapsVehicleHeight } from '../street-vehicles.mjs';
 import { keepOutLookup } from './keep-out.mjs';
+import { openings } from './openings.mjs';
 import '../marina-boulevard/car-zone.mjs';   // registers the Marina Boulevard real-car zone
 
 /** 3D distances (camera to piece) at which each form shows. */
@@ -316,6 +317,7 @@ export function createStreetLife(parent, options = {}) {
       clearwayLeftOut += all - t.cars.length;
     }
     t.trees = trees;
+    t.openings = null;
     t.planned = true;
     // Obstacles: a 20 m grid of the tile's cars.
     for (const c of t.cars) indexCar(c);
@@ -669,6 +671,28 @@ export function createStreetLife(parent, options = {}) {
         if (cell !== c.cell) { unindexCar(c); indexCar(c); }
         moveDrawn(c);
       }
+    },
+    /**
+     * What a sidewalk garden (sidewalk-gardens/) must know of the houses: the district of a point (undefined while the
+     * table loads), and for a street line a test `(x, z, r)`: does a garage door, a stair or a shop front open there?
+     * That is null while a tile along the line is not planned.
+     */
+    houses: {
+      district: (x, z) => (data.ready ? data.district?.(x, z) ?? null : undefined),
+      doors(points) {
+        const along = new Set();
+        for (let i = 1; i < points.length; i++) {
+          const [ax, az] = points[i - 1], [bx, bz] = points[i], n = Math.ceil(Math.hypot(bx - ax, bz - az) / 100) || 1;
+          for (let k = 0; k <= n; k++) for (const [ox, oz] of [[14, 14], [14, -14], [-14, 14], [-14, -14]]) along.add(`t${Math.floor((ax + (bx - ax) * k / n + ox) / 500)}_${Math.floor((az + (bz - az) * k / n + oz) / 500)}`);
+        }
+        const open = [];
+        for (const id of along) {
+          const t = tiles.get(id);
+          if (!t?.planned) { if (isBare(id)) continue; return null; }
+          open.push(t.openings ??= openings(t.pieces, t.trees));
+        }
+        return (x, z, r) => open.some((o) => o(x, z, r));
+      },
     },
     info() {
       let pieces = 0, cars = 0, trees = 0, planned = 0;

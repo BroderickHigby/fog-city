@@ -31,6 +31,7 @@ import { secondsToGreen, signalAspect } from '../src/sim/traffic-signals.ts';
 import radioCredits from './assets/radio/credits.html?url&no-inline';
 import {BAY_FM_HOSTS, savedBayFmHost} from './radio.js';
 import { createStreetAudio } from './street-audio.js';
+import { propsNear } from '../src/sim/props.ts';
 import { ROOF_STEP_M, circleBlocked, circleBlockedBand, groundWater, meshGroundHeight, segmentBlocked, surfaceHeight } from '../src/sim/world.ts';
 import { carCircles, makeCar, sampleGround, CAR } from '../src/sim/car.ts';
 import { createWaterCrash, crashSpawn, dryCabPose, waterEntry, waterLevel } from './water-crash.mjs';
@@ -191,6 +192,7 @@ function parkLife(...args) {
 import {pierFloor,pierCut} from './harbor-grade/scott-pier.mjs';
 import { createCoastalGround } from './landscape/ground.js';
 import { createCityParks } from './city-parks/index.js';
+import { createSidewalkGardens } from './sidewalk-gardens/index.js';
 import { createPlantedMedians } from './planted-medians/index.js';
 import { createTwinPeaks, RADIO_HOUSE } from './twin-peaks/index.js';
 import { createCoronaHeights } from './corona-heights/index.js';
@@ -837,6 +839,16 @@ async function start() {
   });
   const [city, [trafficView, showParked, promenade]] = await Promise.all([cityLoad, transportViews]);
   groundCover.addCityLawns(city.lawnTest);
+  // Small gardens at the curbs of the home streets; ?gardens=0 leaves the sidewalks bare.
+  const sidewalkGardens = low || params.get('gardens') === '0' ? null : createSidewalkGardens(scene, roads, {
+    stone: (x, z) => curbs.stream.stoneTop(x, z), houses: city.streetLife.houses, things: () => furniture?.items() ?? [],
+    // (the kits' circles are read once for each street side, not at each step along it)
+    clear() {
+      const kits = [streetFurniture, bikeShare, patio].flatMap((layer) => layer?.footprints?.() ?? []);
+      return (x, z, r) => !(circleBlocked(world, x, z, 2) || propsNear(world, x, z, r + 0.9).some((p) => Math.hypot(p.x - x, p.z - z) < r + Math.max(0.3, p.r))
+        || cityLamps?.obstacles({ x, z }, r + 0.3).length || kits.some((f) => Math.hypot(f.x - x, f.z - z) < f.reach + r));
+    },
+  });
   markLoad('city');
   // The first frame's files are in, and the line is idle while the rest of the start is built and the first
   // frame is drawn (2 to 3 s): the rest of the street tiles take the line now (load-time/start-area.mjs).
@@ -2994,6 +3006,7 @@ async function start() {
     groundCover.update(sceneryViewer,camera.position.y);
     cityParks.update(sceneryViewer);
     plantedMedians?.update(sceneryViewer);
+    sidewalkGardens?.update(sceneryViewer);
     twinPeaks.update(sceneryViewer);
     coronaHeights.update(sceneryViewer);
     oceanBeach.update(sceneryViewer);
