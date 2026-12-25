@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { painted } from '../sutro-baths/craft.js';
 import { between, drawParts } from '../interiors/drawn.js';
-import { cutOpening } from '../interiors/opening.js';
+import { cutOpening, cutRoom } from '../interiors/opening.js';
 import { DOOR, FLOOR, LABYRINTH, labyrinthPath } from './plan.mjs';
 import { roomsInSteps } from './shape.mjs';
 
@@ -140,14 +140,18 @@ export const graceLook = {
     model.traverse((o) => { if (o.name === 'cathedral-doors') o.visible = false; });
     // (the shipped shape has a wall and window shapes behind the drawn front)
     cutOpening(model, { by: [-50, -48.5], drop: (lo, hi) => lo[0] > 3.6 && hi[0] < 12.7 && lo[2] > -50 && hi[2] < -48.5 });
+    // (and the walls of its own towers inside, one sees them from the bronze doors)
+    cutRoom(model, [[1.12, .05, -47.25], [15.08, 18, 20]]);
     return this.leaves = doorLeaves();
   },
   load: () => between(everything()),
-  build({ parts, maps }) {
+  build({ parts, maps }, { model }) {
+    const outside = []; // (its towers and transept reach into the chapels: it steps aside while the camera is in)
+    model.traverse((o) => { if (o.isMesh && o.name !== 'cathedral-doors') outside.push(o); });
     const group = new THREE.Group(), night = { value: 0 };
     group.name = 'grace-inside';
     group.add(...drawParts(parts, maps, { name: 'grace-inside', night, exposure: EXPOSURE }));
     for (const { node } of this.leaves) group.add(node);
-    return { group, update({ night: dark }) { night.value = dark; } };
+    return { group, update({ night: dark, within }) { night.value = dark; for (const o of outside) o.visible = !within; } };
   },
 };
