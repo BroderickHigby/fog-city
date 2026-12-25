@@ -33,7 +33,8 @@ page.on('console', (m) => { if (m.type() === 'error' || /\[missions\]/.test(m.te
 const check = (name, ok, detail = '') => { checks.push({ name, ok: Boolean(ok), detail }); log(ok ? 'PASS' : 'FAIL', name, detail); };
 
 // ---------------------------------------------------------------- the game, and the hands on it
-const query = new URLSearchParams({ perf: '1', mute: '1', quality: 'low', analytics: 'off', opening: '0', view: 'marina', weather: 'clear', shaderGate: '0', portrait: '1', events: 'off' });
+// (readyHold: a start, and the picture over a change of place, wait for the streets there as they do for a player; ?perf alone switches that off)
+const query = new URLSearchParams({ perf: '1', readyHold: '1', mute: '1', quality: 'low', analytics: 'off', opening: '0', view: 'marina', weather: 'clear', shaderGate: '0', portrait: '1', events: 'off' });
 await page.goto(base + '/waterfront/?' + query, { waitUntil: 'domcontentloaded' });
 await page.waitForFunction(() => window.__waterfront?.info?.().mode === 'intro', null, { timeout: 600_000 });
 await page.waitForFunction(() => { const b = document.getElementById('drive'); return b && !b.disabled && b.getClientRects().length > 0; }, null, { timeout: 240_000 });
