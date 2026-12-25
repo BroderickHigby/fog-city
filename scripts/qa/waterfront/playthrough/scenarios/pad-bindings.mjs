@@ -152,7 +152,7 @@ export const scenario = {
     if (!street.size) return;
     const [start, choose, close] = ['Open menu', 'Choose', 'Close'].map((a) => handOf(menu.get(a) ?? '')?.[0] ?? null);
 
-    const drive = await s.step(`Choose (${menu.get('Choose')}): "Take the wheel" starts the drive`, async () => {
+    const drive = await s.step(`Choose (${menu.get('Choose')}): "Free drive" starts the drive`, async () => {
       await s.eval(() => document.getElementById('drive').focus());
       await press(s, choose);
       const v = await s.until('the drive to start', (v) => v.mode === 'driver', { sim: 10, wall: 60 });

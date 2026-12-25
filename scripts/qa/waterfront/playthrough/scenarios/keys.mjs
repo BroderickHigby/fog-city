@@ -113,7 +113,7 @@ function sharedShift(start, name) {
     page: PAGE,
     minutes: 40,
     async run(s, { seed = 1 } = {}) {
-      const open = await s.step('Open the game and press Enter on "Take the wheel"', async () => {
+      const open = await s.step('Open the game and press Enter on "Free drive"', async () => {
         const v = await s.boot(scenario.query);
         await keysOn(s, seed === 3 ? 'arrows' : 'wasd');
         if (v.mode === 'intro') {

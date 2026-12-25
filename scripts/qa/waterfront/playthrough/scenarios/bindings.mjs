@@ -62,7 +62,7 @@ export const scenario = {
   page: PAGE,
   minutes: 30,
   async run(s) {
-    const open = await s.step('Open the game and press Enter on "Take the wheel"', async () => {
+    const open = await s.step('Open the game and press Enter on "Free drive"', async () => {
       await s.boot(scenario.query);
       await s.eval(() => document.getElementById('drive')?.focus());
       await tapKey(s, 'Enter');
@@ -271,8 +271,9 @@ export const scenario = {
     });
 
     await s.step('Shift is the boost, and W still drives after all of it', async () => {
-      // (from 60 mph on the straight road, W alone and then W with Shift. The page's clock stands until the keys are down)
-      const from = 60 / MPH, home = (await look(s)).car;
+      // (from 100 mph on the straight road, where the gas alone has little left: W, and then W with Shift. The page's
+      // clock stands until the keys are down)
+      const from = 100 / MPH, home = (await look(s)).car;
       const place = async (at, speed) => {
         await s.quiet('moved', 3);
         if (!await s.eval(({ at, speed }) => window.__waterfront.placeCar(at.x, at.z, at.heading, speed), { at, speed })) throw new StepFailed('The game did not take the car to the road', { at });
@@ -286,13 +287,13 @@ export const scenario = {
         try { await s.pass(1.5); return +(((await look(s)).car.speed - from) * MPH).toFixed(1); }
         finally { for (const k of [...keys].reverse()) await s.page.keyboard.up(k); }
       };
-      const gas = await gain('w'), boost = await gain('w', 'Shift');
-      if (gas < 7) throw new StepFailed(`W held for 1.5 s from 60 mph brought ${gas} mph`, { gas, boost });
-      if (boost < gas + 2) throw new StepFailed(`1.5 s from 60 mph: W brings ${gas} mph, W and Shift ${boost} mph`, { gas, boost });
-      if (!(await look(s)).hud) throw new StepFailed('The driving HUD is hidden');
-      await place(home, 0);
-      await s.goal({ kind: 'idle' });
-      return { gas, boost };
+      try {
+        const gas = await gain('w'), boost = await gain('w', 'Shift');
+        if (gas < 2) throw new StepFailed(`W held for 1.5 s from 100 mph brought ${gas} mph`, { gas, boost });
+        if (boost < gas + 2) throw new StepFailed(`1.5 s from 100 mph: W brings ${gas} mph, W and Shift ${boost} mph`, { gas, boost });
+        if (!(await look(s)).hud) throw new StepFailed('The driving HUD is hidden');
+        return { gas, boost };
+      } finally { await place(home, 0); await s.goal({ kind: 'idle' }); }
     });
 
     // (last: a rider who walks to the cab holds the driver in it, promenade holdCab, so F and the tap of S
