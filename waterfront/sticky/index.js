@@ -14,18 +14,23 @@
 import { buildCourse } from '../race/courses.mjs';
 import { openingSlot } from '../race/field.mjs';
 import { toLocal } from '../../src/geo/project.ts';
-import { fareDirection } from '../fare-arrows.mjs';
+import { GOAL_ARROW_SVG, goalDirection, turnArrow } from '../goal-arrow.mjs';
+import { CASH_CSS } from '../cash-counter.mjs';
 import { OPENING_COURSE, OPENING_SIGHTS, SIGHT_SHOW, sightAt, openingWanted, needsGridPlace } from './opening-course.mjs';
 import { FERRY_START, OPENING_STARTS } from './opening-starts.mjs';
 import { openingDef } from '../race/opening-race.mjs';
 import { createStyle, stepStyle, multiplier, LABELS } from './combo.mjs';
-import { SHIFT, MOODS, startShift, createShift, tickShift, bookedFare, unbookFare, boarded, styleEvents, settleFare, dropFare, shiftDollars, clockText, mayAskRider, shiftCardFits, shiftCardLeaves } from './fare-run.mjs';
+import { SHIFT, MOODS, startShift, createShift, payFor, tickShift, bookedFare, unbookFare, boarded, styleEvents, settleFare, dropFare, shiftDollars, clockText, mayAskRider, shiftCardFits, shiftCardLeaves } from './fare-run.mjs';
 import { createStore } from './store.mjs';
 import { autoName, pickBoard, cleanName, createLocalBoard, courseRecord, OPENING_RECORD } from './board.mjs';
+import { rowPay } from '../short-rides.mjs';
+import { countUp, createRideBox, RIDE_BOX_CSS } from './ride-box.mjs';
+import { priceFare } from '../taximeter.mjs';
 import { cardMission, takeMission, missionLive } from './mission-offer.mjs';
 import { createCoach, stepCoach, readSeen, writeSeen } from './coach.mjs';
 import { hintDevice } from '../race/nos-hint-view.js';
 import { loopHud, driveHud, LOOP_HUD_CSS } from './loop-hud.mjs';
+import { bestKey, playSecond, secondDone } from './second-game.mjs';
 import { AGAIN_S, AGAIN_NOTE_S, againText, RUN, createRun, startRun, raceDone, runOff, fareDone, readRecord, saveRun, clock as runClock, resultRows } from './presidio-run.mjs';
 import { nameKeeper } from '../menu-clean/name.mjs';
 import { bindRaceStart } from '../touch-driving.mjs';
@@ -45,6 +50,7 @@ const RIDE_SIGHTS = Object.freeze([
 
 /** The finish notice stays this long (ms), then goes by itself. */
 export const FINISH_NOTE_MS = 7000;
+const REST_MS = 20_000; // a shift ends this long after a paid fare when the player asks for no other rider
 const CSS = `
 #sticky-finish-note{position:absolute;left:50%;top:94px;transform:translateX(-50%);text-align:center;width:max-content;max-width:calc(100% - 64px);background:rgba(15,26,29,.88);padding:10px 24px 12px;border-radius:14px;border-bottom:3px solid #f7c774;box-shadow:0 8px 30px rgba(0,0,0,.4);pointer-events:none;animation:sticky-note-in .3s ease-out}
 #sticky-finish-note small{display:block;color:#f7c774;font-size:11px;text-transform:uppercase;letter-spacing:.14em}#sticky-finish-note b{display:block;font:800 30px/1.15 system-ui}#sticky-finish-note span{display:block;color:#e9dcc0}#sticky-finish-note i{display:block;margin-top:4px;font-size:12px;color:#a9b6b3;font-style:normal}
@@ -55,16 +61,18 @@ const CSS = `
 #sticky-toast{position:absolute;left:50%;top:200px;transform:translateX(-50%);text-align:center;background:rgba(15,26,29,.82);padding:10px 22px;border-radius:14px;border-left:4px solid #f7c774;transition:opacity .35s;opacity:0}
 #sticky-toast b{display:block;font-size:24px;letter-spacing:.02em}#sticky-toast small{color:#f7c774;font-size:13px;text-transform:uppercase;letter-spacing:.12em}
 #sticky-fare{position:absolute;right:16px;top:132px;width:min(300px,calc(100vw - 32px));background:rgba(15,26,29,.88);border-radius:14px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+/* (no rider aboard: only the combo to keep, as small as it is) */
+#sticky-fare:not(:has(.ride)){width:auto}
 #sticky-fare .row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
-#sticky-fare .clock{font:700 34px/1 ui-monospace,Menlo,monospace}#sticky-fare .clock.word{font:700 22px/1.5 system-ui}#sticky-fare .clock.urgent{color:#ff7a62}
+#sticky-fare .clock{font:700 34px/1 ui-monospace,Menlo,monospace}
 #sticky-fare .combo{font:800 26px/1 system-ui;color:#f7c774}#sticky-fare .combo.x1{color:#8b9a9a}
 #sticky-fare .mood{margin-top:6px;font-style:italic;color:#e9dcc0;font-size:13px}#sticky-fare small{color:#a9b6b3;text-transform:uppercase;letter-spacing:.1em;font-size:11px}
 #sticky-fare .moves{margin-top:4px;color:#96f3d1;font-size:13px}#sticky-fare .moves:empty{display:none}
-#sticky-arrow{position:absolute;left:50%;top:78px;width:48px;height:48px;margin-left:-24px;transition:opacity .3s}
-#sticky-arrow svg{width:100%;height:100%;filter:drop-shadow(0 3px 6px rgba(0,0,0,.6))}
-#sticky-arrow span{position:absolute;top:50px;left:50%;transform:translateX(-50%);white-space:nowrap;background:rgba(15,26,29,.8);padding:2px 10px;border-radius:999px;font-size:13px}
-@media(max-height:550px),(max-width:600px){#sticky-finish-note{top:68px;padding:6px 10px}#sticky-finish-note small,#sticky-finish-note span{display:none}#sticky-finish-note b{font-size:19px}#sticky-arrow{top:70px;width:34px;height:34px;margin-left:-17px}#sticky-arrow span{top:36px}}
-#sticky-pay{position:absolute;left:50%;top:30%;transform:translateX(-50%);text-align:center;font:800 30px/1.1 system-ui;text-shadow:0 3px 10px rgba(0,0,0,.6);transition:opacity .4s;opacity:0}
+#sticky-arrow{position:absolute;left:50%;top:64px;width:84px;height:84px;margin-left:-42px;filter:drop-shadow(0 5px 0 #7a4300) drop-shadow(0 6px 8px rgba(0,0,0,.45))}
+#sticky-arrow svg{width:100%;height:100%;fill:#ffb21f;stroke:#fff6da}
+#sticky-arrow span{position:absolute;top:80px;left:50%;transform:translateX(-50%);white-space:nowrap;background:rgba(15,26,29,.8);padding:2px 10px;border-radius:999px;font-size:13px}
+@media(max-height:550px),(max-width:600px){#sticky-finish-note{top:68px;padding:6px 10px}#sticky-finish-note small,#sticky-finish-note span{display:none}#sticky-finish-note b{font-size:19px}#sticky-arrow{top:58px;width:58px;height:58px;margin-left:-29px}#sticky-arrow span{top:56px}}
+#sticky-pay{position:absolute;left:50%;top:30%;transform:translateX(-50%);text-align:center;font:800 30px/1.1 system-ui;text-shadow:0 3px 10px rgba(0,0,0,.6);transition:opacity .15s;opacity:0}#sticky-pay b{display:block;font:800 54px/1.05 system-ui;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:#ffd35c;text-shadow:0 0 26px #ffb52e99,0 3px 10px #000a;animation:ride-up .5s ease-out .85s}
 #sticky-pay small{display:block;font:500 15px/1.4 system-ui;color:#f7c774}#sticky-pay i{display:block;font:italic 500 15px/1.4 system-ui;color:#e9dcc0}
 .sticky-card{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100vw - 32px));background:rgba(15,26,29,.95);border-radius:18px;padding:22px 22px 18px;text-align:center;box-shadow:0 14px 50px rgba(0,0,0,.55);pointer-events:auto}
 .sticky-card small{color:#f7c774;text-transform:uppercase;letter-spacing:.14em;font-size:12px}
@@ -96,7 +104,7 @@ body.sticky-finish #race-card,body.sticky-finish #race-count{display:none!import
 /* A phone or a tablet: the shift's box is small and has the trip meter's place, under Menu and beside the map. Lower down it lay on
    "Take the wheel", Drift, Boost and Get out. The rider's line stands above the sticks already (#lively-caption). */
 @media (pointer:coarse){#sticky-fare{top:calc(var(--pad-top) + 53px);bottom:auto;right:var(--pad-right);width:auto;max-width:min(230px,calc(100vw - var(--pad-left) - var(--pad-right) - var(--map-width) - 10px));padding:5px 10px;border-radius:10px}
-#sticky-fare small{font:500 11px/1.3 system-ui,-apple-system,sans-serif;letter-spacing:0;text-transform:none}#sticky-fare .clock{font-size:22px}#sticky-fare .clock.word{font-size:16px;line-height:1.4}#sticky-fare .combo{font-size:18px}
+#sticky-fare small{font:500 11px/1.3 system-ui,-apple-system,sans-serif;letter-spacing:0;text-transform:none}#sticky-fare .clock{font-size:22px}#sticky-fare .combo{font-size:18px}
 #sticky-fare .mood{display:none}#sticky-fare .moves{margin-top:2px;font-size:12px;line-height:1.15}
 #sticky-fare small+small{flex:none}#sticky-fare small:first-child,#sticky-fare .moves{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
 /* (the messages start below it) */
@@ -107,7 +115,6 @@ body.sticky-finish #race-card,body.sticky-finish #race-count{display:none!import
 `;
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
-const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** The player's place on the grid of the opening race at `start` (opening-starts.mjs): { x, z, heading, route (the race's way) }, or null without the course. */
 export function openingGrid(roads, start = FERRY_START) {
@@ -137,7 +144,7 @@ export function attachSticky(ctx) {
   nameKeeper().on((n) => { name = n; store.setName(n); }); // (menu-clean: the name the player typed or kept)
 
   // ------------------------------------------------------------ the layer
-  document.head.append(el('style', { id: 'sticky-css', textContent: CSS + '\n' + LOOP_HUD_CSS }));
+  document.head.append(el('style', { id: 'sticky-css', textContent: CSS + '\n' + CASH_CSS + '\n' + RIDE_BOX_CSS + '\n' + LOOP_HUD_CSS }));
   const layer = el('div', { id: 'sticky-layer' });
   document.body.append(layer);
   // Free drive has no race overlay. Keep the no-stake start next to the wager
@@ -146,8 +153,10 @@ export function attachSticky(ctx) {
   $('race-dax')?.before(raceBtn);
   const toast = el('div', { id: 'sticky-toast', role: 'status' });
   const farePanel = el('div', { id: 'sticky-fare', hidden: true });
+  const rideBox = createRideBox();
   const arrow = el('div', { id: 'sticky-arrow', hidden: true });
-  arrow.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4 L54 46 L32 36 L10 46 Z" fill="#f7c774" stroke="#16272b" stroke-width="3" stroke-linejoin="round"/></svg><span></span>';
+  arrow.innerHTML = GOAL_ARROW_SVG + '<span></span>';
+  const arrowSvg = arrow.firstElementChild, arrowWords = arrow.lastElementChild;
   const payBox = el('div', { id: 'sticky-pay', role: 'status' });
   const next = el('div', { id: 'sticky-next', hidden: true });
   const takeBtn = $('sticky-take');
@@ -169,8 +178,11 @@ export function attachSticky(ctx) {
   // (runClock: seconds of play, not of the page: a menu or a hidden tab adds nothing to the loop time)
   let run = createRun(), runFare = null, runToken = null, runT = 0;
   // (the short tutorial, coach.mjs: on a player's first loop only; ?coach=0 turns it off, ?coach=1 shows it again)
+  // (which of the opening races this page has: each keeps its own best)
+  const startId = () => opening.at?.id ?? opening.at ?? 'ferry';
+  const loopFare = params.get('loopFare') === '1'; // (the loop's old second half, a fare to Fort Point)
   const coachParam = params.get('coach');
-  let coach = createCoach({ on: coachParam === '1' || (coachParam !== '0' && readRecord(storage).runs === 0), seen: coachParam === '1' ? [] : readSeen(storage) });
+  let coach = createCoach({ on: coachParam === '1' || (coachParam !== '0' && readRecord(storage).runs === 0 && readRecord(storage, bestKey(startId())).runs === 0), seen: coachParam === '1' ? [] : readSeen(storage) });
   let coachLine = null, coachDevice = 'keys', coachDeviceAt = 0, raceGreenAt = null;
   const coachBox = el('div', { id: 'sticky-coach', role: 'status', hidden: true });
   const runBoard = ctx.board ?? null; // (the profile client, waterfront/profile: null when the page has no board)
@@ -214,7 +226,7 @@ export function attachSticky(ctx) {
     const ok = again && typeof race.restartOpening === 'function'
       ? race.restartOpening(get().car, { pays: false })
       : race.startOpening(get().car, staged, lead);
-    if (ok) { opening.raced = true; raceBtn.hidden = true; if (ferry) act.reserveParkRide(opening.course); }
+    if (ok) { opening.raced = true; raceBtn.hidden = true; if (ferry && loopFare) act.reserveParkRide(opening.course); }
     return ok;
   }
   raceBtn.onclick = () => { if (startOpening()) act.closeMenu(); };
@@ -235,16 +247,18 @@ export function attachSticky(ctx) {
     // for the board: its answer only adds the best time to the notice, when it comes while the notice shows.)
     leaveRace();
     const placeText = ordinal(place) + ' of ' + of;
-    // (any finish books the loop's fare to Fort Point. The $1,000 pays once per player, race/opening-prize.mjs, and a
+    // (no rider is given to a player who asked for none, owner, 2026-12-24: "dropping off a passenger as the second game isn't
+    // very fun": the getaway starts right here, second-game.mjs. ?loopFare=1 books the loop's old fare to Fort Point. The $1,000 pays once per player, race/opening-prize.mjs, and a
     // later finish pays the purse by place)
     // (only from the Ferry Building: its line is on Marina Blvd, where that rider waits)
-    const booked = ferry && act.startParkRide();
-    run = booked ? raceDone(run, { place, of, seconds }, runT) : runOff(run);
+    const booked = ferry && loopFare && act.startParkRide();
+    const second = !booked && run.phase === 'race' && startSecond();
+    run = booked || second ? raceDone(run, { place, of, seconds, cents: (r.reward ?? 0) + (r.purse ?? 0) }, runT, second ? 'mission' : 'fare') : runOff(run);
     const line = r.reward ? placeText + ' · ' + runClock(seconds)
       : runClock(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
     const freeDrive = ctx.touchScreen?.matches ? 'Keep driving' : 'Keep driving · E finds a fare';
     const note = showFinishNote(r.reward ? 'You earned $1,000' : placeText, line,
-      booked ? 'Brake · Marina Blvd pickup' : freeDrive);
+      booked ? 'Brake · Marina Blvd pickup' : second ? 'Next: a getaway' : freeDrive);
     let rows = [];
     try {
       rows = await board.submit({ course: record.id, name, seconds, place });
@@ -281,6 +295,21 @@ export function attachSticky(ctx) {
     againUntil = 0;
     race.retryWith?.(null);
   }
+  // ------------------------------------------------------------ the second game (second-game.mjs)
+  let hearsMissions = false;
+  /** The getaway begins where the car is. False: no missions here, or not now. */
+  function startSecond(retry = false) {
+    const missions = globalThis.__fogMissions;
+    if (!hearsMissions && missions?.on) {
+      hearsMissions = true;
+      missions.on((e) => {
+        const before = run;
+        run = secondDone(run, e);
+        if (run !== before && run.phase === 'done') showRunCard();
+      });
+    }
+    return playSecond(missions, retry);
+  }
   // ------------------------------------------------------------ the Presidio run
   /**
    * The player goes somewhere else by the city map (main.js letGo): the run and the shift end here, with no card, no note
@@ -298,7 +327,7 @@ export function attachSticky(ctx) {
     runT += dt;
     againFrame(g);
     // (a run under way: other first-time hints wait, main.js any-car hint)
-    document.body.classList.toggle('presidio-run', run.phase === 'race' || run.phase === 'fare');
+    document.body.classList.toggle('presidio-run', ['race', 'fare', 'mission'].includes(run.phase));
     // (the clean screen while the loop runs, loop-hud.mjs; ?loopHud=0 shows the full HUD)
     if (params.get('loopHud') !== '0') {
       const loop = loopHud({ openingRun: onOpening && Boolean(raceInfo?.openingRun), racePhase: info.phase, runPhase: run.phase, parkRide: Boolean(g.fare?.parkRide && g.fare.phase !== 'complete'), resultCard: card?.dataset.kind === 'sticky-run-card' });
@@ -339,7 +368,8 @@ export function attachSticky(ctx) {
     const target = g.fare?.parkRide && g.fare.phase === 'drop' ? g.target : null;
     const view = { race: racing, raceT: raceGreenAt === null ? 0 : now - raceGreenAt, fare: loopFare,
       toDrop: target ? Math.hypot(target.x - g.car.x, target.z - g.car.z) : null };
-    const paused = g.mode === 'intro' || g.menuOpen || document.hidden;
+    // (the city map covers the road: the fare's clock waits until it is closed)
+    const paused = g.mode === 'intro' || g.menuOpen || document.hidden || Boolean(globalThis.__fogPlayground?.mapOpen?.());
     const r = stepCoach(coach, view, paused ? 0 : (now - (coach.at ?? now)), coachDevice);
     coach = { ...r.coach, at: now };
     if (r.changed) writeSeen(storage, coach.seen);
@@ -354,11 +384,14 @@ export function attachSticky(ctx) {
   }
   function showRunCard() {
     const done = run, r = done.result;
-    const { record, improved } = saveRun(storage, r);
+    const second = done.mission ?? null, { record, improved } = saveRun(storage, r, second ? bestKey(startId()) : undefined);
     // (one headline, three numbers, one main button: loop-hud.mjs, owner 2026-12-24 "way too much text")
     // (the first mission is the main button once there is one near: mission-offer.mjs)
-    const mission = cardMission(globalThis.__fogMissions, get().car);
-    const again = el('button', { className: mission ? 'plain' : 'go', textContent: 'Race again' }), free = el('button', { className: 'plain', textContent: 'Keep driving' });
+    // (caught: the getaway once more is the main button, from right here and with no race before it)
+    const mission = second && !second.won ? null : cardMission(globalThis.__fogMissions, get().car);
+    const retry = second && !second.won ? el('button', { className: 'go', textContent: 'Try again' }) : null;
+    if (retry) retry.onclick = () => { clearCard(); run = startSecond(true) ? { ...done, phase: 'mission' } : createRun(); };
+    const again = el('button', { className: mission || retry ? 'plain' : 'go', textContent: 'Race again' }), free = el('button', { className: 'plain', textContent: 'Keep driving' });
     again.onclick = () => { clearCard(); run = createRun(); startOpening(false, null, true); act.closeMenu?.(); };
     free.onclick = () => { clearCard(); run = createRun(); };
     const first = mission && el('button', { className: 'go mission', textContent: 'Next: ' + mission.name });
@@ -368,11 +401,13 @@ export function attachSticky(ctx) {
     fill(null);
     finishNote?.remove(); finishNote = null;
     showCard('sticky-run-card',
-      el('h2', {}, runClock(r.seconds), el('span', { className: 'best', textContent: improved ? 'New best' : '' })),
+      el('h2', {}, retry ? 'Caught' : runClock(r.seconds), el('span', { className: 'best', textContent: improved ? 'New best' : '' })),
       el('div', { className: 'stars', title: r.stars.map((st) => (st.got ? '★ ' : '☆ ') + st.text).join('\n'), 'aria-label': r.starCount + ' of 3 stars' }, ...r.stars.map((st, i) => el('span', { className: i < r.starCount ? '' : 'off', textContent: '★' }))),
       ...(r.next ? [el('p', { className: 'next-star', textContent: r.next })] : []),
-      list, el('div', { className: 'choices' }, ...(first ? [first] : []), again, free));
-    (first || again).focus?.();
+      list, el('div', { className: 'choices' }, ...(retry ? [retry] : []), ...(first ? [first] : []), again, free));
+    (retry || first || again).focus?.();
+    // (the online board is the old route's: Ferry Building to Fort Point)
+    if (second) { runToken = null; return; }
     if (!runBoard || !runToken) return;
     const token = runToken;
     runToken = null;
@@ -398,15 +433,29 @@ export function attachSticky(ctx) {
 
   // ------------------------------------------------------------ S1 the fare run
   let shift = createShift(), style = createStyle();
-  const seen = { trip: null, phase: null, receipt: null, againAt: null, againMs: null, askAt: 0, firstFareMs: null, pickupDist: [] };
+  const seen = { trip: null, phase: null, receipt: null, againAt: null, againMs: null, askAt: 0, asked: false, restAt: 0, firstFareMs: null, pickupDist: [] };
   let payUntil = 0;
+  // The next rider waits just ahead as soon as one is paid (owner, 2026-12-25: "just taking crazy taxi"). Nobody has to take
+  // them: a player who drives on loses nothing, and that rider goes away (pickup-left.mjs).
+  // (seconds of the game, not of the clock on the wall: a slow computer takes longer to let the last rider out)
+  const NEXT_S = 10, NEXT_EVERY_MS = 300;
+  let nextLeft = 0, nextTry = 0;
+  function offerNext(g, dt) {
+    if (nextLeft <= 0) return;
+    nextLeft -= dt;
+    const now = performance.now();
+    if (now < nextTry) return;
+    nextTry = now + NEXT_EVERY_MS;
+    if (nextLeft <= 0 || !shift.on || shift.done || g.target || missionLive(globalThis.__fogMissions)) { nextLeft = 0; return; }
+    if (mayAskRider(g)) act.nextRider?.();
+  }
   let toldTrip = null; // (the trip of a rider a game loop names: a regular)
   function beginShift(ask) {
     clearCard();
     shift = startShift(store.read().bestShift);
     style = createStyle();
     document.body.classList.add('sticky-shift');
-    if (ask) { seen.againAt = performance.now(); seen.againMs = null; askRider(); }
+    if (ask) { seen.againAt = performance.now(); seen.againMs = null; seen.asked = true; askRider(); }
   }
   function askRider() {
     seen.askAt = performance.now();
@@ -415,13 +464,25 @@ export function attachSticky(ctx) {
     // (not while the menu is open: the booking would close it under the player, fare-run.mjs mayAskRider)
     if (mayAskRider(get())) act.requestRider();
   }
+  /** One of the loops' sounds (loop-sounds/score.mjs), when they are on the page. */
+  const cue = (id, p) => { globalThis.__fogLoops?.module?.('sounds')?.cue?.(id, p); };
   function showPay(pay) {
-    const parts = [];
+    const parts = [], times = pay.multiplier * pay.rowPay;
+    if (pay.row) parts.push(pay.row + 1 + ' in a row');
     if (pay.speedTip) parts.push('speed tip $' + (pay.speedTip / 100).toFixed(2));
     if (pay.styleTip) parts.push('style tip $' + (pay.styleTip / 100).toFixed(2));
     if (pay.calm) parts.push('smooth ride $' + (pay.calm / 100).toFixed(2));
-    payBox.replaceChildren('+$' + (pay.total / 100).toFixed(2) + (pay.multiplier > 1 ? '  ×' + pay.multiplier : ''),
+    // (the money counts up, with the coins of the loops' bank, and ends on what was paid)
+    const money = el('b'), t0 = performance.now(), from = Math.min(pay.fare, pay.total);
+    const count = () => {
+      const t = (performance.now() - t0) / 900;
+      money.textContent = '+$' + (countUp(from, pay.total, t) / 100).toFixed(2) + (times > 1 ? '  ×' + times : '');
+      if (t < 1 && money.isConnected) requestAnimationFrame(count);
+    };
+    payBox.replaceChildren(money,
       el('small', { textContent: pay.late ? 'Late · no tip · combo lost' : parts.join(' · ') || 'Fare paid' }), el('i', { textContent: '“' + pay.line + '”' }));
+    count();
+    cue('bank', Math.min(5, Math.max(2, pay.multiplier)));
     payBox.style.opacity = '1';
     payUntil = performance.now() + 3200;
   }
@@ -481,8 +542,8 @@ export function attachSticky(ctx) {
             showPay(r.pay);
             if (seen.firstFareMs === null) seen.firstFareMs = Math.round(performance.now());
           }
-          // the next passenger: asked for at once, near the drop-off
-          if (!shift.done) setTimeout(askRider, 1400);
+          seen.restAt = performance.now();
+          if (g.mode === 'driver' && !document.body.classList.contains('daily-on')) nextLeft = NEXT_S;
         }
       }
     }
@@ -493,8 +554,12 @@ export function attachSticky(ctx) {
     if (events.length) shift = styleEvents(shift, events);
     // (in Ride along the shift card waits until the rider is out: fare-run.mjs tickShift)
     if (!paused) shift = tickShift(shift, dt, { tour: g.mode === 'tour' });
-    // no passenger and nothing asked for a while: ask again (a hail ahead, or dispatch)
-    if (!paused && shift.on && !shift.done && !g.target && !trip && performance.now() - seen.askAt > 6000) askRider();
+    // A rider comes only when the player asks (E, the button, "Again"): owner, 2026-12-24. "Again" found nobody: ask again.
+    if (!paused) offerNext(g, dt);
+    if (g.target || trip) seen.asked = false;
+    if (!paused && seen.asked && shift.on && !shift.done && !g.target && !trip && performance.now() - seen.askAt > 6000) askRider();
+    // (paid, and no new rider asked for: the shift is over, with no card in the way)
+    if (shift.on && !shift.done && !seen.asked && !g.target && !shift.current && shift.fares.length && nextLeft <= 0 && performance.now() - seen.restAt > REST_MS) { store.shift(shift.cents, shift.fares.length); api.stopShift(); }
     if (shift.on && shift.done) endShift();
   }
 
@@ -565,7 +630,8 @@ export function attachSticky(ctx) {
       raceInfo = race.info();
       info = { phase: raceInfo.phase, course: raceInfo.course?.id, best: raceInfo.player?.best ?? 0, raceId: raceInfo.raceId };
     }
-    const paused = g.mode === 'intro' || g.menuOpen || document.hidden;
+    // (the city map covers the road: the fare's clock waits until it is closed)
+    const paused = g.mode === 'intro' || g.menuOpen || document.hidden || Boolean(globalThis.__fogPlayground?.mapOpen?.());
     // (a mission has the screen: the race button, the shift and its clock, and the tips wait until its result is gone)
     const mission = missionLive(globalThis.__fogMissions);
     // S0: the free race in the drive menu, the sights, the finish
@@ -622,38 +688,46 @@ export function attachSticky(ctx) {
   let moveNote = null, moodTrip = null, moodUntil = 0;
   function hud(g, now, mission = false) {
     const on = shift.on && !card && !mission;
-    farePanel.hidden = !on;
+    if (!on && !farePanel.hidden) { farePanel.hidden = true; farePanel.dataset.key = ''; }
     const target = g.target, cur = shift.current;
-    arrow.hidden = !((on || g.fare?.parkRide) && target && g.mode !== 'intro') || Boolean(finishNote?.isConnected);
+    // (with a rider in the car, the whole ride, on the road and off it: goal-arrow.mjs. A pickup has its light and no arrow)
+    // (the point the player set on the map leads: its purple arrow stands here, playground/index.js)
+    arrow.hidden = document.body.classList.contains('pg-goal') || !(target && g.mode === 'driver' && (g.fare?.phase === 'drop' || g.fare?.parkRide)) || Boolean(card || mission || finishNote?.isConnected);
     if (!arrow.hidden) {
       const car = g.walking ?? g.car;
-      const { bearing, metres: d } = g.fare?.streetRoute && !g.walking
-        ? fareDirection(g.fare.streetRoute, target, car)
-        : { bearing: wrap(Math.atan2(target.x - car.x, car.z - target.z) - car.heading), metres: Math.hypot(target.x - car.x, target.z - car.z) };
-      arrow.querySelector('svg').style.transform = 'rotate(' + (bearing * 180 / Math.PI).toFixed(1) + 'deg)';
-      arrow.querySelector('svg').style.visibility = d < 8 ? 'hidden' : '';
+      const { bearing, metres: d } = goalDirection(target, car, g.view ?? car.heading);
+      turnArrow(arrowSvg, bearing);
+      arrowSvg.style.visibility = d < 8 ? 'hidden' : '';
       const label = g.fare?.parkRide
         ? (g.fare.phase === 'drop' ? (g.fare.drop?.label ?? 'Fort Point') : 'Marina Blvd pickup')
         : (g.fare?.phase === 'drop' ? 'Drop-off' : 'Pick-up');
-      arrow.querySelector('span').textContent = label + ' · ' + distanceText(d);
+      const words = label + ' · ' + distanceText(d);
+      if (arrowWords.textContent !== words) arrowWords.textContent = words;
     }
     if (!on) return;
     const m = multiplier(shift.chain), mood = cur && cur.tripId !== toldTrip && MOODS.find((x) => x.id === cur.mood);
-    // (the rider speaks once, for the first seconds of the ride; then the card is only the clock and the combo)
+    // (what kind of rider it is, for the first seconds of the ride; their words are in the toast)
     if (cur?.tripId !== moodTrip) { moodTrip = cur?.tripId; moodUntil = now + 6000; }
     const moodOn = Boolean(mood) && now < moodUntil;
-    const fareNo = Math.min(SHIFT.fares, shift.fares.length + 1), left = Math.max(0, SHIFT.seconds - shift.t);
-    const key = [fareNo, Math.ceil(left), cur ? Math.ceil(cur.left) : '-', m, shift.cents, moodOn, moveNote && now < moveNote.until ? moveNote.text : ''].join('|');
+    const key = [cur ? Math.ceil(cur.left) : '-', m, cur && g.fare ? priceFare(g.fare) : shift.cents, moodOn, moveNote && now < moveNote.until ? moveNote.text : ''].join('|');
     if (farePanel.dataset.key === key) return;
     farePanel.dataset.key = key;
-    farePanel.replaceChildren(
-      el('div', { className: 'row' }, el('small', { textContent: 'Fare ' + fareNo + ' of ' + SHIFT.fares + ' · shift ' + (left > 0 ? clockText(left) : 'last fare') }), el('small', { textContent: shiftDollars(shift.cents) })),
-      // (no fare yet: no words here, the button by the small map says "Find a fare")
-      el('div', { className: 'row' },
-        el('span', { className: 'clock' + (cur && cur.left < 12 ? ' urgent' : '') + (cur ? '' : ' word'), textContent: cur ? clockText(cur.left) : (g.target ? 'Pick-up' : '') }),
-        el('span', { className: 'combo x' + m, textContent: '×' + m })),
-      el('div', { className: 'moves', textContent: moveNote && now < moveNote.until ? moveNote.text : '' }),
-      ...(moodOn ? [el('div', { className: 'mood', textContent: mood.name + ': “' + mood.line + '”' })] : []));
+    // (a rider is in the car: the money and the time, ride-box.mjs)
+    if (cur) {
+      farePanel.hidden = false;
+      const cents = payFor(cur, priceFare(g.fare), shift.chain, shift.row).total;
+      rideBox.paint(cur, { cents, cashText: shiftDollars(cents), clockText: clockText(cur.left), m: m * rowPay(shift.row), tick: (step) => cue('tick', step), move: moveNote && now < moveNote.until ? moveNote.text : '' });
+      if (!rideBox.el.isConnected || farePanel.childElementCount > 1 + Number(moodOn)) farePanel.replaceChildren(rideBox.el);
+      const told = farePanel.querySelector('.mood');
+      if (moodOn && !told) farePanel.append(el('div', { className: 'mood', textContent: mood.name }));
+      else if (!moodOn) told?.remove();
+      return;
+    }
+    // (no rider in the car: the arrow and the map say where to go, so only a combo to keep or a move just made is told)
+    const move = moveNote && now < moveNote.until ? moveNote.text : '';
+    farePanel.replaceChildren(...(m > 1 ? [el('div', { className: 'row' }, el('span', { className: 'combo x' + m, textContent: '×' + m }))] : []),
+      ...(move ? [el('div', { className: 'moves', textContent: move })] : []));
+    farePanel.hidden = !farePanel.childElementCount;
   }
   // (the first frame after main.js has asked for its own: each frame this one then runs after the game's,
   // so it reads that frame's state and draws its marker over the map the game has painted)
@@ -663,10 +737,16 @@ export function attachSticky(ctx) {
     startGrid,
     info: () => ({ opening: { at: start, wanted: opening.wanted, raced: opening.raced, explore: opening.explore, result: opening.result, grid: opening.grid && { x: opening.grid.x, z: opening.grid.z },
       course: opening.course && { start: opening.course.start, finish: opening.course.finish, km: +(opening.course.length / 1000).toFixed(2) } },
-    shift: { on: shift.on, done: shift.done, t: +shift.t.toFixed(1), fares: shift.fares.length, cents: shift.cents, chain: shift.chain, multiplier: multiplier(shift.chain), current: shift.current && { ...shift.current }, pays: shift.fares },
+    shift: { on: shift.on, done: shift.done, t: +shift.t.toFixed(1), fares: shift.fares.length, cents: shift.cents, chain: shift.chain, row: shift.row, multiplier: multiplier(shift.chain), current: shift.current && { ...shift.current }, pays: shift.fares },
     card: card?.dataset.kind ?? null, name, stalls, gaveUp: shift.gaveUp ?? 0, againMs: seen.againMs, firstFareMs: seen.firstFareMs, pickupDist: seen.pickupDist.slice(), store: store.read(),
     raceButton: !raceBtn.hidden, marker: next.hidden ? null : next.textContent }),
     startOpening, beginShift, leaveRace, letGo,
+    /** The rides in a row behind the player: the next one's length and pay (short-rides.mjs). */
+    row: () => (shift.on && !shift.done ? shift.row : 0),
+    /** The player let the rider out: the shift ends without a card, and nobody new is called. */
+    stopShift: () => { if (shift.on) shift = createShift(); seen.asked = false; document.body.classList.remove('sticky-shift'); },
+    /** Test hook: `seconds` are left of the ride that is on. */
+    leftForTest: (seconds) => { if (shift.current) shift = { ...shift, current: { ...shift.current, left: seconds } }; return shift.current?.left ?? null; },
     /** Test hook: the finish card for a given result ({ field: { result }, raceSeconds }). */
     finishForTest: (info) => showFinish(info),
     /** The Presidio run now: { phase, race, fare, result, coach (the tutorial line's step id or null) }. */

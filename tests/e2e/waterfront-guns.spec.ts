@@ -72,7 +72,7 @@ test("3 pulls the ray gun, everyone near turns into a robot and attacks, shots b
   expect(lost.best).toBeGreaterThan(1);
   await advance(page, 60 * 25);
   expect((await guns(page))!.robots, "everyone is a person again").toBe(0);
-  await expect(page.locator("#gun-hint"), "on the road the hint goes once a gun has been pulled").toBeHidden();
+  await expect(page.locator("#gun-hint"), "on the road the hint goes once a gun has been pulled").toBeHidden(FRAMES);
   expect(errors).toEqual([]);
 });
 

@@ -35,11 +35,33 @@ test('the guide offers guns and moves Jump to A only on the desktop site and in 
     coarse.matches = touch;
     const enabled = gunControlsAvailable(location.searchParams);
     assert.equal(enabled, expected, `${url} ${shell ?? ''}`);
-    fillControlGuide(container, true, enabled);
+    // (the controller's part shows with one plugged in)
+    fillControlGuide(container, true, enabled, true);
     const sections = new Map(container.sections.map(({children:[title, list]}) => [title.textContent, list.children]));
     assert.equal(sections.has('Guns'), expected);
     const pad = new Map(sections.get('Controller').map(({children:[label, keys]}) => [label.textContent, keys.children[0].textContent]));
     assert.equal(pad.get('Jump on foot'), expected ? 'A' : 'Y');
     for (const action of ['Pull a gun', 'Shoot', 'Change guns']) assert.equal(pad.has(action), expected, action);
   }
+});
+
+test('the start menu shows the controller\'s buttons once the browser names it, and drops them when it goes', async (t) => {
+  let pads = [];
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { getGamepads: () => pads } });
+  globalThis.matchMedia = () => ({ matches: false });
+  t.after(() => { Object.defineProperty(globalThis, 'navigator', had); delete globalThis.matchMedia; delete globalThis.document; });
+  const { fillControlGuide, keepControlGuide } = await import('./start-menu.js');
+  const node = () => ({ children: [], append(...items) { this.children.push(...items); } });
+  globalThis.document = { createDocumentFragment: node, createElement: node, documentElement: { dataset: {} } };
+  const container = { dataset: {}, replaceChildren(fragment) { this.sections = fragment.children; } }, page = new EventTarget();
+  const titles = () => container.sections.map(({ children: [title] }) => title.textContent);
+  keepControlGuide(() => fillControlGuide(container, true), page);
+  assert.ok(!titles().includes('Controller'), 'nothing is plugged in as the page opens');
+  pads = [{ connected: true, buttons: [], axes: [] }];
+  page.dispatchEvent(new Event('gamepadconnected'));
+  assert.ok(titles().includes('Controller'));
+  pads = [];
+  page.dispatchEvent(new Event('gamepaddisconnected'));
+  assert.ok(!titles().includes('Controller'));
 });

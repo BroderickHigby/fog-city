@@ -6,6 +6,7 @@
 // course, an arrow back to it.
 import * as T from 'three';
 import { cullStaticInstances, passCullFor } from '../../src/render/pass-cull.ts';
+import { isRealTurn } from '../turn-ahead.mjs';
 import { WAYPOINTS, courseCorners, cornerBoards, courseGates, turnWarning, backToCourse } from './waypoints.mjs';
 import { circleBlocked, segmentBlocked } from '../../src/sim/world.ts';
 
@@ -74,8 +75,10 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
     return !segmentBlocked(world, ax, az, bx, bz, { bottom: Math.min(ay, by), top: Math.max(ay, by) + 0.2 }) || !segmentBlocked(world, ax, az, bx, bz, { bottom: y - 0.1, top: y + 0.1 });
   } : () => true;
   const corners = courseCorners(route, from, to);
+  // (the warning "Right · 400 ft" is for real turns and for bends sharp enough to brake for, not for each jog: turn-ahead.mjs)
+  const told = corners.filter((c) => c.sharp || isRealTurn(route, c));
   // (the next lap's turns too, for the warning at the end of a lap)
-  const lapCorners = lapLength > 0 && laps > 1 ? [...corners, ...corners.map((c) => ({ ...c, s: c.s + lapLength }))] : corners;
+  const lapCorners = lapLength > 0 && laps > 1 ? [...told, ...told.map((c) => ({ ...c, s: c.s + lapLength }))] : told;
   const boards = corners.flatMap((c, i) => cornerBoards(route, c, { inside, seen, ground, prev: i ? corners[i - 1].s : from }).map((b) => ({ ...b, corner: i })));
   const gates = courseGates(route, from, to, corners);
   const registry = scene?.isScene ? passCullFor(scene) : null;

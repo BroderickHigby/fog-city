@@ -32,7 +32,7 @@ const CSS = `
 #gun-over { position: absolute; left: 50%; top: 26%; transform: translateX(-50%); padding: 12px 22px; border-radius: 8px; background: rgba(15, 20, 24, .86); color: #ffe9d5; text-align: center; pointer-events: none; font: 700 24px/1.25 'Avenir Next', 'Helvetica Neue', system-ui, sans-serif; }
 #gun-over small { display: block; font-size: 14px; font-weight: 600; color: #f0c493; letter-spacing: 0; }
 /* (the loops' cards on the left begin under this line) */
-@media (pointer: fine) { body.gun-line #loops-hud .loops-col[data-slot=left] { top: 150px; } body.gun-line #loops-hud.calm .loops-col[data-slot=left] { top: 62px; } }
+@media (pointer: fine) { body.gun-line #loops-hud .loops-col[data-slot=left] { top: 150px; } body.gun-line #loops-hud.calm .loops-col[data-slot=left] { top: 98px; } }
 /* (a narrow window: the radio's words stand below the sight, not on the gun's line) */
 @media (max-width: 1100px) { body.gun-out #race-caption { top: auto; bottom: calc(var(--pad-bottom, 24px) + 12px); max-width: min(46vw, 460px); } }
 body:has(#gun-count:not([hidden])) #race-start-hint { display: none !important; }
