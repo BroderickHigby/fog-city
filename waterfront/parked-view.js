@@ -12,6 +12,7 @@ import { bodySize, createDistanceCars, distanceBodies, distanceCarsOn } from './
 
 export { STREET_COLORS as PARKED_COLORS };
 export async function createParkedView(scene, parked, vehicleSurface) {
+  if (!parked.cars.length) return () => {}; // (no parked cars: nothing to load or draw)
   const shade = parkingShade(scene, parked.cars.length);
   const models = new Map(),
     pose = new T.Object3D(),
