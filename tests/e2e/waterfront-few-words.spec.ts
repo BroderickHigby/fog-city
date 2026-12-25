@@ -37,7 +37,8 @@ async function drive(page: Page) {
   // place again, so the car never meets the end of the street)
   type Hooks = { advance(ticks: number): void; info(): { car: { x: number; z: number; heading: number } }; placeCar(x: number, z: number, heading: number, offset: number): void };
   const start = await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().car);
-  // A second and a half of gas from the start, to about 45 mph: a drive through town, with no stunts that pay. (Setting the car down lets go of its pedals, so the key goes down after it.)
+  // A second and a half of gas from the start, to about 45 mph: a drive through town, with no stunts that pay. (Setting the
+  // car down lets go of its pedals, so the key goes down after it.)
   const roll = (times: number) => page.evaluate(({ x, z, heading, times }) => {
     const game = (window as unknown as { __waterfront: Hooks }).__waterfront;
     for (let i = 0; i < times; i++) {
@@ -48,6 +49,8 @@ async function drive(page: Page) {
     }
   }, { ...start, times });
   await roll(18);
+  // (the three gigs of the day are told once, one after the other, at the start of a drive)
+  await expect(page.locator("#gigs-tracker")).toBeHidden({ timeout: 90_000 });
   const looks: Record<string, string>[] = [];
   for (let look = 0; look < 5; look++) {
     await roll(1);
