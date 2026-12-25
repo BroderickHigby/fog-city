@@ -19,6 +19,10 @@ const DRAWS = 12, SHADES = 16; // at most, for one class of shapes: in the pictu
 // tree the olive green of the trees beside it.
 const CROWNS = Object.freeze({ '1.1': [1.5, 1.75, 1.9], '0.4': [1.4, 1.42, 1.3] });
 
+/** The ornate lamps at the Ferry Building: from green to the blue that the lamps have on the photos (as TEAL in looks/things-shape.mjs). */
+const LAMP_GREEN = [46, 82, 79], LAMP_BLUE = [53, 102, 124];
+function repaint(c) { for (let i = 0; i < c.length; i += 4) if (c[i] === LAMP_GREEN[0] && c[i + 1] === LAMP_GREEN[1] && c[i + 2] === LAMP_GREEN[2]) c.set(LAMP_BLUE, i); }
+
 const drop = function () { this.array = null; };
 /**
  * One stream of a class, unpacked: [type, items, at, length], and for the website's street (scripts/assets/phone-street-web.mjs)
@@ -56,7 +60,7 @@ function shapesOf(entry, bytes, kit, without = null) {
   let size = 0;
   for (const [key, stream] of Object.entries(entry.streams)) {
     const array = unpack(stream, entry.corners, bytes), attribute = new T.BufferAttribute(array, stream[1], !(array instanceof Float32Array));
-    attribute.onUpload(drop);
+    attribute.onUpload(drop); if (key === 'c' && array instanceof Uint8Array) repaint(array);
     attributes[kit && key === 'uv' ? 'fcUv' : NAMES[key]] = attribute;
     size += array.byteLength;
   }

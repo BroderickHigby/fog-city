@@ -13,8 +13,8 @@ export async function build({ scene, shadows = true }) {
   const put = (a) => { bytes += a.array.byteLength; a.onUpload(drop); return a; };
   const position = put(new T.BufferAttribute(new Float32Array(shape.position), 3)), normal = put(new T.BufferAttribute(Int8Array.from(shape.normal, (v) => Math.round(v * 127)), 3, true)), color = put(new T.BufferAttribute(Uint8Array.from(shape.color, (v) => Math.min(255, Math.round(v * 255))), 3, true));
   const material = new T.MeshStandardMaterial({ name: 'phone-house-trim', vertexColors: true, roughness: .9, metalness: 0 });
-  const meshes = [0, 1].map((i) => {
-    const g = new T.BufferGeometry(); g.setAttribute('position', position); g.setAttribute('normal', normal); g.setAttribute('color', color); g.setDrawRange(shape.pieces[i].start, shape.pieces[i].count); g.boundingSphere = new T.Sphere(new T.Vector3(), 1e5);
+  const meshes = shape.pieces.slice(0, 2).map((first) => {
+    const g = new T.BufferGeometry(); g.setAttribute('position', position); g.setAttribute('normal', normal); g.setAttribute('color', color); g.setDrawRange(first.start, first.count); g.boundingSphere = new T.Sphere(new T.Vector3(), 1e5);
     const mesh = new T.Mesh(g, material); mesh.name = 'phone-house-trim'; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.receiveShadow = shadows; group.add(mesh); return mesh;
   });
   const pieces = shape.pieces.map(({ start, count, box }) => ({ start, count, box: new T.Box3(new T.Vector3(...box.slice(0, 3)), new T.Vector3(...box.slice(3))), on: false }));

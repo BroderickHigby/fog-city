@@ -64,6 +64,24 @@ describe("software far-city budget", () => {
     layer.dispose();
   });
 
+  it("loads the region of a place chosen on the map too, and lets it go when it is called off", async () => {
+    const requested: string[] = [];
+    const layer = new FarLayer({ manifest, base: "/", budget: { radius: 200, retainRadius: 300, maxCells: 1 }, load: async url => { requested.push(url); return model(); } });
+    layer.start(); await flush();
+    layer.expect({ x: 1050, z: 0, radius: 200 }); layer.update(0, 0); await flush();
+    expect(requested).toEqual(["/home.glb", "/east.glb"]);
+    expect(layer.settledWithin(0, 0, 200)).toBe(true);
+    layer.update(1050, 0); layer.expect(null); // (the jump there: nothing to load)
+    expect(layer.settledWithin(1050, 0, 200)).toBe(true);
+    layer.update(1050, 0); await flush();
+    expect(requested).toHaveLength(2);
+    expect(layer.group.children.map(child => child.name)).toEqual(["far:east"]);
+    layer.expect({ x: -1050, z: 0, radius: 200 }); layer.update(1050, 0); await flush();
+    layer.expect(null); layer.update(1050, 0);
+    expect(layer.group.children.map(child => child.name)).toEqual(["far:east"]);
+    layer.dispose();
+  });
+
   it("discards an obsolete in-flight region when the camera moves", async () => {
     let resolveHome!: (gltf: GLTF) => void;
     const layer = new FarLayer({ manifest, base: "/", maxConcurrent: 1, budget: { radius: 200, retainRadius: 300, maxCells: 1 }, load: url => url === "/home.glb" ? new Promise(resolve => { resolveHome = resolve; }) : Promise.resolve(model()) });

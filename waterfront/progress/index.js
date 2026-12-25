@@ -116,6 +116,13 @@ export function startProgress(ctx) {
     choose: (kind, id) => { const ok = store.choose(kind, id); c.changed(); return ok; },
     setting: (name, value) => store.setSetting(name, value),
     rematch: (rival) => startRematch(rival),
+    /** The player gets a car that they own and sits in it at once (the end of the story). True when it worked. */
+    async drive(id) {
+      const item = itemOf('car', id), where = item && store.owns('car', id) ? await parkWonCar(item) : false;
+      if (where === 'driving') return true;
+      const record = where && wonParking.out();
+      return Boolean(record && ctx.enter && (await ctx.enter(record)));
+    },
   };
   globalThis.fogCityProgress = api;
 

@@ -14,6 +14,7 @@
 //    back of a traffic car on Mason St); trafficAhead() gives the cars from 13 m out to `see` m.
 // Pure: no three.js, no DOM.
 import { vehicleCircles, vehicleBody } from '../street-vehicles.mjs';
+import { ACTIVE_RANGE } from '../traffic.mjs';
 
 export const RACE_TRAFFIC = Object.freeze({
   /** A traffic car this near the course's centre line (m) counts as on it. */
@@ -42,6 +43,28 @@ export function leavesForRace(v, near, course) {
   if (course.north && near.s >= R.pinch[0] && near.s <= R.pinch[1]) return true;
   if (course.keep?.some(([from, to]) => near.s >= from && near.s <= to)) return true;
   return hash(v.id) % R.thin !== 0;
+}
+
+/**
+ * Take the street's cars off the course round `car`: each goes 100 km off the map, and `hidden` (Map: car, its state) keeps
+ * where it was. Before the race (`all`) at once: the player is on the way to the grid, and a closed course (`opening`)
+ * is closed to every car that would come later (traffic.mjs close). In the race only cars the player can not see go
+ * (owner, 2026-12-24: "the cars just disappear"): they join the course further off than they are drawn, and leave it there.
+ */
+export function clearCourse(traffic, hidden, car, course, { route = course.route, finish = course.finish, all = false, keep = course.keepClear } = {}) {
+  const clear = Boolean(course.opening), rule = { start: course.start, finish, north: course.north, clear, keep };
+  for (const v of traffic?.vehicles ?? []) {
+    if (v.taken || hidden.has(v)) continue;
+    const c = v.state;
+    if (Math.hypot(c.x - car.x, c.z - car.z) > (all ? 320 : ACTIVE_RANGE) || (!all && traffic.seenAt?.(c))) continue;
+    if (!leavesForRace(v, route.nearest(c.x, c.z), rule)) continue;
+    hidden.set(v, c);
+    v.state = { ...c, x: c.x + 1e5, z: c.z + 1e5, speed: 0, lateral: 0, yawRate: 0 };
+    v.active = false;
+  }
+  if (!all) return;
+  if (clear) traffic?.close?.((x, z) => leavesForRace({}, route.nearest(x, z), rule));
+  else traffic?.open?.();
 }
 
 /**

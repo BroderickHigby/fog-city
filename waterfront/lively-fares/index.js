@@ -8,6 +8,8 @@
 // passenger toast and pay box, so a line never shows twice. Sound: it only fires the hook
 // (a 'fog-city:sfx' event, { id: 'cash' }); nothing here plays a sound. ?lively=0 turns it off.
 import { createShow, stepShow } from './show.mjs';
+import { resultLine } from '../bumps/rules.mjs';
+import { FACE_COLORS, faceSvg } from '../bumps/faces.mjs';
 import { MOODS, moodFor } from '../sticky/fare-run.mjs';
 
 const CSS = `
@@ -18,10 +20,13 @@ const CSS = `
   text-shadow:0 4px 0 #6b4a00,0 10px 26px rgba(0,0,0,.6);transition:opacity .2s,transform .5s cubic-bezier(.2,2.1,.4,1)}
 #lively-tip.on{opacity:1;transform:translate(-50%,0) scale(1)}
 #lively-tip small{display:block;font:800 15px/1.6 system-ui;letter-spacing:.22em;color:#fff3cf;text-shadow:0 2px 6px rgba(0,0,0,.7)}
+/* (the ride's bumps and its tip, with the passenger's face: a box of its own, to be read against any street in one look) */
+#lively-tip small.bumps{display:flex;align-items:center;gap:.36em;width:max-content;margin:6px auto 0;padding:.12em .7em .12em .16em;border-radius:99px;background:rgba(8,12,14,.86);color:#fff;font:800 23px/1.1 system-ui;letter-spacing:0;text-shadow:none}
+#lively-tip small.bumps i{flex:none;width:1.3em;height:1.3em}#lively-tip small.bumps svg{display:block;width:100%;height:100%}
 .lively-bill{position:absolute;left:50%;top:40%;width:38px;height:18px;border-radius:3px;background:linear-gradient(#8fd19a,#4f9a5c);border:2px solid #2f6b3a;
   box-shadow:inset 0 0 0 3px rgba(255,255,255,.25);animation:lively-bill 1.4s cubic-bezier(.2,.7,.4,1) forwards}
 @keyframes lively-bill{0%{transform:translate(-50%,0) rotate(0);opacity:1}100%{transform:translate(calc(-50% + var(--dx)),var(--dy)) rotate(var(--r));opacity:0}}
-#lively-rating{position:absolute;left:50%;top:calc(34% + 94px);transform:translate(-50%,0) scale(1.8) rotate(-6deg);opacity:0;white-space:nowrap;
+#lively-rating{position:absolute;left:50%;top:calc(34% + 104px);transform:translate(-50%,0) scale(1.8) rotate(-6deg);opacity:0;white-space:nowrap;
   font:900 30px/1 system-ui;color:#fff;background:rgba(8,12,14,.8);padding:8px 18px;border-radius:12px;border:2px solid #f7c774;transition:opacity .15s,transform .35s cubic-bezier(.2,1.7,.4,1)}
 #lively-rating.on{opacity:1;transform:translate(-50%,0) scale(1) rotate(-3deg)}
 #lively-rating i{font-style:normal;color:#ffd769;letter-spacing:.04em}
@@ -35,20 +40,21 @@ const CSS = `
 body.lively-fares :is(#sticky-pay,#sticky-fare .mood){display:none!important}
 /* (the shift's card has the total: a tip or a stamp of the last fare over it hid its button) */
 body:has(.sticky-card) :is(#lively-tip,#lively-rating,#lively-next){visibility:hidden}
-@media (max-width:640px){#lively-tip{font-size:40px}#lively-rating{font-size:22px}}
+@media (max-width:640px){#lively-tip{font-size:40px}#lively-tip small.bumps{font-size:19px}#lively-rating{font-size:22px}}
 /* A phone: the tip, the stamp and the sign of the next fare stand under the messages, clear of the map, the shift's box, the buttons
    and the rider's last words. The sign takes the tip's place: the tip has gone by then. What Bay FM says about a race waits for them. */
 #lively-tip,#lively-next{white-space:nowrap}
 body:has(#lively-layer>.on) #race-caption{visibility:hidden}
-@media (max-height:480px){#lively-tip{top:calc(var(--pad-top,10px) + 80px);font-size:36px}#lively-next{top:calc(var(--pad-top,10px) + 90px)}
-#lively-rating{top:calc(var(--pad-top,10px) + 148px);font-size:20px;padding:6px 14px}}
-@media (max-height:340px){#lively-tip{font-size:28px}#lively-tip small{font-size:12px;line-height:1.3}#lively-rating{top:calc(var(--pad-top,10px) + 130px);font-size:17px;padding:5px 12px}}
+@media (max-height:480px){#lively-tip{top:calc(var(--pad-top,10px) + 80px);font-size:36px}#lively-tip small.bumps{margin-top:3px;font-size:18px}#lively-next{top:calc(var(--pad-top,10px) + 90px)}
+#lively-rating{top:calc(var(--pad-top,10px) + 154px);font-size:20px;padding:6px 14px}}
+@media (max-height:340px){#lively-tip{font-size:28px}#lively-tip small{font-size:12px;line-height:1.3}#lively-tip small.bumps{margin-top:0;font-size:14px}#lively-rating{top:calc(var(--pad-top,10px) + 136px);font-size:17px;padding:5px 12px}}
 @media (pointer:coarse) and (max-width:640px) and (min-height:481px){#lively-tip{font-size:36px}#lively-next{top:calc(34% + 8px)}}
 /* (a small one held upright: beside the map) */
 @media (pointer:coarse) and (max-width:640px) and (min-height:481px) and (max-height:640px){
 #lively-tip,#lively-rating,#lively-next{left:calc((100% + var(--pad-left) + var(--map-width) + 8px - var(--pad-right)) / 2)}
-#lively-tip{top:calc(var(--pad-top) + 172px);font-size:28px}#lively-tip small{font-size:12px;letter-spacing:.1em}#lively-next{top:calc(var(--pad-top) + 178px);font-size:15px}
-#lively-rating{top:calc(var(--pad-top) + 228px);font-size:16px;padding:5px 12px}}
+#lively-tip{top:calc(var(--pad-top) + 172px);font-size:28px}#lively-tip small{font-size:12px;letter-spacing:.1em}#lively-tip small.bumps{margin-top:2px;font-size:15px;letter-spacing:0}#lively-next{top:calc(var(--pad-top) + 178px);font-size:15px}
+#lively-rating{top:calc(var(--pad-top) + 234px);font-size:16px;padding:5px 12px}}
+@media (max-width:340px){#lively-tip small.bumps{gap:.25em;padding-right:.45em;font-size:12.5px}}
 @media (prefers-reduced-motion:reduce){#lively-layer *,.lively-glow{transition:none!important;animation:none!important}}
 `;
 
@@ -101,8 +107,12 @@ export function attachLivelyFares(ctx) {
         for (const id of ['sticky-fare', 'trip-meter']) { const n = document.getElementById(id); if (n) { n.classList.remove('lively-glow'); void n.offsetWidth; n.classList.add('lively-glow'); } }
         break;
       case 'tip':
-        tip.replaceChildren('+' + dollars(c.cents || c.total), el('small', { textContent: c.cents ? 'Tip · total ' + dollars(c.total) : 'Fare paid' }));
-        flash(tip, 1.9); bills(c.cents > 0 ? 7 : 3);
+        if (c.bumps !== undefined) {
+          const face = el('i', { innerHTML: faceSvg(c.face) }); face.style.color = FACE_COLORS[c.face];
+          tip.replaceChildren('+' + dollars(c.total), el('small', { className: 'bumps' }, face, resultLine(c.bumps, c.tip)));
+        }
+        else tip.replaceChildren('+' + dollars(c.cents || c.total), el('small', { textContent: c.cents ? 'Tip · total ' + dollars(c.total) : 'Fare paid' }));
+        flash(tip, 1.9); bills((c.tip ?? c.cents) > 0 ? 7 : 3);
         break;
       case 'sound':
         // The hook only: an audio module may listen and play its own cash sound. Nothing plays here.

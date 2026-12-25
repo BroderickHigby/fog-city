@@ -9,7 +9,7 @@
   <key>CFBundleIconFile</key><string>FogCity</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.1.0</string>
+  <key>CFBundleShortVersionString</key><string>1.2.0</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.racing-games</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
@@ -17,4 +17,8 @@
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>ITSAppUsesNonExemptEncryption</key><false/>
+  <!-- The newest game (macos/Update): the website that has it, and the public halves of the keys that sign it (Ed25519, base64).
+       With no key here the app plays the game that it carries, and asks nothing. -->
+  <key>FogCityUpdates</key><string>https://fogcity.fun/</string>
+  <key>FogCityUpdateKeys</key><array/>
 </dict></plist>

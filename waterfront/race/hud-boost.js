@@ -34,6 +34,9 @@ const CSS = `
 #race-boost .pips i.ready s { box-shadow: inset 0 0 0 1px #c8f1ff, 0 0 8px #3f9dffcc; }
 #race-boost .pips i.ready::before { background: #e9eef2; }
 #race-boost .pips i.firing s b { background: #e9fbff; }
+/* the button that fires a bottle, beside them (owner, 2026-12-25: "What button on the Xbox controller is boost?") */
+#race-boost kbd { font: 800 12px/1 Menlo, monospace; color: #0b1a33; background: #eaf4ff; border-radius: 4px; padding: 3px 6px; box-shadow: 0 2px 0 #8fb4e0; }
+#race-boost kbd[hidden] { display: none; }
 #race-boost .drift { display: flex; gap: 2px; }
 #race-boost .drift i { width: 7px; height: 7px; border-radius: 50%; background: #ffffff26; }
 #race-boost .cells { font: 650 13px/1 Menlo, monospace; color: #bfefff; display: flex; align-items: center; gap: 3px; }
@@ -106,7 +109,8 @@ export function createBoostHud($) {
   const cells = doc.createElement('span'); cells.className = 'cells'; cells.hidden = true;
   const count = doc.createElement('b');
   cells.append(count);
-  box.append(drift, pips, cells);
+  const button = doc.createElement('kbd'); button.hidden = true;
+  box.append(drift, button, pips, cells);
   meter?.prepend(box);
   const pay = doc.createElement('div');
   pay.id = 'race-pay';
@@ -123,13 +127,14 @@ export function createBoostHud($) {
   let moveUntil = 0; const waiting = [];
   let payUntil = 0, clock = 0, flashUntil = 0, emptyUntil = 0, dry = 0, last = '';
   return {
-    /** Per drawn frame. s: { on, units, reserve, firing, level, drifting, }. */
+    /** Per drawn frame. s: { on, units, reserve, firing, level, drifting, button (the boost's button, or null) }. */
     update(dt, s) {
       clock += dt;
       if (waiting.length && clock >= moveUntil) this.pay('move', waiting.shift());
       if (box.hidden === s.on) box.hidden = !s.on;
       if (pay.hidden !== !(s.on && clock < payUntil)) pay.hidden = !(s.on && clock < payUntil);
       if (!s.on) { waiting.length = 0; return; }
+      if (button.textContent !== (s.button ?? '')) { button.textContent = s.button ?? ''; button.hidden = !s.button; }
       const units = s.units;
       const key = [Math.round(units * 2), s.firing ? 1 : 0, s.level, s.drifting ? 1 : 0].join('|');
       box.classList.toggle('flash', clock < flashUntil);
@@ -176,7 +181,7 @@ export function createBoostHud($) {
       hintEl.hidden = !text;
       if (!text) return;
       const [head, use] = text.split(' · ');
-      const key = /^(Shift|LB)\b/.exec(use ?? '')?.[1];
+      const key = /^(\S+) to use it$/.exec(use ?? '')?.[1];
       const tail = key ? `<kbd>${key}</kbd><span>${use.slice(key.length).trim()}</span>` : `<em>${use ?? ''}</em>`;
       hintEl.innerHTML = `<span class="can">${canSvg()}</span><span>${head}</span><span>·</span>${tail}`;
     },
@@ -203,6 +208,6 @@ export function createBoostHud($) {
       anim.onfinish = () => fly.remove();
       grabs++;
     },
-    info: () => ({ shown: !box.hidden, pay: pay.hidden ? null : pay.textContent, colours: PICKUPS.types.boost.colour, hint: hintEl.hidden ? null : hintText, grabs, dry }),
+    info: () => ({ shown: !box.hidden, button: button.hidden ? null : button.textContent, pay: pay.hidden ? null : pay.textContent, colours: PICKUPS.types.boost.colour, hint: hintEl.hidden ? null : hintText, grabs, dry }),
   };
 }

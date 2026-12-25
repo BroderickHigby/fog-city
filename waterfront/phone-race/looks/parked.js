@@ -1,12 +1,13 @@
 // The parked cars on Bay Street and along the piers: three cars of the city's fleet, each in two light shapes (scripts/assets/phone-parked-cars.mjs):
 // one for the few beside you, one for the rest of the street. No picture: each corner has its tone, so windows, lamps and
 // rims stay sharp when you pass. They throw a shadow, and a soft dark place lies under each of them. The places come from
-// parked.json (scripts/assets/phone-parked.mjs); the same list gives the race its walls along the rows.
+// parked.json (scripts/assets/phone-parked.mjs); the same list gives the race its walls along the rows. The lot at the last corner is lot.json.
 import * as T from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { shadeOnly } from '../caster.js';
 import { shadowPicture } from '../cars.js';
 import PARKED from './parked.json';
+import LOT from './lot.json';
 import carsUrl from './parked-cars.bin?url';
 
 const LIFT_M = .205, SEEN_M = 260, MOST = 44, NEAR = 8, NEAR_M = 42, SHADE_M = 75; // (44 cars and 8 of them near: under 85,000 triangles)
@@ -27,8 +28,12 @@ function open(bytes) {
   })]));
 }
 
+let shapes = null;
+/** The cars' shapes, read once for everybody who draws them (traffic.js drives them): { [model]: [near, far] }. */
+export const carShapes = (get = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} parked cars`); return r.arrayBuffer(); })) => (shapes ??= Promise.all([get(carsUrl), MeshoptDecoder.ready]).then(([bytes]) => open(new Uint8Array(bytes))));
+
 /** One finish for all of them. */
-function finish() {
+export function finish() {
   const m = new T.MeshStandardMaterial({ name: 'phone-parked', roughness: .34, metalness: .12, envMapIntensity: 1.9 });
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 tone; varying float vRough;')
@@ -40,9 +45,9 @@ function finish() {
 }
 
 /** Add them. Returns { group, update(dt, camera), dispose(), info() }. */
-export async function build({ scene, renderer, ground, shadows = true, get = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} parked cars`); return r.arrayBuffer(); }) }) {
-  const [bytes] = await Promise.all([get(carsUrl).then((b) => new Uint8Array(b)), MeshoptDecoder.ready]);
-  const group = new T.Group(), up = new T.Vector3(), right = new T.Vector3(), back = new T.Vector3(), cars = PARKED.rows.flatMap((row) => row.cars);
+export async function build({ scene, renderer, ground, shadows = true, get }) {
+  const shapes = await carShapes(get);
+  const group = new T.Group(), up = new T.Vector3(), right = new T.Vector3(), back = new T.Vector3(), cars = [...PARKED.rows.flatMap((row) => row.cars), ...LOT.map((car) => ({ ...car }))]; // (LOT: the parking lot at the last corner, scripts/assets/phone-lot-places.mjs)
   group.name = 'phone-parked';
   for (const car of cars) {
     const dx = Math.sin(car.heading), dz = -Math.cos(car.heading), high = (along, side) => ground(car.x + dx * along - dz * side, car.z + dz * along + dx * side);
@@ -52,7 +57,7 @@ export async function build({ scene, renderer, ground, shadows = true, get = (ur
   }
   const material = finish(), many = (shape, mat, most, name, more) => { const mesh = Object.assign(new T.InstancedMesh(shape, mat, most), { name, count: 0, visible: false, frustumCulled: false, ...more }); mesh.instanceMatrix.setUsage(T.DynamicDrawUsage); group.add(mesh); return mesh; };
   const painted = (mesh) => { mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count * 3), 3).setUsage(T.DynamicDrawUsage); return mesh; };
-  const shapes = open(bytes), kinds = Object.entries(shapes).map(([model, [near, far]]) => ({
+  const kinds = Object.entries(shapes).map(([model, [near, far]]) => ({
     model, drawn: [painted(many(near, material, NEAR, `phone-parked:${model}`, { receiveShadow: shadows })), painted(many(far, material, MOST, `phone-parked:${model}:far`, { receiveShadow: shadows }))],
     shade: shadows ? many(far, shadeOnly(renderer), MOST, `phone-parked:${model}:shade`, { castShadow: true }) : null,
   }));

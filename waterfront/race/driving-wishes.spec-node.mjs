@@ -1,14 +1,22 @@
 // The owner's wishes for the driving (his play of 2026-12-24) as pass or fail tests, from the task board:
 // "Sharp turning, strong brakes, real drift" and "Higher top speed and eight boost bottles that work".
 // Fun goes before realism here: these numbers are over a real car's on purpose (docs/physics-eval.md has the real ones).
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CAR } from '../../src/sim/car.ts';
 import { createRig, startAt, speedOf, HZ, MPH, FT, mph } from '../physics-eval/rig.mjs';
 import { raceRig } from './feel.mjs';
 import { PLAYER_TUNES } from './tune.mjs';
-import { BOOST, createBoost, gainBoost, pipsReady } from './boost.mjs';
+import { BOOST, createBoost, firing, gainBoost, pipsReady } from './boost.mjs';
 import { createStreetNos, stepStreetNos } from './street-nos.mjs';
+import { buildWorld } from '../../src/sim/world.ts';
+import { UPGRADE_EFFECT, upgradedTune } from '../progress/upgrades.mjs';
+import { familyDrive } from '../any-car/rules.mjs';
+import { electricVehicles, streetVehicles } from '../street-vehicles.mjs';
+import { restingSuspension, wheelSupports } from '../suspension.mjs';
+import { carLimits, stepCarBody } from './car-step.mjs';
+import { createRaceCar, stepRaceCar } from './race-car.mjs';
 
 const TAXI = PLAYER_TUNES.taxi, DT = 1 / HZ;
 const degrees = (r) => r * 180 / Math.PI;
@@ -67,15 +75,49 @@ test('the turning is the same in a race and out of it: less than 2 percent apart
   }
 });
 
-test('100 mph to a stop in 170 feet or less, and the car still steers while it brakes', () => {
-  for (const setup of ['street', 'race']) {
-    const rig = createRig({ setup, car: startAt(mph(100)) });
-    while (rig.car.speed > .2) rig.step({ brake: 1 });
-    const feet = -rig.car.z * FT, turn = createRig({ setup, car: startAt(mph(100)) });
-    for (let i = 0; i < HZ; i++) turn.step({ brake: 1, steer: 1 });
-    assert.ok(feet <= 170, `${setup}: ${feet.toFixed(0)} ft`);
-    assert.ok(degrees(turn.car.heading) > 20, `${setup}: turned ${degrees(turn.car.heading).toFixed(0)} degrees in the first second`);
+/** The three brakes: the pedal (S and the left trigger in a race), the throttle against the travel (the same two outside one), and the drift button on a straight road. */
+const BRAKES = [['street', 'pedal', { brake: 1 }], ['street', 'S or left trigger', { throttle: -1 }], ['street', 'Space or right bumper', { brake: 1, handbrake: true }], ['race', 'S or left trigger', { brake: 1 }]];
+test('over-braked on purpose: 100 mph to a stop in 115 feet or less and 60 mph in 50, with every brake', () => {
+  for (const [setup, name, input] of BRAKES) for (const [v, most] of [[100, 115], [60, 50]]) {
+    const rig = createRig({ setup, car: startAt(mph(v)) });
+    while (rig.car.speed > .2) rig.step(input);
+    const feet = -rig.car.z * FT;
+    assert.ok(feet <= most && Math.abs(rig.car.x) < .5, `${setup}, ${name}, ${v} mph: ${feet.toFixed(0)} ft, ${rig.car.x.toFixed(1)} m aside`);
   }
+});
+
+/** How far the car's path has turned (degrees) after `seconds` of full lock, and its speed then (mph). */
+function turned(setup, v, input, seconds = 1) {
+  const rig = createRig({ setup, car: startAt(mph(v)) });
+  let last = rig.car, way = 0, course = 0;
+  for (let i = 0; i < seconds * HZ; i++) {
+    const c = rig.step({ steer: 1, ...(typeof input === 'function' ? input(rig.car) : input) });
+    const now = Math.atan2(c.x - last.x, -(c.z - last.z));
+    way += Math.atan2(Math.sin(now - course), Math.cos(now - course)); course = now; last = c;
+  }
+  return { path: degrees(way), nose: degrees(rig.car.heading), speed: speedOf(rig.car) * MPH };
+}
+const holding = (v) => (c) => ({ throttle: speedOf(c) < mph(v) ? 1 : 0 });
+test('the car turns quickly at any speed, in a race and out of it: the live game of 2026-12-25 turned 12 degrees in a second at 70 mph with a fare', () => {
+  for (const setup of ['street', 'race']) for (const [v, least] of [[20, 95], [40, 65], [70, 42], [100, 30]]) {
+    const { path } = turned(setup, v, holding(v));
+    assert.ok(path >= least, `${setup}, ${v} mph: ${path.toFixed(0)} degrees in a second`);
+  }
+});
+test('brake and steer turn the car in harder than steering alone, and it slows at the same time', () => {
+  for (const [setup, name, input] of [BRAKES[1], BRAKES[3]]) for (const v of [40, 70, 100]) {
+    const plain = turned(setup, v, holding(v)), hard = turned(setup, v, input), where = `${setup}, ${name}, ${v} mph`;
+    assert.ok(hard.path >= 1.3 * plain.path, `${where}: ${hard.path.toFixed(0)} degrees on the brake, ${plain.path.toFixed(0)} without it`);
+    assert.ok(hard.speed <= v - 25, `${where}: still ${hard.speed.toFixed(0)} mph`);
+    // (the nose and the path go round together: no slide straight on)
+    assert.ok(Math.abs(hard.nose - hard.path) < 30, `${where}: nose ${hard.nose.toFixed(0)}, path ${hard.path.toFixed(0)}`);
+  }
+});
+test('a passenger changes nothing in how the car drives: the tire limits of the game do not know the fare', () => {
+  const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+  const call = /const limits = carLimits\(([\s\S]*?)\);\n/.exec(main)?.[1];
+  assert.ok(call, 'main.js calls carLimits');
+  assert.doesNotMatch(call, /fare|rider|passenger|aboard|meter/i);
 });
 
 /** Full lock and the drift button: how far each axle slides sideways (m), and the largest slip angle (degrees). */
@@ -112,7 +154,7 @@ test('the car is out of a drift within a second of letting go', () => {
 });
 
 /** A burst in a race: the speed after one second of it, from `v` (m/s). */
-function burstRun(v, bottles, presses, gap = 1.1) {
+function burstRun(v, bottles, presses, gap = BOOST.burstSeconds + .1) {
   const rig = raceRig(TAXI, startAt(v)); rig.gain(bottles * BOOST.pip, 'cell');
   const gained = [];
   for (let n = 0; n < presses; n++) {
@@ -131,6 +173,14 @@ test('8 bottles fit the meter, 8 separate boosts add at least 15 mph each, and t
     assert.ok(run.gained[8] <= 0 && run.left === 0, `the ninth: ${run.gained[8].toFixed(1)} mph`);
   }
 });
+test('one bottle lasts at least 1.8 seconds, on the street and in a race (it was 1.0 in the live game of 2026-12-25)', () => {
+  let nos = createStreetNos(), street = 0; const rig = raceRig(TAXI, startAt(mph(60))); rig.gain(BOOST.pip, 'cell'); let race = 0;
+  for (let i = 0; i < 4 * HZ; i++) {
+    const r = stepStreetNos(nos, i < 6, 0, DT); nos = r.nos; street += r.phase > 0 ? DT : 0;
+    rig.step({ throttle: 1, steer: 0, brake: 0, drift: false, boost: i < 6 }); race += firing(rig.rc.boost) ? DT : 0;
+  }
+  assert.ok(street >= 1.8 && race >= 1.8, `${street.toFixed(2)} s on the street, ${race.toFixed(2)} s in a race`);
+});
 test('outside a race an empty meter gives no burst at all', () => {
   let nos = { ...createStreetNos(), units: 0 };
   for (let i = 0; i < 120; i++) { const r = stepStreetNos(nos, i % 20 < 10, 0, DT); nos = r.nos; assert.equal(r.phase, 0); }
@@ -141,4 +191,63 @@ test('150 mph on gas, and 175 mph or more with boost, on a flat straight', () =>
   assert.ok(rig.car.speed * MPH >= 149.8, `${(rig.car.speed * MPH).toFixed(1)} mph on gas`);
   for (let i = 0; i < 4 * HZ; i++) nos.step({ throttle: 1 });
   assert.ok(nos.car.speed * MPH >= 175, `${(nos.car.speed * MPH).toFixed(1)} mph with boost`);
+});
+
+test('S held after a stop goes backwards, on a flat street and on one that falls or rises ahead', async () => {
+  // (2026-12-25: on a street that fell 0.2 percent ahead the slope gave the standing car a tiny speed forward in each step, the
+  // brake took the whole step back to 0, and the car stood there with "Stuck" on the screen)
+  const { createRig, startAt, HZ, mph, profileWorld } = await import('../physics-eval/rig.mjs');
+  for (const falls of [0, .002, .01, .05, -.002, -.05]) {
+    const ground = (x, z) => 50 + z * falls, world = profileWorld((z) => ground(0, z), { from: -400, to: 200 });
+    const rig = createRig({ world, tireHeight: ground, car: startAt(mph(33), { y: 50 }) });
+    for (let i = 0; i < 4 * HZ; i++) rig.step({ throttle: -1, steer: 0 });
+    assert.ok(rig.car.speed < -5, `falls ${falls * 100} percent: ${rig.car.speed.toFixed(2)} m/s`);
+  }
+});
+
+// "I'm driving this car, the Riptide, and they're turning really bad" (2026-12-25): one car that turns well is not enough.
+/** What each car brings to the tires: a sports car's numbers are in its model file, a street family's come from its mass. */
+function everyCar() {
+  const sports = ['foschia-spider', 'riptide-spider', 'longshore-roadster'].map((id) => {
+    const file = readFileSync(new URL(`../assets/cab/${id}.glb`, import.meta.url));
+    const nodes = JSON.parse(file.subarray(20, 20 + file.readUInt32LE(12))).nodes;
+    return { id, ride: { drive: nodes.find((n) => n.extras?.drive).extras.drive } };
+  });
+  const family = [...streetVehicles, ...electricVehicles].map((model) => ({ id: model.id, ride: { family: true, drive: familyDrive(model) } }));
+  return [{ id: 'the taxi', ride: null }, ...sports, ...family];
+}
+/** Degrees the car's way turns in the first second at full lock, and its speed (mph) then. */
+function firstSecond({ ride = null, tune = null }, v, brake) {
+  let c = startAt(mph(v)), s = restingSuspension(wheelSupports(c, () => 0)), raceCar = createRaceCar(0), way = 0;
+  const road = { grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels: Array(4).fill('pavement') };
+  for (let i = 0; i < HZ; i++) {
+    const hold = Math.max(0, Math.min(1, (mph(v) - speedOf(c)) * .5 + .05)) * (ride?.family ? ride.drive.power : 1);
+    const input = brake ? (tune ? { throttle: 0, steer: 1, brake: 1, actions: 0 } : { throttle: -1, steer: 1, brake: 0, actions: 0 }) : { throttle: hold, steer: 1, brake: 0, actions: 0 };
+    let now = tune;
+    if (tune) ({ raceCar, tune: now } = stepRaceCar(raceCar, tune, { ...input, drift: false, boost: false }, c, DT));
+    const next = stepCarBody({ world: FLAT, car: c, input, suspension: s, dimensions: ride?.drive.dimensions ?? undefined, roadFeel: road, tireHeight: () => 0, dt: DT, player: true,
+      limits: carLimits(c, s, road.wheels, 0, { manual: true, ride, tune: now }) });
+    if (speedOf(next.car) > 1) way = degrees(Math.atan2(next.car.x - c.x, c.z - next.car.z)); // (strong brakes stop it within the second at 30 mph)
+    c = next.car; s = next.suspension;
+  }
+  return { way, speed: speedOf(c) * MPH };
+}
+const FLAT = buildWorld([{ tileId: 'flat', buildings: [], ground: null }]);
+/** [mph, the brake is down, the least degrees in one second] */
+const EVERY_CAR = [[30, false, 85], [70, false, 44], [100, false, 32], [30, true, 80], [70, true, 75], [100, true, 52]];
+test('every car he can drive turns as quickly, the Riptide and the vans too, with the brake and without it', () => {
+  const slow = [];
+  const all = [...everyCar(), ...Object.entries(PLAYER_TUNES).map(([id, tune]) => ({ id: `${id} in a race`, tune })),
+    ...Object.entries(PLAYER_TUNES).map(([id, tune]) => ({ id: `${id} in a race with every upgrade`, tune: upgradedTune(tune, Object.keys(UPGRADE_EFFECT)) }))];
+  assert.ok(all.length >= 19);
+  for (const car of all) for (const [v, brake, least] of EVERY_CAR) {
+    const { way } = firstSecond(car, v, brake);
+    if (way < least) slow.push(`${car.id}, ${v} mph${brake ? ' on the brake' : ''}: ${way.toFixed(0)} degrees, not ${least}`);
+  }
+  assert.deepEqual(slow, []);
+});
+test('the better brakes from the garage stop the car shorter in a race', () => {
+  const stop = (tune) => { const rig = raceRig(tune, startAt(mph(100))); for (let i = 0; i < 6 * HZ && rig.car.speed > .3; i++) rig.step({ throttle: 0, steer: 0, brake: 1 }); return Math.hypot(rig.car.x, rig.car.z) / FT; };
+  const stock = stop(TAXI), better = stop(upgradedTune(TAXI, ['brakes']));
+  assert.ok(better < stock * .98, `${stock.toFixed(0)} ft, with better brakes ${better.toFixed(0)} ft`);
 });

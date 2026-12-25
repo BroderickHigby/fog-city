@@ -2,9 +2,9 @@
 // The full table (today, race, hot) is in the work folder's feel.md; `node waterfront/race/feel.mjs today race hot --city`.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { measure, raceRig, referenceRows, TUNES } from './feel.mjs';
+import { measure, raceRig, referenceRows, TUNES, wetRows } from './feel.mjs';
 import { BOOST } from './boost.mjs';
-import { RACE_TUNES } from './tune.mjs';
+import { PLAYER_TUNES, RACE_TUNES } from './tune.mjs';
 import { CAR, makeCar } from '../../src/sim/car.ts';
 import { TUMBLE } from '../suspension.mjs';
 
@@ -30,7 +30,8 @@ test('lane change, slalom (tests 6 and 7)', () => {
 
 test('braking: stops, pedal ramp, straight-line stop, braking in a turn (tests 8 to 13)', () => {
   assert.ok(race.stops['16.7'].metres <= 15 && race.stops['27.8'].metres <= 40 && race.stops['38.9'].metres <= 78);
-  assert.ok(race.stops['38.9'].metres < today.stops['38.9'].metres);
+  // (the free car stopped longer than this rivals' tune until 2026-12-25; the player's own brakes now stop shorter than theirs, on the street and in a race)
+  assert.ok(today.stops['38.9'].metres < race.stops['38.9'].metres && wetRows(PLAYER_TUNES.taxi).dry.stops['38.9'] < race.stops['38.9'].metres);
   assert.ok(race.ramp <= .09);
   assert.ok(race.stops['38.9'].heading <= 1.5 && race.stops['38.9'].side <= .3);
   assert.ok(race.brakeTurn.yawRatio >= .6 && race.brakeTurn.lateralKept >= .5);
@@ -88,14 +89,14 @@ test('one NOS pip at 102 mph passes a car 5 m ahead, then coasts down smoothly',
   for (const [name, tune] of Object.entries(RACE_TUNES)) {
     const r = raceRig(tune, { ...makeCar(0, 0, 0), speed }, BOOST.pip);
     const gas = { throttle: 1, steer: 0, brake: 0 };
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < BOOST.rivalSeconds * 60; i++) {
       r.step({ ...gas, boost: i === 0 });
       if (i === 17) assert.ok(r.car.speed >= 120 * mph, name + ' immediate punch');
     }
     const peak = r.car.speed;
     assert.ok(peak >= 132 * mph && peak <= tune.boostCeiling, name + ' speed ' + peak / mph);
     assert.ok(-r.car.z > speed + 5 + 4, name + ' clear of the other car');
-    assert.equal(r.rc.boost.spent, BOOST.pip);
+    assert.ok(Math.abs(r.rc.boost.spent - BOOST.pip) < 1e-9);
     r.step(gas);
     assert.ok(r.car.speed < peak && peak - r.car.speed < .1, name + ' no snap back');
   }

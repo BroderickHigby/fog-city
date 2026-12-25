@@ -227,7 +227,7 @@ test('six runs, each on streets with a local reason, in its own place, with a fa
     assert.equal(cityDistrict(c.start.x, c.start.z), CITY_ID[c.district] ?? c.district, c.id);
     near(c.start.heading, c.course.route.at(c.course.start).heading, 1e-9, c.id + ' faces along its route');
     assert.ok(c.course.length / c.par > 8 && c.course.length / c.par < 20, `${c.id}: par ${c.par} s for ${c.course.length.toFixed(0)} m`);
-    assert.equal(cargo.goal(c, 'card'), `Par ${parClock(c.par)} · gold: slosh under half`);
+    assert.equal(cargo.goal(c, 'card'), 'Gold: slosh under half');
     assert.equal(cargo.goal(c, 'map'), `Par ${parClock(c.par)} · ${miles(c.course.length)} mi`);
   }
   // (the brief: at least two in the west or the south of the city, beyond the race's streets)
@@ -320,7 +320,8 @@ function driveRun(ch, style) {
 }
 
 test('the game\'s car, quick but smooth, earns gold on every run: par is fair', () => {
-  const PAR_STYLE = { 'cargo-california': 'q20', 'cargo-lombard': 'q16', 'cargo-vermont': 'q16', 'cargo-elcamino': 'q20', 'cargo-seventeenth': 'q14', 'cargo-dolores': 'q22' };
+  // (California St's crossings are level since its race, race/california.mjs: small hops, so its smooth run is a little slower)
+  const PAR_STYLE = { 'cargo-california': 'q18', 'cargo-lombard': 'q16', 'cargo-vermont': 'q16', 'cargo-elcamino': 'q20', 'cargo-seventeenth': 'q14', 'cargo-dolores': 'q22' };
   for (const c of RUNS) {
     const out = driveRun(c, PAR_STYLE[c.id]);
     assert.equal(out.status, 'done', c.id + ': ' + out.reason);

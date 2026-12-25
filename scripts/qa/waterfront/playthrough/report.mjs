@@ -63,7 +63,7 @@ export function failures(runs) {
       if (step.ok) continue;
       const key = `${run.scenario}: ${step.name}`;
       let f = byStep.get(key);
-      if (!f) byStep.set(key, f = { scenario: run.scenario, step: step.name, runs: [], errors: new Map(), pictures: [] });
+      if (!f) byStep.set(key, f = { scenario: run.scenario, step: step.name, task: step.task ?? null, runs: [], errors: new Map(), pictures: [] });
       f.runs.push(run.name);
       f.errors.set(step.error, (f.errors.get(step.error) ?? 0) + 1);
       if (step.picture) f.pictures.push(step.picture);
@@ -141,6 +141,7 @@ export function markdown(summary) {
     out.push('## Steps that failed', '');
     for (const f of summary.failures) {
       out.push(`### ${f.scenario}: ${f.step} (${f.runs.length} of ${summary.runs.filter((r) => r.scenario === f.scenario).length} runs)`, '');
+      if (f.task) out.push(`- Task: ${f.task}`);
       for (const e of f.errors.slice(0, 4)) out.push(`- ${e.count} x: ${e.text}`);
       out.push(`- Runs: ${f.runs.slice(0, 8).join(', ')}${f.runs.length > 8 ? ', ...' : ''}`);
       if (f.pictures.length) out.push(`- Pictures: ${f.pictures.map((p) => `[${p}](pictures/${p})`).join(', ')}`);

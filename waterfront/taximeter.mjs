@@ -101,6 +101,7 @@ export function scoreRide(fare, before, after) {
 export function createTaximeter(storage, newId = () => crypto.randomUUID()) {
   let shift = emptyShift();
   let persistent = Boolean(storage);
+  const watchers = [];
   function restore() {
     if (!persistent) return;
     try {
@@ -126,6 +127,7 @@ export function createTaximeter(storage, newId = () => crypto.randomUUID()) {
         try { storage.setItem(storageKey, JSON.stringify(shift)); }
         catch { persistent = false; }
       }
+      for (const fn of watchers) { try { fn({ id, cents: amount, ride }); } catch { /* a listener never breaks the wallet */ } }
     };
     if (globalThis.navigator?.locks && persistent) {
       try { await globalThis.navigator.locks.request(storageKey, credit); }
@@ -141,5 +143,7 @@ export function createTaximeter(storage, newId = () => crypto.randomUUID()) {
     if (!id || !Number.isSafeInteger(deltaCents)) return;
     await book(id, deltaCents, false);
   }
-  return {newTrip:newId, settle, adjust, read:() => ({...shift, available:persistent})};
+  /** Tells `fn({ id, cents, ride })` each time a new line is booked: the money that flies to the cash (street-events/pay.js). */
+  const watch = (fn) => { watchers.push(fn); };
+  return {newTrip:newId, settle, adjust, watch, read:() => ({...shift, available:persistent})};
 }
