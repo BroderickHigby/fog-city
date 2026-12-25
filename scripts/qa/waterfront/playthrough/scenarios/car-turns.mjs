@@ -115,15 +115,16 @@ async function turns(s, course = null) {
 }
 
 /**
- * Into the back of a car at the curb at 70 mph, out of it with the game's own reset (D-pad up), and from there on along the road:
+ * Into the back of a car at the curb at 50 mph (from 54 mph on a crash throws the driver out: waterfront/bail/bail.mjs), out of it with
+ * the game's own reset (D-pad up), and from there on along the road:
  * after 7 s at 40 mph the stick to one side: { mph, g }. No new car after the hit, so what the hit did to it is still there.
  */
 export async function crashAndTurn(s, side) {
-  // (the way to the car at 70 mph is 40 m; what stands behind that car does not matter)
+  // (the way to the car is 40 m; what stands behind that car does not matter)
   const v = 40 / MPH, part = SETTLED[40], tried = [], cars = await aloneAtCurb(s, { before: 45, behind: 0 });
   if (!cars.length) throw new StepFailed('No car stands at the curb with free room before it');
   for (const car of cars.slice(0, 5)) {
-    await place(s, car[0] - 40, 70 / MPH, car[1]);
+    await place(s, car[0] - 40, 50 / MPH, car[1]);
     const before = await contact(s), into = await watch(s, (q) => q.length > 90, 3), struck = await contact(s);
     if (struck === before) { tried.push({ car, hit: false }); continue; }
     await s.eval(() => window.__pt.straight.end());
@@ -232,7 +233,7 @@ export const scenario = {
         return { g: runs['after a race'] };
       });
     }
-    await s.step('The same turn after a crash at 70 mph', async () => {
+    await s.step('The same turn after a crash at 50 mph', async () => {
       const right = await crashAndTurn(s, 1), left = await crashAndTurn(s, -1);
       runs['after a crash'] = { '40 mph right': right.g, '40 mph left': left.g };
       return { right, left };

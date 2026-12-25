@@ -23,7 +23,7 @@ export const KEEP = Object.freeze([
   { line: 2, what: 'Turning', scenario: 'car-turns', checks: [
     { name: 'g at full lock', step: TURN, value: 'g.*', within: 2 },
     { name: 'g at full lock in a race', step: 'The same turns in a race', value: 'g.*', within: 2 },
-    { name: 'g at full lock in a damaged car', step: 'The same turn after a crash at 70 mph', value: '*.g', within: 2 },
+    { name: 'g at full lock in a damaged car', step: 'The same turn after a crash at 50 mph', value: '*.g', within: 2 },
   ] },
   { line: 3, what: 'Knocking cars away', scenario: 'keep-cars', checks: [
     { name: 'feet that a street car is pushed aside at 30 mph', step: 'Push a car at the curb aside at 30 mph and drive on', value: 'movedFeet', least: 3 },
