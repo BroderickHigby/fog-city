@@ -5,7 +5,7 @@ import * as T from 'three';
 import { createGltfLoader } from '../src/render/gltf-loader.ts';
 import { marinaLanternGeometry, roadLampGeometry } from '../src/render/lamp-fixtures.ts';
 import { marinaLamps, surveyedMarinaBlock } from './marina-landmarks/residential-lamps.mjs';
-import { meshGroundHeight, circleBlockedBand } from '../src/sim/world.ts';
+import { meshGroundHeight, circleBlockedBand, nearbyBuildings, pointInPolygon } from '../src/sim/world.ts';
 import { createBreakableProps } from './breakable-props.mjs';
 import { propsNear, PROP_SPECS } from '../src/sim/props.ts';
 import { knockedMatrix } from './knockables/pose.js';
@@ -16,6 +16,7 @@ import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { usedAt } from './load-time/used-at.mjs';
 import { MARINA_WALK_WIDTH, curbGeometry, withEndRamps } from './curbs.mjs';
 import { bankCurb, finishFerryCurb, footCurb } from './street-fixes/forecourt.mjs';
+import { createHydrantSpot } from './street-fixes/hydrant-spots.mjs';
 import { createSidewalkBacks, openGround } from './street-fixes/sidewalk-back.mjs';
 import { createNeighborhoodCurbs } from './neighborhood-curbs.mjs';
 
@@ -133,7 +134,7 @@ function fixtureEmission(style) {
     polygonOffset:true,polygonOffsetFactor:-1,opacity:0});
 }
 
-export function createRoadside(scene, route, world, curbs, roads, streetJson, knocks = null) {
+export function createRoadside(scene, route, world, curbs, roads, streetJson, knocks = null, standing = (x, z) => meshGroundHeight(world, x, z), crossing = undefined) {
   const fixtures = [], lamps = { mast: [], lantern: [], ferry: [], embarcadero: [] };
   const bySegment = new Map();
   const obstruction = (x, z, r) => {
@@ -286,6 +287,8 @@ export function createRoadside(scene, route, world, curbs, roads, streetJson, kn
     hero.catch(() => {}); // (told below)
     const low = await light;
     const grid = new Map();
+    const wall = (x, z) => nearbyBuildings(world, x, z, .3).some((b) => pointInPolygon(x, z, b.footprint));
+    const spot = roads ? createHydrantSpot(roads, wall, crossing) : (h) => h;
     const place = (list) => {
       grid.clear();
       for (const h of list) {
@@ -293,7 +296,7 @@ export function createRoadside(scene, route, world, curbs, roads, streetJson, kn
         for (const ch of h.id) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
         const key = Math.floor(h.x / HYDRANT_CELL) + ',' + Math.floor(h.z / HYDRANT_CELL);
         if (!grid.has(key)) grid.set(key, []);
-        grid.get(key).push({ x: h.x, y: h.y, z: h.z, yaw: (hash % 360) * Math.PI / 180 });
+        grid.get(key).push({ x: h.x, y: h.y, z: h.z, yaw: (hash % 360) * Math.PI / 180, placed: false });
       }
     };
     place(list);
@@ -319,7 +322,7 @@ export function createRoadside(scene, route, world, curbs, roads, streetJson, kn
     const m4 = new T.Matrix4(), q = new T.Quaternion(), up = new T.Vector3(0, 1, 0), pos = new T.Vector3(), one = new T.Vector3(1, 1, 1);
     const fill = (parts, list) => {
       for (const inst of parts) {
-        list.forEach((p, i) => inst.setMatrixAt(i, m4.compose(pos.set(p.x, p.y, p.z), q.setFromAxisAngle(up, p.yaw), one).multiply(inst.userData.local)));
+        list.forEach((p, i) => inst.setMatrixAt(i, m4.compose(pos.set(p.x, p.top ??= standing(p.x, p.z), p.z), q.setFromAxisAngle(up, p.yaw), one).multiply(inst.userData.local)));
         inst.count = list.length;
         inst.visible = list.length > 0;
         inst.instanceMatrix.needsUpdate = true;
@@ -338,8 +341,10 @@ export function createRoadside(scene, route, world, curbs, roads, streetJson, kn
       for (let i = -reach; i <= reach; i++) {
         for (let j = -reach; j <= reach; j++) {
           for (const p of grid.get((cx + i) + ',' + (cz + j)) ?? []) {
-            const d = Math.hypot(p.x - camera.x, p.z - camera.z);
-            if (d < HYDRANT_FAR.m && !(keptOut.length && keptOut.some((k) => Math.hypot(p.x - k.x, p.z - k.z) < k.r))) near.push([d, p]);
+            let d = Math.hypot(p.x - camera.x, p.z - camera.z);
+            // (off the road when it first comes into view: all 4,223 at once would hold the start for 0.3 s)
+            if (d < HYDRANT_FAR.m && !p.placed) { const s = spot(p); p.placed = true; p.none = !s; if (s) { p.x = s.x; p.z = s.z; d = Math.hypot(p.x - camera.x, p.z - camera.z); } }
+            if (d < HYDRANT_FAR.m && !p.none && !(keptOut.length && keptOut.some((k) => Math.hypot(p.x - k.x, p.z - k.z) < k.r))) near.push([d, p]);
           }
         }
       }

@@ -15,6 +15,8 @@ import { BANK_M } from './forecourt.mjs';
 export const REACH_M = 6, PROBE_M = 0.25;
 /** Its run where nothing stands behind it, meters. */
 export const OPEN_M = 2;
+/** With no wall behind it the paving follows no hillside: it stays level under a bank that rises, and where the ground falls faster than this it keeps the short ramp. */
+const FALL = 0.35;
 const CELL = 8;
 
 /** The back of one end of a strip: { m: its run, y: the height of its far edge, wall }. `open(x, z)`: free of streets and parks. */
@@ -24,8 +26,11 @@ export function backOf(world, p, open = () => false) {
   for (let d = PROBE_M; d <= REACH_M; d += PROBE_M) if (circleBlocked(world, x + nx * d, z + nz * d, 0.05)) { m = d; wall = true; break; }
   // (the wide Marina walk has the bike path right behind it)
   if (!wall && p.width !== MARINA_WALK_WIDTH && open(x + nx * OPEN_M, z + nz * OPEN_M)) m = OPEN_M;
-  // (without a wall its edge goes just under the ground, so that no lip shows)
-  return { m, y: meshGroundHeight(world, x + nx * m, z + nz * m) - (wall ? 0 : 0.01), wall };
+  const top = p.outerY + CURB_HEIGHT, ground = (d) => meshGroundHeight(world, x + nx * d, z + nz * d);
+  if (wall) return { m, y: ground(m), wall };
+  if (m > BANK_M && top - ground(m) > FALL * m) m = BANK_M;
+  // (its edge goes just under the ground, so that no lip shows)
+  return { m, y: Math.min(top, ground(m) - 0.01), wall };
 }
 
 /** Backs for drawn segments. `add(segments)` returns a handle for `remove`; `height(x, z)` is the paving there or null. */

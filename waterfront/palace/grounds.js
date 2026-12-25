@@ -3,6 +3,7 @@ import {createPalaceGrove} from './grove.js';
 import {createLagoonEdge} from './lagoon-edge.js';
 import {createLagoonLife} from './lagoon-life.js';
 import site from './site.json' with {type:'json'};
+import {createRoadDepth} from '../street-fixes/road-depth.mjs';
 import groundUrl from './landscape.webp?url';
 import roofUrl from './exhibition-roof.webp?url';
 
@@ -66,14 +67,28 @@ function parkHeight(x,z,ground) {
   return distance<10 ? Math.max(base,T.MathUtils.lerp(top,base,T.MathUtils.smoothstep(distance,3,10))):base;
 }
 
-function gardenSurface(group,ground,texture) {
+function gardenSurface(group,ground,texture,roadDepth) {
   const [x0,z0,x1,z1]=site.bounds;
   const geo=new T.PlaneGeometry(x1-x0,z1-z0,Math.ceil((x1-x0)/3),Math.ceil((z1-z0)/3));
   geo.rotateX(-Math.PI/2);geo.translate((x1+x0)/2,0,(z1+z0)/2);
   const pos=geo.attributes.position;
   for(let i=0;i<pos.count;i++)pos.setY(i,parkHeight(pos.getX(i),pos.getZ(i),ground));
   geo.computeVertexNormals();
-  const mesh=new T.Mesh(geo,new T.MeshStandardMaterial({map:texture,alphaTest:.40,roughness:.95,polygonOffset:true,polygonOffsetFactor:-1}));
+  const material=new T.MeshStandardMaterial({map:texture,alphaTest:.40,roughness:.95,polygonOffset:true,polygonOffsetFactor:-1});
+  if(roadDepth) {
+    // The picture's streets lie a few metres beside the game's: its lawns crossed Lyon Street and seven more. None is drawn inside a curb line.
+    const depth=new Float32Array(pos.count);
+    for(let i=0;i<pos.count;i++)depth[i]=roadDepth(pos.getX(i),pos.getZ(i));
+    geo.setAttribute('roadDepth',new T.BufferAttribute(depth,1));
+    material.onBeforeCompile=shader=>{
+      shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nattribute float roadDepth;varying float vRoadDepth;')
+        .replace('#include <begin_vertex>','#include <begin_vertex>\nvRoadDepth=roadDepth;');
+      shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying float vRoadDepth;')
+        .replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif(vRoadDepth>-.1)discard;');
+    };
+    material.customProgramCacheKey=()=>'palace-lawn-off-road';
+  }
+  const mesh=new T.Mesh(geo,material);
   mesh.name='Palace lawns and lagoon promenade';mesh.receiveShadow=true;group.add(mesh);
 }
 
@@ -127,14 +142,15 @@ function bank(group) {
   mesh.name='Lagoon stone edge';mesh.receiveShadow=true;mesh.computeBoundingSphere();group.add(mesh);
 }
 
-export function createPalaceGrounds(ground) {
+export function createPalaceGrounds(ground,roads=null) {
+  const roadDepth=roads&&createRoadDepth(roads,{box:site.bounds});
   const group=new T.Group(), loader=new T.TextureLoader();
   const load=url=>{const map=loader.load(url);map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;return map;};
   group.name='Palace of Fine Arts grounds';
-  gardenSurface(group,ground,load(groundUrl));bank(group);
+  gardenSurface(group,ground,load(groundUrl),roadDepth);bank(group);
   group.add(createLagoonEdge((x,z)=>parkHeight(x,z,ground)));
   group.add(createLagoonLife());
-  const grove=createPalaceGrove((x,z)=>parkHeight(x,z,ground));group.add(grove.root);
+  const grove=createPalaceGrove((x,z)=>parkHeight(x,z,ground),roadDepth);group.add(grove.root);
   group.userData.grove=grove;
   return group;
 }
