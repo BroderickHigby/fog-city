@@ -13,7 +13,7 @@ const STORE_KEY = 'fog-city-playground.v1';
 // Flat out for each skill (m/s): what a player of that skill holds on a straight run at a crest.
 const FLAT_OUT = { novice: 24, average: 36, expert: 60 };
 const TOO_SLOW = 7;
-// A player who goes flat out at a crest holds the kickdown too (Shift, or R3 on a pad: the cab's full pull up a
+// A player who goes flat out at a crest holds the kickdown too (Shift, or A on a pad: the cab's full pull up a
 // hill): the average and the expert do, a novice does not know it. ("No air. Hit the crest faster." on Vallejo St
 // was the average bot at 24.9 m/s without it.)
 export const kicksDown = (top) => top >= 30;

@@ -20,6 +20,7 @@ export const TASKS = Object.freeze({
   '#502': { task: 'Sharp turning, strong brakes, real drift', thread: 'Make races and driving more fun' },
   '#518': { task: 'Controller: the right stick, the guide and the layout', thread: 'Automate full playthroughs of the game' },
   '#520': { task: 'Real players see each other drive, with names', thread: 'Automate full playthroughs of the game' },
+  '#573': { task: 'One story from the first race to the last', thread: 'Polish the full game experience' },
   // (a finished task has no open issue of its own: a robot that sees it broken names the keep list, issue 529)
   'keep 0 to 60': { issue: '#529', task: '0 to 60 in under 2 seconds', thread: 'Make races and driving more fun' },
   'keep food carts': { issue: '#529', task: 'Food carts move when hit', thread: 'Make jumps and crashes feel fun' },

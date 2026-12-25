@@ -5,26 +5,25 @@
 import { StepFailed } from '../session.mjs';
 import { INPUTS, dropFare, look, mark } from './menus.mjs';
 import { MPH, measure } from './car-numbers.mjs';
+import { slip } from './car-turns.mjs';
 import { gunButtons } from './guns.mjs';
 import { facing, push, turn } from './right-stick.mjs';
 
 const BUTTON = Object.freeze({ A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, View: 8, Start: 9, L3: 10, R3: 11, 'D-pad ↑': 12, 'D-pad ↓': 13, 'D-pad ←': 14, 'D-pad →': 15 });
-/** What a row of the help screen tells the hand: the buttons by their number ('LB / R3' is [4, 11]), 'stick', 'right stick', or null for words that name nothing. */
+/** What a row of the help screen tells the hand: the buttons by their number ('A / LB' is [0, 4]), 'stick', 'right stick', or null for words that name nothing. */
 export function handOf(words) {
   if (words === 'Left stick') return 'stick';
   if (words === 'Right stick') return 'right stick';
   if (words === 'D-pad') return [BUTTON['D-pad ↓'], BUTTON['D-pad ↑']];
-  // ('RT on foot / LB in the car' names two buttons, 'D-pad ← / →' two sides of one, 'Hold L3' one that stays down)
-  const list = words.split('/').map((w) => w.trim().replace(/^Hold /, '').replace(/ (on foot|in the car)$/, '')).map((w) => BUTTON[w] ?? BUTTON['D-pad ' + w]);
+  // ('RT on foot / LB in the car' names two buttons, 'D-pad ← / →' two sides of one, 'Hold L3' one that stays down, 'B + steer' one with the stick)
+  const list = words.split('/').map((w) => w.trim().replace(/^Hold /, '').replace(/ (\+ steer|on foot|in the car)$/, '')).map((w) => BUTTON[w] ?? BUTTON['D-pad ' + w]);
   return list.length && list.every(Number.isInteger) ? list : null;
 }
 
-/** The rows that this robot presses: in the street, in a race (the help screen changes with the race's own driving), and in the menu. */
-export const KNOWN = Object.freeze({
-  street: ['Steer', 'Gas', 'Brake, then reverse', 'Brake', 'Boost', 'Sound horn', 'Get out', 'Find a fare', 'Return to route', 'Start a race', 'Fire a rocket in a race', 'Jump on foot', 'Look around', 'Look back', 'Pull a gun', 'Shoot', 'Change guns'],
-  race: ['Steer', 'Gas', 'Brake, then reverse', 'Drift', 'Boost', 'Sound horn', 'Get out', 'Find a fare', 'Return to route', 'Start a race', 'Fire a rocket in a race', 'Jump on foot', 'Look around', 'Look back', 'Pull a gun', 'Shoot', 'Change guns'],
-  menu: ['Open menu', 'Move focus', 'Choose', 'Close'],
-});
+/** The rows that this robot presses: with the car (in the street, and again in a race: only the words of a row may change), and in the menu. */
+const CAR = Object.freeze(['Steer', 'Gas', 'Brake, then reverse', 'Boost', 'Drift', 'Get out, or in', 'Find a fare', 'Sound horn', 'Return to route', 'Start a race',
+  'Fire a rocket in a race', 'Jump on foot', 'Run on foot', 'Look around', 'Look back', 'Pull or change a gun', 'Put it away', 'Shoot']);
+export const KNOWN = Object.freeze({ street: CAR, race: CAR, menu: Object.freeze(['Open menu', 'Move focus', 'Choose', 'Close']) });
 /** What is wrong between the rows of a screen and the rows that the robot knows; '' when nothing is. */
 export function rowsWrong(rows, known) {
   const wrong = [];
@@ -68,9 +67,9 @@ async function leaveRace(s, start, choose, close) {
 
 /** The parts of a race that the race's buttons change. */
 export const raceLook = (s) => s.eval(() => {
-  const w = window.__waterfront, r = w.info().race, k = w.rockets?.info?.();
+  const w = window.__waterfront, r = w.info().race, k = w.rockets?.info?.(), nos = r.m3.tuneOn ? r.m3.boost : r.m3.street; // (the meter that the car runs on)
   return { phase: r.phase, course: r.courseId ?? null, list: r.field.menu?.map((c) => c.id) ?? null, chosen: r.field.menuSelected ?? null, speed: +w.info().car.speed.toFixed(1),
-    pips: r.m3.boost.pips, firing: r.m3.boost.firing, bursts: r.m3.boost.bursts, drift: r.m3.drift.phase, drifting: r.m3.drift.phase !== 'off', drifts: r.m3.drift.count, armed: Boolean(k?.armed), rounds: k?.launcher?.rounds ?? null };
+    pips: nos.pips, firing: nos.firing, bursts: nos.bursts, drift: r.m3.drift.phase, drifting: r.m3.drift.phase !== 'off', drifts: r.m3.drift.count, armed: Boolean(k?.armed), rounds: k?.launcher?.rounds ?? null };
 });
 /** Waits in the running game until `done(look)`; the last look, or null after `seconds` of game time. */
 export async function wait(s, read, done, seconds) {
@@ -265,8 +264,8 @@ export const scenario = {
       });
     }
 
-    await s.step(`Get out (${street.get('Get out')}), jump (${street.get('Jump on foot')}), and in again`, async () => {
-      const button = one(street, 'Get out'), jump = one(street, 'Jump on foot');
+    await s.step(`Get out (${street.get('Get out, or in')}), jump (${street.get('Jump on foot')}), run (${street.get('Run on foot')}), and in again`, async () => {
+      const button = one(street, 'Get out, or in'), jump = one(street, 'Jump on foot'), run = one(street, 'Run on foot');
       await s.goal({ kind: 'brake' }); await s.until('the car to stand', (v) => Math.abs(v.car.speed) < .2, { sim: 15 }); await s.goal({ kind: 'idle' });
       await dropFare(s, INPUTS.pad);
       if ((await look(s)).menuOpen) await press(s, close);
@@ -277,20 +276,36 @@ export const scenario = {
       let top = floor;
       await s.tap(jump, 8);
       for (let n = 0; n < 8; n++) { await s.pass(.1); top = Math.max(top, await feet() ?? top); }
+      // (one second on with the stick and one second back, so that the car stays near; then the same with the run button)
+      const pace = async (buttons) => {
+        const at = () => s.eval(() => { const p = window.__waterfront.info().onFoot; return [p.x, p.z]; });
+        let far = 0;
+        for (const way of [-1, 1]) {
+          await s.goal({ kind: 'pad', axes: [0, way], buttons }); await s.pass(.4);
+          const [a, t0] = [await at(), (await s.view()).t]; await s.pass(.8);
+          const [b, t1] = [await at(), (await s.view()).t];
+          far = Math.max(far, Math.hypot(b[0] - a[0], b[1] - a[1]) / (t1 - t0));
+        }
+        await s.goal({ kind: 'idle' }); await s.pass(.6);
+        return far;
+      };
+      const walk = await pace({}), fast = await pace({ [run]: 1 });
       await s.tap(button, 8);
       const back = await s.until('the driver back in the car', (v) => !v.onFoot && v.mode === 'driver', { sim: 25 });
       if (top - floor < .2) throw new StepFailed(`${street.get('Jump on foot')} on foot lifted the walker ${(top - floor).toFixed(2)} m`);
-      return { seconds: +(back.t - out.t).toFixed(1), jump: +(top - floor).toFixed(2) };
+      const detail = { seconds: +(back.t - out.t).toFixed(1), jump: +(top - floor).toFixed(2), walk: +(walk * MPH).toFixed(1), run: +(fast * MPH).toFixed(1) };
+      if (!(fast > walk * 1.3)) throw new StepFailed(`${street.get('Run on foot')}: ${detail.run} mph on foot, ${detail.walk} without it`, detail);
+      return detail;
     });
 
-    if (street.has('Pull a gun')) {
-      const hold = (b) => (on) => s.goal(on ? { kind: 'pad', buttons: { [b]: 1 } } : { kind: 'idle' }), gun = one(street, 'Pull a gun');
+    if (street.has('Pull or change a gun')) {
+      const hold = (b) => (on) => s.goal(on ? { kind: 'pad', buttons: { [b]: 1 } } : { kind: 'idle' }), away = one(street, 'Put it away');
+      const sides = hand(street, 'Pull or change a gun').map((b) => ({ name: b === BUTTON['D-pad →'] ? 'D-pad →' : 'D-pad ←', press: () => s.tap(b, 8), by: b === BUTTON['D-pad →'] ? 1 : -1 }));
       await gunButtons(s, {
-        pull: [{ name: street.get('Pull a gun'), press: () => s.tap(gun, 8) }],
-        change: hand(street, 'Change guns').map((b) => ({ name: b === BUTTON['D-pad →'] ? 'D-pad →' : 'D-pad ←', press: () => s.tap(b, 8), by: b === BUTTON['D-pad →'] ? 1 : -1 })),
+        pull: sides.slice(-1), change: sides,
         shoot: street.get('Shoot').split('/').map((words) => ({ name: words.trim(), hold: hold(handOf(words.trim())[0]), foot: /on foot/.test(words) })),
-        away: { name: street.get('Pull a gun'), press: () => s.tap(gun, 8) },
-      }, () => s.tap(one(street, 'Get out'), 8));
+        away: { name: street.get('Put it away'), press: () => s.tap(away, 8) },
+      }, () => s.tap(one(street, 'Get out, or in'), 8));
     }
 
     await s.step(`Return to route (${street.get('Return to route')})`, async () => {
@@ -347,14 +362,15 @@ export const scenario = {
       if (r.mph[1] > -2) throw new StepFailed(`Held for 9 s at ${r.mph[0]} mph, the car goes ${r.mph[1]} mph: no reverse`, r);
       return r;
     });
-    await s.step(`Brake (${street.get('Brake')}): stops the car and never reverses`, async () => {
-      const r = await measure(s, 'the brake', 100, 15, async (drive) => {
-        await drive({}, (n) => n.length > 15, 2);
-        const n = await drive({ buttons: { [one(street, 'Brake')]: 1 } }, () => false, 5);
-        return { mph: [round(n[0][1]), round(at(n))], least: round(Math.min(...n.map((q) => q[1]))) };
+    await s.step(`Drift (${street.get('Drift')}): the rear steps out, and not without the button`, async () => {
+      const v = 45 / MPH, most = {};
+      for (const [name, buttons] of [['with', { [one(street, 'Drift')]: 1 }], ['without', {}]]) most[name] = await measure(s, 'the drift', 1500, 45 / MPH, async (drive) => {
+        await drive({ keep: v }, (n) => n.length > 20, 2);
+        const n = await drive([{ steps: 36, keep: v, steer: 1, free: true, buttons }, { brake: 1, free: true }], (n) => n.length > 60, 3);
+        return Math.round(Math.max(...n.slice(0, 60).map(slip)));
       });
-      if (Math.abs(r.mph[1]) > 1 || r.least < -1) throw new StepFailed(`Held for 5 s at ${r.mph[0]} mph, the car goes ${r.mph[1]} mph (lowest ${r.least})`, r);
-      return r;
+      if (!(most.with > 12 && most.with > most.without * 1.5)) throw new StepFailed(`At 45 mph the car slides at ${most.with} degrees with ${street.get('Drift')}, ${most.without} without`, most);
+      return { degrees: most };
     });
     await s.step(`Boost (${street.get('Boost')}): more speed than the gas alone`, () =>
       streetBoost(s, hand(street, 'Boost').map((b, n) => ({ name: street.get('Boost').split(' / ')[n], input: { buttons: { [b]: 1 } } }))));

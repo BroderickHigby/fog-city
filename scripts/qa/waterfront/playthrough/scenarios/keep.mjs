@@ -1,6 +1,7 @@
 // The keep list (GitHub issue 529): what the owner likes and what must stay as good as it is. These robots measure the lines that
 // have a number and take the pictures of the lines that have none, always at the same places. ../keep.mjs has the list itself: which
 // step belongs to which line, and what may change between two copies of the game.
+import { HAND } from '../bot-core.mjs';
 import { StepFailed } from '../session.mjs';
 import { FEET, MPH, ROAD, hold, lineOf, place } from './car-numbers.mjs';
 import { jumped, start, watch } from './car-turns.mjs';
@@ -123,7 +124,7 @@ async function take(s, v) {
   const before = (await s.view()).extra.foot;
   if (!before.target || before.target.kind === 'taxi') return { model: v.model, stands: v.stands, ok: false, why: 'no car is offered', prompt: before.prompt };
   const t0 = s.last.t;
-  await s.tap(1, 8);
+  await s.tap(HAND.door, 8);
   try {
     const now = await s.until('the player at the wheel', (v) => !v.onFoot && !v.extra.foot.door.active && !v.extra.foot.door.walkingToDoor && !v.extra.foot.takeover?.active, { sim: 25 });
     return { model: v.model, stands: v.stands, ok: Boolean(now.extra.foot.riding), seconds: round(now.t - t0), vehicle: now.vehicle };
@@ -212,7 +213,7 @@ const cars = {
         try { await getOut(s); } catch (error) {
           if (!(error instanceof StepFailed)) throw error;
           const foot = s.last.extra.foot;
-          await s.tap(1, 8);
+          await s.tap(HAND.door, 8);
           await s.pass(6);
           throw new StepFailed(`After the ${one.model} (${one.stands}) the player could not get out${s.last.onFoot ? ' at the first press' : ''}`, { got, car: s.last.car, foot });
         }
@@ -376,7 +377,7 @@ const smoke = {
       await s.eval(() => window.__pt.keep.bare(true));
       for (const [name, film] of [['smoke-behind', null], ['smoke-side', { car: true, side: [1, .5], dist: 7.5, y: 1.9, lookY: .5 }]]) {
         await s.eval((film) => { window.__waterfront.film({ clock: true, ...film }); window.__pt.setWarp(true, 1 / 60); }, film);
-        await start(s, { course, mph: SMOKE.mph, lane: 3.6, off: -40 * Math.PI / 180, plan: [{ steps: SMOKE.lead, keep: v }, { steps: SMOKE.drift, keep: v, steer: 1, free: true, buttons: { 5: 1 } }, { gas: 1, free: true }] });
+        await start(s, { course, mph: SMOKE.mph, lane: 3.6, off: -40 * Math.PI / 180, plan: [{ steps: SMOKE.lead, keep: v }, { steps: SMOKE.drift, keep: v, steer: 1, free: true, buttons: { [HAND.drift]: 1 } }, { gas: 1, free: true }] });
         const at = await s.eval((steps) => window.__pt.straight.stopAt(steps), SMOKE.picture);
         try {
           out[name] = { at, picture: await s.picture(name), ...await s.eval(() => {

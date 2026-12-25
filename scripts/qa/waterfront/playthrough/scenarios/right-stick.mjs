@@ -3,6 +3,7 @@
 // "Right stick". A push to the right has to look to the right in all of them, a push down has to look down, and neither may turn the
 // other. The menu's setting is changed with the controller, as a player on the sofa does it. Then the keyboard's B, which stays
 // the radio while a controller is plugged in.
+import { HAND } from '../bot-core.mjs';
 import { StepFailed } from '../session.mjs';
 import { open, getOut, getIn } from './on-foot.mjs';
 import { gunLook, wait } from './guns.mjs';
@@ -67,24 +68,24 @@ export const scenario = {
     const ways = {}, title = (where) => `${where}: right, left, up and down, one after the other`;
     const look = (where, ready = async () => {}) => s.step(title(where), async () => { await ready(); return (ways[where] = await pushes(s, where)); });
     /**
-     * The same with a gun: Y pulls it, and puts it away. A finer clock, because the robots come while the hand is busy with the stick:
+     * The same with a gun: the D-pad to the right pulls it, down puts it away. A finer clock, because the robots come while the hand is busy with the stick:
      * they win after about eleven seconds, and that takes the gun away.
      */
     const withGun = (where, more = async () => {}) => s.step(title(where), async () => {
       await s.eval(() => window.__pt.setWarp(true, 1 / 30));
       let seen, out;
       try {
-        await s.tap(3, 8);
-        if (!await wait(s, (g) => g.gun !== null, 3)) throw new StepFailed(`${where}: Y pulled no gun`, await gunLook(s));
+        await s.tap(HAND.gun, 8);
+        if (!await wait(s, (g) => g.gun !== null, 3)) throw new StepFailed(`${where}: the D-pad pulled no gun`, await gunLook(s));
         await s.pass(.5);
         seen = await pushes(s, where, .3); await more();
       } finally {
         out = (await gunLook(s)).gun;
-        if (out) await s.tap(3, 8);
+        if (out) await s.tap(HAND.gunAway, 8);
         await s.eval(() => window.__pt.setWarp(true, .1));
       }
       if (!out) throw new StepFailed(`${where}: the gun was gone before the stick was pushed in all four directions`, seen);
-      if (!await wait(s, (g) => g.gun === null, 3)) throw new StepFailed(`${where}: Y did not put the gun away`, await gunLook(s));
+      if (!await wait(s, (g) => g.gun === null, 3)) throw new StepFailed(`${where}: the D-pad did not put the gun away`, await gunLook(s));
       return (ways[where] = seen);
     });
     const camera = () => s.eval(() => window.__waterfront.info().cameraMode), nextView = async () => { await s.key('c'); await s.pass(.6); return camera(); };

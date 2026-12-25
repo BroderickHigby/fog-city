@@ -20,7 +20,8 @@ async function helpScreen(raceTune, guns) {
 }
 
 test('the words of a row give the buttons by their number', () => {
-  assert.deepEqual(handOf('LB / R3'), [4, 11]);
+  assert.deepEqual(handOf('A / LB'), [0, 4]);
+  assert.deepEqual(handOf('B + steer'), [1]);
   assert.deepEqual(handOf('View'), [8]);
   assert.deepEqual(handOf('D-pad ↑'), [12]);
   assert.deepEqual(handOf('D-pad'), [13, 12]);
@@ -43,7 +44,7 @@ test('a row that the robot has no check for is named, and so is a row that is go
 test('the robot reads the buttons of the game\'s own help screen, in the street and in a race', async () => {
   for (const [raceTune, guns] of [[false, false], [false, true], [true, false], [true, true]]) {
     const { Controller: rows } = await helpScreen(raceTune, guns);
-    // (without guns the three rows about them are not there)
-    assert.equal(rowsWrong(rows, KNOWN[raceTune ? 'race' : 'street'].filter((action) => guns || !/gun|Shoot/.test(action))), '');
+    // (without guns the rows about them are not there)
+    assert.equal(rowsWrong(rows, KNOWN[raceTune ? 'race' : 'street'].filter((action) => guns || !/gun|Shoot|Put it away/.test(action))), '');
   }
 });

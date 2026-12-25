@@ -16,6 +16,7 @@ test('with a controller the door is named by its button, and by its key again wi
   assert.equal(nameButtons(true), true, 'the labels are written again');
   assert.equal(nameButtons(true), false, 'once');
   assert.equal(promptKeys('F · Get out'), 'Y · Get out');
+  assert.equal(promptKeys('Space · Jump on'), 'A · Jump on');
   assert.equal(withKey('Get back in', 'F', false), 'Get back in · Y');
   assert.equal(withKey('Get out', 'E', false, 'Y'), 'Get out · Y', 'of a car that the keys leave with E');
   assert.equal(keyName('M'), 'M', 'a key without a button of its own keeps its name');

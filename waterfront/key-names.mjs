@@ -8,7 +8,7 @@ const coarse = globalThis.matchMedia?.('(pointer: coarse)') ?? null;
 export const onTouch = () => Boolean(coarse?.matches);
 
 // With a controller the same labels name its buttons (pad-buttons.mjs). main.js says so as one comes and goes.
-const BUTTONS = Object.freeze({ F: 'Y', 'R now': 'D-pad ↑ now' });
+const BUTTONS = Object.freeze({ F: 'Y', Space: 'A', 'R now': 'D-pad ↑ now' }); // (Space: the jump on foot)
 let pad = false;
 /** A controller is connected, or no longer. True when that changed: the labels that are written once are written again. */
 export const nameButtons = (on) => { const changed = pad !== Boolean(on); pad = Boolean(on); return changed; };
@@ -17,5 +17,5 @@ export const keyName = (key, button = BUTTONS[key]) => (pad && button ? button :
 
 /** `text` with the key that does the same (or the controller's button), or on a touch screen `text` alone. */
 export const withKey = (text, key, touch = onTouch(), button = BUTTONS[key]) => (touch ? text : text + ' · ' + keyName(key, button));
-/** A prompt that begins with its key, such as "F · Get out": with a controller "Y · Get out". */
-export const promptKeys = (label) => (pad ? label.replace(/^F · /, BUTTONS.F + ' · ') : label);
+/** A prompt that begins with its key, such as "F · Get out" or "Space · Jump on": with a controller "Y · Get out", "A · Jump on". */
+export const promptKeys = (label) => (pad ? label.replace(/^(F|Space) · /, (all, key) => BUTTONS[key] + ' · ') : label);

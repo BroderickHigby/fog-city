@@ -1625,6 +1625,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       m3: {
         tuneOn, practice,
         boost: { units: car3.boost.units, pips: pipsReady(car3.boost), firing: firing(car3.boost), bursts: car3.boost.bursts, spent: car3.boost.spent, gained: car3.boost.gained },
+        street: { pips: pipsReady(street), firing: firing(street), bursts: street.bursts }, // (the meter outside a race)
         moves: { ...moves.stats, chain: moves.chain, draft: moves.sling.draft },
         drift: { phase: car3.drift.phase, level: car3.drift.level, time: car3.drift.time, total: car3.drift.total, best: car3.drift.best, count: car3.drift.count },
         pickups: { cells: cells.length, boostCells: cells.filter((c) => c.type === 'boost').length, gold: cells.filter((c) => c.type === 'gold').length,

@@ -2,6 +2,7 @@
 // controller. Each gun is pulled once, robots are beaten from the driver's seat and on foot, the gun goes away and everyone is a
 // person again, and once the robots win. The buttons of the help screen are pressed here too (gunButtons, for the scenarios
 // keys-bindings and pad-bindings).
+import { HAND } from '../bot-core.mjs';
 import { StepFailed } from '../session.mjs';
 import { GUNS } from '../../../../../waterfront/robot-uprising/guns.mjs';
 import { MPH } from './car-numbers.mjs';
@@ -103,13 +104,13 @@ export function padHands(s) {
   const button = (b, on) => { const buttons = { ...held.buttons }; if (on) buttons[b] = 1; else delete buttons[b]; return hold({ buttons }); };
   const tap = async (b) => { await hold({ axes: [0, 0, 0, 0], buttons: { [b]: 1 } }); await s.pass(.15); await hold({ buttons: {} }); await s.pass(.3); };
   return {
-    name: 'controller', hint: 'Y', begin: () => s.eval(() => window.__pt.padOn(true)),
-    async pull(gun) { if (!(await gunLook(s)).gun) await tap(3); for (let n = 0; n < GUNS.length && (await gunLook(s)).gun !== gun.id; n++) await tap(15); },
-    away: () => tap(3),
-    carFire: (on) => button(4, on), footFire: (on) => button(7, on),
+    name: 'controller', hint: 'D-pad →', begin: () => s.eval(() => window.__pt.padOn(true)),
+    async pull(gun) { if (!(await gunLook(s)).gun) await tap(HAND.gun); for (let n = 0; n < GUNS.length && (await gunLook(s)).gun !== gun.id; n++) await tap(HAND.gun); },
+    away: () => tap(HAND.gunAway),
+    carFire: (on) => button(HAND.fireCar, on), footFire: (on) => button(HAND.fireFoot, on),
     aim: ({ turn, tilt }) => hold({ axes: [0, 0, stickFor(turn, .12), stickFor(-tilt, .12, 1.9)] }),
-    door: () => tap(1),
-    gas: (on) => button(7, on),
+    door: () => tap(HAND.door),
+    gas: (on) => button(HAND.gas, on),
     rest: () => hold({ axes: [0, 0, 0, 0], buttons: {} }),
   };
 }

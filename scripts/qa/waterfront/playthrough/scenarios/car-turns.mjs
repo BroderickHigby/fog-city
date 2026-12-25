@@ -2,6 +2,7 @@
 // race, in it, after it and after a crash, and the drift of a race. The numbers it must reach are the owner's (../tasks.mjs has
 // the tasks); waterfront/race/driving-wishes.spec-node.mjs measures the same things without the page around the car.
 // The road is the one of car-numbers: the Great Highway, straight and level, three lanes wide.
+import { HAND } from '../bot-core.mjs';
 import { StepFailed } from '../session.mjs';
 import { FEET, MPH, ROAD, hold, lineOf, place } from './car-numbers.mjs';
 import { aloneAtCurb } from './curb-cars.mjs';
@@ -146,7 +147,7 @@ async function drift(s, course, mph, { seconds = .6, off = 0 } = {}) {
   for (let n = 1; ; n++) {
     const before = await contact(s);
     await start(s, { course, mph, lane: off ? LANE : -LANE, off: -off * Math.PI / 180, places: placesOf(n), plan: [
-      { steps: 18, keep: v }, { steps: Math.round(seconds * 60), keep: v, steer: 1, free: true, buttons: { 5: 1 } }, { gas: 1, free: true }] });
+      { steps: 18, keep: v }, { steps: Math.round(seconds * 60), keep: v, steer: 1, free: true, buttons: { [HAND.drift]: 1 } }, { gas: 1, free: true }] });
     const notes = await watch(s, (q) => outOfDrift(q) !== null, 3), hit = await contact(s) !== before || jumped(notes);
     if (!hit || n === 5) return { notes, held: lock(notes).filter((q) => Math.abs(q[STICK]) > .99), hit };
   }

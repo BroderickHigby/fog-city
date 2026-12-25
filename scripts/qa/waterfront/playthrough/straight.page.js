@@ -53,8 +53,8 @@
     if (pt.padHidden) return { own: true, throttle: gas, brake: held.brake ?? 0, steer: s, boost: Boolean(held.boost) };
     return { pad: {
       axes: [s === 0 ? 0 : Math.sign(s) * (.1 + .9 * Math.abs(s)), 0, 0, 0],
-      // (RT gas, LT brake, R3 boost: what the help screen of the game says)
-      buttons: { 6: held.brake ?? 0, 7: gas, 11: held.boost ? 1 : 0, ...(held.buttons ?? {}) },
+      // (RT gas, LT brake, A boost: what the help screen of the game says)
+      buttons: { 0: held.boost ? 1 : 0, 6: held.brake ?? 0, 7: gas, ...(held.buttons ?? {}) },
     } };
   };
 }

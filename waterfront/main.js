@@ -2894,7 +2894,7 @@ async function start() {
     if (actPrompt.action && action.textContent !== touchLabel) action.textContent = touchLabel;
     // What Space does on foot right now (jump on, jump down, climb up, let go), above the F prompt.
     const moves = walking.player && !busy ? walking.prompt() : { jump: '', grab: '' };
-    movePromptLabel = [moves.jump, moves.grab].filter(Boolean).join('   ');
+    movePromptLabel = promptKeys([moves.jump, moves.grab].filter(Boolean).join('   '));
     movePromptView.hidden = !movePromptLabel;
     if (movePromptView.textContent !== movePromptLabel) movePromptView.textContent = movePromptLabel;
     const button = $('walk');

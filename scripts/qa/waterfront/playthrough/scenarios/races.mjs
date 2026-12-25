@@ -3,6 +3,7 @@
 // presses the course's number, waits through the countdown, races to the line, reads the result card,
 // sees the purse on the meter, takes one rematch (the card's Rematch button), goes "Back to the shift",
 // and then books a fare and drives it for 200 m: a race must leave the player a way back to the fares.
+import { HAND } from '../bot-core.mjs';
 import { StepFailed } from '../session.mjs';
 
 const dollars = (cents) => (cents < 0 ? '−$' : '$') + (Math.abs(cents) / 100).toFixed(2);
@@ -194,6 +195,13 @@ export async function fareAfter(s) {
   });
 }
 
+/** The car stands, and no pedal is down: a card over the road takes A only then (waterfront/pad-buttons.mjs cardPad). */
+async function rest(s) {
+  await s.goal({ kind: 'brake' });
+  await s.until('the car to stand', (v) => Math.abs(v.car.speed) < 1, { sim: 6 });
+  await s.goal({ kind: 'idle' });
+}
+
 function courseScenario(id) {
   const c = COURSES[id];
   return {
@@ -209,9 +217,11 @@ function courseScenario(id) {
       if (!pick.ok) return;
       const first = await raceOnce(s, 'Race 1', { north: id === 'north' });
       if (!first.ok) return;
-      const re = await s.step('Press Rematch', async () => {
+      // (every other course with the controller: A, from a car at rest; the rest with a click on the button)
+      const byPad = Object.keys(COURSES).indexOf(id) % 2 === 0;
+      const re = await s.step(byPad ? 'The rematch with A' : 'Press Rematch', async () => {
         await s.quiet('moved', 15);
-        await s.click('#race-rematch');
+        if (byPad) await rest(s).then(() => s.tap(HAND.choose, 10)); else await s.click('#race-rematch');
         const v = await s.until('the rematch grid', (v) => RACING.includes(v.race.phase), { sim: 15 });
         if (v.race.course !== id) throw new StepFailed(`The rematch is on "${v.race.course}", not "${id}"`);
         return { phase: v.race.phase, at: { x: Math.round(v.car.x), z: Math.round(v.car.z) } };
@@ -254,10 +264,10 @@ export const scenarios = [
         return { card: v.extra.raceUi?.card?.title ?? null, notice: v.extra.raceUi?.notice ?? null };
       });
       if (!offer.ok) return;
-      const accept = await s.step('Honk to accept (A on the pad)', async () => {
+      const accept = await s.step('Honk to accept (a click of the right stick)', async () => {
         await s.pass(1.5);
         await s.quiet('moved', 15);
-        await s.tap(0, 10);
+        await s.tap(HAND.horn, 10);
         const v = await s.until('the grid', (v) => RACING.includes(v.race.phase), { sim: 6,
           fail: (v) => (v.race.phase === 'idle' ? 'the offer ran out' : null) });
         return { course: v.race.course };
@@ -452,9 +462,9 @@ scenarios.push({
 
 scenarios.push({
   id: 'race-pad', task: '#475',
-  title: 'A race with the pad only, from Fisherman\'s Wharf: View opens the course list and starts a course; B and A on the result card',
+  title: 'A race with the pad only, from Fisherman\'s Wharf: View opens the course list and starts a course; on the result card a boost starts nothing and B closes it',
   query: { view: 'wharf' },
-  page,
+  page: [page, new URL('../pad.page.js', import.meta.url)],
   minutes: 30,
   async run(s) {
     const open = await openAndDrive(s, 'wharf');
@@ -478,7 +488,15 @@ scenarios.push({
     if (!list.ok) return;
     const r = await raceOnce(s, 'Race');
     if (!r.ok) return;
+    await s.step('A on the result card with the gas down: the player drives on, no race starts', async () => {
+      await s.goal({ kind: 'pad', buttons: { [HAND.gas]: 1 } }); await s.pass(.4);
+      await s.tap(HAND.boost, 10); await s.pass(.6);
+      const v = await s.view();
+      if (v.race.phase !== 'result') throw new StepFailed(`A on the gas took the race from its result to "${v.race.phase}"`, { race: v.race });
+      return { mph: Math.round(v.car.speed * 2.237) };
+    });
     await s.step('B on the result card', async () => {
+      await s.goal({ kind: 'idle' });
       await s.tap(1, 40);
       const v = await s.pass(1.5);
       const out = { phase: v.race.phase, card: Boolean(v.extra.raceUi?.card), onFoot: Boolean(v.onFoot), mode: v.mode };
