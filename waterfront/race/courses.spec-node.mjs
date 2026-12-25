@@ -246,9 +246,9 @@ test('park groups within 6 m of a park course (the Golden Gate Park loop, the Pa
   const api = { groups };
   const before = groups.map((g) => g.id);
   const hold = holdParkGroups(api, ggp);
-  // (the skate ring, the swing class and the run club on JFK Drive)
+  // (the skate ring, the swing class, the run club, and the walkers and riders of the car-free JFK Drive)
   const ids = (names) => placeGroups().filter((g) => names.includes(g.activity)).map((g) => g.id).sort();
-  assert.deepEqual([...hold.held].sort(), ids(['skate-ring', 'swing-class', 'run-club']), 'held: ' + hold.held.join(', '));
+  assert.deepEqual([...hold.held].sort(), ids(['skate-ring', 'swing-class', 'run-club', 'park-road']), 'held: ' + hold.held.join(', '));
   for (const id of hold.held) assert.ok(!groups.some((g) => g.id === id));
   for (const g of groups) {
     const n = ggp.route.nearest(g.x, g.z);

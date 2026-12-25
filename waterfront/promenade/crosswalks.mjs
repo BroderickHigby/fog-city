@@ -97,7 +97,7 @@ function startPerson(id,site,path,index){
   return {id,site,path,direction,phase:'approach',pace:SPEEDS[index],v:0,
     x:from.away.x+(from.lip.x-from.away.x)*k,z:from.away.z+(from.lip.z-from.away.z)*k,
     heading:Math.atan2(from.lip.x-from.away.x,from.away.z-from.lip.z),base:JUNCTION_TOP,
-    timer:0,completed:0,waitTicks:0,evasion:null,role:'crosswalk',visible:true};
+    timer:0,completed:0,waitTicks:0,evasion:null,role:'crosswalk',visible:true,knockable:true};
 }
 
 export function createCrosswalks({world,route,curbs,markings,intersections,roadside}){
@@ -124,6 +124,7 @@ export function createCrosswalks({world,route,curbs,markings,intersections,roads
     for(const w of people){
       const from=w.path[w.direction],to=w.path[1-w.direction];
       if(Math.abs(car.x-from.lip.x)>250||Math.abs(car.z-from.lip.z)>250)continue;
+      if(w.fall){if(w.phase==='crossing')crossing.push(w);continue;} // (tumble.mjs)
       switch(w.phase){
         case 'approach':
           if(move(w,from.lip,w.pace)){w.phase='wait';w.v=0;w.timer=.8+(w.id%9)*.12;}
