@@ -29,8 +29,9 @@ import path from 'node:path';
 import { chromium } from '@playwright/test';
 import { serveDir } from '../../serve-waterfront.mjs';
 
+// (plain places: a click on the pin of an activity picks the activity, and its card comes with it)
 const PLACES = [
-  ['Ocean Beach', -10190.1, 3896.9],
+  ['Ocean Beach', -10192.5, 3826.9],
   ['Twin Peaks', -4663.4, 4571.1],
   ['Presidio', -5765.2, -416.4],
   ['Mission', -2413.1, 4105.7],
