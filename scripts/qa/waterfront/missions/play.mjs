@@ -8,7 +8,8 @@
 //     --size 1280x720           or --touch: a phone held sideways, 844x390
 //     --url http://...          a dev server that runs already (default: it starts one of its own)
 //     --trace                   a line for every half second of a drive: where the car is, what the driver does, who is after it
-//     --sound                   with the game's sound: each recorded line that is heard, when, and that only one voice speaks at a time
+//     --sound                   with the game's sound: each recorded line that is heard, when, that only one voice speaks at a time, and that
+//                               nobody says the same words twice within a minute of a play
 //
 // Software WebGL takes seconds for one picture of the whole city, so only the frames to look at are drawn; everything else runs in every
 // frame. A mission takes about as long as it does for a player. Ends with 1 when a check failed or the page threw.
@@ -42,7 +43,7 @@ if (sound) await page.addInitScript(() => {
   BaseAudioContext.prototype.decodeAudioData = function (bytes, ...rest) { const url = files.get(bytes), out = decode.call(this, bytes, ...rest); out.then((buffer) => files.set(buffer, url), () => {}); return out; };
   AudioBufferSourceNode.prototype.start = function (when = 0, ...rest) {
     const file = /\/((?:story-voices|voices|bay-fm)\/[^?]+)\.\w+/.exec(files.get(this.buffer) ?? '')?.[1], m = window.__fogMissions?.state(), from = Math.max(when, this.context.currentTime);
-    if (file) { const line = { file, mission: m?.id ?? null, phase: m?.phase, t: m?.t ?? null, from, to: from + this.buffer.duration, heard: this.context.state === 'running' }; window.__lines.push(line); on.set(this, line); }
+    if (file) { const line = { file, mission: m?.id ?? null, phase: m?.phase, t: m?.t ?? null, play: window.__plays ?? 0, seat: m?.info?.in ?? null, from, to: from + this.buffer.duration, heard: this.context.state === 'running' }; window.__lines.push(line); on.set(this, line); }
     return start.call(this, when, ...rest);
   };
   AudioScheduledSourceNode.prototype.stop = function (when = 0) { const line = on.get(this); if (line) line.to = Math.min(line.to, Math.max(when, this.context.currentTime)); return stop.call(this, when); };
@@ -67,7 +68,7 @@ await page.evaluate(async () => {
   const been = [];
   // (what the lab's drivers look at, here in the game)
   const seen = { get run() { return M.test.run; }, get chases() { return M.test.run.on()?.chases ?? []; }, hud: { get target() { return M.test.run.on()?.target ?? null; } }, places: M.test.places, blocked: M.test.blocked, lab: { traffic: M.test.traffic, ctx: { traffic: M.test.traffic } } };
-  const told = [], trace = []; M.on((e) => told.push(e));
+  const told = [], trace = []; M.on((e) => { told.push(e); if (e.type === 'start') window.__plays = (window.__plays ?? 0) + 1; });
   W.film({ clock: true });
   /** The everyday cars within 9 m: how far ahead / to the right (m), and which way they go. */
   const beside = (c) => M.test.traffic.vehicles.filter((o) => !o.gone && !o.taken && !o.lent && Math.hypot(o.state.x - c.x, o.state.z - c.z) < 9).map((o) => {
@@ -338,9 +339,11 @@ for (const step of steps) {
 const perf = await page.evaluate(() => window.__fogLoops.info().perf?.missions ?? null);
 log('cost of the missions a frame', JSON.stringify(perf)); if (errors.length) log('errors', errors.length + '\n' + [...new Set(errors)].slice(0, 10).join('\n'));
 if (sound) {
-  const lines = await page.evaluate(() => window.__lines); for (const l of lines) log('  heard', l.from.toFixed(1), 'to', l.to.toFixed(1) + ' s', l.mission ? `${l.mission} ${l.phase} ${l.t?.toFixed(1)}` : '-', l.file);
+  const lines = await page.evaluate(() => window.__lines); for (const l of lines) log('  heard', l.from.toFixed(1), 'to', l.to.toFixed(1) + ' s', l.mission ? `${l.mission} ${l.phase} ${l.t?.toFixed(1)}${l.phase === 'card' && l.seat !== null ? ', ' + l.seat + ' in the seat' : ''}` : '-', l.file);
   const both = lines.filter((l) => lines.some((o) => o !== l && o.from <= l.from && o.to > l.from + 0.1));
   check('voices are heard', lines.length > 0 && lines.every((l) => l.heard), lines.length + ' lines'); check('never two at a time', !both.length, both.map((l) => l.file).join(', '));
+  const again = lines.filter((l, i) => l.mission && lines.slice(i + 1).some((o) => o.file === l.file && o.play === l.play && o.t - l.t < 60));
+  check('nobody says the same words twice within a minute of a play', !again.length, again.map((l) => l.file).join(', '));
 }
 const seenBy = await page.evaluate(() => window.__play.camera);
 check('the camera never stood in a car', seenBy.bad === 0, `${seenBy.bad} of ${seenBy.frames} frames` + seenBy.first.map((l) => '\n    ' + l).join(''));

@@ -25,15 +25,17 @@ export function start(m, at) {
   const founder = createHopIn(env, { rolling: at.rolling, from: FROM }), fuse = createFuse(), gates = createGates(env);
   const view = globalThis.HTMLCanvasElement ? createView(env, gates, { carried: at.rolling }) : null; // (the street lab plays it without pictures)
   const s = { left: 1, burning: false, armed: false, seconds: GAME.nearS, line: GAME.lines[stage] };
-  let part = GAME.partS, over = false, on = false, scene = at.rolling ? null : 0, flying = false, push = 0, beat = 0;
+  let part = GAME.partS, over = false, on = false, warned = false, scene = at.rolling ? null : 0, flying = false, push = 0, beat = 0;
   /** What to do now, and the number on the bomb. */
   const say = () => { s.line = GAME.lines[stage]; m.goal(`Stay above ${s.line}!`); };
   say(); m.stage(stage);
 
+  /** What it is that they throw: said once, also when they have been on the seat all along. */
+  function warn() { if (!warned) { warned = true; m.say('in'); } }
   /** They stand by the trunk, throw it, and run. */
   function board(dt, car) {
     if (scene === null) return;
-    if (scene === 0) { founder.appear(car, { stay: THROW_S + FLY_S }); founder.film(car, SHOT); m.say('in'); }
+    if (scene === 0) { founder.appear(car, { stay: THROW_S + FLY_S }); founder.film(car, SHOT); }
     const was = scene; scene += dt;
     if (was < THROW_S && scene >= THROW_S) { flying = true; const [right, back] = beside(car); view?.toss({ right, back, up: 1.35 }, FLY_S); }
     if (was < THROW_S + FLY_S && scene >= THROW_S + FLY_S) { flying = false; sound.play(CLUNK); }
@@ -64,7 +66,8 @@ export function start(m, at) {
     step(dt, f) {
       if (!f.car) return;
       const { car } = f;
-      if (f.t < 0) { if (f.t >= FROM_S) { board(dt, car); gates.step(dt, car); } return; }
+      if (f.t < 0) { if (f.t >= FROM_S) { warn(); board(dt, car); gates.step(dt, car); } return; }
+      warn();
       if (!on) { on = true; founder.now(); if (flying || !view?.info().fly) view?.toss({ right: 0.4, back: 1.2, up: 1.3 }, 0.01); scene = null; }
       if (founder.in < 1) founder.step(dt, car); // (one at the door shuts it as the car leaves)
       const gate = gates.step(dt, car);

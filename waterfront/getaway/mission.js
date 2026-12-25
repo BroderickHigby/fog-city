@@ -15,12 +15,14 @@ const FROM_S = -2.4;
 const SHOT = Object.freeze({ ahead: 6.6, side: 3.3, up: 1.7, to: { ahead: -16, up: 2.6 } });
 /** And from "GO!" on: from higher up and further back, over the cars on the bumper (chase.js follow.high). */
 const OVER = Object.freeze({ high: 1 });
+/** So far in (0 at the door, 1 in the seat) they shout. */
+const YELL = 0.35;
 const BILLS = Object.freeze(['#8fd694', '#6fbf78', '#c8efc4', '#eaf7e4']);
 
 export function start(m, at) {
   const { env } = m, stranger = createHopIn(env, { rolling: at.rolling });
   const chase = m.chase({ tell, rules: { total: GAME.cars, held: true, startMin: at.rolling ? 34 : 58, startV: at.rolling ? 0 : 21, grab: true, catchS: GAME.grabS } });
-  let over = false, bag = GAME.bag, by = 'ram', hits = 0, rams = 0, grabs = 0, stood = false, car = null;
+  let over = false, bag = GAME.bag, by = 'ram', hits = 0, rams = 0, grabs = 0, stood = false, car = null, yelled = false;
   m.signs(chase.pack.cars());
 
   const out = () => chase.pack.list.filter((h) => !h.on).length;
@@ -33,6 +35,8 @@ export function start(m, at) {
     if (text) m.flash(text, event.type === 'ram' ? 0.7 : 1.1);
     if (event.type === 'horn') m.say('beside'); else if (event.type === 'grab') m.say('grab'); else if (event.type === 'out') m.say('out');
   }
+  /** "Drive! Drive! Drive!", from the seat they fall into. */
+  function yell() { if (!yelled) { yelled = true; m.say('in'); } }
   function pay(dollars, how, n) { bag = Math.max(0, bag - dollars); by = how; if (car) bills(car, n); }
   /** Money out of the right rear window. */
   function bills(c, n) {
@@ -48,12 +52,14 @@ export function start(m, at) {
         if (f.t < FROM_S) return;
         const first = !chase.pack.list.length;
         chase.step(dt, f);
-        if (at.rolling) { if (first) env.shot(OVER); return; }
+        if (at.rolling) { if (first) env.shot(OVER); yell(); return; }
         // (who is after you, seen once before it begins)
-        if (first) { stranger.appear(car); stranger.film(car, SHOT); m.say('in'); }
+        if (first) { stranger.appear(car); stranger.film(car, SHOT); }
         stranger.step(dt, car);
+        if (stranger.in > YELL) yell();
         return;
       }
+      yell();
       if (chase.pack.held()) { stranger.now(); env.shot(OVER); chase.pack.go(); }
       if (stranger.in < 1) stranger.step(dt, car); // (one at the door shuts it as the car leaves)
       const how = chase.step(dt, f);

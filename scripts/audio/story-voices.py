@@ -37,6 +37,7 @@ CAST = {
 SPEED = {
     'Watch it, dear!': 0.92, 'Ooh! Do it again!': 0.95, 'Whoa! My oat milk!': 0.95, 'Easy! Easy! Easy!': 1.0, 'Woo-hoo! Ship it!': 0.95,
     'Yes! Break more things!': 0.98, 'Woo! One more, please!': 1.0,
+    'Best demo day ever!': 0.98, 'I signed nothing! Faster!': 1.0, 'This is a getaway, not a meeting!': 1.02,
 }
 # Lines that the voice says clearly only when they are written another way.
 SAY = {'Rerouting. Rerouting!': 'Re-routing. Re-routing!'}
