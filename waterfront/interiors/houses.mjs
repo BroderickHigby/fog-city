@@ -2,6 +2,7 @@
 import { cityHallHouse } from '../city-hall-inside/house.mjs';
 import { cliffHouse } from '../cliff-inside/house.mjs';
 import { conservatory } from '../conservatory/house.mjs';
+import { academyHouse } from '../academy-inside/house.mjs';
 import { deYoung } from '../de-young/house.mjs';
 
-export const HOUSES = [conservatory, deYoung, cliffHouse, cityHallHouse];
+export const HOUSES = [conservatory, deYoung, cliffHouse, cityHallHouse, academyHouse];

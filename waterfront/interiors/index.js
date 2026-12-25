@@ -1,4 +1,5 @@
 // Every building the player can walk into: one object for main.js. A house is its numbers (houses.mjs) and its look here.
+import { academyLook } from '../academy-inside/look.js';
 import { cityHallLook } from '../city-hall-inside/look.js';
 import { cliffHouseLook } from '../cliff-inside/look.js';
 import { conservatoryLook } from '../conservatory/look.js';
@@ -11,7 +12,7 @@ import { createInside } from './inside.js';
 import { createLifts } from './lift.mjs';
 import { createMarker, houseSign } from './marker.js';
 
-const LOOKS = { conservatory: conservatoryLook, 'de-young': deYoungLook, 'cliff-house': cliffHouseLook, 'city-hall': cityHallLook };
+const LOOKS = { conservatory: conservatoryLook, 'de-young': deYoungLook, 'cliff-house': cliffHouseLook, 'city-hall': cityHallLook, academy: academyLook };
 
 export function createInteriors(scene, world, { low = false } = {}) {
   const all = HOUSES.map((house) => createInside(scene, house, LOOKS[house.id], { low, base: house.ground ?? meshGroundHeight(world, house.at.x, house.at.z) })), floors = HOUSES.map((house) => house.floor(world));

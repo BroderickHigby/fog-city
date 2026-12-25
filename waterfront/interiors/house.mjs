@@ -43,7 +43,7 @@ export function outerWalls(rooms, doors) {
 }
 
 export function createHouse(h) {
-  const { stairs = [], levels = [] } = h, decks = [...(h.decks ?? []), ...levels.flatMap((l) => l.decks.map((ring) => ({ ring, floor: l.floor, thick: l.thick })))];
+  const { stairs = [], spirals = [], levels = [] } = h, decks = [...(h.decks ?? []), ...levels.flatMap((l) => l.decks.map((ring) => ({ ring, floor: l.floor, thick: l.thick })))];
   const a = (h.heading * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), { rooms, doors, plan, at } = h, { floor } = plan;
   /** Model frame (+x, +z of the landmark's glTF) to world [x, z], and back. */
   const toWorld = (u, v) => [at.x + u * c - v * s, at.z + u * s + v * c];
@@ -67,11 +67,19 @@ export function createHouse(h) {
     const long = Math.hypot(u1 - u0, v1 - v0), t = ((u - u0) * (u1 - u0) + (v - v0) * (v1 - v0)) / long, off = Math.abs((u - u0) * (v1 - v0) - (v - v0) * (u1 - u0)) / long;
     return off > half || t < 0 || t > long ? null : h0 + ((h1 - h0) * t) / long;
   }
+  /** Heights of a round ramp at a plan point, one a turn. */
+  function onSpiral({ at: [a, b], r0, r1, start, sweep, from, to }, u, v) {
+    const r = Math.hypot(u - a, v - b), turn = 2 * Math.PI, out = [];
+    if (r < r0 || r > r1) return out;
+    for (let t = (((Math.atan2(v - b, u - a) - start) % turn) + turn) % turn; t <= sweep; t += turn) out.push(from + ((to - from) * t) / sweep);
+    return out;
+  }
   /** Floor height over the model's zero at a plan point, or null outside. `feet` (same zero): the highest floor a step from them, so a gallery can lie over a lobby. */
   function floorAt(u, v, feet = floor) {
     let best = groundFloor(u, v);
     const reach = feet + ROOF_STEP_M, take = (y) => { if (y !== null && y <= reach && (best === null || y > best)) best = y; };
     for (const flight of stairs) take(onStairs(flight, u, v));
+    for (const way of spirals) for (const y of onSpiral(way, u, v)) take(y);
     for (const deck of decks) if (deck.floor <= reach && inRoom(deck.ring, u, v)) take(deck.floor);
     return best;
   }

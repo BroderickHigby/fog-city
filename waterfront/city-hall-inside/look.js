@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { painted } from '../sutro-baths/craft.js';
 import { between, drawParts } from '../interiors/drawn.js';
-import { cutOpening } from './opening.js';
+import { cutOpening } from '../interiors/opening.js';
 import { DOOR, FLOOR } from './plan.mjs';
 import { roomsInSteps } from './shape.mjs';
 
@@ -154,7 +154,13 @@ function doorLeaves() {
 
 export const cityHallLook = {
   leaves: null,
-  open(model) { cutOpening(model); return this.leaves = doorLeaves(); },
+  open(model) {
+    // The middle arch is drawn shut, with its door painted on one pane, and the foot of the wall runs across it.
+    const half = DOOR.half + .02;
+    cutOpening(model, { by: [-48.5, -47.3], half, drop: (lo, hi) => lo[0] > -half && hi[0] < half && lo[1] > -.1 && hi[1] < 6 && lo[2] > -47.5,
+      split: (lo, hi) => lo[0] < -half && hi[0] > half && hi[1] > .5 && hi[1] < 1 && hi[2] < -47.9 });
+    return this.leaves = doorLeaves();
+  },
   load: () => between(everything()),
   build({ parts, maps }) {
     const group = new THREE.Group(), night = { value: 0 };

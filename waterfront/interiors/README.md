@@ -10,6 +10,7 @@ To add a building:
    - `doors`: [{ at, out: unit vector to the street, half, height, steps: [[meters out, height], ...], stepsHalf }]
    - `solids`: [{ id, ring, top, under?, bottom? }], what stops a walker
    - `decks`: [{ ring, floor, thick? }], floors over other floors (leave the stairs' hole out of `ring`); `stairs`: [{ from: [u, v, height], to: [u, v, height], half }]
+   - `spirals`: [{ at, r0, r1, start, sweep (radians), from, to (heights) }], round ramps; give their undersides and railings as `solids`
    - `levels`: [{ rooms, floor, thick, wallTop, decks: [ring, ...] }], whole floors above the ground floor, lowest first: rooms that overlap are open
      to each other, `decks` are what one stands on (every room, less the holes)
    - `lift`: [{ name, at, floor, out }], the cars of one lift, a stop each (`lift.mjs`)
