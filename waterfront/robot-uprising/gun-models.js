@@ -3,6 +3,7 @@
 // pistol's frame is one block with a lit cell, the shotgun has
 // a round drum, the arc gun two prongs.
 import * as T from 'three';
+import { RAY_HANDS } from './ray-hands.mjs';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const STEEL = [.30, .32, .35], DARK = [.055, .06, .068], BRASS = [.55, .36, .13], GLOW_ORANGE = [2.4, .8, .15], GLOW_BLUE = [.35, 1.4, 2.8];
@@ -55,6 +56,9 @@ export function createGuns({ load = null } = {}) {
       if (k > 0) out.lerp(end.copy(port).addScaledVector(DOWN, .09 + slide(reload) * .22), k * k * (3 - 2 * k));
       return group.localToWorld(out);
     },
+    /** The fitted hands of this gun (ray-hands.mjs), and its cell (world place in `out`; how far the left hand has gone from the fore grip to it, 0..1). */
+    hands: (id) => (id === 'ray' && cell ? RAY_HANDS : null),
+    cellAt(reload, out) { cell.updateWorldMatrix(true, false); out.setFromMatrixPosition(cell.matrixWorld); const k = reload === null ? 0 : Math.max(0, Math.min(1, reload / .13, (1 - reload) / .12)); return k * k * (3 - 2 * k); },
     /** Each frame. reload: 0..1 through the change of the cell, or null. share: what is left in it. heat: 0..1 after a shot. */
     frame(reload, share, heat) {
       if (cell) { const k = reload === null ? 0 : slide(reload); cell.position.copy(home).addScaledVector(OUT, k * .2); cell.visible = !(reload > .46 && reload < .56); }
