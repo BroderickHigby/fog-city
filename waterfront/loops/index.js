@@ -89,7 +89,8 @@
 //   floor(x, z) (the drawn road's height), knocks (knockables/knocks.mjs), traffic (traffic.mjs), people(point), standing(point) (all
 //   that is within 11 m of a point): street-events/ only,
 //   act: { place(pose), travel(x, z), kick(k) (a shove for the car: wild/kick.mjs), jolt(0 to 1) (shakes the view),
-//          letGo({ loop }), shot(camera), door(), riderReady(id), boost(dv, most) (missions/ only) } }
+//          letGo({ loop }), shot(camera), door(), riderReady(id), boost(dv, most) (missions/ only),
+//          outing(stage or null) (a mission's own boat or road: main.js setOuting) } }
 // Off with ?loops=off; never on in a trailer shot (?trailer=...).
 import { emitGameEvent, onGameEvent, recentGameEvents } from '../game-events.mjs';
 import { attachNotes, note, notes } from '../hud-notes/index.js';

@@ -79,7 +79,7 @@ What `m` can do:
 | `m.say(moment)` | somebody says a line of `lines.mjs`, if it has been recorded. Never the only way to learn something |
 | `m.stage(n)` | "Retry" begins with stage `n` from now on (`at.stage`) |
 | `m.finish({ title, stars, cash, line })`, `m.fail({ title, line, cash })` | the end, and what it pays |
-| `m.chase({ tell, rules })` | the hunters (`chase/index.js`) |
+| `m.chase({ tell, rules, street })` | the hunters (`chase/index.js`). `street`: other `ground`, `blocked`, `hides`, `people` for a road of the mission's own (`heist/`) |
 | `m.env` | the street: `ground`, `traffic`, `places`, `actors`, `sound`, `people`, `rand` (`street-events/env.js`) and the hands below |
 
 | Hand (`m.env`) | What it does |

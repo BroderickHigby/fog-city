@@ -42,6 +42,14 @@ export const LINES = Object.freeze({
     won: ['Passenger', 'It was cake! It was always cake!'],
     lost: ['Passenger', 'Frosting. Frosting everywhere.'],
   },
+  heist: {
+    call: ['Bay FM', 'Somebody left a barge full of gold at Alcatraz. Just saying!'],
+    boat: ['Announcer', 'Take the speedboat! The gold is at Alcatraz.'],
+    gold: ['Announcer', 'You have the gold! Here come the patrol boats!'],
+    hunted: ['Announcer', 'Back in your car! Over the bridge!'],
+    won: ['Announcer', 'Over the bridge with the gold! Nicely done!'],
+    lost: ['Announcer', 'They took the gold back.'],
+  },
 });
 /** These cut in on whoever speaks. All others wait for nobody: said while somebody speaks, they are not said. */
 const FIRST = new Set(['call', 'in', 'won', 'lost']);

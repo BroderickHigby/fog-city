@@ -49,6 +49,7 @@ import { correctMarineDriveTiles, MARINE_DRIVE_TREES } from './marine-drive/inde
 import { correctPresidioRoads, extendItinerary } from './presidio/mason.mjs';
 import { correctPresidioStreetDetail } from './presidio/street-detail.mjs';
 import { RAINBOW_TREES } from './public-art/pond-site.mjs';
+import { inBridgeWay } from './presidio/bridge-way.mjs';
 import upperFortTrees from './landscape/fort-mason/upper-trees.json' with {type:'json'};
 import {replacePier45ShedsTile} from './pier45/sheds-site.mjs';
 import {registerStreetCrowns} from './street-canopy/inventory.mjs';
@@ -457,7 +458,7 @@ function* prepareTablesSteps({ streetTrees, rawMarkings, rawFurniture, rawSigns,
   const standing = [];
   for (const [i, row] of trees.trees.entries()) {
     if (i && i % STEP_TREES === 0) yield;
-    if (clearStreetTree(clearTreeSite, row, trees.classes)) standing.push(row);
+    if (clearStreetTree(clearTreeSite, row, trees.classes) && !inBridgeWay(row[1], row[2])) standing.push(row);
   }
   trees.trees = standing;
   yield;

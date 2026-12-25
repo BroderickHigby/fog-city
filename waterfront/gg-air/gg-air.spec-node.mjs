@@ -10,6 +10,7 @@ import { CANOPY_OUTLINE, FORT, inPostcardView } from './make-presidio-canopy.mjs
 import { inside } from '../golden-gate-set/make-sutro-forest.mjs';
 import { finishGoldenGateSet } from '../golden-gate-set/index.js';
 import { createPresidioCanopy, CANOPY_NAME } from './index.js';
+import { inBridgeWay } from '../presidio/bridge-way.mjs';
 
 function camera(eye, target) {
   const c = new THREE.PerspectiveCamera(45, 1.7, 1, 20000);
@@ -84,4 +85,12 @@ test('canopy: cypress and gum on the bluff, clear of the fort and the Fort Point
   const group = createPresidioCanopy();
   assert.equal(group.name, CANOPY_NAME);
   assert.ok(group.children.length > 3);
+});
+
+test('canopy: no tree stands on the road up to the bridge, and the others stay', () => {
+  const rows = Object.values(canopy).filter((r) => Array.isArray(r?.[0])).flat(), on = rows.filter(([x, , z]) => inBridgeWay(x, z));
+  assert.ok(on.length > 0 && on.length < rows.length / 4, `${on.length} of ${rows.length}`);
+  const stand = createPresidioCanopy().children.flatMap((cell) => (cell.items ? Object.values(cell.items).filter((r) => Array.isArray(r?.[0])).flat() : []));
+  assert.equal(stand.length, rows.length - on.length);
+  assert.ok(stand.every(([x, , z]) => !inBridgeWay(x, z)));
 });

@@ -82,7 +82,8 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
       cast: { people(list) { cast.owner = me; cast.people = list ?? []; }, rider(who) { cast.owner = me; cast.rider = who ?? null; }, door: () => ctx.act.door?.() ?? null, ready: () => ctx.act.riderReady?.(cast.rider?.id) !== false } }),
     along: hands.along,
     drop(me) { hands.drop(me); if (cast.owner === me) { if (cast.shot) ctx.act.shot?.(null); cast.owner = null; cast.people = []; cast.rider = null; cast.shot = false; } },
-    chase: (options, env) => createChase(env, options),
+    // (`street`: other hands for a road of the mission's own, { ground, blocked, hides, people }: heist/)
+    chase: ({ street: own, ...options }, env) => createChase(own ? { ...env, ...own } : env, options),
     say: (id, moment) => speaker.say(id, moment),
   };
   // (a line is heard when it has been recorded; the host of Bay FM is the one that the player picked, radio.js)

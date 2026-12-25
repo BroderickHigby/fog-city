@@ -1123,6 +1123,25 @@ async function start() {
   let rockets = null; // Rockets in races and the wreck physics (waterfront/race/rockets), made with the race; ?rockets=0 turns them off
   let rocketHeld = false, rocketButtonShown = false;
   let multiplayer = null; // Live multiplayer (waterfront/multiplayer): null unless the page has a room server
+  // A stage of a mission that takes the player off the city's streets (waterfront/heist), set with setOuting, or null:
+  //   drive(car, input, dt)  moves the player in place of the car step (a boat); the taxi is not drawn then
+  //   deck(car)              { world, rideSurface, hold } while the car is on a road of the stage's own, else null
+  //                          (hold: the stage is over, the car rolls to a stop)
+  //   draw(car, dt)          each drawn frame, with the car's drawn place;  back(car): where Reset puts the player
+  //                          (no Reset while `drive` moves them)
+  //   at                     where it begins: { x, y, z, heading, speed? }
+  //   rig                    the chase camera's distances (chase.js) for the stage
+  // The player can't get out of the car (or the boat) while one is set.
+  let outing = null, plainRig = null;
+  function setOuting(next) {
+    if (plainRig) Object.assign(chase.rig, plainRig);
+    plainRig = next?.rig ? { ...chase.rig } : null;
+    if (next?.rig) Object.assign(chase.rig, next.rig);
+    outing = next ?? null;
+    // (a key or a thumb held through the cut goes on: nobody has to let go and press again. The stage makes its own cut: no loading picture)
+    if (next?.at && recoverCab(next.at, { keepHeld: true, cover: false })) { car = { ...car, speed: next.at.speed ?? 0 }; previousCar = car; }
+  }
+  const PAVED = Object.freeze({ wheels: ['pavement', 'pavement', 'pavement', 'pavement'], wheelDrag: null, drag: 0, grip: 1, soft: 0 }), levelRoad = () => 0;
   let cablecarJump = null; // the cable car jump: riders, ?trailer=cablecar-jump (waterfront/cablecar-jump)
   // (onFoot: the kerb cars come with their bodies, so the walker can jump onto one)
   function nearbyObjects(point, onFoot = false) {
@@ -1448,6 +1467,7 @@ async function start() {
   }
   function useKey() {
     if (mode === 'intro' || mode === 'flight') return false;
+    if (outing && !walking.player) return true;
     // (in a race only to take Dax's car: out of the taxi beside it, and on foot to it or back in)
     if (race.locked() && !walking.player && !race.canLeave(car)) { if (doorBusy() || rideLoading || !jumpOut()) race.refuse(); return true; }
     if (empty?.race || empty?.thrown && wrecks.wrecked()) return true; // (the race, or the wreck, puts him back in the seat)
@@ -1657,7 +1677,7 @@ async function start() {
   /** The driver leaves the car as it moves. False: it stands (the door), or it is not that kind of vehicle. */
   function jumpOut() {
     const inRace = race.racing() || Boolean(multiplayer?.racing());
-    if (riding?.tram || suspension.tumble || wrecks.wrecked() || waterCrash.info().phase !== 'driving' || (race.locked() || inRace) && !(inRace && flown >= bail.BAIL.air)) return false;
+    if (outing || riding?.tram || suspension.tumble || wrecks.wrecked() || waterCrash.info().phase !== 'driving' || (race.locked() || inRace) && !(inRace && flown >= bail.BAIL.air)) return false;
     return comeOut(bail.leave(car, vehicleSize(), flown), inRace);
   }
   /** Thrown out by this tick's crash (bail.mjs thrownOut); `before`: the car just before it. */
@@ -2098,8 +2118,9 @@ async function start() {
   }
   /** cover false: the place shows at once (an online race's grid: its room gives the signal, it cannot wait for one page).
    * `rescue`: the game moves on its own driver's cab, which stood still behind something: "Drive me there" goes on, and a menu that is open stays open.
+   * `keepHeld`: the player's thumb stays on the gas (a mission's cut from car to boat).
    */
-  function recoverCab(safePose, { rescue = false, cover = true } = {}) {
+  function recoverCab(safePose, { rescue = false, cover = true, keepHeld = false } = {}) {
     const p = safePose ?? recoveryPose(car, roads, world, ground, nearbyObjects);
     if (!p) { menu(false); return false; }
     if (Math.hypot(p.x - car.x, p.z - car.z) > FAR_MOVE_M) { if (cover) closeCurtain(); worldReady.reset(); }
@@ -2122,8 +2143,7 @@ async function start() {
     engine = undefined;
     ruleState = {};
     waitingFor = null;
-    keys.clear();
-    touch.clear();
+    if (!keepHeld) { keys.clear(); touch.clear(); }
     keySteer = 0;
     keyPedal = 0;
     cameraInput.clear();
@@ -2282,7 +2302,7 @@ async function start() {
     if (!target || pos.dist > 40) return undefined;
     return clearTourLane(navigation, pos.s, target, world, ground, (point) => [...nearbyObjects(point), ...beachCarBarrier(point)]) ?? undefined;
   }
-  function recover() { const p = multiplayer?.reset() ?? race.reset() ?? wayBack(); if (p === null) return; wrecks.repair((riding ? riding.view : cab).body); keepDrivingKeys(keys, controls, () => { if (recoverCab(p) && p?.speed) car = { ...car, speed: p.speed }; }); }
+  function recover() { if (outing?.drive) return; const p = outing?.back?.(car) ?? multiplayer?.reset() ?? race.reset() ?? wayBack(); if (p === null) return; wrecks.repair((riding ? riding.view : cab).body); keepDrivingKeys(keys, controls, () => { if (recoverCab(p) && p?.speed) car = { ...car, speed: p.speed }; }); }
   const paintCash = createCashCounter($('earnings'), signedDollars);
   let lastReceipt=null, nextDispatchTick = 0, nearbyHail = null, pullOverArmed = false, curbDwell = 0, farePadHeld = false;
   // A booked fare's kerb is a clear loading zone: no kerb-parked car where the cab pulls in, waits or pulls out.
@@ -2715,7 +2735,8 @@ async function start() {
       touch.clear();
       touchDriving = false;
     }
-    if (touchDriving) return { ...touch.sample(car.speed, DT, race.locked(), Boolean(tuneNow()), race.nos().firing), actions:0 };
+    // (in a mission's boat the gas is automatic, as in a race: one thumb steers)
+    if (touchDriving) return { ...touch.sample(car.speed, DT, race.locked() || Boolean(outing?.drive), Boolean(tuneNow()), race.nos().firing), actions:0 };
     if (tuneNow()) {
       const r = raceKeys(raceKeyState, { left: foot('a','arrowleft'), right: foot('d','arrowright'), gas: foot('w','arrowup'),
         brake: foot('s','arrowdown'), handbrake: foot(' '), boost: foot('shift'), firing: race.nos().firing, quiet: padInMenu }, pad, car.speed, DT);
@@ -2738,15 +2759,30 @@ async function start() {
       actions: 0,
     };
   }
+  /** One tick of a stage that moves the player itself (a boat): the city's traffic and people wait meanwhile. */
+  function driveOuting() {
+    const input = manualInput(currentPad());
+    simTick++;
+    car = outing.drive(car, input, DT);
+    pos = trackRoute(navigation, car.x, car.z, pos?.s);
+    curbs.stream.update(car);
+    multiplayer?.tick({ car, braking: false, foot: false, away: true, horn: false });
+    waitingFor = null;
+    braking = input.throttle < 0 || input.brake > .03;
+    engine = stepPowertrain(engine, powertrainFor(null, undefined, ownCar), car.speed, Math.max(0, input.throttle), DT, { wetness: 0, soft: 0, load: 1, boost: 0, drift: 0 }, false);
+    lastInput = input;
+  }
   function step() {
     keepWhole();
+    if (outing?.drive) { driveOuting(); return; }
     if (mode === 'driver' && !walking.player && Math.abs(car.speed) > 2) wheelSeconds += DT;
     const safe=waterCrash.advance(DT);
     // (a held gas key still drives after the game puts the car back from the water or the beach: held-keys.mjs)
     if(safe)keepDrivingKeys(keys,controls,()=>recoverCab(safe));
+    const deck = walking.player ? null : outing?.deck?.(car) ?? null;
     const crashPhase=waterCrash.info().phase;
     if(crashPhase==='burst')return;
-    if(crashPhase==='driving' && !walking.player) {
+    if(crashPhase==='driving' && !walking.player && !deck) {
       const entry=waterEntry(car,DT,levelAt);
       if(entry) {
         // (with a fare on, the cab comes back on a street lane and the rider aboard pays the crash fee:
@@ -2761,7 +2797,7 @@ async function start() {
         }
       }
     }
-    if(mode==='driver' && !walking.player) {
+    if(mode==='driver' && !walking.player && !deck) {
       const rescue=beachRescuePose(car,roads,ground,world,nearbyObjects);
       if(rescue)keepDrivingKeys(keys,controls,()=>recoverCab(rescue));
     }
@@ -2928,6 +2964,7 @@ async function start() {
     const raceAuto = race.autopilot();
     const input = empty ? emptyInput(empty.t, empty.pull) : walking.player || handlingDoor ? {throttle:0,steer:0,brake:1,actions:0}
       : wrecks.wrecked() ? {throttle:0,steer:0,brake:.35,actions:0}
+      : deck?.hold ? {throttle:0,steer:manual.steer,brake:.6,actions:0}
       : race.brakesHeld() || multiplayer?.held() || hopHeld || curtain.closed || missions()?.holds?.() ? {throttle:0,steer:manual.steer,brake:1,actions:0}
         : raceAuto ? (pos.s > raceAuto.stopAt ? {throttle:0,steer:0,brake:1,actions:0} : raceAuto.drive?.(car, pos)
           ?? tourInput(navigation, car, pos, null, raceAuto.cruise, navigation.lane(pos.s) + (navigation.street(pos.s).oneway ? 1.8 : 0)))
@@ -2947,7 +2984,7 @@ async function start() {
       previousSuspension = suspension,
       previousPhase = fare?.phase;
     wetness += (WEATHER_CHOICES[weather].roadFilm - wetness) * wetResponse;
-    roadFeel = surface.sample(car, suspension, curbs.contact);
+    roadFeel = deck ? PAVED : surface.sample(car, suspension, curbs.contact);
     // The per-car step (waterfront/race/car-step.mjs): tyre limits, then the sim's car step and the springs.
     const drifting = touchDriving ? touch.has('drift') : foot(' ') || padDrift(pad, { quiet: padInMenu }) > .5;
     const byHand = race.streetNos(mode === 'driver' && !handlingDoor && !walking.player && !riding?.tram && !tuneNow() ? input : null, car, { held: drifting, vehicle: riding?.record?.model?.id ?? ownCar, dt: DT });
@@ -2963,13 +3000,13 @@ async function start() {
     const parkedTaxi = taxiPark && !race.ownsTaxi() && Math.hypot(taxiPark.car.x - car.x, taxiPark.car.z - car.z) < 12 ? carCircles(taxiPark.car) : [];
     const aboard = Boolean(riding?.tram);
     const parkedHere = Boolean(walking.player) && !empty;
-    const obstacles = parkedHere || aboard ? [] : wrecks.clear(knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)])), car);
+    const obstacles = parkedHere || aboard ? [] : wrecks.clear(deck ? traffic.nearby(car) : knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)])), car);
     chase.cars = carsAmong([...obstacles, ...race.bodies(car), ...traffic.overhead(car)]); // (the camera comes in front of a car behind: chase-room.mjs)
     let advanced = car;
-    if (!parkedHere && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,
-      dimensions: riding?.view.family ? riding.view.drive.dimensions ?? undefined : undefined, limits, roadFeel, tireHeight, dt: DT, player: true, wrecked: wrecks.wrecked(), rideSurface: rampTrucks.rideSurface(car) }));
+    if (!parkedHere && !aboard) ({ car, suspension, advanced } = stepCarBody({ world: deck?.world ?? world, car, input, obstacles, contacts, suspension,
+      dimensions: riding?.view.family ? riding.view.drive.dimensions ?? undefined : undefined, limits, roadFeel, tireHeight: deck ? levelRoad : tireHeight, dt: DT, player: true, wrecked: wrecks.wrecked(), rideSurface: deck?.rideSurface ?? rampTrucks.rideSurface(car) }));
     if (!parkedHere && !aboard) {
-      car = knocks.step(car, DT, contacts);
+      if (!deck) car = knocks.step(car, DT, contacts);
       // (a rocket blast's lift and roll on the player's car: waterfront/race/rockets)
       if (rockets && !wrecks.safe()) ({ car, suspension } = rockets.applyToPlayer(car, suspension, contacts));
       if (wildKick) { if (!wrecks.safe()) ({ car, suspension } = applyKick(car, suspension, wildKick)); wildKick = null; } // (the T. rex and its like: waterfront/wild)
@@ -2992,7 +3029,7 @@ async function start() {
     if (empty) { if (stepEmpty()) return; }
     else if (crashReset(suspension) || race.autoRejoin?.() || wrecks.due()) { recover(); wrecks.repair((riding ? riding.view : cab).body); return; } // (a flipped car is put back: race/crash-view.js; the prompt: reset-hint/)
     const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle, puddleAt: tirePuddleAt });
-    trails.tick(tires, DT);
+    if (!deck) trails.tick(tires, DT);
     race.setTires(tires);
     const actuator = pad?.vibrationActuator;
     if (
@@ -3164,11 +3201,11 @@ async function start() {
       const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), [r, b] = filmCam.side;
       camera.position.set(car.x + (-fz * r - fx * b) * filmCam.dist, car.y + filmCam.y, car.z + (fx * r - fz * b) * filmCam.dist);
       camera.lookAt(car.x, car.y + filmCam.lookY, car.z);
-    } else if (sceneShot?.to && mode === 'driver' && cameraMode === 'chase') {
+    } else if (sceneShot?.to && !outing?.drive && mode === 'driver' && cameraMode === 'chase') {
       // (a mission shows what is coming, for a second or two: missions/index.js shot)
       camera.position.set(sceneShot.x, sceneShot.y, sceneShot.z);
       camera.lookAt(sceneShot.to.x, sceneShot.to.y, sceneShot.to.z);
-    } else if (cameraMode === 'chase' || mode === 'intro') {
+    } else if (cameraMode === 'chase' || mode === 'intro' || outing?.drive) {
       const look=cameraInput.sample(dt,currentPad());
       const film=mode!=='intro' && !look.userLooking && !riding ? cab.boarding.cameraHint(promenade?.passenger(),
         fare?.phase === 'drop' && Math.abs(car.speed) < 3 && Math.hypot(car.x-fare.drop.x,car.z-fare.drop.z) < 8, parkedBeside) : null;
@@ -3264,7 +3301,7 @@ async function start() {
     if (walking.riding) actPrompt = { label: '', action: null };
     if (!walking.player && !riding && !busy && (promenade?.holdCab() || door.fraction > 0)) actPrompt = { label: 'Wait for your rider', action: null };
     if (riding?.tram && performance.now() < tramRefused) actPrompt = { label: 'No room to step off here', action: null };
-    if (!walking.player && (wrecks.busy() || (race.locked() && !race.canLeave(car)))) actPrompt = { label: '', action: null };
+    if (!walking.player && (outing || wrecks.busy() || (race.locked() && !race.canLeave(car)))) actPrompt = { label: '', action: null };
     const navigating = fare?.parkRide && fareTarget(fare) && !walking.player && !riding;
     // (no words while driving: F gets out at any speed, the F prompt shows once stopped; the menu has "Jump out")
     const idleHint = !walking.player && actPrompt.action === 'jump';
@@ -3343,7 +3380,8 @@ async function start() {
     // A sports car the player is walking to: drawn by its ride view, at rest where it is parked.
     if (staged) staged.view.update(staged.car, staged.springs, dt, false, 0);
     const crash=waterCrash.info();
-    (riding ? riding.view : cab).setVisible(crash.visible);
+    (riding ? riding.view : cab).setVisible(crash.visible && !outing?.drive);
+    outing?.draw?.(rendered.car, dt);
     wrecks.blink((riding ? riding.view : cab).body, riding ? null : cab.reflectionExclusions[1]);
     drawWaterCrash(crash);
     gunplay?.begin();
@@ -3949,7 +3987,9 @@ async function start() {
       boost(dv, most) { if (mode !== 'driver' || walking.player || riding?.tram || !car.grounded || car.speed >= most) return false; car = { ...car, speed: Math.min(most, car.speed + dv) }; race.flare(.12); return true; },
       // (waterfront/wild: an animal throws the car, and its steps shake the view)
       kick: k => { wildKick = k; }, push: p => { if (wildPushes.length < 8) wildPushes.push(p); }, near: p => nearbyObjects(p), jolt: a => { chase.jolt = Math.max(chase.jolt ?? 0, a); },
-      travel(x, z) { const pose = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!pose) return false; waterCrash.reset(); return recoverCab(pose); } } };
+      travel(x, z) { const pose = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!pose) return false; waterCrash.reset(); return recoverCab(pose); },
+      // (a mission's own boat or road: setOuting)
+      outing: setOuting } };
   const loadLoops = () => import('./loops/index.js').then(m => m.attachLoops(loopsCtx)).catch(error => console.warn('[loops]', error));
   const loadStoryVoices = () => import('./story-voices/index.js').then(m => {
     storyVoices = m.attachStoryVoices({ audio: () => streetAudio, radio: () => radio, caption: { show: race.showLine, hide: race.hideLine }, busy: race.lineUp, clock: () => performance.now() / 1000 });
