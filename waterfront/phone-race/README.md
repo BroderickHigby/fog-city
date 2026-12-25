@@ -51,7 +51,7 @@ Each of them was a crash, a stop or a slow picture on a real device first.
 | [easy-line.mjs](easy-line.mjs), [rails.mjs](rails.mjs), [help.mjs](help.mjs) | The smooth line the cars follow, the soft rails beside it, and the brake help for a thumb |
 | [pedals.mjs](pedals.mjs), [controls.js](controls.js) | What the joined control does with Gas, Brake, Drift and Boost; touch, keys and controller |
 | [hud.js](hud.js), [buzz.mjs](buzz.mjs) | What one reads on the screen; the knock in the hand |
-| [sound.js](sound.js), [songs.mjs](songs.mjs), [radio-watch.mjs](radio-watch.mjs) | Engine and radio; all songs as one file; a player that stands still is woken |
+| [sound.js](sound.js), [songs.mjs](songs.mjs), [radio-watch.mjs](radio-watch.mjs) | Engine and radio; all songs as one file; each start begins with another song; a player that stands still is woken |
 | [street.js](street.js), [stretches.mjs](stretches.mjs), [scene.js](scene.js) | The packed street, drawn by pieces; light, shadow and sky |
 | [tour.mjs](tour.mjs), [gate/](gate/) | The way over both pieces. Each piece is a page of its own, because a phone has room for one street: the page gives everything back behind the next one's loading picture. `gate/` has the files of the second piece in the same places as this folder (`gate/looks/people.json` stands in for `looks/people.json`); what is not there is the first one's |
 | [looks/](looks/) | Everything made from photos of the real street: road, walls, palms, people, parked cars, barriers, the finish. One module each: `build({ scene, … })` gives `{ update }` |
