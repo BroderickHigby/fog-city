@@ -119,16 +119,21 @@ test('a rival who has spun faces the race again soon, also with his nose in a ba
 
 test('a corner does not hold the rivals: nobody comes out of it into the back of a slow car', () => {
   // (they counted their lead with the player's speed of the moment: with the player in a corner they waited behind it at 30 mph)
+  // (a crash is no waiting: who spins or rolls does not count for eight seconds, nor who comes up behind him then)
   let slow = 0, races = 0;
   for (const back of [false, true]) {
-    const it = make({ parked }); if (back) it.grid(1, true);
+    const it = make({ parked }), down = new Map(); if (back) it.grid(1, true);
     const { route, start, finish } = it.course; it.start(); races++;
     for (let i = 0; i < HZ * 260 && it.phase !== 'done'; i++) {
       it.step(it.autopilot({ lateral: 13, drift: false }));
-      if (it.phase === 'race') for (const { d } of it.rivals) { const { s } = d.progress; if (s > start + 90 && s < finish - 20 && d.car.speed < 24.5 && speedFor(route, s, 47, 15) > 40 && speedFor(route, s - 45, 47, 15) > 36) slow++; }
+      for (const { key, d } of it.rivals) if (d.loose || d.susp.tumble || d.back || d.reverse > 0) down.set(key, { at: it.seconds, s: d.progress.s });
+      if (it.phase === 'race') for (const { d } of it.rivals) {
+        const { s } = d.progress; if ([...down.values()].some((c) => it.seconds - c.at < 8 && c.s > s - 200 && c.s < s + 90)) continue;
+        if (s > start + 90 && s < finish - 20 && d.car.speed < 24.5 && speedFor(route, s, 47, 15) > 40 && speedFor(route, s - 45, 47, 15) > 36) slow++;
+      }
     }
   }
-  assert.ok(slow / HZ / races < 4, `five rivals drove under 55 mph on open street for ${(slow / HZ / races).toFixed(1)} s in a race`);
+  assert.ok(slow / HZ / races < 2.5, `five rivals drove under 55 mph on open street for ${(slow / HZ / races).toFixed(1)} s in a race`);
 });
 
 test('a boost at Go does not end in the back of the car ahead', () => {
@@ -217,9 +222,10 @@ test('the inside of a corner does not stop a car: one who cuts the corners at a 
   for (const lane of [6, 7.5]) for (const back of [false, true]) {
     it.grid(1, back); it.start(); const { route } = it.course;
     for (let t = 0; t < HZ * 300 && it.phase !== 'done'; t++) {
-      const { s } = it.progress, turn = wrap(route.at(s + 26).heading - route.at(s - 12).heading), corner = Math.abs(turn) > .5, { speed } = it.car;
+      const { s } = it.progress, turn = wrap(route.at(s + 26).heading - route.at(s - 12).heading), corner = Math.abs(turn) > .5, pace = () => Math.hypot(it.car.speed, it.car.lateral ?? 0), before = pace();
       it.step(it.autopilot({ boost: false, cruise: corner ? 9 : 45, lateral: 30, lane: corner ? Math.sign(turn) * lane : 1.8 }));
-      if (corner && speed > 6) assert.ok(it.car.speed > speed * .6, `${back ? 'back' : 'there'}, metre ${s.toFixed(0)}, lane ${lane}: ${(speed * 2.237).toFixed(0)} mph, one tick later ${(it.car.speed * 2.237).toFixed(0)}`);
+      // (the speed over the ground: the barrier at the outside of a corner, met at half a right angle, turns a part of it sideways)
+      if (corner && before > 6) assert.ok(pace() > before * .6, `${back ? 'back' : 'there'}, metre ${s.toFixed(0)}, lane ${lane}: ${(before * 2.237).toFixed(0)} mph, one tick later ${(pace() * 2.237).toFixed(0)}`);
     }
   }
 });

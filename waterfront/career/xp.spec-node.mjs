@@ -25,6 +25,9 @@ test('every event on the bus but the career\'s own is worth XP', () => {
     grip: { id: 'g1', title: 'Powell & Market to Hyde & Beach', stops: 7, score: 82, cents: 3000, xp: 180 },
     viewer: { id: 'v1', place: 'coit', title: 'Coit Tower viewer', flagged: 3, missed: 0, cents: 600, xp: 90 },
     angel: { id: 'a1', deal: 'd1', kind: 'exit', title: 'An exit', cents: 40_000, xp: 120 },
+    coldchain: { id: 'c1', run: 'dough', title: 'Mother Dough Run', delivered: true, grade: 'A', cents: 4000, xp: 180 },
+    mixer: { id: 'm1', title: 'Out of the mixer', escaped: true, cornered: 1, seconds: 74, cents: 2500, xp: 140 },
+    mission: { id: 'getaway', name: 'Getaway driver', won: true, stars: 2, cents: 32_000, seconds: 81, first: true, xp: 300 },
   };
   for (const type of GAME_EVENTS.filter((t) => t !== 'rank')) {
     const a = award(freshSeen(), type, events[type]);
@@ -184,7 +187,7 @@ test('a fresh record has every counter at zero, and the guide names every way to
   assert.deepEqual(Object.keys(seen.counts), [...COUNTERS]);
   assert.ok(Object.values(seen.counts).every((v) => v === 0));
   assert.notEqual(freshSeen().medals, freshSeen().medals, 'each record has maps of its own');
-  assert.equal(XP_GUIDE.length, 19);
+  assert.equal(XP_GUIDE.length, 22);
   for (const [label, pays] of XP_GUIDE) assert.ok(label.length > 0 && /\d/.test(pays), label);
 });
 
@@ -227,4 +230,24 @@ test('wave 4: a kept lost item, an angel stake and a fold pay no XP; named XP is
   award(seen, 'viewer', { id: 'v1', title: 'A look' });
   award(seen, 'angel', { id: 'a1', kind: 'exit', title: 'An exit', cents: 100 });
   assert.deepEqual([seen.counts.regulars, seen.counts.returns, seen.counts.grips, seen.counts.viewers, seen.counts.exits], [1, 1, 1, 1, 1]);
+});
+
+test('a delivery not made and a caught slip pay no XP; named XP is kept in its range', () => {
+  assert.equal(award(freshSeen(), 'coldchain', { id: 'c1', run: 'bricks', title: 'Compute Brick Run', delivered: false, cents: 0 }), null);
+  assert.equal(award(freshSeen(), 'mixer', { id: 'm1', title: 'Cornered', escaped: false, cornered: 4 }), null);
+  assert.equal(award(freshSeen(), 'mixer', { id: 'm1', title: 'Out', escaped: true, xp: 9999 }).xp, XP.mixer.most);
+  assert.equal(award(freshSeen(), 'coldchain', { id: 'c1', title: 'A run', delivered: true, xp: 1 }).xp, XP.coldchain.least);
+  assert.equal(award(freshSeen(), 'coldchain', { id: 'c1', title: 'A run', delivered: true }).xp, XP.coldchain.plain);
+  const seen = freshSeen();
+  award(seen, 'coldchain', { id: 'c1', title: 'A run', delivered: true });
+  award(seen, 'mixer', { id: 'm1', title: 'Out', escaped: true });
+  assert.deepEqual([seen.counts.deliveries, seen.counts.escapes], [1, 1]);
+});
+
+test('a mission pays by its stars, and a lost one pays no XP', () => {
+  const seen = freshSeen(), won = { id: 'getaway', name: 'Getaway driver', won: true };
+  assert.deepEqual([award(seen, 'mission', { ...won, xp: 300 }).xp, award(seen, 'mission', won).xp, award(seen, 'mission', { ...won, xp: 9999 }).xp], [300, XP.mission.plain, XP.mission.most]);
+  assert.equal(award(seen, 'mission', { ...won, xp: 300 }).detail, 'Getaway driver');
+  assert.equal(award(seen, 'mission', { ...won, won: false, xp: 300 }), null);
+  assert.equal(seen.counts.missions, 4);
 });

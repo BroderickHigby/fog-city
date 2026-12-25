@@ -95,15 +95,6 @@ function fillRing(out, width, height, bounds, ring, value) {
   }
 }
 
-function inRing(x, z, ring) {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, zi] = ring[i], [xj, zj] = ring[j];
-    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
-  }
-  return inside;
-}
-
 function segmentDistance(x, z, s) {
   const dx = s[2] - s[0], dz = s[3] - s[1], l2 = dx * dx + dz * dz;
   const t = l2 > 0 ? clamp01(((x - s[0]) * dx + (z - s[1]) * dz) / l2) : 0;
@@ -266,6 +257,26 @@ function hash(ix, iz, salt) {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
+/** The outline's edges that can decide for a point of the box: the others never cross its line to the right. */
+function edgesNear(ring, x0, z0, z1) {
+  const out = [];
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i], [xj, zj] = ring[j];
+    if (Math.max(zi, zj) < z0 || Math.min(zi, zj) > z1 || Math.max(xi, xj) < x0) continue;
+    out.push(xi, zi, xj, zj);
+  }
+  return out;
+}
+
+function insideEdges(x, z, e) {
+  let inside = false;
+  for (let i = 0; i < e.length; i += 4) {
+    const zi = e[i + 1], zj = e[i + 3];
+    if (zi > z !== zj > z && x < ((e[i + 2] - e[i]) * (z - zi)) / (zj - zi) + e[i]) inside = !inside;
+  }
+  return inside;
+}
+
 /**
  * The tufts of the chunk at chunk indices (cx, cz), sorted by rank. ground(x, z) is the drawn
  * ground height. Returns a Float32Array of TUFT_STRIDE floats per tuft.
@@ -274,6 +285,9 @@ export function chunkTufts(raster, cx, cz, ground) {
   const n = CHUNK_CELLS, ox = cx * CHUNK_CELLS, oz = cz * CHUNK_CELLS;
   const out = [];
   const { photo } = raster;
+  // Per outline: its edges near this square of tufts, then those of each hole (made when the first tuft asks).
+  const outlines = new Map();
+  const near = (ring) => edgesNear(ring, cx * CHUNK_M - .1, cz * CHUNK_M - .1, (cz + 1) * CHUNK_M + .1);
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const gx = ox + i, gz = oz + j;
@@ -303,7 +317,12 @@ export function chunkTufts(raster, cx, cz, ground) {
       if (clearedBy(raster.segmentsAt, x, z)) continue;
       // The raster pixel can straddle an outline: the tuft itself must be inside it.
       const spec = raster.site.areas[meadow - 1];
-      if (!inRing(x, z, spec.ring) || spec.holes?.some(h=>inRing(x,z,h))) continue;
+      let rings = outlines.get(spec);
+      if (!rings) outlines.set(spec, rings = [near(spec.ring), ...(spec.holes ?? []).map(near)]);
+      if (!insideEdges(x, z, rings[0])) continue;
+      let hole = false;
+      for (let h = 1; h < rings.length && !hole; h++) hole = insideEdges(x, z, rings[h]);
+      if (hole) continue;
       const [h0, h1] = Array.isArray(spec.grass) ? spec.grass : MOWN;
       const u = hash(gx, gz, 4);
       let r = 0.36, g = 0.4, b = 0.24;

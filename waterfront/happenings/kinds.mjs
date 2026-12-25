@@ -36,12 +36,12 @@ const TONE = Object.freeze({ coral: '#ff8a6b', blue: '#62b8ff', violet: '#b99bff
 /**
  * The kinds. label: the card's word; ask: what to do, in a few words; glyph: one letter on the map and the notes;
  * weight: how often it is dealt (when it can be); lines: [title, the story, what to do] ({street}, {district}, {sight},
- * {challenge}, {clock} are filled in; the HUD shows the story alone, its card says what to do anyway). A photo op has its
+ * {challenge}, {clock} are filled in; the Happenings page says both). A photo op has its
  * own lines for fog.
  */
 export const KINDS = Object.freeze({
   driveby: {
-    id: 'driveby', toneName: 'coral', label: 'Drive-by', ask: 'Get there', glyph: '!', tone: TONE.coral, weight: 3,
+    id: 'driveby', toneName: 'coral', label: 'Swing by', ask: 'Get there', glyph: '!', tone: TONE.coral, weight: 3,
     lines: [
       ['Food-truck rally', 'A robot food-truck rally on {street}. The trucks are lost.', 'Be there in {clock}.'],
       ['Seed-round party', 'Two founders raised $40 million for an app that writes thank-you notes.', 'Their party on {street} ends in {clock}.'],
@@ -183,7 +183,7 @@ const words = (h, extra = {}) => ({ street: h.street ?? 'the street', district: 
  * env: { here {x, z}, streets (places.mjs), water(x, z), districts (districts.json), sights ([{ id, name, x, z, range,
  * corner }]: places.mjs photoSights), photo (the album's photo mode is there), challenges ([{ id, name, x, z }]
  * near the cab), weather, avoid ([{x, z}]: the last places) }.
- * Returns { kind, title, story, line (the story and what to do), x, z, r, street, district, total (ticks), cents, xp, target {x, z} | {id}, ...the kind's parts }.
+ * Returns { kind, title, line (the story and what to do), x, z, r, street, district, total (ticks), cents, xp, target {x, z} | {id}, ...the kind's parts }.
  */
 export function makeHappening(kind, env, rand) {
   const k = KINDS[kind], here = env?.here;
@@ -193,7 +193,7 @@ export function makeHappening(kind, env, rand) {
   const finish = (h, set = k.lines, more = {}) => {
     const [title, story, ask] = pickOf(set, rand);
     const w = words(h, more);
-    return { ...h, title: fill(title, w), story: fill(story, w), line: fill(story + ' ' + ask, w) };
+    return { ...h, title: fill(title, w), line: fill(story + ' ' + ask, w) };
   };
   switch (kind) {
     case 'driveby': {

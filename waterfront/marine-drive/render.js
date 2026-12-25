@@ -63,8 +63,9 @@ export function regradePavement(mesh, pointGrade = gradeUnder) {
 /**
  * Redraw the changed 10 m cells of a shipped ground mesh on the graded lattice. Returns the
  * triangle counts {kept, removed, added}, or null when the mesh is not the expected lattice.
+ * `base`: the original's heights on the graded lattice, where the caller has them.
  */
-export function regradeGround(mesh, original, graded, changed) {
+export function regradeGround(mesh, original, graded, changed, base = null) {
   const spacing = graded.cellSizeM, subdivisions = original.cellSizeM / spacing;
   if (!Number.isInteger(subdivisions) || subdivisions < 1) return null;
   const geo = mesh.geometry, pos = geo.getAttribute('position'), nor = geo.getAttribute('normal'), col = geo.getAttribute('color');
@@ -75,74 +76,78 @@ export function regradeGround(mesh, original, graded, changed) {
   const v = new THREE.Vector3(), n = new THREE.Vector3();
   const nx = original.nx, cells = nx - 1, cs = col?.itemSize ?? 0;
   // Shipped vertex per 10 m lattice node: its colour and world normal.
-  const nodeColor = new Map(), nodeNormal = new Map();
+  const nodeColor = new Map(), nodeNormal = new Map(), colorAt = (i) => cs ? Array.from({ length: cs }, (_, k) => col.getComponent(i, k)) : null;
   const worldPos = new Float64Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i).applyMatrix4(world);
-    worldPos.set([v.x, v.y, v.z], i * 3);
+    worldPos[i * 3] = v.x; worldPos[i * 3 + 1] = v.y; worldPos[i * 3 + 2] = v.z;
     const fx = (v.x - original.x0) / COARSE_M, fz = (v.z - original.z0) / COARSE_M;
     const ix = Math.round(fx), iz = Math.round(fz);
     if (Math.abs(fx - ix) * COARSE_M > 0.05 || Math.abs(fz - iz) * COARSE_M > 0.05) return null;
     const key = iz * nx + ix;
-    if (cs && !nodeColor.has(key)) nodeColor.set(key, Array.from({ length: cs }, (_, k) => col.getComponent(i, k)));
+    if (cs && !nodeColor.has(key)) nodeColor.set(key, colorAt(i));
     if (nor && !nodeNormal.has(key)) nodeNormal.set(key, n.fromBufferAttribute(nor, i).applyMatrix3(normalToWorld).normalize().toArray());
   }
   // Shipped triangles outside the changed cells stay; the cells that had any are redrawn.
   const keep = [], redraw = new Set();
   for (let t = 0; t + 2 < index.count; t += 3) {
-    const ids = [index.getX(t), index.getX(t + 1), index.getX(t + 2)];
-    const cx = (worldPos[ids[0] * 3] + worldPos[ids[1] * 3] + worldPos[ids[2] * 3]) / 3, cz = (worldPos[ids[0] * 3 + 2] + worldPos[ids[1] * 3 + 2] + worldPos[ids[2] * 3 + 2]) / 3;
+    const a = index.getX(t), b = index.getX(t + 1), c = index.getX(t + 2);
+    const cx = (worldPos[a * 3] + worldPos[b * 3] + worldPos[c * 3]) / 3, cz = (worldPos[a * 3 + 2] + worldPos[b * 3 + 2] + worldPos[c * 3 + 2]) / 3;
     const cell = Math.floor((cz - original.z0) / COARSE_M) * cells + Math.floor((cx - original.x0) / COARSE_M);
-    if (changed.has(cell)) redraw.add(cell); else keep.push(...ids);
+    if (changed.has(cell)) redraw.add(cell); else keep.push(a, b, c);
   }
   if (!redraw.size) return { kept: keep.length / 3, removed: 0, added: 0 };
   const fnx = graded.nx, fh = graded.heights;
   const gradedAt = (i, k) => fh[Math.max(0, Math.min(graded.nz - 1, k)) * fnx + Math.max(0, Math.min(fnx - 1, i))];
-  const baseAt = (i, k) => heightOnField(original, graded.x0 + i * spacing, graded.z0 + k * spacing);
-  const positions = [], normals = [], colors = [], indices = [];
-  for (let i = 0; i < pos.count; i++) {
+  const baseAt = (i, k) => base && i >= 0 && k >= 0 && i < fnx && k < graded.nz ? base[k * fnx + i] : heightOnField(original, graded.x0 + i * spacing, graded.z0 + k * spacing);
+  // (a tile has some ten thousand new vertices and is made while the player drives: they go straight into arrays of the largest
+  // size that they can have, without lists, vectors or functions of their own)
+  const cellsWide = Math.min(fnx * graded.nz, redraw.size * (subdivisions + 1) ** 2), most = pos.count + cellsWide;
+  const positions = new Float32Array(most * 3), normals = nor ? new Float32Array(most * 3) : null, colors = cs ? new Float32Array(most * cs) : null;
+  const indices = new Uint32Array(keep.length + redraw.size * subdivisions * subdivisions * 6);
+  indices.set(keep);
+  let count = 0, corners = keep.length;
+  for (let i = 0; i < pos.count; i++, count++) {
     v.set(worldPos[i * 3], worldPos[i * 3 + 1], worldPos[i * 3 + 2]).applyMatrix4(inverse);
-    positions.push(v.x, v.y, v.z);
-    if (nor) normals.push(nor.getX(i), nor.getY(i), nor.getZ(i));
-    for (let k = 0; k < cs; k++) colors.push(col.getComponent(i, k));
+    positions[i * 3] = v.x; positions[i * 3 + 1] = v.y; positions[i * 3 + 2] = v.z;
+    if (nor) { normals[i * 3] = nor.getX(i); normals[i * 3 + 1] = nor.getY(i); normals[i * 3 + 2] = nor.getZ(i); }
+    for (let k = 0; k < cs; k++) colors[i * cs + k] = col.getComponent(i, k);
   }
-  const fineIndex = new Map();
+  const fineIndex = new Int32Array(fnx * graded.nz).fill(-1), shipped = [0, 1, 0];
   const corner = (ix, iz, map) => map.get(iz * nx + ix);
-  const lerpCell = (c, tx, tz) => {
-    // The shipped cell's own split: tx + tz <= 1 is the (00, 10, 01) triangle.
-    const out = [];
-    for (let k = 0; k < c[0].length; k++) {
-      out.push(tx + tz <= 1 ? c[0][k] + (c[1][k] - c[0][k]) * tx + (c[2][k] - c[0][k]) * tz
-        : c[3][k] + (c[2][k] - c[3][k]) * (1 - tx) + (c[1][k] - c[3][k]) * (1 - tz));
-    }
-    return out;
-  };
+  // The shipped cell's own split: tx + tz <= 1 is the (00, 10, 01) triangle.
+  const lerpCell = (c, k, tx, tz) => tx + tz <= 1 ? c[0][k] + (c[1][k] - c[0][k]) * tx + (c[2][k] - c[0][k]) * tz
+    : c[3][k] + (c[2][k] - c[3][k]) * (1 - tx) + (c[1][k] - c[3][k]) * (1 - tz);
   const fill = (vals) => { const got = vals.filter(Boolean); if (!got.length) return null; const mean = got[0].map((_, k) => got.reduce((s, g) => s + g[k], 0) / got.length); return vals.map((g) => g ?? mean); };
-  let added = 0;
-  for (const cell of redraw) {
-    const cx = cell % cells, cz = Math.floor(cell / cells);
-    const cc = cs ? fill([corner(cx, cz, nodeColor), corner(cx + 1, cz, nodeColor), corner(cx, cz + 1, nodeColor), corner(cx + 1, cz + 1, nodeColor)]) : null;
-    const cn = nor ? fill([corner(cx, cz, nodeNormal), corner(cx + 1, cz, nodeNormal), corner(cx, cz + 1, nodeNormal), corner(cx + 1, cz + 1, nodeNormal)]) : null;
-    const vertex = (a, b) => {
-      const i = cx * subdivisions + a, k = cz * subdivisions + b, key = k * fnx + i;
-      if (fineIndex.has(key)) return fineIndex.get(key);
-      const x = graded.x0 + i * spacing, z = graded.z0 + k * spacing, y = gradedAt(i, k);
-      v.set(x, y, z).applyMatrix4(inverse);
-      positions.push(v.x, v.y, v.z);
-      if (cc) colors.push(...lerpCell(cc, a / subdivisions, b / subdivisions));
-      if (nor) {
-        // The graded surface's normal where it was graded, the shipped one where it was not.
-        const gx = (gradedAt(i + 1, k) - gradedAt(i - 1, k)) / (2 * spacing), gz = (gradedAt(i, k + 1) - gradedAt(i, k - 1)) / (2 * spacing);
-        let moved = 0;
-        for (const [di, dk] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) moved = Math.max(moved, Math.abs(gradedAt(i + di, k + dk) - baseAt(i + di, k + dk)));
-        const m = Math.min(1, moved / 0.25), shipped = cn ? lerpCell(cn, a / subdivisions, b / subdivisions) : [0, 1, 0];
-        n.set(-gx, 1, -gz).normalize().multiplyScalar(m).add(new THREE.Vector3(...shipped).normalize().multiplyScalar(1 - m)).normalize().applyMatrix3(normalToLocal).normalize();
-        normals.push(n.x, n.y, n.z);
+  let added = 0, cx = 0, cz = 0, cc = null, cn = null;
+  const vertex = (a, b) => {
+    const i = cx * subdivisions + a, k = cz * subdivisions + b, key = k * fnx + i;
+    if (fineIndex[key] >= 0) return fineIndex[key];
+    const id = count++, o = id * 3;
+    v.set(graded.x0 + i * spacing, gradedAt(i, k), graded.z0 + k * spacing).applyMatrix4(inverse);
+    positions[o] = v.x; positions[o + 1] = v.y; positions[o + 2] = v.z;
+    if (cc) for (let c = 0; c < cs; c++) colors[id * cs + c] = lerpCell(cc, c, a / subdivisions, b / subdivisions);
+    if (nor) {
+      // The graded surface's normal where it was graded, the shipped one where it was not.
+      const gx = (gradedAt(i + 1, k) - gradedAt(i - 1, k)) / (2 * spacing), gz = (gradedAt(i, k + 1) - gradedAt(i, k - 1)) / (2 * spacing);
+      let moved = 0;
+      for (let d = 0; d < 5 && moved < 0.25; d++) { const p = i + (d === 1) - (d === 2), q = k + (d === 3) - (d === 4); moved = Math.max(moved, Math.abs(gradedAt(p, q) - baseAt(p, q))); }
+      const m = Math.min(1, moved / 0.25);
+      n.set(-gx, 1, -gz).normalize();
+      if (m < 1) {
+        if (cn) for (let c = 0; c < 3; c++) shipped[c] = lerpCell(cn, c, a / subdivisions, b / subdivisions);
+        n.multiplyScalar(m).add(v.fromArray(shipped).normalize().multiplyScalar(1 - m)).normalize();
       }
-      const id = positions.length / 3 - 1;
-      fineIndex.set(key, id);
-      return id;
-    };
+      n.applyMatrix3(normalToLocal).normalize();
+      normals[o] = n.x; normals[o + 1] = n.y; normals[o + 2] = n.z;
+    }
+    fineIndex[key] = id;
+    return id;
+  };
+  for (const cell of redraw) {
+    cx = cell % cells; cz = Math.floor(cell / cells);
+    cc = cs ? fill([corner(cx, cz, nodeColor), corner(cx + 1, cz, nodeColor), corner(cx, cz + 1, nodeColor), corner(cx + 1, cz + 1, nodeColor)]) : null;
+    cn = nor ? fill([corner(cx, cz, nodeNormal), corner(cx + 1, cz, nodeNormal), corner(cx, cz + 1, nodeNormal), corner(cx + 1, cz + 1, nodeNormal)]) : null;
     // (a field of road-level/ says where larger triangles lie on the same surface)
     const sizes = subdivisions === 4 ? graded.sizes : null, sizeAt = (a, b) => sizes?.[(cz * 2 + (b >> 1)) * cells * 2 + cx * 2 + (a >> 1)] ?? 1;
     for (let b = 0; b < subdivisions; b++) for (let a = 0; a < subdivisions; a++) {
@@ -150,18 +155,19 @@ export function regradeGround(mesh, original, graded, changed) {
       if (a % size || b % size) continue;
       const v00 = vertex(a, b), v10 = vertex(a + size, b), v01 = vertex(a, b + size), v11 = vertex(a + size, b + size);
       // Same split as heightOnField; wound to face +y like the shipped mesh.
-      indices.push(v00, v01, v10, v11, v10, v01);
+      indices[corners++] = v00; indices[corners++] = v01; indices[corners++] = v10;
+      indices[corners++] = v11; indices[corners++] = v10; indices[corners++] = v01;
       added += 2;
     }
   }
   const out = new THREE.BufferGeometry();
   out.name = geo.name;
   out.userData = { ...geo.userData, marineDrive: { kept: keep.length / 3, removed: 0, added } };
-  out.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  if (nor) out.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  if (cs) out.setAttribute('color', new THREE.Float32BufferAttribute(colors, cs));
-  const all = keep.concat(indices);
-  out.setIndex(new THREE.BufferAttribute(positions.length / 3 < 65536 ? new Uint16Array(all) : new Uint32Array(all), 1));
+  out.setAttribute('position', new THREE.BufferAttribute(positions.slice(0, count * 3), 3));
+  if (nor) out.setAttribute('normal', new THREE.BufferAttribute(normals.slice(0, count * 3), 3));
+  if (cs) out.setAttribute('color', new THREE.BufferAttribute(colors.slice(0, count * cs), cs));
+  const all = indices.subarray(0, corners);
+  out.setIndex(new THREE.BufferAttribute(count < 65536 ? new Uint16Array(all) : new Uint32Array(all), 1));
   out.computeBoundingBox();
   out.computeBoundingSphere();
   const removed = index.count / 3 - keep.length / 3;

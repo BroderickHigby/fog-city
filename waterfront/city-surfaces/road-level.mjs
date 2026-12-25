@@ -11,6 +11,7 @@
 // bump:  a wheel's path against its own points 1 m before and after.
 import fs from 'node:fs';
 import { makePath, pathPoint } from '../../src/sim/roads.ts';
+import { highwaysAt } from '../highway/index.mjs';
 
 export const LIMIT = Object.freeze({ tilt: .04, ridge: .12, crest: .012, bump: .03 });
 export const STEP = 5, REACH = 12;
@@ -19,8 +20,9 @@ const ACROSS = 6, SLACK = .002;
 /** Why a road is not checked here, or null for a street that lies on the ground. */
 export const notChecked = e => e.pedestrian ? 'no cars'
   : /steps|stair/i.test(e.name ?? '') ? 'steps'
-    : e.kind === 'freeway' || e.kind === 'ramp' ? 'freeways and ramps: still on the surveyed hill'
-      : e.tunnel || /tunl/i.test(e.name ?? '') ? 'tunnel, with a deck of its own'
+    : (e.kind === 'freeway' || e.kind === 'ramp') && e.points.every(([x, z]) => highwaysAt(x, z).length) ? 'highway with heights of its own: checked in ../highway'
+      : e.kind === 'freeway' || e.kind === 'ramp' ? 'freeways and ramps: still on the surveyed hill'
+        : e.tunnel || /tunl/i.test(e.name ?? '') ? 'tunnel, with a deck of its own'
         : e.bridge || e.gradeSeparated ? 'bridge, with a deck of its own' : null;
 export const onGround = e => !notChecked(e);
 
@@ -68,6 +70,24 @@ export function findUneven(roads, ground, { only = null, limit = LIMIT } = {}) {
     if (f.tilt + f.ridge + f.bump) found.push({ ...f, score: +(most * Math.sqrt(f.tilt + f.ridge + f.bump)).toFixed(1) });
   }
   return { places, faulty, streets: found.sort((a, b) => b.score - a.score) };
+}
+
+/** Streets that climb more than CLIMB steeper over 10 m than on the surveyed hill `survey` (or than GENTLE): {id, name, more, x, z}, worst first. */
+export const CLIMB = .05, GENTLE = .12;
+export function findSteeper(roads, ground, survey) {
+  const found = [];
+  for (const e of roads.edges) {
+    if (!onGround(e)) continue;
+    const path = makePath(e.points.map(p => p[0]), e.points.map(p => p[1])), f = { id: e.id, name: e.name, more: 0, x: 0, z: 0 };
+    for (let s = 0; s < path.len; s += STEP) {
+      const a = pathPoint(path, s), b = pathPoint(path, Math.min(path.len, s + 10)), l = Math.hypot(b.x - a.x, b.z - a.z);
+      if (l < 8) continue;
+      const climb = g => Math.abs(g(b.x, b.z) - g(a.x, a.z)) / l, more = climb(ground) - Math.max(climb(survey), GENTLE);
+      if (more > f.more) { f.more = +more.toFixed(3); f.x = Math.round(a.x); f.z = Math.round(a.z); }
+    }
+    if (f.more > CLIMB) found.push(f);
+  }
+  return found.sort((a, b) => b.more - a.more);
 }
 
 if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file://').href) {

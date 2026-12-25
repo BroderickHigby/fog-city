@@ -20,7 +20,7 @@ export function prepareTelegraphMesh(root, ground, fieldAt = () => ground) {
   root.updateMatrixWorld(true);
   root.traverse(mesh => {
     if (!mesh.isMesh) return;
-    if (source && mesh.material?.name === 'ground') regradeGround(mesh, source.original, ground, source.changed);
+    if (source && mesh.material?.name === 'ground') regradeGround(mesh, source.original, ground, source.changed, source.base);
     if (mesh.material?.name === 'road') regradePavement(mesh, graded);
   });
 }

@@ -58,7 +58,7 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
   const light = low || matchMedia('(pointer: coarse)').matches;
   const budget = light ? 32 : 60, reach = light ? 83 : 132;
   const root = new T.Group();
-  root.name = 'Ferry Building to Marina Boulevard fans';
+  root.name = course.name + ' fans';
   scene.add(root);
   const figures = new Figures(budget), shadows = new ContactShadows(budget);
   root.add(figures.group, shadows.mesh);

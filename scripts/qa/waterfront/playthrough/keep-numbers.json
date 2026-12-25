@@ -1,0 +1,91 @@
+{
+  "made": "2026-12-25",
+  "from": {
+    "1": "pull request 376 (the new driving) joined with main of December 25",
+    "2": "pull request 376 (the new driving) joined with main of December 25",
+    "3": "main 895b7c274 of December 25",
+    "4": "main 895b7c274 of December 25",
+    "6": "main 895b7c274 of December 25",
+    "8": "main 895b7c274 of December 25",
+    "11": "main 895b7c274 of December 25",
+    "14": "main 895b7c274 of December 25",
+    "15": "main 895b7c274 of December 25"
+  },
+  "lines": {
+    "1": {
+      "the rear slides this many times as far as the front": {
+        "45 mph": 7.3,
+        "60 mph": 6
+      },
+      "feet that the rear slides": {
+        "45 mph": 24.6,
+        "60 mph": 29.4
+      },
+      "seconds until the car is out of the drift": {
+        "45 mph": 0.15,
+        "60 mph": 0.15
+      }
+    },
+    "2": {
+      "g at full lock": {
+        "30 mph right": 2.351,
+        "40 mph right": 2.701,
+        "40 mph left": 2.751,
+        "60 mph right": 3.068,
+        "80 mph left": 3.036
+      },
+      "g at full lock in a race": {
+        "30 mph right": 2.353,
+        "40 mph right": 2.615,
+        "40 mph left": 2.619,
+        "60 mph right": 2.994,
+        "80 mph left": 3.006
+      },
+      "g at full lock in a damaged car": {
+        "right": 2.71,
+        "left": 2.744
+      }
+    },
+    "3": {
+      "feet that a street car is pushed aside at 30 mph": {
+        "": 54.3
+      },
+      "mph a moment later": {
+        "": 30
+      }
+    },
+    "4": {
+      "scratches after a scrape along a wall, until the repair": {
+        "": 3
+      }
+    },
+    "6": {
+      "kites in view from the road at Marina Green": {
+        "": 9
+      },
+      "kites in view from the road at Crissy Field": {
+        "": 2
+      }
+    },
+    "8": {
+      "groups passed in two minutes": {
+        "": 10
+      }
+    },
+    "11": {
+      "tracers in the air while it fires": {
+        "": 1
+      }
+    },
+    "14": {
+      "kinds of car taken at the first press": {
+        "": 10
+      }
+    },
+    "15": {
+      "puffs of smoke behind the car": {
+        "": 97
+      }
+    }
+  }
+}

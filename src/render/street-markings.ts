@@ -148,15 +148,27 @@ export function patchHeight(j: MarkingJunction, ground: GroundFn): (x: number, z
       tris.push([mid[i]!, out[i]!, out[i1]!], [mid[i]!, out[i1]!, mid[i1]!]);
     }
   }
+  // One row per triangle: its box (a little wider than the test below), then what the test needs. A point is asked for
+  // often while the player drives, and most triangles of the patch are nowhere near it.
+  const T = 14, flat = new Float64Array(tris.length * T);
+  let n = 0;
+  for (const [p, q, r] of tris) {
+    const det = (q[2] - r[2]) * (p[0] - r[0]) + (r[0] - q[0]) * (p[2] - r[2]);
+    if (Math.abs(det) < 1e-9) continue;
+    const x0 = Math.min(p[0], q[0], r[0]), x1 = Math.max(p[0], q[0], r[0]), z0 = Math.min(p[2], q[2], r[2]), z1 = Math.max(p[2], q[2], r[2]);
+    const slack = 1e-5 * (x1 - x0 + z1 - z0) + 1e-6;
+    flat.set([x0 - slack, x1 + slack, z0 - slack, z1 + slack, q[2] - r[2], r[0] - q[0], r[2] - p[2], p[0] - r[0], r[0], r[2], det, p[1], q[1], r[1]], n * T);
+    n++;
+  }
+  const end = n * T;
   return (x, z) => {
     let best = -Infinity;
-    for (const [p, q, r] of tris) {
-      const det = (q[2] - r[2]) * (p[0] - r[0]) + (r[0] - q[0]) * (p[2] - r[2]);
-      if (Math.abs(det) < 1e-9) continue;
-      const u = ((q[2] - r[2]) * (x - r[0]) + (r[0] - q[0]) * (z - r[2])) / det;
-      const v = ((r[2] - p[2]) * (x - r[0]) + (p[0] - r[0]) * (z - r[2])) / det;
+    for (let i = 0; i < end; i += T) {
+      if (x < flat[i]! || x > flat[i + 1]! || z < flat[i + 2]! || z > flat[i + 3]!) continue;
+      const dx = x - flat[i + 8]!, dz = z - flat[i + 9]!, det = flat[i + 10]!;
+      const u = (flat[i + 4]! * dx + flat[i + 5]! * dz) / det, v = (flat[i + 6]! * dx + flat[i + 7]! * dz) / det;
       if (u < -1e-6 || v < -1e-6 || u + v > 1 + 1e-6) continue;
-      best = Math.max(best, u * p[1] + v * q[1] + (1 - u - v) * r[1]);
+      best = Math.max(best, u * flat[i + 11]! + v * flat[i + 12]! + (1 - u - v) * flat[i + 13]!);
     }
     return best;
   };

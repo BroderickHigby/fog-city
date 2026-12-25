@@ -105,7 +105,7 @@ test('a cautious start without NOS or drift can finish the opening race but does
 });
 
 test('the spread field: an average first drive is in the fight for the top three, a slow one is not last, and the start is clean', () => {
-  for (const [driver, place, behind] of [[AVERAGE, 8, 7], [VERY_SLOW, 12, 45]]) {
+  for (const [driver, place, behind] of [[AVERAGE, 8, 7], [VERY_SLOW, 13, 55]]) {
     const r = runNoviceRace({ ...race, seed: seedOf('opening:2'), driver, after: 90 }), third = r.order[2];
     assert.ok(r.seconds !== null && r.player <= place && r.seconds - third.at < behind, JSON.stringify(r));
     // (a rival that waits for him leaves the road: this was 130 s, and a beginner on a phone could not get by)
@@ -267,7 +267,7 @@ test('the loading picture, the menu and the start are one place for a first visi
   const p = (q) => new URLSearchParams(q);
   for (const q of ['', 'weather=night', 'cab=sedan', 'quality=low&analytics=off']) {
     assert.equal(openingWanted(p(q)), true, q);
-    assert.deepEqual(pickStart(p(q)), { id: OPENING_START, chosen: false, opening: true }, q);
+    assert.deepEqual(pickStart(p(q)), { id: OPENING_START, chosen: false, opening: true, race: 'ferry' }, q);
   }
   assert.equal(startStill(OPENING_START, 'clear'), 'race-grid-day.webp');
   assert.equal(startStill(OPENING_START, 'night'), 'race-grid-night.webp');

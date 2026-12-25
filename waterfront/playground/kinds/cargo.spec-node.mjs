@@ -227,7 +227,7 @@ test('six runs, each on streets with a local reason, in its own place, with a fa
     assert.equal(cityDistrict(c.start.x, c.start.z), CITY_ID[c.district] ?? c.district, c.id);
     near(c.start.heading, c.course.route.at(c.course.start).heading, 1e-9, c.id + ' faces along its route');
     assert.ok(c.course.length / c.par > 8 && c.course.length / c.par < 20, `${c.id}: par ${c.par} s for ${c.course.length.toFixed(0)} m`);
-    assert.equal(cargo.goal(c, 'card'), `Par ${parClock(c.par)} · gold: slosh under half`);
+    assert.equal(cargo.goal(c, 'card'), 'Gold: slosh under half');
     assert.equal(cargo.goal(c, 'map'), `Par ${parClock(c.par)} · ${miles(c.course.length)} mi`);
   }
   // (the brief: at least two in the west or the south of the city, beyond the race's streets)
@@ -256,8 +256,9 @@ function pilot(car, mem, pts, style, steerNow) {
   for (let j = Math.max(0, i - 3); j < Math.min(n, i + 40); j++) { const d = Math.hypot(pts[j][0] - car.x, pts[j][1] - car.z); if (d < bd) { bd = d; i = j; } }
   mem.i = i;
   const v = Math.hypot(car.speed, car.lateral ?? 0);
-  const L = Math.max(5, Math.min(16, 3 + v * 0.7)), a = pts[Math.min(n - 1, i + Math.max(1, Math.round(L / sp)))];
-  const want = Math.max(-1, Math.min(1, wrap(Math.atan2(a[0] - car.x, -(a[1] - car.z)) - car.heading) * 2.4));
+  // (a shorter look ahead and a softer hand since the car turns twice as fast, 2026-12-24: the old one cut Lombard's hairpins)
+  const L = Math.max(4, Math.min(16, 2 + v * 0.6)), a = pts[Math.min(n - 1, i + Math.max(1, Math.round(L / sp)))];
+  const want = Math.max(-1, Math.min(1, wrap(Math.atan2(a[0] - car.x, -(a[1] - car.z)) - car.heading) * 1.8));
   const keys = { left: false, right: false, gas: false, brake: false, i };
   if (want > 0.03) keys.right = steerNow < want; else if (want < -0.03) keys.left = steerNow > want;
   const head = (j) => { const p = pts[Math.max(0, Math.min(n - 2, j))], q = pts[Math.max(1, Math.min(n - 1, j + 1))]; return Math.atan2(q[0] - p[0], -(q[1] - p[1])); };
@@ -319,7 +320,8 @@ function driveRun(ch, style) {
 }
 
 test('the game\'s car, quick but smooth, earns gold on every run: par is fair', () => {
-  const PAR_STYLE = { 'cargo-california': 'q20', 'cargo-lombard': 'q16', 'cargo-vermont': 'q16', 'cargo-elcamino': 'q20', 'cargo-seventeenth': 'q14', 'cargo-dolores': 'q20' };
+  // (California St's crossings are level since its race, race/california.mjs: small hops, so its smooth run is a little slower)
+  const PAR_STYLE = { 'cargo-california': 'q18', 'cargo-lombard': 'q16', 'cargo-vermont': 'q16', 'cargo-elcamino': 'q20', 'cargo-seventeenth': 'q14', 'cargo-dolores': 'q22' };
   for (const c of RUNS) {
     const out = driveRun(c, PAR_STYLE[c.id]);
     assert.equal(out.status, 'done', c.id + ': ' + out.reason);

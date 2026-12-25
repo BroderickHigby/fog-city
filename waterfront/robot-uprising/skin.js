@@ -43,6 +43,9 @@ float robotStart(vec3 p, vec3 cell) { return clamp(length((p - vec3(0., 1.2, 0.)
 const FRAGMENT_COLOR = /* glsl */`
 vec3 robotDx = dFdx(vRobotRest), robotDy = dFdy(vRobotRest); // (outside the branch: derivatives inside one are undefined)
 if (vRobot > .001) {
+  // (one that stands between him and the camera goes thin, so that it never hides the fight)
+  float robotNear = smoothstep(.75, 1.5, length(vViewPosition));
+  if (robotNear < 1. && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) >= robotNear) discard;
   vec3 rp = vRobotRest, rq = rp * ROBOT_GRID + 20., cell = floor(rq), f = fract(rq);
   vec3 rn = abs(normalize(cross(robotDx, robotDy) + 1e-9));
   float h = robotHash(cell + 7.3), run = (vRobot - robotStart(rp, cell)) / .18;

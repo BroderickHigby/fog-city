@@ -10,10 +10,10 @@
 export const RADIO_TONE = Object.freeze({
   /** The band a car speaker passes, Hz. */
   lowCutHz: 170,
-  highCutHz: 4200,
+  highCutHz: 5200,
   /** The nasal presence of a radio voice: a peak here, dB. */
   presenceHz: 1800,
-  presenceDb: 2,
+  presenceDb: 3,
   /** Broadcast compression. */
   thresholdDb: -22,
   ratio: 3,

@@ -1,6 +1,7 @@
 // Bones moved on top of a clip that has already played this frame, and put back before the next one: a robot's
 // reaching arms and hanging head, and the player's gun arm. The clips and the feet stay the crowd's own.
 import { Matrix4, Quaternion, Vector3 } from 'three';
+import { TUNE } from './uprising.mjs';
 
 const BONES = { head: 'Head', neck: 'Neck', spine: 'Spine1', chest: 'Spine2', upR: 'R_UpperArm', foreR: 'R_Forearm', handR: 'R_Hand', upL: 'L_UpperArm', foreL: 'L_Forearm', handL: 'L_Hand', legR: 'R_Thigh', legL: 'L_Thigh', eyeR: 'REye', eyeL: 'LEye' };
 const rigs = new WeakMap();
@@ -57,12 +58,31 @@ export function createPoser() {
 }
 
 const f = new Vector3(), side = new Vector3(), to = new Vector3(), up = new Vector3(0, 1, 0);
+const smooth = (from, to_, x) => { const k = Math.min(1, Math.max(0, (x - from) / (to_ - from))); return k * k * (3 - 2 * k); };
+/** The change, k 0..1: the person stops and bends over as something moves under the skin, shakes harder and harder with the
+ *  arms pulled in, then thrown wide; at TUNE.jerk the body snaps upright, a little too far, and stands there as a machine. */
+function changePose(poser, b, r, time, k) {
+  const over = smooth(.02, .2, k) * (1 - smooth(TUNE.jerk - .03, TUNE.jerk + .035, k)), shake = smooth(.1, .55, k) * (1 - smooth(TUNE.jerk, TUNE.jerk + .05, k));
+  const wide = smooth(.42, .58, k) * (1 - smooth(TUNE.jerk, TUNE.jerk + .04, k)), after = k - TUNE.jerk, snap = after > 0 ? Math.exp(-after * 22) * Math.cos(after * 62) : 0, stand = smooth(TUNE.jerk, TUNE.jerk + .05, k);
+  // (fast, never the same twice, and in bursts: a body that is not its own)
+  const n = (f, o) => Math.sin(time * f + r.id * 1.7 + o) * Math.sin(time * f * .37 + o * 3.1), burst = shake * (.45 + .55 * Math.max(0, Math.sin(time * 7.3 + r.id)));
+  poser.twist(b.spine, side, -over * (.62 - .5 * wide) + snap * .34 + burst * .10 * n(47, 1)); poser.twist(b.spine, f, burst * .16 * n(39, 2)); poser.twist(b.chest, up, burst * .22 * n(43, 3));
+  poser.twist(b.head, side, -over * .35 * (1 - wide) + wide * .75 + snap * .3); poser.twist(b.head, f, burst * .45 * n(53, 4) + stand * .10 * (r.id % 2 ? 1 : -1)); poser.twist(b.head, up, burst * .4 * n(41, 5));
+  const hold = Math.max(over, stand, wide);
+  for (const [upper, fore, hand, s] of [[b.upR, b.foreR, b.handR, 1], [b.upL, b.foreL, b.handL, -1]]) {
+    if (!upper) continue;
+    // (pulled in to the chest; then out, stiff to the fingers; then at the sides)
+    to.copy(f).multiplyScalar(.55 * over * (1 - wide)).addScaledVector(side, s * (.2 + 1.5 * wide + burst * .3 * n(49, s + 6))).addScaledVector(up, -1 + .9 * wide + burst * .3 * n(37, s + 8)).normalize(); poser.point(upper, fore, to, hold);
+    to.copy(f).multiplyScalar(.6 * over * (1 - wide)).addScaledVector(side, s * (-.75 * over * (1 - wide) + 1.3 * wide + .04)).addScaledVector(up, .75 * over * (1 - wide) - 1.0 * stand - .15 * wide + burst * .35 * n(57, s + 9)).normalize(); poser.point(fore, hand, to, hold);
+  }
+}
 /** A robot's body: arms reaching at the player, jerking as they go; the head hangs, then snaps up to strike. */
 export function robotPose(poser, root, r, time) {
-  const b = bonesOf(root), k = Math.min(1, Math.max(0, (r.morph - .35) / .5));
-  if (!k || !b.upR) return;
+  const b = bonesOf(root), changing = r.phase === 'turn', k = Math.min(1, Math.max(0, (r.morph - .35) / .5));
+  if ((!k && !changing) || !b.upR) return;
   root.updateWorldMatrix(true, true);
   f.set(Math.sin(r.heading), 0, -Math.cos(r.heading)); side.set(-f.z, 0, f.x);
+  if (changing) { changePose(poser, b, r, time, r.t / TUNE.turn); return; }
   // (held for a moment and let go: a servo's motion, not a muscle's)
   const tick = Math.floor(time * 9 + r.id * 1.7), jerk = (n) => { const s = Math.sin((tick + n) * 12.9898 + r.id * 4.1) * 43758.5453; return s - Math.floor(s) - .5; };
   const strike = r.phase === 'strike' ? Math.min(1, r.t / .42) : 0, swing = r.phase === 'strike' && r.t > .42 ? Math.max(0, 1 - (r.t - .42) / .3) : 0;
@@ -74,7 +94,7 @@ export function robotPose(poser, root, r, time) {
   if ((lost & 48) === 48) poser.twist(b.spine, side, -.55 + .1 * Math.sin(time * 7 + r.id)); else if (lost & 48) poser.twist(b.spine, f, (lost & 16 ? 1 : -1) * (.16 + .12 * Math.sin(time * 8 + r.id)));
   // The warning before an attack: arms at their sides, all heads tilt to the same side at once; then they bend forward to run.
   const stare = r.body?.stare ?? 0;
-  if (stare) {
+  if (stare || (r.body?.still && r.phase === 'hunt')) { // (still: nobody attacks yet)
     const tilt = Math.min(1, Math.max(0, (stare - .3) / .06)), bend = Math.min(1, Math.max(0, (stare - .8) / .15));
     poser.twist(b.head, f, k * tilt * .42); poser.twist(b.spine, side, -k * bend * .5); poser.twist(b.head, side, k * bend * .4);
     for (const [upper, fore, hand, s] of [[b.upR, b.foreR, b.handR, 1], [b.upL, b.foreL, b.handL, -1]]) {
@@ -96,17 +116,20 @@ export function robotPose(poser, root, r, time) {
     }
     if (open > .5) return;
   }
+  // Sprinting: the clip's own arms and legs, the whole body thrown forward, the head up and on him. Close to him the arms come up.
+  const run = r.phase === 'hunt' && !(lost & 48) ? smooth(3.6, 6.5, r.v ?? 0) : 0;
+  if (run) { poser.twist(b.spine, side, -k * run * .30); poser.twist(b.head, side, k * run * .34); poser.twist(b.head, f, k * run * (r.id % 2 ? .12 : -.12)); if (run > .98) return; }
   for (const [upper, fore, hand, s] of [[b.upR, b.foreR, b.handR, 1], [b.upL, b.foreL, b.handL, -1]]) {
     // (one arm hangs dead on some of them)
     const dead = r.id % 7 === 0 && s < 0 && !strike;
     const high = dead ? -1.5 : -.32 + .28 * jerk(s + 3) + (seed - .4) * .5 + strike * 1.25 - swing * 2.1 + lift;
     const wide = s * (.12 + .2 * jerk(s + 9) + lift);
     to.copy(f).addScaledVector(side, wide).addScaledVector(up, high).normalize();
-    poser.point(upper, fore, to, k);
+    poser.point(upper, fore, to, k * (1 - run));
     to.copy(f).addScaledVector(side, -s * (.08 + .15 * seed)).addScaledVector(up, dead ? -1.2 : high * .55 + .12).normalize();
-    poser.point(fore, hand, to, k);
+    poser.point(fore, hand, to, k * (1 - run));
   }
-  poser.twist(b.spine, side, -k * (.16 - .3 * lift));
+  poser.twist(b.spine, side, -k * (1 - run) * (.16 - .3 * lift));
   poser.twist(b.head, f, k * ((r.id % 2 ? 1 : -1) * (.12 + .3 * seed) * (1 - strike) + .22 * jerk(1)));
 }
 
@@ -143,8 +166,15 @@ export const HOLD = {
   palm: .036, curl: 1.16, curl2: 1.12, turn: .03, low: .034, drum: .008, lowLeft: .010, elbowRight: 1.2, elbowLeft: -.35,
   // (hollow: where the stock's end is pushed against the jacket, from the shoulder's joint in the chest's frame: right, up, back; then from there to the hand)
   aim: { hollow: [-.05, -.01, -.06], ahead: .45, aheadUp: .02, out: -.02, up: -.09, chest: -.4, lean: .12, head: .25 },
-  carry: { ahead: .42, out: -.08, up: .01, x: -.8, y: -.05, z: .4, elbowOut: .3, elbowAhead: -.5 },
+  carry: { ahead: .42, out: -.08, up: .01, low: .21, x: -.8, y: -.05, z: .4, elbowOut: .3, elbowAhead: -.5 },
 };
+const holds = new WeakMap();
+/** HOLD with what a gun's own fitted hands change of it (`hold`). */
+function holdOf(fit) {
+  if (!fit?.hold) return HOLD;
+  let h = holds.get(fit); if (!h) holds.set(fit, h = { ...HOLD, ...fit.hold, aim: { ...HOLD.aim, ...fit.hold.aim }, carry: { ...HOLD.carry, ...fit.hold.carry } });
+  return h;
+}
 /** The right hand closed round a gun that hangs at the side: the arm keeps its own swing. Where the gun goes: the hand's bone, and the way the arm points in `out`. */
 export function lowHand(poser, root, out) {
   const b = bonesOf(root);
@@ -214,11 +244,11 @@ function squareChest(poser, root, b, yaw, lean, weight) {
 /** From where a gun's grip is to be held to where the fitted hand's bone is then: the gun points along `aim`, its top to `top`. */
 function wristOf(at, fit, aim, top) {
   const [x, y, z] = fit.right.wrist;
-  return at.addScaledVector(top, HOLD.low + y).addScaledVector(aim, -z).addScaledVector(a.crossVectors(aim, top), x);
+  return at.addScaledVector(top, holdOf(fit).low + y).addScaledVector(aim, -z).addScaledVector(a.crossVectors(aim, top), x);
 }
 /** A long gun at the shoulder: the right hand on its grip. Then holdFore() puts the left hand where the gun has it. */
 function longPose(poser, root, aim, kick, weight = 1, fit = null) {
-  const b = bonesOf(root), h = HOLD.aim;
+  const b = bonesOf(root), h = holdOf(fit).aim;
   if (!b.upR || !b.upL || !b.neck || !b.chest) return null;
   root.updateWorldMatrix(true, true);
   const yaw = Math.atan2(aim.x, -aim.z), pitch = Math.asin(Math.max(-1, Math.min(1, aim.y)));
@@ -229,7 +259,7 @@ function longPose(poser, root, aim, kick, weight = 1, fit = null) {
   poser.twist(b.head, side, (pitch * .8 - h.head) * weight);
   // (from the hollow of the shoulder, which goes with the chest, forward along the gun: the stock stays pushed against the jacket)
   chestNow(root, b, isNow); spot.fromArray(h.hollow).applyQuaternion(isNow).add(joint).addScaledVector(aim, h.ahead - Math.max(0, pitch) * h.aheadUp).addScaledVector(side, h.out).addScaledVector(above, h.up);
-  if (fit) { reachTo(poser, b.upR, b.foreR, b.handR, wristOf(spot, fit, aim, above.crossVectors(side, aim)), pole.copy(up).multiplyScalar(-1).addScaledVector(side, HOLD.elbowRight), weight); return b.handR; }
+  if (fit) { reachTo(poser, b.upR, b.foreR, b.handR, wristOf(spot, fit, aim, above.crossVectors(side, aim)), pole.copy(up).multiplyScalar(-1).addScaledVector(side, holdOf(fit).elbowRight), weight); return b.handR; }
   // (the palm comes to that place, however the clip has turned the wrist)
   leftAt.copy(spot); spot.addScaledVector(aim, -.08);
   for (let i = 0; i < 4; i++) { reachTo(poser, b.upR, b.foreR, b.handR, spot, pole.copy(up).multiplyScalar(-1).addScaledVector(side, HOLD.elbowRight), weight); if (i < 3) spot.add(leftAt).sub(palm(root, 1, held)); }
@@ -237,14 +267,14 @@ function longPose(poser, root, aim, kick, weight = 1, fit = null) {
   return b.handR;
 }
 const headNow = new Quaternion(), above = new Vector3();
-/** A long gun carried across the chest, muzzle up and to the left: the way it points in `out`. It goes with the chest. */
-function carryPose(poser, root, heading, out, fit = null) {
-  const b = bonesOf(root), h = HOLD.carry;
+/** A long gun carried low across the body, both arms down, so that nobody takes it for a gun that is raised: the way it points in `out`. It goes with the chest. While its cell is changed (`reload` 0..1) it comes up to the chest, where the hands have room. */
+function carryPose(poser, root, heading, out, fit = null, reload = null) {
+  const b = bonesOf(root), h = holdOf(fit).carry, lift = reload === null ? 0 : Math.max(0, Math.min(1, reload / .12, (1 - reload) / .12));
   if (!b.upR || !b.upL || !b.neck || !b.chest) return null;
   root.updateWorldMatrix(true, true);
   chestNow(root, b, isNow); const cx = side.copy(chestX), cy = above.copy(chestY), cz = f.copy(chestZ).negate();
   out.copy(cz).multiplyScalar(h.z).addScaledVector(cx, h.x).addScaledVector(cy, h.y).normalize();
-  spot.copy(joint).addScaledVector(cz, h.ahead).addScaledVector(cx, h.out).addScaledVector(cy, h.up);
+  spot.copy(joint).addScaledVector(cz, h.ahead).addScaledVector(cx, h.out).addScaledVector(cy, h.up - h.low * (1 - lift));
   if (fit) wristOf(spot, fit, out, c.copy(up).addScaledVector(out, -out.y).normalize());
   reachTo(poser, b.upR, b.foreR, b.handR, spot, pole.copy(cy).multiplyScalar(-1).addScaledVector(cx, h.elbowOut).addScaledVector(cz, h.elbowAhead), 1);
   if (!fit) fist(poser, root, b.handR, 1);
@@ -322,7 +352,7 @@ const wrist = new Vector3(), back = new Vector3(), sideways = new Vector3(), lef
 export function holdLong(poser, root, guns, id, { carry = null, aim, kick = 0, weight = 1, reload = null, left = true, trigger = kick > .05 }) {
   const b = bonesOf(root), fit = guns.hands?.(id) ?? null;
   if (fit && b.handR && b.handL) { beforeR.copy(b.handR.quaternion); beforeL.copy(b.handL.quaternion); }
-  const bone = carry ? carryPose(poser, root, carry.heading, aim, fit) : longPose(poser, root, aim, kick, weight, fit);
+  const bone = carry ? carryPose(poser, root, carry.heading, aim, fit, reload) : longPose(poser, root, aim, kick, weight, fit);
   if (!bone) return null;
   if (fit) wrist.setFromMatrixPosition(bone.matrixWorld); else palm(root, 1, wrist);
   back.copy(aim);
@@ -339,9 +369,9 @@ export function holdLong(poser, root, guns, id, { carry = null, aim, kick = 0, w
     if (!left || !b.upL) return bone;
     const k = guns.cellAt(reload, cellSpot);
     leftAt.fromArray(fit.left.wrist).applyQuaternion(gunQ).add(guns.group.position);
-    if (k > 0) leftAt.lerp(cellSpot.add(a.fromArray(fit.cell.wrist).setY(fit.cell.wrist[1] - HOLD.drum).applyQuaternion(gunQ)), k);
+    if (k > 0) leftAt.lerp(cellSpot.add(a.fromArray(fit.cell.wrist).setY(fit.cell.wrist[1] - holdOf(fit).drum).applyQuaternion(gunQ)), k);
     side.set(1, 0, 0).applyQuaternion(gunQ);
-    reachTo(poser, b.upL, b.foreL, b.handL, leftAt, pole.copy(up).multiplyScalar(-1).addScaledVector(side, HOLD.elbowLeft), weight);
+    reachTo(poser, b.upL, b.foreL, b.handL, leftAt, pole.copy(up).multiplyScalar(-1).addScaledVector(side, holdOf(fit).elbowLeft), weight);
     for (const pass of [0, 1]) { setHand(poser, root, -1, fit.left.bones, fit.cell.bones, k); if (!pass) easeWrist(poser, b.foreL, b.handL, beforeL); }
     return bone;
   }

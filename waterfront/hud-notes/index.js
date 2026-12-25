@@ -38,14 +38,6 @@ export function note(n) {
   return queue.push(n, typeof performance !== 'undefined' ? performance.now() : 0);
 }
 
-/** May a first-time explainer (a note with `intro: true`) go out now? Not while the game is busy, only in a calm moment,
- *  and not within minutes of the last one (queue.mjs introReady). */
-export function mayIntroduce() {
-  let held = true;
-  try { held = Boolean(busy()); } catch { held = true; }
-  return !held && queue.introReady(performance.now());
-}
-
 function draw(n) {
   if (!n) {
     if (card) { const old = card; card = null; old.classList.add('out'); setTimeout(() => old.remove(), 260); }
@@ -97,6 +89,7 @@ export function attachNotes({ busy: isBusy = () => false, covered = () => false,
 const api = Object.freeze({
   note,
   info: () => ({ showing: queue.current() ? { title: queue.current().title, line: queue.current().line, kind: queue.current().kind, count: queue.current().count } : null, waiting: queue.size() }),
+  drop: (key) => queue.drop(key),
   dismiss: () => queue.dismiss(),
   clear: () => queue.clear(),
 });

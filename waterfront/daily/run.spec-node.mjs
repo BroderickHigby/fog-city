@@ -3,7 +3,7 @@
 // and a replay pays the wallet once per attempt.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { startRun, pickUp, tickRun, styleRun, dropOff, raceDone, dailyTotal, faresCents, walletCents, walletId, payWallet, runParts } from './run.mjs';
+import { startRun, pickUp, tickRun, styleRun, dropOff, raceDone, dailyTotal, faresCents, walletCents, walletId, payWallet, runParts, leaveRun } from './run.mjs';
 import { createTaximeter } from '../taximeter.mjs';
 import { purseFor } from '../race/field.mjs';
 
@@ -69,4 +69,20 @@ test('the wallet gets the fares once per day and attempt; the purse is the race\
   const second = { ...run, attempt: 2 };
   await payWallet(second, meter, paid);
   assert.equal(meter.read().cents, 2 * faresCents(run), 'a second attempt is its own id');
+});
+
+test('the shift can be left at any time: the fares driven are paid, the open one is not, and there is no race', async () => {
+  const s = shift(), meter = createTaximeter(memStorage(), () => 'trip'), paid = new Set();
+  const first = dropOff(tickRun(pickUp(startRun(s, 1), s), 30), s).run;
+  const left = leaveRun(pickUp(first, s));
+  assert.equal(left.phase, 'done');
+  assert.equal(left.race, null);
+  assert.equal(left.current, null);
+  await payWallet(left, meter, paid);
+  assert.equal(meter.read().cents, first.fares[0].total);
+  assert.equal(await payWallet(left, meter, paid), false, 'paid once');
+  // before the first rider: nothing to pay, nothing taken
+  const early = leaveRun(startRun(s, 2));
+  assert.equal(await payWallet(early, meter, paid), false);
+  assert.equal(leaveRun(left), left, 'left once');
 });
