@@ -18,6 +18,8 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
+import { decodeTables } from '../load-time/street-tables.mjs';
 
 /** The mark of an App Store site, at its root. */
 export const EDITION_FILE = 'app-store.json';
@@ -145,10 +147,23 @@ export async function songsIn(site, root) {
   return names.filter(name => built.includes(path.basename(name))).map(name => name.replaceAll('\\', '/')).sort();
 }
 
+/** The shop names in a built site's packed street tables (load-time/start-area.mjs splitTables): { <shop id>: name }. */
+export async function packedShopNames(site) {
+  const names = {}, assets = path.join(site, 'assets');
+  for (const file of (await fs.readdir(assets)).filter(name => /^street-tables-(?:start|rest)-\w+\.bin$/.test(name))) {
+    const tables = JSON.parse(decodeTables(gunzipSync(await fs.readFile(path.join(assets, file)))));
+    const shops = (tables.records ?? tables)['storefront-names.json']?.names ?? {};
+    for (const [id, { name }] of Object.entries(shops)) names[id] = name;
+  }
+  return names;
+}
+
 /** Checks the finished site and marks it. A song, a real shop name, a picture of one or a download link that comes back another way stops the build. */
 export async function markAppStoreSite(site, root) {
   const shops = JSON.parse(await fs.readFile(path.join(site, 'city-assets/tiles/sf/storefront-names.json'), 'utf8'));
   if (shops.fictionalNames !== true) throw Error('The App Store edition still has the real shop names.');
+  for (const [id, name] of Object.entries(await packedShopNames(site)))
+    if (name !== shops.names[id]?.name) throw Error('The App Store edition still has a real shop name in its packed street tables: ' + name);
   const list = await fs.readFile(path.join(root, SWAPS['bay-fm/playlist.js']), 'utf8');
   const allowed = [...list.matchAll(/'\.\.\/assets\/radio\/([^']+\.mp3)\?url'/g)].map(([, name]) => name).sort();
   const songs = await songsIn(site, root);

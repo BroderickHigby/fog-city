@@ -168,6 +168,17 @@ export function fictionalDirectory(directory, storefronts) {
   return { ...directory, names, fictionalNames: true };
 }
 
+/**
+ * The street tables that the build packs for the start (waterfront/load-time/street-tables.mjs), as the App
+ * Store edition carries them: files and texts in the same order, the shops with their invented names.
+ */
+export function fictionalTables(files, texts) {
+  const at = files.indexOf('storefront-names.json');
+  if (at < 0) return texts;
+  const names = fictionalDirectory(JSON.parse(texts[at]), JSON.parse(texts[files.indexOf('storefronts.json')]));
+  return texts.map((text, i) => i === at ? JSON.stringify(names) : text);
+}
+
 function replaceFile(file, bytes) {
   // Replace the directory entry rather than writing through a linked source asset.
   const staging = file + '.new-' + process.pid;
@@ -182,7 +193,7 @@ export function rewriteShopDirectory(builtSite) {
   const read = path => JSON.parse(readFileSync(path, 'utf8'));
   const output = fictionalDirectory(read(file), read(join(folder, 'storefronts.json')));
   const bytes = Buffer.from(JSON.stringify(output) + '\n');
-  // The street-table pack excludes this layer. Some build modes have precompressed siblings.
+  // (The packed street tables get the same names from fictionalTables.) Some build modes have precompressed siblings.
   for (const [suffix, compress] of [['.gz', gzipSync], ['.br', brotliCompressSync]]) {
     if (existsSync(file + suffix)) replaceFile(file + suffix, compress(bytes));
   }

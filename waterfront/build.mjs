@@ -18,7 +18,7 @@ import { sizeOpeningPlan, wireSize } from './load-time/opening-plan.mjs';
 import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
 import { appStoreAssets, appStoreModules, appStorePages, markAppStoreSite } from './app-store/edition.mjs';
 import { fictionalSigns } from '../scripts/qa/apple/fictional-signs.mjs';
-import { rewriteShopDirectory } from '../scripts/qa/apple/fictional-shops.mjs';
+import { fictionalTables, rewriteShopDirectory } from '../scripts/qa/apple/fictional-shops.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -119,8 +119,9 @@ const colliders = await fs.readFile(path.join(source, 'tiles/sf/world.colliders.
 const [startColliders, restColliders] = cutColliderPack(colliders, inStartPack);
 const packName = await writePack('streets-start', encodeStreetPack(startColliders));
 const restName = await writePack('streets-rest', encodeStreetPack(restColliders));
-const tables = await Promise.all(STREET_TABLES.map(file =>
+const cityTables = await Promise.all(STREET_TABLES.map(file =>
   fs.readFile(path.join(source, 'tiles/sf', file), 'utf8')));
+const tables = appStore ? fictionalTables(STREET_TABLES, cityTables) : cityTables;
 // The records near the start first, the others after the first frame (load-time/start-area.mjs).
 const tableParts = splitTables(Object.fromEntries(tables.map((table, i) => [STREET_TABLES[i], JSON.parse(table)])));
 const text = '{' + tables.map((table, i) => JSON.stringify(STREET_TABLES[i]) + ':' +

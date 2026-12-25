@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { imageSizeFromBytes } from '../air-perf/texture-gate.js';
 import { appStoreCredits, GAME_CREDITS } from '../credits/credits-data.mjs';
-import { appStoreModules, EDITION_FILE, LEFT_OUT, plainSigns, signPictures, songsIn, SWAPS, withoutWebsiteParts } from './edition.mjs';
+import { appStoreModules, EDITION_FILE, LEFT_OUT, packedShopNames, plainSigns, signPictures, songsIn, SWAPS, withoutWebsiteParts } from './edition.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const repo = path.join(root, '..');
@@ -123,6 +123,9 @@ test('the built edition has its own songs, signs, pictures, shop names and pages
     const shops = JSON.parse(fs.readFileSync(path.join(out, 'city-assets/tiles/sf/storefront-names.json'), 'utf8'));
     assert.equal(shops.fictionalNames, true);
     assert.deepEqual(Object.keys(shops.names), Object.keys(JSON.parse(fs.readFileSync(path.join(repo, 'public/tiles/sf/storefront-names.json'), 'utf8')).names), 'every shop keeps a sign');
+    const packed = await packedShopNames(out);
+    assert.deepEqual(Object.keys(packed).sort(), Object.keys(shops.names).sort(), 'the packed street tables have every shop');
+    for (const [id, name] of Object.entries(packed)) assert.equal(name, shops.names[id].name);
     const signs = parts(fs.readFileSync(path.join(out, 'city-assets/models/oracle-park.glb')));
     assert.deepEqual(view(signs, signs.json.images.find((i) => i.name === 'oracle-park-atlas').bufferView), read('app-store/oracle-park-signs.webp', null));
     const built = new Set(fs.readdirSync(out, { recursive: true }).filter((name) => /\.(?:webp|png)$/.test(name)).map((name) => sha256(fs.readFileSync(path.join(out, name)))));

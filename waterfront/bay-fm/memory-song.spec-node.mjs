@@ -316,8 +316,9 @@ test('frames of 417 and 418 bytes: a frame lies less than a byte beside its plac
 });
 
 test('each song of the radio can be played so: its frames are where they are looked for, from its music to its last byte', () => {
-  const list = [...readFileSync(new URL('../radio.js', import.meta.url), 'utf8').matchAll(/from '\.(\/assets\/radio\/[^']+\.mp3)\?url'/g)].map(([, name]) => name);
-  assert.ok(list.length > 9);
+  const songs = (file) => [...readFileSync(new URL(file, import.meta.url), 'utf8').matchAll(/from '\.\.(\/assets\/radio\/[^']+\.mp3)\?url'/g)].map(([, name]) => name);
+  const website = songs('./playlist.js'), apps = songs('./playlist-app-store.js'), list = [...new Set([...website, ...apps])];
+  assert.ok(website.length > 9 && apps.length > 3);
   for (const name of list) {
     const bytes = readFileSync(new URL('..' + name, import.meta.url)), file = mp3File(bytes, bytes.length);
     const all = wholeFrames(bytes.subarray(file.start), file);

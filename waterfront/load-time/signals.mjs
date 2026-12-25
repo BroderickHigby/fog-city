@@ -6,6 +6,7 @@
 const marks = []; // [name, ms since the page opened]
 const streams = new Map(); // file -> bytes of its body read so far (after the browser's own decoding)
 const listeners = new Set();
+let grewAt = 0; // ms since the page opened: when a counted body last grew
 let counting = null; // (url) => the name the bar knows the file by, or null for a file it does not count
 const clock = () => (typeof performance === 'undefined' ? 0 : performance.now());
 
@@ -39,6 +40,7 @@ export function countBody(url, response) {
       if (!counting) return reader.cancel();
       seen += value.byteLength;
       streams.set(file, seen);
+      grewAt = clock();
       return read();
     });
     read().catch(() => {});
@@ -53,6 +55,8 @@ export const loadSignals = Object.freeze({
   left() { try { return leftNow?.() ?? null; } catch { return null; } },
   marks: () => marks.slice(),
   streamed: (file) => streams.get(file) ?? 0,
+  /** When a counted body last grew, in ms since the page opened (0: never). ./startup.mjs reads it: a file that still arrives is no stopped load. */
+  streamedAt: () => grewAt,
   /** listener(kind, name): kind is 'mark'. Returns the function that stops it. */
   listen(listener) { listeners.add(listener); return () => listeners.delete(listener); },
 });

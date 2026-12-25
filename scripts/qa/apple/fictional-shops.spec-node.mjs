@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { STREET_TABLES } from '../../../waterfront/load-time/street-tables.mjs';
-import { aliases, fictionalDirectory } from './fictional-shops.mjs';
+import { aliases, fictionalDirectory, fictionalTables } from './fictional-shops.mjs';
 
 const read = name => JSON.parse(readFileSync(new URL('../../../public/tiles/sf/' + name, import.meta.url)));
 const shops = read('storefronts.json'), directory = read('storefront-names.json');
@@ -38,7 +38,15 @@ test('the Apple directory preserves all IDs, source credits and chains without r
   assert.equal(mapping.get('starbuckscoffee'), 'Northstar Roast');
   assert.deepEqual(JSON.parse(JSON.stringify(aliases)), aliases);
   assert.equal(read('street-detail.json').layers.storefrontNames, 'storefront-names.json');
-  assert.equal(STREET_TABLES.includes('storefront-names.json'), false);
+});
+
+test('the packed street tables of the App Store edition carry the invented names, and nothing else changes', () => {
+  const texts = STREET_TABLES.map(file => readFileSync(new URL('../../../public/tiles/sf/' + file, import.meta.url), 'utf8'));
+  const packed = fictionalTables(STREET_TABLES, texts), names = STREET_TABLES.indexOf('storefront-names.json');
+  assert.ok(names >= 0);
+  assert.deepEqual(JSON.parse(packed[names]), fictionalDirectory(directory, shops));
+  packed.forEach((text, i) => { if (i !== names) assert.equal(text, texts[i]); });
+  assert.deepEqual(fictionalTables(['roads.json'], ['{}']), ['{}']);
 });
 
 test('stable across order, spelling differences and an existing business using the preferred alias', () => {
