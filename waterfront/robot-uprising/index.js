@@ -526,6 +526,8 @@ export function createGunplay(o) {
     letGo() { if (state.beaten) { defeat.t = null; back(false); } },
     /** The gun in hand has more than one kind of shot. */
     get kinds() { return Boolean(gun?.shots); },
+    /** The radio says what the robots do (calls.mjs): the music and the engine step back. */
+    get calling() { return Boolean(calls.now); },
     get armed() { return Boolean(gun); },
     /** How fast time runs for `real` s of the wall's clock: slower for a moment as a robot blows up near him. */
     pace(real) { if (state.beaten) return paceOf(defeat); if (slow <= 0) return 1; slow -= real; return .28; },

@@ -3377,7 +3377,7 @@ async function start() {
     // One voice at a time: a line from Dax or the street takes the air from the host, and he waits 8 s after it. The
     // music and the engine step back under every voice.
     if (streetAudio && radio) {
-      const line = streetAudio.speaking(), now = audioContext.currentTime;
+      const line = streetAudio.speaking() || Boolean(gunplay?.calling), now = audioContext.currentTime;
       if (line && !lineOnAir) radio.cancelBreak(true);
       if (line) lineEndedAt = now;
       lineOnAir = line;
