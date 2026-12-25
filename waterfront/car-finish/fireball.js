@@ -36,7 +36,8 @@ const vertexShader = /* glsl */ `
     float d = length(to), r = uSpace.z;
     vec3 look = to / d;
     // the square stands in front of the fire, so the ground does not cut it; close to it or inside, it fills the view
-    // (the depth of a pixel is that of the first fire on its ray: a wall between the square and the fire hides the fire)
+    // (the depth of a pixel is that of the first fire on its ray: a wall between the square and the fire hides the fire. It is
+    // only tested, not written: written, the finish draws dark dots round the thin smoke)
     float at = max(d - r, .4), wide = d > r * 1.05 ? at * r / sqrt(d * d - r * r) : at * 4.0;
     vec3 right = normalize(vec3(-look.z, 0.0, look.x) + vec3(1e-5, 0.0, 0.0)), up = cross(right, look);
     vec3 world = cameraPosition + look * at + (right * position.x + up * position.y) * wide;
@@ -60,6 +61,8 @@ const fragmentShader = /* glsl */ `
     float s = near + step * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
     float radius = uBall.x, high = uBall.y, heat = uBall.z, left = uBall.w;
     vec3 sum = vec3(0.0); float clear = 1.0, front = -1.0;
+    // (an eye inside the blast, the driver's in a car that is hit: the fire hides at most a third, so the road can still be seen)
+    float veil = mix(.33, 1.0, smoothstep(.8, 1.5, length((vEye - vec3(0.0, high, 0.0)) / radius)));
     for (int i = 0; i < STEPS; i++, s += step) {
       if (s > far) break;
       vec3 p = vEye + dir * s, q = (p - vec3(0.0, high, 0.0)) / radius;
@@ -74,7 +77,7 @@ const fragmentShader = /* glsl */ `
         float big = puff(v), mid = puff(v * 2.3 + .37), fine = puff(v * 5.3 + vec3(.11, -uAge * .3, .53));
         float lobes = big * .5 + mid * .32 + fine * .18;
         float body = solid + (lobes - .44) * .85 - (1.0 - left) * .55;
-        float thick = smoothstep(0.0, .26, body);
+        float thick = smoothstep(0.0, .26, body) * smoothstep(.6, 3.0, s);
         if (thick > 0.0) {
           // hot inside and in the folds, cold and dark where a lobe has met the air
           float patch1 = texture(tNoise, v * 1.4 + .71).r - .5;
@@ -100,7 +103,7 @@ const fragmentShader = /* glsl */ `
           float wall = abs(out1 - uSpray.x * (.72 + .42 * up)) / (uSpray.x * (.1 + .16 * up));
           float drops = texture(tNoise, vec3(way * 2.1, p.y * .35 - uAge * 1.4)).r * .6 + texture(tNoise, p * 1.15 - vec3(0.0, uAge * 2.0, 0.0)).r * .4;
           float wet = (1.0 - wall) * .7 + (drops - .5) * 2.6 - tall * tall * .75 + .1;
-          float stop = 1.0 - exp(-smoothstep(0.0, .5, wet) * step * 2.6 * uSpray.z);
+          float stop = 1.0 - exp(-smoothstep(0.0, .5, wet) * smoothstep(.6, 3.0, s) * step * 2.6 * uSpray.z);
           vec3 white = vec3(.74, .82, .86) * (.62 + .38 * min(up, 1.0)) * uDay + vec3(.85, .36, .1) * heat * .55;
           sum += clear * stop * white;
           clear *= 1.0 - stop;
@@ -112,7 +115,7 @@ const fragmentShader = /* glsl */ `
     if (clear > .996) discard;
     vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * (dir * (front < 0.0 ? near : front)), 1.0);
     gl_FragDepth = clamp(clip.z / clip.w * .5 + .5, 0.0, 1.0);
-    gl_FragColor = vec4(sum * 1.15, 1.0 - clear);
+    gl_FragColor = vec4(sum * 1.15, 1.0 - clear) * veil;
   }`;
 
 const square = () => new T.PlaneGeometry(2, 2);

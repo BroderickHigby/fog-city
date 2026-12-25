@@ -4,6 +4,17 @@ import { createFireball, daylight } from './car-finish/fireball.js';
 /** m: how big the blast is; s: how long it lasts (the view goes back to land after 1.05 s, by then it is smoke: water-crash.mjs). */
 const BLAST = Object.freeze({ size: 4.4, span: 1.5 });
 
+/** m: a camera nearer than `eye` to the crash is the driver's; the blast then stands `ahead` of it, over the water. */
+const NEAR = Object.freeze({ eye: 5, ahead: 11 });
+
+/** Where the blast stands for this eye: where the car hit the water, or farther on when the eye is inside the car. */
+export function blastPlace(hit, eye) {
+  if (!eye || Math.hypot(hit.x - eye.x, hit.z - eye.z) >= NEAR.eye) return { x: hit.x, y: hit.y, z: hit.z };
+  // (along the car, not toward the hit: that is often a corner of the bumper. Behind it when it went in backward)
+  const way = (hit.direction ?? 1) * NEAR.ahead, h = hit.heading ?? 0;
+  return { x: eye.x + Math.sin(h) * way, y: hit.y, z: eye.z - Math.cos(h) * way };
+}
+
 // The car lands in the water: a fireball in a crown of spray (car-finish/fireball.js), and on the water a ring of foam
 // that runs outward and the light of the fire. Two draws, and none at rest.
 export function createWaterCrashView(scene) {
@@ -32,10 +43,12 @@ export function createWaterCrashView(scene) {
   }));
   foam.name = 'Water impact: foam'; foam.renderOrder = 5;
   root.add(ball.mesh, foam);
-  return function draw({ event, age }) {
+  let placed = null, at = null;
+  return function draw({ event, age }, eye = null) {
     root.visible = Boolean(event) && age < BLAST.span;
     if (!root.visible) return;
-    root.position.set(event.hit.x, event.hit.y + .16, event.hit.z);
+    if (placed !== event) { placed = event; at = blastPlace(event.hit, eye); } // (once a crash: it does not move with the camera)
+    root.position.set(at.x, at.y + .16, at.z);
     const { heat } = ball.set(age, BLAST.size, { span: BLAST.span, water: 1, day: daylight(scene) });
     const half = 9;
     foam.scale.set(half, 1, half);

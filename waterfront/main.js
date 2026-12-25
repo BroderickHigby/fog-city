@@ -2924,7 +2924,7 @@ async function start() {
     if (staged) staged.view.update(staged.car, staged.springs, dt, false, 0);
     const crash=waterCrash.info();
     (riding ? riding.view : cab).setVisible(crash.visible);
-    drawWaterCrash(crash);
+    drawWaterCrash(crash, camera.position);
     gunplay?.begin();
     walking.draw(dt, eyeLevel && !filmCam && !doorBusy() && mode !== 'flight');
     race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body, mode === 'intro');

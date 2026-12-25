@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Scene } from 'three';
 import { createFireballs, FIREBALL, swell } from './fireball.js';
-import { createWaterCrashView } from '../water-crash-view.js';
+import { blastPlace, createWaterCrashView } from '../water-crash-view.js';
 
 const DT = 1 / 60;
 const shown = (scene) => { const list = []; scene.traverseVisible((o) => { if (o.isMesh || o.isPoints) list.push(o); }); return list; };
@@ -79,4 +79,24 @@ test('each pixel has the depth of the first fire on its ray, so a wall in front 
   assert.match(fragmentShader, /gl_FragDepth = /);
   assert.match(fragmentShader, /front = s;/);
   balls.dispose();
+});
+
+test('from the driver\'s seat the bay explosion stands ahead of the car, never round the eye', () => {
+  const hit = { x: 100, y: 0, z: -50, heading: 0, direction: 1 }, far = (p, eye) => Math.hypot(p.x - eye.x, p.z - eye.z);
+  // (the biggest the blast gets, sideways: water-crash-view.js BLAST)
+  let side = 0;
+  for (let i = 0; i <= 30; i++) side = Math.max(side, swell(i / 20, 4.4, 1.5, 1).side);
+  for (const eye of [{ x: 100, y: 2, z: -47.5 }, { x: 101, y: 2, z: -46 }, { x: 100, y: 2, z: -50 }]) {
+    const at = blastPlace(hit, eye);
+    assert.ok(far(at, eye) > side + 2, `${far(at, eye)} m from the eye, the blast reaches ${side}`);
+    assert.ok(at.z < eye.z, 'on the side of the crash');
+  }
+  const chase = { x: 100, y: 3, z: -41 };
+  assert.deepEqual(blastPlace(hit, chase), { x: 100, y: 0, z: -50 }, 'from outside it stands where the car hit the water');
+  // (it stays where it is when the camera moves during the crash)
+  const scene = new Scene(), draw = createWaterCrashView(scene), event = { hit, id: 1 };
+  draw({ event, age: .1 }, { x: 100, y: 2, z: -47.5 });
+  const z = scene.children[0].position.z;
+  draw({ event, age: .3 }, { x: 100, y: 2, z: -44 });
+  assert.equal(scene.children[0].position.z, z);
 });
