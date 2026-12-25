@@ -28,7 +28,13 @@ const overlaps = (a: Bounds, b: Bounds): boolean => a[0] <= b[2] + EPSILON && a[
 
 function bounds(points: readonly Point[]): Bounds {
   let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-  for (const [x, z] of points) { x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z); }
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i]!, x = p[0], z = p[1];
+    if (x < x0) x0 = x;
+    if (z < z0) z0 = z;
+    if (x > x1) x1 = x;
+    if (z > z1) z1 = z;
+  }
   return [x0, z0, x1, z1];
 }
 

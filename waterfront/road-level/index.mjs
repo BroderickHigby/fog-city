@@ -88,7 +88,12 @@ export function keepSmallWhere(field, more) {
   Object.defineProperty(field, 'checked', { value: true });
   const { heights, sizes, nx, x0, z0 } = field;
   if (!sizes) return true;
-  const nodes = heights.map((h, j) => Math.abs(more(x0 + j % nx * LEVEL_M, z0 + Math.floor(j / nx) * LEVEL_M, h) - h) < 1e-4 ? 0 : 1);
+  const authored = new Float64Array(nx * nx), nodes = new Uint8Array(nx * nx);
+  for (let j = 0; j < nodes.length; j++) {
+    const h = heights[j], y = authored[j] = more(x0 + j % nx * LEVEL_M, z0 + Math.floor(j / nx) * LEVEL_M, h);
+    if (Math.abs(y - h) >= 1e-4) nodes[j] = 1;
+  }
+  Object.defineProperty(field, 'authored', { value: { by: more, heights: authored } }); // (city/terrain.js conformField needs them next)
   keepSmallNodes(nodes, nx, sizes);
   return true;
 }
