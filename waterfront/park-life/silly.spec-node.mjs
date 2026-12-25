@@ -10,6 +10,8 @@ import { ACTIVITIES, castGroup } from './activities.mjs';
 import { PLAN, placeGroups } from './places.mjs';
 import { PROP_TYPES } from './props.js';
 import { solvePose } from './rig.mjs';
+import { correctEmbarcaderoRoads } from '../embarcadero/junctions.mjs';
+import { createTrackLine, MIN_WIDTH } from '../embarcadero/track-line.mjs';
 import { SILLY_RUN, SILLY_RUNS, SILLY_SPOT, SILLY_SPOTS } from './silly.mjs';
 import { DISTRICTS, districtDrive } from './district-drives.mjs';
 
@@ -91,4 +93,10 @@ test('no silly group stands on a road', () => {
       assert.ok(Math.hypot(ax + dx * k - g.x, az + dz * k - g.z) > roadHalfWidth(e) + SILLY_SPOT.deep, `${g.activity} ${g.id} on ${e.name}`);
     }
   }
+});
+
+test('no silly group and no sidewalk group stands on the streetcar tracks north of the Ferry Building', () => {
+  const roads = correctEmbarcaderoRoads(JSON.parse(fs.readFileSync(new URL('../../public/tiles/sf/roads.json', import.meta.url)))), line = createTrackLine(roads);
+  const on = placeGroups().filter((g) => { const l = (g.silly || g.town) && line.local(g.x, g.z); return l && l.station.width >= MIN_WIDTH && l.d > -g.radius && l.d < l.station.width + g.radius; });
+  assert.deepEqual(on.map((g) => `${g.activity} ${Math.round(g.x)}, ${Math.round(g.z)}`), []);
 });

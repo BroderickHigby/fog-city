@@ -7,6 +7,7 @@ import { propsFromStreetDetail, propsNear } from '../../src/sim/props.ts';
 import { meshGroundHeight } from '../../src/sim/world.ts';
 import { roadHalfWidth } from '../../src/render/roads.ts';
 import { buildAlignment, pathAt } from '../streetcar/alignment.mjs';
+import { createTrackLine } from '../embarcadero/track-line.mjs';
 import { makeMarinaTrail, TRAIL_WIDTH } from '../marina-trail/alignment.mjs';
 import { makeFrame, framePoint, solidAt, STRIP_WIDTH } from '../promenade/places.mjs';
 import { MAIN_STREETS } from '../promenade/main-streets.mjs';
@@ -37,7 +38,9 @@ const drive = { ...world, props: propsFromStreetDetail({ furniture: json('street
 const P = (p) => (Array.isArray(p) ? [p[0], p.at(-1)] : [p.x, p.z]), trail = makeMarinaTrail(route, roads);
 /** Nobody fools around beside the rails: the streetcar's strip in the middle of the Embarcadero is not a sidewalk (m from a track). */
 const RAILS = 8;
-const lines = [
+const bed = createTrackLine(roads), lines = [
+  // (the bed that goes on north to Pier 35: its whole median)
+  { points: bed.stations.map((r) => bed.place(r, r.width / 2)), half: Math.max(...bed.stations.map((r) => r.width)) / 2 + 0.5 },
   ...buildAlignment(roads, json('muni.json'), (x, z) => meshGroundHeight(world, x, z)).tracks.map((t) => ({ half: 1.4 + RAILS, points: Array.from({ length: Math.ceil(t.path.length / 3) + 1 }, (_, i) => pathAt(t.path, Math.min(t.path.length, i * 3))) })),
   ...[...roads.edges, ...json('roads.json').edges].filter((e) => !e.tunnel).map((e) => ({ points: e.points, half: roadHalfWidth(e) + 0.4 })),
   { points: Array.from({ length: Math.ceil(trail.length / 4) }, (_, i) => trail.at(i * 4)), half: TRAIL_WIDTH / 2 },
@@ -50,6 +53,8 @@ const lineGap = (list, x, z) => {
   }
   return best;
 };
+/** The two sides of the Embarcadero each have a strip toward the tracks: that one is not a sidewalk. */
+const onBed = (at, r) => { const l = bed.local(at.x, at.z); return !!l && l.d > -r - 0.5 && l.d < l.station.width + r + 0.5; };
 const frames = { 1: makeFrame(route, 20, 6990, 1), '-1': makeFrame(route, 20, 6990, -1) }, MARKET = [90, 335];
 function openStrip(p, size) {
   const g = meshGroundHeight(world, p.x, p.z), close = lines.filter(({ points }) => points.some(([x, z], i) => { const [ax, az] = points[Math.max(0, i - 1)]; return Math.min(x, ax) < p.x + 25 && Math.max(x, ax) > p.x - 25 && Math.min(z, az) < p.z + 25 && Math.max(z, az) > p.z - 25; }));
@@ -83,7 +88,7 @@ function fill(edges, every) {
     if (before.some((g) => Math.hypot(g.x - seg.a.x, g.z - seg.a.z) < every) || (every === QUIET && near(seg.a.x, seg.a.z).some((g) => Math.hypot(g.x - seg.a.x, g.z - seg.a.z) < 420))) return;
     for (const run of out.length % 2 ? [true, false] : [false, true]) {
       const at = strips.behind(seg, run ? SILLY_RUN : SILLY_SPOT, out, APART);
-      if (at) { last.set(id, [...before, put(at, run)]); return; }
+      if (at && !onBed(at, run ? SILLY_RUN.half : SILLY_SPOT.half)) { last.set(id, [...before, put(at, run)]); return; }
     }
   });
   counts.push(out.length - from);
@@ -93,9 +98,9 @@ fill(roads.edges.filter((e) => !MAIN_STREETS.has(e.name) && CITY[e.kind] === BUS
 fill(roads.edges.filter((e) => !MAIN_STREETS.has(e.name) && CITY[e.kind] === QUIET), QUIET);
 // 3. Later groups filled the gaps between the earlier ones, so doubles came close to each other: everybody takes the
 // kind with the fewest and farthest doubles around (a place for a run is long enough for a spot too).
-for (let sweep = 0; sweep < 8; sweep++) for (const g of out) {
+for (let sweep = 0; sweep < 12; sweep++) for (const g of out) {
   const crowd = KINDS.map((_, k) => (isRun(k) && g.radius < SILLY_RUN.half ? Infinity : 0));
-  for (const o of out) { const d = Math.hypot(o.x - g.x, o.z - g.z); if (o !== g && d < VARIED) crowd[o.kind] += Math.exp(-d / 110); }
+  for (const o of out) { const d = Math.hypot(o.x - g.x, o.z - g.z); if (o !== g && d < VARIED) crowd[o.kind] += Math.exp(-d / 80); }
   const best = crowd.indexOf(Math.min(...crowd));
   if (crowd[best] < crowd[g.kind] - 1e-6) g.kind = best;
 }
