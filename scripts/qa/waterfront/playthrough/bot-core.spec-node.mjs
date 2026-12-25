@@ -48,6 +48,8 @@ test('the driver: gas on an open street, steers back to the path, brakes when it
   assert.ok(go.throttle > .9 && go.brake === 0 && Math.abs(go.steer) < .01);
   const left = driveInput(car({ x: -2, speed: 10 }), straight, SKILLS.average);
   assert.ok(left.steer > .1, 'left of the path: steer right');
+  const near = car({ x: -.2, speed: 10 }), sharp = driveInput(near, straight, SKILLS.average, { turn: 2 });
+  assert.ok(Math.abs(sharp.steer * 2 - driveInput(near, straight, SKILLS.average).steer) < 1e-9, 'half the wheel in a car that turns twice as hard');
   const fast = driveInput(car({ speed: 30 }), straight, SKILLS.average);
   assert.ok(fast.throttle === 0 && fast.brake > .5);
 });

@@ -63,7 +63,8 @@ export function speedPlan(path, top, lat, brake, reach = Math.max(130, top * top
  * car: { x, z, heading, speed, lateral, yawRate }. path(d): the pose d metres ahead on what the car follows.
  * skill: a SKILLS entry. opt: { top (speed cap now), offset (m to the right of the path to aim at), stop
  * ({ x, z, heading, along (m to it on the path, when the path is known that far) } to pull up at, or null),
- * noise (rad added to the aim) }.
+ * noise (rad added to the aim), turn (how much harder than the first car this one turns: the driver moves the wheel that
+ * much less, or the car weaves; waterfront/race/tune.mjs PLAYER_DRIVE) }.
  * Returns { throttle 0..1, brake 0..1, reverse 0..1, steer -1..1, arrived, limit (m/s), aim ({ x, z } steered at) }.
  */
 export function driveInput(car, path, skill, opt = {}) {
@@ -116,7 +117,7 @@ export function driveInput(car, path, skill, opt = {}) {
     const bearing = Math.atan2(aim.x - car.x, -(aim.z - car.z));
     let error = wrap(bearing - car.heading + (opt.noise ?? 0));
     if (reverse) error = wrap(bearing - car.heading - Math.PI) * -1;
-    steer = clamp(error * (1.9 + .1 * v) - (car.yawRate ?? 0) * .24, -1, 1);
+    steer = clamp((error * (1.9 + .1 * v) - (car.yawRate ?? 0) * .24) / (opt.turn ?? 1), -1, 1);
     if (Math.abs(error) > .9 && !reverse) limit = Math.min(limit, 5);
   }
   const over = car.speed - limit;

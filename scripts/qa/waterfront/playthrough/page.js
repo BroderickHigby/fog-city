@@ -430,7 +430,7 @@ function think(i, w) {
     if (g.kind === 'route' && Number.isFinite(g.stop.s)) stop.along = g.stop.s - i.routeMetres;
     if (g.kind === 'points' && g.left > 40) stop.along = g.left;
   }
-  const d = driveInput(c, path, { ...skill, top: plan.cap }, { top: plan.cap, offset: plan.offset, stop, noise: bot.wobble });
+  const d = driveInput(c, path, { ...skill, top: plan.cap }, { top: plan.cap, offset: plan.offset, stop, noise: bot.wobble, turn: PT_OPTIONS.turn });
   const input = { throttle: d.throttle, brake: d.brake, reverse: d.reverse, steer: d.steer, arrived: d.arrived, limit: +d.limit.toFixed(1), hold: d.limit === 0, offset: plan.offset, why: plan.why };
   // The kickdown (R3), as a player holds Shift for all the pull the cab has: when the goal asks for it, with the
   // gas full down and the car still short of the speed the bot wants (a climb to a crest, a run at a jump).

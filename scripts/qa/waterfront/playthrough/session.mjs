@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { taskLine } from './tasks.mjs';
+import * as TUNE from '../../../../waterfront/race/tune.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HZ = 60;
@@ -129,7 +130,7 @@ export class Session {
     const other = (address) => { try { const u = new URL(address); if (u.hostname && u.hostname !== host && !/^(data|blob|about):$/.test(u.protocol)) this.blocked.add(u.host); } catch { /* not an address */ } };
     page.on('request', (r) => other(r.url()));
     page.on('websocket', (ws) => other(ws.url()));
-    await page.addInitScript(pageScript({ noDraw: !this.o.draw, slice: this.o.slice, maxSpeed: this.o.maxSpeed, clockAt: Number.isFinite(clockAt) ? clockAt : undefined }));
+    await page.addInitScript(pageScript({ noDraw: !this.o.draw, slice: this.o.slice, maxSpeed: this.o.maxSpeed, turn: TUNE.PLAYER_DRIVE?.turn, clockAt: Number.isFinite(clockAt) ? clockAt : undefined }));
     // (a scenario's own page files, after the bot: each is one closure with `pt` in it)
     for (const file of [this.o.pageFiles ?? []].flat()) await page.addInitScript(addonScript(file));
     // (once: a reload() keeps what the game stored since)
