@@ -927,8 +927,6 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
     }
     return o === v;
   }
-  // `others`: more cars it gives way to as to the player (a race's cars: race/race-traffic.mjs).
-  // `people(point)`: the people near a point (circles with `person`); a car coasting from a hit stops short of them.
   // The blows struck cars dealt other traffic last tick: a car thrown into another shoves it too.
   let passedOn = [];
   /** The other cars near a struck one, as bodies it can run into. */
@@ -941,6 +939,8 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
     }
     return out;
   }
+  // `others`: more cars it gives way to as to the player (a race's cars: race/race-traffic.mjs).
+  // `people(point)`: the people near a point (circles with `person`); a car coasting from a hit stops short of them.
   // `view`: where the camera is and which way it looks ({ x, z, fx, fz }): no car leaves the street before its eyes.
   function update(blows, player, tick = 0, pedestrians = [], others = [], people = () => [], view = null) {
     const contacts = passedOn.length ? blows.concat(passedOn) : blows;
