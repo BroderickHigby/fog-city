@@ -22,7 +22,7 @@ import { earlyGrid, earlySound, gridAudio } from './menu-starts/grid.js';
 import { bindStartMenu, fillControlGuide, gunControlsAvailable, keepControlGuide } from './start-menu.js';
 import { EASE_S, easeOff, followStreet } from './finish/look.mjs';
 import { deviceInHand, holding, inHand, withKey, withName } from './key-names.mjs';
-import { PAD, cardTakes, drivesOn, padBoost, padDrift, padHorn, padY } from './pad-buttons.mjs';
+import { PAD, cardTakes, drivesOn, padBoost, padDrift, padHorn, padPedals, padY } from './pad-buttons.mjs';
 import { stepPickup } from './pickup-left.mjs';
 import { createDistrictName } from './district-name/index.js';
 import { makeMarinaFare } from './marina-fare.mjs';
@@ -2665,13 +2665,13 @@ async function start() {
     // (the race's key rates here too: the wheel answers the same in a race and after it, race/tune.mjs QUICK_ROAD)
     keySteer = keyboardSteering(keySteer, keyTurn, car.speed, DT, RACE_KEYS);
     const reverse = foot('arrowdown') || (foot('s') && (parkedTapAt === null || performance.now()-parkedTapAt >= tapWindow));
-    const pedalTarget=reverse ? -1 : Number(foot('w','arrowup') || race.nos().firing);
+    const pads=padPedals(pad), pedalTarget=reverse ? -1 : Number(foot('w','arrowup') || (race.nos().firing && pads>=0)); // (a controller's brake wins over a burst too)
     if(keyPedal*pedalTarget<0 || pedalTarget===0)keyPedal=0;
     keyPedal+=Math.sign(pedalTarget-keyPedal)*Math.min(Math.abs(pedalTarget-keyPedal),DT*(pedalTarget<0 && car.speed>1 ? RACE_KEYS.brakeRamp : 5.5));
     const easedSteer=keySteer*(.62+.38*Math.abs(keySteer));
     return {
       boost: foot('shift') || padBoost(pad, { quiet: padInMenu }), // (NOS: race/street-nos.mjs)
-      throttle: pedalTarget ? keyPedal : (pad?.buttons[7]?.value ?? 0) - (pad?.buttons[6]?.value ?? 0),
+      throttle: pedalTarget ? keyPedal : pads,
       steer: wheel || easedSteer,
       brake: foot(' ') ? 1 : padDrift(pad, { quiet: padInMenu }),
       actions: 0,

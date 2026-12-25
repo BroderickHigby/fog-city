@@ -23,7 +23,7 @@ const TAXI = Object.freeze({ ...RACE_TUNES.taxi, boostCeiling: RACE_TUNES.taxi.b
 export const FIELD = Object.freeze([
   Object.freeze({ id: 'dax', name: 'Dax', style: 'the loud favourite', model: 'riptide-spider', paint: RIVAL_COLORS.dax, tune: RACE_TUNES.riptide, drive: Object.freeze({}) }),
   Object.freeze({ id: 'priya', name: 'Priya Okonjo', style: 'clean and fast', model: 'longshore-roadster', paint: RIVAL_COLORS.priya, tune: RACE_TUNES.longshore,
-    drive: Object.freeze({ pace: 1.02, mistakes: Object.freeze([45, 70]) }) }),
+    drive: Object.freeze({ pace: 1.035, mistakes: Object.freeze([45, 70]) }) }),
   Object.freeze({ id: 'moss', name: 'Moss Calder', style: 'brakes late', model: 'taxi-sedan', paint: RIVAL_COLORS.moss, tune: TAXI,
     drive: Object.freeze({ pace: 1.06, brake: 10.5, grip: .82, mistakes: Object.freeze([20, 32]) }) }),
   Object.freeze({ id: 'juno', name: 'Juno Reyes', style: 'drifts everything', model: 'compact-hatch', paint: RIVAL_COLORS.juno, tune: TAXI,
@@ -31,7 +31,7 @@ export const FIELD = Object.freeze([
   Object.freeze({ id: 'tobias', name: 'Tobias Wren', style: 'the blocker', model: 'utility-suv', paint: RIVAL_COLORS.tobias, tune: TAXI,
     drive: Object.freeze({ pace: 1.08, defendMove: 2, defendHold: 4.5 }) }),
   Object.freeze({ id: 'lark', name: 'Lark Ainsley', style: 'hoards boost', model: 'sedan', paint: RIVAL_COLORS.lark, tune: TAXI,
-    drive: Object.freeze({ pace: 1.09, hoard: 700 }) }),
+    drive: Object.freeze({ pace: 1.105, hoard: 700 }) }),
   Object.freeze({ id: 'wes', name: 'Wes Pemberton', style: 'nervous, makes mistakes', model: 'short-pickup', paint: RIVAL_COLORS.wes, tune: TAXI,
     drive: Object.freeze({ pace: 1.11, mistakes: Object.freeze([14, 22]) }) }),
 ]);

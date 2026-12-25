@@ -2,7 +2,7 @@
 // The controller's buttons as the owner asked for them on 2026-12-25 (GitHub issue 518).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PAD, RACE_DOOR, cardPad, cardTakes, drivesOn, padBoost, padDrift, padHorn, padUp, padY } from './pad-buttons.mjs';
+import { PAD, RACE_DOOR, cardPad, cardTakes, drivesOn, padBoost, padDrift, padHorn, padPedals, padUp, padY } from './pad-buttons.mjs';
 
 const pad = (...held) => ({ axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: held.includes(i), value: Number(held.includes(i)) })) });
 
@@ -79,4 +79,11 @@ test('under the shift\'s total only A, B and the D-pad are the card\'s: the car 
   assert.equal(takes('sticky-shift-card'), false, 'the pedals and the stick stay the car\'s');
   assert.equal(takes('sticky-run-card'), true, 'nothing is driven under a run\'s results');
   assert.equal(takes(undefined, PAD.rt), true, 'nor under the sheet of the day');
+});
+
+test('on the street the brake wins over a gas that is still down, as in a race', () => {
+  const pedals = (rt, lt) => padPedals({ axes: [0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: false, value: i === PAD.rt ? rt : i === PAD.lt ? lt : 0 })) });
+  assert.deepEqual([pedals(1, 0), pedals(.4, .03), pedals(0, 0)], [1, .4, 0], 'the gas alone, with a trigger that never rests at zero');
+  assert.deepEqual([pedals(0, 1), pedals(1, 1), pedals(1, .6)], [-1, -1, -.6], 'one foot each: he slows down');
+  assert.equal(padPedals(null), 0);
 });

@@ -339,7 +339,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     if (car3.boost.units > street.units && !firing(street)) street = { ...street, units: car3.boost.units };
     if (car3.boost.units > 0) car3 = { ...car3, boost: createBoost(0) };
     const braking = input.throttle < 0;
-    const r = stepStreetNos(street, input.boost, Math.hypot(car.speed ?? 0, car.lateral ?? 0), dt, braking || (input.brake > .5 && !held));
+    const r = stepStreetNos(street, input.boost, Math.hypot(car.speed ?? 0, car.lateral ?? 0), dt, input.throttle < -.5 || (input.brake > .5 && !held));
     street = r.nos; streetPhase = r.phase;
     for (const e of r.events) if (e.type === 'empty') dryPress();
     // The drift button at speed holds the race's drift (drift.mjs): the tail steps out and the front points along the road.

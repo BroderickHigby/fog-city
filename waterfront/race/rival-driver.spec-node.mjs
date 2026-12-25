@@ -489,3 +489,18 @@ test('spun round beside the road, he turns across it and not away from it (Dax w
     assert.ok(far < 3, `side ${side}: ${far.toFixed(1)} m past the curb`);
   }
 });
+
+test('a rival of a big field keeps his boost with a slower car close ahead, and until his nose is round the corner (2026-12-25)', () => {
+  const s0 = 1200, lane = targetOffset(s0);
+  const fires = (turn, ahead) => {
+    const d0 = createDax(route, { s: s0, offset: lane, seed: 3, ground });
+    const car = { ...d0.car, speed: 30, heading: d0.car.heading + turn };
+    const d = { ...d0, car, prev: car, nextMistake: Infinity, push: Infinity, clock: 10, rc: { ...d0.rc, boost: { ...d0.rc.boost, units: 100 } } };
+    const q = ahead && { key: 'race:x', s: s0 + ahead, d: lane, speed: 28, lateral: 0, heading: d0.car.heading, x: 0, z: 0 };
+    return stepDax(d, { ...base, pack: true, cars: q ? [q] : [] }).events.some((e) => e.type === 'burst');
+  };
+  assert.equal(fires(0, 0), true, 'a free street');
+  assert.equal(fires(0, 20), false, 'into the back of the next car');
+  assert.equal(fires(0, 60), true, 'far enough ahead');
+  assert.equal(fires(.6, 0), false, 'still across the street');
+});

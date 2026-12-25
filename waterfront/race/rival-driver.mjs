@@ -729,6 +729,14 @@ function speedCaps(d, near, ctx, block, v, round = false) {
   return { cap, hold };
 }
 
+/**
+ * A rival of a big field starts no burst with a car in his lane (`across` m) less than `ahead` m before him, unless it is `faster` m/s
+ * faster: with bursts of 1.4 s seven races in the park had 52 flips, nearly all into the back of the next car. With this rule 28.
+ */
+const BURST_ROOM = Object.freeze({ ahead: 35, faster: 8, across: 2.6, nose: .35 });
+/** Is a car of the field in his lane, so close and slow that a burst ends in its back? */
+const fileAhead = (ctx, near, v, lane) => (ctx.cars ?? []).some((q) => q.s > near.s && q.s - near.s < BURST_ROOM.ahead && q.speed < v + BURST_ROOM.faster && Math.min(Math.abs(q.d - near.d), Math.abs(q.d - lane)) < BURST_ROOM.across);
+
 /** Does he fire a burst now? { press, why } from the race around him (a missed boost skips one). */
 function boostCall(d, near, v, ctx) {
   const R = DAX_DRIVE.race.boost, b = d.rc.boost, P = ctx.player;
@@ -881,6 +889,10 @@ export function daxDrive(d0, ctx) {
   // Boost: to pass, to answer a pass, to hold the player off, and on the long straights.
   const call = boostCall(d, near, v, ctx);
   let press = attack ? attack.speed > v + 3 && !firing(b) : call.press && a.brake === 0 && !eased;
+  // (not into the back of the field: a burst is 13 m/s more for 1.4 s, and the car ahead gets none of it)
+  if (press && ctx.pack && !ctx.lanes && !attack && fileAhead(ctx, near, v, d.lane)) press = false;
+  // (nor before his nose is round the corner: the street ahead was straight, he was not, and the burst took him across it into the others)
+  if (press && ctx.pack && !ctx.lanes && Math.abs(wrap(c.heading - route.at(near.s).heading)) > BURST_ROOM.nose) press = false;
   if (press && d.skipBoost) { d.skipBoost = false; press = false; }
   input.boost = press && !d.press;
   if (input.boost && (attack || call.why)) tally(d, attack ? 'boostAttack' : call.why);
