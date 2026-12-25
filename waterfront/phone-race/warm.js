@@ -10,13 +10,20 @@ function solidShadow(side) {
   return material;
 }
 
+const shadows = new Map();
 /**
  * Give everything solid its own shadow shader. three has one for all of them, which takes the picture of the mesh it
- * draws: so with other things in view it needs new shaders, in the middle of a race.
+ * draws: so with other things in view it needs new shaders, in the middle of a race. One for each side and for each kind of
+ * mesh (one car or many in a draw, a shape with normals or without): a material that is drawn with both kinds in turn gets
+ * the program of the one before it or a new one, as the order comes. The parked sedan's was new 13 seconds after Go.
  */
 export function steadyShadows(scene) {
-  const one = solidShadow(BackSide), both = solidShadow(DoubleSide);
-  scene.traverse((it) => { if (it.isMesh && it.castShadow && !it.customDepthMaterial && !(it.material.alphaTest > 0) && !it.material.alphaToCoverage) it.customDepthMaterial = it.material.side === DoubleSide ? both : one; });
+  scene.traverse((it) => {
+    if (!it.isMesh || !it.castShadow || it.customDepthMaterial || it.material.alphaTest > 0 || it.material.alphaToCoverage) return;
+    const side = it.material.side === DoubleSide ? DoubleSide : BackSide, key = [side, Boolean(it.isInstancedMesh), Boolean(it.geometry.attributes.normal)].join();
+    if (!shadows.has(key)) shadows.set(key, solidShadow(side));
+    it.customDepthMaterial = shadows.get(key);
+  });
 }
 
 /**
