@@ -1,17 +1,17 @@
-// The levels of the game's sound, in one place (owner, 2026-12-24: "the music should be a little bit more
-// dominant than the engine sound"). Measured with scripts/qa/waterfront/sound-mix.mjs, in LUFS at the output:
-// music about -23, the engine at full gas 4 to 6 LU under it, NOS and voices a little over it. Before, the
-// engine was 11 LU over the music.
+// The levels of the game's sound, in one place. The mix is the owner's (2026-12-24, pull request 408): the music a
+// little over the engine at every speed. Measured with scripts/qa/waterfront/sound-mix.mjs, in LUFS at the output:
+// music about -29, the engine at full gas 1 to 4 LU under it, in the quiet bars of a song too, the bang of NOS 2 to 4 LU over it.
 
 /** The bus all sounds of the game share (the mute key turns it to 0). */
 export const BUS_LEVEL = 0.48;
 /** Bay FM: its level, and its level under the host's voice. */
-export const MUSIC_LEVEL = 1.3;
-export const MUSIC_DUCKED = 0.36;
-/** The host's voice after its radio tone, which takes about 9 dB (it was 0.63: 9 LU under the engine at full gas, so nobody could follow him). */
-export const HOST_LEVEL = 1.25;
-/** The player's car: engine and road, behind the music. */
-export const ENGINE_LEVEL = 0.55;
+export const MUSIC_LEVEL = 0.55;
+export const MUSIC_DUCKED = 0.16;
+/** The host's voice after its radio tone. */
+export const HOST_LEVEL = 0.63;
+/** The player's car while the radio plays (with the radio off it has its full level): engine and road, and the quieter electric motor. */
+export const ENGINE_LEVEL = 0.24;
+export const ELECTRIC_LEVEL = 0.78;
 /** How far a voice pushes the engine back. */
 export const ENGINE_DUCKED = 0.6;
 /** How far a line from Dax or the street pushes the music back (Bay FM's own host has MUSIC_DUCKED). */

@@ -32,7 +32,7 @@ for (let i = 0, v = 0; !steady.length && i < 34 * 60; i++) {
 await build({ configFile: false, root: import.meta.dirname, logLevel: 'error', publicDir: false,
   build: { outDir: work, emptyOutDir: false, minify: false, lib: { entry: join(import.meta.dirname, 'sound-mix.page.js'), formats: ['es'], fileName: () => 'page.js' } } });
 const server = createServer((request, response) => {
-  const url = new URL(request.url, 'http://localhost').pathname;
+  const url = new URL(request.url, 'http://localhost').pathname.replace('/city-assets/', '/');
   if (url.startsWith('/save/')) {
     const parts = [];
     request.on('data', (d) => parts.push(d)).on('end', () => {

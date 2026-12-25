@@ -1,5 +1,5 @@
-// The sound of NOS (owner, 2026-12-24: "the NOS explosion should be a little bit cooler"). Before, a boost
-// only made the engine louder. Made on the fly, no files:
+// The bang of NOS (owner, 2026-12-24: "the NOS explosion should be a little bit cooler"). It goes with the recorded
+// push and pressure of sound-bank.mjs, which alone are under the music. Made on the fly, no files:
 //   press      a valve's hiss, then the bang: a crack, a punch that drops in pitch, a cloud of pressure, and
 //              the street's echo of it. The punch goes through a saturator, so a laptop's small speakers,
 //              which play almost nothing under 150 Hz, still have it.
@@ -12,6 +12,8 @@
 // gives it, or null for silence. Everything is scheduled on the audio clock and stops by itself.
 
 /** Levels before the game's bus. */
+/** All of it against the music (mix.mjs); the recorded push and pressure of sound-bank.mjs play with it. */
+const OUT_LEVEL = 0.42;
 export const NOS_LEVEL = Object.freeze({ bang: 1.25, surge: 0.5, jet: 0.62, purge: 0.5, click: 0.35 });
 const BURST_S = 1;
 
@@ -26,6 +28,7 @@ const drive = (k) => Float32Array.from({ length: 1025 }, (_, i) => Math.tanh(k *
 export function createNosSound({ ctx, bus, audible = () => true, onBang = () => {} }) {
   const left = noiseBuffer(ctx, 2, 11), right = noiseBuffer(ctx, 2, 4711);
   const out = ctx.createGain();
+  out.gain.value = OUT_LEVEL;
   out.connect(bus);
   // The bang's own chain: saturated, and heard again off the buildings.
   const punch = ctx.createWaveShaper(), echo = ctx.createDelay(0.5), echoTone = ctx.createBiquadFilter(), echoLevel = ctx.createGain();

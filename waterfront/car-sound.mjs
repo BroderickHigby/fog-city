@@ -1,5 +1,5 @@
 // Each drivable car's own powertrain sound. The taxi is a quiet electric crossover (one fixed
-// reduction gear, motor and inverter whine, a pedestrian-warning hum at low speed); the Riptide
+// reduction gear, sampled traction motor and pavement); the Riptide
 // Spider is a high-revving flat-plane V8 with a quick six-speed; the Longshore GT Roadster is a
 // cross-plane V8 that burbles, with a slower six-speed and lift-off crackle. The Bay EVs use the taxi motor. Any other car (a
 // street family car or one taken from traffic) is a plain inline-four with a four-speed automatic.
@@ -11,10 +11,9 @@
 // Recorded engines (2026-11-29): each car can play an engine made from real recordings
 // (src/audio/sample-engine.ts, loops in public/audio/engine/). ENGINES lists each car's choices,
 // its default first; `?engine=<name>` picks one for the car being driven and is remembered for the
-// session (`?engine=default` forgets it). `synth` is the synthesised sound of before. The taxi's
-// default is a recorded inline four, so it drives the petrol powertrain 'taxi-four' (gears and
-// shifts); with `synth` it stays the electric 'taxi'. A recorded engine plays its car's
-// synth until its loops are decoded, then crossfades.
+// session (`?engine=default` forgets it). The taxi defaults to the electric drive.
+// The optional petrol swap and the other vehicles keep their recorded gear sets.
+import { playEffect, rollingEffect } from './sound-bank.mjs';
 import { VehicleSynth, engineBufferSteps, INLINE_FOUR, FLAT_PLANE_V8, CROSS_PLANE_V8 } from '../src/audio/vehicle-synth.ts';
 import { MOTOR_ORDER } from '../src/audio/ev-synth.ts';
 import { SoftElectricDrive } from './drive-sound.mjs';
@@ -22,8 +21,7 @@ import { SampleEngine } from '../src/audio/sample-engine.ts';
 import { EV_BASES } from './fleet-tiers.mjs';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { squealCents } from './drift-visuals/squeal.mjs';
-import { ENGINE_LEVEL, ENGINE_DUCKED } from './mix.mjs';
-import { createTopEnd } from './top-end.mjs';
+import { ELECTRIC_LEVEL, ENGINE_LEVEL, ENGINE_DUCKED } from './mix.mjs';
 
 const ease = (n, target, dt, time) => n + (target - n) * (1 - Math.exp(-dt / time));
 const unit = (n) => Math.max(0, Math.min(1, n));
@@ -265,15 +263,6 @@ function recordedVoice(ctx, bus, engine, fallback, sets, base) {
   };
 }
 
-/**
- * How loud the engine is against its full level: all of it while the car pulls hard, less at a steady
- * speed, so the music leads on a long straight and a pull or a gear still speaks. A car that stands idles
- * a little louder than its recording, or one would not hear it at all. Pure.
- */
-export const effort = (state) => (state?.kind === 'engine' ? 0.7 + 0.3 * unit(Math.abs(state.acceleration ?? 0) / 5) + 0.7 * unit(1 - (state.speed ?? 0) / 4) * (1 - state.throttle) : 1);
-/** A real engine never holds one exact speed: its rpm wanders by under half a percent. Pure (`t`: seconds). */
-export const wander = (t) => 1 + 0.0022 * Math.sin(t * 5.1) + 0.0016 * Math.sin(t * 13.7 + 1) + 0.001 * Math.sin(t * 31.3 + 2);
-
 /** The engine loops of a powertrain in steps, for the menu: the click on Drive then finds them made. */
 export function* carSoundSteps(ctx, model) {
   const pt = powertrain(model);
@@ -281,15 +270,15 @@ export function* carSoundSteps(ctx, model) {
 }
 
 /** The player car's sound: one voice per car and engine choice, made on first use, faded when left. */
-export function createCarSound(ctx, output, { base = CITY_ASSET_ROOT, wanted = WANTED } = {}) {
+export function createCarSound(ctx, output, { base = CITY_ASSET_ROOT, wanted = WANTED, radioAudible = () => false } = {}) {
+  const bus = ctx.createGain();
+  bus.connect(output);
+  let mix = 1, ducked = false;
   const voices = new Map();
-  // Every car plays through one tone and one level: a little more weight, less hiss, and behind the music (mix.mjs).
-  const bus = ctx.createGain(), weight = ctx.createBiquadFilter(), hiss = ctx.createBiquadFilter();
-  bus.gain.value = ENGINE_LEVEL;
-  weight.type = 'lowshelf'; weight.frequency.value = 170; weight.gain.value = 3;
-  hiss.type = 'highshelf'; hiss.frequency.value = 2600; hiss.gain.value = -6;
-  bus.connect(weight).connect(hiss).connect(output);
-  let ducked = false, active = null, activeKey = null, sounding = false, sets = null, topEnd = null;
+  const spray = rollingEffect(ctx, bus, 'spray');
+  const boost = rollingEffect(ctx, bus, 'pressure');
+  let previousGear = null;
+  let active = null, activeKey = null, sounding = false, sets = null;
   const synthFor = (model) => { const pt = powertrain(model); return pt.kind === 'electric' ? new SoftElectricDrive(ctx, bus) : new VehicleSynth(ctx, bus, pt.profile); };
   const engineOf = (model) => engineFor(carOf(model), wanted);
   const keyFor = (model) => `${model}:${engineOf(model)}`;
@@ -312,24 +301,30 @@ export function createCarSound(ctx, output, { base = CITY_ASSET_ROOT, wanted = W
     /** Resolves when every recorded engine made so far has loaded (or failed back to its synth). */
     ready() { return Promise.all([...voices.values()].map((v) => v.ready)).then(() => undefined); },
     /** Once a rendered frame: the state from stepPowertrain (or null for silence) and the tyre slide 0..1. */
-    frame(state, tire = 0) {
+    frame(state, tire = 0, grounded = true, wetSpray = 0) {
       // Null (on foot, on a streetcar): every voice's one output gain fades to 0, which carries the
       // engine, the road, tread and wind layers, the squeal, the warning hum and the crackle.
-      if (!state) { sounding = false; topEnd?.frame(null); for (const s of voices.values()) s.set(null); return; }
+      if (!state) { boost(0); spray(0); previousGear = null; sounding = false; for (const s of voices.values()) s.set(null); return; }
+      // The sampled EV is already much quieter than the combustion engines.
+      // Fade just the driving layers. Safety cues, dialogue and impacts keep their level.
+      const target = (radioAudible() ? (state.kind === 'electric' ? ELECTRIC_LEVEL : ENGINE_LEVEL) : 1) * (ducked ? ENGINE_DUCKED : 1);
+      if (mix !== target) {
+        bus.gain.setTargetAtTime(target, ctx.currentTime, target < mix ? .08 : .32);
+        mix = target;
+      }
       const voice = voiceFor(state.model);
-      if (active && active !== voice) active.set(null);
+      if (active && active !== voice) { active.set(null); previousGear = null; }
+      if (state.kind === 'engine' && previousGear !== null && state.gear !== previousGear && state.speed > 3) {
+        playEffect(ctx, bus, 'shift', .14, state.gear > previousGear ? 1.12 : .91);
+      }
+      previousGear = state.gear;
+      spray(grounded && state.speed > 5 ? .19 * unit(wetSpray) : 0, .84 + .38 * unit(state.speed / 40));
+      boost(unit(state.params.boost ?? 0) * .21, .88 + .28 * unit(state.speed / 50));
       active = voice;
       activeKey = keyFor(state.model);
       sounding = true;
-      // No tyre squeal and no wind rush (owner, 2026-12-03 and 12-04): the car is its drive sound
-      // and a little road under it. `tire` is kept in the call for the day a good squeal exists.
-      bus.gain.setTargetAtTime(ENGINE_LEVEL * effort(state) * (ducked ? ENGINE_DUCKED : 1), ctx.currentTime, 0.18);
-      const { rpm } = state.params;
-      voice.set({ ...state.params, ...(state.kind === 'engine' && { rpm: rpm * wander(ctx.currentTime) }), squealGain: 0, squealPitch: squealCents(tire), windGain: 0, roarGain: (state.params.roarGain ?? 0) * ROAD_SHARE });
-      // (the sports cars only; made at the first drive)
-      const sports = state.kind === 'engine' && Object.hasOwn(ENGINES, state.model) && state.model !== 'family';
-      if (sports) topEnd ??= createTopEnd({ ctx, bus });
-      topEnd?.frame(sports ? { ...state.params, speed: state.speed, gear: state.gear, cut: state.cut } : null);
+      voice.set({ ...state.params, grounded, speed: state.speed, squealGain: 0, squealPitch: squealCents(tire), windGain: 0,
+        roarGain: grounded ? (state.params.roarGain ?? 0) * (state.kind === 'electric' ? 1 : ROAD_SHARE) : 0 });
     },
     /** A voice is on air: the engine steps back until it ends. */
     duck(on) { ducked = Boolean(on); },
@@ -338,8 +333,8 @@ export function createCarSound(ctx, output, { base = CITY_ASSET_ROOT, wanted = W
       const gains = {}, states = {};
       // (`out` is each voice's private output GainNode: read here for the test hook only)
       for (const [key, s] of voices) { gains[key] = +(s.out?.gain.value ?? 0).toFixed(4); states[key] = s.state ?? 'synth'; }
-      return { topEnd: topEnd?.info() ?? null, synth: activeKey, engine: activeKey?.split(':')[1] ?? null, sounding, outGain: gains, state: states };
+      return { synth: activeKey, engine: activeKey?.split(':')[1] ?? null, sounding, outGain: gains, state: states };
     },
-    dispose() { for (const s of voices.values()) s.dispose(); voices.clear(); topEnd?.dispose(); topEnd = null; hiss.disconnect(); active = null; activeKey = null; sounding = false; },
+    dispose() { boost(0); spray(0); for (const s of voices.values()) s.dispose(); voices.clear(); bus.disconnect(); active = null; activeKey = null; sounding = false; },
   };
 }

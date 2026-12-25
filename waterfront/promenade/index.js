@@ -12,6 +12,7 @@
 // density (default 1); low (phones: without the extra people of places.mjs `busy`; ?busy=0 too, for a comparison); lively (default true: the fare's rider waves hard, runs, jumps in and hops out,
 // lively-fares/pace.mjs; false: the plain rider).
 // knocks (optional: knockables/knocks.mjs): with it the market stalls come apart when a car hits them.
+// robots (optional: robot-uprising/crowd-robots.js): people it has taken are drawn as its robots.
 // update(): camera is optional (without it, the cab's heading stands in for the view).
 // The fare's passenger replaces the marker's capsule rider (createMarkers(scene,ground,!promenade)
 // hides it). Gate the pickup on them: updateFare(...,promenade.passenger()?.state==='boarded'), or
@@ -39,14 +40,14 @@ function roadsideCircles(route,roadside,areas){
   return out;
 }
 
-export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roadside=null,doorMove=null,riderReady,density=1,low=false,traffic=[],standing,curbTop,apronHeight,deckHeight,initialFocus,assets,areas=AREAS,lively=true,knocks=null,tumble=!/[?&]tumble=0/.test(globalThis.location?.search??'')}={}){
+export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roadside=null,doorMove=null,riderReady,density=1,low=false,traffic=[],standing,curbTop,apronHeight,deckHeight,initialFocus,assets,areas=AREAS,lively=true,knocks=null,robots=null,tumble=!/[?&]tumble=0/.test(globalThis.location?.search??'')}={}){
   if(!scene||!route||!world||!curbs)throw TypeError('createPromenade needs scene, route, world and curbs');
   const busy=!low&&!/[?&]busy=0/.test(globalThis.location?.search??'');
   // (people walk round the street acts of park-life, which a phone does not have)
   const acts=busy?streetActs.map(({x,z,radius})=>({x,z,r:radius*.92,kind:'act'})):[];
   const stalls=busy?streetActs.filter(a=>a.activity==='market-stand'):[];
   const state=createCrowd(route,world,curbs,{stalls,obstacles:[...roadsideCircles(route,roadside,areas),...acts],areas,doorMove,riderReady,density,traffic,standing,curbTop,apronHeight,deckHeight,lively,busy,tumble});
-  const view=await createPromenadeView(scene,state,{assetRoot,low,initialFocus,assets,knocks});
+  const view=await createPromenadeView(scene,state,{assetRoot,low,initialFocus,assets,knocks,robots});
   let carry=0,disposed=false,walker=null;
   return {
     group:view.group, openingPeople:view.openingPeople,
@@ -80,6 +81,8 @@ export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roa
       const t=p.state==='boarding'?p.boardT:p.state==='exiting'?p.exitT:null;
       return {id:p.id,tripId:p.tripId,state:p.state,entryMode:state.doorMove?'door-in':'board',exitMode:state.doorMove?'door-out':'alight',x:p.x,z:p.z,visible:p.visible,t,y:t===null?undefined:state.surface(p.x,p.z,p.base)};
     },
+    /** The groups that hold the near bodies (to compile a look for them ahead of its use). */
+    bodyGroups:view.bodyGroups,
     visiblePeople(){return view.visiblePeople();},
     localHail(car,canStop,guided=false){return localHail(state,car,canStop,guided);},
     /** A loud thing at (x, z), such as a strike in a street event: people within `radius` turn to it (thrills.mjs). */

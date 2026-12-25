@@ -1,3 +1,4 @@
+import { createSongGap } from './bay-fm/song-gap.mjs';
 import { createRadioHost } from './radio-host.mjs';
 import { robotVoiceOn, builtInSpeaker } from './voices/robot.mjs';
 import { createCityGuide } from './bay-fm/city-guide.mjs';
@@ -24,22 +25,31 @@ import bornALongTimeAgo from './assets/radio/suno/born-a-long-time-ago.mp3?url';
 import thinkinOfU from './assets/radio/suno/thinkin-of-u.mp3?url';
 import neverBeTheSame from './assets/radio/suno/never-be-the-same.mp3?url';
 
+import everyLight from './assets/radio/suno/every-light-turned-green.mp3?url';
+import geary from './assets/radio/suno/take-the-long-way-down-geary.mp3?url';
+import lastSun from './assets/radio/suno/last-patch-of-sun.mp3?url';
+import thereYouAre from './assets/radio/suno/there-you-are.mp3?url';
+
 // Keep the release playlist explicit. Only the current song is assigned to the player.
 // (the third value, where there is one, brings the song to the loudness of the others, -17.2 LUFS)
 const broadcasts = [
   ['All I Want Is Tonight · Broderick Higby', tonight, .76],
+  ['Every Light Turned Green · Bay FM', everyLight],
   ['Dream Killer · ATNY', dreamKiller],
   ['Dancing All Night · ATNY', dancingAllNight],
   ['Real Friends · ATNY', realFriends],
+  ['Take the Long Way Down Geary · Bay FM', geary],
   ['Feel The Boom · ATNY', feelTheBoom],
   ['Love is the Funk · reiswerk feat. Duco', loveIsTheFunk, 1.15],
   ['Just Not The Same · ATNY', justNotTheSame],
   ['Me vs Suno · BEXMAXX', meVsSuno],
+  ['Last Patch of Sun · Bay FM', lastSun],
   ['Lost in the Music · ATNY', lostInTheMusic],
   ['Ficus · Claho', ficus],
   ['Come On Now · ATNY', comeOnNow],
   ['Foolish Game · Attic Ella feat. snowflake', foolishGame, .88],
   ['SHOW ME · ATNY', showMe],
+  ['There You Are · Bay FM', thereYouAre],
   ['Born a Long Time Ago · AI Daily Song', bornALongTimeAgo],
   ['Thinkin of U · ATNY', thinkinOfU],
   ['Never Be the Same · ATNY', neverBeTheSame],
@@ -281,5 +291,9 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   });
   report();
   play();
-  return { duck, dip, giveWay, onAir: host.onAir, hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel };
+  // Use playback, not the saved station switch. A blocked song leaves the car alone, and so does one that
+  // stalls; the short silence before a song and between two songs still counts as music.
+  const songGap = createSongGap(() => performance.now() / 1000);
+  const audible = () => songGap.heard({ on: enabled && !held, playing: playing && !player.paused, blocked }) || host.audible();
+  return { duck, dip, giveWay, onAir: host.onAir, hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel, audible };
 }

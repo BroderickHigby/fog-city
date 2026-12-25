@@ -12,6 +12,7 @@ import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { placeVehicle } from '../vehicle-ground.mjs';
 import { vehicleFamilyTiers } from '../family-models.js';
 import { skyShadeOn, skyShadeQuad } from '../car-finish/sky-shade.mjs';
+import { onTouch, withKey } from '../key-names.mjs';
 import { familyDrive, familyName } from './rules.mjs';
 
 export * from './rules.mjs';
@@ -166,41 +167,20 @@ export function createPrompt(container) {
       el.classList.toggle('idle', !active);
     },
     hide() { el.hidden = true; },
-    /** Once per browser (and once per page when storage is blocked). */
+    /** The first time on foot. Once per browser (and once per page when storage is blocked). */
     hint() {
-      if (hintShown || doc.defaultView.matchMedia('(pointer: coarse)').matches) return false;
+      if (hintShown || onTouch()) return false;
       hintShown = true;
       try { if (localStorage.getItem('fogcity.anyCarHint')) return false; localStorage.setItem('fogcity.anyCarHint', '1'); } catch { /* storage blocked */ }
       const hint = doc.createElement('div');
       hint.id = 'act-hint';
-      hint.textContent = 'F gets you in and out: your own car, any parked car (the gold ring marks its door), a car stopped in traffic, a streetcar or a cable car.';
+      hint.textContent = withKey('Drive any car', 'F');
       container.append(hint);
       setTimeout(() => hint.classList.add('gone'), 9000);
       setTimeout(() => hint.remove(), 9800);
       return true;
     },
   };
-}
-
-/** The streetcar's foot gong: two struck partials. */
-let bellContext = null;
-export function ringBell(volume = 0.32) {
-  try {
-    bellContext ??= new (globalThis.AudioContext ?? globalThis.webkitAudioContext)();
-    const ctx = bellContext, now = ctx.currentTime;
-    if (ctx.state === 'suspended') ctx.resume();
-    for (const [f, g, d] of [[1046, 1, 1.4], [2517, 0.42, 0.7], [1569, 0.3, 1]]) {
-      const osc = ctx.createOscillator(), gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = f;
-      gain.gain.setValueAtTime(volume * g, now);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + d);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + d + 0.05);
-    }
-    return true;
-  } catch { return false; }
 }
 
 /**

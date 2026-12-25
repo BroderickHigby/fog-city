@@ -79,6 +79,9 @@ export const GAME_CREDITS = [
   {
     title: 'Sound',
     entries: [
+      // public/audio/city-fx-*.mp3 (sound-bank.mjs). The recordings below stay as its fallback.
+      { what: 'City and car sounds: the electric motor, tires on asphalt and in the wet, horn, bells, doors, footsteps, curb hits, crashes, pickups, the race start and finish', who: 'Made for Fog City with OpenAI Sound, an AI sound generator, December 2026', licence: 'OpenAI terms of use', licenceUrl: 'https://openai.com/policies/terms-of-use/', url: 'https://openai.com/policies/terms-of-use/' },
+      { what: 'The radio host’s Robot night warning', who: 'Made for Fog City with Kokoro, an open AI voice, December 2026', licence: 'Apache License 2.0', licenceUrl: 'https://www.apache.org/licenses/LICENSE-2.0', url: 'https://pypi.org/project/kokoro/' },
       { what: 'Inline-four engine on a dynamometer (taxi engine option, street cars)', who: 'Chippy569 (Freesound)', licence: 'CC0 1.0', licenceUrl: CC0, url: 'https://freesound.org/people/Chippy569/packs/9658/' },
       { what: 'Flat-plane V8 engine (sports cars)', who: 'PritzProductions (Freesound)', licence: 'CC0 1.0', licenceUrl: CC0, url: 'https://freesound.org/people/PritzProductions/sounds/241083/' },
       { what: 'Kerb sounds: a car landing hit (cut and pitched)', who: 'JustInvoke (Freesound)', licence: 'CC BY 4.0', licenceUrl: CC_BY_4, url: 'https://freesound.org/people/JustInvoke/sounds/446135/' },
