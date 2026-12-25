@@ -1227,7 +1227,8 @@ body:has(#script-help) #intro { display: none; }
      next row. Keep messages beside the 186px roster, with an 8px gutter. */
   #hud:has(#race-status:not([hidden])) {
     & #race-route { grid-area: 2 / 1 / 4; margin: 0 8px 4px var(--pad-left); }
-    & #navcard { position: static; }
+    /* (in the row, but with a place of its own: the button on the map lies in this box, not over the whole screen) */
+    & #navcard { position: relative; inset: auto; }
     & :is(#race-status, #race-caption) { align-self: start; }
     & #race-standings {
       position: static !important; grid-area: 4 / 1 / 6; align-self: start; justify-self: start;
