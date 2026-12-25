@@ -118,8 +118,9 @@ const MODULES = Object.freeze([
   ['coldchain', attachColdChain], ['mixer', attachMixer],
   // (the missions: before the street's own events, which stop for one)
   ['missions', attachMissions],
-  // (what happens in the street right ahead: last, so that it sees what the others say this frame)
-  ['street', attachStreetEvents],
+  // (what happens in the street right ahead: last, so that it sees what the others say this frame. Only with `?events=on`, or
+  // one kind by its name, until all of them have been played in the whole game)
+  ['street', (ctx) => (ctx.params?.get?.('events') ? attachStreetEvents(ctx) : null)],
 ]);
 /** A module is switched off after this many frames that threw. */
 const MAX_FAULTS = 3;
