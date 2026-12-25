@@ -23,7 +23,8 @@ import {noticeFastCar,noticeLoud,stepThrill} from './thrills.mjs';
 import {vehicleOfCar,sweepHit,sweepClearance,boxDistance,DODGE_PROFILE,REACT_S,WATCH_M,DODGE_MIN_SPEED,redirectDive,advanceDodge,leapShape} from '../../src/sim/dodge.ts';
 import {CAR} from '../../src/sim/car.ts';
 import {DT} from '../../src/sim/contract.ts';
-import {AREAS,STRIP_BAND,STRIP_WIDTH,JUNCTION_TOP,ROAD_TOP,PLAZA_TOP,makeFrame,framePoint,frameProject,stripRuns,plazaBand,frameObstacles,solidAt,makeSurface} from './places.mjs';
+import {NB_EMBARCADERO} from '../street-repairs/sites.mjs';
+import {AREAS,STRIP_BAND,STRIP_WIDTH,JUNCTION_TOP,PAINT_TOP,ROAD_TOP,PLAZA_TOP,makeFrame,framePoint,frameProject,stripRuns,plazaBand,frameObstacles,solidAt,makeSurface} from './places.mjs';
 
 export {DT};
 export const PROFILE=DODGE_PROFILE.person;
@@ -963,7 +964,9 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
     if(d>1e-6){const k=Math.min(1,p.v*DT/d);p.x+=dx*k;p.z+=dz*k;}
     return d;
   };
-  const baseHere=()=>{p.base=state.curbs.contact(p.x,p.z)>0?JUNCTION_TOP:ROAD_TOP;};
+  // (off the curb they stand beside the car: on the green bike lane, where the Embarcadero has one)
+  const painted=()=>{const at=state.route.nearest(p.x,p.z);return Math.abs(at.d)<14&&NB_EMBARCADERO.includes(state.route.street(at.s)?.id);};
+  const baseHere=()=>{p.base=state.curbs.contact(p.x,p.z)>0?JUNCTION_TOP:painted()?PAINT_TOP:ROAD_TOP;};
   if(p.dodge){stepDodge(p);baseHere();return;}
   // Someone waiting for this cab does not run from it pulling in: only from its body itself coming
   // within reach (no widening for what the driver might do), or from it coming in fast.

@@ -383,6 +383,8 @@ export function createGunplay(o) {
     begin() { poser.begin(); falling.begin(); },
     /** The player is on the ground: no key moves him until he stands. */
     get down() { return Boolean(state.fall); },
+    /** The city map takes the player somewhere else: he stands there at once, and does not get up at the old place. */
+    letGo() { if (state.fall) { falling.stop(); state.fall.t = 99; } },
     get armed() { return Boolean(gun); },
     /** A gun hangs in the player's hand. */
     get low() { return low; },

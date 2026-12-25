@@ -152,6 +152,8 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
     silenceSpeech: reactions.silence,
     /** Says a recorded line (race/story.js): true when it has a recording, false for caption only. */
     voiceLine: (voice, text, options) => audible() && ctx.state === 'running' && gameVoices.play(voice, text, options),
+    /** A recorded line (Dax, the race's radio, a street shout) is on air or on its way. */
+    speaking: gameVoices.speaking,
     robotVoice: robot,
     voices: () => ({ ...gameVoices.info(), street: reactions.info(), robot }),
     // (is the game's sound on: race/story.js speaks Dax's lines only then)

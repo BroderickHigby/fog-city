@@ -143,8 +143,12 @@ export function regradeGround(mesh, original, graded, changed) {
       fineIndex.set(key, id);
       return id;
     };
+    // (a field of road-level/ says where larger triangles lie on the same surface)
+    const sizes = subdivisions === 4 ? graded.sizes : null, sizeAt = (a, b) => sizes?.[(cz * 2 + (b >> 1)) * cells * 2 + cx * 2 + (a >> 1)] ?? 1;
     for (let b = 0; b < subdivisions; b++) for (let a = 0; a < subdivisions; a++) {
-      const v00 = vertex(a, b), v10 = vertex(a + 1, b), v01 = vertex(a, b + 1), v11 = vertex(a + 1, b + 1);
+      const size = sizeAt(a, b);
+      if (a % size || b % size) continue;
+      const v00 = vertex(a, b), v10 = vertex(a + size, b), v01 = vertex(a, b + size), v11 = vertex(a + size, b + size);
       // Same split as heightOnField; wound to face +y like the shipped mesh.
       indices.push(v00, v01, v10, v11, v10, v01);
       added += 2;

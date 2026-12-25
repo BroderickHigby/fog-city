@@ -2,9 +2,21 @@
 // two waterfront starts, their bold paint, and which one a walker stands next to.
 // Pure helpers over createParked's records ({ id, model, state, seed, ... }); no three.js.
 
+const isVan = (model) => /^(cargo|service)-van/.test(model.id);
+/**
+ * The model at place `at` of the street list, but three vans in four become another car: two of the list's seven are
+ * vans, and a long van stood beside every second stretch of the race line. (h: other bits of the slot's seed)
+ */
+export function parkedPick(specs, at, h) {
+  const model = specs[at % specs.length];
+  if (!isVan(model) || h % 4 === 0) return model;
+  const others = specs.filter((spec) => !isVan(spec));
+  return others.length ? others[(h >>> 2) % others.length] : model;
+}
+
 /** About one parked car in 25 is a sports car (bits independent of the slot skip and model pick). */
 export function parkedModel(h, specs, sports) {
-  return (h >>> 16) % 25 === 0 ? sports[(h >>> 9) % sports.length] : specs[(h >>> 5) % specs.length];
+  return (h >>> 16) % 25 === 0 ? sports[(h >>> 9) % sports.length] : parkedPick(specs, h >>> 5, h >>> 13);
 }
 
 /** Keep a car's assigned paint. Otherwise draw from its sports tints or the street palette. */

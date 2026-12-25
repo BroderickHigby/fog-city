@@ -22,6 +22,7 @@ import {doorMove} from '../boarding/door-move.mjs';
 // The taxi's rear door (assets/cab/cab-cross-open-web.glb).
 const MOVE=doorMove({hinge:[.945,.27,.34],openAngle:1.1868,length:.857,beltY:1.06,thickness:.21},[.43,.483,.72]);
 import {curbsideDoorPoint} from '../passenger-door.mjs';
+import {BIKE_LANE} from '../street-repairs/sites.mjs';
 import {framePoint,frameProject,makeSurface,solidAt,STRIP_BAND} from './places.mjs';
 
 const read=f=>fs.readFileSync(new URL('../../public/tiles/sf/'+f,import.meta.url));
@@ -465,6 +466,16 @@ test('the fare steps down a curb over a few frames, not in one',()=>{
   assert.equal(state.passenger.state,'boarding');
   assert.ok(most-least>.08,'the way to the cab has a curb in it');
   assert.ok(drop<=1.2*DT+1e-9,`${(drop*100).toFixed(1)} cm in one tick`);
+});
+
+test('the fare stands on the drawn road beside the car, not in it',()=>{
+  // The tires roll CURB_BASE_LIFT over the collider ground; the green bike lane is drawn liftGreen over it.
+  const state=createCrowd(route,world,curbs,{density:.0001,doorMove:MOVE,lively:true});
+  const fare={...startFare(route,24),tripId:'shoes'},at=fare.pickup,cab=makeCar(at.x,at.z,at.heading,meshGroundHeight(world,at.x,at.z));
+  for(let t=0;t<900&&state.passenger?.state!=='boarding';t++)stepCrowd(state,cab,fare);
+  const p=state.passenger,over=state.surface(p.x,p.z,p.base)-meshGroundHeight(world,p.x,p.z);
+  assert.equal(p.state,'boarding');assert.equal(curbs.contact(p.x,p.z),0,'off the curb');
+  assert.ok(Math.abs(over-BIKE_LANE.liftGreen)<.02,`shoes ${((BIKE_LANE.liftGreen-over)*100).toFixed(1)} cm under the lane`);
 });
 
 test('the four-seat convertible leaves by its door once on an early exit off route',()=>{

@@ -184,6 +184,44 @@ describe("TileStreamer startup surface readiness", () => {
     streamer.dispose();
   });
 
+  it("stays settled near the viewer while further tiles go on arriving", async () => {
+    const { streamer, resolve } = setup([near, tile("far", [200, 0, 300, 100])]);
+    streamer.update(10, 10);
+    await resolve("near");
+    streamer.update(10, 10);
+    expect(streamer.settledWithin(10, 10, 60)).toBe(true);
+    await resolve("far"); // (its arrival asks for a new choice of tiles at the next update)
+    expect(streamer.settledWithin(10, 10, 60)).toBe(true);
+    streamer.dispose();
+  });
+
+  it("makes a place chosen on the map ready ahead, after the viewer's own tiles, and drops it when it is called off", async () => {
+    const there = tile("there", [5000, 0, 5100, 100]), beside = tile("beside", [5150, 0, 5250, 100]), beyond = tile("beyond", [5350, 0, 5450, 100]);
+    const { streamer, pending, resolve } = setup([beyond, beside, there, tile("west", [-100, 0, 0, 100]), near]);
+    const loads = () => [...pending.keys()].map((url) => url.slice("/startup/".length, -".glb".length));
+    streamer.expect({ x: 5010, z: 10, radius: 300 });
+    streamer.update(10, 10);
+    expect(loads()).toEqual(["near", "west", "there", "beside"]);
+    for (const id of ["near", "west", "there"]) await resolve(id);
+    streamer.update(10, 10);
+    expect(streamer.settledWithin(10, 10, 60)).toBe(true);
+    expect(streamer.settledWithin(5010, 10, 60)).toBe(true);
+    // The jump: the tile is there in the same moment, the place's own circle takes over and the old one goes.
+    streamer.expect(null);
+    streamer.update(5010, 10);
+    expect(streamer.startupSurfaceReady(5010, 10)).toBe(true);
+    expect(loads()).toContain("beyond");
+    expect(streamer.stats()).toMatchObject({ ready: 1, pending: 2 });
+    // Another place, called off before the jump: its tiles leave, the viewer's stay.
+    streamer.expect({ x: 10, z: 10, radius: 60 });
+    streamer.update(5010, 10);
+    expect(streamer.stats().pending).toBe(4);
+    streamer.expect(null);
+    streamer.update(5010, 10);
+    expect(streamer.stats()).toMatchObject({ ready: 1, pending: 2 });
+    streamer.dispose();
+  });
+
   it("does not wait for the entire world when no manifest tile covers the starting neighborhood", () => {
     const { streamer } = setup([tile("distant", [500, 500, 600, 600])]);
     expect(streamer.startupSurfaceReady(10, 10)).toBe(true);

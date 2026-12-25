@@ -1,7 +1,10 @@
 // Repair coarse, ground-level road ribbons once at tile admission. Their 8 m samples can
 // bridge a 10 m terrain peak: splitting on the terrain lattice keeps paving above that peak.
 import * as THREE from "three";
-import { heightOnField, type Heightfield } from "../sim/world.ts";
+import { heightOnField, type Heightfield as Lattice } from "../sim/world.ts";
+
+/** `sizes`: per 5 m cell of a 2.5 m field, the side of the largest triangles that lie on its surface (in cells). */
+type Heightfield = Lattice & { sizes?: ArrayLike<number> | null };
 
 const EPS = 1e-7;
 const HEIGHT_EPS = .002;
@@ -93,7 +96,10 @@ export function* drapeSteps(geometry: THREE.BufferGeometry, matrixWorld: THREE.M
           const ix1 = Math.min(f.nx - 2, Math.floor((x1 - f.x0) / s)), iz1 = Math.min(f.nz - 2, Math.floor((z1 - f.z0) / s));
           if ((ix1 - ix0 + 1) * (iz1 - iz0 + 1) > MAX_PIECES) { overflow = true; break; }
           for (let ix = ix0; ix <= ix1 && !overflow; ix++) for (let iz = iz0; iz <= iz1 && !overflow; iz++) {
-            const x = f.x0 + ix * s, z = f.z0 + iz * s;
+            // A 2.5 m field can say where larger triangles lie on the same surface (`sizes`, by 5 m cell).
+            const size = f.sizes?.[(iz >> 1) * ((f.nx - 1) / 2) + (ix >> 1)] ?? 1;
+            if (size > 1 && (ix % size && ix !== ix0 || iz % size && iz !== iz0)) continue;
+            const s = f.cellSizeM * size, x = f.x0 + (ix - ix % size) * f.cellSizeM, z = f.z0 + (iz - iz % size) * f.cellSizeM;
             let square = clip(original, x, z + s, x, z);
             square = clip(square, x + s, z, x + s, z + s);
             square = clip(square, x, z, x + s, z);
