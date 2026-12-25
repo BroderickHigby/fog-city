@@ -1863,7 +1863,7 @@ async function start() {
     rightStick.here(Boolean(pad)); // (its setting is in this menu)
     if (!pad) return false;
     const edge = (i) => { const p = !!pad.buttons[i]?.pressed, was = menuPadHeld.get(i); menuPadHeld.set(i, p); return p && !was; };
-    const start = edge(9), up = edge(12), down = edge(13), left = edge(14), right = edge(15), a = edge(0), b = edge(1);
+    const start = edge(9), up = edge(12), down = edge(13), left = edge(14), right = edge(15), a = edge(0), b = edge(1), x = edge(PAD.x);
     const open = !$('options').hidden;
     if (start && mode !== 'intro' && mode !== 'flight') { menu(!open); menuPadLatched = true; return true; }
     if (open) {
@@ -1881,10 +1881,10 @@ async function start() {
     }
     // (a card that has the focus reads the pad itself: the run's results, the shift's sheet. Nothing is driven under it)
     if (mode !== 'intro' && document.activeElement?.closest?.('.sticky-card, .daily-sheet')) { menuPadLatched = true; return true; }
-    // (a playground card, a race's result card or its list: A starts, B closes; the buttons stay latched, so that press does not boost or drift)
-    if (a || b) {
+    // (a playground card, a race's result card or its list: A starts, B closes; the buttons stay latched, so that press does not boost or drift. X takes an offer at any speed; with a gun out it is the gun's)
+    if (a || b || x) {
       const driving = drivesOn(Math.hypot(car.speed, car.lateral), pad.buttons[PAD.rt]?.value ?? 0);
-      if ((mode === 'driver' && globalThis.__fogPlayground?.padCard?.({ a, b, driving })) || race?.padCard({ a, b, driving, car })) { menuPadLatched = true; return true; }
+      if ((mode === 'driver' && globalThis.__fogPlayground?.padCard?.({ a, b, x: x && !gunplay?.armed, driving })) || race?.padCard({ a, b, driving, car })) { menuPadLatched = true; return true; }
     }
     if (menuPadLatched && [0, 1, 2, 3, 9].some(i => pad.buttons[i]?.pressed)) return true;
     menuPadLatched = false;
