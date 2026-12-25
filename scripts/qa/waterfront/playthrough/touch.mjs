@@ -122,7 +122,8 @@ export class TouchPlayer {
    * next frame, not at once). The clock stays held meanwhile, so the game never steps on an old stick.
    */
   async confirm(target) {
-    const want = { steer: target.steer ? Math.round(target.steer.value * 100) : null, drive: target.drive ? Math.round(target.drive.value * 100) : null };
+    const percent = (v) => (v === undefined ? null : Math.round(v * 100));
+    const want = { steer: percent(target.steer?.value), drive: percent(target.drive?.value), up: percent(target.steer?.up) };
     const r = await this.s.page.evaluate((want) => window.__pt.touchWait(want, 1500), want);
     this.confirmMs = (this.confirmMs ?? 0) + r.ms;
     if (!r.ok && process.env.PT_DEBUG) console.log('unconfirmed', JSON.stringify(want), JSON.stringify(r));
