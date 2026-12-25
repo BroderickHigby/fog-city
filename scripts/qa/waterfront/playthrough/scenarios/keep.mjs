@@ -5,6 +5,7 @@ import { StepFailed } from '../session.mjs';
 import { FEET, MPH, ROAD, hold, lineOf, place } from './car-numbers.mjs';
 import { GUNS } from '../../../../../waterfront/robot-uprising/guns.mjs';
 import { jumped, start, watch } from './car-turns.mjs';
+import { aloneAtCurb } from './curb-cars.mjs';
 import { fight, gunLook, keyHands, wait } from './guns.mjs';
 import { getOut, open } from './on-foot.mjs';
 import { pickCourse } from './races.mjs';
@@ -131,15 +132,6 @@ async function take(s, v) {
   }
 }
 
-/** The cars at the road's curbs from `from` to `to` metres, [along, across, id, model, half width], from the south. (The game looks 30 m far for them.) */
-export const atCurb = (s, from, to) => s.eval(({ x, z, heading, from, to }) => {
-  const sin = Math.sin(heading), cos = Math.cos(heading), all = new Map();
-  for (let a = from; a <= to; a += 40) {
-    const { kerb, parked } = window.__waterfront.vehiclesNear(x + a * sin, z - a * cos, 30);
-    for (const v of [...kerb, ...parked]) all.set(v.id, [(v.x - x) * sin - (v.z - z) * cos, (v.x - x) * cos + (v.z - z) * sin, v.id, v.model, v.halfWidth]);
-  }
-  return [...all.values()].filter(([, across]) => Math.abs(across) < 9).sort((p, q) => p[0] - q[0]);
-}, { ...lineOf(ROAD), from, to });
 /** Where the car `id` stands now, up to 160 metres north of `along` on the test road (a hard hit throws it far); null when it is not there. */
 const carAt = (s, id, along) => s.eval(({ id, points }) => {
   for (const { x, z } of points) {
@@ -149,24 +141,8 @@ const carAt = (s, id, along) => s.eval(({ id, points }) => {
   return null;
 }, { id, points: [0, 1, 2, 3, 4, 5, 6].map((k) => lineOf(ROAD, along + k * 25)) });
 
-/** The run-up to a car at the curb (m), and the free curb that it needs before it and behind it: else the player hits another one first, or pushes a whole row. */
-const RUN_UP = 20, BEFORE = 26, BEHIND = 18;
-/** The cars at the curb of the test road that have this room round them, from the south. */
-export async function aloneAtCurb(s) {
-  const all = new Map();
-  for (const from of [1450, 1750]) {
-    await place(s, from);
-    // (a street's cars come in while the player is near: the same number three times, with nothing left to load, is all of them)
-    for (let n = 0, last = -1, same = 0; n < 60 && same < 2; n++) {
-      await s.pass(1.5);
-      const now = await atCurb(s, from - 60, from + 300), settled = await s.eval(() => Boolean(window.__waterfront.info().cityLoad?.settled));
-      same = settled && now.length && now.length === last ? same + 1 : 0; last = now.length;
-      for (const car of now) all.set(car[2], car);
-    }
-  }
-  const list = [...all.values()].sort((p, q) => p[0] - q[0]);
-  return list.filter(([a, b]) => a > 1420 && a < 2020 && !list.some(([p, q]) => b * q > 0 && Math.abs(p - a) > 1 && p > a - BEFORE && p < a + BEHIND));
-}
+/** The run-up to a car at the curb (m). */
+const RUN_UP = 20;
 /**
  * Into a car at the curb at `mph`, `overlap` metres of the player's width on it, and on, as a player does: round what is in the way, on the
  * gas. How far that car went, and how the player's car drives on.

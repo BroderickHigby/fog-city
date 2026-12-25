@@ -4,6 +4,7 @@
 // The road is the one of car-numbers: the Great Highway, straight and level, three lanes wide.
 import { StepFailed } from '../session.mjs';
 import { FEET, MPH, ROAD, hold, lineOf, place } from './car-numbers.mjs';
+import { aloneAtCurb } from './curb-cars.mjs';
 import { pickCourse } from './races.mjs';
 
 const STEP = 1 / 60, LANE = 3.6;
@@ -16,8 +17,12 @@ const degrees = (r) => r * 180 / Math.PI, round = (v, n = 1) => +v.toFixed(n);
 /** The notes from the first step on in which the stick is at its end. */
 export const lock = (notes) => { const k = notes.findIndex((q) => Math.abs(q[STICK]) > .99); return k < 0 ? [] : notes.slice(k); };
 /** The steps after the full stick in which a turn counts, by mph. The tires first swing in for half a second (a race's quicker
- *  than a street's); from 60 mph on they settle sooner, and the road ends after 48 steps. */
-const SETTLED = { 30: [36, 54], 40: [36, 54], 60: [28, 48], 80: [24, 48] };
+ *  than a street's); from 60 mph on they settle sooner, and the road ends after 48 steps (at 60 mph after 45: a car turns tighter there). */
+const SETTLED = { 30: [36, 54], 40: [36, 54], 60: [28, 44], 80: [24, 48] };
+/** Metres along the road where a try can begin. */
+const PLACES = Object.freeze([1500, 1600, 1700, 1800, 1900, 2000]);
+/** Each try begins somewhere else: where a car stands at the curb behind the turn, it stands there for the next try too. */
+const placesOf = (n) => PLACES.map((_, k) => PLACES[(k + n - 1) % PLACES.length]);
 /** How hard the car turns at full lock, in g (its speed by how fast it turns), `a` to `b` steps after the stick came to its end;
  *  null while the run is shorter, and when the car jumped in it (a race puts a lost car back). */
 export function turnG(notes, [a, b] = SETTLED[40]) {
@@ -60,21 +65,13 @@ export function apart(runs) {
 }
 
 const contact = (s) => s.eval(() => JSON.stringify(window.__waterfront.info().lastContact ?? null));
-/** The cars that stand at the road's curbs round `along`, [metres along, metres across], from the south. */
-const parked = (s, along, r = 300) => s.eval(({ x, z, heading, r }) => {
-  const { kerb = [], parked = [] } = window.__waterfront.vehiclesNear(x, z, r);
-  return [...kerb, ...parked].map((v) => {
-    const dx = v.x - x, dz = v.z - z;
-    return [dx * Math.sin(heading) - dz * Math.cos(heading), dx * Math.cos(heading) + dz * Math.sin(heading)];
-  });
-}, { ...lineOf(ROAD, along), r }).then((cars) => cars.map(([a, b]) => [a + along, b]).filter(([, b]) => Math.abs(b) < 9).sort((p, q) => p[0] - q[0]));
 /**
  * The car on a free part of the road at `mph`, in the lane `lane` metres right of the middle and `off` radians right of the
  * road's direction, and from that very step on the pedals of `plan` (straight.page.js): the page drives the whole try, so
  * each one is the same. In a race the car stands on the course for a moment first (`course`, a pose of it), because a race
  * puts a car back that is off the course for three seconds.
  */
-export async function start(s, { course, mph, lane, off = 0, plan, places: along = [1500, 1600, 1700, 1800, 1900, 2000] }) {
+export async function start(s, { course, mph, lane, off = 0, plan, places: along = PLACES }) {
   if (course) {
     await s.eval((p) => window.__waterfront.placeCar(p.x, p.z, p.heading), course);
     await s.pass(.1);
@@ -103,7 +100,7 @@ async function turn(s, course, mph, side) {
   const v = mph / MPH, part = SETTLED[mph];
   for (let n = 1; ; n++) {
     const before = await contact(s);
-    await start(s, { course, mph, lane: -LANE * side, plan: [{ steps: 18, keep: v }, { steps: part[1] + 4, keep: v, steer: side, free: true }, { brake: 1 }] });
+    await start(s, { course, mph, lane: -LANE * side, places: placesOf(n), plan: [{ steps: 18, keep: v }, { steps: part[1] + 4, keep: v, steer: side, free: true }, { brake: 1 }] });
     const notes = await watch(s, (q) => locked(q, part[1]), 3), g = turnG(notes, part);
     if (g && await contact(s) === before) return round(g, 3);
     if (n === 5) throw new StepFailed(`The turn at ${mph} mph gave no number in five tries`, { contact: await contact(s), notes: notes.filter((_, k) => k % 6 === 0).slice(0, 20) });
@@ -120,14 +117,11 @@ async function turns(s, course = null) {
  * Into the back of a car at the curb at 70 mph, out of it with the game's own reset (D-pad up), and from there on along the road:
  * after 7 s at 40 mph the stick to one side: { mph, g }. No new car after the hit, so what the hit did to it is still there.
  */
-async function crashAndTurn(s, side) {
-  const v = 40 / MPH, part = SETTLED[40], tried = [];
-  for (let n = 0; n < 5; n++) {
-    await place(s, 1350); await s.pass(2);
-    const there = await parked(s, 1450);
-    // (a car with 45 m of free curb before it)
-    const goals = there.filter(([a, b]) => a > 1300 && !there.some(([p, q]) => b * q > 0 && p < a - 3 && p > a - 45)), car = goals[n % Math.max(1, goals.length)];
-    if (!car) throw new StepFailed('No car stands at the curb with free room before it', { there });
+export async function crashAndTurn(s, side) {
+  // (the way to the car at 70 mph is 40 m; what stands behind that car does not matter)
+  const v = 40 / MPH, part = SETTLED[40], tried = [], cars = await aloneAtCurb(s, { before: 45, behind: 0 });
+  if (!cars.length) throw new StepFailed('No car stands at the curb with free room before it');
+  for (const car of cars.slice(0, 5)) {
     await place(s, car[0] - 40, 70 / MPH, car[1]);
     const before = await contact(s), into = await watch(s, (q) => q.length > 90, 3), struck = await contact(s);
     if (struck === before) { tried.push({ car, hit: false }); continue; }
@@ -151,7 +145,7 @@ async function drift(s, course, mph, { seconds = .6, off = 0 } = {}) {
   const v = mph / MPH;
   for (let n = 1; ; n++) {
     const before = await contact(s);
-    await start(s, { course, mph, lane: off ? LANE : -LANE, off: -off * Math.PI / 180, plan: [
+    await start(s, { course, mph, lane: off ? LANE : -LANE, off: -off * Math.PI / 180, places: placesOf(n), plan: [
       { steps: 18, keep: v }, { steps: Math.round(seconds * 60), keep: v, steer: 1, free: true, buttons: { 5: 1 } }, { gas: 1, free: true }] });
     const notes = await watch(s, (q) => outOfDrift(q) !== null, 3), hit = await contact(s) !== before || jumped(notes);
     if (!hit || n === 5) return { notes, held: lock(notes).filter((q) => Math.abs(q[STICK]) > .99), hit };
