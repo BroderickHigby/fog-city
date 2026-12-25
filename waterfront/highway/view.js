@@ -50,9 +50,10 @@ function wallTops(cs, side, ground) {
   return tops;
 }
 
-function drawLine(line, block, ground) {
+function* drawLine(line, block, ground) {
   const cs = sections(line), seed = line.id.length, tops = { '-1': wallTops(cs, -1, ground), 1: wallTops(cs, 1, ground) };
   for (let i = 1; i < cs.length; i++) {
+    if (i % 60 === 0) yield; // (a few milliseconds a step: the game runs meanwhile)
     const a = cs[i - 1], b = cs[i], k = block((a.x + b.x) / 2, (a.z + b.z) / 2), tint = CONCRETE[(i >> 1) * 7 % 3], tunnel = a.kind === TUNNEL && b.kind === TUNNEL, deck = a.kind === DECK || b.kind === DECK;
     // the asphalt
     if (a.drawLeft + a.drawRight > .05 || b.drawLeft + b.drawRight > .05) {
@@ -130,8 +131,9 @@ export function* highwaySteps(scene, world, { asphalt, shadows = true } = {}) {
     if (!blocks.has(key)) blocks.set(key, { x: (Math.floor(x / BLOCK) + .5) * BLOCK, z: (Math.floor(z / BLOCK) + .5) * BLOCK, road: new Road(false), paint: new Road(true), stone: new Builder(), tiles: new Builder(), lamps: new Builder() });
     return blocks.get(key);
   };
-  for (const line of highwayLines()) { drawLine(line, block, ground); yield; }
-  for (const [x, z, top, dir] of highwayPillars()) {
+  for (const line of highwayLines()) { yield* drawLine(line, block, ground); yield; }
+  for (const [n, [x, z, top, dir]] of highwayPillars().entries()) {
+    if (n % 25 === 24) yield;
     const base = ground(x, z) - .6, k = block(x, z), c = Math.cos(dir), s = Math.sin(dir), ring = r => [[-r, -r * .55], [-r * .55, -r], [r * .55, -r], [r, -r * .55], [r, r * .55], [r * .55, r], [-r * .55, r], [-r, r * .55]];
     k.stone.extrude(ring(.85), (p, q, t) => [x + c * p - s * q, base + (top - base) * t, z + s * p + c * q], CONCRETE[1], { caps: false });
     // the head that spreads under the deck
