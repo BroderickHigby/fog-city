@@ -131,6 +131,9 @@ test('the hydrangeas: flower heads the size of a hand on plants of three feet, r
   assert.ok(HEAD_R[0] >= .055 && HEAD_R[1] <= .1, 'mopheads are 4.5 to 8 inches across');
   const { createMaterials } = await import('./materials.js');
   const h = createHydrangeas(createMaterials(), ground);
+  // (the low quality draws the flower heads without the single leaves: iPhones and slow computers)
+  const low = createHydrangeas(createMaterials(), ground, { shadows: false, leaves: false });
+  assert.equal(low.shrubs, h.shrubs); assert.equal(low.heads, h.heads);
   const near = h.group.children.filter(o => o.isLOD).map(l => l.levels[0].object);
   let heads = 0, leaves = 0;
   for (const g of near) g.traverse(o => { if (!o.isInstancedMesh) return; const n = (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; if (/heads/.test(o.name)) { heads += o.count; assert.ok(n >= 80, n + ' faces a head'); } if (/leaves/.test(o.name)) leaves += o.count; });
