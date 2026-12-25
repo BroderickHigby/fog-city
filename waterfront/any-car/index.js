@@ -12,6 +12,7 @@ import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { placeVehicle } from '../vehicle-ground.mjs';
 import { thrownHeight } from '../cab-shadow.mjs';
 import { vehicleFamilyTiers } from '../family-models.js';
+import { dressCar } from '../car-finish/plates.js';
 import { skyShadeOn, skyShadeQuad } from '../car-finish/sky-shade.mjs';
 import { onTouch, withKey } from '../key-names.mjs';
 import { familyDrive, familyName } from './rules.mjs';
@@ -62,6 +63,7 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
   });
   body.userData.wreckage = { model: root, wheels: wheels.filter(Boolean), doors: [] }; // (wrecks/index.js)
   body.userData.paintColor = () => (paints[0] ? '#' + paints[0].color.getHexString() : undefined);
+  const setCar = dressCar(root, model.id);
   const shade = skyShadeOn ? skyShadeQuad(model.bodyWidthM, model.lengthM) : null;
   if (shade) {
     shade.position.y = .015;
@@ -81,6 +83,8 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
     warm: coldWarm,
     reflectionExclusions: [chassis],
     setPaint(color) { if (color) for (const m of paints) m.color.set(color); },
+    /** The street id of the car this view stands for: its plate, and a wagon's boards. */
+    setCar,
     setVisible(visible) { chassis.visible = visible; },
     setReflection() {},
     setWeather() {},
