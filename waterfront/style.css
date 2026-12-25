@@ -48,6 +48,9 @@ button:disabled {
   height: 100%;
   display: block;
 }
+/* Leaves at the Low quality write into the canvas how much of a pixel they cover, and the page behind it adds its own color
+   to the rest: far trees glowed blue and white in the fog. Black adds nothing. */
+#world canvas { background: #000; }
 #vignette {
   pointer-events: none;
   background: linear-gradient(0deg, #101e263d, transparent 26%, transparent 80%, #0b192331);
