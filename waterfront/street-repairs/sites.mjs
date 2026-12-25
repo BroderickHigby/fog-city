@@ -156,3 +156,9 @@ export const JEFFERSON_SETTS = Object.freeze({
   gutter: 0.3, setts: 2.7, band: 3.15,
   lift: 0.271, liftBand: 0.273,
 });
+
+/** Castro and 18th Streets, node n25813000: the four crosswalks lie 6.35 to 9.35 m from it (street-markings.json). */
+export const CASTRO_RAINBOW = Object.freeze({
+  at: Object.freeze([-3637.59, 3841.57]), edges: Object.freeze(['c891000', 'c3791000', 'c892000', 'c3790000']),
+  from: 6.3, to: 9.4, gutter: 0.35, repeats: 3, lift: 0.285, colors: Object.freeze(['rainbowRed', 'orange', 'yellow', 'rainbowGreen', 'blue', 'violet']),
+});

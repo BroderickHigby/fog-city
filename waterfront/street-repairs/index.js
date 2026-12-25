@@ -6,7 +6,7 @@ import { meshGroundHeight } from '../../src/sim/world.ts';
 import { roadGround } from '../crossings/streets.mjs';
 import { wearPaint } from '../city-surfaces/road-paint.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { northboundBikeLane, plazaBikeLane, donCheePocket, pier35Crosswalk, flushRails, pier5Hedge, jeffersonPaving, hedgeRuns, pier35StopLine, roadWear, redKerbs, seeded } from './paint.mjs';
+import { northboundBikeLane, plazaBikeLane, donCheePocket, pier35Crosswalk, flushRails, pier5Hedge, jeffersonPaving, hedgeRuns, pier35StopLine, roadWear, redKerbs, seeded, castroCrosswalks } from './paint.mjs';
 import { PIER5_HEDGE } from './sites.mjs';
 import { hedgeHeight, hedgeLeaves } from './hedge-leaves.js';
 import { greenLaneMaterial, settsMaterial, decalMaterial, hedgeTexture, LANE_GREEN, NOISE, worldVarying } from './wear.mjs';
@@ -15,6 +15,7 @@ const COLORS = {
   white: new T.Color('#eceada'), green: new T.Color(LANE_GREEN), red: new T.Color('#b0302a'),
   steel: new T.Color('#9a968d'), rust: new T.Color('#5c4234'), concrete: new T.Color('#74716a'), patch: new T.Color('#232325'),
   pale: new T.Color('#d6d0c2'), groove: new T.Color('#1b1a18'),
+  rainbowRed: new T.Color('#c4262b'), orange: new T.Color('#e07a1f'), yellow: new T.Color('#e8c62e'), rainbowGreen: new T.Color('#2e8b47'), blue: new T.Color('#2b56a8'), violet: new T.Color('#6e3a92'),
 };
 
 /** One mesh for stripes and convex polygons, each at its own lift above `ground`. */
@@ -135,6 +136,9 @@ export function addStreetRepairs(scene, { world, roads, routeCurbs, camera }) {
   const rails = flushRails(roads), jefferson = jeffersonPaving(roads);
   const inlays = [...rails, ...jefferson.stripes];
   if (inlays.length) group.add(railMesh(paintGeometry(inlays, [], road)));
+  const rainbow = paintMesh(paintGeometry(castroCrosswalks(roads), [], road), 'Rainbow crosswalks at Castro and 18th Streets');
+  rainbow.renderOrder = 3; // (over the white bars of the city's own crosswalks)
+  group.add(rainbow);
   const posts = [...bike.posts, ...plaza.posts];
   if (posts.length) group.add(postMesh(posts, road));
   if (jefferson.quads.length) group.add(settsMesh(jefferson.quads, road, 0.271));

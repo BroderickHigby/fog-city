@@ -7,9 +7,9 @@ import fs from 'node:fs';
 import { prepareWorld } from '../world.mjs';
 import { makeCurbs } from '../curbs.mjs';
 import { trimJunctionCurbs } from '../embarcadero/curbs.mjs';
-import { NB_EMBARCADERO, SB_BIKE_LANE, DON_CHEE_POCKET, BIKE_LANE, PIER35_CROSSWALK, RAILS, JEFFERSON_SETTS, ROAD_WEAR, PIER5_HEDGE, PIER5_TREES } from './sites.mjs';
+import { NB_EMBARCADERO, SB_BIKE_LANE, DON_CHEE_POCKET, BIKE_LANE, PIER35_CROSSWALK, RAILS, JEFFERSON_SETTS, ROAD_WEAR, PIER5_HEDGE, PIER5_TREES, CASTRO_RAINBOW } from './sites.mjs';
 import { solidAt } from '../promenade/places.mjs';
-import { edgeFrame, northboundBikeLane, plazaBikeLane, donCheePocket, pier35Crosswalk, flushRails, pier5Hedge, jeffersonPaving, hedgeRuns, pier35StopLine, roadWear, redKerbs } from './paint.mjs';
+import { edgeFrame, northboundBikeLane, plazaBikeLane, donCheePocket, pier35Crosswalk, flushRails, pier5Hedge, jeffersonPaving, hedgeRuns, pier35StopLine, roadWear, redKerbs, castroCrosswalks } from './paint.mjs';
 
 const dir = new URL('../../public/tiles/sf/', import.meta.url);
 const read = (f) => fs.readFileSync(new URL(f, dir));
@@ -184,5 +184,15 @@ test('a row of trees stands behind the hedge opposite Pier 5, clear of walls and
     assert.ok(hedge.some((h) => Math.hypot(h.x - x, h.z - z) < 8), `${id} is beside the hedge`);
     assert.ok(height >= 7 && height <= 12 && width >= 5 && width <= 9);
     for (let a = 0; a < 6.28; a += 0.4) assert.ok(!solidAt(world, x + Math.cos(a) * width * 0.4, z + Math.sin(a) * width * 0.4, 0.2), `${id} touches a wall`);
+  }
+});
+
+test('the four crosswalks of Castro and 18th Streets are rainbows from curb to curb, on the road', () => {
+  const bars = castroCrosswalks(roads);
+  assert.equal(bars.length, 4 * 18 * 2);
+  assert.equal(new Set(bars.map((b) => b.color)).size, 6);
+  for (const { a, b, width } of bars) {
+    const [x, z] = CASTRO_RAINBOW.at, r = [a, b].map((p) => Math.hypot(p[0] - x, p[1] - z));
+    assert.ok(width > 0.5 && width < 0.65 && Math.min(...r) > 6.2 && Math.max(...r) < 11.5);
   }
 });
