@@ -17,8 +17,11 @@ import { makePath, pathPoint } from '../src/sim/roads.ts';
 import { circleBlockedBand, meshGroundHeight } from '../src/sim/world.ts';
 import { propsNear } from '../src/sim/props.ts';
 import { parkedModel } from './sports-cars.mjs';
+import { DOOR_FRONTS } from './interiors/door-fronts.mjs';
 import { keepOutLookup } from './street-life/keep-out.mjs';
 import { sharedRoadIndex, insideAnotherRoad, bothKerbsReserved } from './street-life/plan.mjs';
+
+const atDoor = keepOutLookup(DOOR_FRONTS); // (the street in front of a door the player can walk through)
 
 const brake = { throttle: 0, brake: 0.78, steer: 0, actions: 0 };
 function hash(text) {
@@ -99,7 +102,7 @@ export function createParked(world, roads, route, parking) {
               (o) => Math.hypot(o.x - c.x, o.z - c.z) < c.r + o.r + 0.1,
             ),
         );
-        if (!blocked) cars.push(v);
+        if (!blocked && !atDoor(state)) cars.push(v);
       }
     }
   }
