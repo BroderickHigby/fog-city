@@ -354,9 +354,10 @@ export function attachPlayground(ctx) {
     drop(); hush(); closeMap();
     return ENDED[act.letGo?.()] ?? null;
   }
-  /** Put the car at `at` { x, z, heading? } under the picture. False when there is no place for it. */
-  function goTo(at, name, line, done = null) {
-    const went = hop.go({ name, line, done, move: () => Boolean(at.heading !== undefined ? act.place(at) : act.travel?.(at.x, at.z)) });
+  /** Put the car at `at` { x, z, heading? } under the picture; `landed()` once it stands there. False when there is no place for it. */
+  function goTo(at, name, line, done = null, landed = null) {
+    const move = () => { const there = Boolean(at.heading !== undefined ? act.place(at) : act.travel?.(at.x, at.z)); if (there) landed?.(); return there; };
+    const went = hop.go({ name, line, done, move });
     if (!went) toast('No clear street there');
     return went;
   }
@@ -379,9 +380,8 @@ export function attachPlayground(ctx) {
     if (!waypoint) { toast('Pick a place first'); return false; }
     if (hop.on) return false;
     const c = waypoint.id ? byId.get(waypoint.id) : null, at = jumpTarget(waypoint, c), { name } = waypoint;
-    if (!goTo(at, name, letGo())) return false;
     // (the challenge that was chosen shows its card; one that only starts beside the place keeps it until the player comes by)
-    dismissed = c ? null : challengeBy(at)?.id ?? null;
+    if (!goTo(at, name, letGo(), null, () => { dismissed = c ? null : challengeBy(playerPos(get()) ?? at)?.id ?? null; })) return false;
     if (!c) clearWaypoint();
     emit({ type: 'jump', id: c?.id ?? null, x: at.x, z: at.z });
     return true;
