@@ -1,3 +1,4 @@
+import { createSongGap } from './bay-fm/song-gap.mjs';
 import { createRadioHost } from './radio-host.mjs';
 import { robotVoiceOn, builtInSpeaker } from './voices/robot.mjs';
 import { createCityGuide } from './bay-fm/city-guide.mjs';
@@ -288,7 +289,9 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   });
   report();
   play();
-  // Use playback, not the saved station switch. A blocked or stalled song leaves the car alone.
-  const audible = () => (enabled && playing && !player.paused) || host.audible();
+  // Use playback, not the saved station switch. A blocked song leaves the car alone, and so does one that
+  // stalls; the short silence before a song and between two songs still counts as music.
+  const songGap = createSongGap(() => performance.now() / 1000);
+  const audible = () => songGap.heard({ on: enabled && !held, playing: playing && !player.paused, blocked }) || host.audible();
   return { duck, dip, onAir: host.onAir, hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel, audible };
 }
