@@ -6,10 +6,11 @@
 import fs from 'node:fs';
 import { chromium } from '@playwright/test';
 import { loadRaceCity } from '../../../../waterfront/race/field-table.mjs';
+import { ferryAsHouse } from '../../../../waterfront/interiors/ferry-sign.mjs';
 import { HOUSES } from '../../../../waterfront/interiors/houses.mjs';
 
 const [out, ...rest] = process.argv.slice(2), opt = Object.fromEntries(rest.map((a) => a.replace(/^--/, '').split(/=(.*)/s).slice(0, 2)));
-const house = HOUSES.find((h) => h.id === (opt.house ?? 'de-young')), { views, path } = JSON.parse(fs.readFileSync(new URL(`./${house.id}.json`, import.meta.url)));
+const house = [...HOUSES, ferryAsHouse()].find((h) => h.id === (opt.house ?? 'de-young')), { views, path } = JSON.parse(fs.readFileSync(new URL(`./${house.id}.json`, import.meta.url)));
 const { world } = await loadRaceCity(), floor = house.floor(world), base = floor(...house.toWorld(...house.doors[0].at), 1e4) - house.plan.floor;
 const heading = (from, to) => { const [x, z] = house.toWorld(...from), [a, b] = house.toWorld(...to); return Math.atan2(a - x, z - b); };
 const t0 = Date.now(), say = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(0) + 's', ...a);

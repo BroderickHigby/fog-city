@@ -28,17 +28,22 @@ function sign() {
   return shape;
 }
 
-/** `update(eye, inside)` each picture. */
-export function createMarker(scene, house, world) {
-  const door = house.doors[0], [x, z] = house.outside(door, house.signOut ?? 1.2), mesh = new THREE.Mesh(sign(), paint);
-  const y = (house.ground ?? meshGroundHeight(world, house.at.x, house.at.z)) + house.plan.floor + door.height + (house.signUp ?? .9);
-  mesh.name = 'walk-in-sign ' + house.id;
+/** Where the sign of a house hangs. */
+export function houseSign(house, world) {
+  const door = house.doors[0], [x, z] = house.outside(door, house.signOut ?? 1.2), ground = house.ground ?? meshGroundHeight(world, house.at.x, house.at.z);
+  return { id: house.id, at: [x, ground + house.plan.floor + door.height + (house.signUp ?? .9), z] };
+}
+
+/** `update(eye, inside)` each picture; `within(eye)`: a place that has its own way to tell. */
+export function createMarker(scene, { id, at: [x, y, z], within }) {
+  const mesh = new THREE.Mesh(sign(), paint);
+  mesh.name = 'walk-in-sign ' + id;
   mesh.position.set(x, y, z);
   mesh.visible = false;
   scene.add(mesh);
   return { mesh, update(eye, inside) {
     const dx = eye.x - x, dz = eye.z - z, far = Math.hypot(dx, dz);
-    mesh.visible = !inside && far < SEEN_M && far > NEAR_M;
+    mesh.visible = !inside && far < SEEN_M && far > NEAR_M && !within?.(eye);
     if (!mesh.visible) return;
     mesh.rotation.y = Math.atan2(dx, dz);
     mesh.scale.setScalar(1 + Math.min(1.4, far / 55)); // (still a sign from across the street)
