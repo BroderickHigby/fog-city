@@ -53,3 +53,9 @@ test('he never stands in a wall, wherever it is, and a mission sends him away in
   p.free = false; b.step(DT, p);
   assert.equal(b.state.mode, 'vanish');
 });
+test('he does not stand in front of a wall for ever: after seven seconds he goes back into the trees', () => {
+  const b = createBigfoot(lineOf([[0, 0], [0, -900]]), { seed: 3 }); let crossed = 0;
+  for (let t = 0; t < 40; t += 1 / 30) { b.step(1 / 30, { x: 0, z: -100, heading: 0, speed: 0, car: true, free: true }, { blocked: () => b.state.mode === 'cross' }); if (b.state.mode === 'cross') crossed += 1 / 30; if (crossed && b.state.mode !== 'cross') break; }
+  assert.ok(crossed > 0 && crossed < 7.5, 'crossing for ' + crossed);
+  assert.equal(b.state.mode, 'vanish');
+});
