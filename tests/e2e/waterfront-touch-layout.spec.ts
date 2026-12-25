@@ -905,7 +905,6 @@ test("the result of a race leaves the thumbs free, whichever way the phone is he
     contentType: "text/javascript",
     body: `
       import { prizeResult } from '/waterfront/race/ladder.mjs';
-      import { moveRows } from '/waterfront/race/moves.mjs';
       const $ = id => document.getElementById(id);
       document.body.classList.add('city-ready', 'playing');
       $('intro').hidden = true;
@@ -915,8 +914,8 @@ test("the result of a race leaves the thumbs free, whichever way the phone is he
       $('race-card-text').textContent = 'Alamo Square and the Panhandle. Level 10. ' + prizeResult(-100000);
       $('race-next').textContent = 'Next: Level 2 · Alamo Square and the Panhandle';
       $('race-actions').insertAdjacentHTML('afterbegin', '<button id="progress-rematch" hidden>Rematch Juno · no stake</button>');
-      $('race-card-lines').replaceChildren(...[['Time', '2:00.4'], ['Gap', '2,250 ft'], ['Best time', 'First finish'], ['Drift', '12.0 s · best level 3'],
-        ['Boost', '11 cells · 18 bursts'], ...moveRows({ spinouts: 1, passes: 14, slings: 2, air: 1.2, burns: 3 }), ['Balance', '−$1,260']].map(([k, v]) => {
+      $('race-card-lines').replaceChildren(...[['Prize', '−$1,000'], ['Balance', '−$1,260'], ['Time', '2:00.4'], ['Best time', 'New best by 12.3 s'],
+        ['1. Dax', '1:52.0'], ['9. Marguerite', '+7.9 s'], ['10. You', '+8.4 s'], ['11. Bartholomew', 'not in'], ['Rematch', 'Juno asks · Alamo Square and the Panhandle'], ['Car', 'Stock car']].map(([k, v]) => {
         const row = document.createElement('div');
         row.append(Object.assign(document.createElement('span'), { textContent: k }), Object.assign(document.createElement('b'), { textContent: v }));
         return row;

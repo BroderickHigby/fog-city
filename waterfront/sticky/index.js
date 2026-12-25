@@ -342,7 +342,8 @@ export function attachSticky(ctx) {
     const target = g.fare?.parkRide && g.fare.phase === 'drop' ? g.target : null;
     const view = { race: racing, raceT: raceGreenAt === null ? 0 : now - raceGreenAt, fare: loopFare,
       toDrop: target ? Math.hypot(target.x - g.car.x, target.z - g.car.z) : null };
-    const paused = g.mode === 'intro' || g.menuOpen || document.hidden;
+    // (the city map covers the road: the fare's clock waits until it is closed)
+    const paused = g.mode === 'intro' || g.menuOpen || document.hidden || Boolean(globalThis.__fogPlayground?.mapOpen?.());
     const r = stepCoach(coach, view, paused ? 0 : (now - (coach.at ?? now)), coachDevice);
     coach = { ...r.coach, at: now };
     if (r.changed) writeSeen(storage, coach.seen);
@@ -586,7 +587,8 @@ export function attachSticky(ctx) {
       raceInfo = race.info();
       info = { phase: raceInfo.phase, course: raceInfo.course?.id, best: raceInfo.player?.best ?? 0, raceId: raceInfo.raceId };
     }
-    const paused = g.mode === 'intro' || g.menuOpen || document.hidden;
+    // (the city map covers the road: the fare's clock waits until it is closed)
+    const paused = g.mode === 'intro' || g.menuOpen || document.hidden || Boolean(globalThis.__fogPlayground?.mapOpen?.());
     // (a mission has the screen: the race button, the shift and its clock, and the tips wait until its result is gone)
     const mission = missionLive(globalThis.__fogMissions);
     // S0: the free race in the drive menu, the sights, the finish

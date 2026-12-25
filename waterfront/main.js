@@ -2650,7 +2650,8 @@ async function start() {
       scoreRide(fare, before, advanced),
       car,
       DT,
-      waitingFor !== null || Boolean(walking.player),
+      // (nor behind the city map, which covers the road)
+      waitingFor !== null || Boolean(walking.player) || Boolean(globalThis.__fogPlayground?.mapOpen?.()),
       !promenade || promenade.passenger()?.state === 'boarded',
       promenade?.passenger()?.state === 'boarded',
     );

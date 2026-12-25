@@ -1,0 +1,66 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// Few words on the road (owner, 2026-12-24: "Way too much text and stuff going on on this screen"): while the player
+// drives, the screen has at most twelve words. Not counted: the names of the street, the next cross street and the
+// district, which he asked for. A note that comes for a few seconds (a gig paid, Dax's offer) may go over it, so the
+// middle one of seven looks counts.
+const LIMIT = 12;
+const NAMES = "#street, #direction, #place, #district-name";
+
+declare global {
+  interface Window {
+    __waterfront?: { advance(ticks: number): void; info(): { speed: number } };
+  }
+}
+
+/** The words that can be read on the screen now: { id: words }. */
+const words = (page: Page) => page.evaluate((names) => {
+  const out: Record<string, string> = {}, walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    const text = node.textContent!.trim(), host = node.parentElement!;
+    // (.perf-line: the test's own frame counter; a clipped word is for a screen reader)
+    if (!text || / fps /.test(text) || host.closest("script, style, option, " + names)) continue;
+    if (!host.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    if (getComputedStyle(host).clipPath !== "none") continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const box = range.getBoundingClientRect();
+    if (box.width < 2 || box.height < 2 || box.right < 0 || box.bottom < 0 || box.left > innerWidth || box.top > innerHeight) continue;
+    const id = host.closest("[id]")?.id ?? host.className;
+    out[id] = ((out[id] ?? "") + " " + text).trim();
+  }
+  return out;
+}, NAMES);
+const count = (seen: Record<string, string>) => Object.values(seen).join(" ").split(/[\s·|]+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+
+async function drive(page: Page) {
+  // The city boots under software WebGL: about 2 minutes alone, over the default 3 beside another worker on CI.
+  test.setTimeout(420_000);
+  await page.goto("/waterfront/?view=marina&weather=clear&quality=low&perf=1&mp=0", { waitUntil: "domcontentloaded" });
+  await page.locator("#drive").click();
+  await expect(page.locator("#hud")).toBeVisible({ timeout: 60_000 });
+  // (past the first 20 s at the wheel, in which the sticks of a phone say what they do)
+  await page.keyboard.down("w");
+  const looks: Record<string, string>[] = [];
+  for (let look = 0; look < 11; look++) {
+    await page.evaluate(() => { for (let i = 0; i < 4; i++) window.__waterfront!.advance(60); });
+    await page.waitForTimeout(400);
+    if (look >= 4) looks.push(await words(page));
+  }
+  await page.keyboard.up("w");
+  looks.sort((a, b) => count(a) - count(b));
+  const middle = looks[Math.floor(looks.length / 2)];
+  expect(count(middle), JSON.stringify(looks, null, 1)).toBeLessThanOrEqual(LIMIT);
+  // (it did look at a drive: the speed is there)
+  expect(Object.keys(middle)).toContain("speed");
+}
+
+test("a computer shows at most twelve words on the road", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await drive(page);
+});
+
+test.describe("phone", () => {
+  test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 1, viewport: { width: 844, height: 390 } });
+  test("a phone shows at most twelve words on the road", async ({ page }) => { await drive(page); });
+});
