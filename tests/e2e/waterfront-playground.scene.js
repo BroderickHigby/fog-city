@@ -35,7 +35,13 @@ export async function openPlayground() {
     game.racing = false; game.fare = game.autopilot = null;
     return ended;
   };
-  const enter = (x, z, heading) => { game.walking = null; return stand(x, z, heading); };
+  // (what still held the player each time they were put somewhere: a race, a fare or a challenge that goes on then could be won by a jump)
+  const heldThen = [];
+  const enter = (x, z, heading) => {
+    heldThen.push(...[game.racing && "a race", game.fare && "a fare", api.phase() !== "free" && "a challenge"].filter(Boolean));
+    game.walking = null;
+    return stand(x, z, heading);
+  };
   const api = attachPlayground({
     scene: new T.Scene(), camera, roads, world, ground, race: { locked: () => game.racing }, geography: { world, roads, districts, boundary },
     get: () => ({ ...game, car, riding: null, menuOpen: !$("options").hidden, cameraMode: "chase", eyeLevel: false }),
@@ -43,5 +49,5 @@ export async function openPlayground() {
   });
   const first = api.list().find((c) => c.kind === "trial");
   stand(first.start.x + 60, first.start.z);
-  window.__stand = { stand, game, car, first: first.id };
+  window.__stand = { stand, game, car, first: first.id, heldThen };
 }

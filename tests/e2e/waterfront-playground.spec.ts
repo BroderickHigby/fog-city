@@ -14,7 +14,7 @@ type W = {
     map(): { open: boolean; size: [number, number]; project(x: number, z: number): { x: number; y: number }; look(x: number, z: number, k?: number): void };
   };
   __stand: {
-    stand(x: number, z: number): boolean; first: string; car: { x: number; z: number };
+    stand(x: number, z: number): boolean; first: string; heldThen: string[]; car: { x: number; z: number };
     game: { fare: { phase: "pickup" | "drop"; tripId: number } | null; walking: { x: number; z: number } | null; racing: boolean; autopilot: { x: number; z: number } | null };
   };
 };
@@ -178,6 +178,8 @@ for (const [shape, use] of Object.entries(SHAPES)) {
         expect([end.map, end.fare, end.racing], what).toEqual([false, null, false]);
         if (button === "drive") expect(end.drives, what).toEqual([goal.x, goal.z]);
         else expect(end.off, what).toBeLessThan(2);
+        // (it was over before the car was moved: a race, a challenge or a fare can't be won by a jump)
+        expect(await page.evaluate(() => (window as unknown as W).__stand.heldThen), what).toEqual([]);
         if (button === "go") { expect([end.phase, end.id], what).toEqual(["count", goal.id]); await page.keyboard.press("x"); await phase(page, "result"); await page.keyboard.press("x"); }
       }
       expect(errors).toEqual([]);
