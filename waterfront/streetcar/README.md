@@ -43,6 +43,10 @@ geometry stop it, and both belong to other owners:
 The [junction correction](../embarcadero/README.md) now keeps the cab in its own lane at Washington and Broadway. Extending the rails requires a continuous trackway and clearance through the intervening intersections. The layout is data-driven, so an extension is
 new numbers in `layout.mjs` plus a second reference edge.
 
+Since 2026-12-24 the tracks, stones, wires and poles are drawn on to Pier 35 (`../embarcadero/track-line.mjs` and
+`track-bed.js`): the bed lies by the northbound curb over that curb's strip, and the palms stand on the other side. The
+cars still turn back at Washington St, because the median is too narrow for two of them in places.
+
 The south end stops 2.5 m short of the Don Chee Way junction patch. The real F tracks turn
 there toward Steuart St and Market St. Those turns cross the southbound carriageway and its
 traffic, so they are not drawn either.

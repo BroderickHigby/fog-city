@@ -447,7 +447,9 @@ models/waterfront-fleet/utility-suv.glb
 models/waterfront-fleet/utility-suv.lod0.glb
 models/waterfront-fleet/utility-suv.lod2.glb
 models/wheelchair.glb
+textures/facades/facade-kit-albedo-low.webp
 textures/facades/facade-kit-albedo.webp
+textures/facades/facade-kit-detail-low.webp
 textures/facades/facade-kit-detail.webp
 textures/facades/facade-kit.json
 textures/facades/macro_weathering.webp
