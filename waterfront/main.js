@@ -224,6 +224,7 @@ import { southWalks } from './promenade/places.mjs';
 import { firstPeople } from './promenade/warm-people.mjs';
 import { createPromenade, loadPromenadeAssets } from './promenade/index.js';
 import { ferryStallContacts } from './promenade/ferry-stalls.js';
+import { MAIN_STREETS } from './promenade/main-streets.mjs';
 import { createNeighborhoodWalkers } from './promenade/neighborhood-walks.mjs';
 import { createCrosswalks, pedestrianSpeedLimit } from './promenade/crosswalks.mjs';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
@@ -244,9 +245,12 @@ import { createDriverTakeover, markOccupied, takeRate } from './driver-takeover/
 import { createEmbarcaderoMetro } from './metro/index.js';
 import { createStreetcars } from './streetcar/index.js';
 import { addStreetRow2 } from './street-row-2/index.js';
+import { addTrackBed } from './embarcadero/track-bed.js';
+import { MEDIAN_PALMS } from './embarcadero/median-palms.mjs';
 import { createCablecars, PLAYER_SPOT } from './cable-car/index.js';
 import { createCableAudio } from './cable-car/audio.js';
 import * as turnaroundSite from './hyde-pier/turnaround-site.mjs';
+import { createStandIns } from './promenade/tumble.mjs';
 import { createStreetcarRiders, stoneTop } from './streetcar/riders/index.mjs';
 import { createTrafficView } from './traffic-view.js';
 import { carScreen } from './fleet-tiers.mjs';
@@ -275,8 +279,8 @@ const wetResponse = -Math.expm1(-DT / 1.2);
 const openTop = params.get('cab') !== 'sedan';
 // The car the player drives and fares ride in: the taxi or the sports car chosen in the garage (player-car.mjs).
 const ownCar = playerCar(params), ownRide = Object.hasOwn(SPORTS_RIDES, ownCar) ? ownCar : null;
-// (first-race polish, owner 2026-12-03: "make the race start in the daytime": the game opens in clear
-// daylight whatever the hour in San Francisco; ?weather=auto follows the city's clock as before)
+// (first-race polish, owner 2026-12-03: "make the race start in the daytime": the game opens in golden
+// hour, presets.js OPENING_WEATHER, whatever the hour in San Francisco; ?weather=auto follows the city's clock as before)
 const startingWeather = startingWeatherFor(params);
 const introMenu = bindStartMenu({ cityStarts, params, sights: WATERFRONT_VIEWS });
 // (crash-report.mjs: a run the browser killed is reported once, then this run keeps its own record)
@@ -453,7 +457,7 @@ async function start() {
   const cabFile = openingCab ? './assets/' + openingCab.model : ownRide ? SPORTS_RIDES[ownRide].url : null;
   const cityFiles = afterDownloads(cabFile ? [cabFile, REFLECTION_HDR_URL] : [], { settled: Promise.allSettled([cabLoad, reflectionLoad]) });
   const walks = extras?.walks?.(cityFiles);
-  const appearance = loadCityAppearance({ ferryStart: startPick?.opening, after: cityFiles });
+  const appearance = loadCityAppearance({ ferryStart: startPick?.opening, handheld: pageQuality.handheld, after: cityFiles });
   const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, clearTreeSite, parking, lawns, districts, boundary, full: fullWorld }, cab, env] =
     await Promise.all([skyLoad, worldLoad, cabLoad, reflectionLoad]);
   const streetFirst = prioritizeStreet();
@@ -674,6 +678,8 @@ async function start() {
     quality: low ? 'low' : 'high',
   });
   addStreetRow2(scene, { streetcars, ground, low });
+  // Their tracks go on north to Pier 35 (?trackBed=0 leaves them away).
+  addTrackBed(scene, { streetcars, roads, ground, raised: (x, z) => curbTop(x, z) != null, palms: MEDIAN_PALMS, low });
   // The Powell–Hyde cable car line (waterfront/cable-car): Hyde & Beach to Powell & Market.
   const cablecars = createCablecars(scene, { roads, ground, site: turnaroundSite, quality: low ? 'low' : 'high',
     start: params.has('perf') ? params.get('cableAt') : null });
@@ -708,7 +714,8 @@ async function start() {
   const transit = createStreetcarRiders(streetcars,{ground,stripTop:curbTop});
   const cameraDirection = new T.Vector3();
   const streetViewer = {x:car.x,z:car.z,fx:Math.sin(car.heading),fz:-Math.cos(car.heading)};
-  let transitPeople = transit.people(), guests = trailLife.fliers;
+  const keepRiders = createStandIns();
+  let transitPeople = keepRiders(transit.people()), guests = trailLife.fliers;
   let roadFeel = { grip: 1, drag: 0, soft: 0 };
   let suspension = restingSuspension(wheelSupports(car, tireHeight));
   let previousCar = car, previousSprings = suspension;
@@ -823,6 +830,7 @@ async function start() {
   const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream, world, {
     apronHeight: forecourt.height,
     fixtures: () => [...(bikeShare?.footprints() ?? []), ...(patio?.footprints() ?? [])],
+    main: low || params.get('busy') === '0' ? null : new Set(roads.edges.filter(e => MAIN_STREETS.has(e.name)).map(e => e.id)),
   });
   if (!params.has('warmPrograms')) warmPrograms(renderer, scene, camera, 'view'); // (what the first frame shows is first in the GPU's queue)
   warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
@@ -2608,7 +2616,7 @@ async function start() {
     walkOffs.step(DT);
     metro.step(DT, car, traffic.vehicles);
     transit.step(car,streetViewer);
-    transitPeople=transit.people();
+    transitPeople=keepRiders(transit.people());
     const lagoonVisitors=lagoonWalk.tick(walking.player ?? car,car,walking.player,DT);
     const shopVisitors=westBluff.tick(walking.player ?? car,car,walking.player,DT);
     const doorwayUsers=[walking.player, promenade?.state.passenger?.visible ? promenade.state.passenger : null];
@@ -2618,8 +2626,8 @@ async function start() {
     guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people());
     // While the player drives a sports car the fare's rider holds still and the fare is frozen;
     // on foot its clock pauses.
-    if (promenade) promenade.state.closed = streetClosed;
-    promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,guests.concat(parkLifeCode?.eventVisitors() ?? [], runClub.people()),walking.player);
+    if (promenade) { promenade.state.closed = streetClosed; promenade.state.others = runClub.people().concat(trailLife.cyclists(), parkLifeCode?.parkFolks() ?? [], race?.fans?.() ?? []); }
+    promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,parkLifeCode ? guests.concat(parkLifeCode.eventVisitors()) : guests,walking.player);
     // (a stop the guided driver makes for traffic is given a stop sign's time, taximeter.mjs creditTrafficStop)
     if (!riding && mode === 'tour') fare = creditTrafficStop(fare, waitingFor, car.speed);
     if (!riding) fare = updateFare(

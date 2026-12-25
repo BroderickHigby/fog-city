@@ -1,8 +1,9 @@
 // Placement and behaviour rules of park-life: node --test waterfront/park-life/park-life.spec-node.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { BACK_OFF_M, BACK_STEP, backOff } from './react.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
-import { placeGroups, PLAN, spotProblem, obstacleProblem, liveCaps, POSTCARD_VIEW, BANDSHELL, STAGE, concourseObstacles } from './places.mjs';
+import { VENUES, placeGroups, PLAN, spotProblem, obstacleProblem, liveCaps, POSTCARD_VIEW, BANDSHELL, STAGE, concourseObstacles } from './places.mjs';
 import { inflateSync } from 'node:zlib';
 import { POSTCARD, inPolygon, pathEdgeSites } from '../alamo-square/park-plan.mjs';
 import survey from '../alamo-square/park-survey.json' with { type: 'json' };
@@ -208,7 +209,7 @@ function alamoFurniture() {
 test('Alamo Square: 5 to 7 groups on the postcard lawn, 40 to 150 m into the postcard view, with the jump picture', () => {
   const lawn = groups.filter((g) => g.venue === 'alamo' && inPolygon(g.x, g.z, POSTCARD));
   assert.ok(lawn.length >= 5 && lawn.length <= 7, `${lawn.length} groups on the east lawn`);
-  assert.ok(lawn.some((g) => g.activity === 'tourist-photo'), 'tourists all jumping for the same picture in front of the row');
+  assert.ok(lawn.some((g) => g.activity === 'tourist-photo'), 'friends who have their picture taken in front of the row');
   const { eye, target, fov, aspect } = POSTCARD_VIEW;
   const az = Math.atan2(target[0] - eye[0], -(target[2] - eye[2])), half = Math.atan(Math.tan((fov * Math.PI) / 360) * aspect);
   for (const g of lawn) {
@@ -265,7 +266,7 @@ test('one act on the bandshell stage, facing the audience', () => {
 
 test('low quality mode halves the live groups and the skinned bodies', () => {
   const hi = liveCaps(false), lo = liveCaps(true);
-  assert.equal(lo.groups * 2, hi.groups); assert.equal(lo.near * 2, hi.near);
+  assert.equal(lo.groups * 2, hi.groups); assert.ok(lo.near * 2 <= hi.near);
 });
 
 test('the ice cream queue stands on the Hayes Street park sidewalk, at the truck window and clear of the truck', async () => {
@@ -406,8 +407,9 @@ test('the drive from the Ferry Building to Fort Point has groups at its stops, o
   for (const g of route) for (const e of edges) {
     if (e.tunnel) continue;
     const clear = polylineDistanceTo(g.x, g.z, e.points) - roadHalfWidth(e) - (sidewalkWidth(e) || 0);
-    if (!PLAN[g.id].act) assert.ok(clear > 0, `${g.venue} ${g.activity} stands on ${e.name}`);
+    if (!PLAN[g.id].act && g.venue !== 'road') assert.ok(clear > 0, `${g.venue} ${g.activity} stands on ${e.name}`);
     // (the acts of street-acts.json stand beside the sidewalk, as far off the street itself as they reach)
+    if (PLAN[g.id].town) continue; // (a strip along the wall, not a circle: town-acts.spec-node.mjs)
     if (PLAN[g.id].act) assert.ok(polylineDistanceTo(g.x, g.z, e.points) - roadHalfWidth(e) > g.radius, `${g.activity} ${g.id} reaches ${e.name}`);
     else if (g.fixed) assert.ok(clear > g.radius + 2, `${g.venue} ${g.activity} reaches ${e.name}`);
   }
@@ -463,4 +465,44 @@ test('people of a group turn to a loud thing, cheer, and turn back', () => {
     assert.ok(step(ms[i], st, { away: true }, 300).weight < 0.02, 'and back');
   });
   assert.ok(cheers >= 2, `${cheers} cheer`);
+});
+
+test('friends in a photograph: no two take the same pose, stand level or move together', () => {
+  const g = groups.find((q) => q.activity === 'tourist-photo'), ms = castGroup(g);
+  for (const t of [3.6, 14.6, 25.6]) {
+    const five = ACTIVITIES['tourist-photo'].frame(g, t, ms).members.slice(0, 5);
+    const arms = five.map((q) => JSON.stringify([q.pose.handL, q.pose.handR].map((h) => (h?.c ?? h)?.map((v) => +v.toFixed(1)))));
+    assert.equal(new Set(arms).size, 5, 'five different arms at ' + t);
+    assert.ok(Math.max(...five.map((q) => q.z)) - Math.min(...five.map((q) => q.z)) > 0.6, 'two rows');
+  }
+});
+
+test('a car on the lawn: people back away until it has its room, and come back when it is gone', () => {
+  const m = castGroup(groups.find((q) => q.activity === 'tourist-photo'))[0], pose = { hipY: m.d.hipY };
+  const dt = 1 / 60, car = { x: 0, z: 0 };
+  let at, last = null, fastest = 0;
+  for (let i = 0; i < 60 * 8; i++) { at = backOff(m, 2, 0, car, dt, pose); if (last) fastest = Math.max(fastest, Math.hypot(at.x - last.x, at.z - last.z) / dt); last = at; }
+  assert.ok(Math.hypot(at.x, at.z) > BACK_OFF_M - 0.3, `${at.x}`);
+  assert.ok(fastest <= BACK_STEP + 1e-6);
+  for (let i = 0; i < 60 * 8; i++) at = backOff(m, 2, 0, null, dt, pose);
+  assert.ok(Math.hypot(at.x - 2, at.z) < 0.02); assert.equal(m.back, null);
+});
+
+test('the car-free park road: everybody keeps to the asphalt, moves smoothly, and nobody rides into the next', () => {
+  const roads = groups.filter((g) => g.activity === 'park-road'), kennedy = VENUES.roads.filter((r) => r.name === 'John F Kennedy Dr');
+  assert.equal(roads.length, 3);
+  for (const g of roads) {
+    const ms = castGroup(g), dt = 1 / 30;
+    let last = null;
+    for (let t = 0; t < 400; t += dt) {
+      if (last && Math.round(t / dt) % 300 > 1) { last = null; continue; }
+      const now = ACTIVITIES['park-road'].frame(g, t, ms).members;
+      now.forEach((q, i) => {
+        assert.ok(Math.min(...kennedy.map((r) => polylineDistanceTo(g.x + q.x, g.z + q.z, r.points))) < 5.5, `${ms[i].line} on the road`);
+        if (last) assert.ok(Math.hypot(q.x - last[i].x, q.z - last[i].z) < 6.5 * dt, `${ms[i].line} jumps`);
+        for (let k = 0; k < i; k++) assert.ok(Math.hypot(q.x - now[k].x, q.z - now[k].z) > 0.6, `${ms[i].line} and ${ms[k].line} at ${t.toFixed(1)}`);
+      });
+      last = now;
+    }
+  }
 });

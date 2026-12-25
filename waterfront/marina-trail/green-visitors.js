@@ -8,7 +8,7 @@ import {CITY_ASSET_ROOT} from '../asset-root.mjs';
 import {RUNNERS} from '../promenade/runners/index.js';
 import {greenVisit,greenMoment} from './green-social.mjs';
 import {createGreenActor} from './green-poses.js';
-import {createTumbleBody} from '../promenade/tumble-body.js';
+import {createTumbleBody,readPoints} from '../promenade/tumble-body.js';
 
 const CENTRE=[-4230,-1197], ENTER=118, LEAVE=150;
 const PERSON_ID=761200;
@@ -53,6 +53,7 @@ export function createGreenVisitors(scene,ground,seed){
           const anchor=new T.Group();anchor.add(actor.root);
           // What the player's car does to them is promenade/tumble.mjs: a fall, or a step aside.
           const person={id:PERSON_ID+site.actors[role].id,x:0,z:0,heading:0,v:0,type:'walker',knockable:true};
+          person.pointsNow=()=>readPoints(actor.root);
           return {person,body:createTumbleBody(),stride:0,actor,role,anchor,bones,headHeight,model:site.actors[role].model};
         });
         if(pair.some(member=>!member)){for(const member of pair)member?.actor.dispose();return;}

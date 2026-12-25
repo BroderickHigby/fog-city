@@ -16,7 +16,8 @@ import { hideBones } from '../../src/render/bone-walk.ts';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 
 export const NEAR_MAX = 10;
-const HALF_RATE_M = 12, HALF_RATE_S = 0.025;
+/** [from m, seconds between two poses]: far bodies take a new pose less often, but they stand and turn where they must in every frame. */
+const POSE_EVERY = [[24, 0.045], [12, 0.025]];
 const FORGET_S = 8;
 const BONES = ['Pelvis', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'MJaw',
   ...['L', 'R'].flatMap((s) => ['Clavicle', 'UpperArm', 'Forearm', 'Hand', 'Thigh', 'Calf', 'Foot', 'Toe0'].map((n) => s + '_' + n))];
@@ -208,10 +209,15 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
       if (!b) { b = makeBody(url, print, phones); pool.push(b); }
       const kept = b.member === e.m && b.anchor.visible;
       b.member = e.m; b.used = true; b.seen = clock;
-      // Past a few car lengths a body is posed 30 times a second, not 60 (a slower game poses every frame).
-      if (kept && e.dist > HALF_RATE_M && clock - b.posed < HALF_RATE_S) return b.lift;
+      const every = POSE_EVERY.find(([m]) => e.dist > m)?.[1] ?? 0;
+      if (kept && clock - b.posed < every) {
+        b.anchor.position.set(e.wx, e.wy + b.sunk, e.wz); b.anchor.rotation.set(0, -e.wh, 0);
+        return b.lift;
+      }
       b.posed = clock;
-      return b.lift = pose(b, e, j);
+      b.lift = pose(b, e, j);
+      b.sunk = b.anchor.position.y - e.wy;
+      return b.lift;
     },
     headphones(member, out) {
       const b = pool.find(p => p.used && p.member === member);

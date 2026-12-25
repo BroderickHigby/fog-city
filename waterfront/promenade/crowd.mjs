@@ -227,7 +227,7 @@ export function createCrowd(route,world,curbs,options={}){
     }
   }
   const surface=makeSurface(world,curbs,options.curbTop,options.apronHeight,options.deckHeight);
-  const state={tick:0,lively:!!options.lively,tumble:!!options.tumble,riderReady:options.riderReady,doorMove:options.doorMove??null,people,tracks,tents,pigeons,passenger:null,fareKey:null,prevCar:null,stats:{dodges:0,overrides:0,waits:0,minClear:Infinity,knocked:0,leaps:0},surface,route,world,curbs,traffic:options.traffic??[],standing:options.standing??(()=>[]),crossing:[]};
+  const state={tick:0,lively:!!options.lively,tumble:!!options.tumble,others:[],riderReady:options.riderReady,doorMove:options.doorMove??null,people,tracks,tents,pigeons,passenger:null,fareKey:null,prevCar:null,stats:{dodges:0,overrides:0,waits:0,minClear:Infinity,knocked:0,leaps:0},surface,route,world,curbs,traffic:options.traffic??[],standing:options.standing??(()=>[]),crossing:[]};
   for(const w of people){
     // Nobody starts inside a prop or a stall: walkers step along their run until clear.
     const track=tracks[w.track];
@@ -643,6 +643,11 @@ function groundOf(state,w){
  * (vehicle), `hit`: the moment it reaches them, or null.
  */
 function meetPlayer(state,w,car,v,player,hit){
+  if(w.rides&&!w.fall){
+    // A cyclist gets out of the way by himself; the car that touches the bicycle throws him off it.
+    if(player||Math.abs(car.speed)<.8||clearOfCar(w,car)>.4)return false;
+    knockOver(w,car,w.y);state.stats.knocked++;return true;
+  }
   const f=w.fall,speed=Math.abs(car.speed),gap=Math.abs(w.x-car.x)<9&&Math.abs(w.z-car.z)<9?clearOfCar(w,car):Infinity;
   if(!player&&speed>=TUMBLE.knock&&gap<TUMBLE.touch&&!(f?.again>0)&&(f?.phase!=='air'||f.kind==='leap')){
     knockOver(w,car,w.y??state.surface(w.x,w.z,w.base??0));w.dodge=null;w.thrill=null;state.stats.knocked++;return true;
@@ -660,7 +665,7 @@ function meetPlayer(state,w,car,v,player,hit){
   if(player){
     const dx=w.x-player.x,dz=w.z-player.z;
     if(dx*dx+dz*dz<TUMBLE.foot**2&&(player.speed===undefined||Math.abs(player.speed)>.2)){const h=player.heading??Math.atan2(dx,-dz);stepAside(w,player,Math.sin(h),-Math.cos(h),.95);return true;}
-  }else if(speed>=.15&&speed<TUMBLE.knock&&gap<TUMBLE.near){
+  }else if(speed<TUMBLE.knock&&gap<(speed>=.15?TUMBLE.near:.02)){
     const s=car.speed<0?-1:1;stepAside(w,car,Math.sin(car.heading)*s,-Math.cos(car.heading)*s,CAR.halfWidth+.75);w.dodge=null;return true;
   }
   return !!w.fall;
@@ -1117,8 +1122,8 @@ export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[
       else turnToward(w,Math.atan2(w.attention.x-w.x,w.z-w.attention.z),5.5);
     }
   }
-  if(state.tumble)for(const g of guests){
-    // The walkers of other streets keep their own path; what the player does to them happens here.
+  if(state.tumble)for(const g of state.others.length?guests.concat(state.others):guests){
+    // The walkers of other streets and parks, the run club and the cyclists keep their own path; what the player does to them happens here.
     if(!g.knockable||g.visible===false||!g.fall&&!(Math.abs(g.x-car.x)<60&&Math.abs(g.z-car.z)<60||player&&Math.hypot(g.x-player.x,g.z-player.z)<2))continue;
     const hit=!player&&Math.abs(car.speed)>=TUMBLE.leapFrom&&(!g.fall||g.fall.phase==='back'||g.fall.phase==='wait')?threatened(v,g):null;
     if(meetPlayer(state,g,car,v,player,hit))stepTumble(g,{...groundOf(state,g),car,player,back:true,tick:state.tick});
