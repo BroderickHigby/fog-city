@@ -1,5 +1,8 @@
 // Which mission a player is offered, and which one comes next. Pure: the table's rows, what has been done, where the player is.
 
+/** Every place where a mission starts, one object each: { id, spot (its number in the row), x, z, heading, place, row }. */
+export const attachRowSpots = (rows) => rows.flatMap((row) => row.spots.map((s, spot) => Object.freeze({ id: row.id, spot, x: s.x, z: s.z, heading: s.heading, place: s.place, row })));
+
 /** The spot of a row that is nearest to { x, z }: { spot (its number), x, z, meters }. */
 export function nearestSpot(row, at) {
   let best = null;

@@ -61,6 +61,17 @@ export function createChase(env, { tell = () => {}, models = MODELS, paint = PAI
     },
     // (what stands at the curb: a parked car, a tree, a post)
     room: (x, z) => !(env.ctx?.standing?.({ x, z }) ?? []).some((o) => !o.person && !moving(o) && Math.hypot(o.x - x, o.z - z) < 1.15 + (o.r ?? 0.3)),
+    street(x, z, heading) {
+      const way = traffic.wayAt(x, z, heading, 14);
+      if (!way) return null;
+      let best = null, least = Infinity;
+      for (let i = 1; i < way.points.length; i++) {
+        const [ax, az] = way.points[i - 1], [bx, bz] = way.points[i], dx = bx - ax, dz = bz - az, k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+        const d = Math.hypot(ax + dx * k - x, az + dz * k - z);
+        if (d < least) { least = d; best = Math.atan2(dx, -dz); }
+      }
+      return best;
+    },
     unseen: (x, z) => hiddenFrom(x, z) && !traffic.vehicles.some((o) => !o.gone && !o.taken && Math.hypot(o.state.x - x, o.state.z - z) < 7),
     take(pose, h) {
       for (const id of [...models, null]) {
