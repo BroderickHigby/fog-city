@@ -77,6 +77,9 @@ with (out/"smoke.stdout").open("w") as stdout, (out/"smoke.stderr").open("w") as
     if os.environ.get("FOG_CITY_NEW_SHADERS") == "1": flags.append("--new-shaders")
     if os.environ.get("FOG_CITY_MENU_WAIT"): flags.append("--menu-wait="+os.environ["FOG_CITY_MENU_WAIT"])
     if os.environ.get("FOG_CITY_OPTIONS"): flags.append("--page-options="+os.environ["FOG_CITY_OPTIONS"])
+    # FOG_CITY_RACE=1: that minute is a race with all its cars. FOG_CITY_FILM=1: small pictures of the page from the launch on (film-*.jpg).
+    if os.environ.get("FOG_CITY_RACE") == "1": flags.append("--race")
+    if os.environ.get("FOG_CITY_FILM") == "1": flags.append("--film")
     subprocess.run([exe, "--smoke-test", "--capture-drive", *flags], stdout=stdout, stderr=stderr, timeout=340, check=True)
 lines=(out/"smoke.stdout").read_text().splitlines()
 if not lines:
@@ -87,6 +90,10 @@ if image:
     (out/"driving.jpg").write_bytes(base64.b64decode(image, validate=True))
 for shot in result.get("look", {}).get("pictures", []):
     (out/("look-%02d.jpg" % shot["second"])).write_bytes(base64.b64decode(shot.pop("jpeg"), validate=True))
+opening = result.get("look", {}).get("opening", {})
+if opening.get("first"): (out/"first.jpg").write_bytes(base64.b64decode(opening.pop("first"), validate=True))
+for shot in opening.pop("film", None) or []:
+    (out/("film-%05.1f.jpg" % shot["second"])).write_bytes(base64.b64decode(shot["jpeg"], validate=True))
 (out/"smoke.json").write_text(json.dumps(result, indent=2)+"\n")
 if not (result.get("pass") and result["driving"]["soundOff"] and result["driving"]["metres"] >= 1 and result["driving"]["grounded"]):
     raise SystemExit("Game verification failed; see "+str(out/"smoke.json"))
@@ -110,7 +117,10 @@ if native:
         raise SystemExit("Expected an actual visible WebKit presentation with no QA ticks")
 assert any(key.lower() == "w" and trusted for key, trusted in result["driving"]["keys"])
 assert result["gun"].get("id") in ("arc", "ray") and result["gun"]["shots"] >= 1, "The ray gun of the website did not come out and fire: %s" % result["gun"]
-if result.get("look"): print("One minute of play: "+json.dumps(result["look"]["frames"]))
+if result.get("look"):
+    print("The opening: "+json.dumps(result["look"]["opening"]))
+    print("The steps of the start: "+json.dumps(result.get("start", [])))
+    print("One minute of play: "+json.dumps(result["look"]["frames"]))
 print("Fog City %s: the full game started, drove %.2f m on the ground, and closed muted." % (version, result["driving"]["metres"]))
 PY
 shasum -a 256 "$archive"

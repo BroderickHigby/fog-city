@@ -532,7 +532,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         pagePainted = false
         record("Opening " + (bundled ? "bundled game" : "online game"))
         showOpeningCover()
-        let address = smoke ? gameAddress(bundled: bundled, qa: true).appending(queryItems: GameSmoke.pageOptions) : gameAddress(bundled: bundled)
+        let address = smoke ? GameSmoke.address(gameAddress(bundled: bundled, qa: true)) : gameAddress(bundled: bundled)
         #if DIRECT_DOWNLOAD
         if let updates {
             web.setAllMediaPlaybackSuspended(true, completionHandler: nil) // (the game before, while it still runs behind the picture)

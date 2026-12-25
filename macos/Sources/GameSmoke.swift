@@ -58,6 +58,24 @@ final class GameSmoke {
         parts.query = String(all.dropFirst("--page-options=".count))
         return parts.queryItems ?? []
     }
+    /// `--look`: one minute more in a window in front. `--race`: that minute is a race with all its cars. `--film`: what the page shows
+    /// from the launch on, a small picture every half second (this costs time: not in the run whose seconds count).
+    static var looks: Bool { CommandLine.arguments.contains("--look") }
+    private static var races: Bool { CommandLine.arguments.contains("--race") }
+    private static var films: Bool { CommandLine.arguments.contains("--film") }
+    /// The address of a check: the game's QA address and the options of `--page-options`. A look begins as a player's visit does:
+    /// the loading picture stays until the view is whole, and the car stands on the grid at the Ferry Building.
+    static func address(_ base: URL) -> URL {
+        guard var parts = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return base }
+        var items = parts.queryItems ?? []
+        if looks {
+            items.removeAll { $0.name == "view" }
+            items.append(URLQueryItem(name: "readyHold", value: "player"))
+            if !races { items.append(URLQueryItem(name: "opening", value: "1")) }
+        }
+        parts.queryItems = items + pageOptions
+        return parts.url ?? base
+    }
     /// `--menu-wait=10`: so many seconds in the menu before the drive, like a player who reads it.
     private static var menuWait: Double {
         CommandLine.arguments.first(where: { $0.hasPrefix("--menu-wait=") }).flatMap { Double($0.dropFirst("--menu-wait=".count)) } ?? 0
@@ -74,6 +92,19 @@ final class GameSmoke {
           const wrap = (name, before) => { const native = gl[name]; gl[name] = function (...given) { before(given); return native.apply(this, given); }; };
           wrap('useProgram', ([program]) => { if (program && !met.has(program)) { met.add(program); seen.firsts++; } });
           for (const name of ['texImage2D', 'texSubImage2D', 'compressedTexImage2D', 'compressedTexSubImage2D', 'texSubImage3D', 'compressedTexSubImage3D']) wrap(name, () => { seen.pictures++; });
+          // From the page's first moment: when the menu answers, the loading picture goes and the player drives, and each frame of the
+          // 30 seconds after the picture has gone: [ms after it, its length, programs drawn for the first time, pictures sent].
+          const opening = window.__macOpening = { marks: {}, frames: [] };
+          let last = 0, firsts = 0, pictures = 0;
+          const step = now => {
+            const has = document.body?.classList, marks = opening.marks;
+            for (const name of ['city-ready', 'city-shown', 'playing']) if (marks[name] === undefined && has?.contains(name)) marks[name] = Math.round(now);
+            const shown = marks['city-shown'];
+            if (last && shown !== undefined) opening.frames.push([Math.round(now - shown), Math.round(now - last), seen.firsts - firsts, seen.pictures - pictures]);
+            last = now; firsts = seen.firsts; pictures = seen.pictures;
+            if (shown === undefined || now - shown < 30000) requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
           if (!\(newShaders)) return;
           const number = (1 + Math.random()).toFixed(7) + 'e-9', create = gl.createShader;
           gl.createShader = function (kind) { const shader = create.call(this, kind); if (shader) kinds.set(shader, kind); return shader; };
@@ -98,6 +129,13 @@ final class GameSmoke {
     func start() {
         Task {
             do {
+                let film = Self.films ? Task { await self.film() } : nil
+                if Self.looks {
+                    let shown = try await waitFor("document.body?.classList.contains('city-shown') ? { ms: Math.round(performance.now()) } : null", pause: 0.05)
+                    note("The loading picture has gone: "+String(describing: shown))
+                    first = await picture(width: 1200)
+                }
+                if let film { try await Task.sleep(nanoseconds: 8_000_000_000); film.cancel(); await film.value }
                 let ready = try await waitFor("""
                     (() => {
                       const game = window.__waterfront?.info();
@@ -153,7 +191,7 @@ final class GameSmoke {
                     try post("q", 12, .keyUp)
                     try await Task.sleep(nanoseconds: 700_000_000)
                 }
-                let look: [String: Any] = try await CommandLine.arguments.contains("--look") ? oneMinute() : [:]
+                let look: [String: Any] = try await Self.looks ? oneMinute() : [:]
                 var gun: [String: Any] = [:]
                 #if DIRECT_DOWNLOAD
                 // The app from the website has the website's guns: 3 takes out the ray gun, and it fires.
@@ -198,10 +236,21 @@ final class GameSmoke {
         }
     }
 
+    /// The first thing the player sees when the loading picture has gone, and the pictures of `--film`.
+    private var first: String?
+    private var filmed: [[String: Any]] = []
+    private func film() async {
+        while !Task.isCancelled && filmed.count < 160 {
+            let second = Date().timeIntervalSince(launch)
+            if let jpeg = await picture(width: 480) { filmed.append(["second": second, "jpeg": jpeg]) }
+            try? await Task.sleep(nanoseconds: 400_000_000)
+        }
+    }
+
     /// What the player sees now, as base64 of a JPEG.
-    private func picture() async -> String? {
+    private func picture(width: Int = 800) async -> String? {
         let config = WKSnapshotConfiguration()
-        config.snapshotWidth = 800
+        config.snapshotWidth = NSNumber(value: width)
         config.afterScreenUpdates = false
         guard let image = try? await web.takeSnapshot(configuration: config), let tiff = image.tiffRepresentation,
               let bitmap = NSBitmapImageRep(data: tiff),
@@ -209,9 +258,27 @@ final class GameSmoke {
         return jpeg.base64EncodedString()
     }
 
-    /// `--look`: one minute of a ride along in a window that everybody can see: pictures after 5, 15, 30 and 60 seconds (is the
-    /// city complete?) and the time of every frame. Then the player's hands are on the wheel again.
+    /// `--race`: the first race with all its cars, driven by the game's own test driver (as in scripts/qa/waterfront/frame-test.mjs).
+    private func raceBegins() async throws {
+        stage = "race"
+        _ = try await web.evaluateJavaScript("window.__waterfront.raceTest({ autopilot: { race: true, seed: 'field:2' } }); true")
+        _ = try await waitFor("""
+            (() => {
+              const start = document.getElementById('race-start');
+              if (!start || start.hidden || start.disabled) return null;
+              start.click();
+              const row = [...document.querySelectorAll('#race-courses button')].find(it => it.textContent.includes('Ferry Building to Marina Boulevard'));
+              row?.click();
+              return row ? { picked: true } : null;
+            })()
+            """)
+        _ = try await waitFor("window.__waterfront.info().race?.phase === 'racing' ? { racing: true } : null")
+    }
+
+    /// `--look`: one minute of a ride along (or of a race) in a window that everybody can see: pictures after 5, 15, 30 and 60 seconds
+    /// (is the city complete?) and the time of every frame. Then the player's hands are on the wheel again.
     private func oneMinute() async throws -> [String: Any] {
+        if Self.races { try await raceBegins() }
         stage = "one minute of play"
         _ = try await web.evaluateJavaScript("""
             (() => {
@@ -224,7 +291,7 @@ final class GameSmoke {
                 requestAnimationFrame(step);
               };
               requestAnimationFrame(step);
-              document.getElementById('ride').click();
+              if (!\(Self.races)) document.getElementById('ride').click();
               return true;
             })()
             """)
@@ -249,24 +316,42 @@ final class GameSmoke {
                 lost[programs ? 'programs' : pictures ? 'pictures' : 'neither'] += Math.max(0, ms - middle);
               }
               const firsts = times.reduce((sum, it) => sum + it[1], 0), seen = window.__macLook, air = window.__airPerf?.info?.() ?? {};
-              document.getElementById('ride').click();
-              return { frames: all.length, seconds: clock / 1000, middle, slowest5of100: at(.95), slowest1of100: at(.99),
+              if (!\(Self.races)) document.getElementById('ride').click();
+              const race = game.race, rivals = race?.rivals?.length ?? race?.field?.length ?? 0;
+              return { race: \(Self.races) ? JSON.stringify({ phase: race?.phase, place: race?.place, rivals }) : '', level: String(air.level ?? ''), pixelRatio: air.pixelRatio ?? 0, frames: all.length, seconds: clock / 1000, middle, slowest5of100: at(.95), slowest1of100: at(.99),
                 longest: at(1), over50: all.filter(ms => ms > 50).length, visibility: document.visibilityState, mode: game.mode, draws: game.draws,
                 everyFiveSeconds: slots.map(slot => (slot ?? []).join(' ')), programsBefore: seen.menu, programsInDrive: firsts, newShaders: seen.changed,
                 lostSeconds: Object.fromEntries(Object.entries(lost).map(([why, ms]) => [why, Math.round(ms / 100) / 10])), gate: JSON.stringify(air.shaderGate ?? {}).slice(0, 700) };
             })()
             """)
-        return ["pictures": pictures, "frames": (frames as? [String: Any]) ?? [:]]
+        return ["pictures": pictures, "frames": (frames as? [String: Any]) ?? [:], "opening": try await opening()]
     }
 
-    private func waitFor(_ javascript: String, timeout: Double = 150) async throws -> [String: Any] {
+    /// How the page opened, by its own clock: the marks, what the loading picture waited for, and the 30 seconds after it has gone.
+    private func opening() async throws -> [String: Any] {
+        let value = try await web.evaluateJavaScript("""
+            (() => {
+              const { marks, frames } = window.__macOpening, load = window.__fcLoad?.info?.() ?? {}, text = (it, most) => JSON.stringify(it ?? null).slice(0, most);
+              const over = ms => frames.filter(it => it[1] > ms).length;
+              return { marks, frames: frames.length, over50: over(50), over100: over(100), over250: over(250),
+                longest: [...frames].sort((a, b) => b[1] - a[1]).slice(0, 10).map(it => it.join(' ')),
+                waits: text(window.__fcCurtain?.info?.().log, 2000), shown: text(load.shown, 1500), steps: text(load.detail?.marks, 2500), stalls: text(load.detail?.stalls, 2500) };
+            })()
+            """)
+        var result = (value as? [String: Any]) ?? [:]
+        result["first"] = first
+        result["film"] = filmed.isEmpty ? nil : filmed
+        return result
+    }
+
+    private func waitFor(_ javascript: String, timeout: Double = 150, pause: Double = 0.25) async throws -> [String: Any] {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             _ = try? await web.evaluateJavaScript("window.__macPresentationProbe?.()")
             if let url = web.url, isGameSite(url),
                let value = try? await web.evaluateJavaScript(javascript),
                let fields = value as? [String: Any] { return fields }
-            try await Task.sleep(nanoseconds: 250_000_000)
+            try await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
         }
         throw failure("Timed out waiting for the live game or a grounded drive")
     }
