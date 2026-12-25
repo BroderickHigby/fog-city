@@ -52,9 +52,9 @@ export const RULES = Object.freeze({
 /** What may start now: 'all', 'small' (on the way to a rider or a happening) or 'stop' (nothing starts, and what is there goes).
  *  `busy`: what another part of the loops has the player at (index.js): 'small', 'stop' or null. */
 export function gate(s) {
-  if (!s || !s.driving || s.hold || s.menu || s.intro || s.onFoot || s.racing || s.run || s.shift || s.quiet || s.fare === 'drop' || s.busy === 'stop') return 'stop';
+  if (!s || !s.driving || s.hold || s.menu || s.intro || s.onFoot || s.racing || s.run || s.quiet || s.fare === 'drop' || s.busy === 'stop') return 'stop';
   if (s.free && !s.calm && !s.busy) return 'all';
-  return s.roam ? 'small' : 'stop'; // (neither: the autopilot drives)
+  return s.loose || s.roam ? 'small' : 'stop'; // (neither: the autopilot drives, or the daily shift runs)
 }
 
 /** How far ahead a surprise begins at this speed (m/s), in metres. */
