@@ -471,7 +471,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     streetSpans,
   });
 
-  air.attach(streamer, { foliage, ground: terrain.height, roads: options.roads, streetJson: options.streetJson, clearTreeSite: options.clearTreeSite });
+  air.attach(streamer, { foliage, ground: terrain.height, standing: options.standingNow, seated: options.standing, roads: options.roads, streetJson: options.streetJson, clearTreeSite: options.clearTreeSite });
   life.attach(streamer, { foliage });
   // (the pier fronts bring their own trim: south-waterfront/north-piers.js)
   streamer.hideFacadeDetails([cowellWarehouseId, ...NORTH_PIER_BUILDINGS]);
