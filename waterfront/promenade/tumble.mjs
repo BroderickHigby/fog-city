@@ -276,7 +276,9 @@ export function stepTumble(w, env) {
     case 'lie':
       // (a car that stands beside them: they wait a moment for it to go, and longer only if it is over them)
       if (f.t < .5 && f.body) { settle(f.body); stepFall(f.body, { wall: (x, z) => env.wall(x, z), height: (x, z) => env.height(x, z), things: [] }); f.points = f.body.p; lie(f.points); }
-      if (f.t > (f.kind === 'hit' ? TUMBLE.lie + TUMBLE.dazed * f.dazed : TUMBLE.roll + .3 * f.dazed) && !near(f.t < 3.5 ? .9 : .15) || f.t > 8) { f.rise = gettingUp(f.points.map((p) => [...p]), env.height); f.heading0 = w.heading; next('up'); }
+      // (a car that stands on top of them: they crawl out to the side, one arm and leg and then the other)
+      if (car && f.t > .6 && Math.abs(car.speed) < .5 && f.points && (f.out || near(.35))) crawlOut(f, w, car, env, lie);
+      if (f.t > (f.kind === 'hit' ? TUMBLE.lie + TUMBLE.dazed * f.dazed : TUMBLE.roll + .3 * f.dazed) && !near(f.out ? .3 : f.t < 3.5 ? .9 : .15) || f.t > 8) { f.rise = gettingUp(f.points.map((p) => [...p]), env.height); f.heading0 = w.heading; next('up'); }
       break;
     case 'up': {
       const time = f.kind === 'hit' ? TUMBLE.up : TUMBLE.up * .85, u = Math.min(1, f.t / time);
@@ -292,6 +294,23 @@ export function stepTumble(w, env) {
       break;
   }
   return w.fall;
+}
+
+/** Elbow and hand of one side go with the knee and foot of the other; the trunk goes on evenly. */
+const LIMBS = { [J.elL]: .5, [J.haL]: .8, [J.knR]: .5, [J.anR]: .8, [J.elR]: -.5, [J.haR]: -.8, [J.knL]: -.5, [J.anL]: -.8 };
+/** One tick of the way out from under a car that stands: to the nearer side, or to the other one if a wall is there. */
+function crawlOut(f, w, car, env, lie) {
+  const rx = Math.cos(car.heading), rz = Math.sin(car.heading), side = (w.x - car.x) * rx + (w.z - car.z) * rz, way = CAR.halfWidth + .4;
+  if (!f.out) {
+    const free = (s) => !env.wall(w.x + rx * (s * way - side), w.z + rz * (s * way - side)), near = side < 0 ? -1 : 1;
+    f.out = free(near) ? near : free(-near) ? -near : 0;
+  }
+  if (!f.out || side * f.out >= way) return;
+  f.points = f.points.map(([x, y, z], i) => {
+    const step = f.out * 1.4 * DT * (1 + (LIMBS[i] ?? 0) * Math.sin(f.t * 9)), nx = x + rx * step, nz = z + rz * step;
+    return [nx, y + env.height(nx, nz) - env.height(x, z), nz];
+  });
+  lie(f.points);
 }
 
 /** The ground and the walls for one body, read once for each quarter metre it passes over: fourteen joints ask twice a tick. */
