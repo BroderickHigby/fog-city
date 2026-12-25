@@ -1,6 +1,8 @@
 # fog-city
 A drivable, satirical near-future San Francisco in the browser. Three.js + Rapier, real SF open data.
 
+Contributors and coding agents should start with the [shared Fog City rules](AGENTS.md).
+
 ## Play the waterfront game
 
 [Play Fog City](https://fogcity.fun/). The [Waterfront release workflow](.github/workflows/waterfront-pages.yml) builds and boots the public game on pull requests. A successful release build on `main` publishes to GitHub Pages and records cold and warm driving tests against the Cloudflare-managed domain. The deployed [revision](https://fogcity.fun/release.json) identifies the source commit.
