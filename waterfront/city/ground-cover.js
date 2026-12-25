@@ -98,14 +98,25 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
     const feet = footprintMask(box.min.x - 2, box.min.z - 2, box.max.x + 2, box.max.z + 2);
     const paved = new Uint8Array(pos.count);
     const index = geo.index, count = index?.count ?? pos.count;
+    // (each vertex is looked up once: one on pavement settles all the triangles around it)
+    const looked = new Uint8Array(pos.count);
+    const onPavement = (i, p) => (looked[i] ||= roadMask.contains(p[0], p[1]) ? 2 : 1) === 2;
+    // (a vertex that keeps its color anyway needs no answer, and a triangle whose three are settled needs no test:
+    // a level street has many small ones side by side)
+    for (let i = 0; i < pos.count; i++) {
+      if (i % 4000 === 3999) yield;
+      _c.fromBufferAttribute(col, i);
+      if (chroma(_c.r, _c.g, _c.b) > 0.3) paved[i] = 1; // already a park green or a painted surface
+    }
     for (let i = 0; i + 2 < count; i += 3) {
+      if (i % 1500 === 1497) yield;
       const a = index ? index.getX(i) : i, b = index ? index.getX(i + 1) : i + 1, d = index ? index.getX(i + 2) : i + 2;
+      if (paved[a] && paved[b] && paved[d]) continue;
       _a.fromBufferAttribute(pos, a).applyMatrix4(matrixWorld);
       _b.fromBufferAttribute(pos, b).applyMatrix4(matrixWorld);
       _d.fromBufferAttribute(pos, d).applyMatrix4(matrixWorld);
       const A = [_a.x, _a.z], B = [_b.x, _b.z], D = [_d.x, _d.z];
-      if (roadMask.intersectsTriangle(A, B, D)) paved[a] = paved[b] = paved[d] = 1;
-      if (i % 1500 === 1497) yield;
+      if (onPavement(a, A) || onPavement(b, B) || onPavement(d, D) || roadMask.intersectsTriangle(A, B, D)) paved[a] = paved[b] = paved[d] = 1;
     }
     let n = 0;
     for (let i = 0; i < pos.count; i++) {
@@ -115,12 +126,9 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
       if (_v.y < SHORE_Y) continue;
       // Footprints by point (dilated 2.5 m): yards and gaps between buildings grow green, while
       // the ground under a building, which its walls hide, keeps its colour.
-      // (the colour first: it costs less to ask, and a level street has a vertex every 2.5 m)
-      _c.fromBufferAttribute(col, i);
-      if (chroma(_c.r, _c.g, _c.b) > 0.3) continue; // already a park green or a painted surface
       const { x, z } = _v;
       if (feet && (feet.contains(x, z) || feet.contains(x + 2.5, z) || feet.contains(x - 2.5, z) || feet.contains(x, z + 2.5) || feet.contains(x, z - 2.5))) continue;
-      _c.lerp(hash(_v.x, _v.z) < 0.5 ? COVER_A : COVER_B, TINT);
+      _c.fromBufferAttribute(col, i).lerp(hash(_v.x, _v.z) < 0.5 ? COVER_A : COVER_B, TINT);
       col.setXYZ(i, _c.r, _c.g, _c.b);
       n++;
     }
