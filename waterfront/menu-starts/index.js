@@ -41,6 +41,8 @@ export const startPick = pickStart(params);
 
 const doc = globalThis.document;
 const view = doc?.getElementById('loading-view');
+/** The address of that picture, or null: it covers a jump on the city map too (../playground/hop.js). */
+export let startPicture = null;
 if (view && startPick) {
   if (startPick.opening) doc.getElementById('intro')?.classList.add('grid-start');
   // (as main.js: daylight unless the page names a weather; ?weather=auto follows the city's clock)
@@ -50,7 +52,8 @@ if (view && startPick) {
   const screen = globalThis.screen;
   const still = startStill(startPick.id, weather, stillSize(Math.min(screen?.width ?? 0, screen?.height ?? 0)), playerCar(params));
   // (a start with no picture shows the menu's own dark ground: never another part of the city)
-  if (still && STILLS[still]) { if (view.src !== STILLS[still]) view.src = STILLS[still]; }
+  startPicture = STILLS[still] ?? null;
+  if (startPicture) { if (view.src !== startPicture) view.src = startPicture; }
   else { view.removeAttribute('src'); view.style.visibility = 'hidden'; }
   const name = startName(startPick.id);
   const line = doc.querySelector('.itinerary');

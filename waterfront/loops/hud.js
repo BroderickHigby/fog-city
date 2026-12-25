@@ -94,11 +94,6 @@ body.mixer-held :is(#touch,#touch-interact){visibility:hidden}
   #loops-hud .loops-col[data-slot=left],#loops-hud.perf .loops-col[data-slot=left]{top:calc(var(--pad-top,10px) + 222px);left:var(--pad-left,12px);width:min(250px,calc(100vw - 24px))}
   #loops-hud .loops-col[data-slot=right]{top:calc(var(--pad-top,10px) + 102px);right:var(--pad-right,12px);width:min(190px,calc(50vw - 16px))}
   body:has(#race-caption:not([hidden])) #loops-hud .loops-col[data-slot=right]{top:calc(var(--pad-top,10px) + 204px)}
-  /* (in a fare the map button moves under the street card: the column goes under it) */
-  body:has(#trip-meter:not([hidden])) #loops-hud .loops-col[data-slot=left]{top:calc(var(--pad-top,10px) + var(--map-height,74px) + 164px)}
-  /* (the waypoint's label with its × is in the middle, just under the street card: the column goes under it, never over
-     it, since the gig tracker is a button and would take its taps) */
-  body:has(#pg-way:not([hidden])) #loops-hud .loops-col[data-slot=left]{top:calc(var(--pad-top,10px) + 258px)}
   /* (Bay FM's caption, opened, reaches down over the column: the column steps aside, the notes wait meanwhile) */
   body:has(#caption-toggle[aria-expanded=true]:not([hidden])) #loops-hud .loops-col[data-slot=left]{visibility:hidden}
 }

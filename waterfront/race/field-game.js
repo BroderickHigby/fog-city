@@ -13,6 +13,7 @@ import { raceClock } from './course.mjs';
 import { streetVehicles } from '../street-vehicles.mjs';
 import { placeVehicle } from '../vehicle-ground.mjs';
 import { loadedFamily, vehicleFamilyTiers } from '../family-models.js';
+import { dressCar } from '../car-finish/plates.js';
 import { moveHighlight } from './menu-pad.mjs';
 import { createPackView } from './pack-view.js';
 import { orderWindow } from './result-rows.mjs';
@@ -115,6 +116,7 @@ export async function createTieredView(scene, id, vehicleSurface) {
   chassis.name = 'race-rival:' + id;
   chassis.add(body);
   const roots = {}, paints = [], cabin = FIELD_CABINS[id] ?? null;
+  const dress = [];
   let dark = null;
   for (const k of ['near', 'mid', 'far']) {
     const r = tiers[k].clone(true);
@@ -126,6 +128,7 @@ export async function createTieredView(scene, id, vehicleSurface) {
       // (no seated driver: the glass goes dark)
       if (!cabin && /glass/.test(o.material.name)) { dark ??= Object.assign(o.material.clone(), { transparent: true, opacity: DARK_GLASS.opacity }); dark.color.set(DARK_GLASS.color); o.material = dark; }
     });
+    dress.push(dressCar(r, id));
     roots[k] = r; body.add(r);
   }
   chassis.visible = false;
@@ -134,6 +137,7 @@ export async function createTieredView(scene, id, vehicleSurface) {
   return {
     family: true, root: chassis, body, cabin, tiered: true,
     setPaint(color) { if (color) for (const m of paints) m.color.set(color); },
+    setCar(key) { for (const set of dress) set(key); },
     setVisible(v) { chassis.visible = v; },
     setTier(d) {
       const want = fieldTier(d);
@@ -216,6 +220,7 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
       c.loading = Promise.resolve(TIERED.has(entry.model) ? createTieredView(scene, entry.model, vehicleSurface) : rivalView(viewModel(entry.model))).then(async (v) => {
         v.setVisible(false);
         v.setPaint?.(entry.paint);
+        v.setCar?.(key);
         const wait = prepareRaceBody(v.body);
         if (wait) await wait;
         c.grid.release();

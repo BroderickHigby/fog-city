@@ -26,12 +26,22 @@ export async function openPlayground() {
     requestAnimationFrame(follow);
   };
   follow();
+  // What holds the player (main.js): a fare, a walk, a race; `letGo` ends it as the game does.
+  const game = { mode: "driver", fare: null, walking: null, racing: false, autopilot: null, autopilotEnded: null };
+  const drive = (target) => { game.autopilot = target; return null; };
+  const callOffPickup = () => { if (game.fare?.phase !== "pickup") return false; game.fare = null; return true; };
+  const letGo = () => {
+    const ended = game.racing ? "race" : game.fare ? (game.fare.phase === "drop" ? "ride" : "pickup") : null;
+    game.racing = false; game.fare = game.autopilot = null;
+    return ended;
+  };
+  const enter = (x, z, heading) => { game.walking = null; return stand(x, z, heading); };
   const api = attachPlayground({
-    scene: new T.Scene(), camera, roads, world, ground, race: { locked: () => false }, geography: { world, roads, districts, boundary },
-    get: () => ({ mode: "driver", car, walking: null, riding: null, fare: null, menuOpen: !$("options").hidden, cameraMode: "chase", eyeLevel: false, autopilot: false, autopilotEnded: null }),
-    act: { place: (p) => stand(p.x, p.z, p.heading), travel: (x, z) => stand(x, z), drive: () => ({ ok: false, message: "Not here" }), cancelDrive() {} },
+    scene: new T.Scene(), camera, roads, world, ground, race: { locked: () => game.racing }, geography: { world, roads, districts, boundary },
+    get: () => ({ ...game, car, riding: null, menuOpen: !$("options").hidden, cameraMode: "chase", eyeLevel: false }),
+    act: { place: (p) => enter(p.x, p.z, p.heading), travel: (x, z) => enter(x, z), drive, cancelDrive() { game.autopilot = null; }, letGo, callOffPickup },
   });
   const first = api.list().find((c) => c.kind === "trial");
   stand(first.start.x + 60, first.start.z);
-  window.__stand = { stand, first: first.id };
+  window.__stand = { stand, game, car, first: first.id };
 }

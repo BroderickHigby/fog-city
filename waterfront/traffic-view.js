@@ -10,7 +10,35 @@ import { parkingShade } from './parked-detail.mjs';
 import { skyShadeOn } from './car-finish/sky-shade.mjs';
 import { warm } from './load-time/warm.js';
 import { pageQuality } from './load-time/quality.js';
+import { dressCar } from './car-finish/plates.js';
+import { wasDrawn } from './air-perf/look-around.js';
 import { bodySize, createDistanceCars, distanceBodies, distanceCarsOn } from './car-finish/distance-cars.js';
+/**
+ * A moving car is drawn to DRAWN_M from the player, and its distance body dissolves before TRAFFIC_END_M from the eye
+ * (distance-cars.js FADE_M). The eye is up to some 8 m behind the player's car, so nothing is left of a car where the
+ * drawing stops; and a car joins a street only past RESPAWN_HIDDEN (traffic.mjs), further off still.
+ */
+export const DRAWN_M = 328, TRAFFIC_END_M = 318;
+/** The parts a car can not be without: its paint and its pictures. A body they were all drawn of is `whole`. */
+export function createWhole(drawn = wasDrawn) {
+  const parts = new Map(), done = new WeakSet();
+  return (body) => {
+    if (done.has(body)) return true;
+    if (!parts.has(body)) {
+      const list = [];
+      const read = (o) => {
+        if (o !== body && !o.visible) return; // (a board this car does not carry)
+        if (o.isMesh && (o.material.name === 'paint' || o.material.map)) list.push(o);
+        o.children.forEach(read);
+      };
+      read(body);
+      parts.set(body, list);
+    }
+    if (!parts.get(body).every(drawn)) return false;
+    parts.delete(body); done.add(body);
+    return true;
+  };
+}
 // Each moving car starts with its shared grid body or distant mesh.
 // After the menu is playable it swaps to the normal three distance tiers.
 export async function createTrafficView(scene, traffic, vehicleSurface) {
@@ -66,6 +94,7 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
       }
       o.material = paint.get(o.material);
     });
+    dressCar(root, v.id);
     root.visible = false;
     group.add(root);
     return {
@@ -77,6 +106,8 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
       shown: tiers.length > 1 ? slot.map((k) => tiers[k]) : null,
       tiers,
       tier: undefined,
+      paints: [...paint.values()],
+      painted: v.paint,
     };
   };
   const cars = traffic.vehicles.map((v, i) => buildCar(v, i, { near: farRoots[i], mid: farRoots[i], far: farRoots[i] }));
@@ -101,16 +132,16 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
     fleet.drop(old.lamps);
     cars[i] = next;
   }
-  // Far cars wear their family's distance body, all in one draw (car-finish/distance-cars.js). On Low, and until the
+  // Far cars wear their family's distance body, all in one draw (car-finish/distance-cars.js). On a phone, and until the
   // file is here, they keep the family's far mesh.
   let bodies = null;
-  if (distanceCarsOn && pageQuality.level !== 'low') void distanceBodies().then((shapes) => {
+  if (distanceCarsOn && !pageQuality.handheld) void distanceBodies().then((shapes) => {
     if (!shapes) return;
-    const layer = createDistanceCars(group, shapes, { families: [...new Set(traffic.vehicles.map((v) => v.model.id))], capacity: traffic.vehicles.length, name: 'traffic:distance' });
+    const layer = createDistanceCars(group, shapes, { families: [...new Set(traffic.vehicles.map((v) => v.model.id))], capacity: traffic.vehicles.length, end: TRAFFIC_END_M, name: 'traffic:distance' });
     layer.mesh.visible = false;
     return warm(layer.mesh).then(() => { bodies = layer; });
   });
-  const tint = new T.Color();
+  const tint = new T.Color(), whole = createWhole();
   const shade = skyShadeOn ? parkingShade(scene, traffic.vehicles.length) : null;
   function update(player, dt) {
     let shaded = 0;
@@ -120,23 +151,32 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
         { root, lamps, wheels } = car,
         c = v.state;
       const distance = Math.hypot(player.x - c.x, player.z - c.z);
-      root.visible = distance < 310 && !v.taken;
+      root.visible = distance < (car.body ? DRAWN_M : 310) && !v.taken;
       if (!root.visible) return;
       if (car.shown) {
         const tier = fleetTier(distance, car.tier), body = tier === 2 && Boolean(bodies?.has(v.model.id));
         if (tier !== car.tier || body !== car.body) {
+          // The gates hold a body that was never drawn back until it is ready (up to seconds): the one before stays till then.
+          const was = car.body || (car.tier === undefined && bodies?.has(v.model.id)) ? 'body' : car.shown[car.tier] ?? null;
           car.tier = tier;
           car.body = body;
-          for (const t of car.tiers) t.visible = !body && t === car.shown[tier];
+          car.keep = body || !was || whole(car.shown[tier]) ? null : was;
+          for (const t of car.tiers) t.visible = !body && (t === car.shown[tier] || t === car.keep);
+        } else if (car.keep && whole(car.shown[tier])) {
+          car.keep = null;
+          for (const t of car.tiers) t.visible = t === car.shown[tier];
         }
-      }
+      } else car.body = fleetTier(distance, car.body ? 2 : undefined) === 2 && Boolean(bodies?.has(v.model.id)); // (its files are not here yet)
+      // (a car lent to a street event may wear another paint for a while)
+      const paint = v.paint ?? STREET_COLORS[i % STREET_COLORS.length];
+      if (paint !== car.painted) { car.painted = paint; for (const m of car.paints) m.color.set(paint); }
       lamps.update(v.braking, c.speed, dt);
       placeVehicle(root, null, c, null, vehicleSurface, undefined, v.rock);
-      if (car.body) {
+      if (car.body || car.keep === 'body') {
         root.updateMatrix();
         car.size = bodySize(carPixels(distance), car.size);
-        bodies.put(v.model.id, car.size, root.matrix, tint.set(v.paint));
-        return;
+        bodies.put(v.model.id, car.size, root.matrix, tint.set(paint));
+        if (car.body) { if (!car.shown) root.visible = false; return; }
       }
       if (shade && distance < 65 && c.grounded !== false) {
         root.updateMatrix();

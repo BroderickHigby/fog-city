@@ -28,6 +28,11 @@ export const GIVE_UP_FRAMES = 240;
 /** An object the renderer does not even ask for (no instances, another layer) gives its place back after this many. */
 export const UNASKED_FRAMES = 4;
 
+let drawnOnce = null;
+/** True once a draw of this object got through the gates (a new one is held back until its shader and pictures are ready).
+ *  Always true where nothing keeps count (phones, tests). */
+export const wasDrawn = (object) => drawnOnce === null || drawnOnce.has(object);
+
 const plainHook = T.Object3D.prototype.onBeforeRender;
 const sphere = new T.Sphere();
 
@@ -76,7 +81,7 @@ export function createLookAround({ open = lookAround, now = () => performance.no
     list = found.sort((a, b) => a.d - b.d); found = [];
   }
   return {
-    stats,
+    stats, seen,
     asked(o) { const w = work.get(o); if (w) w.asked++; },
     reached(o) { const w = work.get(o); if (w) w.reached++; else if (!seen.has(o)) seen.add(o); },
     frame(root, at, way = { x: 0, z: 0 }) {
@@ -105,9 +110,10 @@ export function createLookAround({ open = lookAround, now = () => performance.no
 export function installLookAroundDraws({ renderer, enabled = true }) {
   if (!enabled || typeof requestAnimationFrame !== 'function') return { stats: { on: false }, install() {} };
   const picker = createLookAround();
+  drawnOnce = picker.seen;
   const inner = renderer.renderBufferDirect;
   renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
-    if (sc !== null && sc.isScene) picker.reached(object);
+    if (sc !== null && sc.isScene && !renderer.__fcProgramOnly) picker.reached(object);
     return inner.call(this, cam, sc, geometry, material, object, group);
   };
   return {
@@ -116,7 +122,10 @@ export function installLookAroundDraws({ renderer, enabled = true }) {
       installLookAround();
       const outer = renderer.renderBufferDirect;
       renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
-        if (lookAround.size > 0 && sc !== null && sc.isScene) picker.asked(object);
+        if (lookAround.size > 0 && sc !== null && sc.isScene) {
+          if (renderer.__fcMenuDraw?.(cam, sc, geometry, material, object, group)) return;
+          picker.asked(object);
+        }
         return outer.call(this, cam, sc, geometry, material, object, group);
       };
       const at = new T.Vector3(), before = new T.Vector3(), way = { x: 0, z: 0 };

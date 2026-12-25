@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { paintedOver } from "./painted-over.ts";
+import { PHONE_CONTROLS, PHONE_SCREENS, fullDriveScreen, misplaced, phoneHolder, type PhoneScreen } from "./phone-screens.ts";
 
 test.use({ isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
 
@@ -609,7 +610,7 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
       }
       const overlaps = await page.evaluate(() => {
         const controls = [...document.querySelectorAll(
-          "#pg-open, #navcard, #trip-meter, #hud header, #hud nav, #meter, #touch, #touch-interact, #sticky-next, #sticky-race, #caption-toggle, #bayfm-line, #race-caption, #notice, #sticky-arrow, #sticky-finish-note, #sticky-take, #lively-caption:not(:empty), #lively-flag.on",
+          "#navcard, #trip-meter, #hud header, #hud nav, #meter, #touch, #touch-interact, #sticky-next, #sticky-race, #caption-toggle, #bayfm-line, #race-caption, #notice, #sticky-arrow, #sticky-finish-note, #sticky-take, #lively-caption:not(:empty), #lively-flag.on",
         )].filter(control => control.getBoundingClientRect().width);
         const errors: string[] = [];
         for (const button of document.querySelectorAll("#pg-open, #hail, #sticky-race, #caption-toggle, #sticky-take, #touch-interact, #hud nav button")) {
@@ -865,6 +866,61 @@ test("a fare shift's box, Dax's challenge and the end of a fare lie on no touch 
     }
     await signs.evaluateAll(all => { for (const el of all) el.classList.remove("on"); });
     await words(...before);
+  }
+});
+
+test("the result of a race leaves the thumbs free, whichever way the phone is held", async ({ page }) => {
+  // Found by the playthrough robots in Chrome (2026-12-24): for its ten seconds the card lay on the right stick, Drift and
+  // Boost of a phone held sideways, "Playground" lay on its words, and its buttons were 32 px high.
+  await page.route("**/waterfront/main.js*", route => route.fulfill({
+    contentType: "text/javascript",
+    body: `
+      import { prizeResult } from '/waterfront/race/ladder.mjs';
+      import { moveRows } from '/waterfront/race/moves.mjs';
+      const $ = id => document.getElementById(id);
+      document.body.classList.add('city-ready', 'playing');
+      $('intro').hidden = true;
+      $('hud').hidden = $('race-card').hidden = $('race-actions').hidden = $('race-next').hidden = false;
+      $('race-card').classList.add('result');
+      $('race-card-title').textContent = '10th OF 24';
+      $('race-card-text').textContent = 'Alamo Square and the Panhandle. Level 10. ' + prizeResult(-100000);
+      $('race-next').textContent = 'Next: Level 2 · Alamo Square and the Panhandle';
+      $('race-actions').insertAdjacentHTML('afterbegin', '<button id="progress-rematch" hidden>Rematch Juno · no stake</button>');
+      $('race-card-lines').replaceChildren(...[['Time', '2:00.4'], ['Gap', '2,250 ft'], ['Best time', 'First finish'], ['Drift', '12.0 s · best level 3'],
+        ['Boost', '11 cells · 18 bursts'], ...moveRows({ spinouts: 1, passes: 14, slings: 2, air: 1.2, burns: 3 }), ['Balance', '−$1,260']].map(([k, v]) => {
+        const row = document.createElement('div');
+        row.append(Object.assign(document.createElement('span'), { textContent: k }), Object.assign(document.createElement('b'), { textContent: v }));
+        return row;
+      }));
+      $('notice').textContent = 'Honk for a rematch';
+      $('race-caption').textContent = 'You’re a thousand down. I’d call it tuition.';
+      $('notice').hidden = $('race-caption').hidden = false;
+      document.body.insertAdjacentHTML('beforeend', '<button id="pg-open">Playground</button>');
+    `,
+  }));
+  await page.goto("/waterfront/");
+  await expect(page.locator("#race-card")).toBeVisible();
+  await fullDriveScreen(page);
+  const hold = await phoneHolder(page), card = page.locator("#race-card"), buttons = card.getByRole("button");
+  for (const screen of [...PHONE_SCREENS, [320, 568, 0, 0, 0, 0], [568, 320, 0, 0, 0, 0], [802, 293, 0, 0, 0, 0], [820, 1180, 24, 0, 20, 0], [1180, 820, 24, 0, 20, 0]] as unknown as PhoneScreen[]) {
+    await hold(screen);
+    const where = `${screen[0]} × ${screen[1]}`;
+    // (with a rival's offer the card has a fourth button; held sideways it stands in the place of the other rematch)
+    for (const offer of [false, true]) {
+      await page.locator("#progress-rematch").evaluate((el: HTMLElement, on) => { el.hidden = !on; }, offer);
+      expect(await misplaced(page, screen, "#race-card", PHONE_CONTROLS + ", #pg-open, #notice, #race-caption")).toEqual([]);
+      const edge = (await card.boundingBox())!;
+      expect(await buttons.count(), where).toBeGreaterThanOrEqual(3);
+      for (const button of await buttons.all()) {
+        const box = (await button.boundingBox())!, name = `${where}: ${await button.textContent()}`;
+        expect(Math.min(box.width, box.height), name).toBeGreaterThanOrEqual(44);
+        expect(box.y + box.height, `${name} is all on the card`).toBeLessThanOrEqual(edge.y + edge.height - 3);
+        expect(await button.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight), `${name} shows its words`).toBe(true);
+      }
+    }
+    // Every line can be reached: the lines scroll under the thumb.
+    const lines = page.locator("#race-card-lines");
+    expect(await lines.evaluate(el => { el.scrollTop = el.scrollHeight; const last = el.lastElementChild!.getBoundingClientRect(), box = el.getBoundingClientRect(); el.scrollTop = 0; return last.bottom <= box.bottom + 1; }), where).toBe(true);
   }
 });
 
@@ -1137,7 +1193,7 @@ test.describe("keyboard and mouse", () => {
 
   test("the Menu names its keys at a computer", async ({ page }) => {
     const menu = await wholeMenu(page);
-    for (const label of ["Get out · F", "Bay FM off · B", "Weather · V", "Sound on · M"]) expect(menu.words).toContain(label);
+    for (const label of ["Get out · F", "Bay FM off · B", "Weather · V", "Sound on · 0"]) expect(menu.words).toContain(label);
     expect(menu.folds).toContain("Controls");
     expect(menu.guide).toEqual(["Driving", "Fares & races", "On foot", "Camera & sound", "Controller", "Controller menu"]);
   });

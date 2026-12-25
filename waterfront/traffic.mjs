@@ -10,8 +10,9 @@ import {
   keepClearOf,
 } from './street-vehicles.mjs';
 import { makeCar } from '../src/sim/car.ts';
-import { meshGroundHeight } from '../src/sim/world.ts';
+import { circleBlockedBand, meshGroundHeight } from '../src/sim/world.ts';
 import { advanceCab, tourInput, DT } from './journey.mjs';
+import { CAR_FREE_EDGES } from './car-free.mjs';
 import { drivingRule } from './intersections.mjs';
 import { makeRoute } from './route.mjs';
 
@@ -504,7 +505,7 @@ export function followingSpeed(car, vehicles, requested = 17, way = null) {
   }
   return limit;
 }
-// Traffic is drawn within 310 m of the player (traffic-view.js) and simulated within ACTIVE_RANGE: past the
+// Traffic is drawn within 328 m of the player (traffic-view.js, DRAWN_M) and simulated within ACTIVE_RANGE: past the
 // drawn range, so a car that joins its street out of sight (RESPAWN_HIDDEN to SPAWN_REACH away) drives into view.
 export const ACTIVE_RANGE = 420;
 export const RESPAWN_HIDDEN = 330;
@@ -517,10 +518,13 @@ export const AWAY_SECONDS = 6;
 // own car in front of it, or a queue that is itself waiting or moving. Two cars each giving way to the
 // other push on after STUCK_PUSH_SECONDS; a car still standing there after STUCK_LEAVE_SECONDS (wedged after
 // a crash, at the end of a dead-end street), or one that has crept about on the spot for STUCK_CREEP_SECONDS,
-// leaves the street and joins a street again out of sight.
+// leaves the street and joins a street again out of sight: but only while the player cannot see it (inSight). In plain
+// view it stands where it is until they look away or have gone by (owner, 2026-12-24: "the cars just disappear").
 export const STUCK_PROGRESS_M = 3;
 export const STUCK_PUSH_SECONDS = 2;
 export const PUSH_SECONDS = 4;
+/** A car that pushes on within this distance of the player does not pass through the car it faced, until it has been stuck this long. */
+export const PUSH_THROUGH_M = 80, PUSH_THROUGH_SECONDS = 12;
 export const STUCK_LEAVE_SECONDS = 8;
 export const STUCK_CREEP_SECONDS = 14;
 /** A junction's box, for keeping it clear: this far each way from where two streets of a car's way meet, and the room a car needs past it. */
@@ -545,8 +549,8 @@ export const BEHIND_M = 150, AHEAD_SPEED = 6;
 export const OWN_GAP_M = 70, CATCH_SPEED = 13, ONE_WAY_SPEED = 9;
 /** The waterfront tour keeps the traffic it was tuned with: this near its line (m) twelve cars at most, joining all round the player. */
 export const TOUR_M = 14;
-/** A driving player sees a car this near in front of them leave the street. */
-export const SEEN_M = 200;
+/** A car no further off than this is seen by its shape alone, whichever way the eye looks: it turns in a moment. */
+export const CLOSE_BY_M = 25;
 const aheadOf = (player, x, z) => (x - player.x) * Math.sin(player.heading) - (z - player.z) * Math.cos(player.heading);
 /** Is (x, z) in front of the player, within 60 degrees of the way they drive? */
 const inFrontOf = (player, x, z) => aheadOf(player, x, z) > 0.5 * Math.hypot(x - player.x, z - player.z);
@@ -607,6 +611,23 @@ export function alsoDead({ exits, into }, dead, edge) {
   for (const node of [edge.a, edge.b]) for (const exit of exits.get(node) ?? []) if (exit.edge === edge) add(exit);
   while (nodes.length) for (const exit of into.get(nodes.pop()) ?? []) if (!leadsOn(exits, exit, dead)) add(exit);
 }
+/**
+ * How far (m) the bodies of two cars reach into each other: 0 when they are clear. `slim`: the share of their width that
+ * counts, so two cars may squeeze by each other mirror to mirror.
+ */
+export function bodyOverlap(a, ma, b, mb, slim = 0.96) {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  if (Math.abs(dx) + Math.abs(dz) > 14) return 0;
+  // (the least overlap along the four sides' directions: separating axes)
+  let least = Infinity;
+  for (const h of [a.heading, a.heading + Math.PI / 2, b.heading, b.heading + Math.PI / 2]) {
+    const x = Math.sin(h), z = -Math.cos(h);
+    const reach = (c, m) => Math.abs(Math.sin(c.heading) * x - Math.cos(c.heading) * z) * m.lengthM / 2 + Math.abs(Math.cos(c.heading) * x + Math.sin(c.heading) * z) * slim * m.totalWidthM / 2;
+    least = Math.min(least, reach(a, ma) + reach(b, mb) - Math.abs(dx * x + dz * z));
+    if (least <= 0) return 0;
+  }
+  return least;
+}
 const hash = (n) => { let h = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); return (h ^ (h >>> 16)) >>> 0; };
 
 /** `ambientCars`: how many cars to keep round the player (off the tour and out of a race). Each one drawn costs the graphics chip: a phone keeps the default. */
@@ -616,7 +637,8 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   const streets = streetExits(roads), { exits, byId, nodes } = streets;
   // Streets a car could not get along (something stands in the road there: learned when a car is stuck with
   // nothing ahead of it), and with them every exit that leads nowhere. No car is sent that way again.
-  const blocked = new Set();
+  // The car-free streets count as such from the start (car-free.mjs): cars still cross them where an open street does.
+  const blocked = new Set(CAR_FREE_EDGES);
   const dead = deadExits(exits, blocked);
   // (what scene() was told: something goes on in the road there, and the traffic stops short of it)
   const scenes = [];
@@ -745,8 +767,19 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   // Does the player drive, with the street to themself? Then cars join ahead of them. And how many are kept (set at every update).
   let driving = false, kept = ambientCars;
   const met = (player, c) => driving && aheadOf(player, c.x, c.z) < -BEHIND_M;
-  // (in front of a player who drives up to it: a stuck car leaves once they are by, not under their eyes)
-  const inView = (player, c) => driving && inFrontOf(player, c.x, c.z) && Math.hypot(c.x - player.x, c.z - player.z) < SEEN_M;
+  // Can the player see a car at `c`? `view`: the camera, { x, z, fx, fz } (without one: the player, looking the way they
+  // face). Within the drawn range, in a wide view (75 degrees each side) and with no house or hill between.
+  function inSight(player, c, view) {
+    const x = view?.x ?? player.x, z = view?.z ?? player.z, dx = c.x - x, dz = c.z - z, d = Math.hypot(dx, dz);
+    if (d < CLOSE_BY_M) return true;
+    if (d > RESPAWN_HIDDEN || dx * (view?.fx ?? Math.sin(player.heading)) + dz * (view?.fz ?? -Math.cos(player.heading)) < 0.26 * d) return false;
+    const eye = meshGroundHeight(world, x, z) + 2.6, roof = meshGroundHeight(world, c.x, c.z) + 1.4;
+    for (let s = 3; s < d - 3; s += 2) {
+      const k = s / d, px = x + dx * k, pz = z + dz * k, y = eye + (roof - eye) * k;
+      if (meshGroundHeight(world, px, pz) > y || circleBlockedBand(world, px, pz, 0.05, y, y + 0.1)) return false;
+    }
+    return true;
+  }
   // A point of the car's first streets just past the drawn range, on the player's upstream side.
   function upstream(v, player) {
     const { path } = v.origin, near = path.nearest(player.x, player.z);
@@ -895,9 +928,11 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   }
   // `others`: more cars it gives way to as to the player (a race's cars: race/race-traffic.mjs).
   // `people(point)`: the people near a point (circles with `person`); a car coasting from a hit stops short of them.
-  function update(contacts, player, tick = 0, pedestrians = [], others = [], people = () => []) {
+  // `view`: where the camera is and which way it looks ({ x, z, fx, fz }): no car leaves the street before its eyes.
+  function update(contacts, player, tick = 0, pedestrians = [], others = [], people = () => [], view = null) {
     // (a race, which gives its cars as `others` or has put cars off the map, and the waterfront tour keep the traffic they
     // were tuned with: twelve cars at most, all round the player)
+    lastSeen = { player, view };
     const tuned = others.length > 0 || vehicles.some((v) => !v.taken && !v.gone && offMap(v)) || route.nearest(player.x, player.z).dist <= TOUR_M;
     kept = tuned ? Math.min(ambientCars, AMBIENT_CARS) : ambientCars;
     driving = !tuned && player.speed > AHEAD_SPEED;
@@ -1009,11 +1044,25 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
       }
       v.braking = inputs.brake > 0.12;
       v.state = advanceCab(world, c, inputs, v.hitTime ? keepClearOf(people(c)) : [], [], 1, v.model.dimensions);
+      // It never drives into another car's body: in a bend the car ahead of it in the queue is not in front of its nose
+      // (owner's picture, Great Hwy, 2026-12-24: two cars inside each other). One that pushes on out of a deadlock may, but
+      // close to the player only as the last way out.
+      if (!v.hitTime && !(v.push > 0 && (v.stuck > PUSH_THROUGH_SECONDS || Math.hypot(c.x - player.x, c.z - player.z) > PUSH_THROUGH_M))) {
+        const o = vehicles.find((other) => other !== v && other.active && !other.taken
+          && bodyOverlap(v.state, v.model, other.state, other.model) > bodyOverlap(c, v.model, other.state, other.model) + 1e-6);
+        if (o) {
+          v.state = { ...c, speed: 0, lateral: 0, yawRate: 0 };
+          v.giving = v.braking = true;
+          v.blocker = o;
+          if (queued(v)) wait ??= 'queue';
+        }
+      }
       v.wait = wait;
       if (wait || Math.hypot(v.state.x - v.anchor.x, v.state.z - v.anchor.z) > STUCK_PROGRESS_M) {
         v.stuck = 0;
         v.anchor = { x: v.state.x, z: v.state.z };
-      } else if ((v.stuck += DT) >= (Math.abs(v.state.speed) < 0.3 ? STUCK_LEAVE_SECONDS : STUCK_CREEP_SECONDS) && !v.lent && !inView(player, v.state)) {
+      } else if ((v.stuck += DT) >= (Math.abs(v.state.speed) < 0.3 ? STUCK_LEAVE_SECONDS : STUCK_CREEP_SECONDS)
+        && !v.lent && (tick + v.index * 7) % 15 === 0 && !inSight(player, v.state, view)) {
         // (nothing ahead of it and not knocked there: the street itself is blocked, or ends)
         if (!v.blocker && v.sinceHit > 30) avoid(v.path.street(pos.s).id);
         if (v.path === v.origin.path) v.origin.bad = true;
@@ -1069,6 +1118,14 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   }
   /** Something goes on in the road at these points ([{ x, z }], none: it is over): the traffic stops short of them, as for people. */
   function scene(points) { scenes.splice(0, scenes.length, ...points.map(({ x, z }) => ({ x, z, heading: 0, pace: 0 }))); }
+  // For the parts of the game that take a car off the street or put it back (a race's closed course).
+  let lastSeen = null;
+  /** Could the player see a car at `c` ({ x, z }), as of the last update? */
+  const seenAt = (c) => Boolean(lastSeen) && inSight(lastSeen.player, c, lastSeen.view);
+  /** Put cars back where they were ([car, state] pairs); one the player would see appear joins a street out of sight instead. */
+  function putBack(pairs) {
+    for (const [v, c] of pairs) if (!v.taken) { if (seenAt(c)) leave(v); else v.state = c; }
+  }
   reset();
-  return { vehicles, reset, nearby, update, lend, giveBack, scene, streets, wayAt };
+  return { vehicles, reset, nearby, update, lend, giveBack, scene, streets, wayAt, seenAt, putBack };
 }

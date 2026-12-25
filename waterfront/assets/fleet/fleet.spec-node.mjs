@@ -1,3 +1,4 @@
+import { BOARDS_M } from '../../car-finish/car-number.mjs'; // (the file holds the boards; most wagons hide them)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -19,7 +20,7 @@ for (const spec of [...streetVehicles, ...electricVehicles]) test(`${spec.id}: e
   const root=gltf.scene.getObjectByName(spec.id);
   assert.equal(root.userData.authored,true);
   const b=new T.Box3().setFromObject(root);
-  assert.ok(Math.abs(b.min.y)<.002 && Math.abs(b.max.y-spec.heightM)<.01);
+  assert.ok(Math.abs(b.min.y)<.002 && Math.abs(b.max.y-spec.heightM-(spec.id==='surf-wagon'?BOARDS_M:0))<.01);
   assert.ok(Math.abs(b.max.x-b.min.x-spec.totalWidthM)<.085);
   assert.ok(b.max.z-b.min.z<=spec.lengthM+.001 && b.max.z-b.min.z>spec.lengthM-.022);
   let triangles=0;
