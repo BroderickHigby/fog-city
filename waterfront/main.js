@@ -125,6 +125,7 @@ import { aquaticParkStart } from './aquatic-park/spawns.mjs';
 import { createPresidioSite, curbRoads, REPLACED_BUILDINGS as presidioReplacements } from './presidio-frontages/site.mjs';
 import { createPresidioFrontagesView } from './presidio-frontages/view.js';
 import { wharfHeight } from './fishermans-wharf/sites.mjs';
+import { createYard, yardParkedCars } from './marina-landmarks/fort-mason-yard.mjs';
 import { addBerths } from './pier39/berths.js';
 import { createPier39 } from './pier39/site.js';
 import { attachPier39Night } from './pier39-night/index.js';
@@ -684,11 +685,12 @@ async function start() {
     start: params.has('perf') ? params.get('cableAt') : null });
   const westBluff=createWestBluff(scene,ground);
   // Tires, walking and water checks must agree wherever the pier decks overlap.
+  const fortMasonYard = createYard(terrainGround);
   const northPierHeight = (x,z) =>
     pier19ArchFloor(x,z,terrainGround) ?? pier19Floor(x,z,terrainGround) ??
     gableFloor(x,z,terrainGround) ?? pier17Floor(x,z,terrainGround) ??
     northApronFloor(x,z,terrainGround) ?? gateFloor(x,z,terrainGround) ??
-    pierFifteenFloor(x,z) ?? northFloor(x,z);
+    pierFifteenFloor(x,z) ?? northFloor(x,z) ?? fortMasonYard.edge(x,z);
   const tireHeight = (x, z) => {
     const apron = forecourt.tireHeight(x, z);
     if (apron != null) return apron;
@@ -723,7 +725,7 @@ async function start() {
   const cityLamps = params.get('cityLamps') === '0' ? null : createCityLamps(scene, { roads, world, ground, fixtures: street.lampFixtures,
     surface: (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z), model: street.mastParts(), districts: params.get('wires') === '0' ? null : districts, low, shadows: !low });
   street.setCityLamps(cityLamps);
-  parked.cars.push(...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landingParkedCars(southWaterfront.deckHeight));
+  parked.cars.push(...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landingParkedCars(southWaterfront.deckHeight), ...yardParkedCars(terrainGround));
   parked.cars.push(...steinerParkedCars(world)); // alamo-square: parked cars on Steiner at Postcard Row
   parked.cars.push(...lombardQueueCars(world)); // lombard: the queue at Hyde waiting to drive down the bends
   // Sports cars: one of each parks near the Marina Boulevard start. The Embarcadero has no street
@@ -1075,7 +1077,7 @@ async function start() {
     if (bathsDeck!=null) return bathsDeck;
     const diningFloor=restaurantFloor(x,z);
     if (diningFloor!==null && Math.abs(feetY-diningFloor)<1.5) return diningFloor;
-    const raised=northPierHeight(x,z) ?? pierFloor(x,z) ?? westBluff.deckAt(x,z) ?? skyStarBoarding.footHeight(x,z) ?? shoreSurface(x,z)?.y ?? clubFootHeight(x,z)
+    const raised=fortMasonYard.top(x,z) ?? northPierHeight(x,z) ?? pierFloor(x,z) ?? westBluff.deckAt(x,z) ?? skyStarBoarding.footHeight(x,z) ?? shoreSurface(x,z)?.y ?? clubFootHeight(x,z)
       ?? museumFootHeight(x,z) ?? southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z)
       ?? pier39.shopFloor(x,z) ?? pier39.platformHeight(x,z) ?? wharfHeight(x,z);
     const floor=footPavement.height(x,z,feetY);

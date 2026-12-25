@@ -39,8 +39,7 @@ export function frame(origin, axis) {
 
 /**
  * Pier sheds. Corners are the DataSF footprint (nw, ne, se, sw). `apron` widens the pier deck
- * beyond the shed walls [west, east, north] as measured on the photo. `southMax` stops Pier 1's
- * deck short of Building A's lean-to. Heights are metres above
+ * beyond the shed walls [west, east, north] as measured on the photo. Heights are metres above
  * the pier deck: wall top (eave), gable ridge and the roof monitor that runs along the ridge.
  * Bays are the report's counts per elevation. Pier 1's north roof carries the disused radar mast
  * the report mentions.
@@ -52,7 +51,7 @@ export const PIER_SHEDS = Object.freeze([
     apron: [3, 9, 6.5], eave: 9.2, ridge: 11.6, monitor: 13.4, monitorWidth: 3.2,
     monitorRuns: [[0.06, 0.32], [0.38, 0.64], [0.7, 0.95]],
     bays: { side: 23, south: 3, north: 3 }, southStories: 2, sideDoors: 'alternate', westDoors: false,
-    radar: true, southMax: 7, replaces: ['201006.0001021'],
+    radar: true, replaces: ['201006.0001021'],
   },
   {
     id: 'pier-2', building: 319, built: 1911, name: 'Herbst Pavilion and Cowell Theater',

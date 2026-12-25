@@ -23,6 +23,7 @@ import { createPavementMask } from '../../src/render/pavement.ts';
 import { roadHalfWidth, sidewalkWidth } from '../../src/render/roads.ts';
 import { cellKey } from '../../src/sim/world.ts';
 import { plazaAreas } from '../embarcadero/terminal-plaza.mjs';
+import { YARD } from '../marina-landmarks/fort-mason-yard.mjs';
 import { SUTRO_GROUND_GLSL, sutroGroundUniforms } from '../golden-gate-set/ground.js'; // Sutro Tower's hill, Mount Sutro, Twin Peaks
 
 /** Vertices this close to sea level are beach or shore: left alone. */
@@ -67,6 +68,7 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
     if (r) roadMask.addPolygon([[node.x - r, node.z - r], [node.x + r, node.z - r], [node.x + r, node.z + r], [node.x - r, node.z + r]]);
   }
   for (const area of plazaAreas) if (area.kind !== 'turf' && area.kind !== 'planting') roadMask.addPolygon(area.ring);
+  roadMask.addPolygon(YARD);
 
   /** Building footprints round a box, from the world's 50 m building index. */
   function footprintMask(x0, z0, x1, z1) {

@@ -340,6 +340,25 @@ export function createMaterials() {
       float grassPatch = terrainNoise(p * 0.29), fine = terrainNoise(p * 5.2);
       diffuseColor.rgb *= 0.85 + 0.24 * grassPatch + 0.11 * fine;
     `),
+    // Parking lots: paving lanes, worn and dark patches, and the stone of the mix close by.
+    asphalt: terrainCover('asphalt', `
+      vec2 p = mod(terrainPoint.xz, 2048.0);
+      float px = length(fwidth(p));
+      float broad = terrainNoise(p * 0.07), patchy = terrainNoise(p * 0.41 + 17.0), mottle = terrainNoise(p * 2.3);
+      vec2 q = mat2(0.819, 0.574, -0.574, 0.819) * p, r = mat2(0.454, -0.891, 0.891, 0.454) * p;
+      float stone = terrainNoise(q * 43.0) * 0.5 + terrainNoise(r * 79.0) * 0.5 - 0.5;
+      // Lanes of the paver, 3.6 m wide along the seawall, each a little different, with a tar seam between.
+      float across = dot(p, vec2(0.1625, 0.9867)) / 3.6 + (broad - 0.5) * 0.05;
+      float lane = terrainHash(vec2(floor(across), 3.0)) - 0.5;
+      float seam = 1.0 - smoothstep(0.0, 0.012 + px * 0.28, abs(fract(across) - 0.5) - 0.488 + 0.012);
+      seam = (1.0 - seam) * (1.0 - smoothstep(0.03, 0.16, px)) * smoothstep(0.35, 0.6, patchy);
+      // Thin cracks where the paving is old.
+      float line = abs(terrainNoise(p * 0.55 + mottle * 0.35) - 0.5);
+      float crack = (1.0 - smoothstep(0.002, 0.005 + px * 0.4, line)) * smoothstep(0.52, 0.72, broad) * (1.0 - smoothstep(0.02, 0.10, px));
+      float tone = 0.86 + 0.22 * broad + 0.16 * (patchy - 0.5) + 0.07 * (mottle - 0.5) + 0.09 * lane;
+      tone += stone * 0.4 * (1.0 - smoothstep(0.004, 0.022, px));
+      diffuseColor.rgb *= tone * (1.0 - 0.42 * seam) * (1.0 - 0.5 * crack);
+    `),
     // Paint on ground covers.
     paint: std('paint', { roughness: 0.7, metalness: 0, envMapIntensity: 0.35, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }),
     // Chain-link fence fabric: see-through mesh drawn as faint panels.
