@@ -128,7 +128,7 @@ import { createPresidioSite, curbRoads, REPLACED_BUILDINGS as presidioReplacemen
 import { createPresidioFrontagesView } from './presidio-frontages/view.js';
 import { wharfHeight } from './fishermans-wharf/sites.mjs';
 import { addBerths } from './pier39/berths.js';
-import { createPier39 } from './pier39/site.js';
+import { createPier39, plantedBedTop } from './pier39/site.js';
 import { attachPier39Night } from './pier39-night/index.js';
 import { pier39Garage } from './pier39-garage/index.js';
 import { startProgress } from './progress/index.js';
@@ -723,7 +723,8 @@ async function start() {
   // What the objects of the survey stand on: the drawn sidewalk or junction, else the ground.
   const junctionTop = createJunctionTop(markings.junctions, terrainGround);
   const islandTop = medianTop(terrainGround), quayTop = harborTop(harborGrade);
-  const paving = createPaving([drawnCurbTop, forecourt.height, curbs.stream.plannedStoneTop, junctionTop, islandTop, quayTop]);
+  const bedTop = plantedBedTop(terrainGround), presidioFill = stoneTop(presidio.curbFill);
+  const paving = createPaving([drawnCurbTop, forecourt.height, curbs.stream.plannedStoneTop, junctionTop, islandTop, quayTop, bedTop, presidioFill]);
   const standing = (x, z) => paving(x, z) ?? terrainGround(x, z);
   const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads, knocks, standing, (x, z) => junctionTop(x, z) !== null));
   const cityLamps = params.get('cityLamps') === '0' ? null : createCityLamps(scene, { roads, world, ground, fixtures: street.lampFixtures,
@@ -810,7 +811,7 @@ async function start() {
   markLoad('streets');
   introMenu.status('Loading the starting block…');
   // (street-life plants 900 m around at once, again every 150 m: only the sidewalks that are there already count)
-  const standingNow = (x, z) => curbTop(x, z) ?? forecourt.height(x, z) ?? curbs.stream.stoneTop(x, z) ?? islandTop(x, z) ?? quayTop(x, z) ?? terrainGround(x, z);
+  const standingNow = (x, z) => curbTop(x, z) ?? forecourt.height(x, z) ?? curbs.stream.stoneTop(x, z) ?? islandTop(x, z) ?? quayTop(x, z) ?? bedTop(x, z) ?? terrainGround(x, z);
   const cityLoad = createCity(scene, startupFocus, terrainGround, {
     standing, standingNow,
     rendererName,

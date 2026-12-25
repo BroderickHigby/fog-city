@@ -8,6 +8,7 @@ import { createNeighborhoodCurbs } from '../neighborhood-curbs.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
 import { medianBlocks, medianTop } from '../marina-boulevard/median.mjs';
 import { gradeHarborWorld, harborSurfaces } from '../harbor-grade/grade.mjs';
+import { plantedBedTop } from '../pier39/site.js';
 import { createJunctionTop, createPaving, harborTop } from './paving-height.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url)), file = (n) => JSON.parse(read(n + '.json'));
@@ -79,4 +80,10 @@ test('two hydrants beside Marina Boulevard stand on the harbor\'s sidewalk, and 
     assert(top(x, z) !== null && lift > 0.3 && lift < 0.5, `${x}, ${z}: ${lift.toFixed(2)} m`);
   }
   assert.equal(top(-4430, -1115), null);
+});
+
+test('a tree in the planted beds at Pier 39 stands on the bed, and the lane beside it has none', () => {
+  const top = plantedBedTop(() => 1);
+  for (const [x, z] of [[-1491.7, -1402.5], [-1499.1, -1412.3], [-1511.5, -1445]]) assert.equal(top(x, z), 1.21);
+  assert.equal(top(-1470, -1418), null);
 });
