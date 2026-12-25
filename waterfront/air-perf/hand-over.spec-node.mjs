@@ -26,11 +26,10 @@ test('a better model is out of sight until it is ready, and the old one stays un
   assert.equal(full.visible, false);
   await ticks();
   assert.equal(full.visible, true); // (no programs to wait for here)
-  phase.leftOut.add(part); phase.leftOut.picture();
-  phase.leftOut.add(part); phase.leftOut.picture();
+  for (let i = 0; i < 2; i++) { phase.leftOut.asked(part); phase.leftOut.add(part); phase.leftOut.picture(); }
   await ticks();
   assert.deepEqual(left, []); assert.equal(gone, false);
-  phase.leftOut.picture();
+  phase.leftOut.asked(part); phase.leftOut.picture();
   await done;
   assert.deepEqual(left, ['stand-in']);
 });

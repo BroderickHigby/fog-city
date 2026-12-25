@@ -76,6 +76,9 @@ test('an object being prepared passes the view test from behind the camera, othe
   assert.equal(view.intersectsObject(behind), false);
 });
 
+/** A picture that asks for these objects and cannot draw the ones that are `late`. */
+const picture = (out, asked, late = []) => { for (const o of [...asked, ...late]) out.asked(o); for (const o of late) out.add(o); out.picture(); };
+
 test('what the gates left out of a picture is known until the next picture', () => {
   const out = createLeftOut(), a = box(0, 20), b = box(5, 20);
   assert.equal(out.size, 0);
@@ -122,40 +125,54 @@ test('nobody misses a better version while the old one still stands there', () =
   out.add(wall); out.picture();
   assert.equal(out.lacks(camera), true);
   out.whenDrawn([better], () => left.push('old'));
-  out.add(wall); out.picture();
+  picture(out, [], [wall]);
   assert.equal(out.lacks(camera), false);
-  out.picture();
+  picture(out, [wall]);
   assert.deepEqual(left, ['old']);
-  out.add(wall); out.picture();
+  picture(out, [], [wall]);
   assert.equal(out.lacks(camera), true); // (nothing stands in for it any more)
 });
 
-test('a model leaves only once two pictures had all of its better version', () => {
+test('a model leaves only once two pictures showed its better version and the last one had all of it', () => {
   const out = createLeftOut(), better = new T.Group(), part = box(0, 20), other = box(9, 20), left = [];
   better.add(new T.Group().add(part));
   out.whenDrawn([better], () => left.push('old'));
-  out.add(part); out.picture();
-  out.add(part); out.picture();
+  picture(out, [], [part]);
+  picture(out, [], [part]);
   assert.deepEqual(left, []); // (a part of it waits for its program)
-  out.add(other); out.picture(); // (something else is left out: no reason to wait)
+  picture(out, [part], [other]); // (something else is left out: no reason to wait)
   assert.deepEqual(left, ['old']);
-  out.picture();
+  picture(out, [part]);
   assert.deepEqual(left, ['old']);
   out.whenDrawn([better], () => left.push('at once'));
-  out.picture();
+  picture(out, [part]);
   assert.deepEqual(left, ['old']); // (the first picture may have been drawn before the better version came)
-  out.picture();
+  picture(out, [part]);
   assert.deepEqual(left, ['old', 'at once']);
 });
 
-test('a model does not stay for ever, and one that leaves may bring the next', () => {
+test('a model that nobody looks at stays until its better version was seen', () => {
+  let t = 0;
+  const out = createLeftOut({ now: () => t }), better = new T.Group(), part = box(0, 20), other = box(9, 20), left = [];
+  better.add(part);
+  out.whenDrawn([better], () => left.push('old'));
+  for (let i = 0; i < 9; i++) { t += HAND_OVER_MS; picture(out, [other]); }
+  assert.deepEqual(left, []); // (its programs were never drawn: a gap would show when the player turns round)
+  picture(out, [], [part]);
+  picture(out, [], [part]);
+  assert.deepEqual(left, []);
+  picture(out, [part]);
+  assert.deepEqual(left, ['old']);
+});
+
+test('a model in view does not stay for ever, and one that leaves may bring the next', () => {
   let t = 0;
   const out = createLeftOut({ now: () => t }), part = box(0, 20), left = [];
   out.whenDrawn([part], () => { left.push('first'); out.whenDrawn([part], () => left.push('second')); });
-  for (let i = 0; i < 9; i++) { t += 100; out.add(part); out.picture(); }
+  for (let i = 0; i < 9; i++) { t += 100; picture(out, [], [part]); }
   assert.deepEqual(left, []);
-  t += HAND_OVER_MS; out.add(part); out.picture();
+  t += HAND_OVER_MS; picture(out, [], [part]);
   assert.deepEqual(left, ['first']);
-  out.picture(); out.picture();
+  picture(out, [part]); picture(out, [part]);
   assert.deepEqual(left, ['first', 'second']);
 });

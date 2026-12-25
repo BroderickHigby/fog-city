@@ -25,8 +25,9 @@ export const MAX_OPEN = 12, NEW_PER_FRAME = 2;
 export const SHAPE_BYTES = 600_000;
 /** An object that is not ready after this many frames gives its place back, and is tried again later. */
 export const GIVE_UP_FRAMES = 240;
-/** What is there gives way to its better version after this long in any case. */
-export const HAND_OVER_MS = 5000;
+/** What is there gives way to its better version after this long in view in any case (a program that never gets ready). On a
+ *  first visit the walls of the Ferry Building took 11 s: their first draws come after everything that is missing. */
+export const HAND_OVER_MS = 60_000;
 /** An object the renderer does not even ask for (no instances, another layer) gives its place back after this many. */
 export const UNASKED_FRAMES = 4;
 
@@ -136,7 +137,7 @@ export function isMissed(object, camera) {
  * its better version is left out.
  */
 export function createLeftOut({ now: clock = () => performance.now() } = {}) {
-  let now = new Set(), last = new Set(), waits = [];
+  let now = new Set(), last = new Set(), waits = []; // (of a wait: seen = a part of it is in the picture that is being drawn)
   const isIn = (object, root) => { for (let o = object; o; o = o.parent) if (o === root) return true; return false; };
   /** Was a part of this model left out? */
   const of = (root) => { for (const o of last) if (isIn(o, root)) return true; return false; };
@@ -145,6 +146,8 @@ export function createLeftOut({ now: clock = () => performance.now() } = {}) {
   return {
     of,
     add(object) { now.add(object); },
+    /** This picture asks for the object, whether it can be drawn or not. */
+    asked(object) { for (const w of waits) w.seen ||= w.roots.some((root) => isIn(object, root)); },
     get size() { return last.size; },
     /** The parts themselves, for tests. */
     parts: () => [...last],
@@ -153,11 +156,16 @@ export function createLeftOut({ now: clock = () => performance.now() } = {}) {
     /** A picture was drawn: the answers are about it from now on. */
     picture() {
       [last, now] = [now, last]; now.clear();
-      const done = waits.filter((w) => ++w.pictures > 1 && (clock() - w.since > HAND_OVER_MS || !w.roots.some(of)));
+      const done = waits.filter((w) => {
+        // (out of the view both stay: its programs would be drawn for the first time when the player looks there)
+        if (!w.seen) return false;
+        w.seen = false; w.since ??= clock();
+        return ++w.pictures > 1 && (clock() - w.since > HAND_OVER_MS || !w.roots.some(of));
+      });
       if (done.length) { waits = waits.filter((w) => !done.includes(w)); for (const w of done) w.leave(); }
     },
-    /** A better version is in the scene: `leave` (it takes the old one away) runs once two pictures were drawn and the last one had all of it. */
-    whenDrawn(roots, leave) { waits.push({ roots, leave, pictures: 0, since: clock() }); },
+    /** A better version is in the scene: `leave` (it takes the old one away) runs once two pictures showed it and the last one had all of it. */
+    whenDrawn(roots, leave) { waits.push({ roots, leave, pictures: 0, since: null, seen: false }); },
   };
 }
 
@@ -184,8 +192,10 @@ export function installLookAroundDraws({ renderer, enabled = true }) {
           picker?.asked(object);
         }
         through = false;
+        const seen = sc !== null && cam === phase.view?.camera;
+        if (seen) leftOut.asked(object);
         const out = outer.call(this, cam, sc, geometry, material, object, group);
-        if (!through && sc !== null && cam === phase.view?.camera) leftOut.add(object);
+        if (!through && seen) leftOut.add(object);
         return out;
       };
       if (!picker) return;
