@@ -21,7 +21,7 @@ import { waitForSurfaceMaps } from '../air-perf/texture-gate.js';
 import { createPavementMask } from '../../src/render/pavement.ts';
 import { roadHalfWidth, sidewalkWidth } from '../../src/render/roads.ts';
 import { cellKey } from '../../src/sim/world.ts';
-import { createVerge, QUAY, VERGE_FRAGMENT, VERGE_VERTEX } from './verge.mjs';
+import { createVerge, BANK_EDGE, QUAY, VERGE_FRAGMENT, VERGE_VERTEX } from './verge.mjs';
 import { plazaAreas } from '../embarcadero/terminal-plaza.mjs';
 import { LAWN_OLIVE_GLSL } from '../landscape/lawn-olive.mjs';
 import { OCEAN_BEACH_GLSL } from '../ocean-beach/ground.mjs';
@@ -120,7 +120,20 @@ export function createGroundCover({ roads = null, cells = null, grassToWalk = tr
       if (i % 1500 === 1497) yield;
     }
     const building = feet ? (x, z) => feet.contains(x, z) : () => false;
-    const bank = (i) => grassToWalk && verge.bank(_v.x, _v.z, slope[i * 3] / (slope[i * 3 + 1] || 1), slope[i * 3 + 2] / (slope[i * 3 + 1] || 1), building);
+    // Banks: 1 = steep, 2 = the foot or the top of one, 3 = such a point beside a steep one.
+    const banks = new Uint8Array(grassToWalk ? pos.count : 0), bank = (i) => (banks[i] & 1) === 1;
+    for (let i = 0; i < banks.length; i++) {
+      const y = slope[i * 3 + 1] || 1, sx = slope[i * 3] / y, sz = slope[i * 3 + 2] / y;
+      if (i % 500 === 499) yield;
+      if (sx * sx + sz * sz < BANK_EDGE ** 2) continue;
+      _v.fromBufferAttribute(pos, i).applyMatrix4(matrixWorld);
+      banks[i] = verge.bank(_v.x, _v.z, sx, sz, building) ? 1 : verge.bank(_v.x, _v.z, sx, sz, building, true) ? 2 : 0;
+    }
+    const steep = banks.slice();
+    if (banks.length) for (let i = 0; i + 2 < count; i += 3) {
+      const t = [i, i + 1, i + 2].map((k) => (index ? index.getX(k) : k));
+      if (t.some((k) => steep[k] === 1)) for (const k of t) if (steep[k] === 2) banks[k] = 3;
+    }
     let n = 0;
     for (let i = 0; i < pos.count; i++) {
       if (i % 1000 === 999) yield;

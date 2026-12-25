@@ -124,5 +124,6 @@ test('a steep bank beside a street is green up to the house on it; a level front
   assert.ok(verge.bank(30, 16, 0, 0.5, house), 'the ground rises from the street');
   assert.ok(!verge.bank(30, 16, 0, 0.1, house), 'a level front');
   assert.ok(!verge.bank(30, 16, 0.5, 0, house), 'the slope of the street itself');
+  assert.ok(verge.bank(30, 16, 0.15, 0, house, true), 'its foot, whichever way it falls');
   assert.ok(!verge.bank(30, 20, 0, 0.5, (x, z) => z > 10 && z < 17), 'a house between it and the street');
 });

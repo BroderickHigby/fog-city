@@ -7,6 +7,8 @@
 // shader finds the back of the sidewalk itself and ends the grass there. The ground's own colors stay as they
 // are: without the two numbers nothing changes (?verge=0).
 const CELL = 40, REACH = 14, FRONT_M = 13.5, BANK = 0.3;
+/** The foot and the top of a bank are less steep: they count beside a point that is a bank. */
+export const BANK_EDGE = 0.12;
 
 /**
  * Fisherman's Wharf and Pier 39: from the middle of Jefferson Street and The Embarcadero out to the water the
@@ -44,14 +46,14 @@ export function createVerge() {
     },
     /**
      * Whether a point lies on a bank: ground that rises or falls steeply away from the street (slope sx, sz), with
-     * no house between it and the street. Nobody paves a bank, so it is green up to the house behind it.
+     * no house between it and the street. `edge`: its foot or top, less steep, whichever way it falls. Nobody paves a bank, so it is green up to the house behind it.
      */
-    bank(x, z, sx, sz, building) {
-      if (sx * sx + sz * sz < BANK ** 2) return false;
+    bank(x, z, sx, sz, building, edge = false) {
+      if (sx * sx + sz * sz < (edge ? BANK_EDGE : BANK) ** 2) return false;
       const d = verge.distance(x, z);
       if (d >= REACH) return true;
       const nx = verge.distance(x + 1, z) - verge.distance(x - 1, z), nz = verge.distance(x, z + 1) - verge.distance(x, z - 1), l = Math.hypot(nx, nz);
-      if (l < 0.5 || Math.abs(sx * nx + sz * nz) / l < BANK) return false;
+      if (l < 0.5 || (!edge && Math.abs(sx * nx + sz * nz) / l < BANK)) return false;
       for (let m = 3; m < Math.max(4, d); m += 3) if (building(x - nx / l * m, z - nz / l * m)) return false;
       return true;
     },
