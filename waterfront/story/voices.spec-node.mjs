@@ -3,7 +3,8 @@ import test from 'node:test';
 import { CHAPTERS } from './story.mjs';
 import { CHAPTER_LINES, EVENT_LINES, STORY_VOICE_LINES, VOICES } from './voice-lines.mjs';
 import { createDeeds, createStoryVoices, TIMES } from './voices.mjs';
-import { attachStoryVoices, riderOf } from './voices.js';
+import { attachStoryVoices } from './voices.js';
+import { riderOf } from '../voices/riders.mjs';
 
 const LINE_S = 6;
 const store = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; };
@@ -134,5 +135,19 @@ test('a long mission is not silent: a light word after a while, nothing of the s
     phase.now = 'live'; play(120);
     assert.ok(said.length >= 2, String(said)); assert.ok(said.every((id) => STORY_VOICE_LINES.find((l) => l.id === id).when === 'free'), String(said));
     state.mission = false; play(60); assert.ok(said.some((id) => STORY_VOICE_LINES.find((l) => l.id === id).when === 'story'), 'the story goes on after it');
+    // (where the people of the mission speak themselves, nobody else has a word)
+    said.length = 0; state.mission = true; globalThis.__fogMissions.speaks = () => true; play(120); assert.deepEqual(said, []);
+  } finally { delete globalThis.__fogStoryVoices; delete globalThis.__fogMissions; }
+});
+
+test('Robot night: nobody tells jokes or the story while the robots come, and in the morning it goes on', () => {
+  const said = []; let dark = true;
+  globalThis.__fogStoryVoices = { say: (id) => { said.push(id); return true; }, has: () => true, speaking: () => false };
+  globalThis.__fogMissions = { phase: () => null, live: () => null, nextChapter: () => 'robot-night' };
+  try {
+    const voices = attachStoryVoices({ night: { on: () => dark } }), state = { driving: true, menu: false, map: false, racing: false, run: null, mission: false, paid: false, fare: null };
+    const play = (seconds) => { for (let i = 0; i < seconds * 60; i++) voices.frame({ state, g: { car: { speed: 20, grounded: true, hits: 0 } }, ticks: 1 }); };
+    play(190); assert.deepEqual(said, []);
+    dark = false; play(60); assert.ok(said.length >= 1);
   } finally { delete globalThis.__fogStoryVoices; delete globalThis.__fogMissions; }
 });

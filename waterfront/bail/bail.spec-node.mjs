@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CAR } from '../../src/sim/car.ts';
-import { BODY, J, len, sub } from './points.mjs';
+import { BODY, J, dot, len, mix, sub } from './points.mjs';
 import { gapTo } from './things.mjs';
 import { EXIT_S, RISE_S, SHAPES, doorOut, middle, pull, trunkOf, wayOutPose } from './moves.mjs';
 import { BAIL, ROLL, beside, createDive, emptyInput, exitKind, pose, rollOn, throwWay, thrownOut, velocityOf, wayOut } from './bail.mjs';
@@ -147,9 +147,28 @@ test('from the seat to standing the body never jumps, and it rolls over at least
     assert.ok(Math.abs(over) > Math.PI * (mph > 20 ? 2 : 1), mph + ' mph rolls ' + (over / Math.PI / 2).toFixed(2) + ' times');
   }
 });
+test('a falling body is no stiff board: small as it rolls, and in every half second a knee or a hip bends or stretches', () => {
+  const angle = (a, b, c) => { const u = sub(a, b), v = sub(c, b); return Math.acos(dot(u, v) / len(u) / len(v)) * 57.3; };
+  for (const mph of [15, 30, 60, 90]) for (const spin of [0.6, -0.8, 0.2, -0.3]) for (const slope of [0, 0.25, -0.2]) {
+    const dive = createDive(car(mph / 2.237), street([], { height: (x, z) => z * slope }), { spin }), bent = [], long = [], name = `${mph} mph, spin ${spin}, slope ${slope}`;
+    play(dive, () => {
+      if (dive.phase !== 'fall' || dive.at().speed < 1.6) return;
+      const P = dive.joints(), at = (n) => P[J[n]];
+      bent.push([angle(at('shL'), at('hipL'), at('knL')), angle(at('shR'), at('hipR'), at('knR')), angle(at('hipL'), at('knL'), at('anL')), angle(at('hipR'), at('knR'), at('anR'))]);
+      long.push(len(sub(mix(at('anL'), at('anR'), 0.5), at('crown'))));
+    });
+    for (let i = 0; i + 30 <= bent.length; i++) {
+      const half = bent.slice(i, i + 30), most = Math.max(...[0, 1, 2, 3].map((k) => Math.max(...half.map((b) => b[k])) - Math.min(...half.map((b) => b[k]))));
+      assert.ok(most > 20, `${name}: only ${most.toFixed(0)} degrees from picture ${i}`);
+    }
+    // (stretched out it is 1.68 m from the crown to the ankles; the old roll, straight as a log, had 1.51 to 1.61)
+    const middling = long.sort((a, b) => a - b)[long.length >> 1];
+    assert.ok(middling < 1.5, `${name}: ${middling.toFixed(2)} m long`);
+  }
+});
 test('muscles never give a falling body speed or spin', () => {
   const p = wayOutPose(EXIT_S, -1), was = p.map((q) => [...q]), m = middle(p);
-  pull(p, was, { shape: SHAPES.log, k: 0.1 }, 1 / 120);
+  pull(p, was, { shape: SHAPES.tuck, k: 0.1 }, 1 / 120);
   assert.ok(len(sub(middle(p), m)) < 1e-9 && len(sub(middle(was), m)) < 1e-9);
 });
 

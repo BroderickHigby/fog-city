@@ -662,7 +662,7 @@ export function attachSticky(ctx) {
       toastUntil = 0;
       // (a finish to the line: the first pays $1,000, a later one the purse by place, race/opening-prize.mjs)
       if (raceInfo.how === 'line' && (result.reward > 0 || result.how === 'line' || result.seconds > 0) && raceInfo.field.crossed.player > 0) showFinish(raceInfo);
-      else { run = runOff(run); leaveRace(); offerAgain('Race unfinished', 'No finish reward', false); }
+      else { run = runOff(run); if (raceInfo.how !== 'forfeit') leaveRace(); offerAgain('Race unfinished', 'No finish reward', false); } // (left: the others drive on, race/state.mjs wasLeft)
     }
     // (the finish card stays after the race's own result time, until a choice; a honked rematch closes it)
     if (card?.dataset.kind === 'sticky-finish' && ['grid', 'countdown', 'racing'].includes(info.phase)) clearCard();

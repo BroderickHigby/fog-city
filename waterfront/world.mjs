@@ -11,6 +11,8 @@ import { gradeLincolnTile } from './city-surfaces/lincoln.mjs';
 import { surveyedThirdCrossing } from './soma-streets/crossing.mjs';
 import { gradeTelegraphTile } from './city-surfaces/telegraph.mjs';
 import { gradeBenchTile } from './city-surfaces/road-bench.mjs';
+import { levelTile } from './road-level/index.mjs';
+import { addHighwayWalls, highwayLevel } from './highway/index.mjs';
 import { gradePotreroTile } from './city-surfaces/potrero.mjs';
 import { addPlazaLawns } from './city-surfaces/neighborhoods.mjs';
 import { bridgeGates, addGateColliders } from './city-surfaces/bridge-gates.mjs';
@@ -25,6 +27,7 @@ import {replaceHaslettTile,visitorTree} from './hyde-pier/visitor-site.mjs';
 import { restoreMarinaHouseTiles } from './marina-houses/parcels.mjs';
 import { correctEmbarcaderoRoads } from './embarcadero/junctions.mjs';
 import { correctHillstoneKerb } from './street-fixes/hillstone-kerb.mjs';
+import { correctStreetWidths, correctStreetWidthDetail } from './street-fixes/street-widths.mjs';
 import { correctEmbarcaderoStreetDetail } from './embarcadero/street-detail.mjs';
 import { registerMissionPalms } from './embarcadero/mission-palms.mjs';
 import { registerFerryPalms } from './embarcadero/ferry-palms.mjs';
@@ -105,7 +108,7 @@ export function removeStalePierBuildings(tile, sources) {
 }
 
 export function prepareStreetDetail(source) {
-  const detail = correctPier45PlazaStreetDetail(correctEastBeachStreetDetail(correctEmbarcaderoStreetDetail(correctPresidioStreetDetail({...source, markings: correctLombardMarkings(surveyedThirdCrossing(source.markings))}))));
+  const detail = correctPier45PlazaStreetDetail(correctEastBeachStreetDetail(correctStreetWidthDetail(correctEmbarcaderoStreetDetail(correctPresidioStreetDetail({...source, markings: correctLombardMarkings(surveyedThirdCrossing(source.markings))})))));
   // The northbound Drumm approach has a second working head and a suspended
   // Sacramento street name on the far curb. KartaView frames 4413433 and 4570115
   // bracket its position; the near-side signal retains the surveyed stop line.
@@ -129,7 +132,7 @@ export function prepareStreetDetail(source) {
 }
 
 /** roads.json as the game uses it. */
-export const correctRoads = sourceRoads => correctLombardRoads(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads))));
+export const correctRoads = sourceRoads => correctLombardRoads(correctStreetWidths(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads)))));
 
 // bytes: an FCWC pack, or its decoded tiles (start-area merge). `again` passes
 // the roads, shore and route of an earlier pass, so the full world built after a
@@ -182,9 +185,11 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again = null) {
     tiles[index] = { ...parkTile, buildings:parkTile.buildings.filter(b => b.id !== '201006.0169595') };
   }
   for (const change of [addFieldBuilding, smoothStreetTile, gradeTelegraphTile, gradePotreroTile, gradeLincolnTile, gradeBenchTile]) tiles = yield* eachTile(tiles, tile => change(tile));
+  // (streets level; the tiles with a place that lays its own ground below come after it)
+  const LATER = new Set(['t0_2', 't-1_2', 't-2_2']);
   tiles = gradeNorthWaterfrontTiles(restoreMarinaHouseTiles(tiles));
   yield;
-  for (const change of [splitPowerhouse, replaceMiraSite, correctBryantCollider, correctSomaCollider]) tiles = yield* eachTile(tiles, tile => change(tile));
+  for (const change of [tile => LATER.has(tile.tileId) ? tile : levelTile(tile), splitPowerhouse, replaceMiraSite, correctBryantCollider, correctSomaCollider, tile => LATER.has(tile.tileId) ? levelTile(tile) : tile]) tiles = yield* eachTile(tiles, tile => change(tile));
   tiles = dryWharfDecks(correctStreetTiles(tiles, replacedPortBuildings));
   yield;
   for (const change of [replacePier39EntranceTile, replaceFerryArchTile, replacePier41BuildingTile, surveyPier41WaterTile, replaceFranciscanTile, replacePier45ShedsTile, replaceHydePierTile, replaceHydeClubsTile,
@@ -196,9 +201,10 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again = null) {
   });
   yield;
   for (const change of [fitHarborOfficeCollider, addBatteryRestaurant]) tiles = yield* eachTile(tiles, tile => change(tile));
-  const built = yield* buildWorldSteps(addGateColliders(tiles, gates));
+  const built = yield* buildWorldSteps(addHighwayWalls(addGateColliders(tiles, gates)));
   // (nobody else holds the new world yet: the sites may change its cells themselves)
   const world = inOneCopy(new WeakSet([built.cells, built.cellBoxes]), () => sutroExterior(canneryWorld(jeffersonDisplayWorld(built))));
+  world.level = highwayLevel; // US 101 and Highway 1 pass over and under the streets
   yield;
   if (shore) {
     const edges = roads.edges.filter(edge => ODOUL_EDGES.includes(edge.id));

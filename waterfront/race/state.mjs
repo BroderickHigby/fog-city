@@ -21,6 +21,7 @@ export const TIMING = Object.freeze({
   honks: Object.freeze([0.3, 0.3, cues.goDelayMs / 1000]), // legacy event timings in seconds
   banner: 3 * HZ,
   result: 10 * HZ, // (owner, 2026-12-03: the result asks nothing and goes by itself; was 20 s)
+  left: 8 * HZ, // a race that the player left: the others drive on this long, with nothing of the race on the screen
   leadHold: 2 * HZ, // a lead must last this long to count as a change
   lineGap: 8 * HZ, // at least this long between two race lines
   limit: 12 * 60 * HZ, // a race that runs this long ends as a loss
@@ -103,6 +104,8 @@ export function createRaceState() {
 export const locked = (s) => LOCKED.includes(s.phase);
 export const brakesHeld = (s) => s.phase === 'grid' || s.phase === 'countdown';
 export const racing = (s) => s.phase === 'racing';
+/** The player left the race that ran: over for them at once, no banner, no card, no rematch by a honk (issue 491). The others drive on. */
+export const wasLeft = (s) => s.phase === 'result' && s.how === 'forfeit';
 /** Where R (Recover, the reset prompt, the flip reset) puts the car: the race respawn while racing; on the grid and
  * in the countdown the player's own grid slot (the street pose can face against the course: owner, 2026-12-03,
  * "i started facing the wrong way in a race"); otherwise the nearest street. */
@@ -210,8 +213,8 @@ export function stepRace(state, input = {}) {
       break;
     }
     case 'result': {
-      if (horn && !blocked) { s = accept(s, events, true); break; }
-      if (s.t >= TIMING.result) { s = { ...to(s, 'idle'), cooldownUntil: s.tick + 60 }; events.push({ type: 'end' }); }
+      if (horn && !blocked && !wasLeft(s)) { s = accept(s, events, true); break; }
+      if (s.t >= (wasLeft(s) ? TIMING.left : TIMING.result)) { s = { ...to(s, 'idle'), cooldownUntil: s.tick + 60 }; events.push({ type: 'end' }); }
       break;
     }
     default: break;
@@ -283,12 +286,13 @@ export function restartCountdown(state) {
 
 /**
  * The race stops from outside (the Restart button, the menu's "Back to the shift"). Before Go
- * nothing happens; after Go it is a race left, which counts as not won and costs nothing. On the result card it closes the card.
+ * nothing happens; after Go it is a race left, which counts as not won, costs nothing and shows no result. On the result card it closes the card.
  */
 export function stopRace(state) {
   const events = [];
   if (state.phase === 'racing') {
-    const s = finish(state, events, 'dax', 'forfeit');
+    const s = to(finish(state, events, 'dax', 'forfeit'), 'result'); // (wasLeft)
+    events.push({ type: 'result' });
     return { state: s, events };
   }
   if (state.phase === 'offered' || state.phase === 'grid' || state.phase === 'countdown') {

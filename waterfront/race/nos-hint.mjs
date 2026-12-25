@@ -18,10 +18,13 @@ export const NOS_HINT = Object.freeze({
   afterShow: 4.5, // s
 });
 
+/** The boost's button on each device, shown beside the bottles as well (hud-boost.js); a phone has a Boost button on the screen. */
+export const BOOST_KEY = Object.freeze({ keys: 'Shift', pad: 'A', touch: null });
+
 /** The hint's words for `kind` ('grab' | 'ready') on `device` ('keys' | 'touch' | 'pad'). */
 export function hintText(kind, device = 'keys') {
   const head = kind === 'ready' ? 'NOS ready' : 'Grab the NOS';
-  const use = device === 'touch' ? 'tap Boost' : device === 'pad' ? 'A to use it' : 'Shift to use it';
+  const use = device === 'touch' ? 'tap Boost' : (BOOST_KEY[device] ?? BOOST_KEY.keys) + ' to use it';
   return head + ' · ' + use;
 }
 

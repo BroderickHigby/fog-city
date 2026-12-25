@@ -151,6 +151,14 @@ export const GROUND_FLOOR = Object.freeze({
   'commercial misc': { bay: 6, shop: 0.5, awning: 0.2 },
   'industrial': { bay: 6.4, shop: 0.08, awning: 0, roller: 0.5 },
 });
+/** Downtown, offices and hotels stand on shops, cafes and lobbies too: hardly a wall comes down to the sidewalk. */
+const DOWNTOWN = new Set(['Financial District/South Beach', 'Chinatown', 'Nob Hill', 'South of Market', 'Tenderloin']);
+const DOWNTOWN_FLOOR = Object.freeze({
+  'commercial office': { bay: 5.8, shop: 0.86, awning: 0.12 },
+  'commercial hotel': { bay: 5.8, shop: 0.8, awning: 0.6 },
+  'commercial misc': { bay: 5.8, shop: 0.8, awning: 0.2 },
+  'miscellaneous/mixed-use': { bay: 5.4, shop: 0.86, awning: 0.4 },
+});
 /** Grant Avenue from the Dragon Gate to Broadway (the lamps' stretch, city-lamps/chinatown.js): a shop in every bay whatever the parcel is listed as, flats above, no garages. */
 const SHOP_ROW = Object.freeze({ street: 'Grant Ave', z0: -258, z1: 535, bay: 4.6, shop: 0.95, awning: DEEP_AWNING.share });
 /** Fronts that another module dresses: the food stalls at Taylor and Jefferson stand along this one (wharf-west). */
@@ -160,8 +168,8 @@ const ROLLERS = [0x8b8d8a, 0x6f7a80, 0x9a8f7c, 0x55605f].map(lin);
 
 /** Shopfronts, or an industrial building's roller doors, along one street face of `len` meters: it had none but the
  * surveyed storefronts, so whole blocks met the sidewalk with a blank wall. Surveyed storefronts keep their place. */
-function groundFloor(b, face, len, at, ground, shops, deep = 0, row = null) {
-  const kind = row ?? GROUND_FLOOR[String(b.meta?.use ?? '').toLowerCase()];
+function groundFloor(b, face, len, at, ground, shops, deep = 0, row = null, downtown = false) {
+  const use = String(b.meta?.use ?? '').toLowerCase(), kind = row ?? (downtown ? DOWNTOWN_FLOOR[use] : null) ?? GROUND_FLOOR[use];
   if (!kind || len < 5 || DRESSED_FRONTS.has(String(b.id))) return [];
   const out = [], n = Math.max(1, Math.floor((len - 0.8) / kind.bay)), w = (len - 0.8) / n, id = String(b.id);
   const paint = pick(SHOP_PAINT, rand(id, 71));
@@ -169,7 +177,7 @@ function groundFloor(b, face, len, at, ground, shops, deep = 0, row = null) {
   for (let k = 0; k < n; k++) {
     const u = 0.4 + (k + 0.5) * w, half = Math.min(w * 0.42, 2.7), lr = (m) => rand(`${id}:g${face}:${k}`, m);
     const [x, z] = at(u, 0);
-    if (shops.some((s) => Math.hypot(s.x - x, s.z - z) < half + 2.8)) continue;
+    if (shops.some((s) => Math.hypot(s.x - x, s.z - z) < half + SHOP_HALF + 0.2)) continue;
     const heights = [-half, 0, half].map((d) => ground(...at(u + d, 0.5)));
     const low = Math.min(...heights), high = Math.max(...heights), room = b.topY - high;
     // On a hill the sill would hang in the air at one end: those bays keep their wall.
@@ -276,7 +284,7 @@ export function planBuilding(b, ctx) {
     const row = ctx.groundFloors && !id.endsWith('-tower') && mz > SHOP_ROW.z0 && mz < SHOP_ROW.z1 && ctx.index.edges[street.edge]?.name === SHOP_ROW.street ? SHOP_ROW : null;
     const chinatown = row !== null || district === 'Chinatown';
     if (style === 'commercial' || row) {
-      if (ctx.groundFloors) for (const s of groundFloor(b, i, len, (u, o) => at(u, o), ctx.ground, shops, chinatown ? deepAwning(street.sidewalk) : 0, row)) P(s.piece, s.x, s.y, s.z, angle, s.sx, s.sy, s.sz ?? 1, s.color);
+      if (ctx.groundFloors) for (const s of groundFloor(b, i, len, (u, o) => at(u, o), ctx.ground, shops, chinatown ? deepAwning(street.sidewalk) : 0, row, DOWNTOWN.has(district))) P(s.piece, s.x, s.y, s.z, angle, s.sx, s.sy, s.sz ?? 1, s.color);
     }
     if (style === 'commercial') {
       if (cornice) for (let u = 0; u < len - 0.5; u += 7.5) {

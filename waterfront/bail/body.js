@@ -53,9 +53,9 @@ export function createRiderBody() {
   const world = (name) => bones[name].getWorldPosition(new Vector3());
   /**
    * Pose the body root `r` to the joints `P`. `look`: the way the eyes go ([x, y, z], or null: with the trunk).
-   * `feet`: the ways the shoes point ([left, right], or null: with the shins).
+   * `feet`: the ways the shoes point ([left, right], or null: with the shins). `curl`: how far the back is round (radians).
    */
-  function pose(r, P, look = null, feet = null) {
+  function pose(r, P, look = null, feet = null, curl = 0) {
     if (!find(r)) return false;
     restore();
     const turned = [bones.pelvis, bones.spine, bones.neck, bones.head, ...LIMBS.map(([p]) => bones[p]), ...bones.feet.map(([f]) => f)];
@@ -77,6 +77,8 @@ export function createRiderBody() {
     a.subVectors(world('L_UpperArm'), world('R_UpperArm')).normalize();
     at(b, P[J.shL]).sub(at(c, P[J.shR])).normalize();
     turnWorld(bones.spine, q.setFromUnitVectors(a, b));
+    // (round: the hips tip back and the chest forward, about the middle of the back)
+    if (curl) for (const [bone, share] of [[bones.pelvis, -0.4], [bones.spine, 1], [bones.neck, 0.3]]) turnWorld(bone, q.setFromAxisAngle(b, curl * share));
     for (const [p, n, end, start] of LIMBS) {
       bones[p].getWorldPosition(a); bones[n].getWorldPosition(b);
       b.sub(a).normalize();

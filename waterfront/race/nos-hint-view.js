@@ -2,8 +2,8 @@
 // use it"). nos-hint.mjs decides when the hint shows; this draws it with the boost HUD, names the key
 // for the device in use (Shift; "tap Boost" on a touch screen; A with a gamepad), stores the record,
 // and, for a bottle the player takes, starts the flash (fx.js) and the bottle's flight to the meter.
+import { BOOST_KEY, createHint, firstCellMetre, hintText, readHint, stepHint, writeHint } from './nos-hint.mjs';
 import { deviceInHand } from '../key-names.mjs';
-import { createHint, firstCellMetre, hintText, readHint, stepHint, writeHint } from './nos-hint.mjs';
 
 /** The device the hint names: a gamepad in use, a touch screen, or the keyboard. */
 export const hintDevice = deviceInHand;
@@ -31,6 +31,8 @@ export function createNosHint({ hud, fx, ground, storage = null }) {
       const text = r.show ? hintText(r.show, device) : null;
       if (text !== shown) { shown = text; hud?.hint?.(text); }
     },
+    /** The name of the boost's button on the device in use, or null (a phone). */
+    key: () => BOOST_KEY[device],
     info: () => ({ shown, device, first, saved: { ...hint.saved } }),
   };
 }

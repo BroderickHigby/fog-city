@@ -222,6 +222,81 @@ describe("TileStreamer startup surface readiness", () => {
     streamer.dispose();
   });
 
+  it("asks for three times as many files at once while a place is chosen on the map, or the game waits for the city (issue 492)", () => {
+    // (the open map covers the city then, and the player goes there within a second)
+    const many = Array.from({ length: 20 }, (_, i) => tile(`there-${i}`, [5000 + i, 0, 5100, 100]));
+    const { streamer, pending } = setup(many); // (four at once on a drive)
+    streamer.update(5010, 10);
+    expect(pending.size).toBe(4);
+    streamer.expect({ x: 5010, z: 10, radius: 60 });
+    streamer.update(5010, 10);
+    expect(pending.size).toBe(12);
+    streamer.dispose();
+  });
+
+  it("keeps the tiles that somebody on a hill looks at, after the streets round them (issue 492)", async () => {
+    const below = tile("below", [900, 0, 1000, 100]), beside = tile("beside", [1050, 0, 1150, 100]);
+    const { streamer, pending, resolve } = setup([beside, below, tile("west", [-100, 0, 0, 100]), near], 60);
+    const loads = () => [...pending.keys()].map((url) => url.slice("/startup/".length, -".glb".length));
+    expect(streamer.lookSettled()).toBe(true);
+    streamer.look({ x: 910, z: 10, radius: 200 });
+    streamer.update(10, 10);
+    expect(loads()).toEqual(["near", "west"]); // (the view takes nothing from them: neither the line nor the frame's time)
+    await resolve("near");
+    streamer.update(10, 10);
+    expect(loads()).toEqual(["near", "west"]);
+    await resolve("west");
+    streamer.update(10, 10);
+    expect(loads()).toEqual(["near", "west", "below", "beside"]);
+    // The player's own streets do not wait for them; who waits for the view asks for it.
+    expect(streamer.settledWithin(10, 10, 60)).toBe(true);
+    expect(streamer.lookSettled()).toBe(false);
+    for (const id of ["below", "beside"]) await resolve(id);
+    streamer.update(10, 10);
+    expect(streamer.lookSettled()).toBe(true);
+    expect(streamer.stats()).toMatchObject({ ready: 4, pending: 0 });
+    // The view goes on a little: what stands in both stays, the rest goes.
+    streamer.look({ x: 1110, z: 10, radius: 60 });
+    streamer.update(10, 10);
+    expect(streamer.stats()).toMatchObject({ ready: 3, pending: 0 });
+    streamer.look(null);
+    streamer.update(10, 10);
+    expect(streamer.stats()).toMatchObject({ ready: 2, pending: 0 });
+    expect(streamer.lookSettled()).toBe(true);
+    streamer.dispose();
+  });
+
+  it("loads a place chosen on the map before what somebody on a hill looks at (issue 492)", async () => {
+    const { streamer, pending, resolve } = setup([tile("below", [900, 0, 1000, 100]), tile("there", [5000, 0, 5100, 100]), near], 60);
+    streamer.look({ x: 910, z: 10, radius: 60 });
+    streamer.expect({ x: 5010, z: 10, radius: 60 });
+    streamer.update(10, 10);
+    expect([...pending.keys()]).toEqual(["/startup/near.glb", "/startup/there.glb"]);
+    for (const id of ["near", "there"]) await resolve(id);
+    streamer.update(10, 10);
+    expect([...pending.keys()]).toEqual(["/startup/near.glb", "/startup/there.glb", "/startup/below.glb"]);
+    streamer.dispose();
+  });
+
+  it("goes on with what somebody on a hill looks at when a file near them cannot be had (issue 492)", async () => {
+    const { streamer, pending } = setup([tile("below", [900, 0, 1000, 100]), near], 60);
+    streamer.look({ x: 910, z: 10, radius: 60 });
+    streamer.update(10, 10);
+    await quietly(async () => { pending.get("/startup/near.glb")!.reject(new Error("no tile and no fallback")); await Promise.resolve(); });
+    streamer.update(10, 10);
+    expect([...pending.keys()]).toEqual(["/startup/near.glb", "/startup/below.glb"]);
+    streamer.dispose();
+  });
+
+  it("is in no hurry for what somebody on a hill looks at: as many files at once as on any drive (issue 492)", () => {
+    const many = Array.from({ length: 20 }, (_, i) => tile(`below-${i}`, [900 + i, 0, 1000, 100]));
+    const { streamer, pending } = setup(many);
+    streamer.look({ x: 910, z: 10, radius: 60 });
+    streamer.update(10, 10);
+    expect(pending.size).toBe(4);
+    streamer.dispose();
+  });
+
   it("does not wait for the entire world when no manifest tile covers the starting neighborhood", () => {
     const { streamer } = setup([tile("distant", [500, 500, 600, 600])]);
     expect(streamer.startupSurfaceReady(10, 10)).toBe(true);

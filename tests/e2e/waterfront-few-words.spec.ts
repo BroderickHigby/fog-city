@@ -87,6 +87,16 @@ async function drive(page: Page) {
   expect(count(middle), JSON.stringify(looks, null, 1)).toBeLessThanOrEqual(LIMIT);
   // (it did look at a drive: the car rolls)
   expect(Number(middle.speed), JSON.stringify(middle)).toBeGreaterThan(5);
+  // One question at a time: a mission that offers itself ("Getaway driver, Play") stays inside the limit too. It comes
+  // by itself now and then and stands 14 s; here it is asked for before each look.
+  await expect(async () => {
+    await page.evaluate(() => (window as unknown as { __fogMissions: { soon(seconds: number): void } }).__fogMissions.soon(0));
+    await roll(1);
+    await settled(page);
+    await expect(page.locator("#mission-offer")).toBeVisible({ timeout: 1_000 });
+    const seen = await words(page);
+    expect(count(seen), JSON.stringify(seen, null, 1)).toBeLessThanOrEqual(LIMIT);
+  }).toPass({ timeout: 90_000 });
 }
 
 test("a computer shows at most twelve words on the road", async ({ page }) => {

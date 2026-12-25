@@ -31,19 +31,26 @@ export function createVoicePlayer(ctx, bus, clipUrl) {
     current = null;
     ticket++;
   }
-  async function load(url) {
-    if (buffers.has(url)) return buffers.get(url);
+  async function fetched(url) {
     const response = await fetch(url);
     if (!response.ok) throw Error('Unavailable voice line');
-    const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
+    return ctx.decodeAudioData(await response.arrayBuffer());
+  }
+  function load(url) {
+    const kept = buffers.get(url);
+    if (kept) return kept;
     // (a decoded line takes about a megabyte: only the latest ones stay)
     if (buffers.size >= KEPT_LINES) buffers.delete(buffers.keys().next().value);
-    buffers.set(url, buffer);
-    return buffer;
+    const line = fetched(url);
+    buffers.set(url, line);
+    line.catch(() => buffers.delete(url)); // (the next time it is asked for again)
+    return line;
   }
-  /** Says `text` in `voice` at `gain` (pan -1..1); `file` is the recording's URL when it is not one of clipUrl's (story-voices). Returns true when a recording exists and is on its way. */
-  function play(voice, text, { gain = .8, pan = 0, file = null, onEnd = () => {} } = {}) {
-    const id = lineId(text), url = file ?? clipUrl(voice, id);
+  /** Fetches lines that may be said at any moment, so that the first of them is not late either. */
+  function ready(voice, texts) { for (const text of texts) { const url = clipUrl(voice, lineId(text)); if (url) load(url); } }
+  /** Says `text` in `voice` at `gain` (pan -1..1), `after` seconds from now; `file` is the recording's URL when it is not one of clipUrl's (story-voices). Returns true when a recording exists and is on its way. */
+  function play(voice, text, { gain = .8, pan = 0, after = 0, file = null, onEnd = () => {} } = {}) {
+    const id = lineId(text), url = file ?? clipUrl(voice, id), at = ctx.currentTime + after;
     if (url) stop();
     last = { voice, id, text, recorded: Boolean(url), state: url ? 'loading' : 'caption' };
     if (!url) { missing++; return false; }
@@ -68,12 +75,12 @@ export function createVoicePlayer(ctx, bus, clipUrl) {
       line.state = 'playing';
       line.seconds = buffer.duration;
       played++;
-      source.start();
+      source.start(at); // (at once when the file took longer than that)
     }).catch(() => { if (mine === ticket) line.state = 'failed'; onEnd(false); });
     return true;
   }
   return {
-    play, stop, fade,
+    play, ready, stop, fade,
     speaking: () => Boolean(current) || air?.state === 'loading',
     has: (voice, text) => Boolean(clipUrl(voice, lineId(text))),
     info: () => ({ played, missing, speaking: Boolean(current), last, air }),

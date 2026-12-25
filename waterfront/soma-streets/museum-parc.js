@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
+import { NEAR_SIGHT_M, onNearSight } from '../air-perf/near-sight.mjs';
 import { isLightMaterial, lightIntensity } from '../../src/render/lights.ts';
 import { Builder } from '../south-waterfront/models.js';
 import { streetXZ, thirdSurface, folsomSurface } from './grade.mjs';
@@ -304,7 +305,7 @@ function model(volumes, detail, materials) {
   return group;
 }
 
-export function addMuseumParc(parent,world,initialFocus) {
+export function addMuseumParc(parent,world,initialFocus,load=loadShell) {
   const source=world.tiles.find(tile=>tile.museumSource)?.museumSource;
   if(!source)return [];
   const volumes=museumVolumes(source),center=streetXZ(36,-50);
@@ -313,18 +314,10 @@ export function addMuseumParc(parent,world,initialFocus) {
   const lod=new T.LOD();lod.name='Museum Parc · 300 Third';lod.position.set(center[0],30,center[1]);
   lod.addLevel(model(volumes,true,materials),0);lod.addLevel(model(volumes,false,materials),245,.12);
   parent.add(lod);
-  // Nearby starts preload the textured shell. For distant starts, fetch it on
-  // first sight of the existing procedural LOD, including long skyline views.
-  if (!initialFocus || Math.hypot(initialFocus.x-center[0],initialFocus.z-center[1])<900) {
-    loadShell(lod);
-  } else {
-    const proxies=lod.levels.map(({object})=>object.children.find(child=>child.isMesh));
-    const onVisible=()=>{
-      for(const mesh of proxies)delete mesh.onBeforeRender;
-      loadShell(lod);
-    };
-    for(const mesh of proxies)mesh.onBeforeRender=onVisible;
-  }
+  // Nearby starts preload the textured shell. For distant starts, somebody who comes near sees the
+  // procedural LOD first and fetches it (11.6 MB); a look over the city from a hilltop does not.
+  if (!initialFocus || Math.hypot(initialFocus.x-center[0],initialFocus.z-center[1])<NEAR_SIGHT_M) load(lod);
+  else onNearSight(lod.levels.map(({object})=>object.children.find(child=>child.isMesh)),lod.position,NEAR_SIGHT_M,()=>load(lod));
   return [source];
 }
 

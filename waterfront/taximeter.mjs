@@ -88,10 +88,11 @@ export function chargeWaterCrash(fare) {
   return { ...fare, damageCents: Math.min(fare.quoteCents, (fare.damageCents ?? 0) + WATER_CRASH_CENTS), lastFault: 'Water crash' };
 }
 
-export function scoreRide(fare, before, after) {
+/** `tipped`: what was hit is a car and the passenger's tip answers for it (the bump meter, waterfront/bumps): the fare stays. */
+export function scoreRide(fare, before, after, tipped = false) {
   if (fare?.phase !== 'drop') return fare;
   const people = Math.max(0, after.personBumps - before.personBumps);
-  const hits = Math.max(0, after.hits - before.hits);
+  const hits = tipped ? 0 : Math.max(0, after.hits - before.hits);
   if (!people && !hits) return fare;
   const charge = people * 1000 + hits * hitCents(after.impactSpeed);
   return { ...fare, damageCents: Math.min(fare.quoteCents, (fare.damageCents ?? 0) + charge),
