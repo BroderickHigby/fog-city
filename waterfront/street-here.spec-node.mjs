@@ -33,3 +33,9 @@ test('real streets: down Fillmore from Broadway, the names come in their order',
   assert.equal(streetAhead(near, car, 'Fillmore St').name, 'Pacific Ave');
   assert.equal(streetAhead(near, { ...car, x: (x1 + x2) / 2, z: (z1 + z2) / 2 }, 'Fillmore St').name, 'Jackson St');
 });
+
+test('a freeway ramp is not the next cross street', () => {
+  const road = (name, points) => ({ kind: 'road', name, width: 10, points });
+  const roads = [road('Harrison St', [[0, 200], [0, -200]]), road('I-80 W Off Ramp', [[-40, -40], [40, -40]]), road('2nd St', [[-40, -90], [40, -90]])];
+  assert.equal(streetAhead(roads, { x: 0, y: 0, z: 0, heading: 0 }, 'Harrison St').name, '2nd St');
+});
