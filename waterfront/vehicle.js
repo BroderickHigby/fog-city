@@ -1,3 +1,4 @@
+import { PIPES } from './car-finish/exhaust-fire.js';
 import { placeVehicle } from './vehicle-ground.mjs';
 import { crossingBlend } from './soma-streets/crossing.mjs';
 import { createCabInterior } from './cab-interior.js';
@@ -160,6 +161,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   }
   const paints = [];
   // Marks a hit leaves in the paint (car-finish/scuffs.mjs; race/index.js adds them), read by the paint's shader.
+  body.userData.paintColor = () => paints[0]?.color ?? null; // (the flakes a hit knocks off: car-finish/bits-view.js)
+  body.userData.pipes = PIPES[rideId] ?? null; // (where the boost's fire comes out: car-finish/exhaust-fire.js)
   const scuffs = body.userData.scuffs = createScuffs(SCUFFS), scuffed = scuffUniforms();
   // Lamp points come from the model when it carries them (cab.extras.lampPoints, right side, model frame).
   // The old numbers are the fallback, so a cab without them still works. A sports car brings its own.

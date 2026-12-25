@@ -10,7 +10,8 @@
 //    laid on the road along its slope, fading out over 60 s, none on grass (drift-visuals/skid-marks*).
 //  - Sparks: streaks off the car's side on a wall scrape or a hard hit, flying back and falling.
 //  - Spray: in the wet, a sheet of mist off each tyre at speed, wide off the rear wheels in a drift.
-//  - Boost flame: two cones and a glow at the rear bumper while a burst fires (the player's and Dax's).
+//  - Boost fire: flames out of the exhaust pipes, their light on the road and a few embers while a burst fires
+//    (the player's and Dax's; car-finish/exhaust-fire.js).
 //  - Speed lines: one screen layer, from 35 m/s up and on a boost.
 //  - The camera cue for waterfront/chase.js (follow.race): in a race the FOV and boom spread over
 //    0 to 54 m/s; a burst kicks the FOV +7 degrees in 0.25 s (out in 0.6 s) and the boom +0.6 m;
@@ -30,6 +31,7 @@ import { cullStaticInstances, passCullFor } from '../../src/render/pass-cull.ts'
 import { createSmoke, emitTyres, stopTyres, stepSmoke } from './tyre-smoke.mjs';
 import { createSmokeView } from './tyre-smoke-view.js';
 import { createBits } from '../car-finish/bits-view.js';
+import { createExhaustFire, PIPES } from '../car-finish/exhaust-fire.js';
 import { DUST, createDust, emitDust } from '../car-finish/dust.mjs';
 import { pageQuality } from '../load-time/quality.js';
 import { createSpeedLinesView } from './speed-lines-view.js';
@@ -45,7 +47,7 @@ import { createDriftCamera, stepDriftCamera } from '../drift-visuals/camera.mjs'
 export const FX = Object.freeze({
   /** The field's other cars: no smoke from a car past `smokeFar` m from the camera (each keeps at most TYRE_SMOKE.caps.other particles). */
   smokeFar: 160,
-  sparks: Object.freeze({ count: 120, life: .42, perHit: 26, speed: 9 }),
+  sparks: Object.freeze({ count: 220, life: .46, perHit: 44, speed: 9 }),
   lean: Object.freeze({ base: .044, perLevel: .015, rate: 5 }),
   lines: Object.freeze({ from: 35, to: 54, most: .45, boost: .85 }),
   grab: Object.freeze({ count: 6, life: .3, from: 2.6, to: 7, screen: .22, screenMost: .9, step: .05 }),
@@ -59,72 +61,7 @@ const FULL = pageQuality.level !== 'low';
 // (the rear wheels: a little inside the body's corners, metres from the centre)
 const REAR = 1.33, FRONT = 1.3, TRACK = .78;
 
-/** A flame cone's material: white-hot at the nozzle, the flame's colour along it, thinning to nothing at the tip. */
-function flameMaterial(hex, core) {
-  return new T.ShaderMaterial({
-    uniforms: { uColor: { value: new T.Color(hex) }, uCore: { value: core }, uTime: { value: 0 } },
-    vertexShader: /* glsl */ `
-      varying float vT; varying vec3 vN; varying vec3 vV; varying vec3 vP;
-      void main() {
-        vT = uv.y; vP = position;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
-        gl_Position = projectionMatrix * mv;
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uColor; uniform float uCore; uniform float uTime;
-      varying float vT; varying vec3 vN; varying vec3 vV; varying vec3 vP;
-      void main() {
-        float t = vT; // 0 at the nozzle (the cone's base), 1 at the tip
-        // shock diamonds: bright knots along the flame that run backward
-        float knots = 0.72 + 0.28 * sin(t * 26.0 - uTime * 38.0);
-        float lick = 0.85 + 0.15 * sin(vP.x * 40.0 + uTime * 61.0) * sin(vP.y * 37.0 - uTime * 47.0);
-        // seen side-on a flame is brightest through its middle
-        float through = pow(abs(dot(normalize(vN), normalize(vV))), 0.7);
-        float a = pow(1.0 - t, 1.5) * smoothstep(0.0, 0.06, t) * knots * lick * mix(0.55, 1.0, through);
-        vec3 col = mix(vec3(1.0, 0.97, 0.9), uColor, smoothstep(0.0, mix(0.55, 0.2, 1.0 - uCore), t));
-        gl_FragColor = vec4(col * a * mix(1.0, 1.6, uCore), 1.0);
-      }`,
-    transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, toneMapped: false,
-  });
-}
-
-function flameGroup(hex) {
-  const g = new T.Group();
-  // (owner, 2026-12-04: "when the NOS goes, it should actually look good". The flames were two flat-shaded cones of one
-  // opacity: solid blue party hats. Each is now a long flame that is white-hot at the nozzle, takes its colour along
-  // its length, thins to nothing at the tip and carries running shock diamonds, with a pool of its light on the road.)
-  const mat = flameMaterial(hex, 0), core = flameMaterial(hex, 1);
-  const glow = new T.SpriteMaterial({ map: glowTexture(), color: hex, transparent: true, opacity: .7, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false });
-  const road = new T.MeshBasicMaterial({ map: glowTexture(), color: hex, transparent: true, opacity: .34, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false });
-  // (each cone's base sits at the rear bumper and it trails backward: +z of the car group)
-  const cone = (r, h) => { const geo = new T.ConeGeometry(r, h, 16, 8, true); geo.translate(0, h / 2, 0); geo.rotateX(Math.PI / 2); return geo; };
-  for (const side of [-1, 1]) {
-    const outer = new T.Mesh(cone(.2, 2.3), mat);
-    outer.position.set(side * .42, .42, 2.3);
-    const inner = new T.Mesh(cone(.1, 1.15), core);
-    inner.position.set(side * .42, .42, 2.3);
-    const halo = new T.Sprite(glow);
-    halo.position.set(side * .42, .42, 2.45);
-    halo.scale.setScalar(.9);
-    // (frustumCulled off: a Sprite shares one geometry, so the pass culling never drew it)
-    halo.frustumCulled = false;
-    g.add(outer, inner, halo);
-  }
-  // the flames' light on the road behind the car
-  const spill = new T.Mesh(new T.PlaneGeometry(3.6, 4.6), road);
-  spill.rotation.x = -Math.PI / 2;
-  spill.position.set(0, .06, 3.6);
-  spill.userData.spill = true;
-  spill.frustumCulled = false;
-  g.add(spill);
-  g.userData.flames = [mat, core];
-  g.visible = false;
-  g.name = 'race:boost-flame';
-  return g;
-}
-
-/** A soft glow for the flames. */
+/** A soft glow for the bottle's flash. */
 function glowTexture() {
   const c = globalThis.document?.createElement('canvas');
   if (!c) return null;
@@ -163,12 +100,18 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
   const skids = createSkids(), skidView = createSkidMarksView(scene, registry), marks = skidView.mesh;
   const driftCam = createDriftCamera();
   // Sparks: thin additive streaks.
-  const sparkGeo = new T.PlaneGeometry(1, 1);
-  const sparks = pool(scene, registry, sparkGeo, new T.MeshBasicMaterial({ color: '#ffd38a', transparent: true, opacity: 1, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false, side: T.DoubleSide }), K.count, 'race:sparks');
+  // (a needle: a bright pointed head, a long thin tail that goes out; a plain quad looked like a small stick)
+  const sparkGeo = new T.BufferGeometry();
+  sparkGeo.setAttribute('position', new T.Float32BufferAttribute([0, .5, 0, -.5, .36, 0, .5, .36, 0, 0, -.5, 0], 3));
+  sparkGeo.setAttribute('color', new T.Float32BufferAttribute([1, 1, 1, 1, .8, .55, 1, .8, .55, .25, .03, 0], 3));
+  sparkGeo.setAttribute('normal', new T.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+  sparkGeo.setIndex([0, 1, 2, 1, 3, 2]);
+  const sparks = pool(scene, registry, sparkGeo, new T.MeshBasicMaterial({ color: '#ffd38a', vertexColors: true, transparent: true, opacity: 1, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false, side: T.DoubleSide }), K.count, 'race:sparks');
   const dust = createDust(), dustTint = Object.fromEntries(Object.entries(DUST.ground).map(([k, g]) => [k, new T.Color(g.colour)]));
   const bits = FULL ? createBits(scene) : null; // (small pieces off a hard hit)
-  const flames = { player: flameGroup('#5ad1ff'), dax: flameGroup('#ff5fb4') };
-  scene.add(flames.player, flames.dax);
+  const flames = { player: createExhaustFire(0), dax: createExhaustFire(.53) };
+  scene.add(flames.player.group, flames.dax.group);
+  let ownBody = null, embers = 0;
   const lines = createSpeedLinesView(); // (moving streaks: speed-lines.mjs)
   // NOS bottle flashes: a few additive sprites at the bottles taken; and the screen's edge glow.
   const G = FX.grab, flashTex = glowTexture();
@@ -230,11 +173,11 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
   function sparksFrom(car, hit) {
     const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), rx = -fz, rz = fx;
     const side = hit.side || 1, v = Math.hypot(car.speed ?? 0, car.lateral ?? 0);
-    const n = Math.min(K.perHit, Math.round(8 + hit.speed * 2.5));
+    const n = Math.min(K.perHit, Math.round(12 + hit.speed * 4));
     // (where the body was touched, when the hit says: scuffs.mjs hitBetween; else along its side)
     const hx = hit.x !== undefined ? hit.x : side * .95, hz = hit.x !== undefined ? -hit.z : 0;
     const len = Math.hypot(hx, hz) || 1, ox = (rx * hx + fx * hz) / len, oz = (rz * hx + fz * hz) / len;
-    bits?.burst(car.x + rx * hx + fx * hz, car.y ?? 0, car.z + rz * hx + fz * hz, hit.speed, [fx * (car.speed ?? 0) + rx * (car.lateral ?? 0), fz * (car.speed ?? 0) + rz * (car.lateral ?? 0)], [ox, oz]);
+    bits?.burst(car.x + rx * hx + fx * hz, car.y ?? 0, car.z + rz * hx + fz * hz, hit.speed, [fx * (car.speed ?? 0) + rx * (car.lateral ?? 0), fz * (car.speed ?? 0) + rz * (car.lateral ?? 0)], [ox, oz], ownBody?.userData.paintColor?.() ?? null);
     for (let i = 0; i < n; i++) {
       const along = hz + (rand() - .5) * 1.1;
       const x = car.x + fx * along + rx * hx, z = car.z + fz * along + rz * hx;
@@ -244,17 +187,18 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
     }
   }
 
-  function placeFlame(g, pose, on) {
-    g.visible = Boolean(on && pose);
-    if (!g.visible) return;
-    g.position.set(pose.x, pose.y, pose.z);
-    g.rotation.set(0, -pose.heading, 0);
-    const flicker = .8 + .35 * Math.sin(seconds * 47 + pose.x) * Math.sin(seconds * 31) + .15 * Math.sin(seconds * 91);
-    for (const m of g.userData.flames) m.uniforms.uTime.value = seconds;
-    for (const c of g.children) {
-      if (c.userData.spill) c.material.opacity = (on > 1 ? .46 : .32) * (.8 + .25 * flicker);
-      else if (!c.isSprite) c.scale.set(1, 1, (on > 1 ? 1.4 : 1) * (.9 + .15 * flicker));
-      else c.scale.setScalar((on > 1 ? 1.25 : .9) * (.85 + .3 * flicker));
+  /** The fire of one car this frame; `body`: its drawn body when that knows its own pipes, so the fire leans with it. */
+  function fireFrom(fire, pose, on, dt, body = null) {
+    const own = body?.userData.pipes ?? null, pipes = own ?? PIPES.other;
+    fire.update(dt, on, pose, own ? body : null, pipes);
+    if (!on || !pose || !FULL) return;
+    // Embers torn off the tips: they keep part of the car's speed, slow down and fall.
+    const fx = Math.sin(pose.heading), fz = -Math.cos(pose.heading), v = pose.speed ?? 0;
+    for (embers = Math.min(embers + dt * 38, 4); embers >= 1; embers--) {
+      const side = rand() < .5 ? -1 : 1, back = pipes[2] + .5 + rand() * .7, x = side * pipes[0] + (rand() - .5) * .16;
+      if (sparkList.length >= K.count) sparkList.shift();
+      sparkList.push({ x: pose.x - fx * back - fz * x, y: (pose.y ?? 0) + pipes[1] + rand() * .2, z: pose.z - fz * back + fx * x, floor: (pose.y ?? 0) + .02,
+        vx: fx * (v * .72 - 3 * rand()) + (rand() - .5) * 2.4, vz: fz * (v * .72 - 3 * rand()) + (rand() - .5) * 2.4, vy: .4 + rand() * 2, age: 0, life: .2 + rand() * .35, ember: true });
     }
   }
 
@@ -273,7 +217,7 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
     /** Test hook: the player's drawn car in flat magenta (its pixels, for the smoke measure). */
     maskCar(on) { smokeView.maskCar(on); },
     /** The player's drawn car (its body group): his own smoke is never drawn over it. */
-    setCar(body) { smokeView.setCar(body); },
+    setCar(body) { ownBody = body; smokeView.setCar(body); },
     smoke: smokeView.rest, ownSmoke: smokeView.own, marks, sparks, flames, cue,
     /**
      * Per drawn frame. s: { racing (race states: the camera cue blends in), car (the rendered
@@ -320,21 +264,22 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
       sparkList.forEach((k, n) => {
         k.x += k.vx * dt; k.y += k.vy * dt; k.z += k.vz * dt; k.vy -= 9.8 * dt;
         if (k.y < k.floor && k.vy < 0) { k.y = k.floor; k.vy *= -.35; k.vx *= .7; k.vz *= .7; }
-        const sp = Math.hypot(k.vx, k.vy, k.vz), len = Math.min(.55, .05 + sp * .035), life = 1 - k.age / k.life;
+        const sp = Math.hypot(k.vx, k.vy, k.vz), life = 1 - k.age / k.life, len = k.ember ? .03 + sp * .004 : Math.min(.42, .04 + sp * .02) * (.5 + .5 * life);
         p.set(k.x, k.y, k.z);
         // (the quad's long side along the spark's motion, its face to the camera: never a line seen edge on)
         dir.set(k.vx, k.vy, k.vz).normalize();
         face.copy(camera ? camera.position : up).sub(p); wide.crossVectors(dir, face).normalize(); face.crossVectors(wide, dir);
-        m.makeBasis(wide, dir, face).scale(sc.set(.008 * life + .006, len, 1)).setPosition(p);
+        m.makeBasis(wide, dir, face).scale(sc.set(k.ember ? .013 * life + .004 : .012 * life + .004, len, 1)).setPosition(p);
         sparks.setMatrixAt(n, m);
-        sparks.setColorAt(n, colour.setRGB(1, .55 + .4 * life, .2 + .5 * life));
+        // (white-hot when it is torn off, then yellow, orange, red)
+        sparks.setColorAt(n, k.ember ? colour.setRGB(1, .2 + .3 * life, .03) : colour.setRGB(2, .2 + .52 * life * life, .02 + .7 * life ** 4));
       });
       for (let n = sparkList.length; n < K.count; n++) if (sparks.userData.used?.has(n)) sparks.setMatrixAt(n, zero);
       sparks.userData.used = new Set(sparkList.map((_, n) => n));
       bits?.update(dt, ground);
       if (camera) q.copy(camera.quaternion);
-      placeFlame(flames.player, car, s.boost);
-      placeFlame(flames.dax, s.dax, s.daxBoost);
+      fireFrom(flames.player, car, s.boost, dt, ownBody);
+      fireFrom(flames.dax, s.dax, s.daxBoost, dt);
       // The camera cue: blends with 0.5 s; the boost kick in over 0.25 s and out over 0.6 s.
       const toward = (v, target, inS, outS) => v + (target - v) * (1 - Math.exp(-dt * 3 / (target > v ? inS : outS)));
       cue.on = toward(cue.on, s.racing ? 1 : 0, .5, .5);
@@ -451,9 +396,9 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
       return { x: (proj.x + 1) / 2 * el.clientWidth, y: (1 - proj.y) / 2 * el.clientHeight };
     },
     info: () => ({ grabs: grabCount, flashes: flashes.filter((f) => f.visible).length, bursts: burstCount, sparksLive: burstList.length, vapour: puffs.filter((f) => f.visible).length,
-      haloCulled: flames.player.children.some((c) => c.isSprite && c.frustumCulled), push: cue.push ?? 0, edge: Number(edge?.style.opacity ?? 0), puffs: smokeSim.list.length, smoke: smokeSim.list.filter((f) => f.kind === 'smoke').length, spray: smokeSim.list.filter((f) => f.kind === 'spray').length,
+      push: cue.push ?? 0, edge: Number(edge?.style.opacity ?? 0), puffs: smokeSim.list.length, smoke: smokeSim.list.filter((f) => f.kind === 'smoke').length, spray: smokeSim.list.filter((f) => f.kind === 'spray').length,
       own: smokeView.info(),
-      marks: skids.laid, skids: { ...skidView.info(), refused: skids.refused }, sparks: sparkList.length, bits: bits?.info().live ?? 0, flame: flames.player.visible, daxFlame: flames.dax.visible, lean: leanRoll,
+      marks: skids.laid, skids: { ...skidView.info(), refused: skids.refused }, sparks: sparkList.length, bits: bits?.info().live ?? 0, flame: flames.player.group.visible, daxFlame: flames.dax.group.visible, lean: leanRoll,
       lines: Number(lines?.el.dataset.o ?? 0), cue: { ...cue } }),
   };
 }

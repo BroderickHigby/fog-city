@@ -345,7 +345,7 @@ test('no kerb car anywhere in the city stands in a building or over open water',
   // Quane St: a car stood inside the house at the street's north end (footprint 201006.0016508).
   assert.ok(!cars.some((c) => Math.hypot(c.x + 2758.2, c.z - 4320.4) < 2), 'no car in the house on Quane St');
   // The streets keep their cars.
-  assert.ok(cars.length > 280000, String(cars.length));
+  assert.ok(cars.length > 279000, String(cars.length)); // (none on the park's car-free streets: car-free.mjs)
 });
 
 test('a tile planned as the game plans it (its own footprints and its neighbours\') parks no car in a building', async () => {
