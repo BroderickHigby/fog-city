@@ -79,9 +79,10 @@ export const shiftOver = (s) => s.fares.length >= SHIFT.fares || (s.t >= SHIFT.s
 
 /** The shift's card asks for a choice in the middle of the screen: only for a player at the wheel of a standing
  * cab. In Ride along, or on the move, the total is a short note at the top and the drive goes on. */
-export const shiftCardFits = (g) => g.mode === 'driver' && Math.abs(g.car?.speed ?? 0) < 3 && !g.target;
-/** An open shift card makes way for the drive: a fare is booked, Ride along took over, or the player drives off. */
-export const shiftCardLeaves = (g) => g.mode === 'tour' || Boolean(g.target) || Math.abs(g.car?.speed ?? 0) > 6;
+export const shiftCardFits = (g) => g.mode === 'driver' && !g.walking && Math.abs(g.car?.speed ?? 0) < 3 && !g.target;
+/** An open shift card makes way for the drive: a fare is booked, Ride along took over, or the player drives off
+ * or gets out. */
+export const shiftCardLeaves = (g) => g.mode === 'tour' || Boolean(g.walking) || Boolean(g.target) || Math.abs(g.car?.speed ?? 0) > 6;
 
 /** A passenger is booked and waits at the curb: the shift does not end before this fare does. */
 /**
