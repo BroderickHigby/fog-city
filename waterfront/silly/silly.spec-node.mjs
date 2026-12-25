@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { KINDS_OF, along, createSpots, skyBalloons } from './spots.mjs';
+import { KINDS_OF, along, clearOfPeople, createSpots, skyBalloons } from './spots.mjs';
 import { comesIn, createTroupe, needs, sides } from './troupe.mjs';
 import { HAUNTS, hauntAt, streetAt, streetsOf } from './haunts.mjs';
 import { VOICES } from './voices.mjs';
 import { samplesOf } from '../wild/sounds.mjs';
+import { placeGroups } from '../park-life/places.mjs';
 
 const roads = JSON.parse(readFileSync(new URL('../../public/tiles/sf/roads.json', import.meta.url)));
 const spotOf = (kind, more = {}) => ({ id: 't', serial: 0, kind, x: 0, z: 0, dx: 0, dz: -1, side: 1, width: 11.4, h: 0.37, ...more });
@@ -109,4 +110,11 @@ test('the Sasquatch has a street to run along in at least five other woods', () 
 });
 test('every sound has a body and does not clip', () => {
   for (const id of Object.keys(VOICES)) { const d = samplesOf(id, 22050, VOICES); let top = 0; for (const v of d) { assert.ok(Number.isFinite(v)); top = Math.max(top, Math.abs(v)); } assert.ok(top > 0.15 && top <= 1, id + ' ' + top); }
+});
+test('they keep 40 feet from every group of people in the parks and on the sidewalks', () => {
+  const groups = placeGroups(), g = groups[0];
+  assert.equal(clearOfPeople(groups, [{ x: g.x + 12, z: g.z }]), false); assert.equal(clearOfPeople([g], [{ x: g.x + 12.5, z: g.z }]), true); assert.equal(clearOfPeople(null, [{ x: 0, z: 0 }]), true);
+  // (most of the places are still free: the streets do not run empty)
+  const s = createSpots(roads, 5); s.build(); const all = s.near(-4000, 0, 4000), free = all.filter((o) => sides(o).some((at) => clearOfPeople(groups, needs(o, at))));
+  assert.ok(free.length > all.length * 0.85, free.length + ' of ' + all.length);
 });
