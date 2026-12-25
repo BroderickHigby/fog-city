@@ -5,6 +5,7 @@ import { cliffHouseLook } from '../cliff-inside/look.js';
 import { conservatoryLook } from '../conservatory/look.js';
 import { meshGroundHeight } from '../../src/sim/world.ts';
 import { cameraRig, STREET_RIG } from './camera.mjs';
+import { graceLook } from '../grace-inside/look.js';
 import { deYoungLook } from '../de-young/look.js';
 import { ferrySign } from './ferry-sign.mjs';
 import { HOUSES } from './houses.mjs';
@@ -12,7 +13,7 @@ import { createInside } from './inside.js';
 import { createLifts } from './lift.mjs';
 import { createMarker, houseSign } from './marker.js';
 
-const LOOKS = { conservatory: conservatoryLook, 'de-young': deYoungLook, 'cliff-house': cliffHouseLook, 'city-hall': cityHallLook, academy: academyLook };
+const LOOKS = { conservatory: conservatoryLook, 'de-young': deYoungLook, 'cliff-house': cliffHouseLook, 'city-hall': cityHallLook, academy: academyLook, 'grace-cathedral': graceLook };
 
 export function createInteriors(scene, world, { low = false } = {}) {
   const all = HOUSES.map((house) => createInside(scene, house, LOOKS[house.id], { low, base: house.ground ?? meshGroundHeight(world, house.at.x, house.at.z) })), floors = HOUSES.map((house) => house.floor(world));

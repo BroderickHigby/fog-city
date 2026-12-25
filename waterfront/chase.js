@@ -81,7 +81,7 @@ export function createChase(camera, world) {
     room = Math.min(free, room + 3 * dt);
     if (room < Math.min(wall - 0.48, back)) wanted.copy(at(room));
     withCar = reset || !ready ? 0 : T.MathUtils.damp(withCar, free < back + trails ? 1 : 0, free < back + trails ? 14 : 3, dt);
-    wanted.y = Math.max(wanted.y, meshGroundHeight(world, wanted.x, wanted.z) + 0.55);
+    wanted.y = Math.max(wanted.y, (world.houseFloor?.(wanted.x, wanted.z, car.y) ?? meshGroundHeight(world, wanted.x, wanted.z)) + 0.55); // (in a house on a slope the hill is not there)
     if (look?.subject) {
       const [right, height, rear] = look.subject;
       const sin = Math.sin(car.heading), cos = Math.cos(car.heading);

@@ -83,6 +83,8 @@ import { shortenPowerhouseHull } from './businesses/pier-70/powerhouse-far.js';
 import * as THREE from 'three';
 import { addAudiffred, audiffredParcel, boulevardRegistration } from './city-facades/audiffred/building.js';
 import { openCoffeeFloor } from './city-facades/mira/floor-ground.js';
+import { digFloors } from './interiors/ground.js';
+import { INDOOR_SHOPS } from './interiors/houses.mjs';
 import { addMira } from './city-facades/mira/index.js';
 import { cafeId, formerBuildings as oldMiraSite } from './city-facades/mira/site.mjs';
 import { createPhotoFacades, photoShopIds } from './city-facades/index.js';
@@ -304,7 +306,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     foliage, base: TILE_DIR, json: options.streetJson, ground: groundHeight,
     materials:shared, roads:options.roads, signals:options.intersections.controls,
     // Boudin's street face supplies its own fascia and awnings.
-    customShopIds:new Set(["sf-ae62b91fc41c","sf-424e4dcb1f47",...photoShopIds,hillstoneShop,cafeId,boulevardRegistration,anglerRegistration,...BUSINESS_SHOPS,...haslettShopIds,...clubShopIds,"sf-ecae05beb27c","sf-08131d3fc07f","sf-34ec7502007b","sf-5dac04633f60","sf-1b5705ef3b24","sf-f1917c7fe94d","sf-f0731b08ff54"]),
+    customShopIds:new Set(["sf-ae62b91fc41c","sf-424e4dcb1f47",...photoShopIds,hillstoneShop,cafeId,boulevardRegistration,anglerRegistration,...BUSINESS_SHOPS,...haslettShopIds,...clubShopIds,...INDOOR_SHOPS,"sf-ecae05beb27c","sf-08131d3fc07f","sf-34ec7502007b","sf-5dac04633f60","sf-1b5705ef3b24","sf-f1917c7fe94d","sf-f0731b08ff54"]),
     colliders:terrain.map,
     passCull:passCull ?? undefined,
   });
@@ -362,6 +364,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
         return delta + drop + (pavement ? deckLift(x, z, terrain.height) : 0);
       });
       if (group.name === 'tile:t0_1' && o.material === shared.ground) openCoffeeFloor(o.geometry,o.matrixWorld);
+      if (o.material === shared.ground) digFloors(o.geometry,o.matrixWorld);
       yield;
     }
     if (moved) { conformed.tiles++; conformed.vertices += moved; }

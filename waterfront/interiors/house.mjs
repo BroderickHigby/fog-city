@@ -124,7 +124,7 @@ export function createHouse(h) {
     let open = replaceFootBuilding(world, house, parts);
     for (const b of more) open = replaceFootBuilding(open, b, []);
     const here = floorOf(world);
-    return { ...open, walkableGround: (x, z, feet) => here(x, z, feet) ?? world.walkableGround?.(x, z, feet) };
+    return { ...open, houseFloor: (x, z, feet) => here(x, z, feet) ?? world.houseFloor?.(x, z, feet) ?? null, walkableGround: (x, z, feet) => here(x, z, feet) ?? world.walkableGround?.(x, z, feet) };
   }
 
   /** Two leaves a door swing in for a walker and shut behind them; `setAngle(door, angle)` turns the drawn ones. */

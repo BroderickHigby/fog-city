@@ -42,9 +42,9 @@ test('the towers end flat, the cross roof stands on the walls, and the spire sta
   assert.deepEqual(fitShape([-33, 24, -1.4]), [-33, 24, -1.4]);
 });
 
-test('only Grace Cathedral is dressed, with one extra mesh', () => {
+test('only Grace Cathedral is dressed, with its stone and its bronze doors', () => {
   const make = (name) => { const g = new Group(); g.name = name; g.add(new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial())); return g; };
   const other = make('landmark:city-hall'), grace = make('landmark:grace-cathedral');
   dressCathedral(other, () => 0); dressCathedral(grace, () => 0);
-  assert.equal(other.children.length, 1); assert.equal(grace.children.length, 2);
+  assert.equal(other.children.length, 1); assert.equal(grace.children.length, 3);
 });

@@ -73,6 +73,7 @@ export function walkInEvals(test, house, { cars, feet, roads }) {
     for (let u = -house.reach; u <= house.reach; u += 1) for (let v = -house.reach; v <= house.reach; v += 1) {
       const [x, z] = toWorld(u, v);
       if (!house.inside(...toPlan(x, z))) continue; // (there and back: a point on the very edge of a room can round out of it)
+      if (house.dug?.some((ring) => house.inRoom(ring, ...toPlan(x, z)))) continue; // (there the ground is cut away: ground.js)
       const gap = floor(x, z) - meshGroundHeight(cars, x, z) - .095;
       assert.ok(gap > .02, `the lawn comes ${(-gap).toFixed(2)} m through the floor at ${[u, v]}`);
     }

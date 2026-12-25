@@ -5,16 +5,20 @@ import { cafe, coffeeRoom, roomCoordinates } from './site.mjs';
 // ten-metre terrain triangles cross the room diagonally. Lowering their corner
 // vertices would also lower Folsom's sidewalk and the adjoining tree pits.
 export function openCoffeeFloor(geometry, matrixWorld) {
+  openFloor(geometry, matrixWorld, roomCoordinates, [
+    p => p.u - cafe.from, p => cafe.to - p.u,
+    p => p.d - coffeeRoom.back, p => coffeeRoom.front - p.d,
+  ]);
+}
+
+/** Take the ground out of a convex outline: `coordinates(x, z)` gives {u, d}, each of `boundaries` is above 0 inside. */
+export function openFloor(geometry, matrixWorld, coordinates, boundaries) {
   const position = geometry.getAttribute('position');
   const world = new THREE.Vector3();
   const vertices = Array.from({length:position.count}, (_,index) => {
     world.fromBufferAttribute(position,index).applyMatrix4(matrixWorld);
-    return {...roomCoordinates(world.x,world.z),index};
+    return {...coordinates(world.x,world.z),index};
   });
-  const boundaries = [
-    p => p.u - cafe.from, p => cafe.to - p.u,
-    p => p.d - coffeeRoom.back, p => coffeeRoom.front - p.d,
-  ];
   const cuts = [], indices = [];
   function crossing(a,b,t) {
     const v = {u:a.u+(b.u-a.u)*t, d:a.d+(b.d-a.d)*t, index:position.count+cuts.length};
