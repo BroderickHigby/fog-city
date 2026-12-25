@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCurtain, CURTAIN, QUIET } from './curtain.mjs';
+import { createCurtain, CURTAIN, QUIET, saysLoading } from './curtain.mjs';
 
 /** A curtain with a clock of its own: run(ms, missing) steps 60 frames a second and returns the ms at which it opened, or null. */
 function rig() {
@@ -149,4 +149,11 @@ test('nobody waits longer than lastMs, whatever comes', () => {
   curtain.close();
   do { t += 100; here++; } while (!curtain.step('files', 16, null, here));
   assert.ok(t >= CURTAIN.lastMs && t < CURTAIN.lastMs + 1000, `gone at ${t} ms`);
+});
+
+test('the menu says that streets are loading behind the photo only, or when a start waits for them', () => {
+  for (const ready of [false, true]) assert.equal(saysLoading({ choice: null, ready, shown: true }), false, 'the line flashes in the menu while the rest of the city comes');
+  assert.equal(saysLoading({ choice: null, ready: false, shown: false }), true);
+  assert.equal(saysLoading({ choice: null, ready: true, shown: false }), false);
+  for (const shown of [false, true]) assert.equal(saysLoading({ choice: 'driver', ready: false, shown }), true);
 });

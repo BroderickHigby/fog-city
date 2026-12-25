@@ -30,6 +30,10 @@ export const CURTAIN = Object.freeze({
  *  QUIET_MS). There is nothing to build in that moment, so its pictures are drawn one after the other and count as smooth frames. */
 export const QUIET = 'quiet';
 
+/** Does the start menu say that the streets near the start are loading? With the photo gone the game is ready to be looked at, and what
+ *  still comes goes on without words: only a start that waits for it (`choice`) says so. `ready`: the city round the player is complete. */
+export const saysLoading = ({ choice, ready, shown }) => choice !== null || !(ready || shown);
+
 /** One curtain for the page. `now`: the page's clock (ms). */
 export function createCurtain({ now = () => performance.now(), rule = CURTAIN } = {}) {
   let phase = 'open', since = 0, spent = 0, good = 0, waits = null; // (spent: ms of waiting for smooth frames)
