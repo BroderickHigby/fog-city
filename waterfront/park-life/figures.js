@@ -182,8 +182,6 @@ export function lookFor(m, print = null) {
   };
 }
 
-const copy = (from, a, to, b, n) => { for (let i = 0; i < n; i++) to[b + i] = from[a + i]; };
-
 export class Figures {
   constructor(capacity = 420) {
     this.group = new T.Group();
@@ -237,32 +235,6 @@ export class Figures {
       if (e.set) { e.set.count = e.n; e.set.changed(); continue; }
       e.mesh.count = e.n;
       if (e.n) { e.mesh.instanceMatrix.needsUpdate = true; e.mesh.instanceColor.needsUpdate = true; }
-    }
-  }
-  /** How many of each part are written so far: before a person whose parts are to be kept. */
-  marks() { for (const k in this.m) this.m[k].mark = this.m[k].n; return true; }
-  /** The parts written since marks(), to be written again as they are with replay(); `old` is this person's last tape, whose memory is used again. */
-  tape(old) {
-    const out = old ?? new Map();
-    for (const k in this.m) {
-      const e = this.m[k], a = e.mark, n = e.n - a;
-      let t = out.get(k);
-      if (t) t.n = n;
-      if (n <= 0) continue;
-      if (!t || t.room < n) out.set(k, t = { e, n, room: n, matrices: new Float32Array(n * 16), colors: new Float32Array(n * 3), spheres: new Float32Array(n * 4) });
-      copy(e.set ? e.set.matrices[0] : e.mesh.instanceMatrix.array, a * 16, t.matrices, 0, n * 16);
-      copy(e.set ? e.set.colors[0] : e.mesh.instanceColor.array, a * 3, t.colors, 0, n * 3);
-      if (e.set) copy(e.set.spheres, a * 4, t.spheres, 0, n * 4);
-    }
-    return out;
-  }
-  replay(tape) {
-    for (const { e, n, matrices, colors, spheres } of tape.values()) {
-      if (n <= 0 || e.n + n > e.cap) continue;
-      copy(matrices, 0, e.set ? e.set.matrices[0] : e.mesh.instanceMatrix.array, e.n * 16, n * 16);
-      copy(colors, 0, e.set ? e.set.colors[0] : e.mesh.instanceColor.array, e.n * 3, n * 3);
-      if (e.set) copy(spheres, 0, e.set.spheres, e.n * 4, n * 4);
-      e.n += n;
     }
   }
   // Write an instance: basis columns X, Y, Z (world, scaled) and position.

@@ -31,7 +31,7 @@ describe("existing textured crowd characters in one draw", () => {
 });
 
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { compactCrowdAvatar, saveCrowdMemory, type AvatarPixels, liftedByte } from "../../src/render/crowd-avatar-compact.ts";
+import { compactCrowdAvatar, saveCrowdMemory, type AvatarPixels } from "../../src/render/crowd-avatar-compact.ts";
 
 function skins(root: THREE.Object3D): THREE.SkinnedMesh[] {
   const out: THREE.SkinnedMesh[] = [];
@@ -131,12 +131,6 @@ describe("compact prototype preservation", () => {
     }
   });
 
-  it("lifts pure black to dark cloth and leaves light colors as they are",()=>{
-    expect(liftedByte(0)).toBeGreaterThan(30);expect(liftedByte(0)).toBeLessThan(60);
-    for(const byte of [150,200,255])expect(Math.abs(liftedByte(byte)-byte)).toBeLessThanOrEqual(2);
-    for(let i=1;i<256;i++)expect(liftedByte(i)).toBeGreaterThanOrEqual(liftedByte(i-1));
-  });
-
   it("preserves map pixels, repeated UVs, hair alpha, flat hair normals and exact roughness regions", async () => {
     const {root,source} = simple(), sourceMaps = source.map(mesh => (mesh.material as THREE.MeshStandardMaterial).map!), sourceRough = source.map(mesh => (mesh.material as THREE.MeshStandardMaterial).roughness);
     const compact = await compactCrowdAvatar(root), material = compact.material as THREE.MeshStandardMaterial;
@@ -146,7 +140,7 @@ describe("compact prototype preservation", () => {
     const coordinates = [[-.25,.25],[1.25,.25],[.25,1.25]];
     for(let part=0;part<3;part++)for(let i=0;i<3;i++){
       const index=part*3+i, old=coordinates[i]!, u=((old[0]!%1)+1)%1,v=((old[1]!%1)+1)%1, uv=compact.geometry.getAttribute("uv"), normal=compact.geometry.getAttribute("uv1"), rough=compact.geometry.getAttribute("uv2");
-      expect(pixel(material.map!,uv.getX(index),uv.getY(index))).toEqual(pixel(sourceMaps[part]!,u,v).map((byte,k)=>k<3?liftedByte(byte):byte));
+      expect(pixel(material.map!,uv.getX(index),uv.getY(index))).toEqual(pixel(sourceMaps[part]!,u,v));
       expect(pixel(material.roughnessMap!,rough.getX(index),rough.getY(index))[1]).toBeCloseTo(sourceRough[part]!,6);
       if(part===2)expect(pixel(material.normalMap!,normal.getX(index),normal.getY(index))).toEqual([128,128,255,255]);
     }

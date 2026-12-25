@@ -98,14 +98,11 @@ function walkable(world, segments, x, z) {
 // stretch between fixtures, leaving a turning margin at both ends. Authored
 // routes on the four shopping streets already have their own residents.
 const reserved = new Set(RESIDENT_BLOCKS.flatMap((b) => b.walks.map(([, edge]) => edge)));
-// On a main street (`main`: its edges) there are up to MAIN_WALKERS more, each in a lane of their own.
-const MAIN_WALKERS = 4;
-export function localRoutes(chunk, world, main = null) {
-  const walks = [], stretches = [];
+export function localRoutes(chunk, world) {
+  const walks = [];
   const runs = sidewalkRuns(chunk.segments).filter(r => !reserved.has(r.edge) && r.parts.length >= 7);
   runs.sort((a, b) => b.parts.length - a.parts.length);
   for (const run of runs) {
-    if (walks.length === 2 && !main.has(run.edge)) continue;
     const offset = 1.35 + .42 * hash01(chunk.key + '/' + run.key);
     let best = [], clear = [];
     for (const { seg } of run.parts) {
@@ -126,27 +123,13 @@ export function localRoutes(chunk, world, main = null) {
     const segments = best.slice(1, -1);
     const path = sidewalkPath(segments, offset);
     if (path.len < 12) continue;
-    if (main?.has(run.edge)) stretches.push(segments);
-    if (walks.length === 2) continue; // (only a main street's stretches are looked at beyond the two)
     // Reserve two disjoint IDs per SF chunk. IDs survive unloads, and are
     // independent of the order in which neighbouring chunks were visited.
     const id = 10_000_000 + 2 * ((chunk.cx + 512) * 1024 + chunk.cz + 512) + walks.length;
     walks.push({ id, segments, path });
-    if (walks.length === 2 && !main) break;
+    if (walks.length === 2) break;
   }
-  // Two more on each clear stretch, half a lane nearer the curb or the wall and at another point of it.
-  const base = 20_000_000 + MAIN_WALKERS * ((chunk.cx + 512) * 1024 + chunk.cz + 512), busy = [];
-  for (const segments of stretches)
-    for (const offset of [1.02, 2.0]) {
-      const path = sidewalkPath(segments, offset);
-      let clear = busy.length < MAIN_WALKERS;
-      for (let i = 0, n = Math.ceil(path.len / .4); clear && i <= n; i++) {
-        const { x, z } = pathPoint(path, Math.min(path.len, i * .4));
-        clear = walkable(world, segments, x, z);
-      }
-      if (clear) busy.push({ id: base + busy.length, segments, path });
-    }
-  return walks.concat(busy);
+  return walks;
 }
 
 export function residentRoutes(block, stream, world) {
@@ -205,7 +188,6 @@ function start(route, elapsed = 0) {
       type: 'walker',
       mode: 'walk',
       visible: false,
-      knockable: true,
     },
   };
 }
@@ -219,7 +201,7 @@ function turnAround(w) {
   w.wait = 0.9 + 0.27 * (w.person.id % 5);
 }
 
-export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures, main = null } = {}) {
+export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures } = {}) {
   const shoppers = createFerryShoppers(world, apronHeight);
   const districts = RESIDENT_BLOCKS.map((block) => ({ block, walks: null }));
   let visible = [], elapsed = 0, locals = new WeakMap();
@@ -250,7 +232,7 @@ export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures
       if (!locals.has(chunk)) {
         if (planned) continue;
         planned = true;
-        locals.set(chunk, localRoutes(chunk, world, main).map(route => start(route, elapsed)));
+        locals.set(chunk, localRoutes(chunk, world).map(route => start(route, elapsed)));
       }
       active.push(...locals.get(chunk));
     }
@@ -277,7 +259,7 @@ export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures
       const { person, route } = w;
       if (refresh || !w.fixtures)
         w.fixtures = surroundings.filter(f => Math.abs(f.x - person.x) < 7 && Math.abs(f.z - person.z) < 7);
-      if (!person.fall && obstructed(w, person.x, person.z)) {
+      if (obstructed(w, person.x, person.z)) {
         person.visible = false;
         continue;
       }
@@ -285,7 +267,6 @@ export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures
       if (!person.visible && occupied(person.x, person.z)) continue;
       person.visible = true;
       visible.push(person);
-      if (person.fall) continue; // (stepping aside, or knocked over: tumble.mjs brings them back)
       const speed = person.v;
       person.v = 0;
       if (w.wait > 0) {
