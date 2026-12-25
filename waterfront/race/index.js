@@ -333,7 +333,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     if (car3.boost.units > street.units && !firing(street)) street = { ...street, units: car3.boost.units };
     if (car3.boost.units > 0) car3 = { ...car3, boost: createBoost(0) };
     const braking = input.throttle < 0;
-    const r = stepStreetNos(street, input.boost && !(input.brake > .5 && !held) && !braking, Math.hypot(car.speed ?? 0, car.lateral ?? 0), dt);
+    const r = stepStreetNos(street, input.boost, Math.hypot(car.speed ?? 0, car.lateral ?? 0), dt, input.throttle < -.5 || (input.brake > .5 && !held));
     street = r.nos; streetPhase = r.phase;
     for (const e of r.events) if (e.type === 'empty') dryPress();
     // The drift button at speed holds the race's drift (drift.mjs): the tail steps out and the front points along the road.
@@ -1015,7 +1015,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       wet, tires: rendered ? tires : null, hit: rendered ? hit : null });
     if (chase) { chase.race = driven || fx.cue.on > .01 ? fx.cue : null; chase.kick = chase.race ? 0 : fx.cue.kick * (fx.cue.reduced ? .5 : 1); }
     boostHud.update(dt, { on: driven, street: !tuneOn, units: b.units, reserve: b.reserve, firing: firing(b), level: driftNow().level, drifting: driftNow().phase === 'drift',
-      cells: pickups.taken.player ?? 0, golds: pickups.gold.player ?? 0 });
+      cells: pickups.taken.player ?? 0, golds: pickups.gold.player ?? 0, button: nosHint.key() });
     nosHint.update(dt, { racing: state.phase === 'racing' && tuneOn, at: you.best, cells, taken: pickups.taken.player ?? 0, bursts: b.bursts });
     if (pose && inTaxi) {
       // (the taxi he took: main.js draws it at its parked pose, which is his car's, between ticks)
@@ -1640,7 +1640,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       pause: { ...pause, digit: countInDigit(pause) },
       m3: {
         tuneOn, practice,
-        boost: { units: car3.boost.units, pips: pipsReady(car3.boost), firing: firing(car3.boost), bursts: car3.boost.bursts, spent: car3.boost.spent, gained: car3.boost.gained },
+        boost: { units: car3.boost.units, pips: pipsReady(car3.boost), firing: firing(car3.boost), bursts: car3.boost.bursts, spent: car3.boost.spent, gained: car3.boost.gained, now: { units: meterNow().units, firing: firing(meterNow()) } },
         street: { pips: pipsReady(street), firing: firing(street), bursts: street.bursts }, // (the meter outside a race)
         moves: { ...moves.stats, chain: moves.chain, draft: moves.sling.draft },
         drift: { phase: car3.drift.phase, level: car3.drift.level, time: car3.drift.time, total: car3.drift.total, best: car3.drift.best, count: car3.drift.count },

@@ -37,7 +37,7 @@ export const DAX_DRIVE = Object.freeze({
   tune: RACE_TUNES.riptide,
   /** The speed plan at pace 1: top speed on a straight (m/s) and the lateral limit it corners at
    * (m/s^2, the test driver takes 0.78 of it). Pace scales the top, pace squared the corners. */
-  top: 58.7, lateral: 18.5,
+  top: 58.6, lateral: 18.5,
   /** His form of the day: each race of Dax's own has a top speed up to this part over or under `top`,
    * from the race's seed. Without it a small change of any number made him win all the races or none. */
   form: .025,
@@ -59,8 +59,8 @@ export const DAX_DRIVE = Object.freeze({
   gather: 6, backwards: 1.9,
   /** Back onto his line after a spin: nose at a point this far ahead (m, and m per m/s), under this
    * speed (m/s), until the nose is this near the course (rad) and he this near his line (m), at most this long (s;
-   * `mostOff` while off the road). It starts too when he is `offRoad` m past the kerb, or faces `facing` rad from the course at a crawl. */
-  rejoin: Object.freeze({ lookMin: 9, lookPerMps: .5, speed: 22, aligned: .25, onLine: 2.5, most: 4, mostOff: 14, offRoad: 4, facing: .6, behind: 1.6, bend: 15, back: 12 }),
+   * `mostOff` while off the road). `across`: over this (rad) he turns across the road. It starts too when he is `offRoad` m past the kerb, or faces `facing` rad from the course at a crawl. */
+  rejoin: Object.freeze({ across: 2.2, lookMin: 9, lookPerMps: .5, speed: 22, aligned: .25, onLine: 2.5, most: 4, mostOff: 14, offRoad: 4, facing: .6, behind: 1.6, bend: 15, back: 12 }),
   /** Stuck: under this speed (m/s) for this long (s) while trying: back up for `reverse` s; after
    * `reset` s stuck he is put back on the course like the player's R key (the last resort). */
   stuck: Object.freeze({ speed: 1, seconds: .35, reverse: 1.2, reset: 6 }),
@@ -88,7 +88,7 @@ export const DAX_DRIVE = Object.freeze({
    * `backAngle` rad toward the way round, for at most `reverseS` s or `backMost` m.
    */
   path: Object.freeze({ step: 2.5, ahead: 30, extra: 14, clear: .35, carClear: .15, corner: .4, wall: .55, tight: .05, person: 2.4, nearer: .1, offRoad: 3.2, offCost: 3, stepAcross: .6,
-    rate: 2.2, alongside: .8, turnRadius: 5.5, reverseS: 2.6, reverseMin: .6, backLeast: 1.5, backMost: 4.5, commit: 1.2, slowTry: 8, lookClose: 3.5, rampLock: 1.4, backSpeed: 2.5, backAngle: .45, boxed: 9 }),
+    rate: 2.2, alongside: .8, turnRadius: 5.5, reverseS: 2.6, reverseMin: .6, backLeast: 1.5, backMost: 4.5, commit: 1.2, slowTry: 8, lookClose: 3.5, rampLock: 1.4, backSpeed: 2.5, walled: 2, backAngle: .45, boxed: 9 }),
   /** Racing the player (race plan 2.3: "It never yields to the player. It covers the inside one time per straight"). */
   race: Object.freeze({
     /** Cover the inside: the player this far behind (m) and `across` m to one side, a move of at most `move` m
@@ -101,7 +101,7 @@ export const DAX_DRIVE = Object.freeze({
     slip: Object.freeze({ tuck: 45, pullOut: 10 }),
     /** Boost: to pass (the player ahead within `pass` m, a straight of `straight` m), to answer a pass (within
      * `answer` s), or the player closing within `defend` m behind on a straight. */
-    boost: Object.freeze({ pass: 35, answer: 2.5, defend: 10, straight: 110 }),
+    boost: Object.freeze({ fullSeconds: 3.4, pass: 35, answer: 2.5, defend: 10, straight: 110 }),
     /** Cells: a row within `ahead` m that he can reach (at most `reach` m across per m ahead); a gold cell within `gold` m of his line. */
     cells: Object.freeze({ ahead: 85, reach: .12, near: 12, gold: 2.5 }),
     /** After a spin, a hit or a box: this long (s) a little harder, pace + `pace`, never over `most` (the plan's band). */
@@ -131,7 +131,7 @@ const ROUND = Object.freeze({ closing: 8, spare: 1.4 });
  * driver's 26 m he swung from side to side at speed); `wall`: he slows for a wall that his slide meets within this many seconds;
  * `jump`: the most speed he leaves a lip with (m/s; off Hyde St at 60 he flew 130 m, with no brakes, into the cars that had landed).
  */
-export const MEET = Object.freeze({ ahead: 200, closing: 3, seconds: 5, lead: .8, across: 6, spare: .2, lookMax: 42, wall: 1.5, jump: 44 });
+export const MEET = Object.freeze({ ahead: 200, closing: 3, seconds: 5, lead: .8, across: 2.2, spare: .2, lookMax: 42, wall: 1.5, jump: 44 });
 /**
  * Making way: from this far ahead of the player (m); a player this far off the street's middle (m) shows his side. `comes`
  * (ctx.lanes): a player in his lane (`lane` m) who is over `faster` m/s faster and `soon` s behind him, or who boosts right
@@ -729,6 +729,14 @@ function speedCaps(d, near, ctx, block, v, round = false) {
   return { cap, hold };
 }
 
+/**
+ * A rival of a big field starts no burst with a car in his lane (`across` m) less than `ahead` m before him, unless it is `faster` m/s
+ * faster: with bursts of 1.4 s seven races in the park had 52 flips, nearly all into the back of the next car. With this rule 28.
+ */
+const BURST_ROOM = Object.freeze({ ahead: 35, faster: 8, across: 2.6, nose: .35 });
+/** Is a car of the field in his lane, so close and slow that a burst ends in its back? */
+const fileAhead = (ctx, near, v, lane) => (ctx.cars ?? []).some((q) => q.s > near.s && q.s - near.s < BURST_ROOM.ahead && q.speed < v + BURST_ROOM.faster && Math.min(Math.abs(q.d - near.d), Math.abs(q.d - lane)) < BURST_ROOM.across);
+
 /** Does he fire a burst now? { press, why } from the race around him (a missed boost skips one). */
 function boostCall(d, near, v, ctx) {
   const R = DAX_DRIVE.race.boost, b = d.rc.boost, P = ctx.player;
@@ -742,8 +750,9 @@ function boostCall(d, near, v, ctx) {
   // (a boost hoarder keeps his meter until it is full, a pass is close, or the line is near)
   const st = d.style ?? {};
   if (st.hoard && pips < BOOST.rack && (ctx.finish ?? Infinity) - near.s > st.hoard && !(P && P.s - near.s > 3 && P.s - near.s < 15)) return { press: false, why: null };
-  // (a full meter is not kept: he fires it on any short straight)
-  if (pips >= BOOST.rack && Math.abs(turnOf(ctx.route, near.s, 0, 60)) < .2) return { press: true, why: 'boostFull' };
+  // (a full meter is not kept: he fires it on any straight that is as long as the burst and the brakes after it)
+  const clear = Math.max(60, v * R.fullSeconds);
+  if (pips >= BOOST.rack && Math.abs(turnOf(ctx.route, near.s, 0, clear)) < .2 && Math.abs(turnOf(ctx.route, near.s, 0, clear / 2)) < .2) return { press: true, why: 'boostFull' };
   const straight = Math.abs(turnOf(ctx.route, near.s, 0, R.straight)) < .18 && Math.abs(turnOf(ctx.route, near.s, 0, R.straight / 2)) < .18;
   if (!straight) return { press: false, why: null };
   const rel = P ? P.s - near.s : null;
@@ -880,10 +889,13 @@ export function daxDrive(d0, ctx) {
   // Boost: to pass, to answer a pass, to hold the player off, and on the long straights.
   const call = boostCall(d, near, v, ctx);
   let press = attack ? attack.speed > v + 3 && !firing(b) : call.press && a.brake === 0 && !eased;
+  // (not into the back of the field: a burst is 13 m/s more for 1.4 s, and the car ahead gets none of it)
+  if (press && ctx.pack && !ctx.lanes && !attack && fileAhead(ctx, near, v, d.lane)) press = false;
+  // (nor before his nose is round the corner: the street ahead was straight, he was not, and the burst took him across it into the others)
+  if (press && ctx.pack && !ctx.lanes && Math.abs(wrap(c.heading - route.at(near.s).heading)) > BURST_ROOM.nose) press = false;
   if (press && d.skipBoost) { d.skipBoost = false; press = false; }
   input.boost = press && !d.press;
   if (input.boost && (attack || call.why)) tally(d, attack ? 'boostAttack' : call.why);
-  d.press = press;
   // People and the player's car ahead: never into a person, never into the back of the player's car.
   const caps = speedCaps(d, near, attack ? { ...ctx, cars: ctx.cars.filter((q) => q !== ctx.you) } : ctx, line.block, v, line.why === 'round');
   caps.cap = Math.min(caps.cap, sides.cap, ctx.lanes ? Infinity : filesIn(ctx, near), open ? Math.min(meetCap(near, ctx, v, d.lane), jumpCap(near, ctx, v)) : Infinity);
@@ -918,7 +930,8 @@ export function daxDrive(d0, ctx) {
     else if (!caps.hold) {
       // (the way back lies behind him: one way round, kept until he faces it, so he never flips between
       // left and right and drives on straight, away from the course)
-      if (Math.abs(aimErr) > R.behind) d.turn = d.turn || Math.sign(aimErr) || 1; else if (Math.abs(aimErr) < 1) d.turn = 0;
+      // (nearly backwards he turns across the road, not off it into the houses: Dax was lost there after a spin, 2026-12-25)
+      if (Math.abs(aimErr) > R.behind) d.turn = d.turn || (Math.abs(aimErr) > R.across && Math.abs(near.d) > 2 ? Math.sign(near.d) : Math.sign(aimErr)) || 1; else if (Math.abs(aimErr) < 1) d.turn = 0;
       const fast = v > (ctx.pack && (Math.abs(off) > R.facing || near.dist > halfRoad) ? R.back : R.speed), steer = d.turn ? d.turn : clamp(aimErr * 2.2 - (c.yawRate ?? 0) * .25, -1, 1);
       input = { throttle: fast ? 0 : Math.abs(aimErr) > .6 ? .6 : 1, steer, brake: fast ? .4 : 0, drift: false, boost: false, actions: 0 };
     }
@@ -937,11 +950,14 @@ export function daxDrive(d0, ctx) {
     d.back = { ...d.back, t: d.back.t + dt };
     const clearNow = !line.boxed && line.why !== 'blocked';
     const backed = d.back.s - near.s;
-    if ((clearNow && d.back.t >= W.reverseMin && backed >= W.backLeast) || d.back.t >= W.reverseS || backed >= W.backMost || caps.hold === 'person') {
+    // (something stands behind him too: he stops pushing on it and tries the way ahead; he stood 6 s so in the hill race, 2026-12-25)
+    const walled = d.back.t >= W.reverseMin && Math.abs(c.speed) < .3 && c.sinceContact < .1;
+    if (walled) d.noBack = d.clock + W.walled;
+    if (walled || (clearNow && d.back.t >= W.reverseMin && backed >= W.backLeast) || d.back.t >= W.reverseS || backed >= W.backMost || caps.hold === 'person') {
       d.back = null;
       d.push = Math.max(d.push, d.clock + DAX_DRIVE.race.push.hit);
     } else input = backUp(d.back);
-  } else if (line.boxed && moving < 3 && caps.hold !== 'person') {
+  } else if (line.boxed && moving < 3 && caps.hold !== 'person' && !(d.clock < d.noBack)) {
     d.back = { t: 0, side: line.boxed.side, s: near.s };
     tally(d, 'reverse');
     events.push({ type: 'reverse', why: 'boxed' });
@@ -963,7 +979,10 @@ export function daxDrive(d0, ctx) {
     d.miss = mt.miss;
     if (mt.input) { input = mt.input; d.rejoin = null; d.reverse = 0; d.stuck = 0; d.watch = { best: d.progress?.best ?? near.s, t: d.clock }; }
   }
-  const trying = input.throttle > .3 && !caps.hold && caps.cap > 2 && !d.back;
+  // (once stuck he gives real gas: 20 % at full lock does not move a car up Hyde Street's 21 % grade)
+  if (d.stuckTimes && moving < 2 && input.throttle > .15 && !caps.hold && caps.cap > 2 && !d.back) input = { ...input, throttle: Math.max(input.throttle, .7) };
+  // (a nose against a wall at full lock gives only 20 % gas: it stood there for 12 s and never counted as stuck, 2026-12-25)
+  const trying = input.throttle > .15 && !caps.hold && caps.cap > 2 && !d.back;
   d.stuck = trying && moving < DAX_DRIVE.stuck.speed ? d.stuck + dt : Math.max(0, d.stuck - dt * 2);
   if (d.stuck > DAX_DRIVE.stuck.seconds && d.reverse <= 0 && d.stuck < DAX_DRIVE.stuck.reset) { d.reverse = DAX_DRIVE.stuck.reverse; d.stuck = 0; d.stuckTimes = (d.stuckTimes ?? 0) + 1; events.push({ type: 'reverse' }); }
   if ((d.stuckTimes ?? 0) >= 5 && d.stuck > DAX_DRIVE.stuck.seconds) {
@@ -1061,6 +1080,9 @@ export function stepDax(d0, ctx) {
   // His drift and boost (race-car.mjs), composed into the tune of this tick.
   let raceTune = tune;
   if (drive.spin === undefined) {
+    // (only a press that reached the car counts, and it is over when its burst is: one that a slow car ahead took away left a rival
+    // with full bottles and no boost for up to 14 s, 2026-12-25)
+    d.press = Boolean(input.boost) || (d.press && firing(d.rc.boost));
     const controls = { drift: Boolean(input.drift), boost: Boolean(input.boost), steer: input.steer ?? 0, throttle: input.throttle ?? 0, brake: input.brake ?? 0 };
     const r = stepRaceCar(d.rc, tune, controls, d.car, dt);
     d.rc = r.raceCar;

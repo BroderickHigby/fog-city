@@ -28,7 +28,7 @@ export function stepRaceCar(rc, tune, controls, car, dt, extraPower = 1) {
   // drift's nitro; a tune without them drives exactly as before)
   let boost = tune?.boostCap && rc.boost.cap !== tune.boostCap ? { ...rc.boost, cap: tune.boostCap } : rc.boost;
   boost = gainBoost(boost, tune?.driftGainScale ? d.gain * tune.driftGainScale : d.gain, 'drift');
-  const b = stepBoost(boost, Boolean(controls.boost), dt);
+  const b = stepBoost(boost, Boolean(controls.boost), dt, { stop: (controls.brake ?? 0) > .5, seconds: tune?.burst ?? BOOST.rivalSeconds });
   boost = b.boost;
   const powerScale = d.powerScale * extraPower;
   const next = { drift: d.drift, boost, powerScale };

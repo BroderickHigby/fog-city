@@ -19,6 +19,15 @@ export const padDrift = (pad, { quiet = false } = {}) => Math.max(pad?.buttons?.
 /** The horn, in the car only: on foot the same button runs. */
 export const padHorn = (pad, { quiet = false, onFoot = false } = {}) => !quiet && !onFoot && down(pad, PAD.r3);
 
+/**
+ * The pedals of the street, -1 (brake) to 1 (gas). The brake wins over a gas that is still down, as in a race (race/input.mjs), and the
+ * driver's input lets it win over the full gas of a boost: a bottle burns for two seconds, and nobody waits for its end to slow down.
+ */
+export function padPedals(pad) {
+  const gas = pad?.buttons?.[PAD.rt]?.value ?? 0, brake = pad?.buttons?.[PAD.lt]?.value ?? 0;
+  return brake > .05 ? -brake : gas;
+}
+
 /** The player drives on with a card up: faster than 15 mph (m/s here), or on the gas (0 to 1). */
 export const drivesOn = (speed = 0, gas = 0) => Math.abs(speed) > 6.7 || gas > .3;
 /**
