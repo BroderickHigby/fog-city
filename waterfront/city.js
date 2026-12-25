@@ -307,7 +307,9 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   const cover = createGroundCover({ roads: options.roads, cells: options.buildingCells });
   const foliage = options.streetJson ? new FoliageLayer('near', wharfPlanePrototype, planeSprayTexture(), {prototype:magnoliaPrototype, map:magnoliaSprayTexture()}) : null;
   // Street-tree crowns: generated at once, then the tree models (public/models/vegetation) when they arrive.
-  if(foliage) void installStreetCrowns(foliage, CITY_ASSET_ROOT, { cards: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low',
+  // (?treeCards=0: far trees keep their light shape; the bake of the small phone race takes that shape, scripts/assets/phone-street/)
+  const asked = new URLSearchParams(globalThis.location?.search ?? '');
+  if(foliage) void installStreetCrowns(foliage, CITY_ASSET_ROOT, { cards: asked.get('quality') !== 'low' && asked.get('treeCards') !== '0',
     nearest: options.streetJson('street-trees.json').then((table) => nearestTrees(table, spawn)) });
   // View culling at each screen render (src/render/pass-cull.ts): street detail and trees per instance and
   // per pass, and the whole scene's sub-pixel meshes and shadows that cannot reach the view.

@@ -13,10 +13,13 @@ export function graphicFace(builder, key, corners, tint = [1, 1, 1]) {
   builder.quad(...corners, tint, [[x+padX,y+padY],[x+1/COLS-padX,y+padY],[x+1/COLS-padX,y+1/ROWS-padY],[x+padX,y+1/ROWS-padY]]);
 }
 
-export function ballparkGraphics() {
-  const canvas = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(COLS*TILE,ROWS*TILE) : document.createElement('canvas');
-  canvas.width = COLS*TILE; canvas.height = ROWS*TILE;
+/** scale: the canvas's side as a part of the full 2048 x 1024 px (index.js: half on a phone). */
+export function ballparkGraphics({ scale = 1 } = {}) {
+  const w = COLS*TILE*scale, h = ROWS*TILE*scale;
+  const canvas = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(w,h) : document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
   const g = canvas.getContext('2d');
+  g.scale(scale,scale);
   function rect(x,y,w,h,color){ g.fillStyle=color; g.fillRect(x,y,w,h); }
   function label(text,x,y,w,h,color='#f4e7d4',font='bold 72px Arial'){
     g.save(); g.font=font; g.fillStyle=color;

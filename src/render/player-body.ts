@@ -13,6 +13,7 @@ import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import type { DodgeState } from "../sim/contract.ts";
 import { MOTIONS, ONCE, motionFor, type Motion } from "./human-motion.ts";
 import { HumanFeet, type HumanSupportHeight } from "./human-feet.ts";
+import { dropGeometry } from "./drop-geometry.ts";
 import { disposeRenderObjects } from "./gpu-instance-ownership.ts";
 import { compactCrowdAvatar } from "./crowd-avatar-compact.ts";
 import { retireRenderTree } from "./renderer-warmup.ts";
@@ -705,20 +706,25 @@ export class PlayerBodies {
     }
   }
 
-  dispose(): void {
+  /** `keepPrograms`: the body will be loaded again (disposeBodyPrototype). */
+  dispose({ keepPrograms = false } = {}): void {
     if (this.disposed) return;
     this.disposed = true;
     this.remove(new Set());
     this.drawnCount = 0;
-    const release=():void=>disposeBodyPrototype(this.gltf.scene);
+    const release=():void=>disposeBodyPrototype(this.gltf.scene,{keepPrograms});
     if(this.retirements.size)void Promise.all(this.retirements).then(release,release);else release();
     this.group.removeFromParent();
   }
 }
 
 
-/** The loader owns a prototype's geometry, materials, maps and embedded decoded images. */
-function disposeBodyPrototype(root: THREE.Object3D): void {
+/**
+ * The loader owns a prototype's geometry, materials, maps and embedded decoded images. keepPrograms: a body that will be
+ * loaded again leaves its materials to the garbage collector, or the last one would take the shader with it and the next
+ * body would have to compile it again.
+ */
+export function disposeBodyPrototype(root: THREE.Object3D, { keepPrograms = false } = {}): void {
   const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
   const textures = new Set<THREE.Texture>(), skeletons = new Set<THREE.Skeleton>(), images = new Set<unknown>();
   root.traverse(object => {
@@ -732,8 +738,8 @@ function disposeBodyPrototype(root: THREE.Object3D): void {
     if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) skeletons.add((mesh as THREE.SkinnedMesh).skeleton);
   });
   for (const skeleton of skeletons) skeleton.dispose();
-  for (const geometry of geometries) geometry.dispose();
-  for (const material of materials) material.dispose();
+  for (const geometry of geometries) dropGeometry(geometry);
+  if (!keepPrograms) for (const material of materials) material.dispose();
   for (const texture of textures) { images.add(texture.image); texture.dispose(); }
   for (const image of images) if (image && typeof (image as { close?: unknown }).close === "function") (image as ImageBitmap).close();
 }

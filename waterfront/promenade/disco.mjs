@@ -1,6 +1,7 @@
 // A handful of 1970s looks. The choice belongs to the walker, never to its
 // position, animation, skin tone, or the order in which the meshes arrive.
 import { Color, SphereGeometry, Vector3 } from 'three';
+import { dropGeometry } from '../../src/render/drop-geometry.ts';
 
 const prints = [
   ['#d84917', '#ffb835', '#ffe7ac', '#742036', '#322539', '#281916'],
@@ -188,11 +189,22 @@ export function discoWardrobe() {
   return {
     fit(mesh, look, file) {
       if (!mesh.skeleton || !mesh.geometry.index) return;
-      if (!cuts.has(mesh.geometry)) cuts.set(mesh.geometry, costume(mesh, file));
-      const shape = cuts.get(mesh.geometry);
+      const body = mesh.geometry;
+      if (!cuts.has(body)) {
+        cuts.set(body, costume(mesh, file));
+        // The costume goes with the body it was cut from, and a dye with its picture.
+        body.addEventListener('dispose', () => {
+          if (cuts.get(body)) dropGeometry(cuts.get(body));
+          cuts.delete(body);
+        });
+      }
+      const shape = cuts.get(body);
       if (!shape) return;
       const key = mesh.material.id + look.name;
-      if (!styles.has(key)) styles.set(key, printed(mesh.material, look));
+      if (!styles.has(key)) {
+        styles.set(key, printed(mesh.material, look));
+        mesh.material.map?.addEventListener('dispose', () => styles.delete(key));
+      }
       mesh.geometry = shape;
       mesh.material = styles.get(key);
     },

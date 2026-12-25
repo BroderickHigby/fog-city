@@ -22,6 +22,7 @@ import { ballparkGraphics } from './graphics.js';
 import { pointInRing } from './geometry.mjs';
 import { HOME, SOURCE_RECORDS, FOOTPRINT, toField } from './plan.mjs';
 import { fcUniforms } from '../../src/render/materials.ts';
+import { pageQuality } from '../load-time/quality.js';
 import { runSteps } from '../air-perf/steps.mjs';
 
 export const BUDGET = Object.freeze({
@@ -97,11 +98,13 @@ export function* ballparkSteps(scene, { ground, quality = 'high', shadows = true
   const built = yield* ballparkBuildSteps({ ground, quality });
   const low = quality === 'low';
   yield;
+  // (a phone keeps its canvases to 1024 px, device-profile.mjs: three does not scale these off-screen ones down)
+  const letters = { scale: pageQuality.handheld ? .5 : 1 };
   const textures = [fieldTexture(low ? 1024 : 2048, low ? 4 : 8)];
   yield;
-  textures.push(signTexture(signText));
+  textures.push(signTexture(signText, letters));
   yield;
-  textures.push(ballparkGraphics());
+  textures.push(ballparkGraphics(letters));
   yield;
   textures.push(...masonryTextures());
   yield;

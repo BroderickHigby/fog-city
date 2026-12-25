@@ -2,6 +2,7 @@
 // street-distance batch of architectural relief. Nothing here changes collision or world data.
 import * as THREE from "three";
 import type { BuildingCollider } from "../sim/world.ts";
+import { dropGeometry } from "./drop-geometry.ts";
 import { hashString, unit } from "./hash.ts";
 import { MeshBuilder, facadeGrid, srgb, type FacadeCode, type MeshData, type RGB } from "./tile-geometry.ts";
 import { geometryFromMeshData } from "./props.ts";
@@ -316,7 +317,7 @@ export class BuildingDetailLayer {
     }
     this.dirty=true;
   }
-  private clear():void{this.pending=null;this.key="";this.count=0;this.parts=[];this.styles=[0,0,0,0,0];this.mesh.removeFromParent();this.mesh.geometry.dispose();this.mesh.geometry=new THREE.BufferGeometry();}
+  private clear():void{this.pending=null;this.key="";this.count=0;this.parts=[];this.styles=[0,0,0,0,0];this.mesh.removeFromParent();dropGeometry(this.mesh.geometry);this.mesh.geometry=new THREE.BufferGeometry();}
   update(x:number,z:number,budgetMs=1):void{
     if(this.dirty||Math.hypot(x-this.x,z-this.z)>20){
       this.dirty=false;this.x=x;this.z=z;
@@ -325,7 +326,7 @@ export class BuildingDetailLayer {
       if(key!==this.key){this.key=key;const ground=this.ground;this.pending=(function*(){const mb=new MeshBuilder(),styles=[0,0,0,0,0];let count=0;for(const b of nearest){const before=mb.indexCount;mb.beginRange(b.id);addBuildingCharacter(mb,b,BUILDING_DETAIL_TRIANGLES,ground);mb.endRange();if(mb.indexCount>before){count++;styles[b.family]=styles[b.family]!+1;}yield;}return{mesh:mb.build(),count,styles};})();}
     }
     const start=performance.now();
-    while(this.pending){const next=this.pending.next();if(next.done){this.mesh.geometry.dispose();this.mesh.geometry=geometryFromMeshData(next.value.mesh);this.count=next.value.count;this.styles=next.value.styles;this.parts=next.value.mesh.ranges;this.pending=null;if(next.value.mesh.indices.length)this.parent.add(this.mesh);else this.mesh.removeFromParent();break;}if(performance.now()-start>=budgetMs)break;}
+    while(this.pending){const next=this.pending.next();if(next.done){dropGeometry(this.mesh.geometry);this.mesh.geometry=geometryFromMeshData(next.value.mesh);this.count=next.value.count;this.styles=next.value.styles;this.parts=next.value.mesh.ranges;this.pending=null;if(next.value.mesh.indices.length)this.parent.add(this.mesh);else this.mesh.removeFromParent();break;}if(performance.now()-start>=budgetMs)break;}
   }
   settled():boolean{return !this.dirty&&!this.pending;}
   stats():BuildingDetailStats{const triangles=(this.mesh.geometry.getIndex()?.count??0)/3;return{buildings:this.count,triangles,drawCalls:triangles>0?1:0,pending:!this.settled(),registered:[...this.tiles.values()].reduce((n,b)=>n+b.length,0),styles:Object.fromEntries(FAMILY_NAMES.map((name,i)=>[name,this.styles[i]!])) as BuildingDetailStats["styles"]};}

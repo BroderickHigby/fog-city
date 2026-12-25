@@ -4,7 +4,8 @@
 # Both use the bundle ID fun.fogcity.player, so one App Store record sells both (Universal Purchase).
 #
 # The archive carries a built game: the iPhone and iPad app the small race (waterfront/phone-race), the Mac app the full
-# game. When FOG_CITY_SITE_DIR is not set, the script builds that game from
+# game in its App Store edition, which has its own songs, ballpark signs, shop names and menu links
+# (waterfront/app-store/edition.mjs). When FOG_CITY_SITE_DIR is not set, the script builds that game from
 # this checkout, and the game's release.json names the commit. Signing is
 # automatic for the team FOG_CITY_TEAM: Xcode makes or gets the distribution certificate and the App
 # Store profile. Xcode uses the team's Apple Account (Xcode > Settings > Accounts), or an App Store
@@ -133,7 +134,7 @@ if [[ -z "$site" ]]; then
   if [[ "$scheme" == FogCityGame ]]; then
     step site-build node "$root/waterfront/phone-race/build.mjs" "$site"
   else
-    step site-build node "$root/waterfront/build.mjs" --public-release --check-host-limits "$site"
+    step site-build node "$root/waterfront/build.mjs" --public-release --app-store --check-host-limits "$site"
     step site-stamp node "$root/scripts/qa/waterfront/stamp-pages.mjs" "$site" "$commit"
   fi
 else
@@ -143,6 +144,7 @@ else
     need street/street-list.json "The iPhone and iPad app carries the small race, and the game in FOG_CITY_SITE_DIR is another one. Build it with: node waterfront/phone-race/build.mjs EMPTY_DIRECTORY"
   else
     need city-assets/tiles/sf/roads.json "Incomplete built game in FOG_CITY_SITE_DIR: missing city-assets/tiles/sf/roads.json"
+    need app-store.json "The game in FOG_CITY_SITE_DIR is the website's. Build it with --app-store (waterfront/app-store/edition.mjs)."
   fi
   site=$(cd "$site" && pwd)
   grep -q "\"$commit\"" "$site/release.json" || echo "Note: the game in FOG_CITY_SITE_DIR was not built from this commit ($commit)."

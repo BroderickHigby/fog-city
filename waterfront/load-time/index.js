@@ -32,6 +32,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import POLICY from './policy.json';
 import { HEAVY, assetKey as assetKeyOf, distanceTo, inReach, makeClassifier } from './policy.mjs';
 import { unshuffleBytes } from '../../src/io/assets.ts';
+import { ios, guardedDecoder } from './ios.mjs';
 import { applyQuality, installQualityMenu, pageQuality } from './quality.js';
 import { setWarmTarget } from './warm.js';
 import { paceDelivery } from '../air-perf/deliveries.js';
@@ -42,6 +43,9 @@ import { createSmallPictures } from './small-pictures.mjs';
 import { fetchAgain } from './second-try.mjs';
 import { releaseParser } from './release-parser.mjs';
 import { smallDataMaps } from './data-maps.mjs';
+import { phonePictures, sharedImages, withCopy } from './phone-pictures.mjs';
+import PHONE_PICTURES from './phone-pictures.json';
+import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 
 const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 const PROD = Boolean(import.meta.env?.PROD);
@@ -64,9 +68,10 @@ const STALL_MS = 60000;
 if (typeof Worker !== 'undefined' && typeof navigator !== 'undefined' && params.get('meshoptWorkers') !== '0') { // ?meshoptWorkers=0: diagnosis
   try { MeshoptDecoder.useWorkers(Math.max(1, Math.min(4, (navigator.hardwareConcurrency ?? 4) - 2))); } catch {}
 }
+const decoder = ios ? guardedDecoder(MeshoptDecoder) : MeshoptDecoder;
 const parse = GLTFLoader.prototype.parse;
 GLTFLoader.prototype.parse = function (data, path, onLoad, onError) {
-  if (!this.meshoptDecoder) this.setMeshoptDecoder(MeshoptDecoder);
+  if (!this.meshoptDecoder || this.meshoptDecoder === MeshoptDecoder) this.setMeshoptDecoder(decoder);
   if (pageQuality.handheld && !this.__fcDataMaps) { this.__fcDataMaps = true; this.register(smallDataMaps); } // (a phone: smaller normal and roughness maps)
   // (air-perf 4: in play, one loaded model is handed to the game per frame: air-perf/deliveries.js; the file's bytes go then)
   return parse.call(this, data, path, onLoad && ((gltf) => paceDelivery(() => { onLoad(gltf); releaseParser(gltf); })), onError);
@@ -81,6 +86,9 @@ const placesFor = rules.placesFor;
 // Vite serve the ordinary collider pack, which the player preloads at startup.
 const SHUFFLED = typeof __FOGCITY_SHUFFLED__ !== 'undefined' && __FOGCITY_SHUFFLED__ ? rules.shuffled : new Set();
 const assetKey = (url) => assetKeyOf(url, typeof location === 'undefined' ? undefined : location.href);
+/** On a phone or tablet at Low: the address of a large picture's small copy, else null. ?phonePictures=0 turns the copies off. */
+const smallCopy = phonePictures(params.get('phonePictures') === '0' ? [] : PHONE_PICTURES, CITY_ASSET_ROOT);
+const phoneCopy = (url) => (pageQuality.handheld ? smallCopy(assetKey(url)) : null);
 
 // --- the gate -----------------------------------------------------------------------------------
 const held = []; // { key, kind, place, release }
@@ -199,7 +207,8 @@ if (ON || LEARN) {
           return new Response(bytes, { status: 200, headers: { 'content-type': 'application/octet-stream' } });
         }).catch(() => fetch0(input, init)));
       }
-      const p = track(fetch0(input, init));
+      const copy = typeof input === 'string' ? phoneCopy(url) : null;
+      const p = track(withCopy((address) => fetch0(address, init), copy, input));
       // (the loading bar counts the start's large files as they arrive)
       if (!playable) p.then((r) => countBody(url, r), () => {});
       if (LEARN && HEAVY.test(url)) p.then((r) => { const ab = r.arrayBuffer.bind(r); r.arrayBuffer = () => ab().then((b) => (learnUrls.set(b, url), b)); });
@@ -212,12 +221,13 @@ if (ON || LEARN) {
   };
   // Several parts of the game ask for the same crowd body at once: one download each (shared-fetch.mjs).
   if (ON && !params.has('noShare')) window.fetch = shareFetch(window.fetch);
-  const imageLoad = T.ImageLoader.prototype.load;
+  const imageLoad = T.ImageLoader.prototype.load, shareImage = sharedImages();
   // air-perf 2: with the texture gate on, a picture comes as bytes (kept on the <img> as __fcBlob), so the gate decodes it
   // off the main thread without asking the server again (air-perf/texture-gate.js). Parts of the game that ask for the same
   // picture at once share one <img>, and so one download, one decode and one copy on the graphics chip.
-  const file = async (url, init) => {
-    const answer = await fetch0(url, init);
+  // (`copy`: a phone's own small copy of it, phone-pictures.mjs)
+  const file = async (url, init, copy = null) => {
+    const answer = await withCopy((address) => fetch0(address, init), copy, url);
     if (!answer.ok) throw new Error(String(answer.status));
     return answer.blob();
   };
@@ -229,7 +239,7 @@ if (ON || LEARN) {
       return img;
     } finally { URL.revokeObjectURL(u); }
   };
-  const picture = shareLoad(async (url, init, manager) => element(await file(url, init), manager));
+  const picture = shareLoad(async (url, init, manager, copy) => element(await file(url, init, copy), manager));
   const priority = (turn) => ({ priority: turn.near ? 'high' : 'low' });
   // (one <img> for all who ask for a small copy, and one request for its whole file)
   const copies = new Map();
@@ -241,6 +251,14 @@ if (ON || LEARN) {
   if (!params.has('noImg')) T.ImageLoader.prototype.load = function (url, onLoad, onProgress, onError) {
     const full = this.path ? this.path + url : url;
     const kind = ON ? classify(full) : 'start';
+    const copy = globalThis.__fcBlobImages && typeof full === 'string' ? phoneCopy(full) : null;
+    if (copy) { // (several parts of the game ask for the same leaves, bark and boards)
+      shareImage(copy, (done, failed) => loadImage.call(this, url, full, kind, copy, done, onProgress, failed), (img) => onLoad?.(img), (e) => onError?.(e));
+      return undefined;
+    }
+    return loadImage.call(this, url, full, kind, null, onLoad, onProgress, onError);
+  };
+  function loadImage(url, full, kind, copy, onLoad, onProgress, onError) {
     const go = (turn) => {
       let settle;
       const p = new Promise((r) => { settle = r; });
@@ -249,7 +267,7 @@ if (ON || LEARN) {
       const loaded = (img) => { settle(); onLoad?.(img); };
       const plain = () => imageLoad.call(this, url, loaded, onProgress, (e) => { settle(); onError?.(e); });
       if (!globalThis.__fcBlobImages || typeof full !== 'string' || /^(data|blob):/.test(full)) return plain();
-      picture(full, turn ? priority(turn) : undefined, this.manager).then(loaded, plain);
+      picture(full, turn ? priority(turn) : undefined, this.manager, copy).then(loaded, plain);
       return undefined;
     };
     if (kind === 'start') return go();
@@ -259,7 +277,7 @@ if (ON || LEARN) {
     if (small.has(key)) copyOf(full, key, this.manager).then((img) => onLoad?.(img), wait);
     else wait();
     return undefined;
-  };
+  }
   if (LEARN) {
     const load = GLTFLoader.prototype.load;
     GLTFLoader.prototype.load = function (url, onLoad, onProgress, onError) {
@@ -267,7 +285,7 @@ if (ON || LEARN) {
       return load.call(this, url, (gltf) => { tagGltf(gltf, full); onLoad?.(gltf); }, onProgress, onError);
     };
     GLTFLoader.prototype.parse = function (data, path, onLoad, onError) {
-      if (!this.meshoptDecoder) this.setMeshoptDecoder(MeshoptDecoder);
+      if (!this.meshoptDecoder || this.meshoptDecoder === MeshoptDecoder) this.setMeshoptDecoder(decoder);
       const url = data instanceof ArrayBuffer ? learnUrls.get(data) : null;
       return parse.call(this, data, path, (gltf) => { if (url) tagGltf(gltf, url); onLoad?.(gltf); }, onError);
     };

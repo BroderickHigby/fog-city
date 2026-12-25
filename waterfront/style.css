@@ -896,6 +896,7 @@ html[data-fog-city-shell='ios'], html[data-fog-city-shell='ios'] body { backgrou
 #load-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--gold); transform: translateX(-100%); will-change: transform; }
 #load-bar.done { opacity: 0; transition: opacity .3s ease-out .3s; }
 #load-status[data-percent]::after { content: ' ' attr(data-percent); }
+#intro #load-retry { width: 100%; min-height: 44px; margin-top: 10px; } /* (nothing has moved for a while: load-time/startup.mjs) */
 #game-recovery {
   max-width: min(24rem, 80vw); padding: 1.5rem; border: 1px solid #f3cf91;
   border-radius: 8px; background: #17282d; color: #fff8e5; font-size: 1.15rem; text-align: center;
@@ -1800,7 +1801,7 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
 #intro.grid-start.choosing:not(.grid-options) #start-options { min-height: 44px; }
 #intro.grid-start.choosing:not(.grid-options) .itinerary { margin-bottom: clamp(25px, 5vh, 54px); font-size: clamp(14px, 1.25vw, 19px); }
 #intro.grid-start.choosing:not(.grid-options) .start-panel { position: static; width: min(350px, 100%); }
-#intro.grid-start.choosing:not(.grid-options) :is(.grid-controls,.mc-hint,.touch-guide,#load-status,#load-bar),
+#intro.grid-start.choosing:not(.grid-options) :is(.grid-controls,.mc-hint,.touch-guide,#load-status,#load-bar,#load-retry),
 #intro:not(.choosing) #platforms { display: none; }
 #intro.grid-start.choosing:not(.grid-options) #early-race:not(.waiting)::before {
   background: currentColor; clip-path: polygon(10% 0,100% 50%,10% 100%); transform: none; width: 17px; height: 19px;

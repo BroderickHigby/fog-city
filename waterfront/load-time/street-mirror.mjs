@@ -37,10 +37,17 @@ void main() {
 export async function streetReflection(renderer, url) {
   const answer = await fetch(url);
   if (!answer.ok) throw new Error(`${answer.status} ${url}`);
-  const picture = await createImageBitmap(await answer.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-  const light = lightOfPicture(renderer, picture), generator = new T.PMREMGenerator(renderer);
-  picture.close();
-  const env = generator.fromEquirectangular(light.texture);
-  light.dispose(); generator.dispose();
+  const file = await answer.blob();
+  const blurred = async (env) => {
+    const picture = await createImageBitmap(file, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    const light = lightOfPicture(renderer, picture), generator = new T.PMREMGenerator(renderer);
+    picture.close();
+    env = generator.fromEquirectangular(light.texture, env);
+    light.dispose(); generator.dispose();
+    return env;
+  };
+  const env = await blurred(null);
+  // (WebGL loses this light with its context. The same texture takes it again, so every car and window keeps its material.)
+  renderer.domElement.addEventListener('webglcontextrestored', () => { blurred(env).catch(() => {}); });
   return env;
 }

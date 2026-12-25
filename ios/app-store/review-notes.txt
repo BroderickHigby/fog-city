@@ -1,0 +1,18 @@
+FogCity is a driving game set in a real San Francisco. The whole game is inside the app. Online play (multiplayer and a shared leaderboard) needs a network; everything else plays offline. No sign-in is needed: the game makes its online account by itself once the player agrees to the rules for online play.
+
+How to play:
+1. Wait for the start menu. The first start can take up to 30 seconds while the city loads.
+2. Choose "Take the wheel".
+3. Keyboard: W or Up Arrow for gas, A and D to steer, S to brake. Touch: the left stick steers, push the right stick up for gas. A game controller also works.
+4. Menu (Esc key or the Menu button) has the settings, the controls, and "Privacy, sources and credits" with links to the privacy policy and support pages.
+
+Online play and player safety (Guideline 1.2):
+- While driving, press P or choose "Multiplayer" to open the Multiplayer panel, and choose "Join the lobby". The first time, the panel shows the rules for online play (no tolerance for offensive names or abuse): choose "Agree and play online". The game makes no online account before this. The lobby shows other drivers in your streets. "Make a private room" gives a code for friends. To see a second driver, open https://fogcity.fun in a desktop browser and join the lobby there too.
+- Beside each other driver's name: "Hide" (their name and what they do are no longer shown; "Hidden drivers" shows them again) and "Report" (choose a reason; the report goes to us and the driver is hidden). The "Leaderboard" panel in the start menu has the same Hide and Report buttons on the fastest-times lists.
+- There is no chat. Driver names pass a word filter. We aim to review every report within one day, and we can reset a name or close an account.
+- Contact: broderick@daringly.io, also linked from the Multiplayer panel ("Report a problem") and the support page.
+
+Account deletion (Guideline 5.1.1(v)):
+- "Delete my online data" in the Multiplayer panel or in the Leaderboard panel deletes both online accounts and their data from our servers at once. The game then makes no new online account until the player joins again.
+
+The game runs in WKWebView from files inside the app bundle and downloads no code. Network rules in the app let it reach only our two game servers. The app adds full-screen play, game controller support with Game Mode, keeps the screen awake while a controller drives, and restarts the game by itself if the system stops it to free memory. No ads, no analytics, no tracking.

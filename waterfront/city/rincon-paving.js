@@ -29,8 +29,8 @@ export function installRinconPaving(material, deck=false) {
         return mix(mix(n.x,n.y,f.x),mix(n.z,n.w,f.x),f.y)-.5;
       }` : ''}`)
       .replace('#include <emissivemap_fragment>',`
-      ${deck ? `// Only the Pier 3 asphalt top carries this vertex colour.
-      if (abs(vColor.r-.167)<.0001 && abs(vColor.g-.183)<.0001) {
+      ${deck ? `// Only the Pier 3 asphalt top carries this vertex colour (a phone keeps it to .0005: air-perf/thin-lists.js).
+      if (abs(vColor.r-.167)<.0006 && abs(vColor.g-.183)<.0006) {
         vec2 p=rinconWorld.xz;
         float pixel=max(fwidth(p.x),fwidth(p.y));
         float wear=.22*landingTone(p*.15)+.11*landingTone(p*.65);

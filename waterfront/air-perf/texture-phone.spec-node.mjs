@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BoxGeometry, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, Scene, Texture } from 'three';
 import { phase } from './ready.js';
-import { afterAwake, installTextureGate, uploadKey, PHONE_BUSY_LANES, PHONE_EVICT_AFTER_MS, PHONE_OPEN_MB, PHONE_WAIT_MS } from './texture-gate.js';
+import { afterAwake, installTextureGate, uploadKey, PHONE_BUSY_LANES, PHONE_EMPTY_MS, PHONE_EVICT_AFTER_MS, PHONE_OPEN_MB, PHONE_WAIT_MS } from './texture-gate.js';
 
 /** The first bytes of a PNG of this size: all the gate reads before it asks for a decode. */
 const png = (w, h) => { const b = new Uint8Array(32); b.set([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]); new DataView(b.buffer).setUint32(16, w); new DataView(b.buffer).setUint32(20, h); return new Blob([b], { type: 'image/png' }); };
@@ -102,6 +102,14 @@ test('a picture worn only by an empty instance set goes up small, grows with the
   const before = uploads.length;
   for (const n of [0, 1, 0, 1]) { fill(n); await run(2); }
   assert.equal(uploads.length, before, 'no new upload each time the player passes a hydrant');
+  fill(0);
+  await run(PHONE_EMPTY_MS / 1000 - 2);
+  assert.equal(size(picture), 512);
+  await run(4);
+  assert.equal(size(picture), 128, 'nothing has worn it for a while');
+  fill(1);
+  await run(3);
+  assert.equal(size(picture), 512);
 });
 
 test("a picture nothing in the scene wears (a shader's own uniform) goes up at 512", async (t) => {

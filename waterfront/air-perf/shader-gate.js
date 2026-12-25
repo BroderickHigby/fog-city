@@ -151,6 +151,8 @@ const EARLY_DEPTH_MS = 24;
 const EARLY_MAX_MS = 20000;
 /** In the early start a draw waits this long for its program before it stops the frame for it. */
 const EARLY_WAIT_MS = 6000;
+// On a phone or tablet the start's picture has its own rules until it is complete (start-picture.js): `picture` decides
+// about every draw of the scene then, objects that are never culled among them.
 let open = null;
 /** The waiting programs that no draw asks about any more leave here (pending: program -> since when it waits).
  *  Released: three deleted it with its last material, and its isReady() never says yes again (it stays null), so the
@@ -241,8 +243,8 @@ function isGround(object) {
 const ahead = [];
 let takesAhead = false; // (a gate is there that empties the list)
 export function readyAhead(root) { if (takesAhead) root.traverse((o) => { if (o.isMesh) ahead.push(o); }); }
-/** main.js, once the start is built and before its first frame is drawn. */
-export function openShaderGate() { open?.(); }
+/** main.js, once the start is built and before its first frame is drawn. picture: createStartPicture()'s, or null. */
+export function openShaderGate(picture = null) { open?.(picture); }
 
 /** lookAround: objects out of view reach the draw hooks (look-around.js), so the menu can draw them for their program. */
 export function installShaderGate({ renderer, enabled = true, lookAround: drawsOutOfView = true }) {
@@ -250,7 +252,8 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   const slowLog = typeof location !== 'undefined' && new URLSearchParams(location.search).get('gateLog') === '1' ? (stats.slow = []) : null;
   const gl = renderer?.getContext?.();
   if (!enabled || !gl || !renderer.extensions?.get?.('KHR_parallel_shader_compile')) return stats;
-  const props = renderer.properties;
+  let props = renderer.properties;
+  let picture = null; // the start's first picture while it is put together (start-picture.js)
   const watch = createStoredWatch();
   /** three reads a program's uniforms and attributes on its first draw. Here, before it, so that the time is known. */
   function readProgram(program) {
@@ -262,6 +265,12 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   const unseen = new WeakMap(); // material without a program -> first skip time
   const fresh = new WeakSet(); // programs the gate compiled that no draw has used yet
   const known = new WeakSet();
+  // Three replaces its material properties and programs when WebGL comes back.
+  renderer.domElement?.addEventListener('webglcontextrestored', () => {
+    props = renderer.properties;
+    queue.clear();
+    pending.clear();
+  });
   let firstUseMs = 0; // spent on first draws in this frame
   const limited = asksLimited(new URLSearchParams(globalThis.location?.search ?? ''));
   const startWindow = createStartWindow();
@@ -296,6 +305,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   // (the texture gate leaves a new object out while its maps wait; its program is compiled meanwhile)
   renderer.__fcShaderGateNote = (cam, sc, material, object) => {
     if (!live || object.frustumCulled === false || renderer.debug.checkShaderErrors) return;
+    if (picture && !picture.over && sc === picture.scene) { picture.note(object); return; }
     if (sc !== scene || cam !== camera) { scene = sc; camera = cam; }
     if (props.get(material).currentProgram === undefined) queue.add(object);
   };
@@ -379,7 +389,22 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     drawForProgram(cam, sc, geometry, material, object, group);
     return true;
   };
+  /** A draw went out without the gate: its program is no longer a new one. */
+  function wentOut(program) {
+    if (program === undefined || drawn.has(program)) return;
+    drawn.add(program); read.add(program); linked.add(program); pending.delete(program);
+    pace?.note();
+  }
   renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
+    if (picture && !picture.over && sc === picture.scene && material) {
+      const turn = picture.turn(object, material);
+      if (turn === 0) { stats.skipped++; return; }
+      const t0 = turn === 2 ? performance.now() : 0;
+      const out = direct.call(this, cam, sc, geometry, material, object, group);
+      if (turn === 2) { picture.spend(performance.now() - t0); phase.spend?.(performance.now() - t0); stats.firstUses++; }
+      wentOut(props.get(material).currentProgram);
+      return out;
+    }
     // (a person's body is never culled, but it waits like the rest: a new one stopped the frame for its program, 96 ms on the Mac)
     if (live && sc !== null && sc.isScene && (object.frustumCulled !== false || object.userData.crowdCompact === true) && material && !renderer.debug.checkShaderErrors) {
       if (sc !== scene || cam !== camera) { scene = sc; camera = cam; }
@@ -448,8 +473,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     }
     // (drawn without the gate: an object without a view test, the player's car while the menu warms it up)
     else if (pace && live && sc !== null && sc.isScene && material) {
-      const program = props.get(material).currentProgram;
-      if (program !== undefined && !drawn.has(program)) { drawn.add(program); read.add(program); linked.add(program); pending.delete(program); pace.note(); }
+      wentOut(props.get(material).currentProgram);
     }
     // (early first frame) the shadow pass: a depth program is compiled on its first draw, a few a frame
     if (earlyUntil && sc === null && material && props.get(material).currentProgram === undefined) {
@@ -488,6 +512,8 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   function flush() {
     requestAnimationFrame(flush);
     firstUseMs = 0;
+    if (gl.isContextLost()) { picture?.stop(); pace?.frame(); return; } // (the pace's markers are gone with the context)
+    picture?.frame();
     depthMs = 0;
     asker.frame();
     if (live && pace) { const n = renderer.info.programs?.length ?? 0; pace.frame(n > programsBefore); programsBefore = n; readAhead.frame(phase.settling && pace.clear()); }
@@ -532,7 +558,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   stats.busy = () => {
     // (a program whose object is not drawn again would wait here for ever: the linked ones leave, a few per call)
     settlePending(pending, { isReady, now: performance.now(), maxMs: PENDING_MAX_MS });
-    return queue.size + pending.size + (cityMet || document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length);
+    return queue.size + pending.size + (picture?.missing() ?? 0) + (cityMet || document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length);
   };
   /** Of those, what a start waits for although it is not in view: what a drive cannot begin without. (What the view lacks: look-around.js createLeftOut.) */
   stats.busyNear = () => (cityMet || document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length);
@@ -552,9 +578,10 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     requestAnimationFrame(flush);
   };
   // from the first frame of the start (openShaderGate), or else from the moment the menu is playable
-  if (new URLSearchParams(location.search).get('earlyFrame') !== '0') open = () => {
+  if (new URLSearchParams(location.search).get('earlyFrame') !== '0') open = (given) => {
     open = null;
     if (live) return;
+    if (given?.on) { picture = given; picture.open(); }
     stats.early = { at: Math.round(performance.now()), frames: 0, ms: null };
     stats.depthSkipped = 0;
     earlyUntil = performance.now() + EARLY_MAX_MS;

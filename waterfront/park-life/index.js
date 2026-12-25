@@ -73,7 +73,7 @@ export function createParkLife(scene, ground) {
     panhandle.update(eye, lamps.on, state.knocks);
     let nearest = Infinity;
     for (const g of groups) { g.d = Math.hypot(g.x - eye.x, g.z - eye.z, Math.max(0, eye.y - 60) * 0.8); nearest = Math.min(nearest, g.d); }
-    if (nearest > WAKE_M) { if (awake) root.visible = false; return; }
+    if (nearest > WAKE_M) { if (awake) { root.visible = false; near.rest(); } return; }
     if (!awake) wake();
     root.visible = true;
     const t0 = performance.now();

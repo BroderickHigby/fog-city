@@ -2,6 +2,8 @@
 // so the skin weights, expressions and head turns still carry every feature.
 import {FrontSide, Vector3} from 'three';
 import {characterFor} from '../../src/render/crowd-humans.ts';
+import {crowdMemory} from '../../src/render/crowd-avatar-compact.ts';
+import {dropGeometry} from '../../src/render/drop-geometry.ts';
 import {RIDER_FILES} from '../occupants/roster.mjs';
 
 // Cheek width, cheek lift, jaw width, chin length, brow depth, nose projection,
@@ -85,8 +87,17 @@ export function createPortraits() {
           mesh.material.side=FrontSide;
           mesh.material.needsUpdate=true;
         }
+        // A face is a copy of the whole body. A phone keeps one for each character.
+        if(crowdMemory().plain)return;
         const source=mesh.geometry;
-        if(!shapes.has(source))shapes.set(source,[]);
+        if(!shapes.has(source)){
+          shapes.set(source,[]);
+          // The faces go with the body they were made from.
+          source.addEventListener('dispose',()=>{
+            for(const shape of shapes.get(source)??[])if(shape)dropGeometry(shape);
+            shapes.delete(source);
+          });
+        }
         const set=shapes.get(source);
         if(!(index in set))set[index]=sculptFace(source,index,mesh.userData.sourcePrimitives);
         if(set[index])mesh.geometry=set[index];

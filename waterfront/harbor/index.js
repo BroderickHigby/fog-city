@@ -3,22 +3,23 @@
 // gangways and the photographed moored boats, on Fog City's drawn bay water.
 //
 //   import {createHarbor} from './harbor/index.js';
-//   const harbor=createHarbor(scene,{world,ground,roads});   // after loadWorld(); sync, no assets
+//   const harbor=createHarbor(scene,{waterY});               // sync, no assets
 //   each frame:  harbor.update(car,seconds);                 // car {x,z}; seconds: the drive's clock
 //   optional:    harbor.setWeather('dusk'|'fog'|'clear');    // swell strength follows the weather
 //   teardown:    harbor.dispose();
 //
-// Options: world (the sim world, for the drawn ground and its water mask), ground ((x,z) => drawn
-// ground height; default meshGroundHeight(world,...)), roads (roads.json: keeps every hull and
-// deck clear of streets), waterY (0), shadows (near boats cast shadows; default true),
-// quality ('low' shortens the near radius and drops boat shadows).
+// Options: plan (decks, boats, piles and gangways; default the ready-made plan of the shipped city,
+// placed-plan.mjs), waterY (0), shadows (near boats cast shadows; default true), quality ('low'
+// shortens the near radius and drops boat shadows). plan.mjs keeps every hull and deck on the drawn
+// water and clear of streets; it runs ahead of time (make-placed.mjs), not in the game.
 //
 // Budget: 7 draw calls at most (4 instanced boat meshes, 2 dock meshes, 1 instanced pile mesh) plus
 // 2 shadow draws; no textures, no lights, no render targets, no per-boat CPU work per frame. Boats
 // bob, roll, pitch and yaw in the vertex shader (motion.mjs); the CPU only re-sorts boats between
 // the near and far meshes when the car has moved REBUCKET_M metres.
 import * as T from 'three';
-import { planHarbor, HULL_COLORS, CANVAS_COLORS } from './plan.mjs';
+import { HULL_COLORS, CANVAS_COLORS } from './parts.mjs';
+import { placedPlan } from './placed-plan.mjs';
 import { createBoatGeometries, createDockGeometry, createPileGeometry, REF, triangles } from './models.js';
 import { MOTION_GLSL, PERIOD, sizeFactor, swellPhase, waveFactor } from './motion.mjs';
 import { PRESETS } from '../art/presets.js';
@@ -107,11 +108,8 @@ function pedestalsFor(decks) {
  * Build the harbors into `scene`. Returns { group, plan, update(car, seconds), setWeather(id),
  * info(), dispose() }.
  */
-export function createHarbor(scene, { world = null, ground = null, roads = null, waterY = 0, shadows = true, quality = 'high', surveyedFuelDock = false, craft = null } = {}) {
+export function createHarbor(scene, { waterY = 0, plan = placedPlan(waterY), shadows = true, quality = 'high', craft = null } = {}) {
   if (!scene || typeof scene.add !== 'function') throw TypeError('createHarbor needs a scene');
-  const started = performance.now();
-  const plan = planHarbor({ world, ground, roads, waterY, surveyedFuelDock });
-  const planMs = performance.now() - started;
   const budget = quality === 'low' ? LOW : BUDGET;
   const castShadows = shadows && quality !== 'low';
 
@@ -274,7 +272,7 @@ export function createHarbor(scene, { world = null, ground = null, roads = null,
           docks: dockTris, piles: plan.piles.length * triangles(pileGeometry),
           perBoat: { sailNear: nearTris.sail, motorNear: nearTris.motor, sailFar: farTris.sail, motorFar: farTris.motor },
         },
-        planMs: Math.round(planMs * 10) / 10, sortMs: Math.round(sortMs * 100) / 100, sorts,
+        sortMs: Math.round(sortMs * 100) / 100, sorts,
         wave: uniforms.uHarborWave.value, weather, nudged: { ...plan.stats.nudged }, dropped: { ...plan.stats.dropped },
       };
     },

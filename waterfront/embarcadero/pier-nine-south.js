@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {agricultureKit} from './agriculture-materials.js';
 import {pierNineSouth as site} from './pier-nine-south-site.mjs';
+import { dropGeometry } from '../../src/render/drop-geometry.ts';
 
 const cream=0xf0ebe2, trim=0xf7f2e7, shadow=0xb9b4aa;
 const sash=0x4c5047, iron=0x383a34;
@@ -242,7 +243,7 @@ export function finishPierNineWing(group,builders,profile=site) {
     materials.glass.opacity=.37-.15*n;
   };
   group.userData.dispose=()=>{
-    for(const mesh of group.children)mesh.geometry.dispose();
+    for(const mesh of group.children)dropGeometry(mesh.geometry);
     for(const tex of textures)tex.dispose();
     for(const material of Object.values(materials))material.dispose();
   };

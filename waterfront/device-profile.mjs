@@ -39,8 +39,12 @@ export const HANDHELD_DATA_PX = 256;
 export const HANDHELD_CANVAS_PX = 1024;
 /** Beyond this many metres a picture is a quarter of its size a side. */
 export const HANDHELD_FAR_M = 120;
-/** The side a walker's maps are read at (src/render/crowd-avatar-compact.ts). */
-export const HANDHELD_CROWD_PX = 256;
+/**
+ * People near the camera (src/render/crowd-avatar-compact.ts saveCrowdMemory): the sides their colour and normal maps
+ * are read at, and the seconds a character is kept that nobody near wears. A phone draws few of them at once, and each
+ * takes some 3 MB: after a drive through eight districts, the ones out of sight held 130 MB.
+ */
+export const HANDHELD_CROWD = Object.freeze({ side: 256, dataSide: 128, releaseBytes: true, plain: true, keepS: 25 });
 /**
  * How finely a phone or tablet draws when nobody chose its quality. Its screen has three pixels for one CSS pixel: at 1,
  * edges were jagged and signs could not be read. No multisampling at Low, so the finer picture is also the smoother one.

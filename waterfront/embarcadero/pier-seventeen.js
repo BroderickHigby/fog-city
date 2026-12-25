@@ -2,6 +2,7 @@ import * as T from 'three';
 import {agricultureKit} from './agriculture-materials.js';
 import {SKY_PARS,SKY_FUNCS} from '../art/sky.js';
 import {pier17 as s,drift,sideAt,metalRoof,canopyRoof,bayDepths,pier17Ground} from './pier-seventeen-site.mjs';
+import { dropGeometry } from '../../src/render/drop-geometry.ts';
 
 const dark=0x514f49,seam=0x353736,steel=0x384044,trim=0x70736e,black=0x282e31;
 function envelope({face,panel,box}){
@@ -239,6 +240,6 @@ export function createPierSeventeen(sky,ground=()=>s.grade){
     const mesh=new T.Mesh(geo,materials[key]);mesh.name=mesh.material.name;mesh.castShadow=key!=='glass';mesh.receiveShadow=true;group.add(mesh);
   }
   group.userData.setNight=n=>{night.value=T.MathUtils.clamp(n,0,1);materials.lamp.emissiveIntensity=2.85*night.value;};
-  group.userData.dispose=()=>{for(const m of group.children)m.geometry.dispose();for(const m of Object.values(materials))m.dispose();for(const t of textures)t.dispose();};
+  group.userData.dispose=()=>{for(const m of group.children)dropGeometry(m.geometry);for(const m of Object.values(materials))m.dispose();for(const t of textures)t.dispose();};
   return group;
 }

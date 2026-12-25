@@ -9,6 +9,16 @@ Bay FM opens with All I Want Is Tonight by Broderick Higby. The radio edit of Lo
 | [Love is the Funk](https://ccmixter.org/files/Reiswerk/52967) | reiswerk featuring [Duco (vocals)](https://ccmixter.org/files/Duco/52945) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 | [Foolish Game (Levihica Remix)](https://ccmixter.org/files/Levihica/47591) | Attic Ella featuring snowflake | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 
+## Songs of the App Store apps
+
+The Mac, iPhone and iPad apps from the App Store play four songs with Creative Commons licenses in place of the website's list: Foolish Game above and the three below. They have no retro synth or 8-bit songs (owner, 2026-12-24). The build option `--app-store` makes the swap ([edition.mjs](../../app-store/edition.mjs), [playlist-app-store.js](../../bay-fm/playlist-app-store.js)), and the apps show [their own credits page](./credits-app-store.html). All were matched in loudness and encoded again as MP3.
+
+| Recording | Artist | License |
+| --- | --- | --- |
+| [This Beat](https://ccmixter.org/files/AlexBeroza/41314) | Alex (AlexBeroza) featuring [Donnie Ozone (vocals)](https://ccmixter.org/files/donnieozone/41083) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| [Funkorama](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100474) | Kevin MacLeod | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Origami](https://www.scottbuckley.com.au/library/origami/) | Scott Buckley | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+
 ## Broadcast voice
 
 Bay FM is the city guide. When the cab drives into a place, the host tells one checked fact about what is right there; short general lines fill long stretches with no sight. The script, the fact behind each line and its source link are in [the guide script](../../bay-fm/guide-lines.json). Most facts were checked against the English Wikipedia article linked on each line.

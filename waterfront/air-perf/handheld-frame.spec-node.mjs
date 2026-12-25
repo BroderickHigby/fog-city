@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 const store = new Map();
 Object.assign(globalThis, {
   window: globalThis,
-  location: { search: '?shaderGate=0&texGate=0&geomFree=0&shadowProxy=0&hiddenSkip=0', pathname: '/', hash: '' },
+  location: { search: '?shaderGate=0&texGate=0&geomFree=0&shadowProxy=0&hiddenSkip=0&programText=keep', pathname: '/', hash: '' },
   history: { state: null, replaceState(state) { this.state = state; } },
   localStorage: { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value), removeItem: (key) => store.delete(key) },
   document: { hidden: false, body: { classList: { contains: (name) => name === 'city-ready' || name === 'city-shown' } }, addEventListener() {}, createElement: () => ({ getContext: () => null }), createElementNS: () => ({}) },

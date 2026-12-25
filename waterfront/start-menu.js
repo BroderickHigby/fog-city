@@ -47,7 +47,6 @@ export function bindStartMenu({ cityStarts, params, sights }) {
   return {
     ready: false,
     enter,
-    status(message) { status.textContent = message; },
     firstFrame(start) {
       this.ready = true;
       // (the loading picture watches for this class: it fades into the game, menu-starts/loading-photo.mjs)
