@@ -8,7 +8,7 @@ import { createAim } from './aim.js';
 import { createEffects } from './effects.js';
 import { createGuns } from './gun-models.js';
 import { createGunHud } from './hud.js';
-import { carryPose, createPoser, gunPose, holdFore, longPose, lowHand, palm } from './pose.js';
+import { createPoser, gunPose, holdLong, lowHand } from './pose.js';
 import { createUprisingSound } from './sound.mjs';
 export { createCrowdRobots } from './crowd-robots.js';
 
@@ -255,13 +255,12 @@ export function createGunplay(o) {
     if (!gun && shown !== hang) { shown = hang; guns.show(hang); }
     if (gun) shown = gun.id;
     if (hang) {
-      const root = o.footRoot(), across = last.long, bone = root && (across ? carryPose(poser, root, w?.heading ?? 0, aimAt) : lowHand(poser, root, aimAt));
+      const root = o.footRoot(), across = last.long, cell = cells.get(last.id);
+      if (across) guns.frame(cell.at, cell.at === null ? cell.share : 1, 0);
+      // (a long gun goes in both hands, across the chest)
+      const bone = root && (across ? holdLong(poser, root, guns, last.id, { carry: { heading: w?.heading ?? 0 }, aim: aimAt, reload: cell.at }) : lowHand(poser, root, aimAt));
       guns.group.visible = Boolean(bone);
-      if (bone && across) { // (in both hands, across the chest)
-        cells.get(last.id).at === null ? guns.frame(null, cells.get(last.id).share, 0) : guns.frame(cells.get(last.id).at, 1, 0);
-        guns.group.position.copy(palm(root, 1, hand)); guns.group.up.copy(UP); guns.group.lookAt(v.copy(hand).sub(aimAt));
-        guns.group.updateWorldMatrix(true, true); holdFore(poser, root, guns.left(last.id, cells.get(last.id).at, end), aimAt);
-      } else if (bone) {
+      if (bone && !across) {
         side.set(Math.sin(w?.heading ?? 0), 0, -Math.cos(w?.heading ?? 0));
         hand.setFromMatrixPosition(bone.matrixWorld).addScaledVector(aimAt, .085);
         aimAt.addScaledVector(side, .35).normalize();
@@ -276,21 +275,20 @@ export function createGunplay(o) {
       const yaw = target ? Math.atan2(target.robot.x - me.x, -(target.robot.z - me.z)) : !w && aim.idle > 1.6 ? me.heading : Math.atan2(dir.x, -dir.z);
       const up = w && !target ? dir.y : target ? Math.max(-.6, Math.min(.5, (target.robot.y + 1.15 - me.y - (w ? 1.35 : 1.2)) / Math.max(1, target.along))) : 0;
       aimAt.set(Math.sin(yaw), up, -Math.cos(yaw)).normalize();
+      const cell = cells.get(gun.id), long = Boolean(root && gun.long && w), off = Math.abs(wrap(yaw - me.heading));
+      guns.frame(cell.at, cell.share, kick);
       let bone = null;
       if (root) {
         // (away from the body's front by more than a shoulder can turn: the gun is held low until the body has turned)
-        const off = Math.abs(wrap(yaw - me.heading)), weight = w ? Math.max(0, Math.min(1, (2.5 - off) / .6)) : 1;
-        bone = gun.long && w ? longPose(poser, root, aimAt, kick * gun.kick * 2, weight) : gunPose(poser, root, aimAt, kick * gun.kick, Boolean(w) && gun.id !== 'pistol' || (w && off < 1.2), weight);
+        const weight = w ? Math.max(0, Math.min(1, (2.5 - off) / .6)) : 1;
+        bone = long ? holdLong(poser, root, guns, gun.id, { aim: aimAt, kick: kick * gun.kick * 2, weight, reload: cell.at, left: off < 2 }) : gunPose(poser, root, aimAt, kick * gun.kick, Boolean(w) && gun.id !== 'pistol' || (w && off < 1.2), weight);
       }
-      const cell = cells.get(gun.id), long = Boolean(bone && gun.long && w);
-      guns.frame(cell.at, cell.share, kick);
-      if (long) palm(root, 1, hand); else if (bone) { hand.setFromMatrixPosition(bone.matrixWorld).addScaledVector(aimAt, .085); hand.y += .015; }
+      if (long && bone) { /* (in his hands) */ }
+      else if (bone) { hand.setFromMatrixPosition(bone.matrixWorld).addScaledVector(aimAt, .085); hand.y += .015; }
       else if (w) { side.set(-dir.z, 0, dir.x).normalize(); hand.copy(camera.position).addScaledVector(dir, .52 - kick * gun.kick * .06).addScaledVector(side, .2).addScaledVector(UP, -.21); aimAt.copy(dir); }
       else { const c = o.car(), fx = Math.sin(c.heading), fz = -Math.cos(c.heading); hand.set(c.x + fx * .3 + fz * .75, c.y + 1.35, c.z + fz * .3 - fx * .75).addScaledVector(aimAt, .4); }
-      guns.group.position.copy(hand);
-      v.copy(aimAt); v.y += kick * gun.kick * .22; if (cell.at !== null) { const k = Math.sin(Math.PI * Math.min(1, cell.at * 1.1)); v.y += k * .22; side.set(-aimAt.z, 0, aimAt.x); v.addScaledVector(side, -k * .16); } guns.group.up.copy(UP); guns.group.lookAt(v.multiplyScalar(-1).add(hand));
+      if (!long || !bone) { guns.group.position.copy(hand); v.copy(aimAt); v.y += kick * gun.kick * .22; guns.group.up.copy(UP); guns.group.lookAt(v.multiplyScalar(-1).add(hand)); }
       guns.group.visible = !o.busy(); placed = gun;
-      if (long) { guns.group.updateWorldMatrix(true, true); if (guns.left(gun.id, cell.at, end)) holdFore(poser, root, end, aimAt, Math.abs(wrap(yaw - me.heading)) < 2 ? 1 : 0); }
       if (seenShots.length) { guns.group.updateWorldMatrix(true, true); guns.muzzle(gun.id, muzzle); }
       for (const s of seenShots) {
         effects.flash(muzzle, s.line, .7 + s.gun.kick * .8, s.gun.ray ? [.6, 2, 5] : undefined);

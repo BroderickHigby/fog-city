@@ -1,0 +1,61 @@
+// The owner: "the ray gun butt stock goes through his hand". The rule: no part of a long gun goes through a hand, an arm,
+// the head or the body, whatever he does with it. Measured on the player's own body and the gun's own model, as drawn.
+import { readFileSync } from "node:fs";
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { gunInside, gunPoints } from "./gun-inside.ts";
+import { PlayerBodies } from "../../src/render/player-body.ts";
+// @ts-expect-error plain JS
+import { DRIVER_FILE } from "../../waterfront/occupants/roster.mjs";
+// @ts-expect-error plain JS
+import { createGuns } from "../../waterfront/robot-uprising/gun-models.js";
+// @ts-expect-error plain JS
+import { createPoser, holdLong } from "../../waterfront/robot-uprising/pose.js";
+
+const file = (path: string): Uint8Array => new Uint8Array(readFileSync(new URL(`../../public/${path}`, import.meta.url)));
+/** Metres a part may lie under the skin: cloth and a gripping hand give that much. */
+const CLOTH = .012, GRIP = .014;
+let bodies: PlayerBodies, guns: any;
+
+beforeAll(async () => {
+  vi.stubGlobal("self", globalThis);
+  vi.spyOn(THREE.TextureLoader.prototype, "load").mockImplementation((_url, loaded) => {
+    const texture = new THREE.Texture<HTMLImageElement>();
+    queueMicrotask(() => loaded?.(texture));
+    return texture;
+  });
+  bodies = await PlayerBodies.load(async (path: string) => file(path), false, DRIVER_FILE, { driverGait: true } as never);
+  guns = createGuns({ load: () => new GLTFLoader().parseAsync(file("models/robot-uprising/raygun.glb").slice().buffer, "") });
+  expect(await guns.fetch()).toBe(true);
+  guns.show("ray");
+}, 60_000);
+afterAll(() => { bodies?.dispose(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+const FORWARD = new THREE.Vector3(0, 0, -1), look = (yaw: number, pitch: number) => new THREE.Vector3(Math.sin(yaw), pitch, -Math.cos(yaw)).normalize();
+const DO: Record<string, object> = {
+  "carries it": { carry: { heading: 0 } },
+  "changes the cell, gun low": { carry: { heading: 0 }, reload: .4 },
+  "aims": {}, "aims up": { aim: look(0, .45) }, "aims down": { aim: look(0, -.45) }, "aims left": { aim: look(-.7, 0) }, "aims right": { aim: look(.7, 0) },
+  "fires": { kick: 1 },
+  "takes the cell out": { reload: .12 }, "has the cell in his hand": { reload: .36 }, "brings the new cell": { reload: .6 }, "puts it in": { reload: .86 },
+};
+const MOVE = { "stands": 0, "jogs": 7.2, "sprints": 11.2 };
+const cases = Object.entries(MOVE).flatMap(([how, speed]) => Object.entries(DO).map(([what, hold]) => [how, what, speed, hold] as const));
+it.each(cases)("%s and %s: no part of the ray gun goes through him", (_how, _what, speed, hold) => {
+  const points = gunPoints(guns), worst = new Map<string, number>();
+  // (a stride at three moments of it)
+  for (let moment = 0; moment < (speed ? 3 : 1); moment++) {
+    for (let i = 0; i < (moment ? 1 : 12); i++) { bodies.begin(); bodies.add("p", 0, 0, 0, 0, speed, moment ? .11 : 1 / 30); bodies.end(); }
+    const root = bodies.rootOf("p")!, poser = createPoser();
+    root.updateMatrixWorld(true);
+    guns.frame((hold as { reload?: number }).reload ?? null, 1, 0);
+    expect(holdLong(poser, root, guns, "ray", { aim: FORWARD.clone(), ...hold })).toBeTruthy();
+    for (const [k, d] of gunInside(guns, root, points)) worst.set(k, Math.max(worst.get(k) ?? 0, d));
+    poser.begin();
+  }
+  if (process.env.SHOW) console.log(_how, _what, [...worst].map(([k, d]) => `${k} ${(d * 1000).toFixed(0)}`).join(", "));
+  // (a grip, and the cell in the left hand, are what the hands close round)
+  const through = [...worst].filter(([k, d]) => d > (/^(grip|fore grip|cell) in the (left |right )?hand/.test(k) ? GRIP : CLOTH)).map(([k, d]) => `${k}: ${(d * 1000).toFixed(0)} mm`);
+  expect(through).toEqual([]);
+}, 60_000);
