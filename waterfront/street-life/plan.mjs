@@ -639,6 +639,8 @@ export function carsOverlap(a, b) {
   }
   return true;
 }
+/** No car parks where the ground under it falls more than this from side to side (rise over run). */
+const KERB_CROSS_FALL = 0.3;
 /** Two parked cars' middles nearer than this can touch, metres. */
 const KERB_PAIR_M = 8;
 
@@ -711,9 +713,13 @@ export function planKerb(box, ctx) {
         const k = half * 0.8;
         const yf = ctx.ground(x + fx * k, z + fz * k), yb = ctx.ground(x - fx * k, z - fz * k);
         if (!Number.isFinite(yf) || !Number.isFinite(yb) || Math.abs(yf - yb) > L * 0.4) continue;
+        // The road's fall across the car too: level from side to side, its outer wheels hung or sank up to half a metre
+        // on a hillside street. (nose at +z, so its +x side is at (fz, -fx); on a bank no car parks)
+        const sideways = ctx.ground(x + fz * halfW, z - fx * halfW) - ctx.ground(x - fz * halfW, z + fx * halfW);
+        if (!Number.isFinite(sideways) || Math.abs(sideways) > halfW * 2 * KERB_CROSS_FALL) continue;
         const color = CAR_PAINT[Math.floor(rand(key, 5) * CAR_PAINT.length)];
         planned.push({ piece: 'car-' + type.id, far: 'carfar-' + type.id, patch: 'carpatch-' + type.id, type: type.id, x, y: (yf + yb) / 2 + 0.005, z, angle: Math.atan2(fx, fz),
-          pitch: -Math.atan2(yf - yb, 2 * k), sx: L / type.L, sy: 1, sz: L / type.L, color, id: key, r: type.W / 2, half });
+          pitch: -Math.atan2(yf - yb, 2 * k), roll: Math.atan2(sideways, 2 * halfW), sx: L / type.L, sy: 1, sz: L / type.L, color, id: key, r: type.W / 2, half });
       }
     }
     // Trees: a row in the sidewalk's tree pits on the streets of a district that has them.

@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import * as THREE from 'three';
 import { buildKit, CAR_TYPES } from './kit.mjs';
 import { planBuilding, planKerb, carsOverlap, roadIndex, sharedRoadIndex, districtLookup, pointGrid, styleOf, kerbSides } from './plan.mjs';
 import { EXCLUDED_IDS } from './excluded-ids.mjs';
@@ -361,6 +362,26 @@ test('no kerb car anywhere in the city stands in a building or over open water',
   assert.deepEqual(tile.map((c) => c.id), cars.filter(inBox).map((c) => c.id));
   // The streets keep their cars. (280,000 before; the ones less stood in another car, or in a lane on the inside of a bend.)
   assert.ok(cars.length > 278000, String(cars.length));
+});
+
+test('a parked car leans with a hillside street: all four wheels on the ground, and none parks on a bank', () => {
+  // A straight street across a slope that falls to the side and rises along it.
+  const slope = (side, along) => {
+    const ground = (x, z) => x * side - z * along;
+    const e = { id: 'e1', a: 'a', b: 'b', kind: 'residential', widthM: 11, lanes: 2, points: [[100, 400], [100, 100]] };
+    return { ground, cars: planKerb([0, 0, 500, 500], { roads: { edges: [e] }, rules: new Map(), degree: new Map(), ground, buildings: [], cameras: [] }).cars };
+  };
+  const { ground, cars } = slope(0.15, 0.1);
+  assert.ok(cars.length > 20, String(cars.length));
+  const at = new THREE.Matrix4(), turn = new THREE.Euler(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
+  for (const c of cars) {
+    at.compose(p.set(c.x, c.y, c.z), q.setFromEuler(turn.set(c.pitch, c.angle, c.roll, 'YXZ')), one);
+    for (const side of [0.75, -0.75]) for (const along of [1.35, -1.35]) {
+      const wheel = new THREE.Vector3(side, 0, along).applyMatrix4(at);
+      assert.ok(Math.abs(wheel.y - ground(wheel.x, wheel.z)) < 0.03, `${c.id} wheel off by ${(wheel.y - ground(wheel.x, wheel.z)).toFixed(3)} m`);
+    }
+  }
+  assert.equal(slope(0.5, 0).cars.length, 0);
 });
 
 test('a tile planned as the game plans it (its own footprints and its neighbours\') parks no car in a building', async () => {
