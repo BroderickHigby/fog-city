@@ -370,7 +370,7 @@ const STEPS = {
     await page.evaluate(async () => { const { MISSIONS } = await import('/waterfront/missions/table.mjs'); window.__fogMissions.stop(); window.__fogMissions.test.run.begin(MISSIONS.find((r) => r.id === 'heist'), 0, { stage: 3 }); });
     await go(12, 'stand', {}, LIVE); await go(9, 'heist'); const s = await drives('heist-caught', 'stand', {}, 60, { near: '(m) => m.bar > 0.5', caught: '(m) => m.phase === "over"' });
     check('who stops is caught', s.phase === 'result' && s.out && !s.out.won && s.out.stage === 3, JSON.stringify(s.out)); await go(0.6); await picture('heist-caught-result');
-    await press('#mission-result button.main'); await go(12, 'stand', {}, LIVE); const l = await st(); check('"Retry" begins at the bridge', l.stage === 3 && l.phase === 'live', JSON.stringify([l.stage, l.goal, l.at]));
+    await press('#mission-result button', '^Retry'); await go(12, 'stand', {}, LIVE); const l = await st(); check('"Retry" begins at the bridge', l.stage === 3 && l.phase === 'live', JSON.stringify([l.stage, l.goal, l.at]));
     const e = await drives('heist-bridge', 'heist', {}, 200, { hunted: '(m, i) => i.car.z < -1300 && m.info.hunters.some((h) => h.on && h.gap < 14)', deck: '(m, i) => i.car.z < -2300' }); check('and it can be won there', e.out?.won, JSON.stringify(e.out));
     await press('#mission-result .x'); await go(3); const b = await st(); check('the car is back on the streets', b.at[1] > -1100, JSON.stringify(b.at)); await picture('heist-after');
   },
