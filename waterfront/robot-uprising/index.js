@@ -153,9 +153,10 @@ export function createGunplay(o) {
   }
   // ---- the shot
   /** Everybody on the street in a shot's range, as something a shot can meet: whoever it does meet turns out to be a robot. */
+  // (a walker of the crowd has no height of their own: the ground says it)
   function walkers(from, range) {
     const out = [];
-    for (const q of o.strollers(from, range)) { const p = state.robots.get(q.id) ?? q; if (Math.abs(p.x - from.x) < range && Math.abs(p.z - from.z) < range && canShow(state, p)) out.push({ id: p.id, person: q, x: p.x, y: Number.isFinite(p.y) ? p.y : from.y, z: p.z, drop: 0 }); }
+    for (const q of o.strollers(from, range)) { const p = state.robots.get(q.id) ?? q; if (Math.abs(p.x - from.x) < range && Math.abs(p.z - from.z) < range && canShow(state, p)) out.push({ id: p.id, person: q, x: p.x, y: Number.isFinite(p.y) ? p.y : o.ground(p.x, p.z, from.y), z: p.z, drop: 0 }); }
     return out;
   }
   /** The robot under the sight: from the shoulder's eye (on foot) or by bearing (from the car). */
