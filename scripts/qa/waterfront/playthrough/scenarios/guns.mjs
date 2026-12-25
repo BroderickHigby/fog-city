@@ -1,0 +1,308 @@
+// Guns, and the people who turn into robots (waterfront/robot-uprising), played as a player plays them: by keys and mouse, and by
+// controller. Each gun is pulled once, robots are beaten from the driver's seat and on foot, the gun goes away and everyone is a
+// person again, and once the robots win. The buttons of the help screen are pressed here too (gunButtons, for the scenarios
+// keys-bindings and pad-bindings).
+import { StepFailed } from '../session.mjs';
+import { GUNS } from '../../../../../waterfront/robot-uprising/guns.mjs';
+import { MPH } from './car-numbers.mjs';
+
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+/** Radians that the sight turns for one pixel of the mouse, and the most pixels that the game takes from one move (robot-uprising/aim.js). */
+const PIXEL = .0024, MOST = 120;
+
+/**
+ * What the hand has to do so that the sight stands on a robot: { turn, tilt } in radians, right and up. `eye` is the camera, [x, y, z],
+ * `aim` the sight { yaw, pitch }. The robot's middle is 1.1 m over its feet.
+ */
+export function toRobot(eye, aim, robot) {
+  const dx = robot.x - eye[0], dz = robot.z - eye[2];
+  return { turn: wrap(Math.atan2(dx, -dz) - aim.yaw), tilt: Math.atan2(robot.y + 1.1 - eye[1], Math.hypot(dx, dz)) - aim.pitch };
+}
+/** The way of the right stick that turns the sight by `turn` radians in `seconds` (robot-uprising/aim.js step). */
+export function stickFor(turn, seconds, rate = 3.1) {
+  const part = Math.min(1, Math.abs(turn) / seconds / rate);
+  return part < .02 ? 0 : +(Math.sign(turn) * (.14 + .86 * part ** (1 / 1.6))).toFixed(3);
+}
+/** The moves of a mouse that starts at `at` in a window of `size`: [[x, y], ...]. At the window's edge the hand goes back to the middle first. */
+export function mouseMoves(at, size, { turn, tilt }) {
+  let [x, y] = at, dx = turn / PIXEL, dy = -tilt / PIXEL;
+  const out = [];
+  for (let n = 0; n < 6 && Math.hypot(dx, dy) > 1; n++) {
+    const sx = Math.max(-MOST + 5, Math.min(MOST - 5, dx)), sy = Math.max(-MOST + 5, Math.min(MOST - 5, dy));
+    if (x + sx < 20 || x + sx > size[0] - 20 || y + sy < 20 || y + sy > size[1] - 20) { out.push([size[0] / 2, size[1] / 2]); return out; }
+    x += sx; y += sy; dx -= sx; dy -= sy;
+    out.push([+x.toFixed(1), +y.toFixed(1)]);
+  }
+  return out;
+}
+
+/** The guns now, and the robot that the player would shoot at: the nearest one that has changed. */
+export const gunLook = (s) => s.eval(() => {
+  const w = window.__waterfront, i = w.info(), g = w.guns?.info?.() ?? null, me = i.onFoot ?? i.car, shown = (id) => { const e = document.getElementById(id); return e && !e.hidden && e.getClientRects().length ? e.textContent.replace(/\s+/g, ' ').trim() : null; };
+  const live = (w.guns?.robots?.() ?? []).filter((r) => r.phase !== 'down' && r.morph > .6).map((r) => ({ id: r.id, x: r.x, y: r.y, z: r.z, metres: +Math.hypot(r.x - me.x, r.z - me.z).toFixed(1) })).sort((a, b) => a.metres - b.metres);
+  return { t: +(i.simTick / 60).toFixed(2), eye: i.camera, onFoot: Boolean(i.onFoot), y: i.onFoot?.y ?? i.car.y, speed: +i.car.speed.toFixed(2), cents: i.earnings.cents, race: i.race.phase,
+    gun: g?.gun ?? null, there: Boolean(g), offered: Boolean(g?.offered), low: Boolean(g?.low), aim: g ? { yaw: g.aim.yaw, pitch: g.aim.pitch } : null, robots: g?.robots ?? 0, broken: g?.broken ?? 0, health: g?.health ?? null, best: g?.best ?? 0,
+    shots: g?.shots ?? 0, hits: g?.hits ?? 0, tracers: g?.effects?.tracers ?? 0, burning: g?.effects?.burning ?? 0, target: g?.target ?? null, nearest: live[0] ?? null, near: live.slice(0, 12), ready: live.length,
+    hint: shown('gun-hint'), box: document.querySelector('#gun-box:not([hidden]) kbd.on')?.dataset.gun ?? null, over: shown('gun-over') };
+});
+/** The game goes on by one picture (a tenth of a second) and stands still again. */
+const onePicture = (s) => s.eval(async () => {
+  const pt = window.__pt, before = pt.clock().frames;
+  pt.hold(false);
+  while (pt.clock().frames === before) await pt.frames(1);
+  pt.hold(true);
+});
+/**
+ * Waits in the running game until `done(look)`; the last look, or null after `seconds` of game time. `each`: what the hands do
+ * meanwhile, after every picture that the game draws, as a player's do. The game stands still while they work: a look and a
+ * move of the mouse take this machine longer than a picture. (So `done` can take pictures of this very moment.)
+ */
+export async function wait(s, done, seconds, each = null) {
+  let v = await gunLook(s);
+  const end = v.t + seconds;
+  if (each) await s.eval(() => window.__pt.hold(true));
+  try {
+    for (;;) {
+      if (await done(v)) return v;
+      if (v.t > end) return null;
+      if (each) { await each(v); await onePicture(s); } else await s.pass(.1);
+      v = await gunLook(s);
+    }
+  } finally { if (each) await s.eval(() => window.__pt.hold(false)); }
+}
+
+/** The hands on the keys and the mouse. */
+export function keyHands(s) {
+  let at = null, size = null, button = false;
+  const mouse = async (move) => {
+    size ??= await s.eval(() => [innerWidth, innerHeight]);
+    if (!at) { at = [size[0] / 2, size[1] / 2]; await s.page.mouse.move(...at); }
+    for (const p of mouseMoves(at, size, move)) { await s.page.mouse.move(...p); at = p; }
+  };
+  const press = (key) => s.page.keyboard.press(key);
+  return {
+    name: 'keys and mouse', hint: '1',
+    begin: () => s.eval(() => window.__pt.padOn(false)), // (the page has no controller: the game shows the keys then)
+    async pull(gun) { await press(String(gun.key)); await s.pass(.3); },
+    async away(gun) { await press(String(gun.key)); await s.pass(.3); },
+    carFire: (on) => (on ? s.page.keyboard.down('x') : s.page.keyboard.up('x')),
+    async footFire(on) { if (on === button) return; button = on; if (on) { await mouse({ turn: 0, tilt: 0 }); await s.page.mouse.down(); } else await s.page.mouse.up(); },
+    aim: mouse,
+    async door() { await press('f'); },
+    async gas(on) { await (on ? s.page.keyboard.down('w') : s.page.keyboard.up('w')); },
+    async rest() { if (button) { button = false; await s.page.mouse.up(); } },
+  };
+}
+/** The hands on a controller. */
+export function padHands(s) {
+  const held = { axes: [0, 0, 0, 0], buttons: {} };
+  const hold = (change) => { Object.assign(held, change); return s.goal({ kind: 'pad', axes: held.axes, buttons: held.buttons }); };
+  const button = (b, on) => { const buttons = { ...held.buttons }; if (on) buttons[b] = 1; else delete buttons[b]; return hold({ buttons }); };
+  const tap = async (b) => { await hold({ axes: [0, 0, 0, 0], buttons: { [b]: 1 } }); await s.pass(.15); await hold({ buttons: {} }); await s.pass(.3); };
+  return {
+    name: 'controller', hint: 'Y', begin: () => s.eval(() => window.__pt.padOn(true)),
+    async pull(gun) { if (!(await gunLook(s)).gun) await tap(3); for (let n = 0; n < GUNS.length && (await gunLook(s)).gun !== gun.id; n++) await tap(15); },
+    away: () => tap(3),
+    carFire: (on) => button(4, on), footFire: (on) => button(7, on),
+    aim: ({ turn, tilt }) => hold({ axes: [0, 0, stickFor(turn, .12), stickFor(-tilt, .12, 1.9)] }),
+    door: () => tap(1),
+    gas: (on) => button(7, on),
+    rest: () => hold({ axes: [0, 0, 0, 0], buttons: {} }),
+  };
+}
+
+/**
+ * Does the finger press now? The ray gun keeps to one robot for as long as it is held (robot-uprising/index.js, a burst), so the
+ * finger lets go once after each robot that broke, and when it is held but nothing fires any more.
+ */
+export function finger(v, last) {
+  const aimed = v.onFoot ? v.target !== null : v.ready > 0;
+  if (!aimed) return false;
+  if (!last?.press) return true;
+  return v.broken === last.broken && (v.shots > last.shots || v.t - last.since < 1);
+}
+/** The robot to shoot at: the one from before for as long as it stands and no other is much nearer, else the nearest. */
+export function mark(near, before) {
+  const same = near.find((r) => r.id === before);
+  return same && same.metres < near[0].metres + 3 ? same : near[0] ?? null;
+}
+/** Shoots at one robot after the other until `done(look)`: the look then, or null after `seconds`. */
+export async function fight(s, hands, done, seconds) {
+  let last = null, at = null;
+  try {
+    return await wait(s, async (v) => await done(v) || !v.gun, seconds, async (v) => {
+      at = mark(v.near, at?.id);
+      if (v.onFoot && at) await hands.aim(toRobot(v.eye, v.aim, at));
+      const press = finger(v, last);
+      last = { press, broken: v.broken, shots: v.shots, since: press && last?.press && v.shots === last.shots ? last.since : v.t };
+      await (v.onFoot ? hands.footFire : hands.carFire)(press);
+    });
+  } finally { await hands.carFire(false); await hands.footFire(false); await hands.rest(); }
+}
+
+const play = (id, title, hands, page) => ({
+  id, title, query: { view: 'ferry' }, page, task: '#469', minutes: 30,
+  async run(s) {
+    const hand = hands(s);
+    let start = null;
+    const open = await s.step('Free drive at the Ferry Building: the screen offers a gun', async () => {
+      await s.boot({ view: 'ferry' });
+      await hand.begin();
+      await s.click('#drive');
+      await s.until('the drive to start', (v) => v.mode === 'driver', { sim: 10, wall: 60 });
+      await hand.rest();
+      start = await wait(s, (v) => v.hint, 8) ?? await gunLook(s);
+      if (!start.there || !start.offered) throw new StepFailed('The game has no guns here', start);
+      if (start.hint !== `${hand.hint}Pull a gun`) throw new StepFailed(`The screen says "${start.hint}", not "${hand.hint} Pull a gun"`, start);
+      if (start.robots) throw new StepFailed(`${start.robots} robots walk about before a gun is out`, start);
+      return { hint: start.hint };
+    });
+    if (!open.ok) return;
+
+    const pulled = await s.step(`Pull the ${GUNS.map((g) => g.name.toLowerCase()).join(', the ')}`, async () => {
+      const seen = [];
+      for (const gun of GUNS) {
+        await hand.pull(gun);
+        const v = await gunLook(s);
+        if (v.gun !== gun.id || v.box !== gun.id) throw new StepFailed(`${gun.name}: the hand holds "${v.gun}", the screen shows "${v.box}"`, v);
+        seen.push(v.gun);
+      }
+      return { guns: seen };
+    });
+    if (!pulled.ok) return;
+
+    await s.step('The people nearby turn into robots and come', async () => {
+      const v = await wait(s, (v) => v.ready >= 3, 20);
+      if (!v) throw new StepFailed('Fewer than three robots after 20 s with a gun out', await gunLook(s));
+      await s.picture('robots');
+      return { robots: v.robots, nearest: v.nearest.metres };
+    });
+
+    await s.step('From the driver\'s seat: beat three robots', async () => {
+      const a = await gunLook(s), v = await fight(s, hand, (v) => v.broken >= a.broken + 3, 90);
+      const b = v ?? await gunLook(s), detail = { broken: [a.broken, b.broken], shots: b.shots - a.shots, hits: b.hits - a.hits, health: b.health, seconds: +(b.t - a.t).toFixed(1), nearest: b.nearest };
+      if (!v?.gun) throw new StepFailed(v ? 'The robots won before three were beaten' : 'Three robots were not beaten in 90 s', { ...detail, over: b.over });
+      return detail;
+    });
+
+    // (the player gets out where nobody is a robot yet: out of the seat into a ring of them he stands for three seconds)
+    const calm = async () => {
+      const a = await gunLook(s);
+      if (a.gun) await hand.away(GUNS.find((g) => g.id === a.gun));
+      const b = await gunLook(s);
+      if (b.gun) throw new StepFailed(`The gun is still out: "${b.gun}"`, b);
+      const v = await wait(s, (v) => !v.robots, 60);
+      if (!v) throw new StepFailed(`${(await gunLook(s)).robots} robots are left 60 s after the gun went away`, await gunLook(s));
+      return { robots: [a.robots, 0], seconds: +(v.t - b.t).toFixed(1) };
+    };
+    await s.step('Put the gun away: everyone is a person again', calm);
+
+    const foot = await s.step('Get out, and beat three robots with the ray gun', async () => {
+      const ray = GUNS.at(-1);
+      if (!(await gunLook(s)).onFoot) await hand.door();
+      await s.until('the player on foot', (v) => v.onFoot, { sim: 15 });
+      await s.pass(.8);
+      await hand.pull(ray);
+      const a = await gunLook(s);
+      if (a.gun !== ray.id) throw new StepFailed(`On foot the hand holds "${a.gun}"`, a);
+      const v = await fight(s, hand, (v) => v.broken >= a.broken + 3, 120);
+      await s.picture('on-foot');
+      const b = v ?? await gunLook(s), detail = { broken: [a.broken, b.broken], shots: b.shots - a.shots, hits: b.hits - a.hits, health: b.health, seconds: +(b.t - a.t).toFixed(1), nearest: b.nearest };
+      if (!v?.gun) throw new StepFailed(v ? 'The robots won before three were beaten' : 'Three robots were not beaten in 120 s', { ...detail, over: b.over });
+      return { ...detail, after: await calm() };
+    });
+
+    await s.step('Without a shot the robots win: the card, the best, and everyone a person again', async () => {
+      await hand.pull(GUNS[0]);
+      const v = await wait(s, (v) => v.over, 120);
+      if (!v) throw new StepFailed('The robots did not beat a player who only stands there in 120 s', await gunLook(s));
+      if (!/They got you/.test(v.over) || !/best \d+/.test(v.over)) throw new StepFailed(`The card says "${v.over}"`, v);
+      await s.picture('they-got-you');
+      const w = await wait(s, (v) => !v.gun && !v.robots, 60);
+      if (!w) throw new StepFailed('60 s later there are still robots, or a gun is out', await gunLook(s));
+      return { card: v.over, seconds: +(w.t - v.t).toFixed(1) };
+    });
+
+    await s.step('No money is lost, and the drive goes on', async () => {
+      let v = await gunLook(s);
+      if (v.cents !== start.cents) throw new StepFailed(`The cash went from ${start.cents} to ${v.cents} cents`, v);
+      if (v.onFoot) { await hand.door(); await s.until('the player back in the car', (v) => !v.onFoot && v.mode === 'driver', { sim: 30 }); await s.pass(1.5); }
+      await hand.gas(true);
+      const fast = await wait(s, (v) => v.speed * MPH > 12, 8);
+      await hand.gas(false); await hand.rest();
+      v = await gunLook(s);
+      if (!fast) throw new StepFailed(`The gas for 8 s gives ${(v.speed * MPH).toFixed(1)} mph`, v);
+      return { mph: Math.round(fast.speed * MPH), foot: foot.ok };
+    });
+  },
+});
+
+export const scenarios = [
+  play('guns-keys', 'Guns and robots by keys and mouse: each gun, robots beaten in the car and on foot, everyone a person again, and once the robots win', keyHands, new URL('../pad.page.js', import.meta.url)),
+  play('guns-pad', 'Guns and robots by controller: each gun, robots beaten in the car and on foot, everyone a person again, and once the robots win', padHands, new URL('../pad.page.js', import.meta.url)),
+];
+
+/**
+ * The rows of the help screen about guns, once each, in the car and then on foot. `rows`: { pull: [{ name, press, gun }], change: [{ name, press, by }],
+ * shoot: [{ name, hold(on), foot }], aim: { name, move } or null, away: { name, press } }; `door()` gets out and in.
+ */
+export async function gunButtons(s, rows, door) {
+  const now = () => gunLook(s), index = (id) => GUNS.findIndex((g) => g.id === id);
+  await s.step(`Pull a gun (${rows.pull.map((p) => p.name).join(', ')})`, async () => {
+    const got = [];
+    for (const { name, press, gun } of rows.pull) {
+      await press(); await s.pass(.3);
+      const v = await now();
+      if (!v.gun || (gun && v.gun !== gun)) throw new StepFailed(`${name} gave "${v.gun}"${gun ? `, not "${gun}"` : ''}`, v);
+      got.push(v.gun);
+    }
+    return { guns: got };
+  });
+  if (rows.change?.length) await s.step(`Change guns (${rows.change.map((p) => p.name).join(', ')})`, async () => {
+    const got = [];
+    for (const { name, press, by } of rows.change) {
+      const a = await now(); await press(); await s.pass(.3); const b = await now();
+      if (index(b.gun) !== (index(a.gun) + by + GUNS.length) % GUNS.length) throw new StepFailed(`${name} went from "${a.gun}" to "${b.gun}"`, { a, b });
+      got.push([a.gun, b.gun]);
+    }
+    return { guns: got };
+  });
+  const shoot = async ({ name, hold }) => {
+    const a = await now();
+    await hold(true);
+    const b = await wait(s, (v) => v.shots > a.shots, 2);
+    await hold(false);
+    if (!b) throw new StepFailed(`${name} fired no shot in 2 s`, { a, b: await now() });
+    return { [name]: b.shots - a.shots };
+  };
+  // (everyone is a person again before the player gets out, and for the steps that follow)
+  const away = async () => {
+    const a = await now(); await rows.away.press(a.gun); await s.pass(.3); const b = await now();
+    if (!a.gun || b.gun) throw new StepFailed(`${rows.away.name}: before the press "${a.gun}", after it "${b.gun}"`, { a, b });
+    const v = await wait(s, (v) => !v.robots, 60);
+    if (!v) throw new StepFailed('60 s after the gun went away there are still robots', await now());
+    return { was: a.gun, seconds: +(v.t - b.t).toFixed(1) };
+  };
+  await s.step(`Shoot (${rows.shoot.filter((p) => !p.foot).map((p) => p.name).join(', ')}) and put the gun away (${rows.away.name})`, async () => {
+    const shots = {};
+    for (const p of rows.shoot.filter((p) => !p.foot)) Object.assign(shots, await shoot(p));
+    return { shots, ...await away() };
+  });
+  const onFoot = rows.shoot.filter((p) => p.foot);
+  if (onFoot.length) await s.step(`On foot: shoot (${onFoot.map((p) => p.name).join(', ')})${rows.aim ? `, aim (${rows.aim.name})` : ''}`, async () => {
+    const shots = {};
+    let turned = null;
+    await door();
+    await s.until('the player on foot', (v) => v.onFoot, { sim: 15 }); await s.pass(1);
+    await rows.pull[0].press(); await s.pass(.5);
+    for (const p of onFoot) Object.assign(shots, await shoot(p));
+    if (rows.aim) {
+      const a = await now(); await rows.aim.move(); await s.pass(.3); const b = await now();
+      turned = wrap(b.aim.yaw - a.aim.yaw);
+      if (!(turned > .1)) throw new StepFailed(`${rows.aim.name} to the right turned the sight by ${turned.toFixed(2)} rad`, { a, b });
+    }
+    await away();
+    return { shots, ...(turned === null ? {} : { degrees: Math.round(turned * 180 / Math.PI) }) };
+  });
+  if ((await now()).onFoot) await s.step('Back in the car', async () => { await door(); await s.until('the player back in the car', (v) => !v.onFoot && v.mode === 'driver', { sim: 30 }); await s.pass(1); });
+}

@@ -295,7 +295,7 @@ const fare = {
       await s.pass(.5);
       if (await goal()) throw new StepFailed('The × of the card under the small map did not put the goal away');
       return { label: first.label, metres: [round(first.metres), round(last.metres)] };
-    }, { task: 'FOG-9' });
+    }, { task: '#493' });
     // (the map's rule from PR 380 on: its buttons never refuse, a booked pickup ends first and costs nothing. Before it, a jump
     // in a fare was refused. Both are right here, and nothing in between: no jump with the rider still booked, no money gone)
     const booked = await s.step('Book a fare, then L and "Jump there": refused, or the pickup ends and the cab goes', async () => {
@@ -323,7 +323,7 @@ const fare = {
       await s.goal({ kind: 'brake' });
       await book();
       return { jumped: round(far(w)), fare: w.fare.phase ?? null };
-    }, { task: 'FOG-9' });
+    }, { task: '#493' });
     if (!booked.ok) return;
     // (the booked fare, driven as the fares scenarios drive it: the pickup, the drop-off, the receipt)
     const paid = await (async () => {

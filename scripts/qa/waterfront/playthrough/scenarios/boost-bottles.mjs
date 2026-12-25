@@ -50,7 +50,7 @@ export const scenario = {
   title: 'Eight boost bottles: picked up in a race, eight boosts of 15 mph or more, and nothing from an empty one; and the same outside a race',
   query: { view: 'inner-sunset' },
   page: [new URL('../straight.page.js', import.meta.url), new URL('../pad.page.js', import.meta.url), new URL('./races.page.js', import.meta.url)],
-  task: 'FOG-16',
+  task: '#476',
   minutes: 25,
   async run(s) {
     const end = () => s.eval(() => window.__pt.straight.end());
@@ -129,7 +129,7 @@ export const scenario = {
           await s.until('free driving', (v) => v.race.phase === 'idle' && !v.race.locked, { sim: 20 });
           if ((await s.view()).menuOpen) await s.key('Escape');
           return {};
-        }, { task: 'FOG-45' });
+        }, { task: '#417' });
       }
     }
     await s.step(`Outside a race: each bottle adds ${WANTED.gain} mph or more, and an empty meter gives nothing`, async () => {

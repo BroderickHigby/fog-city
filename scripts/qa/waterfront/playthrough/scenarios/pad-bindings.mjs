@@ -1,24 +1,26 @@
 // Every button that the help screen names for a controller (waterfront/start-menu.js fillControlGuide, "Controller" and
 // "Controller menu"), pressed once, with proof that it does what its row says. The robot takes the button from the words of the
 // row, so a row that names a wrong button fails. No key and no touch: a player on the sofa has only the controller.
-// A new row on the help screen needs its check here first (pad-bindings.spec-node.mjs says so in the small tests).
+// A row of the help screen that has no check here fails the first step, by its name.
 import { StepFailed } from '../session.mjs';
 import { INPUTS, dropFare, look, mark } from './menus.mjs';
 import { MPH, measure } from './car-numbers.mjs';
+import { gunButtons } from './guns.mjs';
 
-const BUTTON = Object.freeze({ A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, View: 8, Start: 9, L3: 10, R3: 11, 'D-pad ↑': 12, 'D-pad ↓': 13 });
+const BUTTON = Object.freeze({ A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, View: 8, Start: 9, L3: 10, R3: 11, 'D-pad ↑': 12, 'D-pad ↓': 13, 'D-pad ←': 14, 'D-pad →': 15 });
 /** What a row of the help screen tells the hand: the buttons by their number ('LB / R3' is [4, 11]), 'stick', or null for words that name nothing. */
 export function handOf(words) {
   if (words === 'Left stick') return 'stick';
   if (words === 'D-pad') return [BUTTON['D-pad ↓'], BUTTON['D-pad ↑']];
-  const list = words.split('/').map((w) => BUTTON[w.trim()]);
+  // ('RT on foot / LB in the car' names two buttons, 'D-pad ← / →' two sides of one)
+  const list = words.split('/').map((w) => w.trim().replace(/ (on foot|in the car)$/, '')).map((w) => BUTTON[w] ?? BUTTON['D-pad ' + w]);
   return list.length && list.every(Number.isInteger) ? list : null;
 }
 
 /** The rows that this robot presses: in the street, in a race (the help screen changes with the race's own driving), and in the menu. */
 export const KNOWN = Object.freeze({
-  street: ['Steer', 'Gas', 'Brake, then reverse', 'Brake', 'Boost', 'Sound horn', 'Get out', 'Find a fare', 'Return to route', 'Start a race', 'Fire a rocket in a race'],
-  race: ['Steer', 'Gas', 'Brake, then reverse', 'Drift', 'Boost', 'Sound horn', 'Get out', 'Find a fare', 'Return to route', 'Start a race', 'Fire a rocket in a race'],
+  street: ['Steer', 'Gas', 'Brake, then reverse', 'Brake', 'Boost', 'Sound horn', 'Get out', 'Find a fare', 'Return to route', 'Start a race', 'Fire a rocket in a race', 'Jump on foot', 'Pull a gun', 'Shoot', 'Change guns'],
+  race: ['Steer', 'Gas', 'Brake, then reverse', 'Drift', 'Boost', 'Sound horn', 'Get out', 'Find a fare', 'Return to route', 'Start a race', 'Fire a rocket in a race', 'Jump on foot', 'Pull a gun', 'Shoot', 'Change guns'],
   menu: ['Open menu', 'Move focus', 'Choose', 'Close'],
 });
 /** What is wrong between the rows of a screen and the rows that the robot knows; '' when nothing is. */
@@ -131,7 +133,7 @@ export const scenario = {
   title: 'Every button of a controller that the help screen names, once, with no key and no touch',
   query: { view: 'marina' },
   page: [new URL('../straight.page.js', import.meta.url), new URL('../pad.page.js', import.meta.url)],
-  task: 'FOG-62',
+  task: '#416',
   minutes: 25,
   async run(s) {
     const street = new Map(), menu = new Map(), racing = new Map();
@@ -247,18 +249,33 @@ export const scenario = {
       });
     }
 
-    await s.step(`Get out (${street.get('Get out')}), and in again`, async () => {
-      const button = one(street, 'Get out');
+    await s.step(`Get out (${street.get('Get out')}), jump (${street.get('Jump on foot')}), and in again`, async () => {
+      const button = one(street, 'Get out'), jump = one(street, 'Jump on foot');
       await s.goal({ kind: 'brake' }); await s.until('the car to stand', (v) => Math.abs(v.car.speed) < .2, { sim: 15 }); await s.goal({ kind: 'idle' });
       await dropFare(s, INPUTS.pad);
       if ((await look(s)).menuOpen) await press(s, close);
       await s.tap(button, 8);
       const out = await s.until('the driver on foot', (v) => v.onFoot, { sim: 15 });
       await s.pass(1.5);
+      const feet = () => s.eval(() => window.__waterfront.info().onFoot?.y ?? null), floor = await feet();
+      let top = floor;
+      await s.tap(jump, 8);
+      for (let n = 0; n < 8; n++) { await s.pass(.1); top = Math.max(top, await feet() ?? top); }
       await s.tap(button, 8);
       const back = await s.until('the driver back in the car', (v) => !v.onFoot && v.mode === 'driver', { sim: 25 });
-      return { seconds: +(back.t - out.t).toFixed(1) };
+      if (top - floor < .2) throw new StepFailed(`${street.get('Jump on foot')} on foot lifted the walker ${(top - floor).toFixed(2)} m`);
+      return { seconds: +(back.t - out.t).toFixed(1), jump: +(top - floor).toFixed(2) };
     });
+
+    if (street.has('Pull a gun')) {
+      const hold = (b) => (on) => s.goal(on ? { kind: 'pad', buttons: { [b]: 1 } } : { kind: 'idle' }), gun = one(street, 'Pull a gun');
+      await gunButtons(s, {
+        pull: [{ name: street.get('Pull a gun'), press: () => s.tap(gun, 8) }],
+        change: hand(street, 'Change guns').map((b) => ({ name: b === BUTTON['D-pad →'] ? 'D-pad →' : 'D-pad ←', press: () => s.tap(b, 8), by: b === BUTTON['D-pad →'] ? 1 : -1 })),
+        shoot: street.get('Shoot').split('/').map((words) => ({ name: words.trim(), hold: hold(handOf(words.trim())[0]), foot: /on foot/.test(words) })),
+        away: { name: street.get('Pull a gun'), press: () => s.tap(gun, 8) },
+      }, () => s.tap(one(street, 'Get out'), 8));
+    }
 
     await s.step(`Return to route (${street.get('Return to route')})`, async () => {
       // (the car across the sidewalk first, as after a turn that went wrong)

@@ -128,7 +128,7 @@ export const scenario = {
       const out = { ...r, seconds: round(r.seconds), to30: round(r.to30) };
       if (out.seconds === null || out.seconds < 1.5 || out.seconds > 2) throw new StepFailed(`0 to 60 mph takes ${out.seconds ?? 'more than 15'} s, not 1.5 to 2.0 s`, out);
       return out;
-    }, { task: 'FOG-72' });
+    }, { task: 'keep 0 to 60' });
 
     await s.step('150 mph or more on gas', async () => {
       const r = await measure(s, 'the top speed', 20, 0, async (drive) => {
@@ -137,7 +137,7 @@ export const scenario = {
       });
       if (Math.round(r.mph) < 150) throw new StepFailed(`The car reaches ${r.mph} mph on gas, not 150`, r);
       return r;
-    }, { task: 'FOG-16' });
+    }, { task: '#476' });
 
     await s.step('175 mph or more with boost', async () => {
       const r = await measure(s, 'the top speed with boost', 20, 0, async (drive) => {
@@ -153,7 +153,7 @@ export const scenario = {
       });
       if (Math.round(r.mph) < 175) throw new StepFailed(`The car reaches ${r.mph} mph with boost, not 175`, r);
       return r;
-    }, { task: 'FOG-16' });
+    }, { task: '#476' });
 
     await s.step('From 100 mph to a stop in 170 feet or less', async () => {
       const r = await measure(s, 'the stop', 200, 90 / MPH, async (drive) => {
@@ -165,7 +165,7 @@ export const scenario = {
       if (Math.abs(r.fromMph - 100) > 2) throw new StepFailed(`The robot braked from ${r.fromMph} mph, not from 100`, r);
       if (r.feet === null || r.feet > 170) throw new StepFailed(`From 100 mph the car stands after ${r.feet ?? 'no'} feet, not 170`, r);
       return r;
-    }, { task: 'FOG-4' });
+    }, { task: '#502' });
 
     await s.step('The car still steers while it brakes', async () => {
       const r = await measure(s, 'the turn under braking', 200, 80 / MPH, async (drive) => {
@@ -175,7 +175,7 @@ export const scenario = {
       });
       if (!(r.across > .5)) throw new StepFailed(`With the brake down and the stick to the right the car went ${r.across} m to the side`, r);
       return r;
-    }, { task: 'FOG-4' });
+    }, { task: '#502' });
     await s.eval(() => window.__pt.straight.end());
   },
 };

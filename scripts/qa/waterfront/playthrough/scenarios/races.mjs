@@ -188,7 +188,7 @@ export async function fareAfter(s) {
 function courseScenario(id) {
   const c = COURSES[id];
   return {
-    id: 'race-' + id, task: 'FOG-70',
+    id: 'race-' + id, task: '#475',
     title: `Race ${c.name}: start from the list, race, result, purse, rematch, back to the fares`,
     query: { view: c.start },
     page,
@@ -226,7 +226,7 @@ function courseScenario(id) {
 export const scenarios = [
   ...Object.keys(COURSES).map(courseScenario),
   {
-    id: 'race-dax', task: 'FOG-70',
+    id: 'race-dax', task: '#475',
     title: 'Race Dax from the menu: Menu, "Race Dax", honk to accept, race, chase, the card closes by itself, a fare',
     query: { view: 'ferry' },
     page,
@@ -269,7 +269,7 @@ export const scenarios = [
 const realWait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 scenarios.push({
-  id: 'race-rules', task: 'FOG-70',
+  id: 'race-rules', task: '#475',
   title: 'The rules of a race on the Fisherman\'s Wharf sprint: R, the pause menu, the help for a car that stands, a forfeit, and Start race with a fare on board',
   query: { view: 'wharf' },
   page,
@@ -386,7 +386,7 @@ scenarios.push({
 });
 
 scenarios.push({
-  id: 'race-after-opening', task: 'FOG-70',
+  id: 'race-after-opening', task: '#475',
   title: 'A race right after the opening race: the Marina pickup it books, Cancel fare in the menu, T, a race from the list',
   query: { opening: '1' },
   page,
@@ -442,7 +442,7 @@ scenarios.push({
 });
 
 scenarios.push({
-  id: 'race-pad', task: 'FOG-70',
+  id: 'race-pad', task: '#475',
   title: 'A race with the pad only, from Fisherman\'s Wharf: View opens the course list and starts a course; B and A on the result card',
   query: { view: 'wharf' },
   page,

@@ -17,7 +17,7 @@ export async function keysOn(s, style = 'wasd') { return s.eval((st) => window._
 export async function press(s, key) { return s.eval((k) => window.__pt.keys.press(k), key); }
 
 export const golden = {
-  id: 'keys-golden-path', task: 'FOG-69',
+  id: 'keys-golden-path', task: '#411',
   title: 'First visit by keyboard only: opening race, $1,000, Marina pickup, Fort Point, E for the next fare',
   query: { opening: '1' },
   page: PAGE,
@@ -107,7 +107,7 @@ const STARTS = { marina: 'Marina Green', mission: 'Valencia Street', 'north-beac
 
 function sharedShift(start, name) {
   const scenario = {
-    id: 'keys-fares-' + start, task: 'FOG-10',
+    id: 'keys-fares-' + start, task: '#491',
     title: `Fare shift by keyboard from ${name}`,
     query: { view: start },
     page: PAGE,

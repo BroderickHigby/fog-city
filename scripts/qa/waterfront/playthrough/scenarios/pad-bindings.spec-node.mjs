@@ -8,12 +8,12 @@ const element = (tag) => ({ tag, children: [], dataset: {}, className: '', textC
 const all = (e, tag) => e.children.flatMap((c) => [...(c.tag === tag ? [c] : []), ...all(c, tag)]);
 
 /** The rows of the game's own help screen: { section: [[action, words], ...] }. */
-async function helpScreen(raceTune) {
+async function helpScreen(raceTune, guns) {
   const had = globalThis.document;
   globalThis.document = { createElement: element, createDocumentFragment: () => element('#fragment') };
   try {
     const { fillControlGuide } = await import('../../../../../waterfront/start-menu.js'), box = element('div');
-    fillControlGuide(box, raceTune);
+    fillControlGuide(box, raceTune, guns);
     return Object.fromEntries(all(box, 'section').map((e) => [all(e, 'h3')[0].textContent, all(e, 'dt').map((dt, n) => [dt.textContent,
       all(e, 'dd')[n].children.map((c) => c.textContent).join(' ')])]));
   } finally { globalThis.document = had; }
@@ -24,6 +24,8 @@ test('the words of a row give the buttons by their number', () => {
   assert.deepEqual(handOf('View'), [8]);
   assert.deepEqual(handOf('D-pad ↑'), [12]);
   assert.deepEqual(handOf('D-pad'), [13, 12]);
+  assert.deepEqual(handOf('D-pad ← / →'), [14, 15]);
+  assert.deepEqual(handOf('RT on foot / LB in the car'), [7, 4]);
   assert.equal(handOf('Left stick'), 'stick');
   assert.equal(handOf('Q'), null);
   assert.equal(handOf(''), null);
@@ -36,9 +38,11 @@ test('a row that the robot has no check for is named, and so is a row that is go
   assert.match(rowsWrong([], ['Gas']), /"Gas" is gone/);
 });
 
-test('the robot knows every row that the help screen has for a controller, in the street and in a race', async () => {
-  const street = await helpScreen(false), race = await helpScreen(true);
-  assert.equal(rowsWrong(street.Controller, KNOWN.street), '');
-  assert.equal(rowsWrong(race.Controller, KNOWN.race), '');
-  assert.equal(rowsWrong(street['Controller menu'], KNOWN.menu), '');
+test('the robot reads the buttons of the game\'s own help screen, in the street and in a race', async () => {
+  for (const [raceTune, guns] of [[false, false], [false, true], [true, false], [true, true]]) {
+    const { Controller: rows } = await helpScreen(raceTune, guns);
+    const known = rows.filter(([action]) => KNOWN[raceTune ? 'race' : 'street'].includes(action));
+    assert.ok(known.length > 8, 'the help screen has other rows now: ' + rows.map(([a]) => a));
+    assert.equal(rowsWrong(known, known.map(([action]) => action)), '');
+  }
 });

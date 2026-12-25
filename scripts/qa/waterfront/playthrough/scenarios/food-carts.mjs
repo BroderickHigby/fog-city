@@ -74,7 +74,7 @@ export const scenario = {
   title: 'Food carts move when a car hits them: at 15 and 40 mph, with the player\'s own car and with a car from the street',
   page: [new URL('../on-foot.page.js', import.meta.url), new URL('../straight.page.js', import.meta.url)],
   minutes: 20,
-  task: 'FOG-79',
+  task: 'keep food carts',
   async run(s) {
     if (!(await open(s, 'marina')).ok) return;
     const own = s.last.vehicle;
@@ -99,7 +99,7 @@ export const scenario = {
       const walk = await walkToParked(s);
       const into = await getIn(s, s.last.extra.foot.target.kind, { sim: 25 });
       return { car: walk.car, vehicle: into.vehicle };
-    }, { task: 'FOG-45' });
+    }, { task: '#417' });
     if (taken.ok) await both('A car from the street');
   },
 };

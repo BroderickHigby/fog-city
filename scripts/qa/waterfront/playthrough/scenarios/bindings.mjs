@@ -3,7 +3,9 @@
 // trusted events to the focused element, as a player's keys go), held for game time where the game reads a
 // held key on its steps (H, Q, W, Shift).
 import { StepFailed } from '../session.mjs';
+import { GUNS } from '../../../../../waterfront/robot-uprising/guns.mjs';
 import { MPH, ROAD, freeLane, lineOf } from './car-numbers.mjs';
+import { gunButtons, keyHands } from './guns.mjs';
 
 const PAGE = new URL('../keys.page.js', import.meta.url);
 
@@ -57,7 +59,7 @@ const ahead = (v) => +(((v.camera[0] - v.car.x) * Math.sin(v.car.heading)) - ((v
 
 export const scenario = {
   id: 'keys-bindings',
-  title: 'Every key of the control guide once: Esc, M, V, B, C, Q, drag, H twice, T, E, R, F, G, Space, tap S, L, Shift, typing a name',
+  title: 'Every key of the control guide once: Esc, M, V, B, C, Q, drag, H twice, T, E, R, F, G, Space, tap S, 1, 2, 3, X, click, L, Shift, typing a name',
   query: { view: 'marina' },
   page: PAGE,
   minutes: 30,
@@ -241,6 +243,17 @@ export const scenario = {
       await s.until('the driver back in the taxi', (v) => !v.onFoot && v.mode === 'driver', { sim: 25 });
       return { out: true };
     });
+
+    // (the guns are not on every page: a phone has none, and ?guns=0 turns them off)
+    if (await s.eval(() => Boolean(window.__waterfront.guns?.info?.()))) {
+      const hands = keyHands(s), key = (gun) => String(GUNS.find((g) => g.id === gun)?.key ?? '');
+      await gunButtons(s, {
+        pull: GUNS.map((g) => ({ name: String(g.key), gun: g.id, press: () => tapKey(s, String(g.key)) })),
+        shoot: [{ name: 'X', hold: hands.carFire }, { name: 'Click', foot: true, hold: hands.footFire }],
+        aim: { name: 'the mouse', move: () => hands.aim({ turn: .3, tilt: 0 }) },
+        away: { name: 'the same number', press: (gun) => tapKey(s, key(gun)) },
+      }, () => tapKey(s, 'f'));
+    }
 
     for (const key of soundKey === 'm' ? ['l'] : ['l', 'm']) await s.step(`${key.toUpperCase()} opens the city map and closes it`, async () => {
       await tapKey(s, key); await s.pass(.5);

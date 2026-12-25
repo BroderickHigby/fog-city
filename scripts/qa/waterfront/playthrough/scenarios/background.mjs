@@ -56,7 +56,7 @@ export const scenario = {
   title: 'Five minutes behind another tab: in a race, with a rider booked, on foot. The game goes on where it stood',
   query: { opening: '1' },
   page: new URL('../keys.page.js', import.meta.url),
-  task: 'FOG-62',
+  task: '#416',
   minutes: 40,
   async run(s) {
     // (a really hidden window takes its time: the whole five minutes in the race, one minute at the two other places)

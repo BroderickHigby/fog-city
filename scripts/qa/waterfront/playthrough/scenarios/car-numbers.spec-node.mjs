@@ -49,5 +49,5 @@ test('the road runs from its south end to its north end, and a lane lies right o
 test('every measured step names its task of the board', async () => {
   const seen = [];
   await scenario.run({ step: async (name, fn, options) => { seen.push([name, options?.task]); return { ok: true }; }, eval: async () => true });
-  assert.deepEqual(seen.slice(1).map(([, task]) => task), ['FOG-72', 'FOG-16', 'FOG-16', 'FOG-4', 'FOG-4']);
+  assert.deepEqual(seen.slice(1).map(([, task]) => task), ['keep 0 to 60', '#476', '#476', '#502', '#502']);
 });

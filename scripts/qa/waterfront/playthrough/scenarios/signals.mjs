@@ -15,7 +15,7 @@ export const JUNCTIONS = Object.freeze([
 const NEXT = { green: 'yellow', yellow: 'red', red: 'green' };
 /** Seconds of red after which nobody may come into the middle any more: the last car of the yellow has left it. */
 const CLEAR = 6;
-/** The longest red light that the owner wants to wait for, in seconds ("Shorter red lights", FOG-73). */
+/** The longest red light that the owner wants to wait for, in seconds ("Shorter red lights", issue 470). */
 export const RED = 24;
 
 /** One light over time: [[t, lit lamps], ...] as [{ lit, from, to }, ...], a stretch for each color. */
@@ -96,7 +96,7 @@ export const scenario = {
   title: 'Traffic lights on arms over the lanes at five large junctions: green, yellow, red, and the cars obey them',
   query: { view: 'inner-sunset', perf: '1' },
   page: new URL('./signals.page.js', import.meta.url),
-  task: 'FOG-75',
+  task: '#444',
   minutes: 25,
   async run(s) {
     let edges = [];
@@ -139,9 +139,10 @@ export const scenario = {
           const key = h.x + ' ' + h.z, light = lights.get(key) ?? lights.set(key, { ...h, looks: [] }).get(key);
           light.looks.push([now.t, h.lit]);
         }
-        const done = [...lights.values()].every((l) => phases(l.looks).length > 4);
+        const lists = [...lights.values()].map((l) => ({ list: phases(l.looks), dir: l.dir }));
+        const done = lists.every((l) => l.list.length > 4), driven = lists.some((l) => comesIn(looks, at, l.dir, l.list).some((c) => c.lit !== 'red'));
         if (looks.length === 30) await s.picture(node);
-        if (done || now.t - start > 150) break;
+        if ((done && driven) || now.t - start > 150) break;
         await s.pass(.5);
       }
       const all = [...lights.values()].map((l) => {
@@ -151,7 +152,9 @@ export const scenario = {
           few: list.length < 4, onGreen: cars.filter((c) => c.lit !== 'red').length, onRed: cars.filter((c) => c.lit === 'red' && c.since > CLEAR) };
       });
       const wrong = all.filter((l) => l.faults.length), still = all.filter((l) => l.few), ran = all.flatMap((l) => l.onRed);
-      const detail = { lights: all, seconds: Math.round(looks.at(-1).t - start), from: seat?.name };
+      const seen = new Map();
+      for (const { cars } of looks) for (const [id, cx, cz] of cars) { const c = seen.get(id) ?? seen.set(id, { x: cx, z: cz, metres: 0 }).get(id); c.metres = Math.max(c.metres, Math.hypot(cx - c.x, cz - c.z)); }
+      const detail = { lights: all, seconds: Math.round(looks.at(-1).t - start), from: seat?.name, cars: seen.size, moved: [...seen.values()].filter((c) => c.metres > 5).length };
       if (wrong.length) throw new StepFailed(`A light is wrong: ${wrong[0].faults.join('; ')}`, detail);
       if (still.length) throw new StepFailed(`${still.length} of ${all.length} lights did not go through their colors`, detail);
       if (ran.length) throw new StepFailed(`${ran.length} cars drove into the junction on red`, detail);
@@ -163,7 +166,7 @@ export const scenario = {
       const worst = waits.reduce((a, b) => (b.seconds > a.seconds ? b : a));
       if (worst.seconds > RED + .5) throw new StepFailed(`A red light lasted ${worst.seconds} s at ${worst.name}`, { waits });
       return { longest: worst.seconds, reds: waits.length };
-    }, { task: 'FOG-73' });
+    }, { task: '#470' });
   },
 };
 /** The way into the node along a street, from 45 m before it on. */

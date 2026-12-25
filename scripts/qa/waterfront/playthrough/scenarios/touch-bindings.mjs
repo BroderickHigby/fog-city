@@ -40,7 +40,7 @@ export const scenario = {
   query: { view: 'marina' },
   ...device,
   page: [device.page, new URL('../straight.page.js', import.meta.url), new URL('../pad.page.js', import.meta.url)],
-  task: 'FOG-62',
+  task: '#416',
   minutes: 30,
   run: withHands(async (s) => {
     const opened = await s.step('Open the game and tap Drive', async () => {

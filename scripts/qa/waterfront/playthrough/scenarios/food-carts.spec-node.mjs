@@ -17,5 +17,5 @@ test('every hit has a cart of its own, on the bay side of Jefferson Street, and 
     assert.ok(c.x > STREET.west && c.x < STREET.east);
     assert.ok(Math.cos(c.bearing) > .9, 'the bay is north');
   }
-  assert.equal(scenario.task, 'FOG-79');
+  assert.equal(scenario.task, 'keep food carts');
 });

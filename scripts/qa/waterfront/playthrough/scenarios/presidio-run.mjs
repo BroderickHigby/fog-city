@@ -70,7 +70,7 @@ const MAC = { width: 1280, height: 720 };
 /** The ways a player gives the game input. Each: how it opens the game, starts the race and races again. */
 const PAD = {
   // (the field a player has on a Mac: 24 cars; on a phone 20. The other race bots race eight, session.mjs)
-  id: 'presidio-run', task: 'FOG-69', label: 'pad', device: 'pad', query: { opening: '1', raceCars: '24' }, viewport: MAC,
+  id: 'presidio-run', task: '#411', label: 'pad', device: 'pad', query: { opening: '1', raceCars: '24' }, viewport: MAC,
   async open(s, query) { return s.boot(query); },
   startLabel: 'A on the start menu',
   async start(s) {
@@ -89,7 +89,7 @@ const PAD = {
   async noteAgain(s) { await s.tap(8, 40); }, // (View is read once a drawn frame, not once a sim step: hold it for several frames)
 };
 const KEYS = {
-  id: 'keys-presidio-run', task: 'FOG-69', label: 'keyboard', device: 'keys', query: { opening: '1', raceCars: '24' }, page: KEYS_PAGE, viewport: MAC,
+  id: 'keys-presidio-run', task: '#411', label: 'keyboard', device: 'keys', query: { opening: '1', raceCars: '24' }, page: KEYS_PAGE, viewport: MAC,
   async open(s, query) { return s.boot(query); },
   startLabel: 'the start key',
   async start(s, { seed }) {
@@ -108,7 +108,7 @@ const KEYS = {
   async noteAgain(s) { await press(s, 't'); },
 };
 const touch = (name) => ({
-  id: 'touch-presidio-run-' + name, task: 'FOG-69', label: DEVICES[name].label, device: 'touch', query: { opening: '1', raceCars: '20' }, ...touchDevice(name), touch: true,
+  id: 'touch-presidio-run-' + name, task: '#411', label: DEVICES[name].label, device: 'touch', query: { opening: '1', raceCars: '20' }, ...touchDevice(name), touch: true,
   async open(s, query) { return (await openByTouch(s, name, query)).v; },
   startLabel: 'a tap on Start race',
   async start(s) {
