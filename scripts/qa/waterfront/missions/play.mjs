@@ -351,13 +351,16 @@ const STEPS = {
     const yes = await page.evaluate(() => window.__fogMissions.play('robot-night', { from: 'story' })), waited = await go(12, 'stand', {}, '() => window.__waterfront.guns.info().night.phase !== "day"');
     check('it gets dark', yes && (await phase()) !== 'day', waited.toFixed(1) + ' s'); check('the rider is out', (await page.evaluate(() => window.__waterfront.info().phase ?? null)) === null);
     await go(12, 'bold', { mph: 40 }); await picture('night');
-    await page.evaluate(() => { window.__beside = {}; });
+    await page.evaluate(() => { window.__beside = {}; window.__told = window.__fogStory?.info().said.length ?? 0; });
     const long = await go(230, 'bold', { mph: 40 }, `() => {
       const up = (q) => { const o = document.querySelector(q); return o && o.getClientRects().length ? o.textContent.trim() : null; }, B = window.__beside, night = window.__waterfront.guns.info().night.phase;
-      if (night === 'dusk' || night === 'night') for (const q of ['#mission-offer', '#sticky-next', '#mission-card', '#mission-result']) { const t = up(q); if (t && !B[q]) B[q] = t; }
+      if (night === 'dusk' || night === 'night') {
+        for (const q of ['#mission-offer', '#sticky-next', '#mission-card', '#mission-result']) { const t = up(q); if (t && !B[q]) B[q] = t; }
+        const said = window.__fogStory?.info().said ?? []; if (said.length > window.__told) B['a voice'] = said.at(-1).text;
+      }
       return night === 'day';
     }`);
-    check('it is light again', (await phase()) === 'day', long.toFixed(0) + ' s'); check('nothing else was offered in the dark', !Object.keys(await page.evaluate(() => window.__beside)).length, JSON.stringify(await page.evaluate(() => window.__beside)));
+    check('it is light again', (await phase()) === 'day', long.toFixed(0) + ' s'); check('nothing else was offered or told in the dark', !Object.keys(await page.evaluate(() => window.__beside)).length, JSON.stringify(await page.evaluate(() => window.__beside)));
     check('the last race is the next chapter', (await next()) === 'last-race', await next());
     const s = await go(70, 'bold', { mph: 40 }, '(m) => m.up.offer'), text = await words('#mission-offer'); check('and it is offered', (await st()).up.offer && /Dax|race/i.test(text ?? ''), s.toFixed(0) + ' s: ' + text); await picture('last-race');
   },

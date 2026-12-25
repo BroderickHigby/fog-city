@@ -26,9 +26,10 @@ export function attachStoryVoices(ctx) {
     if (!player) { ask.dt = 0; return; }
     // (a race and a challenge have voices of their own, and so has the start of a mission; on foot nobody calls. In a mission that goes on
     // for a while somebody has a light word too, or a long chase is silent: nothing of the story, that waits until it is over. Not where
-    // the people of the mission speak themselves: the one on the back seat is not on the phone as well)
+    // the people of the mission speak themselves: the one on the back seat is not on the phone as well. And not while the robots come:
+    // Robot night is no mission, main.js tells of it)
     const inMission = Boolean(s.mission) && !s.paid, missions = globalThis.__fogMissions;
-    ask.on = s.driving && !s.menu && !s.map && !s.racing && !s.run && (!inMission || (missions?.phase?.() === 'live' && !missions.speaks?.()));
+    ask.on = s.driving && !s.menu && !s.map && !s.racing && !s.run && !ctx.night?.on() && (!inMission || (missions?.phase?.() === 'live' && !missions.speaks?.()));
     ask.talking = player.speaking();
     ask.chapter = inMission ? null : missions?.nextChapter?.() ?? null;
     ask.rider = s.fare === 'drop' ? riderOf(f.g.fare?.tripId) : null;

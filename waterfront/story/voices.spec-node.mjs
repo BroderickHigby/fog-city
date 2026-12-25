@@ -139,3 +139,15 @@ test('a long mission is not silent: a light word after a while, nothing of the s
     said.length = 0; state.mission = true; globalThis.__fogMissions.speaks = () => true; play(120); assert.deepEqual(said, []);
   } finally { delete globalThis.__fogStoryVoices; delete globalThis.__fogMissions; }
 });
+
+test('Robot night: nobody tells jokes or the story while the robots come, and in the morning it goes on', () => {
+  const said = []; let dark = true;
+  globalThis.__fogStoryVoices = { say: (id) => { said.push(id); return true; }, has: () => true, speaking: () => false };
+  globalThis.__fogMissions = { phase: () => null, live: () => null, nextChapter: () => 'robot-night' };
+  try {
+    const voices = attachStoryVoices({ night: { on: () => dark } }), state = { driving: true, menu: false, map: false, racing: false, run: null, mission: false, paid: false, fare: null };
+    const play = (seconds) => { for (let i = 0; i < seconds * 60; i++) voices.frame({ state, g: { car: { speed: 20, grounded: true, hits: 0 } }, ticks: 1 }); };
+    play(190); assert.deepEqual(said, []);
+    dark = false; play(60); assert.ok(said.length >= 1);
+  } finally { delete globalThis.__fogStoryVoices; delete globalThis.__fogMissions; }
+});
