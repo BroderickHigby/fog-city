@@ -96,10 +96,10 @@ function footHeight(world: World, x: number, z: number, feet: number, support?: 
 }
 
 /** Is the ground within FOOT.gradeReach of (x, z) along (dx, dz) (a unit vector) too steep to walk up from feet height y? */
-function tooSteep(world: World, x: number, z: number, y: number, dx: number, dz: number, support?: FootSupport): boolean {
+function tooSteep(world: World, x: number, z: number, y: number, dx: number, dz: number, support?: FootSupport, maxGrade: number = FOOT.maxGrade): boolean {
   const r = FOOT.gradeReach;
   // (A hair of tolerance: exactly 1:1 is climbable whatever the rounding.)
-  return footHeight(world, x + dx * r, z + dz * r, y, support) - y > FOOT.maxGrade * r + 1e-9;
+  return footHeight(world, x + dx * r, z + dz * r, y, support) - y > maxGrade * r + 1e-9;
 }
 
 /**
@@ -161,7 +161,7 @@ export function stepFoot(
   input: Readonly<SimInput>,
   boxes: ReadonlyArray<Readonly<Box>>,
   circles: readonly Circle[],
-  support?: FootSupport,
+  support?: FootSupport, maxGrade: number = FOOT.maxGrade,
 ): FootState {
   const band = bandAt(f.y);
   if (!f.grounded) {
@@ -206,7 +206,7 @@ export function stepFoot(
   let dx = fx * speed0 * DT;
   let dz = fz * speed0 * DT;
   const len = Math.sqrt(dx * dx + dz * dz);
-  if (len > 0 && tooSteep(world, f.x, f.z, f.y, dx / len, dz / len, support)) {
+  if (len > 0 && tooSteep(world, f.x, f.z, f.y, dx / len, dz / len, support, maxGrade)) {
     // Drop the uphill part of the step (the surface gradient's direction).
     const e = 0.5;
     const gx = footHeight(world, f.x + e, f.z, f.y, support) - footHeight(world, f.x - e, f.z, f.y, support);
@@ -218,7 +218,7 @@ export function stepFoot(
       dz -= (up * gz) / g;
     }
     const l2 = Math.sqrt(dx * dx + dz * dz);
-    if (l2 <= 1e-9 || tooSteep(world, f.x, f.z, f.y, dx / l2, dz / l2, support)) {
+    if (l2 <= 1e-9 || tooSteep(world, f.x, f.z, f.y, dx / l2, dz / l2, support, maxGrade)) {
       dx = 0;
       dz = 0;
     }
@@ -232,7 +232,7 @@ export function stepFoot(
   const mz = res.z - f.z;
   const moved = Math.sqrt(mx * mx + mz * mz);
   const s1 = footHeight(world, res.x, res.z, f.y, support);
-  if (s1 < f.y - (FOOT.maxGrade * moved + FOOT.dropTolerance)) {
+  if (s1 < f.y - (maxGrade * moved + FOOT.dropTolerance)) {
     // Walked off a drop: start falling from here.
     const vy0 = f.vy < 0 ? f.vy : 0;
     const vyB = vy0 - FOOT.gravity * DT;
@@ -240,7 +240,7 @@ export function stepFoot(
     if (yB > s1) return { x: res.x, y: yB, z: res.z, heading, speed, sprint, vy: vyB, grounded: false, dodge: null };
   }
   // On the surface: its rise along the walk, as a rate, limited to what walking can climb.
-  const lim = (moved / DT) * FOOT.maxGrade;
+  const lim = (moved / DT) * maxGrade;
   const vy = clamp((s1 - f.y) / DT, -lim, lim);
   return { x: res.x, y: s1, z: res.z, heading, speed, sprint, vy: vy + 0, grounded: true, dodge: null };
 }

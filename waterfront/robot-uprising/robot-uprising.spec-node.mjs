@@ -9,7 +9,7 @@ import { createGuns, MUZZLE } from './gun-models.js';
 import { GUNS, pickBearing } from './guns.mjs';
 import { createAim } from './aim.js';
 import { createCrowdRobots } from './crowd-robots.js';
-import { createUprising, rise, step } from './uprising.mjs';
+import { LOST, createUprising, rise, step } from './uprising.mjs';
 
 const lib = T.ShaderLib.standard;
 const shaderOf = () => ({ uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader });
@@ -33,7 +33,7 @@ test('the far crowd keeps its own shader line that the change hangs on, and its 
   const m = new T.MeshStandardMaterial();
   m.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = vatPosition;'); };
   robotCrowd(m); const s = shaderOf(); m.onBeforeCompile(s, null);
-  assert.ok(s.vertexShader.includes('vRobot = vatLook.w;'));
+  assert.ok(s.vertexShader.includes('vRobot = vatLook.w - 2. * floor(vatLook.w * .5);'));
   for (const p of parts) assert.ok(s.fragmentShader.includes(p), p);
 });
 
@@ -48,6 +48,31 @@ function body() {
   root.updateMatrixWorld(true); return root;
 }
 const pose = (root) => { const out = []; root.traverse((o) => out.push(...o.quaternion.toArray())); return out; };
+
+test('a part that is shot off draws in to its joint, with no blank gap: its end glows there, and the next frame the bone is whole', () => {
+  const root = body(), crowd = createCrowdRobots(), ends = [], eyes = [], arms = [];
+  const r = { id: 3, x: 0, y: 0, z: 0, v: 0, heading: 0, morph: 1, phase: 'hunt', t: 0, drop: 0, lost: LOST.armR | LOST.head, fired: 0, body: { open: .8, charge: 0, recoil: 0 } };
+  crowd.attach({ robots: new Map([[3, r]]) }, { beginEyes() {}, eye: (...a) => eyes.push(a), arm: (...a) => arms.push(a), stump: (at, dir, id, part) => ends.push({ part, at: at.clone() }) });
+  crowd.begin(1 / 60); crowd.near(root, r); root.updateMatrixWorld(true);
+  const at = (name) => new T.Vector3().setFromMatrixPosition(root.getObjectByName('Bip01_' + name).matrixWorld);
+  assert.ok(at('R_Hand').distanceTo(at('R_UpperArm')) < .01); assert.ok(at('Head').distanceTo(at('Neck')) < .01); assert.ok(at('L_Hand').distanceTo(at('L_UpperArm')) > .4, 'the other arm stays');
+  assert.deepEqual(ends.map((e) => e.part), ['head', 'armR']); assert.ok(ends[1].at.distanceTo(at('R_UpperArm')) < .01);
+  assert.equal(eyes.length, 0); assert.equal(arms.length, 0, 'no gun without its arm');
+  r.lost = 0; crowd.begin(1 / 60); root.updateMatrixWorld(true); assert.ok(at('R_Hand').distanceTo(at('R_UpperArm')) > .4);
+  const look = new T.InstancedBufferAttribute(new Float32Array(4), 4), g = new T.BufferGeometry(); g.setAttribute('vatLook', look);
+  r.lost = LOST.legL | LOST.chest; crowd.far({ geometry: g }, 0, r, 0, 0, 0, 1);
+  assert.equal(Math.floor(look.getW(0) / 2), r.lost); assert.equal(look.getW(0) % 2, 1);
+});
+
+test('only the part that was hit flies; the last hit throws the rest and leaves what lies there', () => {
+  let n = 0; const fx = createEffects(new T.Scene(), () => (n = (n * 16807 + 11) % 2147483647) / 2147483647), r = { id: 1, x: 0, y: 0, z: 0, heading: 0, drop: 0, lost: 0 };
+  const count = () => { fx.frame(1 / 60); return fx.group.children.filter((c) => /plates|limbs/.test(c.name)).reduce((a, c) => a + c.count, 0); };
+  r.lost = LOST.armR; fx.tear(r, 'armR', 1, 0); assert.equal(count(), 2);
+  r.lost |= LOST.head; fx.tear(r, 'head', 1, 0); assert.equal(count(), 4);
+  for (let i = 0; i < 90; i++) fx.frame(1 / 60);
+  fx.broke(r, 1, 0); assert.equal(count(), 18);
+  fx.gather(r, .5); for (let i = 0; i < 40; i++) fx.frame(1 / 60); fx.whole(r); assert.equal(count(), 0); fx.dispose();
+});
 
 test('the gun arm points where the player aims, and every bone goes back before the next clip', () => {
   const root = body(), was = pose(root), poser = createPoser(), aim = new T.Vector3(.6, .1, -.8).normalize();
@@ -66,7 +91,7 @@ test('a broken robot flies apart, comes to rest and is gone when it is whole aga
   for (let i = 0; i < 240; i++) fx.frame(1 / 60);
   fx.gather(r, 1); for (let i = 0; i < 60; i++) fx.frame(1 / 60);
   fx.whole(r); assert.equal(fx.info().wrecks, 0);
-  for (let i = 0; i < 90; i++) fx.frame(1 / 60);
+  for (let i = 0; i < 420; i++) fx.frame(1 / 60);
   assert.equal(fx.group.visible, false, 'nothing is drawn once all is quiet');
 });
 

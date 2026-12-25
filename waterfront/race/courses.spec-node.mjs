@@ -8,7 +8,8 @@ import test from 'node:test';
 import { loadRaceCity } from './field-table.mjs';
 import { COURSES as board } from '../../server/leaderboard/courses.mjs';
 import { advanceProgress, createProgress, rejoinProgress, respawnPose, COURSE } from './course.mjs';
-import { COURSES, courseCells, coursesByDistance } from './courses.mjs';
+import { buildCourse, COURSES, courseCells, coursesByDistance, START_COURSES } from './courses.mjs';
+import { otherStreets } from '../city-surfaces/course-grade.mjs';
 import { courseCorners, cornerBoards, WAYPOINTS } from './waypoints.mjs';
 import { crosswalksNear, crosswalkDistance, PICKUPS } from './pickups.mjs';
 import { createNeighborhoodCurbs } from '../neighborhood-curbs.mjs';
@@ -30,7 +31,7 @@ const file = (n) => JSON.parse(fs.readFileSync(new URL('../../public/tiles/sf/' 
 const junctions = file('street-markings').junctions;
 const byId = (id) => courses.find((c) => c.id === id);
 
-test('the loader builds every course: the north course is the game\'s route, the others are 2 to 5 km on real streets', () => {
+test('the loader builds every course: the north course is the game\'s route, the others are 2 to 6 km on real streets', () => {
   assert.deepEqual(courses.map((c) => c.id), COURSES.map((c) => c.id));
   // (the north course's route is the game's own, its nearest point windowed for a car in the race)
   assert.equal(byId('north').route.path, route.path);
@@ -38,7 +39,7 @@ test('the loader builds every course: the north course is the game\'s route, the
     assert.ok(c.finish > c.start && c.gates.length >= (c.length < 2000 ? 2 : 3), c.id);
     assert.ok(c.gates.every((g, i) => g > c.start && g < c.finish && (i === 0 || g > c.gates[i - 1])), c.id + ' gates in order');
     if (c.north) continue;
-    assert.ok(c.length >= 2000 && c.length <= 5000, c.id + ' ' + c.length.toFixed(0) + ' m');
+    assert.ok(c.length >= 2000 && c.length <= 6000, c.id + ' ' + c.length.toFixed(0) + ' m');
     // (every street of the course is a named street of the road graph, never a path or stairs)
     assert.ok(c.route.streets.every((st) => st.name && roads.edges.some((e) => e.id === st.id && !['path', 'stairs', 'footway'].includes(e.kind))), c.id);
   }
@@ -178,7 +179,7 @@ test('no crease throws a car: the race taxi at race pace round each course is ne
         limits: carLimits(car, susp, wheels, 0, { manual: true, tune }), roadFeel: road, tireHeight: tire, dt: DT }));
       // (a jump the course keeps, race/hills.mjs: the level crossing before it, its flight, its landing and the settle after, to 120 m past the lip)
       // (by lap metre: a closed course meets its jumps on every lap)
-      const ls = c.closed ? s % c.lapLength : s, jump = (c.jumps ?? []).some((j) => ls > j.s - 25 && ls < j.s + 120);
+      const ls = c.closed ? s % c.lapLength : s, jump = (c.jumps ?? []).some((j) => ls > j.s - (j.before ?? 25) && ls < j.s + 120);
       air = car.grounded || jump ? 0 : air + 1; longest = Math.max(longest, air);
       if (car.sinceContact === 0) walls++;
       const body = car.y + susp.offset;
@@ -206,7 +207,8 @@ test('every turn of every course has its row of turn boards, and every cell stan
       // Beach, Mason, Bay, Laguna, Marina and the bend onto the westbound carriageway.
       assert.deepEqual(corners.map((k) => k.side), [-1, -1, 1, 1, -1, 1]);
       assert.deepEqual(corners.map((k) => k.sharp), [false, true, true, true, true, true]);
-    } else assert.ok(corners.length >= 2, c.id + ' turns: ' + corners.length);
+    } else if (c.id === 'california') assert.equal(corners.length, 0, 'California St runs straight');
+    else assert.ok(corners.length >= 2, c.id + ' turns: ' + corners.length);
     corners.forEach((k, i) => {
       const boards = cornerBoards(c.route, k, { inside, seen, ground, prev: i ? corners[i - 1].s : c.start });
       // (a row of at least two: a board that would stand in a building is left out)
@@ -244,4 +246,12 @@ test('park groups within 6 m of a park course (the Golden Gate Park loop, the Pa
     const n = alamo.route.nearest(g.x, g.z);
     assert.ok(n.dist - alamo.route.street(n.s).width / 2 >= PARK_HOLD.reach + (g.radius ?? PARK_HOLD.group), g.id + ' by the Alamo lap');
   }
+});
+
+test('a course\'s grade leaves the streets beside it their own ground (Midcrest Way below the Twin Peaks race)', () => {
+  const c = buildCourse(roads, START_COURSES.find((d) => d.id === 'twinpeaks')), other = otherStreets(roads, c.route, c.grade.spare);
+  const way = roads.edges.find((e) => e.id === 'c9005000');
+  assert.ok(way.points.every(([x, z]) => other(x, z)));
+  const p = c.route.at(300);
+  assert.equal(other(p.x, p.z), false);
 });

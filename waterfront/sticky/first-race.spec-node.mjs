@@ -267,7 +267,7 @@ test('the loading picture, the menu and the start are one place for a first visi
   const p = (q) => new URLSearchParams(q);
   for (const q of ['', 'weather=night', 'cab=sedan', 'quality=low&analytics=off']) {
     assert.equal(openingWanted(p(q)), true, q);
-    assert.deepEqual(pickStart(p(q)), { id: OPENING_START, chosen: false, opening: true }, q);
+    assert.deepEqual(pickStart(p(q)), { id: OPENING_START, chosen: false, opening: true, race: 'ferry' }, q);
   }
   assert.equal(startStill(OPENING_START, 'clear'), 'race-grid-day.webp');
   assert.equal(startStill(OPENING_START, 'night'), 'race-grid-night.webp');

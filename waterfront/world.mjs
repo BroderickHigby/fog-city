@@ -35,8 +35,8 @@ import { replaceFortPointTiles } from './fort-point/index.mjs';
 import { SUPPRESS as retiredPortFootprints, CENTRAL_BULKHEADS, CENTRAL_ROOF_BOXES, PIER_SEVEN, PIER_ONE } from './south-waterfront/sites.mjs';
 import { BALLPARK_TREES, replaceBallparkTiles } from './ballpark/records.mjs';
 import { gradeHarborWorld } from './harbor-grade/grade.mjs';
-import { gradeCourse } from './city-surfaces/course-grade.mjs';
-import { COURSES, buildCourse } from './race/courses.mjs';
+import { gradeCourse, otherStreets } from './city-surfaces/course-grade.mjs';
+import { COURSES, START_COURSES, buildCourse } from './race/courses.mjs';
 import { gradeOpeningReturn } from './sticky/opening-grade.mjs';
 import { gradeHydeCrest } from './cablecar-jump/crest.mjs';
 import { gradeCaliforniaCrest } from './california-jump/crest.mjs';
@@ -195,11 +195,13 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
   // carriageway and the independent courses. Shared streets keep their first grade.
   const courseGrades = [gradeOpeningReturn(world, roads, route)];
   yield;
-  for (const def of COURSES) {
-    if (def.north || def.opening) continue;
+  for (const def of [...COURSES, ...START_COURSES]) {
+    if (def.north || def.opening || def.sameRoad) continue;
     const c = buildCourse(roads, def);
     const lap = c.closed ? c.route.lap : c.route;
-    courseGrades.push(gradeCourse(world, lap, { from: 0, to: lap.length, keep: [], append: true, sigma: 15, slopeSigma: 20, ...c.grade }));
+    // (`spare`: metres round the streets beside the course that keep their own ground)
+    courseGrades.push(gradeCourse(world, lap, { from: 0, to: lap.length, keep: [], append: true, sigma: 15, slopeSigma: 20, ...c.grade,
+      spare: c.grade?.spare ? otherStreets(roads, lap, c.grade.spare) : null }));
     yield;
   }
   Object.defineProperty(world, 'courseGrades', { value: courseGrades, configurable: true, enumerable: false, writable: true });
@@ -213,8 +215,11 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
 
 // The Marina trail and the opening race always use the corrected north pavement,
 // even when the player starts on the separate Ballpark route.
+/** The drawn curbs along one route (one lap of a closed one). */
+export const routeCurbsOf = (route, roads, world) => trimJunctionCurbs(makeCurbs(route.lap ?? route, roads, world), { roads, world });
+
 export function waterfrontCurbs(northRoute, roads, world, route = northRoute) {
-  const build = leg => trimJunctionCurbs(makeCurbs(leg, roads, world), { roads, world });
+  const build = leg => routeCurbsOf(leg, roads, world);
   const routeCurbs = build(route);
   const northSegments = route === northRoute ? routeCurbs.segments : build(northRoute).segments;
   return { routeCurbs, northSegments };
