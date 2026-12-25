@@ -98,6 +98,25 @@ test('a player on foot walks through a person who stands in the way: they step a
   assert.ok(closest > .15, String(closest));
 });
 
+test('a player who runs (16 mph) or sprints (25 mph) does not go through a person: they are aside before he is there', () => {
+  for (const speed of [7.2, 11.2]) {
+    const s = scene(0, 30), player = { x: s.w.x - s.f[0] * 12, z: s.w.z - s.f[1] * 12, heading: Math.atan2(s.f[0], -s.f[1]), speed };
+    let closest = 9;
+    for (let i = 0; i < 150; i++) {
+      player.x += s.f[0] * speed * DT; player.z += s.f[1] * speed * DT;
+      stepCrowd(s.state, s.car, null, 1, undefined, [s.w], player);
+      closest = Math.min(closest, Math.hypot(player.x - s.w.x, player.z - s.w.z));
+    }
+    assert.ok(closest > .5, speed + ' m/s: ' + closest);
+  }
+});
+
+test('a person who is a robot now (robot-uprising/) is left alone: the car and the player meet the robot, not the person', () => {
+  const s = scene(20, .2); s.state.taken = (id) => id === s.w.id;
+  s.run(2, 20);
+  assert.equal(s.w.fall ?? null, null); assert.equal(s.state.stats.knocked + s.state.stats.leaps, 0);
+});
+
 test('a cyclist: a bump at a crawl or a hit at speed throws the rider off, who comes back to the bicycle', () => {
   for (const speed of [1.2, 20]) {
     const s = scene(speed, .2); s.w.rides = true; s.w.y = 0;

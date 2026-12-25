@@ -1,5 +1,6 @@
 import {curbsideDoorPoint,boardingPath} from '../passenger-door.mjs';
 import { BOARD, ALIGHT } from '../boarding/script.mjs';
+import { doorPace } from '../boarding/door-times.mjs';
 import {willReachWalker} from './crosswalks.mjs';
 import {LIVELY,eagerPace,pathLeft} from '../lively-fares/pace.mjs';
 import {cabThreat} from './reaction.mjs';
@@ -659,12 +660,14 @@ function meetPlayer(state,w,car,v,player,hit){
       const reach=CAR.halfWidth+1.1-k*off,x=w.x+rx*k*reach,z=w.z+rz*k*reach;
       if(reach>5||solidAt(state.world,x,z,BODY_R)||solidAt(state.world,(x+w.x)/2,(z+w.z)/2,BODY_R)||Math.abs(state.surface(x,z,w.base??0)-state.surface(w.x,w.z,w.base??0))>.8)continue;
       // (a little ahead with the car's own way: nobody jumps square to what comes at them)
-      leapAway(w,rx*k+v.fx*.25,rz*k+v.fz*.25,Math.max(1.6,reach));w.dodge=null;w.thrill=null;state.stats.leaps++;return true;
+      leapAway(w,rx*k+v.fx*.25,rz*k+v.fz*.25,Math.max(1.6,reach),hit.t);w.dodge=null;w.thrill=null;state.stats.leaps++;return true;
     }
   }
   if(player){
-    const dx=w.x-player.x,dz=w.z-player.z;
-    if(dx*dx+dz*dz<TUMBLE.foot**2&&(player.speed===undefined||Math.abs(player.speed)>.2)){const h=player.heading??Math.atan2(dx,-dz);stepAside(w,player,Math.sin(h),-Math.cos(h),.95);return true;}
+    const dx=w.x-player.x,dz=w.z-player.z,h=player.heading??Math.atan2(dx,-dz),fx=Math.sin(h),fz=-Math.cos(h),run=Math.abs(player.speed??0);
+    // (who runs or sprints is seen coming: they are out of his line before he is there)
+    const ahead=dx*fx+dz*fz,seen=run>3.5&&ahead>0&&ahead<run*TUMBLE.runner&&Math.abs(dz*fx-dx*fz)<TUMBLE.foot;
+    if(seen||dx*dx+dz*dz<TUMBLE.foot**2&&(player.speed===undefined||run>.2)){stepAside(w,player,fx,fz,.95);return true;}
   }else if(speed<TUMBLE.knock&&gap<(speed>=.15?TUMBLE.near:.02)){
     const s=car.speed<0?-1:1;stepAside(w,car,Math.sin(car.heading)*s,-Math.cos(car.heading)*s,CAR.halfWidth+.75);w.dodge=null;return true;
   }
@@ -673,7 +676,7 @@ function meetPlayer(state,w,car,v,player,hit){
 
 function stepPerson(state,w,v,car,cells,others,player){
   const track=state.tracks[w.track];
-  if(state.tumble&&!w.dog){
+  if(state.tumble&&!w.dog&&!state.taken?.(w.id)){
     const hit=!player&&Math.abs(car.speed)>=TUMBLE.leapFrom&&!w.dodge&&(!w.fall||w.fall.phase==='back'||w.fall.phase==='wait')?threatened(v,w):null;
     if(meetPlayer(state,w,car,v,player,hit)){
       stepTumble(w,{...groundOf(state,w),car,player,back:false,tick:state.tick});
@@ -922,6 +925,15 @@ function pathToDoor(state,car,p,stance){
   if(bodies.length<2)return boardingPath(car,p,stance);
   return wayAround(p,curbsideDoorPoint(car,stance),bodies,(x,z)=>solidAt(state.world,x,z,BODY_R));
 }
+const STEP_UP=1.2; // m/s: how fast the fare rises or sinks at a curb, not in one frame
+/** The height the fare is drawn at: the ground, reached over a stride where it steps (a curb). */
+function stepUp({passenger:p,surface}){
+  if(!p||p.fall)return;
+  if(!p.visible){p.y=undefined;return;}
+  const ground=surface(p.x,p.z,p.base),far=p.y===undefined||Math.hypot(p.x-p.yx,p.z-p.yz)>.5;
+  p.y=far?ground:p.y+Math.max(-STEP_UP*DT,Math.min(STEP_UP*DT,ground-p.y));
+  p.yx=p.x;p.yz=p.z;
+}
 function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
   const key=fare?(fare.tripId ?? (Math.round(fare.pickup.s*10)+':'+Math.round(fare.drop.s*10)+':'+(fare.riderId??'dispatch'))):null;
   let p=state.passenger;
@@ -1022,7 +1034,7 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
         p.approachPath=null;p.visible=true;p.stillFor=0;
         break;
       }
-      p.boardT+=move ? DT*(state.lively?LIVELY.door:1) : DT*BOARD.playbackRate*(state.lively?LIVELY.board:1);
+      p.boardT+=move ? DT*Math.min(state.lively?LIVELY.door:1,doorPace(p.boardT)) : DT*BOARD.playbackRate*(state.lively?LIVELY.board:1);
       if(p.boardT>=(move?.enter??BOARD).duration){p.state='boarded';p.boardedAt=state.tick;p.stillFor=0;}
       break;
     case 'boarded':{
@@ -1051,7 +1063,7 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
       break;
     }
     case 'exiting':{
-      p.exitT+=move ? DT*(state.lively?LIVELY.door:1) : DT*ALIGHT.playbackRate*(state.lively?LIVELY.exit:1);
+      p.exitT+=move ? DT*Math.min(state.lively?LIVELY.door:1,doorPace(p.exitT,true)) : DT*ALIGHT.playbackRate*(state.lively?LIVELY.exit:1);
       if(p.exitT>=(move?.leave??ALIGHT).duration){
         const point=curbsideDoorPoint(car,exitPoint);
         p.x=point.x;p.z=point.z;p.heading=car.heading+(move?.exitHeading??ALIGHT.heading);
@@ -1124,12 +1136,13 @@ export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[
   }
   if(state.tumble)for(const g of state.others.length?guests.concat(state.others):guests){
     // The walkers of other streets and parks, the run club and the cyclists keep their own path; what the player does to them happens here.
-    if(!g.knockable||g.visible===false||!g.fall&&!(Math.abs(g.x-car.x)<60&&Math.abs(g.z-car.z)<60||player&&Math.hypot(g.x-player.x,g.z-player.z)<2))continue;
+    if(!g.knockable||g.visible===false||state.taken?.(g.id)||!g.fall&&!(Math.abs(g.x-car.x)<60&&Math.abs(g.z-car.z)<60||player&&Math.hypot(g.x-player.x,g.z-player.z)<7))continue;
     const hit=!player&&Math.abs(car.speed)>=TUMBLE.leapFrom&&(!g.fall||g.fall.phase==='back'||g.fall.phase==='wait')?threatened(v,g):null;
     if(meetPlayer(state,g,car,v,player,hit))stepTumble(g,{...groundOf(state,g),car,player,back:true,tick:state.tick});
   }
   state.crossing=active.filter(w=>w.mode==='cross'&&w.crossing?.len>2);
   updatePassenger(state,car,fare,v,doorFraction,boardPoint);
+  stepUp(state);
   for(const w of active)if(Math.abs(w.x-car.x)<8&&Math.abs(w.z-car.z)<8&&!w.fall&&!(state.tumble&&!w.dog&&!player))override(state,w,car,v);
   const p=state.passenger;
   if(p?.visible&&!p.dodge&&p.state!=='approaching'&&p.state!=='boarding'&&p.state!=='alighting')override(state,p,car,v);
