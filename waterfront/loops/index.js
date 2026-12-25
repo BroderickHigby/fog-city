@@ -17,6 +17,7 @@
 //   angel/           small stakes in the city's startups, paid out (or not) days later
 //   cold-chain/      deliveries kept in their temperature band: a sourdough starter, a pallet of hot AI chips
 //   mixer/           a foggy investor mixer to slip out of without being cornered
+//   wild/            big wild surprises in one place each (the T. rex of the bison paddock)
 //   hud-notes/       the one queue all of them speak through
 //
 // Each module: attachX(ctx) returns { frame?(f), info?(), summary?(), sections? } or null.
@@ -68,7 +69,7 @@
 //   get(): { mode, car, walking, riding, vehicle, fare, menuOpen, cameraMode, autopilot, vehicles, weather, simTick,
 //            tram: null, or on a streetcar or cable car { id, system ('cable' or 'street'), gripman, grip, brake, bells } },
 //   cablecars (the Powell-Hyde line, cable-car/index.js: read info(), pose(id), route(); nothing else),
-//   act: { place(pose), travel(x, z) } }
+//   act: { place(pose), travel(x, z), kick(k) (a shove for the car: wild/kick.mjs), jolt(0 to 1) (shakes the view) } }
 // Off with ?loops=off; never on in a trailer shot (?trailer=...).
 import { emitGameEvent, onGameEvent, recentGameEvents } from '../game-events.mjs';
 import { attachNotes, mayIntroduce, note, notes } from '../hud-notes/index.js';
@@ -93,6 +94,7 @@ import { attachViewers } from '../viewers/index.js';
 import { attachAngel } from '../angel/index.js';
 import { attachColdChain } from '../cold-chain/index.js';
 import { attachMixer } from '../mixer/index.js';
+import { attachWild } from '../wild/index.js';
 
 const MODULES = Object.freeze([
   ['career', attachCareer], ['gigs', attachGigs], ['flow', attachFlow], ['streets', attachStreets], ['relics', attachRelics],
@@ -105,6 +107,8 @@ const MODULES = Object.freeze([
   ['regulars', attachRegulars], ['lostfound', attachLostFound], ['gripman', attachGripman], ['viewers', attachViewers], ['angel', attachAngel],
   // (the two activities: cold chain deliveries by car, out of the foggy mixer on foot)
   ['coldchain', attachColdChain], ['mixer', attachMixer],
+  // (the T. rex and its like: they live in the city and are loaded when the player is near)
+  ['wild', attachWild],
 ]);
 /** A module is switched off after this many frames that threw. */
 const MAX_FAULTS = 3;
