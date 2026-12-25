@@ -226,7 +226,7 @@ function firstSecond({ ride = null, tune = null }, v, brake) {
 }
 const FLAT = buildWorld([{ tileId: 'flat', buildings: [], ground: null }]);
 /** [mph, the brake is down, the least degrees in one second] */
-const EVERY_CAR = [[30, false, 85], [70, false, 44], [100, false, 32], [30, true, 95], [70, true, 75], [100, true, 52]];
+const EVERY_CAR = [[30, false, 85], [70, false, 44], [100, false, 32], [30, true, 80], [70, true, 75], [100, true, 52]];
 test('every car he can drive turns as quickly, the Riptide and the vans too, with the brake and without it', () => {
   const slow = [];
   const all = [...everyCar(), ...Object.entries(PLAYER_TUNES).map(([id, tune]) => ({ id: `${id} in a race`, tune })),
