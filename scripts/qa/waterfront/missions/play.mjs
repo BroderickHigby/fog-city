@@ -376,7 +376,8 @@ if (sound) {
   // (a line that was cut off before it began is not heard)
   const lines = (await page.evaluate(() => window.__lines)).filter((l) => l.to > l.from); for (const l of lines) log('  heard', l.from.toFixed(1), 'to', l.to.toFixed(1) + ' s', l.mission ? `${l.mission} ${l.phase} ${l.t?.toFixed(1)}${l.phase === 'card' && l.seat !== null ? ', ' + l.seat + ' in the seat' : ''}` : '-', l.file);
   const both = lines.filter((l) => lines.some((o) => o !== l && o.from <= l.from && o.to > l.from + 0.1));
-  check('voices are heard', lines.length > 0 && lines.every((l) => l.heard), lines.length + ' lines'); check('never two at a time', !both.length, both.map((l) => l.file).join(', '));
+  // (Robot night has no lines, and the others are silent in the dark: a play of it alone may be without a voice)
+  check('voices are heard', (lines.length > 0 || steps.every((step) => step === 'night')) && lines.every((l) => l.heard), lines.length + ' lines'); check('never two at a time', !both.length, both.map((l) => l.file).join(', '));
   const again = lines.filter((l, i) => l.mission && lines.slice(i + 1).some((o) => o.file === l.file && o.play === l.play && o.t - l.t < 60));
   check('nobody says the same words twice within a minute of a play', !again.length, again.map((l) => l.file).join(', '));
 }
