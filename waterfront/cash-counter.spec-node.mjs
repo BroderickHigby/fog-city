@@ -35,7 +35,8 @@ test('no rule of the page hides the money while the player plays', () => {
   for (const file of ['style.css', 'sticky/loop-hud.mjs', 'playground/index.js', 'daily/daily-view.js', 'loops/hud.js', 'career/chip.js']) {
     const css = fs.readFileSync(new URL(file, import.meta.url), 'utf8');
     for (const rule of css.matchAll(/([^{}`]*)\{([^{}]*)\}/g)) {
-      if (/display:\s*none|visibility:\s*hidden/.test(rule[2])) assert.ok(!/\.shift-meter(?![^,{]*(\.shift-label|>))|#earnings/.test(rule[1]), file + ': ' + rule[0].trim().slice(0, 200));
+      if (/display:\s*none|visibility:\s*hidden/.test(rule[2])) assert.ok(!/#hud(?:\s*>)?\s+header\s*(?:,|$)/.test(rule[1].trim()), 'the money stands in the header, ' + file + ': ' + rule[0].trim().slice(0, 200));
+      if (/display:\s*none|visibility:\s*hidden/.test(rule[2])) assert.ok(!/\.shift-meter(?![^,{]*(\.shift-label|>))|#earnings/.test(rule[1].replace(/:not\(\.shift-meter\)/g, '')), file + ': ' + rule[0].trim().slice(0, 200));
     }
   }
 });
