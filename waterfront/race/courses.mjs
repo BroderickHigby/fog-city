@@ -230,6 +230,38 @@ function unrolled(lapItinerary, laps, runOut) {
   return { ...windowedRoute(all, (x, z) => lap.nearest(x, z)), lap, lapLength: L, closed: true };
 }
 
+/** A divided street's junction node at most this far off the straight line between its carriageway's points (m) is on the line. */
+const JOG = 9, JOG_OVER = 40;
+/**
+ * `itinerary` with each one-way carriageway of a divided street run straight over its junctions. The road graph gives both
+ * carriageways of Market St one node at each cross street, on the middle line, so a route on it would swerve 7 m to the left and
+ * back at every junction. The node moves onto the line between the points before and after it.
+ * `clear`: { edge id: [index, point] }, a bend of the road graph moved clear of a curb corner.
+ */
+export function straightened(itinerary, clear = {}) {
+  const edges = itinerary.edges.map((e) => ({ ...e, points: e.points.map((p, i) => [...(clear[e.id]?.[0] === i ? clear[e.id][1] : p)]) }));
+  for (let i = 1; i < edges.length; i++) {
+    const a = edges[i - 1], b = edges[i];
+    if (!a.oneway || !b.oneway || a.name !== b.name) continue;
+    // (a long piece keeps its own line past JOG_OVER m from the node: the curbs follow it)
+    const n = b.points[0];
+    const near = (list, at) => { const [o, w] = [list[at], n], l = Math.hypot(o[0] - w[0], o[1] - w[1]); if (l > JOG_OVER * 1.2) list.splice(list === a.points ? at + 1 : at, 0, [w[0] + (o[0] - w[0]) * JOG_OVER / l, w[1] + (o[1] - w[1]) * JOG_OVER / l]); };
+    near(a.points, a.points.length - 2); near(b.points, 1);
+    const p = a.points.at(-2), q = b.points[1], ex = q[0] - p[0], ez = q[1] - p[1], l2 = ex * ex + ez * ez;
+    if (!(l2 > 1)) continue;
+    const t = ((n[0] - p[0]) * ex + (n[1] - p[1]) * ez) / l2, on = [p[0] + ex * t, p[1] + ez * t];
+    const jog = Math.hypot(on[0] - n[0], on[1] - n[1]);
+    // (a jog a driver does not feel stays: the curbs follow the street's own line)
+    if (t <= 0 || t >= 1 || jog > JOG || jog < 2) continue;
+    a.points[a.points.length - 1] = on; b.points[0] = [...on];
+  }
+  // (the districts' metres are at nodes: the same node's metre on the new line)
+  const ends = (list) => { let s = 0; return [0, ...list.map((e) => { for (let i = 1; i < e.points.length; i++) s += Math.hypot(e.points[i][0] - e.points[i - 1][0], e.points[i][1] - e.points[i - 1][1]); return s; })]; };
+  const was = ends(itinerary.edges), is = ends(edges);
+  const districts = itinerary.districts.map((d) => ({ ...d, s: is[was.reduce((k, w, i) => (Math.abs(w - d.s) < Math.abs(was[k] - d.s) ? i : k), 0)] }));
+  return { ...itinerary, edges, districts };
+}
+
 /**
  * The course `def` built on `roads` (world.mjs's corrected road graph): { id, name, short, laps, pace (the
  * field's pace on it, 1 when not given), closed, route (nearest takes a hint on a closed course), start, finish, gates, length (racing
@@ -243,7 +275,9 @@ export function buildCourse(roads, def, { north = null } = {}) {
     const finish = finishMetre(route);
     return { ...def, route, start, finish, gates: COURSE.gates, length: finish - start, lapLength: finish - start, closed: false, startPose: route.at(start) };
   }
-  const it = buildItinerary(roads, def.stops, def.bounds ?? COURSE_RULES.bounds);
+  // (`only`: the streets the course may use, where the route builder would leave it for one it prefers)
+  const own = def.only ? { ...roads, edges: roads.edges.filter((e) => def.only.includes(e.name)) } : roads;
+  const found = buildItinerary(own, def.stops, def.bounds ?? COURSE_RULES.bounds), it = def.straight ? straightened(found, def.clear) : found;
   let route;
   if (def.closed) route = unrolled(it, def.laps, def.runOut ?? 80);
   else route = windowedRoute(makeRoute(it));

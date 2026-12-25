@@ -45,12 +45,14 @@ export const GRADE = Object.freeze({
    * road plane out to `fill` past the edge, the fill fading to nothing over `fade` further out.
    */
   fill: 4, fade: 4, drop: 0.6,
-  /** A sample the grade would move more than this is left as surveyed, metres (a ramp, a pier, the sea wall). */
+  /** A sample the grade would move more than this is left as surveyed, metres (a ramp, a pier, the sea wall).
+   * A course's own `most` replaces it (a road cut into a hillside, whose bank is steeper than the lattice: race/courses.mjs 'twinpeaks'). */
   most: 3.5,
 });
 
-/** The carriageway profile along the route: centre height and cross slope every metre, smoothed. */
-export function courseProfile(route, ground, { from = GRADE.from, to = GRADE.to, sigma = GRADE.sigma, slopeSigma = GRADE.slopeSigma, keep = GRADE.keep, crests = [], tables = [] } = {}) {
+/** The carriageway profile along the route: centre height and cross slope every metre, smoothed. `bank`: the most the road
+ * leans to a side (0.05 = 5%), for a street cut into a hill, where the 10 m lattice leans with the hillside. */
+export function courseProfile(route, ground, { from = GRADE.from, to = GRADE.to, sigma = GRADE.sigma, slopeSigma = GRADE.slopeSigma, keep = GRADE.keep, crests = [], tables = [], bank = Infinity } = {}) {
   const pad = Math.ceil(3 * Math.max(sigma, slopeSigma)), s0 = Math.max(0, from - pad), s1 = Math.min(route.length, to + pad);
   const n = Math.floor(s1 - s0) + 1;
   const centre = new Float64Array(n), slope = new Float64Array(n);
@@ -65,6 +67,7 @@ export function courseProfile(route, ground, { from = GRADE.from, to = GRADE.to,
     const den = sw * sdd - sd * sd;
     slope[i] = den > 1e-9 ? (sw * sdh - sd * sh) / den : 0;
     centre[i] = (sh - slope[i] * sd) / sw;
+    slope[i] = Math.max(-bank, Math.min(bank, slope[i]));
   }
   const blur = (a, sigma) => {
     const out = new Float64Array(n), r = Math.ceil(3 * sigma);
@@ -202,7 +205,7 @@ export function gradeCourse(world, route, options = {}) {
             const weight = edge <= wide + GRADE.fill ? 1 : 1 - (edge - wide - GRADE.fill) / GRADE.fade;
             if (plane - before > GRADE.drop) target = before + weight * (plane - before);
           }
-          if (target !== null && Math.abs(target - before) <= GRADE.most) value = target;
+          if (target !== null && Math.abs(target - before) <= (options.most ?? GRADE.most)) value = target;
         }
         decided.set(key, value);
       }
