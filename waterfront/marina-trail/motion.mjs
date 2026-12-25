@@ -39,7 +39,8 @@ export function advanceRider(trail, rider, dt) {
   Object.assign(rider, ridePoint(trail, rider.travel));
 }
 
-export function riderSpeed(rider, cab, walkers, bikes) {
+/** `reach`: how near (m, sideways) a walker may stand before the rider slows; `cab` null: nothing on the path but bikes. */
+export function riderSpeed(rider, cab, walkers, bikes, reach = 1.25) {
   const sin = Math.sin(rider.heading),
     cos = Math.cos(rider.heading);
   let safe = rider.cruise;
@@ -53,9 +54,9 @@ export function riderSpeed(rider, cab, walkers, bikes) {
     const moving = following ? Math.max(0, (p.speed ?? p.v ?? 0) * Math.cos((p.heading ?? 0) - rider.heading)) : 0;
     safe = Math.min(safe, Math.sqrt(moving * moving + 2 * 2 * Math.max(0, forward - radius - 1.5)));
   }
-  yieldTo(cab, 2.75, false);
-  for (const w of walkers) if (!w.onFare) yieldTo(w, 1.25, true);
-  for (const b of bikes) if (b !== rider) yieldTo(b, 0.72, true);
+  if (cab) yieldTo(cab, 2.75, false);
+  for (const w of walkers) if (!w.onFare) yieldTo(w, reach, true);
+  for (const b of bikes) if (b !== rider) yieldTo(b, b.reach ?? 0.72, true);
   return safe;
 }
 export function createRiderStates(trail) {

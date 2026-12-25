@@ -10,7 +10,6 @@ import { parkingShade } from './parked-detail.mjs';
 import { skyShadeOn } from './car-finish/sky-shade.mjs';
 import { warm } from './load-time/warm.js';
 import { pageQuality } from './load-time/quality.js';
-import { dressCar } from './car-finish/plates.js';
 import { wasDrawn } from './air-perf/look-around.js';
 import { bodySize, createDistanceCars, distanceBodies, distanceCarsOn } from './car-finish/distance-cars.js';
 /**
@@ -94,7 +93,6 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
       }
       o.material = paint.get(o.material);
     });
-    dressCar(root, v.id);
     root.visible = false;
     group.add(root);
     return {

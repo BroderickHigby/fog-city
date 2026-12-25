@@ -11,7 +11,6 @@ import { wheelRollSpeed, wheelSteer } from '../tire-feedback.mjs';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { placeVehicle } from '../vehicle-ground.mjs';
 import { vehicleFamilyTiers } from '../family-models.js';
-import { dressCar } from '../car-finish/plates.js';
 import { skyShadeOn, skyShadeQuad } from '../car-finish/sky-shade.mjs';
 import { onTouch, withKey } from '../key-names.mjs';
 import { familyDrive, familyName } from './rules.mjs';
@@ -60,7 +59,6 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
       paints.push(o.material);
     }
   });
-  const setCar = dressCar(root, model.id);
   const shade = skyShadeOn ? skyShadeQuad(model.bodyWidthM, model.lengthM) : null;
   if (shade) {
     shade.position.y = .015;
@@ -80,8 +78,6 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
     warm: coldWarm,
     reflectionExclusions: [chassis],
     setPaint(color) { if (color) for (const m of paints) m.color.set(color); },
-    /** The street id of the car this view stands for: its plate, and a wagon's boards. */
-    setCar,
     setVisible(visible) { chassis.visible = visible; },
     setReflection() {},
     setWeather() {},
@@ -187,27 +183,6 @@ export function createPrompt(container) {
   };
 }
 
-/** The streetcar's foot gong: two struck partials. */
-let bellContext = null;
-export function ringBell(volume = 0.32) {
-  try {
-    bellContext ??= new (globalThis.AudioContext ?? globalThis.webkitAudioContext)();
-    const ctx = bellContext, now = ctx.currentTime;
-    if (ctx.state === 'suspended') ctx.resume();
-    for (const [f, g, d] of [[1046, 1, 1.4], [2517, 0.42, 0.7], [1569, 0.3, 1]]) {
-      const osc = ctx.createOscillator(), gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = f;
-      gain.gain.setValueAtTime(volume * g, now);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + d);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + d + 0.05);
-    }
-    return true;
-  } catch { return false; }
-}
-
 /**
  * Drivers of taken traffic cars: each steps out on the driver's side, turns away from the car
  * and walks off along the street, then is gone. people() is drawn with the other guests.
@@ -223,12 +198,13 @@ export function createWalkOffs(groundAt) {
       // The driver's side is the left: (-cos, -sin) in this frame (+x east, +z south).
       const x = car.x - c * out + s * 0.4, z = car.z - s * out - c * 0.4;
       list.push({ id: 880000 + next++, x, z, y: groundAt(x, z), heading: car.heading - Math.PI / 2, v: 0, base: undefined,
-        visible: true, t: 0, along: car.heading + Math.PI });
+        visible: true, knockable: true, t: 0, along: car.heading + Math.PI });
       return list[list.length - 1];
     },
     step(dt) {
       for (let i = list.length - 1; i >= 0; i--) {
         const p = list[i];
+        if (p.fall) continue; // (promenade/tumble.mjs)
         p.t += dt;
         // First a step away from the door, then a turn and a walk back down the street.
         const heading = p.t < 1.1 ? p.heading : p.along;

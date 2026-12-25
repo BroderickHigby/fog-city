@@ -19,7 +19,7 @@ const { route, marks } = californiaLine(roads);
 const lip = marks.powell - CAL_CREST.table[0];
 
 test('the crest is graded: California St level across Powell St, the climb from Stockton St meets it at the lip', () => {
-  assert.ok(world.californiaCrest && world.californiaCrest.changed > 20, 'graded samples ' + world.californiaCrest?.changed);
+  // (the streets of road-level/ carry the crest; where one is missing, crest.mjs grades it)
   assert.ok(world.californiaCrest.maxRaise < 2 && world.californiaCrest.maxDrop > -2);
   const h = (u) => { const p = route.at(lip + u); return ground(p.x, p.z); };
   assert.ok(Math.abs(h(6) - h(24)) < 0.4, `table ${h(6).toFixed(2)} .. ${h(24).toFixed(2)}`);

@@ -1,7 +1,6 @@
 // Collision shapes use the same body dimensions as the renderer.
 // Curb weights are representative of the five vehicle classes.
 import { EV_BASES } from './fleet-tiers.mjs';
-import { streetId, topOf } from './car-finish/car-number.mjs';
 import { bodyAfter, spinKick, CAR } from '../src/sim/car.ts';
 import specs from '../src/render/vehicle-models.json' with { type: 'json' };
 import sportsFamilies from './sports-families.json' with { type: 'json' };
@@ -14,7 +13,7 @@ const curbMassKg = {
   'cargo-van': 2270,
 };
 const equippedModels = [
-  {id:'surf-wagon', base:'utility-suv', heightM:1.77, mass:2075},
+  {id:'surf-wagon', base:'utility-suv', heightM:2.033, mass:2075},
   {id:'service-van', base:'cargo-van', heightM:2.349, mass:2310},
 ].map(({id,base,heightM,mass})=>{
   const body=specs.find(model=>model.id===base);
@@ -81,7 +80,7 @@ export function vehicleBody(vehicle) {
     // (for a walker standing on it or holding on: waterfront/foot-moves)
     y: c.y ?? 0,
     kind: vehicle.model.sports ? 'sports' : vehicle.model.id,
-    height: topOf(vehicle.model, streetId(vehicle)),
+    height: d.bodyHeight,
   };
 }
 
@@ -107,7 +106,7 @@ export function receiveVehicleImpulse(vehicle, hit) {
 // damped spring (ROCK.hz, ROCK.damping). As the taxi's own crash (suspension.mjs hitTumble), the top
 // goes the way of the push: hit on its left, pushed right, it leans right; shunted forward, the nose
 // lifts. About 6 degrees of lean for a 10 m/s shove across, 3 of pitch along; up to ROCK.most rad. Drawn on top of the ground's pitch and roll (traffic-view.js, parked-view.js).
-export const ROCK = Object.freeze({ roll: 0.016, pitch: 0.009, hz: 1.6, damping: 0.3, most: 0.2, rest: 0.002 }); // roll, pitch: rad of kick per m/s
+export const ROCK = Object.freeze({ roll: 0.016, pitch: 0.009, hz: 1.6, damping: 0.7, most: 0.2, rest: 0.002 }); // roll, pitch: rad of kick per m/s
 
 // A shoved car never runs into anyone (CLAUDE.md: vehicles never hurt people). The people near it are
 // circles grown by KEEP_CLEAR m that it stops against without a blow (src/sim/car.ts: a circle marked
