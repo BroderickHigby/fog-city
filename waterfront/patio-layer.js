@@ -18,7 +18,7 @@ import { createPieceView, pieceMesh } from './knockables/piece-view.js';
 import { weightOf } from './knockables/weights.mjs';
 import { createGltfLoader } from '../src/render/gltf-loader.ts';
 import { CURB_HEIGHT } from './curbs.mjs';
-import { planPatios, PATIO_LOD_M, PATIO_HIDE_M } from './patio-placements.mjs';
+import { junctionsOf, planPatios, planTownPatios, PATIO_LOD_M, PATIO_HIDE_M } from './patio-placements.mjs';
 
 const LAMP_DAY = 0.4, LAMP_NIGHT = 3.2;
 
@@ -63,7 +63,9 @@ export function createPatioLayer(scene, { roads, streetJson, sidewalk, blocked =
   ]).then(([doc, shops, muni]) => {
     if (!doc || disposed) return;
     kit = doc;
-    plan = planPatios({ storefronts: (shops?.storefronts ?? []).filter(shop=>shop.id!==hillstoneShop), roads, kit, stops: muni?.stops ?? [] }).concat(terraceTables);
+    const city = { storefronts: (shops?.storefronts ?? []).filter(shop=>shop.id!==hillstoneShop), roads, kit, stops: muni?.stops ?? [], junctions: junctionsOf(roads) };
+    const played = planPatios(city);
+    plan = played.concat(terraceTables, planTownPatios({ ...city, before: played }));
     dirty = true;
   }).catch((error) => console.warn('patio: no plan (' + error.message + ')'));
 

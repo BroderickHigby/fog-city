@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { planPatios, PATIO_CAP, PATIO_SKIP, PATIO_BY_CATEGORY } from './patio-placements.mjs';
+import { junctionsOf, planPatios, planTownPatios, TOWN_STREETS, PATIO_CAP, PATIO_SKIP, PATIO_BY_CATEGORY } from './patio-placements.mjs';
 
 const json = (path) => JSON.parse(readFileSync(new URL('../public/' + path, import.meta.url)));
 const storefronts = json('tiles/sf/storefronts.json').storefronts;
@@ -47,5 +47,29 @@ test('patios keep apart from each other', () => {
   const main = plan.filter((p) => !p.lane && !['ai-barista-kiosk', 'flamingo-shades', 'chess-table'].includes(p.kind));
   for (let i = 0; i < main.length; i++) for (let j = i + 1; j < main.length; j++) {
     assert.ok(Math.hypot(main[i].x - main[j].x, main[i].z - main[j].z) >= 24);
+  }
+});
+
+const town = planTownPatios({ storefronts, roads, kit, stops, before: plan });
+test('the shopping streets of the other districts have sets too, from Columbus Avenue to the avenues', () => {
+  const streets = new Set(town.filter((p) => p.kind.startsWith('group-')).map((p) => p.street));
+  assert.ok(streets.size >= 25, streets.size + ' streets');
+  for (const s of streets) assert.ok(TOWN_STREETS.includes(s), s);
+  for (const s of ['Columbus Ave', 'Valencia St', 'Clement St', 'Haight St']) assert.ok(town.filter((p) => p.street === s && p.kind.startsWith('group-')).length >= 8, s);
+  assert.deepEqual(planTownPatios({ storefronts, roads, kit, stops, before: plan }), town);
+  assert.equal(new Set([...plan, ...town].map((p) => p.key)).size, plan.length + town.length);
+});
+
+test('a set of theirs is off every corner, stop and door, and clear of the older sets', () => {
+  const corners = junctionsOf(roads), doors = storefronts.filter((s) => PATIO_BY_CATEGORY[s.category]);
+  for (const p of town) {
+    const s = shops.get(p.shop), dist = (q) => Math.hypot(q.x - p.x, q.z - p.z);
+    assert.ok(!p.lane && !PATIO_SKIP.includes(p.kind));
+    assert.ok(corners.every((j) => dist(j) >= 9 + 3 + p.width / 2), 'corner ' + p.key);
+    assert.ok(stops.every((q) => dist(q) >= 12), 'stop ' + p.key);
+    const tx = Math.cos(s.heading), tz = Math.sin(s.heading);
+    for (const d of doors) if (dist(d) < 5 && Math.abs((d.x - p.x) * tz - (d.z - p.z) * tx) < 1.5)
+      assert.ok(Math.abs((d.x - p.x) * tx + (d.z - p.z) * tz) >= p.width / 2 + 1.4 - 1e-6, 'door ' + p.key);
+    if (p.kind.startsWith('group-')) assert.ok(plan.every((q) => q.kind === 'group-parklet-umbrellas' || dist(q) >= 24 || !q.kind.startsWith('group-')), 'older set ' + p.key);
   }
 });
