@@ -86,20 +86,21 @@ test('a device that gets hot goes down once more; a long stall alone changes not
   for (let i = 0; i < 600; i++) assert.equal(calm.frame(i % 100 ? 16.7 : 900), false);
 });
 
-/** Races of 125 s one after the other: three seconds of countdown, metre 300 after six seconds more. `start` and `road`: ms for a million pixels there. */
-function races(sizes, many, { start, road, fixed = 3 }) {
+/** Races of 125 s one after the other: three seconds of countdown, metre 300 after six seconds more. `count`, `start` and `road`: ms for a million pixels there. (`driving`: changes between the countdown and metre 300; `first`: the road's first size.) */
+function races(sizes, many, { start, count = start, road, fixed = 3 }) {
   const beat = 1000 / 60, out = [];
   for (let race = 0; race < many; race++) {
-    const now = { start: [0, 0], road: [0, 0], changes: 0, pixels: {} };
+    const now = { start: [0, 0], road: [0, 0], changes: 0, driving: 0, first: 0, pixels: {} };
     sizes.rest();
     for (let time = 0, late = 0; time < 125000;) {
-      const metre = time < 3000 ? 0 : 60 + (time - 3000) * .04, place = metre < AT_START.until ? 'start' : 'road', work = fixed + (place === 'start' ? start : road) * sizes.pixels / 1e6;
+      const metre = time < 3000 ? 0 : 60 + (time - 3000) * .04, place = metre < AT_START.until ? 'start' : 'road', work = fixed + (place === 'road' ? road : metre ? start : count) * sizes.pixels / 1e6;
       late = Math.max(0, late + work - beat); let ms = beat; if (late >= beat) { ms = 2 * beat; late -= beat; }
       time += ms; now[place][0]++; now[place][1] += ms;
-      if (sizes.frame(ms, metre)) now.changes++;
+      if (sizes.frame(ms, metre)) { now.changes++; if (place === 'start' && metre) now.driving++; }
+      if (place === 'road' && !now.first) now.first = sizes.pixels;
       now.pixels[place] = sizes.pixels;
     }
-    out.push({ start: 1000 * now.start[0] / now.start[1], road: 1000 * now.road[0] / now.road[1], changes: now.changes, pixels: now.pixels });
+    out.push({ start: 1000 * now.start[0] / now.start[1], road: 1000 * now.road[0] / now.road[1], changes: now.changes, driving: now.driving, first: now.first, pixels: now.pixels });
   }
   return out;
 }
@@ -113,10 +114,22 @@ test('the start line has a size of its own: it gets 60 frames there, and the roa
   assert.ok(races(both, 5, { start: 6.8, road: 4.6 }).at(-1).pixels.road < last.pixels.road * .93);
 });
 
-test('a strong phone has its whole picture at the start too, from the second race on', () => {
+test('a strong phone has its whole picture at the start too, and it changes in the countdown only', () => {
   const out = races(createSizes({ most: 3.16e6, first: 2.4e6 }), 2, { start: 3, road: 2 });
   assert.equal(out[1].pixels.start, 3.16e6); assert.equal(out[1].pixels.road, 3.16e6); assert.ok(out[1].start > 59.5);
-  assert.equal(out[1].changes, 0);
+  assert.deepEqual(out.map((r) => r.driving), [0, 0]); assert.equal(out[1].changes, 0);
+});
+
+test('an iPhone begins with two pixels a point: the road is whole in the first race, the start line in the second', () => {
+  const out = races(createSizes({ most: 3.16e6, first: 1.4e6 }), 3, { start: 3, road: 2 });
+  assert.ok(out[0].pixels.start > 2e6 && out[0].first >= out[0].pixels.start, JSON.stringify(out[0])); // (the road costs less: it begins with no fewer)
+  assert.equal(out[0].pixels.road, 3.16e6); assert.equal(out[1].pixels.start, 3.16e6); assert.equal(out[2].changes, 0);
+  assert.ok(out.every((r) => r.driving === 0));
+});
+
+test('the countdown is the heaviest part: no larger picture because the seconds after it were easy', () => {
+  const out = races(createSizes({ most: 3.2e6, first: 2.4e6 }), 5, { count: 5.9, start: 4.4, road: 4 }); // (2.4 million: 58.3 frames in the countdown, 60 after it; 3 million: 48)
+  assert.deepEqual(out.map((r) => [r.driving, r.pixels.start]), Array(5).fill([0, 2.4e6])); assert.ok(out.at(-1).pixels.road > 3e6);
 });
 
 test('both sizes are kept for the next start of the game', () => {
