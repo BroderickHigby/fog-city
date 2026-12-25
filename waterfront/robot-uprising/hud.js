@@ -44,6 +44,9 @@ const CSS = `
 @media (max-width: 1100px) { body.gun-out #race-caption { top: auto; bottom: calc(var(--pad-bottom, 24px) + 12px); max-width: min(46vw, 460px); } }
 body:has(#gun-count:not([hidden])) #race-start-hint { display: none !important; }
 body.gun-out :is(#sticky-toast, #act-hint, #move-prompt, #act-prompt, #hud-notes .note[data-kind="gig"], #race-start-hint, #gigs-tracker) { display: none !important; }
+/* (robots are out: nothing else asks for his eyes; a call stands where the car's own hint does) */
+body.robots-out :is(#sticky-toast, #hud-notes .note[data-kind="gig"], #race-start-hint, #gigs-tracker) { display: none !important; }
+body.gun-calls :is(#act-hint, #move-prompt, #act-prompt) { visibility: hidden !important; }
 body.sticky-run-card #gun-hud { display: none; }
 `;
 /** The three kinds of shot, as they look: short streaks in a row, one large, a fan. */
@@ -88,7 +91,7 @@ export function createGunHud(hud) {
         put('at', `translate(${Math.round(view.x)}px,${Math.round(view.y)}px)`, (v) => { sight.style.transform = v; });
       }
       if (callKeys) put('callKey', callKeys[view.pad ? 1 : 0], (v) => { saidKey.textContent = v; saidKey.classList.toggle('pad', Boolean(view.pad)); });
-      put('fight', Boolean(view.fight && view.wave), (v) => { counts.hidden = !v; });
+      put('fight', Boolean(view.fight && view.wave), (v) => { counts.hidden = !v; doc.body.classList.toggle('robots-out', v); });
       if (view.fight) { put('kills', view.broken, (v) => { kills.textContent = v; }); put('wave', view.wave, (v) => { waveText.textContent = v; }); }
       if (bigFor > 0 && ((bigFor -= dt) <= 0 || (!view.fight && !always))) { bigFor = 0; big.hidden = true; }
       if (paidFor > 0 && ((paidFor -= dt) <= 0 || !view.fight)) { paidFor = paidSum = 0; money.hidden = true; }
@@ -103,7 +106,7 @@ export function createGunHud(hud) {
     },
     hit() { hitFor = .09; },
     /** A call and its keys ([keyboard, controller] or none); null: it has been said. */
-    call(text, keys = null) { said.hidden = text === null; callKeys = keys; saidKey.hidden = !keys; was.callKey = undefined; if (text !== null) said.querySelector('span').textContent = text; },
+    call(text, keys = null) { said.hidden = text === null; doc.body.classList.toggle('gun-calls', text !== null); callKeys = keys; saidKey.hidden = !keys; was.callKey = undefined; if (text !== null) said.querySelector('span').textContent = text; },
     /** An attack comes in `seconds`. */
     alarm(seconds) { alarmAt = 0; alarmOf = seconds; },
     /** The start of a wave, large, for less than 2 s. */
@@ -118,6 +121,6 @@ export function createGunHud(hud) {
     filled() { fullFor = .7; },
     over(broken, best) { card('They got you', `${robots(broken)} · best ${best}`); },
     clearOver() { over.hidden = true; overFor = 0; },
-    dispose() { for (const n of [box, sight, alarm, hurt, over, said, counts, big]) n.remove(); },
+    dispose() { doc.body.classList.remove('robots-out', 'gun-calls'); for (const n of [box, sight, alarm, hurt, over, said, counts, big]) n.remove(); },
   };
 }
