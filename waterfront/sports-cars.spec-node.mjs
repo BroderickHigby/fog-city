@@ -16,17 +16,21 @@ test('two sports families with bodies, tints and their own list', () => {
   }
 });
 
-test('about one parked car in 25 is a sports car; the others keep their model', () => {
-  let sports = 0, kept = 0;
+test('about one parked car in 25 is a sports car; the others keep their model, but for three vans in four', () => {
+  let sports = 0, kept = 0, vans = 0, swapped = 0;
+  const van = (m) => /-van/.test(m.id);
   const n = 20000;
   for (let i = 0; i < n; i++) {
     const h = Math.imul(i + 1, 2654435761) >>> 0;
     const model = parkedModel(h, streetVehicles, sportsVehicles);
     if (model.sports) sports++;
-    else if (model === streetVehicles[(h >>> 5) % streetVehicles.length]) kept++;
+    else if (model === streetVehicles[(h >>> 5) % streetVehicles.length]) { kept++; vans += van(model); }
+    else if (van(streetVehicles[(h >>> 5) % streetVehicles.length]) && !van(model)) swapped++;
   }
   assert.ok(Math.abs(sports / n - 1 / 25) < 0.006, String(sports / n));
-  assert.equal(kept + sports, n);
+  assert.equal(kept + sports + swapped, n);
+  assert.ok(Math.abs(vans / (vans + swapped) - 1 / 4) < .03, 'one van in four stays: ' + vans / (vans + swapped));
+  assert.ok(vans / n < 1 / 12, 'at most one van in 12 places: ' + vans / n);
 });
 
 test('show cars take the nearest slots ahead of each start, one of each family', () => {

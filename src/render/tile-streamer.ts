@@ -56,7 +56,7 @@ export interface StreamerOptions {
   night: NightMaterials;
   radius?: number;
   hysteresis?: number;
-  /** glb downloads in flight at once. */
+  /** glb downloads in flight at once (twice as many and more while the game waits for the city: WAIT_CONCURRENT). */
   maxConcurrent?: number;
   /** A failed glb is fetched once more after this many ms; 0 = no retry. Default GLB_RETRY_MS. */
   glbRetryMs?: number;
@@ -139,7 +139,16 @@ export interface StreamerStats {
   builtReady: number;
 }
 
+/** A place expected next (TileStreamer.expect): its tiles within `radius` metres are kept ready. */
+export interface NextPlace {
+  x: number;
+  z: number;
+  radius: number;
+}
+
 const RESELECT_M = 20;
+/** glb downloads in flight at once while the game waits for the city (a start, a jump on the map). */
+const WAIT_CONCURRENT = 8;
 /** Backoff before a failed glb's one retry. */
 export const GLB_RETRY_MS = 1500;
 
@@ -160,6 +169,7 @@ export class TileStreamer {
   private loader: (url: string) => Promise<GLTF>;
   private nightVisible = false;
   private readonly characters:BuildingDetailLayer;
+  private next: NextPlace | null = null;
   radius: number;
   hysteresis: number;
 
@@ -223,9 +233,13 @@ export class TileStreamer {
     return true;
   }
 
-  /** True when every tile within `radius` of (x, z) is built (or failed); tiles further out may still be arriving. */
+  /**
+   * True when every tile within `radius` of (x, z) is built (or failed); tiles further out may still be arriving.
+   * (Each arrival asks for a new choice of tiles at the next update. That says nothing about the tiles near (x, z), and
+   * when it counted as "not settled" here, a wait for the near ones began again with each far one: 1.3 s of a jump.)
+   */
   settledWithin(x: number, z: number, radius: number): boolean {
-    if (this.dirty || !Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(this.lastX)) return false;
+    if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(this.lastX)) return false;
     const r = Math.min(radius, this.radius);
     for (const bounds of this.bounds) {
       if (distanceToBounds(bounds, x, z) > r) continue;
@@ -289,25 +303,52 @@ export class TileStreamer {
 
   buildingDetailInfo():BuildingDetailStats{return this.characters.stats();}
 
+  /**
+   * A place that the camera may go to at once (the player has chosen it on the map): its tiles are loaded and built too,
+   * after the ones round the camera, and stay until the place is called off (null) or another one is named.
+   */
+  expect(place: NextPlace | null): void {
+    const was = this.next;
+    if (was === place || (was && place && was.x === place.x && was.z === place.z && was.radius === place.radius)) return;
+    this.next = place && Number.isFinite(place.x) && Number.isFinite(place.z) && place.radius > 0 ? { ...place } : null;
+    this.dirty = true;
+  }
+
   private reselect(x: number, z: number): void {
     this.lastX = x;
     this.lastZ = z;
     this.dirty = false;
     const present = new Set<string>([...this.records.keys(), ...this.queue]);
     const sel = selectTiles(this.bounds, x, z, present, { radius: this.radius, hysteresis: this.hysteresis });
+    // (the place expected next: its tiles stay, and come after all of the camera's own)
+    const next = this.next, nextM = new Map<string, number>();
+    if (next) {
+      const own = new Set(sel.load);
+      for (const b of this.bounds) {
+        const d = distanceToBounds(b, next.x, next.z);
+        if (d > next.radius || own.has(b.id)) continue;
+        nextM.set(b.id, d);
+        if (!present.has(b.id)) sel.load.push(b.id);
+      }
+      sel.unload = sel.unload.filter((id) => !nextM.has(id));
+    }
     for (const id of sel.unload) this.unload(id);
     // Re-sort the queue nearest first with the new wants.
     const want = new Set(sel.load);
     const kept = this.queue.filter((id) => !sel.unload.includes(id));
     this.queue = [...sel.load, ...kept.filter((id) => !want.has(id))];
     if (this.queue.length > 1) {
-      const d = new Map(this.bounds.map((b) => [b.id, Math.hypot(Math.max(b.minX - x, 0, x - b.maxX), Math.max(b.minZ - z, 0, z - b.maxZ))]));
+      const d = new Map(this.bounds.map((b) => {
+        const m = distanceToBounds(b, x, z), then = nextM.get(b.id);
+        return [b.id, then !== undefined && m > this.radius ? this.radius + then : m];
+      }));
       this.queue.sort((a, b) => (d.get(a) ?? 0) - (d.get(b) ?? 0) || (a < b ? -1 : 1));
     }
   }
 
   private startLoads(): void {
-    const max = this.opts.maxConcurrent ?? 3;
+    const waits = (globalThis as { __fcAirPhase?: { settling?: boolean } }).__fcAirPhase?.settling === true;
+    const max = Math.max(this.opts.maxConcurrent ?? 3, waits ? WAIT_CONCURRENT : 0);
     while (this.queue.length > 0 && this.inFlight < max) {
       const id = this.queue.shift()!;
       if (this.records.has(id)) continue;

@@ -24,7 +24,7 @@ import type { PassCulled, PassViews } from "./pass-cull.ts";
 import { geometryFromMeshData } from "./props.ts";
 import { FurnitureCell, type SignalRecord, type StopSignRecord } from "./street-furniture.ts";
 import { addPalms, buildPalms, countPalms, foliagePlacements, foliageSpecies, palmModelVersion, palmTierKey, type TreePlacement, type RenderTreeRecord as TreeRecord } from "./street-trees.ts";
-import { BladeAtlas, SignCell, type CornerRecord, type CurbRecord } from "./street-signs.ts";
+import { BladeAtlas, SignCell, namedCorner, type CornerRecord, type CurbRecord } from "./street-signs.ts";
 import { StorefrontCell, type StorefrontRecord } from "./storefront-signs.ts";
 import { STREET_DETAIL_INDEX, buildMarkingMeshes, decodeJunction, type MarkingJunction } from "./street-markings.ts";
 import type { GroundFn } from "./types.ts";
@@ -367,7 +367,10 @@ export class StreetDetailLayer {
     });
     this.addMissingSignals();
     await layer("signs", (doc) => {
-      for (const r of (doc.corners as unknown[] | undefined) ?? []) if (isPlaced(r) && Array.isArray((r as CornerRecord).blades)) this.cellAt(r.x, r.z).corners.push(r as CornerRecord);
+      for (const r of (doc.corners as unknown[] | undefined) ?? []) {
+        const corner = isPlaced(r) && Array.isArray((r as CornerRecord).blades) ? namedCorner(r as CornerRecord) : null;
+        if (corner) this.cellAt(corner.x, corner.z).corners.push(corner);
+      }
       for (const r of (doc.curb as unknown[] | undefined) ?? []) if (isPlaced(r)) this.cellAt(r.x, r.z).curb.push(r as CurbRecord);
     });
     await layer("trees", (doc) => {

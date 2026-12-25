@@ -97,7 +97,7 @@ function startPerson(id,site,path,index){
   return {id,site,path,direction,phase:'approach',pace:SPEEDS[index],v:0,
     x:from.away.x+(from.lip.x-from.away.x)*k,z:from.away.z+(from.lip.z-from.away.z)*k,
     heading:Math.atan2(from.lip.x-from.away.x,from.away.z-from.lip.z),base:JUNCTION_TOP,
-    timer:0,completed:0,waitTicks:0,evasion:null,role:'crosswalk',visible:true,knockable:true};
+    timer:0,completed:0,waitTicks:0,evasion:null,role:'crosswalk',visible:true};
 }
 
 export function createCrosswalks({world,route,curbs,markings,intersections,roadside}){
@@ -124,7 +124,6 @@ export function createCrosswalks({world,route,curbs,markings,intersections,roads
     for(const w of people){
       const from=w.path[w.direction],to=w.path[1-w.direction];
       if(Math.abs(car.x-from.lip.x)>250||Math.abs(car.z-from.lip.z)>250)continue;
-      if(w.fall){if(w.phase==='crossing')crossing.push(w);continue;} // (tumble.mjs)
       switch(w.phase){
         case 'approach':
           if(move(w,from.lip,w.pace)){w.phase='wait';w.v=0;w.timer=.8+(w.id%9)*.12;}
@@ -186,8 +185,9 @@ export function pedestrianSpeedLimit(car,people,requested,halfLength=2.36){
     const dx=w.x-car.x,dz=w.z-car.z,along=dx*fx+dz*fz;
     if(along< -halfLength||along>Math.max(64,car.speed*3.4+11))continue;
     const lateral=dx*(-fz)+dz*fx;
-    const pace=Math.max(w.v??0,w.pace??w.pref??1.3);
-    const vx=Math.sin(w.heading)*pace,vz=-Math.cos(w.heading)*pace;
+    // (a body of nearbyObjects is only a place, with no way it walks: it stands. Without this it stopped a car from any side.)
+    const heading=w.heading??0,pace=w.heading===undefined?0:Math.max(w.v??0,w.pace??w.pref??1.3);
+    const vx=Math.sin(heading)*pace,vz=-Math.cos(heading)*pace;
     const sideSpeed=vx*(-fz)+vz*fx;
     const ahead=lateral+sideSpeed*Math.min(3,Math.max(.7,along/Math.max(2,car.speed)));
     if(Math.min(lateral,ahead)>1.65||Math.max(lateral,ahead)<-1.65)continue;

@@ -5,7 +5,9 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { CAR_SCREEN, carPixels, carScreen, fleetTier } from '../fleet-tiers.mjs';
-import { bodyLength, bodySize, createDistanceCars, distanceBodies, LARGE_PX, SMALL_PX, UNIT } from './distance-cars.js';
+import { bodyLength, bodySize, createDistanceCars, distanceBodies, FADE_M, fadeAt, LARGE_PX, SMALL_PX, UNIT } from './distance-cars.js';
+import { DRAWN_M, TRAFFIC_END_M, createWhole } from '../traffic-view.js';
+import { RESPAWN_HIDDEN } from '../traffic.mjs';
 import { electricVehicles, sportsVehicles, streetVehicles } from '../street-vehicles.mjs';
 
 const file = new URL('../../public/models/waterfront-fleet/distance-bodies.glb', import.meta.url);
@@ -82,4 +84,31 @@ test('phones: the bodies take less room than the plain cars they replace', async
     + Object.values(g.attributes).reduce((n, a) => n + a.count * a.itemSize * a.array.BYTES_PER_ELEMENT, 0), 0);
   console.log('plain cars', before, 'bytes, bodies', after);
   assert.ok(after < before);
+});
+
+test('a car dissolves over the last metres of its layer, and nothing is left of it where the drawing stops', () => {
+  assert.equal(fadeAt(100, 380), 1);
+  assert.equal(fadeAt(380 - FADE_M, 380), 1);
+  assert.equal(fadeAt(380 - FADE_M / 2, 380), 0.5);
+  assert.equal(fadeAt(380, 380), 0);
+  // each car holds the distance where its own layer ends (the shader reads it in the fourth part of the color)
+  const parent = new T.Group(), layer = createDistanceCars(parent, bodies, { families: ['sedan'], capacity: 2, end: 318 });
+  const at = new T.Matrix4(), red = new T.Color(1, 0, 0), read = new T.Vector4();
+  layer.begin(); layer.put('sedan', 1, at, red); layer.put('sedan', 1, at, red, 175); layer.finish();
+  assert.deepEqual([0, 1].map((i) => layer.mesh.getColorAt(i, read).toArray()), [[1, 0, 0, 318], [1, 0, 0, 175]]);
+  layer.dispose();
+  // moving cars: the eye may be 10 m behind the player's car, and a car joins a street past the drawn range
+  assert.ok(fadeAt(DRAWN_M - 10, TRAFFIC_END_M) === 0 && DRAWN_M < RESPAWN_HIDDEN);
+});
+
+test('a body is whole once its paint and its pictures were drawn; a board the car does not carry does not count', () => {
+  const drawn = new Set(), whole = createWhole((o) => drawn.has(o)), body = new T.Group();
+  const mesh = (material) => { const m = new T.Mesh(new T.BufferGeometry(), new T.MeshStandardMaterial(material)); body.add(m); return m; };
+  const paint = mesh({ name: 'paint' }), trim = mesh({ map: new T.Texture() }), board = mesh({ map: new T.Texture() });
+  mesh({ name: 'light_headlight' });
+  board.visible = false; body.visible = false;
+  assert.equal(whole(body), false);
+  drawn.add(paint); assert.equal(whole(body), false);
+  drawn.add(trim); assert.equal(whole(body), true);
+  drawn.clear(); assert.equal(whole(body), true, 'for good');
 });

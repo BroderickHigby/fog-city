@@ -6,7 +6,7 @@ import { StepFailed } from '../session.mjs';
 const dollars = (cents) => '$' + (cents / 100).toFixed(2);
 
 export const scenario = {
-  id: 'golden-path',
+  id: 'golden-path', task: '#411',
   title: 'First visit: opening race, $1,000, Marina pickup, Fort Point drop-off',
   // (?opening=1 keeps the opening race on with the ?perf test hooks)
   query: { opening: '1' },

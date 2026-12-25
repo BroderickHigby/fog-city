@@ -16,8 +16,9 @@
 // two texture reads more per ground pixel; nothing per frame on the CPU.
 import * as THREE from 'three';
 import { POINT_LOBOS_GLSL } from './point-lobos.mjs';
+import { DUNES_GLSL } from './dunes.mjs';
 import { runSteps } from '../air-perf/steps.mjs';
-import { waitForSurfaceMaps } from '../air-perf/texture-gate.js';
+import { SCRUB_MEAN, coverTextures } from './cover-scans.js';
 import { createPavementMask } from '../../src/render/pavement.ts';
 import { roadHalfWidth, sidewalkWidth } from '../../src/render/roads.ts';
 import { cellKey } from '../../src/sim/world.ts';
@@ -25,6 +26,8 @@ import { createVerge, BANK_EDGE, QUAY, VERGE_FRAGMENT, VERGE_VERTEX } from './ve
 import { plazaAreas } from '../embarcadero/terminal-plaza.mjs';
 import { LAWN_OLIVE_GLSL } from '../landscape/lawn-olive.mjs';
 import { OCEAN_BEACH_GLSL } from '../ocean-beach/ground.mjs';
+import { YARD } from '../marina-landmarks/fort-mason-yard.mjs';
+import { PAVED_YARDS } from '../real-halls/yards.mjs';
 import { SUTRO_GROUND_GLSL, sutroGroundUniforms } from '../golden-gate-set/ground.js'; // Sutro Tower's hill, Mount Sutro, Twin Peaks
 
 /** Vertices this close to sea level are beach or shore: left alone. */
@@ -38,7 +41,6 @@ const CELL_M = 50;
 /** So many buildings in the 150 m round a point are city blocks; fewer are barracks on a lawn (the Presidio, Fort Mason). */
 const CITY_BLOCKS = 24;
 /** Linear mean of art/land-scrub.webp (measured with magick, 1 x 1 resize in linear RGB). */
-const SCRUB_MEAN = [0.1725, 0.1243, 0.0266];
 
 const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3();
 const _e1 = new THREE.Vector3(), _e2 = new THREE.Vector3();
@@ -79,6 +81,7 @@ export function createGroundCover({ roads = null, cells = null, grassToWalk = tr
   plazas.addPolygon(QUAY);
   const quay = createPavementMask(null);
   quay.addPolygon(QUAY);
+  for (const ring of [YARD, ...PAVED_YARDS]) { roadMask.addPolygon(ring); plazas.addPolygon(ring); }
 
   /** Building footprints round a box, from the world's 50 m building index. */
   function footprintMask(x0, z0, x1, z1) {
@@ -231,21 +234,6 @@ export function createGroundCover({ roads = null, cells = null, grassToWalk = tr
 
 // ------------------------------------------------------------------ shaders
 
-const loader = new THREE.TextureLoader();
-let scans = null;
-function coverTextures() {
-  if (scans) return scans;
-  // Uniform-only textures have no standard material slot for the upload gate
-  // to discover. Queue them with the other surface scans as soon as decoded.
-  const queue = texture => waitForSurfaceMaps([texture]);
-  const scrub = loader.load(new URL('../art/land-scrub.webp', import.meta.url).href, queue);
-  const blades = loader.load(new URL('../landscape/turf-detail.webp', import.meta.url).href, queue);
-  scrub.colorSpace = THREE.SRGBColorSpace;
-  for (const t of [scrub, blades]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; }
-  scans = { scrub, blades };
-  return scans;
-}
-
 const COVER_PARS = /* glsl */ `
 uniform sampler2D fcCoverScrub;
 uniform sampler2D fcCoverBlades;
@@ -256,13 +244,17 @@ float fcCoverNoise( vec2 p ) {
   return mix( mix( fcCoverHash( i ), fcCoverHash( i + vec2( 1.0, 0.0 ) ), f.x ),
               mix( fcCoverHash( i + vec2( 0.0, 1.0 ) ), fcCoverHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
 }
+${DUNES_GLSL}
 // Grass and scrub over green ground, and the slope, aspect and hillshade term over all ground.
 // p: world x/z in metres; wn: smooth world normal; far: 1 on the far lattice (coarser detail).
 vec3 fcGroundCover( vec3 albedo, vec2 p, vec3 wn, float far, float bluff ) {
   float hi = max( albedo.r, max( albedo.g, albedo.b ) ), lo = min( albedo.r, min( albedo.g, albedo.b ) );
   float chroma = ( hi - lo ) / max( hi, 0.001 );
   float cover = smoothstep( 0.22, 0.42, chroma ) * smoothstep( 0.0, 0.02, albedo.g - max( albedo.r, albedo.b ) );
-  if ( far < 0.5 ) {
+  // Ocean Beach: ice plant on the dunes, and on the strip between the two roads, which the tiles store as paving.
+  vec2 dune = fcDuneMask( p );
+  if ( dune.y > 0.0 ) albedo = mix( albedo, fcDunes( p, 0.0, max( length( dFdx( p ) ), length( dFdy( p ) ) ) ), dune.y );
+  if ( far < 0.5 && dune.y < 0.5 ) {
     // The green comes from vertices 10 m apart, so between grass and bare ground it was a smear. Grass
     // ends at a line: the middle of that ramp, frayed by noise at the scale of a clump. The line is as
     // soft as a pixel is large, so it does not shimmer far away.
@@ -317,6 +309,7 @@ vec3 fcGroundCover( vec3 albedo, vec2 p, vec3 wn, float far, float bluff ) {
       grass = mix( grass, rock, stone * bluff );
     }
     albedo = mix( albedo, grass, cover );
+    if ( dune.x > 0.0 ) albedo = mix( albedo, fcDunes( p, 1.0, pixelM ), cover * dune.x );
   }
   // Far ground that stays paved: break the flat lattice colour with the scan's large-scale tone.
   if ( far > 0.5 ) {
@@ -370,7 +363,7 @@ export function installNearCover(material) {
   // Sand the last wave left wet shines a little.
   roughnessFactor = mix( roughnessFactor, 0.42, fcObWet );`);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v11|point-lobos:v1`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v12|point-lobos:v1`;
   material.needsUpdate = true;
 }
 
@@ -400,6 +393,6 @@ export function installFarCover(material) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   if ( fcFarLand > 0.5 ) normal = normalize( mat3( viewMatrix ) * normalize( vFcFarN ) );`);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:far-cover:v9`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:far-cover:v10`;
   material.needsUpdate = true;
 }

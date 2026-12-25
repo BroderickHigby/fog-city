@@ -406,61 +406,10 @@ test('the drive from the Ferry Building to Fort Point has groups at its stops, o
   for (const g of route) for (const e of edges) {
     if (e.tunnel) continue;
     const clear = polylineDistanceTo(g.x, g.z, e.points) - roadHalfWidth(e) - (sidewalkWidth(e) || 0);
-    if (!PLAN[g.id].act) assert.ok(clear > 0, `${g.venue} ${g.activity} stands on ${e.name}`);
-    // (the acts of street-acts.json stand beside the sidewalk, as far off the street itself as they reach)
-    if (PLAN[g.id].act) assert.ok(polylineDistanceTo(g.x, g.z, e.points) - roadHalfWidth(e) > g.radius, `${g.activity} ${g.id} reaches ${e.name}`);
-    else if (g.fixed) assert.ok(clear > g.radius + 2, `${g.venue} ${g.activity} reaches ${e.name}`);
+    assert.ok(clear > 0, `${g.venue} ${g.activity} stands on ${e.name}`);
+    if (g.fixed) assert.ok(clear > g.radius + 2, `${g.venue} ${g.activity} reaches ${e.name}`);
   }
   const phone = placeGroups(PLAN, { low: true });
   assert.equal(phone.length, PLAN.filter((p) => !p.route).length);
   assert.deepEqual(phone, groups.filter((g) => !PLAN[g.id].route), 'the other groups stay as they are');
-});
-
-test('street acts: every kind along the whole drive, with a crowd that faces the players and never stands on them', () => {
-  const acts = groups.filter((g) => PLAN[g.id].act);
-  assert.ok(acts.length >= 45, `${acts.length} acts`);
-  for (const kind of ['busker', 'busker-duo', 'street-dancers', 'cart-line', 'tour-group', 'steps-friends']) assert.ok(acts.filter((g) => g.activity === kind).length >= 5, kind);
-  for (const kind of ['busker', 'busker-duo', 'street-dancers']) {
-    const g = acts.find((q) => q.activity === kind), first = kind === 'busker' ? 1 : kind === 'busker-duo' ? 2 : 3;
-    sample(g, (fr) => fr.members.slice(first).forEach((m) => {
-      const d = Math.hypot(m.x, m.z), turn = Math.atan2(-m.x, m.z) - m.heading;
-      assert.ok(d > 2.4 && d < g.radius + 0.6, `${kind}: ${d.toFixed(2)} m`);
-      assert.ok(Math.cos(turn) > 0.2, `${kind}: looks away`);
-    }), 60, 1.3);
-  }
-});
-
-test('an audience for a street event: 4 to 8 people in two rows who face the street, and throw their arms up at a cheer', () => {
-  for (const size of [1, 4, 6, 8, 20]) for (const seed of [3, 77]) {
-    const g = { activity: 'audience', seed, size, cheers: [20] }, ms = castGroup(g), arms = [];
-    assert.equal(ms.length, Math.min(8, Math.max(4, size)));
-    for (let t = 0; t < 40; t += 0.1) {
-      const fr = ACTIVITIES.audience.frame(g, t, ms);
-      assert.deepEqual(fr.members, ACTIVITIES.audience.frame(g, t, ms).members);
-      let up = 0;
-      fr.members.forEach((a, i) => {
-        assert.ok(Math.hypot(a.x, a.z) < ACTIVITIES.audience.radius && a.z > -0.25, 'near its place, and not toward the street');
-        assert.ok(Math.cos(a.heading) > 0.9, 'faces the street');
-        fr.members.slice(i + 1).forEach((b) => assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 0.6, 'nobody stands in another'));
-        const j = solvePose(ms[i].d, a.pose);
-        if (j.wrL[1] > j.head[1] + 0.1 && j.wrR[1] > j.head[1] + 0.1) up++; // (higher than hands that hold a phone)
-      });
-      arms.push([t, up]);
-    }
-    assert.ok(arms.some(([t, up]) => t > 20.5 && t < 22 && up === ms.length), 'all arms are up');
-    assert.ok(arms.every(([t, up]) => (t > 19.9 && t < 24) || up === 0), 'and only then');
-  }
-});
-
-test('people of a group turn to a loud thing, cheer, and turn back', () => {
-  const g = { activity: 'audience', seed: 5, size: 8, cheers: [] }, ms = castGroup(g).map((m) => ({ ...m, react: 0, wave: 0 }));
-  const step = (m, st, o, n) => { let r; for (let k = 0; k < n; k++) r = reactTo(g, m, st, [20, -4], { dt: 1 / 60, stare: 0, onFoot: false, ...o }); return r; };
-  let cheers = 0;
-  ACTIVITIES.audience.frame(g, 1, ms).members.forEach((st, i) => {
-    const r = step(ms[i], st, { loud: true }, 90), o = reactionPose(ms[i], st, r, 1);
-    assert.ok(r.weight > 0.9 && o.heading > st.heading + 0.4, 'turns to it');
-    if (r.cheer > 0.5) cheers++;
-    assert.ok(step(ms[i], st, { away: true }, 300).weight < 0.02, 'and back');
-  });
-  assert.ok(cheers >= 2, `${cheers} cheer`);
 });

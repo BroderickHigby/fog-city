@@ -196,25 +196,6 @@ function bike() {
   ]);
 }
 
-// --- the street acts (street-acts.mjs) ---
-// An ice cream cart: a tub on two wheels with a counter, an umbrella on a pole and a handle. The customer stands at -z.
-function cart() {
-  const wheel = (x) => [paint(new T.TorusGeometry(0.27, 0.025, 6, 20).rotateY(Math.PI / 2).translate(x, 0.29, 0.12), col(0x1a1a1a)), box(0.02, 0.5, 0.02, x, 0.29, 0.12, 0xb9b9b9), box(0.02, 0.02, 0.5, x, 0.29, 0.12, 0xb9b9b9)];
-  const top = new T.ConeGeometry(1.05, 0.36, 8, 1, true).translate(0, 2.28, 0), rim = new T.CylinderGeometry(1.05, 1.05, 0.12, 8, 1, true).translate(0, 2.05, 0);
-  return merge([paint(new T.BoxGeometry(1.25, 0.58, 0.66).translate(0, 0.68, 0), WHITE), box(1.36, 0.05, 0.78, 0, 0.995, 0, 0xd9d4c8), box(1.27, 0.07, 0.67, 0, 0.44, 0, 0xf3efe6),
-    ...[-0.38, 0, 0.38].map((x) => cyl(0.13, 0.13, 0.03, x, 1.035, 0.08, 0x8f979d, 14)), cyl(0.018, 0.018, 1.45, 0.52, 1.72, -0.2, 0xe8e8e8, 8).translate(-0.52, 0, 0.2),
-    paint(top, WHITE), paint(rim, col(0xf6f1e4)), ...wheel(-0.68), ...wheel(0.68), box(0.04, 0.3, 0.04, -0.5, 0.2, -0.24, 0x333333), box(0.04, 0.3, 0.04, 0.5, 0.2, -0.24, 0x333333),
-    box(1.1, 0.03, 0.03, 0, 0.93, 0.5, 0x333333), cyl(0.05, 0.035, 0.12, -0.52, 1.08, -0.24, 0xd6a058, 10), cyl(0.05, 0.035, 0.12, -0.4, 1.08, -0.24, 0xd6a058, 10)]);
-}
-// An open guitar case on the ground with a few notes and coins in it.
-function guitarCase() {
-  const half = (y, z, tilt) => [box(1.05, 0.04, 0.4, 0, y, z, 0x1b1715, tilt), box(0.96, 0.015, 0.33, 0, y + 0.028, z, 0x7a1f28, tilt)];
-  return merge([...half(0.03, 0, 0), box(1.05, 0.38, 0.04, 0, 0.2, -0.22, 0x1b1715), box(0.96, 0.31, 0.012, 0, 0.2, -0.193, 0x7a1f28),
-    ...[[-0.3, 0.05], [-0.05, -0.04], [0.2, 0.06], [0.32, -0.08]].map(([x, z]) => box(0.13, 0.006, 0.06, x, 0.07, z, 0x7f9a72))]);
-}
-// A guide's pennant on a stick, held up by its lower end.
-const guideFlag = () => merge([box(0.016, 0.75, 0.016, 0, 0.32, 0, 0xdedede), paint(new T.BoxGeometry(0.36, 0.22, 0.008).translate(0.19, 0.58, 0), col(0xff7a1a))]);
-
 const SHAPES = {
   djembe: () => djembe(),
   speaker: () => merge([box(0.36, 0.24, 0.2, 0, 0.12, 0, 0x222222), cyl(0.07, 0.07, 0.01, -0.09, 0.12, -0.1, 0x555555).rotateX(Math.PI / 2), box(0.2, 0.02, 0.02, 0, 0.25, 0, 0x111111)]),
@@ -230,9 +211,9 @@ const SHAPES = {
   cone: () => merge([cyl(0.032, 0.004, 0.11, 0, -0.02, 0, 0xd6a058), cyl(0.034, 0.036, 0.03, 0, 0.05, 0, 0xfaf2dc), cyl(0.026, 0.006, 0.05, 0, 0.09, 0, 0xf7ecd8)]),
   laptop, basketball: basketballGeo, stroller,
   easel: () => easelFrame(),
-  guitar, sax, 'mic-stand': micStand, 'drum-kit': drumKit, amp, bottle, sandwich, watermelon, bowl, camera, tripod, bike, cart, 'guitar-case': guitarCase, 'guide-flag': guideFlag,
+  guitar, sax, 'mic-stand': micStand, 'drum-kit': drumKit, amp, bottle, sandwich, watermelon, bowl, camera, tripod, bike,
 };
-const TINTED = { hoop: [0xff4f8b, 0x18d1b7, 0xf4c430, 0x7a5ea8], frisbee: [0xf4c430, 0xff4f8b, 0x3a7bff], ball: [0xe23b3b, 0x3a7bff, 0xf4c430], headphones: [0x39d0ff, 0xff3b7a, 0x6cff5a, 0xffb627], stroller: [0x3a6f9a, 0xc8352e, 0x4b5a3a], bike: [0x2f6fb3, 0xc8352e, 0x3f9b6b, 0xf4c430, 0xe8e4da, 0x1f2a38], cart: [0xe57aa1, 0x4aa3a0, 0xf0b23a, 0x5b86c4], blanket: [0xffffff, 0xc7dcff, 0xffe6a8, 0xcff0d0] };
+const TINTED = { hoop: [0xff4f8b, 0x18d1b7, 0xf4c430, 0x7a5ea8], frisbee: [0xf4c430, 0xff4f8b, 0x3a7bff], ball: [0xe23b3b, 0x3a7bff, 0xf4c430], headphones: [0x39d0ff, 0xff3b7a, 0x6cff5a, 0xffb627], stroller: [0x3a6f9a, 0xc8352e, 0x4b5a3a], bike: [0x2f6fb3, 0xc8352e, 0x3f9b6b, 0xf4c430, 0xe8e4da, 0x1f2a38], blanket: [0xffffff, 0xc7dcff, 0xffe6a8, 0xcff0d0] };
 const GLOW = new Set(['headphones']);
 
 export class Props {

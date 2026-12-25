@@ -85,11 +85,11 @@ test('no offer with a fare aboard or on foot; a fare honk gets the fare line ins
   assert.equal(requestRace(r.state, 'fare').state.phase, 'idle');
 });
 
-test('Dax offers himself once if nobody honks in the 45 s notice', () => {
-  let { state } = run(createRaceState(), TIMING.narrateAfter + 2, { driving: true });
-  const r = run(state, TIMING.notice + 2);
-  assert.equal(r.events.filter((e) => e.type === 'offer' && e.by === 'dax').length, 1);
-  assert.equal(r.state.phase, 'offered');
+test('no offer comes by itself: nobody honked, and the road stays free (few words on the road, 2026-12-25)', () => {
+  const { state } = run(createRaceState(), TIMING.narrateAfter + 2, { driving: true });
+  const r = run(state, TIMING.notice * 3);
+  assert.equal(r.events.filter((e) => e.type === 'offer').length, 0);
+  assert.equal(r.state.phase, 'idle');
 });
 
 test('three honks one second apart, the third long, then Go; the brakes hold until Go', () => {
@@ -153,15 +153,11 @@ test('the banner lasts 3 s, the result card takes a rematch honk, or ends by its
   assert.ok(types(r.events).includes('end'));
 });
 
-test('the menu says what leaving a race costs', () => {
-  const racing = { ...createRaceState(), phase: 'racing' };
-  assert.equal(leaveLabel(racing), 'Leave race · −$1,000');
-  assert.equal(leaveLabel(racing, true), 'Leave race', 'a rematch has no stake');
-  assert.equal(leaveLabel({ ...racing, openingRun: true }), 'Leave race', 'the opening race costs nothing');
-  assert.equal(leaveLabel({ ...racing, phase: 'countdown' }), 'Leave race', 'nothing is paid before Go');
+test('the menu offers a way out of a race, and never a price for it', () => {
+  assert.equal(leaveLabel(), 'Leave race');
 });
 
-test('stopping a race: before Go nothing is paid; after Go it is a forfeit and a loss', () => {
+test('stopping a race: before Go nothing is paid; after Go it is not won, and free as well', () => {
   const before = stopRace(raceStarted());
   assert.equal(before.state.phase, 'idle');
   assert.ok(!types(before.events).includes('finish'));
@@ -169,7 +165,8 @@ test('stopping a race: before Go nothing is paid; after Go it is a forfeit and a
   const after = stopRace(toGo());
   const f = after.events.find((e) => e.type === 'finish');
   assert.equal(f.how, 'forfeit');
-  assert.equal(f.deltaCents, -STAKE_CENTS);
+  assert.equal(f.deltaCents, 0);
+  assert.ok(!after.events.some((e) => e.type === 'line' && /thousand/.test(e.text)), 'nobody asks for money');
 });
 
 test('the menu offer works anywhere a race may start', () => {
@@ -283,11 +280,19 @@ test('the opening drive rewards the finish once, including behind Dax, and leave
   assert.equal(stepRace({ ...driving, tick: driving.startTick + TIMING.limit }).state.deltaCents, 0);
 });
 
-test('"Honk to race Dax (H)" is not shown while a fare or the street blocks a race (playthrough race-rules)', () => {
+test('Dax does not wait for a honk while a fare or the street blocks a race (playthrough race-rules)', () => {
   let { state } = run(createRaceState(), 1, { driving: true });
   ({ state } = run(state, TIMING.narrateAfter + 2));
   assert.equal(noticeOpen(state), true);
   assert.equal(noticeOpen(state, 'fare'), false);
   assert.equal(noticeOpen(state, 'foot'), false);
   assert.equal(noticeOpen(state, null), true);
+});
+
+test('Dax names a thousand only when the race was run for it', async () => {
+  const { lineAtTheEnd, LINES } = await import('./state.mjs');
+  for (const text of [...LINES.heWins, ...LINES.youWin]) {
+    assert.equal(lineAtTheEnd(text, true), text);
+    assert.doesNotMatch(lineAtTheEnd(text, false) ?? '', /thousand|grand/i);
+  }
 });

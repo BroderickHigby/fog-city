@@ -14,6 +14,7 @@ import { cullInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { readTreeGlb } from '../street-canopy/tree-crowns.js';
 import { createTreeCard, treeCardCamera, usesCard } from '../landscape/tree-cards.js';
 import { leafLook, leafGrade, bendLeafNormals } from '../../src/render/leaf-look.ts';
+import { knockedMatrix } from '../knockables/pose.js';
 import { DATA, plantTrees, pathRibbons, stripXZ, benches, lamps as lampSites, bins as binSites, bounds, COURTS, PLAYGROUND, TOILETS, MONUMENT, FOUNTAINS, siteHash, SPECIES, curbClearance, facePath } from './site.mjs';
 import { eucalyptus } from './eucalyptus.mjs';
 import { innerFoliage } from '../golden-gate-park/inner-foliage.mjs';
@@ -50,9 +51,10 @@ export function lawnMaterial(texture, detail) {
     s.uniforms.turf = { value: detail }; s.uniforms.lawnBladesMap = lawnBlades();
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 lawnXZ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nlawnXZ=position.xz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 lawnXZ; uniform sampler2D turf;' + LAWN_BLADES_GLSL + LAWN_OLIVE_GLSL).replace('#include <map_fragment>', `#include <map_fragment>
-      float grain = texture2D(turf, lawnXZ * .87).b, coarse = texture2D(turf, mat2(.8,.6,-.6,.8) * lawnXZ * .093).b;
+      vec2 grain = texture2D(turf, lawnXZ * .87).ba; // (alpha 0: the texture gate still holds the picture back)
+      float coarse = texture2D(turf, mat2(.8,.6,-.6,.8) * lawnXZ * .093).b;
       float fine = 1. - smoothstep(.02, .7, max(length(dFdx(lawnXZ)), length(dFdy(lawnXZ))));
-      diffuseColor.rgb *= 1. + fine * (grain - .5) * .84 + (coarse - .5) * .29;
+      diffuseColor.rgb *= 1. + (fine * (grain.x - .5) * .84 + (coarse - .5) * .29) * grain.y;
       // litter: where the lawn image is earth (red over green), strew darker bark and paler dry leaves
       float earth = smoothstep(.0, .1, diffuseColor.r - diffuseColor.g * .88);
       diffuseColor.rgb *= 1. + lawnBlades(lawnXZ) * 1.15 * (1. - .8 * earth);
@@ -441,6 +443,19 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
     cull(pool);
     lastEye = null;
   }
+  // A car knocks its bins and benches over, as on the streets (knockables/knocks.mjs).
+  let knocks = null, seen = 0;
+  const looseKey = (kind, s) => 'panhandle:' + kind + ':' + s.x.toFixed(1) + ',' + s.z.toFixed(1);
+  function loosen(to) {
+    knocks = to;
+    knocks.add({ near(point, reach) {
+      const out = [];
+      if (built && furniture) for (const [kind, model] of [['bin', 'litter-bin'], ['bench', 'bench-city']]) for (const s of furniture.sites[kind]) {
+        if (Math.abs(s.x - point.x) < reach + 1 && Math.abs(s.z - point.z) < reach + 1) out.push({ key: looseKey(kind, s), kind: model, x: s.x, y: ground(s.x, s.z), z: s.z, yaw: -s.heading });
+      }
+      return out;
+    } });
+  }
   function bucketFurniture(eye) {
     if (!furniture) return;
     for (const levels of Object.values(furniture.kinds)) for (const parts of levels) for (const m of parts) m.count = 0;
@@ -450,7 +465,8 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
         if (d > FURNITURE_RANGE[kind]) continue;
         const parts = levels[d < FURNITURE_NEAR_M ? 0 : 1];
         q.setFromAxisAngle(yAxis, -s.heading);
-        const base = new T.Matrix4().compose(pos.set(s.x, y, s.z), q, scl.set(1, 1, 1));
+        const base = new T.Matrix4().compose(pos.set(s.x, y, s.z), q, scl.set(1, 1, 1)), loose = knocks?.pose(looseKey(kind, s));
+        if (loose) knockedMatrix(loose, base);
         for (const m of parts) { mtx.multiplyMatrices(base, m.userData.local); m.setMatrixAt(m.count++, mtx); }
       }
     }
@@ -476,7 +492,8 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
   let lampsWanted = false;
   return {
     group: root,
-    update(eye, lampsOn = false) {
+    update(eye, lampsOn = false, objects = null) {
+      if (objects && !knocks) loosen(objects);
       const d = Math.hypot(eye.x - CENTRE[0], eye.z - CENTRE[1], Math.max(0, eye.y - 100) * 0.5);
       if (!built && d > BUILD_M) return;
       if (!built) { scene.add(root); built = true; }
@@ -489,6 +506,7 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
         bucketTrees(eye); bucketFurniture(eye);
         setLamps(lampsOn);
       }
+      if (knocks && furniture && (seen !== knocks.changes() || knocks.moving())) { seen = knocks.changes(); bucketFurniture(eye); }
       if (lampsOn !== lampsWanted) { lampsWanted = lampsOn; setLamps(lampsOn); }
     },
     info: () => ({ ...info, built }),

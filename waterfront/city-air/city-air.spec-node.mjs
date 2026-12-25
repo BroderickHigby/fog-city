@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { buildRoofs, buildRoofsSteps, roofPlan, cleanRing, inside } from './roof-detail.mjs';
+import { characterizeBuildings, parcelWall } from '../../src/render/building-character.ts';
+import { buildRoofs, buildRoofsSteps, edgePaint, roofPlan, cleanRing, inside } from './roof-detail.mjs';
+import { armyFinish } from '../../src/render/facade-finish.ts';
 import { EAVE_M, FASCIA_M, PITCH } from './hip-roof.mjs';
 import { patchBuildingAir, patchRoadAir, patchFarAir, installCityAir } from './shaders.js';
 import { washingtonSquareTrees, northBeachStreetTrees, WASHINGTON_SQUARE } from './trees.mjs';
@@ -73,6 +75,38 @@ test('a Presidio barracks gets a hipped tile roof with eaves, the same house in 
   }
 });
 
+test('a Presidio barracks with wings, or as wide as a hall, has red tile roofs with a flat deck on the wide part, not a flat top', () => {
+  // The whole post is one parcel: its use says nothing about a building (issue 446).
+  const post = { parcel: '1300001', use: 'Miscellaneous/Mixed-Use' };
+  assert.ok(roofPlan({ ...flat('fed-3', 40, 14, 9, -5500, -700), meta: post }).hip);
+  const ring = [[0, 0], [60, 0], [60, 30], [46, 30], [46, 14], [14, 14], [14, 30], [0, 30]].map(([x, z]) => [x - 5500, z - 700]);
+  const winged = { ...flat('fed-4', 60, 30, 12, -5500, -700), footprint: ring, meta: post };
+  assert.equal(roofPlan(winged).hip, null);
+  assert.equal(roofPlan(winged).wings.length, 3, 'the main block and two wings');
+  const hall = { ...flat('fed-5', 60, 45, 12, -5500, -700), meta: post };
+  assert.equal(roofPlan(hall).wings.length, 1);
+  assert.equal(roofPlan({ ...hall, footprint: hall.footprint.map(([x, z]) => [x + 3000, z]) }).wings, null, 'the same hall in the city');
+  for (const b of [winged, hall]) {
+    const { base, near } = buildRoofs([b]);
+    assert.equal(near.idx.length, 0, 'no equipment on a tile roof');
+    const top = Math.max(...base.pos.filter((_, i) => i % 3 === 1)) - b.topY;
+    assert.ok(top > 2.5 && top < 4, `${top} m`);
+    for (let t = 0; t < base.idx.length; t += 3) {
+      const [a, c, d] = [0, 1, 2].map((k) => new THREE.Vector3().fromArray(base.pos, base.idx[t + k] * 3));
+      assert.ok(c.sub(a).cross(d.sub(a)).normalize().dot(new THREE.Vector3().fromArray(base.nrm, base.idx[t] * 3)) > 0.99);
+    }
+  }
+});
+
+test('Army buildings in the Presidio are white or cream; the Montgomery Street barracks are brick', () => {
+  for (let i = 0; i < 40; i++) {
+    const [r, g, b] = armyFinish(`201006.${i}`, [0.3, 0.2, 0.1]).wall;
+    assert.ok(Math.min(r, g, b) > 0.5 && r >= b, `${[r, g, b]}`);
+  }
+  const [r, , b] = armyFinish('201006.0002089', [0.5, 0.5, 0.5]).wall;
+  assert.ok(r > 3 * b);
+});
+
 function compiled(material) {
   const lib = THREE.ShaderLib.standard;
   const shader = { uniforms: THREE.UniformsUtils.clone(lib.uniforms), vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader, defines: {} };
@@ -130,4 +164,36 @@ test('roofs built a few parcels a step are the roofs built at once', () => {
   assert.deepEqual(out.base.pos, whole.base.pos);
   assert.deepEqual(out.near.idx, whole.near.idx);
   assert.deepEqual(out.ranges, whole.ranges);
+});
+
+test('the outside of a roof edge has the paint of its wall; the cap, the inside and the triangles stay', () => {
+  const list = [flat('sf-home-a', 8, 22, 9), flat('sf-home-b', 8, 22, 9, 8), flat('sf-block', 30, 30, 26, 60), flat('sf-tower-b', 30, 30, 70, 120, 0, { use: 'office' })];
+  const paints = new Map([['sf-home-a', [0.6, 0.3, 0.2]], ['sf-home-b', [0.2, 0.5, 0.4]], ['sf-block', [0.5, 0.4, 0.3]], ['sf-tower-b', [0.3, 0.3, 0.35]]]);
+  const run = (wallOf) => { const s = buildRoofsSteps(list, undefined, Infinity, wallOf); for (;;) { const r = s.next(); if (r.done) return r.value; } };
+  const plain = run(null), painted = run((b) => paints.get(b.id));
+  assert.deepEqual(painted.base.pos, plain.base.pos);
+  assert.deepEqual(painted.base.idx, plain.base.idx);
+  let faces = 0;
+  for (const [id, first, count] of painted.ranges) for (let i = first; i < first + count; i++) {
+    const v = painted.base.idx[i], b = list.find((o) => o.id === id), at = (B, n) => [0, 1, 2].map((k) => B[n][v * 3 + k]);
+    const c = at(painted.base, 'col'), old = at(plain.base, 'col');
+    if (c.every((x, k) => x === old[k])) continue;
+    faces++;
+    assert.equal(painted.base.nrm[v * 3 + 1], 0, 'only upright faces change');
+    assert.ok(painted.base.pos[v * 3 + 1] >= b.topY - 0.06);
+    assert.deepEqual(c, edgePaint(paints.get(id)));
+  }
+  assert.ok(faces >= 6 * 8, `${faces} corners`);
+});
+
+test('the paint a roof edge gets is the paint characterizeSteps gives the wall', () => {
+  const g = new THREE.BoxGeometry(8, 10, 20), n = g.getAttribute('position').count, facade = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) facade.set([0.4, 0.3, 0.4, Math.abs(g.getAttribute('normal').getY(i)) > 0.5 ? 1 : 0], i * 4);
+  g.setAttribute('_facade', new THREE.BufferAttribute(facade, 4));
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(0.5), 3));
+  for (const [x, z] of [[-1200, 0], [-8000, 5000], [-2000, 4000]]) for (const id of ['p1', 'p2', 'p3']) {
+    g.userData.fcBuildings = [[id, 0, g.index.count]];
+    const [b] = characterizeBuildings(g, new THREE.Matrix4().makeTranslation(x, 5, z), new Map());
+    assert.deepEqual(parcelWall(g, id, 0, g.index.count, { x, z, height: b.height }), b.wall);
+  }
 });

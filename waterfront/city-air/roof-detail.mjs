@@ -9,7 +9,7 @@
 // three-storey and taller flats, scattered skylights, and pale cap-sheet or dark torch-down
 // roofs. Visual only: colliders and the shipped tile meshes do not change.
 
-import { addHipRoof, hipRoof } from './hip-roof.mjs';
+import { addHipRoof, hipRoof, wingRoofs } from './hip-roof.mjs';
 
 /** FNV-1a, so the same parcel id always gets the same roof (streaming, reloads). */
 export function hashId(s) {
@@ -34,6 +34,15 @@ const scale = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
 // residential trim of building-character.ts, plus concrete for commercial blocks.
 const TRIM = [0xe6ddc9, 0xdfd8ca, 0xd7ccba, 0xeae3d7, 0xccc3af, 0xded6c5, 0xc9c6bf, 0xb9b4aa].map(lin);
 const CONCRETE = [0xb8b6ae, 0xa7a8a4, 0xc4c0b5, 0x9a9b98].map(lin);
+/**
+ * The wall goes on above the roof as the parapet's face. The wall's shader (scans, weather, grime) takes half of
+ * the paint's color and a quarter of its light, and warms it in shade (city/wall-light.mjs, BOUNCE); the roof has
+ * none of that, so its paint is dulled here. Measured on a yellow, a blue and a green house in the running game.
+ */
+export function edgePaint([r, g, b]) {
+  const light = r * 0.2126 + g * 0.7152 + b * 0.0722;
+  return [(r + light * 1.08) * 0.41, (g + light) * 0.375, (b + light * 0.86) * 0.315];
+}
 const INNER = lin(0x6b6965);
 const METAL = [0x9aa0a2, 0x8c9396, 0xb3b7b6, 0x7d8386].map(lin);
 const GLASS = [0x8fa3ad, 0xa9b9bf, 0xdfe3e0].map(lin);
@@ -163,22 +172,23 @@ export function roofPlan(b) {
   const tower = H >= 30;
   const commercial = tower || use.includes('office') || use.includes('retail') || use.includes('commercial') || area > 900;
   const year = Number.isFinite(meta.year) ? meta.year : null;
-  return { pts, H, area, shed, tower, commercial, residential: !commercial && !shed, year, hip: hipRoof(b, pts, H, area) };
+  const hip = hipRoof(b, pts, H, area);
+  return { pts, H, area, shed, tower, commercial, residential: !commercial && !shed, year, hip, wings: hip ? null : wingRoofs(b, pts, H, area) };
 }
 
 /**
  * Roof detail for one parcel into B. Returns the index counts it added to the base part
- * (seen at every distance) and to the near part (small items).
+ * (seen at every distance) and to the near part (small items). `wall`: the paint of its walls, linear.
  */
-export function addRoof(base, near, b, plan = roofPlan(b), neighbourTop = null) {
+export function addRoof(base, near, b, plan = roofPlan(b), neighbourTop = null, wall = null) {
   if (!plan) return null;
   const { pts, H, area, shed, tower, commercial, residential, year } = plan;
   const id = String(b.id), y = b.topY;
   const r = (n) => rand(id, n);
   const b0 = base.idx.length, n0 = near.idx.length;
   // A hipped tile roof in the Presidio: nothing else stands on it.
-  if (plan.hip) {
-    addHipRoof(base, plan.hip, y, r, area < 260);
+  if (plan.hip || plan.wings) {
+    for (const box of plan.wings ?? [plan.hip]) addHipRoof(base, box, y, r, area < 260);
     fixWinding(base, b0);
     return { base: base.idx.length - b0, near: 0 };
   }
@@ -200,7 +210,7 @@ export function addRoof(base, near, b, plan = roofPlan(b), neighbourTop = null) 
       const next = neighbourTop ? neighbourTop(mx - nx * 0.6, mz - nz * 0.6, id) : -Infinity;
       if (next >= y + hp + 0.3) continue;
       const ia = [a[0] + nx * t, a[1] + nz * t], ic = [c[0] + nx * t, c[1] + nz * t];
-      if (next < y + 0.3) base.quad([[a[0], y - 0.05, a[1]], [c[0], y - 0.05, c[1]], [c[0], y + hp, c[1]], [a[0], y + hp, a[1]]], [-nx, 0, -nz], scale(trim, 0.92));
+      if (next < y + 0.3) base.quad([[a[0], y - 0.05, a[1]], [c[0], y - 0.05, c[1]], [c[0], y + hp, c[1]], [a[0], y + hp, a[1]]], [-nx, 0, -nz], wall ? edgePaint(wall) : scale(trim, 0.92));
       // Cap and inner face in one sloped quad: pale along the top, dark at its foot (two
       // triangles a side less than a cap plus a face, and the same read from the air).
       const sl = Math.hypot(t, hp), sn = [nx * hp / sl, t / sl, nz * hp / sl];
@@ -321,7 +331,7 @@ export function buildRoofs(buildings, skip = () => false) {
 }
 
 /** buildRoofs as steps of `chunk` parcels (a generator that returns the same result), for a frame budget. */
-export function* buildRoofsSteps(buildings, skip = () => false, chunk = 6) {
+export function* buildRoofsSteps(buildings, skip = () => false, chunk = 6, wallOf = null) {
   const base = new Buffers(), near = new Buffers();
   // Parcels by 20 m cell, for the party-wall test: the top of whatever stands at (x, z).
   const grid = new Map(), rings = new Map();
@@ -349,7 +359,7 @@ export function* buildRoofsSteps(buildings, skip = () => false, chunk = 6) {
     if (++seen % chunk === 0) yield;
     if (!b || typeof b.id !== 'string' || skip(b.id)) continue;
     const bi = base.idx.length, ni = near.idx.length;
-    const out = addRoof(base, near, b, roofPlan(b), neighbourTop);
+    const out = addRoof(base, near, b, roofPlan(b), neighbourTop, wallOf?.(b) ?? null);
     if (!out || (out.base === 0 && out.near === 0)) continue;
     parcels++;
     ranges.push([b.id, bi, out.base, ni, out.near]);

@@ -2,8 +2,7 @@
 // Square and on Marina Green, and the Panhandle park itself (waterfront/panhandle/).
 //
 // main.js makes one call per frame:
-//   parkLife(scene, terrainGround, dt, camera, { player, car, ride, weather, promenade, sidewalk });
-// Street events of other modules use window.__parkLife: addGroup, cheer, loud, removeGroup (see createParkLife).
+//   parkLife(scene, terrainGround, dt, camera, { player, car, ride, weather });
 // park-fun (2026-11-30): a band and a crowd at the bandshell, picnics with food, family photographs, bikes,
 // and people who turn, wave and cheer at a car rolling by on the park road (react.mjs).
 // The first call sets everything up. Nothing is built or drawn while the camera is far from every
@@ -15,28 +14,21 @@ import * as T from 'three';
 import { CONCOURSE_LIFT } from '../ggp-concourse/surface.js';
 import { ContactShadows } from '../../src/render/contact-shadows.ts';
 import { passCullFor } from '../../src/render/pass-cull.ts';
-import { solvePose, clamp, rand, hash32 } from './rig.mjs';
+import { solvePose, clamp, rand } from './rig.mjs';
 import { ACTIVITIES, castGroup } from './activities.mjs';
 import { PLAN, placeGroups, liveCaps, BANDSHELL, STAGE } from './places.mjs';
-import { reactTo, reactionPose, LOUD_S, LOUD_M } from './react.mjs';
+import { reactTo, reactionPose } from './react.mjs';
 import { Figures, lookFor } from './figures.js';
 import { Props } from './props.js';
 import { figureHeadphones } from './headphones.js';
 import { createNearBodies, parkPrint } from './near-bodies.js';
 import { createPanhandle } from '../panhandle/index.js';
 
-export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, SMALL_PROP_M = 240, ACT_NEAR_MAX = 4;
+export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, SMALL_PROP_M = 240;
 const SMALL_PROPS = new Set(['cup', 'phone', 'sandwich', 'bottle', 'bowl', 'plate', 'watermelon', 'cone', 'ball', 'tennis', 'camera', 'headphones', 'headset']);
 /** The park ground images and the Panhandle lawn are drawn 7.5 to 9.5 cm over the terrain. */
 const LIFT = 0.085;
 let instance = null;
-
-/** The adults close enough for a skinned body, nearest first, with at most ACT_NEAR_MAX of the street acts' people. */
-export function skinnedFirst(list) {
-  let acting = 0;
-  return list.filter((e) => e.m.kind === 'adult' && e.dist < NEAR_M).sort((a, b) => a.dist - b.dist)
-    .filter((e) => !e.g.act || acting++ < ACT_NEAR_MAX);
-}
 
 /** The one per-frame hook. */
 export function parkLife(scene, ground, dt, camera, state = {}) {
@@ -45,31 +37,25 @@ export function parkLife(scene, ground, dt, camera, state = {}) {
   return instance;
 }
 
-/** The people of the audiences that stand now (main.js: the walkers of the sidewalk go round them). */
-export const eventVisitors = () => instance?.visitors() ?? [];
-
 export function createParkLife(scene, ground) {
   const root = new T.Group(); root.name = 'park life'; scene.add(root);
-  const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
-  // low quality mode (?quality=low, as main.js decides it) halves the live groups and the skinned bodies
-  const low = params.get('quality') === 'low', caps = liveCaps(low);
-  // The street acts (?busy=0: without them) share their streets with the sidewalk crowd's own skinned bodies: only the nearest few are skinned.
-  const acts = !low && params.get('busy') !== '0';
-  const groups = placeGroups(acts ? PLAN : PLAN.filter((p) => !p.act), { low }).map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));
+  const quality = new URLSearchParams(globalThis.location?.search ?? '').get('quality');
+  const groups = placeGroups(PLAN, { low: quality === 'low' }).map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));
   let figures = null, props = null, shadows = null, near = null, awake = false, frame = 0;
-  let standing = [], visitors = [], clock = 0, louds = [], promenade = null, sidewalk = null;
   const stats = { live: 0, people: 0, near: 0, creatures: 0, props: 0, ms: 0 };
   const lamps = { on: false };
   // ?perf test hooks: ?parkFreeze=<seconds> holds every group clock (pictures), and
   // __parkLife.pretend({ x, z, sports, onFoot }) stands in for the player (reaction checks).
+  const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
   const freeze = params.has('perf') && params.has('parkFreeze') ? Number(params.get('parkFreeze')) : null;
   let pretend = null;
+  // low quality mode (?quality=low, as main.js decides it) halves the live groups and the skinned bodies
+  const low = params.get('quality') === 'low', caps = liveCaps(low);
   const panhandle = createPanhandle(scene, ground, { low });
 
 
-  // (an audience stands on the raised sidewalk, which is not part of the terrain)
-  const support = (g, x, z) => g.stage ? g.stageY : (g.visit ? sidewalk?.(x, z) : null)
-    ?? ground(x, z) + (g.venue === 'concourse' ? CONCOURSE_LIFT : LIFT);
+  const support = (g, x, z) => g.stage ? g.stageY
+    : ground(x, z) + (g.venue === 'concourse' ? CONCOURSE_LIFT : LIFT);
 
   function wake() {
     figures = new Figures(460); props = new Props(); shadows = new ContactShadows(480);
@@ -83,24 +69,21 @@ export function createParkLife(scene, ground) {
   function update(dt, camera, state) {
     if (pretend) state = { ...state, player: pretend.onFoot ? pretend : null, car: pretend.onFoot ? null : { x: pretend.x, z: pretend.z, speed: pretend.speed ?? 3 }, onFoot: !!pretend.onFoot, ride: { sports: !!pretend.sports } };
     const eye = camera.position;
-    promenade = state.promenade ?? null; sidewalk = state.sidewalk ?? null;
     lamps.on = !!state.weather && !/^(clear|morning)$/.test(state.weather);
-    panhandle.update(eye, lamps.on, dt);
+    panhandle.update(eye, lamps.on, state.knocks);
     let nearest = Infinity;
     for (const g of groups) { g.d = Math.hypot(g.x - eye.x, g.z - eye.z, Math.max(0, eye.y - 60) * 0.8); nearest = Math.min(nearest, g.d); }
-    if (nearest > WAKE_M) { if (awake) root.visible = false; visitors = []; return; }
+    if (nearest > WAKE_M) { if (awake) root.visible = false; return; }
     if (!awake) wake();
     root.visible = true;
     const t0 = performance.now();
-    frame++; clock += dt;
-    louds = louds.filter((l) => clock < l.until);
-    const live = groups.filter((g) => g.d < (g.liveM ?? LIVE_M)).sort((a, b) => a.d - b.d).slice(0, caps.groups);
+    frame++;
+    const live = groups.filter((g) => g.d < LIVE_M).sort((a, b) => a.d - b.d).slice(0, caps.groups);
     for (const g of groups) g.live = false;
     figures.begin(); props.begin(); shadows.begin(); near.begin();
     const player = state.player ?? state.car, onFoot = !!state.onFoot, sports = !!state.ride?.sports, speed = Math.abs(state.car?.speed ?? 0);
     let people = 0, creatures = 0;
     const drawList = [];
-    standing = []; visitors = [];
     for (const g of live) {
       g.live = true;
       // the stage floor of the bandshell model stands STAGE.top over the ground at the model's origin
@@ -116,22 +99,13 @@ export function createParkLife(scene, ground) {
       const c = Math.cos(g.heading), s = Math.sin(g.heading);
       // the player in the group frame
       const target = player ? [rx * c + rz * s, -rx * s + rz * c] : null;
-      // (the newest loud thing near this group, in the group frame, comes before the car)
-      const loud = louds.findLast((l) => Math.hypot(l.x - g.x, l.z - g.z) < l.radius + g.radius);
-      const heard = loud && [(loud.x - g.x) * c + (loud.z - g.z) * s, -(loud.x - g.x) * s + (loud.z - g.z) * c];
       fr.members.forEach((st, i) => {
         const m = g.members[i];
         if (!st) return;
         let { x, z, heading } = st;
         let pose = st.pose;
-        // (an audience watches its event, not the player who comes by)
-        const at = heard ?? (g.visit ? null : target);
-        if ((at || m.react > 0.01) && !st.creature && !g.stage) {
-          // (from the car to the loud thing and back they turn, they do not jump)
-          m.turning = heard ? 1 : Math.max(0, (m.turning ?? 0) - dt);
-          const step = m.at && m.react > 0.05 && m.turning > 0 ? 1 - Math.exp(-7 * dt) : 1;
-          if (at) m.at = step < 1 ? [m.at[0] + (at[0] - m.at[0]) * step, m.at[1] + (at[1] - m.at[1]) * step] : at;
-          const r = reactTo(g, m, st, m.at, at ? { onFoot, sports, speed, dt, distance: pd, stare: g.stare, loud: !!heard } : { onFoot: false, away: true, dt, stare: 0 });
+        if (target && !st.creature && !g.stage) {
+          const r = reactTo(g, m, st, target, { onFoot, sports, speed, dt, distance: pd, stare: g.stare });
           if (r.weight > 0.01) ({ pose, heading } = reactionPose(m, st, r, g.t));
         }
         let wx = g.x + x * c - z * s, wz = g.z + x * s + z * c;
@@ -142,15 +116,12 @@ export function createParkLife(scene, ground) {
         }
         const gy = support(g, wx, wz), wy = gy + (st.lift ?? 0);
         const wh = g.heading + heading;
-        if (m.kind === 'adult' && !st.creature && !pose.ground && !pose.seated && !g.stage) standing.push({ id: 5e6 + g.id * 64 + i, x: wx, y: wy, z: wz, heading: wh, member: m });
-        if (g.visit) visitors.push({ id: 5e6 + g.id * 64 + i, x: wx, z: wz, v: 0 });
-        if (m.replaced) return;
         drawList.push({ g, m, st, pose, wx, wy, wz, wh, gy, i, dist: Math.hypot(wx - eye.x, wz - eye.z, wy - eye.y) });
       });
       g.frameProps = fr.props;
     }
     // the nearest adults are skinned bodies
-    const nearSet = near.choose(skinnedFirst(drawList));
+    const nearSet = near.choose(drawList.filter((e) => e.m.kind === 'adult' && e.dist < NEAR_M).sort((a, b) => a.dist - b.dist));
     const joints = new Map();
     for (const e of drawList) {
       const { m, st, wx, wy, wz, wh } = e;
@@ -237,46 +208,8 @@ export function createParkLife(scene, ground) {
     props.addMatrix(p.type, tmpM, p.color ?? 0);
   }
 
-  // Groups that other modules ask for (street events): the same life as the planned ones.
-  let nextId = 1e5;
-  /**
-   * Adds { activity (activities.mjs), x, z, heading, liveM?, seed?, size? }; gives the group's id. The group looks along
-   * `heading` (compass, radians). For 'audience' (size 4 to 8) `heading` runs along the curb instead, the way the traffic
-   * beside it goes, so the street is on its left; with `look: { x, z }` they face the side of the curb where that point is.
-   * Give a place on the sidewalk 1 m or more from the curb. Phones (?quality=low) get no audience: the id is null.
-   */
-  function addGroup({ activity, x, z, heading = 0, liveM = 260, seed, size, look }) {
-    const spec = ACTIVITIES[activity];
-    if (!spec) throw new Error('unknown activity ' + activity);
-    const visit = !!spec.onDemand;
-    if (visit && low) return null;
-    if (visit) heading += look && (look.x - x) * Math.cos(heading) + (look.z - z) * Math.sin(heading) > 0 ? Math.PI / 2 : -Math.PI / 2;
-    const id = nextId++;
-    groups.push({ id, venue: 'street', activity, x, z, heading, liveM, size, visit, cheers: [], fixed: true, radius: spec.radius, seed: seed ?? hash32('park-life', id, activity), t: 0, stare: 0, members: null, live: false });
-    return id;
-  }
-  /** An audience throws its arms up and hops for about 3 s. False when there is no such audience. */
-  function cheer(id) {
-    const g = groups.find((q) => q.id === id && q.visit);
-    if (g) g.cheers = [...g.cheers.slice(-1), g.t];
-    return !!g;
-  }
-  /** A loud thing at (x, z), a strike or a pop: people of the groups and on the sidewalks turn to it, and many cheer. */
-  function loud(x, z, { radius = LOUD_M } = {}) {
-    louds.push({ x, z, radius, until: clock + LOUD_S });
-    promenade?.loud({ x, z, radius });
-  }
-  function removeGroup(id) { const i = groups.findIndex((g) => g.id === id); if (i >= 0) groups.splice(i, 1); return i >= 0; }
-  /**
-   * The grown-ups on their feet within `radius` of a point, as drawn in the last frame: { id, x, y, z, heading, member }.
-   * `id` is no walker's id (promenade/crowd.mjs). With member.replaced = true that person is not drawn, until it is cleared.
-   */
-  const membersNear = (x, z, radius) => standing.filter((p) => Math.hypot(p.x - x, p.z - z) <= radius);
-
   const api = {
-    scene, update, addGroup, removeGroup, membersNear, cheer, loud,
-    /** The people of the audiences, as drawn in the last frame: the walkers of the sidewalk go round them. */
-    visitors: () => visitors,
+    scene, update,
     info: () => ({ awake, frame, ...stats, low, caps, stage: groups.filter((g) => g.stage).map((g) => ({ x: +g.x.toFixed(1), z: +g.z.toFixed(1), y: g.stageY ?? null })), lampsOn: lamps.on, panhandle: panhandle.info(), groups: groups.map((g) => ({ id: g.id, venue: g.venue, activity: g.activity, x: +g.x.toFixed(1), z: +g.z.toFixed(1), heading: +g.heading.toFixed(3), live: g.live, stare: +g.stare.toFixed(2), d: Math.round(g.d ?? -1) })) }),
     ground: (x, z) => ground(x, z),
     pretend: (p) => { pretend = p; },

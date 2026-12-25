@@ -58,10 +58,10 @@ test('far land gets smooth normals and goes green only where few buildings stand
 test('the cover and interior shaders install without touching geometry, and openings carry their room', () => {
   const ground = new THREE.MeshStandardMaterial({ vertexColors: true });
   installNearCover(ground);
-  assert.match(ground.customProgramCacheKey(), /wf:ground-cover:v11/);
+  assert.match(ground.customProgramCacheKey(), /wf:ground-cover:v12/);
   const far = new THREE.MeshStandardMaterial({ vertexColors: true });
   installFarCover(far);
-  assert.match(far.customProgramCacheKey(), /wf:far-cover:v9/);
+  assert.match(far.customProgramCacheKey(), /wf:far-cover:v10/);
   const rooms = new RoomBuilder();
   rooms.opening([0, 0, 0], [4, 0, 0], [4, 5, 0], [0, 5, 0], { right: [1, 0, 0], inward: [0, 0, -1], width: 4, height: 5, x0: -10, x1: 14, roomHeight: 12, depth: 60 });
   const geo = rooms.geometry();

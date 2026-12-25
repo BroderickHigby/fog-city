@@ -9,6 +9,9 @@
 //
 // A placement: { piece, far, x, y, z, angle, pitch, sx, sy, sz, color: [r, g, b] (linear), r, id }.
 // `angle` turns the piece's +z (out of the wall, or a car's nose) to the world: +z -> (sin a, cos a).
+import { inPresidio } from '../city-air/hip-roof.mjs';
+import { carFree } from '../car-free.mjs';
+import { carLook, CURB_SHARE, OPEN_APART_M, OPEN_END_M, OPEN_GAP_M, OPEN_SHARE, OPEN_SHIFT_M, OPEN_STEP_M, OPEN_STREETS } from '../parked-share.mjs';
 import { BAY, bayHeight, CORNICE, GARAGE, STAIRS, AWNING, SHOP, TILE_ROOF, CAR_TYPES, lin } from './kit.mjs';
 import { cleanRing, inside, rand, roofPlan, ringArea } from '../city-air/roof-detail.mjs';
 import { AIR_TREE_CLASSES } from '../city-air/trees.mjs';
@@ -102,6 +105,9 @@ export const WIDE_TREE_SHARE = Object.freeze({ 'Mission Bay': 0.96, 'South of Ma
 const OWN_TREES = new Set(['The Embarcadero', 'Market St']);
 
 /** Victorian (to 1905), Edwardian (to 1924), the Marina's and the avenues' stucco (to 1950), modern. */
+/** The industrial waterfront east of Illinois Street, from 19th to 23rd Street: Pier 70 and the old power plant. */
+export const inShipyard = (x, z) => z > 3640 && z < 4450 && x > 555 + (z - 3879) * 0.078 && x < 1200;
+
 export function styleOf(b, district) {
   const meta = b.meta ?? {}, use = String(meta.use ?? '').toLowerCase(), year = Number.isFinite(meta.year) ? meta.year : null;
   const residential = use.includes('residential') || use.includes('mixed') || use === '';
@@ -136,6 +142,11 @@ export function parapetTop(b) {
   return b.topY + (plan.tower ? 1.0 + rand(String(b.id), 3) * 0.6 : 0.4 + rand(String(b.id), 3) * 0.7);
 }
 
+/** Chinatown's shops stand side by side under awnings in blue, green and dark red that reach over the sidewalk (photos of Grant Avenue). */
+export const DEEP_AWNING = Object.freeze({ share: 0.86, reachM: 1.95, curbM: 1.3, cloth: [0x24457c, 0x2a6647, 0x7a2222, 0x8a2a20, 0x1f3a66].map(lin) });
+/** How far such an awning is stretched, on a sidewalk this wide: lamp posts and street signs keep `curbM` by the curb. */
+const deepAwning = (sidewalk) => Math.max(1, Math.min(DEEP_AWNING.reachM, sidewalk - DEEP_AWNING.curbM) / AWNING.depth);
+
 /** What stands at street level, by the assessor's use of the parcel: the width of a bay (m) and the share of each piece. */
 export const GROUND_FLOOR = Object.freeze({
   'commercial retail': { bay: 5.4, shop: 0.86, awning: 0.4 },
@@ -145,6 +156,8 @@ export const GROUND_FLOOR = Object.freeze({
   'commercial misc': { bay: 6, shop: 0.5, awning: 0.2 },
   'industrial': { bay: 6.4, shop: 0.08, awning: 0, roller: 0.5 },
 });
+/** Grant Avenue from the Dragon Gate to Broadway (the lamps' stretch, city-lamps/chinatown.js): a shop in every bay whatever the parcel is listed as, flats above, no garages. */
+const SHOP_ROW = Object.freeze({ street: 'Grant Ave', z0: -258, z1: 535, bay: 4.6, shop: 0.95, awning: DEEP_AWNING.share });
 /** Fronts that another module dresses: the food stalls at Taylor and Jefferson stand along this one (wharf-west). */
 const DRESSED_FRONTS = new Set(['201006.0000607']);
 const SHOP_PAINT = [0x24302c, 0x3a2320, 0x20242c, 0x4a4a46, 0x6b5a45, 0x2d3f4a, 0xcfc9bc].map(lin);
@@ -152,8 +165,8 @@ const ROLLERS = [0x8b8d8a, 0x6f7a80, 0x9a8f7c, 0x55605f].map(lin);
 
 /** Shopfronts, or an industrial building's roller doors, along one street face of `len` meters: it had none but the
  * surveyed storefronts, so whole blocks met the sidewalk with a blank wall. Surveyed storefronts keep their place. */
-function groundFloor(b, face, len, at, ground, shops) {
-  const kind = GROUND_FLOOR[String(b.meta?.use ?? '').toLowerCase()];
+function groundFloor(b, face, len, at, ground, shops, deep = 0, row = null) {
+  const kind = row ?? GROUND_FLOOR[String(b.meta?.use ?? '').toLowerCase()];
   if (!kind || len < 5 || DRESSED_FRONTS.has(String(b.id))) return [];
   const out = [], n = Math.max(1, Math.floor((len - 0.8) / kind.bay)), w = (len - 0.8) / n, id = String(b.id);
   const paint = pick(SHOP_PAINT, rand(id, 71));
@@ -169,8 +182,9 @@ function groundFloor(b, face, len, at, ground, shops) {
     const roll = lr(1);
     if (roll < kind.shop) {
       out.push({ piece: 'shopfront', x, y: low - 0.02, z, sx: half * 2 / (SHOP.width + 0.5), sy: Math.min(1.12, (room - 0.35) / (SHOP.height + 0.18)), color: paint });
-      if (lr(2) < kind.awning && room > 4.2) {
-        out.push({ piece: 'awning', x, y: low + 2.62, z, sx: half * 1.9 / AWNING.width, sy: 1, color: pick(CLOTH, rand(id, 72)) });
+      if (lr(2) < (deep ? DEEP_AWNING.share : kind.awning) && room > 4.2) {
+        const color = deep ? pick(DEEP_AWNING.cloth, lr(3)) : pick(CLOTH, rand(id, 72));
+        out.push({ piece: 'awning', x, y: low + 2.62, z, sx: half * 1.9 / AWNING.width, sy: 1, sz: deep || 1, color });
       }
     } else if (roll < kind.shop + (kind.roller ?? 0)) {
       out.push({ piece: 'garage', x, y: low - 0.02, z, sx: 1.15, sy: Math.min(1.2, (room - 0.3) / 2.6), color: pick(ROLLERS, rand(id, 73)) });
@@ -184,6 +198,8 @@ function groundFloor(b, face, len, at, ground, shops) {
 
 // ------------------------------------------------------------------ buildings
 /** Half the wall that each entry takes, with its steps or frame, and the least wall between the two (m). */
+/** A surveyed shop: half its window, and the top of its name board over the sidewalk. */
+const SHOP_HALF = 2.15, SHOP_TOP = 4.1;
 const DOOR_HALF = STAIRS.width / 2 + 0.16, GARAGE_HALF = GARAGE.width / 2 + 0.2, ENTRY_GAP = 0.06;
 /**
  * The entry and the garage of one lot, side by side: [entry, garage, garage width share]. On a narrow lot they
@@ -215,6 +231,8 @@ export function planBuilding(b, ctx) {
   const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cz = pts.reduce((s, p) => s + p[1], 0) / pts.length;
   const district = ctx.district?.(cx, cz) ?? null;
   const style = styleOf(b, district);
+  // The Presidio's Army houses and barracks have plain fronts: a door, no bay windows, no garage in the front wall.
+  const army = style !== 'commercial' && inPresidio(cx, cz);
   const tall = b.topY - b.baseY > 26;
   const units = Number.isFinite(meta.units) ? meta.units : 1;
   // The baked wall colour is not what the wall shader shows (city-air and the facade sets change it),
@@ -235,10 +253,11 @@ export function planBuilding(b, ctx) {
     if (rand(s.id, 2) < 0.7) {
       // Beside the blade sign (0.9 m along the wall on its side): the awning keeps to the door's other side.
       const along = -0.72, w = 2.6 / AWNING.width;
-      P('awning', wx + rx * along, g + 2.75, wz + rz * along, angle, w, 1, 1, pick(CLOTH, rand(s.id, 3)));
+      P('awning', wx + rx * along, g + 2.75, wz + rz * along, angle, w, 1, 1, pick(district === 'Chinatown' ? DEEP_AWNING.cloth : CLOTH, rand(s.id, 3)));
     }
   }
-  if (tall && style !== 'commercial') return out;
+  // Shipyard and power plant sheds have no home's bays, garages or stoops.
+  if (inShipyard(cx, cz) || (tall && style !== 'commercial')) return out;
 
   for (let i = 0; i < pts.length; i++) {
     const a = pts[i], c = pts[(i + 1) % pts.length];
@@ -256,9 +275,17 @@ export function planBuilding(b, ctx) {
     const at = (u, out = 0) => [a[0] + ux * u + nx * out, a[1] + uz * u + nz * out];
     // Cornices run along the whole street face; commercial blocks get one only before 1940.
     const year = Number.isFinite(meta.year) ? meta.year : null;
-    const cornice = style === 'victorian' || style === 'edwardian' || (style === 'commercial' && year !== null && year < 1940 && !tall);
+    // A home's door, stairs, garage or low bay never stands over a shop's window or its name board.
+    const shopsHere = shops.map((s) => [(s.x - a[0]) * ux + (s.z - a[1]) * uz, (s.x - a[0]) * nx + (s.z - a[1]) * nz])
+      .filter(([, out]) => Math.abs(out) < 2.5).map(([u]) => u);
+    const overShop = (u, half) => shopsHere.some((s) => Math.abs(s - u) < half + SHOP_HALF);
+    const cornice = !army && (style === 'victorian' || style === 'edwardian' || (style === 'commercial' && year !== null && year < 1940 && !tall));
+    const row = ctx.groundFloors && !id.endsWith('-tower') && mz > SHOP_ROW.z0 && mz < SHOP_ROW.z1 && ctx.index.edges[street.edge]?.name === SHOP_ROW.street ? SHOP_ROW : null;
+    const chinatown = row !== null || district === 'Chinatown';
+    if (style === 'commercial' || row) {
+      if (ctx.groundFloors && !plain) for (const s of groundFloor(b, i, len, (u, o) => at(u, o), ctx.ground, shops, chinatown ? deepAwning(street.sidewalk) : 0, row)) P(s.piece, s.x, s.y, s.z, angle, s.sx, s.sy, s.sz ?? 1, s.color);
+    }
     if (style === 'commercial') {
-      if (ctx.groundFloors && !plain) for (const s of groundFloor(b, i, len, (u, o) => at(u, o), ctx.ground, shops)) P(s.piece, s.x, s.y, s.z, angle, s.sx, s.sy, 1, s.color);
       if (cornice) for (let u = 0; u < len - 0.5; u += 7.5) {
         const w = Math.min(7.5, len - u), [x, z] = at(u + w / 2, 0);
         if (w < 2.5) continue;
@@ -277,24 +304,28 @@ export function planBuilding(b, ctx) {
       const side = lr(1) < 0.5 ? -1 : 1;
       const garageP = { victorian: 0.4, edwardian: 0.55, marina: 0.92, stucco: 0.72, modern: 0.85 }[style] ?? 0.5;
       // (a "-tower" record stands on its own podium's plan, and the podium's record has the street doors)
-      const atStreet = !plain && !id.endsWith('-tower');
-      const hasGarage = atStreet && H > 5.2 && street.sidewalk > 1.6 && lr(2) < garageP;
+      const atStreet = !plain && !id.endsWith('-tower') && !row;
+      let hasGarage = atStreet && H > 5.2 && street.sidewalk > 1.6 && !army && lr(2) < garageP;
       const marina = style === 'marina';
       // Bay positions along the lot (centres), and the entry beside them.
-      const bayPlan = plain || style === 'modern' ? [] : marina || style === 'stucco'
+      const bayPlan = plain || army || style === 'modern' ? [] : marina || style === 'stucco'
         ? (lr(3) < (marina ? 0.3 : 0.5) ? [uc + side * lw * 0.18] : [])
         : flats ? [uc - lw * 0.27, uc + lw * 0.27] : [uc + side * lw * 0.2];
       let entryU = flats && bayPlan.length === 2 ? uc : bayPlan.length ? uc - side * lw * 0.3 : uc + side * lw * 0.3;
       let garageU = marina || !bayPlan.length ? uc - side * lw * 0.08 : bayPlan[0];
       let wide = flats && marina && lw > 9 ? 1.35 : 1;
       if (hasGarage) [entryU, garageU, wide] = apart(entryU, garageU, wide, u0, lw);
+      if (hasGarage && overShop(garageU, GARAGE.width * wide / 2)) hasGarage = false;
+      // Flats over a shop keep their own door where the lot has a free place beside the window.
+      if (overShop(entryU, DOOR_HALF)) entryU = [u0 + DOOR_HALF + 0.05, u0 + lw - DOOR_HALF - 0.05]
+        .find((u) => !overShop(u, DOOR_HALF) && !(hasGarage && Math.abs(u - garageU) < DOOR_HALF + GARAGE_HALF * wide)) ?? NaN;
       // Entry: stairs up to a raised first floor where the sidewalk has room; else a door at the street.
       const wantRise = style === 'victorian' || style === 'edwardian' ? (hasGarage ? 2.2 + lr(4) * 0.5 : 1.1 + lr(4) * 0.8) : hasGarage ? 0.9 + lr(4) * 0.6 : 0.4 + lr(4) * 0.5;
       const maxRun = Math.max(0, street.sidewalk - 1.4);
       let rise = Math.min(wantRise, maxRun * 0.9);
       if (rise < 0.5) rise = 0;
       const nominal = STAIRS.steps * STAIRS.rise, nominalRun = STAIRS.steps * STAIRS.run;
-      if (atStreet && entryU > DOOR_HALF && entryU < len - DOOR_HALF) {
+      if (atStreet && (!army || k === lots >> 1) && entryU > DOOR_HALF && entryU < len - DOOR_HALF) {
         const [ex, ez] = at(entryU, 0);
         if (rise > 0) {
           const run = Math.min(maxRun, Math.max(rise * 1.1, rise / nominal * nominalRun));
@@ -314,7 +345,7 @@ export function planBuilding(b, ctx) {
       // Bays: from above the garage or the raised entry to just under the cornice.
       const angled = style === 'victorian' ? lr(5) < 0.85 : style === 'edwardian' ? lr(5) < 0.35 : false;
       for (const bu of bayPlan) {
-        const yb = g + (hasGarage ? 2.85 : Math.max(rise + 0.5, 1.6));
+        const yb = g + (overShop(bu, BAY.width / 2) ? SHOP_TOP : row ? 3.9 : hasGarage ? 2.85 : Math.max(rise + 0.5, 1.6));
         const hb = top - 0.35 - yb - (cornice ? 0.5 : 0.1);
         if (hb < 3.5) continue;
         const n = Math.max(1, Math.min(3, Math.round((hb - BAY.base - BAY.cap) / BAY.storey)));
@@ -356,7 +387,9 @@ export function pointGrid(points, cell = 20) {
 
 // Convert once for the linear instance colours shared by the kerb and its far tier.
 const CAR_PAINT = STREET_COLORS.map(hex => lin(parseInt(hex.slice(1), 16)));
-const CAR_SHARE = [30, 14, 22, 7, 6, 21]; // sedan, hatch, suv, pickup, van, wagon
+const CAR_SHARE = [36, 14, 22, 7, 3.5, 21]; // sedan, hatch, suv, pickup, van, wagon
+/** At most one van in this many places of a row. */
+const VAN_EVERY = 12;
 function weighted(list, w, r) {
   const total = w.reduce((s, v) => s + v, 0);
   let t = r * total;
@@ -405,7 +438,7 @@ export const bothKerbsReserved = edge => reserved.has(edge.id);
 
 /** Which kerb sides of an edge may hold parked cars, and how full they are. */
 export function kerbSides(e, rules) {
-  if (bothKerbsReserved(e) || !['residential', 'collector', 'arterial', 'other'].includes(e.kind) || !(e.widthM >= 8.5)) return [];
+  if (bothKerbsReserved(e) || carFree(e) || !['residential', 'collector', 'arterial', 'other'].includes(e.kind) || !(e.widthM >= 8.5)) return [];
   const lanes = Math.max(1, e.lanes ?? (e.oneway ? 1 : 2));
   const spare = e.widthM - lanes * 3.15;
   const sides = spare >= 3.6 ? ['R', 'L'] : spare >= 1.9 ? ['R'] : [];
@@ -423,7 +456,9 @@ export function kerbSides(e, rules) {
  * Parked cars and street-tree infill for the part of the road graph inside a box [x0, z0, x1, z1].
  * ctx: { roads, rules (Map 'edge/side' -> Set of kinds), degree (Map node -> edges), ground,
  * hydrants, noPark, garages, trees (pointGrids), occupied(x, z), district(x, z), buildings: [{pts, box}],
- * water(x, z), skipTrees(x, z) }. `buildings` are the footprints the city draws (box: [x0, x1, z0, z1]):
+ * water(x, z), skipTrees(x, z), looks(x, z, reach) (the looks of the mapped cars there, a Set),
+ * level (0 to 1: the part of the rows that stands; the game passes parkedLevel(), none today),
+ * packed (tests: the full rows of before parked-share.mjs, the hardest case for stops and for the rules below) }. `buildings` are the footprints the city draws (box: [x0, x1, z0, z1]):
  * every one that reaches the planned box, the neighbouring tiles' too. `water` is the ground's water mask.
  */
 // A kerb car belongs to its own street's parking lane. Where its street meets or runs beside another
@@ -603,12 +638,53 @@ export function insideAnotherRoad(index, own, x, z, limit = KERB_INTRUDE_M) {
   return false;
 }
 
+// Nor in the lanes of a divided street where it goes straight over a crossing. Each carriageway has a line of its own, and at a crossing
+// that line swings over to the one node on the median and back again: the lanes themselves go straight on. The first car of the cross
+// street's row, or the last of the street's own row where its line swings in, stood in the middle of them (Van Ness Ave at Broadway,
+// Geary Blvd, Dolores St, Lombard St: 212 cars in the whole city, 2026-12-25). No car is planned whose middle or either end is more than
+// KERB_INTRUDE_M inside those lanes.
+const THROUGH_BEND = 0.5; // (rad: a carriageway that turns more than this at the crossing does not go straight over it)
+const throughCache = new WeakMap();
+/** The lanes of the city's divided streets over their crossings, from the last bend before one to the first after it: an index like roadIndex. */
+export function throughLanes(roads) {
+  let index = throughCache.get(roads);
+  if (index) return index;
+  const median = medianEdges(roads), into = new Map(), edges = [], way = ([ax, az], [bx, bz]) => Math.atan2(bx - ax, bz - az);
+  const turn = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  for (const e of roads.edges ?? []) if (median.has(e.id) && e.points?.length > 2) into.set(e.b, [...(into.get(e.b) ?? []), e]);
+  for (const e of roads.edges ?? []) if (median.has(e.id) && e.points?.length > 2) for (const from of into.get(e.a) ?? []) {
+    const points = [from.points.at(-2), e.points[1]], over = way(...points);
+    if (from.name !== e.name || from.a === e.b || turn(way(from.points.at(-3), points[0]), over) > THROUGH_BEND || turn(way(points[1], e.points[2]), over) > THROUGH_BEND) continue;
+    edges.push({ points, widthM: Math.min(from.widthM, e.widthM) });
+  }
+  index = roadIndex({ edges });
+  throughCache.set(roads, index);
+  return index;
+}
+
 // Nor on the inside of a bend in its own street. A car is placed off the one piece of the street's line
 // its middle is on; where the line turns sharply (Avila St's last 17 m swing 43 degrees to meet the
 // Marina Blvd junction) the car at the turn's inside stood at the old angle across the next piece's travel
 // lane, a metre from its centre line, and Ride Along's driver met it end on. No car is planned whose middle
 // or either end is more than KERB_BEND_M nearer its street's line than the kerb row is.
 export const KERB_BEND_M = 0.5;
+// And none beside the bend itself: a driver cuts the inside of a sharp one by half a metre, and Ride Along's brushed a
+// car whose tail stood at that same bend of Avila St (2026-12-24). No car's end is within KERB_CUT_M of it.
+export const KERB_CUT_M = 6;
+const SHARP = Math.sin(38 * Math.PI / 180);
+/** Where a street's line turns by more than 38 degrees: [{ s (m along), side: 'R' | 'L' (the inside) }]. */
+export function sharpBends(pts) {
+  const out = [];
+  let s = 0;
+  for (let i = 1; i + 1 < pts.length; i++) {
+    const ax = pts[i][0] - pts[i - 1][0], az = pts[i][1] - pts[i - 1][1], bx = pts[i + 1][0] - pts[i][0], bz = pts[i + 1][1] - pts[i][1];
+    const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
+    s += la;
+    const turn = (ax * bz - az * bx) / (la * lb || 1);
+    if (Math.abs(turn) > SHARP || ax * bx + az * bz < 0) out.push({ s, side: turn > 0 ? 'R' : 'L' });
+  }
+  return out;
+}
 /** The distance from a point to a polyline [[x, z], ...]. */
 export function lineDistance(pts, x, z) {
   let best = Infinity;
@@ -621,10 +697,10 @@ export function lineDistance(pts, x, z) {
 }
 
 export function planKerb(box, ctx) {
-  const [bx0, bz0, bx1, bz1] = box, cars = [], trees = [];
+  const [bx0, bz0, bx1, bz1] = box, cars = [], trees = [], level = ctx.level ?? 1;
   const inBox = (x, z) => x >= bx0 && x < bx1 && z >= bz0 && z < bz1;
   const nodes = ctx.nodes ?? new Map();
-  const index = sharedRoadIndex(ctx.roads), junctions = junctionNodes(ctx.roads);
+  const index = sharedRoadIndex(ctx.roads), junctions = junctionNodes(ctx.roads), through = throughLanes(ctx.roads);
   const clearTreeSite = ctx.clearTreeSite ?? createTreeClearance(ctx.roads, ctx.markings, ctx.ground);
   const walls = ctx.buildings?.length ? buildingGrid(ctx.buildings) : null;
   for (let ei = 0; ei < ctx.roads.edges.length; ei++) {
@@ -648,34 +724,52 @@ export function planKerb(box, ctx) {
       }
       return null;
     };
-    const taper = narrowingEnds(ctx.roads).get(e.id);
-    for (const { side, fill } of kerbSides(e, ctx.rules)) {
+    const taper = narrowingEnds(ctx.roads).get(e.id), bends = sharpBends(pts);
+    for (const { side, fill } of level > 0 ? kerbSides(e, ctx.rules) : []) {
       if (side === 'L' && medianEdges(ctx.roads).has(e.id)) continue;
+      // (nor beside the median where the two halves of the boulevard come together and that list ends)
+      if (side === 'L' && e.oneway && !ctx.packed && OPEN_STREETS.has(e.name)) continue;
       const dir = side === 'R' ? 1 : -1, seed = String(e.id) + side;
-      let s = startGap + rand(seed, 1) * 3, slot = 0;
+      const open = !ctx.packed && OPEN_STREETS.has(e.name);
+      // (some stretches of four places are fuller and some nearly empty: a real row has gaps, not a pattern)
+      const share = (slot) => ctx.packed ? fill : open ? OPEN_SHARE * level : level * fill * CURB_SHARE * (0.4 + 1.2 * rand(seed + '|' + (slot >> 2), 7));
+      let s = startGap + rand(seed, 1) * 3, slot = 0, vanSlot = -VAN_EVERY, last = null, before = null;
       while (s < total - endGap) {
         const key = seed + ':' + slot++;
-        const type = weighted(CAR_TYPES, CAR_SHARE, rand(key, 1));
+        // (never the look of the car before it or of a mapped car beside it, and no two long vans close together)
+        const here = at(Math.min(s + 2.4, total)), beside = here && ctx.looks?.(here.x - here.tz * e.widthM / 2 * dir, here.z + here.tx * e.widthM / 2 * dir);
+        let free = CAR_TYPES.filter((t) => carLook(t.id) !== last && !beside?.has(carLook(t.id)) && (t.id !== 'van' || slot - vanSlot >= VAN_EVERY));
+        // (beside a full lot every look can be taken)
+        if (!free.length) free = CAR_TYPES.filter((t) => t.id !== 'van' && carLook(t.id) !== last);
+        const type = weighted(free, free.map((t) => CAR_SHARE[CAR_TYPES.indexOf(t)]), rand(key, 1));
         const L = type.L * (0.96 + rand(key, 2) * 0.08), half = L / 2;
-        const mid = s + half;
+        const mid = (open ? startGap + (slot - 1) * OPEN_STEP_M + rand(key, 3) * OPEN_SHIFT_M : s) + half;
         if (mid + half > total - endGap) break;
-        s += L + 0.7 + rand(key, 3) * 1.8;
-        if (rand(key, 4) > fill) continue;
+        s += open ? OPEN_STEP_M : L + 0.7 + rand(key, 3) * 1.8;
+        if (rand(key, 4) > share(slot)) continue;
         const p = at(mid);
         if (!p) break;
+        if (bends.some((b) => b.side === side && Math.abs(b.s - mid) < half + KERB_CUT_M)) continue;
         const off = (e.widthM / 2 - type.W / 2 - 0.3) * dir;
         if (taper) {
           const fromA = mid - half, fromB = total - mid - half, inner = e.widthM / 2 - type.W - 0.3;
           if ((fromA < KERB_TAPER_M && taper['a' + side] > inner) || (fromB < KERB_TAPER_M && taper['b' + side] > inner)) continue;
         }
         const x = p.x - p.tz * off, z = p.z + p.tx * off;
-        if (!inBox(x, z)) continue;
+        const fx = e.oneway || dir > 0 ? p.tx : -p.tx, fz = e.oneway || dir > 0 ? p.tz : -p.tz, reach = half * 0.9;
+        const inLanes = (lanes, own) => insideAnotherRoad(lanes, own, x, z) || insideAnotherRoad(lanes, own, x + fx * reach, z + fz * reach) || insideAnotherRoad(lanes, own, x - fx * reach, z - fz * reach);
+        // (asked before the tile's box: two tiles must plan a row over their border alike)
+        if (inLanes(through, -1)) continue;
+        // (round a corner the inside of the row is shorter than the street)
+        const near = open && before && Math.hypot(x - before.x, z - before.z) < OPEN_GAP_M + half + before.half;
+        before = { x, z, half };
+        if (near) continue;
+        // (a car of the next tile still counts for the looks and the vans of this row)
+        if (!inBox(x, z)) { last = carLook(type.id); if (last === 'van') vanSlot = slot; continue; }
         if (ctx.hydrants?.near(x, z, half + 2.2) || ctx.garages?.near(x, z, half + 0.2) || ctx.noPark?.near(x, z, half + 4)) continue;
-        if (ctx.occupied?.(x, z)) continue;
+        if (open && (ctx.looks?.(x, z, OPEN_APART_M).size || mid - half < OPEN_END_M || total - mid - half < OPEN_END_M)) continue;
         if (nearPostcardCamera(x, z, half, ctx.ground, ctx.cameras)) continue;
-        const fx = e.oneway || dir > 0 ? p.tx : -p.tx, fz = e.oneway || dir > 0 ? p.tz : -p.tz;
-        const reach = half * 0.9;
-        if (junctions.near(x, z, KERB_NODE_M) || insideAnotherRoad(index, ei, x, z) || insideAnotherRoad(index, ei, x + fx * reach, z + fz * reach) || insideAnotherRoad(index, ei, x - fx * reach, z - fz * reach)) continue;
+        if (junctions.near(x, z, KERB_NODE_M) || inLanes(index, ei)) continue;
         if (pts.length > 2) {
           const least = Math.abs(off) - KERB_BEND_M;
           if (lineDistance(pts, x, z) < least || lineDistance(pts, x + fx * half, z + fz * half) < least || lineDistance(pts, x - fx * half, z - fz * half) < least) continue;
@@ -689,6 +783,10 @@ export function planKerb(box, ctx) {
         const k = half * 0.8;
         const yf = ctx.ground(x + fx * k, z + fz * k), yb = ctx.ground(x - fx * k, z - fz * k);
         if (!Number.isFinite(yf) || !Number.isFinite(yb) || Math.abs(yf - yb) > L * 0.4) continue;
+        last = carLook(type.id);
+        if (last === 'van') vanSlot = slot;
+        // (last, so a mapped car that was pushed away or back does not change the rest of the row)
+        if (ctx.occupied?.(x, z)) continue;
         const color = CAR_PAINT[Math.floor(rand(key, 5) * CAR_PAINT.length)];
         cars.push({ piece: 'car-' + type.id, far: 'carfar-' + type.id, patch: 'carpatch-' + type.id, type: type.id, x, y: (yf + yb) / 2 + 0.005, z, angle: Math.atan2(fx, fz),
           pitch: -Math.atan2(yf - yb, 2 * k), sx: L / type.L, sy: 1, sz: L / type.L, color, id: key, r: type.W / 2, half });

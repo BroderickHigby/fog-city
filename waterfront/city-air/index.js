@@ -8,6 +8,7 @@
 // NEAR_ITEMS_M of the camera (a draw range, no second draw). Parcels a landmark or a fitted
 // front replaces are collapsed, as the streamer collapses their shells.
 import * as THREE from 'three';
+import { parcelWall } from '../../src/render/building-character.ts';
 import { buildRoofsSteps, RoofBuffers } from './roof-detail.mjs';
 import { installCityAir, installFarAir } from './shaders.js';
 import { AIR_TREE_CLASSES, airTrees } from './trees.mjs';
@@ -35,6 +36,12 @@ function collapsed(index, first, count) {
   const v = index.getX(first);
   for (let i = first + 1; i < first + count; i++) if (index.getX(i) !== v) return false;
   return true;
+}
+
+/** The middle of a footprint's box, as building-character.ts takes it. */
+function middle(ring) {
+  const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
+  return { x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2 };
 }
 
 export function createCityAir(shared) {
@@ -74,11 +81,13 @@ export function createCityAir(shared) {
       const index = geometry.getIndex();
       const ids = new Set();
       for (const [id, first, count] of ranges) if (typeof id === 'string' && !collapsed(index, first, count)) ids.add(id);
+      const spans = new Map(ranges.map((r) => [r[0], r]));
+      const wallOf = (b) => parcelWall(geometry, b.id, spans.get(b.id)[1], spans.get(b.id)[2], { ...middle(b.footprint), height: b.topY - b.baseY });
       const list = [];
       for (const id of ids) { const r = records.get(id); if (r) list.push(r); }
       if (!list.length) return;
       const hiddenBefore = hidden.size;
-      const { base, near, ranges: parcels } = yield* buildRoofsSteps(list, (id) => hidden.has(id));
+      const { base, near, ranges: parcels } = yield* buildRoofsSteps(list, (id) => hidden.has(id), 6, wallOf);
       yield;
       if (!base.idx.length && !near.idx.length) return;
       const g = concat(base, near ?? new RoofBuffers());
