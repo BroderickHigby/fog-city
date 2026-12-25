@@ -19,14 +19,14 @@ export const FRAME = [['main.js', 'frame'], ['main.js', 'step'], ['main.js', 'vi
 /** What a statement is about: the function it calls, or the first name that it makes. */
 function title(node, code) {
   let made = '';
-  if (/^(If|While|For|Try|Block)/.test(node.type)) return code.slice(node.start, node.start + 60).replace(/\s+/g, ' ');
+  if (/^(If|While|For|Try|Block)/.test(node.type)) return code.slice(node.start, Math.min(node.end, node.start + 60)).replace(/\s+/g, ' ');
   if (node.type === 'VariableDeclaration') {
     const [first] = node.declarations;
     made = first.id.type === 'Identifier' ? first.id.name : code.slice(first.id.start, first.id.end).replace(/\s+/g, ' ').slice(0, 24);
     node = first.init ?? first;
   } else if (node.type === 'ExpressionStatement') node = node.expression;
   while (['AwaitExpression', 'YieldExpression', 'ChainExpression'].includes(node?.type)) node = node.argument ?? node.expression;
-  if (node?.type === 'AssignmentExpression') made ||= code.slice(node.start, node.start + 40).replace(/\s+/g, ' ');
+  if (node?.type === 'AssignmentExpression') made ||= code.slice(node.start, Math.min(node.end, node.start + 40)).replace(/\s+/g, ' ');
   const calls = node?.type === 'CallExpression' ? code.slice(node.callee.start, node.callee.end).replace(/\s+/g, ' ').slice(-32) : '';
   return calls || made || node?.type || '?';
 }
