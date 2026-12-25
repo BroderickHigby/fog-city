@@ -16,6 +16,7 @@ import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { MARINA_WALK_WIDTH, curbGeometry, withEndRamps } from './curbs.mjs';
 import { bankCurb, finishFerryCurb, footCurb } from './street-fixes/forecourt.mjs';
 import { createHydrantSpot } from './street-fixes/hydrant-spots.mjs';
+import { createSidewalkBacks, openGround } from './street-fixes/sidewalk-back.mjs';
 import { createNeighborhoodCurbs } from './neighborhood-curbs.mjs';
 
 import { sidewalkFinish } from './city-surfaces/neighborhoods.mjs';
@@ -24,7 +25,7 @@ import { passCullFor } from '../src/render/pass-cull.ts';
 import { createLampModels } from './street-lamp-models.js';
 import { installSidewalkAge } from './city/street-age.mjs';
 import { createCurbPaint } from './curb-paint.mjs';
-import { dressParkWalks } from './ggp-ground/kerbs.js';
+import { dressParkWalks, inGoldenGatePark, inPanhandle } from './ggp-ground/kerbs.js';
 
 export function createCurbView(scene, route, routeCurbs, world, roads, markings, forecourtStrips = [], { aged = false } = {}) {
   const ferry = new Set(forecourtStrips);
@@ -39,7 +40,10 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
   stone.side = T.DoubleSide;
   const curbZone = aged ? createCurbPaint(roads, markings) : null;
   if (aged) installSidewalkAge(stone);
+  const backs = createSidewalkBacks(world, openGround(roads, (x, z) => inGoldenGatePark(x, z) || inPanhandle(x, z)));
   function add(geometry, segments) {
+    const back = backs.add(segments);
+    let index = 0;
     const { positions, indices } = geometry;
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.BufferAttribute(positions, 3));
@@ -48,6 +52,7 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
     const zones = curbZone && new Float32Array(segments.length * 24);
     let vertex = 0;
     for (const segment of segments) {
+      const behind = back.backs[index++];
       const finish=isHowardMedianPaving(segment) ? -4 :
         segment.width===MARINA_WALK_WIDTH ? -3 : sidewalkFinish(names.get(segment.edge),segment.a.x,segment.a.z);
       for (const point of [segment.a, segment.b]) {
@@ -59,7 +64,7 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
           part[vertex] = face === 2 || face === 3 ? finish : 3;
         }
         if (ferry.has(segment)) finishFerryCurb(positions, slab, part, vertex - 6);
-        else { footCurb(positions, slab, vertex - 6); bankCurb(positions, slab, part, vertex - 6); }
+        else { footCurb(positions, slab, vertex - 6); bankCurb(positions, slab, part, vertex - 6, point === segment.a ? behind.a : behind.b); }
       }
     }
     g.setAttribute('slab', new T.BufferAttribute(slab, 2));
@@ -70,6 +75,7 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
     const mesh = new T.Mesh(g, stone);
     mesh.receiveShadow = true;
     scene.add(mesh);
+    mesh.userData.sidewalkBack = back.handle;
     dressParkWalks(mesh, segments); // Golden Gate Park: walks, kerbs and verges over the strips (ggp-ground/kerbs.js)
     return mesh;
   }
@@ -84,11 +90,16 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
     onRemove(chunk, mesh) {
       if (mesh) {
         scene.remove(mesh);
+        backs.remove(mesh.userData.sidewalkBack);
         mesh.geometry.dispose();
       }
     },
   });
-  return { ...routeCurbs, contact: stream.contactWith(routeCurbs.contact), stream, setWet:stone.userData.setWet, updateWet:stone.userData.step };
+  return { ...routeCurbs, contact: stream.contactWith(routeCurbs.contact), stream, backTop: backs.height,
+    /** The drawn paving for a tree's square of soil: not on the Ferry forecourt or in a park, which have their own ground. */
+    pavingAt(x, z) { const at = inGoldenGatePark(x, z) || inPanhandle(x, z) ? null : backs.paving(x, z); return at && !ferry.has(at.seg) ? at : null; },
+    get strips() { return backs.count; },
+    setWet:stone.userData.setWet, updateWet:stone.userData.step };
 }
 function radial() {
   const canvas = document.createElement('canvas');

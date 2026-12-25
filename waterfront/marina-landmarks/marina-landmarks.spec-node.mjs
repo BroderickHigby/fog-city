@@ -20,7 +20,7 @@ import { pointInRing } from './geometry.js';
 import { lotStalls, vaultHeight } from './grocery.js';
 import { SHORE_HINGE, FLOAT_LANDING, FUEL_FLOAT } from './fuel-dock.js';
 import { rectFrame } from './parts.js';
-import { pierDeckTop } from './fort-mason.js';
+import { pierDeckTop } from './fort-mason-yard.mjs';
 import { wallRuns, missingGangways, deckDistance } from './harbor-additions.js';
 import { createMarinaLandmarks, REPLACED_BUILDINGS, BUDGET, parkedCars, SITES } from './index.js';
 import { lotTier } from './cars.js';
