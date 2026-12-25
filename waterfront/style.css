@@ -732,6 +732,8 @@ body.playing #perf { top: 97px; }
   display: flex; flex-direction: column; max-height: calc(100% - 92px); box-sizing: border-box;
 }
 #race-card[hidden] { display: none; }
+/* (the offer says how to start: the button's own first-time hint stands in the same corner, so it waits) */
+body:has(#race-card:not([hidden])) #race-start-hint { display: none; }
 /* (a long result scrolls inside the card, so its buttons are always on the screen) */
 #race-card-lines { flex: 0 1 auto; min-height: 0; overflow-y: auto; pointer-events: auto; }
 #race-card small { display: block; color: #ff7cbf; font-size: 11px; letter-spacing: .14em; font-weight: 700; }

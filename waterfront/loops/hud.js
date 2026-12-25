@@ -101,6 +101,9 @@ const CSS = `
 }
 /* The calm screen of a fare on a computer: the place name and the shift total are gone, the rider's words take their place. */
 @media (pointer:fine){#loops-hud.calm .loops-col[data-slot=left]{top:18px}}
+/* Dax's race offer stands at the top right, a finish note at the top: the cards there wait while one is up. */
+body:has(#race-card:not([hidden])) #loops-hud .loops-col[data-slot=right]{visibility:hidden}
+@media (pointer:coarse){body:has(#sticky-finish-note) #loops-hud .loops-col{visibility:hidden}}
 /* A narrow desktop window: the race caption (top middle, up to 520 px wide) reaches over the left column. */
 @media (pointer:fine) and (max-width:1150px){
   body:has(#race-caption:not([hidden])) #loops-hud .loops-col[data-slot=left]{visibility:hidden}

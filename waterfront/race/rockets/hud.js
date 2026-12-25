@@ -1,6 +1,8 @@
 // The rocket HUD: three rocket pips and a reload bar beside the boost pips, and the key to press.
 // Its own element and small style sheet (as hud-boost.js). The touch button is in index.html
 // (data-key="rocket", main.js shows it in a race).
+import { hintDevice } from '../nos-hint-view.js';
+
 const CSS = `
 #race-rockets { position: absolute; right: 196px; bottom: 24px; display: flex; align-items: center; gap: 7px; padding: 4px 9px 4px 7px;
   border-radius: 5px; background: rgba(15, 26, 29, .72); pointer-events: none; font: 700 12px/1 'Avenir Next', 'Helvetica Neue', sans-serif;
@@ -40,12 +42,15 @@ export function createRocketHud({ parent = globalThis.document?.body } = {}) {
   const button = doc.querySelector('#touch [data-key="rocket"]');
   let buttonPips = [];
   if (button) { button.textContent = 'Rocket'; buttonPips = [0, 1, 2].map(() => button.appendChild(doc.createElement('i'))); }
-  let shown = false, last = '';
+  const cap = el.querySelector('kbd');
+  let shown = false, last = '', looks = 0;
   return {
     show(on) { if (on !== shown) { shown = on; el.hidden = !on; } },
     /** h: launcherHud(); racing: the race is on. */
     update(h, racing) {
       if (!shown) return;
+      // (the button in the player's hands: Y on a controller, X at the keys; asked for every two seconds or so)
+      if (looks++ % 120 === 0) { const name = hintDevice() === 'pad' ? 'Y' : 'X'; if (cap.textContent !== name) cap.textContent = name; }
       const key = h.rounds + ':' + Math.round(h.reload * 20) + ':' + racing;
       if (key === last) return;
       last = key;
