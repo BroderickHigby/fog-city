@@ -36,6 +36,7 @@ export const MINUTES: Readonly<Record<string, number>> = {
   "waterfront-fare.spec.ts": 4,
   "waterfront-first-race.spec.ts": 6,
   "waterfront-floor.spec.ts": 0.1,
+  "waterfront-guns.spec.ts": 6,
   "waterfront-junctions.spec.ts": 3,
   "waterfront-loops-cards.spec.ts": 1,
   "waterfront-map-jump.spec.ts": 2,
