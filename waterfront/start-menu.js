@@ -88,7 +88,7 @@ export function fillControlGuide(container, raceTune, guns = false) {
       ['Drive a nearby car','E'],
     ],
     Guns: guns && [
-      ['Pull a gun','1 / 2 / 3'], ['Aim','Mouse'], ['Shoot','Click / X'], ['Put it away','Same number'],
+      ['Pull a gun','1 / 2 / 3'], ['Aim','Mouse'], ['Shoot','Click / X'], ['Change the shot','Z / wheel'], ['Put it away','Same number'],
     ],
     'Camera & sound': [
       ['Look around','Drag'], ['Look back','Hold Q'], ['Change camera','C'],
@@ -99,7 +99,7 @@ export function fillControlGuide(container, raceTune, guns = false) {
       ['Drift','B + steer'], ['Get out, or in','Y'], ['Find a fare','X'], ['Sound horn','R3'],
       ['Return to route','D-pad ↑'], ['Start a race','View'], ['Fire a rocket in a race','Y'], ['Jump on foot','A'], ['Run on foot','R3'],
       ['Look around','Right stick'], ['Look back','Hold L3'],
-      ...(guns ? [['Pull or change a gun','D-pad ← / →'], ['Put it away','D-pad ↓'], ['Shoot','RT on foot / LB in the car']] : []),
+      ...(guns ? [['Pull or change a gun','D-pad ← / →'], ['Put it away','D-pad ↓'], ['Shoot','RT on foot / LB in the car'], ['Change the shot','D-pad ↑ with the ray gun']] : []),
     ],
     'Controller menu': [
       ['Open menu','Start'], ['Move focus','D-pad'], ['Choose','A'], ['Close','B'],

@@ -45,6 +45,6 @@ test('the robot reads the buttons of the game\'s own help screen, in the street 
   for (const [raceTune, guns] of [[false, false], [false, true], [true, false], [true, true]]) {
     const { Controller: rows } = await helpScreen(raceTune, guns);
     // (without guns the rows about them are not there)
-    assert.equal(rowsWrong(rows, KNOWN[raceTune ? 'race' : 'street'].filter((action) => guns || !/gun|Shoot|Put it away/.test(action))), '');
+    assert.equal(rowsWrong(rows, KNOWN[raceTune ? 'race' : 'street'].filter((action) => guns || !/gun|[Ss]ho[ot]|Put it away/.test(action))), '');
   }
 });

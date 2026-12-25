@@ -249,6 +249,7 @@ export const scenario = {
       const hands = keyHands(s), key = (gun) => String(GUNS.find((g) => g.id === gun)?.key ?? '');
       await gunButtons(s, {
         pull: GUNS.map((g) => ({ name: String(g.key), gun: g.id, press: () => tapKey(s, String(g.key)) })),
+        kinds: [{ name: 'Z', press: () => tapKey(s, 'z') }],
         shoot: [{ name: 'X', hold: hands.carFire }, { name: 'Click', foot: true, hold: hands.footFire }],
         aim: { name: 'the mouse', move: () => hands.aim({ turn: .3, tilt: 0 }) },
         away: { name: 'the same number', press: (gun) => tapKey(s, key(gun)) },

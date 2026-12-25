@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAim } from '../../../../../waterfront/robot-uprising/aim.js';
-import { finger, mark, mouseMoves, scenarios, stickFor, toRobot } from './guns.mjs';
+import { finger, fromSeat, mark, mouseMoves, scenarios, stickFor, toRobot } from './guns.mjs';
 
 const near = (a, b, by = 1e-6) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`);
 /** The game's own sight, on a page of nothing: `send(type, event)` is what the browser would tell it. */
@@ -18,6 +18,14 @@ test('the way to a robot: right is more, up is more, and never the long way roun
   near(toRobot(eye, { yaw: 0, pitch: 0 }, { x: 10, y: .5, z: -10 }).turn, Math.PI / 4);
   near(toRobot(eye, { yaw: 3, pitch: 0 }, { x: Math.sin(-3) * 5, y: .5, z: -Math.cos(-3) * 5 }).turn, 2 * Math.PI - 6);
   assert.ok(toRobot(eye, { yaw: 0, pitch: 0 }, { x: 0, y: 3, z: -10 }).tilt > 0);
+});
+
+test('from the driver\'s seat the sight turns from the car\'s own heading, also to a robot behind it', () => {
+  const car = { x: 100, z: 50, heading: Math.PI / 2 };
+  near(fromSeat(car, { yaw: 0, pitch: 0 }, { x: 120, z: 50 }).turn, 0);
+  near(fromSeat(car, { yaw: 0, pitch: 0 }, { x: 100, z: 60 }).turn, Math.PI / 2);
+  near(fromSeat(car, { yaw: Math.PI / 2, pitch: 0 }, { x: 100, z: 60 }).turn, 0);
+  near(Math.abs(fromSeat(car, { yaw: 0, pitch: 0 }, { x: 90, z: 50 }).turn), Math.PI);
 });
 
 test('the mouse brings the game\'s own sight onto the robot, in moves that the game takes whole', () => {

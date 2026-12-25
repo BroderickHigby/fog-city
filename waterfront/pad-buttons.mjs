@@ -3,7 +3,8 @@
 //   in the car: X calls a rider, the left bumper fires the gun (in a race it boosts too), the right bumper drifts like B,
 //   a click of the right stick is the horn, Y gets out, also while the car moves; in a race Y is the rocket.
 //   on foot: A jumps, Y gets in, a click of the right stick runs, the right trigger fires.
-//   the D-pad: left and right pull the gun and change it, down puts it away, up puts the car back.
+//   the D-pad: left and right pull the gun and change it, down puts it away, up puts the car back; with the ray gun out up
+//   changes the kind of shot.
 // start-menu.js shows the whole list to the player; key-names.mjs has the names that the labels on the screen use.
 // Pure: no DOM, no clock. `pad`: a Gamepad in the standard mapping, or null.
 
@@ -25,6 +26,12 @@ export const drivesOn = (speed = 0, gas = 0) => Math.abs(speed) > 6.7 || gas > .
  * off the gas, so that a boost never starts a thing; close: B, always; taken: the press does nothing else (else it boosts or drifts).
  */
 export const cardPad = ({ a = false, b = false, driving = false }) => ({ start: a && !b && !driving, close: b, taken: (a || b) && !driving });
+
+/**
+ * What the D-pad's up does now: 'shot' (the next kind of shot of the gun in hand) or 'reset' (the car goes back on the route).
+ * kinds: the gun in hand has more than one kind of shot; asked: the screen says "Press D-pad ↑ to reset", and means it.
+ */
+export const padUp = ({ kinds = false, asked = false } = {}) => kinds && !asked ? 'shot' : 'reset';
 
 /** Under this speed (m/s, 3 mph) a race lets the player out beside a car that can be taken; faster than that Y is the rocket. */
 export const RACE_DOOR = 1.35;

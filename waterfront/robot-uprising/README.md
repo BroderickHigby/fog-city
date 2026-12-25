@@ -12,7 +12,8 @@ count goes up. At no health "They got you" shows the count and the best, and eve
 
 **Ray gun.** The owner's own model. Hold click or X: six rounds a second, each a separate blue dash that is gone before
 the next one, never a beam. The sixth hit breaks a fresh robot. The trigger stays down from one robot to the next. A round
-hurts the robot it was shot at and no other, whoever crosses its way. `Z`, the wheel or D-pad up changes the shot: fast
+hurts the robot it was shot at and no other, whoever crosses its way. `Z`, the wheel or D-pad up changes the shot (D-pad up
+puts the car back only when the screen asks for that, or with no ray gun out: `pad-buttons.mjs` `padUp`): fast
 rounds, one heavy charged round, a spread. Shots drain the drum; it charges by itself, and packs that float about the city
 (`packs.mjs`) fill it. Parts come off a robot as it is hit; the last hit throws the rest.
 

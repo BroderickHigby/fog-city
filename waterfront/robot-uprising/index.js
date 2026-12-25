@@ -14,6 +14,7 @@ import { createGuns } from './gun-models.js';
 import { createGunHud } from './hud.js';
 import { createPoser, gunPose, holdLong, lowHand } from './pose.js';
 import { createUprisingSound } from './sound.mjs';
+import { padUp } from '../pad-buttons.mjs';
 export { createCrowdRobots } from './crowd-robots.js';
 
 const BEST = 'fogcity-robots-best', PULLED = 'fogcity-gun-pulled', RAISED = 'fogcity-gun-raised', AWAY = 'fogcity-gun-away', UP = new Vector3(0, 1, 0);
@@ -208,7 +209,7 @@ export function createGunplay(o) {
     // (a controller that is connected counts from the start; a key of ours gives the words back to the keyboard until it is used)
     if (!p) padSeen = false; else if (!hadPad || p.buttons.some((x) => x.pressed) || Math.abs(p.axes[0]) > .3) padSeen = true;
     hadPad = Boolean(p);
-    if (gun && up) turnKind();
+    if (up && gun?.shots && padUp({ kinds: true, asked: o.resetAsked?.() }) === 'shot') turnKind();
     if (gun && away) toggle(gun);
     else if (left || right) { if (gun) pull(GUNS[(GUNS.indexOf(gun) + (right ? 1 : GUNS.length - 1)) % GUNS.length]); else if (o.allowed()) toggle(last); }
   }
@@ -384,6 +385,8 @@ export function createGunplay(o) {
     /** The player is on the ground: no key moves him until he stands. */
     get down() { return Boolean(state.fall); },
     get armed() { return Boolean(gun); },
+    /** The gun in hand has more than one kind of shot. */
+    get kinds() { return Boolean(gun?.shots); },
     /** A gun hangs in the player's hand. */
     get low() { return low; },
     get active() { return Boolean(gun) || state.robots.size > 0; },

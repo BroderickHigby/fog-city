@@ -2,7 +2,7 @@
 // The controller's buttons as the owner asked for them on 2026-12-25 (GitHub issue 518).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PAD, RACE_DOOR, cardPad, drivesOn, padBoost, padDrift, padHorn, padY } from './pad-buttons.mjs';
+import { PAD, RACE_DOOR, cardPad, drivesOn, padBoost, padDrift, padHorn, padUp, padY } from './pad-buttons.mjs';
 
 const pad = (...held) => ({ axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: held.includes(i), value: Number(held.includes(i)) })) });
 
@@ -63,4 +63,11 @@ test('in a race Y is the rocket, and the door only for a car at rest beside one 
   assert.equal(padY({ locked: true, rockets: true, canLeave: true, speed: RACE_DOOR + 1 }), 'rocket');
   assert.equal(padY({ locked: true, rockets: true, canLeave: true, speed: 0 }), 'door');
   assert.equal(padY({ locked: true, speed: 0 }), 'locked', 'no rockets in this race: the notice says why nobody gets out');
+});
+
+test('up on the D-pad puts the car back; with the ray gun out it changes the shot, until the screen asks for the reset', () => {
+  assert.equal(padUp(), 'reset');
+  assert.equal(padUp({ kinds: true }), 'shot');
+  assert.equal(padUp({ kinds: true, asked: true }), 'reset');
+  assert.equal(padUp({ asked: true }), 'reset');
 });
