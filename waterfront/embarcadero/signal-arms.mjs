@@ -4,7 +4,8 @@
 // Source: openly licensed photos on Wikimedia Commons, 2008 to 2026, read corner by corner:
 //  - Washington St: a long arm with two heads and a hanging "The Embarcadero" for traffic toward the bay
 //    (File:Pier_1,_San_Francisco.JPG).
-//  - Broadway: the same (File:The_Waterfront_Restaurant,_Embarcadero.JPG); no arm along The Embarcadero.
+//  - Broadway: the same (File:The_Waterfront_Restaurant,_Embarcadero.JPG). No photo shows the signals along
+//    The Embarcadero there. Its two arms with one head and "Broadway" are an estimate after Mission St and Lombard St.
 //  - Mission St: the same, and one arm with one head and "Mission St" for southbound traffic
 //    (File:Corner_of_Mission_Street_and_the_Embarcadero.jpg).
 //  - Ferry Building: two short arms that reach toward each other over each carriageway, one head each, no sign
@@ -29,6 +30,8 @@ const far = (of, x, z, more) => ({ of, id: `${of}:far`, approach: of.split(':')[
 export const FAR_ARMS = Object.freeze([
   far('sig:n24572000:c13403000', -121.9, -131.0, { arm: 9 }),
   far('sig:n24570000:c3142000', -325.9, -415.5, { arm: 9.5 }),
+  far('sig:n24570000:c12555102', -357.1, -389.5, { arm: 7.2, armHeads: 1, armLabel: 'Broadway' }),
+  far('sig:n24570000:c12554201', -343.0, -442.9, { arm: 7.2, armHeads: 1, armLabel: 'Broadway' }),
   far('sig:n24550000:c9082000', 124.0, 187.6, { arm: 9 }),
 ]);
 

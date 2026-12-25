@@ -136,6 +136,7 @@ import { removeStalePierBuildings } from './world.mjs';
 import { replaceBallparkCollider } from './ballpark/records.mjs';
 import { replaceFortPointCollider } from './fort-point/index.mjs';
 import { addJapantown } from './district-landmarks/japantown.js';
+import { addPeacePlaza } from './real-halls/peace-plaza.js';
 import { addBazaars, addDragonGateTablet } from './district-landmarks/chinatown.js';
 import { attachFortPoint } from './fort-point/render.js';
 import { finishGoldenGateSet } from './golden-gate-set/index.js';
@@ -502,6 +503,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   neighborhoodLandmarks.name='Chinatown and Japantown';
   const districtMaterial=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.78,side:THREE.DoubleSide});
   addJapantown(neighborhoodLandmarks,groundHeight,districtMaterial);
+  addPeacePlaza(neighborhoodLandmarks,groundHeight,districtMaterial);
   addBazaars(neighborhoodLandmarks,groundHeight,landmarkSources,districtMaterial);
   setShadows(neighborhoodLandmarks);root.add(neighborhoodLandmarks);
   const mira=addMira(root);
@@ -715,6 +717,9 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     frontageFootObstacles: angler.footObstacles,
     roadLight: materials.roadLight,
     streetLife: life,
+    /** Street-tree trunks near a point, nearest first. */
+    trunksNear: (x, z, reach) => foliage?.trunksNear(x, z, reach) ?? [],
+    treesPlaced: () => foliage?.placedCount ?? 0,
     /** Reads the street detail layers again (main.js, once the citywide street tables are in). */
     reloadStreetDetail: () => detail?.reload(),
     /** Once per frame with the car's position ({x, z}, optional y, speed, heading, leadMax) and dt in seconds. */
