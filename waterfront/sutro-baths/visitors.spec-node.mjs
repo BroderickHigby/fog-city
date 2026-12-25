@@ -66,7 +66,7 @@ test('veranda visitors keep moving past the water cutoff and leave no frozen bod
     const k=radius/Math.hypot(x-X,z-Z);
     return update(t,{position:{x:X+k*(x-X),y:30,z:Z+k*(z-Z)}},radius);
   }
-  assert.equal(sample(5,349.9).length,18);
+  assert.equal(sample(5,349.9).swimmers.length,18);
   const start=shadows.instanceMatrix.array[12];
   sample(5.5,350.5);
   assert.ok(moving.visible && shadows.count>0);

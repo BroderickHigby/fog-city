@@ -4,7 +4,7 @@ Written before the code (owner's rule, 2026-12-24). A line counts as done only w
 Targets: the [colored view of about 1896](https://commons.wikimedia.org/wiki/File:Sutro_Baths_interior,_circa_1896.jpg)
 and the [photo of May 1, 1896](https://commons.wikimedia.org/wiki/File:Sutro_Baths_Interior,_looking_northeast,_May_1,_1896.png), both in the public domain.
 
-`A` is checked by `look.spec-node.mjs` and `bathers.spec-node.mjs`. `P` is checked on pictures of the same views before and after, clear and dusk.
+`A` is checked by `look.spec-node.mjs`, `bathers.spec-node.mjs` and `dive.spec-node.mjs`. `P` is checked on pictures of the same views before and after, clear and dusk.
 
 | # | It passes when | Check |
 |---|---|---|
@@ -28,3 +28,6 @@ and the [photo of May 1, 1896](https://commons.wikimedia.org/wiki/File:Sutro_Bat
 | 18 | At least eight different people bathe, and no two neighbors are alike. Their wool suits of 1896 have braid at the collar, sleeves and hems, folds and a wet shine. Calves and feet are bare. | A, P |
 | 19 | A bather keeps their skin, hair and suit from far to near. A heel never comes out of the water as a ball. | A, P |
 | 20 | At Medium and High nobody within 50 feet of the player is drawn as a simple figure, whichever way the camera looks, also in the first seconds after arrival. | A, P |
+| 21 | Whoever walks into the hall sees a dive within 15 seconds. The diver steps to the edge of the tower, bends the knees, jumps and falls on a true curve, hands or feet first. At least three kinds of dive, and now and then a belly flop. | A, P |
+| 22 | The splash is where the body meets the water. Rings spread from it, and it sounds louder when closer. The belly flop splashes wider and louder. | A, P |
+| 23 | The diver comes up, swims to the ladder, climbs out and goes up again, with no jump in place, no sliding, and nobody walks through a post, a rail or another person. | A, P |

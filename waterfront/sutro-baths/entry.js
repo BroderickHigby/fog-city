@@ -14,7 +14,7 @@ export function bathhouse(scene, low, ground, onFailure, loadView = () => import
     });
   }
   function update(seconds,camera) {
-    if(draw) draw(seconds,camera);
+    if(draw) return draw(seconds,camera);
     else if (!pending && Math.hypot(camera.position.x-X,camera.position.z-Z)<1100)
       load().catch(onFailure);
   }

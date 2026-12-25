@@ -31,6 +31,8 @@ The targets are two public domain views: the [colored view of about 1896](https:
 
 [Bathers](bathers.js) near the camera are real people: the head, hair and hands of a crowd body on a sculpted body in a wool suit of 1896. `node waterfront/sutro-baths/make-bathers.mjs` sculpts the two bodies again from the [measurements](bather-suit.mjs) (about 30 seconds). [Who gets a real body](near.mjs): everyone within 50 feet of the player, then the people in view. The rest are simple figures in the same colors.
 
+[Dives](dive.mjs) from the tower follow the clock, one every 11 seconds: a swan dive, somersault, jackknife, cannonball or belly flop, then the swim home, the ladder and the wait for the next turn. The [splash](splash.js) is two draws placed by the same clock.
+
 The [National Park Service history](https://www.nps.gov/goga/learn/historyculture/cliff-house.htm) and [Cliff House Project plans](https://cliffhouseproject.com/Blueprints/Blueprints.htm) informed the eight levels, central observatory, turrets and sea-facing galleries of the 1896 building. Its scale, detailing, colors and position on the current hillside are an interpretation. The map keeps present-day traffic and visitors. All new geometry, sashes and joinery are drawn in code.
 
 Across Point Lobos Avenue, the [Sutro Heights landscape](https://www.nps.gov/goga/learn/historyculture/upload/Sutro-Historic-District-CLR-1993.pdf#page=86) inspired the evergreen grove, scrub and exposed stone. The surface mask follows the inside of the road bend, leaving the curb and sidewalk intact. Planting and outcrops are scenic, with no change to terrain heights or suspension.

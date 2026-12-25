@@ -7,7 +7,9 @@ import { createNearBodies, parkPrint } from '../park-life/near-bodies.js';
 import { batherDress, batherLook } from './bathers.js';
 import { nearest, prepare, standsIn } from './near.mjs';
 import { POOLS } from './site.mjs';
-import { TOWER } from './fittings.mjs';
+import { TEAM, diver, splash } from './dive.mjs';
+import { crawl } from './stroke.mjs';
+export { crawl };
 
 // Out and back in the plunge tanks, longer lengths in the western bath.
 // Round the turn over a body length instead of flipping the swimmer.
@@ -23,21 +25,6 @@ export function lane(i,seconds,position) {
   if(long) position.set(-32.5+i*1.51,-.34,10+run);
   else position.set(.5+run,-.34,tank[1]+(i===12?3:6.9));
   return heading;
-}
-
-export function crawl(t) {
-  const roll=.33*Math.sin(t), kick=.10*Math.sin(3*t);
-  // A bent elbow clears the water on recovery. The opposite hand pulls
-  // beneath the surface while the face rolls toward the recovering arm.
-  const p={ground:true,hipY:-.17,pBend:1.36,cTurn:roll,hNod:-.22,hTurn:1.0*Math.max(0,Math.sin(t)),
-    footL:[-.11,-.31+kick,.84],footR:[.11,-.31-kick,.84],toeL:Math.PI,toeR:Math.PI,
-    kneeL:[0,-1,.4],kneeR:[0,-1,.4]};
-  for(const s of [-1,1]) {
-    const side=s<0?'L':'R', reach=s*Math.cos(t),lift=s*Math.sin(t);
-    p['hand'+side]=[s*(.23+.11*Math.max(0,lift)),-.11+.30*lift,-.55-.56*reach];
-    p['elbow'+side]=[s*.45,.15+lift,.16];
-  }
-  return p;
 }
 
 // Head and shoulders above the water, hands sculling at the surface.
@@ -65,13 +52,11 @@ export function swimLook(i) {
   look.style=0;look.skin=look.shoes=skin;look.hair=hair;
   return look;
 }
-// Waiting their turn on the tower and at the head of the chutes. [x, y, z, heading]
-const south=Math.PI;
-const DIVERS=[
-  ...TOWER.floors.flatMap((y,i)=>[[TOWER.x-.7+i,y,TOWER.z+.9,south+.3*i],[TOWER.x+.9-i*1.5,y,TOWER.z-.2,south-.5]]),
-  [TOWER.x+.6,TOWER.floors[1]+.05,TOWER.z+2.9,south],
-  [-30.6,5.34,-31,-Math.PI/2],[7.6,5.34,34,Math.PI/2],[7.6,5.34,-44,Math.PI/2],
-];
+// Sitting out at the head of the chutes. [x, y, z, heading]
+const CHUTES=[[-30.6,5.34,-31,-Math.PI/2],[7.6,5.34,34,Math.PI/2],[7.6,5.34,-44,Math.PI/2]];
+// A solved body: near-bodies.js does not put its feet on the ground.
+const IN_THE_AIR={ground:true};
+const TOWER_FROM=LANES+PAIRED, CHUTES_FROM=TOWER_FROM+TEAM, CAST=CHUTES_FROM+CHUTES.length;
 
 export function bathers(root,low,ground, startEye) {
   // The seaward veranda can still be seen just beyond the water update
@@ -103,11 +88,11 @@ export function bathers(root,low,ground, startEye) {
     gallery.end();
   }
   seatGuests(new Set());
-  const people=new Figures(LANES+PAIRED+DIVERS.length+visitorCount);
+  const people=new Figures(CAST+visitorCount);
   moving.add(people.group);
   root.add(moving,gallery.group);
   const swimmers=Array.from({length:LANES},()=>new T.Vector3());
-  const cast=Array.from({length:LANES+PAIRED+DIVERS.length},(_,i)=>{
+  const cast=Array.from({length:CAST},(_,i)=>{
     const bather=batherLook(i);
     return {kind:'adult',role:'bather',seed:bather.seed,bather,look:swimLook(i),
       d:bodyDims({height:(bather.woman?1.58:1.69)+.03*(i*3%5),build:Math.sin(i)})};
@@ -119,23 +104,25 @@ export function bathers(root,low,ground, startEye) {
     if(!moving.visible) return;
     people.begin();near.begin();
     const all=cast.map((m,i)=>{
-      let at,heading,pose;
+      let at,heading,pose,joints;
       if(i<LANES) {
         heading=lane(i,seconds,swimmers[i]);
         at=swimmers[i].toArray();pose=crawl(seconds*(3.02+.21*(i%4))+i*2.3);
-      } else if(i<LANES+PAIRED) ({position:at,heading,pose}=treading(i-LANES,seconds,m.d));
-      else {
-        const [x,y,z,h]=DIVERS[i-LANES-PAIRED], t=seconds*.6+i*2.1;
+      } else if(i<TOWER_FROM) ({position:at,heading,pose}=treading(i-LANES,seconds,m.d));
+      else if(i<CHUTES_FROM) {
+        ({position:at,heading,joints}=diver(i-TOWER_FROM,seconds,m.d));pose=IN_THE_AIR;
+      } else {
+        const [x,y,z,h]=CHUTES[i-CHUTES_FROM], t=seconds*.6+i*2.1;
         at=[x,y,z];heading=h;
         pose=stand(m.d,{hTurn:.4*Math.sin(t),hNod:.22,cBend:.05+.05*Math.sin(1.7*t),cTurn:.1*Math.sin(.7*t)});
       }
-      return {m,pose,wx:at[0],wy:at[1],wz:at[2],wh:heading};
+      return {m,pose,joints,wx:at[0],wy:at[1],wz:at[2],wh:heading};
     });
     const dt=Math.max(0,seconds-last);
     prepare(near,all,camera);
     const real=near.choose(nearest(all,camera,low?22:32,10));
     for(const e of all) {
-      const j=solvePose(e.m.d,e.pose);
+      const j=e.joints??solvePose(e.m.d,e.pose);
       if(real.has(e)) near.draw(e,j);
       else if(low || standsIn(e,real,most,dt)) people.person([e.wx,e.wy,e.wz],e.wh,j,e.m.d,e.m.look);
     }
@@ -144,6 +131,6 @@ export function bathers(root,low,ground, startEye) {
     for(const e of guests) e.pose.hTurn=e.turn+.25*Math.sin(.5*seconds+e.wz);
     seatGuests(visit(people,seconds,camera,guests));
     people.end();
-    return swimmers;
+    return {swimmers,splash:splash(seconds,k=>cast[TOWER_FROM+k].d)};
   };
 }

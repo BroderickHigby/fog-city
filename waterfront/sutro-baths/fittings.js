@@ -84,17 +84,19 @@ export function shadeLamp(k, x, y, z, top) {
 
 // Two red platforms on green posts in the north end of the big pool.
 function tower(k) {
-  const { x, z, floors } = TOWER, green = 0x687f5f, red = 0x85452f;
+  const { x, z, floors, ladder, board } = TOWER, green = 0x687f5f, red = 0x85452f;
   for (const dx of [-1.5, 1.5]) for (const dz of [-1.1, 1.1]) k.box(green, x + dx, 1.9, z + dz, .19, 7.3, .19);
   for (const y of floors) {
     k.box(red, x, y - .07, z + .35, 3.3, .14, 3.2);
     k.box(0x6d2c1d, x, y - .2, z + .35, 3.0, .14, .16);
-    k.box(0xb8a27c, x + .6, y + .02, z + 2.5, .55, .06, 2.4);
+    k.box(0xb8a27c, x + board.x, y + board.top - .03, z + (board.from + board.tip) / 2, .55, .06, board.tip - board.from);
     for (const dx of [-1.5, 1.5]) for (const h of [.5, 1]) k.pipe(0xd8ccb0, [x + dx, y + h, z - 1.1], [x + dx, y + h, z + 1.5], .024);
-    k.pipe(0xd8ccb0, [x - 1.5, y + 1, z - 1.1], [x + 1.5, y + 1, z - 1.1], .024);
+    // The back rail leaves a gap beside the ladder.
+    for (const [a, b] of [[-1.5, -.72], [.08, 1.5]]) k.pipe(0xd8ccb0, [x + a, y + 1, z - 1.1], [x + b, y + 1, z - 1.1], .024);
   }
-  for (const dx of [-.28, .28]) k.beam(green, [x - 1.1 + dx, -.6, z - 1.32], [x - 1.1 + dx, 5.4, z - 1.12], .07);
-  for (let j = 0; j < 18; j++) k.pipe(0xb9ab8c, [x - 1.38, -.3 + j * .3, z - 1.31 + j * .01], [x - .82, -.3 + j * .3, z - 1.31 + j * .01], .02);
+  const { at } = ladder;
+  for (const dx of [-.28, .28]) k.beam(green, [ladder.x + dx, -1.7, at(-1.7)], [ladder.x + dx, 5.75, at(5.75)], .07);
+  for (let y = -1.5; y < 5.7; y += .3) k.pipe(0xb9ab8c, [ladder.x - .28, y, at(y)], [ladder.x + .28, y, at(y)], .02);
 }
 
 export function furnish(root, k, low) {
