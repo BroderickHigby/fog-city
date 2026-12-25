@@ -1,6 +1,8 @@
 import { garageEntry } from './progress/entry.js';
 import { startAnalytics } from './analytics.mjs';
-import { DEFAULT_START, WATERFRONT_STARTS, pickStart } from './menu-starts/pick.mjs';
+import { DEFAULT_START, WATERFRONT_STARTS } from './menu-starts/pick.mjs';
+import { startPick } from './menu-starts/index.js';
+import { FERRY_START, OPENING_STARTS } from './sticky/opening-starts.mjs';
 import { onTouch } from './key-names.mjs';
 import { hintDevice } from './race/nos-hint-view.js';
 import { inApp } from './online-safety/accounts.mjs';
@@ -23,7 +25,11 @@ export function bindStartMenu({ cityStarts, params, sights }) {
   if (sight || params.has('photo') || (view && !Array.from(area.options).some(o => o.value === view))) {
     area.add(new Option(sights[sight]?.name ?? view?.replaceAll('-', ' ') ?? 'Photo location', 'current'));
     area.value = 'current';
-  } else area.value = view ?? (pickStart(params)?.opening ? 'ferry' : DEFAULT_START);
+  } else if (startPick?.opening && startPick.race !== FERRY_START) {
+    // (this page's own race is elsewhere in the city: the list names it, and the Ferry Building stays a choice)
+    area.add(new Option(OPENING_STARTS[startPick.race].place, 'current'));
+    area.value = 'current';
+  } else area.value = view ?? (startPick?.opening ? 'ferry' : DEFAULT_START);
   const initialArea = area.value;
   // Changing the select with a keyboard or touch never navigates by itself.
   // If the player chooses a different district, carry the requested play mode to its first frame.

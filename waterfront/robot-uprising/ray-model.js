@@ -97,7 +97,7 @@ export function createRayModel() {
   tube(TIP,.028,.005,0x5edaff,true);
   const shell = new T.Mesh(mergeGeometries(frame),new T.MeshStandardMaterial({vertexColors:true, metalness:.56, roughness:.4}));
   const core = new T.Mesh(mergeGeometries(coils),new T.MeshBasicMaterial({vertexColors:true, toneMapped:false}));
-  shell.name='uprising:arc'; core.name='uprising:coil';
+  shell.name='uprising:ray'; core.name='uprising:coil';
   shell.castShadow=true; shell.frustumCulled=core.frustumCulled=false;
   shell.add(core);
   return {

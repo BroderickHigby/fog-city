@@ -47,6 +47,8 @@ export const COURSES = {
   castro: { start: 'castro', name: 'Castro and Dolores Park' },
   coit: { start: 'north-beach', name: 'Chinatown to Telegraph Hill' },
   lombard: { start: 'filbert-crest', name: 'Lombard Street' },
+  california: { start: 'pacific-heights', name: 'California Street' },
+  market: { start: 'castro', name: 'Market Street' },
 };
 
 /**
