@@ -17,8 +17,10 @@ const CSS = `
 #gun-box .charge::after { content: ''; position: absolute; right: -5px; top: 1.5px; width: 3px; height: 5px; border-radius: 0 2px 2px 0; background: #ffffffa6; }
 #gun-box .charge b { display: block; height: 100%; width: 100%; transform-origin: 0 50%; background: #59d8ff; } #gun-box .charge.low b { background: #ff5747; } #gun-box .charge.full { box-shadow: 0 0 10px 2px #59ffc8; border-color: #b8ffe8; }
 #gun-count { position: absolute; right: 22px; top: 70px; display: flex; gap: 14px; padding: 4px 12px 5px; border-radius: 6px; background: rgba(15, 26, 29, .78); color: #fff3df; pointer-events: none; text-align: center; font: 700 30px/1 'Avenir Next', 'Helvetica Neue', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
-#gun-count[hidden], #gun-wave[hidden] { display: none; }
+#gun-count[hidden], #gun-wave[hidden], #gun-pay[hidden] { display: none; }
 #gun-count small { display: block; margin-top: 3px; font: 600 13px/1 'Avenir Next', 'Helvetica Neue', system-ui, sans-serif; color: #f0c493; }
+#gun-pay { position: absolute; right: 0; top: calc(100% + 6px); padding: 5px 10px; border-radius: 6px; background: rgba(15, 26, 29, .78); color: #7ff0a0; font-size: 22px; white-space: nowrap; animation: gun-pay .22s ease-out both; }
+@keyframes gun-pay { 0% { scale: 1.35; } 100% { scale: 1; } }
 @media (max-width: 640px) { #gun-count { right: 12px; top: 64px; } }
 @media (pointer: coarse) { #gun-count { right: var(--pad-right, 12px); top: calc(var(--pad-top, 10px) + 52px); padding: 3px 10px 4px; font-size: 26px; } }
 #gun-wave { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); color: #fff; pointer-events: none; white-space: nowrap; font: 800 clamp(44px, 9vw, 92px)/1 'Avenir Next', 'Helvetica Neue', system-ui, sans-serif; text-shadow: 0 3px 14px #000c, 0 0 2px #000; animation: gun-wave 1.8s ease-out both; }
@@ -48,13 +50,17 @@ export function createGunHud(hud) {
   if (!doc.getElementById('gun-hud-css')) doc.head.append(Object.assign(doc.createElement('style'), { id: 'gun-hud-css', textContent: CSS }));
   const box = el('div', 'gun-hud', `<div id="gun-box" hidden><span class="guns">${[...GUNS].sort((a, b) => a.key - b.key).map((g) => `<kbd data-gun="${g.id}">${g.key}</kbd>`).join('')}</span><span class="kinds" hidden><kbd>Z</kbd>${KINDS}</span><span class="life" aria-label="Health"><b></b></span><span class="charge" aria-label="Charge"><b></b></span></div><div id="gun-hint"><kbd>3</kbd><span>Pull a gun</span></div>`);
   const sight = el('div', 'gun-sight', [0, 90, 180, 270].map((a) => `<i style="--a:${a}deg"></i>`).join('')), hurt = el('div', 'gun-hurt'), alarm = el('div', 'gun-alarm'), over = el('div', 'gun-over');
-  const counts = el('div', 'gun-count', '<span><b class="kills">0</b><small>Robots</small></span><span><b class="wave">1</b><small>Wave</small></span>'), big = el('div', 'gun-wave');
+  const counts = el('div', 'gun-count', '<span><b class="kills">0</b><small>Robots</small></span><span><b class="wave">1</b><small>Wave</small></span>'), big = el('div', 'gun-wave'), money = el('span', 'gun-pay');
+  money.hidden = true; counts.append(money);
   counts.hidden = big.hidden = true; counts.setAttribute('aria-label', 'Robots beaten and wave'); big.setAttribute('role', 'status');
   sight.hidden = over.hidden = true; over.setAttribute('role', 'status');
   (hud.querySelector('header') ?? hud).append(box); hud.append(alarm, hurt, sight, over, counts, big);
   const hint = box.querySelector('#gun-hint'), hintKey = hint.querySelector('kbd'), hintText = hint.querySelector('span'), armedBox = box.querySelector('#gun-box'), life = box.querySelector('.life'), bar = life.querySelector('b'), charge = box.querySelector('.charge'), level = charge.querySelector('b'), kills = counts.querySelector('.kills'), waveText = counts.querySelector('.wave'), keys = [...box.querySelectorAll('[data-gun]')], kinds = box.querySelector('.kinds'), looks = [...kinds.querySelectorAll('svg')], kindKey = kinds.querySelector('kbd');
   const was = {}; const put = (k, v, f) => { if (was[k] !== v) { was[k] = v; f(v); } };
-  let alarmAt = 0, alarmOf = 0, overFor = 0, hitFor = 0, bigFor = 0, fullFor = 0;
+  let alarmAt = 0, alarmOf = 0, overFor = 0, hitFor = 0, bigFor = 0, fullFor = 0, paidFor = 0, paidSum = 0, always = false;
+  const large = (text, stays) => { big.textContent = text; always = stays; big.hidden = true; void big.offsetWidth; big.hidden = false; bigFor = 1.8; };
+  const card = (title, small) => { over.replaceChildren(title, Object.assign(doc.createElement('small'), { textContent: small })); over.hidden = false; overFor = 4; };
+  const robots = (n) => `${n} ${n === 1 ? 'robot' : 'robots'}`, dollars = (cents) => `$${Math.round(cents / 100).toLocaleString('en-US')}`;
   return {
     /** view: {tip ('pull', 'raise', 'away' or null), gun (id or null), kind (0 to 2, or null), pad, health 0..1, broken, wave, fight (robots are after them), charge 0..1 or null, target, hurt 0..1, x, y (sight, px from the middle)} */
     frame(dt, view) {
@@ -77,7 +83,8 @@ export function createGunHud(hud) {
       }
       put('fight', Boolean(view.fight && view.wave), (v) => { counts.hidden = !v; });
       if (view.fight) { put('kills', view.broken, (v) => { kills.textContent = v; }); put('wave', view.wave, (v) => { waveText.textContent = v; }); }
-      if (bigFor > 0 && ((bigFor -= dt) <= 0 || !view.fight)) { bigFor = 0; big.hidden = true; }
+      if (bigFor > 0 && ((bigFor -= dt) <= 0 || (!view.fight && !always))) { bigFor = 0; big.hidden = true; }
+      if (paidFor > 0 && ((paidFor -= dt) <= 0 || !view.fight)) { paidFor = paidSum = 0; money.hidden = true; }
       fullFor = Math.max(0, fullFor - dt); put('full', fullFor > 0, (v) => charge.classList.toggle('full', v));
       hitFor = Math.max(0, hitFor - dt); put('hit', hitFor > 0, (v) => sight.classList.toggle('hit', v));
       put('hurt', Math.round(view.hurt * 20) / 20, (v) => { hurt.style.opacity = v; });
@@ -91,10 +98,16 @@ export function createGunHud(hud) {
     /** An attack comes in `seconds`. */
     alarm(seconds) { alarmAt = 0; alarmOf = seconds; },
     /** The start of a wave, large, for less than 2 s. */
-    wave(n) { big.textContent = `Wave ${n}`; big.hidden = true; void big.offsetWidth; big.hidden = false; bigFor = 1.8; },
+    wave(n) { large(`Wave ${n}`, false); },
+    /** A few words, as large, also while no robot is there. */
+    say(text) { large(text, true); },
+    /** What a beaten robot brings: under the counts for a moment; one that follows at once adds to it. */
+    paid(cents) { paidSum += cents; money.textContent = `+${dollars(paidSum)}`; money.hidden = true; void money.offsetWidth; money.hidden = false; paidFor = 1.2; },
+    /** Robot night is over and he stands. */
+    done(broken, cents) { card('You made it', broken ? `${robots(broken)} · ${dollars(cents)}` : 'The robots are gone'); },
     /** A battery pack has filled the gun. */
     filled() { fullFor = .7; },
-    over(broken, best) { over.replaceChildren('They got you', Object.assign(doc.createElement('small'), { textContent: `${broken} ${broken === 1 ? 'robot' : 'robots'} · best ${best}` })); over.hidden = false; overFor = 4; },
+    over(broken, best) { card('They got you', `${robots(broken)} · best ${best}`); },
     clearOver() { over.hidden = true; overFor = 0; },
     dispose() { for (const n of [box, sight, alarm, hurt, over, counts, big]) n.remove(); },
   };
