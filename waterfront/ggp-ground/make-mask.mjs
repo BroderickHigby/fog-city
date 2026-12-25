@@ -7,8 +7,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { encodePng } from '../../scripts/qa/waterfront/postcards/png.mjs';
-import { MASK, MASK_W, MASK_H, encodeDistance, encodeShade } from './mask-codec.mjs';
+import { MASK, MASK_W, MASK_H, INDOORS, encodeDistance, encodeShade } from './mask-codec.mjs';
 import { plantPark, groveInfill, infillTrees } from './tree-plan.mjs';
+import { deYoung } from '../de-young/house.mjs';
 import { parkPaths, parkRoads, treeClear, insidePolygon, kerbDistance, resample } from './site.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -23,6 +24,9 @@ const primary = plantPark(read('../golden-gate-park/trees.json'), treeClear(driv
 // The Conservatory's terrace stair (golden-gate-park/valley.js: 12.6 m treads between cheek walls,
 // traced on the valley crop) is paving, so the lawn does not grow over its lowest treads.
 paths.push({ id: 0, kind: 'steps', soft: false, width: 14.2, points: [[-5856.75, 2578.0], [-5855.5, 2588.5]], extended: 0 });
+// The de Young's entrance court and the walk to it (waterfront/de-young) are paving up to the glass
+// doors, 17 m wide, out to the mapped path along the lawn. (Two strips: a path never reaches INDOORS.)
+for (const u of [-19, -11]) paths.push({ id: 0, kind: 'footway', soft: false, width: 9, points: resample([deYoung.toWorld(u, -21), deYoung.toWorld(u, -42)], 2), extended: 0 });
 // Below the stair the axis is a lawn panel with the long summer bed down its middle (valley.js
 // "median") between two walks (park-polish, 2026-11-30, from the photographs; OpenStreetMap has one
 // footway along the west side of the bed). The axis is the mapped bed's centre line, from the stair foot;
@@ -121,11 +125,14 @@ for (const t of trees) {
       const i = r * MASK_W + c; shade[i] = 1 - (1 - shade[i]) * (1 - v);
     }
 }
+// Under a building the player can walk into there is no lawn, no blade and no aerial: the ground there is not drawn.
+const indoors = new Uint8Array(MASK_W * MASK_H);
+rasterPolygon([deYoung.plan.skin.map(([u, v]) => deYoung.toWorld(u, v))], (i) => { indoors[i] = 1; });
 // --- write ---------------------------------------------------------------------------------------
 const img = { width: MASK_W, height: MASK_H, data: new Uint8Array(MASK_W * MASK_H * 4) };
 for (let r = 0; r < MASK_H; r++) for (let c = 0; c < MASK_W; c++) {
   const x = MASK.x0 + c + 0.5, z = MASK.z0 + r + 0.5, i = r * MASK_W + c, o = i * 4;
-  img.data[o] = encodeDistance(sdf(hard, x, z));
+  img.data[o] = indoors[i] ? 0 : encodeDistance(Math.max(INDOORS + .3, sdf(hard, x, z)));
   img.data[o + 1] = encodeDistance(sdf(soft, x, z));
   img.data[o + 2] = encodeShade(keep[i], shade[i]);
   img.data[o + 3] = 255;

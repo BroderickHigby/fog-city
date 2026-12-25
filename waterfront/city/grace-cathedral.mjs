@@ -44,6 +44,19 @@ const NAVE = Object.freeze({ x: 8.1, half: 9.5, eaves: 29.6, ridge: 36.2, front:
 const STAIRS = Object.freeze({ from: 48.3, to: 77.6, tread: 0.56, columns: 10 });
 export const stairEdges = (out) => [out < 57.2 ? -6.4 : 1.4, 21.5 + (out - STAIRS.from) * 0.15];
 
+/** The hole of the bronze doors in the front: half its width, its height. */
+const DOOR_HALF = 1.72, DOOR_HIGH = 5.1;
+/** The two leaves shut, five panels each, as they are drawn until the inside is there to walk into. */
+export function doorsMesh() {
+  const { position, normal, color, wall } = wallKit(TINT, { trim: 'carved', inside: 'deep' }), f = wall([[1.1, -49.7], [15.1, -49.7]], [0, -1]), mid = f.length / 2, O = 0.28;
+  for (const k of [-1, 1]) {
+    f.box(mid + k * 0.88 - 0.84, mid + k * 0.88 + 0.84, 0, 5.1, O - 0.2, O + 0.12, 'bronze');
+    for (let i = 0; i < 5; i++) f.box(mid + k * 0.88 - 0.62, mid + k * 0.88 + 0.62, 0.2 + i * 0.98, 1.02 + i * 0.98, O, O + 0.17, 'panel');
+  }
+  f.box(mid - 0.05, mid + 0.05, 0, 5.1, O - 0.2, O + 0.02, 'louver');
+  return { position, normal, color };
+}
+
 /** Plain arrays (position, normal, color), so the shape can be tested without a renderer. `ground(x, z)` is the height of the land in the model's frame. */
 export function cathedralMesh(ground) {
   const { position, normal, color, poly, wall, turned } = wallKit(TINT, { trim: 'carved', inside: 'deep', coarse: 1.3 });
@@ -170,7 +183,9 @@ export function cathedralMesh(ground) {
 
   // The middle of the front, between the towers. Its wall also covers the model's rose, which stood half in the air.
   const f = wall([[1.1, -49.7], [15.1, -49.7]], [0, -1]), mid = f.length / 2, O = 0.28, TOP = 31.4;
-  f.box(0, f.length, BASE, TOP, -2.4, O, 'stone');
+  // (open at the bronze doors, which are a mesh of their own: ../grace-inside is behind them)
+  f.box(0, mid - DOOR_HALF, BASE, DOOR_HIGH, -2.4, O, 'stone'); f.box(mid + DOOR_HALF, f.length, BASE, DOOR_HIGH, -2.4, O, 'stone');
+  f.box(mid - DOOR_HALF, mid + DOOR_HALF, BASE, 0, -2.4, O, 'stone'); f.box(0, f.length, DOOR_HIGH, TOP, -2.4, O, 'stone');
   f.box(0, f.length, TOP - 0.3, TOP, 0, O + 0.4, 'carved');
   // The gable stands back behind the row of arches, at the end of the nave roof.
   const BACK = -2.2, side = NAVE.ridge - 4.3;
@@ -207,9 +222,6 @@ export function cathedralMesh(ground) {
       cheek.box(0, cheek.length, BASE, EAVE, -0.4, 0, 'stone');
       opening(cheek, cheek.length / 2, 0, 1.7, 4.8, 0, 'louver');
       f.box(mid + k * (W + 0.1) - 0.45, mid + k * (W + 0.1) + 0.45, BASE, 7.2, OUT - 0.5, OUT + 0.45, 'stone');
-      // Bronze doors, five panels a leaf.
-      f.box(mid + k * 0.88 - 0.84, mid + k * 0.88 + 0.84, 0, 5.1, O, O + 0.12, 'bronze');
-      for (let i = 0; i < 5; i++) f.box(mid + k * 0.88 - 0.62, mid + k * 0.88 + 0.62, 0.2 + i * 0.98, 1.02 + i * 0.98, O, O + 0.17, 'panel');
     }
     // The vault inside, and the ring of moldings around its mouth.
     f.frame(mid, 0, arch, high, 0.2, O, OUT - 0.01, 'shade', true);
@@ -284,5 +296,5 @@ export function dressCathedral(model, height) {
   });
   const { position: at, rotation } = model, c = Math.cos(rotation.y), s = Math.sin(rotation.y);
   const ground = (x, z) => height(at.x + x * c + z * s, at.z - x * s + z * c) - at.y;
-  model.add(colorMesh(cathedralMesh(ground), 'cathedral-stone', 0.88));
+  model.add(colorMesh(cathedralMesh(ground), 'cathedral-stone', 0.88), colorMesh(doorsMesh(), 'cathedral-doors', 0.7));
 }

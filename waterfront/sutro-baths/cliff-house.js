@@ -19,9 +19,36 @@ export function buildCliffHouse(root,boards,low) {
   root.add(house);
   const kit=workshop(house), panes=windowRows(house,low), roofs=slateRoofs();
   const {box,beam,rod,globe,taper}=kit;
+  // Hollow walls of the rooms one can walk into (../cliff-inside). They go
+  // while the camera is in a room, which has walls and real panes of its own.
+  const rooms=new T.Group(), shell={ kit:workshop(rooms), panes:windowRows(rooms,low) };
+  rooms.name='Cliff House rooms';
+  house.add(rooms);
   const w=CLIFF.halfWidth, l=CLIFF.halfLength;
   function course(x,z,a,b,y,h,c) {
     box(c,x,y,z,a*2,h,b*2);
+  }
+  function hollow(x,z,a,b,y,h,c) {
+    for(const s of turns) {
+      shell.kit.box(c,x+s*(a-.09),y,z,.18,h,b*2);
+      shell.kit.box(c,x,y,z+s*(b-.09),a*2-.36,h,.18);
+    }
+  }
+  function open(x,z,a,b,y,h,n,m,gap=0) {
+    if(gap) for(const s of turns) {
+      shell.kit.box(wood,x,y+h/2,z+s*(b-.05),a*2,h,.1);
+      for(const t of turns) shell.kit.box(wood,x+s*(a-.05),y+h/2,z+t*(b+gap)/2,.1,h,b-gap);
+    } else hollow(x,z,a,b,y+h/2,h,wood);
+    for (const s of turns) {
+      const face=(v,span,count)=>shell.panes.row(x+s*(a+.018),y,z+v,s*quarter,span,h,count);
+      // No panes behind an entrance bay: one looks through its open door.
+      if(gap) for(const t of turns) { face(t*13,16,8); face(t*(gap+5)/2,5-gap,1); }
+      else face(0,2*b,m);
+      shell.panes.row(x,y,z+s*(b+.018),s===1?0:Math.PI,2*a,h,n);
+    }
+    hollow(x,z,a+.12,b+.12,y+h-.21,.24,shadow);
+    hollow(x,z,a+.22,b+.22,y+h-.08,.16,trim);
+    hollow(x,z,a+.09,b+.09,y+.14,.12,trim);
   }
   function floor(x,z,a,b,y,h,n,m) {
     course(x,z,a,b,y+h/2,h,wood);
@@ -53,15 +80,15 @@ export function buildCliffHouse(root,boards,low) {
   }
   function turret(x,z) {
     const width=5.1;
-    taper(wood,x,5.5,z,width,11,width,8,1);
+    shell.kit.taper(wood,x,5.5,z,width,11,width,8,1);
     for (let i=0;i<8;i++){
       const a=i*Math.PI/4;
       const dx=Math.sin(a)*(width/2+.015),dz=Math.cos(a)*(width/2+.015);
-      for (let j=0;j<3;j++) panes.row(x+dx,j*3.6,z+dz,a,width*Math.tan(Math.PI/8),3.58,1);
+      for (let j=0;j<3;j++) shell.panes.row(x+dx,j*3.6,z+dz,a,width*Math.tan(Math.PI/8),3.58,1);
     }
     for(const y of [.3,3.54,7.12,10.75]){
-      taper(shadow,x,y-.1,z,5.36,.25,5.36,8,1);
-      taper(trim,x,y,z,5.55,.19,5.55,8,1);
+      shell.kit.taper(shadow,x,y-.1,z,5.36,.25,5.36,8,1);
+      shell.kit.taper(trim,x,y,z,5.55,.19,5.55,8,1);
     }
     spire(x,z,10.95,5.7,6.9);
   }
@@ -176,8 +203,9 @@ export function buildCliffHouse(root,boards,low) {
     }
     for(let i=-65;i<=65;i++) box(trim,i*w/66,.56,s*l,.06,1.07,.06);
   }
-  for(let i=0;i<2;i++) floor(0,0,12,21,i*4,4,11,21);
+  for(let i=0;i<2;i++) open(0,0,12,21,i*4,4,11,21,3.6);
   for(const s of turns) for(let j=-9;j<=9;j++) {
+    if(Math.abs(j*2+.97)<3.6) continue; // behind the entrance bays
     box(trim,s*12.12,4,j*2+.97,.28,7.93,.17);
     box(shadow,s*12.24,7.71,j*2+.97,.42,.54,.22);
   }
@@ -192,9 +220,14 @@ export function buildCliffHouse(root,boards,low) {
     gable(0,0,8,s*19.55,6.3,4.72,4);
     gable(1,s*11.35,8,0,7.2,4.98,4.2);
     // Projecting entrance bay and carriage canopy.
-    floor(s*12.1,0,1.76,3.62,3.85,4.15,2,4);
-    box(iron,s*13,1.91,0,2.02,3.8,7.3);
-    box(ridge,s*14.26,3.44,0,4.5,.27,9.02);
+    open(s*12.1,0,1.76,3.62,3.85,4.15,2,4);
+    for(const t of turns) {
+      shell.kit.box(iron,s*13.93,1.91,t*2.4,.16,3.8,2.5);
+      shell.kit.box(iron,s*13,1.91,t*3.6,2.02,3.8,.1);
+      box(ridge,s*12.98,3.44,t*4.08,1.94,.27,.86);
+    }
+    shell.kit.box(iron,s*13.93,3.23,0,.16,1.16,2.3);
+    box(ridge,s*15.23,3.44,0,2.56,.27,9.02);
     box(iron,s*16.46,3.61,0,.26,1.16,8.62);
     sign(house,'C L I F F   H O U S E',s*16.61,3.61,0,8.38,1,s*quarter);
     for(const y of [3.08,4.14]) box(bronze,s*16.46,y,0,.36,.054,8.78);
@@ -209,15 +242,15 @@ export function buildCliffHouse(root,boards,low) {
     }
   }
   // Square central observatory with a high, clipped pyramid and four pinnacles.
-  floor(0,0,4.98,5.35,12.25,4.13,5,5);
-  floor(0,0,4.86,5.2,16.38,4.11,5,5);
+  open(0,0,4.98,5.35,12.25,4.13,5,5);
+  open(0,0,4.86,5.2,16.38,4.11,5,5);
   course(0,0,5.41,5.69,20.52,.25,trim);
   course(0,0,5.47,5.76,20.66,.095,iron);
   roofs.hip(0,20.7,0,10.9,7.095,11.49,4,.24);
   course(0,0,1.42,1.5,27.86,.21,ridge);
   for(const s of turns) for(const t of turns) {
     const x=s*4.86,z=t*5.15;
-    taper(wood,x,17.19,z,1.24,7.12,1.24,8,1);
+    shell.kit.taper(wood,x,17.19,z,1.24,7.12,1.24,8,1);
     spire(x,z,20.28,1.74,3.54);
     beam(ridge,[s*5.49,20.6,t*5.77],[s*1.33,27.82,t*1.4],.15);
   }
@@ -235,6 +268,8 @@ export function buildCliffHouse(root,boards,low) {
     }
   }
   entryDoors(house,kit);
+  shell.panes.finish();
+  shell.kit.finish();
   panes.finish();
   roofs.finish(house,low);
   kit.finish();

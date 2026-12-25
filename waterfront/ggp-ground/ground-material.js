@@ -12,7 +12,7 @@ import * as T from 'three';
 import { grassNoiseGLSL } from '../../src/render/grass-noise.ts';
 import { lawnBlades, LAWN_BLADES_GLSL } from '../landscape/lawn-blades.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
-import { MASK, DIST_SCALE, KEEP_BELOW, SHADE_BASE, SHADE_SPAN } from './mask-codec.mjs';
+import { MASK, DIST_SCALE, KEEP_BELOW, INDOORS, SHADE_BASE, SHADE_SPAN } from './mask-codec.mjs';
 
 const turfDetail = new URL('../landscape/turf-detail.webp', import.meta.url).href;
 const overviewUrl = new URL('../golden-gate-park/overview.webp', import.meta.url).href;
@@ -177,6 +177,7 @@ export function createParkGroundMaterial(renderer, { map = null, alphaTest = 0.1
       }`).replace('#include <map_fragment>', `#include <map_fragment>
       {
         vec4 m = ggReadMask(ggXZ);
+        if (m.x < ${INDOORS.toFixed(1)}) discard;
         vec3 low = texture2D(ggOverview, vec2(ggUV(ggXZ).x, 1.0 - ggUV(ggXZ).y)).rgb;
         ${map ? 'vec3 aerial = diffuseColor.rgb;' : 'vec3 aerial = low;'}
         float dist = length(vViewPosition);
@@ -192,6 +193,6 @@ export function createParkGroundMaterial(renderer, { map = null, alphaTest = 0.1
         diffuseColor.rgb = mix(far, drawn, near);
       }`);
   };
-  mat.customProgramCacheKey = () => 'ggp-ground-v4' + (map ? '-map' : '-nomap');
+  mat.customProgramCacheKey = () => 'ggp-ground-v5' + (map ? '-map' : '-nomap');
   return mat;
 }

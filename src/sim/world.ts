@@ -50,7 +50,7 @@ export interface TileCollider {
 
 export interface World {
   /** Optional authored walkable ground replacing an excavated heightfield beneath a visible site. */
-  walkableGround?: (x: number, z: number) => number | undefined;
+  walkableGround?: (x: number, z: number, feet?: number) => number | undefined;
   /** Shared deterministic approach phases for authored signalized intersections. */
   signals?: TrafficSignalControls;
   /** Immutable legal-parking rules; absence never grants parking permission. */
@@ -420,7 +420,7 @@ export function meshGroundRange(world: World, minX: number, minZ: number, maxX: 
  * stands on it, and walks or drives off its edge rather than sinking into the building.
  */
 export function surfaceHeight(world: World, x: number, z: number, feet: number): number {
-  let h = world.walkableGround?.(x,z) ?? meshGroundHeight(world, x, z);
+  let h = world.walkableGround?.(x,z,feet) ?? meshGroundHeight(world, x, z);
   const lim = feet + ROOF_STEP_M;
   if (lim <= h) return h;
   const key = cellKey(Math.floor(x / CELL), Math.floor(z / CELL));

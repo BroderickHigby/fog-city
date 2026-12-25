@@ -9,6 +9,8 @@ export const MASK = Object.freeze({ x0: -10320, z0: 2300, x1: -5220, z1: 3500, p
 export const MASK_W = (MASK.x1 - MASK.x0) * MASK.perMetre, MASK_H = (MASK.z1 - MASK.z0) * MASK.perMetre;
 /** Distance encoding: 128 + DIST_SCALE x metres, so about +-5.3 m at 4 cm a step. */
 export const DIST_SCALE = 24;
+/** So far into a path (m) is the floor of a building one can walk into: the ground is not drawn there. */
+export const INDOORS = -4.9;
 export const KEEP_BELOW = 27, SHADE_BASE = 55, SHADE_SPAN = 200;
 export const encodeDistance = (d) => Math.max(0, Math.min(255, Math.round(128 + d * DIST_SCALE)));
 export const decodeDistance = (v) => (v - 128) / DIST_SCALE;

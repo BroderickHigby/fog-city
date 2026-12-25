@@ -70,7 +70,7 @@ test('the sculpture and the stepping stones are on the grass, clear of the palms
 
 test('the lawn light goes on the copper and the glazing only, once, and into the shader', () => {
   const uniform = { value: new T.Color(0, 0, 0) };
-  for (const name of ['de_young_copper', 'de_young_copper_soffit', 'de_young_copper_screen', 'light_office_glass', 'light_office_glass.002', 'light_office_glass.003']) {
+  for (const name of ['de_young_copper', 'de_young_copper_soffit', 'de_young_copper_screen', 'light_office_glass', 'light_office_glass.002', 'light_office_glass.003', 'light_office_glass.004']) {
     assert.ok(BOUNCE_MATERIALS.includes(name));
     const m = new T.MeshStandardMaterial({ name });
     const before = m.customProgramCacheKey();

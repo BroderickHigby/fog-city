@@ -37,6 +37,7 @@ import { parkingShade } from '../parked-detail.mjs';
 import { skyShadeOn } from '../car-finish/sky-shade.mjs';
 import { inClearway, clearwayBox, CLEARWAY_VIEW_M } from '../fare-kerb.mjs';
 import { overlapsVehicleHeight } from '../street-vehicles.mjs';
+import { DOOR_FRONTS } from '../interiors/door-fronts.mjs';
 import { keepOutLookup } from './keep-out.mjs';
 import '../marina-boulevard/car-zone.mjs';   // registers the Marina Boulevard real-car zone
 
@@ -247,7 +248,8 @@ export function createStreetLife(parent, options = {}) {
   // (keepOut: [{ x, z, r }]: no parked car drawn or met inside them; a trailer shot's drive line, waterfront/trailer)
   // (a race course hands several hundred zones: they are looked up by 32 m cell, not scanned)
   // (keep-out.mjs)
-  let kept = keepOutLookup([]);
+  // (and never one in front of a door the player can walk through: interiors/door-fronts.mjs)
+  let kept = keepOutLookup(DOOR_FRONTS);
   // (clearway: the kerb a booked taxi fare pulls in to, waits at and pulls out of, waterfront/fare-kerb.mjs.
   // It acts when a tile is planned and never on a car that stands: a parked car is not taken away, or put
   // back, where it can be seen. The booking keeps its stops clear of the cars that stand: standingCars.)
@@ -549,12 +551,12 @@ export function createStreetLife(parent, options = {}) {
     },
     /** No parked car inside these circles ([{ x, z, r }], [] for none): a trailer shot's drive line. */
     keepOut(zones = []) {
-      kept = keepOutLookup(zones);
+      kept = keepOutLookup([...DOOR_FRONTS, ...zones]);
       for (const c of lotCars.values()) {
         if (kept(c) !== c.hidden) moveDrawn(c);
       }
       dirty = true;
-      return kept.size;
+      return kept.size - DOOR_FRONTS.length;
     },
     /** Register a loaded batch once. A player may already occupy a bay
      * when a slow model arrives. Leave that space clear for this visit. */

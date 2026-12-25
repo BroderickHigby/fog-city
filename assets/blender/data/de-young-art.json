@@ -1,0 +1,450 @@
+[
+ {
+  "title": "First Snow over the High Sierra",
+  "room": "land",
+  "size": [
+   3.2,
+   2.0
+  ],
+  "at": [
+   0.00146,
+   0.18945,
+   0.28125,
+   0.17578
+  ]
+ },
+ {
+  "title": "Alpenglow, Two Lakes",
+  "room": "land",
+  "size": [
+   2.6,
+   1.7
+  ],
+  "at": [
+   0.53174,
+   0.18945,
+   0.22852,
+   0.14941
+  ]
+ },
+ {
+  "title": "Morning on the Merced",
+  "room": "land",
+  "size": [
+   2.0,
+   1.4
+  ],
+  "at": [
+   0.41162,
+   0.51318,
+   0.17578,
+   0.12305
+  ]
+ },
+ {
+  "title": "The Pass in Storm Light",
+  "room": "land",
+  "size": [
+   2.0,
+   1.4
+  ],
+  "at": [
+   0.59033,
+   0.51318,
+   0.17578,
+   0.12305
+  ]
+ },
+ {
+  "title": "Oaks near Sonoma",
+  "room": "land",
+  "size": [
+   2.4,
+   1.5
+  ],
+  "at": [
+   0.56982,
+   0.36816,
+   0.21094,
+   0.13184
+  ]
+ },
+ {
+  "title": "Summer Hills",
+  "room": "land",
+  "size": [
+   1.6,
+   1.1
+  ],
+  "at": [
+   0.60449,
+   0.77393,
+   0.14062,
+   0.09668
+  ]
+ },
+ {
+  "title": "Evening, Mount Tamalpais",
+  "room": "land",
+  "size": [
+   1.6,
+   1.1
+  ],
+  "at": [
+   0.74805,
+   0.77393,
+   0.14062,
+   0.09668
+  ]
+ },
+ {
+  "title": "Apple Bloom, Sebastopol",
+  "room": "rose",
+  "size": [
+   1.7,
+   1.3
+  ],
+  "at": [
+   0.62842,
+   0.64795,
+   0.14941,
+   0.11426
+  ]
+ },
+ {
+  "title": "Orchard Rows, Santa Clara",
+  "room": "rose",
+  "size": [
+   1.7,
+   1.3
+  ],
+  "at": [
+   0.78076,
+   0.64795,
+   0.14941,
+   0.11426
+  ]
+ },
+ {
+  "title": "Copper Jug and Oranges",
+  "room": "rose",
+  "size": [
+   1.2,
+   0.95
+  ],
+  "at": [
+   0.18018,
+   0.64795,
+   0.14648,
+   0.11621
+  ]
+ },
+ {
+  "title": "Blue Pitcher",
+  "room": "rose",
+  "size": [
+   1.2,
+   0.95
+  ],
+  "at": [
+   0.32959,
+   0.64795,
+   0.14648,
+   0.11621
+  ]
+ },
+ {
+  "title": "Plums on a White Cloth",
+  "room": "rose",
+  "size": [
+   1.2,
+   0.95
+  ],
+  "at": [
+   0.479,
+   0.64795,
+   0.14648,
+   0.11621
+  ]
+ },
+ {
+  "title": "Headland, Wind from the West",
+  "room": "sea",
+  "size": [
+   2.4,
+   1.5
+  ],
+  "at": [
+   0.78369,
+   0.36816,
+   0.21094,
+   0.13184
+  ]
+ },
+ {
+  "title": "Lands End, Low Sun",
+  "room": "sea",
+  "size": [
+   2.4,
+   1.5
+  ],
+  "at": [
+   0.00146,
+   0.51318,
+   0.21094,
+   0.13184
+  ]
+ },
+ {
+  "title": "Grey Swell",
+  "room": "sea",
+  "size": [
+   1.7,
+   1.1
+  ],
+  "at": [
+   0.00146,
+   0.89111,
+   0.14941,
+   0.09668
+  ]
+ },
+ {
+  "title": "Becalmed off the Bar",
+  "room": "sea",
+  "size": [
+   2.2,
+   1.5
+  ],
+  "at": [
+   0.21533,
+   0.51318,
+   0.19336,
+   0.13184
+  ]
+ },
+ {
+  "title": "Harbor of the Clippers",
+  "room": "sea",
+  "size": [
+   1.7,
+   1.1
+  ],
+  "at": [
+   0.15381,
+   0.89111,
+   0.14941,
+   0.09668
+  ]
+ },
+ {
+  "title": "Red Bridge, White Fog",
+  "room": "city",
+  "size": [
+   2.6,
+   1.6
+  ],
+  "at": [
+   0.33838,
+   0.36816,
+   0.22852,
+   0.14062
+  ]
+ },
+ {
+  "title": "The Bridge at Night",
+  "room": "city",
+  "size": [
+   2.0,
+   1.3
+  ],
+  "at": [
+   0.00146,
+   0.77393,
+   0.17578,
+   0.11426
+  ]
+ },
+ {
+  "title": "Rooftops, Russian Hill",
+  "room": "city",
+  "size": [
+   2.0,
+   1.4
+  ],
+  "at": [
+   0.76904,
+   0.51318,
+   0.17578,
+   0.12305
+  ]
+ },
+ {
+  "title": "Lights Come On",
+  "room": "city",
+  "size": [
+   2.0,
+   1.4
+  ],
+  "at": [
+   0.00146,
+   0.64795,
+   0.17578,
+   0.12305
+  ]
+ },
+ {
+  "title": "Avenue Grid I",
+  "room": "modern",
+  "size": [
+   2.6,
+   2.6
+  ],
+  "at": [
+   0.76318,
+   0.18945,
+   0.14209,
+   0.14209
+  ]
+ },
+ {
+  "title": "Avenue Grid II",
+  "room": "modern",
+  "size": [
+   2.0,
+   2.0
+  ],
+  "at": [
+   0.18018,
+   0.77393,
+   0.10938,
+   0.10938
+  ]
+ },
+ {
+  "title": "Marine Layer",
+  "room": "modern",
+  "size": [
+   2.2,
+   2.8
+  ],
+  "at": [
+   0.28564,
+   0.18945,
+   0.12012,
+   0.15332
+  ]
+ },
+ {
+  "title": "Poppy Field at Noon",
+  "room": "modern",
+  "size": [
+   2.2,
+   2.8
+  ],
+  "at": [
+   0.40869,
+   0.18945,
+   0.12012,
+   0.15332
+  ]
+ },
+ {
+  "title": "Seven Suns",
+  "room": "modern",
+  "size": [
+   2.6,
+   1.8
+  ],
+  "at": [
+   0.45947,
+   0.77393,
+   0.14209,
+   0.09863
+  ]
+ },
+ {
+  "title": "Cable, Slack and Taut",
+  "room": "modern",
+  "size": [
+   3.0,
+   2.0
+  ],
+  "at": [
+   0.29248,
+   0.77393,
+   0.16406,
+   0.10938
+  ]
+ },
+ {
+  "title": "Cloth in Rust and Indigo",
+  "room": "weave",
+  "size": [
+   2.0,
+   2.6
+  ],
+  "at": [
+   0.00146,
+   0.36816,
+   0.10938,
+   0.14209
+  ]
+ },
+ {
+  "title": "Cloth in Moss and Cream",
+  "room": "weave",
+  "size": [
+   2.0,
+   2.6
+  ],
+  "at": [
+   0.11377,
+   0.36816,
+   0.10938,
+   0.14209
+  ]
+ },
+ {
+  "title": "Cloth in Black and Ochre",
+  "room": "weave",
+  "size": [
+   2.0,
+   2.6
+  ],
+  "at": [
+   0.22607,
+   0.36816,
+   0.10938,
+   0.14209
+  ]
+ },
+ {
+  "title": "The Bay before the City",
+  "room": "mural",
+  "size": [
+   9.6,
+   3.6
+  ],
+  "at": [
+   0.00146,
+   0.00146,
+   0.49316,
+   0.18506
+  ]
+ },
+ {
+  "title": "Fog Comes Through the Gate",
+  "room": "mural",
+  "size": [
+   9.6,
+   3.6
+  ],
+  "at": [
+   0.49756,
+   0.00146,
+   0.49316,
+   0.18506
+  ]
+ }
+]

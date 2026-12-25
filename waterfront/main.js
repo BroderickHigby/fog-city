@@ -1,5 +1,7 @@
 import { createAirTaxis } from './air-taxis/index.js';
 import { bathhouse, touringBaths } from './sutro-baths/entry.js';
+import { HOUSES } from './interiors/houses.mjs';
+import { createInteriors } from './interiors/index.js';
 import { sutroWorld, sutroFloor, cliffFloor, SUTRO_VIEW, CLIFF_VIEW, CLIFF, X as bathsX, Y as bathsY, Z as bathsZ } from './sutro-baths/site.mjs';
 import { makeFoot } from '../src/sim/foot.ts';
 import {pier19ArchFloor,pier19ArchFootWorld} from './embarcadero/pier-nineteen-gate-site.mjs';
@@ -919,7 +921,7 @@ async function start() {
     pierFiveNorthFootWorld, davisEastFootWorld, pierWingFootWorld, pierEntryFootWorld,
     pierNineSouthFootWorld, pierNineNorthFootWorld, pierFifteenFootWorld,
     gateFootWorld, northWingFootWorld, pier17FootWorld, gableFootWorld,
-    pier19FootWorld, pier19ArchFootWorld, sutroWorld,
+    pier19FootWorld, pier19ArchFootWorld, sutroWorld, ...HOUSES.map((house) => house.footWorld),
   ];
   const footWorld = walkingWorld(world, footSites);
   let eyeLevel = false;
@@ -1065,7 +1067,7 @@ async function start() {
     return out;
   }
   function footSupportHeight(x,z,feetY) {
-    const bathsDeck=sutroFloor(x,z) ?? cliffFloor(x,z);
+    const bathsDeck=sutroFloor(x,z) ?? interiors.floor(x,z,feetY) ?? cliffFloor(x,z);
     if (bathsDeck!=null) return bathsDeck;
     const diningFloor=restaurantFloor(x,z);
     if (diningFloor!==null && Math.abs(feetY-diningFloor)<1.5) return diningFloor;
@@ -1091,8 +1093,10 @@ async function start() {
     return deck != null && deck <= y + ROOF_STEP_M ? Math.max(floor, deck) : floor;
   }
   const restaurant = addRestaurantDoors(scene);
-  const walking = createOnFoot(scene, {...footWorld,walkableGround:(x,z)=>footWorld.walkableGround?.(x,z) ?? pierFloor(x,z) ?? coffeeFloor(x,z) ?? restaurantFloor(x,z) ?? westBluff.deckAt(x,z) ?? beachWalkingGround(x,z)}, !low, point => [
-    ...restaurant.nearby(point), ...nearbyObjects(point, true), ...museumFootObstacles(point), ...city.frontageFootObstacles(point),
+  const interiors = createInteriors(scene, world, { low });
+  let liftDark = 0; // (0 to 1: a lift on its way, interiors/lift.mjs)
+  const walking = createOnFoot(scene, {...footWorld,walkableGround:(x,z,feet)=>footWorld.walkableGround?.(x,z,feet) ?? pierFloor(x,z) ?? coffeeFloor(x,z) ?? restaurantFloor(x,z) ?? westBluff.deckAt(x,z) ?? beachWalkingGround(x,z)}, !low, point => [
+    ...restaurant.nearby(point), ...interiors.nearby(point), ...nearbyObjects(point, true), ...museumFootObstacles(point), ...city.frontageFootObstacles(point),
     ...(promenade?.state.people ?? []).filter(p => Math.hypot(p.x-point.x, p.z-point.z) < 4 && notRobot(p)).map(p => ({x:p.x, z:p.z, r:.32, person:true})),
   ], footPavement, footSupportHeight,
   // Every vehicle body near the walker whatever its height: a walker on a roof still stands on it.
@@ -2422,6 +2426,9 @@ async function start() {
         throttle: forward || (Math.abs(stickY) > .14 ? -stickY : 0),
         brake: Number(foot('shift') || pad?.buttons[11]?.pressed), actions:0,
       },car);
+      const lift = interiors.ride(DT, walking.player);
+      if (lift?.foot) { walking.begin({ ...walking.player, ...lift.foot, speed: 0, vy: 0, grounded: true, sprint: false, dodge: null }); footChase(walking.player, 0, true, .25); }
+      liftDark = lift?.dark ?? 0;
     }
     const jumpPad = Boolean(walking.player && pad?.buttons[gunplay ? 0 : 3]?.pressed); // (A jumps on foot: Y pulls the gun, robot-uprising/)
     if (jumpPad && !jumpPadHeld) requestJump();
@@ -2656,6 +2663,7 @@ async function start() {
     const doorwayUsers=[walking.player, promenade?.state.passenger?.visible ? promenade.state.passenger : null];
     pier39.shopDoors.step(DT,doorwayUsers);
     restaurant.step(DT,doorwayUsers);
+    interiors.step(DT,doorwayUsers);
     const residents=neighborhoodWalkers?.step(walking.player ?? car,car,walking.player,DT) ?? [];
     guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people());
     // While the player drives a sports car the fare's rider holds still and the fare is frozen;
@@ -2722,6 +2730,7 @@ async function start() {
     } else if (walking.player) {
       const player = walking.shown ?? walking.player; // (as drawn: between two ticks)
       const look = cameraInput.sample(dt,currentPad());
+      interiors.camera(footChase.rig,player,dt);
       if (walking.visible && !eyeLevel) footChase(player,dt,false,.25,look);
       else {
         camera.position.set(player.x,player.y+1.7,player.z);
@@ -2839,7 +2848,7 @@ async function start() {
       else if (market) {
         if (!eyeLevel && !touchScreen.matches) guide = 'C · First-person view';
       } else {
-        if (!racing) guideCar = guideTarget();
+        if (!racing && !interiors.within(walking.player)) guideCar = guideTarget(); // (in a house the cars of the street are behind its walls)
         const taxi = taxiPark || riding ? null : Math.hypot(walking.player.x - car.x, walking.player.z - car.z);
         guide = footGuide({ drivable: guideCar, racing, fare: onFare, taxi });
       }
@@ -2924,6 +2933,7 @@ async function start() {
     drawWaterCrash(crash);
     gunplay?.begin();
     walking.draw(dt, eyeLevel && !filmCam && !doorBusy() && mode !== 'flight');
+    interiors.lightBody(walking.body, walking.player, dt);
     race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body, mode === 'intro');
     ghosts?.frame(accumulator / DT, camera.position);
     try { rockets?.frame(dt, accumulator / DT, walking.player ? null : (riding ? riding.view : cab).body); } catch (error) { reportError('rockets', error); }
@@ -2973,6 +2983,8 @@ async function start() {
     if (mode === 'flight' || (mode === 'intro' && surveyViewer)) curbs.stream.update(sceneryViewer);
     groundCover.update(sceneryViewer,camera.position.y);
     goldenGatePark.update(camera.position);
+    interiors.update(camera.position);
+    interiors.dark(walking.player ? liftDark : 0);
     presidioForest.update(camera.position);
     parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather });
     pier39.update(camera.position);
@@ -3231,7 +3243,8 @@ async function start() {
       // parked family cars, slow traffic cars and streetcars near a point.
       placeWalker(x, z, heading = 0, force = false) {
         if (!walking.player || doorBusy() || doorWalk) return false;
-        const at = walking.standAt(car, x, z, heading) ?? (force ? { ...walking.player, x, z, y: ground(x, z), heading, speed: 0 } : null);
+        // (force: a number is the height of the feet, for the floors of a house)
+        const at = (typeof force === 'number' ? null : walking.standAt(car, x, z, heading)) ?? (force !== false ? { ...walking.player, x, z, y: typeof force === 'number' ? force : ground(x, z), heading, speed: 0 } : null);
         if (at) walking.begin(at);
         return Boolean(at);
       },

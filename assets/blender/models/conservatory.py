@@ -10,9 +10,18 @@ Depth pass (asset pass, 2026-11-28): every glazed face carries raised white sash
 bay spacing, the wall sashes are translucent so the palms, tree ferns and banana leaves of the
 lowland tropics show through, and the vertex colour darkens the low walls and the eaves so the
 dome, the drum and the two wings read as volumes.
+
+Walk-in pass (2026-12-24): the rooms are one open house. Each room's shell is cut where another
+room stands (`joined`), the front door is an opening with two leaves of its own (nodes
+"door-leaf-0" and "door-leaf-1", hinged by the game), and a landing with steps leads up to it.
+The plan is waterfront/conservatory/plan.json, which the game's floor and walls read too. The
+inside itself (floor, beds, plants, the bright side of the whitewash) is a second file,
+public/models/conservatory-inside.glb (assets/blender/lib/conservatory_inside.py), which the
+game fetches only near the building.
 """
 from collections import defaultdict
 from pathlib import Path
+import json
 import math
 import sys
 
@@ -22,6 +31,9 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'assets/blender/lib'))
 from glbwrite import GlbWriter, FLOAT, UBYTE, ARRAY_BUFFER
 import ggp_kit as K
+import conservatory_inside
+
+PLAN = json.loads((ROOT / 'waterfront/conservatory/plan.json').read_text())
 
 writer = GlbWriter()
 def paint(name, color, roughness=.78):
@@ -94,19 +106,72 @@ for u0 in range(-64, 161, 32):
         trellis[dist < 2.0] = col
 writer.gltf['images'][-1]['bufferView']=writer._view(K.png(trellis),None)
 stone=paint('Brick and masonry sill',(133,111,93))
-door=paint('Recessed entrance glass',(66,87,77),.4)
 
 # Geometry is collected by material. Each architectural face has its own
 # normal and locally scaled UV, so the timber frames stay continuous on curves.
 batches=defaultdict(lambda:[[],[],[],[]])
+# Solids (lists of planes n.p <= d) cut out of whatever is drawn while they stand in `openings`.
+openings=[]
+lining=[]   # the whitewashed panes that are left, for the bright side seen from inside
+def outside(pieces, solid):
+    """The parts of convex polygons [(points, uvs)] that lie outside one convex solid (or on its surface)."""
+    kept=[]
+    for pts,uv in pieces:
+        d=pts@solid[0].T-solid[1]
+        if (d>=-1e-4).all(0).any():
+            kept.append((pts,uv)); continue
+        rest=(pts,uv); cut=[]
+        for n,limit in zip(*solid):
+            q,t=rest; e=q@n-limit; inn=[];out=[]
+            for i in range(len(q)):
+                j=(i+1)%len(q)
+                (out if e[i]>0 else inn).append((q[i],t[i]))
+                if (e[i]>0)!=(e[j]>0):
+                    k=e[i]/(e[i]-e[j]); m=(q[i]+(q[j]-q[i])*k,t[i]+(t[j]-t[i])*k); inn.append(m);out.append(m)
+            if len(out)>2: cut.append(tuple(np.array(v) for v in zip(*out)))
+            if len(inn)<3: rest=None;break
+            rest=tuple(np.array(v) for v in zip(*inn))
+        kept.extend(cut if rest is not None else [(pts,uv)])
+    return kept
 def face(points, mat, uv=None):
-    pts=np.array(points,dtype=float)
+    pieces=[(np.array(points,dtype=float),np.array(uv if uv is not None else [(0,0)]*len(points),dtype=float))]
+    for solid in openings: pieces=outside(pieces,solid)
+    for pts,tex in pieces: put(pts,mat,tex)
+def put(pts, mat, uv):
     n=np.cross(pts[1]-pts[0],pts[2]-pts[0]); ln=np.linalg.norm(n)
     if ln < 1e-8: return
     pos,norm,tex,ids=batches[mat]; start=len(pos)
     pos.extend(pts); norm.extend([n/ln]*len(pts))
-    tex.extend(uv if uv is not None else [(0,0)]*len(pts))
+    tex.extend(uv)
+    if (mat==wash or mat==white and abs(n[1])>.99*ln) and room_centre is not None: lining.append((pts,uv,n/ln,room_centre))
     for k in range(1,len(pts)-1): ids.extend([start,start+k,start+k+1])
+
+room_centre=None   # the middle of the room that is being drawn, for the lining
+def slab(a,y0,b,y1):
+    """The convex solid between two rings of a room."""
+    cx=sum(p[0] for p in a)/len(a); cz=sum(p[1] for p in a)/len(a); mid=np.array([cx,(y0+y1)/2,cz])
+    ns=[np.array([0,1.,0]),np.array([0,-1.,0])]; ds=[y1,-y0]
+    for i in range(len(a)):
+        j=(i+1)%len(a); p0=np.array([a[i][0],y0,a[i][1]]);p1=np.array([a[j][0],y0,a[j][1]]);q=np.array([(b[i][0]+b[j][0])/2,y1,(b[i][1]+b[j][1])/2])
+        n=np.cross(p1-p0,q-p0); n/=np.linalg.norm(n)
+        if n@(mid-p0)>0: n=-n
+        ns.append(n); ds.append(n@p0)
+    return np.array(ns),np.array(ds)
+def room_rings(cx,cz,hx,hz,clip,profile):
+    return [(chamfer(cx,cz,hx*s,hz*s,min(clip*s,hx*s*.96,hz*s*.96)),h,m) for h,s,m in profile]
+def room_solid(*args):
+    rings=room_rings(*args)
+    return [slab(a,y0,b,y1) for (a,y0,_),(b,y1,_) in zip(rings,rings[1:])]
+def barrel_solid(x0,x1,z,r,h):
+    ring=[(-r,-.8),(-r,2.5)]+[(-r*math.cos(math.pi*k/14),2.5+h*math.sin(math.pi*k/14)) for k in range(1,14)]+[(r,2.5),(r,-.8)]
+    ns=[np.array([1.,0,0]),np.array([-1.,0,0])]; ds=[x1,-x0]
+    for (z0,y0),(z1,y1) in zip(ring,ring[1:]+ring[:1]):
+        n=np.array([0,z1-z0,-(y1-y0)]); n/=np.linalg.norm(n); p=np.array([0,y0,z+z0])
+        if n@(np.array([0,1.5,z])-p)>0: n=-n
+        ns.append(n); ds.append(n@p)
+    return [(np.array(ns),np.array(ds))]
+def box_solid(x0,x1,y0,y1,z0,z1):
+    return [(np.array([[1.,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]),np.array([x1,-x0,y1,-y0,z1,-z0]))]
 
 def chamfer(cx,cz,hx,hz,c):
     return [(cx+x,cz+z) for x,z in [(-hx+c,-hz),(-hx,-hz+c),(-hx,hz-c),(-hx+c,hz),(hx-c,hz),(hx,hz-c),(hx,-hz+c),(hx-c,-hz)]]
@@ -121,7 +186,12 @@ def levels(rings):
             j=(i+1)%len(a)
             p0=(a[i][0],y0,a[i][1]);p1=(a[j][0],y0,a[j][1]);q0=(b[i][0],y1,b[i][1]);q1=(b[j][0],y1,b[j][1])
             L=math.dist(a[i],a[j]); u=L/1.35; v=math.dist(p0,q0)/1.25
-            face([p0,q0,q1,p1],mat,[(0,0),(0,v),(u,v),(u,0)])
+            # one face a bay: on a roof that narrows upward the panes lean with the raised bars (one big quad breaks
+            # them into zigzags where its two triangles meet)
+            cuts=[0]+[k for k in range(1,math.ceil(u)) if u-k>.15]+[u] if mat in (wash,window,lattice) else [0,u]
+            low=lambda t:tuple(p0[k]+(p1[k]-p0[k])*t/u for k in range(3)); high=lambda t:tuple(q0[k]+(q1[k]-q0[k])*t/u for k in range(3))
+            if u<1e-6: continue
+            for t0,t1 in zip(cuts,cuts[1:]): face([low(t0),high(t0),high(t1),low(t1)],mat,[(t0,0),(t0,v),(t1,v),(t1,0)])
             if mat in (wash,window,lattice) and L>0.3 and abs(y1-y0)>0.2:
                 mx,mz=(a[i][0]+a[j][0])/2-cx,(a[i][1]+a[j][1])/2-cz
                 ml=math.hypot(mx,mz) or 1.0
@@ -134,14 +204,19 @@ def levels(rings):
                     k+=1
                 if mat is window:
                     beam(P0+out*1.2,P1+out*1.2,.09,white)
-    ring,y,mat=rings[-1];face([(x,y,z) for x,z in ring],mat)
+    ring,y,mat=rings[-1];face([(x,y,z) for x,z in ring],mat,[(x/1.35,z/1.25) for x,z in ring])
 
 def room(cx,cz,hx,hz,clip,profile):
-    levels([(chamfer(cx,cz,hx*s,hz*s,min(clip*s,hx*s*.96,hz*s*.96)),h,m) for h,s,m in profile])
+    global room_centre
+    room_centre=(cx,1.5,cz)
+    levels(room_rings(cx,cz,hx,hz,clip,profile))
+    room_centre=None
 
 def barrel(x0,x1,z,r,h,along_z=False):
     # Full-width curved wings with a narrow raised ridge and solid end sashes.
     def p(u,y,v): return (v,y,u) if along_z else (u,y,v)
+    global room_centre
+    room_centre=(None,1.5,z)
     profile=[(-r,-.8),(-r,.48),(-r,2.5)]
     for k in range(1,15):
         a=math.pi*k/14
@@ -155,6 +230,7 @@ def barrel(x0,x1,z,r,h,along_z=False):
     for x in (x0,x1):
         for (v0,y0),(v1,y1) in zip(profile[2:-3],profile[3:-2]):
             face([p(x,0,z+v0),p(x,y0,z+v0),p(x,y1,z+v1),p(x,0,z+v1)],window,[(v0/1.35,0),(v0/1.35,y0/1.25),(v1/1.35,y1/1.25),(v1/1.35,0)])
+    room_centre=None
 
 def box(x,z,w,d,b,t,mat):
     ring=[(x-w/2,z-d/2),(x-w/2,z+d/2),(x+w/2,z+d/2),(x+w/2,z-d/2)]
@@ -176,21 +252,31 @@ def spire(x,z,y,size):
 
 # Wings follow the city footprint: two long east/west galleries with
 # perpendicular end pavilions, and the raised, cut-corner lowland tropics dome.
-barrel(-34,29,-2.4,5.25,2.15)
-for x in (-33.5,29.3):
-    room(x,-6.6,5.7,10.8,2.0,[(-.85,1,stone),(.55,1,window),(2.8,1,white),(3.05,1.02,wash),(4.5,.83,wash),(5.6,.53,wash),(6.1,.24,white)])
-    for sign in (-1,1): spire(x,-6.6+sign*7.1,5.68,.85)
-room(-2,-2,9.2,8.3,4.4,[(-.8,1,stone),(.6,1,window),(3.9,1,lattice),(4.3,1,white),(4.53,1.015,wash),(5.7,.94,wash),(7.3,.77,wash),(8.3,.65,white)])
+PAVILION=[(-.85,1,stone),(.55,1,window),(2.8,1,white),(3.05,1.02,wash),(4.5,.83,wash),(5.6,.53,wash),(6.1,.24,white)]
+ROTUNDA=(-2,-2,9.2,8.3,4.4,[(-.8,1,stone),(.6,1,window),(3.9,1,lattice),(4.3,1,white),(4.53,1.015,wash),(5.7,.94,wash),(7.3,.77,wash),(8.3,.65,white)])
+DRUM=(-2,-2,6.35,6.35,3.72,[(8.0,1,white),(8.45,1.01,lattice),(9.75,.98,white),(10.05,1,white),(10.4,1.05,wash),(11.6,1.01,wash),(13.1,.87,wash),(14.3,.66,wash),(15.25,.35,wash),(15.9,.11,white)])
+VESTIBULE=(-2,-13.05,4.05,5.3,.7,[(-.7,1,stone),(.5,1,window),(3.45,1,white),(3.7,1.02,wash),(4.95,.91,wash),(5.6,.61,white)])
+pavilions=[(x,-6.6,5.7,10.8,2.0,PAVILION) for x in (-33.5,29.3)]
+wings=barrel_solid(-34,29,-2.4,5.25,2.15); ends=[s for p in pavilions for s in room_solid(*p)]
+centre=room_solid(*ROTUNDA); tower=room_solid(*DRUM); hall=room_solid(*VESTIBULE)
+gate=PLAN['door']; FLOOR=PLAN['floor']
+doorway=box_solid(gate['x']-1.36,gate['x']+1.36,FLOOR,3.40,-19,-18.2)
+def joined(draw,*args,through):
+    """Draw a room with the parts that stand inside other rooms left out."""
+    openings[:]=through
+    draw(*args)
+    openings.clear()
+joined(barrel,-34,29,-2.4,5.25,2.15,through=ends+centre)
+for p in pavilions:
+    joined(room,*p,through=wings)
+    for sign in (-1,1): spire(p[0],-6.6+sign*7.1,5.68,.85)
+joined(room,*ROTUNDA,through=wings+hall+tower)
 cx,cz=-2,-2
-room(cx,cz,6.35,6.35,3.72,[(8.0,1,white),(8.45,1.01,lattice),(9.75,.98,white),(10.05,1,white),(10.4,1.05,wash),(11.6,1.01,wash),(13.1,.87,wash),(14.3,.66,wash),(15.25,.35,wash),(15.9,.11,white)])
+joined(room,*DRUM,through=centre)
 spire(cx,cz,15.9,2.65)
-# Projecting south vestibule with a high window above the double entrance.
-room(cx,-13.05,4.05,5.3,.7,[(-.7,1,stone),(.28,1,window),(3.45,1,white),(3.7,1.02,wash),(4.95,.91,wash),(5.6,.61,white)])
-box(cx,-18.43,2.7,.14,.25,3.05,door)
-box(cx,-18.54,.085,.1,.25,3.05,white)
-for x in (-1.42,1.42):box(cx+x,-18.5,.16,.18,.25,3.2,white)
-box(cx,-18.55,3.3,.65,3.05,3.25,white)
-room(cx,-9.45,1.69,.94,.18,[(5.4,1,window),(7.76,1,white),(8.31,.38,white)])
+# Projecting south vestibule: a double door under a round-arched fanlight, between two pilasters.
+joined(room,*VESTIBULE,through=centre+doorway)
+joined(room,cx,-9.45,1.69,.94,.18,[(5.4,1,window),(7.76,1,white),(8.31,.38,white)],through=centre+hall)
 for x in (-33.5,29.3):
     for i in range(11): spire(x-4+i*.8,-6.6,6.13,.78)
 for a,b in [(-28,-10),(6.5,24.5)]:
@@ -211,25 +297,56 @@ for k,(ax,az) in enumerate(octagon):
         beam((cx+ax*scale,y,cz+az*scale),(cx+bx*scale,y,cz+bz*scale),thickness,white)
 # South-facing parlour in front of the rotunda. Two glazed double doors sit
 # behind a timber portal with pilasters, transom, and a tall round-arched sash.
-def arch_sash(x,z,y,w,h):
-    rise=w*.30;eave=y+h-rise
-    face([(x-w/2,y,z),(x+w/2,y,z),(x+w/2,eave,z),(x-w/2,eave,z)],door)
+def arch_sash(x,z,y,w,h,spring):
+    # a fixed fan of glass from `spring` up; below it the frame stands open for the leaves
+    rise=y+h-spring
+    edge=lambda t:(x+w/2*math.cos(t),spring+rise*math.sin(t),z)
     for i in range(12):
         a=math.pi*i/12;b=math.pi*(i+1)/12
-        edge=lambda angle:(x+w/2*math.cos(angle),eave+rise*math.sin(angle),z)
-        face([(x,eave,z),edge(a),edge(b)],door)
-        beam(edge(a),edge(b),.105,white)
-    for k in range(5):
-        t=k/4;u=x+w*(t-.5)
-        beam((u,y,z-.045),(u,eave+rise*math.sqrt(max(0,1-(2*t-1)**2)),z-.045),.065 if k in (1,2,3) else .12,white)
-    for v in (y+.5,eave-.04):
-        beam((x-w/2,v,z-.05),(x+w/2,v,z-.05),.075,white)
+        face([(x,spring,z),edge(a),edge(b)],window,[(.03,.6),(.21,.6),(.21,.9)])
+        beam(edge(a),edge(b),.12,white)
+        # the wall's flat piece between the round arch and the square opening behind it
+        out=lambda t:(x+(w/2 if math.cos(t)>=0 else -w/2),max(edge(t)[1],spring),z+.01)
+        face([edge(a),out(a),out(b),edge(b)],white)
+        if (i==5): face([(x+w/2,spring+rise,z+.01),(x-w/2,spring+rise,z+.01),edge(b)],white)
+    for k in range(1,6):
+        t=math.pi*k/6; beam((x,spring,z-.03),(edge(t)[0],edge(t)[1],z-.03),.05,white)
+    beam((x-w/2,spring,z-.03),(x+w/2,spring,z-.03),.13,white)
+    for side in (-1,1): beam((x+side*w/2,y,z),(x+side*w/2,spring,z),.15,white)
 # Front glass lantern over the entrance is visible from the foot of the stair.
-arch_sash(cx,-10.42,5.55,2.64,2.34)
+arch_sash(cx,-10.42,5.55,2.64,2.34,5.62)
 for dx in [-1.85,1.85]:
-    box(cx+dx,-18.34,.42,.55,-.05,3.36,white)
-    box(cx+dx,-18.48,.62,.55,3.0,3.32,white)
-arch_sash(cx,-18.64,.25,2.72,3.25)
+    box(cx+dx,-18.42,.46,.62,-.5,3.5,white)
+    box(cx+dx,-18.44,.62,.74,-.5,FLOOR+.24,white)
+    box(cx+dx,-18.44,.62,.74,3.28,3.46,white)
+box(cx,-18.5,4.7,.78,3.46,3.74,white)
+box(cx,-18.52,4.95,.92,3.74,3.84,white)
+arch_sash(cx,-18.4,FLOOR,2.56,3.0,FLOOR+gate['height']+.05)
+# The two leaves: a kick panel, a middle rail and small panes, each a node of its own at its hinge.
+def leaf(side):
+    w=gate['half']-.015; h=gate['height']-.02; x=lambda t:-side*t
+    def bar(a,b,y0,y1,d=.05):
+        lo,hi=sorted((x(a),x(b))); box((lo+hi)/2,0,hi-lo,d,y0,y1,white)
+    bar(0,.1,.01,h);bar(w-.1,w,.01,h);bar(.1,w-.1,.01,.2);bar(.1,w-.1,.2,.72,.03);bar(.1,w-.1,.72,.84);bar(.1,w-.1,h-.11,h)
+    face([(x(.1),.84,0),(x(w-.1),.84,0),(x(w-.1),h-.11,0),(x(.1),h-.11,0)],window,[(.06,.1),(.2,.1),(.2,.4),(.06,.4)])
+    for k in (1,2): bar(.1+(w-.2)*k/3-.014,.1+(w-.2)*k/3+.014,.84,h-.11,.035)
+    for k in (1,2,3): bar(.1,w-.1,.84+(h-.95)*k/4-.014,.84+(h-.95)*k/4+.014,.035)
+    for z in (-.06,.06): beam((x(w-.05),.92,z),(x(w-.05),1.16,z),.028,brass)
+brass=paint('Door brass',(176,140,74),.35)
+whole=batches; leaves=[]
+for i,side in enumerate((-1,1)):
+    batches=defaultdict(lambda:[[],[],[],[]]); leaf(side)
+    leaves.append((i,(gate['x']+side*gate['half'],FLOOR,gate['z']-.02),batches))
+batches=whole
+# A stone landing and two steps, between low cheek walls with a planted urn on each.
+half=PLAN['stepsHalf']; back=gate['z']+.12
+tread=paint('Entrance stone',(196,188,172),.85)
+for end,h in PLAN['steps']:
+    box(cx,(back+end)/2,2*half,back-end,-.6,h,tread)
+front=PLAN['steps'][-1][0]
+for side in (-1,1):
+    box(cx+side*(half+.2),(gate['z']+front)/2,.4,gate['z']-front,-.6,FLOOR+.22,stone)
+    box(cx+side*(half+.2),(gate['z']+front)/2,.52,gate['z']-front+.1,FLOOR+.22,FLOOR+.32,tread)
 for x0,x1 in [(-28.25,-9.5),(6.3,23.45)]:
     for n in range(1,int((x1-x0)/1.5)+1):
         x=x0+n*1.5
@@ -247,7 +364,7 @@ barrel(-5.4,24.2,11,5.0,1.5)
 for side in [-1,1]:
     for x in [-33.5,29.3]:
         z=-15.95 if side<0 else 0.7
-        room(x,z,1.13,.38,.09,[(3.2,1,window),(4.85,1,white),(5.35,.24,white)])
+        joined(room,x,z,1.13,.38,.09,[(3.2,1,window),(4.85,1,white),(5.35,.24,white)],through=ends)  # (nothing hangs into the room)
 # Separate service ranges to the north recorded in the city footprint.
 # Coordinates converted to this same local mesh frame (angle about 175°).
 def as_local(px,pz):
@@ -321,12 +438,17 @@ def shade(pos, mat):
         k=np.full_like(y,.8)
     rgba=np.stack([k,k,k*.99,np.ones_like(k)],1)
     return (rgba*255+.5).astype(np.uint8)
-for mat,(pos,norm,uv,ids) in batches.items():
+def write_batch(mat,batch,parent=None):
+    pos,norm,uv,ids=batch
     P=np.asarray(pos)
     mesh=writer.mesh(writer.gltf['materials'][mat]['name'],P,np.asarray(norm),np.asarray(ids),mat,
                      extra_attributes={'COLOR_0':(shade(P,mat),UBYTE,True)})
     prim=writer.gltf['meshes'][mesh]['primitives'][0]
     if mat in (wash,window,lattice,fronds):
         prim['attributes']['TEXCOORD_0']=writer.accessor(np.asarray(uv),FLOAT,ARRAY_BUFFER)
-    writer.node(writer.gltf['materials'][mat]['name'],mesh=mesh,root=True)
+    return writer.node(writer.gltf['materials'][mat]['name'],mesh=mesh,root=parent is None)
+for mat,batch in batches.items(): write_batch(mat,batch)
+for i,at,parts in leaves:
+    writer.node(f'door-leaf-{i}',children=[write_batch(m,b,parent=i) for m,b in parts.items()],translation=at,root=True)
 writer.write(str(ROOT/'public/models/conservatory-valley.glb'))
+conservatory_inside.build(PLAN,lining,wings+ends+centre+tower+hall,str(ROOT/'public/models/conservatory-inside.glb'))

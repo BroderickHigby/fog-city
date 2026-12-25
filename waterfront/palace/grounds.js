@@ -1,7 +1,9 @@
 import * as T from 'three';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {createPalaceGrove} from './grove.js';
 import {createLagoonEdge} from './lagoon-edge.js';
 import {createLagoonLife} from './lagoon-life.js';
+import {palaceHall} from '../palace-inside/house.mjs';
 import site from './site.json' with {type:'json'};
 import groundUrl from './landscape.webp?url';
 import roofUrl from './exhibition-roof.webp?url';
@@ -77,6 +79,28 @@ function gardenSurface(group,ground,texture) {
   mesh.name='Palace lawns and lagoon promenade';mesh.receiveShadow=true;group.add(mesh);
 }
 
+/** The two doors of the hall (../palace-inside/): where they cut a wall from [x,z] to [ex,ez], as [from, to, top]. */
+const DOORS=palaceHall.doors.map(d=>({d,at:palaceHall.outside(d,0),top:palaceHall.ground+palaceHall.plan.floor+d.height}));
+function doorsIn(x,z,dx,dz,L) {
+  return DOORS.flatMap(({d,at,top})=>{const t=((at[0]-x)*dx+(at[1]-z)*dz)/L,off=Math.abs((at[0]-x)*dz-(at[1]-z)*dx)/L;return off<.6&&t>d.half&&t<L-d.half?[[(t-d.half)/L,(t+d.half)/L,top]]:[];});
+}
+/** A stone frame round each door and, till one walks in, the shut leaves (mesh `hall-doors`). */
+function doorways(group) {
+  const parts=[],shut=[],tone=new T.Color(),stone=0xd9c9ac,box=(list,{at:[u,v],out:[,s]},w,h,d,along,y,out,tint)=>{const g=new T.BoxGeometry(w,h,d).toNonIndexed(),c=[];tone.set(tint);for(let i=0;i<g.attributes.position.count;i++)c.push(tone.r,tone.g,tone.b);g.deleteAttribute('uv');g.setAttribute('color',new T.Float32BufferAttribute(c,3));g.translate(u+along,palaceHall.plan.floor+y,v+s*out);list.push(g);};
+  for(const door of palaceHall.doors) {
+    const {half:w,height:h}=door;
+    for(const s of [-1,1]) { box(parts,door,.8,h+.5,.5,s*(w+.42),h/2-.25,.22,stone);box(parts,door,1,.45,.62,s*(w+.42),-.27,.28,0xc4b496);box(parts,door,.96,.3,.6,s*(w+.42),h+.02,.27,0xe4d6bc); }
+    box(parts,door,2*w+1.9,.75,.52,0,h+.54,.23,stone);box(parts,door,2*w+2.4,.22,.8,0,h+1.02,.36,0xe4d6bc);
+    for(let k=0;k<3;k++)box(parts,door,2*w+1.8-k*1.5,.24,.5,0,h+1.25+k*.24,.22,stone);
+    box(parts,door,2*w+1.6,.25,.75,0,-.375,.375,0xb9ac94);
+    for(const s of [-1,1]) { box(shut,door,w-.03,h-.04,.09,s*w/2,h/2,-.08,0x3d5a4c);for(let k=0;k<4;k++)box(shut,door,w-.5,.72,.13,s*w/2,.62+k*.92,-.08,0x57786a);box(shut,door,.06,.6,.2,s*.16,1.15,-.05,0xc9a24e); }
+  }
+  for(const [list,name] of [[parts,'Palace hall doorways'],[shut,'hall-doors']]) {
+    const mesh=new T.Mesh(mergeGeometries(list),new T.MeshStandardMaterial({name,vertexColors:true,roughness:.85}));mesh.name=name;
+    mesh.position.set(palaceHall.at.x,palaceHall.ground,palaceHall.at.z);mesh.rotation.y=-palaceHall.heading*Math.PI/180;mesh.receiveShadow=true;group.add(mesh);
+  }
+}
+
 // North and south wings of the present-day exposition hall share one curved footprint.
 function gallery(group,roofMap) {
   const {footprint,baseY,topY}=site.hall,xyz=[],col=[];
@@ -95,7 +119,14 @@ function gallery(group,roofMap) {
     // Choose the outside of this surveyed loop.
     if(inRing((x+ex)/2+normal.x*.14,(z+ez)/2+normal.z*.14,footprint))normal.negate();
     const p=(t,h,d=0)=>[x+dx*t+normal.x*d,h,z+dz*t+normal.z*d];
-    const rect=(a,b,low,high,depth,tint)=>quad(p(a,low,depth),p(b,low,depth),p(b,high,depth),p(a,high,depth),tint);
+    const gaps=doorsIn(x,z,dx,dz,L);
+    const rect=(a,b,low,high,depth,tint)=>{
+      if(b-a<1e-6||high<=low)return;
+      const gap=gaps.find(([from,to,top])=>from<b&&to>a&&low<top);
+      if(!gap)return quad(p(a,low,depth),p(b,low,depth),p(b,high,depth),p(a,high,depth),tint);
+      const [from,to,top]=gap;
+      rect(a,from,low,high,depth,tint);rect(to,b,low,high,depth,tint);rect(Math.max(a,from),Math.min(b,to),top,high,depth,tint);
+    };
     rect(0,1,baseY-.45,topY+.5,0,0xbba991);
     rect(0,1,topY-1.45,topY-.95,.06,0xcfbfa6);rect(0,1,topY-.35,topY+.51,.16,0xdacbb2);
     if(L<5)return;
@@ -143,5 +174,5 @@ export function createPalaceGrounds(ground) {
 export function createExhibitionHall() {
   const group=new T.Group();group.name='Palace exhibition gallery';
   const roof=new T.TextureLoader().load(roofUrl);roof.colorSpace=T.SRGBColorSpace;roof.anisotropy=4;
-  gallery(group,roof);return group;
+  gallery(group,roof);doorways(group);return group;
 }
