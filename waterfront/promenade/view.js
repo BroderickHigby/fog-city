@@ -315,7 +315,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
         if(state.lively&&w===pas)item.activity=eagerHail(item.activity); // (lively fares: the fare's rider waves hard)
         const rigId=w.id;
         if(isNear=w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,speed,step,pose,item.activity)){
-          nearNow.add(w.id);shadows.add(x,y,z,w.heading,.62,.5);
+          nearNow.add(w.id);shadows.add(x,y+(w.sunk??0),z,w.heading,.62,.5);
           if(!w.jog&&w!==pas){
             const root=humans.rootOf(rigId);
             if(root){
@@ -337,7 +337,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       if(!mesh)continue;
       const i=mesh===lod1?n1++:n0++;
       o3.position.set(x,y,z);o3.rotation.set(0,-w.heading,0);o3.scale.setScalar(look.height);o3.updateMatrix();mesh.setMatrixAt(i,o3.matrix);
-      if(isClose){close++;if(!isNear)shadows.add(x,y,z,w.heading,.6,.48);}
+      if(isClose){close++;if(!isNear)shadows.add(x,y+(w.sunk??0),z,w.heading,.6,.48);}
       const moving=speed>.2;
       const clip=moving?walk:w.chat?talk:idle;
       const startTime=moving?time-stepStride(look,w.jog&&speed>=1.85?speed*.6:speed,dt,walkMps,walkDuration):-look.phase;
