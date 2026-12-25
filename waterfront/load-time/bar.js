@@ -15,6 +15,7 @@
 //                         flight from the gate's count of its body (./signals.mjs), a data pack
 //                         the page fetches itself from the page's own count (plan.seen)
 //   the build stages      the marks main.js sets (./timings.js markLoad)
+//   the rest              what the picture still waits for after the first frame, counted by the game (./signals.mjs)
 //   the device            the length of the task that builds the world, and from the second visit
 //                         on, how long each stage took on this device the last time (localStorage)
 // The fill moves by a compositor animation, so it keeps moving while the page builds the city and
@@ -47,12 +48,18 @@ export function recall(text) {
   } catch { return null; }
 }
 
-/** What to keep after a load: `result` from the model, `before` from recall(). Pure. */
-export function remember(result, before) {
+/** Did this device show the game in this release before? Then its browser has the files and the graphics programs of it. */
+export function sameRelease(text, release) {
+  try { return JSON.parse(text ?? 'null')?.release === release; } catch { return false; }
+}
+
+/** What to keep after a load: `result` from the model, `before` from recall(). `firstVisit`: the first one of this release. Pure. */
+export function remember(result, before, firstVisit = !before) {
   if (!result) return null;
   const out = { v: 1 };
   // Only the stages whose time was the device's own and not the downloads' (progress.mjs result).
-  const keys = result.own ?? ['built', 'playable', 'shown'];
+  // (the end of a first visit is no measure for the next: the browser keeps the files and the graphics programs)
+  const keys = (result.own ?? ['built', 'playable', 'shown']).filter((key) => key !== 'shown' || !firstVisit);
   for (const key of ['first', ...STAGES.slice(1)]) {
     const old = before?.[key], now = keys.includes(key) ? result[key] : undefined;
     const value = now > 0 && old > 0 ? old + (now - old) * LEARN : now > 0 ? now : old;
@@ -146,8 +153,13 @@ function begin() {
   }
 
   // ---------------------------------------------------------------- the device and the connection
-  let saved = null;
-  try { saved = recall(localStorage.getItem(STORE)); } catch { /* private mode: no memory */ }
+  let saved = null, firstVisit = true;
+  const release = scripts.toSorted().join(' '); // (their names hold a hash of what is in them)
+  try {
+    const text = localStorage.getItem(STORE);
+    saved = recall(text); firstVisit = !sameRelease(text, release);
+    if (firstVisit && saved) delete saved.shown;
+  } catch { /* private mode: no memory */ }
   const cores = navigator.hardwareConcurrency ?? 8;
   const phone = matchMedia?.('(pointer: coarse)').matches;
   const webkit = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|OPR/.test(navigator.userAgent);
@@ -157,6 +169,7 @@ function begin() {
     rate: downlink > 0 && downlink < 10 ? Math.max(1, downlink) * 125e3 : DEFAULT_RATE,
     profile: webkit ? WEBKIT : null,
     learned: saved,
+    firstVisit,
   });
 
   // ---------------------------------------------------------------- drawing
@@ -188,6 +201,7 @@ function begin() {
     if (document.hidden) { wasHidden = true; return; }
     const t = seconds();
     model.bytes(received(), t);
+    model.left(loadSignals.left(), t);
     draw(model.aim(t), t);
     label(model.shown(t));
   }
@@ -233,7 +247,7 @@ function begin() {
     bar.classList.add('done');
     setTimeout(() => bar.remove(), 900);
     if (!wasHidden) {
-      try { const keep = remember(model.result(), saved); if (keep) localStorage.setItem(STORE, JSON.stringify(keep)); } catch { /* no memory */ }
+      try { const keep = remember(model.result(), saved, firstVisit); if (keep) localStorage.setItem(STORE, JSON.stringify({ ...keep, release })); } catch { /* no memory */ }
     }
   }
   const recovery = document.getElementById('game-recovery');

@@ -45,7 +45,12 @@ export function countBody(url, response) {
   } catch { /* a response that cannot be read twice is only not counted */ }
 }
 
+let leftNow = null; // () => what the picture in front of the game still waits for (progress.mjs left), or null
+/** main.js: how the bar can ask for that. */
+export function signalLeft(ask) { leftNow = ask; }
+
 export const loadSignals = Object.freeze({
+  left() { try { return leftNow?.() ?? null; } catch { return null; } },
   marks: () => marks.slice(),
   streamed: (file) => streams.get(file) ?? 0,
   /** listener(kind, name): kind is 'mark'. Returns the function that stops it. */

@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createLoadProgress, HOLD_AT, REFERENCE, STAGES, WEBKIT } from './progress.mjs';
-import { recall, remember } from './bar.js';
+import { recall, remember, sameRelease } from './bar.js';
 
 const LOADS = JSON.parse(readFileSync(new URL('./progress.loads.json', import.meta.url), 'utf8'));
 // (recorded before the picture stayed until the near city was ready, 2026-12-24: that last part is added as the reference has it)
@@ -252,4 +252,56 @@ test('a stored value that is not the bar\'s own is ignored', () => {
     assert.equal(recall(text), null, String(text));
   }
   assert.deepEqual(recall('{"v":1,"built":0.5,"playable":900,"other":3}'), { built: 0.5 }, 'a time out of range is dropped alone');
+});
+
+/** A visit whose picture stays until `end`, for so many files and programs after the first frame. Returns the bar every 0.2 s. */
+function longPicture({ rate, first = 9.8e6, late = 1.9e6, marks, end, files, programs, ahead = .6, firstVisit = true, learned = null }) {
+  const model = createLoadProgress({ first, late }, { cpu: 1.3, firstVisit, learned }), line = [], from = marks.playable;
+  for (let t = 0; t <= end + 1e-9; t += .2) {
+    for (const [name, at] of Object.entries(marks)) if (at <= t) model.mark(name, at);
+    model.bytes(Math.min(first + late, rate * t), t);
+    if (t >= from) {
+      const share = (t - from) / (end - from), whole = share >= ahead; // (while the city is still being built, not all of it is counted)
+      const here = (all) => Math.round(all * share), left = (all) => Math.max(0, Math.round(all * (whole ? 1 : ahead)) - here(all));
+      model.left({ files: left(files), programs: left(programs), done: { files: 60 + here(files), programs: 110 + here(programs) }, whole }, t);
+    }
+    model.aim(t);
+    line.push([t, model.shown(t)]);
+  }
+  return line;
+}
+
+test('a first visit: behind the first frame the bar goes by what is still to come and never stands still', () => {
+  const visits = {
+    'a quick line': { rate: 12e6, marks: { world: 2.6, streets: 3.9, city: 5, built: 5.7, playable: 7.7 }, end: 26.7, files: 60, programs: 180 }, // (the reference Mac)
+    'the usual line': { rate: 1.5e6, marks: { world: 9, streets: 10.2, city: 11.5, built: 12.2, playable: 14 }, end: 33, files: 60, programs: 180 },
+    'a slow line': { rate: .8e6, marks: { world: 14, streets: 15.2, city: 17, built: 17.8, playable: 21 }, end: 55, files: 60, programs: 180 },
+    'a quicker graphics chip': { rate: 12e6, marks: { world: 2.6, streets: 3.9, city: 5, built: 5.7, playable: 7 }, end: 17, files: 60, programs: 180 },
+    'an earlier release was here before': { rate: 12e6, marks: { world: 2.6, streets: 3.9, city: 5, built: 5.7, playable: 7.7 }, end: 26.7, files: 60, programs: 180, learned: { first: 2.6, streets: 1.3, city: 1.1, built: .7, playable: 2 } },
+  };
+  for (const [name, visit] of Object.entries(visits)) {
+    const line = longPicture(visit);
+    for (let i = 1; i < line.length; i++) assert.ok(line[i][1] >= line[i - 1][1] - 1e-9, `${name}: the bar never goes back`);
+    for (let i = 15; i < line.length; i++) assert.ok(line[i][1] - line[i - 15][1] > .004 || line[i][1] > .96, `${name}: still for 3 s at ${line[i][0].toFixed(1)} s, at ${line[i][1].toFixed(3)}`);
+    const off = Math.max(...line.map(([t, share]) => Math.abs(share - t / visit.end)));
+    assert.ok(off < .22, `${name}: ${(100 * off).toFixed(0)} points beside the share of the wait that is over`);
+    assert.ok(line.at(-1)[1] > .85, `${name}: at ${(100 * line.at(-1)[1]).toFixed(0)} percent when the game shows`);
+  }
+});
+
+test('a new release is a first visit for the graphics programs, whatever the device showed before', () => {
+  const text = JSON.stringify({ v: 1, first: 2, shown: 3, release: 'a-1.js a-2.css' });
+  assert.equal(sameRelease(text, 'a-1.js a-2.css'), true);
+  assert.equal(sameRelease(text, 'a-3.js a-2.css'), false);
+  assert.equal(sameRelease('{"v":1,"first":2}', 'a-1.js'), false, 'what an older version kept');
+  for (const nothing of [null, undefined, '', 'no text of ours']) assert.equal(sameRelease(nothing, 'a-1.js'), false);
+  assert.deepEqual(recall(text), { first: 2, shown: 3 });
+  assert.equal(remember({ first: 2, shown: 17, own: ['shown'] }, { first: 2 }, true).shown, undefined, 'the end of its first visit is no measure for the next');
+});
+
+test('the next visit does not take the end of the first one as its measure', () => {
+  const first = { first: 9, streets: 1.2, city: 1.3, built: .7, playable: 3.5, shown: 17, own: ['built', 'playable', 'shown'] };
+  const kept = remember(first, null);
+  assert.equal(kept.shown, undefined);
+  assert.equal(remember({ ...first, shown: 4 }, kept).shown, 4);
 });

@@ -18,6 +18,7 @@ import { createTrailLife } from './marina-trail/view.js';
 import * as T from 'three';
 import { afterNearStreet, firstFrameFilesIn, trackLoads } from './load-time/index.js';
 import { NEAR_ALONE_MS } from './load-time/near-first.mjs';
+import { signalLeft } from './load-time/signals.mjs';
 import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
 import { earlyGrid, earlySound, gridAudio } from './menu-starts/grid.js';
 import { bindStartMenu, fillControlGuide, gunControlsAvailable, keepControlGuide } from './start-menu.js';
@@ -2001,6 +2002,15 @@ async function start() {
   const readyAll = params.get('readyAll') === '1';
   const worldReady = createReadiness({ busy: () => (!(readyAll ? city.settled() : city.settledNear?.() ?? city.settled()) ? 'city' : (params.get('readyHold') === '1' ? startQueue.pendingNear(car) : startQueue.pendingHere(car)) ? 'districts' : (readyAll ? airPerf?.busy?.() : (airPerf?.busyNear ?? airPerf?.busy)?.()) ?? null) });
   const startHold = createStartHold({ ready: () => !readyHold || cityReady });
+  // (the loading bar asks what the picture still waits for, and how much is here: load-time/progress.mjs)
+  signalLeft(() => {
+    if (!curtain.closed) return null;
+    const files = window.__loadGate?.stats?.();
+    return {
+      files: files?.firstLeft ?? 0, programs: airPerf?.programsLeft?.() ?? 0,
+      done: { files: (files?.started ?? 0) - (files?.inflight ?? 0), programs: airPerf?.programsDrawn?.() ?? 0 }, whole: cityReady,
+    };
+  });
   // The picture in front of the game stays until what stands behind it is ready to be seen (menu-starts/curtain.mjs): at the
   // page's start, and when a race or a jump puts the player in another part of the city. The class `playing` waits for it
   // too: until then the work behind it has the menu's wide budgets. (?photoLimit=<seconds>: for a test on a slow computer)

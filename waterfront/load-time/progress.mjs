@@ -9,6 +9,8 @@
 //            build writes the start's files and their sizes into the page (./opening-plan.mjs).
 //   stages   what is still to build after the downloads (streets, city, first frame, the last things
 //            near the player), at the speed this device has shown. The stage times are those of the reference Mac (REFERENCE).
+//   the rest while the picture stands in front of the first frame, what it still waits for: files and graphics programs,
+//            counted by the game (main.js, ./signals.mjs signalLeft), at the pace in which they came until then.
 // From where it is, the bar then runs straight to HOLD_AT at that moment (past the moment the next
 // mark is due, at LATE_PACE: no long task carries it far ahead). A good estimate gives a straight
 // line. An estimate that was too short makes the bar slow down: it never stops and never goes back,
@@ -28,6 +30,14 @@ export const REFERENCE = Object.freeze({ first: 1.75, streets: 1.1, city: 0.95, 
  * translated for Metal (the same Mac, 2026-12-13: 1.7, 1.6, 0.55 and 3.8 s after a 1.0 s world build).
  */
 export const WEBKIT = Object.freeze({ first: 1, streets: 1.3, city: 1.4, built: 0.75, playable: 3.1, shown: 1.5 });
+/**
+ * A first visit has all of this between the first frame and the end of the picture: the last files of the near streets, and
+ * the graphics programs, which the browser makes one after the other and keeps for the next visit. Counted at the start by the
+ * Ferry Building; the seconds of a program are the reference Mac's (2026-12-25: first frame after 7.7 s, the picture went after 26.7).
+ */
+export const FIRST_VISIT = Object.freeze({ bytes: 4e6, programs: 180, programS: 0.1, tail: 1.2 });
+/** While the picture still finds more to wait for, this share of the time that it has waited is still to come, at least. */
+const MORE = 0.4;
 /** The long task that builds the world, on the reference Mac: bar.js times it to learn the device's speed. */
 export const REFERENCE_PREPARE_S = 0.8;
 /** The straight part of the bar ends here; the rest waits for the first frame. */
@@ -66,23 +76,28 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
  * profile: per-stage factors for a browser engine (WEBKIT).
  * learned: seconds each stage took on this device in an earlier visit (result() of that load); a
  * stage it names is taken at that time, whatever cpu and profile say.
+ * firstVisit: the browser has nothing of the game yet (FIRST_VISIT).
  * All times are seconds since the page opened.
  */
-export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, rate = DEFAULT_RATE, profile = null, learned = null } = {}) {
+export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, rate = DEFAULT_RATE, profile = null, learned = null, firstVisit = false } = {}) {
   const ref = { ...REFERENCE };
   if (profile) for (const key of Object.keys(ref)) ref[key] *= profile[key] ?? 1;
   const reached = new Map(); // mark -> time
   let got = 0, k = cpu, timed = false, done = null; // timed: k is this device's measured speed
-  let since = null, base = 0, best = 0; // the connection: watched since, bytes in hand then, its best average
+  let since = null, base = 0, best = 0, heard = 0; // the connection: watched since, bytes in hand then, its best average, the last report
   let allIn = null; // when every byte of the plan was in hand
+  let rest = null; // what the picture still waits for: { files, programs }, counted once and now ({ from, now, at0, at })
   let knots = [[0, 0], [0, 0]]; // the bar's path: [time, share], straight between
   /** Seconds a stage takes on this device. */
-  const takes = (stage) => (learned?.[stage] > 0 ? learned[stage] : k * ref[stage]);
+  const takes = (stage, programS = FIRST_VISIT.programS) => (learned?.[stage] > 0 ? learned[stage]
+    : stage === 'shown' && firstVisit ? Math.max(k * ref.shown, FIRST_VISIT.bytes / speed(), FIRST_VISIT.programs * programS) + FIRST_VISIT.tail : k * ref[stage]);
 
   /** Bytes a second since the first report, or null while that is too short to tell. */
-  const measured = (t) => (since === null || got - base < RATE_AFTER_BYTES || t - since < RATE_AFTER_S ? null : Math.max((got - base) / (t - since), 1));
+  const measured = (t = heard) => (since === null || got - base < RATE_AFTER_BYTES || t - since < RATE_AFTER_S ? null : Math.max((got - base) / (t - since), 1));
   /** Bytes a second: the average since the bar began to watch (files complete in bursts, the average does not). */
   const speed = (t) => measured(t) ?? rate;
+  /** Seconds until all of a count is here, at the pace of those that came since the first frame. */
+  const paced = (key, seconds) => { const came = rest.now.done[key] - rest.from.done[key]; return rest.now[key] > 0 ? rest.now[key] * (came >= 5 ? seconds / came : FIRST_VISIT.programS * 2) : 0; };
   /** Seconds from t to the moment the game shows. */
   function eta(t) {
     if (done !== null) return 0;
@@ -101,6 +116,15 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
       build += takes(stage);
     }
     if (!current) return 0.05;
+    if (current === 'shown' && rest && t - rest.from.at > 0.5) {
+      // (counted: what is left, or on a first visit what such a start still has before it, whichever is more)
+      const seconds = rest.now.at - rest.from.at, known = Math.max(paced('files', seconds), paced('programs', seconds));
+      // (more is found while it comes: until that is over, the wait that is left is taken as a share of the one so far)
+      const came = rest.now.done.programs - rest.from.done.programs;
+      const each = came >= 20 ? Math.min(FIRST_VISIT.programS, seconds / came) : FIRST_VISIT.programS; // (a quicker graphics chip)
+      const usual = rest.now.whole ? 0 : Math.max(takes('shown', each) - (t - from), MORE * (t - from));
+      return Math.max(known + FIRST_VISIT.tail / 2, usual) - Math.min(t - rest.now.at, known);
+    }
     build -= Math.min(Math.max(0, t - from), takes(current) * (1 - STAGE_FLOOR));
     // On a slow connection the city stage waits for the street's own files (tiles, cars, people).
     const network = reached.has('city') ? 0 : Math.max(0, first + late - got) / r + tail + takes('shown');
@@ -155,10 +179,16 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
     /** Bytes of the start received so far, in all (it never goes down). The first report starts the watch. */
     bytes(total, t) {
       if (since === null) { since = t; base = total; }
+      heard = t;
       if (total > got) got = total;
       if (allIn === null && first + late > 0 && got >= ALL_IN * (first + late)) allIn = t;
       best = Math.max(best, measured(t) ?? 0);
     },
+    /**
+     * What the picture still waits for at t: { files, programs, done: { files, programs }, whole }: how many are left, how many
+     * are here, and whether that is all of it (while the city is still being built, more is found).
+     */
+    left(count, t) { if (count) rest = { from: rest?.from ?? { ...count, at: t }, now: { ...count, at: t } }; },
     mark(name, t) { if (STAGES.includes(name) && !reached.has(name)) reached.set(name, t); },
     /** The device took `seconds` for the task that builds the world (REFERENCE_PREPARE_S on the reference Mac). */
     prepared(seconds) { if (seconds > 0) { k = clamp(seconds / REFERENCE_PREPARE_S, 0.6, 8); timed = true; } },

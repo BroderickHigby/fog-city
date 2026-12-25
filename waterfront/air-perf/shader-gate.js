@@ -536,6 +536,8 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   };
   /** Of those, what a start waits for although it is not in view: what a drive cannot begin without. (What the view lacks: look-around.js createLeftOut.) */
   stats.busyNear = () => (cityMet || document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length);
+  /** Programs that a picture used for the first time (governor.js). */
+  stats.programsDrawn = () => pace?.stats.firsts ?? 0;
   let leftOver = createLeftOver();
   /** The last thing a start waits for (governor.js; otherReason: something else is on the way). */
   stats.leftOver = (otherReason) => {
