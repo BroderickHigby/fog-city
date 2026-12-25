@@ -3,8 +3,9 @@
 // https://sfport.com/files/2022-12/EmbarcaderoRegisterNominationSec7.pdf pp. 89–90.
 import * as T from 'three';
 import {meshGroundHeight} from '../../src/sim/world.ts';
+import {housesIn} from '../../src/sim/pack.ts';
 import {Builder,rgb,ringArea,triangulate} from '../marina-landmarks/geometry.js';
-import {sourceIds,outlines,deck,museumSill,doorHead,recessWidth,recessDepth,frontFrame,dPoint,dCoordinates,dLookout} from './sheds-site.mjs';
+import {SHED_SOURCES,sourceIds,outlines,deck,museumSill,doorHead,recessWidth,recessDepth,frontFrame,dPoint,dCoordinates,dLookout} from './sheds-site.mjs';
 import atlas from './sheds-atlas.json' with {type:'json'};
 
 const materialURL=new URL('./sheds-materials.webp',import.meta.url).href;
@@ -348,8 +349,7 @@ function shedD(kit,near){
 }
 
 export function addPier45Sheds(scene,world){
-  const ids=new Set(Object.values(sourceIds));
-  const sources=world.tiles.flatMap(tile=>tile.pier45ShedSources??tile.buildings.filter(b=>ids.has(b.id)));
+  const sources=world.tiles.flatMap(tile=>tile.pier45ShedSources??housesIn(tile,SHED_SOURCES));
   const loaded=new Set(sources.map(b=>b.id)),group=new T.Group();
   group.name='Pier 45 transit sheds A, B and D';
   const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.93});

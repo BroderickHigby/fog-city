@@ -9,6 +9,7 @@
 // place: the gorge block, the two casemate wings and a low parade slab. The four parts cover
 // the surveyed footprint exactly.
 import { FORT_POINT_SOURCE_IDS, fortPointColliders } from './site.mjs';
+import { housesIn } from '../../src/sim/pack.ts';
 
 const SOURCE = new Set(FORT_POINT_SOURCE_IDS);
 const PODIUM = FORT_POINT_SOURCE_IDS[0];
@@ -23,8 +24,8 @@ const made = new Map();
  * the podium: that pack is not the one this site was surveyed against.
  */
 export function replaceFortPointCollider(tile, world = 'sf') {
-  if (world !== 'sf' || !tile || !Array.isArray(tile.buildings)) return tile;
-  const sources = tile.buildings.filter((b) => SOURCE.has(b.id));
+  if (world !== 'sf') return tile;
+  const sources = housesIn(tile, SOURCE);
   if (sources.length === 0) return tile;
   const podium = sources.find((b) => b.id === PODIUM);
   if (!podium) throw new Error(`Fort Point: tile ${tile.tileId} has ${sources.map((b) => b.id).join(', ')} without the podium ${PODIUM}`);

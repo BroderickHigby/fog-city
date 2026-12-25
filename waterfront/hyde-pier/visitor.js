@@ -4,7 +4,8 @@
 // and NPS at https://www.nps.gov/safr/planyourvisit/the-visitor-center.htm.
 import * as T from 'three';
 import {Builder,rgb} from '../marina-landmarks/geometry.js';
-import {WAREHOUSE,TOWER,location,rectangle,width,depth,well,roofY} from './visitor-site.mjs';
+import {housesIn} from '../../src/sim/pack.ts';
+import {WAREHOUSE,HASLETT_SOURCES,location,rectangle,width,depth,well,roofY} from './visitor-site.mjs';
 
 const masonryURL=new URL('./visitor-masonry.webp',import.meta.url).href;
 const distantURL=new URL('./visitor-distant.webp',import.meta.url).href;
@@ -205,7 +206,7 @@ function features(b,art,near){
 }
 export function addHaslettWarehouse(scene,world){
  const records=new Map();
- for(const t of world.tiles)for(const v of [...(t.haslettSources||[]),...t.buildings])if(v.id===WAREHOUSE||v.id===TOWER)records.set(v.id,v);
+ for(const t of world.tiles)for(const v of [...(t.haslettSources||[]),...housesIn(t,HASLETT_SOURCES)])records.set(v.id,v);
  if(!records.has(WAREHOUSE))return {replacedBuildings:[],update(){}};
  const group=new T.Group();group.name='Haslett Warehouse, Argonaut Hotel and National Park visitor center';
  const masonry=surface(masonryURL,1.15),details=surface(detailURL,1.6),rooftop=surface(roofURL,1.05);

@@ -1,6 +1,8 @@
 // SF 2025 8 cm ortho, July 2025 street photographs and the city roofprint survey.
 // Source image coordinates are retained so reviewers can repeat the trace.
 // The park crop has 3 px/m. The larger station crop spans exactly 115 metres.
+import {housesIn} from '../../src/sim/pack.ts';
+
 const park=(u,v)=>[-2740+(u+380)/3,-1750+(v+1220)/3];
 export const station=(u,v)=>[-2465+u*115/800,-1315+v*115/800];
 const trace=(fn,points)=>points.map(p=>fn(...p));
@@ -42,8 +44,9 @@ export const parkTrees=[
  [537,144,4.6],[396,148,3.6],[252,126,3.2],[490,95,3.9],
 ].map(([u,v,h],i)=>[6610801+i,...station(u,v),0,h]);
 export const stationIds=['201006.0161302','201006.0170812','201006.0170863','201006.0171125'];
+const stationSources=new Set(stationIds);
 export function replaceTurnaroundTile(tile) {
-  const sources=tile.buildings.filter(b=>stationIds.includes(b.id));
+  const sources=housesIn(tile,stationSources);
   if(!sources.length)return tile;
   // The kiosk and two forecourt huts have manual walls. The fourth 2010 roof
   // lies on the present planting bed, outside the boarding platform.

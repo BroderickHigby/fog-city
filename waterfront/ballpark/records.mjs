@@ -16,6 +16,7 @@
 // which leaves the field, bowl and outfield open above the walls for cameras.
 import { ODOUL_GATE, FOOTPRINT, SOURCE_RECORDS, SITES, PORTWALK, PORTWALK_Y, PORTWALK_LAND, COVE_EDGE } from './plan.mjs';
 import { plazaPalms, sealsPlazaPalms } from './site.mjs';
+import { housesIn } from '../../src/sim/pack.ts';
 
 export const BALLPARK_RECORDS = SOURCE_RECORDS;
 export const BALLPARK_TREES = Object.freeze([...plazaPalms(), ...sealsPlazaPalms()].map(Object.freeze));
@@ -147,12 +148,12 @@ export function gradePortwalk(tile) {
   return { ...tile, ground: { ...g, heights, ...(water ? { water } : {}) } };
 }
 
+const SOURCE_IDS = new Set(SOURCE_RECORDS);
 /** One tile with the ballpark's records replaced (city.js TerrainCache transform). Same object if untouched. */
 export function replaceBallparkCollider(tile) {
   tile = gradePortwalk(tile);
-  if (!tile || !Array.isArray(tile.buildings)) return tile;
-  const ids = new Set(SOURCE_RECORDS);
-  const sources = tile.buildings.filter((b) => ids.has(b.id));
+  const ids = SOURCE_IDS;
+  const sources = housesIn(tile, ids);
   if (!sources.length) return tile;
   const podium = sources.find((b) => b.id === SOURCE_RECORDS[0]);
   // Across the 2000 m tile seam, DataSF models the gate as a seven-metre, windowed house.
@@ -175,11 +176,10 @@ export function replaceBallparkCollider(tile) {
  * world.tiles). Unchanged tiles keep their identity.
  */
 export function replaceBallparkTiles(tiles) {
-  const ids = new Set(SOURCE_RECORDS);
   const sources = [];
   const out = tiles.map((tile) => {
     const next = replaceBallparkCollider(tile);
-    if (next !== tile) sources.push(...tile.buildings.filter((b) => ids.has(b.id)));
+    if (next !== tile) sources.push(...housesIn(tile, SOURCE_IDS));
     return next;
   });
   return { tiles: out, sources };

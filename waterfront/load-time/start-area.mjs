@@ -5,6 +5,8 @@
 // Every record is copied byte for byte, so the merged tiles are the same
 // values decodeColliderPack gives for the citywide pack.
 import { runSteps } from '../air-perf/steps.mjs';
+import { tileWith } from '../../src/sim/pack.ts';
+import { HouseCells } from '../../src/sim/house-cells.ts';
 
 const TILE = 12, BUILDING = 20, ESCAPE = -32768;
 const align4 = n => (n + 3) & ~3;
@@ -93,14 +95,14 @@ export function cutColliderPack(bytes, keep) {
 }
 
 /**
- * The citywide tiles from the decoded start and rest packs: the start pack's
- * tiles (pack order, with ground) with the rest pack's buildings where the
- * start pack has none. Same values and key order as decodeColliderPack.
+ * The citywide tiles from the opened (or decoded) start and rest packs: the
+ * start pack's tiles (pack order, with ground) with the rest pack's buildings
+ * where the start pack has none. Same values and key order as a pack of its
+ * own gives, and the buildings stay packed (src/sim/pack.ts).
  */
 export function mergeTiles(start, rest) {
-  const buildings = new Map(rest.map(t => [t.tileId, t.buildings]));
-  return start.map(t => buildings.has(t.tileId)
-    ? { tileId: t.tileId, ix: t.ix, iz: t.iz, buildings: buildings.get(t.tileId), ground: t.ground } : t);
+  const others = new Map(rest.map(t => [t.tileId, t]));
+  return start.map(t => others.has(t.tileId) ? tileWith(others.get(t.tileId), { ground: t.ground }) : t);
 }
 
 // The start area: the 500 m tiles whose buildings the default Ferry Building
@@ -155,13 +157,14 @@ const STEP_ENTRIES = 1500, LARGE_MAP = 3000;
  * In steps, for a game that goes on meanwhile: the large maps (the building
  * cells and their boxes) come first, entry by entry and side by side, so a cell
  * always has its own boxes and no cell is missing between two steps. All the
- * rest follows in one go.
+ * rest follows in one go. (Cells that are made when somebody asks for them,
+ * src/sim/house-cells.ts, have nothing to move: they turn in that last step too.)
  */
 export function* adoptSteps(target, source, depth = 2) {
   const large = new Map();
   for (const key of Reflect.ownKeys(source)) {
     const s = Object.getOwnPropertyDescriptor(source, key).value, t = Object.getOwnPropertyDescriptor(target, key)?.value;
-    if (t !== s && t instanceof Map && s instanceof Map && s.size > LARGE_MAP) large.set(key, [t, s, s.entries()]);
+    if (t !== s && t instanceof Map && s instanceof Map && !(s instanceof HouseCells) && s.size > LARGE_MAP) large.set(key, [t, s, s.entries()]);
   }
   for (let n = 1, moved = large.size > 0; moved; n++) {
     moved = false;
@@ -182,6 +185,10 @@ export function* adoptSteps(target, source, depth = 2) {
     const to = Object.getOwnPropertyDescriptor(target, key);
     const s = from.value, t = to?.value;
     if (to && 'value' in to && t !== s) {
+      if (t instanceof HouseCells && s instanceof HouseCells) {
+        t.become(s);
+        continue;
+      }
       if (t instanceof Map && s instanceof Map) {
         t.clear();
         for (const [k, v] of s) t.set(k, v);
