@@ -14,7 +14,7 @@ export const PATIO_CAP = 40;
 export const TOWN_STREETS = Object.freeze(['Columbus Ave', 'Grant Ave', 'Polk St', 'Union St', 'Fillmore St', 'Divisadero St', 'Hayes St', 'Haight St',
   'Cole St', 'Castro St', '18th St', 'Church St', 'Valencia St', 'Mission St', '16th St', '20th St', '24th St', 'Cortland Ave', 'Clement St', 'Sacramento St',
   'Balboa St', '9th Ave', 'Irving St', 'Judah St', 'Noriega St', 'Taraval St', 'West Portal Ave', 'Ocean Ave', 'San Bruno Ave', 'Folsom St', '2nd St']);
-const TOWN_PER_STREET = 18;
+const TOWN_PER_STREET = 40, TOWN_SPACING_M = 13; // sets stand closer here than on the race's own streets
 /** What stands on the other side of a door, by turns. No parklets here: these streets have no spare lane for one. */
 const DOOR_PIECES = Object.freeze(['planter-trough', 'menu-easel', null]);
 export const PATIO_LOD_M = 45;
@@ -221,7 +221,7 @@ export function planTownPatios({ storefronts = [], roads = null, kit = null, sto
     if (!at(first, entry)) continue;
     const side = [first, -first].find((s) => {
       const p = at(s, entry);
-      return stands(p) && ![...before, ...out].some((q) => (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < SPACING_M ** 2);
+      return stands(p) && ![...before, ...out].some((q) => (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < TOWN_SPACING_M ** 2);
     });
     if (!side) continue;
     out.push(at(side, entry));
