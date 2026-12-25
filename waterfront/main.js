@@ -1343,6 +1343,7 @@ async function start() {
     if (riding && !walking.player) { leaveRide(); return true; }
     if (doorWalk) { doorWalk = null; unstageRide(); return true; }
     if (!walking.player) { toggleWalking(); return true; }
+    if (walking.riding) { walking.leaveMount(); return true; }
     const t = interactTarget();
     if (!t) return false;
     if (t.kind !== 'taxi') parkEmpty(); // (another car: the empty one stops where it is)
@@ -2868,13 +2869,14 @@ async function start() {
       }
     }
     actPrompt = promptFor({ onFoot: Boolean(walking.player), target: actTarget, vehicle: riding?.tram && !walking.player ? (riding.tram.system === 'cable' ? (riding.tram.gripman ? 'grip' : 'cable') : 'tram') : riding ? 'car' : 'taxi', speed, busy, name: actTarget?.name, guide });
+    if (walking.riding) actPrompt = walking.canLeave ? { label: 'F · Get off', action: 'leave' } : { label: '', action: null };
     if (!walking.player && !riding && !busy && (promenade?.holdCab() || door.fraction > 0)) actPrompt = { label: 'Wait for your rider', action: null };
     if (riding?.tram && performance.now() < tramRefused) actPrompt = { label: 'No room to step off here', action: null };
     if (race.locked() && !walking.player && !race.canLeave(car)) actPrompt = { label: '', action: null };
     const navigating = fare?.parkRide && fareTarget(fare) && !walking.player && !riding;
     // (no words while driving: F gets out at any speed, the F prompt shows once stopped; the menu has "Jump out")
     const idleHint = !walking.player && actPrompt.action === 'jump';
-    if (navigating || idleHint) actPromptView.hide();
+    if (navigating || idleHint || walking.riding) actPromptView.hide();
     else actPromptView.set(actPrompt.label, Boolean(actPrompt.action));
     const action = $('touch-interact');
     action.hidden = !actPrompt.action || actPrompt.action === 'jump';

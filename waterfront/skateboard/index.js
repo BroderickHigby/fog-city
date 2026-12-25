@@ -49,6 +49,8 @@ export function createSkate(ctx) {
     const rider = {
       step(input, jump, car) {
         if (now.held || ctx.menuOpen?.()) return;
+        // (one step after the run ended, so the walker stands where the rider got up)
+        if (run.phase === 'left') { walking.dismount(); return; }
         const t0 = performance.now();
         taxi = car;
         const events = run.step({ steer: input.steer || 0, tuck: Math.max(0, input.throttle || 0), jump }, DT);
@@ -84,6 +86,8 @@ export function createSkate(ctx) {
         sound.frame(now.held ? 0 : d.at.speed, run.phase === 'ride' || run.phase === 'out' ? run.ride.grounded : false, !ctx.menuOpen?.());
         Object.assign(chase.race, { shake: run.phase === 'ride' && run.ride.grounded ? Math.max(0, d.at.speed - 11) * 0.028 : 0, fov: 17 * Math.min(1, d.at.speed / 20) ** 1.4, seconds: run.clock });
       },
+      /** F: off the board for good (not while the start card shows). */
+      leave: () => !now.held && run.leave(),
       off: () => end(),
     };
     const props = createProps(run.course, (x, z) => space.height(x, z, Infinity), ctx.shadows), board = createBoard(ctx.shadows);

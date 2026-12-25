@@ -8,7 +8,7 @@ type Info = { phase: string; s: number; d: number; length: number; clock: number
 type Result = { hill: string; points: number; stars: number; cash: number; falls: number; topMph: number; lines: string[] };
 type Game = {
   __waterfront: {
-    info(): { mode: string; onFoot: { x: number; z: number; speed: number } | null; car: { x: number; z: number; speed: number; lateral: number } };
+    info(): { mode: string; onFoot: { x: number; y: number; z: number; speed: number } | null; car: { x: number; z: number; speed: number; lateral: number } };
     advance(n?: number): number; film(o: { clock: boolean } | null): boolean; placeCar(x: number, z: number, heading: number, speed?: number): boolean;
   };
   __fogSkate: {
@@ -76,5 +76,24 @@ test("a hill run on the skateboard: down Hyde Street to the water, and back in t
   expect(end.driver).toBeGreaterThan(8);
   expect(end.car, "farther than the driver").toBeGreaterThan(end.driver);
   expect(Math.abs(end.speed) + end.rolling, "both at rest: " + JSON.stringify(end)).toBe(0);
+  // F on the moving board, one second into a run: a tumble, then on foot, and the run is over.
+  const off = await page.evaluate(async () => {
+    const w = window as unknown as Game;
+    const begun = await w.__fogSkate.start({ hill: "hyde" });
+    w.__waterfront.advance(60);
+    for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key: "f", bubbles: true }));
+    let still = 0, hop = 0, last = w.__waterfront.info().onFoot;
+    // (step by step: the moment the board is gone must not move the driver)
+    for (let i = 0; i < 270; i++) {
+      const on = w.__fogSkate.on;
+      w.__waterfront.advance(1);
+      const now = w.__waterfront.info().onFoot;
+      if (on && !w.__fogSkate.on && now && last) hop = Math.hypot(now.x - last.x, now.y - last.y, now.z - last.z);
+      if (!w.__fogSkate.on) still++;
+      last = now;
+    }
+    return { begun, on: w.__fogSkate.on, foot: Boolean(last), smooth: hop < 0.2, early: still > 30 };
+  });
+  expect(off).toEqual({ begun: true, on: false, foot: true, smooth: true, early: true });
   expect(errors).toEqual([]);
 });

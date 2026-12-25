@@ -1,5 +1,6 @@
 // One run down a hill: ride, fall, get up, ride on, to the bottom. Joins ride.mjs, ragdoll.mjs and score.mjs, and knows
 // nothing of the screen. Pure (the caller's env reads the street).
+import { pose } from '../bail/bail.mjs';
 import { KICKER, hillOf, makeCourse } from './hills.mjs';
 import { boardAxes, smooth, stance } from './poses.mjs';
 import { middleOf, rise, settleBy, speedOf, startFall, stepFall } from './ragdoll.mjs';
@@ -13,6 +14,8 @@ export const RUN = Object.freeze({
   stop: 2.5, rise: 0.95, after: 3.5, grace: 1.2,
   /** Past the end the rider drags a foot (m/s^2) for at most this long (s). */
   drag: 6, rollOut: 2.4,
+  /** Up to this speed the rider steps off the board; faster is a tumble, as out of a car (m/s). */
+  step: 4.5,
   /** This far from the street's middle the rider is put back on the hill (m). */
   lost: 16,
   /** A run ends by itself after this long (s). */
@@ -22,7 +25,7 @@ export const RUN = Object.freeze({
 /**
  * space: { height(x, z, y), wall(x, z, y), things(point), vehicles?(point) } (see ride.mjs env; `things` is asked once a
  * step, `vehicles` for the cars at a kicker ahead).
- * Returns { step(input, dt) -> events, ... }; phase: 'ride' | 'fall' | 'rise' | 'out' (past the end) | 'done'.
+ * Returns { step(input, dt) -> events, ... }; phase: 'ride' | 'fall' | 'rise' | 'out' (past the end) | 'done' | 'left' (off the board for good: leave()).
  */
 export function createRun(hill, space, { seed = 1 } = {}) {
   const course = makeCourse(typeof hill === 'string' ? hillOf(hill) : hill);
@@ -35,7 +38,7 @@ export function createRun(hill, space, { seed = 1 } = {}) {
     return makeRide(p.x, y, p.z, p.heading, speed, Math.max(-0.7, Math.min(0.7, (height(p.x + sx, p.z + sz, y) - y) / 0.6)));
   };
   let ride = mounted(course.at(RUN.from, 1.6), RUN.after), before = ride;
-  let phase = 'ride', fall = null, up = null, loose = null, clock = 0, out = 0, grace = 0, falls = 0, crouch = 0, airy = 0, random = seed;
+  let phase = 'ride', fall = null, up = null, loose = null, clock = 0, out = 0, grace = 0, falls = 0, crouch = 0, airy = 0, random = seed, leaving = false;
   const score = makeScore();
   const next = () => (random = (random * 16807 + 11) % 2147483647) / 2147483647;
 
@@ -80,7 +83,7 @@ export function createRun(hill, space, { seed = 1 } = {}) {
   }
 
   function step(input, dt) {
-    if (phase === 'done') return [];
+    if (phase === 'done' || phase === 'left') return [];
     clock += dt; before = ride;
     const middle = fall ? middleOf(fall.p) : [ride.x, ride.y, ride.z];
     things = space.things({ x: middle[0], z: middle[2], y: middle[1] });
@@ -123,17 +126,18 @@ export function createRun(hill, space, { seed = 1 } = {}) {
       }
     } else if (phase === 'rise') {
       up.t += dt; roll(dt);
-      if (up.t >= RUN.rise) { ride = { ...up.to, speed: RUN.after }; before = ride; fall = up = loose = null; crouch = 0.5; airy = 0; grace = RUN.grace; phase = 'ride'; events.push({ type: 'up' }); }
+      if (up.t >= RUN.rise && leaving) phase = 'left';
+      else if (up.t >= RUN.rise) { ride = { ...up.to, speed: RUN.after }; before = ride; fall = up = loose = null; crouch = 0.5; airy = 0; grace = RUN.grace; phase = 'ride'; events.push({ type: 'up' }); }
     }
     return events;
   }
 
   /** What is drawn `alpha` (0..1) between the last two steps: { joints, look, feet, board: { x, y, z, heading, pitch, roll }, at }. */
   function drawn(alpha = 1) {
-    if (phase === 'fall' || phase === 'rise') {
-      const u = up ? up.t / RUN.rise : 0, P = up ? rise(up.from, stance(board(up.to), { crouch: 0.6 * (1 - u) }), u) : fall.p;
-      const m = middleOf(P), target = up ? up.to : null, k = up ? smooth((u - 0.45) / 0.5) : 0;
-      // (the board comes back under the feet while the rider gets up)
+    if (phase === 'fall' || phase === 'rise' || (phase === 'left' && up)) {
+      const u = up ? Math.min(1, up.t / RUN.rise) : 0, P = up ? rise(up.from, leaving ? pose(up.to, 'stand') : stance(board(up.to), { crouch: 0.6 * (1 - u) }), u) : fall.p;
+      const m = middleOf(P), target = up && !leaving ? up.to : null, k = up ? smooth((u - 0.45) / 0.5) : 0;
+      // (the board comes back under the feet while the rider gets up; it lies where it is after leave())
       const mixTurn = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
       const b = { x: loose.x, y: loose.y, z: loose.z, heading: loose.heading, pitch: 0, roll: loose.roll };
       if (target) { b.x += (target.x - b.x) * k; b.y += (target.y - b.y) * k + Math.sin(Math.PI * k) * 0.5; b.z += (target.z - b.z) * k; b.heading = mixTurn(b.heading, target.heading, k); b.roll = mixTurn(b.roll, 0, k); }
@@ -148,14 +152,26 @@ export function createRun(hill, space, { seed = 1 } = {}) {
     return { joints: stance(at, how(r)), look: [f[0], f[1] - 0.05, f[2]], feet: ways, board: { ...at, roll: r.grounded ? r.lean * 0.4 : 0 }, at: { x: r.x, y: r.y, z: r.z, heading: r.heading, speed: r.speed } };
   }
 
+  /** The rider gets off for good: a step at a walking pace, a tumble when faster or in the air. False past the end. */
+  function leave() {
+    if (leaving || phase === 'out' || phase === 'done' || phase === 'left') return false;
+    leaving = true;
+    if (phase !== 'ride') return true; // (already falling or getting up: up again, and then on foot)
+    if (ride.grounded && ride.speed <= RUN.step) { phase = 'left'; return true; }
+    const s = Math.sin(ride.heading), c = Math.cos(ride.heading);
+    begin({ vx: ride.speed * s, vy: ride.grounded ? ride.slope * ride.speed : ride.vy, vz: -ride.speed * c, nx: 0, nz: 0, why: 'leave' });
+    return true;
+  }
+
   return {
-    step, drawn, course, score,
+    step, leave, drawn, course, score,
     get phase() { return phase; }, get clock() { return clock; }, get falls() { return falls; }, get ride() { return ride; },
     /** Metres down the hill, 0 to its length. */
     get s() { return Math.max(0, Math.min(course.length, course.along(...(fall ? [middleOf(fall.p)[0], middleOf(fall.p)[2]] : [ride.x, ride.z])).s)); },
     /** The rider as a walker of the game (src/sim/foot.ts): people, traffic and streaming go by it. */
     walker() {
       const m = fall ? middleOf(up ? up.from : fall.p) : null;
+      if (phase === 'left' && up) return { x: up.to.x, y: up.to.y, z: up.to.z, heading: up.to.heading, speed: 0 };
       return { x: m ? m[0] : ride.x, y: m ? m[1] - 0.1 : ride.y, z: m ? m[2] : ride.z, heading: m ? course.along(m[0], m[2]).heading : ride.heading, speed: m ? (up ? 0 : speedOf(fall)) : ride.speed };
     },
   };

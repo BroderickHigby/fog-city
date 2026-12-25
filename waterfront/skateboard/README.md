@@ -23,6 +23,8 @@ points and time, the rider gets up and rides on.
 **How it joins the game.** `on-foot.js` `mount(rider)` lets the board move the walker, so streaming, traffic that yields,
 people and the map go on as for a walk. `main.js` `mountBoard` takes the player out of the car first.
 
+**Getting off.** F ends the run at any moment: a step off up to 10 mph, a tumble when faster, then on foot (`run.leave()`).
+
 **Rules.** Nobody on foot is touched: the rider falls short of them, and a close pass of a person pays nothing. No injury is
 shown. A ramp folds flat while a car drives over it.
 

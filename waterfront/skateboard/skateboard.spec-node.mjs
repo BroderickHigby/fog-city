@@ -114,6 +114,20 @@ test('a fall at any speed is over, and the rider rides again, within four second
     assert.ok(run.falls > 0 && longest <= 4, 'grade ' + grade + ': ' + longest.toFixed(2) + ' s, falls ' + run.falls);
   }
 });
+test('F gets the rider off for good at any moment: a step when slow, a tumble when fast, on foot within four seconds', () => {
+  for (const after of [0, 0.5, 1.5, 8, 20]) {
+    const run = createRun({ ...HILL, kickers: [] }, space(slope(0.2)));
+    while (run.clock < after) run.step({ steer: 0, tuck: 1 }, DT);
+    const fast = run.ride.speed > 4.5;
+    assert.equal(run.leave(), true);
+    assert.equal(run.leave(), false, 'once');
+    let n = 0;
+    while (run.phase !== 'left' && n < 600) { run.step({ steer: 0, tuck: 1 }, DT); run.drawn(1); n++; }
+    assert.ok(n * DT <= 4 && (n > 60) === fast, after + ' s: ' + (n * DT).toFixed(2));
+    const w = run.walker();
+    assert.ok(Math.abs(w.y - slope(0.2)(w.x, w.z)) < 0.2, 'on the street');
+  }
+});
 test('nobody on foot is touched, and a close pass of them pays nothing', () => {
   const person = { key: 'p', x: 1.6, z: -80, r: 0.32, person: true, y: undefined, top: 200, vx: 0, vz: 0 };
   const run = createRun({ ...HILL, kickers: [] }, space(slope(0.2), [person]));

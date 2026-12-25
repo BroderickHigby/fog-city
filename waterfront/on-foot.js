@@ -360,6 +360,9 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     mount(rider) { offBoard(); if (!walker) return false; board = rider; move = idleMove(); mount = null; hold = null; wantJump = wantGrab = false; walker = board.walker(walker); return true; },
     dismount() { if (!board) return; offBoard(); drawnY = null; },
     get riding() { return Boolean(board); },
+    /** What the walker rides can be left with F (the skateboard; not a tumble). */
+    get canLeave() { return Boolean(board?.leave); },
+    leaveMount() { return Boolean(board?.leave?.()); },
     /** Where the camera looks at the rider, between two steps. */
     get eye() { return board?.eye() ?? walker; },
     /** The world as a walker meets it: the ground, the walls and what stands around (for the skateboard). */
