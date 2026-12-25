@@ -24,6 +24,12 @@ for (const id of ['divisadero', 'fillmore', 'california', 'twin-peaks', 'chinato
 }
 
 for (const id of ['twin-peaks', 'chinatown']) {
+  // (a street that is laid level must keep the race's raised places: ../road-level/keeps.mjs)
+  test(`${id}: no jump of it lies flat, each throws a car for 0.7 s at 93 mph`, () => {
+    const course = courseOf(id), flat = course.jumps.map((j) => [j.name, +jump(course, j, MPH_93).longest.toFixed(2)]).filter(([, t]) => t < .7);
+    assert.deepEqual(flat, []);
+  });
+
   test(`${id}: every jump lands on the road, upright, losing little speed`, () => {
     const course = courseOf(id);
     for (const j of course.jumps) for (const v of [30, 37, MPH_93, 45]) {
