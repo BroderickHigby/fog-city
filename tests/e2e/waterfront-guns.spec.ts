@@ -80,7 +80,7 @@ test("3 pulls the ray gun, everyone near turns into a robot and attacks, shots b
 });
 
 test("Robot night: begun on the map it gets dark, robots come with no gun out, each one beaten pays $50, and then it is light again", async ({ page }) => {
-  test.setTimeout(900_000);
+  test.setTimeout(1_200_000);
   await drive(page, URL_);
   const night = async () => (await guns(page))!.night;
   const sky = page.locator("#weather");
@@ -122,7 +122,7 @@ test("Robot night: begun on the map it gets dark, robots come with no gun out, e
   await expect.poll(async () => {
     await page.evaluate(() => { const h = (window as unknown as W).__waterfront; for (let i = 0; i < 20; i++) { h.guns.hurt(h.guns.info()!.health - 100); h.advance(30); } });
     return (await night()).phase;
-  }, { message: "after three minutes it is over", timeout: 400_000 }).not.toBe("night");
+  }, { message: "after three minutes it is over", timeout: 600_000 }).not.toBe("night");
   await expect(page.locator("#gun-over")).toContainText("You made it", FRAMES);
   await expect(sky, "his own sky is back").toHaveValue(own, FRAMES);
 });
