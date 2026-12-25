@@ -178,8 +178,8 @@ function meet(legs) {
 //    ROOM metres for a wall between them; with less they come level, unless one is FAR above the other (a cliff). With more, up to
 //    ONE metres apart in height they come level, and from TWO on they stay two levels.
 // 2. A corner moves as one piece, with every street up to the curb it crosses.
-// 3. No street breaks over its hill faster than CREST (a change in grade per metre: 6% in 5 m), so that a car
-//    stays on it up to 64 mph and a crossing is a smooth rise.
+// 3. No street breaks over its hill faster than CREST (a change in grade per metre: 3% in 5 m), so that a car
+//    stays on it up to 90 mph and a crossing is a smooth rise.
 // 4. Everything else is drawn back to the surveyed hill (HOME per sweep). What is kept does not move at all.
 const ONE = 1.5, TWO = 2.6, FAR = 4, ROOM = [2.6, 4.5], SWEEPS = 500, HOME = .01, SIDE = .1;
 export const CREST = .006;

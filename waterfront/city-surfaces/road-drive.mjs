@@ -22,12 +22,12 @@ function laneOf(edge, back, side) {
 
 /**
  * One run from `from` metres on. `mph`: the speed the driver holds; `start`: metres per second at the start.
- * Returns metres driven, the longest time in the air (ticks), and whether it hit a wall.
+ * Returns metres driven, how far it got from its start (`away`), the longest time in the air (ticks), and whether it hit a wall.
  */
 export function driveStreet({ world, ground }, edge, { back = false, mph = 20, from = 0, start = mph * MPH, side = edge.oneway ? 0 : edge.widthM / 4, ticks = 60 * 60, stop = Infinity } = {}) {
   const lane = laneOf(edge, back, side), p = lane.at(from), limits = { manual: true, tune: RACE_TUNES.taxi };
   let car = { ...makeCar(p.x, p.z, p.heading, ground(p.x, p.z)), speed: start }, suspension = restingSuspension(wheelSupports(car, tire));
-  let s = from, air = 0, longest = 0, walls = 0, t = 0;
+  let s = from, air = 0, longest = 0, walls = 0, away = 0, t = 0;
   const end = Math.min(lane.len - 1, from + stop);
   for (; t < ticks && s < end; t++) {
     let near = 1e9, k = s;
@@ -38,6 +38,7 @@ export function driveStreet({ world, ground }, edge, { back = false, mph = 20, f
     ({ car, suspension } = stepCarBody({ world, car, input, suspension, limits: carLimits(car, suspension, wheels, 0, limits), roadFeel, tireHeight: tire, dt: DT }));
     air = car.grounded ? 0 : air + 1; if (t > 12) longest = Math.max(longest, air);
     if (car.sinceContact === 0) walls++;
+    away = Math.max(away, Math.hypot(car.x - p.x, car.z - p.z));
   }
-  return { driven: s - from, whole: s >= end, air: longest, walls, seconds: t / 60, x: car.x, z: car.z };
+  return { driven: s - from, whole: s >= end, away, air: longest, walls, seconds: t / 60, x: car.x, z: car.z };
 }

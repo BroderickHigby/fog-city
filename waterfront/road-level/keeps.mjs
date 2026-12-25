@@ -37,6 +37,9 @@ export function trackBed(roads, muni, ground) {
   return { half: Math.abs(LAYOUT.nb - LAYOUT.sb) / 2 + 1.5, own: false, points };
 }
 
+// Jefferson Street ends at Aquatic Park, whose promenade and its ramp are built to the surveyed ground: x, z, radius.
+const SHORE_END = [-2476.6, -1327.1, 16];
+
 export function keeps(world, roads) {
   const fields = new Map(world.tiles.map(t => [t.tileId, t.ground])), shipped = new Map();
   const authored = (x, z) => {
@@ -70,6 +73,7 @@ export function keeps(world, roads) {
     return Math.hypot(ax + dx * t - x, az + dz * t - z) < ASIDE;
   }));
   return (id, x, z, dx, dz) => {
+    if (Math.hypot(x - SHORE_END[0], z - SHORE_END[1]) < SHORE_END[2]) return GROUND;
     if (id === EDGE_WEST || id === EDGE_EAST || TELEGRAPH.has(id)) return GROUND;
     for (const [a, b] of [[0, 0], [NEAR, 0], [-NEAR, 0], [0, NEAR], [0, -NEAR]]) if (authored(x + a, z + b)) return GROUND;
     if (harbor.some(p => Math.hypot(p[0] - x, p[1] - z) < HARBOR)) return GROUND;
