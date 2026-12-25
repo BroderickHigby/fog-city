@@ -1,7 +1,7 @@
 # City parks
 
-Alta Plaza, Lafayette, Dolores, McLaren, Balboa, Holly (Bernal), Hamilton, Jefferson Square, Duboce, McCoppin and
-Crocker Amazon: the parks that have no module of their own. `?cityParks=0` turns them off.
+Alta Plaza, Lafayette, Dolores, McLaren, Balboa, Holly (Bernal), Hamilton, Jefferson Square, Duboce, McCoppin,
+Crocker Amazon, George Sterling and Buena Vista: the parks that have no module of their own. `?cityParks=0` turns them off.
 
 | Part | File |
 |---|---|
@@ -9,6 +9,8 @@ Crocker Amazon: the parks that have no module of their own. `?cityParks=0` turns
 | Paths, beds, courts and play areas on the ground | `plans/<id>.png`, `ground.js` |
 | Low ground cover in the beds, grass on small lawns | `cover.mjs` |
 | Walls, stairs, courts, fences, playground, lamps, benches | `plans.json`, `build.js` |
+| Shrubs in the beds and along the walls, near the viewer only | `shrubs.js`, `../landscape/bush.js` |
+| Solid walls, and small houses the survey read as towers | `site.mjs`, read by `../world.mjs` |
 | Trees: rows of the street tree table | `trees.json`, read by `../world.mjs` |
 | Build near the viewer (600 m), drop far away (950 m) | `index.js` |
 
@@ -21,17 +23,22 @@ and `parks.config.json`. The gaps between two mapped lawns are the paths; wider 
 Plan picture: red = distance to the path edge (128 = edge, 24 a meter), green = bed, blue = 255 paved, 100 extra lawn.
 Pixels are 0.5 m. Nothing is drawn under a stair, because its treads lie on the slope there.
 
-Alta Plaza and Lafayette are drawn by hand in the block's own frame: `[meters west of the east street, meters south of
+Alta Plaza, Lafayette and George Sterling are drawn by hand in the block's own frame: `[meters west of the east street, meters south of
 the north street]`.
 
 ## What is known and what is a guess
 
 The layouts follow the pages below: walls, stairs, terraces, courts, playgrounds and tree kinds with their numbers.
-Exact places were not surveyed. The other nine parks have paths, beds, lamps and trees by rule.
-Walls and stairs have no collision of their own.
+Exact places were not surveyed. Nine parks have paths, beds, lamps and trees by rule.
+Buena Vista: its paths follow our own terrain's contour lines (101, 122, 142, 156 m) with stairs straight up between
+them; the real park has more of both. Its woods are `woods` in the config: stands of oak, pine or cypress, eucalyptus
+and one redwood grove. A new park goes at the end of the list: its number seeds its trees and their ids.
+Walls are solid; stairs are not (a car drives up them on the slope below).
 
 - Alta Plaza: recpark.sf.gov/DocumentCenter/View/1398, en.wikipedia.org/wiki/Alta_Plaza_Park
 - Lafayette: recpark.sf.gov/DocumentCenter/View/1399, newfillmore.com/?p=11419
+- Buena Vista: recpark.sf.gov/DocumentCenter/View/8529 and /14542, thefrisc.com on its gutters
+- George Sterling: its courts and slopes are read from the terrain
 - Lawns: DataSF, see `docs/data-sources.md`
 
 No picture or text of these pages is in the repository.

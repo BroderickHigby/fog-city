@@ -10,18 +10,20 @@ import { along, treads, planGround, parkSteps } from './build.js';
 import { cityGrass, parkTufts } from '../landscape/park-turf.mjs';
 import { planCover } from './cover.mjs';
 import { mownTone } from '../landscape/mown-lawn.mjs';
+import { shrubsOf, CELL } from './shrubs.js';
+import { HUTS, lowHuts, wallColliders } from './site.mjs';
 
 const planFile = (id) => new URL(`./plans/${id}.png`, import.meta.url);
 const slope = (x, z) => 60 + x * 0.05 - z * 0.2;
 const inPlan = (p, x, z, m = 0) => x >= p.x0 - m && x <= p.x1 + m && z >= p.z0 - m && z <= p.z1 + m;
 
 test('each park has its plan, small, with paths in it', () => {
-  assert.equal(data.plans.length, 11);
+  assert.equal(data.plans.length, 13);
   for (const p of data.plans) {
     const image = decodePng(readFileSync(planFile(p.id)));
     assert.equal(image.width, (p.x1 - p.x0) / data.cell, p.id);
     assert.equal(image.height, (p.z1 - p.z0) / data.cell, p.id);
-    assert.ok(statSync(planFile(p.id)).size < 80_000, p.id);
+    assert.ok(statSync(planFile(p.id)).size < 90_000, p.id);
     let path = 0;
     for (let i = 0; i < image.data.length; i += 4) if (image.data[i] > 128) path++;
     assert.ok(path * data.cell ** 2 > 100, `${p.id}: ${path} path pixels`);
@@ -91,4 +93,55 @@ test('ground cover stands in the beds, and none on a path, a court or a stair', 
   assert.ok(beds > 1000);
   for (const { ring } of plan.courts) assert.equal(at((ring[0][0] + ring[2][0]) / 2, (ring[0][1] + ring[2][1]) / 2), null);
   for (const { line } of plan.stairs) assert.equal(at((line[0][0] + line[1][0]) / 2, (line[0][1] + line[1][1]) / 2), null);
+});
+
+test('shrubs grow in the beds and beside the walls, and clear of paths, courts and stairs', () => {
+  for (const id of ['alta-plaza', 'buena-vista', 'george-sterling']) {
+    const plan = data.plans.find((p) => p.id === id), image = decodePng(readFileSync(planFile(id))), list = shrubsOf(plan, image.data, image.width, data.cell), squares = {};
+    assert.ok(list.length > 150, `${id}: ${list.length} shrubs`);
+    for (const [x, z, h] of list) {
+      const o = (Math.floor((z - plan.z0) / data.cell) * image.width + Math.floor((x - plan.x0) / data.cell)) * 4;
+      assert.ok(image.data[o] <= 112 && image.data[o + 2] <= 150 && h > 0.4 && h < 1.6);
+      const k = Math.floor(x / CELL) + ',' + Math.floor(z / CELL); squares[k] = (squares[k] ?? 0) + 1;
+    }
+    assert.ok(Math.max(...Object.values(squares)) < 200, 'no square asks for more than 42,000 triangles');
+  }
+});
+
+test('Buena Vista is woods: crowns hide more than half of the planted hill from above, and none in the clearing on top', () => {
+  const plan = data.plans.find((p) => p.id === 'buena-vista'), own = trees.rows.filter((r) => inPlan(plan, r[1], r[2]));
+  // Crowns overlap, so count the ground under them. A conifer keeps the width of its model: under half its height.
+  const step = 4, covered = new Set();
+  for (const [, x, z, form, height, width] of own) {
+    const r = (form === 3 ? height * 0.45 : width) / 2;
+    for (let i = Math.ceil((x - r) / step); i * step <= x + r; i++) for (let k = Math.ceil((z - r) / step); k * step <= z + r; k++)
+      if (Math.hypot(i * step - x, k * step - z) < r) covered.add(i + ',' + k);
+  }
+  const crown = covered.size * step * step;
+  assert.ok(crown > plan.bedM2 * 0.6, `${crown} m2 under crowns, of ${plan.bedM2}`);
+  assert.ok(own.every((r) => Math.hypot(r[1] + 4214, r[2] - 3079) > 28));
+  assert.ok(new Set(own.map((r) => r[3])).size >= 3);
+});
+
+test('park walls stop a car, the stairs through them stay open, and a small house is one storey', () => {
+  const solids = wallColliders(slope), ids = new Set(solids.map((s) => s.id));
+  assert.equal(ids.size, solids.length);
+  for (const s of solids) {
+    assert.ok(s.topY > s.baseY + 0.6 && s.footprint.flat().every(Number.isFinite), s.id);
+    const mid = [0, 1].map((k) => s.footprint.reduce((t, p) => t + p[k], 0) / 4);
+    assert.ok(s.topY > slope(...mid) + 0.55, 'higher than a car can climb');
+  }
+  for (const plan of data.plans) for (const { line } of plan.stairs) {
+    const [a, b] = [line[0], line.at(-1)];
+    for (let t = 0; t <= 1; t += 0.02) {
+      const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
+      for (const s of solids) if (s.id.startsWith('park-wall-' + plan.id)) {
+        const [p, q] = [s.footprint[0], s.footprint[1]], l = Math.hypot(q[0] - p[0], q[1] - p[1]), u = [(q[0] - p[0]) / l, (q[1] - p[1]) / l];
+        const along_ = (x - p[0]) * u[0] + (z - p[1]) * u[1], across = Math.abs((x - p[0]) * -u[1] + (z - p[1]) * u[0]);
+        assert.ok(along_ < -0.3 || along_ > l + 0.3 || across > 0.45, `${s.id} stands in a stair of ${plan.name}`);
+      }
+    }
+  }
+  const tile = lowHuts({ buildings: HUTS.map((h) => ({ id: h.id, baseY: 10, topY: 30 })).concat({ id: 'other', baseY: 0, topY: 9 }) });
+  assert.ok(tile.buildings.every((b) => b.topY - b.baseY < 10));
 });

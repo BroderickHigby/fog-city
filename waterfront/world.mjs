@@ -13,6 +13,7 @@ import { gradeTelegraphTile } from './city-surfaces/telegraph.mjs';
 import { gradePotreroTile } from './city-surfaces/potrero.mjs';
 import { addPlazaLawns } from './city-surfaces/neighborhoods.mjs';
 import { lowRadioHouse, rockColliders } from './twin-peaks/site.mjs';
+import { lowHuts, wallColliders } from './city-parks/site.mjs';
 import { bridgeGates, addGateColliders, addColliders } from './city-surfaces/bridge-gates.mjs';
 import { smoothStreetTile } from './city-surfaces/street-grade.mjs';
 import { correctSomaCollider } from './soma-streets/grade.mjs';
@@ -173,11 +174,12 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
   const streetTiles = dryWharfDecks(correctStreetTiles(gradedTiles.map(tile=>splitPowerhouse(tile)).map(replaceMiraSite).map(correctBryantCollider).map(correctSomaCollider), replacedPortBuildings)).map(replacePier39EntranceTile).map(replaceFerryArchTile).map(replacePier41BuildingTile).map(surveyPier41WaterTile).map(replaceFranciscanTile).map(replacePier45ShedsTile).map(replaceHydePierTile).map(replaceHydeClubsTile).map(replaceHaslettTile).map(replaceTurnaroundTile).map(addMunicipalGate).map(tile=>replaceHutTile(tile,replacedPortBuildings)).map(tile=>removeTreeTowers(tile,replacedPortBuildings));
   yield;
   const fields = new Map(streetTiles.map(tile=>[tile.tileId,tile.ground]));
-  const gates = bridgeGates(roads,(x,z)=>{
+  const cityHeight = (x,z)=>{
     const field=fields.get('t'+Math.floor(x/500)+'_'+Math.floor(z/500));
     return field ? heightOnField(field,x,z) : 0;
-  });
-  const world=sutroExterior(canneryWorld(jeffersonDisplayWorld(buildWorld(addColliders(addGateColliders(streetTiles.map(fitHarborOfficeCollider).map(addBatteryRestaurant).map(lowRadioHouse),gates),rockColliders())))));
+  };
+  const gates = bridgeGates(roads,cityHeight);
+  const world=sutroExterior(canneryWorld(jeffersonDisplayWorld(buildWorld(addColliders(addGateColliders(streetTiles.map(fitHarborOfficeCollider).map(addBatteryRestaurant).map(lowRadioHouse).map(lowHuts),gates),[...rockColliders(),...wallColliders(cityHeight)])))));
   yield;
   if (shore) {
     const edges = roads.edges.filter(edge => ODOUL_EDGES.includes(edge.id));

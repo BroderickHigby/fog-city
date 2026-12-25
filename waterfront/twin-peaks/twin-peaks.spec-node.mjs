@@ -13,7 +13,8 @@ import { bankDepth, BOUNDS, CLUMP_CELL, PEAKS, TRAILS, clumpsOf, dryness, inside
 import { maskReader } from './mask.mjs';
 import { bakeBanks, bakeRocks } from './make-twin-peaks.mjs';
 import { RADIO_HOUSE, RADIO_ROOF_M, lowRadioHouse, rockColliders } from './site.mjs';
-import { bankGeometry, bushGeometry, clumpGeometry, rockGeometry, trailGeometry, trailSteps } from './index.js';
+import { bankGeometry, clumpGeometry, rockGeometry, trailGeometry, trailSteps } from './index.js';
+import { bushGeometry } from '../landscape/bush.js';
 
 const image = decodePng(readFileSync(new URL('../golden-gate-set/sutro-ground.png', import.meta.url)));
 const maskAt = maskReader(image.data, image.width, image.data.length / image.width / image.height);

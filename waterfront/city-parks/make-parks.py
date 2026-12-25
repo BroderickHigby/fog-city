@@ -10,10 +10,11 @@ areas. This script reads that gap back out of the lawns:
   bed     = the rest of the region: ground cover, shrubs and trees
   paved   = courts and play areas from parks.config.json
 
-Alta Plaza and Lafayette are also described by hand in parks.config.json, in metres west of their east street
+Alta Plaza, Lafayette and George Sterling are also described by hand in parks.config.json, in metres west of their east street
 and south of their north street (`frame`): paths, stairs, walls, courts, play area and groves, from the park
 department's plans and descriptions (SOURCES.md). The other parks get their trees by rule: in the beds, and
-beside the paths. The survey does not hold park trees, so all of these stand near the truth, not on it.
+beside the paths. Buena Vista is a wooded hill (`woods`); its paths follow the terrain's own contour lines at
+101, 122, 142 and 156 m, with stairs between them. The survey does not hold park trees, so all of these stand near the truth, not on it.
 
 Output: plans/<id>.png (R: distance to the path edge, 128 = edge, 24 steps a metre, more is inside;
 G: bed share; B: 255 paved, 100 lawn that the survey left out), plans.json (place, size and lawn area of each
@@ -65,7 +66,11 @@ def court(P, c, park):
     # A tennis court with its runs: 34 x 17 m, green round a blue court.
     along, across = 17.0, 8.5
     a, b = c['at']
-    if c['turn'] == 90:
+    if 'angle' in c:
+        # Degrees from east toward south, for a park without a street grid of its own.
+        ux, uz = math.cos(math.radians(c['angle'])), math.sin(math.radians(c['angle']))
+        ring_ = [[round(a + ux * s - uz * t, 2), round(b + uz * s + ux * t, 2)] for s, t in ((-along, -across), (-along, across), (along, across), (along, -across))]
+    elif c['turn'] == 90:
         ring_ = [[a - across, b - along], [a + across, b - along], [a + across, b + along], [a - across, b + along]]
     else:
         ring_ = [[a - along, b - across], [a - along, b + across], [a + along, b + across], [a + along, b - across]]
@@ -93,7 +98,7 @@ def main():
         cx, cz = park['at']
         reach = park['reach']
         near = [l for l in lawns if all(abs(p[0] - cx) < reach[0] and abs(p[1] - cz) < reach[1] for p in ring(l['rings'][0]))]
-        pts = [p for l in near for p in ring(l['rings'][0])]
+        pts = [p for l in near for p in ring(l['rings'][0])] or park['outline']
         x0 = math.floor(min(p[0] for p in pts) - EDGE_M); z0 = math.floor(min(p[1] for p in pts) - EDGE_M)
         x1 = math.ceil(max(p[0] for p in pts) + EDGE_M); z1 = math.ceil(max(p[1] for p in pts) + EDGE_M)
         for r in park.get('outline') and [park['outline']] or []:
@@ -165,7 +170,7 @@ def main():
                 return False
             f = 0.85 + 0.3 * rng.random()
             taken.append((x, z, tw * f / 2))
-            rows.append([866000000 + number * 1000 + len(taken), round(x, 2), round(z, 2), forms.index(form) + 1, round(h * f, 2), round(tw * f, 2)])
+            rows.append([park.get('treeIds', 866000000 + number * 1000) + len(taken), round(x, 2), round(z, 2), forms.index(form) + 1, round(h * f, 2), round(tw * f, 2)])
             return True
 
         H, before = h, len(rows)
@@ -182,7 +187,21 @@ def main():
                         break
                     r, q = t['r'] * math.sqrt(rng.random()), rng.random() * math.tau
                     left -= tree(*P([t['grove'][0] + r * math.cos(q), t['grove'][1] + r * math.sin(q)]), t['form'], t['h'], t['w'])
-        if not park.get('trees'):
+        woods = park.get('woods')
+        if woods:
+            # A wooded hill: crowns that touch, one kind to a stand, none on a lawn or in a clearing.
+            stands = [(x0 + rng.random() * w * CELL, z0 + rng.random() * H * CELL, rng.choice(woods['mix'])) for _ in range(woods['stands'])]
+            for _ in range(woods['n'] * 60):
+                if len(rows) - before >= woods['n']:
+                    break
+                i, k = rng.randrange(H), rng.randrange(w)
+                x, z = x0 + (k + .5) * CELL, z0 + (i + .5) * CELL
+                if not bed[i, k] or any(math.hypot(x - c['at'][0], z - c['at'][1]) < c['r'] for c in woods.get('clear', [])):
+                    continue
+                kind = next((s_['kind'] for s_ in woods.get('groves', []) if math.hypot(x - s_['at'][0], z - s_['at'][1]) < s_['r']), None)
+                kind = kind or min(stands, key=lambda s_: math.hypot(x - s_[0], z - s_[1]))[2]
+                tree(x, z, *(kind if rng.random() > .15 else rng.choice(woods['mix'])), tight=0.2)
+        if not park.get('trees') and not woods:
             # By rule: groves in the beds (one kind each 45 m), single trees beside the paths, none on open lawn.
             kinds = [('conifer', 15, 9), ('spreading-broadleaf', 9, 9), ('upright-broadleaf', 13, 8), ('spreading-broadleaf', 7, 7)]
             want = min(150, int(bed.sum() * cell / 110 + path.sum() * cell / 95 + lawn.sum() * cell / 900))
@@ -245,7 +264,7 @@ def main():
             shape = [[x0 + cells[v][1] * CELL, z0 + cells[v][0] * CELL] for v in ConvexHull(cells).vertices]
         plans.append({'map': [[round(x), round(z)] for x, z in shape], 'id': park['id'], 'name': park['name'], 'x0': x0, 'z0': z0, 'x1': x0 + w * CELL, 'z1': z0 + h * CELL,
                       'lawnM2': int(lawn.sum() * cell), 'pathM2': int(path.sum() * cell), 'bedM2': int(bed.sum() * cell), 'trees': len(rows) - before, 'lamps': lamps, 'benches': benches,
-                      'courts': courts, **({'play': play} if play else {}), 'walls': [{'line': r, 'top': f['top'], **({'edge': 1} if f.get('edge') else {})} for f in park.get('walls', []) for r in runs(f)], 'stairs': [line(f, 'width', 'cheek') for f in park.get('stairs', [])]})
+                      'courts': courts, **({'play': play} if play else {}), **({'huts': park['huts']} if 'huts' in park else {}), 'walls': [{'line': r, 'top': f['top'], **{key: 1 for key in ('edge', 'stone') if f.get(key)}} for f in park.get('walls', []) for r in runs(f)], 'stairs': [line(f, 'width', 'cheek') for f in park.get('stairs', [])]})
         print({k: v for k, v in plans[-1].items() if k not in ('map', 'lamps', 'benches', 'courts', 'walls', 'stairs')}, len(lamps), len(benches), os.path.getsize(os.path.join(HERE, 'plans', park['id'] + '.png')) // 1024, 'kB')
     json.dump({'cell': CELL, 'step': STEP, 'plans': plans}, open(os.path.join(HERE, 'plans.json'), 'w'), separators=(',', ':'))
     json.dump({'source': 'waterfront/city-parks/make-parks.py: places by rule and by the parks\' plans, not surveyed', 'forms': forms, 'rows': rows}, open(os.path.join(HERE, 'trees.json'), 'w'), separators=(',', ':'))

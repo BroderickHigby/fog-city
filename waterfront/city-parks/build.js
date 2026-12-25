@@ -4,10 +4,13 @@ import * as T from 'three';
 import { Mesher, rgb, tone } from '../alamo-square/mesher.js';
 import { wallRun, parkLamp, COL } from '../alamo-square/park-kit.js';
 import { PAT, meshSteps } from '../alamo-square/materials.js';
+import { wallAt } from './site.mjs';
 
 /** The game's ground is a 10 m lattice of triangles split from (x + 10, z) to (x, z + 10): half of it lies on them. */
 const STEP = 5, LIFT = 0.04;
 const LINE = rgb('#d9dcd6'), COURT = rgb('#34617f'), RISER = 0.16;
+/** Old retaining walls: weathered pale concrete, or brown field stone. */
+const PALE = rgb('#aba291'), STONE = rgb('#857a68');
 
 export function planGround(plan, ground) {
   const x0 = Math.floor(plan.x0 / STEP) * STEP, z0 = Math.floor(plan.z0 / STEP) * STEP;
@@ -81,12 +84,8 @@ function stair(m, { line, width, cheek }, ground) {
 }
 
 /** A capped wall on a slope: its top follows the higher side of the ground, and the lower side shows its face. */
-function wall(m, { line, top }, ground) {
-  const points = along(line, 1.6);
-  wallRun(m, points.map(([x, z, dx, dz]) => {
-    const y = ground(x, z), a = ground(x - dz * 1.4, z + dx * 1.4), b = ground(x + dz * 1.4, z - dx * 1.4);
-    return [x, z, Math.min(y, a, b) - 0.4, Math.max(y, a, b) + top];
-  }), 0.34, COL.concrete, COL.coping);
+function wall(m, { line, top, stone }, ground) {
+  wallRun(m, along(line, 1.6).map((p) => [p[0], p[1], ...wallAt(p, top, ground)]), 0.34, stone ? STONE : PALE, stone ? tone(STONE, 1.25) : COL.coping);
 }
 
 /** Court paint and net: the ring runs along one long side first. */
@@ -207,12 +206,35 @@ function playground(m, { at: [x, z], r }, ground) {
   return y;
 }
 
+/** A small stucco house with a flat roof, a door and a high window band: tools, or toilets. */
+function hut(m, { ring, high }, ground) {
+  const n = ring.length, cx = ring.reduce((s, p) => s + p[0], 0) / n, cz = ring.reduce((s, p) => s + p[1], 0) / n;
+  const heights = ring.map((p) => ground(...p)), low = Math.min(...heights) - 0.5, top = Math.max(...heights) + high - 0.6;
+  let door = true;
+  ring.forEach((a, i) => {
+    const b = ring[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    const s = u[1] * ((a[0] + b[0]) / 2 - cx) - u[0] * ((a[1] + b[1]) / 2 - cz) < 0 ? -1 : 1, out = [u[1] * s, 0, -u[0] * s];
+    const P = (d, y, o = 0) => [a[0] + u[0] * d + out[0] * o, y, a[1] + u[1] * d + out[2] * o];
+    const face = (d0, d1, y0, y1, o, col, mesh = m.paint, pat) => mesh.quadFacing(P(d0, y0, o), P(d1, y0, o), P(d1, y1, o), P(d0, y1, o), col, out, pat);
+    face(0, l, low, top, 0, COL.stucco, m.paint, PAT.stone);
+    // The roof's edge stands out a hand's width.
+    face(-0.2, l + 0.2, top - 0.05, top + 0.2, 0.2, COL.roofEdge);
+    m.paint.quadFacing(P(-0.2, top - 0.05, 0.2), P(l + 0.2, top - 0.05, 0.2), P(l, top - 0.05), P(0, top - 0.05), tone(COL.roofEdge, 0.6), [0, -1, 0]);
+    m.paint.tri(P(-0.2, top + 0.2, 0.2), P(l + 0.2, top + 0.2, 0.2), [cx, top + 0.2, cz], COL.roofEdge); m.paint.tri(P(l + 0.2, top + 0.2, 0.2), P(-0.2, top + 0.2, 0.2), [cx, top + 0.2, cz], COL.roofEdge);
+    if (l < 3) return;
+    const y = Math.max(ground(...a), ground(...b));
+    if (door || l > 6) { face(l / 2 - 0.5, l / 2 + 0.5, y - 0.1, y + 2.05, 0.03, COL.door); door = false; }
+    for (const d of [l * 0.2, l * 0.8]) face(d - 0.45, d + 0.45, top - 0.95, top - 0.5, 0.03, tone(COL.iron, 1.4));
+  });
+}
+
 export function* parkSteps(group, plan, ground, materials, { shadows = true } = {}) {
   const origin = [plan.x0, 0, plan.z0], kit = () => new Mesher(origin);
   const m = { paint: kit(), metal: kit(), glass: kit(), ground: kit() }, fence = fences();
   for (const w of plan.walls ?? []) { wall(m, w, ground); yield; }
   for (const s of plan.stairs ?? []) { stair(m, s, ground); yield; }
   for (const c of plan.courts ?? []) { court(m, fence, c, ground); yield; }
+  for (const h of plan.huts ?? []) hut(m, h, ground);
   if (plan.play) playground(m, plan.play, ground);
   for (const [x, z] of plan.lamps) parkLamp(m, x, ground(x, z) - 0.05, z);
   yield;

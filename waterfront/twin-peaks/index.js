@@ -15,6 +15,7 @@ import { grassNoiseGLSL } from '../../src/render/grass-noise.ts';
 import { Mesher, rgb } from '../alamo-square/mesher.js';
 import { PAT, meshSteps } from '../alamo-square/materials.js';
 import { COL } from '../alamo-square/park-kit.js';
+import { bushGeometry, bushMaterial } from '../landscape/bush.js';
 
 export const BUILD_M = 900, DROP_M = 1300, CLUMP_REACH = Object.freeze({ high: 130, low: 60 });
 const MASK_URL = new URL('../golden-gate-set/sutro-ground.png', import.meta.url).href;
@@ -203,44 +204,6 @@ function bankMaterial() {
   return material;
 }
 
-/** A bush of coyote brush close to: 300 leaf sprays round a mound of radius 1.3 and height 1; the shader cuts each into leaves. */
-export function bushGeometry() {
-  const position = [], normal = [], shade = [], spray = [];
-  for (let i = 0; i < 300; i++) {
-    const a = i * 2.39996, v = (i + 0.5) / 300, r = Math.sqrt(1 - v * v) * (0.86 + 0.3 * hash(i, 1, 21)), up = v * (0.8 + 0.34 * hash(i, 2, 21));
-    // Lumpy, as several stems grow: the mound bulges five ways.
-    const bulge = 0.84 + 0.16 * Math.sin(a * 5 + v * 4), c = [Math.cos(a) * r * 1.3 * bulge, up * bulge, Math.sin(a) * r * 1.3 * bulge], n = [Math.cos(a) * r, 0.35 + up, Math.sin(a) * r], l = Math.hypot(...n);
-    const turn = hash(i, 3, 21) * 6.283, tip = [n[0] / l + Math.cos(turn) * 0.7, n[1] / l + 0.5, n[2] / l + Math.sin(turn) * 0.7], s = 0.14 + 0.06 * hash(i, 4, 21);
-    const across = [Math.cos(turn + 1.57) * s * 0.62, 0.3 * s * (hash(i, 5, 21) - 0.5), Math.sin(turn + 1.57) * s * 0.62];
-    const at = (u, t) => c.map((q, k) => q + tip[k] * s * (t * 1.5 - 0.6) + across[k] * u);
-    for (const [u, t] of [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]) { position.push(...at(u, t)); normal.push(...n.map((q) => q / l)); shade.push((0.45 + 0.65 * up) * (0.75 + 0.5 * hash(i, 6, 21))); spray.push(u, t); }
-  }
-  const g = new T.BufferGeometry();
-  g.setAttribute('position', new T.Float32BufferAttribute(position, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(normal, 3)); g.setAttribute('shade', new T.Float32BufferAttribute(shade, 1)); g.setAttribute('spray', new T.Float32BufferAttribute(spray, 2));
-  return g;
-}
-function bushMaterial(reach) {
-  const material = new T.MeshStandardMaterial({ name: 'twin-peaks:bush', roughness: 1, metalness: 0, side: T.DoubleSide });
-  material.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float shade;\nattribute vec2 spray;\nvarying float vShade;\nvarying vec2 vSpray;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vShade = shade; vSpray = spray;
-        // Past the reach the leaves draw into the mound under them (golden-gate-set/planting.js).
-        transformed *= 1. - .3 * smoothstep(${(reach * 0.6).toFixed(1)}, ${reach.toFixed(1)}, distance((modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xyz, cameraPosition));`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vShade;\nvarying vec2 vSpray;')
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        // Six pairs of small leaves up a stem. From far the gaps close, so a spray never flickers.
-        float leafPixel = max(length(dFdx(vSpray)), length(dFdy(vSpray))), rowAt = vSpray.y * 6. - abs(vSpray.x) * .9;
-        vec2 leaf = vec2((abs(vSpray.x) - .46) / .5, (fract(rowAt) - .5) / .4);
-        float cut = length(leaf) - 1.;
-        cut = max(min(cut, (abs(vSpray.x) - .07) * 6.), (abs(vSpray.x) - 1.25 * sqrt(max(0., 1. - vSpray.y))) * 2.);
-        if (cut > smoothstep(.06, .3, leafPixel) * .9) discard;
-        diffuseColor.rgb *= vShade * (.72 + .5 * fract(floor(rowAt) * .618 + step(0., vSpray.x) * .37)) * (1.12 - .3 * clamp(length(leaf), 0., 1.));`)
-      .replace('#include <normal_fragment_begin>', 'float faceDirection = gl_FrontFacing ? 1. : -1.;\nvec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;');
-  };
-  material.customProgramCacheKey = () => 'twin-peaks-bush-v2-' + reach;
-  return material;
-}
 const LEAF = [[0.105, 0.13, 0.046], [0.085, 0.112, 0.045], [0.135, 0.15, 0.062], [0.17, 0.175, 0.105], [0.2, 0.155, 0.07]];
 
 /** Timber steps where a foot trail is steeper than one in four: [x, y, z, dx, dz]. */

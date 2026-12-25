@@ -11,6 +11,7 @@ import data from './plans.json' with { type: 'json' };
 import { createPlanMaterial } from './ground.js';
 import { planCover } from './cover.mjs';
 import { planGround, parkSteps } from './build.js';
+import { createShrubs, shrubsOf } from './shrubs.js';
 
 export const BUILD_M = 600, DROP_M = 950, DETAIL_M = 420;
 // (import.meta.env is set only under Vite; Node, which runs the specs, has no import.meta.glob)
@@ -43,14 +44,16 @@ export function createCityParks(scene, ground, { quality = 'high', renderer, add
     materials ??= (yield* wait(import('../alamo-square/materials.js'))).createMaterials();
     yield* parkSteps(detail, plan, ground, materials, { shadows: quality !== 'low' });
     scene.add(root);
-    // Once a park: the field keeps the rule, about 0.3 MB for the largest park, and asks it only near the viewer.
+    const { width, height } = image, canvas = Object.assign(document.createElement('canvas'), { width, height });
+    const context = canvas.getContext('2d', { willReadFrequently: true }); context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, width, height).data;
+    // Once a park: the field keeps the rule, about 1 MB for the largest park, and asks it only near the viewer.
     if (addCover && !covered.has(plan.id)) {
       covered.add(plan.id);
-      const { width, height } = image, canvas = Object.assign(document.createElement('canvas'), { width, height });
-      const context = canvas.getContext('2d', { willReadFrequently: true }); context.drawImage(image, 0, 0);
-      addCover('city-park-' + plan.id, [plan.x0, plan.z0, plan.x1, plan.z1], planCover(plan, context.getImageData(0, 0, width, height).data, width, data.cell));
+      addCover('city-park-' + plan.id, [plan.x0, plan.z0, plan.x1, plan.z1], planCover(plan, pixels, width, data.cell));
     }
-    return { root, detail, texture, material };
+    yield;
+    return { root, detail, texture, material, shrubs: createShrubs(detail, shrubsOf(plan, pixels, width, data.cell), ground, { quality }) };
   }
   /** Waits for a promise inside a step function, one look a frame. */
   function* wait(promise) {
@@ -65,6 +68,7 @@ export function createCityParks(scene, ground, { quality = 'high', renderer, add
     live.delete(id);
     if (!park?.root) return;
     scene.remove(park.root);
+    park.shrubs.dispose();
     park.root.traverse((o) => o.geometry?.dispose());
     park.texture.dispose(); park.material.dispose();
   }
@@ -85,7 +89,7 @@ export function createCityParks(scene, ground, { quality = 'high', renderer, add
         const park = live.get(plan.id);
         if (!park?.root) continue;
         const d = distance(plan, viewer.x, viewer.z);
-        if (d > DROP_M) drop(plan.id); else park.detail.visible = d < DETAIL_M;
+        if (d > DROP_M) drop(plan.id); else { park.detail.visible = d < DETAIL_M; if (d < 100) park.shrubs.update(viewer); }
       }
     },
     settled: () => !job,
