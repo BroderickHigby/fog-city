@@ -8,13 +8,15 @@
 //
 // The same planes carry the walker's shoes (`height`). Tires keep the strip's own contact.
 import { circleBlocked, meshGroundHeight } from '../../src/sim/world.ts';
-import { CURB_HEIGHT, MARINA_WALK_WIDTH } from '../curbs.mjs';
+import { CURB_HEIGHT, MARINA_WALK_WIDTH, RAMP_DROP } from '../curbs.mjs';
 import { BANK_M } from './forecourt.mjs';
 
 /** The paving looks this far behind the strip for a wall, meters; probe spacing. */
 export const REACH_M = 6, PROBE_M = 0.25;
 /** Its run where nothing stands behind it, meters. */
 export const OPEN_M = 2;
+/** With no wall behind it the paving follows no hillside: it stays level under a bank that rises, and where the ground falls faster than this it keeps the short ramp. */
+const FALL = 0.35;
 const CELL = 8;
 
 /** The back of one end of a strip: { m: its run, y: the height of its far edge, wall }. `open(x, z)`: free of streets and parks. */
@@ -24,8 +26,11 @@ export function backOf(world, p, open = () => false) {
   for (let d = PROBE_M; d <= REACH_M; d += PROBE_M) if (circleBlocked(world, x + nx * d, z + nz * d, 0.05)) { m = d; wall = true; break; }
   // (the wide Marina walk has the bike path right behind it)
   if (!wall && p.width !== MARINA_WALK_WIDTH && open(x + nx * OPEN_M, z + nz * OPEN_M)) m = OPEN_M;
-  // (without a wall its edge goes just under the ground, so that no lip shows)
-  return { m, y: meshGroundHeight(world, x + nx * m, z + nz * m) - (wall ? 0 : 0.01), wall };
+  const top = p.outerY + CURB_HEIGHT, ground = (d) => meshGroundHeight(world, x + nx * d, z + nz * d);
+  if (wall) return { m, y: ground(m), wall };
+  if (m > BANK_M && top - ground(m) > FALL * m) m = BANK_M;
+  // (its edge goes just under the ground, so that no lip shows)
+  return { m, y: Math.min(top, ground(m) - 0.01), wall };
 }
 
 /** Backs for drawn segments. `add(segments)` returns a handle for `remove`; `height(x, z)` is the paving there or null. */
@@ -95,6 +100,30 @@ export function createSidewalkBacks(world, open) {
     return best;
   }
   return { add, remove, height, paving, get count() { return count; } };
+}
+
+/**
+ * The same paving under a thing that is planted before its sidewalk is made: (segments, x, z) => the height there, or null.
+ * `segments`: drawn strips with their end ramps (neighborhood-curbs.mjs plannedStrips), whose backs also slope to the ground.
+ */
+export function createPlannedBacks(world, open) {
+  const known = new WeakMap(), back = (p) => { if (!known.has(p)) known.set(p, backOf(world, p, open)); return known.get(p); };
+  return (segments, x, z) => {
+    let best = null;
+    for (const seg of segments) {
+      const { a, b, dx, dz, len, width } = seg, t = ((x - a.x) * dx + (z - a.z) * dz) / (len * len);
+      if (t < 0 || t > 1) continue;
+      const mix = (p, q) => p + (q - p) * t;
+      const out = (x - a.x - dx * t) * mix(a.nx, b.nx) + (z - a.z - dz * t) * mix(a.nz, b.nz) - width;
+      if (out < 0 || out > REACH_M) continue;
+      const m = mix(back(a).m, back(b).m);
+      if (out > m) continue;
+      const top = mix(a.outerY, b.outerY) + CURB_HEIGHT + (seg.drop ? RAMP_DROP * (seg.drop === 'a' ? 1 - t : t) : 0);
+      const y = top + (mix(back(a).y, back(b).y) - top) * out / m;
+      if (best === null || y > best) best = y;
+    }
+    return best;
+  };
 }
 
 /** open(x, z) for createSidewalkBacks: no roadway within a meter of the point, and not `kept` (a park that dresses its own edge). */

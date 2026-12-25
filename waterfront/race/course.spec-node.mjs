@@ -9,7 +9,8 @@ import { carCircles } from '../../src/sim/car.ts';
 const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url));
 const { route } = prepareWorld(read('world.colliders.bin'), JSON.parse(read('roads.json')), JSON.parse(read('boundary.json')));
 
-// (22.5 m shorter since the Embarcadero's five median jogs were joined: embarcadero/junctions.mjs MEDIAN_JOGS)
+// (22.5 m shorter since the Embarcadero's five median jogs were joined: embarcadero/junctions.mjs MEDIAN_JOGS;
+// Fort Mason comes 1 m sooner since Bay Street's line lies in the middle of its street: street-fixes/street-widths.mjs)
 test('the course runs 5,930 m from the Ferry Building to the Marina Green district metre', () => {
   const finish = finishMetre(route);
   assert.ok(Math.abs(finish - 5954) < 1, String(finish));
@@ -17,7 +18,7 @@ test('the course runs 5,930 m from the Ferry Building to the Marina Green distri
   assert.ok(Math.abs(finish - COURSE.start - 5930) < 1);
   const names = Object.fromEntries(route.districts.map((d) => [d.name, Math.round(d.s)]));
   assert.equal(names['North piers'], 2200);
-  assert.equal(names['Fort Mason'], 4680);
+  assert.equal(names['Fort Mason'], 4679);
   assert.equal(COURSE.gates.length, 6);
   assert.ok(COURSE.gates.every((g, i) => i === 0 || g > COURSE.gates[i - 1]));
   assert.ok(COURSE.gates.at(-1) < finish);

@@ -35,14 +35,16 @@ function* around({ points, next, first }, x, z, r) {
 }
 
 /**
- * `fixtures`: [{ x, z }] lamps other layers draw. Returns { near(x, z, r), standing(lamp), recheck() }.
+ * `fixtures`: [{ x, z }] lamps other layers draw. `paved(x, z)`: true on a junction's paving, where no
+ * post stands. Returns { near(x, z, r), standing(lamp), recheck() }.
  */
-export function createLampPosts({ roads, world, fixtures = [] }) {
+export function createLampPosts({ roads, world, fixtures = [], paved = () => false }) {
   const lamps = lampPlan(roads), roadIndex = sharedRoadIndex(roads);
   const cells = grid(lamps), beside = grid(fixtures);
   function clear(l) {
     for (const f of around(beside, l.x, l.z, FIXTURE_CLEAR_M)) if (Math.hypot(f.x - l.x, f.z - l.z) < FIXTURE_CLEAR_M) return false;
-    if (insideAnotherRoad(roadIndex, l.edge, l.x, l.z, 0)) return false;
+    // (its own street counts too: a lamp on the inside of a bend stood in the lane)
+    if (insideAnotherRoad(roadIndex, -1, l.x, l.z, 0) || paved(l.x, l.z)) return false;
     if (propsNear(world, l.x, l.z, 2).some((p) => Math.hypot(p.x - l.x, p.z - l.z) < p.r + PROP_M)) return false;
     const y = meshGroundHeight(world, l.x, l.z);
     if (!Number.isFinite(y) || circleBlockedBand(world, l.x, l.z, WALL_M, y + 0.3, y + 6)) return false;

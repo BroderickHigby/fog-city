@@ -6,7 +6,7 @@ import { CURB_HEIGHT, curbSample, curbSegment, curbGround } from '../curbs.mjs';
 import { makePath } from '../../src/sim/roads.ts';
 import { circleBlocked, meshGroundHeight } from '../../src/sim/world.ts';
 import { BANK_M } from './forecourt.mjs';
-import { OPEN_M, REACH_M, createSidewalkBacks, openGround } from './sidewalk-back.mjs';
+import { OPEN_M, REACH_M, createPlannedBacks, createSidewalkBacks, openGround } from './sidewalk-back.mjs';
 
 const data = (name) => readFileSync(new URL('../../public/tiles/sf/' + name, import.meta.url));
 const roads = JSON.parse(data('roads.json'));
@@ -46,6 +46,20 @@ test('beside a lawn the paving eases down, and it never reaches into another str
   for (const { seg: { a: p }, a } of wide) assert.ok(open(p.x + p.nx * (p.width + a.m), p.z + p.nz * (p.width + a.m)));
 });
 
+test('beside a hill the paving never climbs the bank, nor drops down it', () => {
+  const open = openGround(roads), segs = strips(['Crissy Field Ave', 'Long Ave', 'Lincoln Blvd', 'Kobbe Ave', 'Twin Peaks Blvd']);
+  const { backs } = createSidewalkBacks(world, open).add(segs);
+  let banks = 0;
+  for (const { seg: { a: p }, a } of backs) {
+    if (a.wall) continue;
+    const top = p.outerY + CURB_HEIGHT;
+    assert.ok(a.y <= top + 1e-9, `${(a.y - top).toFixed(2)} m up a bank at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}`);
+    if (a.m === OPEN_M) assert.ok(top - a.y < .72, `${(top - a.y).toFixed(2)} m down at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}`);
+    if (meshGroundHeight(world, p.x + p.nx * (p.width + 2), p.z + p.nz * (p.width + 2)) > top) banks++;
+  }
+  assert.ok(banks > 50, banks + ' beside a bank');
+});
+
 test('shoes stand on the paving that is drawn, and a dropped chunk leaves nothing', () => {
   const segs = strips(['Page St']).slice(0, 200), layer = createSidewalkBacks(world), { backs, handle } = layer.add(segs);
   for (const { seg, a, b } of backs) for (const out of [0.05, 0.5, 0.95]) {
@@ -57,4 +71,15 @@ test('shoes stand on the paving that is drawn, and a dropped chunk leaves nothin
   layer.remove(handle);
   assert.equal(layer.count, 0);
   assert.equal(layer.height(segs[0].a.x, segs[0].a.z), null);
+});
+
+test('a tree planted before its sidewalk is made stands on the same slope', () => {
+  const open = openGround(roads), segs = strips(['Clement St', 'Irving St']).slice(0, 300), layer = createSidewalkBacks(world, open), planned = createPlannedBacks(world, open);
+  let on = 0, off = 0;
+  layer.add(segs);
+  for (const { a: p } of segs) for (let out = 0; out < 4; out += 0.25) {
+    const x = p.x + p.nx * (p.width + out) + 0.3, z = p.z + p.nz * (p.width + out) + 0.2, drawn = layer.height(x, z), y = planned(segs, x, z);
+    if (drawn === null) { off++; assert.equal(y, null); } else { on++; assert.ok(Math.abs(y - drawn) < 1e-9); }
+  }
+  assert.ok(on > 1000 && off > 200, `${on} on the paving, ${off} off it`);
 });

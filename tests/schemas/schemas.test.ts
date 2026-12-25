@@ -42,6 +42,8 @@ const EXTRAS: Record<string, string> = {
   "street-signs.json": "street-signs",
   "street-trees.json": "street-trees",
   "street-grass.json": "street-grass",
+  // The streets fitted between their buildings (scripts/assets/street-fit-widths.mjs), laid over the tables above.
+  "street-fits.json": "street-fits",
 };
 
 describe("world tiles validate", () => {

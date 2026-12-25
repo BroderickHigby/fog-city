@@ -48,7 +48,7 @@ export const STUNT_FIELD = Object.freeze([
   { id: 'tobias', delay: 2.85, v: 28, land: 3, roll: 1, yaw: -1 },
   { id: 'lark', delay: 3.15, v: 28.5, land: 4, roll: -1.5, yaw: 0 },
   // (lands at an angle: one side down first, the nose off its line, and corrects)
-  { id: 'wes', delay: 3.6, v: 30, land: 2.5, roll: 7, yaw: 9 },
+  { id: 'wes', delay: 3.6, v: 30, land: 2.5, roll: 6.7, yaw: 9 },
 ].map((s) => Object.freeze(s)));
 
 /** The field (field.mjs FIELD) with each car's stunt run: speed and delay from STUNT_FIELD, the rest as it was. */

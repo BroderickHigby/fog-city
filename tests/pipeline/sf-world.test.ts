@@ -85,7 +85,8 @@ describe("sf world: schemas and layout", () => {
       ? (JSON.parse(readFileSync(join(DIR, "street-detail.json"), "utf8")) as { layers: Record<string, string> })
       : null;
     const detailFiles = detail ? ["street-detail.json", ...Object.values(detail.layers)] : [];
-    const extras = new Set(["manifest.json", "roads.json", "storefronts.json", "report.json", manifest.worldColliders, ...Object.values(manifest.layers), ...manifest.far.map((f) => f.glb), ...detailFiles]);
+    // The streets fitted between their buildings (scripts/assets/street-fit-widths.mjs) lie over the pipeline's files.
+    const extras = new Set(["street-fits.json", "manifest.json", "roads.json", "storefronts.json", "report.json", manifest.worldColliders, ...Object.values(manifest.layers), ...manifest.far.map((f) => f.glb), ...detailFiles]);
     for (const f of readdirSync(DIR)) {
       expect(extras.has(f) || manifest.tiles.some((t) => t.collider === f || t.glb === f), f).toBe(true);
     }

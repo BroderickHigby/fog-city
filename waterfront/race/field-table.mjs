@@ -7,12 +7,13 @@ import { Worker, isMainThread, workerData, parentPort } from 'node:worker_thread
 /** The city as the specs load it, the courses, and each course's cells. */
 export async function loadRaceCity() {
   const { prepareWorld } = await import('../world.mjs');
+  const { FITS_FILE, applyStreetFits } = await import('../street-fixes/street-fits.mjs');
   const { circleBlocked } = await import('../../src/sim/world.ts');
   const { buildCourses, courseCells } = await import('./courses.mjs');
   const { layoutPickups, crosswalksNear } = await import('./pickups.mjs');
   const { roadGround } = await import('../crossings/streets.mjs');
   const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url));
-  const { world, route, roads } = prepareWorld(read('world.colliders.bin'), JSON.parse(read('roads.json')), JSON.parse(read('boundary.json')));
+  const { world, route, roads } = prepareWorld(read('world.colliders.bin'), applyStreetFits('roads.json', JSON.parse(read('roads.json')), JSON.parse(read(FITS_FILE))), JSON.parse(read('boundary.json')));
   const junctions = JSON.parse(read('street-markings.json')).junctions;
   const courses = buildCourses(roads, route);
   const cellsOf = new Map(courses.map((c) => {

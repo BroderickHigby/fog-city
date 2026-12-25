@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { terraceTables, hillstoneShop } from './businesses/hillstone/site.mjs';
 import { planPatios } from './patio-placements.mjs';
+import { FITS_FILE, applyStreetFits } from './street-fixes/street-fits.mjs';
 import { correctRoads } from './world.mjs';
 
 export const PATIO_PLAN = new URL('./patio-plan.json', import.meta.url);
@@ -14,7 +15,7 @@ const read = (file) => JSON.parse(readFileSync(new URL('../public/' + file, impo
 export function patioPlan() {
   const plan = planPatios({
     storefronts: read('tiles/sf/storefronts.json').storefronts.filter((shop) => shop.id !== hillstoneShop),
-    roads: correctRoads(read('tiles/sf/roads.json')), kit: read('models/patio/patio.json'), stops: read('tiles/sf/muni.json').stops,
+    roads: correctRoads(applyStreetFits('roads.json', read('tiles/sf/roads.json'), read('tiles/sf/' + FITS_FILE))), kit: read('models/patio/patio.json'), stops: read('tiles/sf/muni.json').stops,
   }).concat(terraceTables);
   return JSON.parse(JSON.stringify(plan, (_, value) => (typeof value === 'number' ? Number(value.toFixed(4)) : value)));
 }

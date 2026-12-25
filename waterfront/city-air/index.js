@@ -10,8 +10,12 @@
 import * as THREE from 'three';
 import { buildRoofsSteps, RoofBuffers } from './roof-detail.mjs';
 import { installCityAir, installFarAir } from './shaders.js';
-import { AIR_TREE_CLASSES, airTrees } from './trees.mjs';
+import { AIR_TREE_CLASSES, airTrees, NORTH_BEACH_BOX } from './trees.mjs';
 import { foliagePlacements } from '../../src/render/street-trees.ts';
+import { createTreeSeats, SEAT_REACH_M } from '../street-fixes/tree-seats.mjs';
+
+/** The trees near North Beach are planted again after this much driving, for the sidewalks that came into reach. */
+const REPLANT_M = 150;
 
 /** Small roof items (vents, skylights, decks, solar, chimneys, tanks) show within this distance of the camera. */
 export const NEAR_ITEMS_M = 420;
@@ -44,6 +48,7 @@ export function createCityAir(shared) {
   const hidden = new Set();
   let streamer = null, foliage = null, trees = 0, triangles = 0, nearShown = 0;
   let plant = null, records = null, replantAt = Infinity, clock = 0;
+  let seats = null, eyeX = 0, eyeZ = 0, plantX = 0, plantZ = 0;
 
   function collapse(entry, ids) {
     const index = entry.mesh.geometry.getIndex();
@@ -106,7 +111,7 @@ export function createCityAir(shared) {
       tiles.delete(group);
     },
     /** After the streamer exists: follow its hidden parcels, and plant the air-view trees. */
-    attach(tileStreamer, { foliage: layer = null, ground = null, roads = null, streetJson = null, clearTreeSite } = {}) {
+    attach(tileStreamer, { foliage: layer = null, ground = null, standing = ground, seated = standing, roads = null, streetJson = null, clearTreeSite } = {}) {
       streamer = tileStreamer;
       // Review pages (?perf) can read the counters: window.__fcCityAir.info().
       try { if (new URLSearchParams(globalThis.location?.search ?? '').has('perf')) globalThis.__fcCityAir = api; } catch { /* no page */ }
@@ -123,11 +128,15 @@ export function createCityAir(shared) {
       }
       foliage = layer;
       if (foliage && typeof ground === 'function') {
+        seats = createTreeSeats(seated, standing);
         // Heights come from the drawn terrain, which fills in as tiles load: plant again after loads.
         plant = (existing) => {
           records ??= airTrees(roads, existing, clearTreeSite);
-          const placements = foliagePlacements(records, AIR_TREE_CLASSES, ground);
+          // (on the sidewalk where there is one, as the other street trees: street-fixes/tree-seats.mjs)
+          const placements = foliagePlacements(records, AIR_TREE_CLASSES, seats.height);
           foliage.setPlacements('north-beach-air', placements);
+          seats.planted(records, eyeX, eyeZ);
+          plantX = eyeX; plantZ = eyeZ;
           trees = placements.length;
           replantAt = Infinity;
         };
@@ -138,8 +147,12 @@ export function createCityAir(shared) {
     /** Once per frame: small roof items only near the camera. */
     update(camera) {
       clock = performance.now() / 1000;
-      if (plant && records && clock >= replantAt) plant();
       const p = camera?.position;
+      if (p) { eyeX = p.x; eyeZ = p.z; }
+      if (plant && records) {
+        const b = NORTH_BEACH_BOX, close = eyeX > b.x0 - SEAT_REACH_M && eyeX < b.x1 + SEAT_REACH_M && eyeZ > b.z0 - SEAT_REACH_M && eyeZ < b.z1 + SEAT_REACH_M;
+        if ((close && seats.step(eyeX, eyeZ)) || clock >= replantAt || (close && Math.hypot(eyeX - plantX, eyeZ - plantZ) > REPLANT_M)) plant();
+      }
       if (!p) return;
       nearShown = 0;
       for (const entries of tiles.values()) for (const e of entries) {

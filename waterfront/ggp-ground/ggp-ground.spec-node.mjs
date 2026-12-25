@@ -147,3 +147,12 @@ test('the lawn the car rides: the park ground stays within 5 cm of the tyre on g
   assert.ok(Math.abs(LAWN_LIFT - GRASS_RIPPLE.height) <= 0.05);
   assert.ok(Math.abs(shoulderLift(SHOULDER.run) - GRASS_RIPPLE.height) <= 0.05);
 });
+
+test('the quick road test gives the same answer as reading every drive', () => {
+  let on = 0;
+  for (let i = 0; i < drives.length; i += 7) for (const [px, pz] of drives[i].points) for (const o of [-3, 0, 5]) {
+    const x = px + o, z = pz - o, slow = drives.some((d, k) => k !== i && nearestOnLine(x, z, d.points).d < d.half + 0.25);
+    assert.equal(otherRoadBelow(drives, i, x, z), slow); on += slow;
+  }
+  assert.ok(on > 10);
+});
