@@ -52,6 +52,8 @@ it.each(cases)("%s and %s: no part of the ray gun goes through him", (_how, _wha
     root.updateMatrixWorld(true);
     guns.frame((hold as { reload?: number }).reload ?? null, 1, 0);
     expect(holdLong(poser, root, guns, "ray", { aim: FORWARD.clone(), ...hold })).toBeTruthy();
+    // (a gun that is only carried hangs well below his shoulders: raised arms read as stuck)
+    if (_what === "carries it") expect(new THREE.Vector3().setFromMatrixPosition(guns.group.matrixWorld).y).toBeLessThan(1.25);
     for (const [k, d] of gunInside(guns, root, points)) worst.set(k, Math.max(worst.get(k) ?? 0, d));
     poser.begin();
   }

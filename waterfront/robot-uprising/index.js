@@ -293,7 +293,7 @@ export function createGunplay(o) {
       else if (e.type === 'beaten') {
         best = Math.max(best, e.broken); try { o.storage?.setItem(BEST, String(best)); } catch { /* kept for this visit */ }
         const w = o.walker(); if (w) falling.start(e.x, e.z, w.heading);
-        hurt = 1; punch = 2.2; charge = 0; inFlight.length = 0; beginDefeat(defeat); hud.beaten(DEFEAT.word); canvas.style.transition = 'filter .5s'; canvas.style.filter = 'grayscale(1) contrast(1.15) brightness(.8)';
+        hurt = 1; punch = 2.2; charge = 0; inFlight.length = 0; beginDefeat(defeat); hud.beaten(DEFEAT.word); canvas.style.transition = 'filter .5s'; canvas.style.filter = 'grayscale(1) contrast(1.05) brightness(.88)';
         voice()?.fall(); voice()?.over(); o.rumble?.();
       }
     }
