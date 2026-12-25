@@ -6,7 +6,7 @@
 // and every element keeps its own listeners: this file only moves nodes (see model.mjs for the plan).
 // Also here: the driver-name row for the race result card, the name field in the pause menu, and
 // arrow-key and gamepad focus in the start menu.
-import { arrangeMenu, LABELS, PAUSE_NAME_PASS, padEdges, stepIndex } from './model.mjs';
+import { arrangeMenu, cardQuiet, LABELS, PAUSE_NAME_PASS, padEdges, stepIndex } from './model.mjs';
 import { nameKeeper } from './name.mjs';
 import { flightAvailable } from '../flight-access.mjs';
 import { openingHintNow } from '../race/opening-prize.mjs';
@@ -218,6 +218,7 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     else if (e.key === 'Escape' && intro.classList.contains('grid-options')) { e.preventDefault(); openOptions(false); }
   });
   const held = {};
+  let quiet = null, quietCard = null;
   function padLoop() {
     requestAnimationFrame(padLoop);
     const pad = [...(navigator.getGamepads?.() ?? [])].find(Boolean);
@@ -225,22 +226,24 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     const e = padEdges(pad, held);
     const active = document.activeElement;
     // (the race result card with the name row: the d-pad moves, A chooses)
-    const card = active?.closest?.('.sticky-card');
+    const card = active?.closest?.('.sticky-card'), runCard = document.querySelector('.sticky-card[data-kind="sticky-run-card"]');
+    if ((runCard ?? card ?? null) !== quietCard) { quietCard = runCard ?? card ?? null; quiet = null; }
+    const { since, takes } = quietCard ? cardQuiet(quiet, performance.now(), e.a || e.b) : { since: null, takes: true };
+    quiet = since;
     if (card && card.querySelector('.mc-name')) {
       if (e.up || e.down || e.left || e.right) step(e.down || e.right ? 1 : -1, card);
-      if (e.a && !(active instanceof HTMLInputElement)) active.click();
+      if (e.a && takes && !(active instanceof HTMLInputElement)) active.click();
       return;
     }
     // (the Presidio run's results card, sticky/presidio-run.mjs: the d-pad moves, A chooses, B is "Keep driving".
     // It holds the focus even when the player clicked the road, so a pad can always leave it)
-    const runCard = document.querySelector('.sticky-card[data-kind="sticky-run-card"]');
     if (runCard) {
       const buttons = [...runCard.querySelectorAll('button')];
       if (!runCard.contains(active)) buttons[0]?.focus({ preventScroll: true });
       const at = Math.max(0, buttons.indexOf(document.activeElement));
       if (e.up || e.down || e.left || e.right) buttons[(at + (e.down || e.right ? 1 : -1) + buttons.length) % buttons.length]?.focus({ preventScroll: true });
-      if (e.a) document.activeElement?.click();
-      else if (e.b) buttons.at(-1)?.click();
+      if (e.a && takes) document.activeElement?.click();
+      else if (e.b && takes) buttons.at(-1)?.click();
       return;
     }
     if (intro.hidden) return;

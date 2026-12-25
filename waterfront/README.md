@@ -20,11 +20,13 @@ Open the [standalone waterfront](http://localhost:8080/). Its public assets are 
 | W / ↑ | Accelerate |
 | S / ↓ | Brake while moving forward, then reverse |
 | A, D / ←, → | Steer |
-| Space | Apply the handbrake for a deliberate drift |
-| J / touch Jump / standard gamepad Y | Jump while grounded |
+| Space / gamepad B or the right bumper | Apply the handbrake for a deliberate drift |
+| Shift / gamepad A | Boost: one bottle a press |
+| F / gamepad Y | Get out, also of a moving car, or in. In a race gamepad Y fires a rocket |
+| J / touch Jump / gamepad A | Jump while grounded |
 | Drag the view / right stick | Look around, then release to recenter. The stick looks where it is pushed, with and without a gun; **Menu → Settings → Right stick** (there with a controller) swaps the sides or the heights. |
 | Hold Q / click the left stick | Look behind the cab |
-| H / bottom gamepad face button | Sound the cab horn |
+| H / click the right stick | Sound the cab horn; on foot that click runs |
 | C | Cycle through chase, bonnet and cabin views in the cab. On foot, switch between follow and first-person views. Both first-person views hide floating challenge markers. |
 | V / M | Change the weather / toggle sound |
 | R | Recover the cab on the nearest section of the route |

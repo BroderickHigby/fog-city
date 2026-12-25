@@ -128,3 +128,13 @@ test('a panel that scrolls over the running game is never quite solid', async ()
     assert.ok(paint.length === 9 && parseInt(paint.slice(7), 16) < 255 && parseInt(paint.slice(7), 16) > 240, name + ' is ' + paint);
   }
 });
+
+test('a results card takes no press that was meant for the car: only after .6 s without one', async () => {
+  const { CARD_QUIET_MS, cardQuiet } = await import('./model.mjs');
+  let q = cardQuiet(null, 1000, false);
+  assert.deepEqual(q, { since: 1000, takes: false }, 'the card is new');
+  // a player who presses A to boost over the finish line, twice a second, starts nothing
+  for (let t = 1400; t < 4000; t += 400) { q = cardQuiet(q.since, t, true); assert.equal(q.takes, false, t + ' ms'); }
+  q = cardQuiet(q.since, 4100, false); assert.equal(q.takes, false);
+  q = cardQuiet(q.since, 3800 + CARD_QUIET_MS, true); assert.equal(q.takes, true, 'and then one press is enough');
+});

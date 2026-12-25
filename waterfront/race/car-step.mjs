@@ -19,7 +19,7 @@ const HEAVY = .3;
  * The tyre contact the sim drives with this tick.
  *  manual     the player drives the car by hand (driver mode, not in a door sequence)
  *  tour       Ride along's driver has the wheel
- *  handbrake  the hand brake is held (Space, gamepad RB over half, the touch Drift button)
+ *  handbrake  the hand brake is held (Space, gamepad B or RB, the touch Drift button)
  *  nos        a NOS burst outside a race: 1, or 2 in its first hard push (street-nos.mjs)
  *  kickdown   the older kickdown tune of the sports cars (no more top speed on the quick car)
  *  ride       the sports car or street family car being driven (main.js riding.view), or null
