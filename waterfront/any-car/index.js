@@ -99,7 +99,7 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
   const lean = createLean(drive.lean);
   let cockpit = null, seated = false;
   const panes = [];
-  root.traverse((o) => { if (o.isMesh && o.material.name === 'fleet_glass') panes.push(o); });
+  root.traverse((o) => { if (o.isMesh && (o.material.name === 'fleet_glass' || /roof.equipment/.test(o.name + o.parent?.name))) panes.push(o); });
   return {
     family: true,
     ride: { name: familyName(model.id), chase: drive.chase, eye: drive.eye },
@@ -129,7 +129,7 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
     dash(c, rpm, inside) {
       if (!seated) return;
       cockpit.look(inside);
-      for (const pane of panes) pane.visible = !inside; // (the cockpit has its own windshield; slivers of these hang in the driver's view)
+      for (const pane of panes) pane.visible = !inside; // (the cockpit has its own windshield; slivers of these, and the end of a ladder on the roof, hang in the driver's view)
       cockpit.update(c.steer, c.speed, rpm);
     },
     update(c, susp, dt = 0, braking = false) {
