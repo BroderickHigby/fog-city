@@ -1,6 +1,6 @@
 // Every street of the city, every 5 m: no wall and no post in a lane (scripts/qa/waterfront/route-audit/city-lanes.mjs).
 // Before the streets were fitted between their buildings (scripts/assets/street-fit-widths.mjs) 1,418 streets had a
-// wall more than 0.3 m inside the curb line, and 1,071 signals, signs and lamps stood in the road.
+// wall more than 0.3 m inside the curb line, and 1,051 signals, signs and lamps stood in the road.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadCity, objectsInLanes, solidsInLanes, streetsOf } from '../../scripts/qa/waterfront/route-audit/city-lanes.mjs';
