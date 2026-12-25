@@ -6,12 +6,13 @@
 import { estimateSeconds } from './bay-fm/city-guide.mjs';
 import { OPEN_BUDGET } from './voice-budget.mjs';
 import { createRadioTone } from './radio-tone.mjs';
+import { MUSIC_LEVEL, MUSIC_DUCKED, HOST_LEVEL } from './mix.mjs';
 
-const musicVolume = .55;
-const duckedVolume = .16;
+const musicVolume = MUSIC_LEVEL;
+const duckedVolume = MUSIC_DUCKED;
 const musicLeadInSeconds = .65;
 const lastBarsSeconds = 3;
-const voiceVolume = .63;
+const voiceVolume = HOST_LEVEL;
 const fadeSeconds = .6;
 // Voice budget groups (voice-budget.mjs): a place fact, or general station chatter.
 export const budgetGroup = kind => (kind === 'place' ? 'place' : 'station');
@@ -198,5 +199,5 @@ export function createRadioHost(context, bus, musicGain, player, guide, canSpeak
   function status() {
     return { speaking: onAir() ? lastBreak : null, spokenCount, lastBreak, lastKind, lastVoiced, lastSource, lastVoiceName, host, ...guide.status() };
   }
-  return { update, cancel, status, setHost, audible: () => Boolean(voice || live) };
+  return { update, cancel, status, setHost, onAir, audible: () => Boolean(voice || live) };
 }

@@ -75,7 +75,7 @@ test('every fare of 60 seeded days is possible inside its clock, and chains with
     for (const [i, f] of s.fares.entries()) {
       const mood = MOODS.find((m) => m.id === f.mood);
       assert.equal(f.clock, fareClock(f.metres, mood), day);
-      assert.ok(f.clock >= 60 && f.clock <= 90, day);
+      assert.ok(f.clock >= 35 && f.clock <= 90, day); // (short rides, issue 578: 35 to 90 s)
       assert.ok(farePossible(f.metres, f.clock), `${day} fare ${i + 1}: ${f.metres} m in ${f.clock} s`);
       assert.ok(f.metres / DAILY.pace + DAILY.stop <= f.clock);
       // (the street route exists by the dispatcher's rules, and is the one priced)

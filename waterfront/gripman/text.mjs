@@ -131,7 +131,3 @@ export function resultLine(r) {
   if (r.late >= 5) parts.push(r.late + ' s late');
   return cap(parts.join(' · ') || 'A quiet run');
 }
-/** Why a run ended early, for its note. */
-export function earlyLine(why) {
-  return why === 'reset' ? 'The line was set again. No pay this run.' : 'You left the grip before the turntable. No pay this run.';
-}

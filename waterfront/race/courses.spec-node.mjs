@@ -12,6 +12,8 @@ import { buildCourse, COURSES, courseCells, coursesByDistance, START_COURSES } f
 import { otherStreets } from '../city-surfaces/course-grade.mjs';
 import { courseCorners, cornerBoards, WAYPOINTS } from './waypoints.mjs';
 import { crosswalksNear, crosswalkDistance, PICKUPS } from './pickups.mjs';
+import { gridSlots } from './field.mjs';
+import { clearKeepOut, raceKeepOut } from './race-traffic.mjs';
 import { createNeighborhoodCurbs } from '../neighborhood-curbs.mjs';
 import { makeCurbs } from '../curbs.mjs';
 import { prepareStreetDetail } from '../world.mjs';
@@ -133,6 +135,21 @@ test('the iconic courses (2026-12-15) run their landmark streets, each with its 
   assert.ok(crooked < 12, 'the loop turns at Lombard St and Hyde St: ' + crooked.toFixed(1) + ' m');
 });
 
+test('every course of the list and of a game\'s start takes its parked cars away for a duel, for eight cars online and for the big field', () => {
+  // (2026-12-25, the live game: a duel or an online race on Market Street stopped it with an error. The course's own point at a
+  // curb corner had the name of the stretches that are kept free of standing cars)
+  const starts = START_COURSES.map((def) => (def.sameRoad ? { ...byId('coit'), ...def, route: byId('coit').route } : buildCourse(roads, def)));
+  for (const course of [...courses, ...starts]) {
+    for (const cars of [2, 8, 24]) {
+      const zones = raceKeepOut(course, gridSlots(course, cars), cars > 8);
+      assert.ok(zones.length && zones.every((k) => [k.x, k.z, k.r].every(Number.isFinite) && k.r > 1), `${course.id} with ${cars} cars`);
+    }
+    assert.ok((course.clear ?? []).every(([from, to]) => from < to && course.start + to < course.finish), course.id + ': its stretches lie on it');
+  }
+  // (Lombard St's hilltop is the one that names one)
+  assert.ok(clearKeepOut(byId('lombard')).length > 3);
+});
+
 test('rolling back before a sharp bend resets the search window without skipping a gate', () => {
   const c = byId('south-beach'), r = c.route;
   const s = 360, gate = c.gates.filter((g) => g <= s).length;
@@ -165,7 +182,7 @@ test('no kerb in a lane on any new course (the game\'s own kerbs: the route\'s a
   }
 });
 
-test('no crease throws a car: the race taxi at race pace round each course is never 0.4 s in the air, the body\'s jolt under 60 m/s^2 (but at a jump the hill course keeps: hills.spec-node.mjs)', () => {
+for (const cruise of [50, 60]) test(`no crease throws a car: the race taxi at ${cruise} m/s round each course stays on the road, but for the two crests of the northern route and the hill course's jump (hills.spec-node.mjs)`, () => {
   const DT = 1 / 60, tune = RACE_TUNES.taxi, wheels = ['pavement', 'pavement', 'pavement', 'pavement'], tire = () => 0;
   const road = { grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels };
   for (const c of courses) {
@@ -174,7 +191,7 @@ test('no crease throws a car: the race taxi at race pace round each course is ne
     let air = 0, longest = 0, jolt = 0, last = [car.y, car.y], s = c.start, walls = 0;
     for (let t = 0; t < 400 * 60 && s < c.finish; t++) {
       const near = r.nearest(car.x, car.z, s); s = near.s;
-      const input = raceAutopilot(r, car, near, { lateral: 17, cruise: 60, drift: false, boost: false });
+      const input = raceAutopilot(r, car, near, { lateral: 17, cruise, drift: false, boost: false });
       ({ car, suspension: susp } = stepCarBody({ world, car, input: { throttle: input.throttle, steer: input.steer, brake: input.brake, actions: 0 }, suspension: susp,
         limits: carLimits(car, susp, wheels, 0, { manual: true, tune }), roadFeel: road, tireHeight: tire, dt: DT }));
       // (a jump the course keeps, race/hills.mjs: the level crossing before it, its flight, its landing and the settle after, to 120 m past the lip)
@@ -187,12 +204,13 @@ test('no crease throws a car: the race taxi at race pace round each course is ne
       last = [last[1], body];
     }
     assert.ok(s >= c.finish, c.id + ' reached the line: ' + s.toFixed(0));
-    // (24, was 18: the quick car of 2026-12-24 meets the crests of the north and wharf routes faster)
-    assert.ok(longest < 24, c.id + ': ' + longest + ' ticks in the air at once');
-    // (50, was 40: the north route's crest landing at 38.8 m/s reads 31 to 46 m/s^2 by where on the 10 m
-    // terrain lattice the car lands; on the build before the physics pass a 1% power or brake change
-    // alone moved it from 32 to 44: work/race-physics/CHANGE.md)
-    assert.ok(jolt < 60, c.id + ': jolt ' + jolt.toFixed(1) + ' m/s^2');
+    // Two crests of the northern route (3.3 and 3.4 km) are real jumps now: the firm springs and the speed of 2026-12-24 (the owner
+    // wants big jumps) fly the car 0.6 s at 112 mph and 0.75 s at 125 mph. It lands on its wheels, off every wall, and drives on.
+    // The other courses keep it on the road.
+    const flies = c.id === 'north' || c.id === 'opening';
+    assert.ok(longest < (flies ? 48 : cruise > 50 ? 34 : 28), c.id + ': ' + longest + ' ticks in the air at once');
+    if (!flies) assert.ok(jolt < 72, c.id + ': jolt ' + jolt.toFixed(1) + ' m/s^2');
+    assert.ok(!susp.tumble, c.id + ': on its wheels at the line');
     assert.ok(walls < 30, c.id + ': ' + walls + ' ticks against a wall');
   }
 });

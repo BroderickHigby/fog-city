@@ -26,7 +26,7 @@ function street(t) {
     scene: new Scene(), camera: new PerspectiveCamera(), canvas: el, hud: el,
     crowd: { attach() {}, dispose() {} }, busy: () => false, playing: () => true,
     walker: () => null, car: () => ({ x: 0, y: 0, z: 0, heading: 0, speed: 0 }),
-    allowed: () => true, carHalf: { hw: 1, hl: 2 }, people: () => people,
+    allowed: () => true, carHalf: { hw: 1, hl: 2 }, people: () => people, strollers: () => [],
     ground: () => 0, solid: () => false, sees: () => true, wallAt: () => false, spot: () => null,
   });
   t.after(() => game.dispose());
@@ -50,7 +50,7 @@ test('a round hurts the robot it was shot at, that one alone, whoever crosses it
   assert.ok(Math.abs(front.hp - (TUNE.hp - weapon.damage)) < 1e-9, 'the hit stayed on the robot intersected at launch');
   assert.equal(crossing.hp, TUNE.hp);
   crossing.at = { x: 9, z: -4 };
-  run(70);
+  run(42);
   assert.equal(front.phase, 'down');
   assert.equal(game.info().effects.lastBlast, front.id);
   assert.equal(game.info().effects.blasts, 1);

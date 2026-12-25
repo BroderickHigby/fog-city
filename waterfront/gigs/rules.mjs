@@ -71,7 +71,7 @@ export function freshRecord(seed = 1) {
   return {
     v: 1, key: s.toString(36), rng: s, serial: 0, ticks: 0,
     slots: { S: null, M: null, L: null }, recent: { S: [], M: [], L: [] }, last: { S: null, M: null, L: null },
-    swapAt: 0, swaps: 0, first: true, taught: false,
+    swapAt: 0, swaps: 0, first: true,
     done: 0, paidCents: 0, sizes: { S: 0, M: 0, L: 0 }, log: [], owed: [],
     // (what the events have told: the offer of streets, flow and relic gigs is read from it)
     seen: { blocks: 0, names: 0, flows: 0, points: 0, keys: [], relics: { found: 0, total: 0 }, districts: {} },
@@ -122,7 +122,6 @@ export function readRecord(raw, seed = 1) {
     rec.swapAt = Math.min(int(d.swapAt), rec.ticks + SWAP_TICKS);
     rec.swaps = int(d.swaps);
     rec.first = d.first === true && rec.serial === 0;
-    rec.taught = d.taught === true;
     rec.done = int(d.done);
     rec.paidCents = int(d.paidCents);
     const s = d.seen;
@@ -428,9 +427,6 @@ export function createGigs({ storage = null, seed = 1 } = {}) {
     ticks: () => rec.ticks,
     totals: () => ({ done: rec.done, paidCents: rec.paidCents, sizes: { ...rec.sizes }, swaps: rec.swaps }),
     log: () => rec.log.map((l) => ({ ...l })),
-    /** The player was told once what gigs are. */
-    taught: () => rec.taught,
-    teach() { if (!rec.taught) { rec.taught = true; dirty = true; } },
     info: () => ({ slots: SIZES.map(view).filter(Boolean), done: rec.done, paidCents: rec.paidCents, swapIn: swapIn() }),
     /** A copy of the whole record (specs). */
     record: () => JSON.parse(JSON.stringify(rec)),

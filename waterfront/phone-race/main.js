@@ -170,7 +170,7 @@ async function boot() {
   step('cars', { ...streetView.info(), looks: { MB: Math.round(sum('MB') + sum('bytes') / 1e6), draws: sum('draws'), people: sum('people') } });
 
   const follow = createChase(camera, data.world);
-  Object.assign(follow.rig, PLAYER_RIG);
+  Object.assign(follow.rig, PLAYER_RIG, { fast: false }); // (the boom below is this game's own)
   const sprung = createBodyFilter();
   const fx = follow.race = { on: 0, drift: 0, swing: 0, kick: 0, fov: 0, shake: 0, slide: 0, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, seconds: 0 };
   const gas = createGas(local), next = createNext(), controls = createControls({ steer: $('steer'), hands: $('hands'), gas, corner: (top) => cornerAt(race.course.route, race.progress.s, race.car, top) }), brakes = document.querySelector('#hands .brake'); let buzz = createBuzz({ on: !drives });

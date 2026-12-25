@@ -45,3 +45,26 @@ test('tapping the keys holds a small angle: the best key each step keeps the whe
   }
   assert.ok(worst < .12, `worst ${worst}`);
 });
+
+test('the key that went down last repeats while it is held, as a keyboard sends it, and Shift does not', () => {
+  const sent = [], body = { dispatchEvent: (e) => sent.push(e) }, clock = { t: 1000 };
+  class Key { constructor(type, init) { Object.assign(this, { type }, init); } }
+  const pt = { views: {}, key: () => null, finding: () => {} };
+  // eslint-disable-next-line no-new-func
+  new Function('pt', 'document', 'KeyboardEvent', 'performance', text)(pt, { activeElement: body, body, documentElement: null }, Key, { now: () => clock.t });
+  const poll = (ms) => { clock.t += ms; pt.inputHook({ throttle: 1 }, null, 1); };
+  pt.keys.down('w');
+  for (let n = 0; n < 5; n++) poll(90);
+  assert.equal(sent.length, 1, 'nothing in the first half second');
+  for (let n = 0; n < 10; n++) poll(40);
+  const w = sent.filter((e) => e.repeat);
+  assert.ok(w.length >= 9 && w.every((e) => e.type === 'keydown' && e.key === 'w'), `${w.length} repeats`);
+  pt.keys.down('a'); pt.keys.down('Shift');
+  sent.length = 0;
+  for (let n = 0; n < 20; n++) poll(40);
+  assert.deepEqual([...new Set(sent.map((e) => e.key.toLowerCase()))], ['a'], 'the last key only');
+  pt.keys.up('a');
+  sent.length = 0;
+  for (let n = 0; n < 20; n++) poll(40);
+  assert.deepEqual(sent, [], 'and no other key takes over');
+});

@@ -16,6 +16,7 @@ import { CAR } from '../../src/sim/car.ts';
 import { DT } from '../../src/sim/contract.ts';
 import { REFERENCE_DRIVE } from '../../src/sim/reference-driving.ts';
 import { wheelOffsets } from '../suspension.mjs';
+import { TOUCHDOWN } from '../touchdown.mjs';
 
 export const IMPACT_KINDS = ['wall', 'post', 'vehicle', 'streetcar', 'cone', 'curb', 'landing'];
 // The most the tyres, the soft-ground drag and a slope change the velocity in one tick.
@@ -360,6 +361,7 @@ export function createImpactTracker() {
         energy: 0.5 * M * car.landingSpeed ** 2,
         mass: M,
         level: impactLevel('landing', 0, car.landingSpeed),
+        jump: (before.airTicks ?? 0) * DT >= TOUCHDOWN.air,
         x: car.x,
         z: car.z,
       });
