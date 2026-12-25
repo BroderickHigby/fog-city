@@ -17,11 +17,12 @@ import {pathPoint} from '../../src/sim/roads.ts';
 import {meshGroundHeight,circleBlockedBand,groundWater} from '../../src/sim/world.ts';
 import {propsNear} from '../../src/sim/props.ts';
 import {CURB_BASE_LIFT} from '../curbs.mjs';
+import {BIKE_LANE} from '../street-repairs/sites.mjs';
 
 export const STRIP_WIDTH=2.35;
 export {CURB_BASE_LIFT as STRIP_TOP};
-/** Rendered surfaces above the collider ground (raycast in the integrated scene, 2026-11-26). */
-export const ROAD_TOP=.15,JUNCTION_TOP=.2,PLAZA_TOP=0;
+/** Rendered surfaces above the collider ground (raycast in the integrated scene, 2026-12-25): shoes stand where the tires do, and on the paint of the green bike lane. */
+export const ROAD_TOP=CURB_BASE_LIFT,JUNCTION_TOP=CURB_BASE_LIFT,PAINT_TOP=BIKE_LANE.liftGreen,PLAZA_TOP=0;
 /** Lateral band a walker's centre keeps on the strip: body radius plus a margin from each edge. */
 export const STRIP_BAND=[.38,1.97];
 const STEP=.5,SMOOTH=4;
