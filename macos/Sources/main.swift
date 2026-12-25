@@ -191,7 +191,8 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             window.orderFrontRegardless()
         } else if smoke, !front {
             // Leave the user's active application and keyboard focus alone.
-            if compositorProbe { window.orderFrontRegardless() } else { window.orderBack(nil) }
+            // (`--look`: in front, so that WebKit draws every frame)
+            if compositorProbe || CommandLine.arguments.contains("--look") { window.orderFrontRegardless() } else { window.orderBack(nil) }
         } else {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
