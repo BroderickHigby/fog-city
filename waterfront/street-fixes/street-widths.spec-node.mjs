@@ -9,9 +9,7 @@ import { decodeColliderPack } from '../../src/sim/pack.ts';
 import { blocksBand, groundHeight, nearbyBuildings, pointInPolygon } from '../../src/sim/world.ts';
 import { createTileLoader } from '../../src/render/gltf-loader.ts';
 import { drapePavement } from '../../src/render/pavement-drape.ts';
-import { loadRaceCity } from '../race/field-table.mjs';
-import { createCityDispatch } from '../city-dispatch.mjs';
-import { PRESIDIO_DROP } from '../marina-fare.mjs';
+import { firstRoute } from '../../scripts/qa/waterfront/route-audit/route.mjs';
 import { onOldRibbon } from '../presidio/pavement.js';
 import { hydrantSpots } from './hydrant-spots.mjs';
 import { BAY_AFTER, BAY_BEFORE, BAY_NODES, BAY_STREET, MARINE_BEND, WIDTH_FIXES, correctStreetWidths, correctStreetWidthDetail } from './street-widths.mjs';
@@ -21,30 +19,14 @@ import { NODES, pipelineDetail, streetWidthDetail } from './street-widths-make.m
 const dir = new URL('../../public/tiles/sf/', import.meta.url);
 const read = (f) => fs.readFileSync(new URL(f, dir)), json = (f) => JSON.parse(read(f));
 const raw = json('roads.json');
-const city = await loadRaceCity();
+const { city, route } = await firstRoute();
 const wallAt = (x, z, reach = 0.1) => {
   const y = groundHeight(city.world, x, z);
   return nearbyBuildings(city.world, x, z, reach).find((b) => pointInPolygon(x, z, b.footprint) && blocksBand(b, y + 0.15, y + 1.65))?.id ?? null;
 };
 
-/** The route every 5 m: {leg, s, x, z, h, name, w}. */
-function firstRoute() {
-  const north = city.courses.find((c) => c.id === 'north'), out = [];
-  const add = (leg, route, from, to) => {
-    for (let s = from; s <= Math.min(route.length, to); s += 5) {
-      const p = route.at(s, 0), e = route.street(s);
-      out.push({ leg, s, x: p.x, z: p.z, h: p.heading, name: e.name, w: e.width });
-    }
-  };
-  add('race', city.route, 0, north.finish + 150);
-  const end = north.finish + 60, at = city.route.at(end, city.route.lane(end));
-  const fare = createCityDispatch(city.roads, city.world, [], undefined).routeTo({ x: at.x, z: at.z, heading: at.heading, speed: 0 }, PRESIDIO_DROP);
-  add('fare', fare.route, fare.start, fare.stop.s + 30);
-  return out;
-}
-
 test('no wall stands in a lane of the first route, checked every 5 m from curb to curb', () => {
-  const route = firstRoute(), hits = [];
+  const hits = [];
   assert(route.length > 1700, `${route.length} places`);
   for (const p of route) for (let o = -p.w / 2; o <= p.w / 2 + 0.01; o += 0.25) {
     const id = wallAt(p.x + Math.cos(p.h) * o, p.z + Math.sin(p.h) * o);
