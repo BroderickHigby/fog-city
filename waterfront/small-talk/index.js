@@ -1,7 +1,7 @@
 // People the player on foot can talk to: E (X on a controller, Talk on a phone) near a person. See README.md.
 import { Vector3 } from 'three';
 import { onTouch } from '../key-names.mjs';
-import { createTalk, TALK } from './talk.mjs';
+import { cameraSide, createTalk, TALK } from './talk.mjs';
 import './small-talk.css';
 
 /** How far the camera goes round for an answer (rad; 32 degrees). */
@@ -24,7 +24,7 @@ export function createSmallTalk({ parent, camera, sources, taken = () => false, 
   bubble.append(words);
   parent.append(bubble);
   const at = new Vector3();
-  let aside = 0; // how far the camera has gone round the player (rad)
+  let aside = 0, side = 1, walker = null; // how far the camera has gone round the player (rad), and to which side
   let drawn = '', wide = 0, high = 0;
   /** The record of the person held, and whether they were chatting before: a walker does not walk on with talking hands. */
   let records = new Map(), held = null, was;
@@ -50,8 +50,13 @@ export function createSmallTalk({ parent, camera, sources, taken = () => false, 
   return {
     hold: talk.hold,
     /** One step of the game. `player` null: nobody may talk now. */
-    step(dt, player) { talk.step(dt, player, player ? near(player) : [], clear); settle(); },
-    press() { const used = talk.press(); settle(); return used; },
+    step(dt, player) { walker = player; talk.step(dt, player, player ? near(player) : [], clear); settle(); },
+    press() {
+      const id = talk.info().target, used = talk.press();
+      settle();
+      if (talk.offers === 'bye' && walker && records.has(id)) side = cameraSide(walker, records.get(id));
+      return used;
+    },
     /** The words of the prompt, or ''. */
     prompt: () => talk.offers === 'talk' ? (onTouch() ? '' : 'E · Talk') : '',
     /** The words of the phone's button, or ''. */
@@ -60,9 +65,9 @@ export function createSmallTalk({ parent, camera, sources, taken = () => false, 
     stop: () => talk.stop(),
     /** The camera goes a little to the side for the answer, or the player's own back hides the speaker. The player's own look wins. */
     look(look, dt) {
-      const to = talk.offers === 'bye' && !look?.userLooking ? ASIDE : 0;
+      const to = talk.offers === 'bye' && !look?.userLooking ? ASIDE * side : 0;
       aside += (to - aside) * -Math.expm1(-dt * 3.2);
-      if (to === 0 && aside < .004) aside = 0;
+      if (to === 0 && Math.abs(aside) < .004) aside = 0;
       return aside === 0 || look?.userLooking ? look : { ...look, yaw: (look?.yaw ?? 0) + aside };
     },
     /** After the camera has moved: the bubble stands over the speaker's head and stays on the screen. */

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTalk, inReach, pickPerson, TALK } from './talk.mjs';
+import { cameraSide, createTalk, inReach, pickPerson, TALK } from './talk.mjs';
 import { makeHold, standHeld, turned } from './hold.mjs';
 
 const DT = 1 / 60, me = (o = {}) => ({ x: 0, y: 0, z: 0, heading: 0, speed: 0, ...o });
@@ -86,4 +86,10 @@ test('a held person stands and turns to the player at a person\'s pace', () => {
   assert.ok(Math.abs(p.heading) <= 4 * DT + 1e-9);
   for (let i = 0; i < 60; i++) p.heading = turned(hold, 0, 0, p.heading, DT);
   assert.ok(Math.abs(Math.abs(p.heading) - Math.PI) < .01);
+});
+
+test('the camera goes to the side that keeps the person in view beside the player', () => {
+  assert.equal(cameraSide(me(), her({ x: .8 })), -1);
+  assert.equal(cameraSide(me(), her({ x: -.8 })), 1);
+  assert.equal(cameraSide(me({ heading: 3 }), her({ x: .8, z: 2 })), 1);
 });

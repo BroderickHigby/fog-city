@@ -44,6 +44,9 @@ export function pickPerson(player, people, current = null, clear = null) {
   return best;
 }
 
+/** The side for the camera (1 or -1) that leaves the person beside the player on the screen, not behind them. */
+export const cameraSide = (player, p) => wrap(Math.atan2(p.x - player.x, player.z - p.z) - player.heading) > 0 ? -1 : 1;
+
 export const speakTime = (text) => Math.min(TALK.most, TALK.base + text.length * TALK.letter);
 
 export function createTalk({ random = Math.random } = {}) {
