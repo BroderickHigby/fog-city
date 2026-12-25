@@ -15,14 +15,23 @@ export const CARDS = Object.freeze([
   // the player's hands are on it (no two of them meet)
   { id: 'grip-card', hands: true }, // at the grip of a cable car
   { id: 'viewer-card', with: 'look', hands: true }, // a look through a coin viewer
+  { id: 'mixer-card', with: 'run', hands: true }, // out of the foggy mixer before the call
   // how that went, for a few seconds: said here, so in no note (leads())
   { id: 'viewer-card', with: 'over', hands: true },
+  { id: 'mixer-card', with: 'over', hands: true },
   // what a rider says now
   { id: 'regular-card' },
   { id: 'request-card' },
+  // a delivery on its way: the temperature and the clock (a note waits while the driver has to act: too hot, a jolt), then
+  // how it went
+  { id: 'cold-card', with: 'urgent', hands: true },
+  { id: 'cold-card', with: 'run' },
+  { id: 'cold-card', with: 'over', hands: true },
   { id: 'hap-card', with: 'pass', hands: true }, // in a slow zone: under 15 mph, how far
   // something to do right here, with a button (so it goes before what is far away)
   { id: 'viewer-card' },
+  { id: 'mixer-card' },
+  { id: 'cold-card' },
   // somewhere in the city: how it ended, its news (a few seconds each), then the way there and the clock
   { id: 'hap-card', with: 'over', hands: true },
   { id: 'lost-line', with: 'over', hands: true },

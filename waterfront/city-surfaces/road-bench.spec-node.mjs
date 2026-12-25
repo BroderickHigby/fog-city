@@ -116,7 +116,8 @@ test('curb cars, hydrants and bins stand on the street, and the sidewalks lie on
   }).filter(({ box: b }) => b[1] > box[0] && b[0] < box[2] && b[3] > box[1] && b[2] < box[3]);
   const cars = planKerb(box, { roads, rules: new Map(), degree, ground, buildings, water: (x, z) => groundWater(world, x, z) })
     .cars.filter(c => [...WAY, ...BESIDE].some(id => c.id.startsWith(id)));
-  assert.ok(cars.length > 80);
+  // (67 cars: more than 80 stood here before every street got fewer parked cars; each one of them is still checked)
+  assert.ok(cars.length > 60, cars.length + ' cars');
   for (const c of cars) for (const end of [-1, 1]) for (const side of [-.8, .8]) {
     const fx = Math.sin(c.angle), fz = Math.cos(c.angle), k = c.half * .6 * end;
     const gap = c.y - Math.tan(c.pitch) * k - ground(c.x + fx * k - fz * side, c.z + fz * k + fx * side);
