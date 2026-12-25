@@ -207,7 +207,7 @@ import { openShaderGate } from './air-perf/shader-gate.js'; // (Air frame-rate w
 import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
 import { landmarksInView } from './city/landmark-sight.mjs';
 import { createSight } from './air-perf/in-sight.mjs';
-import { createCurtain, CURTAIN } from './menu-starts/curtain.mjs'; // (the picture in front of the game goes when the game is ready to be seen)
+import { createCurtain, CURTAIN, QUIET } from './menu-starts/curtain.mjs'; // (the picture in front of the game goes when the game is ready to be seen)
 import { coverGame, inLoadingPhoto, photoGone } from './menu-starts/loading-photo.mjs';
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { createStartQueue, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
@@ -1802,7 +1802,7 @@ async function start() {
   // button says so, and the drive begins when the city is ready (or on a second press).
   const readyHold = readyHoldAllowed(params);
   const SETTLE_DRAW_MS = 250, settleDraws = params.get('settleDraw') !== '1';
-  let lastSettleDraw = 0;
+  let lastSettleDraw = 0, photoFades = false; // (photoFades: a photo closed over a place, and no picture was drawn since)
   let restBy = 0; // (from the first frame until the rest of the city is begun: when it begins at the latest)
   let cityReady = false;
   // (2026-12-04) A start waits for what is near (?readyAll=1: for the whole city, as before): the full tiles within 450 m,
@@ -1834,7 +1834,7 @@ async function start() {
     curtain.close();
     airPhase.place++;
     // (no picture is drawn until the photo has faded in: what the player sees under it is the place they leave. style.css photo-in)
-    airPhase.settling = true;
+    airPhase.settling = photoFades = true;
     lastSettleDraw = performance.now() + 50;
     document.body.classList.remove('city-shown', 'playing');
   }
@@ -3198,16 +3198,17 @@ async function start() {
     else $('race-start').hidden = true;
     // The player's own car is out of the menu's view: its eight large pictures and its programs were all used for the first
     // time in the first frame of a drive (a third of its 450 ms stop). The menu warms it up; a start ends that at once.
-    if (!cabMet && mode === 'intro' && introMenu.ready && (!airPhase.settling || airPhase.programs)) { cabMet = true; if (!seesCab()) warmViews.unshift(cab); }
+    if (!cabMet && mode === 'intro' && introMenu.ready && (!airPhase.settling || airPhase.programs || curtain.waits === QUIET)) { cabMet = true; if (!seesCab()) warmViews.unshift(cab); }
     cab.warm.outOfView = cabMet && mode === 'intro';
     const warming = warmViews[0], warmLights = Boolean(walking.player);
     warming?.warm.before(2, warmLights);
     // (air-perf 4) While the game waits for the city with the view held still (the menu, a race start's dark
     // screen), the picture is drawn 4 times a second, not every frame: the frame's time goes to the build.
     const settleNow = performance.now();
-    // (not while the poster only waits for what the pictures themselves bring: the first draw of each new program)
-    if (!(airPhase.settling && !airPhase.programs && curtain.waits !== 'view' && settleDraws && introMenu.ready && !warming && settleNow - lastSettleDraw < SETTLE_DRAW_MS)) {
+    // (not while the poster only waits for what the pictures themselves bring: the first draw of each new program, smooth frames)
+    if (!(airPhase.settling && !airPhase.programs && curtain.waits !== 'view' && curtain.waits !== QUIET && settleDraws && introMenu.ready && !warming && settleNow - lastSettleDraw < SETTLE_DRAW_MS)) {
       lastSettleDraw = settleNow;
+      photoFades = false;
       sceneLook.render(scene, camera);
       airPhase.leftOut?.picture();
     }
@@ -3237,9 +3238,9 @@ async function start() {
     cityReady = worldReady.check();
     // The rest of the city takes its turn when the near street is built: its arithmetic would take that time.
     if (restBy && (worldReady.waitingFor !== 'city' || performance.now() > restBy)) { restBy = 0; if (world.startArea) upgradeWorld(); }
-    if (mode === 'intro' && cityReady && !document.hidden) readySound();
+    if (mode === 'intro' && (cityReady || curtain.waits === QUIET) && !document.hidden) readySound();
     if (race.movesPlayer()) closeCurtain();
-    if (curtain.step(race.gridWaits() ?? (cityReady ? null : worldReady.waitingFor ?? 'quiet'), raw * 1000, curtain.closed && airPhase.leftOut?.lacks(camera) ? 'view' : null)) showGame();
+    if (curtain.step(race.gridWaits() ?? (photoFades ? 'photo' : cityReady ? null : worldReady.waitingFor ?? QUIET), raw * 1000, curtain.closed && airPhase.leftOut?.lacks(camera) ? 'view' : null)) showGame();
     airPhase.settling = readyHold && (curtain.building || (!cityReady && mode === 'intro'));
     if (mode === 'intro') {
       menuPan.hold(readyHold && !cityReady);

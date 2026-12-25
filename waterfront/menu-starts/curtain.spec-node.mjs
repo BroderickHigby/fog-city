@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCurtain, CURTAIN } from './curtain.mjs';
+import { createCurtain, CURTAIN, QUIET } from './curtain.mjs';
 
 /** A curtain with a clock of its own: run(ms, missing) steps 60 frames a second and returns the ms at which it opened, or null. */
 function rig() {
@@ -85,6 +85,38 @@ test('something that comes back while the frames are watched is waited for', () 
   assert.equal(run(500, 'textures'), null);
   assert.ok(curtain.building);
   assert.ok(run(1000) !== null);
+});
+
+test('the frames of the quiet moment count: the picture goes as soon as that moment is over', () => {
+  const { curtain, run } = rig();
+  curtain.close();
+  run(900, 'city');
+  assert.equal(run(350, QUIET), null, 'not before the moment is over');
+  assert.equal(curtain.waits, QUIET);
+  const at = run(1000);
+  assert.ok(at > 1250 && at < 1250 + 1000 / 60 * 3, `opened at ${at}`);
+  // A stop at the end of that moment still has to be followed by smooth frames.
+  curtain.close();
+  run(300, QUIET); run(100, QUIET, 100);
+  const from = run(1000 / 60 * (CURTAIN.frames - 2));
+  assert.equal(from, null, 'not enough smooth frames since the stop');
+  assert.ok(run(1000) !== null);
+});
+
+test('in the quiet moment a view that lacks something, or a file that comes, is waited for', () => {
+  const { curtain, run } = rig();
+  curtain.close();
+  assert.equal(run(400, QUIET, 1000 / 60, 'view'), null);
+  assert.equal(curtain.waits, 'view');
+  assert.ok(curtain.building);
+  run(200, QUIET);
+  assert.equal(run(500, 'files'), null);
+  assert.ok(curtain.building);
+  assert.equal(run(1000 / 60 * 3), null, 'the count begins again');
+  assert.ok(run(1000) !== null);
+  // (and nothing keeps the picture for ever)
+  curtain.close();
+  assert.ok(run(CURTAIN.mostMs + 5000, QUIET, 1000 / 60, 'view') !== null);
 });
 
 test('it closes again for the next race', () => {

@@ -22,6 +22,10 @@ export const CURTAIN = Object.freeze({
   frames: 6, stopMs: 60, smoothMs: 1200,
 });
 
+/** `missing` when nothing is missing, and the city only waits a moment to see whether something else comes (air-perf/ready.js
+ *  QUIET_MS). There is nothing to build in that moment, so its pictures are drawn one after the other and count as smooth frames. */
+export const QUIET = 'quiet';
+
 /** One curtain for the page. `now`: the page's clock (ms). */
 export function createCurtain({ now = () => performance.now(), rule = CURTAIN } = {}) {
   let phase = 'open', since = 0, spent = 0, good = 0, waits = null; // (spent: ms of waiting for smooth frames)
@@ -33,17 +37,20 @@ export function createCurtain({ now = () => performance.now(), rule = CURTAIN } 
     /** No picture is in front (it never was, or the start failed). */
     drop() { phase = 'open'; },
     /**
-     * Once per frame, after it was drawn. `missing`: what is not ready yet, one word, or null; `frameMs`: how long the frame
-     * took; `lacks`: what the view lacks, one word, or null. Returns true in the one frame in which the picture may go.
+     * Once per frame, after it was drawn. `missing`: what is not ready yet, one word, or null, or QUIET; `frameMs`: how long the
+     * frame took; `lacks`: what the view lacks, one word, or null. Returns true in the one frame in which the picture may go.
      */
     step(missing, frameMs, lacks = null) {
       if (phase === 'open') return false;
-      const t = now(), ms = t - since;
-      waits = ms < rule.mostMs ? missing ?? lacks : null;
-      if (waits) { phase = 'build'; good = 0; note(waits); return false; }
-      if (phase === 'build') { phase = 'smooth'; good = 0; note('smooth'); return false; }
+      const t = now(), ms = t - since, late = ms >= rule.mostMs;
+      const lacking = late ? null : missing && missing !== QUIET ? missing : lacks;
+      waits = lacking ?? (late ? null : missing);
+      if (lacking) { phase = 'build'; good = 0; note(lacking); return false; }
+      if (phase === 'build') { phase = 'smooth'; good = 0; note(waits ?? 'smooth'); return false; }
       good = frameMs <= rule.stopMs ? good + 1 : 0;
       spent += frameMs;
+      if (waits) return false; // (QUIET: its frames count)
+      note('smooth');
       if (good < rule.frames && spent < rule.smoothMs) return false;
       phase = 'open';
       note('open');
