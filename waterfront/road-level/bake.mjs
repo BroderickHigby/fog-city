@@ -16,7 +16,7 @@ const save = text => fs.writeFileSync(file, '// Written by bake.mjs, read by pac
 useStations('');
 const { world, roads } = await loadRaceCity(), old = (x, z) => meshGroundHeight(world, x, z);
 const solved = solveStreets(roads.edges.filter(onGround), old), first = findUneven(roads, old), own = new Set(first.streets.map(f => f.id));
-for (const [id, { moved }] of solved) if (moved > .05) own.add(id.split('/')[0]); // (beside a street that was: solve.mjs couple)
+for (const [id, { moved }] of solved) if (moved > .05) own.add(id.split('/')[0]); // (beside a street that was: solve.mjs settle)
 
 let text = '', left = first;
 for (let round = 0; round < 3; round++) {

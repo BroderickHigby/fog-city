@@ -25,6 +25,7 @@
 // courseGradeAt, so larger ones do too), and kerbs, paint and props read the same ground, so what the
 // car drives on and what is drawn stay one surface.
 import { meshGroundHeight, groundWater } from '../../src/sim/world.ts';
+import { levelSource } from '../road-level/index.mjs';
 
 export const GRADE = Object.freeze({
   /** Route metres graded (the race course, 24 to 5,977, with a margin). */
@@ -167,11 +168,12 @@ export function gradeCourse(world, route, options = {}) {
     bx0 = Math.min(bx0, p.x - reach); bz0 = Math.min(bz0, p.z - reach); bx1 = Math.max(bx1, p.x + reach); bz1 = Math.max(bz1, p.z + reach);
   }
   const corridor = gradeCorridor(route, kerbAll);
-  const decided = new Map(), writes = [];
+  const decided = new Map(), writes = [], shaped = options.crests?.length || options.tables?.length;
   const skip = options.append ? new Set(graded.keys()) : null;
   for (const tile of world.tiles) {
     const g = tile.ground;
-    if (!g) continue;
+    // (level streets are smooth from curb to curb already, road-level/; only the shaped jumps are laid over them)
+    if (!g || !shaped && levelSource(g)) continue;
     const c = g.cellSizeM, gx1 = g.x0 + (g.nx - 1) * c, gz1 = g.z0 + (g.nz - 1) * c;
     if (bx1 < g.x0 || bx0 > gx1 || bz1 < g.z0 || bz0 > gz1) continue;
     const ix0 = Math.max(0, Math.floor((bx0 - g.x0) / c)), ix1 = Math.min(g.nx - 1, Math.ceil((bx1 - g.x0) / c));

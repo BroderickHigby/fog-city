@@ -6,13 +6,13 @@
 // tilt:  fall from curb to curb, away from corners. Within REACH of a crossing street's curb the lanes
 //        turn into that street's own hill, as real corners do, so only ridges and bumps count there.
 // ridge: a rise or dip between the curbs, over the straight line that joins them (a real crown is 0.1 m).
-//        In a corner the street lies on the crossing one, which goes over a crest or through a dip there: a
-//        change of 13% in its grade over a roadway of 18 m is a smooth rise of 0.3 m, so that is the limit.
+//        In a corner the street lies on the crossing one, which may go over a crest or through a dip there: as
+//        round as CREST allows (../road-level/solve.mjs), so a wide roadway may rise more than a narrow one.
 // bump:  a wheel's path against its own points 1 m before and after.
 import fs from 'node:fs';
 import { makePath, pathPoint } from '../../src/sim/roads.ts';
 
-export const LIMIT = Object.freeze({ tilt: .04, ridge: .12, corner: .3, bump: .03 });
+export const LIMIT = Object.freeze({ tilt: .04, ridge: .12, crest: .012, bump: .03 });
 export const STEP = 5, REACH = 12;
 const ACROSS = 6, SLACK = .002;
 
@@ -20,7 +20,7 @@ const ACROSS = 6, SLACK = .002;
 export const onGround = e => !(e.pedestrian || e.tunnel || e.bridge || e.gradeSeparated || e.kind === 'freeway' || e.kind === 'ramp' || /steps|stair|tunl/i.test(e.name ?? ''));
 
 /** Faults per street: {id, name, tilt, ridge, bump (how many places), worst: {tilt, ridge, bump}, x, z}, worst first. */
-export function findUneven(roads, ground, { only = null } = {}) {
+export function findUneven(roads, ground, { only = null, limit = LIMIT } = {}) {
   const at = new Map(), found = [];
   let places = 0, faulty = 0;
   for (const e of roads.edges) if (!e.pedestrian) for (const n of [e.a, e.b]) at.set(n, [...at.get(n) ?? [], e]);
@@ -49,7 +49,7 @@ export function findUneven(roads, ground, { only = null } = {}) {
         bump = Math.max(bump, Math.abs(ground(x, z) - (ground(x - dx, z - dz) + ground(x + dx, z + dz)) / 2));
       }
       places++;
-      const bad = { tilt: tilt / LIMIT.tilt, ridge: ridge / (inCorner ? LIMIT.corner : LIMIT.ridge), bump: bump / LIMIT.bump };
+      const bad = { tilt: tilt / limit.tilt, ridge: ridge / (inCorner ? Math.max(limit.ridge, limit.crest / 2 * half * half) : limit.ridge), bump: bump / limit.bump };
       let any = false;
       for (const k of ['tilt', 'ridge', 'bump']) {
         if (bad[k] > 1 + SLACK) { f[k]++; any = true; }
