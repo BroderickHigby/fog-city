@@ -162,10 +162,10 @@ export function attachSticky(ctx) {
   // If the road graph lacks this course, keep the regular drive menu accessible.
   if (!opening.grid || !opening.wanted) $('intro')?.classList.remove('grid-start');
   // (the intro's own Race button, first in the row: the start a new player sees)
-  function startGrid(lead = null) {
+  function startGrid() {
     if (!introRace || get().mode !== 'intro') return false;
     act.chooseMode('driver', true);
-    return startOpening(true, Number.isInteger(lead) ? lead : null);
+    return startOpening(true);
   }
   let introRace = null;
   if (opening.wanted && opening.grid) {
@@ -191,14 +191,14 @@ export function attachSticky(ctx) {
   }
   // again: "Race again" from the loop's results card. With the races thread's restartOpening (PR 341) the
   // field goes back to the grid without paying the $1,000 a second time; without it, a fresh opening race.
-  function startOpening(staged = false, lead = null, again = false) {
+  function startOpening(staged = false, again = false) {
     clearCard();
     opening.explore = false;
     const ph = race.info().phase;
     if (ph === 'result' || ph === 'banner') race.stop(get().car);
     const ok = again && typeof race.restartOpening === 'function'
       ? race.restartOpening(get().car, { pays: false })
-      : race.startOpening(get().car, staged, lead);
+      : race.startOpening(get().car, staged);
     if (ok) { opening.raced = true; raceBtn.hidden = true; act.reserveParkRide(opening.course); }
     return ok;
   }
@@ -258,7 +258,7 @@ export function attachSticky(ctx) {
     showFinishNote(title, line, againText(hintDevice()), undefined, AGAIN_NOTE_S * 1000);
     againUntil = performance.now() + AGAIN_S * 1000;
     seen.askAt = performance.now() + AGAIN_NOTE_S * 1000 - 6000; // (no new rider is asked for while the note is up: a booked one blocks the race)
-    race.retryWith?.(() => { againUntil = 0; finishNote?.remove(); finishNote = null; return startOpening(false, null, paid); });
+    race.retryWith?.(() => { againUntil = 0; finishNote?.remove(); finishNote = null; return startOpening(false, paid); });
   }
   function againFrame(g) {
     if (!againUntil || (performance.now() < againUntil && !g.target && ['idle', 'offered', 'result', 'banner'].includes(info.phase))) return;
@@ -329,7 +329,7 @@ export function attachSticky(ctx) {
     const { record, improved } = saveRun(storage, r);
     // (one headline, three numbers, one main button: loop-hud.mjs, owner 2026-12-24 "way too much text")
     const again = el('button', { className: 'go', textContent: 'Race again' }), free = el('button', { className: 'plain', textContent: 'Keep driving' });
-    again.onclick = () => { clearCard(); run = createRun(); startOpening(false, null, true); act.closeMenu?.(); };
+    again.onclick = () => { clearCard(); run = createRun(); startOpening(false, true); act.closeMenu?.(); };
     free.onclick = () => { clearCard(); run = createRun(); };
     const list = el('ol');
     const fill = (rank) => list.replaceChildren(...resultRows(done, record, rank).map(([k, v]) => el('li', {}, el('span', { textContent: k }), el('b', { textContent: v }))));

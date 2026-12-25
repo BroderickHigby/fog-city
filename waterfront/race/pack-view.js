@@ -5,7 +5,7 @@
 // as the instance's colour. The shapes and pictures are the street fleet's own (family-models.js), never copied.
 // The cabins are empty behind dark glass, so the pack has only closed cars.
 //
-// createPackView({ scene, vehicleSurface, light }): { prepare(list), frame(list, viewer, springs), root(key), hideAll(), dispose(), info() }.
+// createPackView({ scene, vehicleSurface, light }): { prepare(list), frame(list, viewer, springs), root(key), waiting(), dispose(), info() }.
 import * as T from 'three';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { placeVehicle } from '../vehicle-ground.mjs';
@@ -79,11 +79,16 @@ function createBatch(source, materials, shadows) {
   };
 }
 
-export function createPackView({ scene, vehicleSurface, light = false, prepareBody = null }) {
+/** The street fleet's files (`families` in the specs). */
+const FLEET = Object.freeze({ loaded: loadedFamily, tiers: vehicleFamilyTiers, mid: vehicleFamily, far: vehicleFamilyFar });
+
+export function createPackView({ scene, vehicleSurface, light = false, prepareBody = null, families = FLEET }) {
   const cars = new Map();    // key -> { chassis, body, color, model, tier, shown }
   const files = new Map();   // model -> { near, mid, far } (a file still loading is absent)
   const batches = new Map(); // model file -> batch (null while its shaders and pictures are made ready)
+  const last = new Map();    // model -> the batch its cars were last drawn in
   const materials = new Map();
+  let bare = false; // a car in view had no model to be drawn in, in the last frame
   let raceNo = 0; // counts the races, so a batch still being made ready knows that its race is over
   function load(model) {
     if (files.has(model)) return;
@@ -92,8 +97,8 @@ export function createPackView({ scene, vehicleSurface, light = false, prepareBo
     const got = (k) => (root) => { set[k] = root; };
     const failed = (error) => { console.warn('Pack car unavailable', model, error); files.delete(model); };
     // (a phone leaves the full model alone: 2 MB a file for a car seen for a moment)
-    if (light) { vehicleFamily(model).then(got('mid')).catch(failed); vehicleFamilyFar(model).then(got('far')).catch(failed); }
-    else vehicleFamilyTiers(model).then((t) => Object.assign(set, t)).catch(failed);
+    if (light) { families.mid(model).then(got('mid')).catch(failed); families.far(model).then(got('far')).catch(failed); }
+    else families.tiers(model).then((t) => Object.assign(set, t)).catch(failed);
   }
   function batchOf(source, shadows) {
     if (batches.has(source)) return batches.get(source);
@@ -116,14 +121,15 @@ export function createPackView({ scene, vehicleSurface, light = false, prepareBo
     }
     return c;
   }
-  /** The best file ready for a tier: the tier's own, else any the street has already loaded. */
+  /** The best file ready for a tier: the tier's own, else any the street has already loaded, else the one the car is drawn in
+   *  now: a file that has just come in is not ready to be drawn for some frames, and no car may be away for them. */
   function drawable(model, tier) {
     const set = files.get(model) ?? {};
-    for (const [k, source] of [[tier, set[tier]], ['mid', set.mid], ['far', set.far], ['far', loadedFamily(model) ?? loadedFamily(EV_BASES.get(model))]]) {
+    for (const [k, source] of [[tier, set[tier]], ['mid', set.mid], ['far', set.far], ['far', families.loaded(model) ?? families.loaded(EV_BASES.get(model))]]) {
       const batch = source && batchOf(source, k !== 'far');
-      if (batch) return batch;
+      if (batch) { last.set(model, batch); return batch; }
     }
-    return null;
+    return last.get(model) ?? null;
   }
   return {
     /** The models of a race's pack: they load in the background. */
@@ -132,6 +138,7 @@ export function createPackView({ scene, vehicleSurface, light = false, prepareBo
     frame(list, viewer, springs) {
       for (const b of batches.values()) b?.begin();
       const seen = new Set();
+      bare = false;
       for (const it of list) {
         const c = carOf(it), p = it.pose, ox = p.x - (viewer?.x ?? p.x), oz = p.z - (viewer?.z ?? p.z), d = Math.hypot(ox, oz);
         seen.add(it.key);
@@ -142,20 +149,22 @@ export function createPackView({ scene, vehicleSurface, light = false, prepareBo
         c.tier = packTier(d, light);
         c.chassis.updateMatrixWorld(true);
         const batch = drawable(c.model, c.tier);
-        if (batch) batch.add(c.body.matrixWorld, c.color); else c.shown = false;
+        if (batch) batch.add(c.body.matrixWorld, c.color); else { c.shown = false; bare = true; }
       }
       for (const [key, c] of cars) if (!seen.has(key)) c.shown = c.chassis.visible = false;
       for (const b of batches.values()) b?.end();
     },
     root: (key) => cars.get(key)?.chassis ?? null,
     shown: (key) => Boolean(cars.get(key)?.shown),
+    /** A car in view could not be drawn in the last frame. */
+    waiting: () => bare,
     /** The race is over: every draw list and material of the pack goes; the fleet's shapes stay with the street. */
     dispose() {
       raceNo++;
       for (const b of batches.values()) b?.dispose();
       for (const m of materials.values()) m.dispose();
       for (const c of cars.values()) c.chassis.removeFromParent();
-      batches.clear(); materials.clear(); cars.clear(); files.clear();
+      batches.clear(); last.clear(); materials.clear(); cars.clear(); files.clear(); bare = false;
     },
     info: () => ({ cars: [...cars].map(([key, c]) => ({ key, model: c.model, tier: c.tier, shown: c.shown })), draws: [...batches.values()].reduce((n, b) => n + (b?.count ? b.draws : 0), 0) }),
   };

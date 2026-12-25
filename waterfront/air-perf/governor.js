@@ -218,7 +218,7 @@ export function installAirPerf({ renderer, look }) {
   function tick(t) {
     if (state.step < 2) requestAnimationFrame(tick);
     if (!readyAt) {
-      if (document.body.classList.contains('city-ready')) readyAt = t;
+      if (document.body.classList.contains('city-shown')) readyAt = t; // (behind the loading picture the page builds: its frames say nothing)
       prev = t;
       return;
     }

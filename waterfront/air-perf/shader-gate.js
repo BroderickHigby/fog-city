@@ -300,6 +300,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     return d < NEAR_M ? 1 : 2;
   }
   let cityWaited = false, cityMet = false; // (the start waits for the menu's own draws only until the city was ready once)
+  let place = phase.place; // (main.js closeCurtain)
   let programsBefore = 0;
   let rankNow = 2, rankHeld = 2; // the most important rank held back in the last frame, and in this one
   let spare = false; // (nothing on screen was held back in the last frame)
@@ -468,6 +469,8 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     rankNow = rankHeld; rankHeld = 2;
     const playing = document.body?.classList.contains('playing') === true;
     starting = startWindow(playing, performance.now());
+    // (behind the loading picture the player was put in another part of the city: what is new there is waited for as at the start)
+    if (place !== phase.place) { place = phase.place; cityWaited = cityMet = false; leftOver = createLeftOver(); }
     if (phase.settling) cityWaited = true; else if (cityWaited) cityMet = true;
     stats.stored = watch.stored();
     if (prime && !playing && !renderer.debug.checkShaderErrors) {
@@ -506,7 +509,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     settlePending(pending, { isReady, now: performance.now(), maxMs: PENDING_MAX_MS });
     return queue.size + pending.size + (cityMet || document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length);
   };
-  const leftOver = createLeftOver();
+  let leftOver = createLeftOver();
   /** The last thing a start waits for (governor.js; otherReason: something else is on the way). */
   stats.leftOver = (otherReason) => {
     if (cityMet) return phase.programs = false;

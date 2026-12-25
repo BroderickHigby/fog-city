@@ -224,7 +224,7 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
     }
     return c;
   }
-  let quiet = false;
+  let quiet = false, bare = false;
   return {
     /** No name tags (the trailer's clean frame, race test quiet; drift-takes-2). */
     setQuiet(on) { quiet = Boolean(on); },
@@ -237,6 +237,7 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
     /** Each frame: list [{ key, entry, pose, susp, braking, placed }] in the race; viewer: the camera's ground point { x, z, dx, dz }. */
     frame(dt, list, viewer) {
       const shown = new Set();
+      bare = false;
       pack.frame(list.filter((it) => it.entry.pack), viewer, springs);
       for (const it of list) {
         if (it.entry.pack) continue;
@@ -257,7 +258,7 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
             // (the seated body loads in the background: once it is there, it casts no shadow)
             if (c.seated && !c.shadowOff) c.view.body.traverse((o) => { if (o.isSkinnedMesh) { o.castShadow = false; c.shadowOff = true; } });
           }
-        } else if (on && !it.placed) c.grid.draw(p, it.susp ?? springs?.(p));
+        } else if (on && !it.placed) { if (!c.grid.draw(p, it.susp ?? springs?.(p))) bare = true; }
         else if (!on) c.grid.hide();
         c.tag.visible = Boolean(c.view || c.grid.visible) && !quiet && d > FIELD_VIEW.tagFrom && d < FIELD_VIEW.tagTo;
         c.tag.position.set(p.x, (p.y ?? 0) + 2.05, p.z);
@@ -273,6 +274,8 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
     hideAll() { for (const key of cars.keys()) this.hide(key); pack.dispose(); },
     /** The drawn chassis of a rival's car, or null before it is loaded. */
     root: (key) => pack.root(key) ?? cars.get(key)?.view?.root ?? cars.get(key)?.grid.root ?? null,
+    /** A car in view had no body to be drawn in, in the last frame. */
+    waiting: () => pack.waiting() || bare,
     packInfo: () => pack.info(),
     info: () => [...cars].map(([key, c]) => ({ key, loaded: Boolean(c.view), gridBody: c.grid.visible, seated: c.seated, model: c.entry.model, tier: c.view?.tier?.() ?? 'full' })),
   };

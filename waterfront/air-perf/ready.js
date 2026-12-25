@@ -4,8 +4,8 @@
 // districts, landmark models, their textures and their shader programs keep arriving (about 5 s more at CPU
 // x1 and 15 s at x3). A drive that begins in that time runs at a few frames a second. A race start moves
 // the player to the grid of the nearest course, where nothing is built yet. So:
-//   - `phase.settling` is true while the game waits for the city (the menu before the city is complete, a
-//     race start's dark screen). The budgets that spread work over frames (texture uploads, far cells,
+//   - `phase.settling` is true while the game waits for the city (the menu before the city is complete, the
+//     loading picture: ../menu-starts/curtain.mjs). The budgets that spread work over frames (texture uploads, far cells,
 //     queued districts, first use of a shader program) are wide then, so the wait is short. In play they
 //     are narrow, so a frame stays short.
 //   - createReadiness({ busy }) says when nothing is arriving: busy() returns a short reason or null, and
@@ -18,10 +18,10 @@ import { pageQuality } from '../load-time/quality.js';
 
 export const QUIET_MS = 350;
 export const MAX_HOLD_MS = 25000;
-export const MAX_RACE_HOLD_MS = 12000;
 
-/** The one switch the budgets read (texture-gate.js, shader-gate.js, start-queue.js, src/render/far-layer.ts). */
-export const phase = (globalThis.__fcAirPhase ??= { settling: false, scale: 1 });
+/** The one switch the budgets read (texture-gate.js, shader-gate.js, start-queue.js, src/render/far-layer.ts).
+ *  `place` counts how often the player was put in another part of the city behind the loading picture (main.js). */
+export const phase = (globalThis.__fcAirPhase ??= { settling: false, scale: 1, place: 0 });
 // (?buildSteps=0, for measurements: a district or a street tile is built in one go, as before 2026-12-24)
 if (new URLSearchParams(globalThis.location?.search ?? '').get('buildSteps') === '0') phase.whole = true;
 // (?settleScale=x scales every settle budget, for runs that weigh a smooth menu against a short wait)

@@ -12,7 +12,7 @@ const readyMenu = `
   drive.before(Object.assign(document.createElement('button'), { id: 'sticky-intro-race', textContent: 'Start race' }));
   for (const id of ['drive', 'tour', 'fly-start']) document.getElementById(id).disabled = false;
   document.getElementById('load-status').textContent = '';
-  document.body.classList.add('city-ready');
+  document.body.classList.add('city-ready', 'city-shown');
 `;
 
 type SafeBounds = { left: number; right: number; top: number; bottom: number };
@@ -219,7 +219,7 @@ async function mountRaceHud(page: Page) {
       import { makeRoute } from '/waterfront/route.mjs';
       import { FIELD } from '/waterfront/race/field.mjs';
       const $ = id => document.getElementById(id);
-      document.body.classList.add('city-ready', 'playing');
+      document.body.classList.add('city-ready', 'city-shown', 'playing');
       $('intro').hidden = $('hail').hidden = true;
       $('hud').hidden = $('race-status').hidden = false;
       $('menu').insertAdjacentHTML('beforebegin',
@@ -540,7 +540,7 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
       import { attachSticky, openingGrid } from '/waterfront/sticky/index.js';
       import { attachPlayground } from '/waterfront/playground/index.js';
       const $ = id => document.getElementById(id);
-      document.body.classList.add('city-ready', 'playing');
+      document.body.classList.add('city-ready', 'city-shown', 'playing');
       const scenario = new URLSearchParams(location.search).get('scenario');
       const riding = scenario === 'riding';
       const booked = riding || scenario === 'pickup', paid = scenario === 'paid', free = scenario === 'free' || scenario === 'direct';
@@ -790,7 +790,7 @@ test("a fare shift's box, Dax's challenge and the end of a fare lie on no touch 
       $('race-card-text').textContent = STAKE_CARD;
       const fare = { tripId: 1, phase: 'drop', pickup: { ...car, s: 0 }, drop: { ...car, s: 800 } };
       const get = () => ({ mode: 'driver', car, fare, rider: 'boarded', target: { x: car.x, z: car.z + 800 } });
-      document.body.classList.add('city-ready', 'playing');
+      document.body.classList.add('city-ready', 'city-shown', 'playing');
       $('intro').hidden = true;
       $('hud').hidden = false;
       const sticky = attachSticky({ $, roads, get, race: { info: () => ({ phase: 'idle' }), previewOpening() {} },
@@ -875,7 +875,7 @@ test("a phone player gets out of the list of races without a race, whichever way
     body: `
       import { createCourseMenu } from '/waterfront/race/field-game.js';
       const $ = id => document.getElementById(id);
-      document.body.classList.add('city-ready', 'playing');
+      document.body.classList.add('city-ready', 'city-shown', 'playing');
       $('intro').hidden = true;
       $('hud').hidden = $('race-start').hidden = $('touch-interact').hidden = false;
       $('race-start').textContent = 'Race · $1,000';

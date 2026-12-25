@@ -1,0 +1,163 @@
+// Does the game show itself only when it is ready? Pass or fail, on a built site. (Broderick, 2026-12-24: "if the game's not
+// ready, just don't show the load screen. Just show the Fog City loading poster"; "the cars are bouncing around too much".)
+//
+//   node scripts/qa/waterfront/reveal.mjs <built site> [out folder]
+//
+// It starts the opening race as a visitor does, then a race in another part of the city, and records every frame. The rules,
+// each time the game comes out from behind the picture:
+//   alone   while the picture is in front, nothing of the game stands above it
+//   drawn   when the picture starts to go, every race car within 60 m in front of the camera is drawn, and stays drawn
+//   still   from then until Go no car moves: at most 1 mm and .05 degrees from one frame to the next
+//   count   the countdown's first digit comes when the picture is gone, not before
+//   wait    the game waits behind the picture for 12 s at most (and one long frame)
+//
+// Environment: DRAW=0 leaves out the drawing itself (much faster without a graphics chip; everything else runs), LINE=12 the
+// speed of the download line in Mbit/s, GPU="Apple M5 Max" plays that graphics chip's quality, COURSE=wharf the second race
+// (COURSE=0: none), CHANNEL=chrome the installed browser, SIZE=960x600, SHOTS=1 a picture of each start as it shows.
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { chromium } from '@playwright/test';
+import { serveDir } from '../../serve-waterfront.mjs';
+import { createLine } from './line.mjs';
+
+const MOVE_M = .001, TURN_RAD = .05 * Math.PI / 180, NEAR_M = 60, WAIT_MS = 12000;
+
+/**
+ * The rules over the frames of one start: [{ t, front ('on' | 'out' | null: the picture stands in front, goes, is away), covered, phase, digit,
+ * built (the first frame is drawn), cars: { id: [x, y, z, heading, pitch, roll] }, race: [[key, meters in front of the camera, drawn]] }].
+ * Returns { rule: null (it holds) or what broke it }.
+ */
+export function judge(frames) {
+  const at = frames.findIndex((f, i) => f.front !== 'on' && frames[i - 1]?.front === 'on');
+  if (at < 0) return { shown: 'the picture never went away' };
+  const go = frames.findIndex((f, i) => i > at && f.phase === 'racing'), end = go < 0 ? frames.length : go;
+  const out = { alone: null, drawn: null, still: null, count: null, wait: null };
+  if (frames.slice(0, at).some((f) => f.covered === false)) out.alone = 'something of the game stood above the picture';
+  const seen = new Set();
+  for (const f of frames.slice(at)) for (const [key, d, drawn] of f.race) {
+    if (d === null || d > NEAR_M) continue;
+    if (drawn) seen.add(key);
+    else out.drawn ??= `${key}, ${d} m in front, ${seen.has(key) ? 'was drawn and went away' : 'is not drawn'} ${((f.t - frames[at].t) / 1000).toFixed(1)} s after the picture began to go`;
+  }
+  let most = [0, 0];
+  for (let i = at + 1; i < end; i++) for (const [id, p] of Object.entries(frames[i].cars)) {
+    const q = frames[i - 1].cars[id];
+    if (!q) continue;
+    const move = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]), turn = Math.max(...[3, 4, 5].map((k) => Math.abs(p[k] - q[k])));
+    most = [Math.max(most[0], move), Math.max(most[1], turn)];
+    if (move > MOVE_M || turn > TURN_RAD) out.still ??= `${id} moved ${(move * 1000).toFixed(1)} mm and ${(turn * 180 / Math.PI).toFixed(2)} degrees in one frame, ${((frames[i].t - frames[at].t) / 1000).toFixed(1)} s after the picture began to go`;
+  }
+  const digit = frames.findIndex((f, i) => i >= at - 1 && f.digit), first = frames.slice(0, at).find((f) => f.digit);
+  if (first || digit < 0 || frames[digit].front) out.count = digit < 0 ? 'no digit came' : `"${(first ?? frames[digit]).digit}" stood while the picture was still there`;
+  const built = frames.find((f) => f.built && f.front === 'on'), longest = Math.max(...frames.slice(1).map((f, i) => f.t - frames[i].t));
+  const waited = built ? frames[at].t - built.t : 0;
+  if (waited > WAIT_MS + 1500 + longest) out.wait = `${(waited / 1000).toFixed(1)} s`;
+  return { ...out, info: { waitedS: +(waited / 1000).toFixed(1), digitAfterS: digit < 0 ? null : +((frames[digit].t - frames[at].t) / 1000).toFixed(2), mostMm: +(most[0] * 1000).toFixed(2), mostDeg: +(most[1] * 180 / Math.PI).toFixed(3), cars: seen.size } };
+}
+
+/** In the page: one record a frame. */
+function record({ gpu, draw }) {
+  let pressed = false;
+  addEventListener('click', (e) => { if (e.target?.closest?.('#early-race')) pressed = true; }, true);
+  // (an option in the address would switch the early start off, so the game is told its test options only after the press)
+  const { get, has } = URLSearchParams.prototype;
+  URLSearchParams.prototype.get = function (k) { return k === 'gpu' && gpu ? gpu : k === 'readyHold' ? '1' : (k === 'perf' || k === 'opening') && pressed ? '1' : get.call(this, k); };
+  URLSearchParams.prototype.has = function (k) { return k === 'perf' && pressed ? true : has.call(this, k); };
+  if (!draw) for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'drawRangeElements']) WebGL2RenderingContext.prototype[k] = function () {};
+  const frames = (window.__reveal = []);
+  const visible = (el) => Boolean(el && !el.hidden && getComputedStyle(el).display !== 'none' && +getComputedStyle(el).opacity > .05);
+  /** The picture in front of the game: the page's first one, or the one a race shows while it moves the player. */
+  function front() {
+    const root = document.documentElement.classList, fade = document.getElementById('race-fade');
+    if (root.contains('loading-photo')) return ['on', document.getElementById('loading-view')];
+    if (root.contains('loading-photo-out')) return ['out', document.getElementById('loading-view')];
+    const o = fade ? +fade.style.opacity : 0;
+    return o > .98 ? ['on', fade] : o > .02 ? ['out', fade] : [null, null];
+  }
+  function onTop(el) {
+    const dock = document.getElementById('load-dock'), was = el.style.pointerEvents;
+    el.style.pointerEvents = 'auto';
+    const all = [[.5, .5], [.1, .1], [.9, .1], [.5, .34], [.2, .8]].every(([x, y]) => { const top = document.elementFromPoint(innerWidth * x, innerHeight * y); return top === el || el.contains(top) || dock?.contains(top); });
+    el.style.pointerEvents = was;
+    return all;
+  }
+  let n = 0, was = null;
+  const tick = (t) => {
+    requestAnimationFrame(tick);
+    if (!pressed || !document.body) return;
+    const w = window.__waterfront, view = globalThis.__fcAirPhase?.view, [state, el] = front();
+    const f = { t, front: state, covered: null, built: document.body.classList.contains('city-ready'), phase: null, digit: null, cars: {}, race: [] };
+    if (state === 'on' && (n++ % 10 === 0 || was !== 'on')) f.covered = onTop(el);
+    was = state;
+    for (const id of ['early-count', 'race-count']) { const node = document.getElementById(id); if (visible(node) && node.textContent) f.digit = node.textContent; }
+    if (f.built && w && view) {
+      const info = w.info(), race = info.race, field = race.field, cam = view.camera, e = cam.matrixWorld.elements;
+      f.phase = race.phase;
+      for (const o of view.scene.children) if (/^race-(rival|grid):/.test(o.name) && o.visible && o.children[0]) {
+        const b = o.children[0];
+        f.cars[o.name + '#' + o.id] = [o.position.x, o.position.y + b.position.y, o.position.z, o.rotation.y, o.rotation.x + b.rotation.x, o.rotation.z + b.rotation.z].map((v) => +v.toFixed(5));
+      }
+      f.cars.player = [info.car.x, info.car.y + info.rendered.suspension.offset, info.car.z, info.car.heading, info.car.pitch + info.rendered.suspension.pitch, info.car.roll - info.rendered.suspension.roll].map((v) => +v.toFixed(5));
+      const drawn = new Map([...(field?.pack?.cars ?? []).map((c) => [c.key, c.shown]), ...(field?.views ?? []).map((c) => [c.key, c.loaded || c.gridBody])]);
+      const list = [...(field?.cars ?? []), ...(race.dax ? [{ key: 'race:dax', x: race.dax.pose.x, z: race.dax.pose.z }] : [])];
+      drawn.set('race:dax', race.daxView || race.daxGridBody);
+      const cross = Math.tan(cam.fov * Math.PI / 360) * cam.aspect;
+      for (const c of list) {
+        const x = c.x - e[12], z = c.z - e[14], ahead = -(x * e[8] + z * e[10]), side = x * e[0] + z * e[2];
+        f.race.push([c.key, ahead > 1 && Math.abs(side) < ahead * cross ? Math.round(ahead) : null, Boolean(drawn.get(c.key))]);
+      }
+    }
+    frames.push(f);
+  };
+  requestAnimationFrame(tick);
+}
+
+async function main() {
+  const [dist, outDir = 'reveal-out'] = process.argv.slice(2);
+  if (!dist) throw Error('node scripts/qa/waterfront/reveal.mjs <built site> [out folder]');
+  await mkdir(outDir, { recursive: true });
+  const [width, height] = (process.env.SIZE ?? '960x600').split('x').map(Number), course = process.env.COURSE ?? 'wharf';
+  const server = await serveDir(dist, 0, { compress: /\.(html|js|mjs|css|json|map|svg|txt|glb|bin)$/, ...(process.env.LINE ? { line: createLine({ mbps: Number(process.env.LINE) }) } : {}) });
+  const software = !process.env.CHANNEL;
+  const browser = await chromium.launch({ channel: process.env.CHANNEL, executablePath: process.env.CHROMIUM_PATH || undefined,
+    args: ['--mute-audio', '--ignore-gpu-blocklist', ...(software ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [])] });
+  const page = await (await browser.newContext({ viewport: { width, height } })).newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(record, { gpu: process.env.GPU ?? null, draw: process.env.DRAW !== '0' });
+  const cut = () => page.evaluate(() => window.__reveal.splice(0));
+  const phase = (want, ms = 300000) => page.waitForFunction((p) => window.__waterfront?.info().race.phase === p, want, { timeout: ms });
+  const reports = [];
+  async function start(name) {
+    await phase('racing');
+    if (process.env.SHOTS) await page.screenshot({ path: path.join(outDir, name + '.png') });
+    await page.waitForTimeout(6000);
+    const frames = await cut(), result = judge(frames);
+    await writeFile(path.join(outDir, name + '.json'), JSON.stringify(frames));
+    reports.push([name, result]);
+    console.log(name, JSON.stringify(result.info ?? {}), await page.evaluate(() => JSON.stringify(window.__fcCurtain?.info() ?? null)));
+    for (const [rule, broke] of Object.entries(result)) if (rule !== 'info') console.log(`  ${broke ? 'FAIL' : 'pass'} ${rule}${broke ? ': ' + broke : ''}`);
+  }
+  try {
+    await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: 'domcontentloaded' });
+    await page.locator('#early-race').click({ timeout: 60000 });
+    await start('first-start');
+    if (course !== '0') {
+      // (out of the opening race, and into one that starts somewhere else)
+      await page.evaluate(() => new Promise((done) => { const step = () => { const p = window.__waterfront.info().race.phase; if (p === 'idle') { clearInterval(timer); done(); } else document.getElementById('race-back').click(); }; const timer = setInterval(step, 500); }));
+      await cut();
+      await page.evaluate((id) => window.__waterfront.raceTest({ course: id }), course);
+      await start('race-' + course);
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  const broken = reports.flatMap(([name, r]) => Object.entries(r).filter(([rule, v]) => rule !== 'info' && v).map(([rule]) => `${name}: ${rule}`));
+  if (errors.length) broken.push('page errors: ' + errors.join(' | '));
+  if (reports.length < (course === '0' ? 1 : 2)) broken.push('a start is missing');
+  console.log(broken.length ? `FAIL (${broken.length}): ${broken.join(', ')}` : 'PASS: the game shows only when it is ready');
+  process.exit(broken.length ? 1 : 0);
+}
+
+if (process.argv[1] && import.meta.url === new URL('file://' + path.resolve(process.argv[1])).href) await main();

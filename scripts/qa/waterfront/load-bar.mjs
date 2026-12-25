@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // Check the loading bar (waterfront/load-time/bar.js) on a real load. The bar is right when it shows
-// the share of the wait for the first frame that is over: a straight line in time. This loads the
+// the share of the wait until the game shows that is over: a straight line in time. This loads the
 // game cold and reads the fill's position in every animation frame.
 //
 // It prints, for each visit:
-//   first frame      seconds from Play Online to body.city-ready (from navigation on a direct start or an
-//                    older build without the platform choice); all times below count from that moment
+//   game shows       seconds from Play Online to body.city-shown: the loading picture goes (from navigation on a
+//                    direct start or an older build without the platform choice); all times below count from
+//                    that moment. A build from before the picture waited shows the game at its first frame.
+//   first frame      seconds to body.city-ready: the first frame is drawn, behind the picture
 //   stage times      seconds to the 'world' mark and for each stage after it. On the reference Mac,
 //                    on a fast connection, these are REFERENCE in waterfront/load-time/progress.mjs:
 //                    measure them again after a change to the start.
@@ -15,7 +17,7 @@
 //   went back        times the fill was further left than before (must be 0)
 //   longest stop     the longest time the fill did not move between two frames, in seconds
 //   fill and model   how far the fill was from the model's value at the same moment, in points
-//   at the frame     where the bar was when the first frame came, before it ran to the end
+//   at the end       where the bar was when the game showed, before it ran to the end
 //   held             on a slow start: the files the gate kept until the first frame
 //                    (waterfront/load-time/after-frame.mjs), and when the last of them was in
 // and once, the plan against the load: the files of waterfront/load-time/opening-plan.mjs that the
@@ -44,7 +46,7 @@
 //   --webkit          use Playwright's WebKit, the engine of Safari (no --mbps and no --cpu there: use
 //                     --line; the second visit reads from the browser's cache)
 //   --json <file>     also write the samples
-// Exit code 1: no bar, a bar that went back or was not removed after the first frame, a page error,
+// Exit code 1: no bar, a bar that went back or was not removed after the game showed, a page error,
 // or --max-gap.
 import { serveDir } from '../../serve-waterfront.mjs';
 import { createLine } from './line.mjs';
@@ -90,11 +92,13 @@ await context.addInitScript(() => {
   // compositor moves the fill on screen all through such a task, so the line is judged by the
   // model's value now, and the fill is checked against the model at the frame's time.
   const samples = (window.__barSamples = []);
-  // (the page notes the first frame itself: a busy page answers a timer late)
+  // (the page notes both moments itself: a busy page answers a timer late)
   const stamp = () => {
-    if (window.__barReadyAt || !document.body?.classList.contains('city-ready')) return;
+    const at = document.body?.classList;
+    if (!window.__barFrameAt && at?.contains('city-ready')) window.__barFrameAt = performance.now();
+    if (window.__barReadyAt || !at?.contains(window.__fcCurtain ? 'city-shown' : 'city-ready')) return;
     window.__barReadyAt = performance.now();
-    window.__barAtFrame = window.__fcLoadBar?.info().shown ?? null; // (this runs before the bar hears of the frame)
+    window.__barAtFrame = window.__fcLoadBar?.info().shown ?? null; // (this runs before the bar hears of it)
   };
   new MutationObserver(stamp).observe(document, { subtree: true, attributes: true, attributeFilter: ['class'] });
   const sample = () => {
@@ -132,7 +136,7 @@ try {
       const way = await (await page.waitForFunction(() => (document.querySelector('#intro.choosing #early-race') ? 'choose'
         : !document.getElementById('play-assets') && document.readyState !== 'loading' ? 'direct' : null), null, { timeout: 120_000 })).jsonValue();
       if (way === 'choose') await page.evaluate(() => document.querySelector('#intro.choosing #early-race').click());
-      await page.waitForFunction(() => document.body?.classList.contains('city-ready'));
+      await page.waitForFunction(() => window.__barReadyAt);
     } catch (e) {
       // No first frame: say where the start stopped, so a failed run on a busy machine can be read.
       const stuck = await page.evaluate(() => {
@@ -160,7 +164,7 @@ try {
       return !window.__loadGate?.stats().later || files.every((file) => names.some((name) => name.endsWith('/' + file)));
     }, AFTER_FRAME, { timeout: 30_000 }).catch(() => {});
     const got = await page.evaluate(() => ({
-      samples: window.__barSamples, readyAt: window.__barReadyAt, atFrame: window.__barAtFrame,
+      samples: window.__barSamples, readyAt: window.__barReadyAt, frameAt: window.__barFrameAt, atFrame: window.__barAtFrame, curtain: window.__fcCurtain?.info().log ?? null,
       marks: window.__fcLoad?.info().detail.marks ?? [], bar: window.__fcLoadBar?.info() ?? null,
       stored: localStorage.getItem('fogCityLoadBar'), plan: window.__fcOpeningPlan ?? null, gate: window.__loadGate?.stats() ?? null,
       base: new URL('.', document.baseURI).href,
@@ -199,8 +203,8 @@ try {
     const heldIn = got.fetched.filter(([name]) => AFTER_FRAME.some((file) => isHeld(name, file)));
     const heldMissing = got.gate?.later ? AFTER_FRAME.filter((file) => !heldIn.some(([name]) => isHeld(name, file))) : [];
     const run = {
-      visit, firstFrameS: s(frame), playOnlineAtS: origin ? s(origin) : null, samples: before.length,
-      stageTimesS: { first: s(marks.world), streets: s(marks.streets - marks.world), city: s(marks.city - marks.streets), built: s(marks.built - marks.city), playable: s(frame - marks.built) },
+      visit, shownS: s(frame), firstFrameS: s(got.frameAt - origin), behindPicture: got.curtain, playOnlineAtS: origin ? s(origin) : null, samples: before.length,
+      stageTimesS: { first: s(marks.world), streets: s(marks.streets - marks.world), city: s(marks.city - marks.streets), built: s(marks.built - marks.city), playable: s(got.frameAt - origin - marks.built), shown: s(got.readyAt - got.frameAt) },
       device: got.bar ? { cpu: got.bar.cpu, bytesPerSecond: got.bar.best, learned: got.bar.learned } : null,
       shownFromS: s(shownFrom), worstGapPoints: +(worst * 100).toFixed(1), worstAtS: s(worstAt), wentBack, longestStopS: s(stop),
       fillFromModelPoints: +(apart * 100).toFixed(1), atFirstFrame: got.atFrame === null ? null : +(got.atFrame * 100).toFixed(1),
@@ -213,7 +217,7 @@ try {
       heldMissing,
     };
     runs.push({ ...run, raw: got.samples });
-    console.log(`visit ${visit}: first frame ${run.firstFrameS} s${origin ? ` after Play Online (pressed ${run.playOnlineAtS} s after the page opened)` : ''}; bar on the page from ${run.shownFromS} s; worst gap ${run.worstGapPoints} points at ${run.worstAtS} s; went back ${wentBack}; longest stop ${run.longestStopS} s; fill within ${run.fillFromModelPoints} points of the model; at ${run.atFirstFrame}% when the frame came`);
+    console.log(`visit ${visit}: the game shows at ${run.shownS} s, first frame ${run.firstFrameS} s${origin ? ` after Play Online (pressed ${run.playOnlineAtS} s after the page opened)` : ''}; bar on the page from ${run.shownFromS} s; worst gap ${run.worstGapPoints} points at ${run.worstAtS} s; went back ${wentBack}; longest stop ${run.longestStopS} s; fill within ${run.fillFromModelPoints} points of the model; at ${run.atFirstFrame}% when the frame came`);
     console.log(`  stage times (s): ${JSON.stringify(run.stageTimesS)}; device ${JSON.stringify(run.device)}`);
     console.log(`  stored for the next visit: ${got.stored}`);
     // (a negative time is no fault: the hold lets its files go before the frame when the line is free, IDLE_RELEASE_MS)

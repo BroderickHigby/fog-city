@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { FADE_MS, attachLoadingPhoto, inLoadingPhoto, opensAtOnce, plainStart, startLoadingPhoto } from './loading-photo.mjs';
+import { FADE_MS, attachLoadingPhoto, coverGame, inLoadingPhoto, opensAtOnce, photoGone, plainStart, startLoadingPhoto } from './loading-photo.mjs';
 import { offerPlatforms } from './online.js';
 import { OPENING_START, STILL_LOOKS, STILL_PREVIEW, STILL_SIZES, STILL_STARTS, pickStart, startStill, stillFile, stillSize } from './pick.mjs';
 import { startingWeatherFor } from '../art/presets.js';
@@ -30,7 +30,7 @@ function page({ src = './assets/race-grid-day-AAAA.webp', classes = [] } = {}) {
     const set = new Set(), attributes = new Map();
     const el = {
       id, style: {}, dataset: {}, hidden: false, parentElement: null, children: [],
-      classList: { add: (c) => set.add(c), remove: (c) => set.delete(c), contains: (c) => set.has(c) },
+      classList: { add: (...c) => c.forEach((k) => set.add(k)), remove: (...c) => c.forEach((k) => set.delete(k)), contains: (c) => set.has(c) },
       getAttribute: (k) => attributes.get(k) ?? null,
       setAttribute: (k, v) => attributes.set(k, String(v)),
       removeAttribute: (k) => attributes.delete(k),
@@ -53,7 +53,7 @@ function attach(p, options = {}) {
   return { photo, timers };
 }
 
-test('the photo is alone from the moment the city is asked for, fades at the first frame, and lets go of its pixels', () => {
+test('the photo is alone from the moment the city is asked for, fades when the game shows, and lets go of its pixels', () => {
   const p = page(), retry = p.element('load-retry'), bar = p.element('load-bar');
   const { photo, timers } = attach(p);
   assert.equal(inLoadingPhoto(p.doc), false, 'the menu waits for the platform choice');
@@ -66,6 +66,7 @@ test('the photo is alone from the moment the city is asked for, fades at the fir
   photo.finish(true);
   assert.equal(photo.state(), 'out');
   assert.ok(p.root.classList.contains('loading-photo-out') && !p.root.classList.contains('loading-photo'));
+  assert.equal(photoGone(p.doc), false, 'a race does not count while the photo still fades');
   assert.equal(p.view.getAttribute('src'), './assets/race-grid-day-AAAA.webp', 'the picture stays for the fade');
   assert.equal(timers.length, 1);
   assert.ok(timers[0].ms >= FADE_MS);
@@ -74,8 +75,35 @@ test('the photo is alone from the moment the city is asked for, fades at the fir
   assert.ok(p.view.hidden);
   assert.equal(p.view.getAttribute('src'), null, 'the browser can drop the decoded picture');
   assert.ok(!p.root.classList.contains('loading-photo-out'));
+  assert.equal(photoGone(p.doc), true);
   photo.finish(true);
   assert.equal(timers.length, 1, 'one fade');
+});
+
+test('a race or a jump to another place brings the same picture back until that place is ready', () => {
+  const p = page();
+  Object.defineProperty(p.view, 'src', { set: (v) => p.view.setAttribute('src', v) });
+  const { photo, timers } = attach(p);
+  photo.start();
+  photo.finish(true);
+  timers.shift().fn();
+  assert.equal(coverGame(), true);
+  assert.equal(coverGame(), false, 'it is in front already');
+  assert.equal(p.view.getAttribute('src'), './assets/race-grid-day-AAAA.webp', 'the picture of the start');
+  assert.ok(!p.view.hidden && inLoadingPhoto(p.doc) && p.root.classList.contains('loading-photo-again'));
+  photo.finish(true);
+  assert.equal(photo.state(), 'out');
+  // (a race started again within the fade: the end of the first fade must not take the picture away)
+  assert.equal(coverGame(), true);
+  timers.shift().fn();
+  assert.ok(photo.state() === 'on' && !p.view.hidden && p.view.getAttribute('src'));
+  photo.finish(true);
+  timers.shift().fn();
+  assert.ok(photo.state() === 'done' && p.view.hidden && !p.root.classList.contains('loading-photo-again') && !p.root.classList.contains('loading-photo-out'));
+  attach(page({ src: null }));
+  assert.equal(coverGame(), false, 'a page with no picture');
+  attach(page(), { off: true });
+  assert.equal(coverGame(), false, '?loadingPhoto=0');
 });
 
 test('a start that fails brings the menu back and keeps the picture behind the message', () => {
@@ -89,7 +117,7 @@ test('a start that fails brings the menu back and keeps the picture behind the m
   assert.equal(timers.length, 0);
 });
 
-test('no photo mode without a picture, with ?loadingPhoto=0, or once the game is there; the picture still goes at the first frame', () => {
+test('no photo mode without a picture, with ?loadingPhoto=0, or once the game is there; the picture still goes when the game shows', () => {
   for (const [p, options] of [[page({ src: null, classes: ['loading-photo'] }), {}], [page({ classes: ['loading-photo'] }), { off: true }]]) {
     const { photo } = attach(p, options);
     assert.ok(!inLoadingPhoto(p.doc), 'the class of the page\'s first script goes again');
@@ -99,7 +127,7 @@ test('no photo mode without a picture, with ?loadingPhoto=0, or once the game is
     assert.ok(p.view.hidden);
   }
   const late = page();
-  late.body.classList.add('city-ready');
+  late.body.classList.add('city-shown');
   assert.equal(attach(late).photo.start(), false);
 });
 
@@ -210,7 +238,7 @@ test('every start has its picture in every light and size, with every car, wide 
 
 test('the style sheet fades for as long as the script waits', () => {
   const rule = (selector) => css.slice(css.indexOf(selector), css.indexOf('}', css.indexOf(selector)));
-  const fade = /transition: opacity ([\d.]+)s/.exec(rule('html.loading-photo-out #loading-view {'));
+  const fade = /transition: opacity ([\d.]+)s/.exec(rule('html.loading-photo-out #loading-view { opacity: 0'));
   assert.equal(Math.round(Number(fade?.[1]) * 1000), FADE_MS);
   assert.match(rule('html.loading-photo :is(#intro, #vignette)'), /visibility: hidden/);
 });

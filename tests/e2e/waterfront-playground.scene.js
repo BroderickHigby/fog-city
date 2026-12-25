@@ -10,7 +10,7 @@ export async function openPlayground() {
   const $ = (id) => document.getElementById(id);
   $("intro").style.display = "none";
   $("hud").hidden = false;
-  document.body.classList.add("playing", "city-ready");
+  document.body.classList.add("playing", "city-ready", "city-shown");
   const read = async (name, as) => (await fetch("/tiles/sf/" + name))[as]();
   const [pack, streets, districts, boundary] = await Promise.all([read("world.colliders.bin", "arrayBuffer"), read("roads.json", "json"), read("districts.json", "json"), read("boundary.json", "json")]);
   const { world, roads } = prepareWorld(new Uint8Array(pack), streets, boundary);
