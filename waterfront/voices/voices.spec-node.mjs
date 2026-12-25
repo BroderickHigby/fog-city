@@ -92,7 +92,7 @@ test('Bay FM: a line with no recording is a caption, and the radio never reaches
   const captions = [];
   const context = { state: 'running', currentTime: 2, createGain: () => ({ gain: { value: 0 }, connect() {} }) };
   const guide = createCityGuide({ places: [{ id: 'plane', place: 'The plane', x: 0, z: 0, radius: 100, text: 'One two three four five.' }], general: [] });
-  const host = createRadioHost(context, {}, { gain: { setTargetAtTime() {} } }, { currentTime: 12, duration: 120, paused: false }, guide, () => true,
+  const host = createRadioHost(context, {}, { gain: { setTargetAtTime() {} } }, () => ({ currentTime: 12, duration: 120, paused: false }), guide, () => true,
     { clipUrl: () => null, speak, onLine: l => captions.push(l) });
   host.update({ x: 0, z: 0, driving: true, weather: 'clear' });
   await flush();

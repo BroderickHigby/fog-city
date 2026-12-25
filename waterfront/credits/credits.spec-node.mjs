@@ -85,7 +85,7 @@ test('models: Car Concept (CC BY 4.0), the CC0 benchmark car and Rocketbox (MIT)
   assert.ok(all.some((e) => e.licence === 'MIT' && e.who.includes('© 2020 Microsoft')));
   assert.ok(all.some((e) => e.who.includes('Mike Pan') && e.licence === 'CC0 1.0'));
   // The Poly Haven street HDR that lights the car reflections is named in the CC0 Poly Haven line.
-  assert.match(read('waterfront/vehicle.js'), /assets\/urban_street_01_512\.hdr\?url/);
+  assert.match(read('waterfront/vehicle.js'), /assets\/urban_street_01_512\.hdr/);
   assert.ok(all.some((e) => e.who.startsWith('Poly Haven') && e.licence === 'CC0 1.0' && e.what.includes('car reflections')));
 });
 

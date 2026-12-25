@@ -77,6 +77,9 @@ test('start queue: near parts are built at once, far ones later, nearest first, 
   assert.equal(q.pending(), 2);
   assert.equal(q.pendingNear({ x: 0, z: 0 }), 0, 'far parts do not hold a start at the grid');
   assert.equal(q.pendingNear({ x: -5900, z: 0 }), 2, 'near parts do');
+  // (the loading picture waits for a district only where the player is put into it)
+  assert.equal(q.pendingHere({ x: -5900, z: 0 }), true);
+  assert.equal(q.pendingHere({ x: -4900, z: 500 }), false, 'what stands farther away comes while the player drives');
   // (a queued part runs in its own task: wait for it, then one more turn so a second part would show)
   const builtTo = async (n) => { for (let i = 0; i < 2000 && built.length < n; i++) await new Promise((r) => setTimeout(r, 1)); await new Promise((r) => setImmediate(r)); };
   for (let i = 0; i < 3; i++) q.pump({ x: -5900, z: 0 }); // (menu: the one nearest the camera first)
@@ -179,6 +182,13 @@ test('Take the wheel can skip the scenery wait only on a loaded street without a
   for (const query of ['readyHold=1', 'readyAll=1', 'qa=1']) assert.equal(canDrive(query), false);
 });
 
+test('every start of a player is held until the city is ready, a chosen street too; measured pages and fixed cameras are not', async () => {
+  const { readyHoldAllowed } = await import('./ready.js');
+  const held = (query) => readyHoldAllowed(new URLSearchParams(query));
+  for (const query of ['', 'view=castro', 'view=marina&weather=night', 'opening=0', 'perf=1&readyHold=player']) assert.equal(held(query), true, query);
+  for (const query of ['perf=1', 'perf=1&view=ferry', 'sight=coit-tower', 'readyHold=0', 'fly=1']) assert.equal(held(query), false, query);
+});
+
 test('readiness (air-perf 4): ready once nothing arrives for the quiet time; a kept start begins then', async () => {
   const { createReadiness, createStartHold, playBudgetMs } = await Promise.all([import('./ready.js'), import('./texture-gate.js')])
     .then(([r, t]) => ({ ...r, playBudgetMs: t.playBudgetMs }));
@@ -190,6 +200,10 @@ test('readiness (air-perf 4): ready once nothing arrives for the quiet time; a k
   why = 'textures'; now = 500; assert.equal(ready.check(), false, 'busy again');
   assert.equal(ready.waitingFor, 'textures');
   assert.deepEqual(ready.log().map(([, w]) => w), ['city', null, 'textures']);
+  // (what the pictures themselves bring to an end, a part that waits for its program, is no arrival: the quiet time goes on)
+  why = null; now = 520; assert.equal(ready.check(), false);
+  why = 'view'; now = 900; assert.equal(ready.check(), false);
+  why = null; now = 910; assert.equal(ready.check(), true);
   let isReady = false;
   const hold = createStartHold({ ready: () => isReady, maxMs: 1000, now: () => now });
   assert.equal(hold.ask('tour'), false, 'pressed early: kept');
@@ -341,6 +355,71 @@ test('a part that fails in the middle of its steps is dropped and the next one i
   assert.deepEqual([got, q.info().failed, q.pending()], [['fine'], 1, 0]);
 });
 
+test('the rest of the city comes in a minute too on a computer that draws a picture in three seconds', async () => {
+  const { jobBudget, STEP_MS, SLOW_SHARE } = await import('./start-queue.js');
+  const { createStretch, STRETCH_MAX } = await import('./ready.js');
+  // Quick frames keep the few milliseconds.
+  for (const ms of [0, 8, 16, 33, 100, 250]) assert.equal(jobBudget(STEP_MS, ms), STEP_MS, `${ms} ms`);
+  // Slower ones give more, and never more than half of the time.
+  let before = 0;
+  for (const ms of [300, 400, 600, 1000, 3000]) { const b = jobBudget(STEP_MS, ms); assert.ok(b > before && b <= ms * SLOW_SHARE, `${ms} ms: ${b}`); before = b; }
+  // How long the work takes: 10 s of it, with the meter that the game asks.
+  const city = (drawMs, work = 10000) => {
+    const meter = createStretch();
+    let time = 0, stretch = 1;
+    for (let left = work; left > 0;) {
+      const took = Math.min(left, jobBudget(STEP_MS * stretch, meter.drawMs()));
+      left -= took; time += drawMs + took;
+      meter.spend(took);
+      stretch = meter.frame(drawMs + took);
+      assert.ok(stretch <= STRETCH_MAX);
+    }
+    return time / 1000;
+  };
+  assert.ok(city(3000) < 60, `3 s a picture: ${city(3000)} s`);
+  assert.ok(city(1000) < 60, `1 s a picture: ${city(1000)} s`);
+  assert.ok(city(200) < 120, `0.2 s a picture: ${city(200)} s`);
+  // One long picture between quick ones changes nothing.
+  const meter = createStretch();
+  for (const ms of [16, 16, 16, 900, 16, 16]) { meter.frame(ms); assert.equal(jobBudget(STEP_MS, meter.drawMs()), STEP_MS); }
+});
+
+test('the game\'s own long work goes first, a little after each frame, and hands over its result or its error', async (t) => {
+  const { createStartQueue } = await import('./start-queue.js');
+  const { phase } = await import('./ready.js');
+  let time = 0;
+  const q = createStartQueue({ at: { x: 0, z: 0 }, now: () => time }), did = [];
+  const work = function* (name, n) { for (let i = 0; i < n; i++) { did.push(name); time += 3; yield; } return name + ' done'; };
+  q.later('far', [-1600, 0], () => did.push('far'), () => {});
+  q.started();
+  const frame = async (parts) => { q.pump({ x: 0, z: 0 }, false, parts); await new Promise((ok) => setTimeout(ok, 2)); };
+  for (let i = 0; i < 5; i++) await frame(false);
+  assert.deepEqual(did, [], 'no part before the whole city is in');
+  const city = q.job('the whole city', work('city', 5)), after = q.job('after it', work('after', 1));
+  assert.equal(q.pending(), 3);
+  await frame(false);
+  assert.deepEqual(did, ['city', 'city'], 'two steps of 3 ms fill the 4 ms of a frame');
+  assert.equal(q.info().running, 'the whole city');
+  for (let i = 0; i < 5; i++) await frame(false);
+  assert.deepEqual([await city, await after, did.length, q.pending()], ['city done', 'after done', 6, 1]);
+  assert.deepEqual([q.info().built, q.info().order, q.info().jobs.map(([name]) => name)], [0, [], ['the whole city', 'after it']]);
+  const broken = q.job('broken', (function* () { yield; throw Error('no'); })());
+  broken.catch(() => {});
+  for (let i = 0; i < 3; i++) await frame(false);
+  await assert.rejects(broken, /no/);
+  assert.equal(q.info().failed, 0, 'who asked for the job has its error');
+  // (?buildSteps=0: in one go, for measurements)
+  t.after(() => { delete phase.whole; });
+  phase.whole = true;
+  did.length = 0;
+  q.job('whole', work('whole', 7));
+  await frame(false);
+  assert.equal(did.length, 7);
+  delete phase.whole;
+  for (let i = 0; i < 6 && q.pending(); i++) await frame(true);
+  assert.equal(did.at(-1), 'far');
+});
+
 test('a linking shader program is asked about within a small time a frame, and not at every draw', async () => {
   const { createReadyAsker } = await import('./shader-gate.js');
   let t = 0;
@@ -430,6 +509,21 @@ test('shader gate: the menu makes linked programs ready to use, a few a frame, e
   assert.equal(prime([]), 0);
 });
 
+test('shader gate: behind the poster the programs that a picture waited for are read right after it, the most important first', async () => {
+  const { createReadAhead } = await import('./shader-gate.js');
+  let t = 0;
+  const taken = [], ahead = createReadAhead({ now: () => t, budgetMs: 40, take(program) { taken.push(program); t += 15; } });
+  ahead.awaits('far', 2); ahead.awaits('house', 2); ahead.awaits('tower', 1); ahead.awaits('road', 0);
+  ahead.awaits('house', 1); ahead.awaits('house', 2); // (a program is as important as the most important thing drawn with it)
+  ahead.frame(true);
+  assert.deepEqual(taken, ['road', 'house', 'tower']); // (15 ms each: the rest comes after the next picture)
+  ahead.frame(true);
+  assert.equal(taken.length, 3); // (that picture waited for nothing)
+  ahead.awaits('far', 2);
+  ahead.frame(false); // (the game is open, or the graphics process is busy)
+  assert.equal(taken.length, 3);
+});
+
 test('shader gate: the menu compiles what has changed since the warm-up, and nothing twice', async () => {
   const { createLateCompiler } = await import('./shader-gate.js');
   const material = { version: 0 }, other = { version: 0 };
@@ -475,6 +569,28 @@ test('solid things are drawn program by program, and else in three\'s own order'
   const item = (id, material, program, z, renderOrder = 0) => ({ groupOrder: 0, renderOrder, material: { id: material, __fcProgram: program }, materialVariant: 0, z, id });
   const list = [item(1, 1, 7, 1), item(2, 2, 3, 1), item(3, 3, 7, 1), item(4, 1, 7, 0), item(5, 9, 1, 0, 2), item(6, 4, undefined, 0)];
   assert.deepEqual(list.sort(byProgram).map((i) => i.id), [6, 2, 4, 1, 3, 5]);
+});
+
+test('the road, the walls and the ground are drawn after what stands on them, also when their programs were made first', async () => {
+  const { byProgram, installUniformThrift } = await import('./uniform-thrift.js');
+  let sort = null;
+  const programs = new Map(), props = { get: (material) => ({ currentProgram: programs.get(material) }) };
+  const renderer = { properties: props, renderBufferDirect() {}, setOpaqueSort(by) { sort = by; } };
+  installUniformThrift({ renderer });
+  // (the order in which a start that waits for the street makes them: the street first, the car and the lamps later)
+  const names = ['fc:ground', 'fc:far', 'fc:building-flat', 'fc:building', 'fc:road-uv', 'fc:road', 'fc:water', 'paint', 'lamp_cobra', 'fc:signal-pole', ''];
+  const items = names.map((name, k) => {
+    const material = { id: 100 - k, name };
+    programs.set(material, { id: k, getUniforms: () => ({ map: {} }) });
+    renderer.renderBufferDirect(null, null, null, material, null, null);
+    return { groupOrder: 0, renderOrder: 0, material, materialVariant: 0, z: 1, id: k };
+  });
+  assert.equal(sort, byProgram);
+  assert.deepEqual(items.sort(sort).map((i) => i.material.name), ['paint', 'lamp_cobra', 'fc:signal-pole', '', 'fc:road-uv', 'fc:road', 'fc:building-flat', 'fc:building', 'fc:ground', 'fc:far', 'fc:water']);
+  // (a program that is made again, for another light, changes nothing of it)
+  programs.set(items[8].material, { id: 50, getUniforms: () => ({ map: {} }) });
+  renderer.renderBufferDirect(null, null, null, items[8].material, null, null);
+  assert.equal(items.sort(sort)[8].material.name, 'fc:ground');
 });
 
 test('files on their way put the frame-rate watch off for 30 seconds, not for the whole drive', () => {

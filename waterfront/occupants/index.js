@@ -80,11 +80,12 @@ function disposeSeated(c){
  * Options: assetRoot ('/' in dev, '/city-assets/' standalone, as CITY_ASSET_ROOT); renderer
  * (optional: textures are uploaded when a body loads, not on the frame it first shows);
  * headTop (the height of the driver's hair in the cab frame, m: higher in a car with no roof);
- * driver (a Rocketbox crowd file, default DRIVER_FILE); bytes (optional loader, path ->
+ * driver (a Rocketbox crowd file, default DRIVER_FILE); still (a figure without bones, in the car's frame: it sits at the wheel
+ * until the driver is in); bytes (optional loader, path ->
  * Promise<Uint8Array>, default fetch from assetRoot); compact (optional, for tests without a
  * DOM: root -> Promise<the one SkinnedMesh to draw>, default the promenade's compaction).
  */
-export function createOccupants({assetRoot='/',renderer=null,driver=DRIVER_FILE,bytes=null,cabin=null,headTop=SEATS.driver.headTop,
+export function createOccupants({assetRoot='/',renderer=null,driver=DRIVER_FILE,still=null,bytes=null,cabin=null,headTop=SEATS.driver.headTop,
   compact=root=>compactCrowdAvatar(root,{alphaTest:HAIR_ALPHA_CUT,maxImageSide:CLOSE_UP_MAP_SIDE})}={}){
   const load=bytes??(async p=>{const r=await fetch(assetRoot+p);if(!r.ok)throw Error(p+' '+r.status);return new Uint8Array(await r.arrayBuffer());});
   const group=new T.Group();group.name='cab:occupants';
@@ -102,10 +103,17 @@ export function createOccupants({assetRoot='/',renderer=null,driver=DRIVER_FILE,
   if(cabin?.driverOffset){driverFrame.position.fromArray(cabin.driverOffset);group.add(driverFrame);}
   // (the driver lifted in his seat in big air: cablecar-jump/air-lift.mjs, set by setDriverLift; 0 at rest)
   let driverLift=0;
+  if(still){still.name='occupant:still';still.traverse(o=>{o.receiveShadow=true;});group.add(still);}
+  function dropStill(){
+    if(!still)return;
+    still.removeFromParent();
+    still.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.map?.dispose();o.material.dispose();}});
+    still=null;
+  }
   const passengerSeat=passengerSeatFor(cabin);
   const ready=loadSeated(load,driver,{...SEATS.driver,headTop},renderer,compact).then(c=>{
     if(disposed){disposeSeated(c);return false;}
-    driverBody=c;driverFrame.add(c.root);return true;
+    driverBody=c;driverFrame.add(c.root);dropStill();return true;
   }).catch(error=>{console.warn('Cab driver unavailable',error);return false;});
 
   function prepareFile(file){
@@ -220,6 +228,7 @@ export function createOccupants({assetRoot='/',renderer=null,driver=DRIVER_FILE,
     update(dt,{steer=0,riderId:id=null,riderSeated=false,driverSeated=true}={}){
       if(disposed)return;
       if(driverBody&&!driverClaim)driverBody.root.visible=driverSeated;
+      if(still)still.visible=driverSeated;
       if(id!==riderId&&!claimed){riderId=id;riderFile=id==null?null:riderFileFor(id);if(riderFile)prepareFile(riderFile);}
       seated=!!riderSeated&&riderFile!==null;
       // While waterfront/boarding has the rider (getting in or out), it shows and poses the body.
@@ -248,7 +257,7 @@ export function createOccupants({assetRoot='/',renderer=null,driver=DRIVER_FILE,
         drawCalls:drawn.reduce((n,c)=>n+c.cost.drawCalls,0),triangles:drawn.reduce((n,c)=>n+c.cost.triangles,0)};
     },
     dispose(){
-      if(disposed)return;disposed=true;
+      if(disposed)return;disposed=true;dropStill();
       disposeSeated(driverBody);driverBody=null;
       for(const e of riders.values())disposeSeated(e.body);riders.clear();shown=null;
       group.removeFromParent();
