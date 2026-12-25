@@ -12,6 +12,8 @@ export const KINDS = Object.freeze(['ball', 'tower', 'burst']);
 const SHEETS = { ball: new URL('./boom-ball.webp', import.meta.url), tower: new URL('./boom-tower.webp', import.meta.url), burst: new URL('./boom-burst.webp', import.meta.url) };
 /** As in make-explosions.py: the box of the simulation (m), its length (s), its pictures and how they crowd at the start. */
 export const SHEET = Object.freeze({ wide: 7, tall: 8.75, time: 2.7, frames: 48, across: 8, down: 6, crowd: 1.75 });
+/** The burst's box is wider (its `wide` in make-explosions.py, over SHEET.wide): it shoots out to the sides, and at a side of the box the fire would end in a straight line. */
+export const ROOM = Object.freeze({ ball: 1, tower: 1, burst: 9.6 / SHEET.wide });
 /** How long the last smoke hangs and thins out after the sheet's end (s). */
 const LINGER = 1.9;
 const MOST = 6;
@@ -69,6 +71,8 @@ void main() {
   // (black smoke: the fire inside lights it from below while there is some)
   vec3 smoke = vec3(.012, .011, .011) + vec3(.155, .148, .142) * pow(sky, 1.4) * (.05 + .95 * day) + vec3(.16, .045, .01) * smoothstep(.02, .22, heat);
   float thin = 1. - smoothstep(.0, 1., vPlay.w);
+  // (late smoke that has spread to the side of its box ends in its own billows, not in a straight line)
+  thin *= smoothstep(.02, .15, min(vAt.x, 1. - vAt.x) + .14 * (sky - .35));
   // (smoke that hangs right before the eye thins out: he sees through it to what comes; its fire stays)
   a = min(1., a * 1.12) * thin * mix(smoothstep(2.5, 9., vNear) * .92 + .08, smoothstep(.5, 3., vNear), smoothstep(.12, .5, t));
   gl_FragColor = vec4((fire + smoke) * a, a * mix(1., .86, smoothstep(.5, 1.1, t)));
@@ -123,7 +127,7 @@ export function createExplosions(group, scene, random = Math.random) {
       for (const [i, e] of order.entries()) layers[e.kind].mesh.renderOrder = 12 + i * .01;
       for (const e of order) {
         const long = SHEET.time * Math.sqrt(e.size), { i, mix } = pictureAt(e.t / Math.sqrt(e.size)), l = layers[e.kind]; // (a larger one is slower)
-        l.place.setXYZW(l.n, e.x, e.y, e.z, e.size); l.play.setXYZW(l.n++, i, mix, e.mirror ? 1 : 0, Math.max(0, (e.t - long) / LINGER));
+        l.place.setXYZW(l.n, e.x, e.y, e.z, e.size * ROOM[KINDS[e.kind]]); l.play.setXYZW(l.n++, i, mix, e.mirror ? 1 : 0, Math.max(0, (e.t - long) / LINGER));
         const g = e.t < .05 ? 1 : Math.exp(-(e.t - .05) * 3.4) * (.86 + .14 * Math.sin(e.t * 47 + e.x)) * Math.sqrt(e.size); if (g > glow) { glow = g; best = e; }
       }
       // (drawn once, too small to see, as soon as the sheets are there: the first explosion then waits for no shader and no picture)

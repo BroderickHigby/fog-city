@@ -13,9 +13,10 @@ KIND, OUT = sys.argv[1], sys.argv[2]; N = int(sys.argv[3]) if len(sys.argv) > 3 
 K = {  # lobes: how many, how fast, how steep; fuel: the ball's radius (m); rise
   'ball':  dict(seed=5,  lobes=9,  fast=7.5, low=-.15, high=1.3, r=.53, tall=1.25, buoy=11.),
   'tower': dict(seed=12, lobes=6,  fast=8.5, low=.7,   high=1.5, r=.50, tall=1.25, buoy=15.),
-  'burst': dict(seed=31, lobes=14, fast=11., low=-.05, high=.8,  r=.50, tall=1.25, buoy=9.),
+  'burst': dict(seed=31, lobes=14, fast=11., low=-.05, high=.8,  r=.50, tall=1.25, buoy=9., wide=9.6),
 }[KIND]
-WIDE = 7.0                               # m across (the sheet's cell); as high as TALL
+WIDE = K.get('wide', 7.0)                # m across (the sheet's cell); as high as TALL. As in explosions.js, ROOM: nothing may reach the box's side, or the fire ends in a straight line
+N = round(N * WIDE / 7.0)                # (the same fineness in a wider box)
 dx = WIDE / N; NX = NY = N; NZ = int(N * K['tall']); f32 = np.float32
 CONF, SWELL = .26, 3.0
 STEP = 1 / 60; TIME = 2.7; FRAMES = 48; CELL = 256; ACROSS = 8
@@ -128,3 +129,7 @@ while i < FRAMES:
         print(i, round(t, 3), 'T', round(float(T.max()), 2), 'S', round(float(S.max()), 2), 'cover', round(float(sheet[r*CELL:(r+1)*CELL, c*CELL:(c+1)*CELL, 2].mean()), 3), round(time.time()-t0), 's', flush=True)
         np.save(f'{OUT}/{KIND}.npy', sheet)
 Image.fromarray((sheet**(1/1.0)*255 + .5).astype(np.uint8)).save(f'{OUT}/{KIND}.png')
+# (nothing may touch a side of the box while it burns: the game would show a straight line there. The smoke of the last
+# second may: explosions.js lets it end in its own billows)
+sides = max(float(sheet[i//ACROSS*CELL:(i//ACROSS+1)*CELL, i%ACROSS*CELL + x, 2].max()) for i in range(36) for x in (6, CELL-7))
+print('most cover at the sides', round(sides, 3)); assert sides < .06, 'make the box wider: wide in K, and ROOM in explosions.js'
