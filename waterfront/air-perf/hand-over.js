@@ -50,8 +50,10 @@ export function createStandIns(again = () => {}) {
     if (whole.has(body)) return false;
     if (!coming.has(body)) {
       let asked = false;
+      const parts = [body, ...rest], known = phase.coming ??= new WeakSet(); // (what has its simpler version beside it for now: scripts/qa/waterfront/start-view.mjs)
       coming.add(body);
-      whenDrawn([body, ...rest], () => { whole.add(body); if (asked) again(); });
+      for (const o of parts) known.add(o);
+      whenDrawn(parts, () => { whole.add(body); for (const o of parts) known.delete(o); if (asked) again(); });
       asked = true;
     }
     return !whole.has(body);

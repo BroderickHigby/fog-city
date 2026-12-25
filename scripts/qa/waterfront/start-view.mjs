@@ -4,8 +4,9 @@
 //
 // A thing is missing when it stands in the view, and the game did not draw it in the last frames: its graphics program or its
 // picture is not ready (air-perf/shader-gate.js and texture-gate.js leave it out until then). A landmark is missing too while
-// its plain stand-in is drawn (src/render/landmark-fallback.ts). What was missing is only noted
-// while the game starts, and measured at the end: a picture that is read back waits for every program that is being made.
+// its plain stand-in is drawn (src/render/landmark-fallback.ts); a parked car, a tree or a walker is not, while its simpler
+// version is. What was missing is only noted while the game starts, and measured at the end: a picture that is read back waits
+// for every program that is being made.
 // A thing comes late when it was not there as the picture began to go, stands still in two later looks, and is seen: it covers
 // MIN_SHARE of the view, behind whatever stands in front of it. Not late are another version of the same thing at the same
 // place, and the detailed streets more than NEAR_M away (the far city shows the same buildings until they come). Of one mesh that
@@ -116,6 +117,19 @@ export function installStartView() {
     return [...out.values()].filter((row) => row[1] >= least).sort((a, b) => b[1] - a[1]);
   }
 
+  /** Where one of many alike stands: a tree's foot, when its middle is not above it. (A shape whose own place is miles away has none.) */
+  const foot = ({ matrix, at, r }) => (matrix && Math.hypot(matrix[12] - at[0], matrix[14] - at[2]) < r ? [matrix[12], matrix[14]] : null);
+  const spots = (thing) => [[thing.at[0], thing.at[2]], foot(thing)].filter(Boolean);
+  /** From these things: is there one at the place of another thing, about as large? (At any height: a palm's trunk is one piece from far and many from close by.) */
+  function places(things) {
+    const stood = new Map(), cell = (x, z) => Math.floor(x / SAME_M) + ',' + Math.floor(z / SAME_M);
+    for (const s of things) for (const [x, z] of spots(s)) (stood.get(cell(x, z)) ?? stood.set(cell(x, z), []).get(cell(x, z))).push([x, z, s]);
+    return (t) => spots(t).some((spot) => [-1, 0, 1].some((i) => [-1, 0, 1].some((k) =>
+      stood.get(cell(spot[0] + i * SAME_M, spot[1] + k * SAME_M))?.some(([x, z, s]) => s.o !== t.o && Math.hypot(x - spot[0], z - spot[1]) < SAME_M && t.r < s.r * 4))));
+  }
+  /** Does the game show the simpler version of this body until it is ready (air-perf/hand-over.js createStandIns)? It says so; that one must be drawn, too. */
+  const coming = (o) => { for (const bodies = globalThis.__fcAirPhase.coming; o; o = o.parent) if (bodies?.has(o)) return true; return false; };
+
   /** The game's camera as it stands now. */
   const eye = () => { const c = globalThis.__fcAirPhase.view.camera.clone(); c.matrixWorldAutoUpdate = false; return c; };
   let camera = null, first = null, looks = [], known = null;
@@ -129,8 +143,9 @@ export function installStartView() {
     /** Note what stands in the view of this moment and is not drawn. (`fresh`: the first look. Later, what was not there at the look before has had no frame yet.) */
     note(t, fresh) {
       if (fresh) { looks = []; known = null; }
-      const from = eye(), all = look(from), things = new Map();
-      for (const [key, thing] of all) if ((!(frames - drawnAt.get(thing.o) < FRAMES) || STAND_IN.test(thing.name)) && (!known || known.has(key))) things.set(key, { ...thing, stood: thing.i === null ? [...thing.o.matrixWorld.elements] : null });
+      const from = eye(), all = look(from), things = new Map(), drawn = (thing) => frames - drawnAt.get(thing.o) < FRAMES;
+      const beside = places([...all.values()].filter(drawn));
+      for (const [key, thing] of all) if ((!drawn(thing) || STAND_IN.test(thing.name)) && (!known || known.has(key)) && !(coming(thing.o) && beside(thing))) things.set(key, { ...thing, stood: thing.i === null ? [...thing.o.matrixWorld.elements] : null });
       known = all;
       looks.push({ t, from, things });
     },
@@ -152,14 +167,7 @@ export function installStartView() {
     forget(pattern) { for (const [key, t] of first) if (pattern.test(t.name)) first.delete(key); },
     /** What stands in that view now, at a place where nothing stood then. Ask twice with a pause in between: the second answer has only what stood still. */
     late(before = null) {
-      const stood = new Map(), cell = (x, z) => Math.floor(x / SAME_M) + ',' + Math.floor(z / SAME_M);
-      const put = (s, [x, z]) => (stood.get(cell(x, z)) ?? stood.set(cell(x, z), []).get(cell(x, z))).push([x, z, s.r]);
-      /** Where one of many alike stands: a tree's foot, when its middle is not above it. (A shape whose own place is miles away has none.) */
-      const foot = ({ matrix, at, r }) => (matrix && Math.hypot(matrix[12] - at[0], matrix[14] - at[2]) < r ? [matrix[12], matrix[14]] : null);
-      for (const s of first.values()) { put(s, [s.at[0], s.at[2]]); if (foot(s)) put(s, foot(s)); }
-      /** Did it stand there already, as another version? (At any height: a palm's trunk is one piece from far and many from close by.) */
-      const there = (t) => [[t.at[0], t.at[2]], foot(t)].some((spot) => spot && [-1, 0, 1].some((i) => [-1, 0, 1].some((k) =>
-        stood.get(cell(spot[0] + i * SAME_M, spot[1] + k * SAME_M))?.some(([x, z, r]) => Math.hypot(x - spot[0], z - spot[1]) < SAME_M && t.r < r * 4))));
+      const there = places(first.values()); // (did it stand there already, as another version?)
       /** Meters from the camera to the 500 m square of a detailed street ("tile:t-2_0"). */
       const square = (t) => { const id = /\/tile:t(-?\d+)_(-?\d+)/.exec(t.name), p = camera.matrixWorld.elements; return id ? Math.hypot(...[p[12] / 500 - id[1], p[14] / 500 - id[2]].map((v) => Math.max(-v, v - 1, 0) * 500)) : 0; };
       const shapes = new Map([...first.values()].map((t) => [t.o, t.shape]));
