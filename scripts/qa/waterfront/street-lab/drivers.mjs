@@ -86,18 +86,21 @@ export function bold({ mph = 75, grip = 6.5, brake = 8, gates = true } = {}) {
     const aim = point(Math.max(9, 6 + v * 0.6), best), turn = angle(to2([car.x, car.z], [aim.x, aim.z]) - car.heading);
     // (the wheel for the arc to that point: the car turns at most 0.64 rad/s, and 8 m/s² sideways, measured)
     const arc = (2 * v * Math.sin(Math.max(-1.5, Math.min(1.5, turn)))) / Math.hypot(aim.x - car.x, aim.z - car.z), steer = v < 6 ? turn * 2 : arc / Math.min(0.64, 8 / v);
-    let fast = mph * MPH;
+    // `must`: what a bend or a car ahead allows; for that he brakes. A push past the speed he wants (a gate of Bomb on board) he only
+    // rides out with his foot off the gas, as a player does. (With the brakes of 2026-12-25 one frame of the pedal took the push away.)
+    let must = Infinity;
     for (let a = 0; a < v * v / (2 * brake) + 12; a += 7) {
       const p = point(a, 0), q = point(a + 14, 0), r = point(a + 28, 0), bend = Math.abs(angle(to2([q.x, q.z], [r.x, r.z]) - to2([p.x, p.z], [q.x, q.z]))) / 14;
-      if (bend > 0.004) fast = Math.min(fast, Math.sqrt(grip / bend + 2 * brake * Math.max(0, a - 4)));
+      if (bend > 0.004) must = Math.min(must, Math.sqrt(grip / bend + 2 * brake * Math.max(0, a - 4)));
     }
-    if (!here || Math.abs(turn) > 0.9) fast = Math.min(fast, 9);
+    if (!here || Math.abs(turn) > 0.9) must = Math.min(must, 9);
     // (somebody is in the way whatever he does: he brakes for them)
-    if (most < 18 + v * 0.5) fast = Math.min(fast, Math.max(6, v - 4));
+    if (most < 18 + v * 0.5) must = Math.min(must, Math.max(6, v - 4));
+    const fast = Math.min(mph * MPH, must);
     stuck = Math.abs(car.speed) < 0.8 ? stuck + 2 * DT : Math.abs(car.speed) < 3 && back <= 0 ? stuck + 0.8 * DT : 0;
     if (stuck > 0.6) { stuck = 0; back = 1.4; wheel = -Math.sign(turn) || 1; }
     if ((back -= 2 * DT) > 0) return () => ({ throttle: -1, steer: wheel, brake: 0, actions: 0 });
-    return () => ({ throttle: v < fast - 0.3 ? 1 : v < fast + 1 ? 0.3 : 0, steer: Math.max(-1, Math.min(1, steer)), brake: v > fast + 1.5 ? 1 : 0, actions: 0 });
+    return () => ({ throttle: v < fast - 0.3 ? 1 : v < fast + 1 ? 0.3 : 0, steer: Math.max(-1, Math.min(1, steer)), brake: v > must + 1.5 ? 1 : 0, actions: 0 });
   };
 }
 /** Somebody who fights back: as bold does, and the wheel over into whoever of the hunters is beside him. */

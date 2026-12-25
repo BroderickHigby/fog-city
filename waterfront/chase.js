@@ -78,7 +78,8 @@ export function createChase(camera, world) {
     return Infinity;
   }
   function follow(car, dt, reset = false, bodyLift = 0, look) {
-    if (reset || !ready) {
+    // (one height that is no number would stay in the view for good, and the sound of a footstep beside it stopped the game: it starts anew)
+    if (reset || !ready || !Number.isFinite(eyeHeight + yaw + camera.position.x + camera.position.y + camera.position.z)) {
       yaw = car.heading;
       eyeHeight = car.y;
       orbitYaw = 0;
