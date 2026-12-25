@@ -396,8 +396,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   }
   function say(who, text) {
     const ticks = Math.round((2.6 + text.length * 0.045) * HZ);
-    caption = { who, text, until: state.tick + ticks };
-    story.said(who, text, state.tick);
+    // (few words on the screen: a line that is heard is not written there too)
+    caption = { who, text, until: state.tick + ticks, heard: story.said(who, text, state.tick) };
   }
   /** A line of the race story's script for an event (story.js), said when the voice queue allows. */
   function tell(trigger) { const t = story.line(trigger, state.tick); if (t) say('Dax', t); }
@@ -1164,9 +1164,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     show('race-next', Boolean(next));
     if (next) setText('race-next', 'Next: Level ' + next.level + ' · ' + next.name);
     const capOn = Boolean(caption && tk < caption.until);
-    show('race-caption', capOn);
-    if (capOn) {
-      const box = el('race-caption');
+    const box = el('race-caption');
+    show('race-caption', capOn && !caption.heard);
+    if (box) box.dataset.air = capOn && caption.heard ? '1' : '';
+    if (capOn && !caption.heard) {
       const key = caption.who + '|' + caption.text;
       if (box.dataset.key !== key) {
         box.dataset.key = key;

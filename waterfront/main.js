@@ -938,6 +938,7 @@ async function start() {
     accumulator = 0,
     seconds = 0,
     lastHud = -1,
+    wheelSeconds = 0,
     finished = false;
   // The Jefferson Street walkers keep game time (they used page time, so two loads placed them differently).
   wharfWest.street.crowd.clock = () => seconds;
@@ -3043,10 +3044,11 @@ async function start() {
       const hailButton = $('hail');
       // (with a fare the same button lets the rider out: on the screen while the car is slow)
       const canLetOut = mode === 'driver' && !race.locked() && !walking.player && !riding && (dailyOn() || Boolean(fareTarget(fare)));
-      const slow = Math.hypot(car.speed, car.lateral) < (hailButton.classList.contains('let-out') && !hailButton.hidden ? 6 : 4);
-      hailButton.hidden = !(canHail || (canLetOut && slow));
-      hailButton.classList.toggle('let-out', canLetOut);
+      const slow = Math.hypot(car.speed, car.lateral) < (hailButton.hidden ? 4 : 6);
       const nearby = nearbyHail?.distance < 28;
+      // (a computer has the key: there "Find a fare" goes while the car drives, so the road has few words)
+      hailButton.hidden = !((canHail && (nearby || touchScreen.matches || slow)) || (canLetOut && slow));
+      hailButton.classList.toggle('let-out', canLetOut);
       if (canLetOut) hailButton.textContent = withKey(dailyOn() ? 'End shift' : fare.phase === 'drop' ? 'Let rider out' : 'Cancel pickup', 'E');
       else hailButton.textContent = touchScreen.matches
         ? (nearby ? 'Pick up rider' : 'Find a fare')
@@ -3102,6 +3104,10 @@ async function start() {
       const shift=meter.read();
       $('earnings').textContent=signedDollars(shift.cents);
       document.querySelector('.shift-meter').classList.toggle('debt', shift.cents < 0);
+      document.querySelector('.shift-meter').classList.toggle('empty', !shift.cents);
+      // (after 20 s at the wheel the two sticks need no words; on foot the left one says Walk again)
+      if (mode === 'driver' && !walking.player && Math.abs(car.speed) > 2) wheelSeconds += Math.min(1, seconds - lastHud);
+      $('touch').classList.toggle('learned', wheelSeconds > 20 && !walking.player);
       document.querySelector('.shift-label').textContent = walletLabel(shift.cents);
       $('ride-count').textContent=shift.rides+(shift.rides===1?' ride':' rides');$('ride-count').hidden=!shift.rides;
       updatePrompt();

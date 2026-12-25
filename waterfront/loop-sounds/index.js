@@ -88,7 +88,8 @@ export function attachLoopSounds(ctx, {
   }
 
   // ---------------------------------------------------------------- the facts
-  const shown = (el) => Boolean(el && !el.hidden);
+  // (data-air: the line is heard, so its words are not on the screen)
+  const shown = (el) => Boolean(el && (!el.hidden || el.dataset?.air === '1'));
   /** A voice line on air: Bay FM's host (its caption), the race's caption, a recorded line (Dax, a street shout), the browser's voice. */
   function linePlaying(audio) {
     if (!bayfm?.isConnected) bayfm = $('bayfm-line');

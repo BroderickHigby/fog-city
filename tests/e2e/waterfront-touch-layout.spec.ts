@@ -551,7 +551,7 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
       $('hud').hidden = false;
       $('hail').hidden = booked || paid;
       $('race-start').hidden = booked;
-      $('race-start').textContent = 'Race · $1,000';
+      $('race-start').textContent = 'Race';
       $('trip-meter').hidden = !booked;
       $('notice').hidden = !booked && !paid;
       $('menu').insertAdjacentHTML('beforebegin',
@@ -963,7 +963,7 @@ test("a phone player gets out of the list of races without a race, whichever way
       document.body.classList.add('city-ready', 'playing');
       $('intro').hidden = true;
       $('hud').hidden = $('race-start').hidden = $('touch-interact').hidden = false;
-      $('race-start').textContent = 'Race · $1,000';
+      $('race-start').textContent = 'Race';
       const route = { at: s => ({ x: s, z: s * s / 900 }) };
       const courses = Array.from({ length: 12 }, (_, i) => ({ id: 'c' + i, name: 'Course ' + (i + 1), level: i, length: 3000, laps: 1, start: 0, finish: 900, route, startPose: { x: i * 500, z: 0 } }));
       window.picked = [];

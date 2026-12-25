@@ -362,6 +362,7 @@ kbd {
   color: var(--gold);
 }
 #trans {
+  display: none; /* (few words while driving: the engine's bar says enough) */
   font:
     bold 10px/20px Menlo,
     monospace;
@@ -634,6 +635,8 @@ button:active {
 }
 .shift-label, #ride-count { font-size: 10px; line-height: 1.25; }
 .shift-label { color: #c3d1c2; }
+/* Few words while driving: an amount says that it is cash. The word comes only with a debt. */
+.shift-meter:not(.debt) .shift-label, .shift-meter.empty { display: none; }
 #earnings { color: #c9efaf; font: 650 17px/1.12 Menlo, monospace; letter-spacing: -.045em; }
 #ride-count { padding-left: 7px; border-left: 1px solid #adc6b94c; color: #c3d1c2; }
 body.playing #perf { top: 97px; }
@@ -1047,6 +1050,8 @@ body:has(#script-help) #intro { display: none; }
     font: 700 10px/1 system-ui, sans-serif; letter-spacing: .045em; text-transform: uppercase; color: #fff0d4;
   }
   .stick-lower { top: auto; bottom: 8%; }
+  /* (main.js: after 20 s at the wheel the sticks need no words) */
+  #touch.learned .stick-legend { opacity: 0; transition: opacity 1s; }
   .stick-knob {
     position: absolute; left: 50%; top: 50%; width: 34%; height: 34%; border-radius: 50%; box-sizing: border-box;
     background: radial-gradient(circle at 40% 28%, #51605c, #293b3d 72%);

@@ -58,7 +58,7 @@ const CSS = `
 #sticky-toast b{display:block;font-size:24px;letter-spacing:.02em}#sticky-toast small{color:#f7c774;font-size:13px;text-transform:uppercase;letter-spacing:.12em}
 #sticky-fare{position:absolute;right:16px;top:132px;width:min(300px,calc(100vw - 32px));background:rgba(15,26,29,.88);border-radius:14px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
 #sticky-fare .row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
-#sticky-fare .clock{font:700 34px/1 ui-monospace,Menlo,monospace}#sticky-fare .clock.word{font:700 22px/1.5 system-ui}
+#sticky-fare .clock{font:700 34px/1 ui-monospace,Menlo,monospace}
 #sticky-fare .combo{font:800 26px/1 system-ui;color:#f7c774}#sticky-fare .combo.x1{color:#8b9a9a}
 #sticky-fare .mood{margin-top:6px;font-style:italic;color:#e9dcc0;font-size:13px}#sticky-fare small{color:#a9b6b3;text-transform:uppercase;letter-spacing:.1em;font-size:11px}
 #sticky-fare .moves{margin-top:4px;color:#96f3d1;font-size:13px}#sticky-fare .moves:empty{display:none}
@@ -98,7 +98,7 @@ body.sticky-finish #race-card,body.sticky-finish #race-count{display:none!import
 /* A phone or a tablet: the shift's box is small and has the trip meter's place, under Menu and beside the map. Lower down it lay on
    "Take the wheel", Drift, Boost and Get out. The rider's line stands above the sticks already (#lively-caption). */
 @media (pointer:coarse){#sticky-fare{top:calc(var(--pad-top) + 53px);bottom:auto;right:var(--pad-right);width:auto;max-width:min(230px,calc(100vw - var(--pad-left) - var(--pad-right) - var(--map-width) - 10px));padding:5px 10px;border-radius:10px}
-#sticky-fare small{font:500 11px/1.3 system-ui,-apple-system,sans-serif;letter-spacing:0;text-transform:none}#sticky-fare .clock{font-size:22px}#sticky-fare .clock.word{font-size:16px;line-height:1.4}#sticky-fare .combo{font-size:18px}
+#sticky-fare small{font:500 11px/1.3 system-ui,-apple-system,sans-serif;letter-spacing:0;text-transform:none}#sticky-fare .clock{font-size:22px}#sticky-fare .combo{font-size:18px}
 #sticky-fare .mood{display:none}#sticky-fare .moves{margin-top:2px;font-size:12px;line-height:1.15}
 #sticky-fare small+small{flex:none}#sticky-fare small:first-child,#sticky-fare .moves{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
 /* (the messages start below it) */
@@ -643,7 +643,7 @@ export function attachSticky(ctx) {
   let moveNote = null, moodTrip = null, moodUntil = 0;
   function hud(g, now, mission = false) {
     const on = shift.on && !card && !mission;
-    farePanel.hidden = !on;
+    if (!on && !farePanel.hidden) { farePanel.hidden = true; farePanel.dataset.key = ''; }
     const target = g.target, cur = shift.current;
     arrow.hidden = !((on || g.fare?.parkRide) && target && g.mode !== 'intro') || Boolean(finishNote?.isConnected);
     if (!arrow.hidden) {
@@ -660,31 +660,28 @@ export function attachSticky(ctx) {
     }
     if (!on) return;
     const m = multiplier(shift.chain), mood = cur && cur.tripId !== toldTrip && MOODS.find((x) => x.id === cur.mood);
-    // (the rider speaks once, for the first seconds of the ride; then the card is only the clock and the combo)
+    // (what kind of rider it is, for the first seconds of the ride; their words are in the toast)
     if (cur?.tripId !== moodTrip) { moodTrip = cur?.tripId; moodUntil = now + 6000; }
     const moodOn = Boolean(mood) && now < moodUntil;
-    const fareNo = Math.min(SHIFT.fares, shift.fares.length + 1), left = Math.max(0, SHIFT.seconds - shift.t);
-    const key = [fareNo, Math.ceil(left), cur ? Math.ceil(cur.left) : '-', m, cur && g.fare ? priceFare(g.fare) : shift.cents, moodOn, moveNote && now < moveNote.until ? moveNote.text : ''].join('|');
+    const key = [cur ? Math.ceil(cur.left) : '-', m, cur && g.fare ? priceFare(g.fare) : shift.cents, moodOn, moveNote && now < moveNote.until ? moveNote.text : ''].join('|');
     if (farePanel.dataset.key === key) return;
     farePanel.dataset.key = key;
     // (a rider is in the car: the money and the time, ride-box.mjs)
     if (cur) {
+      farePanel.hidden = false;
       const cents = payFor(cur, priceFare(g.fare), shift.chain).total;
       rideBox.paint(cur, { cents, cashText: shiftDollars(cents), clockText: clockText(cur.left), m, tick: (step) => cue('tick', step), move: moveNote && now < moveNote.until ? moveNote.text : '' });
       if (!rideBox.el.isConnected || farePanel.childElementCount > 1 + Number(moodOn)) farePanel.replaceChildren(rideBox.el);
       const told = farePanel.querySelector('.mood');
-      if (moodOn && !told) farePanel.append(el('div', { className: 'mood', textContent: mood.name + ': “' + mood.line + '”' }));
+      if (moodOn && !told) farePanel.append(el('div', { className: 'mood', textContent: mood.name }));
       else if (!moodOn) told?.remove();
       return;
     }
-    farePanel.replaceChildren(
-      el('div', { className: 'row' }, el('small', { textContent: 'Fare ' + fareNo + ' of ' + SHIFT.fares + ' · shift ' + (left > 0 ? clockText(left) : 'last fare') }), el('small', { textContent: shiftDollars(shift.cents) })),
-      // (no fare yet: no words here, the button by the small map says "Find a fare")
-      el('div', { className: 'row' },
-        el('span', { className: 'clock word', textContent: g.target ? 'Pick-up' : '' }),
-        el('span', { className: 'combo x' + m, textContent: '×' + m })),
-      el('div', { className: 'moves', textContent: moveNote && now < moveNote.until ? moveNote.text : '' }),
-      ...(moodOn ? [el('div', { className: 'mood', textContent: mood.name + ': “' + mood.line + '”' })] : []));
+    // (no rider in the car: the arrow and the map say where to go, so only a combo to keep or a move just made is told)
+    const move = moveNote && now < moveNote.until ? moveNote.text : '';
+    farePanel.replaceChildren(...(m > 1 ? [el('div', { className: 'row' }, el('span', { className: 'combo x' + m, textContent: '×' + m }))] : []),
+      ...(move ? [el('div', { className: 'moves', textContent: move })] : []));
+    farePanel.hidden = !farePanel.childElementCount;
   }
   // (the first frame after main.js has asked for its own: each frame this one then runs after the game's,
   // so it reads that frame's state and draws its marker over the map the game has painted)

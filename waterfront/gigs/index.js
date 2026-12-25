@@ -101,13 +101,6 @@ export function attachGigs(ctx) {
     tracker.dealt(sizes);
     looked = null;
   }
-  /** The one explainer, in the first calm moment with a gig on the HUD (hud-notes: explainers come minutes apart). */
-  function teach() {
-    if (!(ctx.notes?.mayIntroduce?.() ?? true) || !SIZES.some((size) => gigs.slot(size))) return;
-    gigs.teach();
-    ctx.notes?.note?.({ title: 'Gigs pay cash', line: ctx.touchScreen?.matches ? 'Tap the star for all three.' : 'Press I for all three.', kind: 'gig', tone: 'gold', glyph: 'G', priority: 1, ms: 5200, intro: true });
-  }
-
   let started = false, hud = null, wrote = 0, wroteTicks = gigs.ticks();
   const write = () => { wroteTicks = gigs.ticks(); gigs.flush(); };
   const leaving = () => { if (gigs.dirty() || gigs.ticks() !== wroteTicks) write(); };
@@ -126,7 +119,6 @@ export function attachGigs(ctx) {
     }
     const showing = !f.state.hold && !(hud && hud.hidden);
     if (gigs.step(f.ticks, showing)) deal();
-    if (showing && !gigs.taught()) teach();
     tracker.frame(f.ticks, showing);
     page.frame();
     if (f.t - wrote >= WRITE_S && (gigs.dirty() || (f.t - wrote >= IDLE_WRITE_S && gigs.ticks() !== wroteTicks))) { wrote = f.t; write(); }

@@ -79,8 +79,8 @@ export function createStory(deps) {
     spoken++;
     Object.assign(lastSpoken, { spoken: true, source: 'built-in' });
   }
-  /** The race showed a caption (index.js say): speak it, and count it for the gap between lines. */
-  function said(who, text, tick) { voice = heard(voice, tick); speak(who, text); }
+  /** The race says a line (index.js say): speak it, and count it for the gap between lines. True when it is heard. */
+  function said(who, text, tick) { voice = heard(voice, tick); speak(who, text); return lastSpoken.spoken; }
   /** An event of the race asks for a line: returns its text (index.js says it) or null. */
   function line(trigger, tick, askedAt = tick) {
     const r = request(voice, trigger, tick, askedAt);

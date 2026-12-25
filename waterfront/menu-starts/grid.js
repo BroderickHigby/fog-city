@@ -89,10 +89,12 @@ function openRadio(opening) {
   bus.connect(audioContext.destination);
   const voiceBudget = createVoiceBudget({ clock: () => audioContext.currentTime });
   const radio = createCabRadio(audioContext, bus, showRadio, line => {
-    // The line on air, as a caption: the place first, then what the host says.
+    // The line on air. A voice that is heard needs no words on the screen (owner, 2026-12-24: "way too much text"); with
+    // the sound off, or no recording, the caption says it: the place first, then what the host says.
     const caption = $('bayfm-line');
-    caption.hidden = !line;
-    $('caption-toggle').hidden = !line;
+    const heard = Boolean(line?.voiced) && !isMuted();
+    caption.dataset.air = heard ? '1' : '';
+    caption.hidden = $('caption-toggle').hidden = !line || heard;
     if (line) caption.replaceChildren(Object.assign(document.createElement('small'), {textContent: line.place ? 'BAY FM · '+line.place.toUpperCase() : 'BAY FM'}), line.text);
   }, () => isMuted(), voiceBudget, { musicByDefault: opening, startMuted: params.get('mute') === '1' });
   startAudioContext(audioContext);

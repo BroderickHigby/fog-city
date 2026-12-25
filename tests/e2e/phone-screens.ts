@@ -18,7 +18,7 @@ export async function fullDriveScreen(page: Page) {
     const $ = (id: string) => document.getElementById(id)!;
     for (const id of ["navcard", "hail", "race-start", "touch-interact"]) $(id).hidden = false;
     $("touch-interact").textContent = "Get out";
-    $("race-start").textContent = "Race · $1,000";
+    $("race-start").textContent = "Race";
     $("place").textContent = "Financial District/South Beach"; // (the longest name of a district)
     $("earnings").textContent = "$1,364.06";
     $("ride-count").textContent = "12 rides";

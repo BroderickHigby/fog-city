@@ -25,9 +25,9 @@ test('the button names the key for the device: T, View on a gamepad, none on a t
   assert.equal(startKeyName('pad'), 'View');
   assert.equal(startKeyName('touch'), '');
   const at = (device, where = 'here') => startButton({ inCar: true, driving: true, phase: 'idle', where, device }).label;
-  assert.equal(at('keys'), 'Start race · T · $1,000');
-  assert.equal(at('pad'), 'Start race · View · $1,000');
-  assert.equal(at('touch'), 'Start race · $1,000');
+  assert.equal(at('keys'), 'Start race · T');
+  assert.equal(at('pad'), 'Start race · View');
+  assert.equal(at('touch'), 'Start race');
   assert.equal(at('touch', 'ferry'), 'Start race at the Ferry Building');
   assert.equal(startButton({ inCar: true, driving: true, phase: 'idle', blocked: 'busy', device: 'touch' }).label, 'Start race');
   // (always there while driving a car before a race; never on foot, in a streetcar or during a race)
