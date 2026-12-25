@@ -9,11 +9,11 @@ import { prepareWorld } from './world.mjs';
 import { LONGEST_M, RIDE_METRES, rideFits, rideMetres, rideSeconds, rowPay } from './short-rides.mjs';
 
 test('the first three rides in a row are the shortest, the pay grows to twice as much', () => {
-  assert.deepEqual([0, 1, 2, 3, 4, 9].map(rideMetres), [400, 400, 450, 600, 750, 750]);
+  assert.deepEqual([0, 1, 2, 3, 4, 9].map(rideMetres), [340, 340, 380, 520, 680, 680]);
   assert.ok(Math.max(...RIDE_METRES) * 1.2 <= LONGEST_M);
   assert.deepEqual([0, 1, 2, 3, 4, 9].map(rowPay), [1, 1.25, 1.5, 1.75, 2, 2]);
-  assert.ok(rideFits(420, 400) && !rideFits(700, 400) && rideFits(700, 400, true) && !rideFits(1200, 400, true));
-  assert.ok(rideSeconds(400) >= 45 && rideSeconds(400) <= 50 && rideSeconds(5000) === 90);
+  assert.ok(rideFits(360, 340) && !rideFits(700, 340) && rideFits(700, 340, true) && !rideFits(1200, 340, true));
+  assert.ok(rideSeconds(340) >= 40 && rideSeconds(340) <= 48 && rideSeconds(5000) === 90);
 });
 
 test('six rides one after the other from every start: short, and the next pickup is less than 200 yards ahead', () => {
@@ -40,5 +40,5 @@ test('six rides one after the other from every start: short, and the next pickup
   }
   assert.ok(booked / asked > .97, booked + ' of ' + asked);
   first.sort((a, b) => a - b);
-  assert.ok(first[Math.floor(first.length * .98)] <= 500, 'nearly every first ride is under 550 yards');
+  assert.ok(first[Math.floor(first.length * .98)] <= 420, 'nearly every first ride is under a quarter mile');
 });

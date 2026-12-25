@@ -22,7 +22,7 @@ const CSS = `
 #gun-over { position: absolute; left: 50%; top: 26%; transform: translateX(-50%); padding: 12px 22px; border-radius: 8px; background: rgba(15, 20, 24, .86); color: #ffe9d5; text-align: center; pointer-events: none; font: 700 24px/1.25 'Avenir Next', 'Helvetica Neue', system-ui, sans-serif; }
 #gun-over small { display: block; font-size: 14px; font-weight: 600; color: #f0c493; letter-spacing: 0; }
 /* (the loops' cards on the left begin under this line) */
-@media (pointer: fine) { body.gun-line #loops-hud .loops-col[data-slot=left] { top: 150px; } body.gun-line #loops-hud.calm .loops-col[data-slot=left] { top: 62px; } }
+@media (pointer: fine) { body.gun-line #loops-hud .loops-col[data-slot=left] { top: 150px; } body.gun-line #loops-hud.calm .loops-col[data-slot=left] { top: 98px; } }
 body.gun-out :is(#sticky-toast, #act-hint, #move-prompt, #act-prompt, #hud-notes .note[data-kind="gig"], #race-start-hint, #gigs-tracker) { display: none !important; }
 body.sticky-run-card #gun-hud { display: none; }
 `;

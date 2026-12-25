@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { prepareWorld } from '../world.mjs';
-import { createCityDispatch, neighborhoodStart } from '../city-dispatch.mjs';
+import { cityStarts, createCityDispatch, neighborhoodStart } from '../city-dispatch.mjs';
 import { spawnCab } from '../journey.mjs';
 import { roadGround } from '../crossings/streets.mjs';
 import { SIGHTS } from './sights.mjs';
@@ -15,13 +15,13 @@ const { roads, world } = prepareWorld(tile('world.colliders.bin'), JSON.parse(ti
 const dispatch = createCityDispatch(roads, world);
 const ground = (x, z) => roadGround(world, x, z);
 
-/** The first `n` fares from a neighbourhood start, each from the last one's drop (as a shift goes). */
-function fares(start, n = 5) {
+/** The first `n` fares from a neighbourhood start, each from the last one's drop (as a shift goes: rides in a row). */
+function fares(start, n = 8) {
   const st = neighborhoodStart(roads, start);
   let car = spawnCab(world, st.route, st.s);
   const out = [], drops = [];
   for (let seq = 1; seq <= n; seq++) {
-    const trip = dispatch.booking(car, seq, () => true, null, true, drops);
+    const trip = dispatch.booking(car, seq, () => true, null, true, drops, seq - 1);
     if (!trip) break;
     out.push(trip);
     drops.push(trip.route.street(trip.fare.drop.s).name);
@@ -46,7 +46,7 @@ test('every passable sight has a drivable street inside its radius', () => {
 
 test('the scenic way on real fares: offered when a sight is a short detour off the route, met only by passing it', () => {
   const found = new Map();
-  for (const start of ['north-beach', 'inner-richmond', 'hayes-valley', 'filbert-crest']) {
+  for (const start of Object.keys(cityStarts)) {
     for (const { route, fare } of fares(start)) {
       const facts = routeFacts(route, fare.pickup.s, fare.drop.s, SIGHTS, ground);
       if (!facts.sight || found.has(facts.sight.id)) continue;
@@ -85,7 +85,7 @@ test('the scenic way on real fares: offered when a sight is a short detour off t
 });
 
 test('crests: the hills offer air, the flats do not', () => {
-  const crest = (start) => Math.max(...fares(start, 4).map(({ route, fare }) => routeFacts(route, fare.pickup.s, fare.drop.s, [], ground).crest));
+  const crest = (start, n) => Math.max(...fares(start, n).map(({ route, fare }) => routeFacts(route, fare.pickup.s, fare.drop.s, [], ground).crest));
   assert.ok(crest('north-beach') >= TUNE.crest, 'North Beach ' + crest('north-beach'));
-  assert.ok(crest('mission') < TUNE.crest, 'the Mission flats ' + crest('mission'));
+  assert.ok(crest('mission', 4) < TUNE.crest, 'the Mission flats ' + crest('mission', 4));
 });

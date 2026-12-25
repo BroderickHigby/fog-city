@@ -59,6 +59,8 @@ const CSS = `
 #sticky-toast{position:absolute;left:50%;top:200px;transform:translateX(-50%);text-align:center;background:rgba(15,26,29,.82);padding:10px 22px;border-radius:14px;border-left:4px solid #f7c774;transition:opacity .35s;opacity:0}
 #sticky-toast b{display:block;font-size:24px;letter-spacing:.02em}#sticky-toast small{color:#f7c774;font-size:13px;text-transform:uppercase;letter-spacing:.12em}
 #sticky-fare{position:absolute;right:16px;top:132px;width:min(300px,calc(100vw - 32px));background:rgba(15,26,29,.88);border-radius:14px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+/* (no rider aboard: only the combo to keep, as small as it is) */
+#sticky-fare:not(:has(.ride)){width:auto}
 #sticky-fare .row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 #sticky-fare .clock{font:700 34px/1 ui-monospace,Menlo,monospace}
 #sticky-fare .combo{font:800 26px/1 system-ui;color:#f7c774}#sticky-fare .combo.x1{color:#8b9a9a}
