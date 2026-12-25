@@ -1,11 +1,12 @@
 // The cold chain's card on the HUD (waterfront/cold-chain): the left column, order 17, at a pickup and in a run. One
 // short line at a time, the same on a desktop and on a phone:
-//   at a pickup   "Deliver the dough warm", the pay and the button (Z, or a tap)
+//   at a pickup   "Deliver the dough warm", the pay and the button (the key Y, the controller's A, or a tap)
 //   in a run      the temperature, large, in its zone's color, with its trend arrow; what to do now ("Slow down") over a
-//                 gauge (green where it should be) with a needle; the clock to the par. A phone's strip is 190 to 270 px
-//                 wide: there the needle alone tells the temperature, so that no line is cut
+//                 gauge (green where it should be) with a needle; the clock to the par; the ×, which is also the sign of the
+//                 key that ends it. A phone's strip is 190 to 270 px wide: there the needle alone tells the temperature, so
+//                 that no line is cut
 //   at the end    the grade, large, a few words, the pay
-// The button does what the key does; the focus never stays on it, so the keys stay with the game.
+// A button does what its key does; the focus never stays on it, so the keys stay with the game.
 //
 // Cheap by design: the frame builds a few strings and writes to the page only what changed; nothing measures it.
 import { addStyle, el } from '../loops/ui.js';
@@ -33,14 +34,18 @@ const CSS = `
 #cold-card .cc-btn:focus{outline:none}
 #cold-card .cc-btn:focus-visible{outline:2px solid #f8f1df;outline-offset:1px}
 #cold-card:not(.offer) .cc-btn{display:none}
+#cold-card .cc-stop{appearance:none;width:30px;height:30px;margin:-4px -4px -4px 0;padding:0;border:0;border-radius:9px;background:none;color:#c6d0d5;font:700 20px/1 system-ui,sans-serif;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#cold-card .cc-stop:is(:hover,:focus-visible){background:rgba(255,255,255,.12);color:#fff;outline:none}
+#cold-card:not(.run) .cc-stop{display:none}
 #cold-card .cc-scale{position:relative;height:8px;margin:5px 2px 1px;border-radius:4px;background:rgba(255,255,255,.14)}
 #cold-card:not(.run) .cc-scale{display:none}
 #cold-card .cc-needle{position:absolute;top:-3px;width:4px;height:14px;margin-left:-2px;border-radius:2px;background:#fff;box-shadow:0 0 0 1.5px rgba(15,26,29,.95)}
-@media (pointer:coarse){#cold-card .cc-btn{min-height:44px;min-width:44px;padding:0 14px;font-size:13px}}
+@media (pointer:coarse){#cold-card .cc-btn{min-height:44px;min-width:44px;padding:0 14px;font-size:13px}#cold-card .cc-stop{width:44px;height:44px;font-size:22px}}
 /* Phones: the same line, in a lower strip. */
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape),(pointer:coarse) and (max-width:460px) and (orientation:portrait){
   #cold-card{padding:4px 8px 4px 12px;gap:8px;background:rgba(15,26,29,.86);font-size:13.5px}
-  #cold-card.offer{padding-right:5px}
+  #cold-card:is(.offer,.run){padding-right:5px}
+  #cold-card .cc-stop{margin:-2px -5px -2px -6px}
   #cold-card .cc-big{font-size:19px}
   #cold-card.run .cc-big{display:none}
 }
@@ -49,7 +54,8 @@ const CSS = `
 `;
 
 /**
- * Build the card. `act()`: what the key does at a pickup (start the run). Returns { node, frame(view), info() }.
+ * Build the card. `act()`: what the key does at a pickup (start the run); `leave()`: what the × does in a run (end it).
+ * Returns { node, frame(view), info() }.
  * view: null (hidden), or
  *   { state: 'offer', tone, line, meta (the pay), button, label (the button's for a screen reader) }
  *   { state: 'run', tone, zone (its colour), temp ('77°F'), arrow, line, flash (the line is news, not an order), urgent
@@ -57,17 +63,19 @@ const CSS = `
  *     late, meta, scale: { key, stops: [[from, to, colour]] (0 to 1) }, needle (0 to 1) }
  *   { state: 'over', tone, zone, temp (the grade: 'A' or '–'), line, clock (the pay or 'No pay') }
  */
-export function createCard({ act = () => {} } = {}) {
+export function createCard({ act = () => {}, leave = () => {} } = {}) {
   addStyle('cold-card-css', CSS);
   const temp = el('span', { class: 'cc-temp' }), arrow = el('span', { class: 'cc-arrow' });
   const big = el('b', { class: 'cc-big' }, temp, arrow);
   const line = el('span', { class: 'cc-line' }), clock = el('span', { class: 'cc-clock' }), meta = el('span', { class: 'cc-meta' });
   const btn = el('button', { class: 'cc-btn', type: 'button' });
   btn.addEventListener('click', (e) => { e.preventDefault(); act(); btn.blur(); });
+  const stop = el('button', { class: 'cc-stop', type: 'button', text: '×', title: 'End the delivery', attrs: { 'aria-label': 'End the delivery', 'aria-keyshortcuts': 'X' } });
+  stop.addEventListener('click', (e) => { e.preventDefault(); stop.blur(); leave(); });
   const needle = el('i', { class: 'cc-needle' });
   const scale = el('div', { class: 'cc-scale', attrs: { 'aria-hidden': 'true' } }, needle);
   const node = el('div', { id: 'cold-card', hidden: true, attrs: { role: 'group', 'aria-label': 'Cold chain' } },
-    big, el('div', { class: 'cc-main' }, line, scale), el('div', { class: 'cc-side' }, clock, meta, btn));
+    big, el('div', { class: 'cc-main' }, line, scale), el('div', { class: 'cc-side' }, clock, meta, btn, stop));
   const shown = { hidden: true, calm: '', cls: '', tone: '', zone: '', temp: '', arrow: '', line: '', clock: '', late: false, meta: '', btn: '', label: '', scale: '', needle: -1 };
   const set = (key, value, write) => { if (shown[key] !== value) { shown[key] = value; write(value); } };
   const text = (target) => (t) => { target.textContent = t; };

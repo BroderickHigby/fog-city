@@ -1,96 +1,106 @@
-// Which card of the left column shows (owner, 2026-12-24: no piles of labels, above all on a phone). A module only says
-// that its card has something to say (its `hidden`). Of all that have, the first of CARDS shows; the others stand behind
-// it and come back by themselves when it goes. Pure: hud.js reads the cards once a frame, asks here and marks the ones
-// behind (data-behind).
+// Which thing of the left column shows: one at a time, on every screen (issue 489). A module only says that its card has
+// something to say (its `hidden`). Of all that have, the first of CARDS shows; the others wait behind it and come back by
+// themselves when it goes. A note goes before every card but one that the player's hands are on. Pure: hud.js reads the
+// cards once a frame, asks here and marks the ones that wait (data-behind).
 //
-// Beside the one card stand the gig line and the notes. A phone held sideways has a strip with room for one thing only:
-// there the gig line takes its place in the list, and a note goes before every card but one the player's hands are on.
+// What comes by itself from somewhere in the city is an offer. Offers wait for a quiet minute after a game (quiet.mjs
+// createRest), and while Dax or Bay FM is talking (their caption is text too, and the controller's A answers Dax then).
 //
 // A new card needs its line here (front.spec-node.mjs looks for cards that have none).
 
-/** The cards, first wins. `with`: only while the card has this class. `hands`: the player's hands are on it, or it says
- *  what just happened (in the strip the notes wait for it, hud.js cardsHoldNotes()). `strip`: in the list only on a phone
- *  held sideways. */
+/** The cards, first wins. `with`: only while the card has this class.
+ *  `hands`: the player's hands are on it, or it says what just happened: the notes wait for it (hud.js notesCovered()).
+ *  `on`: something the player took up is going on, or says how it went: the quiet minute begins when it has gone.
+ *  `offer`: it came by itself, or ('here') it is what the player has come to: that one does not wait for the quiet minute. */
 export const CARDS = Object.freeze([
   // the player's hands are on it (no two of them meet)
-  { id: 'grip-card', hands: true }, // at the grip of a cable car
-  { id: 'viewer-card', with: 'look', hands: true }, // a look through a coin viewer
-  { id: 'mixer-card', with: 'run', hands: true }, // out of the foggy mixer before the call
+  { id: 'grip-card', hands: true, on: true }, // at the grip of a cable car
+  { id: 'viewer-card', with: 'look', hands: true, on: true }, // a look through a coin viewer
+  { id: 'mixer-card', with: 'run', hands: true, on: true }, // out of the foggy mixer before the call
   // how that went, for a few seconds: said here, so in no note (leads())
-  { id: 'viewer-card', with: 'over', hands: true },
-  { id: 'mixer-card', with: 'over', hands: true },
+  { id: 'viewer-card', with: 'over', hands: true, on: true },
+  { id: 'mixer-card', with: 'over', hands: true, on: true },
   // what a rider says now
   { id: 'regular-card' },
   { id: 'request-card' },
   // a delivery on its way: the temperature and the clock (a note waits while the driver has to act: too hot, a jolt), then
   // how it went
-  { id: 'cold-card', with: 'urgent', hands: true },
-  { id: 'cold-card', with: 'run' },
-  { id: 'cold-card', with: 'over', hands: true },
-  { id: 'hap-card', with: 'pass', hands: true }, // in a slow zone: under 15 mph, how far
-  // something to do right here, with a button (so it goes before what is far away)
-  { id: 'viewer-card' },
-  { id: 'mixer-card' },
-  { id: 'cold-card' },
+  { id: 'cold-card', with: 'urgent', hands: true, on: true },
+  { id: 'cold-card', with: 'run', on: true },
+  { id: 'cold-card', with: 'over', hands: true, on: true },
+  { id: 'hap-card', with: 'pass', hands: true, on: true }, // in a slow zone: under 15 mph, how far
+  // something to do right here, with a button (so it goes before what is far away): a mission the radio calls out for a few
+  // seconds (it keeps the quiet minute itself, missions/starts.mjs; the notes wait for it: after a race the news of a new rank
+  // held the next game back for ten seconds), then what the player has come to
+  { id: 'mission-offer', hands: true, offer: 'here' },
+  { id: 'pg-offer', offer: 'here' }, // a challenge at its marker
+  { id: 'viewer-card', offer: 'here' },
+  { id: 'mixer-card', offer: 'here' },
+  { id: 'cold-card', offer: 'here' },
   // somewhere in the city: how it ended, its news (a few seconds each), then the way there and the clock
-  { id: 'hap-card', with: 'over', hands: true },
-  { id: 'lost-line', with: 'over', hands: true },
-  { id: 'gigs-tracker', with: 'paid', strip: true, hands: true },
+  { id: 'hap-card', with: 'over', hands: true, on: true },
+  { id: 'lost-line', with: 'over', hands: true, on: true },
+  { id: 'gigs-tracker', with: 'paid', hands: true },
   { id: 'hap-card', with: 'news', hands: true },
-  { id: 'lost-line', with: 'news', hands: true },
-  { id: 'hap-card' },
-  { id: 'lost-line' },
-  { id: 'gigs-tracker', with: 'one', strip: true },
-  { id: 'relic-radar' },
+  { id: 'lost-line', with: 'news', hands: true, offer: true }, // (what a rider left behind)
+  { id: 'hap-card', with: 'mine' }, // (the player goes there: their waypoint stands at it)
+  { id: 'lost-line', with: 'mine' },
+  { id: 'hap-card', offer: true },
+  { id: 'lost-line', offer: true },
+  { id: 'gigs-tracker', with: 'one', offer: true },
+  { id: 'relic-radar', offer: true },
 ].map(Object.freeze));
 
 /** The place of a card in the list as it is now: `has(class)` reads its classes. -1: not a card (the notes). */
-export function placeOf(id, has, strip = false) {
-  for (let i = 0; i < CARDS.length; i++) {
-    const c = CARDS[i];
-    if (c.id === id && (strip || !c.strip) && (!c.with || has(c.with))) return i;
-  }
+export function placeOf(id, has) {
+  for (let i = 0; i < CARDS.length; i++) if (CARDS[i].id === id && (!CARDS[i].with || has(CARDS[i].with))) return i;
   return -1;
 }
+/** Does this card (as it is now) have the flag `flag` in the list? */
+const is = (id, has, flag) => { const i = placeOf(id, has); return i >= 0 && Boolean(CARDS[i][flag]); };
 /** Are the player's hands on this card now, or does it say what just happened? */
-export function handsOn(id, has, strip = false) {
-  const i = placeOf(id, has, strip);
-  return i >= 0 && Boolean(CARDS[i].hands);
-}
+export const handsOn = (id, has) => is(id, has, 'hands');
+/** Is it something the player took up, going on or just over? */
+export const goesOn = (id, has) => is(id, has, 'on');
+/** Is it the offer of something right here, with a button that key Y (the controller's X) presses? */
+export const offersHere = (id, has) => { const i = placeOf(id, has); return i >= 0 && CARDS[i].offer === 'here'; };
+/** Does the card at place `i` of the list wait now? `quiet`: the minute after a game; `talk`: somebody is talking. */
+const waits = (i, quiet, talk) => i >= 0 && Boolean(CARDS[i].offer) && (talk || (quiet && CARDS[i].offer !== 'here'));
 
 /**
  * Set `behind` on every thing of the column: { id, up (it has something to say), has(class) }.
- * `strip`: a phone held sideways. `note` (read only in the strip): 'up' while a note shows, 'going' while the last one
- * fades out (a regular's ride, which waited for it, comes back then: regulars/card.js covered()), else null.
+ * `note`: 'up' while a note shows, 'going' while the last one fades out (a regular's ride, which waited for it, comes back
+ * then: regulars/card.js covered()), else null. `quiet`: the minute after a game; `talk`: somebody is talking.
  * Returns the card in front, or null.
  */
-export function arrange(things, strip = false, note = null) {
+export function arrange(things, note = null, quiet = false, talk = false) {
   let first = null, place = CARDS.length;
   for (const t of things) {
     if (!t.up) continue;
-    const i = placeOf(t.id, t.has, strip);
-    if (i >= 0 && i < place) { place = i; first = t; }
+    const i = placeOf(t.id, t.has);
+    if (i >= 0 && i < place && !waits(i, quiet, talk)) { place = i; first = t; }
   }
   const alone = Boolean(first && CARDS[place].hands);
   for (const t of things) {
-    if (t === first) t.behind = strip && !alone && (note === 'up' || (note === 'going' && t.id !== 'regular-card'));
-    else if (strip) t.behind = t.id === NOTES ? alone : Boolean(first || note);
-    else t.behind = Boolean(first) && placeOf(t.id, t.has) >= 0;
+    if (t === first) t.behind = !alone && (note === 'up' || (note === 'going' && t.id !== 'regular-card'));
+    else if (t.id === NOTES) t.behind = alone;
+    else t.behind = Boolean(first || note) || waits(placeOf(t.id, t.has), quiet, talk);
   }
   return first;
 }
 /**
- * Is the card `id` the one in front, or would it be if it had something to say (as it is now, or with the class `cls`:
- * 'over', how it ended)? What a card says, its module does not say again in a note (owner, 2026-12-24: less on the
- * screen); a note says it only while the card can not.
+ * Is the card `id` the one in front, or would it be if it had something to say (as it is now; or with the class `cls`:
+ * 'over', how it ended; '' for none)? What a card says, its module does not say again in a note (owner, 2026-12-24: less
+ * on the screen); a note says it only while the card can not.
  */
-export function leads(things, id, cls = null, strip = false) {
+export function leads(things, id, cls = null, quiet = false, talk = false) {
   const me = things.find((t) => t.id === id);
-  const mine = me ? placeOf(id, cls ? (c) => c === cls : me.has, strip) : -1;
+  const mine = me ? placeOf(id, cls !== null ? (c) => c === cls : me.has) : -1;
+  if (waits(mine, quiet, talk)) return false;
   return !things.some((t) => {
     if (t === me || !t.up) return false;
-    const i = placeOf(t.id, t.has, strip);
-    return i >= 0 && i < mine;
+    const i = placeOf(t.id, t.has);
+    return i >= 0 && i < mine && !waits(i, quiet, talk);
   });
 }
 /** The id of the notes' layer (hud-notes/). */

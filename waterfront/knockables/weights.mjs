@@ -28,6 +28,10 @@ export const WEIGHTS = Object.freeze({
   'bike-rack-u': row(30, [0.8, 0.92, 0.1], 0.5),
   'bike-rack-ring': row(15, [0.45, 0.92, 0.1], 0.5),
   cone: row(3.6, [0.36, 0.72, 0.36], 0.25),
+  // A small delivery robot of the street events, about 30 lb, its battery low between the wheels (street-events/actors/robots.js)
+  'street-robot': row(14, [0.62, 0.78, 0.72], 0.38),
+  // The same robot in a 7 ft bowling pin costume of foam, its weight in the belly: struck at the foot it goes over the hood (actors/pins.js)
+  'street-pin': row(16, [0.8, 2.13, 0.8], 0.42),
   // Cafe patios (patio-layer)
   'bistro-set': row(45, [1.7, 0.87, 0.61], 0.5),
   'cafe-set': row(55, [1.65, 0.84, 1.65], 0.5),

@@ -200,3 +200,21 @@ test('a group splits into the pieces that do not touch; what hangs in the air go
   assert.ok(Math.abs(pieces[0].share + pieces[1].share - 1) < 1e-9);
   assert.ok(Math.abs(pieces[1].box[4] - 2.1) < 1e-6);
 });
+
+test('a thing taken out of the street (forget) stands no more as knocked, and a source taken away (remove) is struck no more', () => {
+  const knocks = createKnocks(), it = { key: 'event:1', kind: 'street-robot', x: 0, z: -6, y: 0, yaw: 0 }, other = { ...it, key: 'mine', x: 40 }, source = knocks.add({ near: () => [it] });
+  const drive = (x = 0) => { let car = { ...makeCar(x, 0, 0, 0), speed: 12 }; for (let i = 0; i < 60; i++) car = knocks.step({ ...car, z: car.z - car.speed * DT }, DT); return car; };
+  knocks.add({ near: () => [other] });
+  drive();
+  assert.ok(knocks.knocked('event:1') && knocks.pose('event:1') && !knocks.knocked('mine'));
+  const changes = knocks.changes();
+  knocks.forget(['event:1', 'never there']);
+  assert.ok(!knocks.knocked('event:1') && knocks.pose('event:1') === null && knocks.changes() > changes);
+  drive();
+  assert.ok(knocks.knocked('event:1'), 'its source still has it: it stands there again');
+  knocks.forget(['event:1']); knocks.remove(source); knocks.remove(source);
+  assert.equal(drive().speed, 12);
+  assert.ok(!knocks.knocked('event:1'));
+  drive(40);
+  assert.ok(knocks.knocked('mine'), 'the other source is still there');
+});

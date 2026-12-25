@@ -27,8 +27,6 @@ export function attachRelics(ctx) {
     pay: (id, cents) => ctx.meter?.adjust?.(id, cents),
     emit: (type, detail) => ctx.emit?.(type, detail),
     note: (n) => ctx.notes?.note?.(n),
-    mayTeach: () => ctx.notes?.mayIntroduce?.() ?? true,
-    hints: () => ({ touch: Boolean(ctx.touchScreen?.matches), panel: Boolean(globalThis.__fogLoops?.modules?.().includes('career')) }),
   });
 
   let view = null;

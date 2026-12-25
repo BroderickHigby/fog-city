@@ -67,6 +67,7 @@ export const photo = Object.freeze({
    */
   resolve: (c) => ({ ...c, start: local(c.at), targets: c.targets.map((t) => (typeof t === 'string' ? { id: t, ...SIGHT[t], ...local(SIGHT[t]) } : { ...t, ...local(t) })) }),
   goal: (c) => `${c.targets.length} sights · ${RULES.seconds / 60} min`,
+  task: (c) => `Photograph ${c.targets.length} sights`,
   createRun(ch) {
     return makeRun({ found: [] }, (s, st, events, hud) => {
       const R = RULES, left = R.seconds - s.t, total = ch.targets.length;

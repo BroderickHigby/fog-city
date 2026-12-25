@@ -65,6 +65,8 @@ test('the runs of the day: the second and third pay less, a new day starts again
   assert.equal(rec.judged(lost.r, DAY), false, 'a lost run told twice');
   assert.equal(rec.doneToday('bricks', DAY), 4, 'a lost run is not a repeat');
   assert.equal(rec.run('bricks').lost, 1);
+  assert.equal(finish(rec, 'bricks', { delivered: false, why: 'left' }).judged, true);
+  assert.equal(rec.run('bricks').lost, 1, 'the player let it go: not lost');
   // the next day
   const next = finish(rec, 'bricks', { day: DAY + 1 });
   assert.equal(next.b.repeat, 0);
