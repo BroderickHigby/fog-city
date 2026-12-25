@@ -1,3 +1,5 @@
+import { FootstepClock } from '../src/audio/vehicle-sound.ts';
+import { soundBank, gridBeep } from './sound-bank.mjs';
 import { startChime } from './race/start-chime.mjs';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { createImpactTracker } from './contact-effects/impacts.mjs';
@@ -14,20 +16,24 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
   // the whole time", and "a weird other sound"): the synthesised wind, traffic rumble, crowd murmur,
   // gulls and foghorn of src/audio/ambience-synth.ts no longer play. The street is heard through
   // its events: footsteps, doors, horns, voices, impacts.
-  const sounds = new Map();
-  const footsteps=createFootsteps();
+  const { clips: sounds, ready } = soundBank(ctx);
+  const footsteps = createFootsteps(), stride = new FootstepClock();
   // The recorded voices (waterfront/voices): street shouts and Dax's race lines share one player,
   // so a race line takes the voice from a shout. No built-in speech unless ?robotVoice=1.
   const robot = robotVoiceOn();
   const gameVoices = createGameVoices(ctx, bus);
   const reactions = createStreetReactions(globalThis.speechSynthesis, globalThis.SpeechSynthesisUtterance, budget, { voices: gameVoices, robot });
-  for (const id of ['door-close', 'horn','step-1','step-2','step-3','step-4']) {
-    fetch(CITY_ASSET_ROOT + 'audio/' + id + '.mp3')
-      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(Error(r.status))))
-      .then((data) => ctx.decodeAudioData(data))
-      .then((buffer) => sounds.set(id, buffer))
-      .catch((error) => console.warn('Waterfront sound ' + id, error.message));
-  }
+  // The original individual clips are a fallback for older offline caches.
+  ready.then(ok => {
+    if (ok) return;
+    for (const id of ['door-close', 'horn','step-1','step-2','step-3','step-4', ...KERB_CLIPS, ...CRASH_CLIPS]) {
+      fetch(CITY_ASSET_ROOT + 'audio/' + id + '.mp3')
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(Error(r.status))))
+        .then((data) => ctx.decodeAudioData(data))
+        .then((buffer) => sounds.set(id, buffer))
+        .catch((error) => console.warn('Waterfront sound ' + id, error.message));
+    }
+  });
   function play(id, gain, rate, cutoff = 0, pan = 0) {
     const buffer = sounds.get(id);
     if (!buffer || ctx.state !== 'running') return;
@@ -102,6 +108,8 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
   // Each note follows a simulation event. Pausing can't trigger the next light early.
   function raceChime(cue) {
     if (!audible() || document.hidden || ctx.state === 'closed') return;
+    if (cue === 'move' && sounds.has('reward')) { play('reward', .17, 1.18); return; }
+    if (gridBeep(ctx, bus, cue)) return;
     const samples = startChime(cue, ctx.sampleRate);
     const voice = ctx.createBufferSource();
     voice.buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
@@ -113,15 +121,8 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
   let inCar = false;
   // Collisions, scrapes, kerb strikes and landings, from the physics each tick.
   // The recorded kerb and crash clips (contact-effects/kerb-sounds.mjs, crash-sounds.mjs): loaded once; until then the synthesised sounds play.
-  const kerbSamples = new Map();
-  for (const id of [...KERB_CLIPS, ...CRASH_CLIPS])
-    fetch(CITY_ASSET_ROOT + 'audio/' + id + '.mp3', { priority: 'low' })
-      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(Error(r.status))))
-      .then((data) => ctx.decodeAudioData(data))
-      .then((buffer) => kerbSamples.set(id, buffer))
-      .catch((error) => console.warn('Waterfront sound ' + id, error.message));
   const impacts = createImpactTracker(),
-    voices = createImpactVoices(ctx, bus, { samples: kerbSamples });
+    voices = createImpactVoices(ctx, bus, { samples: sounds });
   /**
    * One fixed tick. The first four arguments are the cab and chassis before and
    * after the tick. `contacts` (advanceCab's list), `obstacles` (the circles
@@ -136,9 +137,11 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
     voices.scrape(scrape, ctx.currentTime, { inCar });
     return events;
   }
-  function environment(car, vehicles, people, weather, cameraMode, seconds, dt, viewer, guests) {
+  function environment(car, vehicles, people, weather, cameraMode, seconds, dt, viewer, guests, walker = null) {
     inCar = cameraMode === 'bonnet';
-    footsteps.update(car,viewer,people,guests,seconds,dt,cameraMode==='bonnet',play);
+    const step = stride.update(walker, dt);
+    if (step) play('step-' + step.variant, step.gain * .68, walker.speed > 4.5 ? 1.09 : 1, 0, step.variant % 2 ? -.09 : .09);
+    footsteps.update(walker ?? car, viewer, people, guests, seconds, dt, !walker && inCar, play);
     reactions.update(car, people, seconds, inCar, audible() && ctx.state === 'running');
   }
   return {
@@ -161,8 +164,16 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
     horn,
     setHorn,
     raceChime,
+    effect(id, variant = false) {
+      if (!audible() || document.hidden || ctx.state !== 'running') return;
+      if (id === 'reward') play(id, .36, 1);
+      if (id === 'pickup') play(id, .35, variant ? 1.18 : 1);
+      if (id === 'boost') play(id, variant ? .46 : .31, variant ? 1 : .91);
+      if (id === 'finish') play(id, .35, 1);
+      if (id === 'bell') play(id, .43, .84);
+    },
     passenger(event='shut') {
-      if(event==='unlatch') play('door-close', .075, 2.45, 3600, .4);
+      if(event==='unlatch') play('door-open', .25, 1, 4200, .4);
       else play('door-close', 0.26, 0.96, 1800, 0.4);
     },
   };

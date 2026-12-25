@@ -236,7 +236,7 @@ import { createParked } from './parked.mjs';
 import { createParkedView, PARKED_COLORS } from './parked-view.js';
 import { electricVehicles, sportsVehicles, streetModel, streetVariant, vehicleCircles } from './street-vehicles.mjs';
 import { parkedTint, placeShowCars, rideRecord, sportsNear, bodyDistance } from './sports-cars.mjs';
-import { createFamilyRideView, createTramView, createTargetMarker, createPrompt, ringBell, createWalkOffs, pickTarget, promptFor, footGuide, tramSetting, familyName, TAKE_SPEED, REACH, GUIDE_RANGE } from './any-car/index.js';
+import { createFamilyRideView, createTramView, createTargetMarker, createPrompt, createWalkOffs, pickTarget, promptFor, footGuide, tramSetting, familyName, TAKE_SPEED, REACH, GUIDE_RANGE } from './any-car/index.js';
 import { SERVICE as STREETCAR_SERVICE } from './streetcar/layout.mjs';
 import { createDriverTakeover, markOccupied, takeRate } from './driver-takeover/index.js';
 import { createEmbarcaderoMetro } from './metro/index.js';
@@ -711,7 +711,7 @@ async function start() {
   const bodyFilter = createBodyFilter();
   let rendered = drivingPose(car, car, suspension, suspension, 1, vehicleSurface);
   const trails = createTireTrails(scene, ground, curbs);
-  let tireSound = 0;
+  let tireSound = 0, wheelSpray = 0;
   const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads, knocks));
   const cityLamps = params.get('cityLamps') === '0' ? null : createCityLamps(scene, { roads, world, ground, fixtures: street.lampFixtures,
     surface: (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z), model: street.mastParts(), low, shadows: !low });
@@ -1698,7 +1698,7 @@ async function start() {
       ({ audioContext, bus, radio, voiceBudget } = gridAudio(Boolean(openingStart), () => muted));
       if (carSound) return;
       voiceBudget.setOnFoot(Boolean(walking.player));
-      carSound = createCarSound(audioContext, bus);
+      carSound = createCarSound(audioContext, bus, { radioAudible: radio.audible });
       streetAudio = createStreetAudio(audioContext, bus, () => !muted, voiceBudget);
       nosSound = createNosSound({ ctx: audioContext, bus, audible: () => !muted, onBang: (size) => radio.dip(.55 * size) });
       cableAudio = createCableAudio(audioContext, bus);
@@ -1848,7 +1848,7 @@ async function start() {
     previousSprings = suspension;
     trails.reset();
     lastContact = null;
-    tireSound = 0;
+    tireSound = wheelSpray = 0;
     engine = undefined;
     ruleState = {};
     waitingFor = null;
@@ -1880,7 +1880,7 @@ async function start() {
     trails.reset();
     door.reset();
     promenade?.resetRide();
-    tireSound = 0;
+    tireSound = wheelSpray = 0;
     fare = null;
     engine = undefined;
     finished = false;
@@ -2404,7 +2404,7 @@ async function start() {
     { const show = Boolean(rockets && race.racing() && !walking.player && rockets.armed()); if (show !== rocketButtonShown) { rocketButtonShown = show; const b = document.querySelector('#touch [data-key="rocket"]'); if (b) b.hidden = !show; } }
     const horn = foot('h') || (!padInMenu && !!pad?.buttons[0]?.pressed) || touch.has('horn');
     // On a streetcar H rings its bell instead of the horn.
-    if (riding?.tram) { streetAudio?.horn(false); if (horn && !hornHeld) { if (riding.tram.system === 'cable') cablecars.ring(riding.tram.id); else ringBell(); bellCount++; } }
+    if (riding?.tram) { streetAudio?.horn(false); if (horn && !hornHeld) { if (riding.tram.system === 'cable') cablecars.ring(riding.tram.id); else streetAudio?.effect('bell'); bellCount++; } }
     else streetAudio?.horn(horn);
     if(horn&&!hornHeld)promenade?.horn(car);
     race.tick({ car, horn: horn && !hornHeld, blocked: raceBlocked(), dt: DT, throttle: manual.throttle, touch: touchDriving, walker: walking.player, worldReady: readyHold ? cityReady : undefined, // (air-perf 4: undefined: a race start waits for nothing, as before)
@@ -2421,6 +2421,7 @@ async function start() {
       nextDispatchTick=simTick+120;
       lastReceipt={amount:priceFare(fare),quote:fare.quoteCents,metres:Math.round(fare.metres),depleted:!!fare.depleted,
         damage:fare.damageCents??0,late:Math.floor((fare.overdue??0)*LATE_CENTS_PER_S+1e-7)}; // (what damage and lateness took: priceFare)
+      if (lastReceipt.amount > 0) streetAudio?.effect('reward');
       track('fare_complete',{mode:mode==='tour'?'ride_along':'drive',cents:lastReceipt.amount,metres:lastReceipt.metres});
       emitGameEvent('fare',{mode:mode==='tour'?'ride_along':'drive',cents:lastReceipt.amount,quote:lastReceipt.quote,metres:lastReceipt.metres,tripId:fare.tripId});
       meter.settle(fare).then(()=>{lastHud=-1;});
@@ -2564,6 +2565,7 @@ async function start() {
       }
     }
     tireSound = Math.max(...tires.map((t) => t.sound));
+    wheelSpray = Math.max(0, ...tires.map((t) => t.spray));
     street.update(DT, contacts);
     southWaterfront.impact(DT,contacts);
     // (a car the cab shoved stops short of anyone near it: street-vehicles.mjs keepClearOf)
@@ -2908,7 +2910,7 @@ async function start() {
     const onCableNow = riding?.tram?.system === 'cable';
     cablecars.view(camera, dt, onCableNow ? { id: riding.tram.id, grip: riding.tram.gripman, figure: cameraMode === 'chase' } : null);
     cableAudio?.frame({ listener: camera.position, events: cablecars.events(), track: cablecars.trackDistance(camera.position.x, camera.position.z), aboard: onCableNow, muted });
-    if (engine && mode !== 'flight') {
+    if ((engine || walking.player) && mode !== 'flight') {
       streetAudio?.environment(
         car,
         traffic.vehicles,
@@ -2917,14 +2919,14 @@ async function start() {
         cameraMode,
         seconds,
         dt,streetViewer,promenade?.state.passenger?.visible?guests.concat(promenade.state.passenger):guests,
+        racePaused ? null : walking.player,
       );
-      // The car the player drives has a quiet drive sound that follows its speed (owner, 2026-12-04:
-      // the taxi's soft hum is drive-sound.mjs; other cars play their recorded engine). On foot or on
-      // a streetcar, frame(null) fades it out in 0.15 s. No wind and no squeal (owner, 2026-12-03).
-      // (a paused drive, with the menu open or a race on hold, keeps its last speed: no hum then)
-      carSound?.frame(walking.player || riding?.tram || racePaused ? null : engine, tireSound);
-      nosSound?.frame(walking.player || riding?.tram || racePaused ? null : race.nos());
     }
+    // The car's own sound and its NOS: silent on foot, on a streetcar, in the air, and while the drive is paused (it keeps
+    // its last speed then). No wind and no squeal (owner, 2026-12-03).
+    const silent = mode === 'flight' || walking.player || riding?.tram || racePaused;
+    carSound?.frame(silent ? null : engine, tireSound, car.grounded, wheelSpray);
+    nosSound?.frame(silent ? null : race.nos());
     camera.getWorldDirection(cameraDirection);
     Object.assign(streetViewer,{x:camera.position.x,z:camera.position.z,fx:cameraDirection.x,fz:cameraDirection.z});
     if (mode === 'flight' || (mode === 'intro' && surveyViewer)) curbs.stream.update(sceneryViewer);

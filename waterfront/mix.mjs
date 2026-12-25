@@ -12,6 +12,10 @@ export const MUSIC_DUCKED = 0.36;
 export const HOST_LEVEL = 1.25;
 /** The player's car: engine and road, behind the music. */
 export const ENGINE_LEVEL = 0.55;
+/** The electric cars: their motor is quieter than an engine by itself. */
+export const ELECTRIC_LEVEL = 0.78;
+/** With the radio off, or a song that does not come, the engine has the room for itself. */
+export const ENGINE_ALONE = 1.5;
 /** How far a voice pushes the engine back. */
 export const ENGINE_DUCKED = 0.6;
 /** How far a line from Dax or the street pushes the music back (Bay FM's own host has MUSIC_DUCKED). */

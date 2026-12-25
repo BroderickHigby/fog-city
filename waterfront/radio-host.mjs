@@ -199,5 +199,5 @@ export function createRadioHost(context, bus, musicGain, player, guide, canSpeak
   function status() {
     return { speaking: onAir() ? lastBreak : null, spokenCount, lastBreak, lastKind, lastVoiced, lastSource, lastVoiceName, host, ...guide.status() };
   }
-  return { update, cancel, status, setHost, onAir };
+  return { update, cancel, status, setHost, onAir, audible: () => Boolean(voice || live) };
 }
