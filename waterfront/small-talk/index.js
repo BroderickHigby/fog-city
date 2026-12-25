@@ -75,7 +75,8 @@ export function createSmallTalk({ parent, camera, sources, taken = () => false, 
       const s = talk.speech;
       if (!s) { if (drawn) { bubble.hidden = true; drawn = ''; } return; }
       if (drawn !== s.text) {
-        words.textContent = drawn = s.text;
+        drawn = s.text;
+        words.textContent = drawn.replaceAll('-', '\u2011'); // (a word with a hyphen stays in one line)
         bubble.hidden = false;
         wide = bubble.offsetWidth; high = bubble.offsetHeight;
       }
