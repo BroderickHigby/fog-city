@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createLab } from '../../scripts/qa/waterfront/street-lab/core.mjs';
-import { playMission } from '../../scripts/qa/waterfront/street-lab/mission.mjs';
+import { doubled, playMission } from '../../scripts/qa/waterfront/street-lab/mission.mjs';
 import { LIMITS, MISSIONS } from '../missions/table.mjs';
 import { GAME, clock, settle, shout } from './rules.mjs';
 
@@ -36,6 +36,7 @@ test('who steers into them gets away with money; the first is beside the player 
     assert.ok(r.out, name + 'it has an end'); assert.ok(r.seconds > 20 && r.seconds <= GAME.mostS + 0.1, name + r.seconds.toFixed(0) + ' s');
     if (r.out.title === 'You lost them!') assert.equal(times(r, '.out').length + times(r, '.lost').length, GAME.cars, name + 'all four are out');
     if (r.out.won) assert.ok(r.out.cents > 0 && r.out.cents <= row.pay * 100, name + r.out.cents);
+    assert.deepEqual(doubled(r.log), [], name + 'one line for one thing: the last car is the win\'s');
     assert.ok(most <= 3, name + 'at most three at once'); assert.ok(jump < 2.2, name + 'none of them jumps: ' + jump.toFixed(1) + ' m in a frame');
     plays.push({ name, won: r.out.won, stars: r.out.stars, first: Math.min(times(r, '.horn')[0] ?? Infinity, times(r, '.knock')[0] ?? Infinity) });
     // (the lab goes on without the mission: the cars that drive are everyday cars again, a wreck stays until nobody sees it)
@@ -56,6 +57,7 @@ test('who does nothing about them loses the bag after a while; who stands still 
   assert.equal(stands.out?.won, false); assert.equal(stands.out.title, 'Caught!'); assert.ok(stands.seconds > 14 && stands.seconds < 40, stands.seconds.toFixed(0) + ' s');
   const words = stands.log.filter((l) => l.type === 'flash').map((l) => l.text);
   assert.ok(words.indexOf('Go, go, go!') >= 0 && words.indexOf('Go, go, go!') < words.indexOf('-$' + GAME.grab), 'it is told before it costs');
+  assert.deepEqual([...doubled(idle.log), ...doubled(stands.log)], [], 'the last of the money is the end\'s');
 });
 
 test('right after a race it begins at full speed: nobody stops, the hunters are there', async () => {

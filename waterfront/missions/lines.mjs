@@ -47,11 +47,13 @@ export const LINES = Object.freeze({
     lost: ['Passenger', 'Frosting. Frosting everywhere.', 'Well. At least it was vanilla.'],
   },
 });
-/** These cut in on whoever speaks. */
-const FIRST = new Set(['call', 'in', 'won', 'lost']);
-/** Small talk: said only while nobody speaks, and any other line of the mission cuts it off. What is left (a car is out, a new speed) waits for
+/** These cut in on whoever speaks: they come once in a play, and say that it begins, what is new, or how it ended. */
+const FIRST = new Set(['call', 'in', 'sixty', 'seventy', 'won', 'lost']);
+/** Small talk: said only while nobody speaks, and any other line of the mission cuts it off. What is left (a car is out, "Faster!") waits for
  *  nobody either: said while another such line is on the air, it is not said. */
 const SMALL = new Set(['beside', 'hit', 'gate']);
+/** And it comes a moment after what it is about (s): clear of the crash itself, and never heard when something that matters is right behind it. */
+const ANSWER_S = 0.25;
 const rank = (moment) => (FIRST.has(moment) ? 2 : SMALL.has(moment) ? 0 : 1);
 /** What can come more than once in a play: so long nobody speaks of the same thing again (s). With so many lines for it that the same words
  *  do not come back within a minute. */
@@ -64,7 +66,7 @@ export const airTime = (text) => 0.6 + 0.36 * text.split(/\s+/).length;
 /** Every line, for the recording script: [{ who, voice, text, mission, moment }]. */
 export const missionLines = () => Object.entries(LINES).flatMap(([mission, moments]) => Object.entries(moments).flatMap(([moment, [who, ...texts]]) => texts.map((text) => ({ who, voice: SPEAKERS[who], text, mission, moment }))));
 
-/** Says them, one at a time. `play(voice, text)` is true when it could be heard; `host()` is the host of Bay FM ('a' or 'b'); `fetch(voice, texts)`
+/** Says them, one at a time. `play(voice, text, after)` (seconds from now) is true when it could be heard; `host()` is the host of Bay FM ('a' or 'b'); `fetch(voice, texts)`
  *  gets recordings that may be needed at any moment; `busy()` says whether any voice of the game is on the air. */
 export function createSpeaker(play, host = () => 'a', fetch = () => {}, busy = () => false) {
   const turns = new Map(), until = new Map(), voiceOf = (who) => SPEAKERS[who] ?? voiceFor(who, { host: host() });
@@ -81,10 +83,10 @@ export function createSpeaker(play, host = () => 'a', fetch = () => {}, busy = (
       const [who, ...texts] = set, key = mission + '.' + moment, mine = rank(moment);
       if (mine < 2 && ((now < over && mine <= onAir) || now < (until.get(key) ?? 0))) return false;
       if (!mine && busy()) return false;
-      const text = next(key, texts);
-      if (!play(voiceOf(who), text)) return false;
+      const text = next(key, texts), after = mine ? 0 : ANSWER_S;
+      if (!play(voiceOf(who), text, after)) return false;
       turns.set(key, (turns.get(key) ?? 0) + 1); until.set(key, now + (REST[moment] ?? 0));
-      over = now + airTime(text); onAir = mine;
+      over = now + after + airTime(text); onAir = mine;
       if (texts.length > 1) fetch(voiceOf(who), [next(key, texts)]);
       return true;
     },

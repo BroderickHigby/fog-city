@@ -33,7 +33,8 @@ export function start(m, at) {
     else if (event.type === 'grab') { grabs++; pay(GAME.grab, 'grab', 40); }
     const text = shout(event, { out: out(), hits });
     if (text) m.flash(text, event.type === 'ram' ? 0.7 : 1.1);
-    if (event.type === 'horn') m.say('beside'); else if (event.type === 'grab') m.say('grab'); else if (event.type === 'out') m.say('out');
+    // (the last car, and the last of the money, are the end's: one line for one thing)
+    if (event.type === 'horn') m.say('beside'); else if (event.type === 'grab') { if (bag > 0) m.say('grab'); } else if (event.type === 'out' && out() < GAME.cars) m.say('out');
   }
   /** "Drive! Drive! Drive!", from the seat they fall into. */
   function yell() { if (!yelled) { yelled = true; m.say('in'); } }

@@ -47,6 +47,14 @@ test('one speaks at a time: the first and the last words cut in on anyone, news 
   assert.equal(mute.say('bomb', 'slow'), false); assert.equal(mute.say('bomb', 'slow'), false); assert.equal(asked, 2, 'what was not heard does not keep others from speaking');
 });
 
+test('small talk comes a moment after what it is about, and what matters comes at once', () => {
+  const heard = [], speaker = createSpeaker((voice, text, after) => heard.push([text, after]));
+  speaker.say('robotaxi', 'hit'); speaker.step(0.1);
+  assert.equal(speaker.say('robotaxi', 'won'), true); speaker.step(20); speaker.say('bomb', 'gate'); speaker.step(0.1); assert.equal(speaker.say('bomb', 'seventy'), true);
+  assert.deepEqual(heard.map(([, after]) => after > 0.1), [true, false, true, false], 'a line that is cut off a tenth of a second later was never heard');
+  assert.ok(heard.every(([, after]) => after >= 0 && after < 0.4), 'and nobody is slow to answer');
+});
+
 test('nobody hears the same words twice within a minute of a play, and what matters is always heard', () => {
   const ONCE = new Set(['call', 'in', 'won', 'lost', 'near', 'sixty', 'seventy', 'out']); // (four cars are out in a play: four lines)
   assert.ok(LINES.getaway.out.length - 1 >= 4);
@@ -68,7 +76,7 @@ test('nobody hears the same words twice within a minute of a play, and what matt
     const plays = {
       getaway: play('getaway', 160, { beside: [1.5, 6], grab: [15, 60], stood: [15, 60] }, { in: 0, out: 40, won: 159 }, seed),
       robotaxi: play('robotaxi', 160, { hit: [1, 8], boxed: [20, 80], warn: [20, 90] }, { near: 3, won: 159 }, seed),
-      bomb: play('bomb', 120, { gate: [4, 9], slow: [3, 20] }, { in: 0, won: 119 }, seed),
+      bomb: play('bomb', 120, { gate: [4, 9], slow: [3, 20] }, { in: 0, sixty: 40, seventy: 80, won: 119 }, seed),
     };
     for (const [id, { said, news }] of Object.entries(plays)) {
       for (const [i, a] of said.entries()) for (const b of said.slice(i + 1)) assert.ok(a.text !== b.text || b.t - a.t >= 59.9, `${id}: "${a.text}" at ${a.t.toFixed(0)} and ${b.t.toFixed(0)} s`);

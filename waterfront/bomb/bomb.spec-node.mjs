@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { MPH, createLab } from '../../scripts/qa/waterfront/street-lab/core.mjs';
-import { bold, playMission } from '../../scripts/qa/waterfront/street-lab/mission.mjs';
+import { bold, doubled, playMission } from '../../scripts/qa/waterfront/street-lab/mission.mjs';
 import { LIMITS, MISSIONS } from '../missions/table.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
 import { makeRoute } from '../route.mjs';
@@ -33,6 +33,8 @@ test('who keeps his foot down wins, wherever it starts: two minutes, a gate ever
     assert.ok(info.gates >= GAME.two, name + info.gates + ' gates'); assert.ok(r.out.stars >= 2, name + r.out.stars + ' stars');
     assert.ok(r.out.cents >= GAME.cash * 100 && r.out.cents <= row.pay * 100, name + r.out.cents);
     assert.deepEqual(r.log.filter((l) => l.type === 'goal').map((l) => l.text), GAME.lines.map((v) => `Stay above ${v}!`), name + 'each part says its speed');
+    const said = r.log.filter((l) => l.type === 'said').map((l) => l.text);
+    assert.ok(said.includes('Now stay above sixty!') && said.includes('Seventy now! Hold on!'), name + 'and the announcer says it too'); assert.deepEqual(doubled(r.log), [], name + 'one line at a time');
   }
 });
 

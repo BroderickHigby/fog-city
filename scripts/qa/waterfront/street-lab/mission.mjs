@@ -3,8 +3,10 @@
 //   const play = await playMission(lab, row, { spot: 0, driver: (car, m) => null | { x, z, mph, through }, seconds: 200 });
 //   play: { out (what finish() or fail() said, or null), seconds, log: [{ t, type, text }], run (run.mjs), m: { cars } }
 //
-// The screen is a list of what it would have shown; the people of the mission's scene are put nowhere. `driver` is asked each frame.
+// The screen is a list of what it would have shown, and so is what is said out loud (type 'said'); the people of the mission's scene are
+// put nowhere. `driver` is asked each frame.
 import { createRun } from '../../../../waterfront/missions/run.mjs';
+import { createSpeaker } from '../../../../waterfront/missions/lines.mjs';
 import { createChase } from '../../../../waterfront/missions/chase/index.js';
 import { streetHands } from '../../../../waterfront/street-events/env.js';
 import { createResetHint, stepResetHint } from '../../../../waterfront/reset-hint/reset-hint.mjs';
@@ -20,6 +22,13 @@ export function noScreen(log, clock) {
     bar: (v, hot) => { now.bar = v; now.hot = hot; }, signs: (list) => { const s = list.join(' '); if (s !== now.signs.join(' ')) { now.signs = [...list]; put('signs', s); } }, target: (p) => { now.target = p; },
     flash: (text) => put('flash', text), over: (out) => put('over', out.title), result: (row, out) => put('result', out.title), clear() {},
   };
+}
+
+/** The lines of a play that nobody would hear, because the next one begins in the same moment (one speaks at a time): one thing happened, and
+ *  two said it. */
+export function doubled(log) {
+  const said = log.filter((l) => l.type === 'said');
+  return said.slice(1).flatMap((l, i) => (l.t - said[i].t < 0.1 ? [`"${said[i].text}" and "${l.text}" at ${l.t} s`] : []));
 }
 
 /**
@@ -43,12 +52,14 @@ export async function beginMission(lab, row, { spot = 0, pose = null, driver = (
   const list = noScreen(log, () => run.on()?.t ?? clock), chases = [], later = new Set();
   // (the real screen shows it, and the list keeps it too)
   const screen = hud ? Object.fromEntries(Object.keys(hud).map((k) => [k, typeof hud[k] === 'function' && list[k] ? (...a) => { list[k](...a); return hud[k](...a); } : hud[k]])) : list;
+  // (who speaks, by the rules of the game: missions/index.js. Every line counts as heard)
+  const speaker = createSpeaker((voice, text) => { log.push({ t: +(run.on()?.t ?? 0).toFixed(2), type: 'said', text }); return true; });
   const run = createRun({
     hud: screen, done: (r, out) => { log.push({ t: +(run.on()?.t ?? 0).toFixed(2), type: 'done', text: out.title }); return {}; },
     street: {
       env: (me) => ({ ...hands.of(me), place: () => true, shot(p) { shot = p; }, later: (fn) => { later.add(fn); }, cast: cast ?? { people() {}, rider() {}, door: () => null, ready: () => true },
         push(dv, most) { if (!lab.car.grounded || lab.car.speed >= most) return false; lab.car = { ...lab.car, speed: Math.min(most, lab.car.speed + dv) }; lab.pushed = true; return true; } }),
-      along: hands.along, drop: (me) => { shot = null; hands.drop(me); },
+      along: hands.along, drop: (me) => { shot = null; hands.drop(me); }, say: (id, moment) => speaker.say(id, moment),
       chase: (options, env) => { const c = createChase(env, { ...options, tell(e) { log.push({ t: +(run.on()?.t ?? 0).toFixed(2), type: '.' + e.type, text: (e.hunter ? e.hunter.n + ' ' : '') + (e.how ?? '') + (e.power ? ' ' + e.power.toFixed(1) : '') }); options.tell?.(e); } }); chases.push(c); return c; },
     },
     ...actions,
@@ -82,6 +93,7 @@ export async function beginMission(lab, row, { spot = 0, pose = null, driver = (
       const nowhere = been.length > 180 && Math.hypot(lab.car.x - been.at(-181)[0], lab.car.z - been.at(-181)[1]) < 8;
       if ((told > 1 || nowhere) && lab.recover()) { told = been.length = 0; resets++; log.push({ t: +(run.on()?.t ?? 0).toFixed(2), type: 'reset', text: '' }); }
       const from = { ...lab.car };
+      speaker.step(2 * DT);
       lab.frame(); film();
       clock += 2 * DT; top = Math.max(top, lab.car.speed);
       const f = { ticks: 2, dt: 2 * DT, state, g: { car: lab.car, mode: 'driver', walking: null } };

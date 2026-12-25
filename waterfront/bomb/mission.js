@@ -72,7 +72,7 @@ export function start(m, at) {
       if (founder.in < 1) founder.step(dt, car); // (one at the door shuts it as the car leaves)
       const gate = gates.step(dt, car);
       if (over) return;
-      if (gate) { fuse.fill(); push = GATES.pushS; m.flash('+$' + GAME.gate, 0.8, GOOD); sound.play(WHOOSH); m.say('gate'); }
+      if (gate) { fuse.fill(); push = GATES.pushS; m.flash('+$' + GAME.gate, 0.8, GOOD); sound.play(WHOOSH); }
       if (push > 0) { push -= dt; env.push(GATES.push * dt, GATES.toMph * MPH); }
 
       const mph = mphOf(car), said = fuse.step(dt, mph, s.line);
@@ -84,7 +84,7 @@ export function start(m, at) {
       if ((part -= dt) <= 0) {
         if (stage === GAME.lines.length - 1) return end(true, car);
         part = GAME.partS; stage++; m.stage(stage); fuse.fill(); fuse.grace(GAME.graceS); say(); m.say(stage === 1 ? 'sixty' : 'seventy');
-      }
+      } else if (gate) m.say('gate');
       tick(dt);
       m.live(clock(part + (GAME.lines.length - 1 - stage) * GAME.partS));
       m.bar(s.left, { hot: s.burning }); m.target(gates.next());
