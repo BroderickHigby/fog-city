@@ -6,7 +6,7 @@ const SIGMA = 9, ROUND = 3; // smoothing along the street; rounding of the line 
 const SPACING = 5;
 
 /** `edges`: every street on the ground; `base(x, z)`: the surveyed ground. Returns id -> {half, points}. */
-export function solveStreets(edges, base) {
+export function solveStreets(edges, base, all_ = true) {
   const all = splitCrossings(edges).map(e => {
     const cum = arcLengths(e.points);
     return { e, cum, len: cum.at(-1), half: e.widthM / 2 };
@@ -37,7 +37,7 @@ export function solveStreets(edges, base) {
       const u = 1 - smoothstep(ta * .6, ta + 14, s), v = smoothstep(r.len - tb - 14, r.len - tb * .6, s), k = Math.max(1, u + v);
       r.m[i] = r.m[i] * (1 - (u + v) / k) + (ma * u + mb * v) / k;
       // ... and the crossing street is one plane from curb to curb: this street climbs behind it.
-      const f = 1 - smoothstep(ta, ta + 20, s), g = smoothstep(r.len - tb - 20, r.len - tb, s), q = Math.max(1, f + g);
+      const f = 1 - smoothstep(ta, ta + 6, s), g = smoothstep(r.len - tb - 6, r.len - tb, s), q = Math.max(1, f + g);
       r.c[i] = r.c[i] * (1 - (f + g) / q) + (f * (A.y + (A.gx * p0.dx + A.gz * p0.dz) * s) + g * (B.y - (B.gx * p1.dx + B.gz * p1.dz) * (r.len - s))) / q;
     }
     const read = (a, s) => { const f = Math.min(r.n - 1.001, Math.max(0, s / r.len * (r.n - 1))), i = Math.floor(f); return a[i] + (a[i + 1] - a[i]) * (f - i); };
@@ -53,7 +53,7 @@ export function solveStreets(edges, base) {
     }
     out.set(r.e.id, { half: r.half, points, held, a: r.e.a, b: r.e.b });
   }
-  settle(out);
+  if (all_) settle(out);
   return out;
 }
 
@@ -127,13 +127,13 @@ function meet(legs) {
 // Then all streets settle together, a little at a time, under four rules.
 // 1. Where two roadways lie over each other (two halves drawn wider than the room between them, streets that
 //    meet at a sharp angle) they share one surface: there is one ground, and no bridge in it. Side by side they need
-//    ROOM metres for a wall between them; with less they come level however far apart they are. With more, up to
+//    ROOM metres for a wall between them; with less they come level, unless one is FAR above the other (a cliff). With more, up to
 //    ONE metres apart in height they come level, and from TWO on they stay two levels.
 // 2. A corner moves as one piece, with every street up to the curb it crosses.
 // 3. No street breaks over its hill faster than CREST (a change in grade per metre: 6% in 5 m), so that a car
 //    stays on it up to 64 mph and a crossing is a smooth rise.
 // 4. Everything else is drawn back to the surveyed hill (HOME per sweep).
-const ONE = 1.5, TWO = 2.6, ROOM = [2.6, 4.5], SWEEPS = 500, HOME = .01;
+const ONE = 1.5, TWO = 2.6, FAR = 4, ROOM = [2.6, 4.5], SWEEPS = 500, HOME = .01;
 export const CREST = .012;
 function settle(streets) {
   const cells = new Map(), key = (x, z) => Math.floor(x / 25) * 4096 + Math.floor(z / 25), flat = [], runs = [], corners = new Map();
@@ -151,24 +151,29 @@ function settle(streets) {
   const n = flat.length, home = new Float64Array(n), y = new Float64Array(n), m = new Float64Array(n), held = new Uint8Array(n);
   for (const { q, first } of runs) q.points.forEach((p, i) => { home[first + i] = y[first + i] = p[2]; m[first + i] = p[3]; });
   for (const l of corners.values()) if (l.length > 1) for (const { i } of l) held[i] = 1;
+  // (does the corner that holds station a hold street o too? Then the corner says how they meet)
+  const together = (a, o) => held[a] && streets.get(flat[a].id).held.some(h => h.i === a - flat[a].first && [streets.get(flat[o].id).a, streets.get(flat[o].id).b].includes(h.node));
   const gap = (a, b) => Math.hypot(flat[a].x - flat[b].x, flat[a].z - flat[b].z) || 1;
 
   // 1. (the other street's height beside this station, between two of its own stations)
-  const pairs = [], fall = new Float64Array(n), many = new Float64Array(n);
+  const nearest = new Map(), fall = new Float64Array(n), many = new Float64Array(n);
   for (const s of flat) for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) for (const o of cells.get(key(s.x + i * 25, s.z + k * 25)) ?? []) {
     if (o.id === s.id) continue;
     const px = s.x - o.x, pz = s.z - o.z, along = px * o.dx + pz * o.dz, left = px * o.dz - pz * o.dx, dot = s.dx * o.dx + s.dz * o.dz;
     const over = o.half + s.half * Math.abs(dot) - Math.abs(left);
-    if (Math.abs(along) > 2.6 || Math.abs(dot) < .7 || over < -ROOM[1]) continue;
+    if (Math.abs(along) > 2.6 || Math.abs(dot) < .7 || over < -ROOM[1] || together(s.i, o.i) || together(o.i, s.i)) continue;
     const next = Math.max(o.first, Math.min(o.last, o.i + (along < 0 ? -1 : 1))), t = next === o.i ? 0 : Math.min(1, Math.abs(along) / gap(o.i, next));
     const high = Math.abs(y[o.i] + (y[next] - y[o.i]) * t - y[s.i]);
-    const parallel = Math.abs(dot) > .9, share = Math.max(parallel ? 1 - smoothstep(ROOM[0], ROOM[1], -over) : smoothstep(-.5, 1, over),
+    const parallel = Math.abs(dot) > .9, share = (1 - smoothstep(FAR, FAR + 2, high)) * Math.max(parallel ? 1 - smoothstep(ROOM[0], ROOM[1], -over) : smoothstep(-.5, 1, over),
       parallel && over > -1.5 ? 1 - smoothstep(ONE, TWO, high) : 0);
     if (share < .01) continue;
-    pairs.push({ s: s.i, o: o.i, next, t, share });
-    // (one plane across both, as flat as the two are together)
-    fall[s.i] += share * m[o.i] * Math.sign(dot); many[s.i] += share;
+    // (the nearest station of that street only: a bend would show several)
+    const k2 = s.i + ' ' + o.id, near = Math.hypot(px, pz), found = nearest.get(k2);
+    if (!found || near < found.near) nearest.set(k2, { near, s: s.i, o: o.i, next, t, share, turn: Math.sign(dot) });
   }
+  const pairs = [...nearest.values()];
+  // (one plane across both, as flat as the two are together)
+  for (const { s, o, share, turn } of pairs) { fall[s] += share * m[o] * turn; many[s] += share; }
   for (let i = 0; i < n; i++) if (many[i] && !held[i]) m[i] = (m[i] + fall[i]) / (1 + many[i]) * (1 - Math.min(1, many[i]) * .5);
 
   // 3. along every street, and straight on through its corners
@@ -182,12 +187,12 @@ function settle(streets) {
     const u = gap(a, i), v = gap(b, k);
     if (((flat[a].x - flat[i].x) * (flat[b].x - flat[k].x) + (flat[a].z - flat[i].z) * (flat[b].z - flat[k].z)) / u / v < -.85) triples.push([a, i, b, 1 / u, 1 / v]);
   }
-  const sum = new Float64Array(n), w = new Float64Array(n);
   for (let sweep = 0; sweep < SWEEPS; sweep++) {
     if (sweep < SWEEPS - 100) for (let i = 0; i < n; i++) y[i] += (home[i] - y[i]) * HOME;
-    sum.fill(0); w.fill(1);
-    for (const { s, o, next, t, share } of pairs) { sum[s] += share * (y[o] + (y[next] - y[o]) * t - y[s]); w[s] += share; }
-    for (let i = 0; i < n; i++) if (w[i] > 1) y[i] += sum[i] / w[i];
+    for (const { s, o, next, t, share } of pairs) {
+      const k = share * (y[o] * (1 - t) + y[next] * t - y[s]) / (1 + (1 - t) ** 2 + t * t);
+      y[s] += k; y[o] -= k * (1 - t); y[next] -= k * t;
+    }
     for (const [a, i, b, u, v] of triples) {
       const turn = (y[b] - y[i]) * v - (y[i] - y[a]) * u, far = Math.abs(turn) - CREST * (1 / u + 1 / v) / 2;
       if (far <= 0) continue;
