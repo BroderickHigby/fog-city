@@ -668,6 +668,99 @@ function travelPoints(center: Path, dir: Dir): { xs: number[]; zs: number[] } {
   return { xs: center.xs.slice().reverse(), zs: center.zs.slice().reverse() };
 }
 
+type RawEdge = RoadsFile["edges"][number];
+
+function centreline(raw: RawEdge): Path {
+  const { xs, zs } = dedupe(raw.points as ReadonlyArray<readonly number[]>);
+  return makePath(xs, zs);
+}
+
+/** An edge's width and its lanes each way. */
+function laneLayout(raw: RawEdge): { widthM: number; laneCount: [number, number]; laneWidthM: number } {
+  const d = KIND_DEFAULTS[raw.kind] ?? KIND_DEFAULTS.other!;
+  const lanes = Math.max(1, Math.round(raw.lanes));
+  const widthM = raw.widthM !== undefined && raw.widthM > 0 ? raw.widthM : lanes * d.laneM + d.extraM;
+  const perDir = Math.max(1, Math.floor(lanes / 2));
+  const laneCount: [number, number] = raw.oneway ? [lanes, 0] : [perDir, perDir];
+  return { widthM, laneCount, laneWidthM: Math.min(MAX_LANE_WIDTH_M, widthM / (raw.oneway ? lanes : 2 * perDir)) };
+}
+
+/** RoadEdgeInfo.drivable of an edge. */
+function isDrivable(raw: RawEdge, widthM: number, elevated: boolean): boolean {
+  return raw.pedestrian !== true && !elevated && raw.kind !== "alley" && (raw.oneway || Math.round(raw.lanes) >= 2) && widthM >= 5;
+}
+
+/**
+ * Freeways have no modelled decks (their points are the ground under the roadway), so surface
+ * traffic never routes onto them: gradeSeparated edges, and the ramps that join one, directly
+ * or through other ramps (a ramp that only leads onto a freeway would otherwise be a dead end
+ * for a robotaxi). The exclusion spreads from ramp to ramp through junctions where only ramps
+ * and freeways meet, and stops at the first surface street. Returns the indices of these edges.
+ */
+function gradeSeparatedEdges(edges: readonly RawEdge[]): Set<number> {
+  const gradeSeparated = new Set<number>();
+  const freewaySide = new Set<string>();
+  const surfaceNode = new Set<string>();
+  for (const raw of edges) {
+    if (raw.gradeSeparated === true || raw.kind === "ramp") continue;
+    surfaceNode.add(raw.a);
+    surfaceNode.add(raw.b);
+  }
+  edges.forEach((raw, i) => {
+    if (raw.gradeSeparated !== true) return;
+    gradeSeparated.add(i);
+    freewaySide.add(raw.a);
+    freewaySide.add(raw.b);
+  });
+  for (let changed = true; changed; ) {
+    changed = false;
+    edges.forEach((raw, i) => {
+      if (raw.kind !== "ramp" || gradeSeparated.has(i)) return;
+      if (!freewaySide.has(raw.a) && !freewaySide.has(raw.b)) return;
+      gradeSeparated.add(i);
+      changed = true;
+      if (!surfaceNode.has(raw.a)) freewaySide.add(raw.a);
+      if (!surfaceNode.has(raw.b)) freewaySide.add(raw.b);
+    });
+  }
+  return gradeSeparated;
+}
+
+/** What traffic signals read of the road graph (traffic-signals.ts). Every RoadGraph is one. */
+export interface SignalGraph {
+  nodes: ReadonlyArray<{ readonly id: string }>;
+  edges: ReadonlyArray<Pick<RoadEdgeInfo, "id" | "a" | "b" | "center" | "laneCount" | "drivable">>;
+}
+
+/**
+ * The streets that end at one of `junctions`, each as buildRoadGraph has it but without its lane
+ * and sidewalk paths. A game that needs the graph for its signals only (waterfront/intersections.mjs)
+ * gets them in a twentieth of the time.
+ */
+export function buildSignalGraph(file: RoadsFile, junctions: ReadonlySet<string>): SignalGraph {
+  const nodes: { id: string }[] = [];
+  const nodeIndex = new Map<string, number>();
+  for (const { id } of file.nodes) {
+    if (!nodeIndex.has(id)) nodeIndex.set(id, nodes.push({ id }) - 1);
+  }
+  const streets = file.edges.filter((e) => nodeIndex.has(e.a) && nodeIndex.has(e.b) && e.points.length >= 2);
+  const elevated = gradeSeparatedEdges(streets);
+  const edges: SignalGraph["edges"][number][] = [];
+  streets.forEach((raw, i) => {
+    if (!junctions.has(raw.a) && !junctions.has(raw.b)) return;
+    const { widthM, laneCount } = laneLayout(raw);
+    edges.push({
+      id: raw.id,
+      a: nodeIndex.get(raw.a)!,
+      b: nodeIndex.get(raw.b)!,
+      center: centreline(raw),
+      laneCount,
+      drivable: isDrivable(raw, widthM, elevated.has(i)),
+    });
+  });
+  return { nodes, edges };
+}
+
 export function buildRoadGraph(file: RoadsFile, blocked: BuildingQuery | null = null): RoadGraph {
   const rawNodes = [...file.nodes].sort((p, q) => (p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
   const nodeIndex = new Map<string, number>();
@@ -688,17 +781,7 @@ export function buildRoadGraph(file: RoadsFile, blocked: BuildingQuery | null = 
     laneCount: [number, number];
     laneWidthM: number;
   }
-  const protos: Proto[] = rawEdges.map((raw) => {
-    const { xs, zs } = dedupe(raw.points as ReadonlyArray<readonly number[]>);
-    const center = makePath(xs, zs);
-    const d = KIND_DEFAULTS[raw.kind] ?? KIND_DEFAULTS.other!;
-    const lanes = Math.max(1, Math.round(raw.lanes));
-    const widthM = raw.widthM !== undefined && raw.widthM > 0 ? raw.widthM : lanes * d.laneM + d.extraM;
-    const perDir = Math.max(1, Math.floor(lanes / 2));
-    const laneCount: [number, number] = raw.oneway ? [lanes, 0] : [perDir, perDir];
-    const laneWidthM = Math.min(MAX_LANE_WIDTH_M, widthM / (raw.oneway ? lanes : 2 * perDir));
-    return { raw, center, widthM, laneCount, laneWidthM };
-  });
+  const protos: Proto[] = rawEdges.map((raw) => ({ raw, center: centreline(raw), ...laneLayout(raw) }));
 
   const incident: number[][] = nodes.map(() => []);
   protos.forEach((p, i) => {
@@ -751,38 +834,7 @@ export function buildRoadGraph(file: RoadsFile, blocked: BuildingQuery | null = 
     } else n.radius = 2.5;
   }
 
-  // Freeways have no modelled decks (their points are the ground under the roadway), so surface
-  // traffic never routes onto them: gradeSeparated edges, and the ramps that join one, directly
-  // or through other ramps (a ramp that only leads onto a freeway would otherwise be a dead end
-  // for a robotaxi). The exclusion spreads from ramp to ramp through junctions where only ramps
-  // and freeways meet, and stops at the first surface street.
-  const gradeSeparated = new Set<number>();
-  const freewaySide = new Set<number>();
-  const surfaceNode = new Set<number>();
-  protos.forEach((p) => {
-    if (p.raw.gradeSeparated === true || p.raw.kind === "ramp") return;
-    surfaceNode.add(nodeIndex.get(p.raw.a)!);
-    surfaceNode.add(nodeIndex.get(p.raw.b)!);
-  });
-  protos.forEach((p, i) => {
-    if (p.raw.gradeSeparated !== true) return;
-    gradeSeparated.add(i);
-    freewaySide.add(nodeIndex.get(p.raw.a)!);
-    freewaySide.add(nodeIndex.get(p.raw.b)!);
-  });
-  for (let changed = true; changed; ) {
-    changed = false;
-    protos.forEach((p, i) => {
-      if (p.raw.kind !== "ramp" || gradeSeparated.has(i)) return;
-      const a = nodeIndex.get(p.raw.a)!;
-      const b = nodeIndex.get(p.raw.b)!;
-      if (!freewaySide.has(a) && !freewaySide.has(b)) return;
-      gradeSeparated.add(i);
-      changed = true;
-      if (!surfaceNode.has(a)) freewaySide.add(a);
-      if (!surfaceNode.has(b)) freewaySide.add(b);
-    });
-  }
+  const gradeSeparated = gradeSeparatedEdges(rawEdges);
 
   // Pass 2: lane and sidewalk paths.
   const edges: RoadEdgeInfo[] = protos.map((p, index) => {
@@ -793,7 +845,7 @@ export function buildRoadGraph(file: RoadsFile, blocked: BuildingQuery | null = 
     const pedestrian = raw.pedestrian === true;
     const lanes = Math.max(1, Math.round(raw.lanes));
     const elevated = gradeSeparated.has(index);
-    const drivable = !pedestrian && !elevated && kind !== "alley" && (raw.oneway || lanes >= 2) && p.widthM >= 5;
+    const drivable = isDrivable(raw, p.widthM, elevated);
     const walkable = !elevated && kind !== "freeway" && kind !== "ramp";
     const d = KIND_DEFAULTS[kind] ?? KIND_DEFAULTS.other!;
     const info: RoadEdgeInfo = {

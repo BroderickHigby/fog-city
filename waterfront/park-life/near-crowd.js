@@ -163,7 +163,9 @@ export function createNearCrowd(parent, figures, { max = CROWD_NEAR_MAX, reach =
       const j = e.body ? jointsOf(e.body, e.m.d, e.at) : solvePose(e.m.d, e.pose);
       if (e.m.person) e.m.drawn = { j, at: e.at ?? { x: e.m.person.x, y: e.m.person.y, z: e.m.person.z, heading: e.m.person.heading } };
       const body = !!chosen?.has(e);
-      if (body) { near.draw(e, j); shown.add(e.m); } else figures.person([e.wx, e.wy, e.wz], e.wh, j, e.m.d, e.m.look);
+      if (body) { near.draw(e, j); shown.add(e.m); }
+      // (the figure stands there too until the programs and pictures of a new body are ready)
+      if (!body || near.coming?.(e.m)) figures.person([e.wx, e.wy, e.wz], e.wh, j, e.m.d, e.m.look);
       if (shadows && e.dist < shade && !e.pose.seated && (e.body || !e.pose.ground)) shadows.add(e.wx, e.wy + 0.01, e.wz, e.wh, 0.52, 0.46);
       e.after?.(e, j, body);
     }

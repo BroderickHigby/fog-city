@@ -4,7 +4,9 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { fleetDrawLift, loadedFamily, vehicleFamily, vehicleFamilyFar } from '../family-models.js';
 import { setWarmTarget } from '../load-time/warm.js';
-import { createFieldViews, createGridBody } from './field-game.js';
+import { createLeftOut } from '../air-perf/look-around.js';
+import { phase } from '../air-perf/ready.js';
+import { createFieldViews, createGridBody, createTieredView } from './field-game.js';
 
 const pose = { x: 12, y: 3, z: 4, heading: .4, pitch: .05, roll: .03 };
 const mesh = () => new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial({ name: 'paint' }));
@@ -127,4 +129,55 @@ test('a warming grid upgrade cannot displace a moving car or revive a released o
   assert.equal(scene.children.length, 0);
   assert.equal(compiled.length, 2);
   assert.deepEqual(disposed, compiled);
+});
+
+/** One picture that asks for all that is visible in the scene, and cannot draw the parts for which `late` is true. */
+function picture(scene, late = () => false) {
+  scene.traverseVisible((o) => { if (!o.isMesh) return; phase.leftOut.asked(o); if (late(o)) phase.leftOut.add(o); });
+  phase.leftOut.picture();
+}
+
+test('no car goes away for a moment: a simple body stays, and moves along, until the better one was drawn whole', async (t) => {
+  const before = phase.leftOut; phase.leftOut = createLeftOut(); t.after(() => { phase.leftOut = before; });
+  t.mock.method(GLTFLoader.prototype, 'loadAsync', async () => ({ scene: mesh() }));
+  const scene = new T.Scene(), first = mesh(), better = mesh();
+  let donor = first;
+  const shell = createGridBody(scene, 'sedan', '#fc8221', () => donor);
+  shell.draw(pose);
+  const [old] = scene.children;
+  donor = better; shell.draw(pose);
+  const next = scene.children.find((o) => o !== old);
+  for (let x = 13; x < 17; x++) { picture(scene, (o) => o.parent === next); shell.draw({ ...pose, x }); }
+  assert.ok(old.parent === scene && old.visible && next.visible);
+  assert.deepEqual([old.position.x, next.position.x], [16, 16]);
+  picture(scene); shell.draw(pose);
+  assert.deepEqual(scene.children, [next]);
+
+  // Its own view takes over in the same way.
+  await vehicleFamilyFar('sedan');
+  const field = createFieldViews({ scene: new T.Scene(), rivalView: () => Promise.resolve(view) }), chassis = new T.Group();
+  const view = { root: chassis.add(mesh()), setVisible(v) { chassis.visible = v; }, update(p) { chassis.position.set(p.x, p.y, p.z); } };
+  const entry = { name: 'Moss', model: 'taxi-sedan', paint: '#1d2027' };
+  const all = [{ key: 'race:moss', entry, pose }], frame = () => field.frame(1 / 60, all, { x: 0, z: 0 });
+  frame();
+  const cars = field.root('race:moss').parent, grid = field.root('race:moss');
+  cars.add(chassis);
+  await new Promise((done) => setImmediate(done));
+  frame();
+  assert.equal(field.root('race:moss'), chassis);
+  picture(cars, (o) => o.parent === chassis); picture(cars, (o) => o.parent === chassis);
+  all[0].pose = { ...pose, x: 40 }; frame();
+  assert.ok(grid.parent === cars && grid.visible && grid.position.x === 40);
+  picture(cars); frame();
+  assert.equal(grid.parent, null);
+
+  // And so does each of its three models, the first time that it is shown.
+  const tiered = await createTieredView(cars, 'sedan'), [near, mid] = tiered.body.children;
+  tiered.setVisible(true); tiered.setTier(60);
+  for (let i = 0; i < 3; i++) picture(cars, (o) => o === mid);
+  assert.ok(near.visible && mid.visible);
+  picture(cars);
+  assert.ok(!near.visible && mid.visible);
+  tiered.setTier(5); // (it was there before: at once)
+  assert.ok(near.visible && !mid.visible);
 });

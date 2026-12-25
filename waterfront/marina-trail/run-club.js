@@ -1,5 +1,7 @@
 import * as T from 'three';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
+import { compactCrowdAvatar } from '../../src/render/crowd-avatar-compact.ts';
+import { HAIR_ALPHA_CUT } from '../../src/render/player-body.ts';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RUNNERS } from '../promenade/runners/index.js';
@@ -131,7 +133,11 @@ export function createRunClub(scene,ground,socialSeed,knocks=null) {
       if(!loaded && clock>=attempt){
         loaded=true;attempt=clock+15;
         Promise.all([...new Set(positions.map(p=>p.outfit))].map(async id=>{
-          if(!models.has(id))models.set(id,await loader.loadAsync(RUNNERS.find(r=>r.id===id).url));
+          if(models.has(id))return;
+          const gltf=await loader.loadAsync(RUNNERS.find(r=>r.id===id).url);
+          // (one skin with the walkers' program, as in bikes.js)
+          try{await compactCrowdAvatar(gltf.scene,{alphaTest:HAIR_ALPHA_CUT});}catch{/* keep the authored parts */}
+          models.set(id,gltf);
         })).then(()=>{
           const templates=new Map();
           for(const [i,p] of positions.entries()){

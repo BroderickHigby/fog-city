@@ -3,6 +3,8 @@ import { upright } from '../promenade/tumble.mjs';
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
+import { compactCrowdAvatar } from '../../src/render/crowd-avatar-compact.ts';
+import { HAIR_ALPHA_CUT } from '../../src/render/player-body.ts';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import teal from '../promenade/runners/models/tee-teal.glb?url';
 import orange from '../promenade/runners/models/tee-orange.glb?url';
@@ -216,6 +218,9 @@ export function loadCyclists() {
         if (values.some((v, i) => Math.abs(v - values[i % 4]) > 1e-5))
           tracks.push(new T.QuaternionKeyframeTrack(name + '.quaternion', times, values));
       }
+      // One skin with one program, the walkers' own: hair, face and body as three stopped the picture for 0.3 to 0.6 s at a
+      // race start (Mac, 2026-12-25). The authored parts still work when a file cannot be joined.
+      try { await compactCrowdAvatar(root, { alphaTest: HAIR_ALPHA_CUT }); } catch { /* keep the authored parts */ }
       root.traverse((o) => {
         if (o.isMesh) {
           o.frustumCulled = false;

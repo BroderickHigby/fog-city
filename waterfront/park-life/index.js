@@ -274,6 +274,8 @@ export function createParkLife(scene, ground) {
         figures.person([wx, wy, wz], wh, j, m.d, m.look);
         e.tape = from && (m.tape = figures.tape(m.tape));
       }
+      // (a real body whose programs and pictures are not ready: the figure stands there as well)
+      if (isNear && near.coming(m)) figures.person([wx, wy, wz], wh, j, m.d, m.look);
       const flat = e.pose.ground;
       const tall = m.d.H / 1.72, [pitch, roll] = e.dist < NEAR_FAR_M ? slopeAt(e, wx, wz, wh) : LEVEL;
       if (e.dist < SHADOW_M) shadows.add(wx, e.gy + 0.02, wz, wh, (flat ? 0.75 : 0.55) * tall, (flat ? 1.6 : 0.5) * tall, pitch, roll);

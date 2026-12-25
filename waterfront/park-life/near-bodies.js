@@ -17,6 +17,7 @@ import { headphoneMount, pressHair } from './headphones.js';
 import { lookFor } from './figures.js';
 import { outfitLook } from './outfit-looks.mjs';
 import { hideBones } from '../../src/render/bone-walk.ts';
+import { createStandIns } from '../air-perf/hand-over.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 
 export const NEAR_MAX = 10;
@@ -90,6 +91,7 @@ export function lookLike(m) {
 export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false } = {}) {
   wardrobe ??= discoWardrobe(); dancers ??= discoWardrobe();
   const borrowed = new Map(); // member -> { url, seen }: the outfit worn while the own file loads
+  const standsIn = createStandIns();
   const pool = [];
   const group = new T.Group(); group.name = 'park-life near bodies'; parent.add(group);
   const q = new T.Quaternion(), q2 = new T.Quaternion(), pq = new T.Quaternion(), aq = new T.Quaternion(), aqi = new T.Quaternion();
@@ -359,6 +361,11 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
       cupPlace(at, upward);
       parent.worldToLocal(at);
       return true;
+    },
+    /** Must the instanced figure be drawn as well? The programs and pictures of its new body are not ready then. */
+    coming(member) {
+      const b = pool.find((p) => p.used && p.member === member);
+      return b !== undefined && standsIn(b.anchor);
     },
     headphones(member, out) {
       const b = pool.find(p => p.used && p.member === member);

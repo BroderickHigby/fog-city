@@ -167,4 +167,13 @@ describe("optional surface scans", () => {
     expect(materials.road.onBeforeCompile).toBe(previous);
     expect(close).toHaveBeenCalledTimes(6);
   });
+
+  it("wears a small copy as it is, whatever its size, and still refuses a file of the wrong size", async () => {
+    const decoded: Blob[] = [], copy = new Blob([new Uint8Array([1])]), materials = createSharedMaterials();
+    vi.stubGlobal("createImageBitmap", vi.fn(async (blob: Blob) => { decoded.push(blob); return { width: 512, height: 512, close: vi.fn() }; }));
+    const controller = loadSurfaceTextures(materials, async (path) => (path.includes("asphalt") ? copy : new Uint8Array([1])));
+    active.push(controller);
+    expect(await controller.ready).toEqual({ loaded: ["asphalt"], failed: ["concrete"], disposed: false });
+    expect(decoded.filter((blob) => blob === copy).length, "the texture gate knows the copy by its Blob").toBe(3);
+  });
 });
