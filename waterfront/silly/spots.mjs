@@ -99,6 +99,11 @@ export function createSpots(roads, seed = 1) {
   };
 }
 
+/** How far the silly things stay from every group of people of the parks and sidewalks (40 feet, m). */
+export const FROM_PEOPLE = 12.2;
+/** True when none of `points` is nearer than that to a group; groups: `window.__parkLife.groups`, or null while they load. */
+export const clearOfPeople = (groups, points, r = FROM_PEOPLE) => !groups?.some((g) => points.some((p) => Math.abs(g.x - p.x) < r && Math.abs(g.z - p.z) < r && Math.hypot(g.x - p.x, g.z - p.z) < r));
+
 /** The hot air balloons of the sky: one for each square of `SKY` metres, off its middle, that drifts with the wind. */
 export const SKY = 950;
 export function skyBalloons(x, z, t, seed = 1, r = 2600) {
