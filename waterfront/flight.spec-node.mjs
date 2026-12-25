@@ -54,9 +54,9 @@ test('the player lands a little crooked, one corner first, and drives on; a riva
   assert.ok(Math.abs(rival.bank) < 1 && Math.abs(rival.slide) < 1);
 });
 
-test('the player\'s jump is longer than a rival\'s, and a car that slides off the lip never lands far sideways', () => {
+test('the player\'s car falls a little faster than a rival\'s, never slower, and a car that slides off the lip never lands far sideways', () => {
   const mine = jump(flat, { v: 30 }).landings[0], his = jump(flat, { v: 30, setup: 'rival' }).landings[0];
-  assert.ok(mine.air > his.air * 1.05, `${mine.air.toFixed(2)} s and ${his.air.toFixed(2)} s`);
+  assert.ok(mine.air <= his.air && mine.air > his.air * .9, `${mine.air.toFixed(2)} s and ${his.air.toFixed(2)} s`);
   for (const steer of [-1, 1]) for (const l of jump(flat, { v: 34, steer }).landings) assert.ok(Math.abs(l.slide) < 9, l.slide.toFixed(1) + ' degrees');
   const wild = crooked({ x: 1, z: 2, speed: 50, lateral: 20, yawRate: 2 }, 2);
   assert.ok(Math.abs(wild.slide) <= FLIGHT.slide + 1e-9);

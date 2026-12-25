@@ -2706,7 +2706,7 @@ async function start() {
     );
     if (perf && contacts.length) lastContact = { ...contacts[contacts.length - 1], tick: simTick };
     streetAudio?.contact(before, car, previousSuspension, suspension, contacts, obstacles, streetViewer);
-    const landed = touchdown.tick(car, DT, Boolean(walking.player || suspension.tumble));
+    const landed = touchdown.tick(car, DT, Boolean(walking.player || suspension.tumble), suspension.flight);
     if (landed) race.thump(car, landed, wetness);
     if (
       !promenade &&
@@ -2947,7 +2947,7 @@ async function start() {
     rendered = drivingPose(previousCar, car, previousSprings, suspension, accumulator / DT, vehicleSurface);
     walking.drawn(accumulator / DT);
     touchdown.frame(dt);
-    rendered.suspension = touchdown.press(race.lean(bodyFilter.apply(rendered.car, rendered.suspension, dt), dt));
+    rendered.suspension = touchdown.press(race.lean(bodyFilter.apply(rendered.car, rendered.suspension, dt), dt), race.calm || cameraMode !== 'chase');
     cab.driverDoor.setAlpha(accumulator / DT);
     riding?.view.driverDoor.setAlpha(accumulator / DT);
     if (riding) {

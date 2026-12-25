@@ -13,9 +13,7 @@ const KNOWN = new Set([
   'rollover-slide',
   // on purpose (owner, 2026-12-24: the cars bounced too much, the springs felt light and loose)
   'bounce',
-  // on purpose (owner, the same day: jumps must be more fun): the player's car kicks off the lip and falls a little slower
-  'street-jump-time', 'street-jump-length', 'race-jump-time', 'race-jump-length',
-  // (and his wish the same day for a car that brakes and turns like no real one; race/driving-wishes.spec-node.mjs holds its limits)
+  // on purpose (owner, the same day: his wish for a car that brakes and turns like no real one; race/driving-wishes.spec-node.mjs holds its limits)
   'street-stop', 'street-braked-slide',
 ]);
 

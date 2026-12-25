@@ -1,19 +1,21 @@
 // The car in the air (owner, 2026-12-24: "the car jumping physics need to be redone. It looks like I'm going through
 // some of the asphalt"). The sim flies the car's middle (src/sim/car.ts) and held its nose at the angle of the takeoff:
 // it came down on a falling street with its tail up to a meter in the road. Here the body turns in flight: the nose
-// follows the arc, then lines up with the road where the car will land, a touch high, so all four wheels meet the
-// street. The player's own jumps also get a little more air,
+// follows the arc, then lines up with the road where the car will land, a touch low in front for the player and high for a rival, so all four wheels meet the
+// street. The player's own jumps fall a little faster,
 // and come down a little crooked, one corner first, for the driver to catch (owner, the same day: "it shouldn't land perfectly straight"). Pure: no three.js, no DOM, no clock.
 export const FLIGHT = Object.freeze({
   axle: 1.33, track: .82,
   look: 3, step: .05, // s: how far ahead the landing is looked for, and how finely
   line: .55, // s before the landing that the nose starts to line up with the road
   arc: .6, // the share of the flight path's own angle the nose follows until then
-  flare: .035, // rad: the nose lands this much high
+  flare: .035, // rad: the nose lands this much high (in the player's jumps this much low: the car is heavy in front)
   quick: 7, // 1/s: how fast the body turns to it (faster when the ground is near)
   most: 2.6, slam: 5, // rad/s: by itself, and pushed round by a wheel on the road
-  // The player's jumps (not a hop over a bump: only a flight that will last `from` s): a kick at the lip (m/s, by speed) and a lighter fall.
-  from: .35, pop: .035, popMost: 1.3, hang: .22,
+  // The player's jumps (not a hop over a bump: only a flight that will last `from` s) fall like something heavy: `heavy` more than
+  // the real pull. (Issue 582. Before, a kick at the
+  // lip pushed the car up and it fell a fifth slower than in life.)
+  from: .35, heavy: .06,
   // How crooked the player lands (rad): bank and nose turned aside, the least and the most by chance, more on a long flight (full at
   // `full` s); a car that leaves the lip in a turn goes on turning, `carry` of it, up to `carryMost`.
   bank: [.05, .1], aside: [.035, .08], dip: .03, full: .9, carry: .45, carryMost: .14, slide: .1, calm: 30,
@@ -23,7 +25,7 @@ export const FLIGHT = Object.freeze({
   press: 2.2,
   // A car that came down from a jump under `stay` s ago leaves the road at `again` m/s up at most: it thumps down and drives
   // on. (A landing against a rise threw it up again as off a ramp: 60 ft high on Fillmore St at Geary, 2026-12-25.)
-  stay: .5, again: 1.5,
+  stay: .7, again: .6,
 });
 const G = 9.81;
 const clamp = (v, m) => Math.max(-m, Math.min(m, v));
@@ -75,17 +77,16 @@ function sunk(car, ground, pitch, roll) {
 export function fly(car, before, air, ground, dt, player, landed = Infinity) {
   if (!air && player && landed < FLIGHT.stay && car.vy > FLIGHT.again) car = { ...car, vy: FLIGHT.again };
   // (at the lip the road is still an inch or two under the car: that is not its landing)
-  const lands = landing(car, ground, air && air.t > .1 ? FLIGHT.step : .15);
+  const lands = landing(car, ground, air && air.t > .1 ? FLIGHT.step : .15, player ? G * (1 + FLIGHT.heavy) : G);
   let vy = car.vy;
   if (!air) {
     const big = player && lands !== null && lands.t >= FLIGHT.from && landed >= FLIGHT.stay;
-    if (big && car.speed > 0) vy += Math.min(FLIGHT.popMost, FLIGHT.pop * car.speed);
     air = { big, t: 0, pitchRate: 0, rollRate: 0, lasts: lands?.t ?? 1, crook: big ? crooked(car, lands.t) : null };
-  } else if (air.big) vy += FLIGHT.hang * G * dt;
+  } else if (air.big) vy -= FLIGHT.heavy * G * dt;
   const t = lands?.t ?? FLIGHT.look, near = Math.max(0, Math.min(1, 1 - (t - .12) / FLIGHT.line));
   const road = lands ? roadUnder(ground, lands.x, lands.z, car.heading) : null;
   const path = Math.atan2(vy, Math.max(8, Math.abs(car.speed))) * Math.sign(car.speed || 1) * FLIGHT.arc;
-  const wantPitch = (road ? path + (road.pitch + FLIGHT.flare - path) * near : path) + (air.crook?.dip ?? 0) * near, wantRoll = (road ? road.roll * near : 0) + (air.crook?.bank ?? 0);
+  const wantPitch = (road ? path + (road.pitch + (air.big ? -FLIGHT.flare : FLIGHT.flare) - path) * near : path) + (air.crook?.dip ?? 0) * near, wantRoll = (road ? road.roll * near : 0) + (air.crook?.bank ?? 0);
   const quick = Math.max(FLIGHT.quick, 3 / Math.max(.1, t));
   // (a critically damped turn toward it: no snap at the takeoff, none at the touch)
   const toward = (now, rate, want) => clamp(rate + (quick * quick * (want - now) - 2 * quick * rate) * dt, FLIGHT.most);
@@ -108,5 +109,5 @@ export function fly(car, before, air, ground, dt, player, landed = Infinity) {
     next.heading = Math.atan2(Math.sin(car.heading + by), Math.cos(car.heading + by));
     next.speed = sign * v * Math.cos(want); next.lateral = sign * v * Math.sin(want); next.yawRate = 0;
   }
-  return { car: next, air: { ...air, t: air.t + dt, pitchRate, rollRate, deep: Math.max(0, deep) } };
+  return { car: next, air: { ...air, t: air.t + dt, left: t, pitchRate, rollRate, deep: Math.max(0, deep) } };
 }

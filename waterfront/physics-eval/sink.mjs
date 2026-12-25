@@ -11,14 +11,16 @@ import { sampleGround, makeCar } from '../../src/sim/car.ts';
 import { meshGroundHeight } from '../../src/sim/world.ts';
 
 /** Draws a car state as vehicle.js does: its tire bottoms' and underside's heights over the road, m. */
-export function createDrawn(world) {
+/** `touch`: the body's own motion in a jump (touchdown.mjs), as the game draws the player's car. */
+export function createDrawn(world, touch = null) {
   const chassis = new T.Object3D(), body = new T.Object3D(), filter = createBodyFilter(), v = new T.Vector3();
   chassis.add(body);
   const surface = { deckAt: () => null, drawLift: () => 0, ground: (x, z) => meshGroundHeight(world, x, z), plane: (c) => sampleGround(world, c.x, c.z, c.heading, c.y) };
   const over = (x, y, z) => { v.set(x, y, z).applyMatrix4(body.matrixWorld); return v.y - meshGroundHeight(world, v.x, v.z); };
   return (before, car, s0, s1, dt = DT) => {
     const r = drivingPose(before, car, s0, s1, 1, surface);
-    const pose = placeVehicle(chassis, body, r.car, filter.apply(r.car, r.suspension, dt), surface);
+    touch?.tick(car, dt, Boolean(s1.tumble), s1.flight); touch?.frame(dt);
+    const drawn = filter.apply(r.car, r.suspension, dt), springs = touch ? touch.press(drawn) : drawn, pose = placeVehicle(chassis, body, r.car, springs, surface);
     body.updateMatrix(); chassis.updateMatrixWorld(true);
     const wheels = wheelOffsets.map(([x, z], i) => {
       const arch = v.set(x, 0, z).applyMatrix4(body.matrix).y;
@@ -26,14 +28,14 @@ export function createDrawn(world) {
     });
     const floor = FLOOR.map(([x, z, h]) => over(x, h, z));
     const up = v.set(0, 1, 0).transformDirection(body.matrixWorld);
-    return { wheels, floor, pitch: Math.asin(-new T.Vector3(0, 0, 1).transformDirection(body.matrixWorld).y), up: up.y };
+    return { wheels, floor, pitch: Math.asin(-new T.Vector3(0, 0, 1).transformDirection(body.matrixWorld).y), up: up.y, springs };
   };
 }
 
 /** One straight run: the car set off at `v` m/s from (x, z, heading), rolling at `throttle`. */
-export function sinkRun(world, { x, z, heading, v, seconds = 6, setup = 'street', throttle = .4, trace = null }) {
+export function sinkRun(world, { x, z, heading, v, seconds = 6, setup = 'street', throttle = .4, trace = null, touch = null }) {
   const rig = createRig({ setup, world, car: { ...makeCar(x, z, heading, meshGroundHeight(world, x, z)), speed: v } });
-  const draw = createDrawn(world);
+  const draw = createDrawn(world, touch);
   const out = { wheels: 0, floor: 0, air: 0, longest: 0, landing: 0, jerk: 0, tumbled: false };
   let air = 0, last = null;
   for (let i = 0; i < seconds * HZ; i++) {

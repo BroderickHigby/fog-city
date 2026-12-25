@@ -53,23 +53,24 @@ export const BODY_FILTER = Object.freeze({
   firm: .06, // m: the spring doubles its rate at this distance, so a big step does not leave the wheels behind
   // Dive, squat and roll (per s, driving and under 1 m/s): the body leans as the driver brakes or turns, not after.
   tilt: 16, crawl: 16,
+  leave: 8, // per s: how fast a flying body gives up what the road had pressed into its springs
 });
 // A body on the road never leaves its wheels: past the travel the arches allow (wheelTravel) they would be drawn in the
 // asphalt or over it. Before, the body's own lag on a sharp crest or at a landing put them up to 3 ft under the road.
 const TRAVEL = Object.freeze({ low: .1, high: .11 });
 /** The share (0 to 1) of the body's own motion, away from the plane its wheels stand on, that the travel allows. */
-function within(wheels, rest, pose) {
+export function within(wheels, rest, pose, slack = 0) {
   let share = 1;
   for (let i = 0; i < 4; i++) {
     const [right, rear] = wheelOffsets[i], at = (p) => p.offset + right * p.roll - rear * p.pitch;
     const flat = at(rest) - wheels[i], off = at(pose) - at(rest);
-    if (off < 0 && flat + off < -TRAVEL.low) share = Math.min(share, Math.max(0, (flat + TRAVEL.low) / -off));
-    if (off > 0 && flat + off > TRAVEL.high) share = Math.min(share, Math.max(0, (TRAVEL.high - flat) / off));
+    if (off < 0 && flat + off < -TRAVEL.low - slack) share = Math.min(share, Math.max(0, (flat + TRAVEL.low + slack) / -off));
+    if (off > 0 && flat + off > TRAVEL.high + slack) share = Math.min(share, Math.max(0, (TRAVEL.high + slack - flat) / off));
   }
   return share;
 }
 export function createBodyFilter() {
-  let height, rise, last, pitch, bank;
+  let height, rise, last, pitch, bank, gap = 0, noseGap = 0, bankGap = 0; // (the gaps: the drawn body over the car's own place)
   const toward = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
   return {
     reset() { height = undefined; },
@@ -78,6 +79,14 @@ export function createBodyFilter() {
       const p = car.pitch + suspension.pitch;
       const b = suspension.roll - car.roll;
       // (a crash's roll is the body itself, not a road seam: shown as it is, and the filter starts from it after)
+      if (car.grounded === false && height !== undefined && Math.abs(y - height) <= 1.5 && !suspension.tumble) {
+        // In the air the body flies on from where it stood over its wheels, and they drop away under it. (It took the height of
+        // the unloaded springs at once: a hop of 4 to 5 inches in one frame at every edge.)
+        const gone = Math.exp(-BODY_FILTER.leave * dt);
+        gap *= gone; height = car.y + gap; last = y; rise = car.vy ?? 0;
+        pitch = car.pitch + (noseGap *= gone); bank = -car.roll + (bankGap *= gone);
+        return { ...suspension, offset: gap, pitch: noseGap, roll: bankGap };
+      }
       if (height === undefined || car.grounded === false || Math.abs(y - height) > 1.5 || suspension.tumble) {
         height = last = y; rise = car.vy ?? 0; pitch = p; bank = b;
       }
@@ -101,6 +110,7 @@ export function createBodyFilter() {
           rise = target + (rise - target) * share;
         }
       }
+      gap = drawn.offset; noseGap = drawn.pitch; bankGap = drawn.roll;
       return { ...suspension, ...drawn };
     },
   };
