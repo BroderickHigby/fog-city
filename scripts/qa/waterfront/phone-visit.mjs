@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A phone's visit to the small race at race/ (waterfront/build.mjs --small-race):
 //   node scripts/qa/waterfront/phone-visit.mjs <site url> <out dir> [chromium|chrome|webkit]
-// It opens race/ as an iPhone held sideways, taps Race and drives, and fails on anything that a visitor would notice: no loading
+// It opens race/ as an iPhone held sideways, taps Race, holds Gas and drives, and fails on anything that a visitor would notice: no loading
 // picture, the failure screen, a page error, a missing file, a car that does not move, a race without a song. The race is a test
 // page for now: search engines must be told to leave it out, and the site's bare address must keep a phone in the city.
 // (Firefox cannot pretend to be a phone.)
@@ -31,6 +31,9 @@ const LISTEN = () => {
 const SONG = () => Math.max(0, ...[...window.__players].map((it) => (it.paused ? 0 : it.currentTime)));
 /** What the players say about themselves, for the report of a song that stands still. */
 const PLAYERS = () => JSON.stringify([...window.__players].map((it) => ({ at: +it.currentTime.toFixed(2), paused: it.paused, ready: it.readyState, network: it.networkState, held: it.buffered.length ? +it.buffered.end(it.buffered.length - 1).toFixed(1) : 0, error: it.error?.message ?? null })));
+
+/** The middle of Gas, or null where the car gives gas by itself (a visit to the live site may still find the version before the pedals). */
+const GAS = () => { const it = document.querySelector('#hands circle[data-pedal="gas"]')?.getBoundingClientRect(); return it?.width ? { x: it.x + it.width / 2, y: it.y + it.height / 2 } : null; };
 
 /** An answer of the page within a minute. (A page whose process hangs never gives one, and the visit would wait until the job ends.) */
 class NoAnswer extends Error {}
@@ -69,6 +72,8 @@ export async function phoneVisit({ site, browser, devices, shot = null, log = ()
     assert.ok(bars.every((it, i) => !i || it >= bars[i - 1]) && bars.at(-1) > 0, `The loading bar did not grow: ${bars.join(' ')}`);
     log(`title after ${title.elapsedMs / 1000} s; taps Race`);
     await page.locator('#go').tap();
+    await until('The start line', raceMs, (s) => s.screen === 'race');
+    const gas = await answer(page.evaluate(GAS)); if (gas) { await page.mouse.move(gas.x, gas.y); await page.mouse.down(); } // (a thumb that stays there; tap() lifts it at once)
     const drives = await until('The race', raceMs, (s) => s.screen === 'race' && s.mph >= 20);
     log(`drives at ${drives.mph} mph after ${drives.elapsedMs / 1000} s`);
     const from = await answer(page.evaluate(SONG)); let at = from;

@@ -6,13 +6,13 @@ import { PAT } from './materials.js';
 import { rgb, tone, hash } from './mesher.js';
 import {
   CENTRE, ROAD_LIFT, KERB_WIDTH, HYDE_KERB_U, LEAVENWORTH_KERB_U, BLOCK_U0, BLOCK_U1, STAIR_NORTH, STAIR_SOUTH, MONTCLAIR, MONTCLAIR_STAIR_GAP,
-  fromUV, halfWidthAt, northEdge, southEdge, bedSpan, bedLift, montclairSpan, montclairA, montclairB,
+  fromUV, halfWidthAt, northEdge, southEdge, bedSpan, bedLift, montclairSpan, montclairA, montclairB, BOLLARDS, BOLLARD_R, END_WALLS,
 } from './site.mjs';
 import { runSteps } from '../air-perf/steps.mjs';
 
 export const COL = Object.freeze({
   paver: [0.31, 0.078, 0.055], concrete: rgb('#b7b2a7'), concreteDark: rgb('#9c978c'), tread: rgb('#bdb8ad'),
-  mulch: [0.13, 0.22, 0.08], hedge: rgb('#4f7d36'), hedgeTop: rgb('#6a973f'), asphalt: rgb('#4a4b4d'), rail: rgb('#17191b'),
+  mulch: [0.13, 0.22, 0.08], hedge: rgb('#4a6f36'), hedgeTop: rgb('#64893f'), asphalt: rgb('#4a4b4d'), rail: rgb('#17191b'), post: rgb('#23382f'), band: rgb('#d9d4c4'),
   ivy: rgb('#3f5f2e'), walk: [0.31, 0.078, 0.055],
 });
 
@@ -119,40 +119,55 @@ export function hedge(m, { P }, line, width, height, col = COL.hedge) {
   });
 }
 
-/** The hedges: inside the kerb along both roadway edges, and along the stairways, wherever the bed has room. */
-function hedges(m, frame) {
+/**
+ * The hedges: inside the kerb along both roadway edges, and along the stairways, wherever the bed has room.
+ * [{ line: [{u, v, lift}], width, height }]
+ */
+export function hedgeRuns() {
+  const out = [];
   for (const side of [1, -1]) {
     let run = [];
-    const flush = () => { if (run.length > 2) hedge(m, frame, run, 0.5, 0.55); run = []; };
+    const flush = (width, height) => { if (run.length > 2) out.push({ line: run, width, height }); run = []; };
     for (const p of CENTRE) {
-      if (p.u < BLOCK_U0 + 0.6 || p.u > BLOCK_U1 - 0.4) { flush(); continue; }
-      const d = side * (halfWidthAt(p.s) + KERB_WIDTH + 0.33), u = p.u - p.dv * d, v = p.v + p.du * d;
+      if (p.u < BLOCK_U0 + 0.6 || p.u > BLOCK_U1 - 0.4) { flush(0.5, 0.55); continue; }
+      const d = side * (halfWidthAt(p.s) + KERB_WIDTH + 0.38), u = p.u - p.dv * d, v = p.v + p.du * d;
       const span = bedSpan(side, u);
       // room for the hedge and at least a hand of bed behind it, and not across the Montclair mouth
       const room = span && v > span[0] + 0.2 && v < span[1] - 0.2 && !(side > 0 && u > MONTCLAIR.road[0] - 0.4 && u < MONTCLAIR.gap[1] && montclairSpan(u) && v > montclairSpan(u)[0] - 0.4);
-      if (!room) { flush(); continue; }
+      if (!room) { flush(0.5, 0.55); continue; }
       if (run.length && Math.hypot(u - run[run.length - 1].u, v - run[run.length - 1].v) < 0.28) continue;
       run.push({ u, v, lift: bedLift(side, u, v) });
     }
-    flush();
+    flush(0.5, 0.55);
     // along the stairway
     const v = side > 0 ? STAIR_NORTH[0] - 0.12 - 0.26 : STAIR_SOUTH[1] + 0.12 + 0.26;
     for (let u = BLOCK_U0 + 0.4; u < BLOCK_U1 - 0.4; u += 1.5) {
       const span = bedSpan(side, u), wide = span && span[1] - span[0] > 2.3 && !(side > 0 && u > MONTCLAIR_STAIR_GAP[0] - 3.5 && u < MONTCLAIR_STAIR_GAP[1] + 1);
-      if (!wide) { flush2(); continue; }
+      if (!wide) { flush(0.46, 0.62); continue; }
       run.push({ u, v, lift: bedLift(side, u, v) });
     }
-    flush2();
-    function flush2() { if (run.length > 2) hedge(m, frame, run, 0.46, 0.62); run = []; }
+    flush(0.46, 0.62);
   }
+  return out;
+}
+
+const TREAD = 0.5;
+const railV = (side) => (side > 0 ? STAIR_NORTH[0] + 0.07 : STAIR_SOUTH[1] - 0.07);
+const treadCount = Math.floor((BLOCK_U1 - BLOCK_U0) / TREAD);
+/** Does tread k carry a post of the handrail? */
+const railAt = (side, k) => k % 4 === 0 && !(side > 0 && BLOCK_U0 + (k + 1) * TREAD > MONTCLAIR_STAIR_GAP[0] && BLOCK_U0 + k * TREAD < MONTCLAIR_STAIR_GAP[1]);
+/** The posts of the two handrails: [{u, v}]. */
+export function railPosts() {
+  const out = [];
+  for (const side of [1, -1]) for (let k = 0; k < treadCount; k++) if (railAt(side, k)) out.push({ u: BLOCK_U0 + (k + 0.5) * TREAD, v: railV(side) });
+  return out;
 }
 
 /** The stairways: 50 cm treads down the hill (about 250 a side, as on the real street), skirts, and a handrail. */
 function stairs(m, { P }) {
-  const T = 0.5;
+  const T = TREAD;
   for (const [side, [a, b]] of [[1, STAIR_NORTH], [-1, STAIR_SOUTH]]) {
-    const railV = side > 0 ? a + 0.07 : b - 0.07;
-    const n = Math.floor((BLOCK_U1 - BLOCK_U0) / T);
+    const rv = railV(side), n = treadCount;
     let rail = [];
     const flushRail = () => {
       for (let i = 0; i + 1 < rail.length; i++) {
@@ -178,7 +193,7 @@ function stairs(m, { P }) {
       m.stone.quadFacing([A0[0], A0[1] - drop - 0.02, A0[2]], [B0[0], B0[1] - drop - 0.02, B0[2]], B0, A0, tone(COL.concreteDark, 0.92), [fromUV(1, 0)[0] - fromUV(0, 0)[0], 0, fromUV(1, 0)[1] - fromUV(0, 0)[1]], PAT.concrete);
       // skirts on both sides
       for (const [q0, q1, dir] of [[p00, A0, -1], [p01, B0, 1]]) m.stone.quadFacing([q0[0], q0[1] - 0.45, q0[2]], [q1[0], q1[1] - 0.45, q1[2]], q1, q0, COL.concreteDark, [NORTHX * dir, 0, NORTHZ * dir], PAT.concrete);
-      if (k % 4 === 0) rail.push(P(u0 + T / 2, railV, lift + (P(u1, railV, lift)[1] - P(u0 + T / 2, railV, lift)[1])));
+      if (railAt(side, k)) rail.push(P(u0 + T / 2, rv, lift + (P(u1, rv, lift)[1] - P(u0 + T / 2, rv, lift)[1])));
     }
     flushRail();
   }
@@ -270,6 +285,29 @@ function margins(m, { P }, frontLine) {
   }
 }
 
+/** The posts that keep cars off the walks at the two ends, and the brick walls at the gardens' open ends. */
+function closures(m, { P }) {
+  const r = BOLLARD_R;
+  for (const [u, v] of BOLLARDS) {
+    const [x, y, z] = P(u, v, 0.15);
+    m.metal.lathe(x, z, [[r * 1.35, y], [r * 1.35, y + 0.07], [r, y + 0.13], [r, y + 0.78]], COL.post, 12);
+    m.metal.lathe(x, z, [[r * 1.02, y + 0.62], [r * 1.02, y + 0.7]], COL.band, 12);
+    m.metal.lathe(x, z, [[r, y + 0.78], [r * 1.2, y + 0.81], [r * 1.2, y + 0.85], [r * 0.85, y + 0.92], [r * 0.3, y + 0.95]], COL.post, 12);
+  }
+  for (const [[u0, v0], [u1, v1]] of END_WALLS) {
+    const l = Math.hypot(u1 - u0, v1 - v0), n = Math.ceil(l / 1.2), nu = -(v1 - v0) / l * 0.14, nv = (u1 - u0) / l * 0.14;
+    let prev = null;
+    for (let i = 0; i <= n; i++) {
+      const u = u0 + (u1 - u0) * i / n, v = v0 + (v1 - v0) * i / n;
+      const cur = [[1, -0.3], [1, 1.25], [-1, 1.25], [-1, -0.3]].map(([k, h]) => P(u + nu * k, v + nv * k, h));
+      if (prev) [[0, 1, 1], [3, 2, -1]].forEach(([a, b, k]) => { const o = fromUVd(nu * k, nv * k); m.wall.quadFacing(prev[a], cur[a], cur[b], prev[b], rgb('#8a4f3d'), [o[0], 0, o[1]], PAT.brick); });
+      if (prev) m.stone.quadFacing(prev[1], cur[1], cur[2], prev[2], tone(COL.concrete, 1.05), [0, 1, 0], PAT.concrete);
+      if (i === 0 || i === n) { const o = fromUVd(i ? u1 - u0 : u0 - u1, i ? v1 - v0 : v0 - v1); m.wall.quadFacing(...cur, rgb('#8a4f3d'), [o[0], 0, o[1]], PAT.brick); }
+      prev = cur;
+    }
+  }
+}
+
 /** Build the street into the meshers m = { paving, stone, planting, metal }. */
 export function* streetSteps(m, ground, { frontLine = null } = {}) {
   const frame = makeFrame(ground);
@@ -279,13 +317,15 @@ export function* streetSteps(m, ground, { frontLine = null } = {}) {
   yield;
   beds(m, frame);
   yield;
-  hedges(m, frame);
+  for (const h of hedgeRuns()) hedge(m, frame, h.line, h.width, h.height);
   yield;
   stairs(m, frame);
   yield;
   montclair(m, frame);
   yield;
   margins(m, frame, frontLine);
+  yield;
+  closures(m, frame);
   return frame;
 }
 /** buildStreet, all its steps at once. */
