@@ -18,3 +18,9 @@ the park. The sidewalks along the drives dress the game's raised strips (concret
 kerb, gutter grime, kerb ramps, a turf verge down to the lawn). The trees at the canopy samples are the game's
 eucalyptus, cypress, pine and broadleaf models, with companion trees in the dense groves (`grove-infill.json`).
 Reference photographs: `ai-output/fog-city-asset-pass-claude-2026-11-27/work/ggp-ground/SOURCES.md`.
+
+## Holes for buildings that are not drawn
+
+The pictures' alpha also cuts out building footprints. `fill-holes.py` fills the small holes that no
+building in the street tiles covers (about 50 in the park), so no bare square shows in a lawn. Run it
+again after a picture is replaced.
