@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { openingRigFiles } from '../load-time/opening-rigs.mjs';
+import { usedAt } from '../load-time/used-at.mjs';
 import { createNearBodies, outfitOf, parkPrint } from '../park-life/near-bodies.js';
 import { lookFor } from '../park-life/figures.js';
 import { bodyDims, solvePose } from '../park-life/rig.mjs';
@@ -84,7 +84,7 @@ export function visitors(root,ground,low, startEye) {
     const ahead=walks.map(([a,b],i)=>({
       m:cast[i], dist:Math.hypot(X+(a[0]+b[0])/2-x,Z+(a[1]+b[1])/2-z),
     })).filter((e,i)=>e.dist<20 && !(low && i%3===2)).sort((a,b)=>a.dist-b.dist).slice(0,2);
-    for(const e of ahead) openingRigFiles.add(outfitOf(e.m));
+    for(const e of ahead) usedAt([outfitOf(e.m)],e.dist,{light:true});
     near.choose(ahead);
   }
   let last=0;

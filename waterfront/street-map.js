@@ -135,9 +135,10 @@ export function createStreetMap({ world, roads, boundary, districts }, { now = (
   }
   /** (in the words people here use: the city's own "Financial District/South Beach" is wider than the map card) */
   const placeAt = (car) => localName(districtAt(car)) ?? 'San Francisco';
-  /** The world's tiles changed (the full world after a start-area world: load-time/start-area.mjs). */
-  function refresh() {
-    atlas = new MapAtlas({ tiles: world.tiles, roads, boundary, districts });
+  /** The world's tiles changed (the full world after a start-area world: load-time/start-area.mjs). In steps (air-perf/steps.mjs):
+   *  the map goes on with the old atlas until the new one is whole. */
+  function* refresh() {
+    atlas = yield* MapAtlas.inSteps({ tiles: world.tiles, roads, boundary, districts });
     cached = null;
     job = null; // (a repaint under way was of the old atlas)
   }

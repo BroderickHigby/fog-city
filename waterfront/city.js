@@ -94,7 +94,7 @@ import { wharfPlanePrototype, planeSprayTexture } from './pier45/skystar-planes.
 import { StreetDetailLayer } from '../src/render/street-detail.ts';
 import { setArmLettering } from '../src/render/street-furniture.ts';
 import { magnoliaPrototype, magnoliaSprayTexture } from './soma-streets/magnolia.js';
-import { installStreetCrowns } from './street-canopy/tree-crowns.js';
+import { installStreetCrowns, nearestTrees } from './street-canopy/tree-crowns.js';
 import { FoliageLayer } from '../src/render/foliage.ts';
 import { passCullFor } from '../src/render/pass-cull.ts';
 import landmarksDoc from '../content/landmarks.json';
@@ -117,6 +117,7 @@ import { createTileLoader } from '../src/render/gltf-loader.ts';
 import { loadPalmModels } from '../src/render/palm-models.ts';
 import { createNightMaterials } from '../src/render/props.ts';
 import { waitForSurfaceMaps } from './air-perf/texture-gate.js';
+import { takeOver, whenDrawn } from './air-perf/hand-over.js';
 import { handheldStreetMaps } from './device-profile.mjs';
 import { loadSurfaceTextures } from '../src/render/surface-textures.ts';
 import { loadFacadeTextures } from '../src/render/facade-textures.ts';
@@ -152,14 +153,17 @@ import { dressBasilica } from './city/dolores-basilica.mjs';
 import { dressCathedral } from './city/grace-cathedral.mjs';
 import { RINCON_RESTAURANTS, addRinconRestaurants } from './bay-bridge/rincon-restaurants.js';
 import { ferryArrival, loadFerryPreview } from './south-waterfront/ferry-arrival.js';
+import { placeLandmark } from '../src/render/landmarks.ts';
 import { splitLandmarks, takeNearbyLandmarks } from './city/landmarks.js';
+import { createFirstLandmarks } from './city/first-landmarks.js';
 import { createCityAir } from './city-air/index.js';
 import { createStreetLife } from './street-life/index.js';
 import { parkedLevel } from './parked-share.mjs';
 import { createFarCity } from './far-city/index.js';
 
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
-import { deferStartAssets } from './load-time/index.js';
+import { deferStartAssets, nearStreetAlone, nearStreetIn, smallPicture, smallWallsFirst } from './load-time/index.js';
+import { FIRST_M } from './load-time/near-first.mjs';
 export { CITY_ASSET_ROOT };
 const WORLD = 'sf';
 const TILE_DIR = `tiles/${WORLD}/`;
@@ -170,7 +174,7 @@ export const TILE_RADIUS_M = 700;
 /** Tiles this close to the spawn load before createCity resolves. */
 const STARTUP_RADIUS_M = 320;
 /** A start waits for the full tiles this close and the far cells within FAR_READY_M (settledNear). */
-export const READY_RADIUS_M = 450;
+export const READY_RADIUS_M = FIRST_M;
 export const FAR_READY_M = 1500;
 const LATER_LANDMARKS_WAIT_MS = 20000;
 const TILE_HYSTERESIS_M = 180;
@@ -178,11 +182,16 @@ const TILE_HYSTERESIS_M = 180;
 export { farBudgetFor };
 /** createCity waits at most this long for the spawn tiles and spawn landmarks. */
 const STARTUP_TIMEOUT_MS = 20000;
-/** Per-frame tile build budget once driving. */
-const BUILD_BUDGET_MS = 3;
+/** Per-frame build budgets once driving: the tiles, and the street detail (signs, junction paint, mast arms, trees). */
+const BUILD_BUDGET_MS = 3, DETAIL_BUDGET_MS = 2;
 const SETTLE_BUILD_BUDGET_MS = 40;
 /** The same while a place is chosen on the open map: its streets are built ahead (expect). */
 const EXPECT_BUILD_BUDGET_MS = 10;
+/** The budget of this frame (air-perf/ready.js): wide while the game waits for the city, and in play the same share of a slow frame. */
+const buildMs = (drivingMs) => {
+  const airPhase = globalThis.__fcAirPhase;
+  return airPhase?.settling ? SETTLE_BUILD_BUDGET_MS * (airPhase.scale ?? 1) : drivingMs * (airPhase?.stretch ?? 1);
+};
 /** Streaming looks ahead of the car by up to this far (a position's leadMax raises it, as flight does). */
 const LEAD_MAX_M = 70;
 const COLLIDER_KEEP_M = TILE_RADIUS_M + 900;
@@ -205,9 +214,9 @@ function setShadows(root) {
  * after: a promise; the larger files the city first needs when it is built (the signal poles, the Ferry Building
  * preview) are asked for once it resolves, so they do not share the line with the files the world waits for
  * (load-time/after-downloads.mjs). handheld: a phone or tablet at Low (load-time/quality.js) gets small street
- * and wall pictures.
+ * and wall pictures. sendLayer(texture): puts a layer of the walls' full pictures on the graphics chip, one a frame.
  */
-export function loadCityAppearance({ heightFog = false, streetDetail = true, ferryStart = false, handheld = false, after = null } = {}) {
+export function loadCityAppearance({ heightFog = false, streetDetail = true, ferryStart = false, handheld = false, after = null, sendLayer = null } = {}) {
   const later = load => after ? Promise.resolve(after).then(load) : load();
   setGpuMaterialsEnabled(false);
   const assets = looseAssets(CITY_ASSET_ROOT);
@@ -218,7 +227,8 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true, fer
   // Tar, repaving, oil and grit on the asphalt; not at Low (phones). ?roadWear=0 shows the plain road.
   const materials = createCityMaterials({ heightFog, streetWear: !low && query.get('roadWear') !== '0', agedRoads: query.get('roadAge') !== '0', wallLight: !low && query.get('wallLight') !== '0' });
   const crosswalkFinish = createThirdCrosswalkFinish();
-  const bytes = path => assets.bytes(path);
+  // (a small copy stands in for some pictures until the whole file is here: load-time/small-pictures.mjs)
+  const bytes = path => smallPicture(path, () => assets.bytes(path)) ?? assets.bytes(path);
   const shared = materials.shared;
   // Install these patches before the scans and atlas wrap the same shared shaders.
   installNearCover(shared.ground);
@@ -229,7 +239,7 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true, fer
   const tier = handheld ? 'low' : 'high', anisotropy = handheld ? 2 : 8;
   const surfaces = loadSurfaceTextures(shared, bytes, { anisotropy, tier, maps: handheld ? handheldStreetMaps(query) : 'all', waitForMaps: waitForSurfaceMaps, onAsphaltAlbedo: crosswalkFinish.setScan });
   // (?wallPictures=0 leaves the painted walls: one build shows what the pictures of the walls cost a device)
-  const facadeKit = loadFacadeTextures(shared, bytes, { anisotropy, tier: query.get('wallPictures') === '0' ? 'none' : tier });
+  const facadeKit = loadFacadeTextures(shared, bytes, { anisotropy, tier: query.get('wallPictures') === '0' ? 'none' : tier, sendLayer: smallWallsFirst() ? sendLayer : null });
   void facadeKit.ready.then(r => { if (r.error) console.warn('[city] facade kit', r.error); });
   const windowAtlas = loadWindowAtlas(shared, bytes, { anisotropy: 8, tier: low ? 'low' : 'high' });
   const loader = createTileLoader();
@@ -297,7 +307,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   const cover = createGroundCover({ roads: options.roads, cells: options.buildingCells });
   const foliage = options.streetJson ? new FoliageLayer('near', wharfPlanePrototype, planeSprayTexture(), {prototype:magnoliaPrototype, map:magnoliaSprayTexture()}) : null;
   // Street-tree crowns: generated at once, then the tree models (public/models/vegetation) when they arrive.
-  if(foliage) void installStreetCrowns(foliage, CITY_ASSET_ROOT, { cards: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low' });
+  if(foliage) void installStreetCrowns(foliage, CITY_ASSET_ROOT, { cards: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low',
+    nearest: options.streetJson('street-trees.json').then((table) => nearestTrees(table, spawn)) });
   // View culling at each screen render (src/render/pass-cull.ts): street detail and trees per instance and
   // per pass, and the whole scene's sub-pixel meshes and shadows that cannot reach the view.
   const passCull = scene.isScene ? passCullFor(scene, { detail: true }) : null;
@@ -313,6 +324,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     customShopIds:new Set(["sf-ae62b91fc41c","sf-424e4dcb1f47",...photoShopIds,hillstoneShop,cafeId,boulevardRegistration,anglerRegistration,...BUSINESS_SHOPS,...haslettShopIds,...clubShopIds,"sf-ecae05beb27c","sf-08131d3fc07f","sf-34ec7502007b","sf-5dac04633f60","sf-1b5705ef3b24","sf-f1917c7fe94d","sf-f0731b08ff54"]),
     colliders:terrain.map,
     passCull:passCull ?? undefined,
+    whenDrawn,
   });
   if(detail){
     root.add(detail.group,foliage.group);
@@ -501,6 +513,33 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   let bayBridge = null;
   const landmarkSets = [];
   const hide = (ids) => streamer.hideBuildings(ids);
+  // What the first picture of a start shows of them (options.landmarksInView; ./city/first-landmarks.js).
+  let viewer = null; // (the camera of the last frame)
+  const firstLandmarks = createFirstLandmarks({
+    sites: [...spawnLandmarks, ...laterLandmarks], inView: options.landmarksInView,
+    load: async (file) => (await loader.loadAsync(CITY_ASSET_ROOT + file)).scene,
+    stand(entry, model, drawn) {
+      if (disposed) return;
+      const at = placeLandmark(entry, terrain.height);
+      model.name = 'landmark-light:' + entry.id;
+      model.position.set(at.x, at.y, at.z); model.rotation.y = at.rotationY; model.scale.setScalar(at.scale);
+      setShadows(model);
+      lights.track(model);
+      lights.setNight(look.night);
+      root.add(model);
+      void takeOver(model, () => { for (const s of landmarkSets) s.fallbacks.retire(entry.id); drawn(); });
+    },
+    drop(model) { lights.untrack(model); model.removeFromParent(); disposeObject(model); },
+  });
+  if (globalThis.__fcAirPhase) globalThis.__fcAirPhase.landmarks = firstLandmarks.shows; // (air-perf/look-around.js isMissed)
+  /** The camera stands at a start: the landmarks that it sees are asked for now, wherever they are. */
+  function lookFrom(camera) {
+    camera?.updateMatrixWorld();
+    const seen = new Set(firstLandmarks.look(camera)), batch = laterLandmarks.filter((site) => seen.has(site));
+    if (!batch.length) return;
+    laterLandmarks.splice(0, Infinity, ...laterLandmarks.filter((site) => !seen.has(site)));
+    void placeLandmarks(batch).catch((err) => { console.warn('[city] landmarks in view', err); for (const { entry } of batch) firstLandmarks.done(entry.id); });
+  }
   hide([...landmarkSources.map(record => record.id),powerhouseId]);
   const fortPoint = attachFortPoint({parent:root,hide,farSources:landmarkSources,onModel:setShadows});
   let disposed = false;
@@ -521,13 +560,14 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     root.add(fallbacks.group);
     const terminal = doc.landmarks.find(l => l.id === 'ferry-building');
     if (terminal) ferry.place(terminal, terrain.height, fallbacks);
+    for (const entry of doc.landmarks) firstLandmarks.light(entry);
     const layer = new LandmarkLayer(doc, registry, terrain.height, hide, (model) => {
-      fallbacks.retire(model.name.slice('landmark:'.length));
+      const id = model.name.slice('landmark:'.length), preview = id === 'ferry-building' && ferry.stage === 'preview';
       if(model.name==='landmark:palace-of-fine-arts') {
         palaceModel=model;weatherPalace(model);
         options.lagoonReflection?.setReflectors([model,palaceGrounds,galleryHall]);
       }
-      if (model.name === 'landmark:ferry-building') ferry.detail(model);
+      if (preview) ferry.dress(model); else if (id === 'ferry-building') ferry.detail(model);
       stabilizeTower(model);
       dressBasilica(model);
       dressCathedral(model, terrain.height);
@@ -538,6 +578,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       setShadows(model);
       lights.track(model);
       lights.setNight(look.night);
+      void takeOver(model, () => { if (disposed) return; if (preview) ferry.detail(model); fallbacks.retire(id); firstLandmarks.done(id); });
     });
     layer.update(minuteOfDay());
     root.add(layer.group);
@@ -575,6 +616,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       base: TILE_BASE,
       load: (url) => loader.loadAsync(url),
       ground: terrain.height,
+      within: () => (nearStreetAlone() ? FAR_READY_M : Infinity), // (the skyline behind them comes once the near street is in)
       budget: farBudget,
       tint: (geo, m, onLattice) => { tintParks(geo, m, parks, onLattice); markParkTerrain(geo, m, onLattice); cover.tintFar(geo, m, onLattice); farCity.tint(geo, m); },
       filterGeometry: (geo, m) => {
@@ -668,6 +710,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     far.refilter((geo, m) => filterLandmarkHulls(geo, m, added));
   };
   const nearNow = () => streamer.radius === TILE_RADIUS_M && streamer.settledWithin(focus.lastX, focus.lastZ, READY_RADIUS_M) && (far?.settledWithin(focus.lastX, focus.lastZ, FAR_READY_M) ?? false);
+  /** What stands on the near tiles: the details of the houses, what stands on the streets, the landmarks in view. */
+  const nearParts = () => ({ houses: streamer.detailsSettled(), street: detail?.settled() ?? true, landmarks: !firstLandmarks.missing });
   const marked = { tiles: false, far: false, near: false }; // (load-time/timings.js: when the wider tiles and the skyline were in)
   return {
     frontageFootObstacles: angler.footObstacles,
@@ -681,6 +725,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     /** Once per frame with the car's position ({x, z}, optional y, speed, heading, leadMax) and dt in seconds. */
     update(position, dt, camera, tick=0, walker = null) {
       if (disposed || !position) return;
+      viewer = camera ?? viewer;
       ferry.updateMarket(walker, camera?.position);
       const x = finite(position.x, focus.x), z = finite(position.z, focus.z);
       if (startupFrames < 2) {
@@ -702,16 +747,16 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       const lead = Math.min(leadMax, Math.abs(speed) * 2.2) * back;
       const air0 = airStreamLead(camera); // gg-air: high cameras stream what they look at
       focus.x = x + focus.dirX * lead + air0.x; focus.z = z + focus.dirZ * lead + air0.z;
-      { const buildT0 = performance.now(), airPhase = globalThis.__fcAirPhase; // (slow frames: the play budget keeps its share of the frame, air-perf/ready.js)
-      streamer.update(focus.x, focus.z, airPhase?.settling ? SETTLE_BUILD_BUDGET_MS * (airPhase.scale ?? 1) : (expected ? EXPECT_BUILD_BUDGET_MS : BUILD_BUDGET_MS) * (airPhase?.stretch ?? 1));
-      airPhase?.spend?.(performance.now() - buildT0); } // (air-perf 4: wide while the game waits for the city)
+      const buildT0 = performance.now();
+      streamer.update(focus.x, focus.z, buildMs(expected ? EXPECT_BUILD_BUDGET_MS : BUILD_BUDGET_MS));
+      globalThis.__fcAirPhase?.spend?.(performance.now() - buildT0);
       air.update(camera);
       life.update(camera);
       mira.update(x,z);
       far?.update(x, z);
       far?.endFrame();
       updatePalace(x,z);
-      if(detail){detail.stepFallen(step,x,z); detail.setView(camera);detail.update(x,z,tick,2);foliage.update(camera?.position.x??x,camera?.position.z??z,camera?.position.y);}
+      if(detail){detail.stepFallen(step,x,z); detail.setView(camera);detail.update(x,z,tick,buildMs(DETAIL_BUDGET_MS));foliage.update(camera?.position.x??x,camera?.position.z??z,camera?.position.y);}
       time += step;
       fcUniforms.fcTime.value = time;
       const k = 1 - Math.exp(-step / 1.2);
@@ -778,6 +823,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     startupSurfaceReady(x, z) {
       return streamer.startupSurfaceReady(x, z);
     },
+    /** True once the streets, the houses and the skyline near the viewer stand there (settledNear asks for all that is seen on them, too). */
+    standsNear: () => nearNow(),
     /** True once the tiles and far cells round the viewer are in (air-perf/ready.js asks every frame). */
     settled() {
       const tiles = streamer.settled(), skyline = far?.settled() ?? false;
@@ -786,28 +833,33 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       return tiles && skyline;
     },
     /**
-     * True once what is near the viewer is in: the full tiles within READY_RADIUS_M and the far cells within
-     * FAR_READY_M (they stand in for the tiles still arriving). A start waits for this, not for the whole
-     * skyline (air-perf/ready.js); the rest arrives in the menu or the first seconds of the drive.
+     * True once what is near the viewer is in: the full tiles within READY_RADIUS_M, the far cells within
+     * FAR_READY_M (they stand in for the tiles still arriving), and the signs, road paint and trees on them. A start
+     * waits for this, not for the whole skyline (air-perf/ready.js); the rest arrives in the menu or the first seconds
+     * of the drive.
      */
     settledNear() {
       this.settled(); // (keeps the load marks)
+      if (globalThis.__fcAirPhase?.settling) lookFrom(viewer); // (at a start and after a jump, behind the loading picture)
+      // (its light version stands there: ferry-arrival.js; a file that cannot be had is not waited for)
+      for (const id of firstLandmarks.wanted) if ((id === 'ferry-building' && ferry.stage !== 'pending') || registry.status(`landmark:${id}`) === 'fallback') firstLandmarks.done(id);
       const near = nearNow();
-      if (near && !marked.near) { marked.near = true; markLoad('near-in'); }
-      return near;
+      if (near && !marked.near) { marked.near = true; markLoad('near-in'); nearStreetIn(); } // (every file of it is here)
+      return near && Object.values(nearParts()).every(Boolean);
     },
+    lookFrom,
     /** Loading and budget counters, for overlays and tests. */
     info() {
       return {
         startupMs, fortPoint:fortPoint.info(), bayBridge,
         tiles: streamer.stats(),
         settled: streamer.settled() && (far?.settled() ?? false),
-        near: { tiles: streamer.settledWithin(focus.lastX, focus.lastZ, READY_RADIUS_M), skyline: far?.settledWithin(focus.lastX, focus.lastZ, FAR_READY_M) ?? false },
+        near: { tiles: streamer.settledWithin(focus.lastX, focus.lastZ, READY_RADIUS_M), skyline: far?.settledWithin(focus.lastX, focus.lastZ, FAR_READY_M) ?? false, ...nearParts() },
         buildingDetail: streamer.buildingDetailInfo(),
         far: far?.info() ?? null,
         ferryStage: ferry.stage,
         landmarks: landmarkSets.reduce((n, s) => n + s.layer.count, 0),
-        landmarksMissing: landmarkSets.flatMap((s) => s.layer.missingIds),
+        landmarksMissing: landmarkSets.flatMap((s) => s.layer.missingIds), landmarksInView: firstLandmarks.wanted,
         windowAtlas: windowAtlas.state,
         colliders: terrain.map.size,
         terrain: { ...terrain.stats },

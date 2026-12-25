@@ -54,14 +54,17 @@ const CHROMIUM = (name, address) => ({ browser: name, address, restart: 'Relaunc
   toggles: ['Use graphics acceleration when available'] });
 
 /**
- * The guided walk-through for this browser: three short steps, one on screen at a time (./screen.js).
- * { title, browser, address, toggles, restart, keys } or, when there is nothing to switch on, { title, text }.
+ * The guided walk-through for this browser: what happened in one plain sentence, then three short steps, one on screen at
+ * a time (./screen.js): { title, browser, address, toggles, restart, keys }. Where there is nothing to switch on, and on a
+ * phone, whose browsers have no such switch and no keys to press: { title, text }.
  * `mac` picks ⌘ or Ctrl for the key presses.
  */
-export function graphicsHelp(family, reason = 'no-webgl', { mac = false } = {}) {
+export function graphicsHelp(family, reason = 'no-webgl', { mac = false, phone = false } = {}) {
   if (reason === 'webgl1-only') {
-    return { title: 'This browser is too old for Fog City', text: 'Update it to the latest version, or open fogcity.fun in Chrome, Edge, Firefox or Safari.' };
+    return { title: 'The game can\'t load, because this browser is too old.', text: 'Update it to the latest version, or open fogcity.fun in Chrome, Edge, Firefox or Safari.' };
   }
+  const title = 'The game can\'t load, because this browser has its 3D graphics turned off.';
+  if (phone) return { title, text: 'Update the browser, or open fogcity.fun in another one.' };
   const help = {
     chrome: CHROMIUM('Chrome', 'chrome://settings/?search=graphics'),
     brave: CHROMIUM('Brave', 'brave://settings/?search=graphics'),
@@ -71,10 +74,10 @@ export function graphicsHelp(family, reason = 'no-webgl', { mac = false } = {}) 
       toggles: ['Use recommended performance settings', 'Use hardware acceleration when available'], firstOff: true },
   }[family];
   if (!help) {
-    return { title: 'Fog City needs 3D graphics', text: family === 'safari'
-      ? 'Safari always has them on, so something is blocking them here. Update macOS, or open fogcity.fun in Chrome or Firefox.'
+    return { title, text: family === 'safari'
+      ? 'Update macOS, or open fogcity.fun in Chrome or Firefox.'
       : 'Turn on graphics acceleration in this browser\'s settings and restart it, or open fogcity.fun in Chrome, Edge, Firefox or Safari.' };
   }
   const k = mac ? '⌘' : 'Ctrl+';
-  return { title: 'One switch and you\'re driving', ...help, keys: [k + 'T', k + 'V', 'Enter'] };
+  return { title, ...help, keys: [k + 'T', k + 'V', 'Enter'] };
 }

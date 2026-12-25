@@ -80,6 +80,70 @@
    "source": "ecea52827cb058947ccf6059677261353d26618b3c309d55b0c8180847067acc",
    "web": "f1296e3686b83fa1869350f24a361b8f1cef91b3393911251797bde109b7db97",
    "bytes": 992788
+  },
+  "models/hydrant.glb": {
+   "source": "6c3fae91a0245c58c2205a7997c77da654cc050dd0455a4cd22711dba2076fdc",
+   "web": "4faec85d7d61f2d7254f87f889ad6fd2e20ed4b530bdd094b1cc88baa4328908",
+   "bytes": 110312,
+   "most": 256
+  },
+  "models/traffic-cone.glb": {
+   "source": "1fbe2ca297be15039059fc38605c2e254dbe7e40592d1bc19550a148e6ce82b1",
+   "web": "20901199566426f7aad24ac9d3de9e4e16f7a81c6e7733fe1bc6ac30889c905f",
+   "bytes": 35960,
+   "most": 256
+  },
+  "models/street/bench-promenade_lod1.glb": {
+   "source": "a3bd5eeae8570170a80f045adf0f3b223010309de987c4cb1eb1d0ae5302f469",
+   "web": "2082007ce3ce27d2135567eadca59ef9bf15a6fcf8bc07ccf89bbe17fb5f424e",
+   "bytes": 102012,
+   "most": 256
+  },
+  "models/street/bench-promenade_b_lod1.glb": {
+   "source": "1582f2ec82c15b6cbeb1cf339a2e8b43b20bce0ab966b2215b2d0b2b877af262",
+   "web": "b0886ce09cac4a4ae1e4fe376efa0326a5cd7a9fb49f2b5b78c39f94387a65f0",
+   "bytes": 102984,
+   "most": 256
+  },
+  "models/street/litter-bin_lod1.glb": {
+   "source": "e1ef4ac5011d636dff16dd64fb100117480aaba8a730aabeb3c466dcb4996733",
+   "web": "3373709e0752d7928f9eecc9baef749cac7535ebc59fcddcdfb21e3732a0e9d1",
+   "bytes": 116328,
+   "most": 256
+  },
+  "models/street/lamp-cobra_lod1.glb": {
+   "source": "76e76fb4f98a732c7dcbb784ff867977d2000afc3823bb68b32e92081d30a09b",
+   "web": "f12996f4d5e22399a67569ec572928bc3e755d8aa7d46be2f5bea5b4f26445bf",
+   "bytes": 82308,
+   "most": 256
+  },
+  "models/street/bench-city_lod1.glb": {
+   "source": "13dd791844307f3c7ce07bda255934529a9305f1629da4b86f3adf508befcb9a",
+   "web": "f82277d4f5dfe4ba73f50d95222b91dc4097cc1cc181ab804bbfaf96ea3a3912",
+   "bytes": 73588,
+   "most": 256
+  },
+  "models/street/news-rack_lod1.glb": {
+   "source": "7a692780594c084866f97c7653c2a3aeea6b44ec99cc6518519f0dc116ed8d3f",
+   "web": "1a91891afc0b5addf66218db8a45afc2e04b27026dd8354d52a8c2bb6bb902bd",
+   "bytes": 58572,
+   "most": 256
+  },
+  "models/street/bike-rack-u_lod1.glb": {
+   "source": "fc102af25e4872bc0fc7eeb851ecba411ff92edda7ccfbecdb3ccc6490fd7bc7",
+   "web": "98fe47c92cf2d41d78b0d8bb6fcfc5a4f9a39ceefcaec2c00979d96af25e7a0d",
+   "bytes": 32924,
+   "most": 256
+  },
+  "models/r-evolution.glb": {
+   "source": "f52c6f5427dc9e67a0723d99c72ddf8b339924aacaefb592490043dda580cc3e",
+   "web": "feda0cee56da2f51904ca95bf07fd6170f238e11a56288a7c6157d142ed68f2c",
+   "bytes": 223896,
+   "tight": {
+    "flat": [
+     "frame"
+    ]
+   }
   }
  }
 }
