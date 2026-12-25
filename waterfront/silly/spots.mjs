@@ -5,7 +5,7 @@
 // back is new too. The city is not built at once: `near()` cuts the streets of the cells around the player the first time.
 
 /** Metres of street for one silly thing; how near one is made and how far away it is taken down (m). */
-export const EVERY = 260, MAKE = 280, DROP = 340;
+export const EVERY = 200, MAKE = 280, DROP = 340;
 const CELL = 300;
 /** Streets with room: no freeways and ramps, no bridges, no alleys and park paths. */
 const KINDS = new Set(['arterial', 'collector', 'residential']);

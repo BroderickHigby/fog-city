@@ -1,7 +1,7 @@
 // waterfront/silly: small silly things on every street of the city (owner, 2026-12-25: gnomes, balloons, hot air balloons,
 // the Sasquatch in more places, "you should be able to hit" them "just like you hit trees").
 //
-//   spots.mjs   where: about one on every 280 yards of street, dealt anew for each page and each time the player has left
+//   spots.mjs   where: about one on every 220 yards of street, dealt anew for each page and each time the player has left
 //   troupe.mjs  what they do, how they see the car come, what a hit does to them
 //   shapes.js   their shapes      stage.js  one draw for all of them      voices.mjs  their sounds
 //   haunts.mjs  the other woods of the Sasquatch (waterfront/wild/bigfoot.js)
@@ -21,7 +21,7 @@ import { hauntAt, streetAt, streetsOf } from './haunts.mjs';
 import { VOICES } from './voices.mjs';
 
 /** Streets sorted into cells each frame at the start; places at most; balloons in the sky. */
-const EDGES_A_FRAME = 300, MOST = 18, IN_THE_SKY = 7;
+const EDGES_A_FRAME = 300, MOST = 20, IN_THE_SKY = 7;
 /** Nearer than this they move in every frame; further away ten times a second (m). */
 const CLOSE = 120;
 /** One of them comes in full view only from here on (m). */
@@ -31,7 +31,7 @@ const CONFETTI = ['#ff4d6d', '#ffd23f', '#3bceac', '#4ea8de', '#b388eb', '#ff8c4
 export function attachSilly(ctx) {
   const asked = ctx.params?.get('silly') ?? null;
   if (asked === 'off' || asked === '0' || !ctx.roads?.edges?.length) return null;
-  const low = ctx.params?.get('quality') === 'low', most = low ? 10 : MOST;
+  const low = ctx.params?.get('quality') === 'low', most = low ? 14 : MOST;
   const seed = (Number(ctx.params?.get('sillySeed')) || Math.floor(Math.random() * 2 ** 31)) >>> 0;
   const spots = createSpots(ctx.roads, seed), player = newPlayer(), puffs = createPuffs(ctx.scene, low ? 90 : 160);
   const sound = createWildSound(() => { const a = ctx.audio?.(); return a ? { context: a.context, output: a.output, audible: a.audible } : null; }, VOICES);
@@ -134,7 +134,7 @@ export function attachSilly(ctx) {
     loading = true;
     try {
       const { createStage } = await import('./stage.js');
-      const s = createStage(ctx.scene, low ? 300 : 520);
+      const s = createStage(ctx.scene, low ? 440 : 660);
       // (its shader is made ready before the first of them is drawn)
       try { await ctx.renderer?.compileAsync?.(s.mesh, ctx.camera, ctx.scene); } catch { /* drawn without the head start */ }
       stage = s; sound.want('bonk', 'clink', 'pop', 'eek', 'alarm', 'grumble', 'crash', 'whee', 'tada', 'burn');
@@ -160,7 +160,11 @@ export function attachSilly(ctx) {
       if (player.free) {
         const want = spots.near(player.x, player.z, MAKE).filter((s) => !live.has(s.id) && !refused.has(s.id)).map((s) => ({ s, d: Math.hypot(s.x - player.x, s.z - player.z) })).filter((w) => unseen(w.s.x, w.s.z, w.d) && w.d > 25).sort((a, b) => a.d - b.d);
         // (one a time, so that no frame pays for all; all of them where the player has just arrived)
-        for (const w of want.slice(0, arrived > 0 ? 6 : 1)) if (live.size < most) make(w.s);
+        for (const w of want.slice(0, arrived > 0 ? 6 : 1)) {
+          // (full: the furthest one makes room, when nobody sees it go)
+          if (live.size >= most) { let far = null; for (const [id, l] of live) if (l.near > w.d + 50 && l.near > (far?.near ?? 0) && unseen(l.it.mid.x, l.it.mid.z, l.near)) far = { id, near: l.near }; if (far) drop(far.id); }
+          if (live.size < most) make(w.s);
+        }
         if (arrived > 0) arrived--;
       }
     }
