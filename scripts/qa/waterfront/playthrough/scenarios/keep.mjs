@@ -3,7 +3,7 @@
 // step belongs to which line, and what may change between two copies of the game.
 import { HAND } from '../bot-core.mjs';
 import { StepFailed } from '../session.mjs';
-import { FEET, MPH, ROAD, hold, lineOf, place } from './car-numbers.mjs';
+import { FEET, MPH, WIDE, hold, lineOf, place } from './car-numbers.mjs';
 import { jumped, start, watch } from './car-turns.mjs';
 import { aloneAtCurb } from './curb-cars.mjs';
 import { RAY, fight, gunLook, keyHands, wait } from './guns.mjs';
@@ -134,14 +134,14 @@ async function take(s, v) {
   }
 }
 
-/** Where the car `id` stands now, up to 160 metres north of `along` on the test road (a hard hit throws it far); null when it is not there. */
+/** Where the car `id` stands now, up to 160 metres beyond `along` on the wide street (a hard hit throws it far); null when it is not there. */
 const carAt = (s, id, along) => s.eval(({ id, points }) => {
   for (const { x, z } of points) {
     const all = window.__waterfront.vehiclesNear(x, z, 30), v = [...all.kerb, ...all.parked].find((v) => v.id === id);
     if (v) return { x: v.x, z: v.z };
   }
   return null;
-}, { id, points: [0, 1, 2, 3, 4, 5, 6].map((k) => lineOf(ROAD, along + k * 25)) });
+}, { id, points: [0, 1, 2, 3, 4, 5, 6].map((k) => lineOf(WIDE, along + k * 25)) });
 
 /** The run-up to a car at the curb (m). */
 const RUN_UP = 20;
@@ -150,8 +150,8 @@ const RUN_UP = 20;
  * gas. How far that car went, and how the player's car drives on.
  */
 export async function knock(s, [along, across, id, model, half], { mph = 30, overlap = .5 } = {}) {
-  const v = mph / MPH, side = -Math.sign(across), lane = across + side * (half + HALF - overlap), a = lineOf(ROAD).heading;
-  await place(s, along - RUN_UP, v, lane);
+  const v = mph / MPH, side = -Math.sign(across), lane = across + side * (half + HALF - overlap), a = lineOf(WIDE).heading;
+  await place(s, along - RUN_UP, v, lane, 0, WIDE);
   // (the hit comes after about 95 steps; then three metres to the middle of the road)
   await hold(s, [{ steps: 115, keep: v }, { steps: 80, keep: v, steer: .3 * side }, { keep: v, steer: .09 * side }]);
   const was = await carAt(s, id, along), notes = await watch(s, (q) => q.length > 60 * 9, 12), now = await carAt(s, id, along);
@@ -233,7 +233,7 @@ const cars = {
     await s.step('Push a car at the curb aside at 30 mph and drive on', async () => {
       await s.goal({ kind: 'idle' });
       const alone = (await aloneAtCurb(s)).slice(0, 3), cars = [];
-      if (!alone.length) throw new StepFailed('No car stands alone at the curb of the test road');
+      if (!alone.length) throw new StepFailed('No car stands alone at the curb of the wide street');
       for (const car of alone) cars.push(await knock(s, car));
       const out = { movedFeet: middle(cars.map((c) => c.movedFeet)), mph: middle(cars.map((c) => c.mph)), cars };
       const list = cars.map((c) => `${c.model} ${c.movedFeet} feet, then the player at ${c.mph} mph`).join('; ');

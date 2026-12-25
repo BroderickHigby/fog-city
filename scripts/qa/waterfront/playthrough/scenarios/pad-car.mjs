@@ -198,9 +198,10 @@ export const scenario = {
       const again = await gunLook(s), detail = { gun: before.gun, held: held.shots - before.shots, again: again.shots - held.shots };
       await s.goal({ kind: 'idle' }); await s.tap(HAND.gunAway, 8); await s.pass(1.5);
       // (the empty car has rolled on, up to 155 m on a slow machine: too far for the door. Up on the D-pad, without a gun, puts the player
-      // back at the wheel)
-      await s.quiet('moved', 8);
-      await s.tap(HAND.route, 8); await s.until('the player back in the car', (v) => !v.onFoot && v.mode === 'driver', { sim: 25 });
+      // back at the wheel. Robots that came for the gun may just have knocked him down: a press counts when he stands again)
+      const back = (v) => !v.onFoot && v.mode === 'driver';
+      for (let n = 0; n < 5 && !back(await s.view()); n++) { await s.quiet('moved', 8); await s.tap(HAND.route, 8); await s.pass(4); }
+      await s.until('the player back in the car', back, { sim: 5 });
       if (!before.gun) throw new StepFailed('Right on the D-pad pulled no gun in the car', detail);
       if (detail.held) throw new StepFailed(`${detail.held} shots by themselves in 3 s, with the gas held from the car on`, detail);
       if (!detail.again) throw new StepFailed('The trigger, let go once and pulled again, fires nothing', detail);

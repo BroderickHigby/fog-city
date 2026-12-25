@@ -1,10 +1,10 @@
 // How the player's car turns and drifts, measured in the running game with the stick of a controller: the same turn before a
 // race, in it, after it and after a crash, and the drift of a race. The numbers it must reach are the owner's (../tasks.mjs has
 // the tasks); waterfront/race/driving-wishes.spec-node.mjs measures the same things without the page around the car.
-// The road is the one of car-numbers: the Great Highway, straight and level, three lanes wide.
+// The road is the wide street of car-numbers, South Van Ness Avenue: straight, and level at the places below.
 import { HAND } from '../bot-core.mjs';
 import { StepFailed } from '../session.mjs';
-import { FEET, MPH, ROAD, hold, lineOf, place, putAtSpeed } from './car-numbers.mjs';
+import { FEET, MPH, WIDE, hold, lineOf, place, putAtSpeed } from './car-numbers.mjs';
 import { aloneAtCurb } from './curb-cars.mjs';
 import { raceOver } from './fares.mjs';
 import { pickCourse } from './races.mjs';
@@ -21,8 +21,11 @@ export const lock = (notes) => { const k = notes.findIndex((q) => Math.abs(q[STI
 /** The steps after the full stick in which a turn counts, by mph. The tires first swing in for half a second (a race's quicker
  *  than a street's); from 60 mph on they settle sooner, and the road ends after 48 steps (at 60 mph after 45: a car turns tighter there). */
 const SETTLED = { 30: [36, 54], 40: [36, 54], 60: [28, 44], 80: [24, 48] };
-/** Metres along the road where a try can begin. */
-const PLACES = Object.freeze([1500, 1600, 1700, 1800, 1900, 2000]);
+/** Metres along the road where a try can begin: from there on the street is level and free for every turn below. (At some other places its
+ *  crossings and its slope change the turn by a few percent.) */
+export const PLACES = Object.freeze([350, 510, 550, 580, 1420, 1520]);
+/** The same for the turn at 40 mph alone, which comes after a crash: there are more such places. */
+export const LEVEL = Object.freeze([350, 510, 890, 1420, 1520, 1810]);
 /** Each try begins somewhere else: where a car stands at the curb behind the turn, it stands there for the next try too. */
 const placesOf = (n) => PLACES.map((_, k) => PLACES[(k + n - 1) % PLACES.length]);
 /** How hard the car turns at full lock, in g (its speed by how fast it turns), `a` to `b` steps after the stick came to its end;
@@ -79,11 +82,11 @@ export async function start(s, { course, mph, lane, off = 0, plan, places: along
     await s.pass(.1);
   }
   await s.quiet('moved', 3);
-  const places = along.map((a) => ({ ...lineOf(ROAD, a, lane), ahead: lineOf(ROAD, a + 30, lane) }));
+  const places = along.map((a) => ({ ...lineOf(WIDE, a, lane), ahead: lineOf(WIDE, a + 30, lane) }));
   const ok = await putAtSpeed(s, () => s.eval(({ places, line, off, speed, plan }) => {
     const w = window.__waterfront, at = places.find((p) => !w.vehiclesNear(p.ahead.x, p.ahead.z, 55).traffic.length) ?? places[0];
     return w.placeCar(at.x, at.z, at.heading + off, speed) && window.__pt.straight.hold(plan) && window.__pt.straight.go(line);
-  }, { places, line: lineOf(ROAD, 0, lane), off, speed: mph / MPH, plan }));
+  }, { places, line: lineOf(WIDE, 0, lane), off, speed: mph / MPH, plan }));
   if (!ok) throw new StepFailed('The game did not take the car to the road');
 }
 /** The notes of the try until `done(notes)`, at most `seconds`. */
@@ -117,25 +120,26 @@ async function turns(s, course = null) {
 
 /**
  * Into the back of a car at the curb at 50 mph (from 54 mph on a crash throws the driver out: waterfront/bail/bail.mjs), out of it with
- * the game's own reset (D-pad up), and from there on along the road:
- * after 7 s at 40 mph the stick to one side: { mph, g }. No new car after the hit, so what the hit did to it is still there.
+ * the game's own reset (D-pad up), and from there on along the road at 40 mph to the next level place, there the stick to one side:
+ * { mph, g }. No new car after the hit, so what the hit did to it is still there.
  */
 export async function crashAndTurn(s, side) {
   // (the way to the car is 40 m; what stands behind that car does not matter)
   const v = 40 / MPH, part = SETTLED[40], tried = [], cars = await aloneAtCurb(s, { before: 45, behind: 0 });
-  if (!cars.length) throw new StepFailed('No car stands at the curb with free room before it');
-  for (const car of cars.slice(0, 5)) {
-    await place(s, car[0] - 40, 50 / MPH, car[1]);
+  // (over to the lane from which the turn has the road's whole width takes 70 m; far from the hit a street car comes in the way)
+  const next = (along) => LEVEL.find((a) => a > along + 70 && a < along + 200), list = cars.filter((car) => next(car[0]));
+  if (!list.length) throw new StepFailed('No car stands at the curb with free room before it and a level place behind it', { cars: cars.map((car) => Math.round(car[0])) });
+  for (const car of list.slice(0, 5)) {
+    await place(s, car[0] - 40, 50 / MPH, car[1], 0, WIDE);
     const before = await contact(s), into = await watch(s, (q) => q.length > 90, 3), struck = await contact(s);
     if (struck === before) { tried.push({ car, hit: false }); continue; }
     await s.eval(() => window.__pt.straight.end());
     await s.tap(12);
     await s.pass(1.5);
     const c = (await s.view()).car, free = await contact(s);
-    // (over to the lane from which the turn has the road's whole width)
-    await s.eval((line) => window.__pt.straight.go(line), lineOf(ROAD, 0, -LANE * side));
-    await hold(s, [{ steps: 420, keep: v }, { steps: part[1] + 4, keep: v, steer: side, free: true }, { brake: 1, free: true }]);
-    const g = turnG(await watch(s, (q) => locked(q, part[1]), 10), part), hit = { mph: round(Math.max(...into.map((q) => q[SPEED])) * MPH, 0), after: round(into.at(-1)[SPEED] * MPH, 0) };
+    await s.eval((line) => window.__pt.straight.go(line), lineOf(WIDE, 0, -LANE * side));
+    await hold(s, [{ to: next(car[0]), keep: v }, { steps: part[1] + 4, keep: v, steer: side, free: true }, { brake: 1, free: true }]);
+    const g = turnG(await watch(s, (q) => locked(q, part[1]), 16), part), hit = { mph: round(Math.max(...into.map((q) => q[SPEED])) * MPH, 0), after: round(into.at(-1)[SPEED] * MPH, 0) };
     if (g && await contact(s) === free) return { ...hit, g: round(g, 3) };
     tried.push({ car, ...hit, reset: { x: round(c.x), z: round(c.z), heading: round(c.heading, 2) }, g, contact: JSON.parse(await contact(s))?.key });
   }
@@ -166,19 +170,19 @@ export const scenario = {
   minutes: 25,
   async run(s) {
     const runs = {}, end = () => s.eval(() => window.__pt.straight.end());
-    const open = await s.step('Open the game, take the wheel, and turn on the Great Highway', async () => {
+    const open = await s.step('Open the game, take the wheel, and turn on a wide street', async () => {
       const v = await s.boot(scenario.query);
       if (v.mode === 'intro') await s.click('#drive');
       await s.until('the drive to start', (v) => v.mode === 'driver', { sim: 10, wall: 60 });
-      await place(s, 1500); await s.pass(3);
+      await place(s, 450, 0, 0, 0, WIDE); await s.pass(3);
       runs['before a race'] = await turns(s);
       return { g: runs['before a race'] };
     });
     if (!open.ok) return;
 
-    await place(s, 1500); await end();
+    await place(s, 450, 0, 0, 0, WIDE); await end();
     await s.quiet('moved', 600);
-    if ((await pickCourse(s, 'ocean')).ok) {
+    if ((await pickCourse(s, 'castro')).ok) {
       let course = null;
       const go = await s.step('The same turns in a race', async () => {
         await s.goal({ kind: 'idle' });
@@ -229,7 +233,7 @@ export const scenario = {
         await s.click('#restart');
         await raceOver(s);
         if ((await s.view()).menuOpen) await s.key('Escape');
-        await place(s, 1500); await s.pass(3);
+        await place(s, 450, 0, 0, 0, WIDE); await s.pass(3);
         runs['after a race'] = await turns(s);
         return { g: runs['after a race'] };
       });
