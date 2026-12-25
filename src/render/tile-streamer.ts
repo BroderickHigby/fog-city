@@ -137,12 +137,15 @@ export interface StreamerStats {
   builtReady: number;
 }
 
-/** A place expected next (TileStreamer.expect): its tiles within `radius` metres are kept ready. */
+/** A place expected next (TileStreamer.expect), or one that is looked at (TileStreamer.look): its tiles within `radius` metres are kept ready. */
 export interface NextPlace {
   x: number;
   z: number;
   radius: number;
 }
+
+const samePlace = (a: NextPlace | null, b: NextPlace | null): boolean => a === b || (!!a && !!b && a.x === b.x && a.z === b.z && a.radius === b.radius);
+const validPlace = (p: NextPlace | null): NextPlace | null => (p && Number.isFinite(p.x) && Number.isFinite(p.z) && p.radius > 0 ? { ...p } : null);
 
 const RESELECT_M = 20;
 /** Backoff before a failed glb's one retry. */
@@ -166,6 +169,7 @@ export class TileStreamer {
   private nightVisible = false;
   private readonly characters:BuildingDetailLayer;
   private next: NextPlace | null = null;
+  private view: NextPlace | null = null;
   radius: number;
   hysteresis: number;
 
@@ -311,10 +315,31 @@ export class TileStreamer {
    * after the ones round the camera, and stay until the place is called off (null) or another one is named.
    */
   expect(place: NextPlace | null): void {
-    const was = this.next;
-    if (was === place || (was && place && was.x === place.x && was.z === place.z && was.radius === place.radius)) return;
-    this.next = place && Number.isFinite(place.x) && Number.isFinite(place.z) && place.radius > 0 ? { ...place } : null;
+    if (samePlace(this.next, place)) return;
+    this.next = validPlace(place);
     this.dirty = true;
+  }
+
+  /**
+   * What somebody on a hill looks at, farther ahead than `radius` reaches: its tiles stand too, after those round the
+   * camera and after an expected place. They come in no hurry, and stay until another place is named, or null.
+   */
+  look(place: NextPlace | null): void {
+    if (samePlace(this.view, place)) return;
+    this.view = validPlace(place);
+    this.dirty = true;
+  }
+
+  /** True when every tile of the place that is looked at is built (or failed), or nothing is looked at. */
+  lookSettled(): boolean {
+    const view = this.view;
+    if (!view) return true;
+    if (this.dirty) this.reselect(this.lastX, this.lastZ);
+    return this.bounds.every((b) => {
+      if (distanceToBounds(b, view.x, view.z) > view.radius) return true;
+      const state = this.records.get(b.id)?.state;
+      return state === "ready" || state === "failed";
+    });
   }
 
   private reselect(x: number, z: number): void {
@@ -323,18 +348,18 @@ export class TileStreamer {
     this.dirty = false;
     const present = new Set<string>([...this.records.keys(), ...this.queue]);
     const sel = selectTiles(this.bounds, x, z, present, { radius: this.radius, hysteresis: this.hysteresis });
-    // (the place expected next: its tiles stay, and come after all of the camera's own)
-    const next = this.next, nextM = new Map<string, number>();
-    if (next) {
-      const own = new Set(sel.load);
+    // (the place expected next, then the one that is looked at: their tiles stay, and come after all of the camera's own)
+    const own = new Set(sel.load), later = new Map<string, number>();
+    for (const [turn, place] of [this.next, this.view].entries()) {
+      if (!place) continue;
       for (const b of this.bounds) {
-        const d = distanceToBounds(b, next.x, next.z);
-        if (d > next.radius || own.has(b.id)) continue;
-        nextM.set(b.id, d);
+        const d = distanceToBounds(b, place.x, place.z);
+        if (d > place.radius || own.has(b.id) || later.has(b.id)) continue;
+        later.set(b.id, (turn + 1) * this.radius + d);
         if (!present.has(b.id)) sel.load.push(b.id);
       }
-      sel.unload = sel.unload.filter((id) => !nextM.has(id));
     }
+    if (later.size > 0) sel.unload = sel.unload.filter((id) => !later.has(id));
     for (const id of sel.unload) this.unload(id);
     // Re-sort the queue nearest first with the new wants.
     const want = new Set(sel.load);
@@ -342,8 +367,8 @@ export class TileStreamer {
     this.queue = [...sel.load, ...kept.filter((id) => !want.has(id))];
     if (this.queue.length > 1) {
       const d = new Map(this.bounds.map((b) => {
-        const m = distanceToBounds(b, x, z), then = nextM.get(b.id);
-        return [b.id, then !== undefined && m > this.radius ? this.radius + then : m];
+        const m = distanceToBounds(b, x, z), then = later.get(b.id);
+        return [b.id, then !== undefined && m > this.radius ? then : m];
       }));
       this.queue.sort((a, b) => (d.get(a) ?? 0) - (d.get(b) ?? 0) || (a < b ? -1 : 1));
     }

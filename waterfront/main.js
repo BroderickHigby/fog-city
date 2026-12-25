@@ -869,7 +869,7 @@ async function start() {
   markLoad('streets');
   introMenu.status('Loading the starting block…');
   const cityLoad = createCity(scene, startupFocus, terrainGround, {
-    rendererName,
+    rendererName, handheld: pageQuality.handheld,
     appearance,
     footSurfaces:footPavement.surfaces,
     lagoonMaterial:sky.lagoonMaterial, lagoonReflection:sky.lagoonReflection,
@@ -2396,7 +2396,7 @@ async function start() {
   const hopCity = {
     whole: () => { if (world.startArea) upgradeWorld(); return !world.startArea && !worldRefreshing; },
     // (the rule for the poster of a start holds here too, curtain.mjs, but not for longer than a jump may take: hop.mjs HOP.enough)
-    built: () => !curtain.closed,
+    built: () => !curtain.closed && city.viewStands(),
     stands: () => city.standsNear(),
     hold(on) {
       if (on) { cityReady = false; closeCurtain(true); worldReady.reset(HOP_QUIET_MS); }
