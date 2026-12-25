@@ -157,7 +157,7 @@ export function createTroupe(spot, { at = 0, floor = () => 0, blocked = () => fa
   const mid = place(0, at), spotX = () => mid.x, spotZ = () => mid.z;
 
   /** One step. cars: everything on wheels near by; free: the player may play (else they only live there). */
-  function step(dt, cars = [], { free = true } = {}) {
+  function step(dt, cars = [], { free: may = true } = {}) {
     events.length = 0; s.t += dt; s.since += dt;
     const mine = cars.find((c) => c.mine) ?? null;
     const reach = mine ? comesIn(mine, mid.x, mid.z, s.kind === 'arch' || s.kind === 'crossing' ? spot.width / 2 + 1 : 4) : Infinity;
@@ -167,7 +167,7 @@ export function createTroupe(spot, { at = 0, floor = () => 0, blocked = () => fa
     if (s.kind === 'crossing') {
       // (they set off when somebody comes, and stop dead in the middle when they see how fast)
       const d = mine ? Math.hypot(mine.x - spot.x, mine.z - spot.z) : 99;
-      if (!s.walking && !s.over && d < 75 && free) s.walking = true;
+      if (!s.walking && !s.over && d < 95 && may) s.walking = true;
       if (s.walking && s.alarm < 0.5) { s.walk = (s.walk ?? 0) + dt * 1.75; if (s.walk > span * 2 + 7) { s.walking = false; s.over = true; } }
     }
     if (s.kind === 'tower' && mine) s.face = wrap(Math.atan2(mine.x - mid.x, -(mine.z - mid.z)) - base);
@@ -264,7 +264,7 @@ export function createTroupe(spot, { at = 0, floor = () => 0, blocked = () => fa
       if (!mine || ship.t > 2.6) { ship.mode = 'free'; ship.t = 0; ship.flame = 1.4; ship.vy = 5; say('burn', ship); say('eek', g); }
       else { const k = 9; ship.vx += ((mine.x - ship.x) * k - ship.vx * 2.4) * dt; ship.vz += ((mine.z - ship.z) * k - ship.vz * 2.4) * dt; ship.vy += ((mine.y + 7.6 - ship.y) * 5 - ship.vy * 2) * dt; }
     } else if (ship.mode === 'free') { const d = Math.exp(-dt * 0.8); ship.vx = ship.vx * d + 0.9 * dt; ship.vz = ship.vz * d + 0.3 * dt; ship.vy += ((ship.t < 14 ? 3.2 : 1.2) - ship.vy) * Math.min(1, dt * 0.8); if (ship.t % 5 < dt) { ship.flame = 0.8; say('burn', ship); } }
-    else { const lift = s.alarm * 0.9; ship.vx += ((ship.hx + Math.sin(s.t * 0.5) * 0.5 - ship.x) * 2 - ship.vx * 1.6) * dt; ship.vz += ((ship.hz + Math.cos(s.t * 0.41) * 0.5 - ship.z) * 2 - ship.vz * 1.6) * dt; ship.vy += ((ship.hy + Math.sin(s.t * 0.7) * 0.25 + lift - ship.y) * 3 - ship.vy * 2) * dt; }
+    else { const lift = s.alarm * 0.35; ship.vx += ((ship.hx + Math.sin(s.t * 0.5) * 0.5 - ship.x) * 2 - ship.vx * 1.6) * dt; ship.vz += ((ship.hz + Math.cos(s.t * 0.41) * 0.5 - ship.z) * 2 - ship.vz * 1.6) * dt; ship.vy += ((ship.hy + Math.sin(s.t * 0.7) * 0.25 + lift - ship.y) * 3 - ship.vy * 2) * dt; }
     const v = Math.hypot(ship.vx, ship.vz); if (v > 30) { ship.vx *= 30 / v; ship.vz *= 30 / v; }
     ship.x += ship.vx * dt; ship.y += ship.vy * dt; ship.z += ship.vz * dt;
     const a = clamp(ship.vx * 0.03, -0.4, 0.4), b = clamp(ship.vz * 0.03, -0.4, 0.4), e = ship.envelope, k = ship.basket;
@@ -272,7 +272,7 @@ export function createTroupe(spot, { at = 0, floor = () => 0, blocked = () => fa
     Object.assign(ship.pilot, { x: ship.x, y: ship.y + 0.35 + Math.abs(Math.sin(s.t * (2 + 6 * s.alarm))) * 0.1, z: ship.z, yaw: mine ? Math.atan2(mine.x - ship.x, -(mine.z - ship.z)) : 0 });
     Object.assign(ship.fire, { x: ship.x, y: ship.y + 2.1, z: ship.z, hide: ship.flame <= 0, size: 0.8 + 0.4 * Math.sin(s.t * 40) });
     if (ship.mode === 'tow' && mine) { const f = -0.4; g.x = mine.x + Math.sin(mine.heading) * f; g.z = mine.z - Math.cos(mine.heading) * f; g.y = mine.y + 1.45 + Math.abs(Math.sin(s.t * 13)) * 0.2; g.roll = Math.sin(s.t * 17) * 0.3; }
-    else { const l = 8.1, u = s.t * 1.5, w = 0.35 + 0.7 * s.alarm + (ship.mode === 'free' ? 1.5 : 0); g.x = ship.x + Math.sin(u) * w; g.z = ship.z + Math.cos(u * 0.8) * w * 0.6; g.y = Math.max(ship.y - l, ship.mode === 'hang' ? floor(g.x, g.z) + 0.25 : -1e9); g.roll = Math.sin(u) * 0.3; g.yaw = u * 0.6; }
+    else { const l = 8.35, u = s.t * 1.5, w = 0.35 + 0.35 * s.alarm + (ship.mode === 'free' ? 1.5 : 0); g.x = ship.x + Math.sin(u) * w; g.z = ship.z + Math.cos(u * 0.8) * w * 0.6; g.y = Math.max(ship.y - l, ship.mode === 'hang' ? floor(g.x, g.z) + 0.25 : -1e9); g.roll = Math.sin(u) * 0.3; g.yaw = u * 0.6; }
     ship.rope.from = { x: ship.x, y: ship.y + 0.1, z: ship.z }; ship.rope.to = { x: g.x, y: g.y + 1.2, z: g.z }; ship.rope.thick = 2.2;
     if (ship.y > floor(ship.x, ship.z) + 95) for (const i of [k, e, ship.fire, ship.pilot, ship.rope, g]) i.hide = true;
   }
