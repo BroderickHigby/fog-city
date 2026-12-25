@@ -83,6 +83,8 @@ test('only the corrected streets and the cross streets\' ends on them change', (
   // The north kerb of the moved blocks stays: 9 m from the old line, 7.5 m from the new one.
   for (const id of BAY_STREET.edges.slice(1, -1)) for (const k of [0, 1]) assert(Math.abs(Math.hypot(BAY_AFTER[id][k][0] - BAY_BEFORE[id][k][0], BAY_AFTER[id][k][1] - BAY_BEFORE[id][k][1]) - 1.5) < 0.02);
   assert.equal(correctStreetWidths(out), out, 'idempotent');
+  const survey = { ...raw, surveyWidths: true };
+  assert.equal(correctStreetWidths(survey), survey, 'a file that keeps the survey\'s widths (the phone race)');
   const other = { nodes: [], edges: raw.edges.filter((e) => !fixed.has(e.id)) };
   assert.equal(correctStreetWidths(other), other, 'another world passes through');
   const bad = structuredClone(raw);

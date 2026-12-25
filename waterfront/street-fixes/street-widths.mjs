@@ -89,9 +89,11 @@ const same = (p, q) => p.length === q.length && p.every((v, i) => Math.abs(v[0] 
 /**
  * roads.json with the correction applied: a new object, the input unchanged. A world without these
  * edges and an already corrected file come back as they are; a record that differs from WIDTH_FIXES
- * throws, so a refreshed street file fails loudly.
+ * throws, so a refreshed street file fails loudly. A file marked `surveyWidths: true` keeps the survey's
+ * widths: the small phone race corrects Bay Street itself, to go with its packed street (scripts/assets/phone-route.mjs).
  */
 export function correctStreetWidths(roads) {
+  if (roads?.surveyWidths) return roads;
   const byId = new Map(roads?.edges?.map((e) => [e.id, e])), found = WIDTH_FIXES.filter((f) => byId.has(f.id));
   if (!found.length || found.every((f) => byId.get(f.id).widthM === f.widthM && same(byId.get(f.id).points, f.after))) return roads;
   for (const f of WIDTH_FIXES) {
@@ -112,14 +114,14 @@ export function correctStreetWidths(roads) {
 
 /**
  * Corrected copies of the street-detail documents ({markings, furniture, signs}, each optional).
- * Inputs are not changed; a document without these junctions is returned as it is.
+ * Inputs are not changed; a document without these junctions, or marked `surveyWidths: true`, is returned as it is.
  */
 export function correctStreetWidthDetail(source = {}) {
   const out = { ...source }, { junctions, signals, corners } = detail;
   const swap = (list, by) => list.map((r) => by.get(r.id) ?? r), index = (list) => new Map(list.map((r) => [r.id, r]));
   const js = index(junctions), ss = index(signals), cs = index(corners);
-  if (source.markings?.junctions?.some((r) => js.has(r.id))) out.markings = { ...source.markings, junctions: swap(source.markings.junctions, js) };
-  if (source.furniture?.signals?.some((r) => ss.has(r.id))) out.furniture = { ...source.furniture, signals: swap(source.furniture.signals, ss) };
-  if (source.signs?.corners?.some((r) => cs.has(r.id))) out.signs = { ...source.signs, corners: swap(source.signs.corners, cs) };
+  if (!source.markings?.surveyWidths && source.markings?.junctions?.some((r) => js.has(r.id))) out.markings = { ...source.markings, junctions: swap(source.markings.junctions, js) };
+  if (!source.furniture?.surveyWidths && source.furniture?.signals?.some((r) => ss.has(r.id))) out.furniture = { ...source.furniture, signals: swap(source.furniture.signals, ss) };
+  if (!source.signs?.surveyWidths && source.signs?.corners?.some((r) => cs.has(r.id))) out.signs = { ...source.signs, corners: swap(source.signs.corners, cs) };
   return out;
 }
