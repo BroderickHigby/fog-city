@@ -10,8 +10,10 @@ import { createWay, turned } from './way.mjs';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export const FLEE = Object.freeze({
-  /** A full battery lasts so long by driving alone (s). A hit takes this share of it, a hard one more, being boxed in the most. */
-  lastS: 280, hit: 0.08, hardHit: 0.115, boxed: 0.16,
+  /** A full battery lasts so long by driving alone (s). A hit takes this share of it, a hard one more, being boxed in the most. A hit
+   *  that comes sooner than so long after the last one (s) takes less, down to this part of its share: whoever keeps its bumper gets
+   *  a chase of a minute as well, and whoever needs longer between two hits loses nothing. */
+  lastS: 280, hit: 0.08, hardHit: 0.115, boxed: 0.16, quickS: 8, quick: 0.4,
   /** The closing speed that is a hit, and a hard one (m/s); after one the next counts only so much later (s). */
   knockV: 2.4, hardV: 8, safeS: 1.7,
   /** It comes from so far behind (m) at this speed (m/s) and at least so much faster than the player, until it is so far ahead (m);
@@ -64,7 +66,7 @@ export function createFlight({ streets, first, from, hands, tell = () => {}, ran
   const start = way.at(0, {}), player = { x: from.x, z: from.z, heading: from.heading ?? 0, speed: 0, vx: 0, vz: 0 };
   const h = makeHunter({ s: 0, x: start.x, z: start.z, heading: start.heading, v: F.comeV, on: true });
   h.y = hands.ground(h.x, h.z);
-  let live = false, come = true, easy = F.easyS, dash = 0, safe = 0, hits = 0, boxes = 0, far = F.backM, lost = 0, warned = false, over = null, stuck = 0, whirl = null, lane = 0, swerveIn = 0, time = 0, ahead = null;
+  let live = false, come = true, easy = F.easyS, dash = 0, safe = 0, hits = 0, boxes = 0, far = F.backM, lost = 0, warned = false, over = null, stuck = 0, whirl = null, lane = 0, swerveIn = 0, time = 0, hitAt = -99, ahead = null;
 
   const spin = (turns, side, s) => { whirl = { turn: turns * Math.PI * 2 * (side || 1), t: 0, s }; };
   const take = (share) => { battery = Math.max(0, battery - share); };
@@ -79,7 +81,8 @@ export function createFlight({ streets, first, from, hands, tell = () => {}, ran
     h.vd += side * clamp(1 + closing * 0.4, 1, 5);
     if (!live || over || safe > 0 || closing < F.knockV) return;
     const hard = closing >= F.hardV;
-    take(hard ? F.hardHit : F.hit); hits++; safe = F.safeS; dash = F.dashS; easy = 0;
+    take((hard ? F.hardHit : F.hit) * clamp((time - hitAt) / F.quickS, F.quick, 1)); hitAt = time;
+    hits++; safe = F.safeS; dash = F.dashS; easy = 0;
     spin(hard ? 2 : 1, Math.sign(side), hard ? 1.15 : 0.8);
     tell({ type: 'hit', hard, power: closing, x: hit.x ?? (h.x + player.x) / 2, z: hit.z ?? (h.z + player.z) / 2, battery, hits });
   }

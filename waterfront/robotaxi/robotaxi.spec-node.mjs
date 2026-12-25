@@ -86,6 +86,21 @@ test('a car across its way: with room beside it, it goes by; without, it is boxe
   }
 });
 
+test('whoever keeps at its bumper gets a chase of most of a minute as well; a hit every ten seconds takes its whole share', () => {
+  /** Hits so many seconds apart, from behind, `closing` m/s faster than it: how long its battery lasts, and how many hits that takes. */
+  const hunt = (every, closing) => {
+    const s = straight(), { h } = s.flight; s.flight.go(); s.run(6);
+    let t = 0, next = 0;
+    for (; s.flight.over() === null && t < 300; t += DT) {
+      const hit = t >= next ? { x: h.x, z: h.z + 4 } : null; if (hit) next += every;
+      s.flight.see({ x: h.x, z: h.z + 4.6, heading: 0, speed: h.v + closing }); s.flight.tick(hit, DT);
+    }
+    assert.equal(s.flight.over(), 'empty'); return { t, hits: s.flight.hits() };
+  };
+  for (const every of [3.5, 4.5, 6]) for (const closing of [4, 12]) { const r = hunt(every, closing); assert.ok(r.t > 45 && r.t < 90, `a hit every ${every} s, ${closing} m/s faster: ${r.t.toFixed(0)} s, ${r.hits} hits`); }
+  const slow = hunt(10, 4); assert.ok(slow.hits <= Math.ceil(1 / (FLEE.hit + 10 / FLEE.lastS)) + 1, slow.hits + ' hits');
+});
+
 test('people ahead of it: it stops for them', () => {
   const s = straight({ slow: () => 0 }); s.flight.go(); s.run(6);
   assert.ok(s.flight.h.v < 0.5, 'it stands: ' + s.flight.h.v.toFixed(1) + ' m/s');

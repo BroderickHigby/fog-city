@@ -53,7 +53,7 @@ const CSS = `
 #mission-result .stars{display:flex;justify-content:center;gap:8px;margin:10px 0 2px}#mission-result .stars i{width:46px;height:46px;color:#39434d}#mission-result .stars i.on{color:#ffd23c;animation:mission-pop .5s cubic-bezier(.2,1.6,.4,1) backwards;filter:drop-shadow(0 3px 8px rgba(255,190,40,.5))}
 #mission-result .pay{font:900 34px/1.1 system-ui;color:#8df0b0;font-variant-numeric:tabular-nums}
 #mission-result p{margin:4px 0 0;color:#cfd8dc}
-#mission-result .row{display:grid;grid-template-columns:1fr 1.5fr;gap:10px;margin-top:16px}#mission-result .row.one{grid-template-columns:1fr}
+#mission-result .row{display:grid;grid-template-columns:1fr minmax(58%,auto);gap:10px;margin-top:16px}#mission-result .row.one{grid-template-columns:1fr}
 #mission-result .row button{min-height:52px;padding:6px 12px;border-radius:14px;border:2px solid #46525d;background:#232d37;color:#fff;font:800 17px/1.15 system-ui;cursor:pointer}
 #mission-result .row button:is(:hover,:focus-visible){border-color:#fff;outline:0}
 #mission-result .row button.main{border-color:var(--n,#f7c774);background:var(--n,#f7c774);color:#12171c}
