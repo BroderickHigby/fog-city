@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// Guns and robots in the shipped game (waterfront/robot-uprising): press 3 (Y on a controller) to pull a gun, the
+// Guns and robots in the shipped game (waterfront/robot-uprising): press 3 (the D-pad on a controller) to pull a gun, the
 // people nearby turn into robots and attack, shots break them, and it ends with everyone a person again.
 // The sim is run by window.__waterfront.advance.
 
@@ -64,7 +64,7 @@ test("3 pulls the ray gun, everyone near turns into a robot and attacks, shots b
   expect(errors).toEqual([]);
 });
 
-test("a controller: the hint says Y, and Y pulls the gun", async ({ page }) => {
+test("a controller: the hint says D-pad, which pulls the gun, changes it and puts it away", async ({ page }) => {
   test.setTimeout(900_000);
   await page.addInitScript(() => {
     const pad = { connected: true, id: "test pad", index: 0, mapping: "standard", timestamp: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) };
@@ -73,13 +73,13 @@ test("a controller: the hint says Y, and Y pulls the gun", async ({ page }) => {
   });
   await drive(page, URL_);
   const press = (i: number, on: boolean) => page.evaluate(([i, on]) => { const b = (window as unknown as { __pad: { buttons: { pressed: boolean; value: number }[] } }).__pad.buttons[i as number]!; b.pressed = Boolean(on); b.value = on ? 1 : 0; }, [i, on] as const);
-  await expect(page.locator("#gun-hint")).toHaveText("YPull a gun");
-  await press(3, true); await advance(page, 2); await press(3, false); await advance(page, 2);
+  await expect(page.locator("#gun-hint")).toHaveText("D-pad →Pull a gun");
+  await press(15, true); await advance(page, 2); await press(15, false); await advance(page, 2);
   expect((await guns(page))!.gun).toBe("ray");
   await press(15, true); await advance(page, 2); await press(15, false); await advance(page, 2);
   expect((await guns(page))!.gun, "the D-pad changes the gun").toBe("shotgun");
-  await press(3, true); await advance(page, 2); await press(3, false); await advance(page, 2);
-  expect((await guns(page))!.gun, "Y puts it away").toBeNull();
+  await press(13, true); await advance(page, 2); await press(13, false); await advance(page, 2);
+  expect((await guns(page))!.gun, "down puts it away").toBeNull();
 });
 
 test("?guns=0: no hint and no gun", async ({ page }) => {
