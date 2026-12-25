@@ -1,0 +1,221 @@
+#!/usr/bin/env node
+// Plays the missions (waterfront/missions/) in the whole game, start to end, as a player would: from the city map, from the ring in the
+// street and from the radio's call, with the game's own screen, its traffic and its streets. A computer driver has the wheel (the drivers
+// of the street lab, through a pretended gamepad). It checks what a player must be able to do, and takes the pictures to look at.
+//
+//   node scripts/qa/waterfront/missions/play.mjs --out /tmp/missions
+//     --steps map,fight,next    only these, in this order (STEPS below; default: all)
+//     --size 1280x720           or --touch: a phone held sideways, 844x390
+//     --url http://...          a dev server that runs already (default: it starts one of its own)
+//     --seed 1                  of the computer driver's streets
+//
+// Software WebGL takes seconds for one picture of the whole city, so only the frames to look at are drawn; everything else runs in every
+// frame. A mission takes about as long as it does for a player. Ends with 1 when a check failed or the page threw.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const arg = (name, def = null) => { const i = process.argv.indexOf('--' + name); return i < 0 ? def : process.argv[i + 1]; }, has = (name) => process.argv.includes('--' + name);
+const touch = has('touch'), [width, height] = arg('size', touch ? '844x390' : '1280x720').split('x').map(Number), out = arg('out', '/tmp/missions');
+mkdirSync(out, { recursive: true });
+let base = arg('url'), server = null;
+if (!base) {
+  const { createServer } = await import('vite'), root = new URL('../../../../', import.meta.url).pathname;
+  server = await createServer({ root, configFile: root + 'vite.config.ts', logLevel: 'error', server: { port: 0, host: '127.0.0.1', watch: null, hmr: false } });
+  await server.listen();
+  base = 'http://127.0.0.1:' + server.httpServer.address().port;
+}
+const t0 = Date.now(), log = (...a) => console.log('[' + ((Date.now() - t0) / 1000).toFixed(0).padStart(4) + ' s]', ...a);
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio', ...(process.env.FOGCITY_SESSION ? ['--fogcity-session=' + process.env.FOGCITY_SESSION] : [])] });
+const page = await (await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, hasTouch: touch, isMobile: touch })).newPage(), errors = [], checks = [], pictures = [];
+page.on('pageerror', (e) => errors.push('pageerror: ' + String(e).slice(0, 300)));
+page.on('console', (m) => { if (m.type() === 'error' || /\[missions\]/.test(m.text())) errors.push(m.type() + ': ' + m.text().slice(0, 300)); });
+const check = (name, ok, detail = '') => { checks.push({ name, ok: Boolean(ok), detail }); log(ok ? 'PASS' : 'FAIL', name, detail); };
+
+// ---------------------------------------------------------------- the game, and the hands on it
+const query = new URLSearchParams({ perf: '1', mute: '1', quality: 'low', analytics: 'off', opening: '0', view: 'marina', weather: 'clear', shaderGate: '0', portrait: '1', events: 'off' });
+await page.goto(base + '/waterfront/?' + query, { waitUntil: 'domcontentloaded' });
+await page.waitForFunction(() => window.__waterfront?.info?.().mode === 'intro', null, { timeout: 600_000 });
+await page.waitForFunction(() => { const b = document.getElementById('drive'); return b && !b.disabled && b.getClientRects().length > 0; }, null, { timeout: 240_000 });
+await page.evaluate(() => document.getElementById('drive').click());
+await page.waitForFunction(() => window.__waterfront.info().mode === 'driver' && window.__fogMissions, null, { timeout: 240_000 });
+log('at the wheel');
+await page.evaluate(async () => {
+  const lab = await import('/scripts/qa/waterfront/street-lab/mission.mjs');
+  const pad = { connected: true, id: 'computer driver', index: 0, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })), timestamp: 0 };
+  let on = false;
+  Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => (on ? [pad] : []) });
+  const key = (i, v) => { pad.buttons[i].value = v; pad.buttons[i].pressed = v > 0.05; }, W = window.__waterfront, M = window.__fogMissions;
+  const DRIVERS = { ...lab, stand: () => () => () => ({ throttle: 0, steer: 0, brake: 1 }), none: () => () => () => ({ throttle: 0, steer: 0, brake: 0 }) };
+  let who = null, name = '';
+  // (what the lab's drivers look at, here in the game)
+  const seen = { get run() { return M.test.run; }, get chases() { return M.test.run.on()?.chases ?? []; }, hud: { get target() { return M.test.run.on()?.target ?? null; } }, places: M.test.places, lab: { traffic: M.test.traffic, ctx: { traffic: M.test.traffic } } };
+  const told = []; M.on((e) => told.push(e));
+  W.film({ clock: true });
+  window.__play = {
+    told,
+    /** `seconds` of the game, 30 frames each, with this driver. Ends early once `until` (code of a function) says so. Returns the seconds that went by. */
+    async go(seconds, driver, options, until) {
+      if (name !== driver + JSON.stringify(options)) { name = driver + JSON.stringify(options); who = DRIVERS[driver](options); }
+      const n = Math.round(seconds * 30), done = until ? (0, eval)('(' + until + ')') : null; on = true;
+      for (let i = 0; i < n; i++) {
+        const wish = M.holds() ? null : who(W.info().car, seen), hand = typeof wish === 'function' ? wish() : { throttle: 0, steer: 0, brake: 1 };
+        pad.axes[0] = hand.steer ? Math.sign(hand.steer) * (0.1 + 0.9 * Math.min(1, Math.abs(hand.steer))) : 0;
+        key(7, Math.max(0, hand.throttle)); key(6, hand.throttle < 0 || (hand.brake && W.info().car.speed > 0.4) ? 1 : 0);
+        W.tick(1 / 30);
+        await new Promise((next) => requestAnimationFrame(next));
+        if (done?.(M.state(), W.info())) return (i + 1) / 30;
+      }
+      return n / 30;
+    },
+    free() { on = false; },
+  };
+  // (every drawing call: the city's houses and cars go through WEBGL_multi_draw)
+  const gl = document.querySelector('#world canvas').getContext('webgl2'), ext = gl.getExtension('WEBGL_multi_draw');
+  const calls = [[gl, ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'drawRangeElements', 'blitFramebuffer', 'clear', 'clearBufferfv', 'clearBufferiv', 'clearBufferuiv', 'clearBufferfi']], [ext, ['multiDrawElementsWEBGL', 'multiDrawArraysWEBGL', 'multiDrawElementsInstancedWEBGL', 'multiDrawArraysInstancedWEBGL']]];
+  window.__draws = (yes) => { for (const [o, names] of calls) if (o) for (const n of names) { if (yes) delete o[n]; else o[n] = () => {}; } };
+  window.__draws(false);
+});
+const go = (seconds, driver = 'stand', options = {}, until = null) => page.evaluate(([a, b, c, d]) => window.__play.go(a, b, c, d), [seconds, driver, options, until]);
+const st = () => page.evaluate(() => {
+  const i = window.__waterfront.info(), m = window.__fogMissions.state(), on = window.__fogMissions.test.run.on();
+  return { at: [Math.round(i.car.x), Math.round(i.car.z)], heading: i.car.heading, mph: Math.round(i.car.speed * 2.23694), id: m.id ?? null, phase: m.phase, t: m.t ?? null, stage: m.stage ?? 0, goal: m.goal, live: m.live, out: m.out, up: m.up, info: m.info, from: on?.from ?? null, map: window.__fogPlayground.mapOpen() };
+});
+const told = () => page.evaluate(() => window.__play.told.splice(0));
+let n = 0;
+/** One frame of the whole city, drawn, and what the screen shows over it. */
+async function picture(name) {
+  const file = out + '/' + String(++n).padStart(2, '0') + '-' + name + '.jpg';
+  await page.evaluate(() => new Promise((done) => { window.__draws(true); requestAnimationFrame(() => requestAnimationFrame(() => { window.__draws(false); done(true); })); }));
+  await page.screenshot({ path: file, type: 'jpeg', quality: 85 });
+  pictures.push(file); log('picture', name);
+}
+const press = (selector, words = null) => page.evaluate(([q, w]) => { const b = [...document.querySelectorAll(q)].find((x) => x.getClientRects().length && (!w || new RegExp(w, 'i').test(x.textContent))); b?.click(); return b ? b.textContent.trim() : null; }, [selector, words]);
+const words = (selector) => page.evaluate((q) => { const o = document.querySelector(q); return o?.getClientRects().length ? o.textContent.trim() : null; }, selector);
+const LIVE = '(m) => m.phase === "live"', OVER = '(m) => m.phase === "result" || !m.id', at = (t) => `(m) => !m.id || m.t >= ${t}`;
+/** The start card up to "GO!", with a picture of it. */
+async function begins(id, pic) {
+  const waited = await go(12, 'stand', {}, '(m) => Boolean(m.id)'), s = await st();
+  check(id + ' begins', s.id === id, waited.toFixed(1) + ' s');
+  if (pic) { await go(4, 'stand', {}, at(-2.9)); await picture(id + '-card'); }
+  return s;
+}
+/** Drives until it is over. `shots`: { name: code of a function (state, game info) }: a picture the first time it is true. */
+async function drives(id, driver, options, seconds, shots = {}) {
+  const left = Object.entries(shots); let spent = 0;
+  while (spent < seconds) {
+    const hit = left.length ? `(m, i) => m.phase === "result" || !m.id || (m.phase === "live" && [${left.map(([, f]) => '(' + f + ')').join(',')}].some((f) => f(m, i)))` : OVER;
+    spent += await go(seconds - spent, driver, options, hit);
+    const s = await st();
+    if (s.phase === 'result' || !s.id) break;
+    const which = await page.evaluate((list) => list.findIndex((f) => (0, eval)('(' + f + ')')(window.__fogMissions.state(), window.__waterfront.info())), left.map(([, f]) => f));
+    if (which >= 0) await picture(id + '-' + left.splice(which, 1)[0][0]); else if (spent >= seconds) break;
+  }
+  const s = await st(); log(id, driver, 'after', spent.toFixed(0) + ' s', JSON.stringify(s.out)); return s;
+}
+const wallet = () => page.evaluate(() => document.getElementById('earnings').textContent);
+const home = { x: -3657, z: -1165, heading: -0.9 };
+
+// ---------------------------------------------------------------- what is played
+const STEPS = {
+  /** The mark on the city map, "Start now", the start card. */
+  async map() {
+    await page.keyboard.press('m'); await go(0.7);
+    const spot = await page.evaluate(() => { const p = window.__fogMissions.places().find((q) => q.mission === 'getaway'), pg = window.__fogPlayground; pg.showOnMap({ x: p.start.x, z: p.start.z, k: 0.5 }); return p.start; });
+    await go(0.4);
+    const p = await page.evaluate((q) => window.__fogPlayground.map().project(q.x, q.z), spot);
+    if (touch) await page.touchscreen.tap(p.x, p.y); else await page.mouse.click(p.x, p.y);
+    await go(0.4); await picture('map');
+    const card = await page.evaluate(() => document.getElementById('pg-map').innerText.replace(/\s+/g, ' '));
+    check('the map shows the mission', /Getaway driver/.test(card) && /Lose the 4 black cars!/.test(card));
+    check('"Start now" is there', await press('#pg-map button', 'start now'));
+    const s = await begins('getaway', true);
+    check('it starts at its ring', Math.hypot(s.at[0] - spot.x, s.at[1] - spot.z) < 6, JSON.stringify(s.at));
+    await go(4, 'stand', {}, at(-1.6)); await picture('getaway-stranger');
+    await go(6, 'stand', {}, at(0.15)); await picture('getaway-go');
+  },
+  /** Four black cars, and a driver who fights back. */
+  async fight() {
+    if ((await st()).id !== 'getaway') { await page.evaluate(() => window.__fogMissions.play('getaway')); await begins('getaway'); }
+    const s = await drives('getaway', 'fighting', { mph: 50 }, 170, { chased: '(m) => m.t > 7', beside: '(m) => m.info?.hits >= 1', out: '(m) => (m.info?.cars ?? []).includes("out")' });
+    check('a computer driver gets away', s.phase === 'result' && s.out?.won, JSON.stringify(s.out));
+    await go(0.6); await picture('getaway-result');
+    check('the result says the pay', /\$\d/.test(await words('#mission-result') ?? ''), (await words('#mission-result')) ?? 'no card');
+    log('told', JSON.stringify(await told()));
+  },
+  /** "Next" on the result. */
+  async next() {
+    const label = await press('#mission-result button', '^next');
+    check('"Next" is on the result', label, label ?? '');
+    const s = await begins(label?.includes('Bomb') ? 'bomb' : 'robotaxi', true); log('next', JSON.stringify([s.id, s.at]));
+  },
+  /** The cab with a face, rammed until its battery is empty. */
+  async robotaxi() {
+    if ((await st()).id !== 'robotaxi') { await page.evaluate(() => window.__fogMissions.play('robotaxi')); await begins('robotaxi', true); }
+    const s = await drives('robotaxi', 'tailing', { mph: 85 }, 260, { behind: '(m) => m.info?.far < 14 && m.t > 3', hit: '(m) => m.info?.hits >= 2', low: '(m) => m.info?.battery < 0.3' });
+    check('a computer driver stops the robotaxi', s.phase === 'result' && s.out?.won, JSON.stringify(s.out));
+    await go(0.6); await picture('robotaxi-result'); log('told', JSON.stringify(await told()));
+  },
+  /** Faster than 50, 60, 70: through the gates to the cake. */
+  async bomb() {
+    if ((await st()).id !== 'bomb') { await page.evaluate(() => window.__fogMissions.play('bomb')); await begins('bomb'); }
+    await go(3, 'stand', {}, at(-2.6)); await picture('bomb-card'); await go(3, 'stand', {}, at(-1)); await picture('bomb-throw');
+    const s = await drives('bomb', 'bold', { mph: 80 }, 170, { gate: '(m) => m.info?.gates >= 2', hot: '(m) => m.info?.burning', third: '(m) => m.stage === 2', over: '(m) => m.phase === "over"' });
+    check('the bomb ends', s.phase === 'result', JSON.stringify(s.out));
+    await go(0.6); await picture('bomb-result'); log('told', JSON.stringify(await told()));
+  },
+  /** Too slow: "Boom!", and "Retry" begins with the part that was lost. */
+  async boom() {
+    if ((await st()).phase === 'result') { await press('#mission-result .x'); await go(0.5); }
+    await page.evaluate(() => window.__fogMissions.play('bomb')); await begins('bomb'); await go(8, 'stand', {}, LIVE);
+    const s = await drives('bomb-slow', 'stand', {}, 40, { red: '(m) => m.info?.burning && m.info.fuse < 0.5', boom: '(m) => m.phase === "over"' });
+    check('too slow is a loss', s.phase === 'result' && s.out && !s.out.won, JSON.stringify(s.out));
+    check('"Retry" is the big button', /retry/i.test(await press('#mission-result button.main') ?? ''));
+    await begins('bomb'); await go(8, 'stand', {}, LIVE); check('it runs again', (await st()).phase === 'live');
+  },
+  /** One button ends it, and nothing holds the player. */
+  async stop() {
+    if ((await st()).phase !== 'live') { await page.evaluate(() => window.__fogMissions.play('getaway')); await go(12, 'stand', {}, LIVE); }
+    await go(3, 'bold', { mph: 40 }); const before = await wallet();
+    await press('#mission-hud .stop'); await go(0.5, 'bold', { mph: 40 });
+    const s = await st(); check('the × ends it at once', !s.id && !s.up?.result, JSON.stringify([s.id, s.phase]));
+    check('leaving costs nothing', (await wallet()) === before, before);
+    await go(4, 'bold', { mph: 40 }); const later = await st(); check('nothing else starts by itself', !later.id && later.mph > 15, later.mph + ' mph'); await picture('left');
+  },
+  /** A while of free driving, and Bay FM calls one out. */
+  async offer() {
+    if ((await st()).phase === 'result') { await press('#mission-result .x'); await go(0.5); }
+    await page.evaluate((p) => window.__waterfront.placeCar(p.x, p.z, p.heading, 0), home);
+    const waited = await go(180, 'bold', { mph: 40 }, '(m) => m.up.offer'), s = await st();
+    check('the radio offers one', s.up.offer, waited.toFixed(0) + ' s of free driving'); await picture('offer');
+    const label = await press('#mission-offer'); await go(12, 'stand', {}, LIVE); const l = await st(); check('one press starts it', l.phase === 'live' && l.from === 'offer', JSON.stringify([label, l.id]));
+  },
+  /** Driving into the ring starts it. */
+  async ring() {
+    if ((await st()).id) { await page.evaluate(() => window.__fogMissions.stop()); await go(0.5); }
+    const r = await page.evaluate(() => window.__fogMissions.places().find((q) => q.mission === 'getaway').start), s = Math.sin(r.heading), c = Math.cos(r.heading);
+    await page.evaluate((p) => window.__waterfront.placeCar(p.x, p.z, p.heading, 0), { x: r.x - s * 34, z: r.z + c * 34, heading: r.heading }); await go(0.6); await picture('ring');
+    await page.evaluate((p) => window.__waterfront.placeCar(p.x, p.z, p.heading, 5), { x: r.x - s * 12, z: r.z + c * 12, heading: r.heading });
+    await go(8, 'none', {}, '(m) => Boolean(m.id)'); const q = await st(); check('the ring starts it', q.id === 'getaway' && q.from === 'ring', JSON.stringify([q.id, q.from]));
+  },
+  /** Straight from the race into the chase, at speed (what the ten-minute loop asks for). */
+  async loop() {
+    if ((await st()).id) { await page.evaluate(() => window.__fogMissions.stop()); await go(0.5); }
+    await page.evaluate((p) => window.__waterfront.placeCar(p.x, p.z, p.heading, 18), { x: -3557.7, z: -1086.2, heading: -0.9 }); await go(1.2, 'bold', { mph: 45 });
+    const yes = await page.evaluate(() => window.__fogMissions.play('getaway', { from: 'loop' })), before = await st(); await go(4, 'bold', { mph: 45 }, LIVE); const s = await st();
+    check('right after the race it begins where the car is, and the car rolls on', yes && s.id === 'getaway' && s.phase === 'live' && s.mph > 15, JSON.stringify([before.mph, s.mph, s.at])); await picture('loop');
+    const e = await drives('getaway-loop', 'fighting', { mph: 50 }, 170); check('the loop hears how it ended', !e.id || e.phase !== 'result', JSON.stringify(await told()));
+  },
+};
+const steps = (arg('steps') ?? 'map,fight,next,robotaxi,bomb,boom,stop,offer,ring,loop').split(',');
+for (const step of steps) {
+  log('---', step);
+  try { await STEPS[step](); } catch (error) { check(step, false, String(error).slice(0, 200)); await picture('broken-' + step).catch(() => {}); await page.evaluate(() => window.__fogMissions.stop()).catch(() => {}); }
+}
+const perf = await page.evaluate(() => window.__fogLoops.info().perf?.missions ?? null);
+log('cost of the missions a frame', JSON.stringify(perf)); if (errors.length) log('errors', errors.length + '\n' + [...new Set(errors)].slice(0, 10).join('\n'));
+check('the page threw nothing', !errors.some((e) => e.startsWith('pageerror')));
+writeFileSync(out + '/report.json', JSON.stringify({ size: [width, height], touch, checks, pictures, errors: [...new Set(errors)], perf }, null, 1));
+const bad = checks.filter((c) => !c.ok); log(`${checks.length - bad.length} of ${checks.length} passed` + (bad.length ? ': ' + bad.map((c) => c.name).join('; ') : ''));
+await browser.close(); await server?.close();
+process.exit(bad.length ? 1 : 0);

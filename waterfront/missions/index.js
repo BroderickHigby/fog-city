@@ -234,6 +234,8 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     /** fn({ type: 'start' | 'finish' | 'fail' | 'cancel', id, from, stars?, cash?, cents?, seconds? }); returns the way to stop listening. */
     on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     state: () => ({ ...run.state(), offer: starts.info(), rings: rings.info(), up: hud.up(), calls }),
+    /** What a computer driver looks at (scripts/qa/waterfront/missions/). */
+    test: Object.freeze({ run, places: hands.places, traffic: ctx.traffic }),
   });
   globalThis.__fogMissions = api;
   return { frame, info: api.state, api };

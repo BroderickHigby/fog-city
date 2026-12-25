@@ -190,6 +190,17 @@ export function bold({ mph = 75, grip = 6.5, brake = 8, gates = true } = {}) {
     return () => ({ throttle: v < fast - 0.3 ? 1 : v < fast + 1 ? 0.3 : 0, steer: Math.max(-1, Math.min(1, steer)), brake: v > fast + 1.5 ? 1 : 0, actions: 0 });
   };
 }
+/** Somebody who fights back: as bold does, and the wheel over into whoever of the hunters is beside him. */
+export function fighting({ mph = 50 } = {}) {
+  const on = bold({ mph, gates: false });
+  return (car, m) => {
+    const drive = on(car, m), h = m.chases[0]?.pack.turn()?.h, s = Math.sin(car.heading), c = Math.cos(car.heading);
+    if (!h || h.mode !== 'drive' || typeof drive !== 'function') return drive;
+    const along = (h.x - car.x) * s - (h.z - car.z) * c, side = (h.x - car.x) * c + (h.z - car.z) * s;
+    if (Math.abs(along) > 4.2 || Math.abs(side) > 5.5) return drive;
+    return () => ({ ...drive(), steer: Math.sign(side) });
+  };
+}
 const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a)), to2 = ([ax, az], [bx, bz]) => Math.atan2(bx - ax, -(bz - az));
 
 /**

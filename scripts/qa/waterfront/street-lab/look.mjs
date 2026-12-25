@@ -12,6 +12,7 @@
 //     a mission from its start card on, with its own screen and the player's own car: a picture at each of these seconds (0 is "GO!")
 //     --spot 0  --mph 75  --driver bold (or tailing, slow, stand)  --stage 2  --seed 1
 //     --eye 3,1.4,2             the camera this far from the car (m right of it, up, ahead) and looks at it, for a look from near
+//     --of target               the same, but round what the mission's arrow points at
 import { mkdirSync } from 'node:fs';
 import { createServer } from 'vite';
 import { createRequire } from 'node:module';
@@ -35,12 +36,12 @@ try {
     await page.evaluate((o) => lab.begin(o), { spot: Number(arg('spot', 0)), mph: Number(arg('mph', 75)), driver: arg('driver', 'bold'), stage: Number(arg('stage', 0)), seed: Number(arg('seed', 1)) });
     const eye = arg('eye')?.split(',').map(Number) ?? null;
     for (const t of arg('at', '-2,0.5,4,8').split(',').map(Number)) {
-      const s = await page.evaluate(({ t, eye }) => {
+      const s = await page.evaluate(({ t, eye, of }) => {
         let s = lab.go(0);
         while (s.id && s.t < t && s.phase !== 'result') s = lab.go(1 / 30);
-        if (eye) { const c = lab.car, sin = Math.sin(c.heading), cos = Math.cos(c.heading); lab.camera.position.set(c.x + cos * eye[0] + sin * eye[2], c.y + eye[1], c.z + sin * eye[0] - cos * eye[2]); lab.camera.lookAt(c.x, c.y + 0.8, c.z); lab.camera.updateMatrixWorld(); }
+        if (eye) { const { heading } = lab.car, p = of === 'target' && s.target, c = p ? { x: p.x, z: p.z, y: lab.ground(p.x, p.z) } : lab.car, sin = Math.sin(heading), cos = Math.cos(heading); lab.camera.position.set(c.x + cos * eye[0] + sin * eye[2], c.y + eye[1], c.z + sin * eye[0] - cos * eye[2]); lab.camera.lookAt(c.x, c.y + 0.8, c.z); lab.camera.updateMatrixWorld(); }
         const d = lab.render(); return { ...s, mph: Math.round(lab.car.speed * 2.237), ...d };
-      }, { t, eye });
+      }, { t, eye, of: arg('of') });
       console.log(String(t).padStart(6), JSON.stringify(s));
       await page.screenshot({ path: `${out}/${mission}-${String(t).padStart(5, '0')}.jpg`, type: 'jpeg', quality: 90 });
     }
