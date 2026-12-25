@@ -12,6 +12,8 @@ import { makeFrame, framePoint, solidAt, STRIP_WIDTH } from '../promenade/places
 import { MAIN_STREETS } from '../promenade/main-streets.mjs';
 import { SILLY_RUN, SILLY_RUNS, SILLY_SPOT, SILLY_SPOTS } from './silly.mjs';
 import { PLAN, placeGroups } from './places.mjs';
+import { buildCourse, COURSES } from '../race/courses.mjs';
+import { holdParkGroups } from '../race/field-game.js';
 import { gameStreets, stripFinder } from './strip-places.mjs';
 
 const KINDS = [...SILLY_RUNS, ...SILLY_SPOTS];
@@ -97,5 +99,9 @@ for (let sweep = 0; sweep < 8; sweep++) for (const g of out) {
   const best = crowd.indexOf(Math.min(...crowd));
   if (crowd[best] < crowd[g.kind] - 1e-6) g.kind = best;
 }
+// 4. Nobody stands so near to the park's race that they would have to leave for it.
+const raced = [...out];
+holdParkGroups({ groups: raced }, buildCourse(roads, COURSES.find((c) => c.id === 'ggp')));
+out.splice(0, out.length, ...out.filter((g) => raced.includes(g)));
 fs.writeFileSync(new URL('./silly-acts.json', import.meta.url), '[\n' + out.map((g) => JSON.stringify([g.kind, +g.x.toFixed(1), +g.z.toFixed(1), +g.heading.toFixed(2)])).join(',\n') + '\n]\n');
 console.log(out.length, 'places: drive, main, busy, quiet', counts.join(' '), '\n' + KINDS.map((k, i) => k + ' ' + out.filter((g) => g.kind === i).length).join(', '));
