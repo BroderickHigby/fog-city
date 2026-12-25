@@ -170,7 +170,7 @@ export function createOpenView(body, model, view) {
   const group = new T.Group(), parts = [];
   group.name = 'cockpit:open';
   for (const side of [-1, 1]) {
-    parts.push(bar([side * view.half[0], view.glass[0][1] - .03, view.glass[0][0] + .03], [side * view.half[1], view.glass[1][1], view.glass[1][0]], .045, .04));
+    parts.push(bar([side * view.half[0], view.glass[0][1] - .03, view.glass[0][0] + .03], [side * view.half[1], view.glass[1][1], view.glass[1][0]], .034, .034));
   }
   parts.push(bar([-view.half[1], view.glass[1][1], view.glass[1][0]], [view.half[1], view.glass[1][1], view.glass[1][0]], .04, .04));
   const frame = mergeGeometries(parts.map((g) => toned(g, TONE.dark, 0)));

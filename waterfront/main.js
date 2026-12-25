@@ -2694,7 +2694,7 @@ async function start() {
       // (a little over and ahead of the real eyes: the road fills most of the picture, the hands stay in it)
       const [up, ahead] = (riding?.view ?? cab).eyeShift ?? [0, 0];
       camera.position.copy(driverEye).add(bonnetRight.set(0, up, -ahead).applyQuaternion(driverLook));
-      camera.quaternion.copy(driverLook.multiply(driverTurn.setFromEuler(driverEuler.set(-.05 - look.pitch, -look.yaw, 0))));
+      camera.quaternion.copy(driverLook.multiply(driverTurn.setFromEuler(driverEuler.set(-.06 - look.pitch, -look.yaw, 0))));
       // (the driver's head stays more upright than the leaning body: the horizon tips less than half as much as the car)
       camera.rotateZ(-.6 * Math.asin(T.MathUtils.clamp(bonnetRight.set(1, 0, 0).applyQuaternion(camera.quaternion).y, -.5, .5)));
       // (looking back, the driver leans to the middle, between the seats: the seat's own back is not in the way)

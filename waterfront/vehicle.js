@@ -301,7 +301,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     doorMove,
     interior,
     /** How far [up, ahead] of the driver's eyes the camera stands (main.js view). */
-    eyeShift: [.045, .24],
+    eyeShift: [0, .16],
     /** Each frame of the player's drive. `inside`: the camera is at the driver's eyes. */
     dash(c, rpm, inside) {
       if (ride) interiorFrame.visible = inside;
