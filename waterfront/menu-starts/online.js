@@ -37,7 +37,6 @@ export function prepareOnline($, eligible, cancel) {
   // (the page of the App Store edition offers no other platform: app-store/edition.mjs)
   const platforms = $('platforms');
   if (!eligible || !platforms) { load(); return null; }
-  $('play-iphone').onclick = () => $('phone-play').showModal();
   $('start-options').addEventListener('click', load, { once: true });
   return {
     mount(box) { box.append(platforms); platforms.hidden = false; },

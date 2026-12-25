@@ -221,5 +221,7 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   });
   report();
   play();
-  return { hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel };
+  // Use playback, not the saved station switch. A blocked or stalled song leaves the car alone.
+  const audible = () => (enabled && playing && !player.paused) || host.audible();
+  return { hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel, audible };
 }

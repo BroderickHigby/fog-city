@@ -9,3 +9,37 @@ test('automatic scene starts follow San Francisco local time through daylight sa
     ['2026-07-03T02:00Z','blue-hour'], ['2026-07-03T03:00Z','night'],
   ]) assert.equal(sanFranciscoTimePreset(new Date(utc)), expected);
 });
+
+test('the guide offers guns and moves Jump to A only on the desktop site and in its Mac app', async (t) => {
+  const coarse = {matches:false};
+  globalThis.matchMedia = () => coarse;
+  t.after(() => { delete globalThis.matchMedia; delete globalThis.location; delete globalThis.document; });
+  const { gunControlsAvailable, fillControlGuide } = await import('./start-menu.js');
+  const node = () => ({ children: [], append(...items) { this.children.push(...items); } });
+  const root = {dataset:{}};
+  globalThis.document = {createDocumentFragment: node, createElement: node, documentElement: root};
+  const container = {dataset:{}, replaceChildren(fragment) { this.sections = fragment.children; }};
+  for (const [url, touch, expected, shell] of [
+    ['https://fogcity.fun/', false, true],
+    ['https://fogcity.fun/?guns=0', false, false],
+    ['https://fogcity.fun/', true, false],
+    ['fogcity-game://app/', false, false],
+    ['fogcity-game://app/', false, false, 'ios'],
+    ['fogcity-game://app/', false, false, 'mac-store'],
+    // (the Mac app of fogcity.fun plays the same game as the website)
+    ['fogcity-game://app/', false, true, 'mac'],
+    ['fogcity-game://app/?guns=0', false, false, 'mac'],
+  ]) {
+    globalThis.location = new URL(url);
+    root.dataset = shell ? {fogCityShell:shell} : {};
+    coarse.matches = touch;
+    const enabled = gunControlsAvailable(location.searchParams);
+    assert.equal(enabled, expected, `${url} ${shell ?? ''}`);
+    fillControlGuide(container, true, enabled);
+    const sections = new Map(container.sections.map(({children:[title, list]}) => [title.textContent, list.children]));
+    assert.equal(sections.has('Guns'), expected);
+    const pad = new Map(sections.get('Controller').map(({children:[label, keys]}) => [label.textContent, keys.children[0].textContent]));
+    assert.equal(pad.get('Jump on foot'), expected ? 'A' : 'Y');
+    for (const action of ['Pull a gun', 'Shoot', 'Change guns']) assert.equal(pad.has(action), expected, action);
+  }
+});

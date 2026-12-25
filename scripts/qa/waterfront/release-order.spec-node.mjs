@@ -1,4 +1,4 @@
-// Which builds of main go live: the publish job's own step (.github/workflows/waterfront-pages.yml), run with stand-ins
+// Which builds of main go live: the release job's own step (.github/workflows/waterfront-pages.yml), run with stand-ins
 // for the site and for GitHub.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -56,8 +56,23 @@ test('when the live site or GitHub cannot tell, only the newest commit of main g
 });
 
 test('nothing goes live before its own checks have passed', () => {
-  const publish = /\n {2}publish:\n([\s\S]*?)\n {2}[a-z]+:\n/.exec(workflow)[1];
-  assert.match(publish, /\n {4}needs: build\n/);
-  assert.match(publish, /if: steps\.latest\.outputs\.current == 'true'\n {8}uses: actions\/deploy-pages@/);
-  assert.doesNotMatch(publish, /always\(\)|continue-on-error/);
+  const job = /\n {2}build:\n([\s\S]*?)\n {2}[a-z]+:\n/.exec(workflow)[1];
+  const publish = job.indexOf('- name: Publish\n');
+  assert.equal(workflow.split('actions/deploy-pages@').length, 2, 'one step publishes');
+  assert.match(job.slice(publish), /^- name: Publish\n {8}id: deploy\n {8}if: steps\.latest\.outputs\.current == 'true'\n {8}uses: actions\/deploy-pages@/);
+  for (const check of ['pnpm typecheck', 'waterfront-touch-layout.spec.ts', 'portable-subpath.mjs', 'live.mjs http://127.0.0.1:4174/', 'smoke.mjs http://127.0.0.1:4176/']) {
+    const at = job.indexOf(check);
+    assert.ok(at > 0 && at < publish, check);
+    assert.doesNotMatch(job.slice(job.lastIndexOf('\n      - ', at), at), /continue-on-error|\n {8}if:/, check);
+  }
+  const steps = job.slice(0, publish).split(/\n {6}- /).filter((step) => /\n {8}continue-on-error:/.test(step));
+  assert.deepEqual(steps.map((step) => /^name: (.+)/.exec(step)[1]), [
+    'Open the small race with a phone (a test page, so a fault there does not stop the release)',
+    'Sign the list of files for the Mac app', // (without the list the Mac app keeps its game, and the job's last step is red)
+  ], 'only these two may fail');
+});
+
+test('only main can publish', () => {
+  assert.match(workflow, /name: \$\{\{ github\.ref == 'refs\/heads\/main' && github\.event_name != 'pull_request' && 'github-pages' \|\| '' \}\}/);
+  assert.match(workflow, /id: latest\n {8}if: github\.ref == 'refs\/heads\/main' && github\.event_name != 'pull_request'\n/);
 });

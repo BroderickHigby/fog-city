@@ -5,14 +5,6 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Keep a main release and its public verification together. While one release runs, only the newest
-# commit waits: it replaces an older one that waits (GitHub's default). With every commit in the queue
-# (`queue: max` until 2026-12-24) the site fell further behind with each merge of a busy day.
-# PRs use distinct groups.
-concurrency:
-  group: waterfront-release-${{ github.ref }}
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
@@ -25,7 +17,26 @@ jobs:
   build:
     name: Build and play the public site
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # (14 to 36 minutes for the build and its checks, then on main the release and a visit to the public site)
+    timeout-minutes: 65
+    # One release of main at a time. While it runs, only the newest commit waits: it replaces an older one that
+    # waits (GitHub's default). With every commit in the queue (`queue: max` until 2026-12-24) the site fell
+    # further behind with each merge of a busy day. A new push to a pull request stops the check of its old one.
+    concurrency:
+      group: waterfront-release-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    # Checks, release and public visit share one machine. As three jobs (until 2026-12-25) each waited for a free
+    # machine again, up to half an hour each on a busy day. Only a job in the environment below can publish, and
+    # only main is in it.
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'github-pages' || '' }}
+      url: https://fogcity.fun
+    outputs:
+      packed: ${{ steps.pack.outcome }}
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
@@ -76,32 +87,29 @@ jobs:
           name: artifact-game-latency
           path: ${{ runner.temp }}/artifact-probe
           if-no-files-found: ignore
-      # (one release of main runs at a time, so the live site cannot change between this step and `publish`)
+      # The Mac app of fogcity.fun/mac gets this release by itself, from this list (macos/README.md, "The newest game").
+      # Before the next step, so that the list holds only files of this build. When it fails, the website goes on without the
+      # list, the Mac app keeps the game it has, and the last step of this job is red.
+      - name: Sign the list of files for the Mac app
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          MAC_UPDATE_KEY: ${{ secrets.MAC_UPDATE_KEY }}
+        run: node scripts/mac-app/game-list.mjs "$RUNNER_TEMP/site"
+      # (one release of main runs at a time, so the live site cannot change between this step and Publish)
       - name: Keep the files of the last day's builds for pages that are still open
         run: node scripts/qa/waterfront/keep-old-builds.mjs "$RUNNER_TEMP/site" https://fogcity.fun/
-      - if: (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') || github.event_name == 'workflow_dispatch'
+      - id: pack
+        if: (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') || github.event_name == 'workflow_dispatch'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
           path: ${{ runner.temp }}/site
-
-  publish:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: https://fogcity.fun
-    steps:
       # A build goes live when it holds everything the live site has (release.json names its commit), so a
       # re-run of an old build cannot take the site back. Main may have moved on meanwhile. Until 2026-12-24
       # the build had to be main's newest commit still, and with merges every 20 minutes none went live.
       - name: Confirm this build is newer than the live site
         id: latest
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -117,8 +125,18 @@ jobs:
         id: deploy
         if: steps.latest.outputs.current == 'true'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
-    outputs:
-      deployed: ${{ steps.deploy.outcome }}
+      - name: Verify public revision and measure cold and warm drives
+        if: steps.deploy.outcome == 'success'
+        run: node scripts/qa/waterfront/live.mjs https://fogcity.fun/ "$RUNNER_TEMP/public-probe" "$GITHUB_SHA"
+      - if: always() && steps.deploy.outcome == 'success'
+        uses: actions/upload-artifact@v6
+        with:
+          name: public-game-latency
+          path: ${{ runner.temp }}/public-probe
+          if-no-files-found: ignore
+      - name: The Mac app gets this release too
+        if: ${{ !cancelled() && steps.deploy.outcome == 'success' }}
+        run: node scripts/mac-app/check-live.mjs https://fogcity.fun/ "$GITHUB_SHA"
 
   # A private copy of the same build on Cloudflare Workers static assets (deploy/cloudflare/).
   # It has no route and no custom domain, so it cannot change fogcity.fun, and the public
@@ -127,10 +145,14 @@ jobs:
     name: Cloudflare preview
     # A manual run on another branch deploys to a separate test Worker, so a
     # change can be measured on Cloudflare before it reaches main.
-    if: (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') || github.event_name == 'workflow_dispatch'
+    # (every packed build, also when its release or the visit to the public site failed)
+    if: ${{ !cancelled() && needs.build.outputs.packed == 'success' }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    concurrency:
+      group: waterfront-preview-${{ github.ref }}
+      cancel-in-progress: false
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -189,25 +211,3 @@ jobs:
           name: cloudflare-preview-latency
           path: ${{ runner.temp }}/preview-probe
           if-no-files-found: ignore
-
-  live:
-    if: needs.publish.outputs.deployed == 'success'
-    needs: publish
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-      - name: Verify public revision and measure cold and warm drives
-        run: node scripts/qa/waterfront/live.mjs https://fogcity.fun/ "$RUNNER_TEMP/public-probe" "$GITHUB_SHA"
-      - if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: public-game-latency
-          path: ${{ runner.temp }}/public-probe

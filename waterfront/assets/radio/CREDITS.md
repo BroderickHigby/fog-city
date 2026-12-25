@@ -45,3 +45,12 @@ The earlier station breaks and artwork cues (`host/`) are no longer played.
 - **Never Be the Same** · ATNY
 
 These 14 Suno recordings are distributed in the game and repository with the project owner’s permission. Artist names come from the source files. The stereo MP3s in [suno](./suno/) are level-matched for in-game playback. The radio edits of SHOW ME and Me vs Suno shorten explicit passages.
+
+## Bay FM originals
+
+These four tracks were generated with Suno v6.1 and downloaded on a paid Pro plan on December 24, 2026. The account holder authorized their use in Fog City. The stereo game versions are level-matched MP3s. See the [Suno terms](https://suno.com/terms) and [commercial game use guidance](https://help.suno.com/en/articles/9601665-what-rights-do-i-have-with-a-paid-subscription).
+
+- [Every Light Turned Green](suno/every-light-turned-green.mp3) · [Suno source](https://suno.com/song/9cff1fcd-cb4a-4f03-a5bf-f541306260ab) · SHA-256 `3ae7022cc4f839d65d590665472e42cea20f4cd13b23a5a843c7274e7f686e46`
+- [Take the Long Way Down Geary](suno/take-the-long-way-down-geary.mp3) · [Suno source](https://suno.com/song/ee197601-ead0-484f-9289-17e08a0e36e6) · SHA-256 `d187e61d2e28e554ece73d695a97ca4433b14eb1229c2ca71f6b9eafa8357827`
+- [Last Patch of Sun](suno/last-patch-of-sun.mp3) · [Suno source](https://suno.com/song/21f6a52e-00f4-4daf-bb72-57a47091ae8f) · SHA-256 `28067e3e132fc7fa916db7acb5a693c3524bd4d7bd43e521aa9c278ff6876c4d`
+- [There You Are](suno/there-you-are.mp3) · [Suno source](https://suno.com/song/006808aa-cf5d-4954-a571-769205d614e4) · SHA-256 `c8cee54f06b5ac5e40ce61f31a2f038b9c466740570a687d810764158c6cd540`
