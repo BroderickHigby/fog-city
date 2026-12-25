@@ -1272,6 +1272,7 @@ body:has(#script-help) #intro { display: none; }
       & #race-standings { font-size: 11px !important; line-height: 1 !important; padding-block: 4px !important; }
       /* Two arrows can wrap to five lines. Keep room for a scrollable radio transcript. */
       & #race-route:has(#race-recovery:not([hidden])) { --map-height: 30px; gap: 2px; }
+      & #race-route:has(#race-recovery:not([hidden])) #direction { display: none; } /* (the arrows under the map say the way) */
       & :is(#race-turn, #race-recovery) { padding-block: 1px; font-size: 11px; }
       & #race-pay { font-size: 10px; padding: 2px 4px; }
       @media (min-width: 600px) {
