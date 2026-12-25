@@ -427,6 +427,89 @@ test('a banned account cannot rename itself, and can still delete its data', asy
   assert.equal(await directory.me(s.token), null);
 });
 
+test('the owner deletes an account (a player asks by email): the account, its ids and the reports about it go, and its id leaves the reports it sent', async () => {
+  const google = await fakeGoogle();
+  const kv = keyedKv();
+  let t = Date.now();
+  const directory = createDirectory({ kv, now: () => t, googleClientId: CLIENT, googleKeys: google.keys });
+  const everything = async () => { const out = []; for (const k of kv.keys) { const v = await kv.get(k); if (v !== undefined) out.push([k, v]); } return JSON.stringify(out); };
+  // (A is a Google account with a race result; B and C are guests)
+  const a = await directory.session({ google: await google.idToken({ sub: 'g-41', given_name: 'Ana' }) });
+  const b = await directory.session({}), c = await directory.session({});
+  await directory.record({ course: 'wharf', field: 2, rows: [{ account: a.account.id, place: 1, ms: 61_000 }, { account: b.account.id, place: 2, ms: 62_000 }] });
+  const pidA = (await directory.verify(a.token)).pid, pidB = (await directory.verify(b.token)).pid;
+  t += REPORTS.reporterAgeMs; // (old enough to count toward a reset, so A is on that list too)
+  await directory.flag({ by: a.account.id, target: pidB, why: 'name' });
+  await directory.flag({ by: c.account.id, target: pidB, why: 'driving' });
+  await directory.flag({ by: b.account.id, target: pidA, why: 'other' });
+  assert.equal(await kv.get('google:g-41'), a.account.id);
+  assert.deepEqual(await kv.get('flags'), [a.account.id, b.account.id]);
+  const bBefore = await kv.get('acct:' + b.account.id);
+  // (by its public id, as the review list shows it)
+  assert.deepEqual(await directory.moderate(pidA, 'delete'), { id: a.account.id, pid: pidA, deleted: true });
+  assert.equal((await everything()).includes(a.account.id), false, 'no record names the deleted account');
+  assert.equal(await kv.get('acct:' + a.account.id), undefined);
+  assert.equal(await kv.get('pid:' + pidA), undefined);
+  assert.equal(await kv.get('google:g-41'), undefined);
+  assert.equal(await kv.get('flag:' + a.account.id), undefined);
+  assert.deepEqual(await kv.get('flags'), [b.account.id]);
+  // (the report that A sent stays, with its count, but no longer names A)
+  const aboutB = await kv.get('flag:' + b.account.id);
+  assert.equal(aboutB.count, 2);
+  assert.deepEqual(aboutB.why, { name: 1, driving: 1 });
+  assert.deepEqual(aboutB.names, { ['n:' + b.account.name]: { count: 2, by: [c.account.id], nameBy: [] } });
+  // (A's session is no longer good; B is as it was)
+  assert.equal(await directory.me(a.token), null);
+  assert.equal(await directory.verify(a.token), null);
+  assert.deepEqual(await kv.get('acct:' + b.account.id), bBefore);
+  assert.equal((await directory.verify(b.token)).account, b.account.id);
+  // (the same request again finds no account, by either id)
+  assert.equal((await directory.moderate(pidA, 'delete')).error, 'unknown');
+  assert.equal((await directory.moderate(a.account.id, 'delete')).error, 'unknown');
+  // (the person signs in again: a new account, with no results)
+  const again = await directory.session({ google: await google.idToken({ sub: 'g-41', given_name: 'Ana', exp: Math.floor(t / 1000) + 600 }) });
+  assert.notEqual(again.account.id, a.account.id);
+  assert.deepEqual(again.account.stats, { races: 0, wins: 0, podiums: 0, best: {} });
+});
+
+test('the HTTP routes: the owner deletes an account only with the admin token, and a delete also ends a ban', async () => {
+  const { directory } = await setup();
+  const ADMIN = 'admin-token-for-tests-0123456789';
+  const app = createApp({ directory, adminToken: ADMIN });
+  const call = async (method, path, { body, token } = {}) => {
+    const res = await app.handle(new Request('https://rooms.example' + path, { method, headers: { ...(token ? { authorization: 'Bearer ' + token } : {}), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }));
+    return { res, data: await res.json() };
+  };
+  const moderate = (body, token) => call('POST', '/mp/admin/moderate', { token, body });
+  const a = (await call('POST', '/mp/session', { body: {} })).data, b = (await call('POST', '/mp/session', { body: {} })).data;
+  const pidA = (await directory.verify(a.token)).pid;
+  // (without the admin token, or with a player's own token, the route is not there and nothing is deleted)
+  assert.equal((await moderate({ id: a.account.id, action: 'delete' })).res.status, 404);
+  assert.equal((await moderate({ id: a.account.id, action: 'delete' }, b.token)).res.status, 404);
+  assert.equal((await moderate({ id: a.account.id, action: 'delete' }, a.token)).res.status, 404);
+  assert.equal((await call('GET', '/mp/me', { token: a.token })).data.account.id, a.account.id);
+  const done = await moderate({ id: a.account.id, action: 'delete' }, ADMIN);
+  assert.equal(done.res.status, 200);
+  assert.deepEqual(done.data, { id: a.account.id, pid: pidA, deleted: true });
+  assert.equal((await call('GET', '/mp/me', { token: a.token })).res.status, 401);
+  // (the other account is as it was; a second delete finds nothing; an action the server does not know is refused)
+  assert.equal((await call('GET', '/mp/me', { token: b.token })).data.account.id, b.account.id);
+  const twice = await moderate({ id: a.account.id, action: 'delete' }, ADMIN);
+  assert.deepEqual([twice.res.status, twice.data.error], [400, 'unknown']);
+  const odd = await moderate({ id: b.account.id, action: 'erase' }, ADMIN);
+  assert.deepEqual([odd.res.status, odd.data.error], [400, 'action']);
+  assert.equal((await call('GET', '/mp/me', { token: b.token })).res.status, 200);
+  // (the deleted guest's device starts afresh: its old secret opens nothing)
+  assert.notEqual((await call('POST', '/mp/session', { body: { guest: a.guest } })).data.account.id, a.account.id);
+  // (a delete also ends a ban: the server keeps nothing to know the device by, so it gets a new account)
+  assert.equal((await moderate({ id: b.account.id, action: 'ban' }, ADMIN)).data.banned, true);
+  assert.equal((await call('POST', '/mp/session', { body: { guest: b.guest } })).data.error, 'banned');
+  assert.equal((await moderate({ id: b.account.id, action: 'delete' }, ADMIN)).data.deleted, true);
+  const fresh = await call('POST', '/mp/session', { body: { guest: b.guest } });
+  assert.equal(fresh.res.status, 200);
+  assert.notEqual(fresh.data.account.id, b.account.id);
+});
+
 test('a Google first name that fails the name rules becomes a friendly name', async () => {
   const { directory, google } = await setup();
   for (const [sub, given] of [['501', 'Sh1tHead'], ['502', '李'], ['503', 'Q']]) {
