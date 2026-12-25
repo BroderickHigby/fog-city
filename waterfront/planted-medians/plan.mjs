@@ -41,13 +41,18 @@ export function correctMedianRoads(roads) {
   for (const e of roads.edges) if (e.oneway && WIDENED[e.name] && e.points.length > 1) { if (!byName.has(e.name)) byName.set(e.name, []); byName.get(e.name).push(e); }
   for (const [name, halves] of byName) for (const e of halves) {
     if (!moves(e)) continue;
-    const rule = WIDENED[name], mid = Math.floor(e.points.length / 2), [ax, az] = e.points[mid - 1], [bx, bz] = e.points[mid], l = Math.hypot(bx - ax, bz - az) || 1, x = (ax + bx) / 2, z = (az + bz) / 2;
-    let far = null, other = null;
-    for (const o of halves) { const f = o === e ? null : onLine(o.points, x, z); if (f && f.d < 30 && f.along((bx - ax) / l, (bz - az) / l) < -0.9 && (!far || f.d < far.d)) { far = f; other = o; } }
-    if (!far) continue;
-    // Each half gives up as much as the strip lacks, at most down to its lanes and a row of parked cars. A half that is
-    // cut in two within the block keeps its place, and the other one gives it all.
-    const less = Math.max(0, Math.min(rule.was - rule.least, (rule.gap - (far.d - (e.widthM + other.widthM) / 2)) / (moves(other) ? 2 : 1)));
+    const rule = WIDENED[name], inner = e.points.slice(1, -1);
+    // The two halves are not quite parallel: the narrowest of five places counts, within the least width of a half.
+    let less = 0;
+    for (const t of [0.08, 0.3, 0.5, 0.7, 0.92]) {
+      const { x, z, tx, tz } = pointAt(inner, t);
+      let far = null, other = null;
+      for (const o of halves) { const f = o === e ? null : onLine(o.points, x, z); if (f && f.d < 30 && f.along(tx, tz) < -0.9 && (!far || f.d < far.d)) { far = f; other = o; } }
+      // Each half gives up as much as the strip lacks. A half that is cut in two within the block keeps its place, and
+      // the other one gives it all.
+      if (far) less = Math.max(less, (rule.gap - (far.d - (e.widthM + other.widthM) / 2)) / (moves(other) ? 2 : 1));
+    }
+    less = Math.min(rule.was - rule.least, less);
     if (less > 0.01) narrow.set(e, less);
   }
   if (!narrow.size) return roads;
@@ -64,6 +69,14 @@ export function correctMedianRoads(roads) {
   }) };
 }
 
+/** The place and direction a share `t` along a line. */
+function pointAt(points, t) {
+  const l = points.slice(1).map(([x, z], i) => Math.hypot(x - points[i][0], z - points[i][1]));
+  let left = l.reduce((a, b) => a + b, 0) * t, i = 0;
+  while (i < l.length - 1 && left > l[i]) left -= l[i++];
+  const [ax, az] = points[i], tx = (points[i + 1][0] - ax) / (l[i] || 1), tz = (points[i + 1][1] - az) / (l[i] || 1);
+  return { x: ax + tx * left, z: az + tz * left, tx, tz };
+}
 function onLine(points, x, z) {
   let best = null;
   for (let i = 1; i < points.length; i++) {
