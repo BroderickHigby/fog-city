@@ -1978,6 +1978,8 @@ async function start() {
       const driving = drivesOn(Math.hypot(car.speed, car.lateral), pad.buttons[PAD.rt]?.value ?? 0), press = { a, b, x: x && !gunplay?.armed, driving };
       if ((mode === 'driver' && [missions(), globalThis.__fogPlayground, globalThis.__fogLoops].some((part) => part?.padCard?.(press))) || race?.padCard({ a, b, driving, car })) { menuPadLatched = true; return true; }
     }
+    // ("Next: ..." at the map names this button; with a gun out it puts the gun away)
+    if (down && mode === 'driver' && !gunplay?.armed && !race?.listOpen() && missions()?.padNext?.()) { menuPadLatched = true; return true; }
     if (menuPadLatched && [0, 1, 2, 3, 9].some(i => pad.buttons[i]?.pressed)) return true;
     menuPadLatched = false;
     return false;
