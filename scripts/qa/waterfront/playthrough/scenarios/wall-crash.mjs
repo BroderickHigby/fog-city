@@ -24,7 +24,7 @@ export function afterCrash(looks) {
   const after = looks.slice(first);
   let out = 0, run = 0;
   for (const l of after) { run = l.inside ? 0 : run + PICTURE; out = Math.max(out, run); }
-  const last = after.findLastIndex((l) => l.phase), wreck = last >= 0;
+  const last = after.findLastIndex((l) => l.phase === 'wreck' || l.phase === 'blink'), wreck = last >= 0;
   return { hit: true, out: +out.toFixed(1), wreck, whole: !wreck ? 0 : last === after.length - 1 ? null : +((last + 1) * PICTURE).toFixed(1), thrown: after.some((l) => l.foot), farthest: Math.max(...after.map((l) => l.metres)) };
 }
 /** What is wrong after a crash, or ''. */

@@ -5,7 +5,7 @@ import { afterCrash, crashWrong } from './wall-crash.mjs';
 /** Looks of car-view.page.js, one for each tenth of a second: a crash in picture 3, then one letter for each picture. "." the car
  *  drives or stands, "w" it is a wreck, "b" it blinks; a capital: it is not in the picture. */
 const looks = (text) => [...'...'].concat([...text]).map((c, k) => ({
-  crashes: k < 3 ? 2 : 3, inside: c === '.' || c === c.toLowerCase(), phase: { w: 'wreck', b: 'blink' }[c.toLowerCase()] ?? null, foot: c.toLowerCase() === 'w', metres: 6,
+  crashes: k < 3 ? 2 : 3, inside: c === '.' || c === c.toLowerCase(), phase: { w: 'wreck', b: 'blink' }[c.toLowerCase()] ?? 'drive', foot: c.toLowerCase() === 'w', metres: 6,
 }));
 
 test('a crash that keeps the car in the picture until it is whole again', () => {

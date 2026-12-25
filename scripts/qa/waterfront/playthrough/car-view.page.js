@@ -20,7 +20,7 @@
     ready: () => Boolean(eye()),
     /**
      * Now: `inside` the picture, `at` its place there (-1 to 1 each way, null behind the camera), `metres` from the camera, `phase` of a
-     * wreck ("wreck", then "blink", then null), how many `crashes` so far, `foot`: the driver is out.
+     * wreck ("wreck", then "blink", then "drive" again), how many `crashes` so far, `foot`: the driver is out.
      */
     look() {
       const i = window.__waterfront.info(), c = i.car, cam = eye(), w = i.wrecks ?? {};
