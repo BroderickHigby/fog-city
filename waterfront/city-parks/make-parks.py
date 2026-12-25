@@ -139,6 +139,9 @@ def main():
         drawn = mask(lambda d: [d.line([at(P(p)) for p in f['line']], fill=255, width=max(1, int(round(f['width'] / CELL))), joint='curve') for f in park.get('paths', [])])
         # Skinned infields of ball fields: they lie in a lawn, the city's or the park's own.
         dirt = mask(lambda d: [d.polygon([at(P(p)) for p in f['ring']], fill=255) for f in park.get('dirt', [])]) & region
+        # Beds drawn by hand, in a square that is paved from edge to edge (`granite`): the paving stops at them and at the lawns.
+        planted = mask(lambda d: [d.polygon([at(P(p)) for p in f['ring']], fill=255) for f in park.get('beds', [])]) & region
+        drawn &= ~planted & (~lawn if park.get('granite') else True)
         gap = region & ~lawn
         fresh = extra
         path_m = park.get('pathM', PATH_M)
@@ -267,7 +270,7 @@ def main():
             shape = [[x0 + cells[v][1] * CELL, z0 + cells[v][0] * CELL] for v in ConvexHull(cells).vertices]
         plans.append({'map': [[round(x), round(z)] for x, z in shape], 'id': park['id'], 'name': park['name'], 'x0': x0, 'z0': z0, 'x1': x0 + w * CELL, 'z1': z0 + h * CELL,
                       'lawnM2': int(lawn.sum() * cell), 'pathM2': int(path.sum() * cell), 'bedM2': int(bed.sum() * cell), 'trees': len(rows) - before, 'lamps': lamps, 'benches': benches,
-                      'courts': courts, **({'play': play} if play else {}), **({'huts': park['huts']} if 'huts' in park else {}), 'walls': [{'line': r, 'top': f['top'], **{key: 1 for key in ('edge', 'stone') if f.get(key)}} for f in park.get('walls', []) for r in runs(f)], 'stairs': [line(f, 'width', 'cheek') for f in park.get('stairs', [])]})
+                      'courts': courts, **({'play': play} if play else {}), **({'huts': park['huts']} if 'huts' in park else {}), **({'granite': [*park['frame']['o'], *park['frame']['u']]} if park.get('granite') else {}), 'walls': [{'line': r, 'top': f['top'], **{key: f[key] for key in ('edge', 'stone') if f.get(key)}} for f in park.get('walls', []) for r in runs(f)], 'stairs': [line(f, 'width', 'cheek') for f in park.get('stairs', [])]})
         print({k: v for k, v in plans[-1].items() if k not in ('map', 'lamps', 'benches', 'courts', 'walls', 'stairs')}, len(lamps), len(benches), os.path.getsize(os.path.join(HERE, 'plans', park['id'] + '.png')) // 1024, 'kB')
     json.dump({'cell': CELL, 'step': STEP, 'plans': plans}, open(os.path.join(HERE, 'plans.json'), 'w'), separators=(',', ':'))
     json.dump({'source': 'waterfront/city-parks/make-parks.py: places by rule and by the parks\' plans, not surveyed', 'forms': forms, 'rows': rows}, open(os.path.join(HERE, 'trees.json'), 'w'), separators=(',', ':'))

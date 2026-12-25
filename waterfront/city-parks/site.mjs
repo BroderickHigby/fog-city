@@ -2,7 +2,10 @@
 // survey reads from the air as high as the trees over it, is one storey (build.js draws it).
 import data from './plans.json' with { type: 'json' };
 
-/** Every small house: { id (the survey's building), ring, high }. */
+/**
+ * Every small house: { id (the survey's building), ring, high, kind }. Union Square's are glass kiosks and its column
+ * (`square.js`), on their own footprints; `gone` marks tree crowns that the survey took for a building.
+ */
 export const HUTS = data.plans.flatMap((p) => p.huts ?? []);
 const HUT = new Map(HUTS.map((h) => [h.id, h]));
 
@@ -29,4 +32,7 @@ export function wallColliders(ground, plans = data.plans) {
   return out;
 }
 export const lowHuts = (tile) => (tile.buildings.some((b) => HUT.has(b.id))
-  ? { ...tile, buildings: tile.buildings.map((b) => (HUT.has(b.id) ? { ...b, topY: b.baseY + HUT.get(b.id).high } : b)) } : tile);
+  ? { ...tile, buildings: tile.buildings.filter((b) => HUT.get(b.id)?.kind !== 'gone').map((b) => {
+    const hut = HUT.get(b.id);
+    return hut ? { ...b, topY: b.baseY + hut.high, ...(hut.kind ? { footprint: hut.ring } : {}) } : b;
+  }) } : tile);

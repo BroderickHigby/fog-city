@@ -5,12 +5,13 @@ import { Mesher, rgb, tone } from '../alamo-square/mesher.js';
 import { wallRun, parkLamp, COL } from '../alamo-square/park-kit.js';
 import { PAT, meshSteps } from '../alamo-square/materials.js';
 import { wallAt } from './site.mjs';
+import { column, kiosk } from './square.js';
 
 /** The game's ground is a 10 m lattice of triangles split from (x + 10, z) to (x, z + 10): half of it lies on them. */
 const STEP = 5, LIFT = 0.04;
 const LINE = rgb('#d9dcd6'), COURT = rgb('#34617f'), RISER = 0.16;
 /** Old retaining walls: weathered pale concrete, or brown field stone. */
-const PALE = rgb('#aba291'), STONE = rgb('#857a68');
+const PALE = rgb('#aba291'), STONE = rgb('#857a68'), GRANITE = rgb('#b9b4a8');
 
 export function planGround(plan, ground) {
   const x0 = Math.floor(plan.x0 / STEP) * STEP, z0 = Math.floor(plan.z0 / STEP) * STEP;
@@ -85,7 +86,7 @@ function stair(m, { line, width, cheek }, ground) {
 
 /** A capped wall on a slope: its top follows the higher side of the ground, and the lower side shows its face. */
 function wall(m, { line, top, stone }, ground) {
-  wallRun(m, along(line, 1.6).map((p) => [p[0], p[1], ...wallAt(p, top, ground)]), 0.34, stone ? STONE : PALE, stone ? tone(STONE, 1.25) : COL.coping);
+  wallRun(m, along(line, 1.6).map((p) => [p[0], p[1], ...wallAt(p, top, ground)]), 0.34, stone === 2 ? GRANITE : stone ? STONE : PALE, stone === 2 ? tone(GRANITE, 1.1) : stone ? tone(STONE, 1.25) : COL.coping);
 }
 
 /** Court paint and net: the ring runs along one long side first. */
@@ -234,7 +235,7 @@ export function* parkSteps(group, plan, ground, materials, { shadows = true } = 
   for (const w of plan.walls ?? []) { wall(m, w, ground); yield; }
   for (const s of plan.stairs ?? []) { stair(m, s, ground); yield; }
   for (const c of plan.courts ?? []) { court(m, fence, c, ground); yield; }
-  for (const h of plan.huts ?? []) hut(m, h, ground);
+  for (const h of plan.huts ?? []) if (h.kind !== 'gone') (h.kind === 'column' ? column : h.kind === 'kiosk' ? kiosk : hut)(m, h, ground);
   if (plan.play) playground(m, plan.play, ground);
   for (const [x, z] of plan.lamps) parkLamp(m, x, ground(x, z) - 0.05, z);
   yield;

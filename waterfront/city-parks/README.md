@@ -1,13 +1,14 @@
 # City parks
 
 Alta Plaza, Lafayette, Dolores, McLaren, Balboa, Holly (Bernal), Hamilton, Jefferson Square, Duboce, McCoppin,
-Crocker Amazon, George Sterling, Buena Vista, Precita, Jackson Playground and India Basin Shoreline: the parks that have no module of their own. `?cityParks=0` turns them off.
+Crocker Amazon, George Sterling, Buena Vista, Precita, Jackson Playground, India Basin Shoreline and Union Square: the parks that have no module of their own. `?cityParks=0` turns them off.
 
 | Part | File |
 |---|---|
 | Lawn color and standing blades (every mapped lawn in the city) | `../landscape/mown-lawn.mjs`, `../landscape/park-turf.mjs` `cityGrass` |
 | Paths, beds, courts and play areas on the ground | `plans/<id>.png`, `ground.js` |
 | Low ground cover in the beds, grass on small lawns | `cover.mjs` |
+| Union Square's column and glass kiosks | `square.js` |
 | Walls, stairs, courts, fences, playground, lamps, benches | `plans.json`, `build.js` |
 | Shrubs in the beds and along the walls, near the viewer only | `shrubs.js`, `../landscape/bush.js` |
 | Solid walls, and small houses the survey read as towers | `site.mjs`, read by `../world.mjs` |
@@ -36,6 +37,8 @@ A wild hill is not a city park: see `wild-hill/` with `twin-peaks/` and `corona-
 Buena Vista: its paths follow our own terrain's contour lines (101, 122, 142, 156 m) with stairs straight up between
 them; the real park has more of both. Its woods are `woods` in the config: stands of oak, pine or cypress, eucalyptus
 and one redwood grove. A new park goes at the end of the list: its number seeds its trees and their ids.
+Union Square is paved from edge to edge (`granite`): the lawns, the column's place and size on the ground and the kiosks are
+the survey's; the paving's pattern, the planted beds (`beds`), the palms and the stairs' widths are ours.
 Walls are solid; stairs are not (a car drives up them on the slope below).
 
 - Alta Plaza: recpark.sf.gov/DocumentCenter/View/1398, en.wikipedia.org/wiki/Alta_Plaza_Park

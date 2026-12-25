@@ -7,6 +7,7 @@ import { DT } from '../../src/sim/contract.ts';
 import { roadGround } from '../crossings/streets.mjs';
 import { prepareWorld } from '../world.mjs';
 import data from './plans.json' with { type: 'json' };
+import { solidAt } from '../promenade/places.mjs';
 
 const tile = (name) => readFileSync(new URL('../../public/tiles/sf/' + name, import.meta.url));
 const { world } = prepareWorld(tile('world.colliders.bin'), JSON.parse(tile('roads.json')), JSON.parse(tile('boundary.json')));
@@ -39,4 +40,11 @@ test('a car driven at a park wall from the street stops at it', () => {
     }
   }
   assert.ok(tried >= 6, `${tried} walls`);
+});
+
+test('the column and the kiosks of Union Square are solid, and the square between them is open', () => {
+  const plan = data.plans.find((p) => p.id === 'union-square'), middle = (r) => r.reduce((s, p) => [s[0] + p[0] / r.length, s[1] + p[1] / r.length], [0, 0]);
+  for (const hut of plan.huts.filter((h) => h.kind !== 'gone')) assert.ok(solidAt(world, ...middle(hut.ring), 0.3), hut.kind);
+  const [cx, cz] = middle(plan.huts.find((h) => h.kind === 'column').ring);
+  for (let a = 0; a < 6.28; a += 0.4) for (const r of [9, 14, 19]) assert.ok(!solidAt(world, cx + Math.cos(a) * r, cz + Math.sin(a) * r, 0.5), `${a} ${r}`);
 });

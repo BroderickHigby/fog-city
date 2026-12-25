@@ -18,7 +18,7 @@ const slope = (x, z) => 60 + x * 0.05 - z * 0.2;
 const inPlan = (p, x, z, m = 0) => x >= p.x0 - m && x <= p.x1 + m && z >= p.z0 - m && z <= p.z1 + m;
 
 test('each park has its plan, small, with paths in it', () => {
-  assert.equal(data.plans.length, 16);
+  assert.equal(data.plans.length, 17);
   for (const p of data.plans) {
     const image = decodePng(readFileSync(planFile(p.id)));
     assert.equal(image.width, (p.x1 - p.x0) / data.cell, p.id);
@@ -143,7 +143,7 @@ test('park walls stop a car, the stairs through them stay open, and a small hous
     }
   }
   const tile = lowHuts({ buildings: HUTS.map((h) => ({ id: h.id, baseY: 10, topY: 30 })).concat({ id: 'other', baseY: 0, topY: 9 }) });
-  assert.ok(tile.buildings.every((b) => b.topY - b.baseY < 10));
+  assert.ok(tile.buildings.every((b) => b.topY - b.baseY < 10 || HUTS.find((h) => h.id === b.id).kind === 'column'));
 });
 
 test('Precita, Jackson and India Basin: a lawn, paths and trees on each, and two earth infields without grass at Jackson', () => {
@@ -162,4 +162,31 @@ test('Precita, Jackson and India Basin: a lawn, paths and trees on each, and two
   }
   assert.ok(earth * data.cell ** 2 > 900, `${earth * data.cell ** 2} m2 of earth`);
   assert.ok(plan.courts.length >= 1 && plan.play);
+});
+
+test('Union Square: stone from edge to edge round the lawns of the survey, a tall column in the middle, palms at its sides', () => {
+  const plan = data.plans.find((p) => p.id === 'union-square'), image = decodePng(readFileSync(planFile(plan.id)));
+  const lawns = JSON.parse(readFileSync(new URL('../../public/tiles/sf/street-grass.json', import.meta.url))).grass
+    .map((l) => l.rings[0]).map((r) => (Array.isArray(r[0]) ? r : r.flatMap((v, i) => (i % 2 ? [] : [[v, r[i + 1]]]))));
+  const at = (x, z) => (Math.floor((z - plan.z0) / data.cell) * image.width + Math.floor((x - plan.x0) / data.cell)) * 4;
+  assert.ok(plan.granite && plan.pathM2 > 0.5 * (plan.pathM2 + plan.lawnM2 + plan.bedM2));
+  // The middle of each larger lawn of the survey is still grass: no paving and no bed over it.
+  let kept = 0;
+  for (const r of lawns) {
+    const x = (Math.min(...r.map((p) => p[0])) + Math.max(...r.map((p) => p[0]))) / 2, z = (Math.min(...r.map((p) => p[1])) + Math.max(...r.map((p) => p[1]))) / 2;
+    const wide = Math.max(...r.map((p) => p[0])) - Math.min(...r.map((p) => p[0]));
+    if (wide < 5 || !inPlan(plan, x, z, -8)) continue;
+    assert.ok(image.data[at(x, z)] < 128, `${x}, ${z}`); kept++;
+  }
+  assert.ok(kept >= 18, `${kept} lawns`);
+  const [column] = plan.huts.filter((h) => h.kind === 'column'), cx = (column.ring[0][0] + column.ring[2][0]) / 2, cz = (column.ring[0][1] + column.ring[2][1]) / 2;
+  assert.ok(column.high > 27.4 && column.high < 30.5 && Math.hypot(cx - (plan.x0 + plan.x1) / 2, cz - (plan.z0 + plan.z1) / 2) < 8);
+  const palms = trees.rows.filter((r) => inPlan(plan, r[1], r[2]));
+  assert.ok(palms.length >= 12 && palms.every((r) => trees.forms[r[3] - 1] === 'palm' && Math.hypot(r[1] - cx, r[2] - cz) > 25));
+  const group = new T.Group(), material = new T.MeshStandardMaterial(), materials = new Proxy({}, { get: () => material }), ground = () => 24;
+  for (const _ of parkSteps(group, plan, ground, materials)) ;
+  let triangles = 0, top = 0;
+  group.traverse((o) => { if (o.isMesh) { const p = o.geometry.getAttribute('position'); triangles += p.count / 3; o.geometry.computeBoundingBox(); top = Math.max(top, o.geometry.boundingBox.max.y); assert.ok(p.array.every(Number.isFinite)); } });
+  assert.ok(triangles < 60_000 && group.children.length <= 9, `${triangles} triangles, ${group.children.length} draws`);
+  assert.ok(top - 24 > 27.4 && top - 24 < 30.5, `the figure's hand is ${top - 24} m up`);
 });
