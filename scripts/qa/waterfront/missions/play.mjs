@@ -41,7 +41,7 @@ await page.evaluate(() => document.getElementById('drive').click());
 await page.waitForFunction(() => window.__waterfront.info().mode === 'driver' && window.__fogMissions, null, { timeout: 240_000 });
 log('at the wheel');
 await page.evaluate(async () => {
-  const lab = await import('/scripts/qa/waterfront/street-lab/mission.mjs');
+  const lab = await import('/scripts/qa/waterfront/street-lab/drivers.mjs');
   const pad = { connected: true, id: 'computer driver', index: 0, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })), timestamp: 0 };
   let on = false;
   Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => (on ? [pad] : []) });

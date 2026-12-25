@@ -133,8 +133,8 @@ if (q.has('play')) {
 }
 // ---------------------------------------------------------------- a mission instead of a street event: ?mission=bomb
 if (q.has('mission')) {
-  const [{ MISSIONS }, { createHud }, { beginMission, bold, tailing }] = await Promise.all([import('../../../../waterfront/missions/table.mjs'), import('../../../../waterfront/missions/hud.js'), import('./mission.mjs')]);
-  const row = MISSIONS.find((r) => r.id === q.get('mission')), DRIVERS = { bold, tailing, stand: () => () => () => ({ throttle: 0, steer: 0, brake: 1, actions: 0 }), slow: ({ mph }) => () => ({ through: true, mph }) };
+  const [{ MISSIONS }, { createHud }, { beginMission, bold, fighting, tailing }] = await Promise.all([import('../../../../waterfront/missions/table.mjs'), import('../../../../waterfront/missions/hud.js'), import('./mission.mjs')]);
+  const row = MISSIONS.find((r) => r.id === q.get('mission')), DRIVERS = { bold, fighting, tailing, stand: () => () => () => ({ throttle: 0, steer: 0, brake: 1, actions: 0 }), slow: ({ mph }) => () => ({ through: true, mph }) };
   // (whoever runs up is a plain figure here: a body, a head)
   const figure = new T.Group(), body = new T.Mesh(new T.CapsuleGeometry(0.24, 0.95, 4, 10), lambert('#e2583e')), head = new T.Mesh(new T.SphereGeometry(0.14, 12, 9), lambert('#c98f66'));
   body.position.y = 0.74; head.position.y = 1.62; figure.add(body, head); figure.visible = false; scene.add(figure);

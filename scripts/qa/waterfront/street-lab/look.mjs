@@ -10,7 +10,7 @@
 //
 //   node scripts/qa/waterfront/street-lab/look.mjs --mission bomb --at -2,-1.5,0.5,6 --out /tmp/looks
 //     a mission from its start card on, with its own screen and the player's own car: a picture at each of these seconds (0 is "GO!")
-//     --spot 0  --mph 75  --driver bold (or tailing, slow, stand)  --stage 2  --seed 1
+//     --spot 0  --mph 75  --driver bold (or fighting, tailing, slow, stand)  --stage 2  --seed 1
 //     --eye 3,1.4,2             the camera this far from the car (m right of it, up, ahead) and looks at it, for a look from near
 //     --of target               the same, but round what the mission's arrow points at
 import { mkdirSync } from 'node:fs';
