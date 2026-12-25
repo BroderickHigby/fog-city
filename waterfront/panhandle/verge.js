@@ -13,9 +13,11 @@ export function panhandleVerge(renderer, turf) {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvergeXZ = position.xz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vergeXZ; uniform sampler2D vergeTurf;' + LAWN_BLADES_GLSL)
       .replace('#include <map_fragment>', `#include <map_fragment>
-      float vergeWide = texture2D(vergeTurf, mat2(.8, .6, -.6, .8) * vergeXZ * .093).b - .5;
+      // (the turf picture reads as zero, also its alpha, until the texture gate lets it in)
+      vec2 vergeA = texture2D(vergeTurf, mat2(.8, .6, -.6, .8) * vergeXZ * .093).ba, vergeB = texture2D(vergeTurf, vergeXZ * .87).ba;
+      float vergeWide = (vergeA.x - .5) * vergeA.y;
       float vergeFine = 1. - smoothstep(.02, .7, max(length(dFdx(vergeXZ)), length(dFdy(vergeXZ))));
-      diffuseColor.rgb *= 1. + vergeFine * (texture2D(vergeTurf, vergeXZ * .87).b - .5) * .84 + vergeWide * .5;
+      diffuseColor.rgb *= 1. + vergeFine * (vergeB.x - .5) * vergeB.y * .84 + vergeWide * .5;
       diffuseColor.rgb *= 1. + lawnBlades(vergeXZ) * 1.15;
       // some drier tufts
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.32, 1.08, .92), smoothstep(.0, .22, vergeWide) * .8);`);
