@@ -40,7 +40,7 @@ export async function start(hands) {
     },
     near: () => near, brain,
     info: () => ({ mode: s.mode, x: +s.x.toFixed(1), z: +s.z.toFixed(1), off: +s.off.toFixed(1), v: +s.speed.toFixed(1), up: +s.up.toFixed(2), round: s.round, shots: s.shots, near: +near.toFixed(1) }),
-    probe: () => (seen() ? { x: s.x, y: animal.root.position.y + 1.9, z: s.z, r: 1.9, feet: s.up > 0 || s.mode === 'ride' ? [] : body.feet() } : { x: s.x, y: -500, z: s.z, r: 0.01, feet: [] }),
+    probe: () => (seen() ? { x: s.x, y: animal.root.position.y + 1.9, z: s.z, r: 1.9, feet: s.up > 0 || s.mode === 'ride' ? [] : body.feet() } : { x: s.x, y: -500, z: s.z, r: 0.01, feet: [], flies: true }),
     show(on) { shown = on; animal.root.visible = on && seen(); },
     dispose() { animal.dispose(); },
   };
