@@ -11,7 +11,7 @@ import {pathAt} from './alignment.mjs';
 import {spendLists} from '../spent-lists.mjs';
 
 // The rail head is steel, no lighter than the paving beside it: a pale one reads as a painted line.
-const COLORS={slab:'#80796b',slabSide:'#67655f',groove:'#252422',rail:'#7f7c76',bumper:'#4a4c4b',stripe:'#d8b23a',island:'#aaa69b',edge:'#e0c25a',pole:'#356787',wire:'#222423'};
+const COLORS={slab:'#80796b',slabSide:'#67655f',groove:'#252422',rail:'#6f6c67',bumper:'#4a4c4b',stripe:'#d8b23a',island:'#aaa69b',edge:'#e0c25a',pole:'#356787',wire:'#222423'};
 const lin=hex=>{const c=new T.Color(hex);return [c.r,c.g,c.b];};
 const RGB=Object.fromEntries(Object.entries(COLORS).map(([k,v])=>[k,lin(v)]));
 /** Linear vertex colours, exported so tests can find the drawn rail heads. */

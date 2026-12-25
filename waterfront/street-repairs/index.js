@@ -212,7 +212,7 @@ function hedgeMesh(runs, ground) {
         const y = k === 0 || k === P - 1 ? r.y0 : r.y0 + r.h + dh;
         const out = off * (k === 0 || k === P - 1 ? 1.06 : 1);
         xyz.push(r.x + r.rx * out, y, r.z + r.rz * out);
-        const t = light * light * (0.92 + 0.16 * rnd()) * 0.8;
+        const t = light * light * (0.92 + 0.16 * rnd()) * 1.15;
         col.push(1.02 * t, 0.94 * t, 0.84 * t);
         if (k) v += Math.hypot(off - profile[k - 1][0], (k === 1 || k === P - 1 ? r.h : 0.1)) ;
         uv.push(r.along / 1.6, v / 1.6);

@@ -58,7 +58,7 @@ export function hedgeLeaves(runs, ground) {
     own.forEach((p, k) => {
       mesh.setMatrixAt(k, m.compose(new T.Vector3(p.x - mid.x, p.y - mid.y, p.z - mid.z), q.setFromAxisAngle(up, p.turn), new T.Vector3(1, p.height, 1)));
       const t = 0.9 + 0.2 * rnd();
-      mesh.setColorAt(k, c.setRGB(0.082 * t, 0.108 * t, 0.04 * t));
+      mesh.setColorAt(k, c.setRGB(0.135 * t, 0.168 * t, 0.062 * t));
     });
     mesh.name = 'Hedge leaves opposite Pier 5'; mesh.receiveShadow = true; mesh.computeBoundingSphere();
     const part = new T.LOD();
