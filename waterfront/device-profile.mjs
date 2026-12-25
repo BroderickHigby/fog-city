@@ -66,3 +66,10 @@ export function handheldTexturePx(params = new URLSearchParams()) {
 export function handheldDataPx(params = new URLSearchParams()) {
   return Math.max(HANDHELD_DATA_PX, handheldTexturePx(params) / 2);
 }
+/**
+ * Which pictures of the asphalt and concrete a phone or tablet at Low reads: none, until a real device shows that the
+ * grain of the streets costs it no frames. ?streetGrain=1 reads the colour pictures alone (one read for each pixel).
+ */
+export function handheldStreetMaps(params = new URLSearchParams()) {
+  return params.get('streetGrain') === '1' ? 'albedo' : 'none';
+}

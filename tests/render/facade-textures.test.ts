@@ -72,6 +72,18 @@ describe("facade kit", () => {
     kit.dispose();
   });
 
+  it("loads nothing and changes no material when the walls stay painted", async () => {
+    const decoded = fakeDecoder(512), materials = createSharedMaterials(), bytes = vi.fn(async (path: string) => read(path));
+    const original = materials.building.onBeforeCompile, key = materials.building.customProgramCacheKey();
+    const kit = loadFacadeTextures(materials, bytes, { tier: "none" });
+    expect(kit.state).toBe("ready");
+    expect(await kit.ready).toEqual({ loaded: false, error: null, disposed: false });
+    expect([bytes.mock.calls.length, decoded.length, kit.loaded]).toEqual([0, 0, false]);
+    expect(materials.building.onBeforeCompile).toBe(original);
+    expect(materials.building.customProgramCacheKey()).toBe(key);
+    kit.dispose();
+  });
+
   it("a computer keeps the full layers", async () => {
     const options = fakeDecoder(0);
     const materials = createSharedMaterials();
