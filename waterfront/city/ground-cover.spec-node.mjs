@@ -92,3 +92,18 @@ test('grass comes up to the back of the sidewalk beside open land, and never bet
   assert.match(shader.vertexShader, /vFcVerge = fcVerge;/);
   assert.match(shader.fragmentShader, /varying vec2 vFcVerge;[\s\S]+vFcVerge\.x > 0\.5/);
 });
+
+test('no strip of grass on the quay of Fisherman’s Wharf and Pier 39', () => {
+  const roads = { nodes: [], edges: [{ id: 'j', kind: 'residential', lanes: 2, widthM: 11, points: [[-2091, -1389], [-1802, -1434], [-1681, -1470]] }] };
+  const g = grid(40, 40), at = new THREE.Matrix4().makeTranslation(-2050, 0, -1600);
+  createGroundCover({ roads }).tintNear(g, at);
+  const p = g.attributes.position, v = g.attributes.fcVerge;
+  let inland = 0;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) - 2050, z = p.getZ(i) - 1600, line = -1389 - (x + 2091) * 45 / 289; // the middle of Jefferson Street
+    if (x > -1810) continue;
+    if (z < line - 1 && v) assert.equal(v.getX(i), 0, `grass on the quay at ${x}, ${z}`);
+    if (z > line + 25 && v?.getX(i)) inland++;
+  }
+  assert.ok(inland > 0, 'open land on the other side still gets its grass');
+});

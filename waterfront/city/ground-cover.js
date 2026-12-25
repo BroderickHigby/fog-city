@@ -21,7 +21,7 @@ import { waitForSurfaceMaps } from '../air-perf/texture-gate.js';
 import { createPavementMask } from '../../src/render/pavement.ts';
 import { roadHalfWidth, sidewalkWidth } from '../../src/render/roads.ts';
 import { cellKey } from '../../src/sim/world.ts';
-import { createVerge, VERGE_FRAGMENT, VERGE_VERTEX } from './verge.mjs';
+import { createVerge, QUAY, VERGE_FRAGMENT, VERGE_VERTEX } from './verge.mjs';
 import { plazaAreas } from '../embarcadero/terminal-plaza.mjs';
 import { LAWN_OLIVE_GLSL } from '../landscape/lawn-olive.mjs';
 import { OCEAN_BEACH_GLSL } from '../ocean-beach/ground.mjs';
@@ -73,6 +73,9 @@ export function createGroundCover({ roads = null, cells = null, grassToWalk = tr
   }
   const plazas = createPavementMask(null);
   for (const area of plazaAreas) if (area.kind !== 'turf' && area.kind !== 'planting') { roadMask.addPolygon(area.ring); plazas.addPolygon(area.ring); }
+  plazas.addPolygon(QUAY);
+  const quay = createPavementMask(null);
+  quay.addPolygon(QUAY);
 
   /** Building footprints round a box, from the world's 50 m building index. */
   function footprintMask(x0, z0, x1, z1) {
@@ -116,7 +119,7 @@ export function createGroundCover({ roads = null, cells = null, grassToWalk = tr
       if (i % 1000 === 999) yield;
       if (paved[i]) continue;
       _v.fromBufferAttribute(pos, i).applyMatrix4(matrixWorld);
-      if (_v.y < SHORE_Y) continue;
+      if (_v.y < SHORE_Y || quay.contains(_v.x, _v.z)) continue;
       // Footprints by point (dilated 2.5 m): yards and gaps between buildings grow green, while
       // the ground under a building, which its walls hide, keeps its colour.
       if (feet && [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].some(([dx, dz]) => feet.contains(_v.x + dx, _v.z + dz))) continue;
@@ -184,7 +187,7 @@ export function createGroundCover({ roads = null, cells = null, grassToWalk = tr
       _v.fromBufferAttribute(pos, i).applyMatrix4(matrixWorld);
       const s = sums.get(keys[i] ?? keyOf(_v));
       if (s && s.lengthSq() > 0) { _a.copy(s).normalize(); normals.set([_a.x, _a.y, _a.z], i * 3); }
-      if (!col || _v.y < SHORE_Y) continue;
+      if (!col || _v.y < SHORE_Y || quay.contains(_v.x, _v.z)) continue;
       _c.fromBufferAttribute(col, i);
       if (chroma(_c.r, _c.g, _c.b) > 0.3) continue;
       // Open land: the fewer buildings in the 150 m round a vertex, the greener it is. A 100 m

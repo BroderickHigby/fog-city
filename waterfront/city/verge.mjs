@@ -8,6 +8,13 @@
 // are: without the two numbers nothing changes (?verge=0).
 const CELL = 40, REACH = 14;
 
+/**
+ * Fisherman's Wharf and Pier 39: from the middle of Jefferson Street and The Embarcadero out to the water the
+ * ground is quay, all paving. No strip of grass grows there.
+ */
+export const QUAY = Object.freeze([[-2260, -1362], [-2091, -1389], [-1802, -1434], [-1681, -1470], [-1479, -1425], [-1352, -1400],
+  [-1198, -1319], [-1061, -1253], [-954, -1178], [-836, -1070], [-708, -940], [-600, -1900], [-2260, -1900]]);
+
 export function createVerge() {
   const cells = new Map(), key = (i, j) => i + ',' + j;
   const verge = {
