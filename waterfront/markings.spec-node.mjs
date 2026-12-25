@@ -29,3 +29,19 @@ test('a flat or evenly sloped road keeps its long pieces, and the clip still rea
   assert.equal(flat.getIndex().count % 6, 0);
   assert.equal(clipStripes(flat, []), 0);
 });
+
+test('two one-way carriageways side by side have one double yellow line between them, in the middle', () => {
+  const side = (id, z, points) => ({ id, kind: 'arterial', name: 'Wide St', widthM: 14.7, lanes: 3, oneway: true, points });
+  const city = (gap) => ({ edges: [side('a', 0, [[0, gap], [110, gap]]), side('b', 0, [[110, 0], [0, 0]])] });
+  const yellow = (gap) => {
+    const scene = new T.Scene(), out = [];
+    createNeighborhoodMarkings(scene, { streets: [] }, city(gap), () => 0)({ x: 50, z: 5 });
+    const g = scene.children[0].geometry, p = g.getAttribute('position'), c = g.getAttribute('color');
+    for (let i = 0; i < p.count; i += 4) if (c.getZ(i) < c.getX(i) * 0.5) out.push((p.getZ(i) + p.getZ(i + 1)) / 2);
+    return out;
+  };
+  const lines = yellow(13);
+  assert.ok(lines.length > 30);
+  for (const z of lines) assert.ok(Math.abs(Math.abs(z - 6.5) - 0.16) < 0.01, `a line at ${z}`);
+  assert.equal(yellow(22).length, 0, 'an island lies between them');
+});
