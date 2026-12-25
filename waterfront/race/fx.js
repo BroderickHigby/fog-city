@@ -316,7 +316,7 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
         // (they follow the street: on a steep hill a level flight would end in the road or high over it)
         const side = rand() < .5 ? -.6 : .6, a = rand() * 3.4 - 1.7, k = .3 + rand() * .5, o = Math.sign(side) * (1 + rand() * 4);
         const x = car.x + f[0] * a + r[0] * side, z = car.z + f[1] * a + r[1] * side, vx = v[0] * k + r[0] * o, vz = v[1] * k + r[1] * o, floor = ground(x, z) + ROAD + .02;
-        sparkList.push({ x, y: floor + .06, z, floor, road: ROAD + .02, wide: 2, vx, vz, vy: (ground(x + vx * .1, z + vz * .1) - ground(x, z)) * 10 + .8 + rand() * 2.8, age: 0, life: K.life * (.6 + rand() * .8) });
+        sparkList.push({ x, y: floor + .06, z, floor, road: ROAD + .02, wide: 2, vx, vz, vy: Math.min(1, (ground(x + vx * .1, z + vz * .1) - ground(x, z)) * 10) + .8 + rand() * 2.8, age: 0, life: K.life * (.6 + rand() * .8) });
       }
     },
     reduced,

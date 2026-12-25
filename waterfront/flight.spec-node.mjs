@@ -80,3 +80,23 @@ test('a car put down on a sloping street stands still from the first tick: its b
     assert.ok(most < .01, `${setup}, heading ${heading}: ${(most * 100).toFixed(1)} cm`);
   }
 });
+
+test('a car that lands against a steep rise stays down: no second flight', () => {
+  // (Fillmore St at Geary: a drop of 6 m, then up 4 m within 9 m, then flat)
+  const at = [[-20, 0], [-38, -6], [-46, -5.2], [-55, -1.8], [-63, -.7]];
+  const trench = profileWorld((z) => {
+    if (z >= -20) return 0;
+    for (let i = 1; i < at.length; i++) if (z >= at[i][0]) { const [a, b] = [at[i - 1], at[i]]; return a[1] + (b[1] - a[1]) * (a[0] - z) / (a[0] - b[0]); }
+    return -.7;
+  }, { cell: .5, from: -320 });
+  for (const v of [24, 27, 30]) {
+    const rig = createRig({ setup: 'street', world: trench, car: startAt(v) });
+    let air = 0, first = 0, again = 0, top = -Infinity;
+    for (let i = 0; i < 4 * HZ && rig.car.z > -300; i++) {
+      rig.step({ throttle: .5 });
+      if (rig.car.grounded === false) { air += DT; if (first) { again = Math.max(again, air); top = Math.max(top, rig.car.y); } } else { if (air > .3) first ||= air; air = 0; }
+    }
+    assert.ok(first > .3, `${v} m/s: it jumped (${first.toFixed(2)} s)`);
+    assert.ok(again < .5 && top < 0, `${v} m/s: in the air again for ${again.toFixed(2)} s, up to ${top.toFixed(1)} m`);
+  }
+});

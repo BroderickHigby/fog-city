@@ -399,7 +399,9 @@ export function restingSuspension(heights = roadTires) {
 export function stepCurb(car, previous, contact, dt, before, air = null) {
   if (previous.tumble) return air?.player && !previous.tumble.putBack ? stepPlayerRoll(car, previous, contact, dt, air) : stepTumble(car, previous, contact, dt);
   let flight = null;
-  if (air && car.grounded === false) ({ car, air: flight } = fly(car, before ?? car, previous.flight ?? null, air.ground, dt, air.player));
+  // (s since the player's car came down from a jump, for flight.mjs `stay`)
+  const landed = previous.flight?.big && car.grounded !== false ? 0 : Math.min(99, (previous.landed ?? 99) + dt);
+  if (air && car.grounded === false) ({ car, air: flight } = fly(car, before ?? car, previous.flight ?? null, air.ground, dt, air.player, previous.landed));
   else if (air?.player && previous.flight && car.grounded !== false) {
     // Touchdown: the springs take the fall.
     const fall = Math.min(FLIGHT.press, car.landingSpeed ?? 0);
@@ -428,7 +430,7 @@ export function stepCurb(car, previous, contact, dt, before, air = null) {
       roll: s.roll + terrainLag(terrain, 2),
       planeRate: rate,
       terrain,
-      flight,
+      flight, landed,
     }, dt, result.car),
   };
 }

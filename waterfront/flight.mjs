@@ -21,6 +21,9 @@ export const FLIGHT = Object.freeze({
   give: .1,
   // How hard a landing presses the springs, m/s: past this they would push the floor into the road.
   press: 2.2,
+  // A car that came down from a jump under `stay` s ago leaves the road at `again` m/s up at most: it thumps down and drives
+  // on. (A landing against a rise threw it up again as off a ramp: 60 ft high on Fillmore St at Geary, 2026-12-25.)
+  stay: .5, again: 1.5,
 });
 const G = 9.81;
 const clamp = (v, m) => Math.max(-m, Math.min(m, v));
@@ -67,14 +70,15 @@ function sunk(car, ground, pitch, roll) {
 
 /**
  * One tick of flight. `air`: the last tick's ({ big, pitchRate, rollRate }) or null at the takeoff; `before`: the car a
- * tick ago; `player`: the player's own car. Returns { car (turned, and for the player lifted), air }.
+ * tick ago; `player`: the player's own car; `landed`: s since it came down from a jump. Returns { car (turned, and for the player lifted), air }.
  */
-export function fly(car, before, air, ground, dt, player) {
+export function fly(car, before, air, ground, dt, player, landed = Infinity) {
+  if (!air && player && landed < FLIGHT.stay && car.vy > FLIGHT.again) car = { ...car, vy: FLIGHT.again };
   // (at the lip the road is still an inch or two under the car: that is not its landing)
   const lands = landing(car, ground, air && air.t > .1 ? FLIGHT.step : .15);
   let vy = car.vy;
   if (!air) {
-    const big = player && lands !== null && lands.t >= FLIGHT.from;
+    const big = player && lands !== null && lands.t >= FLIGHT.from && landed >= FLIGHT.stay;
     if (big && car.speed > 0) vy += Math.min(FLIGHT.popMost, FLIGHT.pop * car.speed);
     air = { big, t: 0, pitchRate: 0, rollRate: 0, lasts: lands?.t ?? 1, crook: big ? crooked(car, lands.t) : null };
   } else if (air.big) vy += FLIGHT.hang * G * dt;
