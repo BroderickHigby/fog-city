@@ -6,7 +6,7 @@
 // Drop-off: hop-out -> the pay: a tip pop (with the 'cash' sound hook) -> the rating ("★★★★★ Fast!")
 // and the parting line -> the next fare's arrow once the next pick-up is known.
 
-import { isWild, ratingOf } from '../bumps/rules.mjs';
+import { faceOf, isWild, ratingOf } from '../bumps/rules.mjs';
 
 export const SHOW = Object.freeze({
   caption: 4.2, // s the pick-up line stays
@@ -54,7 +54,7 @@ export const tipCents = (pay) => Math.max(0, (pay?.total ?? 0) - (pay?.fare ?? 0
  * passenger's state or null), mood ({ name, line } or null), pay (this trip's pay or null), target
  * (true while the game marks a pick-up or drop-off) }. Returns { show, cues }; each cue is
  * { type, ... } once: 'hail', 'run', 'hop-in', 'caption' { who, text, seconds }, 'flourish',
- * 'hop-out', 'tip' { cents, total, and with the bump meter bumps, tip }, 'sound' { id }, 'rating' { stars, word, text },
+ * 'hop-out', 'tip' { cents, total, and with the bump meter bumps, tip, face }, 'sound' { id }, 'rating' { stars, word, text },
  * 'parting' { text }, 'next', 'end'.
  */
 export function stepShow(show, obs, dt) {
@@ -116,7 +116,7 @@ export function stepShow(show, obs, dt) {
 function paid(s, pay, cues, later) {
   const tip = tipCents(pay), rating = rateRide(pay);
   // (with the bump meter: the whole pay, and the one line of the ride, its bumps and the tip of the meter)
-  cues.push({ type: 'tip', cents: tip, total: pay.total ?? 0, ...(Number.isFinite(pay.bumps) ? { bumps: pay.bumps, tip: pay.tip } : {}) });
+  cues.push({ type: 'tip', cents: tip, total: pay.total ?? 0, ...(Number.isFinite(pay.bumps) ? { bumps: pay.bumps, tip: pay.tip, face: faceOf(isWild(pay.mood), pay.bumps) } : {}) });
   cues.push({ type: 'sound', id: 'cash' });
   later(SHOW.ratingAfter, { type: 'rating', ...rating });
   if (pay.line) later(SHOW.ratingAfter, { type: 'parting', text: pay.line });
