@@ -27,7 +27,7 @@ assert.equal((await fs.readdir(work)).length, 0, 'The folder must be empty: ' + 
 
 const page = (name) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Fog City</title><script type="module" src="./assets/game-${name}.js"></script></head>
-<body><img id="loading-view" src="./assets/opening.webp" alt="">
+<body><img id="loading-view" src="./assets/opening.png" alt="">
 <main id="world" tabindex="-1"><canvas width="320" height="200"></canvas></main>
 <button id="drive" disabled>Take the wheel</button><button id="mute" aria-pressed="true">Sound</button>
 <dialog id="game-recovery"><p id="recovery-message"></p></dialog></body></html>
@@ -60,8 +60,8 @@ if (${JSON.stringify(kind)} === 'good') {
 }
 `;
 
-const still = await fs.readFile(path.join(root, 'waterfront/phone-race/title.webp'));
-const same = { 'assets/opening.webp': still, 'city-assets/tiles/sf/roads.json': '{"roads":[]}', 'support/index.html': '<!doctype html><title>Support</title>' };
+const still = await fs.readFile(path.join(root, 'macos/Assets.xcassets/AppIcon.appiconset/icon_512x512.png'));
+const same = { 'assets/opening.png': still, 'city-assets/tiles/sf/roads.json': '{"roads":[]}', 'support/index.html': '<!doctype html><title>Support</title>' };
 for (let i = 0; i < 30; i++) same[`city-assets/blocks/block-${i}.glb`] = randomBytes(40_000);
 
 const commit = (name) => Buffer.from(name.padEnd(20, '.')).toString('hex');
@@ -69,7 +69,7 @@ const T0 = 1_800_000_000;
 /** Writes a version of the stand-in game into a folder. minute: when it was made; big: bytes of a new file of its own. */
 async function game(name, { kind = 'good', big = 0 } = {}) {
   const folder = path.join(work, 'games', name);
-  const files = { ...same, 'index.html': page(name), 'release.json': JSON.stringify({ revision: commit(name) }), 'opening-picture.json': '{"wide":"./assets/opening.webp"}',
+  const files = { ...same, 'index.html': page(name), 'release.json': JSON.stringify({ revision: commit(name) }), 'opening-picture.json': '{"wide":"./assets/opening.png"}',
     [`assets/game-${name}.js`]: script(name, kind), 'city-assets/tiles/sf/tile.txt': 'tile ' + name, ...(big ? { [`city-assets/new-${name}.glb`]: randomBytes(big) } : {}) };
   for (const [place, bytes] of Object.entries(files)) {
     await fs.mkdir(path.dirname(path.join(folder, place)), { recursive: true });
