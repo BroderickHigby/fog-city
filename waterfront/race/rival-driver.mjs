@@ -963,7 +963,8 @@ export function daxDrive(d0, ctx) {
     d.miss = mt.miss;
     if (mt.input) { input = mt.input; d.rejoin = null; d.reverse = 0; d.stuck = 0; d.watch = { best: d.progress?.best ?? near.s, t: d.clock }; }
   }
-  const trying = input.throttle > .3 && !caps.hold && caps.cap > 2 && !d.back;
+  // (with the wheel at full lock he gives a fifth of the gas: nose at a wall after a crash he stood so for 9 s, Bay St at Hyde St)
+  const trying = input.throttle > .15 && !caps.hold && caps.cap > 2 && !d.back;
   d.stuck = trying && moving < DAX_DRIVE.stuck.speed ? d.stuck + dt : Math.max(0, d.stuck - dt * 2);
   if (d.stuck > DAX_DRIVE.stuck.seconds && d.reverse <= 0 && d.stuck < DAX_DRIVE.stuck.reset) { d.reverse = DAX_DRIVE.stuck.reverse; d.stuck = 0; d.stuckTimes = (d.stuckTimes ?? 0) + 1; events.push({ type: 'reverse' }); }
   if ((d.stuckTimes ?? 0) >= 5 && d.stuck > DAX_DRIVE.stuck.seconds) {
