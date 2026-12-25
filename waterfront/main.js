@@ -10,6 +10,7 @@ import { addMuseumParc } from './soma-streets/museum-parc.js';
 import {clubFootHeight} from './hyde-pier/clubs-site.mjs';
 import {addTurnaround} from './hyde-pier/turnaround.js';
 import { makeMarinaTrail } from './marina-trail/alignment.mjs';
+import { crossingCircles } from './marina-trail/crossings.mjs';
 import { createRunClub } from './marina-trail/run-club.js';
 import { createStreetFurniture } from './street-furniture-kit/index.js';
 import { benchSites, LAYER_KINDS } from './street-furniture-kit/placements.mjs';
@@ -658,7 +659,7 @@ async function start() {
   const furniture = params.get('furniture') === '0' ? null : createStreetFurnitureLayer(scene, { knocks,
     routeSegments: routeCurbs.segments, stream: curbs.stream, roads, streetJson, assetRoot: CITY_ASSET_ROOT, shadows: !low,
     // The kit's hand-placed and kit-only props, bike-share stations and patio sets keep their spots.
-    obstacles: () => [...streetFurniture.footprints(), ...(bikeShare?.footprints() ?? []), ...(patio?.footprints() ?? [])],
+    obstacles: () => [...streetFurniture.footprints(), ...(bikeShare?.footprints() ?? []), ...(patio?.footprints() ?? []), ...crossingCircles(.3).map(({ x, z, r }) => ({ x, z, reach: r }))],
   });
   // Bike-share stations from models/bike-share/stations.json on the same sidewalks; ?bikeshare=0 turns them off.
   const bikeShare = params.get('bikeshare') === '0' ? null : createBikeShareLayer(scene, {
@@ -1072,6 +1073,11 @@ async function start() {
     for (const { record: v } of strays) if (Math.abs(v.state.x - point.x) < 11 && Math.abs(v.state.z - point.z) < 11) out.push(...vehicleCircles(v));
     return out;
   }
+  /** No kerb-parked car inside these circles, nor ever where the shore path crosses a street. */
+  function clearKerbCars(zones) {
+    const all = [...zones, ...crossingCircles(2.4)];
+    city.streetLife?.keepOut?.(all); parked.keepOut(all); parkedDirty = true;
+  }
   function footSupportHeight(x,z,feetY) {
     const bathsDeck=sutroFloor(x,z) ?? cliffFloor(x,z);
     if (bathsDeck!=null) return bathsDeck;
@@ -1088,7 +1094,7 @@ async function start() {
     const reachable = y => y != null && y <= feetY + ROOF_STEP_M ? y : -Infinity;
     const contact = Math.max(floor ?? -Infinity, reachable(raised), reachable(stone),
       island > 0 ? reachable(ground(x,z) + CURB_BASE_LIFT + island) : -Infinity,
-      harbor ? reachable(harborGrade.drawnGround(x,z)) : -Infinity);
+      harbor ? reachable(harborGrade.drawnGround(x,z)) : -Infinity, reachable(trailLife.top(x,z)));
     return Number.isFinite(contact) ? contact : null;
   }
   /** The ground a robot walks on, near height y: what the player on foot would stand on there. */
@@ -1112,6 +1118,7 @@ async function start() {
   // Driving a parked sports car: it becomes `car` until the player parks it again. The taxi stays
   // parked where the player left it (taxiPark) and its fares pause.
   let riding = null, taxiPark = null, parkedDirty = false, rideLoading = false;
+  clearKerbCars([]);
   if (cab.ride) Object.assign(chase.rig, cab.ride.chase);
   const taxiRig = { ...chase.rig };
   const rideViews = new Map();
@@ -1945,7 +1952,7 @@ async function start() {
       // (the sculptures on a course are away for its race; null puts them back)
       art: (on) => publicArt.setAside(on),
       // (the opening race keeps kerb-parked cars off its street; [] lets them back)
-      kerbCars: (zones) => { city.streetLife?.keepOut?.(zones); parked.keepOut(zones); parkedDirty = true; } },
+      kerbCars: clearKerbCars },
     springs: c => restingSuspension(wheelSupports(c, tireHeight)),
     createView: () => loadCab(true, 'riptide-spider').then(view => {
       view.setReflection(env); view.setWeather(WEATHER_CHOICES[weather].lamps, weather, { instant: true }); return view; }),

@@ -1,7 +1,9 @@
 import * as T from 'three';
 import { AIR_LITE } from '../air-perf/lite.js';
 import { TRAIL_WIDTH } from './alignment.mjs';
+import { onTrailCrossing } from './crossings.mjs';
 import { advanceRider, createRiderStates, riderSpeed } from './motion.mjs';
+import { makeSections } from './sections.mjs';
 import { createBicycle, loadCyclists } from './bikes.js';
 
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
@@ -15,7 +17,7 @@ function trailPavement() {
     return t;
   };
   const material = new T.MeshStandardMaterial({
-    map: texture('albedo', true), normalMap: texture('normal', false), normalScale: new T.Vector2(.32,.32),
+    map: texture('albedo', true), normalMap: texture('normal', false), normalScale: new T.Vector2(.18,.18),
     roughness:.93, metalness:0, polygonOffset:true, polygonOffsetFactor:-1,
   });
   material.onBeforeCompile = shader => {
@@ -26,10 +28,13 @@ function trailPavement() {
       float stripe = 1. - smoothstep(.042-aa,.042+aa,edge);
       float cycle = abs(fract(uv.y-.22+.5)-.5)*7.5;
       float run = 1.-smoothstep(1.06,1.06+max(.01,fwidth(cycle)),cycle);
+      // Rolled path asphalt: the scan's loose, bright stones are pressed into an even gray-brown.
+      vec3 even = texture2D(map,vMapUv,6.).rgb;
+      diffuseColor.rgb = mix(even*vec3(.93,.9,.86),diffuseColor.rgb,.38);
       vec3 wornPaint = vec3(.61,.435,.13) * (.76 + diffuseColor.g*.64);
       diffuseColor.rgb = mix(diffuseColor.rgb*1.16,wornPaint,stripe*run*.86);`);
   };
-  material.customProgramCacheKey = () => 'marina-asphalt-stripe-v1';
+  material.customProgramCacheKey = () => 'marina-asphalt-stripe-v2';
   return material;
 }
 function cycleSymbol() {
@@ -72,37 +77,37 @@ function cycleSymbol() {
   tex.anisotropy = 8;
   return tex;
 }
-// The pavement and the tire contact use the same sampled cross sections. This
-// keeps tires on the rendered triangles at transitions from slab to grass.
-function makeSections(trail, ground, curbTop, harborGrade) {
-  const count = Math.ceil(trail.length / 2.5),
-    step = trail.length / count,
-    half = TRAIL_WIDTH / 2;
-  const groundTop = (p) => Math.max(ground(p.x, p.z) + 0.1, harborGrade.drawnGround(p.x, p.z) + 0.025);
-  const rows = Array.from({ length: count + 1 }, (_, i) => {
-    const inside = trail.at(i * step, -half),
-      outside = trail.at(i * step, half),
-      shoulder = trail.at(i * step, -half - 0.22);
-    const inner =
-      Math.max(
-        groundTop(inside),
-        curbTop(inside.x, inside.z) ?? -Infinity,
-        curbTop(shoulder.x, shoulder.z) ?? -Infinity,
-      ) + 0.015;
-    const outer =
-      Math.max(groundTop(outside), curbTop(outside.x, outside.z) ?? -Infinity, inner - 0.025 * TRAIL_WIDTH) +
-      0.015;
-    return { inner, outer };
-  });
-  function height(s, offset) {
-    const index = Math.min(count - 1, Math.max(0, Math.floor(s / step))),
-      t = Math.min(1, Math.max(0, s / step - index));
-    const a = rows[index],
-      b = rows[index + 1],
-      u = (offset + half) / TRAIL_WIDTH;
-    return (a.inner + (a.outer - a.inner) * u) * (1 - t) + (b.inner + (b.outer - b.inner) * u) * t;
+/** White dashes along both edges of the paving where it crosses a street. */
+function crossingLines(trail, sections) {
+  const DASH = 0.6,
+    WIDTH = 0.3,
+    edge = TRAIL_WIDTH / 2 - 0.1,
+    positions = [],
+    index = [];
+  for (let s = 0; s + DASH < trail.length; s += DASH * 2) {
+    const a = trail.at(s),
+      b = trail.at(s + DASH);
+    if (!onTrailCrossing(a.x, a.z) || !onTrailCrossing(b.x, b.z)) continue;
+    for (const [near, far] of [[-edge, -edge + WIDTH], [edge - WIDTH, edge]]) {
+      const base = positions.length / 3;
+      for (const [station, offset] of [[s, near], [s, far], [s + DASH, near], [s + DASH, far]]) {
+        const p = trail.at(station, offset);
+        positions.push(p.x, sections.height(station, offset) + 0.012, p.z);
+      }
+      index.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+    }
   }
-  return { count, step, height, groundTop };
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  const lines = new T.Mesh(
+    geometry,
+    new T.MeshStandardMaterial({ color: 0xcfccc0, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -3 }),
+  );
+  lines.name = 'marina-trail:crossings';
+  lines.receiveShadow = true;
+  return lines;
 }
 function makePaving(scene, trail, sections) {
   const paving = trailPavement();
@@ -151,6 +156,7 @@ function makePaving(scene, trail, sections) {
     mesh.name = 'marina-trail:paving';
     scene.add(mesh);
   }
+  scene.add(crossingLines(trail, sections));
   const symbols = new T.InstancedMesh(
     new T.PlaneGeometry(0.81, 1.48),
     marks,
@@ -264,6 +270,8 @@ export function createTrailLife(scene, { trail, ground, curbTop, harborGrade, lo
   const assigned = new Map();
   return {
     fliers,
+    /** Height of the path's paving at (x, z), or null beside it. */
+    top: sections.top,
     update(dt, car, camera, walkers) {
       clock += dt;
       kites.forEach((k) => k.update(clock, camera));
