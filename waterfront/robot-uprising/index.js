@@ -300,7 +300,7 @@ export function createGunplay(o) {
     if (inFlight.length) land(dt);
     time += dt; dry = Math.max(0, dry - dt);
     const c = o.car(), me = w ?? c, fight = state.on;
-    if (fight || state.robots.size) {
+    if (fight || state.robots.size || waves.n) { // (waves.n: a gun put away between two waves still takes the count back to none)
       const ctx = { player: me, car: w ? null : { x: c.x, z: c.z, heading: c.heading, speed: c.speed, ...o.carHalf }, people: o.people, view: Math.atan2(camera.matrixWorld.elements[8] * -1, camera.matrixWorld.elements[10]), ground: o.ground, solid: o.solid, sees: o.sees, things: o.things };
       stepWaves(waves, state, dt, ctx); step(state, dt, ctx);
       events();

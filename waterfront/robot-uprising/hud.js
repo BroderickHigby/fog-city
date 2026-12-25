@@ -121,6 +121,6 @@ export function createGunHud(hud) {
     filled() { fullFor = .7; },
     over(broken, best) { card('They got you', `${robots(broken)} · best ${best}`); },
     clearOver() { over.hidden = true; overFor = 0; },
-    dispose() { doc.body.classList.remove('robots-out', 'gun-calls'); for (const n of [box, sight, alarm, hurt, over, said, counts, big]) n.remove(); },
+    dispose() { for (const c of ['robots-out', 'gun-calls']) doc.body.classList.toggle(c, false); for (const n of [box, sight, alarm, hurt, over, said, counts, big]) n.remove(); },
   };
 }
