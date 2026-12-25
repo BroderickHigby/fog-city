@@ -1,0 +1,88 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createPhotoPrograms } from './behind-photo.mjs';
+
+/** A program as three.js has it; `asked`: how often somebody went to the graphics process for its uniforms. */
+const program = (name, linked = true) => ({ name, linked, asked: 0, program: {}, usedTimes: 1, isReady() { return this.linked; }, getUniforms() { this.asked++; return { of: name }; }, getAttributes() {} });
+/** three.js's draw, as far as it matters here: it asks for the uniforms first, then it draws. */
+const drawWith = (p, log) => () => { p.getUniforms(); log.push(p.name); };
+const setup = (allowed = Infinity) => { const pace = { left: allowed, noted: 0 }; return { pace, log: [], photo: createPhotoPrograms({ may: () => pace.left-- > 0, note: () => { pace.noted++; } }) }; };
+
+test('a picture leaves out what is not read, asks nothing, and draws it once it was read ahead', () => {
+  const { photo, log } = setup(), a = program('a');
+  photo.watch(a);
+  assert.equal(photo.draw('view', drawWith(a, log)), false);
+  photo.picture();
+  assert.deepEqual([a.asked, log, photo.ready()], [0, [], false]);
+  photo.readAhead(10);
+  assert.deepEqual([a.asked, photo.ready(), photo.isRead(a)], [1, true, true]);
+  assert.equal(photo.draw('view', drawWith(a, log)), true);
+  photo.picture();
+  assert.deepEqual([log, photo.left, photo.ready()], [['a'], 0, false]);
+});
+
+test('a program that is still being linked is not read, and nothing waits for it', () => {
+  const { photo, log } = setup(), a = program('a', false), b = program('b');
+  photo.watch(a); photo.watch(b);
+  for (const p of [a, b]) photo.draw('view', drawWith(p, log));
+  photo.picture(); photo.readAhead(10);
+  assert.deepEqual([a.asked, b.asked], [0, 1]);
+  a.linked = true;
+  photo.readAhead(10);
+  assert.equal(a.asked, 1);
+});
+
+test('a picture brings as many new programs as the pace allows, the next one the rest', () => {
+  const { photo, pace, log } = setup(2), all = ['a', 'b', 'c'].map((n) => program(n));
+  for (const p of all) photo.watch(p);
+  photo.readAhead(10);
+  assert.deepEqual(all.map((p) => photo.draw('view', drawWith(p, log))), [true, true, false]);
+  photo.picture();
+  assert.equal(photo.ready(), true, 'the third one can come with the next picture');
+  pace.left = 2;
+  assert.deepEqual(all.map((p) => photo.draw('view', drawWith(p, log))), [true, true, true]);
+  assert.equal(pace.left, 1, 'only a new one counts');
+});
+
+test('a missing shadow is told apart from a missing thing, and is over when it is drawn or its program is gone', () => {
+  const { photo, log } = setup(), a = program('a'), b = program('b');
+  photo.watch(a); photo.watch(b);
+  photo.draw('shadow', drawWith(a, log)); photo.draw('view', drawWith(b, log)); photo.picture();
+  assert.equal(photo.lacksShadows(), true);
+  photo.readAhead(10); photo.draw('shadow', drawWith(a, log));
+  assert.equal(photo.lacksShadows(), false, 'drawn');
+  const c = program('c'); photo.watch(c); photo.draw('shadow', drawWith(c, log)); photo.picture();
+  assert.equal(photo.lacksShadows(), true);
+  c.program = undefined;
+  assert.equal(photo.lacksShadows(), false, 'three let it go');
+});
+
+test('a photograph for a far tree is drawn at once, whatever the pace says', () => {
+  const { photo, pace, log } = setup(0), a = program('a');
+  photo.watch(a);
+  drawWith(a, log)();
+  assert.deepEqual([log, pace.noted, photo.left], [['a'], 1, 0]);
+});
+
+test('reading stops when its time is up, and what the last picture left out comes first', () => {
+  let t = 0;
+  const photo = createPhotoPrograms({ may: () => true, now: () => t++ }), all = ['a', 'b', 'c', 'd'].map((n) => program(n));
+  for (const p of all) photo.watch(p);
+  photo.draw('view', drawWith(all[3], [])); photo.picture();
+  photo.readAhead(2);
+  assert.deepEqual(all.map((p) => p.asked), [1, 0, 0, 1]);
+});
+
+test('any other error of a draw goes on its way', () => {
+  const { photo } = setup();
+  assert.throws(() => photo.draw('view', () => { throw new Error('no shape'); }), /no shape/);
+});
+
+test('when the photo goes every program answers for itself again', () => {
+  const { photo, log } = setup(0), a = program('a'), own = a.getUniforms;
+  photo.watch(a);
+  assert.notEqual(a.getUniforms, own);
+  photo.end();
+  assert.equal(a.getUniforms, own);
+  assert.equal(photo.draw('view', drawWith(a, log)), true);
+});

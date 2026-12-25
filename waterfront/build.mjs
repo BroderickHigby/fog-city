@@ -16,6 +16,7 @@ import { smallPictures } from '../scripts/assets/small-pictures.mjs';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
 import { sizeOpeningPlan, wireSize } from './load-time/opening-plan.mjs';
 import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
+import { thriftyThree } from './load-time/three-thrift.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -143,7 +144,7 @@ let dogSwapped = false;
 // Every import() of the game goes through Vite's preload helper. There, a module that does not arrive is asked for
 // again (load-time/second-try.mjs).
 const preloadHelper = '\0vite/preload-helper.js', importOnce = 'return baseModule().catch(';
-let importsAgain = false;
+let importsAgain = false, threeSwapped = false;
 // (a chunk's import(`./name.js`), as Rolldown writes it)
 const chunkImport = /\bimport\((`|"|')(\.\/[^`"'$]+\.js)\1\)/g;
 
@@ -192,6 +193,17 @@ await build({
         if (!count) this.error('No import() found in the built game: update the second try for imports');
         console.log(`second try: ${count} imports`);
       },
+    },
+  }, {
+    // (fewer graphics programs for the same pictures: load-time/three-thrift.mjs)
+    name: 'thrifty-three',
+    transform(code, id) {
+      if (!/[\\/]three[\\/]build[\\/]three\.module\.js$/.test(id.split('?')[0])) return;
+      threeSwapped = true;
+      return { code: thriftyThree(code), map: null };
+    },
+    buildEnd(error) {
+      if (!error && !threeSwapped) this.error('The game no longer builds on three.module.js: update load-time/three-thrift.mjs');
     },
   }, {
     name: 'preload-driving-world',

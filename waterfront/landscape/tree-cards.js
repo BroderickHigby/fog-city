@@ -65,6 +65,27 @@ function boxOf(parts) {
   return { half: half * 1.02, low, high: high + (high - low) * 0.01 };
 }
 
+/** Its material: one program for every tree. `parts` of a material with its picture, or nothing. */
+const bakeMaterial = (material = null, { shade = 1, mottled = false, grade = [1, 1, 1, 1] } = {}) => Object.assign(new T.ShaderMaterial({ vertexShader: BAKE_VERTEX, fragmentShader: BAKE_FRAGMENT, side: T.DoubleSide, uniforms: {
+  map: { value: material?.map ?? whitePixel() }, base: { value: (material?.color.clone() ?? new T.Color()).multiplyScalar(shade) }, cut: { value: material?.alphaTest || 0 }, normals: { value: 0 }, grade: { value: new T.Vector4(...grade) }, mottled: { value: mottled ? 1 : 0 }, toEye: { value: new T.Vector3() },
+} }), { forceSinglePass: true });
+let kept = null;
+/**
+ * The program that takes the pictures is asked for now, without a wait, and stays: each tree took its pictures with a program of
+ * its own, asked for behind all the others of a start (Mac, first visit: the page stood still for 1.5 s, 0.3 s and 0.1 s).
+ */
+export function warmTreePictures(renderer) {
+  if (kept) return;
+  const scene = new T.Scene(), before = renderer.getRenderTarget(), target = new T.WebGLRenderTarget(4, 4, { colorSpace: T.NoColorSpace, stencilBuffer: false });
+  // (with the same numbers as a tree's own shapes: three makes another program for a shape without normals)
+  const shape = new T.BufferGeometry();
+  for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2], ['tint', 3]]) shape.setAttribute(name, new T.Float32BufferAttribute(new Float32Array(3 * size), size));
+  const mesh = new T.Mesh(shape, kept = bakeMaterial());
+  mesh.frustumCulled = false; scene.add(mesh);
+  renderer.setRenderTarget(target); renderer.compile(scene, new T.OrthographicCamera(-1, 1, 1, -1, 0, 1)); renderer.setRenderTarget(before);
+  target.dispose();
+}
+
 function photograph(renderer, card, size) {
   const { parts, box } = card, scene = new T.Scene(), made = [];
   for (const { geometry, material, mottled, shade = 1, grade = material.userData?.fcLeafGrade ?? [1, 1, 1, 1] } of parts) {
@@ -73,10 +94,7 @@ function photograph(renderer, card, size) {
     g.setAttribute('uv', geometry.getAttribute('uv') ?? new T.BufferAttribute(new Float32Array(count * 2), 2));
     g.setAttribute('tint', material.vertexColors && geometry.getAttribute('color') ? geometry.getAttribute('color') : new T.BufferAttribute(new Float32Array(count * 3).fill(1), 3));
     if (geometry.index) g.setIndex(geometry.index);
-    const m = new T.ShaderMaterial({ vertexShader: BAKE_VERTEX, fragmentShader: BAKE_FRAGMENT, side: T.DoubleSide, uniforms: {
-      map: { value: material.map ?? whitePixel() }, base: { value: material.color.clone().multiplyScalar(shade) }, cut: { value: material.alphaTest || 0 }, normals: { value: 0 }, grade: { value: new T.Vector4(...grade) }, mottled: { value: mottled ? 1 : 0 }, toEye: { value: new T.Vector3() },
-    } });
-    m.forceSinglePass = true;
+    const m = bakeMaterial(material, { shade, mottled, grade });
     const mesh = new T.Mesh(g, m); mesh.frustumCulled = false; scene.add(mesh); made.push(mesh);
   }
   const target = (px) => {

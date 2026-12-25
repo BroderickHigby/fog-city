@@ -199,9 +199,10 @@ export function installLookAroundDraws({ renderer, enabled = true }) {
   const inner = renderer.renderBufferDirect;
   let through = false;
   renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
+    const out = inner.call(this, cam, sc, geometry, material, object, group); // (behind the loading photo it may stop here: behind-photo.mjs)
     through = true;
     if (picker && sc !== null && sc.isScene && !renderer.__fcProgramOnly) picker.reached(object);
-    return inner.call(this, cam, sc, geometry, material, object, group);
+    return out;
   };
   return {
     stats: picker?.stats ?? { on: false }, leftOut,

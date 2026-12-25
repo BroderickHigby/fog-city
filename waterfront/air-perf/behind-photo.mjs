@@ -1,0 +1,90 @@
+// Behind the loading photo nothing stops the page for a graphics program (2026-12-25).
+//
+// On a player's first visit a Mac makes the chip's version of each program at its first draw, one after the other in the
+// graphics process, some 55 ms each. Right before that draw three.js asks this process for the program's uniforms, and the
+// answer waits for every program that was drawn before. So the page stood still for 11 of the 23 seconds behind the photo,
+// and the city was built after that instead of beside it.
+//
+// While the photo is up nobody sees a picture, so a picture may leave things out:
+//   - a program's uniforms are read ahead, when no other program is on its way: then the answer comes at once;
+//   - a picture draws only with programs that were read, and only as many new ones as the pace allows (first-draw-pace.mjs).
+//     It leaves out the rest, in the shadow map too, and never waits;
+//   - when those are made, the next picture brings the next ones. Until then the page builds the city.
+// The photo goes when the view lacks nothing (look-around.js createLeftOut) and no shadow is missing.
+//
+// three.js asks for the uniforms in its own setProgram, before it has changed anything for the draw: there, and only there, it
+// is known which program an object needs (a material has several: for one car and for a row of them, for its shadow). So
+// the question itself is answered with NOT_YET, and draw() catches it.
+
+/** The answer to a draw whose program is not ready. */
+export const NOT_YET = new Error('the program of this object is not ready yet (air-perf/behind-photo.mjs)');
+
+/** may(): the pace lets one more new program out (it counts it). note(): one went out without asking. */
+export function createPhotoPrograms({ may, note = () => {}, now = () => performance.now() }) {
+  const own = new Map(); // a program that no draw has used -> its own way to its uniforms
+  const read = new Set(); // of those: read ahead
+  let asking = null, reading = false; // asking: what the draw that runs now is for, 'view', 'shadow' or 'aside' (for its program only)
+  let lacks = { view: new Set(), shadow: new Set() }, next = { view: new Set(), shadow: new Set() }; // what the last picture left out, and this one
+  const stats = { drawn: 0, leftOut: 0, read: 0, pictures: 0 };
+  const used = (program) => { program.getUniforms = own.get(program); own.delete(program); read.delete(program); stats.drawn++; };
+  const gone = (program) => program.program === undefined || program.usedTimes === 0; // (three let it go with its last material)
+  return {
+    stats,
+    /** A new program: from now on a draw has to ask for it. */
+    watch(program) {
+      if (own.has(program)) return;
+      const uniforms = program.getUniforms;
+      own.set(program, uniforms);
+      program.getUniforms = function () {
+        if (!own.has(program)) return uniforms.call(this);
+        if (!reading) {
+          if (asking === null) note(); // (a picture of its own, a photograph for a far tree: that one cannot leave it out)
+          else if (!read.has(program) || !may()) { next[asking]?.add(program); throw NOT_YET; }
+          used(program);
+        }
+        return uniforms.call(this);
+      };
+    },
+    /** A draw of the game's own scene: 'view', 'shadow', or 'aside' for its program only. False: left out, its program is not ready. */
+    draw(kind, run) {
+      const was = asking;
+      asking = kind;
+      try { run(); return true; } catch (error) {
+        if (error !== NOT_YET) throw error;
+        stats.leftOut++;
+        return false;
+      } finally { asking = was; }
+    },
+    /** Nothing is on its way: the uniforms of the linked programs are read, what the last picture left out first. */
+    readAhead(budgetMs) {
+      const t0 = now();
+      reading = true;
+      try {
+        for (const program of new Set([...lacks.view, ...lacks.shadow, ...own.keys()])) {
+          if (!own.has(program) || read.has(program)) continue;
+          if (gone(program)) { own.delete(program); continue; }
+          if (!program.isReady()) continue;
+          program.getUniforms(); program.getAttributes();
+          read.add(program); stats.read++;
+          if (now() - t0 >= budgetMs) break;
+        }
+      } finally { reading = false; }
+    },
+    isRead: (program) => !own.has(program) || read.has(program),
+    /** A picture is over. */
+    picture() {
+      [lacks, next] = [next, lacks];
+      next.view.clear(); next.shadow.clear();
+      stats.pictures++;
+    },
+    /** Would another picture bring something that the last one left out? */
+    ready() {
+      for (const kind of [lacks.view, lacks.shadow]) for (const program of kind) if (read.has(program)) return true;
+      return false;
+    },
+    lacksShadows() { for (const program of lacks.shadow) if (own.has(program) && !gone(program)) return true; return false; },
+    get left() { return own.size; },
+    /** The photo goes: each program answers for itself again. */
+    end() { for (const [program, uniforms] of own) program.getUniforms = uniforms; own.clear(); read.clear(); },
+  };
+}

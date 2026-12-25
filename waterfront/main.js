@@ -225,6 +225,7 @@ import { createCityLamps } from './city-lamps/index.js';
 import { createLowSky } from './low-sky.js';
 import { createLook } from './look/index.js';
 import { installAirPerf, airWetPavement } from './air-perf/governor.js';
+import { warmTreePictures } from './landscape/tree-cards.js';
 import { openShaderGate } from './air-perf/shader-gate.js'; // (Air frame-rate watch, Medium wet mirror)
 import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
 import { landmarksInView } from './city/landmark-sight.mjs';
@@ -417,6 +418,8 @@ async function start() {
   renderer.toneMapping = T.ACESFilmicToneMapping;
   const sceneLook = createLook(renderer, { level: lookLevelFromParams(params), manualShadows: graphics.manualShadows });
   const airPerf = installAirPerf({ renderer, look: sceneLook });
+  // (what every picture ends with, and what photographs the far trees: asked for before the city's 200 programs)
+  if (renderer.extensions.has('KHR_parallel_shader_compile')) { sceneLook.warm(); warmTreePictures(renderer); }
   const viewport = $('world');
   viewport.append(renderer.domElement);
   const scene = new T.Scene(),
@@ -3613,8 +3616,10 @@ async function start() {
     // (air-perf 4) While the game waits for the city with the view held still (the menu, a race start's dark
     // screen) or the city map covers it, the picture is drawn 4 times a second, not every frame: the frame's time goes to the build.
     const settleNow = performance.now();
-    // (not while the poster only waits for what the pictures themselves bring: the first draw of each new program)
-    const everyFrame = airPhase.programs || curtain.waits === 'view' || !settleDraws || !introMenu.ready || warming || (hopHeld && worldReady.waitingFor !== 'city');
+    // (not while the poster only waits for what the pictures themselves bring: the first draw of each new program. Behind the
+    // loading photo a picture comes at once when it brings new ones, and none while those are made: air-perf/behind-photo.mjs)
+    const brings = airPhase.picture?.() ?? null;
+    const everyFrame = (brings ?? (airPhase.programs || curtain.waits === 'view')) || !settleDraws || !introMenu.ready || warming || (hopHeld && worldReady.waitingFor !== 'city');
     if (!(airPhase.settling || mapCovers) || everyFrame || settleNow - lastSettleDraw >= SETTLE_DRAW_MS) {
       lastSettleDraw = settleNow;
       sceneLook.render(scene, camera);
