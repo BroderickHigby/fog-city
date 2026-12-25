@@ -147,8 +147,8 @@ export const TEMPLATES = Object.freeze([
   T('fare-cash-s', 'S', 'fare', 6000, 3000, (g) => `Earn ${dollars(g.need)} in fares`, { rule: 'sum', field: 'cents', unit: 'cents', when: drove, how: HOW.fare }),
   T('fare-4', 'M', 'fare', 15000, 4, (g) => `Finish ${g.need} fares`, { when: drove, how: HOW.fare }),
   T('fare-cash-m', 'M', 'fare', 17000, 10000, (g) => `Earn ${dollars(g.need)} in fares`, { rule: 'sum', field: 'cents', unit: 'cents', when: drove, how: HOW.fare }),
-  T('fare-long', 'M', 'fare', 12000, 1, () => 'Finish a fare of half a mile or more', { when: (e) => drove(e) && num(e.metres) >= MILE / 2, how: 'Most fares are this long. Ride along does not count.' }),
-  T('fare-far', 'M', 'fare', 16000, Math.ceil(2.5 * MILE), (g) => `Drive riders ${mi(g.need)} miles in all`, { rule: 'sum', field: 'metres', unit: 'metres', when: drove, how: HOW.fare }),
+  T('fare-long', 'M', 'fare', 12000, 1, () => 'Finish a fare of a quarter mile or more', { when: (e) => drove(e) && num(e.metres) >= MILE / 4, how: 'Rides in a row get longer. Ride along does not count.' }),
+  T('fare-far', 'M', 'fare', 16000, Math.ceil(1.5 * MILE), (g) => `Drive riders ${mi(g.need)} miles in all`, { rule: 'sum', field: 'metres', unit: 'metres', when: drove, how: HOW.fare }),
   T('fare-12', 'L', 'fare', 45000, 12, (g) => `Finish ${g.need} fares`, { when: drove, how: HOW.fare }),
   T('fare-cash-l', 'L', 'fare', 55000, 40000, (g) => `Earn ${dollars(g.need)} in fares`, { rule: 'sum', field: 'cents', unit: 'cents', when: drove, how: HOW.fare }),
 
@@ -257,18 +257,4 @@ export function progressText(gig) {
 export const progressWords = (gig) => progressText(gig).replace('/', ' of ');
 /** The share done, 0 to 1. */
 export const share = (gig) => (gig?.need > 0 ? Math.max(0, Math.min(1, num(gig.have) / gig.need)) : 0);
-/**
- * The one gig the HUD shows (tracker.js): a finished one (its pay), else the one that moved last, else the one nearest
- * to done, the small one first when two are level. `gigs`: the open gigs in the order of SIZES (null: an empty slot);
- * `moved`: the index of the one that moved last, or -1. Returns an index, -1 when none is open.
- */
-export function leadOf(gigs, moved = -1) {
-  const done = gigs.findIndex((g) => g?.done);
-  if (done >= 0) return done;
-  if (gigs[moved]) return moved;
-  let best = -1;
-  for (let i = 0; i < gigs.length; i++) if (gigs[i] && (best < 0 || share(gigs[i]) > share(gigs[best]))) best = i;
-  return best;
-}
-
 export { MILESTONES };

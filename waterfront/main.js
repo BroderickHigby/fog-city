@@ -18,8 +18,10 @@ import * as T from 'three';
 import { trackLoads, prioritizeStreet } from './load-time/index.js';
 import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
 import { earlyGrid, earlySound, gridAudio } from './menu-starts/grid.js';
-import { bindStartMenu, fillControlGuide, gunControlsAvailable } from './start-menu.js';
+import { bindStartMenu, fillControlGuide, gunControlsAvailable, keepControlGuide } from './start-menu.js';
 import { withKey } from './key-names.mjs';
+import { stepPickup } from './pickup-left.mjs';
+import { createDistrictName } from './district-name/index.js';
 import { makeMarinaFare } from './marina-fare.mjs';
 import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispatch.mjs';
 import { createFareClearways, kerbFree, boxDistance, UNPLANNED_STOP_M } from './fare-kerb.mjs';
@@ -272,6 +274,8 @@ import { CRASH_REPORT, takeLastRun, restartReport, createRunRecord } from './cra
 import { keepDrivingKeys } from './input-hold/held-keys.mjs';
 import { menuPadThisFrame } from './input-hold/menu-pad.mjs';
 import { walletLabel } from './wallet-label.mjs';
+import { createCashCounter } from './cash-counter.mjs';
+import { viewHeading } from './goal-arrow.mjs';
 import { playerCar } from './player-car.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -353,7 +357,7 @@ addEventListener('unhandledrejection', (event) => {
   try { track('js_error', failureReport('unhandled_rejection', event.reason, { stage: lastLoadMark() })); } catch { /* never throws */ }
 });
 const gunControls = gunControlsAvailable(params);
-fillControlGuide($('intro-keys'), Boolean(activeTune(tuneParam(params), false, params.get('cab') ?? ownCar)), gunControls);
+keepControlGuide(() => fillControlGuide($('intro-keys'), Boolean(activeTune(tuneParam(params), false, params.get('cab') ?? ownCar)), gunControls));
 async function start() {
   const low = params.get('quality') === 'low';
   const budget = browserFrame(onlineStartMs, pageQuality, navigator);
@@ -941,7 +945,8 @@ async function start() {
   footChase.rig.fast = false; // (chase.js: on foot the view stays where it was)
   const chase = createChase(camera, world),
     markers = createMarkers(scene, ground, !promenade),
-    instruments = createInstruments(route, { world, roads, districts, boundary });
+    instruments = createInstruments(route, { world, roads, districts, boundary }),
+    districtName = createDistrictName($('hud'));
   if (navigation !== route) { // (any start off the waterfront route: the place name and next turn read the route the car is on)
     pos = navigation.nearest(car.x,car.z);
     instruments.setRoute(navigation);
@@ -956,6 +961,7 @@ async function start() {
     accumulator = 0,
     seconds = 0,
     lastHud = -1,
+    wheelSeconds = 0,
     finished = false;
   // The Jefferson Street walkers keep game time (they used page time, so two loads placed them differently).
   wharfWest.street.crowd.clock = () => seconds;
@@ -1611,6 +1617,7 @@ async function start() {
       walking.enter();
     } else {
       if (promenade?.holdCab() || door.fraction > 0) return;
+      letRiderOut(); // (the player leaves the car: so does the rider)
       const stopped = car.grounded && Math.hypot(car.speed, car.lateral) <= 0.4;
       const plan = stopped ? cab.driverDoor.plan('exit', car, walking, {prefer:forcedDoor}) : null;
       if (plan && cab.driverDoor.start('exit', plan, {car})) {
@@ -2007,6 +2014,8 @@ async function start() {
     : walking.player || doorWalk || doorBusy() || staged || rideLoading ? 'foot'
       : mode !== 'driver' || riding?.tram ? 'mode' : waterCrash.info().phase !== 'driving' ? 'busy' : null;
   const raceBlocked = () => (multiplayer?.racing() ? 'busy' : streetBlocked());
+  // (the player's own start of a race: a fare does not block it, the rider gets out: stepRiderOut. A honk still minds the fare.)
+  const raceStartBlocked = () => { const why = raceBlocked(); return why === 'fare' && !walking.player && mode === 'driver' && !riding?.tram ? null : why; };
   // Live multiplayer (waterfront/multiplayer): other drivers' cars and races against them, on a page that names a room server.
   startMultiplayer({ scene, $, ground, roads, northRoute, traffic, takeover, courses: race.courses(), springs: c => restingSuspension(wheelSupports(c, tireHeight)),
     async createView(id) {
@@ -2035,6 +2044,7 @@ async function start() {
     return clearTourLane(navigation, pos.s, target, world, ground, (point) => [...nearbyObjects(point), ...beachCarBarrier(point)]) ?? undefined;
   }
   function recover() { const p = multiplayer?.reset() ?? race.reset() ?? wayBack(); if (p === null) return; keepDrivingKeys(keys, controls, () => { if (recoverCab(p) && p?.speed) car = { ...car, speed: p.speed }; }); }
+  const paintCash = createCashCounter($('earnings'), signedDollars);
   let lastReceipt=null, nextDispatchTick = 0, nearbyHail = null, pullOverArmed = false, curbDwell = 0, farePadHeld = false;
   // A booked fare's kerb is a clear loading zone: no kerb-parked car where the cab pulls in, waits or pulls out.
   // The stop is booked where no car stands; on streets still to stream in, the cars are planned round it (fare-kerb.mjs).
@@ -2048,9 +2058,9 @@ async function start() {
   function acceptHail(hail) {
     if (fareTarget(fare) || lettingRiderOut() || race.locked() || multiplayer?.racing() || autopilot) return;
     const sequence=meter.read().rides+1;
-    const manual=mode==='driver';
-    let trip=dispatch.booking(car,sequence,canPlanLoad,hail,manual,recentDropStreets);
-    if(!trip && hail)trip=dispatch.booking(car,sequence,canPlanLoad,null,manual,recentDropStreets);
+    const manual=mode==='driver', row=globalThis.__sticky?.row?.() ?? 0; // (rides in a row: short-rides.mjs)
+    let trip=dispatch.booking(car,sequence,canPlanLoad,hail,manual,recentDropStreets,row);
+    if(!trip && hail)trip=dispatch.booking(car,sequence,canPlanLoad,null,manual,recentDropStreets,row);
     // A wharf apron can connect to the original approach outside the street graph.
     if(!trip && navigation===route && pos.dist<20){
       const next=startFare(route,pos.s,p=>canLoad(p)&&kerbFree(route,p,standingKerbCars,box=>settledKerb(box,car)),null,manual,sequence,undefined,true);
@@ -2080,6 +2090,7 @@ async function start() {
     if (!trip) return false;
     changeLeg(trip.route);
     leg++;
+    bookedAt = simTick;
     // (the guided driver stops at every sign on the way: its deadline has the time for them, taximeter.mjs)
     fare = { ...trip.fare, allowance: trip.fare.allowance + (manual ? 0 : controlSeconds(rules, trip.fare.pickup, trip.fare.drop)), streetRoute:navigation, tripId:meter.newTrip() };
     holdStops(navigation, fare);
@@ -2152,23 +2163,42 @@ async function start() {
   function canRequestRider() {
     return !walking.player && !riding && !doorBusy() && !fareTarget(fare) && !lettingRiderOut();
   }
+  /** The player is done with this fare (owner, 2026-12-24: "drop off the passenger if you don't want to keep doing the
+   * fare"): no pay, no card. The rider gets out as soon as the car stands; no new rider is called. */
+  function letRiderOut() {
+    if (!fareTarget(fare)) return false;
+    fare = null;
+    pullOverArmed = false;
+    curbDwell = 0;
+    globalThis.__sticky?.stopShift?.();
+    lastHud = -1;
+    return true;
+  }
+  let bookedAt = -Infinity, pickupNear = null;
+  const dailyOn = () => mode === 'driver' && Boolean(globalThis.__daily?.on?.());
+  // (a press that finds nobody says so for a few seconds: before, it did nothing)
+  let noRiderUntil = 0;
+  function askForRider(hail) {
+    acceptHail(hail);
+    noRiderUntil = mode !== 'driver' || fareTarget(fare) || race.locked() ? 0 : performance.now() + 3000;
+    lastHud = -1;
+  }
   function requestRider() {
     if (race.locked()) { race.refuse(); return; }
+    if (dailyOn() && !walking.player) { globalThis.__daily.leave(); lastHud = -1; return; }
+    // (the same key again lets the rider out; not in the first moment, when it is the key's second press)
+    if (mode === 'driver' && !walking.player && !riding && fareTarget(fare)) { if (simTick - bookedAt > 90) letRiderOut(); return; }
     if (!canRequestRider()) return;
-    acceptHail(nearbyHail ?? promenade?.localHail(car, canLoad));
+    askForRider(nearbyHail ?? promenade?.localHail(car, canLoad));
   }
   function toggleFare() {
     if (race.locked()) { race.stop(car); menu(false); lastHud = -1; return; }
+    if (dailyOn()) { globalThis.__daily.leave(); menu(false); lastHud = -1; return; }
     if (lettingRiderOut()) return;
-    if (fareTarget(fare)) {
-      fare = null;
-      pullOverArmed = false;
-      curbDwell = 0;
-      menu(false);
-      lastHud = -1;
-    } else {
+    if (letRiderOut()) menu(false);
+    else {
       // The guided shift uses a forward dispatch so it can drive the whole route.
-      acceptHail(null);
+      askForRider(null);
     }
   }
   document.querySelector('.itinerary').textContent = cityStart ? cityStart.name : awayStart ? OPENING_STARTS[openingAt].short : (WATERFRONT_STARTS[viewName] ?? 'City fares') + ' · ' + route.street(initial).name;
@@ -2277,7 +2307,7 @@ async function start() {
   $('recover').onclick = recover;
   $('race-dax').onclick = () => { race.request(raceBlocked()); menu(false); };
   // Item 11: the Start race button (top right) and its key: one press, the race starts.
-  $('race-start').onclick = () => { race.start(car, raceBlocked()); menu(false); };
+  $('race-start').onclick = $('menu-race').onclick = () => { menu(false); race.start(car, raceStartBlocked()); };
   $('race-rematch').onclick = () => race.rematch();
   $('race-next').onclick = () => race.nextRace(car);
   $('race-back').onclick = () => race.stop(car);
@@ -2371,7 +2401,7 @@ async function start() {
     if (k === 'g') { event.preventDefault(); requestGrab(); }
     if (k === 'e') { event.preventDefault(); if (!driveKey()) requestRider(); }
     if (k === 'r') recover();
-    if (k === 't' && !walking.player) race.start(car, raceBlocked());
+    if (k === 't' && !walking.player) race.start(car, raceStartBlocked());
     if (k === 'v') cycleWeather();
     if (k === '0') changeMute(); // (M opens the city map: playground/index.js)
     if (k === 'b') { sound(); radio?.toggle(); }
@@ -2452,6 +2482,7 @@ async function start() {
   }
   function step() {
     keepWhole();
+    if (mode === 'driver' && !walking.player && Math.abs(car.speed) > 2) wheelSeconds += DT;
     const safe=waterCrash.advance(DT);
     // (a held gas key still drives after the game puts the car back from the water or the beach: held-keys.mjs)
     if(safe)keepDrivingKeys(keys,controls,()=>recoverCab(safe));
@@ -2531,6 +2562,14 @@ async function start() {
     if (riding?.tram) { streetAudio?.horn(false); if (horn && !hornHeld) { if (riding.tram.system === 'cable') cablecars.ring(riding.tram.id); else streetAudio?.effect('bell'); bellCount++; } }
     else streetAudio?.horn(horn);
     if(horn&&!hornHeld)promenade?.horn(car);
+    if (mode === 'driver' && fare?.phase === 'pickup') {
+      const who = walking.player ?? car, r = stepPickup(pickupNear, { trip: fare.tripId, metres: Math.hypot(fare.pickup.x - who.x, fare.pickup.z - who.z),
+        onWay: pos.dist < 20 && pos.s < fare.pickup.s });
+      pickupNear = r.near;
+      if (r.left) letRiderOut();
+    }
+    // (a race started with a rider in the car: they are out before its first tick)
+    if (race.locked() && !walking.player && (fareTarget(fare) || lettingRiderOut())) { letRiderOut(); promenade?.resetRide(); }
     race.tick({ car, horn: horn && !hornHeld, blocked: raceBlocked(), dt: DT, throttle: manual.throttle, touch: touchDriving, walker: walking.player, worldReady: readyHold ? cityReady : undefined, // (air-perf 4: undefined: a race start waits for nothing, as before)
       driving: mode === 'driver' && (Math.abs(manual.throttle) > .15 || Math.abs(manual.steer) > .15) });
     ghosts?.tick(car);
@@ -2757,7 +2796,8 @@ async function start() {
       scoreRide(fare, before, advanced),
       car,
       DT,
-      waitingFor !== null || Boolean(walking.player),
+      // (nor behind the city map, which covers the road)
+      waitingFor !== null || Boolean(walking.player) || Boolean(globalThis.__fogPlayground?.mapOpen?.()),
       !promenade || promenade.passenger()?.state === 'boarded',
       promenade?.passenger()?.state === 'boarded',
     );
@@ -3170,13 +3210,19 @@ async function start() {
       lastHud = seconds;
     } else if (mode !== 'intro' && mode !== 'flight' && seconds - lastHud > 0.1) {
       if (!$('options').hidden) updateStreetView();
-      const canHail = mode === 'driver' && !race.locked() && canRequestRider();
+      const canHail = mode === 'driver' && !race.locked() && !dailyOn() && canRequestRider();
       if (!canHail) promenade?.clearHail();
       nearbyHail = canHail ? promenade?.streetHail(car, canLoad) : null;
       const hailButton = $('hail');
-      hailButton.hidden = !canHail;
+      // (with a fare the same button lets the rider out: on the screen while the car is slow)
+      const canLetOut = mode === 'driver' && !race.locked() && !walking.player && !riding && (dailyOn() || Boolean(fareTarget(fare)));
+      const slow = Math.hypot(car.speed, car.lateral) < (hailButton.hidden ? 4 : 6);
       const nearby = nearbyHail?.distance < 28;
-      hailButton.textContent = touchScreen.matches
+      // (a computer has the key: there "Find a fare" goes while the car drives, so the road has few words)
+      hailButton.hidden = !((canHail && (nearby || touchScreen.matches || slow)) || (canLetOut && slow));
+      hailButton.classList.toggle('let-out', canLetOut);
+      if (canLetOut) hailButton.textContent = withKey(dailyOn() ? 'End shift' : fare.phase === 'drop' ? 'Let rider out' : 'Cancel pickup', 'E');
+      else hailButton.textContent = touchScreen.matches
         ? (nearby ? 'Pick up rider' : 'Find a fare')
         : (nearby ? 'Pick up rider  ·  E' : 'Find a fare  ·  E');
       const nearRide = nearbyRide();
@@ -3213,6 +3259,7 @@ async function start() {
       );
       const raceNote = walking.player || multiplayer?.racing() ? null : race.notice(touchDriving);
       if (raceNote) { $('notice').hidden = false; $('notice').textContent = raceNote; }
+      else if (performance.now() < noRiderUntil && !walking.player && !fareTarget(fare)) { $('notice').hidden = false; $('notice').textContent = 'No rider here'; }
       cab.interior.update(car.speed, fare?.phase === 'drop' ? dollars(priceFare(fare)) : 'VACANT', engine?.dash.rpm);
       const onboard = fare?.phase === 'drop';
       const quoted = onboard || fare?.phase === 'pickup';
@@ -3228,23 +3275,30 @@ async function start() {
         $('trip-meter').classList.toggle('urgent', left <= 12);
       }
       const shift=meter.read();
-      $('earnings').textContent=signedDollars(shift.cents);
+      paintCash(shift.cents, performance.now() / 1000);
       document.querySelector('.shift-meter').classList.toggle('debt', shift.cents < 0);
+      // (after 20 s at the wheel the two sticks need no words; on foot the left one says Walk again)
+      $('touch').classList.toggle('learned', wheelSeconds > 20 && !walking.player);
       document.querySelector('.shift-label').textContent = walletLabel(shift.cents);
       $('ride-count').textContent=shift.rides+(shift.rides===1?' ride':' rides');$('ride-count').hidden=!shift.rides;
       updatePrompt();
-      $('fare').disabled = !race.locked() && (Boolean(walking.player) || Boolean(riding) || lettingRiderOut());
+      $('fare').disabled = !race.locked() && !dailyOn() && (Boolean(walking.player) || Boolean(riding) || lettingRiderOut());
       $('fare').textContent = race.locked()
         ? race.leaveLabel()
+        : dailyOn()
+        ? 'End shift'
         : lettingRiderOut()
         ? 'Passenger exiting'
         : fareTarget(fare)
           ? 'Cancel fare'
           : 'Start a fare';
+      // (never over the road of a race, nor over a menu, a card or a note)
+      districtName.frame({ name: instruments.districtAt(walking.player ?? car), at: walking.player ?? car, t: seconds,
+        quiet: race.locked() || Boolean(multiplayer?.racing()) || !$('options').hidden || Boolean(document.querySelector('.sticky-card, #sticky-finish-note, .pg-card')) });
       lastHud = seconds;
     }
     $('hud').classList.toggle('launching', race.launching());
-    if (mode !== 'intro' && mode !== 'flight') race.hud({ car, inCar: !walking.player && !riding?.tram, driving: mode === 'driver', blocked: raceBlocked() });
+    if (mode !== 'intro' && mode !== 'flight') race.hud({ car, inCar: !walking.player && !riding?.tram, driving: mode === 'driver', blocked: raceStartBlocked() });
     else $('race-start').hidden = true;
     // The player's own car is out of the menu's view: its eight large pictures and its programs were all used for the first
     // time in the first frame of a drive (a third of its 450 ms stop). The menu warms it up; a start ends that at once.
@@ -3514,9 +3568,9 @@ async function start() {
       }),
     });
   // The sticky loop (waterfront/sticky): the opening race, the fare run, ride along help.
-  const sticky = attachSticky({ $, race, openingAt, meter, roads, params, touch, touchScreen, board: profile?.client ?? null, get: () => ({ mode, car, fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, touringBaths: touringBaths(walking.player), hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
+  const sticky = attachSticky({ $, race, openingAt, meter, roads, params, touch, touchScreen, board: profile?.client ?? null, get: () => ({ mode, car, view: viewHeading(camera.matrixWorld.elements), fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, touringBaths: touringBaths(walking.player), hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
     road: { heading: navigation.at(pos.s).heading, d: pos.d, lane: navigation.lane(pos.s) }, vehicles: traffic.vehicles, menuOpen: !$('options').hidden }),
-    act: { chooseMode, closeMenu: () => menu(false), launchByTouch: () => engageTouch(true), requestRider, reserveParkRide, startParkRide, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }), along: (d) => navigation.at(Math.min(navigation.length - 5, pos.s + d), navigation.lane(Math.min(navigation.length - 5, pos.s + d))) } });
+    act: { chooseMode, closeMenu: () => menu(false), launchByTouch: () => engageTouch(true), requestRider, nextRider: () => { if (canRequestRider() && !dailyOn()) acceptHail(null); }, reserveParkRide, startParkRide, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }), along: (d) => navigation.at(Math.min(navigation.length - 5, pos.s + d), navigation.lane(Math.min(navigation.length - 5, pos.s + d))) } });
   // Lively fares (waterfront/lively-fares): the rider's line, the meter's flourish, the tip, the rating, the next arrow.
   attachLivelyFares({ params, get: () => ({ mode, fare, rider: promenade?.passenger()?.state, target: fareTarget(fare) }) });
   // Trailer shots (waterfront/trailer, ?trailer=<id>): a staged shot and its camera; nothing without the parameter.

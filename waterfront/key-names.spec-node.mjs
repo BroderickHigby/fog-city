@@ -17,7 +17,7 @@ const KEY = '(?:[A-Z0]|Esc|Space|Shift|Enter|Tab)';
 const ENDS = new RegExp(` · ${KEY}(?: now| or Menu)?(?=['"\`<])`), PRESS = new RegExp(`\\b[Pp]ress ${KEY}\\b`);
 /** Places that ask for the device themselves, with what they show on a touch screen. */
 const ASKS = Object.freeze({
-  'race/index.js': 'the Race button: "Race again" and "Race · $1,000" (startHint.device(), the touch branch beside it)',
+  'race/index.js': 'the Race button: "Race again" and "Race" (startHint.device(), the touch branch beside it)',
   'race/field-game.js': 'the course list: its keys line is for a keyboard (hidden on touch)',
   'index.html': 'the Race button before the game has started: hidden until race/index.js writes it',
   'loops/sandbox.js': 'a test page', 'qa-ride/index.js': 'the owner\'s test ride, at a computer',
@@ -40,6 +40,6 @@ test('every label that ends in the name of a key goes through withKey() or asks 
 
 test('the page as it loads hides its key names on a touch screen', () => {
   const page = readFileSync(HERE + 'index.html', 'utf8'), css = readFileSync(HERE + 'style.css', 'utf8');
-  assert.equal(page.match(/<span class="key-name">/g)?.length, 5);
+  assert.equal(page.match(/<span class="key-name">/g)?.length, 6);
   assert.match(css, /@media \(pointer:coarse\) \{[^\n]*\.key-name \{ display: none; \}/);
 });

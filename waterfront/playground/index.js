@@ -15,9 +15,9 @@
 //   photoTaken(pose?)     S2 (waterfront/album): call it when the album takes a photo; a running photo hunt
 //                         counts it (pose { x, z, fx, fz }; the camera when left out).
 //   on(fn)                events: { type: 'start' | 'result' | 'fail' | 'photo' | 'waypoint', id, kind, ... }; returns an unsubscribe.
-//   setWaypoint({ id } | { x, z }), clearWaypoint(), waypoint()   the map's waypoint, the player's own goal: purple arrows over
-//                         the street and a purple line lead to it. It ends a booked pickup and leads until a newer fare.
-//   goal()                that goal while it leads, for the card under the small map: { label, metres, side } or null.
+//   setWaypoint({ id } | { x, z }), clearWaypoint(), waypoint()   the map's waypoint, the player's own goal: a purple arrow points
+//                         straight at it. It ends a booked pickup and leads until a newer fare.
+//   goal()                that goal while it leads, for the card under the small map: { label, metres, bearing } or null.
 //   jumpToWaypoint()      Jump there: the car is put on the waypoint's street, from any state, under a picture (hop.js).
 //   driveToWaypoint()     Drive there: the car drives itself to the waypoint (waterfront/autopilot.mjs).
 //   startFromMap(id)      Start now: the player is taken to the challenge and it begins.
@@ -31,13 +31,12 @@ import { clock } from './score.mjs';
 import { createPlaygroundView } from './view.js';
 import { createKindView } from './kinds/views.js';
 import { createCityMap, MAP_CSS, MAP_INK } from './map.js';
-import { createRouteGuide } from './guide.js';
+import { createGoalColumn } from './guide.js';
 import { createNavigator, progressOn } from './waypoint.mjs';
+import { goalDirection, turnArrow } from '../goal-arrow.mjs';
 import { distanceText } from '../units.mjs';
 import { cardAllowed, fareLeads, jumpTarget } from './travel.mjs';
 import { createHop, HOP_CSS } from './hop.js';
-import { nextTurn, wayLine } from './way-line.mjs';
-import { createFareArrows } from '../fare-arrows.mjs';
 import { cardPadAction } from './pad.mjs';
 import { whyEnded } from './brief.mjs';
 import { pointInPolygon } from '../../src/sim/world.ts';
@@ -76,7 +75,7 @@ const CSS = `
 .pg-result .detail{color:#d9e0dc;margin-bottom:6px}.pg-result .best{color:#a9b6b3;font-size:13px;margin-bottom:14px}
 /* The run box: the clock and Stop in a row, then the lines, the gauge and the bar. (The player has just picked the run, so it
    does not say its name.) */
-#pg-run{position:absolute;left:16px;top:16px;width:min(250px,calc(100vw - 32px));background:rgba(15,26,29,.88);border-radius:14px;padding:10px 12px 12px 14px;border-left:5px solid var(--k);box-shadow:0 6px 24px rgba(0,0,0,.35)}
+#pg-run{position:absolute;left:16px;top:58px;width:min(250px,calc(100vw - 32px));background:rgba(15,26,29,.88);border-radius:14px;padding:10px 12px 12px 14px;border-left:5px solid var(--k);box-shadow:0 6px 24px rgba(0,0,0,.35)}
 #pg-run:not([hidden]){display:grid;grid-template-columns:1fr auto;align-items:center}#pg-run>*{grid-column:1/-1}
 #pg-run .clock{grid-area:1/1;font:700 30px/1 ui-monospace,Menlo,monospace}#pg-run .clock.urgent{color:#ff7a62}
 #pg-run .quit{grid-area:1/2;font-size:12px!important;padding:4px 10px!important;border-color:#64706d!important}
@@ -94,11 +93,11 @@ const CSS = `
   #pg-run :is(.lines,.meter){margin-top:1px}#pg-run .bar{margin-right:5px}
 }
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape),(pointer:coarse) and (max-width:460px) and (orientation:portrait){
-  #pg-run{left:var(--pad-left,12px);top:var(--pad-top,10px)}body.pg-live #hud #navcard{display:none}
+  #pg-run{left:var(--pad-left,12px);top:calc(var(--pad-top,10px) + 30px)}body.pg-live #hud #navcard{display:none}
 }
-/* A run has the clean screen of a fare (sticky/loop-hud.mjs): its box where the place and the cash were, its arrow at the top,
+/* A run has the clean screen of a fare (sticky/loop-hud.mjs): its box below the money, its arrow at the top,
    the speed and the controls. What starts something else waits for its end; the camera stays in a photo hunt. */
-body.pg-live :is(#place,.shift-meter,#race-start,#race-start-hint,#mp-open,#sticky-next,#sticky-arrow,#bayfm-line,#caption-toggle,#act-hint,#act-prompt),
+body.pg-live :is(#place,#race-start,#race-start-hint,#mp-open,#sticky-next,#sticky-arrow,#bayfm-line,#caption-toggle,#act-hint,#act-prompt),
 body.pg-live:not(.pg-shoot) #album-photo-btn{display:none!important}
 #pg-arrow{position:absolute;left:50%;top:150px;width:56px;height:56px;margin-left:-28px}
 #pg-arrow svg{width:100%;height:100%;filter:drop-shadow(0 3px 6px rgba(0,0,0,.6))}
@@ -296,9 +295,8 @@ export function attachPlayground(ctx) {
     phase = 'free'; current = null; run = null;
   }
 
-  // ------------------------------------------------------------ the waypoint: the player's own goal (set on the map, followed on the road)
-  const guide = createRouteGuide(scene, ground);
-  const wayArrows = createFareArrows(scene, ground), WAY_COLOR = new T.Color(MAP_INK.route);
+  // ------------------------------------------------------------ the waypoint (set on the map; the arrow points at it)
+  const guide = createGoalColumn(scene, ground);
   let navigator = null, waypoint = null, offSince = 0;
   let overFare = null; // (the ride on board when the point was set: the point leads all the same)
   const placeOf = (x, z) => geography.districts?.districts?.find((d) => d.polygons.some(([outer, ...holes]) => pointInPolygon(x, z, outer) && !holes.some((h) => pointInPolygon(x, z, h))))?.name.split('/')[0] ?? null;
@@ -306,9 +304,7 @@ export function attachPlayground(ctx) {
     const me = playerPos(get());
     waypoint.route = me ? navigator.route(me, waypoint) : null;
     waypoint.s = 0; waypoint.i = 1; offSince = 0;
-    const own = waypoint;
-    waypoint.line = waypoint.route && wayLine(waypoint.route, () => own.s);
-    if (waypoint.route) guide.set(waypoint.route, waypoint); else guide.clear();
+    guide.set(waypoint);
   }
   /** Set the waypoint: `{ id }` a thing to do, or `{ x, z }` anywhere (it lands on the nearest street). The newest choice leads: a booked pickup ends. */
   function setWaypoint(target) {
@@ -421,16 +417,14 @@ export function attachPlayground(ctx) {
   }
   function followWaypoint(g, dt, shown) {
     const me = playerPos(g);
-    // (the big arrows over the street are for the wheel: a walker has the line at their feet)
-    wayArrows(waypoint?.line, shown && !g.walking && waypoint?.line ? { x: waypoint.x, z: waypoint.z, s: waypoint.line.length } : null, g.car, WAY_COLOR);
-    if (!waypoint || !me) { guide.update(dt, 0, camera.position, false); return; }
-    if (!waypoint.route) { if ((offSince += dt) > 2) plot(); guide.update(dt, 0, camera.position, false); return; }
+    if (!waypoint || !me) { guide.update(dt, camera.position, false); return; }
+    if (!waypoint.route) { if ((offSince += dt) > 2) plot(); guide.update(dt, camera.position, shown); return; }
     const p = progressOn(waypoint.route, me.x, me.z, waypoint.s, 260);
     waypoint.off = p.d;
     if (p.d < 40) { waypoint.s = p.s; waypoint.i = p.i; offSince = 0; }
     // (off the line for a moment: a missed turn, a short cut. A new way is found from where the car is.)
     else if ((offSince += dt) > 1.2) plot();
-    guide.update(dt, waypoint.s, camera.position, shown, g.walking ? 1 : 10);
+    guide.update(dt, camera.position, shown);
     const left = Math.hypot(waypoint.x - me.x, waypoint.z - me.z);
     if (!g.autopilot && !hop.on && left < (waypoint.id ? RULES.markerReach : 16)) clearWaypoint(waypoint.id ? null : 'You have arrived: ' + waypoint.label);
   }
@@ -632,6 +626,14 @@ export function attachPlayground(ctx) {
     wayShown = Boolean(waypoint) && wayFree(g);
     followWaypoint(g, dt, wayShown);
     wayBtn.hidden = !(waypoint && wayShown) || cityMap.isOpen || phase !== 'free';
+    if (waypoint && wayShown && me && phase === 'free' && !cityMap.isOpen) {
+      camera.getWorldDirection(viewDir);
+      const way = goalDirection(waypoint, me, Math.atan2(viewDir.x, -viewDir.z));
+      arrow.hidden = false;
+      arrow.classList.add('way');
+      turnArrow(arrow.querySelector('svg'), way.bearing);
+      put(arrow.querySelector('span'), `${waypoint.label} · ${distanceText(way.metres)}`);
+    } else arrow.classList.remove('way');
     if (goalShown !== (goalShown = Boolean(waypoint && wayShown))) document.body.classList.toggle('pg-goal', goalShown);
     if (phase !== 'count' && phase !== 'run') count.hidden = true;
     if (part && run) { try { part.update(run.state, dt); } catch (error) { console.warn('playground view part', error); dropPart(); } }
@@ -671,11 +673,11 @@ export function attachPlayground(ctx) {
     setWaypoint: (target) => setWaypoint(target),
     clearWaypoint: () => clearWaypoint(),
     waypoint: () => waypointInfo(),
-    /** The waypoint while it leads the player, for the card under the small map: { label, metres, side (the next turn: 1 right, -1 left, 0 none near) }, or null. */
+    /** The waypoint while it leads the player, for the card under the small map: { label, metres, bearing (rad, + right of where the player faces) }, or null; a straight line, as the arrow. */
     goal() {
       if (!waypoint || !wayShown) return null;
       const me = playerPos(get());
-      return { label: waypoint.label, metres: wayLeft() ?? Math.hypot(waypoint.x - me.x, waypoint.z - me.z), side: (waypoint.line && nextTurn(waypoint.line, waypoint.s)?.side) || 0 };
+      return { label: waypoint.label, ...goalDirection(waypoint, me) };
     },
     // The three buttons of a place on the map, from any state: each closes the map, ends what holds the player, and is true when it goes.
     jumpToWaypoint: () => jumpToWaypoint(),

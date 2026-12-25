@@ -53,7 +53,7 @@ export function attachRegulars(ctx) {
     try { rides = ctx.meter?.read?.().rides ?? 1; } catch { rides = 1; }
     const driven = g.mode === 'driver' && !g.autopilot && fare.manual !== false;
     const states = record.states();
-    const pick = chooseRegular({ tripId: fare.tripId, driven, firstFare: rides === 0, gap: record.gap(), met: record.met(), last: record.last(), open: openCast(states), forced });
+    const pick = chooseRegular({ tripId: fare.tripId, driven, firstFare: rides === 0, gap: record.gap(), met: record.met(), last: record.last(), open: openCast(states), forced, metres: fare.drop && fare.pickup ? Math.abs(fare.drop.s - fare.pickup.s) : undefined });
     forced = null;
     lastDecision = { tripId: fare.tripId, id: pick.id, why: pick.why };
     if (!pick.id) return;
