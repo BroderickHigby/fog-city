@@ -1,6 +1,8 @@
-// The rocket HUD: three rocket pips and a reload bar beside the boost pips, and the key to press.
+// The rocket HUD: three rocket pips and a reload bar beside the boost pips, and the key to press (Y on a controller).
 // Its own element and small style sheet (as hud-boost.js). The touch button is in index.html
 // (data-key="rocket", main.js shows it in a race).
+import { keyName } from '../../key-names.mjs';
+
 const CSS = `
 #race-rockets { position: absolute; right: 196px; bottom: 24px; display: flex; align-items: center; gap: 7px; padding: 4px 9px 4px 7px;
   border-radius: 5px; background: rgba(15, 26, 29, .72); pointer-events: none; font: 700 12px/1 'Avenir Next', 'Helvetica Neue', sans-serif;
@@ -35,7 +37,7 @@ export function createRocketHud({ parent = globalThis.document?.body } = {}) {
   el.setAttribute('aria-label', 'Rockets');
   el.innerHTML = '<span>ROCKETS</span><span class="pips"><i></i><i></i><i></i></span><span class="bar"><b></b></span><kbd>X</kbd>';
   parent.append(el);
-  const pips = [...el.querySelectorAll('.pips i')], bar = el.querySelector('.bar b');
+  const pips = [...el.querySelectorAll('.pips i')], bar = el.querySelector('.bar b'), kbd = el.querySelector('kbd');
   // (the touch button shows the rounds too)
   const button = doc.querySelector('#touch [data-key="rocket"]');
   let buttonPips = [];
@@ -46,9 +48,10 @@ export function createRocketHud({ parent = globalThis.document?.body } = {}) {
     /** h: launcherHud(); racing: the race is on. */
     update(h, racing) {
       if (!shown) return;
-      const key = h.rounds + ':' + Math.round(h.reload * 20) + ':' + racing;
+      const name = keyName('X', 'Y'), key = h.rounds + ':' + Math.round(h.reload * 20) + ':' + racing + ':' + name;
       if (key === last) return;
       last = key;
+      kbd.textContent = name;
       pips.forEach((p, i) => p.classList.toggle('on', i < h.rounds));
       buttonPips.forEach((p, i) => p.classList.toggle('on', i < h.rounds));
       button?.setAttribute('aria-label', 'Rocket, ' + h.rounds + ' left');

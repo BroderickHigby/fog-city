@@ -15,7 +15,9 @@ export const nameButtons = (on) => { const changed = pad !== Boolean(on); pad = 
 /** The controller's button for a key, or the key where the controller has none of its own. */
 export const keyName = (key, button = BUTTONS[key]) => (pad && button ? button : key);
 
-/** `text` with the key that does the same (or the controller's button), or on a touch screen `text` alone. */
-export const withKey = (text, key, touch = onTouch(), button = BUTTONS[key]) => (touch ? text : text + ' · ' + keyName(key, button));
+// Letters that are buttons of a controller too: with one in the hand "Join · Y" names the wrong button.
+const LETTERS = /^[ABXY]$/;
+/** `text` with the key that does the same (or the controller's button); `text` alone on a touch screen, and with a controller where the key's letter is another button of it. */
+export const withKey = (text, key, touch = onTouch(), button = BUTTONS[key]) => (touch || (pad && !button && LETTERS.test(key)) ? text : text + ' · ' + keyName(key, button));
 /** A prompt that begins with its key, such as "F · Get out" or "Space · Jump on": with a controller "Y · Get out", "A · Jump on". */
 export const promptKeys = (label) => (pad ? label.replace(/^(F|Space) · /, (all, key) => BUTTONS[key] + ' · ') : label);

@@ -20,6 +20,8 @@ test('with a controller the door is named by its button, and by its key again wi
   assert.equal(withKey('Get back in', 'F', false), 'Get back in · Y');
   assert.equal(withKey('Get out', 'E', false, 'Y'), 'Get out · Y', 'of a car that the keys leave with E');
   assert.equal(keyName('M'), 'M', 'a key without a button of its own keeps its name');
+  assert.equal(withKey('Skip', 'N', false), 'Skip · N');
+  assert.equal(withKey('Join', 'Y', false), 'Join', 'but not a letter that is another button: Y gets the player out of the car');
   assert.equal(nameButtons(false), true);
   assert.equal(withKey('Get out', 'E', false, 'Y'), 'Get out · E');
 });

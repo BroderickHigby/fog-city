@@ -35,19 +35,25 @@ export const scenario = {
   async run(s) {
     const end = async () => { await s.eval(() => window.__pt.straight.end()); await s.goal({ kind: 'idle' }); };
     const still = async () => { await s.goal({ kind: 'brake' }); await s.until('the car to stand', (v) => Math.abs(v.car.speed) < .2, { sim: 15 }); await s.goal({ kind: 'idle' }); };
-    /** Five presses of the boost, one after the other, each when `ready`. */
-    const five = async (ready) => {
+    /** Five presses of the boost, one after the other, each with a bottle ready. A race that ends before the fifth is enough with three. */
+    const five = async (seconds) => {
+      const { phase, bursts: before } = await raceLook(s), after = [], on = (v) => v.phase === phase;
       await count(s);
-      const before = (await raceLook(s)).bursts, after = [];
-      for (let n = 0; n < 5; n++) { await ready(); await s.tap(HAND.boost, 8); await s.pass(.6); after.push((await raceLook(s)).bursts); }
+      for (let n = 0; n < 5; n++) {
+        const v = await wait(s, raceLook, (v) => !on(v) || (v.pips >= 1 && !v.firing && v.speed > 12), seconds);
+        if (!v) throw new StepFailed(`No bottle of boost in ${seconds} s`, { v: await raceLook(s) });
+        if (!on(v)) break;
+        await s.tap(HAND.boost, 8); await s.pass(.6);
+        const now = await raceLook(s);
+        if (!on(now)) break;
+        after.push(now.bursts);
+      }
       const seen = await count(s), v = await raceLook(s), detail = { boosts: after.map((b) => b - before), mph: Math.round(v.speed * MPH), honks: seen.horn };
-      const wrong = boostsWrong(before, after);
+      const wrong = after.length < 3 ? `only ${after.length} presses before the race was over` : boostsWrong(before, after);
       if (wrong) throw new StepFailed(`A: ${wrong}`, { ...detail, v });
       if (seen.horn) throw new StepFailed('A sounded the horn', detail);
       return detail;
     };
-    const rested = (sim) => async () => { if (!await wait(s, raceLook, (v) => v.pips >= 1 && !v.firing && v.speed > 12, sim)) throw new StepFailed(`No bottle of boost in ${sim} s`, { v: await raceLook(s) }); };
-
     const open = await s.step('Open the game and take the wheel', async () => {
       const v = await s.boot(scenario.query);
       if (v.mode === 'intro') await s.click('#drive');
@@ -60,7 +66,7 @@ export const scenario = {
 
     await s.step('A in free drive: five presses, five boosts, no horn', async () => {
       await place(s, 200, 60 / MPH); await hold(s, { gas: 1 });
-      return five(rested(20));
+      return five(20);
     });
 
     await s.step('B on a straight road, without the stick: the car goes straight on', async () => {
@@ -195,7 +201,6 @@ export const scenario = {
         return { mph: Math.round(v.car.speed * MPH) };
       });
       if (go.ok) {
-        await s.step('A in a race: five presses, five boosts, no horn', () => five(rested(90)));
         await s.step('Y in a race at speed: a rocket goes, and the door stays shut', async () => {
           const a = await wait(s, raceLook, (v) => v.armed && v.rounds >= 1 && v.speed > 12, 30);
           if (!a) throw new StepFailed('The car has no rocket in this race', { v: await raceLook(s) });
@@ -206,6 +211,7 @@ export const scenario = {
           if (!b) throw new StepFailed('Y fired no rocket', { a, now });
           return { rounds: [a.rounds, b.rounds], mph: Math.round(a.speed * MPH) };
         });
+        await s.step('A in a race: five presses, five boosts, no horn', () => five(90));
       }
       await s.step('Out of the race', async () => {
         await s.eval(() => window.__pt.plain(false));

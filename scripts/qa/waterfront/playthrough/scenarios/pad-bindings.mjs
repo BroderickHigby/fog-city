@@ -99,6 +99,9 @@ export async function raceButtons(s, { boost, rocket, drift }) {
   await s.step(`Fire a rocket in a race (${rocket.name})`, async () => {
     const a = await wait(s, raceLook, (v) => v.armed && v.rounds >= 1, 20);
     if (!a) throw new StepFailed('The car has no rocket in this race', { v: await raceLook(s) });
+    // (the line of the rockets names the key as well; a touch screen has a button instead)
+    const line = await s.eval(() => { const e = document.querySelector('#race-rockets'); return e && getComputedStyle(e).display !== 'none' ? e.querySelector('kbd').textContent : null; });
+    if (line !== null && line !== rocket.name) throw new StepFailed(`The line of the rockets says "${line}", the help screen "${rocket.name}"`);
     await rocket.press();
     const b = await wait(s, raceLook, (v) => v.rounds < a.rounds, 1.5);
     if (!b) throw new StepFailed(`${rocket.name} fired no rocket: ${a.rounds} rounds before and after`, { a, v: await raceLook(s) });
