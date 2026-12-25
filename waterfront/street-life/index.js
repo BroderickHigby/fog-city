@@ -374,10 +374,11 @@ export function createStreetLife(parent, options = {}) {
     if (bodies) {
       c.body = bodySize(carPixels(d), c.body);
       const at = placeBody(c);
-      if (shade && d < SHADE_M && shaded < SHADE_MAX) shade.place(shaded++, at, 2 * c.r, 2 * c.half);
+      const soft = !!shade && d < SHADE_M && shaded < SHADE_MAX;
+      if (soft) shade.place(shaded++, at, 2 * c.r, 2 * c.half);
       const i = bodies.put(REAL_CAR_MODELS[c.type], c.body, at, col.setRGB(c.color[0], c.color[1], c.color[2]));
       c.slot = { body: true, i, gen: drawGen };
-      if (d < RANGES.carNear) { put(near, c.patch, c); count(near, c.patch); }
+      if (!soft && d < RANGES.carNear) { put(near, c.patch, c); count(near, c.patch); }
       return;
     }
     const piece = d < RANGES.carNear ? c.piece : c.far;
@@ -440,7 +441,12 @@ export function createStreetLife(parent, options = {}) {
     close.sort((a, b) => a[0] - b[0]);
     const drawn = real.show(close.filter(([, c]) => !view || view.intersectsSphere(sphere.set(v.set(c.x, c.y + 0.8, c.z), c.half + 0.5))).map((o) => o[1]), zone?.max ?? REAL_CAR_MAX, (c) => c.realD);
     for (const [d, c] of close) {
-      if (drawn.has(c)) { put(near, c.patch, c); count(near, c.patch); c.body = 1; if (bodies) c.slot = null; } else putCar(c, d);
+      if (drawn.has(c)) {
+        // (the soft shade of car-finish/sky-shade.mjs takes the hard patch's place: on a road lit by lamps the patch
+        // is a black box that ends past the bumpers)
+        if (!skyShadeOn) { put(near, c.patch, c); count(near, c.patch); }
+        c.body = 1; if (bodies) c.slot = null;
+      } else putCar(c, d);
     }
     finish(near, beforeNear); finish(far, beforeFar);
     if (plain) finish(plain, beforePlain);

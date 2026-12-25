@@ -11,6 +11,7 @@ import { createBloom } from './bloom.js';
 import { createSpeedBlur } from './speed-blur.js';
 import { GATE_FOG_GLSL } from './gate-fog.js';
 import { FAR_SHADOW_GLSL } from './far-shadow.js';
+import { STREET_GLSL, lampLight } from '../night-lights/lamp-light.js';
 import { EYE_GLSL, OPEN_AIR_GLSL, OPEN_SKY_GLSL } from './open-air.js';
 
 const VERT = /* glsl */`
@@ -130,6 +131,7 @@ vec3 toDisp(vec3 c) { return pow(max(c, 0.0), vec3(1.0 / 2.2)); }
 ${GATE_FOG_GLSL}
 ${FAR_SHADOW_GLSL}
 ${OPEN_AIR_GLSL}
+${STREET_GLSL}
 void main() {
   vec3 c = texture2D(tColor, vUv).rgb;
   if (uFinish.z > 0.0) {
@@ -148,6 +150,7 @@ void main() {
     float dist = -P.z;
     float fog = 1.0 - exp(-pow(uFinish.w * dist, 2.0));
     if (uFinish.x > 0.5) lin *= mix(pow(texture2D(tAo, vUv).r, uFinish.y), 1.0, fog);
+    if (uStreet.w > 0.0) lin = streetLight(lin, uEye + uViewToWorld * P, uViewToWorld * normalize(cross(across, up)), dist);
     if (uCast.w > 0.0) lin = castShade(lin, uEye + uViewToWorld * P, uViewToWorld * normalize(cross(across, up)), 1.0 - fog);
     if (uOpen > 0.0) lin = openShade(lin, texture2D(tAo, vUv).a, uEye + uViewToWorld * P, uViewToWorld * normalize(cross(across, up)), dist);
     if (uCloudShade.x > 0.0) {
@@ -215,7 +218,7 @@ export function createPost(renderer, settings) {
     tNoise: { value: null }, uViewToWorld: { value: new T.Matrix3() }, uEye: { value: new T.Vector3() }, uMist: { value: new T.Vector4(0, 0, 0, 30) }, uMistColor: { value: new T.Vector3() },
     uCloudShade: { value: new T.Vector3() }, tCast: { value: null }, uCast: { value: new T.Vector4() }, uCastNear: { value: new T.Matrix4() }, uCastEdge: { value: 0.06 },
     uOpen: { value: 0 }, uVeil: { value: new T.Vector4(0, 100, 1, 1) }, uVeilAway: { value: new T.Vector3() }, uVeilSun: { value: new T.Vector3() }, uVeilDir: { value: new T.Vector3(0, 1, 0) },
-    uGate: { value: new T.Vector4() }, uGateLit: { value: new T.Vector3() }, uGateShade: { value: new T.Vector3() },
+    uGate: { value: new T.Vector4() }, tStreet: { value: null }, uStreet: { value: new T.Vector4() }, uStreetDim: { value: new T.Vector4(1, 1, 1, 1) }, uGateLit: { value: new T.Vector3() }, uGateShade: { value: new T.Vector3() },
     tRoofs: { value: null }, uOpenSky: { value: 0 }, uSkyEye: { value: new T.Vector3() } }, {}, COMPOSITE_VERT);
   const bloom = createBloom(renderer), sunView = new T.Vector3(), rgb = {};
   const speedBlur = createSpeedBlur(renderer, pass, settings);
@@ -268,7 +271,7 @@ export function createPost(renderer, settings) {
 
   /** Finish the picture to the screen (or to `out`, for the cinema passes). fogDensity: the scene's FogExp2 density (0 without fog).
    * air: { bloom, sunAir: { color, strength, tight }, sunDir, mist: { amount, height, drift }, clouds: { strength, drift },
-   * gate: { amount, top, drift, lit, shade }, open: { roofs, strength }, veil: { density, height, reach, warm, away, sun }, noise, fogColor }, each part optional; the last three need the noise. */
+   * gate: { amount, top, drift, lit, shade }, open: { roofs, strength }, veil: { density, height, reach, warm, away, sun }, street: { gain, gap, warm }, noise, fogColor }, each part optional; the last three need the noise. */
   function finish(camera, fogDensity, out = null, air = null) {
     const s = settings();
     const [w, h, aw, ah] = size;
@@ -330,6 +333,13 @@ export function createPost(renderer, settings) {
       c.uCast.value.set(cast.sun.x, cast.sun.y, cast.sun.z, cast.strength);
       c.uCastNear.value.copy(cast.near); c.uCastEdge.value = s.shadow.edge;
     }
+    const street = lampLight.map && lampLight.level.value > 0 ? air?.street : null;
+    c.uStreet.value.w = street ? street.gain * lampLight.level.value : 0;
+    if (street) {
+      c.tStreet.value = lampLight.map;
+      c.uStreet.value.set(lampLight.origin.x, lampLight.origin.y, lampLight.base, c.uStreet.value.w);
+      c.uStreetDim.value.set(...street.gap, street.warm);
+    }
     const veil = air?.veil ?? null, open = aoOn ? air?.open : null;
     c.uOpen.value = c.uOpenSky.value = open ? open.strength : 0;
     if (open) { c.tRoofs.value = open.roofs; c.uSkyEye.value.setFromMatrixPosition(camera.matrixWorld); }
@@ -339,7 +349,7 @@ export function createPost(renderer, settings) {
       c.uVeilAway.value.copy(veil.away); c.uVeilSun.value.copy(veil.sun);
     }
     if (veil || open) c.uVeilDir.value.copy(air.sunDir);
-    if (mist || clouds || gate || cast || veil || open) {
+    if (mist || clouds || gate || cast || veil || open || street) {
       c.uViewToWorld.value.setFromMatrix4(camera.matrixWorld);
       c.uEye.value.setFromMatrixPosition(camera.matrixWorld);
     }

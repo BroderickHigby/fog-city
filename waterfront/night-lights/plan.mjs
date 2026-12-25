@@ -63,6 +63,12 @@ export const LAMP_REACH = 1.76;
 
 export const cellKey = (x, z) => `${Math.floor(x / LAMP_CELL)},${Math.floor(z / LAMP_CELL)}`;
 
+/**
+ * Does this lamp give light? Every pool of light has a lamp over it: a planned lamp with no post (`post` false) stays
+ * dark, unless another layer's lamp stands there (`beside`, city-lamps/posts.mjs). A knocked-over one is `out`.
+ */
+export const lampLit = (l, standing = null) => !l.out && ((standing ? standing(l) : l.post) !== false || Boolean(l.beside));
+
 const plans = new WeakMap();
 /**
  * Every street lamp: [{ x, y, z, cell, edge, i, ... }] with (x, z) the post at the curb, y the street height there

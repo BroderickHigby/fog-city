@@ -29,7 +29,7 @@ test('street light follows road surfaces and stays still across cell and camera 
   assert.equal(map.version, version);
   roadLight.update({ x: -404, z: -17 }, .9);
   const values = Array.from({ length: 15 }, (_, i) => sample(-401 + i, -16));
-  assert.ok(values[0] > 180 && values[5] > 0 && values[14] === 0);
+  assert.ok(values[0] > 180 && data.every(v => v <= 255) && values[5] > 0 && values[14] === 0);
   assert.ok(values.every((n, i) => i === 0 || n <= values[i - 1]));
   roadLight.update({ x: -402, z: -17 }, .55);
   assert.equal(map.version, version + 1);
@@ -50,7 +50,7 @@ test('freeway decks retain the ambient wash without sampling lights from streets
   assert.doesNotMatch(deck.fragmentShader, /streetLampMap|streetOrigin/);
   assert.equal(deck.uniforms.streetLampMap, undefined);
   assert.match(deck.fragmentShader, /float pool = 0\.;/);
-  assert.match(deck.fragmentShader, /streetLevel \* closeUp \* \(\.20 \+ pool\)/);
+  assert.match(deck.fragmentShader, /streetLevel \* closeUp \* \(\.38 \+ pool\)/);
   roadLight.setLamps(new Map());
   roadLight.update({ x: 0, z: 0 }, .8);
   assert.equal(deck.uniforms.streetLevel.value, .8);
