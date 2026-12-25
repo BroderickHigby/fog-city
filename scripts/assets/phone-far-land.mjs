@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The far shores of the small phone race in one small file: node scripts/assets/phone-far-land.mjs
+// The far shores of the small phone race in one small file: node scripts/assets/phone-far-land.mjs (with FC_COURSE=gate: of the second course)
 // Same places and heights as the full game (waterfront/art/landforms.js), with far fewer shapes, and the afternoon sun
 // and the ground colors already in the corners; and the two bridges: the Golden Gate over the Marina Green before the finish,
 // the Bay Bridge behind the Ferry Building on the way back. Writes waterfront/phone-race/looks/far-land.bin:
@@ -12,6 +12,7 @@ import { fbm2 } from '../../waterfront/art/noise.js';
 import { SUN } from '../../waterfront/phone-race/looks/sky-light.mjs';
 import { toLocal } from '../../src/geo/project.ts';
 import { openGlb } from './phone-cars.mjs';
+import { courseFile, NOW } from './phone-course.mjs';
 
 const PAINT = { paint_bridge_orange: [.6, .118, .032], paint_bridge_shadow: [.3, .055, .02], concrete: [.46, .42, .36], asphalt: [.05, .05, .05], paint_bridge_grey: [.31, .35, .38], paint_bridge_grey_dark: [.16, .18, .2] };
 // (the Bay Bridge's main cables, every 40 m from Yerba Buena Island to the city, m over the water: read off the model)
@@ -81,9 +82,9 @@ function bridge({ id, file, nodes, cables, thick, haze, from }) {
 }
 const steps = (from, to, n, y) => Array.from({ length: n + 1 }, (_, k) => from + (to - from) * k / n).map((z) => [z, y(z)]);
 const side = (d) => 222 - .4257 * d - 32 * d / 343 * (1 - d / 343); // (a side span of the Golden Gate, d m from its tower)
-bridge({ id: 'golden-gate-bridge', file: 'golden-gate-span.glb', nodes: ['far_bridge'], thick: 2.6, haze: 85, from: 1,
+if (NOW.bridges) bridge({ id: 'golden-gate-bridge', file: 'golden-gate-span.glb', nodes: ['far_bridge'], thick: 2.6, haze: 85, from: 1,
   cables: { x: 13.7, paint: PAINT.paint_bridge_orange, points: steps(343, -1623, 48, (z) => (z > 0 ? side(z) : z < -1280 ? side(-1280 - z) : 79 + 143 * ((z + 640) / 640) ** 2)) } });
-bridge({ id: 'bay-bridge-west', file: 'bay-bridge-west.glb', nodes: ['towers', 'deck', 'anchorages'], thick: 1.5, haze: 255, from: -1,
+if (NOW.bridges) bridge({ id: 'bay-bridge-west', file: 'bay-bridge-west.glb', nodes: ['towers', 'deck', 'anchorages'], thick: 1.5, haze: 255, from: -1,
   cables: { x: 10, paint: PAINT.paint_bridge_grey, points: BAY_CABLE.map((y, k) => [-640 + 40 * k, y]) } });
 const n = position.length / 3, low = [1e9, 1e9, 1e9], high = [-1e9, -1e9, -1e9];
 position.forEach((v, i) => { low[i % 3] = Math.min(low[i % 3], v); high[i % 3] = Math.max(high[i % 3], v); });
@@ -93,5 +94,5 @@ head.writeUInt32LE(n, 0); head.writeUInt32LE(index.length, 4);
 const at = new Int16Array(n * 4);
 position.forEach((v, i) => { const k = i % 3; at[Math.floor(i / 3) * 4 + k] = Math.round((v - low[k]) / scale[k]) - 32767; });
 const out = Buffer.concat([head, Buffer.from(at.buffer), Buffer.from(Uint8Array.from(color)), Buffer.from((wide ? Uint32Array : Uint16Array).from(index).buffer)]);
-fs.writeFileSync(new URL('../../waterfront/phone-race/looks/far-land.bin', import.meta.url), out);
+fs.writeFileSync(courseFile('looks/far-land.bin'), out);
 console.log(n, 'corners', index.length / 3, 'triangles', out.length, 'bytes');

@@ -45,8 +45,8 @@ await context.addInitScript(() => {
 });
 const page = await context.newPage();
 page.on('pageerror', (e) => say('error in the page:', e.message.slice(0, 200)));
-// (geomFree, texGate: the page keeps its shapes and pictures after it gave them to the graphics chip)
-await page.goto(`http://127.0.0.1:${port}/?analytics=off&perf=1&mp=0&board=0&quality=high&geomFree=0&texGate=0`, { waitUntil: 'commit', timeout: 120_000 });
+// (geomFree, texGate: the page keeps its shapes and pictures after it gave them to the graphics chip; treeCards: a far tree is a light shape, not a picture)
+await page.goto(`http://127.0.0.1:${port}/?analytics=off&perf=1&mp=0&board=0&quality=high&geomFree=0&texGate=0&treeCards=0`, { waitUntil: 'commit', timeout: 120_000 });
 await page.waitForFunction(() => { try { return window.__fcLoad.info().settled; } catch { return false; } }, null, { timeout: 300_000, polling: 500 }); // (it throws until the game has started)
 say('the city is there');
 await page.evaluate(installCapture, { points: COURSE.points.map(([x, z]) => [x, z]), to: `http://127.0.0.1:${files.address().port}` });

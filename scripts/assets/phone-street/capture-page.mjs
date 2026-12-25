@@ -9,7 +9,7 @@
 export function installCapture({ points, to }) {
   const REACH = 260, FAR_REACH = 6000, PLACES = 700, CELL = 100; // metres
   // What moves, what the small race draws by itself, and the cars.
-  const OUT = new RegExp(['^(Group(#\\d+)?/Group)', 'promenade', 'bicycles', 'park life', 'drift:', '^race:', 'progress:', 'player-contact', 'parked:contact', 'night-lights', 'sky',
+  const OUT = new RegExp(['^(Group(#\\d+)?/Group)', '^traffic/', 'promenade', 'bicycles', 'park life', 'drift:', '^race:', 'progress:', 'player-contact', 'parked:contact', 'night-lights', 'sky',
     'streetcars/(?!streetcar-(track|wire|pole|stop))', 'real-cars', 'bike-share', 'street-row-2', 'street-life:', 'deck cars', 'roof cars', 'grocery:cars', 'parked cars', 'Alamo Square', 'emitters',
     'birds?', 'gulls?', 'smoke', 'spark', 'confetti', 'route-line', 'arrows', 'marker', 'SkyStar', 'cable-car(?!-track)', 'streetcar-cabin'].join('|'), 'i');
   const CAR_PICTURE = /(_lod\d|_mid)_(base|orm|normal)|paint_ao|far_base|driver|walker|crowd|humanoid/i, CAR_MATERIAL = /^(paint(\.\d+)?$|paint_(graphite|red)$|rubber|plastic|interior|fleet_glass|fascia|tyre|rim|light_headlight|light_tail)/; // (bridges, bollards and alarm boxes have paints of other names)

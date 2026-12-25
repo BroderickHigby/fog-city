@@ -1,13 +1,13 @@
 // Finds places for the people of the phone race: free, level sidewalk beside the course, from the packed street itself, so that
 // nobody walks through a tree, a lamp or a wall, on the road or into a side street. Writes looks/people.json. Run it after
-// each new street bake, before the last build:
+// each new street bake, before the last build. The course (phone-course.mjs) says how many there are, and where:
 //   node scripts/assets/phone-people-places.mjs STREET_DIR waterfront/phone-race/looks/people.json
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { NOW, courseFile, readCourse } from './phone-course.mjs';
 import { openStreet } from './phone-street-file.mjs';
 import { ferryBollards } from './phone-street-things.mjs';
-import { readPhoneRace, FILES } from '../../waterfront/phone-race/data/read.mjs';
 import { bends, createRails, openings } from '../../waterfront/phone-race/rails.mjs';
 import { crossings, curbShape } from '../../waterfront/phone-race/looks/road-shape.mjs';
 import { palmPlaces } from '../../waterfront/phone-race/looks/palm-shape.mjs';
@@ -69,8 +69,7 @@ export function surroundings(classes, near, posts) {
 
 /** The packed street in STREET_DIR as places to stand on: { data, race, around, at, trunks: [{ x, z, r }] of palms and trees }. at(metre, to the right) => { x, z, y, h, left, right }. */
 export async function raceSurroundings(dir) {
-  const base = new URL('../../waterfront/phone-race/data/', import.meta.url), [pack, ...rest] = FILES.map((name) => fs.readFileSync(new URL(name, base)));
-  const [boundary, street, race] = rest.map((b) => JSON.parse(b)), data = readPhoneRace({ pack: new Uint8Array(pack), boundary, street, race }), { points, step } = race;
+  const { race, data } = readCourse(), { points, step } = race;
   const near = (x, z, reach) => points.some(([a, b], i) => i % 4 === 0 && Math.hypot(a - x, b - z) < reach + step * 4);
   const at = (s, lat) => { const i = Math.max(0, Math.min(points.length - 2, Math.floor(s / step))), t = s / step - i, a = points[i], b = points[i + 1], h = a[3] + Math.atan2(Math.sin(b[3] - a[3]), Math.cos(b[3] - a[3])) * t; return { x: a[0] + (b[0] - a[0]) * t + Math.cos(h) * lat, z: a[1] + (b[1] - a[1]) * t + Math.sin(h) * lat, y: a[2] + (b[2] - a[2]) * t, h, left: a[4], right: a[5] }; };
 
@@ -78,7 +77,7 @@ export async function raceSurroundings(dir) {
   for (const cls of Object.keys(list.classes)) if (FLOOR.test(cls) || ROAD.test(cls) || SOLID.test(cls)) { const { streams, index } = load(cls); classes[cls] = { p: streams.p, index }; }
   // (what the game itself draws behind its curb stones: on the left of Bay Street that is the whole sidewalk)
   const { position: stones } = curbShape(data.curbs.segments); classes.curb = { p: stones, index: Array.from({ length: stones.length / 3 }, (_, i) => i) };
-  const things = thingPlaces(JSON.parse(fs.readFileSync(new URL('../../waterfront/phone-race/looks/things.json', import.meta.url)))), RADIUS = { bin: .42, bench: 1.05, lamp: .32, streetlamp: .25, mast: .25, post: .15, stake: .12, hydrant: .25, head: .3, arm: 0 };
+  const things = thingPlaces(JSON.parse(fs.readFileSync(courseFile('looks/things.json')))), RADIUS = { bin: .42, bench: 1.05, lamp: .32, streetlamp: .25, mast: .25, post: .15, stake: .12, hydrant: .25, head: .3, arm: 0 };
   const cross = crossings(race, data.curbs.segments, data.world.props);
   const trunks = [...palmPlaces(race, cross).map(({ x, z }) => ({ x, z, r: .5 })), ...list.trees.places.map((row) => ({ x: row[13], z: row[15], r: .32 }))];
   const posts = [...Object.entries(things).flatMap(([kind, all]) => all.map(({ x, z }) => ({ x, z, r: RADIUS[kind] ?? .3 }))), ...ferryBollards().map(([x, z]) => ({ x, z, r: .4 })), ...trunks];
@@ -91,13 +90,13 @@ const dice = (seed) => { let state = seed; return () => { state = (Math.imul(sta
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [dir, out] = process.argv.slice(2);
   if (!dir || !out) throw new Error('usage: phone-people-places.mjs STREET_DIR OUT.json');
-  const { data, race, around, at } = await raceSurroundings(dir), { points, step } = race;
+  const { data, race, around, at } = await raceSurroundings(dir), { points, step } = race, { crowd } = NOW;
 
   // --- strips of free sidewalk along the course: [side][lateral place] -> metre by metre, the height of the floor or null ---
   const LAST = Math.floor(race.length), START = race.start.s, FINISH = Math.round(race.finish.s), gaps = openings(data);
   const inGap = (s, side) => gaps[side < 0 ? 0 : 1].some(([a, b]) => s > a - 2.5 && s < b + 2.5);
   // (a car never leaves the rails of the course: everybody stands well behind them, also at the wide outside of a corner)
-  const { rows: parked } = JSON.parse(fs.readFileSync(new URL('../../waterfront/phone-race/looks/parked.json', import.meta.url))), rails = createRails(data, data.route, { parked }).sides;
+  const { rows: parked } = JSON.parse(fs.readFileSync(courseFile('looks/parked.json'))), rails = createRails(data, data.route, { parked }).sides;
   const behind = (side, x, z) => {
     const line = rails[side < 0 ? 0 : 1]; let best = Infinity, out = false;
     for (let i = 1; i < line.length; i++) { const a = line[i - 1], dx = line[i].x - a.x, dz = line[i].z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1))), ex = x - a.x - dx * t, ez = z - a.z - dz * t, d = Math.hypot(ex, ez); if (d < best) { best = d; out = (ez * dx - ex * dz) * side > 0; } }
@@ -172,7 +171,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   // The plaza's tents, tables and planters (plaza.json) stand where the photos have them: people go round them. Without that file, the
   // first time, phone-plaza-places.mjs sets them round the people.
-  const plazaFile = new URL('../../waterfront/phone-race/looks/plaza.json', import.meta.url), plaza = fs.existsSync(plazaFile) ? JSON.parse(fs.readFileSync(plazaFile)) : [], NEEDS = { tent: 2.1, cafe: 1.8, planter: 1, rail: 1.45, shelter: 2.6, bollard: .85 };
+  const plazaFile = courseFile('looks/plaza.json'), plaza = fs.existsSync(plazaFile) ? JSON.parse(fs.readFileSync(plazaFile)) : [], NEEDS = { tent: 2.1, cafe: 1.8, planter: 1, rail: 1.45, shelter: 2.6, bollard: .85 };
   const clearOfPlaza = ([kind, , , x, z, , x1, z1]) => plaza.every((it) => { const dx = kind === 'stand' ? 0 : x1 - x, dz = kind === 'stand' ? 0 : z1 - z, t = Math.max(0, Math.min(1, ((it[1] - x) * dx + (it[3] - z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x + dx * t - it[1], z + dz * t - it[3]) > (NEEDS[it[0]] ?? 1); });
   /** Try one place; whoever would stand in a tent or walk through it is taken back. */
   const attempt = (make, s) => { const [n, t, w] = [rows.length, taken.length, ways.length]; if (make(s) && rows.slice(n).every(clearOfPlaza)) return true; rows.length = n; taken.length = t; ways.length = w; return false; };
@@ -180,24 +179,21 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const some = (n, a, b, make) => { let made = 0; for (let i = 0; i < n; i++) for (let t = 0, wide = (b - a) / n; t < 14; t++) if (attempt(make, Math.round(a + (i + .5) * wide + (random() - .5) * wide * (1 + t * .25)))) { made++; break; } return made; };
   const report = {}, cheer = () => pick(['clap', 'clap', 'wave', 'idle']), either = () => pick([-1, 1]);
   // The start, the finish and the corners have people who came to see the race.
-  report.start = some(24, START - 6, START + 56, (s) => stand(s, 1, cheer()));
+  const one = (sides) => (sides.length > 1 ? pick(sides) : sides[0]);
+  report.start = some(24, START - 6, START + 56, (s) => stand(s, one(crowd.start), cheer()));
   report.finish = some(28, FINISH - 44, FINISH + 14, (s) => stand(s, either(), cheer()));
   report.corners = bends(data.route).filter((c) => c.a > START + 100 && c.b < FINISH - 100).map((c) => some(12, c.a - 34, c.b + 34, (s) => stand(s, either(), cheer())));
-  // Along the course: people on their way, and here and there somebody who stopped to look. The left side of The Embarcadero has the
-  // tracks of the streetcars, so all are on the right there. [from, to, walkers, runners, lookers, share on the right]
-  const PARTS = { ferry: [START + 56, 700, 30, 3, 12, 1], piers: [700, 1700, 26, 6, 9, 1], pier39: [1700, 2180, 34, 3, 13, 1], wharf: [2230, 2630, 18, 2, 8, .6], bay: [2660, 4440, 40, 3, 16, .5], marina: [4480, FINISH - 46, 11, 5, 6, .6], past: [FINISH + 16, LAST - 50, 6, 2, 2, .6] };
-  for (const [name, [from, to, walkers, runners, lookers, right]] of Object.entries(PARTS)) {
+  // Along the course: people on their way, and here and there somebody who stopped to look.
+  for (const [name, [from, to, walkers, runners, lookers, right]] of Object.entries(crowd.ways(START, FINISH, LAST))) {
     const side = () => (random() < right ? 1 : -1);
     report[name] = [some(lookers, from, to, (s) => stand(s, side(), pick(['idle', 'idle', 'wave', 'clap']))), some(runners, from, to - 46, (s) => walk(s, side(), 'run', 44)), some(walkers, from, to - 26, (s) => walk(s, side(), 'walk', 24))];
   }
-  // The walks between the Ferry Building and Pier 39 are up to 30 ft wide, and in the photos they are full: more people alone, couples and
-  // friends. They come last, so that everybody above keeps their place. [from, to, couples, friends, walkers]
-  const WIDE = { ferryWide: [START + 40, 700, 12, 6, 14], piersWide: [700, 1700, 20, 9, 24], pier39Wide: [1700, 2180, 8, 5, 8] };
-  for (const [name, [from, to, couples, talks, walkers]] of Object.entries(WIDE)) report[name] = [some(couples, from, to - 26, (s) => couple(s, 1, 24)), some(talks, from, to, (s) => friends(s, 1)), some(walkers, from, to - 26, (s) => walk(s, 1, 'walk', 24))];
-  // The last yards of both races, with their hands up: the way there ends at the arch on Marina Boulevard, the way back before the clock
-  // tower. They stand in groups of up to five on both sides, close to the road. (Left of Marina Boulevard is the other half of the road.)
+  // Where the walks are wide and full: more people alone, couples and friends. They come last, so that everybody above keeps their place.
+  for (const [name, [from, to, couples, talks, walkers]] of Object.entries(crowd.full(START))) report[name] = [some(couples, from, to - 26, (s) => couple(s, 1, 24)), some(talks, from, to, (s) => friends(s, 1)), some(walkers, from, to - 26, (s) => walk(s, 1, 'walk', 24))];
+  // The last yards of both races, with their hands up: the way there ends at the arch, the way back at `race.back`. They stand in groups
+  // of up to five, close to the road.
   const fan = () => pick(['cheer', 'cheer', 'fist']), group = (at, side) => some(5, at - 2.2, at + 2.2, (s) => stand(s, side, fan()));
-  report.fansThere = [-30, -20, -11, -3, 6].map((more) => group(FINISH + more, 1));
+  report.fansThere = crowd.arch.flatMap((side) => [-30, -20, -11, -3, 6].map((more) => group(FINISH + more, side)));
   report.fansBack = [-1, 1].map((side) => [30, 18, 7, -5, -17, -30].map((more) => group(race.back + more, side)));
   fs.writeFileSync(out, `{\n"description": "People beside the phone race, from scripts/assets/phone-people-places.mjs. stand: [kind, body, motion, x, z, y, heading, own moment]; walk and run: [kind, body, 0, x, z, y at the start, x, z at the end, own moment, how much higher the floor is along the way, in cm]",\n"rows": [\n${rows.map((row) => JSON.stringify(row)).join(',\n')}\n]\n}\n`);
   console.log(rows.length, 'people', JSON.stringify(report));

@@ -27,7 +27,16 @@ const furniture = (name) => `street-furniture/street-furniture-${name}`;
 /** Repeated things in their full form: the light form of each is there too. */
 const OUT_REPEATED = new Set(['waterfront-mast-frames', 'waterfront-mast-lenses', 'waterfront-lantern-frames', 'waterfront-lantern-lenses',
   ...['litter-bin', 'bench', 'news-rack-0', 'news-rack-1', 'bike-rack'].map(furniture)]);
-export const isTree = (name) => /sf:foliage\/sf:foliage:/.test(name);
+/**
+ * Which shape of a tree is it? { kind, lod, part }, or null for what is no tree. The race draws a tree from its own list: every place
+ * once, the shape by its distance. lod: '2' close by, '0' up to 80 m, '1' farther away, null for a shape that the race does not need.
+ * part: bark or leaves. every: a tree stands wherever any shape of its kind stood (the forest changes from one to the next as one drives by).
+ */
+export function treeOf(head, materials) {
+  if (/sf:foliage\/sf:foliage:/.test(head.name)) { const [, kind = null, lod = null, part] = head.name.match(/sf:foliage:([\d.]+):(\d):(\w+)$/) ?? []; return { kind, lod, part }; }
+  const [, kind, level] = head.name.match(/^Presidio trees\/Presidio tree (\w+\.\d) (level \d|card|level \d fill)$/) ?? [];
+  return kind ? { kind, lod: { 'level 1': '0', 'level 2': '1' }[level] ?? null, part: materials.get(head.mats[0])?.alphaTest ? 'leaves' : 'bark', every: true } : null;
+}
 
 /** What a material draws: road and ground of the city's map, houses, the far city, or one of the kit (kit, over: laid on something, decal, leaf, glass). */
 export function classOf(m) {
@@ -91,9 +100,9 @@ function placed(head, m, cls, shape, start, count, e, tint = [1, 1, 1]) {
   return { cls, mat: m.id, name: head.name, side: m.side, nt, pos, nor, uv, col, extra };
 }
 
-/** Every triangle near the course: { parts, trees: Map kind -> { lod: { bark, leaves } }, n: triangles }. */
+/** Every triangle near the course: { parts, trees: Map kind -> { lod: { bark, leaves } }, stands: Map kind -> the shapes whose places make its list, n: triangles }. */
 export function streetOf(capture, { reach = 150, say = () => {} } = {}) {
-  const parts = [], trees = new Map();
+  const parts = [], trees = new Map(), stands = new Map();
   // The far city stands in for tiles that are not loaded. Inside a finished tile it goes, as in the game.
   const finished = new Set(capture.shapes.map((h) => h.name.match(/(t-?\d+_-?\d+)\/buildings/)?.[1]).filter(Boolean)), isFinished = (x, z) => finished.has(`t${Math.floor(x / 500)}_${Math.floor(z / 500)}`);
   function outsideTiles(it) {
@@ -117,9 +126,11 @@ export function streetOf(capture, { reach = 150, say = () => {} } = {}) {
       for (const g of groups) { const a = Math.max(g.start, from), b = Math.min(g.start + (g.count ?? all), to); if (b > a) add(head, shape, g.materialIndex ?? 0, a, b - a, head.matrix); }
       continue;
     }
-    if (isTree(head.name)) {
-      const [, kind, lod, part] = head.name.match(/sf:foliage:([\d.]+):(\d):(\w+)$/) ?? [];
-      if (kind) { if (!trees.has(kind)) trees.set(kind, {}); (trees.get(kind)[lod] ??= {})[part] = head; }
+    const tree = treeOf(head, capture.materials);
+    if (tree) {
+      const { kind, lod, part, every } = tree;
+      if (kind && lod) { if (!trees.has(kind)) trees.set(kind, {}); (trees.get(kind)[lod] ??= {})[part] = head; }
+      if (every) { if (!stands.has(kind)) stands.set(kind, []); stands.get(kind).push(head); }
       continue;
     }
     const near = OUT_REPEATED.has(head.name) || /^Mesh#\d+$/.test(head.name) ? [] : (capture.places[head.id] ?? []).filter((it) => it.n < reach);
@@ -128,5 +139,5 @@ export function streetOf(capture, { reach = 150, say = () => {} } = {}) {
     if (left < triangles) say(head.name, triangles, 'triangles, now', left, 'x', near.length);
     for (const { m, c } of near) add(head, light, 0, 0, left * 3, m, c);
   }
-  return { parts, trees, n: parts.reduce((sum, it) => sum + it.nt, 0) };
+  return { parts, trees, stands, n: parts.reduce((sum, it) => sum + it.nt, 0) };
 }

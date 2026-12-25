@@ -16,7 +16,7 @@ const [from, to] = process.argv.slice(2);
 if (!from || !to) throw Error('usage: cut.mjs CAPTURE CUT');
 fs.mkdirSync(to, { recursive: true });
 const began = Date.now(), say = (...words) => console.log(((Date.now() - began) / 1000).toFixed(0).padStart(5), ...words);
-const capture = readCapture(from), { parts, trees, n } = streetOf(capture, { say });
+const capture = readCapture(from), { parts, trees, stands, n } = streetOf(capture, { say });
 say(n, 'triangles in', parts.length, 'parts');
 
 // A tree that nobody sees goes too. Its light form stands in here, each tree at its place.
@@ -24,7 +24,12 @@ const stand = [], forms = new Map();
 for (const [kind, lods] of trees) {
   const light = lods[1] ?? lods[0]; if (!light) continue;
   forms.set(kind, [light.bark, light.leaves].filter(Boolean).map((head) => shapeOf(capture, head)));
-  for (const it of capture.places[(light.bark ?? light.leaves).id] ?? []) if (it.n < TREES) stand.push({ kind, m: it.m, c: it.c, n: it.n });
+  const every = stands.get(kind), there = new Set();
+  for (const { id } of every ?? [light.bark ?? light.leaves]) for (const it of capture.places[id] ?? []) {
+    const place = `${it.m[12].toFixed(1)},${it.m[14].toFixed(1)}`;
+    if (it.n >= TREES || (every && there.has(place))) continue;
+    there.add(place); stand.push({ kind, m: it.m, c: it.c, n: it.n });
+  }
 }
 const cornersOf = (shape) => shape.index?.length ?? shape.a.position.count, ofTrees = stand.reduce((sum, tree) => sum + forms.get(tree.kind).reduce((all, shape) => all + cornersOf(shape) / 3, 0), 0);
 say(stand.length, 'trees with', ofTrees, 'triangles');

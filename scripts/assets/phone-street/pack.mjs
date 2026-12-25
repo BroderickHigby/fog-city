@@ -6,7 +6,7 @@
 // Writes STREET/street-list.json (what is where), street-shapes.bin and street-pictures.bin. waterfront/phone-race/street.js reads them.
 // The race street itself has a road of its own (looks/road.js), and new pieces stand in for some houses and things (looks/): the city's stay out.
 import fs from 'node:fs';
-import { readCapture, shapeOf, WALL_STREAMS } from './capture-read.mjs';
+import { readCapture, shapeOf, treeOf, WALL_STREAMS } from './capture-read.mjs';
 import { NOW } from '../phone-course.mjs';
 import { COURSE, fromCourse, RACE } from './course.mjs';
 import { offTheRoad } from './off-the-road.mjs';
@@ -34,6 +34,7 @@ for (let t = 0; t < n; t++) {
   if (/^(building|kit|glass|over|far|leaf)$/.test(cls) && [0, 3, 6].every((k) => replaced(pos[9 * t + k], pos[9 * t + k + 1], pos[9 * t + k + 2], cls === 'kit' ? 'solid' : cls))) gone[t] = 1;
 }
 say(count(), 'of them have a new piece in their place');
+if (NOW.out) { const before = count(); for (let t = 0; t < n; t++) if (NOW.out.test(partAt(t).name)) gone[t] = 1; say(count() - before, 'stay out by their name'); }
 // The city's road, paint and patches between the curbs go. What reaches in from outside lies below the new road.
 const nearCourse = finder(COURSE), EDGE = .12, INSIDE = .3;
 /** How far a place lies inside the curbs (metres, below 0 outside), or null beyond the ends of the course. */
@@ -82,8 +83,8 @@ function areaOf(t) {
 }
 for (let t = 0; t < n; t++) if (!gone[t] && KIT.has(partAt(t).cls) && partAt(t).uv) { const m = materialAt(t); if (m.maps.map || m.maps.normalMap) show(m, areaOf(t) / Math.max(8, fromCourse(pos[9 * t], pos[9 * t + 2])) ** 2 * 64); }
 const kinds = new Set(standing.map((tree) => tree.kind)), treeShapes = capture.shapes.flatMap((head) => {
-  const [, kind, lod, part] = head.name.match(/sf:foliage\/sf:foliage:([\d.]+):(\d):(bark|leaves)$/) ?? [];
-  return kinds.has(kind) ? [{ head, kind, lod, part, m: capture.materials.get(head.mats[0]) }] : [];
+  const { kind, lod, part } = treeOf(head, capture.materials) ?? {};
+  return lod && kinds.has(kind) ? [{ head, kind, lod, part, m: capture.materials.get(head.mats[0]) }] : [];
 });
 for (const { m } of treeShapes) show(m, 500);
 const pictures = packPictures(capture, shows, [...new Set([...seen.parts.map((it) => it.mat), ...treeShapes.map(({ m }) => m.id)])].map((id) => capture.materials.get(id)), `${to}/layers`);

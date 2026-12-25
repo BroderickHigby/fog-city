@@ -21,10 +21,10 @@ const READ_M = 60, STEP_M = .24;                               // farther from t
 /** What the sign says: no "ST", and nothing about ramps and stairs, which are in the survey's names. */
 export const words = (name) => name.replace(/ (RA|VA)( .*)?$/, '').replace(/ ST$/, '');
 
-/** The names that get a place in the picture, the nearest first; the last place is the plain green one. signs: [{ name, away }]. */
+/** The names that get a place in the picture, the nearest first; the last place is the plain green one. signs: [{ name, away }]. (The survey calls a lane without a name "UNNAMED 64": no name for a sign.) */
 export function placesFor(signs) {
   const near = new Map();
-  for (const { name, away } of signs) if (name && away < READ_M) near.set(words(name), Math.min(away, near.get(words(name)) ?? Infinity));
+  for (const { name, away } of signs) if (name && !/^UNNAMED/.test(name) && away < READ_M) near.set(words(name), Math.min(away, near.get(words(name)) ?? Infinity));
   const inFort = (name) => +/^FORT MASON /.test(name); // (the lanes behind the fort's wall go last)
   return [...near].sort((a, b) => inFort(a[0]) - inFort(b[0]) || a[1] - b[1]).slice(0, COLUMNS * ROWS - 1).map(([name]) => name);
 }
