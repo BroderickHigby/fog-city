@@ -1,35 +1,47 @@
 // Distance from a point to the nearest road edge, from the SF road graph (public/tiles/sf/roads.json:
 // edges with polyline `points` [[x, z], ...] and `widthM`). A uniform grid of segment ids keeps a
-// query to a few dozen segments. Used only to fade the wet-pavement pass off the road network.
+// query to a few dozen segments. The wet-pavement pass fades off the road network with it, and the tires' ground
+// (landscape/driving-surface.mjs) gives a street precedence over a lawn.
 
 const CELL_M = 48;
+
+const key = (i, j) => i * 73856093 ^ j * 19349663;
+// The streets' pieces, kept for each road graph: the tires' ground and the wet pavement both ask for them at the start.
+const kept = new WeakMap();
+function segmentsOf(edges) {
+  let all = kept.get(edges);
+  if (all) return all;
+  all = { ax: [], az: [], bx: [], bz: [], half: [] };
+  for (const edge of edges) {
+    const pts = edge?.points;
+    if (!Array.isArray(pts)) continue;
+    const h = Math.max(1.5, (Number(edge.widthM) || 7) / 2);
+    for (let k = 1; k < pts.length; k++) {
+      const x0 = pts[k - 1][0], z0 = pts[k - 1][1], x1 = pts[k][0], z1 = pts[k][1];
+      if (!Number.isFinite(x0) || !Number.isFinite(z0) || !Number.isFinite(x1) || !Number.isFinite(z1)) continue;
+      all.ax.push(x0); all.az.push(z0); all.bx.push(x1); all.bz.push(z1); all.half.push(h);
+    }
+  }
+  kept.set(edges, all);
+  return all;
+}
 
 /**
  * Build an index over `roads.edges`. Returns distance(x, z): metres from (x, z) to the nearest
  * road edge (0 on a carriageway), or Infinity beyond `reach` metres of every road.
  */
 export function roadDistance(roads, reach = 40) {
-  const edges = Array.isArray(roads?.edges) ? roads.edges : [];
-  const ax = [], az = [], bx = [], bz = [], half = [];
+  const { ax, az, bx, bz, half } = segmentsOf(Array.isArray(roads?.edges) ? roads.edges : []);
   const grid = new Map();
-  const key = (i, j) => i * 73856093 ^ j * 19349663;
-  for (const edge of edges) {
-    const pts = edge?.points;
-    if (!Array.isArray(pts)) continue;
-    const h = Math.max(1.5, (Number(edge.widthM) || 7) / 2);
-    for (let k = 1; k < pts.length; k++) {
-      const [x0, z0] = pts[k - 1], [x1, z1] = pts[k];
-      if (![x0, z0, x1, z1].every(Number.isFinite)) continue;
-      const id = ax.length;
-      ax.push(x0); az.push(z0); bx.push(x1); bz.push(z1); half.push(h);
-      const pad = h + reach;
-      for (let i = Math.floor((Math.min(x0, x1) - pad) / CELL_M); i <= Math.floor((Math.max(x0, x1) + pad) / CELL_M); i++) {
-        for (let j = Math.floor((Math.min(z0, z1) - pad) / CELL_M); j <= Math.floor((Math.max(z0, z1) + pad) / CELL_M); j++) {
-          const c = key(i, j);
-          let list = grid.get(c);
-          if (!list) grid.set(c, list = []);
-          list.push(id);
-        }
+  for (let id = 0; id < ax.length; id++) {
+    const pad = half[id] + reach;
+    const i1 = Math.floor((Math.max(ax[id], bx[id]) + pad) / CELL_M);
+    const j0 = Math.floor((Math.min(az[id], bz[id]) - pad) / CELL_M), j1 = Math.floor((Math.max(az[id], bz[id]) + pad) / CELL_M);
+    for (let i = Math.floor((Math.min(ax[id], bx[id]) - pad) / CELL_M); i <= i1; i++) {
+      for (let j = j0; j <= j1; j++) {
+        const c = key(i, j), list = grid.get(c);
+        if (list) list.push(id);
+        else grid.set(c, [id]);
       }
     }
   }

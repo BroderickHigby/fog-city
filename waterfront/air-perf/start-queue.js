@@ -24,6 +24,8 @@
 // A queued part whose code is late does not hold up the others; one whose code fails to load is dropped.
 //   await queue.code({ name: [[x, z], () => import('./part/index.js')] });
 //   queue.later(name, [x, z], (part) => part.create(...), assign, afterLate);
+// The game's own long work goes the same way, before every waiting part: the rest of the city (main.js upgradeWorld).
+//   await queue.job(name, steps);  // steps: a generator (steps.mjs); resolves with its result
 // Off (everything built at once, as before) with ?deferStart=0, ?trailer=, ?quality=cinema, a review
 // camera (?sight, ?photo, ?reviewCamera, ?buildingId) and ?fly=1 (governed by main.js's `enabled`);
 // ?deferStart=1 keeps it on with a review camera (for pictures of what the queue builds).
@@ -54,19 +56,31 @@ export const GAP_FRAMES = 2;
 /** While the player drives or walks, a queued part is built only once the camera is this near it
  *  (on the menu and in fly mode, where the view is wide, they are built one after another). */
 export const DRIVE_NEAR_M = 2200;
+/** A district this near is what the player sees when the game puts them there (metres to its middle). */
+export const HERE_M = 1000;
 /** Time a part in steps may take after one frame: in play, on the menu, and while the game waits for the city. */
 export const STEP_MS = 4, MENU_STEP_MS = 12, SETTLE_STEP_MS = 40;
+/** The rest of the city is 5 to 10 s of work on a slow computer. One that draws a picture in seconds (a computer without
+ *  a graphics chip, the release check) gave it 64 ms a picture, and the city was not in after 4 minutes (2026-12-25).
+ *  So the game's own jobs may take more of a frame that takes over SLOW_FRAME_MS to draw, up to half of the time at SLOWEST_FRAME_MS. */
+export const SLOW_FRAME_MS = 250, SLOWEST_FRAME_MS = 600, SLOW_SHARE = 0.5;
+export function jobBudget(small, drawMs = 0) {
+  const share = SLOW_SHARE * Math.min(1, (drawMs - SLOW_FRAME_MS) / (SLOWEST_FRAME_MS - SLOW_FRAME_MS));
+  return Math.max(small, drawMs * share);
+}
 
 /** A step longer than this is named in info().slow: it needs another yield. */
 export const SLOW_STEP_MS = 8;
 
 export function createStartQueue({ at, enabled = true, now = () => performance.now() } = {}) {
   const queue = [];
-  const stats = { enabled, atStart: 0, deferred: 0, built: 0, failed: 0, buildMs: 0, longestMs: 0, order: [], steps: 0, slow: [] };
+  const stats = { enabled, atStart: 0, deferred: 0, built: 0, failed: 0, buildMs: 0, longestMs: 0, order: [], steps: 0, slow: [], jobs: [] };
   let starting = true, gap = 0, busy = false, fetched = false;
   const near = (site) => !site || !at || Math.hypot(site[0] - at.x, site[1] - at.z) < NEAR_M;
   /** name -> { load, promise, mod } for parts whose code loads on demand. */
   const codes = new Map();
+  /** The game's own work in steps, first come first served, before the queued parts. */
+  const jobs = [];
   function fetchCode(entry) {
     entry.promise ??= Promise.resolve().then(entry.load).then((mod) => { entry.mod = mod; return mod; }, (error) => { entry.failed = error ?? true; throw error; });
     return entry.promise;
@@ -82,11 +96,12 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
     } catch (error) { stats.failed++; console.warn(`[start-queue] ${job.name}`, error); return; }
     finish(job, result, now() - t0, late);
   }
-  /** Steps of the running part until this frame's time is up (one at least). */
+  /** Steps of the running part (or job) until this frame's time is up (one at least). */
   let running = null, menu = true;
   function work() {
     const { job, steps } = running, t0 = now();
-    const budget = phase.settling ? SETTLE_STEP_MS * (phase.scale ?? 1) : (menu ? MENU_STEP_MS : STEP_MS) * (phase.stretch ?? 1);
+    const small = phase.settling ? SETTLE_STEP_MS * (phase.scale ?? 1) : (menu ? MENU_STEP_MS : STEP_MS) * (phase.stretch ?? 1);
+    const budget = phase.whole ? Infinity : job.resolve ? jobBudget(small, phase.drawMs) : small;
     let r = null, t = t0;
     try {
       do {
@@ -96,12 +111,18 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
         if (end - t > SLOW_STEP_MS && stats.slow.length < 60) stats.slow.push([job.name, running.n, Math.round(end - t)]);
         t = end;
       } while (!r.done && t - t0 < budget);
-    } catch (error) { running = null; stats.failed++; console.warn(`[start-queue] ${job.name}`, error); return; }
+    } catch (error) {
+      running = null;
+      if (job.reject) { job.reject(error); return; }
+      stats.failed++; console.warn(`[start-queue] ${job.name}`, error);
+      return;
+    }
     running.ms += t - t0;
     phase.spend?.(t - t0);
     if (!r.done) return;
     const { ms } = running;
     running = null;
+    if (job.resolve) { stats.jobs.push([job.name, Math.round(ms)]); job.resolve(r.value); return; }
     finish(job, r.value, ms, true, true);
   }
   function finish(job, result, ms, late, spent = false) {
@@ -117,6 +138,7 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
   function next() {
     busy = false;
     if (running) { work(); return; }
+    if (jobs.length) { const job = jobs.shift(); running = { job, steps: job.steps, ms: 0, n: 0 }; work(); return; }
     // The nearest part whose code is here. A part whose code is still on the way keeps its place and
     // does not hold up the parts behind it (a slow or hanging file); it is built in a later task, after
     // the module has arrived. A part whose code did not load is dropped: the game goes on without it.
@@ -158,14 +180,20 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
       stats.deferred++;
       queue.push(job);
     },
+    /** Work of the game itself, a few milliseconds after each frame (a generator). The promise has its result, or its error.
+     *  (no frames, no work: in a hidden tab it waits, as the game does) */
+    job(name, steps) {
+      return new Promise((resolve, reject) => jobs.push({ name, steps, resolve, reject }));
+    },
     started() { starting = false; },
-    pump(position, wide = true) {
+    /** `parts` false: only the game's own jobs (the queued parts stand on the whole city, which is not in yet). */
+    pump(position, wide = true, parts = true) {
       // (after the first frame: fetch the queued parts' code, so a part does not wait for it at its turn)
-      if (!starting && !fetched) { fetched = true; for (const code of codes.values()) fetchCode(code).catch(() => {}); }
+      if (!starting && !fetched && parts) { fetched = true; for (const code of codes.values()) fetchCode(code).catch(() => {}); }
       if (busy || starting) return;
       menu = wide;
-      if (running) { busy = true; post(); return; }
-      if (!queue.length) return;
+      if (running || jobs.length) { busy = true; post(); return; }
+      if (!queue.length || !parts) return;
       // (air-perf 4: no gap while the game waits for the city; slow frames: none either when a frame is already several parts long)
       if (++gap <= GAP_FRAMES && !phase.settling && !((phase.stretch ?? 1) >= 4)) return;
       if (!wide && position && !queue.some((j) => !j.site || Math.hypot(j.site[0] - position.x, j.site[1] - position.z) < DRIVE_NEAR_M)) return;
@@ -174,10 +202,12 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
       reach = !wide && position ? DRIVE_NEAR_M : Infinity;
       post();
     },
-    pending() { return queue.length + (running ? 1 : busy ? 1 : 0); },
-    /** Parts still to build that a drive from `at` builds (within DRIVE_NEAR_M, or with no site), and one now building. */
-    pendingNear(at) { return queue.filter((j) => !j.site || Math.hypot(j.site[0] - at.x, j.site[1] - at.z) < DRIVE_NEAR_M).length + (running || busy ? 1 : 0); },
-    info() { return { ...stats, pending: queue.length + (running ? 1 : 0), running: running?.job.name ?? null, order: stats.order.slice() }; },
+    pending() { return queue.length + jobs.length + (running ? 1 : busy ? 1 : 0); },
+    /** Parts still to build that a drive from `at` builds (within DRIVE_NEAR_M, or with no site), and one now building (or a job). */
+    pendingNear(at) { return queue.filter((j) => !j.site || Math.hypot(j.site[0] - at.x, j.site[1] - at.z) < DRIVE_NEAR_M).length + jobs.length + (running || busy ? 1 : 0); },
+    /** Is a part that stands round `at` (within HERE_M) still to build? The loading picture waits for it (main.js). */
+    pendingHere(at) { return [...queue, ...(running ? [running.job] : [])].some((j) => j.site && Math.hypot(j.site[0] - at.x, j.site[1] - at.z) < HERE_M); },
+    info() { return { ...stats, pending: queue.length + jobs.length + (running ? 1 : 0), running: running?.job.name ?? null, order: stats.order.slice(), jobs: stats.jobs.slice() }; },
   };
 }
 

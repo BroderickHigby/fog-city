@@ -12,6 +12,7 @@ import { HumanFeet } from '../../src/render/human-feet.ts';
 import { HAIR_ALPHA_CUT } from '../../src/render/player-body.ts';
 import { discoLook, discoWardrobe } from '../promenade/disco.mjs';
 import { headphoneMount, pressHair } from './headphones.js';
+import { createStandIns } from '../air-perf/hand-over.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 
 export const NEAR_MAX = 10;
@@ -28,7 +29,7 @@ export function parkPrint(m) {
 }
 
 export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false } = {}) {
-  const wardrobe = discoWardrobe(), dancers = discoWardrobe();
+  const wardrobe = discoWardrobe(), dancers = discoWardrobe(), standsIn = createStandIns();
   const loader = createGltfLoader();
   const templates = new Map(); // url -> { state, gltf, height }
   const pool = [];
@@ -205,6 +206,11 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
       if (!b) { b = makeBody(url, print, phones); pool.push(b); }
       b.member = e.m; b.used = true; b.seen = clock;
       return pose(b, e, j);
+    },
+    /** Must the instanced figure be drawn as well? The programs and pictures of its new body are not ready then. */
+    coming(member) {
+      const b = pool.find((p) => p.used && p.member === member);
+      return b !== undefined && standsIn(b.anchor);
     },
     headphones(member, out) {
       const b = pool.find(p => p.used && p.member === member);

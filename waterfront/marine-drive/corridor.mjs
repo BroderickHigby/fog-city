@@ -42,14 +42,17 @@ export function pointAt(points, cum, s) {
  * +z south) the left side is (dz, -dx): travelling west (-1, 0), left is (0, 1), south.
  */
 export function project(points, cum, x, z) {
-  let best = null;
-  for (let i = 1; i < points.length; i++) {
-    const [ax, az] = points[i - 1], [bx, bz] = points[i], dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
-    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
-    const px = ax + t * dx, pz = az + t * dz, dist = Math.hypot(x - px, z - pz);
-    if (!best || dist < best.dist - 1e-9) best = { i, t, px, pz, dist };
+  // (some 100,000 questions before the first picture: no object per segment, and Math.hypot only for a
+  // segment whose squared distance is not clearly past the nearest one's)
+  let i = 0, t = 0, best = Infinity, limit = Infinity;
+  for (let k = 1; k < points.length; k++) {
+    const a = points[k - 1], b = points[k], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz;
+    const u = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2));
+    const ex = x - (a[0] + u * dx), ez = z - (a[1] + u * dz);
+    if (ex * ex + ez * ez > limit) continue;
+    const dist = Math.hypot(ex, ez);
+    if (i === 0 || dist < best - 1e-9) { i = k; t = u; best = dist; limit = dist * dist * (1 + 1e-9); }
   }
-  const { i, t } = best;
   const [ax, az] = points[i - 1], [bx, bz] = points[i], l = Math.hypot(bx - ax, bz - az);
   const ux = (bx - ax) / l, uz = (bz - az) / l;
   const along = (x - ax) * ux + (z - az) * uz;
@@ -58,8 +61,8 @@ export function project(points, cum, x, z) {
   if (i === points.length - 1 && along > l) beyond = along - l;
   // Signed offset: positive on the left of travel, (uz, -ux).
   const side = (x - ax) * uz + (z - az) * -ux;
-  const d = beyond > 0 ? side : (side >= 0 ? 1 : -1) * best.dist;
-  return { s: cum[i - 1] + t * l, d, dist: best.dist, beyond };
+  const d = beyond > 0 ? side : (side >= 0 ? 1 : -1) * best;
+  return { s: cum[i - 1] + t * l, d, dist: best, beyond };
 }
 
 export const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };

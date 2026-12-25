@@ -48,21 +48,26 @@ function connect(adjacency, start, end) {
   return steps;
 }
 
+const OFF_STREET = new Set(['stairs', 'path', 'freeway', 'ramp']);
+function inBounds(points, [minX, maxX, minZ, maxZ]) {
+  for (const p of points) if (p[0] > minX && p[0] < maxX && p[1] > minZ && p[1] < maxZ) return true;
+  return false;
+}
 export function buildItinerary(roads, waypoints = stops, bounds = [-6200,450,-1750,420]) {
+  // (every race course asks for this graph of all streets before the first picture: plain loops)
   const adjacency = new Map();
-  const [minX,maxX,minZ,maxZ]=bounds;
   for (const edge of roads.edges) {
-    if (!edge.name || ['stairs', 'path', 'freeway', 'ramp'].includes(edge.kind)) continue;
-    if (!edge.points.some(([x, z]) => x > minX && x < maxX && z > minZ && z < maxZ)) continue;
-    const points = edge.points,
-      length = points
-        .slice(1)
-        .reduce((s, p, i) => s + Math.hypot(p[0] - points[i][0], p[1] - points[i][1]), 0);
+    if (!edge.name || OFF_STREET.has(edge.kind)) continue;
+    const points = edge.points;
+    if (!inBounds(points, bounds)) continue;
+    let length = 0;
+    for (let i = 1; i < points.length; i++) length += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
     if (length < 1) continue;
     const cost = length * (preferred.has(edge.name) ? 1 : 2.6);
     const add = (from, to, reverse) => {
-      if (!adjacency.has(from)) adjacency.set(from, []);
-      adjacency.get(from).push({ edge, to, reverse, cost });
+      const steps = adjacency.get(from);
+      if (steps) steps.push({ edge, to, reverse, cost });
+      else adjacency.set(from, [{ edge, to, reverse, cost }]);
     };
     add(edge.a, edge.b, false);
     if (!edge.oneway) add(edge.b, edge.a, true);
@@ -141,7 +146,8 @@ export function makeRoute(itinerary) {
     };
   }
   function street(s) {
-    return streets.findLast((e) => s >= e.s) ?? streets[0];
+    for (let i = streets.length - 1; i > 0; i--) if (s >= streets[i].s) return streets[i];
+    return streets[0];
   }
   function lane(s) {
     const e = street(s),
@@ -158,6 +164,8 @@ export function makeRoute(itinerary) {
     streets,
     districts: itinerary.districts,
     at,
+    /** The centre line itself at metre s: { x, z, tx, tz }. `at` is this point moved sideways by its offset. */
+    point: (s) => pathPoint(path, s),
     street,
     lane,
     nearest: (x, z) => projectOnPath(path, x, z),
