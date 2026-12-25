@@ -1,6 +1,6 @@
-// What the small race remembers between two races: the best time of each piece and way, and how hard the rivals drive. A win makes the next race
-// a little harder, a place in the last half (of six cars the last three) makes it easier, and so do three races without a win.
-// (Without that a test driver came 2nd or 3rd ten times in a row.) It stays on the device.
+// What the small race remembers between two races: the best time of each piece and way, and how hard the rivals drive. A win makes the next
+// race harder, a place in the last half (of six cars the last three) makes it easier, and so do three races without a win: in the one after
+// them the rivals have a bad day, and it can be won. (Without that a test driver came 2nd or 3rd ten times in a row.) It stays on the device.
 //
 //   const results = createResults(localStorage, 'piers');
 //   race.pace = results.pace;  hud.finish(place, seconds, results.finish(place, seconds, cars));

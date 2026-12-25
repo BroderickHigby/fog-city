@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { RULES } from './race.mjs';
-import { createResults, LEVELS, paceAt, pushAt } from './results.mjs';
+import { createResults, edgeAt, hardAt, LEVELS, paceAt, pushAt } from './results.mjs';
 
 const memory = (start = {}) => { const kept = new Map(Object.entries(start)); return { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), kept }; };
 
@@ -39,14 +39,19 @@ test('each piece of the street has best times of its own, and all have one level
 
 test('a win makes the rivals faster, a last place slower, within limits', () => {
   const it = createResults(memory());
-  assert.equal(it.pace, paceAt(LEVELS.first)); assert.equal(it.push, RULES.push, 'the first race has the usual share');
+  assert.deepEqual([it.pace, it.push, it.edge, it.hard], [paceAt, pushAt, edgeAt, hardAt].map((of) => of(LEVELS.first)));
   it.finish(1, 130); assert.equal(it.level, LEVELS.first + 1);
   it.finish(3, 130); assert.equal(it.level, LEVELS.first + 1);
   for (let i = 0; i < 12; i++) it.finish(6, 170);
-  assert.equal(it.pace, paceAt(0)); assert.equal(it.push, LEVELS.calm);
+  assert.equal(it.pace, paceAt(0)); assert.equal(it.push, pushAt(0)); assert.ok(it.push >= LEVELS.calm);
   for (let i = 0; i < 12; i++) it.finish(1, 120);
   assert.equal(it.pace, paceAt(LEVELS.most));
   assert.ok(it.pace > 1.04 && it.pace < 1.1, 'at the top they are a little quicker than the player\'s own car'); assert.ok(it.push > 1 && it.push === pushAt(LEVELS.most));
+  // (each win makes the next race harder in all four things)
+  for (let level = 0; level < LEVELS.most; level++) for (const of of [paceAt, edgeAt]) assert.ok(of(level + 1) > of(level), `${of.name} ${level}`);
+  for (let level = 0; level < LEVELS.most; level++) for (const of of [pushAt, hardAt]) assert.ok(of(level + 1) >= of(level), `${of.name} ${level}`);
+  assert.ok(hardAt(LEVELS.most) > hardAt(0) + .5 && pushAt(LEVELS.most) > pushAt(0) + .5);
+  assert.deepEqual([createResults().pace, createResults().push, createResults().hard, createResults().edge], [RULES.pace, RULES.push, RULES.hard, 0], 'a race that is not remembered');
 });
 
 test('the last half of the field makes the next race easier', () => {
@@ -60,6 +65,9 @@ test('three races without a win make the next one easier, over a restart of the 
   assert.deepEqual(levels([1, 2, 3]), [1, 1, 1]);
   assert.deepEqual(levels([2, 2, 2, 2]), [0, 0, 0, -1], 'the third one, and three more');
   assert.deepEqual(levels([2, 2, 1, 2, 2, 3]), [-1, -1, 0, 0, 0, -1], 'a win begins the count again');
+  // (and in the race after them the rivals have a bad day; it is over with the next win)
+  const it = createResults(memory()), edges = [2, 2, 2, 1, 2].map((p) => { it.finish(p, 140); return it.edge; }), usual = edgeAt(LEVELS.first);
+  assert.ok(edges[0] === usual && edges[1] === usual && edges[2] < usual - 1 && edges[3] >= usual && edges[4] >= usual, edges.join(' '));
 });
 
 test('broken or missing storage never stops the game; a test race is not remembered', () => {

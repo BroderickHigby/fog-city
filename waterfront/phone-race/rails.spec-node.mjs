@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { FILES, readPhoneRace } from './data/read.mjs';
-import { courseOf, createPhoneRace, DT, HZ } from './race.mjs';
+import { courseOf, createPhoneRace, DT, HZ, RULES } from './race.mjs';
 import { RAIL, bends, besideRows, createRails, openings, railedWorld } from './rails.mjs';
 import { makeCar } from '../../src/sim/car.ts';
 import { circleBlocked, meshGroundHeight } from '../../src/sim/world.ts';
@@ -70,7 +70,8 @@ test('a driver who never brakes gets round every corner', () => {
     still = race.phase === 'race' && race.seconds > 5 && race.car.speed < 4 ? still + 1 : 0; longest = Math.max(longest, still);
   }
   assert.equal(race.phase, 'done');
-  assert.ok(race.seconds < 175 && longest < 2 * HZ && backs === 0, `${race.seconds.toFixed(0)} s, ${(longest * DT).toFixed(1)} s still, ${backs} times put back`);
+  // (a crash at 100 mph costs him: he rolls over, stands up after RULES.roll and needs a moment to be on his way)
+  assert.ok(race.seconds < 175 && longest < (RULES.roll + .6) * HZ && backs === 0, `${race.seconds.toFixed(0)} s, ${(longest * DT).toFixed(1)} s still, ${backs} times put back`);
 });
 
 test('race barriers close the cross streets, stand round the outside of the corners, and show the rail where it leaves the curb', () => {

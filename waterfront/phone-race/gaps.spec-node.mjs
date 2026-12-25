@@ -15,7 +15,7 @@ test('the timetable runs at full speed on a straight and slowly round a corner, 
     for (let s = 5; s < route.length; s += 5) assert.ok(time(s) > time(s - 5), `metre ${s}`);
     assert.ok(Math.abs(straight - 100 / TIMETABLE.top) < .05, `100 m of the Embarcadero: ${straight.toFixed(2)} s`);
     assert.ok(corner > 1.6 * straight, `100 m round the first sharp corner: ${corner.toFixed(2)} s`);
-    assert.ok(took(start, finish) > 105 && took(start, finish) < 125, `the whole race: ${took(start, finish).toFixed(1)} s`);
+    const mean = (finish - start) / took(start, finish); assert.ok(mean > 42 && mean < 49, `the whole race: ${took(start, finish).toFixed(1)} s, ${mean.toFixed(1)} m/s`);
   }
 });
 

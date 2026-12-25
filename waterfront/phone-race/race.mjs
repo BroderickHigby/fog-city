@@ -157,7 +157,7 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
   const ways = [there, courseOf(data, { back: true, line })].map((course, i) => ({ course, back: i === 1, clear: i ? 1.8 : -1.8, route: besideRows(course.route, i ? turnedRows(parked, length) : parked), slots: big ? lanesGrid(course, cars, F) : openGrid(course, cars), time: createTimetable(course.route) }));
   let way = ways[0], { course, route } = way, { finish, gates } = course;
   const aim = (s) => route.lane(s) + (route.street(s).oneway ? way.clear : -2.4);
-  let phase, tick, car, was, springs, wasSprings, rc, you, help, off, rough, held, day, rivals, wants, ranks, at, speeds, grace, events, place, form, round = seed;
+  let phase, tick, car, was, springs, wasSprings, touch = null, rc, you, help, off, rough, held, day, rivals, wants, ranks, at, speeds, grace, events, place, form, round = seed;
 
   /** Everyone on the grid. `back`: at the other end of the street, for the way back. */
   function grid(next = round, back = false) {
@@ -227,6 +227,11 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     if (kind === 'tail') return { ...c, speed: c.speed + K.tail.on, yawRate: (c.yawRate ?? 0) + side * K.tail.turn, grip: Math.min(c.grip ?? 1, K.tail.grip) };
     return { ...c, lateral: (c.lateral ?? 0) - side * K.aside, yawRate: (c.yawRate ?? 0) - side * K.turn, grip: Math.min(c.grip ?? 1, K.grip) };
   }
+  /** A later touch in the same fight is no new slam. (Between him and the rail the player's car was thrown across the street at 17 mph.) */
+  function eased(now, old) {
+    const K = RULES.knock, near = (value, was, most) => was + Math.max(-most, Math.min(most, value - was));
+    return { ...now, lateral: near(now.lateral ?? 0, old.lateral ?? 0, K.aside), yawRate: near(now.yawRate ?? 0, old.yawRate ?? 0, K.turn) };
+  }
   /** The rival after his slam: his car springs back from the player's. */
   function bounced(it) {
     const c = it.d.car, side = Math.sign((c.x - car.x) * Math.cos(car.heading) + (c.z - car.z) * Math.sin(car.heading)) || 1;
@@ -239,8 +244,10 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     // (a wall that he really drove into: the outside of a corner, or his nose points at it)
     const off = wrap(before.heading - h0), between = bend && off * turn > 0 && Math.abs(off) < Math.abs(turn);
     if ((bend && d * turn < 0) || !(between || Math.min(...[h0, h, h1].map((a) => Math.abs(wrap(before.heading - a)))) < (bend ? F.nose : F.nose / 2))) return c;
-    const over = -Math.sign(d) * Math.min(F.over, Math.abs(d)), to = wrap((bend ? h1 : h) - before.heading);
-    return { ...c, x: c.x + Math.cos(h) * over, z: c.z + Math.sin(h) * over, heading: before.heading + Math.max(-F.turn, Math.min(F.turn, to)), speed: before.speed * (1 - F.drop), lateral: 0, yawRate: 0 };
+    const over = -Math.sign(d) * Math.min(F.over, Math.abs(d)), to = wrap((bend ? h1 : h) - before.heading), along = wrap(c.heading - before.heading);
+    // (where the wall itself turned the car, it is on its way already: turned back to the street it dug into the same corner for four seconds)
+    const turned = Math.abs(along) > .01 ? along : Math.max(-F.turn, Math.min(F.turn, to));
+    return { ...c, x: c.x + Math.cos(h) * over, z: c.z + Math.sin(h) * over, heading: before.heading + turned, speed: before.speed * (1 - F.drop), lateral: 0, yawRate: 0 };
   }
   /** What a crash leaves of a car's speed. */
   const wrecked = (c) => ({ ...c, speed: c.speed * RULES.crash.keep, lateral: (c.lateral ?? 0) * RULES.crash.keep });
@@ -309,6 +316,7 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     const before = car, next = stepCarBody({ world, car, input: { throttle: input.throttle, brake: input.brake, steer: input.steer, actions: 0 }, obstacles, contacts, suspension: springs,
       limits: carLimits(car, springs, PAVED.wheels, 0, { manual: true, tune: stepped.tune }), roadFeel: PAVED, tireHeight: curb, dt: DT, player: true });
     car = next.car;
+    touch = { before, car, contacts, obstacles };
     const hardest = Math.max(0, ...contacts.map((k) => k.speed)), ahead = Math.abs(wrap(before.heading - route.at(near.s).heading)) < .6;
     car = freed(before, car, near.s, hardest);
     if (tick < held.until && ahead && !(input.brake > .2)) { if (hardest > RULES.firm && !contacts.some((k) => k.key === held.key)) held.until = 0; else car = { ...car, speed: Math.max(car.speed, held.least) }; }
@@ -327,7 +335,11 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
       if (i < 0) continue;
       const theirs = foe(k), kind = mine && k.speed > .8 && k.speed < RULES.knock.most ? rough.hit(k.key) : null;
       if (kind) { held = { key: k.key, until: tick + RULES.knock.hold * HZ, least: before.speed * RULES.knock.keep }; car = knocked({ ...car, speed: Math.max(car.speed, held.least) }, kind, rivals[i].d.car); events.push({ type: 'knock', kind, key: k.key, speed: k.speed }); }
-      rivals[i] = { ...rivals[i], d: receiveHit(rivals[i].d, k, { spin: !theirs }).dax }; if (kind === 'slam') rivals[i] = bounced(rivals[i]); if (k.speed > 2) events.push({ type: 'hit', speed: k.speed, car: true });
+      const { dax } = receiveHit(rivals[i].d, k, { spin: !theirs }), later = theirs && !kind;
+      if (later) car = eased(car, before);
+      rivals[i] = { ...rivals[i], d: later ? { ...dax, car: eased(dax.car, rivals[i].d.car) } : dax };
+      if (kind === 'slam') rivals[i] = bounced(rivals[i]);
+      if (k.speed > 2) events.push({ type: 'hit', speed: k.speed, car: true });
     }
     if (!racing) return;
     for (const it of rivals) if (!at.has(it.key) && crossed(it.d.progress, finish, gates)) at.set(it.key, tick);
@@ -386,6 +398,8 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     get rivals() { return rivals; },
     /** Who goes for the player (rough.mjs). */
     get rough() { return rough; },
+    /** What the car touched in the last tick, for its sounds and marks: { before, car, contacts, obstacles }, with the car as the hit left it. */
+    get touch() { return touch; },
     get car() { return car; },
     get springs() { return springs; },
     order,

@@ -14,7 +14,7 @@ test('from the Ferry Building to the Golden Gate Bridge and back, with one butto
     if (next.page) assert.equal(next.page, pages[next.piece]); else assert.equal(next.piece, here);
     ({ piece: here, back } = next);
   }
-  assert.deepEqual(seen, [['piers', false, 'Next race'], ['gate', false, 'Race back'], ['gate', true, 'Next race'], ['piers', true, 'Race again'], ['piers', false, 'Next race']]);
+  assert.deepEqual(seen, [['piers', false, true], ['gate', false, false], ['gate', true, true], ['piers', true, false], ['piers', false, true]], 'where, on the way back, and whether the next race is on the other page');
 });
 
 test('a build with one piece races there and back, as before', () => {
