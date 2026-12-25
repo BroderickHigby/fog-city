@@ -1,5 +1,11 @@
 // Reversible filter applied before gzip to the v1 FCWC file. The tile table
 // and water mask stay verbatim. No approximations reach the sim.
+// The rest of the city (5 MB) comes in while somebody drives, and its 1.8 million
+// numbers in one go stopped the picture for 30 ms: so the way back also goes in
+// steps (../air-perf/steps.mjs), PART numbers each.
+import { runSteps } from '../air-perf/steps.mjs';
+
+const PART = 60000;
 function layout(bytes, restore) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.length < 64 || bytes.length >= 0x20000000 || dv.getUint32(0) !== (restore ? 0x46435750 : 0x46435743) || dv.getUint16(4, true) !== 1)
@@ -37,9 +43,9 @@ function writeCodes(bytes, start, values) {
   return Math.ceil(bit / 8);
 }
 
-function readCodes(bytes, start, values) {
-  let bit = (start + values.length) * 8;
-  for (let i = 0; i < values.length; i++) {
+/** Reads the values from..to; `bit`: where their remaining bits begin. Returns where the next ones begin. */
+function readPart(bytes, start, values, from, to, bit) {
+  for (let i = from; i < to; i++) {
     const lead = bytes[start + i];
     if (lead >= 208) throw Error('Bad residual code');
     const shift = Math.max(0, (lead >>> 4) - 1);
@@ -49,10 +55,18 @@ function readCodes(bytes, start, values) {
     values[i] = (n >>> 1) ^ -(n & 1);
     bit += shift;
   }
+  return bit;
+}
+function* readCodes(bytes, start, values) {
+  let bit = (start + values.length) * 8;
+  for (let i = 0; i < values.length; i += PART) {
+    bit = readPart(bytes, start, values, i, Math.min(values.length, i + PART), bit);
+    yield;
+  }
   return Math.ceil(bit / 8);
 }
 
-function filter(bytes, restore) {
+function* filter(bytes, restore) {
   const { tiles, buildings, side, cells, edges, table, ground, blocks, points } = layout(bytes, restore);
   const out = new Uint8Array(bytes.length);
   out.set(bytes.subarray(0, ground));
@@ -61,28 +75,29 @@ function filter(bytes, restore) {
   const packed = restore ? bytes : out;
   const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
   const heights = new Int16Array(tiles * cells);
-  if (restore && readCodes(packed, ground, heights) > ground + 2 * heights.length) throw Error('Bad elevation residuals');
+  if (restore && (yield* readCodes(packed, ground, heights)) > ground + 2 * heights.length) throw Error('Bad elevation residuals');
   // Height on a plane is the two neighbours minus their shared corner.
-  for (let t = 0, i = 0; t < tiles; t++) {
-    for (let z = 0; z < side; z++) for (let x = 0; x < side; x++, i++) {
+  const plane = (t) => {
+    for (let z = 0, i = t * cells; z < side; z++) for (let x = 0; x < side; x++, i++) {
       const p = ground + 2 * i;
       const prev = (z ? dv.getInt16(p - 2 * side, true) : 0)
         + (x ? dv.getInt16(p - 2, true) : 0) - (x && z ? dv.getInt16(p - 2 * side - 2, true) : 0);
       if (restore) dv.setInt16(p, heights[i] + prev, true);
       else heights[i] = dv.getInt16(p, true) - prev;
     }
-  }
+  };
+  for (let t = 0, rest = Math.max(1, Math.round(PART / cells)); t < tiles; t++) { plane(t); if (t % rest === rest - 1) yield; }
   if (!restore && writeCodes(packed, ground, heights) > ground + 2 * heights.length) return bytes;
 
   // Survey IDs run roughly in order. Predict each base elevation from the
   // closest lattice point to the first footprint vertex on its own tile.
   const records = new Uint8Array(20 * buildings), rec = new DataView(records.buffer);
-  if (restore) for (let k = 0; k < 20; k++)
-    for (let i = 0; i < buildings; i++) records[i * 20 + k] = packed[blocks + k * buildings + i];
+  const column = (k) => { for (let i = 0; i < buildings; i++) records[i * 20 + k] = packed[blocks + k * buildings + i]; };
+  if (restore) for (let k = 0; k < 20; k++) { column(k); if (k % 4 === 3) yield; }
   else records.set(raw.subarray(blocks, points));
   const step = dv.getUint16(22, true), tileSize = dv.getUint32(24, true);
   let last = 0, count = 0;
-  for (let t = 0; t < tiles; t++) {
+  const recordsOf = (t) => {
     const p = table + 12 * t;
     const x0 = dv.getInt16(p, true) * tileSize, z0 = dv.getInt16(p + 2, true) * tileSize;
     const stop = count + dv.getUint32(p + 8, true);
@@ -99,7 +114,8 @@ function filter(bytes, restore) {
       const delta = (y - base) << 16 >> 16;
       rec.setUint16(j + 8, restore ? ((y >>> 1) ^ -(y & 1)) + base : (delta << 1) ^ (delta >> 15), true);
     }
-  }
+  };
+  for (let t = 0, seen = 0; t < tiles; t++) { recordsOf(t); if (count - seen > PART / 6) { seen = count; yield; } }
   if (restore) raw.set(records, blocks);
   else for (let k = 0; k < 20; k++)
     for (let i = 0; i < buildings; i++) packed[blocks + k * buildings + i] = records[i * 20 + k];
@@ -107,8 +123,8 @@ function filter(bytes, restore) {
   // Adjacent footprint edges tend to meet at right angles. Predict one
   // axis from the other along that perpendicular, encoding the exact error.
   const coords = new Int16Array(2 * edges);
-  if (restore && readCodes(packed, points, coords) > packed.length) throw Error('Bad footprint residuals');
-  footprintResiduals(dv, blocks, buildings, points, edges, coords, restore);
+  if (restore && (yield* readCodes(packed, points, coords)) > packed.length) throw Error('Bad footprint residuals');
+  yield* footprintResiduals(dv, blocks, buildings, points, edges, coords, restore);
   if (!restore && writeCodes(packed, points, coords) > packed.length) return bytes;
   // FCWP identifies filtered bytes. Small or noisy inputs whose residuals
   // would not fit are left as plain FCWC without changing a single byte.
@@ -116,9 +132,9 @@ function filter(bytes, restore) {
   return out;
 }
 
-function footprintResiduals(dv, blocks, buildings, points, edges, coords, restore) {
+function* footprintResiduals(dv, blocks, buildings, points, edges, coords, restore) {
   let index = 0;
-  for (let b = 0; b < buildings; b++) {
+  const footprint = (b) => {
     const n = dv.getUint16(blocks + b * 20 + 6, true) - 1;
     if (n < 2 || index + n > edges) throw Error('Bad footprint length');
     let a = 0, c = 0, dx = 0, dz = 0, firstX = 0, firstZ = 0;
@@ -144,21 +160,25 @@ function footprintResiduals(dv, blocks, buildings, points, edges, coords, restor
       if (!j) { firstX = a; firstZ = c; }
       dx += a; dz += c;
     }
-  }
+  };
+  for (let b = 0, seen = 0; b < buildings; b++) { footprint(b); if (index - seen > PART / 2) { seen = index; yield; } }
   // ESCAPE extensions add two words each. Their placement doesn't affect
   // reversibility, since the same grouping applies to both directions.
-  for (; index < edges; index++) {
-    const p = points + 4 * index;
-    if (restore) { dv.setInt16(p, coords[index], true); dv.setInt16(p + 2, coords[edges + index], true); }
-    else { coords[index] = dv.getInt16(p, true); coords[edges + index] = dv.getInt16(p + 2, true); }
+  // (a counter of its own: `index` is read by `footprint`, and a value set after a yield can stay old there in Safari's engine)
+  for (let i = index; i < edges; i++) {
+    const p = points + 4 * i;
+    if (restore) { dv.setInt16(p, coords[i], true); dv.setInt16(p + 2, coords[edges + i], true); }
+    else { coords[i] = dv.getInt16(p, true); coords[edges + i] = dv.getInt16(p + 2, true); }
   }
 }
 
-export const encodeStreetPack = bytes => filter(bytes, false);
-export function decodeStreetPack(bytes) {
+export const encodeStreetPack = bytes => runSteps(filter(bytes, false));
+/** The way back in steps: a generator that returns the bytes of the FCWC file. */
+export function* decodeStreetPackSteps(bytes) {
   if (bytes[3] === 0x43) {
     layout(bytes, false);
     return bytes;
   }
-  return filter(bytes, true);
+  return yield* filter(bytes, true);
 }
+export const decodeStreetPack = bytes => runSteps(decodeStreetPackSteps(bytes));

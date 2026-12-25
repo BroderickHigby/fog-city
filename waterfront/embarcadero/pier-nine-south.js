@@ -174,18 +174,19 @@ export function finishPierNineWing(group,builders,profile=site) {
   // wall and scatters through the lower privacy glazing to different degrees.
   function patchRoomLight(material,x,y,width,height) {
     material.onBeforeCompile=shader=>{
-      shader.uniforms.uNineLight={value:new T.Vector2(x,y)};
+      // (place and size are numbers beside the text: the three materials share one graphics program)
+      shader.uniforms.uNineLight={value:new T.Vector4(x,y,width,height)};
       shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vPierBay;')
         .replace('#include <begin_vertex>','#include <begin_vertex>\nvPierBay=position.xy;');
-      shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vPierBay; uniform vec2 uNineLight;')
+      shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vPierBay; uniform vec4 uNineLight;')
         .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
-          vec2 delta=(vPierBay-uNineLight)*vec2(${width},${height});
+          vec2 delta=(vPierBay-uNineLight.xy)*uNineLight.zw;
           float pool=exp(-dot(delta,delta));
           float trimShade=1.-.57*smoothstep(.38,.67,vPierBay.x-uNineLight.x);
           totalEmissiveRadiance*=(.09+1.55*pool)*trimShade;
         `);
     };
-    material.customProgramCacheKey=()=>'pier-nine-room-'+width+'-'+height;
+    material.customProgramCacheKey=()=>'pier-nine-room';
   }
   const lightX=profile.windows[0][0]+.58,lightY=profile.sill+2.26;
   patchRoomLight(materials.light,lightX,lightY,1.19,.68);

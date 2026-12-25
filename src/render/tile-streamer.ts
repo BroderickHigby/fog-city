@@ -293,12 +293,19 @@ export class TileStreamer {
     for (const r of this.records.values()) if (r.props) for (const o of r.props.nightOnly) o.visible = on;
   }
 
-  /** Call once per frame with the camera's ground position and a time budget for building work. */
-  update(x: number, z: number, budgetMs = 4): void {
+  /** Is a loaded tile, or the detail of the nearest houses, still being built? */
+  building(): boolean {
+    for (const rec of this.records.values()) if (rec.state === "building") return true;
+    return !this.characters.settled();
+  }
+
+  /** Call once per frame with the camera's ground position and a time budget for building work (null: none in this frame). */
+  update(x: number, z: number, budgetMs: number | null = 4): void {
     if (this.dirty || !(Math.abs(x - this.lastX) < RESELECT_M && Math.abs(z - this.lastZ) < RESELECT_M)) {
       this.reselect(x, z);
     }
     this.startLoads();
+    if (budgetMs === null) return;
     this.pump(budgetMs);
     // (1 ms of a drive's 3 or 4 a frame, and a third of a wider budget: while the game waits behind its poster, or on a slow computer)
     this.characters.update(x,z,Math.max(Math.min(1,budgetMs),budgetMs/3));

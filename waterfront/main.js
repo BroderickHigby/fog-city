@@ -16,7 +16,7 @@ import { createStreetFurniture } from './street-furniture-kit/index.js';
 import { benchSites, LAYER_KINDS } from './street-furniture-kit/placements.mjs';
 import { createTrailLife } from './marina-trail/view.js';
 import * as T from 'three';
-import { afterNearStreet, firstFrameFilesIn, trackLoads } from './load-time/index.js';
+import { afterNearStreet, firstFrameFilesIn, nearCityBuilt, pictureStands, trackLoads } from './load-time/index.js';
 import { NEAR_ALONE_MS } from './load-time/near-first.mjs';
 import { signalLeft } from './load-time/signals.mjs';
 import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
@@ -227,20 +227,23 @@ import { createCityLamps } from './city-lamps/index.js';
 import { createLowSky } from './low-sky.js';
 import { createLook } from './look/index.js';
 import { installAirPerf, airWetPavement } from './air-perf/governor.js';
+import { warmTreePictures } from './landscape/tree-cards.js';
+import { openReadyMade } from './air-perf/ready-made.mjs';
 import { openShaderGate } from './air-perf/shader-gate.js'; // (Air frame-rate watch, Medium wet mirror)
 import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
+import { AHEAD_MS, MADE_BY_MS, SEEN_SOON_MS, wayOf } from './air-perf/first-stretch.mjs';
 import { landmarksInView } from './city/landmark-sight.mjs';
 import { createSight } from './air-perf/in-sight.mjs';
-import { createCurtain, CURTAIN } from './menu-starts/curtain.mjs'; // (the picture in front of the game goes when the game is ready to be seen)
+import { createCurtain, CURTAIN, QUIET } from './menu-starts/curtain.mjs'; // (the picture in front of the game goes when the game is ready to be seen)
 import { coverGame, inLoadingPhoto, photoGone } from './menu-starts/loading-photo.mjs';
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
-import { createStartQueue, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
+import { createStartQueue, inView, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
 import { onlineStartMs } from './menu-starts/online.js';
 import { pageQuality } from './load-time/quality.js';
 import { HANDHELD_CANVAS_PX, handheldTexturePx } from './device-profile.mjs';
 import { sizeHandheld } from './air-perf/handheld-frame.js';
 import { browserFrame, frameRatio } from './air-perf/browser-frame.js';
-import { lookLevelFromParams } from './look/settings.js';
+import { lookLevelFromParams, lookSettings } from './look/settings.js';
 import { PRESETS, WEATHER_CHOICES, startingWeatherFor } from './art/presets.js';
 
 import { createCurbView, createRoadside } from './roadside.js';
@@ -390,6 +393,13 @@ async function start() {
   // (asked for now, while the graphics process has nothing to do: at the first batched mesh, where three asks, the answer
   // waits behind every program and picture sent until then, 0.8 s on a slow computer)
   renderer.extensions.has('WEBGL_multi_draw');
+  const glContext = renderer.getContext(), glDebug = glContext.getExtension?.('WEBGL_debug_renderer_info');
+  const rendererName = String(glContext.getParameter(glDebug ? glDebug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER) ?? '');
+  // The graphics programs of the start are made while the street is built (air-perf/ready-made.mjs): from the first programsTurn() on.
+  const readyMade = airPhase.readyMade = pageQuality.level !== 'low' && !pageQuality.cinema && !pageQuality.handheld
+    ? openReadyMade({ renderer, list: window.__fcPrograms, msaa: lookSettings(lookLevelFromParams(params)).msaa }) : null;
+  await readyMade?.here;
+  const programsTurn = () => { readyMade?.turn(); }; // (between two long pieces of the start)
   // (a phone or tablet at Low: three scales any larger picture down to this on upload; the texture gate already decodes
   // picture files smaller: device-profile.mjs)
   if (pageQuality.handheld) renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, Math.max(HANDHELD_CANVAS_PX, handheldTexturePx(params)));
@@ -419,6 +429,9 @@ async function start() {
   renderer.toneMapping = T.ACESFilmicToneMapping;
   const sceneLook = createLook(renderer, { level: lookLevelFromParams(params), manualShadows: graphics.manualShadows });
   const airPerf = installAirPerf({ renderer, look: sceneLook });
+  // (what every picture ends with, and what photographs the far trees: asked for before the city's 200 programs)
+  if (renderer.extensions.has('KHR_parallel_shader_compile')) { sceneLook.warm(); warmTreePictures(renderer); }
+  programsTurn();
   const viewport = $('world');
   viewport.append(renderer.domElement);
   const scene = new T.Scene(),
@@ -438,7 +451,7 @@ async function start() {
   resizeView();
   new ResizeObserver(resizeView).observe(viewport);
   const lightBalance = installLightBalance({ renderer, scene, enabled: lightBalanceAllowed(params) });
-  if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), startQueue: startQueue.info(), lightBalance: { ...lightBalance }, ready: (() => { try { const ci = city.info(); return { cityReady, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info(), near: ci.near, tiles: ci.tiles, far: ci.far && { loaded: ci.far.loaded, queued: ci.far.queued, loading: ci.far.loading } }; } catch { return null; } })() }); }
+  if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), startQueue: startQueue.info(), lightBalance: { ...lightBalance }, ready: (() => { try { const ci = city.info(); return { cityReady, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info(), near: ci.near, landmarksLate: ci.landmarksLate, tiles: ci.tiles, far: ci.far && { loaded: ci.far.loaded, queued: ci.far.queued, loading: ci.far.loading } }; } catch { return null; } })() }); }
   trackLoads({ scene, camera, renderer });
   airPhase.view = { scene, camera }; // (air-perf/texture-gate.js: far textures are small)
   // Cab models load alongside the city. They only sample its decks at render time.
@@ -502,6 +515,7 @@ async function start() {
   // createPromenade below still handles the failure and cleans up its people.
   walkingModels.catch(() => {});
   const cinemaFrames = lookLevelFromParams(params) === 'cinema'; // (water mirrors render every frame for film: art/harbor-reflection.js)
+  programsTurn();
   const sky = (fullSky?.createAtmosphere ?? createLowSky)(scene, renderer, {
     surveyedIsland: true, environment: false, shadows: !low,
     everyFrameReflections: () => cinemaFrames,
@@ -511,6 +525,7 @@ async function start() {
   airPhase.inSight = createSight(world); // (what a start waits for: air-perf/look-around.js isMissed)
   sceneLook.attach(scene, sky, { ground: terrainGround });
   markLoad('world');
+  programsTurn();
   introMenu.status('Preparing streets and traffic…');
   const sightId=params.get('sight');
   const photoId = params.get('photo');
@@ -538,6 +553,7 @@ async function start() {
   // before, it loaded another street and then moved the taxi to the grid.)
   const pickedView = params.get('view');
   const openingStart = !sight && !sightId && !pickedView && !tuneSwitch && openingWanted(params) ? openingGrid(roads, startPick?.race) : null;
+  airPhase.way = openingStart && wayOf(openingStart.route, openingStart.s); // (what stands along it is made ready while the race counts)
   // (which opening race: the Ferry Building or another part of the city, sticky/opening-starts.mjs)
   const openingAt = (openingStart && startPick?.race) || FERRY_START, awayStart = openingStart !== null && openingAt !== FERRY_START;
   if (openingStart && typeof __GRID_FLEET__ !== 'undefined') loadGridFleet(__GRID_FLEET__);
@@ -658,6 +674,7 @@ async function start() {
   const sheds = addPier45Sheds(scene,world);
   const franciscan = addFranciscan(scene,world);
   const bakery = addWharfBakery(scene,world);
+  programsTurn();
   const turnaround = addTurnaround(scene,world,{line:true});
   const hydePier = addHydePier(scene,world);
   const wharfWest = addWharfWest(scene, world, hydePier);
@@ -674,6 +691,7 @@ async function start() {
   const groundCover = createCoastalGround(scene, (x,z)=>pierCut(x,z)||harborGrade.model.bankAt(x,z) ? harborGrade.drawnGround(x,z) : ground(x,z), renderer, bikeTrail.clearance);
   const pier39 = createPier39(scene, world, ground, groundCover);
   attachPier39Night(scene, { ground, assetRoot: CITY_ASSET_ROOT });
+  programsTurn();
   const southWaterfront = createSouthWaterfront(scene, { world, ground, roads, waterY: sky.waterY, quality, shadows: !low, benchModels: true });
   const chinaBasin = createChinaBasin(scene, ground, sky.waterY);
   const curbTop = stoneTop(routeCurbs.segments);
@@ -725,6 +743,7 @@ async function start() {
     routeSegments: routeCurbs.segments, stream: curbs.stream, assetRoot: CITY_ASSET_ROOT, shadows: !low,
   });
   const surface = createDrivingSurface(roads, lawns);
+  programsTurn();
   const goldenGatePark=createGoldenGatePark(scene,terrainGround,renderer,clearTreeSite);
   const presidioForest = createPresidioForest(scene, terrainGround);
   southWaterfront.registerGrass(groundCover);
@@ -782,6 +801,7 @@ async function start() {
   const trails = createTireTrails(scene, ground, curbs);
   let tireSound = 0, wheelSpray = 0;
   const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads, streetJson, knocks));
+  programsTurn();
   const cityLamps = params.get('cityLamps') === '0' ? null : createCityLamps(scene, { roads, world, ground, fixtures: street.lampFixtures,
     surface: (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z), model: street.mastParts(), districts: params.get('wires') === '0' ? null : districts, low, shadows: !low });
   street.setCityLamps(cityLamps);
@@ -859,17 +879,16 @@ async function start() {
   startQueue.later('lombard', LATE_SITES.lombard, (m) => m.lombardSteps(scene, world, { quality, ground }), r => { lombard = r; }, hideLate); // Lombard Street's crooked block (waterfront/lombard)
   const replacedIds = new Set([...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(crissyBuildings?.replacedIds ?? []), ...(pier70?.replacedIds ?? []), ...(japanCenter?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? [])]);
   const replacedBuildings = buildingRecords(world.tiles, replacedIds);
+  programsTurn();
   const museumParc=addMuseumParc(scene,world,startupFocus);
   const footPavement=createFootPavement();
   addStreetFixes(scene, { world, roads, routeCurbs, stream: curbs.stream, footSurfaces: footPavement.surfaces, forecourt });
   addStreetRepairs(scene, { world, roads, routeCurbs });
-  // Select the skyline budget independently from street-level detail.
-  const glContext = renderer.getContext(), glDebug = glContext.getExtension?.('WEBGL_debug_renderer_info');
-  const rendererName = String(glContext.getParameter(glDebug ? glDebug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER) ?? '');
   markLoad('streets');
+  programsTurn();
   introMenu.status('Loading the starting block…');
   const cityLoad = createCity(scene, startupFocus, terrainGround, {
-    rendererName,
+    rendererName, // (the skyline's budget, independent of the detail at the street)
     appearance,
     footSurfaces:footPavement.surfaces,
     lagoonMaterial:sky.lagoonMaterial, lagoonReflection:sky.lagoonReflection,
@@ -901,7 +920,9 @@ async function start() {
   // the loading picture then stayed 4 s longer on a 12 Mbit/s line. It comes with the world's upgrade below, after the near street.)
   firstFrameFilesIn();
   cablecars.lightTrack(city.roadLight); // (before its program is asked for)
-  if (!params.has('warmPrograms')) warmPrograms(renderer, scene, camera, 'view'); // (what the first frame shows is first in the GPU's queue)
+  // (what the first frame shows is first in the GPU's queue. Behind the loading photo the game keeps that queue itself: air-perf/link-queue.mjs)
+  if (airPhase.inTurn && !params.has('warmPrograms')) airPhase.inTurn(scene, camera, inView(scene, camera));
+  else if (!params.has('warmPrograms')) warmPrograms(renderer, scene, camera, 'view');
   warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
   createStreetCrossings(scene, ground, !low);
   cityLamps?.lights(attachNightLights(scene, { roads, ground, roadLight: city.roadLight, standing: cityLamps?.standing }));
@@ -910,6 +931,7 @@ async function start() {
   const ferries = createFerries(scene);
   const sculptureGround = (x,z) => southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z) ?? ground(x,z);
   const rincon = createRinconArt(scene,sculptureGround);
+  programsTurn();
   const publicArt = createPublicArt(scene,{world,quality:low?'low':'high',shadows:!low,loopGround:sculptureGround});
   let harbor = null, marinaLandmarks = null;
   startQueue.later('harbor', LATE_SITES.harbor, (m) => m.createHarbor(scene, {
@@ -1995,33 +2017,46 @@ async function start() {
   // (air-perf 4, air-perf/ready.js) A start pressed before the city round the cab is complete is kept: the
   // button says so, and the drive begins when the city is ready (or on a second press).
   const readyHold = readyHoldAllowed(params);
+  const DRAWS_ON = new Set(['view', 'hand-over', 'first stretch', QUIET]);
   const SETTLE_DRAW_MS = 250, settleDraws = params.get('settleDraw') !== '1';
-  let lastSettleDraw = 0;
+  let lastSettleDraw = 0, photoFades = false; // (photoFades: a photo closed over a place, and no picture was drawn since)
   let restBy = 0; // (from the first frame until the rest of the city is begun: when it begins at the latest)
   let cityReady = false;
   // (2026-12-04) A start waits for what is near (?readyAll=1: for the whole city, as before): the full tiles within 450 m,
   // the far cells that stand in for the rest, and the files, maps and shaders of what is being drawn near by.
   const readyAll = params.get('readyAll') === '1';
-  const worldReady = createReadiness({ busy: () => (!(readyAll ? city.settled() : city.settledNear?.() ?? city.settled()) ? 'city' : (params.get('readyHold') === '1' ? startQueue.pendingNear(car) : startQueue.pendingHere(car)) ? 'districts' : (readyAll ? airPerf?.busy?.() : (airPerf?.busyNear ?? airPerf?.busy)?.()) ?? null) });
+  const worldReady = createReadiness({ busy: () => {
+    const building = !(readyAll ? city.settled() : city.settledNear?.() ?? city.settled()) ? 'city' : (params.get('readyHold') === '1' ? startQueue.pendingNear(car) : startQueue.pendingHere(car)) ? 'districts' : null;
+    nearCityBuilt(building === null);
+    return building ?? (readyAll ? airPerf?.busy?.() : (airPerf?.busyNear ?? airPerf?.busy)?.()) ?? null;
+  } });
   const startHold = createStartHold({ ready: () => !readyHold || cityReady });
+  // Behind the picture, once the start's own view is complete, its light models give way to the full ones (governor.js busyFull):
+  // since then, and how long at most. After the picture: until when the way of the first half minute goes first (first-stretch.mjs).
+  const FULL_WAIT_MS = 1500;
+  let fullSince = 0, aheadUntil = 0, wayMade = false; // (wayMade: all of it was ready behind the picture)
+  /** The way of the first half minute has its turn, until then at most. */
+  function goAhead(until) { airPhase.ahead = true; aheadUntil = until; city.lookAlong?.(airPhase.way, camera); }
+  /** Everything that is here by now: shapes, pictures, programs and files. (While it grows, the picture waits: menu-starts/curtain.mjs.) */
+  const arrived = () => renderer.info.memory.geometries + renderer.info.memory.textures + (renderer.info.programs?.length ?? 0) + (airPerf?.programsDrawn?.() ?? 0) + (window.__loadGate?.done?.() ?? 0);
   // (the loading bar asks what the picture still waits for, and how much is here: load-time/progress.mjs)
-  signalLeft(() => {
-    if (!curtain.closed) return null;
-    const files = window.__loadGate?.stats?.();
-    return {
-      files: files?.firstLeft ?? 0, programs: airPerf?.programsLeft?.() ?? 0,
-      done: { files: (files?.started ?? 0) - (files?.inflight ?? 0), programs: airPerf?.programsDrawn?.() ?? 0 }, whole: cityReady,
-    };
-  });
+  signalLeft(() => (!curtain.closed ? null : {
+    files: window.__loadGate?.left?.() ?? 0, programs: airPerf?.programsLeft?.() ?? 0,
+    done: { files: window.__loadGate?.done?.() ?? 0, programs: airPerf?.programsDrawn?.() ?? 0 }, whole: cityReady,
+  }));
   // The picture in front of the game stays until what stands behind it is ready to be seen (menu-starts/curtain.mjs): at the
   // page's start, and when a race or a jump puts the player in another part of the city. The class `playing` waits for it
   // too: until then the work behind it has the menu's wide budgets. (?photoLimit=<seconds>: for a test on a slow computer)
   const photoLimit = 1000 * params.get('photoLimit') || 0;
-  const curtain = createCurtain({ rule: { ...CURTAIN, mostMs: photoLimit || CURTAIN.mostMs } });
+  // (?madeBy=<seconds>: scripts/qa/waterfront/program-list.mjs, on a slow computer too, sees all that the first stretch draws)
+  const madeBy = 1000 * params.get('madeBy') || MADE_BY_MS;
+  const curtain = createCurtain({ rule: { ...CURTAIN, mostMs: photoLimit || CURTAIN.mostMs, lastMs: Math.max(CURTAIN.lastMs, 1.5 * photoLimit) } });
   const FAR_MOVE_M = 200;
   let afterCurtain = null; // (a start that only begins when the game shows: Ride along, the flight)
   function showGame() {
     curtain.drop();
+    pictureStands(false);
+    if (airPhase.way) goAhead(performance.now() + AHEAD_MS);
     document.body.classList.add('city-shown');
     document.body.classList.toggle('playing', mode !== 'intro');
     const begin = afterCurtain;
@@ -2032,9 +2067,12 @@ async function start() {
   function closeCurtain(covered = false) {
     if (!readyHold || (!covered && (curtain.closed || !document.body.classList.contains('city-shown') || !coverGame()))) return;
     curtain.close();
+    pictureStands(true);
     airPhase.place++;
+    airPhase.way = race.movesPlayer() ? race.wayAhead() : null; // (nobody knows where somebody goes who jumped there)
     // (no picture is drawn until the photo has faded in: what the player sees under it is the place they leave. style.css photo-in)
-    airPhase.settling = true;
+    airPhase.ahead = wayMade = false;
+    airPhase.settling = photoFades = true;
     lastSettleDraw = performance.now() + 50;
     document.body.classList.remove('city-shown', 'playing');
   }
@@ -2181,6 +2219,7 @@ async function start() {
   try { store=localStorage; } catch { store=null; }
   const meter=createTaximeter(store);
   // Race Dax (waterfront/race): honk for an offer, honk again to race him to Marina Green.
+  programsTurn();
   race = createRace({ openingAt, seen: gameSeen, courseReady: c => !world.startArea || routeInStartArea(c.route, c.start, c.closed ? c.start + c.lapLength : c.finish), scene, vehicleSurface, route: northRoute, ground, puddleAt: tirePuddleAt, $, meter, traffic, takeover, audio: () => streetAudio, world, crosswalks: markings.junctions, chase, camera,
     spectators: { segments: awayStart ? routeCurbsOf(openingStart.route, roads, world).segments : northSegments, floor: footSupportHeight, low },
     body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)], feel: (c, s) => surface.sample(c, s, curbs.contact), tireHeight, surface: (x, z) => surface.kind(x, z),
@@ -3320,13 +3359,18 @@ async function start() {
     const racePaused = mode !== 'intro' && mode !== 'flight' && race.paused(!$('options').hidden);
     if (mode !== 'intro' && mode !== 'flight' && !racePaused) {
       accumulator += dt;
+      // (behind the picture every car stands still on its springs: one step a picture keeps it there, and the time goes to the street)
+      if (curtain.closed && !race.gridWaits()) accumulator = Math.min(accumulator, DT);
+      let steps = 0, second = 0;
       while (accumulator >= DT) {
+        if (++steps === 2) second = performance.now();
         previousCar = car;
         previousSprings = suspension;
         walking.tick();
         step();
         accumulator -= DT;
       }
+      if (steps > 1) airPhase.again = performance.now() - second; // (a frame that is on time has one: air-perf/ready.js createPurse)
     }
     // (the open menu pauses a race and its steps: the pad still works the menu, as the keys do)
     if (menuPadThisFrame({ mode, menuOpen: !$('options').hidden, simSteps: !racePaused })) menuPad(currentPad());
@@ -3610,23 +3654,27 @@ async function start() {
     else $('race-start').hidden = true;
     // The player's own car is out of the menu's view: its eight large pictures and its programs were all used for the first
     // time in the first frame of a drive (a third of its 450 ms stop). The menu warms it up; a start ends that at once.
-    if (!cabMet && mode === 'intro' && introMenu.ready && (!airPhase.settling || airPhase.programs)) { cabMet = true; if (!seesCab()) warmViews.unshift(cab); }
+    if (!cabMet && mode === 'intro' && introMenu.ready && (!airPhase.settling || airPhase.programs || curtain.waits === QUIET)) { cabMet = true; if (!seesCab()) warmViews.unshift(cab); }
     cab.warm.outOfView = cabMet && mode === 'intro';
     const warming = warmViews[0], warmLights = Boolean(walking.player);
     warming?.warm.before(2, warmLights);
     // (air-perf 4) While the game waits for the city with the view held still (the menu, a race start's dark
     // screen) or the city map covers it, the picture is drawn 4 times a second, not every frame: the frame's time goes to the build.
     const settleNow = performance.now();
-    // (not while the poster only waits for what the pictures themselves bring: the first draw of each new program)
-    const everyFrame = airPhase.programs || curtain.waits === 'view' || !settleDraws || !introMenu.ready || warming || (hopHeld && worldReady.waitingFor !== 'city');
+    // (not while the poster only waits for what the pictures themselves bring: a full model that takes the place of its light one,
+    // smooth frames, the first draw of each new program. Behind the loading photo a picture comes at once when it brings new
+    // programs, and none while those are made: air-perf/behind-photo.mjs)
+    const brings = airPhase.picture?.() ?? null, forIt = DRAWS_ON.has(curtain.waits) && (brings === null || curtain.waits !== 'view');
+    const everyFrame = (brings ?? airPhase.programs) || forIt || !settleDraws || !introMenu.ready || warming || (hopHeld && worldReady.waitingFor !== 'city');
     if (!(airPhase.settling || mapCovers) || everyFrame || settleNow - lastSettleDraw >= SETTLE_DRAW_MS) {
       lastSettleDraw = settleNow;
+      photoFades = false;
       sceneLook.render(scene, camera);
       airPhase.leftOut?.picture();
     }
     if (!introMenu.ready) {
       const walkIn=atBaths && !reviewCamera && !params.has('enter');
-      if (readyHold && inLoadingPhoto()) curtain.close();
+      if (readyHold && inLoadingPhoto()) { curtain.close(); pictureStands(true); }
       markLoad('playable');
       introMenu.firstFrame((next) => { if (curtain.closed) afterCurtain = () => startSelectedMode(next); else startSelectedMode(next); });
       restBy = performance.now() + NEAR_ALONE_MS;
@@ -3648,11 +3696,25 @@ async function start() {
     startQueue.pump(camera.position, (mode === 'intro' || mode === 'flight' || parkedDriver) && !pageQuality.handheld, !world.startArea);
     // (air-perf 4) Is the city round the player complete? The menu's view stands still until it is, and a kept start begins.
     cityReady = worldReady.check();
-    // The rest of the city takes its turn when the near street is built: its arithmetic would take that time.
-    if (restBy && (worldReady.waitingFor !== 'city' || performance.now() > restBy)) { restBy = 0; if (world.startArea) upgradeWorld(); }
-    if (mode === 'intro' && cityReady && !document.hidden) readySound();
+    // The rest of the city takes its turn when the near street is built, and behind a picture when that has gone and the way of the
+    // first half minute is ready: its arithmetic and its files would take their time.
+    if (restBy && ((worldReady.waitingFor !== 'city' && !curtain.closed && !airPhase.ahead) || performance.now() > restBy)) { restBy = 0; if (world.startArea) upgradeWorld(); }
+    if (mode === 'intro' && (cityReady || curtain.waits === QUIET) && !document.hidden) readySound();
     if (race.movesPlayer()) closeCurtain();
-    if (curtain.step(race.gridWaits() ?? (cityReady ? null : worldReady.waitingFor ?? 'quiet'), raw * 1000, curtain.closed && airPhase.leftOut?.lacks(camera) ? 'view' : null)) showGame();
+    const busyAhead = airPhase.ahead ? airPerf?.busyAhead?.() ?? null : null;
+    if (airPhase.ahead && (!busyAhead || performance.now() > aheadUntil)) { airPhase.ahead = false; wayMade = curtain.closed; }
+    // (the city waits a moment to see whether something else comes: the full models come in that time already)
+    const calm = cityReady || worldReady.waitingFor === null;
+    if (!curtain.closed) fullSince = 0; else if (calm) fullSince ||= performance.now();
+    const full = calm && airPhase.way && performance.now() - fullSince < FULL_WAIT_MS ? airPerf?.busyFull?.() ?? null : null;
+    // On a first visit the browser still makes the programs of the drive then. Nobody sees its stops behind the picture, so the way
+    // of the first half minute has its turn there as long as the start is young; what is left is made while the race counts.
+    const makes = curtain.closed && airPhase.way && airPerf?.makesPrograms?.(), young = makes && performance.now() < madeBy;
+    if (young && calm && !full && !airPhase.ahead && !wayMade) goAhead(madeBy);
+    const seenSoon = makes && performance.now() < madeBy + SEEN_SOON_MS && airPerf.madeLeft() > 0;
+    const along = seenSoon || (young && (airPhase.ahead || airPerf.madeLeft(true) > 0)) ? 'first stretch' : null;
+    if (curtain.step(race.gridWaits() ?? (photoFades ? 'photo' : full ?? along ?? (cityReady ? null : worldReady.waitingFor ?? QUIET)), raw * 1000, curtain.closed && airPhase.leftOut?.lacks(camera) ? 'view' : null, curtain.closed ? arrived() : null)) showGame();
+    if (curtain.closed && !curtain.building) airPerf?.madeStops?.(); // (it goes after a few smooth frames)
     airPhase.settling = readyHold && (curtain.building || (!cityReady && (mode === 'intro' || hopHeld)));
     if (mode === 'intro') {
       menuPan.hold(readyHold && !cityReady);
@@ -3677,7 +3739,7 @@ async function start() {
           ' ms p95  ·  ' +
           renderer.info.render.calls +
           ' draws';
-        perf.title = renderer.getContext().getParameter(renderer.getContext().RENDERER);
+        perf.title = rendererName;
         lastStat = ms;
         intervals = [];
       }
@@ -3889,6 +3951,7 @@ async function start() {
       }),
     });
   // The sticky loop (waterfront/sticky): the opening race, the fare run, ride along help.
+  programsTurn();
   const sticky = attachSticky({ $, race, openingAt, meter, roads, params, touch, touchScreen, board: profile?.client ?? null, get: () => ({ mode, car, view: viewHeading(camera.matrixWorld.elements), fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, touringBaths: touringBaths(walking.player), hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
     road: { heading: navigation.at(pos.s).heading, d: pos.d, lane: navigation.lane(pos.s) }, vehicles: traffic.vehicles, menuOpen: !$('options').hidden }),
     act: { chooseMode, closeMenu: () => menu(false), launchByTouch: () => engageTouch(true), requestRider, nextRider: () => { if (canRequestRider() && !dailyOn()) acceptHail(null); }, reserveParkRide, startParkRide, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }), along: (d) => navigation.at(Math.min(navigation.length - 5, pos.s + d), navigation.lane(Math.min(navigation.length - 5, pos.s + d))) } });
@@ -3913,6 +3976,7 @@ async function start() {
   // The postcard album and photo mode (waterfront/album): globalThis.__album.open() opens it.
   attachAlbum({ $, renderer, scene, camera, meter, ground, menu, get: () => ({ mode, car, walker: walking.player, flight: mode === 'flight' ? flight.pose : null, weather, weatherLabel: WEATHER_CHOICES[weather]?.label }) });
   // Playground (waterfront/playground): jumps, trials, deliveries, drift zones, traps, photo hunts.
+  programsTurn();
   attachPlayground({
     scene, roads, world, ground, camera, race, geography: { world, roads, districts, boundary },
     get: () => ({

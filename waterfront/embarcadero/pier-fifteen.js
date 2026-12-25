@@ -249,23 +249,25 @@ function makeMaterials(sky,caseLighting){
       float violet=pool15(p,vec3(15.53,6.48,.99),vec3(.79,.63,.58))*step(14.74,p.x)*(1.-step(16.75,p.x));
       return vec3(1.,.88,.64)*green+vec3(.78,.88,1.)*blue+vec3(1.,.73,.53)*violet;
     }`;
-  function illuminate(material,amount,fill,key){
+  // (amount and fill are numbers beside the text: the cases, their contents and the frames share one graphics program)
+  function illuminate(material,amount,fill,key=''){
     const previous=material.onBeforeCompile;
     material.onBeforeCompile=shader=>{
       previous.call(material,shader);
       shader.uniforms.uMuseumLights=night;
+      shader.uniforms.uCaseLight={value:new T.Vector2(amount,fill)};
       shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vGalleryPoint;')
         .replace('#include <begin_vertex>','#include <begin_vertex>\nvGalleryPoint=position;');
-      shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform float uMuseumLights; varying vec3 vGalleryPoint;\n'+pools)
+      shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform float uMuseumLights; uniform vec2 uCaseLight; varying vec3 vGalleryPoint;\n'+pools)
         .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
-          totalEmissiveRadiance=gallery15(vGalleryPoint)*uMuseumLights*${amount}*(vColor.rgb+${fill});`);
+          totalEmissiveRadiance=gallery15(vGalleryPoint)*uMuseumLights*uCaseLight.x*(vColor.rgb+uCaseLight.y);`);
     };
-    material.customProgramCacheKey=()=>'pier-fifteen-lit-'+key+(caseLighting?'-north':'');
+    material.customProgramCacheKey=()=>'pier-fifteen-lit'+key+(caseLighting?'-north':'');
   }
-  illuminate(display,'4.35','.058','exhibits');
-  illuminate(room,'5.45','.172','cases');
-  illuminate(frame,'.95','.086','hardware');
-  illuminate(stone,'1.35','.075','reveals');
+  illuminate(display,4.35,.058);
+  illuminate(room,5.45,.172);
+  illuminate(frame,.95,.086);
+  illuminate(stone,1.35,.075,'-reveals'); // (it has the damp skirt too)
   paving.onBeforeCompile=shader=>{
     shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vPaving;')
       .replace('#include <begin_vertex>','#include <begin_vertex>\nvPaving=position.xz;');

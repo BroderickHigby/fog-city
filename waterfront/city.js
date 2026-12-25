@@ -154,7 +154,7 @@ import { dressCathedral } from './city/grace-cathedral.mjs';
 import { RINCON_RESTAURANTS, addRinconRestaurants } from './bay-bridge/rincon-restaurants.js';
 import { ferryArrival, loadFerryPreview } from './south-waterfront/ferry-arrival.js';
 import { placeLandmark } from '../src/render/landmarks.ts';
-import { splitLandmarks, takeNearbyLandmarks } from './city/landmarks.js';
+import { LIGHT_LANDMARKS, splitLandmarks, takeNearbyLandmarks } from './city/landmarks.js';
 import { createFirstLandmarks } from './city/first-landmarks.js';
 import { createCityAir } from './city-air/index.js';
 import { createStreetLife } from './street-life/index.js';
@@ -164,6 +164,7 @@ import { createFarCity } from './far-city/index.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { deferStartAssets, nearStreetAlone, nearStreetIn, smallPicture, smallWallsFirst } from './load-time/index.js';
 import { FIRST_M } from './load-time/near-first.mjs';
+import { usedAt } from './load-time/used-at.mjs';
 export { CITY_ASSET_ROOT };
 const WORLD = 'sf';
 const TILE_DIR = `tiles/${WORLD}/`;
@@ -187,10 +188,13 @@ const BUILD_BUDGET_MS = 3, DETAIL_BUDGET_MS = 2;
 const SETTLE_BUILD_BUDGET_MS = 40;
 /** The same while a place is chosen on the open map: its streets are built ahead (expect). */
 const EXPECT_BUILD_BUDGET_MS = 10;
-/** The budget of this frame (air-perf/ready.js): wide while the game waits for the city, and in play the same share of a slow frame. */
-const buildMs = (drivingMs) => {
+/** The budget of this frame (air-perf/ready.js): wide while the game waits for the city, and in play the same share of a slow frame,
+ *  as far as the frame has time left for this kind of work (null: nothing is built in this frame). */
+const buildMs = (kind, drivingMs) => {
   const airPhase = globalThis.__fcAirPhase;
-  return airPhase?.settling ? SETTLE_BUILD_BUDGET_MS * (airPhase.scale ?? 1) : drivingMs * (airPhase?.stretch ?? 1);
+  if (airPhase?.settling) return SETTLE_BUILD_BUDGET_MS * (airPhase.scale ?? 1);
+  const ms = drivingMs * (airPhase?.stretch ?? 1);
+  return airPhase?.room ? airPhase.room(kind, ms) || null : ms;
 };
 /** Streaming looks ahead of the car by up to this far (a position's leadMax raises it, as flight does). */
 const LEAD_MAX_M = 70;
@@ -748,7 +752,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       const air0 = airStreamLead(camera); // gg-air: high cameras stream what they look at
       focus.x = x + focus.dirX * lead + air0.x; focus.z = z + focus.dirZ * lead + air0.z;
       const buildT0 = performance.now();
-      streamer.update(focus.x, focus.z, buildMs(expected ? EXPECT_BUILD_BUDGET_MS : BUILD_BUDGET_MS));
+      streamer.update(focus.x, focus.z, !streamer.building() ? 0 : buildMs('streets', expected ? EXPECT_BUILD_BUDGET_MS : BUILD_BUDGET_MS));
       globalThis.__fcAirPhase?.spend?.(performance.now() - buildT0);
       air.update(camera);
       life.update(camera);
@@ -756,7 +760,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       far?.update(x, z);
       far?.endFrame();
       updatePalace(x,z);
-      if(detail){detail.stepFallen(step,x,z); detail.setView(camera);detail.update(x,z,tick,buildMs(DETAIL_BUDGET_MS));foliage.update(camera?.position.x??x,camera?.position.z??z,camera?.position.y);}
+      if(detail){detail.stepFallen(step,x,z); detail.setView(camera);detail.update(x,z,tick,!detail.building()?0:buildMs('street detail',DETAIL_BUDGET_MS));globalThis.__fcAirPhase?.spend?.(detail.builtMs);foliage.update(camera?.position.x??x,camera?.position.z??z,camera?.position.y);}
       time += step;
       fcUniforms.fcTime.value = time;
       const k = 1 - Math.exp(-step / 1.2);
@@ -814,6 +818,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     expect(at) {
       if (!at && !expected) return;
       expected = at ? { x: at.x, z: at.z } : null;
+      if (globalThis.__fcAirPhase) globalThis.__fcAirPhase.expecting = expected !== null;
       streamer.expect(expected && { ...expected, radius: READY_RADIUS_M });
       far?.expect(expected && { ...expected, radius: FAR_READY_M });
       if (!expected || !streamLandmarks) return;
@@ -848,6 +853,26 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       return near && Object.values(nearParts()).every(Boolean);
     },
     lookFrom,
+    /** The landmarks that the way of the first half minute shows (air-perf/first-stretch.mjs), and the start does not, are asked for now. */
+    lookAlong(way, camera) {
+      if (!options.landmarksInView || !camera) return;
+      const here = new Set(firstLandmarks.wanted), batch = [];
+      for (let i = 4; i < way.length; i += 4) {
+        const { x, z, heading } = way[i], sin = Math.sin(heading), cos = Math.cos(heading);
+        // (the camera behind the car, level, looks along the way)
+        const from = [x - sin * 7, terrain.height(x, z) + 3, z + cos * 7], view = { matrixWorld: { elements: [cos, 0, sin, 0, 0, 1, 0, 0, -sin, 0, cos, 0, ...from, 1] }, projectionMatrix: camera.projectionMatrix };
+        for (const site of options.landmarksInView(view, [...spawnLandmarks, ...laterLandmarks])) {
+          if (here.has(site.entry.id)) continue;
+          here.add(site.entry.id);
+          usedAt([LIGHT_LANDMARKS[site.entry.id] ?? site.entry.model], [[x, z]], { ahead: true });
+          batch.push(site);
+        }
+      }
+      const later = batch.filter((site) => laterLandmarks.includes(site));
+      if (!later.length) return;
+      laterLandmarks.splice(0, Infinity, ...laterLandmarks.filter((site) => !later.includes(site)));
+      void placeLandmarks(later).catch((err) => { console.warn('[city] landmarks along the way', err); });
+    },
     /** Loading and budget counters, for overlays and tests. */
     info() {
       return {
@@ -859,7 +884,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
         far: far?.info() ?? null,
         ferryStage: ferry.stage,
         landmarks: landmarkSets.reduce((n, s) => n + s.layer.count, 0),
-        landmarksMissing: landmarkSets.flatMap((s) => s.layer.missingIds), landmarksInView: firstLandmarks.wanted,
+        landmarksMissing: landmarkSets.flatMap((s) => s.layer.missingIds), landmarksInView: firstLandmarks.wanted, landmarksLate: firstLandmarks.late,
         windowAtlas: windowAtlas.state,
         colliders: terrain.map.size,
         terrain: { ...terrain.stats },

@@ -121,12 +121,15 @@ export function createCoastalGround(scene, ground, renderer, bikeClearance=[]) {
   function make() {
     if (!making.length) return;
     const playing = !phase.settling && document.body.classList.contains('playing');
-    const end = performance.now() + (playing ? STEP_MS * (phase.stretch ?? 1) : MENU_STEP_MS);
+    const ms = playing ? phase.room('lawns', STEP_MS * (phase.stretch ?? 1)) : MENU_STEP_MS;
+    if (!(ms > 0)) return;
+    const from = performance.now(), end = from + ms;
     do {
       let done = true;
       try { done = making[0].next().done; }
       finally { if (done) making.shift(); }
     } while (making.length && performance.now() < end);
+    if (playing) phase.spend(performance.now() - from);
   }
   function* siteSteps(site, texture) {
     texture.colorSpace = T.SRGBColorSpace;
