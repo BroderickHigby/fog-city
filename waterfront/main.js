@@ -2310,7 +2310,8 @@ async function start() {
     if (k === 'x' && rockets && race.racing() && !walking.player && rockets.armed()) { event.preventDefault(); rockets.trigger(); }
     if (k === 'g') { event.preventDefault(); requestGrab(); }
     if (k === 'e') { event.preventDefault(); if (!driveKey()) requestRider(); }
-    if (k === 'r' && !gunplay?.reload()) recover(); // (with the ray gun out R changes its drum)
+    if (k === 'r' && gunplay?.reload()) return; // (with the ray gun out R changes its drum)
+    if (k === 'r') recover();
     if (k === 't' && !walking.player) race.start(car, raceBlocked());
     if (k === 'v') cycleWeather();
     if (k === 'm') changeMute();
