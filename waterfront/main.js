@@ -2641,7 +2641,7 @@ async function start() {
     const parkedTaxi = taxiPark && !race.ownsTaxi() && Math.hypot(taxiPark.car.x - car.x, taxiPark.car.z - car.z) < 12 ? carCircles(taxiPark.car) : [];
     const aboard = Boolean(riding?.tram);
     const obstacles = walking.player || aboard ? [] : knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)]));
-    chase.cars = carsAmong([...obstacles, ...race.bodies(car)]); // (the camera comes in front of a car behind: chase-room.mjs)
+    chase.cars = carsAmong([...obstacles, ...race.bodies(car), ...traffic.overhead(car)]); // (the camera comes in front of a car behind: chase-room.mjs)
     let advanced = car;
     if (!walking.player && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,
       dimensions: riding?.view.family ? riding.view.drive.dimensions ?? undefined : undefined, limits, roadFeel, tireHeight, dt: DT, player: true, rideSurface: rampTrucks.rideSurface(car) }));
@@ -2831,7 +2831,7 @@ async function start() {
       const look=cameraInput.sample(dt,currentPad());
       const film=mode!=='intro' && !look.userLooking && !riding ? cab.boarding.cameraHint(promenade?.passenger(),
         fare?.phase === 'drop' && Math.abs(car.speed) < 3 && Math.hypot(car.x-fare.drop.x,car.z-fare.drop.z) < 8, parkedBeside) : null;
-      chase.near = T.MathUtils.damp(chase.near, sceneShot?.near ?? 0, 5, dt);
+      chase.near = T.MathUtils.damp(chase.near, sceneShot?.near ?? 0, 5, dt); chase.high = T.MathUtils.damp(chase.high, sceneShot?.high ?? 0, 2.5, dt); // (missions/README.md)
       chase(car, dt, false, suspension.offset, chase.beside(car, film) ?? look);
     } else if (cameraMode === 'cabin') {
       cab.interior.view(camera, cameraInput.sample(dt,currentPad()));
@@ -3544,7 +3544,7 @@ async function start() {
     floor: streetFloor, knocks, traffic, people: point => nearbyObjects(point).filter(o => o.person), standing: point => nearbyObjects(point),
     act: { letGo, place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
       // (missions/: the camera stands at { x, y, z } and looks `to` a point, until it is given back with null; where somebody gets in)
-      shot(at) { const was = sceneShot; sceneShot = at; if (was?.to && !at) chase(car, 0, true); }, door: () => curbsideDoorPoint(car, promenade?.state.doorMove?.stance ?? BOARD.stance), riderReady: id => cab.boarding.ready(id),
+      shot(at) { const was = sceneShot; sceneShot = at; if (was?.to && !at?.to) { chase.high = at?.high ?? 0; chase.near = at?.near ?? 0; chase(car, 0, true); } }, door: () => curbsideDoorPoint(car, promenade?.state.doorMove?.stance ?? BOARD.stance), riderReady: id => cab.boarding.ready(id),
       // (missions/bomb: a gate that makes the car faster, up to `most` m/s, with a boost's fire: only for a car on its wheels, with the player at its wheel)
       push(dv, most) { if (mode !== 'driver' || walking.player || riding?.tram || !car.grounded || car.speed >= most) return false; car = { ...car, speed: Math.min(most, car.speed + dv) }; race.flare(.12); return true; },
       travel(x, z) { const pose = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!pose) return false; waterCrash.reset(); return recoverCab(pose); } } };

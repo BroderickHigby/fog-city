@@ -770,6 +770,10 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
     }
     return circles;
   }
+  /** The cars over the player's own that it cannot hit now (thrown in the air, on the way down): what the camera may meet, each as { body }. */
+  function overhead(player) {
+    return vehicles.filter((v) => v.active && v.state.y > (player.y ?? 0) + 0.5 && Math.hypot(player.x - v.state.x, player.z - v.state.z) < 14 && !overlapsVehicleHeight(v, player)).map((v) => ({ body: vehicleBody(v) }));
+  }
   const place = (v, path, s, rules = null) => {
     const fresh = startPose(path, s, v.cruise);
     if (path !== v.home.path) v.homeRules = null;
@@ -1144,5 +1148,5 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
     for (const [v, c] of pairs) if (!v.taken) { if (seenAt(c)) leave(v); else v.state = c; }
   }
   reset();
-  return { vehicles, reset, nearby, update, lend, giveBack, scene, streets, wayAt, seenAt, putBack };
+  return { vehicles, reset, nearby, overhead, update, lend, giveBack, scene, streets, wayAt, seenAt, putBack };
 }

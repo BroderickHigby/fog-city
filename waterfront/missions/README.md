@@ -74,6 +74,7 @@ What `m` can do:
 | `push(dv, most)` | makes the car faster, with the race's own boost fire |
 | `shot({ x, y, z, to })`, `shot(null)` | the camera of a short scene, and back |
 | `shot({ near: 1 })` | the camera comes up close behind the car, to show what is on it |
+| `shot({ high: 1 })` | the camera goes up and back, to show the cars all round the player's (a chase) |
 | `cast.rider({ id, in })`, `cast.people([...])` | somebody in the passenger seat, people in the street |
 | `later(fn)` | goes on after the end until it says true: what the mission leaves behind |
 

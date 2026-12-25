@@ -13,6 +13,8 @@ import { GAME, settle, shout } from './rules.mjs';
 const FROM_S = -2.4;
 /** The look back at the start: the camera ahead of the car on the stranger's side, low, looking back down the street (m). */
 const SHOT = Object.freeze({ ahead: 6.6, side: 3.3, up: 1.7, to: { ahead: -16, up: 2.6 } });
+/** And from "GO!" on: from higher up and further back, over the cars on the bumper (chase.js follow.high). */
+const OVER = Object.freeze({ high: 1 });
 const BILLS = Object.freeze(['#8fd694', '#6fbf78', '#c8efc4', '#eaf7e4']);
 
 export function start(m, at) {
@@ -46,13 +48,13 @@ export function start(m, at) {
         if (f.t < FROM_S) return;
         const first = !chase.pack.list.length;
         chase.step(dt, f);
-        if (at.rolling) return;
+        if (at.rolling) { if (first) env.shot(OVER); return; }
         // (who is after you, seen once before it begins)
         if (first) { stranger.appear(car); stranger.film(car, SHOT); m.say('in'); }
         stranger.step(dt, car);
         return;
       }
-      if (chase.pack.held()) { stranger.now(); chase.pack.go(); }
+      if (chase.pack.held()) { stranger.now(); env.shot(OVER); chase.pack.go(); }
       if (stranger.in < 1) stranger.step(dt, car); // (one at the door shuts it as the car leaves)
       const how = chase.step(dt, f);
       if (over) return;
