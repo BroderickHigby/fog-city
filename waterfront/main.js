@@ -190,6 +190,7 @@ function parkLife(...args) {
 import {pierFloor,pierCut} from './harbor-grade/scott-pier.mjs';
 import { createCoastalGround } from './landscape/ground.js';
 import { createCityParks } from './city-parks/index.js';
+import { createPlantedMedians } from './planted-medians/index.js';
 import { createTwinPeaks, RADIO_HOUSE } from './twin-peaks/index.js';
 import { createCoronaHeights } from './corona-heights/index.js';
 import { createOceanBeach } from './ocean-beach/index.js';
@@ -627,6 +628,8 @@ async function start() {
   const bikeTrail = makeMarinaTrail(northRoute, roads);
   const groundCover = createCoastalGround(scene, (x,z)=>pierCut(x,z)||harborGrade.model.bankAt(x,z) ? harborGrade.drawnGround(x,z) : ground(x,z), renderer, bikeTrail.clearance);
   const cityParks = createCityParks(scene, terrainGround, { quality, renderer, addCover: groundCover.addParkCover });
+  // ?medians=0 shows the middle strips as bare stone.
+  const plantedMedians = params.get('medians') === '0' ? null : createPlantedMedians(scene, roads, terrainGround, { renderer, low: quality === 'low' });
   const twinPeaks = createTwinPeaks(scene, terrainGround, { quality, addCover: groundCover.addParkCover, radioRing: buildingRecords(world.tiles, new Set([RADIO_HOUSE]))[0]?.footprint });
   const oceanBeach = createOceanBeach(scene, terrainGround, { quality });
   const coronaHeights = createCoronaHeights(scene, terrainGround, { quality, renderer, addCover: groundCover.addParkCover });
@@ -2988,6 +2991,7 @@ async function start() {
     if (mode === 'flight' || (mode === 'intro' && surveyViewer)) curbs.stream.update(sceneryViewer);
     groundCover.update(sceneryViewer,camera.position.y);
     cityParks.update(sceneryViewer);
+    plantedMedians?.update(sceneryViewer);
     twinPeaks.update(sceneryViewer);
     coronaHeights.update(sceneryViewer);
     oceanBeach.update(sceneryViewer);

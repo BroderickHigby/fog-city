@@ -31,6 +31,7 @@ import { correctEmbarcaderoStreetDetail } from './embarcadero/street-detail.mjs'
 import { registerMissionPalms } from './embarcadero/mission-palms.mjs';
 import { registerFerryPalms } from './embarcadero/ferry-palms.mjs';
 import { registerMedianPalms } from './embarcadero/median-palms.mjs';
+import { correctDoloresRoads, registerDoloresPalms } from './planted-medians/plan.mjs';
 import { registerHillstoneTrees } from './businesses/hillstone/trees.mjs';
 import { propsFromStreetDetail, propIndex } from '../src/sim/props.ts';
 import { replaceFortPointTiles } from './fort-point/index.mjs';
@@ -154,7 +155,7 @@ export async function prepareWorldSliced(bytes, sourceRoads, boundary, again, pa
 }
 
 function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
-  const roads = again?.roads ?? correctLombardRoads(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads))));
+  const roads = again?.roads ?? correctDoloresRoads(correctLombardRoads(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads)))));
   const packTiles = bytes instanceof Uint8Array ? decodeColliderPack(bytes).tiles : bytes;
   const landmarks = replaceLandmarkWorld(packTiles, 'sf').tiles;
   const ballpark = replaceBallparkTiles(landmarks);
@@ -399,7 +400,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
 function prepareTables({ streetTrees, rawMarkings, rawFurniture, rawSigns, rawLawns, signals }, roads, world) {
   const lawns = addPlazaLawns(rawLawns);
   // The ballpark plazas use tall fan palms. Keep their surveyed location and the same tree IDs for collisions.
-  const wharfTrees = registerSkyStarTrees(registerHillstoneTrees(registerMedianPalms(registerMissionPalms(registerFerryPalms(streetTrees)))));
+  const wharfTrees = registerSkyStarTrees(registerHillstoneTrees(registerMedianPalms(registerMissionPalms(registerFerryPalms(registerDoloresPalms(streetTrees, roads))))));
   const fanClass = wharfTrees.classes.length;
   const ballparkPalms = BALLPARK_TREES.map(([id, x, z, , height]) => [id, x, z, fanClass, height]);
   // Rincon Park by Harrison: crown widths from SF's 2025 8 cm orthophoto.
