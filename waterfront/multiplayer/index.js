@@ -466,7 +466,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     propose,
     answer(a) { if (a === 'in' && blocked()) return; link?.send({ t: 'race', a }); },
     cancel() { link?.send({ t: 'race', a: 'cancel' }); },
-    quit() { race.quit(); refreshRace(); },
+    quit: () => hooks.quitRace(),
   } });
   ui.setRoom(null);
   refreshRace();
@@ -603,6 +603,8 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     held: () => race.held(),
     /** In a room's race, from the grid to the line. */
     racing: () => race.racing(),
+    /** Out of the race, still in the room (the city map takes the player somewhere else). */
+    quitRace() { race.quit(); refreshRace(); },
     /** R: where a race puts the car back (see live-race.mjs), or undefined when no race has a say. */
     reset() { const p = race.reset(); if (p) graceUntil = ticks + GRACE_TICKS; return p; },
     /** The other drivers for the map: [{ slot, name, colour, x, z, heading }]. */

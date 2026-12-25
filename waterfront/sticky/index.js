@@ -266,6 +266,18 @@ export function attachSticky(ctx) {
     race.retryWith?.(null);
   }
   // ------------------------------------------------------------ the Presidio run
+  /**
+   * The player goes somewhere else by the city map (main.js letGo): the run and the shift end here, with no card, no note
+   * and no new rider. The shift's total counts.
+   */
+  function letGo() {
+    againUntil = 0; race.retryWith?.(null);
+    run = runOff(run); runFare = null;
+    if (shift.on) { document.body.classList.remove('sticky-shift'); store.shift(shift.cents, shift.fares.length); }
+    shift = createShift();
+    clearCard();
+    finishNote?.remove(); finishNote = null;
+  }
   function runFrame(g, onOpening, dt) {
     runT += dt;
     againFrame(g);
@@ -629,7 +641,7 @@ export function attachSticky(ctx) {
     shift: { on: shift.on, done: shift.done, t: +shift.t.toFixed(1), fares: shift.fares.length, cents: shift.cents, chain: shift.chain, multiplier: multiplier(shift.chain), current: shift.current && { ...shift.current }, pays: shift.fares },
     card: card?.dataset.kind ?? null, name, stalls, gaveUp: shift.gaveUp ?? 0, againMs: seen.againMs, firstFareMs: seen.firstFareMs, pickupDist: seen.pickupDist.slice(), store: store.read(),
     raceButton: !raceBtn.hidden, marker: next.hidden ? null : next.textContent }),
-    startOpening, beginShift, leaveRace,
+    startOpening, beginShift, leaveRace, letGo,
     /** Test hook: the finish card for a given result ({ field: { result }, raceSeconds }). */
     finishForTest: (info) => showFinish(info),
     /** The Presidio run now: { phase, race, fare, result, coach (the tutorial line's step id or null) }. */

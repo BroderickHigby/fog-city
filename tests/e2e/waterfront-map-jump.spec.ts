@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
 
-// Jump there (from earthonline's map teleport, Dec 2026): from the L map the cab is put on the street at the
-// waypoint at once. In free roam it lands in a clear lane near the waypoint, facing along the street; with no
-// waypoint it stays where it is.
+// Jump there (from earthonline's map teleport, Dec 2026): from the city map the car is put on the street at the waypoint at
+// once, under the loading picture. It lands in a clear lane near the waypoint, facing along the street, also with a pickup
+// booked, which ends (owner, 2026-12-24: "if I press jump there, it should just allow me to jump"). With no waypoint it
+// stays where it is.
 
 type Hooks = {
-  info(): { mode: string; car: { x: number; z: number; heading: number; speed: number }; lostNumbers: number; waterCrash: { phase: string } };
+  info(): { mode: string; phase?: string | null; car: { x: number; z: number; heading: number; speed: number }; lostNumbers: number; waterCrash: { phase: string } };
   placeCar(x: number, z: number, heading: number, speed?: number): boolean;
   advance(n: number): number;
 };
@@ -14,6 +15,7 @@ type Playground = {
   list(): { id: string; kind: string; start: { x: number; z: number; heading?: number } }[];
   waypoint(): { x: number; z: number } | null;
   jumpToWaypoint(): boolean;
+  hopping(): boolean;
   clearWaypoint(): void;
   openMap(): void;
   closeMap(): void;
@@ -21,7 +23,10 @@ type Playground = {
 };
 type W = { __waterfront: Hooks; __fogPlayground: Playground };
 
-/** Open the L map centred on (x, z). The map's first frame fits the whole city, so wait for it before looking. */
+/** The picture that covers a jump is gone: the game shows again. */
+const landed = (page: import("@playwright/test").Page) => page.waitForFunction(() => !(window as unknown as W).__fogPlayground.hopping(), null, { timeout: 120_000 });
+
+/** Open the city map centred on (x, z). The map's first frame fits the whole city, so wait for it before looking. */
 async function openMapAt(page: import("@playwright/test").Page, at: { x: number; z: number }) {
   await page.evaluate(() => (window as unknown as W).__fogPlayground.openMap());
   await page.waitForFunction(() => (window as unknown as W).__fogPlayground.map().size[0] > 0, null, { timeout: 120_000 });
@@ -40,13 +45,19 @@ test("Jump there puts the cab on the waypoint's street, and does nothing without
   // No waypoint: refused, the cab stays put.
   expect(await page.evaluate(() => { const w = window as unknown as W; w.__fogPlayground.clearWaypoint(); return w.__fogPlayground.jumpToWaypoint(); })).toBe(false);
 
+  // A pickup is booked: it must not stop the jump. (On 2026-12-24 it did, for all three buttons of the map.)
+  await page.evaluate(() => (document.getElementById("hail") as HTMLButtonElement).click());
+  await page.waitForFunction(() => (window as unknown as W).__waterfront.info().phase === "pickup", null, { timeout: 120_000 });
+
   // Bay St at The Embarcadero, about 2 km from the Ferry Building start.
   const wp = await page.evaluate(() => (window as unknown as W).__fogPlayground.setWaypoint({ x: -1010, z: -1335 }));
   expect(wp).not.toBeNull();
   expect(Math.hypot(wp!.x - before.x, wp!.z - before.z)).toBeGreaterThan(1000);
   expect(await page.evaluate(() => (window as unknown as W).__fogPlayground.jumpToWaypoint())).toBe(true);
+  await landed(page);
   const after = await page.evaluate(() => (window as unknown as W).__waterfront.info());
   expect(after.mode).toBe("driver");
+  expect(after.phase ?? null).toBeNull();
   expect(Math.hypot(after.car.x - wp!.x, after.car.z - wp!.z)).toBeLessThan(40);
   // A plain waypoint is reached by the jump, so it is cleared.
   expect(await page.evaluate(() => (window as unknown as W).__fogPlayground.waypoint())).toBeNull();
@@ -80,6 +91,7 @@ test("Jump there puts the cab on the waypoint's street, and does nothing without
   await page.mouse.dblclick(at!.x, at!.y);
   await page.waitForFunction(({ x, z }) => { const c = (window as unknown as W).__waterfront.info().car; return Math.hypot(c.x - x, c.z - z) < 60; }, target, { timeout: 120_000 });
   expect(await page.evaluate(() => (window as unknown as W).__fogPlayground.map().open)).toBe(false);
+  await landed(page);
 
   // A single click sets a waypoint and a single click on it clears it again; a right-click clears it too.
   // (Bay St again: a waypoint next to the cab would count as reached at once)
