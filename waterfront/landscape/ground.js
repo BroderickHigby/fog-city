@@ -103,7 +103,7 @@ export function createCoastalGround(scene, ground, renderer, bikeClearance=[]) {
       Object.assign(shader.uniforms, field.uniforms, { blades: { value: grassTexture }, beachGrain:{value:beachSandTexture()}, turfMap: { value: turfTexture } });
       patchCoastalGround(shader);
     };
-    mat.customProgramCacheKey = () => 'coastal-ground:v7';
+    mat.customProgramCacheKey = () => 'coastal-ground:v8';
     return mat;
   }
   function turfTextureOf(raster) {
