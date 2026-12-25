@@ -1,5 +1,6 @@
 import { nearbyBuildings } from '../../src/sim/world.ts';
 import { replaceFootBuilding } from '../foot-building.mjs';
+import { PALMS, POT_RADIUS } from './fittings.mjs';
 
 // Local metres east and south of the hall centre. Heights are world metres.
 export const X = -10586, Y = 10.2, Z = 1706;
@@ -123,6 +124,7 @@ export function sutroWorld(world) {
   }
   for (const u of [-37,-13,12]) for (let v=-45; v<=45; v+=10) post(u,v,.47);
   for (let v=-55; v<=55; v+=5) post(22,v,.238);
+  for (const [u,v] of PALMS) post(u,v,POT_RADIUS);
   for (const u of [17.12,22.88]) {
     for (let i=0; i<7; i++) {
       const z = 55+i*6.8;

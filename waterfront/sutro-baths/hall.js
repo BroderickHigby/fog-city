@@ -1,42 +1,52 @@
 import * as T from 'three';
 import { glazing } from './glass.js';
-import { sign } from './craft.js';
-import { STEPS, Y } from './site.mjs';
+import { shadeLamp } from './fittings.js';
+import { scriptSign } from './signs.js';
+import { buildWalkway } from './walkway.js';
 
-const iron=0x213634, sage=0x4b7069, trim=0xefe2c0, gold=0xc1924e, wood=0x764122, dark=0x37251d;
+// The leaf green ironwork, brown purlins and red woodwork of the 1896 view.
+const iron=0x74896a, sage=0x637a5c, purlin=0x3a2f25, trim=0xd9cba8, gold=0xa9793c, wood=0x7d4a35, dark=0x37251d, stone=0x8f8573;
 const bays=[[-37,-13],[-13,12],[12,37]];
 
-function column({rod,beam,globe},x,z) {
-  rod(iron,x,7,z,.205,14);
-  for (const [h,r,d,col] of [[.5,.43,1,sage],[1,.47,.1,iron],[1.2,.32,.32,sage],[1.4,.36,.08,gold],
-    [11.65,.29,.15,sage],[11.84,.34,.09,gold],[13.5,.38,.8,sage],[13.97,.48,.13,iron]])
-    rod(col,x,h,z,r,d);
-  for(const s of [-1,1]) {
-    if (Math.abs(x+s*4)<37) beam(iron,[x,11.7,z],[x+s*3.6,14,z],.17,.19);
-    if (Math.abs(z+s*4)<55) beam(iron,[x,11.7,z],[x,14,z+s*3.6],.16,.16);
+// Built-up square posts: four angles laced round a plate core, on a stone foot.
+function column({box,beam,taper,stud},x,z) {
+  taper(stone,x,.2,z,.92,.42,.92,8,1);
+  taper(iron,x,.55,z,.8,.32,.8,8,.72);
+  box(sage,x,7.2,z,.3,13.2,.3);
+  for (const s of [-1,1]) for (const t of [-1,1]) box(iron,x+s*.17,7.2,z+t*.17,.09,13.2,.09);
+  for (const [h,w,d,col] of [[.8,.5,.12,iron],[4.2,.46,.16,iron],[8.4,.46,.16,iron],[11.3,.5,.16,iron],[13.6,.56,.55,sage],[13.93,.74,.12,iron]])
+    box(col,x,h,z,w,d,w);
+  // Rivets up to where the eye can still tell them apart.
+  if (x<30) for (let h=1.05;h<4;h+=.3) for (const s of [-1,1]) for (const t of [-1,1]) {
+    stud(iron,x+s*.17,h,z+t*.222,.032,.032,.02); stud(iron,x+t*.222,h,z+s*.17,.02,.032,.032);
   }
-  globe(gold,x,1.52,z,.23,.09);
+  for(const s of [-1,1]) if (Math.abs(z+s*4)<55) {
+    // Curved knee braces along the nave.
+    let last=[x,11.4,z+s*.2];
+    for(let i=1;i<=4;i++) {
+      const a=i*Math.PI/8, p=[x,11.4+2.55*Math.sin(a),z+s*(.2+2.9*(1-Math.cos(a)))];
+      beam(iron,last,p,.12,.12); last=p;
+    }
+  }
 }
 
-function truss({beam,box,rod,globe},a,b,z) {
-  const m=(a+b)/2;
-  // Long tie rod and two courses of webbing below the glass.
-  box(iron,m,14,z,b-a,.22,.2);
-  for(const x of [a,b]) {
-    const p=(t,drop=0)=>[x+(m-x)*t,14+7*t-drop,z];
-    beam(iron,p(0),p(1),.23,.26);
-    beam(iron,p(.02,.14),p(1,1.7),.16,.18);
-    for(let i=0;i<6;i++) {
-      const t=i/6, u=(i+1)/6;
-      beam(sage,p(t),p(u,1.7*u),.08,.1);
-      beam(iron,p(u,1.7*u),p(u),.08,.1);
-    }
-    beam(iron,p(.65,1.1),[m,14,z],.09,.09);
-    beam(iron,p(.65,1.1),[x+(m-x)*.65,14,z],.08,.08);
+// Bowstring rib of the photographs: an arch springs from the posts, touches
+// the rafters at their middle and hangs a thin tie on slender verticals.
+const arch=u=>11.2+8*(1-u*u);
+function truss(k,a,b,z) {
+  const {beam,box,pipe,stud}=k, m=(a+b)/2, half=(b-a)/2;
+  box(iron,m,14,z,b-a,.1,.12);
+  for(const x of [a,b]) beam(iron,[x,14,z],[m,21,z],.2,.24);
+  for(let i=-9;i<9;i++) {
+    const p=[m+half*i/9,arch(i/9),z], q=[m+half*(i+1)/9,arch((i+1)/9),z];
+    beam(iron,p,q,.15,.24);
+    if (i>-9) stud(sage,p[0],p[1],z,.05,.3,.2);
   }
-  rod(iron,m,14.9,z,.045,9);
-  rod(gold,m,10.42,z,.43,.14);
-  globe(null,m,10.18,z,.32,.29);
+  for(const u of [-.75,-.6,-.45,-.3,-.15,0,.15,.3,.45,.6,.75])
+    pipe(sage,[m+half*u,14,z],[m+half*u,21-7*Math.abs(u),z],.026);
+  for(const s of [-1,1]) for(const [u,w] of [[.75,.6],[.45,.6],[.45,.3],[.15,.3]])
+    pipe(sage,[m+s*half*u,14,z],[m+s*half*w,arch(w),z],.018);
+  if (Math.abs(z)<55) shadeLamp(k,m,10.25,z,arch(0));
 }
 
 function cupola(root,k,x,z) {
@@ -58,8 +68,8 @@ function cupola(root,k,x,z) {
   rod(gold,x,30.1,z,.08,1.55);globe(gold,x,30,z,.29);
 }
 
-function envelope(root,k) {
-  const {box,beam}=k, glass=glazing(root);
+function envelope(root,k,day) {
+  const {box,beam}=k, glass=glazing(root,day);
   for(const x of [-37,-13,12,37]) {
     box(iron,x,14,0,.28,.46,110);
     for(let z=-45;z<=45;z+=10) column(k,x,z);
@@ -68,23 +78,23 @@ function envelope(root,k) {
     const m=(a+b)/2;
     for(let z=-55;z<=55;z+=10) truss(k,a,b,z);
     for(const x of [a,b]) {
-      glass.panel([x,14,-55],[x,14,55],[m,21,55],[m,21,-55],22,3);
-      for(let j=1;j<5;j++) box(sage,x+(m-x)*j/5,14+7*j/5,0,.125,.17,110);
+      glass.panel([x,14,-55],[x,14,55],[m,21,55],[m,21,-55],176,7);
+      for(let j=1;j<5;j++) box(purlin,x+(m-x)*j/5,14+7*j/5,0,.125,.17,110);
       for(let z=-52.5;z<55;z+=2.5)
-        if (z%10!==5 && z%10!==-5) beam(sage,[x,14,z],[m,21,z],.095,.095);
+        if (z%10!==5 && z%10!==-5) beam(purlin,[x,14,z],[m,21,z],.08,.08);
     }
     box(sage,m,21,0,.125,.17,110);
     box(sage,m,21.45,0,2.5,.18,110);
     for(const s of [-1,1]) box(iron,m+s,21.16,0,.12,.53,110);
     for(const z of [-55,55]) {
-      glass.panel([a,14,z],[b,14,z],[m,21,z],[m,21,z],5,2);
+      glass.gable([a,14,z],[b,14,z],[m,21,z],30,9);
       for(let j=-3;j<=3;j++) box(sage,m+j*3,14+3.5-.84*Math.abs(j),z,.16,7-1.68*Math.abs(j),.16);
     }
   }
   for(const s of [-1,1]) {
     const x=s*37;
     box(sage,x,1,0,.42,2,110);
-    glass.panel([x,2,-55],[x,2,55],[x,14,55],[x,14,-55],22,2);
+    glass.panel([x,2,-55],[x,2,55],[x,14,55],[x,14,-55],132,16);
     for(let z=-55;z<=55;z+=5) box(iron,x,7,z,.25,14,.23);
     for(const y of [1.95,7.96,13.94]) box(sage,x,y,0,.41,.25,110);
   }
@@ -93,7 +103,7 @@ function envelope(root,k) {
       for(const [a,b] of spans) {
         const m=(a+b)/2;
         box(sage,m,1,z,b-a,2,.36);
-        glass.panel([a,2,z],[b,2,z],[b,14,z],[a,14,z],Math.round((b-a)/5),2);
+        glass.panel([a,2,z],[b,2,z],[b,14,z],[a,14,z],6*Math.round((b-a)/5),16);
         for(let i=a;i<b;i+=4) box(iron,i,7,z,.2,14,.2);
         for(const y of [2,8]) box(sage,m,y,z,b-a,.25,.4);
       }
@@ -103,7 +113,7 @@ function envelope(root,k) {
   for(const z of [-54.6,54.6]) {
     const angle=z>0?Math.PI:0;
     box(iron,-.5,9,z,15.8,2.85,.36);
-    sign(root,'S U T R O   B A T H S',-.5,9,z-Math.sign(z)*.2,15.25,2.45,angle);
+    scriptSign(root,'Sutro Baths',-.5,9,z-Math.sign(z)*.2,15.25,2.45,angle);
   }
   glass.finish();
 }
@@ -143,54 +153,22 @@ function gallery(root,k) {
       box(wood,25.24+i,9.15+i*.44,z,.08,.41,8.4);
     }
   }
-  for(const z of [-36,0,36]) sign(root,'G A L L E R Y',21.76,7.86,z,5,.88,-Math.PI/2);
+  for(const z of [-36,0,36]) scriptSign(root,'Gallery',21.76,7.86,z,3.6,.95,-Math.PI/2);
 }
 
-function entrance(root,k) {
-  const {box,beam,rod,globe}=k;
-  for(const [a,b,top] of STEPS) {
-    const y=top-Y, z=(a+b)/2;
-    box(0x988576,20,y-5.115,z,6,10,b-a);
-    box(trim,20,y-.062,z,6.04,.124,b-a);
-    for(const s of [-1,1]) {
-      box(sage,20+2.99*s,y+.12,z,.26,.65,b-a);
-      box(0x8f754b,20+2.60*s,y+.002,z,.095,.006,b-a);
-    }
-    if (b-a<.5) box(0x997448,20,y-.014,a-.012,5.7,.042,.061);
-    else for (let t=a+.64;t<b;t+=.64) box(0x978574,20,y+.003,t,5.1,.009,.012);
-  }
-  // Use the collision profile to run continuous handrails over each landing.
-  const posts=STEPS.filter(([a,b],i)=>i%4===0||b-a>.5);
-  for (const s of [-1,1]) {
-    const x=20+2.88*s;
-    let last;
-    for(const [a,,top] of posts) {
-      const h=top-Y+1.23;
-      rod(iron,x,h-.61,a,.075,1.22);
-      if(last) beam(gold,last,[x,h,a],.105);
-      last=[x,h,a];
-    }
-  }
-  const landing=STEPS.find(([a,b])=>a<=106&&b>=106)[2]-Y;
-  for(const x of [16.35,23.65]) {
-    box(sage,x,landing+2.7,110,1.35,5.6,1.35);
-    for(const h of [.6,4.95,5.5]) box(trim,x,landing+h,110,1.64,.32,1.64);
-    globe(null,x,landing+6.1,110,.48);
-  }
-  box(iron,20,landing+4.7,110,7.5,1.45,.42);
-  sign(root,'SUTRO BATHS',20,landing+4.7,110.23,7.4,1.32);
-  sign(root,'POINT LOBOS AVE',20,landing+4.7,109.77,7.4,1.32,Math.PI);
-  sign(root,'POINT LOBOS AVE',20,6,54.75,5.8,1,Math.PI);
-  sign(root,'SUTRO BATHS',20,6,55.25,5.8,1);
+function door(root) {
+  scriptSign(root,'Point Lobos Avenue',20,6,54.72,5.4,1.15,Math.PI);
+  scriptSign(root,'Sutro Baths',20,6,55.28,5.4,1.15);
 }
 
-export function buildHall(root,k) {
+export function buildHall(root,k,day,low) {
   k.box(0x625850,0,-8,0,74,14,110);
   for (const s of [-1,1]) {
     for (let z=-55;z<55;z+=5) k.box(dark,37*s,-4.3,z,.55,8.6,.58);
     for (const y of [-.35,-1.3,-2.3]) k.box(iron,37*s,y,0,.3,.31,110);
   }
-  envelope(root,k);
+  envelope(root,k,day);
   gallery(root,k);
-  entrance(root,k);
+  door(root);
+  buildWalkway(root,k,low);
 }

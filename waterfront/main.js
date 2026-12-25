@@ -3003,7 +3003,8 @@ async function start() {
     streetFurniture.update(dt,camera.position);
     trailLife.update(dt,car,camera.position,promenade?.state.people ?? []);
     city.update(sceneryViewer, dt, camera, simTick, walking.player);
-    baths.update(seconds,camera);
+    const dive=baths.update(seconds,camera);
+    if(dive) streetAudio?.waterBurst(dive.level,dive.pan);
     airTaxis(seconds,camera);
     updateBusinesses(sceneryViewer);
     updateNeighborhoodPaint(sceneryViewer);

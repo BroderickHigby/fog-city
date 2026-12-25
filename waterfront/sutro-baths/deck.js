@@ -1,8 +1,10 @@
 import * as T from 'three';
 import { POOLS } from './site.mjs';
-import { painted, sign } from './craft.js';
+import { painted } from './craft.js';
+import { scriptSign } from './signs.js';
+import { wet } from './weathering.js';
 
-const oak=0x784026, brass=0xb7793e, pipe=0xe7d7af, blue=0x235055;
+const oak=0x7d4a35, brass=0x7f4a35, white=0xe2dac6, green=0x637a5c;
 
 function floorboards(root) {
   const boards=painted(1024,1024,(c,w,h)=>{
@@ -44,23 +46,23 @@ function floorboards(root) {
   geometry.setAttribute('color',new T.Float32BufferAttribute(color,3));
   geometry.setIndex(idx);
   geometry.computeVertexNormals();
-  const floor = new T.Mesh(geometry,new T.MeshStandardMaterial({map:boards,vertexColors:true,roughness:.44}));
+  const floor = new T.Mesh(geometry,wet(new T.MeshStandardMaterial({map:boards,color:0xb8a89c,vertexColors:true,roughness:.68})));
   floor.receiveShadow=true;
   root.add(floor);
   return boards;
 }
 
 function rim(k,x0,z0,x1,z1) {
-  const {box,beam,rod,globe}=k;
+  const {beam,rod,pipe}=k;
   const length=Math.hypot(x1-x0,z1-z0),n=Math.ceil(length/2.8);
-  for (const [y,width,color] of [[-.54,.95,blue],[-.18,.15,oak],[-.038,.105,pipe],
-    [.48,.038,pipe],[.71,.038,pipe],[.94,.067,brass]]) {
+  for (const [y,width,color] of [[-.54,.95,0x7d8a72],[-.18,.15,oak],[-.038,.105,white]]) {
     beam(color,[x0,y,z0],[x1,y,z1],x0===x1&&y<0?.14:width,z0===z1&&y<0?.14:width);
   }
+  for (const [y,r,color] of [[.48,.019,white],[.71,.019,white],[.94,.034,brass]]) pipe(color,[x0,y,z0],[x1,y,z1],r);
   for(let i=0;i<n;i++) {
     const x=x0+(x1-x0)*i/n,z=z0+(z1-z0)*i/n;
-    rod(pipe,x,.46,z,.047,.98);rod(blue,x,.08,z,.09,.16);
-    globe(brass,x,.98,z,.068);
+    rod(white,x,.46,z,.032,.98);rod(green,x,.05,z,.075,.1);
+    rod(brass,x,.94,z,.045,.05);
   }
 }
 
@@ -84,14 +86,14 @@ function slide(root,k,x,z,dir) {
   }
   const surface=new T.BufferGeometry();
   surface.setAttribute('position',new T.Float32BufferAttribute(v,3));surface.setIndex(idx);surface.computeVertexNormals();
-  root.add(new T.Mesh(surface,new T.MeshStandardMaterial({color:0xc99752,metalness:.48,roughness:.26,side:T.DoubleSide})));
+  root.add(new T.Mesh(surface,new T.MeshStandardMaterial({color:0x647d5c,metalness:.1,roughness:.3,side:T.DoubleSide})));
   box(oak,x-.58*dir,5.24,z,1.32,.2,1.87);
   for(const side of [-1,1]) {
     const at=z+.8*side;
-    for(const dx of [-1,0]) rod(blue,x+dx*dir,2.69,at,.082,6.7);
+    for(const dx of [-1,0]) rod(green,x+dx*dir,2.69,at,.082,6.7);
     beam(brass,[x-1.18*dir,6.1,at],[x+.47*dir,6.1,at],.1);
     beam(oak,[x,4.9,at],[x+2.68*dir,-.4,at],.17);
-    beam(blue,[x-1.15*dir,5.4,at],[x-2.4*dir,-.39,at],.11);
+    beam(green,[x-1.15*dir,5.4,at],[x-2.4*dir,-.39,at],.11);
   }
   for(let j=0;j<18;j++) box(oak,x-(2.3-j*.068)*dir,.29*j+.11,z,.42,.11,1.59);
 }
@@ -107,8 +109,8 @@ export function buildDeck(root,k) {
     }
     if(i) {
       const centre=(a+c)/2;
-      k.box(blue,centre,.58,d,2,.58,.1);
-      sign(root,'BATH  ·  '+(i+1),centre,.58,d+.06,1.98,.53);
+      k.box(green,centre,.58,d,2,.58,.1);
+      scriptSign(root,'Bath No. '+(i+1),centre,.58,d+.06,1.98,.53);
     }
   }
   slide(root,k,7,34,-1);slide(root,k,-30,-31,1);

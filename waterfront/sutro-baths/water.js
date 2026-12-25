@@ -2,6 +2,7 @@
 // metres so neither a mirror render nor another camera pass is needed.
 import * as T from 'three';
 import { waterSlopeTexture } from '../art/noise.js';
+import { daylight } from './daylight.js';
 
 const LEVEL = -0.34;
 const VERTEX = /* glsl */ `
@@ -62,7 +63,7 @@ float bar(float x, float period, float radius, float blur) {
   return (1. - smoothstep(max(0., radius - .5 * blur), radius + .5 * blur, d)) * min(1., 2. * radius / blur);
 }
 
-vec3 hall(vec3 r, float blur, float light) {
+vec3 hall(vec3 r, float blur, float rough, float light) {
   // Height above water. The first two roof planes over the ray's entry
   // through the eaves bound its path in that bay, even across the ridge.
   vec2 dir = mix(vec2(-1.), vec2(1.), step(vec2(0.), r.xz));
@@ -78,9 +79,12 @@ vec3 hall(vec3 r, float blur, float light) {
   float seat = (22. - p.x) * inv.x;
   bool gallery = seat > 0. && seat * r.y < 12. && seat < min(wall.x, wall.y);
   float t = gallery ? seat : min(roof, min(wall.x, wall.y));
+  // Ripples too small for a pixel spread the reflection with distance.
+  blur += 2. * rough * t;
   vec3 h = vec3(p.x, 0., p.y) + r * t;
-  vec3 iron = vec3(.012, .021, .019);
-  vec3 glass = mix(vec3(.28, .37, .48), vec3(1.46, 1.08, .73), smoothstep(.07, .68, sunLight.g));
+  vec3 iron = vec3(.050, .088, .044);
+  // The sky as it comes through salted panes, a little warmed by the sun.
+  vec3 glass = (skyLight * .60 + sunLight * .055) / max(.14, light);
   float post = bar(h.z + 5., 10., .23, blur);
   vec3 reflected;
   if (gallery) {
@@ -89,19 +93,20 @@ vec3 hall(vec3 r, float blur, float light) {
     float frame = bar(u, 5., .16, blur);
     reflected = mix(vec3(.064, .052, .038), vec3(.54, .41, .25), max(deck, frame)) * light;
     vec2 lamp = mod(vec2(u, h.y - 1.33), vec2(5., 4.1)) - vec2(2.5, 2.05);
-    reflected += vec3(1., .59, .23) * (.112 / (.022 + dot(lamp, lamp)));
+    reflected += vec3(1., .59, .23) * (.112 / (.022 + blur * blur + dot(lamp, lamp)));
   } else if (t == roof) {
     float truss = max(post, bar(h.x - bay.y, 12., .20, blur));
-    float pane = max(bar(h.z, 1.25, .035, blur), bar(h.x, 1.5, .045, blur));
-    vec3 sky = mix(vec3(.19, .29, .30), glass, .47 * (1. - smoothstep(.3, 2., abs(h.x - bay.y))));
+    float pane = max(bar(h.z, .625, .022, blur), bar(h.x, 1.7, .04, blur));
+    vec3 sky = glass * .62;
     reflected = mix(sky, iron, max(truss, pane * .62)) * light;
   } else {
     float u = t == wall.x ? h.z : h.x;
     float frame = max(bar(u, 5., .16, blur), bar(h.y - 2.34, 6., .14, blur));
     float pane = max(bar(u, .833, .029, blur), bar(h.y - 2.34, .75, .024, blur));
-    vec3 glazing = glass * mix(.34, 1., smoothstep(2.34, 6., h.y));
+    vec3 glazing = glass * mix(.62, 1., smoothstep(2.34, 8., h.y));
     reflected = mix(glazing, iron, max(frame, pane * .72)) * light;
-    if (h.y < 2.34) reflected = vec3(.03, .063, .054) * light;
+    float sill = .06 + .5 * blur;
+    reflected = mix(vec3(.052, .078, .046) * light, reflected, smoothstep(2.34 - sill, 2.34 + sill, h.y));
   }
   // Pendant globes below the trusses, one every ten metres.
   float cord = 10.52 / r.y;
@@ -109,7 +114,7 @@ vec3 hall(vec3 r, float blur, float light) {
     vec2 globe = p + r.xz * cord;
     globe.x -= globe.x < -13. ? -25. : globe.x < 12. ? -.5 : 24.5;
     globe.y = mod(globe.y, 10.) - 5.;
-    reflected += vec3(1., .69, .36) * (.29 / (.061 + dot(globe, globe)));
+    reflected += vec3(1., .69, .36) * (.29 / (.061 + rough * rough * cord * cord * 4. + dot(globe, globe)));
   }
   // The two iron colonnades sit in front of the glass.
   for (int i = 0; i < 2; i++) {
@@ -121,16 +126,20 @@ vec3 hall(vec3 r, float blur, float light) {
     }
   }
   vec2 rim = (mix(bounds.xy, bounds.zw, step(vec2(0.), r.xz)) - p) * inv;
-  float rail = r.y * min(rim.x, rim.y);
-  reflected = mix(reflected, vec3(.62, .38, .12) * light, 1. - smoothstep(.02, .07, abs(rail - 1.28)));
-  return mix(vec3(.052, .045, .03) * light, reflected, smoothstep(.30, .38, rail));
+  float reach = min(rim.x, rim.y), rail = r.y * reach, soft = 2. * rough * reach;
+  reflected = mix(reflected, vec3(.62, .38, .12) * light, (1. - smoothstep(.02, .07 + soft, abs(rail - 1.28))) * .06 / (.06 + soft));
+  return mix(vec3(.052, .045, .03) * light, reflected, smoothstep(.30 - soft, .38 + soft, rail));
 }
 
 void main() {
   #include <logdepthbuf_fragment>
   vec2 s = texture2D(slopes, p * vec2(.095, .16) + seconds * vec2(.018, -.038), 1.2).rg - .5;
   vec2 chop = texture2D(slopes, p.yx * vec2(.37, .26) + seconds * vec2(.082, .025), 1.25).ab - .5;
-  vec2 wave = s * .154 + chop * .092;
+  // Slopes finer than the pixel are taken out of the wave and kept as roughness.
+  float foot = length(fwidth(p));
+  vec2 keep = 1. / (1. + foot * foot * vec2(9., 60.));
+  vec2 wave = s * .105 * keep.x + chop * .050 * keep.y;
+  float rough = .012 + .040 * (1. - keep.x) + .020 * (1. - keep.y);
   #ifndef LOW
     wave += (texture2D(slopes, p * .71 - seconds * vec2(.09, .11), 1.35).rg - .5) * .026;
   #endif
@@ -139,20 +148,31 @@ void main() {
   vec3 r = reflect(-v, n);
   r.y = max(.006, abs(r.y));
   float light = daylight();
-  float blur = .018 + min(.22, .66 * length(fwidth(p)));
-  vec3 reflected = hall(r, blur, light);
+  vec3 reflected = hall(r, .018 + min(.22, .66 * foot), rough, light);
   float incidence = clamp(dot(n, v), 0., 1.);
   float fresnel = .024 + .976 * pow(1. - incidence, 5.);
   vec2 edge = min(p - bounds.xy, bounds.zw - p);
   float rim = min(edge.x, edge.y);
-  vec3 body = mix(vec3(.005, .036, .032), vec3(.011, .072, .061), smoothstep(.0, 1.3, rim));
-  body *= light * (.94 + 3.8 * wave.x + .13 * s.y);
+  // Milky sea water over a pale floor 1.5 m down, with the light dancing on it.
+  vec3 down = refract(-v, n, .75);
+  float deep = 1.5 / max(.25, -down.y);
+  vec2 q = p + down.xz * deep;
+  vec2 past = max(vec2(0.), max(bounds.xy - q, q - bounds.zw));
+  float side_ = smoothstep(.0, .25, max(past.x, past.y));
+  vec2 c = texture2D(slopes, q * .21 + seconds * vec2(.021, .013)).rg + texture2D(slopes, q.yx * .27 - seconds * vec2(.016, .024)).ba - 1.;
+  float net = pow(1. - min(1., 4.2 * abs(c.x + .4 * c.y)), 3.) * keep.y;
+  float seam = max(bar(q.x, 2., .02, foot + .02), bar(q.y, 2., .02, foot + .02));
+  vec3 bed = mix(vec3(.30, .35, .27), vec3(.17, .22, .17), max(side_, .5 * seam)) * (.76 + .45 * net * (1. - side_));
+  vec3 milk = vec3(.050, .125, .088) * mix(.72, 1., smoothstep(.0, 1.3, rim));
+  vec3 body = mix(milk, bed * vec3(.55, .92, .76), exp(-deep * vec3(.62, .44, .52)));
+  body *= light * (.96 + 1.6 * wave.x + .10 * s.y * keep.x);
   vec3 color = mix(body, reflected, fresnel);
   float glint = max(0., dot(r, sunDir));
   color += sunLight * (.46 * pow(glint, 220.) + 2.7 * pow(glint, 1800.));
   float froth = (1. - smoothstep(.012, .14, rim)) * smoothstep(-.10, .34, chop.x + s.y);
   color += light * froth * vec3(.22, .29, .26);
-  gl_FragColor = vec4(color, 1.);
+  // Swimmers show through the water below them, less the flatter the view.
+  gl_FragColor = vec4(color, 1. - .42 * exp(-.22 * deep) * (1. - min(1., 3. * fresnel)));
 ${FINISH}`;
 
 // Short bubbly wakes are a single instanced draw confined to the swimmers,
@@ -175,22 +195,18 @@ void main() {
 ${FINISH}`;
 
 export function addWater(group, pools, low) {
-  let root = group;
-  while (root.parent) root = root.parent;
-  const bay = root.getObjectByName(low ? 'low-sky-water' : 'atmosphere-water')?.material.uniforms;
+  const day = daylight(group, low);
   const uniforms = {
     ...T.UniformsUtils.clone(T.UniformsLib.fog),
     seconds: {value: 0},
-    slopes: bay?.tWater ?? {value: waterSlopeTexture(2, 128)},
-    sunDir: bay?.uSunDir ?? {value: new T.Vector3(-.8, .48, .36)},
-    sunLight: bay?.uSunLight ?? {value: new T.Vector3(3.4, 2.98, 2.5)},
-    skyLight: bay?.uHemiSky ?? {value: new T.Vector3(.72, .93, 1.2)},
+    slopes: day.slopes ?? { value: waterSlopeTexture(2, 128) },
+    sunDir: day.sunDir, sunLight: day.sunLight, skyLight: day.skyLight,
   };
   const material = new T.ShaderMaterial({
-    name:'Sutro water', uniforms, fog:true, defines:low ? {LOW:1} : {},
+    name:'Sutro water', uniforms, fog:true, transparent:true, defines:low ? {LOW:1} : {},
     vertexShader:VERTEX, fragmentShader:WATER,
   });
-  if (!bay?.tWater) material.addEventListener('dispose', () => uniforms.slopes.value.dispose());
+  if (!day.slopes) material.addEventListener('dispose', () => uniforms.slopes.value.dispose());
   const geometry = new T.BufferGeometry(), points = [], bounds = [], indices = [];
   for (const pool of pools) {
     const [x0,z0,x1,z1] = pool, i = points.length / 3;
@@ -218,6 +234,7 @@ export function addWater(group, pools, low) {
     name:'Sutro wakes', uniforms, fog:true, transparent:true, depthWrite:false,
     defines:{WAKE:1}, vertexShader:VERTEX, fragmentShader:FOAM,
   }));
+  wakes.renderOrder = 1; // on the water, and both behind the hall's glass (2)
   group.add(wakes);
   wakes.visible = false;
   const last = [];
