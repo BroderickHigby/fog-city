@@ -8,7 +8,7 @@ import { gridSlots, openingSlot } from './field.mjs';
 import { layoutPickups } from './pickups.mjs';
 import { seedOf } from './rival-driver.mjs';
 import { runNoviceRace, NOVICE } from '../sticky/novice-race.mjs';
-import { FERRY_START, OPENING_STARTS } from '../sticky/opening-starts.mjs';
+import { DRAWN_STARTS, FERRY_START, OPENING_STARTS } from '../sticky/opening-starts.mjs';
 import { OPENING_COURSE } from '../sticky/opening-course.mjs';
 import { routeInStartArea } from '../load-time/start-area.mjs';
 import { routeCurbsOf } from '../world.mjs';
@@ -26,6 +26,13 @@ test('the Ferry Building keeps its own opening race; every other start runs a co
     assert.ok(def.opening && def.openingAt === id && !def.level, id);
     assert.ok(!COURSES.some((c) => c.id === def.id) && !START_COURSES.some((c) => c.id === def.id), 'its times are not the ladder race\'s');
     assert.deepEqual(coursesWith(id).slice(0, -1), [...COURSES]);
+  }
+});
+
+test('a start the page draws is a trip to another place, never a loop', () => {
+  for (const id of DRAWN_STARTS.filter((other) => other !== FERRY_START)) {
+    const course = buildCourse(city.roads, openingDef(id)), a = course.startPose, b = course.route.at(course.finish);
+    assert.ok(!course.closed && Math.hypot(b.x - a.x, b.z - a.z) >= .4 * course.length, id);
   }
 });
 

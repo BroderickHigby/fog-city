@@ -13,15 +13,20 @@ export const FERRY_START = 'ferry';
  * (race/field.mjs FIRST_FIELD): a hill course is slower than the Embarcadero. Set from a new player's own mean on the
  * course (sticky/novice-race.mjs), in the same proportion as the Embarcadero's 34 to 41.
  * `wholeCity`: the race leaves the street tiles that come first (load-time/start-area.mjs), so the page waits for them all.
+ * `resting`: never drawn, only named in the address. Its course comes back to where it began, which felt like driving round one
+ * big square (owner, 2026-12-25); it is drawn again once the course is a trip from one place to another.
  */
 export const OPENING_STARTS = Object.freeze({
   [FERRY_START]: Object.freeze({ course: OPENING_COURSE.id, place: 'Ferry Building', to: 'Marina Blvd', short: OPENING_COURSE.short, mean: null }),
-  'russian-hill': Object.freeze({ course: 'hills', place: 'Russian Hill', to: 'Bay St', short: 'Russian Hill · over the crests of Filbert St', mean: Object.freeze([29.5, 35.5]) }),
-  lombard: Object.freeze({ course: 'lombard', place: 'Lombard Street', to: 'Bay St', short: 'Lombard Street · up the cable car hill', mean: Object.freeze([27.5, 33]) }),
+  'russian-hill': Object.freeze({ course: 'hills', place: 'Russian Hill', to: 'Bay St', short: 'Russian Hill · over the crests of Filbert St', mean: Object.freeze([29.5, 35.5]), resting: true }),
+  lombard: Object.freeze({ course: 'lombard', place: 'Lombard Street', to: 'Bay St', short: 'Lombard Street · up the cable car hill', mean: Object.freeze([27.5, 33]), resting: true }),
   'golden-gate': Object.freeze({ course: 'golden-gate', place: 'Golden Gate Bridge', to: 'Baker Beach', short: 'Presidio · under the Golden Gate Bridge', mean: Object.freeze([30.5, 37]) }),
   divisadero: Object.freeze({ course: 'divisadero', place: 'Pacific Heights', to: 'Marina Green', short: 'Pacific Heights · Divisadero St hill jumps to the Marina', mean: Object.freeze([31, 37.5]), wholeCity: true }),
   'golden-gate-park': Object.freeze({ course: 'jfk', place: 'Golden Gate Park', to: 'Ocean Beach', short: 'Golden Gate Park · JFK Drive to Ocean Beach', mean: Object.freeze([34, 41]), wholeCity: true }),
 });
+
+/** The starts a page may draw. */
+export const DRAWN_STARTS = Object.freeze(Object.keys(OPENING_STARTS).filter((id) => !OPENING_STARTS[id].resting));
 
 /** The browser's record of the starts still to come: { last, left: [ids] }. */
 export const STARTS_KEY = 'fog-city-starts.v1';
@@ -30,7 +35,7 @@ export const STARTS_KEY = 'fog-city-starts.v1';
  * The next start from the stored `record`: { id, record }. Every start comes once, in a random order, before any comes again, and
  * never the same one twice in a row. A browser with no record has only known the Ferry Building, so its first start is another.
  */
-export function drawStart(record, random, ids = Object.keys(OPENING_STARTS)) {
+export function drawStart(record, random, ids = DRAWN_STARTS) {
   const last = ids.includes(record?.last) ? record.last : FERRY_START;
   let left = Array.isArray(record?.left) ? ids.filter((id) => record.left.includes(id) && id !== last) : [];
   if (!left.length) left = ids.filter((id) => id !== last);

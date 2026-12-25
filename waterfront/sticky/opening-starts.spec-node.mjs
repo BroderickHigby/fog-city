@@ -1,7 +1,7 @@
 // node --test waterfront/sticky/opening-starts.spec-node.mjs — which race a page opens on.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FERRY_START, OPENING_STARTS, STARTS_KEY, drawStart, namedStart, openingStartFor } from './opening-starts.mjs';
+import { DRAWN_STARTS, FERRY_START, OPENING_STARTS, STARTS_KEY, drawStart, namedStart, openingStartFor } from './opening-starts.mjs';
 
 const ids = Object.keys(OPENING_STARTS), q = (s) => new URLSearchParams(s);
 /** The same "random" numbers on every run. */
@@ -14,8 +14,9 @@ test('the first start of a new browser is away from the Ferry Building, never th
     for (let i = 0; i < 40; i++) seen.push(openingStartFor(q(''), { storage, random }));
     assert.notEqual(seen[0], FERRY_START);
     seen.forEach((id, i) => { if (i) assert.notEqual(id, seen[i - 1], 'seed ' + seed); });
+    assert.ok(seen.every((id) => DRAWN_STARTS.includes(id)));
     // (a round holds all of them but the last start of the round before)
-    for (const id of ids) assert.ok(seen.slice(0, 2 * ids.length).includes(id), id + ' within two rounds, seed ' + seed);
+    for (const id of DRAWN_STARTS) assert.ok(seen.slice(0, 2 * DRAWN_STARTS.length).includes(id), id + ' within two rounds, seed ' + seed);
   }
 });
 
@@ -33,6 +34,10 @@ test('a start named in the address, a test tool and an invitation to friends are
 test('a broken or old record, or no storage, still gives a start', () => {
   const broken = { getItem() { throw Error('blocked'); }, setItem() { throw Error('blocked'); } };
   for (const storage of [null, broken, memory({ [STARTS_KEY]: '{not json' }), memory({ [STARTS_KEY]: '{"last":"gone","left":["gone"]}' })])
-    assert.ok(ids.includes(openingStartFor(q(''), { storage })));
+    assert.ok(DRAWN_STARTS.includes(openingStartFor(q(''), { storage })));
   assert.notEqual(drawStart({ last: 'lombard', left: ['lombard'] }, () => 0).id, 'lombard');
+});
+
+test('a record from before a start rested does not bring it back', () => {
+  for (let i = 0; i < 20; i++) assert.ok(DRAWN_STARTS.includes(drawStart({ last: 'divisadero', left: ['lombard', 'russian-hill'] }, () => i / 20).id));
 });
