@@ -66,7 +66,7 @@ const looks = {
     const first = LOOKS[0];
     const ready = await s.step('Open the game with a camera of its own', async () => {
       // (the look of a computer: the robots' other plays draw at Low)
-      const v = await s.boot({ view: 'ferry', quality: 'high', buildingId: 'survey', weather: first.weather, reviewCamera: first.pose.join(',') }, { clockAt: DECEMBER });
+      const v = await s.boot({ view: 'ferry', quality: 'high', parked: '1', buildingId: 'survey', weather: first.weather, reviewCamera: first.pose.join(',') }, { clockAt: DECEMBER });
       await s.eval(() => { const e = document.createElement('style'); e.textContent = 'body > :not(#world) { visibility: hidden !important }'; document.head.append(e); });
       return { mode: v.mode };
     });
@@ -197,7 +197,8 @@ const cars = {
   title: 'The keep list, cars: ten kinds of car taken at the first press, a street car pushed aside at 30 mph, and scratches that stay',
   query: { view: 'marina' }, page: [FOOT, STRAIGHT], task: 'keep 14', minutes: 25,
   async run(s) {
-    if (!(await open(s, 'marina')).ok) return;
+    // (the game has no parked cars: ?parked=1 brings the rows back, waterfront/parked-share.mjs)
+    if (!(await open(s, 'marina', { parked: '1' })).ok) return;
     await s.step('Take ten kinds of car, each at the first press', async () => {
       await getOut(s);
       // (beside the own car the button means the own car)

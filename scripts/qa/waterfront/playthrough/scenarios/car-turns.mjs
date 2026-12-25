@@ -156,7 +156,7 @@ async function drift(s, course, mph, { seconds = .6, off = 0 } = {}) {
 export const scenario = {
   id: 'car-turns',
   title: 'The player\'s car in a turn: the same before a race, in it, after it and after a crash; and the drift, that only the rear steps out of',
-  query: { view: 'inner-sunset' },
+  query: { view: 'inner-sunset', parked: '1' }, // (parked=1: the turn after a crash needs a car at the curb, and the game has none: waterfront/parked-share.mjs)
   page: [new URL('../straight.page.js', import.meta.url), new URL('./races.page.js', import.meta.url)],
   task: '#502',
   minutes: 25,

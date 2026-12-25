@@ -76,7 +76,8 @@ export const scenario = {
   minutes: 20,
   task: 'keep food carts',
   async run(s) {
-    if (!(await open(s, 'marina')).ok) return;
+    // (the game has no parked cars: ?parked=1 brings the rows back, waterfront/parked-share.mjs)
+    if (!(await open(s, 'marina', { parked: '1' })).ok) return;
     const own = s.last.vehicle;
     const both = async (whose) => {
       await s.goal({ kind: 'idle' });
