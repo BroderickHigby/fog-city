@@ -1,6 +1,6 @@
 // Render lookups on the finalized collider tiles. Keep hits and misses only for IDs
 // requested by building models. A new world's tile array gets its own cache.
-import { housesIn } from '../../src/sim/pack.ts';
+import { eachHouseIn } from '../../src/sim/pack.ts';
 
 const worlds = new WeakMap();
 
@@ -20,9 +20,7 @@ export function buildingRecords(tiles, ids) {
   for (const id of wanted) if (!cache.has(id)) missing.add(id);
   if (missing.size) {
     for (const id of missing) cache.set(id, []);
-    tiles.forEach((tile, i) => {
-      for (const record of housesIn(tile, missing)) cache.get(record.id).push({ tile: i, place: tile.buildings.indexOf(record), record });
-    });
+    tiles.forEach((tile, i) => eachHouseIn(tile, missing, (record, place) => cache.get(record.id).push({ tile: i, place, record })));
   }
   const matches = [];
   for (const id of wanted) for (const entry of cache.get(id)) matches.push(entry);
