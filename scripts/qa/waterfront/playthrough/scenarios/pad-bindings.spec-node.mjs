@@ -28,6 +28,8 @@ test('the words of a row give the buttons by their number', () => {
   assert.deepEqual(handOf('D-pad ← / →'), [14, 15]);
   assert.deepEqual(handOf('RT on foot / LB in the car'), [7, 4]);
   assert.deepEqual(handOf('Hold L3'), [10]);
+  assert.deepEqual(handOf('RT half way'), [7]);
+  assert.deepEqual(handOf('X with a gun out'), [2]);
   assert.equal(handOf('Left stick'), 'stick');
   assert.equal(handOf('Right stick'), 'right stick');
   assert.equal(handOf('Q'), null);
@@ -45,6 +47,6 @@ test('the robot reads the buttons of the game\'s own help screen, in the street 
   for (const [raceTune, guns] of [[false, false], [false, true], [true, false], [true, true]]) {
     const { Controller: rows } = await helpScreen(raceTune, guns);
     // (without guns the rows about them are not there)
-    assert.equal(rowsWrong(rows, KNOWN[raceTune ? 'race' : 'street'].filter((action) => guns || !/gun|[Ss]ho[ot]|Put it away/.test(action))), '');
+    assert.equal(rowsWrong(rows, KNOWN[raceTune ? 'race' : 'street'].filter((action) => guns || !/gun|[Ss]ho[ot]|Put it away|^Aim$|^Reload$/.test(action))), '');
   }
 });

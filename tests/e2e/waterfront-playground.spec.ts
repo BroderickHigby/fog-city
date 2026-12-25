@@ -306,6 +306,17 @@ test.describe("phones of every size", () => {
     await page.evaluate((id) => { (window as unknown as W).__fogPlayground.setWaypoint({ id }); }, photo.id);
     await page.waitForFunction(() => (window as unknown as W).__fogPlayground.goal());
     await everyPhone("a waypoint", "#pg-open, #pg-arrow .lab", PHONE_CONTROLS.replace("#navcard, ", ""));
+    // (a street name that takes two lines, and an offer of the city, as large as they come: loops/hud.js)
+    await page.evaluate(async () => {
+      const { createHud } = await import("/waterfront/loops/hud.js" as string);
+      createHud().layer.hidden = false;
+      const card = document.createElement("div");
+      card.id = "a-card"; card.style.cssText = "width:270px;height:55px;background:#123";
+      document.querySelector("#loops-hud .loops-col[data-slot=left]")!.append(card);
+      document.getElementById("street")!.textContent = "Martin Luther King Jr Dr";
+    });
+    await everyPhone("a waypoint and an offer", "#pg-open, #pg-arrow .lab, #a-card", PHONE_CONTROLS.replace("#navcard, ", ""));
+    await page.evaluate(() => { document.getElementById("loops-hud")!.remove(); });
     await page.evaluate(() => (window as unknown as W).__fogPlayground.clearWaypoint());
     // The line at the marker, of every kind.
     expect(every.length).toBeGreaterThan(8);

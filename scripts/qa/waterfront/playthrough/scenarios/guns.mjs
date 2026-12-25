@@ -48,7 +48,7 @@ export const gunLook = (s) => s.eval(() => {
   return { t: +(i.simTick / 60).toFixed(2), eye: i.camera, onFoot: Boolean(i.onFoot), y: i.onFoot?.y ?? i.car.y, speed: +i.car.speed.toFixed(2), car: { x: i.car.x, z: i.car.z, heading: i.car.heading }, cents: i.earnings.cents, race: i.race.phase,
     gun: g?.gun ?? null, there: Boolean(g), offered: Boolean(g?.offered), low: Boolean(g?.low), aim: g ? { yaw: g.aim.yaw, pitch: g.aim.pitch } : null, robots: g?.robots ?? 0, broken: g?.broken ?? 0, health: g?.health ?? null, best: g?.best ?? 0,
     shots: g?.shots ?? 0, hits: g?.hits ?? 0, tracers: g?.effects?.tracers ?? 0, burning: all.filter((r) => r.fire > .05 && r.phase !== 'down').length || (g?.effects?.burning ?? 0), target: g?.target ?? null, nearest: live[0] ?? null, near: live.slice(0, 12), ready: live.length,
-    kind: g?.kind ?? null, drum: g?.cell ?? null, reloading: (g?.reload ?? null) !== null, raised: g?.zoom ?? null, resets: i.resetHint?.padResets ?? 0, wave: g?.wave ?? 0, pause: g?.phase === 'rest', beaten: g?.beaten ?? null, word: shown('gun-beaten'), paid: g?.pay?.cents ?? 0, owed: g?.pay?.owed ?? 0, fromCar: i.onFoot ? +Math.hypot(i.onFoot.x - i.car.x, i.onFoot.z - i.car.z).toFixed(1) : 0, count: shown('gun-count'),
+    kind: g?.kind ?? null, drum: g?.cell ?? null, reloading: (g?.reload ?? null) !== null, raised: g?.zoom ?? null, resets: i.resetHint?.padResets ?? 0, wave: g?.wave ?? 0, pause: g?.phase === 'rest', falls: g?.falls ?? 0, fallen: (g?.fall ?? null) !== null, count: shown('gun-count'),
     hint: shown('gun-hint'), box: document.querySelector('#gun-box:not([hidden]) kbd.on')?.dataset.gun ?? null, over: shown('gun-over') };
 });
 /** The game goes on by one picture (a tenth of a second) and stands still again. */
@@ -315,7 +315,8 @@ async function leaveThem(s) {
 
 /**
  * The rows of the help screen about guns, once each, in the car and then on foot. `rows`: { pull: [{ name, press, gun }], change: [{ name, press, by }],
- * kinds: [{ name, press }], shoot: [{ name, hold(on), foot }], aim: { name, move } or null, away: { name, press } }; `door()` gets out and in.
+ * kinds: [{ name, press }], shoot: [{ name, hold(on), foot }], aim: { name, move } or null, raise: { name, hold(on) } or null (a trigger half way),
+ * reload: { name, press } or null, away: { name, press } }; `door()` gets out and in.
  */
 export async function gunButtons(s, rows, door) {
   const now = () => gunLook(s), index = (id) => GUNS.findIndex((g) => g.id === id), clock = (slice) => s.eval((slice) => window.__pt.setWarp(true, slice), slice);
@@ -373,18 +374,33 @@ export async function gunButtons(s, rows, door) {
   });
   const onFoot = rows.shoot.filter((p) => p.foot);
   if (onFoot.length) await s.step(`On foot: shoot (${onFoot.map((p) => p.name).join(', ')})${rows.aim ? `, aim (${rows.aim.name})` : ''}`, async () => {
-    const shots = {};
+    const shots = {}, done = {};
     let turned = null;
     await door();
     await s.until('the player on foot', (v) => v.onFoot, { sim: 15 }); await s.pass(1);
     await rows.pull[0].press(); await s.pass(.5);
     for (const p of onFoot) Object.assign(shots, await shoot(p));
+    if (rows.reload && (await now()).drum !== null) {
+      const a = await now(), full = (v) => !v.reloading && v.drum === 1;
+      if (full(a)) throw new StepFailed('The gun is still full after a shot', { drum: a.drum });
+      await rows.reload.press();
+      const b = await wait(s, (v) => v.reloading, 1), c = b && await wait(s, full, 4);
+      if (!c) throw new StepFailed(`${rows.reload.name} did not load the gun again`, { before: a.drum, began: Boolean(b), after: (await now()).drum });
+      done.reloadSeconds = +(c.t - a.t).toFixed(1);
+    }
+    if (rows.raise && (await now()).raised !== null) {
+      const a = await now();
+      await rows.raise.hold(true); const b = await wait(s, (v) => v.raised > .8, 2); await s.pass(.5); const c = await now(); await rows.raise.hold(false);
+      if (!b) throw new StepFailed(`${rows.raise.name} did not raise the gun`, { raised: c.raised });
+      if (c.shots !== a.shots) throw new StepFailed(`${rows.raise.name} fired ${c.shots - a.shots} shots`, { a: a.shots, c: c.shots });
+      done.raised = true;
+    }
     if (rows.aim) {
       const a = await now(); await rows.aim.move(); await s.pass(.3); const b = await now();
       turned = wrap(b.aim.yaw - a.aim.yaw);
       if (!(turned > .1)) throw new StepFailed(`${rows.aim.name} to the right turned the sight by ${turned.toFixed(2)} rad`, { a, b });
     }
-    return { shots, ...await away(), ...(turned === null ? {} : { degrees: Math.round(turned * 180 / Math.PI) }) };
+    return { shots, ...done, ...await away(), ...(turned === null ? {} : { degrees: Math.round(turned * 180 / Math.PI) }) };
   });
   if ((await now()).onFoot) await s.step('Back in the car', async () => {
     await door();

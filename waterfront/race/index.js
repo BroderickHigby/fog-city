@@ -437,9 +437,19 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   }
   function say(who, text) {
     const ticks = Math.round((2.6 + text.length * 0.045) * HZ);
-    // (few words on the screen: a line that is heard is not written there too)
-    caption = { who, text, until: state.tick + ticks, heard: story.said(who, text, state.tick) };
+    // (few words on the screen: a line that is heard is not written there too; and words with no recording never cover the
+    // words of a voice that is on the air: story-voices)
+    const guest = caption?.guest && state.tick < caption.until, heard = story.said(who, text, state.tick);
+    if (heard || !guest) caption = { who, text, until: state.tick + ticks, heard };
   }
+  /** A line that others speak (story-voices): the race's caption shows it. text '': the speaker's name alone. */
+  function showLine(who, text, seconds) {
+    caption = { who, text, until: state.tick + Math.round(seconds * HZ), guest: true };
+  }
+  /** Words of the race are up. */
+  const lineUp = () => Boolean(caption && !caption.guest && state.tick < caption.until);
+  /** Its voice is over: the caption goes with it. */
+  function hideLine() { if (caption?.guest) caption = null; }
   /** A line of the race story's script for an event (story.js), said when the voice queue allows. */
   function tell(trigger, hit = null) { const t = story.line(trigger, state.tick, state.tick, { cab: body?.cab?.() ?? true, hit }); if (t) say('Dax', t); }
   function handle(events, car) {
@@ -1021,7 +1031,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       others: nearestTo(fieldPoses, viewer).map((o) => ({ key: o.key, pose: o.pose, drift: o.drift, loose: o.loose })),
       burn: trailerBurn && state.phase === 'racing' ? launchBurnAt((state.tick - state.startTick) / HZ, trailerBurn) : 0, burnTop: trailerBurn?.top ?? 14,
       wet, tires: rendered ? tires : null, hit: rendered ? hit : null });
-    if (chase) chase.race = driven || fx.cue.on > .01 ? fx.cue : null;
+    if (chase) { chase.race = driven || fx.cue.on > .01 ? fx.cue : null; chase.kick = chase.race ? 0 : fx.cue.kick * (fx.cue.reduced ? .5 : 1); }
     boostHud.update(dt, { on: driven, street: !tuneOn, units: b.units, reserve: b.reserve, firing: firing(b), level: driftNow().level, drifting: driftNow().phase === 'drift',
       cells: pickups.taken.player ?? 0, golds: pickups.gold.player ?? 0 });
     nosHint.update(dt, { racing: state.phase === 'racing' && tuneOn, at: you.best, cells, taken: pickups.taken.player ?? 0, bursts: b.bursts });
@@ -1227,7 +1237,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (box.dataset.key !== key) {
         box.dataset.key = key;
         box.classList.toggle('narrator', caption.who !== 'Dax');
-        box.replaceChildren(Object.assign(document.createElement('small'), { textContent: caption.who === 'Dax' ? 'DAX' : 'BAY FM' }), caption.text);
+        box.classList.toggle('name-only', !caption.text); // (nothing to read: what waits for words does not wait for this, loops/hud.js)
+        box.replaceChildren(Object.assign(document.createElement('small'), { textContent: caption.who.toUpperCase() }), caption.text);
       }
     }
     story.hud();
@@ -1607,7 +1618,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       else others = others.map((it) => (it.key === key ? { ...it, d: again(it.d) } : it));
       return true;
     },
-    /** The player's NOS, for its sound: nos() above (nos-sound.mjs). bursts and empties only count up. */
+    // (the caption, for the story's voices)
+    showLine, hideLine, lineUp,
     /** Call fn({ tick, dt, phase }) on each fixed step of the race, after the rivals have moved. Returns the way to stop. */
     onTick(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     /**

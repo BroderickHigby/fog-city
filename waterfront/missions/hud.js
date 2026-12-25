@@ -2,7 +2,7 @@
 // 2026-12-24: "it needs to be easy to understand how it works"): an icon, a name, two or three words that say what to do.
 //
 //   start card   the icon, the name, the goal, for as long as the mission's own card time (run.mjs RUN.cardS). Then "GO!"
-//   goal box     top left, where the place and the cash were: the goal, one live text, up to six small signs that go out one by one
+//   goal box     top left, under the cash, which always shows (issue 579): the goal, one live text, up to six small signs that go out one by one
 //                (cars to lose), a bar, and an ×, which is the sign of the key that ends it (X, and the controller's X held down. In a mission with
 //                guns X fires: key E ends that one, and stands beside the ×)
 //   arrow        top middle: to the target, with its distance
@@ -20,7 +20,7 @@ const CSS = `
 #mission-hud{position:fixed;inset:0;z-index:33;pointer-events:none;font:600 14px/1.25 system-ui,-apple-system,"Segoe UI",sans-serif;color:#fff;--k:#ff4f8b}
 #mission-hud [hidden]{display:none!important}
 #mission-hud svg{display:block;width:100%;height:100%}
-#mission-hud .box{position:absolute;left:16px;top:16px;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:0 10px;min-width:230px;max-width:min(360px,calc(100vw - 32px));padding:8px 6px 8px 10px;border-radius:14px;background:rgba(12,16,22,.86);box-shadow:inset 0 0 0 2px var(--k),0 8px 24px rgba(0,0,0,.35);pointer-events:auto}
+#mission-hud .box{position:absolute;left:26px;top:64px;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:0 10px;min-width:230px;max-width:min(360px,calc(100vw - 42px));padding:8px 6px 8px 10px;border-radius:14px;background:rgba(12,16,22,.86);box-shadow:inset 0 0 0 2px var(--k),0 8px 24px rgba(0,0,0,.35);pointer-events:auto}
 #mission-hud .box .icon{width:36px;height:36px;padding:6px;border-radius:50%;background:var(--k);color:#10151b;box-sizing:border-box}
 #mission-hud .goal{font:800 20px/1.1 system-ui;letter-spacing:-.01em;text-wrap:balance}
 #mission-hud .under{display:flex;align-items:center;gap:10px;min-height:18px}
@@ -53,6 +53,8 @@ const CSS = `
 #mission-result .stars{display:flex;justify-content:center;gap:8px;margin:10px 0 2px}#mission-result .stars i{width:46px;height:46px;color:#39434d}#mission-result .stars i.on{color:#ffd23c;animation:mission-pop .5s cubic-bezier(.2,1.6,.4,1) backwards;filter:drop-shadow(0 3px 8px rgba(255,190,40,.5))}
 #mission-result .pay{font:900 34px/1.1 system-ui;color:#8df0b0;font-variant-numeric:tabular-nums}
 #mission-result p{margin:4px 0 0;color:#cfd8dc}
+#mission-result p.dax{color:#ff7cbf;font:italic 700 18px/1.25 system-ui}
+#mission-result .steps{display:flex;justify-content:center;gap:7px;margin-top:12px}#mission-result .steps i{width:11px;height:11px;border-radius:50%;background:#39434d}#mission-result .steps i.done{background:#8df0b0}#mission-result .steps i.next{background:var(--n,#f7c774);box-shadow:0 0 0 3px rgba(255,255,255,.18)}
 #mission-result .row{display:grid;grid-template-columns:1fr minmax(58%,auto);gap:10px;margin-top:16px}#mission-result .row.one{grid-template-columns:1fr}
 #mission-result .row button{min-height:52px;padding:6px 12px;border-radius:14px;border:2px solid #46525d;background:#232d37;color:#fff;font:800 17px/1.15 system-ui;cursor:pointer}
 #mission-result .row button:is(:hover,:focus-visible){border-color:#fff;outline:0}
@@ -71,18 +73,18 @@ const CSS = `
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#mission-offer small{display:none}}
 /* What the mission has the screen to itself for. The small map stays: it shows the streets and who is after you. What it says under them
    (the next turn of a way that is not the mission's, a rider at the curb) goes. */
-body.mission-live :is(#place,.shift-meter,#race-start,#race-start-hint,#mp-open,#sticky-next,#sticky-arrow,#bayfm-line,#caption-toggle,#race-caption,#act-hint,#act-prompt,#album-photo-btn,#pg-arrow,#hail,#navcard .navtext){display:none!important}
-body.mission-live.mission-paid #hud header .shift-meter{display:flex!important}
+body.mission-live :is(#place,#race-start,#race-start-hint,#mp-open,#sticky-next,#sticky-arrow,#bayfm-line,#caption-toggle,#race-caption,#act-hint,#act-prompt,#album-photo-btn,#pg-arrow,#hail,#navcard .navtext){display:none!important}
 body.mission-paid #reset-hint{display:none!important}
 body:is(.mission-getaway,.mission-robotaxi,.mission-bomb) #touch-interact{display:none!important}
 /* Bomb on board is about one number, the speed: it is large, and red while it is too low (mission-hot: the bar is hot). */
 body.mission-bomb #hud #meter{transform-origin:100% 100%;scale:1.35}@media (pointer:coarse){body.mission-bomb #hud #meter{transform-origin:0 100%}}
 body.mission-bomb.mission-hot #hud #meter{background:#d8291a;border-color:#ff8a7a}body.mission-bomb.mission-hot #hud #meter :is(#speed,small){color:#fff}
 @media (pointer:coarse){
-  /* (the small map begins 53 px under the top, held upright and sideways: the box is no higher than that) */
-  #mission-hud .box{left:var(--pad-left,12px);top:var(--pad-top,10px);min-width:0;max-width:none;padding:3px 0 5px 8px;gap:0 8px}
+  /* (the cash is 26 px high, the box 49: while a mission has the screen the small map, which begins 53 px under the top, goes down under both) */
+  #mission-hud .box{left:var(--pad-left,12px);top:calc(var(--pad-top,10px) + 30px);min-width:0;max-width:none;padding:3px 0 5px 8px;gap:0 8px}
   #mission-hud .box .icon{width:30px;height:30px;padding:5px}#mission-hud .goal{font-size:15px;white-space:nowrap}#mission-hud .under{min-height:15px}#mission-hud .live{font-size:13px}
   #mission-hud .bar{height:5px;margin:2px 8px 0 0}#mission-hud .stop{margin:-5px 0}
+  body.mission-live:not(.mission-paid) #hud #navcard{top:calc(var(--pad-top,10px) + 84px)}
 }
 @media (max-height:480px){
   #mission-hud .arrow{width:42px;height:42px;margin-left:-21px}#mission-hud .arrow span{top:43px;font-size:12px}
@@ -90,10 +92,11 @@ body.mission-bomb.mission-hot #hud #meter{background:#d8291a;border-color:#ff8a7
   #mission-card{top:34%;gap:14px;padding:10px 20px 10px 12px}#mission-card .icon{width:62px;height:62px;padding:10px}#mission-card b{font-size:29px}#mission-card small{font-size:12px}
   #mission-result{padding:12px 18px 12px}#mission-result h2{font-size:26px}#mission-result .stars{margin:5px 0 0}#mission-result .stars i{width:36px;height:36px}#mission-result .pay{font-size:27px}#mission-result p{margin-top:2px;font-size:14px}#mission-result .row{margin-top:9px}#mission-result .row button{min-height:46px}
 }
+@media (max-width:640px) and (pointer:fine){#mission-hud .box{left:14px;top:48px}} /* (a narrow window: the cash is higher there) */
 @media (max-width:460px){
   #mission-card{flex-direction:column;text-align:center;gap:8px;padding:16px 22px}#mission-card b{white-space:normal;font-size:31px;text-wrap:balance}#mission-hud .flash{font-size:32px}
   /* (held upright the arrow goes under the box) */
-  #mission-hud .arrow{top:calc(var(--pad-top,10px) + 76px)}
+  #mission-hud .arrow{top:calc(var(--pad-top,10px) + 82px)}
 }
 @media (prefers-reduced-motion:reduce){#mission-hud *,#mission-card *,#mission-result *{animation:none!important}}
 `;
@@ -135,11 +138,11 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
   function dress(r) { row = r; for (const n of [layer, card, sheet]) n.style.setProperty('--k', r.color); face.innerHTML = iconSvg(r.icon); stop.setAttribute('aria-keyshortcuts', r.guns ? 'E' : 'X'); held = null; }
   const api = {
     // ---------------------------------------------------------------- what run.mjs calls
-    card(r) {
+    card(r, why = null) {
       dress(r); api.offer(null);
       body.remove('mission-paid', 'mission-hot'); bar.classList.remove('hot'); body.add('mission-live', 'mission-' + r.id);
       sheet.hidden = true; layer.hidden = false; box.hidden = true; arrow.hidden = true; to = null; bar.hidden = true; signs.replaceChildren(); sign = []; write(live, '');
-      write(order, r.goal); card.replaceChildren(icon(r.icon), el('div', null, el('small', { text: r.name }), order));
+      write(order, r.goal); card.replaceChildren(icon(r.icon), el('div', null, el('small', { text: why ?? r.name }), order));
       card.hidden = false;
       card.animate([{ opacity: 0, transform: 'translate(-50%,-50%) scale(.6)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1.05)', offset: 0.6 }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)' }], { duration: 320, easing: 'ease-out' });
     },
@@ -163,20 +166,22 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
     flash: (text, seconds, color) => say(text, seconds, color),
     /** (How it ended, above what there is to see.) */
     over(out) { say(out.title, 1.5, out.won ? '#8df0b0' : '#ff8a7a', true); arrow.hidden = true; to = null; },
-    /** `more`: { next: the row that "Next" starts, best } */
-    result(r, out, { next = null, best = false } = {}) {
+    /** `more`: { next: the row that "Next" starts, best, dax: what he says about it, on: the story goes on also when it was lost, steps: its chapters } */
+    result(r, out, { next = null, best = false, dax = null, on = false, steps = [] } = {}) {
+      const ahead = Boolean(next) && (out.won || on);
       layer.hidden = true; body.remove('mission-hot'); bar.classList.remove('hot'); body.add('mission-paid');
       const button = (text, fn, className = '') => el('button', { type: 'button', class: className, text, on: { click: fn } });
-      const retry = button(next && out.won ? 'Again' : 'Retry', () => act.retry(), out.won ? '' : 'main'), go = next && button('Next: ' + next.name, () => act.next(), out.won ? 'main' : '');
+      const retry = button(next && out.won ? 'Again' : 'Retry', () => act.retry(), ahead || out.won ? '' : 'main'), go = next && button('Next: ' + next.name, () => act.next(), ahead ? 'main' : '');
       buttons = { retry, next: go };
-      sheet.style.setProperty('--n', next && out.won ? next.color : '#f7c774');
+      sheet.style.setProperty('--n', ahead ? next.color : '#f7c774');
       const stars = [1, 2, 3].map((n) => { const s = drawing(STAR, n <= out.stars ? 'on' : ''); s.style.animationDelay = 0.12 + n * 0.16 + 's'; return s; });
       sheet.replaceChildren(...[
         el('button', { type: 'button', class: 'x', text: '×', title: 'Drive on', attrs: { 'aria-label': 'Drive on' }, on: { click: () => act.close() } }),
         el('h2', { text: out.title }),
         out.won ? el('div', { class: 'stars', attrs: { role: 'img', 'aria-label': out.stars + ' of 3 stars' } }, ...stars) : null,
         out.cents ? el('div', { class: 'pay', text: '+' + money(out.cents) }) : null,
-        ...[best ? 'Your best yet' : null, ...out.lines].filter(Boolean).slice(0, 3).map((t) => el('p', { text: t })),
+        ...(dax ? [el('p', { class: 'dax', text: '“' + dax + '”' })] : [best ? 'Your best yet' : null, ...out.lines].filter(Boolean).slice(0, 3).map((t) => el('p', { text: t }))),
+        steps.length ? el('div', { class: 'steps', attrs: { 'aria-label': 'Story: ' + steps.filter((s) => s === 'done').length + ' of ' + steps.length } }, ...steps.map((s) => el('i', { class: s }))) : null,
         el('div', { class: go ? 'row' : 'row one' }, retry, go),
       ].filter(Boolean));
       sheet.hidden = false;

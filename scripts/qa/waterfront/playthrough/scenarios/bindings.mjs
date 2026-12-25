@@ -252,6 +252,7 @@ export const scenario = {
         kinds: [{ name: 'Z', press: () => tapKey(s, 'z') }],
         shoot: [{ name: 'X', hold: hands.carFire }, { name: 'Click', foot: true, hold: hands.footFire }],
         aim: { name: 'the mouse', move: () => hands.aim({ turn: .3, tilt: 0 }) },
+        reload: { name: 'R', press: () => tapKey(s, 'r') },
         away: { name: 'the same number', press: (gun) => tapKey(s, key(gun)) },
       }, () => tapKey(s, 'f'));
     }

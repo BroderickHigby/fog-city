@@ -35,7 +35,7 @@ const LOOP_LINE = /^(rank|gig|flow|streets|relic|request|happening|regular|lost|
 
 test("a fare booked from the menu, picked up and dropped off pays its quote into the wallet once", async ({ page }) => {
   test.setTimeout(600_000);
-  await page.goto("/waterfront/?view=marina&weather=clear&quality=low&perf=1", { waitUntil: "domcontentloaded" });
+  await page.goto("/waterfront/?view=marina&weather=clear&quality=low&perf=1&events=off", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => (window as unknown as { __waterfront?: Hooks }).__waterfront?.info().mode === "intro", null, { timeout: 600_000 });
   // (under the software renderer a frame takes seconds: click from the page, not with the pointer)
   await page.evaluate(() => (document.getElementById("drive") as HTMLButtonElement).click());

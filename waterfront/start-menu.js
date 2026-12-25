@@ -3,8 +3,7 @@ import { startAnalytics } from './analytics.mjs';
 import { DEFAULT_START, WATERFRONT_STARTS } from './menu-starts/pick.mjs';
 import { startPick } from './menu-starts/index.js';
 import { FERRY_START, OPENING_STARTS } from './sticky/opening-starts.mjs';
-import { onTouch } from './key-names.mjs';
-import { hintDevice } from './race/nos-hint-view.js';
+import { onTouch, padPlugged } from './key-names.mjs';
 import { inApp } from './online-safety/accounts.mjs';
 // The neighborhood selector uses the same mapped starting streets as dispatch.
 export function bindStartMenu({ cityStarts, params, sights }) {
@@ -87,7 +86,7 @@ export function keepControlGuide(fill, target = globalThis) {
 // A touch screen has its controls on the screen, each with its name: there the guide says only what a controller does.
 // The controller's part shows only while one is plugged in (owner, 2026-12-24, at his keyboard: "How do you actually start
 // a race? It says view. That doesn't make sense").
-export function fillControlGuide(container, raceTune, guns = false, pad = hintDevice() === 'pad') {
+export function fillControlGuide(container, raceTune, guns = false, pad = padPlugged()) {
   const layout = [raceTune, guns, onTouch(), pad].join('-');
   if (container.dataset.layout === layout) return;
   container.dataset.layout = layout;
@@ -115,7 +114,7 @@ export function fillControlGuide(container, raceTune, guns = false, pad = hintDe
     Controller: [
       ['Steer','Left stick'], ['Gas','RT'], ['Brake, then reverse','LT'], ['Boost',raceTune ? 'A / LB' : 'A'],
       ['Drift','B + steer'], ['Get out, or in','Y'], ['Find a fare','X'], ['Sound horn','R3'],
-      ['Return to route','D-pad ↑'], ['Start a race','View'], ['Fire a rocket in a race','Y'], ['Jump on foot','A'], ['Run on foot','R3'],
+      ['Return to route','D-pad ↑'], ['Start a race','View'], ['Next chapter','D-pad ↓'], ['Fire a rocket in a race','Y'], ['Jump on foot','A'], ['Run on foot','R3'],
       ['Look around','Right stick'], ['Look back','Hold L3'],
       ...(guns ? [['Pull or change a gun','D-pad ← / →'], ['Put it away','D-pad ↓'], ['Aim','RT half way'], ['Shoot','RT on foot / LB in the car'], ['Change the shot','D-pad ↑ with the ray gun'], ['Reload','X with a gun out']] : []),
     ],

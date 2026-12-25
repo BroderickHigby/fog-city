@@ -1,7 +1,7 @@
 // The rocket HUD: three rocket pips and a reload bar beside the boost pips, and the key to press (Y on a controller).
 // Its own element and small style sheet (as hud-boost.js). The touch button is in index.html
 // (data-key="rocket", main.js shows it in a race).
-import { keyName } from '../../key-names.mjs';
+import { hintDevice } from '../nos-hint-view.js';
 
 const CSS = `
 #race-rockets { position: absolute; right: 196px; bottom: 24px; display: flex; align-items: center; gap: 7px; padding: 4px 9px 4px 7px;
@@ -37,21 +37,23 @@ export function createRocketHud({ parent = globalThis.document?.body } = {}) {
   el.setAttribute('aria-label', 'Rockets');
   el.innerHTML = '<span>ROCKETS</span><span class="pips"><i></i><i></i><i></i></span><span class="bar"><b></b></span><kbd>X</kbd>';
   parent.append(el);
-  const pips = [...el.querySelectorAll('.pips i')], bar = el.querySelector('.bar b'), kbd = el.querySelector('kbd');
+  const pips = [...el.querySelectorAll('.pips i')], bar = el.querySelector('.bar b');
   // (the touch button shows the rounds too)
   const button = doc.querySelector('#touch [data-key="rocket"]');
   let buttonPips = [];
   if (button) { button.textContent = 'Rocket'; buttonPips = [0, 1, 2].map(() => button.appendChild(doc.createElement('i'))); }
-  let shown = false, last = '';
+  const cap = el.querySelector('kbd');
+  let shown = false, last = '', looks = 0;
   return {
     show(on) { if (on !== shown) { shown = on; el.hidden = !on; } },
     /** h: launcherHud(); racing: the race is on. */
     update(h, racing) {
       if (!shown) return;
-      const name = keyName('X', 'Y'), key = h.rounds + ':' + Math.round(h.reload * 20) + ':' + racing + ':' + name;
+      // (the button in the player's hands: Y on a controller, X at the keys; asked for every two seconds or so)
+      if (looks++ % 120 === 0) { const name = hintDevice() === 'pad' ? 'Y' : 'X'; if (cap.textContent !== name) cap.textContent = name; }
+      const key = h.rounds + ':' + Math.round(h.reload * 20) + ':' + racing;
       if (key === last) return;
       last = key;
-      kbd.textContent = name;
       pips.forEach((p, i) => p.classList.toggle('on', i < h.rounds));
       buttonPips.forEach((p, i) => p.classList.toggle('on', i < h.rounds));
       button?.setAttribute('aria-label', 'Rocket, ' + h.rounds + ' left');

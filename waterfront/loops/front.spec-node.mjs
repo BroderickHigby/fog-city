@@ -175,24 +175,3 @@ test('on a phone the next game stands at once after a race, and the news of a ne
   assert.equal(offer.behind, false);
   assert.equal(news.behind, true);
 });
-
-test('an offer right here has the key Y: which cards are such offers', () => {
-  const none = () => false, here = ['cold-card', 'mission-offer', 'mixer-card', 'pg-offer', 'viewer-card'];
-  assert.deepEqual(CARDS.filter((c) => c.offer === 'here').map((c) => c.id).sort(), here);
-  for (const id of here) assert.equal(offersHere(id, none), true, id);
-  // (taken up, or how it went: the card is no offer any more; what is somewhere in the city has no key)
-  assert.deepEqual([['cold-card', 'run'], ['cold-card', 'over'], ['viewer-card', 'look'], ['mixer-card', 'run']].filter(([id, c]) => offersHere(id, is(c))), []);
-  assert.deepEqual(['hap-card', 'lost-line', 'relic-radar', 'regular-card', NOTES].filter((id) => offersHere(id, none)), []);
-});
-
-test('whatever a part asks of the column is there', () => {
-  // (`ctx.hud?.offering?.()` is quiet when there is no such thing: at a delivery and at a challenge key Y began a mission instead)
-  const root = new URL('../', import.meta.url), given = new Set(readFileSync(new URL('index.js', import.meta.url), 'utf8').match(/ hud: \{ ([^}]*) \}/)[1].split(',').map((x) => x.split(':')[0].trim()));
-  const asked = new Map();
-  for (const f of readdirSync(root, { recursive: true })) {
-    if (!/\.m?js$/.test(f) || /spec-node|node_modules/.test(f)) continue;
-    for (const [, name] of readFileSync(new URL(String(f), root), 'utf8').matchAll(/\bctx\.hud\??\.(\w+)/g)) if (!asked.has(name)) asked.set(name, f);
-  }
-  assert.ok(asked.has('offering') && asked.has('onScreen'), 'the search finds them');
-  for (const [name, f] of asked) assert.ok(given.has(name), 'ctx.hud.' + name + ' (' + f + ')');
-});

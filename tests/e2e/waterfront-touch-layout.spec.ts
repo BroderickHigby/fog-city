@@ -583,6 +583,7 @@ test("race landmarks leave the standings, map and touch navigation clear", async
 });
 
 test("free drive, the Marina reward and pickup directions stay clear of the phone HUD", async ({ page }) => {
+  const { SHOW_S } = await import("../../waterfront/finish/look.mjs" as string);
   await page.clock.install();
   // Freeze the finish timer across viewport changes, even on a loaded CI worker.
   await page.clock.pauseAt(new Date(Date.now() + 1000));
@@ -619,14 +620,15 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
       const car = free ? { ...openingGrid(roads), speed: 0 } : { x: -3654.8, z: -1165.7, heading: 0, speed: 25 };
       if (scenario === 'direct') car.z += 50;
       // This trip ID selects the tourist's full, two-sentence pickup line.
-      const fare = booked ? { parkRide: true, phase: 'pickup', tripId: 'marina-6' } : null;
-      let mode = riding ? 'tour' : 'driver', rider = riding ? 'boarding' : null;
+      // (the race books its rider when the note after it comes, as in the game)
+      const theFare = { parkRide: true, phase: 'pickup', tripId: 'marina-6' };
+      let fare = riding ? theFare : null, mode = riding ? 'tour' : 'driver', rider = riding ? 'boarding' : null;
       const get = () => ({ mode, car, walking: $('touch-interact').hidden ? null : car,
-        fare, rider, target: booked ? { x: car.x, z: car.z + (fare.phase === 'drop' ? 8500 : 40) } : null });
+        fare, rider, target: fare ? { x: car.x, z: car.z + (fare.phase === 'drop' ? 8500 : 40) } : null });
       attachPlayground({ get, roads, scene: { add() {} }, camera: { position: { x: 0, z: 0 } }, ground: () => 0 });
       const sticky = attachSticky({ $, get, roads: free ? roads : null, touchScreen: matchMedia('(pointer: coarse)'),
         race: { info: () => ({ phase: 'idle' }), previewOpening() {}, startOpening: () => true },
-        act: { chooseMode: next => { mode = next; }, startParkRide: () => booked, reserveParkRide() {}, closeMenu() { $('options').hidden = true; } } });
+        act: { chooseMode: next => { mode = next; }, startParkRide: () => { fare = booked ? theFare : null; return booked; }, reserveParkRide() {}, closeMenu() { $('options').hidden = true; } } });
       if (riding) {
         attachLivelyFares({ get });
         setTimeout(() => {
@@ -696,7 +698,10 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
     }
   }
   const note = page.locator("#sticky-finish-note"), arrow = page.locator("#sticky-arrow");
+  // The place has the screen first (waterfront/finish), then the note says what comes next.
+  const place = async () => { await expect(note).toHaveCount(0); await page.clock.runFor(SHOW_S * 1000 + 32); };
   await load("pickup");
+  await place();
   await expect(note).toHaveRole("status");
   await expect(note).toContainText("You earned $1,000", { useInnerText: true });
   await expect(note).toContainText("Marina Blvd", { useInnerText: true });
@@ -750,11 +755,11 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
   await page.clock.fastForward(5000);
   await expect(line).toBeEmpty();
 
+  // With no rider the note has no news. A phone has just shown the place and the money large, so the next thing to do stands there at once.
   await load("no-fare");
-  await expect(note.locator("i")).toHaveText("Keep driving");
+  await place();
+  await expect(note).toHaveCount(0);
   const hail = page.getByRole("button", { name: "Find a fare", exact: true });
-  await checkLayout(note, hail);
-  await page.clock.fastForward(7000);
   await expect(page.locator("#sticky-next")).toBeVisible();
   await checkLayout(page.locator("#sticky-next"), hail);
 
@@ -1117,6 +1122,7 @@ test("Drive free restores the menu race once the last passenger has left", async
       const state = { mode: 'driver', car };
       $('intro').hidden = true;
       $('hud').hidden = false;
+      addEventListener('air', ({ detail }) => { car.grounded = !detail; });
       addEventListener('trip', ({ detail: { tripId, phase, rider } }) => {
         state.rider = rider;
         if (!phase) return; // Completed fares stay on the meter as the passenger walks away.
@@ -1143,10 +1149,15 @@ test("Drive free restores the menu race once the last passenger has left", async
     await expect(shortcut).toHaveJSProperty("hidden", true);
     await step(id, "boarded", "complete");
     if (id === 1) {
-      // The shift and payment animations can still be visible as the countdown starts.
+      // The shift and payment animations can still be visible as the countdown starts, and so can the combo, which shows with a
+      // new move: the car has just landed from a jump.
       await step(id, "walking-off");
       await page.setViewportSize({ width: 480, height: 320 });
-      await page.clock.runFor(900);
+      const air = (up: boolean) => page.evaluate(detail => window.dispatchEvent(new CustomEvent("air", { detail })), up);
+      await air(true);
+      await page.clock.runFor(700);
+      await air(false);
+      await page.clock.runFor(200);
       const overlays = page.locator("#lively-rating.on, #lively-tip.on, #sticky-fare");
       await expect(overlays).toHaveCount(3);
       await expect(overlays.filter({ visible: true })).toHaveCount(3);
@@ -1294,15 +1305,22 @@ test.describe("keyboard and mouse", () => {
         const prompt = createPrompt($('hud-messages'));
         prompt.set('F · Get out', true);
         prompt.hint();
+        globalThis.anyCar = prompt;
       `,
     }));
-    await page.goto("/waterfront/");
-    for (const radio of [false, true]) {
-      if (radio) await showMarinaRadio(page);
+    // The prompt and the one-time hint name the same button, so one of them shows: the hint waits until there is no prompt.
+    for (const [shows, waits] of [["#act-prompt", "#act-hint"], ["#act-hint", "#act-prompt"]] as const) for (const radio of [false, true]) {
+      if (!radio) {
+        await page.goto("/waterfront/");
+        await expect(page.locator("#act-prompt")).toBeVisible();
+        if (shows === "#act-hint") await page.evaluate(() => { const prompt = (globalThis as any).anyCar; prompt.hide(); prompt.hint(); });
+      } else await showMarinaRadio(page);
       for (const [width, height] of [[1280, 720], [640, 480]] as const) {
         await page.setViewportSize({ width, height });
+        await expect(page.locator(shows)).toBeVisible();
+        await expect(page.locator(waits)).toBeHidden();
         const messages = page.locator(":is(#sticky-take, #act-prompt, #act-hint, #bayfm-line, #notice):visible");
-        await expect(messages).toHaveCount(radio ? 5 : 4);
+        await expect(messages).toHaveCount(radio ? 4 : 3);
         const boxes = await messages.evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect()).sort((a, b) => a.y - b.y));
         for (const [i, box] of boxes.entries()) {
           expect(box.y).toBeGreaterThanOrEqual(boxes[i - 1]?.bottom ?? 0);

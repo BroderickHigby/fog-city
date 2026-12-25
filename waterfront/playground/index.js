@@ -130,8 +130,8 @@ body.pg-live:not(.pg-shoot) #album-photo-btn{display:none!important}
   #pg-arrow{top:62px;width:40px;height:40px;margin-left:-20px;--side:158px}body.pg-live #pg-arrow{--side:238px}
   #pg-arrow .lab{top:42px;width:max-content;max-width:calc(100vw - 2*(var(--pad-left,12px) + var(--side)));white-space:normal;text-align:center;text-wrap:balance;border-radius:12px}
 }
-/* (held upright: the label goes under the street card) */
-@media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#pg-arrow{top:calc(var(--pad-top,10px) + 166px)}}
+/* (held upright: the label goes under the street card, also when a long street name takes two lines there) */
+@media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#pg-arrow{top:calc(var(--pad-top,10px) + 184px)}}
 /* (in a run nothing else is at the top; on a phone held upright the arrow goes under the run box) */
 body.pg-live #pg-arrow{top:max(16px,var(--pad-top,0px))}
 @media (pointer:coarse) and (max-width:460px) and (orientation:portrait){body.pg-live #pg-arrow{top:calc(var(--pad-top,10px) + 134px)}}
@@ -438,7 +438,7 @@ export function attachPlayground(ctx) {
   }
   // Drive there (owner, 2026-12-04: "clicking the map could make the car drive itself there"): main.js drives the car like
   // Ride Along to the waypoint; any steering, throttle or brake input takes the wheel back. From a sidewalk, a streetcar or
-  // off the streets the car is brought to the nearest street first. Where it can't drive by itself, the purple arrows lead.
+  // off the streets the car is brought to the nearest street first. Where it can't drive by itself, the purple arrow leads.
   function driveToWaypoint() {
     if (!waypoint) { toast('Pick a place first'); return false; }
     if (hop.on) return false;
@@ -448,7 +448,7 @@ export function attachPlayground(ctx) {
     const drive = () => {
       const why = act.drive ? act.drive(target) : 'no-way';
       autopilotOn = !why;
-      toast(autopilotOn ? 'Driving you there' : 'Follow the purple arrows', 3); // (../instruments.js says how to take over)
+      toast(autopilotOn ? 'Driving you there' : 'Follow the purple arrow', 3); // (../instruments.js says how to take over)
       return why;
     };
     if (!carAway && drive() !== 'off-street') return true;
@@ -733,7 +733,7 @@ export function attachPlayground(ctx) {
     start: (id) => begin(id),
     stop: () => quit(),
     openMap, closeMap,
-    /** Set the waypoint to a thing to do (`{ id }`) or to a point (`{ x, z }`); the purple line leads there. */
+    /** Set the waypoint to a thing to do (`{ id }`) or to a point (`{ x, z }`); the purple arrow points there. */
     setWaypoint: (target) => setWaypoint(target),
     clearWaypoint: () => clearWaypoint(),
     waypoint: () => waypointInfo(),

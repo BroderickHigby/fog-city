@@ -33,6 +33,9 @@ import { createRings } from './rings.js';
 import { createRun } from './run.mjs';
 import { STARTS, createStarts } from './starts.mjs';
 import { MISSIONS } from './table.mjs';
+import { createStory, LAST } from '../story/story.mjs';
+import { lastRace } from '../story/last-race.mjs';
+import { createEnding } from '../story/ending.js';
 import { CALL } from './sounds.mjs';
 
 /** So near (m) a mission begins where the car stands; so near the car is simply put at the ring; further off a picture covers the way. */
@@ -47,12 +50,20 @@ const DRIVE_ON_S = 0.9, GAS = new Set(['w', 'arrowup', 'shift']);
 export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   const only = ctx.params?.get?.('missions');
   if (only === 'off' || !ctx.traffic?.wayAt || !ctx.knocks) return null;
-  const rows = missions.some((r) => r.id === only) ? missions.filter((r) => r.id === only) : missions;
+  const one = missions.some((r) => r.id === only);
+  // The story (story/): the order of the big games and why each is played. ?story=off, and one mission alone, are without it.
+  const story = createStory(ctx.storage, { on: !one && ctx.params?.get?.('story') !== 'off' });
+  const rows = one ? missions.filter((r) => r.id === only) : [...missions, lastRace(() => story.lastOpen(inStory) && Boolean(ctx.race?.startRematch))];
   const hands = streetHands(ctx), record = createRecord(ctx.storage), all = attachRowSpots(rows), listeners = new Set(), files = new Set();
   const pg = () => globalThis.__fogPlayground ?? null;
   const isOpen = (row) => { try { return row.when ? row.when() === true : true; } catch { return false; } };
   let open = all, look = 0, last = null, lastPlayed = null, calls = 0;
   const openRows = () => rows.filter(isOpen);
+  /** Can this chapter of the story be played now? (One whose game is not in this version, or not on this device, is left out.) */
+  function inStory(id) { const row = rowOf(id); return Boolean(row && (id === LAST || isOpen(row))); }
+  const chapter = () => { const c = story.next(inStory), row = c && rowOf(c.id); return row && isOpen(row) ? row : null; };
+  /** What is offered to a player at `at`: the story's next chapter (however far: a picture covers the way), and once the story is over the best of all. */
+  function pick(at) { const row = chapter(); return row ? { row, ...nearestSpot(row, at), meters: 0 } : bestOffer(openRows().filter((r) => !r.race), record.of, at, { not: lastPlayed ? [lastPlayed] : [] }); }
   const rowOf = (id) => rows.find((r) => r.id === id) ?? null;
   const placeOf = (row, spot) => all.find((p) => p.row === row && p.spot === spot) ?? null;
 
@@ -79,29 +90,34 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   const speaker = createSpeaker((voice, text) => ctx.audio?.()?.voiceLine?.(voice, text, { gain: 0.85 }) === true, host);
   const hud = createHud({
     slot: ctx.hud ? (node) => ctx.hud.slot('left', node, { order: 6 }) : null,
-    act: { stop: () => run.leave(), close: () => run.close('close'), retry: () => again(), next: () => { const n = following(); if (n) begin(n, { from: 'next' }); }, take: () => { const o = starts.info().offer; if (o) { starts.away(); begin(o, { from: 'offer' }); } } },
+    act: { stop: () => run.leave(), close: () => run.close('close'), retry: () => again(), next: () => { const n = following(); if (n) begin(n, { from: 'next' }); }, chapter: () => playChapter(), take: () => { const o = starts.info().offer; if (o) { starts.away(); begin(o, { from: 'offer' }); } } },
   });
   const starts = createStarts({ called: record.count() });
   const rings = createRings(ctx.scene, hands.env.ground);
   const me = () => { const g = ctx.get(); return g.walking ?? g.car; };
   /** The place that "Next" on the result starts. */
   function following() {
-    const id = run.live(), at = me(), n = id && at ? nextAfter(openRows(), record.of, id, at) : null;
+    const id = run.live(), at = me(), row = id && at && chapter();
+    if (row && row.id !== id) return placeOf(row, nearestSpot(row, at).spot);
+    const n = id && at ? nextAfter(openRows().filter((r) => !r.race), record.of, id, at) : null;
     return n ? placeOf(n.row, n.spot) : null;
   }
   const run = createRun({
-    hud, street,
+    // (its start card says why it is played, in the place of its name)
+    hud: { ...hud, card: (row, retry) => hud.card(row, story.why(row.id)) }, street,
     done(row, out, from) {
-      const kept = record.add(row.id, out);
+      const kept = record.add(row.id, out), dax = story.ended(row.id, out.won);
       if (out.cents) {
         hands.pay.add(out.cents);
         if (from === 'loop') hands.pay.settle(); else hands.pay.bank(); // (the loop's own card says what it paid)
       }
       ctx.emit?.('mission', { id: row.id, name: row.name, won: out.won, stars: out.stars, cents: out.cents, seconds: Math.round(out.seconds), first: kept.first, xp: 150 * out.stars });
-      return { next: following()?.row ?? null, best: kept.best };
+      // (the story goes on: nothing else is told but what Dax says, and the big button is the next chapter, also after a second loss)
+      return { next: following()?.row ?? null, best: kept.best, dax, on: story.passed(row.id), steps: story.over() ? [] : story.steps(inStory) };
     },
     told(event) {
       if (event.type === 'start') lastPlayed = event.id;
+      if (event.type === 'cancel' && event.why !== 'broken' && event.why !== 'retry') story.ended(event.id, false);
       for (const fn of [...listeners]) { try { fn({ ...event }); } catch (error) { console.warn('[missions] listener', error); } }
     },
   });
@@ -116,6 +132,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   /** Begin at a place of the table: where the car stands when it is there already (or for the loop), else the car is brought. */
   function begin(place, { from = 'map', here = false, pose = null, ...more } = {}) {
     if (!place || !isOpen(place.row) || hands.online() || pg()?.hopping?.()) return false;
+    if (place.row.race) return toLastRace(place);
     const g = ctx.get(), at = pose ?? poseOf(place), loop = from === 'loop', atWheel = Boolean(g.car) && !g.walking && g.riding !== 'tram' && g.mode === 'driver';
     const far = atWheel ? Math.hypot(g.car.x - at.x, g.car.z - at.z) : Infinity;
     if (atWheel && (here || (far < HERE_M && !more.retry))) { letGo(loop); return start(place, { from, ...more, pose: poseOf(g.car), rolling: here && Math.abs(g.car.speed) > ROLL_V }); }
@@ -123,6 +140,14 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     // (the picture's own letGo ends what is on)
     return Boolean(pg()?.travel?.(at, place.row.name, (went) => { if (went) start(place, { from, ...more, pose: at }); }));
   }
+  /** The last race of the story: a picture covers the way to the line, and the race takes over from there (race/index.js). */
+  function toLastRace(place) {
+    const go = () => ctx.race.startRematch(place.row.race.rival, place.row.race.course, ctx.get().car);
+    starts.used(place);
+    return Boolean(pg()?.travel?.(poseOf(place), place.row.name, (went) => { if (went) go(); }));
+  }
+  /** The next chapter, from anywhere in the city. */
+  function playChapter() { const row = chapter(), at = me(); return Boolean(row && at && begin(placeOf(row, nearestSpot(row, at).spot), { from: 'story' })); }
   /** What holds the player ends: a ride, a race, a challenge, the last mission's card. (`loop`: the ten-minute loop asked, and goes on.) */
   function letGo(loop = false) { if (run.live()) run.close('next'); if (pg()?.letGo) pg().letGo({ loop }); else ctx.act.letGo?.({ loop }); }
   function again(from = null) {
@@ -131,7 +156,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   }
 
   // ---------------------------------------------------------------- each frame
-  const ask = { dt: 0, free: false, rest: false, seen: true, foot: false, x: 0, z: 0, speed: 0, spots: open, goal: null, pick: () => { const at = me(), o = bestOffer(openRows(), record.of, at, { not: lastPlayed ? [lastPlayed] : [], within: Infinity }); return o ? { ...placeOf(o.row, o.spot), meters: o.meters } : null; } };
+  const ask = { dt: 0, free: false, rest: false, seen: true, foot: false, x: 0, z: 0, speed: 0, spots: open, goal: null, pick: () => { const at = me(), o = pick(at); return o ? { ...placeOf(o.row, o.spot), meters: o.meters } : null; } };
   const view = { x: 0, y: 0, z: 0 };
   let shown = 0; // (how long the result has been up, s)
   /** Does the player see the offer now? (loops/hud.js: one thing at a time) */
@@ -146,7 +171,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     const g = f.g, s = f.state, now = g.car;
     hands.frame(f); speaker.step(f.dt);
     if (!now) { hands.flush(f); return; }
-    if ((look -= f.dt) <= 0) { look = LOOK_S; const list = all.filter((p) => isOpen(p.row)); if (list.length !== open.length || list.some((p, i) => p !== open[i])) open = list; ask.goal = goalAt(g.walking ?? now); }
+    if ((look -= f.dt) <= 0) { look = LOOK_S; const list = all.filter((p) => isOpen(p.row)); if (list.length !== open.length || list.some((p, i) => p !== open[i])) open = list; ask.goal = goalAt(g.walking ?? now); nameStory(); }
     // (put elsewhere at once: not driven through what stands between)
     if (!last || Math.hypot(now.x - last.x, now.z - last.z) > 25 + Math.abs(now.speed) * f.ticks * (1.5 / 60)) last = { ...now };
     // Something else has the car: the mission ends, without a word.
@@ -162,12 +187,13 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     ask.rest = Boolean(s.rest); ask.seen = !hud.offered() || offerSeen();
     // (a delivery against the clock has the street, cold-chain/: no ring stops it, and no call covers its card)
     const taken = Boolean(ctx.claimed?.('street'));
-    ask.free = !live && !taken && !hands.online() && !s.map && !s.card && !s.menu && !s.quiet && !pg()?.hopping?.() && (s.loose || (s.onFoot && g.mode === 'driver' && !s.racing && !s.run && !s.intro && g.riding !== 'tram' && !ctx.held?.()));
+    ask.free = !live && !taken && !ending.on() && !hands.online() && !s.map && !s.card && !s.menu && !s.quiet && !pg()?.hopping?.() && (s.loose || (s.onFoot && g.mode === 'driver' && !s.racing && !s.run && !s.intro && g.riding !== 'tram' && !ctx.held?.()));
     const out = starts.step(ask);
     if (out.near && !files.has(out.near.id)) { files.add(out.near.id); Promise.resolve().then(out.near.row.load).catch(() => files.delete(out.near?.id)); }
     if (out.start) begin(out.start, { from: 'ring', here: !g.walking });
     if (out.call) call(out.call);
-    hud.offer(out.offer && !live ? { row: out.offer.row, text: out.offer.row.goal } : null);
+    hud.offer(out.offer && !live && !ending.on() ? { row: out.offer.row, text: story.why(out.offer.row.id) ?? out.offer.row.goal } : null);
+    ending.frame(f.dt, s);
     // (the light columns stand back while a fare or a delivery is on: its own column is the one that leads)
     const cam = ctx.camera, e = cam.matrixWorld.elements;
     view.x = cam.position.x; view.y = cam.position.y; view.z = cam.position.z;
@@ -187,14 +213,18 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   addEventListener('keydown', (event) => {
     if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName ?? '')) return;
     const key = event.key.toLowerCase(), up = hud.up();
-    if (pg()?.mapOpen?.()) return;
+    if (pg()?.mapOpen?.() || ending.up()) return; // (the ending has keys of its own)
     const what = up.result ? (key === 'enter' || key === 'y' ? 'main' : key === 'r' ? 'retry' : key === 'n' ? 'next' : key === 'x' || key === 'escape' ? 'close' : null) : null;
     if (what && hud.press(what)) { event.preventDefault(); event.stopImmediatePropagation(); return; }
     if (up.result && GAS.has(key) && shown > DRIVE_ON_S) { hud.press('close'); return; }
     // (the key that ends it, whatever it is at)
     if (!up.result && run.live() && key === (run.on().row.guns ? 'e' : 'x')) { event.preventDefault(); event.stopImmediatePropagation(); run.leave(); return; }
-    if (key === 'y' && takeOffer()) event.stopImmediatePropagation();
+    if (key !== 'y') return;
+    // (an offer on the screen, whoever makes it, comes before the story: one thing at a time has this key)
+    if (takeOffer() || nextNow()) event.stopImmediatePropagation();
   }, true);
+  /** The story's next chapter by its key: Y, or the controller's D-pad down. Not while an offer stands on the screen, and not on foot. */
+  function nextNow() { return ask.free && !ask.foot && !offerSeen() && !ctx.hud?.offering?.() && playChapter(); }
 
   /** Key Y and the controller's X take the offer that stands on the screen. */
   function takeOffer() { if (!ask.free || !offerSeen()) return false; hud.nodes.offer.click(); return true; }
@@ -207,6 +237,28 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   // The missions among the places of the city map and the small map (playground/index.js): the same objects every time.
   const onMap = new Map();
   let listed = null, listedFor = null;
+  // The story in the Menu: its next chapter, or once more from the start.
+  const again$ = globalThis.document?.getElementById?.('menu-race'), storyButton = again$ && globalThis.document.createElement('button');
+  if (storyButton) {
+    storyButton.id = 'menu-story';
+    storyButton.addEventListener('click', () => { if (story.over()) startOver(); ctx.menu?.(false); playChapter(); });
+    again$.before(storyButton);
+  }
+  /** The story from its beginning, and what the voices tell of it. */
+  function startOver() { story.again(); globalThis.__fogLoops?.module?.('voices')?.again?.(); }
+  function nameStory() {
+    const row = chapter(), text = story.over() ? 'Play the story again' : row ? 'Story · ' + row.name : '';
+    if (storyButton && storyButton.textContent !== text) { storyButton.textContent = text; storyButton.hidden = !text; }
+  }
+  // The end of the last race, won or lost (the garage's rematch with Dax is the same race).
+  const ending = createEnding(ctx, { color: () => rowOf(LAST)?.color });
+  ctx.on?.((e) => {
+    if (e.rematch !== 'dax' || !story.lastOpen(inStory) || story.over()) return;
+    const dax = story.ended(LAST, e.won === true);
+    if (e.won) ending.due(dax); else starts.soon(0.5);
+  }, 'race');
+  nameStory();
+
   const keyOf = (p) => 'mission:' + p.id + ':' + p.spot;
   function placeFor(p) {
     let o = onMap.get(p);
@@ -233,7 +285,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   const api = Object.freeze({
     /** The best next mission for a player here: { id, name, goal, color, icon, x, z, meters } or null. One not done yet comes first; never the one just played. */
     offer(at = me()) {
-      const o = at && bestOffer(openRows(), record.of, at, { not: lastPlayed ? [lastPlayed] : [] });
+      const o = at && pick(at);
       return o ? { id: o.row.id, name: o.row.name, goal: o.row.goal, color: o.row.color, icon: o.row.icon, x: o.x, z: o.z, meters: o.meters } : null;
     },
     /** The purple line leads to its ring. */
@@ -249,6 +301,17 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     /** A race is over: the next offer comes now (finish/). */
     soon: (seconds = 0) => { if (!run.live()) starts.soon(seconds); },
     live: () => run.live(),
+    /** The story's next chapter for the line at the map: { id, name, brief (two words, for a phone), color, icon, x, z, offered (its card is up) } or null (over, off, or a mission is on). */
+    chapter() {
+      const row = run.live() ? null : chapter(), at = row && me();
+      if (!at) return null;
+      const n = nearestSpot(row, at);
+      return { id: row.id, name: row.name, brief: row.brief ?? row.name, color: row.color, icon: row.icon, x: n.x, z: n.z, offered: hud.offered() || ctx.hud?.offering?.() === true };
+    },
+    /** The id of the story's next chapter, or null (story/voices.js asks). */
+    nextChapter: () => chapter()?.id ?? null,
+    playChapter,
+    story: Object.freeze({ over: story.over, played: () => rows.filter((r) => story.passed(r.id)).map((r) => r.id), steps: () => story.steps(inStory), again: () => { startOver(); nameStory(); } }),
     /** Is the car held (the start card, the result)? main.js asks every tick. */
     holds: () => run.holds(),
     phase: () => run.phase(),
@@ -265,12 +328,15 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     /** For the city map and the small map (playground/index.js). */
     places, marks, startAt(key) { const p = all.find((o) => keyOf(o) === key); return p ? begin(p, { from: 'map' }) : false; },
     /** main.js's menu pad: new presses of A, B and X. True when a mission took them: X takes the offer (as it takes a rider), and
-     *  held down it ends whatever is on; on the result A is the big button and B closes it. */
+     *  held down it ends whatever is on; on the result, and at the end of the story, A is the big button and B closes it. */
     padCard({ a = false, b = false, x = false, driving = false } = {}) {
-      if (x) return takeOffer() || padLeave();
-      const press = cardPad({ a, b, driving }); // (A starts from a slow car only, B always closes: the same on every card)
-      return press.start ? hud.press('main') : press.close && hud.press('close') && press.taken;
+      const end = ending.up();
+      if (x) return end ? ending.press('close') : takeOffer() || padLeave();
+      const press = cardPad({ a, b, driving }), to = end ? ending : hud; // (A starts from a slow car only, B always closes: the same on every card)
+      return press.start ? to.press('main') : press.close && to.press('close') && press.taken;
     },
+    /** The controller's D-pad down: the line "Next: ..." at the map. True when a chapter began. */
+    padNext: () => Boolean(nextNow()),
     /** fn({ type: 'start' | 'finish' | 'fail' | 'cancel', id, from, stars?, cash?, cents?, seconds? }); returns the way to stop listening. */
     on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     state: () => ({ ...run.state(), offer: starts.info(), rings: rings.info(), up: hud.up(), calls }),
