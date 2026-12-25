@@ -41,7 +41,7 @@ await page.evaluate(() => document.getElementById('drive').click());
 await page.waitForFunction(() => window.__waterfront.info().mode === 'driver' && window.__fogMissions, null, { timeout: 240_000 });
 log('at the wheel');
 await page.evaluate(async () => {
-  const lab = await import('/scripts/qa/waterfront/street-lab/drivers.mjs');
+  const lab = { ...await import('/scripts/qa/waterfront/street-lab/drivers.mjs'), ...await import('/scripts/qa/waterfront/missions/heist-driver.mjs') };
   const pad = { connected: true, id: 'computer driver', index: 0, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })), timestamp: 0 };
   let on = false;
   Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => (on ? [pad] : []) });
@@ -303,6 +303,35 @@ const STEPS = {
     await go(30, 'bold', { mph: 30 }, `(m, i) => Math.hypot(i.car.x - ${from.ring.x}, i.car.z - ${from.ring.z}) < 42`); await go(12, 'bold', { mph: 13 }, '(m) => Boolean(m.id)'); const s = await st();
     check('and there it begins', s.id === 'getaway' && s.from === 'ring', JSON.stringify([s.id, s.from, s.at])); await go(1); await picture('guide-there');
     check('the line is gone', (await page.evaluate(() => window.__fogPlayground.goal()?.label ?? null)) === null);
+  },
+  /** The heist, from the pier over the bay and the bridge. `heist-ring`: from its ring; `heist-far`: asked for at the other end of the city. */
+  async heist() {
+    await page.evaluate(() => window.__fogMissions.play('heist')); await begins('heist', true);
+    const s = await drives('heist', 'heist', {}, 420, { pier: '(m) => m.t > 6', boat: '(m) => m.stage === 1 && m.info.run.t > 9', gold: '(m) => m.stage === 2 && m.info.run.crates.length >= 2', car: '(m) => m.stage === 3 && m.info.run.t > 4',
+      hunted: '(m) => m.stage === 3 && m.info.hunters.some((h) => h.on && h.gap < 14)', bridge: '(m, i) => m.stage === 3 && i.car.z < -1900', over: '(m) => m.phase === "over"' });
+    check('a computer driver gets the gold away', s.phase === 'result' && s.out?.won, JSON.stringify(s.out)); await go(0.6); await picture('heist-result'); log('told', JSON.stringify(await told()));
+  },
+  /** Who stops on the bridge road is caught, and "Retry" begins there. */
+  async 'heist-caught'() {
+    await page.evaluate(async () => { const { MISSIONS } = await import('/waterfront/missions/table.mjs'); window.__fogMissions.stop(); window.__fogMissions.test.run.begin(MISSIONS.find((r) => r.id === 'heist'), 0, { stage: 3 }); });
+    await go(12, 'stand', {}, LIVE); await go(9, 'heist'); const s = await drives('heist-caught', 'stand', {}, 60, { near: '(m) => m.bar > 0.5', caught: '(m) => m.phase === "over"' });
+    check('who stops is caught', s.phase === 'result' && s.out && !s.out.won && s.out.stage === 3, JSON.stringify(s.out)); await go(0.6); await picture('heist-caught-result');
+    await press('#mission-result button.main'); await go(12, 'stand', {}, LIVE); const l = await st(); check('"Retry" begins at the bridge', l.stage === 3 && l.phase === 'live', JSON.stringify([l.stage, l.goal, l.at]));
+    const e = await drives('heist-bridge', 'heist', {}, 200, { hunted: '(m, i) => i.car.z < -1300 && m.info.hunters.some((h) => h.on && h.gap < 14)', deck: '(m, i) => i.car.z < -2300' }); check('and it can be won there', e.out?.won, JSON.stringify(e.out));
+    await press('#mission-result .x'); await go(3); const b = await st(); check('the car is back on the streets', b.at[1] > -1100, JSON.stringify(b.at)); await picture('heist-after');
+  },
+  async 'heist-ring'() {
+    await page.evaluate(() => window.__fogMissions.stop()); await go(0.5);
+    await page.evaluate(() => { const r = window.__fogMissions.places().find((q) => q.mission === 'heist').start; window.__waterfront.placeCar(r.x - Math.sin(r.heading) * 34, r.z + Math.cos(r.heading) * 34, r.heading, 0); }); await go(0.6); await picture('heist-ring');
+    await go(14, 'bold', { mph: 13 }, '(m) => Boolean(m.id)'); const q = await st(); check('its ring starts it', q.id === 'heist' && q.from === 'ring', JSON.stringify([q.id, q.from]));
+    await go(12, 'stand', {}, LIVE); await go(5, 'heist'); await press('#mission-hud .stop'); await go(1); check('the × ends it', !(await st()).id);
+  },
+  async 'heist-far'() {
+    await page.evaluate((p) => window.__waterfront.placeCar(p.x, p.z, p.heading, 18), home); await go(1, 'bold', { mph: 40 });
+    await page.evaluate(() => window.__fogMissions.play('heist', { from: 'loop' })); await go(12, 'stand', {}, LIVE); const s = await st();
+    check('far from the pier the car is brought to the ring', Math.hypot(s.at[0] + 471, s.at[1] + 610) < 30, JSON.stringify(s.at));
+    const e = await go(80, 'heist', {}, '(m) => m.stage === 1 || m.phase === "over"'); check('and there is time to get to the boat', (await st()).stage === 1, e.toFixed(0) + ' s'); await page.evaluate(() => window.__fogMissions.stop()); await go(1);
+    const l = await st(); check('stopped in the boat, the car is on the street', Math.hypot(l.at[0] + 471, l.at[1] + 610) < 30, JSON.stringify(l.at));
   },
   /** Straight from the race into the chase, at speed (what the ten-minute loop asks for). */
   async loop() {

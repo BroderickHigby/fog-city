@@ -4,6 +4,7 @@
 //   boat.mjs  how the boats move         deck.mjs  the bridge as a road        boat-view.js, deck-view.js, foam.js  the drawing
 // The place in the street, the start card, the goal line, the arrow, the result and the chasing cars are the shared
 // mission start's (`m`). This file moves the player between the stages: main.js setOuting, through ctx.act.outing.
+import { addStyle } from '../loops/ui.js';
 import { circleBlocked } from '../../src/sim/world.ts';
 import { beamGeometry, createBeam, updateBeam } from '../light-beam.js';
 import { PIER, BERTH, BARGE, CAR, GOLD, GUARDS, HOME, LANDING, PATROL, RAMPS, SPOT, TURNS } from './plan.mjs';
@@ -16,6 +17,8 @@ import { GOALS, payOf, STAGES, starsOf, startRun, stepRun } from './run.mjs';
 const BOAT_RIG = Object.freeze({ boom: 1.75, rise: 1.6, aim: 1.9 });
 /** Further than this from the pier (m) nobody gets there before the boat leaves. */
 const FAR_M = 1300;
+/** On the way over the bridge the camera looks from higher up, over the cars at the bumper (chase.js follow.high). */
+const OVER = Object.freeze({ high: 1 });
 const IDLE = Object.freeze({ throttle: 0, steer: 0, brake: .7 });
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -26,6 +29,8 @@ function kitOf({ scene, ground, world, renderer, camera }) {
   const veil = document.createElement('div');
   veil.style.cssText = 'position:fixed;inset:0;background:#05080c;pointer-events:none;opacity:0;z-index:19;transition:opacity .7s ease-in';
   document.body.append(veil);
+  // (in the boat: no street map, and nothing to press that only a car has)
+  addStyle('heist', `body.heist-boat :is(#navcard,#nos,#touch [data-key="shift"],#touch [data-key="drift"]){display:none!important}`);
   kit = { fleet: null, road: null, deck: null, bay: null, bridge: null, ready: false, last: null,
     /** A cut: dark at once, then the new place comes up. */
     cut() { veil.style.transition = 'none'; veil.style.opacity = 1; void veil.offsetWidth; setTimeout(() => { veil.style.transition = ''; veil.style.opacity = 0; }, 180); },
@@ -90,9 +95,10 @@ export function start(m, at = {}) {
   function sail(from, speed) {
     boat = launch(from, speed); patrols = []; crumbs = []; time = 0;
     k.fleet.foam.clear(); k.fleet.group.visible = true;
+    document.body.classList.add('heist-boat');
     act.outing({ drive, draw: drawBoats, rig: BOAT_RIG, at: { x: boat.x, y: 0, z: boat.z, heading: boat.heading, speed } });
   }
-  function ashore() { boat = null; patrols = []; if (k.fleet) k.fleet.group.visible = false; }
+  function ashore() { document.body.classList.remove('heist-boat'); boat = null; patrols = []; if (k.fleet) k.fleet.group.visible = false; }
 
   // ---- the bridge ----
   function onDeck(car) {
@@ -140,6 +146,7 @@ export function start(m, at = {}) {
       k.cut(); ashore(); turn = 0; k.road.visible = true; bridgeTraffic(false);
       act.outing({ deck: onDeck, back: (car) => (k.deck.on(car.x, car.z, car.y) ? k.deck.back(car) : null), at: { ...CAR, y: ctx.ground(CAR.x, CAR.z) } });
       chase = m.chase({ street: hunted(), rules: GUARDS }); m.signs(chase.pack.cars()); m.say('hunted');
+      m.env.shot(OVER);
       aimAtTurn();
     }
     showGold();
@@ -196,6 +203,7 @@ export function start(m, at = {}) {
       act.outing(null);
       if (began && stage !== 'pier' && why !== 'retry') { k.cut(); act.place(stage === 'bridge' ? HOME : SPOT); }
     },
-    info: () => ({ run: { ...run }, boat: boat && { ...boat }, patrols: patrols.map((p) => ({ x: p.x, z: p.z, speed: p.speed })), turn, ready: k.ready }),
+    info: () => ({ run: { ...run }, boat: boat && { ...boat }, patrols: patrols.map((p) => ({ x: p.x, z: p.z, speed: p.speed })), turn, ready: k.ready,
+      hunters: (chase?.pack.list ?? []).map((h) => ({ on: h.on, how: h.how ?? null, mode: h.mode, gap: +(chase.track.car() - h.s).toFixed(1), d: +h.d.toFixed(1), v: +h.v.toFixed(1), y: +h.y.toFixed(1), hits: h.hits })) }),
   };
 }

@@ -52,6 +52,6 @@ export const ROUTE = Object.freeze([[-6871, -1459], [-6850, -1444], [-6834, -142
 /** The turns of that way: a light column stands at the next one. */
 export const TURNS = Object.freeze([ROUTE[13], ROUTE[31], ROUTE[34]]);
 /** The guards' cars (missions/chase/pack.mjs has the rules): two come up behind the waiting car, later three hunt at once. */
-export const GUARDS = Object.freeze({ total: 4, together: Object.freeze([[0, 2], [35, 3]]) });
+export const GUARDS = Object.freeze({ total: 6, startMin: 58, nextS: 3, blindS: 8, catchM: 16, together: Object.freeze([[0, 2], [35, 3]]) });
 /** Where the car stands after the run, back on the city's streets. */
 export const HOME = Object.freeze({ x: -7216.5, z: -1010, heading: 180 * deg });
