@@ -168,7 +168,7 @@ vec3 roadShine(vec3 world, vec3 n, float rough) {
     sum += vec3(150., 142., 126.) * headAt[i].w * pow(max(dot(normalize(-front), way), 0.), 6.) * shineOf(front, v, n, nv, a2);
     sum += vec3(22., 1., .5) * (i == 0 ? .3 : min(1., headAt[i].w * 2.)) * smoothstep(0., .5, dot(normalize(back), way)) * shineOf(back, v, n, nv, a2);
   }
-  // worn asphalt breaks a streak up: polished and coarse patches, and its grain
+  // worn asphalt breaks a streak up: smooth and coarse patches, and its grain
   float worn = .35 + .8 * roadGrain(world.xz * 1.7) + .5 * roadGrain(world.xz * 7.3);
   sum *= far * lampShine * roadShineLevel * worn;
   return sheen + sum / (1. + .35 * max(sum.r, max(sum.g, sum.b))); // (a mirror of a lamp is no brighter than the picture can hold)
