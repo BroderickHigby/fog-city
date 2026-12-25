@@ -239,7 +239,7 @@ test('no kerb car anywhere in the city stands across its own street\'s lane on t
   // start, met a parked hatch end on. Avila St's line swings 43 degrees 17 m short of the junction, and
   // the car at the inside of the turn stood at the old angle, a metre from the next piece's centre line:
   // about 1,600 of the city's 291,000 kerb cars stood so, most on hill roads (Twin Peaks Blvd).)
-  const { lineDistance, KERB_BEND_M } = await import('./plan.mjs');
+  const { lineDistance, sharpBends, KERB_BEND_M, KERB_CUT_M } = await import('./plan.mjs');
   const degree = new Map();
   for (const e of roads.edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
@@ -268,6 +268,13 @@ test('no kerb car anywhere in the city stands across its own street\'s lane on t
     for (const a of [0, c.half, -c.half]) assert.ok(lineDistance(bend, c.x + fx * a, c.z + fz * a) > 3.6, `${c.id} reaches ${lineDistance(bend, c.x + fx * a, c.z + fz * a).toFixed(2)} m from the line`);
   }
   assert.ok(planned.some((c) => Math.hypot(c.x, c.z + 120) < 9), 'the outside of the turn keeps a car');
+  // (nor a tail at the bend itself on its inside: the cab cuts it by half a metre and brushed one on Avila St, 2026-12-24)
+  assert.deepEqual(sharpBends(bend), [{ s: 120, side: 'R' }]);
+  for (let i = 0; i < 40; i++) { // (each id has a row of its own)
+    const roads = { nodes: [], edges: [{ ...one.edges[0], id: 'bent' + i }] };
+    const { cars } = planKerb([-400, -400, 400, 400], { roads, rules: new Map(), degree: new Map([['n1', 1], ['n2', 1]]), ground: flat, cameras: [], packed: true });
+    for (const c of cars) if (/R:/.test(c.id)) assert.ok(Math.hypot(c.x, c.z + 120) - c.half > KERB_CUT_M - 1, `${c.id} stands beside the bend`);
+  }
 });
 
 test('no kerb car anywhere in the city stands in a building or over open water', () => {
