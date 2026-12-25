@@ -3606,10 +3606,9 @@ async function start() {
       const canLetOut = mode === 'driver' && !race.locked() && !walking.player && !riding && (dailyOn() || Boolean(fareTarget(fare)));
       const slow = Math.hypot(car.speed, car.lateral) < (hailButton.hidden ? 4 : 6);
       const nearby = riderNear(nearbyHail);
-      // (a computer has the key: there "Find a fare" goes while the car drives, so the road has few words; on a phone the
-      // button steps back while a mission or a challenge offers itself, also beside a rider, until the car is slow: one
-      // question at a time)
-      const asked = touchScreen.matches && Boolean(globalThis.__fogLoops?.offering?.());
+      // (a computer has the key: there "Find a fare" goes while the car drives, so the road has few words. One question at a
+      // time: while a mission or a challenge offers itself the button steps back, also beside a rider, until the car is slow)
+      const asked = Boolean(globalThis.__fogLoops?.offering?.());
       hailButton.hidden = !((canHail && (slow || !asked && (nearby || touchScreen.matches))) || (canLetOut && slow));
       hailButton.classList.toggle('let-out', canLetOut);
       if (canLetOut) hailButton.textContent = withKey(dailyOn() ? 'End shift' : fare.phase === 'drop' ? 'Let rider out' : 'Cancel pickup', 'E');
