@@ -185,6 +185,21 @@ export function movedLine(points, shift) {
   });
 }
 
+/**
+ * Streets moved by hand: [metres along, metres to the right] of the survey's line. Grant Avenue at California Street:
+ * its shop fronts stood on the east curb, with 3 to 4 m of sidewalk across the street.
+ */
+const BY_HAND = {
+  c6397000: [[0, 0], [15, -1.5], [86, -1.5], [98.58, 0]],
+  c6398000: [[0, 0], [14, 0], [30, -1.2], [52, -1.2], [63.78, 0]],
+  c6399000: [[0, 0], [8, -1.2], [30, -1], [39.72, 0]],
+};
+/** A straight line (two points) with these steps to its side. */
+function steppedLine([[ax, az], [bx, bz]], steps) {
+  const l = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / l, tz = (bz - az) / l;
+  return steps.map(([s, off], i) => (i === 0 ? [ax, az] : i === steps.length - 1 ? [bx, bz] : [r2(ax + tx * s - tz * off), r2(az + tz * s + tx * off)]));
+}
+
 const replaced = (e, points) => (NODES[e.a] || NODES[e.b] ? [NODES[e.a] ?? points[0], ...(REVERSED.has(e.id) ? points.slice(1, -1).reverse() : points.slice(1, -1)), NODES[e.b] ?? points.at(-1)] : points);
 
 /** Map id → {widthM, points}, for every street of the city that a building reaches into. */
@@ -199,6 +214,7 @@ export function fitStreets({ world, roads }, raw) {
   for (const e of streets) {
     const moved = NODES[e.a] || NODES[e.b];
     if (moved) out.set(e.id, { widthM: e.widthM, points: e.points });
+    if (BY_HAND[e.id]) { out.set(e.id, { widthM: e.widthM, points: steppedLine(e.points, BY_HAND[e.id]) }); continue; }
     if (!blocked.has(e.id)) continue;
     const { widthM: baked } = e, line = shortened(world, e.points, [met.get(e.a) === 1, met.get(e.b) === 1], ALLEY_M / 2), room = roomBeside(world, { points: line });
     const clear = (f) => f && !solidsInLanes(world, [{ ...e, ...f }]).rows.length, take = (f) => f && { widthM: f.widthM, points: movedLine(line, f.shift) };

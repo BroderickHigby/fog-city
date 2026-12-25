@@ -121,7 +121,7 @@ test('the kerb planner leaves the perpendicular bays clear and keeps the opposit
     .filter(c => c.kind === 'noParking' || c.kind === 'tow').map(c => [c.x, c.z]));
   const plan = occupied => planKerb([-1230, -881, -985, -660], {roads, degree, ground, rules, hydrants, noPark, occupied}).cars;
   const before = plan(), after = plan(occupied);
-  assert.equal(before.length - after.length, 20);
+  assert.equal(before.length - after.length, 16); // (20 until 2026-12-25: four of them reached into the lane on the bend, and are not planned at all now)
   const inBay = c => bays.some(b => Math.hypot(c.x - b.x, c.z - b.z) < 4);
   assert.deepEqual(after, before.filter(c => !inBay(c)));
   assert.ok(after.some(c => c.id.startsWith('c12479001L:')));

@@ -9,7 +9,7 @@ import { meshGroundHeight } from '../../src/sim/world.ts';
 import { medianBlocks, medianTop } from '../marina-boulevard/median.mjs';
 import { gradeHarborWorld, harborSurfaces } from '../harbor-grade/grade.mjs';
 import { plantedBedTop } from '../pier39/site.js';
-import { createJunctionTop, createPaving, harborTop } from './paving-height.mjs';
+import { createJunctionTop, createRoadTop, createPaving, harborTop } from './paving-height.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url)), file = (n) => JSON.parse(read(n + '.json'));
 const { route, world, roads } = prepareWorld(read('world.colliders.bin'), file('roads'), file('boundary'));
@@ -86,4 +86,12 @@ test('a tree in the planted beds at Pier 39 stands on the bed, and the lane besi
   const top = plantedBedTop(() => 1);
   for (const [x, z] of [[-1491.7, -1402.5], [-1499.1, -1412.3], [-1511.5, -1445]]) assert.equal(top(x, z), 1.21);
   assert.equal(top(-1470, -1418), null);
+});
+
+test('a sign in a paved path stands on its asphalt, and nothing beside a street or on a freeway gets a height', () => {
+  const top = createRoadTop({ edges: [{ points: [[0, 0], [50, 0]], widthM: 6 }, { points: [[0, 40], [50, 40]], widthM: 12, kind: 'freeway' }] }, () => 2);
+  assert(Math.abs(top(20, 2.5) - 2.15) < 1e-9);
+  assert.equal(top(20, 3.5), null);
+  assert.equal(top(-3.5, 0), null);
+  assert.equal(top(20, 40), null);
 });

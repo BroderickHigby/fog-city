@@ -95,7 +95,7 @@ import { createFootPavement } from './foot-pavement.js';
 import { addStreetFixes } from './street-fixes/index.js';
 import { createForecourt } from './street-fixes/forecourt.mjs';
 import { medianTop } from './marina-boulevard/median.mjs';
-import { createJunctionTop, createPaving, harborTop } from './street-fixes/paving-height.mjs';
+import { createJunctionTop, createPaving, createRoadTop, harborTop } from './street-fixes/paving-height.mjs';
 import { addStreetRepairs } from './street-repairs/index.js';
 import { tireFeedback } from './tire-feedback.mjs';
 import { createTireTrails } from './tire-trails.js';
@@ -728,7 +728,7 @@ async function start() {
   const junctionTop = createJunctionTop(markings.junctions, terrainGround);
   const islandTop = medianTop(terrainGround), quayTop = harborTop(harborGrade);
   const bedTop = plantedBedTop(terrainGround), presidioFill = stoneTop(presidio.curbFill);
-  const paving = createPaving([drawnCurbTop, forecourt.height, curbs.stream.plannedStoneTop, pavement.plannedBackTop, junctionTop, islandTop, quayTop, bedTop, presidioFill]);
+  const paving = createPaving([drawnCurbTop, forecourt.height, curbs.stream.plannedStoneTop, pavement.plannedBackTop, pavement.parkEndTop, junctionTop, createRoadTop(roads, terrainGround), islandTop, quayTop, bedTop, presidioFill]);
   const standing = (x, z) => paving(x, z) ?? terrainGround(x, z);
   const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads, knocks, standing, (x, z) => junctionTop(x, z) !== null));
   const cityLamps = params.get('cityLamps') === '0' ? null : createCityLamps(scene, { roads, world, ground, fixtures: street.lampFixtures,

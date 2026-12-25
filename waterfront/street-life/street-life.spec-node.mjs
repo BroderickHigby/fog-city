@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildKit, CAR_TYPES } from './kit.mjs';
-import { planBuilding, planKerb, roadIndex, sharedRoadIndex, districtLookup, pointGrid, styleOf, kerbSides } from './plan.mjs';
+import { planBuilding, planKerb, carsOverlap, roadIndex, sharedRoadIndex, districtLookup, pointGrid, styleOf, kerbSides } from './plan.mjs';
 import { EXCLUDED_IDS } from './excluded-ids.mjs';
 import { decodeColliderPack } from '../../src/sim/pack.ts';
 
@@ -268,6 +268,17 @@ test('no kerb car anywhere in the city stands across its own street\'s lane on t
   assert.ok(planned.some((c) => Math.hypot(c.x, c.z + 120) < 9), 'the outside of the turn keeps a car');
 });
 
+/** The cars on an 8 m grid: every pair near each other for which `test(a, b)` is true. */
+function pointCells(cars, cell = 8) {
+  const grid = new Map(), at = (v) => Math.floor(v / cell);
+  cars.forEach((c, n) => { const k = at(c.x) + ',' + at(c.z); if (!grid.has(k)) grid.set(k, []); grid.get(k).push([c, n]); });
+  return { pairs(test) {
+    const out = [];
+    cars.forEach((c, n) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [o, m] of grid.get((at(c.x) + i) + ',' + (at(c.z) + j)) ?? []) if (m > n && test(c, o)) out.push([c, o]); });
+    return out;
+  } };
+}
+
 test('no kerb car anywhere in the city stands in a building or over open water', () => {
   // (2026-12-04: about 5,900 of the city's 291,000 kerb cars were planned with part of the car inside a
   // building footprint, most in alleys the road graph lists 11 m wide (Quane St, Garden Walk, Taber Pl) and
@@ -342,8 +353,14 @@ test('no kerb car anywhere in the city stands in a building or over open water',
   assert.equal(onWater.length, 0, `${onWater.length} kerb cars stand on open water: ${onWater.slice(0, 5).join('; ')}`);
   // Quane St: a car stood inside the house at the street's north end (footprint 201006.0016508).
   assert.ok(!cars.some((c) => Math.hypot(c.x + 2758.2, c.z - 4320.4) < 2), 'no car in the house on Quane St');
-  // The streets keep their cars.
-  assert.ok(cars.length > 280000, String(cars.length));
+  // No car stands in another (1,111 pairs did until 2026-12-25), and tiles planned one by one agree with that.
+  const near = pointCells(cars);
+  assert.deepEqual(near.pairs((a, b) => carsOverlap(a, b)).map(([a, b]) => a.id + ' in ' + b.id), []);
+  const [bx, bz] = [-1500, -1000], inBox = (c) => c.x >= bx && c.x < bx + 500 && c.z >= bz && c.z < bz + 500;
+  const tile = planKerb([bx, bz, bx + 500, bz + 500], { roads, rules, degree, ground: flat, buildings, water, cameras: [] }).cars;
+  assert.deepEqual(tile.map((c) => c.id), cars.filter(inBox).map((c) => c.id));
+  // The streets keep their cars. (280,000 before; the ones less stood in another car, or in a lane on the inside of a bend.)
+  assert.ok(cars.length > 278000, String(cars.length));
 });
 
 test('a tile planned as the game plans it (its own footprints and its neighbours\') parks no car in a building', async () => {

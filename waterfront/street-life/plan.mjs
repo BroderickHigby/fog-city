@@ -616,7 +616,7 @@ export function insideAnotherRoad(index, own, x, z, limit = KERB_INTRUDE_M) {
 // Marina Blvd junction) the car at the turn's inside stood at the old angle across the next piece's travel
 // lane, a metre from its centre line, and Ride Along's driver met it end on. No car is planned whose middle
 // or either end is more than KERB_BEND_M nearer its street's line than the kerb row is.
-export const KERB_BEND_M = 0.5;
+export const KERB_BEND_M = 0.25;
 /** The distance from a point to a polyline [[x, z], ...]. */
 export function lineDistance(pts, x, z) {
   let best = Infinity;
@@ -628,9 +628,23 @@ export function lineDistance(pts, x, z) {
   return best;
 }
 
+/** True when two parked cars stand in each other: neither one's sides nor ends part them (separating axes). */
+export function carsOverlap(a, b) {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  if (Math.hypot(dx, dz) >= Math.hypot(a.half, a.r) + Math.hypot(b.half, b.r)) return false;
+  const turn = b.angle - a.angle, c = Math.abs(Math.cos(turn)), s = Math.abs(Math.sin(turn));
+  for (const [p, q] of [[a, b], [b, a]]) {
+    const fx = Math.sin(p.angle), fz = Math.cos(p.angle);
+    if (Math.abs(dx * fx + dz * fz) >= p.half + q.half * c + q.r * s || Math.abs(dx * fz - dz * fx) >= p.r + q.half * s + q.r * c) return false;
+  }
+  return true;
+}
+/** Two parked cars' middles nearer than this can touch, metres. */
+const KERB_PAIR_M = 8;
+
 export function planKerb(box, ctx) {
-  const [bx0, bz0, bx1, bz1] = box, cars = [], trees = [];
-  const inBox = (x, z) => x >= bx0 && x < bx1 && z >= bz0 && z < bz1;
+  const [bx0, bz0, bx1, bz1] = box, planned = [], trees = [];
+  const inBox = (x, z, by = 0) => x >= bx0 - by && x < bx1 + by && z >= bz0 - by && z < bz1 + by;
   const nodes = ctx.nodes ?? new Map();
   const index = sharedRoadIndex(ctx.roads), junctions = junctionNodes(ctx.roads);
   const clearTreeSite = ctx.clearTreeSite ?? createTreeClearance(ctx.roads, ctx.markings, ctx.ground);
@@ -677,7 +691,7 @@ export function planKerb(box, ctx) {
           if ((fromA < KERB_TAPER_M && taper['a' + side] > inner) || (fromB < KERB_TAPER_M && taper['b' + side] > inner)) continue;
         }
         const x = p.x - p.tz * off, z = p.z + p.tx * off;
-        if (!inBox(x, z)) continue;
+        if (!inBox(x, z, KERB_PAIR_M)) continue;
         if (ctx.hydrants?.near(x, z, half + 2.2) || ctx.garages?.near(x, z, half + 0.2) || ctx.noPark?.near(x, z, half + 4)) continue;
         if (ctx.occupied?.(x, z)) continue;
         if (nearPostcardCamera(x, z, half, ctx.ground, ctx.cameras)) continue;
@@ -698,7 +712,7 @@ export function planKerb(box, ctx) {
         const yf = ctx.ground(x + fx * k, z + fz * k), yb = ctx.ground(x - fx * k, z - fz * k);
         if (!Number.isFinite(yf) || !Number.isFinite(yb) || Math.abs(yf - yb) > L * 0.4) continue;
         const color = CAR_PAINT[Math.floor(rand(key, 5) * CAR_PAINT.length)];
-        cars.push({ piece: 'car-' + type.id, far: 'carfar-' + type.id, patch: 'carpatch-' + type.id, type: type.id, x, y: (yf + yb) / 2 + 0.005, z, angle: Math.atan2(fx, fz),
+        planned.push({ piece: 'car-' + type.id, far: 'carfar-' + type.id, patch: 'carpatch-' + type.id, type: type.id, x, y: (yf + yb) / 2 + 0.005, z, angle: Math.atan2(fx, fz),
           pitch: -Math.atan2(yf - yb, 2 * k), sx: L / type.L, sy: 1, sz: L / type.L, color, id: key, r: type.W / 2, half });
       }
     }
@@ -729,6 +743,17 @@ export function planKerb(box, ctx) {
       }
     }
   }
+  // On a tight bend, a hairpin or where two streets meet, two bays can lie in each other: the later one stays empty.
+  // (against every planned car, kept or not, and past the box's edge, so that neighbouring boxes agree)
+  const near = new Map(), cell = (v) => Math.floor(v / KERB_PAIR_M);
+  const cars = planned.filter((c) => {
+    const cx = cell(c.x), cz = cell(c.z);
+    let free = true;
+    for (let i = cx - 1; i <= cx + 1 && free; i++) for (let j = cz - 1; j <= cz + 1 && free; j++) free = !near.get(i + ',' + j)?.some((o) => carsOverlap(c, o));
+    const key = cx + ',' + cz;
+    if (near.has(key)) near.get(key).push(c); else near.set(key, [c]);
+    return free && inBox(c.x, c.z);
+  });
   return { cars, trees };
 }
 function nearRing(pts, x, z, d) {

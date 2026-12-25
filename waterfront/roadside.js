@@ -13,7 +13,7 @@ import { tiltOf } from './knockables/body.mjs';
 import { weightOf } from './knockables/weights.mjs';
 import { createConcreteMaterial } from './harbor-grade/concrete.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
-import { MARINA_WALK_WIDTH, curbGeometry, withEndRamps } from './curbs.mjs';
+import { MARINA_WALK_WIDTH, curbGeometry, stoneTopIn, withEndRamps } from './curbs.mjs';
 import { bankCurb, finishFerryCurb, footCurb } from './street-fixes/forecourt.mjs';
 import { createHydrantSpot } from './street-fixes/hydrant-spots.mjs';
 import { createPlannedBacks, createSidewalkBacks, openGround, REACH_M } from './street-fixes/sidewalk-back.mjs';
@@ -100,6 +100,16 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
     plannedBackTop(x, z) {
       let top = backs.height(x, z);
       stream.plannedStrips(x, z, REACH_M, (segments) => { const y = plannedBack(segments, x, z); if (y !== null && (top === null || y > top)) top = y; });
+      return top;
+    },
+    /** In a park the walk runs level over the strip's end ramps (ggp-ground/kerbs.js): what a post on such an end stands on, or null. */
+    parkEndTop(x, z) {
+      if (!inGoldenGatePark(x, z) && !inPanhandle(x, z)) return null;
+      let top = null;
+      stream.plannedStrips(x, z, 0, (segments) => {
+        const y = stoneTopIn(segments.filter((s) => s.drop).map((s) => ({ ...s, drop: undefined })), x, z);
+        if (y !== null && (top === null || y > top)) top = y;
+      });
       return top;
     },
     /** The drawn paving for a tree's square of soil: not on the Ferry forecourt or in a park, which have their own ground. */

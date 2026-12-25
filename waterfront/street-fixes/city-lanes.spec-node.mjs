@@ -3,6 +3,7 @@
 // wall more than 0.3 m inside the curb line, and 1,051 signals, signs and lamps stood in the road.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createNeighborhoodCurbs } from '../neighborhood-curbs.mjs';
 import { loadCity, objectsInLanes, solidsInLanes, streetsOf } from '../../scripts/qa/waterfront/route-audit/city-lanes.mjs';
 
 /** The streets that still have a wall in them, by the reason. Take a street out of the list when it is repaired; add none. */
@@ -37,4 +38,13 @@ test('no tree, hydrant, signal, sign or lamp stands in a lane or on the open mid
   const { rows, total } = objectsInLanes(city, streets);
   assert.ok(total > 150000, `${total} objects`);
   assert.deepEqual(rows.map((r) => r.id).filter((id) => !POSTS_LEFT.includes(id)), []);
+});
+
+test('Grant Avenue at California Street has a sidewalk along all of both sides', () => {
+  const stream = createNeighborhoodCurbs(city.roads, city.world, { markings: city.tables.markings }), strips = [];
+  for (let x = -20; x <= -17; x++) for (let z = -5; z <= 0; z++) strips.push(...stream.inspectChunk(x, z).segments);
+  for (const edge of ['c6397000', 'c6398000', 'c6399000']) for (const side of [-1, 1]) {
+    const pieces = strips.filter((s) => s.edge === edge && s.side === side).length;
+    assert.ok(pieces > stream.edge(edge).K * 0.9, `${edge} side ${side}: ${pieces} pieces`); // (half of them before)
+  }
 });

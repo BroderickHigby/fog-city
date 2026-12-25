@@ -58,3 +58,24 @@ export function createJunctionTop(junctions, ground) {
 export function harborTop({ model, drawnGround }) {
   return (x, z) => (model.deckAt(x, z) || model.lotAt(x, z) ? drawnGround(x, z) : null);
 }
+
+/** The asphalt is drawn this far over the ground it lies on, metres. */
+const ASPHALT_M = 0.15;
+/** (x, z) => the top of the asphalt of the street or the paved footpath drawn there, or null: some signs and trees of the survey stand in a path. */
+export function createRoadTop(roads, ground) {
+  const CELL = 32, cells = new Map();
+  for (const e of roads.edges) if (!e.gradeSeparated && e.kind !== 'freeway' && e.kind !== 'ramp') for (let i = 1; i < e.points.length; i++) {
+    const [ax, az] = e.points[i - 1], [bx, bz] = e.points[i], half = (e.widthM ?? 0) / 2, piece = [ax, az, bx - ax, bz - az, half];
+    for (let a = Math.floor((Math.min(ax, bx) - half) / CELL); a <= Math.floor((Math.max(ax, bx) + half) / CELL); a++) for (let b = Math.floor((Math.min(az, bz) - half) / CELL); b <= Math.floor((Math.max(az, bz) + half) / CELL); b++) {
+      const key = a + ',' + b;
+      if (cells.has(key)) cells.get(key).push(piece); else cells.set(key, [piece]);
+    }
+  }
+  return (x, z) => {
+    for (const [ax, az, dx, dz, half] of cells.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL)) ?? []) {
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      if (Math.hypot(x - ax - dx * t, z - az - dz * t) <= half) return ground(x, z) + ASPHALT_M;
+    }
+    return null;
+  };
+}
