@@ -10,6 +10,7 @@ export const WAVE = Object.freeze({
   every: .7, quicker: .92,      // s between two that arrive, and how much shorter that gets each wave
   rest: 5.2,                    // s from the last robot beaten to the next wave
   near: 26, far: 58,           // m from the player where scrap comes together: never nearer than 85 ft, so that he sees them run
+  front: .7,                    // this share of them comes together where he looks: seen from the first moment
   ahead: Object.freeze({ speed: 6, near: 42, far: 75, wide: .3 }), // in a car that moves: on the way it goes
   warn: 3.4,                    // s that they stand and stare before each attack, once the people near him have changed
   reach: 45,                    // m from the player: from here the first ones are taken
@@ -32,10 +33,10 @@ export function random(w) {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 /** A free place round the player, or on the way a car goes; null when this try found none. */
-export function place(w, { player, car, ground, solid, sees }) {
+export function place(w, { player, car, ground, solid, sees, view: ctxView }) {
   const A = WAVE.ahead, ahead = car && Math.abs(car.speed) > A.speed;
   for (let i = 0; i < 8; i++) {
-    const a = ahead ? car.heading + (car.speed < 0 ? Math.PI : 0) + (random(w) - .5) * 2 * A.wide : random(w) * Math.PI * 2;
+    const a = ahead ? car.heading + (car.speed < 0 ? Math.PI : 0) + (random(w) - .5) * 2 * A.wide : ctxView === undefined || random(w) > WAVE.front ? random(w) * Math.PI * 2 : ctxView + (random(w) - .5) * 2.4;
     const [from, to] = ahead ? [A.near, A.far] : [WAVE.near, WAVE.far], d = from + random(w) * (to - from);
     const x = player.x + Math.sin(a) * d, z = player.z - Math.cos(a) * d, y = ground(x, z, player.y);
     if (!Number.isFinite(y) || Math.abs(y - player.y) > 3 + d * .16 || solid(x, z, y)) continue;

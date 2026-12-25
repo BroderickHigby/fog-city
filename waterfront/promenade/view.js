@@ -289,7 +289,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
         item.activity=activityFor(w,state.tick,speed,lookOf(w));
         if(state.lively&&w===pas)item.activity=eagerHail(item.activity); // (lively fares: the fare's rider waves hard)
         const rigId=w.id;
-        if(w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,speed,step,pose,item.activity)){
+        if(w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,w.robot?.away?-speed:speed,step,pose,item.activity)){
           nearNow.add(w.id);shadows.add(x,y+(w.sunk??0),z,w.heading,.62,.5);
           if(!w.jog&&w!==pas){
             const root=humans.rootOf(rigId);
