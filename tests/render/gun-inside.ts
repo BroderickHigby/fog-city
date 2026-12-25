@@ -20,7 +20,7 @@ export function gunPoints(guns: any, apart = .012): { p: THREE.Vector3; part: st
         const key = [...g.toArray().map((x) => Math.round(x / apart))].join();
         if (seen.has(key)) continue;
         seen.add(key);
-        const part = g.y < .03 && g.z > -.045 && g.z < .06 ? "grip" : g.y < .03 && g.z < -.16 && g.z > -.245 ? "fore grip" : g.z > .06 ? "stock" : "body";
+        const part = g.y < .03 && g.z > -.045 && g.z < .06 ? "grip" : /^cell/.test(mesh.name) || /^cell/.test(mesh.parent?.name ?? "") ? "drum" : g.z > .06 ? "stock" : "body";
         out.push({ p, part, mesh });
       }
     }

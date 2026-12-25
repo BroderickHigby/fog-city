@@ -18,10 +18,10 @@ function run(h, seconds, plan, store = null) {
   return { h, shows };
 }
 
-test('the words: Shift on a keyboard, tap Boost on a phone, LB on a gamepad', () => {
+test('the words: Shift on a keyboard, tap Boost on a phone, A on a gamepad', () => {
   assert.equal(hintText('grab', 'keys'), 'Grab the NOS · Shift to use it');
   assert.equal(hintText('grab', 'touch'), 'Grab the NOS · tap Boost');
-  assert.equal(hintText('ready', 'pad'), 'NOS ready · LB to use it');
+  assert.equal(hintText('ready', 'pad'), 'NOS ready · A to use it');
 });
 
 test('first race: the hint shows as the car nears the first row, and not long before', () => {

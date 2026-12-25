@@ -1,0 +1,264 @@
+// One story from the first race to the last, and the voices that tell it while the player drives (GitHub issue 573).
+// `story-voices`: ten minutes of free driving. The game keeps a log of the lines that it speaks (globalThis.__fogStory.info().said, in
+// game time); this play judges how many there are and when they come. Whether a line is funny is not for a robot.
+// `story-chapters` (controller) and `keys-story-chapters`: the whole story by the one button that is offered each time. How a chapter is
+// won is not their business (scripts/qa/waterfront/missions/ drives them): the first is left twice, the second lost twice, the others end
+// as won, and the last race is driven against a slow Dax. The page is loaded again on the way.
+import { HAND } from '../bot-core.mjs';
+import { StepFailed } from '../session.mjs';
+
+/** The game's own lines, and its chapters. A game without them has no such play. */
+const game = await import('../../../../../waterfront/story/voice-lines.mjs').catch(() => null);
+const tale = await import('../../../../../waterfront/story/story.mjs').catch(() => null);
+/** What the issue asks for: minutes of driving, lines in them, seconds without a voice at most, seconds of quiet between two story lines at least, speakers, words in a line. */
+export const WANT = Object.freeze({ minutes: 10, lines: 9, without: 80, quiet: 25, speakers: 4, words: 20 });
+
+const round = (v) => (v === null || !Number.isFinite(v) ? null : +v.toFixed(1));
+const wordsOf = (text) => text.split(/\s+/).filter(Boolean).length;
+
+/**
+ * The lines that began from `from` to `to` (seconds of game time), of [{ t, id, speaker, text, seconds }, ...]: how many, the longest time
+ * without a voice (the stretch before the first and after the last one included), the shortest quiet between two of them (below 0: two at
+ * once), who spoke, what was said twice, and the longest line.
+ */
+export function voicesOf(said, from, to) {
+  const all = said.filter((l) => l.t >= from && l.t <= to).sort((a, b) => a.t - b.t), twice = [], ids = new Set();
+  let without = 0, quiet = null, end = from;
+  for (const [n, l] of all.entries()) {
+    without = Math.max(without, l.t - end);
+    if (n > 0) quiet = Math.min(quiet ?? Infinity, l.t - end);
+    end = Math.max(end, l.t + (l.seconds ?? 0));
+    if (ids.has(l.id)) twice.push(l.id);
+    ids.add(l.id);
+  }
+  without = Math.max(without, to - end);
+  return { lines: all.length, without: round(without), quiet: round(quiet), speakers: [...new Set(all.map((l) => l.speaker))].sort(), twice, longest: Math.max(0, ...all.map((l) => wordsOf(l.text))) };
+}
+
+/** What is wrong with the voices of a ten-minute drive, in words; an empty list when nothing is. */
+export function voiceFaults(v) {
+  const bad = [];
+  if (v.lines < WANT.lines) bad.push(`${v.lines} spoken lines in ${WANT.minutes} minutes, not ${WANT.lines}`);
+  if (v.without > WANT.without) bad.push(`${v.without} s without a voice`);
+  if (v.quiet !== null && v.quiet < 0) bad.push('two voices at once');
+  else if (v.quiet !== null && v.quiet < WANT.quiet) bad.push(`only ${v.quiet} s of quiet between two lines`);
+  if (v.twice.length) bad.push(`said twice: ${v.twice.join(', ')}`);
+  if (v.speakers.length < WANT.speakers) bad.push(`only ${v.speakers.length} speakers: ${v.speakers.join(', ')}`);
+  if (v.longest > WANT.words) bad.push(`a line of ${v.longest} words`);
+  return bad;
+}
+
+/** The one who speaks the lines in the game is a page of recordings. Where it is not there yet, a stand-in is on the air for six seconds a line. */
+const standIn = (s) => s.eval(() => {
+  if (globalThis.__fogStoryVoices) return false;
+  const now = () => window.__waterfront.info().simTick / 60;
+  let until = -1;
+  globalThis.__fogStoryVoices = { say: () => { until = now() + 6; return true; }, has: () => true, speaking: () => now() < until };
+  return true;
+});
+const said = (s) => s.eval(() => globalThis.__fogStory?.info?.().said?.map(({ t, id, speaker, text, seconds }) => ({ t, id, speaker, text, seconds })) ?? null);
+
+const voices = {
+  id: 'story-voices', task: '#573',
+  title: 'The voices of the story: ten minutes of free driving, and every spoken line with its time',
+  query: { view: 'ferry' }, minutes: 40,
+  async run(s) {
+    const open = await s.step('Free drive: the game keeps a log of its lines', async () => {
+      await s.boot({ view: 'ferry' });
+      if (!(await s.click('#drive', { must: false }))) { await s.click('.mc-more-btn'); await s.click('#drive'); }
+      await s.until('the drive to start', (v) => v.mode === 'driver', { sim: 10, wall: 60 });
+      for (let n = 0; n < 60 && !await s.eval(() => Boolean(globalThis.__fogLoops?.module?.('voices'))); n++) await s.pass(.5);
+      if (await said(s) === null) throw new StepFailed('The game has no log of its lines (globalThis.__fogStory.info().said)');
+      return { standIn: await standIn(s) };
+    });
+    if (!open.ok) return;
+    await s.step(`Drive for ${WANT.minutes} minutes: a voice about once a minute, never two at once`, async () => {
+      await s.goal({ kind: 'route' });
+      const from = (await s.view()).t;
+      await s.until('ten minutes of driving', (v) => v.t - from > WANT.minutes * 60, { sim: WANT.minutes * 60 + 60, wall: 2100 });
+      const all = await said(s), found = voicesOf(all, from, s.last.t), list = all.map((l) => `${round(l.t - from)} s, ${l.speaker}: ${l.text}`), bad = voiceFaults(found);
+      if (bad.length) throw new StepFailed(bad.join('; '), { ...found, list });
+      return { ...found, list };
+    });
+  },
+};
+
+// ---------------------------------------------------------------- the chapters
+/** What the issue asks for: seconds until a button names the next chapter, words in the line that says why, words on the screen with it. */
+export const TOLD = Object.freeze({ seconds: 5, why: 8, screen: 12 });
+/** What the start card may not do, in words: `why` is its line, `texts` all that stands on the screen with it ([{ where, text, count }]). */
+export function cardFaults({ why, texts }) {
+  const bad = [], all = texts.reduce((n, t) => n + t.count, 0);
+  if (!why) bad.push('no line says why');
+  else if (wordsOf(why) > TOLD.why) bad.push(`a line of ${wordsOf(why)} words: "${why}"`);
+  if (all > TOLD.screen) bad.push(`${all} words on the screen (${texts.map((t) => `${t.where}: ${t.text}`).join(' | ')})`);
+  return bad;
+}
+/** How each chapter of `open` (ids, the last race left out) ends in this play: left twice, lost twice, then won. */
+export const endings = (open) => open.map((id, n) => ({ id, end: n === 0 ? 'left' : n === 1 ? 'lost' : 'won', times: n < 2 ? tale?.TRIES ?? 2 : 1 }));
+
+/** The hands: how they take what is offered (on the left of the screen, under the map, on a card), and how they leave a chapter. */
+const HANDS = {
+  pad: { offer: (s) => s.tap(HAND.fare, 8), line: (s) => s.tap(HAND.chapter, 8), card: (s) => s.tap(HAND.choose, 8), leave: (s) => s.goal({ kind: 'pad', axes: [0, 0, 0, 0], buttons: { [HAND.fare]: 1 } }) }, // (held)
+  keys: { offer: (s) => s.key('y'), line: (s) => s.key('y'), card: (s) => s.key('Enter'), leave: (s) => s.key('x') },
+};
+
+/** What the player sees of the story now, and what the game knows of it (null: the missions are not here yet). */
+const tell = (s) => s.eval(() => {
+  const m = globalThis.__fogMissions, i = window.__waterfront.info();
+  if (!m?.story) return null;
+  const up = (n) => (n?.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ? n.innerText.replace(/\s+/g, ' ').trim() : null), by = (q) => up(document.querySelector(q));
+  return { t: i.simTick / 60, live: m.live(), phase: m.phase(), next: m.nextChapter(), over: m.story.over(), played: m.story.played(), race: i.race.phase, vehicle: i.vehicle ?? null, onFoot: Boolean(i.onFoot),
+    line: by('#sticky-next'), offer: by('#mission-offer'), why: by('#mission-card small'), card: by('#mission-result button.main'), result: by('#mission-result'), end: by('#story-end'), endCard: by('#story-end button.main') };
+});
+/** tell() until `done`, at most `seconds` of the game; null when the time is over. */
+async function wait(s, done, seconds) {
+  for (let from = null; ;) {
+    const v = await tell(s);
+    from ??= v?.t ?? null;
+    if (v && done(v)) return v;
+    if (v && v.t - from > seconds) return null;
+    await s.pass(.25);
+  }
+}
+/** End the chapter that is on as won or lost, as its own rules would. */
+const settle = (s, won) => s.eval((won) => {
+  const me = globalThis.__fogMissions.test.run.on();
+  if (!me) return false;
+  Object.assign(me, { out: { won, title: won ? 'Done!' : 'Not this time', stars: won ? 2 : 0, cents: won ? 20000 : 0, lines: [] }, phase: 'over', left: .4 });
+  return true;
+}, won);
+
+function chapterPlay(hand) {
+  const hands = HANDS[hand], query = { view: 'ferry' };
+  /** The button that the player has now for `name`, by the hands' own ways: { how, text } or null. */
+  const button = (v, name) => {
+    for (const how of ['card', 'offer', 'line']) if (hands[how] && v[how]?.includes(name)) return { how, text: v[how] };
+    return null;
+  };
+  /** Press the one button that names the chapter `id`, and wait for its start card. */
+  async function take(s, id, name, seconds, look) {
+    const v = await wait(s, (v) => button(v, name), seconds);
+    if (!v) {
+      const now = await tell(s);
+      throw new StepFailed(`${seconds} s, and no button names "${name}" for ${hand === 'pad' ? 'a controller' : 'the keys'}`, { line: now.line, offer: now.offer, card: now.card, next: now.next, onFoot: now.onFoot, race: now.race });
+    }
+    const b = button(v, name), after = look ? round(v.t - look.t) : null;
+    await s.quiet('moved', 60); // (a picture covers the way there)
+    await hands[b.how](s);
+    return { ...b, after };
+  }
+  return {
+    id: hand === 'pad' ? 'story-chapters' : 'keys-story-chapters', task: '#573',
+    title: `The story from its first chapter to its end ${hand === 'pad' ? 'with a controller' : 'by keyboard'}: only the one button that is offered each time`,
+    query, minutes: 50, page: [new URL('../words.page.js', import.meta.url), new URL('./races.page.js', import.meta.url)],
+    async run(s) {
+      const names = Object.fromEntries((await s.step('Free drive: one line under the map names the first chapter', async () => {
+        await s.boot(query);
+        if (!(await s.click('#drive', { must: false }))) { await s.click('.mc-more-btn'); await s.click('#drive'); }
+        await s.until('the drive to start', (v) => v.mode === 'driver', { sim: 10, wall: 60 });
+        if (hand === 'keys') await s.eval(() => window.__pt.padOn(false));
+        await s.goal({ kind: 'idle' });
+        const v = await wait(s, (v) => v.line || v.offer, 40);
+        if (!v) throw new StepFailed('Nothing names a chapter 40 s after the start', { v: await tell(s) });
+        if (v.line && wordsOf(v.line) > TOLD.why) throw new StepFailed(`The line under the map has ${wordsOf(v.line)} words: "${v.line}"`, v);
+        const list = await s.eval(() => globalThis.__fogMissions.list().map((m) => ({ id: m.id, name: m.name, open: m.open })));
+        await s.picture('first-line');
+        return { line: v.line, offer: v.offer, first: v.next, list };
+      })).result?.list?.filter((m) => m.open).map((m) => [m.id, m.name]) ?? []);
+      const open = tale.CHAPTERS.map((c) => c.id).filter((id) => names[id] && id !== tale.LAST);
+      if (!open.length) return;
+
+      let look = null; // (since when the player looks for the next button)
+      for (const [n, { id, end, times }] of endings(open).entries()) {
+        const step = await s.step(`Chapter ${n + 1}, "${names[id]}": ${end === 'won' ? 'won' : `${end} ${times === 2 ? 'twice' : 'once'}`}, and the story goes on`, async () => {
+          const seen = [];
+          for (let k = 0; k < times; k++) {
+            // (a lost chapter offers itself again: its own button says "Retry")
+            const b = k > 0 && end === 'lost' ? { how: 'card', text: (await tell(s)).card, after: null } : null;
+            if (b) { if (!b.text) throw new StepFailed('A lost chapter has no button', await tell(s)); await s.quiet('moved', 60); await hands.card(s); }
+            const pressed = b ?? await take(s, id, names[id], n === 0 && k === 0 ? 40 : TOLD.seconds, look);
+            const card = await wait(s, (v) => v.live === id && v.phase === 'card' && v.why !== null, 60);
+            if (!card) throw new StepFailed(`"${pressed.text}" did not start "${names[id]}" in a minute`, { pressed, v: await tell(s) });
+            await s.pass(.5);
+            const texts = await s.eval(() => window.__pt.wordsNow()), faults = cardFaults({ why: card.why, texts });
+            if (k === 0) await s.picture(`${id}-card`);
+            if (faults.length) throw new StepFailed(`The start card: ${faults.join('; ')}`, { pressed, texts });
+            if (!await wait(s, (v) => v.phase === 'live' || v.live !== id, 30)) throw new StepFailed('The chapter does not begin', await tell(s));
+            await s.pass(1.5);
+            if (end === 'left') {
+              await hands.leave(s);
+              const gone = await wait(s, (v) => v.live === null, 4);
+              await s.goal({ kind: 'idle' });
+              if (!gone) throw new StepFailed(`${hand === 'pad' ? 'X, held for four seconds,' : 'The key X'} does not leave the chapter`, await tell(s));
+            } else {
+              if (!await settle(s, end === 'won')) throw new StepFailed('No chapter was on', await tell(s));
+              if (!await wait(s, (v) => v.phase === 'result' && v.card, 10)) throw new StepFailed('No card tells how it went', await tell(s));
+              await s.pass(.8);
+            }
+            look = await tell(s);
+            seen.push({ button: `${pressed.how}: ${pressed.text}`, after: pressed.after, why: card.why, words: texts.reduce((n, t) => n + t.count, 0), then: look.card ?? look.offer ?? look.line });
+          }
+          const now = await tell(s), want = open[n + 1] ?? tale.LAST;
+          if (!now.played.includes(id)) throw new StepFailed(`"${names[id]}" does not count as played`, { seen, played: now.played });
+          if (now.next !== want) throw new StepFailed(`After "${names[id]}" comes ${now.next}, not ${want}`, { seen, now });
+          return { seen, next: now.next };
+        });
+        if (!step.ok) return;
+        if (n === 1) {
+          const kept = await s.step('The page is loaded again: the story goes on where it was', async () => {
+            const before = await tell(s);
+            await s.reload(query);
+            if (!(await s.click('#drive', { must: false }))) { await s.click('.mc-more-btn'); await s.click('#drive'); }
+            await s.until('the drive to start', (v) => v.mode === 'driver', { sim: 10, wall: 60 });
+            if (hand === 'keys') await s.eval(() => window.__pt.padOn(false));
+            await s.goal({ kind: 'idle' });
+            const v = await wait(s, (v) => v.line || v.offer, 40);
+            if (!v) throw new StepFailed('Nothing names a chapter 40 s after the start', { v: await tell(s) });
+            if (v.next !== before.next) throw new StepFailed(`The story was at ${before.next} and is at ${v.next}`, { before, v });
+            look = null;
+            return { next: v.next, line: v.line, offer: v.offer };
+          });
+          if (!kept.ok) return;
+        }
+      }
+
+      const raced = await s.step('The last race: Dax alone against the player, to the line', async () => {
+        const name = (await s.eval((id) => globalThis.__fogMissions.list().find((m) => m.id === id)?.name ?? null, tale.LAST));
+        const pressed = await take(s, tale.LAST, name, TOLD.seconds, look);
+        await s.until('the grid', (v) => ['grid', 'countdown'].includes(v.race.phase), { sim: 40, wall: 240 });
+        await s.eval(() => window.__waterfront.raceTest({ daxPace: .55 }));
+        await s.goal({ kind: 'race', launch: true });
+        const v = await s.until('the green light', (v) => v.race.phase === 'racing', { sim: 60 }), cars = v.race.field.rows.map((r) => r.name);
+        if (cars.length !== 2 || v.race.rematch?.rival !== 'dax') throw new StepFailed(`${cars.length} cars are in the last race: ${cars.join(', ')}`, { rematch: v.race.rematch });
+        const end = await s.drive('the finish line', { kind: 'race' }, (v) => !['racing', 'countdown', 'grid'].includes(v.race.phase), { sim: 420, progress: (v) => v.race.player.best, stall: 90 });
+        await s.goal({ kind: 'idle' });
+        if (end.race.winner !== 'player') throw new StepFailed('The robot lost against a Dax at half speed', { race: { winner: end.race.winner, how: end.race.how } });
+        return { pressed, cars, seconds: round(end.race.raceSeconds) };
+      });
+      if (!raced.ok) return;
+      await s.step('The end: one card, and its button gives the player his car', async () => {
+        const v = await wait(s, (v) => v.end !== null, 12);
+        if (!v) throw new StepFailed('No card tells the end of the story 12 s after the race', await tell(s));
+        await s.pass(.8); await s.picture('the-end');
+        await hands.card(s);
+        const car = await wait(s, (v) => v.end === null && v.vehicle && /dax|spider/i.test(JSON.stringify(v.vehicle)), 20), now = await tell(s);
+        if (!car) throw new StepFailed(`"${v.endCard}" did not give the player the car`, now);
+        const list = await s.eval(() => globalThis.__fogMissions.list().filter((m) => !m.open).map((m) => m.id));
+        if (!now.over || list.length) throw new StepFailed(`After the end the story is ${now.over ? 'over' : 'not over'}, and closed are: ${list.join(', ') || 'none'}`, now);
+        return { card: v.end, vehicle: now.vehicle };
+      });
+      await s.step('The menu offers the story from its beginning', async () => {
+        await s.key('Escape'); await s.pass(.6);
+        const text = await s.eval(() => { const n = document.getElementById('menu-story'); return n?.checkVisibility() ? n.textContent : null; });
+        if (!/again/i.test(text ?? '')) throw new StepFailed(`The menu says "${text}"`);
+        await s.click('#menu-story');
+        const v = await wait(s, (v) => v.live === open[0], 60);
+        if (!v) throw new StepFailed('The story did not begin again', await tell(s));
+        return { text, chapter: v.live };
+      });
+    },
+  };
+}
+
+export const scenarios = [...(game ? [voices] : []), ...(tale ? [chapterPlay('pad'), chapterPlay('keys')] : [])];

@@ -13,6 +13,7 @@ import { cullInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { readTreeGlb } from '../street-canopy/tree-crowns.js';
 import { createTreeCard, treeCardCamera, usesCard } from '../landscape/tree-cards.js';
 import { leafLook, leafGrade, bendLeafNormals } from '../../src/render/leaf-look.ts';
+import { knockedMatrix } from '../knockables/pose.js';
 import { DATA, plantTrees, pathRibbons, stripXZ, benches, lamps as lampSites, bins as binSites, bounds, COURTS, PLAYGROUND, TOILETS, MONUMENT, FOUNTAINS, siteHash, curbClearance, facePath } from './site.mjs';
 import { eucalyptus } from './eucalyptus.mjs';
 import { monument, hoop, playground, restroom, fountain } from './features.js';
@@ -438,6 +439,19 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
     cull(pool);
     lastEye = null;
   }
+  // A car knocks its bins and benches over, as on the streets (knockables/knocks.mjs).
+  let knocks = null, seen = 0;
+  const looseKey = (kind, s) => 'panhandle:' + kind + ':' + s.x.toFixed(1) + ',' + s.z.toFixed(1);
+  function loosen(to) {
+    knocks = to;
+    knocks.add({ near(point, reach) {
+      const out = [];
+      if (built && furniture) for (const [kind, model] of [['bin', 'litter-bin'], ['bench', 'bench-city']]) for (const s of furniture.sites[kind]) {
+        if (Math.abs(s.x - point.x) < reach + 1 && Math.abs(s.z - point.z) < reach + 1) out.push({ key: looseKey(kind, s), kind: model, x: s.x, y: ground(s.x, s.z), z: s.z, yaw: -s.heading });
+      }
+      return out;
+    } });
+  }
   function bucketFurniture(eye) {
     if (!furniture) return;
     for (const levels of Object.values(furniture.kinds)) for (const parts of levels) for (const m of parts) m.count = 0;
@@ -447,7 +461,8 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
         if (d > FURNITURE_RANGE[kind]) continue;
         const parts = levels[d < FURNITURE_NEAR_M ? 0 : 1];
         q.setFromAxisAngle(yAxis, -s.heading);
-        const base = new T.Matrix4().compose(pos.set(s.x, y, s.z), q, scl.set(1, 1, 1));
+        const base = new T.Matrix4().compose(pos.set(s.x, y, s.z), q, scl.set(1, 1, 1)), loose = knocks?.pose(looseKey(kind, s));
+        if (loose) knockedMatrix(loose, base);
         for (const m of parts) { mtx.multiplyMatrices(base, m.userData.local); m.setMatrixAt(m.count++, mtx); }
       }
     }
@@ -473,7 +488,8 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
   let lampsWanted = false;
   return {
     group: root,
-    update(eye, lampsOn = false) {
+    update(eye, lampsOn = false, objects = null) {
+      if (objects && !knocks) loosen(objects);
       const d = Math.hypot(eye.x - CENTRE[0], eye.z - CENTRE[1], Math.max(0, eye.y - 100) * 0.5);
       if (!built && d > BUILD_M) return;
       if (!built) { scene.add(root); built = true; }
@@ -486,6 +502,7 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
         bucketTrees(eye); bucketFurniture(eye);
         setLamps(lampsOn);
       }
+      if (knocks && furniture && (seen !== knocks.changes() || knocks.moving())) { seen = knocks.changes(); bucketFurniture(eye); }
       if (lampsOn !== lampsWanted) { lampsWanted = lampsOn; setLamps(lampsOn); }
     },
     info: () => ({ ...info, built }),

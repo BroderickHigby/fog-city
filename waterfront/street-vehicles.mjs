@@ -84,6 +84,10 @@ export function vehicleBody(vehicle) {
   };
 }
 
+// rad/s: how fast a hit can turn a struck car (the player's own car keeps car.ts maxSpinKick). At 2.5 a hard side hit at 45 mph gave
+// it half of a real car's spin. (Not a scrape, closing under 8 m/s: a parked car's tail would swing out in front of him.)
+const SPIN_MOST = 6, SPIN_SHARE = .83;
+
 export function receiveVehicleImpulse(vehicle, hit) {
   const c = vehicle.state,
     body = vehicle.body,
@@ -97,7 +101,7 @@ export function receiveVehicleImpulse(vehicle, hit) {
     ...c,
     speed: s * after.vx - co * after.vz,
     lateral: co * after.vx + s * after.vz,
-    yawRate: c.yawRate + spinKick(body.mass, inertia, hit.x - c.x, hit.z - c.z, jx, jz),
+    yawRate: c.yawRate + SPIN_SHARE * spinKick(body.mass, inertia, hit.x - c.x, hit.z - c.z, jx, jz, hit.speed > 8 ? SPIN_MOST : undefined),
   };
 }
 
@@ -115,20 +119,64 @@ export const KEEP_CLEAR = 0.6;
 /** The people (circles with `person`) as stops a shoved car halts short of. */
 export const keepClearOf = (people = []) => people.filter((o) => o.person).map((o) => ({ x: o.x, z: o.z, r: (o.r ?? 0.3) + KEEP_CLEAR, person: true }));
 
+// A hard blow throws the struck car: it leaves the ground, and a harder one rolls it, half a turn onto its roof or a full
+// turn back onto its wheels. `hop`, `half`, `whole`: the change of its speed that does it, m/s. It comes down on what it
+// rolled to, bounces once or twice and rocks there; on its roof it stays (`lying`).
+export const THROW = Object.freeze({ hop: 11, half: 19, whole: 28, lift: .3, most: 5, bounce: .28, settle: 1.1, damping: .45 });
+/** How far a rolled car's body has to be lifted so that it lies on the road and not in it, m: its lowest corner. */
+export function rockLift(rock) {
+  if (!rock?.air) return 0;
+  const s = Math.sin(rock.roll), c = Math.cos(rock.roll), { wide, high } = rock.air;
+  return rock.air.y + Math.max(0, Math.abs(s) * wide, Math.abs(s) * wide - c * high, -c * high);
+}
+/** True once a thrown car lies still on its roof: it drives nowhere. */
+export const lying = (rock) => Boolean(rock?.air && Math.abs(Math.round(rock.air.to / Math.PI)) % 2 === 1);
+
 /** The rock a hit gives a struck car: `before` and `after` are its states either side of the impulse. */
-export function kickRock(rock, before, after) {
+export function kickRock(rock, before, after, dimensions = null) {
   const s = Math.sin(before.heading), co = Math.cos(before.heading);
   const vx = (c) => s * c.speed + co * (c.lateral ?? 0), vz = (c) => -co * c.speed + s * (c.lateral ?? 0);
   const dx = vx(after) - vx(before), dz = vz(after) - vz(before);
   const forward = dx * s - dz * co, right = dx * co + dz * s;
   const r = rock ?? { roll: 0, pitch: 0, rollRate: 0, pitchRate: 0 };
-  const w = 2 * Math.PI * ROCK.hz;
-  return { ...r, rollRate: r.rollRate - w * ROCK.roll * right, pitchRate: r.pitchRate + w * ROCK.pitch * forward };
+  const w = 2 * Math.PI * ROCK.hz, dv = Math.hypot(dx, dz);
+  if (dv > THROW.hop) {
+    const vy = Math.min(THROW.most, THROW.lift * (dv - THROW.hop) + 1.2), turns = dv > THROW.whole ? 2 : dv > THROW.half ? 1 : 0;
+    // (it goes over the way it is pushed: struck on its left, over its right side)
+    const way = right < 0 ? 1 : -1, from = r.roll, to = (Math.round(from / Math.PI) + way * turns) * Math.PI;
+    const seconds = 2 * vy / 9.81 + .15;
+    return { ...r, rollRate: turns ? (to - from) / seconds : r.rollRate - w * ROCK.roll * right, pitchRate: r.pitchRate + w * ROCK.pitch * forward,
+      air: { y: r.air?.y ?? 0, vy, up: true, to, still: false, wide: dimensions?.halfWidth ?? .92, high: dimensions?.bodyHeight ?? 1.5 } };
+  }
+  return { ...r, ...(r.air ? { air: { ...r.air, still: false } } : null), rollRate: r.rollRate - w * ROCK.roll * right, pitchRate: r.pitchRate + w * ROCK.pitch * forward };
+}
+
+/** One tick of a thrown car: it flies and turns, comes down, and rocks where it lies. Null once it is back on its wheels and still. */
+function stepThrown(rock, dt) {
+  if (rock.air.still) return rock;
+  const { to } = rock.air, w = 2 * Math.PI * ROCK.hz;
+  let { roll, rollRate, pitch, pitchRate } = rock, { y, vy, up } = rock.air;
+  vy -= 9.81 * dt; y += vy * dt;
+  if (y <= 0) { y = 0; vy = vy < -1.2 ? -vy * THROW.bounce : 0; up = false; }
+  if (up && Math.abs(to - roll) > .02 && (to - roll) * rollRate > 0) {
+    roll = Math.abs(rollRate * dt) > Math.abs(to - roll) ? to : roll + rollRate * dt; // (in the air it turns freely)
+  } else {
+    const u = 2 * Math.PI * THROW.settle, over = Math.max(-6, Math.min(6, to - roll));
+    rollRate += (u * u * over - 2 * THROW.damping * u * rollRate) * dt;
+    rollRate = Math.max(-9, Math.min(9, rollRate));
+    roll += rollRate * dt;
+  }
+  pitchRate += (-w * w * pitch - 2 * ROCK.damping * w * pitchRate) * dt;
+  pitch = Math.max(-ROCK.most, Math.min(ROCK.most, pitch + pitchRate * dt));
+  const rest = !y && !vy && Math.abs(to - roll) + Math.abs(pitch) < .01 && Math.abs(rollRate) + Math.abs(pitchRate) < .05;
+  const next = { roll: rest ? to : roll, pitch: rest ? 0 : pitch, rollRate: rest ? 0 : rollRate, pitchRate: rest ? 0 : pitchRate, air: { ...rock.air, y, vy, up, still: rest } };
+  return rest && !lying(next) ? null : next;
 }
 
 /** One tick of a struck car's rock; null once it has rung down. */
 export function stepRock(rock, dt) {
   if (!rock) return null;
+  if (rock.air) return stepThrown(rock, dt);
   const w = 2 * Math.PI * ROCK.hz, z = ROCK.damping;
   const axis = (a, v) => {
     v += (-w * w * a - 2 * z * w * v) * dt;

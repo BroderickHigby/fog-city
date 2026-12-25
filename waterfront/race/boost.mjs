@@ -42,7 +42,7 @@ function start(b, fresh) {
 }
 
 /**
- * One tick. `pressed`: the boost button is down this tick (Shift, gamepad LB or R3, touch Boost).
+ * One tick. `pressed`: the boost button is down this tick (Shift, gamepad A or LB, touch Boost).
  * `stop`: the brake is down: no burst starts, and one that burns ends with the rest of its bottle unspent. A button
  * pressed on the brake and still down when the brake comes up fires then (the way out of a corner).
  * Returns { boost, thrust (m/s^2), lateralScale, events }.

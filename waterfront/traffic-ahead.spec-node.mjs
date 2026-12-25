@@ -203,3 +203,15 @@ test('the dead ends after a street is blocked are those the whole street graph g
   assert(checked >= 250, `${checked} closures`);
   assert(grew > 10, `${grew} closures made more than their own street dead`);
 });
+
+test('the street under the player is known in the middle of a long one too: the Great Highway has no corner for half a mile', () => {
+  const traffic = createTraffic(world, route, roads, intersections);
+  let points = 0;
+  const lost = new Set();
+  for (const list of streets.exits.values()) for (const way of list) for (let i = 1; i < way.points.length; i++) {
+    const [ax, az] = way.points[i - 1], [bx, bz] = way.points[i], l = Math.hypot(bx - ax, bz - az);
+    for (let s = 20; s < l; s += 40) { points++; if (!traffic.wayAt(ax + ((bx - ax) * s) / l, az + ((bz - az) * s) / l, Math.atan2(bx - ax, az - bz), 14)) lost.add(way.edge.name); }
+  }
+  assert.ok(points > 50000, points + ' places looked at');
+  assert.deepEqual([...lost], []);
+});

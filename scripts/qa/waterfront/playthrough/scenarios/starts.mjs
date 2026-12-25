@@ -1,5 +1,5 @@
 // Every start of the start menu's "Starting area" list, chosen through the list as a player does (the
-// arrows to the list, the right arrow to turn it, Enter on "Take the wheel": the page loads again with
+// arrows to the list, the right arrow to turn it, Enter on "Free drive": the page loads again with
 // view= and enter=). Each start must put the taxi on a street, on its wheels, out of buildings, parked
 // cars and water, with a street name in the HUD and a first fare that E can book. Also flight: "Fly
 // around" (behind More, with ?fly=1), a minute in the air, back, and on in the taxi.
@@ -38,7 +38,7 @@ async function backToMenu(s, base) {
 /** Put the focus on `id` with the down arrow (at most 30 presses). */
 async function arrowTo(s, id) {
   // (down first; where the down arrow no longer moves the focus, at the end of the list, up: as a player does.
-  // "Back to start" leaves the focus on "Fly around", below "Take the wheel".)
+  // "Back to start" leaves the focus on "Fly around", below "Free drive".)
   let key = 'ArrowDown', last = null, same = 0;
   const trail = [];
   for (let n = 0; n < 40; n++) {
@@ -212,7 +212,7 @@ export const flight = {
       if (a.mode !== 'intro' || !a.intro) throw new StepFailed(`After "Back to start" the mode is "${a.mode}", the start menu ${a.intro ? 'shown' : 'hidden'}`, { a });
       return { mode: a.mode, focus: a.focus };
     });
-    const drive = await s.step('Take the wheel', async () => {
+    const drive = await s.step('Free drive', async () => {
       // ("Back to start" comes back to the start menu's "More" panel, on "Fly around": Esc goes back to the
       // first panel, as its "‹ Back" does, menu-clean showMore)
       if (await s.eval(() => document.activeElement?.id) === 'fly-start') { await tapKey(s, 'Escape'); await sleep(300); }

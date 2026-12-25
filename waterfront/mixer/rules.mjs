@@ -67,7 +67,7 @@ const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : n + ' times');
 
 /**
  * A run's result. how: 'escaped' | 'caught' | 'late' | 'left'. Returns { id, serial, how, escaped, clean (out, never
- * cornered), unseen (out, nobody called out), cornered, spotted, seconds, clock, cents, xp, line, title }.
+ * cornered), unseen (out, nobody called out), cornered, spotted, seconds, clock, cents, xp, line ('' for 'left'), title }.
  */
 export function resultOf({ serial, how, cornered, spotted = 0, seconds, clock, u = 0 }) {
   const escaped = how === 'escaped';
@@ -77,7 +77,7 @@ export function resultOf({ serial, how, cornered, spotted = 0, seconds, clock, u
   const s = Math.round(seconds * 10) / 10;
   return {
     id: 'mixer:' + serial, serial, how, escaped, clean, unseen, cornered, spotted, seconds: s, clock, cents, xp,
-    line: pick(ENDS[kind] ?? ENDS.left, u),
+    line: ENDS[kind] ? pick(ENDS[kind], u) : '',
     title: escaped
       ? 'Out ' + (unseen ? 'unseen ' : '') + 'in ' + clockText(s) + (cornered ? ', cornered ' + times(cornered) : spotted ? ', spotted ' + times(spotted) : '')
       : how === 'caught' ? 'Cornered three times' : how === 'late' ? 'The call started' : 'Left the mixer',

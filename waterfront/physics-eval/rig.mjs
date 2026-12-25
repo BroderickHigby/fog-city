@@ -37,12 +37,15 @@ export function createRig({ setup = 'street', world = flatWorld, tireHeight = ()
     get car() { return c; },
     get suspension() { return suspension; },
     set suspension(s) { suspension = s; },
-    step({ throttle = 0, steer = 0, brake = 0, handbrake = false, kickdown = false } = {}, { obstacles = [], contacts = [] } = {}) {
+    /** Put on the road again (main.js recoverCab). */
+    reset(at) { c = at; suspension = restingSuspension(wheelSupports(c, tireHeight)); },
+    step({ throttle = 0, steer = 0, brake = 0, handbrake = false, kickdown = false } = {}, { obstacles = [], contacts = [], wrecked = false, after = null } = {}) {
       const before = c;
       const limits = carLimits(c, suspension, ROAD.wheels, wetness, { manual: player, nos: Number(nos), handbrake, kickdown, tune: tune && extra ? { ...tune, ...extra } : tune });
-      const next = stepCarBody({ world, car: c, input: { throttle, steer, brake, actions: 0 }, obstacles, contacts, suspension, limits, roadFeel: ROAD, tireHeight, dt: DT, player });
+      const next = stepCarBody({ world, car: c, input: { throttle, steer, brake, actions: 0 }, obstacles, contacts, suspension, limits, roadFeel: ROAD, tireHeight, dt: DT, player, wrecked });
       suspension = next.suspension;
       c = knocks ? knocks.step(next.car, DT) : next.car;
+      after?.({ before, advanced: next.advanced, contacts, suspension }); // (main.js: wrecks.step)
       suspension = collisionJolt(suspension, before, next.advanced, contacts, DT);
       return c;
     },

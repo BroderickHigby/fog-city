@@ -7,7 +7,7 @@
 //    "NOS ready · Shift to use it" for `afterShow` seconds.
 //  - Never again once the player fires a boost: that is remembered (localStorage, `key`), and the
 //    hint on screen goes at once.
-// The key named by the device: Shift on a keyboard, "tap Boost" on a touch screen, LB on a gamepad.
+// The key named by the device: Shift on a keyboard, "tap Boost" on a touch screen, A on a gamepad.
 
 export const NOS_HINT = Object.freeze({
   key: 'fogcity.race.nosHint',
@@ -19,7 +19,7 @@ export const NOS_HINT = Object.freeze({
 });
 
 /** The boost's button on each device, shown beside the bottles as well (hud-boost.js); a phone has a Boost button on the screen. */
-export const BOOST_KEY = Object.freeze({ keys: 'Shift', pad: 'LB', touch: null });
+export const BOOST_KEY = Object.freeze({ keys: 'Shift', pad: 'A', touch: null });
 
 /** The hint's words for `kind` ('grab' | 'ready') on `device` ('keys' | 'touch' | 'pad'). */
 export function hintText(kind, device = 'keys') {

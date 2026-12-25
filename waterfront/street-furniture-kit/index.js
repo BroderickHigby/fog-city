@@ -74,7 +74,7 @@ export function createStreetFurniture(scene, { ground, surface = null, segments 
     near(point, reach) {
       const out = [];
       for (const it of placed) {
-        if (!it.knock || Math.abs(it.x - point.x) > reach + 1.5 || Math.abs(it.z - point.z) > reach + 1.5) continue;
+        if (!it.knock || Math.abs(it.x - point.x) > reach + 2.5 || Math.abs(it.z - point.z) > reach + 2.5) continue;
         out.push({ key: it.knock, kind: it.kind, x: it.x, z: it.z, y: it.y ?? surfaceY(it, true), yaw: -it.heading });
       }
       return out;

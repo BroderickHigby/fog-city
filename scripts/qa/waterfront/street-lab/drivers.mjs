@@ -1,0 +1,153 @@
+// Computer drivers for a mission: in the street lab (mission.mjs, playMission's `driver`) and in the whole game (../missions/play.mjs).
+//
+//   const drive = bold({ mph: 75 });
+//   const wish = drive(car, m)      each frame: null (brake), or a function that gives { throttle, steer, brake, actions }
+//
+// `m`: { hud: { target }, places (street-events/places.js), chases, lab: { traffic, ctx: { traffic } } }.
+import { DT } from '../../../../waterfront/journey.mjs';
+import { makeRoute } from '../../../../waterfront/route.mjs';
+
+const MPH = 0.44704;
+
+/**
+ * Somebody in a hurry: straight on, whatever the street is called there, at `mph` and as fast as its bends allow,
+ * past the cars ahead on the side that has room, and through the mission's target (the arrow of its screen) when that stands in his street.
+ * (`gates: false`: he does not care for the target.) Where the street ends he takes the turn that slows him least. He holds the wheel
+ * himself: the lab's own driver keeps to its lane.
+ */
+export function bold({ mph = 75, grip = 6.5, brake = 8, gates = true } = {}) {
+  let side = null, turned = null, stuck = 0, back = 0, wheel = 1, last = null;
+  const cuts = new Map(); // (how far before and after a crossing he leaves the street's line)
+  const partOf = ({ edge, points }) => ({ id: edge.id, name: edge.name, width: edge.widthM, lanes: edge.lanes, oneway: edge.oneway, points });
+  return (car, m) => {
+    // (knocked off the street, or turned round on it: back to the one he was on)
+    const here = m.places.ahead(), on = here ?? (last && { ...last, s0: last.route.nearest(car.x, car.z).s }), v = Math.max(0, car.speed);
+    if (!on) return null;
+    last = on;
+    let { route, s0, joints } = on;
+    // (the street ends: on along the street with the least turn)
+    if (route.length - s0 < 40 + v * 4) {
+      const last = on.ways.at(-1), key = on.ways.map((w) => w.edge.id).join();
+      if (turned?.key !== key) {
+        const exits = (m.lab.ctx.traffic.streets.exits.get(last.to) ?? []).filter((e) => !on.used.has(e.edge.id) && e.edge.widthM >= 7), was = to2(last.points.at(-2), last.points.at(-1));
+        const next = exits.sort((a, b) => Math.abs(angle(to2(a.points[0], a.points[1]) - was)) - Math.abs(angle(to2(b.points[0], b.points[1]) - was)))[0];
+        turned = { key, route: next ? makeRoute({ edges: [...on.ways, next].map(partOf), districts: [] }) : null, joints: [...on.joints] };
+      }
+      if (turned.route) { route = turned.route; joints = turned.joints; s0 = route.nearest(car.x, car.z).s; }
+    }
+    const end = route.length - 1, own = route.lane(s0), wide = route.street(s0).width / 2 - 1.6;
+    // (the line of a wide street jumps sideways at each crossing, and back again after it. Nobody drives that: he goes from the last
+    // of the street before it to the first of the street after it, and only as wide as makes his way straighter)
+    const over = (j) => {
+      const key = joints.length + ':' + j.node + ':' + route.length.toFixed(0);
+      if (cuts.has(key)) return cuts.get(key);
+      let by = 8, least = Infinity;
+      for (const w of [8, 14, 20, 27, 34, 42, 50]) {
+        const from = Math.max(0, j.s - w), to = Math.min(end, j.s + w), a = route.at(from), b = route.at(to), way = to2([a.x, a.z], [b.x, b.z]);
+        const turn = Math.abs(angle(way - a.heading)) + Math.abs(angle(b.heading - way));
+        if (turn < least - 0.12) { least = turn; by = w; }
+      }
+      cuts.set(key, by);
+      return by;
+    };
+    const line = (s, d) => {
+      for (const j of joints) {
+        if (Math.abs(s - j.s) >= 50) continue;
+        const by = over(j);
+        if (Math.abs(s - j.s) >= by) continue;
+        const a = route.at(Math.max(0, j.s - by), d), b = route.at(Math.min(end, j.s + by), d), k = (s - j.s + by) / (2 * by);
+        return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k };
+      }
+      return route.at(s, d);
+    };
+    const point = (a, d) => { const p = { x: 0, z: 0 }; for (const k of [-6, 0, 6]) { const q = line(Math.min(end, Math.max(0, s0 + a + k)), d); p.x += q.x / 3; p.z += q.z / 3; } return p; };
+    const t = m.hud.target, gate = t && route.nearest(t.x, t.z), far = gate ? gate.s - s0 : null, through = gates && gate && gate.dist < 9 && far > 0 && far < 120 ? gate.d : null;
+    // Whoever is in the way when he gets there: the cars ahead of him on his street, and those that come across it at a corner.
+    const there = [];
+    for (const o of m.lab.traffic.vehicles) {
+      if (o.gone || o.taken || Math.hypot(o.state.x - car.x, o.state.z - car.z) > 130) continue;
+      const vx = Math.sin(o.state.heading) * o.state.speed, vz = -Math.cos(o.state.heading) * o.state.speed;
+      for (let t = 0, first = null; t < 3.4; t += 0.2) {
+        const p = route.nearest(o.state.x + vx * t, o.state.z + vz * t), ahead = p.s - s0 - Math.max(8, v) * t;
+        if (p.dist > 14 || p.s < s0 - 3) continue;
+        if (Math.abs(ahead) < 6 || (first !== null && ahead * first < 0)) { there.push({ m: Math.max(0, p.s - s0 - 5), d: p.d }); break; }
+        first = ahead;
+      }
+    }
+    /** How long the line `d` m right of the street's own is free (m). */
+    const free = (d) => there.reduce((least, o) => (Math.abs(o.d - d) < 2.6 ? Math.min(least, o.m) : least), 100);
+    let best = own, most = -Infinity;
+    for (const d of [through, side, own, own - 1.8, own - 3.6, own + 1.8, own - 5.4]) {
+      if (d === null || Math.abs(d) > wide) continue;
+      const worth = free(d) - Math.abs(d - own) * 0.8 + (d === through ? 25 : d === side ? 6 : 0);
+      if (worth > most + 1e-6) { most = worth; best = d; }
+    }
+    side = best;
+    const aim = point(Math.max(9, 6 + v * 0.6), best), turn = angle(to2([car.x, car.z], [aim.x, aim.z]) - car.heading);
+    // (the wheel for the arc to that point: the car turns at most 0.64 rad/s, and 8 m/s² sideways, measured)
+    const arc = (2 * v * Math.sin(Math.max(-1.5, Math.min(1.5, turn)))) / Math.hypot(aim.x - car.x, aim.z - car.z), steer = v < 6 ? turn * 2 : arc / Math.min(0.64, 8 / v);
+    // `must`: what a bend or a car ahead allows; for that he brakes. A push past the speed he wants (a gate of Bomb on board) he only
+    // rides out with his foot off the gas, as a player does. (With the brakes of 2026-12-25 one frame of the pedal took the push away.)
+    let must = Infinity;
+    for (let a = 0; a < v * v / (2 * brake) + 12; a += 7) {
+      const p = point(a, 0), q = point(a + 14, 0), r = point(a + 28, 0), bend = Math.abs(angle(to2([q.x, q.z], [r.x, r.z]) - to2([p.x, p.z], [q.x, q.z]))) / 14;
+      if (bend > 0.004) must = Math.min(must, Math.sqrt(grip / bend + 2 * brake * Math.max(0, a - 4)));
+    }
+    if (!here || Math.abs(turn) > 0.9) must = Math.min(must, 9);
+    // (somebody is in the way whatever he does: he brakes for them)
+    if (most < 18 + v * 0.5) must = Math.min(must, Math.max(6, v - 4));
+    const fast = Math.min(mph * MPH, must);
+    stuck = Math.abs(car.speed) < 0.8 ? stuck + 2 * DT : Math.abs(car.speed) < 3 && back <= 0 ? stuck + 0.8 * DT : 0;
+    if (stuck > 0.6) { stuck = 0; back = 1.4; wheel = -Math.sign(turn) || 1; }
+    if ((back -= 2 * DT) > 0) return () => ({ throttle: -1, steer: wheel, brake: 0, actions: 0 });
+    return () => ({ throttle: v < fast - 0.3 ? 1 : v < fast + 1 ? 0.3 : 0, steer: Math.max(-1, Math.min(1, steer)), brake: v > must + 1.5 ? 1 : 0, actions: 0 });
+  };
+}
+/** Somebody who fights back: as bold does, and the wheel over into whoever of the hunters is beside him. */
+export function fighting({ mph = 50 } = {}) {
+  const on = bold({ mph, gates: false });
+  return (car, m) => {
+    const drive = on(car, m), h = m.chases[0]?.pack.turn()?.h, s = Math.sin(car.heading), c = Math.cos(car.heading);
+    if (!h || h.mode !== 'drive' || typeof drive !== 'function') return drive;
+    const along = (h.x - car.x) * s - (h.z - car.z) * c, side = (h.x - car.x) * c + (h.z - car.z) * s;
+    if (Math.abs(along) > 4.2 || Math.abs(side) > 5.5) return drive;
+    // (a shove, not a turn: he stays on his street)
+    const street = m.places.ahead(), askew = street ? angle(car.heading - street.route.at(street.s0).heading) : 0;
+    if (askew * side > 0 && Math.abs(askew) > 0.24) return drive;
+    return () => ({ ...drive(), steer: Math.sign(side) });
+  };
+}
+const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a)), to2 = ([ax, az], [bx, bz]) => Math.atan2(bx - ax, -(bz - az));
+
+/**
+ * A driver that goes after the mission's target (the arrow of its screen): along the way that it went, as fast as the bends allow and at
+ * most `mph`, and into it once it is near (`ram`). It holds the wheel itself: the lab's own driver knows only his street.
+ */
+export function tailing({ mph = 60, ram = true, grip = 9 } = {}) {
+  const trail = [], angle = (a) => Math.atan2(Math.sin(a), Math.cos(a)), to = (a, b) => Math.atan2(b.x - a.x, -(b.z - a.z)), clamp = (v) => Math.max(-1, Math.min(1, v));
+  let i = 0, stuck = 0, back = 0, wheel = 1;
+  const off = (p, car) => Math.hypot(p.x - car.x, p.z - car.z);
+  return (car, m) => {
+    const t = m.hud.target, v = Math.max(0, car.speed), pedal = (steer, wish) => () => ({ throttle: v < wish - 0.3 ? 1 : v < wish ? 0.4 : 0, steer: clamp(steer), brake: v > wish + 1.5 ? 1 : 0, actions: 0 });
+    if (!t) return null;
+    if (!trail.length || off(t, trail.at(-1)) > 2) trail.push({ x: t.x, z: t.z });
+    // (the point of the trail beside the car, and from there on the one that it steers for)
+    for (let k = i, least = Infinity; k < trail.length && k < i + 30; k++) { const d = off(trail[k], car); if (d < least) { least = d; i = k; } }
+    let on = i;
+    for (let left = Math.max(7, 4 + v * 0.55); on < trail.length - 1 && left > 0; on++) left -= off(trail[on], trail[on + 1]);
+    const near = ram && off(t, car) < 6 + v * 0.7 && Math.abs(angle(to(car, t) - car.heading)) < 0.8, aim = near ? t : trail[on], turn = angle(to(car, aim) - car.heading);
+    // (against a wall, or a parked car that he shoves along before him: back, the wheel the other way round, until the way is in front of
+    // it again)
+    stuck = Math.abs(car.speed) < 0.8 ? stuck + 2 * DT : Math.abs(car.speed) < 3 && back <= 0 ? stuck + 0.8 * DT : 0;
+    if (stuck > 0.6) { stuck = 0; back = back > -1 ? 0 : 2.6; wheel = -Math.sign(turn) || 1; }
+    if ((back -= 2 * DT) > 0 && !(back < 1.8 && Math.abs(turn) < 0.3)) return () => ({ throttle: -1, steer: wheel, brake: 0, actions: 0 });
+    // (as fast as the arc to that point allows, and no faster than the bends of the trail that it can see)
+    let most = Math.min(mph * MPH, Math.max(5, Math.sqrt(grip * off(aim, car) / Math.max(0.02, 2 * Math.sin(Math.min(Math.PI / 2, Math.abs(turn)))))));
+    for (let k = i; !near && k < trail.length - 4 && (k - i) * 2 < v * 2 + 8; k++) {
+      const bend = Math.abs(angle(to(trail[k + 2], trail[k + 4]) - to(trail[k], trail[k + 2]))) / 4;
+      if (bend > 0.01) most = Math.min(most, Math.sqrt(grip / bend + 2 * 7 * Math.max(0, k - i) * 2));
+    }
+    if (Math.abs(turn) > 1) most = Math.min(most, 6);
+    return pedal(turn * (1.9 + v * 0.1), most);
+  };
+}
