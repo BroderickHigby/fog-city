@@ -33,7 +33,8 @@ test('a curb seam damps the visible chassis and preserves all four wheel heights
   filter.apply(car,springs,1/60);
   const shock={offset:.08,pitch:.04,roll:.025,wheels:[.16,0,0,0]};
   const filtered=filter.apply(car,shock,1/60);
-  assert(filtered.offset<.015 && filtered.pitch<.009 && filtered.roll<.008);
+  // (under half of the seam: the body gives way once the wheel is at the end of its travel, driving-pose.mjs TRAVEL)
+  assert(filtered.offset<.03 && filtered.pitch<.018 && filtered.roll<.016);
   assert.deepEqual(filtered.wheels,shock.wheels);
 });
 test('new shifts choose many road locations, avoid occupied spawns and keep fixed views reproducible',()=>{

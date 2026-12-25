@@ -7,7 +7,7 @@ import { rollingResistance, tireContactLimits } from '../landscape/driving-surfa
 import { stepCurb, hitTumble, startTumble } from '../suspension.mjs';
 import { collisionDv } from '../contact-effects/jolt.mjs';
 import { unstick } from '../kerb-physics.mjs';
-import { BRISK_TOUR, QUICK_ROAD } from './tune.mjs';
+import { BRISK_TOUR, QUICK_NOS, QUICK_ROAD } from './tune.mjs';
 
 import { CAR } from '../../src/sim/car.ts';
 
@@ -20,11 +20,13 @@ const HEAVY = .3;
  *  manual     the player drives the car by hand (driver mode, not in a door sequence)
  *  tour       Ride along's driver has the wheel
  *  handbrake  the hand brake is held (Space, gamepad RB over half, the touch Drift button)
- *  kickdown   Shift's kickdown is asked for (driver mode)
+ *  nos        a NOS burst outside a race: 1, or 2 in its first hard push (street-nos.mjs)
+ *  kickdown   the older kickdown tune of the sports cars (no more top speed on the quick car)
  *  ride       the sports car or street family car being driven (main.js riding.view), or null
+ *             (`ride.drive.quick`: its own handling in place of QUICK_ROAD, waterfront/any-car)
  *  tune       a race tune (waterfront/race/tune.mjs) or null for today's handling
  */
-export function carLimits(car, suspension, wheels, wetness, { manual = false, tour = false, handbrake = false, kickdown = false, ride = null, tune = null } = {}) {
+export function carLimits(car, suspension, wheels, wetness, { manual = false, tour = false, handbrake = false, kickdown = false, nos = 0, ride = null, tune = null } = {}) {
   // A race car grips and brakes as the dry race tune in every weather (drive notes 2026-11-29,
   // item 4): the wet film keeps its spray, its sound and its tyre marks (tire-feedback.mjs reads the
   // weather's own wetness), not 12% of the tyres. Grass, sand and the wheel loads still count.
@@ -35,7 +37,7 @@ export function carLimits(car, suspension, wheels, wetness, { manual = false, to
   limits.serviceBrake = !(manual && handbrake);
   limits.quickReverse = manual;
   limits.arcadeCab = limits.quickReverse;
-  if (manual && !tune) { limits.roadTyres = true; limits.quick = QUICK_ROAD; }
+  if (manual && !tune) { limits.roadTyres = true; limits.quick = nos ? QUICK_NOS[nos - 1] : ride?.drive?.quick ?? QUICK_ROAD; }
   else if (tour && !tune) limits.quick = BRISK_TOUR;
   if (kickdown) limits.kickdown = true;
   if (suspension.tumble && tune) tune = { ...tune, drift: null, thrust: 0, kick: 0 }; // (a car on its roof drifts and boosts nothing)
@@ -58,18 +60,13 @@ export function carLimits(car, suspension, wheels, wetness, { manual = false, to
   return limits;
 }
 
-// Blend out the cab's extra steering lock between 54 and 86 km/h.
-// At speed, keep 74% of the response near centre and 48% at full lock
-// for about 0.8 g on dry pavement: a road car's own limit. Leave assisted driving and slides alone.
+// Outside a race the wheel used to lose up to half of its lock between 34 and 54 mph. Since 2026-12-24 the car steers as
+// in a race at any speed (tune.mjs QUICK_ROAD): only a car that stands is handled here.
 function roadInput(car, input, limits) {
   // The brake of a car that stands wins over a touch of gas. (The sim parks a car only with no gas at all: held on the hand
   // brake with 9% gas, it went sideways down a cross slope at 0.2 m/s, away from the rider at its door, Crissy Field, 2026-12-24.)
   if (!limits?.race && input?.brake > .5 && input.throttle > 0 && input.throttle < .3 && Math.abs(car.speed) < .3) return { ...input, throttle: 0 };
-  if (!limits?.arcadeCab || limits.race || !limits.serviceBrake || car.speed <= 15 || !input.steer) return input;
-  const t = Math.min(1, (car.speed - 15) / 9);
-  const blend = t * t * (3 - 2 * t);
-  const steer = input.steer * (1 - .26 * blend * (1 + Math.abs(input.steer)));
-  return { ...input, steer };
+  return input;
 }
 
 /** The sideways hold of a braked car that stands, m/s^2: enough on a street up to about 60% steep across, less than dry tires give. */

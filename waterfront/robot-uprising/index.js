@@ -261,11 +261,11 @@ export function createGunplay(o) {
   }
 
   /** Three seconds after the robots won: on his feet beside his car, whole, every gun charged, and nobody after him. */
-  function back() {
+  function back(place = true) {
     falling.stop(); stow(true); comeBack(state); finishNight(night, Math.random, 'over');
     waves.n = 0; waves.phase = 'off'; state.events.length = waves.events.length = 0; if (calls.on) { endCalls(calls); hud.call(null); o.onAir?.(false); speaker?.hush(); }
     for (const c of cells.values()) c.fill();
-    if (o.walker()) o.comeBack?.(placesBeside(o.car(), o.carHalf));
+    if (place && o.walker()) o.comeBack?.(placesBeside(o.car(), o.carHalf));
     rest = DEFEAT.calm; zoom = heldFor = hurt = punch = 0; blend.t = 1; canvas.style.filter = ''; hud.back();
   }
 
@@ -521,6 +521,8 @@ export function createGunplay(o) {
     begin() { poser.begin(); falling.begin(); },
     /** The player is on the ground: no key moves him until he stands. */
     get down() { return Boolean(state.beaten); },
+    /** The city map takes the player somewhere else: he stands there at once, whole, and not beside the old place. */
+    letGo() { if (state.beaten) { defeat.t = null; back(false); } },
     get armed() { return Boolean(gun); },
     /** How fast time runs for `real` s of the wall's clock: slower for a moment as a robot blows up near him. */
     pace(real) { if (state.beaten) return paceOf(defeat); if (slow <= 0) return 1; slow -= real; return .28; },

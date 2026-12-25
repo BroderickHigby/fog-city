@@ -1,8 +1,8 @@
 // Bay FM is the city guide: when the cab drives into a place, the host tells one true
 // fact about what is right there. This module only decides WHICH line is due; the radio
 // host (radio-host.mjs) plays it. No clock, DOM or audio here, so node can test the rules.
-export const LINE_GAP_SECONDS = 45;      // quiet time between the end of one line and the next
-export const GENERAL_GAP_SECONDS = 150;  // a general line fills a stretch this long with no sight
+export const LINE_GAP_SECONDS = 120;     // quiet time between the end of one line and the next (owner, 2026-12-24: the facts come too often)
+export const GENERAL_GAP_SECONDS = 240;  // a general line fills a stretch this long with no sight
 export const FIRST_GENERAL_SECONDS = 40; // the first ident, if the ride starts away from any sight
 const WORDS_PER_SECOND = 2.7;
 
