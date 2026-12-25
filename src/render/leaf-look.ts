@@ -39,8 +39,6 @@ export interface LeafLookOptions {
   comb?: "" | "needles" | "leaves";
   /** Add the wrapped and transmitted light (false when the material already has its own, foliage.ts FC_LEAF_LIGHT). */
   light?: boolean;
-  /** Take the leaf's hue toward the olive of real leaves (LEAF_OLIVE). False for a picture baked from leaves that had it. */
-  olive?: boolean;
 }
 
 /**
@@ -53,19 +51,6 @@ export const LEAF_GRADE = {
 /** The grade for a leaf picture file, or none. */
 export const leafGrade = (file: string | undefined): readonly [number, number, number, number] =>
   file?.includes("leaf-atlas-broadleaf") ? LEAF_GRADE.broadleaf : file?.includes("leaf-atlas-conifer") ? LEAF_GRADE.conifer : [1, 1, 1, 1];
-
-/**
- * Leaves in photographs of San Francisco's parks and streets are olive: nearly as much red as green (sunlit 97 106 55 in
- * Golden Gate Park, 105 112 59 on the concourse's planes). The leaf pictures are pure green. Every leaf goes most of the
- * way to the olive of the same lightness; leaves that are not green (a red plum, dry fronds) keep their color.
- */
-export const LEAF_OLIVE = { color: [1.0, 1.05, 0.44], amount: 0.72, light: 1.16 } as const;
-const OLIVE = `
-  {
-    float fcLum = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
-    float fcGreen = smoothstep( 0.95, 1.12, diffuseColor.g / max( diffuseColor.r, 1e-4 ) );
-    diffuseColor.rgb = mix( diffuseColor.rgb, ${LEAF_OLIVE.light.toFixed(3)} * fcLum * vec3( ${LEAF_OLIVE.color.map((v) => v.toFixed(3)).join(", ")} ), ${LEAF_OLIVE.amount.toFixed(3)} * fcGreen );
-  }`;
 
 /** 0 in a gap, 1 on a needle or a leaf: strands that run up the spray and fan out, or dapples, at frequency f. */
 export const LEAF_COMB_PARS = `
@@ -110,7 +95,7 @@ export const LEAF_COMB = `#if defined( USE_MAP ) && ( defined( FC_NEEDLES ) || d
   }
 #endif`;
 
-const DEFAULTS = { through: 1.25, wrap: 0.6, throughTint: [1.12, 1.22, 0.5] as const, specular: 0.22, sky: 1, vary: 1, volume: true, light: true, olive: true, comb: "" as const, grade: [1, 1, 1, 1] as const };
+const DEFAULTS = { through: 1.25, wrap: 0.6, throughTint: [1.12, 1.22, 0.5] as const, specular: 0.22, sky: 1, vary: 1, volume: true, light: true, comb: "" as const, grade: [1, 1, 1, 1] as const };
 const f = (v: number): string => v.toFixed(3);
 
 function directTerm(kind: "Physical" | "Lambert", o: Required<LeafLookOptions>): string {
@@ -151,7 +136,7 @@ export function leafLook<M extends THREE.Material>(material: M, options: LeafLoo
   const before = material.onBeforeCompile, ownKey = material.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey;
   const previousKey = ownKey ? material.customProgramCacheKey.bind(material) : (): string => before.toString();
   if (o.comb) m.defines = { ...m.defines, [o.comb === "needles" ? "FC_NEEDLES" : "FC_LEAVES"]: "" };
-  const signature = `leaf-look-v5:${o.olive ? `${LEAF_OLIVE.color.join(",")},${LEAF_OLIVE.amount},${LEAF_OLIVE.light}` : ""}:${o.comb}:${kind}:${f(o.through)}:${f(o.wrap)}:${o.throughTint.map(f).join(",")}:${f(o.specular)}:${f(o.sky)}:${f(o.vary)}:${o.volume ? 1 : 0}:${o.light ? 1 : 0}:${o.grade.map(f).join(",")}`;
+  const signature = `leaf-look-v4:${o.comb}:${kind}:${f(o.through)}:${f(o.wrap)}:${o.throughTint.map(f).join(",")}:${f(o.specular)}:${f(o.sky)}:${f(o.vary)}:${o.volume ? 1 : 0}:${o.light ? 1 : 0}:${o.grade.map(f).join(",")}`;
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
     const pars = kind === "Physical" ? "#include <lights_physical_pars_fragment>" : "#include <lights_lambert_pars_fragment>";
@@ -164,7 +149,7 @@ export function leafLook<M extends THREE.Material>(material: M, options: LeafLoo
     reflectedLight.indirectDiffuse += ${f(0.3 * o.sky)} * RECIPROCAL_PI * hemisphereLights[ 0 ].skyColor * diffuseColor.rgb;
   #endif`);
     // The core of a crown keeps some light: the models' own dark core, this look's and the shadow together made it black.
-    fs = fs.replace("#include <color_fragment>", `#include <color_fragment>${o.olive ? OLIVE : ""}
+    fs = fs.replace("#include <color_fragment>", `#include <color_fragment>
   #if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA ) || defined( USE_INSTANCING_COLOR )
     float fcCore = max( vColor.r, max( vColor.g, vColor.b ) );
     diffuseColor.rgb *= max( fcCore, 0.36 ) / max( fcCore, 0.06 );

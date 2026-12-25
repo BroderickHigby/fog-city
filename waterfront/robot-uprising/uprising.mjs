@@ -124,7 +124,7 @@ function take(s, p, ground) {
     phase: 'turn', t: 0, morph: 0, hp: s.grade?.hp ?? TUNE.hp, side: next(s) < .5 ? -1 : 1, pace: Math.min(1, (run < .22 ? 1 : .15 + .6 * next(s)) + (s.grade?.pace ?? 0)), lane: (next(s) - .5) * 2, hits: 0, lost: 0, torn: 0, fire: 0, lit: -99, drop: 0, wait: 1 + 4 * next(s), fired: 0, probe: Math.floor(next(s) * 6), turnTo: null,
   };
   // What the crowd's own drawing needs of the person: their looks, and none of what they were doing.
-  r.body = { ...p, chat: false, tote: false, lookOut: false, mode: 'walk', phase: undefined, activity: undefined, state: undefined, dodge: null, thrill: null, attention: null, hailSince: undefined, hailActive: false, hailTick: undefined,
+  r.body = { ...p, chat: false, tote: false, lookOut: false, mode: 'walk', phase: undefined, activity: undefined, state: undefined, dodge: null, attention: null, hailSince: undefined, hailActive: false, hailTick: undefined,
     visible: true, onFare: false, robot: r };
   s.robots.set(p.id, r);
   s.events.push({ type: 'turn', robot: r });
@@ -212,7 +212,7 @@ export function step(s, dt, ctx) {
     let room = s.spread ? Math.min(TUNE.most - s.robots.size, s.taking) : 0;
     if (room > 0) for (const p of ctx.people()) {
       if (room <= 0) break;
-      if (s.robots.has(p.id) || p.visible === false || p.onFare || p.fall || !Number.isFinite(p.x) || s.spared.get(p.id) > s.t) continue;
+      if (s.robots.has(p.id) || p.visible === false || p.onFare || !Number.isFinite(p.x) || s.spared.get(p.id) > s.t) continue;
       const dx = p.x - player.x, dz = p.z - player.z;
       if (dx * dx + dz * dz < s.wave * s.wave && Math.abs((p.y ?? player.y) - player.y) < 6) { take(s, p, ground); s.takes++; room--; }
     }
