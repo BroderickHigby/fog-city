@@ -39,8 +39,8 @@ export const KNOCK = Object.freeze({
   hop: 0.07, hopMost: 2.4,
   /** The car's next blow to the same loose object, s; heavier than this, it never sinks into the car. */
   again: 0.12, pushedKg: 12,
-  /** Loose objects further than this from the car and still moving are put to rest where they are (m). */
-  forget: 150,
+  /** Loose objects further than this from the car (m) and still moving come to rest at once: this many ticks of their fall at most. */
+  forget: 150, fallTicks: 240,
   /** At most this many objects move at once; the oldest stops first. */
   most: 40,
 });
@@ -246,9 +246,14 @@ export function createKnocks({ floor = null, blocked = null, people = null } = {
      */
     step(car, dt, contacts = null) {
       clock += dt;
+      let fell = false;
       for (const [key, s] of loose) if (!s.rest) {
-        if (Math.abs(s.x - car.x) > KNOCK.forget || Math.abs(s.z - car.z) > KNOCK.forget) { s.rest = true; s.vx = s.vy = s.vz = s.wx = s.wy = s.wz = 0; continue; }
         carry(key, s, dt);
+        if (fell || s.rest || !(Math.abs(s.x - car.x) > KNOCK.forget || Math.abs(s.z - car.z) > KNOCK.forget)) continue;
+        // (out of sight it falls to the end at once, one object a tick: nobody comes back to a thing that hangs in the air)
+        fell = true;
+        for (let i = 0; i < KNOCK.fallTicks && !s.rest; i++) carry(key, s, dt);
+        s.rest = true; s.vx = s.vy = s.vz = s.wx = s.wy = s.wz = 0;
       }
       if (Math.hypot(car.speed, car.lateral ?? 0) < 0.3) return car;
       let now = car;
