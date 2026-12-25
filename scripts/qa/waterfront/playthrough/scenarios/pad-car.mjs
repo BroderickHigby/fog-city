@@ -6,12 +6,15 @@ import { HAND } from '../bot-core.mjs';
 import { StepFailed } from '../session.mjs';
 import { INPUTS, dropFare, look } from './menus.mjs';
 import { MPH, hold, place } from './car-numbers.mjs';
+import { drift, outOfDrift, slip } from './car-turns.mjs';
 import { gunLook } from './guns.mjs';
 import { raceLook, wait } from './pad-bindings.mjs';
 import { jumpThere } from './playground.mjs';
 import { facing, turn } from './right-stick.mjs';
 
 const round = (v, n = 1) => +v.toFixed(n);
+/** The button that drifted before B did, and still does (standard mapping). */
+const RIGHT_BUMPER = 5;
 /** How often the page was asked for the pad since the last call, and in how many looks the horn sounded and the player was on foot. */
 const count = (s) => s.eval(() => window.__pt.count());
 const activity = (s) => s.eval(() => globalThis.__fogPlayground?.phase?.() ?? null);
@@ -71,6 +74,17 @@ export const scenario = {
       return detail;
     });
 
+    await s.step('B with the stick turned: a drift like the one of the right bumper, over within a second after it', async () => {
+      const out = {};
+      for (const [name, button] of [['B', HAND.drift], ['right bumper', RIGHT_BUMPER]]) {
+        const { notes, held, hit } = await drift(s, null, 45, { off: 40, buttons: { [button]: 1 } });
+        if (hit) throw new StepFailed('The car hit something in five drifts');
+        out[name] = { slip: round(Math.max(...held.map(slip)), 1), over: round(outOfDrift(notes) ?? 9, 2) };
+      }
+      const { B, 'right bumper': bumper } = out;
+      if (B.slip < 12 || Math.abs(B.slip - bumper.slip) > 1.5 || Math.max(B.over, bumper.over) > 1) throw new StepFailed(`B slides at ${B.slip} degrees for ${B.over} s more, the right bumper at ${bumper.slip} for ${bumper.over} s`, out);
+      return out;
+    });
     await s.step('B never opens the door: pressed on the way, held until the car stands, pressed ten times at a standstill', async () => {
       await place(s, 300, 45 / MPH); await hold(s, { keep: 45 / MPH }); await count(s);
       for (let n = 0; n < 3; n++) { await s.tap(HAND.drift, 4); await s.pass(.5); }

@@ -5,7 +5,7 @@
 import { StepFailed } from '../session.mjs';
 import { INPUTS, dropFare, look, mark } from './menus.mjs';
 import { MPH, measure, place } from './car-numbers.mjs';
-import { slip } from './car-turns.mjs';
+import { drift, slip } from './car-turns.mjs';
 import { gunButtons } from './guns.mjs';
 import { facing, push, turn } from './right-stick.mjs';
 
@@ -329,12 +329,12 @@ export const scenario = {
       return r;
     });
     await s.step(`Drift (${street.get('Drift')}): the rear steps out, and not without the button`, async () => {
-      const v = 45 / MPH, most = {};
-      for (const [name, buttons] of [['with', { [one(street, 'Drift')]: 1 }], ['without', {}]]) most[name] = await measure(s, 'the drift', 1500, 45 / MPH, async (drive) => {
-        await drive({ keep: v }, (n) => n.length > 20, 2);
-        const n = await drive([{ steps: 36, keep: v, steer: 1, free: true, buttons }, { brake: 1, free: true }], (n) => n.length > 60, 3);
-        return Math.round(Math.max(...n.slice(0, 60).map(slip)));
-      });
+      const most = {};
+      for (const [name, buttons] of [['with', { [one(street, 'Drift')]: 1 }], ['without', {}]]) {
+        const { held, hit } = await drift(s, null, 45, { off: 40, buttons });
+        if (hit) throw new StepFailed('The car hit something in five drifts');
+        most[name] = Math.round(Math.max(...held.map(slip)));
+      }
       if (!(most.with > 12 && most.with > most.without * 1.5)) throw new StepFailed(`At 45 mph the car slides at ${most.with} degrees with ${street.get('Drift')}, ${most.without} without`, most);
       return { degrees: most };
     });

@@ -140,14 +140,14 @@ export async function crashAndTurn(s, side) {
   throw new StepFailed(`No ${side > 0 ? 'right' : 'left'} turn after a crash could be measured`, { tried });
 }
 
-/** One drift of a race: the stick at its end and the drift button (RB) for `seconds`, then only gas. The car starts `off`
- *  degrees left of the road, so that it leaves the drift along it. `held`: the notes with the stick at its end. */
-async function drift(s, course, mph, { seconds = .6, off = 0 } = {}) {
+/** One drift, in a race (`course`) or in the street (null): the stick at its end and the drift button (`buttons`) for `seconds`, then
+ *  only gas. The car starts `off` degrees left of the road, so that it leaves the drift along it. `held`: the notes with the stick at its end. */
+export async function drift(s, course, mph, { seconds = .6, off = 0, buttons = { [HAND.drift]: 1 } } = {}) {
   const v = mph / MPH;
   for (let n = 1; ; n++) {
     const before = await contact(s);
     await start(s, { course, mph, lane: off ? LANE : -LANE, off: -off * Math.PI / 180, places: placesOf(n), plan: [
-      { steps: 18, keep: v }, { steps: Math.round(seconds * 60), keep: v, steer: 1, free: true, buttons: { [HAND.drift]: 1 } }, { gas: 1, free: true }] });
+      { steps: 18, keep: v }, { steps: Math.round(seconds * 60), keep: v, steer: 1, free: true, buttons }, { gas: 1, free: true }] });
     const notes = await watch(s, (q) => outOfDrift(q) !== null, 3), hit = await contact(s) !== before || jumped(notes);
     if (!hit || n === 5) return { notes, held: lock(notes).filter((q) => Math.abs(q[STICK]) > .99), hit };
   }
