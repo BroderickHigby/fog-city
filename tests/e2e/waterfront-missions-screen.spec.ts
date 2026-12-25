@@ -5,12 +5,14 @@ import { fullDriveScreen, misplaced, PHONE_SCREENS, phoneHolder, type PhoneScree
 // "it needs to be easy to understand how it works"; "way too much text ... especially for a mobile game".) The shipping page, its styles
 // and the real mission screen, with every button of the drive on it; only the 3D game is left out, so it is quick.
 const standIn = `
+  import { attachBumps } from '/waterfront/bumps/index.js';
   import { createHud } from '/waterfront/missions/hud.js';
   import { MISSIONS } from '/waterfront/missions/table.mjs';
   const $ = (id) => document.getElementById(id);
   $('intro').style.display = 'none';
   $('hud').hidden = false;
   document.body.classList.add('playing', 'city-ready');
+  attachBumps({ get: () => ({}) }); // (it puts the cash in a row of its own, as in the game)
   const pressed = [], hud = createHud({ act: Object.fromEntries(['stop', 'retry', 'next', 'close', 'take'].map((k) => [k, () => pressed.push(k)])) });
   const frame = () => { hud.frame({ x: 0, z: 0 }, 0); requestAnimationFrame(frame); };
   requestAnimationFrame(frame);
@@ -68,11 +70,14 @@ async function look(page: Page, screens: readonly PhoneScreen[], hold: (s: Phone
       expect(await misplaced(page, screen, "#mission-card", THUMBS), at).toEqual([]);
       expect(await faults(page, "#mission-card"), at).toEqual([]);
       await show(page, id, "drive");
+      await expect(page.locator(".shift-meter")).toBeVisible();
       expect(await misplaced(page, screen, "#mission-hud .box, #mission-hud .arrow"), at).toEqual([]);
       expect(await faults(page, "#mission-hud .box"), at).toEqual([]);
       for (const end of ["won", "lost"] as const) {
         await show(page, id, end);
-        expect(await misplaced(page, screen, "#mission-result", "#none"), `${at}, ${end}`).toEqual([]);
+        // (it covers the drive for a moment, but never the money: that always shows, issue 579)
+        await expect(page.locator(".shift-meter")).toBeVisible();
+        expect(await misplaced(page, screen, "#mission-result", ".shift-meter"), `${at}, ${end}`).toEqual([]);
         expect(await faults(page, "#mission-result"), `${at}, ${end}`).toEqual([]);
       }
     }

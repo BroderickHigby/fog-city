@@ -2,7 +2,7 @@
 // 2026-12-24: "it needs to be easy to understand how it works"): an icon, a name, two or three words that say what to do.
 //
 //   start card   the icon, the name, the goal, for as long as the mission's own card time (run.mjs RUN.cardS). Then "GO!"
-//   goal box     top left, where the place and the cash were: the goal, one live text, up to six small signs that go out one by one
+//   goal box     top left, under the cash, which always shows (issue 579): the goal, one live text, up to six small signs that go out one by one
 //                (cars to lose), a bar, and an ×, which is the sign of the key that ends it (X, and the controller's X held down. In a mission with
 //                guns X fires: key E ends that one, and stands beside the ×)
 //   arrow        top middle: to the target, with its distance
@@ -20,7 +20,7 @@ const CSS = `
 #mission-hud{position:fixed;inset:0;z-index:33;pointer-events:none;font:600 14px/1.25 system-ui,-apple-system,"Segoe UI",sans-serif;color:#fff;--k:#ff4f8b}
 #mission-hud [hidden]{display:none!important}
 #mission-hud svg{display:block;width:100%;height:100%}
-#mission-hud .box{position:absolute;left:16px;top:16px;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:0 10px;min-width:230px;max-width:min(360px,calc(100vw - 32px));padding:8px 6px 8px 10px;border-radius:14px;background:rgba(12,16,22,.86);box-shadow:inset 0 0 0 2px var(--k),0 8px 24px rgba(0,0,0,.35);pointer-events:auto}
+#mission-hud .box{position:absolute;left:26px;top:64px;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:0 10px;min-width:230px;max-width:min(360px,calc(100vw - 42px));padding:8px 6px 8px 10px;border-radius:14px;background:rgba(12,16,22,.86);box-shadow:inset 0 0 0 2px var(--k),0 8px 24px rgba(0,0,0,.35);pointer-events:auto}
 #mission-hud .box .icon{width:36px;height:36px;padding:6px;border-radius:50%;background:var(--k);color:#10151b;box-sizing:border-box}
 #mission-hud .goal{font:800 20px/1.1 system-ui;letter-spacing:-.01em;text-wrap:balance}
 #mission-hud .under{display:flex;align-items:center;gap:10px;min-height:18px}
@@ -80,10 +80,11 @@ body:is(.mission-getaway,.mission-robotaxi,.mission-bomb) #touch-interact{displa
 body.mission-bomb #hud #meter{transform-origin:100% 100%;scale:1.35}@media (pointer:coarse){body.mission-bomb #hud #meter{transform-origin:0 100%}}
 body.mission-bomb.mission-hot #hud #meter{background:#d8291a;border-color:#ff8a7a}body.mission-bomb.mission-hot #hud #meter :is(#speed,small){color:#fff}
 @media (pointer:coarse){
-  /* (the small map begins 53 px under the top, held upright and sideways: the box is no higher than that) */
-  #mission-hud .box{left:var(--pad-left,12px);top:var(--pad-top,10px);min-width:0;max-width:none;padding:3px 0 5px 8px;gap:0 8px}
+  /* (the cash is 26 px high, the box 49: while a mission has the screen the small map, which begins 53 px under the top, goes down under both) */
+  #mission-hud .box{left:var(--pad-left,12px);top:calc(var(--pad-top,10px) + 30px);min-width:0;max-width:none;padding:3px 0 5px 8px;gap:0 8px}
   #mission-hud .box .icon{width:30px;height:30px;padding:5px}#mission-hud .goal{font-size:15px;white-space:nowrap}#mission-hud .under{min-height:15px}#mission-hud .live{font-size:13px}
   #mission-hud .bar{height:5px;margin:2px 8px 0 0}#mission-hud .stop{margin:-5px 0}
+  body.mission-live:not(.mission-paid) #hud #navcard{top:calc(var(--pad-top,10px) + 84px)}
 }
 @media (max-height:480px){
   #mission-hud .arrow{width:42px;height:42px;margin-left:-21px}#mission-hud .arrow span{top:43px;font-size:12px}
@@ -91,10 +92,11 @@ body.mission-bomb.mission-hot #hud #meter{background:#d8291a;border-color:#ff8a7
   #mission-card{top:34%;gap:14px;padding:10px 20px 10px 12px}#mission-card .icon{width:62px;height:62px;padding:10px}#mission-card b{font-size:29px}#mission-card small{font-size:12px}
   #mission-result{padding:12px 18px 12px}#mission-result h2{font-size:26px}#mission-result .stars{margin:5px 0 0}#mission-result .stars i{width:36px;height:36px}#mission-result .pay{font-size:27px}#mission-result p{margin-top:2px;font-size:14px}#mission-result .row{margin-top:9px}#mission-result .row button{min-height:46px}
 }
+@media (max-width:640px) and (pointer:fine){#mission-hud .box{left:14px;top:48px}} /* (a narrow window: the cash is higher there) */
 @media (max-width:460px){
   #mission-card{flex-direction:column;text-align:center;gap:8px;padding:16px 22px}#mission-card b{white-space:normal;font-size:31px;text-wrap:balance}#mission-hud .flash{font-size:32px}
   /* (held upright the arrow goes under the box) */
-  #mission-hud .arrow{top:calc(var(--pad-top,10px) + 76px)}
+  #mission-hud .arrow{top:calc(var(--pad-top,10px) + 82px)}
 }
 @media (prefers-reduced-motion:reduce){#mission-hud *,#mission-card *,#mission-result *{animation:none!important}}
 `;

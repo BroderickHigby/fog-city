@@ -315,6 +315,32 @@ test.describe("phones of every size", () => {
     expect(errors).toEqual([]);
   });
 
+  // (A story voice that is heard shows its speaker's name and no words: race/index.js. An offer went away for it each time, and the
+  // controller's X found none.)
+  test("a voice that is only heard takes no offer away, and its name lies on none", async ({ page }) => {
+    const errors = await openLoops(page), hold = await phoneHolder(page);
+    // (any offer: the one of a lookout, as wide as a card can be)
+    await page.evaluate(() => { const n = document.getElementById("viewer-card")!; n.replaceChildren("An offer"); n.style.cssText = "width:270px;height:55px;box-sizing:border-box"; n.hidden = false; });
+    const says = (words: string | null) => page.evaluate(async (words) => {
+      const w = window as any, box = document.getElementById("race-caption")!;
+      box.hidden = words === null;
+      box.className = "narrator" + (words ? "" : " name-only");
+      box.replaceChildren(Object.assign(document.createElement("small"), { textContent: "BAY FM" }), words ?? "");
+      await w.__frames(3);
+      return w.__cards().map((c: { id: string }) => c.id);
+    }, words);
+    for (const screen of PHONE_SCREENS) {
+      await hold(screen);
+      const at = `${screen[0]} × ${screen[1]}`;
+      expect(await says(null), at).toEqual(["viewer-card"]);
+      expect(await says(""), at + ", a name").toEqual(["viewer-card"]);
+      await expect(page.locator("#race-caption")).toBeVisible();
+      expect(await misplaced(page, screen, "#viewer-card, #race-caption"), at).toEqual([]);
+      expect(await says("Dax wants his money back."), at + ", words").toEqual([]);
+    }
+    expect(errors).toEqual([]);
+  });
+
   test("no card and no note cuts its words off", async ({ page }) => {
     const errors = await openLoops(page), hold = await phoneHolder(page), cut: string[] = [];
     await fullDriveScreen(page);
