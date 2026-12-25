@@ -8,12 +8,16 @@ import { rows, showRange } from './eval.mjs';
 const KNOWN = new Set([
   // car handling (src/sim/race-driving.ts, reference-driving.ts, car.ts, suspension.mjs)
   'race-stop', 'rival-stop', 'race-corner-40', 'race-corner-60', 'rival-corner-40', 'rival-corner-60', 'rival-grip',
-  'street-corner-40', 'street-corner-60', 'tip-over', 'rollover-slide',
-  'side-hit-spin-45', 'wall-5',
+  'street-corner-40', 'street-corner-60',
+  // on purpose (owner, 2026-12-24: fun before realism, and driving again quickly): a rolling car stops sooner than a real one
+  'rollover-slide',
   // on purpose (owner, 2026-12-24: the cars bounced too much, the springs felt light and loose)
   'bounce',
-  // (and his wish the same day for a car that brakes and turns like no real one; race/driving-wishes.spec-node.mjs holds its limits)
+  // on purpose (owner, the same day: his wish for a car that brakes and turns like no real one; race/driving-wishes.spec-node.mjs holds its limits)
   'street-stop', 'street-braked-slide',
+  // on purpose (2026-12-25: a car that is hit gives way as a tree does): the player's car keeps most of its speed and the
+  // other one is thrown harder than a real one would be; knockables/plow.spec-node.mjs holds its limits
+  'street-momentum-stopped', 'street-momentum-moving', 'side-hit-push-20', 'side-hit-spin-20', 'side-hit-push-45', 'side-hit-spin-45',
 ]);
 
 const list = await rows();

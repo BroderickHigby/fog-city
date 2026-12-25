@@ -23,6 +23,7 @@ export const trap = Object.freeze({
     return { ...c, gate, start: { x: gate.x - fx * c.runUp, z: gate.z - fz * c.runUp, heading: c.heading } };
   },
   goal: () => GOAL,
+  task: () => 'Full speed past the camera!',
   createRun(ch) {
     return makeRun({ prevAlong: null }, (s, st, events, hud) => {
       const car = s.car;

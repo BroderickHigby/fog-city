@@ -1,8 +1,7 @@
 // Race menus on the gamepad (owner rule for cards, 2026-12-14: A starts, B closes). The course list:
 // the d-pad up and down move a highlight over the rows; View, T or Enter starts the highlighted row
-// (it starts on row 1, so keyboard play does not change). The result card: B does what "Back to
-// the shift" does; A stays the Rematch horn. In driving the d-pad does nothing, and B is the door
-// (useKey), so the list and the card take the press first.
+// (it starts on row 1, so keyboard play does not change). The result card: A is the rematch, B is "Back
+// to the shift" (pad-buttons.mjs cardPad: a boost after the finish line never starts the next race).
 
 /** Standard gamepad buttons the race menus read. */
 export const MENU_PAD = Object.freeze({ up: 12, down: 13, back: 1 });
@@ -24,5 +23,5 @@ export function moveHighlight(i, n, step) {
   return Math.max(0, Math.min(n - 1, (Number.isInteger(i) ? i : 0) + Math.sign(step)));
 }
 
-/** B closes the race card only on the result card that has its buttons (not the opening run). */
+/** The result card that has its buttons (not the opening run's): A and B are for it. */
 export const padBackCloses = (phase, openingRun = false) => phase === 'result' && !openingRun;

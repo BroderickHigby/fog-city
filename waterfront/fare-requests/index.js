@@ -14,7 +14,8 @@
 // Playground run or card, or the fare shift's result card (a tip judged then waits in the record, owed, and is
 // booked at the first quiet frame after; a reload in between pays it then, once).
 // The horn is not in the game's state, so this module counts the game's own horn inputs as main.js reads them:
-// H (not with Alt, Ctrl or Command, not typed into a field or the menu), the touch horn, the pad's first button.
+// H (not with Alt, Ctrl or Command, not typed into a field or the menu), the touch horn, a click of the pad's right stick.
+import { padHorn } from '../pad-buttons.mjs';
 import { money } from '../loops/ui.js';
 import { KINDS, chooseRequest, createJudge, createMoments, cardKey, cardText, riderLine, routeFacts, stepJudge, tipFor, verdict, verdictLine } from './rules.mjs';
 import { SIGHTS } from './sights.mjs';
@@ -55,7 +56,7 @@ export function attachFareRequests(ctx) {
   try { globalThis.document?.querySelector('#touch [data-key="horn"]')?.addEventListener('pointerdown', honk); } catch { /* no touch layout */ }
   function pollPad() {
     let pressed = false;
-    try { for (const pad of globalThis.navigator?.getGamepads?.() ?? []) if (pad?.buttons?.[0]?.pressed) { pressed = true; break; } } catch { pressed = false; }
+    try { for (const pad of globalThis.navigator?.getGamepads?.() ?? []) if (padHorn(pad)) { pressed = true; break; } } catch { pressed = false; }
     if (pressed && !padHeld) honk();
     padHeld = pressed;
   }

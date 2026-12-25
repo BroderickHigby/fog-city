@@ -73,7 +73,7 @@ export function attachLoopSounds(ctx, {
       if (e.type === 'flow') banks++;
       schedule.push(pair[0], pair[1]);
     } catch (error) { errors++; lastError = String(error); }
-  }, ['flow', 'rank', 'gig', 'district', 'relic', 'request', 'happening', 'feat', 'regular', 'lost', 'grip', 'viewer', 'angel', 'coldchain', 'mixer']);
+  }, ['flow', 'rank', 'gig', 'district', 'relic', 'request', 'happening', 'feat', 'regular', 'lost', 'grip', 'viewer', 'angel', 'coldchain', 'mixer', 'mission']);
 
   /** Flow's chain and the relics' status: live objects, found once (looked for again once a second until then). */
   function look(ticks) {
@@ -88,7 +88,8 @@ export function attachLoopSounds(ctx, {
   }
 
   // ---------------------------------------------------------------- the facts
-  const shown = (el) => Boolean(el && !el.hidden);
+  // (data-air: the line is heard, so its words are not on the screen)
+  const shown = (el) => Boolean(el && (!el.hidden || el.dataset?.air === '1'));
   /** A voice line on air: Bay FM's host (its caption), the race's caption, a recorded line (Dax, a street shout), the browser's voice. */
   function linePlaying(audio) {
     if (!bayfm?.isConnected) bayfm = $('bayfm-line');

@@ -34,7 +34,7 @@ test('a race, a Playground run, a fare, a shift and the autopilot each take free
   assert.equal(loopState({ ...driving, autopilot: true }).free, false);
 });
 
-test('a Playground card (start or result) holds the HUD columns but keeps free roam', () => {
+test('the result card of a Playground run holds the HUD columns but keeps free roam', () => {
   const card = loopState(driving, { card: true });
   assert.equal(card.card, true);
   assert.equal(card.hold, true, 'the columns step aside: the card has buttons where they are on a small window');
@@ -52,6 +52,17 @@ test('roam is free roam and the way to a rider, never with a rider on board', ()
   assert.equal(loopState(driving, { run: { id: 'a', kind: 'jump' } }).roam, false);
   assert.equal(loopState({ ...driving, menuOpen: true }).roam, false);
   assert.equal(loopState({ ...driving, walking: { x: 0, z: 0 } }).roam, false);
+});
+
+test('loose: whenever nobody is on board, also while a shift is on; never in the daily shift', () => {
+  assert.equal(loopState(driving).loose, true);
+  // (a booked rider starts a shift by themself: this is every way to a rider)
+  assert.equal(loopState({ ...driving, fare: { phase: 'pickup' } }, { shift: true }).loose, true);
+  assert.equal(loopState(driving, { shift: true }).loose, true, 'between two fares');
+  assert.equal(loopState({ ...driving, fare: { phase: 'drop' } }, { shift: true }).loose, false);
+  assert.equal(loopState(driving, { shift: true, daily: true }).loose, false);
+  for (const on of [{ racing: true }, { run: { id: 'a', kind: 'jump' } }, { mission: true }, { quiet: true }]) assert.equal(loopState(driving, on).loose, false, JSON.stringify(on));
+  for (const g of [{ menuOpen: true }, { autopilot: true }, { walking: { x: 0, z: 0 } }, { mode: 'intro' }, { mode: 'flight' }, { riding: 'tram' }]) assert.equal(loopState({ ...driving, ...g }).loose, false, JSON.stringify(g));
 });
 
 test('a finished or expired fare is no fare', () => {

@@ -78,7 +78,8 @@ test('the result: the wallet line id, unseen, clean or cornered, a last line and
   for (const how of ['late', 'left']) {
     const r = resultOf({ serial: 7, how, cornered: 0, seconds: 90, clock: 90 });
     assert.equal(r.cents, 0);
-    assert.ok(r.line.length > 0 && r.title.length > 0);
+    assert.ok(r.title.length > 0);
+    assert.equal(r.line.length > 0, how === 'late', 'one that the player let go ends without a word');
   }
 });
 

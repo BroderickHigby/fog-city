@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import parts from '../../content/name-parts.json' with { type: 'json' };
 import banned from '../../content/banned-pairs.json' with { type: 'json' };
-import { CAPTIONS, PRODUCT, caption, controlsText, cueText, distanceText, earlyLine, resultLine, resultTitle, scoreLine, tableText } from './text.mjs';
+import { CAPTIONS, PRODUCT, caption, controlsText, cueText, distanceText, resultLine, resultTitle, scoreLine, tableText } from './text.mjs';
 
 test('the AI\'s name comes from the name parts, and no banned pair', () => {
   const head = parts.pools.startupHead.find((h) => h.id === 'clamp'), tail = parts.pools.startupTail.find((t) => t.id === 'mind-c');
@@ -72,5 +72,4 @@ test('the result in a few words', () => {
   assert.equal(resultTitle({ ...r, full: false, medal: null, score: 90 }), 'Part of the leg · 90');
   assert.equal(resultTitle({ ...r, scored: false }), 'Too short to score');
   assert.equal(resultLine({ called: 0, letgoCount: 0, bellCount: 0, hard: 0, late: 30 }), '30 s late');
-  assert.ok(earlyLine('off').includes('No pay'));
 });

@@ -9,7 +9,7 @@
 export const CONTROLS = Object.freeze({
   keys: Object.freeze({ steer: 'A D steer · S brakes', drift: 'Space drifts · R resets', brake: 'S' }),
   touch: Object.freeze({ steer: 'Left stick steers', drift: 'Hold Drift in tight corners', brake: 'Pull the right stick' }),
-  pad: Object.freeze({ steer: 'Left stick steers · LT brakes', drift: 'RB drifts · D-pad ↑ resets', brake: 'LT' }),
+  pad: Object.freeze({ steer: 'Left stick steers · LT brakes', drift: 'B drifts · D-pad ↑ resets', brake: 'LT' }),
 });
 
 /**

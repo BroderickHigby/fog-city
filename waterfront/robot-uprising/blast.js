@@ -4,8 +4,8 @@
 // the warm patch on the ground are drawn.
 import * as T from 'three';
 
-const PUFFS = 640, BEAMS = 96, FLAMES = 64, SPARKS = 720;
-const KIND = Object.freeze({ fire: 0, smoke: 1, flash: 2, ring: 3, glow: 4, scorch: 5, wisp: 1.2, soot: .9, blueflash: 2.3, sheen: 4.2, greensheen: 6, bluesheen: 7 }); // (wisp: thin smoke; soot: off a fire, black; the sheens: a shot's light on the road)
+const PUFFS = 900, MARKS = 40 /* of them for the marks on the ground: the smoke of a big fight does not wipe them away */, BEAMS = 96, FLAMES = 64, SPARKS = 1500;
+const KIND = Object.freeze({ fire: 0, smoke: 1, flash: 2, ring: 3, glow: 4, scorch: 5, wisp: 1.2, dust: 1.4, soot: .9, blueflash: 2.3, sheen: 4.2, greensheen: 6, bluesheen: 7 }); // (wisp: thin smoke; dust: off the street, it stays low; soot: off a fire, black; the sheens: a shot's light on the road)
 
 const PUFF_VERT = /* glsl */`
 attribute vec4 born;   // x y z, time
@@ -19,8 +19,9 @@ void main() {
   if (age < 0. || age >= 1.) { gl_Position = vec4(0., 0., 2., 1.); return; }
   float t = now - born.w, slow = (1. - exp(-3.2 * t)) / 3.2;
   vec3 at = born.xyz + move.xyz * slow;
-  if (form.z < 1.5) at.y += (form.z < .5 ? .9 : 1.5) * t * t * .55;
+  if (form.z < 1.5) at.y += (form.z < .5 ? .9 : form.z > 1.3 ? .1 : 1.5) * t * t * .55;
   float size = mix(form.x, form.y, form.z > 2.5 && form.z < 3.5 ? 1. - pow(1. - age, 3.) : sqrt(age));
+  if (form.z > 1.3 && form.z < 1.5) at.y += size * .3; // (dust rolls on the street, not in it)
   vec4 eye;
   if (form.z > 2.5) eye = modelViewMatrix * vec4(at + vec3(position.x, 0., -position.y) * size, 1.); // (flat on the ground)
   else {
@@ -49,20 +50,28 @@ void main() {
     vec3 soot = vec3(.035, .028, .024);
     c = vec4(mix(soot, heat(t), smoothstep(.0, .25, t)) * a, a * mix(.72, .95, smoothstep(.1, .6, vAge))); // (gives light at first, covers at the end)
   } else if (vKind < 1.5) {
-    float body = (1. - r * r) * 1.15 + (n - .5) * 1.5 - vAge * .75;
-    float a = smoothstep(.0, .75, body) * smoothstep(1., .7, r) * min(1., vAge * 9.) * (1. - vAge) * (vKind > 1.1 ? .42 * (1. - r) * (1. - r) : .8);
-    c = vec4((vec3(.055, .052, .05) + .10 * day * (n + .2)) * a + vec3(1.9, .55, .1) * a * (vKind > 1.1 || vKind < .95 ? 0. : max(0., .22 - vAge)) * n * 1.4, a);
+    // (soot is torn, never a round spot: a finer noise eats into it from its edge)
+    float torn = vKind < .95 ? (texture2D(noise, vAt * .62 + vSeed * vec2(4.7, 9.1)).r - .5) * 2.6 - .28 : 0.;
+    float body = (1. - r * r) * 1.15 + (n - .5) * 1.5 + torn - vAge * .75;
+    float a = smoothstep(.0, .75, body) * smoothstep(1., .7, r) * min(1., vAge * 9.) * (1. - vAge) * (vKind > 1.3 ? .42 * smoothstep(1., .2, r) : vKind > 1.1 ? .42 * (1. - r) * (1. - r) : vKind < .95 ? .42 : .8);
+    c = vec4((vKind > 1.3 ? vec3(.03, .028, .025) + vec3(.21, .195, .17) * day * (.45 + .7 * n) : vKind < .95 ? vec3(.02, .019, .018) + .055 * day * (n + .1) : vec3(.055, .052, .05) + .10 * day * (n + .2)) * a + vec3(1.9, .55, .1) * a * (vKind > 1.1 || vKind < .95 ? 0. : max(0., .22 - vAge)) * n * 1.4, a);
   } else if (vKind < 2.5) {
     float g = pow(1. - r, 2.2) + .9 * exp(-r * r * 26.);
     c = vec4((vKind > 2.2 ? vec3(.62, 1.05, 2.3) : vec3(1.9, 1.25, .62)) * g * smoothstep(1.5, 9., vNear) * (1. - vAge) * (1. - vAge), 0.);
   } else if (vKind < 3.5) {
     float edge = exp(-pow((r - .9) * 26., 2.)) * (.3 + n * n * 1.6);
-    c = vec4(vec3(.8, .62, .45) * edge * (1. - vAge) * (1. - vAge), edge * .22 * (1. - vAge));
+    c = vec4(vec3(.24, .19, .14) * edge * n * (1. - vAge) * (1. - vAge), edge * .2 * (1. - vAge));
   } else if (vKind < 4.5 || vKind > 5.5) {
     c = vec4((vKind > 6.5 ? vec3(.05, .17, .52) : vKind > 5. ? vec3(.12, .7, .14) : vec3(.7, .3, .08)) * pow(1. - r, vKind > 6.5 ? 2.8 : 1.9) * (1. - vAge) * (1. - vAge * .6) * (.75 + .5 * n) * (vKind > 4.1 ? .5 - .38 * day : 1.), 0.);
   } else {
-    float a = smoothstep(.0, .55, (1. - r) + (n - .5) * .9) * smoothstep(1., .75, r) * .62 * (1. - smoothstep(.65, 1., vAge)) * min(1., vAge * 40.);
-    c = vec4(vec3(.012, .010, .009) * a, a);
+    // A burnt patch: black in the middle, thrown out in streaks, thin and broken at its edge.
+    vec2 way = vAt / max(r, .001);
+    float streak = texture2D(noise, way * .31 + vSeed * vec2(3.3, 8.1)).r * .55 + texture2D(noise, way * .8 + vSeed).r * .45;
+    float grit = texture2D(noise, vAt * .9 + vSeed * vec2(5.3, 2.9)).r * .6 + texture2D(noise, vAt * 2.7 + vSeed).r * .4;
+    float out_ = r / (.46 + .5 * smoothstep(.25, .75, streak));
+    float a = smoothstep(-.12, .3, 1. - out_ + (grit - .5) * 1.1) * (.35 + .65 * smoothstep(1., .15, out_)) * (.55 + .7 * grit);
+    a = min(a * .85, .74) * smoothstep(1., .78, r) * (1. - smoothstep(.65, 1., vAge)) * min(1., vAge * 30.);
+    c = vec4(vec3(.014, .012, .010) * a, a);
   }
   gl_FragColor = c * vFar;
   if (max(gl_FragColor.a, max(gl_FragColor.r, gl_FragColor.b)) < .003) discard;
@@ -177,9 +186,10 @@ export function createBlasts(random = Math.random) {
   const flames = pool({ from: 4, to: 3, look: 3 }, FLAMES, new T.ShaderMaterial({ ...blend, uniforms, vertexShader: FLAME_VERT, fragmentShader: FLAME_FRAG }), 'flames');
   puffs.mesh.renderOrder = 13; beams.mesh.renderOrder = sparks.mesh.renderOrder = flames.mesh.renderOrder = 14; sparks.mesh.visible = false;
   puffs.a.born.array.fill(-99); puffs.g.instanceCount = PUFFS;
-  let now = 0, next = 0, until = 0, nb = 0, nf = 0, dirty = false;
+  let now = 0, next = 0, mark = 0, until = 0, nb = 0, nf = 0, dirty = false;
   function puff(kind, x, y, z, { vx = 0, vy = 0, vz = 0, life = .6, size = .5, to = 1.5, wait = 0 } = {}) {
-    const i = next; next = (next + 1) % PUFFS;
+    let i = next;
+    if (KIND[kind] === KIND.scorch) { i = PUFFS - MARKS + mark; mark = (mark + 1) % MARKS; } else next = (next + 1) % (PUFFS - MARKS);
     puffs.a.born.setXYZW(i, x, y, z, now + wait); puffs.a.move.setXYZW(i, vx, vy, vz, life); puffs.a.form.setXYZW(i, size, to, KIND[kind], random());
     until = Math.max(until, now + wait + life); dirty = true;
   }

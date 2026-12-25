@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createNoteQueue, INTRO_CALM_MS, INTRO_GAP_MS, NOTE_MS, STALE_MS, MAX_WAITING, READ_MS } from './queue.mjs';
+import { createNoteQueue, NOTE_MS, STALE_MS, MAX_WAITING, READ_MS } from './queue.mjs';
 
 test('one note shows at a time, each for its own time, in the order they came', () => {
   const q = createNoteQueue();
@@ -77,37 +77,6 @@ test('a note needs a title; the defaults fill the rest; dismiss clears the scree
   q.dismiss();
   assert.equal(q.current(), null);
   assert.equal(q.tick(2), null);
-});
-
-test('first-time explainers come in a calm moment, one at a time and minutes apart', () => {
-  const q = createNoteQueue();
-  assert.equal(q.introReady(0), true, 'nothing said yet');
-  assert.equal(q.push({ title: 'Gigs pay cash', intro: true }, 0).title, 'Gigs pay cash');
-  assert.equal(q.push({ title: 'Something is out here', intro: true }, 1), null, 'one is waiting');
-  assert.equal(q.tick(10).title, 'Gigs pay cash');
-  assert.equal(q.introReady(20), false, 'one is on screen');
-  assert.equal(q.tick(10 + NOTE_MS[1]), null);
-  assert.equal(q.introReady(INTRO_GAP_MS - 1), false, 'the last one was a moment ago');
-  assert.equal(q.push({ title: 'Something is out here', intro: true }, INTRO_GAP_MS - 1), null, 'and push refuses it too');
-  assert.equal(q.size(), 0);
-  // (an ordinary note is never refused, and an explainer does not come right behind it)
-  const paid = INTRO_GAP_MS + 1000;
-  assert.equal(q.push({ title: 'Paid $20' }, paid).title, 'Paid $20');
-  assert.equal(q.introReady(paid), false);
-  q.tick(paid);
-  q.tick(paid + NOTE_MS[1]);
-  assert.equal(q.introReady(paid + NOTE_MS[1] + INTRO_CALM_MS - 1), false, 'the note has just gone');
-  assert.equal(q.introReady(paid + NOTE_MS[1] + INTRO_CALM_MS), true);
-  assert.equal(q.push({ title: 'Something is out here', intro: true }, paid + NOTE_MS[1] + INTRO_CALM_MS).title, 'Something is out here');
-});
-
-test('a note that is tapped away also leaves a calm moment before an explainer', () => {
-  const q = createNoteQueue();
-  q.push({ title: 'Relic found' }, 0);
-  q.tick(100);
-  q.dismiss();
-  assert.equal(q.introReady(100 + INTRO_CALM_MS - 1), false);
-  assert.equal(q.introReady(100 + INTRO_CALM_MS), true);
 });
 
 test('a note that a card covers before it could be read comes again; one that was read does not', () => {

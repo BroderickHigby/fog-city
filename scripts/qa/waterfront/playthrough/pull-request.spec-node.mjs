@@ -4,8 +4,10 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { COURSES } from '../../../../waterfront/race/courses.mjs';
 import { defaultScenarios, loadScenarios, scenarioFiles } from './run.mjs';
 import { EACH_KIND, PULL_REQUEST_RUNS, pullRequestScenarios } from './pull-request.mjs';
+import { SAFARI, SAFARI_PR } from './safari.mjs';
 
 const files = await scenarioFiles();
 const folder = 'scripts/qa/waterfront/playthrough/';
@@ -58,4 +60,20 @@ test('the command reads the changed files and prints the ids for --scenario, and
   const limit = Number(/timeout-minutes:\s*(\d+)/.exec(workflow)[1]);
   // (a run takes 7 minutes on average, and 14 at most: starts.spec-node.mjs)
   assert.ok(Math.ceil(PULL_REQUEST_RUNS / machines) * 10 <= limit - 10, `${PULL_REQUEST_RUNS} runs on ${machines} machines`);
+});
+
+test('the night in Safari\'s engine: real scenarios, each once, every race, no touch; the workflow plays the list and reports it', () => {
+  const known = new Set(files.flatMap(([, list]) => list.map((s) => s.id)));
+  assert.deepEqual(SAFARI.filter((id) => !known.has(id)), []);
+  assert.equal(new Set(SAFARI).size, SAFARI.length);
+  const races = [...known].filter((id) => /^race-/.test(id) && COURSES.some((c) => id === 'race-' + c.id));
+  assert.equal(races.length, COURSES.length);
+  assert.deepEqual(races.filter((id) => !SAFARI.includes(id)), []);
+  // (WebKitGTK has no phone sizes and no fingers: webdriver.mjs)
+  assert.deepEqual(SAFARI.filter((id) => id.startsWith('touch-')), []);
+  assert.deepEqual(SAFARI_PR.filter((id) => !SAFARI.includes(id)), []);
+  const workflow = readFileSync(new URL('../../../../.github/workflows/waterfront-playthrough.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /PLAYTHROUGH_BROWSER: webkitgtk/);
+  assert.match(workflow, /node scripts\/qa\/waterfront\/playthrough\/safari\.mjs \$\{\{ github\.event_name == 'pull_request' && 'pr'/);
+  assert.match(workflow, /needs: \[play, safari\]/);
 });
