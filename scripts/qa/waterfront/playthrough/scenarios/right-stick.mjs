@@ -66,13 +66,24 @@ export const scenario = {
     const field = () => s.eval(() => { const e = document.getElementById('right-stick'); return e && { shown: !e.closest('label').hidden, value: e.selectedOptions[0].textContent, kept: localStorage.getItem('fogcity.rightStick') }; });
     const ways = {}, title = (where) => `${where}: right, left, up and down, one after the other`;
     const look = (where, ready = async () => {}) => s.step(title(where), async () => { await ready(); return (ways[where] = await pushes(s, where)); });
-    /** The same with a gun: Y pulls it, and puts it away. */
+    /**
+     * The same with a gun: Y pulls it, and puts it away. A finer clock, because the robots come while the hand is busy with the stick:
+     * they win after about eleven seconds, and that takes the gun away.
+     */
     const withGun = (where, more = async () => {}) => s.step(title(where), async () => {
-      await s.tap(3, 8);
-      if (!await wait(s, (g) => g.gun !== null, 3)) throw new StepFailed(`${where}: Y pulled no gun`, await gunLook(s));
-      await s.pass(.5);
-      let seen;
-      try { seen = await pushes(s, where, .3); await more(); } finally { await s.tap(3, 8); }
+      await s.eval(() => window.__pt.setWarp(true, 1 / 30));
+      let seen, out;
+      try {
+        await s.tap(3, 8);
+        if (!await wait(s, (g) => g.gun !== null, 3)) throw new StepFailed(`${where}: Y pulled no gun`, await gunLook(s));
+        await s.pass(.5);
+        seen = await pushes(s, where, .3); await more();
+      } finally {
+        out = (await gunLook(s)).gun;
+        if (out) await s.tap(3, 8);
+        await s.eval(() => window.__pt.setWarp(true, .1));
+      }
+      if (!out) throw new StepFailed(`${where}: the gun was gone before the stick was pushed in all four directions`, seen);
       if (!await wait(s, (g) => g.gun === null, 3)) throw new StepFailed(`${where}: Y did not put the gun away`, await gunLook(s));
       return (ways[where] = seen);
     });
