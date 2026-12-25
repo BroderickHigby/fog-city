@@ -296,7 +296,7 @@ const fare = {
       await s.goal({ kind: 'brake' });
       await book();
       return { jumped: round(far(w)), fare: w.fare.phase ?? null };
-    });
+    }, { task: 'FOG-9' });
     if (!booked.ok) return;
     // (the booked fare, driven as the fares scenarios drive it: the pickup, the drop-off, the receipt)
     const paid = await (async () => {

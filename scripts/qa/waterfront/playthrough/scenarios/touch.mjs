@@ -127,7 +127,7 @@ async function sticksAtRest(s, where) {
 // ------------------------------------------------------------------ the first visit by touch
 function goldenPath(name) {
   return {
-    id: 'touch-golden-path-' + name, title: `First visit by touch (${DEVICES[name].label}): race, $1,000, Marina pickup, Fort Point`,
+    id: 'touch-golden-path-' + name, task: 'FOG-69', title: `First visit by touch (${DEVICES[name].label}): race, $1,000, Marina pickup, Fort Point`,
     query: { opening: '1' }, minutes: 50, ...device(name),
     run: withHands(async (s) => {
       const start = await s.step('Open the game on the phone (first visit)', async () => {
@@ -216,7 +216,7 @@ function goldenPath(name) {
 function race(course, name = 'android-landscape') {
   const c = COURSES[course];
   return {
-    id: 'touch-race-' + course, title: `Race ${c.name} by touch (${DEVICES[name].label}): the race button, the list, the race, the result card, back to the fares`,
+    id: 'touch-race-' + course, task: 'FOG-70', title: `Race ${c.name} by touch (${DEVICES[name].label}): the race button, the list, the race, the result card, back to the fares`,
     query: { view: c.start }, minutes: 45, ...device(name), page: [PAGE, new URL('./races.page.js', import.meta.url)],
     run: withHands(async (s) => {
       const RACING = ['grid', 'countdown', 'racing'];
@@ -270,7 +270,7 @@ function race(course, name = 'android-landscape') {
 const FARE_STARTS = { marina: 'Marina Green', 'north-beach': 'Columbus Avenue' };
 function fares(start, name) {
   return {
-    id: 'touch-fares-' + start, title: `Fare shift by touch from ${name} (iPhone landscape)`, query: { view: start }, minutes: 45, ...device('phone-landscape'),
+    id: 'touch-fares-' + start, task: 'FOG-10', title: `Fare shift by touch from ${name} (iPhone landscape)`, query: { view: start }, minutes: 45, ...device('phone-landscape'),
     run: withHands(async (s) => {
       const opened = await s.step('Open the game and tap Drive', async () => {
         const { v } = await open(s, 'phone-landscape', { view: start });
@@ -464,7 +464,7 @@ function layout(name) {
   const turned = { 'phone-landscape': 'phone-portrait', 'phone-portrait': 'phone-landscape', 'ipad-landscape': 'ipad-portrait', 'ipad-portrait': 'ipad-landscape',
     'android-landscape': 'android-portrait', 'android-low-landscape': 'android-portrait', 'android-portrait': 'android-landscape' }[name];
   return {
-    id: 'touch-layout-' + name, title: `Thumb rules on ${DEVICES[name].label}: menu, race, fare, card, Menu, turned`, query: { opening: '1' }, minutes: 30, ...device(name),
+    id: 'touch-layout-' + name, task: 'FOG-80', title: `Thumb rules on ${DEVICES[name].label}: menu, race, fare, card, Menu, turned`, query: { opening: '1' }, minutes: 30, ...device(name),
     run: withHands(async (s) => {
       const opened = await s.step('Start menu', async () => {
         await open(s, name, { opening: '1' });
