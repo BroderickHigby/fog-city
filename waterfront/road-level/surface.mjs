@@ -24,12 +24,15 @@ const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a
  * only guards its ground. tilt: metres of rise per metre to the left of the direction of travel (dz, -dx).
  */
 export function indexStations(streets) {
-  const tiles = new Map();
+  const tiles = new Map(), ends = new Map(), at = (x, z) => Math.round(x / 2) + ',' + Math.round(z / 2);
+  for (const { points } of streets) for (const [x, z] of [points[0], points.at(-1)]) ends.set(at(x, z), (ends.get(at(x, z)) ?? 0) + 1);
+  const alone = (x, z) => { let n = 0; for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) n += ends.get(at(x + 2 * i, z + 2 * k)) ?? 0; return n < 2; };
   for (const { half, own, points } of streets) for (let i = 0; i < points.length; i++) {
     const [x, z, y, tilt] = points[i], a = points[Math.max(0, i - 1)], b = points[Math.min(points.length - 1, i + 1)];
     const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, dx = (b[0] - a[0]) / l, dz = (b[1] - a[1]) / l, grade = own ? (b[2] - a[2]) / l : 0;
     const wide = own ? half + WALK + REACH[1] : half + KEEP, r = Math.hypot(wide, CUT);
-    const s = { x, z, y, dx, dz, gx: grade * dx + tilt * dz, gz: grade * dz - tilt * dx, half, own, wide };
+    const s = { x, z, y, dx, dz, gx: grade * dx + tilt * dz, gz: grade * dz - tilt * dx, half, own, wide,
+      stop: i === 0 && alone(x, z) ? -1 : i === points.length - 1 && alone(x, z) ? 1 : 0 }; // (a dead end: past it is past its curb)
     for (let tx = Math.floor((x - r) / TILE); tx <= Math.floor((x + r) / TILE); tx++) for (let tz = Math.floor((z - r) / TILE); tz <= Math.floor((z + r) / TILE); tz++) {
       const id = 't' + tx + '_' + tz;
       let list = tiles.get(id); if (!list) tiles.set(id, list = []);
@@ -52,9 +55,9 @@ export function levelHeights(stations, tx, tz, old) {
     const k0 = Math.max(0, Math.ceil((s.z - ez - z0) / LEVEL_M)), k1 = Math.min(NODES - 1, Math.floor((s.z + ez - z0) / LEVEL_M));
     for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
       const px = x0 + i * LEVEL_M - s.x, pz = z0 + k * LEVEL_M - s.z;
-      const along = Math.abs(px * s.dx + pz * s.dz), side = Math.abs(px * s.dz - pz * s.dx);
+      const ahead = px * s.dx + pz * s.dz, along = Math.abs(ahead), side = Math.abs(px * s.dz - pz * s.dx);
       if (along > CUT || side > s.wide) continue;
-      const over = Math.max(0, along - LEVEL_M), off = Math.sqrt(over * over + side * side) - s.half, j = k * NODES + i;
+      const over = Math.max(0, along - LEVEL_M), off = Math.max(Math.sqrt(over * over + side * side) - s.half, s.stop ? ahead * s.stop - 1 : -1e9), j = k * NODES + i;
       const far = .4 + Math.max(0, off + .5), w = FADE[Math.round(along * 20)] / (far * far * far);
       weight[j] += w;
       if (s.own) { sum[j] += w * (s.y + s.gx * px + s.gz * pz); if (off < edge[j]) edge[j] = off; }

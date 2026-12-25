@@ -1,5 +1,6 @@
 // Streets whose carriageway is wider in the road graph than in the city: Bay Street and Marine Drive at its
-// bend, where it met the walls beside it, and the Great Highway, whose two halves overlapped (great-highway.mjs).
+// bend, where it met the walls beside it, and the Great Highway, whose two halves overlapped (great-highway.mjs),
+// and the streets on two levels (two-level.mjs).
 //
 // BAY STREET, Kearny St to Van Ness Ave. The fault. The road graph gives this street 18 m of carriageway (a class default: 4 lanes). The
 // surveyed footprints stand 19.6 to 21 m apart, and the graph's centre line runs about 1.5 m south
@@ -25,6 +26,7 @@
 // each tile). Junction paint, signals and corner posts: street-widths.json (street-widths-make.mjs).
 import detail from './street-widths.json' with { type: 'json' };
 import { HIGHWAY_FIXES } from './great-highway.mjs';
+import { TWO_LEVEL_FIXES } from './two-level.mjs';
 
 export const BAY_STREET = Object.freeze({
   widthM: 15, was: 18, shift: 1.5,
@@ -85,6 +87,7 @@ export const WIDTH_FIXES = Object.freeze([
   ...BAY_STREET.edges.map((id) => Object.freeze({ id, lanes: 4, was: BAY_STREET.was, before: BAY_BEFORE[id], widthM: BAY_STREET.widthM, after: BAY_AFTER[id] })),
   Object.freeze({ id: MARINE_BEND.edge, lanes: 2, was: MARINE_BEND.was, before: MARINE_BEND.points, widthM: MARINE_BEND.widthM, after: MARINE_BEND.points }),
   ...HIGHWAY_FIXES,
+  ...TWO_LEVEL_FIXES,
 ]);
 
 const same = (p, q) => p.length === q.length && p.every((v, i) => Math.abs(v[0] - q[i][0]) <= 0.01 && Math.abs(v[1] - q[i][1]) <= 0.01);

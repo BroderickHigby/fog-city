@@ -14,6 +14,7 @@ import { gradeTelegraphTile } from './city-surfaces/telegraph.mjs';
 import { gradeBenchTile } from './city-surfaces/road-bench.mjs';
 import { smoothStreetTile } from './city-surfaces/street-grade.mjs';
 import { isLevelled, keepSmallWhere, levelTile, tileIdAt } from './road-level/index.mjs';
+import { lowerFootings } from './road-level/footings.mjs';
 import { prepareTelegraphMesh } from './city-surfaces/telegraph-render.js';
 import { gradePotreroTile, potreroRoadGrade } from './city-surfaces/potrero.mjs';
 import { openWharfWater } from './marine-drive/wharf-water.js';
@@ -445,6 +446,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     onReady: (group) => { life.ready(group); },
     // Steps: the streamer runs them inside its frame budget while a tile's glb is being built.
     *prepareBuildingGeometry(id, geometry, matrix, group, detailSources) {
+      yield* lowerFootings(geometry, matrix, terrain.map.get(id)?.ground, terrain.height);
       cutPierHalfConnector(id, geometry, matrix);
       agriculture.prepare(id, geometry, matrix, group, detailSources);
       hotelCorner.prepare(id, geometry, matrix, group);

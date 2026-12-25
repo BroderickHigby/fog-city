@@ -6,11 +6,13 @@
 // tilt:  fall from curb to curb, away from corners. Within REACH of a crossing street's curb the lanes
 //        turn into that street's own hill, as real corners do, so only ridges and bumps count there.
 // ridge: a rise or dip between the curbs, over the straight line that joins them (a real crown is 0.1 m).
+//        In a corner the street lies on the crossing one, which goes over a crest or through a dip there: a
+//        change of 13% in its grade over a roadway of 18 m is a smooth rise of 0.3 m, so that is the limit.
 // bump:  a wheel's path against its own points 1 m before and after.
 import fs from 'node:fs';
 import { makePath, pathPoint } from '../../src/sim/roads.ts';
 
-export const LIMIT = Object.freeze({ tilt: .04, ridge: .12, bump: .03 });
+export const LIMIT = Object.freeze({ tilt: .04, ridge: .12, corner: .3, bump: .03 });
 export const STEP = 5, REACH = 12;
 const ACROSS = 6, SLACK = .002;
 
@@ -38,7 +40,8 @@ export function findUneven(roads, ground, { only = null } = {}) {
       const l = Math.hypot(b.x - a.x, b.z - a.z) || 1, dx = (b.x - a.x) / l, dz = (b.z - a.z) / l;
       const h = [];
       for (let i = -ACROSS; i <= ACROSS; i++) h.push(ground(p.x - dz * half * i / ACROSS, p.z + dx * half * i / ACROSS));
-      const tilt = s >= from && s <= to ? Math.abs(h.at(-1) - h[0]) / (2 * half) : 0;
+      const inCorner = s < from || s > to;
+      const tilt = !inCorner ? Math.abs(h.at(-1) - h[0]) / (2 * half) : 0;
       const ridge = Math.max(...h.map((y, i) => Math.abs(y - h[0] - (h.at(-1) - h[0]) * i / (2 * ACROSS))));
       let bump = 0;
       for (const d of [-half * .6, -half * .2, half * .2, half * .6]) {
@@ -46,7 +49,7 @@ export function findUneven(roads, ground, { only = null } = {}) {
         bump = Math.max(bump, Math.abs(ground(x, z) - (ground(x - dx, z - dz) + ground(x + dx, z + dz)) / 2));
       }
       places++;
-      const bad = { tilt: tilt / LIMIT.tilt, ridge: ridge / LIMIT.ridge, bump: bump / LIMIT.bump };
+      const bad = { tilt: tilt / LIMIT.tilt, ridge: ridge / (inCorner ? LIMIT.corner : LIMIT.ridge), bump: bump / LIMIT.bump };
       let any = false;
       for (const k of ['tilt', 'ridge', 'bump']) {
         if (bad[k] > 1 + SLACK) { f[k]++; any = true; }

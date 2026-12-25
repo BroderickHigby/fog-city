@@ -1,6 +1,6 @@
 // LC_ALL=C node waterfront/street-fixes/street-widths-make.mjs
 // Writes street-widths.json: the junction paint, signal poles and corner posts on Bay Street, at the
-// Marine Drive bend and on the Great Highway once the carriageways have their real width (street-widths.mjs).
+// Marine Drive bend on the Great Highway and on the two-level streets once the carriageways have their real width (street-widths.mjs).
 //  - Junction paint and signals: the pipeline's own buildMarkings() and buildFurniture() on the
 //    corrected roads, with the facts read back from the shipped records (crosswalk style, stop bars).
 //    The same call on the shipped roads gives the shipped records: street-widths.spec-node.mjs checks it.
@@ -14,11 +14,12 @@ import { correctPresidioRoads } from '../presidio/mason.mjs';
 import { correctEmbarcaderoRoads } from '../embarcadero/junctions.mjs';
 import { correctHillstoneKerb } from './hillstone-kerb.mjs';
 import { HIGHWAY_NODES } from './great-highway.mjs';
+import { POLE_MOVES, TWO_LEVEL_NODES } from './two-level.mjs';
 import { BAY_NODES, BAY_STREET, MARINE_BEND, correctStreetWidths } from './street-widths.mjs';
 
 const dir = new URL('../../public/tiles/sf/', import.meta.url);
 const json = (f) => JSON.parse(fs.readFileSync(new URL(f, dir)));
-export const NODES = Object.freeze([...BAY_STREET.nodes, ...BAY_STREET.ends, ...MARINE_BEND.nodes, ...HIGHWAY_NODES]);
+export const NODES = Object.freeze([...BAY_STREET.nodes, ...BAY_STREET.ends, ...MARINE_BEND.nodes, ...HIGHWAY_NODES, ...TWO_LEVEL_NODES]);
 const r2 = (v) => Math.round(v * 100) / 100;
 
 /** The pipeline's junction and signal records at NODES on this road graph. */
@@ -46,7 +47,9 @@ export function movedCorners() {
 }
 
 export function streetWidthDetail() {
-  return { ...pipelineDetail(correctStreetWidths(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(json('roads.json')))))), corners: movedCorners() };
+  const detail = pipelineDetail(correctStreetWidths(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(json('roads.json'))))));
+  const signals = detail.signals.map((s) => { const m = POLE_MOVES[s.id]; return m ? { ...s, x: r2(s.x + m[0]), z: r2(s.z + m[1]) } : s; });
+  return { ...detail, signals, corners: movedCorners() };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

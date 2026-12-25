@@ -8,6 +8,8 @@ import { STATIONS } from './stations.mjs';
 
 let index = null;
 const tiles = () => index ??= indexStations(unpackStreets(STATIONS));
+/** For the bake: the world as it is without them (''), or with others. */
+export const useStations = text => { index = indexStations(text ? unpackStreets(text) : []); };
 const sources = new WeakMap();
 /** {original, changed}: the shipped ground under a levelled field, and its 10 m cells that moved. */
 export const levelSource = field => sources.get(field);
