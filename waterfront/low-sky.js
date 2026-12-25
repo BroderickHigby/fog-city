@@ -7,12 +7,17 @@ import { STARLIGHT } from './art/starlight.js';
 export function createLowSky(scene,renderer){
  const hemi=new T.HemisphereLight(0xe4efff,0x565b67,1.7),sun=new T.DirectionalLight(0xffce9e,2);
  sun.position.set(-900,420,-460);scene.add(hemi,sun);
+ // The fog is in the scene from the start, as in the full atmosphere; setWeather gives its color and density.
+ // The start's own compile (air-perf/start-queue.js) runs before the first setWeather: without a fog it made
+ // 213 programs that no picture draws, and the first picture then waited for 121 of them once more, with fog.
+ scene.fog = new T.FogExp2(0x808890, .0002);
  const wu={deep:{value:new T.Color()},horizon:{value:new T.Color()},zenith:{value:new T.Color()},sunDir:{value:new T.Vector3()},sunTint:{value:new T.Color()},
    time:{value:0},waves:{value:1},fogDensity:{value:0},slope:{value:waterSlopeTexture(2)},spec:{value:0}};
  // Share the full atmosphere's water inputs with local pools. Keep sunTint
  // unscaled for the sea and sky, which apply their own highlight strengths.
  Object.assign(wu,{tWater:wu.slope,uSunDir:wu.sunDir,uSunLight:{value:new T.Color()},uHemiSky:{value:new T.Color()}});
  const sea=new T.Mesh(new T.PlaneGeometry(24000,24000),new T.ShaderMaterial({
+   name:'fc:water', // (drawn after the land that covers it: air-perf/uniform-thrift.js)
    uniforms:wu, polygonOffset:true,polygonOffsetFactor:0,polygonOffsetUnits:4,
    vertexShader:`varying vec3 w;void main(){w=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`,
    fragmentShader:`varying vec3 w;uniform vec3 deep,horizon,zenith,sunDir,sunTint;uniform float time,waves,fogDensity,spec;uniform sampler2D slope;

@@ -31,34 +31,28 @@
     <title>Fog City · The Waterfront</title>
   </head>
   <body>
-    <!-- The loading picture is the street the game will start on: menu-starts/index.js sets it as the page opens.
-         For the plain start (no option that picks another street or light) this first script sets it before the first
-         paint, from the names the build writes (window.__fcFirstStill, waterfront/build.mjs). An app's page asks for the
-         city at once, so there the picture stands alone from the first paint on (menu-starts/loading-photo.mjs).
-         Same rules as pick.mjs stillSize, player-car.mjs playerCar and loading-photo.mjs opensAtOnce, plainStart: the
-         spec compares them. -->
+    <!-- The poster of the loading screen, one for every start: this first script sets it before the first paint, from the
+         names the build writes (window.__fcPoster, waterfront/build.mjs); menu-starts/index.js does without them. An app's
+         page asks for the city at once, so there the poster stands alone from the first paint on
+         (menu-starts/loading-photo.mjs). Same rules as pick.mjs posterSize and loading-photo.mjs opensAtOnce: the spec
+         compares them. -->
     <img id="loading-view" alt="" fetchpriority="high" />
     <script>
       (() => {
-        const first = window.__fcFirstStill, ua = navigator.userAgent, root = document.documentElement;
-        if (!first) return;
+        const poster = window.__fcPoster, ua = navigator.userAgent, root = document.documentElement;
+        if (!poster) return;
         // (the menu's words wait for the menu script, menu-starts/grid.js, which puts them in place; without it, 4 s)
         root.classList.add('menu-coming');
         setTimeout(() => root.classList.remove('menu-coming'), 4000);
         const app = /AppleWebKit/.test(ua) && /iPhone|iPad|Macintosh/.test(ua) && !/Safari|Chrome|CriOS|FxiOS/.test(ua);
         if (app || !/^https?:$/.test(location.protocol)) root.classList.add('loading-photo');
-        const plain = ['ref', 'fbclid', 'gclid', 'ttclid', 'analytics', 'mp', 'board', 'mute', 'quality', 'texMax', 'raceCars'];
-        if (![...new URLSearchParams(location.search).keys()].every((k) => k.startsWith('utm_') || plain.includes(k))) return;
         const view = document.getElementById('loading-view'), side = Math.min(screen.width, screen.height);
-        // (with the car the player chose in the garage)
-        let still = first;
-        try { still = first.cars?.[localStorage.getItem('fog-city-car.v1')] ?? first; } catch { /* no storage: the game's own car */ }
         // (a soft first view, in the page itself, until the file is in; in the iPhone app its own sharp copy shows through)
-        if (root.dataset.fogCityShell !== 'ios') view.style.background = `center / cover url("${still.preview}")`;
+        if (root.dataset.fogCityShell !== 'ios') view.style.background = `center / cover url("${poster.preview}")`;
         // (the sharp picture comes in one piece, not line by line: until it is complete it stands beside the screen)
         view.style.objectPosition = '-200vw 0';
         view.onload = view.onerror = () => { view.style.objectPosition = ''; };
-        view.src = side > 0 && side < 600 ? still.phone : still.wide;
+        view.src = side > 0 && side < 600 ? poster.phone : poster.wide;
       })();
     </script>
     <main id="world" tabindex="-1" aria-label="Fog City waterfront driving game"></main>
@@ -81,7 +75,7 @@
     </script>
     <dialog id="game-recovery" aria-labelledby="recovery-message">
       <p id="recovery-message"></p>
-      <button id="retry-game" type="button">Reload game</button>
+      <button id="retry-game" type="button">Try again</button>
       <a id="recovery-mac" href="./mac/" hidden>Get the Mac app</a>
     </dialog>
     <noscript>
@@ -92,19 +86,20 @@
       </section>
     </noscript>
     <script>
-      // This must work even when a cached page refers to a grid module that
-      // is no longer on the server. A successful grid either offers Play or
-      // consumes the template immediately for a direct start.
-      window.__fcDownloadFailed = () => {
+      // These work without any other file of the game: a cached page can name a file that is no longer on the server.
+      {
         const dialog = document.getElementById('game-recovery');
-        document.getElementById('recovery-message').textContent = 'The game download was interrupted. Check your connection and try again.';
-        document.getElementById('retry-game').onclick = () => location.reload();
-        document.getElementById('recovery-mac').hidden = !/^https?:$/.test(location.protocol);
         dialog.addEventListener('cancel', event => event.preventDefault());
-        if (!dialog.open) dialog.showModal();
-      };
+        document.getElementById('retry-game').onclick = () => location.reload();
+        document.getElementById('recovery-mac').hidden = !/^https?:$/.test(location.protocol) || /Android/.test(navigator.userAgent);
+        window.__fcShowFailure = (message = 'The game could not load. Check your internet connection, then try again.') => {
+          document.getElementById('recovery-message').textContent = message;
+          if (!dialog.open) dialog.showModal();
+        };
+      }
+      // (a menu that came offers Play or has used the template at once for a direct start)
       document.addEventListener('DOMContentLoaded', () => {
-        if (document.getElementById('play-assets') && !document.getElementById('early-race')) window.__fcDownloadFailed();
+        if (document.getElementById('play-assets') && !document.getElementById('early-race')) window.__fcShowFailure();
       });
     </script>
     <div id="vignette"></div>
@@ -279,7 +274,7 @@
     <output id="perf" hidden></output>
     <script type="module" src="./menu-starts/index.js"></script>
     <script type="module" src="./menu-postcards/deck.js"></script>
-    <script type="module" src="./main.js"></script>
+    <script type="module" src="./main.js" onerror="__fcShowFailure()"></script>
     <script type="module" src="./credits/index.js"></script>
   </body>
 </html>

@@ -30,7 +30,9 @@ export class Builder {
     const L = Math.hypot(nx, ny, nz);
     if (L < 1e-9) return;
     nx /= L; ny /= L; nz /= L;
-    for (const v of [a, b, c]) { this.p.push(v[0], v[1], v[2]); this.n.push(nx, ny, nz); this.c.push(col[0], col[1], col[2]); }
+    this.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    this.n.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+    this.c.push(col[0], col[1], col[2], col[0], col[1], col[2], col[0], col[1], col[2]);
   }
   /** Quad a b c d, counter-clockwise seen from its front. */
   quad(a, b, c, d, col) { this.tri(a, b, c, col); this.tri(a, c, d, col); }

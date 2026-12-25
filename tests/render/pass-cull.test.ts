@@ -255,6 +255,36 @@ describe("detail culling", () => {
     s.add(long); s.updateMatrixWorld(true);
     expect(cellsMeet(meshCells(long)!, v.color.planes, 0.5)).toBe(true);
   });
+
+  it("does not test a mesh with a new shape by the cells of its old one", () => {
+    const { scene: s, camera } = scene();
+    // The lawns around the player: one mesh, made anew when they have moved on, every time from version 0.
+    const lawn = (z: number): THREE.BufferGeometry => {
+      const g = new THREE.PlaneGeometry(200, 200, 40, 40).rotateX(-Math.PI / 2).translate(0, 0, z);
+      g.computeBoundingSphere();
+      return g;
+    };
+    const mesh = new THREE.Mesh(lawn(600), new THREE.MeshStandardMaterial());
+    s.add(mesh); s.updateMatrixWorld(true);
+    const detail = new DetailCull();
+    const seen = (): boolean => { detail.run(s, run(s, camera), 660); const now = mesh.visible; detail.restore(); return now; };
+    meshCells(mesh);
+    expect(seen()).toBe(false); // behind the camera
+    const behind = mesh.geometry;
+    mesh.geometry = lawn(-150);
+    expect((mesh.geometry.getAttribute("position") as THREE.BufferAttribute).version).toBe((behind.getAttribute("position") as THREE.BufferAttribute).version);
+    expect(seen()).toBe(true); // ahead of it, before its own cells are made
+    meshCells(mesh);
+    expect(seen()).toBe(true);
+    // The same points with other triangles: only the far half first, then the whole again.
+    const field = lawn(-60), all = field.getIndex()!, half = field.clone().setIndex(Array.from(all.array).slice(0, 1200));
+    half.boundingSphere = field.boundingSphere;
+    const later = new THREE.Mesh(half, mesh.material);
+    s.add(later); s.updateMatrixWorld(true);
+    const few = meshCells(later)!.count;
+    later.geometry = half.clone().setIndex(all);
+    expect(meshCells(later)!.count).toBeGreaterThan(few);
+  });
 });
 
 describe("static instances", () => {

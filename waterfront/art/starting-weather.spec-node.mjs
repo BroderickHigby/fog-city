@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { OPENING_WEATHER, WEATHER_CHOICES, PRESETS, sanFranciscoTimePreset, startingWeatherFor } from './presets.js';
-import { startLook } from '../menu-starts/pick.mjs';
 
 const q = (s) => new URLSearchParams(s);
 /** An instant at `hour`:30 on San Francisco's clock, in winter (PST, UTC-8) or summer (PDT, UTC-7). */
@@ -21,7 +20,6 @@ test('no weather in the link: golden hour at every hour of the day and night, wi
   // (the look it opens in is a day one: the sun is up and the street lamps are off)
   assert.equal(WEATHER_CHOICES[OPENING_WEATHER].lamps, 'clear');
   assert.ok(PRESETS[OPENING_WEATHER], 'a look of its own');
-  assert.equal(startLook(OPENING_WEATHER), 'golden', 'the loading picture is its own');
 });
 
 test('a weather the link names is kept, whatever the hour', () => {
@@ -47,10 +45,8 @@ test('a weather the game does not know, an empty one, or no parameters at all: g
   assert.equal(startingWeatherFor(q('weather=fog&weather=night'), sf(12)), 'fog');
 });
 
-test('the game and its loading picture ask the same function, and neither reads the clock on its own', () => {
-  for (const file of ['../main.js', '../menu-starts/index.js']) {
-    const src = readFileSync(new URL(file, import.meta.url), 'utf8');
-    assert.ok(src.includes('startingWeatherFor(params)'), file + ' uses startingWeatherFor');
-    assert.ok(!src.includes('sanFranciscoTimePreset'), file + ' does not pick the hour\'s weather itself');
-  }
+test('the game asks this function, and does not read the clock on its own', () => {
+  const src = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+  assert.ok(src.includes('startingWeatherFor(params)'), 'main.js uses startingWeatherFor');
+  assert.ok(!src.includes('sanFranciscoTimePreset'), 'main.js does not pick the hour\'s weather itself');
 });
