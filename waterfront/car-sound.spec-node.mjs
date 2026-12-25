@@ -152,3 +152,11 @@ test('at a steady speed the gears one hears settle, at any gas', () => {
     assert.ok(changes <= 1, `${model} at ${v} m/s, gas ${pedal}: ${changes} changes`);
   }
 });
+
+test('the road grows with speed: at 100 mph more than twice as loud as at 55, none at a stop, no wind', () => {
+  const at = (mph) => run('riptide-spider', mph / 2.237).params.roarGain;
+  const run = (model, v) => { let s; for (let i = 0; i < 30; i++) s = stepPowertrain(s, model, v, 1, 1 / 60, { load: 1 }); return s; };
+  assert.equal(at(0), 0);
+  assert.ok(at(100) > 2 * at(55));
+  assert.ok(at(120) > at(100) && at(150) === at(140), 'it stops growing at the top');
+});
