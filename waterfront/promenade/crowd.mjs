@@ -25,6 +25,7 @@ import {CAR} from '../../src/sim/car.ts';
 import {DT} from '../../src/sim/contract.ts';
 import {NB_EMBARCADERO} from '../street-repairs/sites.mjs';
 import {AREAS,STRIP_BAND,STRIP_WIDTH,JUNCTION_TOP,PAINT_TOP,ROAD_TOP,PLAZA_TOP,makeFrame,framePoint,frameProject,stripRuns,plazaBand,frameObstacles,solidAt,makeSurface} from './places.mjs';
+import {raceQuiet} from './race-quiet.mjs';
 
 export {DT};
 export const PROFILE=DODGE_PROFILE.person;
@@ -1118,6 +1119,7 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
 // ------------------------------------------------------------------ the step
 /** One tick (DT) of everyone near the cab or the player on foot. `car` is the cab's CarState after its own step. */
 export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[],player=null){
+  raceQuiet(state,car);
   const prev=state.prevCar;state.prevCar={...car};
   const v=vehicle(car,prev);
   const active=[];
