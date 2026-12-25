@@ -13,7 +13,7 @@ test('the placed street acts carry their mark, so the limit on their skinned peo
   assert.ok(groups.some((g) => !g.act));
   const act = groups.find((g) => g.act), park = groups.find((g) => !g.act), adult = { kind: 'adult' };
   const list = Array.from({ length: 12 }, (_, i) => ({ g: act, m: adult, dist: 20 - i }));
-  assert.deepEqual(skinnedFirst(list).map((e) => e.dist), [9, 10, 11, 12].slice(0, ACT_NEAR_MAX));
+  assert.deepEqual(skinnedFirst(list).map((e) => e.dist), [9, 10, 11, 12, 13].slice(0, ACT_NEAR_MAX));
   assert.equal(skinnedFirst(list.map((e) => ({ ...e, g: park }))).length, 12);
   assert.equal(skinnedFirst([{ g: park, m: adult, dist: NEAR_M + 1 }]).length, 0);
 });

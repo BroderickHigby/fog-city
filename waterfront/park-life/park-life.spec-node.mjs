@@ -409,6 +409,7 @@ test('the drive from the Ferry Building to Fort Point has groups at its stops, o
     const clear = polylineDistanceTo(g.x, g.z, e.points) - roadHalfWidth(e) - (sidewalkWidth(e) || 0);
     if (!PLAN[g.id].act && g.venue !== 'road') assert.ok(clear > 0, `${g.venue} ${g.activity} stands on ${e.name}`);
     // (the acts of street-acts.json stand beside the sidewalk, as far off the street itself as they reach)
+    if (PLAN[g.id].town) continue; // (a strip along the wall, not a circle: town-acts.spec-node.mjs)
     if (PLAN[g.id].act) assert.ok(polylineDistanceTo(g.x, g.z, e.points) - roadHalfWidth(e) > g.radius, `${g.activity} ${g.id} reaches ${e.name}`);
     else if (g.fixed) assert.ok(clear > g.radius + 2, `${g.venue} ${g.activity} reaches ${e.name}`);
   }

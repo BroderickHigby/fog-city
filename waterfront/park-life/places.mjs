@@ -15,6 +15,7 @@ import { toWorld, toConcourse, benchRows, concourseTrees, lamps as concourseLamp
 import { plantTrees as alamoTrees } from '../alamo-square/park.js';
 import { onFeature as alamoFeature, POSTCARD } from '../alamo-square/park-plan.mjs';
 import { parkRing as alamoRing } from '../alamo-square/site.mjs';
+import townActs from './town-acts.json' with { type: 'json' }; // (place-town-acts.mjs)
 import streetActs from './street-acts.json' with { type: 'json' }; // (place-street-acts.mjs)
 import { QUEUE_AT, QUEUE_HEADING } from '../ice-cream-truck/site.mjs';
 
@@ -150,6 +151,8 @@ export const PLAN = [
   { venue: 'road', activity: 'park-road', path: [[-5440, 2729], [-5480, 2732], [-5533, 2725], [-5561, 2720], [-5659, 2705], [-5681, 2700], [-5749, 2688], [-5762, 2685]], route: true },
   { venue: 'road', activity: 'park-road', path: [[-5780, 2681], [-5840, 2669], [-5944, 2650], [-6020, 2633], [-6107, 2606], [-6128, 2599]], route: true },
   { venue: 'road', activity: 'park-road', path: [[-6290, 2549], [-6321, 2542], [-6361, 2541], [-6417, 2544], [-6435, 2546], [-6545, 2550]], route: true },
+  // Small groups on the sidewalks of the main streets all over the city (town-acts.mjs; not on phones)
+  ...townActs.map(({ activity, x, z, heading }) => ({ venue: 'street', activity, at: [x, z], heading, fixed: true, route: true, act: true, town: true, liveM: 150 })),
 ];
 
 export const CONCOURSE = toLocal(37.7706, -122.4676);
@@ -308,7 +311,7 @@ export function placeGroups(plan = PLAN, { low = false } = {}) {
       const heading = p.heading ?? (p.backdrop ? Math.atan2(p.backdrop[0] - found[0], -(p.backdrop[1] - found[1])) : ((hash32(seed, 9) % 628) / 100));
       g = { x: Math.round(found[0] * 100) / 100, z: Math.round(found[1] * 100) / 100, heading };
     }
-    groups.push({ id, venue: p.venue, ...(p.act && { act: true }), ...(p.liveM && { liveM: p.liveM }), activity: p.activity, seed, radius: spec.radius, ...g });
+    groups.push({ id, venue: p.venue, ...(p.act && { act: true }), ...(p.town && { town: true }), ...(p.liveM && { liveM: p.liveM }), activity: p.activity, seed, radius: spec.radius, ...g });
   });
   return groups;
 }

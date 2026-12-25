@@ -27,7 +27,7 @@ import { figureHeadphones } from './headphones.js';
 import { createNearBodies, parkPrint } from './near-bodies.js';
 import { createPanhandle } from '../panhandle/index.js';
 
-export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, NEAR_FAR_M = 60, SMALL_PROP_M = 240, ACT_NEAR_MAX = 4;
+export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, NEAR_FAR_M = 60, SMALL_PROP_M = 240, ACT_NEAR_MAX = 5;
 const SMALL_PROPS = new Set(['cup', 'phone', 'sandwich', 'bottle', 'bowl', 'plate', 'watermelon', 'cone', 'ball', 'tennis', 'camera', 'headphones', 'headset']);
 /** The park ground images and the Panhandle lawn are drawn 7.5 to 9.5 cm over the terrain. */
 const LIFT = 0.085;
@@ -75,7 +75,7 @@ export function createParkLife(scene, ground) {
 
 
   // (an audience stands on the raised sidewalk, which is not part of the terrain)
-  const support = (g, x, z) => g.stage ? g.stageY : (g.visit ? sidewalk?.(x, z) : null)
+  const support = (g, x, z) => g.stage ? g.stageY : (g.visit || g.town ? sidewalk?.(x, z) : null)
     ?? ground(x, z) + (g.venue === 'concourse' ? CONCOURSE_LIFT : LIFT);
 
   function wake() {
