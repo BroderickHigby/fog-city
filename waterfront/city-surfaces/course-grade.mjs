@@ -24,7 +24,7 @@
 // changes under 0.9 m apply in full; city.js authoredHeight takes every graded sample through
 // courseGradeAt, so larger ones do too), and kerbs, paint and props read the same ground, so what the
 // car drives on and what is drawn stay one surface.
-import { meshGroundHeight, groundWater } from '../../src/sim/world.ts';
+import { meshGroundReader, groundWater } from '../../src/sim/world.ts';
 
 export const GRADE = Object.freeze({
   /** Route metres graded (the race course, 24 to 5,977, with a margin). */
@@ -60,8 +60,11 @@ export function courseProfile(route, ground, { from = GRADE.from, to = GRADE.to,
     const s = s0 + i, half = Math.max(1, route.street(s).width / 2 - 0.5);
     // A least-squares line across the carriageway: offset d against height.
     let sw = 0, sd = 0, sh = 0, sdd = 0, sdh = 0;
+    // (route.at(s, d) finds the line's point at s again for every d: with route.point it is found once)
+    const p = route.point?.(s);
     for (let d = -half; d <= half + 1e-9; d += 0.5) {
-      const p = route.at(s, d), h = ground(p.x, p.z);
+      const q = p ? null : route.at(s, d);
+      const h = p ? ground(p.x - p.tz * d, p.z + p.tx * d) : ground(q.x, q.z);
       sw++; sd += d; sh += h; sdd += d * d; sdh += d * h;
     }
     const den = sw * sdd - sd * sd;
@@ -72,17 +75,15 @@ export function courseProfile(route, ground, { from = GRADE.from, to = GRADE.to,
   const blur = (a, sigma) => {
     const out = new Float64Array(n), r = Math.ceil(3 * sigma);
     // Every metre uses the same symmetric kernel, including truncated end windows.
-    const weights = new Float64Array(r + 1);
-    for (let k = 0; k <= r; k++) weights[k] = Math.exp(-(k * k) / (2 * sigma * sigma));
+    const kernel = new Float64Array(2 * r + 1);
+    for (let k = -r; k <= r; k++) kernel[r + k] = Math.exp(-(k * k) / (2 * sigma * sigma));
+    const sum = (from, to) => { let w = 0; for (let k = from; k <= to; k++) w += kernel[k]; return w; };
+    const whole = sum(0, 2 * r); // the weight of a window that is not cut off at an end
     for (let i = 0; i < n; i++) {
-      let w = 0, v = 0;
-      for (let k = -r; k <= r; k++) {
-        const j = i + k;
-        if (j < 0 || j >= n) continue;
-        const g = weights[Math.abs(k)];
-        w += g; v += g * a[j];
-      }
-      out[i] = v / w;
+      const first = Math.max(0, r - i), last = Math.min(2 * r, n - 1 - i + r), at = i - r;
+      let v = 0;
+      for (let k = first; k <= last; k++) v += kernel[k] * a[at + k];
+      out[i] = v / (first === 0 && last === 2 * r ? whole : sum(first, last));
     }
     return out;
   };
@@ -188,7 +189,7 @@ export function otherStreets(roads, route, margin) {
  */
 export function gradeCourse(world, route, options = {}) {
   const from = options.from ?? GRADE.from, to = options.to ?? GRADE.to, kerbAll = options.kerb ?? GRADE.kerb;
-  const ground = (x, z) => meshGroundHeight(world, x, z);
+  const ground = meshGroundReader(world); // (the heights are written after the last question)
   const profile = courseProfile(route, ground, options);
   // The corridor's box, to find the lattice samples worth asking about.
   let bx0 = Infinity, bz0 = Infinity, bx1 = -Infinity, bz1 = -Infinity;
@@ -198,8 +199,9 @@ export function gradeCourse(world, route, options = {}) {
     bx0 = Math.min(bx0, p.x - reach); bz0 = Math.min(bz0, p.z - reach); bx1 = Math.max(bx1, p.x + reach); bz1 = Math.max(bz1, p.z + reach);
   }
   const corridor = gradeCorridor(route, kerbAll);
-  const decided = new Map(), writes = [];
-  const skip = options.append ? new Set(graded.keys()) : null;
+  // Every sample is asked on the ground as it was: the heights are written after the last question. So the
+  // border samples, which neighbouring tiles repeat, get the same answer twice.
+  const writes = [];
   for (const tile of world.tiles) {
     const g = tile.ground;
     if (!g) continue;
@@ -208,43 +210,47 @@ export function gradeCourse(world, route, options = {}) {
     const ix0 = Math.max(0, Math.floor((bx0 - g.x0) / c)), ix1 = Math.min(g.nx - 1, Math.ceil((bx1 - g.x0) / c));
     const iz0 = Math.max(0, Math.floor((bz0 - g.z0) / c)), iz1 = Math.min(g.nz - 1, Math.ceil((bz1 - g.z0) / c));
     const mask = corridor && gradeMask(g, corridor);
-    for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
-      if (mask && !mask[iz * g.nx + ix]) continue;
-      const x = g.x0 + ix * c, z = g.z0 + iz * c, key = x + ',' + z;
-      if (!decided.has(key)) {
-        let value = null;
+    for (let iz = iz0; iz <= iz1; iz++) {
+      const z = g.z0 + iz * c, kept = options.append ? graded.get(z) : null;
+      for (let ix = ix0; ix <= ix1; ix++) {
+        if (mask && !mask[iz * g.nx + ix]) continue;
+        const x = g.x0 + ix * c;
         // (appending another course: a sample an earlier course graded keeps that grade, so a street two
         // courses share keeps the first course's profile, the north course's Bay St crest among them)
-        if (skip?.has(key)) { decided.set(key, null); continue; }
-        const near = route.nearest(x, z);
-        // (route.nearest projects a point past a corner onto the corner with a small offset and a large
-        // distance: such a point is off the carriageway, on whatever street carries on past the corner)
-        if (near.s >= from && near.s <= to && near.dist - Math.abs(near.d) < Math.max(1.5, 0.25 * near.dist) && !groundWater(world, x, z)) {
-          const half = route.street(near.s).width / 2, edge = Math.abs(near.d) - half;
-          // (a wider kerb only on the metres `kerbSpan` names, when given: race/hills.mjs)
-          const kerb = !options.kerbSpan || (near.s >= options.kerbSpan[0] && near.s <= options.kerbSpan[1]) ? kerbAll : GRADE.kerb, wide = kerb - GRADE.kerb;
-          const before = ground(x, z);
-          let target = null;
-          if (edge <= kerb) target = profile(near.s, Math.sign(near.d) * Math.min(Math.abs(near.d), half + GRADE.kerb));
-          else if (edge < wide + GRADE.fill + GRADE.fade) {
-            // Past the kerb: only filled up toward the road plane (at the kerb's height out from the
-            // edge), never cut down, fading from `fill` to nothing one cell further out.
-            const plane = profile(near.s, Math.sign(near.d) * (half + kerb));
-            const weight = edge <= wide + GRADE.fill ? 1 : 1 - (edge - wide - GRADE.fill) / GRADE.fade;
-            if (plane - before > GRADE.drop) target = before + weight * (plane - before);
-          }
-          if (edge > SPARE.edge && options.spare?.(x, z)) target = null;
-          if (target !== null && Math.abs(target - before) <= (options.most ?? GRADE.most)) value = target;
-        }
-        decided.set(key, value);
+        const value = kept?.has(x) ? null : decide(x, z);
+        if (value !== null) writes.push([g, iz * g.nx + ix, value]);
       }
-      const value = decided.get(key);
-      if (value !== null) writes.push([g, iz * g.nx + ix, value]);
     }
+  }
+  /** The height the grade gives the sample at (x, z), or null where it leaves the ground alone. */
+  function decide(x, z) {
+    const near = route.nearest(x, z);
+    // (route.nearest projects a point past a corner onto the corner with a small offset and a large
+    // distance: such a point is off the carriageway, on whatever street carries on past the corner)
+    if (!(near.s >= from && near.s <= to && near.dist - Math.abs(near.d) < Math.max(1.5, 0.25 * near.dist)) || groundWater(world, x, z)) return null;
+    const half = route.street(near.s).width / 2, edge = Math.abs(near.d) - half;
+    // (a wider kerb only on the metres `kerbSpan` names, when given: race/hills.mjs)
+    const kerb = !options.kerbSpan || (near.s >= options.kerbSpan[0] && near.s <= options.kerbSpan[1]) ? kerbAll : GRADE.kerb, wide = kerb - GRADE.kerb;
+    const before = ground(x, z);
+    let target = null;
+    if (edge <= kerb) target = profile(near.s, Math.sign(near.d) * Math.min(Math.abs(near.d), half + GRADE.kerb));
+    else if (edge < wide + GRADE.fill + GRADE.fade) {
+      // Past the kerb: only filled up toward the road plane (at the kerb's height out from the
+      // edge), never cut down, fading from `fill` to nothing one cell further out.
+      const plane = profile(near.s, Math.sign(near.d) * (half + kerb));
+      const weight = edge <= wide + GRADE.fill ? 1 : 1 - (edge - wide - GRADE.fill) / GRADE.fade;
+      if (plane - before > GRADE.drop) target = before + weight * (plane - before);
+    }
+    if (edge > SPARE.edge && options.spare?.(x, z)) return null;
+    return target !== null && Math.abs(target - before) <= (options.most ?? GRADE.most) ? target : null;
   }
   const undo = [];
   if (!options.append) graded.clear();
-  for (const [key, value] of decided) if (value !== null) graded.set(key, value);
+  for (const [g, k, value] of writes) {
+    const x = g.x0 + (k % g.nx) * g.cellSizeM, z = g.z0 + Math.floor(k / g.nx) * g.cellSizeM;
+    if (!graded.has(z)) graded.set(z, new Map());
+    graded.get(z).set(x, value);
+  }
   let maxRaise = 0, maxDrop = 0;
   for (const [g, k, value] of writes) {
     const before = g.heights[k];
@@ -256,13 +262,13 @@ export function gradeCourse(world, route, options = {}) {
   return { changed: undo.length, maxRaise, maxDrop, undo };
 }
 
-// The graded lattice samples of the last gradeCourse, by "x,z": the drawn ground takes the same
+// The graded lattice samples of the last gradeCourse, by z, then x: the drawn ground takes the same
 // values (city.js authoredHeight), so a sample moved further than the drawn-ground conform follows
 // (city/terrain.js CONFORM_FULL_M) is still drawn where the car drives.
 const graded = new Map();
 /** The course grade at a lattice sample (x, z) of the drawn ground, or `height` where it grades nothing. */
 export function courseGradeAt(x, z, height) {
-  return graded.get(x + ',' + z) ?? height;
+  return graded.get(z)?.get(x) ?? height;
 }
 
 /** Put back the lattice samples gradeCourse changed (before/after comparisons). */

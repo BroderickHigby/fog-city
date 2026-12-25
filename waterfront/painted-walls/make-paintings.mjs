@@ -15,7 +15,7 @@ const url = await page.evaluate(([names, columns, rows, [w, h], sharp]) => {
   const to = all.getContext('2d'); to.imageSmoothingQuality = 'high';
   names.forEach((name, i) => {
     const one = document.createElement('canvas'); one.width = w * sharp; one.height = h * sharp;
-    drawPainting(one.getContext('2d'), name, one.width, one.height); // eslint-disable-line no-undef
+    globalThis.drawPainting(one.getContext('2d'), name, one.width, one.height);
     to.drawImage(one, i % columns * w, Math.floor(i / columns) * h, w, h);
   });
   return all.toDataURL('image/webp', 0.86);

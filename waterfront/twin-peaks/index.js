@@ -59,7 +59,7 @@ export function createTwinPeaks(scene, ground, { radioRing, ...options } = {}) {
     name: 'Twin Peaks', id: 'twin-peaks', off: 'twinPeaks', outline: rules.OUTLINE, bounds: rules.BOUNDS, trails: rules.TRAILS, rocks: data.rocks, banks: data.banks, rules,
     mask: () => readPicture(new URL('../golden-gate-set/sutro-ground.png', import.meta.url).href).then((image) => maskReader(image.data, image.width)),
     bushes: () => import('../golden-gate-set/sutro-forest-data.mjs').then((forest) => forest.default.scrub),
-    *extra(m) { if (radioRing) radioStation(m, radioRing, ground); },
+    *extra(m) { const ring = radioRing?.(); if (ring) radioStation(m, ring, ground); },
   }, options);
 }
 export { RADIO_HOUSE };

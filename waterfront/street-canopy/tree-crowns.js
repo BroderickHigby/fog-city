@@ -5,6 +5,7 @@
 //     no leaf under 4.3 m from 1.5 m radius outward; 5.5, 5.5, 4.2 and 3.0 m wide at both levels.
 //  2. When the tree models in public/models/vegetation/ have arrived: each species draws them at three
 //     levels (model, _lod1, _lod2), several variants per species, so a row of trees is not one crown.
+//     The two light levels come first, the full models (three quarters of the bytes) join them.
 //  3. options.cards: pictures of the full models (landscape/tree-cards.js), one per model file, made before by
 //     bake-pictures.mjs and about 0.5 MB in all. They stand for every tree from the first frame, so step 1 shows only
 //     if the pictures or the models fail. When a model has arrived it fades in outward from the eye, and beyond
@@ -13,7 +14,8 @@
 // geometry is taken, the maps are loaded once here and shared by every tree.
 import * as THREE from 'three';
 import { streetCrownV2 } from '../../src/render/foliage-crowns.ts';
-import { createFoliagePrototype } from '../../src/render/foliage.ts';
+import { FOLIAGE_HERO_M, FOLIAGE_LEVEL_HOLD_M, createFoliagePrototype } from '../../src/render/foliage.ts';
+import { usedAt } from '../load-time/used-at.mjs';
 import { treeCardFromFiles, usesCard } from '../landscape/tree-cards.js';
 import { closedCrown } from '../golden-gate-park/inner-foliage.mjs';
 import PICTURES from './pictures.json' with { type: 'json' };
@@ -81,12 +83,20 @@ export function readTreeGlb(buffer) {
   return out;
 }
 
+/** Metres from a place to the nearest tree of each class of a street-trees.json table. */
+export function nearestTrees({ classes, trees }, { x, z }) {
+  const out = Object.fromEntries(classes.map((name) => [name, Infinity]));
+  for (const [, tx, tz, kind] of trees) out[classes[kind]] = Math.min(out[classes[kind]], Math.hypot(tx - x, tz - z));
+  return out;
+}
+
 /**
  * Give the layer its street-tree crowns. options.models = false keeps step 1 only. Step 1 is not inside the
  * near cap of tests/render/foliage.test.ts (under 1,000 triangles): its near crowns are 1,564 (round),
  * 1,384 (spreading), 1,284 (upright) and 824 (young) triangles. Its far crowns are 64, 64, 64 and 60, inside
  * the far cap of 64. That test measures the old prototype functions, so it still passes.
  * options.shadows = false stops the near crowns casting shade.
+ * options.nearest: metres to the nearest tree of each class, { broadleaf, conifer }, or a promise of them (nearestTrees).
  */
 export function installStreetCrowns(foliage, root, options = {}) {
   const loader = new THREE.TextureLoader(), cache = new Map();
@@ -141,24 +151,44 @@ export function installStreetCrowns(foliage, root, options = {}) {
     }).then(readTreeGlb));
     return files.get(name);
   };
+  // Where the nearest tree of a kind stands says when its files are needed (load-time/used-at.mjs).
+  const ownWood = (name) => pictures && OWN_WOOD.has(name);
+  const places = Promise.resolve(options.nearest).catch(() => null).then((metres) => {
+    if (metres) for (const name of new Set(Object.values(TREE_MODELS).flat())) {
+      const at = metres[name.startsWith('conifer') ? 'conifer' : 'broadleaf'] ?? Infinity, file = MODELS + name;
+      usedAt([file + '_lod1.glb', file + '_lod2.glb'], at);
+      usedAt([file + '.glb'], at, ownWood(name) ? {} : { reach: FOLIAGE_HERO_M + 2 * FOLIAGE_LEVEL_HOLD_M, light: true });
+    }
+  });
   const jobs = Object.entries(TREE_MODELS).map(async ([species, names]) => {
+    await places;
+    // The full models are the largest files and only the nearest trees show them: they are asked for with the others and
+    // added when they are in.
+    const full = Promise.all(names.map(async (name) => {
+      const [hero, near] = await Promise.all([tree(name), tree(name + '_lod1')]);
+      return { bark: hero.bark, leaves: closedCrown(hero.leaves, near.leaves, hero.extras.species, hero.extras.height) };
+    }));
+    full.catch(() => {}); // (told below)
     const variants = await Promise.all(names.map(async (name) => {
-      const [hero, near, far] = await Promise.all([tree(name), tree(name + '_lod1'), tree(name + '_lod2')]);
+      const [near, far, own] = await Promise.all([tree(name + '_lod1'), tree(name + '_lod2'), ownWood(name) ? tree(name) : null]);
       // (a street's pines and cypresses carry closed crowns, like the park's)
-      const { species: kind, height } = hero.extras, [full, light, distant] = [hero, near, far].map((t) => closedCrown(t.leaves, t === hero ? near.leaves : t.leaves, kind, height));
+      const closed = ({ leaves }) => closedCrown(leaves, leaves, near.extras.species, near.extras.height);
       return {
-        hero: { bark: hero.bark, leaves: full }, near: { bark: pictures && OWN_WOOD.has(name) ? hero.bark : near.bark, leaves: light }, far: { bark: far.bark, leaves: distant },
-        barkMap: map(hero.images.bark.map, true, true), barkNormalMap: map(hero.images.bark.normalMap, false, true),
-        leafFile: hero.images.leaves,
+        near: { bark: (own ?? near).bark, leaves: closed(near) }, far: { bark: far.bark, leaves: closed(far) },
+        barkMap: map(near.images.bark.map, true, true), barkNormalMap: map(near.images.bark.normalMap, false, true),
+        leafFile: near.images.leaves,
         heights: TREE_HEIGHTS[name], leafColor: leafColor(name),
-        widthScale: REFERENCE_DIAMETER[species] && hero.extras.crownDiameter ? REFERENCE_DIAMETER[species] / hero.extras.crownDiameter : undefined,
+        widthScale: REFERENCE_DIAMETER[species] && near.extras.crownDiameter ? REFERENCE_DIAMETER[species] / near.extras.crownDiameter : undefined,
       };
     }));
     const first = variants[0].leafFile;
     foliage.setCrowns(Number(species), {
       variants, leafMap: map(first.map, true), leafNormalMap: map(first.normalMap, false),
-      frontAndBackFaces: true, castShadow,
+      frontAndBackFaces: true, castShadow, heroesLater: true,
     });
+    // (without them the near models stay)
+    await full.then((heroes) => foliage.addHeroes(Number(species), heroes),
+      (error) => console.warn(`[trees] full models not used (${error instanceof Error ? error.message : String(error)})`));
   }).map((job, i) => job.catch((error) => {
     // Without its models a species keeps the generated crowns, near and far.
     if (pictures) generated(...Object.entries(TREE_MODELS)[i], false);

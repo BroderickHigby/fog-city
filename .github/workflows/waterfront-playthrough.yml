@@ -142,12 +142,13 @@ jobs:
           PLAYTHROUGH_BROWSER: webkitgtk
           PT_WINDOW: 1280x720
           LIBGL_ALWAYS_SOFTWARE: '1'
-        # (exit code 1: a step of a scenario failed, which the report says; 2: the runner itself failed)
+        # (exit code 1: a step of a scenario failed, which the report says; 2: the runner itself failed. The code is the runner's own:
+        # xvfb-run ends with 5 when it cannot remove its temporary folder after the plays, and that says nothing about them)
         run: |
-          code=0
-          xvfb-run -a -s "-screen 0 1600x1200x24" node scripts/qa/waterfront/playthrough/run.mjs --dist "$RUNNER_TEMP/waterfront" \
-            --out "$RUNNER_TEMP/playthrough" --seed 1 --minutes 60 --workers 1 --shard ${{ matrix.shard }}/${{ strategy.job-total }} \
-            --scenario "$(node scripts/qa/waterfront/playthrough/safari.mjs ${{ github.event_name == 'pull_request' && 'pr' || '' }})" || code=$?
+          xvfb-run -a -s "-screen 0 1600x1200x24" bash -c 'node scripts/qa/waterfront/playthrough/run.mjs "$@"; echo $? > "$RUNNER_TEMP/play-code"' play \
+            --dist "$RUNNER_TEMP/waterfront" --out "$RUNNER_TEMP/playthrough" --seed 1 --minutes 60 --workers 1 --shard ${{ matrix.shard }}/${{ strategy.job-total }} \
+            --scenario "$(node scripts/qa/waterfront/playthrough/safari.mjs ${{ github.event_name == 'pull_request' && 'pr' || '' }})" || true
+          code=$(cat "$RUNNER_TEMP/play-code" 2>/dev/null || echo 2)
           if [ "$code" -gt 1 ]; then exit "$code"; fi
       - if: always()
         uses: actions/upload-artifact@v6

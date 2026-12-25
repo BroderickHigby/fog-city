@@ -11,6 +11,7 @@
 
 import { nodeClearance, pointAt, polylineLength, roadHalfWidth } from '../../src/render/roads.ts';
 import { rand01 } from '../../src/render/hash.ts';
+import { fixed } from '../fixed.mjs';
 
 /** Floodlit landmarks: model root node, meshes to light, colour (display hex), strength, falloff. */
 export const FLOODLIT = Object.freeze([
@@ -100,8 +101,8 @@ function planLamps(roads) {
       const s = n > 1 ? s0 + i * step : (s0 + s1) / 2, p = pointAt(e.points, s);
       const side = (i + first) % 2 === 0 ? 1 : -1, nx = -p.dz * side, nz = p.dx * side;
       const x = p.x + nx * off, z = p.z + nz * off;
-      lamps.push({ x: +x.toFixed(2), y: +(a.y + grade * s).toFixed(2), z: +z.toFixed(2), cell: keyOf(x, z),
-        gx: +(p.dx * grade).toFixed(4), gz: +(p.dz * grade).toFixed(4), nx, nz, edge: ei, i, n: lamps.length, post: undefined, out: false });
+      lamps.push({ x: fixed(x, 2), y: fixed(a.y + grade * s, 2), z: fixed(z, 2), cell: keyOf(x, z),
+        gx: fixed(p.dx * grade, 4), gz: fixed(p.dz * grade, 4), nx, nz, edge: ei, i, n: lamps.length, post: undefined, out: false });
     }
   }
   return lamps;

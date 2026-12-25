@@ -16,6 +16,10 @@ export type MapFeature=MapRoad|MapPolygon|MapGround|MapShore;
 export const MAP_COLORS={land:"#151a20",water:"#0a1520",park:"#20372b",parkEdge:"#34513b",building:["#242c35","#2d3743","#35414f"],buildingEdge:"#151c24",street:"#495563",streetEdge:"#202833",highway:"#a5864b",shore:"#516575",route:"#ffc83d"} as const;
 const CELL=256,MAX_CELLS=256;
 const MIN_LAWN_M2=200;
+/** One number for a cell (|x|, |z| < 32768: some 5,000 miles of map). */
+const cellKey=(x:number,z:number):number=>(x+32768)*65536+(z+32768);
+/** Tiles and roads indexed between two pauses of MapAtlas.inSteps. */
+const STEP_TILES=6,STEP_ROADS=2000;
 const PARK_NAMES=new Set(["Golden Gate Park","Presidio","McLaren Park","Lincoln Park"]);
 const overlap=(a:MapBounds,b:MapBounds):boolean=>a[0]<=b[2]&&a[2]>=b[0]&&a[1]<=b[3]&&a[3]>=b[1];
 function bounds(points:readonly (readonly number[])[]):MapBounds|null {
@@ -27,20 +31,29 @@ const indexes=new WeakMap<object,MapAtlas>();
 const EMPTY_EDGES:readonly MapEdge[]=[];
 /** The index owns bounds/reference lists, never a second copy of SF footprints or road vertices. */
 export class MapAtlas {
-  private readonly cells=new Map<string,MapFeature[]>();
+  private readonly cells=new Map<number,MapFeature[]>();
   private readonly large:MapFeature[]=[];
-  readonly hasGround:boolean;
-  readonly features:number;
+  hasGround=false;
+  features=0;
   constructor(geography:MapGeography|undefined,nodes:readonly MapNode[]=[],edges:readonly MapEdge[]=[]){
-    let count=0,ground=false;
-    const add=(feature:MapFeature):void=>{count++;const b=feature.bounds,x0=Math.floor(b[0]/CELL),z0=Math.floor(b[1]/CELL),x1=Math.floor(b[2]/CELL),z1=Math.floor(b[3]/CELL);if((x1-x0+1)*(z1-z0+1)>MAX_CELLS){this.large.push(feature);return;}for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){const key=`${x},${z}`,list=this.cells.get(key);if(list)list.push(feature);else this.cells.set(key,[feature]);}};
+    for(const _ of this.fill(geography,nodes,edges));
+  }
+  /** The same atlas with a pause every few tiles, for a page that indexes the whole city while the game runs. */
+  static *inSteps(geography:MapGeography):Generator<void,MapAtlas,void> {
+    const atlas=new MapAtlas(undefined);yield* atlas.fill(geography,[],[]);return atlas;
+  }
+  private *fill(geography:MapGeography|undefined,nodes:readonly MapNode[],edges:readonly MapEdge[]):Generator<void,void,void> {
+    let count=0,ground=false,n=0;
+    const add=(feature:MapFeature):void=>{count++;const b=feature.bounds,x0=Math.floor(b[0]/CELL),z0=Math.floor(b[1]/CELL),x1=Math.floor(b[2]/CELL),z1=Math.floor(b[3]/CELL);if((x1-x0+1)*(z1-z0+1)>MAX_CELLS){this.large.push(feature);return;}for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){const key=cellKey(x,z),list=this.cells.get(key);if(list)list.push(feature);else this.cells.set(key,[feature]);}};
     const seen=new Set<string>();
     for(const tile of geography?.tiles??[]){
       const field=tile.ground;if(field&&field.nx>1&&field.nz>1){ground=true;add({kind:"ground",field,bounds:[field.x0,field.z0,field.x0+(field.nx-1)*field.cellSizeM,field.z0+(field.nz-1)*field.cellSizeM]});}
       for(const building of tile.buildings){if(seen.has(building.id))continue;seen.add(building.id);const b=bounds(building.footprint);if(!b||building.footprint.length<3)continue;add({kind:"building",rings:[building.footprint],bounds:b,shade:building.topY-building.baseY>45?2:building.topY-building.baseY>15?1:0});}
+      if(++n%STEP_TILES===0)yield;
     }
+    yield;
     const sourceRoads=geography?.roads?.edges;
-    if(sourceRoads)for(const road of sourceRoads){const b=bounds(road.points);if(b)add({kind:"road",points:road.points,bounds:b,width:Math.max(3,Math.min(40,road.widthM??road.lanes*3.25)),name:road.name??"",highway:road.kind==="freeway"||road.kind==="ramp"});}
+    if(sourceRoads)for(const road of sourceRoads){if(++n%STEP_ROADS===0)yield;const b=bounds(road.points);if(b)add({kind:"road",points:road.points,bounds:b,width:Math.max(3,Math.min(40,road.widthM??road.lanes*3.25)),name:road.name??"",highway:road.kind==="freeway"||road.kind==="ramp"});}
     else{const byId=new Map(nodes.map(n=>[n.id,n]));for(const edge of edges){if(edge.reversed)continue;const from=byId.get(edge.from),to=byId.get(edge.to),points=edge.points??(from&&to?[[from.x,from.z],[to.x,to.z]] as Point[]:[]);const b=bounds(points);if(b)add({kind:"road",points,bounds:b,width:Math.max(3,Math.min(40,edge.widthM??7)),name:edge.name??"",highway:edge.kind==="freeway"||edge.kind==="ramp"});}}
     const districts=(geography?.districts as {districts?:Array<{name?:string;polygons?:readonly (readonly Ring[])[]}>}|null)?.districts;
     for(const district of Array.isArray(districts)?districts:[]){if(!PARK_NAMES.has(district.name??"")||!Array.isArray(district.polygons))continue;for(const rings of district.polygons){const b=rings[0]&&bounds(rings[0]);if(b&&rings[0]!.length>=3)add({kind:"park",rings,bounds:b,shade:0});}}
@@ -57,7 +70,7 @@ export class MapAtlas {
     const x0=Math.floor(box[0]/CELL),x1=Math.floor(box[2]/CELL),z0=Math.floor(box[1]/CELL),z1=Math.floor(box[3]/CELL);
     // Full phone zooms are bounded by the loaded index; malformed ranges never allocate cells.
     if((x1-x0+1)*(z1-z0+1)>4096){for(const list of this.cells.values())for(const f of list)take(f);}
-    else for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++)for(const f of this.cells.get(`${x},${z}`)??[])take(f);
+    else for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++)for(const f of this.cells.get(cellKey(x,z))??[])take(f);
     for(const f of this.large)take(f);return out;
   }
 }

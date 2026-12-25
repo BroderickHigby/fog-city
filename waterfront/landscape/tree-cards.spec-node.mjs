@@ -88,6 +88,42 @@ test('soft street trees: pictures stand from the first frame, then the models fa
   layer.dispose();
 });
 
+test('the full models join later: the nearest trees change to them, with the shade, and nothing else changes', () => {
+  for (const soft of [true, false]) {
+    const layer = new FoliageLayer('near'), box = () => ({ bark: new T.BoxGeometry(6, 6, 6), leaves: new T.BoxGeometry(6, 6, 6) });
+    const registry = passCullFor(new T.Scene()), eye = new T.PerspectiveCamera(60, 1, 0.1, 3000);
+    layer.usePassCull(registry);
+    const picture = () => new T.DataTexture(new Uint8Array(256), 8, 8);
+    const color = picture(), normal = picture(), leafMap = picture();
+    if (soft) {
+      for (const t of [color, normal, leafMap]) t.needsUpdate = true;
+      layer.setCrowns(0, { variants: [{ near: box(), far: box() }], waiting: true });
+      const card = treeCardFromFiles({ half: 3, low: 0, high: 7 }, color, normal);
+      layer.setCards(0, [{ geometry: card.geometry, material: card.material, height: 7, ready: card.ready, uses: usesCard }], { soft: true });
+    }
+    layer.setPlacements('t', [20, 37, 60, 105, 300].map((x) => ({ x, y: 0, z: 0, heading: 0, scale: 1, species: 0, tint: new T.Color(1, 1, 1) })));
+    eye.position.set(0, 2, 0); eye.lookAt(100, 2, 0); eye.updateMatrixWorld();
+    const settle = () => { const from = performance.now; let now = from.call(performance); performance.now = () => (now += 100); try { for (let i = 0; i < 40; i++) layer.update(0, 0, 2); } finally { performance.now = from; } };
+    const mesh = (part) => layer.group.children.find((m) => m.name === 'sf:foliage:' + part);
+    const drawn = () => { settle(); registry.run(null, layer.group, eye); return ['0:0:leaves', '0:1:leaves', '0:2:leaves', '0.0:card'].map((part) => mesh(part)?.count ?? 0); };
+    const shades = () => ['0:0:leaves', '0:2:leaves'].map((part) => mesh(part)?.castShadow);
+    layer.setCrowns(0, { variants: [{ near: box(), far: box() }], leafMap, castShadow: true, heroesLater: true });
+    assert.deepEqual(drawn(), soft ? [4, 0, 0, 2] : [4, 1, 0, 0]);
+    assert.deepEqual(shades(), [false, undefined]);
+    assert.equal(layer.addHeroes(0, [box(), box()]), false, 'one model for each variant');
+    assert.equal(layer.addHeroes(0, [box()]), true);
+    const later = drawn();
+    assert.deepEqual(later, soft ? [3, 0, 2, 2] : [2, 1, 2, 0]);
+    assert.deepEqual(shades(), [false, true]);
+    assert.equal(layer.addHeroes(0, [box()]), false, 'once');
+    layer.setCrowns(0, { variants: [{ near: box(), far: box(), hero: box() }], leafMap, castShadow: true });
+    assert.deepEqual(drawn(), later, 'the same trees as with the full models from the start');
+    assert.deepEqual(shades(), [false, true]);
+    layer.dispose();
+    assert.equal(layer.addHeroes(0, [box()]), false);
+  }
+});
+
 test('the levels of a tree cover every pixel between them, with one level always whole', () => {
   const rings = new DetailRings(); rings.hero.value = 40; rings.near.value = 110;
   for (const d of [0, 33, 36, 39.9, 60, 95, 109, 111, 900]) {

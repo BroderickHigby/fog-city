@@ -19,6 +19,7 @@ beside the paths. Buena Vista is a wooded hill (`woods`); its paths follow the t
 Output: plans/<id>.png (R: distance to the path edge, 128 = edge, 24 steps a metre, more is inside;
 G: bed share; B: 255 paved, 140 the earth of a ball field, 100 lawn that the survey left out), plans.json (place, size and lawn area of each
 plan, and what stands in it) and trees.json (rows for world.mjs: id, x, z, form, height, width).
+Then run `node waterfront/city-parks/near-trees.mjs`.
 
   python3 -m venv .venv && .venv/bin/pip install numpy pillow scipy && .venv/bin/python waterfront/city-parks/make-parks.py
 """

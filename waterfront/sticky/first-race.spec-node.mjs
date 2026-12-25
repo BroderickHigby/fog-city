@@ -11,7 +11,7 @@ import { runNoviceRace, NOVICE, AVERAGE, VERY_SLOW } from './novice-race.mjs';
 import { seedOf } from '../race/rival-driver.mjs';
 import { OPENING_SIGHTS, sightAt, openingWanted, needsGridPlace, GRID_REACH_M } from './opening-course.mjs';
 import { openingGrid } from './index.js';
-import { pickStart, OPENING_START, startStill } from '../menu-starts/pick.mjs';
+import { pickStart, OPENING_START } from '../menu-starts/pick.mjs';
 import { toLocal } from '../../src/geo/project.ts';
 import { planKerb } from '../street-life/plan.mjs';
 import { createParked } from '../parked.mjs';
@@ -263,15 +263,13 @@ test('the place the game loads on is the player\'s grid place of the opening rac
   assert.equal(openingGrid({ edges: [], nodes: [] }), null);
 });
 
-test('the loading picture, the menu and the start are one place for a first visit, and only for one', () => {
+test('the menu and the start are one place for a first visit, and only for one', () => {
   const p = (q) => new URLSearchParams(q);
   for (const q of ['', 'weather=night', 'cab=sedan', 'quality=low&analytics=off']) {
     assert.equal(openingWanted(p(q)), true, q);
     assert.deepEqual(pickStart(p(q)), { id: OPENING_START, chosen: false, opening: true, race: 'ferry' }, q);
   }
-  assert.equal(startStill(OPENING_START, 'clear'), 'race-grid-day.webp');
-  assert.equal(startStill(OPENING_START, 'night'), 'race-grid-night.webp');
-  // a page that names its own place neither starts on the grid nor shows its picture
+  // a page that names its own place does not start on the grid
   for (const q of ['view=marina', 'view=castro', 'opening=0', 'perf=1']) {
     assert.equal(openingWanted(p(q)), false, q);
     assert.notEqual(pickStart(p(q))?.id, OPENING_START, q);

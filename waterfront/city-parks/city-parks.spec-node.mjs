@@ -5,6 +5,7 @@ import { readFileSync, statSync } from 'node:fs';
 import * as T from 'three';
 import data from './plans.json' with { type: 'json' };
 import trees from './trees.json' with { type: 'json' };
+import { NEAR, nearTrees } from './near-trees.mjs';
 import { decodePng } from '../../scripts/qa/waterfront/postcards/png.mjs';
 import { along, treads, planGround, parkSteps } from './build.js';
 import { cityGrass, parkTufts } from '../landscape/park-turf.mjs';
@@ -189,4 +190,10 @@ test('Union Square: stone from edge to edge round the lawns of the survey, a tal
   group.traverse((o) => { if (o.isMesh) { const p = o.geometry.getAttribute('position'); triangles += p.count / 3; o.geometry.computeBoundingBox(); top = Math.max(top, o.geometry.boundingBox.max.y); assert.ok(p.array.every(Number.isFinite)); } });
   assert.ok(triangles < 60_000 && group.children.length <= 9, `${triangles} triangles, ${group.children.length} draws`);
   assert.ok(top - 24 > 27.4 && top - 24 < 30.5, `the figure's hand is ${top - 24} m up`);
+});
+
+test('the first script has the trees of the start area, made from today\'s list', () => {
+  const near = JSON.parse(readFileSync(NEAR, 'utf8'));
+  assert.deepEqual(near, nearTrees(), 'run: node waterfront/city-parks/near-trees.mjs');
+  assert.ok(near.rows.length > 200 && near.rows.length < trees.rows.length / 4);
 });

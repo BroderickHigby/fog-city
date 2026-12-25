@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { junctionsOf, planPatios, planTownPatios, TOWN_STREETS, PATIO_CAP, PATIO_SKIP, PATIO_BY_CATEGORY } from './patio-placements.mjs';
+import { patioPlan, townPlan, PATIO_PLAN, TOWN_PLAN } from './patio-plan.mjs';
 
 const json = (path) => JSON.parse(readFileSync(new URL('../public/' + path, import.meta.url)));
 const storefronts = json('tiles/sf/storefronts.json').storefronts;
@@ -16,6 +17,16 @@ test('places a capped, deterministic set on the played streets', () => {
   assert.ok(plan.length >= 12 && plan.length <= PATIO_CAP, 'count ' + plan.length);
   assert.deepEqual(planPatios({ storefronts, roads, kit, stops }), plan);
   for (const street of ['Chestnut St', 'The Embarcadero', '3rd St']) assert.ok(plan.some((p) => p.street === street), street);
+});
+
+test('the plan in the game\'s code is made from today\'s shops, stops, roads and kit', () => {
+  const made = JSON.parse(readFileSync(PATIO_PLAN, 'utf8'));
+  assert.deepEqual(made, patioPlan(), 'run: node waterfront/patio-plan.mjs');
+  const others = JSON.parse(readFileSync(TOWN_PLAN, 'utf8'));
+  assert.deepEqual(others, townPlan(), 'run: node waterfront/patio-plan.mjs');
+  assert.ok(made.length > plan.length, 'and the tables of the terrace');
+  const models = new Set([...kit.items, ...kit.groups].map((entry) => entry.id));
+  for (const p of [...made, ...others]) assert.ok(models.has(p.kind) && p.key && (p.lane || p.floorY !== undefined || p.probes.length === 6), p.key);
 });
 
 test('never uses the weak items', () => {
