@@ -14,6 +14,13 @@
  "early": [
   "^models/[^/]+\\.glb$"
  ],
+ "first": [
+  "^models/vegetation/",
+  "^models/street/"
+ ],
+ "standIn": [
+  "^models/ferry-building\\.glb$"
+ ],
  "shuffled": [
   "tiles/sf/world.colliders.bin"
  ],

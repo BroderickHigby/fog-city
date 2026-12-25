@@ -305,7 +305,10 @@ export class TileStreamer {
   }
 
   private startLoads(): void {
-    const max = this.opts.maxConcurrent ?? 3;
+    // While the city is built behind the menu or the loading picture (the waterfront's air-perf/ready.js), three times as many
+    // at once: the tiles are small, so each turn would mostly wait for the line's answer.
+    const settling = (globalThis as { __fcAirPhase?: { settling?: boolean } }).__fcAirPhase?.settling === true;
+    const max = (this.opts.maxConcurrent ?? 3) * (settling ? 3 : 1);
     while (this.queue.length > 0 && this.inFlight < max) {
       const id = this.queue.shift()!;
       if (this.records.has(id)) continue;

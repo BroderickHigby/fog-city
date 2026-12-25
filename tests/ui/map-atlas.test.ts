@@ -49,6 +49,17 @@ it("paints building footprints, parks and shoreline in the same metre frame with
   expect(target.context.moves).toContainEqual([120,120]);expect(target.context.lines).toContainEqual([140,140]);
   expect(source.tiles[0]!.buildings[0]!.footprint).toEqual([[20,20],[40,20],[40,40],[20,40]]);
 });
+it("indexes the whole city in steps, with the same answers as in one go",()=>{
+  const one=geography(),edge=one.roads!.edges[0]!;
+  const source:MapGeography={...one,
+    tiles:Array.from({length:40},(_,i)=>({...one.tiles[0]!,tileId:`t${i}`,buildings:one.tiles[0]!.buildings.map(b=>({...b,id:`${b.id}-${i}`,footprint:b.footprint.map(([x,z])=>[x!+i*90,z!-i*70] as [number,number])}))})),
+    roads:{...one.roads!,edges:Array.from({length:4500},(_,i)=>({...edge,id:`road-${i}`,points:points.map(([x,z])=>[x+i*3,z-i*2] as [number,number])}))}};
+  const steps=MapAtlas.inSteps(source);let pauses=0,step=steps.next();
+  while(!step.done){pauses++;step=steps.next();}
+  const atlas=step.value,whole=new MapAtlas(source);
+  expect(pauses).toBeGreaterThan(8);expect(atlas.features).toBe(whole.features);expect(atlas.features).toBe(40+4500+2);expect(atlas.hasGround).toBe(false);
+  for(const box of [[-100,-100,100,100],[900,-900,1500,-500],[-1e5,-1e5,1e5,1e5]] as const)expect(atlas.query(box)).toEqual(whole.query(box));
+});
 it("uses actual directed curved route edges for the phone and mini map",()=>{
   const state=createInitialState(buildWorld([]),1,["p"],{x:0,z:0,heading:0}),source=geography();
   const projection=uiProjection(state,"p",roads,{x:100,z:0},2,undefined,source),map=projection.map!;

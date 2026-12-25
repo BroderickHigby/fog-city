@@ -281,7 +281,7 @@ await build({
             const late = (file, size) => {
               file = pick(file);
               const url = new URL('./assets/' + file, location.href).href;
-              const job = 'onmessage=async e=>{try{const r=await fetch(e.data,{priority:"high"});' +
+              const job = 'onmessage=async e=>{try{const r=await fetch(e.data[0],{priority:e.data[1]});' +
                 'if(!r.ok||!r.body)throw 0;const b=await new Response(r.body.pipeThrough(new DecompressionStream("' + codec + '"))).arrayBuffer();' +
                 'postMessage(b,[b])}catch{postMessage(null)}}';
               const spawn = () => {
@@ -292,14 +292,14 @@ await build({
               };
               let waiting = null;
               try { waiting = spawn(); waiting.onerror = () => { waiting = null; }; } catch {}
-              return () => new Promise(resolve => {
-                const here = () => resolve(inflate(get(url, {priority: 'high'}), size, 'assets/' + file));
+              return (priority = 'high') => new Promise(resolve => {
+                const here = () => resolve(inflate(get(url, {priority}), size, 'assets/' + file));
                 try {
                   const worker = waiting ?? spawn();
                   waiting = null;
                   worker.onmessage = e => { worker.terminate(); e.data?.byteLength === size ? resolve(e.data) : here(); };
                   worker.onerror = () => { worker.terminate(); here(); };
-                  worker.postMessage(url);
+                  worker.postMessage([url, priority]);
                 } catch { here(); }
               });
             };
@@ -313,14 +313,17 @@ await build({
             const tables = inflate(get(pick('./assets/${tableName}')), ${encoded.length}, pick('assets/${tableName}'));
             window.__fcOpeningExtras = () => ({
               tables,
-              // The other street tiles and records: asked for at the city mark, or at once by starts away from the Ferry Building.
+              // The other street tiles and records: asked for at the city mark (with priority low: the near street's own files
+              // come first), or at once by starts away from the Ferry Building.
               rest: late('${restName}', ${restColliders.length}),
               restTables: late('${restTableName}', ${restTables.length}),
               // The walkers' animation, asked for once 'after' resolves (the taxi and the sky picture are in). With
               // 'detailed' (the first race: its first picture stands), the detailed one, the first, comes then, in a worker.
-              walks: (after, detailed) => ${JSON.stringify(walks)}.map(({file, size}, i) => i || !detailed
-                ? Promise.resolve(after).then(() => inflate(get(pick('./assets/' + file), {priority: 'low'}), size, pick('assets/' + file)))
-                : detailed.then(late(file, size)))
+              walks: (after, detailed) => ${JSON.stringify(walks)}.map(({file, size}, i) => {
+                if (i || !detailed) return Promise.resolve(after).then(() => inflate(get(pick('./assets/' + file), {priority: 'low'}), size, pick('assets/' + file)));
+                const load = late(file, size);
+                return detailed.then(() => load());
+              })
             });
           };` }];
       },

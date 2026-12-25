@@ -180,8 +180,9 @@ function quadFlat(q,X,Z,o,n){
  * The street index, built once from roads.json and street-markings.json:
  * per edge its eligibility and trims, every centreline piece of every edge in
  * a cell index (pavement and band checks), and the junction patches.
+ * `old`: an index of the same roads with other markings, whose pieces stand for these too.
  */
-function indexStreets(roads,routeIds,markings){
+function indexStreets(roads,routeIds,markings,old=null){
   const raw=roads.edges,elevated=gradeSeparated(raw);
   // Per node: street count, and the two widest half-widths with the widest street's id.
   const degree=new Map(),widest=new Map();
@@ -230,15 +231,15 @@ function indexStreets(roads,routeIds,markings){
   };
   const reasons={route:0,pedestrian:0,gradeSeparated:0,noSidewalkKind:0,bridge:0,narrow:0,degenerate:0};
   let nPieces=0;
-  for(const e of raw)for(let i=1;i<e.points.length;i++)if(e.points[i][0]!==e.points[i-1][0]||e.points[i][1]!==e.points[i-1][1])nPieces++;
-  const P={ax:new Float64Array(nPieces),az:new Float64Array(nPieces),bx:new Float64Array(nPieces),bz:new Float64Array(nPieces),
+  if(!old)for(const e of raw)for(let i=1;i<e.points.length;i++)if(e.points[i][0]!==e.points[i-1][0]||e.points[i][1]!==e.points[i-1][1])nPieces++;
+  const P=old?.pieces??{ax:new Float64Array(nPieces),az:new Float64Array(nPieces),bx:new Float64Array(nPieces),bz:new Float64Array(nPieces),
     s0:new Float64Array(nPieces),s1:new Float64Array(nPieces),e:new Int32Array(nPieces),cells:null};
   const edges=[],eligible=[];let p=0;
   raw.forEach((e,index)=>{
     const hw=(e.widthM??8)/2,flip=flipped(e),pts=e.points,n=pts.length,at=i=>flip?pts[n-1-i]:pts[i];
     // Arc length exactly as makePath sums it, so the lazy path has the same length.
-    let len=0;
-    for(let i=1;i<n;i++){
+    let len=old?old.edges[index].len:0;
+    if(!old)for(let i=1;i<n;i++){
       const a=at(i-1),b=at(i),dx=b[0]-a[0],dz=b[1]-a[1],d=Math.sqrt(dx*dx+dz*dz);
       if(dx!==0||dz!==0){P.ax[p]=a[0];P.az[p]=a[1];P.bx[p]=b[0];P.bz[p]=b[1];P.s0[p]=len;P.s1[p]=len+d;P.e[p]=index;p++;}
       len+=d;
@@ -264,7 +265,7 @@ function indexStreets(roads,routeIds,markings){
     }
     edges.push(rec);
   });
-  P.cells=cellIndex(nPieces,(i,visit)=>{
+  P.cells??=cellIndex(nPieces,(i,visit)=>{
     const r=edges[P.e[i]].hw+WIDTH+.5;
     boxCells(Math.min(P.ax[i],P.bx[i])-r,Math.min(P.az[i],P.bz[i])-r,Math.max(P.ax[i],P.bx[i])+r,Math.max(P.az[i],P.bz[i])+r,visit);
   });
@@ -301,7 +302,7 @@ export function createNeighborhoodCurbs(roads,world,options={}){
   // The citywide junction paint after the start-area records (load-time/start-area.mjs): chunks planned
   // so far lie in the start area, where the records were already complete, so they stay as they are.
   function refreshMarkings(markings=opts.markings){
-    index=indexStreets(roads,routeIds,markings);
+    index=indexStreets(roads,routeIds,markings,index);
     P=index.pieces;R=index.rings;pieceSeen=new Uint32Array(P.e.length);ringSeen=new Uint32Array(R.len.length);
     paths.clear();plannedChunks.clear();
   }

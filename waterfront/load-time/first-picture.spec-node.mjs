@@ -37,6 +37,6 @@ test('the first race’s street has no dog and few people near: that dog and the
   assert.match(view, /meta, behind\(\(\)=>animation\(0\)\), animation\(1\)/);
   assert.match(view, /behind\(\(\)=>loader\.loadAsync\(walkingDogUrl\)/);
   // The page asks for the packed files itself: the detailed one (the first) once the picture stands, the light one with the city's files.
-  assert.match(read('../build.mjs'), /walks: \(after, detailed\) => [^]*?i \|\| !detailed\s+\? Promise\.resolve\(after\)[^]*?: detailed\.then\(late\(file, size\)\)\)/);
+  assert.match(read('../build.mjs'), /walks: \(after, detailed\) => [^]*?if \(i \|\| !detailed\) return Promise\.resolve\(after\)[^]*?const load = late\(file, size\);\s+return detailed\.then\(\(\) => load\(\)\);/);
   assert.ok(OPENING.late.includes('assets/walk-1-*.bin') && ![...OPENING.first, ...OPENING.late].some((file) => /walk-0|walking-dog/.test(file)), 'the bar counts what the picture waits for');
 });

@@ -16,6 +16,7 @@ import { benchSites, LAYER_KINDS } from './street-furniture-kit/placements.mjs';
 import { createTrailLife } from './marina-trail/view.js';
 import * as T from 'three';
 import { trackLoads, prioritizeStreet } from './load-time/index.js';
+import { NEAR_ALONE_MS } from './load-time/near-first.mjs';
 import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
 import { earlyGrid, earlySound, gridAudio } from './menu-starts/grid.js';
 import { bindStartMenu, fillControlGuide } from './start-menu.js';
@@ -108,9 +109,7 @@ import { openingWanted } from './sticky/opening-course.mjs';
 import { auditStartWorld, routeInStartArea } from './load-time/start-area.mjs';
 import { afterDownloads } from './load-time/after-downloads.mjs';
 import { firstPicture } from './load-time/first-picture.mjs';
-import { walkingWorld } from './walking-world.mjs';
-// A task boundary (frames and input run between): the full world after a start-area world is built in steps.
-const nextTask = () => new Promise(resolve => globalThis.scheduler?.yield ? globalThis.scheduler.yield().then(resolve) : setTimeout(resolve, 0));
+import { walkingWorld, walkingWorldSteps } from './walking-world.mjs';
 import { attachLivelyFares } from './lively-fares/index.js';
 import { attachDaily } from './daily/index.js';
 import { toLocal, toLatLon } from '../src/geo/project.ts';
@@ -439,14 +438,15 @@ async function start() {
   // once otherwise; asked again after a failure.
   const later = (load, name) => {
     let asked = null;
-    return () => asked ??= (() => {
-      const request = Promise.resolve(load());
+    return (priority) => asked ??= (() => {
+      const request = Promise.resolve(load(priority));
       request.then(bytes => { markLoad(bytes ? name + '-in' : name + '-failed'); if (!bytes && asked === request) asked = null; },
         () => { if (asked === request) asked = null; });
       return request;
     })();
   };
-  const startArea = extras?.rest ? { rest: later(extras.rest, 'rest'), restTables: extras.restTables ? later(extras.restTables, 'rest-tables') : () => null, now: !stagedStart, pause: nextTask } : null;
+  const startArea = extras?.rest ? { rest: later(extras.rest, 'rest'), restTables: extras.restTables ? later(extras.restTables, 'rest-tables') : () => null, now: !stagedStart,
+    run: steps => startQueue.job('the whole city', steps) } : null; // (a few milliseconds of it after each frame)
   markLoad('start');
   const skyLoad = low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r));
   const worldLoad = loadWorld(fetch, openingPack, extras?.tables, startArea).then(r => (markLoad('got-world'), r));
@@ -826,7 +826,7 @@ async function start() {
   // frame is drawn (2 to 3 s): the rest of the street tiles take the line now (load-time/start-area.mjs).
   // A request that begins at the first frame waits behind every file the game then asks for: at 12 Mbit/s
   // the full world then came 38 s after the first frame, and 9 s after it with the request made here.
-  if (world.startArea) { startArea.rest(); startArea.restTables(); }
+  if (world.startArea) { startArea.rest('low'); startArea.restTables('low'); }
   const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street });
   const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream, world, {
     apronHeight: forecourt.height,
@@ -1782,11 +1782,12 @@ async function start() {
   const readyHold = readyHoldAllowed(params);
   const SETTLE_DRAW_MS = 250, settleDraws = params.get('settleDraw') !== '1';
   let lastSettleDraw = 0;
+  let restBy = 0; // (from the first frame until the rest of the city is begun: when it begins at the latest)
   let cityReady = false;
   // (2026-12-04) A start waits for what is near (?readyAll=1: for the whole city, as before): the full tiles within 450 m,
   // the far cells that stand in for the rest, and the files, maps and shaders of what is being drawn near by.
   const readyAll = params.get('readyAll') === '1';
-  const worldReady = createReadiness({ busy: () => (!(readyAll ? city.settled() : city.settledNear?.() ?? city.settled()) ? 'city' : params.get('readyHold') === '1' && startQueue.pendingNear(car) ? 'districts' : (readyAll ? airPerf?.busy?.() : (airPerf?.busyNear ?? airPerf?.busy)?.()) ?? null) });
+  const worldReady = createReadiness({ busy: () => (!(readyAll ? city.settled() : city.settledNear?.() ?? city.settled()) ? 'city' : (params.get('readyHold') === '1' ? startQueue.pendingNear(car) : startQueue.pendingHere(car)) ? 'districts' : (readyAll ? airPerf?.busy?.() : (airPerf?.busyNear ?? airPerf?.busy)?.()) ?? null) });
   const startHold = createStartHold({ ready: () => !readyHold || cityReady });
   // The picture in front of the game stays until what stands behind it is ready to be seen (menu-starts/curtain.mjs): at the
   // page's start, and when a race or a jump puts the player in another part of the city. The class `playing` waits for it
@@ -1806,6 +1807,9 @@ async function start() {
     if (!readyHold || curtain.closed || !document.body.classList.contains('city-shown') || !coverGame()) return;
     curtain.close();
     airPhase.place++;
+    // (no picture is drawn until the photo has faded in: what the player sees under it is the place they leave. style.css photo-in)
+    airPhase.settling = true;
+    lastSettleDraw = performance.now() + 50;
     document.body.classList.remove('city-shown', 'playing');
   }
   /** The player sees the game: nothing of the picture is in front of it any more. A race counts from here on. */
@@ -3140,7 +3144,7 @@ async function start() {
       if (readyHold && inLoadingPhoto()) curtain.close();
       markLoad('playable');
       introMenu.firstFrame((next) => { if (curtain.closed) afterCurtain = () => startSelectedMode(next); else startSelectedMode(next); });
-      if (world.startArea) upgradeWorld();
+      restBy = performance.now() + NEAR_ALONE_MS;
       // (the race takes its grid behind the picture, and counts when it is gone)
       earlyGrid?.finish((tapped, held) => {
         if (!sticky.startGrid()) return false;
@@ -3156,9 +3160,11 @@ async function start() {
     const parkedDriver = mode === 'driver' && car.grounded && Math.hypot(car.speed, car.lateral) < .15 && !race.locked();
     // (the far districts read the whole city: they wait for it: load-time/start-area.mjs)
     // (a phone at Low: far districts only on approach, menu too: device-profile.mjs)
-    if (!world.startArea) startQueue.pump(camera.position, (mode === 'intro' || mode === 'flight' || parkedDriver) && !pageQuality.handheld);
+    startQueue.pump(camera.position, (mode === 'intro' || mode === 'flight' || parkedDriver) && !pageQuality.handheld, !world.startArea);
     // (air-perf 4) Is the city round the player complete? The menu's view stands still until it is, and a kept start begins.
     cityReady = worldReady.check();
+    // The rest of the city takes its turn when the near street is built: its arithmetic would take that time.
+    if (restBy && (worldReady.waitingFor !== 'city' || performance.now() > restBy)) { restBy = 0; if (world.startArea) upgradeWorld(); }
     if (mode === 'intro' && cityReady && !document.hidden) readySound();
     if (race.movesPlayer()) closeCurtain();
     if (curtain.step(waitsOf({ grid: race.gridWaits(), ready: cityReady, waitingFor: worldReady.waitingFor, frameMs: raw * 1000 }))) showGame();
@@ -3462,7 +3468,11 @@ async function start() {
       markLoad('full-world');
       // The walking grid, maps and street layers still read the full world: 'pending' stays true until they have.
       worldRefreshing = true;
-      try { await afterFullWorld(); } finally { worldRefreshing = false; }
+      try {
+        await startQueue.job('after the whole city', afterFullWorld());
+        await city?.streetLife?.refreshData?.();
+        await city?.reloadStreetDetail?.();
+      } finally { worldRefreshing = false; }
       markLoad('full-world-done');
     }, error => {
       // Without the rest there are no buildings to hit outside the start area, and no far districts:
@@ -3473,20 +3483,20 @@ async function start() {
     });
     return worldUpgrade;
   }
-  async function afterFullWorld() {
+  function* afterFullWorld() {
     // Far parked slots were checked against the start-area buildings: keep the cars today's start keeps.
     const parkedNow = new Set(createParked(world, roads, route, parking).cars.map(v => v.id));
     parked.retire(id => parkedNow.has(id));
-    await nextTask();
+    yield;
     // The walking grid copies the world's building cells: the same sites again, into the same objects.
-    if (footWorld !== world) walkingWorld(world, footSites, footWorld);
-    await nextTask();
-    instruments.refreshWorld();
+    if (footWorld !== world) yield* walkingWorldSteps(world, footSites, footWorld);
+    yield;
+    yield* instruments.refreshWorld();
+    yield;
     race?.worldChanged();
+    yield;
     // The citywide street tables (when they came after the start-area ones): the layers that read them read again.
     curbs.stream.refreshMarkings?.();
-    await city?.streetLife?.refreshData?.();
-    await city?.reloadStreetDetail?.();
   }
   window.__fcStartArea = { info: () => ({ staged: stagedStart, pending: Boolean(world.startArea) || worldRefreshing, tries: upgradeTries, misses: startAreaMisses?.() ?? null }), upgrade: upgradeWorld };
   await firstPeople(promenade?.openingPeople, streetFirst ? 0 : undefined);

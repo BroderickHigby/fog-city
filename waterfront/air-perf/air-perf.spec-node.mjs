@@ -77,6 +77,9 @@ test('start queue: near parts are built at once, far ones later, nearest first, 
   assert.equal(q.pending(), 2);
   assert.equal(q.pendingNear({ x: 0, z: 0 }), 0, 'far parts do not hold a start at the grid');
   assert.equal(q.pendingNear({ x: -5900, z: 0 }), 2, 'near parts do');
+  // (the loading picture waits for a district only where the player is put into it)
+  assert.equal(q.pendingHere({ x: -5900, z: 0 }), true);
+  assert.equal(q.pendingHere({ x: -4900, z: 500 }), false, 'what stands farther away comes while the player drives');
   // (a queued part runs in its own task: wait for it, then one more turn so a second part would show)
   const builtTo = async (n) => { for (let i = 0; i < 2000 && built.length < n; i++) await new Promise((r) => setTimeout(r, 1)); await new Promise((r) => setImmediate(r)); };
   for (let i = 0; i < 3; i++) q.pump({ x: -5900, z: 0 }); // (menu: the one nearest the camera first)
@@ -339,6 +342,42 @@ test('a part that fails in the middle of its steps is dropped and the next one i
   q.started();
   for (let i = 0; i < 20 && q.pending(); i++) { q.pump({ x: 0, z: 0 }, false); await new Promise((ok) => setTimeout(ok, 2)); }
   assert.deepEqual([got, q.info().failed, q.pending()], [['fine'], 1, 0]);
+});
+
+test('the game\'s own long work goes first, a little after each frame, and hands over its result or its error', async (t) => {
+  const { createStartQueue } = await import('./start-queue.js');
+  const { phase } = await import('./ready.js');
+  let time = 0;
+  const q = createStartQueue({ at: { x: 0, z: 0 }, now: () => time }), did = [];
+  const work = function* (name, n) { for (let i = 0; i < n; i++) { did.push(name); time += 3; yield; } return name + ' done'; };
+  q.later('far', [-1600, 0], () => did.push('far'), () => {});
+  q.started();
+  const frame = async (parts) => { q.pump({ x: 0, z: 0 }, false, parts); await new Promise((ok) => setTimeout(ok, 2)); };
+  for (let i = 0; i < 5; i++) await frame(false);
+  assert.deepEqual(did, [], 'no part before the whole city is in');
+  const city = q.job('the whole city', work('city', 5)), after = q.job('after it', work('after', 1));
+  assert.equal(q.pending(), 3);
+  await frame(false);
+  assert.deepEqual(did, ['city', 'city'], 'two steps of 3 ms fill the 4 ms of a frame');
+  assert.equal(q.info().running, 'the whole city');
+  for (let i = 0; i < 5; i++) await frame(false);
+  assert.deepEqual([await city, await after, did.length, q.pending()], ['city done', 'after done', 6, 1]);
+  assert.deepEqual([q.info().built, q.info().order, q.info().jobs.map(([name]) => name)], [0, [], ['the whole city', 'after it']]);
+  const broken = q.job('broken', (function* () { yield; throw Error('no'); })());
+  broken.catch(() => {});
+  for (let i = 0; i < 3; i++) await frame(false);
+  await assert.rejects(broken, /no/);
+  assert.equal(q.info().failed, 0, 'who asked for the job has its error');
+  // (?buildSteps=0: in one go, for measurements)
+  t.after(() => { delete phase.whole; });
+  phase.whole = true;
+  did.length = 0;
+  q.job('whole', work('whole', 7));
+  await frame(false);
+  assert.equal(did.length, 7);
+  delete phase.whole;
+  for (let i = 0; i < 6 && q.pending(); i++) await frame(true);
+  assert.equal(did.at(-1), 'far');
 });
 
 test('a linking shader program is asked about within a small time a frame, and not at every draw', async () => {

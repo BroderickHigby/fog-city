@@ -8,6 +8,10 @@
 //             spawn's landmark (the Ferry Building at the Ferry start) comes first, not last
 //   early     key patterns: such a file near the camera (the spawn's landmark) is fetched before the menu is
 //             playable, with priority low, and nothing waits for it (index.js EARLY_M)
+//   first     key patterns: what stands along every street near by; it goes before all other held files, and the loading
+//             picture waits for it (./near-first.mjs)
+//   standIn   key patterns: files that something of the same shape stands in for until they come, so the picture does
+//             not wait for them although they are used right here
 //   soon      pattern -> metres: files with no one place (the street fleet's near and middle tiers) that
 //             are fetched as if they stood this far from the viewer
 import { EV_BASES } from '../fleet-tiers.mjs';

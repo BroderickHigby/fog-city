@@ -155,7 +155,8 @@ import { createStreetLife } from './street-life/index.js';
 import { createFarCity } from './far-city/index.js';
 
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
-import { deferStartAssets } from './load-time/index.js';
+import { deferStartAssets, nearStreetIn } from './load-time/index.js';
+import { FIRST_M } from './load-time/near-first.mjs';
 export { CITY_ASSET_ROOT };
 const WORLD = 'sf';
 const TILE_DIR = `tiles/${WORLD}/`;
@@ -166,7 +167,7 @@ export const TILE_RADIUS_M = 700;
 /** Tiles this close to the spawn load before createCity resolves. */
 const STARTUP_RADIUS_M = 320;
 /** A start waits for the full tiles this close and the far cells within FAR_READY_M (settledNear). */
-export const READY_RADIUS_M = 450;
+export const READY_RADIUS_M = FIRST_M;
 export const FAR_READY_M = 1500;
 const LATER_LANDMARKS_WAIT_MS = 20000;
 const TILE_HYSTERESIS_M = 180;
@@ -769,7 +770,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     settledNear() {
       this.settled(); // (keeps the load marks)
       const near = nearNow();
-      if (near && !marked.near) { marked.near = true; markLoad('near-in'); }
+      if (near && !marked.near) { marked.near = true; markLoad('near-in'); nearStreetIn(); }
       return near;
     },
     /** Loading and budget counters, for overlays and tests. */

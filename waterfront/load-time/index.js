@@ -12,7 +12,8 @@
 //   near    held until the viewer comes within its radius of a place it is used (district loading:
 //           a Marina house is fetched when the camera nears the Marina, from the street or the air).
 // On a slow start, a few "start" files that the first frame does not wait for are also kept until
-// the menu is playable, and then go before all the others (./after-frame.mjs).
+// the menu is playable, and then go before all the others (./after-frame.mjs). So do, on every start, the
+// files of the near street (./near-first.mjs): the loading picture waits for those, and for no others.
 // policy.json is made by scripts/qa/waterfront/load-policy.mjs from a run that tags every loaded
 // model and texture with its URL and reads where the scene uses it. A request the policy does not
 // name is "ready". If the start sequence waits on a held file (nothing moves and the page is idle for 60 s before the
@@ -37,6 +38,7 @@ import { paceDelivery } from '../air-perf/deliveries.js';
 import { openingRigFiles } from './opening-rigs.mjs';
 import { countBody, loadSignals } from './signals.mjs';
 import { afterFrame, createLaterHold } from './after-frame.mjs';
+import { createNearFirst } from './near-first.mjs';
 import { FAST_LINE_BYTES_PER_S, lineRate } from './line-rate.mjs';
 import { cityLoadMs } from '../menu-starts/online.js';
 import { shareFetch, shareLoad } from './shared-fetch.mjs';
@@ -143,6 +145,9 @@ const later = createLaterHold({
     return now - Math.max(lastMove, packAt, loadSignals.streamedAt());
   },
 });
+const street = createNearFirst({ policy: POLICY, rules, base: typeof location === 'undefined' ? undefined : location.href, viewer: () => viewer?.() });
+/** The near city is in (city.js settledNear): the files that waited for it go. */
+export const nearStreetIn = () => street.finish();
 /** A foreground rig from the opening pose or a policy "early" file near the camera. */
 function early(url) {
   // The full Ferry Building and skinned walkers share bandwidth with the last
@@ -159,30 +164,34 @@ function becomePlayable() {
   playable = true;
   if (tracked) setWarmTarget(tracked);
   // What a slow start kept back goes first, with the line to itself: the driver's seat is empty until then.
+  // The near street's own files go with it, everything else once the near street is in.
   later.open(pump);
+  street.begin(pump);
 }
 
 function pump() {
-  if (!playable || later.alone()) return;
-  const v = viewer?.();
-  const ready = held.filter((h) => h.kind === 'ready' || (h.kind === 'near' && inReach(h.place, v)));
+  if (!playable) return;
+  const v = viewer?.(), all = street.open && !later.alone();
+  const ready = held.filter((h) => (all || street.is(h.url)) && (h.kind === 'ready' || (h.kind === 'near' && inReach(h.place, v))));
   if (!ready.length) return;
   ready.sort((a, b) => distanceTo(a.place, v) - distanceTo(b.place, v));
   for (const h of ready) {
     held.splice(held.indexOf(h), 1);
-    h.release(distanceTo(h.place, v) <= NEAR_FIRST_M);
+    const first = street.is(h.url);
+    h.release(first || distanceTo(h.place, v) <= NEAR_FIRST_M, first);
   }
 }
 
 function waitTurn(url, kind) {
   return new Promise((release) => {
     log.held++;
-    held.push({ url, kind, place: placesFor(assetKey(url)), release: (near) => { log.released++; release({ near }); } });
+    // (`near`: it is used near the viewer; `first`: it belongs to the near street, near-first.mjs)
+    held.push({ url, kind, place: placesFor(assetKey(url)), release: (near, first) => { log.released++; release({ near, first }); } });
     pump();
   });
 }
 
-/** `near`: a held file let through for a place near the viewer (a start waits for those: stats().inflightNear). */
+/** `near`: a held file let through for a place near the viewer (stats().inflightNear). */
 function track(promise, near = false) {
   inflight++; lastMove = performance.now(); log.started++;
   if (near) inflightNear++;
@@ -221,13 +230,14 @@ if (ON || LEARN) {
     if (kind === 'start') {
       if (!playable && afterFrame(assetKey(url)) && slowStart()) {
         log.later++;
-        return later.wait().then((first) => (first ? whole(go({ near: true })).finally(later.arrived) : go({ near: true })));
+        return later.wait().then((first) => (first ? street.track(whole(go({ near: true }))).finally(later.arrived) : go({ near: true })));
       }
       return go();
     }
     if (!playable && kind === 'ready' && early(url)) { log.early++; return go({ near: false }); }
     // Held files, and after the menu is playable any held kind, go through the queue: nearest first.
-    return waitTurn(url, kind).then(go);
+    // (a file of the near street counts until all of it is here: stats().firstLeft)
+    return waitTurn(url, kind).then((turn) => (turn.first ? street.track(whole(go(turn))) : go(turn)));
   };
   // Several parts of the game ask for the same crowd body at once: one download each (shared-fetch.mjs).
   if (ON && !params.has('noShare')) window.fetch = shareFetch(window.fetch);
@@ -252,6 +262,7 @@ if (ON || LEARN) {
       let settle;
       const p = new Promise((r) => { settle = r; });
       track(p, turn?.near === true);
+      if (turn?.first) street.track(p);
       const loaded = (img) => { settle(); onLoad?.(img); };
       const plain = () => imageLoad.call(this, url, loaded, onProgress, (e) => { settle(); onError?.(e); });
       if (!globalThis.__fcBlobImages || typeof full !== 'string' || /^(data|blob):/.test(full)) return plain();
@@ -393,7 +404,7 @@ if (typeof window !== 'undefined') {
     pending: () => held.length + inflight,
     held: () => held.map((h) => ({ key: assetKey(h.url), kind: h.kind })),
     stalled: () => [...stalled],
-    stats: () => ({ ...log, held: held.length, laterHeld: later.held(), inflight, inflightNear, playable }),
+    stats: () => ({ ...log, held: held.length, laterHeld: later.held(), inflight, inflightNear, firstLeft: street.flying, nearFirst: !street.open, playable }),
     learn: () => (tracked ? learn(tracked.scene) : null),
     // diagnosis: what the camera sees at a screen point (-1..1): object names and materials, nearest first
     pick: (nx, ny) => {

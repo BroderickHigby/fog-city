@@ -818,7 +818,7 @@ body:has(#race-status:not([hidden])) #sticky-toast small { font-size: 10px; }
 }
 /* The opening menu stays anchored over the city and scrolls within short viewports. */
 #loading-view { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
-body:not(.city-shown) #world canvas { visibility: hidden; }
+html:not(.loading-photo-again) body:not(.city-shown) #world canvas { visibility: hidden; }
 /* The loading photo (menu-starts/loading-photo.mjs): the start's picture alone with a thin bar at the bottom, in front of
    everything, until the game behind it is ready to be seen. Then it fades (.loading-photo-out, FADE_MS there). It comes back
    (.loading-photo-again) while the game puts the player in another part of the city. */
