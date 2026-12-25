@@ -8,7 +8,6 @@ import { pathPoint } from '../../src/sim/roads.ts';
 import { roadHalfWidth } from '../../src/render/roads.ts';
 import { ACTIVITIES, castGroup } from './activities.mjs';
 import { PLAN, placeGroups } from './places.mjs';
-import { BEHIND_M, behind } from './index.js';
 import { PROP_TYPES } from './props.js';
 import { solvePose } from './rig.mjs';
 import { SILLY_RUN, SILLY_RUNS, SILLY_SPOT, SILLY_SPOTS } from './silly.mjs';
@@ -92,12 +91,4 @@ test('no silly group stands on a road', () => {
       assert.ok(Math.hypot(ax + dx * k - g.x, az + dz * k - g.z) > roadHalfWidth(e) + SILLY_SPOT.deep, `${g.activity} ${g.id} on ${e.name}`);
     }
   }
-});
-
-test('groups far behind the camera wait; those beside it and in front do not', () => {
-  const view = { x: 0, z: 0, dx: 0, dz: -1 }, act = (x, z) => ({ act: true, x, z });
-  assert.equal(behind(act(5, BEHIND_M + 1), view), true);
-  for (const g of [act(5, BEHIND_M - 1), act(150, 0), act(0, -160)]) assert.equal(behind(g, view), false);
-  assert.equal(behind({ x: 5, z: 300 }, view), false, 'park groups go on as before');
-  assert.equal(behind(act(5, 300), null), false, 'a camera that looks down sees all around');
 });

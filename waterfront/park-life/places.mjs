@@ -156,7 +156,7 @@ export const PLAN = [
   // Small groups on the sidewalks of the main streets all over the city (town-acts.mjs; not on phones)
   ...townActs.map(({ activity, x, z, heading }) => ({ venue: 'street', activity, at: [x, z], heading, fixed: true, route: true, act: true, town: true, liveM: 150 })),
   // People who fool around, all over the city and along the drive (silly.mjs; not on phones)
-  ...sillyActs.map(([kind, x, z, heading]) => ({ venue: 'street', activity: [...SILLY_RUNS, ...SILLY_SPOTS][kind], at: [x, z], heading, fixed: true, route: true, act: true, town: true, silly: true, liveM: 170 })),
+  ...sillyActs.map(([kind, x, z, heading]) => ({ venue: 'street', activity: [...SILLY_RUNS, ...SILLY_SPOTS][kind], at: [x, z], heading, fixed: true, route: true, act: true, town: true, silly: true, liveM: 140 })),
 ];
 
 export const CONCOURSE = toLocal(37.7706, -122.4676);
