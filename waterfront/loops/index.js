@@ -20,6 +20,7 @@
 //   missions/        the missions of the city (a getaway, a runaway robotaxi, ...) and the one way all of them start, run and end
 //   street-events/   things that happen in the street right ahead of the player, one every 30 to 60 seconds: seen, not read
 //   wild/            big wild surprises in one place each (the T. rex of the bison paddock)
+//   silly/           small silly things on every street: gnomes, balloons, hot air balloons, the Sasquatch in other woods
 //   hud-notes/       the one queue all of them speak through
 //
 // Each module: attachX(ctx) returns { frame?(f), info?(), summary?(), sections?, padCard?({ a, b, x }) } or null.
@@ -115,6 +116,7 @@ import { attachMixer } from '../mixer/index.js';
 import { attachMissions } from '../missions/index.js';
 import { attachStreetEvents } from '../street-events/index.js';
 import { attachWild } from '../wild/index.js';
+import { attachSilly } from '../silly/index.js';
 
 const MODULES = Object.freeze([
   ['career', attachCareer], ['gigs', attachGigs], ['flow', attachFlow], ['streets', attachStreets], ['relics', attachRelics],
@@ -130,7 +132,7 @@ const MODULES = Object.freeze([
   // (the missions: before the street's own events, which stop for one)
   ['missions', attachMissions],
   // (the T. rex and its like: they live in the city and are loaded when the player is near)
-  ['wild', attachWild],
+  ['wild', attachWild], ['silly', attachSilly],
   // (what happens in the street right ahead: last, so that it sees what the others say this frame. Only with `?events=on`, or
   // one kind by its name, until all of them have been played in the whole game)
   ['street', (ctx) => (ctx.params?.get?.('events') ? attachStreetEvents(ctx) : null)],
