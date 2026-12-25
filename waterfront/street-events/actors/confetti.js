@@ -35,7 +35,5 @@ export function createConfetti(pool, { rand = Math.random } = {}) {
       }
       if (!live) this.clear();
     },
-    /** All of it gone at once (a race begins). */
-    clear() { block?.free(); block = null; bits.length = 0; next = 0; },
   };
 }

@@ -202,7 +202,7 @@ export function attachLoops(main) {
   attachNotes({
     // (one thing at a time: a note waits while somebody talks, while a card has the player's hands, and while the race or a
     // rider says how it went)
-    busy: () => state.hold || state.calm || document.body.classList.contains('album-photo') || Boolean(document.getElementById('sticky-finish-note')) || Boolean(document.getElementById('lively-rating')?.classList.contains('on')) || hud.notesCovered(),
+    busy: () => state.hold || state.calm || document.body.classList.contains('album-photo') || document.body.classList.contains('finish-show') || Boolean(document.getElementById('sticky-finish-note')) || Boolean(document.getElementById('lively-rating')?.classList.contains('on')) || hud.notesCovered(),
     covered: hud.notesCovered,
     place: (layer) => { layer.dataset.hold = 'keep'; hud.slot('left', layer, { order: 100 }); },
   });

@@ -249,9 +249,8 @@ export function attachSticky(ctx) {
     run = booked || second ? raceDone(run, { place, of, seconds, cents: (r.reward ?? 0) + (r.purse ?? 0) }, runT, second ? 'mission' : 'fare') : runOff(run);
     const line = r.reward ? placeText + ' · ' + runClock(seconds)
       : runClock(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
-    const freeDrive = 'Keep driving';
     const note = showFinishNote(r.reward ? 'You earned $1,000' : placeText, line,
-      booked ? 'Brake · Marina Blvd pickup' : second ? 'Next: a getaway' : freeDrive);
+      booked ? 'Brake · Marina Blvd pickup' : second ? 'Next: a getaway' : '', '');
     let rows = [];
     try {
       rows = await board.submit({ course: OPENING_RECORD.id, name, seconds, place });
@@ -268,8 +267,8 @@ export function attachSticky(ctx) {
   let finishNote = null, finishNoteTimer = 0;
   function showFinishNote(title, line, instruction, kicker = OPENING_COURSE.name, ms = FINISH_NOTE_MS) {
     finishNote?.remove(); clearTimeout(finishNoteTimer);
-    finishNote = el('div', { id: 'sticky-finish-note', role: 'status' }, el('small', { textContent: kicker }), el('b', { textContent: title }), el('span', { textContent: line }),
-      el('i', { textContent: instruction }));
+    finishNote = el('div', { id: 'sticky-finish-note', role: 'status' }, el('small', { textContent: kicker, hidden: !kicker }), el('b', { textContent: title }), el('span', { textContent: line }),
+      el('i', { textContent: instruction, hidden: !instruction }));
     messages.prepend(finishNote);
     finishNoteTimer = setTimeout(() => { finishNote?.remove(); finishNote = null; }, ms);
     return finishNote;

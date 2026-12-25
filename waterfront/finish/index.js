@@ -12,9 +12,9 @@ const CSS = `
 #finish-show b{position:absolute;left:0;right:0;top:20%;font:900 clamp(96px,20vh,190px)/1 system-ui,-apple-system,sans-serif;letter-spacing:-.04em;color:var(--c);text-shadow:0 6px 0 rgba(0,0,0,.35),0 0 44px color-mix(in srgb,var(--c) 55%,transparent)}
 #finish-show b sup{font-size:.42em;letter-spacing:0;margin-left:.04em;vertical-align:.9em;line-height:0}
 #finish-show span{position:absolute;left:0;right:0;top:calc(20% + clamp(100px,21vh,200px));font:800 clamp(26px,5vh,44px)/1.1 system-ui,-apple-system,sans-serif;color:#fff;text-shadow:0 3px 12px rgba(0,0,0,.7);font-variant-numeric:tabular-nums}
-#finish-show i{position:absolute;left:0;top:0;width:11px;height:16px;border-radius:2px;will-change:transform}
+#finish-show i{position:absolute;left:0;top:0;width:clamp(11px,1.1vw,20px);aspect-ratio:2/3;border-radius:2px;will-change:transform}
 /* (one voice at a time: the race's own line and the notice wait until the place has gone) */
-body.finish-show :is(#race-count.banner,#sticky-finish-note,#sticky-toast,#race-caption){visibility:hidden}
+body.finish-show :is(#race-count.banner,#sticky-finish-note,#sticky-toast,#race-caption,#gigs-tracker,#hud-notes,#act-prompt){visibility:hidden}
 @media (max-height:480px){#finish-show b{top:12%;font-size:92px}#finish-show span{top:calc(12% + 96px)}}
 `;
 

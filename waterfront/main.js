@@ -20,7 +20,7 @@ import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wa
 import { earlyGrid, earlySound, gridAudio } from './menu-starts/grid.js';
 import { bindStartMenu, fillControlGuide, gunControlsAvailable, keepControlGuide } from './start-menu.js';
 import { EASE_S, easeOff } from './finish/look.mjs';
-import { inHand, padNames, withKey } from './key-names.mjs';
+import { deviceInHand, inHand, padNames, withKey } from './key-names.mjs';
 import { stepPickup } from './pickup-left.mjs';
 import { createDistrictName } from './district-name/index.js';
 import { makeMarinaFare } from './marina-fare.mjs';
@@ -3196,6 +3196,7 @@ async function start() {
       lastHud = seconds;
     } else if (mode !== 'intro' && mode !== 'flight' && seconds - lastHud > 0.1) {
       if (!$('options').hidden) updateStreetView();
+      document.body.classList.toggle('pad-in-hand', deviceInHand() === 'pad');
       const canHail = mode === 'driver' && !race.locked() && !dailyOn() && canRequestRider();
       if (!canHail) promenade?.clearHail();
       nearbyHail = canHail ? promenade?.streetHail(car, canLoad) : null;
