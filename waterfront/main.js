@@ -70,6 +70,7 @@ import { attachRampTrucks } from './stunts/trucks.js';
 import {drawPlaza} from './city-surfaces/plaza.js';
 import {drawBridgeGates} from './city-surfaces/bridge-gates.js';
 import { createCameraInput } from './camera-input.js';
+import { createRightStick } from './right-stick.mjs';
 import { createUnusedWindow } from './air-perf/unused-window.mjs';
 import { addLagoonWalk } from './fishermans-wharf/lagoon-walk.js';
 import { createOnFoot } from './on-foot.js';
@@ -958,9 +959,11 @@ async function start() {
     intervals = [],
     recentP95 = 0,
     recentFps = 0;
+  const rightStick = createRightStick(); // (which way it looks, for every camera and the guns)
   const cameraInput = createCameraInput(
     renderer.domElement,
     () => mode !== 'intro' && mode !== 'flight' && !gunplay?.armed,
+    rightStick,
   );
   cameraInput.aim = () => gunplay?.look() ?? null;
   // QA ride (waterfront/qa-ride): rides every street in fly mode for building checks and voice notes.
@@ -1757,6 +1760,7 @@ async function start() {
   const menuPadHeld = new Map();
   let menuPadLatched = false;
   function menuPad(pad) {
+    rightStick.here(Boolean(pad)); // (its setting is in this menu)
     if (!pad) return false;
     const edge = (i) => { const p = !!pad.buttons[i]?.pressed, was = menuPadHeld.get(i); menuPadHeld.set(i, p); return p && !was; };
     const start = edge(9), up = edge(12), down = edge(13), left = edge(14), right = edge(15), a = edge(0), b = edge(1);
@@ -1960,7 +1964,7 @@ async function start() {
     player: () => (walking.player || riding?.tram ? null : { car }), seed: 1,
     people: peopleBy,
     sound: () => (audioContext ? { ctx: audioContext, bus, audible: () => !muted } : null) });
-  if (crowdRobots && promenade) gunplay = createGunplay({ scene, camera, renderer, canvas: renderer.domElement, hud: $('hud'), crowd: crowdRobots, storage: store,
+  if (crowdRobots && promenade) gunplay = createGunplay({ scene, camera, renderer, canvas: renderer.domElement, hud: $('hud'), crowd: crowdRobots, storage: store, stick: rightStick,
     // (not in a race, its grid or its countdown, on a streetcar, in the water or while the menu's own runs hold the car)
     allowed: () => mode === 'driver' && !race.locked() && !race.racing() && !multiplayer?.racing() && !riding?.tram && waterCrash.info().phase === 'driving' && !document.body.classList.contains('pg-live'),
     playing: () => $('options').hidden && !document.hidden, busy: () => doorBusy() || Boolean(doorWalk) || Boolean(staged) || rideLoading,
@@ -2723,7 +2727,7 @@ async function start() {
       camera.lookAt(p.x, filmCam.lookY, p.z);
     } else if (walking.player) {
       const player = walking.shown ?? walking.player; // (as drawn: between two ticks)
-      const look = cameraInput.sample(dt,currentPad());
+      const look = cameraInput.sample(dt, currentPad(), walking.visible && !eyeLevel);
       if (walking.visible && !eyeLevel) footChase(player,dt,false,.25,look);
       else {
         camera.position.set(player.x,player.y+1.7,player.z);

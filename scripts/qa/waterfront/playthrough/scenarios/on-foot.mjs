@@ -16,9 +16,9 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const foot = (v) => v.extra?.foot ?? {};
 
 /** Boot at a start and press Drive. */
-export async function open(s, start) {
+export async function open(s, start, query = {}) {
   return s.step('Open the game and press Drive', async () => {
-    const v = await s.boot({ view: start });
+    const v = await s.boot({ view: start, ...query });
     if (v.mode === 'intro') await s.click('#drive');
     const d = await s.until('the drive to start', (v) => v.mode === 'driver', { sim: 10, wall: 60 });
     await s.goal({ kind: 'brake' });

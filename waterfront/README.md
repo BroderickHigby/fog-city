@@ -22,7 +22,7 @@ Open the [standalone waterfront](http://localhost:8080/). Its public assets are 
 | A, D / ←, → | Steer |
 | Space | Apply the handbrake for a deliberate drift |
 | J / touch Jump / standard gamepad Y | Jump while grounded |
-| Drag the view / right stick | Look around, then release to recenter |
+| Drag the view / right stick | Look around, then release to recenter. The stick looks where it is pushed, with and without a gun; **Menu → Settings → Right stick** (there with a controller) swaps the sides or the heights. |
 | Hold Q / click the left stick | Look behind the cab |
 | H / bottom gamepad face button | Sound the cab horn |
 | C | Cycle through chase, bonnet and cabin views in the cab. On foot, switch between follow and first-person views. Both first-person views hide floating challenge markers. |

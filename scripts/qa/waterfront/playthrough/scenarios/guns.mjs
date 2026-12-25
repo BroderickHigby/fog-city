@@ -40,7 +40,7 @@ export function mouseMoves(at, size, { turn, tilt }) {
 export const gunLook = (s) => s.eval(() => {
   const w = window.__waterfront, i = w.info(), g = w.guns?.info?.() ?? null, me = i.onFoot ?? i.car, shown = (id) => { const e = document.getElementById(id); return e && !e.hidden && e.getClientRects().length ? e.textContent.replace(/\s+/g, ' ').trim() : null; };
   const live = (w.guns?.robots?.() ?? []).filter((r) => r.phase !== 'down' && r.morph > .6).map((r) => ({ id: r.id, x: r.x, y: r.y, z: r.z, metres: +Math.hypot(r.x - me.x, r.z - me.z).toFixed(1) })).sort((a, b) => a.metres - b.metres);
-  return { t: +(i.simTick / 60).toFixed(2), eye: i.camera, onFoot: Boolean(i.onFoot), y: i.onFoot?.y ?? i.car.y, speed: +i.car.speed.toFixed(2), cents: i.earnings.cents, race: i.race.phase,
+  return { t: +(i.simTick / 60).toFixed(2), eye: i.camera, onFoot: Boolean(i.onFoot), y: i.onFoot?.y ?? i.car.y, speed: +i.car.speed.toFixed(2), car: { x: i.car.x, z: i.car.z }, cents: i.earnings.cents, race: i.race.phase,
     gun: g?.gun ?? null, there: Boolean(g), offered: Boolean(g?.offered), low: Boolean(g?.low), aim: g ? { yaw: g.aim.yaw, pitch: g.aim.pitch } : null, robots: g?.robots ?? 0, broken: g?.broken ?? 0, health: g?.health ?? null, best: g?.best ?? 0,
     shots: g?.shots ?? 0, hits: g?.hits ?? 0, tracers: g?.effects?.tracers ?? 0, burning: g?.effects?.burning ?? 0, target: g?.target ?? null, nearest: live[0] ?? null, near: live.slice(0, 12), ready: live.length,
     hint: shown('gun-hint'), box: document.querySelector('#gun-box:not([hidden]) kbd.on')?.dataset.gun ?? null, over: shown('gun-over') };
@@ -209,7 +209,10 @@ const play = (id, title, hands, page) => ({
       await s.picture('on-foot');
       const b = v ?? await gunLook(s), detail = { broken: [a.broken, b.broken], shots: b.shots - a.shots, hits: b.hits - a.hits, health: b.health, seconds: +(b.t - a.t).toFixed(1), nearest: b.nearest };
       if (!v?.gun) throw new StepFailed(v ? 'The robots won before three were beaten' : 'Three robots were not beaten in 120 s', { ...detail, over: b.over });
-      return { ...detail, after: await calm() };
+      // (the trigger that shoots on foot is the gas in the car: the car that waits must not take it)
+      const moved = +Math.hypot(b.car.x - a.car.x, b.car.z - a.car.z).toFixed(2);
+      if (moved > .5) throw new StepFailed(`The empty car moved ${moved} m while the player shot`, detail);
+      return { ...detail, carMoved: moved, after: await calm() };
     });
 
     await s.step('Without a shot the robots win: the card, the best, and everyone a person again', async () => {
@@ -227,11 +230,13 @@ const play = (id, title, hands, page) => ({
       let v = await gunLook(s);
       if (v.cents !== start.cents) throw new StepFailed(`The cash went from ${start.cents} to ${v.cents} cents`, v);
       if (v.onFoot) { await hand.door(); await s.until('the player back in the car', (v) => !v.onFoot && v.mode === 'driver', { sim: 30 }); await s.pass(1.5); }
+      const shots = (await gunLook(s)).shots;
       await hand.gas(true);
       const fast = await wait(s, (v) => v.speed * MPH > 12, 8);
       await hand.gas(false); await hand.rest();
       v = await gunLook(s);
       if (!fast) throw new StepFailed(`The gas for 8 s gives ${(v.speed * MPH).toFixed(1)} mph`, v);
+      if (v.gun || v.shots !== shots) throw new StepFailed(`The gas pulled a gun ("${v.gun}") or fired it (${v.shots - shots} shots)`, v);
       return { mph: Math.round(fast.speed * MPH), foot: foot.ok };
     });
   },

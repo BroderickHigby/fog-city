@@ -270,8 +270,8 @@ const cars = {
       await s.pass(1);
       const later = await scuffs(s);
       if (later.length < made.length || made.some((m, k) => later[k].w < m.w)) throw new StepFailed('The scratches went away while the car drove on', { made, later });
-      await s.eval(() => document.getElementById('restart').click());
       await s.quiet('moved', 5);
+      await s.eval(() => document.getElementById('restart').click());
       await s.pass(2);
       const repaired = await scuffs(s);
       if (repaired.length) throw new StepFailed('After "Restart drive" the scratches are still there', { repaired });

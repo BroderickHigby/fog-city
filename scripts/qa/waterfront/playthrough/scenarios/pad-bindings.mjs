@@ -6,21 +6,23 @@ import { StepFailed } from '../session.mjs';
 import { INPUTS, dropFare, look, mark } from './menus.mjs';
 import { MPH, measure } from './car-numbers.mjs';
 import { gunButtons } from './guns.mjs';
+import { facing, push, turn } from './right-stick.mjs';
 
 const BUTTON = Object.freeze({ A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, View: 8, Start: 9, L3: 10, R3: 11, 'D-pad ↑': 12, 'D-pad ↓': 13, 'D-pad ←': 14, 'D-pad →': 15 });
-/** What a row of the help screen tells the hand: the buttons by their number ('LB / R3' is [4, 11]), 'stick', or null for words that name nothing. */
+/** What a row of the help screen tells the hand: the buttons by their number ('LB / R3' is [4, 11]), 'stick', 'right stick', or null for words that name nothing. */
 export function handOf(words) {
   if (words === 'Left stick') return 'stick';
+  if (words === 'Right stick') return 'right stick';
   if (words === 'D-pad') return [BUTTON['D-pad ↓'], BUTTON['D-pad ↑']];
-  // ('RT on foot / LB in the car' names two buttons, 'D-pad ← / →' two sides of one)
-  const list = words.split('/').map((w) => w.trim().replace(/ (on foot|in the car)$/, '')).map((w) => BUTTON[w] ?? BUTTON['D-pad ' + w]);
+  // ('RT on foot / LB in the car' names two buttons, 'D-pad ← / →' two sides of one, 'Hold L3' one that stays down)
+  const list = words.split('/').map((w) => w.trim().replace(/^Hold /, '').replace(/ (on foot|in the car)$/, '')).map((w) => BUTTON[w] ?? BUTTON['D-pad ' + w]);
   return list.length && list.every(Number.isInteger) ? list : null;
 }
 
 /** The rows that this robot presses: in the street, in a race (the help screen changes with the race's own driving), and in the menu. */
 export const KNOWN = Object.freeze({
-  street: ['Steer', 'Gas', 'Brake, then reverse', 'Brake', 'Boost', 'Sound horn', 'Get out', 'Find a fare', 'Return to route', 'Start a race', 'Fire a rocket in a race', 'Jump on foot', 'Pull a gun', 'Shoot', 'Change guns'],
-  race: ['Steer', 'Gas', 'Brake, then reverse', 'Drift', 'Boost', 'Sound horn', 'Get out', 'Find a fare', 'Return to route', 'Start a race', 'Fire a rocket in a race', 'Jump on foot', 'Pull a gun', 'Shoot', 'Change guns'],
+  street: ['Steer', 'Gas', 'Brake, then reverse', 'Brake', 'Boost', 'Sound horn', 'Get out', 'Find a fare', 'Return to route', 'Start a race', 'Fire a rocket in a race', 'Jump on foot', 'Look around', 'Look back', 'Pull a gun', 'Shoot', 'Change guns'],
+  race: ['Steer', 'Gas', 'Brake, then reverse', 'Drift', 'Boost', 'Sound horn', 'Get out', 'Find a fare', 'Return to route', 'Start a race', 'Fire a rocket in a race', 'Jump on foot', 'Look around', 'Look back', 'Pull a gun', 'Shoot', 'Change guns'],
   menu: ['Open menu', 'Move focus', 'Choose', 'Close'],
 });
 /** What is wrong between the rows of a screen and the rows that the robot knows; '' when nothing is. */
@@ -132,7 +134,7 @@ export const scenario = {
   id: 'pad-bindings',
   title: 'Every button of a controller that the help screen names, once, with no key and no touch',
   query: { view: 'marina' },
-  page: [new URL('../straight.page.js', import.meta.url), new URL('../pad.page.js', import.meta.url)],
+  page: ['straight', 'pad', 'keep'].map((name) => new URL(`../${name}.page.js`, import.meta.url)),
   task: '#416',
   minutes: 25,
   async run(s) {
@@ -196,6 +198,19 @@ export const scenario = {
       await press(s, close); const f = await look(s);
       if (f.menuOpen) throw new StepFailed(`${menu.get('Close')} left the menu open`, { f });
       return { focus: [a.focus, b.focus, c.focus], sound: [before.mute, d.mute, e.mute] };
+    });
+
+    await s.step(`Look around (${street.get('Look around')}), look back (${street.get('Look back')})`, async () => {
+      if (hand(street, 'Look around') !== 'right stick') throw new StepFailed(`"Look around" names ${street.get('Look around')}, not the right stick`);
+      await s.goal({ kind: 'idle' }); await s.pass(1);
+      const right = await push(s, [1, 0], 2.5), left = await push(s, [-1, 0], 2.5), a = await facing(s);
+      if (right.right < 15 || left.right > -15) throw new StepFailed(`A push to the right turned the view ${right.right} degrees to the right, a push to the left ${left.right}`, { right, left });
+      await s.goal({ kind: 'pad', buttons: { [one(street, 'Look back')]: 1 } }); await s.pass(2);
+      const back = await facing(s);
+      await s.goal({ kind: 'idle' }); await s.pass(3);
+      const again = await facing(s), off = (b) => Math.round(Math.abs(turn(b.bearing, a.bearing)));
+      if (off(back) < 150 || off(again) > 15) throw new StepFailed(`${street.get('Look back')} turned the view by ${off(back)} degrees, and it stood ${off(again)} degrees off after the button was up`);
+      return { right: right.right, left: left.right, back: off(back), again: off(again) };
     });
 
     const raced = await s.step(`Start a race (${street.get('Start a race')}): the list of races, then the race`, async () => {

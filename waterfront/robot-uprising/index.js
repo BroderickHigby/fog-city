@@ -36,7 +36,7 @@ export function createGunplay(o) {
   const did = (k) => { try { return Boolean(o.storage?.getItem(k)); } catch { return false; } }, learned = { [RAISED]: did(RAISED), [AWAY]: did(AWAY) };
   const learn = (k) => { if (learned[k]) return; learned[k] = true; try { o.storage?.setItem(k, '1'); } catch { /* known for this visit */ } };
   const carries = () => !gun && Boolean(o.walker()) && o.carry() && o.allowed() && !o.busy();
-  const pointer = createAim(canvas, { ready: () => low, armed: () => Boolean(gun), playing: () => o.playing() }), { aim } = pointer;
+  const pointer = createAim(canvas, { ready: () => low, armed: () => Boolean(gun), playing: () => o.playing(), stick: o.stick }), { aim } = pointer;
   // The camera's own move from where it was to the shoulder and back again.
   const blend = { t: 1, of: .3, at: new Vector3(), q: new Quaternion() };
   const dir = new Vector3(), eye = new Vector3(), muzzle = new Vector3(), end = new Vector3(), v = new Vector3(), hand = new Vector3(), aimAt = new Vector3(), side = new Vector3();
