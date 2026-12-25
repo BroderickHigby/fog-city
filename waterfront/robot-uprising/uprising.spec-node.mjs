@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createUprising, rise, lower, calm, carGap, step, targets, hit, taken, TUNE } from './uprising.mjs';
-import { GUNS, createCell, firstHit, pickTarget, arcChain, spreadShot, unit } from './guns.mjs';
+import { GUNS, createCell, firstHit, pickTarget, spreadShot, unit } from './guns.mjs';
 
 const DT = 1 / 60;
 const crowd = (n) => Array.from({ length: n }, (_, i) => ({ id: i, x: 8 + i * 1.5, z: (i % 5) * 3 - 6, y: 0, heading: 0, v: 1, mode: 'walk' }));
@@ -67,9 +67,8 @@ test('a shot hits the first robot in its line and nothing beside it', () => {
   assert.equal(firstHit(robots, o, unit({ x: 0, y: .5, z: -1 }), 90), null, 'over their heads');
   assert.equal(pickTarget(robots, o, unit({ x: .04, y: 0, z: -1 }), { cone: .05 }).robot.id, 2);
   assert.equal(pickTarget(robots, o, { x: 0, y: 0, z: -1 }, { clear: () => false }), null);
-  assert.deepEqual(arcChain([{ x: 0, z: 0 }, { x: 3, z: 0 }, { x: 6, z: 0 }, { x: 30, z: 0 }], { x: -2, z: 0 }, 4, 6.5).length, 4);
   for (let i = 0; i < 20; i++) assert.ok(Math.acos(Math.min(1, -spreadShot(d, .075, i, i / 20).z)) <= .076);
-  assert.deepEqual(GUNS.map((g) => g.key), [1, 2, 3, 4]);
+  assert.deepEqual(GUNS.map((g) => g.key), [3, 2, 1]);
 });
 
 // ---- The owner's list of 2026-12-24 ("they should all be running faster towards the car", "it should look like actual
@@ -154,7 +153,7 @@ test('bolts burn a car less than a person, and each is told so the game can show
 });
 
 test('the ray gun is automatic, and its reload takes under 2 s', () => {
-  const g = GUNS[0]; assert.equal(g.id, 'ray'); assert.equal(g.auto, true); assert.ok(g.every <= .12);
+  const g = GUNS[0]; assert.equal(g.id, 'ray'); assert.equal(g.auto, true); assert.ok(g.every <= .17);
   const m = createCell(g); let shots = 0, longest = 0, gap = 0;
   for (let i = 0; i < 60 * 20; i++) { m.step(DT); gap += DT; if (m.ready() && i % Math.round(g.every * 60) === 0) { m.spend(); shots++; longest = Math.max(longest, gap); gap = 0; } }
   assert.ok(shots > g.cell * 2, 'keeps firing: ' + shots); assert.ok(longest > .8 && longest < 2, 'the reload: ' + longest);

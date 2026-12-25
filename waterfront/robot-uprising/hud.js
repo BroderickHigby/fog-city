@@ -10,7 +10,7 @@ const CSS = `
 #gun-box:not([hidden]) + #gun-hint { margin-top: 5px; }
 #gun-box { padding: 6px 10px 6px 6px; }
 #gun-box .kinds { display: flex; gap: 3px; align-items: center; color: #8d9a9c; } #gun-box .kinds svg { display: block; width: 22px; height: 14px; } #gun-box .kinds svg.on { color: #7fd0ff; }
-#gun-box .guns { display: flex; gap: 4px; } #gun-box .guns kbd.on { background: #ff9a3c; color: #241202; }
+#gun-box .guns { display: flex; gap: 4px; } #gun-box .guns kbd.on { background: #ff9a3c; color: #241202; } #gun-box .guns kbd.on[data-gun=ray] { background: #73dcff; color: #072543; }
 #gun-box .life { width: 78px; height: 7px; border-radius: 4px; background: #ffffff26; overflow: hidden; }
 #gun-box .life b { display: block; height: 100%; width: 100%; transform-origin: 0 50%; background: #6fe08a; } #gun-box .life.low b { background: #ff5747; }
 #gun-box .charge { width: 60px; height: 11px; padding: 2px; border: 1.5px solid #ffffffa6; border-radius: 3px; box-sizing: border-box; position: relative; }
@@ -33,17 +33,17 @@ const CSS = `
 #gun-over small { display: block; font-size: 14px; font-weight: 600; color: #f0c493; letter-spacing: 0; }
 /* (the loops' cards on the left begin under this line) */
 @media (pointer: fine) { body.gun-line #loops-hud .loops-col[data-slot=left] { top: 150px; } body.gun-line #loops-hud.calm .loops-col[data-slot=left] { top: 62px; } }
-body.gun-out :is(#sticky-toast, #act-hint, #race-start-hint, #gigs-tracker) { display: none !important; }
+body.gun-out :is(#sticky-toast, #act-hint, #move-prompt, #act-prompt, #hud-notes .note[data-kind="gig"], #race-start-hint, #gigs-tracker) { display: none !important; }
 body.sticky-run-card #gun-hud { display: none; }
 `;
 /** The three kinds of shot, as they look: short streaks in a row, one large, a fan. */
 const KINDS = ['<path d="M1 7h5M9 7h5M17 7h4"/>', '<path stroke-width="5" d="M4 7h13"/>', '<path d="M2 7h5M10 5l9-3M10 7h10M10 9l9 3"/>'].map((d) => `<svg viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">${d}</svg>`).join('');
 /** One short line, what to do and with what: on the keys, on a controller. */
-const TIPS = { pull: ['Pull a gun', '1', 'Y'], raise: ['Raise your gun', 'Click', 'Y'], away: ['Put it away', '', 'Y'] }; // (away: the number of the gun that is out)
+const TIPS = { pull: ['Pull a gun', '3', 'Y'], raise: ['Raise your gun', 'Click', 'Y'], away: ['Put it away', '', 'Y'] }; // (away: the number of the gun that is out)
 export function createGunHud(hud) {
   const doc = hud.ownerDocument, el = (tag, id, html = '') => Object.assign(doc.createElement(tag), { id, innerHTML: html });
   if (!doc.getElementById('gun-hud-css')) doc.head.append(Object.assign(doc.createElement('style'), { id: 'gun-hud-css', textContent: CSS }));
-  const box = el('div', 'gun-hud', `<div id="gun-box" hidden><span class="guns">${GUNS.map((g) => `<kbd data-gun="${g.id}">${g.key}</kbd>`).join('')}</span><span class="kinds" hidden><kbd>Z</kbd>${KINDS}</span><span class="life" aria-label="Health"><b></b></span><span class="charge" aria-label="Charge"><b></b></span></div><div id="gun-hint"><kbd>1</kbd><span>Pull a gun</span></div>`);
+  const box = el('div', 'gun-hud', `<div id="gun-box" hidden><span class="guns">${[...GUNS].sort((a, b) => a.key - b.key).map((g) => `<kbd data-gun="${g.id}">${g.key}</kbd>`).join('')}</span><span class="kinds" hidden><kbd>Z</kbd>${KINDS}</span><span class="life" aria-label="Health"><b></b></span><span class="charge" aria-label="Charge"><b></b></span></div><div id="gun-hint"><kbd>3</kbd><span>Pull a gun</span></div>`);
   const sight = el('div', 'gun-sight', [0, 90, 180, 270].map((a) => `<i style="--a:${a}deg"></i>`).join('')), hurt = el('div', 'gun-hurt'), alarm = el('div', 'gun-alarm'), over = el('div', 'gun-over');
   const counts = el('div', 'gun-count', '<span><b class="kills">0</b><small>Robots</small></span><span><b class="wave">1</b><small>Wave</small></span>'), big = el('div', 'gun-wave');
   counts.hidden = big.hidden = true; counts.setAttribute('aria-label', 'Robots beaten and wave'); big.setAttribute('role', 'status');

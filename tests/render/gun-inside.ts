@@ -10,18 +10,17 @@ export function gunPoints(guns: any, apart = .012): { p: THREE.Vector3; part: st
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
     toGun.multiplyMatrices(inverse, mesh.matrixWorld);
-    const at = mesh.geometry.getAttribute("position"), index = mesh.geometry.index!;
-    for (let i = 0; i < index.count; i += 3) {
-      v.forEach((x, k) => x.fromBufferAttribute(at, index.getX(i + k)));
+    const at = mesh.geometry.getAttribute("position"), index = mesh.geometry.index;
+    for (let i = 0; i < (index ?? at).count; i += 3) {
+      v.forEach((x, k) => x.fromBufferAttribute(at, index ? index.getX(i + k) : i + k));
       const n = Math.max(1, Math.ceil(Math.max(v[0]!.distanceTo(v[1]!), v[1]!.distanceTo(v[2]!), v[2]!.distanceTo(v[0]!)) / (apart * 1.15)));
       for (let a = 0; a <= n; a++) for (let b = 0; b <= n - a; b++) {
         const p = new THREE.Vector3().addScaledVector(v[0]!, a / n).addScaledVector(v[1]!, b / n).addScaledVector(v[2]!, (n - a - b) / n);
         g.copy(p).applyMatrix4(toGun);
-        const cell = mesh.parent?.name === "cell" || mesh.name === "cell";
-        const key = [cell, ...g.toArray().map((x) => Math.round(x / apart))].join();
+        const key = [...g.toArray().map((x) => Math.round(x / apart))].join();
         if (seen.has(key)) continue;
         seen.add(key);
-        const part = cell ? "cell" : g.y < .03 && g.z > -.045 && g.z < .06 ? "grip" : g.y < .03 && g.z < -.29 && g.z > -.4 ? "fore grip" : g.z > .06 ? "stock" : "body";
+        const part = g.y < .03 && g.z > -.045 && g.z < .06 ? "grip" : g.y < .03 && g.z < -.16 && g.z > -.245 ? "fore grip" : g.z > .06 ? "stock" : "body";
         out.push({ p, part, mesh });
       }
     }
@@ -70,7 +69,11 @@ export function gunInside(guns: any, root: THREE.Object3D, points: ReturnType<ty
   guns.group.updateMatrixWorld(true);
   const { t, bones } = skinOf(root), world = points.map(({ p, mesh }) => p.clone().applyMatrix4(mesh.matrixWorld));
   const found = new Map<string, number>(), T = new THREE.Triangle(), near = new THREE.Vector3();
+  // (most of the gun is out in front of all of him)
+  const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < t.length; i++) { const k = i % 3; low[k] = Math.min(low[k]!, t[i]!); high[k] = Math.max(high[k]!, t[i]!); }
   world.forEach((w, n) => {
+    if (w.toArray().some((x, k) => x < low[k]! || x > high[k]!)) return;
     // (how often the skin winds round the point: 1 inside, 0 outside, also where a sleeve or a collar is open)
     let turns = 0, best = Infinity, bone = "";
     for (let i = 0, k = 0; i < t.length; i += 9, k++) {

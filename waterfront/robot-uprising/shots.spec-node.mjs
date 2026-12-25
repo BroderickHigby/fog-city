@@ -40,21 +40,17 @@ test('a robot that is hit is on fire: more with each hit, all of it before it br
   assert.equal(r.fire, 0, 'no person ever burns');
 });
 
-test('three kinds of shot, and none is a steady beam: clear air between two, as long as the shot itself or longer', () => {
+test('three kinds of shot, and none is a steady beam: a round is gone for as long as it flew before the next one leaves', () => {
   assert.deepEqual(RAY.shots.map((x) => x.kind), ['rapid', 'heavy', 'spread']);
-  for (const s of RAY.shots) {
-    const { long, wide, speed } = s.look, pause = s.every + (s.charge ?? 0), apart = pause * speed;
-    assert.ok(apart >= 2 * long, `${s.kind}: ${long} m long, one each ${apart.toFixed(1)} m`);
-    assert.ok(long / (2 * wide) >= 4, `${s.kind}: stretched, no ball`);
-    assert.ok(speed >= 60 && speed <= 200, 'fast, and still seen');
-  }
+  for (const s of RAY.shots) assert.ok(s.every + (s.charge ?? 0) >= 2 * s.look.flight, `${s.kind}: ${s.look.flight} s in the air`);
 });
 
 test('the three do different things', () => {
   const [rapid, heavy, spread] = RAY.shots;
-  assert.ok(rapid.auto && 1 / rapid.every >= 10, 'automatic: ' + 1 / rapid.every);
-  assert.ok(heavy.damage >= TUNE.hp, 'one is enough'); assert.ok(heavy.charge >= .4 && heavy.look.wide >= 2 * rapid.look.wide && heavy.look.long > rapid.look.long);
-  assert.ok(spread.pellets >= 6 && spread.range < rapid.range / 2 && spread.look.long < rapid.look.long);
+  assert.ok(rapid.auto && rapid.every <= .17, 'automatic: ' + 1 / rapid.every);
+  assert.equal(Math.ceil(TUNE.hp / rapid.damage), 6, 'the sixth round breaks a robot');
+  assert.ok(heavy.damage >= TUNE.hp, 'one is enough'); assert.ok(heavy.charge >= .4 && heavy.look.size >= 2 * rapid.look.size);
+  assert.ok(spread.pellets >= 6 && spread.range < rapid.range / 2 && spread.look.size < rapid.look.size);
   assert.ok(heavy.kick > spread.kick && spread.kick > rapid.kick, 'the heavier the shot, the harder the kick');
   assert.equal(shotOf(RAY, 4), RAY.shots[1]); assert.equal(shotOf(GUNS[1], 2), GUNS[1], 'the other guns have one');
 });

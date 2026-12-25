@@ -128,3 +128,18 @@ test('the crowd draws a robot in its own clothes with metal over them, and gives
   crowd.begin(.016); assert.equal(mesh.material, own);
   assert.deepEqual(p, { id: 5, x: 0, y: 0, z: -4, heading: 0, visible: true }, "the person's own record is untouched");
 });
+
+test('losing focus releases the trigger and disposing the sight removes its blur handler', (t) => {
+  const windowEvents = new EventTarget(), doc = new EventTarget();
+  globalThis.addEventListener = windowEvents.addEventListener.bind(windowEvents);
+  globalThis.removeEventListener = windowEvents.removeEventListener.bind(windowEvents);
+  t.after(() => { delete globalThis.addEventListener; delete globalThis.removeEventListener; });
+  const sight = createAim({ownerDocument:doc}, {armed: () => true, playing: () => true});
+  sight.aim.button = true;
+  windowEvents.dispatchEvent(new Event('blur'));
+  assert.equal(sight.aim.button, false);
+  sight.dispose();
+  sight.aim.button = true;
+  windowEvents.dispatchEvent(new Event('blur'));
+  assert.equal(sight.aim.button, true);
+});

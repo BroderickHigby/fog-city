@@ -551,6 +551,13 @@ export class PlayerBodies {
     return body;
   }
 
+  /** Make a body ahead of its first frame, hidden. True when it was made now (a few ms), false when it was there. */
+  prepare(id: string): boolean {
+    if (this.disposed || this.bodies.has(id)) return false;
+    this.body(id).root.visible = false;
+    return true;
+  }
+
   /** Optional contextual clips (crowd-activities.ts) for add()'s `activity`; null turns them off. */
   useActivities(bank: ActivityBank | null): void { this.activityBank = bank; }
 

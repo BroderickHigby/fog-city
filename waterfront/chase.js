@@ -2,6 +2,9 @@ import * as T from 'three';
 import { circleBlockedBand, meshGroundHeight } from '../src/sim/world.ts';
 import { boomRoom } from './chase-room.mjs';
 
+/** How fast the view follows the player's own look (mouse, finger, right stick), per second: 90 % of it in a tenth of a second. */
+const OWN_LOOK_RATE = 24;
+
 export function createChase(camera, world) {
   const aim = new T.Vector3(),
     wanted = new T.Vector3(),
@@ -24,9 +27,14 @@ export function createChase(camera, world) {
     const boom = (5.3 + 2.45 * t + Math.max(0, 1.35 - camera.aspect) * 2.65) * rig.boom + 0.6 * kick;
     return { t, back: boom * Math.cos(pitch), rise: (2.06 + t * 0.50) * rig.rise + boom * Math.sin(pitch) };
   }
-  /** Its point r metres from the car's middle, on the far side of the compass bearing `bearing`. Close in it goes up, over the car's own roof. */
-  const boomPoint = (car, bearing, { back, rise }, r) => ({ x: car.x - Math.sin(bearing) * r, z: car.z + Math.cos(bearing) * r,
-    y: eyeHeight + 1.25 + ((rise - 1.25) * r) / back + Math.max(0, 1.8 - r) * 0.8 });
+  /**
+   * Its point r metres from the car's middle, on the far side of the compass bearing `bearing`. Close in it goes up, over the car's own
+   * roof and over what its long tail carries: with a rival on the bumper it stood among the rockets on the rear deck, 2 m back and 1.3 m up.
+   */
+  const boomPoint = (car, bearing, { back, rise }, r) => {
+    const long = Math.abs(Math.cos(bearing - car.heading)), over = Math.min(1.04, Math.max(0, 1.8 + 1.2 * long - r) * 0.8);
+    return { x: car.x - Math.sin(bearing) * r, z: car.z + Math.cos(bearing) * r, y: eyeHeight + 1.25 + ((rise - 1.25) * r) / back + over };
+  };
   /** The first of its points (m) that is in a wall, or Infinity. */
   function wallOn(at, back) {
     for (let r = 0.65; r < back; r += 0.45) { const p = at(r); if (circleBlockedBand(world, p.x, p.z, 0.22, p.y - 0.2, p.y + 0.2)) return r; }
@@ -55,9 +63,11 @@ export function createChase(camera, world) {
     const delta = Math.atan2(Math.sin(targetYaw - yaw), Math.cos(targetYaw - yaw));
     yaw += delta * (1 - Math.exp(-dt * (car.speed < 0 ? 3.6 : 6.4)));
     eyeHeight = T.MathUtils.damp(eyeHeight, car.y + bodyLift * 0.62, 7, dt);
-    const orbitDelta = (look?.yaw ?? 0) - orbitYaw;
-    orbitYaw += Math.atan2(Math.sin(orbitDelta), Math.cos(orbitDelta)) * -Math.expm1(-dt * 14);
-    orbitPitch = T.MathUtils.damp(orbitPitch, look?.pitch ?? 0, 14, dt);
+    // (the player's own look has one short delay: the camera goes round the car with it at once, not a second time behind it)
+    const own = Boolean(look?.userLooking) && !look.subject, lookRate = own ? OWN_LOOK_RATE : 14;
+    const yawWas = orbitYaw, pitchWas = orbitPitch, orbitDelta = (look?.yaw ?? 0) - orbitYaw;
+    orbitYaw += Math.atan2(Math.sin(orbitDelta), Math.cos(orbitDelta)) * -Math.expm1(-dt * lookRate);
+    orbitPitch = T.MathUtils.damp(orbitPitch, look?.pitch ?? 0, lookRate, dt);
     const kick = (race?.kick ?? 0) * on * (race?.reduced ? 0.5 : 1);
     const boom = boomFor(car.speed, orbitPitch, on, kick), { t, back, rise } = boom;
     const fx = Math.sin(yaw + orbitYaw),
@@ -77,13 +87,14 @@ export function createChase(camera, world) {
     if (room < Math.min(wall - 0.48, back)) wanted.copy(at(room));
     withCar = reset || !ready ? 0 : T.MathUtils.damp(withCar, free < back + trails ? 1 : 0, free < back + trails ? 14 : 3, dt);
     wanted.y = Math.max(wanted.y, meshGroundHeight(world, wanted.x, wanted.z) + 0.55);
+    const aheadFor = (pitch) => (10.5 + on * 0.2 * Math.abs(car.speed)) * Math.max(0.25, Math.cos(pitch * 1.6));
     if (look?.subject) {
       const [right, height, rear] = look.subject;
       const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
       focus.set(car.x + right * cos - rear * sin, eyeHeight + height, car.z + right * sin + rear * cos);
     } else {
       // (a race looks further ahead: 10.5 m + 0.2 s of travel)
-      const ahead = (10.5 + on * 0.2 * Math.abs(car.speed)) * Math.max(0.25, Math.cos(orbitPitch * 1.6));
+      const ahead = aheadFor(orbitPitch);
       focus.set(car.x + fx * ahead, eyeHeight + rig.aim, car.z + fz * ahead);
     }
     if (!ready) {
@@ -91,6 +102,13 @@ export function createChase(camera, world) {
       aim.copy(focus);
       ready = true;
     } else {
+      if (own && wall >= back && room >= back) {
+        const was = boomFor(car.speed, pitchWas, on, kick), wx = Math.sin(yaw + yawWas), wz = -Math.cos(yaw + yawWas);
+        camera.position.x += wx * was.back - fx * back; camera.position.z += wz * was.back - fz * back;
+        camera.position.y += rise - was.rise;
+        const aheadWas = aheadFor(pitchWas), aheadIs = aheadFor(orbitPitch);
+        aim.x += fx * aheadIs - wx * aheadWas; aim.z += fz * aheadIs - wz * aheadWas;
+      }
       if (withCar > 1e-3) { camera.position.x += (car.x - carAt.x) * withCar; camera.position.z += (car.z - carAt.z) * withCar; }
       camera.position.lerp(wanted, -Math.expm1(-dt * 12));
       aim.lerp(focus, -Math.expm1(-dt * 11));

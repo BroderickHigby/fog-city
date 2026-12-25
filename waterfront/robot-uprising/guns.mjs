@@ -1,18 +1,18 @@
 // The guns, as data, and what a shot meets. Pure: no three.js, no DOM.
 // Only robots are ever a target: a shot has nothing to do with a person, an animal or a car.
 
-/** The look of a shot of light, all in one place (owner, 2026-12-25: tracer rounds, "it just can't be a continuous beam"):
- * light: its color (r g b, over 1 is brighter than white paper); long and wide: m (wide: half of it, the white part); speed: m/s. The time between two shots times the speed is the way from one to the next: keep it over twice `long`. */
+/** The look of a shot of light (ray-effects.js draws it), all in one place (owner, 2026-12-25: tracer rounds, "it just can't be a continuous beam"):
+ * light: its color where the gun gathers it; flight: s from the gun to the hit, whatever the way (under half of the time between two shots: there is clear air between them); size: 1 for a fast round. */
 const BLUE = Object.freeze([.35, 1.15, 4]);
 const LOOKS = Object.freeze({
-  rapid: Object.freeze({ light: BLUE, long: 1.6, wide: .026, speed: 95 }),
-  heavy: Object.freeze({ light: Object.freeze([.55, 1.3, 5]), long: 3.2, wide: .075, speed: 120 }),
-  spread: Object.freeze({ light: BLUE, long: .75, wide: .021, speed: 80 }),
+  rapid: Object.freeze({ light: BLUE, flight: 1 / 12, size: 1 }),
+  heavy: Object.freeze({ light: Object.freeze([.55, 1.3, 5]), flight: 1 / 10, size: 2.4 }),
+  spread: Object.freeze({ light: BLUE, flight: 1 / 12, size: .55 }),
 });
 /** The kinds of shot of the ray gun (Z or the mouse wheel, on a controller up on the cross). uses: what it takes out of the cell. charge: s the trigger is held before it goes. burn: how much of a robot it sets on fire (0..1). */
-const RAY = { id: 'ray', name: 'Ray gun', key: 1, auto: true, ray: true, long: true, cell: 45, cells: 4, reload: 1.5, trickle: 2.4, burst: 12 };
+const RAY = { id: 'ray', name: 'Ray gun', key: 3, auto: true, ray: true, long: true, cell: 45, cells: 4, reload: 1.5, trickle: 2.4, burst: 12 };
 const RAY_SHOTS = Object.freeze([
-  Object.freeze({ ...RAY, kind: 'rapid', every: .09, pellets: 1, spread: .008, damage: .8, range: 90, push: 1.1, kick: .42, climb: .004, uses: 1, burn: .34, look: LOOKS.rapid }),
+  Object.freeze({ ...RAY, kind: 'rapid', every: 1 / 6, pellets: 1, spread: 0, damage: .8, range: 90, push: .92, kick: .55, climb: .004, uses: 1, burn: .34, look: LOOKS.rapid }),
   Object.freeze({ ...RAY, kind: 'heavy', charge: .6, every: .35, pellets: 1, spread: 0, damage: 6, range: 110, push: 9, kick: 1.5, climb: .035, uses: 6, burn: 1, look: LOOKS.heavy }),
   Object.freeze({ ...RAY, kind: 'spread', every: .45, pellets: 8, spread: .065, damage: .65, range: 32, push: 5, kick: .9, climb: .014, uses: 4, burn: .25, look: LOOKS.spread }),
 ]);
@@ -21,8 +21,7 @@ const RAY_SHOTS = Object.freeze([
 export const GUNS = Object.freeze([
   Object.freeze({ ...RAY_SHOTS[0], shots: RAY_SHOTS }),
   Object.freeze({ id: 'shotgun', name: 'Shotgun', key: 2, every: .72, auto: true, pellets: 9, spread: .075, damage: .8, range: 30, push: 5.5, kick: 1, long: true }),
-  Object.freeze({ id: 'arc', name: 'Arc gun', key: 3, every: .3, auto: true, pellets: 1, spread: 0, damage: 1.3, range: 34, push: .6, kick: .2, chain: 4, leap: 6.5 }),
-  Object.freeze({ id: 'pistol', name: 'Pistol', key: 4, every: .17, auto: true, pellets: 1, spread: .004, damage: 1, range: 90, push: 1.6, kick: .35 }),
+  Object.freeze({ id: 'pistol', name: 'Pistol', key: 1, every: .17, auto: true, pellets: 1, spread: .004, damage: 1, range: 90, push: 1.6, kick: .35 }),
 ]);
 
 /** What a gun shoots now: kind `k` of its shots, or the gun itself. */
@@ -122,21 +121,4 @@ export function spreadShot(d, spread, a, k) {
   const up = { x: side.y * d.z - side.z * d.y, y: side.z * d.x - side.x * d.z, z: side.x * d.y - side.y * d.x };
   const s = Math.tan(spread * Math.sqrt(k)), c = Math.cos(a) * s, e = Math.sin(a) * s;
   return unit({ x: d.x + side.x * c + up.x * e, y: d.y + side.y * c + up.y * e, z: d.z + side.z * c + up.z * e });
-}
-
-/** The arc gun's jumps (they shake those they reach; only the first is hurt): from the first robot to the nearest not yet struck, up to `count` in all. */
-export function arcChain(robots, first, count, leap) {
-  const out = [first];
-  while (out.length < count) {
-    const from = out[out.length - 1];
-    let next = null, near = leap;
-    for (const r of robots) {
-      if (out.includes(r)) continue;
-      const d = Math.hypot(r.x - from.x, r.z - from.z);
-      if (d < near) { near = d; next = r; }
-    }
-    if (!next) break;
-    out.push(next);
-  }
-  return out;
 }

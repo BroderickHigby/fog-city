@@ -1,4 +1,5 @@
-// The fight's sounds, made as they are needed (no files): the guns, the robots' own, metal struck,
+import { createTracerSound } from './tracer-sound.mjs';
+// The fight's sounds: the ray gun, what it hits and what blows up are recordings (tracer-sound.mjs); all else is made as it is needed: the other guns, the robots' own, metal struck,
 // explosions, the change. s: { ctx (AudioContext), bus (the game's output node), audible() }.
 export function createUprisingSound({ ctx, bus, audible = () => true }) {
   const out = bus ?? ctx.destination, len = Math.floor(ctx.sampleRate * 1.2), noise = ctx.createBuffer(1, len, ctx.sampleRate), d = noise.getChannelData(0);
@@ -19,8 +20,11 @@ export function createUprisingSound({ ctx, bus, audible = () => true }) {
     env(g, t, gain, attack, release); o.connect(g).connect(out); count(o); o.start(t); o.stop(t + attack + release + .05);
   }
   const near = (m) => Math.max(0, 1 - m / 60) ** 2;
+  const ray = createTracerSound(ctx, out, audible);
   return {
+    ray,
     fire(id, kind = null) {
+      if (id === 'ray' && ray.fire(kind)) return; // (what follows is heard only until the recordings are there)
       if (!ok()) return;
       // (a round of light: an electric crack on top, a heavy thump under it, a short scream as it goes)
       if (kind === 'heavy') { burst({ gain: .8, from: 7000, to: 120, release: .5 }); tone({ gain: .85, from: 150, to: 24, attack: .004, release: .6 }); tone({ gain: .2, from: 2600, to: 110, type: 'sawtooth', release: .34 }); burst({ gain: .25, from: 6000, to: 900, q: 2, type: 'bandpass', attack: .04, release: .5 }); }
@@ -28,7 +32,6 @@ export function createUprisingSound({ ctx, bus, audible = () => true }) {
       else if (id === 'ray') { const k = .94 + Math.random() * .12; burst({ gain: .40, from: 3400 * k, to: 240, release: .15, rate: .8 }); tone({ gain: .30, from: 260 * k, to: 52, release: .12 }); tone({ gain: .07, from: 1700 * k, to: 190, type: 'sawtooth', release: .08 }); burst({ gain: .10, from: 5200, to: 1400, q: 1.4, type: 'bandpass', attack: .02, release: .12 }); }
       else if (id === 'pistol') { burst({ gain: .42, from: 5200, to: 380, release: .13 }); tone({ gain: .34, from: 210, to: 48, release: .11 }); }
       else if (id === 'shotgun') { burst({ gain: .8, from: 3600, to: 110, release: .36 }); tone({ gain: .55, from: 130, to: 32, release: .26 }); burst({ gain: .12, from: 1800, to: 2600, q: 4, type: 'bandpass', release: .06, at: .32 }); burst({ gain: .14, from: 2600, to: 1500, q: 4, type: 'bandpass', release: .07, at: .43 }); }
-      else { tone({ gain: .13, from: 1500, to: 190, type: 'sawtooth', release: .2 }); burst({ gain: .28, from: 6500, to: 2400, q: 3, type: 'bandpass', release: .2 }); }
     },
     /** A heavy shot gathers: the hum climbs. */
     gather(seconds) { if (ok()) { tone({ gain: .16, from: 90, to: 880, type: 'sawtooth', attack: seconds * .92, release: seconds * .1 }); tone({ gain: .10, from: 180, to: 2200, type: 'triangle', attack: seconds * .92, release: seconds * .1 }); } },
@@ -43,13 +46,14 @@ export function createUprisingSound({ ctx, bus, audible = () => true }) {
     /** The whine before it shoots: the warning. */
     charge(m, seconds) { const l = near(m); if (l > .04 && ok()) tone({ gain: .10 * l, from: 240, to: 1500, type: 'triangle', attack: seconds * .9, release: seconds * .12 }); },
     /** One that blows up: the crack, the thump in the chest, the roar, then the metal that comes down. */
-    boom(m) {
+    boom(m, pan = 0) {
+      if (ray.explosion(m, pan)) return;
       const l = Math.max(0, 1 - m / 110) ** 1.6; if (l < .01 || !ok()) return;
       const close = ctx.currentTime - boomed < .07 ? .45 : 1; boomed = ctx.currentTime; // (a chain: not all at full strength at one moment)
       burst({ gain: .85 * l * close, from: 9000, to: 900, release: .07 }); tone({ gain: 1 * l * close, from: 105, to: 26, attack: .004, release: .75 }); burst({ gain: .85 * l * close, from: 1500, to: 70, attack: .012, release: 1.05, rate: .7 });
       if (m < 45 && close === 1) for (let i = 0; i < 5; i++) { const f = 700 + Math.random() * 1900; tone({ gain: .055 * l, from: f, to: f * .96, type: 'triangle', release: .16, at: .45 + Math.random() * .9 }); }
     },
-    clank(m) { const l = near(m); if (l > .02 && ok()) { const f = 900 + Math.random() * 900; tone({ gain: .1 * l, from: f, to: f * .97, type: 'triangle', release: .16 }); tone({ gain: .06 * l, from: f * 2.76, to: f * 2.7, release: .1 }); burst({ gain: .12 * l, from: 5000, to: 2500, type: 'highpass', release: .05 }); } },
+    clank(m, pan = 0, ignite = false) { if (ray.impact(m, pan, ignite)) return; const l = near(m); if (l > .02 && ok()) { const f = 900 + Math.random() * 900; tone({ gain: .1 * l, from: f, to: f * .97, type: 'triangle', release: .16 }); tone({ gain: .06 * l, from: f * 2.76, to: f * 2.7, release: .1 }); burst({ gain: .12 * l, from: 5000, to: 2500, type: 'highpass', release: .05 }); } },
     /** One part blows off: a sharp crack, and the metal rings away. */
     part(m) { const l = near(m); if (l > .02 && ok()) { burst({ gain: .5 * l, from: 7000, to: 500, release: .09 }); tone({ gain: .34 * l, from: 210, to: 60, attack: .003, release: .2 }); for (let i = 0; i < 2; i++) { const f = 800 + Math.random() * 1500; tone({ gain: .07 * l, from: f, to: f * .95, type: 'triangle', release: .2, at: .05 + Math.random() * .25 }); } } },
     crash(m) { const l = near(m); if (l > .01 && ok()) { burst({ gain: .5 * l, from: 2600, to: 160, release: .4 }); for (let i = 0; i < 5; i++) { const f = 420 + Math.random() * 1700; tone({ gain: .09 * l, from: f, to: f * .95, type: 'triangle', release: .22 + Math.random() * .2, at: i * .06 + Math.random() * .05 }); } } },
