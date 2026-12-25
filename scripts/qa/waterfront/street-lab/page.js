@@ -40,7 +40,7 @@ function build(cx, cz) {
   city = new T.Group();
   const h = (x, z) => lab.ground(x, z), land = [], step = 12;
   for (let x = cx - REACH; x < cx + REACH; x += step) for (let z = cz - REACH; z < cz + REACH; z += step) {
-    const a = [x, h(x, z) - 0.25, z], b = [x + step, h(x + step, z) - 0.25, z], c = [x + step, h(x + step, z + step) - 0.25, z + step], d = [x, h(x, z + step) - 0.25, z + step];
+    const a = [x, h(x, z) - 0.7, z], b = [x + step, h(x + step, z) - 0.7, z], c = [x + step, h(x + step, z + step) - 0.7, z + step], d = [x, h(x, z + step) - 0.7, z + step];
     land.push(...a, ...d, ...b, ...b, ...d, ...c);
   }
   city.add(mesh(land, '#b3ad9f'));
@@ -85,6 +85,15 @@ const boxCar = (l, w, height, color, sport = false) => {
   return g;
 };
 const mine = boxCar(4.5, 1.95, 1.2, '#d2212b', true); scene.add(mine);
+// (a mission puts things on the car itself: it gets the game's own two-seater. ?mission=)
+let cab = null, springs = null;
+if (q.has('mission')) {
+  const [{ createCab }, { restingSuspension }, { setGltfRenderer }] = await Promise.all([import('../../../../waterfront/vehicle.js'), import('../../../../waterfront/suspension.mjs'), import('../../../../src/render/gltf-loader.ts')]);
+  setGltfRenderer(renderer);
+  cab = await createCab(scene, renderer, true, 'foschia-spider');
+  springs = restingSuspension();
+  mine.visible = false;
+}
 const TONES = ['#f2f2f0', '#2f3a44', '#8d99a3', '#b23a2e', '#2f5f8f', '#e0e4e6', '#4c5a4a'];
 let boxes = null, view = null;
 if (q.has('models')) {
@@ -98,7 +107,7 @@ const put = (node, c) => { node.position.set(c.x, c.y + 0.05, c.z); node.rotatio
 function dress(dt) {
   const c = lab.car;
   if (!cityAt || Math.hypot(c.x - cityAt.x, c.z - cityAt.z) > 120) build(c.x, c.z);
-  put(mine, c);
+  if (cab) cab.update({ ...c, y: c.y - 0.15 }, springs, dt, false, 0); else put(mine, c);
   if (view) view.update(c, dt);
   else lab.traffic.vehicles.forEach((v, i) => { boxes[i].visible = !v.taken && !v.gone && Math.hypot(v.state.x - c.x, v.state.z - c.z) < 310; if (boxes[i].visible) put(boxes[i], v.state); });
   sun.position.set(c.x - 70, c.y + 90, c.z + 40); sun.target.position.set(c.x, c.y, c.z);
@@ -121,5 +130,23 @@ if (q.has('play')) {
   lab.start({ street: q.get('street') ?? 'Folsom St' });
   const loop = (now) => { owed = Math.min(0.1, owed + (now - last) / 1000); last = now; while (owed >= TICKS * DT) { owed -= TICKS * DT; lab.frame(); } lab.render(); requestAnimationFrame(loop); };
   requestAnimationFrame(loop);
+}
+// ---------------------------------------------------------------- a mission instead of a street event: ?mission=bomb
+if (q.has('mission')) {
+  const [{ MISSIONS }, { createHud }, { beginMission, bold, tailing }] = await Promise.all([import('../../../../waterfront/missions/table.mjs'), import('../../../../waterfront/missions/hud.js'), import('./mission.mjs')]);
+  const row = MISSIONS.find((r) => r.id === q.get('mission')), DRIVERS = { bold, tailing, stand: () => () => () => ({ throttle: 0, steer: 0, brake: 1, actions: 0 }), slow: ({ mph }) => () => ({ through: true, mph }) };
+  // (whoever runs up is a plain figure here: a body, a head)
+  const figure = new T.Group(), body = new T.Mesh(new T.CapsuleGeometry(0.24, 0.95, 4, 10), lambert('#e2583e')), head = new T.Mesh(new T.SphereGeometry(0.14, 12, 9), lambert('#c98f66'));
+  body.position.y = 0.74; head.position.y = 1.62; figure.add(body, head); figure.visible = false; scene.add(figure);
+  const cast = { people([p] = []) { figure.visible = Boolean(p); if (p) { figure.position.set(p.x, p.y, p.z); figure.rotation.y = -p.heading; } }, rider() {}, door: () => null, ready: () => true };
+  const nothing = () => {}, hud = createHud({ act: { stop: nothing, retry: nothing, next: nothing, close: nothing, take: nothing } });
+  let play = null;
+  /** Begins it: { spot, driver: 'bold', mph, ... } (mission.mjs beginMission). Then lab.go(seconds) and lab.render(). */
+  lab.begin = async ({ driver = 'bold', mph = 75, ...options } = {}) => {
+    play?.end(); hud.clear();
+    play = await beginMission(lab, row, { mph, straight: true, ...options, driver: DRIVERS[driver]({ mph }), hud, cast, look(shot) { if (!shot) return; camera.position.set(shot.x, shot.y, shot.z); camera.lookAt(shot.to.x, shot.to.y, shot.to.z); camera.updateMatrixWorld(); } });
+    return play.m.run.state();
+  };
+  lab.go = (seconds) => { for (let n = Math.round(seconds / (TICKS * DT)); n > 0; n--) { play.step(); hud.frame(lab.car, Math.atan2(camera.matrixWorld.elements[8] * -1, camera.matrixWorld.elements[10])); } return play.m.run.state(); };
 }
 window.T = T; window.lab = lab; window.labReady = true;

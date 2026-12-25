@@ -59,7 +59,8 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     // who rides along: `in` 0 (not here yet, their body is fetched: cast.ready() once it is there), up to 1 (in the seat), between them
     // on the way in through the passenger's door, which stands at cast.door(). shot({ x, y, z, to: { x, y, z } } or null): the camera
     // of a short scene. later(fn): called each frame once the mission is over, until it says true (what it leaves in the street).
-    env: (me) => ({ ...hands.of(me), place: (pose) => ctx.act.place(pose), later: (fn) => { after.add(fn); },
+    // push(dv, most): the car is that much faster (m/s), up to `most`.
+    env: (me) => ({ ...hands.of(me), place: (pose) => ctx.act.place(pose), push: (dv, most) => ctx.act.push?.(dv, most) === true, later: (fn) => { after.add(fn); },
       shot(at) { if (cast.shot || at) ctx.act.shot?.(at); cast.shot = Boolean(at); cast.owner = me; },
       cast: { people(list) { cast.owner = me; cast.people = list ?? []; }, rider(who) { cast.owner = me; cast.rider = who ?? null; }, door: () => ctx.act.door?.() ?? null, ready: () => ctx.act.riderReady?.(cast.rider?.id) !== false } }),
     along: hands.along,

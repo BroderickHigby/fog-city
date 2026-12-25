@@ -7,6 +7,11 @@
 //     --size 844x390  --dpr 2   --models   the game's own cars   --high   with shadows
 //     --aim coins               the driver steers for what the event's info().aim says ({ x, z, mph })
 // Prints what happened beside each picture: distance, speed, the event's info, draw calls.
+//
+//   node scripts/qa/waterfront/street-lab/look.mjs --mission bomb --at -2,-1.5,0.5,6 --out /tmp/looks
+//     a mission from its start card on, with its own screen and the player's own car: a picture at each of these seconds (0 is "GO!")
+//     --spot 0  --mph 75  --driver bold (or tailing, slow, stand)  --stage 2  --seed 1
+//     --eye 3,1.4,2             the camera this far from the car (m right of it, up, ahead) and looks at it, for a look from near
 import { mkdirSync } from 'node:fs';
 import { createServer } from 'vite';
 import { createRequire } from 'node:module';
@@ -23,6 +28,24 @@ const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--ena
 try {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: Number(arg('dpr', 1)) });
   page.on('pageerror', (e) => console.log('PAGE ERROR', e.message)); page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !m.text().includes('GL Driver')) console.log('[' + m.type() + ']', m.text().slice(0, 300)); });
+  const mission = arg('mission');
+  if (mission) {
+    await page.goto(`${base}/scripts/qa/waterfront/street-lab/index.html?events=off&mission=${mission}${has('models') ? '&models=1' : ''}${has('high') ? '&quality=high' : ''}`);
+    await page.waitForFunction('window.labReady', null, { timeout: 60000 });
+    await page.evaluate((o) => lab.begin(o), { spot: Number(arg('spot', 0)), mph: Number(arg('mph', 75)), driver: arg('driver', 'bold'), stage: Number(arg('stage', 0)), seed: Number(arg('seed', 1)) });
+    const eye = arg('eye')?.split(',').map(Number) ?? null;
+    for (const t of arg('at', '-2,0.5,4,8').split(',').map(Number)) {
+      const s = await page.evaluate(({ t, eye }) => {
+        let s = lab.go(0);
+        while (s.id && s.t < t && s.phase !== 'result') s = lab.go(1 / 30);
+        if (eye) { const c = lab.car, sin = Math.sin(c.heading), cos = Math.cos(c.heading); lab.camera.position.set(c.x + cos * eye[0] + sin * eye[2], c.y + eye[1], c.z + sin * eye[0] - cos * eye[2]); lab.camera.lookAt(c.x, c.y + 0.8, c.z); lab.camera.updateMatrixWorld(); }
+        const d = lab.render(); return { ...s, mph: Math.round(lab.car.speed * 2.237), ...d };
+      }, { t, eye });
+      console.log(String(t).padStart(6), JSON.stringify(s));
+      await page.screenshot({ path: `${out}/${mission}-${String(t).padStart(5, '0')}.jpg`, type: 'jpeg', quality: 90 });
+    }
+    process.exitCode = 0;
+  } else {
   await page.goto(`${base}/scripts/qa/waterfront/street-lab/index.html?events=${kind}${has('models') ? '&models=1' : ''}${has('high') ? '&quality=high' : ''}`);
   await page.waitForFunction('window.labReady', null, { timeout: 45000 });
   const began = await page.evaluate(({ street, seed, mph, lead, kind, aim }) => {
@@ -38,5 +61,6 @@ try {
     const s = await page.evaluate((e) => { lab.step(e); const i = lab.events.info(), d = lab.render(); return { mph: Math.round(lab.car.speed * 2.237), live: i.live, going: i.going, past: i.past.at(-1), pay: i.pay, sounds: i.sound.log.slice(-4).join(' '), ...d }; }, every);
     console.log(t.toFixed(2).padStart(6), JSON.stringify(s));
     if (t >= from) await page.screenshot({ path: `${out}/${kind}-${t.toFixed(2).padStart(5, '0')}.jpg`, type: 'jpeg', quality: 88 });
+  }
   }
 } finally { await browser.close(); await server.close(); }
