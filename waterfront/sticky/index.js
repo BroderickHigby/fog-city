@@ -26,6 +26,7 @@ import { cardMission, takeMission, missionLive } from './mission-offer.mjs';
 import { createCoach, stepCoach, readSeen, writeSeen } from './coach.mjs';
 import { hintDevice } from '../race/nos-hint-view.js';
 import { loopHud, driveHud, LOOP_HUD_CSS } from './loop-hud.mjs';
+import { bestKey, playSecond, secondDone } from './second-game.mjs';
 import { AGAIN_S, AGAIN_NOTE_S, againText, RUN, createRun, startRun, raceDone, runOff, fareDone, readRecord, saveRun, clock as runClock, resultRows } from './presidio-run.mjs';
 import { nameKeeper } from '../menu-clean/name.mjs';
 import { bindRaceStart } from '../touch-driving.mjs';
@@ -164,9 +165,11 @@ export function attachSticky(ctx) {
   // (runClock: seconds of play, not of the page: a menu or a hidden tab adds nothing to the loop time)
   let run = createRun(), runFare = null, runToken = null, runT = 0;
   // (the short tutorial, coach.mjs: on a player's first loop only; ?coach=0 turns it off, ?coach=1 shows it again)
+  // (which of the opening races this page has: each keeps its own best)
+  const startId = () => opening.at?.id ?? opening.at ?? 'ferry';
   const loopFare = params.get('loopFare') === '1'; // (the loop's old second half, a fare to Fort Point)
   const coachParam = params.get('coach');
-  let coach = createCoach({ on: coachParam === '1' || (coachParam !== '0' && readRecord(storage).runs === 0), seen: coachParam === '1' ? [] : readSeen(storage) });
+  let coach = createCoach({ on: coachParam === '1' || (coachParam !== '0' && readRecord(storage).runs === 0 && readRecord(storage, bestKey(startId())).runs === 0), seen: coachParam === '1' ? [] : readSeen(storage) });
   let coachLine = null, coachDevice = 'keys', coachDeviceAt = 0, raceGreenAt = null;
   const coachBox = el('div', { id: 'sticky-coach', role: 'status', hidden: true });
   const runBoard = ctx.board ?? null; // (the profile client, waterfront/profile: null when the page has no board)
@@ -232,15 +235,16 @@ export function attachSticky(ctx) {
     leaveRace();
     const placeText = ordinal(place) + ' of ' + of;
     // (no rider is given to a player who asked for none, owner, 2026-12-24: "dropping off a passenger as the second game isn't
-    // very fun": ?loopFare=1 books the loop's old fare to Fort Point. The $1,000 pays once per player, race/opening-prize.mjs, and a
+    // very fun": the getaway starts right here, second-game.mjs. ?loopFare=1 books the loop's old fare to Fort Point. The $1,000 pays once per player, race/opening-prize.mjs, and a
     // later finish pays the purse by place)
     const booked = loopFare && act.startParkRide();
-    run = booked ? raceDone(run, { place, of, seconds }, runT) : runOff(run);
+    const second = !booked && run.phase === 'race' && startSecond();
+    run = booked || second ? raceDone(run, { place, of, seconds, cents: (r.reward ?? 0) + (r.purse ?? 0) }, runT, second ? 'mission' : 'fare') : runOff(run);
     const line = r.reward ? placeText + ' · ' + runClock(seconds)
       : runClock(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
     const freeDrive = ctx.touchScreen?.matches ? 'Keep driving' : 'Keep driving · E finds a fare';
     const note = showFinishNote(r.reward ? 'You earned $1,000' : placeText, line,
-      booked ? 'Brake · Marina Blvd pickup' : freeDrive);
+      booked ? 'Brake · Marina Blvd pickup' : second ? 'Next: a getaway' : freeDrive);
     let rows = [];
     try {
       rows = await board.submit({ course: OPENING_RECORD.id, name, seconds, place });
@@ -277,12 +281,27 @@ export function attachSticky(ctx) {
     againUntil = 0;
     race.retryWith?.(null);
   }
+  // ------------------------------------------------------------ the second game (second-game.mjs)
+  let hearsMissions = false;
+  /** The getaway begins where the car is. False: no missions here, or not now. */
+  function startSecond(retry = false) {
+    const missions = globalThis.__fogMissions;
+    if (!hearsMissions && missions?.on) {
+      hearsMissions = true;
+      missions.on((e) => {
+        const before = run;
+        run = secondDone(run, e);
+        if (run !== before && run.phase === 'done') showRunCard();
+      });
+    }
+    return playSecond(missions, retry);
+  }
   // ------------------------------------------------------------ the Presidio run
   function runFrame(g, onOpening, dt) {
     runT += dt;
     againFrame(g);
     // (a run under way: other first-time hints wait, main.js any-car hint)
-    document.body.classList.toggle('presidio-run', run.phase === 'race' || run.phase === 'fare');
+    document.body.classList.toggle('presidio-run', ['race', 'fare', 'mission'].includes(run.phase));
     // (the clean screen while the loop runs, loop-hud.mjs; ?loopHud=0 shows the full HUD)
     if (params.get('loopHud') !== '0') {
       const loop = loopHud({ openingRun: onOpening && Boolean(raceInfo?.openingRun), racePhase: info.phase, runPhase: run.phase, parkRide: Boolean(g.fare?.parkRide && g.fare.phase !== 'complete'), resultCard: card?.dataset.kind === 'sticky-run-card' });
@@ -338,11 +357,14 @@ export function attachSticky(ctx) {
   }
   function showRunCard() {
     const done = run, r = done.result;
-    const { record, improved } = saveRun(storage, r);
+    const second = done.mission ?? null, { record, improved } = saveRun(storage, r, second ? bestKey(startId()) : undefined);
     // (one headline, three numbers, one main button: loop-hud.mjs, owner 2026-12-24 "way too much text")
     // (the first mission is the main button once there is one near: mission-offer.mjs)
-    const mission = cardMission(globalThis.__fogMissions, get().car);
-    const again = el('button', { className: mission ? 'plain' : 'go', textContent: 'Race again' }), free = el('button', { className: 'plain', textContent: 'Keep driving' });
+    // (caught: the getaway once more is the main button, from right here and with no race before it)
+    const mission = second && !second.won ? null : cardMission(globalThis.__fogMissions, get().car);
+    const retry = second && !second.won ? el('button', { className: 'go', textContent: 'Try again' }) : null;
+    if (retry) retry.onclick = () => { clearCard(); run = startSecond(true) ? { ...done, phase: 'mission' } : createRun(); };
+    const again = el('button', { className: mission || retry ? 'plain' : 'go', textContent: 'Race again' }), free = el('button', { className: 'plain', textContent: 'Keep driving' });
     again.onclick = () => { clearCard(); run = createRun(); startOpening(false, null, true); act.closeMenu?.(); };
     free.onclick = () => { clearCard(); run = createRun(); };
     const first = mission && el('button', { className: 'go mission', textContent: 'Next: ' + mission.name });
@@ -352,11 +374,13 @@ export function attachSticky(ctx) {
     fill(null);
     finishNote?.remove(); finishNote = null;
     showCard('sticky-run-card',
-      el('h2', {}, runClock(r.seconds), el('span', { className: 'best', textContent: improved ? 'New best' : '' })),
+      el('h2', {}, retry ? 'Caught' : runClock(r.seconds), el('span', { className: 'best', textContent: improved ? 'New best' : '' })),
       el('div', { className: 'stars', title: r.stars.map((st) => (st.got ? '★ ' : '☆ ') + st.text).join('\n'), 'aria-label': r.starCount + ' of 3 stars' }, ...r.stars.map((st, i) => el('span', { className: i < r.starCount ? '' : 'off', textContent: '★' }))),
       ...(r.next ? [el('p', { className: 'next-star', textContent: r.next })] : []),
-      list, el('div', { className: 'choices' }, ...(first ? [first] : []), again, free));
-    (first || again).focus?.();
+      list, el('div', { className: 'choices' }, ...(retry ? [retry] : []), ...(first ? [first] : []), again, free));
+    (retry || first || again).focus?.();
+    // (the online board is the old route's: Ferry Building to Fort Point)
+    if (second) { runToken = null; return; }
     if (!runBoard || !runToken) return;
     const token = runToken;
     runToken = null;
