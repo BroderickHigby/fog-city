@@ -371,8 +371,8 @@ export function bodyAfter(body: Readonly<ImpactBody>, k: Readonly<CarContact>): 
  * The spin (rad/s, + = clockwise) an impulse (jx, jz) at offset (ox, oz) from a body's centre
  * gives it (a point's velocity from yaw rate w is w * (-oz, ox)), scaled by CAR.spinGain and capped.
  */
-export function spinKick(mass: number, k2: number, ox: number, oz: number, jx: number, jz: number): number {
-  return clamp((CAR.spinGain * (-oz * jx + ox * jz)) / (mass * k2), -CAR.maxSpinKick, CAR.maxSpinKick);
+export function spinKick(mass: number, k2: number, ox: number, oz: number, jx: number, jz: number, most: number = CAR.maxSpinKick): number {
+  return clamp((CAR.spinGain * (-oz * jx + ox * jz)) / (mass * k2), -most, most);
 }
 
 /** The car's collision rectangle. */
@@ -724,7 +724,7 @@ export function stepCar(
           impactPerson = false;
         }
         impactSin = Math.min(impactSin, RACE_CONTACT.glancingSin / 2);
-        if (!hit) contacts.push({ key: body.key, j: jn * CAR.mass, nx: sx / u, nz: sz / u, jt: u * lost * CAR.mass, tx: -ux / u, tz: -uz / u, x: box!.x, z: box!.z, speed: dv, bx: body.x, bz: body.z });
+        if (!hit) contacts.push({ key: body.key, j: jn * CAR.mass, nx: sx / u, nz: sz / u, jt: u * lost * CAR.mass, tx: -ux / u, tz: -uz / u, x: body.x, z: body.z, speed: dv, bx: body.x, bz: body.z });
         continue;
       }
       const bv = hit ? bodyAfter(body, hit) : body;
@@ -785,7 +785,10 @@ export function stepCar(
       }
       if (!res.person) scrape += -vn;
       const glancing = race && !res.person && sinIn < RACE_CONTACT.glancingSin;
-      const e = glancing ? 0 : -vn > CAR.restitutionMin ? CAR.restitution : 0;
+      // (the player's car gives a little off a wall it noses into at walking pace, as a bumper does: 0.35 under 3 m/s, down to
+      // the usual 0.1 at 8 m/s)
+      const soft = slip > 0 && !res.person && sinIn > RACE_CONTACT.steepSin && -vn > 0.8 ? clamp(0.35 - (-vn - 3) * 0.05, 0, 0.35) : 0;
+      const e = glancing ? 0 : -vn > CAR.restitutionMin ? CAR.restitution : soft;
       const tx = vx - vn * res.nx;
       const tz = vz - vn * res.nz;
       const tmag = Math.sqrt(tx * tx + tz * tz);

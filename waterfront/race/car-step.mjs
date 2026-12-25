@@ -88,8 +88,8 @@ export function holdStanding(car, input, limits, traction, dt) {
   return { ...car, lateral: Math.sign(car.lateral) * Math.max(0, Math.abs(car.lateral) - less) };
 }
 
-/** The player's car slides past a corner it catches by at most this much sideways, m (reference-driving.ts `slip`): half of half its width. */
-const SLIP_M = .48;
+/** The player's car slides past a corner it catches by at most this much sideways, m (reference-driving.ts `slip`): a third of its width. */
+const SLIP_M = .6;
 
 /**
  * The car and its springs one tick on: the sim's car step with these limits, then soft-ground

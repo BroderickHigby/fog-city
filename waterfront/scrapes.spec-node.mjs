@@ -58,9 +58,9 @@ test('the car slides along a row of parked cars', () => {
   }
 });
 
-test('a real wall still stops the car: only a corner it catches by less than a quarter of its width is slipped past', () => {
+test('a real wall still stops the car: only a corner it catches by less than a third of its width is slipped past', () => {
   const end = (over) => world([{ id: 'end', footprint: [[CAR.halfWidth - over, -80], [9, -80], [9, -40], [CAR.halfWidth - over, -40]], baseY: 0, topY: 9 }]);
   const run = (over) => { const rig = createRig({ world: end(over), car: startAt(26.8) }); let least = Infinity; for (let i = 0; i < 3 * HZ; i++) { rig.step({ throttle: .3 }); least = Math.min(least, rig.car.speed); } return least / 26.8; };
-  for (const over of [.1, .3, .45]) assert.ok(run(over) > .8, `${over} m: ${run(over).toFixed(2)}`);
+  for (const over of [.1, .3, .55]) assert.ok(run(over) > .8, `${over} m: ${run(over).toFixed(2)}`);
   for (const over of [.8, 1.2]) assert.ok(run(over) < .2, `${over} m: ${run(over).toFixed(2)}`);
 });
