@@ -182,6 +182,13 @@ test('Take the wheel can skip the scenery wait only on a loaded street without a
   for (const query of ['readyHold=1', 'readyAll=1', 'qa=1']) assert.equal(canDrive(query), false);
 });
 
+test('every start of a player is held until the city is ready, a chosen street too; measured pages and fixed cameras are not', async () => {
+  const { readyHoldAllowed } = await import('./ready.js');
+  const held = (query) => readyHoldAllowed(new URLSearchParams(query));
+  for (const query of ['', 'view=castro', 'view=marina&weather=night', 'opening=0', 'perf=1&readyHold=player']) assert.equal(held(query), true, query);
+  for (const query of ['perf=1', 'perf=1&view=ferry', 'sight=coit-tower', 'readyHold=0', 'fly=1']) assert.equal(held(query), false, query);
+});
+
 test('readiness (air-perf 4): ready once nothing arrives for the quiet time; a kept start begins then', async () => {
   const { createReadiness, createStartHold, playBudgetMs } = await Promise.all([import('./ready.js'), import('./texture-gate.js')])
     .then(([r, t]) => ({ ...r, playBudgetMs: t.playBudgetMs }));

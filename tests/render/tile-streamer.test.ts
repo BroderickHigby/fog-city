@@ -223,6 +223,17 @@ describe("TileStreamer", () => {
     expect(streamer.settledWithin(x, z, 5000)).toBe(true);
   });
 
+  it("says when the details of the nearest buildings stand, also after a landmark has taken a building's place", async () => {
+    const { streamer, manifest } = make("dev-city", { radius: 400 });
+    const { x, z } = manifest.spawn;
+    await settle(streamer, x, z);
+    expect(streamer.detailsSettled()).toBe(true);
+    streamer.hideFacadeDetails(["replaced"]);
+    expect(streamer.detailsSettled()).toBe(false);
+    for (let i = 0; i < 100 && !streamer.detailsSettled(); i++) streamer.update(x, z, 1);
+    expect(streamer.detailsSettled()).toBe(true);
+  });
+
   it("does not wait for tiles outside its own selection when asked about a nearby point", async () => {
     const { streamer, manifest } = make("dev-city", { radius: 400 });
     const { x, z } = manifest.spawn;

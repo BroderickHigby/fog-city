@@ -780,7 +780,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       this.settled(); // (keeps the load marks)
       const near = nearNow();
       if (near && !marked.near) { marked.near = true; markLoad('near-in'); nearStreetIn(); } // (every file of it is here)
-      return near && (detail?.settled() ?? true);
+      return near && streamer.detailsSettled() && (detail?.settled() ?? true);
     },
     /** Loading and budget counters, for overlays and tests. */
     info() {

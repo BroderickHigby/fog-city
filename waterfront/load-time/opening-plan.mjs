@@ -8,7 +8,7 @@
 // script files and the street pack are added by the build itself. A file that is listed but not
 // fetched makes the bar a little slow, one that is fetched but not listed a little fast: neither
 // stops it. The files of the near street, which the picture waits for after the first frame
-// (./near-first.mjs), are not listed, nor the loading picture (menu-starts/stills): it comes before
+// (./near-first.mjs), are not listed, nor the loading picture (menu-starts/poster.webp): it comes before
 // all of them, in one of two sizes.
 // `assets/<name>-*.<ext>` is a file the build names with a hash.
 import { gzipSync } from 'node:zlib';

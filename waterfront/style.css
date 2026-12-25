@@ -882,9 +882,9 @@ html[data-fog-city-shell='ios'], html[data-fog-city-shell='ios'] body { backgrou
 body:has(#script-help) #intro { display: none; }
 #script-help a, #recovery-mac { display: block; margin-top: 1rem; font-size: 1rem; color: var(--gold); }
 #game-recovery::backdrop { background: #0e1b22b8; }
-#recovery-message { margin: 0 0 1rem; }
+#recovery-message { margin: 0 0 1rem; text-wrap: balance; }
 #game-recovery.graphics { width: min(30rem, 92vw); max-width: none; padding: 1.6rem 1.8rem 1.4rem; }
-.graphics-help h2 { margin: 0 0 1rem; font-size: 1.55rem; line-height: 1.2; color: #f3cf91; }
+.graphics-help h2 { margin: 0 0 1rem; font-size: 1.55rem; line-height: 1.2; color: #f3cf91; text-wrap: balance; }
 .graphics-help h3 { margin: 0 0 .9rem; font-size: 1.15rem; color: #fff8e5; }
 .graphics-help section { min-height: 9.5rem; }
 .graphics-text { margin: .7rem 0 1rem; font-size: 1rem; color: #d5dddb; }

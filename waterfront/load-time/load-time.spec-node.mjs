@@ -62,7 +62,10 @@ test('what the near street does not need waits like a model, plain data too', ()
     assert.ok(existsSync(new URL('../../public/' + p, import.meta.url)), p + ' is missing');
   }
   assert.deepEqual(bodies.map((p) => distanceTo(placesFor(p), { x: 0, y: 2, z: 0 })), [0, 250, 260]);
-  for (const pattern of policy.rest) assert.ok(readdirSync(new URL('../../public/models/anim/', import.meta.url)).some((name) => new RegExp(pattern).test('models/anim/' + name)), pattern + ' names no file');
+  for (const pattern of policy.rest) {
+    const folder = pattern.slice(1, pattern.lastIndexOf('/') + 1);
+    assert.ok(readdirSync(new URL('../../public/' + folder, import.meta.url)).some((name) => new RegExp(pattern).test(folder + name)), pattern + ' names no file');
+  }
 });
 
 test('landmarks seen from far come right after the menu; small local models wait for the viewer', () => {

@@ -14,9 +14,6 @@ import { writeWalkingDog } from './load-time/dog-pack.mjs';
 import { packPictures } from './load-time/small-pictures.mjs';
 import { smallPictures } from '../scripts/assets/small-pictures.mjs';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
-import { OPENING_START, STILL_SIZES, startStill } from './menu-starts/pick.mjs';
-import { DEFAULT_CAR, PLAYER_CARS } from './player-car.mjs';
-import { startingWeatherFor } from './art/presets.js';
 import { sizeOpeningPlan, wireSize } from './load-time/opening-plan.mjs';
 import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
 import { fileURLToPath } from 'node:url';
@@ -224,28 +221,17 @@ await build({
           pack: { name: 'assets/' + packName, bytes: (await fs.stat(path.join(outDir, 'assets', packName))).size },
         });
         if (missing.length) console.warn('Loading bar: the opening plan lists files this build does not have: ' + missing.join(', '));
-        // The pictures of the plain start, for the page's very first paint (index.html, menu-starts/loading-photo.mjs):
-        // the game's own car on top, the player's other choices under `cars` (player-car.mjs), each in both sizes
-        // and with a soft first view, 0.4 kB in the page itself: the street is there before its picture is.
-        const weather = startingWeatherFor(new URLSearchParams());
-        const stillsWith = async car => {
-          const still = size => startStill(OPENING_START, weather, size, car);
-          const sizes = Object.fromEntries(Object.keys(STILL_SIZES).map(size => {
-            const name = still(size);
-            const file = files.find(file => file.type === 'asset' && file.originalFileNames?.some(from => path.basename(from) === name));
-            if (!file) throw Error('The build has no loading picture ' + name);
-            return [size, './' + file.fileName];
-          }));
-          const preview = await fs.readFile(path.join(root, 'menu-starts/stills', still('preview')), 'base64');
-          return { sizes, preview: 'data:image/webp;base64,' + preview };
-        };
-        const { sizes, preview } = await stillsWith(DEFAULT_CAR), cars = {};
-        for (const car of PLAYER_CARS) if (car !== DEFAULT_CAR) {
-          const other = await stillsWith(car);
-          cars[car] = { ...other.sizes, preview: other.preview };
-        }
-        // The iPhone and Mac apps read the names from opening-picture.json: they show the picture before their page does.
-        await fs.writeFile(path.join(outDir, 'opening-picture.json'), JSON.stringify(sizes) + '\n');
+        // The poster of the loading screen (menu-starts/pick.mjs), for the page's very first paint: its two sizes by name, and
+        // a soft first view, 0.4 kB in the page itself, which is there before the file is.
+        const poster = Object.fromEntries(['wide', 'phone'].map(size => {
+          const name = size === 'wide' ? 'poster.webp' : 'poster.phone.webp';
+          const file = files.find(file => file.type === 'asset' && file.originalFileNames?.some(from => path.basename(from) === name));
+          if (!file) throw Error('The build has no ' + name);
+          return [size, './' + file.fileName];
+        }));
+        const preview = 'data:image/webp;base64,' + await fs.readFile(path.join(root, 'menu-starts/poster.preview.webp'), 'base64');
+        // The iPhone and Mac apps read the names from opening-picture.json: they show the poster before their page does.
+        await fs.writeFile(path.join(outDir, 'opening-picture.json'), JSON.stringify(poster) + '\n');
         // Brotli browsers fetch the .br.bin copies: the page swaps these names and sizes in.
         await Promise.all(brotliCopies);
         plan.brotli = brotliSizes;
@@ -253,7 +239,7 @@ await build({
         // the same origin. Share the actual request and consume its body once.
         return [{ tag: 'script', injectTo: 'head-prepend', attrs: { type: 'module', crossorigin: true, src: './' + grid.fileName } },
           { tag: 'script', injectTo: 'head', children:
-          `window.__fcFirstStill = ${JSON.stringify({ ...sizes, preview, cars })};
+          `window.__fcPoster = ${JSON.stringify({ ...poster, preview })};
           window.__fcOpeningPlan = ${JSON.stringify(plan)};
           window.__fcStartPacks = () => {
             if (typeof DecompressionStream === 'undefined') return;

@@ -13,7 +13,7 @@
 //   - createStartHold({ ready, now }) keeps a start that was pressed early: ask(choice) is true when the
 //     start may happen now; else the choice is kept, and take() hands it back when the city is ready or
 //     after MAX_HOLD_MS (the game never waits for ever on one file).
-// Off with ?readyHold=0, ?trailer=, ?quality=cinema, ?perf, ?view= and review cameras (see readyHoldAllowed).
+// Off with ?readyHold=0, ?trailer=, ?quality=cinema, ?perf and review cameras (see readyHoldAllowed).
 import { pageQuality } from '../load-time/quality.js';
 
 export const QUIET_MS = 350;
@@ -76,10 +76,10 @@ if (typeof requestAnimationFrame === 'function' && typeof location !== 'undefine
 
 export function readyHoldAllowed(params) {
   if (params.get('readyHold') === '0' || params.has('trailer') || pageQuality.cinema) return false;
-  // (?perf and ?view: the repo's QA scripts click a start and expect it at once. ?readyHold=player keeps the hold as a player
-  // has it; ?readyHold=1 waits for every part within DRIVE_NEAR_M too, so that a measurement begins with a built city)
+  // (?perf: the repo's QA scripts click a start and expect it at once. ?readyHold=player keeps the hold as a player has it;
+  // ?readyHold=1 waits for every part within DRIVE_NEAR_M too, so that a measurement begins with a built city)
   if (['1', 'player'].includes(params.get('readyHold'))) return true;
-  for (const key of ['sight', 'photo', 'reviewCamera', 'buildingId', 'postcard', 'perf', 'view']) if (params.has(key)) return false;
+  for (const key of ['sight', 'photo', 'reviewCamera', 'buildingId', 'postcard', 'perf']) if (params.has(key)) return false;
   return params.get('fly') !== '1';
 }
 

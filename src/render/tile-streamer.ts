@@ -236,6 +236,11 @@ export class TileStreamer {
     return true;
   }
 
+  /** The details of the nearest buildings stand. They follow the tiles, and are built anew when a landmark takes a building's place. */
+  detailsSettled(): boolean {
+    return this.characters.settled();
+  }
+
   /** Street/terrain coverage for the first view, without waiting for distant scenery. */
   startupSurfaceReady(x: number, z: number): boolean {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
@@ -283,7 +288,8 @@ export class TileStreamer {
     }
     this.startLoads();
     this.pump(budgetMs);
-    this.characters.update(x,z,Math.min(1,budgetMs));
+    // (1 ms of a drive's 3 or 4 a frame, and a third of a wider budget: while the game waits behind its poster, or on a slow computer)
+    this.characters.update(x,z,Math.max(Math.min(1,budgetMs),budgetMs/3));
   }
 
   buildingDetailInfo():BuildingDetailStats{return this.characters.stats();}
