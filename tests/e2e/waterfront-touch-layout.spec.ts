@@ -243,7 +243,12 @@ async function mountRaceHud(page: Page) {
       const best = Number(query.get('best'));
       attachSticky({ $, race: { info: () => ({ phase: 'racing', course: { id: 'opening' }, player: { best } }) },
         get: () => ({ mode: 'driver', car: { x: 0, z: 0, heading: 0, speed: 15 } }), act: {} });
-      bindTouchDriving($('steering'), $('drive-stick'), document.querySelectorAll('#touch [data-key]'), () => {});
+      window.__touch = bindTouchDriving($('steering'), $('drive-stick'), document.querySelectorAll('#touch [data-key]'), () => {});
+      if (query.has('map')) { // (the small map with its button for the city map, as in the game: waterfront/playground)
+        const { attachPlayground } = await import('/waterfront/playground/index.js');
+        attachPlayground({ get: () => ({ mode: 'driver', car: { x: 0, z: 0, heading: 0, speed: 15 } }), roads: await fetch('/tiles/sf/roads.json').then(r => r.json()),
+          race: { locked: () => true }, scene: { add() {} }, camera: { position: { x: 0, z: 0 } }, ground: () => 0 });
+      }
       const standings = createStandingsHud();
       addEventListener("test-reset", () => standings.hide());
       standings.update([...FIELD, { name: 'You', player: true }].map((r, i) =>
@@ -327,6 +332,50 @@ test("a second finger can open and close the standings while steering", async ({
     await rank.tap();
     await expect(rank).toHaveAttribute("aria-expanded", "true");
   }
+});
+
+// (Dec 25, 2026, the test robots on a tablet: the button on the small map lay over the whole screen of a race, so the first
+// touch opened the city map and nobody could drive. The small map stands in the row of the race's signs there.)
+test("in a race the small map takes only its own touches: sticks, Boost, Drift, Horn, Menu and the road stay free, on tablets and phones", async ({ page }) => {
+  await mountRaceHud(page);
+  const cdp = await page.context().newCDPSession(page), mapOpen = () => page.evaluate(() => (window as any).__fogPlayground.mapOpen());
+  await page.goto("/waterfront/?best=209&boost&map");
+  await page.waitForFunction(() => document.querySelector("#pg-open:not([hidden])"));
+  for (const [width, height] of [[1024, 768], [768, 1024], [1180, 820], [820, 1180], [390, 844], [320, 568], [844, 390], [568, 320]] as const) await test.step(`${width} × ${height}`, async () => {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(async () => { for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done)); });
+    // Who gets a touch in the middle of each control, and how much of the screen is the map's
+    const seen = await page.evaluate(() => {
+      const wrong: string[] = [], name = (n: Element | null) => n && (n.id ? "#" + n.id : n.className || n.tagName);
+      const controls = [...document.querySelectorAll<HTMLElement>("#touch button, #touch .thumbstick, #hud nav button, #race-status")].filter((n) => n.checkVisibility({ checkVisibilityCSS: true }));
+      for (const n of controls) {
+        const r = n.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        if (!hit || !n.contains(hit)) wrong.push(`${name(n)} is under ${name(hit)}`);
+      }
+      const open = document.getElementById("pg-open")!, map = document.getElementById("navcard")!.getBoundingClientRect(), b = open.getBoundingClientRect(), shows = open.checkVisibility();
+      if (shows && (b.left < map.left - 1 || b.top < map.top - 1 || b.right > map.right + 1 || b.bottom > map.bottom + 1)) wrong.push(`#pg-open is ${Math.round(b.width)} by ${Math.round(b.height)}, the small map ${Math.round(map.width)} by ${Math.round(map.height)}`);
+      return { wrong, shows, controls: controls.length };
+    });
+    expect(seen.controls).toBeGreaterThan(6);
+    expect(seen.wrong).toEqual([]);
+    // Real fingers: the wheel turns and Boost is held, and the road opens nothing
+    const wheel = (await page.locator("#steering").boundingBox())!, boost = (await page.locator('#touch [data-key="shift"]').boundingBox())!;
+    const thumb = { id: 1, x: wheel.x + wheel.width / 2, y: wheel.y + wheel.height / 2 }, other = { id: 2, x: boost.x + boost.width / 2, y: boost.y + boost.height / 2 };
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [thumb] });
+    thumb.x += 16;
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [thumb] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [thumb, other] });
+    expect(Number(await page.locator("#steering").inputValue())).toBeGreaterThan(0);
+    expect(await page.evaluate(() => (window as any).__touch.has("shift")), "Boost is held").toBe(true);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.touchscreen.tap(width / 2, height * 0.55);
+    expect(await mapOpen(), "a touch on the road").toBe(false);
+    if (seen.shows) {
+      await page.locator("#pg-open").tap();
+      expect(await mapOpen(), "a touch on the small map").toBe(true);
+      await page.evaluate(() => (window as any).__fogPlayground.closeMap());
+    }
+  });
 });
 
 test("the race clock, rival, route cues, radio and boost tips leave one another and the driving controls clear", async ({ page }) => {
@@ -612,7 +661,7 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
       }
       const overlaps = await page.evaluate(() => {
         const controls = [...document.querySelectorAll(
-          "#pg-open, #navcard, #trip-meter, #hud header, #hud nav, #meter, #touch, #touch-interact, #sticky-next, #sticky-race, #caption-toggle, #bayfm-line, #race-caption, #notice, #sticky-arrow, #sticky-finish-note, #sticky-take, #lively-caption:not(:empty), #lively-flag.on",
+          "#navcard, #trip-meter, #hud header, #hud nav, #meter, #touch, #touch-interact, #sticky-next, #sticky-race, #caption-toggle, #bayfm-line, #race-caption, #notice, #sticky-arrow, #sticky-finish-note, #sticky-take, #lively-caption:not(:empty), #lively-flag.on",
         )].filter(control => control.getBoundingClientRect().width);
         const errors: string[] = [];
         for (const button of document.querySelectorAll("#pg-open, #hail, #sticky-race, #caption-toggle, #sticky-take, #touch-interact, #hud nav button")) {
@@ -1225,7 +1274,7 @@ test.describe("keyboard and mouse", () => {
 
   test("the Menu names its keys at a computer", async ({ page }) => {
     const menu = await wholeMenu(page);
-    for (const label of ["Get out · F", "Bay FM off · B", "Weather · V", "Sound on · M"]) expect(menu.words).toContain(label);
+    for (const label of ["Get out · F", "Bay FM off · B", "Weather · V", "Sound on · 0"]) expect(menu.words).toContain(label);
     expect(menu.folds).toContain("Controls");
     // (a player at the keyboard read "Start a race: View", a controller's button: owner, 2026-12-24)
     expect(menu.guide).toEqual(["Driving", "Fares & races", "On foot", "Camera & sound"]);

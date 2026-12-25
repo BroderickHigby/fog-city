@@ -172,6 +172,12 @@ export function createChase(camera, world) {
       camera.updateProjectionMatrix();
     }
     camera.lookAt(aim);
+    // (a heavy step near the car, 0 to 1: waterfront/wild)
+    if (follow.jolt > 0.01) {
+      const a = follow.jolt * 0.02, s = (follow.joltT = (follow.joltT ?? 0) + dt);
+      camera.rotateX(a * Math.sin(s * 47)); camera.rotateZ(a * 0.6 * Math.sin(s * 39 + 1));
+      follow.jolt *= Math.exp(-dt * 7);
+    } else if (follow.jolt) follow.jolt = 0;
     if (race?.shake) {
       // (an angle, in degrees: fx.js cue.shake)
       const a = (race.shake * Math.PI) / 180, s = race.seconds ?? 0;

@@ -7,7 +7,10 @@ export const SHOP_INTERIOR_GLSL = /* glsl */ `
 float fcSide( float x, float halfWidth, float px ) { return 1.0 - smoothstep( halfWidth - px, halfWidth + px, abs( x ) ); }
 // One display piece in its own 1.15 m stand: q is metres from its middle and up from the sill. rgb, and cover in a.
 vec4 fcShopPiece( vec2 q, float h, float px, float stock ) {
-  float kind = stock < 0.1 ? 0.9 : fract( h * 3.7 );
+  // An office lobby has a desk here and a plant there, and most of its window is free.
+  float kind = fract( h * 3.7 );
+  bool lobby = stock < 0.1;
+  if ( lobby ) kind = kind < 0.28 ? 0.9 : ( kind < 0.62 ? 0.5 : 0.8 );
   float tone = fract( h * 17.0 );
   vec3 dye = mix( vec3( 0.06 + 0.5 * tone ), 0.30 + 0.26 * cos( 6.2832 * ( fract( h * 31.0 ) + vec3( 0.0, 0.28, 0.55 ) ) ), 0.55 );
   if ( kind < 0.45 ) {
@@ -28,6 +31,19 @@ vec4 fcShopPiece( vec2 q, float h, float px, float stock ) {
     return vec4( c, max( max( garment, stand ), max( head, neck ) ) );
   }
   if ( kind < 0.72 ) {
+    if ( lobby ) {
+      // A desk with a screen, a lamp and somebody's chair behind it.
+      float slab = fcSide( q.x, 0.5, px ) * fcSide( q.y - 0.74, 0.02, px );
+      float front_ = fcSide( q.x, 0.46, px ) * step( 0.12, q.y ) * step( q.y, 0.72 );
+      float screen = fcSide( q.x + 0.14, 0.2, px ) * fcSide( q.y - 1.0, 0.125, px );
+      float foot = fcSide( q.x + 0.14, 0.02, px ) * step( 0.76, q.y ) * step( q.y, 0.9 );
+      float chair = fcSide( q.x - 0.24, 0.17 - 0.05 * smoothstep( 1.0, 1.2, q.y ), px ) * step( 0.76, q.y ) * step( q.y, 1.17 );
+      vec3 wood = mix( vec3( 0.30, 0.20, 0.12 ), vec3( 0.42, 0.41, 0.39 ), step( 0.5, tone ) );
+      vec3 d = mix( wood * ( 0.62 + 0.1 * step( 0.02, abs( abs( q.x ) - 0.16 ) ) ), wood * 1.3, slab );
+      d = mix( d, vec3( 0.09, 0.10, 0.12 ), chair * ( 1.0 - max( slab, front_ ) ) );
+      d = mix( d, vec3( 0.035 ), max( screen, foot ) );
+      return vec4( d, max( max( slab, front_ ), max( max( screen, foot ), chair ) ) );
+    }
     // A wooden table with stacked boxes.
     float top = fcSide( q.x, 0.44, px ) * fcSide( q.y - 0.56, 0.025, px );
     float legs = fcSide( abs( q.x ) - 0.39, 0.022, px ) * step( q.y, 0.56 );
@@ -38,13 +54,19 @@ vec4 fcShopPiece( vec2 q, float h, float px, float stock ) {
     vec3 c = mix( vec3( 0.21, 0.125, 0.07 ) * ( q.y > 0.53 ? 1.5 : 1.0 ), card * ( 0.95 - 0.35 * lid - 2.2 * inBox ), box );
     return vec4( c, max( box, max( top, legs ) ) );
   }
-  if ( kind < 0.72 + ( stock < 0.1 ? 0.0 : 0.12 ) ) return vec4( 0.0 );
+  if ( kind < 0.84 ) return vec4( 0.0 );
   // A plant in a pot.
   float pot = fcSide( q.x, 0.115 + 0.14 * q.y, px ) * step( 0.0, q.y ) * step( q.y, 0.34 );
-  vec2 c0 = ( q - vec2( 0.0, 0.78 ) ) / vec2( 0.33, 0.5 );
-  float turn = atan( c0.x, c0.y + 0.85 ), leafy = 0.72 + 0.28 * abs( cos( turn * 7.0 + h * 9.0 ) );
-  float crown = ( 1.0 - smoothstep( leafy - px * 3.0, leafy + px * 3.0, length( c0 ) ) );
-  vec3 green = vec3( 0.075, 0.15, 0.05 ) * ( 0.55 + 0.75 * abs( cos( turn * 7.0 + h * 9.0 ) ) ) * ( 0.7 + 0.5 * smoothstep( 0.3, 1.2, q.y ) );
+  // Long leaves in two rings from the pot, each with a light rib; the ring behind is darker and taller.
+  float tall_ = 0.8 + 0.45 * fract( h * 23.0 ), leaves = 7.0 + floor( 5.0 * fract( h * 41.0 ) );
+  vec2 c0 = ( q - vec2( 0.0, 0.3 ) ) / vec2( 0.42, tall_ );
+  float out_ = length( c0 ), turn = atan( c0.x, max( c0.y, 0.0 ) + 0.10 + 0.22 * out_ * out_ );
+  float near_ = abs( sin( turn * leaves + h * 9.0 ) ), far_ = abs( sin( turn * ( leaves + 1.0 ) + h * 5.0 ) );
+  float tip = 0.08 + px * 4.0;
+  float ringA = ( 1.0 - smoothstep( -tip, tip, out_ - 0.86 * pow( near_, 0.8 ) ) ) * step( 0.0, c0.y );
+  float ringB = ( 1.0 - smoothstep( -tip, tip, out_ - 1.02 * pow( far_, 0.8 ) ) ) * step( 0.0, c0.y );
+  float crown = max( ringA, ringB );
+  vec3 green = mix( vec3( 0.030, 0.062, 0.026 ) * ( 0.6 + 0.7 * far_ ), vec3( 0.062, 0.125, 0.045 ) * ( 0.45 + 0.8 * near_ * near_ ), ringA ) * ( 0.65 + 0.6 * out_ );
   vec3 clay = mix( vec3( 0.42, 0.40, 0.37 ), vec3( 0.36, 0.17, 0.10 ), step( 0.5, tone ) ) * ( 1.0 - 14.0 * q.x * q.x );
   return vec4( mix( clay, green, crown ), max( pot, crown ) );
 }
@@ -91,7 +113,16 @@ vec3 fcShopRoom( vec2 p, vec2 size, vec2 shift, float seed, float px, float stoc
       // The uprights between two bays of shelves.
       shelf = mix( shelf, wall * 1.05, step( 0.65, abs( fract( back.x / 1.35 ) - 0.5 ) * 1.35 ) );
       room = mix( shelf, wall * 0.6, smoothstep( 0.02, 0.08, px ) );
-    } else if ( stock < 0.1 ) room *= 0.86 + 0.14 * step( 0.03, fract( back.x / 1.2 ) );
+    } else if ( stock < 0.1 ) {
+      // Panels to the height of a chair, and a framed print on some of the wall above.
+      room *= ( 0.86 + 0.14 * step( 0.03, fract( back.x / 1.2 ) ) ) * ( back.y < 0.95 ? 0.72 : 1.0 );
+      float hang = floor( back.x / 2.4 ), art = fcHash( vec2( hang, seed * 77.0 ) );
+      vec2 at = vec2( ( fract( back.x / 2.4 ) - 0.5 ) * 2.4, back.y - 1.55 ), half_ = vec2( 0.34 + 0.3 * fract( art * 7.0 ), 0.36 );
+      float frame = fcSide( at.x, half_.x, px ) * fcSide( at.y, half_.y, px ) * step( art, 0.62 );
+      float sheet = fcSide( at.x, half_.x - 0.04, px ) * fcSide( at.y, half_.y - 0.04, px );
+      vec3 ink = vec3( 0.25, 0.22, 0.17 ) + vec3( 0.15, 0.11, 0.10 ) * cos( 6.2832 * ( art * 5.0 + 0.17 * floor( ( at.y + 0.3 * sin( at.x * 5.0 + art * 40.0 ) ) * 6.0 ) + vec3( 0.0, 0.08, 0.3 ) ) );
+      room = mix( room, mix( vec3( 0.05 ), ink, sheet ), frame );
+    }
     room *= 0.7 + 0.3 * smoothstep( -0.35, 0.3, back.y );
   }
   // Display pieces half a metre in: they slide less than the back wall, which is what gives the depth.

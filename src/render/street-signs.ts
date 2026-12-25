@@ -55,6 +55,13 @@ function platesFor(blade: CornerRecord["blades"][number]) {
 }
 
 /** The atlas rows a cell needs, in first-seen order. */
+/** The corner without the plates of streets that have no name ("UNNAMED 64" in the road file), or null when none is left. */
+export function namedCorner(corner: CornerRecord): CornerRecord | null {
+  const blades = corner.blades.filter((blade) => !/^unnamed\b/i.test(blade.name));
+  if (blades.length === corner.blades.length) return corner;
+  return blades.length ? { ...corner, blades } : null;
+}
+
 export function bladeNames(corners: readonly CornerRecord[]): string[] {
   const names = new Set<string>();
   for (const corner of corners) for (const blade of corner.blades) {

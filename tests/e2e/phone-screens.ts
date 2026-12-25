@@ -26,6 +26,17 @@ export async function fullDriveScreen(page: Page) {
   });
 }
 
+/** The game's buttons as they are on foot (waterfront/main.js, syncWalkingControls()): one stick walks and turns. */
+export const onFootScreen = (page: Page) => page.evaluate(() => {
+  const $ = (id: string) => document.getElementById(id)!, key = (k: string) => document.querySelector<HTMLElement>(`#touch [data-key="${k}"]`)!;
+  for (const id of ["meter", "hail", "race-start"]) $(id).hidden = true;
+  $("drive-stick").parentElement!.hidden = true;
+  for (const k of ["drift", "horn"]) key(k).hidden = true;
+  $("jump").hidden = false;
+  key("shift").textContent = "Run";
+  $("touch-interact").textContent = "Get in";
+});
+
 /** Hold the open page as one phone after another: `await hold(PHONE_SCREENS[0])`. (The page needs isMobile and hasTouch.) */
 export async function phoneHolder(page: Page) {
   const cdp = await page.context().newCDPSession(page);

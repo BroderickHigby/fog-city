@@ -93,7 +93,7 @@ test("the early grid respects a muted link and restores keyboard start after Opt
   const songs: string[] = [];
   page.on("request", request => {
     // Vite imports the URL as a script. Only a fetch or media request downloads the recording.
-    if (["media", "fetch"].includes(request.resourceType()) && request.url().includes("all-i-want-is-tonight")) {
+    if (["media", "fetch"].includes(request.resourceType()) && /\/assets\/(radio\/(suno\/)?)?[^/]+\.mp3/.test(request.url())) {
       songs.push(request.url());
     }
   });
@@ -130,8 +130,13 @@ test("a new player races the first race from the menu to the finish with the key
   // The menu shows the taxi on the race's own street, by day: the place the game loaded on.
   const menu = await page.evaluate(() => {
     const w = (window as unknown as { __waterfront: Hooks }).__waterfront, i = w.info();
-    return { x: i.car.x, z: i.car.z, heading: i.car.heading, earnings: i.earnings, booking: i.booking, kerb: w.vehiclesNear(i.car.x, i.car.z, 12).kerb.length };
+    return { x: i.car.x, z: i.car.z, heading: i.car.heading, earnings: i.earnings, booking: i.booking, kerb: w.vehiclesNear(i.car.x, i.car.z, 12).kerb.length,
+      parked: w.vehiclesNear(i.car.x, i.car.z, 20_000).parked.map((v) => v.id),
+      curb: (window as unknown as { __fcStreetLife?: { standingCars(box: number[]): unknown[] } }).__fcStreetLife!.standingCars([-20_000, -20_000, 20_000, 20_000]).length };
   });
+  // Owner, 2026-12-25: no parked cars, anywhere in the city (waterfront/parked-share.mjs).
+  expect(menu.parked, "parked cars in the city").toEqual([]);
+  expect(menu.curb, "cars at the curbs of the streets that are loaded").toBe(0);
   expect(menu.earnings).toMatchObject({ cents: 0, rides: 0, recent: {} });
   expect(menu.booking).toBeNull();
   expect(menu.kerb, "kerb cars within 12 m of the taxi on the menu").toBe(0);

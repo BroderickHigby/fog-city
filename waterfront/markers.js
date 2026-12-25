@@ -76,7 +76,8 @@ export function createMarkers(scene, ground, fallbackRider) {
   const beacon = new T.Mesh(new T.OctahedronGeometry(0.25), paint.clone());
   group.add(beacon);
   group.visible = false;
-  return function show(fare, target, seconds, car) {
+  /** `lead`: false while another goal leads the player (the point they set on the map): the stop shows, the arrows to it do not. */
+  return function show(fare, target, seconds, car, lead = true) {
     group.visible = !!target;
     if (!target) return;
     // (pickup green, drop-off warm gold: saturated enough to read on gray asphalt and in golden-hour light)

@@ -17,7 +17,7 @@ import { createFeatStore } from './record.mjs';
 import { MILE } from '../units.mjs';
 import { renderFeats } from './page.js';
 
-const EVENTS = Object.freeze(['fare', 'race', 'challenge', 'postcard', 'relic', 'flow', 'request', 'happening', 'regular', 'lost', 'grip', 'viewer', 'angel']);
+const EVENTS = Object.freeze(['fare', 'race', 'challenge', 'postcard', 'relic', 'flow', 'request', 'happening', 'regular', 'lost', 'grip', 'viewer', 'angel', 'coldchain', 'mixer']);
 const GROUP_TONE = new Map(GROUPS.map((g) => [g.id, g.tone]));
 /** A feat worth this much XP or more is a big moment (note priority 2). */
 const BIG = 200;

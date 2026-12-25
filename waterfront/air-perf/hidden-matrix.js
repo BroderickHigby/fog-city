@@ -17,7 +17,7 @@ export function installHiddenMatrixSkip({ enabled = true } = {}) {
   const base = T.Object3D.prototype.updateMatrixWorld;
   let walking = false;
   T.Object3D.prototype.updateMatrixWorld = function (force) {
-    if (walking && this.visible === false) {
+    if (walking && this.visible === false && !this.isBone) { // (src/render/bone-walk.ts hides the bones of shown people)
       if (force) this.matrixWorldNeedsUpdate = true;
       return;
     }

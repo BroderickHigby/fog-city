@@ -391,6 +391,36 @@ test('around town: a regular\'s story and both its endings, lost items given bac
   assert.deepEqual(Object.keys(r.rec.endings).sort(), ['dot:b', 'wen:a', 'wen:b']);
 });
 
+/** Both cold chain runs in a day, and out of the mixer. */
+function deliveriesAndMixer(r) {
+  r.event('coldchain', { run: 'dough', delivered: true, grade: 'A', cents: 9000, inBand: 1, day: 20811, price: 18 });
+  r.event('coldchain', { run: 'bricks', delivered: true, grade: 'A', cents: 9000, inBand: 1, day: 20811, utilization: 100 });
+  r.event('mixer', { escaped: true, clean: true, unseen: true, weather: 'clear', seconds: 40, clock: 100, cents: 8000 });
+}
+
+test('the cold chain runs and the mixer', () => {
+  const r = rig();
+  // cold chain: a lost run is nothing; the starter out of its band for a moment is no perfect rise
+  r.event('coldchain', { run: 'dough', delivered: false, grade: null, cents: 0, inBand: 1, day: 20810 });
+  r.event('coldchain', { run: 'dough', delivered: true, grade: 'B', cents: 6000, inBand: 0.93, day: 20810 });
+  assert.ok(!r.done.has('cold-rise'));
+  r.event('coldchain', { run: 'bricks', delivered: true, grade: 'B', cents: 6000, inBand: 0.9, day: 20811, utilization: 97 });
+  assert.ok(!r.done.has('cold-cool') && !r.done.has('cold-day'), 'the chips throttled, and on another day than the starter');
+  assert.deepEqual(Object.keys(r.rec.coldruns), ['20811:bricks'], 'only the latest day is kept');
+  r.event('coldchain', { run: 'dough', delivered: true, grade: 'A', cents: 9000, inBand: 1, day: 20811 });
+  assert.ok(r.done.has('cold-rise') && r.done.has('cold-day'));
+  r.event('coldchain', { run: 'bricks', delivered: true, grade: 'A', cents: 9000, inBand: 1, day: 20812, utilization: 100 });
+  assert.ok(r.done.has('cold-cool'));
+  // the mixer: caught or late is nothing; seen in the fog is not unseen, and not a clear day
+  r.event('mixer', { escaped: false, clean: false, unseen: false, how: 'caught', weather: 'clear', seconds: 30, clock: 100, cents: 0 });
+  r.event('mixer', { escaped: true, clean: true, unseen: false, weather: 'fog', seconds: 70, clock: 100, cents: 6000 });
+  assert.ok(!r.done.has('mixer-ghost') && !r.done.has('mixer-sun') && !r.done.has('mixer-quick'));
+  r.event('mixer', { escaped: true, clean: false, unseen: false, weather: 'clear', seconds: 50, clock: 100, cents: 3000 });
+  assert.ok(r.done.has('mixer-quick') && !r.done.has('mixer-sun'), 'cornered once on a clear day');
+  r.event('mixer', { escaped: true, clean: true, unseen: true, weather: 'morning', seconds: 80, clock: 100, cents: 7000 });
+  assert.ok(r.done.has('mixer-ghost') && r.done.has('mixer-sun'));
+});
+
 test('every feat of the list can be done by the judge', () => {
   // (each scripted run above, once more in one place, against the whole list)
   const ids = new Set();
@@ -417,6 +447,7 @@ test('every feat of the list can be done by the judge', () => {
   r.facts.relicSet = (id) => id; r.facts.weather = 'night'; r.step(1);
   for (const id of ['dotcom', 'crypto', 'dotcom']) r.event('relic', { id });
   aroundTown(r);
+  deliveriesAndMixer(r);
   all(r);
   const missing = FEATS.map((f) => f.id).filter((id) => !ids.has(id));
   assert.deepEqual(missing, []);
