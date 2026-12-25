@@ -160,6 +160,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     }
   }
 
+  const inSteps = (x) => 2 ** (Math.round(Math.log2(x) * 48) / 48);
   function applyShadow(camera) {
     if (!sun?.shadow || !s.shadow.on || !renderer.shadowMap?.enabled || !sun.castShadow || !camera.isPerspectiveCamera) return;
     const dir = sky?.sunDirection;
@@ -170,8 +171,9 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     lastFit = fitShadow(sun, camera, dir, reach, { mapSize: sun.shadow.mapSize.x });
     const range = sun.shadow.camera.far - sun.shadow.camera.near;
     // the filter reaches `radius` texels across a sloped receiver: push along the normal that far
-    sun.shadow.normalBias = lastFit.texel * (1.2 + s.shadow.radius);
-    sun.shadow.bias = -lastFit.texel / range;
+    // (in steps of 1.5 %: a value that drifts goes to every shader program again in every frame)
+    sun.shadow.normalBias = inSteps(lastFit.texel * (1.2 + s.shadow.radius));
+    sun.shadow.bias = -inSteps(lastFit.texel / range);
     stats.reach = Math.round(reach); stats.texel = +lastFit.texel.toFixed(3);
   }
 
