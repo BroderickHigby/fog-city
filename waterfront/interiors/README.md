@@ -10,6 +10,10 @@ To add a building:
    - `doors`: [{ at, out: unit vector to the street, half, height, steps: [[meters out, height], ...], stepsHalf }]
    - `solids`: [{ id, ring, top, under?, bottom? }], what stops a walker
    - `decks`: [{ ring, floor, thick? }], floors over other floors (leave the stairs' hole out of `ring`); `stairs`: [{ from: [u, v, height], to: [u, v, height], half }]
+   - `levels`: [{ rooms, floor, thick, wallTop, decks: [ring, ...] }], whole floors above the ground floor, lowest first: rooms that overlap are open
+     to each other, `decks` are what one stands on (every room, less the holes)
+   - `lift`: [{ name, at, floor, out }], the cars of one lift, a stop each (`lift.mjs`)
+   - `signOut`, `signUp`: where the sign that shows the way in hangs, meters out of the first door and over its head (`marker.js`)
    - `plan`: { floor, tour }: `tour` is the walk the tests take, from the street through every room and out
    - `model` (public/), `budget` { bytes }, `hide` (meshes or materials of the outside model to take away), `rig` (camera)
 2. A look (`inside.js` says what it gives): doors to turn, how the inside is built and lit. Put it in `LOOKS` in `index.js`.

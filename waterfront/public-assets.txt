@@ -138,6 +138,7 @@ models/crowd/Male_Adult_06.glb
 models/crowd/Male_Adult_08.glb
 models/crowd/Male_Adult_10.glb
 models/crowd/Male_Adult_12.glb
+models/de-young-inside.glb
 models/de-young.glb
 models/de-young_far.glb
 models/dog.glb

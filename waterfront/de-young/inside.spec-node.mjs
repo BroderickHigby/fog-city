@@ -7,11 +7,14 @@ import { createTileLoader } from '../../src/render/gltf-loader.ts';
 import { FOOT, makeFoot, stepFoot } from '../../src/sim/foot.ts';
 import { ROOF_STEP_M, circleBlocked, circleBlockedBand, pointInPolygon, surfaceHeight } from '../../src/sim/world.ts';
 import { createChase } from '../chase.js';
+import { cameraRig, STREET_RIG } from '../interiors/camera.mjs';
 import { loadRaceCity } from '../race/field-table.mjs';
-import { APPROACH, DOOR, LIFT, OUTLINE, ROOMS, STAIR, TOUR, WINDOWS, deYoungWorld, toPlan, toWorld } from './site.mjs';
+import { deYoung } from './house.mjs';
+import { APPROACH, DOOR, LIFT, OUTLINE, OUTLINE_UP, ROOMS, STAIR, TOUR, WINDOWS, deYoungWorld, toPlan, toWorld } from './site.mjs';
 
+globalThis.self ??= globalThis; // (the loader asks for it; the pictures themselves are not opened in Node)
 const { world: cars } = await loadRaceCity();
-const feet = deYoungWorld(cars);
+const feet = deYoungWorld(cars), holds = deYoung.holds(cars);
 const MODEL = new URL('../../public/models/de-young-inside.glb', import.meta.url);
 const model = await createTileLoader().parseAsync(new Uint8Array(readFileSync(MODEL)).buffer, '');
 model.scene.updateMatrixWorld(true);
@@ -20,7 +23,9 @@ const inRoom = (r, u, v, y, slack = 0) => y > r.floor - .3 - slack && y < r.ceil
 /** The rooms (and doorways) that hold a plan point at height y over the ground floor. */
 const roomsAt = (u, v, y) => ROOMS.filter(r => inRoom(r, u, v, y));
 const planOf = p => { const [u, v] = toPlan(p.x, p.z); return [u, v, p.y - DOOR.floorY]; };
+/** In the outline of the building at the ground. */
 const inBuilding = (u, v) => pointInPolygon(u, v, OUTLINE);
+const HALLS = ROOMS.filter(r => !r.way); // (the rest are the ways between them: places to stand, not rooms)
 const free = p => !circleBlockedBand(feet, p.x, p.z, FOOT.radius - .02, p.y + ROOF_STEP_M, p.y + FOOT.height);
 
 /** Walk to each plan point in turn, as a player does: forward held, turning towards it. */
@@ -48,7 +53,7 @@ function walk(stops, { sprint = false, each = () => {} } = {}) {
 
 for (const sprint of [false, true]) test(`1. in from the path, through every room and out again, ${sprint ? 'at a sprint' : 'at a jog'}`, () => {
   const { p, seen } = walk([...APPROACH, ...TOUR, ...[...APPROACH].reverse()], { sprint, each: q => assert.ok(free(q), 'in a wall at ' + planOf(q)) });
-  const missed = ROOMS.filter(r => !r.byLift && !seen.has(r.id)).map(r => r.id);
+  const missed = HALLS.filter(r => !r.byLift && !seen.has(r.id)).map(r => r.id);
   assert.deepEqual(missed, []);
   assert.ok(!inBuilding(...toPlan(p.x, p.z)), 'the walk ends in the open air');
 });
@@ -74,13 +79,13 @@ test('3. 60 walkers sprint about for 40 s: the only way out is the front door', 
   const random = () => (seed = Math.imul(seed ^ seed >>> 15, 2246822519) + 1013904223 >>> 0) / 4294967296;
   const door = ([u, v]) => Math.hypot(u - DOOR.at[0], v - DOOR.at[1]) < 4;
   for (let k = 0; k < 60; k++) {
-    const r = ROOMS[k % ROOMS.length], c = r.middle, [x, z] = toWorld(...c);
+    const r = HALLS[k % HALLS.length], c = r.middle, [x, z] = toWorld(...c);
     let p = makeFoot(x, DOOR.floorY + r.floor, z, random() * 7), steer = 0, was = c;
     for (let t = 0; t < 40 * 60; t++) {
       if (t % 40 === 0) steer = random() < .4 ? 0 : random() * 2 - 1;
       p = stepFoot(feet, p, { steer, throttle: 1, brake: 1, actions: 0 }, [], []);
       const [u, v, h] = planOf(p);
-      if (!inBuilding(u, v)) { assert.ok(door(was), `out through a wall of ${r.id} at ${was.map(n => n.toFixed(1))}`); break; }
+      if (!inBuilding(u, v) && !roomsAt(u, v, h).length) { assert.ok(door(was), `out through a wall of ${r.id} at ${was.map(n => n.toFixed(1))}`); break; }
       assert.ok(h > -.1, 'under the floor at ' + [u, v, h]);
       assert.ok(roomsAt(u, v, h).length, `between the rooms at ${[u, v, h].map(n => n.toFixed(2))}`);
       was = [u, v];
@@ -90,13 +95,14 @@ test('3. 60 walkers sprint about for 40 s: the only way out is the front door', 
 
 test('4. for cars the building is as solid as before', () => {
   assert.notEqual(cars, feet);
-  for (const r of ROOMS) { const [x, z] = toWorld(...r.middle); if (!r.byLift) assert.ok(circleBlocked(cars, x, z, 1), r.id); }
+  for (const r of HALLS) { const [x, z] = toWorld(...r.middle); if (!r.byLift) assert.ok(circleBlocked(cars, x, z, 1), r.id); }
 });
 
 test('5. the camera stays in the rooms or in the open air on the whole tour', () => {
   const camera = new PerspectiveCamera(56, 16 / 9, .1, 5000), chase = createChase(camera, feet);
   let first = true, bad = [];
   walk([...APPROACH, ...TOUR, ...[...APPROACH].reverse()], { each: (p, u, v, h) => {
+    cameraRig(chase.rig, STREET_RIG, holds(p.x, p.y, p.z) ? deYoung : null, 1 / 60);
     chase({ ...p, lateral: 0 }, 1 / 60, first); first = false;
     const [a, b] = toPlan(camera.position.x, camera.position.z), y = camera.position.y - DOOR.floorY;
     const open = !inBuilding(a, b) || !inBuilding(u, v);
@@ -108,7 +114,7 @@ test('5. the camera stays in the rooms or in the open air on the whole tour', ()
 test('6. from the middle of every room there is no hole to see', () => {
   const ray = new Raycaster(), meshes = [];
   model.scene.traverse(o => { if (o.isMesh) meshes.push(o); });
-  for (const r of ROOMS) for (const eye of [1.7, 2.6]) for (let i = 0; i < 300; i++) {
+  for (const r of HALLS) for (const eye of [1.7, 2.6]) for (let i = 0; i < 300; i++) {
     const y = 1 - 2 * (i + .5) / 300, a = i * 2.399963, s = Math.sqrt(1 - y * y);
     const dir = new Vector3(Math.cos(a) * s, y, Math.sin(a) * s);
     ray.set(new Vector3(r.middle[0], r.floor + eye, r.middle[1]), dir);
@@ -141,7 +147,8 @@ test('7. nothing of the inside shows on the outside of the copper', () => {
     for (let i = 0; i < at.count; i++) {
       p.fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld);
       if (p.y > 14.5) continue; // (the tower: its own outline, checked by the lift test's floor)
-      assert.ok(inBuilding(p.x, p.z), `${o.material.name} at ${p.toArray().map(n => n.toFixed(2))}`);
+      // (the upper floor hangs over the porch)
+      assert.ok(pointInPolygon(p.x, p.z, p.y < 5.6 ? OUTLINE : OUTLINE_UP), `${o.material.name} at ${p.toArray().map(n => n.toFixed(2))}`);
     }
   });
 });
@@ -157,7 +164,7 @@ test('8. the lift reaches the observation floor and comes back, and the view is 
   }
   assert.notDeepEqual(low.floor, high.floor);
   const deck = ROOMS.find(r => r.byLift), sides = new Set();
-  for (const w of WINDOWS) if (w.bottom > deck.floor) { const a = Math.atan2(w.to[1] + w.from[1] - 2 * deck.middle[1], w.to[0] + w.from[0] - 2 * deck.middle[0]); sides.add(Math.round(a / (Math.PI / 2)) & 3); }
+  for (const w of WINDOWS) if (w.bottom >= deck.floor) { const a = Math.atan2(w.to[1] + w.from[1] - 2 * deck.middle[1], w.to[0] + w.from[0] - 2 * deck.middle[0]); sides.add(Math.round(a / (Math.PI / 2)) & 3); }
   assert.equal(sides.size, 4);
   // Its walls hold: no walker falls from the tower.
   for (let a = 0; a < 6.28; a += .2) {

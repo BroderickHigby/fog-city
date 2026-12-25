@@ -38,12 +38,13 @@ export function houseLight(day, night) {
 export function createInside(scene, house, look, { low = false, load = null } = {}) {
   const read = load ?? look.load ?? (() => createGltfLoader().loadAsync(CITY_ASSET_ROOT + house.model).then((g) => g.scene));
   let leaves = [], model = null, asked = false, inside = null;
+  const hidden = []; // (of the outside, while the inside is drawn)
   const doors = house.createDoors((door, angle) => { for (const leaf of leaves) if (leaf.door === door) leaf.node.rotation.y = leaf.turn * angle; });
   return {
     house, doors,
     update(eye) {
       const far = Math.max(Math.abs(eye.x - house.at.x), Math.abs(eye.z - house.at.z)) - house.reach;
-      if (inside) inside.group.visible = far < SHOW_M;
+      if (inside && inside.group.visible !== far < SHOW_M) { inside.group.visible = far < SHOW_M; for (const o of hidden) o.visible = !inside.group.visible; }
       if (far > FETCH_M) return;
       if (!model) { model = findLandmark(scene, house.landmark); if (!model) return; leaves = look.open(model) ?? []; }
       if (!asked) {
@@ -54,7 +55,7 @@ export function createInside(scene, house, look, { low = false, load = null } = 
           for (const part of ['position', 'rotation', 'scale']) made.group[part].copy(model[part]);
           made.group.updateMatrixWorld(true);
           const hide = new Set(house.hide);
-          model.traverse((o) => { if (o.isMesh && (hide.has(o.name) || hide.has(o.material.name))) o.visible = false; });
+          model.traverse((o) => { if (o.isMesh && (hide.has(o.name) || hide.has(o.material.name))) { o.visible = false; hidden.push(o); } });
           scene.add(made.group);
           inside = made;
         }).catch((error) => console.warn(`[waterfront] the inside of ${house.id}`, error));

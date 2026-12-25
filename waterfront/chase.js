@@ -15,7 +15,7 @@ export function createChase(camera, world) {
     withCar = 0; // (0 to 1: how much of the car's own way the camera goes along with at once)
   const carAt = { x: 0, z: 0 };
   // Boom length and height scales and the aim height over the car: a low sports car sets a lower rig.
-  const rig = { boom: 1, rise: 1, aim: 1.43 };
+  const rig = { boom: 1, rise: 1, aim: 1.43, indoors: false }; // (indoors: interiors/camera.mjs)
   let shut = false; // (follow.beside: something stands in the view from the side)
   /** The boom at `speed`, looked round by `pitch`: how far back it reaches and how high it ends over the car's feet. */
   function boomFor(speed, pitch, on = 0, kick = 0) {
@@ -93,6 +93,8 @@ export function createChase(camera, world) {
     } else {
       if (withCar > 1e-3) { camera.position.x += (car.x - carAt.x) * withCar; camera.position.z += (car.z - carAt.z) * withCar; }
       camera.position.lerp(wanted, -Math.expm1(-dt * 12));
+      // (in a house the way from one good place to the next can cut the corner of a doorway: go on to where the wall ends)
+      if (rig.indoors) for (let i = 0; i < 6 && circleBlockedBand(world, camera.position.x, camera.position.z, 0.14, camera.position.y - 0.1, camera.position.y + 0.1); i++) camera.position.lerp(wanted, 0.4);
       aim.lerp(focus, -Math.expm1(-dt * 11));
     }
     carAt.x = car.x; carAt.z = car.z;

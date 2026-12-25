@@ -1,14 +1,19 @@
 // Every building the player can walk into: one object for main.js. A house is its numbers (houses.mjs) and its look here.
 import { conservatoryLook } from '../conservatory/look.js';
 import { cameraRig, STREET_RIG } from './camera.mjs';
+import { deYoungLook } from '../de-young/look.js';
 import { HOUSES } from './houses.mjs';
 import { createInside } from './inside.js';
+import { createLifts } from './lift.mjs';
+import { createMarker } from './marker.js';
 
-const LOOKS = { conservatory: conservatoryLook };
+const LOOKS = { conservatory: conservatoryLook, 'de-young': deYoungLook };
 
 export function createInteriors(scene, world, { low = false } = {}) {
   const all = HOUSES.map((house) => createInside(scene, house, LOOKS[house.id], { low })), floors = HOUSES.map((house) => house.floor(world));
-  const within = (p) => HOUSES.find((house) => house.near(p.x, p.z) && house.inside(...house.toPlan(p.x, p.z))) ?? null;
+  const holds = HOUSES.map((house) => house.holds(world)), within = (p) => HOUSES[holds.findIndex((has) => has(p.x, p.y, p.z))] ?? null;
+  const signs = HOUSES.map((house) => createMarker(scene, house, world)), lifts = createLifts(HOUSES.filter((house) => house.lift), world);
+  const shade = { level: 0, node: null };
   return {
     /** The height of a house's floor or steps, or null. */
     floor(x, z, feet) { for (const floor of floors) { const y = floor(x, z, feet); if (y !== null) return y; } return null; },
@@ -17,7 +22,15 @@ export function createInteriors(scene, world, { low = false } = {}) {
     step(dt, people) { for (const one of all) one.doors.step(dt, people); },
     /** The camera behind a walker, each picture. */
     camera(rig, player, dt) { cameraRig(rig, STREET_RIG, within(player), dt); },
-    update(eye) { for (const one of all) one.update(eye); },
+    /** One tick for a walker by a lift: null, or { dark: 0 to 1, foot?: where the ride puts them }. */
+    ride: (dt, walker) => lifts.step(dt, walker),
+    /** The dark of a lift on its way, over the picture and under the buttons. */
+    dark(level) {
+      if (level === shade.level) return;
+      if (!shade.node) { shade.node = document.createElement('div'); shade.node.style.cssText = 'position:fixed;inset:0;background:#0b0907;pointer-events:none;z-index:1'; document.body.append(shade.node); }
+      shade.level = level; shade.node.style.opacity = level; shade.node.hidden = level === 0;
+    },
+    update(eye) { const here = within(eye); for (const one of all) one.update(eye); for (const one of signs) one.update(eye, here); },
     within,
   };
 }

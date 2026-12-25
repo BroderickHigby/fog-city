@@ -25,4 +25,6 @@ Written 2026-12-24, before any code of the inside. A test that fails is fixed in
 12. **Loading.** At the Ferry Building the game asks for no file of the inside. At the museum it does.
 13. **Pictures.** Lobby, court, gallery, tower and front door, by day and at night. No black surface, no sky through a
     wall, no rain in a room. A person looks at them beside photos of the real rooms.
-14. **Frame rate** (Mac, measured by the frame rate thread). Outside: no loss against main. Inside: 60 pictures a second.
+14. **Door.** No picture takes longer than 0.1 s while the player walks up to the door and in (Mac).
+15. **Sign.** From the path in front of the museum a sign shows the way in. It is gone inside.
+16. **Frame rate** (Mac, measured by the frame rate thread). Outside: no loss against main. Inside: 60 pictures a second.

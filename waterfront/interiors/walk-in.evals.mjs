@@ -14,6 +14,7 @@ const file = (path) => new URL('../../' + path, import.meta.url);
 export function walkInEvals(test, house, { cars, feet, roads }) {
   const { id, plan, toWorld, toPlan } = house, floor = house.floor(cars), base = house.ground ?? meshGroundHeight(cars, house.at.x, house.at.z);
   const from = (u, v) => { const [x, z] = toWorld(u, v); return makeFoot(x, floor(x, z) ?? meshGroundHeight(cars, x, z), z, 0); };
+  const inside = (p) => house.insideAt(...toPlan(p.x, p.z), p.y - base);
   /** Walk with the real step of the game, doors and all. */
   function walk(p, stops, doors, each = () => {}) {
     for (const [u, v] of stops) {
@@ -35,13 +36,13 @@ export function walkInEvals(test, house, { cars, feet, roads }) {
     let was = null;
     const p = walk(from(...plan.tour[0]), plan.tour.slice(1), doors, (p) => {
       const [u, v] = toPlan(p.x, p.z);
-      for (const [name, ring] of Object.entries(house.rooms)) if (house.inRoom(ring, u, v)) seen.add(name);
-      if (house.inside(u, v)) assert.ok(Math.abs(p.y - floor(p.x, p.z, p.y)) < .02, `off the floor at ${[u, v]}`);
+      for (const [name, ring] of Object.entries(house.rooms)) if (p.y - base < plan.floor + 1 && house.inRoom(ring, u, v)) seen.add(name);
+      if (inside(p)) assert.ok(Math.abs(p.y - floor(p.x, p.z, p.y)) < .02, `off the floor at ${[u, v]}`);
       if (was !== null) assert.ok(Math.abs(p.y - was) < .36, `a jolt of ${p.y - was} at ${[u, v]}`);
       was = p.y;
     });
     assert.deepEqual([...seen].sort(), Object.keys(house.rooms).sort(), 'every room');
-    assert.ok(!house.inside(...toPlan(p.x, p.z)), 'and back in the open');
+    assert.ok(!inside(p), 'and back in the open');
   });
 
   test(`${id}: a runner who tries every direction leaves only through a door`, () => {
@@ -53,8 +54,8 @@ export function walkInEvals(test, house, { cars, feet, roads }) {
         if (tick % 90 === 0) p = { ...p, heading: random() * 6.283 };
         p = stepFoot(feet, p, { ...GO, actions: tick % 70 < 3 ? 1 : 0 }, [], [], floor);
         const [a, b] = toPlan(p.x, p.z);
-        if (!house.inside(a, b)) { assert.ok(house.doors.some((d) => house.inDoorway(d, a, b, .6)), `through a wall at ${[a, b]}`); break; }
-        assert.ok(p.y < base + plan.floor + 1.6, `on top of something at ${[a, b, p.y - base]}`);
+        if (!inside(p)) { assert.ok(house.doors.some((d) => house.inDoorway(d, a, b, .6)), `through a wall at ${[a, b]}`); break; }
+        assert.ok(p.y < (floor(p.x, p.z, p.y) ?? base) + 1.6, `on top of something at ${[a, b, p.y - base]}`);
       }
     }
   });
@@ -69,8 +70,9 @@ export function walkInEvals(test, house, { cars, feet, roads }) {
 
   test(`${id}: the floor lies over the ground everywhere, and each step can be climbed`, () => {
     for (let u = -house.reach; u <= house.reach; u += 1) for (let v = -house.reach; v <= house.reach; v += 1) {
-      if (!house.inside(u, v)) continue;
-      const [x, z] = toWorld(u, v), gap = floor(x, z) - meshGroundHeight(cars, x, z) - .095;
+      const [x, z] = toWorld(u, v);
+      if (!house.inside(...toPlan(x, z))) continue; // (there and back: a point on the very edge of a room can round out of it)
+      const gap = floor(x, z) - meshGroundHeight(cars, x, z) - .095;
       assert.ok(gap > .02, `the lawn comes ${(-gap).toFixed(2)} m through the floor at ${[u, v]}`);
     }
     for (const d of house.doors) {
@@ -99,14 +101,14 @@ export function walkInEvals(test, house, { cars, feet, roads }) {
     const camera = new PerspectiveCamera(56, 16 / 9, .1, 900), follow = createChase(camera, feet);
     let ticks = 0, lost = 0, deep = 0;
     walk(from(...plan.tour[0]), plan.tour.slice(1), house.createDoors(() => {}), (p) => {
-      const inside = house.inside(...toPlan(p.x, p.z));
-      cameraRig(follow.rig, STREET_RIG, inside ? house : null, DT);
+      const indoors = inside(p);
+      cameraRig(follow.rig, STREET_RIG, indoors ? house : null, DT);
       follow(p, DT, ticks === 0, .25);
       ticks++;
-      deep = inside ? deep + 1 : 0;
+      deep = indoors ? deep + 1 : 0;
       if (deep < 90) return;
       const { x, y, z } = camera.position;
-      if (!house.inside(...toPlan(x, z)) || y < p.y + .8 || circleBlockedBand(feet, x, z, .1, y - .1, y + .1)) lost++;
+      if (!house.insideAt(...toPlan(x, z), p.y - base) || y < p.y + .8 || circleBlockedBand(feet, x, z, .1, y - .1, y + .1)) lost++;
     });
     assert.ok(lost / ticks < .01, `${lost} of ${ticks} pictures from a bad place`);
   });

@@ -174,7 +174,7 @@ function stonesAndSculpture(ground) {
   return group;
 }
 
-export const BOUNCE_MATERIALS = Object.freeze(['de_young_copper', 'de_young_copper_soffit', 'de_young_copper_screen', 'light_office_glass', 'light_office_glass.002', 'light_office_glass.003']);
+export const BOUNCE_MATERIALS = Object.freeze(['de_young_copper', 'de_young_copper_soffit', 'de_young_copper_screen', 'light_office_glass', 'light_office_glass.002', 'light_office_glass.003', 'light_office_glass.004']);
 /** Give one copper or glazing material the lawn's bounce light (once). */
 export function addBounce(material, uniform) {
   if (!material || !BOUNCE_MATERIALS.includes(material.name) || material.userData.deYoungBounce) return false;

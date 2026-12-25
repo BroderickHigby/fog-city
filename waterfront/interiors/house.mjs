@@ -43,14 +43,20 @@ export function outerWalls(rooms, doors) {
 }
 
 export function createHouse(h) {
-  const { decks = [], stairs = [] } = h;
+  const { stairs = [], levels = [] } = h, decks = [...(h.decks ?? []), ...levels.flatMap((l) => l.decks.map((ring) => ({ ring, floor: l.floor, thick: l.thick })))];
   const a = (h.heading * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), { rooms, doors, plan, at } = h, { floor } = plan;
   /** Model frame (+x, +z of the landmark's glTF) to world [x, z], and back. */
   const toWorld = (u, v) => [at.x + u * c - v * s, at.z + u * s + v * c];
   const toPlan = (x, z) => { const dx = x - at.x, dz = z - at.z; return [dx * c + dz * s, dz * c - dx * s]; };
   const near = (x, z, more = 0) => Math.abs(x - at.x) < h.reach + more && Math.abs(z - at.z) < h.reach + more;
   const inRoom = (ring, u, v) => pointInPolygon(u, v, ring);
-  const inside = (u, v) => Object.values(rooms).some((ring) => inRoom(ring, u, v));
+  const within = (all, u, v) => Object.values(all).some((ring) => inRoom(ring, u, v));
+  const inside = (u, v) => within(rooms, u, v);
+  /** In a room of the floor that feet at `height` stand on? (`inside` asks the ground floor only.) */
+  const insideAt = (u, v, height) => {
+    const level = levels.findLast((l) => height > l.floor - 1);
+    return within(level?.rooms ?? rooms, u, v) || (level === levels[0] && inside(u, v));
+  };
   /** [along the door, metres out of it] */
   const byDoor = ({ at: [x, z], out: [nx, nz] }, u, v) => [(u - x) * -nz + (v - z) * nx, (u - x) * nx + (v - z) * nz];
   const fromDoor = ({ at: [x, z], out: [nx, nz] }, along, out) => [x + along * -nz + out * nx, z + along * nx + out * nz];
@@ -78,12 +84,15 @@ export function createHouse(h) {
     }
     return null;
   }
+  const baseOf = (world) => h.ground ?? meshGroundHeight(world, at.x, at.z);
+  /** (x, y, z) => is a walker with feet at y in the house? */
+  const holds = (world) => (x, y, z) => near(x, z) && insideAt(...toPlan(x, z), y - baseOf(world));
   /** (x, z, feet) => the height of the floor or step there, or null. */
   function floorOf(world) {
     let base = null;
     return (x, z, feet) => {
       if (!near(x, z)) return null;
-      base ??= h.ground ?? meshGroundHeight(world, at.x, at.z);
+      base ??= baseOf(world);
       const height = floorAt(...toPlan(x, z), feet === undefined ? undefined : feet - base);
       return height === null ? null : base + height;
     };
@@ -93,12 +102,14 @@ export function createHouse(h) {
   function footWorld(world) {
     const [house, ...more] = nearbyBuildings(world, at.x, at.z, h.reach).filter((b) => h.records.includes(b.id));
     if (!house) return world;
-    const base = h.ground ?? meshGroundHeight(world, at.x, at.z);
+    const base = baseOf(world);
     const part = (id, ring, top, under, bottom = -3) => ({ id: `${h.id}-${id}`, baseY: base + bottom, topY: base + top, footprint: ring.map(([u, v]) => toWorld(u, v)), ...(under === undefined ? {} : { underY: base + under }) });
-    const parts = outerWalls(rooms, doors).map(([ax, az, bx, bz], i) => {
+    const walls = (name, all, gaps, top, under) => outerWalls(all, gaps).map(([ax, az, bx, bz], i) => {
       const l = Math.hypot(bx - ax, bz - az), ex = (bx - ax) / l, ez = (bz - az) / l, nx = ez * WALL, nz = -ex * WALL;
-      return part('wall-' + i, [[ax - ex * .1 + nx, az - ez * .1 + nz], [bx + ex * .1 + nx, bz + ez * .1 + nz], [bx + ex * .1 - nx, bz + ez * .1 - nz], [ax - ex * .1 - nx, az - ez * .1 - nz]], h.wallTop);
+      return part(name + i, [[ax - ex * .1 + nx, az - ez * .1 + nz], [bx + ex * .1 + nx, bz + ez * .1 + nz], [bx + ex * .1 - nx, bz + ez * .1 - nz], [ax - ex * .1 - nx, az - ez * .1 - nz]], top, under);
     });
+    const parts = walls('wall-', rooms, doors, h.wallTop);
+    levels.forEach((l, i) => parts.push(...walls(`level-${i}-wall-`, l.rooms, [], l.wallTop, l.floor - .3)));
     doors.forEach((d, i) => parts.push(part('door-head-' + i, [[-d.half, .12], [d.half, .12], [d.half, -.12], [-d.half, -.12]].map(([k, o]) => fromDoor(d, k, o)), h.wallTop, floor + d.height)));
     for (const { id, ring, top, under, bottom } of h.solids) parts.push(part(id, ring, top, under, bottom));
     decks.forEach((deck, i) => parts.push(part('deck-' + i, deck.ring, deck.floor, deck.floor - (deck.thick ?? .3))));
@@ -116,6 +127,6 @@ export function createHouse(h) {
     return { step: (dt, people) => { for (const d of all) d.step(dt, people); }, nearby: (point) => (near(point.x, point.z) ? all.flatMap((d) => d.nearby(point)) : []) };
   }
 
-  return { ...h, toWorld, toPlan, near, inRoom, inside, inDoorway, floorAt, floor: floorOf, footWorld, createDoors,
+  return { ...h, toWorld, toPlan, near, inRoom, inside, insideAt, holds, inDoorway, floorAt, floor: floorOf, footWorld, createDoors,
     outside: (d, out) => toWorld(...fromDoor(d, 0, out)) };
 }

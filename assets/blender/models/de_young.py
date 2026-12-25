@@ -286,8 +286,11 @@ COPPER_ROOF = kit.material("de_young_copper_roof", base=kit.texture(ra_, "roof t
 SOFFIT = kit.material("de_young_copper_soffit", color=(232, 224, 220), base=T_CU[0], normal=T_CU[1], mr=T_CU[2], rough=1.0, metal=CU_METAL, tile=(9.6, 9.6))
 SCREEN = kit.material("de_young_copper_screen", base=kit.texture(screen_set(), "tower screen"), rough=0.6, metal=CU_METAL, cutoff=0.5, tile=(2.4, 2.4))
 ga, gm, ge = glass_set(pane_metal=0.0, paint="park")
-GLASS = kit.material("light_office_glass", base=kit.texture(ga, "lobby glazing"), mr=kit.texture(gm, "glazing metal roughness"),
-                     emissive=(1, 1, 1), emissive_tex=kit.texture(ge, "lit lobby"), rough=1.0, metal=1.0, tile=(6.4, 6.4))
+LOBBY = dict(base=kit.texture(ga, "lobby glazing"), mr=kit.texture(gm, "glazing metal roughness"), emissive=(1, 1, 1), emissive_tex=kit.texture(ge, "lit lobby"),
+             rough=1.0, metal=1.0, tile=(6.4, 6.4))
+GLASS = kit.material("light_office_glass", **LOBBY)
+# what the game takes away once the rooms behind are there (waterfront/de-young/house.mjs): the ground floor's panes and the door frames
+LOW_GLASS = kit.material("light_office_glass.004", **LOBBY)
 sa_, sm_, se_ = glass_set(lit=0.55, seed=4, interior=False, pane_metal=0.0, paint="sky")
 T_SKY_GLASS = (kit.texture(sa_, "tower glazing"), kit.texture(sm_, "tower glazing metal roughness"))
 STRIP = kit.material("light_office_glass.002", color=(176, 180, 184), base=T_SKY_GLASS[0], mr=T_SKY_GLASS[1],
@@ -310,6 +313,7 @@ WATER = kit.material("de_young_pool_water", color=(30, 46, 44), rough=0.03)
 BRONZE = kit.material("de_young_bronze", color=(86, 64, 44), rough=0.42, metal=0.9)
 PLANT = kit.material("de_young_planting", color=(96, 132, 70), base=T_SL[0], normal=T_SL[1], rough=1.0, tile=(0.9, 0.9))
 FIN = kit.material("de_young_bronze_fin", color=(60, 48, 38), rough=0.45, metal=0.7)
+DOOR_FRAME = kit.material("de_young_door_frame", color=(60, 48, 38), rough=0.45, metal=0.7)
 FURN = kit.material("de_young_cafe_furniture", color=(70, 72, 74), rough=0.5, metal=0.6)
 
 # ------------------------------------------------------------------ sheets
@@ -451,7 +455,7 @@ def build_body():
             ops = [(u, u + 9.6, FLOOR, FLOOR + 3.9) for u in (6.4, 28.8)]  # shop and cafe glass
         elif abs(a[0] - CAFE_X) < 0.01 and abs(b[0] - CAFE_X) < 0.01:
             ops = [(0.5, L - 0.5, FLOOR, FLOOR + 4.6)]
-        kit.wall(a, b, SKIRT, SPLIT, COPPER, ops, GLASS, depth=0.45, cell=SHEET)
+        kit.wall(a, b, SKIRT, SPLIT, COPPER, ops, LOW_GLASS, depth=0.45, cell=SHEET)
         # bronze mullion fins on long glazed runs
         for o in ops:
             if o[1] - o[0] > 5:
@@ -520,8 +524,8 @@ def build_entry():
     kit.poly([(e0, hi, FRONT), (e1, hi, FRONT), (cheek(1, zb), lo, zb), (cheek(-1, zb), lo, zb)], SOFFIT, face=(0, -1, -0.3))
     # door frames at the back of the cut
     for xx in np.arange(cheek(-1, zb) + 1.25, cheek(1, zb) - 0.2, 1.25):
-        kit.box(xx - 0.04, FLOOR, zb - 0.7, xx + 0.04, lo - 0.3, zb - 0.45, FIN)
-    kit.box(cheek(-1, zb), lo - 0.6, zb - 0.75, cheek(1, zb), lo - 0.3, zb - 0.45, FIN)
+        kit.box(xx - 0.04, FLOOR, zb - 0.7, xx + 0.04, lo - 0.3, zb - 0.45, DOOR_FRAME)
+    kit.box(cheek(-1, zb), lo - 0.6, zb - 0.75, cheek(1, zb), lo - 0.3, zb - 0.45, DOOR_FRAME)
 
 
 def roof_box(x0, y0, z0, x1, y1, z1, mat):

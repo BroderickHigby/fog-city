@@ -1073,6 +1073,7 @@ async function start() {
   }
   const restaurant = addRestaurantDoors(scene);
   const interiors = createInteriors(scene, world, { low });
+  let liftDark = 0; // (0 to 1: a lift on its way, interiors/lift.mjs)
   const walking = createOnFoot(scene, {...footWorld,walkableGround:(x,z,feet)=>footWorld.walkableGround?.(x,z,feet) ?? pierFloor(x,z) ?? coffeeFloor(x,z) ?? restaurantFloor(x,z) ?? westBluff.deckAt(x,z) ?? beachWalkingGround(x,z)}, !low, point => [
     ...restaurant.nearby(point), ...interiors.nearby(point), ...nearbyObjects(point, true), ...museumFootObstacles(point), ...city.frontageFootObstacles(point),
     ...(promenade?.state.people ?? []).filter(p => Math.hypot(p.x-point.x, p.z-point.z) < 4).map(p => ({x:p.x, z:p.z, r:.32, person:true})),
@@ -2378,6 +2379,9 @@ async function start() {
         throttle: forward || (Math.abs(stickY) > .14 ? -stickY : 0),
         brake: Number(foot('shift') || pad?.buttons[11]?.pressed), actions:0,
       },car);
+      const lift = interiors.ride(DT, walking.player);
+      if (lift?.foot) { walking.begin({ ...walking.player, ...lift.foot, speed: 0, vy: 0, grounded: true, sprint: false, dodge: null }); footChase(walking.player, 0, true, .25); }
+      liftDark = lift?.dark ?? 0;
     }
     const jumpPad = !!pad?.buttons[3]?.pressed;
     if (jumpPad && !jumpPadHeld) requestJump();
@@ -2919,6 +2923,7 @@ async function start() {
     groundCover.update(sceneryViewer,camera.position.y);
     goldenGatePark.update(camera.position);
     interiors.update(camera.position);
+    interiors.dark(walking.player ? liftDark : 0);
     presidioForest.update(camera.position);
     parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather });
     pier39.update(camera.position);
@@ -3174,7 +3179,8 @@ async function start() {
       // parked family cars, slow traffic cars and streetcars near a point.
       placeWalker(x, z, heading = 0, force = false) {
         if (!walking.player || doorBusy() || doorWalk) return false;
-        const at = walking.standAt(car, x, z, heading) ?? (force ? { ...walking.player, x, z, y: ground(x, z), heading, speed: 0 } : null);
+        // (force: a number is the height of the feet, for the floors of a house)
+        const at = (typeof force === 'number' ? null : walking.standAt(car, x, z, heading)) ?? (force !== false ? { ...walking.player, x, z, y: typeof force === 'number' ? force : ground(x, z), heading, speed: 0 } : null);
         if (at) walking.begin(at);
         return Boolean(at);
       },
