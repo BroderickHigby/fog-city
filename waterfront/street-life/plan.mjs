@@ -191,6 +191,8 @@ function groundFloor(b, face, len, at, ground, shops, deep = 0, row = null) {
 
 // ------------------------------------------------------------------ buildings
 /** Half the wall that each entry takes, with its steps or frame, and the least wall between the two (m). */
+/** A surveyed shop: half its window, and the top of its name board over the sidewalk. */
+const SHOP_HALF = 2.15, SHOP_TOP = 4.1;
 const DOOR_HALF = STAIRS.width / 2 + 0.16, GARAGE_HALF = GARAGE.width / 2 + 0.2, ENTRY_GAP = 0.06;
 /**
  * The entry and the garage of one lot, side by side: [entry, garage, garage width share]. On a narrow lot they
@@ -264,6 +266,10 @@ export function planBuilding(b, ctx) {
     const at = (u, out = 0) => [a[0] + ux * u + nx * out, a[1] + uz * u + nz * out];
     // Cornices run along the whole street face; commercial blocks get one only before 1940.
     const year = Number.isFinite(meta.year) ? meta.year : null;
+    // A home's door, stairs, garage or low bay never stands over a shop's window or its name board.
+    const shopsHere = shops.map((s) => [(s.x - a[0]) * ux + (s.z - a[1]) * uz, (s.x - a[0]) * nx + (s.z - a[1]) * nz])
+      .filter(([, out]) => Math.abs(out) < 2.5).map(([u]) => u);
+    const overShop = (u, half) => shopsHere.some((s) => Math.abs(s - u) < half + SHOP_HALF);
     const cornice = !army && (style === 'victorian' || style === 'edwardian' || (style === 'commercial' && year !== null && year < 1940 && !tall));
     const row = ctx.groundFloors && !id.endsWith('-tower') && mz > SHOP_ROW.z0 && mz < SHOP_ROW.z1 && ctx.index.edges[street.edge]?.name === SHOP_ROW.street ? SHOP_ROW : null;
     const chinatown = row !== null || district === 'Chinatown';
@@ -290,7 +296,7 @@ export function planBuilding(b, ctx) {
       const garageP = { victorian: 0.4, edwardian: 0.55, marina: 0.92, stucco: 0.72, modern: 0.85 }[style] ?? 0.5;
       // (a "-tower" record stands on its own podium's plan, and the podium's record has the street doors)
       const atStreet = !id.endsWith('-tower') && !row;
-      const hasGarage = atStreet && H > 5.2 && street.sidewalk > 1.6 && !army && lr(2) < garageP;
+      let hasGarage = atStreet && H > 5.2 && street.sidewalk > 1.6 && !army && lr(2) < garageP;
       const marina = style === 'marina';
       // Bay positions along the lot (centres), and the entry beside them.
       const bayPlan = army || style === 'modern' ? [] : marina || style === 'stucco'
@@ -300,6 +306,10 @@ export function planBuilding(b, ctx) {
       let garageU = marina || !bayPlan.length ? uc - side * lw * 0.08 : bayPlan[0];
       let wide = flats && marina && lw > 9 ? 1.35 : 1;
       if (hasGarage) [entryU, garageU, wide] = apart(entryU, garageU, wide, u0, lw);
+      if (hasGarage && overShop(garageU, GARAGE.width * wide / 2)) hasGarage = false;
+      // Flats over a shop keep their own door where the lot has a free place beside the window.
+      if (overShop(entryU, DOOR_HALF)) entryU = [u0 + DOOR_HALF + 0.05, u0 + lw - DOOR_HALF - 0.05]
+        .find((u) => !overShop(u, DOOR_HALF) && !(hasGarage && Math.abs(u - garageU) < DOOR_HALF + GARAGE_HALF * wide)) ?? NaN;
       // Entry: stairs up to a raised first floor where the sidewalk has room; else a door at the street.
       const wantRise = style === 'victorian' || style === 'edwardian' ? (hasGarage ? 2.2 + lr(4) * 0.5 : 1.1 + lr(4) * 0.8) : hasGarage ? 0.9 + lr(4) * 0.6 : 0.4 + lr(4) * 0.5;
       const maxRun = Math.max(0, street.sidewalk - 1.4);
@@ -326,7 +336,7 @@ export function planBuilding(b, ctx) {
       // Bays: from above the garage or the raised entry to just under the cornice.
       const angled = style === 'victorian' ? lr(5) < 0.85 : style === 'edwardian' ? lr(5) < 0.35 : false;
       for (const bu of bayPlan) {
-        const yb = g + (row ? 3.9 : hasGarage ? 2.85 : Math.max(rise + 0.5, 1.6));
+        const yb = g + (overShop(bu, BAY.width / 2) ? SHOP_TOP : row ? 3.9 : hasGarage ? 2.85 : Math.max(rise + 0.5, 1.6));
         const hb = top - 0.35 - yb - (cornice ? 0.5 : 0.1);
         if (hb < 3.5) continue;
         const n = Math.max(1, Math.min(3, Math.round((hb - BAY.base - BAY.cap) / BAY.storey)));

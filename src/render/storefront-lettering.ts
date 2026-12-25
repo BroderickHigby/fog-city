@@ -278,7 +278,10 @@ export function shopWindows(shops: readonly StorefrontRecord[], ground: (x: numb
     if (!shop.name) continue;
     const nx = Math.sin(shop.heading), nz = -Math.cos(shop.heading);
     const y = ground(shop.x, shop.z);
-    const style = hashString(shop.id) % 6;
+    const seed = hashString(shop.id);
+    // The third and sixth food displays hold flowers, so only a florist gets them.
+    const style = shop.category === "florist" ? 2 + seed%2*3
+      : displayKinds[shop.category] === 3 ? seed%2 + (seed>>>1)%2*3 : seed % 6;
     const row = (displayKinds[shop.category] ?? 0) * 6 + style;
     const at = positions.length / 3;
     for (const [across,height] of [[-2.04,.04],[2.04,.04],[2.04,3.20],[-2.04,3.20]] as const) {
