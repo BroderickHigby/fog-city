@@ -17,6 +17,11 @@ one result card. This folder holds everything that is the same for all of them. 
 
 `?missions=off` leaves the module out, `?missions=<id>` has only that one.
 
+The missions are the chapters of one story (`../story/`: their order, why each is played, the last race and the ending; the voices that tell
+it are `../story-voices/`). The next chapter starts from anywhere: key Y, the controller's D-pad down, a tap on its line at the map, or
+"Story" in the Menu. `?story=off` leaves the story and its voices out, `?voices=off` only the voices, and `?events=off` the surprises in the street
+(`../street-events/`).
+
 ## How a player starts one
 
 One press or none, always:
