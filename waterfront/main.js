@@ -126,6 +126,7 @@ import { createHarborGrade } from './harbor-grade/index.js';
 import { createFreeFlight } from './free-flight.js';
 import { attachQaRide } from './qa-ride/index.js';
 import { attachSticky, openingGrid } from './sticky/index.js';
+import { riderNear } from './sticky/next-tip.mjs';
 import { openingWanted } from './sticky/opening-course.mjs';
 import { FERRY_START, OPENING_STARTS } from './sticky/opening-starts.mjs';
 import { auditStartWorld, routeInStartArea } from './load-time/start-area.mjs';
@@ -3524,7 +3525,7 @@ async function start() {
       // (with a fare the same button lets the rider out: on the screen while the car is slow)
       const canLetOut = mode === 'driver' && !race.locked() && !walking.player && !riding && (dailyOn() || Boolean(fareTarget(fare)));
       const slow = Math.hypot(car.speed, car.lateral) < (hailButton.hidden ? 4 : 6);
-      const nearby = nearbyHail?.distance < 28;
+      const nearby = riderNear(nearbyHail);
       // (a computer has the key: there "Find a fare" goes while the car drives, so the road has few words)
       hailButton.hidden = !((canHail && (nearby || touchScreen.matches || slow)) || (canLetOut && slow));
       hailButton.classList.toggle('let-out', canLetOut);
