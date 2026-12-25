@@ -8,14 +8,16 @@ import { RULES } from './race.mjs';
 
 const KEY = 'fogcity.phone.results';
 /**
- * How the rivals drive by level: their pace, and how hard they fight for the places in front of the player (RULES.push). A
- * new player starts at `first`. Measured with test thumbs, four races each: at `first` one who steers roughly and never
- * boosts and one who holds Boost end 1st or 2nd. At 6 the first ends 3rd to 5th and the second 2nd to 4th, at `most` 5th or
- * 6th and 2nd to 4th. In fourteen races in a row, there and back, each of them wins one in three or four.
+ * How the rivals drive by level: their pace, how hard they fight for the places in front of the player (RULES.push), how many seconds
+ * more they want to be in front of the player at the line (`edge`), and how often they go for the player's car (`hard`, rough.mjs).
+ * A new player starts at `first`. After `dry` races without a win their day is a bad one: `chance` seconds less.
  */
-export const LEVELS = Object.freeze({ first: 2, most: 10, easiest: .89, step: .018, calm: .1, fight: .3, dry: 3 });
+export const LEVELS = Object.freeze({ first: 2, most: 10, easiest: .976, step: .012, calm: .6, push: .9, fight: .15, edge: 1.5, more: .2, dry: 3, chance: 1.5, rough: .3, rougher: .09 });
+const over = (level) => level - LEVELS.first;
 export const paceAt = (level) => LEVELS.easiest + LEVELS.step * level;
-export const pushAt = (level) => Math.max(LEVELS.calm, RULES.push + LEVELS.fight * (level - LEVELS.first));
+export const pushAt = (level) => Math.max(LEVELS.calm, LEVELS.push + LEVELS.fight * over(level));
+export const edgeAt = (level, dry = 0) => LEVELS.edge + LEVELS.more * over(level) - (dry >= LEVELS.dry ? LEVELS.chance : 0);
+export const hardAt = (level) => Math.max(0, Math.min(1, LEVELS.rough + LEVELS.rougher * over(level)));
 const whole = (n) => Number.isInteger(n) && n >= 0 && n <= LEVELS.most;
 
 /**
@@ -33,14 +35,19 @@ export function createResults(storage = null, piece = 'piers') {
   return {
     get pace() { return storage ? paceAt(level) : RULES.pace; },
     get push() { return storage ? pushAt(level) : RULES.push; },
+    get edge() { return storage ? edgeAt(level, dry) : 0; },
+    get hard() { return storage ? hardAt(level) : RULES.hard; },
     get best() { return best.there; },
+    /** The player's best times on this piece: { there, back }, null before the first race. */
+    get times() { return { ...best }; },
     get level() { return level; },
     /** A race is over (`back`: the way back). Returns what the result screen says: the best time so far, and whether this race beat it. */
     finish(place, seconds, cars = RULES.cars, back = false) {
       const way = back ? 'back' : 'there', before = best[way], record = before !== null && seconds < before;
       if (before === null || record) best[way] = seconds;
-      const step = place === 1 ? 1 : place > cars / 2 || ++dry >= LEVELS.dry ? -1 : 0;
-      if (step) { level = Math.max(0, Math.min(LEVELS.most, level + step)); dry = 0; }
+      // (a win: one level up. A place in the last half: one down. The third race without a win: one down, and the next one is a chance)
+      if (place === 1) { level = Math.min(LEVELS.most, level + 1); dry = 0; }
+      else { dry = dry >= LEVELS.dry ? 1 : dry + 1; if (place > cars / 2 || dry === LEVELS.dry) level = Math.max(0, level - 1); }
       const mine = { best: best.there, back: best.back };
       try { storage?.setItem(KEY, JSON.stringify({ ...read(), ...(piece === 'piers' ? mine : { [piece]: mine }), level, dry })); } catch { /* storage is optional */ }
       return storage ? { best: before, record } : {};

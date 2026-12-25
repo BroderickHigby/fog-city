@@ -17,13 +17,15 @@ import { carLimits, stepCarBody } from '../race/car-step.mjs';
 import { createRaceCar, settleRaceCar, stepRaceCar } from '../race/race-car.mjs';
 import { BOOST, firing, gainBoost, inSlipstream, pipsReady } from '../race/boost.mjs';
 import { RACE_TUNES } from '../race/tune.mjs';
-import { createField, carView, fieldOf, gridOrder, gridSlots, standings, stepRivals, FIELD_PACE } from '../race/field.mjs';
-import { daxCircles, daxPoseAt, receiveHit } from '../race/rival-driver.mjs';
+import { createField, carView, gridOrder, gridSlots, standings, stepRivals, FIELD_PACE } from '../race/field.mjs';
+import { daxCircles, daxPoseAt, receiveHit, seeded } from '../race/rival-driver.mjs';
 import { raceAutopilot } from '../race/autopilot.mjs';
 import { easyLine } from './easy-line.mjs';
 import { besideRows, createRails, railedWorld } from './rails.mjs';
 import { backCourse, turnedRoute, turnedRows } from './way-back.mjs';
 import { createForm, createTimetable } from './gaps.mjs';
+import { createDrivers, quicker } from './drivers.mjs';
+import { createRough } from './rough.mjs';
 
 export const HZ = 60, DT = 1 / HZ;
 export const RULES = Object.freeze({
@@ -34,7 +36,9 @@ export const RULES = Object.freeze({
   // The rubber band (paceOf): the seconds each rival wants to be in front of the player, first to last, and how hard he
   // keeps to it. All of them fall back by `slide` seconds from the start to the line, so a steady driver moves up. Who waits
   // drives at least at the share `wait` of the player's own usual speed: nobody comes up to him at twice his speed.
-  band: Object.freeze({ want: Object.freeze([2.2, 1.1, .2, -.8, -1.8]), slide: 1.6, per: .4, least: .35, wait: .8, most: 1.03, end: 120, endLeast: .8 }),
+  // `swing`: s, each of them comes forward and falls back again in `every` s, so places change all the time, and not at the end. `fate`: how
+  // the rivals' day is, up to so many seconds more or less in front of the player at the line; `edge` of the race is added to that (results.mjs).
+  band: Object.freeze({ want: Object.freeze([2.2, 1.1, .2, -.8, -1.8]), slide: 1.6, per: .4, least: .35, wait: .8, most: 1.03, end: 120, endLeast: .8, swing: .45, every: 38, fate: 1.2 }),
   // A rival behind the player drives harder and earns boosts (chaseOf): nothing more at `from` seconds behind, all he has at
   // `full` (`pace`: his share more in the bends). So a driver who takes every boost is not alone on the street. In the last
   // metres nobody gets help.
@@ -56,7 +60,6 @@ export const RULES = Object.freeze({
     // waits long at the front for a slow driver, up to `most`; at `full` seconds short of his place he has all he can.
     per: .5, floor: .86, least: .5, most: 1.06, full: 2.6, pips: 2,
   }),
-  brakes: 12,       // m/s²: the rivals brake as late as the player's car does by itself (help.mjs); with the full game's 7.5 he ran into their backs before each corner
   open: 1.3,        // metres that the two cars of the first row stand farther out than the others (openGrid)
   launch: 2,        // seconds after Go in which the car right before the player gets out of his way, for a boost at once
   pips: 2,          // boosts in hand at Go
@@ -72,7 +75,21 @@ export const RULES = Object.freeze({
   // A rival after a spin too, below `theirs` m/s: the rail held his nose, and he crept along it for ten seconds, against the race.
   // Below `still` m/s and more than `across` radians off the street he stands across it.
   nose: Object.freeze({ speed: 8, theirs: 20, still: 4, across: .6, turn: 2.6, from: .25, ticks: 12, hold: 60 }),
-  roll: 1.4,        // seconds a car rolls after a very hard hit; then it comes back on its wheels, still moving, and drives on
+  roll: 2.4,        // seconds a car rolls after a very hard hit; then it comes back on its wheels, still moving, and drives on
+  // A hit that rolls a car (from `from` m/s on, suspension.mjs TUMBLE) takes most of its speed: it keeps this share. With all of it
+  // left a car that never braked slid along the barrier round every corner, as quick as one that drove well.
+  crash: Object.freeze({ from: 16, keep: .2 }),
+  // Where the sim's car finds no way out (the inside of a corner in its side, or a rail on one side and a car on the other) it stands
+  // still at once. Here it goes on: it loses `drop` of its speed in each tick, moves over to the middle by `over` metres, and its nose
+  // follows the street, `turn` radians a tick. `bend`: radians, a corner that is near; `lost`: m/s, more than any touch takes.
+  free: Object.freeze({ drop: .03, over: .14, turn: .05, bend: .5, lost: 3, nose: .7 }),
+  // A rival holds his line against a player who comes up less than `firm` m/s quicker behind him. Who goes for the player (rough.mjs)
+  // knocks his car, more than the two cars alone would do: `aside`, m/s away from him; `turn`, rad/s, his nose with it; `grip`, what the
+  // tires hold for a moment. It is felt and takes a hand to catch. It never turns the car round, and for `hold` s it leaves him `keep` of
+  // his speed, also when it sends him along the rail. The other car bounces off, `back` m/s, and in this fight nobody spins or is wrecked,
+  // as long as the two meet at less than `most` m/s.
+  firm: 9, hard: .2,
+  knock: Object.freeze({ aside: 3, turn: .15, grip: .5, keep: .92, hold: .7, back: 2, most: 24, tail: Object.freeze({ on: 1.5, turn: .22, grip: .7 }) }),
 });
 const PAVED = Object.freeze({ grip: 1, drag: 0, soft: 0, wheelDrag: null, wheels: Object.freeze(['pavement', 'pavement', 'pavement', 'pavement']) });
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -131,16 +148,16 @@ export function courseOf({ route, race }, { back = false, line = easyLine(route,
 }
 
 /** `parked`: the rows of parked cars (looks/parked.json); without them the parking lanes are free. */
-export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULES.pace, push = RULES.push, tune = RACE_TUNES.riptide, parked = [], field: F = RULES.field } = {}) {
+export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULES.pace, push = RULES.push, tune = quicker(RACE_TUNES.riptide), parked = [], field: F = RULES.field, hard = RULES.hard, edge = 0 } = {}) {
   const { curbs } = data, { length } = data.route, line = easyLine(data.route, data.race.straight), ground = (x, z) => meshGroundHeight(data.world, x, z), curb = (x, z) => curbs.contact(x, z), there = courseOf(data, { line });
   // (the race drives between its rails; the world of `data`, which the camera looks at, stays without them)
   const rails = createRails(data, there.route, { parked }), world = railedWorld(data.world, rails.buildings);
-  const entries = fieldOf(cars).map((it) => ({ ...it, drive: Object.freeze({ ...it.drive, brake: Math.max(RULES.brakes, it.drive.brake ?? 0) }) })), big = cars >= F.from;
+  const drivers = createDrivers(cars, seed), big = cars >= F.from; let entries = drivers.now;
   // `clear`: on the one-way street the rivals keep so far from the side with the bicycles and the parked cars
   const ways = [there, courseOf(data, { back: true, line })].map((course, i) => ({ course, back: i === 1, clear: i ? 1.8 : -1.8, route: besideRows(course.route, i ? turnedRows(parked, length) : parked), slots: big ? lanesGrid(course, cars, F) : openGrid(course, cars), time: createTimetable(course.route) }));
   let way = ways[0], { course, route } = way, { finish, gates } = course;
   const aim = (s) => route.lane(s) + (route.street(s).oneway ? way.clear : -2.4);
-  let phase, tick, car, was, springs, wasSprings, rc, you, help, off, rivals, wants, ranks, at, speeds, grace, events, place, form, round = seed;
+  let phase, tick, car, was, springs, wasSprings, rc, you, help, off, rough, held, day, rivals, wants, ranks, at, speeds, grace, events, place, form, round = seed;
 
   /** Everyone on the grid. `back`: at the other end of the street, for the way back. */
   function grid(next = round, back = false) {
@@ -157,7 +174,8 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     car = was = makeCar(slot.x, slot.z, slot.heading, ground(slot.x, slot.z));
     springs = wasSprings = restingSuspension(wheelSupports(car, curb));
     rc = createRaceCar(RULES.pips * BOOST.pip);
-    you = createProgress(slot.s); help = createHelp(); form = createForm(); off = 0; at = new Map(); speeds = new Float64Array(HZ); grace = -1; events = [];
+    you = createProgress(slot.s); help = createHelp(); form = createForm(); off = 0; at = new Map(); speeds = new Float64Array(HZ); grace = -1; events = []; rough = createRough({ seed: round, hard }); held = { until: 0 };
+    const random = seeded((round ^ 0xda1) >>> 0); day = { fate: (random() * 2 - 1) * RULES.band.fate, turns: new Map(rivals.map((it) => [it.key, random()])) };
     phase = 'grid'; tick = 0; place = order.player + 1;
   }
   const speedOf = (c) => Math.hypot(c.speed, c.lateral ?? 0);
@@ -182,17 +200,50 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
       const least = F.floor + (F.least - F.floor) * ranks.get(it.key) / (rivals.length - 1), pull = Math.max(least, Math.min(F.most, 1 + F.per * short(it)));
       return left(it) < RULES.band.end && lead(it) > 0 ? Math.max(RULES.band.endLeast, pull) : pull; // (in the last metres nobody in front waits)
     };
-    const goal = (it) => (wants.get(it.key) ?? 0) + Math.max(0, push - RULES.push) - RULES.band.slide * done; // (the seconds he wants to be in front now)
+    // (the seconds he wants to be in front now)
+    const B = RULES.band, swing = (it) => B.swing * Math.min(1, (1 - done) * 5) * Math.sin(2 * Math.PI * (seconds() / B.every + day.turns.get(it.key)));
+    const goal = (it) => (wants.get(it.key) ?? 0) - (B.slide - edge - day.fate) * done + swing(it);
     const chase = (it) => {
       if (at.has('player')) return 0;
       if (big) return left(it) < RULES.chase.last ? 0 : Math.max(0, Math.min(1, short(it) / F.full));
       return fightOf(lead(it), goal(it), left(it), push);
     };
-    const out = stepRivals(rivals, { pack: true, lanes: true, route, world, dt: DT, racing, hold: !racing, finish, gates, targetOffset: aim, done: (it) => at.has(it.key), viewer: { x: car.x, z: car.z },
+    if (phase === 'race') rough.step({ you: { s: near.s, d: near.d, speed: car.speed }, straight, room: route.street(near.s).width / 2 - 1.3,
+      rivals: rivals.map(({ key, d }) => { const n = route.nearest(d.car.x, d.car.z, d.progress.s); return { key, s: n.s, d: n.d, speed: d.car.speed, fit: !at.has(key) && !d.susp.tumble && !d.loose && !d.back && !(d.reverse > 0) && d.car.speed > 10 }; }) }, DT);
+    const out = stepRivals(rivals, { pack: true, lanes: true, firm: RULES.firm, attack: (it) => (phase === 'race' ? rough.of(it.key) : null), route, world, dt: DT, racing, hold: !racing, finish, gates, targetOffset: aim, done: (it) => at.has(it.key), viewer: { x: car.x, z: car.z },
       boostSpots: course.boostSpots, feel: () => PAVED, tireHeight: curb, ground, player: at.has('player') ? null : { ...carView('player', car, near), boosts: firing(rc.boost) || seconds() < RULES.launch }, people: [], obstacles: () => [],
       pace: (it) => (big ? pace * FIELD_PACE * keeps(it) : paceOf(pace * FIELD_PACE, lead(it), goal(it), left(it), form.value)) * (1 + RULES.chase.pace * chase(it)), chase, leadS: lead, cells: () => [] });
-    rivals = racing ? out.list.map(helpUp) : out.list;
+    const after = (it, i) => {
+      const { d } = rivals[i], rolls = it.d.susp.tumble && !d.susp.tumble, car = rolls ? wrecked(it.d.car) : it.d.susp.tumble || it.d.loose || it.d.back || d.progress.s > it.d.progress.s + 5 ? it.d.car : freed(d.car, it.d.car, it.d.progress.s);
+      return helpUp(car === it.d.car ? it : { ...it, d: { ...it.d, car } });
+    };
+    rivals = racing ? out.list.map(after) : out.list;
   }
+  /** Is the street straight for so many metres? */
+  const straight = (s, metres) => Math.abs(wrap(route.at(s + metres).heading - route.at(s).heading)) < .16 && Math.abs(wrap(route.at(s + metres / 2).heading - route.at(s).heading)) < .16;
+  /** The player's car after a rival went for it: from the side of the rival who stood at (x, z), or from behind. */
+  function knocked(c, kind, { x, z }) {
+    const K = RULES.knock, side = Math.sign((x - c.x) * Math.cos(c.heading) + (z - c.z) * Math.sin(c.heading)) || 1; // (1: he is on the right)
+    if (kind === 'tail') return { ...c, speed: c.speed + K.tail.on, yawRate: (c.yawRate ?? 0) + side * K.tail.turn, grip: Math.min(c.grip ?? 1, K.tail.grip) };
+    return { ...c, lateral: (c.lateral ?? 0) - side * K.aside, yawRate: (c.yawRate ?? 0) - side * K.turn, grip: Math.min(c.grip ?? 1, K.grip) };
+  }
+  /** The rival after his slam: his car springs back from the player's. */
+  function bounced(it) {
+    const c = it.d.car, side = Math.sign((c.x - car.x) * Math.cos(car.heading) + (c.z - car.z) * Math.sin(car.heading)) || 1;
+    return { ...it, d: { ...it.d, car: { ...c, lateral: side * Math.max(RULES.knock.back, side * (c.lateral ?? 0)) } } };
+  }
+  /** A car that stood still at once though nothing stands in its way, going on (RULES.free). `hit`: m/s, the hardest touch of another car in this tick. */
+  function freed(before, c, s, hit = 0) {
+    const F = RULES.free, lost = before.speed - c.speed; if (before.speed < 4 || lost < hit + Math.max(F.lost, before.speed * .15)) return c;
+    const { d } = route.nearest(c.x, c.z, s), [h0, h, h1] = [s - 9, s, s + 9].map((m) => route.at(m).heading), turn = wrap(h1 - h0), bend = Math.abs(turn) > F.bend;
+    // (a wall that he really drove into: the outside of a corner, or his nose points at it)
+    const off = wrap(before.heading - h0), between = bend && off * turn > 0 && Math.abs(off) < Math.abs(turn);
+    if ((bend && d * turn < 0) || !(between || Math.min(...[h0, h, h1].map((a) => Math.abs(wrap(before.heading - a)))) < (bend ? F.nose : F.nose / 2))) return c;
+    const over = -Math.sign(d) * Math.min(F.over, Math.abs(d)), to = wrap((bend ? h1 : h) - before.heading);
+    return { ...c, x: c.x + Math.cos(h) * over, z: c.z + Math.sin(h) * over, heading: before.heading + Math.max(-F.turn, Math.min(F.turn, to)), speed: before.speed * (1 - F.drop), lateral: 0, yawRate: 0 };
+  }
+  /** What a crash leaves of a car's speed. */
+  const wrecked = (c) => ({ ...c, speed: c.speed * RULES.crash.keep, lateral: (c.lateral ?? 0) * RULES.crash.keep });
   /** A car that rolled over is back on its wheels after RULES.roll seconds. (From 120 mph it slid for six seconds before it stood up.) */
   function standUp(s) {
     const t = s.tumble;
@@ -231,7 +282,8 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     if (racing) {
       const from = way.time(you.best);
       you = advanceProgress(you, near, gates); if (mine) form.step(way.time(you.best) - from, DT);
-      help = stepHelp(help, { speed: speedOf(car), dist: near.dist, upright: upright(car) }, DT);
+      // (who gives no gas wants to stand there; nobody puts that car back)
+      help = controls.throttle || !upright(car) || springs.tumble ? stepHelp(help, { speed: speedOf(car), dist: near.dist, upright: upright(car) }, DT) : createHelp();
       const past = Math.abs(near.d) - route.street(near.s).width / 2;
       off = past > RULES.edge ? off + DT : 0;
       if (mine && (help.auto || off > RULES.edgeSeconds || past > RULES.far)) { putBack(help.auto ? help.offer : 'off'); near = route.nearest(car.x, car.z, you.s); }
@@ -257,6 +309,9 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     const before = car, next = stepCarBody({ world, car, input: { throttle: input.throttle, brake: input.brake, steer: input.steer, actions: 0 }, obstacles, contacts, suspension: springs,
       limits: carLimits(car, springs, PAVED.wheels, 0, { manual: true, tune: stepped.tune }), roadFeel: PAVED, tireHeight: curb, dt: DT, player: true });
     car = next.car;
+    const hardest = Math.max(0, ...contacts.map((k) => k.speed)), ahead = Math.abs(wrap(before.heading - route.at(near.s).heading)) < .6;
+    car = freed(before, car, near.s, hardest);
+    if (tick < held.until && ahead && !(input.brake > .2)) { if (hardest > RULES.firm && !contacts.some((k) => k.key === held.key)) held.until = 0; else car = { ...car, speed: Math.max(car.speed, held.least) }; }
     // (the rail leads a car round every corner: a thumb held to one side, and nothing else, came in 1st or 2nd in 133 to 144 s.
     // A touch in a corner takes a good driver under a second)
     if (mine && car.sinceContact === 0 && !contacts.length) car = { ...car, speed: car.speed * (1 - RULES.scrape * DT) };
@@ -264,9 +319,15 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     springs = standUp(collisionJolt(next.suspension, before, next.advanced, contacts, DT));
     // (the car counts a hit from 2 m/s on, half a second apart at least; `impactSpeed` keeps the last one's until then)
     if (car.hits > before.hits) events.push({ type: 'hit', speed: car.impactSpeed });
+    // (who goes for him does not end his race: only a hit from others, or from the wall, can)
+    const foe = (k) => k.speed < RULES.knock.most && (rough.now?.key === k.key || (held.key === k.key && tick < held.until));
+    if (Math.max(car.hits > before.hits ? car.impactSpeed : 0, ...contacts.map((k) => (foe(k) ? 0 : k.speed))) >= RULES.crash.from) car = wrecked(car);
     for (const k of contacts) {
       const i = rivals.findIndex((it) => it.key === k.key);
-      if (i >= 0) { rivals[i] = { ...rivals[i], d: receiveHit(rivals[i].d, k).dax }; if (k.speed > 2) events.push({ type: 'hit', speed: k.speed, car: true }); }
+      if (i < 0) continue;
+      const theirs = foe(k), kind = mine && k.speed > .8 && k.speed < RULES.knock.most ? rough.hit(k.key) : null;
+      if (kind) { held = { key: k.key, until: tick + RULES.knock.hold * HZ, least: before.speed * RULES.knock.keep }; car = knocked({ ...car, speed: Math.max(car.speed, held.least) }, kind, rivals[i].d.car); events.push({ type: 'knock', kind, key: k.key, speed: k.speed }); }
+      rivals[i] = { ...rivals[i], d: receiveHit(rivals[i].d, k, { spin: !theirs }).dax }; if (kind === 'slam') rivals[i] = bounced(rivals[i]); if (k.speed > 2) events.push({ type: 'hit', speed: k.speed, car: true });
     }
     if (!racing) return;
     for (const it of rivals) if (!at.has(it.key) && crossed(it.d.progress, finish, gates)) at.set(it.key, tick);
@@ -276,7 +337,9 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
 
   grid();
   return {
-    entries, ground, curb, lift: CURB_BASE_LIFT,
+    ground, curb, lift: CURB_BASE_LIFT,
+    /** Who races against the player now. */
+    get entries() { return entries; },
     /** The course that is driven now: the way there or the way back. */
     get course() { return course; },
     get back() { return way.back; },
@@ -289,8 +352,12 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     set pace(value) { pace = value; },
     /** How hard they fight for the places in front of the player (RULES.push is the usual share). */
     set push(value) { push = value; },
-    /** The next race, with the rivals in another order: the same way again, or the other one. */
-    again(back = way.back) { grid(round + 1, back); phase = 'count'; },
+    /** How often they go for the player, 0 to 1. */
+    set hard(value) { hard = value; rough.hard = value; },
+    /** Seconds that all of them want to be farther in front of the player at the line. */
+    set edge(value) { edge = value; },
+    /** The next race, with other rivals (drivers.mjs): the same way again, or the other one. */
+    again(back = way.back) { entries = drivers.next(); grid(round + 1, back); phase = 'count'; },
     /** The test driver's controls for this tick (it knows the route and drives well). */
     autopilot(o = {}) {
       const near = route.nearest(car.x, car.z, you.s);
@@ -305,6 +372,11 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     /** How many cars race, the player's with them. */
     get size() { return cars; },
     get seconds() { return at.has('player') ? (at.get('player') - RULES.count * HZ) * DT : seconds(); },
+    /** Who is in, the quickest first: [{ id, name, seconds }], the player as 'me'. (The rivals drive on after the player's finish, so more come.) */
+    get times() {
+      const all = [...at].map(([key, t]) => { const entry = rivals.find((it) => it.key === key)?.entry; return { id: entry?.id ?? 'me', name: entry?.name ?? null, seconds: (t - RULES.count * HZ) * DT }; });
+      return all.sort((a, b) => a.seconds - b.seconds);
+    },
     get progress() { return you; },
     /** The street's metre where the player is, counted from the Ferry Building on both ways. */
     get metre() { return way.back ? length - you.best : you.best; },
@@ -312,6 +384,8 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     get boost() { return { units: rc.boost.units, firing: firing(rc.boost), pips: pipsReady(rc.boost) }; },
     get drifting() { return rc.drift.phase === 'drift'; },
     get rivals() { return rivals; },
+    /** Who goes for the player (rough.mjs). */
+    get rough() { return rough; },
     get car() { return car; },
     get springs() { return springs; },
     order,

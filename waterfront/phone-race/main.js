@@ -50,7 +50,12 @@ import { createControls } from './controls.js';
 import { createHud } from './hud.js';
 import { createCredits } from './credits.js';
 import { createResults } from './results.mjs';
-import { helpHands } from './help.mjs';
+import { createPurse, PURSE } from './purse.mjs';
+import { createBoard } from './board.mjs';
+import { createNext } from './next.mjs';
+import { createGas } from './pedals.mjs';
+import { drawn } from './drivers.mjs';
+import { brakeNow, cornerAt, helpHands } from './help.mjs';
 import { createBuzz } from './buzz.mjs';
 import { createSizes } from './governor.mjs';
 import { watchGraphics } from './graphics-lost.mjs';
@@ -66,15 +71,12 @@ const query = new URLSearchParams(location.search), $ = (id) => document.getElem
 const number = (key, fallback) => { const v = Number(query.get(key)); return query.has(key) && Number.isFinite(v) ? v : fallback; };
 const STREET = new URL(document.querySelector('meta[name="street"]')?.content ?? './street/', document.baseURI).href; // (the website's build gives it another name: build.mjs --web)
 const minutes = number('minutes', 0), shadows = query.get('shadows') !== '0'; let drives = query.get('drive') === '1'; // (drives: a test, until its minutes are over)
-// On this street every rival drives one of the two sports cars, each in the driver's own color: two models instead of five
-// are less to load and to hold, and leave room for their full shapes up close. Orange is the player's: who races in it
-// elsewhere has another paint here.
-const DRAWN = Object.freeze({ 'taxi-sedan': 'longshore-roadster', 'utility-suv': 'longshore-roadster', 'short-pickup': 'longshore-roadster', 'compact-hatch': 'riptide-spider', sedan: 'riptide-spider', 'bay-fastback': 'riptide-spider' });
-const PAINT = Object.freeze({ lark: '#e6e3da', boone: '#5f4bb6' }), drawn = (entry) => ({ ...entry, model: DRAWN[entry.model] ?? entry.model, paint: PAINT[entry.id] ?? entry.paint });
 const PICTURE = `fogcity.phone.picture${PIECE === 'piers' ? '' : `.${PIECE}`}`; // (the sizes of the picture that this device holds at 60 frames a second)
 const BUILD = new URL(import.meta.url).pathname.split('/').pop(); // (another build draws at another price: it finds the sizes anew)
 const ahead = window.__ahead ?? null; // (the website asks for the files of the start itself: ahead.mjs)
 const parts = query.has('parts') ? new Set(query.get('parts').split(',').filter(Boolean)) : null;
+
+const IDLE_SECONDS = 45;
 
 let session = null; try { session = sessionStorage; } catch { /* storage is optional */ }
 const tour = createTour({ here: PIECE, pages, store: session }), came = tour.arrive(); // (came: from the other piece of the street, to race on here at once)
@@ -119,10 +121,11 @@ async function boot() {
   const data = readPhoneRace({ pack, fine, boundary, street, race: raceFile });
   const race = createPhoneRace(data, { seed: number('seed', 1), cars: Math.max(2, Math.min(RULES.most, number('cars', RULES.cars))), parked: query.get('looks') === '0' ? [] : PARKED.rows });
   if (came?.back) race.grid(undefined, true); // (the way back starts at the other end)
-  // (a test drive remembers nothing)
-  const remembered = () => { try { return createResults(drives ? null : localStorage, PIECE); } catch { return createResults(null); /* storage is optional */ } };
-  let results = remembered(); const rivalsDrive = () => { race.pace = results.pace; race.push = results.push; };
-  rivalsDrive();
+  // What stays on the device: how good the player is, the money and the best times. (A test drive remembers nothing.)
+  let results, purse, board, local = null; try { local = localStorage; } catch { /* storage is optional */ }
+  const rivalsDrive = () => { race.pace = results.pace; race.push = results.push; };
+  function remember() { const store = drives ? null : local; results = createResults(store, PIECE); purse = createPurse(store); board = createBoard(store, { piece: PIECE, mine: results.times }); rivalsDrive(); }
+  remember();
   step('data');
   if (!ahead) sound.prepare(); // (the website: behind the title)
 
@@ -153,7 +156,7 @@ async function boot() {
   const looks = query.get('looks') === '0' ? [] : await Promise.all([buildRoad, buildFronts, buildTrim, buildPalms, buildThings, buildParked, buildTraffic, buildBarriers, buildFinish, buildStreetcar, buildPeople].map((build) => build({ scene, renderer, camera, data, ground: race.ground, places: race.barriers, shadows })));
   if (query.get('even') !== '0') matteStreet(scene);
   const player = await createPlayerCar(view, { lift: .205 }), effects = createEffects(scene, player.body, race.ground);
-  const models = new Map(race.entries.map((entry) => [entry, drawn(entry)])), driven = [...models.values(), ...race.rivals.map((it) => models.get(it.entry) ?? drawn(it.entry))];
+  const looksOf = new Map(), asDrawn = (entry) => { if (!looksOf.has(entry)) looksOf.set(entry, drawn(entry)); return looksOf.get(entry); }, driven = race.entries.map(asDrawn); // (other drivers come with every race, in the same two cars)
   // (nothing loads during a race: every shape of every rival's car is here before it, on the website the full ones behind the title)
   await shrinkPictures(await Promise.all([...new Set(driven.map((entry) => entry.model))].flatMap((id) => [...(ahead ? [] : [rivalNear(id)]), vehicleFamily(id), vehicleFamilyFar(id)])));
   const rivals = await createRivals({ scene, renderer, entries: driven, shadows, later: !!ahead });
@@ -164,10 +167,12 @@ async function boot() {
   Object.assign(follow.rig, PLAYER_RIG);
   const sprung = createBodyFilter();
   const fx = follow.race = { on: 0, drift: 0, swing: 0, kick: 0, fov: 0, shake: 0, slide: 0, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, seconds: 0 };
-  const controls = createControls({ steer: $('steer'), buttons: [...document.querySelectorAll('#hands button')] }), brakes = document.querySelector('#hands [data-pedal="brake"]'); let buzz = createBuzz({ on: !drives });
+  const gas = createGas(local), next = createNext(), controls = createControls({ steer: $('steer'), hands: $('hands'), gas, corner: () => cornerAt(race.course.route, race.progress.s, race.car) }), brakes = document.querySelector('#hands .brake'); let buzz = createBuzz({ on: !drives });
+  const setGas = (auto) => { gas.auto = auto; showGas(); }, showGas = () => { document.body.dataset.gas = gas.auto ? 'auto' : 'own'; $('auto').setAttribute('aria-checked', String(gas.auto)); };
+  showGas();
 
   const began = performance.now(), IDLE = Object.freeze({ throttle: 0, brake: 1, steer: 0, drift: false, boost: false });
-  let last = began, waiting = 0, held = false, reset = true, input = IDLE, clock = 0, over = 0, done = false, padA = false, padMenu = false, rounds = came?.rounds ?? 0;
+  let last = began, waiting = 0, held = false, reset = true, input = IDLE, clock = 0, over = 0, idle = 0, done = false, padA = false, padMenu = false, rounds = came?.rounds ?? 0;
   // The website shows the title when the start of the street is there, and the rest comes behind it (`more` in street.js and
   // rivals.js). The race waits on the grid until all of it is here: the count begins when that is expected at its end.
   const fresh = [], late = [streetView, rivals].filter((it) => it.more);
@@ -176,21 +181,21 @@ async function boot() {
   function go() {
     if (leaving || hud.screen === 'load') return;
     if (race.phase === 'grid') race.start();
-    else if (race.phase === 'done') { const next = tour.after(race.back); if (next.page) return void leave(next).catch(() => location.replace(next.page)); race.again(next.back); } else return;
+    else if (race.phase === 'done' && (next.open || drives)) { const to = tour.after(race.back); if (to.page) return void leave(to).catch(() => location.replace(to.page)); race.again(to.back); } else return;
     begin();
   }
   /**
    * The next race is on the other piece of the street, in a page of its own. Its loading picture comes over the view; then this page
    * gives back what it holds, because a phone has no room for two streets, and the other one opens behind the same picture.
    */
-  async function leave(next) {
+  async function leave(to) {
     leaving = true; if (!drives) query.delete('drive'); // (somebody took a test drive over: the game is theirs)
-    const cover = $('cover'), [wide, tall] = covers[next.piece], from = performance.now(), rest = String(query), page = new URL(next.page + (rest && `?${rest}`), document.baseURI);
+    const cover = $('cover'), [wide, tall] = covers[to.piece], from = performance.now(), rest = String(query), page = new URL(to.page + (rest && `?${rest}`), document.baseURI);
     if (!(await fetch(page).then((it) => it.ok, () => false))) { leaving = false; race.again(!race.back); return begin(); } // (a visitor without a connection: the next race is here once more)
     cover.previousElementSibling.srcset = tall; cover.src = wide;
     await cover.decode().catch(() => {});
     hud.show('load');
-    tour.leave(next, { radio: sound.info().at, rounds, until });
+    tour.leave(to, { radio: sound.info().at, rounds, until });
     await new Promise((covered) => setTimeout(covered, 520)); // (style.css: the picture comes in half a second, over the live view)
     trace.step('leave', { ...numbers(), took: Math.round(performance.now() - from) });
     gone = true; sound.close(); renderer.dispose(); renderer.forceContextLoss();
@@ -199,16 +204,31 @@ async function boot() {
   /** What stands on the street is right for the way that is driven now. */
   const turn = () => { for (const it of looks) it.turn?.(race.back); };
   // What a race was like, for the line in the record: how a real thumb drives tells how hard the rivals should be.
-  const blank = () => ({ level: results.level, hits: 0, cars: 0, boosts: 0, brakes: 0, helped: 0, touch: 0 });
+  const blank = () => ({ level: results.level, hits: 0, cars: 0, boosts: 0, brakes: 0, slides: 0, helped: 0, touch: 0 });
   let tale = blank();
   function begin() {
     const from = performance.now();
-    tale = blank(); turn(); governor?.rest(); rounds++; reset = true; over = 0; controls.clear(); effects.clear(); sound.start(); hud.show('race');
-    trace.step('race', { round: rounds, back: race.back, took: Math.round(performance.now() - from) });
+    tale = blank(); turn(); governor?.rest(); rounds++; reset = true; over = idle = 0; controls.clear(); effects.clear(); board.begin(); sound.start(); hud.begin(); hud.show('race');
+    trace.step('race', { round: rounds, back: race.back, gas: gas.auto ? 'auto' : 'own', money: purse.money, took: Math.round(performance.now() - from) });
   }
-  // The car brakes for the corners by itself (help.mjs). Who brakes with a key or a controller's trigger does it alone from then on.
+  /** The player is in: the money moves, and the next race is on its way. */
+  let times = 0;
+  function ended() {
+    const { place, seconds, back } = race, won = purse.settle(place), { level } = tale;
+    results.finish(place, seconds, race.size, back); rivalsDrive(); hud.finish(place, seconds, { won, money: purse.money });
+    next.begin({ alone: !tale.touch && controls.hand === 'touch' }); times = over = 0; card(); hud.show('finish');
+    trace.step('finish', { round: rounds, back, place, seconds: +seconds.toFixed(1), ...Object.fromEntries(Object.entries(tale).map(([key, n]) => [key, Math.round(n)])), level, next: results.level, won, money: purse.money });
+  }
+  /** The best times on the result: those of the rivals who come in after the player too. */
+  function card() {
+    if (race.times.length > times) { times = race.times.length; board.add(race.back, race.times.map(({ id, seconds }) => [id, seconds])); hud.times(board.rows(race.back)); }
+    hud.next(next.part);
+  }
+  const title = () => { hud.purse(purse.money, purse.entry); hud.show('title'); };
+  // With the automatic gas the car brakes for the corners by itself too (help.mjs). Who brakes with a key or a controller's trigger does it alone from then on.
   let alone = false;
   const hands = (wants) => {
+    if (!gas.auto) return wants;
     const touch = controls.hand === 'touch';
     if (!touch && wants.brake > .3) alone = true;
     return race.phase !== 'race' || (alone && !touch) ? wants : helpHands(wants, race.course.route, race.car, race.progress.s);
@@ -218,15 +238,17 @@ async function boot() {
     const c = race.car, own = race.phase === 'race' || race.phase === 'count';
     input = drives ? race.autopilot() : own ? hands(controls.read(c.speed, DT)) : IDLE;
     race.step(input);
-    if (race.phase === 'race') { if (input.helped) tale.helped += DT; else if (input.brake > .1) tale.brakes += DT; if (!drives && controls.hand === 'touch' && Math.abs(input.steer) > .02) tale.touch += DT; }
+    if (race.phase === 'race') { if (input.helped) tale.helped += DT; else if (input.brake > .1) tale.brakes += DT; if (race.drifting) tale.slides += DT; if (!drives && controls.hand === 'touch' && Math.abs(input.steer) > .02) tale.touch += DT; }
+    // (nobody is there: the car stands, and after a while the game waits too, so that the screen can go off)
+    idle = drives || controls.busy || race.phase !== 'race' || Math.abs(c.speed) > 3 ? 0 : idle + DT; if (idle > IDLE_SECONDS) return hold(true);
     sound.step(race.car, race.phase === 'race' ? input : IDLE, race, DT);
     for (const e of race.events) {
       if (e.type === 'back') reset = true;
       if (e.type === 'hit') { fx.shake = Math.min(1, e.speed / 14); buzz(.2 + e.speed / 16); tale[e.car ? 'cars' : 'hits']++; }
-      if (e.type === 'boost') { buzz(.35); tale.boosts++; } if (e.type === 'go') buzz(.5);
-      if (e.type === 'finish') { hud.finish(race.place, race.seconds, { ...results.finish(race.place, race.seconds, race.size, race.back), next: tour.after(race.back).words }); rivalsDrive(); hud.show('finish'); trace.step('finish', { round: rounds, back: race.back, place: race.place, seconds: +race.seconds.toFixed(1), ...Object.fromEntries(Object.entries(tale).map(([key, n]) => [key, Math.round(n)])) }); over = 0; }
+      if (e.type === 'boost') { buzz(.35); tale.boosts++; } if (e.type === 'go') { buzz(.5); purse.enter(); }
+      if (e.type === 'finish') ended();
     }
-    if (race.phase === 'done') { over += DT; if (drives && over > 4 && !done) go(); }
+    if (race.phase === 'done') { over += DT; const now = next.step(DT); card(); if (drives ? over > 4 && !done : now) go(); }
   }
   const viewer = { x: 0, z: 0, dx: 0, dz: 0 }, forward = new T.Vector3(), look = { yaw: 0, pitch: 0 }, ASIDE = .17, TALL = .7; // (a phone held upright, up to 7 : 10, has the name above the car: style.css)
   let warm = false; // (at the start everything takes its place first, and nothing is drawn)
@@ -236,7 +258,7 @@ async function boot() {
    * stands and 7.4 m at 120 mph. (The camera trails by a twelfth of a second of travel, so the boom gets shorter.)
    */
   const boom = (speed) => { const v = Math.abs(speed), t = Math.min(1, v / 54); return (6.1 + 1.3 * t - v / 12) / (5.3 + 2.45 * t); };
-  const field = (alpha) => race.rivals.map((it) => { const at = race.rivalPose(it, alpha); return { key: it.key, entry: models.get(it.entry) ?? it.entry, pose: at.pose, susp: at.springs }; });
+  const field = (alpha) => race.rivals.map((it) => { const at = race.rivalPose(it, alpha); return { key: it.key, entry: asDrawn(it.entry), pose: at.pose, susp: at.springs }; });
   /** Draw the player's car at `pose`, at metre `s` of the street. */
   function show(pose, springs, s, dt, alpha, title) {
     if (reset) sprung.reset(); springs = sprung.apply(pose, springs, dt); // (the body does not shake on every seam of the road)
@@ -267,10 +289,11 @@ async function boot() {
   }
   function draw(alpha, dt) {
     clock += dt;
-    const { pose, springs } = race.pose(alpha), title = race.phase === 'grid';
+    const { pose, springs } = race.pose(alpha), title = race.phase === 'grid', racing = race.phase === 'race';
     show(pose, springs, race.metre, dt, alpha, title);
-    brakes.classList.toggle('auto', Boolean(input.helped));
-    if (!title) { const waits = early() && race.count === RULES.count; hud.race(race, pose.speed); hud.count(waits ? 0 : race.count); document.body.classList.toggle('waits', waits); }
+    brakes.classList.toggle('now', racing && (gas.auto ? Boolean(input.helped) : brakeNow(race.course.route, race.progress.s, race.car.speed)));
+    $('hands').classList.toggle('calls', !gas.auto && !title && race.car.speed < 3 && !controls.held.size); // (nothing moves without Gas)
+    if (!title) { const waits = early() && race.count === RULES.count; hud.race(race, pose.speed, racing ? (race.place === 1 ? PURSE.prize : -purse.atStake) : null); hud.count(waits ? 0 : race.count); document.body.classList.toggle('waits', waits); }
     sound.frame(race.phase === 'race' || race.phase === 'done');
   }
   /** For tests: the picture from the car, standing at metre `s` of the street, as on the way that the race is set to. */
@@ -298,7 +321,7 @@ async function boot() {
     // (a controller's main button presses the button on the screen, its menu button is the pause)
     const a = controls.padA, menu = controls.padMenu;
     if (menu && !padMenu && hud.screen === 'race') hold(!held);
-    else if ((a && !padA) || (menu && !padMenu)) { if (held) hold(false); else if (credits.shown) credits.open(false); else go(); }
+    else if ((a && !padA) || (menu && !padMenu)) { if (held) hold(false); else if (credits.shown) credits.open(false); else if (!$('board').hidden) sheet(false); else go(); }
     padA = a; padMenu = menu;
     if (document.body.dataset.hand !== controls.hand) document.body.dataset.hand = controls.hand;
     if (!held && !done && race.phase !== 'grid' && governor?.frame(ms, race.phase === 'count' ? 0 : Math.max(1, race.progress.best - race.course.start))) { view.pixels = governor.pixels; try { localStorage.setItem(PICTURE, JSON.stringify({ ...governor.saved, of: BUILD })); } catch { /* storage is optional */ } }
@@ -306,31 +329,37 @@ async function boot() {
     if (drives && minutes && Date.now() > until && !leaving) freeHands();
   }
   /** Back to the first picture. */
-  function home() { race.grid(); turn(); reset = true; effects.clear(); hud.show('title'); }
+  function home() { race.grid(); turn(); reset = true; effects.clear(); title(); }
   /** A test drive is over, by its clock or because somebody `touched` the screen. (Its last picture stood still on a tablet for a quarter of an hour, and Race did nothing.) */
   function freeHands(touched = false) {
     trace.step('done', { ...numbers(), touched });
-    drives = false; sound.fresh(); buzz = createBuzz(); results = remembered(); rivalsDrive(); home();
+    drives = false; sound.fresh(); buzz = createBuzz(); remember(); home();
   }
   // A pause, or the app goes away: everything waits, and goes on with a tap.
   function hold(on) {
     if (held === on) return;
-    held = on; $('hold').hidden = !on; document.body.classList.toggle('held', on); sound.away(on); controls.clear(); waiting = 0; governor?.rest();
+    held = on; idle = 0; if (on) hud.leaving(purse.atStake); $('hold').hidden = !on; document.body.classList.toggle('held', on); sound.away(on); controls.clear(); waiting = 0; governor?.rest();
     trace.step(on ? 'away' : 'back');
   }
   // (another size empties the picture, and in a pause nobody else draws it again)
   const resized = view.onResize;
   view.onResize = () => { resized?.(); if (held && !document.hidden) draw(1, DT); };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) hold(true); else if (drives || hud.screen === 'title') hold(false); });
+  // (nothing goes on by itself for somebody who comes back, but the title and the result are there again at once)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hold(true); else if (drives || hud.screen === 'title' || hud.screen === 'finish') { next.stay(); hold(false); } });
   $('pause').onclick = () => hold(true);
   $('go-on').onclick = () => { sound.start(); hold(false); };
-  $('restart').onclick = () => { race.again(race.back); begin(); hold(false); };
-  $('leave').onclick = () => { home(); hold(false); };
-  $('go').onclick = go; $('again').onclick = go;
+  // (who gives a race up after Go loses the entry)
+  $('restart').onclick = () => { purse.leave(); race.again(race.back); begin(); hold(false); };
+  $('leave').onclick = () => { purse.leave(); home(); hold(false); };
+  $('auto').onclick = () => setGas(!gas.auto);
+  $('go').onclick = go; $('again').onclick = go; $('end-leave').onclick = () => { if (next.open) home(); };
+  $('end').onclick = (e) => { if (e.target.closest('button')) return; next.stay(); hud.next(0); };
+  const sheet = (on) => { if (on) hud.board([[false, 'There'], [true, 'Back']].map(([back, words]) => ({ words, rows: board.rows(back) }))); $('board').hidden = !on; };
+  $('board-open').onclick = () => sheet(true); $('board-close').onclick = () => sheet(false);
   $('sound').onclick = () => { sound.start(); sound.on = !sound.on; $('sound').setAttribute('aria-pressed', String(sound.on)); };
   $('sound').setAttribute('aria-pressed', String(sound.on));
   document.addEventListener('keydown', (e) => {
-    if (e.repeat || credits.shown) return;
+    if (e.repeat || credits.shown || !$('board').hidden) return;
     if (e.key === 'Escape' && hud.screen === 'race') hold(!held);
     else if ((e.key === 'Enter' || e.key === ' ') && (held || hud.screen !== 'race')) { e.preventDefault(); if (held) hold(false); else go(); }
   });
@@ -346,7 +375,7 @@ async function boot() {
   const { slow, ...warmed } = await warmUp({ renderer, scene, camera, moved: (part) => { ready = steps.cars + (steps.ready - .01 - steps.cars) * part; bar(); } });
   warm = true;
   for (let i = 0; i < 3; i++) { await new Promise(requestAnimationFrame); draw(1, DT); }
-  if (query.get('perf') === '1') window.__phoneRace = { follow, looks, race, renderer, scene, camera, street: streetView, light, trace, hud, sound, player, effects, rivals, view, T, draw, tick, go, hold, lookAt, boom: (speed) => { follow.rig.boom = boom(speed); }, HZ };
+  if (query.get('perf') === '1') window.__phoneRace = { follow, looks, race, controls, setGas, purse: () => purse, board: () => board, next, renderer, scene, camera, street: streetView, light, trace, hud, sound, player, effects, rivals, view, T, draw, tick, go, hold, lookAt, boom: (speed) => { follow.rig.boom = boom(speed); }, HZ };
   trace.step('warm', { slow }); step('ready', { ...numbers(), ...warmed, woke: sound.info().woke });
   if (failed) return;
   if (query.get('cost') === '1') { // (a test of the picture alone: cost.js)
@@ -354,7 +383,7 @@ async function boot() {
     await measureCost({ renderer, scene, camera, lookAt, trace, view, pictures: number('pictures', 10), places: query.get('places')?.split(',').map(Number) });
     done = true; trace.step('done', numbers()); return;
   }
-  if (whole || !race.back) hud.show('title');
+  if (whole || !race.back) title();
   if (whole) hud.loading(0); // (nobody sees the bar now: at the next change of piece it begins empty)
   last = performance.now();
   requestAnimationFrame(frame); sound.prepare();
@@ -362,7 +391,7 @@ async function boot() {
   if (drives) { setTimeout(() => { if (drives) go(); }, 1500); addEventListener('pointerdown', () => { if (drives) freeHands(true); }, { capture: true, once: true }); }
   if (whole) return;
   await Promise.all(late.map((it) => it.more((meshes) => { steadyShadows(scene); onePass(scene); return new Promise((drawn) => { fresh.push([new Set(meshes), drawn]); }); })));
-  whole = true; if (hud.screen === 'load') hud.show('title');
+  whole = true; if (hud.screen === 'load') title();
   hud.loading(0); trace.step('whole', streetView.info());
 }
 boot().catch(fail);

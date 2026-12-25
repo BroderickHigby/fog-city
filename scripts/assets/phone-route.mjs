@@ -141,7 +141,7 @@ export function curbLines(segments) {
 }
 
 /** The race, from the big game's own code for courses: route.json. `ground(x, z)` gives the height a car stands on. */
-export function raceRoute(roads, ground, { def, sights, back, straight } = COURSES.piers) {
+export function raceRoute(roads, ground, { def, sights, back, backStart, straight } = COURSES.piers) {
   const course = buildCourse(roads, def), { route } = course;
   const pose = p => ({ x: round(p.x, 3), z: round(p.z, 3), y: round(ground(p.x, p.z), 3), heading: round(p.heading, 5) });
   const half = s => round(route.street(s).width / 2, 2);
@@ -160,6 +160,7 @@ export function raceRoute(roads, ground, { def, sights, back, straight } = COURS
     finish: { s: course.finish, ...pose(route.at(course.finish)), left: half(course.finish), right: half(course.finish) },
     raceMetres: course.length,
     back,
+    ...(backStart ? { backStart } : null),
     straight,
     gates: course.gates,
     sights: sights.map(({ name, line, s }) => ({ s, name, line })),

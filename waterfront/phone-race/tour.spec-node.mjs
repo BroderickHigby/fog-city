@@ -10,7 +10,7 @@ test('from the Ferry Building to the Golden Gate Bridge and back, with one butto
   const store = memory(), seen = []; let here = 'piers', back = false;
   for (let race = 0; race < 5; race++) {
     const next = createTour({ here, pages, store }).after(back);
-    seen.push([here, back, next.words]);
+    seen.push([here, back, Boolean(next.page)]);
     if (next.page) assert.equal(next.page, pages[next.piece]); else assert.equal(next.piece, here);
     ({ piece: here, back } = next);
   }
@@ -20,8 +20,8 @@ test('from the Ferry Building to the Golden Gate Bridge and back, with one butto
 test('a build with one piece races there and back, as before', () => {
   for (const here of ['piers', 'gate']) {
     const tour = createTour({ here });
-    assert.deepEqual(tour.after(false), { piece: here, back: true, page: null, words: 'Race back' });
-    assert.deepEqual(tour.after(true), { piece: here, back: false, page: null, words: 'Race again' });
+    assert.deepEqual(tour.after(false), { piece: here, back: true, page: null });
+    assert.deepEqual(tour.after(true), { piece: here, back: false, page: null });
   }
 });
 

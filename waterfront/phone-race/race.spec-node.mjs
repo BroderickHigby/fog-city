@@ -210,3 +210,34 @@ test('the same seed and the same hands give the same race', () => {
   const run = () => { const it = make({ seed: 7 }); it.start(); for (let i = 0; i < HZ * 20; i++) it.step(it.autopilot()); return [it.car.x, it.car.z, it.place, ...it.rivals.map((r) => r.car?.x ?? it.rivalPose(r, 1).pose.x)]; };
   assert.deepEqual(run(), run());
 });
+
+test('the inside of a corner does not stop a car: one who cuts the corners at a walk of 20 mph slides round them', () => {
+  const it = make({ cars: 2, parked, pace: .3 });
+  for (const lane of [6, 7.5]) for (const back of [false, true]) {
+    it.grid(1, back); it.start(); const { route } = it.course;
+    for (let t = 0; t < HZ * 300 && it.phase !== 'done'; t++) {
+      const { s } = it.progress, turn = wrap(route.at(s + 26).heading - route.at(s - 12).heading), corner = Math.abs(turn) > .5, { speed } = it.car;
+      it.step(it.autopilot({ boost: false, cruise: corner ? 9 : 45, lateral: 30, lane: corner ? Math.sign(turn) * lane : 1.8 }));
+      if (corner && speed > 6) assert.ok(it.car.speed > speed * .6, `${back ? 'back' : 'there'}, metre ${s.toFixed(0)}, lane ${lane}: ${(speed * 2.237).toFixed(0)} mph, one tick later ${(it.car.speed * 2.237).toFixed(0)}`);
+    }
+  }
+});
+
+test('a car between a rival and the rail goes on along the rail', () => {
+  let least = Infinity, met = 0;
+  for (const lateral of [4, 7]) {
+    const it = make({ parked }); it.start(); const { route } = it.course;
+    for (let t = 0; t < HZ * 24; t++) {
+      const { s } = it.progress, { speed, heading } = it.car;
+      // (his right side is at the rail, and from second 7 on, once a second, somebody is beside him and comes over)
+      if (it.seconds > 7 && t % HZ === 0) {
+        const [r] = it.rivals, me = route.nearest(it.car.x, it.car.z, s), { x, z } = route.at(s, me.d - 2.1);
+        it.rivals[0] = { ...r, d: { ...r.d, car: { ...r.d.car, x, z, heading, speed, lateral }, progress: { ...r.d.progress, s, best: s }, back: null, loose: null, reverse: 0 } };
+      }
+      it.step({ ...it.autopilot({ lane: route.street(s).width / 2 - .5, boost: false, cruise: 45, lateral: 30 }), throttle: 1 });
+      const hits = it.events.filter((e) => e.car).map((e) => e.speed); // (over 22 mph it is a crash, and that may cost him more)
+      if (it.seconds > 7 && hits.length && Math.max(...hits) < 10) { met++; least = Math.min(least, it.car.speed / speed); }
+    }
+  }
+  assert.ok(met >= 20, `he was hit ${met} times`); assert.ok(least > .7, `one tick left him ${(least * 100).toFixed(0)} % of his speed`);
+});

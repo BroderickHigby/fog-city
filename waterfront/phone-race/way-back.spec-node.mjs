@@ -23,9 +23,11 @@ test('the turned street is the same street: every place is where it was, seen fr
   assert.ok(Math.abs(near.s - 1234) < .1 && Math.abs(near.dist - 2) < .05, 'a place finds its metre again');
 });
 
-test('it begins where the way there ends, and ends before the Ferry Building', () => {
+test('it begins on Bay Street, behind the corners before the arch, and ends before the Ferry Building', () => {
   const { start, finish, gates } = backCourse(data.race, length), way = backFinish(data.race), at = back.at(finish);
-  assert.equal(start, length - data.race.finish.s); assert.equal(finish, length - data.race.back);
+  assert.equal(start, length - data.race.backStart); assert.equal(finish, length - data.race.back);
+  // (it was right before three corners: everybody braked there three seconds after Go, and drove into one another)
+  assert.ok([0, 150, 300, 450, 600].every((m) => turn(back.at(start - 32).heading, back.at(start + m).heading) < .1), 'a straight street from the last row on');
   assert.ok(gates.length > 4 && gates.every((s, i) => s > (gates[i - 1] ?? start) + 300 && s < finish - 100), gates.join());
   assert.ok(Math.hypot(way.x - at.x, way.z - at.z) < 2 && turn(way.heading, at.heading) < .1, 'the finish line lies across the road, and one drives toward it');
   const there = data.race.points[data.race.back / data.race.step];
@@ -44,7 +46,7 @@ test('a race there, and a race back: it starts and ends once each, and the stree
   assert.equal(it.back, false);
   it.grid(1, true);
   assert.equal(it.back, true); assert.equal(it.phase, 'grid');
-  assert.ok(it.metre > data.race.finish.s, `everyone waits behind the line: metre ${it.metre.toFixed(0)}`);
+  assert.ok(it.metre > data.race.backStart, `everyone waits behind the line: metre ${it.metre.toFixed(0)}`);
   it.start();
   let metre = it.metre, backs = 0;
   for (let i = 0; i < HZ * 260 && it.phase !== 'done'; i++) {
@@ -53,7 +55,7 @@ test('a race there, and a race back: it starts and ends once each, and the stree
     assert.ok(it.metre <= metre + 1e-6); metre = it.metre;
   }
   assert.deepEqual(seen, ['go', 'finish']); assert.equal(backs, 0, 'nobody had to be put back on the road');
-  assert.ok(it.seconds > 90 && it.seconds < 240, `${it.seconds.toFixed(1)} s`);
+  assert.ok(it.seconds > 75 && it.seconds < 200, `${it.seconds.toFixed(1)} s`); // (2.5 miles)
   assert.ok(Math.abs(it.metre - data.race.back) < 6, `it ends at metre ${it.metre.toFixed(0)}`);
   assert.ok(it.rivals.every((r) => r.d.progress.best > length - 900), 'the others are not far away');
   it.again();

@@ -9,6 +9,7 @@ export const COURSES = Object.freeze({
   piers: Object.freeze({
     folder: 'waterfront/phone-race/', def: OPENING_COURSE, sights: OPENING_SIGHTS, to: 5250,
     back: 340, // the metre where the way back ends: before the clock tower, between two rows of parked cars
+    backStart: 4415, // and where it starts: on Bay Street, behind the three corners before the arch (without this number: under the arch)
     straight: Object.freeze([Object.freeze([1800, 1874])]), // a crossing where the street moves aside (easy-line.mjs)
     tracks: 2000, houses: 2150, // metres: the tracks of the streetcars lie on the left of the road up to there, and from there houses stand beside it
     bay: true, // Bay Street, which the baked street has too narrow and on a slope (phone-level.mjs, phone-bay-street.mjs)

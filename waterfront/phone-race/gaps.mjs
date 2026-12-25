@@ -7,7 +7,7 @@
 //   form.step(table(now) - table(before), dt);  const seconds = (table(his) - table(mine)) / form.value;
 import { speedFor } from './help.mjs';
 
-export const TIMETABLE = Object.freeze({ step: 5, top: 47, grip: 15, away: 15, still: 62 }); // (m; m/s; m/s² in a corner and from a standstill; at `still` m/s it gains nothing more)
+export const TIMETABLE = Object.freeze({ step: 5, top: 54, grip: 15, away: 15, still: 62 }); // (m; m/s; m/s² in a corner and from a standstill; at `still` m/s it gains nothing more)
 
 /** Returns time(s): the seconds a good car needs from the route's beginning to metre `s`. */
 export function createTimetable(route, T = TIMETABLE) {

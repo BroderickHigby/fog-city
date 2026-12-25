@@ -14,19 +14,45 @@ export const HELP = Object.freeze({
   room: 5,        // m before the corner at which its speed is reached
   far: 200,       // m ahead it looks at most
   soft: 2.5,      // m/s over the plan: the full brake
+  // cornerAt, for the brake button: how far it looks (the way that brakes of `hard` m/s² need, and `more` metres), how far
+  // behind the car a corner still counts, and how far from its middle the streets before and behind it are straight.
+  hard: 16, more: 75, behind: 24, around: 24,
+  // brakeNow: the brakes it counts on (m/s²; the button brakes with 26), and the seconds that a thumb needs to get there.
+  late: 20, sees: .35,
 });
+const bendAt = (route, s, H) => Math.abs(wrap(route.at(s + H.window / 2).heading - route.at(s - H.window / 2).heading)) / H.window;
 
 /** The most speed for the metre `s` of the route, driving at `v`: what the bends ahead allow. */
 export function speedFor(route, s, v, grip = HELP.grip, H = HELP) {
   const far = Math.min(H.far, 30 + v * v / (2 * H.brakes));
   let most = Infinity;
   for (let d = -4; d <= far; d += 4) {
-    const bend = Math.abs(wrap(route.at(s + d + H.window / 2).heading - route.at(s + d - H.window / 2).heading)) / H.window;
+    const bend = bendAt(route, s + d, H);
     if (bend < .004) continue;
     most = Math.min(most, Math.sqrt(grip / bend + 2 * H.brakes * Math.max(0, d - H.room)));
   }
   return most;
 }
+
+/**
+ * The corner ahead of a car at metre `s`, for the brake button (pedals.mjs): `at`, the metres to its middle; `angle`, how far the
+ * street turns there (rad, to the right more than 0; 0: no corner within reach that the car has to slow down for); `most`, the
+ * speed at which it can slide round it; `street` and `aim`, the directions of the street here and of the next one; `way`, the direction the car goes in now.
+ */
+export function cornerAt(route, s, car, H = HELP) {
+  const v = Math.hypot(car.speed, car.lateral ?? 0), far = v * v / (2 * H.hard) + H.more, way = car.heading + Math.atan2(car.lateral ?? 0, car.speed), street = route.at(s + 4).heading;
+  let bend = H.slide / Math.max(24, v) ** 2, from = Infinity, to = 0; // (the tightest place, and where it begins and ends)
+  for (let d = -H.behind; d <= Math.min(far, from + 2 * H.window); d += 3) {
+    const b = bendAt(route, s + d, H);
+    if (b > bend * 1.05) { bend = b; from = to = d; } else if (from < Infinity && b > bend * .95) to = d;
+  }
+  if (from === Infinity) return { at: Infinity, angle: 0, most: Infinity, aim: way, way, street };
+  const at = (from + to) / 2, aim = route.at(s + at + H.around).heading;
+  return { at, angle: wrap(aim - route.at(s + at - H.around).heading), most: Math.sqrt(H.slide / bend), aim, way, street };
+}
+
+/** Is it time for the brake button? (The control lights it up. The player is the one who brakes.) */
+export const brakeNow = (route, s, v, H = HELP) => v > speedFor(route, s + v * H.sees, v, H.slide, { ...H, brakes: H.late });
 
 /** The player's controls with the help: the same object where there is nothing to do. */
 export function helpHands(input, route, car, s, H = HELP) {

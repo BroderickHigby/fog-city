@@ -1,4 +1,4 @@
-// The finish arch on Marina Boulevard, and a checkered line on the road at the start and the finish. The way back begins under
+// The finish arch on Marina Boulevard, and a checkered line on the road at every start and finish. The way back begins behind
 // the same arch and ends at another one before the Ferry Building, which only stands there on that way. Two draws, no pictures of its own: the checks, the cloth and the wear come from the shader and the shared 512 px picture.
 import * as T from 'three';
 import { arch, line } from './finish-shape.mjs';
@@ -67,7 +67,7 @@ export async function build({ scene, data, ground, shadows = true }) {
   add('arch', [archAt(finish)], cloth).castShadow = shadows;
   const lineAt = (at) => { const p = points[Math.round(at.s / step)], wide = at.left ?? p[4]; return { shape: line(wide - .45, (x, z) => ground(...place(at, x, z)) + LIFT_M + .012), at, y: 0 }; };
   add('lines', [lineAt(start), lineAt(finish)], checks).renderOrder = 2;
-  const back = [add('arch-back', [archAt(theirs)], cloth), add('line-back', [lineAt(theirs)], checks)];
+  const back = [add('arch-back', [archAt(theirs)], cloth), add('line-back', [lineAt(theirs), ...(data.race.backStart ? [lineAt(backFinish(data.race, data.race.backStart))] : [])], checks)];
   back[0].castShadow = shadows; back[1].renderOrder = 2;
   const turn = (on) => { for (const mesh of back) mesh.visible = on; };
   turn(false); scene.add(group);

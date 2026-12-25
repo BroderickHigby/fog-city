@@ -10,10 +10,10 @@ const ORDER = [['piers', false], ['gate', false], ['gate', true], ['piers', true
 export function createTour({ here, pages = null, store = null, clock = () => Date.now() }) {
   const races = ORDER.filter(([piece]) => (pages ? pages[piece] : piece === here));
   return {
-    /** The race after one that went this way: { piece, back, page: the address of its page or null for this one, words: what the button says }. */
+    /** The race after one that went this way: { piece, back, page: the address of its page or null for this one }. */
     after(back) {
       const at = races.findIndex(([piece, turned]) => piece === here && turned === back), [piece, turned] = races[(at + 1) % races.length];
-      return { piece, back: turned, page: piece === here ? null : pages[piece], words: piece !== here ? 'Next race' : turned ? 'Race back' : 'Race again' };
+      return { piece, back: turned, page: piece === here ? null : pages[piece] };
     },
     /** This page ends, and the page of the race `to` opens: `more` is what it should know. */
     leave({ piece, back }, more = {}) {

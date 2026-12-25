@@ -14,23 +14,24 @@
     <picture><source media="(max-aspect-ratio: 7/10)" srcset="./title-tall.webp" /><img id="cover" src="./title.webp" alt="" decoding="sync" /></picture>
 
     <div id="steer" aria-hidden="true"><b><i></i></b></div>
-    <div id="hands">
-      <button type="button" data-pedal="brake">Brake</button>
-      <button type="button" data-pedal="drift">Drift</button>
-      <button type="button" data-pedal="shift" id="boost">Boost<span id="pips"><i></i><i></i><i></i></span></button>
-    </div>
+    <div id="hands" aria-hidden="true"><svg></svg></div>
 
     <div id="top">
-      <p id="rank"><b id="place">4</b><sup id="nth">th</sup></p>
+      <p id="rank"><b id="place">4</b><sup id="nth">th</sup><small id="stake"></small></p>
       <div id="way"></div>
       <p id="miles"><b id="speed">0</b><small>mph</small></p>
     </div>
     <p id="count" aria-live="assertive"></p>
 
-    <section id="title"><h1>FogCity</h1><button type="button" id="go">Race</button><button type="button" id="credits-open">Credits</button></section>
-    <section id="end"><p><b id="end-place">1</b><sup id="end-nth">st</sup></p><p id="end-time">0:00.0</p><p id="end-best"></p><button type="button" id="again">Race again</button></section>
-    <section id="credits" role="dialog" aria-label="Credits" hidden><div></div><button type="button" id="credits-close" aria-label="Close">×</button></section>
-    <section id="hold" hidden><button type="button" id="go-on" aria-label="Go on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l14 8-14 8z" /></svg></button><p><button type="button" id="restart">Race again</button><button type="button" id="leave">Menu</button></p></section>
+    <section id="title"><p id="purse" aria-label="Your money"></p><h1>FogCity</h1><button type="button" id="go">Race<small id="entry"></small></button><p id="more"><button type="button" id="board-open">Best times</button><button type="button" id="credits-open">Credits</button></p></section>
+    <section id="end">
+      <div id="end-mine"><p><b id="end-place">1</b><sup id="end-nth">st</sup></p><p id="end-won"></p><p id="end-purse"></p><p id="end-time">0:00.0</p></div>
+      <ol id="end-board" aria-label="Best times"></ol>
+      <p id="end-go"><button type="button" id="again"><i></i><span id="again-words">Next race</span></button><button type="button" id="end-leave">Menu</button></p>
+    </section>
+    <section id="board" class="sheet" role="dialog" aria-label="Best times" hidden><div></div><button type="button" class="close" id="board-close" aria-label="Close">×</button></section>
+    <section id="credits" class="sheet" role="dialog" aria-label="Credits" hidden><div></div><button type="button" class="close" id="credits-close" aria-label="Close">×</button></section>
+    <section id="hold" hidden><button type="button" id="go-on" aria-label="Go on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l14 8-14 8z" /></svg></button><button type="button" id="auto" role="switch" aria-checked="false">Automatic gas<i></i></button><p><button type="button" id="restart">Race again<small></small></button><button type="button" id="leave">Menu<small></small></button></p></section>
     <button type="button" id="pause" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h4v16H7zM14 4h4v16h-4z" /></svg></button>
     <button type="button" id="sound" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 5V4L8 9z" /><path class="waves" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" /></svg></button>
 
