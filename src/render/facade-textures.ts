@@ -161,19 +161,20 @@ function release(texture: THREE.Texture): void {
   (texture.image as { close?: () => void } | undefined)?.close?.();
 }
 
-/** Start the optional kit through Assets.bytes; owns its textures, never the materials' code. */
+/** Start the optional kit through Assets.bytes; owns its textures, never the materials' code. Tier "none" leaves the painted walls and loads nothing. */
 export function loadFacadeTextures(
   materials: Pick<SharedMaterials, "building" | "buildingFlat">,
   bytesProvider: BytesProvider,
-  options: { anisotropy?: number; tier?: "high" | "low" } = {},
+  options: { anisotropy?: number; tier?: "high" | "low" | "none" } = {},
 ): FacadeTextures {
   let state: FacadeTextures["state"] = "loading";
   let loaded = false;
   const owned: THREE.Texture[] = [];
   const restore: Array<() => void> = [];
-  if (isGpuMaterialsEnabled()) {
+  const off = isGpuMaterialsEnabled() ? "node materials" : null;
+  if (off || options.tier === "none") {
     state = "ready";
-    return { ready: Promise.resolve({ loaded: false, error: "node materials", disposed: false }), loaded: false, get state() { return state; }, dispose() { state = "disposed"; } };
+    return { ready: Promise.resolve({ loaded: false, error: off, disposed: false }), loaded: false, get state() { return state; }, dispose() { state = "disposed"; } };
   }
   const anisotropy = Math.max(1, Math.min(8, Math.floor(options.anisotropy ?? 4)));
   // A function, so TypeScript does not narrow `state` across the awaits below.
