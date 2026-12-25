@@ -239,7 +239,7 @@ import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, 
 import { AHEAD_MS, MADE_BY_MS, SEEN_SOON_MS, wayOf } from './air-perf/first-stretch.mjs';
 import { landmarksInView } from './city/landmark-sight.mjs';
 import { createSight } from './air-perf/in-sight.mjs';
-import { createCurtain, CURTAIN, QUIET } from './menu-starts/curtain.mjs'; // (the picture in front of the game goes when the game is ready to be seen)
+import { createCurtain, CURTAIN, QUIET, saysLoading } from './menu-starts/curtain.mjs'; // (the picture in front of the game goes when the game is ready to be seen)
 import { coverGame, inLoadingPhoto, photoGone } from './menu-starts/loading-photo.mjs';
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { createStartQueue, inView, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
@@ -2104,9 +2104,10 @@ async function start() {
   const gameSeen = () => !readyHold || (!curtain.closed && photoGone());
   window.__fcCurtain = { info: curtain.info };
   const startLabels = { driver: ['drive', 'Free drive'], tour: ['tour', 'Ride along'] };
+  const menuSaysLoading = (choice) => saysLoading({ choice, ready: cityReady, shown: readyHold && document.body.classList.contains('city-shown') });
   function showStartHold(choice) {
     for (const [key, [id, label]] of Object.entries(startLabels)) $(id).textContent = key === choice ? 'Getting the city ready…' : label;
-    $('load-status').hidden = choice === null && cityReady;
+    $('load-status').hidden = !menuSaysLoading(choice);
     $('load-status').textContent = 'Loading nearby streets…' + (choice ? ' Press again to start now.' : '');
   }
   function chooseMode(next, startNow = false) {
@@ -3758,7 +3759,7 @@ async function start() {
     airPhase.settling = readyHold && (curtain.building || (!cityReady && (mode === 'intro' || hopHeld)));
     if (mode === 'intro') {
       menuPan.hold(readyHold && !cityReady);
-      if (readyHold && !startHold.waiting && $('load-status').hidden !== cityReady) showStartHold(null);
+      if (readyHold && !startHold.waiting && $('load-status').hidden === menuSaysLoading(null)) showStartHold(null);
       const kept = startHold.take();
       if (kept) chooseMode(kept, true);
     }
