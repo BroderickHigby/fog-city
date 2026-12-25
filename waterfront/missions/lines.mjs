@@ -2,7 +2,7 @@
 //
 // A line is heard only once it has been recorded (waterfront/voices/: a recording belongs to the exact words), never in the browser's own
 // robot voice. So nobody has to hear a line to know what to do: the card, the one goal and the words in the middle say that. The
-// recording script takes them from missionLines().
+// recording script (scripts/audio/story-voices.py) takes them from missionLines().
 //
 //   LINES[mission id][moment] = [who, line, another line, ...]     at most twelve words each; they take turns
 //
@@ -51,17 +51,20 @@ export const airTime = (text) => 0.6 + 0.36 * text.split(/\s+/).length;
 /** Every line, for the recording script: [{ who, voice, text, mission, moment }]. */
 export const missionLines = () => Object.entries(LINES).flatMap(([mission, moments]) => Object.entries(moments).flatMap(([moment, [who, ...texts]]) => texts.map((text) => ({ who, voice: SPEAKERS[who], text, mission, moment }))));
 
-/** Says them, one at a time. `play(voice, text)` is true when it could be heard; `host()` is the host of Bay FM ('a' or 'b'). */
-export function createSpeaker(play, host = () => 'a') {
-  const turns = new Map();
+/** Says them, one at a time. `play(voice, text)` is true when it could be heard; `host()` is the host of Bay FM ('a' or 'b'); `fetch(voice, texts)`
+ *  gets recordings that may be needed at any moment. */
+export function createSpeaker(play, host = () => 'a', fetch = () => {}) {
+  const turns = new Map(), voiceOf = (who) => SPEAKERS[who] ?? voiceFor(who, { host: host() });
   let left = 0;
   return {
     step(dt) { left = Math.max(0, left - dt); },
+    /** This mission may begin at any moment. */
+    ready(mission) { for (const [who, ...texts] of Object.values(LINES[mission] ?? {})) fetch(voiceOf(who), texts); },
     say(mission, moment) {
       const set = LINES[mission]?.[moment];
       if (!set || (left > 0 && !FIRST.has(moment))) return false;
       const [who, ...texts] = set, key = mission + '.' + moment, turn = turns.get(key) ?? 0, text = texts[turn % texts.length];
-      if (!play(SPEAKERS[who] ?? voiceFor(who, { host: host() }), text)) return false;
+      if (!play(voiceOf(who), text)) return false;
       turns.set(key, turn + 1); left = airTime(text);
       return true;
     },

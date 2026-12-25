@@ -11,12 +11,20 @@ const standIn = `
   $('hud').hidden = false;
   document.body.classList.add('playing', 'city-ready');
   const game = { mode: 'driver', walking: null, fare: null };
-  const heard = [], sound = { context: null, output: null, audible: () => false };
-  const bumps = attachBumps({ get: () => game, sound: () => sound, mood: (trip) => trip.split(':')[0] });
   let tick = 0;
+  // (the street's sound: what the passenger says is written down, and a short sound is made of tones on an audio context that nobody hears)
+  const heard = [], fetched = [], paper = new OfflineAudioContext(1, 44100, 44100), tone = paper.createOscillator.bind(paper);
+  Object.defineProperty(paper, 'state', { value: 'running' });
+  paper.createOscillator = () => { if (heard.at(-1)?.tick !== tick) heard.push({ tick, sound: true }); return tone(); };
+  const sound = {
+    context: paper, output: paper.destination, audible: () => true,
+    voiceLine(voice, text) { if (game.unrecorded) return false; heard.push({ tick, voice, text }); return true; },
+    readyLines(voice, texts) { for (const text of texts) fetched.push({ voice, text }); },
+  };
+  const bumps = attachBumps({ get: () => game, sound: () => sound, speaking: () => game.talking === true, mood: (trip) => trip.split(':')[0] });
   const north = { heading: 0, speed: 12, lateral: 0 }; // (the game's own car: 12 m/s to the north, which is -z)
   window.__ride = {
-    game, bumps,
+    game, bumps, heard, fetched,
     aboard(trip) { game.fare = trip ? { tripId: trip, phase: 'drop' } : null; this.go(3); },
     /** n ticks of the game; touching: the keys of the cars ahead that the player's car leans on in each of them. */
     go(n, touching = []) { for (let i = 0; i < n; i++) bumps.step(touching.map((key) => ({ key, nx: 0, nz: 1 })), north, ++tick); },
@@ -80,6 +88,37 @@ test("it counts the cars that the player hits with a passenger aboard, and the f
   await ride(page, "r.hit(1); r.aboard(null); r.go(120)");
   expect(await seen(page), "the passenger is out").toBeNull();
   expect(await page.evaluate(() => [(window as any).__fogBumps.tip("foodie:3"), (window as any).__fogBumps.count("foodie:3")])).toEqual([800, 1]);
+  expect(errors).toEqual([]);
+});
+
+test("the passenger shouts at a bump, in one voice for the whole ride; while somebody else speaks a short sound is heard instead", async ({ page }) => {
+  const errors = await open(page);
+  /** What was heard since the last look, and which lines were fetched for it. */
+  const listen = () => page.evaluate(() => { const r = (window as any).__ride; return { heard: r.heard.splice(0) as { voice?: string; text?: string; sound?: true }[], fetched: r.fetched.splice(0) as { voice: string; text: string }[] }; });
+  await ride(page, "r.hit(2)");
+  expect((await listen()).heard, "nobody aboard").toEqual([]);
+
+  // A careful passenger: another line for each bump until the tip is gone, then they have nothing left to say.
+  await ride(page, "r.aboard('tourist:1')");
+  const got = await listen();
+  expect(got.heard, "getting in").toEqual([]);
+  expect(got.fetched, "their lines are there before the first bump").toHaveLength(5);
+  await ride(page, "r.hit(7)");
+  const shouts = (await listen()).heard;
+  expect(shouts.map(({ voice, text }) => ({ voice, text }))).toEqual(got.fetched);
+  expect(new Set(shouts.map((s) => s.voice)).size, "one voice").toBe(1);
+  expect(new Set(shouts.map((s) => s.text)).size, "five different lines").toBe(5);
+
+  // A wild one has a line for each of the ten bumps that pay, never the same twice in a row.
+  await ride(page, "r.aboard('local:2'); r.hit(12)");
+  const wild = (await listen()).heard;
+  expect(wild).toHaveLength(10);
+  expect(new Set(wild.map((s) => s.voice)).size, "one voice").toBe(1);
+  expect(wild.filter((s, i) => i > 0 && s.text === wild[i - 1]!.text)).toEqual([]);
+
+  // While Bay FM, Dax or a mission speaks, or when a line has no recording: the short sound.
+  await ride(page, "r.aboard('foodie:3'); r.game.talking = true; r.hit(1); r.game.talking = false; r.hit(1); r.game.unrecorded = true; r.hit(1)");
+  expect((await listen()).heard.map((s) => (s.sound ? "sound" : "words"))).toEqual(["sound", "words", "sound"]);
   expect(errors).toEqual([]);
 });
 

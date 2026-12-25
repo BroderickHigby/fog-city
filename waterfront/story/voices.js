@@ -5,13 +5,11 @@
 // them. globalThis.__fogStory.info(), for the computer drivers: { chapter (the one that is on), next, played, said: [{ t (s, the game's own
 // time), id, speaker, text, seconds }] }.
 import { airTime } from '../missions/lines.mjs';
+import { riderOf } from '../voices/riders.mjs';
 import { createDeeds, createStoryVoices } from './voices.mjs';
 
 /** Asked so often (s), not every frame: nobody hears a quarter of a second. */
 const LOOK_S = 0.25;
-const RIDERS = ['rider-1', 'rider-2', 'rider-3'];
-/** The same rider has the same voice for the whole ride. */
-export const riderOf = (tripId) => { let h = 7; for (const c of String(tripId ?? '')) h = (h * 31 + c.charCodeAt(0)) >>> 0; return RIDERS[h % RIDERS.length]; };
 
 export function attachStoryVoices(ctx) {
   const off = (key) => ctx.params?.get?.(key) === 'off';

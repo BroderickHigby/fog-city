@@ -3,7 +3,8 @@ import test from 'node:test';
 import { CHAPTERS } from './story.mjs';
 import { CHAPTER_LINES, EVENT_LINES, STORY_VOICE_LINES, VOICES } from './voice-lines.mjs';
 import { createDeeds, createStoryVoices, TIMES } from './voices.mjs';
-import { attachStoryVoices, riderOf } from './voices.js';
+import { attachStoryVoices } from './voices.js';
+import { riderOf } from '../voices/riders.mjs';
 
 const LINE_S = 6;
 const store = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; };

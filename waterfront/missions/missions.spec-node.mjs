@@ -41,6 +41,16 @@ test('one speaks at a time: the first and the last words cut in, the others are 
   assert.equal(mute.say('bomb', 'slow'), false); assert.equal(mute.say('bomb', 'slow'), false); assert.equal(asked, 2, 'what was not heard does not keep others from speaking');
 });
 
+test('the lines of a mission are fetched when it begins, each in the voice that says it', () => {
+  const asked = [], speaker = createSpeaker(() => true, () => 'a', (voice, texts) => asked.push(...texts.map((text) => voice + ': ' + text)));
+  speaker.ready('bomb');
+  const own = missionLines().filter((l) => l.mission === 'bomb');
+  assert.equal(asked.length, own.length);
+  for (const l of own) assert.ok(asked.includes((l.voice ?? 'bayfm-a') + ': ' + l.text), l.text);
+  speaker.ready('no-such-mission');
+  assert.equal(asked.length, own.length);
+});
+
 // ---------------------------------------------------------------- the table
 test('every row is easy to read: a name, a goal of at most eight words, a place', () => {
   assert.ok(MISSIONS.length >= 1);

@@ -76,7 +76,7 @@ What `m` can do:
 | `m.signs(['on', 'next', 'out'])` | small cars, one for each hunter |
 | `m.target({ x, z, label? })` | the arrow at the top, with the distance |
 | `m.flash(text, seconds, color)` | one or two big words |
-| `m.say(moment)` | somebody says a line of `lines.mjs`, if it has been recorded. Never the only way to learn something |
+| `m.say(moment)` | somebody says a line of `lines.mjs`, once it has been recorded (`scripts/audio/story-voices.py` records every line that has no file yet; new words are a new line). Never the only way to learn something |
 | `m.stage(n)` | "Retry" begins with stage `n` from now on (`at.stage`) |
 | `m.finish({ title, stars, cash, line })`, `m.fail({ title, line, cash })` | the end, and what it pays |
 | `m.chase({ tell, rules })` | the hunters (`chase/index.js`) |

@@ -1,22 +1,24 @@
 // The bump meter (issue 585): with a passenger aboard, how many cars the player has bumped into, how the passenger
 // takes it and what is left of the tip. One small box to the right of the player's cash: a face and "Bumps −$2"
 // (or "+$2") while the passenger gets settled, then the count, the face and the tip. rules.mjs has the rules,
-// faces.mjs the drawings, sounds.mjs the passenger's answers.
+// faces.mjs the drawings, lines.mjs what the passenger shouts, sounds.mjs the short sound that stands for it while somebody else speaks.
 //
 // main.js calls step() once a tick with what the player's car touched. The taxi's own loop (sticky/index.js) asks
 // `globalThis.__fogBumps.tip(trip)` when it settles the fare. The box is built once, and a text, a face or a color
 // is written only when it changes. ?bumps=0 turns it off.
 import { createVoices } from '../loop-sounds/voices.js';
 import { moodFor } from '../sticky/fare-run.mjs';
+import { riderOf } from '../voices/riders.mjs';
 import { BUMPS, changeOf, countBumps, createCount, dealText, dollars, faceOf, isWild, signed, tipOf } from './rules.mjs';
 import { BUMP_SVG, FACE_COLORS, faceSvg } from './faces.mjs';
+import { shoutFor, shoutsOf } from './lines.mjs';
 import { answerFor } from './sounds.mjs';
 
 export const METER = Object.freeze({
   /** s: what a bump is worth to this passenger stands in the box so long, or until the first bump. */
   deal: 3.5,
-  /** s after the hit: the passenger's answer, clear of the crash itself. */
-  after: .22,
+  /** s after the hit: the passenger's answer, clear of the crash itself; and the level of the voice (the same as all riders', story-voices). */
+  after: .22, gain: .85,
   /** s: the box stays so long after the passenger got out (the count that was paid). */
   stay: 1.6,
   /** Ticks to wait for the taxi's own loop to say who the passenger is; then the trip's number says it. */
@@ -57,8 +59,8 @@ const CSS = `
 const el = (tag, className, ...kids) => { const n = document.createElement(tag); if (className) n.className = className; n.append(...kids); return n; };
 
 /**
- * ctx: { params, get(): { mode, fare, walking }, sound(): the street's audio or null, mood(trip): the passenger's
- * mood by the taxi's own loop, or null while it does not say (left out: globalThis.__sticky) }.
+ * ctx: { params, get(): { mode, fare, walking }, sound(): the street's audio or null, speaking(): is any voice of the game on the air,
+ * mood(trip): the passenger's mood by the taxi's own loop, or null while it does not say (left out: globalThis.__sticky) }.
  */
 export function attachBumps(ctx) {
   const params = ctx.params ?? new URLSearchParams(location.search);
@@ -96,13 +98,17 @@ export function attachBumps(ctx) {
   }
   const hide = () => put('hidden', true, (v) => { root.hidden = v; });
 
-  function answer(wild, cents, change) {
+  /** The number that flies up, and the passenger's words, in the voice they keep for the whole ride. */
+  function answer({ trip, wild, count }) {
+    const change = changeOf(wild, count.n);
     if (change) {
       fly.textContent = signed(change); fly.className = 'fly ' + (change > 0 ? 'up' : 'down');
       root.classList.remove('hit'); void root.offsetWidth; root.classList.add('hit');
     }
-    const score = answerFor(wild, cents, change), audio = score && ctx.sound?.();
+    const score = answerFor(wild, tipOf(wild, count.n), change), audio = score && ctx.sound?.();
     if (!audio?.context || audio.context.state !== 'running' || !audio.audible?.()) return;
+    const rider = riderOf(trip);
+    if (!ctx.speaking?.() && audio.voiceLine?.(rider, shoutFor(rider, wild, count.n), { gain: METER.gain, after: METER.after })) return;
     if (voicesOn !== audio.context) { voicesOn = audio.context; voices = createVoices(audio.context, audio.output); }
     voices.play(score, audio.context.currentTime + METER.after);
   }
@@ -132,10 +138,12 @@ export function attachBumps(ctx) {
       const mood = who(trip);
       if (!mood && tick - ride.at < METER.ask) return;
       ride.wild = mood ? isWild(mood) : wildOf(ride);
+      const rider = riderOf(trip);
+      ctx.sound?.()?.readyLines?.(rider, shoutsOf(rider, ride.wild));
     }
     // (a bump, a new passenger, the end of the first seconds: else nothing is touched)
     if (fresh || root.hidden || shown.trip !== trip || shown.deal !== isDeal(tick)) { shown.trip = trip; paint(tick); }
-    if (fresh) answer(ride.wild, tipOf(ride.wild, ride.count.n), changeOf(ride.wild, ride.count.n));
+    if (fresh) answer(ride);
   };
   globalThis.__fogBumps = api;
   return api;

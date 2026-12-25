@@ -87,7 +87,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   };
   // (a line is heard when it has been recorded; the host of Bay FM is the one that the player picked, radio.js)
   const host = () => { try { return globalThis.localStorage?.getItem('bayFmHost') === 'b' ? 'b' : 'a'; } catch { return 'a'; } };
-  const speaker = createSpeaker((voice, text) => ctx.audio?.()?.voiceLine?.(voice, text, { gain: 0.85 }) === true, host);
+  const speaker = createSpeaker((voice, text) => ctx.audio?.()?.voiceLine?.(voice, text, { gain: 0.85 }) === true, host, (voice, texts) => ctx.audio?.()?.readyLines?.(voice, texts));
   const hud = createHud({
     slot: ctx.hud ? (node) => ctx.hud.slot('left', node, { order: 6 }) : null,
     act: { stop: () => run.leave(), close: () => run.close('close'), retry: () => again(), next: () => { const n = following(); if (n) begin(n, { from: 'next' }); }, chapter: () => playChapter(), take: () => { const o = starts.info().offer; if (o) { starts.away(); begin(o, { from: 'offer' }); } } },
@@ -133,6 +133,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   function begin(place, { from = 'map', here = false, pose = null, ...more } = {}) {
     if (!place || !isOpen(place.row) || hands.online() || pg()?.hopping?.()) return false;
     if (place.row.race) return toLastRace(place);
+    speaker.ready(place.row.id); // (somebody shouts as it begins)
     const g = ctx.get(), at = pose ?? poseOf(place), loop = from === 'loop', atWheel = Boolean(g.car) && !g.walking && g.riding !== 'tram' && g.mode === 'driver';
     const far = atWheel ? Math.hypot(g.car.x - at.x, g.car.z - at.z) : Infinity;
     if (atWheel && (here || (far < HERE_M && !more.retry))) { letGo(loop); return start(place, { from, ...more, pose: poseOf(g.car), rolling: here && Math.abs(g.car.speed) > ROLL_V }); }
