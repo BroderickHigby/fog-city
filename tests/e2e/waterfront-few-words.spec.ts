@@ -49,11 +49,12 @@ async function drive(page: Page) {
     }
   }, { ...start, times });
   await roll(18);
-  // (the three gigs of the day are told once, one after the other, at the start of a drive)
+  // (told once at the start of a drive: the three gigs of the day, one after the other, and the race key for 7 s)
   await expect(async () => {
     await roll(5);
-    await expect(page.locator("#gigs-tracker")).toBeHidden({ timeout: 1_000 });
-  }).toPass({ timeout: 90_000 });
+    await page.waitForTimeout(500);
+    await expect(page.locator("#gigs-tracker, #race-start-hint").filter({ visible: true })).toHaveCount(0, { timeout: 1_000 });
+  }).toPass({ timeout: 150_000 });
   const looks: Record<string, string>[] = [];
   for (let look = 0; look < 5; look++) {
     await roll(1);

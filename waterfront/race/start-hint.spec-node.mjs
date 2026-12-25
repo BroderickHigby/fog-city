@@ -37,8 +37,8 @@ test('the button names the key for the device: T, View on a gamepad, none on a t
 });
 
 test('the pop-up words name the device', () => {
-  assert.equal(startHintText('keys'), 'Press T to start a race · or honk at Dax');
-  assert.equal(startHintText('pad'), 'Press View to start a race · or honk at Dax');
+  assert.equal(startHintText('keys'), 'T starts a race');
+  assert.equal(startHintText('pad'), 'View starts a race');
   assert.match(startHintText('touch'), /^Tap Start race \(top right\)/);
 });
 
