@@ -27,6 +27,7 @@ import { DAX_BOOST } from './rival-rail.mjs';
 import { BOOST, gainBoost, pipsReady, firing, inSlipstream } from './boost.mjs';
 import { createSling, stepSling } from './moves.mjs';
 import { createProgress, advanceProgress } from './course.mjs';
+import { streetCap } from './meet-traffic.mjs';
 import { stepMissedTurn, MISSED_TURN } from './missed-turn.mjs';
 import { CAR, makeCar, carCircles, bodyAfter, spinKick, RACE_CONTACT } from '../../src/sim/car.ts';
 import { circleBlocked } from '../../src/sim/world.ts';
@@ -821,7 +822,7 @@ export function daxDrive(d0, ctx) {
   d.press = press;
   // People and the player's car ahead: never into a person, never into the back of the player's car.
   const caps = speedCaps(d, near, ctx, line.block, v, line.why === 'round');
-  caps.cap = Math.min(caps.cap, sides.cap, filesIn(ctx, near), ctx.pack ? Math.min(meetCap(near, ctx, v, d.lane), jumpCap(near, ctx, v)) : Infinity);
+  caps.cap = Math.min(caps.cap, sides.cap, filesIn(ctx, near), ctx.pack ? Math.min(meetCap(near, ctx, v, d.lane), jumpCap(near, ctx, v), streetCap(near, ctx, v, d.lane, acrossRate(v) / ROUND.spare)) : Infinity);
   if (v > caps.cap) {
     const over = v - caps.cap;
     input = { ...input, throttle: 0, brake: clamp(over * .5, .2, 1), drift: false, boost: false };
