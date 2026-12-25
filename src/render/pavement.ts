@@ -18,22 +18,31 @@ const CELL_M = 100;
 const MAX_BUCKETS = 4096;
 const MAX_COORDINATE = 100000;
 const EPSILON = 1e-7;
-const key = (x: number, z: number): string => `${x},${z}`;
+const key = (x: number, z: number): number => (x + 32768) * 65536 + z + 32768; // (a cell lies within 1,001 of the middle)
 const finite = (p: Point): boolean => Number.isFinite(p[0]) && Number.isFinite(p[1]) && Math.abs(p[0]) <= MAX_COORDINATE && Math.abs(p[1]) <= MAX_COORDINATE;
 const same = (a: Point, b: Point): boolean => a[0] === b[0] && a[1] === b[1];
 const cross = (a: Point, b: Point, p: Point): number => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+/** Outside its box by more than onSegment's margin, a point is neither in a polygon nor on its edge. */
+const boxHas = (b: Bounds, x: number, z: number): boolean => x >= b[0] - EPSILON && x <= b[2] + EPSILON && z >= b[1] - EPSILON && z <= b[3] + EPSILON;
 const overlaps = (a: Bounds, b: Bounds): boolean => a[0] <= b[2] + EPSILON && a[2] + EPSILON >= b[0] && a[1] <= b[3] + EPSILON && a[3] + EPSILON >= b[1];
 
 function bounds(points: readonly Point[]): Bounds {
   let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-  for (const [x, z] of points) { x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z); }
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i]!, x = p[0], z = p[1];
+    if (x < x0) x0 = x;
+    if (z < z0) z0 = z;
+    if (x > x1) x1 = x;
+    if (z > z1) z1 = z;
+  }
   return [x0, z0, x1, z1];
 }
 
 function onSegment(a: Point, b: Point, p: Point): boolean {
+  if (p[0] < Math.min(a[0], b[0]) - EPSILON || p[0] > Math.max(a[0], b[0]) + EPSILON ||
+    p[1] < Math.min(a[1], b[1]) - EPSILON || p[1] > Math.max(a[1], b[1]) + EPSILON) return false;
   const tolerance = EPSILON * Math.max(1, Math.hypot(b[0] - a[0], b[1] - a[1]));
-  return Math.abs(cross(a, b, p)) <= tolerance && p[0] >= Math.min(a[0], b[0]) - EPSILON && p[0] <= Math.max(a[0], b[0]) + EPSILON &&
-    p[1] >= Math.min(a[1], b[1]) - EPSILON && p[1] <= Math.max(a[1], b[1]) + EPSILON;
+  return Math.abs(cross(a, b, p)) <= tolerance;
 }
 
 function segmentsIntersect(a: Point, b: Point, c: Point, d: Point): boolean {
@@ -60,7 +69,7 @@ function inTriangle(p: Point, a: Point, b: Point, c: Point): boolean {
 }
 
 class IndexedPavement implements PavementMask {
-  private readonly buckets = new Map<string, Polygon[]>();
+  private readonly buckets = new Map<number, Polygon[]>();
   private readonly polygons: Polygon[] = [];
   private readonly large: Polygon[] = [];
   private readonly regions: readonly Bounds[] | undefined;
@@ -98,10 +107,9 @@ class IndexedPavement implements PavementMask {
     if (!finite(p)) return false;
     // Point queries dominate park-vertex tinting; avoid constructing a candidate Set
     // and arrays for every vertex. Polygon buckets already include their boundaries.
-    for (const polygon of this.buckets.get(key(Math.floor(x / CELL_M), Math.floor(z / CELL_M))) ?? []) {
-      if (inPolygon(p, polygon.points)) return true;
-    }
-    for (const polygon of this.large) if (inPolygon(p, polygon.points)) return true;
+    const near = this.buckets.get(key(Math.floor(x / CELL_M), Math.floor(z / CELL_M)));
+    if (near) for (const polygon of near) if (boxHas(polygon.bounds, x, z) && inPolygon(p, polygon.points)) return true;
+    for (const polygon of this.large) if (boxHas(polygon.bounds, x, z) && inPolygon(p, polygon.points)) return true;
     return false;
   }
 
@@ -109,7 +117,7 @@ class IndexedPavement implements PavementMask {
     if (!finite(a) || !finite(b) || !finite(c)) return false;
     const triangle = [a, b, c] as const;
     for (const polygon of this.candidates(bounds(triangle))) {
-      if (triangle.some(p => inPolygon(p, polygon.points)) || polygon.points.some(p => inTriangle(p, a, b, c))) return true;
+      if (triangle.some(p => boxHas(polygon.bounds, p[0], p[1]) && inPolygon(p, polygon.points)) || polygon.points.some(p => inTriangle(p, a, b, c))) return true;
       for (let i = 0; i < polygon.points.length; i++) {
         const p = polygon.points[i]!, q = polygon.points[(i + 1) % polygon.points.length]!;
         if (segmentsIntersect(a, b, p, q) || segmentsIntersect(b, c, p, q) || segmentsIntersect(c, a, p, q)) return true;
@@ -125,6 +133,12 @@ class IndexedPavement implements PavementMask {
   private candidates(box: Bounds): Polygon[] {
     const [x0, z0, x1, z1] = this.cellBounds(box);
     if ((x1 - x0 + 1) * (z1 - z0 + 1) > MAX_BUCKETS) return this.polygons.filter(p => overlaps(box, p.bounds));
+    if (x0 === x1 && z0 === z1) { // (nearly every triangle: one cell, so no polygon comes twice)
+      const near = this.buckets.get(key(x0, z0)), found: Polygon[] = [];
+      for (const p of this.large) if (overlaps(box, p.bounds)) found.push(p);
+      if (near) for (const p of near) if (overlaps(box, p.bounds)) found.push(p);
+      return found;
+    }
     const found = new Set(this.large);
     for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) for (const p of this.buckets.get(key(x, z)) ?? []) found.add(p);
     return [...found].filter(p => overlaps(box, p.bounds));

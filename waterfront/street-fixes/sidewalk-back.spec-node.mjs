@@ -46,6 +46,20 @@ test('beside a lawn the paving eases down, and it never reaches into another str
   for (const { seg: { a: p }, a } of wide) assert.ok(open(p.x + p.nx * (p.width + a.m), p.z + p.nz * (p.width + a.m)));
 });
 
+test('beside a hill the paving never climbs the bank, nor drops down it', () => {
+  const open = openGround(roads), segs = strips(['Crissy Field Ave', 'Long Ave', 'Lincoln Blvd', 'Kobbe Ave', 'Twin Peaks Blvd']);
+  const { backs } = createSidewalkBacks(world, open).add(segs);
+  let banks = 0;
+  for (const { seg: { a: p }, a } of backs) {
+    if (a.wall) continue;
+    const top = p.outerY + CURB_HEIGHT;
+    assert.ok(a.y <= top + 1e-9, `${(a.y - top).toFixed(2)} m up a bank at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}`);
+    if (a.m === OPEN_M) assert.ok(top - a.y < .72, `${(top - a.y).toFixed(2)} m down at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}`);
+    if (meshGroundHeight(world, p.x + p.nx * (p.width + 2), p.z + p.nz * (p.width + 2)) > top) banks++;
+  }
+  assert.ok(banks > 50, banks + ' beside a bank');
+});
+
 test('shoes stand on the paving that is drawn, and a dropped chunk leaves nothing', () => {
   const segs = strips(['Page St']).slice(0, 200), layer = createSidewalkBacks(world), { backs, handle } = layer.add(segs);
   for (const { seg, a, b } of backs) for (const out of [0.05, 0.5, 0.95]) {
