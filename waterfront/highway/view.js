@@ -10,7 +10,7 @@ import { COVER_M, DECK_M } from './plan.mjs';
 
 const BLOCK = 400, SEEN_M = 2600;
 const ASPHALT = rgb('#6f6e6a'), PAINT = { white: rgb('#eceada'), yellow: rgb('#e9b649') };
-const CONCRETE = [rgb('#b9b3a6'), rgb('#b2ac9f'), rgb('#bdb7ab')], UNDER = rgb('#8d887d'), FASCIA = rgb('#a9a396'), WALL = [rgb('#a79c8a'), rgb('#a09584')];
+const CONCRETE = [rgb('#b9b3a6'), rgb('#b2ac9f'), rgb('#bdb7ab')], UNDER = rgb('#8d887d'), FASCIA = rgb('#a9a396'), WALL = [rgb('#c0b5a2'), rgb('#bbb09d')];
 const TILE = rgb('#d9d6cc'), CEILING = rgb('#77736b'), LAMP = rgb('#fff1d2');
 const RAIL_H = .92, ROOM = 5;
 
@@ -37,8 +37,21 @@ class Road { // asphalt and paint: positions, colors, uv
   }
 }
 
+/** The tops of the wall along one side: over the ground behind it where that stands high, with an even slope between. */
+const WALL_FROM = 2.9, WALL_SLOPE = .16;
+function wallTops(cs, side, ground) {
+  const tops = cs.map(c => {
+    if (!(c.wall & (side < 0 ? 1 : 2))) return RAIL_H;
+    const [x, , z] = c.p(side * ((side < 0 ? c.left : c.right) + 4.2)), rise = ground(x, z) - c.y;
+    return rise > WALL_FROM ? rise + .5 : RAIL_H;
+  });
+  for (let i = 1; i < tops.length; i++) tops[i] = Math.max(tops[i], tops[i - 1] - WALL_SLOPE * (cs[i].s - cs[i - 1].s));
+  for (let i = tops.length - 2; i >= 0; i--) tops[i] = Math.max(tops[i], tops[i + 1] - WALL_SLOPE * (cs[i + 1].s - cs[i].s));
+  return tops;
+}
+
 function drawLine(line, block, ground) {
-  const cs = sections(line), seed = line.id.length;
+  const cs = sections(line), seed = line.id.length, tops = { '-1': wallTops(cs, -1, ground), 1: wallTops(cs, 1, ground) };
   for (let i = 1; i < cs.length; i++) {
     const a = cs[i - 1], b = cs[i], k = block((a.x + b.x) / 2, (a.z + b.z) / 2), tint = CONCRETE[(i >> 1) * 7 % 3], tunnel = a.kind === TUNNEL && b.kind === TUNNEL, deck = a.kind === DECK || b.kind === DECK;
     // the asphalt
@@ -79,9 +92,8 @@ function drawLine(line, block, ground) {
       if (deck) quad(.46, solid ? -.05 : 0, .46, -DECK_M, FASCIA, out);
       else if (full(a) && full(b) && solid) {
         // Where the ground stands high behind the barrier, or falls away, a wall holds it.
-        const rise = c => { const [x, , z] = c.p(e(c) + side * 4.2); return ground(x, z) - c.y; }, ra = rise(a), rb = rise(b), wall = WALL[(i + seed) % 2];
-        if (Math.max(ra, rb) > 2.9) {
-          const ta = Math.max(RAIL_H, ra + .5), tb = Math.max(RAIL_H, rb + .5), q = (o, c, t) => c.p(e(c) + side * o, t);
+        const ta = tops[side][i - 1], tb = tops[side][i], wall = WALL[((i >> 1) + seed) % 2], q = (o, c, t) => c.p(e(c) + side * o, t);
+        if (Math.max(ta, tb) > RAIL_H + .02) {
           k.stone.quadFacing(q(.5, a, 0), q(.5, b, 0), q(.62, b, tb), q(.62, a, ta), wall, inn);
           k.stone.quadFacing(q(.62, a, ta), q(.62, b, tb), q(1.02, b, tb), q(1.02, a, ta), tint, [0, 1, 0]);
           k.stone.quadFacing(q(1.02, a, ta), q(1.02, b, tb), q(1.02, b, 0), q(1.02, a, 0), wall, out);
