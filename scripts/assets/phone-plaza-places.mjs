@@ -19,6 +19,7 @@ const PLAN = [
   ['shelter', -1, 236, 240, 30, 11, [0]], ['rail', -1, 206, 268, 2.15, 9.9, [0]], ['tent', -1, 150, 192, 3.7, 15, [0, 2, 0, 1, 3]], ['cafe', -1, 200, 230, 5, 18, [4, 0]], ['planter', -1, 126, 350, 8, 12.4, [0]],
   ['shelter', -1, 500, 504, 30, 5, [0]], ['rail', -1, 470, 540, 2.15, 3.2, [0]], ['planter', -1, 548, 716, 9, 4.6, [0]],
 ];
+const HILL = [3322, 3382];
 /** How far (x, z) is from the way of each person: rows of people.json. */
 export const fromPeople = (rows, x, z) => Math.min(...rows.map((r) => { const walks = r[0] !== 'stand', [ax, az] = walks ? [r[3], r[4]] : [r[3], r[4]], bx = walks ? r[6] - ax : 0, bz = walks ? r[7] - az : 0, t = Math.max(0, Math.min(1, ((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz || 1))); return Math.hypot(x - ax - bx * t, z - az - bz * t); }));
 
@@ -52,5 +53,15 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     }
     console.log(kind, side > 0 ? 'right' : 'left', from, n);
   }
+  // The bare slope at metre 3,350, left: a fence on its retaining wall (found as the step in the ground), and shrubs, denser near the wall.
+  const high = (s, lat) => { const q = at(s, lat), all = around.layers(q.x, q.z).filter((it) => it.cls === 'ground' && it.y > q.y - 2); return all.length ? { ...q, y: all.at(-1).y } : null; }, edge = (s) => { const { left } = at(s, 0); for (let o = 5; o < 9; o += .05) { const a = high(s, -(left + o)), b = high(s, -(left + o + .12)); if (a && b && b.y - a.y > .5) return left + o + .16; } return null; };
+  let fence = 0, shrubs = 0, state = 3350; const random = () => { state = (Math.imul(state, 1103515245) + 12345) >>> 0; return (state >>> 8) / 16777216; };
+  for (let s = HILL[0]; s < HILL[1]; s += 2) { const far = edge(s), a = far && high(s, -far - .1), b = far && high(s + 1, -far - .1), look = a?.h; if (a && b) { rows.push(['parapet', cm(a.x), cm(a.y), cm(a.z), cm(Math.atan2(-Math.sin(look), Math.cos(look))), 0, Math.round(s)]); fence++; } }
+  for (let i = 0; i < 900 && shrubs < 84; i++) {
+    const s = HILL[0] + random() * (HILL[1] - HILL[0]), deep = random() ** 1.6 * 22, far = edge(s); if (!far) continue;
+    const q = high(s, -far - .8 - deep); if (!q || taken.some((t) => Math.hypot(t.x - q.x, t.z - q.z) < 1.25) || !around.room(q.x, q.y + 1.2, q.z, .8)) continue; // (over the slope: only houses and trees count)
+    taken.push({ kind: 'shrub', x: q.x, z: q.z, reach: .7 }); rows.push(['shrub', cm(q.x), cm(q.y), cm(q.z), cm(random() * 6.28), 0, Math.round(s)]); shrubs++;
+  }
+  console.log('hill', fence, 'pieces of fence', shrubs, 'shrubs');
   fs.writeFileSync(out, `[\n${rows.map((r) => JSON.stringify(r)).join(',\n')}\n]\n`);
 }

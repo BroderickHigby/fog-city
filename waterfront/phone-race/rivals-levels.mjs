@@ -7,12 +7,15 @@ export function levels(distances, V = VIEW) {
 }
 
 const WAY = Object.freeze({ back: -3, front: 2.6, side: 1.9, room: .3 });
+/** How much farther back the camera stands in a tall picture than in a wide one, metres (chase.js makes its boom longer by this). */
+export const tallBoom = (aspect) => Math.max(0, 1.35 - aspect) * 2.65;
 /**
  * A car right behind the player's is under the camera, which then looks past its wheel and its windshield. Such a car is not
  * drawn until it is clear of the view again. ahead, beside: metres from the camera to its middle, along and across the view;
- * was: it was in the way before (it comes back a little later, so that it does not flicker).
+ * was: it was in the way before (it comes back a little later, so that it does not flicker). more: the metres of tallBoom:
+ * on a phone held upright a whole car has room between the camera and the player's car, and hides it.
  */
-export function inTheWay(ahead, beside, was = false, W = WAY) {
+export function inTheWay(ahead, beside, was = false, more = 0, W = WAY) {
   const room = was ? W.room : 0;
-  return Math.abs(beside) < W.side + room && ahead > W.back - room && ahead < W.front + room;
+  return Math.abs(beside) < W.side + room && ahead > W.back - room && ahead < W.front + more + room;
 }

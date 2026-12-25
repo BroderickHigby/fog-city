@@ -134,10 +134,17 @@ else {
     wall *= 1. - ( 1. - smoothstep( .15, 2.3, max( vFcUv.y, 0. ) ) ) * .075 - run * .012;
     wall = mix( wall, fcTrimColor, frame ); wall = mix( wall, fcTrimColor * 1.08, sill ); wall = mix( wall, fcTrimColor, ornament ); wall *= 1. - plinth;
     wall = mix( wall, wInk * jambLight, jamb * step( .5, open ) * ( 1. - ornament ) * fcOpening( f, win, fw, cell, 0. ) );
+    // A long wall was built and painted in parts: each has its own tone, with a rain pipe between two of them.
+    if ( fcModern < .5 ) { // (a wall starts at 0: a house of one part keeps its own paint)
+      float part_ = vFcUv.x / ( wGrid.x * ( 4. + floor( 3. * fract( fcSeed * 23. ) ) ) ), nth = floor( part_ ), own = nth < .5 ? .5 : fcHash( vec2( nth, fcSeed * 61. ) );
+      wall *= mix( vec3( 1. ), mix( vec3( .74, .74, .75 ), vec3( 1.22, 1.18, 1.10 ), own ), 1. - ornament * .5 );
+      float pipe = fcBand( 0., .11, fract( part_ ) * vFcUv.x / max( part_, .01 ) - .1, fcPixelM ) * step( .3, own ); wall *= 1. - .55 * pipe * detail;
+    }
     float kit = 1. - smoothstep( .22, .45, fcPixelM );
     if ( kit > .001 ) { // brick, stone or stucco, from the city's pictures of walls
       vec3 at = vec3( vFcUv * wKit.w + vec2( fract( fcSeed * 7.13 ), 0. ), float( fcKitLayerFor( fcFamily, fcSeed, wPart.y / wGrid.y ) ) );
       wall *= mix( vec3( 1. ), clamp( textureGrad( fcKitAlbedo, at, ux * wKit.w, uy * wKit.w ).rgb * wKit.xyz, vec3( .2 ), vec3( 2.5 ) ), kit );
+      wall = mix( wall, vec3( dot( wall, vec3( .3, .55, .15 ) ) ) * vec3( 1.10, 1., .84 ), .75 * smoothstep( .45, .7, 1. - wall.b / max( wall.r, .001 ) ) * smoothstep( .45, .6, wall.g / max( wall.r, .001 ) ) ); // (yellow brick and shingles gray with the weather; red brick stays red)
       if ( fcPixelM < .03 ) wallGrain = vec3( ( textureGrad( fcKitDetail, at, ux * wKit.w, uy * wKit.w ).xy * 2. - 1. ) * ( 1. - glassy ) * smoothstep( .03, .02, fcPixelM ), 1. );
     }
   }
@@ -158,6 +165,11 @@ else {
       vec2 ax = ux / size * k, ay = uy / size * k; float inner = 1. - 2. * FC_ATLAS_GUARD;
       vec2 at = fcAtlasUv( room, clamp( .5 + ( pane - .5 ) * k, vec2( -.07 ), vec2( 1.07 ) ), log2( max( length( ax ), length( ay ) ) * inner * FC_ATLAS_CELL_PX + 1e-6 ) );
       glass = mix( glass, textureGrad( fcWindowDay, at, ax * inner / FC_ATLAS_CELLS, ay * inner / FC_ATLAS_CELLS ).rgb * FC_ATLAS_TRANSMISSION, 1. - smoothstep( .45, .985, far ) );
+    }
+    if ( !shop && wGrid.w > -.5 ) { // blinds and curtains: pale cloth, let down as far as somebody liked
+      float who = fcHash( id * 2.3 + fcSeed * 53. ), down = who > .46 ? .18 + .8 * fract( who * 9.7 ) : 0., soft_ = fw.y / max( span.y, .05 );
+      vec3 cloth = mix( vec3( .36, .345, .31 ), vec3( .25, .225, .185 ), fract( who * 31. ) ) * ( .93 + .07 * sin( pane.y * span.y * cell.y * 40. ) * detail );
+      glass = mix( glass, cloth, mix( smoothstep( 1. - down - soft_, 1. - down + soft_, pane.y ), .3, far ) );
     }
     glass *= 1. - .45 * shade; if ( wGrid.w < -.5 ) glass *= .5; // (bronze glass)
     // Some rooms have their lamps on by day too.
@@ -223,6 +235,6 @@ export function lightWalls(shared) {
     shader.vertexShader = made.vertex; shader.fragmentShader = made.fragment;
     for (const name of LEFT_OUT) { shader.uniforms[name]?.value?.image?.close?.(); delete shader.uniforms[name]; }
   };
-  m.customProgramCacheKey = () => 'phone-look:walls:3';
+  m.customProgramCacheKey = () => 'phone-look:walls:6';
   m.needsUpdate = true;
 }
