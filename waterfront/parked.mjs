@@ -143,9 +143,9 @@ export function createParked(world, roads, route, parking, level = 1) {
   function update(contacts, people = () => []) {
     for (const v of cars) {
       const hit = contacts.find((h) => h.key === v.id);
-      if (!v.awake && !hit && !v.rock) continue;
+      if (!v.awake && !hit && (!v.rock || v.rock.air?.still)) continue;
       const c = hit && v.body ? receiveVehicleImpulse(v, hit) : v.state;
-      if (c !== v.state) v.rock = kickRock(v.rock, v.state, c);
+      if (c !== v.state) v.rock = kickRock(v.rock, v.state, c, v.model.dimensions);
       v.rock = stepRock(v.rock, DT);
       const fixed = [...keepClearOf(people(c)), ...propsNear(world, c.x, c.z, 9).map((p) => ({
         x: p.x,
@@ -154,7 +154,7 @@ export function createParked(world, roads, route, parking, level = 1) {
         person: false,
       }))];
       v.state = stepCar(world, c, brake, fixed, 1, [], v.model.dimensions, SIM_VERSION, undefined, v.rideSurface);
-      v.awake = Math.abs(v.state.speed) + Math.abs(v.state.lateral) + Math.abs(v.state.yawRate) > 0.025 || Boolean(v.rock);
+      v.awake = Math.abs(v.state.speed) + Math.abs(v.state.lateral) + Math.abs(v.state.yawRate) > 0.025 || Boolean(v.rock && !v.rock.air?.still);
     }
   }
   function open(x, z, clearance = 4.8) {

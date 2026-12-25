@@ -15,6 +15,9 @@ const KNOWN = new Set([
   'bounce',
   // on purpose (owner, the same day: his wish for a car that brakes and turns like no real one; race/driving-wishes.spec-node.mjs holds its limits)
   'street-stop', 'street-braked-slide',
+  // on purpose (2026-12-25: a car that is hit gives way as a tree does): the player's car keeps most of its speed and the
+  // other one is thrown harder than a real one would be; knockables/plow.spec-node.mjs holds its limits
+  'street-momentum-stopped', 'street-momentum-moving', 'side-hit-push-20', 'side-hit-spin-20', 'side-hit-push-45', 'side-hit-spin-45',
 ]);
 
 const list = await rows();

@@ -88,9 +88,10 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 /**
  * One tick. `b`: the body (startRoll); (x, z) and v [vx, vz]: the car's place and speed over the ground after the
  * sim's own step (walls and other cars have already changed them). Returns { body, vx, vz, done } (`done`: on its
- * wheels: the springs take over).
+ * wheels: the springs take over). `stay`: a wreck (wrecks/back.mjs) rolls until it lies still and does not swing back.
+ * body.at: the place on the body, [right, up, back], that met the ground hardest this tick, at body.hit m/s.
  */
-export function stepRoll(b, { x, z, vx, vz, ground, closed = false, dt }) {
+export function stepRoll(b, { x, z, vx, vz, ground, closed = false, stay = false, dt }) {
   const n = 4, h = dt / n, points = outlineOf(closed), speed = Math.hypot(vx, vz);
   let { q, y } = b;
   const t = b.t + dt;
@@ -105,7 +106,7 @@ export function stepRoll(b, { x, z, vx, vz, ground, closed = false, dt }) {
     if (u >= 1) y = rest;
     return { body: { ...b, q, y, w: [0, 0, 0], vy: 0, t, swing: { ...b.swing, t: b.swing.t + dt }, hit: 0 }, vx: vx * keep, vz: vz * keep, done: u >= 1 };
   }
-  let v = [vx, b.vy, vz], w = [...b.w], touched = false, hit = 0;
+  let v = [vx, b.vy, vz], w = [...b.w], touched = false, hit = 0, at = null;
   // (the road under the car as a plane: its own normal)
   const e = 1, gx = (ground(x + e, z) - ground(x - e, z)) / (2 * e), gz = (ground(x, z + e) - ground(x, z - e)) / (2 * e), l = Math.hypot(gx, 1, gz);
   const steep = Math.hypot(gx, gz) > 1.2, N = steep ? [0, 1, 0] : [-gx / l, 1 / l, -gz / l];
@@ -119,7 +120,7 @@ export function stepRoll(b, { x, z, vx, vz, ground, closed = false, dt }) {
       const c = cross(r, N), vn = dot(v, N) + dot(cross(w, r), N);
       on.push({ r, mu: rubber ? ROLL.tire : ROLL.body, give: 1 + dot(c, ease(q, c)), sum: 0,
         aim: Math.max(vn < -ROLL.bounceFrom ? -vn * ROLL.bounce : 0, Math.min(1.5, deep * 9)) });
-      hit = Math.max(hit, -vn);
+      if (-vn > hit) { hit = -vn; at = [ax, ay, az]; }
     }
     const push = (r, j) => { v = [v[0] + j[0], v[1] + j[1], v[2] + j[2]]; const a = ease(q, cross(r, j)); w = [w[0] + a[0], w[1] + a[1], w[2] + a[2]]; };
     for (let i = 0; i < 5; i++) for (const c of on) {
@@ -144,9 +145,9 @@ export function stepRoll(b, { x, z, vx, vz, ground, closed = false, dt }) {
   y = Math.max(y, clear(q, px, pz, ground, points) - .02);
   const spin = Math.hypot(...w), up = dot(upOf(q), N), planar = Math.hypot(v[0], v[2]);
   const lies = touched && planar < 1.5 && spin < .6 ? b.lies + dt : 0;
-  const body = { ...b, q, y, w, vy: v[1], t, lies, hit, turned: b.turned + spin * dt };
+  const body = { ...b, q, y, w, vy: v[1], t, lies, hit, at, turned: b.turned + spin * dt };
   const landed = touched && up > ROLL.upright && spin < ROLL.calm && t > .25;
-  if (!landed && up < .985 && touched && (lies >= ROLL.lies || t >= ROLL.most || (t >= ROLL.after && planar < ROLL.slow)))
+  if (!stay && !landed && up < .985 && touched && (lies >= ROLL.lies || t >= ROLL.most || (t >= ROLL.after && planar < ROLL.slow)))
     body.swing = { t: 0, from: q, high: y - ground(px, pz), heading: noseAfter(q, v, planar) };
   return { body, vx: v[0], vz: v[2], done: landed };
 }

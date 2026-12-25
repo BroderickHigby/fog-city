@@ -10,8 +10,8 @@
 //   - a tall object struck low tips back over the hood, a low one slides;
 //   - an object made of parts (a market table and its fruit trays) comes apart.
 // Loose objects bounce off walls, knock on the lighter things they run into, and stop short of people:
-// this is objects only, nobody is ever hit. What is built into the ground (planters, cabinets, bus
-// shelters, bollards) is not here and stops the car as before.
+// this is objects only, nobody is ever hit. Planters, cabinets, bus shelters and hydrants break off their
+// bolts and go too, at a price by their weight (2026-12-25); bollards still stop the car.
 //
 // Sources (the furniture kit, the furniture layer, the patio layer, the market stalls) register a
 // `near(point, reach)` that lists their items:
@@ -53,7 +53,8 @@ const spillOf = (it) => it.kind !== 'litter-bin' ? [] : SPILL.kinds.map((kind, i
   y: (it.y ?? 0) + 0.5 + 0.08 * i, yaw: 3 * scatter(it.key, 60 + i),
 }));
 /** The kinds the knockables take over (from the furniture kit and the furniture layer). */
-export const KNOCKABLE_KINDS = Object.freeze(['litter-bin', 'bench', 'bench-city', 'bench-promenade', 'news-rack', 'news-rack-row', 'bike-rack', 'bike-rack-u', 'bike-rack-ring']);
+export const KNOCKABLE_KINDS = Object.freeze(['litter-bin', 'bench', 'bench-city', 'bench-promenade', 'news-rack', 'news-rack-row', 'bike-rack', 'bike-rack-u', 'bike-rack-ring',
+  'planter-concrete', 'utility-cabinet', 'signal-cabinet', 'bus-shelter', 'hydrant']);
 export const knockMass = (kind) => weightOf(kind).kg;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));

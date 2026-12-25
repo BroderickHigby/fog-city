@@ -223,6 +223,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     const radius = ride ? wheel.userData.radius ?? 0.34 : 0.34;
     return { wheel, pivot, radius, rest: pivot.position.clone() };
   });
+  // What bends in a crash and what a wreck can lose (wrecks/index.js).
+  body.userData.wreckage = { model, wheels: wheels.map((w) => w.pivot), doors: ['door_FL', 'door_FR', 'door_RL', 'door_RR'].map((name) => model.getObjectByName(name)).filter(Boolean) };
   const beams = [-1, 1].map(side => {
     // (owner, 2026-12-04: "you also should have brighter headlights". The beams reached 40 m and fell off with the
     // square of the distance: a hot patch at the bumper and nothing at 20 m. Now 90 m, wider, aimed further down

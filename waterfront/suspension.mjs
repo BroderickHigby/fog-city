@@ -287,12 +287,12 @@ const onWheels = (angle) => Math.abs(angle - 2 * Math.PI * Math.round(angle / (2
  * the game reads (angle: how far it has turned; settled, flipped, righting, still, slow, reset); `turn` in the
  * suspension is the body for drawing.
  */
-function stepPlayerRoll(car, previous, contact, dt, { ground, closed = false }) {
+function stepPlayerRoll(car, previous, contact, dt, { ground, closed = false, wrecked = false }) {
   const t0 = previous.tumble;
   const height = (x, z) => ground(x, z) + Math.max(0, contact(x, z));
   const b0 = t0.body ?? startRoll({ ...car, pitch: t0.axis === 'pitch' ? 0 : car.pitch }, { [t0.axis]: t0.angle, offset: 0 }, { [t0.axis]: t0.rate });
   const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
-  const n = stepRoll(b0, { x: car.x, z: car.z, vx: sin * car.speed + cos * car.lateral, vz: -cos * car.speed + sin * car.lateral, ground: height, closed, dt });
+  const n = stepRoll(b0, { x: car.x, z: car.z, vx: sin * car.speed + cos * car.lateral, vz: -cos * car.speed + sin * car.lateral, ground: height, closed, stay: wrecked, dt });
   const body = n.body, up = uprightness(body.q);
   // (the heading follows the nose as it stands up; while it rolls it stays, and the camera with it)
   const heading = n.done ? bearing(body.q) : car.heading;
