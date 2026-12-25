@@ -252,6 +252,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { createMarkers } from './markers.js';
 import { attachPlayground } from './playground/index.js';
+import { holdToStop } from './loops/hold-stop.js';
 import { autopilotArrived, takesWheel } from './autopilot.mjs';
 import { addRoadMarkings, createNeighborhoodMarkings } from './markings.js';
 import { createJunctionPaint } from './junction-paint.mjs';
@@ -2369,8 +2370,16 @@ async function start() {
     noRiderUntil = mode !== 'driver' || fareTarget(fare) || race.locked() ? 0 : performance.now() + 3000;
     lastHud = -1;
   }
-  function requestRider() {
-    if (race.locked()) { race.refuse(); return; }
+  /** The key E is down (holdToLeaveRace asks). */
+  let riderKeyDown = false;
+  /** Out of a race without the menu (issue 491): X on the controller, or E, held down for a moment. One press of either is a habit
+   *  there, so it only brings the line up (loops/hold.mjs). The race ends as by the menu's "Leave race". */
+  function holdToLeaveRace(byKey) {
+    holdToStop(() => { race.stop(car); lastHud = -1; }, () => race.locked() && !walking.player,
+      { words: 'Hold ' + (byKey ? 'E' : 'X') + ' to leave the race', ...(byKey && { down: () => riderKeyDown }) });
+  }
+  function requestRider(byKey = false) {
+    if (race.locked()) { if (walking.player) race.refuse(); else holdToLeaveRace(byKey); return; }
     if (dailyOn() && !walking.player) { globalThis.__daily.leave(); lastHud = -1; return; }
     // (the same key again lets the rider out; not in the first moment, when it is the key's second press)
     if (mode === 'driver' && !walking.player && !riding && fareTarget(fare)) { if (simTick - bookedAt > 90) letRiderOut(); return; }
@@ -2516,6 +2525,7 @@ async function start() {
   // pressed again (owner, 2026-12-04: "stuck and always turning right"). Command lets go of every driving key.
   function releaseDrivingKeys() {
     parkedTapAt = null;
+    riderKeyDown = false;
     keys.clear();
     streetAudio?.horn(false);
     keySteer = 0;
@@ -2585,7 +2595,7 @@ async function start() {
     if (k === 'x' && (gunplay?.armed || gunplay?.low)) { event.preventDefault(); keys.add('x'); }
     if (k === 'x' && rockets && race.racing() && !walking.player && rockets.armed()) { event.preventDefault(); rockets.trigger(); }
     if (k === 'g') { event.preventDefault(); requestGrab(); }
-    if (k === 'e') { event.preventDefault(); if (!driveKey()) requestRider(); }
+    if (k === 'e') { event.preventDefault(); riderKeyDown = true; if (race.locked() && !walking.player || !driveKey()) requestRider(true); }
     if (k === 'r' && gunplay?.reload()) return; // (with the ray gun out R changes its drum)
     if (k === 'r') recover();
     if (k === 't' && !walking.player) race.start(car, raceStartBlocked());
@@ -2613,12 +2623,13 @@ async function start() {
       if (tapped && !e.altKey && !e.metaKey && !e.ctrlKey) toggleWalking();
     }
     if (e.key.toLowerCase() === 'q') cameraInput.setRear(false);
+    if (e.key.toLowerCase() === 'e') riderKeyDown = false;
     handleKey(e.key.toLowerCase(), false);
   });
   const focusHint = createFocusHint({ parent: $('race-count')?.parentElement ?? document.body }); // (the keys go to another window: reset-hint/focus-hint.js)
   addEventListener('blur', () => {
     parkedTapAt = null;
-
+    riderKeyDown = false;
     keys.clear();
     streetAudio?.horn(false);
     keySteer = 0;
@@ -2769,7 +2780,7 @@ async function start() {
     if(horn&&!hornHeld)promenade?.horn(car);
     if (mode === 'driver' && fare?.phase === 'pickup') {
       const who = walking.player ?? car, r = stepPickup(pickupNear, { trip: fare.tripId, metres: Math.hypot(fare.pickup.x - who.x, fare.pickup.z - who.z),
-        onWay: pos.dist < 20 && pos.s < fare.pickup.s });
+        onWay: pos.dist < 20 && pos.s < fare.pickup.s, speed: walking.player ? 0 : Math.abs(car.speed), dt: DT });
       pickupNear = r.near;
       if (r.left) letRiderOut();
     }
@@ -3465,9 +3476,11 @@ async function start() {
       hailButton.hidden = !((canHail && (nearby || touchScreen.matches || slow)) || (canLetOut && slow));
       hailButton.classList.toggle('let-out', canLetOut);
       if (canLetOut) hailButton.textContent = withKey(dailyOn() ? 'End shift' : fare.phase === 'drop' ? 'Let rider out' : 'Cancel pickup', 'E');
-      else hailButton.textContent = touchScreen.matches
-        ? (nearby ? 'Pick up rider' : 'Find a fare')
-        : withKey(nearby ? 'Pick up rider' : 'Find a fare', 'E');
+      else {
+        // (the controller's X takes an offer that stands on the screen, before a rider: two buttons that both say X would lie)
+        const ask = nearby ? 'Pick up rider' : 'Find a fare', taken = deviceInHand() === 'pad' && globalThis.__fogLoops?.offering?.();
+        hailButton.textContent = touchScreen.matches || taken ? ask : withKey(ask, 'E');
+      }
       const nearRide = nearbyRide();
       // The ride view of a sports car the walker stands beside loads ahead of the E key.
       // On foot within 30 m of a free sports car its ride view loads and warms up too, and beside

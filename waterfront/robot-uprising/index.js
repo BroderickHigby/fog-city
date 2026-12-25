@@ -21,6 +21,7 @@ import { createGunHud } from './hud.js';
 import { bonesOf, createPoser, gunPose, holdLong, lowHand } from './pose.js';
 import { createUprisingSound } from './sound.mjs';
 import { padUp } from '../pad-buttons.mjs';
+import { holding } from '../key-names.mjs'; // (what the player used last: every other line on the screen goes by it)
 export { createCrowdRobots } from './crowd-robots.js';
 
 const BEST = 'fogcity-robots-best', PULLED = 'fogcity-gun-pulled', RAISED = 'fogcity-gun-raised', AWAY = 'fogcity-gun-away', RELOADED = 'fogcity-gun-reloaded', NIGHTS = 'fogcity-robot-night', HELP = 'fogcity-aim-help', PAID = 'fogcity-robot-pay', CALLED = 'fogcity-robots-called', UP = new Vector3(0, 1, 0);
@@ -43,7 +44,7 @@ export function createGunplay(o) {
   const seed = o.seed ?? 1 + Math.floor(Math.random() * 1e9), waves = createWaves(seed), packs = createPacks(seed), packView = createPacksView(effects), battery = cells.get(GUNS.find((g) => g.cell).id);
   let time = 0, dry = 0, modelIn = false, asked = false, slow = 0, slowAt = -9; // slow: s (of the clock on the wall) that time still runs slower, right after an explosion
   scene.add(guns.group); crowd.attach(state, effects);
-  let gun = null, last = GUNS[0], wait = 0, kick = 0, punch = 0, hurt = 0, onFoot = false, wasPlaying = true, pad = null, padHeld = {}, target = null, padSeen = false, hadPad = false;
+  let gun = null, last = GUNS[0], wait = 0, kick = 0, punch = 0, hurt = 0, onFoot = false, wasPlaying = true, pad = null, padHeld = {}, target = null;
   const seenShots = [], inFlight = []; let placed = null, kind = 0, charge = 0; // kind: which of its shots the ray gun fires; charge: how far a heavy one has gathered, 0..1
   let shots = 0, hits = 0, drawn = 0, trigger = false, sinceShot = 9, warmed = 0, warmDone = false, sound = null, noise = Math.random;
   let best = 0; try { best = Number(o.storage?.getItem(BEST)) || 0; } catch { /* no storage: the best of this visit */ }
@@ -146,10 +147,10 @@ export function createGunplay(o) {
   const wantsReload = () => { const c = cells.get(gun.id); return Boolean(gun.cell) && !learned[RELOADED] && c.at === null && c.share < .3; };
   /** 1 to 4, and z for the kind of shot: true when the key is ours. */
   function key(k) {
-    if (k === 'z') { if (gun) padSeen = false; return turnKind(); }
+    if (k === 'z') return turnKind();
     const g = GUNS.find((x) => String(x.key) === k);
     if (!g || (!gun && !o.allowed())) return false;
-    padSeen = false; toggle(g); return true;
+    toggle(g); return true;
   }
 
   /** R, or X on a controller: a new drum. True when the press is ours: also with a full drum, or one that is on its way. */
@@ -308,9 +309,6 @@ export function createGunplay(o) {
   function padButtons(p, menu) {
     pad = p; const b = (i) => Boolean(p?.buttons[i]?.pressed), pressed = (i) => { const now = b(i), edge = now && !padHeld[i]; padHeld[i] = now; return edge && !menu; };
     const left = pressed(14), right = pressed(15), up = pressed(12), down = pressed(13);
-    // (a controller that is connected counts from the start; a key of ours gives the words back to the keyboard until it is used)
-    if (!p) padSeen = false; else if (!hadPad || p.buttons.some((x) => x.pressed) || Math.abs(p.axes[0]) > .3) padSeen = true;
-    hadPad = Boolean(p);
     if (state.beaten) return;
     if (gun && down) toggle(gun);
     else if (!gun && !rest && (left || right) && o.allowed()) return toggle(last);
@@ -504,7 +502,7 @@ export function createGunplay(o) {
     footsteps(dt);
     packView.frame(packs.list, time);
     effects.frame(dt, camera.position);
-    hud.frame(dt, { tip: low ? (learned[RAISED] ? null : 'raise') : gun ? (wantsReload() ? 'reload' : learned[AWAY] || waves.phase === 'fight' ? null : 'away') : offered() && (w || !learned[PULLED]) ? 'pull' : null, gun: gun?.id ?? null, kind: gun?.shots ? kind : null, sight: !o.busy() && playing && !state.beaten, pad: Boolean(pad && padSeen), health: state.health / TUNE.health, broken: state.broken, wave: waves.n, fight: state.on, charge: gun?.cell || low ? battery.charge : null, target, hurt, x, y });
+    hud.frame(dt, { tip: low ? (learned[RAISED] ? null : 'raise') : gun ? (wantsReload() ? 'reload' : learned[AWAY] || waves.phase === 'fight' ? null : 'away') : offered() && (w || !learned[PULLED]) ? 'pull' : null, gun: gun?.id ?? null, kind: gun?.shots ? kind : null, sight: !o.busy() && playing && !state.beaten, pad: Boolean(pad) && holding() === 'pad', health: state.health / TUNE.health, broken: state.broken, wave: waves.n, fight: state.on, charge: gun?.cell || low ? battery.charge : null, target, hurt, x, y });
     warm();
   }
   /** Every program this will need, made ready while nothing happens: one a frame, from a second after the drive begins. */

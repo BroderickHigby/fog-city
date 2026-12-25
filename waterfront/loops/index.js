@@ -297,6 +297,8 @@ export function attachLoops(main) {
     resting: () => state.rest,
     /** Does the player see this card of the left column at this moment? */
     onScreen: hud.onScreen,
+    /** An offer with a button of its own stands on the screen: key Y and the controller's X are that button's (hud.js). */
+    offering: hud.offering,
     /** main.js's menu pad: new presses of A, B and X. True when a module took them. */
     padCard: (press) => mods.some(({ m, off }) => !off && m.padCard?.(press) === true),
     modules: () => mods.map((x) => x.id),

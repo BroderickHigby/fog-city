@@ -373,9 +373,10 @@ scenarios.push({
       await s.step('Close the result', async () => {
         const v0 = await s.view();
         if (v0.menuOpen) await s.key('Escape');
-        const v = await s.until('the result card', (v) => v.race.phase === 'result' || v.race.phase === 'idle', { sim: 10 });
-        if (v.race.phase === 'result') await s.click('#race-back');
-        const w = await s.until('free driving', (v) => v.race.phase === 'idle' && !v.race.locked, { sim: 10 });
+        // (a race that was left shows no card, and its other cars drive on for a few seconds: race/state.mjs wasLeft)
+        const v = await s.until('the race to be over', (v) => v.race.phase === 'result' || v.race.phase === 'idle', { sim: 10 });
+        if (v.extra.raceUi.card) throw new StepFailed('A race that was left shows a result card', v.extra.raceUi.card);
+        const w = await s.until('free driving', (v) => v.race.phase === 'idle' && !v.race.locked, { sim: 15 });
         return { cents: w.earnings.cents };
       });
     }
