@@ -2,13 +2,16 @@
 import * as T from 'three';
 import { photographTree } from '../landscape/tree-cards.js';
 import { readTreeGlb, TREE_MODELS } from './tree-crowns.js';
+import { closedCrown } from '../golden-gate-park/inner-foliage.mjs';
 import { bendLeafNormals, leafGrade } from '../../src/render/leaf-look.ts';
 const renderer = new T.WebGLRenderer(), loader = new T.TextureLoader();
 const picture = async (file, repeat) => { const t = await loader.loadAsync('/textures/vegetation/' + file); t.flipY = false; t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8;
   t.wrapS = t.wrapT = repeat ? T.RepeatWrapping : T.ClampToEdgeWrapping; return t; };
 window.names = [...new Set(Object.values(TREE_MODELS).flat())];
 window.bake = async (name, size) => {
-  const tree = readTreeGlb(await (await fetch('/models/vegetation/' + name + '.glb')).arrayBuffer()), color = new T.Color(1, 1, 1);
+  const file = async (n) => readTreeGlb(await (await fetch('/models/vegetation/' + n + '.glb')).arrayBuffer());
+  const tree = await file(name), light = await file(name + '_lod1'), color = new T.Color(1, 1, 1);
+  tree.leaves = closedCrown(tree.leaves, light.leaves, tree.extras.species, tree.extras.height);
   // (the leaves as the full model draws them, FoliageLayer.setCrowns)
   bendLeafNormals(tree.leaves, { amount: 0.6, occlusion: 0.35 });
   const card = photographTree(renderer, [

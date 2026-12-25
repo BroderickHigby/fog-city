@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { streetCrownV2 } from '../../src/render/foliage-crowns.ts';
 import { createFoliagePrototype } from '../../src/render/foliage.ts';
 import { treeCardFromFiles, usesCard } from '../landscape/tree-cards.js';
+import { closedCrown } from '../golden-gate-park/inner-foliage.mjs';
 import PICTURES from './pictures.json' with { type: 'json' };
 
 const TEXTURES = 'textures/vegetation/';
@@ -143,8 +144,10 @@ export function installStreetCrowns(foliage, root, options = {}) {
   const jobs = Object.entries(TREE_MODELS).map(async ([species, names]) => {
     const variants = await Promise.all(names.map(async (name) => {
       const [hero, near, far] = await Promise.all([tree(name), tree(name + '_lod1'), tree(name + '_lod2')]);
+      // (a street's pines and cypresses carry closed crowns, like the park's)
+      const { species: kind, height } = hero.extras, [full, light, distant] = [hero, near, far].map((t) => closedCrown(t.leaves, t === hero ? near.leaves : t.leaves, kind, height));
       return {
-        hero: { bark: hero.bark, leaves: hero.leaves }, near: { bark: pictures && OWN_WOOD.has(name) ? hero.bark : near.bark, leaves: near.leaves }, far: { bark: far.bark, leaves: far.leaves },
+        hero: { bark: hero.bark, leaves: full }, near: { bark: pictures && OWN_WOOD.has(name) ? hero.bark : near.bark, leaves: light }, far: { bark: far.bark, leaves: distant },
         barkMap: map(hero.images.bark.map, true, true), barkNormalMap: map(hero.images.bark.normalMap, false, true),
         leafFile: hero.images.leaves,
         heights: TREE_HEIGHTS[name], leafColor: leafColor(name),

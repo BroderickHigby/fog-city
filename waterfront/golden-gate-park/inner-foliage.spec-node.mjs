@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { readTreeGlb } from '../street-canopy/tree-crowns.js';
-import { innerFoliage } from './inner-foliage.mjs';
+import { innerFoliage, closedCrown } from './inner-foliage.mjs';
 
 const read = (name) => { const b = fs.readFileSync(new URL(`../../public/models/vegetation/${name}.glb`, import.meta.url)); return readTreeGlb(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };
 
@@ -36,4 +36,16 @@ test('a cypress and a pine carry a closed crown, not a few pads apart; a broadle
   }
   const round = (await read('broadleaf-round_lod1')).leaves;
   assert.equal(innerFoliage(round, 'round', 8), round);
+});
+
+test('a street conifer has the closed crown in one mesh, darker inside, and clear of a truck below', async () => {
+  for (const [name, species] of [['conifer-cypress', 'cypress'], ['conifer-pine', 'pine']]) {
+    const [full, light] = await Promise.all([read(name), read(name + '_lod1')]);
+    const crown = closedCrown(full.leaves, light.leaves, species, 10.5), n = full.leaves.getAttribute('position').count, color = crown.getAttribute('color');
+    crown.computeBoundingBox();
+    assert.ok(crown.boundingBox.min.y > 4.4, `${name} leaves from ${crown.boundingBox.min.y} m`);
+    const mean = (from, to) => { let s = 0; for (let i = from; i < to; i++) s += color.getY(i); return s / (to - from); };
+    assert.ok(mean(n, color.count) < mean(0, n) * 0.85, 'the inside is darker');
+    assert.ok(gaps([crown], 0) < 0.1);
+  }
 });

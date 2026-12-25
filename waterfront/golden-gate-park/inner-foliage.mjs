@@ -19,3 +19,16 @@ export function innerFoliage(leaves, species, height) {
   }
   return made.get(leaves);
 }
+
+/** A conifer's leaves with that inner foliage in them, darker (it lies in the crown's own shade): one mesh, one draw. */
+export function closedCrown(leaves, light, species, height) {
+  if (species !== 'cypress' && species !== 'pine') return leaves;
+  const inner = innerFoliage(light, species, height).clone().applyMatrix4(new T.Matrix4().compose(
+    new T.Vector3(0, -height * 0.02, 0), new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), 1.9), new T.Vector3(0.84, 0.92, 0.84)));
+  const color = inner.getAttribute('color');
+  if (color) for (let i = 0; i < color.array.length; i++) color.array[i] *= 0.62;
+  const merged = mergeGeometries([leaves, inner]);
+  merged.computeBoundingBox(); merged.computeBoundingSphere();
+  inner.dispose();
+  return merged;
+}
