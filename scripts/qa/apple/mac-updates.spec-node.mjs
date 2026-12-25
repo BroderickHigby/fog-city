@@ -117,6 +117,8 @@ test('without the key a release makes no list, and a key that the app does not k
   const strange = run(generateKeyPairSync('ed25519').privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'));
   assert.notEqual(strange.status, 0);
   assert.match(strange.stderr, /not a key that the app knows/);
+  assert.match(strange.stdout, /^::warning title=Mac app::The Mac app does not get this release: .*not a key that the app knows/m, 'the release goes on, so the page of its run says it');
+  assert.doesNotMatch(without.stdout, /::warning/);
   await assert.rejects(fs.access(path.join(site, FOLDER, 'version.txt')), 'No list in either case');
   assert.throws(() => privateKeyFrom(generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64')), /Ed25519/);
 });

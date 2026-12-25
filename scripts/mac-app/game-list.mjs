@@ -121,10 +121,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   } else if (!process.env.MAC_UPDATE_KEY) {
     console.log('::notice title=Mac app::MAC_UPDATE_KEY is not set: the Mac app does not get this release.');
   } else {
-    const key = privateKeyFrom(process.env.MAC_UPDATE_KEY);
-    assert((await appKeys()).includes(publicText(key)),
-      `MAC_UPDATE_KEY is not a key that the app knows. Its public half for macos/Info.plist, FogCityUpdateKeys: ${publicText(key)}`);
-    const made = await writeSignedList(path.resolve(site), key, { time });
-    console.log(`Mac app: signed game ${made.revision.slice(0, 7)}, ${made.files} files, ${(made.bytes / 1e6).toFixed(1)} MB (${made.list}).`);
+    try {
+      const key = privateKeyFrom(process.env.MAC_UPDATE_KEY);
+      assert((await appKeys()).includes(publicText(key)),
+        `MAC_UPDATE_KEY is not a key that the app knows. Its public half for macos/Info.plist, FogCityUpdateKeys: ${publicText(key)}`);
+      const made = await writeSignedList(path.resolve(site), key, { time });
+      console.log(`Mac app: signed game ${made.revision.slice(0, 7)}, ${made.files} files, ${(made.bytes / 1e6).toFixed(1)} MB (${made.list}).`);
+    } catch (error) {
+      // (the release goes on without the list, so the page of its run has to say it)
+      console.log(`::warning title=Mac app::The Mac app does not get this release: ${String(error.message).split('\n')[0]}`);
+      throw error;
+    }
   }
 }
