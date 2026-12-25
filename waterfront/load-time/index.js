@@ -104,6 +104,8 @@ export const smallPicture = (key, full) => (small.has(key)
 const street = createNearFirst({ policy: POLICY, rules, viewer: () => viewer?.(), standIn: small.has });
 /** The near city is in (city.js settledNear): the files that waited for it go. */
 export const nearStreetIn = () => { street.finish(); };
+/** Is the city round the player built, at this moment (main.js, once per frame)? The loading picture waits for no file that is asked for then. */
+export const nearCityBuilt = (is) => { street.built = is; };
 /** Has the near street the line to itself (until it is in)? What is far away then waits (city.js). */
 export const nearStreetAlone = () => ON && !street.open;
 /** Resolves when the near street is in. Null where nothing is held: then nothing waits for it either. */

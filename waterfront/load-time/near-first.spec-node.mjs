@@ -174,3 +174,23 @@ test('the picture waits for the files that are still on the line', async () => {
   lose(new Error('gone')); await turn();
   assert.equal(street.flying, 0, 'a file that does not come does not hold it');
 });
+
+test('what is asked for when the near city is built is for something farther away: the picture does not wait for it', async () => {
+  const { street } = bench(), wall = 'waterfront/marina-houses/textures/cast-stone_albedo.webp';
+  street.finish();
+  assert.equal(street.is(wall), true, 'this stone stands next to the start and on the piers half a mile up the street');
+  let land;
+  street.track(new Promise((r) => { land = r; }), true, wall);
+  assert.equal(street.left, 1, 'a house of the near city asks for it');
+  street.built = true;
+  street.track(new Promise(() => {}), true, wall);
+  assert.deepEqual([street.left, street.flying], [1, 2], 'a pier asks for it after the near city is built');
+  land(); await turn();
+  assert.deepEqual([street.left, street.flying, street.room], [0, 1, false], 'the rest of the city still lets it go first');
+  street.built = true;
+  assert.equal(street.left, 0);
+  street.built = false; // (a race in another part of the city: what was far away may stand next to the player now)
+  assert.equal(street.left, 1);
+  street.track(new Promise(() => {}), true, wall);
+  assert.equal(street.left, 2);
+});

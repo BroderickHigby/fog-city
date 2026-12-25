@@ -13,7 +13,10 @@
 //     "standIn": the Ferry Building has a preview of the same shape; used-at.mjs `light`: a full model whose light one is
 //     drawn in its place; pictures have their small copies: small-pictures.mjs).
 // Those are also the only files that the picture waits for, and of them only what the camera may see: a shop front behind the
-// player comes first too, but nobody waits for it (stats().firstLeft, air-perf/governor.js busyNear).
+// player comes first too, but nobody waits for it (stats().firstLeft, air-perf/governor.js busyNear). Nor for a file that is
+// asked for when the near city is built: it is for something farther away. (The piers half a mile up the street want the
+// pictures of a stone wall that also stands next to the player. The picture stayed 0.7 s longer for them on a fast Mac, and
+// up to 6 s on a slow computer; on a phone line they would have come last of all. 2026-12-25)
 //
 // The rest of the city, 200 files and 40 MB, then goes nearest first, REST_AT_ONCE at a time and never beside a file of the
 // near street. A server that sends everything at once (HTTP/2 and 3: fogcity.fun) gave each of the 200 its 200th part of the
@@ -48,8 +51,8 @@ export function inPicture([x, z], { x: x0, z: z0, dx, dz, side }) {
 /** `rules`: policy.mjs makeClassifier, `viewer()`: where the player looks from (inPicture), `standIn(key)`: is there a small copy? */
 export function createNearFirst({ policy, rules, viewer, standIn = () => false, after = (fn, ms) => setTimeout(fn, ms), now = () => performance.now() }) {
   const list = (policy.first ?? []).map((s) => new RegExp(s)), stood = (policy.standIn ?? []).map((s) => new RegExp(s));
-  let open = false, begun = false, next = null, rest = 0, askedAt = 0, told;
-  const flying = new Set(); // the near street's files on the line: { key, from: the camera that `seen` was asked for, seen }
+  let open = false, begun = false, next = null, rest = 0, askedAt = 0, built = false, told;
+  const flying = new Set(); // the near street's files on the line: { key, late: asked for when the near city was built, from: the camera that `seen` was asked for, seen }
   const opened = new Promise((r) => { told = r; });
   function finish() {
     if (open) return;
@@ -83,6 +86,11 @@ export function createNearFirst({ policy, rules, viewer, standIn = () => false, 
     },
     /** The near city is in: everything else may go. */
     finish,
+    /** Is the city round the player built, at this moment (main.js, once per frame)? After a jump it is not: then every file counts again. */
+    set built(is) {
+      if (built && !is) for (const file of flying) file.late = false;
+      built = is;
+    },
     /** Does everything go? And a promise that resolves then. */
     get open() { return open; },
     opened,
@@ -97,15 +105,16 @@ export function createNearFirst({ policy, rules, viewer, standIn = () => false, 
     },
     /** Count a file while it is on the line: `first`, one of the near street, or one of the rest. */
     track(promise, first = true, key = null) {
-      const file = { key, from: null, seen: true };
+      const file = { key, late: built, from: null, seen: true };
       if (first) { flying.add(file); askedAt = now(); } else rest++;
       const done = () => { if (first) flying.delete(file); else rest--; };
       promise.then(done, done);
       return promise;
     },
-    /** The near street's files on the line, and how many of them the picture waits for: the camera may see what they are for. */
+    /** The near street's files on the line, and how many of them the picture waits for: the camera may see what they are for,
+     *  and they were asked for before the near city was built. */
     get flying() { return flying.size; },
-    get left() { let n = 0; for (const file of flying) if (isSeen(file)) n++; return n; },
+    get left() { let n = 0; for (const file of flying) if (!file.late && isSeen(file)) n++; return n; },
     get rest() { return rest; },
   };
 }
