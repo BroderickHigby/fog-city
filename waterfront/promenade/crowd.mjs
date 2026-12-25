@@ -34,6 +34,10 @@ export const SIM_RADIUS=230;
 const BUSY_RADIUS=182;
 /** Beyond this many metres from the cab (and the player on foot) a person replans their walking line a third as often. */
 const FAR_R=60;
+/** On busy streets the people farther away than that move in every third tick only, three ticks at once: nobody sees it, and they are most of the crowd. */
+const FAR_TICKS=3;
+/** The time (s) that the person who moves now takes in one go. */
+let stepS=DT;
 const BODY_R=.26,LOOK_AHEAD=3.6,PASS_GAP=.62,MAX_CROSSING=24,LATERAL_MPS=.75,ACCEL=1.6;
 const SEED=0x5f3759df;
 
@@ -227,7 +231,7 @@ export function createCrowd(route,world,curbs,options={}){
     }
   }
   const surface=makeSurface(world,curbs,options.curbTop,options.apronHeight,options.deckHeight);
-  const state={tick:0,lively:!!options.lively,tumble:!!options.tumble,others:[],riderReady:options.riderReady,doorMove:options.doorMove??null,people,tracks,tents,pigeons,passenger:null,fareKey:null,prevCar:null,stats:{dodges:0,overrides:0,waits:0,minClear:Infinity,knocked:0,leaps:0},surface,route,world,curbs,traffic:options.traffic??[],standing:options.standing??(()=>[]),crossing:[]};
+  const state={tick:0,busy:!!options.busy,lively:!!options.lively,tumble:!!options.tumble,others:[],riderReady:options.riderReady,doorMove:options.doorMove??null,people,tracks,tents,pigeons,passenger:null,fareKey:null,prevCar:null,stats:{dodges:0,overrides:0,waits:0,minClear:Infinity,knocked:0,leaps:0},surface,route,world,curbs,traffic:options.traffic??[],standing:options.standing??(()=>[]),crossing:[]};
   for(const w of people){
     // Nobody starts inside a prop or a stall: walkers step along their run until clear.
     const track=tracks[w.track];
@@ -278,7 +282,7 @@ function place(state,w,initial=false){
   }
   const dx=w.x-px,dz=w.z-pz;
   // The path speed w.v excludes lateral steps around people and obstacles.
-  w.groundSpeed=state.tick>0&&!w.jog&&w.mode==='walk'&&!w.dodge ? Math.hypot(dx,dz)/DT : undefined;
+  w.groundSpeed=state.tick>0&&!w.jog&&w.mode==='walk'&&!w.dodge ? Math.hypot(dx,dz)/stepS : undefined;
   if(dx*dx+dz*dz>4e-6&&Number.isFinite(px)){
     const bearing=Math.atan2(dx,-dz);
     // When two sidewalk segments meet at a bend the tangent can change in one tick.
@@ -291,7 +295,7 @@ function place(state,w,initial=false){
 const wrap=(a)=>Math.atan2(Math.sin(a),Math.cos(a));
 /** Turn on the spot toward a bearing at a person's pace (no snapping round). */
 function turnToward(w,target,rate=3.2){
-  const d=wrap(target-w.heading),m=rate*DT;w.heading=wrap(w.heading+Math.max(-m,Math.min(m,d)));
+  const d=wrap(target-w.heading),m=rate*stepS;w.heading=wrap(w.heading+Math.max(-m,Math.min(m,d)));
 }
 /** Where a person not walking looks: the stall, the view, or back the way they came when turning. */
 function standingLook(w,track){
@@ -450,8 +454,8 @@ function crossingClear(v,car,c){
 
 // ------------------------------------------------------------------ one person, one tick
 // Walkers ask for the same few metres ahead of them many times a second, so the answers are kept on a
-// grid of 20 by 10 cm for a second (the side streets' curbs arrive while the player drives).
-const RAISED_S=5,RAISED_U=10,RAISED_TICKS=60,RAISED_ACROSS=128,RAISED_AHEAD=20;
+// grid of 20 by 10 cm for three seconds (the side streets' curbs arrive while the player drives).
+const RAISED_S=5,RAISED_U=10,RAISED_TICKS=180,RAISED_ACROSS=128,RAISED_AHEAD=20;
 /** Is the strip raised at s along and u across? (a curb's or deck's contact of at least 10 cm) */
 function raisedAt(state,track,s,u){
   const age=Math.floor(state.tick/RAISED_TICKS);
@@ -564,8 +568,8 @@ function steer(state,w,track,cells,car,player){
   }
   const line=Math.min(b,Math.max(a,w.uLine??w.uPref));
   // Ease the first side step into the walking lane as a conversation breaks up.
-  const sidePace=w.friend===undefined?LATERAL_MPS:Math.min(LATERAL_MPS,(w.groundSpeed??0)+ACCEL*DT);
-  w.u+=Math.max(-sidePace*DT,Math.min(sidePace*DT,line-w.u));
+  const sidePace=w.friend===undefined?LATERAL_MPS:Math.min(LATERAL_MPS,(w.groundSpeed??0)+ACCEL*stepS);
+  w.u+=Math.max(-sidePace*stepS,Math.min(sidePace*stepS,line-w.u));
   // Pace: our own, or the pace of whoever is right ahead; a pair keeps together.
   let want=w.pref;
   const block=lazy?w.blockHeld??Infinity:w.blockHeld=blocked(w.u,1.4);
@@ -578,10 +582,10 @@ function steer(state,w,track,cells,car,player){
   }
   // Friends walking abreast match pace unless the player steps into their path.
   if(block<1.4&&(!together||behind||playerBlock(w.u)<1.4))want=Math.min(want,Math.max(0,(block-.85)*1.6));
-  const dv=want-w.v;w.v+=Math.max(-ACCEL*2*DT,Math.min(ACCEL*DT,dv));
-  w.s+=w.dir*w.v*DT;
+  const dv=want-w.v;w.v+=Math.max(-ACCEL*2*stepS,Math.min(ACCEL*stepS,dv));
+  w.s+=w.dir*w.v*stepS;
   // Nobody stands nose to nose for long: after a few seconds held up, turn back.
-  w.stuck=w.v<.08&&w.pref>.3?(w.stuck??0)+DT:0;
+  w.stuck=w.v<.08&&w.pref>.3?(w.stuck??0)+stepS:0;
   if(w.stuck>3){w.stuck=0;w.mode='turn';w.timer=range(w,.6,1.4);w.v=0;}
 }
 
@@ -699,7 +703,7 @@ function stepPerson(state,w,v,car,cells,others,player){
   if(threatened(v,w)&&startDodge(state,w,v,others))return;
   if(state.hail?.id===w.id&&!w.onFare){
     w.groundSpeed=0;
-    w.v=Math.max(0,w.v-ACCEL*DT);
+    w.v=Math.max(0,w.v-ACCEL*stepS);
     turnToward(w,Math.atan2(car.x-w.x,w.z-car.z),2.5);
     return;
   }
@@ -707,7 +711,7 @@ function stepPerson(state,w,v,car,cells,others,player){
   switch(w.mode){
     case 'talk':{
       const friend=state.people[w.friend];
-      w.timer-=DT;
+      w.timer-=stepS;
       if(w.timer<=0||friend.dodge||Math.hypot(w.x-friend.x,w.z-friend.z)>2.3){
         w.mode='depart';w.chat=false;w.uPref=prefU(w,track);
       }else{
@@ -739,13 +743,13 @@ function stepPerson(state,w,v,car,cells,others,player){
       break;
     }
     case 'pause':case 'turn':{
-      w.v=0;w.timer-=DT;
+      w.v=0;w.timer-=stepS;
       const h=standingLook(w,track);if(h!==null)turnToward(w,h,w.mode==='turn'?3.4:2.2);
       if(w.timer<=0){if(w.mode==='turn'){w.dir=-w.dir;w.uPref=prefU(w,track);}w.mode='walk';w.uLine=undefined;w.lookOut=false;}
       break;
     }
     case 'wait':{
-      w.v=0;w.timer-=DT;
+      w.v=0;w.timer-=stepS;
       const c=w.crossing,lead=w.leader>=0?state.people[w.leader]:null;
       // (state.closed, set by main.js: a race has the street, so nobody steps off the curb; a short gap in the sidewalk stays open)
       const canCross=()=>!(state.closed&&c.len>=4)&&crossingClear(v,car,c)&&!state.traffic.some(other=>
@@ -758,14 +762,14 @@ function stepPerson(state,w,v,car,cells,others,player){
         break;
       }
       if((state.tick+w.id)%5===0){
-        if(canCross())c.clear+=5*DT;else{if(c.clear>0||w.timer<=0)w.waits++,state.stats.waits++;c.clear=0;}
+        if(canCross())c.clear+=5*stepS;else{if(c.clear>0||w.timer<=0)w.waits++,state.stats.waits++;c.clear=0;}
       }
       if(w.timer<=0&&c.clear>=(c.need??.5)){w.mode='cross';}
       else if(w.timer<-25){w.mode='turn';w.timer=1;w.crossing=null;}
       break;
     }
     case 'cross':{
-      const c=w.crossing;w.v=Math.min(w.pref,w.v+ACCEL*DT);c.t+=w.v*DT;
+      const c=w.crossing;w.v=Math.min(w.pref,w.v+ACCEL*stepS);c.t+=w.v*stepS;
       if(c.len>1e-6){w.tx=(c.bx-c.ax)/c.len;w.tz=(c.bz-c.az)/c.len;}
       if(c.t>=c.len){w.mode='walk';w.run=c.toRun;w.s=c.toS;if(c.toU!==undefined)w.u=c.toU;w.crossing=null;}
       break;
@@ -773,7 +777,7 @@ function stepPerson(state,w,v,car,cells,others,player){
     default:{
       steer(state,w,track,cells,car,player);
       if(w.leader<0&&!w.jog){
-        w.nextPause-=w.v*DT;
+        w.nextPause-=w.v*stepS;
         if(w.nextPause<=0){w.nextPause=range(w,70,260);w.mode='pause';w.timer=range(w,2,8);w.v=0;
           if(next(w)<.5)w.lookOut=true;else w.lookOut=false;}
       }else if(w.leader>=0){
@@ -1128,6 +1132,10 @@ export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[
   for(const w of active){
     // Far from the cab and the player on foot (small on screen), people reconsider their line less often.
     w.far=(w.x-car.x)**2+(w.z-car.z)**2>FAR_R*FAR_R&&!(player&&(w.x-player.x)**2+(w.z-player.z)**2<=FAR_R*FAR_R);
+    const resting=state.busy&&w.far&&!w.dodge&&!w.fall&&!w.thrill&&state.hail?.id!==w.id;
+    const ticks=resting?FAR_TICKS:1;
+    if((state.tick+w.id)%ticks)continue;
+    stepS=DT*ticks;
     stepPerson(state,w,v,car,cells,dodgers,player);
     if(w.dodge&&!dodgers.includes(w))dodgers.push(w);
     if(!w.dodge&&!w.fall&&w.attention&&state.tick>=w.attention.start&&w.v<.2){
@@ -1135,6 +1143,7 @@ export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[
       else turnToward(w,Math.atan2(w.attention.x-w.x,w.z-w.attention.z),5.5);
     }
   }
+  stepS=DT;
   if(state.tumble)for(const g of state.others.length?guests.concat(state.others):guests){
     // The walkers of other streets and parks, the run club and the cyclists keep their own path; what the player does to them happens here.
     if(!g.knockable||g.visible===false||state.taken?.(g.id)||!g.fall&&!(Math.abs(g.x-car.x)<60&&Math.abs(g.z-car.z)<60||player&&Math.hypot(g.x-player.x,g.z-player.z)<7))continue;

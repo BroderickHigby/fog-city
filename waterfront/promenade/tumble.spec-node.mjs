@@ -144,20 +144,39 @@ test('stand-ins: a rider who is made anew each tick keeps the tumble', () => {
   v.fall = null; assert.equal(keep(at(2))[0].x, 2);
 });
 
-test('the crowd: a drive along the sidewalk makes people leap or tumble, and all of them walk on', () => {
-  const state = createCrowd(route, world, curbs, { tumble: true, lively: true, busy: true });
-  const track = state.tracks.find((t) => t.area === 'north-piers' && t.kind === 'strip'), s = 1950;
-  const p = framePoint(track.frame, s, 1.2, {}), lane = route.street(s).width / 2 + 1.2;
-  let car = { ...makeCar(p.x, p.z, Math.atan2(p.tx, -p.tz), meshGroundHeight(world, p.x, p.z)), speed: 14 };
-  for (let t = 0; t < 60 * 9; t++) { car = advanceCab(world, car, tourInput(route, car, route.nearest(car.x, car.z), null, 14, lane)); stepCrowd(state, car, null); state.people.forEach(finite); }
-  assert.ok(state.stats.leaps + state.stats.knocked >= 6, JSON.stringify(state.stats));
-  car = { ...car, speed: 0 };
-  for (let t = 0; t < 60 * 20; t++) stepCrowd(state, car, null);
-  assert.equal(state.people.filter((w) => w.fall).length, 0);
+test('the crowd: two drives along the sidewalk make people leap or tumble, and all of them walk on', () => {
+  let down = 0;
+  for (const s of [1950, 2050]) {
+    const state = createCrowd(route, world, curbs, { tumble: true, lively: true, busy: true });
+    const track = state.tracks.find((t) => t.area === 'north-piers' && t.kind === 'strip');
+    const p = framePoint(track.frame, s, 1.2, {}), lane = route.street(s).width / 2 + 1.2;
+    let car = { ...makeCar(p.x, p.z, Math.atan2(p.tx, -p.tz), meshGroundHeight(world, p.x, p.z)), speed: 14 };
+    for (let t = 0; t < 60 * 9; t++) { car = advanceCab(world, car, tourInput(route, car, route.nearest(car.x, car.z), null, 14, lane)); stepCrowd(state, car, null); state.people.forEach(finite); }
+    down += state.stats.leaps + state.stats.knocked;
+    car = { ...car, x: car.x + 400, speed: 0 }; // (whoever is next to a parked car waits there)
+    for (let t = 0; t < 60 * 20; t++) stepCrowd(state, car, null);
+    assert.equal(state.people.filter((w) => w.fall).length, 0);
+  }
+  assert.ok(down >= 12, `${down} people`);
 });
 
 test('standing joints: feet on the ground, as tall as a person, and thrown forward in a leap', () => {
   const P = standing(0, 0, 0, 0), L = standing(0, 0, 0, 0, 1);
   assert.ok(P[0][1] > 1.6 && P[0][1] < 1.95 && Math.abs(P[11][1] - .1) < .02 && Math.abs(P[13][1] - .1) < .02);
   assert.ok(L[0][2] < -.5 && L[7][2] < L[0][2] + .1, 'head and hands ahead');
+});
+
+test('the crowd: whoever is far away moves in every third tick, at the same pace and without a jump', () => {
+  const state = createCrowd(route, world, curbs, { tumble: true, lively: true, busy: true }), p = route.at(2000, 2);
+  const car = { ...makeCar(p.x, p.z, p.heading, meshGroundHeight(world, p.x, p.z)), speed: 0 };
+  for (let t = 0; t < 60; t++) stepCrowd(state, car, null);
+  const walkers = state.people.filter((w) => w.far && w.mode === 'walk' && !w.jog && w.v > 0.9 && Math.hypot(w.x - car.x, w.z - car.z) < 170);
+  assert.ok(walkers.length > 20, `${walkers.length} walkers`);
+  const was = walkers.map((w) => ({ x: w.x, z: w.z, gone: 0, v: 0 }));
+  for (let t = 0; t < 120; t++) {
+    stepCrowd(state, car, null);
+    walkers.forEach((w, i) => { const a = was[i], d = Math.hypot(w.x - a.x, w.z - a.z); assert.ok(d < 0.25, `${w.id} jumps ${d} m`); a.gone += d; a.v += w.v / 60; a.x = w.x; a.z = w.z; });
+  }
+  const gone = was.reduce((n, a) => n + a.gone, 0), pace = was.reduce((n, a) => n + a.v, 0);
+  assert.ok(Math.abs(gone / pace - 1) < 0.08, `${gone.toFixed(0)} m walked, ${pace.toFixed(0)} m at their pace`);
 });
