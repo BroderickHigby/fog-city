@@ -15,13 +15,28 @@ import { DRIVER_ID } from './driver-door/script.mjs';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { DRIVER_FILE } from './occupants/index.js';
 
+/**
+ * The player on foot, m/s: forward runs at once with no key (16 mph), Shift is a full-out sprint (25 mph). A stick pushed
+ * part of the way walks. runTurn: a sprint turns as fast as a walk. push and stop: more
+ * acceleration and braking than the sim's own (m/s^2), so he is off, and stands again, in a step or two.
+ */
+export const PACE = Object.freeze({ run: 7, sprint: 11, back: 2.6, runTurn: 1.5, push: 14, stop: 14 });
+/**
+ * The drawn height follows the ground with its slope (y and rise are the shares taken up each tick): no lag on a hill or a
+ * long stair, and a curb or a single step is taken over a moment. At a run it is the ground's mean over `reach` m behind and
+ * ahead of him, so stairs are a ramp to the body and only the feet take the steps. most: never further from the ground. snap: a new place.
+ */
+const FOLLOW = Object.freeze({ y: .25, rise: .02, reach: .55, most: .3, snap: 1.2 });
+
 // `vehiclesAt(point)` (optional): every vehicle body near a plan point whatever its height, so a
 // walker standing on a roof or jumping over one still meets it (waterfront/foot-moves).
 export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, supportHeight, vehiclesAt = null, boardingPose = car => car) {
   let walker = null;
   // Beyond walking: the move (jump phases, a hold, a climb, a tumble), the vehicle stood on, the
   // vehicles near the walker this tick, and their previous poses and motions (for riding).
-  let move = idleMove(), mount = null, hold = null, wantJump = false, wantGrab = false, near = [], drawnY = null, lastVault = null;
+  let move = idleMove(), mount = null, hold = null, wantJump = false, wantGrab = false, near = [], lastVault = null;
+  // What is drawn: between the last two ticks (the screen's frames do not fall on them), with a curb or a step eased.
+  let lift = 0, rise = 0, last = null, shown = null;
   const lastPose = new Map(), lastMotion = new Map(), tops = new Map();
   const contact = new ContactShadows(3);
   // One broad body shadow plus a tight, fading contact beneath each loaded
@@ -67,7 +82,7 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
       bodies = result;
       // Preserve an airborne stride or fall. On a planted stance query the same floor
       // as the simulation at each shoe instead of assuming the body root is a flat plane.
-      bodies.setSupportHeight((x,y,z)=>walker?.grounded && move.phase !== 'hold' && move.phase !== 'climb' ? support(x,z,y) : undefined);
+      bodies.setSupportHeight((x,y,z)=>walker?.grounded && move.phase !== 'hold' && move.phase !== 'climb' ? floorUnder(x,z,Math.max(y,walker.y)) : undefined);
       scene.add(bodies.group);
     }).catch(error => console.warn('Walking avatar unavailable', error)).finally(() => { loading = false; });
   }
@@ -115,6 +130,29 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
       if (h !== null && h <= feetY + ROOF_STEP_M && (best === null || h > best)) best = h;
     }
     return best;
+  }
+  /** The floor under a shoe: a deck, a sidewalk or a vehicle, else the ground itself (a slope is not flat under a stride). */
+  function floorUnder(x, z, y) {
+    const terrain = surfaceHeight(world, x, z, y), deck = support(x, z, y);
+    return deck != null && deck <= y + ROOF_STEP_M ? Math.max(terrain, deck) : terrain;
+  }
+  /** The height the body goes for: the ground itself at a stand, its mean under a stride at a run. */
+  function level() {
+    const share = Math.min(1, Math.max(0, (Math.abs(walker.speed) - 1) / 3));
+    if (!share) return walker.y;
+    const dx = Math.sin(walker.heading) * FOLLOW.reach, dz = -Math.cos(walker.heading) * FOLLOW.reach;
+    let sum = 0;
+    for (let i = -3; i <= 3; i++) { const h = i ? floorUnder(walker.x + dx * i / 3, walker.z + dz * i / 3, walker.y + .1) : walker.y; sum += Math.abs(h - walker.y) < .7 ? h : walker.y; }
+    return walker.y + (sum / 7 - walker.y) * share;
+  }
+  const posed = () => walker && { x: walker.x, y: walker.y + lift, z: walker.z, heading: walker.heading, speed: walker.speed };
+  const still = () => { lift = rise = 0; last = shown = null; };
+  /** The walker as drawn, `alpha` (0 to 1) of the way from the last tick to this one. */
+  function between(alpha) {
+    const to = posed();
+    if (!to || !last || Math.hypot(to.x - last.x, to.z - last.z) > FOLLOW.snap || Math.abs(to.y - last.y) > FOLLOW.snap) return to;
+    const turn = Math.atan2(Math.sin(to.heading - last.heading), Math.cos(to.heading - last.heading)), mix = (a, b) => a + (b - a) * alpha;
+    return { x: mix(last.x, to.x), y: mix(last.y, to.y), z: mix(last.z, to.z), heading: last.heading + turn * alpha, speed: mix(last.speed, to.speed) };
   }
   function groundAt(x, z, y) {
     pavement.prepare(x, z);
@@ -287,10 +325,16 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
       if (walker.grounded && move.phase !== 'tumble') move = startJump(move, walker.speed);
     }
     const tumbling = move.phase === 'tumble';
-    // The shared pedestrian simulation defaults to a jog. Use a strolling pace to explore the street.
+    // The owner's pace (2026-12-24: "still walks too slowly", "too slow unless I press shift"): fun before real.
     // (`pace`: the walk to the driver's door sets its own share of the jog.)
-    const cadence = pace ?? (input.brake > .5 ? .78 : .52);
-    let throttle = input.throttle * cadence, steer = input.steer, brake = input.brake;
+    const run = pace === undefined && input.throttle > .1 && input.brake > .5;
+    const cadence = pace ?? (input.throttle < 0 ? PACE.back / FOOT.back : run ? PACE.sprint / FOOT.sprint : PACE.run / FOOT.walk);
+    let throttle = input.throttle * cadence, steer = input.steer * (run ? PACE.runTurn : 1), brake = pace === undefined ? Number(run) : input.brake;
+    // Stairs and hills do not hold him back (the sim slows a walker by the rise ahead: this takes that away).
+    if (pace === undefined && throttle > 0 && walker.grounded) {
+      const hx = Math.sin(walker.heading) / 2, hz = -Math.cos(walker.heading) / 2, up = groundAt(walker.x + hx, walker.z + hz, walker.y) - groundAt(walker.x - hx, walker.z - hz, walker.y);
+      if (up > 0) throttle *= 1 + FOOT.uphill * Math.min(up, 1.2);
+    }
     if (move.phase === 'land') throttle *= JUMP.landControl + (1 - JUMP.landControl) * Math.min(1, move.t / move.dur);
     if (tumbling) {
       // A slide to a stop, then getting up: no control.
@@ -300,6 +344,10 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     const before = walker;
     const { boxes, circles } = stepObstacles();
     walker = stepFoot(world, walker, { ...input, steer, brake, throttle }, boxes, circles, support);
+    if (pace === undefined && !tumbling && walker.grounded && before.grounded) {
+      if (throttle > 0 && walker.speed > before.speed) walker.speed = Math.max(walker.speed, Math.min(input.throttle * (run ? PACE.sprint : PACE.run), walker.speed + PACE.push * DT));
+      else if (throttle === 0 && walker.speed > 0) walker.speed = Math.max(0, walker.speed - PACE.stop * DT);
+    }
     // The phases of a move.
     if (move.phase === 'crouch') {
       move = { ...move, t: move.t + DT };
@@ -353,8 +401,15 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
       return y === null ? null : makeFoot(x, y, z, heading);
     },
     /** Walking begins at `foot` (a walker's state): the end of the driver's door sequence. */
-    begin(foot) { walker = { ...foot }; move = idleMove(); mount = null; hold = null; drawnY = null; loadBody(); },
+    begin(foot) { walker = { ...foot }; move = idleMove(); mount = null; hold = null; still(); loadBody(); },
     get visible() { return Boolean(walker && bodies); },
+    /** Before each tick of the game: what was drawn up to now is where the next frames come from. */
+    tick() { last = posed(); },
+    get shown() { return shown; },
+    /** The walker as this frame draws it (the cameras follow this, not the last tick), or null. Asked before draw() too. */
+    drawn(alpha = 1) { return shown = between(alpha); },
+    /** The drawn body's root, posed by the last draw (robot-uprising/ puts a gun in its hand), or null. */
+    root() { return bodies?.rootOf?.('taxi-driver') ?? null; },
     canEnter(car) {
       if (!walker || hold || move.phase === 'climb' || move.phase === 'vault' || move.phase === 'tumble') return false;
       const pose = boardingPose(car);
@@ -382,10 +437,11 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
       // A door beside a drop must not put the player on the street under the pier.
       const avoid = pose.y === car.y ? null : (x, z) => groundAt(x, z, pose.y) < pose.y - ROOF_STEP_M;
       walker = exitSpot(world, pose, boxes, circles, avoid, supportHeight);
+      still();
       if (walker) loadBody();
       return Boolean(walker);
     },
-    enter() { walker = null; move = idleMove(); mount = null; hold = null; near = []; drawnY = null; },
+    enter() { walker = null; move = idleMove(); mount = null; hold = null; near = []; still(); },
     /** Space / Y: jump (a crouch, then the take-off), or climb up from a hold. */
     jump() { if (walker) wantJump = true; },
     /** G / LB: take hold of the nearest edge in reach, or let go. */
@@ -393,18 +449,20 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     step(input, car, pace) {
       pavement.prepare(walker.x,walker.z);
       near = vehiclesNear(walker.x, walker.z, car && boardingPose(car));
+      const from = walker, on = move.phase;
       try { stepMove(input, car, pace); } finally { remember(near); }
+      if (from.grounded && walker.grounded && on === 'ground' && move.phase === 'ground') {
+        const y = from.y + lift + rise, off = level() - y;
+        rise += off * FOLLOW.rise;
+        lift = Math.max(-FOLLOW.most, Math.min(FOLLOW.most, y + off * FOLLOW.y - walker.y));
+      } else { lift = walker.grounded ? lift * .8 : 0; rise = 0; }
     },
     draw(dt, hideBody = false) {
       if (!bodies) return;
       bodies.begin();
       contact.begin();
-      if (hideBody) drawnY = null; // Returning to chase must start at the current floor.
-      else if (walker) {
-        const { x, z, heading, speed } = walker;
-        // A step up onto a bumper or a curb is drawn over a moment (the knee lifts), never a pop.
-        const y = drawnY === null || walker.y < drawnY || move.phase !== 'ground' ? walker.y : drawnY + (walker.y - drawnY) * (1 - Math.exp(-dt / 0.06));
-        drawnY = y;
+      if (!hideBody && walker) {
+        const { x, y, z, heading, speed } = shown ?? posed();
         const pose = poseFor(move, walker);
         bodies.add('taxi-driver', x, y, z, heading, speed, dt, undefined, null, null, pose);
         // Optional: a body set without rootOf (a test stub) skips the pose handoff.
