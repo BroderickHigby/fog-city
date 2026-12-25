@@ -151,7 +151,7 @@ function finishGate(route, s, ground) {
  * $ (getElementById). M4: body = { obstacles(point) (what a car meets there: main.js
  * nearbyObjects), feel(car, suspension) (the road under each wheel), tireHeight(x, z) }.
  */
-export function createRace({ scene, route, ground, puddleAt, springs, createView, takeover, meter, audio, traffic, onGrid, $, world = null, crosswalks = [], chase = null, camera = null, body = null,
+export function createRace({ captions = null, scene, route, ground, puddleAt, springs, createView, takeover, meter, audio, traffic, onGrid, $, world = null, crosswalks = [], chase = null, camera = null, body = null,
   roads = null, spectators = null, rivalView = null, vehicleSurface, parkLife = () => globalThis.__parkLife ?? null, onEnd = null,
   // (waterfront/progress, optional: the taxi upgrades for the race tune, the rival stories at the line and
   // the result card's extra rows; with none every race runs as before)
@@ -434,9 +434,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     const guest = caption?.guest && state.tick < caption.until, heard = story.said(who, text, state.tick);
     if (heard || !guest) caption = { who, text, until: state.tick + ticks, heard };
   }
-  /** A line that others speak (story-voices): the race's caption shows it. Only a voice that is heard comes here, so it goes before words alone. (Heard, so not written: few words on the road.) */
-  function showLine(who, text, seconds) {
-    caption = { who, text, until: state.tick + Math.round(seconds * HZ), guest: true, heard: true };
+  /** A line that others speak (story-voices): the race's caption shows it: who speaks when it is heard, else its words. */
+  function showLine(who, text, seconds, heard = true) {
+    caption = { who, text, until: state.tick + Math.round(seconds * HZ), guest: true, heard };
   }
   /** Words of the race are up. */
   const lineUp = () => Boolean(caption && !caption.guest && state.tick < caption.until);
@@ -1211,14 +1211,17 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     if (next) setText('race-next', 'Next: Level ' + next.level + ' · ' + next.name);
     const capOn = Boolean(caption && tk < caption.until);
     const box = el('race-caption');
-    show('race-caption', capOn && !caption.heard);
+    // (few words on the road: of a voice that is heard only the story's says who speaks; Menu, Captions writes the words of all)
+    const written = capOn && (!caption.heard || captions?.on()), named = capOn && !written && caption.guest;
+    show('race-caption', Boolean(written || named));
     if (box) box.dataset.air = capOn && caption.heard ? '1' : '';
-    if (capOn && !caption.heard) {
-      const key = caption.who + '|' + caption.text;
+    if (written || named) {
+      const key = caption.who + '|' + (written ? caption.text : '');
       if (box.dataset.key !== key) {
         box.dataset.key = key;
         box.classList.toggle('narrator', caption.who !== 'Dax');
-        box.replaceChildren(Object.assign(document.createElement('small'), { textContent: caption.who.toUpperCase() }), caption.text);
+        box.classList.toggle('name-only', !written);
+        box.replaceChildren(Object.assign(document.createElement('small'), { textContent: caption.who.toUpperCase() }), written ? caption.text : '');
       }
     }
     story.hud();

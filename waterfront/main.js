@@ -1,3 +1,4 @@
+import { createCaptions } from './captions.mjs';
 import { createAirTaxis } from './air-taxis/index.js';
 import { bathhouse, touringBaths } from './sutro-baths/entry.js';
 import { sutroWorld, sutroFloor, cliffFloor, SUTRO_VIEW, CLIFF_VIEW, CLIFF, X as bathsX, Y as bathsY, Z as bathsZ } from './sutro-baths/site.mjs';
@@ -1963,9 +1964,10 @@ async function start() {
   }
   let store;
   try { store=localStorage; } catch { store=null; }
+  const captions = createCaptions(store); // (Menu, Settings: the words of the voices)
   const meter=createTaximeter(store);
   // Race Dax (waterfront/race): honk for an offer, honk again to race him to Marina Green.
-  race = createRace({ courseReady: c => !world.startArea || routeInStartArea(c.route, c.start, c.closed ? c.start + c.lapLength : c.finish), scene, vehicleSurface, route: northRoute, ground, puddleAt: tirePuddleAt, $, meter, traffic, takeover, audio: () => streetAudio, world, crosswalks: markings.junctions, chase, camera,
+  race = createRace({ captions, courseReady: c => !world.startArea || routeInStartArea(c.route, c.start, c.closed ? c.start + c.lapLength : c.finish), scene, vehicleSurface, route: northRoute, ground, puddleAt: tirePuddleAt, $, meter, traffic, takeover, audio: () => streetAudio, world, crosswalks: markings.junctions, chase, camera,
     spectators: { segments: northSegments, floor: footSupportHeight, low },
     body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)], feel: (c, s) => surface.sample(c, s, curbs.contact), tireHeight, surface: (x, z) => surface.kind(x, z),
       // (Dax calls the player's car a cab only when it is one: race/voice.mjs lineFits)
@@ -2294,6 +2296,9 @@ async function start() {
     radio?.setHost(id);
   };
   $('mute').onclick = changeMute;
+  const showCaptions = () => { $('captions').textContent = captions.on() ? 'Captions on' : 'Captions off'; $('captions').setAttribute('aria-pressed', String(captions.on())); };
+  $('captions').onclick = () => { captions.toggle(); showCaptions(); };
+  showCaptions();
   $('menu').onclick = () => menu($('options').hidden);
   $('restart').onclick = () => {
     race.stop(car);
