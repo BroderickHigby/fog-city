@@ -14,9 +14,9 @@ import { lineOf } from './runaway-brain.mjs';
 export const WALL = Object.freeze([[-6800, -1466], [-6865, -1492], [-6920, -1506], [-6975, -1516], [-7100, -1516], [-7155, -1528], [-7222, -1556], [-7256, -1590], [-7266, -1650], [-7280, -1696]]);
 export const WHALE = Object.freeze({ home: { x: -7370, z: -1850 }, circle: 45,
   sees: 640, loses: 760, road: 60, cruise: 9, fast: 34, gain: 12,
-  off: 40, away: 85, ahead: 1.1, ready: 26, wait: 5,
+  off: 40, away: 85, ahead: 1.1, before: 78, ready: 26, wait: 5,
   rise: 1.7, leap: 3.1, high: 15, deep: 9, span: 34,
-  wave: 19, reach: 78, band: 5, lift: 6.6, rounds: 3, between: 3.5, bye: 4, rest: 45, show: [7, 12] });
+  wave: 21, reach: 112, band: 5, lift: 6.6, rounds: 3, between: 3.5, bye: 4, rest: 45, show: [7, 12] });
 export const PAY = Object.freeze({ ride: 30, dry: 15 });
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -35,6 +35,9 @@ export function createWhale({ seed = 4 } = {}) {
     s.v += clamp(want - s.v, -WHALE.gain * dt, WHALE.gain * dt);
     if (d > 1) s.heading += clamp(wrap(Math.atan2(dx, -dz) - s.heading), -1.5 * dt, 1.5 * dt);
     s.x += Math.sin(s.heading) * s.v * dt; s.z -= Math.cos(s.heading) * s.v * dt;
+    // (never nearer to the wall than its own width)
+    const n = line.nearest(s.x, s.z);
+    if (n.s > 0 && n.s < line.length) { const q = line.at(n.s), side = -(s.x - q.x) * q.dz + (s.z - q.z) * q.dx; if (side < 20) { const by = (20 - side) * (1 - Math.exp(-dt * 6)); s.x -= q.dz * by; s.z += q.dx * by; } }
     return d;
   }
   const surface = (dt, y) => { s.y += (y - s.y) * (1 - Math.exp(-dt * 1.6)); s.pitch *= Math.exp(-dt * 3); };
@@ -59,8 +62,8 @@ export function createWhale({ seed = 4 } = {}) {
       else if (s.next <= 0 && Math.hypot(s.x - WHALE.home.x, s.z - WHALE.home.z) < WHALE.circle * 1.4) { s.shows = shown + 1; s.next = WHALE.show[0] + rand() * (WHALE.show[1] - WHALE.show[0]); leap(s.heading, true); }
     } else if (s.mode === 'come') {
       if (!mine || d > WHALE.loses) { enter('swim'); s.next = 6; return wave(dt, p, mine); }
-      // to the place beside the wall where the car will be
-      const q = line.at(n.s), way = Math.sin(p.heading) * q.dx - Math.cos(p.heading) * q.dz, at = n.s + way * clamp(p.speed, 0, 26) * (WHALE.rise + WHALE.ahead);
+      // to the place beside the wall that the driver will have before them
+      const q = line.at(n.s), way = Math.sin(p.heading) * q.dx - Math.cos(p.heading) * q.dz, at = n.s + way * clamp(p.speed, 0, 26) * (WHALE.rise + WHALE.ahead) + Math.sign(way) * WHALE.before;
       const to = out(at, WHALE.off);
       surface(dt, s.t < WHALE.between ? 0.1 : -1.5);
       if (swim(dt, to.x, to.z, WHALE.fast) < WHALE.ready && s.t > WHALE.between) {
@@ -70,8 +73,8 @@ export function createWhale({ seed = 4 } = {}) {
       surface(dt, -WHALE.deep);
       const to = out(s.at, s.far ? WHALE.away : WHALE.off);
       s.x += (to.x - s.x) * (1 - Math.exp(-dt * 1.5)); s.z += (to.z - s.z) * (1 - Math.exp(-dt * 1.5));
-      // (along the wall, so that its whole side shows)
-      if (s.t >= WHALE.rise) { const q = line.at(clamp(s.at, 0, line.length)), way = p && Math.sin(p.heading) * q.dx - Math.cos(p.heading) * q.dz < 0 ? -1 : 1; leap(Math.atan2(q.dx * way, -q.dz * way), false); }
+      // (along the wall, so that its whole side shows; toward a car that waits for it)
+      if (s.t >= WHALE.rise) { const q = line.at(clamp(s.at, 0, line.length)), way = (p && Math.sin(p.heading) * q.dx - Math.cos(p.heading) * q.dz < 0 ? -1 : 1) * (p && p.speed < 5 ? -1 : 1); leap(Math.atan2(q.dx * way, -q.dz * way), false); }
     } else if (s.mode === 'leap') {
       const k = s.k = clamp(s.t / WHALE.leap, 0, 1);
       s.x = s.from.x + (s.to.x - s.from.x) * k; s.z = s.from.z + (s.to.z - s.from.z) * k;

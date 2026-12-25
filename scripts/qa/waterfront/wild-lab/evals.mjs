@@ -16,7 +16,7 @@ const PAST = {
 };
 export default async function evals({ out, page, tick, shot, log }) {
   const ids = (process.env.WILD ?? Object.keys(PAST).join()).split(','), results = {};
-  const probe = (id) => page.evaluate((k) => { const i = window.__waterfront.info(), w = window.__fogLoops.module('wild'); return { car: { x: i.car.x, z: i.car.z, h: i.car.heading, v: i.car.speed }, p: w.probe(k), live: Object.keys(w.info().live) }; }, id);
+  const probe = (id) => page.evaluate((k) => { const i = window.__waterfront.info(), w = window.__fogLoops.module('wild'); return { car: { x: i.car.x, z: i.car.z, h: i.car.heading, v: i.car.speed }, p: w.probe(k), live: Object.keys(w.info().live), note: window.__fogLoops.notes.info().showing?.title ?? null }; }, id);
   const DT = 1 / 15;
   for (let i = 0; i < 5; i++) await tick(DT);
   for (const id of ids) {
@@ -31,10 +31,11 @@ export default async function evals({ out, page, tick, shot, log }) {
     log(id, 'came after ' + waited.toFixed(1) + ' s');
     if (waited >= 40) { r['found within 2 minutes'] = { pass: false }; continue; }
     await page.evaluate(([x, z, a, s]) => window.__waterfront.placeCar(x, z, a, s), [...road[0], h(road[0], road[1]), v]);
-    let seen = 0, first = null, t = 0, next = 1, walls = 0, still = 0, worst = 0, sunk = 0, keys = new Set(), modes = [], pics = 0;
+    let seen = 0, first = null, t = 0, next = 1, said = null, walls = 0, still = 0, worst = 0, sunk = 0, keys = new Set(), modes = [], pics = 0;
     const hold = async (k, on) => { if (on === keys.has(k)) return; if (on) { keys.add(k); await page.keyboard.down(k); } else { keys.delete(k); await page.keyboard.up(k); } };
     for (; t < 60 && next < road.length; t += DT) {
-      const { car, p } = await probe(id);
+      const { car, p, note } = await probe(id);
+      if (note && note !== said) { said = note; log(id, t.toFixed(1), 'says: ' + note); }
       if (p.seen) { seen += DT; first ??= t; }
       if (p.wall) { walls++; if (walls % 10 === 1) log(id, 'IN A WALL', JSON.stringify({ mode: p.mode, x: p.x, z: p.z })); }
       for (const f of p.feet) if (f.down) { worst = Math.max(worst, f.over); sunk = Math.min(sunk, f.over); }

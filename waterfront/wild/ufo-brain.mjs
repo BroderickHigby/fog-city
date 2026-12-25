@@ -13,7 +13,7 @@ export const UFO = Object.freeze({ x: -4747, z: 4772, leash: 420,
   high: 34, low: 24, drift: 9, fast: 23, gain: 13,
   sees: 300, loses: 460,
   /** The spot of light (m), how long it must hold the car, and how long a hunt lasts. */
-  spot: 6.5, hold: 0.45, hunt: 13, calm: 3,
+  spot: 6.5, hold: 0.45, hunt: 13, calm: 4.6,
   lift: 2.3, climb: 6.2, fling: 21, rounds: 3, rest: 45, away: 2.6 });
 export const PAY = Object.freeze({ escape: 40, ride: 25, most: 200 });
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -68,7 +68,7 @@ export function createUfo({ seed = 3 } = {}) {
       beam(dt, false); height(dt, UFO.high);
       if (lost) { leave('away'); return events; }
       // (well ahead of the car, where its driver sees it wait)
-      fly(dt, p.x + Math.sin(p.heading) * 105, p.z - Math.cos(p.heading) * 105, UFO.fast * 1.3, UFO.gain * 1.4);
+      fly(dt, p.x + Math.sin(p.heading) * 105, p.z - Math.cos(p.heading) * 105, UFO.fast * 2.1, UFO.gain * 3.2);
       if (s.t > UFO.calm) { enter('hunt'); say('hunt', { first: false }); }
     } else if (s.mode === 'leave') {
       beam(dt, false);

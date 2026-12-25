@@ -13,6 +13,7 @@ export async function start(hands) {
   scene.add(body.root);
   sound.want('cable-bell', 'cable-squeal', 'trex-step');
   let near = Infinity, bell = 1, spark = 0, serial = 0, shown = 0, squeal = 0, at = line.at(s.s);
+  body.frame(1 / 60, s, at, floor, null);
   const tell = (o) => say({ key: 'wild-runaway', ...o }), hear = (id, o = {}) => sound.play(id, { x: at.x, z: at.z, ear: hands.ear(), near: 22, far: 320, ...o });
   function on(e) {
     if (e.type === 'off') { hear('cable-squeal'); tell({ title: 'Runaway cable car!', line: 'Get beside it and pull the brake', tone: 'coral', priority: 2 }); }
