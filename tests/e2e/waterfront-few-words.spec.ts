@@ -49,6 +49,8 @@ async function drive(page: Page) {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW" }));
       game.advance(90);
     }
+    // (then the car rolls on without gas: on a slow machine seconds go by until the next look, and with the gas held it would reach the end of the street)
+    window.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW" }));
   }, { ...start, times });
   await roll(18);
   // (told once at the start of a drive: the three gigs of the day, one after the other)
@@ -61,6 +63,8 @@ async function drive(page: Page) {
   for (let look = 0; look < 5; look++) {
     await roll(1);
     await page.waitForTimeout(500);
+    // (the words are drawn with a frame, and a slow machine needs seconds for one: not before the drawn speed is this drive's)
+    await page.waitForFunction(() => Number(document.getElementById("speed")!.textContent) > 5, null, { timeout: 30_000 }).catch(() => {});
     looks.push(await words(page));
   }
   looks.sort((a, b) => count(a) - count(b));

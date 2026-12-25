@@ -66,8 +66,7 @@ import { carCircles, makeCar } from '../../src/sim/car.ts';
 // (the race's story: Dax's voice, the Presidio chase, traffic on the course: story.js)
 import { createStory } from './story.js';
 import { CONTACT_LINES } from './contact-lines.mjs';
-import { ACTIVE_RANGE } from '../traffic.mjs';
-import { leavesForRace, yieldToRacers, trafficAhead, courseKeepOut, raceKeepOut, onCourse } from './race-traffic.mjs';
+import { clearCourse, yieldToRacers, trafficAhead, courseKeepOut, raceKeepOut, onCourse } from './race-traffic.mjs';
 import { startTumble, TUMBLE } from '../suspension.mjs';
 import { FERRY_START, OPENING_STARTS } from '../sticky/opening-starts.mjs';
 import { track } from '../analytics.mjs';
@@ -415,22 +414,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   }
   // The race corridor is a closed course in M1: traffic cars within 30 m of the route leave the
   // street for the race and come back where they were afterwards.
-  // Before the race (`all`) at once: the player is on their way to the grid. In it only those the player can not see (owner,
-  // 2026-12-24: "the cars just disappear"): they join the course further off than they are drawn, and leave it there.
-  function clearCourse(car, all = false) {
-    for (const v of traffic?.vehicles ?? []) {
-      if (v.taken || hidden.has(v)) continue;
-      const c = v.state;
-      if (Math.hypot(c.x - car.x, c.z - car.z) > (all ? 320 : ACTIVE_RANGE) || (!all && traffic.seenAt?.(c))) continue;
-      const near = route.nearest(c.x, c.z);
-      // (race-traffic.mjs: thinned by half, the start and the pinch kept clear; the rest stays in the race)
-      if (!trailerTraffic && !leavesForRace(v, near, { start: course.start, finish, north: course.north, clear: Boolean(course.opening), keep: course.keepClear })) continue;
-      hidden.set(v, c);
-      v.state = { ...c, x: c.x + 1e5, z: c.z + 1e5, speed: 0, lateral: 0, yawRate: 0 };
-      v.active = false;
-    }
-  }
+  // (race-traffic.mjs: thinned by half, the start and the pinch kept clear; the rest stays in the race)
+  const clearStreet = (car, all = false) => { if (!trailerTraffic) clearCourse(traffic, hidden, car, course, { route, finish, all }); };
   function restoreCourse() {
+    traffic?.open?.();
     if (traffic?.putBack) traffic.putBack(hidden);
     else for (const [v, c] of hidden) if (!v.taken) v.state = c;
     hidden.clear();
@@ -478,7 +465,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           pendingDaxStake = false;
           you = createProgress(course.start);
           banner = null; count = null; lastStand = null;
-          if (car) clearCourse(car, true);
+          if (car) clearStreet(car, true);
           break;
         case 'grid': {
           // The field on the grid (field.mjs): in rows at the course's start line, the player's slot
@@ -499,7 +486,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           const slot = gridSlots(gridCourse, field.length + 1)[order.player];
           gridPose = { x: slot.x, z: slot.z, heading: slot.heading, y: ground(slot.x, slot.z) };
           onGrid(gridPose, course.north ? north : route);
-          clearCourse(gridPose, true); // (the view goes to the grid with the player)
+          clearStreet(gridPose, true); // (the view goes to the grid with the player)
           you = { ...createProgress(slot.s) };
           crossedAt = new Map(); dnfAfter = null; fieldResult = null;
           arrival = null;
@@ -850,7 +837,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (finish - you.best < 400 && stand.gapS < 1) tell('close');
       lastOrder = fieldStandings(fieldCars());
       moveTick(car, wake, walker, dt);
-      if (state.tick % 30 === 0) clearCourse(car);
+      if (state.tick % 30 === 0) clearStreet(car);
     } else if ((dax || others.length) && (!arrival || arrival.done)) {
       // On the grid and in the count they hold; after the line they roll to a stop on their lines.
       fieldStep(car, walker, null, dt);

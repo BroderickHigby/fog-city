@@ -665,6 +665,10 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
     return state;
   };
   const rulesFor = (path) => intersections?.forRoute(path) ?? [];
+  // The streets closed for now (close()): their edge ids. No car joins there or turns into one.
+  let shut = new Set();
+  const closedTo = (exit) => dead.has(exit) || shut.has(exit.edge.id);
+  const leadsToShut = (path, from = 0) => shut.size > 0 && path.streets.some((street, i) => shut.has(street.id) && (path.streets[i + 1]?.s ?? path.length) > from);
   // A car nearing the end of its streets carries on: straight ahead where the street continues, else by the
   // gentlest legal turn, and back toward its own streets once it has strayed (so each area keeps its cars).
   // Null at a dead end: the car pulls in to the kerb there and, standing, leaves (STUCK_LEAVE_SECONDS).
@@ -678,7 +682,7 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
       const homeNow = Math.hypot(at[0] - home.x, at[1] - home.z);
       let best = null;
       for (const exit of exits.get(node) ?? []) {
-        if (used.has(exit.edge.id) || seen.has(exit.to) || dead.has(exit)) continue;
+        if (used.has(exit.edge.id) || seen.has(exit.to) || closedTo(exit)) continue;
         const turn = Math.abs(Math.atan2(Math.sin(exit.bearing - bearing), Math.cos(exit.bearing - bearing)));
         if (turn > 2.05) continue;
         const end = exit.points.at(-1), homeThen = Math.hypot(end[0] - home.x, end[1] - home.z);
@@ -804,7 +808,7 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   // A point of the car's first streets just past the drawn range, on the player's upstream side.
   function upstream(v, player) {
     const { path } = v.origin, near = path.nearest(player.x, player.z);
-    if (v.origin.bad || near.dist >= SPAWN_REACH) return null;
+    if (v.origin.bad || near.dist >= SPAWN_REACH || leadsToShut(path)) return null;
     let best = null;
     for (let s = 30; s < Math.min(near.s, path.length - 120); s += 40) {
       const p = path.at(s, path.lane(s));
@@ -863,7 +867,7 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
     const toward = wayAt(p.x, p.z, p.heading + Math.PI, 30);
     const catches = toward ? player.speed > CATCH_SPEED && hash(tick * 64 + v.index) % 4 === 0 : player.speed > ONE_WAY_SPEED;
     const way = (catches && wayAt(p.x, p.z, p.heading, 12)) || toward;
-    if (!way || dead.has(way)) return null;
+    if (!way || closedTo(way)) return null;
     const { route: path } = streetsAhead(way.edge, way.points, way.from, way.to, player), at = path.nearest(p.x, p.z).s, q = path.at(at, path.lane(at));
     return hiddenFrom(player, q.x, q.z) ? { path, s: at } : null;
   }
@@ -881,7 +885,7 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
       for (const exit of exits.get(id)) {
         const end = exit.points.at(-1), length = Math.hypot(end[0] - x, end[1] - z);
         // (long enough to start clear of the junction, and heading in: its far end is nearer the player)
-        if (dead.has(exit) || length < 60 || d - Math.hypot(player.x - end[0], player.z - end[1]) < length * 0.6) continue;
+        if (closedTo(exit) || length < 60 || d - Math.hypot(player.x - end[0], player.z - end[1]) < length * 0.6) continue;
         candidates.push(exit);
       }
     }
@@ -898,7 +902,7 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   function rejoin(v, player, tick) {
     const first = v.origin.path.at(v.origin.s, v.origin.path.lane(v.origin.s));
     const at = upstream(v, player) ?? ambient(v, player, tick)
-      ?? (!v.origin.bad && Math.hypot(player.x - first.x, player.z - first.z) > SPAWN_REACH && free(v, first.x, first.z) ? v.origin : null);
+      ?? (!v.origin.bad && !leadsToShut(v.origin.path) && Math.hypot(player.x - first.x, player.z - first.z) > SPAWN_REACH && free(v, first.x, first.z) ? v.origin : null);
     if (at) place(v, at.path, at.s);
     return Boolean(at);
   }
@@ -1168,10 +1172,20 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   let lastSeen = null;
   /** Could the player see a car at `c` ({ x, z }), as of the last update? */
   const seenAt = (c) => Boolean(lastSeen) && inSight(lastSeen.player, c, lastSeen.view);
+  /**
+   * Close every street that `on(x, z)` says a point of is on (a race's closed course) and those that end at one: the cars on
+   * their way there leave at once, and until open() no other car comes. Call it while nobody looks: the player is on the
+   * way to the grid.
+   */
+  function close(on) {
+    shut = new Set(roads.edges.filter((edge) => edge.points.some(([x, z]) => on(x, z))).map((edge) => edge.id));
+    for (const v of vehicles) if (!v.taken && !v.gone && !v.lent && !offMap(v) && leadsToShut(v.path, v.s)) leave(v);
+  }
+  function open() { shut = new Set(); }
   /** Put cars back where they were ([car, state] pairs); one the player would see appear joins a street out of sight instead. */
   function putBack(pairs) {
     for (const [v, c] of pairs) if (!v.taken) { if (seenAt(c)) leave(v); else v.state = c; }
   }
   reset();
-  return { vehicles, reset, nearby, overhead, update, lend, giveBack, scene, streets, wayAt, seenAt, putBack };
+  return { vehicles, reset, nearby, overhead, update, lend, giveBack, scene, streets, wayAt, seenAt, putBack, close, open };
 }
