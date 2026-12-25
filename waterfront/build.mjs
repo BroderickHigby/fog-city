@@ -19,6 +19,7 @@ import { firstStartText } from './menu-starts/first-start.mjs';
 import { DRAWN_STARTS, FERRY_START } from './sticky/opening-starts.mjs';
 import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
 import { thriftyThree } from './load-time/three-thrift.mjs';
+import { PROGRAMS_PLACE, writeLists } from './load-time/program-files.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -247,6 +248,8 @@ await build({
           return { ...names, preview: 'data:image/webp;base64,' + await fs.readFile(path.join(root, 'menu-starts', stem + '.preview.webp'), 'base64') };
         };
         const { preview, ...poster } = await posterFiles('poster');
+        // The graphics programs of each opening race (load-time/program-list.mjs). Without the file the races make them when they need them.
+        const programs = await fs.readFile(path.join(root, 'load-time', 'programs.json'), 'utf8').then(JSON.parse, () => null);
         // An opening race has a photo of its own place. (window.__fcStart, drawn just before it: menu-starts/first-start.mjs)
         const starts = Object.fromEntries(await Promise.all(DRAWN_STARTS.filter(id => id !== FERRY_START).map(async id => [id, await posterFiles('posters/' + id)])));
         // The iPhone and Mac apps read the names from opening-picture.json: they show the poster before their page does.
@@ -261,7 +264,13 @@ await build({
           `${firstStartText()}
           window.__fcPoster = ${JSON.stringify({ ...poster, preview, starts })};
           window.__fcOpeningPlan = ${JSON.stringify(plan)};
+          ${PROGRAMS_PLACE}${JSON.stringify(programs && await writeLists(programs, outDir))};
           window.__fcStartPacks = () => {
+            // The list of this start's graphics programs (load-time/programs.json), together with the code: air-perf/ready-made.mjs.
+            // Safari and phones make their programs in another way.
+            const programs = window.__fcPrograms?.[window.__fcStart];
+            window.__fcPrograms = !programs || navigator.vendor.startsWith('Apple') || matchMedia('(pointer: coarse)').matches ? null :
+              fetch(programs, { priority: 'high' }).then(r => r.ok ? r.json() : null).catch(() => null);
             if (typeof DecompressionStream === 'undefined') return;
             // Prefer the smaller Brotli copy where the browser can inflate it.
             let codec = 'gzip';

@@ -71,6 +71,8 @@ export function createPhotoPrograms({ may, note = () => {}, now = () => performa
       } finally { reading = false; }
     },
     isRead: (program) => !own.has(program) || read.has(program),
+    /** It was drawn elsewhere (ready-made.mjs): no draw has to ask for it any more. */
+    known(program) { if (own.has(program)) { program.getUniforms = own.get(program); own.delete(program); read.delete(program); } },
     /** A picture is over. */
     picture() {
       [lacks, next] = [next, lacks];

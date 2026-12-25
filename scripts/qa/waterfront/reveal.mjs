@@ -317,7 +317,8 @@ async function main() {
       await context.addInitScript(`window.__startView = (${installStartView})()`);
       await context.addInitScript(record, { gpu: process.env.GPU ?? null, draw: process.env.DRAW !== '0', limit: String(LIMIT_S), cold: process.env.COLD === '1', firstMs: Number(process.env.FIRST_MS ?? 0), linkMs: process.env.LINK_MS === 'mac' ? 'mac' : Number(process.env.LINK_MS ?? 60), watchMs: RIDE_M ? 0 : lateMs, rideM: RIDE_M });
       // (a player gets the starts in a random order: this browser says that only this one is left)
-      if (start && !address) await context.addInitScript((id) => { localStorage.setItem('fog-city-starts.v1', JSON.stringify({ last: 'none', left: [id] })); Object.defineProperty(navigator, 'webdriver', { get: () => false }); }, start);
+      // (a test browser opens at the Ferry Building by itself, and the draw of a visitor never gives that one first)
+      if (start && start !== 'ferry' && !address) await context.addInitScript((id) => { localStorage.setItem('fog-city-starts.v1', JSON.stringify({ last: 'none', left: [id] })); Object.defineProperty(navigator, 'webdriver', { get: () => false }); }, start);
     }
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));

@@ -4,12 +4,15 @@
 // the frame took 17 to 50 ms, and all that it measures and times fits together: frames, timers, downloads (give the line
 // k times fewer Mbit/s), the counted cost of graphics programs. Styles that the browser moves by itself (a fade) keep the real time.
 //
-// An init script of Playwright: await context.addInitScript(slowClock, k), before every other one.
+// An init script of Playwright: await context.addInitScript(slowClock, k), before every other one. In the page
+// window.__clockSpeed(k) changes the speed from that moment on (1: the real one).
 export function slowClock(k) {
-  const now0 = performance.now.bind(performance), date0 = Date.now, began = date0(), later = setTimeout, every = setInterval;
-  const raf = requestAnimationFrame.bind(window), now = () => now0() / k, FRAME_MS = 1000 / 60;
+  const now0 = performance.now.bind(performance), began = Date.now(), later = setTimeout, every = setInterval;
+  let realAt = 0, pageAt = 0; // (the page's time at the last change of the speed)
+  const raf = requestAnimationFrame.bind(window), now = () => pageAt + (now0() - realAt) / k, FRAME_MS = 1000 / 60, from = now();
   performance.now = now;
-  Date.now = () => Math.round(began + (date0() - began) / k);
+  Date.now = () => Math.round(began + now() - from);
+  window.__clockSpeed = (next) => { pageAt = now(); realAt = now0(); k = next; };
   window.setTimeout = (fn, ms = 0, ...args) => later(fn, ms * k, ...args);
   window.setInterval = (fn, ms = 0, ...args) => every(fn, ms * k, ...args);
   let list = new Map(), id = 0, last = -Infinity, on = false;
