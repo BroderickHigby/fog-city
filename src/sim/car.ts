@@ -217,6 +217,8 @@ export const RACE_CONTACT = {
  * widest angle at which a nose caught by a parked car's end is turned along it, rad; how far
  * the way past it must be free, m. */
 const NO_CIRCLES: readonly Circle[] = [];
+/** The player's car plows through a car only when it meets it at more than about 15 degrees (the sine); under that it slides along. */
+const PLOW_SIN = 0.25;
 const SLIP = { step: 0.06, cost: 0.2, minSpeed: 4, aside: 0.5, align: 0.8, turn: 0.1, nose: 0.3, on: 0.5 } as const;
 
 export const CAR_MAX_DV_PER_S =
@@ -796,8 +798,9 @@ export function stepCar(
             vx += (h.vx - vx) * k;
             vz += (h.vz - vz) * k;
             h.contact = { ...h.contact, j: h.contact.j * k, jt: h.contact.jt * k };
-          } else if (plow && body.box && body.breakSpeed === undefined) {
+          } else if (plow && body.box && body.breakSpeed === undefined && -vn > PLOW_SIN * Math.sqrt(rvx * rvx + rvz * rvz)) {
             // The player's car plows on: it feels a share of the blow, the other car is thrown clear of its nose.
+            // (a light touch along the side of a car is no such blow: it slides past, as along a wall)
             vx += (h.vx - vx) * plow.felt;
             vz += (h.vz - vz) * plow.felt;
             yawRate += h.kick * plow.felt;
