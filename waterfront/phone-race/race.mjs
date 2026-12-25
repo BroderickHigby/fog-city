@@ -253,7 +253,8 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     const over = -Math.sign(d) * Math.min(F.over, Math.abs(d)), to = wrap((bend ? h1 : h) - before.heading), along = wrap(c.heading - before.heading);
     // (where the wall itself turned the car, it is on its way already: turned back to the street it dug into the same corner for four seconds)
     const turned = Math.abs(along) > .01 ? along : Math.max(-F.turn, Math.min(F.turn, to));
-    return { ...c, x: c.x + Math.cos(h) * over, z: c.z + Math.sin(h) * over, heading: before.heading + turned, speed: before.speed * (1 - F.drop), lateral: 0, yawRate: 0 };
+    // (and it hit nothing: the stop counted as a hit at up to 57 mph, which threw the car over after a touch at 9 mph)
+    return { ...c, x: c.x + Math.cos(h) * over, z: c.z + Math.sin(h) * over, heading: before.heading + turned, speed: before.speed * (1 - F.drop), lateral: 0, yawRate: 0, hits: before.hits, impactSpeed: before.impactSpeed };
   }
   /** A car after a hit of `v` m/s (RULES.crash) and its body, { car, susp }. `lost`: how the hit changed its speed, m/s; `keep`: the share of it that is left. */
   function thrown(c, susp, v, lost, keep = RULES.crash.keep) {
@@ -344,7 +345,7 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     car = next.car;
     touch = { before, car, contacts, obstacles, prevSusp: springs, susp: springs };
     const hardest = Math.max(0, ...contacts.map((k) => k.speed)), ahead = Math.abs(wrap(before.heading - route.at(near.s).heading)) < .6;
-    car = freed(before, car, near.s, hardest);
+    car = touch.car = freed(before, car, near.s, hardest); // (and nobody hears a crash that is none)
     if (tick < held.until && ahead && !(input.brake > .2)) { if (hardest > RULES.firm && !contacts.some((k) => k.key === held.key)) held.until = 0; else car = { ...car, speed: Math.max(car.speed, held.least) }; }
     // (the rail leads a car round every corner: a thumb held to one side, and nothing else, came in 1st or 2nd in 133 to 144 s.
     // A touch in a corner takes a good driver under a second)
