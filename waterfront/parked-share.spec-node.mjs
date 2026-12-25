@@ -46,7 +46,8 @@ test('two cars with one look never stand side by side', () => {
   for (const box of [MARINA, MISSION]) {
     const cars = plan(box);
     for (let i = 1; i < cars.length; i++) {
-      if (sideOf(cars[i]) === sideOf(cars[i - 1])) assert.notEqual(carLook(cars[i].type), carLook(cars[i - 1].type), cars[i].id);
+      // (a street can leave the box and come back: those two are not neighbors)
+      if (sideOf(cars[i]) === sideOf(cars[i - 1]) && Math.hypot(cars[i].x - cars[i - 1].x, cars[i].z - cars[i - 1].z) < 60) assert.notEqual(carLook(cars[i].type), carLook(cars[i - 1].type), cars[i].id);
     }
     for (const c of cars) assert.ok(!mapped.looks(c.x, c.z, 6).has(carLook(c.type)), `${c.id} beside a mapped car with its look`);
   }
@@ -123,4 +124,18 @@ test('the main drive: at least 65 feet of free curb after each parked car, mappe
     if (a.name === b.name && across < 3 && along - a.half - b.half < FEET_65) short.push(`${a.id} ${b.id} ${(along - a.half - b.half).toFixed(1)}`);
   }
   assert.deepEqual(short, []);
+});
+
+test('the looks of a row agree where two planned tiles meet', () => {
+  const [x0, z0, x1, z1] = MISSION, step = 100, tile = (c) => Math.floor((c.z - z0) / step), rows = new Map();
+  for (let z = z0; z < z1; z += step) for (const c of plan([x0, z, x1, z + step])) rows.set(sideOf(c), [...(rows.get(sideOf(c)) ?? []), c]);
+  let met = 0;
+  const same = [];
+  for (const row of rows.values()) for (const a of row) for (const b of row) {
+    if (tile(b) !== tile(a) + 1 || Math.hypot(a.x - b.x, a.z - b.z) - a.half - b.half > 3) continue;
+    met++;
+    if (carLook(a.type) === carLook(b.type)) same.push(a.id + ' ' + b.id);
+  }
+  assert.ok(met > 20, String(met));
+  assert.deepEqual(same, []);
 });

@@ -52,7 +52,7 @@ export const sportsVehicles = sportsFamilies.map((model) => withBody({ ...model,
 
 // A cab's lower bumper can pass above a parked or moving roof after a ramp launch.
 export function overlapsVehicleHeight(vehicle, cab) {
-  const roof = vehicle.state.y + vehicle.model.dimensions.bodyHeight;
+  const roof = vehicle.state.y + topOf(vehicle.model, streetId(vehicle)); // (with the boards of a wagon that carries them)
   return !(cab.y > roof + .08 || vehicle.state.y > cab.y + CAR.bodyHeight + .08);
 }
 

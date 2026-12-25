@@ -187,6 +187,7 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
     }
   }
 
+  const emberAt = new T.Vector3();
   /** The fire of one car this frame; `body`: its drawn body when that knows its own pipes, so the fire leans with it. */
   function fireFrom(fire, pose, on, dt, body = null) {
     const own = body?.userData.pipes ?? null, pipes = own ?? PIPES.other;
@@ -197,7 +198,9 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
     for (embers = Math.min(embers + dt * 38, 4); embers >= 1; embers--) {
       const side = rand() < .5 ? -1 : 1, back = pipes[2] + .5 + rand() * .7, x = side * pipes[0] + (rand() - .5) * .16;
       if (sparkList.length >= K.count) sparkList.shift();
-      sparkList.push({ x: pose.x - fx * back - fz * x, y: (pose.y ?? 0) + pipes[1] + rand() * .2, z: pose.z - fz * back + fx * x, floor: (pose.y ?? 0) + .02,
+      // (from the drawn car when it knows its pipes, so they leave the flames also in a jump or on a hill)
+      const y = pipes[1] + rand() * .2, p = own ? emberAt.set(x, y, back).applyMatrix4(body.matrixWorld) : emberAt.set(pose.x - fx * back - fz * x, (pose.y ?? 0) + y, pose.z - fz * back + fx * x);
+      sparkList.push({ x: p.x, y: p.y, z: p.z, floor: (pose.y ?? 0) + .02,
         vx: fx * (v * .72 - 3 * rand()) + (rand() - .5) * 2.4, vz: fz * (v * .72 - 3 * rand()) + (rand() - .5) * 2.4, vy: .4 + rand() * 2, age: 0, life: .2 + rand() * .35, ember: true });
     }
   }

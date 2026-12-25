@@ -29,6 +29,7 @@ test('about one parked car in 25 is a sports car; the others keep their model, b
   }
   assert.ok(Math.abs(sports / n - 1 / 25) < 0.006, String(sports / n));
   assert.equal(kept + sports + swapped, n);
+  assert.ok(Math.abs(vans / (vans + swapped) - 1 / 4) < .03, 'one van in four stays: ' + vans / (vans + swapped));
   assert.ok(vans / n < 1 / 12, 'at most one van in 12 places: ' + vans / n);
 });
 

@@ -680,7 +680,9 @@ export function planKerb(box, ctx) {
         // (round a corner the inside of the row is shorter than the street)
         const near = open && before && Math.hypot(x - before.x, z - before.z) < OPEN_GAP_M + half + before.half;
         before = { x, z, half };
-        if (near || !inBox(x, z)) continue;
+        if (near) continue;
+        // (a car of the next tile still counts for the looks and the vans of this row)
+        if (!inBox(x, z)) { last = carLook(type.id); if (last === 'van') vanSlot = slot; continue; }
         if (ctx.hydrants?.near(x, z, half + 2.2) || ctx.garages?.near(x, z, half + 0.2) || ctx.noPark?.near(x, z, half + 4)) continue;
         if (ctx.occupied?.(x, z) || (open && (ctx.looks?.(x, z, OPEN_APART_M).size || mid - half < OPEN_END_M || total - mid - half < OPEN_END_M))) continue;
         if (nearPostcardCamera(x, z, half, ctx.ground, ctx.cameras)) continue;
