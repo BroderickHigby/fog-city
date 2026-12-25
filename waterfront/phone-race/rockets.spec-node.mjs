@@ -1,0 +1,116 @@
+// The rockets of the small race: node --test waterfront/phone-race/rockets.spec-node.mjs
+// The owner's words of December 23: "add rocket launchers to the user's car ... so it can blow up other cars and make them explode ...
+// Then propagate this across all different services, like macOS, iOS, and web". These tests came before the code.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { FILES, readPhoneRace } from './data/read.mjs';
+import { createPhoneRace, DT, HZ, RULES } from './race.mjs';
+import { createRockets, ROCKET } from './rockets.mjs';
+import { seeded } from '../race/rival-driver.mjs';
+
+const MPH = 1 / 2.236936;
+/** A street on paper, `half` m wide on each side: the cars keep their lane and their speed. Returns what the rocket did. */
+function shoot({ you = { s: 500, d: 0, speed: 45 }, cars, half = 6, seconds = 5, drives = (c) => c }) {
+  const it = createRockets(), events = []; let me = { ...you }, list = cars.map((c) => ({ speed: 45, fit: true, ...c })), wide = 0, fire = true;
+  it.ready();
+  for (let i = 0; i < seconds * HZ; i++) {
+    me = { ...me, s: me.s + me.speed * DT }; list = list.map((c) => { const now = drives(c, i * DT); return { ...now, s: now.s + now.speed * DT }; });
+    events.push(...it.step({ you: me, cars: list, room: () => half - 1, end: 9000 }, fire, DT).map((e) => ({ ...e, at: i * DT })));
+    for (const r of it.list) wide = Math.max(wide, Math.abs(r.d)); fire = false;
+  }
+  return { events, wide, blast: events.find((e) => e.type === 'blast') ?? null };
+}
+
+test('the first rocket is there a few seconds after Go, and the next one a while after a shot; without one the button does nothing', () => {
+  const it = createRockets(), street = { you: { s: 100, d: 0, speed: 40 }, cars: [], room: () => 5, end: 9000 }; let t = 0;
+  const until = () => { const from = t; while (!it.loaded && t < 200) { it.step(street, false, DT); t += DT; } return t - from; };
+  assert.equal(it.loaded, false); assert.deepEqual(it.step(street, true, DT), [], 'nothing flies yet');
+  const first = until(); assert.ok(first > 3 && first < 9, `the first one after ${first.toFixed(1)} s`); assert.equal(it.load, 1);
+  assert.equal(it.step(street, true, DT)[0].type, 'launch'); assert.equal(it.loaded, false); assert.ok(it.load < .02);
+  const next = until(); assert.ok(next > 8 && next < 30, `the next one after ${next.toFixed(1)} s`);
+  it.reset(); assert.equal(it.loaded, false); assert.equal(it.list.length, 0);
+});
+
+test('nobody has to aim: 8 of 10 rockets hit the car ahead, 15 to 90 m away, in any lane and at any speed', () => {
+  const random = seeded(5), between = (a, b) => a + random() * (b - a); let hits = 0, most = 0; const all = 200;
+  for (let i = 0; i < all; i++) {
+    const you = { s: 500, d: between(-4, 4), speed: between(60, 135) * MPH }, ahead = between(15, 90), pace = Math.max(50 * MPH, you.speed + between(-12, 8)); let lane = between(-4.5, 4.5), to = lane;
+    // (he drives as drivers do: now and then he changes his lane)
+    const { blast } = shoot({ you, cars: [{ key: 'moss', s: you.s + ahead, d: lane, speed: pace }], drives: (c) => { if (random() < DT / 2) to = between(-4.5, 4.5); lane += Math.max(-4 * DT, Math.min(4 * DT, to - lane)); return { ...c, d: lane }; } });
+    if (blast?.key === 'moss') { hits++; most = Math.max(most, blast.at); }
+  }
+  assert.ok(hits >= all * .8, `${hits} of ${all}`); assert.ok(most < 4, `the last one after ${most.toFixed(1)} s`);
+});
+
+test('it takes the nearest car ahead, never the one that fires it, and nobody behind', () => {
+  assert.equal(shoot({ cars: [{ key: 'far', s: 560, d: 0 }, { key: 'near', s: 530, d: 2 }, { key: 'behind', s: 480, d: 0 }] }).blast?.key, 'near');
+  const { events, wide } = shoot({ cars: [{ key: 'behind', s: 480, d: 0 }] });
+  assert.deepEqual(events.map((e) => e.type), ['launch', 'fizz'], 'without a car ahead it goes out in the air'); assert.ok(wide < .5);
+  assert.equal(shoot({ cars: [{ key: 'rolls', s: 540, d: 0, fit: false }] }).blast, null, 'who lies on his roof is no target');
+});
+
+test('who drives beside the player is no target, and a shot at somebody farther ahead does not hit him', () => {
+  for (const d of [-3, 3]) for (const ahead of [-1, 1, 2.5, 4]) {
+    const beside = { key: 'beside', s: 500 + ahead, d }, { blast, events } = shoot({ cars: [beside, { key: 'far', s: 545, d: 0 }] });
+    assert.equal(blast?.key, 'far', `${ahead} m ahead, ${d} m to the side: ${events.map((e) => `${e.type} ${e.key}`).join(', ')}`); assert.ok(blast.at > .3, 'not at the launcher');
+  }
+  assert.equal(shoot({ cars: [{ key: 'bumper', s: 505, d: .4 }] }).blast?.key, 'bumper', 'who is right before the car is hit');
+  assert.equal(shoot({ cars: [{ key: 'lane', s: 520, d: 3 }] }).blast?.key, 'lane', 'and so is who is in the next lane, some cars ahead');
+});
+
+test('it stays over the road, however far to the side the other one is', () => {
+  for (const d of [-9, 9]) { const { wide } = shoot({ cars: [{ key: 'moss', s: 540, d }], half: 6 }); assert.ok(wide <= 5.01, `${wide.toFixed(1)} m from the middle`); }
+});
+
+// --- in the race ---
+const [pack, boundary, street, race] = FILES.map((name, i) => { const b = readFileSync(new URL(`./data/${name}`, import.meta.url)); return i ? JSON.parse(b) : new Uint8Array(b); });
+const data = readPhoneRace({ pack, boundary, street, race }), parked = JSON.parse(readFileSync(new URL('./looks/parked.json', import.meta.url))).rows;
+/** A race with a driver who fires (or not) as soon as he has a rocket and somebody is in front of him. */
+function drive({ seed, fires = true, back = false, seconds = 60, each = () => {} }) {
+  const it = createPhoneRace(data, { seed, parked, hard: 0 }); if (back) it.grid(seed, true); it.start(); const blasts = [];
+  for (let t = 0; t < seconds * HZ && it.phase !== 'done'; t++) {
+    it.step({ ...it.autopilot(), rocket: fires && it.rocket.loaded && Boolean(it.rocket.aim) });
+    for (const e of it.events) if (e.type === 'blast') blasts.push({ ...e, seconds: it.seconds });
+    each(it, t);
+  }
+  return { it, blasts };
+}
+
+test('the car that is hit flies up, rolls, comes down on the road, and drives on 3 to 5 seconds later than without the hit', () => {
+  const lost = [];
+  for (const [seed, back] of [[1, false], [2, true], [3, false], [4, true], [5, false]]) {
+    // (the same race twice: with one rocket, and without)
+    let hit = null, high = 0, rolled = 0, wide = -9, stood = 0; const reaches = [new Map(), new Map()];
+    const watch = (n) => (it) => { const { key } = hit ?? {}; if (!key) return; const r = it.rivals.find((q) => q.key === key), m = Math.floor(r.d.progress.best / 10); if (!reaches[n].has(m)) reaches[n].set(m, it.seconds); };
+    let fired = false; const first = createPhoneRace(data, { seed, parked, hard: 0 }); if (back) first.grid(seed, true); first.start();
+    for (let t = 0; t < 45 * HZ; t++) {
+      const fire = !fired && first.rocket.loaded && Boolean(first.rocket.aim); first.step({ ...first.autopilot(), rocket: fire }); fired ||= fire;
+      for (const e of first.events) if (e.type === 'blast') hit ??= { key: e.key, metre: first.rivals.find((q) => q.key === e.key).d.progress.best, at: first.seconds };
+      if (hit) {
+        const { d } = first.rivals.find((q) => q.key === hit.key), { route } = first.course, near = route.nearest(d.car.x, d.car.z, d.progress.s); watch(0)(first);
+        if (first.seconds < hit.at + 5) { high = Math.max(high, d.car.y - first.ground(d.car.x, d.car.z)); wide = Math.max(wide, Math.abs(near.d) - route.street(near.s).width / 2); if (d.susp.tumble) { rolled = Math.max(rolled, Math.abs(d.susp.tumble.righting ? 0 : d.susp.tumble.angle)); stood = first.seconds - hit.at; } }
+      }
+    }
+    assert.ok(hit, `seed ${seed}: the rocket hit somebody`);
+    assert.ok(high > 1.2 && high < 4, `seed ${seed}: ${high.toFixed(1)} m up`); assert.ok(rolled > Math.PI, `seed ${seed}: it rolled ${rolled.toFixed(1)} rad`); assert.ok(wide < .5, `seed ${seed}: ${wide.toFixed(1)} m past the edge`); assert.ok(stood > 1 && stood < 3.2, `seed ${seed}: on its wheels after ${stood.toFixed(1)} s`);
+    drive({ seed, back, fires: false, seconds: 45, each: watch(1) });
+    const m = Math.floor(hit.metre / 10) + 40, late = reaches[0].get(m) - reaches[1].get(m); assert.ok(late > 0, `seed ${seed}: metre ${m * 10}`); lost.push(late);
+  }
+  const mean = lost.reduce((a, b) => a + b, 0) / lost.length; assert.ok(mean > 3 && mean < 5, `it cost ${lost.map((s) => s.toFixed(1)).join(' ')} s`);
+});
+
+test('in the race most rockets find somebody, on both ways, and the player loses nothing by firing', () => {
+  let shots = 0, hits = 0;
+  for (const [seed, back] of [[1, false], [2, true], [3, false], [6, true]]) {
+    const { it, blasts } = drive({ seed, back, seconds: 200, each: (race) => { shots += race.events.filter((e) => e.type === 'launch').length; for (const r of race.rocket.list) { const { route } = race.course; assert.ok(Math.abs(r.d) <= route.street(r.s).width / 2, 'over the road'); } } });
+    hits += blasts.length; assert.equal(it.phase, 'done'); assert.ok(blasts.every((e) => Number.isFinite(e.x + e.y + e.z)));
+  }
+  assert.ok(shots >= 8, `${shots} shots`); assert.ok(hits >= shots * .7, `${hits} of ${shots}`);
+});
+
+test('a race without a shot is the race as it was: nobody drives another way because of the launcher', () => {
+  const run = (fires) => { const at = []; drive({ seed: 7, fires, seconds: 20, each: (it, t) => { if (t % HZ === 0) at.push(it.car.x, ...it.rivals.map((r) => r.d.car.x)); } }); return at; };
+  assert.deepEqual(run(false), run(false)); assert.notDeepEqual(run(true), run(false));
+  assert.ok(ROCKET.first > RULES.launch, 'nobody is hit in the first metres');
+});

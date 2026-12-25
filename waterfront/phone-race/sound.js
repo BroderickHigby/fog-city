@@ -10,6 +10,7 @@ import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { createImpactVoices } from '../contact-effects/voices.js';
 import { CRASH_CLIPS } from '../contact-effects/crash-sounds.mjs';
 import { KERB_CLIPS } from '../contact-effects/kerb-sounds.mjs';
+import { createRocketSound } from '../race/rockets/sound.mjs';
 import { watchPlayer } from './radio-watch.mjs';
 import { firstSong } from './songs.mjs';
 import { radio, songs } from 'virtual:radio'; // (all songs in one file: songs.mjs; build.mjs makes it. Recorded songs only, each with a Creative Commons license: credits.mjs)
@@ -28,7 +29,7 @@ function another() {
 const songAt = (second) => Math.max(0, songs.filter(({ from }) => second >= from).length - 1);
 
 export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, quiet = false, stored = false, from = another(), note = () => {} } = {}) {
-  let ctx = null, bus = null, motor = null, music = null, voices = null, player = null, car = null, song = songAt(from), engine = null, away = false, begun = false, woke = 0, broken = 0, look = null, stood = 0;
+  let ctx = null, bus = null, motor = null, music = null, voices = null, rockets = null, player = null, car = null, song = songAt(from), engine = null, away = false, begun = false, woke = 0, broken = 0, look = null, stood = 0;
   let on = true, place = from, lost = -1;
   try { on = localStorage.getItem(KEY) !== '0'; } catch { /* storage is optional */ }
   const level = () => (on && !quiet ? LEVEL : 0), play = () => player.play().catch(() => {});
@@ -73,7 +74,7 @@ export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, 
   /** The hits (contact-effects/voices.js). Until a clip is here a made sound stands in for it. */
   function addHits() {
     const out = ctx.createGain(), clips = new Map(); out.gain.value = HITS; out.connect(bus);
-    voices = createImpactVoices(ctx, out, { samples: clips });
+    voices = createImpactVoices(ctx, out, { samples: clips }); rockets = createRocketSound({ ctx, bus: out });
     for (const id of [...CRASH_CLIPS, ...KERB_CLIPS]) fetch(`${base}audio/${id}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(Error(`${r.status} ${id}`)))).then((data) => ctx.decodeAudioData(data)).then((clip) => clips.set(id, clip)).catch(() => { /* the made sound */ });
   }
   /** Wake the phone's sound. The page stands still until it answers. (Before the first tap a browser puts this off, at no cost.) */
@@ -128,6 +129,8 @@ export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, 
       for (const event of events) voices.hit(event, ctx.currentTime);
       voices.scrape(scrape, ctx.currentTime);
     },
+    /** A rocket: 'launch', or 'boom' where it hits. `level`: 0 to 1, how near it is. */
+    rocket(what, level) { if (rockets && on && !away) rockets[what](level); }, // (it says nothing while the sound engine is paused)
     /** Once a drawn frame. (A paused sound engine keeps all it is told and does none of it: src/audio/glide.ts.) */
     frame(racing) {
       look?.(performance.now(), begun && on && !away && !player.paused && player.readyState >= 2); // (2: it has a sound to play)
@@ -146,7 +149,7 @@ export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, 
     close() {
       away = true;
       if (!ctx) return;
-      player.pause(); player.removeAttribute('src'); player.load(); car = voices = null; ctx.close?.().catch(() => {});
+      player.pause(); player.removeAttribute('src'); player.load(); car = voices = rockets = null; ctx.close?.().catch(() => {});
     },
     get state() { return begun ? ctx.state : 'off'; },
     info: () => ({ on, state: ctx?.state ?? 'off', woke: Math.round(woke), song, stood, playing: Boolean(player && !player.paused), at: player?.currentTime ?? 0, engine: car ? { gain: +car.out.gain.value.toFixed(3) } : null, hits: voices?.info() ?? null }),

@@ -24,6 +24,7 @@ import { createPlayerCar, shadowPicture, shrinkPictures, PLAYER_RIG } from './ca
 import { createEffects } from './effects.js';
 import { betweenRails, createCrash } from './crash.mjs';
 import { createCrashView } from './crash-view.js';
+import { createRocketView, launcherParts } from './rocket-view.js';
 import { build as buildRoad } from './looks/road.js';
 import { build as buildFronts } from './looks/fronts.js';
 import { build as buildPalms } from './looks/palms.js';
@@ -158,7 +159,7 @@ async function boot() {
   // The pieces made from street photos. The race street's own road is one of them: the packed street leaves it out.
   const looks = query.get('looks') === '0' ? [] : await Promise.all([buildRoad, buildFronts, buildTrim, buildPalms, buildThings, buildParked, buildTraffic, buildBarriers, buildFinish, buildStreetcar, buildPeople].map((build) => build({ scene, renderer, camera, data, ground: race.ground, places: race.barriers, shadows })));
   if (query.get('even') !== '0') matteStreet(scene);
-  const LIFT = .205, player = await createPlayerCar(view, { lift: LIFT }), effects = createEffects(scene, player.body, race.ground), road = (x, z) => race.ground(x, z) + LIFT;
+  const LIFT = .205, player = await createPlayerCar(view, { lift: LIFT, more: launcherParts }), effects = createEffects(scene, player.body, race.ground), road = (x, z) => race.ground(x, z) + LIFT;
   const looksOf = new Map(), asDrawn = (entry) => { if (!looksOf.has(entry)) looksOf.set(entry, drawn(entry)); return looksOf.get(entry); }, driven = race.entries.map(asDrawn); // (other drivers come with every race, in the same two cars)
   // (nothing loads during a race: every shape of every rival's car is here before it, on the website the full ones behind the title)
   await shrinkPictures(await Promise.all([...new Set(driven.map((entry) => entry.model))].flatMap((id) => [...(ahead ? [] : [rivalNear(id)]), vehicleFamily(id), vehicleFamilyFar(id)])));
@@ -166,6 +167,7 @@ async function boot() {
   // What a hit does to the cars. (The parts that fly off have the color of their car.)
   const paints = new Map(), paintOf = (key) => { const paint = key === 'player' ? null : asDrawn(race.entries.find((it) => `race:${it.id}` === key) ?? race.entries[0]).paint; if (!paints.has(paint)) paints.set(paint, paint ? new T.Color(paint) : player.paint); return paints.get(paint); };
   const crash = createCrash({ ground: road, side: betweenRails(race) }), flying = createCrashView(scene, { coat: player.coat, paintOf, ground: road }), ear = { x: 0, z: 0, fx: 0, fz: -1 };
+  const rockets = createRocketView({ scene, coat: player.coat, body: player.body, ground: road, smoke: effects.trail });
   const sum = (key) => looks.reduce((all, it) => all + (it.info()[key] ?? 0), 0);
   step('cars', { ...streetView.info(), looks: { MB: Math.round(sum('MB') + sum('bytes') / 1e6), draws: sum('draws'), people: sum('people') } });
 
@@ -210,11 +212,11 @@ async function boot() {
   /** What stands on the street is right for the way that is driven now. */
   const turn = () => { for (const it of looks) it.turn?.(race.back); };
   // What a race was like, for the line in the record: how a real thumb drives tells how hard the rivals should be.
-  const blank = () => ({ level: results.level, hits: 0, cars: 0, knocks: 0, rolls: 0, boosts: 0, brakes: 0, slides: 0, helped: 0, touch: 0 });
+  const blank = () => ({ level: results.level, hits: 0, cars: 0, knocks: 0, rolls: 0, boosts: 0, rockets: 0, blasts: 0, brakes: 0, slides: 0, helped: 0, touch: 0 });
   let tale = blank(), rolls = false;
   function begin() {
     const from = performance.now();
-    tale = blank(); turn(); governor?.rest(); rounds++; reset = true; over = idle = 0; controls.clear(); effects.clear(); crash.clear(); board.begin(); sound.start(); hud.begin(); hud.show('race');
+    tale = blank(); turn(); governor?.rest(); rounds++; reset = true; over = idle = 0; controls.clear(); effects.clear(); crash.clear(); rockets.clear(); board.begin(); sound.start(); hud.begin(); hud.show('race');
     trace.step('race', { round: rounds, back: race.back, gas: gas.auto ? 'auto' : 'own', money: purse.money, took: Math.round(performance.now() - from) });
   }
   /** The player is in: the money moves, and the next race is on its way. */
@@ -242,7 +244,7 @@ async function boot() {
   function tick() {
     if (early()) return;
     const c = race.car, own = race.phase === 'race' || race.phase === 'count';
-    input = drives ? race.autopilot() : own ? hands(controls.read(c.speed, DT)) : IDLE;
+    input = drives ? { ...race.autopilot(), rocket: race.rocket.loaded && Boolean(race.rocket.aim) } : own ? hands(controls.read(c.speed, DT)) : IDLE;
     race.step(input);
     if (race.phase === 'race') { if (input.helped) tale.helped += DT; else if (input.brake > .1) tale.brakes += DT; if (race.drifting) tale.slides += DT; if (!drives && controls.hand === 'touch' && Math.abs(input.steer) > .02) tale.touch += DT; }
     // (nobody is there: the car stands, and after a while the game waits too, so that the screen can go off)
@@ -250,11 +252,14 @@ async function boot() {
     sound.step(race.car, race.phase === 'race' ? input : IDLE, race, DT);
     const heard = crash.step(race, ear, DT); sound.hits(heard);
     for (const e of heard.events) if (e.key === 'road') { fx.shake = 1; buzz(.9); } // (the car bangs on the road)
+    rockets.tell(race);
     if (rolls !== Boolean(race.springs.tumble)) { rolls = !rolls; if (rolls) tale.rolls++; }
     for (const e of race.events) {
       if (e.type === 'back') reset = true;
       if (e.type === 'hit') { fx.shake = Math.min(1, e.speed / 14); buzz(.2 + e.speed / 16); tale[e.car ? 'cars' : 'hits']++; }
       if (e.type === 'knock') { fx.shake = Math.max(fx.shake, .75); buzz(.8); tale.knocks++; } // (a rival went for the car)
+      if (e.type === 'launch') { fx.shake = Math.max(fx.shake, .3); buzz(.6); sound.rocket('launch', 1); tale.rockets++; }
+      if (e.type === 'blast') { const near = 1 / (1 + Math.hypot(e.x - c.x, e.z - c.z) / 45); fx.shake = Math.max(fx.shake, 1.1 * near); buzz(near); sound.rocket('boom', near); tale.blasts++; } // (one feels it from afar)
       if (e.type === 'boost') { buzz(.35); tale.boosts++; } if (e.type === 'go') { buzz(.5); purse.enter(); }
       if (e.type === 'finish') ended();
     }
@@ -294,7 +299,7 @@ async function boot() {
     light?.sky.update(dt, camera, clock);
     streetView.setPlace(s); streetView.update(camera, clock, light?.aimShadow(pose)); for (const it of looks) it.update(dt, camera);
     const fresh = crash.take(); if (fresh.dust.length) effects.dust(fresh.dust);
-    effects.update(pose, { drifting: race.drifting, boosting: race.boost.firing && !race.springs.tumble, dt, camera }); flying(dt, crash, fresh);
+    effects.update(pose, { drifting: race.drifting, boosting: race.boost.firing && !race.springs.tumble, dt, camera }); flying(dt, crash, fresh); rockets.frame(race, alpha, dt);
     renderer.info.reset();
     if (warm) renderer.render(scene, camera);
   }
@@ -303,6 +308,7 @@ async function boot() {
     const { pose, springs } = race.pose(alpha), title = race.phase === 'grid', racing = race.phase === 'race';
     show(pose, springs, race.metre, dt, alpha, title);
     brakes.classList.toggle('now', racing && (gas.auto ? Boolean(input.helped) : brakeNow(race.course.route, race.progress.s, race.car.speed)));
+    controls.launcher(racing && race.rocket.loaded, racing && Boolean(race.rocket.aim));
     $('hands').classList.toggle('calls', !gas.auto && !title && race.car.speed < 3 && !controls.held.size); // (nothing moves without Gas)
     if (!title) { const waits = early() && race.count === RULES.count; hud.race(race, pose.speed, racing ? (race.place === 1 ? PURSE.prize : -purse.atStake) : null); hud.count(waits ? 0 : race.count); document.body.classList.toggle('waits', waits); }
     sound.frame(race.phase === 'race' || race.phase === 'done');
@@ -340,7 +346,7 @@ async function boot() {
     if (drives && minutes && Date.now() > until && !leaving) freeHands();
   }
   /** Back to the first picture. */
-  function home() { race.grid(); turn(); reset = true; effects.clear(); crash.clear(); title(); }
+  function home() { race.grid(); turn(); reset = true; effects.clear(); crash.clear(); rockets.clear(); title(); }
   /** A test drive is over, by its clock or because somebody `touched` the screen. (Its last picture stood still on a tablet for a quarter of an hour, and Race did nothing.) */
   function freeHands(touched = false) {
     trace.step('done', { ...numbers(), touched });
@@ -386,7 +392,7 @@ async function boot() {
   const { slow, ...warmed } = await warmUp({ renderer, scene, camera, moved: (part) => { ready = steps.cars + (steps.ready - .01 - steps.cars) * part; bar(); } });
   warm = true;
   for (let i = 0; i < 3; i++) { await new Promise(requestAnimationFrame); draw(1, DT); }
-  if (query.get('perf') === '1') window.__phoneRace = { follow, looks, race, controls, setGas, purse: () => purse, board: () => board, next, renderer, scene, camera, street: streetView, light, trace, hud, sound, player, effects, crash, rivals, view, T, draw, tick, go, hold, lookAt, boom: (speed) => { follow.rig.boom = boom(speed); }, HZ };
+  if (query.get('perf') === '1') window.__phoneRace = { follow, looks, race, controls, setGas, purse: () => purse, board: () => board, next, renderer, scene, camera, street: streetView, light, trace, hud, sound, player, effects, crash, rockets, rivals, view, T, draw, tick, go, hold, lookAt, boom: (speed) => { follow.rig.boom = boom(speed); }, HZ };
   trace.step('warm', { slow }); step('ready', { ...numbers(), ...warmed, woke: sound.info().woke });
   if (failed) return;
   if (query.get('cost') === '1') { // (a test of the picture alone: cost.js)

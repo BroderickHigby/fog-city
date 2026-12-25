@@ -11,18 +11,19 @@ import { seeded } from '../race/rival-driver.mjs';
  * `sees`: ticks until the hands do what the eyes have seen; `shakes`: of the wheel, share of its way; `brake`: seconds from the light on
  * the brake button to the finger on it, least and most; `wheel`: metres before the middle of a corner at which the wheel is turned, first
  * and last; `forgets`: the share of the corners that it comes to on full gas; `boosts`: seconds that a full boost waits for the finger
- * (null: it never boosts); `lateral`: how tight it dares to steer.
+ * (null: it never boosts); `rocket`: seconds from the moment the rocket is there to the finger on it, least and most (without it: it
+ * never fires); `lateral`: how tight it dares to steer.
  */
 export const THUMBS = Object.freeze({
-  new: Object.freeze({ sees: 15, shakes: .28, brake: [.15, .75], wheel: [-30, -4], forgets: .3, boosts: null, lateral: 12 }),
-  average: Object.freeze({ sees: 10, shakes: .15, brake: [.1, .5], wheel: [-24, -8], forgets: .08, boosts: 3, lateral: 13 }),
-  good: Object.freeze({ sees: 7, shakes: .08, brake: [.1, .3], wheel: [-20, -10], forgets: 0, boosts: 1, lateral: 14 }),
-  best: Object.freeze({ sees: 4, shakes: .03, brake: [.12, .2], wheel: [-18, -12], forgets: 0, boosts: .3, lateral: 15 }),
+  new: Object.freeze({ sees: 15, shakes: .28, brake: [.15, .75], wheel: [-30, -4], forgets: .3, boosts: null, rocket: [.6, 4], lateral: 12 }),
+  average: Object.freeze({ sees: 10, shakes: .15, brake: [.1, .5], wheel: [-24, -8], forgets: .08, boosts: 3, rocket: [.4, 2.5], lateral: 13 }),
+  good: Object.freeze({ sees: 7, shakes: .08, brake: [.1, .3], wheel: [-20, -10], forgets: 0, boosts: 1, rocket: [.3, 1.2], lateral: 14 }),
+  best: Object.freeze({ sees: 4, shakes: .03, brake: [.12, .2], wheel: [-18, -12], forgets: 0, boosts: .3, rocket: [.2, .5], lateral: 15 }),
 });
 
-export function createThumb(kind, it, seed = 1) {
+export function createThumb(kind, it, seed = 1, { rockets = true } = {}) {
   const K = typeof kind === 'string' ? THUMBS[kind] : kind, random = seeded((seed * 7919 + 13) >>> 0), between = ([a, b]) => a + random() * (b - a);
-  let pedals = createPedals(), t = 0, lane = 0, seen = [], corner = null, ready = 0;
+  let pedals = createPedals(), t = 0, lane = 0, seen = [], corner = null, ready = 0, red = null, taps = 0; // (red: seconds until the finger is on the rocket's button)
   /** Where it wants to drive: past the cars ahead, and not far from the middle. */
   function choose(near, v) {
     const { route } = it.course, half = route.street(near.s).width / 2 - 1.5;
@@ -47,6 +48,9 @@ export function createThumb(kind, it, seed = 1) {
     }
     const straight = !corner && Math.abs(seen[0]) < .25 && v > 20; ready = K.boosts !== null && straight && it.boost.pips > 0 ? ready + DT : 0;
     if (ready > K.boosts) { held = 'shift'; if (it.boost.firing) ready = 0; }
+    // A rocket: the button is red while somebody is ahead. (No thumb looks for it before a corner; it is a short tap, and the gas stays on.)
+    if (!it.rocket?.loaded || !K.rocket || !rockets) red = null; else if (straight && it.rocket.aim) { red = (red ?? between(K.rocket)) - DT; if (red <= 0) { red = null; taps = 7; } }
+    if (taps > 0) { taps--; if (held === 'gas') held = 'rocket'; }
     const got = stepPedals(pedals, wheel, new Set([held]), car.speed, DT, { corner: (top) => cornerAt(route, s, car, top) }); pedals = got.state;
     it.step(got.input); return got.input;
   }

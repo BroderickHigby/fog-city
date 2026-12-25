@@ -37,7 +37,7 @@ section, #loading, #hands, #steer, #top, #count { visibility: hidden; } #turn { 
 #steer b::before, #steer b::after { content: ''; position: absolute; top: 50%; width: 11px; height: 11px; margin-top: -6px; border: solid #fff; border-width: 0 0 3px 3px; transform: rotate(45deg); left: 14px; opacity: .8; }
 #steer b::after { left: auto; right: 14px; transform: rotate(225deg); }
 #steer i { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 12px #0006; }
-/* One control for the right thumb (controls.js): Gas in the middle, Brake on its left side, Boost on top. This whole side feels the finger. */
+/* One control for the right thumb (controls.js): Gas in the middle, Brake on its left side, Boost on top, and beside it Rocket while one is loaded. This whole side feels the finger. */
 #hands { position: absolute; right: 0; top: 22%; bottom: 0; width: 50%; touch-action: none; }
 #hands svg { position: absolute; right: var(--right); bottom: var(--low); width: calc(var(--gas) * 3.08); height: calc(var(--gas) * 3.08); overflow: visible; }
 #hands :is(circle, path) { fill: #0b141861; stroke: #ffffff8c; stroke-width: 3.5; } #hands .gas circle { fill: #ffffff2b; stroke: #ffffffb3; }
@@ -46,6 +46,8 @@ section, #loading, #hands, #steer, #top, #count { visibility: hidden; } #turn { 
 #hands .held :is(circle, path) { fill: #ffffff80; }
 #hands .brake.now path { fill: #ff5a1fbf; stroke: #fff; }
 #hands .shift { opacity: .6; } #hands .shift.ready { opacity: 1; } #hands .shift.ready :is(circle, path) { fill: url(#hot); stroke: #fff; } #hands .shift.firing :is(circle, path) { stroke: #fff; stroke-width: 9; }
+#hands .rocket { visibility: hidden; opacity: 0; transform: scale(.5); transition: transform .28s cubic-bezier(.3, 1.9, .5, 1), opacity .15s, visibility 0s .28s; } #hands .rocket.there { visibility: inherit; opacity: 1; transform: none; transition-delay: 0s; }
+#hands .rocket.aim > path { fill: #e02d1bd9; stroke: #fff; } #hands .icon { fill: #fff; stroke: none; transform: rotate(32deg); }
 #pips rect { fill: #ffffff4d; } #pips .on { fill: #fff; }
 #hands.calls .gas circle { animation: calls .9s ease-in-out infinite alternate; } @keyframes calls { to { fill: #ffffff9e; stroke: #fff; } }
 /* Automatic gas: Boost has the middle. */

@@ -146,6 +146,11 @@ export function createEffects(scene, body, ground) {
       for (const { x, y, z, vx, vz, r } of list) push(smoke, { kind: 'smoke', owner: 'crash', x, z, floor: road(x, z), y, vx, vz, vy: .5 + r, rot: r * 6.28, spin: r - .5, up: .1 + .3 * r, lift: .3 + .5 * r, age: 0, life: .9 + 1.1 * r, s0: .35 + .3 * r, s1: 1.5 + 1.3 * r, tau: .28,
         a0: .42, hole: .6 + .4 * r, shape: Math.floor(r * 3.99), flip: r > .5, aspect: .9 + .5 * r, dirx: 0, dirz: 0 });
     },
+    /** The smoke behind a rocket (rocket-view.js): [{ x, z, y, r }], y over the road, r: a number of its own from 0 to 1. It is thin, so that one sees the road. */
+    trail(list) {
+      for (const { x, y, z, r } of list) smoke.list.push({ kind: 'smoke', owner: 'rocket', x: x + (r - .5) * .2, z: z + (r * 7 % 1 - .5) * .2, floor: road(x, z), y: y + (r * 3 % 1 - .5) * .15, vx: 0, vz: 0, vy: .3 + .4 * r, rot: r * 6.28, spin: r - .5, up: .25, lift: 0, age: 0, life: .6 + .5 * r, s0: .34 + .15 * r, s1: 1.2 + .8 * r, tau: .35,
+        a0: .85, hole: 1, shape: Math.floor(r * 3.99), flip: r > .5, aspect: .9 + .3 * r, dirx: 0, dirz: 0 });
+    },
     /** A new race: a clean road. */
     clear() { smoke.list.length = 0; stopTyres(smoke, 'player'); skids.last.clear(); marks.mesh.count = 0; next = 0; power = 0; },
   };

@@ -51,8 +51,8 @@ export function contactShadow(width, length) {
   return Object.assign(new T.Mesh(new T.PlaneGeometry(width / .6, length / .83).rotateX(-Math.PI / 2), material), { name: 'phone-car-shadow', renderOrder: 5 });
 }
 
-/** The player's car, with its driver at the wheel. */
-export async function createPlayerCar({ scene, renderer }, { url = playerUrl, driver = driverUrl, lift = .225, paint = null } = {}) {
+/** The player's car, with its driver at the wheel. `more(paint)`: other parts of its body, as oneShape takes them, in the car's own space. */
+export async function createPlayerCar({ scene, renderer }, { url = playerUrl, driver = driverUrl, lift = .225, paint = null, more = null } = {}) {
   const loader = createGltfLoader(renderer), { scene: model } = await loader.loadAsync(url), chassis = new T.Group(), body = new T.Group();
   chassis.name = 'player-car'; chassis.add(body); body.add(model); scene.add(chassis);
   if (driver) body.add((await loader.loadAsync(driver)).scene);
@@ -76,8 +76,9 @@ export async function createPlayerCar({ scene, renderer }, { url = playerUrl, dr
   };
   for (const name of ['body', 'steering_wheel']) {
     const node = model.getObjectByName(name), parts = node ? within(node).filter((it) => plain(it.mesh)) : [];
+    if (name === 'body' && more) parts.push(...more(paint ? new T.Color(paint) : node.children.find((o) => o.material?.name === 'paint').material.color));
     if (parts.length < 2) continue;
-    for (const { mesh, material } of parts) { if (/^light_stop/.test(material.name)) brakes = glowOf({ color: material.color, emissive: material.emissive, emissiveIntensity: 2.4 }); mesh.removeFromParent(); }
+    for (const { mesh, material } of parts) { if (/^light_stop/.test(material.name)) brakes = glowOf({ color: material.color, emissive: material.emissive, emissiveIntensity: 2.4 }); mesh?.removeFromParent(); }
     const mesh = roomForDents(drawn(oneShape(parts), coat, 1, node)); if (name === 'body') bent.push(mesh);
   }
   for (const o of [...model.getObjectByName('body').children]) if (o.isMesh && /^(paint|plate)$/.test(o.material.name)) {
