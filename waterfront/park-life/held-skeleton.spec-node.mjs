@@ -3,6 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import { heldSkeleton } from './held-skeleton.mjs';
+import { castGroup } from './activities.mjs';
+import { Figures } from './figures.js';
+import { lookLike } from './near-bodies.js';
+import { solvePose } from './rig.mjs';
 import { BEHIND_M, behind, bodyReach, NEAR_FAR_M, NEAR_M } from './index.js';
 
 function body() {
@@ -49,9 +53,23 @@ test('real bodies reach less far at the wheel, and the reach never jumps', () =>
   assert.equal(reach, NEAR_FAR_M);
 });
 
-test('sidewalk groups far behind the camera wait; those beside it and park groups do not', () => {
-  const view = { x: 0, z: 0, dx: 0, dz: -1 }, act = (x, z) => ({ act: true, x, z });
-  assert.equal(behind(act(5, BEHIND_M + 1), view), true);
-  for (const g of [act(5, BEHIND_M - 1), act(150, 0), act(0, -160), { x: 5, z: 300 }]) assert.equal(behind(g, view), false);
+test('sidewalk groups out of the picture wait; those in it, close ones and park groups do not', () => {
+  const view = { x: 0, z: 0, dx: 0, dz: -1 }, act = (x, z) => ({ act: true, radius: 2, x, z });
+  for (const g of [act(5, BEHIND_M + 1), act(150, 0), act(-60, 10)]) assert.equal(behind(g, view), true);
+  // (44 degrees to each side is the edge of the picture; 55 still counts as in it)
+  for (const deg of [0, 30, 44, 55]) for (const m of [45, 100, 160]) assert.equal(behind(act(Math.sin(deg * Math.PI / 180) * m, -Math.cos(deg * Math.PI / 180) * m), view), false, `${deg} degrees at ${m} m`);
+  for (const g of [act(5, BEHIND_M - 1), { x: 5, z: 300 }]) assert.equal(behind(g, view), false);
   assert.equal(behind(act(5, 300), null), false, 'a camera that looks down sees all around');
+});
+
+test('a far person drawn again from the kept parts is the same as a person drawn new', () => {
+  const figures = new Figures(8);
+  const person = castGroup({ id: 1, seed: 7, activity: 'hula-hoops', radius: 2 })[0], look = lookLike(person), j = solvePose(person.d, {});
+  const parts = () => Object.entries(figures.m).filter(([, e]) => e.n).map(([k, e]) => [k, e.n, [...e.mesh.instanceMatrix.array.slice(0, e.n * 16)], [...e.mesh.instanceColor.array.slice(0, e.n * 3)]]);
+  figures.begin(); figures.marks(); figures.person([4, 1, -9], 0.8, j, person.d, look);
+  const fresh = parts(); let tape = figures.tape();
+  figures.begin(); figures.replay(tape); assert.deepEqual(parts(), fresh); assert.ok(fresh.length > 4);
+  // the same memory for another pose: the older parts are gone
+  figures.begin(); figures.marks(); figures.person([40, 1, -9], 0.1, j, person.d, look); const moved = parts(); tape = figures.tape(tape);
+  figures.begin(); figures.replay(tape); assert.deepEqual(parts(), moved);
 });
