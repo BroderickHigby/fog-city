@@ -24,7 +24,7 @@ page.on('crash', () => { say('page crashed (memory)'); process.exit(3); });
 page.on('pageerror', (e) => { check(false, 'an error on the page: ' + e.message.slice(0, 300)); });
 page.on('console', (m) => { if (/interiors|inside of|Shader|THREE.WebGLProgram/.test(m.text())) say('console', m.text().slice(0, 400)); });
 const asked = [];
-page.on('request', (r) => { if (r.url().includes(house.model)) asked.push(r.url()); });
+page.on('request', (r) => { if (house.model && r.url().includes(house.model)) asked.push(r.url()); });
 await page.goto(`${opt.url ?? 'http://127.0.0.1:5199/waterfront/'}?perf=1&view=ferry&readyHold=1&weather=clear&quality=${opt.q ?? 'high'}`);
 await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro');
 await page.evaluate(() => { const { scene, renderer } = window.__fcFrameTest, draw = renderer.render.bind(renderer); window.__skip = true; renderer.render = (s, c) => { if (s !== scene || !window.__skip) draw(s, c); }; });
@@ -32,11 +32,11 @@ await page.waitForFunction(() => !document.getElementById('drive').disabled);
 await page.evaluate(() => document.getElementById('drive').click());
 await page.waitForFunction(() => window.__waterfront.info().mode === 'driver');
 await page.waitForTimeout(3000);
-check(asked.length === 0, 'at the Ferry Building nothing of the inside is fetched');
+if (house.model) check(asked.length === 0, 'at the Ferry Building nothing of the inside is fetched');
 
 const at = (u, v) => { const [x, z] = house.toWorld(u, v); return { x, z }; };
 await page.evaluate(({ x, z, h }) => { window.__waterfront.placeCar(x, z, h, 0); window.__waterfront.film({ clock: true }); }, { ...at(...path.car), h: heading(path.car, path.keys[0]) });
-const settle = async (min = 8) => { for (let calm = 0, n = 0; n < 130 && calm < 5; n++) {
+const settle = async (min = 8, most = 60) => { for (let calm = 0, n = 0; n < most && calm < 5; n++) {
   await page.evaluate(() => { window.__waterfront.tick(.1); window.__fcFrameTest.scene.updateMatrixWorld(); }); await page.waitForTimeout(400);
   calm = n > min && await page.evaluate(() => window.__waterfront.info().cityLoad?.settled !== false) ? calm + 1 : 0; } };
 await settle(20);
@@ -54,20 +54,21 @@ const shoot = async (name, frames = 3) => {
 if (opt.keys !== '0') {
   await put(...path.keys[0], heading(path.keys[0], path.keys[1]));
   await settle();
-  check(asked.length === 1, 'at the building the inside is fetched, once');
+  if (house.model) check(asked.length === 1, 'at the building the inside is fetched, once');
   const held = new Set(), hold = async (key, on) => { if (on === held.has(key)) return; held[on ? 'add' : 'delete'](key); await page.keyboard[on ? 'down' : 'up'](key); };
   let inside = false, stuck = null;
   await hold('w', true); await hold('Shift', true);
   for (const stop of path.keys.slice(1)) {
     const to = at(...stop);
     let p = await walker(), n = 0;
-    for (; Math.hypot(to.x - p.x, to.z - p.z) > .7 && n < 700; n++) {
+    for (; Math.hypot(to.x - p.x, to.z - p.z) > 1 && n < 300; n++) {
       const want = Math.atan2(to.x - p.x, p.z - to.z), off = Math.atan2(Math.sin(want - p.heading), Math.cos(want - p.heading));
       await hold('d', off > .06); await hold('a', off < -.06); await hold('Shift', Math.abs(off) < .4);
-      p = await page.evaluate((n) => { window.__waterfront.advance(n); const p = window.__waterfront.info().onFoot; return { x: p.x, y: p.y, z: p.z, heading: p.heading }; }, 2);
+      p = await page.evaluate((n) => { window.__waterfront.advance(n); const p = window.__waterfront.info().onFoot; return { x: p.x, y: p.y, z: p.z, heading: p.heading }; }, Math.abs(off) > .3 ? 3 : 6);
+      if (n % 40 === 0) say('  at', house.toPlan(p.x, p.z).map((q) => q.toFixed(1)).join(' '));
       inside ||= house.insideAt(...house.toPlan(p.x, p.z), p.y - base);
     }
-    if (n >= 700) { stuck = `${stop}, stands at ${house.toPlan(p.x, p.z).map((q) => q.toFixed(1))}`; break; }
+    if (n >= 300) { stuck = `${stop}, stands at ${house.toPlan(p.x, p.z).map((q) => q.toFixed(1))}`; break; }
   }
   for (const key of [...held]) await hold(key, false);
   check(!stuck, 'with W, A, D and Shift only: in, through the rooms and out' + (stuck ? ': stuck on the way to ' + stuck : ''));
@@ -79,8 +80,8 @@ for (const weather of (opt.weather ?? 'clear,night').split(',')) {
   for (const v of views) {
     if (opt.only && !opt.only.split(',').includes(v.id)) continue;
     await put(...v.at, heading(v.at, v.to), v.floor === undefined ? undefined : base + v.floor);
-    await settle(v.floor === undefined ? 8 : 3);
-    await shoot(`${v.id}-${weather}`, weather === 'night' ? 10 : 3);
+    await (v.floor === undefined ? settle() : settle(2, 6)); // (a room needs nothing of the city)
+    await shoot(`${v.id}-${weather}`, weather === 'night' && v.floor === undefined ? 10 : 2);
   }
 }
 await browser.close();

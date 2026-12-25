@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import plan from './plan.json' with { type: 'json' };
 
-const BY_DAY = .92, BY_NIGHT = .66, LAMPS = 1.25;
+const BY_DAY = 1.04, BY_NIGHT = .66, LAMPS = 1.25;
 
 /** Two bronze and glass leaves, hinged at the sides of the street door. */
 function doorLeaves() {

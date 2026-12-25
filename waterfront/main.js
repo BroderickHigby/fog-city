@@ -911,7 +911,7 @@ async function start() {
     pierFiveNorthFootWorld, davisEastFootWorld, pierWingFootWorld, pierEntryFootWorld,
     pierNineSouthFootWorld, pierNineNorthFootWorld, pierFifteenFootWorld,
     gateFootWorld, northWingFootWorld, pier17FootWorld, gableFootWorld,
-    pier19FootWorld, pier19ArchFootWorld, ...HOUSES.map((house) => house.footWorld), sutroWorld,
+    pier19FootWorld, pier19ArchFootWorld, sutroWorld, ...HOUSES.map((house) => house.footWorld),
   ];
   const footWorld = walkingWorld(world, footSites);
   let eyeLevel = false;
@@ -1053,7 +1053,7 @@ async function start() {
     return out;
   }
   function footSupportHeight(x,z,feetY) {
-    const bathsDeck=sutroFloor(x,z) ?? cliffFloor(x,z) ?? interiors.floor(x,z,feetY);
+    const bathsDeck=sutroFloor(x,z) ?? interiors.floor(x,z,feetY) ?? cliffFloor(x,z);
     if (bathsDeck!=null) return bathsDeck;
     const diningFloor=restaurantFloor(x,z);
     if (diningFloor!==null && Math.abs(feetY-diningFloor)<1.5) return diningFloor;

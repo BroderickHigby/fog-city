@@ -78,7 +78,7 @@ export function walkInEvals(test, house, { cars, feet, roads }) {
     for (const d of house.doors) {
       const heights = [plan.floor, ...(d.steps ?? []).map(([, h]) => h)];
       const [x, z] = house.outside(d, (d.steps?.at(-1)?.[0] ?? .3) + .3);
-      heights.push(meshGroundHeight(cars, x, z) - base);
+      heights.push((feet.walkableGround?.(x, z, base) ?? meshGroundHeight(cars, x, z)) - base);
       for (let k = 1; k < heights.length; k++) assert.ok(Math.abs(heights[k] - heights[k - 1]) < ROOF_STEP_M, `${heights}`);
     }
   });
@@ -114,6 +114,7 @@ export function walkInEvals(test, house, { cars, feet, roads }) {
   });
 
   test(`${id}: the inside model is there, listed, small, and holds what the door needs`, () => {
+    if (!house.model) return; // (made in code)
     const path = 'public/' + house.model;
     assert.ok(existsSync(file(path)), path);
     assert.ok(statSync(file(path)).size <= house.budget.bytes, `${statSync(file(path)).size} bytes`);

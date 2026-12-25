@@ -32,10 +32,11 @@ export function houseLight(day, night) {
  * `look` has the building's own part: `load()` when the inside is made in code (a promise of its root; else
  * house.model is fetched), `open(model)` once, when the landmark is in the scene
  * (returns the door leaves: [{ door, node, turn }]), `build(root, { low, model })` once the inside is there
- * (returns { group, update({ eye, night }) }). `house.hide` names meshes or materials of the outside model that
+ * (returns { group, hidden, update({ eye, night, within }) }; `hidden`: parts of the outside to take away; `within`: the camera itself is in a room). `find(scene)` and
+ * `stand(group)` are for an outside that is not one of the city's landmarks. `house.hide` names meshes or materials of the outside model that
  * stand in the way once the inside is there.
  */
-export function createInside(scene, house, look, { low = false, load = null } = {}) {
+export function createInside(scene, house, look, { low = false, load = null, base } = {}) {
   const read = load ?? look.load ?? (() => createGltfLoader().loadAsync(CITY_ASSET_ROOT + house.model).then((g) => g.scene));
   let leaves = [], model = null, asked = false, inside = null;
   const hidden = []; // (of the outside, while the inside is drawn)
@@ -46,21 +47,25 @@ export function createInside(scene, house, look, { low = false, load = null } = 
       const far = Math.max(Math.abs(eye.x - house.at.x), Math.abs(eye.z - house.at.z)) - house.reach;
       if (inside && inside.group.visible !== far < SHOW_M) { inside.group.visible = far < SHOW_M; for (const o of hidden) o.visible = !inside.group.visible; }
       if (far > FETCH_M) return;
-      if (!model) { model = findLandmark(scene, house.landmark); if (!model) return; leaves = look.open(model) ?? []; }
+      if (!model) { model = look.find ? look.find(scene) : findLandmark(scene, house.landmark); if (!model) return; leaves = look.open(model) ?? []; }
       if (!asked) {
         asked = true;
         read().then((root) => {
-          root.updateMatrixWorld(true);
+          root.updateMatrixWorld?.(true);
           const made = look.build(root, { low, model });
-          for (const part of ['position', 'rotation', 'scale']) made.group[part].copy(model[part]);
+          if (look.stand) look.stand(made.group); else for (const part of ['position', 'rotation', 'scale']) made.group[part].copy(model[part]);
           made.group.updateMatrixWorld(true);
           const hide = new Set(house.hide);
           model.traverse((o) => { if (o.isMesh && (hide.has(o.name) || hide.has(o.material.name))) { o.visible = false; hidden.push(o); } });
+          for (const o of made.hidden ?? []) { o.visible = false; hidden.push(o); }
           scene.add(made.group);
           inside = made;
         }).catch((error) => console.warn(`[waterfront] the inside of ${house.id}`, error));
       }
-      if (inside?.group.visible) inside.update({ eye: house.toPlan(eye.x, eye.z), night: fcUniforms.fcNight.value });
+      if (inside?.group.visible) {
+        const [u, v] = house.toPlan(eye.x, eye.z);
+        inside.update({ eye: [u, v], night: fcUniforms.fcNight.value, within: base !== undefined && house.insideAt(u, v, eye.y - base - 1) });
+      }
     },
     get ready() { return inside !== null; },
   };

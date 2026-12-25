@@ -712,11 +712,12 @@ def draped(x0, z0, x1, z1, mat, lift=0.06, step=2.4, floor=None):
 
 
 def build_grounds():
+    # the park draws its lawn 9.5 cm above the ground, so paving in front of the house lies above that
     # forecourt along the Concourse front and the entrance court, on the terrain
-    draped(NE - 2.0, FRONT - 9.0, CAFE_X, FRONT - 0.2, PAVING, floor=FLOOR - 0.5)
-    draped(RECESS[0], FRONT, RECESS[1], FRONT + RECESS[2], PAVING, lift=0.03, floor=FLOOR)
+    draped(NE - 2.0, FRONT - 9.0, CAFE_X, FRONT - 0.2, PAVING, lift=0.11, floor=FLOOR - 0.5)
+    draped(RECESS[0], FRONT, RECESS[1], FRONT + RECESS[2], PAVING, lift=0.11, floor=FLOOR)
     e0, e1, edep = ENTRY
-    draped(e0, FRONT + RECESS[2], e1, FRONT + edep, PAVING, lift=0.03, floor=FLOOR)
+    draped(e0, FRONT + RECESS[2], e1, FRONT + edep, PAVING, lift=0.11, floor=FLOOR)
     # cafe terrace under the canopy
     draped(CAFE_X, FRONT - 6.0, SW + 6.0, -5.2, PAVING, floor=FLOOR - 0.3)
     # Goldsworthy's split stones in the entrance court: long low blocks seated on the paving

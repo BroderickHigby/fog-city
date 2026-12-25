@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { injectUniforms } from '../../src/render/materials.ts';
-import { painted } from './craft.js';
+import { painted, workshop } from './craft.js';
 import { casing, rooms } from './sash-paint.js';
 
 // The room is behind the muntins, never lit by direct sunlight. Use the
@@ -123,16 +123,29 @@ export function entryDoors(house,kit) {
       c.restore();
     }
   });
-  const panel=new T.PlaneGeometry(7.24,3.37);
   const paint=new T.MeshStandardMaterial({map,roughness:.32,emissive:0xffd5b6,emissiveMap:map,emissiveIntensity:.15});
+  // The two middle leaves are a part of their own: they go when the real
+  // ones are there to open (../cliff-inside). Fractions of the front.
+  const closed=new T.Group(), leaves=workshop(closed), sill=.28;
+  closed.name='Cliff House closed doors';
+  house.add(closed);
+  function piece(root,s,u0,u1,v0,v1) {
+    const w=7.24*(u1-u0),h=3.37*(v1-v0),geo=new T.PlaneGeometry(w,h),{uv}=geo.attributes;
+    for(let i=0;i<uv.count;i++) uv.setXY(i,u0+uv.getX(i)*(u1-u0),v0+uv.getY(i)*(v1-v0));
+    const face=new T.Mesh(geo,paint);
+    face.position.set(s*14.04,3.37*(v0+v1)/2,-s*7.24*((u0+u1)/2-.5));face.rotation.y=s*Math.PI/2;
+    root.add(face);
+  }
   for(const s of [-1,1]){
-    const face=new T.Mesh(panel,paint);
-    face.position.set(s*14.04,1.685,0);face.rotation.y=s*Math.PI/2;
-    house.add(face);
-    for(let i=-3;i<=3;i++) kit.box(0x754126,s*14.06,1.68,1.208*i,.093,3.36,.085);
+    piece(house,s,0,1/3,0,1);piece(house,s,2/3,1,0,1);piece(house,s,1/3,2/3,1-sill+.06,1);
+    piece(closed,s,1/3,2/3,0,1-sill+.06);
+    for(let i=-3;i<=3;i++) if(i) kit.box(0x754126,s*14.06,1.68,1.208*i,.093,3.36,.085);
+    kit.box(0x754126,s*14.06,3,0,.093,.74,.085);
+    leaves.box(0x754126,s*14.06,1.31,0,.093,2.62,.085);
     for(const k of [-1,1]) {
-      kit.rod(0xb99455,s*14.19,1.22,k*.133,.03,.45);
-      for(const y of [1.03,1.41])kit.box(0x966739,s*14.11,y,k*.133,.18,.05,.05);
+      leaves.rod(0xb99455,s*14.19,1.22,k*.133,.03,.45);
+      for(const y of [1.03,1.41])leaves.box(0x966739,s*14.11,y,k*.133,.18,.05,.05);
     }
   }
+  leaves.finish();
 }

@@ -635,10 +635,12 @@ def build_stairs():
         a, y = u0 + tr * k, LOW + rise * k
         for i in range(2):
             va, vb = v0 + (v1 - v0) * i / 2, v0 + (v1 - v0) * (i + 1) / 2
-            using(tint=(.80, .80, .80), kind="stair")
+            using(tint=(.68, .68, .68), kind="stair")
             kit.poly([(a, y, va), (a, y, vb), (a, y + rise, vb), (a, y + rise, va)], STONE, face=(-1, 0, 0))
-            using(tint=(1, 1, 1), kind="stair")
-            kit.poly([(a, y + rise, va), (a + tr, y + rise, va), (a + tr, y + rise, vb), (a, y + rise, vb)], STONE, face=(0, 1, 0))
+            # a dark strip along the front of each step, so the flight reads from below and from the top
+            for b, c, t in ((a, a + .06, .42), (a + .06, a + tr, 1)):
+                using(tint=(t, t, t), kind="stair")
+                kit.poly([(b, y + rise, va), (c, y + rise, va), (c, y + rise, vb), (b, y + rise, vb)], STONE, face=(0, 1, 0))
     # the sides (walls to the floor), with a stone cheek and a glass rail
     for v, n in ((v0, -1), (v1, 1)):
         o = v + n * .3
