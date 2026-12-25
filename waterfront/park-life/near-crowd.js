@@ -154,9 +154,9 @@ const living = new Set();
  * object with the simplest people) that one is shown beyond the radius, and always on a phone. main.js calls
  * stepCrowds(). Returns null where the simplest people do it alone.
  */
-export function livingCrowd(parent, figures, people, { centre, radius = 130, far = null, on = bodiesHere(), bodies = null, drawn = null, shade }) {
+export function livingCrowd(parent, figures, people, { centre, radius = 130, far = null, on = bodiesHere(), bodies = null, drawn = null, shade, max }) {
   if (far && !on) { figures.group.visible = false; return null; }
-  const crowd = createNearCrowd(parent, figures, { on, bodies, after: drawn, shade });
+  const crowd = createNearCrowd(parent, figures, { on, bodies, after: drawn, shade, max });
   if (far) figures.group.visible = false; else crowd.draw(people(0), null, 0);
   if (!on) return crowd;
   crowd.centre = centre;
