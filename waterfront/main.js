@@ -3083,7 +3083,7 @@ async function start() {
     // (a stop the guided driver makes for traffic is given a stop sign's time, taximeter.mjs creditTrafficStop)
     if (!riding && mode === 'tour') fare = creditTrafficStop(fare, waitingFor, car.speed);
     if (!riding) fare = updateFare(
-      scoreRide(fare, before, advanced),
+      scoreRide(fare, before, advanced, bumps?.tipped(contacts)), // (a bump into a car costs the tip, not the fare)
       car,
       DT,
       // (nor behind the city map, which covers the road)

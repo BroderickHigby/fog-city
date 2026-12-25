@@ -91,6 +91,26 @@ test("it counts the cars that the player hits with a passenger aboard, and the f
   expect(errors).toEqual([]);
 });
 
+test("a bump takes only the tip; the box stays a moment for the tip that was paid, and goes at once when nothing is paid", async ({ page }) => {
+  const errors = await open(page);
+  /** Does the tip answer for these, so that the fare stays? */
+  const tipped = (...keys: string[]) => page.evaluate((keys) => (window as any).__fogBumps.tipped(keys.map((key) => ({ key }))) as boolean, keys);
+  expect(await tipped("traffic-1"), "nobody aboard").toBe(false);
+  await ride(page, "r.aboard('tourist:1'); r.hit(3)");
+  expect([await tipped("traffic-1"), await tipped("cone-1", "kerb-4"), await tipped("cone-1"), await tipped()], "a car, a cone and a car, a cone, a wall").toEqual([true, true, false, false]);
+
+  await ride(page, "r.game.fare = { ...r.game.fare, phase: 'complete' }; r.go(30)");
+  expect(await seen(page), "paid").toMatchObject({ text: "3 Tip $4" });
+  await ride(page, "r.go(90)");
+  expect(await seen(page), "two seconds later").toBeNull();
+
+  await ride(page, "r.aboard('tourist:2'); r.hit(3); r.game.fare = { ...r.game.fare, phase: 'complete', depleted: true }; r.go(1)");
+  expect(await seen(page), "the fare has run out: they leave and pay nothing").toBeNull();
+  await ride(page, "r.aboard('tourist:3'); r.hit(1); r.aboard(null)");
+  expect(await seen(page), "let out on the way").toBeNull();
+  expect(errors).toEqual([]);
+});
+
 test("the passenger shouts at a bump, in one voice for the whole ride; while somebody else speaks a short sound is heard instead", async ({ page }) => {
   const errors = await open(page);
   /** What was heard since the last look, and which lines were fetched for it. */

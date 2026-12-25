@@ -9,7 +9,7 @@
 import { createVoices } from '../loop-sounds/voices.js';
 import { moodFor } from '../sticky/fare-run.mjs';
 import { riderOf } from '../voices/riders.mjs';
-import { BUMPS, changeOf, countBumps, createCount, dealText, dollars, faceOf, isWild, signed, tipOf } from './rules.mjs';
+import { BUMPS, changeOf, countBumps, createCount, dealText, dollars, faceOf, isCar, isWild, signed, tipOf } from './rules.mjs';
 import { BUMP_SVG, FACE_COLORS, faceSvg } from './faces.mjs';
 import { shoutFor, shoutsOf } from './lines.mjs';
 import { answerFor } from './sounds.mjs';
@@ -118,6 +118,8 @@ export function attachBumps(ctx) {
   const api = {
     /** The tip of this trip, in cents: null when the player did not drive this passenger. */
     tip: (trip) => { const r = [ride, last].find((x) => x?.trip === trip); return r ? tipOf(wildOf(r), r.count.n) : null; },
+    /** Does the tip answer for what the player's car touched in this tick? Then the fare stays (taximeter.mjs scoreRide). */
+    tipped: (contacts) => Boolean(ride) && contacts.some((k) => isCar(k.key)),
     /** The bumps of this trip, or null. */
     count: (trip) => [ride, last].find((x) => x?.trip === trip)?.count.n ?? null,
     info: () => ({ on: Boolean(ride), trip: ride?.trip ?? null, wild: ride?.wild ?? null, bumps: ride?.count.n ?? null, tip: ride ? tipOf(wildOf(ride), ride.count.n) : null, face: shown.face ?? null, shown: !root.hidden, writes }),
@@ -126,7 +128,8 @@ export function attachBumps(ctx) {
   api.step = (contacts, car, tick) => {
     const g = ctx.get(), trip = g.fare?.phase === 'drop' ? g.fare.tripId ?? null : null;
     if (trip === null || g.mode !== 'driver' || g.walking) {
-      if (ride && trip !== ride.trip) { last = ride; ride = null; gone = tick; }
+      // (nothing is paid when they leave early or the fare has run out: then the box goes at once)
+      if (ride && trip !== ride.trip) { const paid = g.fare?.phase === 'complete' && !g.fare.depleted; last = ride; ride = null; gone = paid ? tick : -Infinity; }
       if (!ride ? tick - gone > METER.stay * 60 : true) hide();
       return;
     }
