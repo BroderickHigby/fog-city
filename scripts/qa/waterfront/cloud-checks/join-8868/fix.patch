@@ -1,0 +1,921 @@
+diff --git a/docs/design.md b/docs/design.md
+index 3ae559a8b..d99f223ba 100644
+--- a/docs/design.md
++++ b/docs/design.md
+@@ -1388,3 +1388,21 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop;
+   clip's own stride by 42 percent, so the feet are faster over the ground without whirling. Each foot takes the height of
+   its own ground (a step, a curb, a slope); the body goes along the mean of the ground under a stride. He is drawn between
+   two ticks of the sim, as the car is: before, a screen that is not at exactly 60 Hz showed the same place twice, a stutter.
++- 2026-12-24: **Hill runs on a skateboard in the shipped game** (user: "add in like a skateboard or something like that,
++  and then some physics to if you fall"). One run down Hyde Street or Taylor Street with no brakes: points for air, close
++  passes of cars and speed. A fall is a physics fall of the player's own body on the real street; it costs points, shows no
++  injury, and the rider gets up and rides on. Nobody on foot is touched, and a close pass of a person pays nothing. It is a
++  mission of the shared mission start. Code: `waterfront/skateboard/`; `?skate=off` turns it off.
++- 2026-12-24: **Out of the car while it moves** (user: "I should be able to get out of the car ... in the middle of the car
++  moving"). F works at any speed outside a race: a step out below 10 mph, above it a dive and a tumble with the speed of
++  the car, then up again. The empty car rolls on by its own physics and is parked at rest. Slapstick: no injury, and
++  nobody on foot is touched. Code: `waterfront/bail/`.
++- 2026-12-24 · **People can be knocked over in the website game** (owner: "can you make it so I can actually knock people
++  over?", "people should be able to jump out of the way", "I can't run past this passenger", "I should be able to hit
++  the people"). Nobody on foot is solid for the player any more, in the car or on foot. From a slow car and from the
++  player on foot they step aside and go back; from a fast car (over 8 m/s) they leap clear with their whole body; a car
++  over 3 m/s that reaches them throws them a few metres, they roll, get up, shake a fist or laugh and go on. Slapstick
++  only: no blood, no injury, nobody stays down. Cyclists fall off and get back on. Children and animals are never
++  touched: they step clear, as before. This replaces "contact is a gentle push" for `waterfront/` only; the sim in
++  `src/sim/` and the phone race keep their rules. Code: `waterfront/promenade/tumble.mjs`; `?tumble=0` turns the leaps
++  and falls off.
+diff --git a/waterfront/any-car/index.js b/waterfront/any-car/index.js
+index 5fa86116a..0ee27bf8d 100644
+--- a/waterfront/any-car/index.js
++++ b/waterfront/any-car/index.js
+@@ -146,7 +146,11 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
+           if (light.role === 'tail' && light.lens) light.lens.uCore.value = brake;
+         }
+       }
+-      placeVehicle(chassis, body, c, susp, vehicleSurface);
++      const springs = placeVehicle(chassis, body, c, susp, vehicleSurface);
++      const over = lean.step(c, dt, c.grounded === false || Boolean(susp?.tumble));
++      if (!susp?.tumble) { body.rotation.z += over.roll; body.rotation.x += over.pitch; }
++      body.updateMatrix();
++      wheels.update(c, springs, body.matrix.elements, dt);
+       if (shade) {
+         const up = thrownHeight(susp);
+         shade.visible = c.grounded !== false;
+diff --git a/waterfront/car-free.mjs b/waterfront/car-free.mjs
+index 64d75c882..d3a3c0c15 100644
+--- a/waterfront/car-free.mjs
++++ b/waterfront/car-free.mjs
+@@ -1,18 +1,17 @@
+-// The streets of Golden Gate Park that are closed to cars (owner, 2026-12-24: "there usually aren't cars on this part of
+-// JFK Boulevard"): no traffic drives there and no car is parked there. The player may. Cars still cross at the open streets.
+-// Source: San Francisco ordinance 74-22, https://sfbos.org/sites/default/files/o0074-22.pdf
+-/** Ids of street edges (public/tiles/sf/roads.json). */
+-export const CAR_FREE_EDGES = Object.freeze([
+-  // John F Kennedy Dr, Kezar Dr to Transverse Dr
+-  'c7531000', 'c7532000', 'c7533000', 'c7534000', 'c7535000', 'c7536000', 'c7537000', 'c7538000', 'c7539000', 'c7540000',
+-  'c4356000', // Conservatory Dr East
+-  'c394000', // 8th Ave
+-  'c4324003', // Music Concourse Dr
+-  'c12011000', // Hagiwara Tea Garden Dr
+-  'c12238000', // Stow Lake Dr
++// The streets of Golden Gate Park that are closed to cars: JFK Promenade and the short roads joined to it. Pure data.
++// Owner, 2026-12-24: "there usually aren't cars on this part of JFK". Source: San Francisco ordinance 74-22 (Park Code
++// 6.12), https://sfbos.org/sites/default/files/o0074-22.pdf: JFK Drive from Kezar Drive to Transverse Drive, and the
++// roads named below. Left out, because only a part of the street edge is closed: Conservatory Drive West (its first
++// 500 feet) and Middle Drive West (two gated pieces). Ids: public/tiles/sf/roads.json.
++export const CAR_FREE_EDGES = new Set([
++  'c7531000', 'c7532000', 'c7533000', 'c7534000', 'c7535000', 'c7536000', 'c7537000', 'c7538000', 'c7539000', 'c7540000', // John F Kennedy Dr
++  'c4356000', // Conservatory Dr East, Arguello Blvd to JFK Drive
++  'c394000', // 8th Ave, Fulton St to JFK Drive
++  'c4324003', // Music Concourse Dr, JFK Drive to Bowl Drive
++  'c12011000', // Hagiwara Tea Garden Dr, JFK Drive to Bowl Drive
++  'c12238000', // Stow Lake Dr, JFK Drive to Stow Lake Drive East
+   'c8933000', // Bernice Rodgers Way
+-  'c11996000', 'c11997000', 'c11998000', 'c11999000', // Martin Luther King Jr Dr
++  'c11996000', 'c11997000', 'c11998000', 'c11999000', // Martin Luther King Jr Dr, Chain of Lakes Drive to Lincoln Way
+ ]);
+-const closed = new Set(CAR_FREE_EDGES);
+-/** Is this street (an edge or its id) closed to cars? */
+-export const carFree = (edge) => closed.has(edge?.id ?? edge);
++/** True for a street edge (or its id) that no car may stand or drive on. */
++export const carFree = (edge) => CAR_FREE_EDGES.has(typeof edge === 'string' ? edge : edge?.id);
+diff --git a/waterfront/chase.js b/waterfront/chase.js
+index 082e0e5e8..7f4895e08 100644
+--- a/waterfront/chase.js
++++ b/waterfront/chase.js
+@@ -91,7 +91,7 @@ export function createChase(camera, world) {
+     room = Math.min(free, over < room ? Math.max(over, Math.min(room, back) - 9 * dt) : room + 3 * dt);
+     if (room < Math.min(wall - 0.48, back)) wanted.copy(at(room));
+     withCar = reset || !ready ? 0 : T.MathUtils.damp(withCar, close ? 1 : 0, close ? 14 : 3, dt);
+-    wanted.y = Math.max(wanted.y, meshGroundHeight(world, wanted.x, wanted.z) + 0.55);
++    wanted.y = Math.max(wanted.y, (world.houseFloor?.(wanted.x, wanted.z, car.y) ?? meshGroundHeight(world, wanted.x, wanted.z)) + 0.55); // (in a house on a slope the hill is not there)
+     const aheadFor = (pitch) => (10.5 + on * 0.2 * Math.abs(car.speed)) * Math.max(0.25, Math.cos(pitch * 1.6));
+     if (look?.subject) {
+       const [right, height, rear] = look.subject;
+diff --git a/waterfront/city-lamps/index.js b/waterfront/city-lamps/index.js
+index 66ce35449..bafc5f40a 100644
+--- a/waterfront/city-lamps/index.js
++++ b/waterfront/city-lamps/index.js
+@@ -72,6 +72,7 @@ export function woodPoleGeometry() {
+ 
+ /**
+  * `surface(x, z)`: the paving's height, or null where there is none (drawn yet or not); `ground(x, z)`: the road's.
++ * `districts`: districts.json, for the streets with wooden poles (none without it).
+  * `model`: a promise of the route's lamp parts [{ name, geometry, material }], or of null.
+  */
+ export function createCityLamps(scene, { roads, world, ground, surface = () => null, fixtures = [], model = null, districts = null, low = false, shadows = true }) {
+diff --git a/waterfront/city.js b/waterfront/city.js
+index 3dcb0a472..e5ef821d4 100644
+--- a/waterfront/city.js
++++ b/waterfront/city.js
+@@ -1,3 +1,5 @@
++import { lawnBlades, LAWN_BLADES_GLSL } from './landscape/lawn-blades.js';
++import { MOWN_PARS, mownTone } from './landscape/mown-lawn.mjs';
+ import { lombardRibbonDrop } from './lombard/site.mjs';
+ import { createBatteryRestaurant } from './embarcadero/battery-restaurant.js';
+ import {createPierNineteenGate} from './embarcadero/pier-nineteen-gate.js';
+@@ -294,7 +296,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
+   // Roofs, wall palette, far windows, dark streets and trees as seen from the air (city-air/).
+   const air = createCityAir(shared);
+   // Bays, cornices, garages, stairs, shopfronts, parked cars and street trees (street-life/).
+-  const life = createStreetLife(root, { groundFloors: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low', roads: options.roads, clearTreeSite: options.clearTreeSite, ground: (x, z) => terrain.height(x, z), groundReady: (x, z) => terrain.map.has(terrain.idAt(x, z)), streetJson: options.streetJson, occupied: options.parkedTaken, looks: options.parkedLooks, colliders: terrain.map, water: (x, z) => terrain.water(x, z) });
++  const life = createStreetLife(root, { standing: options.standingNow, seated: options.standing, groundFloors: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low', roads: options.roads, clearTreeSite: options.clearTreeSite, ground: (x, z) => terrain.height(x, z), groundReady: (x, z) => terrain.map.has(terrain.idAt(x, z)), streetJson: options.streetJson, occupied: options.parkedTaken, looks: options.parkedLooks, colliders: terrain.map, water: (x, z) => terrain.water(x, z) });
+   // Ground that is not road, sidewalk, plaza or building grows grass and scrub (city/ground-cover.js).
+   const cover = createGroundCover({ roads: options.roads, cells: options.buildingCells });
+   const foliage = options.streetJson ? new FoliageLayer('near', wharfPlanePrototype, planeSprayTexture(), {prototype:magnoliaPrototype, map:magnoliaSprayTexture()}) : null;
+@@ -309,6 +311,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
+   const detail = foliage && new StreetDetailLayer({
+     paintForCell: (junctions, base) => wornJunctionPaint(crosswalkFinish.materialFor(junctions, base)),
+     surfaces:options.footSurfaces, grassDetail,
++    // The mapped lawns: turf from landscape/mown-lawn.mjs, standing blades from the shared field (park-blades.js).
++    look: { key: 'mown-v1', uniforms: { lawnBladesMap: lawnBlades() }, pars: LAWN_BLADES_GLSL + MOWN_PARS, tone: mownTone, blades: new URLSearchParams(globalThis.location?.search ?? '').get('quality') === 'low' },
+     foliage, base: TILE_DIR, json: options.streetJson, ground: groundHeight, standing: options.standing,
+     materials:shared, roads:options.roads, signals:options.intersections.controls,
+     // Boudin's street face supplies its own fascia and awnings.
+diff --git a/waterfront/ggp-ground/ggp-ground.spec-node.mjs b/waterfront/ggp-ground/ggp-ground.spec-node.mjs
+index 8b6af1333..458465887 100644
+--- a/waterfront/ggp-ground/ggp-ground.spec-node.mjs
++++ b/waterfront/ggp-ground/ggp-ground.spec-node.mjs
+@@ -6,9 +6,9 @@ import assert from 'node:assert/strict';
+ import { readFileSync } from 'node:fs';
+ import { decodePng } from '../../scripts/qa/waterfront/postcards/png.mjs';
+ import { MASK, MASK_W, MASK_H, decodeDistance, KEEP_BELOW } from './mask-codec.mjs';
+-import { parkRoads, parkPaths, kerbDistance, nearestOnLine, insidePolygon, EDGE, treeClear } from './site.mjs';
++import { parkRoads, parkPaths, kerbDistance, insidePolygon, EDGE, treeClear, nearestOnLine } from './site.mjs';
+ import { plantPark, infillTrees } from './tree-plan.mjs';
+-import { crossSection, shoulderLift, vergeRows, shoulderRows, kerbRamp, otherRoadBelow, ROAD_LIFT, LAWN_LIFT, MAX_STEP, KERB, VERGE, SHOULDER } from './walk-profile.mjs';
++import { crossSection, shoulderLift, vergeRows, shoulderRows, kerbRamp, ROAD_LIFT, LAWN_LIFT, MAX_STEP, KERB, VERGE, SHOULDER, otherRoadBelow } from './walk-profile.mjs';
+ import { CURB_HEIGHT, CURB_BASE_LIFT } from '../curbs.mjs';
+ import { GRASS_RIPPLE } from '../landscape/driving-surface.mjs';
+ 
+diff --git a/waterfront/ggp-ground/walk-profile.mjs b/waterfront/ggp-ground/walk-profile.mjs
+index 99086c11b..079a376c9 100644
+--- a/waterfront/ggp-ground/walk-profile.mjs
++++ b/waterfront/ggp-ground/walk-profile.mjs
+@@ -38,26 +38,24 @@ export function shoulderRows(p, ground, below) {
+     return [x, o > 0 && below(x, z) ? g + LAWN_LIFT - 0.06 : g + shoulderLift(o), z];
+   });
+ }
+-/** The box round a drive's asphalt: [x0, z0, x1, z1] (worked out once a drive). */
+-const boxes = new WeakMap();
+-function asphaltBox(d) {
+-  let box = boxes.get(d);
+-  if (!box) {
+-    const r = d.half + 0.25;
+-    box = [Infinity, Infinity, -Infinity, -Infinity];
+-    for (const [x, z] of d.points) { box[0] = Math.min(box[0], x - r); box[1] = Math.min(box[1], z - r); box[2] = Math.max(box[2], x + r); box[3] = Math.max(box[3], z + r); }
+-    boxes.set(d, box);
++const boxes = new WeakMap(); // drive -> the box of its points, wider by the asphalt
++function boxOf(d) {
++  let b = boxes.get(d);
++  if (!b) {
++    const out = d.half + 0.25; b = [Infinity, Infinity, -Infinity, -Infinity];
++    for (const [x, z] of d.points) { b[0] = Math.min(b[0], x - out); b[1] = Math.min(b[1], z - out); b[2] = Math.max(b[2], x + out); b[3] = Math.max(b[3], z + out); }
++    boxes.set(d, b);
+   }
+-  return box;
++  return b;
+ }
+ /** True where (x, z) lies on the asphalt of a drive other than `self` (index into drives). */
+ export function otherRoadBelow(drives, self, x, z) {
+   for (let i = 0; i < drives.length; i++) {
+     if (i === self) continue;
+-    // (a line is searched only where its asphalt can be: every point of the park's edges asks this of all 127 drives)
+-    const d = drives[i], box = asphaltBox(d);
+-    if (x < box[0] || z < box[1] || x > box[2] || z > box[3]) continue;
+-    if (nearestOnLine(x, z, d.points).d < d.half + 0.25) return true;
++    const d = drives[i], b = boxOf(d);
++    if (x < b[0] || x > b[2] || z < b[1] || z > b[3]) continue; // (every drive's points for every point of a shoulder: 119 ms in one frame, his Mac)
++    const n = nearestOnLine(x, z, d.points);
++    if (n.d < d.half + 0.25) return true;
+   }
+   return false;
+ }
+diff --git a/waterfront/instruments.js b/waterfront/instruments.js
+index 7f74344b2..c15a10aa5 100644
+--- a/waterfront/instruments.js
++++ b/waterfront/instruments.js
+@@ -26,7 +26,16 @@ export function createInstruments(outbound, geography) {
+   const map = createStreetMap(geography);
+   const gate = outbound.districts.find((d) => d.name === 'Presidio · Marina Gate')?.s;
+   const southern=outbound.districts.at(-1).name==='Oracle Park';
+-  function drawMap(car, position, target, ownGoal = false) {
++  // (letters of 12 px on the screen, whatever the size of the map there; its size is read now and then, a read costs layout)
++  let letters = 22, tall = 1, namesMost = 4, lettersAt = -Infinity;
++  function sizeLetters() {
++    const now = performance.now();
++    if (now - lettersAt < 2000) return;
++    lettersAt = now;
++    const shown = canvas.clientWidth;
++    if (shown) { letters = 12 * canvas.width / shown; tall = (canvas.height / canvas.clientHeight) / (canvas.width / shown); namesMost = shown > 150 ? 4 : 2; }
++  }
++  function drawMap(car, position, target, street = null, ownGoal = false) {
+     const w = canvas.width,
+       h = canvas.height,
+       scale = 1.12,
+@@ -73,7 +82,7 @@ export function createInstruments(outbound, geography) {
+     ctx.stroke();
+   }
+   /** `goal`: the point the player set on the city map, while it leads: { label, metres, side } (playground/index.js goal()). */
+-  function paint(car, pos, gear, rpm, mode, fare, target, finished, riderState, receipt, signalWait, openingRace = false, goal = null) {
++  function paint(car, pos, gear, rpm, mode, fare, target, finished, riderState, receipt, signalWait, openingRace = null, goal = null) {
+     const next = turns.find((e) => e.s > pos.s + 3),
+       s = pos.s,
+       street = route.street(s);
+@@ -141,7 +150,7 @@ export function createInstruments(outbound, geography) {
+     if (goal) ({ dir, name, arrow } = goalText(goal));
+     if(signalWait && !(receipt && note)) note = greenNote(fare?.phase==='drop' ? note : '', signalWait);
+     el('turn').textContent = arrow;
+-    el('street').textContent = here ?? place;
++    el('street').textContent = goal ? name : here ?? place;
+     // (a phone hides the map in a race: the street stands by the speed there, style.css)
+     if (el('meter').dataset.street !== (here ?? place)) el('meter').dataset.street = here ?? place;
+     el('direction').textContent = dir;
+@@ -151,19 +160,20 @@ export function createInstruments(outbound, geography) {
+     el('notice').classList.toggle('fare-receipt', Boolean(receipt && !target));
+     el('notice').hidden = !note;
+     el('notice').textContent = note;
+-    drawMap(car, pos, target, Boolean(goal));
++    drawMap(car, pos, target, here, Boolean(goal));
+   }
+   function walking(player, cab, canEnter, place, goal = null) {
+     const distance = Math.hypot(player.x - cab.x, player.z - cab.z);
+     el('place').textContent = place ?? map.placeAt(player);
+-    const { dir, name, arrow } = goal ? goalText(goal) : { dir: 'ON FOOT', name: map.streetAt(player) ?? el('place').textContent, arrow: '●' };
+-    el('direction').textContent = dir;
+-    el('street').textContent = name;
+-    el('turn').textContent = arrow;
++    const { here } = map.streets(player, false);
++    const own = goal ? goalText(goal) : { dir: 'On foot', name: here ?? el('place').textContent, arrow: '●' };
++    el('direction').textContent = own.dir;
++    el('street').textContent = own.name;
++    el('turn').textContent = own.arrow;
+     el('notice').classList.remove('marina-pickup', 'park-drop', 'fare-receipt');
+     el('notice').hidden = false;
+     el('notice').textContent = canEnter ? withKey('Get back in', 'F') : 'Your car · ' + formatDistance(distance);
+-    drawMap(player, route.nearest(player.x, player.z), cab, Boolean(goal));
++    drawMap(player, route.nearest(player.x, player.z), cab, here, Boolean(goal));
+   }
+   return { paint, walking, setRoute, placeAt: map.placeAt, districtAt: map.districtAt, refreshWorld: map.refresh, info: map.info };
+ }
+diff --git a/waterfront/look/post.js b/waterfront/look/post.js
+index 53130fbe1..3edec25b0 100644
+--- a/waterfront/look/post.js
++++ b/waterfront/look/post.js
+@@ -132,6 +132,18 @@ ${GATE_FOG_GLSL}
+ ${FAR_SHADOW_GLSL}
+ ${OPEN_AIR_GLSL}
+ ${STREET_GLSL}
++// The way a surface faces, from depth. Neighbouring pixels do near by; far off, the steps of a 24-bit depth are
++// as large as the slope between two pixels, and the shade of a far wall broke up into bricks. There it takes
++// pixels three apart: both sides where they lie on one plane, else the nearer one.
++vec3 slope(vec3 P, vec2 to) {
++  vec3 a = viewPosAt(vUv + to) - P, b = P - viewPosAt(vUv - to);
++  if (abs(a.z - b.z) < 0.25 * abs(a.z + b.z) + 0.004 * -P.z) return a + b;
++  return abs(a.z) < abs(b.z) ? a : b;
++}
++vec3 facingAt(vec3 P, vec3 across, vec3 up) {
++  if (P.z > -90.0) return uViewToWorld * normalize(cross(across, up));
++  return uViewToWorld * normalize(cross(slope(P, vec2(3.0 * uTexel.x, 0.0)), slope(P, vec2(0.0, 3.0 * uTexel.y))));
++}
+ void main() {
+   vec3 c = texture2D(tColor, vUv).rgb;
+   if (uFinish.z > 0.0) {
+@@ -150,9 +162,10 @@ void main() {
+     float dist = -P.z;
+     float fog = 1.0 - exp(-pow(uFinish.w * dist, 2.0));
+     if (uFinish.x > 0.5) lin *= mix(pow(texture2D(tAo, vUv).r, uFinish.y), 1.0, fog);
+-    if (uStreet.w > 0.0) lin = streetLight(lin, uEye + uViewToWorld * P, uViewToWorld * normalize(cross(across, up)), dist);
+-    if (uCast.w > 0.0) lin = castShade(lin, uEye + uViewToWorld * P, uViewToWorld * normalize(cross(across, up)), 1.0 - fog);
+-    if (uOpen > 0.0) lin = openShade(lin, texture2D(tAo, vUv).a, uEye + uViewToWorld * P, uViewToWorld * normalize(cross(across, up)), dist);
++    vec3 facing = uStreet.w > 0.0 || uCast.w > 0.0 || uOpen > 0.0 ? facingAt(P, across, up) : vec3(0.0, 1.0, 0.0);
++    if (uStreet.w > 0.0) lin = streetLight(lin, uEye + uViewToWorld * P, facing, dist);
++    if (uCast.w > 0.0) lin = castShade(lin, uEye + uViewToWorld * P, facing, 1.0 - fog);
++    if (uOpen > 0.0) lin = openShade(lin, texture2D(tAo, vUv).a, uEye + uViewToWorld * P, facing, dist);
+     if (uCloudShade.x > 0.0) {
+       // The clouds' shadows cross the city with the wind: a third darker and a little bluer.
+       vec2 at = (uEye + uViewToWorld * P).xz / 3400.0 + uCloudShade.yz;
+diff --git a/waterfront/loops/index.js b/waterfront/loops/index.js
+index 7a6dd0395..a338c81de 100644
+--- a/waterfront/loops/index.js
++++ b/waterfront/loops/index.js
+@@ -18,6 +18,7 @@
+ //   angel/           small stakes in the city's startups, paid out (or not) days later
+ //   cold-chain/      deliveries kept in their temperature band: a sourdough starter, a pallet of hot AI chips
+ //   mixer/           a foggy investor mixer to slip out of without being cornered
++//   wild/            big wild surprises in one place each (the T. rex of the bison paddock)
+ //   hud-notes/       the one queue all of them speak through
+ //
+ // Each module: attachX(ctx) returns { frame?(f), info?(), summary?(), sections? } or null.
+@@ -95,6 +96,8 @@ import { attachViewers } from '../viewers/index.js';
+ import { attachAngel } from '../angel/index.js';
+ import { attachColdChain } from '../cold-chain/index.js';
+ import { attachMixer } from '../mixer/index.js';
++import { attachSkateboard } from '../skateboard/attach.mjs';
++import { attachWild } from '../wild/index.js';
+ 
+ const MODULES = Object.freeze([
+   ['career', attachCareer], ['gigs', attachGigs], ['flow', attachFlow], ['streets', attachStreets], ['relics', attachRelics],
+@@ -107,6 +110,10 @@ const MODULES = Object.freeze([
+   ['regulars', attachRegulars], ['lostfound', attachLostFound], ['gripman', attachGripman], ['viewers', attachViewers], ['angel', attachAngel],
+   // (the two activities: cold chain deliveries by car, out of the foggy mixer on foot)
+   ['coldchain', attachColdChain], ['mixer', attachMixer],
++  // (the hill runs on a skateboard)
++  ['skate', attachSkateboard],
++  // (the T. rex and its like: they live in the city and are loaded when the player is near)
++  ['wild', attachWild],
+ ]);
+ /** A module is switched off after this many frames that threw. */
+ const MAX_FAULTS = 3;
+diff --git a/waterfront/main.js b/waterfront/main.js
+index 939f3b359..6c940365c 100644
+--- a/waterfront/main.js
++++ b/waterfront/main.js
+@@ -43,7 +43,7 @@ import { carCircles, makeCar, sampleGround, CAR } from '../src/sim/car.ts';
+ import { createWaterCrash, crashSpawn, dryCabPose, waterEntry, waterLevel } from './water-crash.mjs';
+ import { createWaterCrashView } from './water-crash-view.js';
+ import { recoveryPose, clearTourLane, createTourStallMonitor, createStandoffMonitor, facedByTraffic } from './recovery.mjs';
+-import { carSoundSteps, createCarSound, powertrainFor, stepPowertrain } from './car-sound.mjs';
++import { carSoundSteps, createCarSound, powertrainFor, stepPowertrain, stepPull } from './car-sound.mjs';
+ import { loadWorld, waterfrontCurbs, routeCurbsOf } from './world.mjs';
+ import {
+   advanceCab,
+@@ -71,6 +71,7 @@ import { attachGhosts } from './ghost/index.js';
+ import { startMultiplayer } from './multiplayer/setup.mjs';
+ import { createKnocks } from './knockables/knocks.mjs';
+ import { createSpillView } from './knockables/spill-view.js';
++import { applyKick, pushContacts } from './wild/kick.mjs';
+ import { createWrecks } from './wrecks/index.js';
+ import { drivingPose, createBodyFilter } from './driving-pose.mjs';
+ import { createPassengerDoor } from './passenger-door.mjs';
+@@ -261,6 +262,7 @@ import { createParkedView, PARKED_COLORS } from './parked-view.js';
+ import { electricVehicles, sportsVehicles, streetModel, streetVariant, vehicleBody, vehicleCircles } from './street-vehicles.mjs';
+ import { parkedTint, placeShowCars, rideRecord, sportsNear, bodyDistance } from './sports-cars.mjs';
+ import { streetId } from './car-finish/car-number.mjs';
++import { RIVAL_COLORS, STREET_COLORS } from './fleet-colors.mjs';
+ import { createFamilyRideView, createTramView, createTargetMarker, createPrompt, createWalkOffs, pickTarget, promptFor, footGuide, tramSetting, familyName, TAKE_SPEED, REACH, GUIDE_RANGE } from './any-car/index.js';
+ import { SERVICE as STREETCAR_SERVICE } from './streetcar/layout.mjs';
+ import { createDriverTakeover, markOccupied, takeRate } from './driver-takeover/index.js';
+@@ -774,7 +776,7 @@ async function start() {
+   const standing = (x, z) => paving(x, z) ?? terrainGround(x, z);
+   const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads, knocks, standing, (x, z) => junctionTop(x, z) !== null));
+   const cityLamps = params.get('cityLamps') === '0' ? null : createCityLamps(scene, { roads, world, ground, fixtures: street.lampFixtures,
+-    surface: paving, model: street.mastParts(), low, shadows: !low });
++    surface: paving, model: street.mastParts(), districts: params.get('wires') === '0' ? null : districts, low, shadows: !low });
+   street.setCityLamps(cityLamps);
+   parked.cars.push(...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landingParkedCars(southWaterfront.deckHeight));
+   parked.cars.push(...steinerParkedCars(world)); // alamo-square: parked cars on Steiner at Postcard Row
+@@ -843,9 +845,10 @@ async function start() {
+   startQueue.later('marina-restaurants', LATE_SITES.chestnut, (m) => m.marinaRestaurantsSteps(scene, world, { quality }), r => { marinaRestaurants = r; }, r => { hideLate(r); r.setWeather(weather); });
+   startQueue.later('marina-houses', LATE_SITES.marina, (m) => m.marinaHousesSteps(scene, world, { quality }), r => { marinaHouses = r; r.update(startupFocus); }, r => { hideLate(r); r.setWeather(weather); });
+   startQueue.later('prado-frontages', LATE_SITES.marina, (m) => m.pradoFrontagesSteps(scene, world, { quality }), r => { pradoFrontages = r; }, r => { hideLate(r); r.setWeather(weather); });
++  startQueue.later('crissy-buildings', LATE_SITES.crissy, (m) => m.crissyBuildingsSteps(scene, world, { quality }), r => { crissyBuildings = r; r.update(startupFocus); }, r => { hideLate(r); r.setWeather(weather); }); // the hangars and barracks at Crissy Field
+   startQueue.later('alamo-square', LATE_SITES.alamo, (m) => m.alamoSquareSteps(scene, world, { quality, ground, terrain: terrainGround, clearTreeSite, knocks }), r => { alamoSquare = r; }, hideLate);
+   startQueue.later('lombard', LATE_SITES.lombard, (m) => m.lombardSteps(scene, world, { quality, ground }), r => { lombard = r; }, hideLate); // Lombard Street's crooked block (waterfront/lombard)
+-  const replacedIds = new Set([RADIO_HOUSE, ...HUTS.map((h) => h.id), ...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? [])]);
++  const replacedIds = new Set([RADIO_HOUSE, ...HUTS.map((h) => h.id), ...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(crissyBuildings?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? [])]);
+   const replacedBuildings = buildingRecords(world.tiles, replacedIds);
+   const museumParc=addMuseumParc(scene,world,startupFocus);
+   const footPavement=createFootPavement();
+@@ -989,7 +992,7 @@ async function start() {
+   const footChase = createChase(camera, footWorld);
+   const chase = createChase(camera, world),
+     markers = createMarkers(scene, ground, !promenade),
+-    instruments = createInstruments(route, { world, roads, districts, boundary }),
++    instruments = createInstruments(route, { world, roads, districts, boundary, lawns }),
+     districtName = createDistrictName($('hud'));
+   if (navigation !== route) { // (any start off the waterfront route: the place name and next turn read the route the car is on)
+     pos = navigation.nearest(car.x,car.z);
+@@ -1161,11 +1164,13 @@ async function start() {
+     return deck != null && deck <= y + ROOF_STEP_M ? Math.max(floor, deck) : floor;
+   }
+   const restaurant = addRestaurantDoors(scene);
+-  const walking = createOnFoot(scene, {...footWorld,walkableGround:(x,z)=>footWorld.walkableGround?.(x,z) ?? pierFloor(x,z) ?? coffeeFloor(x,z) ?? restaurantFloor(x,z) ?? westBluff.deckAt(x,z) ?? beachWalkingGround(x,z)}, !low, point => [
+-    ...restaurant.nearby(point), ...nearbyObjects(point, true), ...museumFootObstacles(point), ...city.frontageFootObstacles(point),
++  const interiors = createInteriors(scene, world, { low });
++  let liftDark = 0; // (0 to 1: a lift on its way, interiors/lift.mjs)
++  const walking = createOnFoot(scene, {...footWorld,walkableGround:(x,z,feet)=>footWorld.walkableGround?.(x,z,feet) ?? pierFloor(x,z) ?? coffeeFloor(x,z) ?? restaurantFloor(x,z) ?? westBluff.deckAt(x,z) ?? beachWalkingGround(x,z)}, !low, point => [
++    // (people are never in the way: they step aside, promenade/tumble.mjs)
++    ...restaurant.nearby(point), ...interiors.nearby(point), ...nearbyObjects(point, true).filter(o => !o.person), ...museumFootObstacles(point), ...city.frontageFootObstacles(point),
+     // (the loops' own: the mixer's props and guests at Fort Mason; loops/index.js footObstacles)
+-    ...(globalThis.__fogLoops?.footObstacles?.(point) ?? []),
+-    ...(promenade?.state.people ?? []).filter(p => Math.hypot(p.x-point.x, p.z-point.z) < 4 && notRobot(p)).map(p => ({x:p.x, z:p.z, r:.32, person:true})),
++    ...(globalThis.__fogLoops?.footObstacles?.(point) ?? []).filter(o => !o.person),
+   ], footPavement, footSupportHeight,
+   // Every vehicle body near the walker whatever its height: a walker on a roof still stands on it.
+   point => { const p = { x: point.x, z: point.z }; return [...parked.nearby(p), ...traffic.nearby(p), ...streetcars.nearby(p)]; },
+@@ -1756,6 +1761,7 @@ async function start() {
+       walking.enter();
+     } else {
+       if (promenade?.holdCab() || door.fraction > 0) return;
++      if (jumpOut()) { letRiderOut(); return; }
+       letRiderOut(); // (the player leaves the car: so does the rider)
+       const stopped = car.grounded && Math.hypot(car.speed, car.lateral) <= 0.4;
+       const plan = stopped ? cab.driverDoor.plan('exit', car, walking, {prefer:forcedDoor}) : null;
+@@ -1897,7 +1903,7 @@ async function start() {
+   function changeMute() {
+     muted = !muted;
+     if (muted) { radio?.cancelBreak(); streetAudio?.silenceSpeech(); }
+-    if (bus) bus.gain.setTargetAtTime(muted ? 0 : 0.48, audioContext.currentTime, 0.05);
++    if (bus) bus.gain.setTargetAtTime(muted ? 0 : BUS_LEVEL, audioContext.currentTime, 0.05);
+     $('mute').textContent = withKey(muted ? 'Sound off' : 'Sound on', '0');
+     $('mute').setAttribute('aria-pressed', String(!muted));
+   }
+@@ -2658,9 +2664,9 @@ async function start() {
+     // (B on the race result card: Back to the shift, not the door; race/menu-pad.mjs)
+     if (walkPad && !walkPadHeld && !race?.padBack(car)) useKey();
+     walkPadHeld = walkPad;
++    gunplay?.padButtons(pad, padInMenu);
+     // (the walking body loads during the first drive, so a dive out of the car has it at once; on a phone at the first exit)
+     if (!bodyAsked && mode === 'driver' && simTick > 1200 && !touchScreen.matches && !race.locked()) { bodyAsked = true; walking.preload(); }
+-    gunplay?.padButtons(pad, padInMenu);
+     if (doorWalk) stepDoorWalk(pad);
+     else if (walking.player && (gunplay?.armed || gunplay?.down) && !touchDriving) {
+       const { input } = gunplay.footInput({ x: Number(foot('d','arrowright')) - Number(foot('a','arrowleft')), y: Number(foot('w','arrowup')) - Number(foot('s','arrowdown')) }, foot('shift') || Boolean(pad?.buttons[11]?.pressed) || (pad?.buttons[6]?.value ?? 0) > .5);
+@@ -2668,9 +2674,13 @@ async function start() {
+     } else if (walking.player) {
+       const forward = Number(foot('w','arrowup')) - Number(foot('s','arrowdown'));
+       const stickY = pad?.axes[1] ?? 0;
++      const jog = jogOut > 0 && !walking.riding ? jogOut : 0;
++      jogOut = Math.max(0, jogOut - DT);
+       // (a loop can hold the walker still: cornered by a guest at the mixer. The keys it takes itself; the stick and
+       // the touch pad give no walk meanwhile. loops/index.js holding())
+       if (globalThis.__fogLoops?.holding?.() === true) walking.step({steer:0, throttle:0, brake:0, actions:0}, car);
++      // (the stride out of a moving car runs on for a moment, unless the player walks already)
++      else if (jog && !forward && !stickY && !touchDriving) walking.step({ steer: 0, throttle: 1, brake: 0, actions: 0 }, car, walking.player.speed / 3.5 * Math.min(1, .97 + jog * .03));
+       else walking.step(touchDriving ? touch.walkInput() : {
+         steer: Number(foot('d','arrowright')) - Number(foot('a','arrowleft')) || manual.steer,
+         throttle: forward || (Math.abs(stickY) > .14 ? -stickY : 0),
+@@ -2805,7 +2815,7 @@ async function start() {
+     const handlingDoor = rider?.state === 'boarding' || rider?.state === 'exiting' || doorBusy() ||
+       (rider?.state === 'boarded' && !fareTarget(fare));
+     const raceAuto = race.autopilot();
+-    const input = walking.player || handlingDoor ? {throttle:0,steer:0,brake:1,actions:0}
++    const input = empty ? emptyInput(empty.t, empty.pull) : walking.player || handlingDoor ? {throttle:0,steer:0,brake:1,actions:0}
+       : race.brakesHeld() || multiplayer?.held() || hopHeld ? {throttle:0,steer:manual.steer,brake:1,actions:0}
+         : raceAuto ? (pos.s > raceAuto.stopAt ? {throttle:0,steer:0,brake:1,actions:0} : raceAuto.drive?.(car, pos)
+           ?? tourInput(navigation, car, pos, null, raceAuto.cruise, navigation.lane(pos.s) + (navigation.street(pos.s).oneway ? 1.8 : 0)))
+@@ -2831,7 +2841,7 @@ async function start() {
+     const byHand = race.streetNos(mode === 'driver' && !handlingDoor && !walking.player && !riding?.tram && !tuneNow() ? input : null, car, { held: drifting, vehicle: riding?.record?.model?.id ?? ownCar, dt: DT });
+     if (byHand.tune && drifting) input.brake = 0; // (the drift button holds the drift: it does not brake there)
+     const limits = carLimits(car, suspension, roadFeel.wheels, wetness, { manual: mode === 'driver' && !handlingDoor, tour: mode === 'tour' && !handlingDoor,
+-      handbrake: drifting,
++      handbrake: empty ? false : drifting,
+       nos: byHand.nos, ride: riding && !riding.tram ? riding.view : null, tune: race.drive(tuneNow(), input, car, DT) ?? byHand.tune });
+     if (riding && !riding.tram && riding.view.family && input.throttle > 0) input.throttle *= riding.view.drive.power;
+     // Let the gearbox ease torque during an upshift (the electric taxi has none).
+@@ -2840,7 +2850,8 @@ async function start() {
+     const contacts = [];
+     const parkedTaxi = taxiPark && !race.ownsTaxi() && Math.hypot(taxiPark.car.x - car.x, taxiPark.car.z - car.z) < 12 ? carCircles(taxiPark.car) : [];
+     const aboard = Boolean(riding?.tram);
+-    const obstacles = walking.player || aboard ? [] : knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)]));
++    const parkedHere = Boolean(walking.player) && !empty;
++    const obstacles = parkedHere || aboard ? [] : knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)]));
+     chase.cars = carsAmong([...obstacles, ...race.bodies(car)]); // (the camera comes in front of a car behind: chase-room.mjs)
+     let advanced = car;
+     if (!parkedHere && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,
+@@ -3043,6 +3054,7 @@ async function start() {
+     } else if (walking.player) {
+       const player = walking.riding ? walking.eye : walking.shown ?? walking.player; // (as drawn: between two ticks)
+       const look = cameraInput.sample(dt,currentPad());
++      interiors.camera(footChase.rig,player,dt);
+       if (walking.riding || (walking.visible && !eyeLevel)) footChase(player,dt,false,.25,look);
+       else {
+         camera.position.set(player.x,player.y+1.7,player.z);
+@@ -3247,6 +3259,7 @@ async function start() {
+     drawWaterCrash(crash, camera.position);
+     gunplay?.begin();
+     walking.draw(dt, eyeLevel && !filmCam && !doorBusy() && mode !== 'flight', accumulator / DT);
++    interiors.lightBody(walking.body, walking.player, dt);
+     race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body, mode === 'intro');
+     ghosts?.frame(accumulator / DT, camera.position);
+     try { rockets?.frame(dt, accumulator / DT, walking.player ? null : (riding ? riding.view : cab).body); } catch (error) { reportError('rockets', error); }
+@@ -3314,7 +3327,9 @@ async function start() {
+     interiors.update(camera.position);
+     interiors.dark(walking.player ? liftDark : 0);
+     presidioForest.update(camera.position);
+-    parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, knocks });
++    const life = parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, promenade, sidewalk, knocks });
++    // (live music from the street acts as the player passes, and Bay FM steps back for it: street-music/)
++    streetMusic?.frame({ listener: streetViewer, mover: walking.player ? null : car, life, on: mode !== 'intro' && mode !== 'flight' && !racePaused, line: lineOnAir, dt });
+     alamoSquare?.update();
+     spill.update();
+     wrecks.frame();
+diff --git a/waterfront/marina-trail/trail.spec-node.mjs b/waterfront/marina-trail/trail.spec-node.mjs
+index 62cf5336d..4dbcb4fcc 100644
+--- a/waterfront/marina-trail/trail.spec-node.mjs
++++ b/waterfront/marina-trail/trail.spec-node.mjs
+@@ -5,6 +5,7 @@ import { prepareWorld } from '../world.mjs';
+ import { makeMarinaTrail, TRAIL_WIDTH } from './alignment.mjs';
+ import { makeCurbs, sidewalkWidth } from '../curbs.mjs';
+ import { carComes, createLaneRiders, makeBikeLane, stepLaneRider } from './lane.mjs';
++import { courtFrame } from '../marina-landmarks/fitness.js';
+ import { advanceRider, createRiderStates, ridePoint, riderSpeed } from './motion.mjs';
+ 
+ const data = (name) => readFileSync(new URL('../../public/tiles/sf/' + name, import.meta.url));
+@@ -122,3 +123,13 @@ test('a rider moves onto the sidewalk before the car is there, from behind and f
+   const rider = createLaneRiders(lane)[6], beside = lane.at(rider.travel - 20, -3.4);
+   assert.equal(carComes(rider, { ...beside, speed: 20 }), false, 'a car in its own lane passes');
+ });
++
++test('the path and its shoulder keep off the fitness court at Marina Green', () => {
++  const f = courtFrame();
++  for (let a = 0; a <= f.A; a += 0.5) for (const b of [0, f.B / 2, f.B]) {
++    const [x, z] = f.at(a, b);
++    let near = Infinity;
++    for (let s = 0; s < trail.length; s += 0.5) { const p = trail.at(s); near = Math.min(near, Math.hypot(p.x - x, p.z - z)); }
++    assert.ok(near > TRAIL_WIDTH / 2 + 0.3, `${near.toFixed(2)} m from the middle of the path`);
++  }
++});
+diff --git a/waterfront/on-foot.js b/waterfront/on-foot.js
+index 1fbce7190..6d54695db 100644
+--- a/waterfront/on-foot.js
++++ b/waterfront/on-foot.js
+@@ -39,11 +39,11 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
+   // Beyond walking: the move (jump phases, a hold, a climb, a tumble), the vehicle stood on, the
+   // vehicles near the walker this tick, and their previous poses and motions (for riding).
+   let move = idleMove(), mount = null, hold = null, wantJump = false, wantGrab = false, near = [], lastVault = null;
++  // What is drawn: between the last two ticks (the screen's frames do not fall on them), with a curb or a step eased.
++  let lift = 0, rise = 0, last = null, shown = null;
+   // On the skateboard (waterfront/skateboard): it moves the walker and poses the body until the walk ends.
+   let board = null;
+   function offBoard() { const was = board; board = null; was?.off(); }
+-  // What is drawn: between the last two ticks (the screen's frames do not fall on them), with a curb or a step eased.
+-  let lift = 0, rise = 0, last = null, shown = null;
+   const lastPose = new Map(), lastMotion = new Map(), tops = new Map();
+   const contact = new ContactShadows(3);
+   // One broad body shadow plus a tight, fading contact beneath each loaded
+@@ -350,8 +350,15 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
+     }
+     const before = walker;
+     const { boxes, circles } = stepObstacles();
+-    walker = stepFoot(world, walker, { ...input, steer, brake, throttle }, boxes, circles, support, STAIR_GRADE);
+-    if (pace === undefined && !tumbling && walker.grounded && before.grounded) {
++    // (the sim slows him by the wall at each tick, so at an angle to one he all but stood still: he pushes on with his own pace)
++    const free = pace === undefined && !tumbling && walker.grounded && throttle > 0, pushes = free ? Math.max(walker.speed, drive) : 0;
++    walker = stepFoot(world, free ? { ...walker, speed: pushes } : walker, { ...input, steer, brake, throttle }, boxes, circles, support, STAIR_GRADE);
++    drive = 0;
++    const made = Math.hypot(walker.x - before.x, walker.z - before.z) / DT;
++    if (free && walker.grounded && made > walker.speed * 1.002 + .001) { // (turned aside: the way he made is not the way he faces)
++      const most = input.throttle * (run ? PACE.sprint : PACE.run), own = pushes > most ? Math.max(most, pushes - PACE.stop * DT) : Math.min(most, pushes + PACE.push * DT);
++      if (made > pushes * ALONG) { drive = own; walker.speed = Math.min(made, own); }
++    } else if (pace === undefined && !tumbling && walker.grounded && before.grounded) {
+       if (throttle > 0 && walker.speed > before.speed) walker.speed = Math.max(walker.speed, Math.min(input.throttle * (run ? PACE.sprint : PACE.run), walker.speed + PACE.push * DT));
+       else if (throttle === 0 && walker.speed > 0) walker.speed = Math.max(0, walker.speed - PACE.stop * DT);
+     }
+@@ -408,7 +415,7 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
+       return y === null ? null : makeFoot(x, y, z, heading);
+     },
+     /** Walking begins at `foot` (a walker's state): the end of the driver's door sequence. */
+-    begin(foot) { walker = { ...foot }; move = idleMove(); mount = null; hold = null; still(); loadBody(); },
++    begin(foot) { offBoard(); walker = { ...foot }; drive = 0; move = idleMove(); mount = null; hold = null; still(); loadBody(); },
+     /** He stands again at another place near by (robot-uprising/: he got up from the ground). */
+     stand(x, z, heading) { if (walker) { walker = { ...walker, x, z, y: groundAt(x, z, walker.y), heading, speed: 0, vy: 0, grounded: true, dodge: null }; move = idleMove(); still(); } },
+     get visible() { return Boolean(walker && bodies); },
+diff --git a/waterfront/panhandle/index.js b/waterfront/panhandle/index.js
+index fda8c587d..649313099 100644
+--- a/waterfront/panhandle/index.js
++++ b/waterfront/panhandle/index.js
+@@ -50,7 +50,8 @@ export function lawnMaterial(texture, detail) {
+     s.uniforms.turf = { value: detail }; s.uniforms.lawnBladesMap = lawnBlades();
+     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 lawnXZ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nlawnXZ=position.xz;');
+     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 lawnXZ; uniform sampler2D turf;' + LAWN_BLADES_GLSL + LAWN_OLIVE_GLSL).replace('#include <map_fragment>', `#include <map_fragment>
+-      float grain = texture2D(turf, lawnXZ * .87).b, coarse = texture2D(turf, mat2(.8,.6,-.6,.8) * lawnXZ * .093).b;
++      vec2 grain = texture2D(turf, lawnXZ * .87).ba; // (alpha 0: the texture gate still holds the picture back)
++      float coarse = texture2D(turf, mat2(.8,.6,-.6,.8) * lawnXZ * .093).b;
+       float fine = 1. - smoothstep(.02, .7, max(length(dFdx(lawnXZ)), length(dFdy(lawnXZ))));
+       diffuseColor.rgb *= 1. + (fine * (grain.x - .5) * .84 + (coarse - .5) * .29) * grain.y;
+       // litter: where the lawn image is earth (red over green), strew darker bark and paler dry leaves
+diff --git a/waterfront/park-life/near-bodies.js b/waterfront/park-life/near-bodies.js
+index 80cdab104..ee922cf7d 100644
+--- a/waterfront/park-life/near-bodies.js
++++ b/waterfront/park-life/near-bodies.js
+@@ -207,8 +207,8 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false,
+     draw(e, j) {
+       const url = outfitOf(e.m), print = e.m.look?.print, phones = !!e.m.phones;
+       let b = pool.find((p) => p.member === e.m && p.url === url);
+-      if (!b) b = pool.find((p) => !p.used && p.url === url && p.print === print && p.phones === phones && clock - p.seen > 0.5);
+-      if (!b) { b = makeBody(url, print, phones); pool.push(b); }
++      if (!b) b = pool.find((p) => !p.used && p.url === url && p.print === print && p.phones === phones && !dress && clock - p.seen > 0.5);
++      if (!b) { b = makeBody(url, print, phones, e.m); pool.push(b); }
+       const kept = b.member === e.m && b.anchor.visible;
+       b.member = e.m; b.used = true; b.seen = clock;
+       const every = POSE_EVERY.find(([m]) => e.dist > m)?.[1] ?? 0;
+diff --git a/waterfront/promenade/index.js b/waterfront/promenade/index.js
+index 70e49ca69..4d49f1995 100644
+--- a/waterfront/promenade/index.js
++++ b/waterfront/promenade/index.js
+@@ -45,7 +45,8 @@ export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roa
+   const busy=!low&&!/[?&]busy=0/.test(globalThis.location?.search??'');
+   // (people walk round the street acts of park-life, which a phone does not have)
+   const acts=busy?streetActs.map(({x,z,radius})=>({x,z,r:radius*.92,kind:'act'})):[];
+-  const state=createCrowd(route,world,curbs,{obstacles:[...roadsideCircles(route,roadside,areas),...acts],areas,doorMove,riderReady,density,traffic,standing,curbTop,apronHeight,deckHeight,lively,busy,tumble});
++  const stalls=busy?streetActs.filter(a=>a.activity==='market-stand'):[];
++  const state=createCrowd(route,world,curbs,{stalls,obstacles:[...roadsideCircles(route,roadside,areas),...acts],areas,doorMove,riderReady,density,traffic,standing,curbTop,apronHeight,deckHeight,lively,busy,tumble});
+   const view=await createPromenadeView(scene,state,{assetRoot,low,initialFocus,assets,knocks,robots});
+   let carry=0,disposed=false,walker=null;
+   return {
+diff --git a/waterfront/race/car-step.mjs b/waterfront/race/car-step.mjs
+index 78fbb4a32..5f5227639 100644
+--- a/waterfront/race/car-step.mjs
++++ b/waterfront/race/car-step.mjs
+@@ -23,8 +23,8 @@ const HEAVY = .3;
+  *  handbrake  the hand brake is held (Space, gamepad RB over half, the touch Drift button)
+  *  nos        a NOS burst outside a race: 1, or 2 in its first hard push (street-nos.mjs)
+  *  kickdown   the older kickdown tune of the sports cars (no more top speed on the quick car)
+- *  ride       the sports car or street family car being driven (main.js riding.view), or null
+- *             (`ride.drive.quick`: its own handling in place of QUICK_ROAD, waterfront/any-car)
++ *  ride       the sports car or street family car being driven (main.js riding.view), or null;
++ *             each kind has its own numbers (ride.drive.quick, any-car/handling.mjs)
+  *  tune       a race tune (waterfront/race/tune.mjs) or null for today's handling
+  */
+ export function carLimits(car, suspension, wheels, wetness, { manual = false, tour = false, handbrake = false, kickdown = false, nos = 0, ride = null, tune = null } = {}) {
+diff --git a/waterfront/race/fx.js b/waterfront/race/fx.js
+index 9945e7a4e..7526d5f4c 100644
+--- a/waterfront/race/fx.js
++++ b/waterfront/race/fx.js
+@@ -11,7 +11,8 @@
+ //  - Sparks: streaks off the car's side on a wall scrape or a hard hit, flying back and falling.
+ //  - Spray: in the wet, a sheet of mist off each tyre at speed, wide off the rear wheels in a drift.
+ //  - A burst's first hard push (ignite): a flash, sparks and vapour from the exhausts, long flames, a hard camera shake.
+-//  - Boost flame: two cones and a glow at the rear bumper while a burst fires (the player's and Dax's).
++//  - Boost fire: flames out of the exhaust pipes, their light on the road and a few embers while a burst fires
++//    (the player's and Dax's; car-finish/exhaust-fire.js).
+ //  - Speed lines: one screen layer, from 32 m/s up and on a boost.
+ //  - The camera cue for waterfront/chase.js (follow.race): in a race the FOV and boom spread over
+ //    0 to 62 m/s, and outside a race too (`driven`); a burst kicks the FOV up to 12 degrees in 0.1 s (out in 0.6 s) and the boom 1.4 m;
+@@ -212,17 +213,21 @@ export function createRaceFx(scene, camera = null, ground = null, options = {})
+     if (edge) { edgeAge = 0; edge.style.boxShadow = 'inset 0 0 140px 40px rgba(90,180,255,.95)'; }
+   }
+ 
+-  function placeFlame(g, pose, on) {
+-    g.visible = Boolean(on && pose);
+-    if (!g.visible) return;
+-    g.position.set(pose.x, pose.y, pose.z);
+-    g.rotation.set(0, -pose.heading, 0);
+-    const flicker = .8 + .35 * Math.sin(seconds * 47 + pose.x) * Math.sin(seconds * 31) + .15 * Math.sin(seconds * 91);
+-    for (const m of g.userData.flames) m.uniforms.uTime.value = seconds;
+-    for (const c of g.children) {
+-      if (c.userData.spill) c.material.opacity = (on > 1 ? .6 : .36) * (.8 + .25 * flicker);
+-      else if (!c.isSprite) c.scale.set(on > 1 ? 1.45 : 1.1, on > 1 ? 1.45 : 1.1, (on > 1 ? 1.9 : 1.2) * (.9 + .15 * flicker));
+-      else c.scale.setScalar((on > 1 ? 1.8 : 1.05) * (.85 + .3 * flicker));
++  const emberAt = new T.Vector3();
++  /** The fire of one car this frame; `body`: its drawn body when that knows its own pipes, so the fire leans with it. */
++  function fireFrom(fire, pose, on, dt, body = null) {
++    const own = body?.userData.pipes ?? null, pipes = own ?? PIPES.other;
++    fire.update(dt, on, pose, own ? body : null, pipes);
++    if (!on || !pose || !FULL) return;
++    // Embers torn off the tips: they keep part of the car's speed, slow down and fall.
++    const fx = Math.sin(pose.heading), fz = -Math.cos(pose.heading), v = pose.speed ?? 0;
++    for (embers = Math.min(embers + dt * 38, 4); embers >= 1; embers--) {
++      const side = rand() < .5 ? -1 : 1, back = pipes[2] + .5 + rand() * .7, x = side * pipes[0] + (rand() - .5) * .16;
++      if (sparkList.length >= K.count) sparkList.shift();
++      // (from the drawn car when it knows its pipes, so they leave the flames also in a jump or on a hill)
++      const y = pipes[1] + rand() * .2, p = own ? emberAt.set(x, y, back).applyMatrix4(body.matrixWorld) : emberAt.set(pose.x - fx * back - fz * x, (pose.y ?? 0) + y, pose.z - fz * back + fx * x);
++      sparkList.push({ x: p.x, y: p.y, z: p.z, floor: (pose.y ?? 0) + .02,
++        vx: fx * (v * .72 - 3 * rand()) + (rand() - .5) * 2.4, vz: fz * (v * .72 - 3 * rand()) + (rand() - .5) * 2.4, vy: .4 + rand() * 2, age: 0, life: .2 + rand() * .35, ember: true });
+     }
+   }
+ 
+@@ -304,8 +309,8 @@ export function createRaceFx(scene, camera = null, ground = null, options = {})
+       if (camera) q.copy(camera.quaternion);
+       if (car && s.boost > 1 && !lit) ignite(car);
+       lit = s.boost > 1;
+-      placeFlame(flames.player, car, s.boost);
+-      placeFlame(flames.dax, s.dax, s.daxBoost);
++      fireFrom(flames.player, car, s.boost, dt, ownBody);
++      fireFrom(flames.dax, s.dax, s.daxBoost, dt);
+       // The camera cue: blends with 0.5 s; the boost kick in over 0.25 s and out over 0.6 s.
+       const toward = (v, target, inS, outS) => v + (target - v) * (1 - Math.exp(-dt * 3 / (target > v ? inS : outS)));
+       const quickDrive = s.racing || s.driven;
+diff --git a/waterfront/race/index.js b/waterfront/race/index.js
+index 193cddc65..9abd4b4ac 100644
+--- a/waterfront/race/index.js
++++ b/waterfront/race/index.js
+@@ -889,8 +889,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
+     const r = stepRaceCar(car3, { ...tune, boostCeiling: tune.boostCeiling ?? BOOST.ceiling.taxi, ...(stuntTune ? { stunt: stuntTune } : {}) }, controls, car, dt, spin);
+     car3 = r.raceCar;
+     for (const e of r.events) {
+-      if (e.from === 'boost' && e.type === 'empty') dryPress();
+-      if (e.from === 'boost' && e.type === 'fire') { audio()?.effect?.('boost', e.fresh); boostFired = e.fresh ? 'fresh' : 'queued'; stats.bursts++; if (e.fresh) pay('boost', 'Boost'); if (e.fresh && state.phase === 'racing') tell('youBoost'); }
++      if (e.from === 'boost' && e.type === 'empty') { dryPress(); nosOut.empties++; }
++      if (e.from === 'boost' && e.type === 'fire') { audio()?.effect?.('boost', e.fresh); boostFired = e.fresh ? 'fresh' : 'queued'; stats.bursts++; nosOut.bursts++; if (e.fresh) pay('boost', 'Boost'); if (e.fresh && state.phase === 'racing') tell('youBoost'); }
+       if (e.from === 'drift' && e.type === 'kick') { if (e.level >= 2 && state.phase === 'racing') tell('youDrift'); stats.kicks++; stats.best = Math.max(stats.best, e.level); pay('drift', 'Drift ' + e.level + ' · +' + e.kick.toFixed(1) + ' m/s', e.level); }
+     }
+     stats.driftSeconds = car3.drift.total;
+@@ -1011,7 +1011,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
+     scuffs = (rendered && body?.userData.scuffs) || null;
+     if (scuffs) { followCar(scuffs, rendered); if (hit && hit.x !== undefined) addScuff(scuffs, hit); }
+     setSpeedState(dt, rendered, [pose, ...fieldPoses.map((o) => o.pose)], firing(b));
+-    fx.update(dt, { racing: tuneOn, driven, car: rendered ?? viewer, drift: driftNow(), boost: firing(b) ? (b.fresh && b.t < BOOST.punchSeconds ? 2 : 1) : 0,
++    fx.update(dt, { racing: tuneOn, driven, car: rendered ?? viewer, drift: driftNow(), boost: fireShown ?? (firing(b) ? (b.fresh && b.t < BOOST.punchSeconds ? 2 : 1) : 0),
+       dax: pose && (view || inTaxi) ? pose : null, daxBoost: !pinned && dax && firing(dax.rc.boost) ? 1 : 0, daxDrift: pinned ? null : dax?.rc.drift ?? null, daxLoose: !pinned && Boolean(dax?.loose),
+       others: nearestTo(fieldPoses, viewer).map((o) => ({ key: o.key, pose: o.pose, drift: o.drift, loose: o.loose })),
+       burn: trailerBurn && state.phase === 'racing' ? launchBurnAt((state.tick - state.startTick) / HZ, trailerBurn) : 0, burnTop: trailerBurn?.top ?? 14,
+@@ -1225,7 +1225,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
+     // A tap can start the countdown before the first physics tick reads the controls.
+     const touchKeys = touch || Boolean(globalThis.matchMedia?.('(pointer: coarse)').matches);
+     if (countInDigit(pause)) return 'Get ready';
+-    if (state.tick < refused) return 'Finish the race first';
++    if (state.tick < refused) return 'To leave the race: Menu, Leave race';
+     // (off the course or stuck: the reset prompt says so, waterfront/reset-hint/, from resetHelp())
+     if (state.phase === 'racing' && wrongWay(you)) return 'Wrong way';
+     if (state.phase === 'grid' && arrival && !arrival.done) return (levelNow() && !rematch ? prizeLine(levelNow()) : 'Race Dax for ' + START.stake) + ' · here he comes';
+@@ -1337,7 +1337,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
+     courseList: () => (menu.isOpen() ? menu.items() : null),
+     /** Closes the course list (the city map opens: the list stood over the map's buttons and took their presses). */
+     closeList: () => menu.close(),
+-    courses: () => courses.map((c) => ({ id: c.id, name: c.name, km: +(c.length / 1000).toFixed(2), laps: c.laps, closed: c.closed, level: c.level ?? 0, pace: c.pace ?? 1, start: { x: c.startPose.x, z: c.startPose.z } })),
++    courses: () => listed.map((c) => ({ id: c.id, name: c.name, km: +(c.length / 1000).toFixed(2), laps: c.laps, closed: c.closed, level: c.level ?? 0, pace: c.pace ?? 1, start: { x: c.startPose.x, z: c.startPose.z } })),
+     /** What the menu's way out of a race says (main.js toggleFare stops the race). */
+     leaveLabel,
+     stop(car = null) { worldPick = null; if (story.chasing()) { story.letGo(); return; } const r = stopRace(state); state = r.state; handle(r.events, car); },
+diff --git a/waterfront/race/state.mjs b/waterfront/race/state.mjs
+index c9b544909..ead5eda74 100644
+--- a/waterfront/race/state.mjs
++++ b/waterfront/race/state.mjs
+@@ -307,5 +307,5 @@ export function stopRace(state) {
+   return { state, events };
+ }
+ 
+-/** The menu's words for it: after Go, a race for money costs what last place does; the opening race and a rematch cost nothing. */
++/** The menu's words for it (leaving is free, before Go and after). */
+ export const leaveLabel = () => 'Leave race';
+diff --git a/waterfront/radio.js b/waterfront/radio.js
+index e01c1b425..7d17da847 100644
+--- a/waterfront/radio.js
++++ b/waterfront/radio.js
+@@ -292,5 +292,5 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
+   play();
+   // Use playback, not the saved station switch. A blocked or stalled song leaves the car alone.
+   const audible = () => (enabled && playing && !player.paused) || host.audible();
+-  return { duck, dip, onAir: host.onAir, hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel, audible };
++  return { duck, dip, giveWay, onAir: host.onAir, hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel, audible };
+ }
+diff --git a/waterfront/roadside.js b/waterfront/roadside.js
+index c03b65f53..3f9052a5d 100644
+--- a/waterfront/roadside.js
++++ b/waterfront/roadside.js
+@@ -15,6 +15,7 @@ import { createConcreteMaterial } from './harbor-grade/concrete.js';
+ import { CITY_ASSET_ROOT } from './asset-root.mjs';
+ import { MARINA_WALK_WIDTH, curbGeometry, withEndRamps } from './curbs.mjs';
+ import { bankCurb, finishFerryCurb, footCurb } from './street-fixes/forecourt.mjs';
++import { createSidewalkBacks, openGround } from './street-fixes/sidewalk-back.mjs';
+ import { createHydrantSpot } from './street-fixes/hydrant-spots.mjs';
+ import { createNeighborhoodCurbs } from './neighborhood-curbs.mjs';
+ 
+diff --git a/waterfront/skateboard/ragdoll.mjs b/waterfront/skateboard/ragdoll.mjs
+index aa05a7480..1cb052a6a 100644
+--- a/waterfront/skateboard/ragdoll.mjs
++++ b/waterfront/skateboard/ragdoll.mjs
+@@ -30,9 +30,9 @@ const APART = [['crown', 'shL', 0.2], ['crown', 'shR', 0.2], ['crown', 'hipL', 0
+ 
+ /**
+  * A fall from the joints `points` at the velocity of `hit` (ride.mjs 'bail': { vx, vy, vz, nx, nz, why, low (over the hood of a car) }). `spin` -1..1
+- * turns the body a little to one side as it goes, so no two falls look alike.
++ * turns the body a little to one side as it goes, so no two falls look alike. `most`: it ends after this long in all cases (s).
+  */
+-export function startFall(points, hit, spin = 0) {
++export function startFall(points, hit, spin = 0, most = FALL.most) {
+   const p = points.map((q) => [...q]), rods = RODS.map(([a, b]) => [a, b, len(sub(p[a], p[b]))]);
+   const v = [hit.vx, hit.vy, hit.vz], into = Math.min(0, v[0] * hit.nx + v[2] * hit.nz), speed = Math.hypot(hit.vx, hit.vz);
+   const middle = p[J.hipL].map((c, i) => (c + p[J.hipR][i]) / 2);
+@@ -46,7 +46,7 @@ export function startFall(points, hit, spin = 0) {
+   const w = add(over, twist);
+   const dt = 1 / 120;
+   const was = p.map((q) => { const o = cross(w, sub(q, middle)); return sub(q, [(base[0] + o[0]) * dt, (base[1] + o[1]) * dt, (base[2] + o[2]) * dt]); });
+-  return { p, was, rods, t: 0, rest: 0, hits: 0, done: false };
++  return { p, was, rods, most, t: 0, rest: 0, hits: 0, done: false };
+ }
+ 
+ /** One tick (1/60 s). env as in ride.mjs. Mutates and returns the fall. `thud` is the hardest landing of the tick (m/s). */
+@@ -69,9 +69,22 @@ export function stepFall(fall, env) {
+   for (let i = 0; i < JOINTS; i++) fastest = Math.max(fastest, len(sub(p[i], was[i])) / dt);
+   fall.t += 1 / 60;
+   fall.rest = fastest < FALL.still * 3 && speedOf(fall) < FALL.still ? fall.rest + 1 / 60 : 0;
+-  fall.done = fall.rest > FALL.restFor || fall.t > FALL.most;
++  fall.done = fall.rest > FALL.restFor || fall.t > fall.most;
+   return fall;
+ }
++/**
++ * After stepFall: ends the fall about `by` seconds after it began, at any speed and on any hill. What asphalt alone does
++ * not stop in time slows evenly, all of the body at once. A body still in the air is left alone. height(x, z, y): the street.
++ */
++export function settleBy(fall, by, height) {
++  const m = middleOf(fall.p);
++  if (fall.done || m[1] - height(m[0], m[2], m[1]) > 1) return;
++  // (asphalt takes about 6 m/s a second by itself)
++  const pace = speedOf(fall), more = Math.max(0, pace / Math.max(0.06, by - fall.t) - 6), keep = 1 - Math.min(0.5, more / Math.max(pace, 0.1) / 60);
++  for (let i = 0; i < JOINTS; i++) for (const a of [0, 2]) fall.was[i][a] = fall.p[i][a] - (fall.p[i][a] - fall.was[i][a]) * keep;
++  // (by now it hardly moves; on a steep block a leg may still slide)
++  if (fall.t > by + 0.3) fall.done = true;
++}
+ /** How fast the middle of the body moves (m/s). */
+ export function speedOf(fall) {
+   const a = fall.p[J.hipL], b = fall.was[J.hipL];
+diff --git a/waterfront/sticky/index.js b/waterfront/sticky/index.js
+index db7bf22b5..463c57133 100644
+--- a/waterfront/sticky/index.js
++++ b/waterfront/sticky/index.js
+@@ -22,6 +22,8 @@ import { createStyle, stepStyle, multiplier, LABELS } from './combo.mjs';
+ import { SHIFT, MOODS, startShift, createShift, payFor, tickShift, bookedFare, unbookFare, boarded, styleEvents, settleFare, dropFare, shiftDollars, clockText, mayAskRider, shiftCardFits, shiftCardLeaves } from './fare-run.mjs';
+ import { createStore } from './store.mjs';
+ import { autoName, pickBoard, cleanName, createLocalBoard, courseRecord, OPENING_RECORD } from './board.mjs';
++import { countUp, createRideBox, RIDE_BOX_CSS } from './ride-box.mjs';
++import { priceFare } from '../taximeter.mjs';
+ import { cardMission, takeMission, missionLive } from './mission-offer.mjs';
+ import { createCoach, stepCoach, readSeen, writeSeen } from './coach.mjs';
+ import { hintDevice } from '../race/nos-hint-view.js';
+@@ -220,7 +222,7 @@ export function attachSticky(ctx) {
+     const ok = again && typeof race.restartOpening === 'function'
+       ? race.restartOpening(get().car, { pays: false })
+       : race.startOpening(get().car, staged, lead);
+-    if (ok) { opening.raced = true; raceBtn.hidden = true; if (ferry) act.reserveParkRide(opening.course); }
++    if (ok) { opening.raced = true; raceBtn.hidden = true; if (ferry && loopFare) act.reserveParkRide(opening.course); }
+     return ok;
+   }
+   raceBtn.onclick = () => { if (startOpening()) act.closeMenu(); };
+@@ -245,8 +247,9 @@ export function attachSticky(ctx) {
+     // very fun": the getaway starts right here, second-game.mjs. ?loopFare=1 books the loop's old fare to Fort Point. The $1,000 pays once per player, race/opening-prize.mjs, and a
+     // later finish pays the purse by place)
+     // (only from the Ferry Building: its line is on Marina Blvd, where that rider waits)
+-    const booked = ferry && act.startParkRide();
+-    run = booked ? raceDone(run, { place, of, seconds }, runT) : runOff(run);
++    const booked = ferry && loopFare && act.startParkRide();
++    const second = !booked && run.phase === 'race' && startSecond();
++    run = booked || second ? raceDone(run, { place, of, seconds, cents: (r.reward ?? 0) + (r.purse ?? 0) }, runT, second ? 'mission' : 'fare') : runOff(run);
+     const line = r.reward ? placeText + ' · ' + runClock(seconds)
+       : runClock(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
+     const freeDrive = ctx.touchScreen?.matches ? 'Keep driving' : 'Keep driving · E finds a fare';
+@@ -716,6 +719,10 @@ export function attachSticky(ctx) {
+     card: card?.dataset.kind ?? null, name, stalls, gaveUp: shift.gaveUp ?? 0, againMs: seen.againMs, firstFareMs: seen.firstFareMs, pickupDist: seen.pickupDist.slice(), store: store.read(),
+     raceButton: !raceBtn.hidden, marker: next.hidden ? null : next.textContent }),
+     startOpening, beginShift, leaveRace, letGo,
++    /** The player let the rider out: the shift ends without a card, and nobody new is called. */
++    stopShift: () => { if (shift.on) shift = createShift(); seen.asked = false; document.body.classList.remove('sticky-shift'); },
++    /** Test hook: `seconds` are left of the ride that is on. */
++    leftForTest: (seconds) => { if (shift.current) shift = { ...shift, current: { ...shift.current, left: seconds } }; return shift.current?.left ?? null; },
+     /** Test hook: the finish card for a given result ({ field: { result }, raceSeconds }). */
+     finishForTest: (info) => showFinish(info),
+     /** The Presidio run now: { phase, race, fare, result, coach (the tutorial line's step id or null) }. */
+diff --git a/waterfront/sticky/loop-hud.mjs b/waterfront/sticky/loop-hud.mjs
+index 0260b8d91..f26658c1a 100644
+--- a/waterfront/sticky/loop-hud.mjs
++++ b/waterfront/sticky/loop-hud.mjs
+@@ -34,7 +34,7 @@ export const LOOP_HUD_CSS = [
+   + ` ${H} #race-start-hint, ${H} #sticky-toast small, ${H} #sticky-toast b + *, ${H} #pg-toast, ${H} #sticky-finish-note small { display: none !important; }`,
+   // (an ordinary fare or shift: one direction cue, the map card with its street, and the fare's own card)
+   `${D} #place, ${D} .shift-meter, ${D} #race-start, ${D} #album-photo-btn, ${D} #sticky-next,`
+-  + ` ${D} #sticky-arrow, ${D} #bayfm-line, ${D} #caption-toggle, ${D} #act-hint, ${D} #act-prompt, ${D} #notice:empty { display: none !important; }`,
++  + ` ${D} #sticky-arrow, ${D} #bayfm-line, ${D} #caption-toggle, ${D} #act-hint, ${D} #act-prompt, ${D} #race-start-hint, ${D} #notice:empty { display: none !important; }`,
+   // (the fare: the clock only, not the price)
+   `${H} #trip-meter > div:first-child { display: none !important; }`,
+   // (the small map card: the street and the next turn, not the Find a fare button)
+diff --git a/waterfront/street-life/plan.mjs b/waterfront/street-life/plan.mjs
+index eaadbffb7..5c1797be4 100644
+--- a/waterfront/street-life/plan.mjs
++++ b/waterfront/street-life/plan.mjs
+@@ -11,6 +11,7 @@
+ // `angle` turns the piece's +z (out of the wall, or a car's nose) to the world: +z -> (sin a, cos a).
+ import { carFree } from '../car-free.mjs';
+ import { carLook, CURB_SHARE, OPEN_APART_M, OPEN_END_M, OPEN_GAP_M, OPEN_SHARE, OPEN_SHIFT_M, OPEN_STEP_M, OPEN_STREETS } from '../parked-share.mjs';
++import { inPresidio } from '../city-air/hip-roof.mjs';
+ import { BAY, bayHeight, CORNICE, GARAGE, STAIRS, AWNING, SHOP, TILE_ROOF, CAR_TYPES, lin } from './kit.mjs';
+ import { cleanRing, inside, rand, roofPlan, ringArea } from '../city-air/roof-detail.mjs';
+ import { AIR_TREE_CLASSES } from '../city-air/trees.mjs';
+diff --git a/waterfront/street-life/street-life.spec-node.mjs b/waterfront/street-life/street-life.spec-node.mjs
+index c21c263b7..04dc7d7d3 100644
+--- a/waterfront/street-life/street-life.spec-node.mjs
++++ b/waterfront/street-life/street-life.spec-node.mjs
+@@ -275,6 +275,9 @@ test('no kerb car anywhere in the city stands across its own street\'s lane on t
+     const { cars } = planKerb([-400, -400, 400, 400], { roads, rules: new Map(), degree: new Map([['n1', 1], ['n2', 1]]), ground: flat, cameras: [], packed: true });
+     for (const c of cars) if (/R:/.test(c.id)) assert.ok(Math.hypot(c.x, c.z + 120) - c.half > KERB_CUT_M - 1, `${c.id} stands beside the bend`);
+   }
++  // (and in the thinner rows the game plans: the spot the cab brushes at the top of Avila St is open)
++  const today = planKerb([-4140, -1200, -4040, -1090], { roads, rules: new Map(), degree, ground: flat, buildings: [], cameras: [] }).cars;
++  assert.ok(!today.some((c) => Math.hypot(c.x + 4078.7, c.z + 1159.0) < 4), 'the top of Avila St is open in the row as the game plans it');
+ });
+ 
+ test('no kerb car anywhere in the city stands in a building or over open water', () => {
+diff --git a/waterfront/sutro-baths/cliff-house.js b/waterfront/sutro-baths/cliff-house.js
+index 4c4703ccf..082e14f1d 100644
+--- a/waterfront/sutro-baths/cliff-house.js
++++ b/waterfront/sutro-baths/cliff-house.js
+@@ -221,9 +221,14 @@ export function buildCliffHouse(root,boards,low) {
+     gable(0,0,8,s*19.55,6.3,4.72,4);
+     gable(1,s*11.35,8,0,7.2,4.98,4.2);
+     // Projecting entrance bay and carriage canopy.
+-    floor(s*12.1,0,1.76,3.62,3.85,4.15,2,4);
+-    box(iron,s*13,1.91,0,2.02,3.8,7.3);
+-    box(ridge,s*14.26,3.44,0,4.5,.27,9.02);
++    open(s*12.1,0,1.76,3.62,3.85,4.15,2,4);
++    for(const t of turns) {
++      shell.kit.box(iron,s*13.93,1.91,t*2.4,.16,3.8,2.5);
++      shell.kit.box(iron,s*13,1.91,t*3.6,2.02,3.8,.1);
++      box(ridge,s*12.98,3.44,t*4.08,1.94,.27,.86);
++    }
++    shell.kit.box(iron,s*13.93,3.23,0,.16,1.16,2.3);
++    box(ridge,s*15.23,3.44,0,2.56,.27,9.02);
+     box(iron,s*16.46,3.88,0,.26,1.8,8.62);
+     scriptSign(house,'Cliff House',s*16.61,3.88,0,8.38,1.7,s*quarter,{script:'cliff',lettering:6.2,ground:'#1c1220'});
+     for(const y of [3.0,4.76]) box(bronze,s*16.46,y,0,.36,.054,8.78);
