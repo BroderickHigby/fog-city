@@ -149,6 +149,7 @@ import { deckLift, streetTerrainGrade } from './crossings/streets.mjs';
 import { northWaterfrontGrade } from './landscape/north-grades.mjs';
 import { correctBayBridge } from './bay-bridge/bridge.js';
 import { stabilizeTower } from './city/tower-detail.js';
+import { dressCoitTower } from './coit-park/tower-detail.js';
 import { dressBasilica } from './city/dolores-basilica.mjs';
 import { dressCathedral } from './city/grace-cathedral.mjs';
 import { RINCON_RESTAURANTS, addRinconRestaurants } from './bay-bridge/rincon-restaurants.js';
@@ -569,6 +570,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       }
       if (preview) ferry.dress(model); else if (id === 'ferry-building') ferry.detail(model);
       stabilizeTower(model);
+      dressCoitTower(model);
       dressBasilica(model);
       dressCathedral(model, terrain.height);
       correctMarineDriveLandmark(model);

@@ -114,25 +114,37 @@ normal = coitBump(-vViewPosition, normal, (coitH - 0.5) * 0.012 * coitF);`);
   return true;
 }
 
+let shared = null; // the one detail picture
+const concreteIn = (root) => {
+  const found = new Set();
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (isTowerConcrete(m)) found.add(m);
+  });
+  return found;
+};
+
+/** city.js, for each landmark before its first draw: added later, the tower's two programs are made twice, and each new one
+ *  stops the page (0.13 s on a Mac's first visit). */
+export function dressCoitTower(model) {
+  if (model.name !== 'landmark:coit-tower') return 0;
+  let n = 0;
+  for (const m of concreteIn(model)) if (addDetail(m, shared ??= detailTexture())) n++;
+  return n;
+}
+
 /**
- * Watch the scene until the tower's model has streamed in, then add the detail to its concrete.
+ * The same for a tower that came another way: watch the scene until its model has streamed in.
  * Returns { done, materials }.
  */
 export function addTowerDetail(scene, {every = 2000, tries = 90} = {}) {
   const state = {done: false, materials: []};
   if (typeof document === 'undefined') return state;
-  let texture = null, left = tries;
+  let left = tries;
   const look = () => {
-    const found = new Set();
-    scene.traverse((o) => {
-      if (!o.isMesh) return;
-      for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (isTowerConcrete(m)) found.add(m);
-    });
-    if (found.size) {
-      texture ??= detailTexture();
-      for (const m of found) if (addDetail(m, texture)) state.materials.push(m);
-      state.done = state.materials.length >= 2;
-    }
+    const found = concreteIn(scene);
+    for (const m of found) { addDetail(m, shared ??= detailTexture()); if (!state.materials.includes(m)) state.materials.push(m); }
+    state.done = state.materials.length >= 2;
     if (!state.done && --left > 0) setTimeout(look, every);
   };
   setTimeout(look, every);
