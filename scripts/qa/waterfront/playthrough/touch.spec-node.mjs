@@ -1,8 +1,8 @@
 // The touch player's pure parts (touch-core.mjs): the sticks it pushes for a driving input, and the thumb rules.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { steerStick, driveStick, stickPixels, fingersFor, wantKey, layoutProblems } from './touch-core.mjs';
-import { thumbTravel, touchDrivingInput } from '../../../../waterfront/touch-driving.mjs';
+import { steerStick, driveStick, walkStick, stickPixels, fingersFor, wantKey, layoutProblems } from './touch-core.mjs';
+import { thumbTravel, thumbWalk, touchDrivingInput } from '../../../../waterfront/touch-driving.mjs';
 
 test('the steering stick gives the wheel the bot wants, at any speed', () => {
   for (const speed of [0, 5, 12, 30]) for (const want of [-1, -.6, -.2, 0, .1, .45, 1]) {
@@ -30,7 +30,20 @@ test('the drive stick: gas up, brake down while rolling, Drift at a standstill, 
   // (the race's auto gas: no thumb for the gas, a pull to brake)
   assert.equal(driveStick({ throttle: 1 }, 20, { race: true }).drive, 0);
   assert.ok(driveStick({ brake: 1 }, 20, { race: true }).drive < 0);
-  assert.deepEqual(driveStick({ foot: true, forward: 1 }, 0).buttons, ['w']);
+  assert.deepEqual(driveStick({ foot: true, forward: 1 }, 0), { drive: 0, buttons: [] });
+});
+
+test('on foot the left stick walks and turns as the bot asked, with one thumb', () => {
+  const pad = { x: 20, y: 280, width: 150, height: 72 }, rects = { steer: pad, drive: { x: 600, y: 280, width: 72, height: 150 }, buttons: {} };
+  for (const forward of [-1, 0, .2, 1]) for (const steer of [-1, -.3, 0, .08, .6, 1]) {
+    const f = fingersFor({ foot: true, steer, forward }, rects), across = (f.steer.x - f.steer.land.x), up = f.steer.land.y - f.steer.y;
+    // (what the game makes of that finger: thumbTravel for each way, then thumbWalk)
+    const got = thumbWalk(thumbTravel(across, pad.width), thumbTravel(up, pad.height));
+    assert.ok(Math.abs(got.steer - steer) < .04 && Math.abs(got.throttle - forward) < .04, `steer ${steer}, forward ${forward}: ${JSON.stringify(got)}`);
+    assert.deepEqual(Object.keys(f), ['steer']);
+  }
+  // (a step back or a slow walk is another touch)
+  assert.notEqual(wantKey({ foot: true, steer: 0, forward: 1 }, 0), wantKey({ foot: true, steer: 0, forward: .2 }, 0));
 });
 
 test('the touch input the game makes from those sticks drives as the bot asked', () => {
