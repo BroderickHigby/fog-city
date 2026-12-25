@@ -43,7 +43,7 @@ async function drive(page: Page) {
   }
   await page.keyboard.up("w");
   looks.sort((a, b) => count(a) - count(b));
-  const middle = looks[Math.floor(looks.length / 2)];
+  const middle = looks[Math.floor(looks.length / 2)]!;
   expect(count(middle), JSON.stringify(looks, null, 1)).toBeLessThanOrEqual(LIMIT);
   // (it did look at a drive: the speed is there)
   expect(Object.keys(middle)).toContain("speed");
