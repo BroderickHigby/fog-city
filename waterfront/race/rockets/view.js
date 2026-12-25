@@ -5,10 +5,11 @@
 //    burning wreck together), each point with its own size, colour and alpha. Fire adds light, smoke
 //    covers. No scene lights are added (a change in the light set makes three.js rebuild every
 //    material: fogcity-frame-rate notes), so the flash is drawn, not lit.
-//  - A fireball: a fixed pool of glowing balls that swell and fade.
+//  - A fireball: a fixed pool of blasts of real fire (car-finish/fireball.js), one draw each.
 //  - The driver of an exploding car ejects on a parachute and floats down safe (CLAUDE.md: nobody is hurt).
 // Phones (App Store thread, 2026-12-23): one 64 px picture, fixed pools, smaller pools on `small`.
 import * as T from 'three';
+import { createFireballs } from '../../car-finish/fireball.js';
 
 export const ROCKET_VIEW = Object.freeze({
   pool: Object.freeze({ rockets: 14, fireballs: 6, chutes: 5, fire: 900, smoke: 900 }),
@@ -167,9 +168,7 @@ export function createRocketView({ scene, small = false, ground = null }) {
   // rockets and parachutes wait for the shader setup of every one of them)
   const rocketOne = rocketMesh(), chuteOne = chuteMesh();
   const rockets = Array.from({ length: P.rockets }, (_, i) => { const m = i ? rocketOne.clone() : rocketOne; scene.add(m); return m; });
-  const ballMat = new T.MeshBasicMaterial({ color: '#ffb347', transparent: true, opacity: 1, blending: T.AdditiveBlending, depthWrite: false, fog: false });
-  const ballGeo = new T.IcosahedronGeometry(1, 2);
-  const balls = Array.from({ length: P.fireballs }, () => { const m = new T.Mesh(ballGeo, ballMat.clone()); m.visible = false; m.renderOrder = 13; scene.add(m); return { m, t: Infinity }; });
+  const balls = createFireballs({ scene, count: P.fireballs });
   const chutes = Array.from({ length: P.chutes }, (_, i) => { const m = i ? chuteOne.clone() : chuteOne; scene.add(m); return { m, t: Infinity, vx: 0, vz: 0, vy: 0, ground: 0 }; });
   const burning = new Map(); // key -> { t, pose() }
   let pod = null, podOn = null, seed = 7;
@@ -187,8 +186,7 @@ export function createRocketView({ scene, small = false, ground = null }) {
   }
 
   function burst(e, big = true) {
-    const b = balls.find((x) => x.t === Infinity) ?? balls.reduce((a, x) => (x.t > a.t ? x : a));
-    b.t = 0; b.big = big; b.m.position.set(e.x, e.y + (big ? 1 : .4), e.z); b.m.visible = true;
+    balls.burst({ x: e.x, y: e.y, z: e.z, size: big ? 4.4 : 2.3, span: big ? 1.7 : 1 });
     const n = big ? 70 : 30;
     for (let i = 0; i < n; i++) {
       const a = rnd() * Math.PI * 2, u = rnd() * 2 - 1, r = Math.sqrt(1 - u * u), v = (big ? 9 : 6) * (.4 + rnd());
@@ -247,15 +245,7 @@ export function createRocketView({ scene, small = false, ground = null }) {
       if (rnd() < .9 * heat + .1) fire.spawn({ x: p.x + (rnd() - .5) * 1.4, y: p.y + .9, z: p.z + (rnd() - .5) * 2.4, vy: 1.5 + rnd() * 2, s: 1.4 * (.6 + rnd()) * (.5 + heat), g: .4, t: .5 + rnd() * .4, r: 1, gg: .75, b: .4, a: .8 * heat + .2 });
       if (rnd() < .5) smoke.spawn({ x: p.x + (rnd() - .5), y: p.y + 1.6, z: p.z + (rnd() - .5) * 2, vx: .4, vy: 2 + rnd() * 1.5, vz: .2, s: 1.8, g: 2, t: 2.2 + rnd(), r: .18, gg: .17, b: .17, a: .32 * (heat + .3), up: .4 });
     }
-    for (const b of balls) {
-      if (b.t === Infinity) continue;
-      b.t += dt;
-      const span = b.big ? .55 : .35, k = b.t / span;
-      if (k >= 1) { b.t = Infinity; b.m.visible = false; continue; }
-      b.m.scale.setScalar((b.big ? 4.2 : 2.2) * (.35 + .65 * Math.sqrt(k)));
-      b.m.material.opacity = (1 - k) * (1 - k);
-      b.m.material.color.setRGB(1, .75 - .4 * k, .4 - .35 * k);
-    }
+    balls.frame(dt);
     for (const c of chutes) {
       if (c.t === Infinity) continue;
       c.t += dt;
@@ -278,9 +268,9 @@ export function createRocketView({ scene, small = false, ground = null }) {
     fire.dispose(); smoke.dispose();
     for (const m of rockets) scene.remove(m);
     free(rocketOne); free(chuteOne);
-    for (const b of balls) { scene.remove(b.m); b.m.material.dispose(); }
+    balls.dispose();
     for (const c of chutes) scene.remove(c.m);
-    ballGeo.dispose(); tex?.dispose();
+    tex?.dispose();
     if (pod) { pod.parent?.remove(pod); free(pod); pod = null; }
     burning.clear();
   }

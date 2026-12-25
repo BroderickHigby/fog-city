@@ -560,6 +560,8 @@ const inFrontOf = (player, x, z) => aheadOf(player, x, z) > 0.5 * Math.hypot(x -
 /** Where a car that has left the street is kept: far off the map (not simulated, drawn or met). */
 const LIMBO = 4e5;
 const DRIVABLE = ['residential', 'collector', 'arterial'];
+/** Coit Tower's parking loop (Telegraph Hill Blvd): its nose-in stalls take the lane on the tower side (coit-park/plaza.js). */
+const NO_TRAFFIC = ['c12479002'];
 
 // Every street a traffic car may carry on along: the directed exits of each node (`into`: those that lead to it).
 export function streetExits(roads) {
@@ -654,7 +656,7 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   // Streets a car could not get along (something stands in the road there: learned when a car is stuck with
   // nothing ahead of it), and with them every exit that leads nowhere. No car is sent that way again.
   // The car-free streets count as such from the start (car-free.mjs): cars still cross them where an open street does.
-  const blocked = new Set(CAR_FREE_EDGES);
+  const blocked = new Set([...CAR_FREE_EDGES, ...NO_TRAFFIC]);
   const dead = deadExits(exits, blocked);
   // (what scene() was told: something goes on in the road there, and the traffic stops short of it)
   const scenes = [];

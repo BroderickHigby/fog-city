@@ -11,6 +11,7 @@ import { skyShadeOn } from './car-finish/sky-shade.mjs';
 import { warm } from './load-time/warm.js';
 import { pageQuality } from './load-time/quality.js';
 import { wasDrawn } from './air-perf/look-around.js';
+import { dressCar } from './car-finish/plates.js';
 import { bodySize, createDistanceCars, distanceBodies, distanceCarsOn } from './car-finish/distance-cars.js';
 /**
  * A moving car is drawn to DRAWN_M from the player, and its distance body dissolves before TRAFFIC_END_M from the eye
@@ -94,6 +95,7 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
       }
       o.material = paint.get(o.material);
     });
+    dressCar(root, v.id);
     root.visible = false;
     group.add(root);
     return {

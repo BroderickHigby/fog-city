@@ -16,7 +16,7 @@ import { createTileLoader } from '../../src/render/gltf-loader.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { cullStaticInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { LIGHT_NIGHT_INTENSITY } from '../../src/render/lights.ts';
-import { parkedLevel } from '../parked-share.mjs';
+import { keepsParked } from '../parked-share.mjs';
 import { CARS_M, FAR_FROM_M, FAR_TO_M, LANDMARK_NAME, parkedPlacements, standInCar } from './parked.mjs';
 
 let state = null;
@@ -26,7 +26,7 @@ const NO_SHADOW = new Set(['light_tower_flood.001', 'pier39_garage_concrete_inne
 
 function carMeshes(scene, root, model) {
   const extras = model.userData ?? {};
-  const cars = parkedLevel() > 0 ? parkedPlacements(extras) : []; // (no parked cars today: parked-share.mjs)
+  const cars = parkedPlacements(extras).filter((c, i) => keepsParked(`garage-${i}`)); // (no parked cars today: parked-share.mjs)
   if (!cars.length) return [];
   const source = standInCar();
   const geometry = new T.BufferGeometry();

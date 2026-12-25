@@ -37,6 +37,7 @@ import { SHORE_SITES, SHORE_REPLACES, SHORE_NIGHT, SHORE_NIGHT_BY_LAMPS } from '
 import { SHORE_BUILDERS, createShoreMaterials, setShoreNight } from './shore.js';
 import { PIER_SHEDS, STOREHOUSE_REPLACES, BUILDING_A, GROCERY, GROCERY_LOT, CLUBHOUSE, FIELDHOUSE } from './sites.mjs';
 import { parkCars } from './cars.js';
+import { keepsParked } from '../parked-share.mjs';
 import { streetGapFn } from './streets.mjs';
 import { REPLACED_BUILDINGS } from './replaced.mjs';
 import { runSteps, stepsOf } from '../air-perf/steps.mjs';
@@ -129,7 +130,7 @@ function facadeLettering(slot, name, { font, fill, width, height }) {
  *  - waterY: the drawn water plane (0)
  *  - quality: 'low' shortens the draw distances
  *  - shadows: buildings cast shadows (default true; off at low quality)
- *  - cars: park cars in the store's lot (default true); loadVehicle: async (id) => THREE.Object3D
+ *  - cars: park cars in the store's lot (default true; a number from 0 to 1 is the share that stands); loadVehicle: async (id) => THREE.Object3D
  *  - lotTrees: 'own' (default) draws the lot's trees here; 'city' leaves them to the city's tree
  *    layer, after the integrator appends `lotTrees` records to the trees world.mjs loads
  *  - sites: which sites to build (default all five)
@@ -256,7 +257,7 @@ export function* marinaLandmarksSteps(scene, options = {}) {
   const cars = { group: new T.Group(), count: 0, meshes: [], materials: [], error: null, setViewer: null };
   cars.group.name = 'marina:grocery:cars';
   if (sites.grocery) sites.grocery.main.add(cars.group);
-  const parked = options.cars === false || !sites.grocery ? [] : parkedCars(stalls, GROCERY_LOT.occupancy);
+  const parked = !sites.grocery ? [] : parkedCars(stalls, GROCERY_LOT.occupancy).filter((c, i) => keepsParked(`grocery-${i}`, Number(options.cars ?? 1)));
   const carsReady = parked.length
     ? parkCars(cars.group, parked, { load: options.loadVehicle, loadFar: options.loadVehicleFar, ground, shadows, disposed: () => disposed }).then((r) => { Object.assign(cars, { count: r.count, meshes: r.meshes, materials: r.materials ?? [], error: r.error, setViewer: r.setViewer ?? null }); if (Number.isFinite(seenX)) cars.setViewer?.(seenX, seenZ); })
     : Promise.resolve();

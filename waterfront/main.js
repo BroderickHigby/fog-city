@@ -262,6 +262,7 @@ import { createTraffic, curbMergeBlocked, followingSpeed } from './traffic.mjs';
 import { createTourPassing } from './tour-traffic.mjs';
 import { createParked } from './parked.mjs';
 import { parkedLevel, thinParked } from './parked-share.mjs';
+import { streetId } from './car-finish/car-number.mjs';
 import { createParkedView, PARKED_COLORS } from './parked-view.js';
 import { electricVehicles, sportsVehicles, streetModel, streetVariant, vehicleCircles } from './street-vehicles.mjs';
 import { parkedTint, placeShowCars, rideRecord, sportsNear, bodyDistance } from './sports-cars.mjs';
@@ -646,7 +647,7 @@ async function start() {
   addPier45Museum(scene, sky.waterY);
   addPier45Plaza(scene, ground);
   const coitPlaza = addCoitPlaza(scene, ground, {
-    cars: parkedLevel() > 0,
+    cars: parkedLevel(),
     stoneTop: (x, z) => curbs.stream.stoneTop(x, z),
     registerLot: (cars, changed) => city.streetLife.registerLot(cars, changed, {
       vehicle: car, dimensions: riding?.record.model.dimensions, taxi: taxiPark?.car, walker: walking.player,
@@ -919,7 +920,7 @@ async function start() {
     quality: low ? 'low' : 'high',
   }), r => {
     harbor = r;
-    startQueue.later('marina-landmarks', LATE_SITES.fortMason, (m) => m.marinaLandmarksSteps(scene, { cars: parkedLevel() > 0,
+    startQueue.later('marina-landmarks', LATE_SITES.fortMason, (m) => m.marinaLandmarksSteps(scene, { cars: parkedLevel(),
       groceryName: 'Safeway',
       world, roads, ground, quality, waterY: sky.waterY, harborPlan: harbor.plan,
     }), m => {
@@ -1251,6 +1252,7 @@ async function start() {
     parkedDirty = true;
     strays = strays.filter(st => st.record !== v);
     view.setPaint(v.paint ?? parkedTint(v, PARKED_COLORS));
+    view.setCar?.(streetId(v));
     view.setVisible(true);
     riding = { record: v, view };
     car = at?.car ?? makeCar(v.state.x, v.state.z, v.state.heading, ground(v.state.x, v.state.z));
@@ -1520,6 +1522,7 @@ async function start() {
         show: (v) => {
           v.occupants.update(0, { driverSeated: false });
           v.setPaint(record.paint ?? parkedTint(record, PARKED_COLORS));
+          v.setCar?.(streetId(record));
           restView(v, record.state);
           strays = strays.filter(st => st.record.id !== record.id);
           v.setVisible(true);
@@ -3345,7 +3348,7 @@ async function start() {
     const crash=waterCrash.info();
     (riding ? riding.view : cab).setVisible(crash.visible);
     wrecks.blink((riding ? riding.view : cab).body, riding ? null : cab.reflectionExclusions[1]);
-    drawWaterCrash(crash);
+    drawWaterCrash(crash, camera.position);
     gunplay?.begin();
     walking.draw(dt, eyeLevel && !gunplay?.arms && !filmCam && !doorBusy() && mode !== 'flight', accumulator / DT);
     race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body, mode === 'intro');

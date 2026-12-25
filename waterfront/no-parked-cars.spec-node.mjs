@@ -77,7 +77,11 @@ test('every source of parked cars in the game reads the level', () => {
   const added = main.match(/parked\.cars\.push\([^\n]*/g).filter((line) => !line.includes('startRide'));
   assert.ok(added.length > 0 && added.every((line) => line.includes('thinParked(')), added.join('\n'));
   assert.match(city, /createStreetLife\(root, \{ parkedLevel: parkedLevel\(\)/);
-  assert.match(main, /addCoitPlaza\(scene, ground, \{\s*cars: parkedLevel\(\) > 0/);
-  assert.match(main, /marinaLandmarksSteps\(scene, \{ cars: parkedLevel\(\) > 0/);
-  assert.match(fs.readFileSync(new URL('pier39-garage/index.js', import.meta.url), 'utf8'), /parkedLevel\(\) > 0 \? parkedPlacements/);
+  assert.match(main, /addCoitPlaza\(scene, ground, \{\s*cars: parkedLevel\(\),/);
+  assert.match(main, /marinaLandmarksSteps\(scene, \{ cars: parkedLevel\(\),/);
+  // The three sites take the number itself, so ?parked=.5 gives a part there too.
+  const site = (name) => fs.readFileSync(new URL(name, import.meta.url), 'utf8');
+  assert.match(site('pier39-garage/index.js'), /parkedPlacements\(extras\)\.filter\(\(c, i\) => keepsParked\(/);
+  assert.match(site('coit-park/plaza.js'), /parkedInStalls\(bays\)\.filter\(\(c\) => keepsParked\('coit-' \+ c\.index, carLevel\)\)/);
+  assert.match(site('marina-landmarks/index.js'), /\.filter\(\(c, i\) => keepsParked\(`grocery-\$\{i\}`, Number\(options\.cars \?\? 1\)\)\)/);
 });

@@ -9,7 +9,9 @@
 import * as T from 'three';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { placeVehicle } from '../vehicle-ground.mjs';
+import { plateBoxes, plateColor, plateMaterial, plateOf, platesOn } from '../car-finish/plates.js';
 import { EV_BASES } from '../fleet-tiers.mjs';
+import { liveriesOn, liveryColor, liveryPaint } from '../car-finish/livery.js';
 import { loadedFamily, vehicleFamily, vehicleFamilyFar, vehicleFamilyTiers } from '../family-models.js';
 
 /**
@@ -29,49 +31,53 @@ export function partsOf(source) {
   source.traverse((o) => {
     if (!o.isMesh) return;
     const key = o.geometry.uuid + '|' + o.material.uuid;
-    if (!parts.has(key)) parts.set(key, { geometry: o.geometry, material: o.material, at: [] });
+    if (!parts.has(key)) parts.set(key, { geometry: o.geometry, material: o.material, at: [], plates: platesOn ? plateBoxes(o) : null });
     parts.get(key).at.push(new T.Matrix4().multiplyMatrices(inverse, o.matrixWorld));
   });
   return [...parts.values()];
 }
 
 /** The instanced draws of one model file. `materials`: the pack's paint and dark glass, by the source material. */
-function createBatch(source, materials, shadows) {
+function createBatch(source, materials, shadows, model) {
   const group = new T.Group(), m = new T.Matrix4();
   group.name = 'race-pack:' + source.name;
-  const meshes = partsOf(source).map(({ geometry, material, at }) => {
-    const paint = material.name === 'paint', glass = /glass/.test(material.name);
-    if ((paint || glass) && !materials.has(material)) {
+  const meshes = partsOf(source).map(({ geometry, material, at, plates }) => {
+    const paint = material.name === 'paint', glass = /glass/.test(material.name), code = Boolean(plates);
+    if (code && !materials.has(material)) materials.set(material, plateMaterial(material, plates));
+    // (the drivers' numbers and stripes need the place of the part on its car, so each painted part has a material of its own)
+    const slot = paint && liveriesOn ? geometry : material;
+    if ((paint || glass) && !materials.has(slot)) {
       const own = paint ? fleetPaint(material) : Object.assign(material.clone(), { transparent: true, opacity: GLASS.opacity });
       own.color.set(paint ? '#ffffff' : GLASS.color);
-      materials.set(material, own);
+      materials.set(slot, paint ? liveryPaint(own, { model, toCar: at[0] }) : own);
     }
-    const mesh = new T.InstancedMesh(geometry, materials.get(material) ?? material, PACK_VIEW.most * at.length);
+    const mesh = new T.InstancedMesh(geometry, materials.get(slot) ?? material, PACK_VIEW.most * at.length);
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-    if (paint) mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(PACK_VIEW.most * at.length * 3), 3).setUsage(T.DynamicDrawUsage);
+    if (paint || code) mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(PACK_VIEW.most * at.length * 3), 3).setUsage(T.DynamicDrawUsage);
     mesh.count = 0; mesh.frustumCulled = false;
     mesh.castShadow = shadows && !mesh.material.transparent; mesh.receiveShadow = shadows;
     group.add(mesh);
-    return { mesh, at, paint };
+    return { mesh, at, paint, code };
   });
   let n = 0;
   return {
-    group,
+    group, shadows,
+    castShadows() { this.shadows = true; for (const { mesh } of meshes) { mesh.castShadow = !mesh.material.transparent; mesh.receiveShadow = true; } },
     begin() { n = 0; },
-    add(world, color) {
+    add(world, color, plate) {
       if (n >= PACK_VIEW.most) return;
-      for (const { mesh, at, paint } of meshes) for (let k = 0; k < at.length; k++) {
+      for (const { mesh, at, paint, code } of meshes) for (let k = 0; k < at.length; k++) {
         mesh.setMatrixAt(n * at.length + k, m.multiplyMatrices(world, at[k]));
-        if (paint) mesh.setColorAt(n * at.length + k, color);
+        if (paint || code) mesh.setColorAt(n * at.length + k, paint ? color : plate);
       }
       n++;
     },
     end() {
-      for (const { mesh, at, paint } of meshes) {
+      for (const { mesh, at, paint, code } of meshes) {
         mesh.count = n * at.length; mesh.visible = n > 0;
         if (!n) continue;
         mesh.instanceMatrix.needsUpdate = true;
-        if (paint) mesh.instanceColor.needsUpdate = true;
+        if (paint || code) mesh.instanceColor.needsUpdate = true;
       }
     },
     dispose() { group.removeFromParent(); for (const { mesh } of meshes) mesh.dispose(); },
@@ -100,10 +106,15 @@ export function createPackView({ scene, vehicleSurface, light = false, prepareBo
     if (light) { families.mid(model).then(got('mid')).catch(failed); families.far(model).then(got('far')).catch(failed); }
     else families.tiers(model).then((t) => Object.assign(set, t)).catch(failed);
   }
-  function batchOf(source, shadows) {
-    if (batches.has(source)) return batches.get(source);
+  function batchOf(source, shadows, model) {
+    if (batches.has(source)) {
+      // (first drawn in the place of a far body, when it was the only file here: a near or middle car casts its shadow)
+      const had = batches.get(source);
+      if (shadows && had && !had.shadows) had.castShadows();
+      return had;
+    }
     batches.set(source, null);
-    const batch = createBatch(source, materials, shadows), race = raceNo;
+    const batch = createBatch(source, materials, shadows, model), race = raceNo;
     // (made ready after its race was over: it goes, also when the next race has already asked for its own)
     const show = () => { if (race === raceNo) { scene.add(batch.group); batches.set(source, batch); } else batch.dispose(); };
     const wait = prepareBody?.(batch.group);
@@ -116,7 +127,7 @@ export function createPackView({ scene, vehicleSurface, light = false, prepareBo
       const chassis = new T.Group(), body = new T.Group();
       chassis.name = 'race-rival:' + it.key;
       chassis.add(body); scene.add(chassis);
-      c = { chassis, body, color: new T.Color(it.entry.paint), model: it.entry.model, tier: null, shown: false };
+      c = { chassis, body, color: liveryColor(it.entry.paint, it.key), plate: plateColor(plateOf(it.key)), model: it.entry.model, tier: null, shown: false };
       cars.set(it.key, c);
     }
     return c;
@@ -126,7 +137,7 @@ export function createPackView({ scene, vehicleSurface, light = false, prepareBo
   function drawable(model, tier) {
     const set = files.get(model) ?? {};
     for (const [k, source] of [[tier, set[tier]], ['mid', set.mid], ['far', set.far], ['far', families.loaded(model) ?? families.loaded(EV_BASES.get(model))]]) {
-      const batch = source && batchOf(source, k !== 'far');
+      const batch = source && batchOf(source, k !== 'far', model);
       if (batch) { last.set(model, batch); return batch; }
     }
     return last.get(model) ?? null;
@@ -149,12 +160,13 @@ export function createPackView({ scene, vehicleSurface, light = false, prepareBo
         c.tier = packTier(d, light);
         c.chassis.updateMatrixWorld(true);
         const batch = drawable(c.model, c.tier);
-        if (batch) batch.add(c.body.matrixWorld, c.color); else { c.shown = false; bare = true; }
+        if (batch) batch.add(c.body.matrixWorld, c.color, c.plate); else { c.shown = false; bare = true; }
       }
       for (const [key, c] of cars) if (!seen.has(key)) c.shown = c.chassis.visible = false;
       for (const b of batches.values()) b?.end();
     },
     root: (key) => cars.get(key)?.chassis ?? null,
+    body: (key) => cars.get(key)?.body ?? null,
     shown: (key) => Boolean(cars.get(key)?.shown),
     /** A car in view could not be drawn in the last frame. */
     waiting: () => bare,

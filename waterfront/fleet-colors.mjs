@@ -10,5 +10,5 @@ export const STREET_COLORS = Object.freeze([
 // A rival keeps the same finish on the starting grid and in the garage.
 export const RIVAL_COLORS = Object.freeze({
   dax: '#d4127a', priya: '#159994', moss: '#30333b', juno: '#9bc544',
-  tobias: '#507191', lark: '#e57731', wes: '#b52735',
+  tobias: '#507191', lark: '#f2b411', wes: '#b52735',
 });

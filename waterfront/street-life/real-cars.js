@@ -17,6 +17,9 @@ import { vehicleFamilyTiers } from '../family-models.js';
 import { REAL_CAR_MODELS } from './kerb-cars.mjs';
 import { createStandIns } from '../air-perf/hand-over.js';
 import { pageQuality } from '../load-time/quality.js';
+import { boardColor, boardRole, hasBoards, plateBoxes, plateColor, plateMaterial, plateOf, platesOn } from '../car-finish/plates.js';
+
+const NONE = new THREE.Matrix4().makeScale(0, 0, 0); // (an instance that is not drawn)
 
 export const REAL_CAR_RANGE_M = 45;
 export const REAL_CAR_MAX = 12;
@@ -90,8 +93,8 @@ export function mergeFleetModel(root, detail = root) {
   root.updateMatrixWorld(true);
   // Car frame: the fleet's nose is -z; turn it a half turn so the nose is +z as the kit's.
   const toCar = new THREE.Matrix4().makeRotationY(Math.PI).multiply(new THREE.Matrix4().copy(root.matrixWorld).invert());
-  const sets = { paint: part(), parts: part(), lamps: part(), glass: part() };
-  let paintSrc = null, partsSrc = null;
+  const sets = { paint: part(), parts: part(), lamps: part(), glass: part(), board: part(), rack: part() };
+  let paintSrc = null, partsSrc = null, plates = null;
   const white = new THREE.Color(1, 1, 1);
   const upgrades = new Set();
   if (detail !== root) {
@@ -107,12 +110,12 @@ export function mergeFleetModel(root, detail = root) {
   root.traverse((o) => {
     if (!o.isMesh || Array.isArray(o.material)) return;
     const mat = o.material, name = mat?.name ?? '';
-    // The surf wagon's bars and both boards use unnamed solid colours.
-    if (!name && o.parent?.name !== 'surf-wagon_roof_equipment') return;
-    if (name === 'lamp_cover' || upgrades.has(name)) return;
+    const board = boardRole(o); // (drawn apart: few wagons carry them)
+    if (board) { bake(o, toCar, board === 'board' ? white : mat.color, sets[board]); return; }
+    if (!name || name === 'lamp_cover' || upgrades.has(name)) return;
     if (name === 'paint') { paintSrc ??= mat; bake(o, toCar, white, sets.paint); return; }
     if (name === 'fleet_glass' || mat.transparent) { bake(o, toCar, white, sets.glass); return; }
-    if (mat.map && o.geometry.attributes.uv) { partsSrc ??= mat; bake(o, toCar, mat.color ?? white, sets.parts); return; }
+    if (mat.map && o.geometry.attributes.uv) { partsSrc ??= mat; plates ??= plateBoxes(o); bake(o, toCar, mat.color ?? white, sets.parts); return; }
     if (name === 'alloy') bakeAlloy(o, toCar, sets.lamps);
     else bake(o, toCar, mat.color ?? white, sets.lamps);
   });
@@ -127,7 +130,7 @@ export function mergeFleetModel(root, detail = root) {
   paint.vertexColors = true;
   paint.color.setScalar(1);
   const parts = partsSrc
-    ? Object.assign(partsSrc.clone(), { name: 'street-life:real-parts', vertexColors: true })
+    ? Object.assign(plates && platesOn ? plateMaterial(partsSrc, plates) : partsSrc.clone(), { name: 'street-life:real-parts', vertexColors: true })
     : new THREE.MeshStandardMaterial({ name: 'street-life:real-parts', vertexColors: true, roughness: 0.6, metalness: 0.2 });
   parts.color?.setRGB(1, 1, 1);
   if ('emissiveIntensity' in parts) parts.emissiveIntensity = 0;
@@ -146,13 +149,14 @@ export function mergeFleetModel(root, detail = root) {
     name: 'street-life:real-glass', color: 0x0a0d10, roughness: 0.105, metalness: 0.0, transparent: true, opacity: 0.48,
     clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 0.85, depthWrite: false,
   });
-  const mats = { paint, parts, lamps, glass };
+  const mats = { paint, parts, lamps, glass, board: lamps, rack: lamps };
   const out = [];
   let triangles = 0;
-  for (const key of ['paint', 'parts', 'lamps', 'glass']) {
+  for (const key of ['paint', 'parts', 'lamps', 'glass', 'board', 'rack']) {
     if (!geo[key]) continue;
     triangles += geo[key].attributes.position.count / 3;
-    out.push({ key, geometry: geo[key], material: mats[key], shadow: key === 'paint' || key === 'parts' });
+    out.push({ key, geometry: geo[key], material: mats[key], shadow: key !== 'lamps' && key !== 'glass' });
+    if (key === 'parts') out.at(-1).plates = Boolean(plates && platesOn);
   }
   return { parts: out, length: box.max.z - box.min.z, width: box.max.x - box.min.x, triangles };
 }
@@ -189,14 +193,17 @@ export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = ()
       rec.root = new THREE.Group();
       rec.root.name = 'street-life:real-car:' + key;
       group.add(rec.root);
-      rec.meshes = merged.parts.map(({ key: part, geometry, material, shadow }) => {
+      rec.meshes = merged.parts.map(({ key: part, geometry, material, shadow, plates }) => {
         const mesh = new THREE.InstancedMesh(geometry, material, room);
         mesh.name = `street-life:real-car:${id}:${part}`;
         mesh.castShadow = shadow; mesh.receiveShadow = true;
         mesh.count = 0; mesh.visible = false;
         mesh.frustumCulled = false;
         mesh.userData.painted = part === 'paint';
-        if (mesh.userData.painted) mesh.setColorAt(0, new THREE.Color(1, 1, 1));
+        // (what an instance's color holds: its paint, its plate's number, its board's color)
+        mesh.userData.tint = part === 'paint' ? 'paint' : plates ? 'plate' : part === 'board' ? 'board' : null;
+        mesh.userData.board = part === 'board' || part === 'rack';
+        if (mesh.userData.tint) mesh.setColorAt(0, new THREE.Color(1, 1, 1));
         rec.root.add(mesh);
         return mesh;
       });
@@ -227,7 +234,7 @@ export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = ()
       shade.place(slot.shadow, m4, slot.rec.width, slot.rec.length);
       for (const { rec, i } of [slot, ...slot.under]) {
         compose(c, rec);
-        for (const mesh of rec.meshes) { mesh.setMatrixAt(i, m4); mesh.instanceMatrix.needsUpdate = true; }
+        for (const mesh of rec.meshes) { mesh.setMatrixAt(i, mesh.userData.board && !hasBoards(c.id) ? NONE : m4); mesh.instanceMatrix.needsUpdate = true; }
       }
     },
     /** distance(car): metres from the viewer, for the near bodies. Returns the cars that need no other body. */
@@ -267,13 +274,16 @@ export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = ()
           if (slot.rec === rec) { slot.i = i; slot.shadow = shaded; shade.place(shaded++, m4, rec.width, rec.length); }
           else slot.under.push({ rec, i });
           for (const mesh of rec.meshes) {
-            mesh.setMatrixAt(i, m4);
-            if (mesh.userData.painted) mesh.setColorAt(i, col.setRGB(c.color[0], c.color[1], c.color[2]));
+            mesh.setMatrixAt(i, mesh.userData.board && !hasBoards(c.id) ? NONE : m4);
+            const { tint } = mesh.userData;
+            if (tint === 'paint') mesh.setColorAt(i, col.setRGB(c.color[0], c.color[1], c.color[2]));
+            else if (tint === 'plate') mesh.setColorAt(i, plateColor(plateOf(c.id), col));
+            else if (tint === 'board') mesh.setColorAt(i, col.setRGB(...boardColor(c.id)));
           }
         });
         for (const mesh of rec.meshes) {
           mesh.count = list.length;
-          mesh.visible = list.length > 0;
+          mesh.visible = mesh.userData.board ? list.some((c) => hasBoards(c.id)) : list.length > 0;
           mesh.instanceMatrix.needsUpdate = true;
           if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
         }

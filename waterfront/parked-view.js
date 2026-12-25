@@ -8,6 +8,7 @@ import { parkedTint } from './sports-cars.mjs';
 import { CulledSet, passCullFor } from '../src/render/pass-cull.ts';
 import { warm } from './load-time/warm.js';
 import { pageQuality } from './load-time/quality.js';
+import { boardColor, boardRole, hasBoards, plateBoxes, plateColor, plateMaterial, plateOf, platesOn } from './car-finish/plates.js';
 import { bodySize, createDistanceCars, distanceBodies, distanceCarsOn } from './car-finish/distance-cars.js';
 
 export { STREET_COLORS as PARKED_COLORS };
@@ -21,7 +22,9 @@ export async function createParkedView(scene, parked, vehicleSurface) {
   const models = new Map(),
     pose = new T.Object3D(),
     transform = new T.Matrix4(),
-    color = new T.Color();
+    color = new T.Color(),
+    code = new T.Color(); // a plate's number or a board's color
+  const whiteBoard = (material) => { const m = material.clone(); m.color.setRGB(1, 1, 1); return m; };
   for (const v of parked.cars) {
     if (!models.has(v.model.id)) models.set(v.model.id, []);
     models.get(v.model.id).push(v);
@@ -40,7 +43,8 @@ export async function createParkedView(scene, parked, vehicleSurface) {
     root.traverse((o) => {
       if (!o.isMesh) return;
       const paint = o.material.name === 'paint';
-      const mat = parkedFinish(o.material);
+      const plates = platesOn ? plateBoxes(o) : null, board = boardRole(o);
+      const mat = plates ? plateMaterial(o.material, plates) : board === 'board' ? whiteBoard(o.material) : parkedFinish(o.material);
       const mesh = new T.InstancedMesh(o.geometry, mat, size);
       mesh.castShadow = !mat.transparent;
       mesh.receiveShadow = true;
@@ -48,7 +52,7 @@ export async function createParkedView(scene, parked, vehicleSurface) {
       mesh.count = 0;
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
       scene.add(mesh);
-      parts.push({ local: o.matrixWorld.clone(), mesh, paint });
+      parts.push({ local: o.matrixWorld.clone(), mesh, board, tint: paint ? 'paint' : plates ? 'plate' : board === 'board' ? 'board' : null });
       if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
       bounds.union(partBox.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld));
     });
@@ -57,7 +61,7 @@ export async function createParkedView(scene, parked, vehicleSurface) {
     for (const clear of [false, true]) {
       const own = parts.filter((p) => p.mesh.material.transparent === clear);
       if (!own.length) continue;
-      const set = new CulledSet(own.map((p) => p.mesh), size, own.map((p) => p.paint));
+      const set = new CulledSet(own.map((p) => p.mesh), size, own.map((p) => p.tint !== null));
       own.forEach((p, k) => { p.set = set; p.k = k; });
       culled.push(set);
     }
@@ -131,10 +135,13 @@ export async function createParkedView(scene, parked, vehicleSurface) {
           bodies.put(v.model.id, size, pose.matrix, color);
           continue;
         }
-        for (const { local, paint, set: own, k } of set.parts) {
+        for (const { local, tint, board, set: own, k } of set.parts) {
           transform.multiplyMatrices(pose.matrix, local);
+          if (board && !hasBoards(v.id)) transform.makeScale(0, 0, 0);
           own.setMatrix(k, set.count, transform);
-          if (paint) own.setColor(k, set.count, color);
+          if (tint === 'paint') own.setColor(k, set.count, color);
+          else if (tint === 'plate') own.setColor(k, set.count, plateColor(plateOf(v.id), code));
+          else if (tint === 'board') own.setColor(k, set.count, code.setRGB(...boardColor(v.id)));
         }
         centre.copy(set.sphere.center).applyMatrix4(pose.matrix);
         for (const own of set.sets) own.setSphere(set.count, centre.x, centre.y, centre.z, set.sphere.radius);

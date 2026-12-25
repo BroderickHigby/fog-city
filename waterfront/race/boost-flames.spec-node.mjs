@@ -11,7 +11,7 @@ test('a boosting car shows its flames on its wheels, none while it is thrown ove
   const flames = (susp, boost) => {
     fx.lean(susp, drift, dt);
     fx.update(dt, { racing: true, car, drift, boost, dax: null, daxBoost: 0, daxDrift: null, others: [], wet: 0, tires: null, hit: null });
-    return fx.flames.player.visible;
+    return fx.flames.player.group.visible;
   };
   assert.equal(flames(springs, 0), false, 'no boost, no flames');
   assert.equal(flames(springs, 2), true, 'on its wheels');

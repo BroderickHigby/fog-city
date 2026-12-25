@@ -101,7 +101,7 @@ export const CARS = Object.freeze([
   Object.freeze({ kind: 'car', id: 'moss-sedan', rival: 'moss', name: 'Moss\'s black sedan', about: 'A black cab that has never braked early.', model: 'taxi-sedan', paint: RIVAL_COLORS.moss, price: null }),
   Object.freeze({ kind: 'car', id: 'juno-hatch', rival: 'juno', name: 'Juno\'s lime hatch', about: 'A small lime hatch that drives mostly sideways.', model: 'compact-hatch', paint: RIVAL_COLORS.juno, price: null }),
   Object.freeze({ kind: 'car', id: 'tobias-suv', rival: 'tobias', name: 'Tobias\'s slate SUV', about: 'Wide, heavy and always in your way.', model: 'utility-suv', paint: RIVAL_COLORS.tobias, price: null }),
-  Object.freeze({ kind: 'car', id: 'lark-sedan', rival: 'lark', name: 'Lark\'s orange sedan', about: 'Saves its nitro for the very last straight.', model: 'sedan', paint: RIVAL_COLORS.lark, price: null }),
+  Object.freeze({ kind: 'car', id: 'lark-sedan', rival: 'lark', name: 'Lark\'s yellow sedan', about: 'Saves its nitro for the very last straight.', model: 'sedan', paint: RIVAL_COLORS.lark, price: null }),
   Object.freeze({ kind: 'car', id: 'wes-pickup', rival: 'wes', name: 'Wes\'s red pickup', about: 'A little dented. Wes says it came like that.', model: 'short-pickup', paint: RIVAL_COLORS.wes, price: null }),
 ]);
 /** The car the player starts with: the taxi (owned, not a rival's). */

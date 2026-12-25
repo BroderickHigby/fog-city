@@ -55,7 +55,7 @@ export function splitTriangles(geometry, pick) {
  *   model: the loaded cab.glb scene; body: the sprung group it sits in; sign: vehicle.js's roof
  *   sign; occupants: optional, read every 0.25 s so the roof light goes out while a fare rides.
  */
-export function createTaxiLighting({ model, body, sign, occupants }) {
+export function createTaxiLighting({ model, body, sign, occupants, dayTail = 0 }) {
   const crossover = model.getObjectByName('cab')?.userData?.cabin?.seatCount === 4;
   model.updateMatrixWorld(true);
   const lens = { tail: null, chmsl: null, reverse: null, reflector: null };
@@ -206,7 +206,7 @@ export function createTaxiLighting({ model, body, sign, occupants }) {
 
   function apply() {
     if (rearSpill) rearSpill.intensity = level.tail * (.12 + 1.32 * level.brake);
-    if (led.guide) led.guide.emissiveIntensity = stopTail(crossover ? Math.max(.27, level.tail) : level.tail, level.brake, 1.02, 1.84);
+    if (led.guide) led.guide.emissiveIntensity = stopTail(Math.max(crossover ? .27 : 0, dayTail, level.tail), level.brake, 1.02, 1.84);
     if (led.stop) led.stop.emissiveIntensity = 2.85 * level.brake;
     if (led.centre) led.centre.emissiveIntensity = 2.65 * level.brake;
     if (lens.tail) {
