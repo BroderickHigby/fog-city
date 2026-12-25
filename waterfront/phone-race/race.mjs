@@ -28,7 +28,7 @@ import { createForm, createTimetable } from './gaps.mjs';
 export const HZ = 60, DT = 1 / HZ;
 export const RULES = Object.freeze({
   cars: 6,          // the player and five rivals
-  most: 16,         // and never more (a test may ask for them: ?cars=12)
+  most: 20,         // and never more: a test on a device asks for them (?cars=12, ?cars=20), and more do not fit behind the line
   count: 3,         // seconds of 3, 2, 1
   pace: .955,       // the rivals' pace against the full game's opening race: a new player can win
   // The rubber band (paceOf): the seconds each rival wants to be in front of the player, first to last, and how hard he
@@ -48,7 +48,9 @@ export const RULES = Object.freeze({
   // passed falls back, up to `behind` seconds. Measured with five test drivers, three races each, 12 cars: a very good
   // one ends 1st or 2nd, a good one 1st to 3rd, an average one 4th to 7th, a weak one and a learner 6th to 12th.
   field: Object.freeze({
-    from: 9, lanes: Object.freeze([-5.13, -1.7, 1.73]), apart: 7.5, front: 4,
+    // (`apart`: metres from row to row, less when the rows would reach back over metre `straight`, where the street turns;
+    // `side`: from the middle of the outer car to the edge of the road)
+    from: 9, lanes: Object.freeze([-5.13, -1.7, 1.73]), apart: 7.5, front: 4, straight: 18.5, side: 1.2,
     last: .02, first: .9, scale: 6, behind: 5,
     // How hard each keeps to his place: from `least` (the last of them) or `floor` (the first) of his pace, so that nobody
     // waits long at the front for a slow driver, up to `most`; at `full` seconds short of his place he has all he can.
@@ -92,10 +94,15 @@ export const wantOf = (k, n, W = RULES.band.want) => (n > W.length ? W[0] + (W.a
 export const leadAt = (rank, n, done, F = RULES.field) => Math.max(-F.behind, F.scale * (F.first + (F.last - F.first) * rank / Math.max(1, n - 1) - done));
 
 /** The grid of a big field: rows of three on the lanes, the first row in front, behind the start line. */
-const lanesGrid = ({ route, start }, n, F = RULES.field) => Array.from({ length: n }, (_, i) => {
-  const row = Math.floor(i / F.lanes.length), col = i % F.lanes.length, s = start - F.front - row * F.apart, offset = F.lanes[col], p = route.at(s, offset);
-  return { i, row, col, s, offset, x: p.x, z: p.z, heading: p.heading };
-});
+const lanesGrid = ({ route, start }, n, F = RULES.field) => {
+  const rows = Math.ceil(n / F.lanes.length), apart = Math.min(F.apart, (start - F.front - F.straight) / Math.max(1, rows - 1));
+  return Array.from({ length: n }, (_, i) => {
+    const row = Math.floor(i / F.lanes.length), col = i % F.lanes.length, s = start - F.front - row * apart;
+    // (on a narrow street all lanes move over, so that the outer one stays on the road)
+    const offset = F.lanes[col] + Math.max(0, F.side - F.lanes[0] - route.street(s).width / 2), p = route.at(s, offset);
+    return { i, row, col, s, offset, x: p.x, z: p.z, heading: p.heading };
+  });
+};
 
 /** The grid of a small field: two columns, and the first row stands farther apart. So the player behind it sees a free street, and a boost at Go does not end in the car ahead. */
 const openGrid = (course, n, more = RULES.open) => gridSlots(course, n).map((it) => {

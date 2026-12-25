@@ -180,6 +180,24 @@ test('a big field: the player starts in the last row and comes forward through i
   assert.ok(places[0] >= 4 && it.place <= 4, `a good driver passes them one after the other: ${places.join(' ')}, at the line ${it.place}`);
 });
 
+test('the most cars (for the test on a device): room for everybody on the grid at both ends, and a race that ends', () => {
+  assert.equal(RULES.most, 20);
+  const it = make({ cars: RULES.most, parked });
+  for (const back of [false, true]) {
+    it.grid(1, back);
+    const { route, start } = it.course, all = [it.car, ...it.rivals.map((r) => r.d.car)].map((car) => route.nearest(car.x, car.z, start));
+    assert.equal(all.length, 20);
+    for (const [i, a] of all.entries()) {
+      assert.ok(a.s > 8 && a.s < start && Math.abs(a.d) < route.street(a.s).width / 2 - 1, `car ${i} stands on the street behind the line: metre ${a.s.toFixed(1)}`);
+      for (const b of all.slice(i + 1)) assert.ok(Math.abs(a.s - b.s) > 6 || Math.abs(a.d - b.d) > 3, 'a car length or a lane between two cars');
+    }
+    let backs = 0;
+    it.start();
+    for (let i = 0; i < HZ * 260 && it.phase !== 'done'; i++) { it.step(it.autopilot()); backs += it.events.filter((e) => e.type === 'back').length; }
+    assert.equal(it.phase, 'done'); assert.equal(backs, 0, 'nobody is put back on the street');
+  }
+});
+
 test('in a big field the last rival is passed first and the first one near the end', () => {
   const passed = (rank) => { for (let done = 0; done <= 1; done += .01) if (leadAt(rank, 11, done) <= 0) return done; return 1; };
   const when = Array.from({ length: 11 }, (_, rank) => passed(rank));
