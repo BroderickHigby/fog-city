@@ -345,6 +345,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, 1, 1);
     renderer.__fcProgramOnly = true; // (look-around.js: the object itself is not ready by this)
     try { withStandIns(material, () => direct.call(renderer, cam, sc, geometry, material, object, group)); } finally { renderer.__fcProgramOnly = false; }
+    pace.drawn?.();
     renderer.state.useProgram(null); // (else a real draw of this material right after it keeps the stand-ins)
     if (!was) gl.disable(gl.SCISSOR_TEST);
     gl.scissor(Math.round(box.x * k), Math.round(box.y * k), Math.round(box.z * k), Math.round(box.w * k));
@@ -358,6 +359,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     return true;
   };
   renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
+    let first = false; // (this draw is the first one of its program)
     // (a person's body is never culled, but it waits like the rest: a new one stopped the frame for its program, 96 ms on the Mac)
     if (live && sc !== null && sc.isScene && (object.frustumCulled !== false || object.userData.crowdCompact === true) && material && !renderer.debug.checkShaderErrors) {
       if (sc !== scene || cam !== camera) { scene = sc; camera = cam; }
@@ -397,7 +399,9 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
         if (r === 0) {
           readProgram(program);
           pace.note(); drawn.add(program); read.add(program); linked.add(program); fresh.delete(program);
-          return direct.call(this, cam, sc, geometry, material, object, group);
+          const out = direct.call(this, cam, sc, geometry, material, object, group);
+          pace.drawn?.();
+          return out;
         }
         if (r > rankNow && !pace.impatient()) { holdBack(); pace.hold(); return; }
         if (!read.has(program)) {
@@ -407,7 +411,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
           firstUseMs += performance.now() - t0;
         }
         if (!pace.may()) { holdBack(); return; }
-        drawn.add(program);
+        drawn.add(program); first = true;
         if (slowLog) (stats.firstDraws ??= []).push([Math.round(performance.now()), document.body.classList.contains('playing') ? 'drive' : 'menu', object.name || object.parent?.name, material.name || material.type]);
       }
       if (isFresh) {
@@ -415,6 +419,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
         const t0 = performance.now();
         const out = direct.call(this, cam, sc, geometry, material, object, group);
         firstUseMs += performance.now() - t0;
+        if (first) pace.drawn?.();
         phase.spend?.(performance.now() - t0);
         stats.firstUses++;
         return out;
@@ -423,7 +428,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     // (drawn without the gate: an object without a view test, the player's car while the menu warms it up)
     else if (pace && live && sc !== null && sc.isScene && material) {
       const program = props.get(material).currentProgram;
-      if (program !== undefined && !drawn.has(program)) { drawn.add(program); read.add(program); linked.add(program); pending.delete(program); pace.note(); }
+      if (program !== undefined && !drawn.has(program)) { drawn.add(program); read.add(program); linked.add(program); pending.delete(program); pace.note(); first = true; }
     }
     // (early first frame) the shadow pass: a depth program is compiled on its first draw, a few a frame
     if (earlyUntil && sc === null && material && props.get(material).currentProgram === undefined) {
@@ -436,11 +441,16 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
         return out;
       }
     }
-    if (!slowLog) return direct.call(this, cam, sc, geometry, material, object, group);
+    if (!slowLog) {
+      const out = direct.call(this, cam, sc, geometry, material, object, group);
+      if (first) pace.drawn?.();
+      return out;
+    }
     // (?gateLog=1: every draw that took over 8 ms, with why the gate let it through)
     const had = material ? props.get(material).currentProgram : undefined;
     const t0 = performance.now();
     const out = direct.call(this, cam, sc, geometry, material, object, group);
+    if (first) pace.drawn?.();
     const ms = performance.now() - t0;
     if (ms > 8 && slowLog.length < 400) {
       const why = !live ? 'not-live' : sc === null || !sc.isScene ? 'pass' : object.frustumCulled === false ? 'unculled' : had === undefined ? 'timeout-new' : had !== props.get(material).currentProgram ? 'variant' : 'timeout-or-other';

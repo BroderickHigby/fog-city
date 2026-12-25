@@ -511,6 +511,34 @@ test('new programs go out a few at a time while the graphics process is slow, an
   assert.ok(drive(60, 1000).frames < (PATIENCE_MS + 100 / A_SECOND * 1000 + 1000) / 16);
 });
 
+test("in Safari's engine each new program is timed by itself: a dear one buys frames of rest, stored ones go out together, and without a new one nothing is asked", async () => {
+  const { createTimedPace, COST_MS, OWED_FRAMES } = await import('./first-draw-pace.mjs');
+  /** `left` programs of `price` ms; a frame takes `usual` ms and what its new programs cost. */
+  const drive = (price, usual = 16, left = 100) => {
+    let t = 0, asked = 0, most = 0, frames = 0, busy = 0, rest = 0, longestRest = 0;
+    const pace = createTimedPace({ now: () => t, settle: () => { t += price; asked++; } });
+    while (left > 0 && frames < 5000) {
+      let n = 0;
+      while (left > 0 && pace.may()) { left--; n++; pace.drawn(); }
+      most = Math.max(most, n); frames++; if (n) { busy++; rest = 0; } else longestRest = Math.max(longestRest, ++rest);
+      t += usual; pace.frame();
+    }
+    const before = asked; for (let i = 0; i < 100; i++) pace.frame();
+    return { most, frames, left, busy, longestRest, quiet: asked === before, ms: t };
+  };
+  const cold = drive(54);
+  assert.equal(cold.left, 0); assert.equal(cold.most, 1); assert.ok(cold.longestRest >= 1); // (no two dear ones in a frame, and frames of rest between them)
+  assert.ok(cold.ms / cold.frames <= 16 + COST_MS + 1, `${cold.ms / cold.frames} ms a frame`);
+  const stored = drive(0.4);
+  assert.equal(stored.left, 0); assert.ok(stored.frames <= 2, `${stored.frames} frames`);
+  // a slow chip pays back OWED_FRAMES frames at most, so its city fills as well
+  const slow = drive(400);
+  assert.equal(slow.left, 0); assert.ok(slow.longestRest < OWED_FRAMES);
+  // where every frame is slow, a new program is a small part of it: no frames of rest
+  assert.equal(drive(300, 500).longestRest, 0);
+  assert.ok(cold.quiet && stored.quiet && slow.quiet);
+});
+
 test('the menu finds one object for each program that no frame has drawn, the smallest, and puts its pictures back', async () => {
   const { createDrawPicker, withStandIns } = await import('./menu-draws.mjs');
   const T = await import('three');

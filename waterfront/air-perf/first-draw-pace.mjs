@@ -108,8 +108,53 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
   };
 }
 
-/** On a real context. Off in Safari's engine, where asking for a marker stops the page as well; ?firstPace=1 or 0 decides. */
+/** A program that cost more than this many frames' share does not hold the next one back any longer (a slow chip must finish too). */
+export const OWED_FRAMES = 4;
+/**
+ * The rule for Safari's engine. There the page itself stands still at the end of every frame until the graphics process has
+ * taken in all of its commands: a marker is always passed by the next frame and tells nothing, and a frame with ten new
+ * programs is one stop of half a second. So each new program is timed by itself: settle() asks one question right behind
+ * its first draw, which is answered when the program is finished. That time is owed, and paid back costMs() a frame (half of
+ * the frame's own time, where frames are slow); a new one goes out while less than a frame's share is owed. A frame without
+ * new programs asks nothing.
+ */
+export function createTimedPace({ settle, now = () => performance.now(), costMs = () => COST_MS }) {
+  const stats = { on: true, timed: true, firsts: 0, held: 0, allowance: 1, price: FIRST_PRICE, usual: 0, longest: 0, ms: 0 };
+  let owed = 0, last = now(), here = 0; // (here: what this frame's new programs cost)
+  return {
+    stats,
+    behind: () => owed >= costMs(),
+    clear: () => true,
+    impatient: () => false,
+    hold() { stats.held++; },
+    note() { stats.firsts++; },
+    may() {
+      if (owed >= costMs()) { stats.held++; return false; }
+      stats.firsts++;
+      return true;
+    },
+    /** Right behind the first draw of a program. */
+    drawn() {
+      const t0 = now(); settle();
+      const ms = now() - t0, share = costMs();
+      here += ms;
+      owed = Math.min(owed + ms, share * OWED_FRAMES);
+      stats.ms += ms; stats.longest = Math.max(stats.longest, ms);
+      stats.price = ms > stats.price ? ms : stats.price + (ms - stats.price) * 0.5;
+      stats.allowance = Math.max(1, Math.min(MOST, Math.ceil(share / Math.max(stats.price, 0.1))));
+    },
+    frame() {
+      const t = now(), own = t - last - here;
+      owed = Math.max(0, owed - Math.max(costMs(), own / 2));
+      last = t; here = 0;
+    },
+  };
+}
+
+/** On a real context. Off in Safari's engine, where asking for a marker stops the page as well; ?firstPace=1 or 0 decides,
+ *  ?firstPace=timed is the rule for Safari's engine. */
 export function installFirstDrawPace(gl, { safari = false, flag = null, costMs, stored } = {}) {
+  if (flag === 'timed' && typeof gl?.getError === 'function') return createTimedPace({ costMs, settle: () => { gl.getError(); } });
   if (flag === '0' || (safari && flag !== '1') || typeof gl?.fenceSync !== 'function') return null;
   return createFirstDrawPace({
     costMs, stored,
