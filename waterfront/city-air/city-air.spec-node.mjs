@@ -86,6 +86,8 @@ test('the building, road and far edits land on the real shared shaders', () => {
   assert.ok(patchBuildingAir(plain), 'building anchors present');
   assert.ok(patchRoadAir(compiled(shared.roadUv).fragmentShader), 'road anchors present');
   assert.equal(patchRoadAir(compiled(shared.ground).fragmentShader), null, 'the ground keeps its shader');
+  // From the driver's seat this line lay in the middle of one-way halves (Sunset Boulevard).
+  assert.match(patchRoadAir(compiled(shared.roadUv).fragmentShader), /yellow \*= [^;]*smoothstep\( 20\.0, 45\.0, cameraPosition\.y - vFcWorld\.y \)/, 'the far yellow line shows from the air only');
   assert.deepEqual(installCityAir(shared).sort(), ['fc:building', 'fc:building-flat', shared.roadUv.name].sort());
   const air = compiled(shared.building).fragmentShader;
   assert.match(air, /fcAirRoof\( fcSeed/);

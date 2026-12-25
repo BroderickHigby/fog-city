@@ -119,7 +119,9 @@ const ROAD_AIR = /* glsl */ `
     float yellow = 0.0;
     yellow += clamp( ( min( -0.04, acrossM + 0.5 * fm ) - max( -0.15, acrossM - 0.5 * fm ) ) / fm, 0.0, 1.0 );
     yellow += clamp( ( min( 0.15, acrossM + 0.5 * fm ) - max( 0.04, acrossM - 0.5 * fm ) ) / fm, 0.0, 1.0 );
-    yellow *= lane * smoothstep( 0.1, 0.22, px ) * 0.85;
+    // (from the air only: on the ground the stripe meshes reach far enough, and a one-way half of a divided
+    // street, such as Sunset Boulevard, got this line in the middle of its lanes)
+    yellow *= lane * smoothstep( 0.1, 0.22, px ) * smoothstep( 20.0, 45.0, cameraPosition.y - vFcWorld.y ) * 0.85;
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.42, 0.07 ), clamp( yellow, 0.0, 1.0 ) );
   }
   #endif
@@ -156,7 +158,7 @@ export function patchFarAir(src) {
 export function installCityAir(shared) {
   const done = [];
   for (const m of [shared?.building, shared?.buildingFlat]) if (wrap(m, 'wf:air-building:v1', patchBuildingAir)) done.push(m.name);
-  for (const m of [shared?.roadUv]) if (wrap(m, 'wf:air-road:v1', patchRoadAir)) done.push(m.name);
+  for (const m of [shared?.roadUv]) if (wrap(m, 'wf:air-road:v2', patchRoadAir)) done.push(m.name);
   return done;
 }
 /** Install on the far skyline material (a MeshStandardMaterial; the GPU node path is left alone). */
