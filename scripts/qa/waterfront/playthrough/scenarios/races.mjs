@@ -496,7 +496,10 @@ scenarios.push({
       return { mph: Math.round(v.car.speed * 2.237) };
     });
     await s.step('B on the result card', async () => {
-      await s.goal({ kind: 'idle' });
+      // (from a car at rest: at 90 mph without a driver the next wall throws the player out of it, and that is no door that B opened)
+      await rest(s);
+      const { race: { phase } } = await s.view();
+      if (phase !== 'result') throw new StepFailed(`The result card was gone before B (the race is "${phase}")`);
       await s.tap(1, 40);
       const v = await s.pass(1.5);
       const out = { phase: v.race.phase, card: Boolean(v.extra.raceUi?.card), onFoot: Boolean(v.onFoot), mode: v.mode };
