@@ -15,7 +15,7 @@ To add a building:
      to each other, `decks` are what one stands on (every room, less the holes)
    - `lift`: [{ name, at, floor, out }], the cars of one lift, a stop each (`lift.mjs`)
    - `dug`: [rectangle, ...], where a hill would come up through the floor: the drawn ground is cut open there (`ground.js`)
-   - `signOut`, `signUp`: where the sign that shows the way in hangs, meters out of the first door and over its head (`marker.js`)
+   - `signOut`, `signUp`: where the sign that shows the way in hangs, meters out of the first door and over its head (`marker.js`); `signs`: the doors that get one, when it is not only the first
    - `plan`: { floor, tour }: `tour` is the walk the tests take, from the street through every room and out
    - `model` (public/), `budget` { bytes }, `hide` (meshes or materials of the outside model to take away), `rig` (camera)
 2. A look (`inside.js` says what it gives): doors to turn, how the inside is built and lit. Put it in `LOOKS` in `index.js`.

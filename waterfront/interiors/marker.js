@@ -29,9 +29,9 @@ function sign() {
 }
 
 /** Where the sign of a house hangs. */
-export function houseSign(house, world) {
-  const door = house.doors[0], [x, z] = house.outside(door, house.signOut ?? 1.2), ground = house.ground ?? meshGroundHeight(world, house.at.x, house.at.z);
-  return { id: house.id, at: [x, ground + house.plan.floor + door.height + (house.signUp ?? .9), z] };
+export function houseSign(house, world, k = 0) {
+  const door = house.doors[k], [x, z] = house.outside(door, house.signOut ?? 1.2), ground = house.ground ?? meshGroundHeight(world, house.at.x, house.at.z);
+  return { id: house.id + (k || ''), at: [x, ground + house.plan.floor + door.height + (house.signUp ?? .9), z] };
 }
 
 /** `update(eye, inside)` each picture; `within(eye)`: a place that has its own way to tell. */

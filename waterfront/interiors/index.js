@@ -6,6 +6,7 @@ import { conservatoryLook } from '../conservatory/look.js';
 import { meshGroundHeight } from '../../src/sim/world.ts';
 import { cameraRig, STREET_RIG } from './camera.mjs';
 import { graceLook } from '../grace-inside/look.js';
+import { palaceLook } from '../palace-inside/look.js';
 import { deYoungLook } from '../de-young/look.js';
 import { ferrySign } from './ferry-sign.mjs';
 import { HOUSES } from './houses.mjs';
@@ -13,12 +14,12 @@ import { createInside } from './inside.js';
 import { createLifts } from './lift.mjs';
 import { createMarker, houseSign } from './marker.js';
 
-const LOOKS = { conservatory: conservatoryLook, 'de-young': deYoungLook, 'cliff-house': cliffHouseLook, 'city-hall': cityHallLook, academy: academyLook, 'grace-cathedral': graceLook };
+const LOOKS = { conservatory: conservatoryLook, 'de-young': deYoungLook, 'cliff-house': cliffHouseLook, 'city-hall': cityHallLook, academy: academyLook, 'grace-cathedral': graceLook, palace: palaceLook };
 
 export function createInteriors(scene, world, { low = false } = {}) {
   const all = HOUSES.map((house) => createInside(scene, house, LOOKS[house.id], { low, base: house.ground ?? meshGroundHeight(world, house.at.x, house.at.z) })), floors = HOUSES.map((house) => house.floor(world));
   const holds = HOUSES.map((house) => house.holds(world)), within = (p) => HOUSES[holds.findIndex((has) => has(p.x, p.y, p.z))] ?? null;
-  const signs = [...HOUSES.map((house) => houseSign(house, world)), ferrySign(world)].map((sign) => createMarker(scene, sign)), lifts = createLifts(HOUSES.filter((house) => house.lift), world);
+  const signs = [...HOUSES.flatMap((house) => (house.signs ?? [0]).map((k) => houseSign(house, world, k))), ferrySign(world)].map((sign) => createMarker(scene, sign)), lifts = createLifts(HOUSES.filter((house) => house.lift), world);
   const shade = { level: 0, node: null };
   return {
     /** The height of a house's floor or steps, or null. */
