@@ -10,6 +10,7 @@ import { relens } from '../taxi-lighting/lens.js';
 import { wheelRollSpeed, wheelSteer } from '../tire-feedback.mjs';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { placeVehicle } from '../vehicle-ground.mjs';
+import { thrownHeight } from '../cab-shadow.mjs';
 import { vehicleFamilyTiers } from '../family-models.js';
 import { skyShadeOn, skyShadeQuad } from '../car-finish/sky-shade.mjs';
 import { onTouch, withKey } from '../key-names.mjs';
@@ -97,7 +98,12 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
         }
       }
       placeVehicle(chassis, body, c, susp, vehicleSurface);
-      if (shade) shade.visible = c.grounded !== false;
+      if (shade) {
+        const up = thrownHeight(susp);
+        shade.visible = c.grounded !== false;
+        shade.material.opacity = 1 / (1 + .55 * up);
+        shade.material.userData.lift.value = up;
+      }
     },
     dispose() { scene.remove(chassis); },
   };

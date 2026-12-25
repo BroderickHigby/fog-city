@@ -1,5 +1,8 @@
 import { CAR } from '../src/sim/car.ts';
 import { crossingBlend } from './soma-streets/crossing.mjs';
+import { sunkIn } from './above-road.mjs';
+import { turn } from './knockables/body.mjs';
+import { ROLL } from './rollover.mjs';
 import { deckSupports, restingSuspension } from './suspension.mjs';
 
 // The median road ribbon at the parked fleet is 15 cm above terrain. The
@@ -50,13 +53,33 @@ export function vehiclePose(c, springs, surface, lift = fleetDrawLift(c.x, c.z))
   return { y: c.y + lift, pitch: c.pitch ?? 0, roll: c.roll ?? 0, springs };
 }
 
+function raise(chassis, body, c, p, surface) {
+  if (!surface?.ground || !p.springs || surface.deckAt(c.x, c.z) != null) return;
+  chassis.updateMatrix(); body.updateMatrix();
+  chassis.position.y += sunkIn(chassis, body, p.springs, surface.ground, p.y - c.y);
+}
+
 export function placeVehicle(chassis, body, c, springs, surface, lift, rock) {
   const p = vehiclePose(c, springs, surface, lift);
   chassis.position.set(c.x, p.y, c.z);
   chassis.rotation.set(p.pitch + (rock?.pitch ?? 0), -c.heading, -p.roll + (rock?.roll ?? 0), 'YXZ');
+  if (body && p.springs?.turn) {
+    // A car going over (rollover.mjs): the whole body, about its center of mass, in the world's own frame.
+    const { q, high } = p.springs.turn, half = c.heading / 2, a = Math.sin(half), b = Math.cos(half);
+    chassis.rotation.set(0, -c.heading, 0, 'YXZ');
+    // (the chassis's own turn, -heading about y, taken off first)
+    const local = [b * q[0] + a * q[2], b * q[1] + a * q[3], b * q[2] - a * q[0], b * q[3] - a * q[1]];
+    const [x, y, z] = turn(local, 0, ROLL.com, 0);
+    body.quaternion.set(...local);
+    body.position.set(-x, high - y, -z);
+    raise(chassis, body, c, p, surface);
+    return p.springs;
+  }
   if (body) {
+    body.position.x = body.position.z = 0;
     body.position.y = p.springs?.offset ?? 0;
     body.rotation.set(p.springs?.pitch ?? 0, 0, p.springs?.roll ?? 0);
+    raise(chassis, body, c, p, surface);
   }
   return p.springs;
 }
