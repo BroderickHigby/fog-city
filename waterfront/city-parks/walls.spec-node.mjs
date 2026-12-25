@@ -7,6 +7,7 @@ import { DT } from '../../src/sim/contract.ts';
 import { roadGround } from '../crossings/streets.mjs';
 import { prepareWorld } from '../world.mjs';
 import data from './plans.json' with { type: 'json' };
+import { parkDrawLift } from './site.mjs';
 import { solidAt } from '../promenade/places.mjs';
 
 const tile = (name) => readFileSync(new URL('../../public/tiles/sf/' + name, import.meta.url));
@@ -47,4 +48,11 @@ test('the column and the kiosks of Union Square are solid, and the square betwee
   for (const hut of plan.huts.filter((h) => h.kind !== 'gone')) assert.ok(solidAt(world, ...middle(hut.ring), 0.3), hut.kind);
   const [cx, cz] = middle(plan.huts.find((h) => h.kind === 'column').ring);
   for (let a = 0; a < 6.28; a += 0.4) for (const r of [9, 14, 19]) assert.ok(!solidAt(world, cx + Math.cos(a) * r, cz + Math.sin(a) * r, 0.5), `${a} ${r}`);
+});
+
+test('a car stands on the stone of a square, not a hand above it, and on the street at its edge', () => {
+  assert.ok(parkDrawLift(-1181, 842) < 0.03);
+  assert.equal(parkDrawLift(-1175, 900), undefined);
+  const plan = data.plans.find((p) => p.id === 'union-square'), [[ax, az], [bx, bz]] = plan.map, m = [(ax + bx) / 2, (az + bz) / 2];
+  assert.ok(parkDrawLift(m[0] - 0.05, m[1] + 0.2) > 0.12);
 });

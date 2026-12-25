@@ -3,7 +3,7 @@
 import { rgb, tone } from '../alamo-square/mesher.js';
 import { PAT } from '../alamo-square/materials.js';
 
-const GRANITE = rgb('#b9b4a8'), DARK = rgb('#8f8b82'), BRONZE = rgb('#5d6f5c'), GLASS = rgb('#1d262a'), FRAME = rgb('#3a3d3c');
+const GRANITE = rgb('#b9b4a8'), DARK = rgb('#8f8b82'), BRONZE = rgb('#5d6f5c'), GLASS = rgb('#6f858c'), FRAME = rgb('#a9adab'), INSIDE = rgb('#d8cdb8');
 
 const middle = (ring) => ring.reduce((s, p) => [s[0] + p[0] / ring.length, s[1] + p[1] / ring.length], [0, 0]);
 /** The ring grown or shrunk about its middle to `k` times its size. */
@@ -62,6 +62,8 @@ export function kiosk(m, { ring, high }, ground) {
     const b = wall[(i + 1) % wall.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(2, Math.round(l / 1.5)), out = [(a[0] + b[0]) / 2 - cx, 0, (a[1] + b[1]) / 2 - cz], o = Math.hypot(out[0], out[2]);
     const at = (t, y, d = 0) => [a[0] + (b[0] - a[0]) * t + out[0] / o * d, y, a[1] + (b[1] - a[1]) * t + out[2] / o * d];
     m.glass.quadFacing(at(0, floor + 0.32), at(1, floor + 0.32), at(1, top), at(0, top), GLASS, out, PAT.plain, 1);
+    // A counter and a row of shelves behind the glass, seen as a pale band and a dark one.
+    P.quadFacing(at(0.04, floor + 0.32, 0.015), at(0.96, floor + 0.32, 0.015), at(0.96, floor + 1.25, 0.015), at(0.04, floor + 1.25, 0.015), INSIDE, out, PAT.plain);
     for (let k = 0; k <= n; k++) { const e = 0.045 / l, t = Math.min(1 - e, Math.max(e, k / n)); m.metal.quadFacing(at(t - e, floor + 0.32, 0.05), at(t + e, floor + 0.32, 0.05), at(t + e, top, 0.05), at(t - e, top, 0.05), FRAME, out); }
     for (const y of [floor + 0.32, floor + 2.35, top - 0.1]) m.metal.quadFacing(at(0, y, 0.04), at(1, y, 0.04), at(1, y + 0.09, 0.04), at(0, y + 0.09, 0.04), FRAME, out);
   });

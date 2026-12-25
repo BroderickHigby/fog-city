@@ -36,3 +36,25 @@ export const lowHuts = (tile) => (tile.buildings.some((b) => HUT.has(b.id))
     const hut = HUT.get(b.id);
     return hut ? { ...b, topY: b.baseY + hut.high, ...(hut.kind ? { footprint: hut.ring } : {}) } : b;
   }) } : tile);
+
+/**
+ * How high a car is drawn over the terrain in a park (m), or undefined outside. A street lies FLEET_DRAW_LIFT_M over the
+ * terrain, a park's own ground does not: with the street's lift a car floated a hand above the stone of a square. Over
+ * the first BLEND_M inside the edge the lift goes from one to the other.
+ */
+const STREET_LIFT = 0.155, PARK_LIFT = 0.02, BLEND_M = 2.5;
+const AREAS = data.plans.filter((p) => p.map?.length > 2).map(({ map, x0, z0, x1, z1 }) => ({ map, x0, z0, x1, z1 }));
+export function parkDrawLift(x, z) {
+  for (const { map, x0, z0, x1, z1 } of AREAS) {
+    if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+    let inside = false, near = Infinity;
+    for (let i = 0, j = map.length - 1; i < map.length; j = i++) {
+      const [ax, az] = map[i], [bx, bz] = map[j], dx = bx - ax, dz = bz - az;
+      if (az > z !== bz > z && x < dx * (z - az) / dz + ax) inside = !inside;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      near = Math.min(near, Math.hypot(x - ax - dx * t, z - az - dz * t));
+    }
+    if (inside) return STREET_LIFT + (PARK_LIFT - STREET_LIFT) * Math.min(1, near / BLEND_M);
+  }
+  return undefined;
+}

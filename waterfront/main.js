@@ -193,7 +193,7 @@ import { createCityParks } from './city-parks/index.js';
 import { createTwinPeaks, RADIO_HOUSE } from './twin-peaks/index.js';
 import { createCoronaHeights } from './corona-heights/index.js';
 import { createOceanBeach } from './ocean-beach/index.js';
-import { HUTS } from './city-parks/site.mjs';
+import { HUTS, parkDrawLift } from './city-parks/site.mjs';
 import {
   createDrivingSurface,
   rollingResistance,
@@ -417,7 +417,7 @@ async function start() {
   // Cab models load alongside the city. They only sample its decks at render time.
   const vehicleSurface = {
     deckAt: wheelDeck,
-    drawLift: bakeryDrawLift,
+    drawLift: (x, z) => bakeryDrawLift(x, z) ?? parkDrawLift(x, z),
     // Only the signed runout past the physical apron can lie under a level deck.
     apron: (x, z) => forecourt.height(x, z) == null ? forecourt.tireHeight(x, z) : null,
     ground: (x, z) => ground(x, z),
