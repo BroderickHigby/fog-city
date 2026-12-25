@@ -138,7 +138,7 @@ export function addSillyActs({ def, ACTIVITIES, adult, cyc, pulse, face, skateSt
   });
 
   const FAN = [[1.75, 0.3], [2.3, -0.35]];
-  spot('silly-moves', 'Four friends do the same dance, one of them always the wrong way round', () => many('dancer', 4), (g, t, ms) => {
+  spot('silly-moves', 'Four friends do the same dance, one of them always the wrong way round', () => [adult('dancer', { slot: 0 }), ...many('friend', 3)], (g, t, ms) => {
     const beat = t * 1.95, n = Math.floor(beat / 8), MOVES = ['raiseRoof', 'point', 'shuffle', 'sprinkler', 'robot', 'twist', 'airGuitar', 'armsUp'], odd = n % 4;
     const out = ms.map((m, i) => {
       const [pose, turn] = inTurn(m, MOVES, n + g.seed % 8, cyc(beat, 8) / 1.5, beat * 0.5 + 0.02 * i);

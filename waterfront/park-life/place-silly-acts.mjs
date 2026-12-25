@@ -33,8 +33,10 @@ const put = (at, run) => { const g = { kind: kindFor(at.x, at.z, run), x: at.x, 
 const json = (f) => JSON.parse(fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url)));
 const drive = { ...world, props: propsFromStreetDetail({ furniture: json('street-furniture.json'), trees: json('street-trees.json'), signs: json('street-signs.json') }) };
 const P = (p) => (Array.isArray(p) ? [p[0], p.at(-1)] : [p.x, p.z]), trail = makeMarinaTrail(route, roads);
+/** Nobody fools around beside the rails: the streetcar's strip in the middle of the Embarcadero is not a sidewalk (m from a track). */
+const RAILS = 8;
 const lines = [
-  ...buildAlignment(roads, json('muni.json'), (x, z) => meshGroundHeight(world, x, z)).tracks.map((t) => ({ half: 2.6, points: Array.from({ length: Math.ceil(t.path.length / 3) + 1 }, (_, i) => pathAt(t.path, Math.min(t.path.length, i * 3))) })),
+  ...buildAlignment(roads, json('muni.json'), (x, z) => meshGroundHeight(world, x, z)).tracks.map((t) => ({ half: 1.4 + RAILS, points: Array.from({ length: Math.ceil(t.path.length / 3) + 1 }, (_, i) => pathAt(t.path, Math.min(t.path.length, i * 3))) })),
   ...[...roads.edges, ...json('roads.json').edges].filter((e) => !e.tunnel).map((e) => ({ points: e.points, half: roadHalfWidth(e) + 0.4 })),
   { points: Array.from({ length: Math.ceil(trail.length / 4) }, (_, i) => trail.at(i * 4)), half: TRAIL_WIDTH / 2 },
 ].map(({ points, half }) => ({ half, points: points.map(P) }));
