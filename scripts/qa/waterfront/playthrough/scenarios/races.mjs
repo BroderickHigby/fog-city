@@ -109,9 +109,10 @@ const rivalsOut = () => {
 
 /**
  * One race from the grid to its result card: the countdown, the race, the result, the purse on the meter.
- * Returns { ok, place, of, seconds, card } (ok false when a step failed).
+ * Returns { ok, place, of, seconds, card } (ok false when a step failed). `again`: the course was driven to the line before, so the
+ * time against that run shows, and the sign of the next turn stands under it.
  */
-export async function raceOnce(s, label, { north = false } = {}) {
+export async function raceOnce(s, label, { north = false, again = false } = {}) {
   const before = (await s.view()).earnings.cents;
   const grid = await s.step(`${label}: the countdown`, async () => {
     await s.goal({ kind: 'race', launch: true });
@@ -122,9 +123,17 @@ export async function raceOnce(s, label, { north = false } = {}) {
   });
   if (!grid.ok) return { ok: false };
   const race = await s.step(`${label}: race to the line`, async () => {
-    const v = await s.drive('the finish line', { kind: 'race' }, (v) => !RACING.includes(v.race.phase),
-      { sim: 900, progress: (v) => v.race.s, stall: 75 });
-    return { seconds: +v.race.seconds.toFixed(1), metres: Math.round(v.race.s), respawns: v.race.respawns, rockets: v.race.rockets, phase: v.race.phase, rivalsOut: await s.eval(rivalsOut) };
+    const over = (v) => !RACING.includes(v.race.phase), progress = (v) => v.race.s;
+    let ghost;
+    if (again) {
+      const seen = await s.drive('the time against the last run, with the sign of a turn', { kind: 'race' }, (v) => v.extra.raceUi?.ghost?.turn || over(v), { sim: 300, progress, stall: 75 });
+      ghost = seen.extra.raceUi?.ghost ?? null;
+      if (ghost) await s.picture('ghost');
+    }
+    const v = await s.drive('the finish line', { kind: 'race' }, over, { sim: 900, progress, stall: 75 });
+    if (ghost === null) throw new StepFailed('No time against the last run shows in the rematch');
+    if (ghost?.over) throw new StepFailed(`The sign of the next turn lies ${ghost.over} px on the time against the last run`, ghost);
+    return { ...(ghost && { ghost: ghost.text }), seconds: +v.race.seconds.toFixed(1), metres: Math.round(v.race.s), respawns: v.race.respawns, rockets: v.race.rockets, phase: v.race.phase, rivalsOut: await s.eval(rivalsOut) };
   });
   if (!race.ok) return { ok: false };
   const result = await s.step(`${label}: the result card and the purse`, async () => {
@@ -208,7 +217,7 @@ function courseScenario(id) {
         return { phase: v.race.phase, at: { x: Math.round(v.car.x), z: Math.round(v.car.z) } };
       });
       if (re.ok) {
-        const second = await raceOnce(s, 'Rematch', { north: id === 'north' });
+        const second = await raceOnce(s, 'Rematch', { north: id === 'north', again: true });
         if (second.ok) {
           await s.step('Press "Back to the shift"', async () => {
             await s.click('#race-back');
