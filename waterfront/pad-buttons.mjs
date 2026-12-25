@@ -43,3 +43,10 @@ export function padY({ onFoot = false, locked = false, rockets = false, canLeave
   if (onFoot || !locked || (canLeave && Math.abs(speed) < RACE_DOOR)) return 'door';
   return rockets ? 'rocket' : 'locked';
 }
+
+/**
+ * The buttons of the controller that a card takes from the car while it has the focus: all of them under the run's results. Under the
+ * shift's total only A, B and the d-pad: that card goes when the car drives off, when a rider is called (X) or when the player gets out
+ * (Y), so the pedals, the stick, X and Y stay the car's (playthrough whole-game, 2026-12-25: nothing moved until a key was pressed).
+ */
+export const cardTakes = (kind, pressed) => kind !== 'sticky-shift-card' || [PAD.a, PAD.b, PAD.up, PAD.down, PAD.left, PAD.right].some((i) => pressed(i));

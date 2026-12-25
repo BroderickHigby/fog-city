@@ -6,7 +6,7 @@
 // and every element keeps its own listeners: this file only moves nodes (see model.mjs for the plan).
 // Also here: the driver-name row for the race result card, the name field in the pause menu, and
 // arrow-key and gamepad focus in the start menu.
-import { arrangeMenu, cardQuiet, LABELS, PAUSE_NAME_PASS, padEdges, stepIndex } from './model.mjs';
+import { arrangeMenu, cardPress, cardQuiet, CHOICE_CARDS, LABELS, PAUSE_NAME_PASS, padEdges, stepIndex } from './model.mjs';
 import { nameKeeper } from './name.mjs';
 import { flightAvailable } from '../flight-access.mjs';
 import { openingHintNow } from '../race/opening-prize.mjs';
@@ -226,8 +226,8 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     const e = padEdges(pad, held);
     const active = document.activeElement;
     // (the race result card with the name row: the d-pad moves, A chooses)
-    const card = active?.closest?.('.sticky-card'), runCard = document.querySelector('.sticky-card[data-kind="sticky-run-card"]');
-    if ((runCard ?? card ?? null) !== quietCard) { quietCard = runCard ?? card ?? null; quiet = null; }
+    const card = active?.closest?.('.sticky-card'), choice = document.querySelector(CHOICE_CARDS.map((kind) => `.sticky-card[data-kind="${kind}"]`).join());
+    if ((choice ?? card ?? null) !== quietCard) { quietCard = choice ?? card ?? null; quiet = null; }
     const { since, takes } = quietCard ? cardQuiet(quiet, performance.now(), e.a || e.b) : { since: null, takes: true };
     quiet = since;
     if (card && card.querySelector('.mc-name')) {
@@ -235,15 +235,14 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
       if (e.a && takes && !(active instanceof HTMLInputElement)) active.click();
       return;
     }
-    // (the Presidio run's results card, sticky/presidio-run.mjs: the d-pad moves, A chooses, B is "Keep driving".
-    // It holds the focus even when the player clicked the road, so a pad can always leave it)
-    if (runCard) {
-      const buttons = [...runCard.querySelectorAll('button')];
-      if (!runCard.contains(active)) buttons[0]?.focus({ preventScroll: true });
-      const at = Math.max(0, buttons.indexOf(document.activeElement));
-      if (e.up || e.down || e.left || e.right) buttons[(at + (e.down || e.right ? 1 : -1) + buttons.length) % buttons.length]?.focus({ preventScroll: true });
-      if (e.a && takes) document.activeElement?.click();
-      else if (e.b && takes) buttons.at(-1)?.click();
+    // (the run's results, sticky/presidio-run.mjs, and the shift's total: the d-pad moves, A chooses, B is "Keep driving" or "Drive free".
+    // The card holds the focus even when the player clicked the road, so a pad can always leave it)
+    if (choice) {
+      const buttons = [...choice.querySelectorAll('button')];
+      if (!choice.contains(active)) buttons[0]?.focus({ preventScroll: true });
+      const press = cardPress(e, { count: buttons.length, at: Math.max(0, buttons.indexOf(document.activeElement)), takes });
+      buttons[press?.focus ?? -1]?.focus({ preventScroll: true });
+      buttons[press?.click ?? -1]?.click();
       return;
     }
     if (intro.hidden) return;

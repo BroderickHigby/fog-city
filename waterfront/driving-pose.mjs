@@ -51,6 +51,8 @@ export function drivingPose(before, after, previousSprings, springs, alpha, surf
 export const BODY_FILTER = Object.freeze({
   spring: 120, damper: 18, // per s^2 and per s
   firm: .06, // m: the spring doubles its rate at this distance, so a big step does not leave the wheels behind
+  firmest: 4, // and past this many times that distance it gets no firmer: at two big steps in a row (a car put down in a building, and
+  // pushed out of it) the spring threw the body past its place, further each time, until its height was no number and the game stopped
   // Dive, squat and roll (per s, driving and under 1 m/s): the body leans as the driver brakes or turns, not after.
   tilt: 16, crawl: 16,
   leave: 8, // per s: how fast a flying body gives up what the road had pressed into its springs
@@ -87,12 +89,12 @@ export function createBodyFilter() {
         pitch = car.pitch + (noseGap *= gone); bank = -car.roll + (bankGap *= gone);
         return { ...suspension, offset: gap, pitch: noseGap, roll: bankGap };
       }
-      if (height === undefined || car.grounded === false || Math.abs(y - height) > 1.5 || suspension.tumble) {
+      if (!(Math.abs(y - height) <= 1.5) || car.grounded === false || suspension.tumble) {
         height = last = y; rise = car.vy ?? 0; pitch = p; bank = b;
       }
       const steps = Math.max(1, Math.ceil(dt * 120)), h = dt / steps, target = dt > 0 ? (y - last) / dt : 0;
       for (let i = 1; i <= steps; i++) {
-        const behind = last + target * h * (i - 1) - height, stiff = 1 + (behind / BODY_FILTER.firm) ** 2;
+        const behind = last + target * h * (i - 1) - height, stiff = 1 + Math.min(BODY_FILTER.firmest, Math.abs(behind) / BODY_FILTER.firm) ** 2;
         rise += (BODY_FILTER.spring * stiff * behind + BODY_FILTER.damper * (target - rise)) * h;
         height += rise * h;
       }

@@ -137,6 +137,25 @@ export const scenario = {
       return detail;
     });
 
+    await s.step('The card at the end of a shift: the gas drives off and it goes, B closes it, A starts the next shift, and nobody gets out', async () => {
+      const show = () => s.eval(() => (globalThis.__sticky?.endShiftForTest ? globalThis.__sticky.endShiftForTest() ?? 'does not fit here' : null));
+      const card = () => s.eval(() => document.querySelector('.sticky-card')?.dataset.kind ?? null), foot = async () => Boolean((await s.view()).onFoot);
+      const first = await show();
+      if (first !== 'sticky-shift-card') return { card: first ?? 'this game cannot show it to a test' };
+      await s.pass(1.2); await s.goal({ kind: 'pad', buttons: { [HAND.gas]: 1 } });
+      const gone = await wait(s, async () => ({ card: await card() }), (c) => c.card === null, 8), mph = round((await raceLook(s)).speed * MPH);
+      await still();
+      if (!gone) throw new StepFailed(`The gas does not drive the car away from under the card (${mph} mph)`, { mph });
+      await show(); await s.pass(1.2); await s.tap(HAND.close, 8); await s.pass(1.6);
+      const afterB = { card: await card(), onFoot: await foot() };
+      if (afterB.card || afterB.onFoot) throw new StepFailed(afterB.onFoot ? 'B on the card opened the door' : 'B did not close the card', afterB);
+      await show(); await s.pass(1.2); await s.tap(HAND.choose, 8); await s.pass(.6);
+      const afterA = { card: await card(), shift: await s.eval(() => globalThis.__sticky.info().shift.on), onFoot: await foot() };
+      await dropFare(s, INPUTS.pad);
+      if (afterA.card || !afterA.shift || afterA.onFoot) throw new StepFailed('A on "Again" did not start the next shift', afterA);
+      return { gas: 'drives off, the card goes', B: 'closes it', A: 'starts the next shift' };
+    });
+
     await s.step('Y at a standstill: out of the car, and with one more press in again; the horn button does not honk on foot', async () => {
       await s.tap(HAND.door, 8);
       const out = await s.until('the player on foot', (v) => v.onFoot, { sim: 15 });

@@ -78,6 +78,7 @@ export function stepResetHint(h, { car = null, tumble = null, resetIn = null, th
   if (held || tumble || race || car.grounded === false) { boxAt = null; boxFor = 0; }
   else if (!boxAt || Math.hypot(car.x - boxAt.x, car.z - boxAt.z) > RESET_HINT.boxM) { boxAt = { x: car.x, z: car.z }; boxFor = 0; }
   else if (pedal) boxFor += dt;
+  else if (h.idle + dt >= RESET_HINT.idle) { boxAt = null; boxFor = 0; } // (parked, not boxed in: to and fro at the curb, then a rider gets in)
   const stuck = stuckFor >= RESET_HINT.stuck || boxFor >= RESET_HINT.boxed;
 
   let { reason, at, idle, crash } = h;

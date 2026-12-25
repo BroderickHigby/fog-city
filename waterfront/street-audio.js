@@ -36,7 +36,7 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
   });
   function play(id, gain, rate, cutoff = 0, pan = 0) {
     const buffer = sounds.get(id);
-    if (!buffer || ctx.state !== 'running') return;
+    if (!buffer || ctx.state !== 'running' || !Number.isFinite(gain + rate + cutoff + pan)) return; // (a browser throws at a value that is no number)
     const source = ctx.createBufferSource(),
       trim = ctx.createGain(),
       stereo = ctx.createStereoPanner();

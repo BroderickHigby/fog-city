@@ -1192,7 +1192,7 @@ test("Drive free restores the menu race once the last passenger has left", async
 test.describe("keyboard and mouse", () => {
   test.use({ isMobile: false, hasTouch: false });
 
-  for (const [device, key] of [["keys", "Shift"], ["pad", "LB"]] as const) {
+  for (const [device, key] of [["keys", "Shift"], ["pad", "A"]] as const) {
     test(`desktop races fold Bay FM while free driving keeps the full transcript (${key})`, async ({ page }) => {
       await mountRaceHud(page);
       await page.goto(`/waterfront/?boost=${device}&best=209`);

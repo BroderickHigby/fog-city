@@ -19,6 +19,7 @@
 //    fare again and a second results card, which keeps the better loop of the two.
 import { StepFailed } from '../session.mjs';
 import { KEYS_PAGE, keyOf, keysOn, press } from './keys.mjs';
+import { HAND } from '../bot-core.mjs';
 import { DEVICES } from '../touch-core.mjs';
 import { touchDevice, openByTouch, withHands } from './touch.mjs';
 import { CONTROLS, STEPS } from '../../../../../waterfront/sticky/coach.mjs';
@@ -30,8 +31,8 @@ const card = () => {
   if (!c) return null;
   const a = document.activeElement;
   return { text: c.innerText, rows: [...c.querySelectorAll('li')].map((li) => li.innerText.replace(/\s+/g, ' ')), stars: c.querySelectorAll('.stars span:not(.off)').length,
-    // (what a key or a pad button acts on: "Race again" has the focus when the card comes up)
-    focus: a === document.body ? 'body' : a?.matches?.('button.go') ? 'Race again' : (a?.id || a?.textContent?.trim()?.slice(0, 30) || a?.tagName || null) };
+    // (what a key or a pad button acts on: the story's next mission has the focus when the card comes up, without one "Race again")
+    focus: a === document.body ? 'body' : (a?.id || a?.textContent?.trim()?.slice(0, 30) || a?.tagName || null) };
 };
 const focused = () => { const a = document.activeElement; return a === document.body ? 'body' : (a?.id || a?.textContent?.trim()?.slice(0, 30) || a?.tagName || null); };
 
@@ -67,6 +68,10 @@ const DAMAGE_PAGE = new URL('./damage.page.js', import.meta.url), ROAD_PAGE = ne
  * show what a player at a Mac sees, and a page under 500 px high gets the phone's screen). */
 const MAC = { width: 1280, height: 720 };
 
+/** Moves the focus of the results card to "Race again" with `step`, as a player does: since the story (issue 573) its next mission is the first button. */
+async function toAgain(s, step) {
+  for (let i = 0; i < 4 && !/^race again$/i.test((await s.eval(focused)) ?? ''); i++) await step();
+}
 /** The ways a player gives the game input. Each: how it opens the game, starts the race and races again. */
 const PAD = {
   // (the field a player has on a Mac: 24 cars; on a phone 20. The other race bots race eight, session.mjs)
@@ -83,7 +88,7 @@ const PAD = {
     return { focus: was };
   },
   againLabel: 'A on the results card',
-  async again(s) { await s.tap(0, 8); },
+  async again(s) { await toAgain(s, () => s.tap(HAND.gunAway, 8)); await s.tap(HAND.choose, 8); }, // (D-pad down)
   // (the pad's View button is the game's Start race button)
   noteLabel: 'View on the pad',
   async noteAgain(s) { await s.tap(8, 40); }, // (View is read once a drawn frame, not once a sim step: hold it for several frames)
@@ -103,7 +108,7 @@ const KEYS = {
   },
   againLabel: 'Enter on the results card',
   // (a real key from the browser's input, not a page-made event: only a real Enter presses the focused button)
-  async again(s) { await s.page.keyboard.press('Enter'); },
+  async again(s) { await toAgain(s, () => s.page.keyboard.press('Tab')); await s.page.keyboard.press('Enter'); },
   noteLabel: 'T',
   async noteAgain(s) { await press(s, 't'); },
 };
@@ -118,7 +123,7 @@ const touch = (name) => ({
     return {};
   },
   againLabel: 'a tap on Race again',
-  async again(s) { await s.hands.tap(CARD + ' button.go'); },
+  async again(s) { await s.hands.tap(CARD + ' .choices button', { text: 'Race again' }); },
   noteLabel: 'a tap on Race',
   async noteAgain(s) { await s.hands.tap('#race-start'); },
 });

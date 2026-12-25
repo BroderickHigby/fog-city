@@ -134,7 +134,7 @@ jobs:
             if [ "$try" = 3 ]; then exit 1; fi
             sleep 20
           done
-          WebKitWebDriver --version
+          dpkg-query -W webkit2gtk-driver
       - name: Build the game
         run: pnpm build:waterfront "$RUNNER_TEMP/waterfront"
       - name: Play
