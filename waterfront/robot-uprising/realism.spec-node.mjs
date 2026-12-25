@@ -94,3 +94,9 @@ test('explosions: three kinds, never one twice in a row, about one in eight is h
   assert.equal(seen.size, KINDS.length); assert.ok(KINDS.length >= 3); assert.ok(huge > 400 && huge < 620, String(huge));
   let was = -1; for (let t = 0; t < SHEET.time; t += DT) { const { i, mix } = pictureAt(t), p = i + mix; assert.ok(p >= was && p <= SHEET.frames - 1); was = p; }
 });
+
+test('the public site gets the heavy gun: a file that is only in public/ is not shipped by itself', async () => {
+  const { readFileSync } = await import('node:fs'), shipped = new Set(readFileSync(new URL('../public-assets.txt', import.meta.url), 'utf8').split('\n'));
+  const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8'), asked = [...main.matchAll(/CITY_ASSET_ROOT \+ '(models\/robot-uprising\/[^']+)'/g)].map((m) => m[1]);
+  assert.ok(asked.length > 0); for (const file of asked) assert.ok(shipped.has(file), file);
+});
