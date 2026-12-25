@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CAR, makeCar } from '../../src/sim/car.ts';
-import { createKnocks, KNOCKABLE_KINDS } from './knocks.mjs';
+import { createKnocks, KNOCKABLE_KINDS, SPILL } from './knocks.mjs';
 import { WEIGHTS, footprint, weightOf } from './weights.mjs';
 import { makeBody, moveBody, span, tiltOf } from './body.mjs';
 import { splitPieces } from './pieces.mjs';
@@ -30,7 +30,8 @@ function run(kind, v, { side = 0, seconds = 12 / v + (v < 4 ? 16 : 7), item = {}
 
 test('one table: every kind has a real weight and size, and the furniture kinds are in it', () => {
   for (const [kind, { kg, size, low }] of Object.entries(WEIGHTS)) {
-    assert.ok(kg >= 2 && kg <= 4500, kind);
+    // (a paper cup out of a bin weighs next to nothing)
+    assert.ok(kg >= (kind.startsWith('spill-') ? 0.01 : 2) && kg <= 4500, kind);
     assert.ok(size.length === 3 && size.every((m) => m > 0.05 && m < 7), kind);
     assert.ok(low > 0.1 && low < 0.9, kind);
   }
@@ -217,4 +218,19 @@ test('a thing taken out of the street (forget) stands no more as knocked, and a 
   assert.ok(!knocks.knocked('event:1'));
   drive(40);
   assert.ok(knocks.knocked('mine'), 'the other source is still there');
+});
+
+test('a struck litter bin flies and its trash spills out; a struck bench spills nothing, and old trash is cleared', () => {
+  const bins = Array.from({ length: 12 }, (_, i) => ({ key: 'bin' + i, kind: 'litter-bin', x: 0, y: 0, z: -10 - i * 12, yaw: 0 }));
+  const knocks = createKnocks();
+  knocks.add({ near: (p, reach) => bins.filter((b) => Math.abs(b.z - p.z) < reach) });
+  let car = { ...makeCar(0, 0, 0), speed: 25 };
+  const count = () => { let n = 0; knocks.spilled(() => n++); return n; };
+  for (let i = 0; i < 60; i++) { car = { ...car, z: car.z - car.speed / 60 }; car = knocks.step(car, 1 / 60); }
+  assert.ok(Math.hypot(knocks.pose('bin0').x, knocks.pose('bin0').z + 10) > 4, 'the first bin flew');
+  assert.equal(count(), SPILL.kinds.length * 2);
+  for (let i = 0; i < 400; i++) { car = { ...car, z: car.z - car.speed / 60 }; car = knocks.step(car, 1 / 60); }
+  assert.equal(knocks.info().knocked, 12);
+  assert.ok(count() <= SPILL.most, 'trash about: ' + count());
+  assert.ok(car.speed > 14, 'twelve bins cost some speed only: ' + car.speed.toFixed(1));
 });
