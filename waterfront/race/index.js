@@ -22,6 +22,7 @@ import { createWaypoints } from './waypoints-view.js';
 import { COURSE, finishMetre, gridPoses, createProgress, advanceProgress, crossed, standings, respawnPose, rejoinProgress, respawnSpeed, RESPAWN, raceClock, wrongWay, createHelp, stepHelp, upright } from './course.mjs';
 import { DAX_BOOST } from './rival-rail.mjs';
 import { createDax, stepDax, receiveHit, daxCircles, daxBody, daxPoseAt, daxGain, seedOf, readyCells, putBack, DAX_DRIVE } from './rival-driver.mjs';
+import { mayBeSeen, staying, LOOK_TICKS } from './after-race.mjs';
 import { createSwap, stepSwap, resultLine } from './swap.mjs';
 import { buildCourses, courseCells } from './courses.mjs';
 import { coursesWith, openingDef } from './opening-race.mjs';
@@ -219,7 +220,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   const log = [];
   const story = createStory({ HZ, meter, audio, $, ground, world, body, roads, scene, north: route, trafficAhead: (p) => trafficAhead(traffic?.vehicles, p), finishS: finishMetre(route), onEnd: () => onEnd?.(),
     onGrid: (p, r) => onGrid(p, r), muted: () => /[?&]mute=1\b/.test(globalThis.location?.search ?? '') });
-  yieldToRacers(traffic, () => (ACTIVE.includes(state.phase) ? [...(dax ? [dax.car] : []), ...others.map((it) => it.d.car)] : []));
+  yieldToRacers(traffic, () => (ACTIVE.includes(state.phase) || afterField ? [...(dax ? [dax.car] : []), ...others.map((it) => it.d.car)] : []));
   // The pause and the 3, 2, 1 count-in (pause.mjs). A hidden tab stops the frame loop, so the
   // race clock stops with it; the next drawn frame pauses, and the count-in follows.
   let pause = createPause(), tabHidden = false;
@@ -425,6 +426,26 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       v.active = false;
     }
   }
+  // The race is over, and some of its cars are still in view: they stand there until they are not (after-race.mjs).
+  let afterField = 0; // (how many cars the race had: a few that are left still behave as the big field they were)
+  const seenCar = (c) => mayBeSeen(camera ? lookFrom(camera) : null, c);
+  /** Dax's own car, at rest in the player's view, with nobody else in it. */
+  const daxStays = () => Boolean(dax && view && !stolen && !record.taken && !inTaxi && !daxOut && !daxGone && !daxPin && !loose.has('race:dax') && seenCar(dax.car));
+  function daxLeaves() {
+    dax = null;
+    // (a car the player has taken stays the player's: its view is the player's ride now)
+    if (view && !stolen) view.setVisible(false);
+    if (!stolen) takeover?.unseat(record);
+    tag.visible = false;
+  }
+  /** While no race is on: the cars that are left go one by one, each when the player can not see it. */
+  function clearAfterRace() {
+    if (!afterField) return;
+    others = staying(others, { seen: seenCar, loose });
+    if (dax && !daxStays()) daxLeaves();
+    if (dax || others.length) return;
+    afterField = 0; farStreet.clear(); fieldViews.hideAll();
+  }
   function restoreCourse() {
     if (traffic?.putBack) traffic.putBack(hidden);
     else for (const [v, c] of hidden) if (!v.taken) v.state = c;
@@ -452,6 +473,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           gridPose = null;
           // (after a car taken from him Dax has a new one: a new record and a new view)
           if (stolen) { record = newRecord(); view = null; loading = null; stolen = null; }
+          afterField = 0; // (the new grid takes the last race's cars)
           daxOut = false; swap = null; leaveTaxi();
           ensureView();
           resetM3();
@@ -556,17 +578,17 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           story.cancel();
           car3 = settleRaceCar(car3);
           restoreCourse();
-          banner = null; count = null; dax = null; startAt = null; arrival = null; swap = null;
+          banner = null; count = null; startAt = null; arrival = null; swap = null;
+          afterField = others.length + (dax ? 1 : 0);
+          if (!daxStays()) daxLeaves();
           leaveTaxi();
-          others = []; order = null; loose.clear(); farStreet.clear(); fieldViews.hideAll(); standingsHud.hide(); rematch = null;
+          others = staying(others, { seen: seenCar, loose });
+          order = null; loose.clear(); standingsHud.hide(); rematch = null;
+          clearAfterRace();
           parkHold?.restore(); parkHold = null;
           body?.rails?.(null);
           body?.art?.(null);
           if (!course.north) onEnd?.();
-          // (a car the player has taken stays the player's: its view is the player's ride now)
-          if (view && !stolen) view.setVisible(false);
-          if (!stolen) takeover?.unseat(record);
-          tag.visible = false;
           gate.visible = false;
           break;
         case 'result': banner = null; break;
@@ -647,9 +669,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     // (gates: the course's own, so a rival counts its laps and its finish on every course)
     const spread = spreadOn(you.best - course.start, leaderGone(course, list));
     const drive = (it) => rivalDrive(course, it, { leadM: it.d.progress.best - you.best, speed: Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0), left: finish - it.d.progress.best, mean: (you.best - course.start) / Math.max(1, (state.tick - state.startTick) / HZ), base: paceBase, spread });
-    const r = stepRivals(list, { route, world, dt, racing: phase === 'racing', hold: phase === 'grid' || phase === 'countdown', finish, gates: course.gates, targetOffset,
+    const r = stepRivals(list, { ...(afterField ? { pack: afterField >= CHASE.cars } : null), route, world, dt, racing: phase === 'racing', hold: phase === 'grid' || phase === 'countdown', finish, gates: course.gates, targetOffset,
       done: (it) => crossedAt.has(it.key), viewer: { x: car.x, z: car.z },
-      boostSpots: course.north ? DAX_BOOST.at : course.boostSpots ?? [], feel: body?.feel ?? null, tireHeight: body?.tireHeight ?? (() => 0), ground, player: playerOn, finished: phase === 'banner' || phase === 'result' ? carView('player', car, route.nearest(car.x, car.z, you?.s)) : null,
+      boostSpots: course.north ? DAX_BOOST.at : course.boostSpots ?? [], feel: body?.feel ?? null, tireHeight: body?.tireHeight ?? (() => 0), ground, player: playerOn, finished: phase === 'banner' || phase === 'result' || afterField ? carView('player', car, route.nearest(car.x, car.z, you?.s)) : null,
       people: (point, old) => around(point, old).people, obstacles: (point, old) => around(point, old).out,
       // (a course's own pace: the field's speed on its streets, against the player's car, courses.mjs)
       pace: (it) => drive(it).pace,
@@ -835,6 +857,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     } else if ((dax || others.length) && (!arrival || arrival.done)) {
       // On the grid and in the count they hold; after the line they roll to a stop on their lines.
       fieldStep(car, walker, null, dt);
+      if (afterField && state.tick % LOOK_TICKS === 0) clearAfterRace();
     }
     for (const fn of listeners) fn({ tick: state.tick, dt, phase: state.phase });
     const r = stepRace(state, input);
@@ -984,7 +1007,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (view && !dax) view.setVisible(false);
       preview = null;
     }
-    const fieldPoses = (staged ? staged.others : dax ? others : []).map((it) => ({ key: it.key, entry: it.entry, pose: daxPoseAt(it.d, alpha), susp: it.d.susp, braking: state.phase !== 'racing' || (it.d.lastBrake ?? 0) > .1,
+    const fieldPoses = (staged ? staged.others : dax || afterField ? others : []).map((it) => ({ key: it.key, entry: it.entry, pose: daxPoseAt(it.d, alpha), susp: it.d.susp, braking: state.phase !== 'racing' || (it.d.lastBrake ?? 0) > .1,
       drift: it.d.rc.drift, loose: Boolean(it.d.loose), placed: loose.has(it.key) }));
     fieldViews.frame(dt, fieldHiddenForTest ? [] : fieldPoses, camera ? lookFrom(camera) : viewer);
     pause = tickPause(pause, dt);
