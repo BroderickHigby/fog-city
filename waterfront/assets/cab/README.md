@@ -212,7 +212,9 @@ The tallest (1.87 m) has the least headroom.
 `riptide-spider.glb`: an open deck with two fairings and a louvred engine cover, a black tail panel with one
 light bar, a diffuser with centre exhausts, black vents in the doors and the tail corners, a new mouth and
 splitter, a black windscreen frame, graphite wheels, its own paint and a baked shade map.
-[pack.mjs](foschia/pack.mjs) compresses it. It keeps the two-seat contract (doors, seats, wheels, steering
+[pack.mjs](foschia/pack.mjs) compresses it, and [one-wheel.mjs](foschia/one-wheel.mjs) stores one wheel for all
+four: the right ones mirror the left ones, the rear ones are 29 % wider and 6 % taller, so the wheel nodes carry a
+scale (only the tire of the right side has its own picture coordinates, for its words). It keeps the two-seat contract (doors, seats, wheels, steering
 wheel, lamps) and adds `sillY` to the doors. The paint's `ownPaint` extra tells the garage that its map holds
 shade only. It is under half the web taxi's download, with fewer triangles and smaller pictures.
 

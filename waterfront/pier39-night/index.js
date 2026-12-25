@@ -11,6 +11,7 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { fcUniforms } from '../../src/render/materials.ts';
+import { usedAt } from '../load-time/used-at.mjs';
 import { LANTERN, SHOP_GLOW, lanternPlan } from './plan.mjs';
 
 const SHOPS_NAME = 'Pier 39 entrance buildings';
@@ -108,6 +109,7 @@ export function attachPier39Night(scene, { ground = () => 0, assetRoot = '/', lo
   });
 
   const loadModel = load ?? ((url) => new GLTFLoader().loadAsync(url).then((g) => g.scene));
+  usedAt([LANTERN.model], spots.map(([x, z]) => [x, z]));
   const ready = loadModel(assetRoot + LANTERN.model).then((root) => {
     root.updateMatrixWorld(true);
     const parts = [];

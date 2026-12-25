@@ -120,12 +120,13 @@ function frondTexture(): THREE.DataTexture {
       let alpha = 0, r = 0, g = 0, b = 0;
       // The leaflets that can reach this texel attach a little below it on the midrib.
       const first = Math.round((s - lateral * cot) / pitch);
-      for (let n = Math.max(0, first - 2); n <= first + 2 && n < perSide; n++) {
+      for (let n = Math.max(0, first - 2); n <= first + 2 && n < perSide && alpha < 1; n++) {
         const o = (group * perSide + n) * F, length = leaflets[o + 3]!;
         if (length === 0) continue;
-        const sin = leaflets[o + 1]!, q = lateral / (length * sin);
+        const sin = leaflets[o + 1]!, off = Math.abs((s - leaflets[o]!) * sin - lateral * leaflets[o + 2]!);
+        if (off > leaflets[o + 4]! + 0.0009) continue; // (beside its widest part: nothing of it here)
+        const q = lateral / (length * sin);
         if (q > 1) continue;
-        const off = Math.abs((s - leaflets[o]!) * sin - lateral * leaflets[o + 2]!);
         const profile = (0.5 + 0.5 * Math.sin(Math.min(q / 0.25, 1) * Math.PI / 2)) * (1 - Math.pow(Math.max(0, (q - 0.25) / 0.75), 1.15));
         const halfWidth = leaflets[o + 4]! * profile;
         const cover = Math.min(1, Math.max(0, (halfWidth - off) / 0.0016 + 0.5));
@@ -153,7 +154,7 @@ function frondTexture(): THREE.DataTexture {
     }
   }
   // Give the empty texels the green of the leaf so filtered edges do not darken.
-  for (let i = 0; i < data.length; i += 4) if (data[i + 3] === 0) { const older = (i / 4) % size >= half; data[i] = older ? 96 : 60; data[i + 1] = older ? 104 : 92; data[i + 2] = older ? 50 : 42; }
+  for (let i = 0; i < data.length; i += 4) if (data[i + 3] === 0) { const older = ((i >> 2) & (size - 1)) >= half; data[i] = older ? 96 : 60; data[i + 1] = older ? 104 : 92; data[i + 2] = older ? 50 : 42; }
   const map = new THREE.DataTexture(data, size, size);
   map.name = "palm leaflets"; map.colorSpace = THREE.SRGBColorSpace;
   map.mipmaps = foliageMipmaps(data, size); map.generateMipmaps = false;
@@ -331,6 +332,7 @@ function trunkTexture(): THREE.DataTexture {
       for (let c = Math.floor(column); c <= Math.floor(column) + 1; c++) {
         const id = (((r % rows) + rows) % rows) * around + (((c % around) + around) % around);
         const a = (column - (c + 0.5 + (rand(id, 51) - 0.5) * 0.14)) / 0.56, b = row - (r + (rand(id, 52) - 0.5) * 0.2);
+        if (Math.abs(a) >= 1 || Math.abs(b) >= 1) continue;
         const d = Math.pow(Math.pow(Math.abs(a), 1.35) + Math.pow(Math.abs(b), 1.35), 1 / 1.35);
         if (d >= 1) continue;
         const ramp = THREE.MathUtils.smoothstep(b, -0.95, 0.45), h = Math.pow(1 - d, 0.55) * (0.30 + 0.70 * ramp) * (0.72 + 0.28 * rand(id, 53));

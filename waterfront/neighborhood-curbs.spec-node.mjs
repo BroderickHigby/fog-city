@@ -335,6 +335,17 @@ test('strips stay off other pavement, junction mouths, buildings, water, motorwa
   assert.equal(r.excluded.route,routeIds.size);assert(r.excluded.pedestrian>=170&&r.excluded.gradeSeparated>=110);
 });
 
+test('the citywide junction paint after the start: the same curbs as with all of it from the beginning',()=>{
+  const some={...markings,junctions:markings.junctions.filter((_,i)=>i%3===0)};
+  const hood=createNeighborhoodCurbs(roads,world,{route,markings:some});
+  const plain=()=>JSON.stringify(hood.report());
+  assert.notEqual(plain(),JSON.stringify(audit.report()),'two thirds of the junctions are missing');
+  hood.refreshMarkings(markings);
+  const want=audit.report(),got=hood.report();
+  assert.deepEqual({...got,indexMs:0},{...want,indexMs:0});
+  for(const c of region.filter((_,i)=>i%9===0)){const again=hood.inspectChunk(c.cx,c.cz);assert.equal(hash(again.segments),hash(c.segments),c.cx+','+c.cz);}
+});
+
 test('defaults keep the guard inside the cab reach and the index cheap',()=>{
   const wheelReach=Math.max(...wheelOffsets.map(([r,b])=>Math.hypot(r,b)))+CAR.speedCap*DT+.21;
   assert(NEIGHBORHOOD_DEFAULTS.guardM>wheelReach+CURB_REACH_M);

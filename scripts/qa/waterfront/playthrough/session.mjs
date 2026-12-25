@@ -193,7 +193,8 @@ export class Session {
     for (;;) {
       const v = await this.view();
       if (v.dialog || v.failure) throw new StepFailed('The game showed its failure dialog while starting: ' + (v.dialog ?? v.failure?.message), { failure: v.failure });
-      if (v.ready && v.mode === 'intro' && await this.call(() => { const b = document.getElementById('drive'), r = document.getElementById('sticky-intro-race'); return Boolean(b && !b.disabled && (!r || !r.disabled)); })) break;
+      // (v.shown: the loading photo is gone. It hides the menu until the city behind it is complete, seconds after the first frame)
+      if (v.ready && v.shown !== false && v.mode === 'intro' && await this.call(() => { const b = document.getElementById('drive'), r = document.getElementById('sticky-intro-race'); return Boolean(b && !b.disabled && (!r || !r.disabled)); })) break;
       if (v.ready && v.mode !== 'intro') break; // (a start that walks straight in: the Sutro Baths)
       if (Date.now() > deadline) throw new StepFailed(`The start menu did not come within ${Math.round(timeout / 1000)} s`, { view: v });
       await sleep(500);

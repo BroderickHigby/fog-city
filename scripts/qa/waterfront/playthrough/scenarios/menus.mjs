@@ -362,10 +362,17 @@ function startScenario(kind) {
     page: PAGE,
     minutes: 20,
     async run(s) {
-      const open = await s.step('Open the game', async () => { await s.boot(scenario.query); await mark(s); return { focus: (await look(s)).focus }; });
-      if (!open.ok) return;
       // (the start menu: real time between presses; a pad tap lasts a few of its frames)
       const wait = (ms = kind === 'pad' ? 700 : 250) => new Promise((r) => setTimeout(r, ms));
+      const open = await s.step('Open the game', async () => { await s.boot(scenario.query); await mark(s); });
+      if (!open.ok) return;
+      await s.step(`The first choice has the focus once the loading photo is gone: ${kind === 'keys' ? 'Enter' : 'A'} starts at once`, async () => {
+        const held = () => s.eval(() => document.getElementById('intro')?.contains(document.activeElement) && document.activeElement.id);
+        let focus = await held();
+        for (let n = 0; n < 12 && !focus; n++) { await wait(250); focus = await held(); }
+        if (!focus) throw new StepFailed('Nothing in the start menu has the focus', await look(s));
+        return { focus };
+      });
       const focusOn = async (id, max = 30) => {
         // (the focus at each press goes into the failure, so a missed item shows where the focus went)
         const trail = [];
@@ -419,7 +426,7 @@ function startScenario(kind) {
         await input.right(s);
         if (!(await loaded)) throw new StepFailed(`A turn of #${id} did not load the page again, as its title says it does`);
         await rearm(s);
-        await s.until('the start menu after the reload', (v) => v.ready && v.mode === 'intro', { sim: 600, wall: 300 });
+        await s.until('the start menu after the reload', (v) => v.ready && v.shown !== false && v.mode === 'intro', { sim: 600, wall: 300 });
         await mark(s);
         const b = await s.eval((i) => document.getElementById(i)?.value ?? null, id);
         const level = new URL(s.page.url()).searchParams.get('quality');
