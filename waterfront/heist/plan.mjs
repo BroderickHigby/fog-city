@@ -51,8 +51,7 @@ export const ROUTE = Object.freeze([[-6871, -1459], [-6850, -1444], [-6834, -142
   [-7217, -1030], [-7218, -992], [-7249, -996], [-7265, -1012], [-7275, -1034]].map(([x, z]) => Object.freeze({ x, z })));
 /** The turns of that way: a light column stands at the next one. */
 export const TURNS = Object.freeze([ROUTE[13], ROUTE[31], ROUTE[34]]);
-/** The guards' cars come along Marine Dr behind the waiting car: where they start, and their way to it. */
-export const GUARDS = Object.freeze({ from: Object.freeze([{ x: -6966, z: -1487, heading: 100 * deg }, { x: -6978, z: -1489.5, heading: 100 * deg }].map(Object.freeze)),
-  line: Object.freeze([{ x: -6940, z: -1482 }, { x: -6913, z: -1475 }, { x: CAR.x, z: CAR.z }].map(Object.freeze)) });
+/** The guards' cars (missions/chase/pack.mjs has the rules): two come up behind the waiting car, later three hunt at once. */
+export const GUARDS = Object.freeze({ total: 4, together: Object.freeze([[0, 2], [35, 3]]) });
 /** Where the car stands after the run, back on the city's streets. */
 export const HOME = Object.freeze({ x: -7216.5, z: -1010, heading: 180 * deg });

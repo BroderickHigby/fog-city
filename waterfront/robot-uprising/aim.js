@@ -1,12 +1,14 @@
 // Where the gun points: the mouse (held by the page while a gun is out), the right stick, or neither: a driver with
 // both hands on the keys gets the nearest robot in front. Also the trigger. DOM events only, no three.js.
+import { createRightStick } from '../right-stick.mjs';
+
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const LOW = -.75, HIGH = .8;
 
-/** armed: a gun is up. ready: one hangs in the hand, and a click (not a drag, which turns the camera) raises it. */
-export function createAim(canvas, { armed, ready = () => false, playing }) {
+/** armed: a gun is up. ready: one hangs in the hand, and a click (not a drag, which turns the camera) raises it. stick: right-stick.mjs. */
+export function createAim(canvas, { armed, ready = () => false, wheel = () => {}, playing, stick = createRightStick({ doc: null }) }) {
   const aim = { yaw: 0, pitch: 0, idle: 9, pad: false, button: false };
-  let press = null, clicked = false;
+  let press = null, clicked = false, last = null; // (last: where the robot it goes along with was a tick ago)
   const doc = canvas.ownerDocument;
   const locked = () => doc.pointerLockElement === canvas;
   function hold() {
@@ -32,27 +34,33 @@ export function createAim(canvas, { armed, ready = () => false, playing }) {
     if (press && e.timeStamp - press.at < 400 && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 8) clicked = true;
     press = null;
   };
-  doc.addEventListener('pointermove', move); doc.addEventListener('pointerdown', down); doc.addEventListener('pointerup', up);
+  // (the wheel turns to the next kind of shot, one step a notch)
+  let turned = -999;
+  function roll(e) { if (!armed() || !playing() || (!locked() && e.target !== canvas) || Math.abs(e.deltaY) < 4 || e.timeStamp - turned < 180) return; turned = e.timeStamp; wheel(e.deltaY > 0 ? 1 : -1); }
+  doc.addEventListener('wheel', roll, { passive: true }); doc.addEventListener('pointermove', move); doc.addEventListener('pointerdown', down); doc.addEventListener('pointerup', up);
   const blur = () => { aim.button = false; press = null; };
   globalThis.addEventListener?.('blur', blur);
   return {
     aim, hold, free, locked,
     /** True once after a click that raises the gun. */
     click() { const was = clicked; clicked = false; return was; },
-    /** One tick: the right stick turns the view (eased, faster at its edge). `slow`: a robot is under the sight. */
-    step(dt, pad, slow = false) {
+    /** One tick: the right stick turns the view (eased, faster at its edge). `slow`: a robot is under the sight. `held`: 0..1, how far the gun is
+     * raised to aim: the stick turns less. `to`: {yaw, pitch}, how far off the nearest robot's chest is, or null: a held aim goes there. */
+    step(dt, pad, slow = false, held = 0, to = null, fresh = false) {
       aim.idle += dt;
-      const axis = (i) => { const v = pad?.axes[i] ?? 0; return Math.abs(v) > .14 ? Math.sign(v) * ((Math.abs(v) - .14) / .86) ** 1.6 : 0; };
-      const x = axis(2), y = axis(3), k = slow ? .55 : 1;
+      const push = stick.read(pad, .14), ease = (v) => Math.sign(v) * Math.abs(v) ** 1.6, x = ease(push.x), y = ease(push.y), k = (slow ? .55 : 1) * (1 - .45 * held);
       if (x || y) { aim.yaw = wrap(aim.yaw + x * dt * 3.1 * k); aim.pitch = clamp(aim.pitch - y * dt * 1.9 * k, LOW, HIGH); aim.idle = 0; aim.pad = true; }
+      // (quickly as the gun comes up; then it goes along with a robot that runs across, and draws a little nearer. A stick
+      // pushed hard the other way has its will)
+      if (held > 0 && to) {
+        const near = Math.hypot(to.yaw, to.pitch), away = x * to.yaw < 0 && Math.abs(x) > .3 && near > .05;
+        const bearing = wrap(aim.yaw + to.yaw), ran = last && last.id === to.id ? wrap(bearing - last.bearing) : 0;
+        const rate = fresh ? 14 : away ? 0 : near < .16 ? 2.6 : 0, go = -Math.expm1(-rate * dt), along = away || near > .2 ? 0 : clamp(ran, -.04, .04) * .4;
+        aim.yaw = wrap(aim.yaw + along + (to.yaw - along) * go); aim.pitch = clamp(aim.pitch + to.pitch * go, LOW, HIGH); if (go || along) aim.idle = 0;
+        last = { id: to.id, bearing };
+      } else last = null;
     },
     set(yaw, pitch = 0) { aim.yaw = wrap(yaw); aim.pitch = pitch; aim.button = false; },
-    dispose() {
-      globalThis.removeEventListener?.('blur', blur);
-      doc.removeEventListener('pointermove', move);
-      doc.removeEventListener('pointerdown', down);
-      doc.removeEventListener('pointerup', up);
-      free();
-    },
+    dispose() { globalThis.removeEventListener?.('blur', blur); doc.removeEventListener('wheel', roll); doc.removeEventListener('pointermove', move); doc.removeEventListener('pointerdown', down); doc.removeEventListener('pointerup', up); free(); },
   };
 }

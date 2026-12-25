@@ -107,13 +107,6 @@
         if (document.getElementById('play-assets') && !document.getElementById('early-race')) window.__fcDownloadFailed();
       });
     </script>
-    <dialog id="phone-play" aria-labelledby="phone-title">
-      <form method="dialog"><button aria-label="Close" autofocus>×</button></form>
-      <h2 id="phone-title">Play on iPhone</h2>
-      <img src="./menu-starts/iphone.svg" width="175" height="175" alt="Scan with your iPhone to join the Fog City beta in TestFlight" />
-      <a class="beta" href="https://testflight.apple.com/join/pCXxp6q6">Join on TestFlight</a>
-      <small>Prefer Safari? Open <strong>fogcity.fun</strong>, turn your phone sideways and tap <strong>Play Online</strong>.</small>
-    </dialog>
     <div id="vignette"></div>
     <section id="intro" aria-labelledby="title">
       <div class="mast"><span class="line"></span> SAN FRANCISCO</div>
@@ -125,10 +118,6 @@
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
           <span>Download for Mac<small>macOS 15+ · 458 MB</small></span>
         </a>
-        <button id="play-iphone" type="button" aria-haspopup="dialog" aria-controls="phone-play">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5.5" y="2" width="13" height="20" rx="3"/><path d="M11 18.5h2"/></svg>
-          <span>iPhone<small>TestFlight</small></span>
-        </button>
       </div>
       <div class="grid-controls" aria-label="Driving controls">
         <div class="grid-keys" aria-hidden="true"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div>
@@ -164,12 +153,13 @@
         </div>
       </header>
       <nav aria-label="Drive options">
-        <button id="race-start" hidden aria-keyshortcuts="T" title="Race Dax to the Marina for $1,000 (T)">Start race · T · $1,000</button>
+        <button id="race-start" hidden aria-keyshortcuts="T" title="Race Dax to the Marina for $1,000 (T)">Start race · T</button>
         <button id="menu" aria-expanded="false" aria-controls="options" aria-keyshortcuts="Escape">Menu</button>
       </nav>
       <div id="options" role="dialog" aria-label="Menu" hidden>
         <section class="opt-group" aria-labelledby="opt-drive">
           <h2 id="opt-drive">Drive</h2>
+          <button id="menu-race" aria-keyshortcuts="T">Start a race<span class="key-name">&nbsp;· T</span></button>
           <button id="fare" aria-keyshortcuts="E">Start a fare</button>
           <button id="race-dax" aria-keyshortcuts="H">Race Dax · $1,000</button>
           <button id="ride">Ride along</button>
@@ -194,7 +184,7 @@
         <section class="opt-group" aria-labelledby="opt-settings">
           <h2 id="opt-settings">Settings</h2>
           <label class="opt-field"><span>Weather<span class="key-name">&nbsp;· V</span></span><select id="weather" aria-keyshortcuts="V" aria-label="Time of day and weather" title="Time of day and weather" disabled><option>Wet dusk</option></select></label>
-          <button id="mute" aria-pressed="true" aria-keyshortcuts="M">Sound on<span class="key-name">&nbsp;· M</span></button>
+          <button id="mute" aria-pressed="true" aria-keyshortcuts="0">Sound on<span class="key-name">&nbsp;· 0</span></button>
         </section>
         <section class="opt-group opt-controls" aria-labelledby="opt-controls">
           <h2 id="opt-controls">Controls</h2>
@@ -208,6 +198,7 @@
 
           <!-- local-photo-galleries -->
           <a href="./north-beach/credits.html" target="_blank" rel="noopener">Storefront sources and photo credits</a>
+          <a href="./fonts/districts/LICENSES.txt" target="_blank" rel="noopener">Lettering of the districts' names</a>
           <a id="radio-credits" target="_blank" rel="noopener">Music credits</a>
           <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener noreferrer">Riptide Spider and Foschia Spider bodies: adapted from "Car Concept" by Eric Chadwick, Darmstadt Graphics Group GmbH, CC BY 4.0</a>
           <a href="https://casual-effects.com/data/" target="_blank" rel="noopener noreferrer">Longshore GT Roadster body: adapted from the public domain (CC0) benchmark car mesh by Mike Pan, OBJ edition by Morgan McGuire, McGuire Computer Graphics Archive</a>
@@ -269,7 +260,7 @@
         <button data-key="drift" aria-label="Drift" title="Hold to drift (Space)">Drift</button>
         <button data-key="horn" aria-label="Horn" title="Horn (H): when Dax calls, honk twice to race">Horn</button>
         <button data-key="rocket" aria-label="Rocket" title="Fire a rocket in a race (X or gamepad Y)" hidden>Rocket</button>
-        <button id="jump" hidden aria-label="Jump" title="Jump on a car or jump (Space or gamepad Y)">Jump</button>
+        <button id="jump" hidden aria-label="Jump" title="Jump on a car or jump (Space or gamepad A)">Jump</button>
         <button id="grab" hidden aria-label="Grab" title="Grab a car's edge or let go (G or gamepad LB)">Grab</button>
       </div>
     </section>

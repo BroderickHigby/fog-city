@@ -67,7 +67,8 @@ await build({
   build: {
     outDir: out, emptyOutDir: false, reportCompressedSize: false, target: 'es2022', sourcemap: false, chunkSizeWarningLimit: 4000,
     minify: !process.argv.includes('--no-minify'),
-    assetsInlineLimit: 4096,
+    // (the districts' fonts stay files: each loads only when its name shows)
+    assetsInlineLimit: (file) => (file.endsWith('.woff2') ? false : undefined),
     rollupOptions: { input: { index: path.join(ROOT, 'waterfront/index.html') } },
   },
 });

@@ -4,6 +4,7 @@
 //   boat.mjs  how the boats move         deck.mjs  the bridge as a road        boat-view.js, deck-view.js, foam.js  the drawing
 // The place in the street, the start card, the goal line, the arrow, the result and the chasing cars are the shared
 // mission start's (`m`). This file moves the player between the stages: main.js setOuting, through ctx.act.outing.
+import { circleBlocked } from '../../src/sim/world.ts';
 import { beamGeometry, createBeam, updateBeam } from '../light-beam.js';
 import { PIER, BERTH, BARGE, CAR, GOLD, GUARDS, HOME, LANDING, PATROL, RAMPS, SPOT, TURNS } from './plan.mjs';
 import { bayWorld, dropCrumb, hullsNear, launch, PATROL_BOAT, stepBoat, stepPatrol } from './boat.mjs';
@@ -13,6 +14,8 @@ import { GOALS, payOf, STAGES, starsOf, startRun, stepRun } from './run.mjs';
 
 /** The chase camera's distances behind the boat. */
 const BOAT_RIG = Object.freeze({ boom: 1.75, rise: 1.6, aim: 1.9 });
+/** Further than this from the pier (m) nobody gets there before the boat leaves. */
+const FAR_M = 1300;
 const IDLE = Object.freeze({ throttle: 0, steer: 0, brake: .7 });
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -53,8 +56,10 @@ function kitOf({ scene, ground, world, renderer, camera }) {
 export function start(m, at = {}) {
   const ctx = m.env.ctx ?? m.env, { scene, act } = ctx, k = kitOf(ctx);
   let run = startRun(STAGES[at.stage ?? 0], k.last), began = false, held = true, ended = false;
-  let boat = null, patrols = [], crumbs = [], time = 0, turn = 0, chase = null, ships = [], failed = null;
+  let boat = null, patrols = [], crumbs = [], time = 0, turn = 0, chase = null, high = false, ships = [], failed = null;
   k.loading.catch((error) => { failed = error; });
+  // (asked for far from the pier, as after the ten-minute loop's race: the car is brought to the ring)
+  if (run.stage === 'pier' && Math.hypot(at.x - PIER.x, at.z - PIER.z) > FAR_M) { k.cut(); m.env.place(SPOT); }
 
   // ---- the water ----
   function drive(car, input, dt) {
@@ -105,24 +110,36 @@ export function start(m, at = {}) {
     m.target(next ? { x: next.x, z: next.z, label: 'Bridge' } : { x: far.x, z: far.z, y: modelHeight(FINISH), label: 'Far side' });
   }
 
+  /** What the hunters drive on: the streets, and the bridge once the player is up there (Marine Dr goes through under it). */
+  function hunted() {
+    const { ground, blocked, hides, people } = m.env, up = (x, z) => (high ? k.deck.height(x, z) : null);
+    return {
+      ground: (x, z) => up(x, z) ?? ground(x, z),
+      blocked: (x, z, r) => (up(x, z) === null ? blocked(x, z, r) : circleBlocked(k.bridge, x, z, r)),
+      hides: (ax, az, bx, bz) => (up(ax, az) === null || up(bx, bz) === null) && hides(ax, az, bx, bz),
+      people: (p) => (up(p.x, p.z) === null ? people(p) : []),
+    };
+  }
+
   function enter(stage) {
     m.stage(STAGES.indexOf(stage));
     m.goal(GOALS[stage]); m.live(''); m.bar(null);
     const again = !began; began = true;
     if (stage === 'pier') { m.target({ x: PIER.x, z: PIER.z, label: 'Pier 33' }); return; }
     if (stage === 'out') {
-      k.cut(); sail(BERTH, again ? 0 : 6);
+      k.cut(); sail(BERTH, again ? 0 : 6); m.say('boat');
       k.fleet.cargo.visible = false;
       m.target({ x: BARGE.x, z: BARGE.z, y: 0, label: 'Gold' });
     } else if (stage === 'away') {
       if (again) { k.cut(); sail({ x: BARGE.x + 14, z: BARGE.z + 8, heading: BARGE.heading }, 0); }
+      m.say('gold');
       patrols = PATROL.map((p) => launch({ ...p, heading: BARGE.heading }, again ? 0 : 12));
       k.fleet.cargo.visible = true;
       m.target({ x: LANDING.x, z: LANDING.z, y: 0, label: 'Your car' });
     } else {
       k.cut(); ashore(); turn = 0; k.road.visible = true; bridgeTraffic(false);
       act.outing({ deck: onDeck, back: (car) => (k.deck.on(car.x, car.z, car.y) ? k.deck.back(car) : null), at: { ...CAR, y: ctx.ground(CAR.x, CAR.z) } });
-      chase = m.chase({ count: GUARDS.from.length, look: 'suv', from: GUARDS.from, line: GUARDS.line });
+      chase = m.chase({ street: hunted(), rules: GUARDS }); m.signs(chase.pack.cars()); m.say('hunted');
       aimAtTurn();
     }
     showGold();
@@ -141,10 +158,11 @@ export function start(m, at = {}) {
         if (!k.ready) return; // (the clock waits until the boat is there)
         facts = { me: car };
       } else if (run.stage === 'bridge') {
-        const c = chase?.step(dt);
+        if (k.deck.on(car.x, car.z, car.y)) high = true;
+        const how = chase.step(dt, f), near = chase.pack.caught();
         if (!run.over) nextTurn(car);
-        facts = { me: car, caught: (c?.caught ?? 0) >= 1, across: k.deck.on(car.x, car.z, car.y) && toBridge(car.x, car.z).t > FINISH };
-        if (!run.over) m.bar(c?.caught > .02 ? c.caught : null, { hot: true });
+        facts = { me: car, caught: how === 'caught', across: k.deck.on(car.x, car.z, car.y) && toBridge(car.x, car.z).t > FINISH };
+        if (!run.over) { m.bar(near > .02 ? near : null, { hot: true }); m.signs(chase.pack.cars()); }
       } else facts = { me: boat, beside: patrols.filter((p) => Math.hypot(p.x - boat.x, p.z - boat.z) < PATROL_BOAT.reach).length };
       if (run.over) return;
 
@@ -153,8 +171,8 @@ export function start(m, at = {}) {
       for (const e of events) {
         if (e.type === 'stage') enter(e.stage);
         else if (e.type === 'crate') { showGold(); m.flash('Gold!', .7); }
-        else if (e.type === 'done') { chase?.leave(); m.bar(null); m.finish({ cash: payOf(run), stars: starsOf(run), title: 'Got away!', lines: [`Gold ${run.crates.length} of ${GOLD.length}`, `Time ${clock(run.total)}`] }); }
-        else m.fail({ title: e.type === 'late' ? 'The boat left!' : 'Caught!' });
+        else if (e.type === 'done') { m.bar(null); m.say('won'); m.finish({ cash: payOf(run), stars: starsOf(run), title: 'Got away!', lines: [`Gold ${run.crates.length} of ${GOLD.length}`, `Time ${clock(run.total)}`] }); }
+        else { m.say('lost'); m.fail({ title: e.type === 'late' ? 'The boat left!' : 'Caught!' }); }
       }
       k.last = run;
       if (run.over) return;
@@ -173,7 +191,7 @@ export function start(m, at = {}) {
       if (ended) return;
       ended = true;
       const { stage } = run;
-      chase?.end(); ashore(); bridgeTraffic(true);
+      ashore(); bridgeTraffic(true);
       if (k.road) k.road.visible = false;
       act.outing(null);
       if (began && stage !== 'pier' && why !== 'retry') { k.cut(); act.place(stage === 'bridge' ? HOME : SPOT); }

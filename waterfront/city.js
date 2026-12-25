@@ -1,3 +1,5 @@
+import { clearHighwayTile } from './highway/tile.js';
+import { lombardRibbonDrop } from './lombard/site.mjs';
 import { createBatteryRestaurant } from './embarcadero/battery-restaurant.js';
 import {createPierNineteenGate} from './embarcadero/pier-nineteen-gate.js';
 import {archCut,archRelief} from './embarcadero/pier-nineteen-gate-site.mjs';
@@ -7,11 +9,16 @@ import {createPierSeventeenGable} from './embarcadero/pier-seventeen-gable.js';
 import {gableCut,gableRelief} from './embarcadero/pier-seventeen-gable-site.mjs';
 import {createPierSeventeen} from './embarcadero/pier-seventeen.js';
 import {pier17Cut,pier17Relief} from './embarcadero/pier-seventeen-site.mjs';
-import { lincolnRoadGrade } from './city-surfaces/lincoln.mjs';
+import { gradeLincolnTile, lincolnRoadGrade } from './city-surfaces/lincoln.mjs';
 import { crossingRibbonDrop } from './soma-streets/crossing.mjs';
 import { gradeTelegraphTile } from './city-surfaces/telegraph.mjs';
+import { gradeBenchTile } from './city-surfaces/road-bench.mjs';
+import { smoothStreetTile } from './city-surfaces/street-grade.mjs';
+import { gradesTile } from './highway/index.mjs';
+import { isLevelled, keepSmallWhere, levelTile, tileIdAt } from './road-level/index.mjs';
+import { lowerFootings } from './road-level/footings.mjs';
 import { prepareTelegraphMesh } from './city-surfaces/telegraph-render.js';
-import { potreroRoadGrade } from './city-surfaces/potrero.mjs';
+import { gradePotreroTile, potreroRoadGrade } from './city-surfaces/potrero.mjs';
 import { openWharfWater } from './marine-drive/wharf-water.js';
 import { correctSomaCollider } from './soma-streets/grade.mjs';
 import { createThirdCrosswalkFinish } from './soma-streets/crosswalk-finish.js';
@@ -88,6 +95,7 @@ import { cafeId, formerBuildings as oldMiraSite } from './city-facades/mira/site
 import { createPhotoFacades, photoShopIds } from './city-facades/index.js';
 import { cowellWarehouseId } from './city-facades/saigonese.js';
 import { correctPresidioTile } from './presidio/pavement.js';
+import { correctStreetWidthTile } from './street-fixes/street-width-ribbons.js';
 import { wharfPlanePrototype, planeSprayTexture } from './pier45/skystar-planes.js';
 import { StreetDetailLayer } from '../src/render/street-detail.ts';
 import { setArmLettering } from '../src/render/street-furniture.ts';
@@ -133,6 +141,7 @@ import { removeStalePierBuildings } from './world.mjs';
 import { replaceBallparkCollider } from './ballpark/records.mjs';
 import { replaceFortPointCollider } from './fort-point/index.mjs';
 import { addJapantown } from './district-landmarks/japantown.js';
+import { addPeacePlaza } from './real-halls/peace-plaza.js';
 import { addBazaars, addDragonGateTablet } from './district-landmarks/chinatown.js';
 import { attachFortPoint } from './fort-point/render.js';
 import { finishGoldenGateSet } from './golden-gate-set/index.js';
@@ -152,6 +161,7 @@ import { ferryArrival, loadFerryPreview } from './south-waterfront/ferry-arrival
 import { splitLandmarks, takeNearbyLandmarks } from './city/landmarks.js';
 import { createCityAir } from './city-air/index.js';
 import { createStreetLife } from './street-life/index.js';
+import { parkedLevel } from './parked-share.mjs';
 import { createFarCity } from './far-city/index.js';
 
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
@@ -177,6 +187,8 @@ const STARTUP_TIMEOUT_MS = 20000;
 /** Per-frame tile build budget once driving. */
 const BUILD_BUDGET_MS = 3;
 const SETTLE_BUILD_BUDGET_MS = 40;
+/** The same while a place is chosen on the open map: its streets are built ahead (expect). */
+const EXPECT_BUILD_BUDGET_MS = 10;
 /** Streaming looks ahead of the car by up to this far (a position's leadMax raises it, as flight does). */
 const LEAD_MAX_M = 70;
 const COLLIDER_KEEP_M = TILE_RADIUS_M + 900;
@@ -274,19 +286,25 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       return correctSomaCollider(correctBryantCollider(correctMarineDriveCollider(collider)));
     }
   };
+  // A tile with level streets (road-level/) takes every street grade in the order of world.mjs, so that the
+  // drawn ground is the driven one; on the others the two road grades below come on top, as before.
+  const drawnTile = tile => isLevelled(tile.tileId)
+    ? levelTile(gradeBenchTile(gradeLincolnTile(gradePotreroTile(gradeTelegraphTile(smoothStreetTile(tile))))), tile.ground)
+    : gradeBenchTile(gradeTelegraphTile(tile));
+  const roadGrade = (x, z, h) => isLevelled(tileIdAt(x, z)) ? h : lincolnRoadGrade(x, z, potreroRoadGrade(x, z, h));
   const terrain = new TerrainCache({
     manifest,
     load: (file) => assets.json(TILE_DIR + file),
     routeHeight: typeof groundHeight === 'function' ? (x,z)=>palaceBasinGrade(x,z,groundHeight(x,z)) : null,
     // (the race course grade last: its samples are drawn where the car drives, however far they moved)
-    authoredHeight: (x, z, h) => courseGradeAt(x, z, palaceBasinGrade(x,z,lincolnRoadGrade(x,z,potreroRoadGrade(x,z,streetTerrainGrade(x, z, northWaterfrontGrade(x, z, h)))))),
-    transform: collider => gradeTelegraphTile(replaceRecords(collider)),
+    authoredHeight: (x, z, h) => courseGradeAt(x, z, palaceBasinGrade(x,z,roadGrade(x,z,streetTerrainGrade(x, z, northWaterfrontGrade(x, z, h))))),
+    transform: collider => drawnTile(replaceRecords(collider)),
   });
   const shared = materials.shared;
   // Roofs, wall palette, far windows, dark streets and trees as seen from the air (city-air/).
   const air = createCityAir(shared);
   // Bays, cornices, garages, stairs, shopfronts, parked cars and street trees (street-life/).
-  const life = createStreetLife(root, { groundFloors: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low', roads: options.roads, clearTreeSite: options.clearTreeSite, ground: (x, z) => terrain.height(x, z), groundReady: (x, z) => terrain.map.has(terrain.idAt(x, z)), streetJson: options.streetJson, occupied: options.parkedTaken, colliders: terrain.map, water: (x, z) => terrain.water(x, z) });
+  const life = createStreetLife(root, { parkedLevel: parkedLevel(), standing: options.standingNow, seated: options.standing, groundFloors: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low', roads: options.roads, clearTreeSite: options.clearTreeSite, ground: (x, z) => terrain.height(x, z), groundReady: (x, z) => terrain.map.has(terrain.idAt(x, z)), streetJson: options.streetJson, occupied: options.parkedTaken, looks: options.parkedLooks, colliders: terrain.map, water: (x, z) => terrain.water(x, z) });
   // Ground that is not road, sidewalk, plaza or building grows grass and scrub (city/ground-cover.js).
   const cover = createGroundCover({ roads: options.roads, cells: options.buildingCells });
   const foliage = options.streetJson ? new FoliageLayer('near', wharfPlanePrototype, planeSprayTexture(), {prototype:magnoliaPrototype, map:magnoliaSprayTexture()}) : null;
@@ -301,7 +319,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   const detail = foliage && new StreetDetailLayer({
     paintForCell: (junctions, base) => wornJunctionPaint(crosswalkFinish.materialFor(junctions, base)),
     surfaces:options.footSurfaces, grassDetail,
-    foliage, base: TILE_DIR, json: options.streetJson, ground: groundHeight,
+    foliage, base: TILE_DIR, json: options.streetJson, ground: groundHeight, standing: options.standing,
     materials:shared, roads:options.roads, signals:options.intersections.controls,
     // Boudin's street face supplies its own fascia and awnings.
     customShopIds:new Set(["sf-ae62b91fc41c","sf-424e4dcb1f47",...photoShopIds,hillstoneShop,cafeId,boulevardRegistration,anglerRegistration,...BUSINESS_SHOPS,...haslettShopIds,...clubShopIds,"sf-ecae05beb27c","sf-08131d3fc07f","sf-34ec7502007b","sf-5dac04633f60","sf-1b5705ef3b24","sf-f1917c7fe94d","sf-f0731b08ff54"]),
@@ -339,15 +357,19 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     correctSomaTile(id,gltf.scene,terrain.map);
     correctBryantTile(id,gltf.scene,terrain.map.get(id)?.ground);
     correctMarineDriveGltf(id,gltf.scene,terrain.map.get(id)?.ground);
-    prepareTelegraphMesh(gltf.scene, terrain.map.get(id)?.ground);
+    for (const n of terrain.around(id)) keepSmallWhere(terrain.map.get(n)?.ground, terrain.authoredHeight);
+    prepareTelegraphMesh(gltf.scene, terrain.map.get(id)?.ground, (x, z) => terrain.map.get(terrain.idAt(x, z))?.ground);
+    if (gradesTile(id)) clearHighwayTile(gltf.scene);
     return gltf;
   };
   const conformed = { tiles: 0, vertices: 0 };
   const isSurface = (m) => m === shared.ground || m === shared.road || m === shared.roadUv || m === shared.freewayUv;
   // Steps: the streamer runs them inside its frame budget, before the tile is drawn.
   const prepareTile = function* (group) {
-    const pavement=correctPresidioTile(group,Array.from(terrain.map.values(),tile=>tile.ground).filter(Boolean));
+    const fields=Array.from(terrain.map.values(),tile=>tile.ground).filter(Boolean);
+    const pavement=correctPresidioTile(group,fields);
     if(pavement.removed)conformed.masonPavement=pavement;
+    correctStreetWidthTile(group,fields);
     group.updateMatrixWorld(true);
     yield;
     let moved = 0;
@@ -359,7 +381,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       moved += yield* conformSteps(o.geometry, o.matrixWorld, (x, z, y) => {
         const delta = terrain.deltaAt(x, z);
         const drop = groundRoad ? crossingRibbonDrop(x, z, y + delta, terrain.height) : 0;
-        return delta + drop + (pavement ? deckLift(x, z, terrain.height) : 0);
+        return delta + drop + (groundRoad ? lombardRibbonDrop(x, z) : 0) + (pavement ? deckLift(x, z, terrain.height) : 0);
       });
       if (group.name === 'tile:t0_1' && o.material === shared.ground) openCoffeeFloor(o.geometry,o.matrixWorld);
       yield;
@@ -431,6 +453,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     onReady: (group) => { life.ready(group); },
     // Steps: the streamer runs them inside its frame budget while a tile's glb is being built.
     *prepareBuildingGeometry(id, geometry, matrix, group, detailSources) {
+      yield* lowerFootings(geometry, matrix, terrain.map.get(id)?.ground, terrain.height);
       cutPierHalfConnector(id, geometry, matrix);
       agriculture.prepare(id, geometry, matrix, group, detailSources);
       hotelCorner.prepare(id, geometry, matrix, group);
@@ -485,6 +508,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   neighborhoodLandmarks.name='Chinatown and Japantown';
   const districtMaterial=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.78,side:THREE.DoubleSide});
   addJapantown(neighborhoodLandmarks,groundHeight,districtMaterial);
+  addPeacePlaza(neighborhoodLandmarks,groundHeight,districtMaterial);
   addBazaars(neighborhoodLandmarks,groundHeight,landmarkSources,districtMaterial);
   setShadows(neighborhoodLandmarks);root.add(neighborhoodLandmarks);
   const mira=addMira(root);
@@ -648,6 +672,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       .then(() => { markLoad('landmarks-placed'); if (!disposed && !far) startFar(); });
   }
 
+  let expected = null; // (a place chosen on the map, that the player may go to at once: expect)
   let clockAt = 0, trimAt = 0, time = 0;
   let afterNear = null;
   // Buildings replaced after their far cell was built (a later landmark, a district built after the start, Fort
@@ -664,7 +689,12 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   return {
     frontageFootObstacles: angler.footObstacles,
     roadLight: materials.roadLight,
+    /** The freeways' asphalt, for the highway through the Presidio (highway/view.js). */
+    freewayAsphalt: shared.freewayUv,
     streetLife: life,
+    /** Street-tree trunks near a point, nearest first. */
+    trunksNear: (x, z, reach) => foliage?.trunksNear(x, z, reach) ?? [],
+    treesPlaced: () => foliage?.placedCount ?? 0,
     /** Reads the street detail layers again (main.js, once the citywide street tables are in). */
     reloadStreetDetail: () => detail?.reload(),
     /** Once per frame with the car's position ({x, z}, optional y, speed, heading, leadMax) and dt in seconds. */
@@ -692,7 +722,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       const air0 = airStreamLead(camera); // gg-air: high cameras stream what they look at
       focus.x = x + focus.dirX * lead + air0.x; focus.z = z + focus.dirZ * lead + air0.z;
       { const buildT0 = performance.now(), airPhase = globalThis.__fcAirPhase; // (slow frames: the play budget keeps its share of the frame, air-perf/ready.js)
-      streamer.update(focus.x, focus.z, airPhase?.settling ? SETTLE_BUILD_BUDGET_MS * (airPhase.scale ?? 1) : BUILD_BUDGET_MS * (airPhase?.stretch ?? 1));
+      streamer.update(focus.x, focus.z, airPhase?.settling ? SETTLE_BUILD_BUDGET_MS * (airPhase.scale ?? 1) : (expected ? EXPECT_BUILD_BUDGET_MS : BUILD_BUDGET_MS) * (airPhase?.stretch ?? 1));
       airPhase?.spend?.(performance.now() - buildT0); } // (air-perf 4: wide while the game waits for the city)
       air.update(camera);
       life.update(camera);
@@ -750,6 +780,19 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     /** The drawn city surface's height at (x, z), route conform included; 0 where no tile is cached. */
     heightAt(x, z) {
       return terrain.height(x, z);
+    },
+    /**
+     * The player has chosen the place `at` { x, z } on the map and may go there at once: what a start there waits for
+     * (settledNear) is loaded and built ahead, after what is round them now. null: not any more.
+     */
+    expect(at) {
+      if (!at && !expected) return;
+      expected = at ? { x: at.x, z: at.z } : null;
+      streamer.expect(expected && { ...expected, radius: READY_RADIUS_M });
+      far?.expect(expected && { ...expected, radius: FAR_READY_M });
+      if (!expected || !streamLandmarks) return;
+      const batch = takeNearbyLandmarks(laterLandmarks, at.x, at.z);
+      if (batch.length) void placeLandmarks(batch).catch(err => console.warn('[city] landmarks ahead', err));
     },
     startupSurfaceReady(x, z) {
       return streamer.startupSurfaceReady(x, z);

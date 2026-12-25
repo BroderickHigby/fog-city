@@ -151,8 +151,6 @@ export function createPortfolio({ storage = null, meter, locks = null, seed = 1,
     },
     /** The next headline note of the day, or null (at most two a game day). */
     note: () => run((r) => (r.day === null ? null : nextNote(r, r.day))),
-    /** True once: the one time the player is told what this is. */
-    teach: () => run((r) => { if (r.taught) return false; r.taught = true; return true; }),
     /** Read the record again (another tab may have changed it): no write, no lock; nothing to do when the text is the same. */
     refresh() {
       if (!persistent) return;

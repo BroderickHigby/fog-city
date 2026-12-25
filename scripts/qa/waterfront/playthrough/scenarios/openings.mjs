@@ -1,0 +1,120 @@
+// The first race of a visit, from every start that the page may draw (waterfront/sticky/opening-starts.mjs). A page that a test tool
+// drives opens at the Ferry Building, so no other robot sees the districts that a player gets.
+// `openings-first-look`: each start for its first twelve seconds of racing: the menu names the place, the car stands on its wheels on
+// the street, the field is there, and the car drives away. `opening-from-<start>`: the whole race to the line, the $1,000, and the
+// drive that goes on after it.
+import { StepFailed } from '../session.mjs';
+
+/** The game's own list. A game without it has no such starts, and then there are no such plays. */
+const game = await import('../../../../../waterfront/sticky/opening-starts.mjs').catch(() => null);
+export const STARTS = game ? game.DRAWN_STARTS : [];
+const RACING = ['grid', 'countdown', 'racing'];
+
+/** The car, the street under it and the field round it. */
+const place = (s) => s.eval(() => {
+  const i = window.__waterfront.info(), c = i.car;
+  return { x: +c.x.toFixed(1), z: +c.z.toFixed(1), y: +c.y.toFixed(2), grounded: c.grounded, tumble: Boolean(i.suspension?.tumble), cross: +(i.crossTrack ?? 0).toFixed(1),
+    street: document.getElementById('street')?.textContent?.trim() ?? '', course: i.race.course, speed: +c.speed.toFixed(1), phase: i.race.phase, at: Math.round(i.race.player.best ?? 0), respawns: i.race.m3.respawns,
+    near: window.__waterfront.vehiclesNear(c.x, c.z, 40).parked.length };
+});
+
+/**
+ * How the first minute of a race flows, from [seconds after the green light, speed in m/s] in order: the share of it over 40 mph, and
+ * the longest time in a row under 25 mph once the car has been faster than that.
+ */
+export function flow(minute) {
+  const FAST = 40 / 2.23694, SLOW = 25 / 2.23694;
+  let fast = 0, slowest = 0, since = null, away = false;
+  for (let n = 1; n < minute.length; n++) {
+    const [t, v] = minute[n], dt = t - minute[n - 1][0];
+    if (v > FAST) fast += dt;
+    away ||= v > SLOW;
+    since = away && v < SLOW ? since ?? minute[n - 1][0] : null;
+    if (since !== null) slowest = Math.max(slowest, t - since);
+  }
+  const all = minute.length > 1 ? minute.at(-1)[0] - minute[0][0] : 0;
+  return { over40: all ? Math.round(100 * fast / all) + ' percent of the first minute' : null, longestUnder25: +slowest.toFixed(1) };
+}
+
+/** The menu of a page that opened at `id`, then its race up to the green light. */
+const toGreen = (s, id, label) => s.step(label + ': the menu names the place, and its race button brings the green light', async () => {
+  // (PT_QUALITY=high: the pictures as a good computer shows them; that page plays alone)
+  const v = await s.boot({ opening: '1', start: id, ...(process.env.PT_QUALITY && { quality: process.env.PT_QUALITY }) });
+  if (v.mode !== 'intro') throw new StepFailed('The game opened in "' + v.mode + '", not on its start menu');
+  const menu = await s.eval(() => ({ line: document.querySelector('.itinerary')?.textContent?.trim() ?? '', race: document.getElementById('sticky-intro-race')?.textContent?.trim() ?? null }));
+  await s.picture('menu-' + id);
+  if (!menu.race) throw new StepFailed('The start menu has no race button', menu);
+  const want = game.OPENING_STARTS[id].short;
+  if (id !== game.FERRY_START && menu.line !== want) throw new StepFailed('The menu names "' + menu.line + '", not "' + want + '"', menu);
+  const t0 = Date.now();
+  await s.click('#sticky-intro-race');
+  await s.until('the race to leave the menu', (v) => v.mode === 'driver' && v.race.phase !== 'idle', { sim: 20, wall: 120 });
+  await s.goal({ kind: 'race', launch: true });
+  await s.until('the countdown', (v) => v.race.phase === 'countdown' || v.race.phase === 'racing', { sim: 90, wall: 300 });
+  const grid = await place(s);
+  await s.picture('grid-' + id);
+  const go = await s.until('the green light', (v) => v.race.phase === 'racing', { sim: 90, wall: 300 });
+  s.greenAt = go.t;
+  const bad = [];
+  if (!grid.grounded || grid.tumble) bad.push('the car is not on its wheels');
+  if (!grid.street) bad.push('no street name on the screen');
+  if (bad.length) throw new StepFailed(label + ': ' + bad.join(', '), grid);
+  return { bootSeconds: s.bootSeconds, menu: menu.line, greenAfterClick: Math.round((Date.now() - t0) / 1000), ...grid };
+});
+
+const firstLook = {
+  id: 'openings-first-look', task: '#483',
+  title: 'Every start that the page may draw: its menu, its grid and the first twelve seconds of its race',
+  query: {}, minutes: 45,
+  async run(s) {
+    for (const id of STARTS) {
+      const label = game.OPENING_STARTS[id].place;
+      if (!(await toGreen(s, id, label)).ok) continue;
+      await s.step(label + ': the car drives away with the field', async () => {
+        const from = await place(s);
+        let top = 0;
+        await s.until('twelve seconds of racing', (v) => { top = Math.max(top, v.car.speed); return v.t - s.greenAt > 12; }, { sim: 20, wall: 180 });
+        const to = await place(s);
+        await s.picture('go-' + id);
+        const mph = Math.round(top * 2.23694), metres = to.at - from.at;
+        if (to.phase !== 'racing' || metres < 120) throw new StepFailed('After twelve seconds the car is ' + metres + ' m down the course, at a top speed of ' + mph + ' mph', { from, to });
+        return { metres, mph, street: to.street, respawns: to.respawns };
+      });
+    }
+  },
+};
+
+const whole = (id) => ({
+  id: 'opening-from-' + id, task: '#483',
+  title: 'The first race of a visit from ' + game.OPENING_STARTS[id].place + ': to the line, the $1,000, and the drive after it',
+  query: {}, minutes: 30,
+  async run(s) {
+    const label = game.OPENING_STARTS[id].place;
+    if (!(await toGreen(s, id, label)).ok) return;
+    const race = await s.step('Race to the line', async () => {
+      const minute = [];
+      const v = await s.drive('the finish line', { kind: 'race' }, (v) => { if (v.t - s.greenAt <= 60) minute.push([v.t - s.greenAt, v.car.speed]); return !RACING.includes(v.race.phase); },
+        { sim: 900, progress: (v) => v.race.s, stall: 75 });
+      const end = await s.until('the race to end', (v) => v.race.phase === 'idle' && v.race.result, { sim: 40, wall: 120 });
+      return { seconds: +v.race.seconds.toFixed(1), metres: Math.round(v.race.s), place: end.race.result.position, of: end.race.result.order.length, respawns: end.race.respawns, ...flow(minute) };
+    });
+    if (!race.ok) return;
+    await s.step('Get $1,000 for the first race', async () => {
+      const v = await s.until('the purse on the meter', (v) => v.earnings.cents !== 0, { sim: 15 });
+      if (v.earnings.cents !== 100000) throw new StepFailed('The meter shows $' + (v.earnings.cents / 100).toFixed(2) + ' after the first race, not $1,000.00', { earnings: v.earnings });
+      return { cents: v.earnings.cents };
+    });
+    await s.step('The drive goes on: the car is on its wheels, and it drives', async () => {
+      await s.goal({ kind: 'route' });
+      const from = await place(s);
+      await s.pass(12);
+      const to = await place(s);
+      await s.picture('after-' + id);
+      const metres = Math.round(Math.hypot(to.x - from.x, to.z - from.z));
+      if (!to.grounded || to.tumble || metres < 30) throw new StepFailed('After the race the car drove ' + metres + ' m in twelve seconds', { from, to });
+      return { metres, street: to.street };
+    });
+  },
+});
+
+export const scenarios = STARTS.length ? [firstLook, ...STARTS.map(whole)] : [];

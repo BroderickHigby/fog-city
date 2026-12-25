@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRoom } from '../room.mjs';
 import { MP, RACE, encode } from '../../../waterfront/multiplayer/protocol.mjs';
+import { createLink } from '../../../waterfront/multiplayer/link.mjs';
+import { seatConnection } from '../seat.mjs';
 
 function setup(code = 'TEST2') {
   let t = 1_000_000;
@@ -79,6 +81,45 @@ test('a driver who goes quiet is dropped, and one who floods is closed', () => {
   for (let i = 0; i < MP.burst + 5; i++) say(a, { t: 'ping', c: i });
   assert.equal(a.c.closed.code, 4008);
   assert.equal(room.count, 0);
+});
+
+test('a line that is dead for 20 seconds: what piled up on it does not throw the driver out', async () => {
+  // (the game's own end of the connection and the room, with a line between them that can hold everything back)
+  let t = 1_000_000, dead = false, page = null, ping = null;
+  const room = createRoom({ code: 'TEST2', now: () => t }), held = [], heard = [], closed = [];
+  const carry = (f) => { if (dead) held.push(f); else f(); };
+  const ben = room.join({ send: (text) => heard.push(JSON.parse(text)), close() {} }, { name: 'Ben', account: 'b', car: 'taxi' });
+  const conn = { send: (text) => carry(() => page.onmessage({ data: text })), close: (code) => closed.push(code) };
+  const seat = seatConnection({ room, conn, verify: async () => ({ name: 'Ana', account: 'a' }), setTimer() {}, clearTimer() {} });
+  class Socket {
+    constructor() { page = this; }
+    send(text) { carry(() => seat.message(text)); }
+  }
+  const link = createLink({ url: 'ws://x/mp/room/TEST2', hello: () => ({}), WebSocketImpl: Socket, now: () => t, setTimer() {}, clearTimer() {}, clearRepeat() {}, setRepeat: (f) => { ping = f; }, on: {} });
+  page.onopen();
+  await new Promise((r) => setImmediate(r));
+  /** Ana drives for so many seconds, and sends her place as often as the game does; how many of them went out. */
+  const drive = (seconds) => {
+    let sent = 0;
+    for (let n = 1; n <= seconds * MP.poseHz; n++) {
+      t += 1000 / MP.poseHz;
+      if (link.send({ t: 'p', c: Math.round(t), s: [Math.round(t / 100) - 10_000, 0, 0, 0, 10, 0, 0, 0, 0], f: 0 })) sent++;
+      if (n % (MP.poseHz * MP.pingMs / 1000) === 0) { ping(); room.message(ben, encode({ t: 'ping', c: 0 })); }
+      room.tick();
+    }
+    return sent;
+  };
+  assert.equal(drive(20), 20 * MP.poseHz, 'on a line that works every place goes out');
+  dead = true;
+  drive(20);
+  dead = false;
+  for (const f of held.splice(0)) f();
+  assert.deepEqual(closed, []);
+  assert.equal(room.count, 2);
+  assert.equal(link.status, 'open');
+  heard.length = 0;
+  assert.equal(drive(1), MP.poseHz);
+  assert.equal(heard.filter((m) => m.t === 'p').at(-1).s[0], Math.round(t / 100) - 10_000, 'Ben sees where she is now');
 });
 
 test('a page that reconnects takes its old place', () => {

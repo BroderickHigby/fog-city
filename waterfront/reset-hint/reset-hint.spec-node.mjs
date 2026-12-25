@@ -63,13 +63,16 @@ test('a roll that rights itself never shows it; a car still on its roof after 2.
   assert.equal(long.last.reason, 'flip');
 });
 
-test('stuck: throttle held with no progress for 3 s shows it; moving on hides it', () => {
+test('stuck: throttle held with no progress for 2 s shows it; moving on hides it', () => {
   // Pinned on a kerb or a wall: throttle on, under 0.2 m/s; then a nudge frees it at 4 s.
   const { log } = drive(createResetHint(), 6.5, (t) => ({ speed: t < 4 ? 0.1 : 6, throttle: 1 }));
   const on = firstShown(log);
-  assert.ok(on > 2.9 && on < 3.2, `shows after about 3 s (${on})`);
+  assert.ok(on > 1.9 && on < 2.2, `shows after about 2 s (${on})`);
   assert.equal(log.find((r) => r.show).reason, 'stuck');
   assert.equal(log.at(-1).show, false, 'gone once it drives on');
+  // Boxed in: to and fro between two cars, never 4 m away. (owner, 2026-12-24: "it's hard to get back on track")
+  const boxed = drive(createResetHint(), 9, (t) => ({ speed: Math.floor(t) % 2 ? -1.8 : 1.8, throttle: Math.floor(t) % 2 ? -1 : 1 }));
+  assert.ok(firstShown(boxed.log) > 5 && firstShown(boxed.log) < 7, 'boxed in: ' + firstShown(boxed.log));
   // No throttle: a parked car is never stuck.
   assert.equal(firstShown(drive(createResetHint(), 6, () => ({ speed: 0, throttle: 0 })).log), null);
   // Throttle held while the race holds the brakes (the grid, the count): never stuck.
@@ -147,8 +150,13 @@ test('the view: one element, the pad edge resets once, nothing when not driving 
   pressed.v = true; tick({ menuOpen: true }); pressed.v = false; tick({});
   pressed.v = true; tick({ driving: false }); pressed.v = false; tick({});
   assert.equal(resets, 1, 'not with the menu open or on foot');
+  pressed.v = true; tick({ kinds: true }); pressed.v = false; tick({});
+  assert.equal(resets, 1, 'with the ray gun out the press changes the shot');
   assert.equal(view.info().device, 'pad');
   tick({ tumble: { flipped: true, settled: true, t: 1, still: 1 }, resetIn: 1 });
   assert.equal(view.info().shown, true);
   assert.equal(view.info().text.title, 'Press D-pad ↑ to reset');
+  assert.equal(view.shown, true);
+  pressed.v = true; tick({ kinds: true, tumble: { flipped: true, settled: true, t: 1, still: 1 }, resetIn: 1 }); pressed.v = false;
+  assert.equal(resets, 2, 'the screen asks for the button: it puts the car back, with a gun out too');
 });

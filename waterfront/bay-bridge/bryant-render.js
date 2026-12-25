@@ -2,6 +2,7 @@ import * as T from 'three';
 import { heightOnField } from '../../src/sim/world.ts';
 import { regradeGround, regradePavement } from '../marine-drive/render.js';
 import { Builder } from '../south-waterfront/models.js';
+import { levelSource } from '../road-level/index.mjs';
 import { bryantSource, bryantWall } from './bryant-grade.mjs';
 
 // Registered 2025 SF RGB aerial, clipped to the planted bank between Bryant and the
@@ -69,10 +70,10 @@ function plantedBank(ground) {
 
 export function correctBryantTile(id,root,ground) {
   if (id !== 't0_2') return;
-  const survey = bryantSource(ground);
-  if (!survey) return;
+  const survey = bryantSource(ground), level = levelSource(ground);
+  if (!survey && !level) return;
   root.updateMatrixWorld(true);
-  root.traverse(mesh => {
+  if (!level) root.traverse(mesh => { // (or all of the tile in one step: prepareTelegraphMesh)
     if (!mesh.isMesh) return;
     const layer = mesh.material?.name;
     if (layer === 'ground') regradeGround(mesh,survey.original,ground,survey.changed);

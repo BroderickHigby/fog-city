@@ -18,6 +18,7 @@ import { createDax, daxCircles } from './rival-driver.mjs';
 import { createProgress, advanceProgress, COURSE } from './course.mjs';
 import { FIELD, stepRivals, carView } from './field.mjs';
 import { raceAutopilot } from './autopilot.mjs';
+import { PLAYER_DRIVE } from './tune.mjs';
 import { pipsReady, firing } from './boost.mjs';
 import { voiceFor } from '../voices/lines.mjs';
 import { robotVoiceOn } from '../voices/robot.mjs';
@@ -35,6 +36,20 @@ export function pickVoice(voices, who) {
   for (const name of who === 'Dax' ? MALE : FEMALE) { const v = english.find((c) => name.test(c.name)); if (v) return { voice: v, pitch: who === 'Dax' ? 1.12 : 1 }; }
   const v = english.find((c) => c.default) ?? english[0];
   return v ? { voice: v, pitch: who === 'Dax' ? .85 : 1.15 } : null;
+}
+
+/** Dax's chase on the screen: how far he is, the time left, how near the catch is, and the way out. Its look and its place are in style.css. */
+export function chaseHud(doc, onOut) {
+  const [box, text, bar, meter, out] = ['div', 'div', 'div', 'div', 'button'].map((tag) => doc.createElement(tag));
+  box.id = 'race-chase';
+  box.hidden = true;
+  bar.className = 'bar';
+  bar.append(meter);
+  out.id = 'race-chase-out';
+  out.type = 'button';
+  out.onclick = onOut;
+  box.append(text, bar, out);
+  return { box, text, meter, out };
 }
 
 /**
@@ -79,11 +94,11 @@ export function createStory(deps) {
     spoken++;
     Object.assign(lastSpoken, { spoken: true, source: 'built-in' });
   }
-  /** The race showed a caption (index.js say): speak it, and count it for the gap between lines. */
-  function said(who, text, tick) { voice = heard(voice, tick); speak(who, text); }
+  /** The race says a line (index.js say): speak it, and count it for the gap between lines. True when it is heard. */
+  function said(who, text, tick) { voice = heard(voice, tick); speak(who, text); return lastSpoken.spoken; }
   /** An event of the race asks for a line: returns its text (index.js says it) or null. */
-  function line(trigger, tick, askedAt = tick) {
-    const r = request(voice, trigger, tick, askedAt);
+  function line(trigger, tick, askedAt = tick, scene = undefined) {
+    const r = request(voice, trigger, tick, askedAt, scene);
     voice = r.voice;
     if (r.line) log.push({ tick, trigger, id: r.line.id });
     if (log.length > 80) log.shift();
@@ -190,23 +205,7 @@ export function createStory(deps) {
   function ensureHud() {
     const doc = globalThis.document;
     if (!doc || hudBox) return;
-    hudBox = doc.createElement('div');
-    hudBox.id = 'race-chase';
-    hudBox.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:30;background:rgba(18,10,16,.82);color:#ffe9f4;font:600 15px/1.3 system-ui,sans-serif;'
-      + 'padding:8px 14px 10px;border-radius:10px;border-bottom:3px solid #d4127a;min-width:260px;text-align:center;pointer-events:auto';
-    hudText = doc.createElement('div');
-    const bar = doc.createElement('div');
-    bar.style.cssText = 'height:6px;background:rgba(255,255,255,.18);border-radius:3px;margin-top:6px;overflow:hidden';
-    hudMeter = doc.createElement('div');
-    hudMeter.style.cssText = 'height:100%;width:0;background:#ff4fa8';
-    bar.append(hudMeter);
-    hudBtn = doc.createElement('button');
-    hudBtn.type = 'button';
-    hudBtn.id = 'race-chase-out';
-    hudBtn.style.cssText = 'margin-top:8px;font:600 13px system-ui,sans-serif;padding:4px 10px;border-radius:6px;border:1px solid #ff9fcd;background:transparent;color:#ffd6ea;cursor:pointer';
-    hudBtn.onclick = () => { letGo = true; };
-    hudBox.append(hudText, bar, hudBtn);
-    hudBox.hidden = true;
+    ({ box: hudBox, text: hudText, meter: hudMeter, out: hudBtn } = chaseHud(doc, () => { letGo = true; }));
     doc.body.append(hudBox);
   }
   function showHud(on) { if (hudBox && hudBox.hidden === on) hudBox.hidden = !on; }
@@ -247,7 +246,7 @@ export function createStory(deps) {
     return { ...auto, drive: (car) => {
       const pos = r.nearest(car.x, car.z, you?.s);
       // (running from Dax on a test drive: full pace; hunting: full pace, aimed at his line)
-      return raceAutopilot(r, car, pos, { lateral: 17, cruise: auto.cruise ?? 60, drift: auto.drift !== false, boost: auto.boost !== false,
+      return raceAutopilot(r, car, pos, { ...PLAYER_DRIVE, cruise: auto.cruise ?? 60, drift: auto.drift !== false, boost: auto.boost !== false,
         pips: pipsReady(car3.boost), firing: firing(car3.boost), drifting: car3.drift.phase === 'drift', lane: auto.chaseLane ?? undefined });
     } };
   }

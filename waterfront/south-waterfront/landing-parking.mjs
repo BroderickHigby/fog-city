@@ -1,5 +1,6 @@
 import { makeCar } from '../../src/sim/car.ts';
 import { streetVehicles } from '../street-vehicles.mjs';
+import { parkedPick } from '../sports-cars.mjs';
 
 // Row centers traced in the USDA NAIP orthophoto. The gaps leave the two
 // passenger shelters and their approaches clear. Occupancy is illustrative.
@@ -49,7 +50,7 @@ export function landingParkedCars(deckHeight) {
     if (seed%7 > 3) return;
     const y=deckHeight(x,z);
     if (y===null) return;
-    const model=streetVehicles[(seed>>>13)%streetVehicles.length];
+    const model=parkedPick(streetVehicles,seed>>>13,seed>>>7);
     const orientation=heading+(seed%3 ? 1 : -1)*Math.PI/2;
     const state=makeCar(x,z,orientation,y);
     cars.push({id:'pier3-parked:'+row+':'+i,model,mass:model.mass,seed,state,home:state,

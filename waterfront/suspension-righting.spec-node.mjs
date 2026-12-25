@@ -28,9 +28,10 @@ test('wheel supports: none stands more than SUPPORT_SPAN over the lowest; a kerb
   assert.deepEqual(wheelSupports(car, () => 2.4), [2.4, 2.4, 2.4, 2.4]);
 });
 
-test('driving along seating rows that rise 4.8 m on one side rolls the body no more than 36 degrees (was 96)', () => {
+test('driving along seating rows that rise 4.8 m on one side rolls the body no more than 46 degrees (was 96)', () => {
   const r = seating(true);
-  assert.ok(r.worst < 36, 'roll ' + r.worst.toFixed(1));
+  // (36 on the soft springs before 2026-12-24: the firm body follows the rows under its wheels more closely)
+  assert.ok(r.worst < 46, 'roll ' + r.worst.toFixed(1));
 });
 
 test('a body knocked to 90 degrees (and to 80 nose-down) is back within 35 degrees in 1 s and upright soon after', () => {
