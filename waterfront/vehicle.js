@@ -7,6 +7,7 @@ import { createOccupants } from './occupants/index.js';
 import { stepAirLift } from './cablecar-jump/air-lift.mjs';
 import { createBoarding, readDoorMove } from './boarding/index.js';
 import { createDriverDoor } from './driver-door/index.js';
+import { floorMats } from './car-finish/floor-mats.js';
 import { createTaxiLighting } from './taxi-lighting/index.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { wheelSteer, wheelRollSpeed } from './tire-feedback.mjs';
@@ -78,6 +79,7 @@ export const SPORTS_RIDES = {
     shade: { width: 1.92, length: 4.5, ahead: .21 }, headTop: 1.45,
     // The road's light on the parts near it, which the scene's lights do not carry: without it the tail under the bumper is one black mass.
     lift: { carbon: 5, tyre: 6, underbody: 2, rim: 2.4 }, // (rim: gunmetal spokes as in the target picture, not a black disc in shade)
+    floor: true, // (carpet and mats: car-finish/floor-mats.js)
     dayTail: 1.5, // (the light bar across the back is lit by day too)
     dayHead: { shine: 2.2, core: 1.4 }, // (and the light strips at the front, as in the target picture)
     // Only the clear coat mirrors the sky, and the high sky weakly: with the paint under it as a second mirror, a
@@ -139,6 +141,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   const url = ride?.url ?? (convertible ? openCabUrl : cabUrl);
   const { scene: model, maps } = await loadCabModel(createGltfLoader(renderer), url, openingPack);
   body.add(model);
+  if (ride?.floor) body.add(floorMats());
   const cabNode = model.getObjectByName('cab');
   const cabin = cabNode.userData.cabin;
   const interiorFrame = new T.Group();
