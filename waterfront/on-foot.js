@@ -341,6 +341,8 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     get player() { return walker; },
     /** The walking body has loaded (it loads on the first exit). */
     get ready() { return Boolean(bodies); },
+    /** The player's body as it is drawn on foot, or null. */
+    get body() { return bodies?.rootOf?.('taxi-driver') ?? null; },
     handoff,
     preload: loadBody,
     /** waterfront/driver-door: is a circle at a world point beside the parked `car` free of buildings, vehicles and people? */

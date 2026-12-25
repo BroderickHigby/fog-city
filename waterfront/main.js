@@ -2881,6 +2881,7 @@ async function start() {
     (riding ? riding.view : cab).setVisible(crash.visible);
     drawWaterCrash(crash);
     walking.draw(dt, eyeLevel && !filmCam && !doorBusy() && mode !== 'flight');
+    interiors.lightBody(walking.body, walking.player, dt);
     race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body, mode === 'intro');
     ghosts?.frame(accumulator / DT, camera.position);
     try { rockets?.frame(dt, accumulator / DT, walking.player ? null : (riding ? riding.view : cab).body); } catch (error) { reportError('rockets', error); }
