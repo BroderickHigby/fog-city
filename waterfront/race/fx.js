@@ -10,10 +10,11 @@
 //    laid on the road along its slope, fading out over 60 s, none on grass (drift-visuals/skid-marks*).
 //  - Sparks: streaks off the car's side on a wall scrape or a hard hit, flying back and falling.
 //  - Spray: in the wet, a sheet of mist off each tyre at speed, wide off the rear wheels in a drift.
+//  - A burst's first hard push (ignite): a flash, sparks and vapour from the exhausts, long flames, a hard camera shake.
 //  - Boost flame: two cones and a glow at the rear bumper while a burst fires (the player's and Dax's).
-//  - Speed lines: one screen layer, from 35 m/s up and on a boost.
+//  - Speed lines: one screen layer, from 50 mph up and on a boost.
 //  - The camera cue for waterfront/chase.js (follow.race): in a race the FOV and boom spread over
-//    0 to 54 m/s; a burst kicks the FOV +7 degrees in 0.25 s (out in 0.6 s) and the boom +0.6 m;
+//    0 to 62 m/s, and outside a race too (`driven`); a burst kicks the FOV up to 12 degrees in 0.1 s (out in 0.6 s) and the boom 1.4 m;
 //    a drift follows the velocity by 0.6 (capped at 0.45 rad), slides the camera 0.35 m to the
 //    outside and shakes it a little. prefers-reduced-motion: half the kick, no shake, no slide.
 //  - The body's lean in a drift (lean()): roll to the outside, 2.5 to 5 degrees by the drift level.
@@ -32,7 +33,9 @@ import { createSmokeView } from './tyre-smoke-view.js';
 import { createBits } from '../car-finish/bits-view.js';
 import { DUST, createDust, emitDust } from '../car-finish/dust.mjs';
 import { pageQuality } from '../load-time/quality.js';
+import { linesAt } from './speed-lines.mjs';
 import { createSpeedLinesView } from './speed-lines-view.js';
+import { createRoadRushView } from './road-rush-view.js';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { nightLevel } from '../night-lights/plan.mjs';
 // Drift visuals (trailer pass, 2026-11-30): the marks now stay and fade out over a minute, darker on a hard
@@ -47,7 +50,9 @@ export const FX = Object.freeze({
   smokeFar: 160,
   sparks: Object.freeze({ count: 120, life: .42, perHit: 26, speed: 9 }),
   lean: Object.freeze({ base: .044, perLevel: .015, rate: 5 }),
-  lines: Object.freeze({ from: 35, to: 54, most: .45, boost: .85 }),
+  lines: Object.freeze({ boost: 1 }),
+  /** The camera's shake in degrees: it grows from `from` to `to` m/s; `boost` in a burst, `punch` in its first hard push. */
+  shake: Object.freeze({ from: 24, to: 60, most: .42, boost: .42, punch: 1.1 }),
   grab: Object.freeze({ count: 6, life: .3, from: 2.6, to: 7, screen: .22, screenMost: .9, step: .05 }),
   /** The pickup's sparks (per bottle; a pool of `pool`), its vapour puff, and the camera push-in (degrees of FOV over chase.js's 7-degree kick). */
   // (repair 2026-11-30: small sharp heads, a trail of 4 points 0.03 s apart (0.12 s long), less white so the blue shows, a faster spray)
@@ -170,6 +175,7 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
   const flames = { player: flameGroup('#5ad1ff'), dax: flameGroup('#ff5fb4') };
   scene.add(flames.player, flames.dax);
   const lines = createSpeedLinesView(); // (moving streaks: speed-lines.mjs)
+  const grit = scene?.isScene ? createRoadRushView(scene, ground) : null; // (the grit on the road at speed: road-rush.mjs)
   // NOS bottle flashes: a few additive sprites at the bottles taken; and the screen's edge glow.
   const G = FX.grab, flashTex = glowTexture();
   const flashes = Array.from({ length: G.count }, () => {
@@ -207,7 +213,7 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
     scene.add(sp);
     return sp;
   });
-  let pushAge = Infinity, boostKick = 0, burstCount = 0;
+  let pushAge = Infinity, boostKick = 0, punch = 0, lit = false, burstCount = 0;
   const carVel = new T.Vector3();
   const proj = new T.Vector3();
   const m = new T.Matrix4(), q = new T.Quaternion(), p = new T.Vector3(), sc = new T.Vector3(), dir = new T.Vector3(), up = new T.Vector3(0, 1, 0), face = new T.Vector3(), wide = new T.Vector3();
@@ -244,6 +250,29 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
     }
   }
 
+  /** The first hard push of a burst: a flash and a spray of sparks from the two exhausts, vapour, and the screen's edge lights up. */
+  function ignite(car) {
+    const fx0 = Math.sin(car.heading), fz0 = -Math.cos(car.heading), y = (car.y ?? 0) + .45;
+    for (const side of [-1, 1]) {
+      const x = car.x - fx0 * 2.4 - fz0 * .42 * side, z = car.z - fz0 * 2.4 + fx0 * .42 * side;
+      const sp = flashes.reduce((a, b) => (b.userData.age > a.userData.age ? b : a));
+      sp.position.set(x, y, z); sp.userData.age = 0; sp.visible = true;
+      sp.material.color.setRGB(1.1, 1.5, 2.6); sp.scale.setScalar(G.from * .6); sp.material.opacity = .9;
+      for (let i = 0; i < U.sparks; i++) {
+        if (burstList.length >= U.pool) burstList.shift();
+        const back = 5 + rand() * 13, out = (rand() - .5) * 5, hot = rand();
+        burstList.push({ x, y, z, vx: carVel.x * U.carry - fx0 * back - fz0 * out, vy: .4 + rand() * 3, vz: carVel.z * U.carry - fz0 * back + fx0 * out, age: 0, life: U.life * (.6 + rand() * .6),
+          r: hot > .6 ? 1 : .5, g: hot > .6 ? .75 : .85, b: hot > .6 ? .35 : 1 });
+      }
+    }
+    for (const [n, pf] of puffs.entries()) {
+      pf.position.set(car.x - fx0 * 2.7 + (rand() - .5), y + n * .15, car.z - fz0 * 2.7 + (rand() - .5));
+      pf.userData.v.copy(carVel).multiplyScalar(.35).add(sc.set((rand() - .5) * 2, .8, (rand() - .5) * 2));
+      pf.userData.age = 0; pf.visible = true; pf.scale.setScalar(1.1); pf.material.opacity = .42; pf.material.color.set('#e4f2ff');
+    }
+    if (edge) { edgeAge = 0; edge.style.boxShadow = 'inset 0 0 140px 40px rgba(90,180,255,.95)'; }
+  }
+
   function placeFlame(g, pose, on) {
     g.visible = Boolean(on && pose);
     if (!g.visible) return;
@@ -252,9 +281,9 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
     const flicker = .8 + .35 * Math.sin(seconds * 47 + pose.x) * Math.sin(seconds * 31) + .15 * Math.sin(seconds * 91);
     for (const m of g.userData.flames) m.uniforms.uTime.value = seconds;
     for (const c of g.children) {
-      if (c.userData.spill) c.material.opacity = (on > 1 ? .46 : .32) * (.8 + .25 * flicker);
-      else if (!c.isSprite) c.scale.set(1, 1, (on > 1 ? 1.4 : 1) * (.9 + .15 * flicker));
-      else c.scale.setScalar((on > 1 ? 1.25 : .9) * (.85 + .3 * flicker));
+      if (c.userData.spill) c.material.opacity = (on > 1 ? .6 : .36) * (.8 + .25 * flicker);
+      else if (!c.isSprite) c.scale.set(on > 1 ? 1.45 : 1.1, on > 1 ? 1.45 : 1.1, (on > 1 ? 1.9 : 1.2) * (.9 + .15 * flicker));
+      else c.scale.setScalar((on > 1 ? 1.8 : 1.05) * (.85 + .3 * flicker));
     }
   }
 
@@ -291,7 +320,7 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
         const lvl = s.drift?.level ?? 0;
         // (outside a race the car slides by its tyres alone, with no drift state: its slip says so. Its marks are tire-trails.js's)
         // (that slip is about half of a held drift's, so the same smoke by its angle alone was too thin to see)
-        const freeSlide = !s.racing && FULL && Math.abs(car.speed ?? 0) > 7 ? Math.min(1, Math.max(0, (Math.abs(car.lateral ?? 0) - 1.6) / 2.6)) : 0;
+        const freeSlide = !s.racing && FULL && Math.abs(car.speed ?? 0) > 11 ? Math.min(1, Math.max(0, (Math.abs(car.lateral ?? 0) - 1.6) / 2.6)) : 0;
         // (rubber smokes on pavement only: with both rear tires on turf or sand it is dust, below)
         const onSoft = FULL && [2, 3].every((i) => (s.tires?.[i]?.surface ?? 'pavement') !== 'pavement');
         tyres('player', car, !onSoft && (playerDrift || freeSlide > 0), false, wet, dt, lvl, onSoft ? 0 : Math.max(burnOf(s, car), freeSlide));
@@ -333,12 +362,16 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
       sparks.userData.used = new Set(sparkList.map((_, n) => n));
       bits?.update(dt, ground);
       if (camera) q.copy(camera.quaternion);
+      if (car && s.boost > 1 && !lit) ignite(car);
+      lit = s.boost > 1;
       placeFlame(flames.player, car, s.boost);
       placeFlame(flames.dax, s.dax, s.daxBoost);
       // The camera cue: blends with 0.5 s; the boost kick in over 0.25 s and out over 0.6 s.
       const toward = (v, target, inS, outS) => v + (target - v) * (1 - Math.exp(-dt * 3 / (target > v ? inS : outS)));
-      cue.on = toward(cue.on, s.racing ? 1 : 0, .5, .5);
-      boostKick = toward(boostKick, s.boost ? 1 : 0, .25, .6);
+      const quickDrive = s.racing || s.driven;
+      cue.on = toward(cue.on, quickDrive ? 1 : 0, .5, .5);
+      // (the first hard push throws the view open in 0.1 s and past its place, and it settles for the rest of the burst)
+      boostKick = toward(boostKick, s.boost > 1 ? 1.3 : s.boost ? .85 : 0, .1, .6);
       // (a bottle taken: the view pushes in for 0.25 s; under 0, chase.js narrows the FOV by 7 degrees a unit)
       if (pushAge < Infinity) pushAge += Math.min(dt, G.step);
       const push = pushAge < U.pushSeconds ? Math.sin(Math.PI * pushAge / U.pushSeconds) * U.push / 7 : 0;
@@ -353,7 +386,9 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
       const dc = stepDriftCamera(driftCam, { drifting: Boolean(playerDrift), slipSign: car ? Math.sign(car.lateral ?? 0) : 0, dt, reduced });
       cue.fov = dc.fov * cue.on; cue.swing = dc.swing * cue.on;
       const speed = Math.abs(car?.speed ?? 0);
-      cue.shake = reduced ? 0 : ((s.boost ? .3 : speed > 40 ? .15 : 0) + (playerDrift ? .12 + .04 * (s.drift?.level ?? 0) : 0) + (s.hit && s.hit.speed > 3 ? Math.min(1.2, s.hit.speed * .12) : 0)) * cue.on;
+      const K2 = FX.shake, rush = Math.max(0, Math.min(1, (speed - K2.from) / (K2.to - K2.from)));
+      punch = toward(punch, s.boost > 1 ? 1 : 0, .04, .25);
+      cue.shake = reduced ? 0 : (Math.max(rush * K2.most, s.boost ? K2.boost : 0) + punch * K2.punch + (playerDrift ? .12 + .04 * (s.drift?.level ?? 0) : 0) + (s.hit && s.hit.speed > 3 ? Math.min(1.2, s.hit.speed * .12) : 0)) * cue.on;
       cue.seconds = seconds;
       // NOS flashes: swell and fade; the screen's edge glow fades. (each ages at most G.step a frame,
       // so a slow frame rate still shows a few frames of it)
@@ -397,12 +432,13 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
         edge.style.opacity = o.toFixed(3);
         if (f >= 1) edgeAge = Infinity;
       }
-      // Speed lines: from 35 m/s in a race, and on any boost (the streaks fly outward: speed-lines.mjs).
+      // Speed lines: from 50 mph, and on any boost (the streaks fly outward: speed-lines.mjs).
       if (lines) {
         const L = FX.lines, v = Math.hypot(car?.speed ?? 0, car?.lateral ?? 0);
-        const want = ((s.racing ? Math.max(0, Math.min(1, (v - L.from) / (L.to - L.from))) * L.most : 0) + (s.boost ? L.boost * Math.min(1, v / 25) : 0)) * (reduced ? .5 : 1);
-        lines.update(gdt, want, Boolean(s.boost));
+        const want = ((quickDrive ? linesAt(v) : 0) + (s.boost ? L.boost * Math.min(1, v / 25) : 0)) * (reduced ? .5 : 1);
+        lines.update(gdt, want, Boolean(s.boost), v);
       }
+      grit?.frame(gdt, quickDrive ? car : null, reduced ? 0 : 1, nightLevel(fcUniforms.fcNight.value));
     },
     /**
      * The drawn body's lean in a drift (main.js, before the car is drawn): its springs' roll plus a

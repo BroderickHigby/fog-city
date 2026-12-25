@@ -9,11 +9,16 @@ export const SPEED_LINES = Object.freeze({
   count: 84,
   inner: .46, innerBoost: .3, // where a streak is born: share of the way from the screen's centre to its corner
   outer: 1.08, // where it dies
-  speed: [.9, 2.2], // shares of that way per second at level 1 (each streak its own)
-  length: [.07, .2], // a streak's length, as a share of the way
+  speed: [1.1, 2.3], // shares of that way per second, at 10 m/s of the car's own speed (each streak its own)
+  slowest: 2, // (and never slower than at 20 m/s: a boost from a stand)
+  length: [.1, .3], // a streak's length, as a share of the way
   width: [.0012, .004], // its width at the outer end, as a share of the screen's diagonal
   white: [255, 255, 255], blue: [150, 225, 255], // the streaks' colour, and on a boost
 });
+
+/** How strong the lines are at `v` m/s with no boost: none under 50 mph, a third at 85, .55 at 100, whole (.8) at 134. */
+export const LINES_FROM = 22, LINES_TO = 60, LINES_MOST = .8;
+export const linesAt = (v) => Math.max(0, Math.min(1, (v - LINES_FROM) / (LINES_TO - LINES_FROM))) * LINES_MOST;
 
 /** A seeded stream (the same pictures on every run). */
 export function stream(seed = 7) {
@@ -44,15 +49,16 @@ export function createSpeedLines(seed = 7, count = SPEED_LINES.count) {
 /**
  * One drawn frame. `want`: how strong the lines should be (0..1); `boost`: a boost fires (0 or more).
  * The level eases toward `want` (in 0.12 s, out 0.3 s) and the boost share likewise. Each streak moves out at its own
- * speed times (0.55 + level) and, on a boost, half as fast again. Returns the state (the same object).
+ * speed times the car's (`v`, m/s), as the street does, and, on a boost, a quarter as fast again. (Until 2026-12-25 a streak kept one
+ * speed, a third of the street's at 100 mph, so the lines slowed the picture down.) Returns the state (the same object).
  */
-export function stepSpeedLines(state, dt, want, boost = 0) {
+export function stepSpeedLines(state, dt, want, boost = 0, v = 25) {
   const S = SPEED_LINES;
   const ease = (now, to, up, down) => now + (to - now) * (1 - Math.exp(-dt * (to > now ? up : down)));
   state.level = ease(state.level, Math.max(0, Math.min(1, want)), 9, 3.5);
   state.boost = ease(state.boost, boost ? 1 : 0, 10, 3);
   if (state.level < .004) { state.level = 0; return state; }
-  const inner = lerp(S.inner, S.innerBoost, state.boost), rate = (.55 + state.level) * (1 + .5 * state.boost);
+  const inner = lerp(S.inner, S.innerBoost, state.boost), rate = Math.max(S.slowest, v / 10) * (1 + .25 * state.boost);
   for (let i = 0; i < state.streaks.length; i++) {
     const k = state.streaks[i];
     // (a streak speeds up as it nears the edge, as things do that pass a moving camera)
