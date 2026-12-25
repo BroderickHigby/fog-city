@@ -245,6 +245,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     if(camera){camera.updateMatrixWorld();pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(pv);}
     const list=[];
     const people=state.people,pas=state.passenger;
+    const reachOf=(o)=>o.w.robot?o.d*.4:o.d; // (a robot that sprints needs a body that can run: it goes before others who stand nearer)
     const consider=(w)=>{
       const dx=w.x-cx,dz=w.z-cz,d=Math.hypot(dx,dz);if(d>FAR_M)return;
       if(d<warmRange)warmBody(w);
@@ -267,7 +268,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       lastLookSweep=time;
     }
     if(pas?.visible)consider(pas);
-    list.sort((a,b)=>(a.w===pas?-1:b.w===pas?1:0)||a.d-b.d||a.w.id-b.w.id);
+    list.sort((a,b)=>(a.w===pas?-1:b.w===pas?1:0)||reachOf(a)-reachOf(b)||a.w.id-b.w.id);
     lastPeople=list;
     humans.begin(dt,nearCap);runners.begin(dt,nearCap);shadows.begin();bags.begin();
     nearNow.clear();

@@ -38,15 +38,15 @@ export function createCrowdRobots() {
       effects?.beginEyes();
       for (const r of state.robots.values()) {
         const b = r.body; b.x = r.x; b.y = r.y - r.drop - (r.v > .5 && (r.lost & 48) && !r.drop ? .07 * Math.abs(Math.sin(time * 8 + r.id)) : 0); b.z = r.z; b.sunk = r.drop; b.heading = r.heading; b.v = b.groundSpeed = r.v;
-        b.visible = r.phase !== 'down'; b.stare = r.phase === 'hunt' || r.phase === 'turn' ? state.stare ?? 0 : 0;
+        b.visible = r.phase !== 'down'; b.stare = r.phase === 'hunt' ? state.stare ?? 0 : 0; b.still = state.t < state.quietTo && !state.fall && r.v < .8;
         // The gun in the arm: it opens in a third of a second and closes when the shots are done; each shot throws it up.
         const last = r.phase === 'aim' && r.fired ? r.t - TUNE.aim - (r.fired - 1) * TUNE.between : 9;
         b.open = Math.max(0, Math.min(1, (b.open ?? 0) + (r.phase === 'aim' && r.fired < TUNE.shots || last < .3 ? dt * 3.4 : -dt * 3)));
         b.recoil = Math.exp(-last * 9); b.charge = r.phase === 'aim' && r.fired < TUNE.shots ? Math.min(1, r.fired ? .6 : (r.t / TUNE.aim) ** 1.5) : b.recoil;
       }
     },
-    /** A stiff walk: the clip runs in jerks. */
-    pace: (r, dt) => dt * (1 + r.morph * .75 * Math.sin(time * 17 + r.id * 2.3)),
+    /** A stiff walk: the clip runs in jerks. A sprint does not: its feet go by the clip. */
+    pace: (r, dt) => dt * (r.v > 3.6 ? 1 : 1 + r.morph * .75 * Math.sin(time * 17 + r.id * 2.3)),
     near(root, r) {
       if (!root) return;
       let list = lists.get(root); if (!list) lists.set(root, list = meshesOf(root));
@@ -65,8 +65,9 @@ export function createCrowdRobots() {
           poser.remove(bone); effects?.stump(joint, way, r.id, part);
         }
       }
+      if (r.phase === 'turn' && effects?.changing) { root.updateWorldMatrix(true, true); for (const bone of [b.chest, b.head, b.foreR, b.foreL, b.spine]) if (bone) { at.setFromMatrixPosition(bone.matrixWorld); effects.changing(r, at, .2); } }
       if (r.morph < .55 || !effects) return;
-      const fx = Math.sin(r.heading), fz = -Math.cos(r.heading), size = .017 * Math.min(1, (r.morph - .55) * 4) * (.9 + .1 * Math.sin(time * 9 + r.id)) * (1 + glare(r.body.stare));
+      const fx = Math.sin(r.heading), fz = -Math.cos(r.heading), size = .017 * Math.min(1, (r.morph - .55) * 4) * (.9 + .1 * Math.sin(time * 9 + r.id)) * (1 + .4 * glare(r.body.stare)); // (so near they are eyes, not lamps)
       if (r.body.open > .02 && b.handR && b.foreR && !(r.lost & LOST.armR)) {
         at.setFromMatrixPosition(b.handR.matrixWorld); way.setFromMatrixPosition(b.foreR.matrixWorld).sub(at).normalize().negate();
         effects.arm(at, way, r.body.open, r.body.charge, r.body.recoil);

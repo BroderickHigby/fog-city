@@ -1,10 +1,12 @@
-// What flies: the parts of a robot that blew up (and their way back), its fire (blast.js), sparks, bolts and flashes,
+// What flies: the parts of a robot that blew up (and their way back), its explosion (explosions.js) and fire (blast.js), sparks, bolts and flashes,
 // the robots' eyes and the guns that open out of their arms. Fixed pools, nine draws in all and none while no gun is out. No light is added to the scene: a change in the set of
 // lights makes three.js rebuild every material (see the frame rate notes), so a flash is drawn, not lit.
+import { TUNE } from './uprising.mjs';
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { createBlasts } from './blast.js';
+import { createExplosions } from './explosions.js';
 import { createRayEffects } from './ray-effects.js';
 
 const PARTS = [
@@ -14,7 +16,7 @@ const PARTS = [
   ['rod', .10, .72, 0, .13, .42, .13, .5], ['rod', -.10, .72, 0, .13, .42, .13, .5], ['rod', .10, .29, 0, .10, .42, .10, .45], ['rod', -.10, .29, 0, .10, .42, .10, .45],
   ['box', .12, 1.36, .10, .13, .12, .02, .7], ['box', -.12, 1.30, .10, .12, .14, .02, .75], ['box', .1, 1.1, -.1, .15, .12, .02, .65],
 ];
-const ROBOTS = 26, SPARKS = 720, BEAMS = 90, EYES = 110, ARMS = 12, PETALS = 3, STUMPS = 48;
+const ROBOTS = 26, SPARKS = 1500, BEAMS = 90, EYES = 110, ARMS = 12, PETALS = 3, STUMPS = 48;
 /** The parts that come off, as pieces of PARTS, and their joint: [pieces, to the right, up]. */
 const LIMBS = { head: [[0, 1], 0, 1.52], chest: [[15, 16], 0, 1.3], armR: [[7, 9], .2, 1.38], armL: [[8, 10], -.2, 1.38], legR: [[11, 13], .1, .9], legL: [[12, 14], -.1, .9] };
 const THEIRS = .22; // half the width of a robot's shot of green fire (m)
@@ -44,7 +46,7 @@ export function createEffects(scene, random = Math.random) {
   const box = pool(new RoundedBoxGeometry(1, 1, 1, 2, .09), metal, ROBOTS * perKind.box, 'plates');
   const rod = pool(limbShape(), metal, ROBOTS * perKind.rod + STUMPS, 'limbs');
   for (const m of [box, rod]) m.setColorAt(0, new T.Color(1, 1, 1));
-  const blasts = createBlasts(random), ray = createRayEffects(group); group.add(blasts.group);
+  const blasts = createBlasts(random), ray = createRayEffects(group), booms = createExplosions(group, scene, random); group.add(blasts.group);
   const eyes = pool(new T.SphereGeometry(1, 8, 6), new T.MeshBasicMaterial({ color: 0xff3a14, toneMapped: false }), EYES, 'eyes');
 
   // The gun in a robot's arm: a barrel with coils that slides out of the forearm, and three plates that open round it. Along -z.
@@ -97,14 +99,38 @@ export function createEffects(scene, random = Math.random) {
     blasts.puff('smoke', x, y, z, { vy: 1, life: .7, size: .12, to: .5, wait: .1 });
     spark(x, y, z, 26, { speed: 7, up: 4, life: .6, floor: r.y, dir: { x: -fz * out, y: 1, z: fx * out } });
   }
+  /** It blows up: gives back which explosion it was (explosions.js), null for a quiet one. */
   function broke(r, vx, vz, quiet = false) {
     const wreck = wreckOf(r);
     // (what was shot off before lies where it fell; everything else goes now)
-    wreck.parts = wreck.parts.map((p, i) => (r.lost && p) || loose(i, r, vx, vz, 11, 2.6, .3));
-    if (quiet) return;
-    ray.explode(r);
-    spark(r.x, r.y + 1.2, r.z, 80, { speed: 8, up: 3, floor: r.y, life: .8 });
-    spark(r.x, r.y + 1.2, r.z, 8, { speed: 4, up: 3, tint: [.5, 1.6, 3], floor: r.y, life: .9 });
+    wreck.parts = wreck.parts.map((p, i) => (r.lost && p && Object.assign(p, { old: true })) || loose(i, r, vx, vz, 11, 2.6, .3));
+    if (quiet) return null;
+    const boom = booms.start(r.x, r.y, r.z), S = boom.size, { x, y, z } = r;
+    if (!booms.ready) ray.explode(r); // (the sheets are still on their way)
+    // Metal flies: hard and far, glowing, some of it on fire until long after it has come down.
+    let lit = 0;
+    for (const p of wreck.parts) {
+      if (p.old) continue; p.old = true;
+      const a = random() * Math.PI * 2, out = (4 + random() * 9) * S;
+      p.v.x = p.v.x * .5 + Math.cos(a) * out; p.v.z = p.v.z * .5 + Math.sin(a) * out; p.v.y = (3.5 + random() * 8) * Math.sqrt(S); p.hot = 1.25;
+      if (lit < 7 && random() < .62) { lit++; p.burn = 2.4 + random() * 1.4; p.trail = true; }
+    }
+    // First the flash, and for a moment the street is as bright as the fire.
+    blasts.puff('flash', x, y + 2.4, z, { life: .13, size: 9 * S, to: 6 * S });
+    blasts.puff('flash', x, y + 1.3, z, { life: .07, size: 4 * S, to: 5 * S });
+    blasts.puff('glow', x, y + .05, z, { life: .75, size: 13 * S, to: 8 * S });
+    blasts.puff('scorch', x, y + .03, z, { life: 14, size: 7.5 * S, to: 7.6 * S, wait: .4 });
+    // The push of air: a ring over the street, and the dust that it takes along.
+    blasts.puff('ring', x, y + .06, z, { life: .42, size: 1, to: 17 * S });
+    const n = Math.round(15 * S);
+    for (let i = 0; i < n; i++) {
+      const a = (i + random() * .7) / n * Math.PI * 2, far = (9 + random() * 7) * S;
+      blasts.puff('dust', x + Math.cos(a) * 1.1, y + .3 + random() * .25, z + Math.sin(a) * 1.1, { vx: Math.cos(a) * far, vy: .35 + random() * .5, vz: Math.sin(a) * far, life: 1.3 + random() * .9, size: .5, to: (1.7 + random() * 1.5) * S, wait: .02 });
+    }
+    // Sparks: some fine and fast, some heavy, that rain down and jump.
+    spark(x, y + 1.2, z, Math.round(170 * S), { speed: 15 * S, up: 6, floor: y, life: .75 });
+    spark(x, y + 1.2, z, Math.round(110 * S), { speed: 7.5 * S, up: 9, floor: y, life: 1.9, tint: [5, 2, .5] });
+    return boom;
   }
   /** Scrap for a robot that was nobody: its parts, lying about the place where it will stand. */
   function scrap(r) {
@@ -154,6 +180,17 @@ export function createEffects(scene, random = Math.random) {
     ray.burn(r, r.fire, clock + r.id * .61);
     if (random() < dt * 14 * r.fire * (m < 25 ? 1 : .3)) spark(r.x + (random() - .5) * .4, r.y - r.drop + .6 + random(), r.z + (random() - .5) * .4, 1, { speed: .8, up: 3, life: .8, floor: r.y });
   }
+  /** A person who changes, each frame, at a joint `at`: sparks jump out of the seams and small arcs run between the plates. */
+  function changing(r, at, much) {
+    const k = r.t / TUNE.turn, heat = Math.max(0, Math.min(1, (k - .12) * 5)) * Math.max(0, Math.min(1, (.92 - k) * 6));
+    if (!heat || random() > much * heat) return;
+    spark(at.x, at.y, at.z, 2, { speed: 2.6, up: 1.6, tint: [5, 1.7, .4], life: .5, floor: r.y });
+    if (random() < .4) { w.set(random() - .5, random() - .5, random() - .5).multiplyScalar(.5).add(at); v.copy(at).lerp(w, .5); v.y += (random() - .5) * .2; blasts.beam(at, v, .006, 1.6, 2.2, 5); blasts.beam(v, w, .005, 1.6, 2.2, 5); }
+    if (random() < .12) blasts.puff('sheen', r.x, r.y + .03, r.z, { life: .16, size: 2.2, to: 1.8 });
+    if (random() < .10) blasts.puff('wisp', at.x, at.y, at.z, { vy: .7, life: .9, size: .15, to: .6 });
+  }
+  /** The body snaps upright. */
+  function jerk(r) { spark(r.x, r.y + 1.3, r.z, 34, { speed: 5, up: 3, life: .7, floor: r.y }); blasts.puff('sheen', r.x, r.y + .03, r.z, { life: .25, size: 3.4, to: 2.6 }); }
   /** A robot's shots, each frame: green fire, slow enough to see and to step away from. `ahead`: s since the last tick. */
   function bolts(list, ahead) {
     for (const b of list) {
@@ -193,8 +230,8 @@ export function createEffects(scene, random = Math.random) {
     m.makeScale(size, size, size).setPosition(x, y, z); eyes.setMatrixAt(eyeCount++, m);
   }
 
-  function frame(dt) {
-    group.visible = Boolean(more || ray.active() || stumps || wrecks.length || shots.length || eyeCount || eyes.count || sp.live || arms || blasts.live || sp.life.some((l) => l > 0));
+  function frame(dt, eyeAt = null) {
+    group.visible = Boolean(more || ray.active() || stumps || wrecks.length || shots.length || eyeCount || eyes.count || sp.live || arms || blasts.live || booms.active() || sp.life.some((l) => l > 0));
     if (!group.visible) { arms = 0; blasts.frame(dt); return; }
     barrels.count = arms; petals.count = arms * PETALS;
     for (const mesh of [barrels, petals]) if (mesh.count) { mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor.needsUpdate = true; }
@@ -216,8 +253,8 @@ export function createEffects(scene, random = Math.random) {
           seat(i, wreck.r, w, q);
           p.at.lerpVectors(p.from.at, w, k); p.at.y += Math.sin(k * Math.PI) * .5; p.rot.slerpQuaternions(p.from.rot, q, k);
         } else if (!p.rest) {
-          moving = true; p.hot = Math.max(0, p.hot - dt * 1.5);
-          if (p.trail && wreck.t < 1.1) { spark(p.at.x, p.at.y, p.at.z, 1, { speed: .5, up: .2, life: .45, floor: p.floor }); if (random() < dt * 11) blasts.puff('smoke', p.at.x, p.at.y, p.at.z, { vy: .3, life: .8, size: .22, to: .8 }); }
+          moving = true; p.hot = Math.max(0, p.hot - dt * .55);
+          if (p.trail && wreck.t < 1.6) { spark(p.at.x, p.at.y, p.at.z, 1, { speed: .5, up: .2, life: .45, floor: p.floor }); if (!p.burn && random() < dt * 24 && Math.hypot(p.at.x - wreck.r.x, p.at.z - wreck.r.z) > 3) blasts.puff('soot', p.at.x, p.at.y, p.at.z, { vy: .3, life: .9, size: .16, to: .7 }); }
           p.v.y -= 9.81 * dt; p.at.addScaledVector(p.v, dt);
           q.setFromEuler(e.set(p.spin.x * dt, p.spin.y * dt, p.spin.z * dt)); p.rot.premultiply(q);
           if (p.at.y < p.floor) {
@@ -226,6 +263,16 @@ export function createEffects(scene, random = Math.random) {
             p.v.y = p.v.y < -.7 ? -p.v.y * .42 : 0; p.v.x *= .7; p.v.z *= .7; p.spin.multiplyScalar(.5);
             if (!p.v.y && Math.hypot(p.v.x, p.v.z) < .25) { p.rest = true; }
           }
+        }
+        if (p.burn > 0 && !back) { // (it burns where it flies and where it lies)
+          p.burn -= dt; const k = Math.min(1, p.burn);
+          if (!p.rest) { // (a tail of flame behind it, and black smoke all along its way)
+            blasts.flame(w.copy(p.at).addScaledVector(p.v, -.055), v.copy(p.at).addScaledVector(p.v, .008), .17 * k, i * .137 % 1);
+            p.gone = (p.gone ?? 0) + p.v.length() * dt; for (; p.gone > .3; p.gone -= .3) if (Math.hypot(p.at.x - wreck.r.x, p.at.z - wreck.r.z) > 3.4) blasts.puff('soot', p.at.x - p.v.x * .05 + (random() - .5) * .1, p.at.y - p.v.y * .05, p.at.z - p.v.z * .05, { vx: p.v.x * .1, vy: .4, vz: p.v.z * .1, life: .9 + random() * .8, size: .42, to: 1.2 + random() * .7 });
+          }
+          else if (random() < dt * 16) blasts.puff('fire', p.at.x + (random() - .5) * .16, p.at.y + .06, p.at.z + (random() - .5) * .16, { vy: 1.1 + random() * .6, life: .34 + random() * .22, size: .3 * k + .08, to: .52 * k + .08 });
+          if (p.rest && random() < dt * 3) blasts.puff('soot', p.at.x, p.at.y + .35, p.at.z, { vx: .25, vy: 1.1, life: 1.7, size: .2, to: 1.1 });
+          if (p.rest && random() < dt * 5) blasts.puff('sheen', p.at.x, p.floor - .02, p.at.z, { life: .3, size: 1.7, to: 1.7 });
         }
         o.position.copy(p.at); if (wreck.sink !== null) o.position.y -= wreck.sink * .35;
         o.quaternion.copy(p.rot); o.scale.set(sx, sy, sz); o.updateMatrix();
@@ -243,7 +290,7 @@ export function createEffects(scene, random = Math.random) {
       const k = Math.max(0, 1 - s.t / (s.life + .02));
       blasts.beam(s.a, s.b, s.wide, s.tint[0] * k, s.tint[1] * k, s.tint[2] * k);
     }
-    blasts.frame(dt); ray.frame(dt);
+    blasts.frame(dt); ray.frame(dt); booms.frame(dt, eyeAt);
     // --- sparks
     let live = 0;
     for (let k = 0; k < SPARKS; k++) {
@@ -269,9 +316,9 @@ export function createEffects(scene, random = Math.random) {
     });
   }
   for (const mesh of [box, rod, eyes, barrels, petals]) mesh.setMatrixAt(0, HIDE);
-  return { group, spark, gathering, burn, broke, tear, stump, scrap, sweep, beam: blasts.beam, gather, whole, shot, land, bolts, arm, flash, beginEyes, eye, frame, set day(v) { blasts.day = v; }, clear() { blasts.clear(); ray.clear(); wrecks.length = shots.length = 0; eyeCount = 0; sp.life.fill(0); },
+  return { group, spark, gathering, changing, jerk, burn, broke, tear, stump, scrap, sweep, beam: blasts.beam, gather, whole, shot, land, bolts, arm, flash, beginEyes, eye, frame, fetch: booms.fetch, set day(v) { blasts.day = booms.day = v; }, clear() { blasts.clear(); ray.clear(); booms.clear(); wrecks.length = shots.length = 0; eyeCount = 0; sp.life.fill(0); },
     /** Something more that this group shows (the battery packs). */
     set more(v) { more = v; },
-    info: () => ({ wrecks: wrecks.length, shots: shots.length, ...ray.info(), sparks: sp.live, eyes: eyes.count }),
-    dispose() { group.removeFromParent(); blasts.dispose(); ray.dispose(); for (const x of group.children) { if (!x.geometry) continue; x.geometry.dispose(); x.material.dispose(); x.dispose?.(); } } };
+    info: () => ({ wrecks: wrecks.length, shots: shots.length, ...ray.info(), booms: booms.live.map((b) => ({ kind: b.kind, huge: b.huge, size: b.size, t: b.t })), boomsReady: booms.ready, sparks: sp.live, eyes: eyes.count }),
+    dispose() { group.removeFromParent(); blasts.dispose(); ray.dispose(); booms.dispose(); for (const x of group.children) { if (!x.geometry) continue; x.geometry.dispose(); x.material.dispose(); x.dispose?.(); } } };
 }

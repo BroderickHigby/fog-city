@@ -10,14 +10,14 @@ const LOOKS = Object.freeze({
   spread: Object.freeze({ light: BLUE, flight: 1 / 12, size: .55 }),
 });
 /** The kinds of shot of the ray gun (Z or the mouse wheel, on a controller up on the cross). uses: what it takes out of the cell. charge: s the trigger is held before it goes. burn: how much of a robot it sets on fire (0..1). */
-const RAY = { id: 'ray', name: 'Ray gun', key: 3, auto: true, ray: true, long: true, cell: 45, cells: 4, reload: 1.5, trickle: 2.4, burst: 12 };
+const RAY = { id: 'ray', name: 'Ray gun', key: 3, auto: true, ray: true, long: true, cell: 24, cells: 7, reload: 1.4, empty: .35, trickle: 2.4, burst: 12 };
 const RAY_SHOTS = Object.freeze([
   Object.freeze({ ...RAY, kind: 'rapid', every: 1 / 6, pellets: 1, spread: 0, damage: .8, range: 90, push: .92, kick: .55, climb: .004, uses: 1, burn: .34, look: LOOKS.rapid }),
   Object.freeze({ ...RAY, kind: 'heavy', charge: .6, every: .35, pellets: 1, spread: 0, damage: 6, range: 110, push: 9, kick: 1.5, climb: .035, uses: 6, burn: 1, look: LOOKS.heavy }),
   Object.freeze({ ...RAY, kind: 'spread', every: .45, pellets: 8, spread: .065, damage: .65, range: 32, push: 5, kick: .9, climb: .014, uses: 4, burn: .25, look: LOOKS.spread }),
 ]);
 /** key: the number that takes it. every: seconds between shots. auto: fires while held. spread: rad. push: m/s given to the robot. climb: rad the sight goes up with a shot.
- * long: held at the shoulder. ray: drawn as a bolt of light. cell: shots in one energy cell; reload: seconds to change it; cells: how many the battery holds; trickle: shots a second it charges by itself; burst: from so many on it shoots again. The first one is in the hand on getting out of the car. */
+ * long: held at the shoulder. ray: drawn as a bolt of light. cell: shots in one energy cell; reload: seconds to change it; empty: s until he does it by himself once it is empty; cells: how many the battery holds; trickle: shots a second it charges by itself; burst: from so many on it shoots again. The first one is in the hand on getting out of the car. */
 export const GUNS = Object.freeze([
   Object.freeze({ ...RAY_SHOTS[0], shots: RAY_SHOTS }),
   Object.freeze({ id: 'shotgun', name: 'Shotgun', key: 2, every: .72, auto: true, pellets: 9, spread: .075, damage: .8, range: 30, push: 5.5, kick: 1, long: true }),
@@ -31,7 +31,7 @@ export const shotOf = (gun, k = 0) => gun.shots?.[k % gun.shots.length] ?? gun;
  * itself (at: 0..1 through the change, or null). It charges by itself, slowly: with nothing left he shoots in short bursts. fill(): a battery pack. */
 export function createCell(gun) {
   const all = gun.cell ? gun.cell * gun.cells : Infinity;
-  let left = gun.cell ?? Infinity, store = all - left, t = null;
+  let left = gun.cell ?? Infinity, store = all - left, t = null, out = 0;
   if (!gun.cell) store = Infinity;
   return {
     get left() { return left; }, get share() { return gun.cell ? left / gun.cell : 1; }, get at() { return t === null ? null : t / gun.reload; },
@@ -39,13 +39,13 @@ export function createCell(gun) {
     get charge() { return gun.cell ? Math.min(1, (left + store) / all) : 1; },
     ready: () => t === null && left >= 1,
     /** (a shot that takes more than is left takes that) */
-    spend(n = 1) { if (gun.cell && (left = Math.max(0, left - n)) < 1) { store += left; left = 0; t = store >= gun.burst ? 0 : null; } },
+    spend(n = 1) { if (gun.cell && (left = Math.max(0, left - n)) < 1) { store += left; left = 0; out = 0; } },
     change() { if (gun.cell && t === null && left < gun.cell && store >= 1) t = 0; },
     fill() { if (gun.cell) { left = gun.cell; store = all - left; t = null; } },
     step(dt) {
       if (!gun.cell) return;
       if (left + store < all) store = Math.min(all - left, store + gun.trickle * dt);
-      if (t === null) { if (left < 1 && store >= gun.burst) t = 0; return; }
+      if (t === null) { if (left < 1 && (out += dt) >= gun.empty && store >= gun.burst) t = 0; return; }
       if ((t += dt) >= gun.reload) { t = null; const n = Math.min(gun.cell - left, Math.floor(store)); left += n; store -= n; }
     },
   };

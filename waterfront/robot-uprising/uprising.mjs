@@ -9,18 +9,21 @@
 
 export const TUNE = Object.freeze({
   wave: 13, reach: 80,          // the wave's speed (m/s) and how far from the player it goes
-  turn: 1.7, back: 1.2,         // seconds to become a robot, and a person again
+  turn: 2.7, back: 1.2,         // seconds to become a robot, and a person again
+  jerk: .74,                    // so far into the change (0..1) the body snaps upright: from then on it is a machine
   most: 42,                     // robots at once
   hp: 4.6,
   tear: .6,                     // a hit (or small ones together) of this much damage takes a part off
   limp: .62, crawl: 1.9, low: .88, mend: .7, // one leg: this share of its pace; none: m/s, and how far (m) it is down; s for the parts to fly back to one that turns into a person
-  slow: 4.6, fast: 7.4,         // the range of their pace, m/s (he runs 7 and sprints 11 on foot)
-  carSlow: 7.6, carFast: 9.6,   // and at a car: all of them sprint (17 to 21 mph)
+  slow: 8.3, fast: 10,          // the range of their pace, m/s: a full sprint (19 to 22 mph; he runs 7 and sprints 11 on foot)
+  carSlow: 8.8, carFast: 10.6,  // and at a car (20 to 24 mph)
+  brake: 2.4, arrive: 2.6,      // they slow down over the last steps: (m/s) for each m that is left, and the pace they arrive with
+  weight: 3.6,                  // how fast a heavy body gets up to speed (1/s): nine tenths of it in .65 s
   strike: 1.35, windup: .42, rest: .85, damage: 9, // an attack: from this near (m), after this long, so often
-  apart: .72, touch: .95,       // how near (m) two robots may stand to each other, and one to the player on foot
+  apart: .76, touch: .95,       // how near (m) two robots may stand to each other, and one to the player on foot
   carGap: .75, carBreak: 5,     // to a car: they strike from this far off its body; a car this fast blows them up
   aim: .75, shots: 3, between: .16, after: .45, // a shooter stands, opens its arm and aims for so long, then fires so many
-  shootFrom: 7, shootTo: 34, shooters: 5, restMin: 2.6, restMax: 6.5, // from how far, how many at once, the pause until the next time
+  shootFrom: 10, shootTo: 34, shooters: 3, charge: 2.4, restMin: 2.6, restMax: 6.5, // from how far, how many at once; s after an attack begins before the first shot; the pause until the next time
   bolt: 21, boltLife: 2.4, burn: 5, // a bolt's speed (m/s), how long it flies, and what it does to the player's health
   near: 3.4, shove: 6,          // a robot that blows up pushes those this near (m) away, at up to so many m/s; it never hurts them (owner, 2026-12-25)
   burns: 6,                     // s that a robot on fire burns on after its last hit
@@ -68,6 +71,8 @@ export function createUprising(seed = 7) {
   return { on: false, wave: 0, t: 0, rng: seed | 0, robots: new Map(), broken: 0, health: TUNE.health, hurtAt: -99, overrun: false, spread: true, bolts: [], spared: new Map(),
     // (waves.mjs: how many more people may turn; how many did, and how many robots were left behind, since it last looked; the wave's strength)
     taking: Infinity, takes: 0, strays: 0, grade: null, events: [],
+    // (apart: s between two people who change, one after the other; 0: all whom the wave reaches)
+    apart: 0, nextTake: 0,
     // fall: {t, x, z (the way he goes over)} while he is on the ground; falls in this wave; until when they stand and stare
     fall: null, falls: 0, press: 0, quietTo: -99, warning: false };
 }
@@ -85,6 +90,17 @@ function free(r, x, z, solid) {
   return !solid(x, z, r.y);
 }
 
+/** Who changes next: the nearest, but first of all one whom the player sees. */
+function pickPerson(s, ctx, may) {
+  let best = null, least = Infinity;
+  for (const p of ctx.people()) {
+    if (!may(p)) continue;
+    const dx = p.x - ctx.player.x, dz = p.z - ctx.player.z, d = Math.hypot(dx, dz);
+    const cost = d + (ctx.view !== undefined && Math.abs(wrap(Math.atan2(dx, -dz) - ctx.view)) > .62 ? 60 : 0) + (d < 2.5 ? 20 : 0);
+    if (cost < least) { least = cost; best = p; }
+  }
+  return best;
+}
 export function rise(s) {
   if (s.on) { s.spread = true; return; }
   s.on = s.spread = true; s.spared.clear(); s.wave = 0; s.broken = 0; s.health = TUNE.health; s.hurtAt = -99; s.overrun = false; s.taking = Infinity; s.takes = s.strays = 0; s.grade = null; s.fall = null; s.falls = s.press = 0; s.quietTo = -99; s.warning = false;
@@ -197,7 +213,7 @@ function fly(s, dt, { player, car, ground, solid }) {
 
 /**
  * One tick. ctx: {player: {x, y, z}, car: {x, z, heading, speed, hl, hw} or null (on foot), people: () => the crowd,
- * ground(x, z, y), solid(x, z, y) -> bool, sees(a, b) -> bool (optional), things(point) -> the circles {x, z, r} of the cars near it (optional)}. What happened is in s.events until the caller clears them.
+ * view: the bearing the player looks along (optional), ground(x, z, y), solid(x, z, y) -> bool, sees(a, b) -> bool (optional), things(point) -> the circles {x, z, r} of the cars near it (optional)}. What happened is in s.events until the caller clears them.
  */
 export function step(s, dt, ctx) {
   if (!s.on && !s.robots.size && !s.fall) return;
@@ -210,11 +226,13 @@ export function step(s, dt, ctx) {
   if (s.on) {
     s.wave = Math.min(TUNE.reach, s.wave + TUNE.wave * dt);
     let room = s.spread ? Math.min(TUNE.most - s.robots.size, s.taking) : 0;
-    if (room > 0) for (const p of ctx.people()) {
+    const may = (p) => !(s.robots.has(p.id) || p.visible === false || p.onFare || !Number.isFinite(p.x) || s.spared.get(p.id) > s.t)
+      && (p.x - player.x) ** 2 + (p.z - player.z) ** 2 < s.wave * s.wave && Math.abs((p.y ?? player.y) - player.y) < 6;
+    if (room > 0 && s.apart) {
+      if (s.t >= s.nextTake) { const p = pickPerson(s, ctx, may); if (p) { take(s, p, ground); s.takes++; s.nextTake = s.t + s.apart * (.7 + .6 * next(s)); } else s.nextTake = s.t + .1; }
+    } else if (room > 0) for (const p of ctx.people()) {
       if (room <= 0) break;
-      if (s.robots.has(p.id) || p.visible === false || p.onFare || !Number.isFinite(p.x) || s.spared.get(p.id) > s.t) continue;
-      const dx = p.x - player.x, dz = p.z - player.z;
-      if (dx * dx + dz * dz < s.wave * s.wave && Math.abs((p.y ?? player.y) - player.y) < 6) { take(s, p, ground); s.takes++; room--; }
+      if (may(p)) { take(s, p, ground); s.takes++; room--; }
     }
     if (s.t - s.hurtAt > TUNE.healAfter) s.health = Math.min(TUNE.health, s.health + TUNE.heal * dt);
   } else s.wave += TUNE.wave * 2 * dt;
@@ -222,7 +240,8 @@ export function step(s, dt, ctx) {
   const all = [...s.robots.values()];
   // (faster as the count goes up, so a fight that goes on gets harder)
   const heat = Math.min(1, s.broken / 45);
-  if (s.warning && s.t >= s.quietTo) { s.warning = false; if (s.on) s.events.push({ type: 'attack' }); }
+  // (they come running, all of them: the first shots are fired a few seconds later)
+  if (s.warning && s.t >= s.quietTo) { s.warning = false; if (s.on) s.events.push({ type: 'attack' }); for (const r of all) r.wait = TUNE.charge + 3.5 * next(s); }
   if (s.fall && (car || (s.fall.t += dt) >= FELL)) { s.fall = null; s.health = Math.max(s.health, TUNE.upWith); s.quietTo = Math.max(s.quietTo, s.t + TUNE.breath); s.events.push({ type: 'up' }); if (s.on && s.falls >= TUNE.falls) lost(s); }
   const quiet = Boolean(s.fall) || s.t < s.quietTo;
   let close = 0;
@@ -248,8 +267,9 @@ export function step(s, dt, ctx) {
     if (!s.on && r.phase !== 'back' && r.phase !== 'home' && r.phase !== 'down' && d < s.wave) { r.phase = 'back'; r.t = 0; }
     let goX = 0, goZ = 0, speed = 0, face = null;
     if (r.phase === 'turn') {
-      r.morph = Math.min(1, r.t / TUNE.turn);
-      face = Math.atan2(dx, -dz);
+      // (the metal is through before the body stands straight again; it turns to him only then)
+      const k = r.t / TUNE.turn; r.morph = Math.min(1, Math.max(0, (k - .1) / .74));
+      if (k > TUNE.jerk) { if (!r.jerked) { r.jerked = true; s.events.push({ type: 'jerk', robot: r }); } face = Math.atan2(dx, -dz); }
       if (r.t >= TUNE.turn) { r.phase = 'hunt'; r.t = 0; }
     } else if (r.phase === 'back') {
       // What was shot off flies back first, while there is still metal to hold it.
@@ -259,7 +279,7 @@ export function step(s, dt, ctx) {
       if (!r.morph) { r.phase = 'home'; r.t = 0; r.fire = 0; r.hp = TUNE.hp; }
     } else if (r.phase === 'home') {
       // Back to the person's own line; they are there when the two meet.
-      if (s.on && s.spread && s.taking > 0 && !(s.spared.get(r.id) > s.t)) { r.phase = 'turn'; r.t = 0; s.takes++; s.taking--; continue; }
+      if (s.on && s.spread && s.taking > 0 && !(s.spared.get(r.id) > s.t)) { r.phase = 'turn'; r.t = 0; r.jerked = false; s.takes++; s.taking--; continue; }
       const hx = r.src.x - r.x, hz = r.src.z - r.z, h = Math.hypot(hx, hz);
       if (h < .5 || (r.t > 3 && h < 1.4) || r.t > TUNE.home) { s.robots.delete(r.id); continue; }
       goX = hx / h; goZ = hz / h; speed = Math.min(h > 8 ? 3.2 : 1.9, h * 1.5 + .9);
@@ -304,6 +324,7 @@ export function step(s, dt, ctx) {
         const slow = car ? TUNE.carSlow : TUNE.slow, fast = car ? TUNE.carFast : TUNE.fast;
         speed = slow + (fast - slow) * Math.min(1, r.pace * (.8 + .5 * heat) + .18 * heat);
         if (r.lost & LEGS) speed = (r.lost & LEGS) === LEGS ? TUNE.crawl : speed * TUNE.limp;
+        speed = Math.min(speed, TUNE.arrive + Math.max(0, gap - near) * TUNE.brake * (car ? 3 : 1));
         // They come round you, not in one line: each has a side it bends to until it is near.
         const bend = Math.min(.7, Math.max(0, (d - 4) / 16)) * r.lane;
         const c = Math.cos(bend), e = Math.sin(bend);
@@ -335,7 +356,8 @@ export function step(s, dt, ctx) {
       if (r.turnTo !== null) { const c = Math.cos(r.turnTo), e = Math.sin(r.turnTo), x = goX * c - goZ * e; goZ = goX * e + goZ * c; goX = x; }
       if (!(quiet && s.fall)) face = Math.atan2(goX, -goZ);
     }
-    r.vx = ease(r.vx, goX * speed, speed ? 5 : 7, dt); r.vz = ease(r.vz, goZ * speed, speed ? 5 : 7, dt);
+    const grip = !speed ? 7 : r.phase === 'hunt' && speed > r.v ? TUNE.weight : 5;
+    r.vx = ease(r.vx, goX * speed, grip, dt); r.vz = ease(r.vz, goZ * speed, grip, dt);
     const nx = r.x + r.vx * dt, nz = r.z + r.vz * dt;
     if (free(r, nx, nz, solid)) { r.x = nx; r.z = nz; } else if (free(r, nx, r.z, solid)) { r.x = nx; r.vz = 0; } else if (free(r, r.x, nz, solid)) { r.z = nz; r.vx = 0; } else { r.vx = r.vz = 0; }
     r.v = Math.hypot(r.vx, r.vz);

@@ -1,6 +1,7 @@
 // Bones moved on top of a clip that has already played this frame, and put back before the next one: a robot's
 // reaching arms and hanging head, and the player's gun arm. The clips and the feet stay the crowd's own.
 import { Matrix4, Quaternion, Vector3 } from 'three';
+import { TUNE } from './uprising.mjs';
 
 const BONES = { head: 'Head', neck: 'Neck', spine: 'Spine1', chest: 'Spine2', upR: 'R_UpperArm', foreR: 'R_Forearm', handR: 'R_Hand', upL: 'L_UpperArm', foreL: 'L_Forearm', handL: 'L_Hand', legR: 'R_Thigh', legL: 'L_Thigh', eyeR: 'REye', eyeL: 'LEye' };
 const rigs = new WeakMap();
@@ -57,12 +58,31 @@ export function createPoser() {
 }
 
 const f = new Vector3(), side = new Vector3(), to = new Vector3(), up = new Vector3(0, 1, 0);
+const smooth = (from, to_, x) => { const k = Math.min(1, Math.max(0, (x - from) / (to_ - from))); return k * k * (3 - 2 * k); };
+/** The change, k 0..1: the person stops and bends over as something moves under the skin, shakes harder and harder with the
+ *  arms pulled in, then thrown wide; at TUNE.jerk the body snaps upright, a little too far, and stands there as a machine. */
+function changePose(poser, b, r, time, k) {
+  const over = smooth(.02, .2, k) * (1 - smooth(TUNE.jerk - .03, TUNE.jerk + .035, k)), shake = smooth(.1, .55, k) * (1 - smooth(TUNE.jerk, TUNE.jerk + .05, k));
+  const wide = smooth(.42, .58, k) * (1 - smooth(TUNE.jerk, TUNE.jerk + .04, k)), after = k - TUNE.jerk, snap = after > 0 ? Math.exp(-after * 22) * Math.cos(after * 62) : 0, stand = smooth(TUNE.jerk, TUNE.jerk + .05, k);
+  // (fast, never the same twice, and in bursts: a body that is not its own)
+  const n = (f, o) => Math.sin(time * f + r.id * 1.7 + o) * Math.sin(time * f * .37 + o * 3.1), burst = shake * (.45 + .55 * Math.max(0, Math.sin(time * 7.3 + r.id)));
+  poser.twist(b.spine, side, -over * (.62 - .5 * wide) + snap * .34 + burst * .10 * n(47, 1)); poser.twist(b.spine, f, burst * .16 * n(39, 2)); poser.twist(b.chest, up, burst * .22 * n(43, 3));
+  poser.twist(b.head, side, -over * .35 * (1 - wide) + wide * .75 + snap * .3); poser.twist(b.head, f, burst * .45 * n(53, 4) + stand * .10 * (r.id % 2 ? 1 : -1)); poser.twist(b.head, up, burst * .4 * n(41, 5));
+  const hold = Math.max(over, stand, wide);
+  for (const [upper, fore, hand, s] of [[b.upR, b.foreR, b.handR, 1], [b.upL, b.foreL, b.handL, -1]]) {
+    if (!upper) continue;
+    // (pulled in to the chest; then out, stiff to the fingers; then at the sides)
+    to.copy(f).multiplyScalar(.55 * over * (1 - wide)).addScaledVector(side, s * (.2 + 1.5 * wide + burst * .3 * n(49, s + 6))).addScaledVector(up, -1 + .9 * wide + burst * .3 * n(37, s + 8)).normalize(); poser.point(upper, fore, to, hold);
+    to.copy(f).multiplyScalar(.6 * over * (1 - wide)).addScaledVector(side, s * (-.75 * over * (1 - wide) + 1.3 * wide + .04)).addScaledVector(up, .75 * over * (1 - wide) - 1.0 * stand - .15 * wide + burst * .35 * n(57, s + 9)).normalize(); poser.point(fore, hand, to, hold);
+  }
+}
 /** A robot's body: arms reaching at the player, jerking as they go; the head hangs, then snaps up to strike. */
 export function robotPose(poser, root, r, time) {
-  const b = bonesOf(root), k = Math.min(1, Math.max(0, (r.morph - .35) / .5));
-  if (!k || !b.upR) return;
+  const b = bonesOf(root), changing = r.phase === 'turn', k = Math.min(1, Math.max(0, (r.morph - .35) / .5));
+  if ((!k && !changing) || !b.upR) return;
   root.updateWorldMatrix(true, true);
   f.set(Math.sin(r.heading), 0, -Math.cos(r.heading)); side.set(-f.z, 0, f.x);
+  if (changing) { changePose(poser, b, r, time, r.t / TUNE.turn); return; }
   // (held for a moment and let go: a servo's motion, not a muscle's)
   const tick = Math.floor(time * 9 + r.id * 1.7), jerk = (n) => { const s = Math.sin((tick + n) * 12.9898 + r.id * 4.1) * 43758.5453; return s - Math.floor(s) - .5; };
   const strike = r.phase === 'strike' ? Math.min(1, r.t / .42) : 0, swing = r.phase === 'strike' && r.t > .42 ? Math.max(0, 1 - (r.t - .42) / .3) : 0;
@@ -74,7 +94,7 @@ export function robotPose(poser, root, r, time) {
   if ((lost & 48) === 48) poser.twist(b.spine, side, -.55 + .1 * Math.sin(time * 7 + r.id)); else if (lost & 48) poser.twist(b.spine, f, (lost & 16 ? 1 : -1) * (.16 + .12 * Math.sin(time * 8 + r.id)));
   // The warning before an attack: arms at their sides, all heads tilt to the same side at once; then they bend forward to run.
   const stare = r.body?.stare ?? 0;
-  if (stare) {
+  if (stare || (r.body?.still && r.phase === 'hunt')) { // (still: nobody attacks yet)
     const tilt = Math.min(1, Math.max(0, (stare - .3) / .06)), bend = Math.min(1, Math.max(0, (stare - .8) / .15));
     poser.twist(b.head, f, k * tilt * .42); poser.twist(b.spine, side, -k * bend * .5); poser.twist(b.head, side, k * bend * .4);
     for (const [upper, fore, hand, s] of [[b.upR, b.foreR, b.handR, 1], [b.upL, b.foreL, b.handL, -1]]) {
@@ -96,17 +116,20 @@ export function robotPose(poser, root, r, time) {
     }
     if (open > .5) return;
   }
+  // Sprinting: the clip's own arms and legs, the whole body thrown forward, the head up and on him. Close to him the arms come up.
+  const run = r.phase === 'hunt' && !(lost & 48) ? smooth(3.6, 6.5, r.v ?? 0) : 0;
+  if (run) { poser.twist(b.spine, side, -k * run * .30); poser.twist(b.head, side, k * run * .34); poser.twist(b.head, f, k * run * (r.id % 2 ? .12 : -.12)); if (run > .98) return; }
   for (const [upper, fore, hand, s] of [[b.upR, b.foreR, b.handR, 1], [b.upL, b.foreL, b.handL, -1]]) {
     // (one arm hangs dead on some of them)
     const dead = r.id % 7 === 0 && s < 0 && !strike;
     const high = dead ? -1.5 : -.32 + .28 * jerk(s + 3) + (seed - .4) * .5 + strike * 1.25 - swing * 2.1 + lift;
     const wide = s * (.12 + .2 * jerk(s + 9) + lift);
     to.copy(f).addScaledVector(side, wide).addScaledVector(up, high).normalize();
-    poser.point(upper, fore, to, k);
+    poser.point(upper, fore, to, k * (1 - run));
     to.copy(f).addScaledVector(side, -s * (.08 + .15 * seed)).addScaledVector(up, dead ? -1.2 : high * .55 + .12).normalize();
-    poser.point(fore, hand, to, k);
+    poser.point(fore, hand, to, k * (1 - run));
   }
-  poser.twist(b.spine, side, -k * (.16 - .3 * lift));
+  poser.twist(b.spine, side, -k * (1 - run) * (.16 - .3 * lift));
   poser.twist(b.head, f, k * ((r.id % 2 ? 1 : -1) * (.12 + .3 * seed) * (1 - strike) + .22 * jerk(1)));
 }
 

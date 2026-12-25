@@ -57,5 +57,6 @@ test('the three do different things', () => {
 
 test('a heavy shot costs more of the cell, and a cell with less in it gives its last', () => {
   const c = createCell(RAY); for (const s of RAY.shots) { const had = c.left; c.spend(s.uses); assert.equal(had - c.left, s.uses); }
-  while (c.left > 2) c.spend(1); const all = c.charge; c.spend(6); assert.equal(c.left, 0); assert.ok(c.charge < all && c.charge > 0); assert.notEqual(c.at, null);
+  while (c.left > 2) c.spend(1); const all = c.charge; c.spend(6); assert.equal(c.left, 0); assert.ok(c.charge < all && c.charge > 0);
+  assert.ok(!c.ready()); for (let i = 0; i < 30; i++) c.step(1 / 60); assert.notEqual(c.at, null, 'half a second later the change has begun');
 });

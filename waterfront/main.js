@@ -2299,7 +2299,7 @@ async function start() {
     if (k === 'x' && rockets && race.racing() && !walking.player && rockets.armed()) { event.preventDefault(); rockets.trigger(); }
     if (k === 'g') { event.preventDefault(); requestGrab(); }
     if (k === 'e') { event.preventDefault(); if (!driveKey()) requestRider(); }
-    if (k === 'r') recover();
+    if (k === 'r' && !gunplay?.reload()) recover(); // (with the ray gun out R changes its drum)
     if (k === 't' && !walking.player) race.start(car, raceBlocked());
     if (k === 'v') cycleWeather();
     if (k === 'm') changeMute();
@@ -2434,7 +2434,7 @@ async function start() {
     if (grabPad && !grabPadHeld) requestGrab();
     grabPadHeld = grabPad;
     const farePad = !!pad?.buttons[2]?.pressed;
-    if (farePad && !farePadHeld) requestRider();
+    if (farePad && !farePadHeld && !gunplay?.gun?.cell) requestRider(); // (X changes the drum of the ray gun that is out)
     farePadHeld = farePad;
     if (mode === 'driver' && canRequestRider()) {
       if (Math.abs(car.speed) > 2.2) pullOverArmed = true;
@@ -2895,6 +2895,7 @@ async function start() {
     const raw = Math.max(0, (ms - previous) / 1000);
     previous = ms;
     let dt = Math.min(raw, 0.16);
+    if (gunplay && !multiplayer?.racing()) dt *= gunplay.pace(dt); // (a moment of slow motion as a robot blows up)
     if (filmClock) { dt = filmClock.pending; filmClock.pending = 0; }
     seconds += dt;
     // (asked once a frame: race.paused has state of its own)
