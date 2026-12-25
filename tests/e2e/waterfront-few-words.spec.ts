@@ -35,8 +35,8 @@ async function drive(page: Page) {
   await expect(page.locator("#hud")).toBeVisible({ timeout: 60_000 });
   // (past the first 20 s at the wheel, in which the sticks of a phone say what they do; each look starts at the same
   // place again, so the car never meets the end of the street)
-  type Hooks = { advance(ticks: number): void; info(): { pose: { x: number; z: number; heading: number } }; placeCar(x: number, z: number, heading: number, offset: number): void };
-  const start = await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().pose);
+  type Hooks = { advance(ticks: number): void; info(): { car: { x: number; z: number; heading: number } }; placeCar(x: number, z: number, heading: number, offset: number): void };
+  const start = await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().car);
   await page.keyboard.down("w");
   const looks: Record<string, string>[] = [];
   for (let look = 0; look < 14; look++) {
