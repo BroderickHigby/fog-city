@@ -676,6 +676,8 @@ export function attachSticky(ctx) {
     startOpening, beginShift, leaveRace,
     /** The player let the rider out: the shift ends without a card, and nobody new is called. */
     stopShift: () => { if (shift.on) shift = createShift(); seen.asked = false; document.body.classList.remove('sticky-shift'); },
+    /** Test hook: `seconds` are left of the ride that is on. */
+    leftForTest: (seconds) => { if (shift.current) shift = { ...shift, current: { ...shift.current, left: seconds } }; return shift.current?.left ?? null; },
     /** Test hook: the finish card for a given result ({ field: { result }, raceSeconds }). */
     finishForTest: (info) => showFinish(info),
     /** The Presidio run now: { phase, race, fare, result, coach (the tutorial line's step id or null) }. */
