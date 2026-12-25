@@ -9,9 +9,13 @@
 //        In a corner the street lies on the crossing one, which may go over a crest or through a dip there: as
 //        round as CREST allows (../road-level/solve.mjs), so a wide roadway may rise more than a narrow one.
 // bump:  a wheel's path against its own points 1 m before and after.
+// A jump that a race adds to a street (course-grade.mjs `tables` with a `lift`) stands over it on purpose: those few places
+// are left out (raisedPlaces), and road-level.spec-node.mjs drives over them and over the streets that cross them.
 import fs from 'node:fs';
 import { makePath, pathPoint } from '../../src/sim/roads.ts';
 import { highwaysAt } from '../highway/index.mjs';
+import { COURSES, START_COURSES, buildCourse } from '../race/courses.mjs';
+import { GRADE } from './course-grade.mjs';
 
 export const LIMIT = Object.freeze({ tilt: .04, ridge: .12, crest: .012, bump: .03 });
 export const STEP = 5, REACH = 12;
@@ -26,8 +30,23 @@ export const notChecked = e => e.pedestrian ? 'no cars'
         : e.bridge || e.gradeSeparated ? 'bridge, with a deck of its own' : null;
 export const onGround = e => !notChecked(e);
 
-/** Faults per street: {id, name, tilt, ridge, bump (how many places), worst: {tilt, ridge, bump}, x, z}, worst first. */
-export function findUneven(roads, ground, { only = null, limit = LIMIT } = {}) {
+/** The jumps that races add to streets: {course, name, s, lift, line: the course's points every 2 m from the foot of one ramp to the foot of the other, reach: metres to its sides}. */
+export function raisedPlaces(roads, courses = [...COURSES, ...START_COURSES]) {
+  const LATTICE = 10; // (metres between two samples of the ground: a raised one reaches that far)
+  return courses.filter(c => c.grade?.tables?.some(([, , , lift]) => lift)).flatMap(def => {
+    const { route } = buildCourse(roads, def);
+    return def.grade.tables.filter(([, , , lift]) => lift).map(([s, half, ramp, lift]) => {
+      const line = [];
+      for (let q = s - half - ramp; q <= s + half + ramp; q += 2) { const p = route.at(q); line.push([p.x, p.z]); }
+      return { course: def.id, name: def.jumps.find(j => Math.abs(j.s - s) <= half + 1)?.name, s, lift, line, reach: route.street(s).width / 2 + Math.max(def.grade.kerb ?? 0, GRADE.kerb) + LATTICE };
+    });
+  });
+}
+/** Is a place on one of these jumps? `half`: half the width of the street that is checked there (its far lane can lie on a jump that its middle passes). */
+export const isRaised = (raised, x, z, half = 0) => raised.some(r => r.line.some(([a, b]) => Math.hypot(a - x, b - z) < r.reach + half));
+
+/** Faults per street: {id, name, tilt, ridge, bump (how many places), worst: {tilt, ridge, bump}, x, z}, worst first. `raised`: places to leave out (raisedPlaces). */
+export function findUneven(roads, ground, { only = null, limit = LIMIT, raised = [] } = {}) {
   const at = new Map(), found = [];
   let places = 0, faulty = 0;
   for (const e of roads.edges) if (!e.pedestrian) for (const n of [e.a, e.b]) at.set(n, [...at.get(n) ?? [], e]);
@@ -44,6 +63,7 @@ export function findUneven(roads, ground, { only = null, limit = LIMIT } = {}) {
     let most = 0;
     for (let s = Math.min(3, path.len / 2); s <= path.len - 3; s += STEP) {
       const p = pathPoint(path, s), a = pathPoint(path, s - 1), b = pathPoint(path, s + 1);
+      if (isRaised(raised, p.x, p.z, half)) continue;
       const l = Math.hypot(b.x - a.x, b.z - a.z) || 1, dx = (b.x - a.x) / l, dz = (b.z - a.z) / l;
       const h = [];
       for (let i = -ACROSS; i <= ACROSS; i++) h.push(ground(p.x - dz * half * i / ACROSS, p.z + dx * half * i / ACROSS));
@@ -92,7 +112,7 @@ export function findSteeper(roads, ground, survey) {
 
 if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file://').href) {
   const { loadRaceCity } = await import('../race/field-table.mjs');
-  const { roads, ground } = await loadRaceCity(), r = findUneven(roads, ground);
+  const { roads, ground } = await loadRaceCity(), r = findUneven(roads, ground, { raised: raisedPlaces(roads) });
   for (const f of r.streets.slice(0, 40)) console.log(`${f.name} ${f.id} (${f.x}, ${f.z}): ${f.tilt} tilted (${Math.round(f.worst.tilt * 100)}%), ${f.ridge} ridges (${f.worst.ridge} m), ${f.bump} bumps (${f.worst.bump} m)`);
   const sum = k => r.streets.reduce((s, f) => s + f[k], 0);
   console.log(`${r.faulty} of ${r.places} places on ${r.streets.length} streets: ${sum('tilt')} tilted, ${sum('ridge')} ridges, ${sum('bump')} bumps`);

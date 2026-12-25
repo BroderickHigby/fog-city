@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { makePath, pathPoint } from '../../src/sim/roads.ts';
 import { loadRaceCity } from '../race/field-table.mjs';
 import { inWest, racedStreets } from '../road-level/keeps.mjs';
 import { useStations } from '../road-level/index.mjs';
 import { driveStreet } from './road-drive.mjs';
-import { findSteeper, findUneven, notChecked } from './road-level.mjs';
+import { findSteeper, findUneven, isRaised, notChecked, raisedPlaces } from './road-level.mjs';
 import known from './road-level.json' with { type: 'json' };
 
 const city = await loadRaceCity(), { roads, ground } = city;
-const byId = new Map(roads.edges.map(e => [e.id, e]));
+const byId = new Map(roads.edges.map(e => [e.id, e])), raised = raisedPlaces(roads);
 
 test('every street is level from curb to curb, but for the listed places, and that list only gets shorter', () => {
-  const found = findUneven(roads, ground), worse = [];
+  const found = findUneven(roads, ground, { raised }), worse = [];
   for (const f of found.streets) {
     const [tilt, ridge, bump] = known.streets[f.id] ?? [0, 0, 0];
     if (f.tilt > tilt || f.ridge > ridge || f.bump > bump) worse.push(`${f.name} ${f.id} at (${f.x}, ${f.z}): ${f.tilt} tilted, ${f.ridge} ridges, ${f.bump} bumps (listed ${tilt}, ${ridge}, ${bump})`);
@@ -22,6 +23,26 @@ test('every street is level from curb to curb, but for the listed places, and th
   const west = findUneven(roads, ground, { only: new Set(roads.edges.filter(inWest).map(e => e.id)) });
   assert.ok(west.places > 100000 && west.faulty <= 250, `uneven places in the west ${west.faulty} of ${west.places}`);
   assert.ok(found.faulty <= 58300, 'uneven places ' + found.faulty);
+});
+
+test('the check leaves out only the jumps that a race adds, and at 40 mph a car passes them as it passes any street', () => {
+  // (Twin Peaks: four. Grant Ave and Stockton St: three, on the ladder's race and on the same race as a start)
+  const spots = new Map(raised.map(r => [r.name, r]));
+  assert.ok(spots.size <= 7 && raised.every(r => r.reach < 31), [...spots.keys()].join(', '));
+  const HILL = { c3534000: 36, c10986000: 22 }; // (California St at Grant Ave, and Rex Ave: their own hill throws a car there, just as long without these jumps)
+  const bad = [];
+  let drives = 0;
+  for (const spot of spots.values()) for (const e of roads.edges) for (const back of notChecked(e) ? [] : e.oneway ? [false] : [false, true]) {
+    const points = back ? [...e.points].reverse() : e.points, path = makePath(points.map(p => p[0]), points.map(p => p[1])), on = [];
+    for (let s = 0; s <= path.len; s += 2) { const p = pathPoint(path, s); if (isRaised([spot], p.x, p.z)) on.push(s); }
+    const from = Math.max(3, on[0] - 40), stop = Math.min(path.len - 3, on.at(-1) + 40) - from;
+    if (!(stop > 10)) continue;
+    const r = driveStreet(city, e, { back, mph: 40, from, stop });
+    drives++;
+    if (!r.whole || r.air > (HILL[e.id] ?? 18)) bad.push([spot.name, e.name, e.id, back, +r.driven.toFixed(), r.air]);
+  }
+  assert.ok(drives >= 40, 'drives ' + drives);
+  assert.deepEqual(bad, []);
 });
 
 test('leveling makes no hump along a street: hardly any climbs steeper than on the surveyed hill, and none on a race course', async () => {

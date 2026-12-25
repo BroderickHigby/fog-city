@@ -9,7 +9,7 @@ import { isLevelled, useStations } from '../road-level/index.mjs';
 import { inWest } from '../road-level/keeps.mjs';
 import { unpackStreets } from '../road-level/pack.mjs';
 import { STATIONS } from '../road-level/stations.mjs';
-import { findSteeper, findUneven, onGround } from './road-level.mjs';
+import { findSteeper, findUneven, isRaised, onGround, raisedPlaces } from './road-level.mjs';
 
 const { roads, ground, world } = await loadRaceCity();
 const level = new Set(world.tiles.filter(t => isLevelled(t.tileId)).map(t => t.tileId));
@@ -17,6 +17,7 @@ useStations('');
 const survey = (await loadRaceCity()).ground;
 const fields = new Map(world.tiles.map(t => [t.tileId, t.ground]));
 const own = unpackStreets(STATIONS).filter(s => s.own);
+const raised = raisedPlaces(roads); // (the jumps of the Twin Peaks race: one stands on the border)
 
 test('two tiles have one height on the edge they share, level streets on one side or not', () => {
   const apart = [];
@@ -47,8 +48,8 @@ const border = roads.edges.filter(e => onGround(e) && !inWest(e) && e.points.som
 const MORE = { tilt: .005, ridge: .05, bump: .01 };
 test('a street at the border tilts, folds and bumps nowhere more than on the ground of the survey', () => {
   assert.ok(border.length > 30, 'streets ' + border.length);
-  const only = new Set(border.map(e => e.id)), before = new Map(findUneven(roads, survey, { only }).streets.map(f => [f.id, f])), worse = [];
-  for (const f of findUneven(roads, ground, { only }).streets) for (const k of ['tilt', 'ridge', 'bump']) {
+  const only = new Set(border.map(e => e.id)), before = new Map(findUneven(roads, survey, { only, raised }).streets.map(f => [f.id, f])), worse = [];
+  for (const f of findUneven(roads, ground, { only, raised }).streets) for (const k of ['tilt', 'ridge', 'bump']) {
     const was = before.get(f.id)?.worst[k] ?? 0;
     if (f.worst[k] > Math.max(was + MORE[k], { tilt: .04, ridge: .12, bump: .03 }[k])) worse.push([f.name, f.id, f.x, f.z, k, was, f.worst[k]]);
   }
@@ -65,6 +66,7 @@ test('no wheel meets a step or a kink that the survey does not have, on any stre
       const at = s => { const p = pathPoint(path, s), a = pathPoint(path, Math.max(0, s - 1)), b = pathPoint(path, Math.min(path.len, s + 1)), l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return [p.x - (b.z - a.z) / l * d, p.z + (b.x - a.x) / l * d]; };
       const kink = (g, s) => Math.abs(g(...at(s)) - (g(...at(s - .5)) + g(...at(s + .5))) / 2);
       for (let s = 1; s < path.len - 1; s += .5) {
+        if (isRaised(raised, ...at(s))) continue;
         const now = kink(ground, s);
         if (now > .025 && now > Math.max(...[-10, -5, -2, -1, 0, 1, 2, 5, 10].map(o => kink(survey, Math.max(.5, Math.min(path.len - .5, s + o))))) + .005) { found.push([e.name, e.id, ...at(s).map(Math.round), +now.toFixed(3)]); break; }
       }
