@@ -30,12 +30,12 @@ export function createStore(storage = null) {
       save();
       return { best: data.bestShift, isBest };
     },
-    /** An opening race finished: its time (s) and place. */
-    opening(seconds, place) {
-      const o = data[key];
-      data[key] = { runs: o.runs + 1, best: o.best === null || seconds < o.best ? seconds : o.best, bestPlace: o.bestPlace === null || place < o.bestPlace ? place : o.bestPlace };
+    /** An opening race finished: its time (s) and place, under its record's id (board.mjs courseRecord). */
+    opening(seconds, place, id = key) {
+      const o = data[id] ?? { runs: 0, best: null, bestPlace: null };
+      data[id] = { runs: o.runs + 1, best: o.best === null || seconds < o.best ? seconds : o.best, bestPlace: o.bestPlace === null || place < o.bestPlace ? place : o.bestPlace };
       save();
-      return data[key];
+      return data[id];
     },
     setName(name) { data.name = name; save(); },
     ride() { data.rides++; save(); },

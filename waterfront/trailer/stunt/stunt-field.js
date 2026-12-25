@@ -2,7 +2,7 @@
 // Each car's run (field.mjs) gets its stunt (stunt.mjs): the nose drop and full droop in the air, front wheels first,
 // the springs to the stops, the bounces; sparks off the hard car's floor and dust where the wheels hit (stunt-fx.js);
 // a small camera shake for a landing near the lens.
-import { simulateStunt, stuntAt, stuntPose, cameraShake } from './stunt.mjs';
+import { crestFlight, simulateStunt, stuntAt, stuntPose, cameraShake } from './stunt.mjs';
 import { createStuntFx, stuntParticles } from './stunt-fx.js';
 import { fieldPose } from '../../california-jump/field.mjs';
 
@@ -14,7 +14,7 @@ export function createStuntField({ scene, camera, plan, ground }) {
     sims.set(run.key, sim);
     // (the run's first metres settle the springs far from the shot: only the crest's events make sparks and dust)
     for (const e of sim.events) if (e.t > run.tLip - 0.6) events.push({ ...e, key: run.key, heading: fieldPose(run, e.t)?.heading ?? 0, v: run.field.v });
-    for (const f of sim.flights) if (f.t1 - f.t0 > 0.4) {
+    for (const f of sim.flights) if (f.t1 - f.t0 > 0.4 && f.t1 > run.tLip) {
       const hit = sim.events.filter((e) => e.kind === 'touch' && e.t >= f.t1 - 0.01 && e.t < f.t1 + 0.15);
       const p = fieldPose(run, f.t1);
       // (crest: the flight off the California crest. Each car has a second, small flight at the next crossing up the hill,
@@ -40,6 +40,6 @@ export function createStuntField({ scene, camera, plan, ground }) {
     },
     sim: (key) => sims.get(key),
     info: () => ({ fx: fx.info(), landings: landings.map((l) => ({ key: l.key, t: +l.t.toFixed(3), speed: +l.speed.toFixed(2), crest: l.crest })),
-      flights: [...sims].map(([key, s]) => ({ key, ...(s.flights.find((f) => f.t1 - f.t0 > 0.4) ?? {}), landRoad: s.landRoad })) }),
+      flights: [...sims].map(([key, s]) => ({ key, ...(crestFlight(s.flights, plan.find((r) => r.key === key)?.tLip) ?? {}), landRoad: s.landRoad })) }),
   };
 }

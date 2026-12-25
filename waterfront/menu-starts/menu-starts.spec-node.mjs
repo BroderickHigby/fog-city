@@ -9,11 +9,11 @@ const q = (s) => new URLSearchParams(s);
 
 test('a page with no chosen start begins on the first race\'s grid, and at Marina Green when the opening race is off', () => {
   assert.equal(DEFAULT_START, 'marina');
-  for (let i = 0; i < 5; i++) assert.deepEqual(pickStart(q('')), { id: OPENING_START, chosen: false, opening: true });
-  assert.deepEqual(pickStart(q('weather=night')), { id: OPENING_START, chosen: false, opening: true });
+  for (let i = 0; i < 5; i++) assert.deepEqual(pickStart(q('')), { id: OPENING_START, chosen: false, opening: true, race: 'ferry' });
+  assert.deepEqual(pickStart(q('weather=night')), { id: OPENING_START, chosen: false, opening: true, race: 'ferry' });
   assert.deepEqual(pickStart(q('opening=0')), { id: 'marina', chosen: false });
   assert.deepEqual(pickStart(q('perf=1')), { id: 'marina', chosen: false });
-  assert.deepEqual(pickStart(q('perf=1&opening=1')), { id: OPENING_START, chosen: false, opening: true });
+  assert.deepEqual(pickStart(q('perf=1&opening=1')), { id: OPENING_START, chosen: false, opening: true, race: 'ferry' });
   assert.ok(startName(OPENING_START));
 });
 

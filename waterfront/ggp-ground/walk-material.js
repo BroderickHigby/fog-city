@@ -4,6 +4,7 @@ import * as T from 'three';
 import { createParkGroundMaterial, groundTextures, GROUND_GLSL, LAWN_GLSL } from './ground-material.js';
 import { MASK } from './mask-codec.mjs';
 import { KERB } from './walk-profile.mjs';
+import { lawnBlades } from '../landscape/lawn-blades.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 
 export function parkWalkMaterials(renderer) {
@@ -29,6 +30,8 @@ function walkMaterial(renderer, free = false) {
     Object.assign(s.uniforms, {
       ggMask: { value: tex.mask }, ggOverview: { value: tex.overview }, ggTurf: { value: tex.turf }, ggAsphalt: { value: tex.asphalt }, ggConcrete: { value: concrete },
       ggFrame: { value: new T.Vector4(MASK.x0, MASK.z0, MASK.x1 - MASK.x0, MASK.z1 - MASK.z0) },
+      // (LAWN_GLSL samples it. Unset, it shares unit 0 with the shadow map, and the browser then draws no walk or kerb at all)
+      lawnBladesMap: lawnBlades(renderer),
     });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 ggWalk; varying vec4 vGgWalk; varying vec3 vGgWorld;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGgWalk = ggWalk; vGgWorld = (modelMatrix * vec4(position, 1.0)).xyz;');

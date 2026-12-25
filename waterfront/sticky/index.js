@@ -16,10 +16,12 @@ import { openingSlot } from '../race/field.mjs';
 import { toLocal } from '../../src/geo/project.ts';
 import { fareDirection } from '../fare-arrows.mjs';
 import { OPENING_COURSE, OPENING_SIGHTS, SIGHT_SHOW, sightAt, openingWanted, needsGridPlace } from './opening-course.mjs';
+import { FERRY_START, OPENING_STARTS } from './opening-starts.mjs';
+import { openingDef } from '../race/opening-race.mjs';
 import { createStyle, stepStyle, multiplier, LABELS } from './combo.mjs';
 import { SHIFT, MOODS, startShift, createShift, tickShift, bookedFare, unbookFare, boarded, styleEvents, settleFare, dropFare, shiftDollars, clockText, mayAskRider, shiftCardFits, shiftCardLeaves } from './fare-run.mjs';
 import { createStore } from './store.mjs';
-import { autoName, pickBoard, cleanName, createLocalBoard, OPENING_RECORD } from './board.mjs';
+import { autoName, pickBoard, cleanName, createLocalBoard, courseRecord, OPENING_RECORD } from './board.mjs';
 import { cardMission, takeMission, missionLive } from './mission-offer.mjs';
 import { createCoach, stepCoach, readSeen, writeSeen } from './coach.mjs';
 import { hintDevice } from '../race/nos-hint-view.js';
@@ -107,9 +109,13 @@ body.sticky-finish #race-card,body.sticky-finish #race-count{display:none!import
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** The player's place on the opening race's grid (The Embarcadero by the Ferry Building): { x, z, heading }, or null without the course. */
-export function openingGrid(roads) {
-  try { return roads ? openingSlot(buildCourse(roads, OPENING_COURSE)) : null; } catch { return null; }
+/** The player's place on the grid of the opening race at `start` (opening-starts.mjs): { x, z, heading, route (the race's way) }, or null without the course. */
+export function openingGrid(roads, start = FERRY_START) {
+  try {
+    if (!roads) return null;
+    const course = buildCourse(roads, openingDef(start));
+    return { ...openingSlot(course), route: course.route };
+  } catch { return null; }
 }
 
 // A completed fare stays on the meter. Keep the cab reserved only until the
@@ -121,6 +127,9 @@ export function attachSticky(ctx) {
   let storage = ctx.storage;
   if (storage === undefined) { try { storage = globalThis.localStorage; } catch { storage = null; } }
   const store = createStore(storage);
+  // (this page's opening race: its course, its words, its record)
+  const start = ctx.openingAt ?? FERRY_START, openingRace = openingDef(start), words = OPENING_STARTS[start], record = courseRecord(openingRace.id);
+  const ferry = start === FERRY_START;
   const board = OPENING_RECORD.shared ? pickBoard(storage) : createLocalBoard(storage);
   // (the player's name: the profile client's when it is there, else the stored one, else a new invented one)
   let name = nameKeeper().get() ?? store.read().name;
@@ -133,7 +142,7 @@ export function attachSticky(ctx) {
   document.body.append(layer);
   // Free drive has no race overlay. Keep the no-stake start next to the wager
   // in Menu, even after the player leaves the Ferry Building.
-  const raceBtn = el('button', { id: 'sticky-race', hidden: true, textContent: 'Free race · Ferry Building' });
+  const raceBtn = el('button', { id: 'sticky-race', hidden: true, textContent: 'Free race · ' + words.place });
   $('race-dax')?.before(raceBtn);
   const toast = el('div', { id: 'sticky-toast', role: 'status' });
   const farePanel = el('div', { id: 'sticky-fare', hidden: true });
@@ -152,7 +161,7 @@ export function attachSticky(ctx) {
   const opening = { wanted: openingWanted(params), course: null, grid: null, raced: false, finishShown: -1, explore: false, result: null };
   try {
     if (roads) {
-      opening.course = buildCourse(roads, OPENING_COURSE);
+      opening.course = buildCourse(roads, openingRace);
       opening.grid = openingSlot(opening.course);
     }
   } catch (error) { console.warn('Opening course unavailable', error); opening.wanted = false; }
@@ -177,7 +186,7 @@ export function attachSticky(ctx) {
   if (opening.wanted && opening.grid) {
     const drive = $('drive');
     introRace = el('button', { id: 'sticky-intro-race', disabled: true, textContent: 'Start race' });
-    introRace.title = OPENING_COURSE.name;
+    introRace.title = openingRace.name;
     introRace.setAttribute('aria-keyshortcuts', 'Enter Space W ArrowUp');
     drive?.parentElement?.insertBefore(introRace, drive);
     drive?.classList.add('quiet'); // (Race is the one first choice)
@@ -186,14 +195,14 @@ export function attachSticky(ctx) {
     const guide = document.querySelector('#intro .touch-guide');
     if (guide) guide.textContent = 'Gas is automatic. Steer with the left stick.';
     race.previewOpening();
-    // the game opens on the grid: the taxi stands on The Embarcadero by the Ferry Building
+    // the game opens on the grid: the car stands on the opening race's street
     // (main.js starts the game there already; this is for a page that started somewhere else. The grid's street
     // has no kerb-parked cars from now: the menu's picture is the clear road the race runs on.)
     // (opening-course.mjs needsGridPlace: a taxi waiting 8 m behind a ?cab= sports car stays there)
     if (needsGridPlace(get().car, opening.grid)) act.place({ x: opening.grid.x, z: opening.grid.z, heading: opening.grid.heading });
-    race.clearKerbs?.('opening');
+    race.clearKerbs?.(openingRace.id);
     const itin = document.querySelector('#intro .itinerary');
-    if (itin) itin.textContent = OPENING_COURSE.short;
+    if (itin) itin.textContent = words.short;
   }
   // again: "Race again" from the loop's results card. With the races thread's restartOpening (PR 341) the
   // field goes back to the grid without paying the $1,000 a second time; without it, a fresh opening race.
@@ -205,7 +214,7 @@ export function attachSticky(ctx) {
     const ok = again && typeof race.restartOpening === 'function'
       ? race.restartOpening(get().car, { pays: false })
       : race.startOpening(get().car, staged);
-    if (ok) { opening.raced = true; raceBtn.hidden = true; act.reserveParkRide(opening.course); }
+    if (ok) { opening.raced = true; raceBtn.hidden = true; if (ferry) act.reserveParkRide(opening.course); }
     return ok;
   }
   raceBtn.onclick = () => { if (startOpening()) act.closeMenu(); };
@@ -219,7 +228,7 @@ export function attachSticky(ctx) {
 
   async function showFinish(info) {
     const r = info.field.result, seconds = info.raceSeconds, place = r.position, of = r.order.length;
-    const own = store.opening(seconds, place).best;
+    const own = store.opening(seconds, place, record.id).best;
     // (owner, 2026-12-03: "you should just get money, and then you should just continue": the result is a
     // short notice at the top that asks nothing; the purse is already on the meter, the race ends at once and
     // the taxi drives on, fares open as on any street. T or the Start race button races again. Neither waits
@@ -228,7 +237,8 @@ export function attachSticky(ctx) {
     const placeText = ordinal(place) + ' of ' + of;
     // (any finish books the loop's fare to Fort Point. The $1,000 pays once per player, race/opening-prize.mjs, and a
     // later finish pays the purse by place)
-    const booked = act.startParkRide();
+    // (only from the Ferry Building: its line is on Marina Blvd, where that rider waits)
+    const booked = ferry && act.startParkRide();
     run = booked ? raceDone(run, { place, of, seconds }, runT) : runOff(run);
     const line = r.reward ? placeText + ' · ' + runClock(seconds)
       : runClock(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
@@ -237,8 +247,8 @@ export function attachSticky(ctx) {
       booked ? 'Brake · Marina Blvd pickup' : freeDrive);
     let rows = [];
     try {
-      rows = await board.submit({ course: OPENING_RECORD.id, name, seconds, place });
-      rows = (await board.top(OPENING_RECORD.id, 5)) ?? rows;
+      rows = await board.submit({ course: record.id, name, seconds, place });
+      rows = (await board.top(record.id, 5)) ?? rows;
     } catch { rows = []; }
     opening.result = { place, of, seconds, rows: rows.length };
     // (no rows, no claim: a board that did not answer says nothing about a best run)
@@ -249,7 +259,7 @@ export function attachSticky(ctx) {
     }
   }
   let finishNote = null, finishNoteTimer = 0;
-  function showFinishNote(title, line, instruction, kicker = OPENING_COURSE.name, ms = FINISH_NOTE_MS) {
+  function showFinishNote(title, line, instruction, kicker = openingRace.name, ms = FINISH_NOTE_MS) {
     finishNote?.remove(); clearTimeout(finishNoteTimer);
     finishNote = el('div', { id: 'sticky-finish-note', role: 'status' }, el('small', { textContent: kicker }), el('b', { textContent: title }), el('span', { textContent: line }),
       el('i', { textContent: instruction }));
@@ -286,7 +296,7 @@ export function attachSticky(ctx) {
       document.body.classList.toggle('drive-hud', driveHud({ loop, fare: g.fare?.phase, shiftOn: shift.on && !againUntil, walking: Boolean(g.walking) }));
     }
     // (green light of a guided opening: the loop starts; a run token for the board is asked for at once)
-    if (onOpening && raceInfo?.openingRun && info.phase === 'racing' && run.phase !== 'race') {
+    if (ferry && onOpening && raceInfo?.openingRun && info.phase === 'racing' && run.phase !== 'race') {
       beginRun();
     }
     coachFrame(g, onOpening);
@@ -509,7 +519,7 @@ export function attachSticky(ctx) {
       const s = RIDE_SIGHTS.filter((v) => !rideSeen.has(v.id)).sort((a, b) => Math.hypot(a.x - g.car.x, a.z - g.car.z) - Math.hypot(b.x - g.car.x, b.z - g.car.z))[0];
       if (s) return { x: s.x, z: s.z, label: s.name, key: 'Explore' };
     }
-    if (opening.grid) return { x: opening.grid.x, z: opening.grid.z, label: 'Race · Ferry Building', key: null, race: true };
+    if (opening.grid) return { x: opening.grid.x, z: opening.grid.z, label: 'Race · ' + words.place, key: null, race: true };
     return fareTip({ walking: Boolean(g.walking), touch: onTouch() });
   }
   function drawMarker(g, thing) {
@@ -547,14 +557,14 @@ export function attachSticky(ctx) {
     // (a mission has the screen: the race button, the shift and its clock, and the tips wait until its result is gone)
     const mission = missionLive(globalThis.__fogMissions);
     // S0: the free race in the drive menu, the sights, the finish
-    const onOpening = info.course === 'opening';
+    const onOpening = info.course === openingRace.id;
     raceBtn.hidden = !(opening.wanted && opening.grid && !opening.raced && g.mode === 'driver'
       && !g.walking && !g.target && !riderUsingCab.has(g.rider) && info.phase === 'idle' && !card && !shift.on && !mission);
     runFrame(g, onOpening, paused ? 0 : dt);
-    if (onOpening && info.phase === 'racing') {
+    if (info.course === OPENING_COURSE.id && info.phase === 'racing') {
       const sight = sightAt(info.best);
       if (sight && sight !== lastSight) { lastSight = sight; showToast(sight.name, sight.line); }
-    } else if (!onOpening) lastSight = null;
+    } else if (info.course !== OPENING_COURSE.id) lastSight = null;
     // Only the guided opener hands back the cab at the banner. A wager on the
     // same route keeps its regular race result, including any stake owed.
     const result = raceInfo?.field?.result;
@@ -639,7 +649,7 @@ export function attachSticky(ctx) {
 
   const api = {
     startGrid,
-    info: () => ({ opening: { wanted: opening.wanted, raced: opening.raced, explore: opening.explore, result: opening.result, grid: opening.grid && { x: opening.grid.x, z: opening.grid.z },
+    info: () => ({ opening: { at: start, wanted: opening.wanted, raced: opening.raced, explore: opening.explore, result: opening.result, grid: opening.grid && { x: opening.grid.x, z: opening.grid.z },
       course: opening.course && { start: opening.course.start, finish: opening.course.finish, km: +(opening.course.length / 1000).toFixed(2) } },
     shift: { on: shift.on, done: shift.done, t: +shift.t.toFixed(1), fares: shift.fares.length, cents: shift.cents, chain: shift.chain, multiplier: multiplier(shift.chain), current: shift.current && { ...shift.current }, pays: shift.fares },
     card: card?.dataset.kind ?? null, name, stalls, gaveUp: shift.gaveUp ?? 0, againMs: seen.againMs, firstFareMs: seen.firstFareMs, pickupDist: seen.pickupDist.slice(), store: store.read(),
