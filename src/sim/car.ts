@@ -250,6 +250,8 @@ export interface CarContact {
    */
   bx?: number;
   bz?: number;
+  /** The share of `j` and `jt` the striking car took itself, when it is not all of it (TireContact.plow). */
+  felt?: number;
 }
 
 const SINCE_CONTACT_CAP = 600;
@@ -663,6 +665,7 @@ export function stepCar(
   let scrape = 0;
   let pushLeft: number = CAR.maxPush;
   const slip = tireContact?.slip ?? 0;
+  const plow = race ? undefined : tireContact?.plow;
   let caught = false; // (the player's car touched another car, or slipped past a corner)
   for (let i = 0; i < n; i++) {
     const lastX = x;
@@ -768,9 +771,9 @@ export function stepCar(
         if (hit && rigid && body.breakSpeed === undefined) {
           // (the closing speed that is left goes into the body, so the two keep their momentum: before, the car lost it
           // and nothing got it, up to 39% of a race car's by where in the tick they met)
-          const j = -vn / (1 / CAR.mass + 1 / body.mass), at = contacts.indexOf(hit);
-          vx += (j / CAR.mass) * nx;
-          vz += (j / CAR.mass) * nz;
+          const j = -vn / (1 / CAR.mass + 1 / body.mass), at = contacts.indexOf(hit), felt = hit.felt ?? 1;
+          vx += ((j * felt) / CAR.mass) * nx;
+          vz += ((j * felt) / CAR.mass) * nz;
           const jx = hit.j * hit.nx + hit.jt * hit.tx + j * nx, jz = hit.j * hit.nz + hit.jt * hit.tz + j * nz;
           contacts[at] = { ...hit, j: jx * hit.nx + jz * hit.nz, jt: jx * hit.tx + jz * hit.tz };
         } else if (hit) {
@@ -793,6 +796,14 @@ export function stepCar(
             vx += (h.vx - vx) * k;
             vz += (h.vz - vz) * k;
             h.contact = { ...h.contact, j: h.contact.j * k, jt: h.contact.jt * k };
+          } else if (plow && body.box && body.breakSpeed === undefined) {
+            // The player's car plows on: it feels a share of the blow, the other car is thrown clear of its nose.
+            vx += (h.vx - vx) * plow.felt;
+            vz += (h.vz - vz) * plow.felt;
+            yawRate += h.kick * plow.felt;
+            // (and to the side it lies on, or the nose would push it along the street for a block)
+            const aside = (body.x - x) * h.contact.tx + (body.z - z) * h.contact.tz < 0 ? 1 : -1;
+            h.contact = { ...h.contact, j: h.contact.j * plow.throws, jt: h.contact.jt * plow.throws + aside * plow.aside * h.contact.j, felt: plow.felt / plow.throws };
           } else {
             vx = h.vx;
             vz = h.vz;

@@ -116,7 +116,7 @@ export const scenario = {
     }
 
     const pull = async () => { if ((await gunLook(s)).gun !== RAY.id) await hand.pull(RAY); };
-    const tell = (a, b) => ({ broken: b.broken - a.broken, shots: b.shots - a.shots, health: [a.health, b.health], wave: b.wave, falls: b.falls });
+    const tell = (a, b) => ({ broken: b.broken - a.broken, shots: b.shots - a.shots, health: [a.health, b.health], wave: b.wave });
     const seat = await s.step('The ray gun from the driver\'s seat: the people turn into robots, and three are beaten', async () => {
       await closeCard(); await still(); await dropFare(s, INPUTS.pad);
       if ((await look(s)).menuOpen) await INPUTS.pad.close(s);

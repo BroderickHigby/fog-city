@@ -693,8 +693,13 @@ export function attachSticky(ctx) {
     // The race is a pin on the map, on foot too, and never a tip.
     next.hidden = !thing || thing.offered || mission || run.phase === 'fare' || tipHidden({ race: Boolean(thing.race), shift: shift.on, walking: Boolean(g.walking), touch: onTouch() });
     if (!next.hidden) {
-      const text = 'Next: ' + thing.label + (thing.key ? ' · ' + thing.key : '');
-      if (next.textContent !== text) { next.replaceChildren('Next: ', el('b', { textContent: thing.label }), thing.key ? ' · ' + thing.key : ''); next.style.setProperty('--next', thing.color ?? '#f7c774'); }
+      // (a phone has the words of its pedals on the screen too: there a small arrow says "Next")
+      const lead = onTouch() ? '▸ ' : 'Next: ', text = lead + thing.label + (thing.key ? ' · ' + thing.key : '');
+      if (next.textContent !== text) {
+        next.replaceChildren(lead, el('b', { textContent: thing.label }), thing.key ? ' · ' + thing.key : '');
+        next.setAttribute('aria-label', 'Next: ' + thing.label);
+        next.style.setProperty('--next', thing.color ?? '#f7c774');
+      }
     }
     if (now > toastUntil) toast.style.opacity = '0';
     if (now > payUntil || card) payBox.style.opacity = '0';

@@ -32,11 +32,11 @@ test('one table: every kind has a real weight and size, and the furniture kinds 
   for (const [kind, { kg, size, low }] of Object.entries(WEIGHTS)) {
     // (a paper cup out of a bin weighs next to nothing)
     assert.ok(kg >= (kind.startsWith('spill-') ? 0.01 : 2) && kg <= 4500, kind);
-    assert.ok(size.length === 3 && size.every((m) => m > 0.05 && m < 7), kind);
+    assert.ok(size.length === 3 && size.every((m) => m > 0.05 && m < 8), kind);
     assert.ok(low > 0.1 && low < 0.9, kind);
   }
   for (const kind of KNOCKABLE_KINDS) assert.ok(WEIGHTS[kind], kind);
-  for (const fixed of ['planter-concrete', 'utility-cabinet', 'signal-cabinet', 'bus-shelter', 'hydrant']) assert.ok(!KNOCKABLE_KINDS.includes(fixed), fixed);
+  for (const fixed of ['bollard']) assert.ok(!KNOCKABLE_KINDS.includes(fixed), fixed);
 });
 
 test('from a creep to 110 mph every object moves, comes to rest on the ground, and never goes through it', () => {

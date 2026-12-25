@@ -92,6 +92,11 @@ export interface TireContact {
    * step in a row of houses stopped a car dead from 60 mph. Absent: such a corner is a wall, bit for bit.
    */
   slip?: number;
+  /**
+   * The player's waterfront car goes on through a car it hits: the share of the blow it feels itself (the other car takes
+   * it all, and `throws` times as much, with the share `aside` of it to the side). Absent: the two share their momentum, bit for bit.
+   */
+  plow?: Readonly<{ felt: number; throws: number; aside: number }>;
 }
 /**
  * How far behind its middle a car turns about, m: at town speeds its rear wheels follow the front ones, so it turns about its

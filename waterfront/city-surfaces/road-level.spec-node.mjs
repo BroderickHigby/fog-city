@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadRaceCity } from '../race/field-table.mjs';
+import { racedStreets } from '../road-level/keeps.mjs';
+import { useStations } from '../road-level/index.mjs';
 import { driveStreet } from './road-drive.mjs';
-import { findUneven, notChecked } from './road-level.mjs';
+import { findSteeper, findUneven, notChecked } from './road-level.mjs';
 import known from './road-level.json' with { type: 'json' };
 
 const city = await loadRaceCity(), { roads, ground } = city;
@@ -17,6 +19,14 @@ test('every street is level from curb to curb, but for the listed places, and th
   assert.deepEqual(worse, []);
   assert.ok(found.places > 357000, 'places checked ' + found.places);
   assert.ok(found.faulty <= 900, 'uneven places ' + found.faulty);
+});
+
+test('leveling makes no hump along a street: hardly any climbs steeper than on the surveyed hill, and none on a race course', async () => {
+  useStations('');
+  const survey = (await loadRaceCity()).ground, steeper = findSteeper(roads, ground, survey), raced = racedStreets(roads);
+  assert.deepEqual(steeper.filter(f => raced.has(f.id)), []);
+  assert.ok(steeper.length <= 120, 'streets with a steeper place ' + steeper.length);
+  assert.ok(steeper[0].more < .17, JSON.stringify(steeper[0]));
 });
 
 test('the check leaves out only the roads with a reason, and never more of them', () => {

@@ -19,7 +19,7 @@
     let near = 0, rush = 0;
     for (const r of w.guns.robots()) {
       const metres = to(r);
-      if (!known.has(r.id)) { known.add(r.id); seen.push([r.id, t, g.wave, +metres.toFixed(1), Number(scrap(r.id) && r.phase === 'down'), r.phase, i.onFoot ? 'foot' : 'car', Number(g.fall !== null)]); }
+      if (!known.has(r.id)) { known.add(r.id); seen.push([r.id, t, g.wave, +metres.toFixed(1), Number(scrap(r.id) && r.phase === 'down'), r.phase, i.onFoot ? 'foot' : 'car', Number((g.beaten ?? null) !== null)]); }
       if (IDLE.includes(r.phase)) { if (r.phase === 'down' && scrap(r.id)) continue; known.delete(r.id); continue; }
       now.set(r.id, metres);
       if (metres < REACH) near++;
@@ -27,7 +27,7 @@
     }
     before = { t, robots: now };
     const big = document.getElementById('gun-wave');
-    looks.push([t, g.wave, g.phase, +g.stare.toFixed(2), g.health, Number(g.fall !== null), g.broken, near, +rush.toFixed(1), Number(Boolean(big && !big.hidden && big.getClientRects().length)), g.packs.filter((p) => to(p) < NEAR).length]);
+    looks.push([t, g.wave, g.phase, +g.stare.toFixed(2), g.health, Number((g.beaten ?? null) !== null), g.broken, near, +rush.toFixed(1), Number(Boolean(big && !big.hidden && big.getClientRects().length)), g.packs.filter((p) => to(p) < NEAR).length]);
   };
   pt.robots = {
     begin() { clearInterval(timer); looks = []; seen = []; known = new Set(); before = null; timer = setInterval(look, 50); return true; },

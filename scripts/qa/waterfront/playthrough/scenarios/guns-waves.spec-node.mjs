@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { WANT, fallsOf, scenario, wavesOf } from './guns-waves.mjs';
+import { WANT, scenario, wavesOf } from './guns-waves.mjs';
 
 /** One look of robots.page.js: [t, wave, phase, stare, health, down, broken, near, rush, announced, packs]. */
 const look = (t, o = {}) => [t, o.wave ?? 1, o.phase ?? 'fight', o.stare ?? 0, o.health ?? 100, o.down ?? 0, o.broken ?? 0, o.near ?? 0, o.rush ?? 0, o.says ?? 0, o.packs ?? 3];
@@ -29,13 +29,7 @@ test('a wave that he lost has no number of robots, and one without a warning say
   assert.deepEqual([w.robots, w.warning, w.hit, w.pause, w.feet, w.packs], [null, null, 0, null, null, 3]); // (the packs go away with the fight)
 });
 
-test('the falls: how long four stood round him, how long he lay there, and how long he had then', () => {
-  const looks = [look(0), look(1, { near: 4 }), look(2, { near: 5 }), look(2.2, { near: 4, down: 1 }), look(5.3), look(7.5, { near: 4 }), look(8.6, { near: 4 }), look(8.7, { down: 1 }), look(12)];
-  assert.deepEqual(fallsOf({ looks }), [{ crowd: 1, down: 3.1, free: 3.4 }, { crowd: 1.1, down: 3.3, free: null }]);
-  assert.deepEqual(fallsOf({ looks: [look(0), look(1, { down: 1 })] }), [{ crowd: null, down: null, free: null }]);
-});
-
 test('the robot asks for what the tasks ask for', () => {
-  assert.deepEqual({ ...WANT }, { waves: 5, warning: 3, pause: [5, 10], feet: 60, announced: 2, up: 4, free: 2, packs: 3, fill: .5, hands: 1, words: 8 });
+  assert.deepEqual({ ...WANT }, { waves: 5, warning: 3, pause: [5, 10], feet: 60, announced: 2, packs: 3, fill: .5, hands: 1, words: 8 });
   assert.equal(scenario.task, '#461');
 });
