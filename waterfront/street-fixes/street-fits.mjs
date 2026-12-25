@@ -7,7 +7,8 @@ export const FITTED_TABLES = Object.freeze(['roads.json', 'street-markings.json'
 
 /**
  * One street table with its fitted records in place; the input stays as it is. An edge keeps what the tiles have
- * drawn (`bakedWidthM`, `bakedPoints`), for the ribbons (street-width-ribbons.js). A record the table does not have is left out.
+ * drawn (`bakedWidthM`, `bakedPoints`), for the ribbons (street-width-ribbons.js). Any other record names its fitted
+ * fields in `fitted`: they win over the corrected junctions, signals and corner posts of street-widths.json. A record the table does not have is left out.
  */
 export function applyStreetFits(file, table, fits) {
   const lists = fits?.[file];
@@ -19,7 +20,7 @@ export function applyStreetFits(file, table, fits) {
     out[list] = table[list].map((r) => {
       const f = byId.get(r.id);
       if (!f) return r;
-      return list === 'edges' ? { ...r, ...f, bakedWidthM: r.widthM, ...(f.points ? { bakedPoints: r.points } : {}) } : { ...r, ...f };
+      return list === 'edges' ? { ...r, ...f, bakedWidthM: r.widthM, ...(f.points ? { bakedPoints: r.points } : {}) } : { ...r, ...f, fitted: Object.keys(f) };
     });
   }
   return out;

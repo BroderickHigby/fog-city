@@ -121,13 +121,16 @@ export function correctStreetWidths(roads) {
   };
 }
 
+/** A corrected record, with the fields that street-fits.mjs fitted on top of it: those were worked out from the corrected streets. */
+const overFit = (corrected, r) => (r.fitted ? { ...corrected, ...Object.fromEntries(r.fitted.map((k) => [k, r[k]])), fitted: r.fitted } : corrected);
+
 /**
  * Corrected copies of the street-detail documents ({markings, furniture, signs}, each optional).
  * Inputs are not changed; a document without these junctions, or marked `surveyWidths: true`, is returned as it is.
  */
 export function correctStreetWidthDetail(source = {}) {
   const out = { ...source }, { junctions, signals, corners } = detail;
-  const swap = (list, by) => list.map((r) => by.get(r.id) ?? r), index = (list) => new Map(list.map((r) => [r.id, r]));
+  const swap = (list, by) => list.map((r) => (by.has(r.id) ? overFit(by.get(r.id), r) : r)), index = (list) => new Map(list.map((r) => [r.id, r]));
   const js = index(junctions), ss = index(signals), cs = index(corners);
   if (!source.markings?.surveyWidths && source.markings?.junctions?.some((r) => js.has(r.id))) out.markings = { ...source.markings, junctions: swap(source.markings.junctions, js) };
   if (!source.furniture?.surveyWidths && source.furniture?.signals?.some((r) => ss.has(r.id))) out.furniture = { ...source.furniture, signals: swap(source.furniture.signals, ss) };

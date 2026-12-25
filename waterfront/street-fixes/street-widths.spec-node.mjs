@@ -14,6 +14,7 @@ import { onOldRibbon } from '../presidio/pavement.js';
 import { hydrantSpots } from './hydrant-spots.mjs';
 import { createJunctionTop } from './paving-height.mjs';
 import { BAY_AFTER, BAY_BEFORE, BAY_NODES, BAY_STREET, MARINE_BEND, WIDTH_FIXES, correctStreetWidths, correctStreetWidthDetail } from './street-widths.mjs';
+import { applyStreetFits } from './street-fits.mjs';
 import { correctStreetWidthTile, widthFixesIn } from './street-width-ribbons.js';
 import { NODES, pipelineDetail, streetWidthDetail } from './street-widths-make.mjs';
 
@@ -132,4 +133,13 @@ test('the baked pavement of every corrected street is replaced in its tiles', as
     assert.equal(correctStreetWidthTile(group, fields).removed, 0, 'once only');
   }
   assert(removed > 1000, `${removed} triangles replaced`);
+});
+
+test('a pole or corner that street-fits.json moved keeps its place over the corrected tables', () => {
+  const signal = json('street-furniture.json').signals.find((r) => correctStreetWidthDetail({ furniture: { signals: [r] } }).furniture.signals[0].x !== r.x);
+  const furniture = applyStreetFits('street-furniture.json', { signals: [signal] }, { 'street-furniture.json': { signals: [{ id: signal.id, x: 1, z: 2 }] } });
+  const [over] = correctStreetWidthDetail({ furniture }).furniture.signals, [plain] = correctStreetWidthDetail({ furniture: { signals: [signal] } }).furniture.signals;
+  assert.deepEqual([over.x, over.z], [1, 2]);
+  assert.equal(over.heading, plain.heading);
+  assert.notDeepEqual([plain.x, plain.z], [signal.x, signal.z]);
 });
