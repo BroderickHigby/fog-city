@@ -73,6 +73,24 @@ test('reading stops when its time is up, and what the last picture left out come
   assert.deepEqual(all.map((p) => p.asked), [1, 0, 0, 1]);
 });
 
+test('those that are made elsewhere: nobody reads them here, and a picture comes when all that the last one lacked are made', () => {
+  const { photo, log } = setup(), [a, b, c] = ['a', 'b', 'c'].map((n) => program(n));
+  for (const p of [a, b]) { photo.watch(p); photo.draw('view', drawWith(p, log)); }
+  photo.picture(); photo.readAhead(10, () => true);
+  assert.deepEqual([a.asked, b.asked, photo.ready()], [0, 0, false]);
+  photo.known(a);
+  assert.equal(photo.ready(), false);
+  photo.known(b);
+  assert.equal(photo.ready(), true);
+  assert.deepEqual([a, b].map((p) => photo.draw('view', drawWith(p, log))), [true, true]);
+  photo.picture();
+  assert.equal(photo.ready(), false);
+  photo.watch(c); photo.watch(a); // (one of the game's own is read as soon as it can be: it does not wait for the others)
+  for (const p of [a, c]) photo.draw('view', drawWith(p, log));
+  photo.picture(); photo.readAhead(10, (p) => p === a);
+  assert.deepEqual([c.asked, photo.ready()], [1, true]);
+});
+
 test('any other error of a draw goes on its way', () => {
   const { photo } = setup();
   assert.throws(() => photo.draw('view', () => { throw new Error('no shape'); }), /no shape/);

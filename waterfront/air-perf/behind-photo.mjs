@@ -55,15 +55,15 @@ export function createPhotoPrograms({ may, note = () => {}, now = () => performa
         return false;
       } finally { asking = was; }
     },
-    /** Nothing is on its way: the uniforms of the linked programs are read, what the last picture left out first. */
-    readAhead(budgetMs) {
+    /** Nothing is on its way: the uniforms of the linked programs are read, what the last picture left out first. skip(program): somebody else sees to it. */
+    readAhead(budgetMs, skip = () => false) {
       const t0 = now();
       reading = true;
       try {
         for (const program of new Set([...lacks.view, ...lacks.shadow, ...own.keys()])) {
           if (!own.has(program) || read.has(program)) continue;
           if (gone(program)) { own.delete(program); continue; }
-          if (!program.isReady()) continue;
+          if (skip(program) || !program.isReady()) continue;
           program.getUniforms(); program.getAttributes();
           read.add(program); stats.read++;
           if (now() - t0 >= budgetMs) break;
@@ -79,10 +79,11 @@ export function createPhotoPrograms({ may, note = () => {}, now = () => performa
       next.view.clear(); next.shadow.clear();
       stats.pictures++;
     },
-    /** Would another picture bring something that the last one left out? */
+    /** Would another picture bring something that the last one left out? (Of those made elsewhere, known(): once all of them are.) */
     ready() {
-      for (const kind of [lacks.view, lacks.shadow]) for (const program of kind) if (read.has(program)) return true;
-      return false;
+      let left = 0, made = 0;
+      for (const kind of [lacks.view, lacks.shadow]) for (const program of kind) { if (read.has(program)) return true; if (gone(program)) continue; if (own.has(program)) left++; else made++; }
+      return made > 0 && left === 0;
     },
     lacksShadows() { for (const program of lacks.shadow) if (own.has(program) && !gone(program)) return true; return false; },
     get left() { return own.size; },

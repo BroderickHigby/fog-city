@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AddEquation, AdditiveBlending, Color, CustomBlending, NoBlending, NormalBlending, OneFactor, SubtractEquation, ZeroFactor } from 'three';
 import { WebGLState } from 'three/src/renderers/webgl/WebGLState.js';
-import { createReadyMade, ENOUGH, threeAgain } from './ready-made.mjs';
+import { packTexts } from '../load-time/program-list.mjs';
+import { createReadyMade, ENOUGH, openReadyMade, threeAgain } from './ready-made.mjs';
 
 const SAMPLER = 0x8b5e, SHADOW = 0x8b62, DONE = 0x91b1;
 /** A chip that keeps its state, says what it was asked, and links and draws when the test says so. */
@@ -38,7 +39,7 @@ function chip() {
     },
     getParameter: (what) => (said[what] ?? assert.fail(`${what} is a question to the graphics process`))(), createBuffer: () => thing('numbers'), bindBuffer: (target, b) => { state.array = b; }, bufferData() {},
     fenceSync: () => thing('fence'), getSyncParameter: (f) => (signs.has(f.id) ? 'SIGNALED' : 'UNSIGNALED'), deleteSync() {}, flush() {}, isContextLost: () => false,
-    deleteProgram: (p) => { log.push(['delete', p.shaders[1].text]); }, deleteShader() {},
+    deleteProgram: (p) => { log.push(['delete', p.shaders[1].text]); }, deleteShader() {}, getExtension: () => ({}),
   };
   const gl = new Proxy(own, { get: (o, name) => (name in o ? o[name] : (names[name] ??= name)) });
   return { gl, log, state, problems, link: (...texts) => { for (const t of texts) linked.add(t); }, done() { busy = false; for (let i = 1; i <= next; i++) signs.add(i); }, rest() { busy = false; } };
@@ -222,4 +223,62 @@ test('it says when the photo had what it waits for, and how fast the others went
   next(...names.slice(10)); next(); next();
   assert.deepEqual(made.stats.went, [[500, 30, 30]]); // (twelve questions in one go)
   assert.equal(made.stats.photo, 10);
+});
+
+test('its draws tell whether an earlier visit left the versions of the chip, but not when the page was in a long task meanwhile', () => {
+  // (ten are drawn at a time, `each` ms for one, and somebody comes by every `gap` ms)
+  const afterVisit = (each, gap) => {
+    let t = 0, doneAt = 0, batches = 0;
+    const stage = chip(), names = Array.from({ length: 60 }, (_, i) => `p${i}`), made = createReadyMade({ gl: stage.gl, programs: names.map((n) => program(n)), now: () => t });
+    made.step(); stage.link(...names);
+    for (; batches < 4; t += gap) {
+      if (t >= doneAt) stage.done();
+      const drawn = made.step({ draws: 10 });
+      if (drawn) { batches++; doneAt = t + drawn * each; }
+    }
+    return made.stored;
+  };
+  assert.deepEqual([afterVisit(1, 8), afterVisit(45, 8), afterVisit(1, 1000), afterVisit(45, 1000)], [true, false, false, false]);
+});
+
+test('the first draws of the game itself count too, and what it asks has its turn when nothing is on its way, before the next draws', () => {
+  const stage = chip(), { gl, log } = stage, names = ['a', 'b', 'c'], made = createReadyMade({ gl, programs: names.map((n) => program(n)) }), idle = () => { log.push(['ask', '']); };
+  const next = (how) => { log.length = 0; made.step({ draws: 1, idle, ...how }); return log.map(([what, text]) => `${what} ${text}`.trim()); };
+  made.step({ draws: 0 }); stage.link(...names); stage.done(); made.step({ draws: 0 });
+  made.after(2);
+  assert.deepEqual(next(), []);
+  stage.done();
+  assert.deepEqual(next({ guess: true }), ['draw a'], 'a question could wait in the middle of a long task');
+  stage.done();
+  assert.deepEqual(next(), ['ask', 'draw b']);
+  assert.deepEqual(next(), []);
+  stage.done(); next(); stage.done();
+  assert.deepEqual(next(), ['ask'], 'nothing is left to draw');
+});
+
+test('it sees to its own programs as long as it draws them', () => {
+  const stage = chip(), made = createReadyMade({ gl: stage.gl, programs: [program('a')] }), a = { program: made.take('v', 'a', 'position').program };
+  assert.deepEqual([made.sees(a), made.sees({ program: { kind: 'of the game' } })], [true, false]);
+  made.shown();
+  assert.equal(made.sees(a), false);
+});
+
+test('somebody comes by all the time from the first turn on until the game shows, and it is the gate once that follows', async () => {
+  const stage = chip(), wait = () => new Promise((go) => { setTimeout(go, 40); }), goes = [];
+  const renderer = { getContext: () => stage.gl, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {} } };
+  const list = { ...packTexts(['v', 'a', 'b']), states: [state()], programs: [[0, 1, 'position', 0], [0, 2, 'position', 0]], photo: 1 };
+  const made = openReadyMade({ renderer, list, msaa: 4, options: new URLSearchParams() });
+  await made.here; await wait();
+  assert.deepEqual(stage.log, []);
+  made.turn(); stage.link('a', 'b'); stage.done(); await wait();
+  assert.deepEqual(stage.log.map(([what, text]) => `${what} ${text}`), ['link a', 'link b', 'draw a', 'draw b']);
+  made.follow((guess) => { goes.push(guess); });
+  made.turn(); await wait();
+  assert.equal(goes[0], true, 'between two pieces of the start');
+  assert.ok(goes.length > 1 && goes.slice(1).every((guess) => guess === false), 'and by the clock');
+  made.shown();
+  const so = goes.length;
+  made.turn(); await wait();
+  assert.equal(goes.length, so);
+  made.clear();
 });
