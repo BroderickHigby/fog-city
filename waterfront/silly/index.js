@@ -192,6 +192,7 @@ export function attachSilly(ctx) {
       live: [...live.values()].map((l) => ({ id: l.it.spot.id, kind: l.it.spot.kind, x: +l.it.mid.x.toFixed(1), z: +l.it.mid.z.toFixed(1), near: Math.round(l.near), hits: l.it.state.hits, alarm: +l.it.state.alarm.toFixed(2) })).sort((a, b) => a.near - b.near) }),
     /** For tests and pictures: this kind on the street of the nearest place with room for it. */
     show(kind, x = player.x, z = player.z) {
+      if (!stage) return null;
       const near = spots.near(x, z, 900).filter((s) => KIND[kind].wide <= s.width).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
       for (const s of near) { drop(s.id); refused.delete(s.id); make({ ...s, kind }); if (live.has(s.id)) return { ...live.get(s.id).it.spot, at: live.get(s.id).it.mid }; }
       return null;
