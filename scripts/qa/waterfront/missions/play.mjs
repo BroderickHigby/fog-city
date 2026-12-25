@@ -198,7 +198,7 @@ const STEPS = {
     if (touch) await page.touchscreen.tap(p.x, p.y); else await page.mouse.click(p.x, p.y);
     await go(0.4); await picture('map');
     const card = await page.evaluate(() => document.getElementById('pg-map').innerText.replace(/\s+/g, ' '));
-    check('the map shows the mission', /Getaway driver/.test(card) && /Lose the 4 black cars!/.test(card));
+    check('the map shows the mission', /Getaway driver/.test(card) && /Lose 4 black cars!/.test(card));
     check('"Start now" is there', await press('#pg-map button', 'start now'));
     const s = await begins('getaway', true);
     check('it starts at its ring', Math.hypot(s.at[0] - spot.x, s.at[1] - spot.z) < 6, JSON.stringify(s.at));

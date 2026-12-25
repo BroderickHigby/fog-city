@@ -74,7 +74,8 @@ import { createWrecks } from './wrecks/index.js';
 import { drivingPose, createBodyFilter } from './driving-pose.mjs';
 import { createTouchdown } from './touchdown.mjs';
 import { createPassengerDoor, curbsideDoorPoint } from './passenger-door.mjs';
-import { ringRoom } from './missions/table.mjs';
+import { MISSIONS, ringRoom } from './missions/table.mjs';
+import { robotNight } from './story/robot-night.mjs';
 import { BOARD, doorFor } from './boarding/script.mjs';
 import { DOOR_IN } from './boarding/door-times.mjs';
 import { keyboardSteering } from './keyboard-steering.mjs';
@@ -1136,7 +1137,7 @@ async function start() {
     for (const { record: v } of strays) if (Math.abs(v.state.x - point.x) < 11 && Math.abs(v.state.z - point.z) < 11) out.push(...vehicleCircles(v));
     return out;
   }
-  const missionRings = params.get('missions') === 'off' || params.get('loops') === 'off' ? [] : ringRoom();
+  const missionRings = params.get('missions') === 'off' || params.get('loops') === 'off' ? [] : ringRoom([...MISSIONS, robotNight()]);
   /** No kerb-parked car inside these circles, nor ever in a ring that a mission starts from or where the shore path crosses a street. */
   function clearKerbCars(zones) {
     const all = [...zones, ...missionRings, ...crossingCircles(2.4)];
@@ -3548,9 +3549,9 @@ async function start() {
         : fareTarget(fare)
           ? 'Cancel fare'
           : 'Start a fare';
-      // (never over the road of a race, nor over a menu, a card or a note)
+      // (never over the road of a race, nor over a menu, a card, a note or what somebody says)
       districtName.frame({ name: instruments.districtAt(walking.player ?? car), at: walking.player ?? car, t: seconds,
-        quiet: race.locked() || Boolean(multiplayer?.racing()) || !$('options').hidden || Boolean(document.querySelector('.sticky-card, #sticky-finish-note, .pg-card')) });
+        quiet: race.locked() || Boolean(multiplayer?.racing()) || !$('options').hidden || Boolean(document.querySelector('.sticky-card, #sticky-finish-note, .pg-card, #mission-result:not([hidden]), #race-caption:not([hidden], .name-only)')) });
       lastHud = seconds;
     }
     $('hud').classList.toggle('launching', race.launching());
@@ -3884,6 +3885,8 @@ async function start() {
     // (for what happens in the street, street-events/: the drawn road's height, what the car throws about, the traffic, the people near a
     // point, and all that stands or moves within 11 m of it: parked cars, walls, people, as circles)
     floor: streetFloor, knocks, traffic, people: point => nearbyObjects(point).filter(o => o.person), standing: point => nearbyObjects(point),
+    // (the story's Robot night, missions/: is it in this game, is it on, begin it, and how one ended)
+    night: gunplay && { here: () => gunplay !== null, on: () => gunplay.night, begin: () => gunplay.beginNight(), ended: (fn) => gunplay.onNight(fn) },
     act: { letGo, easeOff: () => { easeUntil = simTick + EASE_S * 60; }, place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
       // (missions/: the camera stands at { x, y, z } and looks `to` a point, until it is given back with null; where somebody gets in)
       shot(at) { const was = sceneShot; sceneShot = at; if (was?.to && !at?.to) { chase.high = at?.high ?? 0; chase.near = at?.near ?? 0; chase(car, 0, true); } }, door: () => curbsideDoorPoint(car, promenade?.state.doorMove?.stance ?? BOARD.stance), riderReady: id => cab.boarding.ready(id),

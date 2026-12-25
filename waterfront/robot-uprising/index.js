@@ -74,7 +74,7 @@ export function createGunplay(o) {
   const helpButton = o.settings && Object.assign(document.createElement('button'), { id: 'aim-help', type: 'button' });
   const sayHelp = () => { helpButton.textContent = helps ? 'Aim help on' : 'Aim help off'; helpButton.setAttribute('aria-pressed', String(helps)); };
   if (helpButton) { sayHelp(); helpButton.onclick = () => { helps = !helps; save(HELP, helps); sayHelp(); }; o.settings.append(helpButton); }
-  let nightKept = 0, mapAt = 0, onMap = false;
+  let nightKept = 0, mapAt = 0, onMap = false, onNight = null;
   const nightWaits = () => !o.allowed() || o.busy() || Boolean(o.waits?.());
   /** Everything owed goes to the wallet. It takes an id once, so asking twice pays once. */
   function book() {
@@ -106,7 +106,7 @@ export function createGunplay(o) {
     for (const e of night.events) {
       if (e.type === 'dusk') { o.nightSky?.(true); voice()?.omen(); hud.say('Robot night'); call(1.8); }
       else if (e.type === 'rise') attack();
-      else if (e.type === 'dawn') { o.nightSky?.(false); if (e.how === 'time') { hud.done(pay.beaten, pay.cents); voice()?.held(); } if (e.how !== 'over') stow(true); }
+      else if (e.type === 'dawn') { o.nightSky?.(false); if (e.how === 'time') { hud.done(pay.beaten, pay.cents); voice()?.held(); } if (e.how !== 'over') stow(true); onNight?.(e.how); }
     }
     if (night.events.length || (nightKept += dt) > 15) { nightKept = 0; save(NIGHTS, keepNight(night)); }
     night.events.length = 0;
@@ -535,6 +535,10 @@ export function createGunplay(o) {
     get gun() { return gun; },
     /** Robot night: it gets dark or the robots are out. */
     get night() { return isNight(night); },
+    /** Robot night now, asked for by the story: true when it gets dark. */
+    beginNight: () => !state.beaten && !nightWaits() && beginNight(night, 'story'),
+    /** fn(how) at the end of each one: 'time' (the player lasted), 'over' (the robots won) or 'blocked'. */
+    onNight(fn) { onNight = fn; },
     taken: (id) => taken(state, id),
     /** The robots a car should stop for. */
     walkers: () => { const out = []; for (const r of state.robots.values()) if (r.phase !== 'down') out.push(r.body); return out; },

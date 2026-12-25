@@ -13,6 +13,7 @@ import { attachRowSpots, bestOffer, createRecord, nearestSpot, nextAfter } from 
 import { createRun, RUN } from './run.mjs';
 import { createStarts, STARTS } from './starts.mjs';
 import { LIMITS, MISSIONS, ringRoom } from './table.mjs';
+import { robotNight } from '../story/robot-night.mjs';
 
 const DT = 1 / 60, tick = () => new Promise((done) => setTimeout(done, 0));
 
@@ -111,7 +112,7 @@ test('every mission starts on a street with room, and no car is parked on its ri
   const { route, world, roads } = prepareWorld(read('world.colliders.bin'), json('roads.json'), json('boundary.json'));
   const { furniture, markings } = prepareStreetDetail({ furniture: json('street-furniture.json'), markings: json('street-markings.json'), signs: json('street-signs.json') });
   const traffic = createTraffic(world, route, roads, makeIntersections(roads, json('signals.json'), markings, furniture), { ambientCars: 0 });
-  for (const p of attachRowSpots(MISSIONS)) {
+  for (const p of attachRowSpots([...MISSIONS, robotNight(() => true)])) {
     const name = p.id + ' ' + p.place;
     assert.ok(!circleBlocked(world, p.x, p.z, 1.6), name + ': clear of walls');
     assert.ok(traffic.wayAt(p.x, p.z, p.heading, 14), name + ': along a street, the way its traffic goes');
