@@ -79,6 +79,7 @@ export const SPORTS_RIDES = {
     // The road's light on the parts near it, which the scene's lights do not carry: without it the tail under the bumper is one black mass.
     lift: { carbon: 5, tyre: 6, underbody: 2, rim: 2.4 }, // (rim: gunmetal spokes as in the target picture, not a black disc in shade)
     dayTail: 1.5, // (the light bar across the back is lit by day too)
+    dayHead: { shine: 2.2, core: 1.4 }, // (and the light strips at the front, as in the target picture)
     // Only the clear coat mirrors the sky, and the high sky weakly: with the paint under it as a second mirror, a
     // milky white lay over the whole car and the deep orange looked pink. `street`: see car-finish/street-shine.js.
     paint: { finish: { specularIntensity: 0, metalness: .3, clearcoat: 1, clearcoatRoughness: .04 }, street: [4.6, .35, 1.7, .95] },
@@ -333,8 +334,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       for (const beam of beams) beam.intensity = beamIntensity;
       dimLights();
       for (const { material, optics } of headlights) {
-        material.emissiveIntensity = id === 'clear' ? 0 : 0.65;
-        optics.uCore.value = id === 'clear' ? 0 : 1.4;
+        material.emissiveIntensity = id === 'clear' ? ride?.dayHead?.shine ?? 0 : 0.65;
+        optics.uCore.value = id === 'clear' ? ride?.dayHead?.core ?? 0 : 1.4;
       }
     },
     setReflection(env) {
