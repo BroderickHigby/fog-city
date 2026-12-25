@@ -30,13 +30,23 @@ const bigs = (l) => l.filter((c) => c.kind.size === 'big').length;
 test('nothing starts in a race, with a rider aboard, in the ten-minute loop, in a menu, on foot or on autopilot', () => {
   const states = {
     race: { ...FREE, free: false, roam: false, racing: true, hold: true }, 'a race that only says so': { ...FREE, racing: true }, challenge: { ...FREE, run: {} }, 'ten-minute loop': { driving: true, quiet: true, hold: true },
-    'rider aboard': { ...FREE, fare: 'drop' }, shift: { ...FREE, shift: true }, menu: { ...FREE, menu: true }, intro: { ...FREE, intro: true }, 'on foot': { ...FREE, onFoot: true }, autopilot: { driving: true }, 'not driving': { ...FREE, driving: false }, 'no state': null,
+    'rider aboard': { ...FREE, fare: 'drop' }, 'a daily shift': { ...FREE, free: false, roam: false, loose: false, shift: true }, menu: { ...FREE, menu: true }, intro: { ...FREE, intro: true }, 'on foot': { ...FREE, onFoot: true }, autopilot: { driving: true }, 'not driving': { ...FREE, driving: false }, 'no state': null,
   };
   for (const [name, state] of Object.entries(states)) {
     assert.equal(gate(state), 'stop', name);
     assert.deepEqual(run(make(), 600, (t) => ({ ...on(t), state })), [], name);
   }
   assert.equal(gate(FREE), 'all');
+});
+
+test('on the way to a booked rider, and between two fares of a shift, small things still happen', () => {
+  // (loops/state.mjs: a booked rider starts a shift by itself, so `free` and `roam` are off there. Before 2026-12-25 that stopped every event of a drive.)
+  const state = { ...FREE, free: false, roam: false, loose: true, shift: true, fare: 'pickup' };
+  assert.equal(gate(state), 'small');
+  assert.equal(gate({ ...state, fare: null }), 'small');
+  const l = run(make(), 600, (t) => ({ ...on(t), state }), over('joined'));
+  assert.ok(l.length >= 12, l.length + ' in ten minutes');
+  assert.equal(bigs(l), 0);
 });
 
 test('a player who takes part gets one surprise after another, a big one now and then; the first soon', () => {

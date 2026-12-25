@@ -110,7 +110,7 @@ export function attachStreetEvents(ctx, { kinds = KINDS, reactions = REACTIONS }
     return seen;
   }
   // (what the director is asked each frame, one object: nothing is made anew sixty times a second)
-  const ask = { dt: 0, state: null, x: 0, z: 0, speed: 0, fog: false, place: (kind, lead, free) => places.spot(kind.needs, lead, free), fit: (kind) => (broken.has(kind.id) ? 0 : kind.fit?.(places) ?? 1) };
+  const ask = { dt: 0, state: null, x: 0, z: 0, speed: 0, fog: false, place: (kind, lead, free, late) => places.spot(kind.needs, lead, free, !late), fit: (kind) => (broken.has(kind.id) ? 0 : kind.fit?.(places) ?? 1) };
   let weather = null;
   const along = hands.along;
   function play(on, ticks, from, to, dt) {

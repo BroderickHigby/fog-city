@@ -26,7 +26,7 @@ import { autoName, pickBoard, cleanName, createLocalBoard, courseRecord, OPENING
 import { rowPay } from '../short-rides.mjs';
 import { countUp, createRideBox, RIDE_BOX_CSS } from './ride-box.mjs';
 import { priceFare } from '../taximeter.mjs';
-import { cardMission, takeMission, missionLive } from './mission-offer.mjs';
+import { cardMission, takeMission, missionLive, nextChapter, secondWanted } from './mission-offer.mjs';
 import { createCoach, stepCoach, readSeen, writeSeen } from './coach.mjs';
 import { hintDevice } from '../race/nos-hint-view.js';
 import { loopHud, driveHud, LOOP_HUD_CSS } from './loop-hud.mjs';
@@ -38,6 +38,7 @@ import { thumbHelp } from './thumb-help.mjs';
 import { createStall, stepStall } from './ride-stall.mjs';
 import { fareTip, tipHidden } from './next-tip.mjs';
 import { distanceText } from '../units.mjs';
+import { SHOW_S } from '../finish/look.mjs';
 
 /** Sights named on a ride along (S6) when the taxi passes within `near` m: the opening's and the north shore's. */
 const RIDE_SIGHTS = Object.freeze([
@@ -95,8 +96,9 @@ body.sticky-run-card #pg-layer{visibility:hidden}
 @media (max-height:600px){.sticky-card[data-kind=sticky-shift-card]{top:45%;max-width:400px;padding:10px 12px 12px}.sticky-card[data-kind=sticky-shift-card] h2{font-size:24px;margin-bottom:10px}.sticky-card[data-kind=sticky-shift-card] .fares{display:none}.sticky-card[data-kind=sticky-shift-card] .choices button{flex:1 1 80px;padding-left:6px;padding-right:6px}}
 @media (max-height:420px){.sticky-card[data-kind=sticky-run-card]{padding:12px 16px 10px}.sticky-card[data-kind=sticky-run-card] h2{font-size:26px}.sticky-card[data-kind=sticky-run-card] .stars{font-size:22px;margin:0}.sticky-card[data-kind=sticky-run-card] ol{margin:6px 0 8px}.sticky-card[data-kind=sticky-run-card] li{padding:2px 8px}}
 #sticky-layer .sticky-card button.plain{border-color:transparent;background:none;flex:0 1 auto;color:#c9d2cf}
-#sticky-next{position:absolute;left:24px;bottom:calc(178px + env(safe-area-inset-bottom));background:rgba(15,26,29,.82);padding:6px 12px;border-radius:999px;font-size:13px}
-#sticky-next b{color:#f7c774}
+#sticky-layer #sticky-next{position:absolute;left:24px;bottom:calc(214px + env(safe-area-inset-bottom));background:rgba(15,26,29,.82);padding:6px 12px;border:0;border-radius:999px;font-size:13px}
+#sticky-next b{color:var(--next,#f7c774)}
+@media (pointer:fine){body:has(#hail:not([hidden])) #sticky-layer #sticky-next{bottom:calc(242px + env(safe-area-inset-bottom))}}
 body.sticky-shift #trip-meter{display:none!important}
 body.sticky-finish #race-card,body.sticky-finish #race-count{display:none!important}
 #intro button#sticky-intro-race{background:#f7c774;color:#16272b;font-weight:700}
@@ -158,7 +160,7 @@ export function attachSticky(ctx) {
   arrow.innerHTML = GOAL_ARROW_SVG + '<span></span>';
   const arrowSvg = arrow.firstElementChild, arrowWords = arrow.lastElementChild;
   const payBox = el('div', { id: 'sticky-pay', role: 'status' });
-  const next = el('div', { id: 'sticky-next', hidden: true });
+  const next = el('button', { id: 'sticky-next', type: 'button', hidden: true, onclick: () => globalThis.__fogMissions?.playChapter?.() });
   const takeBtn = $('sticky-take');
   let card = null;
   layer.append(toast, farePanel, payBox, next);
@@ -246,19 +248,20 @@ export function attachSticky(ctx) {
     // the taxi drives on, fares open as on any street. T or the Start race button races again. Neither waits
     // for the board: its answer only adds the best time to the notice, when it comes while the notice shows.)
     leaveRace();
+    await new Promise((done) => setTimeout(done, SHOW_S * 1000)); // (the place has the screen first: finish/)
+    if (get().fare || ['grid', 'countdown', 'racing'].includes(race.info().phase)) { run = runOff(run); return; } // (the player went on already)
     const placeText = ordinal(place) + ' of ' + of;
     // (no rider is given to a player who asked for none, owner, 2026-12-24: "dropping off a passenger as the second game isn't
     // very fun": the getaway starts right here, second-game.mjs. ?loopFare=1 books the loop's old fare to Fort Point. The $1,000 pays once per player, race/opening-prize.mjs, and a
     // later finish pays the purse by place)
     // (only from the Ferry Building: its line is on Marina Blvd, where that rider waits)
     const booked = ferry && loopFare && act.startParkRide();
-    const second = !booked && run.phase === 'race' && startSecond();
+    const second = !booked && run.phase === 'race' && secondWanted(globalThis.__fogMissions) && startSecond();
     run = booked || second ? raceDone(run, { place, of, seconds, cents: (r.reward ?? 0) + (r.purse ?? 0) }, runT, second ? 'mission' : 'fare') : runOff(run);
     const line = r.reward ? placeText + ' · ' + runClock(seconds)
       : runClock(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
-    const freeDrive = ctx.touchScreen?.matches ? 'Keep driving' : 'Keep driving · E finds a fare';
     const note = showFinishNote(r.reward ? 'You earned $1,000' : placeText, line,
-      booked ? 'Brake · Marina Blvd pickup' : second ? 'Next: a getaway' : freeDrive);
+      booked ? 'Brake · Marina Blvd pickup' : second ? 'Next: a getaway' : '', '');
     let rows = [];
     try {
       rows = await board.submit({ course: record.id, name, seconds, place });
@@ -275,8 +278,10 @@ export function attachSticky(ctx) {
   let finishNote = null, finishNoteTimer = 0;
   function showFinishNote(title, line, instruction, kicker = openingRace.name, ms = FINISH_NOTE_MS) {
     finishNote?.remove(); clearTimeout(finishNoteTimer);
-    finishNote = el('div', { id: 'sticky-finish-note', role: 'status' }, el('small', { textContent: kicker }), el('b', { textContent: title }), el('span', { textContent: line }),
-      el('i', { textContent: instruction }));
+    finishNote = el('div', { id: 'sticky-finish-note', role: 'status' }, el('small', { textContent: kicker, hidden: !kicker }), el('b', { textContent: title }), el('span', { textContent: line }),
+      el('i', { textContent: instruction, hidden: !instruction }));
+    // (a phone has just shown the place and the money large, finish/: a note with no news would only hold the next game back)
+    if (!instruction && matchMedia('(pointer: coarse)').matches) { const unseen = finishNote; finishNote = null; return unseen; }
     messages.prepend(finishNote);
     finishNoteTimer = setTimeout(() => { finishNote?.remove(); finishNote = null; }, ms);
     return finishNote;
@@ -599,6 +604,9 @@ export function attachSticky(ctx) {
       const s = RIDE_SIGHTS.filter((v) => !rideSeen.has(v.id)).sort((a, b) => Math.hypot(a.x - g.car.x, a.z - g.car.z) - Math.hypot(b.x - g.car.x, b.z - g.car.z))[0];
       if (s) return { x: s.x, z: s.z, label: s.name, key: 'Explore' };
     }
+    // (the story: which big game comes next, also after months, one press from anywhere, story/)
+    const chapter = !g.walking && nextChapter(globalThis.__fogMissions, onTouch());
+    if (chapter) return chapter;
     if (opening.grid) return { x: opening.grid.x, z: opening.grid.z, label: 'Race · ' + words.place, key: null, race: true };
     return fareTip({ walking: Boolean(g.walking), touch: onTouch() });
   }
@@ -683,8 +691,11 @@ export function attachSticky(ctx) {
     const thing = nextThing(g, info);
     drawMarker(g, thing);
     // The race is a pin on the map, on foot too, and never a tip.
-    next.hidden = !thing || mission || run.phase === 'fare' || tipHidden({ race: Boolean(thing.race), shift: shift.on, walking: Boolean(g.walking), touch: onTouch() });
-    if (!next.hidden) next.replaceChildren('Next: ', el('b', { textContent: thing.label }), thing.key ? ' · ' + thing.key : '');
+    next.hidden = !thing || thing.offered || mission || run.phase === 'fare' || tipHidden({ race: Boolean(thing.race), shift: shift.on, walking: Boolean(g.walking), touch: onTouch() });
+    if (!next.hidden) {
+      const text = 'Next: ' + thing.label + (thing.key ? ' · ' + thing.key : '');
+      if (next.textContent !== text) { next.replaceChildren('Next: ', el('b', { textContent: thing.label }), thing.key ? ' · ' + thing.key : ''); next.style.setProperty('--next', thing.color ?? '#f7c774'); }
+    }
     if (now > toastUntil) toast.style.opacity = '0';
     if (now > payUntil || card) payBox.style.opacity = '0';
   }
@@ -726,9 +737,10 @@ export function attachSticky(ctx) {
       else if (!moodOn) told?.remove();
       return;
     }
-    // (no rider in the car: the arrow and the map say where to go, so only a combo to keep or a move just made is told)
+    // (no rider in the car: the arrow and the map say where to go, so only a move just made is told, with its combo.
+    // A combo alone, "×2", stood there for minutes after a paid fare: issue 488)
     const move = moveNote && now < moveNote.until ? moveNote.text : '';
-    farePanel.replaceChildren(...(m > 1 ? [el('div', { className: 'row' }, el('span', { className: 'combo x' + m, textContent: '×' + m }))] : []),
+    farePanel.replaceChildren(...(m > 1 && move ? [el('div', { className: 'row' }, el('span', { className: 'combo x' + m, textContent: '×' + m }))] : []),
       ...(move ? [el('div', { className: 'moves', textContent: move })] : []));
     farePanel.hidden = !farePanel.childElementCount;
   }

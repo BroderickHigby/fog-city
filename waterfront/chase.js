@@ -112,7 +112,8 @@ export function createChase(camera, world) {
     const yawWas = orbitYaw, pitchWas = orbitPitch, orbitDelta = (look?.yaw ?? 0) - orbitYaw;
     orbitYaw += Math.atan2(Math.sin(orbitDelta), Math.cos(orbitDelta)) * -Math.expm1(-dt * lookRate);
     orbitPitch = T.MathUtils.damp(orbitPitch, look?.pitch ?? 0, lookRate, dt);
-    const kick = (race?.kick ?? 0) * on * (race?.reduced ? 0.5 : 1);
+    // (follow.kick: the same kick outside a race, when a mission pushes the car)
+    const kick = ((race?.kick ?? 0) * on + (follow.kick ?? 0)) * (race?.reduced ? 0.5 : 1);
     lift = Math.min(1, Math.max(0, lift + (rig.fast && drifting > 0.5 ? dt / DRIFT_LIFT.inS : -dt / DRIFT_LIFT.outS)));
     block = Math.min(1, Math.max(0, block + (rig.fast && inBlock(car.x, car.z) ? dt / BLOCK_LIFT.inS : -dt / BLOCK_LIFT.outS)));
     const up = DRIFT_LIFT.up * eased(lift) + BLOCK_LIFT.up * eased(block);
