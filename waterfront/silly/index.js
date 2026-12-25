@@ -37,7 +37,7 @@ export function attachSilly(ctx) {
   const sound = createWildSound(() => { const a = ctx.audio?.(); return a ? { context: a.context, output: a.output, audible: a.audible } : null; }, VOICES);
   const hands = createHands(ctx, { puffs, sound, player, purse: 'silly' });
   const live = new Map(), refused = new Map(), sky = new Map(), eye = new Vector3(), look = new Vector3(), counts = { made: 0, refused: 0, hits: 0, paid: 0, passed: {} };
-  let stage = null, loading = false, t = 0, look2 = 0, was = null, arrived = 8, serial = 0, slice = 0;
+  let stage = null, loading = false, t = 0, look2 = 0, was = null, arrived = 0, serial = 0, slice = 0;
 
   // ---------------------------------------------------------------- places
   /** Room for it at `at` metres from the street's middle: no wall, water, person or parked car there. */
@@ -61,7 +61,7 @@ export function attachSilly(ctx) {
     it.step(0.001, []); for (const i of it.items) stage.put(i, FAR);
   }
   function drop(id) { const l = live.get(id); if (!l) return; l.it.items.forEach((i) => stage.give(i)); live.delete(id); spots.left(id); }
-  function clear() { for (const id of [...live.keys()]) drop(id); arrived = 8; }
+  function clear() { for (const id of [...live.keys()]) drop(id); }
 
   // ---------------------------------------------------------------- what a hit looks and sounds like
   const hear = (id, e, o = {}) => sound.play(id, { x: e.x, z: e.z, ear: player, near: 12, far: 160, ...o });
@@ -86,11 +86,12 @@ export function attachSilly(ctx) {
     if (!on) { for (const b of sky.values()) b.items.forEach((i) => stage.give(i)); sky.clear(); return; }
     const want = skyBalloons(player.x, player.z, t, seed).slice(0, low ? 4 : IN_THE_SKY);
     for (const [id, b] of sky) if (!want.some((w) => w.id === id) && (b.d > 2300 || (b.x - eye.x) * look.x + (b.z - eye.z) * look.z < 0)) { b.items.forEach((i) => stage.give(i)); sky.delete(id); }
+    const none = !sky.size;
     for (const w of want) {
       let b = sky.get(w.id);
       if (!b) {
-        // (a new one comes from far away, or behind the player's back)
-        if (!unseen(w.x, w.z, w.d) || (w.d < 1500 && !arrived && (w.x - eye.x) * look.x + (w.z - eye.z) * look.z > 0)) continue;
+        // (a new one comes from far away, or behind the player's back; the first ones of a game may stand 600 m ahead)
+        if (!unseen(w.x, w.z, w.d) || (w.d < (none ? 600 : 1500) && !arrived && (w.x - eye.x) * look.x + (w.z - eye.z) * look.z > 0)) continue;
         b = { items: [{ kind: 'envelope', tone: w.look }, { kind: 'basket', tone: 0 }, { kind: 'gnome', tone: w.look >> 3 }, { kind: 'flame', tone: 0 }].map((i) => ({ x: 0, y: 0, z: 0, yaw: 0, tip: 0, roll: 0, size: 1, hide: false, ...i })), y: null, dip: 0, fire: 0, called: false };
         if (!b.items.every((i) => stage.take(i))) { b.items.forEach((i) => stage.give(i)); continue; }
         sky.set(w.id, b);
@@ -154,7 +155,7 @@ export function attachSilly(ctx) {
     was = { x: player.x, z: player.z };
     look2 -= dt;
     if (look2 <= 0 && dt > 0) {
-      // (just arrived: all of it within half a second, before the player has looked around)
+      // (just arrived by a jump: all of it within half a second, before the player has looked around. At the start and after a race the places in view stay empty)
       look2 = arrived > 0 ? 0.05 : 0.35;
       for (const [id, l] of live) { l.near = Math.hypot(l.it.mid.x - player.x, l.it.mid.z - player.z); if (l.near > DROP) drop(id); }
       for (const [id, s] of refused) if (Math.hypot(s.x - player.x, s.z - player.z) > DROP) { refused.delete(id); spots.left(id); }
