@@ -78,12 +78,13 @@ export function createMarkers(scene, ground, fallbackRider) {
   const beacon = new T.Mesh(new T.OctahedronGeometry(0.25), paint.clone());
   group.add(beacon);
   group.visible = false;
-  return function show(fare, target, seconds, car) {
+  /** `lead`: false while another goal leads the player (the point they set on the map): the stop shows, the arrows to it do not. */
+  return function show(fare, target, seconds, car, lead = true) {
     group.visible = !!target;
     if (!target) return arrows(null);
     // (pickup green, drop-off warm gold: saturated enough to read on gray asphalt and in golden-hour light)
     paint.color.set(fare.phase === 'pickup' ? '#5df2a8' : '#ff9f1c');
-    arrows(fare.streetRoute, target, car, paint.color);
+    arrows(fare.streetRoute, lead ? target : null, car, paint.color);
     fill.uniforms.color.value.copy(paint.color);
     curtainMat.uniforms.color.value.copy(paint.color);
     curtainMat.uniforms.time.value = seconds;

@@ -10,7 +10,7 @@ type Hooks = {
   advance(n: number): number;
   guns: { info(): Info | null; key(k: string): boolean; fire(): void; hurt(n: number): void };
 };
-type W = { __waterfront: Hooks };
+type W = { __waterfront: Hooks; __fogPlayground: { mapOpen(): boolean } };
 
 const URL_ = "/waterfront/?view=ferry&weather=clear&quality=low&perf=1";
 async function drive(page: Page, url: string) {
@@ -39,6 +39,18 @@ test("3 pulls the ray gun, everyone near turns into a robot and attacks, shots b
   await expect.poll(async () => (await guns(page))!.gun, FRAMES).toBe("ray");
   await expect(page.locator("#gun-box")).toBeVisible(FRAMES);
   await expect(page.locator("#gun-hint"), "until they have put one away, the player is told how").toHaveText("3Put it away", FRAMES);
+
+  // The city map over the game: a gun holds the mouse, and with the mouse held no button of the map can be pressed.
+  // So the open map gets the mouse back, and the gun keys do nothing there.
+  const overMap = () => page.evaluate(() => ({ open: (window as unknown as W).__fogPlayground.mapOpen(), held: Boolean(document.pointerLockElement) }));
+  await page.keyboard.press("m");
+  await expect.poll(overMap, FRAMES).toEqual({ open: true, held: false });
+  await page.keyboard.press("2");
+  await advance(page, 6);
+  expect((await guns(page))!.gun, "2 does nothing on the map").toBe("ray");
+  await page.keyboard.press("m");
+  await expect.poll(async () => (await overMap()).open, FRAMES).toBe(false);
+
   await advance(page, 300);
   const risen = (await guns(page))!;
   expect(risen.robots, "the people nearby are robots").toBeGreaterThan(3);

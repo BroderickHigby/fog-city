@@ -1,36 +1,20 @@
-// Jump there (idea from earthonline's "Teleport from the map", Dec 2026): from the L map, put the cab on the
-// street at the waypoint at once instead of driving the whole way. Free roam only: a race, a challenge run or
-// a paid fare would be won by jumping, so each says why it is refused. Pure: no DOM, no three.js.
-
-/**
- * Why the jump is refused now, or null when it may go.
- * @param {{ mode?: string, walking?: unknown, riding?: 'tram' | 'car' | null, raceBusy?: boolean, runLive?: boolean, fare?: { phase?: string } | null, waypoint?: unknown }} s
- */
-export function jumpRefusal({ mode, walking = null, riding = null, raceBusy = false, runLive = false, fare = null, waypoint = null }) {
-  if (!waypoint) return 'Set a waypoint first';
-  if (raceBusy) return 'Not during a race';
-  if (runLive) return 'Not during a challenge run';
-  if (fareUnderWay(fare)) return 'Finish the fare first';
-  if (mode !== 'driver') return 'Take the wheel first';
-  if (walking) return 'Get back in the cab first';
-  // (on a streetcar or cable car, or at the wheel of another car: the jump moves only the cab, so it waits)
-  if (riding === 'tram') return 'Get off the tram first';
-  if (riding) return 'Get back in the cab first';
-  return null;
-}
-
-/**
- * Why the map's "Start now" is refused now, or null when the run may start: the reasons of "Jump there"
- * (a start puts the cab on the challenge's line), with no waypoint needed. (Playthrough 2026-12-13: on the
- * start menu, L and "Start now" moved the cab and ended the run over the menu.)
- */
-export const startRefusal = (s) => jumpRefusal({ ...s, waypoint: true });
+// What the map's buttons and the markers in the street ask of the game's state. Pure: no DOM, no three.js.
+//
+// "Jump there" began as earthonline's teleport and was refused in a race, a run and a fare. From 2026-12-24 the buttons of
+// the city map are never refused (owner: "if I press jump there, it should just allow me to jump to that place", "I
+// shouldn't be stuck having to do this other mission"): what holds the player ends first (../main.js letGo).
 
 /**
  * A fare under way: a rider to pick up or on board. A paid or expired fare stays in main.js's `fare` until
  * the next one, and blocks nothing.
  */
 export const fareUnderWay = (fare) => fare?.phase === 'pickup' || fare?.phase === 'drop';
+
+/**
+ * The fare leads the player, not the point they set on the map: the newest choice wins. `over`: the trip that was under way
+ * when the point was set (its rider stays on board, and the point leads all the same).
+ */
+export const fareLeads = (fare, over = null) => fareUnderWay(fare) && (fare.tripId ?? null) !== over;
 
 /**
  * True when a marker may show its card: at the wheel of the cab, no menu, no race that owns the car, and no
@@ -42,9 +26,8 @@ export function cardAllowed({ car = null, menuOpen = false, mode, raceBusy = fal
   return !fareUnderWay(fare);
 }
 
-/** The point the cab should be put near: an activity's own start line, or the waypoint on its street. */
+/** The point the car should be put near: an activity's own start line, or the waypoint on its street. */
 export function jumpTarget(waypoint, challenge) {
   if (challenge?.start) return { x: challenge.start.x, z: challenge.start.z, heading: challenge.start.heading };
   return { x: waypoint.x, z: waypoint.z };
 }
-

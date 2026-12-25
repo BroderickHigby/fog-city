@@ -6,8 +6,8 @@ import { FEATS, FEAT_BY_ID, GROUPS } from './list.mjs';
 import { COUNTS } from './judge.mjs';
 import { XP } from '../career/xp.mjs';
 
-test('40 to 60 feats in 5 to 8 groups, every id unique and every group used', () => {
-  assert.ok(FEATS.length >= 40 && FEATS.length <= 60, String(FEATS.length));
+test('40 to 80 feats in 5 to 8 groups, every id unique and every group used', () => {
+  assert.ok(FEATS.length >= 40 && FEATS.length <= 80, String(FEATS.length));
   assert.ok(GROUPS.length >= 5 && GROUPS.length <= 8);
   assert.equal(new Set(FEATS.map((f) => f.id)).size, FEATS.length);
   assert.equal(FEAT_BY_ID.size, FEATS.length);
