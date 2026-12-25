@@ -18,6 +18,8 @@ const RIGHT_BUMPER = 5;
 /** How often the page was asked for the pad since the last call, and in how many looks the horn sounded and the player was on foot. */
 const count = (s) => s.eval(() => window.__pt.count());
 const activity = (s) => s.eval(() => globalThis.__fogPlayground?.phase?.() ?? null);
+/** Does the activity stand on the screen as one line with its button, not as a card? */
+const offerLine = (s) => s.eval(() => { const b = document.querySelector('#pg-offer'); return Boolean(b && !b.hidden && b.getClientRects().length); });
 
 /** What `presses` presses of the boost gave: `before` and `after` each one's count of boosts. Every press must give one, no more. */
 export function boostsWrong(before, after) {
@@ -164,9 +166,10 @@ export const scenario = {
       return detail;
     });
 
-    await s.step('A card of an activity: A boosts while the player is on the gas, and starts it from a car at rest', async () => {
+    // (an activity comes with a card, or with one line in the street that X takes: playground/pad.mjs)
+    await s.step('An activity in the street: A boosts while the player is on the gas, and from a car at rest A starts its card, or X takes its line', async () => {
       await jumpThere(s, 'jump-taylor');
-      if (!await wait(s, activity, (p) => p === 'intro', 6)) throw new StepFailed('No card came up at the start of the activity', { phase: await activity(s) });
+      if (!await wait(s, activity, (p) => p === 'intro', 6)) throw new StepFailed('Nothing came up at the start of the activity', { phase: await activity(s) });
       const a = await raceLook(s);
       await s.goal({ kind: 'pad', buttons: { [HAND.gas]: 1 } }); await s.pass(.1);
       await s.tap(HAND.boost, 8); await s.pass(.4);
@@ -175,7 +178,22 @@ export const scenario = {
       if (b.bursts !== a.bursts + 1) throw new StepFailed(`A on the gas gave ${b.bursts - a.bursts} boosts with a card on the screen`, { a, b, phase });
       await still();
       await jumpThere(s, 'jump-green');
-      if (!await wait(s, activity, (p) => p === 'intro', 6)) throw new StepFailed('No card came up at the start of the second activity', { phase: await activity(s) });
+      if (!await wait(s, activity, (p) => p === 'intro', 6)) throw new StepFailed('Nothing came up at the start of the second activity', { phase: await activity(s) });
+      if (await offerLine(s)) {
+        for (const [name, button] of [['A', HAND.choose], ['B', HAND.close]]) {
+          await s.tap(button, 8); await s.pass(.5);
+          const now = await activity(s), v = await s.view();
+          if (now !== 'intro' || v.onFoot) throw new StepFailed(`${name} answered to the line of an activity`, { phase: now, onFoot: Boolean(v.onFoot) });
+        }
+        await s.tap(HAND.fare, 8);
+        const taken = await wait(s, activity, (p) => ['count', 'run'].includes(p), 3), fare = (await s.view()).fare?.phase ?? null;
+        await s.goal({ kind: 'pad', buttons: { [HAND.fare]: 1 } }); await s.pass(1.2); await s.goal({ kind: 'idle' });
+        const over = await wait(s, activity, (p) => p === 'free' || p === 'intro', 4);
+        if (!taken) throw new StepFailed('X did not take the line of the activity', { phase: await activity(s) });
+        if (fare === 'pickup') throw new StepFailed('The X that took the activity also called a rider', { fare });
+        if (!over) throw new StepFailed('X held down did not end the activity', { phase: await activity(s) });
+        return { onTheGas: 'boost', atRest: 'X takes the line, A and B leave it alone', endedBy: 'X held down' };
+      }
       const c = await raceLook(s); await count(s);
       await s.tap(HAND.choose, 8);
       const on = await wait(s, activity, (p) => ['count', 'run'].includes(p), 3), d = await raceLook(s), seen = await count(s);
