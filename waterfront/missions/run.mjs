@@ -38,7 +38,7 @@ export function createRun({ hud, street, done = () => ({}), told = () => {}, war
       signs: mine((list) => hud.signs(list)),
       bar: mine((v, { hot = false } = {}) => { me.bar = v === null || v === undefined ? null : clamp(Number(v) || 0, 0, 1); hud.bar(me.bar, hot); }),
       target: mine((p) => { me.target = p ?? null; hud.target(me.target); }),
-      flash: mine((text, s = RUN.flashS) => hud.flash(short(text), s)),
+      flash: mine((text, s = RUN.flashS, color) => hud.flash(short(text), s, color)),
       stage: mine((n) => { me.stage = Number(n) || 0; }),
       finish: mine(end(true)), fail: mine(end(false)),
       cancel: mine(() => close('cancel')),

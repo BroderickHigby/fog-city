@@ -15,6 +15,10 @@ export const MISSIONS = Object.freeze([
   { id: 'getaway', name: 'Getaway driver', goal: 'Lose the 4 black cars!', go: 'Drive!', card: [3.4, 2.4], color: '#ff4f8b', icon: 'getaway', pay: 500,
     spots: [{ x: -3590.4, z: -1112, heading: -0.898, place: 'Marina' }, { x: -300.3, z: 865, heading: -2.354, place: 'SoMa' }, { x: -1822.9, z: 3342.6, heading: -1.647, place: 'Mission District' }],
     load: () => import('../getaway/mission.js') },
+  // (its first ring is near where the game begins, its second on the ten-minute loop's way)
+  { id: 'robotaxi', name: 'Runaway robotaxi', goal: 'Stop that robotaxi!', go: 'Get it!', color: '#38c8ff', icon: 'robotaxi', pay: 400,
+    spots: [{ x: 25.6, z: 78.6, heading: -0.638, place: 'Embarcadero' }, { x: -1700.3, z: -1345.2, heading: -1.729, place: 'Fisherman’s Wharf' }, { x: -1899.6, z: 1425.8, heading: -1.73, place: 'Civic Center' }],
+    load: () => import('../robotaxi/mission.js') },
 ].map((row) => Object.freeze({ ...row, spots: Object.freeze(row.spots.map(Object.freeze)) })));
 
 /** No car is parked on a ring or beside it: the circles { x, z, r } that the city's parked cars keep out of (main.js). */

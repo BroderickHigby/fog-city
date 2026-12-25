@@ -140,11 +140,12 @@ export function createCars(env, { unseen = null } = {}) {
       puffs.put(i, p.x, p.y, p.z, 0, size);
     }
   }
-  /** Piece `i` of a pool on the car: `x` to its right, `y` over its roof, `z` back of its middle (m), `size` [w, h, d]. */
-  function on(pool, i, h, v, x, y, z, size, color = null, spin = 0) {
+  /** Piece `i` of a pool on the car: `x` to its right, `y` over its roof, `z` back of its middle (m), `size` [w, h, d]. `spin`: turned
+   *  round its own upright, `tilt`: leaning in the plane one sees from behind (rad). */
+  function on(pool, i, h, v, x, y, z, size, color = null, spin = 0, tilt = 0) {
     e.set(h.pitch + (v.rock?.pitch ?? 0), -h.heading, -h.roll + (v.rock?.roll ?? 0), 'YXZ'); q.setFromEuler(e);
     v3.set(x, heightOf(v) + y, z).applyQuaternion(q);
-    if (spin) { e.set(0, spin, 0); turn.setFromEuler(e); q.multiply(turn); }
+    if (spin || tilt) { e.set(0, spin, tilt); turn.setFromEuler(e); q.multiply(turn); }
     pool.put(i, h.x + v3.x, h.y + 0.155 + v3.y, h.z + v3.z, [q.x, q.y, q.z, q.w], size);
     if (color) pool.tint(i, color);
   }

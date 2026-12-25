@@ -79,3 +79,35 @@ export async function playMission(lab, row, { spot = 0, pose = null, driver = ()
   lab.aim = was.aim; lab.input = was.input;
   return { out, seconds: out?.seconds ?? null, log, state: state1, chases, ms: most / Math.max(1, clock * 30), topMph: top / MPH, play: m };
 }
+
+/**
+ * A driver that goes after the mission's target (the arrow of its screen): along the way that it went, as fast as the bends allow and at
+ * most `mph`, and into it once it is near (`ram`). It holds the wheel itself: the lab's own driver knows only his street.
+ */
+export function tailing({ mph = 60, ram = true, grip = 9 } = {}) {
+  const trail = [], angle = (a) => Math.atan2(Math.sin(a), Math.cos(a)), to = (a, b) => Math.atan2(b.x - a.x, -(b.z - a.z)), clamp = (v) => Math.max(-1, Math.min(1, v));
+  let i = 0, stuck = 0, back = 0, wheel = 1;
+  const off = (p, car) => Math.hypot(p.x - car.x, p.z - car.z);
+  return (car, m) => {
+    const t = m.hud.target, v = Math.max(0, car.speed), pedal = (steer, wish) => () => ({ throttle: v < wish - 0.3 ? 1 : v < wish ? 0.4 : 0, steer: clamp(steer), brake: v > wish + 1.5 ? 1 : 0, actions: 0 });
+    if (!t) return null;
+    if (!trail.length || off(t, trail.at(-1)) > 2) trail.push({ x: t.x, z: t.z });
+    // (the point of the trail beside the car, and from there on the one that it steers for)
+    for (let k = i, least = Infinity; k < trail.length && k < i + 30; k++) { const d = off(trail[k], car); if (d < least) { least = d; i = k; } }
+    let on = i;
+    for (let left = Math.max(7, 4 + v * 0.55); on < trail.length - 1 && left > 0; on++) left -= off(trail[on], trail[on + 1]);
+    const near = ram && off(t, car) < 6 + v * 0.7 && Math.abs(angle(to(car, t) - car.heading)) < 0.8, aim = near ? t : trail[on], turn = angle(to(car, aim) - car.heading);
+    // (against a wall: back, the wheel the other way round, until the way is in front of it again)
+    stuck = Math.abs(car.speed) < 0.8 ? stuck + 2 * DT : 0;
+    if (stuck > 0.6) { stuck = 0; back = back > -1 ? 0 : 2.6; wheel = -Math.sign(turn) || 1; }
+    if ((back -= 2 * DT) > 0 && !(back < 1.8 && Math.abs(turn) < 0.3)) return () => ({ throttle: -1, steer: wheel, brake: 0, actions: 0 });
+    // (as fast as the arc to that point allows, and no faster than the bends of the trail that it can see)
+    let most = Math.min(mph * MPH, Math.max(5, Math.sqrt(grip * off(aim, car) / Math.max(0.02, 2 * Math.sin(Math.min(Math.PI / 2, Math.abs(turn)))))));
+    for (let k = i; !near && k < trail.length - 4 && (k - i) * 2 < v * 2 + 8; k++) {
+      const bend = Math.abs(angle(to(trail[k + 2], trail[k + 4]) - to(trail[k], trail[k + 2]))) / 4;
+      if (bend > 0.01) most = Math.min(most, Math.sqrt(grip / bend + 2 * 7 * Math.max(0, k - i) * 2));
+    }
+    if (Math.abs(turn) > 1) most = Math.min(most, 6);
+    return pedal(turn * (1.9 + v * 0.1), most);
+  };
+}

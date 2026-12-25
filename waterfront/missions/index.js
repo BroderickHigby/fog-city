@@ -53,12 +53,13 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   // ---------------------------------------------------------------- the hands of one mission
   // (who a mission brings along: people for the street, drawn and avoided like everybody else in it, and somebody on the back seat)
   const cast = { owner: null, people: [], rider: null, shot: false };
+  const after = new Set();
   const street = {
     // place(pose): the car is put there. cast.people([...]): people in the street, { id, x, y, z, heading, v, visible }. cast.rider({ id, in }):
     // who rides along: `in` 0 (not here yet, their body is fetched: cast.ready() once it is there), up to 1 (in the seat), between them
     // on the way in through the passenger's door, which stands at cast.door(). shot({ x, y, z, to: { x, y, z } } or null): the camera
-    // of a short scene.
-    env: (me) => ({ ...hands.of(me), place: (pose) => ctx.act.place(pose),
+    // of a short scene. later(fn): called each frame once the mission is over, until it says true (what it leaves in the street).
+    env: (me) => ({ ...hands.of(me), place: (pose) => ctx.act.place(pose), later: (fn) => { after.add(fn); },
       shot(at) { if (cast.shot || at) ctx.act.shot?.(at); cast.shot = Boolean(at); cast.owner = me; },
       cast: { people(list) { cast.owner = me; cast.people = list ?? []; }, rider(who) { cast.owner = me; cast.rider = who ?? null; }, door: () => ctx.act.door?.() ?? null, ready: () => ctx.act.riderReady?.(cast.rider?.id) !== false } }),
     along: hands.along,
@@ -135,6 +136,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
       run.step(f.ticks, last, now, g.walking ?? null, g);
       run.draw(f.dt, now);
     }
+    for (const fn of after) { let done = true; try { done = fn(f.dt); } catch (error) { console.warn('[missions] after', error); } if (done) after.delete(fn); }
     const live = run.live(), at = g.walking ?? now;
     shown = run.phase() === 'result' ? shown + f.dt : 0;
     ask.dt = f.ticks / 60; ask.foot = Boolean(g.walking); ask.x = at.x; ask.z = at.z; ask.speed = g.walking ? 0 : now.speed; ask.spots = open;

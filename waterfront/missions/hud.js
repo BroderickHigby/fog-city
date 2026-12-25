@@ -62,12 +62,16 @@ const CSS = `
 body.mission-live :is(#place,.shift-meter,#race-start,#race-start-hint,#mp-open,#sticky-next,#sticky-arrow,#bayfm-line,#caption-toggle,#race-caption,#act-hint,#act-prompt,#album-photo-btn,#pg-arrow){display:none!important}
 body.mission-live.mission-paid #hud header .shift-meter{display:flex!important}
 body.mission-paid #reset-hint{display:none!important}
+body:is(.mission-getaway,.mission-robotaxi,.mission-bomb) #touch-interact{display:none!important}
 @media (pointer:coarse){
   #mission-hud .box{left:var(--pad-left,12px);top:var(--pad-top,10px);max-width:250px;min-width:200px;padding:4px 2px 4px 8px}
   #mission-hud .box .icon{width:30px;height:30px;padding:5px}#mission-hud .goal{font-size:17px}#mission-hud .under{min-height:16px}#mission-hud .live{font-size:13px}
   #mission-hud .bar{height:6px;margin:3px 6px 1px 0}
 }
 @media (max-height:480px){
+  /* (held sideways the small map begins 63 px from the top: the box is one line high above it) */
+  #mission-hud .box{min-width:0;max-width:none;padding:3px 0 5px 8px;gap:0 8px}#mission-hud .goal{font-size:15px;white-space:nowrap}#mission-hud .under{min-height:15px}#mission-hud .bar{margin:2px 8px 0 0;height:5px}
+  #mission-hud .stop{margin:-5px 0}
   #mission-hud .arrow{width:42px;height:42px;margin-left:-21px}#mission-hud .arrow span{top:43px;font-size:12px}
   #mission-hud .flash{top:36%;font-size:34px}
   #mission-card{top:34%;gap:14px;padding:10px 20px 10px 12px}#mission-card .icon{width:62px;height:62px;padding:10px}#mission-card b{font-size:29px}#mission-card small{font-size:12px}
