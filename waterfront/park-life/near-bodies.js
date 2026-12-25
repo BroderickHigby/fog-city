@@ -28,6 +28,9 @@ export const AHEAD_M = 150;
 const AHEAD_FILES = 2, TRIES = 3, RETRY_MS = 4000;
 const BONES = ['Pelvis', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'MJaw',
   ...['L', 'R'].flatMap((s) => ['Clavicle', 'UpperArm', 'Forearm', 'Hand', 'Thigh', 'Calf', 'Foot', 'Toe0'].map((n) => s + '_' + n))];
+const FINGERS = [1, 2, 3, 4], CURL = [['', 0.45], ['1', 0.9], ['2', 0.6]];
+const GRIP_TURN = 1.7, GRIP_LEAN = 0.6; // how far a forearm and hand turn to hold a cup upright, and how far the cup may lean (rad)
+const CUP_R = 0.038, CUP_OUT = 0.058; // a cup and half a finger; its middle in front of the knuckles (m)
 
 const LIMBS = ['Pelvis', 'L_UpperArm', 'R_UpperArm', 'L_Forearm', 'R_Forearm', 'L_Hand', 'R_Hand', 'L_Thigh', 'R_Thigh', 'L_Calf', 'R_Calf', 'L_Foot', 'R_Foot'];
 export const outfitOf = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];
@@ -116,6 +119,7 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
     });
     const bones = {};
     for (const n of BONES) bones[n] = body.getObjectByName('Bip01_' + n) ?? null;
+    for (const s of ['L', 'R']) for (const f of FINGERS) for (const [n] of CURL) bones[`${s}_Finger${f}${n}`] = body.getObjectByName(`Bip01_${s}_Finger${f}${n}`) ?? null;
     bones.root = body.getObjectByName('Bip01');
     hideBones(body);
     // rest: the idle clip's first frame
@@ -169,6 +173,54 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
   const rotQ = (R, out) => { m3.set(R[0], R[1], R[2], 0, R[3], R[4], R[5], 0, R[6], R[7], R[8], 0, 0, 0, 0, 1); return out.setFromRotationMatrix(m3); };
   const qa = new T.Quaternion(), qb = new T.Quaternion(), qc = new T.Quaternion();
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+
+  const turnBone = (bone, axis, angle) => {
+    q.setFromAxisAngle(axis, angle); bone.parent.getWorldQuaternion(pq); bone.getWorldQuaternion(q2);
+    bone.quaternion.copy(pq.invert().multiply(q2.premultiply(q)));
+    bone.updateMatrixWorld(true);
+  };
+  const gh = new T.Vector3(), gk = new T.Vector3(), g1 = new T.Vector3(), g4 = new T.Vector3(), along = new T.Vector3(), across = new T.Vector3(), palmward = new T.Vector3(), wanted = new T.Vector3();
+  // The hand's own frame: along the fingers, across from the little finger to the index finger, and out of the palm.
+  function handFrame(b, side, right) {
+    b.bones[side + '_Hand'].getWorldPosition(gh); b.bones[side + '_Finger1'].getWorldPosition(g1); b.bones[side + '_Finger4'].getWorldPosition(g4);
+    gk.addVectors(g1, g4).multiplyScalar(0.5);
+    along.subVectors(gk, gh).normalize(); across.subVectors(g1, g4); across.addScaledVector(along, -across.dot(along)).normalize();
+    palmward.crossVectors(across, along); if (!right) palmward.negate();
+  }
+  const cupAt = new T.Vector3(), cupUp = new T.Vector3();
+  function cupPlace(at, upward) {
+    const lean = Math.acos(Math.max(-1, Math.min(1, across.y)));
+    upward.copy(across); if (lean > GRIP_LEAN) upward.lerp(up, 1 - GRIP_LEAN / lean).normalize();
+    at.copy(gk).addScaledVector(palmward, CUP_OUT).addScaledVector(along, 0.012);
+  }
+  const sideOf = (b, joint) => ((joint === 'wrL') !== b.flip ? 'L' : 'R');
+  const hasHand = (b, side) => FINGERS.every((f) => CURL.every(([n]) => b.bones[`${side}_Finger${f}${n}`])) && b.bones[side + '_Hand'] && b.bones[side + '_Forearm'];
+  /** Close a hand around something upright: thumb side up, the fingers round it. */
+  function grip(b, joint) {
+    const side = sideOf(b, joint), right = joint === 'wrR';
+    if (!hasHand(b, side)) return;
+    handFrame(b, side, right);
+    wanted.copy(up).addScaledVector(along, -along.y);
+    if (wanted.length() > 0.25) {
+      wanted.normalize();
+      const turn = Math.max(-GRIP_TURN, Math.min(GRIP_TURN, Math.atan2(v1.crossVectors(across, wanted).dot(along), across.dot(wanted))));
+      v3.copy(along);
+      turnBone(b.bones[side + '_Forearm'], v3, turn * 0.5); // half in the forearm, as an arm does
+      turnBone(b.bones[side + '_Hand'], v3, turn * 0.5);
+      handFrame(b, side, right);
+    }
+    cupPlace(cupAt, cupUp);
+    v3.crossVectors(along, palmward).normalize();
+    // each finger closes as far as the cup lets it
+    for (const f of FINGERS) {
+      const joints = CURL.map(([n]) => b.bones[`${side}_Finger${f}${n}`]), tip = joints[2];
+      for (const part of [0.25, 0.15, 0.15, 0.15, 0.15, 0.15]) {
+        for (const [i, [, a]] of CURL.entries()) turnBone(joints[i], v3, a * part);
+        tip.getWorldPosition(v1).sub(cupAt); v1.addScaledVector(cupUp, -v1.dot(cupUp));
+        if (v1.length() < CUP_R + 0.006) break;
+      }
+    }
+  }
 
   function pose(b, e, j) {
     const { anchor, bones } = b, s = e.m.d.H / b.height;
@@ -228,6 +280,7 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
         b.feet.update(false);
       } else anchor.position.y += (want - have) * s;
     }
+    if (e.m.holds) grip(b, e.m.holds);
     anchor.visible = true;
     return b.feet ? b.stance.position.y * s : 0;
   }
@@ -271,6 +324,26 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
       b.lift = pose(b, e, j);
       b.sunk = b.anchor.position.y - e.wy;
       return b.lift;
+    },
+    /** The palm ('wrL' or 'wrR') of somebody drawn as a real body in this frame, in the parent's frame: [x, y, z] or null. */
+    palm(member, joint) {
+      const b = pool.find((p) => p.used && p.member === member);
+      if (!b) return null;
+      const side = sideOf(b, joint), hand = b.bones[side + '_Hand'], elbow = b.bones[side + '_Forearm'];
+      if (!hand || !elbow) return null;
+      hand.getWorldPosition(v1); elbow.getWorldPosition(v2);
+      v2.sub(v1).normalize(); v1.addScaledVector(v2, -0.08);
+      parent.worldToLocal(v1);
+      return [v1.x, v1.y, v1.z];
+    },
+    /** The place of a cup in a hand that `holds` one: its middle and which way is up for it, in the parent's frame; null if this body has none. */
+    held(member, joint, at, upward) {
+      const b = pool.find((p) => p.used && p.member === member);
+      if (!b || member.holds !== joint || !hasHand(b, sideOf(b, joint))) return false;
+      handFrame(b, sideOf(b, joint), joint === 'wrR');
+      cupPlace(at, upward);
+      parent.worldToLocal(at);
+      return true;
     },
     headphones(member, out) {
       const b = pool.find(p => p.used && p.member === member);

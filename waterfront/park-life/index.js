@@ -28,6 +28,8 @@ import { AHEAD_M, CLOSE_M, createNearBodies, lookLike } from './near-bodies.js';
 import { createPanhandle } from '../panhandle/index.js';
 
 export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, NEAR_FAR_M = 60, SMALL_PROP_M = 240, ACT_NEAR_MAX = 5;
+/** Things a hand closes around. */
+const HELD_UPRIGHT = new Set(['cup', 'cone', 'bottle']);
 const SMALL_PROPS = new Set(['cup', 'phone', 'sandwich', 'bottle', 'bowl', 'plate', 'watermelon', 'cone', 'ball', 'tennis', 'camera', 'headphones', 'headset']);
 /** The park ground images and the Panhandle lawn are drawn 7.5 to 9.5 cm over the terrain. */
 const LIFT = 0.085;
@@ -200,6 +202,8 @@ export function createParkLife(scene, ground) {
         drawList.push({ g, m, st, pose, wx, wy, wz, wh, gy, i, body, dist: Math.hypot(wx - eye.x, wz - eye.z, wy - eye.y) });
       });
       g.frameProps = fr.props;
+      for (const m of g.members) m.holds = null;
+      if (!low) for (const p of fr.props ?? []) if (p.attach && HELD_UPRIGHT.has(p.type)) g.members[p.attach.m].holds = p.attach.joint;
     }
     // the nearest adults are skinned bodies; those farther on have their files fetched before the player is there
     if (!low) near.ahead(drawList.filter((e) => e.m.kind === 'adult' && e.dist < AHEAD_M).sort((a, b) => a.dist - b.dist));
@@ -255,13 +259,15 @@ export function createParkLife(scene, ground) {
   }
 
   const tmpM = new T.Matrix4(), tmpQ = new T.Quaternion(), tmpE = new T.Euler(0, 0, 0, 'YXZ'), tmpS = new T.Vector3(1, 1, 1), tmpP = new T.Vector3();
-  const basis = new T.Matrix4();
+  const basis = new T.Matrix4(), tmpUp = new T.Vector3(), UP = new T.Vector3(0, 1, 0);
   function jointWorld(m, joints, name) {
     const rec = joints.get(m);
     if (!rec) return null;
     const { j, e } = rec, c = Math.cos(e.wh), s = Math.sin(e.wh);
     let v = j[name];
     if (name === 'wrR' || name === 'wrL') {
+      const palm = rec.near ? near.palm(m, name) : null; // (a real body's arms are a little longer or shorter than the figure's)
+      if (palm) return palm;
       const el = j[name === 'wrR' ? 'elR' : 'elL'];
       v = [v[0] + (v[0] - el[0]) * 0.3, v[1] + (v[1] - el[1]) * 0.3, v[2] + (v[2] - el[2]) * 0.3];
     }
@@ -274,6 +280,12 @@ export function createParkLife(scene, ground) {
     if (p.type === 'headphones' && rec.near) {
       const height = near.headphones(m, basis);
       if (height != null) return props.headphones(basis, height, p.color);
+    }
+    if (rec.near && HELD_UPRIGHT.has(p.type) && near.held(m, p.attach.joint, tmpP, tmpUp)) {
+      if (p.type === 'cone') tmpP.addScaledVector(tmpUp, 0.05);
+      tmpM.compose(tmpP, tmpQ.setFromUnitVectors(UP, tmpUp), tmpS);
+      props.addMatrix(p.type, tmpM, p.color ?? 0);
+      return;
     }
     const at = jointWorld(m, joints, p.attach.joint), o = p.attach.offset ?? [0, 0, 0];
     if (p.attach.joint === 'head') {
