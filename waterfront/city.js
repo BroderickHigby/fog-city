@@ -1,3 +1,4 @@
+import { lombardRibbonDrop } from './lombard/site.mjs';
 import { createBatteryRestaurant } from './embarcadero/battery-restaurant.js';
 import {createPierNineteenGate} from './embarcadero/pier-nineteen-gate.js';
 import {archCut,archRelief} from './embarcadero/pier-nineteen-gate-site.mjs';
@@ -10,6 +11,7 @@ import {pier17Cut,pier17Relief} from './embarcadero/pier-seventeen-site.mjs';
 import { lincolnRoadGrade } from './city-surfaces/lincoln.mjs';
 import { crossingRibbonDrop } from './soma-streets/crossing.mjs';
 import { gradeTelegraphTile } from './city-surfaces/telegraph.mjs';
+import { gradeBenchTile } from './city-surfaces/road-bench.mjs';
 import { prepareTelegraphMesh } from './city-surfaces/telegraph-render.js';
 import { potreroRoadGrade } from './city-surfaces/potrero.mjs';
 import { openWharfWater } from './marine-drive/wharf-water.js';
@@ -281,7 +283,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     routeHeight: typeof groundHeight === 'function' ? (x,z)=>palaceBasinGrade(x,z,groundHeight(x,z)) : null,
     // (the race course grade last: its samples are drawn where the car drives, however far they moved)
     authoredHeight: (x, z, h) => courseGradeAt(x, z, palaceBasinGrade(x,z,lincolnRoadGrade(x,z,potreroRoadGrade(x,z,streetTerrainGrade(x, z, northWaterfrontGrade(x, z, h)))))),
-    transform: collider => gradeTelegraphTile(replaceRecords(collider)),
+    transform: collider => gradeBenchTile(gradeTelegraphTile(replaceRecords(collider))),
   });
   const shared = materials.shared;
   // Roofs, wall palette, far windows, dark streets and trees as seen from the air (city-air/).
@@ -340,7 +342,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     correctSomaTile(id,gltf.scene,terrain.map);
     correctBryantTile(id,gltf.scene,terrain.map.get(id)?.ground);
     correctMarineDriveGltf(id,gltf.scene,terrain.map.get(id)?.ground);
-    prepareTelegraphMesh(gltf.scene, terrain.map.get(id)?.ground);
+    prepareTelegraphMesh(gltf.scene, terrain.map.get(id)?.ground, (x, z) => terrain.map.get(terrain.idAt(x, z))?.ground);
     return gltf;
   };
   const conformed = { tiles: 0, vertices: 0 };
@@ -360,7 +362,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       moved += yield* conformSteps(o.geometry, o.matrixWorld, (x, z, y) => {
         const delta = terrain.deltaAt(x, z);
         const drop = groundRoad ? crossingRibbonDrop(x, z, y + delta, terrain.height) : 0;
-        return delta + drop + (pavement ? deckLift(x, z, terrain.height) : 0);
+        return delta + drop + (groundRoad ? lombardRibbonDrop(x, z) : 0) + (pavement ? deckLift(x, z, terrain.height) : 0);
       });
       if (group.name === 'tile:t0_1' && o.material === shared.ground) openCoffeeFloor(o.geometry,o.matrixWorld);
       yield;
