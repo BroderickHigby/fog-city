@@ -25,8 +25,6 @@ import { createPage } from './page.js';
 const BUZZ_EVENTS = Object.freeze(['fare', 'happening', 'regular', 'challenge', 'lost', 'viewer']);
 /** Free roam this long (ms, wall clock) before the first note of a session; this long between two of ours. */
 const SETTLE_MS = 12_000, GAP_MS = 45_000;
-/** Free roam this long (ms) in a session before the one note that says what the page is; checked this often (ms). */
-const TEACH_AFTER_MS = 75_000, TEACH_EVERY_MS = 10_000;
 /** The heavier checks (the day's end, the notes) run this often (ms), however fast the frames come. */
 const CHECK_MS = 500;
 const nowMs = () => globalThis.performance?.now?.() ?? Date.now();
@@ -49,7 +47,7 @@ export function attachAngel(ctx) {
   let offset = 0;
   const today = () => gameDay(Date.now()) + offset;
   let endsAt = Infinity, ready = false, turning = false;
-  const told = { stakes: 0, exits: 0, folds: 0, notes: 0, buzz: 0, taught: false };
+  const told = { stakes: 0, exits: 0, folds: 0, notes: 0, buzz: 0 };
 
   // One change at a time from this tab (the portfolio also takes the lock across tabs).
   let chain = Promise.resolve();
@@ -114,7 +112,7 @@ export function attachAngel(ctx) {
   }, BUZZ_EVENTS);
 
   // ---------------------------------------------------------------- the notes
-  let checked = -Infinity, freeSince = null, lastNote = -Infinity, noting = false, teachAt = 0;
+  let checked = -Infinity, freeSince = null, lastNote = -Infinity, noting = false;
   function headlineNote(ms) {
     noting = true;
     lastNote = ms;
@@ -122,20 +120,6 @@ export function attachAngel(ctx) {
       if (!n) return;
       told.notes++; lastNote = nowMs();
       ctx.notes?.note?.({ kind: 'angel', label: 'Portfolio', key: 'angel', priority: 0, title: n.title, line: n.line, tone: n.tone, glyph: n.glyph, ms: 4200 });
-    }, () => {}).finally(() => { noting = false; });
-  }
-  function teachNote(ms) {
-    teachAt = ms + TEACH_EVERY_MS;
-    const rec = portfolio.view();
-    if (rec.taught || rec.stakes.length || rec.totals.stakes || !rec.deals.length) return;
-    const cheapest = Math.min(...rec.deals.map((d) => d.price));
-    if (portfolio.available() < cheapest || !(ctx.notes?.mayIntroduce?.() ?? true)) return;
-    noting = true;
-    portfolio.teach().then((ok) => {
-      if (!ok) return;
-      told.taught = true; lastNote = nowMs();
-      ctx.notes?.note?.({ kind: 'angel', label: 'Portfolio', key: 'angel', priority: 1, glyph: '$', tone: 'mint', ms: 5200, intro: true,
-        title: 'Startups are raising', line: 'Back one from ' + money(cheapest) + ': ' + (touch() ? 'tap the star' : 'press I') + ', then Portfolio.' });
     }, () => {}).finally(() => { noting = false; });
   }
 
@@ -155,7 +139,6 @@ export function attachAngel(ctx) {
     if (!free || noting || turning || ms - freeSince < SETTLE_MS || ms - lastNote < GAP_MS) return;
     const rec = portfolio.view();
     if (rec.day !== null && rec.news.some((x) => x.day === rec.day) && (rec.noted.day !== rec.day || rec.noted.n < 2)) headlineNote(ms);
-    else if (!rec.taught && ms >= teachAt && ms - freeSince >= TEACH_AFTER_MS) teachNote(ms);
   }
 
   // ---------------------------------------------------------------- what the game and the tests read
@@ -167,7 +150,7 @@ export function attachAngel(ctx) {
       stakes: rec.stakes.map((s) => ({ id: s.id, name: s.name, round: s.round, district: s.district, price: s.price, state: s.state, age: s.age, len: s.len, told: s.told, buzz: s.buzz })),
       past: rec.past.map((p) => ({ id: p.id, name: p.name, round: p.round, price: p.price, fate: p.fate, cents: p.cents, paid: p.paid, day: p.day })),
       pending: rec.pending.map((p) => ({ id: p.id, kind: p.kind, cents: p.cents })),
-      totals: { ...rec.totals }, news: rec.news.length, noted: { ...rec.noted }, taught: rec.taught, told: { ...told }, page: page.info(),
+      totals: { ...rec.totals }, news: rec.news.length, noted: { ...rec.noted }, told: { ...told }, page: page.info(),
     };
   }
 

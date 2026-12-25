@@ -1,0 +1,141 @@
+import { expect, test, type Page } from "@playwright/test";
+import { fullDriveScreen, misplaced, PHONE_SCREENS, phoneHolder, type PhoneScreen } from "./phone-screens.ts";
+
+// What a mission shows (waterfront/missions/hud.js): the start card, the goal box, the arrow, the result. (Owner, 2026-12-24:
+// "it needs to be easy to understand how it works"; "way too much text ... especially for a mobile game".) The shipping page, its styles
+// and the real mission screen, with every button of the drive on it; only the 3D game is left out, so it is quick.
+const standIn = `
+  import { createHud } from '/waterfront/missions/hud.js';
+  import { MISSIONS } from '/waterfront/missions/table.mjs';
+  const $ = (id) => document.getElementById(id);
+  $('intro').style.display = 'none';
+  $('hud').hidden = false;
+  document.body.classList.add('playing', 'city-ready');
+  const pressed = [], hud = createHud({ act: Object.fromEntries(['stop', 'retry', 'next', 'close', 'take'].map((k) => [k, () => pressed.push(k)])) });
+  const frame = () => { hud.frame({ x: 0, z: 0 }, 0); requestAnimationFrame(frame); };
+  requestAnimationFrame(frame);
+  window.__screen = { hud, rows: MISSIONS, pressed };
+`;
+const COMPUTERS = [[1280, 720, 0, 0, 0, 0], [1000, 620, 0, 0, 0, 0]] as unknown as readonly PhoneScreen[], MINE = ["getaway", "robotaxi", "bomb"];
+/** What a thumb needs. (On a phone held upright the start card stands over the small map, for the three seconds that it is up.) */
+const THUMBS = "#hud nav button, #touch button, #touch .thumbstick, #meter";
+
+async function open(page: Page) {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  await page.route("**/waterfront/main.js*", (route) => route.fulfill({ contentType: "text/javascript", body: standIn }));
+  await page.goto("/waterfront/");
+  await page.waitForFunction(() => Boolean((window as any).__screen), null, { timeout: 60_000 });
+  await fullDriveScreen(page);
+  return errors;
+}
+/** The start card, then the drive with everything that a mission can show at once, then the result. Each stands still before it is looked at. */
+const show = (page: Page, id: string, what: "card" | "drive" | "hot" | "won" | "lost") => page.evaluate(async ({ id, what }) => {
+  const { hud, rows } = (window as any).__screen, row = rows.find((r: any) => r.id === id);
+  hud.clear(); hud.card(row); hud.goal(row.goal, false);
+  if (what !== "card") {
+    hud.go(row.go); hud.live(id === "getaway" ? "3 left" : "1:48"); hud.target({ x: 400, z: -900 });
+    hud.signs(id === "getaway" ? ["on", "blind", "next", "out"] : []); hud.bar(0.6, what === "hot");
+  }
+  if (what === "won") hud.result(row, { won: true, title: "You lost them all!", stars: 2, cents: row.pay * 100, lines: ["Four cars, one minute and a half"] }, { next: rows.find((r: any) => r.id !== id), best: true });
+  if (what === "lost") hud.result(row, { won: false, title: "Frosting everywhere!", stars: 0, cents: 4500, lines: ["3 of 4 cars"] }, { next: rows.find((r: any) => r.id !== id) });
+  for (const a of document.getAnimations()) a.finish();
+  for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done));
+}, { id, what });
+/** The words and buttons that stick out of the box they are in, and buttons that are too small for a thumb. */
+const faults = (page: Page, boxes: string) => page.evaluate((boxes) => {
+  const wrong: string[] = [];
+  for (const box of document.querySelectorAll<HTMLElement>(boxes)) {
+    if (!box.checkVisibility()) continue;
+    const b = box.getBoundingClientRect();
+    for (const n of box.querySelectorAll<HTMLElement>("*")) {
+      if (!n.checkVisibility() || n.closest("svg")) continue;
+      // (a button's place for the thumb may be a little larger than the box that it is in)
+      const r = n.getBoundingClientRect(), over = n.tagName === "BUTTON" ? 6 : 1;
+      if (r.width && (r.left < b.left - over || r.right > b.right + over || r.top < b.top - over || r.bottom > b.bottom + over)) wrong.push(`"${n.textContent?.slice(0, 30)}" sticks out of ${box.id || box.className}`);
+      if (n.tagName === "BUTTON" && (r.width < 44 || r.height < 44)) wrong.push(`the button "${n.textContent}" is ${Math.round(r.width)} by ${Math.round(r.height)}`);
+    }
+  }
+  return wrong;
+}, boxes);
+
+async function look(page: Page, screens: readonly PhoneScreen[], hold: (s: PhoneScreen) => Promise<void>) {
+  for (const screen of screens) {
+    await hold(screen);
+    for (const id of MINE) {
+      const at = `${id} at ${screen[0]} × ${screen[1]}`;
+      await show(page, id, "card");
+      expect(await misplaced(page, screen, "#mission-card", THUMBS), at).toEqual([]);
+      expect(await faults(page, "#mission-card"), at).toEqual([]);
+      await show(page, id, "drive");
+      expect(await misplaced(page, screen, "#mission-hud .box, #mission-hud .arrow"), at).toEqual([]);
+      expect(await faults(page, "#mission-hud .box"), at).toEqual([]);
+      for (const end of ["won", "lost"] as const) {
+        await show(page, id, end);
+        expect(await misplaced(page, screen, "#mission-result", "#none"), `${at}, ${end}`).toEqual([]);
+        expect(await faults(page, "#mission-result"), `${at}, ${end}`).toEqual([]);
+      }
+    }
+  }
+}
+
+test("a mission's cards on a computer: nothing cut off, nothing on a button, eight words at most", async ({ page }) => {
+  const errors = await open(page);
+  const goals = await page.evaluate((mine) => (window as any).__screen.rows.filter((r: any) => mine.includes(r.id)).map((r: any) => r.goal), MINE);
+  expect(goals).toHaveLength(3);
+  for (const goal of goals) expect(goal.split(/\s+/).length, goal).toBeLessThanOrEqual(8);
+  const hold = (s: PhoneScreen) => page.setViewportSize({ width: s[0], height: s[1] });
+  await look(page, COMPUTERS, hold);
+  // The result stands beside the car, which is drawn in the middle: it shows what became of it (a cake, or frosting all over).
+  for (const screen of COMPUTERS) {
+    await hold(screen);
+    for (const end of ["won", "lost"] as const) {
+      await show(page, "bomb", end);
+      expect((await page.locator("#mission-result").boundingBox())!.x, `${end} at ${screen[0]}`).toBeGreaterThan(screen[0] * 0.6);
+    }
+  }
+  expect(errors).toEqual([]);
+});
+
+test.describe("phones", () => {
+  test.use({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
+  test("a mission's cards on seven phones: in the safe part of the screen, nothing cut off, on none of the controls", async ({ page }) => {
+    const errors = await open(page);
+    await look(page, PHONE_SCREENS, await phoneHolder(page));
+    expect(errors).toEqual([]);
+  });
+});
+
+test("Bomb on board: too slow turns the speed red and it is the largest number, and a retry of the last part says its own speed", async ({ page }) => {
+  await open(page);
+  const speed = () => page.evaluate(() => { const m = document.getElementById("meter")!, n = document.getElementById("speed")!; return { tall: n.getBoundingClientRect().height, back: getComputedStyle(m).backgroundColor, bar: getComputedStyle(document.querySelector("#mission-hud .bar i")!).backgroundColor }; });
+  const plain = await speed();
+  await show(page, "bomb", "drive");
+  const fast = await speed();
+  expect(fast.tall).toBeGreaterThan(plain.tall * 1.3);
+  expect(fast.back).toBe(plain.back);
+  await show(page, "bomb", "hot");
+  const slow = await speed();
+  expect(slow.back).toBe("rgb(216, 41, 26)");
+  expect(slow.bar).toBe("rgb(255, 74, 56)");
+  // The end of the mission gives the speedometer back.
+  await page.evaluate(() => (window as any).__screen.hud.clear());
+  expect(await speed()).toMatchObject({ tall: plain.tall, back: plain.back });
+
+  await show(page, "bomb", "card");
+  await expect(page.locator("#mission-card b")).toHaveText("Stay above 50!");
+  await page.evaluate(() => (window as any).__screen.hud.goal("Stay above 70!", false));
+  await expect(page.locator("#mission-card b")).toHaveText("Stay above 70!");
+});
+
+test("the buttons of a mission do what they say", async ({ page }) => {
+  await open(page);
+  await show(page, "getaway", "drive");
+  await page.getByRole("button", { name: "Stop the mission" }).click();
+  await show(page, "getaway", "lost");
+  await page.getByRole("button", { name: "Retry" }).click();
+  await show(page, "getaway", "won");
+  await page.getByRole("button", { name: /^Next: / }).click();
+  await page.getByRole("button", { name: "Drive on" }).click();
+  expect(await page.evaluate(() => (window as any).__screen.pressed)).toEqual(["stop", "retry", "next", "close"]);
+});

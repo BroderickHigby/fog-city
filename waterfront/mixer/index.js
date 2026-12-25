@@ -4,7 +4,7 @@
 // An investor mixer stands on the Great Meadow at Fort Mason in the evening fog: a bar tent, a coffee cart, a photo
 // wall, hedges, high-top tables (props.js) and a dozen guests in fleece vests who would love to pick your brain
 // (guests.mjs, drawn by crowd.js). The player parks on Laguna St (or anywhere within 160 m), walks in to the bar and
-// starts a run there (Z, the card's Start, or the gamepad's D-pad up). A call starts in a minute or two (rules.mjs
+// starts a run there (the card's Start, the key Y (Z does it too), or the controller's A). A call starts in a minute or two (rules.mjs
 // clockFor: the walk to the cab at the game's walking pace and some 35 s to spare): get back into the cab before it
 // does without being cornered. Guests see 60 degrees ahead, as far as the
 // weather lets them (fog 6 m, dusk and night 9 m, clear 14 m), half as far while they talk; tall props hide the player.
@@ -23,11 +23,12 @@
 //
 // Nothing runs while the player is far: the views load when the camera first comes within LOAD_M; the guests appear
 // when the player is on foot within SPAWN_M of the bar and go when they are DROP_M away with no run on.
-// A run ends without pay when the player walks off (past their cab), gets into another car, or a race, a Playground
-// run or card, the menu, photo mode or a fare shift's result card starts. An end pays its line ('mixer:<serial>') and
-// emits the 'mixer' event { id, title, escaped, cornered, seconds, cents, xp } and spotted, unseen, clean, how, clock,
-// weather, first: career/ gives the XP from it.
+// A run ends without a word when the player lets it go (the × on the card, the key X, the controller's X held down), walks off (past
+// their cab), gets into another car, or a race, a Playground run or card, the menu, photo mode or a fare shift's result
+// card starts. Any other end pays its line ('mixer:<serial>') and emits the 'mixer' event { id, title, escaped, cornered,
+// seconds, cents, xp } and spotted, unseen, clean, how, clock, weather, first: career/ gives the XP from it.
 import { money } from '../loops/ui.js';
+import { holdToStop } from '../loops/hold-stop.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { BAR, PARK, PROPS, TENT } from './place.mjs';
 import { CAB_MAX_M, STEP_TICKS, TICKS_PER_S, clockText } from './rules.mjs';
@@ -38,9 +39,6 @@ import { createLayer } from './layer.js';
 import { createPage } from './page.js';
 import { beamGeometry, createBeam, updateBeam } from '../light-beam.js';
 
-/** The key that starts a run at the bar, and the gamepad button (the D-pad's up). */
-export const KEY = 'Z';
-export const PAD_BUTTON = 12;
 /** Within this of the bar (m), on foot, a run can start. */
 export const START_M = 3.5;
 /** The guests appear when the player is on foot this near the bar (m), and go when they are DROP_M away with no run on. */
@@ -170,25 +168,29 @@ export function attachMixer(ctx) {
   /** The run's end (the sim's or the player's): judged once, paid, told. */
   function judge(r) {
     if (!r) return;
+    // (one that the player let go is over without a word)
+    const told = r.how !== 'left';
     last = { ...r, weather: meta?.weather ?? party?.weather ?? null };
-    overUntil = t + OVER_S;
+    overUntil = told ? t + OVER_S : 0;
     if (!record.judged(r)) return;
     record.flush();
     book();
-    if (r.how !== 'left') {
-      try {
-        ctx.emit?.('mixer', { id: r.id, title: r.title, escaped: r.escaped, cornered: r.cornered, seconds: r.seconds, cents: r.cents, xp: r.xp,
-          spotted: r.spotted, unseen: r.unseen, clean: r.clean, how: r.how, clock: r.clock, weather: last.weather, first: Boolean(meta?.first) });
-      } catch (error) { console.warn('[mixer] event', error); }
-    }
+    if (!told) return;
+    try {
+      ctx.emit?.('mixer', { id: r.id, title: r.title, escaped: r.escaped, cornered: r.cornered, seconds: r.seconds, cents: r.cents, xp: r.xp,
+        spotted: r.spotted, unseen: r.unseen, clean: r.clean, how: r.how, clock: r.clock, weather: last.weather, first: Boolean(meta?.first) });
+    } catch (error) { console.warn('[mixer] event', error); }
     layer.touch();
     // (the card says it for a few seconds; a note does only while the card is not on the screen)
     if (!ctx.hud?.shows?.(card.node, 'over')) note({ key: 'mixer-end', title: (r.escaped ? 'You got out' : r.how === 'late' ? 'The call started' : endWords(r)) + (r.cents > 0 ? ' \u00b7 +' + money(r.cents) : ''), priority: r.escaped ? 1 : 0, ms: 5000, tone: r.escaped ? 'mint' : 'coral' });
   }
   function finish(how) {
-    if (party?.phase !== 'run') return;
+    if (party?.phase !== 'run') return false;
     judge(endRun(party, how));
+    return true;
   }
+  /** The player lets go of the run: the ×, the key X, the controller's X held down. */
+  const leave = () => finish('left');
 
   /** (what happens in a run shows on the card and in the crowd; only its end is told) */
   function onEvent(e) {
@@ -202,15 +204,21 @@ export function attachMixer(ctx) {
     return Boolean(begin(g));
   }
 
-  // ---------------------------------------------------------------- keys: Z starts; while cornered the walking keys wait
+  // ---------------------------------------------------------------- keys: Y starts, X ends; while cornered the walking keys wait
   let holding = false;
   const heldKeys = new Set();
   const typing = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '') || Boolean(e.target?.isContentEditable);
   function onKey(e) {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || typing(e)) return;
-    if (String(e.key).toLowerCase() !== KEY.toLowerCase()) return;
-    if (act()) e.preventDefault();
+    const key = String(e.key).toLowerCase();
+    if (key === 'y' || key === 'z' ? take() : key === 'x' && !has('gun-out') && letGo()) e.preventDefault();
   }
+  /** One press takes the offer that the player sees, and one lets go of the run. */
+  const take = () => ctx.hud?.onScreen?.(card.node) !== false && act();
+  const letGo = () => !ctx.state?.().hold && Boolean(leave());
+  /** The controller (loops/index.js): X takes the offer, and held down it lets go of the run (loops/hold.mjs). */
+  const inRun = () => party?.phase === 'run' && !ctx.state?.().hold;
+  const padCard = ({ x = false } = {}) => x && (take() || (inRun() && holdToStop(letGo, inRun)));
   /** (capture phase, before the game sees a key) Keeps count of the walking keys held; takes only those, only while cornered. */
   function onWalkKey(e) {
     const k = String(e.key ?? '').toLowerCase();
@@ -230,24 +238,11 @@ export function attachMixer(ctx) {
   globalThis.addEventListener?.('keydown', onKey);
   globalThis.addEventListener?.('keydown', onWalkKey, true);
   globalThis.addEventListener?.('keyup', onWalkKey, true);
-  // (a gamepad is asked for only while one is plugged in, and only at the bar)
-  let pads = false, padWas = false;
-  globalThis.addEventListener?.('gamepadconnected', () => { pads = true; });
-  try { pads = [...(globalThis.navigator?.getGamepads?.() ?? [])].some((p) => p?.connected); } catch { pads = false; }
-  function padPressed() {
-    if (!pads) return false;
-    let p = null;
-    try { for (const x of globalThis.navigator?.getGamepads?.() ?? []) if (x?.connected) { p = x; break; } } catch { p = null; }
-    if (!p) { pads = false; padWas = false; return false; }
-    const down = Boolean(p.buttons?.[PAD_BUTTON]?.pressed), edge = down && !padWas;
-    padWas = down;
-    return edge;
-  }
 
   // ---------------------------------------------------------------- the card, the page, the map
-  const card = createCard({ act });
+  const card = createCard({ act, leave });
   ctx.hud?.slot?.('left', card.node, { order: 21 });
-  const page = createPage({ record, touch, key: KEY, go: waypoint });
+  const page = createPage({ record, go: waypoint });
   const layer = createLayer({ done: () => record.totals().escapes > 0, best: () => record.totals().best, touch });
   let layerAdded = false, nextTry = 0;
 
@@ -256,7 +251,7 @@ export function attachMixer(ctx) {
   globalThis.addEventListener?.('pagehide', leaving);
   globalThis.document?.addEventListener?.('visibilitychange', () => { if (globalThis.document.hidden) leaving(); });
 
-  const cardView = { state: 'offer', touch: false, key: KEY, left: 0, status: 'unseen', cornersLeft: 3, pitch: null, line: '', cents: 0, paid: false };
+  const cardView = { state: 'offer', touch: false, left: 0, status: 'unseen', cornersLeft: 3, pitch: null, line: '', cents: 0, paid: false };
   const pitchView = { line: '', share: 0 };
   const perf = { step: 0, steps: 0 };
 
@@ -284,7 +279,7 @@ export function attachMixer(ctx) {
     const rider = st.fare === 'drop';
 
     // the first time near: what is on here
-    if (!record.told('near') && dBar < NOTE_M && !st.hold && !st.calm && !stops && !rider) {
+    if (!record.told('near') && dBar < NOTE_M && !st.hold && !st.calm && !st.rest && !stops && !rider) {
       record.tell('near');
       note({ key: 'mixer-near', title: 'Investor party: walk in', priority: 0, ms: 5000 });
     }
@@ -343,7 +338,6 @@ export function attachMixer(ctx) {
     atBar = Boolean(w && party && party.phase !== 'run' && Math.hypot(w.x - BAR.x, w.z - BAR.z) <= START_M && !st.hold && !stops);
     const dCab = g.car ? Math.hypot(g.car.x - BAR.x, g.car.z - BAR.z) : Infinity;
     offer = atBar && !rider && t >= overUntil ? (dCab <= CAB_MAX_M && !g.riding ? 'offer' : 'far') : null;
-    if (offer === 'offer' && padPressed()) act();
 
     // the card
     cardView.touch = touch();
@@ -369,9 +363,10 @@ export function attachMixer(ctx) {
   const round = (v, k = 100) => Math.round(v * k) / k;
   return {
     frame,
+    padCard,
     /** For tests and pictures: the party, the run, the card, the last end, the record, the views. */
     info: () => ({
-      key: KEY, pad: PAD_BUTTON, atBar, offer, holding, heldKeys: [...heldKeys],
+      atBar, offer, holding, heldKeys: [...heldKeys],
       phase: party?.phase ?? null, run: party ? runInfo(party) : null, last, totals: record.totals(), owed: record.owed(), card: card.info(),
       view: view ? { props: view.props.info(), crowd: view.crowd.info(), shown: guestsShown, lights: Object.entries(view.lights).filter(([, b]) => b.visible).map(([n]) => n) } : { loading: viewLoading, failed: viewFailed },
       layer: { added: layerAdded, ...layer.info() }, counts: { ...counts }, step: round(perf.step, 1000), ticksPerSecond: TICKS_PER_S,

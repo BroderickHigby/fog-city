@@ -11,7 +11,7 @@ import { createNavigator } from '../playground/waypoint.mjs';
 import { climate, createBreeze, districtAt } from './climate.mjs';
 import { weatherLift } from './thermal.mjs';
 import {
-  BUMP_FLASH_S, CEO_CALLS, EVENTS, FIRST_JOLT_S, FLASH_S, GRADES, JOLT_EVERY_S, JOLT_S, LATE_S, PAY, REACH_M, REPEAT, RUNS, RUN_IDS, XP, bumpLine, buyId, endRun, eventLine, eventOf, flashLine, gameDay, gradeOf, orderLine, overLine, payId, repeatShare, runSeconds,
+  BUMP_FLASH_S, CEO_CALLS, EVENTS, FIRST_JOLT_S, FLASH_S, GRADES, JOLT_EVERY_S, JOLT_S, LATE_S, PAY, REACH_M, REPEAT, RUNS, RUN_IDS, XP, bumpLine, buyId, endRun, eventLine, eventOf, flashLine, gameDay, gradeOf, orderLine, payId, repeatShare, runSeconds,
   sfDay, shownTemp, slicePrice, startRun, stepRun, timeLeft,
 } from './runs.mjs';
 
@@ -248,17 +248,17 @@ test('the same run again on the same game day pays 75 %, then 50 %; XP the same 
   assert.deepEqual([poor.cents, poor.xp], [1500, 60]);
 });
 
-test('a run not delivered pays nothing: ruined hot or cold, left in the cab, a race, a Playground run', () => {
+test('a run not delivered pays nothing: ruined hot or cold the card says so; one the player let go, or left for another game, ends without a word', () => {
   const sour = endRun(ran('dough', { seconds: 300, inBand: 0.5, t: 36 }), { why: 'ruined' });
   assert.deepEqual([sour.delivered, sour.grade, sour.cents, sour.xp], [false, null, 0, 0]);
   assert.match(sour.line, /sour/i);
   assert.match(endRun(ran('dough', { seconds: 300, inBand: 0.5, t: 14 }), { why: 'ruined' }).line, /asleep/);
   assert.match(endRun(ran('bricks', { seconds: 300, inBand: 0.5, t: 106 }), { why: 'ruined' }).line, /shutdown/i);
-  for (const why of ['left', 'race', 'run']) for (const id of RUN_IDS) {
+  for (const why of ['left', 'race', 'run', 'mission']) for (const id of RUN_IDS) {
     const r = endRun(ran(id, { seconds: 60, inBand: 1 }), { why });
     assert.equal(r.why, why);
     assert.equal(r.cents, 0);
-    assert.ok(r.line === overLine(id, why, r.temp) && short(r.line), r.line);
+    assert.deepEqual([r.line, r.detail], ['', '']);
   }
   assert.equal(endRun(ran('dough', { seconds: 60, inBand: 1 })).why, 'left', 'no reason given: left');
 });

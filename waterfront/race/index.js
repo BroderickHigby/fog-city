@@ -391,6 +391,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     spunNow = []; touchedRival = false; boostFired = null;
   }
   function gain(units, source) { car3 = { ...car3, boost: gainBoost(car3.boost, units, source) }; }
+  // The boost's own fire, speed lines and kick of the camera for a moment outside a race, with nothing in the meter
+  // (a mission pushes the car: main.js act.boost). flare: { t: s since it began, until: s }.
+  let flare = null;
+  const shownBoost = (b) => (flare && !tuneOn ? { ...b, t: flare.t, fresh: true } : b);
 
   function ensureView() {
     if (view || loading) return loading;
@@ -1001,7 +1005,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     pickupsView.update(dt, raceVisible && !trailerQuiet, (id) => pickups.ready[id] <= state.tick);
     waypoints.update(dt, { racing: !trailerQuiet && (state.phase === 'racing' || state.phase === 'countdown'), s: you.best, best: you.best, car: rendered,
       speed: rendered ? Math.hypot(rendered.speed ?? 0, rendered.lateral ?? 0) : 0 });
-    const b = meterNow(), driven = tuneOn || streetOn;
+    if (flare && (flare.t += dt) > flare.until) flare = null;
+    const b = shownBoost(meterNow()), driven = tuneOn || streetOn;
     const hit = lastHit && state.tick - lastHit.tick <= 2 ? lastHit : null;
     if (hit) lastHit = null;
     // (the player's paint keeps the mark of a hit until the car is put somewhere else)
@@ -1388,6 +1393,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (state.tick >= graceUntil) return obstacles;
       return obstacles.filter((c) => c.person || !c.body || c.body.breakSpeed !== undefined);
     },
+    /** Outside a race: the look of a boost (fire, speed lines, the camera's kick) for the next `s` seconds. */
+    flare(s) { flare = { t: flare?.t ?? 0, until: (flare?.t ?? 0) + s }; },
     /** M3: this tick's race tune for the car step (see drive). */
     drive,
     streetNos,

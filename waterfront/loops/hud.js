@@ -27,24 +27,29 @@
 // street card, under the waypoint's label (the Playground's) while that shows, and steps aside while Bay FM's caption
 // is opened (the notes wait: coveredByCaption());
 // on a phone held sideways the left column has only the strip in the top middle above the game's own lines (63 px
-// down), so it shows one thing at a time, 55 px high at most: a name that does not fit takes a second small line there.
+// down): a card is 55 px high at most, and a name that does not fit takes a second small line there.
 //
-// More cards join the left column, each only while it has something to say: a regular's ride (order 11) or a rider's
-// request (12, never both: a regular's rider asks nothing), the cable car at the grip (13), a lost item on its way back
-// (14), a live happening (15), a coin viewer in reach or in a look (16), a cold chain offer or run (17) or the
-// foggy mixer (21: its offer at the bar, then the run with the call clock). One of them shows at a time, beside the gig
-// line and the notes: the list is in front.mjs, and arrange() marks the others data-behind once a frame, after the
-// modules' own frames. On a phone held sideways a card the player's hands are on (the grip, a look, the mixer run,
-// a delivery that needs the throttle) holds the notes back (cardsHoldNotes()), so no note runs out unseen.
+// ONE THING AT A TIME (issue 489): of the left column's cards and the notes one shows, on a computer as on a phone. The
+// order is in front.mjs; arrange() marks the others data-behind once a frame, after the modules' own frames, and they come
+// back by themselves. A note goes before every card but one that the player's hands are on (the grip, a look, a delivery
+// that needs the throttle) or that says what has just happened: that one holds the notes back (notesCovered()), so no note
+// runs out unseen. Offers wait for the quiet minute after a game (state.rest), and notes and offers wait while somebody
+// talks in words on the screen (Dax's and Bay FM's caption, Dax's offer of a race). While the car rolls (state.rolling)
+// every card and every note has one line.
+//
+// More cards join the left column, each only while it has something to say: a mission's offer (order 6), a regular's ride
+// (11) or a rider's request (12, never both: a regular's rider asks nothing), the cable car at the grip (13), a lost item
+// on its way back (14), a live happening (15), a coin viewer in reach or in a look (16), a cold chain offer or run (17), a
+// challenge at its marker (18) or the foggy mixer (21: its offer at the bar, then the run with the call clock).
 //
 // Two more rules keep the columns off the game's own HUD:
 //   - a short desktop window (560 px high or less): the Playground button and the "Next" line sit under the
 //     left column, so a left child from order 20 on (the relic radar, the notes) moves to the right column;
-//   - the race caption (Dax's and Bay FM's lines, top middle) wins while it shows: on a narrow desktop window
-//     the left column hides, on a phone held sideways all but its first child (the gig line) hide, on a phone
-//     held upright the right column moves down under it. coveredByCaption() tells the notes to wait meanwhile.
+//   - the race caption (Dax's and Bay FM's lines, top middle) wins while it shows: on a narrow desktop window and on a
+//     phone held sideways, where it reaches over the left column, that column hides; on a phone held upright the right
+//     column moves down under it.
 import { addStyle, el } from './ui.js';
-import { NOTES, arrange, handsOn, leads } from './front.mjs';
+import { NOTES, arrange, goesOn, handsOn, leads } from './front.mjs';
 
 const CSS = `
 #loops-hud{position:fixed;inset:0;z-index:31;pointer-events:none;font:500 13px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;color:#f8f1df}
@@ -59,8 +64,10 @@ const CSS = `
 #loops-hud .loops-col #hud-notes{position:static;width:100%}
 #loops-chips{display:contents}
 #loops-chips[hidden]{display:none}
-/* (one card at a time: front.mjs) */
+/* (one thing at a time: front.mjs) */
 #loops-hud .loops-col>[data-behind]{display:none}
+/* (nobody reads a second line at the wheel: it is there once the car stands) */
+#loops-hud.rolling :is(#hud-notes span,.lp-more){display:none}
 /* (a guest who has the player on a touch screen stands where the thumbs' controls are: mixer/card.js) */
 body.mixer-held :is(#touch,#touch-interact){visibility:hidden}
 /* An offer from somewhere in the city (offer.mjs): its card is a button, and this says so. (--t is the card's tone.) */
@@ -85,7 +92,7 @@ body.mixer-held :is(#touch,#touch-interact){visibility:hidden}
   #loops-hud{--place:225px;--buttons:203px}body:has(#mp-open) #loops-hud{--buttons:287px}
   #loops-hud .loops-col[data-slot=left],#loops-hud.perf .loops-col[data-slot=left]{top:8px;left:calc(var(--pad-left,12px) + var(--place) + 8px);right:calc(var(--pad-right,12px) + var(--buttons) + 8px);width:auto;max-width:270px;margin-inline:auto;align-items:center}
   #loops-hud .loops-col[data-slot=right]{top:112px;right:max(16px,env(safe-area-inset-right));width:210px}
-  body:has(#race-caption:not([hidden])) #loops-hud .loops-col[data-slot=left]>:not(:first-child){visibility:hidden}
+  body:has(#race-caption:not([hidden])) #loops-hud .loops-col[data-slot=left]{visibility:hidden}
   body:has(#hud-messages>:is(#notice,#caption-toggle):not([hidden])) #loops-hud .loops-col[data-slot=right]{visibility:visible}
 }
 /* (a small one: the place name and the cash are no wider than the street card under them) */
@@ -99,19 +106,20 @@ body.mixer-held :is(#touch,#touch-interact){visibility:hidden}
 }
 /* The calm screen of a fare on a computer: the place name and the shift total are gone, the rider's words take their place. */
 @media (pointer:fine){#loops-hud.calm .loops-col[data-slot=left]{top:18px}}
+/* Dax's race offer stands at the top right, a finish note at the top: the cards there wait while one is up. */
+body:has(#race-card:not([hidden])) #loops-hud .loops-col[data-slot=right]{visibility:hidden}
+@media (pointer:coarse){body:has(#sticky-finish-note) #loops-hud .loops-col{visibility:hidden}}
 /* A narrow desktop window: the race caption (top middle, up to 520 px wide) reaches over the left column. */
 @media (pointer:fine) and (max-width:1150px){
   body:has(#race-caption:not([hidden])) #loops-hud .loops-col[data-slot=left]{visibility:hidden}
 }
 `;
-/** Where the race caption reaches over a column (see the rules above): the notes wait while it shows there. */
+/** Where the race caption reaches over the left column (see the rules above): what is said there is not seen. */
 const CAPTION_OVER = '(pointer:fine) and (max-width:1150px), (pointer:coarse) and (max-height:480px) and (orientation:landscape)';
-/** Where Bay FM's caption, opened by its button, reaches over the left column (a phone held upright): the notes wait. */
+/** Where Bay FM's caption, opened by its button, reaches over the left column (a phone held upright). */
 const BAYFM_OVER = '(pointer:coarse) and (max-width:460px) and (orientation:portrait)';
 /** A short desktop window: the left column's lower children move to the right column. */
 const SHORT = '(pointer:fine) and (max-height:560px)';
-/** A phone held sideways: one thing at a time in the strip. */
-const PHONE_SIDEWAYS = '(pointer:coarse) and (max-height:480px) and (orientation:landscape)';
 /** The first order (inclusive) of the left children that move right on a short window. */
 const SHORT_FROM = 20;
 
@@ -124,9 +132,9 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
   const meter = $('hud')?.querySelector('.shift-meter');
   if (meter) meter.append(chips); else layer.append(chips);
   const hosts = { ...cols, chips };
-  let hold = null, hidden = null, card = null, quiet = false, calm = false;
+  let hold = null, hidden = null, card = null, quiet = false, calm = false, rolling = false, rest = false;
   const media = (q) => { try { return globalThis.matchMedia?.(q) ?? null; } catch { return null; } };
-  const short = media(SHORT), over = media(CAPTION_OVER), bayOver = media(BAYFM_OVER), sideways = media(PHONE_SIDEWAYS);
+  const short = media(SHORT), over = media(CAPTION_OVER), bayOver = media(BAYFM_OVER);
   // (every node whose home is the left column: front.mjs fills up and behind)
   const placed = []; // { node, id, order, up, behind, marked, has(class) }
 
@@ -163,34 +171,34 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
     if (c !== card) { card = c; layer.classList.toggle('card', c); }
     const k = Boolean(state?.calm);
     if (k !== calm) { calm = k; layer.classList.toggle('calm', k); }
+    const r = Boolean(state?.rolling);
+    if (r !== rolling) { rolling = r; layer.classList.toggle('rolling', r); }
+    rest = Boolean(state?.rest);
   }
 
-  let caption = null, toggle = null;
-  /** The race caption, or Bay FM's opened caption, shows where it covers a column (the notes wait meanwhile). Cheap: no
-   *  layout is read. */
-  function coveredByCaption() {
-    if (over?.matches) {
-      if (!caption?.isConnected) caption = $('race-caption');
-      if (caption && !caption.hidden) return true;
-    }
-    if (bayOver?.matches) {
-      if (!toggle?.isConnected) toggle = $('caption-toggle');
-      return Boolean(toggle && !toggle.hidden && toggle.getAttribute('aria-expanded') === 'true');
-    }
-    return false;
+  // (the game's own words on the screen, each looked up once)
+  const parts = new Map();
+  function part(id) {
+    let node = parts.get(id);
+    if (!node?.isConnected) parts.set(id, (node = $(id)));
+    return node && !node.hidden ? node : null;
   }
+  /** Somebody talks to the player in words: Dax's and Bay FM's caption, Dax's offer of a race. Offers and notes wait. Cheap: no
+   *  layout is read. */
+  const talking = () => Boolean(part('race-caption') || part('race-card'));
+  /** The race caption, or Bay FM's opened caption, shows where it covers the left column. Cheap: no layout is read. */
+  const coveredByCaption = () => Boolean((over?.matches && part('race-caption')) || (bayOver?.matches && part('caption-toggle')?.getAttribute('aria-expanded') === 'true'));
 
   let front = null;
-  /** Once a frame, after the modules' own frames: one card shows (front.mjs). Cheap: no layout is read. */
+  /** Once a frame, after the modules' own frames: one thing shows (front.mjs). Cheap: no layout is read. */
   function arrangeCards() {
-    if (hidden) return;
-    const strip = Boolean(sideways?.matches);
+    if (hidden) { front = null; return; }
     let note = null;
     for (const t of placed) {
       t.up = !t.node.hidden && (!calm || t.node.dataset.calm === 'now');
-      if (strip && t.id === NOTES) note = t.node.querySelector('.note:not(.out)') ? 'up' : t.node.querySelector('.note') ? 'going' : null;
+      if (t.id === NOTES) note = t.node.querySelector('.note:not(.out)') ? 'up' : t.node.querySelector('.note') ? 'going' : null;
     }
-    front = arrange(placed, strip, note);
+    front = arrange(placed, note, rest, talking());
     for (const t of placed) if (t.behind !== t.marked) { t.marked = t.behind; t.node.toggleAttribute('data-behind', t.behind); }
   }
   /** Does this card show now, or would it with the class `cls` ('over': how it ended)? What a card says is not said again in
@@ -198,16 +206,16 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
    *  race, another card in front). Cheap: no layout is read. */
   function shows(node, cls = null) {
     if (hidden !== false || hold || card || (calm && node.dataset.calm !== 'now') || coveredByCaption()) return false;
-    return leads(placed, node.id, cls, Boolean(sideways?.matches));
+    return leads(placed, node.id, cls, rest, talking());
   }
-  /** Is this card on the screen now? (shows() asks who has the front; in the strip a note covers the front card for its few
-   *  seconds, and what the card says then is not read.) Cheap: no layout is read. */
+  /** Is this card on the screen now? (shows() asks who has the front; a note covers the front card for its few seconds, and
+   *  what the card says then is not read.) Cheap: no layout is read. */
   const onScreen = (node) => !node.hidden && shows(node) && !node.hasAttribute('data-behind');
-  /** A phone held sideways: a card the player's hands are on, or one that says what just happened, has the strip alone.
-   *  The notes wait meanwhile (a note there would run out unseen). Cheap: no layout is read. */
-  const cardsHoldNotes = () => Boolean(sideways?.matches && front && handsOn(front.id, front.has, true));
-  /** Is the note's place taken now, by a card that has the strip alone or by a caption? */
-  const notesCovered = () => cardsHoldNotes() || coveredByCaption();
+  /** Is the notes' place taken now: by a card that the player's hands are on, or that says what has just happened, or by somebody
+   *  who talks? A note there would run out unseen. Cheap: no layout is read. */
+  const notesCovered = () => Boolean(front && handsOn(front.id, front.has)) || talking() || coveredByCaption();
+  /** Is the card in front something the player took up (a delivery, a look, a slow zone), going on or just over? */
+  const playing = () => Boolean(front && goesOn(front.id, front.has));
 
-  return { slot, shows, onScreen, update, arrange: arrangeCards, coveredByCaption, cardsHoldNotes, notesCovered, layer, info: () => ({ hidden: layer.hidden, hold: Boolean(hold), card: Boolean(card), quiet, calm, front: front?.id ?? null, short: Boolean(short?.matches), left: cols.left.children.length, right: cols.right.children.length, chips: chips.children.length }) };
+  return { slot, shows, onScreen, update, arrange: arrangeCards, notesCovered, playing, layer, info: () => ({ hidden: layer.hidden, hold: Boolean(hold), card: Boolean(card), quiet, calm, rest, rolling, front: front?.id ?? null, short: Boolean(short?.matches), left: cols.left.children.length, right: cols.right.children.length, chips: chips.children.length }) };
 }

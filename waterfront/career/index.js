@@ -21,11 +21,11 @@ import { createPanel } from './panel.js';
 import { createCareerPages } from './page.js';
 import { askPages } from './pages.mjs';
 import { createPrizes, storedRelicIds } from './prizes.mjs';
-import { rankNote } from './rewards.mjs';
+import { rankText } from './rewards.mjs';
 import { SETS } from '../relics/relics.mjs';
 
 /** The events that are worth XP (every one on the bus but the career's own `rank`). */
-const EARNING = Object.freeze(['fare', 'race', 'challenge', 'postcard', 'daily', 'flow', 'street', 'district', 'relic', 'gig', 'request', 'happening', 'feat', 'regular', 'lost', 'grip', 'viewer', 'angel', 'coldchain', 'mixer']);
+const EARNING = Object.freeze(['fare', 'race', 'challenge', 'postcard', 'daily', 'flow', 'street', 'district', 'relic', 'gig', 'request', 'happening', 'feat', 'regular', 'lost', 'grip', 'viewer', 'angel', 'coldchain', 'mixer', 'mission']);
 /** The record is written at most this often (s) while something changed, and when the page is left. */
 const SAVE_EVERY = 1.2;
 
@@ -130,12 +130,10 @@ export function attachCareer(ctx, { pages = () => globalThis.__fogLoops?.section
       try { Promise.resolve(ctx.meter?.adjust?.('rank:' + n, rewardCents(n))).catch(() => {}); } catch (error) { console.warn('[career] pay', error); }
       ctx.emit('rank', { rank: n, title: titleOf(n), xp: s.xp });
     }
-    // (the prizes of the new ranks: then the prize is the note's title, under "New rank 6 · Fog Squinter")
+    // (at the wheel the rank and what it brings, a few words: its title, its perk and the prizes stand on the Career page)
     let won = [];
     try { won = prizes.forRanks(from, to); } catch (error) { console.warn('[career] prizes', error); }
-    const words = rankNote(to, s.title, won, cents ? '+' + money(cents) : '')
-      ?? { label: 'New rank ' + to + (cents ? ' · +' + money(cents) : ''), title: s.title, line: s.line };
-    ctx.notes.note({ kind: 'rank', ...words, glyph: String(to), tone: 'gold', priority: 2, ...(won.length ? { ms: 6500 } : {}) });
+    ctx.notes.note({ kind: 'rank', label: '', title: rankText(to, won, cents ? '+' + money(cents) : ''), glyph: String(to), tone: 'gold', priority: 2 });
     party = to;
     lastUp = { from, to, cents, prizes: won.map((it) => it.id) };
   }

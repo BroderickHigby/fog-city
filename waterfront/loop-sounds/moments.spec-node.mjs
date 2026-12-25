@@ -42,9 +42,11 @@ test('each loop event has its cue; a new street block and the older events have 
   assert.deepEqual(cueOfEvent({ type: 'mixer', escaped: true, unseen: false, cents: 2500 }), ['gig', 0]);
   assert.deepEqual(cueOfEvent({ type: 'mixer', escaped: true, unseen: true, cents: 8000 }), ['gig', 1], 'never seen is fuller');
   assert.equal(cueOfEvent({ type: 'mixer', escaped: false, cornered: 3, cents: 0 }), null, 'a cornered mixer makes no sound');
+  assert.deepEqual([cueOfEvent({ type: 'mission', won: true, stars: 2 }), cueOfEvent({ type: 'mission', won: true, stars: 3 })], [['district', 0], ['district', 1]], 'three stars are fuller');
+  assert.equal(cueOfEvent({ type: 'mission', won: false, stars: 0 }), null, 'a mission lost makes no sound');
   for (const type of ['street', 'fare', 'race', 'challenge', 'postcard', 'daily', 'relic']) assert.equal(cueOfEvent({ type }), null, type);
   assert.equal(cueOfEvent(null), null);
-  for (const type of ['rank', 'gig', 'district', 'flow', 'relic', 'coldchain', 'mixer']) assert.ok(GAME_EVENTS.includes(type), type + ' is a game event');
+  for (const type of ['rank', 'gig', 'district', 'flow', 'relic', 'coldchain', 'mixer', 'mission']) assert.ok(GAME_EVENTS.includes(type), type + ' is a game event');
 });
 
 test('a relic is a find, or a set when it filled one, and the fullest when it was the last of fifty', () => {
