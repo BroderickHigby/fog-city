@@ -24,7 +24,7 @@ import {replaceHaslettTile,visitorTree} from './hyde-pier/visitor-site.mjs';
 import { restoreMarinaHouseTiles } from './marina-houses/parcels.mjs';
 import { correctEmbarcaderoRoads } from './embarcadero/junctions.mjs';
 import { correctHillstoneKerb } from './street-fixes/hillstone-kerb.mjs';
-import { correctStreetWidths, correctStreetWidthDetail } from './street-fixes/street-widths.mjs';
+import { NARROWED_CRESTS, correctStreetWidths, correctStreetWidthDetail } from './street-fixes/street-widths.mjs';
 import { correctEmbarcaderoStreetDetail } from './embarcadero/street-detail.mjs';
 import { registerMissionPalms } from './embarcadero/mission-palms.mjs';
 import { registerFerryPalms } from './embarcadero/ferry-palms.mjs';
@@ -187,7 +187,7 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
   addLombardWalls(world); // the kerb lines of Lombard Street's crooked block
   const route = again?.route ?? makeRoute(extendItinerary(buildItinerary(roads), roads));
   // The race course carriageway as smooth as the real street (city-surfaces/course-grade.mjs).
-  Object.defineProperty(world, 'courseGrade', { value: gradeCourse(world, route), configurable: true, enumerable: false, writable: true });
+  Object.defineProperty(world, 'courseGrade', { value: gradeCourse(world, route, { crests: roads.surveyWidths ? [] : NARROWED_CRESTS }), configurable: true, enumerable: false, writable: true });
   yield;
   // The opening sprint follows the north course exactly, so grade only its return
   // carriageway and the independent courses. Shared streets keep their first grade.
@@ -390,7 +390,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
 // The street tables as the game uses them: corrected, with the extra trees and
 // lawns, the props and the junction rules. Run once on the start tables and
 // again on the citywide tables (load-time/start-area.mjs).
-function prepareTables({ streetTrees, rawMarkings, rawFurniture, rawSigns, rawLawns, signals }, roads, world) {
+export function prepareTables({ streetTrees, rawMarkings, rawFurniture, rawSigns, rawLawns, signals }, roads, world) {
   const lawns = addPlazaLawns(rawLawns);
   // The ballpark plazas use tall fan palms. Keep their surveyed location and the same tree IDs for collisions.
   const wharfTrees = registerSkyStarTrees(registerHillstoneTrees(registerMedianPalms(registerMissionPalms(registerFerryPalms(streetTrees)))));
