@@ -10,21 +10,24 @@ import { buildShore } from './shore.js';
 import { decorate } from './ornament.js';
 import { bathers, WATER_RANGE } from './life.js';
 import { addWater } from './water.js';
+import { furnish } from './fittings.js';
+import { daylight } from './daylight.js';
 
 export function createBaths(scene, low, ground, startEye) {
   const root=new T.Group();
   root.name='Sutro Baths · 1896';
   root.position.set(X,Y,Z);
-  const kit=workshop(root);
-  buildHall(root,kit);
+  scene.add(root);
+  const kit=workshop(root,true);
+  buildHall(root,kit,daylight(root,low),low);
   const boards=buildDeck(root,kit);
   decorate(root,kit);
+  furnish(root,kit,low);
   const shore=buildShore(root,kit);
   kit.finish();
   const pennant=buildCliffHouse(root,boards,low);
   const heights=addHeights(root, ground, low, scene);
   addApproach(root, ground, low);
-  scene.add(root);
   const updatePeople=bathers(root,low,ground, startEye);
   const water=addWater(root,POOLS,low);
   return (seconds,camera)=>{

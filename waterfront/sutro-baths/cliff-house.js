@@ -1,7 +1,8 @@
 import * as T from 'three';
 import { stream } from '../park-life/rig.mjs';
 import { slateRoofs } from './cliff-roofs.js';
-import { workshop, sign } from './craft.js';
+import { workshop } from './craft.js';
+import { scriptSign } from './signs.js';
 import { windowRows, entryDoors } from './cliff-windows.js';
 import { CLIFF, PORCH, X, Y, Z } from './site.mjs';
 
@@ -195,9 +196,9 @@ export function buildCliffHouse(root,boards,low) {
     floor(s*12.1,0,1.76,3.62,3.85,4.15,2,4);
     box(iron,s*13,1.91,0,2.02,3.8,7.3);
     box(ridge,s*14.26,3.44,0,4.5,.27,9.02);
-    box(iron,s*16.46,3.61,0,.26,1.16,8.62);
-    sign(house,'C L I F F   H O U S E',s*16.61,3.61,0,8.38,1,s*quarter);
-    for(const y of [3.08,4.14]) box(bronze,s*16.46,y,0,.36,.054,8.78);
+    box(iron,s*16.46,3.88,0,.26,1.8,8.62);
+    scriptSign(house,'Cliff House',s*16.61,3.88,0,8.38,1.7,s*quarter,{script:'cliff',lettering:6.2,ground:'#1c1220'});
+    for(const y of [3.0,4.76]) box(bronze,s*16.46,y,0,.36,.054,8.78);
     for(const z of [-4,4]){
       rod(bronze,s*16.5,.36,z,.176,.1);
       rod(iron,s*16.5,.18,z,.201,.32);

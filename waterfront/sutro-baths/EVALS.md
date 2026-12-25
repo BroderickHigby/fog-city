@@ -1,0 +1,23 @@
+# Pass or fail tests for a realistic Sutro Baths
+
+Written before the code (owner's rule, 2026-12-24). A line counts as done only when its check passes.
+Targets: the [colored view of about 1896](https://commons.wikimedia.org/wiki/File:Sutro_Baths_interior,_circa_1896.jpg)
+and the [photo of May 1, 1896](https://commons.wikimedia.org/wiki/File:Sutro_Baths_Interior,_looking_northeast,_May_1,_1896.png), both in the public domain.
+
+`A` is checked by `look.spec-node.mjs`. `P` is checked on pictures of the same views before and after, clear and dusk.
+
+| # | It passes when | Check |
+|---|---|---|
+| 1 | The gate says "Sutro Baths" on one side and "Point Lobos Avenue" on the other. Every letter stands between the posts, at least 30 cm clear of them, so it reads whole from anywhere on the walkway. | A, P |
+| 2 | The Baths' signs are in gold calligraphy (Great Vibes). The Cliff House has a second script of its own (Playball), readable from the road 100 feet away. Both fonts have a free license, and together they are under 75 KB (was 70 KB: the first Cliff House script read as "Gliff House" from the road). | A, P |
+| 3 | The walkway and the stairs are worn brown-gray planks. No plank is near white, and neighboring planks differ. | A, P |
+| 4 | Lamp globes look round close up (24 sides or more), and hang under black enamel shades as in the photos. | A, P |
+| 5 | Two visitors near each other on the walkway never wear the same body, hair or print. | A |
+| 6 | The ironwork is the leaf green of the 1896 view, with arched ribs, rivets, and dirt and rust in it. | P |
+| 7 | Palms stand in pots and 30 rings hang over the big pool. Nobody can walk through a pot, and no path of a visitor crosses one. | A, P |
+| 8 | The water has no speckle from any view: far away it is a soft reflection, close up you see into the pool. | P |
+| 9 | Glass has old, uneven, salty panes. It darkens at dusk with the sky and glows from the lamps inside. | P |
+| 10 | Swimmers wear dark wool suits and caps. | A, P |
+| 11 | The route still works: from the street down the stairs, through the door, round the pools and back. | `site.spec-node.mjs` |
+| 12 | No frame rate loss on the MacBook: a pair of runs, main against this, standing in the hall and at the gate. | Mac |
+| 13 | Nothing of this loads until the player is within 1.1 km. | `entry.spec-node.mjs` |

@@ -55,11 +55,33 @@ export function stroll(t,length,speed,pause) {
   return {distance:n%2?length-d:d, metres:n*length+d, k, turn:(n%2+f*f*(3-2*f))*Math.PI};
 }
 
+// Who walks where. Each takes the first seed whose body is not yet worn close
+// by, so a group on the stairs never looks like copies. A printed 1970s look
+// appears once at most.
+const ends=([a,b])=>Array.isArray(b)?[a,b]:[a];
+export function visitorCast() {
+  const cast=[], prints=new Set();
+  for(const [i,path] of visitorPaths.entries()) {
+    const taken=cast.filter((_,j)=>ends(path).some(p=>ends(visitorPaths[j]).some(q=>Math.hypot(p[0]-q[0],p[1]-q[1])<14)))
+      .map(outfitOf);
+    let seed=2388+i*1379, m, print;
+    do {
+      m={kind:'adult',role:'visitor',seed};
+      print=parkPrint(m)?.name;
+      seed+=8;
+    } while(taken.includes(outfitOf(m)) || prints.has(print));
+    if(print) prints.add(print);
+    cast.push(m);
+  }
+  return cast;
+}
+
 export function visitors(root,ground,low, startEye) {
   const rangeSquared=sightRange(low)**2;
+  const people=visitorCast();
   const cast=visitorPaths.map(([a,b],i)=>{
     const d=bodyDims({height:1.56+((i*11)%14)*.023,build:Math.sin(i*4.15)});
-    const m={kind:'adult',role:'visitor',seed:2388+i*1379};
+    const m=people[i];
     const look=lookFor(m,parkPrint(m));
     look.shortSleeve=look.shorts=false;
     if(typeof b==='number') return {...m,a,heading:b,d,look};

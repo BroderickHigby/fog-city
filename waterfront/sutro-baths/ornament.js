@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { painted } from './craft.js';
 
-const green=0x234340, ivory=0xffe8be, bronze=0xb47c3c;
+const green=0x637a5c, ivory=0xd9cba8, bronze=0xa9793c;
 export function decorate(root,k) {
   const {box,rod,beam,globe}=k;
   // A clock over the north end, between the iron ribs of the gable.
@@ -20,7 +20,7 @@ export function decorate(root,k) {
     }
     c.beginPath();c.arc(0,0,13,0,Math.PI*2);c.fill();
   });
-  const face=new T.Mesh(new T.CircleGeometry(1.46,48),new T.MeshBasicMaterial({map:clock}));
+  const face=new T.Mesh(new T.CircleGeometry(1.46,48),new T.MeshStandardMaterial({map:clock,emissiveMap:clock,emissive:0xffffff,emissiveIntensity:.4,roughness:.5}));
   face.position.set(-.5,12.6,-54.28);root.add(face);
   const frame=new T.Mesh(new T.TorusGeometry(1.53,.12,8,48),new T.MeshStandardMaterial({color:bronze}));
   frame.position.copy(face.position); root.add(frame);

@@ -10,11 +10,20 @@ This is a playable interpretation of the 1896 building, fitted to the modern gam
 * [Library of Congress, March 14](https://www.loc.gov/item/today-in-history/march-14/) describes the seven pools under glass. [National Park Service, Vestiges of Sutro Baths](https://www.nps.gov/goga/learn/historyculture/vestiges-sutro-baths.htm) describes the exposed columns and trusses.
 * [Sharif Shameem’s video](https://x.com/sharifshameem/status/2131470229683548483) informed the ocean and poolside views, water highlights and balcony colors. All new geometry, pane and board textures, surf, lights and water shading are authored in code. People use the game’s existing [rig](../park-life/rig.mjs). No reference footage, third-party models or photographic textures are included.
 
-The 74 × 110 m pavilion, seven stair flights, regularized tank shapes, colors, clock, signs and three chutes are design choices for this terrain. The 1896 plan is larger and includes other facilities. The adjacent historic Cliff House and utility buildings are outside this reconstruction.
+The 74 × 110 m pavilion, seven stair flights, regularized tank shapes, colors, clock, signs, diving tower and three chutes are design choices for this terrain. The 1896 plan is larger and includes other facilities. The adjacent historic Cliff House and utility buildings are outside this reconstruction.
 
 [Site coordinates and support heights](site.mjs) drive both [rendering](view.js) and the collision worlds. The cab stops outside. Walkers meet the stairs, walls, columns and pool rails. The [entry point](entry.js) loads the detailed hall only on a visit or within 1.1 km. [Water](water.js) projects the roof and gallery into ripples and shares one wake batch for swimmers. It approximates reflections without another scene render.
 
 Run `node --test waterfront/sutro-baths/*.spec-node.mjs` from the repository root. For a visual check use the direct link above, walk north past the clock end of the central aisle, turn east, follow the arcade south, go up to the street, and return. Check the west windows, stairs, water, full route and mobile movement.
+
+## Look
+
+The targets are two public domain views: the [colored view of about 1896](https://commons.wikimedia.org/wiki/File:Sutro_Baths_interior,_circa_1896.jpg) and the [photograph of May 1, 1896](https://commons.wikimedia.org/wiki/File:Sutro_Baths_Interior,_looking_northeast,_May_1,_1896.png). [EVALS.md](EVALS.md) lists what must hold. From them come the leaf green iron with its arched ribs, the enamel lamp shades, the 30 swinging rings, the palms, the red platforms and the dark wool suits. Swimmers are of 1896, visitors on the walkways are of today.
+
+* [weathering.js](weathering.js): one small grain texture gives iron, wood, floor and glass their dirt, rust and wet patches.
+* [glass.js](glass.js) draws its panes and putty lines in the shader, so they fade out with distance and follow the light of the day. At night the lamps show through it.
+* [walkway.js](walkway.js): planked stairs, pickets and the gate. [fittings.mjs](fittings.mjs) holds the places of palms and rings for the drawing and the collision world.
+* [signs.mjs](signs.mjs) and [signs.js](signs.js): boards lettered in [Great Vibes and Playball](../fonts), both under the SIL Open Font License.
 
 ## Point Lobos and the second Cliff House
 
