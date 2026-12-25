@@ -12,7 +12,7 @@ name: Waterfront playthrough
 # plays about 8 runs in about an hour. Two seeds of every scenario do not fit in the limit of a machine's job.
 # A night plays every scenario, with seed 1 or seed 2 by the date, so two nights play both. A run by hand plays
 # seed 1, or the seeds its inputs name (for more than one seed, name the scenarios too).
-# The night also plays 21 of them in Safari's engine, on 4 machines more (job `safari`, list in safari.mjs), a pull request three.
+# The night also plays 22 of them in Safari's engine, on 4 machines more (job `safari`, list in safari.mjs), a pull request three.
 # A pull request plays 24 runs with seed 1 on 3 machines: some of each scenario file it changes and one of each kind
 # of play (pull-request.mjs). The whole list is 17 hours of machine time, and on 2026-12-24 a pull request that
 # changed two lines of a scenario held 6 of GitHub's 40 machines for hours, with 38 other jobs waiting.
@@ -154,6 +154,61 @@ jobs:
         with:
           name: safari-${{ matrix.shard }}
           path: ${{ runner.temp }}/playthrough
+          if-no-files-found: ignore
+
+  # The keep list (issue 529, playthrough/keep.mjs): is what the owner likes still as good as it was? Every night its robots
+  # measure all lines and compare them with keep-numbers.json, and the lines that are judged by eye are pictured in two copies of
+  # the game, this night's and the one of a day before: the artifact has the same places side by side. The job is red when a line
+  # got worse, and its summary names the line and who repairs it.
+  keep:
+    name: Keep list against the day before
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      # (all commits, but of their files only those that a copy needs)
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the game, and the game of a day before
+        run: |
+          pnpm build:waterfront "$RUNNER_TEMP/now"
+          git worktree add --detach "$RUNNER_TEMP/day-before" "$(git rev-list -1 --first-parent --before='24 hours ago' HEAD)"
+          cd "$RUNNER_TEMP/day-before"
+          pnpm install --frozen-lockfile
+          pnpm build:waterfront "$RUNNER_TEMP/before"
+      - name: Robots play
+        env:
+          PLAYTHROUGH_CHANNEL: chrome
+          PT_WINDOW: 1280x720
+        # (exit code 1: a step failed, which the comparison says with its line; 2: the runner itself failed)
+        run: |
+          play() {
+            code=0
+            node scripts/qa/waterfront/playthrough/run.mjs --dist "$RUNNER_TEMP/$1" --out "$RUNNER_TEMP/keep/$1" --seed 1 --workers 1 \
+              --scenario "$(node scripts/qa/waterfront/playthrough/keep.mjs robots $2)" || code=$?
+            if [ "$code" -gt 1 ]; then exit "$code"; fi
+          }
+          play now
+          play before looks
+      - name: Compare
+        run: |
+          code=0
+          node scripts/qa/waterfront/playthrough/keep.mjs compare scripts/qa/waterfront/playthrough/keep-numbers.json "$RUNNER_TEMP/keep/now" || code=$?
+          node scripts/qa/waterfront/playthrough/keep.mjs compare "$RUNNER_TEMP/keep/before" "$RUNNER_TEMP/keep/now" --out "$RUNNER_TEMP/keep/list" || code=$?
+          exit "$code"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: keep-list
+          path: ${{ runner.temp }}/keep
           if-no-files-found: ignore
 
   report:

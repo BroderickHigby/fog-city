@@ -16,8 +16,8 @@ const degrees = (r) => r * 180 / Math.PI, round = (v, n = 1) => +v.toFixed(n);
 /** The notes from the first step on in which the stick is at its end. */
 export const lock = (notes) => { const k = notes.findIndex((q) => Math.abs(q[STICK]) > .99); return k < 0 ? [] : notes.slice(k); };
 /** The steps after the full stick in which a turn counts, by mph. The tires first swing in for half a second (a race's quicker
- *  than a street's); at 80 mph they settle sooner, and the road ends after 48 steps. */
-const SETTLED = { 40: [36, 54], 80: [24, 48] };
+ *  than a street's); from 60 mph on they settle sooner, and the road ends after 48 steps. */
+const SETTLED = { 30: [36, 54], 40: [36, 54], 60: [28, 48], 80: [24, 48] };
 /** How hard the car turns at full lock, in g (its speed by how fast it turns), `a` to `b` steps after the stick came to its end;
  *  null while the run is shorter, and when the car jumped in it (a race puts a lost car back). */
 export function turnG(notes, [a, b] = SETTLED[40]) {
@@ -109,7 +109,7 @@ async function turn(s, course, mph, side) {
     if (n === 5) throw new StepFailed(`The turn at ${mph} mph gave no number in five tries`, { contact: await contact(s), notes: notes.filter((_, k) => k % 6 === 0).slice(0, 20) });
   }
 }
-const TURNS = [[40, 1], [40, -1], [80, 1], [80, -1]];
+const TURNS = [[30, 1], [40, 1], [40, -1], [60, 1], [80, -1]];
 async function turns(s, course = null) {
   const out = {};
   for (const [mph, side] of TURNS) out[`${mph} mph ${side > 0 ? 'right' : 'left'}`] = await turn(s, course, mph, side);
@@ -163,7 +163,7 @@ export const scenario = {
   title: 'The player\'s car in a turn: the same before a race, in it, after it and after a crash; and the drift, that only the rear steps out of',
   query: { view: 'inner-sunset' },
   page: [new URL('../straight.page.js', import.meta.url), new URL('./races.page.js', import.meta.url)],
-  task: 'FOG-4',
+  task: '#502',
   minutes: 25,
   async run(s) {
     const runs = {}, end = () => s.eval(() => window.__pt.straight.end());

@@ -97,7 +97,7 @@ engine (WebKit) on Linux. [webdriver.mjs](webdriver.mjs) says how, what to insta
 scenarios play there, but not those with touches and `long-mix`. One game needs up to 10 GB in WebKitGTK, so nothing else
 plays beside it: WebKit itself ends a page at 8 GB, and [webkit-window.py](webkit-window.py), the window of these runs, lets
 it grow further. That window keeps its data until the run ends, as a normal one does (a private one has no photo album after
-a reload), and it can really be hidden, which `background-tab` uses. The night plays the 21 scenarios of
+a reload), and it can really be hidden, which `background-tab` uses. The night plays the 22 scenarios of
 [safari.mjs](safari.mjs) there on four of GitHub's machines (every race, the ten-minute loop, the menus, the sound, the
 garage and the album), and a pull request that changes the bots plays three.
 
@@ -105,6 +105,27 @@ garage and the album), and a pull request that changes the bots plays three.
 PLAYTHROUGH_BROWSER=webkitgtk LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1600x1200x24" \
   node scripts/qa/waterfront/playthrough/run.mjs --dist ./dist-waterfront --scenario keys-golden-path --seed 1 --out /tmp/pt-webkit
 ```
+
+## The keep list
+
+The owner likes some things as they are: the drift, the turning, the fog, the kites, the robots (issue 529, seventeen lines).
+[keep-list.mjs](keep-list.mjs) says which robot measures each line and what may change from one copy of the game to the
+next, and [keep.mjs](keep.mjs) compares two copies:
+
+```sh
+node scripts/qa/waterfront/playthrough/keep.mjs list                          # the lines, their robots, who repairs them
+S=$(node scripts/qa/waterfront/playthrough/keep.mjs robots)                    # or: robots quick, robots looks
+PT_WINDOW=1280x720 node scripts/qa/waterfront/playthrough/run.mjs --dist BEFORE --scenario "$S" --seed 1 --out /tmp/before
+PT_WINDOW=1280x720 node scripts/qa/waterfront/playthrough/run.mjs --dist AFTER --scenario "$S" --seed 1 --out /tmp/after
+node scripts/qa/waterfront/playthrough/keep.mjs compare /tmp/before /tmp/after --out /tmp/keep
+```
+
+It prints each number of the two copies, names the lines that got worse with the thread that repairs them, and ends with
+exit code 1 if there is one. For the lines that are judged by eye it writes a picture each, the same places side by side,
+the copy before on the left: look at them, a number cannot say whether a fog is good. "255 changed" is how far two
+pictures are apart, only to point at the ones to look at first. Line 17 (Dax wins about 7 of 10) has no robot: a unit
+test runs forty races. The robots that take pictures boot with `quality: 'high'`, the look of a fast computer: a machine
+without a graphics card gets Low by itself, which has no kites, no shadows and fewer people.
 
 ## What a run is not
 
@@ -150,8 +171,8 @@ export const scenario = {
   `progress(view)` has not grown for `stall` game seconds.
 - `s.until(what, done, { sim, wall })`: wait in game time (and at most `wall` real seconds).
 - `s.click(selector)`, `s.key('r')`, `s.tap(button)`: a menu button, a key, a pad button.
-- `s.step(name, fn, { task: 'FOG-72' })`, or `task: 'FOG-62'` in the scenario: the task of the team's board that this step
-  tests ([tasks.mjs](tasks.mjs)). A failed step prints the task and the thread that repairs it, in the log and in the report.
+- `s.step(name, fn, { task: '#502' })`, or `task: '#416'` in the scenario: the GitHub issue whose pass or fail test this step
+  plays ([tasks.mjs](tasks.mjs)). A failed step prints the issue and the thread that repairs it, in the log and in the report.
 
 A scenario can bring its own browser and page parts, so a new kind of play needs no change to `page.js`:
 
@@ -180,11 +201,14 @@ Now there are:
 | `touch-bindings` | The same for the buttons on a phone: the horn, the race button and its list, Boost, Rocket and Drift in a race, the Menu, Get out, Run, Jump, and the fare button. |
 | `background-tab` | Five minutes behind another tab, on the start menu, in a race and with a rider booked. Nothing may happen in that time, and the game goes on. A page of Playwright's Chrome cannot be hidden, so `pt.background` in `page.js` plays it: hidden, no frame, slow timers. In Safari's engine the window is really hidden, for five real minutes in the race and one at the two other places. |
 | `car-numbers` | The player's car on 2.2 km of straight road (the Great Highway): 0 to 60 mph, the top speed on gas and with boost, 100 mph to a stop, and steering under the brakes, each against the number that the owner asked for. |
-| `car-turns` | The player's car in a turn on the same road: the same full turn at 40 and 80 mph before a race, in it, after it and after a crash (less than 2 percent apart), no drift under 25 mph, in a drift the rear slides three times as far as the front, and out of it within a second. |
+| `car-turns` | The player's car in a turn on the same road: the same full turn at 30, 40, 60 and 80 mph before a race, in it, after it and after a crash (less than 2 percent apart), no drift under 25 mph, in a drift the rear slides three times as far as the front, and out of it within a second. |
 | `boost-bottles` | Bottles picked up in a race until the display shows eight, eight boosts from them that each add 15 mph or more to the top speed on gas, and no speed and no flame from an empty meter; then the same for the bottles that the car has outside a race. |
 | `signals` | The traffic lights on mast arms at five large junctions, seen from the curb 45 m before them. Fails when no light hangs over the lanes, when a light does not go from green through yellow to red with one lamp on at a time (the colors are read from the drawing), when a car drives into the junction more than six seconds after its light turned red, and when no car came on green; also when a red light there lasts longer than 24 seconds. |
+| `guns-keys`, `guns-pad` | The guns, and the people who turn into robots, at the Ferry Building: by keys and mouse, and by controller. The screen offers a gun; each gun comes with its key; the people nearby change and come; three robots are beaten from the driver's seat and three on foot with the ray gun, with the sight moved by the mouse or the right stick; the gun goes away and everyone is a person again; then the player only stands there until the robots win: the card with the count and the best, no money lost, and the drive goes on. |
+| `right-stick` | The right stick of a controller, one direction at a time: behind the car, from the hood and from the driver's seat, on foot from behind and from the player's own eyes, with a gun up, and after the controller was unplugged. Right looks right and down looks down in all of them. Then each choice of the menu's setting "Right stick", changed with the controller. |
 | `food-carts` | A crab counter of Jefferson Street (700 lb) hit at 15 and 40 mph, with the player's own car and with a car taken from the street: it must move at least 3 and 10 feet. |
 | `sound` | The only scenario with the sound on: silence before the first click, then the song without a hole, the next track, the car's own sound, and the Menu's sound button. It listens to what goes to the loudspeaker. |
+| `keep-looks`, `keep-cars`, `keep-drive`, `keep-smoke`, `keep-guns` | The keep list (its own section above): pictures from fixed places (fog, the grass of Crissy Field, City Hall in December, the smile sculpture, the Cliff House, three cars from ten feet); ten kinds of car taken at the first press, a street car pushed aside at 30 mph, a scrape along a wall whose scratches stay; a two-minute drive past people and kites, and three streets at night; the smoke of a drift; the ray gun, the robots close up, and the one robot that burns and bursts. `PT_LOOKS=smile,cliff-house` takes only these places. |
 
 The bot's pure parts have a spec: `node --test scripts/qa/waterfront/playthrough/bot-core.spec-node.mjs`
 (part of `pnpm test:waterfront`).
