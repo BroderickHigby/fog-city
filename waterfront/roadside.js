@@ -15,7 +15,7 @@ import { createConcreteMaterial } from './harbor-grade/concrete.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { MARINA_WALK_WIDTH, curbGeometry, withEndRamps } from './curbs.mjs';
 import { bankCurb, finishFerryCurb, footCurb } from './street-fixes/forecourt.mjs';
-import { hydrantSpots } from './street-fixes/hydrant-spots.mjs';
+import { createHydrantSpot } from './street-fixes/hydrant-spots.mjs';
 import { createNeighborhoodCurbs } from './neighborhood-curbs.mjs';
 
 import { sidewalkFinish } from './city-surfaces/neighborhoods.mjs';
@@ -122,7 +122,7 @@ function fixtureEmission(style) {
     polygonOffset:true,polygonOffsetFactor:-1,opacity:0});
 }
 
-export function createRoadside(scene, route, world, curbs, roads, knocks = null, standing = (x, z) => meshGroundHeight(world, x, z)) {
+export function createRoadside(scene, route, world, curbs, roads, knocks = null, standing = (x, z) => meshGroundHeight(world, x, z), crossing = undefined) {
   const fixtures = [], lamps = { mast: [], lantern: [], ferry: [], embarcadero: [] };
   const bySegment = new Map();
   const obstruction = (x, z, r) => {
@@ -270,12 +270,13 @@ export function createRoadside(scene, route, world, curbs, roads, knocks = null,
   ]).then(([data, hero, low]) => {
     const grid = new Map();
     const wall = (x, z) => nearbyBuildings(world, x, z, .3).some((b) => pointInPolygon(x, z, b.footprint));
-    for (const h of roads ? hydrantSpots(data.hydrants, roads, wall) : data.hydrants) {
+    const spot = roads ? createHydrantSpot(roads, wall, crossing) : (h) => h;
+    for (const h of data.hydrants) {
       let hash = 0;
       for (const ch of h.id) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
       const key = Math.floor(h.x / HYDRANT_CELL) + ',' + Math.floor(h.z / HYDRANT_CELL);
       if (!grid.has(key)) grid.set(key, []);
-      grid.get(key).push({ x: h.x, y: h.y, z: h.z, yaw: (hash % 360) * Math.PI / 180 });
+      grid.get(key).push({ x: h.x, y: h.y, z: h.z, yaw: (hash % 360) * Math.PI / 180, placed: false });
     }
     const tier = (gltf, label, cap, shadow) => {
       const parts = [];
@@ -317,8 +318,10 @@ export function createRoadside(scene, route, world, curbs, roads, knocks = null,
       for (let i = -reach; i <= reach; i++) {
         for (let j = -reach; j <= reach; j++) {
           for (const p of grid.get((cx + i) + ',' + (cz + j)) ?? []) {
-            const d = Math.hypot(p.x - camera.x, p.z - camera.z);
-            if (d < HYDRANT_FAR.m && !(keptOut.length && keptOut.some((k) => Math.hypot(p.x - k.x, p.z - k.z) < k.r))) near.push([d, p]);
+            let d = Math.hypot(p.x - camera.x, p.z - camera.z);
+            // (off the road when it first comes into view: all 4,223 at once would hold the start for 0.3 s)
+            if (d < HYDRANT_FAR.m && !p.placed) { const s = spot(p); p.placed = true; p.none = !s; if (s) { p.x = s.x; p.z = s.z; d = Math.hypot(p.x - camera.x, p.z - camera.z); } }
+            if (d < HYDRANT_FAR.m && !p.none && !(keptOut.length && keptOut.some((k) => Math.hypot(p.x - k.x, p.z - k.z) < k.r))) near.push([d, p]);
           }
         }
       }

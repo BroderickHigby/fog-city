@@ -12,6 +12,7 @@ import { drapePavement } from '../../src/render/pavement-drape.ts';
 import { firstRoute } from '../../scripts/qa/waterfront/route-audit/route.mjs';
 import { onOldRibbon } from '../presidio/pavement.js';
 import { hydrantSpots } from './hydrant-spots.mjs';
+import { createJunctionTop } from './paving-height.mjs';
 import { BAY_AFTER, BAY_BEFORE, BAY_NODES, BAY_STREET, MARINE_BEND, WIDTH_FIXES, correctStreetWidths, correctStreetWidthDetail } from './street-widths.mjs';
 import { correctStreetWidthTile, widthFixesIn } from './street-width-ribbons.js';
 import { NODES, pipelineDetail, streetWidthDetail } from './street-widths-make.mjs';
@@ -51,16 +52,20 @@ test('Bay Street has room for a sidewalk on both sides of its corrected blocks',
   }
 });
 
-test('no fire hydrant stands in a carriageway; only the ones that did have moved', () => {
+test('no fire hydrant stands in a carriageway or on a crossing; only the ones that did have moved', () => {
   const rows = json('hydrants.json').hydrants, wall = (x, z) => !!nearbyBuildings(city.world, x, z, 0.3).some((b) => pointInPolygon(x, z, b.footprint));
-  const out = hydrantSpots(rows, city.roads, wall), moved = out.filter((h) => h.moved), before = new Map(rows.map((h) => [h.id, h]));
+  const top = createJunctionTop(json('street-markings.json').junctions, () => 0), crossing = (x, z) => top(x, z) !== null;
+  const out = hydrantSpots(rows, city.roads, wall, crossing), moved = out.filter((h) => h.moved), before = new Map(rows.map((h) => [h.id, h]));
   assert.equal(out.length, rows.length);
-  assert(moved.length > 0 && moved.length < 20, `${moved.length} moved`);
+  assert(moved.length > 0 && moved.length < 120, `${moved.length} moved`);
   for (const h of moved) {
-    assert(Math.hypot(h.x - before.get(h.id).x, h.z - before.get(h.id).z) < 14);
+    assert(Math.hypot(h.x - before.get(h.id).x, h.z - before.get(h.id).z) <= 14.01);
     assert(!wall(h.x, h.z));
   }
-  assert.equal(hydrantSpots(out, city.roads, wall).filter((h, i) => h.x !== out[i].x || h.z !== out[i].z).length, 0, 'a second pass moves nothing');
+  assert.deepEqual(out.filter((h) => crossing(h.x, h.z)).map((h) => h.id), [], 'none on a crossing');
+  // (this one left its lane for the open middle of the crossing at the Ferry Building when only the lanes counted)
+  assert(hydrantSpots(rows, city.roads, wall).some((h) => h.id === 'h-db9513d128' && crossing(h.x, h.z)));
+  assert.equal(hydrantSpots(out, city.roads, wall, crossing).filter((h, i) => h.x !== out[i].x || h.z !== out[i].z).length, 0, 'a second pass moves nothing');
 });
 
 test('only the corrected streets and the cross streets\' ends on them change', () => {

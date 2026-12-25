@@ -718,9 +718,10 @@ async function start() {
   const trails = createTireTrails(scene, ground, curbs);
   let tireSound = 0;
   // What the objects of the survey stand on: the drawn sidewalk or junction, else the ground.
-  const paving = createPaving([drawnCurbTop, forecourt.height, curbs.stream.plannedStoneTop, createJunctionTop(markings.junctions, terrainGround), medianTop(terrainGround)]);
+  const junctionTop = createJunctionTop(markings.junctions, terrainGround);
+  const paving = createPaving([drawnCurbTop, forecourt.height, curbs.stream.plannedStoneTop, junctionTop, medianTop(terrainGround)]);
   const standing = (x, z) => paving(x, z) ?? terrainGround(x, z);
-  const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads, knocks, standing));
+  const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads, knocks, standing, (x, z) => junctionTop(x, z) !== null));
   const cityLamps = params.get('cityLamps') === '0' ? null : createCityLamps(scene, { roads, world, ground, fixtures: street.lampFixtures,
     surface: paving, model: street.mastParts(), low, shadows: !low });
   street.setCityLamps(cityLamps);

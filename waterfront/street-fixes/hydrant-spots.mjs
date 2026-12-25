@@ -1,6 +1,7 @@
 // Fire hydrants stand on the sidewalk. The hydrant points (public/tiles/sf/hydrants.json) and the road
 // graph are separate surveys, so some points fall inside a drawn carriageway: a hydrant stood in a
 // driving lane of The Embarcadero. Each such point moves square to the street, over the nearer kerb.
+// The open middle of a crossing belongs to no street's own width, so the junction paving counts as well.
 const CELL = 64;
 /** Behind the kerb line, metres (the drawn kerb strip is 2.35 m deep), and how far a point may move. */
 export const HYDRANT_INSET_M = 0.5, HYDRANT_MAX_MOVE_M = 14;
@@ -37,18 +38,29 @@ function deepest(grid, x, z) {
   return best;
 }
 
+/** The nearest free spot around a point on the paving, with the inset free on all sides; or null. */
+function besideCrossing(h, free, inset = HYDRANT_INSET_M * 0.8) {
+  const ring = (x, z, r, f) => { for (let k = 0; k < 24; k++) { const a = k * Math.PI / 12; if (!f(x + Math.cos(a) * r, z + Math.sin(a) * r)) return false; } return true; };
+  for (let r = 0.25; r <= HYDRANT_MAX_MOVE_M; r += 0.25) for (let k = 0; k < 48; k++) {
+    const a = k * Math.PI / 24, x = h.x + Math.cos(a) * r, z = h.z + Math.sin(a) * r;
+    if (free(x, z) && ring(x, z, inset, free)) return { d: r, x, z };
+  }
+  return null;
+}
+
 /**
- * The hydrants with every point inside a carriageway moved to the nearest free spot: straight over the
- * nearer kerb, over the far one, or along the street past a crossing. A point with no free spot within
- * HYDRANT_MAX_MOVE_M is left out. `blocked(x, z)`: true where a building stands. Input not changed.
+ * (hydrant) => the hydrant, moved to the nearest free spot if its point lies inside a carriageway or a crossing:
+ * straight over the nearer kerb, over the far one, along the street past a crossing, or else to any side. A point
+ * with no free spot within HYDRANT_MAX_MOVE_M gives null. `blocked(x, z)`: true where a building stands.
+ * `crossing(x, z)`: true on the paving of a junction (it costs 0.1 ms a junction, so ask only for hydrants in view).
  */
-export function hydrantSpots(hydrants, roads, blocked = () => false) {
-  const grid = segmentGrid(roads), free = (x, z) => !deepest(grid, x, z) && !blocked(x, z);
-  return hydrants.flatMap((h) => {
+export function createHydrantSpot(roads, blocked = () => false, crossing = () => false) {
+  const grid = segmentGrid(roads), free = (x, z) => !deepest(grid, x, z) && !crossing(x, z) && !blocked(x, z);
+  return (h) => {
     const at = deepest(grid, h.x, h.z);
-    if (!at) return [h];
+    if (!at && !crossing(h.x, h.z)) return h;
     let best = null;
-    for (let along = 0; along <= HYDRANT_MAX_MOVE_M; along += 1) for (const a of along ? [-along, along] : [0]) for (const side of [1, -1]) {
+    if (at) for (let along = 0; along <= HYDRANT_MAX_MOVE_M; along += 1) for (const a of along ? [-along, along] : [0]) for (const side of [1, -1]) {
       for (let out = side > 0 ? at.in + HYDRANT_INSET_M : 1; out <= HYDRANT_MAX_MOVE_M; out += 0.5) {
         const d = Math.hypot(a, out);
         if (d > HYDRANT_MAX_MOVE_M || (best && d >= best.d)) break;
@@ -57,6 +69,14 @@ export function hydrantSpots(hydrants, roads, blocked = () => false) {
         if (free(x, z) && free(x - at.nx * side * HYDRANT_INSET_M * 0.8, z - at.nz * side * HYDRANT_INSET_M * 0.8)) { best = { d, x, z }; break; }
       }
     }
-    return best ? [{ ...h, x: Math.round(best.x * 100) / 100, z: Math.round(best.z * 100) / 100, moved: true }] : [];
-  });
+    // (a narrow island has no room for the inset)
+    best ??= besideCrossing(h, free) ?? besideCrossing(h, free, 0);
+    return best ? { ...h, x: Math.round(best.x * 100) / 100, z: Math.round(best.z * 100) / 100, moved: true } : null;
+  };
+}
+
+/** All the hydrants on their spots; the ones with none are left out. Input not changed. */
+export function hydrantSpots(hydrants, roads, blocked, crossing) {
+  const spot = createHydrantSpot(roads, blocked, crossing);
+  return hydrants.flatMap((h) => spot(h) ?? []);
 }
