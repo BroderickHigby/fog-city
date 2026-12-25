@@ -24,6 +24,7 @@ import { treeClear } from '../ggp-ground/site.mjs';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { readTreeGlb } from '../street-canopy/tree-crowns.js';
 import { eucalyptus } from '../panhandle/eucalyptus.mjs';
+import { innerFoliage } from './inner-foliage.mjs';
 import { createTreeCard, treeCardCamera, usesCard } from '../landscape/tree-cards.js';
 
 export const HERO_M = 34, NEAR_M = 150, FILL_M = 90, CARD_M = 230, LOW_CARD_M = 120, MID_M = 560, FAR_M = 1250, EDGE_M = 2600;
@@ -80,7 +81,7 @@ async function loadModels(low) {
     const key = sp + v;
     if (!cards.has(key)) {
       const [full, light] = sets[sp][v], parts = [{ geometry: full.bark, material: full.barkMat, shade: 0.6 }, { geometry: full.leaves, material: full.leafMat }];
-      if (sp !== 'eucalyptus') parts.push({ geometry: light.leaves.clone().applyMatrix4(new T.Matrix4().compose(new T.Vector3(0, -height * 0.05, 0), new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), 1.9), new T.Vector3(0.84, 0.92, 0.84))), material: fillMat(full.leafMat) });
+      if (sp !== 'eucalyptus') parts.push({ geometry: innerFoliage(light.leaves, sp, height).clone().applyMatrix4(new T.Matrix4().compose(new T.Vector3(0, -height * 0.05, 0), new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), 1.9), new T.Vector3(0.84, 0.92, 0.84))), material: fillMat(full.leafMat) });
       cards.set(key, createTreeCard(parts, { name: `forest ${sp}.${v}`, size: low ? 96 : 192, tone: 1, look: { through: 1, wrap: 0.5, sky: sp === 'cypress' || sp === 'pine' ? 4.4 : 3 } }));
     }
     return cards.get(key);
@@ -162,7 +163,7 @@ export function createForest(scene, groundFn, trees, { name, center, half, low =
           for (const m of [bark, leaves]) { m.count = 0; m.name = `${name} tree ${sp}.${v} level ${level}`; m.castShadow = level < 2; root.add(m); cull(m); }
           let fill = null;
           if (sp !== 'eucalyptus' && level < 2) {
-            fill = new T.InstancedMesh(lods[1].leaves, fillMat(lod.leafMat), near);
+            fill = new T.InstancedMesh(innerFoliage(lods[1].leaves, sp, variant.height), fillMat(lod.leafMat), near);
             fill.count = 0; fill.name = bark.name + ' fill'; root.add(fill); cull(fill);
           }
           return { bark, leaves, fill };

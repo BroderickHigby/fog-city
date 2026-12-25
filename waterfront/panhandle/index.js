@@ -14,8 +14,9 @@ import { cullInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { readTreeGlb } from '../street-canopy/tree-crowns.js';
 import { createTreeCard, treeCardCamera, usesCard } from '../landscape/tree-cards.js';
 import { leafLook, leafGrade, bendLeafNormals } from '../../src/render/leaf-look.ts';
-import { DATA, plantTrees, pathRibbons, stripXZ, benches, lamps as lampSites, bins as binSites, bounds, COURTS, PLAYGROUND, TOILETS, MONUMENT, FOUNTAINS, siteHash, curbClearance, facePath } from './site.mjs';
+import { DATA, plantTrees, pathRibbons, stripXZ, benches, lamps as lampSites, bins as binSites, bounds, COURTS, PLAYGROUND, TOILETS, MONUMENT, FOUNTAINS, siteHash, SPECIES, curbClearance, facePath } from './site.mjs';
 import { eucalyptus } from './eucalyptus.mjs';
+import { innerFoliage } from '../golden-gate-park/inner-foliage.mjs';
 import { monument, hoop, playground, restroom, fountain } from './features.js';
 
 const turfDetail = new URL('../landscape/turf-detail.webp', import.meta.url).href;
@@ -306,7 +307,7 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
         bark.castShadow = level === 0; leaves.castShadow = level === 0;
         // conifers and broadleaf trees: a second, turned copy of the foliage fills the crown
         let leaves2 = null;
-        if (s !== 0) { leaves2 = new T.InstancedMesh(variant.lods[Math.min(1, variant.lods.length - 1)].leaves, fillMat(lod.leafMat), n); // the inner fill copy is the lighter level's foliage, darker (it is inside the crown)
+        if (s !== 0) { leaves2 = new T.InstancedMesh(innerFoliage(variant.lods[Math.min(1, variant.lods.length - 1)].leaves, SPECIES[s], variant.height), fillMat(lod.leafMat), n); // the inner fill copy is the lighter level's foliage, darker (it is inside the crown)
           leaves2.count = 0; leaves2.frustumCulled = false; leaves2.name = leaves.name + ' fill'; root.add(leaves2); cull(leaves2); }
         return { bark, leaves, leaves2 };
       });
@@ -317,7 +318,7 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
         if (!variant.mesh) return;
         const lod = variant.lods[0], inner = variant.lods[Math.min(1, variant.lods.length - 1)].leaves;
         const parts = [{ geometry: lod.bark, material: lod.barkMat, shade: 0.6 }, { geometry: lod.leaves, material: lod.leafMat }];
-        if (s !== 0) parts.push({ geometry: inner.clone().applyMatrix4(new T.Matrix4().compose(new T.Vector3(0, -variant.height * 0.05, 0), new T.Quaternion().setFromAxisAngle(yAxis, 1.9), new T.Vector3(0.84, 0.92, 0.84))), material: fillMat(lod.leafMat) });
+        if (s !== 0) parts.push({ geometry: innerFoliage(inner, SPECIES[s], variant.height).clone().applyMatrix4(new T.Matrix4().compose(new T.Vector3(0, -variant.height * 0.05, 0), new T.Quaternion().setFromAxisAngle(yAxis, 1.9), new T.Vector3(0.84, 0.92, 0.84))), material: fillMat(lod.leafMat) });
         variant.card = createTreeCard(parts, { name: `panhandle ${s}.${v}`, tone: 1, look: { through: 1, wrap: 0.5, sky: s === 1 || s === 2 ? 2.4 : 1 } });
         const n = variant.mesh[0].bark.instanceMatrix.count, m = variant.cardMesh = new T.InstancedMesh(variant.card.geometry, variant.card.material, n);
         m.count = 0; m.visible = false; m.frustumCulled = false; m.name = `Panhandle tree ${s}.${v} card`; root.add(m); cull(m);

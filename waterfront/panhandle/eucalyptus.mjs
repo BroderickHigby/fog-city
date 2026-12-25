@@ -34,7 +34,7 @@ function tube(mesh, pts, ring, vScale) {
       const rr = p[3] * (1 + (p[4] ?? 0) * (0.5 + 0.5 * (0.6 * Math.cos(3 * t + (p[5] ?? 0)) + 0.4 * Math.cos(5 * t + 1.7 + (p[5] ?? 0)))) ** 2);
       idx.push(mesh.vert([p[0] + nrm[0] * rr, p[1] + nrm[1] * rr, p[2] + nrm[2] * rr], nrm, [r / ring * Math.max(1, Math.round(p[3] * 4)), along / vScale], [shade, shade, shade]));
     }
-    if (prevRing) for (let r = 0; r < ring; r++) mesh.i.push(prevRing[r], prevRing[r + 1], idx[r + 1], prevRing[r], idx[r + 1], idx[r]);
+    if (prevRing) for (let r = 0; r < ring; r++) mesh.i.push(prevRing[r], idx[r + 1], prevRing[r + 1], prevRing[r], idx[r], idx[r + 1]);   // the outside faces out
     prevRing = idx;
   }
 }
@@ -54,8 +54,11 @@ export function eucalyptus(variant = 0, level = 'hero', height = 36) {
     const r = h * 0.024 * (1 - 0.35 * t) + (t < 0.08 ? h * 0.004 * (1 - t / 0.08) : 0);
     trunk.push([Math.cos(leanDir) * off, y, Math.sin(leanDir) * off, r, k === 1 ? 0.06 : 0, flarePhase]);
   }
-  tube(bark, trunk, Math.max(L.ring, level === 'hero' ? 12 : L.ring), 2.4);
-  // shed bark: long strips leaning on the foot and lying in the litter, and ribbons hanging at the first fork
+  // the bole goes on into the fork and closes there; the limbs leave it from inside, so no joint is open
+  const fork = trunk.at(-1);
+  const bole = [...trunk, ...(level === 'far' ? [[0.7, 0.75], [1.3, 0.02]] : [[0.5, 0.94], [1.0, 0.72], [1.4, 0.4], [1.6, 0.02]]).map(([up, thin]) => [fork[0], fork[1] + fork[3] * up, fork[2], fork[3] * thin])];
+  tube(bark, bole, Math.max(L.ring, level === 'hero' ? 12 : L.ring), 2.4);
+  // shed bark: long strips leaning on the foot and lying in the litter
   if (level !== 'far') {
     const strips = level === 'hero' ? 9 : 5, r0 = h * 0.05;
     const quad = (pa, pb, pc, pd, nrm, colour) => {
@@ -75,11 +78,7 @@ export function eucalyptus(variant = 0, level = 'hero', height = 36) {
         quad([cs * foot - tx, 0.02, sn * foot - tz], [cs * foot + tx, 0.02, sn * foot + tz], [cs * d0 - tx, top, sn * d0 - tz], [cs * d0 + tx, top, sn * d0 + tz], [cs, 0.3, sn], colour);
       }
     }
-    for (let k = 0; k < (level === 'hero' ? 5 : 3); k++) {
-      const az = R() * Math.PI * 2, cs = Math.cos(az), sn = Math.sin(az), w = 0.08 + R() * 0.08, len = 1.5 + R() * 2.5, d0 = trunk.at(-1)[3] * 1.02;
-      const x0 = trunk.at(-1)[0] + cs * d0, z0 = trunk.at(-1)[2] + sn * d0, y0 = clear - R() * 1.5, tx = -sn * w, tz = cs * w;
-      quad([x0 - tx, y0, z0 - tz], [x0 + tx, y0, z0 + tz], [x0 - tx + cs * 0.3, y0 - len, z0 - tz + sn * 0.3], [x0 + tx + cs * 0.3, y0 - len, z0 + tz + sn * 0.3], [cs, 0, sn], [0.66, 0.55, 0.44]);
-    }
+    for (let k = 0; k < (level === 'hero' ? 5 : 3) * 4; k++) R();   // hanging ribbons stood here; from a car they read as black slots. The crown keeps its shape.
   }
   const top = trunk.at(-1), crown = [];
   const limbs = 3 + Math.floor(R() * 2);
@@ -88,10 +87,10 @@ export function eucalyptus(variant = 0, level = 'hero', height = 36) {
     const pts = [], n = Math.max(3, Math.round(8 * L.seg));
     for (let k = 0; k <= n; k++) {
       const t = k / n, bend = tilt * (1 - 0.45 * t);
-      const x = top[0] + Math.cos(az) * Math.sin(bend) * len * t + 0.4 * Math.sin(t * 4 + l), z = top[2] + Math.sin(az) * Math.sin(bend) * len * t;
+      const x = top[0] + Math.cos(az) * Math.sin(bend) * len * t + 0.4 * (Math.sin(t * 4 + l) - Math.sin(l)), z = top[2] + Math.sin(az) * Math.sin(bend) * len * t;
       pts.push([x, top[1] + Math.cos(bend) * len * t, z, top[3] * (0.7 - 0.5 * t)]);
     }
-    tube(bark, pts, Math.max(3, L.ring - 2), 2);
+    tube(bark, [[top[0], top[1] - top[3] * 1.2, top[2], top[3] * 0.62], ...pts], Math.max(3, L.ring - 2), 2);
     // sub-branches along the limb carry the foliage
     const subs = 2 + Math.floor(R() * 2);
     for (let s = 0; s < subs; s++) {
