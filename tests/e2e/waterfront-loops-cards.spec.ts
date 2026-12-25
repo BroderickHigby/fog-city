@@ -112,7 +112,7 @@ for (const [shape, use] of Object.entries(SHAPES)) {
           for (const c of want.slice(i)) { const n = document.getElementById(c.id)!; n.hidden = false; if (c.with) n.classList.add(c.with); }
           await w.__frames(3);
           order.push(w.__cards().map((c: { id: string }) => c.id).join("+"));
-          const c = want[i], n = document.getElementById(c.id)!;
+          const c = want[i]!, n = document.getElementById(c.id)!;
           if (c.with) n.classList.remove(c.with);
           if (!want.slice(i + 1).some((k) => k.id === c.id)) n.hidden = true;
           await w.__frames(3);

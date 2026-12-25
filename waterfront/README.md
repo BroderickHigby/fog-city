@@ -28,6 +28,8 @@ Open the [standalone waterfront](http://localhost:8080/). Its public assets are 
 | C | Cycle through chase, bonnet and cabin views in the cab. On foot, switch between follow and first-person views. Both first-person views hide floating challenge markers. |
 | V / 0 | Change the weather / toggle sound |
 | R | Recover the cab on the nearest section of the route, facing the way it went |
+| Y / a tap on it / gamepad A | Take the offer on the screen: a mission, a challenge, a delivery. Only one shows at a time |
+| X / the × / gamepad X | End the mission, challenge or delivery that is on: no fee and no card, and for a minute nothing offers itself |
 | M / L / a click on the small map | Open the city map: drag to move it, scroll or pinch to zoom, click anywhere or on an icon to set your goal, double-click to jump there |
 | Escape | Open or close the drive menu |
 
@@ -37,7 +39,7 @@ A quick steering-key press makes a small correction. Holding the key winds on lo
 
 The picked place has a card with its buttons, the same for every place: **Start now** (only where there is something to start: it takes you there and begins), **Jump there** and **Drive there**. None of them ever refuses. What holds you (a race, a ride, a pickup, a walk, the fly view) ends by itself with no card and no fee, a loading picture covers a jump until the streets there stand, and the car stands on the road and faces along it. The rules are in [playground/travel.mjs](./playground/travel.mjs), the change of place in [playground/hop.mjs](./playground/hop.mjs) and what ends in `letGo()` in [main.js](./main.js). The code is in [playground/map.js](./playground/map.js) and [playground/guide.js](./playground/guide.js).
 
-**Missions.** Short things to do, one to three minutes each: lose four black cars as a **Getaway driver**, catch a **Runaway robotaxi**, keep a **Bomb on board** above 50 mph. A glowing ring in the street starts one: drive into it slowly, or drive through it and press the button of its offer. So do its sign on the city map, a call on Bay FM and "Next" on the last result; after the first race the Getaway driver begins by itself. Being far away never ends one, the × ends it at once and costs nothing, and "Retry" begins with the part that was lost. How they work and how to add one: [missions/README.md](./missions/README.md).
+**Missions.** Short things to do, one to three minutes each: lose four black cars as a **Getaway driver**, catch a **Runaway robotaxi**, keep a **Bomb on board** above 50 mph. A glowing ring in the street starts one: drive into it slowly, or drive through it and press the button of its offer. So do its sign on the city map, a call on Bay FM and "Next" on the last result; after the first race the Getaway driver begins by itself. Being far away never ends one, **X** (the × on a touch screen) ends it at once and costs nothing, and "Retry" begins with the part that was lost. How they work and how to add one: [missions/README.md](./missions/README.md).
 
 **Ghost races.** Every race is recorded. Your best run on each course is kept on this device, and from your second race on a course a see-through car drives that run beside you while a pill under the race clock shows the gap in seconds. With the [leaderboard](../server/leaderboard/README.md) on, a new best sends its run to the board, and the Leaderboard panel in the start menu chooses whose ghost you race: the next driver ahead of you (the default), the course leader, your own best, or none. A ghost has no body: nothing hits it. The code is in [ghost](./ghost/index.js).
 

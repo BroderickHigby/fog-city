@@ -23,12 +23,19 @@ One press or none, always:
 
 1. **The ring.** Drive into it slowly (under 20 mph), or walk into it. Whoever drives through it faster sees its offer: one press starts it.
 2. **The city map.** Each mission is a sign on it. A click shows its card with "Start now".
-3. **The radio.** Bay FM calls one out after a while of free driving, and a small card offers it ("Play", key Y).
+3. **The radio.** Bay FM calls one out after a while of free driving, and a small card offers it: "Play" with key Y, with the
+   controller's A or with a tap. It is one line at the edge while the car rolls.
 4. **"Next"** on the result of the last one.
 5. **The ten-minute loop** starts one right after its race (below).
 
 Nothing has to be finished first, and nothing asks a question: what holds the player ends without a penalty (`letGo` in `main.js`).
-"×" ends a mission at once and costs nothing. So do a race, the fly view and a jump on the map. Being far from the ring never ends one.
+
+**How a player ends one:** key X, the controller's X, or the × on a touch screen. It ends at once, costs nothing and shows no card. In
+a mission that is played with the ray gun (`guns: true`) key X fires, so there key E ends it, and the × says so. A race, the fly view
+and a jump on the map end it too. Being far from the ring never does.
+
+After a mission, as after a race, a fare or a challenge, nothing of the city offers itself for 60 seconds (`state.rest`, `loops/quiet.mjs`). The
+result card's "Next" and the rings in the street are there at once: the player goes to those on their own.
 
 ## Add a mission
 
