@@ -168,3 +168,10 @@ test('how a thing went stays in front for its few seconds, and the notes wait fo
   assert.deepEqual(front(['mixer-card.over', 'request-card']), ['mixer-card']);
   assert.deepEqual(front(['request-card', 'cold-card.over']), ['request-card']);
 });
+
+test('on a phone the next game stands at once after a race, and the news of a new rank waits for it', () => {
+  const thing = (id) => ({ id, up: true, has: () => false }), offer = thing('mission-offer'), news = thing(NOTES);
+  assert.equal(arrange([offer, news], true, 'up'), offer);
+  assert.equal(offer.behind, false);
+  assert.equal(news.behind, true);
+});

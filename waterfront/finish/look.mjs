@@ -47,8 +47,33 @@ export const celebrates = (e) => Number.isInteger(e?.position) && e.position > 0
 // ---------------------------------------------------------------- the car after the line
 /** So long after the line a car that nobody drives slows down by itself (s). */
 export const EASE_S = 6;
-/** The player's input, or while nobody touches the controls after the line: a firm brake, straight on, down to walking pace. */
-export function easeOff(input, speed) {
+/** The player's input, or while nobody touches the controls after the line: a firm brake, down to walking pace, along the street (`bend`). */
+export function easeOff(input, speed, bend = 0) {
   if (Math.abs(input.throttle ?? 0) > 0.05 || Math.abs(input.steer ?? 0) > 0.05 || (input.brake ?? 0) > 0.05 || input.boost) return input;
-  return speed > 1.5 ? { ...input, throttle: -0.75 } : input;
+  return speed > 1.5 ? { ...input, throttle: -0.75, steer: bend } : input;
+}
+
+const turn = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+/** The place on a line nearest to a point: { x, z, heading, off (m right of the line) }. */
+function nearestOn(points, x, z) {
+  let best = null, least = Infinity;
+  for (let i = 1; i < points.length; i++) {
+    const [ax, az] = points[i - 1], dx = points[i][0] - ax, dz = points[i][1] - az, l = Math.hypot(dx, dz);
+    if (!l) continue;
+    const k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (l * l))), px = ax + dx * k, pz = az + dz * k, d = Math.hypot(x - px, z - pz);
+    if (d < least) { least = d; best = { x: px, z: pz, heading: Math.atan2(dx, -dz), off: ((x - px) * -dz + (z - pz) * dx) / l }; }
+  }
+  return best;
+}
+/**
+ * How to steer (-1 to 1, right +) so that the car stays on its street where this bends, as far from the middle as it is now.
+ * wayAt(x, z, heading, reach): the directed street there, { points }, or null (traffic.mjs). 0 where there is none.
+ */
+export function followStreet({ x, z, heading, speed }, wayAt) {
+  const here = wayAt(x, z, heading, 18), on = here && nearestOn(here.points, x, z);
+  if (!on) return 0;
+  const lead = 8 + Math.abs(speed) * 0.7, ax = x + Math.sin(heading) * lead, az = z - Math.cos(heading) * lead;
+  const far = wayAt(ax, az, heading, 25), to = nearestOn((far ?? here).points, ax, az), off = Math.max(-6, Math.min(6, on.off));
+  const tx = to.x + Math.cos(to.heading) * off, tz = to.z + Math.sin(to.heading) * off;
+  return Math.max(-0.6, Math.min(0.6, 2.2 * turn(Math.atan2(tx - x, -(tz - z)) - heading)));
 }

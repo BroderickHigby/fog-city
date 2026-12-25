@@ -19,7 +19,7 @@ import { trackLoads, prioritizeStreet } from './load-time/index.js';
 import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
 import { earlyGrid, earlySound, gridAudio } from './menu-starts/grid.js';
 import { bindStartMenu, fillControlGuide, gunControlsAvailable, keepControlGuide } from './start-menu.js';
-import { EASE_S, easeOff } from './finish/look.mjs';
+import { EASE_S, easeOff, followStreet } from './finish/look.mjs';
 import { deviceInHand, inHand, padNames, withKey } from './key-names.mjs';
 import { stepPickup } from './pickup-left.mjs';
 import { createDistrictName } from './district-name/index.js';
@@ -2436,11 +2436,11 @@ async function start() {
   let raceKeyState = createRaceKeysState();
   const resetHint = createResetHintView({ parent: $('race-count')?.parentElement ?? document.body, storage: store, onReset: () => recover() }); // (the reset prompt: reset-hint/)
   const tuneNow = () => activeTune(tuneSwitch, race.locked(), race.openingOn() ? 'taxi' : riding?.record?.model?.id ?? ownCar);
-  /** After the line a car that nobody drives brakes by itself (finish/look.mjs); a phone's gas is automatic: there it drives on. */
+  /** After the line a car that nobody drives brakes by itself, along its street (finish/look.mjs). On a phone: while no thumb is down. */
   let easeUntil = 0;
   function afterFinish(input) {
-    if (simTick >= easeUntil || touchDriving || walking.player || riding) return input;
-    const eased = easeOff(input, car.speed);
+    if (simTick >= easeUntil || (touchDriving && touch.active) || walking.player || riding) return input;
+    const eased = easeOff(input, car.speed, followStreet(car, traffic.wayAt));
     if (eased === input) easeUntil = 0; // (the player drives, or it stands)
     return eased;
   }

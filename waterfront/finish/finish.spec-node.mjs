@@ -1,7 +1,7 @@
 // Run: node --test waterfront/finish/finish.spec-node.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HOME, PODIUM, SHOW_S, TRIUMPH, celebrates, easeOff, finishLook, payLine } from './look.mjs';
+import { HOME, PODIUM, SHOW_S, TRIUMPH, celebrates, easeOff, finishLook, followStreet, payLine } from './look.mjs';
 import { createStarts } from '../missions/starts.mjs';
 
 test('every place is celebrated; the first three get more, each a color of its own', () => {
@@ -34,4 +34,22 @@ test('after a finish the next game is offered at once, not minutes later', () =>
   assert.equal(step(20), false);
   starts.soon(0.5);
   assert.equal(step(1), true);
+});
+
+test('after the line the car follows its street round a bend, as far from the middle as it was', () => {
+  // (north, then a bend of 60 degrees to the left over 40 m; the car 4 m right of the middle)
+  const points = [[0, 100], [0, 0]];
+  for (let k = 1, x = 0, z = 0; k <= 30; k++) { const h = -Math.min(1, k / 10) * Math.PI / 3; x += Math.sin(h) * 4; z -= Math.cos(h) * 4; points.push([x, z]); }
+  const wayAt = () => ({ points }), car = { x: 4, z: 20, heading: 0, speed: 16 };
+  const off = () => { let least = Infinity; for (let i = 1; i < points.length; i++) { const [ax, az] = points[i - 1], dx = points[i][0] - ax, dz = points[i][1] - az, k = Math.max(0, Math.min(1, ((car.x - ax) * dx + (car.z - az) * dz) / (dx * dx + dz * dz))); least = Math.min(least, Math.hypot(car.x - ax - dx * k, car.z - az - dz * k)); } return least; };
+  let most = 0;
+  for (let i = 0; i < 300; i++) {
+    car.heading += followStreet(car, wayAt) * 0.9 / 60; car.speed = Math.max(3, car.speed - 1 / 60);
+    car.x += Math.sin(car.heading) * car.speed / 60; car.z -= Math.cos(car.heading) * car.speed / 60;
+    most = Math.max(most, off());
+  }
+  assert.ok(most < 6.5, `${most.toFixed(1)} m from the middle`);
+  assert.ok(car.heading < -0.8, 'it went round the bend');
+  assert.equal(followStreet(car, () => null), 0);
+  assert.equal(easeOff({ steer: 0.4 }, 10, -0.5).steer, 0.4, 'the player steers');
 });
