@@ -364,7 +364,7 @@ barrel(-5.4,24.2,11,5.0,1.5)
 for side in [-1,1]:
     for x in [-33.5,29.3]:
         z=-15.95 if side<0 else 0.7
-        room(x,z,1.13,.38,.09,[(3.2,1,window),(4.85,1,white),(5.35,.24,white)])
+        joined(room,x,z,1.13,.38,.09,[(3.2,1,window),(4.85,1,white),(5.35,.24,white)],through=ends)  # (nothing hangs into the room)
 # Separate service ranges to the north recorded in the city footprint.
 # Coordinates converted to this same local mesh frame (angle about 175°).
 def as_local(px,pz):
