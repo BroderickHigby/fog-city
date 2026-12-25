@@ -7,6 +7,7 @@
 // its own carries it in a uniform. No extra draw. Not on Low (phones): the cars keep the plates of their files.
 import * as T from 'three';
 import { pageQuality } from '../load-time/quality.js';
+import { drawScript } from './california-plate.js';
 import { boardColor, hasBoards, PLATES, plateOf, REGISTRATIONS } from './car-number.mjs';
 
 export * from './car-number.mjs';
@@ -73,8 +74,7 @@ function plateSheet() {
     g.fillStyle = ink;
     g.font = `700 ${W * .235}px "Arial Narrow", "Helvetica Neue", Arial, sans-serif`;
     g.fillText(text, x + W / 2, y + H * .57, W * .86);
-    g.fillStyle = old ? ink : '#a3271d';
-    g.fillRect(x + W * .33, y + H * .13, W * .34, H * .045);
+    g.save(); g.translate(x, y); drawScript(g, W, H, old ? ink : undefined); g.restore();
     for (const [u, v] of [[.12, .15], [.88, .15], [.12, .87], [.88, .87]]) { g.beginPath(); g.arc(x + u * W, y + v * H, W * .014, 0, 7); g.fillStyle = '#55524a'; g.fill(); }
   });
   sheet = new T.CanvasTexture(canvas);
