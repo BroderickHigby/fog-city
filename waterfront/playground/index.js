@@ -6,7 +6,8 @@
 //
 // Hook (waterfront/main.js, one import and one call at the end of start-up):
 //   attachPlayground({ scene, roads, world, ground, camera, race,
-//     get: () => ({ mode, car, walking, riding, fare, menuOpen, autopilot, autopilotEnded }), act: { place(pose), drive(target, runActive) } })
+//     get: () => ({ mode, car, walking, riding, fare, menuOpen, autopilot, autopilotEnded }),
+//     act: { place(pose), travel(x, z), drive(target), cancelDrive(), letGo(), callOffPickup(), city, picture } })
 // This module runs its own frame callback after main.js's frame and reads the game only through ctx.
 //
 // For the other sticky builds (globalThis.__fogPlayground):
@@ -14,9 +15,12 @@
 //   photoTaken(pose?)     S2 (waterfront/album): call it when the album takes a photo; a running photo hunt
 //                         counts it (pose { x, z, fx, fz }; the camera when left out).
 //   on(fn)                events: { type: 'start' | 'result' | 'fail' | 'photo' | 'waypoint', id, kind, ... }; returns an unsubscribe.
-//   setWaypoint({ id } | { x, z }), clearWaypoint(), waypoint()   the map's waypoint: a purple line on the road leads to it.
-//   jumpToWaypoint()      Jump there: the cab is put on the waypoint's street (free roam only).
-//   driveToWaypoint()     "Drive me there": the cab drives itself to the waypoint (waterfront/autopilot.mjs); { ok, message }.
+//   setWaypoint({ id } | { x, z }), clearWaypoint(), waypoint()   the map's waypoint, the player's own goal: purple arrows over
+//                         the street and a purple line lead to it. It ends a booked pickup and leads until a newer fare.
+//   goal()                that goal while it leads, for the card under the small map: { label, metres, side } or null.
+//   jumpToWaypoint()      Jump there: the car is put on the waypoint's street, from any state, under a picture (hop.js).
+//   driveToWaypoint()     Drive there: the car drives itself to the waypoint (waterfront/autopilot.mjs).
+//   startFromMap(id)      Start now: the player is taken to the challenge and it begins.
 // The playground hands each hunt photo to the album when one is there: globalThis.__fogAlbum?.capture?.(shot).
 import * as T from 'three';
 import { createStuntCourse } from '../stunts/course.mjs';
@@ -30,7 +34,10 @@ import { createCityMap, MAP_CSS, MAP_INK } from './map.js';
 import { createRouteGuide } from './guide.js';
 import { createNavigator, progressOn } from './waypoint.mjs';
 import { distanceText } from '../units.mjs';
-import { cardAllowed, jumpRefusal, jumpTarget, startRefusal } from './travel.mjs';
+import { cardAllowed, fareLeads, jumpTarget } from './travel.mjs';
+import { createHop, HOP_CSS } from './hop.js';
+import { nextTurn, wayLine } from './way-line.mjs';
+import { createFareArrows } from '../fare-arrows.mjs';
 import { cardPadAction } from './pad.mjs';
 import { cardPad } from '../pad-buttons.mjs';
 import { whyEnded } from './brief.mjs';
@@ -38,6 +45,8 @@ import { pointInPolygon } from '../../src/sim/world.ts';
 import { ONLINE_INK, onlineDrivers } from '../multiplayer/online-store.mjs';
 
 const MAP_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3zM9 4v13M15 7v13"/></svg>';
+/** A point on the map lands on a street no farther than this [m]: any click in the city finds one, a park or a beach too. */
+const SNAP_M = 2500;
 const MEDAL_COLOUR = { gold: '#f7c774', silver: '#cfd8dc', bronze: '#c98a4b' };
 const CSS = `
 #pg-layer{position:fixed;inset:0;pointer-events:none;z-index:31;font:500 14px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;color:#f8f1df}
@@ -90,16 +99,11 @@ const CSS = `
 }
 /* A run has the clean screen of a fare (sticky/loop-hud.mjs): its box where the place and the cash were, its arrow at the top,
    the speed and the controls. What starts something else waits for its end; the camera stays in a photo hunt. */
-body.pg-live :is(#place,.shift-meter,#race-start,#mp-open,#sticky-next,#sticky-arrow,#bayfm-line,#caption-toggle,#act-hint,#act-prompt),
+body.pg-live :is(#place,.shift-meter,#race-start,#race-start-hint,#mp-open,#sticky-next,#sticky-arrow,#bayfm-line,#caption-toggle,#act-hint,#act-prompt),
 body.pg-live:not(.pg-shoot) #album-photo-btn{display:none!important}
 #pg-arrow{position:absolute;left:50%;top:150px;width:56px;height:56px;margin-left:-28px}
 #pg-arrow svg{width:100%;height:100%;filter:drop-shadow(0 3px 6px rgba(0,0,0,.6))}
-#pg-arrow.way path{fill:#a56bff;stroke:#fff}
 #pg-arrow .lab{position:absolute;top:58px;left:50%;transform:translateX(-50%);display:flex;align-items:center;white-space:nowrap;background:rgba(15,26,29,.8);padding:2px 10px;border-radius:999px;font-size:13px}
-/* (the waypoint's own × at the end of its label; a thumb gets 44 px round it) */
-#pg-arrow #pg-way{display:grid;place-items:center;width:20px;height:20px;margin:-2px -7px -2px 4px;padding:0;border:0;background:none;color:#cbb0ff;font-weight:700;font-size:16px;line-height:1}
-#pg-arrow #pg-way[hidden]{display:none}#pg-arrow #pg-way:hover{color:#fff}
-@media (pointer:coarse){#pg-arrow #pg-way{width:44px;height:44px;margin:-13px -14px -13px -6px;font-size:18px}}
 /* (a phone held sideways: smaller, and up under the top strip, clear of the car; its label fits beside the street card,
    and in a run beside the wider run box, where a long one takes two lines) */
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape){
@@ -116,19 +120,28 @@ body.pg-live #pg-arrow{top:max(16px,var(--pad-top,0px))}
 /* (on a phone between the run box and the edge, under the arrow's label; held upright under both) */
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#pg-toast{top:132px;width:max-content;max-width:calc(100vw - 2*(var(--pad-left,12px) + 240px));font-size:15px}#pg-count{top:142px;font-size:84px}}
 @media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#pg-toast{top:calc(var(--pad-top,10px) + 254px);width:max-content;max-width:calc(100vw - 32px);font-size:15px}#pg-count{top:max(34%,calc(var(--pad-top,10px) + 264px));font-size:84px}}
-#pg-open{position:absolute;left:24px;bottom:calc(214px + env(safe-area-inset-bottom));font-size:13px!important;padding:7px 13px!important}
-#pg-open svg{display:none;width:19px;height:19px}
-/* Phones (test-health): the left side holds the place name, shift total and map, so the button sits on the right under
-   Photo and Menu, as an icon in their style (its word stays for a screen reader); in a race the course and standings
-   need the room, so it waits. */
-@media (pointer:coarse){
-  #pg-layer #pg-open{display:grid;place-items:center;width:44px;height:44px;padding:0!important;border:1px solid #d9d9c45c;border-radius:6px;background:var(--panel,rgba(15,26,29,.87))}
-  #pg-open svg{display:block}#pg-open span{position:absolute;clip-path:inset(50%)}
-}
-@media (pointer:coarse){body:has(#race-status:not([hidden])) #pg-open{display:none}}
+/* The small map is the button that opens the city map (owner, 2026-12-24: "press M or … click on the map"): it covers the
+   card, with its key in the map's corner ("make it so … it's clear"); a touch screen names no key and shows the map's sign. */
+#navcard #pg-open{position:absolute;inset:0;z-index:1;margin:0;padding:0;border:0;border-radius:inherit;background:none;color:#f8f1df;cursor:pointer}
+#navcard #pg-open:is(:hover,:focus-visible){box-shadow:inset 0 0 0 2px #f7c774;outline:0}
+#pg-open span{position:absolute;top:5px;right:5px;display:flex;align-items:center;gap:5px;padding:3px 7px 3px 4px;border-radius:6px;background:rgba(13,20,24,.86);font:700 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif}
+#pg-open:is(:hover,:focus-visible) span{background:#f7c774;color:#16272b}
+#pg-open kbd{font:800 12px/1 ui-monospace,Menlo,monospace;padding:2px 5px;border-radius:4px;background:#f8f1df;color:#16272b}
+#pg-open svg{display:none;width:18px;height:18px}
+@media (pointer:coarse){#pg-open span{padding:4px}#pg-open :is(kbd,b){display:none}#pg-open svg{display:block}}
+#navcard :is(#hail,#pg-way){position:relative;z-index:2}
+#pg-layer > #pg-open{position:absolute;right:max(24px,var(--pad-right,0px));top:calc(var(--pad-top,14px) + 53px);width:74px;height:44px;padding:0}
+/* (the player's own goal in the card under the small map: its × puts it away; on a touch screen the map does) */
+#navcard #pg-way{flex:none;margin:-4px -6px -4px auto;width:24px;height:24px;padding:0;border:0;background:none;color:#cbb0ff;font:700 17px/1 system-ui;cursor:pointer}
+#navcard #pg-way[hidden]{display:none}#navcard #pg-way:hover{color:#fff}
+body.pg-goal #navcard{border-color:#a56bff}body.pg-goal #navcard :is(#turn,#direction){color:#cbb0ff}
+body.pg-goal #navcard #direction{font-size:13px;font-weight:700;letter-spacing:.02em}
+/* (the player has a goal: nothing proposes the next one) */
+body.pg-goal #sticky-next{display:none!important}
+@media (pointer:coarse){#navcard #pg-way{display:none}}
 #pg-mini{position:absolute;pointer-events:none}
 @media (pointer:fine) and (max-width:640px){#pg-run{top:auto;bottom:210px}}
-` + MAP_CSS;
+` + MAP_CSS + HOP_CSS;
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 /** Write a text only when it is another one (the run box is written every frame). */
@@ -136,7 +149,7 @@ const put = (node, text) => { if (node.textContent !== text) node.textContent = 
 const dot = (medal) => el('span', { className: 'pg-dot', style: `background:${medal ? MEDAL_COLOUR[medal] : 'transparent'};${medal ? '' : 'border:1px solid #64706d'}` });
 
 export function attachPlayground(ctx) {
-  const { scene, roads, world, ground, camera, race, get, act, geography = { world, roads } } = ctx;
+  const { scene, roads, world, ground, camera, race, get, act = {}, geography = { world, roads } } = ctx;
   let storage = null;
   try { storage = globalThis.localStorage; } catch { /* private window */ }
   const bests = createBests(storage);
@@ -174,12 +187,15 @@ export function attachPlayground(ctx) {
   arrow.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4 L54 46 L32 36 L10 46 Z" fill="#ffd36b" stroke="#16272b" stroke-width="3" stroke-linejoin="round"/></svg><div class="lab"><span></span></div>';
   const count = el('div', { id: 'pg-count', hidden: true });
   const toastBox = el('div', { id: 'pg-toast', role: 'status' });
-  const openBtn = el('button', { id: 'pg-open', title: 'Every jump, trial, delivery and hunt in the city' });
-  openBtn.innerHTML = MAP_SVG + '<span>Map</span><kbd>L</kbd>';
+  // (the small map of the drive, and the card under it: the button lies over them; without them, on a test page, in the layer)
+  const navcard = document.getElementById('navcard');
+  const openBtn = el('button', { id: 'pg-open', type: 'button', title: 'Open the city map', ariaLabel: 'Open the city map', ariaKeyShortcuts: 'M L' });
+  openBtn.innerHTML = '<span>' + MAP_SVG + '<kbd>M</kbd><b>Map</b></span>';
   const mini = el('canvas', { id: 'pg-mini' });
   const wayBtn = el('button', { id: 'pg-way', type: 'button', hidden: true, textContent: '\u00d7', title: 'Clear the waypoint', ariaLabel: 'Clear the waypoint' });
-  arrow.querySelector('.lab').append(wayBtn);
-  layer.append(runBox, arrow, count, toastBox, openBtn, mini);
+  layer.append(runBox, arrow, count, toastBox, mini);
+  (navcard ?? layer).append(openBtn);
+  (navcard?.querySelector('.navtext') ?? layer).append(wayBtn);
   let card = null, toastUntil = 0;
   const clearCard = () => { card?.remove(); card = null; };
   function toast(text, seconds = 2.2) {
@@ -273,30 +289,44 @@ export function attachPlayground(ctx) {
   }
   function finishResult() { clearCard(); phase = 'free'; dismissed = current?.id ?? null; current = null; }
   function quit(reason = 'Stopped.') { if (phase === 'run' || phase === 'count') end({ status: 'failed', reason }); }
+  /** What is on ends with no card: the player goes somewhere else by the map. */
+  function drop() {
+    if (phase === 'run' || phase === 'count') emit({ type: 'fail', id: current.id, kind: current.kind, reason: 'left' });
+    dropPart(); clearCard();
+    runBox.hidden = arrow.hidden = count.hidden = true;
+    phase = 'free'; current = null; run = null;
+  }
 
-  // ------------------------------------------------------------ the waypoint (set on the map, followed on the road)
+  // ------------------------------------------------------------ the waypoint: the player's own goal (set on the map, followed on the road)
   const guide = createRouteGuide(scene, ground);
+  const wayArrows = createFareArrows(scene, ground), WAY_COLOR = new T.Color(MAP_INK.route);
   let navigator = null, waypoint = null, offSince = 0;
-  const placeOf = (x, z) => geography.districts?.districts?.find((d) => d.polygons.some(([outer, ...holes]) => pointInPolygon(x, z, outer) && !holes.some((h) => pointInPolygon(x, z, h))))?.name ?? null;
+  let overFare = null; // (the ride on board when the point was set: the point leads all the same)
+  const placeOf = (x, z) => geography.districts?.districts?.find((d) => d.polygons.some(([outer, ...holes]) => pointInPolygon(x, z, outer) && !holes.some((h) => pointInPolygon(x, z, h))))?.name.split('/')[0] ?? null;
   function plot() {
     const me = playerPos(get());
     waypoint.route = me ? navigator.route(me, waypoint) : null;
     waypoint.s = 0; waypoint.i = 1; offSince = 0;
+    const own = waypoint;
+    waypoint.line = waypoint.route && wayLine(waypoint.route, () => own.s);
     if (waypoint.route) guide.set(waypoint.route, waypoint); else guide.clear();
   }
-  /** Set the waypoint: `{ id }` a thing to do, or `{ x, z }` anywhere (it lands on the nearest street). */
+  /** Set the waypoint: `{ id }` a thing to do, or `{ x, z }` anywhere (it lands on the nearest street). The newest choice leads: a booked pickup ends. */
   function setWaypoint(target) {
     navigator ??= createNavigator(roads);
     const c = target.id ? byId.get(target.id) : null;
     if (target.id && !c) return null;
-    const at = navigator.snap(c ? c.start.x : target.x, c ? c.start.z : target.z, c ? 600 : 250);
-    if (!at) { toast('No street there: pick a spot nearer a road'); return null; }
+    const at = navigator.snap(c ? c.start.x : target.x, c ? c.start.z : target.z, SNAP_M);
+    if (!at) { toast('No street there'); return null; }
     const place = placeOf(at.x, at.z);
+    autopilotOn = false;
     act.cancelDrive?.();
+    act.callOffPickup?.();
+    overFare = get().fare?.tripId ?? null;
     // (label: the street alone, for the line on the road; the map says the district too)
     waypoint = { id: c?.id ?? null, x: c ? c.start.x : at.x, z: c ? c.start.z : at.z, name: c ? c.name : [at.edge.name || 'Unnamed street', place].filter(Boolean).join(', '), label: c ? c.name : at.edge.name || place || 'Waypoint' };
     plot();
-    // (the label under the arrow says where and how far, and so does the map while it is open: a toast only where neither shows)
+    // (the card under the small map says where and how far, and so does the map while it is open: a toast only where neither shows)
     if (!cityMap.isOpen && !wayFree(get())) toast(`Waypoint set: ${waypoint.label}` + (waypoint.route ? ` · ${distanceText(waypoint.route.length)}` : ''));
     cityMap.refresh();
     emit({ type: 'waypoint', id: waypoint.id, x: waypoint.x, z: waypoint.z });
@@ -309,32 +339,78 @@ export function attachPlayground(ctx) {
     if (note) toast(note);
     cityMap.refresh();
   }
-  /** The waypoint's line and arrow may show: out of the way during a run, a race and a fare (they have their own guides). */
-  const wayFree = (g) => phase !== 'count' && phase !== 'run' && (g.mode === 'driver' || Boolean(g.autopilot)) && !raceBusy() && !(g.fare?.phase === 'pickup' || g.fare?.phase === 'drop');
-  const waypointInfo = () => (waypoint ? { id: waypoint.id, x: waypoint.x, z: waypoint.z, name: waypoint.name, length: waypoint.route?.length ?? null, left: waypoint.route ? Math.max(0, waypoint.route.length - waypoint.s) : null, off: waypoint.off ?? null } : null);
+  /** The waypoint leads: not in a run or a race (they have their own guides), nor against a fare that was taken after it. */
+  const wayFree = (g) => phase !== 'count' && phase !== 'run' && (g.mode === 'driver' || Boolean(g.autopilot)) && !raceBusy() && !fareLeads(g.fare, overFare);
+  const wayLeft = () => (waypoint.route ? Math.max(0, waypoint.route.length - waypoint.s) : null);
+  const waypointInfo = () => (waypoint ? { id: waypoint.id, x: waypoint.x, z: waypoint.z, name: waypoint.name, length: waypoint.route?.length ?? null, left: wayLeft(), off: waypoint.off ?? null } : null);
   wayBtn.onclick = () => clearWaypoint();
-  /** Jump there: the cab is put on the street at the waypoint (free roam only). Returns true when it went. */
+
+  // ------------------------------------------------------------ the three buttons of a place on the map
+  // They work from every state (owner, 2026-12-24: "if I press jump there, it should just allow me to jump to that place"):
+  // what holds the player ends first, main.js letGo.
+  const hop = createHop({ city: act.city, picture: act.picture });
+  const ENDED = { race: 'You left the race', ride: 'Your rider got out', pickup: 'Your pickup is called off' };
+  function letGo() {
+    autopilotOn = false;
+    drop(); hush(); closeMap();
+    return ENDED[act.letGo?.()] ?? null;
+  }
+  /** Put the car at `at` { x, z, heading? } under the picture; `landed()` once it stands there. False when there is no place for it. */
+  function goTo(at, name, line, done = null, landed = null) {
+    const move = () => { const there = Boolean(at.heading !== undefined ? act.place(at) : act.travel?.(at.x, at.z)); if (there) landed?.(); return there; };
+    const went = hop.go({ name, line, done, move });
+    if (!went) toast('No clear street there');
+    return went;
+  }
+  /** The place chosen on the open map is made ready ahead (main.js hopCity.expect), so that the jump there is a short one. */
+  let ahead = null;
+  function lookAhead() {
+    const at = hop.on ? ahead : cityMap.isOpen && waypoint ? jumpTarget(waypoint, waypoint.id ? byId.get(waypoint.id) : null) : null;
+    if (at?.x === ahead?.x && at?.z === ahead?.z) return;
+    ahead = at && { x: at.x, z: at.z };
+    act.city?.expect?.(ahead);
+  }
+  /** The nearest challenge whose marker a player at `at` has not left, or null. */
+  function challengeBy(at) {
+    let best = null, bd = RULES.rearm;
+    for (const c of list) { const d = Math.hypot(c.start.x - at.x, c.start.z - at.z); if (d < bd) { bd = d; best = c; } }
+    return best;
+  }
+  /** Jump there: the car is put on the street at the waypoint. Returns true when it goes. */
   function jumpToWaypoint() {
-    const g = get();
-    const why = jumpRefusal({ mode: g.mode, walking: g.walking, riding: g.riding, raceBusy: raceBusy(), runLive: phase === 'run' || phase === 'count', fare: g.fare, waypoint });
-    if (why) { toast(why); return false; }
-    const c = waypoint.id ? byId.get(waypoint.id) : null, at = jumpTarget(waypoint, c), name = waypoint.name;
-    const went = at.heading !== undefined ? act.place(at) : act.travel?.(at.x, at.z);
-    if (!went) { toast('No clear street there to put the cab'); return false; }
-    closeMap();
-    if (c) { if (phase === 'free') dismissed = null; } else clearWaypoint();
-    toast('You jumped to ' + name);
+    if (!waypoint) { toast('Pick a place first'); return false; }
+    if (hop.on) return false;
+    const c = waypoint.id ? byId.get(waypoint.id) : null, at = jumpTarget(waypoint, c), { name } = waypoint;
+    // (the challenge that was chosen shows its card; one that only starts beside the place keeps it until the player comes by)
+    if (!goTo(at, name, letGo(), null, () => { dismissed = c ? null : challengeBy(playerPos(get()) ?? at)?.id ?? null; })) return false;
+    if (!c) clearWaypoint();
     emit({ type: 'jump', id: c?.id ?? null, x: at.x, z: at.z });
     return true;
   }
-  // "Drive me there" (owner, 2026-12-04: "clicking the map could make the car drive itself there"): main.js drives the
-  // cab like Ride Along to the waypoint; any steering, throttle or brake input takes the wheel back.
+  /** Start now: the player is taken to the challenge, and it begins once the picture is gone. */
+  function startFromMap(id) {
+    const c = byId.get(id);
+    if (!c || hop.on) return false;
+    return goTo(jumpTarget(c.start, c), c.name, letGo(), (went) => { if (went) begin(id); });
+  }
+  // Drive there (owner, 2026-12-04: "clicking the map could make the car drive itself there"): main.js drives the car like
+  // Ride Along to the waypoint; any steering, throttle or brake input takes the wheel back. From a sidewalk, a streetcar or
+  // off the streets the car is brought to the nearest street first. Where it can't drive by itself, the purple arrows lead.
   function driveToWaypoint() {
-    if (!waypoint) return { ok: false, message: 'Set a waypoint first' };
-    const out = act.drive?.({ x: waypoint.x, z: waypoint.z, name: waypoint.name }, phase === 'run' || phase === 'count') ?? { ok: false, message: 'Not available here' };
-    if (out.ok) { if (cityMap.isOpen) closeMap(); autopilotOn = true; }
-    toast(out.message, out.ok ? 3.2 : 2.2);
-    return out;
+    if (!waypoint) { toast('Pick a place first'); return false; }
+    if (hop.on) return false;
+    const g = get(), { x, z } = playerPos(g), { name } = waypoint, target = { x: waypoint.x, z: waypoint.z, name };
+    const carAway = Boolean(g.walking) || g.riding === 'tram', line = letGo();
+    /** Why the car can't, or null: it drives. */
+    const drive = () => {
+      const why = act.drive ? act.drive(target) : 'no-way';
+      autopilotOn = !why;
+      toast(autopilotOn ? 'Driving you there' : 'Follow the purple arrows', 3); // (../instruments.js says how to take over)
+      return why;
+    };
+    if (!carAway && drive() !== 'off-street') return true;
+    hush();
+    return goTo({ x, z }, name, line, (went) => { if (went) drive(); });
   }
   let autopilotOn = false;
   function followAutopilot(g) {
@@ -346,6 +422,8 @@ export function attachPlayground(ctx) {
   }
   function followWaypoint(g, dt, shown) {
     const me = playerPos(g);
+    // (the big arrows over the street are for the wheel: a walker has the line at their feet)
+    wayArrows(waypoint?.line, shown && !g.walking && waypoint?.line ? { x: waypoint.x, z: waypoint.z, s: waypoint.line.length } : null, g.car, WAY_COLOR);
     if (!waypoint || !me) { guide.update(dt, 0, camera.position, false); return; }
     if (!waypoint.route) { if ((offSince += dt) > 2) plot(); guide.update(dt, 0, camera.position, false); return; }
     const p = progressOn(waypoint.route, me.x, me.z, waypoint.s, 260);
@@ -353,12 +431,12 @@ export function attachPlayground(ctx) {
     if (p.d < 40) { waypoint.s = p.s; waypoint.i = p.i; offSince = 0; }
     // (off the line for a moment: a missed turn, a short cut. A new way is found from where the car is.)
     else if ((offSince += dt) > 1.2) plot();
-    guide.update(dt, waypoint.s, camera.position, shown);
+    guide.update(dt, waypoint.s, camera.position, shown, g.walking ? 1 : 10);
     const left = Math.hypot(waypoint.x - me.x, waypoint.z - me.z);
-    if (!g.autopilot && left < (waypoint.id ? RULES.markerReach : 16)) clearWaypoint(waypoint.id ? null : 'You have arrived: ' + waypoint.label);
+    if (!g.autopilot && !hop.on && left < (waypoint.id ? RULES.markerReach : 16)) clearWaypoint(waypoint.id ? null : 'You have arrived: ' + waypoint.label);
   }
 
-  // ------------------------------------------------------------ the map (L)
+  // ------------------------------------------------------------ the map (M, L, or the small map)
   const describe = (c) => KINDS[c.kind].goal(c, 'map');
   const cityMap = createCityMap({
     host: layer, geography, list, kinds: KINDS, districts: ALL_DISTRICTS, landmarks: LANDMARKS, bests, describe,
@@ -370,15 +448,10 @@ export function attachPlayground(ctx) {
     jump: () => jumpToWaypoint(),
     drive: () => driveToWaypoint(),
     driveState: () => { const g = get(); return g.autopilot ? 'driving' : 'ready'; },
+    closed: () => act.city?.covered?.(false),
   });
-  // "Start now" puts the cab on the challenge's line: refused where "Jump there" is (a fare, a race, a run, the start menu).
-  function startFromMap(id) {
-    const g = get();
-    const why = startRefusal({ mode: g.mode, walking: g.walking, riding: g.riding, raceBusy: raceBusy(), runLive: phase === 'run' || phase === 'count', fare: g.fare });
-    if (why) { toast(why); return false; }
-    return begin(id);
-  }
-  const openMap = () => cityMap.open(), closeMap = () => cityMap.close();
+  // (one page at a time: the race's course list and the Menu stood over the map's buttons and took their presses)
+  const openMap = () => { race?.closeList?.(); act.closeMenu?.(); cityMap.open(); act.city?.covered?.(cityMap.isOpen); }, closeMap = () => cityMap.close();
   openBtn.onclick = () => (cityMap.isOpen ? closeMap() : openMap());
 
   // ------------------------------------------------------------ keys
@@ -387,7 +460,8 @@ export function attachPlayground(ctx) {
   addEventListener('keydown', (e) => {
     if (e.repeat || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '')) return;
     const key = e.key.toLowerCase();
-    if (key === 'l') { if (cityMap.isOpen) closeMap(); else if (get().mode !== 'intro') openMap(); return; }
+    if (key === 'm' || key === 'l') { if (cityMap.isOpen) closeMap(); else if (get().mode !== 'intro' && !hop.on) openMap(); return; }
+    if (key === 't' && cityMap.isOpen) { closeMap(); return; } // (T opens the race's course list)
     if (cityMap.isOpen && (key === '+' || key === '=' || key === '-')) { cityMap.zoom(key === '-' ? 1 / 1.5 : 1.5); return; }
     if (key === 'y') { if (phase === 'intro' && current) begin(current.id); else if (phase === 'result' && current) begin(current.id); return; }
     if (key === 'x') {
@@ -401,7 +475,7 @@ export function attachPlayground(ctx) {
   });
 
   // ------------------------------------------------------------ the minimap overlay
-  let wayShown = false, liveShown = false;
+  let wayShown = false, goalShown = false, liveShown = false;
   function drawMini(g) {
     const map = document.getElementById('map');
     const me = playerPos(g);
@@ -410,6 +484,14 @@ export function attachPlayground(ctx) {
     mini.hidden = false;
     Object.assign(mini.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
     if (mini.width !== map.width || mini.height !== map.height) { mini.width = map.width; mini.height = map.height; }
+    drawPins(g, me);
+    // (nothing over the "M Map" sign in the map's corner)
+    if (openBtn.parentNode === navcard) {
+      const tag = openBtn.firstElementChild, k = mini.width / (r.width || 1), w = (tag.offsetWidth + 7) * k, c = mini.getContext('2d');
+      c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(mini.width - w, 0, w, (tag.offsetHeight + 7) * k);
+    }
+  }
+  function drawPins(g, me) {
     const c = mini.getContext('2d'), w = mini.width, h = mini.height, heading = (g.car ?? me).heading ?? 0;
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, w, h);
     c.translate(w * 0.5, h * 0.7); c.scale(1.12, 1.12); c.rotate(-heading);
@@ -514,9 +596,14 @@ export function attachPlayground(ctx) {
     // Keep the windscreen clear. Active targets and the chosen route draw separately.
     const hideMarkers = g.mode === 'intro' || raceBusy() || Boolean(g.autopilot) ||
       (g.mode !== 'flight' && (g.walking ? g.eyeLevel : g.cameraMode === 'cabin'));
-    openBtn.hidden = g.mode === 'intro' || live;
+    openBtn.hidden = g.mode === 'intro';
+    // (in the air there is no small map: the button stands by itself)
+    const home = g.mode === 'flight' || !navcard ? layer : navcard;
+    if (openBtn.parentNode !== home) home.append(openBtn);
     if (live !== liveShown) { liveShown = live; document.body.classList.toggle('pg-live', live); }
-    if (phase === 'free' && me && eligible(g)) {
+    hop.frame();
+    lookAhead();
+    if (phase === 'free' && me && !hop.on && eligible(g)) {
       const speed = g.walking ? 0 : Math.abs(g.car.speed);
       let best = null, bd = Infinity;
       for (const c of list) { const d = Math.hypot(c.start.x - me.x, c.start.z - me.z); if (d < bd) { bd = d; best = c; } }
@@ -546,20 +633,7 @@ export function attachPlayground(ctx) {
     wayShown = Boolean(waypoint) && wayFree(g);
     followWaypoint(g, dt, wayShown);
     wayBtn.hidden = !(waypoint && wayShown) || cityMap.isOpen || phase !== 'free';
-    if (waypoint && wayShown && me && phase === 'free' && !cityMap.isOpen) {
-      camera.getWorldDirection(viewDir);
-      // (the arrow points along the road ahead, not through the blocks: at the line 60 m on, at the waypoint when close)
-      let aim = waypoint;
-      if (waypoint.route && waypoint.route.length - waypoint.s > 70) {
-        const { points, cum } = waypoint.route; let i = Math.max(1, waypoint.i);
-        while (i < points.length - 1 && cum[i] < waypoint.s + 60) i++;
-        aim = { x: points[i][0], z: points[i][1] };
-      }
-      arrow.hidden = false;
-      arrow.classList.add('way');
-      arrow.querySelector('svg').style.transform = `rotate(${Math.atan2(aim.x - me.x, -(aim.z - me.z)) - Math.atan2(viewDir.x, -viewDir.z)}rad)`;
-      arrow.querySelector('span').textContent = `${waypoint.label} · ${distanceText(waypoint.route ? Math.max(0, waypoint.route.length - waypoint.s) : Math.hypot(waypoint.x - me.x, waypoint.z - me.z))}`;
-    } else arrow.classList.remove('way');
+    if (goalShown !== (goalShown = Boolean(waypoint && wayShown))) document.body.classList.toggle('pg-goal', goalShown);
     if (phase !== 'count' && phase !== 'run') count.hidden = true;
     if (part && run) { try { part.update(run.state, dt); } catch (error) { console.warn('playground view part', error); dropPart(); } }
     view.update(dt, camera.position, { active: phase === 'run' || phase === 'count' ? current?.id : null, hidden: hideMarkers, targetAt: phase === 'run' ? run?.state.hud.target : null,
@@ -597,10 +671,19 @@ export function attachPlayground(ctx) {
     /** Set the waypoint to a thing to do (`{ id }`) or to a point (`{ x, z }`); the purple line leads there. */
     setWaypoint: (target) => setWaypoint(target),
     clearWaypoint: () => clearWaypoint(),
-    driveToWaypoint: () => driveToWaypoint(),
     waypoint: () => waypointInfo(),
-    /** Jump there: put the cab on the street at the waypoint (free roam only; refused with a toast otherwise). */
+    /** The waypoint while it leads the player, for the card under the small map: { label, metres, side (the next turn: 1 right, -1 left, 0 none near) }, or null. */
+    goal() {
+      if (!waypoint || !wayShown) return null;
+      const me = playerPos(get());
+      return { label: waypoint.label, metres: wayLeft() ?? Math.hypot(waypoint.x - me.x, waypoint.z - me.z), side: (waypoint.line && nextTurn(waypoint.line, waypoint.s)?.side) || 0 };
+    },
+    // The three buttons of a place on the map, from any state: each closes the map, ends what holds the player, and is true when it goes.
     jumpToWaypoint: () => jumpToWaypoint(),
+    driveToWaypoint: () => driveToWaypoint(),
+    startFromMap: (id) => startFromMap(id),
+    /** A picture covers a change of place now (./hop.js). */
+    hopping: () => hop.on,
     map: () => ({ ...cityMap.info(), project: cityMap.project, look: cityMap.look }),
     /** A layer on the city map from outside the Playground (the loops' map layer, waterfront/loops-map; map.js addLayer). */
     addMapLayer: (layer) => cityMap.addLayer(layer),

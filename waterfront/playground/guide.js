@@ -5,7 +5,7 @@ import * as T from 'three';
 import { AIR_LITE } from '../air-perf/lite.js';
 import { beamGeometry, createBeam, updateBeam } from '../light-beam.js';
 
-const COLOUR = '#a56bff', STEP = 3, HALF = 1.15, AHEAD = 420, BEHIND = 6, COLUMN_H = 80;
+const COLOUR = '#a56bff', STEP = 3, HALF = 1.15, AHEAD = 420, COLUMN_H = 80;
 
 function chevrons() {
   const c = document.createElement('canvas');
@@ -75,13 +75,14 @@ export function createRouteGuide(scene, ground) {
     root.visible = true;
   }
 
-  /** Each frame: `s` the car's metre along the way; `eye` the camera; `shown` false hides it (a run, a race, a fare). */
-  function update(dt, s, eye, shown = true) {
+  /** Each frame: `s` the car's metre along the way; `eye` the camera; `shown` false hides it (a run, a race, a fare); `from`: the band begins so far ahead [m]. */
+  function update(dt, s, eye, shown = true, from = 0) {
     clock += dt;
     root.visible = shown && Boolean(band);
     if (!root.visible) return;
-    // (only the stretch just behind the car to a few blocks ahead is drawn)
-    const first = Math.max(0, Math.floor((s - BEHIND) / STEP)), last = Math.min(samples.length - 1, Math.ceil((s + AHEAD) / STEP));
+    // (only the stretch from just before the car to a few blocks ahead is drawn: beside the car, close to the camera, it was a
+    // purple field over half the street)
+    const first = Math.min(samples.length - 1, Math.floor((s + from) / STEP)), last = Math.min(samples.length - 1, Math.ceil((s + AHEAD) / STEP));
     band.geometry.setDrawRange(first * 6, Math.max(0, last - first) * 6);
     tex.offset.y = -(clock * 0.9) % 1;
     bandMat.opacity = 0.8 + 0.12 * Math.sin(clock * 3);

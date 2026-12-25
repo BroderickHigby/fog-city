@@ -15,6 +15,8 @@
 //   gripman/         a run at the grip of a Powell-Hyde cable car
 //   viewers/         coin viewers at the city's lookouts, with a tour guide that is sure of itself
 //   angel/           small stakes in the city's startups, paid out (or not) days later
+//   cold-chain/      deliveries kept in their temperature band: a sourdough starter, a pallet of hot AI chips
+//   mixer/           a foggy investor mixer to slip out of without being cornered
 //   wild/            big wild surprises in one place each (the T. rex of the bison paddock)
 //   hud-notes/       the one queue all of them speak through
 //
@@ -90,6 +92,8 @@ import { attachLostFound } from '../lost-found/index.js';
 import { attachGripman } from '../gripman/index.js';
 import { attachViewers } from '../viewers/index.js';
 import { attachAngel } from '../angel/index.js';
+import { attachColdChain } from '../cold-chain/index.js';
+import { attachMixer } from '../mixer/index.js';
 import { attachWild } from '../wild/index.js';
 
 const MODULES = Object.freeze([
@@ -101,6 +105,8 @@ const MODULES = Object.freeze([
   ['requests', attachFareRequests], ['happenings', attachHappenings], ['feats', attachFeats],
   // (wave 4: regulars, lost and found, the cable car grip, coin viewers, angel stakes)
   ['regulars', attachRegulars], ['lostfound', attachLostFound], ['gripman', attachGripman], ['viewers', attachViewers], ['angel', attachAngel],
+  // (the two activities: cold chain deliveries by car, out of the foggy mixer on foot)
+  ['coldchain', attachColdChain], ['mixer', attachMixer],
   // (the T. rex and its like: they live in the city and are loaded when the player is near)
   ['wild', attachWild],
 ]);
@@ -110,6 +116,8 @@ const RUN_PHASES = new Set(['count', 'run']);
 /** The Playground's phases with a card on screen (a challenge's start card, its result card). */
 const CARD_PHASES = new Set(['intro', 'result']);
 
+/** No obstacles (shared: never written). */
+const NONE = Object.freeze([]);
 /** The first frames whose costs are kept (startCost()). */
 const START_FRAMES = 180;
 /**
@@ -299,6 +307,28 @@ export function attachLoops(main) {
         }
       }
       return { frames: startN, long, worst };
+    },
+    /** True while a module holds the player still on foot (the mixer, cornered by a guest): main.js then gives the walker
+     *  no input from the stick or the touch pad (the keys the module takes itself). Asked once a frame: cheap. */
+    holding() {
+      for (const { m, off } of mods) {
+        if (off || !m.holding) continue;
+        try { if (m.holding() === true) return true; } catch { /* a broken module holds nothing */ }
+      }
+      return false;
+    },
+    /** What the modules add to the walker's obstacles near `point` ({ x, z }): circles { x, z, r, person? } (the mixer's
+     *  props and guests). main.js asks with the walker's other obstacles; an empty list when none is near. */
+    footObstacles(point) {
+      let out = null;
+      for (const { m, off } of mods) {
+        if (off || !m.obstacles) continue;
+        try {
+          const list = m.obstacles(point);
+          if (list?.length) (out ??= []).push(...list);
+        } catch { /* a broken module adds nothing */ }
+      }
+      return out ?? NONE;
     },
     /** The claims held now: { key: owner } (tests). */
     claims: () => Object.fromEntries(claims),

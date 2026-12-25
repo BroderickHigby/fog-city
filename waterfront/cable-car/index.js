@@ -5,6 +5,7 @@
 //   step():   obstacles ...cable.nearby(point)   then   cable.update({ dt, vehicles, people, aspect, driven })
 //   frame():  cable.view(camera, dt, rider)      sounds: cable.events(), cable.trackDistance(x, z)
 // See README.md for the route, the service rules and the limits.
+import { trackBand, trackBandMaterial } from './track.mjs';
 import * as T from 'three';
 import { Builder, rgb } from '../marina-landmarks/geometry.js';
 import { buildCableRoute, poseAt, GAUGE, CABLE_SPEED } from './route.mjs';
@@ -93,7 +94,8 @@ export function createCablecars(scene, options) {
     }
   }
   const legs = [[0, P.s.findIndex((v) => v >= route.outbound)], [P.s.findIndex((v) => v >= route.outbound), P.count - 1]];
-  for (const [i0, i1] of legs) {
+  // (a phone keeps these plain strips; else the band of track.mjs, with fewer triangles, takes their place)
+  if (!high) for (const [i0, i1] of legs) {
     ribbon(i0, i1, 0, 0.16, -0.004, slotSteel);
     ribbon(i0, i1, 0, 0.026, 0.002, slotDark);
     for (const s of [-1, 1]) {
@@ -101,8 +103,8 @@ export function createCablecars(scene, options) {
       ribbon(i0, i1, s * (GAUGE / 2 + 0.06), 0.03, -0.003, seam);
     }
   }
-  const trackMaterial = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const trackMesh = new T.Mesh(track.geometry(), trackMaterial);
+  const trackMaterial = high ? trackBandMaterial() : new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const trackMesh = new T.Mesh(high ? trackBand(P, legs, (x, z) => ground(x, z) + lift(x, z) + 0.001) : track.geometry(), trackMaterial);
   trackMesh.receiveShadow = high;
   trackMesh.name = 'cable-car-track';
   group.add(trackMesh);
@@ -343,6 +345,8 @@ export function createCablecars(scene, options) {
       return out;
     },
     /** One fixed tick. vehicles: [{x,z,r}], people: [{x,z}], aspect(node, edge), driven: {id, grip, brake}. */
+    /** The street lamps light the band as they light the road (night-lights/road-light.js). Once, before the first frame. */
+    lightTrack(roadLight) { if (high) roadLight?.bind(trackMaterial); },
     /** A race holds the street where held(x, z) is true (null: no hold): race/rail-hold.mjs. */
     setHold(fn) { railHold = typeof fn === 'function' ? fn : null; },
     /** cablecar-jump/ trailer: pin cars by id ({ id: { s, v } }); null releases them. */

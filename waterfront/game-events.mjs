@@ -29,11 +29,16 @@
 //               (also score, named, falseFlags, first: the first paid look at that viewer)
 //   angel       { id, deal, kind: 'stake' | 'exit' | 'fold', title, cents, xp }   angel/, a stake bought, an exit paid, a startup folded
 //               (also price, the stake's cost in cents; open, the stakes open after a stake; mult, the exit's multiple)
+//   coldchain   { id, run: 'dough' | 'bricks', title, delivered, grade, cents, xp }  cold-chain/, a temperature-kept delivery, at its end
+//               (also points, inBand (0 to 1), seconds, late, temp, repeat, share, why, day (the city's calendar day),
+//               price (dough: $ a slice) or utilization (bricks: %, the run's mean))
+//   mixer       { id, title, escaped, cornered, seconds, cents, xp }              mixer/, a slip out of the foggy mixer, at its end
+//               (also spotted, unseen, clean, how 'escaped' | 'caught' | 'late' | 'left', clock, weather, first)
 // A module may add a type of its own; add it to this list so the next reader finds it.
 
 /** The event types the game emits today (documentation and a guard for tests). */
 export const GAME_EVENTS = Object.freeze(['fare', 'race', 'challenge', 'postcard', 'daily', 'flow', 'street', 'district', 'relic', 'gig', 'rank', 'request', 'happening', 'feat',
-  'regular', 'lost', 'grip', 'viewer', 'angel']);
+  'regular', 'lost', 'grip', 'viewer', 'angel', 'coldchain', 'mixer']);
 
 const KEEP = 60;
 

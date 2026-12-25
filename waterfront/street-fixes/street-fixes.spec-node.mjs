@@ -104,8 +104,8 @@ test('forecourt: the reported spot (c12553201 stations 235.5 to 238, game point 
   // The contact replay's three samples: the stone, then two plaza points 0.12 and 0.52 m on.
   const samples = [[-25.450952818601177, -1.9170066766620972], [-25.352305699921583, -1.9876503158236818], [-25.031702564212903, -2.2172421430988316]];
   // (3.1953 when the replay was recorded; the race course grade, city-surfaces/course-grade.mjs, levels
-  // the carriageway the strip stands beside and raised this stone 3.6 cm)
-  assert.ok(Math.abs(curbTop(...samples[0]) - 3.2317) < 0.002, 'the stone top the replay recorded, after the course grade');
+  // the carriageway the strip stands beside and raised this stone 3.6 cm; road-level/ lays the Embarcadero level from curb to curb, 9.4 cm lower here)
+  assert.ok(Math.abs(curbTop(...samples[0]) - 3.138) < 0.002, 'the stone top the replay recorded, on the level street');
   assert.equal(curbTop(...samples[1]), null);
   // (2.813 then; the graded road vertex beside the strip lifts this plaza point 3.6 cm, the strip as much)
   assert.ok(drawn(...samples[1]) < 2.86, 'the plaza the walker fell to');

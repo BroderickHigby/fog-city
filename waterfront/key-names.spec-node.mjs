@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { keyName, nameButtons, promptKeys, withKey } from './key-names.mjs';
 
 test('a label names its key at a keyboard, never on a touch screen', () => {
-  assert.equal(withKey('Sound on', 'M', false), 'Sound on · M');
-  assert.equal(withKey('Sound on', 'M', true), 'Sound on');
-  assert.equal(withKey('Sound on', 'M'), 'Sound on · M'); // (no screen here: a keyboard)
+  assert.equal(withKey('Sound on', '0', false), 'Sound on · 0');
+  assert.equal(withKey('Sound on', '0', true), 'Sound on');
+  assert.equal(withKey('Sound on', '0'), 'Sound on · 0'); // (no screen here: a keyboard)
 });
 
 test('with a controller the door is named by its button, and by its key again without one', () => {
@@ -27,8 +27,8 @@ test('with a controller the door is named by its button, and by its key again wi
 });
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
-const KEY = '(?:[A-Z]|Esc|Space|Shift|Enter|Tab)';
-/** A text that ends in the name of a key: 'Join · Y', "Sound on · M", `… · R now`. Also "press P" in a sentence. */
+const KEY = '(?:[A-Z0]|Esc|Space|Shift|Enter|Tab)';
+/** A text that ends in the name of a key: 'Join · Y', "Sound on · 0", `… · R now`. Also "press P" in a sentence. */
 const ENDS = new RegExp(` · ${KEY}(?: now| or Menu)?(?=['"\`<])`), PRESS = new RegExp(`\\b[Pp]ress ${KEY}\\b`);
 /** Places that ask for the device themselves, with what they show on a touch screen. */
 const ASKS = Object.freeze({

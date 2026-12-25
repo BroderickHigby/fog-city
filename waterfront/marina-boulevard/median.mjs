@@ -36,6 +36,18 @@ export function medianBlocks(blocks = alignment.blocks) {
   });
 }
 
+/** (x, z) => the top of the island drawn there, or null: some of the city's trees stand in it. `ground(x, z)`: the road's. */
+export function medianTop(ground, blocks = medianBlocks()) {
+  const islands = blocks.filter((b) => b.island), lift = MEDIAN.roadLift + MEDIAN.kerb;
+  return (x, z) => {
+    for (const { origin, along, across, length } of islands) {
+      const dx = x - origin[0], dz = z - origin[1], s = dx * along[0] + dz * along[1];
+      if (s >= MEDIAN.setback && s <= length - MEDIAN.setback && Math.abs(dx * across[0] + dz * across[1]) <= MEDIAN.width / 2) return ground(x, z) + lift;
+    }
+    return null;
+  };
+}
+
 /** Paint stripes of one block: [{ s0, s1, t, half, color: 'yellow' | 'white' }] in the block frame. */
 export function lanePaint(block) {
   const out = [], kerbT = block.spacing / 2 + block.widthM / 2;

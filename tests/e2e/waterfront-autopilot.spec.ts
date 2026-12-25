@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 // Click-to-drive (owner, 2026-12-04: "clicking the map could make the car drive itself there"). In the real game:
-// a waypoint set on the L map, then its card's "Drive me there" hands the cab to Ride Along's self-driving along the
+// a waypoint set on the city map, then its card's "Drive there" hands the cab to Ride Along's self-driving along the
 // streets; a press of the accelerator takes the wheel back at once, and left alone the cab pulls up at the waypoint
 // and gives the wheel back. A cab that cannot move is put on free road by the game and drives itself on.
 
@@ -21,7 +21,7 @@ type Playground = {
 const info = (page: Page) => page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info());
 const advance = (page: Page, ticks: number) => page.evaluate((n) => (window as unknown as { __waterfront: Hooks }).__waterfront.advance(n), ticks);
 
-/** A waypoint `metres` ahead of the cab, or the point `metres`, set on the map, and the map's own "Drive me there" pressed. */
+/** A waypoint `metres` ahead of the cab, or the point `metres`, set on the map, and the map's own "Drive there" pressed. */
 async function driveAhead(page: Page, metres: number | { x: number; z: number }) {
   const wp = await page.evaluate((m) => {
     const w = window as unknown as { __waterfront: Hooks; __fogPlayground: Playground };
@@ -38,10 +38,10 @@ async function driveAhead(page: Page, metres: number | { x: number; z: number })
     b.click();
     return b.textContent;
   });
-  expect(label).toBe("Drive me there");
+  expect(label).toBe("Drive there");
 }
 
-test("Drive me there: the cab drives itself to the map's waypoint, the accelerator takes the wheel back, and it pulls up there", async ({ page }) => {
+test("Drive there: the cab drives itself to the map's waypoint, the accelerator takes the wheel back, and it pulls up there", async ({ page }) => {
   // The city boots under software WebGL in about 2 minutes.
   test.setTimeout(600_000);
   await page.goto("/waterfront/?view=ferry&weather=clear&quality=low&perf=1", { waitUntil: "domcontentloaded" });

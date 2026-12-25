@@ -20,9 +20,9 @@
 //
 // Key: FOGCITY_ELEVENLABS_API_KEY first, else ELEVENLABS_API_KEY. The key is never printed, logged
 // or written. A free-tier account is refused (no commercial licence, assets/audio/README.md).
-// Needs ffmpeg and ffprobe on the PATH (loudness to -16 LUFS, mono, 96 kbps).
+// Needs ffmpeg and ffprobe on the PATH (each take measured and set to -16 LUFS, mono, 96 kbps).
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { gameLines } from '../../waterfront/voices/lines.mjs';
@@ -121,6 +121,14 @@ async function resolveVoice(voiceKey, key) {
   console.log(`Voice ${voiceKey}: "${match[0].name}" (${match[0].voice_id}), found by name.`);
   return match[0].voice_id;
 }
+/** The filter that brings a take to -16 LUFS: one fixed gain and a peak limiter, silence cut at both ends. (One-pass loudnorm is several dB off on lines of a second or two.) */
+function level(file) {
+  const trim = 'silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.02,areverse,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.12,areverse';
+  const log = spawnSync('ffmpeg', ['-nostdin', '-hide_banner', '-i', file, '-af', trim + ',apad=pad_dur=0.5,ebur128', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
+  const loud = Number(log.slice(log.lastIndexOf('Summary:')).match(/I:\s+(-?[\d.]+) LUFS/)?.[1]);
+  if (!Number.isFinite(loud) || loud < -50) throw new Error(`No speech measured in ${file}.`);
+  return `${trim},volume=${(-16 - loud).toFixed(2)}dB,alimiter=limit=0.84:level=false`;
+}
 function writeManifest() {
   const recordings = {};
   for (const line of lines) for (const voice of line.voices) {
@@ -159,7 +167,7 @@ try {
     mkdirSync(join(OUT, voice), { recursive: true });
     const file = fileFor(voice, line.id), raw = file + '.raw.mp3';
     writeFileSync(raw, Buffer.from(await response.arrayBuffer()));
-    execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', raw, '-af', 'loudnorm=I=-16:TP=-1.5:LRA=9', '-ac', '1', '-ar', '44100', '-codec:a', 'libmp3lame', '-b:a', '96k', file + '.tmp.mp3']);
+    execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', raw, '-af', level(raw), '-ac', '1', '-ar', '44100', '-codec:a', 'libmp3lame', '-b:a', '96k', file + '.tmp.mp3']);
     renameSync(file + '.tmp.mp3', file); rmSync(raw);
     console.log(`${++made}/${plan.length} ${voice}/${line.id}`);
   }

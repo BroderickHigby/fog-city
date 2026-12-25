@@ -1,6 +1,7 @@
 // Materials of the park's kerb dressing (kerbs.js): the walk, kerb face and chamfer; the road grime
 // in the gutter; and the lawn for the verges and shoulders (the park ground material).
 import * as T from 'three';
+import { panhandleVerge } from '../panhandle/verge.js';
 import { createParkGroundMaterial, groundTextures, GROUND_GLSL, LAWN_GLSL } from './ground-material.js';
 import { MASK } from './mask-codec.mjs';
 import { KERB } from './walk-profile.mjs';
@@ -9,16 +10,8 @@ import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 
 export function parkWalkMaterials(renderer) {
   return { lawn: createParkGroundMaterial(renderer, { name: 'ggp-verge', polygonOffsetFactor: 0 }), walk: walkMaterial(renderer), gutter: gutterMaterial(),
-    walkFree: walkMaterial(renderer, true), panhandleLawn: panhandleVerge() };
+    walkFree: walkMaterial(renderer, true), panhandleLawn: panhandleVerge(renderer, groundTextures(renderer).turf) };
 }
-/** The Panhandle's verges (kerbs.js): its mown lawn colour (panhandle/index.js draws the lawn itself). */
-function panhandleVerge() {
-  // tree-leaves (2026-11-30): the lawn's new base tone (panhandle/index.js), so the 2 m verge does not read as a dark band
-  const mat = new T.MeshStandardMaterial({ color: new T.Color('#4a7230'), roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-  mat.name = 'panhandle-verge';
-  return mat;
-}
-
 /** free: off the park mask (the Panhandle): leaf litter from noise in drifts under its tree bands. */
 function walkMaterial(renderer, free = false) {
   const tex = groundTextures(renderer);
