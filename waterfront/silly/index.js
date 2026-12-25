@@ -37,7 +37,7 @@ export function attachSilly(ctx) {
   const sound = createWildSound(() => { const a = ctx.audio?.(); return a ? { context: a.context, output: a.output, audible: a.audible } : null; }, VOICES);
   const hands = createHands(ctx, { puffs, sound, player, purse: 'silly' });
   const live = new Map(), refused = new Map(), sky = new Map(), eye = new Vector3(), look = new Vector3(), counts = { made: 0, refused: 0, hits: 0, paid: 0, passed: {} };
-  let stage = null, loading = false, t = 0, look2 = 0, was = null, arrived = 3, serial = 0, slice = 0;
+  let stage = null, loading = false, t = 0, look2 = 0, was = null, arrived = 8, serial = 0, slice = 0;
 
   // ---------------------------------------------------------------- places
   /** Room for it at `at` metres from the street's middle: no wall, water, person or parked car there. */
@@ -58,10 +58,10 @@ export function attachSilly(ctx) {
     const it = createTroupe(spot, { at, floor: hands.floor, blocked: hands.blocked });
     for (const i of it.items) if (!stage.take(i)) { it.items.forEach((k) => stage.give(k)); return; }
     live.set(spot.id, { it, rest: 0, near: Infinity }); counts.made++;
-    it.step(0.001, []); for (const i of it.items) stage.put(i);
+    it.step(0.001, []); for (const i of it.items) stage.put(i, FAR);
   }
   function drop(id) { const l = live.get(id); if (!l) return; l.it.items.forEach((i) => stage.give(i)); live.delete(id); spots.left(id); }
-  function clear() { for (const id of [...live.keys()]) drop(id); arrived = 3; }
+  function clear() { for (const id of [...live.keys()]) drop(id); arrived = 8; }
 
   // ---------------------------------------------------------------- what a hit looks and sounds like
   const hear = (id, e, o = {}) => sound.play(id, { x: e.x, z: e.z, ear: player, near: 12, far: 160, ...o });
@@ -108,7 +108,7 @@ export function attachSilly(ctx) {
       for (const i of b.items) { i.x = w.x; i.z = w.z; i.y = b.y; i.size = size; }
       cloth.leanX = sway; cloth.leanZ = sway * 0.6; pilot.y = b.y + 0.45 + Math.abs(Math.sin(t * (1.5 + 6 * b.dip))) * 0.16; pilot.size = 1.2; pilot.yaw = Math.atan2(player.x - w.x, -(player.z - w.z));
       flame.y = b.y + 2.75; flame.hide = b.fire <= 0; flame.size = 1.1 + 0.4 * Math.sin(t * 43); basket.yaw = 0.2 * Math.sin(t * 0.1);
-      for (const i of b.items) stage.put(i);
+      for (const i of b.items) stage.put(i, w.d);
     }
   }
 
@@ -134,7 +134,7 @@ export function attachSilly(ctx) {
     loading = true;
     try {
       const { createStage } = await import('./stage.js');
-      const s = createStage(ctx.scene, low ? 440 : 660);
+      const s = await createStage(ctx.scene, low ? 440 : 660, () => new Promise((done) => setTimeout(done, 30)));
       // (its shader is made ready before the first of them is drawn)
       try { await ctx.renderer?.compileAsync?.(s.mesh, ctx.camera, ctx.scene); } catch { /* drawn without the head start */ }
       stage = s; sound.want('bonk', 'clink', 'pop', 'eek', 'alarm', 'grumble', 'crash', 'whee', 'tada', 'burn');
@@ -150,7 +150,7 @@ export function attachSilly(ctx) {
     stage.mesh.visible = !out;
     if (out) { if (live.size || sky.size) { clear(); balloonsUp(0, false); } return; }
     ctx.camera.getWorldPosition(eye); ctx.camera.getWorldDirection(look);
-    if (was && Math.hypot(player.x - was.x, player.z - was.z) > 90) { for (const [id, l] of live) if (Math.hypot(l.it.mid.x - player.x, l.it.mid.z - player.z) > DROP) drop(id); arrived = 3; }
+    if (was && Math.hypot(player.x - was.x, player.z - was.z) > 90) { for (const [id, l] of live) if (Math.hypot(l.it.mid.x - player.x, l.it.mid.z - player.z) > DROP) drop(id); arrived = 8; }
     was = { x: player.x, z: player.z };
     look2 -= dt;
     if (look2 <= 0 && dt > 0) {
@@ -160,7 +160,7 @@ export function attachSilly(ctx) {
       if (player.free) {
         const want = spots.near(player.x, player.z, MAKE).filter((s) => !live.has(s.id) && !refused.has(s.id)).map((s) => ({ s, d: Math.hypot(s.x - player.x, s.z - player.z) })).filter((w) => unseen(w.s.x, w.s.z, w.d) && w.d > 25).sort((a, b) => a.d - b.d);
         // (one a time, so that no frame pays for all; all of them where the player has just arrived)
-        for (const w of want.slice(0, arrived > 0 ? 6 : 1)) {
+        for (const w of want.slice(0, arrived > 0 ? 2 : 1)) {
           // (full: the furthest one makes room, when nobody sees it go)
           if (live.size >= most) { let far = null; for (const [id, l] of live) if (l.near > w.d + 50 && l.near > (far?.near ?? 0) && unseen(l.it.mid.x, l.it.mid.z, l.near)) far = { id, near: l.near }; if (far) drop(far.id); }
           if (live.size < most) make(w.s);
@@ -180,7 +180,7 @@ export function attachSilly(ctx) {
       const some = l.near > CLOSE ? cars.slice(0, 1) : cars.filter((c) => Math.abs(c.x - m.x) < 60 && Math.abs(c.z - m.z) < 60);
       for (let left = Math.min(0.25, l.rest); left > 1e-6;) { const h = l.near > CLOSE ? left : Math.min(left, 1 / 30); for (const e of l.it.step(h, some)) on(e); left -= h; }
       l.rest = 0;
-      for (const i of l.it.items) stage.put(i);
+      for (const i of l.it.items) stage.put(i, l.near);
     }
     balloonsUp(dt, true);
     sasquatch(dt);
